@@ -262,6 +262,20 @@ test('push to staging: T, the root of the member chain, also the trusted ref', a
   await assert.rejects(resolve(r, 'push', 'refs/heads/clued-train/staging', r.commit(r.commit(), H1)), /staging/);
 });
 
+// Hosted fallback (PLAN-train-hosted-fallback-20261205 2.3): the train pushes S to staging-hosted when a private repository has
+// no qualified node runner; the base is the same chain root as on staging.
+test('push to staging-hosted: the same T as the same S pushed to staging', async (t) => {
+  const r = ruleRepo(t);
+  const H1 = r.commit(r.T), H2 = r.commit(r.T), one = r.commit(r.T, H1), two = r.commit(one, H2);
+  for (const S of [one, two]) {
+    assert.deepEqual(await resolve(r, 'push', 'refs/heads/clued-train/staging-hosted', S),
+      await resolve(r, 'push', 'refs/heads/clued-train/staging', S));
+    assert.deepEqual(await resolve(r, 'push', 'refs/heads/clued-train/staging-hosted', S), { sha: r.T, ci_base: r.T });
+  }
+  await assert.rejects(resolve(r, 'push', 'refs/heads/clued-train/staging-hosted', r.commit(r.commit(), H1)), /staging-hosted/);
+  await assert.rejects(resolve(r, 'push', 'refs/heads/clued-train/other', two), /No CI base is defined/);
+});
+
 test('workflow_dispatch: git merge-base origin/main <head>, never main\'s newest commit', async (t) => {
   const r = ruleRepo(t, { withHook: false });
   const H = r.commit(r.T), M2 = r.commit(r.T);

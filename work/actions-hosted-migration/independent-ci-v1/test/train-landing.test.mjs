@@ -63,6 +63,8 @@ function v2World() {
         main: { target: { oid: refs.get(L.MAIN_REF) } },
         generation: { target: { oid: refs.get('heads/clued-train/generation') } },
         staging: { target: { oid: refs.get(L.STAGING_REF) } },
+        // 托管兜底（PLAN-train-hosted-fallback-20261205 2.3）：readTrainRefs 多读这一条；引用不存在时 GitHub 回 null。
+        stagingHosted: refs.has(L.STAGING_HOSTED_REF) ? { target: { oid: refs.get(L.STAGING_HOSTED_REF) } } : null,
       } } });
       const { input } = body.variables;
       assert.equal(input.repositoryId, 'R_fixture');

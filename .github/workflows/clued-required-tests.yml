@@ -99,9 +99,9 @@ jobs:
     timeout-minutes: 30
     # place 的答案是托管机型（JSON 字符串）就分 2 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片（--shard 1/1 即整套）。
     # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上取 GitHub 的默认值（一片红，同一矩阵其余分片取消），失败组的汇总作业
-    # 随即出结论；main 推送与 staging-hosted 不 fail-fast，保留完整报告。
+    # 随即出结论；两条暂存引用（staging、staging-hosted）同一规则；main 推送不 fail-fast，保留完整报告。
     strategy:
-      fail-fast: ${{ github.ref == 'refs/heads/clued-train/staging' }}
+      fail-fast: ${{ (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
       matrix:
         shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2]') }}
     outputs:
@@ -305,7 +305,7 @@ jobs:
       - name: Confirm merge train test failure
         if: >-
           ${{ failure() && steps.test_verdict.outputs.terminal == 'true' &&
-              github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+              github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
         run: echo "Trusted selector confirmed a terminal test failure"
       - name: Keep the flaky record
         if: ${{ !cancelled() }}
@@ -325,9 +325,9 @@ jobs:
     timeout-minutes: 45
     # place 的答案是托管机型（JSON 字符串）就分 6 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片（--shard 1/1 即整套）。
     # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上取 GitHub 的默认值（一片红，同一矩阵其余分片取消），失败组的汇总作业
-    # 随即出结论；main 推送与 staging-hosted 不 fail-fast，保留完整报告。
+    # 随即出结论；两条暂存引用（staging、staging-hosted）同一规则；main 推送不 fail-fast，保留完整报告。
     strategy:
-      fail-fast: ${{ github.ref == 'refs/heads/clued-train/staging' }}
+      fail-fast: ${{ (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
       matrix:
         shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2,3,4,5,6]') }}
     outputs:
@@ -447,7 +447,7 @@ jobs:
       - name: Confirm merge train test failure
         if: >-
           ${{ failure() && steps.test_verdict.outputs.terminal == 'true' &&
-              github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+              github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
         run: echo "Trusted selector confirmed a terminal test failure"
       - name: Keep the flaky record
         if: ${{ !cancelled() }}
@@ -467,9 +467,9 @@ jobs:
     timeout-minutes: 30
     # place 的答案是托管机型（JSON 字符串）就分 7 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片（--shard 1/1 即整套）。
     # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上取 GitHub 的默认值（一片红，同一矩阵其余分片取消），失败组的汇总作业
-    # 随即出结论；main 推送与 staging-hosted 不 fail-fast，保留完整报告。
+    # 随即出结论；两条暂存引用（staging、staging-hosted）同一规则；main 推送不 fail-fast，保留完整报告。
     strategy:
-      fail-fast: ${{ github.ref == 'refs/heads/clued-train/staging' }}
+      fail-fast: ${{ (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
       matrix:
         shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2,3,4,5,6,7]') }}
     outputs:
@@ -591,7 +591,7 @@ jobs:
       - name: Confirm merge train test failure
         if: >-
           ${{ failure() && steps.test_verdict.outputs.terminal == 'true' &&
-              github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+              github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
         run: echo "Trusted selector confirmed a terminal test failure"
       - name: Not affected
         if: steps.select.outputs.run_production_schema != 'true'
@@ -641,12 +641,12 @@ jobs:
             exit 0
           fi
           echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
-          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/clued-train/staging ]; then
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/clued-train/staging ] || [ "$GITHUB_REF" = refs/heads/clued-train/staging-hosted ]; }; then
             echo "::error title=Merge train test failure::clued-cloud-tests $GITHUB_SHA"
           fi
           exit 1
       - name: Confirm merge train test failure
-        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
         env:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
@@ -657,7 +657,7 @@ jobs:
       # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
       # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
       - name: Wake the merge train
-        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -707,12 +707,12 @@ jobs:
             exit 0
           fi
           echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
-          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/clued-train/staging ]; then
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/clued-train/staging ] || [ "$GITHUB_REF" = refs/heads/clued-train/staging-hosted ]; }; then
             echo "::error title=Merge train test failure::ci-suites $GITHUB_SHA"
           fi
           exit 1
       - name: Confirm merge train test failure
-        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
         env:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
@@ -723,7 +723,7 @@ jobs:
       # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
       # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
       - name: Wake the merge train
-        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -773,12 +773,12 @@ jobs:
             exit 0
           fi
           echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
-          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/clued-train/staging ]; then
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/clued-train/staging ] || [ "$GITHUB_REF" = refs/heads/clued-train/staging-hosted ]; }; then
             echo "::error title=Merge train test failure::migration-verify $GITHUB_SHA"
           fi
           exit 1
       - name: Confirm merge train test failure
-        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
         env:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
@@ -789,7 +789,7 @@ jobs:
       # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
       # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
       - name: Wake the merge train
-        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

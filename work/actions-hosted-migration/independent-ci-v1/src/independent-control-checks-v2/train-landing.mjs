@@ -36,6 +36,8 @@ export const TRAIN_LANDING_STAGES = Object.freeze([8, 10]);
 // The train's own refs (ADR 0018 §2 L1): main only ever fast-forward; these two may be moved by force (CI trigger, cumulative merge).
 export const MAIN_REF = 'heads/main';
 export const STAGING_REF = 'heads/clued-train/staging';
+// 托管兜底（PLAN-train-hosted-fallback-20261205 2.2）：私有且没有合格节点 runner 时这一批的 S 推这一条；一批定一次，记在暂存意图的 stagingRef。
+export const STAGING_HOSTED_REF = 'heads/clued-train/staging-hosted';
 export const STAGING_TMP_REF = 'heads/clued-train/staging.tmp';
 export const STAGING_TMP_BRANCH = 'clued-train/staging.tmp';
 export const GENERATION_REF = 'heads/clued-train/generation';

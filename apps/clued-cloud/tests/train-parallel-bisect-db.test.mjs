@@ -294,6 +294,19 @@ test('B⑥：迁移重入——同一库再执行一次迁移，ci_train_batch_v
   assert.deepEqual(await bodies(), before, '重入后函数体必须不变');
 });
 
+// 68ca9952 托管兜底（迁移 20261205100000_train_staging_hosted_v1）自身也可重入：再执行一次，它改过的批命令与运行登记函数体不变。
+test('B⑥′：迁移重入——再执行一次 20261205100000_train_staging_hosted_v1，ci_train_batch_command_v2 与 ci_train_required_run_command_v2 函数体不变', async t => {
+  const d = await drill(t);
+  const migration = await readFile(new URL('../supabase/migrations/20261205100000_train_staging_hosted_v1.sql',
+    import.meta.url), 'utf8');
+  const bodies = async () => d.one(d.admin, `select
+    pg_get_functiondef('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)'::regprocedure) command_body,
+    pg_get_functiondef('clued_private.ci_train_required_run_command_v2(clued_private.ci_nodes_v1,clued_private.ci_train_batches_v2,jsonb,jsonb)'::regprocedure) run_body`);
+  const before = await bodies();
+  await d.admin.query(migration);
+  assert.deepEqual(await bodies(), before, '重入后函数体必须不变');
+});
+
 // 任务 677be0ed（PLAN-train-batch-round-20261204 §3 方案 1，迁移 20261204235000_train_batch_round_v1）：批号加成批序号 round。
 // 同一 base、同一组成员（含认领代次）第二次成批时，旧批号已被作废的批占用：组批、二分两半、子批改基后继三处建批点 round+1 重试到无冲突；
 // 被未结批占用照旧 ci_head_lease_held，被已完成或已落地的批占用照旧 ci_head_lease_completed。批视图带出 round。
