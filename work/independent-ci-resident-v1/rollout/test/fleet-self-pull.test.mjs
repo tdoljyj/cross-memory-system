@@ -1038,6 +1038,136 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   assert.deepEqual((await fs.readdir(changed.deliveryRoot)).sort(), ['interactive.ps1', 'task.fixture.json']);
 });
 
+// d81efffe：修前必红。常驻和伴随都不在时，摘牌节点应当由 Broker 自己发起重装。这一轮只搭架子，
+// 现码一轮探询只投影 probe.json，所以断言先红在 pending.json 不存在。
+test('d81efffe：常驻、伴随都不在时，摘牌节点由 Broker 自己发布重装', { skip: process.platform !== 'win32' }, async t => {
+  const fleet = fleetFacts();
+  const { repo, commit } = await fixtureRepo(t);
+  const broker = await brokerFixture(t);
+  const candidate = await release(t, fleet, repo, commit, 'g000028');
+  const target = sealReinstallAssets(candidate);
+  const node = await nodeSite(t, 'r', fleet, { now });
+  // d81efffe 3.4：Broker 的子进程运行现码（连同它相对引用的 rollout/fleet），而不是包装里的假源码。
+  const residentRoot = path.join(node.root, 'resident', node.pkg.residentSha);
+  await fs.cp(path.join(RES, 'src'), path.join(residentRoot, 'src'), { recursive: true });
+  await fs.cp(path.join(RES, 'rollout', 'fleet'), path.join(residentRoot, 'rollout', 'fleet'), { recursive: true });
+  const file = path.join(node.root, 'install', 'install-receipt.json');
+  const receipt = await read(file);
+  receipt.companionSupervisorSourceSha256 = '1'.repeat(64);
+  receipt.fleetReinstallEntrySha256 = sha(Buffer.from('# fixture'));
+  const receiptBytes = json(receipt);
+  await fs.writeFile(file, receiptBytes);
+  const currentFile = path.join(node.root, 'upgrade', 'current.json');
+  await fs.writeFile(currentFile, json({ ...await read(currentFile), installReceiptSha256: sha(receiptBytes) }));
+  const deliveryRoot = path.join(node.root, 'fleet-delivery');
+  await fs.mkdir(deliveryRoot, { recursive: true });
+  await fs.writeFile(path.join(deliveryRoot, 'interactive.ps1'), '# fixture');
+  await fs.writeFile(path.join(deliveryRoot, 'task.fixture.json'), json({ enabled: true }));
+  await fs.writeFile(path.join(node.root, 'install', 'companion-account.json'), json({
+    contract: 'clued.independent-ci.companion-account/1',
+    companionSid: 'S-1-5-21-1-2-3-2001', operatorSid: 'S-1-5-21-1-2-3-3001',
+  }));
+  const fleetTarget = { ...target, other_sources: [], holder_package: { classification: 'previous', maintenance: 'delisted' },
+    has_other_healthy: true, reinstall_eligible: true, reinstall_busy: false };
+  // 常驻、伴随都不在：没有 state\fleet-pull.json、没有 bundles\fleet-pull、没有 broker\requests。
+  for (const gone of [['state', 'fleet-pull.json'], ['bundles', 'fleet-pull'], ['broker', 'requests']])
+    await fs.rm(path.join(node.root, ...gone), { recursive: true, force: true });
+  await fs.mkdir(path.join(node.root, 'broker'), { recursive: true });
+  await fs.writeFile(path.join(node.root, 'broker', 'renew-ci.json'),
+    json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget }));
+  for (const gone of [['state', 'fleet-pull.json'], ['bundles', 'fleet-pull'], ['broker', 'requests']])
+    await assert.rejects(fs.stat(path.join(node.root, ...gone)), { code: 'ENOENT' }, gone.join('/'));
+  // d81efffe 3.2：上一个目标留下的下载缓存（每目标约 520 MB）必须在本次观测后被清掉，只留当前目标。
+  const staleCache = path.join(node.root, 'broker', 'fleet-pull', 'cache', '0'.repeat(64));
+  await fs.mkdir(staleCache, { recursive: true });
+  await fs.writeFile(path.join(staleCache, 'stale.bin'), Buffer.from('stale'));
+  const { stdout } = await exec(broker, ['--fleet-probe-cycle-fixture', node.root, new Date(now).toISOString(),
+    process.execPath, candidate.url], { windowsHide: true });
+  assert.equal(stdout.trim(), 'OK');
+  const pending = await read(path.join(deliveryRoot, 'pending.json'));   // 现码红在这一句（ENOENT）
+  assert.equal(pending.requestSha256, target.request_sha256);
+  // d81efffe 3.2：旧目标的缓存目录已删，当前目标的缓存目录存在。
+  await assert.rejects(fs.stat(staleCache), { code: 'ENOENT' }, '旧目标的缓存必须清空');
+  assert.equal((await fs.stat(path.join(node.root, 'broker', 'fleet-pull', 'cache', target.request_sha256))).isDirectory(), true);
+  assert.equal(pending.operatorSid, 'S-1-5-21-1-2-3-3001');
+  assert.equal(pending.sourceSha256, candidate.request.ciSourceManifestSha256);
+  const installedAssets = path.join(deliveryRoot, pending.requestSha256, pending.operationId, 'assets');
+  assert.equal(pending.bootstrapSha256, sha(candidate.assets.get(`${candidate.tag}.bootstrap.ps1`)));
+  assert.deepEqual((await fs.readdir(installedAssets)).sort(), [...candidate.assets.keys()]
+    .filter(name => !/\.(?:acceptance-request\.json|candidate\.SHA256SUMS)$/.test(name)).sort());
+  for (const name of await fs.readdir(installedAssets))
+    assert.equal(sha(await fs.readFile(path.join(installedAssets, name))), sha(candidate.assets.get(name)), name);
+
+  const runCycle = async () => (await exec(broker, ['--fleet-probe-cycle-fixture', node.root,
+    new Date(now).toISOString(), process.execPath, candidate.url], { windowsHide: true })).stdout.trim();
+  const observe = fleetTarget => fs.writeFile(path.join(node.root, 'broker', 'renew-ci.json'),
+    json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget }));
+  const selfOutcome = () => read(path.join(node.root, 'broker', 'responses', 'reinstall-self.json'));
+  const taken = path.join(node.root, 'broker', 'taken', `reinstall-${target.request_sha256}`);
+  const claims = path.join(deliveryRoot, 'claims');
+
+  // 1. 再跑一轮：复用同一个 operationId，不新建。
+  assert.equal(await runCycle(), 'OK');
+  const again = await read(path.join(deliveryRoot, 'pending.json'));
+  assert.equal(again.operationId, pending.operationId, '复用同一个操作');
+  assert.equal(again.requestSha256, target.request_sha256);
+
+  // 2. 已启动（taken）标记 + pending 过期：不重发，这是防 UAC 循环的那条。
+  await fs.mkdir(claims, { recursive: true });
+  await fs.mkdir(path.dirname(taken), { recursive: true });
+  await fs.writeFile(taken, Buffer.from([1]));
+  await fs.writeFile(path.join(claims, `${pending.operationId}.launched.json`),
+    json({ operationId: pending.operationId, nonce: randomUUID() }));
+  await fs.writeFile(path.join(deliveryRoot, 'pending.json'),
+    json({ ...again, expiresAt: new Date(now - 60_000).toISOString() }));
+  assert.equal(await runCycle(), 'OK');
+  assert.equal((await selfOutcome()).code, 'FLEET_REINSTALL_ALREADY_TAKEN');
+  assert.equal((await read(path.join(deliveryRoot, 'pending.json'))).operationId, pending.operationId, '不得换操作');
+
+  // 3. Release 上一个资产改一个字节：报 FLEET_DELIVERY_RELEASE_ASSET_CHANGED，不写 pending。
+  const assetName = `${candidate.tag}.release.json`;
+  const originalAsset = candidate.assets.get(assetName);
+  await fs.rm(taken, { force: true });
+  await fs.rm(path.join(deliveryRoot, 'pending.json'), { force: true });
+  await fs.rm(path.join(node.root, 'broker', 'fleet-pull', 'cache'), { recursive: true, force: true });
+  candidate.assets.set(assetName, Buffer.from(originalAsset.toString('utf8').replace('}', ' }')));
+  try {
+    await observe(fleetTarget);
+    assert.equal(await runCycle(), 'OK');
+    assert.equal((await selfOutcome()).code, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');
+    await assert.rejects(fs.stat(path.join(deliveryRoot, 'pending.json')), { code: 'ENOENT' });
+  } finally { candidate.assets.set(assetName, originalAsset); }
+
+  // 4. holder 不是 delisted：不发布。
+  await fs.rm(path.join(node.root, 'broker', 'fleet-pull', 'cache'), { recursive: true, force: true });
+  await observe({ ...fleetTarget, holder_package: { classification: 'current', maintenance: 'available' } });
+  assert.equal(await runCycle(), 'OK');
+  assert.equal((await selfOutcome()).code, 'FLEET_REINSTALL_NOT_DELISTED');
+  await assert.rejects(fs.stat(path.join(deliveryRoot, 'pending.json')), { code: 'ENOENT' });
+
+  // 5. current 的 source 与目标相同：判 ALREADY_CURRENT，不发布。
+  const installedSource = (await read(currentFile)).ciSourceManifestSha256;
+  await fs.writeFile(currentFile, json({ ...(await read(currentFile)), ciSourceManifestSha256: candidate.request.ciSourceManifestSha256 }));
+  await observe(fleetTarget);
+  assert.equal(await runCycle(), 'OK');
+  assert.equal((await selfOutcome()).code, 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE');
+  await assert.rejects(fs.stat(path.join(deliveryRoot, 'pending.json')), { code: 'ENOENT' });
+  await fs.writeFile(currentFile, json({ ...(await read(currentFile)), ciSourceManifestSha256: installedSource }));
+
+  // 6. 现场 TURING 形态（classification=outside、has_other_healthy=false、install_ready=false）照样发布。
+  await fs.rm(taken, { force: true });
+  const turing = { ...fleetTarget, holder_package: { classification: 'outside', maintenance: 'delisted' },
+    has_other_healthy: false, install_ready: false };
+  await observe(turing);
+  assert.equal(await runCycle(), 'OK');
+  const turingPending = await read(path.join(deliveryRoot, 'pending.json'));
+  assert.equal(turingPending.requestSha256, target.request_sha256);
+  assert.equal(turingPending.operatorSid, 'S-1-5-21-1-2-3-3001');
+  assert.equal(turingPending.sourceSha256, candidate.request.ciSourceManifestSha256);
+  assert.equal(turingPending.bootstrapSha256, sha(candidate.assets.get(`${candidate.tag}.bootstrap.ps1`)));
+  assert.equal((await selfOutcome()).status, 'FLEET_REINSTALL_PUBLISHED');
+});
+
 // c8e981aa: a reinstall's node-entry assets are bounded by the verified tar entry's exact size, not by a 256 KiB cap.
 // The release is really built; `pad` grows the fixture tree's bootstrap.ps1 to at least that many bytes before the build.
 async function entryRelease(t, { pad = 0, sumsPad = 0 } = {}) {

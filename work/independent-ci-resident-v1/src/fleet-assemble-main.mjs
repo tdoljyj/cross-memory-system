@@ -12,7 +12,7 @@ import { refuseUnderTest } from './production-root-guard.mjs';
 import { readBounded } from './store.mjs';
 import { readSized } from './read-sized.mjs';
 import { extractTar, readTar } from '../rollout/fleet/tar.mjs';
-import { sha256File } from '../rollout/fleet/fetch.mjs';
+import { fetchFleetReleaseAsset, sha256File } from '../rollout/fleet/fetch.mjs';
 
 const SMALL = 256 * 1024;
 const ARCHIVE_MAX = 512 * 1024 * 1024;
@@ -52,8 +52,10 @@ async function assemble(root, run, deadline) {
   const view = observationOf(input, input.fleetTarget?.repository, now);
   check(view, 'FLEET_TARGET_CHANGED');
   const { fleetTarget: target, onDuty } = view;
-  const bundle = byTarget(root, target);
   const files = names(target);
+  // d81efffe: the Broker's own reinstall reads the Release directly. There is no companion bundle.
+  if (input.reinstall === 'self') return stageReinstallFromRelease(root, run, target, files);
+  const bundle = byTarget(root, target);
   check(await fs.realpath(bundle) === bundle, 'FLEET_BROKER_PATH_REFUSED');
   if (input.reinstall === true) return stageReinstall(run, bundle, target, files);
   const requestBytes = await readBounded(path.join(bundle, files.request), SMALL, 'FLEET_REQUEST_REFUSED');
@@ -118,6 +120,55 @@ async function stageReinstall(run, bundle, target, files) {
       check(disk.bavail * disk.bsize >= opened.size, 'FLEET_REINSTALL_DISK_FULL');
       await pipeline(handle.createReadStream({ end: opened.size - 1, autoClose: false }), createWriteStream(to, { flags: 'wx' }));
     } finally { await handle.close(); }
+    check(await sha256File(to) === hash, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');
+    if (proofNames.has(name) || name.endsWith('.first-install-kit.json'))
+      return readSized(to, limit, 'FLEET_DELIVERY_ASSET_MANIFEST_REFUSED');
+  } });
+  return { status: 'FLEET_REINSTALL_VERIFIED', bootstrapSha256: digests.get(`${files.tag}.bootstrap.ps1`),
+    sourceSha256: request.ciSourceManifestSha256 };
+}
+
+// d81efffe: the Broker's own download. Anonymous Release reads, each byte verified against the signed target,
+// cached by request under broker/fleet-pull/cache/<request_sha256>/ (.part + Range resume in fetch.mjs), then
+// copied into run/assets. The cache is shared across rounds; only a digest match is ever used.
+async function stageReinstallFromRelease(root, run, target, files) {
+  // The anonymous Release read is the public one. Only a fixture (CLUED_UNDER_TEST, which the Broker sets solely for a
+  // test-temp child and never in production) may point the same read at its local server.
+  const override = process.env.CLUED_UNDER_TEST === '1' ? process.env.FLEET_RELEASE_BASE : undefined;
+  const releaseBase = typeof override === 'string' && override !== '' ? override : undefined;
+  check(HEX64.test(target.request_sha256 ?? ''), 'FLEET_REQUEST_SHA_MISMATCH');
+  const assets = path.join(run, 'assets');
+  const cache = path.join(root, 'broker', 'fleet-pull', 'cache', target.request_sha256);
+  check(path.dirname(cache) === path.join(root, 'broker', 'fleet-pull', 'cache'), 'FLEET_BROKER_PATH_REFUSED');
+  await fs.mkdir(assets);
+  await fs.mkdir(cache, { recursive: true });
+  const deadline = Number(process.env.FLEET_UPGRADE_DEADLINE_MS);
+  check(Number.isSafeInteger(deadline) && deadline > Date.now(), 'FLEET_ACCEPTANCE_DEADLINE');
+  const fetch = (name, limit) => fetchFleetReleaseAsset({ repository: target.repository, version: target.version,
+    name, file: path.join(cache, name), maxBytes: limit, deadline, releaseBase });
+  const requestCache = path.join(cache, files.request);
+  if (await sha256File(requestCache).catch(() => null) !== target.request_sha256) {
+    await fs.rm(requestCache, { force: true });
+    check(await fetch(files.request, SMALL), 'FLEET_REQUEST_MISSING');
+  }
+  check(await sha256File(requestCache) === target.request_sha256, 'FLEET_REQUEST_SHA_MISMATCH');
+  const requestBytes = await readBounded(requestCache, SMALL, 'FLEET_REQUEST_REFUSED');
+  const proofNames = new Set([files.request, `${files.tag}.candidate.SHA256SUMS`]);
+  await fs.writeFile(path.join(run, files.request), requestBytes, { flag: 'wx' });
+  const { request, digests } = await verifyReinstallAssets({ target, requestBytes, dir: assets, async supply(name, hash, limit) {
+    const cached = path.join(cache, name);
+    const to = path.join(proofNames.has(name) ? run : assets, name);
+    if (await sha256File(cached).catch(() => null) !== hash) {
+      await fs.rm(cached, { force: true });
+      check(await fetch(name, limit), 'FLEET_REINSTALL_ASSET_MISSING');
+    }
+    check(await sha256File(cached) === hash, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');
+    const expected = await fs.lstat(cached);
+    check(expected.isFile() && expected.nlink === 1 && expected.size > 0 && expected.size <= limit,
+      'FLEET_BROKER_PATH_REFUSED');
+    const disk = await fs.statfs(assets);
+    check(disk.bavail * disk.bsize >= expected.size, 'FLEET_REINSTALL_DISK_FULL');
+    await fs.copyFile(cached, to);
     check(await sha256File(to) === hash, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');
     if (proofNames.has(name) || name.endsWith('.first-install-kit.json'))
       return readSized(to, limit, 'FLEET_DELIVERY_ASSET_MANIFEST_REFUSED');
