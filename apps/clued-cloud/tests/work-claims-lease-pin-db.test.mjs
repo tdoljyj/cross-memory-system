@@ -145,6 +145,33 @@ test('a PR-authorized claim lives as long as its PR, never past the hard deadlin
       const after=await lease(r);assert.ok(after.left_s<=7200&&after.left_s>7000,JSON.stringify(after));
       committed(await release(r));
     });
+    // Task b29178b1: the refusal names the Task the PR is bound to, so the holder can claim under it at once.
+    await t.test('a PR bound to another Task is refused naming that Task',async()=>{
+      const r1=await claim(await task());committed(await authorize(r1,'7'.repeat(40),9));
+      const r2=await claim(await task());
+      const authsBefore=(await admin.query('select count(*)::int n from clued_private.work_claim_head_authorizations_v1')).rows[0].n;
+      const x=await authorize(r2,'8'.repeat(40),9);
+      assert.equal(x.status,'rejected',JSON.stringify(x));assert.equal(x.error_code,'pr_task_binding_conflict');
+      assert.equal(x.bound_task_id,r1.claim.task_id,JSON.stringify(x));assert.equal(x.bound_scope,'global');
+      assert.equal(x.pr_ref,repo+'#9');
+      assert.equal((await admin.query('select count(*)::int n from clued_private.work_claim_head_authorizations_v1')).rows[0].n,
+        authsBefore,'the refusal adds no authorization row');
+      committed(await releaseHeld(r1));committed(await release(r2));
+    });
+    await t.test('REVIEW: a caller that cannot read the bound scope gets the bare refusal',async()=>{
+      tokens.writerOnly=hash();
+      await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+        values($1,'synthetic','writerOnly',$2,$3,$4)`,[user,tokens.writerOnly,['context:write'],['*']]);
+      const r1=await claim(await task());committed(await authorize(r1,'a'.repeat(40),10));
+      const t2=await task();
+      const r2=committed(await call('writerOnly','clued_work_claim_v1',{task_id:t2,scope:'global',write_set:['fixture/'+t2+'/main.mjs'],
+        holder_label:'terminal fixture',holder_session_ref:uuid(),idempotency_key:uuid()}));
+      const x=await call('writerOnly','clued_work_renew_v1',{scope:'global',action:'authorize_head',claim_id:r2.claim.claim_id,
+        fence:r2.claim.fence,lease_version:r2.claim.lease_version,lease_key:r2.lease_key,repository:repo,head_sha:'b'.repeat(40),
+        target_branch:'main',pr_number:10,idempotency_key:uuid()});
+      assert.deepEqual(x,{status:'rejected',error_code:'pr_task_binding_conflict'},JSON.stringify(x));
+      committed(await releaseHeld(r1));
+    });
   }finally{
     for(const c of clients.reverse())await c.end().catch(()=>{});
     const ownPid=server.process?.pid;
