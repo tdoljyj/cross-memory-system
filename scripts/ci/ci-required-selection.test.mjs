@@ -5345,3 +5345,37 @@ test('77e88395 run-files: a clean scan leaves the tests\' exit code; a red test 
   assert.match(both.output(), /the named test fails/);
   assert.match(both.output(), CLOCK_GREW);
 });
+
+// 任务 33670baf 块 A（修前必红用例 1）：上车门的整跑项 --run <suite> --shard i/n 按 CLUED_SHARD_SECONDS_JSON 分片，
+// 与 affected-plan 装份用的是同一张表；修前 --run 不读它，按仓库表分，跑的文件集不同。
+test('--run --shard packs by CLUED_SHARD_SECONDS_JSON, the table the plan packed by', async (t) => {
+  const { root, dir, change } = candidateSelector(t);
+  const names = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const files = names.map((name) => `scripts/ci/shard-env-${name}.test.mjs`);
+  for (const file of files) writeFileSync(path.join(root, file), `console.log('ran ${path.posix.basename(file)}');\n`);
+  // The fixture's selector is the entry itself (no candidate pass); its suite is the six files.
+  change('retrigger-counter', [{ cwd: '.', argv: ['node', '--test', ...files] }]);
+  const table = Object.fromEntries(files.map((file, at) => [file, [100, 90, 10, 10, 10, 10][at]]));
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-env-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const tableFile = path.join(temp, 'ci-shard-seconds.json');
+  writeFileSync(tableFile, JSON.stringify(table));
+  // The plan's side: the same selector's shard plan with that table.
+  const entry = await import(`${pathToFileURL(path.join(dir, 'ci-required-selection.mjs')).href}?t=${randomUUID()}`);
+  const planned = (shardSecondsFile) => {
+    let ran = [];
+    entry.executeSuite('retrigger-counter', { root, env: { RUNNER_TEMP: temp, CI_BASE_SHA: 'f'.repeat(40) }, log, known: {}, platform: process.platform,
+      spawn: (command, args) => { ran = args.filter((arg) => files.includes(arg.replaceAll(path.sep, '/'))); return { status: 0 }; },
+      readReportFile: () => JSON.stringify({ type: 'summary', counts: {}, success: true }),
+      shard: { index: 1, total: 2 }, ...(shardSecondsFile ? { shardSecondsFile } : {}) });
+    return ran.map((file) => path.posix.basename(file)).sort();
+  };
+  const expected = planned(tableFile);
+  assert.notDeepEqual(expected, planned(null), 'the fixture table must pack differently from the checked-in one');
+  const run = spawnSync(process.execPath, [path.join(dir, 'ci-required-selection.mjs'), '--run', 'retrigger-counter', '--root', root, '--shard', '1/2'],
+    { env: { ...childEnv(), GITHUB_ACTIONS: 'true', CI_BASE_SHA: 'f'.repeat(40), RUNNER_TEMP: temp, CLUED_SHARD_SECONDS_JSON: JSON.stringify(table) },
+      encoding: 'utf8', cwd: root });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const ran = [...run.stdout.matchAll(/^ran (shard-env-[a-f]\.test\.mjs)\r?$/gm)].map((match) => match[1]).sort();
+  assert.deepEqual(ran, expected, run.stdout);
+});

@@ -398,6 +398,8 @@ jobs:
       windows: ${{ steps.plan.outputs.windows }}
       linux_plan: ${{ steps.plan.outputs.linux_plan }}
       windows_plan: ${{ steps.plan.outputs.windows_plan }}
+      linux_seconds: ${{ steps.plan.outputs.linux_seconds }}
+      windows_seconds: ${{ steps.plan.outputs.windows_seconds }}
     steps:
       - name: Check out the candidate
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -482,8 +484,11 @@ jobs:
                 }
               }
               const parts = [...new Set(include.map((entry) => entry.part))].sort((a, b) => a - b);
-              fs.appendFileSync(process.env.GITHUB_OUTPUT,
-                name + "=" + JSON.stringify(parts) + "\n" + name + "_plan=" + JSON.stringify(include) + "\n");
+              // The measured table the plan packed by (task 33670baf): the suite shards of each part pack by the same one
+              // (CLUED_SHARD_SECONDS_JSON); empty when it packed by the checked-in table, which the parts then use too.
+              const seconds = plan.seconds && typeof plan.seconds === "object" && !Array.isArray(plan.seconds) ? JSON.stringify(plan.seconds) : "";
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, name + "=" + JSON.stringify(parts) + "\n"
+                + name + "_plan=" + JSON.stringify(include) + "\n" + name + "_seconds=" + seconds + "\n");
               return plan;
             };
             const linux = emit("linux", process.env.PLAN_LINUX_JSON);
@@ -637,6 +642,7 @@ jobs:
           PLAN: ${{ needs.affected-plan.outputs.linux_plan }}
           PART: ${{ matrix.part }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          CLUED_SHARD_SECONDS_JSON: ${{ needs.affected-plan.outputs.linux_seconds }}
           PYTHONDONTWRITEBYTECODE: "1"
           CLUED_UNDER_TEST: "1"
           CLUED_CI_TARGETED_REMOTE: hosted
@@ -841,6 +847,7 @@ jobs:
           PLAN: ${{ needs.affected-plan.outputs.windows_plan }}
           PART: ${{ matrix.part }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          CLUED_SHARD_SECONDS_JSON: ${{ needs.affected-plan.outputs.windows_seconds }}
           PYTHONDONTWRITEBYTECODE: "1"
           CLUED_UNDER_TEST: "1"
           CLUED_CI_TARGETED_REMOTE: hosted

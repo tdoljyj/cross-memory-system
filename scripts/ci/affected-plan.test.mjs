@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { affectedPlan, hitsSelectAll, suitesFor, pack } from './affected-plan.mjs';
 // parseArgs 经命名空间取：它在修前不导出，这样修前只红新用例，不拖垮同文件的老用例。
 import * as affectedPlanModule from './affected-plan.mjs';
+import { latestShardSeconds } from './shard-seconds-latest.mjs';
 import { selectSuites as realSelectSuites, requiredCommands, commandArgv, filterCommand, readShardSeconds, SUITE_COMMANDS, SUITES } from './ci-required-selection.mjs';
 
 const SRC = 'apps/clued-cloud/src/a.mjs';
@@ -283,7 +284,8 @@ function entrySeconds(entry) {
 }
 const pr1499Plans = new Map();
 const pr1499Plan = (platform) => {
-  if (!pr1499Plans.has(platform)) pr1499Plans.set(platform, affectedPlan({ files: PR_1499_FILES, platform, root: ROOT }));
+  // 核数定为托管分份机的 4 核（任务 33670baf：墙钟按并发数算，不随跑测试的机器变）。
+  if (!pr1499Plans.has(platform)) pr1499Plans.set(platform, affectedPlan({ files: PR_1499_FILES, platform, root: ROOT, cores: 4 }));
   return pr1499Plans.get(platform);
 };
 
@@ -302,11 +304,18 @@ for (const platform of ['linux', 'win32']) {
   });
 }
 
-// 用例 2：超预算的整跑套件拆成多项 --shard i/n：production-schema 与 resident-node 各至少 2 项，同一套件片号 1..n 齐全不重复，
-// 且不全在同一份。
-test('#1499 改动清单（linux）：production-schema 与 resident-node 按 --shard 拆成多项，片号齐全且分在不同份', async () => {
+// 用例 2：超预算的整跑套件拆成多项 --shard i/n，同一套件片号 1..n 齐全不重复，且不全在同一份。任务 33670baf 起按墙钟判断拆不拆：
+// 不拆时整跑墙钟超过最慢份的套件必须拆（#1499 里是 production-schema，单跑约 1100 秒）；resident-node 单跑墙钟约 260 秒、
+// 不超过最慢份，拆了最慢份也不会变快，不再要求拆。
+test('#1499 改动清单（linux）：整跑墙钟超过最慢份的套件按 --shard 拆成多项，片号齐全且分在不同份', async () => {
   const plan = await pr1499Plan('linux');
-  for (const suite of ['production-schema', 'resident-node']) {
+  const options = { root: ROOT, cores: 4, platform: 'linux', env: { ...process.env, CI_BASE_SHA: 'base' },
+    seconds: readShardSeconds(path.join(ROOT, 'scripts/ci/ci-shard-seconds.json')).table };
+  const slowest = Math.max(...plan.partSeconds);
+  const wholes = [...new Set(plan.parts.flat().filter((entry) => entry.files === null).map((entry) => entry.suite))];
+  const over = wholes.filter((suite) => affectedPlanModule.partWallSeconds([[{ suite, files: null }]], options)[0] > slowest);
+  assert.ok(over.includes('production-schema'), `production-schema 不拆的墙钟应超过最慢份 ${slowest} 秒；超过的：${over.join(',')}`);
+  for (const suite of over) {
     const entries = plan.parts.flatMap((part, at) => part.filter((entry) => entry.suite === suite).map((entry) => ({ ...entry, part: at })));
     assert.ok(entries.length >= 2, `${suite} 只有 ${entries.length} 项：${JSON.stringify(entries)}`);
     for (const entry of entries) {
@@ -463,7 +472,9 @@ const MEASURED_FILES = Array.from({ length: 31 }, (_, at) => (at === 0 ? 'apps/c
 const measuredTable = () => Object.fromEntries(MEASURED_FILES.map((file, at) => [file, at === 0 ? 600 : 60]));
 const measuredPlan = (suite) => ({ graphMs: 1, groups: [{ suite, files: [...MEASURED_FILES], reasons: [] }], matches: [] });
 
-test('cebb0699 外部实测表：600 秒的文件单独占一份，各份实测秒数最大不超过平均的 1.5 倍', async () => {
+// 任务 33670baf 起各份按墙钟量（同一条 node --test 命令里文件并发跑），核数定为托管分份机的 4 核：600 秒的文件是下限，
+// 其余各份的墙钟都不超过它所在的那份。
+test('cebb0699 外部实测表：600 秒的文件单独占一份，其余各份墙钟不超过这一份', async () => {
   const dir = mkdtempSync(path.join(process.env.TEMP ?? os.tmpdir(), 'affected-seconds-'));
   try {
     const file = path.join(dir, 'seconds.json');
@@ -471,13 +482,13 @@ test('cebb0699 外部实测表：600 秒的文件单独占一份，各份实测�
     const loaded = affectedPlanModule.secondsFromFile(file);
     assert.ok(loaded.table, '读得到的实测表要返回表');
     const deps = { selectSuites: oneSuite('clued-cloud'), planTargetedFiles: async (root, suite) => measuredPlan(suite) };
-    const plan = await affectedPlan({ files: [SRC], platform: 'win32', seconds: loaded.table, deps });
-    const real = measuredTable();
-    const sums = plan.parts.map((part) => part.flatMap((entry) => entry.files ?? []).reduce((sum, name) => sum + real[name], 0));
-    const slowPart = plan.parts.find((part) => part.some((entry) => (entry.files ?? []).includes(MEASURED_FILES[0])));
-    assert.deepEqual(slowPart.flatMap((entry) => entry.files), [MEASURED_FILES[0]], '600 秒的文件单独一份');
-    const average = sums.reduce((a, b) => a + b, 0) / sums.length;
-    assert.ok(Math.max(...sums) <= average * 1.5, `各份实测秒数 ${sums.join('/')}，最大超过平均 ${average} 的 1.5 倍`);
+    const plan = await affectedPlan({ files: [SRC], platform: 'win32', seconds: loaded.table, cores: 4, deps });
+    const walls = affectedPlanModule.partWallSeconds(plan.parts, { seconds: measuredTable(), root: ROOT, cores: 4, platform: 'win32' });
+    const slowAt = plan.parts.findIndex((part) => part.some((entry) => (entry.files ?? []).includes(MEASURED_FILES[0])));
+    assert.deepEqual(plan.parts[slowAt].flatMap((entry) => entry.files), [MEASURED_FILES[0]], '600 秒的文件单独一份');
+    assert.ok(plan.parts.length > 1, '其余文件另成份');
+    assert.ok(Math.max(...walls) <= walls[slowAt], `各份墙钟 ${walls.map(Math.round).join('/')}，有份超过 600 秒文件那一份`);
+    assert.deepEqual(plan.parts.flat().flatMap((entry) => entry.files).sort(), [...MEASURED_FILES].sort(), '每个文件恰好一次');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -506,4 +517,248 @@ test('cebb0699 实测表读不到或不合形状：退回仓库表，计划照�
 test('cebb0699 parseArgs 认 --seconds-json', () => {
   assert.equal(affectedPlanModule.parseArgs(['--platform', 'win32', '--seconds-json', 'x.json']).secondsJson, path.resolve('x.json'));
   assert.equal(affectedPlanModule.parseArgs(['--platform', 'win32']).secondsJson, null);
+});
+
+// ---- 任务 33670baf（PLAN-33670baf-shard-critical-path-20261211）修前必红用例 2–4 ----
+// 新导出经命名空间取（partWallSeconds 修前不存在），修前只红这几例。
+
+// 用例 2（块 A）：计划端把它装份用的实测表交出去，两种分份作业的 Run 步用同一张表（CLUED_SHARD_SECONDS_JSON）分片。
+test('33670baf 两种分份作业的 Run 步从 affected-plan 的输出拿秒数表，计划 JSON 交出所用的实测表', () => {
+  const text = readFileSync(path.join(ROOT, '.github/workflows/clued-boarding.yml'), 'utf8');
+  const jobs = new Map();
+  const heads = [...text.matchAll(/^ {2}([a-z][a-z0-9-]*):\r?\n/gm)];
+  heads.forEach((head, at) => jobs.set(head[1], text.slice(head.index, heads[at + 1]?.index ?? text.length)));
+  const planJob = jobs.get('affected-plan');
+  for (const name of ['linux', 'windows']) {
+    assert.match(planJob, new RegExp(`\\n {6}${name}_seconds: \\$\\{\\{ steps\\.plan\\.outputs\\.${name}_seconds \\}\\}\\r?\\n`), `affected-plan 的 outputs 缺 ${name}_seconds`);
+  }
+  assert.match(planJob, /name \+ "_seconds="/, 'emit 没写出 <平台>_seconds');
+  for (const [job, name] of [['affected-part', 'linux'], ['affected-part-windows', 'windows']]) {
+    const run = jobs.get(job).split(/\n {6}- name: /).find((step) => step.startsWith('Run the affected files'));
+    assert.ok(run, `${job} 没有 Run the affected files 步`);
+    assert.match(run, new RegExp(`\\n {10}CLUED_SHARD_SECONDS_JSON: \\$\\{\\{ needs\\.affected-plan\\.outputs\\.${name}_seconds \\}\\}\\r?\\n`),
+      `${job} 的 Run 步没从 affected-plan 的输出设 CLUED_SHARD_SECONDS_JSON`);
+  }
+  // 计划 JSON 的 seconds：用了实测表就是那张表，用仓库表就是 null（执行端拿到空值，同样退回仓库表）。
+  const dir = mkdtempSync(path.join(process.env.TEMP ?? os.tmpdir(), 'affected-seconds-out-'));
+  try {
+    const list = path.join(dir, 'files.txt');
+    const measured = path.join(dir, 'seconds.json');
+    writeFileSync(list, '');
+    const table = { 'scripts/ci/retrigger-counter.test.mjs': 7, 'scripts/ci/affected-plan.test.mjs': 11 };
+    writeFileSync(measured, JSON.stringify(table));
+    const script = path.join(ROOT, 'scripts/ci/affected-plan.mjs');
+    const run = (...extra) => {
+      const child = spawnSync(process.execPath, [script, '--platform', 'win32', '--files-from', list, ...extra], { encoding: 'utf8' });
+      assert.equal(child.status, 0, child.stderr);
+      return JSON.parse(child.stdout);
+    };
+    assert.deepEqual(run('--seconds-json', measured).seconds, table);
+    assert.equal(run().seconds, null);
+    writeFileSync(measured, '');
+    assert.equal(run('--seconds-json', measured).seconds, null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// #1660 那次 Windows 实测表（675 键，摘要 f19584f6f700，shard-seconds-latest 取自 staging 运行 48739612040 及之前）里，
+// 这 9 个整跑套件用到的 221 个键。
+const under = (prefix, names) => Object.fromEntries(Object.entries(names).map(([name, value]) => [`${prefix}${name}.test.mjs`, value]));
+const SECONDS_1660_WIN = {
+  ...under('work/independent-ci-resident-v1/rollout/test/', {
+    'fleet-accept-generation-order': 1, 'fleet-accept-seal': 115, 'fleet-accept': 1, 'fleet-ci-reinstall': 85,
+    'fleet-debug-install': 128, 'fleet-delivery-evidence': 1, 'fleet-delivery-kit': 1, 'fleet-delivery-windows': 50,
+    'fleet-fetch': 5, 'fleet-lock-evidence': 2, 'fleet-maintenance-refusal': 3, 'fleet-package-label': 6,
+    'fleet-package-version': 4, 'fleet-publish-network': 1, 'fleet-release-admission': 4, 'fleet-self-pull': 193,
+    'fleet-upgrade': 65, precheck: 12, rollout: 1,
+  }),
+  ...under('work/independent-ci-resident-v1/test/', {
+    'c-rules-reporter': 1, 'clock-lock': 1, 'companion-alerts-heartbeat': 2, 'companion-heartbeat': 1,
+    'companion-instance-lock': 1, 'companion-k3-behavior': 72, 'companion-qualify-evidence': 10,
+    'companion-run-ignores-constraints': 13, 'companion-token': 15, 'drill-fresh-checkout': 5, 'drill-guest-probe': 59,
+    'drill-kit-host-tools': 1, 'drill-r10-companion-evidence': 9, 'drill-r12-queued-evidence': 14,
+    'drill-r13-a2-verify': 13, 'drill-r13-a8-m5': 31, 'drill-r4-defects': 11, 'drill-r9-entry': 20,
+    'drill-r9-followup': 12, 'drill-server-stand-in': 45, 'drill-server-sync': 38, 'drill-vm-finalize-accept': 32,
+    'drill-vm-part2': 140, 'drill-vm-part3': 117, 'drill-vm-part4': 190, 'env-failure': 1, 'first-install-chain': 59,
+    'first-install-host-pwsh': 2, 'first-install-node-key-flow': 3, 'first-install-r5-defects': 20,
+    'first-install-r5-host-prep': 15, 'first-install-r5-launcher': 46, 'first-install-r5-node-key': 1,
+    'first-install-state-parent': 16, 'first-install-switch': 16, 'fleet-facts-wiring': 6, 'fleet-facts': 8,
+    'fleet-lag-alert': 1, 'fleet-node-children-1': 3, 'fleet-node-children-2': 123, 'fleet-node-children-3': 59,
+    'fleet-node-children': 1, 'fleet-node-powershell': 104, 'fleet-wsl-capacity': 1, 'install-progress': 10,
+    'instance-lock': 1, 'intake-pause': 2, 'launcher-verify-not-passed': 19, 'linux-quiescence-deadline': 1,
+    'linux-quiescence-jobs': 1, 'm5b-import-argv': 2, 'm5b-reinstall-regressions': 4, mailbox: 1,
+    'multi-duty-contract': 1, 'native-child': 19, 'no-notifications': 1, 'node-identity': 1, 'offline-drill': 1,
+    'old-path-freeze-plane': 1, 'old-path-heartbeat': 1, 'old-path-no-publish': 1, 'old-path-structure': 1,
+    'package-ps1-ascii': 5, package: 7, 'panel-dispatch': 1, 'pool-alert': 1, 'preserved-install-diagnostics': 15,
+    'production-root-guard': 5, 'ps-comma-return-callers': 9, 'publication-recovery': 1, 'queue-report': 1,
+    'receipts-segment': 1, 'relay-parent-acl': 5, 'renewal-key-check': 1, 'resident-start-lock': 3,
+    'retention-alert-config': 1, retention: 1, 'roles-public': 1, 'runner-slot': 10, 'scope-isolation-guard': 1,
+    'secret-fingerprint': 1, selfcheck: 1, 'service-logon-grant': 1, 'service-main-pause-wiring': 1,
+    'sign-qualification': 1, status: 3, 'stop-request': 1, 'supervisor-instance': 1, 'upgrade-mailbox': 1,
+    'verify-state-files-have-writers': 1, 'verify-verdict': 1, 'wsl-client': 1,
+  }),
+  ...under('work/actions-hosted-migration/independent-ci-v1/test/', {
+    'batch-claim-rewrite': 1, 'batch-route-startup': 1, 'ci-connection-install': 62, 'ci-connection-parity': 1,
+    'ci-connection-source-guard': 1, 'ci-connection-upgrade': 4, 'ci-connection': 2, 'ci-scan-start-bridge': 1,
+    'claim-assist-native': 1, 'clock-lock': 2, 'clock-skew': 1, 'formal-fixed-role-gitleaks-successor': 1,
+    'formal-fixed-role-policy-v3-size': 1, 'formal-gitleaks-v3-required-history': 1, 'formal-trivy-cache-network': 1,
+    'formal-trivy-cache-reclaim': 1, 'formal-trivy-scan-start-window': 1, 'frozen-production-port': 2,
+    'github-budget': 1, 'github-read-retry': 1, github: 1, 'issuer-refs-transient': 3, 'job-v3': 1,
+    'linux-worker-final-admission': 1, 'native-claim-observation-retry': 1, 'native-guarded-publication': 1,
+    'native-publisher-entry-wiring': 1, 'native-revocation-record': 1, 'native-revocation-stage': 1, 'pr-a-review': 1,
+    'pr-lifecycle-static': 1, 'protected-job-bridge-v2': 1, 'provenance-v1': 1, 'publisher-adopt-copy': 1,
+    'pure-v2-csharp': 2, queue: 1, 'relay-diagnostic': 1, 'relay-machine-wsl': 1, 'relay-roundtrip-opt': 22,
+    'resident-v2-admission': 1, 'resident-v2-bridge': 21, 'resident-v2-build-bundle': 2, 'resident-v2-closure': 1,
+    'resident-v2-contracts': 1, 'resident-v2-entry-runtime-reasons': 1, 'resident-v2-github-readback': 1,
+    'resident-v2-node-profile': 3, 'resident-v2-prep-budget': 3, 'resident-v2-publishers': 2,
+    'resident-v2-quota-phase1': 1, 'resident-v2-stage': 7, 'role-probe-watch': 1, 's-not-h': 1,
+    'scan-publish-merge-slot': 2, 'scan-result-cache': 1, 'scan-start-native-port': 1,
+    'stage1-settled-merged-outcome': 1, 'stale-facts-production-wiring': 1, 'stale-facts-publish': 1,
+    'state-retention': 1, 'train-facts': 1, 'train-hosted-entry': 8, 'train-landing-e2e': 3, 'train-landing': 2,
+    'train-large-pr-progress': 16, 'train-parallel-bisect': 1, 'train-rehearsal': 1, 'train-rules': 1, 'train-run': 1,
+    'train-single-green': 1, 'train-strict-front': 2, 'train-strict': 1, 'train-sweep-proof-same-ms': 1,
+    'train-sweep': 5, 'trusted-workflow-pins': 2,
+  }),
+  ...under('apps/clued-cloud/tests/', {
+    'ci-connection-renew-splice': 14, 'fleet-installer-windows-db': 16, 'fleet-node-contract-db': 11,
+    'fleet-previous-contract-db': 338, 'pg-cluster-pgctl-db': 6, 'resource-center-daily-install': 3,
+  }),
+  ...under('scripts/ci/', {
+    allocation: 1, 'check-powershell-count': 1, 'ci-required-selection-budget': 3,
+    'ci-required-selection-candidate': 18, 'ci-required-selection-flaky': 35, 'ci-required-selection-lanes': 5,
+    'ci-required-selection-timeout': 82, 'ci-required-selection-toolchain': 1, 'ci-required-selection': 244,
+    'clued-independent-supervisor': 2, 'clued-merge-slot-ci': 5, 'clued-production-release-rollback-cancel': 1,
+    'clued-release-door': 1, 'clued-tree-reuse': 1, 'clued-work-admission': 27, 'local-verify-concurrency': 44,
+    'local-verify': 11, 'merge-admission-policy-file': 1, 'merge-admission-policy': 11, 'targeted-remote': 7,
+  }),
+  ...under('scripts/runner/', {
+    'clued-runner-hook-loader': 1, 'clued-runner-job-started': 22, 'install-hook-loader': 1, 'qualify-work-handover': 4,
+  }),
+  'offline-drill (work/independent-ci-resident-v1) node drill/offline-drill.mjs': 1,
+  'powershell-count (.) node scripts/ci/check-powershell-count.mjs': 1,
+  'resident-python (work/independent-ci-resident-v1) python -I -B -m unittest discover -s rollout/test -p test_*.py': 23,
+  'resident-python (work/independent-ci-resident-v1) python -I -B -m unittest discover -s test -p test_*.py': 62,
+  'source-v2-python (.) python -I -B -m unittest discover -s work/actions-hosted-migration/independent-ci-v1/test -p test_*.py': 7,
+};
+const SUITES_1660_WIN = ['resident-node', 'selection', 'fleet-contract', 'offline-drill', 'source-v2-node', 'admission-self-tests',
+  'resident-python', 'source-v2-python', 'powershell-count'];
+// #1660（运行 48744994384）affected-plan 实际给出的 Windows 四份。
+const PLAN_1660_WIN = [
+  [{ suite: 'resident-node', files: null, shard: '1/4' }, { suite: 'selection', files: null, shard: '1/2' },
+    { suite: 'fleet-contract', files: null, shard: '2/2' }, { suite: 'offline-drill', files: null }],
+  [{ suite: 'resident-node', files: null, shard: '2/4' }, { suite: 'source-v2-node', files: null }, { suite: 'admission-self-tests', files: null }],
+  [{ suite: 'resident-node', files: null, shard: '3/4' }, { suite: 'selection', files: null, shard: '2/2' }, { suite: 'resident-python', files: null },
+    { suite: 'source-v2-python', files: null }, { suite: 'powershell-count', files: null }],
+  [{ suite: 'resident-node', files: null, shard: '4/4' }, { suite: 'fleet-contract', files: null, shard: '1/2' }],
+];
+// 托管机 4 核（ubuntu-24.04、windows-2025），计划与分份作业同核数。
+const HOSTED_CORES = 4;
+const wallOptions = (seconds) => ({ seconds, root: ROOT, cores: HOSTED_CORES, platform: 'win32', env: { ...process.env, CI_BASE_SHA: 'base' } });
+const spread = (loads) => Math.max(...loads) / (loads.reduce((sum, load) => sum + load, 0) / loads.length);
+
+// 用例 3（块 B）：按墙钟装份，#1660 的输入下最慢份不超过平均份的 1.25 倍；#1660 实际的四份按墙钟算超过 1.25（用例分得出新旧模型）。
+test('33670baf 墙钟均衡：#1660 的 Windows 输入装出的最慢份 / 平均份不超过 1.25，原计划超过', () => {
+  const partWallSeconds = affectedPlanModule.partWallSeconds;
+  assert.equal(typeof partWallSeconds, 'function', 'affected-plan.mjs 没导出 partWallSeconds（按墙钟评估各份）');
+  const items = SUITES_1660_WIN.map((suite) => ({ suite, files: null }));
+  const { parts, loads } = affectedPlanModule.packWithLoads(items, { ...wallOptions(SECONDS_1660_WIN), maxParts: 4 });
+  assert.equal(parts.length, 4);
+  assert.deepEqual(loads, partWallSeconds(parts, wallOptions(SECONDS_1660_WIN)), 'loads 就是按墙钟评估的各份秒数');
+  assert.ok(spread(loads) <= 1.25, `新模型各份 ${loads.map(Math.round).join('/')}，最慢 / 平均 ${spread(loads).toFixed(2)}`);
+  const old = partWallSeconds(PLAN_1660_WIN, wallOptions(SECONDS_1660_WIN));
+  assert.ok(spread(old) > 1.25, `#1660 原计划按墙钟 ${old.map(Math.round).join('/')}，最慢 / 平均 ${spread(old).toFixed(2)}`);
+  // 每个套件的每一片各跑一次，整套不重不漏。
+  const shards = new Map();
+  for (const entry of parts.flat()) {
+    assert.equal(entry.files, null);
+    shards.set(entry.suite, [...(shards.get(entry.suite) ?? []), entry.shard ?? '1/1']);
+  }
+  assert.deepEqual([...shards.keys()].sort(), [...SUITES_1660_WIN].sort());
+  for (const [suite, list] of shards) {
+    const total = Number(list[0].split('/')[1]);
+    assert.deepEqual(list.sort(), Array.from({ length: total }, (_, at) => `${at + 1}/${total}`).sort(), suite);
+  }
+});
+
+// 用例 4（块 B2）：装依赖开销从实测运行读，读不到才用兜底中位数。从模拟的最近一次全绿运行一路走到规划：
+// 作业列表里四个分份作业的 "Install the application dependencies the selected suites need" 步，三个真装了 apps/clued-cloud
+// （日志有 ci-deps 的 installed 行），用时 25、30、41 秒；第四个那步什么都没装（2 秒，不是装依赖的样本）。
+// shard-seconds-latest 产出的表里 install apps/clued-cloud 是中位数 30；经工作流同一条路（写成文件、--seconds-json、
+// secondsFromFile）交给 affectedPlan，含 fleet-contract 的份按 30 秒计装依赖，分份随之变化（兜底 131 秒时分两份，实测 30 秒时一份）。
+test('33670baf 装依赖秒数接实测：jobs 里 Install 步的用时 → shard-seconds-latest 的 install 键 → affected-plan 分份随之变', async (t) => {
+  const partWallSeconds = affectedPlanModule.partWallSeconds;
+  assert.equal(typeof partWallSeconds, 'function', 'affected-plan.mjs 没导出 partWallSeconds（按墙钟评估各份）');
+  const fleetFile = 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs';
+  const plainFile = 'scripts/ci/retrigger-counter.test.mjs';
+  const INSTALL_STEP = 'Install the application dependencies the selected suites need';
+  const at = (base, seconds) => new Date(Date.parse(base) + seconds * 1000).toISOString();
+  const START = '2026-12-10T02:00:05Z';
+  const job = (id, installSeconds) => ({ id, name: `ci-suites-windows-shard-${id}`, conclusion: 'success', steps: [
+    { name: 'Select suites', conclusion: 'success', started_at: '2026-12-10T02:00:00Z', completed_at: START },
+    { name: INSTALL_STEP, conclusion: 'success', started_at: START, completed_at: at(START, installSeconds) },
+    { name: 'Select and run the suites declared for Windows', conclusion: 'success', started_at: at(START, installSeconds), completed_at: at(START, 600) },
+  ] });
+  const installed = '2026-12-10T02:00:20.0000000Z ci-deps: installed D:\\a\\clued\\clued\\candidate\\apps\\clued-cloud offline from the dependency store (clued-cloud)\n';
+  const timed = `2026-12-10T02:05:00.0000000Z ci-suites: file-seconds {"${fleetFile}":100,"${plainFile}":100} metronome null\n`;
+  const nothing = '2026-12-10T02:00:06.0000000Z No selected suite needs application dependencies; nothing installed.\n';
+  const runs = '/actions/workflows/clued-required-tests-windows.yml/runs?';
+  const routes = [
+    [runs, { workflow_runs: [{ id: 300, created_at: '2026-12-10T02:00:00Z' }] }],
+    ['/actions/runs/300/jobs', { jobs: [job(1, 25), job(2, 41), job(3, 30), job(4, 2)] }],
+    ['/actions/jobs/1/logs', installed + timed], ['/actions/jobs/2/logs', installed + timed],
+    ['/actions/jobs/3/logs', installed + timed], ['/actions/jobs/4/logs', nothing + timed],
+  ];
+  const fetchImpl = async (url) => {
+    const hit = routes.find(([needle]) => String(url).includes(needle));
+    if (!hit) throw new Error(`unexpected request: ${url}`);
+    const body = typeof hit[1] === 'string' ? hit[1] : JSON.stringify(hit[1]);
+    return { ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body };
+  };
+  const { table, reason } = await latestShardSeconds({ repo: 'clued/clued', workflow: 'clued-required-tests-windows.yml', token: 't',
+    fetchImpl, baseTable: {}, log: () => {} });
+  assert.ok(table, reason);
+  assert.equal(table['install apps/clued-cloud'], 30,
+    `shard-seconds-latest 的表应有 install apps/clued-cloud = 三次真装 25/30/41 秒的中位数 30（没装的那步不算），实际表：${JSON.stringify(table)}`);
+
+  // 工作流同一条路：place 的 shard_seconds 输出写成文件，affected-plan --seconds-json 经 secondsFromFile 读回。
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'affected-install-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'seconds-windows.json');
+  writeFileSync(file, JSON.stringify(table));
+  const loaded = affectedPlanModule.secondsFromFile(file);
+  assert.ok(loaded.table, loaded.reason);
+  const deps = {
+    selectSuites: () => ({ suites: ['fleet-contract', 'retrigger-counter'], reason: 'test' }),
+    planTargetedFiles: async () => ({ graphMs: 0, matches: [],
+      groups: [{ suite: 'fleet-contract', files: [fleetFile], reasons: [] }, { suite: 'retrigger-counter', files: [plainFile], reasons: [] }] }),
+  };
+  const planWith = (seconds) => affectedPlan({ files: [fleetFile, plainFile], platform: 'win32', seconds, cores: HOSTED_CORES, deps });
+  const measured = await planWith(loaded.table);
+  const withoutInstall = new Map([...loaded.table].filter(([key]) => !key.startsWith('install ')));
+  const fallback = await planWith(withoutInstall);
+  const sum = (loads) => loads.reduce((total, load) => total + load, 0);
+  // 读不到实测键时按 Windows 兜底 131 秒：102 + 102 + 131 = 335 秒超过一份 300 秒，分两份；实测 30 秒时 234 秒，一份装下。
+  assert.equal(fallback.parts.length, 2, `兜底时各份 ${fallback.partSeconds.join('/')}`);
+  assert.equal(measured.parts.length, 1, `按实测装依赖 30 秒应一份装下，实际各份 ${measured.partSeconds.join('/')}`);
+  assert.equal(sum(fallback.partSeconds) - sum(measured.partSeconds), 131 - 30, '两种计划只差装依赖的秒数（兜底 131 换成实测 30）');
+  const [withDeps, without] = partWallSeconds([[{ suite: 'fleet-contract', files: [fleetFile] }], [{ suite: 'retrigger-counter', files: [plainFile] }]],
+    wallOptions(loaded.table));
+  assert.equal(withDeps - without, 30, `含 fleet-contract 的份 ${withDeps} 秒，不含的 ${without} 秒：差的应是实测装依赖 30 秒`);
+  // 两份都装依赖时各算一次。
+  const twice = partWallSeconds([[{ suite: 'fleet-contract', files: [fleetFile] }], [{ suite: 'fleet-contract', files: [fleetFile] }]], wallOptions(loaded.table));
+  assert.deepEqual(twice, [withDeps, withDeps]);
+
+  // #1660 的输入：fleet-contract 只在一份里（整套或它的各片都在同一份）。
+  const items = SUITES_1660_WIN.map((suite) => ({ suite, files: null }));
+  const { parts } = affectedPlanModule.packWithLoads(items, { ...wallOptions(SECONDS_1660_WIN), maxParts: 4 });
+  const fleetParts = parts.map((part, index) => (part.some((entry) => entry.suite === 'fleet-contract') ? index : -1)).filter((index) => index >= 0);
+  assert.equal(fleetParts.length, 1, `fleet-contract 分在第 ${fleetParts.map((index) => index + 1).join('、')} 份`);
+
+  // 定向：fleet-contract 的两个文件各 150 秒、另一套件一个 100 秒文件，分两份时 fleet-contract 的两个文件同份（一次装依赖）。
+  const [a, b] = ['apps/clued-cloud/tests/fleet-node-contract-db.test.mjs', 'apps/clued-cloud/tests/fleet-previous-contract-db.test.mjs'];
+  const targeted = affectedPlanModule.packWithLoads([{ suite: 'fleet-contract', files: [a, b] }, { suite: 'retrigger-counter', files: [plainFile] }],
+    { ...wallOptions({ [a]: 150, [b]: 150, [plainFile]: 100 }), maxParts: 4 });
+  const holding = (one) => targeted.parts.findIndex((part) => part.some((entry) => entry.files?.includes(one)));
+  assert.equal(holding(a), holding(b), `fleet-contract 的两个文件分在第 ${holding(a) + 1}、${holding(b) + 1} 份`);
 });
