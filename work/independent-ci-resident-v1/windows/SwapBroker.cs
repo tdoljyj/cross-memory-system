@@ -245,7 +245,7 @@ public sealed class SwapBroker : ServiceBase
         return new Dictionary<string,object>{{"contract",RenewResponse},{"requestId",id},{"kind",kind},{"code","RENEW_INTERRUPTED"}};
     }
     void ObserveConnection(string kind) {
-        string code=null, deliveryCode=null;Renewal.Connection result=null;
+        string code=null, deliveryCode=null;Renewal.Connection result=null;List<object> deliveryRefusals=null;
         Dictionary<string,object> delivery=null;
         try {
             var config=LoadConfig();
@@ -258,7 +258,7 @@ public sealed class SwapBroker : ServiceBase
                     result=gateway.Run(store,null,standbyConfirmation);
                 else result=gateway.Probe(Renewal.Digest(Renewal.Token(store.Read("token"))));
                 if(kind=="ci") {
-                    try { delivery=ObserveFleetDelivery(config,gateway,store,result,out deliveryCode); } catch { /* Unknown delivery evidence. */ }
+                    try { delivery=ObserveFleetDelivery(config,gateway,store,result,out deliveryCode,out deliveryRefusals); } catch { /* Unknown delivery evidence. */ }
                 }
             }
         } catch(BrokerRefusal refusal) {code=refusal.Code;}catch {code="RENEW_UNAVAILABLE";}
@@ -266,7 +266,8 @@ public sealed class SwapBroker : ServiceBase
             at=Renewal.Stamp(DateTime.UtcNow),code=code,nodeId=result==null?null:result.Node,
             bindingId=result==null?null:result.Binding,bindingGeneration=result==null?0:result.Generation,expiresAt=result==null?null:Renewal.Stamp(result.Expires),
             renewalWindowOpensAt=result==null?null:result.WindowStamp,onDuty=kind=="ci" && result!=null && result.OnDuty,
-            fleetTarget=kind=="ci" && result!=null ? result.FleetTarget : null, delivery=delivery, deliveryCode=deliveryCode
+            fleetTarget=kind=="ci" && result!=null ? result.FleetTarget : null, delivery=delivery, deliveryCode=deliveryCode,
+            deliveryRefusals=deliveryRefusals
         });
             WritePublicRecord(Path.Combine(root,"broker","renew-"+kind+".json"),json);
             if(kind=="ci") FleetPull.ProjectReinstallProbe(json);
@@ -279,8 +280,8 @@ public sealed class SwapBroker : ServiceBase
     // Only bounded booleans and hashes leave the Broker. The protected CI
     // record, token, ACLs and process identities stay on this host.
     Dictionary<string,object> ObserveFleetDelivery(BrokerConfig config, RenewalGateway gateway,
-      RenewalFiles store, Renewal.Connection live, out string deliveryCode) {
-      deliveryCode=null;
+      RenewalFiles store, Renewal.Connection live, out string deliveryCode, out List<object> deliveryRefusals) {
+      deliveryCode=null; deliveryRefusals=null;
       if (live == null || live.Expires <= DateTime.UtcNow || store.Read("intent") != null) return null;
       var token = Renewal.Token(store.Read("token"));
       string record = store.Read("record");
@@ -315,7 +316,7 @@ public sealed class SwapBroker : ServiceBase
         {"supervisorSourceSha256",supervisor ? Renewal.Str(receipt,"companionSupervisorSourceSha256") : null},
         {"acl",true},{"connectionCarry",true},
         {"operations",fleetPullRequestId!=null ? (object)false : upgrade},
-        {"processClearance",InspectFleetLocks(config.Node.OwnerSid,resident,receiptSha,out deliveryCode)}
+        {"processClearance",InspectFleetLocks(config.Node.OwnerSid,config.Node.ControllerSid,resident,receiptSha,out deliveryCode,out deliveryRefusals)}
       };
     }
     bool? ReadFleetUpgradeState() {
@@ -338,8 +339,9 @@ public sealed class SwapBroker : ServiceBase
       return Renewal.List(Renewal.Object(manifest),"files").Cast<Dictionary<string,object>>()
         .Single(row=>Renewal.Str(row,"path")==relative);
     }
-    internal static bool? EvaluateFleetLockOutput(string output,out string code) {
-      code="LOCKS_OUTPUT_REFUSED";
+    // Every refusing process with the reasons the lock tool gave, so the probe names what failed (def82806).
+    internal static bool? EvaluateFleetLockOutput(string output,out string code,out List<object> refusals) {
+      code="LOCKS_OUTPUT_REFUSED"; refusals=new List<object>();
       try {
         var readback=Renewal.Object(output);
         if (Renewal.Str(readback,"status")!="OBSERVED" ||
@@ -349,13 +351,27 @@ public sealed class SwapBroker : ServiceBase
         var external=Renewal.List(readback,"external");
         var unknown=Renewal.List(readback,"unknownProcesses");
         if (external==null || unknown==null) return null;
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        foreach (var list in new[]{external,unknown}) {
+          foreach (var row in list) {
+            var fields=row as Dictionary<string,object>;
+            var refusal=new Dictionary<string,object>();
+            if (fields==null) refusal["pid"]=row;
+            else foreach (var name in new[]{"pid","startedFileTime","image","ownerSid","reasons"}) {
+              object value; if (fields.TryGetValue(name,out value)) refusal[name]=value;
+            }
+            object pid; refusal.TryGetValue("pid",out pid);
+            if (seen.Add(Convert.ToString(pid,System.Globalization.CultureInfo.InvariantCulture))) refusals.Add(refusal);
+          }
+        }
         if (external.Count!=0) { code="LOCKS_EXTERNAL"; return false; }
         if (unknown.Count!=0) { code="LOCKS_UNKNOWN_PROCESS"; return false; }
         code=null;
         return true;
-      } catch { return null; }
+      } catch { refusals=new List<object>(); return null; }
     }
-    bool? InspectFleetLocks(string ownerSid,string resident,string receiptSha,out string code) {
+    bool? InspectFleetLocks(string ownerSid,string controllerSid,string resident,string receiptSha,out string code,out List<object> refusals) {
+      refusals=new List<object>();
       try {
         string manifest=RenewalFiles.ReadProtected(Path.Combine(root,@"config\resident-installed-manifest.json"),262144,false,null,false);
         if (Renewal.Digest(manifest)!=resident) { code="LOCKS_MANIFEST_CHANGED"; return null; }
@@ -365,7 +381,8 @@ public sealed class SwapBroker : ServiceBase
         if (Renewal.Digest(raw)!=Renewal.Str(entry,"sha256")) { code="LOCKS_SCRIPT_CHANGED"; return null; }
         var psi=new System.Diagnostics.ProcessStartInfo(@"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
           "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+script+"\" -Root \""+root+
-          "\" -ExpectedInstallReceiptSha256 "+receiptSha+" -CompanionSid "+ownerSid);
+          "\" -ExpectedInstallReceiptSha256 "+receiptSha+" -CompanionSid "+ownerSid+
+          (Regex.IsMatch(controllerSid ?? "",@"^S-1-5-21-\d+-\d+-\d+-\d+$") ? " -ControllerSid "+controllerSid : ""));
         psi.UseShellExecute=false; psi.CreateNoWindow=true;
         psi.RedirectStandardOutput=true; psi.RedirectStandardError=true;
         using (var child=System.Diagnostics.Process.Start(psi)) {
@@ -376,7 +393,7 @@ public sealed class SwapBroker : ServiceBase
           if (!output.Wait(1000) || !error.Wait(1000) || output.Result.Length>262144) {
             code="LOCKS_OUTPUT_REFUSED"; return null;
           }
-          return EvaluateFleetLockOutput(output.Result,out code);
+          return EvaluateFleetLockOutput(output.Result,out code,out refusals);
         }
       } catch { code="LOCKS_FAILED"; return null; }
     }

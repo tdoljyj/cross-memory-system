@@ -3,7 +3,7 @@
 # Directories cannot be registered; this does not prove that a directory has no open handles.
 [CmdletBinding()]
 param([string]$Root = 'C:\ProgramData\CluedIndependentCI\resident', [switch]$LibraryOnly,
-  [ValidatePattern('^[0-9a-f]{64}$')][string]$ExpectedInstallReceiptSha256, [string]$CompanionSid)
+  [ValidatePattern('^[0-9a-f]{64}$')][string]$ExpectedInstallReceiptSha256, [string]$CompanionSid, [string]$ControllerSid)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 if (-not ('CluedRehearsalLocks.Query' -as [type])) {
@@ -33,24 +33,38 @@ namespace CluedRehearsalLocks {
       out System.Runtime.InteropServices.ComTypes.FILETIME kernel, out System.Runtime.InteropServices.ComTypes.FILETIME user);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool QueryFullProcessImageName(IntPtr handle, uint flags, StringBuilder path, ref uint size);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-    public static long LiveStarted(uint pid) {
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int infoClass, IntPtr buffer, int length, out int needed);
+    public sealed class Facts { public uint Pid; public long Started; public string Image; public string Owner; public int Error; }
+    // Creation time, image and token owner come from ONE handle, so they describe the same process instance.
+    public static Facts ReadFacts(uint pid) {
+      Facts facts = new Facts(); facts.Pid = pid;
       IntPtr handle = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION only
-      if (handle == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+      if (handle == IntPtr.Zero) { facts.Error = Marshal.GetLastWin32Error(); return facts; }
       try {
         System.Runtime.InteropServices.ComTypes.FILETIME created, exited, kernel, user;
-        if (!GetProcessTimes(handle, out created, out exited, out kernel, out user)) throw new Win32Exception(Marshal.GetLastWin32Error());
-        return ((long)(uint)created.dwHighDateTime << 32) | (uint)created.dwLowDateTime;
-      } finally { CloseHandle(handle); }
-    }
-    public static string LiveImage(uint pid) {
-      IntPtr handle = OpenProcess(0x1000, false, pid);
-      if (handle == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
-      try {
+        if (GetProcessTimes(handle, out created, out exited, out kernel, out user))
+          facts.Started = ((long)(uint)created.dwHighDateTime << 32) | (uint)created.dwLowDateTime;
         StringBuilder path = new StringBuilder(32768); uint size = 32768;
-        if (!QueryFullProcessImageName(handle, 0, path, ref size)) throw new Win32Exception(Marshal.GetLastWin32Error());
-        return path.ToString();
+        if (QueryFullProcessImageName(handle, 0, path, ref size)) facts.Image = path.ToString();
+        IntPtr token;
+        if (OpenProcessToken(handle, 0x0008, out token)) { // TOKEN_QUERY
+          try {
+            int needed;
+            GetTokenInformation(token, 1, IntPtr.Zero, 0, out needed); // TokenUser: size only
+            if (needed > 0) {
+              IntPtr buffer = Marshal.AllocHGlobal(needed);
+              try {
+                if (GetTokenInformation(token, 1, buffer, needed, out needed))
+                  facts.Owner = new System.Security.Principal.SecurityIdentifier(Marshal.ReadIntPtr(buffer)).Value;
+              } finally { Marshal.FreeHGlobal(buffer); }
+            }
+          } finally { CloseHandle(token); }
+        }
       } finally { CloseHandle(handle); }
+      return facts;
     }
+
     [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern uint RmStartSession(out uint handle, uint flags, StringBuilder key);
     [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern uint RmRegisterResources(uint handle, uint count,
       [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string[] files, uint apps, Identity[] processes, uint services, string[] names);
@@ -110,152 +124,56 @@ namespace CluedRehearsalLocks {
 }
 '@
 }
-function Get-LiveProcessStarted([uint32]$pidValue) { return [CluedRehearsalLocks.Query]::LiveStarted($pidValue) }
-function Get-LiveProcessImage([uint32]$pidValue) { return [CluedRehearsalLocks.Query]::LiveImage($pidValue) }
-function Test-CurrentProcessIdentity([uint32]$pidValue, [long]$started, [int]$precisionTicks = 1) {
-  if ($started -le 0 -or $precisionTicks -notin @(1, 10)) { return $false }
-  try {
-    $actual = Get-LiveProcessStarted $pidValue
-    return (($actual - ($actual % $precisionTicks)) -eq $started)
-  } catch {
-    # Hardened service process DACLs can deny even QUERY_LIMITED_INFORMATION.
-    # CIM's system provider exposes immutable creation time at microsecond
-    # precision; re-query that exact PID, never infer identity from PID alone.
-    if ($precisionTicks -ne 10) { return $false }
+function Read-NativeProcessFacts([uint32]$pidValue) { return [CluedRehearsalLocks.Query]::ReadFacts($pidValue) }
+# One process's identity: creation time, image and token owner from one native handle. WMI fills only what a hardened
+# DACL denies (its creation time has microsecond precision). $null: the process is gone, or its PID now names another process.
+function Get-ProcessFacts([uint32]$pidValue) {
+  $native = Read-NativeProcessFacts $pidValue
+  if ($native.Error -eq 87) { return $null } # ERROR_INVALID_PARAMETER: no such process
+  $facts = [pscustomobject]@{ pid = $pidValue; startedFileTime = [long]$native.Started; precisionTicks = 1
+    image = $(if ($native.Image) { [string]$native.Image } else { $null }); ownerSid = $(if ($native.Owner) { [string]$native.Owner } else { $null }) }
+  if ($facts.startedFileTime -gt 0 -and $facts.ownerSid -and $facts.image) { return $facts }
+  try { $rows = @(Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId=" + $pidValue) -ErrorAction Stop) } catch { return $facts }
+  if ($rows.Count -ne 1) { return $null }
+  $row = $rows[0]
+  if ($null -ne $row.CreationDate) {
+    $cimStarted = $row.CreationDate.ToUniversalTime().ToFileTimeUtc()
+    if ($facts.startedFileTime -le 0) { $facts.startedFileTime = $cimStarted; $facts.precisionTicks = 10 }
+    elseif ($cimStarted -ne ($facts.startedFileTime - ($facts.startedFileTime % 10))) { return $null }
+  }
+  if (-not $facts.image -and $row.ExecutablePath) { $facts.image = [string]$row.ExecutablePath }
+  if (-not $facts.ownerSid) {
     try {
-      $current = @(Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId=" + $pidValue))
-      return ($current.Count -eq 1 -and [uint32]$current[0].ProcessId -eq $pidValue -and $null -ne $current[0].CreationDate -and
-        $current[0].CreationDate.ToUniversalTime().ToFileTimeUtc() -eq $started)
-    } catch { return $false }
+      $owner = Invoke-CimMethod -InputObject $row -MethodName GetOwnerSid -ErrorAction Stop
+      if ($owner.ReturnValue -eq 0 -and $owner.Sid) { $facts.ownerSid = [string]$owner.Sid }
+    } catch { }
   }
+  return $facts
 }
-function Test-ExpectedLocker($item, $expected, $precisions = $null) {
-  $pidValue = [uint32]$item.Process.Pid
-  $precision = 1
-  if ($null -ne $precisions -and $precisions.ContainsKey($pidValue)) { $precision = $precisions[$pidValue] }
-  $rmStart = [CluedRehearsalLocks.Query]::Start($item)
-  if ($precision -notin @(1, 10) -or -not $expected.ContainsKey($pidValue) -or
-      $expected[$pidValue] -ne ($rmStart - ($rmStart % $precision))) { return $false }
-  return (Test-CurrentProcessIdentity $pidValue $expected[$pidValue] $precision)
+function Get-ServiceAccountSid([string]$name) {
+  $key = Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $name) -ErrorAction SilentlyContinue
+  if ($null -eq $key -or -not $key.PSObject.Properties['ObjectName']) { return $null }
+  $account = [string]$key.ObjectName
+  if ($account -ieq 'LocalSystem') { return 'S-1-5-18' }
+  try { return ([Security.Principal.NTAccount]$account).Translate([Security.Principal.SecurityIdentifier]).Value } catch { return $null }
 }
-function Test-CurrentProcessSnapshot($snapshot) {
-  $precision = 1
-  if ($snapshot.PSObject.Properties['precisionTicks']) { $precision = $snapshot.precisionTicks }
-  return (Test-CurrentProcessIdentity ([uint32]$snapshot.pid) $snapshot.startedFileTime $precision)
+# The node's accounts, read from the node itself: the three services' logon accounts plus the companion and controller
+# accounts the caller pins. The operator's interactive account is never one of them.
+function Get-NodeAccountSids {
+  $sids = @(foreach ($name in @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader')) { Get-ServiceAccountSid $name })
+  foreach ($sid in @($CompanionSid, $ControllerSid)) { if ($sid -match '^S-1-5-21-\d+-\d+-\d+-\d+$') { $sids += $sid } }
+  return @($sids | Where-Object { $_ } | Sort-Object -Unique)
 }
-function Test-ExpectedChildIdentity($parent, $child, $expected) {
-  return ($expected.ContainsKey([uint32]$parent.pid) -and $expected[[uint32]$parent.pid] -eq $parent.startedFileTime -and
-    $child.parentPid -eq $parent.pid -and $child.startedFileTime -ge $parent.startedFileTime)
+# Every condition that fails is reported, not only the first.
+function Get-RefusalReasons($facts, [string[]]$accounts) {
+  $reasons = @()
+  if ($facts.startedFileTime -le 0) { $reasons += 'START_UNREADABLE' }
+  if (-not $facts.ownerSid) { $reasons += 'OWNER_UNREADABLE' }
+  elseif (@($accounts) -cnotcontains $facts.ownerSid) { $reasons += 'OWNER_NOT_NODE_ACCOUNT' }
+  return $reasons
 }
-function New-ProcessSnapshot($process) {
-  try {
-    if ($null -eq $process.CreationDate) { return $null }
-    $cimStarted = $process.CreationDate.ToUniversalTime().ToFileTimeUtc()
-    $precision = 1
-    try { $started = Get-LiveProcessStarted ([uint32]$process.ProcessId) }
-    catch { $started = $cimStarted; $precision = 10 }
-    # WMI exposes microseconds, while RM/GetProcessById preserve FILETIME's
-    # 100 ns ticks. Correlate the WMI row before retaining the full identity.
-    if ($cimStarted -le 0 -or $cimStarted -ne ($started - ($started % 10))) { return $null }
-    $image = [string]$process.ExecutablePath
-    if (-not $image) { try { $image = Get-LiveProcessImage ([uint32]$process.ProcessId) } catch { $image = '' } }
-    return [pscustomobject]@{ pid = [uint32]$process.ProcessId; parentPid = [uint32]$process.ParentProcessId
-      startedFileTime = $started; precisionTicks = $precision; executablePath = $image }
-  } catch { return $null } # Missing creation identity never exempts a locker.
-}
-function Get-ProcessSample([string]$residentRoot) {
-  $rows = @{}
-  foreach ($process in @(Get-CimInstance -ClassName Win32_Process)) {
-    $snapshot = New-ProcessSnapshot $process
-    $image = [string]$process.ExecutablePath
-    if ($null -ne $snapshot) { $image = $snapshot.executablePath }
-    $rows[[uint32]$process.ProcessId] = @{ process = $process; snapshot = $snapshot
-      underRoot = $image.StartsWith($residentRoot + '\', [StringComparison]::OrdinalIgnoreCase) }
-  }
-  return $rows
-}
-function Test-ServiceAnchorPair($before, $after, $snapshot) {
-  # SCM is the authority for these exact service PIDs. A WMI image path is not
-  # required; creation identity (native or explicitly microsecond CIM) and
-  # two SCM observations are. RM must match that identity as well.
-  return ($null -ne $snapshot -and $before.Name -ceq $after.Name -and
-    @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader') -ccontains $before.Name -and
-    $before.State -ceq 'Running' -and $after.State -ceq 'Running' -and
-    [uint32]$before.ProcessId -gt 0 -and $before.ProcessId -eq $after.ProcessId -and
-    [uint32]$before.ProcessId -eq $snapshot.pid)
-}
-function Get-CompanionTaskObservations {
-  # Bind the actual registered task instance, not every conhost/JobHost process.
-  # EnginePID is the running instance's process (taskschd IRunningTask).
-  $schedule = New-Object -ComObject Schedule.Service
-  try {
-    $schedule.Connect()
-    $task = $schedule.GetFolder('\Clued').GetTask('CluedCIResidentCompanion')
-    $actions = @($task.Definition.Actions)
-    if ($actions.Count -ne 1 -or $actions[0].Type -ne 0) { return }
-    foreach ($instance in @($task.GetInstances(0))) {
-      [pscustomobject]@{ path = [string]$instance.Path; instance = [string]$instance.InstanceGuid
-        pid = [uint32]$instance.EnginePID; state = [int]$instance.State
-        action = [string]$actions[0].Path; currentAction = [string]$instance.CurrentAction }
-    }
-  } finally { if ($null -ne $schedule) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($schedule) } }
-}
-function Test-TaskAccessDeniedException([Exception]$exception) {
-  # PowerShell wraps COM failures in MethodInvocationException. Match the
-  # exact HRESULT anywhere in that bounded chain, never a localized message.
-  for ($depth = 0; $null -ne $exception -and $depth -lt 32; $depth++) {
-    if ($exception.HResult -eq -2147024891) { return $true } # E_ACCESSDENIED (0x80070005)
-    $exception = $exception.InnerException
-  }
-  return $false
-}
-function Get-CompanionTaskSnapshot {
-  try {
-    # Materialize atomically: a failed enumeration must not leave a partial
-    # task anchor eligible for the expected-process tree.
-    $instances = @(Get-CompanionTaskObservations)
-    return [pscustomobject]@{ status = 'OBSERVED'; code = $null; instances = $instances }
-  } catch {
-    if (-not (Test-TaskAccessDeniedException $_.Exception)) { throw }
-    # A standard user may not read an account-owned task. This gives it NO
-    # exemptions: RM still enumerates every public-file locker below, and any
-    # locker without a separately verified anchor stays external.
-    return [pscustomobject]@{ status = 'UNREADABLE'; code = 'COMPANION_TASK_ACCESS_DENIED'; instances = @() }
-  }
-}
-function Test-CompanionTaskAnchorPair($before, $after, $snapshot, [string]$residentRoot, $engine = $null) {
-  if ($null -eq $snapshot -or $before.path -cne '\Clued\CluedCIResidentCompanion' -or
-      $before.path -cne $after.path -or $before.instance -cne $after.instance -or
-      $before.instance -notmatch '^\{[0-9a-fA-F-]{36}\}$' -or
-      $before.state -ne 4 -or $after.state -ne 4 -or $before.pid -le 0 -or
-      $before.pid -ne $after.pid) { return $false }
-  if ($before.pid -ne $snapshot.pid) {
-    if (!$engine -or $engine.pid -ne $before.pid -or $snapshot.parentPid -ne $engine.pid -or
-        $snapshot.startedFileTime -lt $engine.startedFileTime -or !(Test-CurrentProcessSnapshot $engine)) { return $false }
-  }
-  $allowed = @((Join-Path $env:SystemRoot 'System32\conhost.exe'),
-    (Join-Path $residentRoot 'runtime\node.exe'), (Join-Path $residentRoot 'bin\CluedCompanionJobHost.exe'),
-    (Join-Path $residentRoot 'bin\CluedCompanionSupervisor.exe'))
-  $action = [string]$before.action
-  if (-not @($allowed | Where-Object { [string]::Equals($_, $action, [StringComparison]::OrdinalIgnoreCase) }).Count) { return $false }
-  foreach ($value in @($after.action, $before.currentAction, $after.currentAction, $snapshot.executablePath)) {
-    if (-not [string]::Equals([string]$value, $action, [StringComparison]::OrdinalIgnoreCase)) { return $false }
-  }
-  return $true
-}
-# An orphan from the password task has no task-instance GUID. Pin the image, arguments,
-# account SID and live creation identity independently before admitting its process tree.
-function Test-InstalledSupervisor($snapshot, $process, [string]$image, [string]$sid, [string]$residentRoot) {
-  if ($snapshot.executablePath -ine $image -or $snapshot.pid -ne $process.ProcessId) { return $false }
-  $exe = [regex]::Escape($image); $arg = [regex]::Escape($residentRoot)
-  $pattern = '^(?:"' + $exe + '"|' + $exe + ')\s+(?:"' + $arg + '"|' + $arg + ')\z'
-  if ([string]$process.CommandLine -notmatch $pattern) { return $false }
-  try { $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid -ErrorAction Stop }
-  catch {
-    if (Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId=" + $snapshot.pid) -ErrorAction Stop) { throw }
-    return $false
-  }
-  return $owner.ReturnValue -eq 0 -and $owner.Sid -ceq $sid -and (Test-CurrentProcessSnapshot $snapshot)
+function Test-UnderRoot([string]$image, [string]$residentRoot) {
+  return [bool]($image -and $image.StartsWith($residentRoot + '\', [StringComparison]::OrdinalIgnoreCase))
 }
 if ($LibraryOnly) { return }
 if ($Root -cne 'C:\ProgramData\CluedIndependentCI\resident') { throw 'RESIDENT_ROOT_NOT_THE_FIXED_TARGET' }
@@ -280,8 +198,6 @@ foreach ($relative in @('bin', 'runtime', 'broker\bin', 'upgrader\runtime')) {
   }
 }
 if ($files.Count -eq 0) { throw 'INSTALLED_PUBLIC_BINARIES_NOT_FOUND' }
-$supervisors = @{}
-$unknownProcesses = @()
 $supervisorImage = Join-Path $Root 'bin\CluedCompanionSupervisor.exe'
 if ($ExpectedInstallReceiptSha256) {
   $receiptBytes = [IO.File]::ReadAllBytes((Join-Path $Root 'install\install-receipt.json'))
@@ -293,10 +209,7 @@ if ($ExpectedInstallReceiptSha256) {
       $receipt.companionSupervisorSha256 -cnotmatch '^[0-9a-f]{64}$' -or
       (Get-FileHash -LiteralPath $supervisorImage -Algorithm SHA256).Hash -ine $receipt.companionSupervisorSha256) { throw 'SUPERVISOR_IMAGE_NOT_AS_INSTALLED' }
 }
-$processRows = Get-ProcessSample $Root
-$servicesBefore = @(Get-CimInstance -ClassName Win32_Service | Where-Object { @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader') -ccontains $_.Name })
-$taskSnapshotBefore = Get-CompanionTaskSnapshot
-$taskBefore = @($taskSnapshotBefore.instances)
+$accounts = @(Get-NodeAccountSids)
 try { $observed = @([CluedRehearsalLocks.Query]::Files($files.ToArray())) }
 catch {
   $cause = $_.Exception.InnerException
@@ -307,89 +220,38 @@ catch {
   }
   throw
 }
-foreach ($after in (Get-ProcessSample $Root).Values) {
-  $pidValue = [uint32]$after.process.ProcessId
-  $before = $processRows[$pidValue]
-  if ($null -eq $before) { $processRows[$pidValue] = $after; continue }
-  $first = $before.snapshot; $second = $after.snapshot
-  if ($before.process.CreationDate -ne $after.process.CreationDate -or
-      ($null -ne $first -and $null -ne $second -and $first.precisionTicks -eq 1 -and $second.precisionTicks -eq 1 -and
-       $first.startedFileTime -ne $second.startedFileTime)) {
-    # Neither generation of a reused PID may anchor a locker or its descendants.
-    $processRows.Remove($pidValue)
-    if ($before.underRoot -or $after.underRoot) { $unknownProcesses += [int]$pidValue }
-  }
-}
-$servicesAfter = @(Get-CimInstance -ClassName Win32_Service | Where-Object { @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader') -ccontains $_.Name })
-$taskSnapshotAfter = Get-CompanionTaskSnapshot
-$taskAfter = @($taskSnapshotAfter.instances)
-foreach ($row in $processRows.Values) {
-  $process = $row.process
-  $snapshot = $row.snapshot
-  if ($null -ne $snapshot) {
-    $processes[$snapshot.pid] = $snapshot
-    if ($ExpectedInstallReceiptSha256 -and $snapshot.executablePath -ieq $supervisorImage) {
-      if (Test-InstalledSupervisor $snapshot $process $supervisorImage $CompanionSid $Root) { $supervisors[$snapshot.pid] = $snapshot }
-      else { $unknownProcesses += [int]$snapshot.pid }
-    }
-  } elseif ($row.underRoot) { $unknownProcesses += [int]$process.ProcessId }
-}
-$expected = New-Object 'Collections.Generic.Dictionary[uint32,long]'
-$precisions = New-Object 'Collections.Generic.Dictionary[uint32,int]'
-foreach ($service in $servicesBefore) {
-  $pidValue = [uint32]$service.ProcessId
-  foreach ($after in @($servicesAfter | Where-Object { $_.Name -ceq $service.Name })) {
-    if ($processes.ContainsKey($pidValue) -and (Test-ServiceAnchorPair $service $after $processes[$pidValue]) -and
-        (Test-CurrentProcessSnapshot $processes[$pidValue])) {
-      $expected[$pidValue] = $processes[$pidValue].startedFileTime; $precisions[$pidValue] = $processes[$pidValue].precisionTicks
-    }
-  }
-}
-foreach ($instance in $taskBefore) {
-  foreach ($after in @($taskAfter | Where-Object { $_.instance -ceq $instance.instance })) {
-    if (-not $processes.ContainsKey([uint32]$instance.pid)) { continue }
-    $engine = $processes[[uint32]$instance.pid]
-    foreach ($action in @($processes.Values | Where-Object { $_.pid -eq $engine.pid -or $_.parentPid -eq $engine.pid })) {
-      if ((Test-CompanionTaskAnchorPair $instance $after $action $Root $engine) -and (Test-CurrentProcessSnapshot $action)) {
-        $expected[$action.pid] = $action.startedFileTime; $precisions[$action.pid] = $action.precisionTicks
-      }
-    }
-  }
-}
-if (Get-Variable supervisors -ErrorAction SilentlyContinue) {
-  foreach ($s in $supervisors.Values) {
-    if (Test-CurrentProcessSnapshot $s) { $expected[$s.pid] = $s.startedFileTime; $precisions[$s.pid] = $s.precisionTicks }
-  }
-}
-do {
-  $changed = $false
-  foreach ($process in $processes.Values) {
-    if ($expected.ContainsKey($process.pid) -or -not $processes.ContainsKey($process.parentPid)) { continue }
-    $parent = $processes[$process.parentPid]
-    if ((Test-ExpectedChildIdentity $parent $process $expected) -and (Test-CurrentProcessSnapshot $parent) -and (Test-CurrentProcessSnapshot $process)) {
-      $expected[$process.pid] = $process.startedFileTime; $precisions[$process.pid] = $process.precisionTicks; $changed = $true
-    }
-  }
-} while ($changed)
+# A locker is the node's own when its token owner is a node account and RM's PID and start time are the live process's.
+# A locker that exited, or whose PID now names a newer process, no longer holds the file: it is dropped, not refused.
 $lockers = @(); $external = @()
 foreach ($item in $observed) {
-  $identity = [ordered]@{ pid = $item.Process.Pid; startedFileTime = [CluedRehearsalLocks.Query]::Start($item); application = $item.Application; service = $item.Service; expected = $false }
-  $identity.expected = Test-ExpectedLocker $item $expected $precisions
-  $identity['identityPrecisionTicks'] = $(if ($identity.expected) { $precisions[[uint32]$item.Process.Pid] } else { $null })
+  $pidValue = [uint32]$item.Process.Pid
+  if (-not $processes.ContainsKey($pidValue)) { $processes[$pidValue] = Get-ProcessFacts $pidValue }
+  $facts = $processes[$pidValue]
+  $rmStart = [CluedRehearsalLocks.Query]::Start($item)
+  if ($null -eq $facts -or ($facts.startedFileTime -gt 0 -and ($rmStart - ($rmStart % $facts.precisionTicks)) -ne $facts.startedFileTime)) { continue }
+  $reasons = @(Get-RefusalReasons $facts $accounts)
+  $identity = [ordered]@{ pid = $item.Process.Pid; startedFileTime = $rmStart; application = $item.Application; service = $item.Service
+    expected = ($reasons.Count -eq 0); identityPrecisionTicks = $null; image = $facts.image; ownerSid = $facts.ownerSid; reasons = $reasons }
+  if ($identity['expected']) { $identity['identityPrecisionTicks'] = $facts.precisionTicks }
   $lockers += $identity
-  if (-not $identity.expected) { $external += $identity }
+  if (-not $identity['expected']) { $external += $identity }
 }
-$rootProcesses = @(foreach ($s in $processes.Values) {
-  if ($ExpectedInstallReceiptSha256 -and $s.executablePath -and $s.executablePath.StartsWith($Root + '\', [StringComparison]::OrdinalIgnoreCase)) {
-    if ($expected.ContainsKey($s.pid) -and (Test-CurrentProcessSnapshot $s)) {
-      [ordered]@{ pid = $s.pid; startedFileTime = $s.startedFileTime; precisionTicks = $s.precisionTicks }
-    } else { $unknownProcesses += [int]$s.pid }
+$rootProcesses = @(); $unknownProcesses = @()
+if ($ExpectedInstallReceiptSha256) {
+  foreach ($row in @(Get-CimInstance -ClassName Win32_Process)) {
+    $pidValue = [uint32]$row.ProcessId
+    if ($pidValue -eq 0) { continue }
+    $path = [string]$row.ExecutablePath
+    if ($path -and -not (Test-UnderRoot $path $Root)) { continue }
+    if (-not $processes.ContainsKey($pidValue)) { $processes[$pidValue] = Get-ProcessFacts $pidValue }
+    $facts = $processes[$pidValue]
+    if ($null -eq $facts -or -not (Test-UnderRoot $facts.image $Root)) { continue }
+    $reasons = @(Get-RefusalReasons $facts $accounts)
+    if ($reasons.Count -eq 0) { $rootProcesses += [ordered]@{ pid = [int]$pidValue; startedFileTime = $facts.startedFileTime; precisionTicks = $facts.precisionTicks } }
+    else { $unknownProcesses += [ordered]@{ pid = [int]$pidValue; startedFileTime = $facts.startedFileTime; image = $facts.image; ownerSid = $facts.ownerSid; reasons = $reasons } }
   }
-})
+}
 [ordered]@{ contract = 'clued.independent-ci.rehearsal-file-locks/1'; status = 'OBSERVED'; rootProcesses = $rootProcesses
-  unknownProcesses = @($unknownProcesses | Sort-Object -Unique | Where-Object {
-    Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId=" + $_) -ErrorAction Stop
-  }); coverage = 'installed-public-binaries-only'
+  unknownProcesses = $unknownProcesses; coverage = 'installed-public-binaries-only'
   directoryHandlesCovered = $false; secretsEnumerated = $false; fileCount = $files.Count; lockers = $lockers; external = $external
-  companionTaskObservation = [ordered]@{ before = $taskSnapshotBefore.status; after = $taskSnapshotAfter.status
-    beforeCode = $taskSnapshotBefore.code; afterCode = $taskSnapshotAfter.code; unverifiedTaskLockersRemainExternal = $true } } | ConvertTo-Json -Depth 5 -Compress
+  nodeAccounts = $accounts } | ConvertTo-Json -Depth 5 -Compress

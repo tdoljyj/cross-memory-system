@@ -1599,3 +1599,22 @@ test('T8：装后暂停 reason 三语言一致：src、C#、PS 与 install.mjs r
     assert.deepEqual(JSON.parse(stdout), expected, stdout);
   });
 });
+
+test('def82806：observationOf 原样带出锁检查拒绝明细 deliveryRefusals', async () => {
+  const { observationOf } = await lanes();
+  const at = new Date(now - 60_000).toISOString();
+  const fleetTarget = { repository, version: 'g000039', archive_sha256: 'a'.repeat(64), request_sha256: 'b'.repeat(64),
+    acceptance_sha256: 'c'.repeat(64), grant_id: randomUUID(), receipt_id: randomUUID(), accepted_at: at, other_sources: [] };
+  const refusals = [
+    { pid: 700, startedFileTime: 134460962710000000, image: 'C:\\ProgramData\\CluedIndependentCI\\resident\\runtime\\node.exe',
+      ownerSid: 'S-1-5-21-1-2-3-1001', reasons: ['OWNER_NOT_NODE_ACCOUNT'] },
+    { pid: 701, startedFileTime: 134460962715000000, image: null, ownerSid: null, reasons: ['OWNER_UNREADABLE'] },
+  ];
+  const probe = { at, code: null, onDuty: false, fleetTarget, delivery: { processClearance: false },
+    deliveryCode: 'LOCKS_EXTERNAL', deliveryRefusals: refusals };
+  const seen = observationOf(probe, repository, now);
+  assert.deepEqual(seen.deliveryRefusals, refusals);
+  assert.equal(seen.deliveryCode, 'LOCKS_EXTERNAL');
+  assert.equal(observationOf({ ...probe, deliveryRefusals: undefined }, repository, now).deliveryRefusals, null);
+  assert.equal(observationOf({ ...probe, deliveryRefusals: { pid: 700 } }, repository, now).deliveryRefusals, null);
+});

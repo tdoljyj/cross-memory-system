@@ -55,7 +55,9 @@ export function observationOf(value, repository, now) {
   const delivery = value.delivery;
   return { at: value.at, code: null, onDuty: value.onDuty, fleetTarget: target,
     delivery: delivery && typeof delivery === 'object' && !Array.isArray(delivery) ? delivery : null,
-    deliveryCode: typeof value.deliveryCode === 'string' ? value.deliveryCode : null };
+    deliveryCode: typeof value.deliveryCode === 'string' ? value.deliveryCode : null,
+    // def82806: which process failed the lock check, and why. Host-local only; never part of the delivery evidence.
+    deliveryRefusals: Array.isArray(value.deliveryRefusals) ? value.deliveryRefusals : null };
 }
 
 export function acceptanceFromTarget(target, bytes) {
