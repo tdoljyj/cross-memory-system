@@ -2265,19 +2265,62 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   }
 }
 
-# A failed hive load carries reg.exe's exit code and words with the code (DESK-W-591, 2026-12-09: only the bare code came
-# back from the elevated install stage). The inventory code stays the bare one.
+# The companion hive is loaded privately in-process with RegLoadAppKey (DESK-W-591, 2026-12-09/10: inside the
+# elevated install stage reg.exe load failed three times where a separate elevated run of the same function passed,
+# and the reg.exe child layer could not be named; it is gone now). This fixture loads a real hive and needs no
+# elevation: RegLoadAppKey creates a new hive at a missing NTUSER.DAT, and once it is written with an Lxss
+# registration the product function must read it, never mount anything under HKU, and unload on handle close.
 & {
-  function Get-FleetProfileDirectory([string]$sid) { Join-Path $Work 'fixture-profile' }
-  function Assert-FleetLocalPath {}
-  function Get-FleetPathItem { @{ fixture = $true } }
-  function Invoke-NativeChild { @{ exit = 1; stdout = ''; stderr = "ERROR: fixture`r`n  hive in use"; timedOut = $false } }
+  $hiveProfile = Join-Path $Work 'fixture-hive-profile'
+  [void][IO.Directory]::CreateDirectory($hiveProfile)
+  $hiveFile = Join-Path $hiveProfile 'NTUSER.DAT'
+  $distributionId = '{11111111-2222-3333-4444-555555555555}'
+  Initialize-FleetHiveLoader
+  $created = $null
+  $rc = [Clued.FleetHive]::RegLoadAppKey($hiveFile, [ref]$created, 0xF003F, 0, 0)
+  Assert-Test ($rc -eq 0) ("FIXTURE_HIVE_CREATE_FAILED: " + $rc)
+  $fixture = [Microsoft.Win32.RegistryKey]::FromHandle($created)
   try {
-    Invoke-FleetWslRegistry 'S-1-5-21-1-2-3-1999' { throw 'HIVE_ACTION_REACHED' }
+    $distro = $fixture.CreateSubKey(('Software\Microsoft\Windows\CurrentVersion\Lxss\' + $distributionId))
+    try {
+      $distro.SetValue('DistributionName', 'CluedFixture')
+      $distro.SetValue('BasePath', (Join-Path $Work 'fixture-base'))
+    } finally { $distro.Dispose() }
+  } finally { $fixture.Dispose() }
+  $sid = 'S-1-5-21-1-2-3-1999'
+  function Get-FleetProfileDirectory([string]$sid) { $hiveProfile }
+  function Assert-FleetLocalPath {}
+  Assert-Test (-not (@([Microsoft.Win32.Registry]::Users.GetSubKeyNames()) -ccontains $sid)) 'FIXTURE_SID_IN_HKU'
+  $rows = Invoke-FleetWslRegistry $sid {
+    param($lxss)
+    Assert-Test (-not @([Microsoft.Win32.Registry]::Users.GetSubKeyNames() | Where-Object { $_ -clike 'CluedFleet-*' }).Count) 'HIVE_MOUNTED_IN_HKU'
+    $ids = @($lxss.GetSubKeyNames())
+    $name = $null
+    foreach ($id in $ids) {
+      $key = $lxss.OpenSubKey($id)
+      try { if ($id -ceq $distributionId) { $name = $key.GetValue('DistributionName') } }
+      finally { $key.Dispose() }
+    }
+    @{ ids = $ids; name = $name }
+  }
+  Assert-Test ($rows.ids.Count -eq 1 -and $rows.ids[0] -ceq $distributionId -and $rows.name -ceq 'CluedFixture') 'HIVE_ROWS_WRONG'
+  try {
+    $probe = [IO.File]::Open($hiveFile, 'Open', 'ReadWrite', 'None')
+    $probe.Dispose()
+  } catch { throw 'HIVE_NOT_UNLOADED' }
+  # A file that is not a hive: the load fails with the Win32 number and nothing else, and the inventory code
+  # stays the bare one.
+  $badProfile = Join-Path $Work 'fixture-bad-hive-profile'
+  [void][IO.Directory]::CreateDirectory($badProfile)
+  [IO.File]::WriteAllText((Join-Path $badProfile 'NTUSER.DAT'), 'not a hive')
+  function Get-FleetProfileDirectory([string]$sid) { $badProfile }
+  function Get-FleetPathItem { @{ fixture = $true } }
+  try {
+    Invoke-FleetWslRegistry $sid { throw 'HIVE_ACTION_REACHED' }
     throw 'HIVE_LOAD_FAILURE_ACCEPTED'
   } catch {
     $message = $_.Exception.Message
-    Assert-Test ($message -ceq 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_EXIT_1:ERROR: fixture hive in use') ("HIVE_LOAD_DETAIL: " + $message)
+    Assert-Test ($message -match '^FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_\d+$') ("HIVE_LOAD_DETAIL: " + $message)
     Assert-Test ((Get-FleetWslInventoryFailureCode $_.Exception) -ceq 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE') 'HIVE_LOAD_CODE_CHANGED'
   }
 }
