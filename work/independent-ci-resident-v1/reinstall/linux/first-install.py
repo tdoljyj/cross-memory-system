@@ -142,7 +142,7 @@ for role in ROLES:
         PULL_IMAGES += [tp['image']] if tp['image'] not in PULL_IMAGES else []
 
 # ---- the assembled input (linux/assemble.py) + the first-install tools, the generated verify-source-v2.sh and the template ----
-SIGN_SHA = '2158d29184e7568abb0a24fc62ea1a38c95c13f7b29810f699b1404dcf636cfa'   # sign-qualification.mjs (= prep.py's), imported by the first-install signer
+SIGN_SHA = '6f212ec46ab115776858ec6059c75a51f388be5768b41c53342800c6c884cae8'   # sign-qualification.mjs (= prep.py's), imported by the first-install signer
 VERIFY_TEMPLATE_SHA = '4dd35484578ebd01c8296543980c095ad7a809690b2713dd4c2354f3f61dcfd9'   # = prep.py's
 # the two first-install root tools as reviewed (Z1 review round 1); a change needs a new review and new pins here
 SIGN_FIRST_SHA = '03f789904cb1fa6e48af13a6a71dc610c84be6552377c0ae383e408fa4eb50fb'

@@ -5,7 +5,10 @@
 //     verifies against the node's public key and names that key, and the new payload is that payload with only the Source values
 //     derive-roles changes (sourceManifestSha256, the two refs, the five Source pins) and qualifiedAt different: same image, key,
 //     runtime identity, isolation facts and everything else;
-//   - the new policy is the installed policy with only the same values different.
+//   - the new policy is the installed policy with only the same values different, EXCEPT the three host pins (docker, git, node): those
+//     belong to this node as it is now. A system package update (task d81efffe: /usr/bin/git replaced by the distribution) makes the
+//     installed pin out of date, not the policy wrong, so the pins are compared with the live root-protected files instead (the rule of
+//     check-host.py / first-node-facts.py, phase A's own decision) and a policy pin that is not the live file's sha256 is refused.
 // canonicalJson, ROLES and FIXED are shared with sign-first-qualification.mjs (a first install).
 //
 //   /var/lib/clued-independent-ci/toolchain-build-legacy-v1/node sign-qualification.mjs --in DIR --out NEW_DIR
@@ -15,10 +18,25 @@ import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'nod
 import { pathToFileURL } from 'node:url';
 
 export const ROLES = Object.freeze(['gitleaks', 'trivy', 'contract-placement']);
+// The live root-protected file a host pin names (first-node-facts.py / check-host.py's rule: every path component root-owned and not
+// group/other-writable, the file itself a regular one with a single link), hashed as it is now. A test gives its own reader as
+// fixed.liveSha instead of reading the host.
+function liveHostSha(file) {
+  let cur = '/';
+  for (const part of file.split('/').filter(Boolean)) {
+    cur = path.join(cur, part);
+    const s = fs.lstatSync(cur, { throwIfNoEntry: false });
+    check(s !== undefined && !s.isSymbolicLink() && s.uid === 0 && !(s.mode & 0o022), 'HOST_BINARY_NOT_ROOT_PROTECTED');
+  }
+  const s = fs.lstatSync(file);
+  check(s.isFile() && s.nlink === 1, 'HOST_BINARY_NOT_ROOT_PROTECTED');
+  return sha256(fs.readFileSync(file));
+}
 export const FIXED = Object.freeze({
   key: '/etc/clued-independent-ci/verify-result-key.pem',
   pub: '/etc/clued-independent-ci/verify-result-public.pem',
   node: '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node',
+  liveSha: liveHostSha,
 });
 // Byte-identical to worker-v2.mjs#canonicalJson (what loadQualifiedPolicyV2 verifies the signature over).
 export function canonicalJson(value) {
@@ -35,6 +53,14 @@ const BIND = ['runtimeIdentity', 'sourceManifestSha256', 'image', 'entrySha256',
 // what derive-roles.py changes (CHANGED + its five Source pins); nothing else may differ from the installed role
 export const SOURCE_VALUES = Object.freeze(['sourceManifestSha256', 'sourceAcceptanceRef', 'hostAcceptanceRef', 'entrySha256', 'qualificationSha256', 'workerSha256',
   'proofSha256', 'jobSha256']);
+// d81efffe: the three host pins are this node's own (phase A's first-node-facts.py measured them on the live root-protected files), not
+// the installed policy's: a system package update changes the file and nothing else. They are exempt from the lineage comparison and
+// held to the live files instead (POLICY_PINS = the exempt policy keys, HOST_PINS = executable key / pin key pairs).
+export const HOST_PINS = Object.freeze([['dockerExecutable', 'dockerExecutableSha256'], ['gitExecutable', 'gitExecutableSha256'],
+  ['nodeExecutable', 'nodeExecutableSha256']]);
+export const POLICY_PINS = Object.freeze(HOST_PINS.map(([, pin]) => pin));
+// the policy's keys that may differ from the installed policy (the payload keeps the installed comparison: :68 unchanged)
+const POLICY_EXEMPT = [...SOURCE_VALUES, ...POLICY_PINS];
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const check = (ok, code) => { if (!ok) fail(code); };
 const sha256 = b => createHash('sha256').update(b).digest('hex');
@@ -58,6 +84,12 @@ export function signQualifications({ keyPem, pubPem, installedDir, inDir, outDir
       && BIND.every(k => typeof payload[k] === 'string' && payload[k] === policy[k])
       && (policy.executionMode === 'scanner' || (payload.containerNodeExecutable === policy.containerNodeExecutable && payload.containerNodeSha256 === policy.containerNodeSha256)),
     'UNSIGNED_PAYLOAD_REFUSED');
+    // the host pins: each one is the live root-protected file's sha256 now (check-host.py's rule), else this is not this node's policy
+    const liveSha = fixed.liveSha ?? liveHostSha;
+    for (const [exe, pin] of HOST_PINS) {
+      check(typeof policy[exe] === 'string' && policy[exe].startsWith('/'), 'ROLE_POLICY_V3_REFUSED');
+      check(liveSha(policy[exe]) === policy[pin], 'HOST_PIN_NOT_LIVE');
+    }
     // The lineage: the installed v2 qualification of the same role, signed by this node's key, and its policy.
     const q = JSON.parse(fs.readFileSync(path.join(installedDir, `${role}.qualification.json`), 'utf8'));
     check(q && Object.keys(q).length === 2 && verify(null, Buffer.from(canonicalJson(q.payload)), pubPem, Buffer.from(String(q.signature), 'base64'))
@@ -68,7 +100,7 @@ export function signQualifications({ keyPem, pubPem, installedDir, inDir, outDir
     check(canonicalJson(without(q.payload, [...SOURCE_VALUES, 'qualifiedAt'])) === canonicalJson(without(payload, [...SOURCE_VALUES, 'qualifiedAt'])),
       'PAYLOAD_DIFFERS_FROM_THE_INSTALLED_OUTSIDE_SOURCE_VALUES');
     const ip = JSON.parse(fs.readFileSync(path.join(installedDir, `${role}.json`), 'utf8'));
-    check(BIND.every(k => ip[k] === q.payload[k]) && canonicalJson(without(ip, SOURCE_VALUES)) === canonicalJson(without(policy, SOURCE_VALUES)),
+    check(BIND.every(k => ip[k] === q.payload[k]) && canonicalJson(without(ip, POLICY_EXEMPT)) === canonicalJson(without(policy, POLICY_EXEMPT)),
       'POLICY_DIFFERS_FROM_THE_INSTALLED_OUTSIDE_SOURCE_VALUES');
     prepared.push({ role, policyBytes, payloadBytes, payload });
   }

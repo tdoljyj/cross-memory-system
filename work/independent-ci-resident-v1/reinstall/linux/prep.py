@@ -79,7 +79,9 @@ PUB_SHA = CFG['linux']['host']['resultPublicKeySha256']
 # Source v1 is retired: one path for every node. B1 signs with sign-qualification.mjs, whose lineage is the node's installed, signed
 # roles-v3 qualifications; phase A moves any Source v1 leftover (V1_LEFTOVERS) aside into this run's evidence before it stages anything.
 SIGNER = 'sign-qualification.mjs'
-SIGN_SHA = '2158d29184e7568abb0a24fc62ea1a38c95c13f7b29810f699b1404dcf636cfa'   # sign-qualification.mjs
+SIGN_SHA = '6f212ec46ab115776858ec6059c75a51f388be5768b41c53342800c6c884cae8'   # sign-qualification.mjs
+NODE_FACTS = 'first-node-facts.py'   # the first install's own tool and rule for this node's host pins (task d81efffe)
+NODE_FACTS_SHA = 'f315be5aa89498405c5ff4e4d090c9ca08c172b877e59df8ac20b54f6dfe54e5'   # = first-install.py's, as reviewed
 V1_LEFTOVERS = ('/opt/clued-independent-ci/source-first-formal-v1', '/etc/clued-independent-ci/roles', '/etc/clued-independent-ci/formal-source-manifest-v1.json')
 IN = IN_DIR if FLEET else os.path.join(R, 'linux', ARGV[6])
 WSL_IN = _wsl(IN, 'IN_DIR_PATH_SHAPE') if FLEET else None
@@ -126,11 +128,14 @@ assert sha(os.path.join(IN, 'tools', 'clued-ci-install-source-v2')) == sha(os.pa
 import re as _re
 sign_src = os.path.join(REVIEW_TOOLS, SIGNER); vt_src = os.path.join(REVIEW_TOOLS, 'verify-source-v2.template.sh')
 assert sha(sign_src) == SIGN_SHA and sha(vt_src) == VERIFY_TEMPLATE_SHA, 'REVIEW_COPY_TOOLS_CHANGED'
+assert sha(os.path.join(REVIEW_TOOLS, NODE_FACTS)) == NODE_FACTS_SHA, 'FIRST_INSTALL_TOOL_CHANGED'   # the first install's own pins (d81efffe)
 vt = open(vt_src, 'rb').read().decode('utf-8')
 v2, n1 = _re.subn(r'(?m)^COMMIT=[0-9a-f]{40}$', 'COMMIT=' + COMMIT, vt); v2, n2 = _re.subn(r'(?m)^MANIFEST_SHA=[0-9a-f]{64}$', 'MANIFEST_SHA=' + NEW, v2)
 assert n1 == 1 and n2 == 1
 history_src = os.path.join(REVIEW_TOOLS, 'check-reinstall-history.py')
-extra = [('check-reinstall-history.py', open(history_src, 'rb').read())]
+# r8 (task d81efffe): the first install's own host-facts tool, staged here as the other root-side tools are (0400, and in the pinned
+# list below); phase A runs it on the live files after the derive
+extra = [('check-reinstall-history.py', open(history_src, 'rb').read()), (NODE_FACTS, open(os.path.join(REVIEW_TOOLS, NODE_FACTS), 'rb').read())]
 for name, data in [(SIGNER, open(sign_src, 'rb').read()), ('verify-source-v2.sh', v2.encode('utf-8'))] + extra:
     p = os.path.join(IN, 'tools', name)
     if os.path.exists(p):
@@ -192,7 +197,7 @@ install -o root -g root -m 0400 "$W/linux-pkg/source-v2/source.bundle" "$STG/lin
     lines = []
     for role, expected in sorted(sv2['rolesDerivedSha256'].items()):
         assert re.fullmatch(r'[0-9a-f]{64}', expected), 'SOURCE_V2_ROLE_HASH_REQUIRED'
-        lines.append(f'[ "$(sha256sum "$STG/roles-in/{role}.json" | cut -d\' \' -f1)" = {expected} ] || refuse SOURCE_V2_DERIVED_ROLE_MISMATCH')
+        lines.append(f'[ "$(sha256sum "$STG/roles-derived/{role}.json" | cut -d\' \' -f1)" = {expected} ] || refuse SOURCE_V2_DERIVED_ROLE_MISMATCH')
     role_checks = '\n'.join(lines)
 for f in files:
     if f != 'linux-pkg/source-v2/source.bundle':
@@ -235,6 +240,27 @@ WANT_A_GATE = ('[ -s "$STG/phaseA.sha256" ] || refuse PHASE_A_NOT_DONE\n' if FLE
                'WANT_A="${1:?phase A manifest sha256 required}"\n')
 WANT_A_CHECK = '' if FLEET else '[ "$(sha256sum "$STG/phaseA.sha256" | cut -d\' \' -f1)" = "$WANT_A" ] || refuse PHASE_A_NOT_AS_REVIEWED\n'
 BASE = '/root/clued-ci-reinstall-' + COMMIT[:8] + '-' + SUFFIX
+# r8 (task d81efffe): the installed policy's host pins are out of date after a system package update, and being out of date is not
+# tampering. Phase A derives into $STG/roles-derived (the derive still carries the INSTALLED pins, and they are still checked against the
+# package's rolesDerivedSha256), then decides this node's own three pins from the live root-protected files with the FIRST INSTALL's tool
+# and rule (tools/first-node-facts.py, not a second copy of it) into $STG/roles-in. The keyId and runtimeIdentity it writes back must be
+# the installed ones: read from the derive product and held to /etc/clued-independent-ci/roles-v3, refused when they differ.
+# check-host (here, B0 and B4) and the signer then see the live pins.
+NODE_FACTS_A = """# r8: this node's own host facts (docker, git, node = the live root-protected files) over the derived policies, into $STG/roles-in
+NODEF=$($CLEAN $PY -I -c 'import json,sys
+roles=("gitleaks","trivy","contract-placement"); d,i=sys.argv[1],sys.argv[2]
+pay=[json.load(open(d+"/"+r+".qualification.payload.json")) for r in roles]
+ins=[json.load(open(i+"/"+r+".qualification.json"))["payload"] for r in roles]
+k=sorted(set(p.get("keyId") for p in pay)); t=sorted(set(p.get("runtimeIdentity") for p in pay))
+ok=(len(k)==1 and len(t)==1 and all(isinstance(v,str) and v for v in k+t)
+    and all(p.get("keyId")==q.get("keyId") and p.get("runtimeIdentity")==q.get("runtimeIdentity") for p,q in zip(pay,ins)))
+print(k[0],t[0]) if ok else sys.exit(1)' "$STG/roles-derived" /etc/clued-independent-ci/roles-v3) || refuse NODE_FACTS_FAILED
+set -- $NODEF
+[ "$#" = 2 ] || refuse NODE_FACTS_FAILED
+KEY_ID=$1; RUNTIME_ID=$2
+$CLEAN $PY -I "$STG/tools/first-node-facts.py" --in "$STG/roles-derived" --key-id "$KEY_ID" --runtime-id "$RUNTIME_ID" --out "$STG/roles-in" > "$STG/node-facts.stdout.json" || { cat "$STG/node-facts.stdout.json"; refuse NODE_FACTS_FAILED; }
+cat "$STG/node-facts.stdout.json"
+"""
 CI = 'work/actions-hosted-migration/independent-ci-v1'
 DOCKER_READY = r"""# Docker may still be starting after the WSL cold boot. Observe only: never
 # start/restart a unit. One read of ActiveState and Job decides (Fable ruling 0e418483, 1.2, with
@@ -507,11 +533,12 @@ sha256sum --quiet -c - <<'EOF' || refuse STAGED_BYTES_NOT_THE_REVIEWED_ONES
 [ "$(sha256sum "$STG/tools/{SIGNER}" | cut -d' ' -f1)" = "$SIGN_SHA" ] || refuse SIGN_TOOL_NOT_THE_REVIEWED_ONE
 PREV=windows-review-copy; VT=generated-on-windows-pinned
 echo "{{\\"status\\":\\"ROOT_STAGING_VERIFIED\\",\\"staging\\":\\"$STG\\",\\"sourceCommit\\":\\"$COMMIT\\",\\"files\\":{len(files)},\\"signToolFrom\\":\\"$PREV\\",\\"verifyTemplateSha256\\":\\"$VT\\",\\"verifySourceV2Sha256\\":\\"$(sha256sum "$STG/tools/verify-source-v2.sh" | cut -d' ' -f1)\\"}}"
-# derive (no key): policies v3 + unsigned payloads from the installed Source34 ones; the three Source values change (B-1)
-$CLEAN $PY -I "$STG/tools/derive-roles-r7.py" --installed /etc/clued-independent-ci/roles-v3 --old-manifest-file /etc/clued-independent-ci/formal-source-manifest-v2.json --new-manifest-file "$STG/record/source-manifest.json" --src "$STG/src.git" --commit "$COMMIT" --source-acceptance-ref "$NEW_REF" --host-acceptance-ref "{HOST_SHELL}" --out "$STG/roles-in" > "$STG/derive.stdout.json" || {{ cat "$STG/derive.stdout.json"; refuse DERIVE_FAILED; }}
+# derive (no key): policies v3 + unsigned payloads from the installed Source34 ones; the three Source values change (B-1). The derive
+# carries the INSTALLED policy's host pins (docker, git, node) along; the node decides those itself just below (task d81efffe).
+$CLEAN $PY -I "$STG/tools/derive-roles-r7.py" --installed /etc/clued-independent-ci/roles-v3 --old-manifest-file /etc/clued-independent-ci/formal-source-manifest-v2.json --new-manifest-file "$STG/record/source-manifest.json" --src "$STG/src.git" --commit "$COMMIT" --source-acceptance-ref "$NEW_REF" --host-acceptance-ref "{HOST_SHELL}" --out "$STG/roles-derived" > "$STG/derive.stdout.json" || {{ cat "$STG/derive.stdout.json"; refuse DERIVE_FAILED; }}
 {role_checks}
 cat "$STG/derive.stdout.json"
-# M-2: the host binaries the derived policies pin, the toolchain node, the docker socket and the public key, as on 10-23
+""" + NODE_FACTS_A + f"""# M-2: the host binaries the NEW policies pin (the live ones just measured here), the toolchain node, the docker socket and the public key
 $CLEAN $PY -I "$STG/tools/check-host-r4.py" "$STG/roles-in" "$NODE_SHA" "$PUB_SHA" > "$STG/host-A.stdout.json" || {{ cat "$STG/host-A.stdout.json"; refuse HOST_PINS_CHANGED; }}
 cat "$STG/host-A.stdout.json"
 # r7 (review BLOCKER-1): the new resident manifest pins the NEW commit's source-v2 files (phase B installs that Source before the
@@ -579,6 +606,10 @@ bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --plan-upgrade-v1
 [ "$(printf '%s' "$(plan_after_uninstall "$B0T/upgrade-plan.stdout.txt")" | sha256sum | cut -d' ' -f1)" = "$UPG_PLAN" ] || {{ cat "$B0T/upgrade-plan.stdout.txt"; refuse UPGRADE_PLAN_NOT_AS_GENERATED; }}
 quiet_and_installed
 $CLEAN $PY -I "$STG/tools/check-host-r4.py" "$STG/roles-in" "$NODE_SHA" "$PUB_SHA" > "$STG/host-B0.stdout.json" || {{ cat "$STG/host-B0.stdout.json"; refuse HOST_PINS_CHANGED; }}
+# r8 (task d81efffe): the live pins above are only worth something while nothing takes /usr/bin/git out from under them: hold it against
+# a package update exactly as first-host-prep.sh does on a fresh node (local selection only, no network), before anything is written.
+apt-mark -o DPkg::Lock::Timeout=120 hold git >/dev/null || refuse APT_MARK_HOLD_FAILED
+apt-mark showhold | grep -qx git || refuse APT_MARK_HOLD_FAILED
 # B1 [PRIVATE KEY]: sign the three qualifications v2 (the tool reads the key itself, adds only qualifiedAt, verifies, writes create-only)
 $CLEAN "$NODE" "$STG/tools/{SIGNER}" --in "$STG/roles-in" --out "$STG/roles-signed" > "$STG/sign.stdout.json" || {{ cat "$STG/sign.stdout.json"; refuse SIGNING_FAILED; }}
 grep -q QUALIFICATIONS_V2_SIGNED "$STG/sign.stdout.json" || refuse SIGNING_FAILED
