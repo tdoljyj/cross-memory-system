@@ -113,6 +113,19 @@ test('未定作废：requeued，排队状态，无需动作', () => {
   assert.match(entry.json.next, /无需动作/);
 });
 
+// 块 C（PLAN-train-missing-file-undetermined-20261203 §3，用例 5）：新原因 TRAIN_CHECK_UNDETERMINED_REPEATED（连续两批无结论被
+// 踢出）显示为已退队、结论 failure、文案“连续两批检查无结论，已退队；修好推新提交，或在本 head 重跑准入”。修前红：两处判断
+// 不认新原因，落到“同批其余成员 requeued”（164 行）或无人处理（180 行），state 是 requeued 而不是 released。
+test('连续两批无结论退队：released、completed/failure、文案正确，不冒充测试红', () => {
+  const batch = { batchId: BATCH, members: [A], testSha: S, requiredRuns: runs, requiredRunRecovery: [] };
+  const entry = one({ events: [{ kind: 'cleanup', reason: 'TRAIN_CHECK_UNDETERMINED_REPEATED', batch }] });
+  assert.deepEqual([entry.state, entry.status, entry.conclusion, entry.title],
+    ['released', 'completed', 'failure', '已退队：TRAIN_CHECK_UNDETERMINED_REPEATED']);
+  assert.equal(entry.json.reason, 'TRAIN_CHECK_UNDETERMINED_REPEATED');
+  assert.equal(entry.json.next, '连续两批检查无结论，已退队；修好推新提交，或在本 head 重跑准入');
+  assert.ok(entry.summary.includes(entry.json.next), entry.summary);
+});
+
 test('sameTrainStatus：标题、正文、状态、结论、链接或 JSON（at 除外）任一不同即重写', () => {
   const entry = one({ queue: [{ ...A, position: 1 }] });
   const current = { status: entry.status, conclusion: entry.conclusion, title: entry.title, summary: entry.summary, text: entry.text,

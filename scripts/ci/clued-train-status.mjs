@@ -38,6 +38,7 @@ const membersOf = batch => (Array.isArray(batch?.members) ? batch.members.map(me
 // 作者下一步（§2.3）。
 const NEXT_RELEASED = Object.freeze({
   TRAIN_LANDING_CHECK_FAILED: '本 PR 单独成批仍红（作业内已整条再跑确认）。修好后推新提交，新 head 自动重新准入入队。认为是不稳用例：在本 head 上重跑准入工作流即可重新入队。',
+  TRAIN_CHECK_UNDETERMINED_REPEATED: '连续两批检查无结论，已退队；修好推新提交，或在本 head 重跑准入',
   FRONT_NEEDS_MAIN_MERGE: '与 main 或同批前序成员冲突（或受保护文件在 main 上被改过）。合入 main 后推新提交。',
   OWNER_REVIEW_REQUIRED: '受保护层改动缺 Grant。门开出确认链接后由 Owner 确认，再重跑准入。',
 });
@@ -171,7 +172,7 @@ export function trainStatusPlan({ repository, at, runUrl = null, queue = [], hel
     const blocked = memberOf(event.blocked);
     for (const member of membersOf(event.batch)) {
       if (blocked && keyOf(blocked) === keyOf(member)) continue;
-      if (event.reason === 'TRAIN_LANDING_CHECK_FAILED') continue;
+      if (['TRAIN_LANDING_CHECK_FAILED', 'TRAIN_CHECK_UNDETERMINED_REPEATED'].includes(event.reason)) continue;
       put(member, { state: 'requeued', reason: event.reason, batch: event.batch }, 1);
     }
   }
@@ -187,7 +188,7 @@ export function trainStatusPlan({ repository, at, runUrl = null, queue = [], hel
   for (const event of events) {
     if (event?.kind !== 'cleanup') continue;
     const blocked = memberOf(event.blocked);
-    if (event.reason === 'TRAIN_LANDING_CHECK_FAILED') {
+    if (['TRAIN_LANDING_CHECK_FAILED', 'TRAIN_CHECK_UNDETERMINED_REPEATED'].includes(event.reason)) {
       const own = SHA.test(event.batch?.testSha ?? '') ? evidence[event.batch.testSha] : null;
       for (const member of membersOf(event.batch)) put(member, { state: 'released', reason: event.reason, batch: event.batch,
         runs: runsOf({ repository, batch: event.batch, evidence: own }), failures: failuresOf(own) }, 3);
