@@ -2,7 +2,7 @@
 name: whimwren
 description: Use Whimwren to recall or maintain authorized personal and project context, or develop, review and maintain Whimwren itself. Required for any question about the current or latest state of the user's projects, records or of Whimwren (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) — even when host memory or an earlier reply seems to already hold the answer, that answer must come from Whimwren. Covers Whimwren memory operations and Whimwren engineering; do not activate for unrelated software work merely mentioning a project.
 metadata:
-  version: "1.0.32"
+  version: "1.0.33"
 ---
 
 # Whimwren

@@ -597,7 +597,7 @@ test('record tool discovery explains exact confirmation and the actual database 
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   }), recordEnv);
   const tool = (await response.json()).result.tools.find(tool => tool.name === 'whimwren_record_mutate');
-  assert.match(tool.description, /authority=user_explicit \(the record's main claim is the Owner's own words in this conversation\) requires user_confirmed=true/);
+  assert.match(tool.description, /authority=user_explicit \(the record's main claim is the Owner's own words in this conversation, or a retained Owner message checked as the Agent Contract requires\) requires user_confirmed=true/);
   assert.match(tool.description, /do not ask the Owner again before writing/);
   const fields = tool.inputSchema.properties.mutation.properties.type_fields.properties;
   assert.deepEqual(fields.execution_bucket.enum, ['now', 'next', 'blocked', 'later']);

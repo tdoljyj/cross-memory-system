@@ -80,7 +80,7 @@ const results = flags.full_matrix.map((item: Record<(typeof FLAGS)[number], bool
     item.expected_tool_count,
     `runtime tool count disagrees with tool-versions.json for ${JSON.stringify(env)}`,
   );
-  const independentCount = 18 + (item.PROJECT_VIEWS_V2 ? 11 : 0) + (item.P5_TENANT_WRITES ? 5 : 0)
+  const independentCount = 19 + (item.PROJECT_VIEWS_V2 ? 11 : 0) + (item.P5_TENANT_WRITES ? 5 : 0)
     + (item.WHIMWREN_INTEGRATION_RUNTIME_V1 ? 7 : 0)
     + (item.PROJECT_VIEWS_V2 && item.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 ? 7 : 0);
   assert.equal(tools.length, independentCount, "five-flag count differs from independent legacy plus seven-readonly counts");
@@ -124,7 +124,7 @@ const results = flags.full_matrix.map((item: Record<(typeof FLAGS)[number], bool
 const productionOff = publicMcpTools({ PROJECT_VIEWS_V2: "true", P5_TENANT_WRITES: "false",
   WHIMWREN_INTEGRATION_RUNTIME_V1: "true", WHIMWREN_MODEL_DOMAIN_SOURCE_V1: "false",
   WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: "false" });
-assert.equal(productionOff.length, 36, "the ordinary source-OFF baseline remains 36 tools");
+assert.equal(productionOff.length, 37, "the ordinary source-OFF baseline remains 37 tools");
 assert.equal(JSON.stringify(productionOff), JSON.stringify(baseline.tools.filter((tool: { name: string }) => !isModelDomainTool(canonicalToolName(tool.name) as string))),
   "filtering the seven production readonly additions must preserve every ordinary tool byte and order");
 

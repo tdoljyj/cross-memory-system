@@ -310,7 +310,7 @@ test("the Worker serves the contract and discovery at the whimwren_ paths and no
 // clued_ word left is the clued_lk_ credential prefix, and every whimwren_ name
 // the contract uses is a tool the Worker publishes. B8-W: v71 names the service
 // Whimwren only; the lease-key prefix whimwren_lk_ is a credential, not a tool.
-test("the served contract is version 72 and names only published whimwren_ tools", async () => {
+test("the served contract is version 73 and names only published whimwren_ tools", async () => {
   const worker = await loadWorker();
   const flags = { ...baseEnv, WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", SUPABASE_URL: "https://db.example.invalid",
     SUPABASE_PUBLISHABLE_KEY: "fixture-public-key", PROJECT_VIEWS_V2: "true", P5_TENANT_WRITES: "true",
@@ -324,8 +324,8 @@ test("the served contract is version 72 and names only published whimwren_ tools
       headers: { authorization: `Bearer clued_bnd_${"s".repeat(40)}`, "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), flags, ctx).then((r) => r.json()),
   ]);
-  assert.equal(contractVersionOf(contract), 72);
-  assert.equal(contract.split("\n").find((line) => line.startsWith("Contract version: ")), "Contract version: 72");
+  assert.equal(contractVersionOf(contract), 73);
+  assert.equal(contract.split("\n").find((line) => line.startsWith("Contract version: ")), "Contract version: 73");
   assert.equal(contract.split("\n")[0], "# Whimwren Agent Contract");
   assert.doesNotMatch(contract, /BeamingFace/);
   const legacyTokens = [...new Set(contract.match(/\bclued_[a-z_]+/g) ?? [])].sort();

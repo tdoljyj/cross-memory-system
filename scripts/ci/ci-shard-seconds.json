@@ -309,6 +309,8 @@
   "apps/whimwren-cloud/tests/retention-classes-db.test.mjs": 6,
   "apps/whimwren-cloud/tests/retention-receipts-db.test.mjs": 8,
   "apps/whimwren-cloud/tests/retention-sweep-db.test.mjs": 23,
+  "apps/whimwren-cloud/tests/rules-brief-db.test.mjs": 14,
+  "apps/whimwren-cloud/tests/rules-brief-transport.test.mjs": 1,
   "apps/whimwren-cloud/tests/scope-names-db.test.mjs": 14,
   "apps/whimwren-cloud/tests/scope-names-ui.test.mjs": 1,
   "apps/whimwren-cloud/tests/scope-profile-read-db.test.mjs": 14,
