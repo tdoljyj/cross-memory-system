@@ -308,6 +308,21 @@ test('返修 1：令牌加密存进状态目录，续跑不再要求粘贴（第
   } finally { w.cleanup(); }
 });
 
+test('首跑：状态目录不存在时写 token.enc 不抛 ENOENT', async () => {
+  const { run } = await boot();
+  const w = world({ runConclusion: 'failure' });
+  try {
+    // statePath 指向一个不存在的子目录（w.dir 存在，但 w.dir/sub 不存在）
+    w.statePath = path.join(w.dir, 'sub', 'state.json');
+    await assert.rejects(run(w.deps()), (error) => {
+      assert.ok(!String(error).includes('ENOENT'), '写 token.enc 前应已建好目录，不应出现 ENOENT');
+      return !String(error.message).includes('ENOENT');
+    });
+    const tokenEnc = path.join(path.dirname(w.statePath), 'token.enc');
+    assert.ok(existsSync(tokenEnc), 'token.enc was written in step 1');
+  } finally { w.cleanup(); }
+});
+
 test('返修 1：加解密走 powershell 的 DPAPI，令牌只经标准输入，不进命令行参数', async () => {
   const { encryptTokenWith, decryptTokenWith } = await boot();
   const calls = [];

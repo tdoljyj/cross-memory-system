@@ -171,6 +171,7 @@ export async function run(overrides = {}) {
     if (!token) {
       token = (await deps.readToken())?.trim();
       if (!token) throw new Error('没有读到令牌');
+      mkdirSync(path.dirname(tokenFile), { recursive: true });
       writeFileSync(tokenFile, await deps.encryptToken(token), { mode: 0o600 });
     }
     return token;
