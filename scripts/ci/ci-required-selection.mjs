@@ -40,9 +40,6 @@
 //     runs one suite's commands (SUITE_COMMANDS) in the checkout at --root. In a CI job (on S) it reads the quarantine
 //     list and writes the record as --run-selected does (jobStart). With --shard, only the i-th of n parts of that
 //     suite's own plan (planSuiteShards); only in a CI job (the boarding gate's whole-suite entries, affected-plan.mjs).
-//   node scripts/ci/ci-required-selection.mjs --write-known <suite> [--keep] [--root <checkout>]
-//     regenerates that suite's ci-known-failures.json entries from a real run
-//     (--keep also keeps the entries already listed).
 //   node scripts/ci/ci-required-selection.mjs --write-shard-seconds <log> [<log>...]
 //     rewrites ci-shard-seconds.json from file-seconds and whole-seconds job
 //     logs: each timed key's median (whole seconds, at least 1). The table packs --shard (the staging batch's
@@ -52,7 +49,7 @@
 //     merge into main. Exit 0 all passed, 1 a command failed (named with its failed tests), 3 one could not run.
 //     --base is what {base} expands to (the push entry gives the remote main tip); without it a command that compares
 //     with the base does not run. No suite slot, no application dependencies (runPrepush).
-// The suite run modes (--run, --run-selected, --write-known, --run-files) wait for a machine-wide suite slot outside GitHub Actions.
+// The suite run modes (--run, --run-selected, --run-files) wait for a machine-wide suite slot outside GitHub Actions.
 import { spawn as spawnAsync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -255,7 +252,7 @@ export const SUITES = {
       'scripts/ci/local-suite-slots.mjs', 'scripts/ci/local-suite-capacity.mjs', 'scripts/ci/self-hosted/node-profiles.json',
       'scripts/ci/local-suite-slot-guard.mjs', 'scripts/ci/local-suite-slot-job.ps1', 'scripts/ci/ci-test-failures-reporter.mjs',
       'scripts/ci/local-verify.mjs', 'scripts/ci/local-verify.test.mjs', 'scripts/ci/local-verify-concurrency.test.mjs',
-      'scripts/ci/check-tests-covered.mjs', 'scripts/ci/ci-known-failures.json', 'scripts/ci/ci-shard-seconds.json',
+      'scripts/ci/check-tests-covered.mjs', 'scripts/ci/ci-shard-seconds.json',
       '.github/workflows/clued-required-tests-windows.yml', 'apps/clued-cloud/tests/**',
       'scripts/ci/targeted-remote.mjs', 'scripts/ci/targeted-remote.test.mjs', 'scripts/ci/allocation.mjs', 'scripts/ci/clued-place.mjs', 'scripts/ci/allocation.test.mjs', 'scripts/ci/push-preflight.mjs', '.github/workflows/clued-targeted-tests.yml',
       'apps/clued-cloud/scripts/select-tests.mjs', 'apps/clued-cloud/scripts/run-tests.mjs'],
@@ -293,7 +290,7 @@ export const SELECTOR_IMPORTS = ['test-env.mjs', 'test-clock-scan.mjs', 'test-cl
 // (config/test-clock-debt.txt, scripts/ci/test-clock-allow.json) are not here: a line bears only on the file it names, so
 // the targeted plan selects the tests of the files a changed line names (check-tests-covered.mjs planTargetedFiles), and
 // clued-cloud, which every change selects ('**'), runs the clock scan that judges the lists (CLOCK_SCAN_COMMAND; Task 40a31cc0).
-export const SELECT_ALL = ['scripts/ci/ci-required-selection.mjs', 'scripts/ci/ci-known-failures.json', 'scripts/ci/ci-test-failures-reporter.mjs',
+export const SELECT_ALL = ['scripts/ci/ci-required-selection.mjs', 'scripts/ci/ci-test-failures-reporter.mjs',
   ...SELECTOR_IMPORTS.map((name) => `scripts/ci/${name}`), '.github/workflows/clued-required-tests.yml', '.github/actions/**'];
 
 export const FILE_LIMIT = 3000;
@@ -357,7 +354,7 @@ export function appDependencyGap(root, needs, env = process.env) {
 // the base commit (CI_BASE_SHA), {report} to a file under RUNNER_TEMP. A
 // command with `known` runs Node's test runner with ci-test-failures-reporter.mjs
 // and passes only when every failure is an entry of the server's quarantine list
-// for that suite (knownFailureVerdict; ci-known-failures.json no longer decides it, only --write-known still writes it). Any other node --test command of this list reports to it as well, so that a command
+// for that suite (knownFailureVerdict; the server's quarantine list is the one source). Any other node --test command of this list reports to it as well, so that a command
 // that fails once can run again in full (passesAgain).
 const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 const RESIDENT = 'work/independent-ci-resident-v1';
@@ -482,7 +479,6 @@ export const PREPUSH_TIMEOUT_MS = 120_000;
 export const PREPUSH_ERROR_EXIT = 3;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-export const KNOWN_FAILURES_PATH = path.join(HERE, 'ci-known-failures.json');
 export const REPORTER_PATH = path.join(HERE, 'ci-test-failures-reporter.mjs');
 // The seconds that order {tests:} and pack the plan (packShards), read next to this file (the trusted base checkout,
 // the same for every shard). Written only by --write-shard-seconds.
@@ -496,20 +492,6 @@ export const SHARD_SECONDS_PATH = path.join(HERE, 'ci-shard-seconds.json');
 // failing for a new reason is a new failure; a listed test that passes, or
 // no longer exists, is reported so its entry can be removed.
 export const knownKey = ({ file, path: names, fingerprint }) => `${file} :: ${names.join(' > ')} :: ${fingerprint}`;
-
-export function readKnownFailures(file = KNOWN_FAILURES_PATH) {
-  const data = JSON.parse(readFileSync(file, 'utf8'));
-  for (const [suite, entries] of Object.entries(data)) {
-    if (!Array.isArray(entries)) throw new Error(`known failures of ${suite} must be a list`);
-    for (const entry of entries) {
-      if (typeof entry?.file !== 'string' || !Array.isArray(entry.path) || entry.path.length === 0 ||
-          !/^[0-9a-f]{16}$/.test(entry.fingerprint ?? '') || typeof entry.reason !== 'string' || entry.reason.trim() === '') {
-        throw new Error(`known failure entry invalid or without a reason: ${suite}: ${JSON.stringify(entry)}`);
-      }
-    }
-  }
-  return data;
-}
 
 // Flaky record and quarantine (S6 v3 庚′, Task 53bab9eb; PLAN-cicd-endstate-v3-20261130 §2.2, limits §3). A test that failed
 // and passed when its command ran again in full (passesAgain) and a quarantined test that failed are each written, with
@@ -920,12 +902,12 @@ export {
   FAKE_GITHUB_TOKEN, KEEP_VARIABLE, TEST_ENV_RULES, TEST_ENV_VERSION, TEST_GIT_IDENTITY, fakeIdentityEnv, keptVariables, ownIdentityDir, testEnv,
 } from './test-env.mjs';
 // The command line marks its own environment first, before any child starts (the unit-test listing included), when it runs
-// suites: --run, --run-selected, --write-known, --run-files, and --run-prepush; it also makes the run's fake identity
+// suites: --run, --run-selected, --run-files, and --run-prepush; it also makes the run's fake identity
 // directory (Task 2ee162c2). --check runs nothing and is left as it is.
 // Read when this module loads, before main marks its own environment: true only in a process a test started.
 const STARTED_UNDER_TEST = process.env.CLUED_UNDER_TEST === '1';
 export function markTestRun(argv, env) {
-  if (!['--run', '--run-selected', '--write-known', '--run-files', '--run-prepush'].some((flag) => argv.includes(flag))) return;
+  if (!['--run', '--run-selected', '--run-files', '--run-prepush'].some((flag) => argv.includes(flag))) return;
   env.CLUED_UNDER_TEST = '1';
   env.CLUED_TEST_IDENTITY_DIR = ownIdentityDir(env);
 }
@@ -1539,10 +1521,10 @@ export function runPrepush(root, { base, env = process.env, spawn = spawnSync, l
   return 1;
 }
 
-export async function runSuite(id, { root, env = process.env, log = console.log, captureKnown = false, keep = false, files = null, shard = null,
+export async function runSuite(id, { root, env = process.env, log = console.log, files = null, shard = null,
   targetedTiming = false, beforeStart, signal, onBlocked } = {}) {
   // A suite this file does not have may be one the candidate adds (requiredCommands reads it); not in this file's own checkout.
-  if (!Object.hasOwn(SUITE_COMMANDS, id) && (files || captureKnown || !candidateSelectorOf(root, fileURLToPath(import.meta.url), id))) {
+  if (!Object.hasOwn(SUITE_COMMANDS, id) && (files || !candidateSelectorOf(root, fileURLToPath(import.meta.url), id))) {
     throw new Error(`unknown suite: ${id}`);
   }
   if (files) {
@@ -1559,14 +1541,11 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
       return 2;
     }
   }
-  if (captureKnown && !SUITE_COMMANDS[id].some((command) => command.known)) {
-    throw new Error(`suite ${id} has no known-failure command`);
-  }
   // The targeted workflow's job runs only the named files: they go down as they do to the local slot's worker. Its node
   // job enters through that node's own admission (the slot below), like any targeted run started on that node.
   const onTargetNode = Boolean(files) && targetedOnNode(env);
   if (env.GITHUB_ACTIONS === 'true' && !onTargetNode) {
-    return executeSuite(id, { root, env, log, captureKnown, keep, ...(shard ? { shard } : {}), ...(files ? { files } : {}) });
+    return executeSuite(id, { root, env, log, ...(shard ? { shard } : {}), ...(files ? { files } : {}) });
   }
   // The local suite slot runs the suite whole: a shard of it would pass having run a part.
   if (shard) {
@@ -1590,7 +1569,7 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
   try {
     return await withLocalSuiteSlot(id, {
       root, env: workerEnv, timeoutExit: LOCAL_TIMEOUT_EXIT, beforeStart,
-      work: { selectorUrl: import.meta.url, captureKnown, keep, files },
+      work: { selectorUrl: import.meta.url, files },
       // onBlocked: called when the ticket cannot be admitted at once (the overflow of a targeted run starts there).
     }, { ...(signal ? { signal } : {}), ...(onBlocked ? { onBlocked } : {}) });
   } catch (error) {
@@ -2495,7 +2474,7 @@ export function executeSuite(id, options) {
 }
 
 function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteCommand, log = console.log, platform = process.platform,
-  captureKnown = false, keep = false, files = null, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : ''),
+  files = null, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : ''),
   rerunMaxElapsedMs = RERUN_MAX_ELAPSED_MS, rerunMinTimeoutMs = RERUN_MIN_TIMEOUT_MS, shard = null, shardSecondsFile = SHARD_SECONDS_PATH,
   commandTimeoutMs = COMMAND_TIMEOUT_MS, quarantine = null, worktree = worktreeStatusPaths } = {}) {
   const heldEntries = quarantine ?? readQuarantineFile(env);
@@ -2510,8 +2489,7 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
     log(`::error title=${id}::${host.error}`);
     return 2;
   }
-  if (shard && (files || captureKnown)) throw new Error('--shard splits a suite run, not --run-files or --write-known');
-  if (captureKnown) return writeKnown(id, root, env, keep, log);
+  if (shard && files) throw new Error('--shard splits a suite run, not --run-files');
   // A suite whose trusted commands compare with the base stops here without one, before its first command, rather than
   // after every command ahead of the one that takes it (task 700f2b68). --run-files plans {base} commands out (planFiles).
   if (!files && missingBase(env.CI_BASE_SHA) && (SUITE_COMMANDS[id] ?? []).some((command) => command.argv.includes('{base}'))) {
@@ -2989,13 +2967,13 @@ const ROOT = path.resolve(HERE, '..', '..');
 
 // The known-failure entries of one run: every failure in the report, keeping
 // the reason of an entry already listed for the same file and path. A new
-// entry gets no reason, so readKnownFailures refuses the list until a person
-// writes one.
+// entry gets no reason: a person writes one before it is entered in the
+// server's quarantine list (clued_private.ci_flaky_quarantine_v1).
 // A reason carries over only to the same failure (same fingerprint): a known
 // test now failing for another reason needs its reason written again. With
 // keep, the previous entries stay as well, so a pull request can list the
 // failure a coming change will produce (a count or list a test pins) before
-// that change lands; the known-failure list is read from the trusted base.
+// that change lands.
 export function knownEntriesFromReport(report, previous = [], { keep = false } = {}) {
   const reasons = new Map(previous.map((entry) => [knownKey(entry), entry.reason]));
   const entries = new Map(keep ? previous.map((entry) => [knownKey(entry), entry]) : []);
@@ -3004,30 +2982,6 @@ export function knownEntriesFromReport(report, previous = [], { keep = false } =
     entries.set(knownKey(entry), entry);
   }
   return [...entries.values()].sort((a, b) => knownKey(a).localeCompare(knownKey(b)));
-}
-
-// --write-known <suite>: run that suite's known-failure command in the checkout
-// and rewrite its entries in ci-known-failures.json from the run.
-function writeKnown(id, root, env, keep, log) {
-  const command = SUITE_COMMANDS[id]?.find((candidate) => candidate.known);
-  if (!command) throw new Error(`suite ${id} has no known-failure command`);
-  const cwd = path.join(root, command.cwd);
-  const argv = expandArgv(command.argv, { cwd, root, base: env.CI_BASE_SHA, report: '' });
-  const dir = mkdtempSync(path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-known-`));
-  const out = path.join(dir, 'failures.jsonl');
-  const index = argv.indexOf('--test');
-  spawnSync(argv[0], [...argv.slice(1, index + 1), `--test-reporter=${pathToFileURL(REPORTER_PATH).href}`,
-    `--test-reporter-destination=${out}`, ...argv.slice(index + 1)], { cwd, env: testEnv(env), stdio: ['ignore', 'ignore', 'inherit'] });
-  const report = readReport(existsSync(out) ? readFileSync(out, 'utf8') : '', root);
-  logFileSeconds(id, report, command, argv, log);
-  rmSync(dir, { recursive: true, force: true });
-  if (!report.summary) throw new Error('the run did not finish; nothing written');
-  const data = JSON.parse(readFileSync(KNOWN_FAILURES_PATH, 'utf8'));
-  data[command.known] = knownEntriesFromReport(report, data[command.known] ?? [], { keep });
-  writeFileSync(KNOWN_FAILURES_PATH, `${JSON.stringify(data, null, 2)}\n`);
-  const unexplained = data[command.known].filter((entry) => !entry.reason).length;
-  console.log(`${command.known}: ${data[command.known].length} entries written${unexplained ? `, ${unexplained} need a reason` : ''}`);
-  return unexplained ? 1 : 0;
 }
 
 // Rewrite the table from file-seconds, whole-seconds and older shard-seconds lines: each key's median, rounded to whole
@@ -3220,13 +3174,6 @@ async function main(argv, env = process.env) {
       return 2;
     }
     return withClockScan(root, () => runTargetedFiles(id, { root, env, files: named, onlyNamed, runtimeReader }));
-  }
-  const writeIndex = argv.indexOf('--write-known');
-  if (writeIndex >= 0) {
-    const rootIndex = argv.indexOf('--root');
-    return runSuite(argv[writeIndex + 1], {
-      root: rootIndex >= 0 ? path.resolve(argv[rootIndex + 1]) : ROOT, env, captureKnown: true, keep: argv.includes('--keep'),
-    });
   }
   const runIndex = argv.indexOf('--run');
   const selectedIndex = argv.indexOf('--run-selected');

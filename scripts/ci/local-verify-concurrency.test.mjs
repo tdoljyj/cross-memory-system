@@ -309,7 +309,6 @@ function probeRepository(t, { seconds, cancel = false }) {
     "export const selectSuites = (check) => ({ suites: check === 'ci-suites' ? ['probe'] : [] });",
     'export const FILE_LIMIT = 3000;',
   ].join('\n'));
-  fs.writeFileSync(path.join(repo, 'scripts', 'ci', 'ci-known-failures.json'), '{}');
   fs.writeFileSync(path.join(repo, 'scripts', 'ci', 'ci-test-failures-reporter.mjs'), reporter);
   // the probe: records when it ran, sleeps, passes unless the change says otherwise
   fs.writeFileSync(path.join(repo, 'probe.mjs'), [

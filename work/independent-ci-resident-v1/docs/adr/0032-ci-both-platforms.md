@@ -105,7 +105,7 @@
    - 两台宿主机的 Windows runner 各至少一次全绿，main 的 push 运行也绿；记下用时。
    - **Windows 作业不让路给常驻批次（待观察项）。** 它和常驻批次同时跑在同一台宿主机上。观察期内看它会不会挤占生产：常驻第 2 段转发放弃（`e0a5630d` 那一类）、批次用时变长、看门狗暂停 runner、宿主机内存或 C: 余量告警。出现任何一项，就先加有界让路（`local-verify.mjs#yieldToResident` 已有实现；先实证 `clued-runner` 账户能读 `status.json`），再进第 4 步。
    - runner 上的 job-started 钩子放行这个新工作流的作业（看实际作业日志）。
-   - Windows 上的既有失败：修，或在 `SUITE_PLATFORMS` 里写明理由暂时移出；`admission-self-tests` 的已知失败清单按 Linux 写的，Windows 上不同就用 `--write-known` 补。
+   - Windows 上的既有失败：修，或在 `SUITE_PLATFORMS` 里写明理由暂时移出；已知失败名单只在库里（`clued_private.ci_flaky_quarantine_v1`，3 天规则自动入列、出列），Windows 结果照它自动入列、出列。
    - 登记进 Full 证明集合之后，Merge Admission 那一侧的实际表现（消费者已查实，见第 2 步最后两项）。
 
    **通过标准（全部满足才进第 4 步）：**

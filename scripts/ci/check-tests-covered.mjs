@@ -23,11 +23,9 @@
 //     ci-uncovered-tests.json lists it (file, line, platform, reason, Task); an entry no such registration matches
 //     (2f404059: the Windows cases of a file only a Linux suite ran never ran in CI);
 //   - growth against the base (--base, else CI_BASE_SHA, else the newest origin/main commit HEAD contains), read from
-//     git: an entry of ci-uncovered-tests.json the base does not list, once the base's table has SHRINKING_SCHEMA; an
-//     entry of ci-known-failures.json (suite, file, test path and fingerprint) the base does not list; a file an archive
-//     pattern matches that the base does not have (an archive is sealed: no new test hides under it, whatever the
-//     base's schema); a base it cannot read. Both lists only shrink: a file leaves the table when a suite runs it, a
-//     failure leaves when it is fixed.
+//     git: an entry of ci-uncovered-tests.json the base does not list, once the base's table has SHRINKING_SCHEMA; a
+//     file an archive pattern matches that the base does not have (an archive is sealed: no new test hides under it,
+//     whatever the base's schema); a base it cannot read. The table only shrinks: a file leaves it when a suite runs it.
 // 子进程助手用 --runtime-reader 上报调用者。实际测试操作数由选择器在派发时核对。
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -36,12 +34,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CI_SCRIPT_TEST_DIRS, SUITE_COMMANDS, SUITES, commandArgv, expandArgv, filterCommand, globToRegExp, hostPlatform,
-  knownKey, requiredCommands, selectSuites, selectWithCandidate, suitePlatforms, unitTestFiles } from './ci-required-selection.mjs';
+  requiredCommands, selectSuites, selectWithCandidate, suitePlatforms, unitTestFiles } from './ci-required-selection.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ROOT = path.resolve(HERE, '../..');
 export const TABLE_PATH = 'scripts/ci/ci-uncovered-tests.json';
-export const KNOWN_PATH = 'scripts/ci/ci-known-failures.json';
 // A table of this schema only shrinks against the base: the change that brought the rule listed the gaps of its day.
 export const SHRINKING_SCHEMA = 'clued.ci-uncovered-tests/2';
 export const KINDS = ['environment', 'stale-or-suspect', 'other-workflow', 'unsorted', 'archive'];
@@ -840,7 +837,7 @@ export function resolveBase(root, explicit, env = process.env) {
   }
 }
 
-// Both lists as the base holds them, parsed (a list the base does not have is null), and the files it tracks. Throws
+// The table as the base holds it, parsed (a table the base does not have is null), and the files it tracks. Throws
 // when the base cannot be read.
 export function readBaseline(root, base) {
   if (!base) throw new Error('no base: pass --base <main commit>, set CI_BASE_SHA or fetch origin/main');
@@ -858,16 +855,11 @@ export function readBaseline(root, base) {
     }
   };
   const files = git(root, ['ls-tree', '-r', '--name-only', '-z', base]).split(' ').filter(Boolean);
-  return { base, table: at(TABLE_PATH), known: at(KNOWN_PATH), files };
+  return { base, table: at(TABLE_PATH), files };
 }
 
-function readKnown(read) {
-  const text = read(KNOWN_PATH);
-  return text === null ? {} : JSON.parse(text);
-}
-
-// Entries the base does not have: the uncovered table once its base has the rule, and the known failures always.
-function growth(table, known, baseline) {
+// Entries the base does not have: the uncovered table once its base has the rule.
+function growth(table, baseline) {
   const problems = [];
   const at = `the base (${baseline.base})`;
   if (baseline.table?.schema === SHRINKING_SCHEMA) {
@@ -890,14 +882,6 @@ function growth(table, known, baseline) {
       if (n > (before.get(key) ?? 0)) {
         problems.push(`platformGaps ${key}: ${at} lists ${before.get(key) ?? 0}, this tree ${n}; platformGaps only shrinks: run the test in a ${key.slice(key.lastIndexOf('(') + 1, -1)} suite`);
       }
-    }
-  }
-  const keyOf = (entry) => (typeof entry?.file === 'string' && Array.isArray(entry.path) ? knownKey(entry)
-    : JSON.stringify([entry?.file, entry?.path, entry?.fingerprint]));
-  for (const [suite, entries] of Object.entries(known ?? {})) {
-    const listed = new Set((Array.isArray(baseline.known?.[suite]) ? baseline.known[suite] : []).map(keyOf));
-    for (const entry of Array.isArray(entries) ? entries : []) {
-      if (!listed.has(keyOf(entry))) problems.push(`${KNOWN_PATH}: ${suite}: ${keyOf(entry)}: ${at} does not list it; the list only shrinks: fix the test`);
     }
   }
   return problems;
@@ -963,10 +947,10 @@ function platformGapProblems(gaps, table) {
 const PULL_REQUEST_TRIGGER = /^\s*(?:-\s*)?pull_request\s*:?\s*$|^on:.*\bpull_request\b(?!_)/m;
 
 // The whole verdict; inputs are injectable so the test can add files that do not exist.
-// baseline ({ base, table, known, files }: the lists at the base and the files it tracks) defaults to readBaseline at
+// baseline ({ base, table, files }: the table at the base and the files it tracks) defaults to readBaseline at
 // resolveBase(root, base); a baseline without files has none, so every file an archive pattern matches is new.
 export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), read = (file) => readOr(root, file),
-  table = readTable(root), known = readKnown(read), base, baseline, commands = SUITE_COMMANDS, listUnit, platformsOf = suitePlatforms } = {}) {
+  table = readTable(root), base, baseline, commands = SUITE_COMMANDS, listUnit, platformsOf = suitePlatforms } = {}) {
   const trackedSet = new Set(tracked);
   const tests = tracked.filter(isTestFile);
   const { runs: bySuite, collects } = suiteFiles(root, { commands, tracked, listUnit });
@@ -996,10 +980,10 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
     try {
       baseline = readBaseline(root, at);
     } catch (error) {
-      problems.push(`${TABLE_PATH}, ${KNOWN_PATH}: cannot read the base${at ? ` ${at}` : ''}: ${error.message}`);
+      problems.push(`${TABLE_PATH}: cannot read the base${at ? ` ${at}` : ''}: ${error.message}`);
     }
   }
-  if (baseline) problems.push(...growth(table, known, baseline));
+  if (baseline) problems.push(...growth(table, baseline));
   const baseFiles = baseline ? new Set(Array.isArray(baseline.files) ? baseline.files : []) : null;
   const entries = Array.isArray(table?.tests) ? table.tests : [];
   if (!Array.isArray(table?.tests)) problems.push(`${TABLE_PATH}: "tests" must be a list of entries`);
@@ -1066,7 +1050,7 @@ if (import.meta.main) {
   if (result.problems.length > 0) {
     console.error(`TESTS_NOT_COVERED: ${result.problems.length} problem(s)\n${result.problems.join('\n')}`);
     console.error(`\nA file in one of these is taken without editing the command:\n${result.collects.join('\n')}`);
-    console.error(`Otherwise list it in a suite command (scripts/ci/ci-required-selection.mjs). ${TABLE_PATH} and ${KNOWN_PATH} only shrink.`);
+    console.error(`Otherwise list it in a suite command (scripts/ci/ci-required-selection.mjs). ${TABLE_PATH} only shrinks.`);
     process.exitCode = 1;
   } else {
     const { tests, runs, exempt, misnamed } = result.counts;

@@ -581,7 +581,6 @@ function entryCheckout(t) {
   // --run names the suite; --run-selected ci-suites selects only it here.
   put('scripts/ci/ci-required-selection.mjs', `${readFileSync(path.join(HERE, 'ci-required-selection.mjs'), 'utf8')}
 SUITES['ci-suites'] = { 'retrigger-counter': SUITES['ci-suites']['retrigger-counter'] };\n`);
-  put('scripts/ci/ci-known-failures.json', '{}\n');
   put('config/ci-toolchain.json', readFileSync(path.join(HERE, '..', '..', 'config', 'ci-toolchain.json'), 'utf8'));
   put('apps/clued-cloud/app/supabase-public-config.ts', `    return { url: "${ENTRY_LIST_URL}", key: "sb_publishable_fixture" };\n`);
   put('scripts/ci/retrigger-counter.test.mjs', "import test from 'node:test';\ntest('always', () => { throw new Error('always failed'); });\n");

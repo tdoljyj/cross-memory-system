@@ -29,7 +29,6 @@ function checkout(t, tail = '', files = {}, at = null) {
   copyFileSync(path.join(ROOT, 'config/ci-toolchain.json'), path.join(root, 'config/ci-toolchain.json'));
   for (const name of SELECTOR_IMPORTS) copyFileSync(path.join(ROOT, 'scripts/ci', name), path.join(dir, name));
   copyFileSync(path.join(ROOT, 'scripts/ci/ci-test-failures-reporter.mjs'), path.join(dir, 'ci-test-failures-reporter.mjs'));
-  writeFileSync(path.join(dir, 'ci-known-failures.json'), '{}\n');
   writeFileSync(path.join(dir, 'ci-required-selection.mjs'), `${SOURCE}\n${tail}\n`);
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
@@ -301,7 +300,6 @@ test('a test file the candidate adds after {unit-tests} runs alone, without the 
   for (const name of [...SELECTOR_IMPORTS, 'ci-test-failures-reporter.mjs']) {
     copyFileSync(path.join(ROOT, 'scripts/ci', name), path.join(trustedDir, 'scripts/ci', name));
   }
-  writeFileSync(path.join(trustedDir, 'scripts/ci/ci-known-failures.json'), '{}\n');
   mkdirSync(path.join(trustedDir, 'config'));
   copyFileSync(path.join(ROOT, 'config/ci-toolchain.json'), path.join(trustedDir, 'config/ci-toolchain.json'));
   const trusted = path.join(trustedDir, 'scripts/ci/ci-required-selection.mjs');
