@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { affectedPlan, hitsSelectAll, suitesFor, pack } from './affected-plan.mjs';
 // parseArgs 经命名空间取：它在修前不导出，这样修前只红新用例，不拖垮同文件的老用例。
 import * as affectedPlanModule from './affected-plan.mjs';
+import { captureOutput } from './test-output-capture.mjs';
 import { latestShardSeconds } from './shard-seconds-latest.mjs';
 import { selectSuites as realSelectSuites, requiredCommands, commandArgv, filterCommand, readShardSeconds, SUITE_COMMANDS, SUITES } from './ci-required-selection.mjs';
 
@@ -780,17 +781,15 @@ test('d23c91c7 T10：main 的 stdout JSON 带 groups（整跑组 files:null+reas
       matches: [],
     }),
   };
-  const realWrite = process.stdout.write;
   const realLog = console.log;
   const realError = console.error;
   let out = '';
   const err = [];
-  process.stdout.write = (chunk) => { out += String(chunk); return true; };
   console.error = (...args) => { err.push(args.join(' ')); };
   try {
-    await affectedPlanModule.main(['--platform', 'linux', '--files-from', list, '--seconds-json', path.join(dir, 'none.json')], deps);
+    // captureOutput swallows strings only and lets Buffers through, so the test runner's reports to its parent survive.
+    ({ text: out } = await captureOutput(() => affectedPlanModule.main(['--platform', 'linux', '--files-from', list, '--seconds-json', path.join(dir, 'none.json')], deps)));
   } finally {
-    process.stdout.write = realWrite;
     console.log = realLog;
     console.error = realError;
     rmSync(dir, { recursive: true, force: true });

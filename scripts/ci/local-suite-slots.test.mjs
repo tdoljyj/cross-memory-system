@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { SUITE_COMMANDS } from './ci-required-selection.mjs';
 import { describeCapacityGap, suiteCapacityGaps } from './local-suite-capacity.mjs';
 import * as slots from './local-suite-slots.mjs';
+import { captureOutput } from './test-output-capture.mjs';
 
 const GIB = 1024 ** 3;
 // One entry of requestTickets' result. A name sorts like its ticket, as it does in the queue.
@@ -253,13 +254,6 @@ test('L: a failing suite writes its full output to a log file; the terminal show
   const capacity = { needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }), usage: async () => new Map(),
     sample: async () => ({ physical: 64 * GIB, commit: 64 * GIB, cpu: 8 }) };
   let terminal = '';
-  const { write: outWrite } = process.stdout;
-  const { write: errWrite } = process.stderr;
-  const capture = (chunk, ...rest) => {
-    terminal += String(chunk);
-    for (const arg of rest) if (typeof arg === 'function') arg();
-    return true;
-  };
   let status;
   // The summary path is the local path's business whatever the job kind says: force it even inside a CI job, and drop any
   // explicit full-output request, so the test hits the same branch on a machine and in a CI job.
@@ -267,15 +261,12 @@ test('L: a failing suite writes its full output to a log file; the terminal show
   const fullOutput = process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
   process.env.GITHUB_ACTIONS = '';
   delete process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
-  process.stdout.write = capture;
-  process.stderr.write = capture;
   try {
-    status = await slots.withLocalSuiteSlot('ci-suites', {
+    // captureOutput swallows strings only and lets Buffers through, so the test runner's reports to its parent survive.
+    ({ result: status, text: terminal } = await captureOutput(() => slots.withLocalSuiteSlot('ci-suites', {
       root: base, env: { ...process.env, RUNNER_TEMP: logs }, timeoutExit: 124, work: { selectorUrl: pathToFileURL(selector).href },
-    }, { directory: queue, capacity });
+    }, { directory: queue, capacity })));
   } finally {
-    process.stdout.write = outWrite;
-    process.stderr.write = errWrite;
     if (actions === undefined) delete process.env.GITHUB_ACTIONS;
     else process.env.GITHUB_ACTIONS = actions;
     if (fullOutput === undefined) delete process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
@@ -315,24 +306,14 @@ test('M: a log directory that does not exist falls back to piping; the verdict a
   const actions = process.env.GITHUB_ACTIONS;
   process.env.GITHUB_ACTIONS = '';
   let terminal = '';
-  const { write: outWrite } = process.stdout;
-  const { write: errWrite } = process.stderr;
-  const capture = (chunk, ...rest) => {
-    terminal += String(chunk);
-    for (const arg of rest) if (typeof arg === 'function') arg();
-    return true;
-  };
   let status;
-  process.stdout.write = capture;
-  process.stderr.write = capture;
   try {
-    status = await slots.withLocalSuiteSlot('ci-suites', {
+    // captureOutput swallows strings only and lets Buffers through, so the test runner's reports to its parent survive.
+    ({ result: status, text: terminal } = await captureOutput(() => slots.withLocalSuiteSlot('ci-suites', {
       root: base, env: { ...process.env, RUNNER_TEMP: path.join(base, 'no-such-dir') }, timeoutExit: 124,
       work: { selectorUrl: pathToFileURL(selector).href },
-    }, { directory: queue, capacity });
+    }, { directory: queue, capacity })));
   } finally {
-    process.stdout.write = outWrite;
-    process.stderr.write = errWrite;
     if (actions === undefined) delete process.env.GITHUB_ACTIONS;
     else process.env.GITHUB_ACTIONS = actions;
   }
@@ -367,23 +348,13 @@ test('N: CLUED_LOCAL_SUITE_FULL_OUTPUT=1 pipes the whole output through with no 
   process.env.GITHUB_ACTIONS = '';
   process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT = '1';
   let terminal = '';
-  const { write: outWrite } = process.stdout;
-  const { write: errWrite } = process.stderr;
-  const capture = (chunk, ...rest) => {
-    terminal += String(chunk);
-    for (const arg of rest) if (typeof arg === 'function') arg();
-    return true;
-  };
   let status;
-  process.stdout.write = capture;
-  process.stderr.write = capture;
   try {
-    status = await slots.withLocalSuiteSlot('ci-suites', {
+    // captureOutput swallows strings only and lets Buffers through, so the test runner's reports to its parent survive.
+    ({ result: status, text: terminal } = await captureOutput(() => slots.withLocalSuiteSlot('ci-suites', {
       root: base, env: { ...process.env, RUNNER_TEMP: logs }, timeoutExit: 124, work: { selectorUrl: pathToFileURL(selector).href },
-    }, { directory: queue, capacity });
+    }, { directory: queue, capacity })));
   } finally {
-    process.stdout.write = outWrite;
-    process.stderr.write = errWrite;
     if (actions === undefined) delete process.env.GITHUB_ACTIONS;
     else process.env.GITHUB_ACTIONS = actions;
     if (fullOutput === undefined) delete process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
