@@ -4,7 +4,7 @@ import { inflateRawSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { freshConfig, portCandidates, verifyPreparedConfiguration } from './clued-g4-fresh-start.mjs';
-import { MAX_BYTES, SHA, TARGETS, requireProof, validateMergedRun, evaluatePush as evaluateTreeReuse } from './clued-tree-reuse.mjs';
+import { MAX_BYTES, SHA, TARGETS, targetOf, requireProof, validateMergedRun, evaluatePush as evaluateTreeReuse } from './clued-tree-reuse.mjs';
 
 // The reuse table and the ancestry proof live in clued-tree-reuse.mjs (no repository imports: the admission gate
 // loads it); this file adds the tested-tree artifact proof of the workflows that upload one (G4, IFE2E).
@@ -15,7 +15,9 @@ const digest = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('h
 const CONFIG = 'apps/clued-cloud/supabase/config.toml';
 const ISOLATED_PROJECTS = { 'clued-g4-database.yml': 'clued-g4', 'information-flow-e2e.yml': 'clued-ife2e' };
 
-export function isolatedConfig(source, workflow, run, attempt, portBase) {
+export function isolatedConfig(source, actualWorkflow, run, attempt, portBase) {
+  // 双认: the tables are keyed by the registered name; a renamed workflow file reads the same entry.
+  const workflow = targetOf(actualWorkflow);
   if (workflow === 'clued-g4-database.yml') return freshConfig(source, {
     GITHUB_RUN_ID: String(run), GITHUB_RUN_ATTEMPT: String(attempt),
     GITHUB_SHA: '0'.repeat(40), GITHUB_REPOSITORY: 'configuration/template',
@@ -67,7 +69,7 @@ export function readReportZip(bytes) {
 }
 
 export function validateEvidence({ repository, owner, sha, workflow, merge, pr, sourceCommit, run, jobs, report }) {
-  const target = TARGETS[workflow];
+  const target = TARGETS[targetOf(workflow)];
   requireProof(target?.proof === 'tree-report', 'proof_kind');
   validateMergedRun({ repository, owner, sha, workflow, merge, pr, sourceCommit, run, jobs });
   const selected = jobs.jobs.filter((job) => job.name === target.job);
@@ -83,8 +85,8 @@ export function validateEvidence({ repository, owner, sha, workflow, merge, pr, 
     report.pr_number === pr.number && report.pr_head_sha === pr.head.sha &&
     SHA.test(report.checkout_sha) && report.checkout_sha === report.github_sha &&
     report.tree === merge.commit.tree.sha, 'tested_tree_identity');
-  const isolated = ISOLATED_PROJECTS[workflow];
-  const g4 = workflow === 'clued-g4-database.yml';
+  const isolated = ISOLATED_PROJECTS[targetOf(workflow)];
+  const g4 = targetOf(workflow) === 'clued-g4-database.yml';
   const selectedBlock = report.isolation?.profile === 'selected-seven-ports/3';
   requireProof(isolated ? (g4 ? ['fixed-seven-ports/2', 'selected-seven-ports/3'].includes(report.isolation?.profile) :
     report.isolation?.profile === 'fixed-seven-ports/1') &&
@@ -126,7 +128,7 @@ export function testedTreeReport(env, event, git = (...args) => {
   const result = execFileSync('git', args, { encoding: 'utf8' });
   return args[0] === 'show' ? result : result.trim();
 }, readConfig = () => fs.readFileSync('supabase/config.toml', 'utf8'), readFreshMarker) {
-  requireProof(env.GITHUB_EVENT_NAME === 'pull_request' && TARGETS[env.REUSE_WORKFLOW]?.proof === 'tree-report' &&
+  requireProof(env.GITHUB_EVENT_NAME === 'pull_request' && TARGETS[targetOf(env.REUSE_WORKFLOW ?? '')]?.proof === 'tree-report' &&
     event.pull_request?.head?.repo?.full_name === env.GITHUB_REPOSITORY &&
     env.GITHUB_ACTOR === env.GITHUB_REPOSITORY_OWNER &&
     event.pull_request.user.login === env.GITHUB_REPOSITORY_OWNER, 'report_context');
@@ -139,11 +141,11 @@ export function testedTreeReport(env, event, git = (...args) => {
   requireProof(Number.isSafeInteger(run) && run > 0 && Number.isSafeInteger(attempt) && attempt > 0, 'report_run');
   const status = git('status', '--porcelain', '--untracked-files=no');
   let isolation = null;
-  if (ISOLATED_PROJECTS[env.REUSE_WORKFLOW]) {
+  if (ISOLATED_PROJECTS[targetOf(env.REUSE_WORKFLOW)]) {
     requireProof(status === `M ${CONFIG}` || status === ` M ${CONFIG}`, 'report_dirty_paths');
     const source = git('show', `HEAD:${CONFIG}`);
     const actual = readConfig();
-    const g4 = env.REUSE_WORKFLOW === 'clued-g4-database.yml';
+    const g4 = targetOf(env.REUSE_WORKFLOW) === 'clued-g4-database.yml';
     // G4's default marker comes from this attempt's actual prepare file, bound
     // to source/config hashes and identity. A preview port base is not proof.
     const marker = g4 ? verifyPreparedConfiguration(source, actual, env, readFreshMarker?.()) : null;

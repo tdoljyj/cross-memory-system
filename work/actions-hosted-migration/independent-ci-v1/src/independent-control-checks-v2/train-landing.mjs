@@ -19,6 +19,7 @@ import { digest } from '../proof.mjs';
 import path from 'node:path';
 import { sixPinned, finalMainPinned, readMainRules } from './train-rules.mjs';
 import { TRAIN_BATCH_MEMBER_FIELDS, TRAIN_FAILURE, TRAIN_LANDING_INTENT_FIELDS, TRAIN_REQUIRED_RUN_FIELDS } from '../merge-train-v2-contract.mjs';
+import { TRAIN_STAGING_WORKFLOW_ALIASES } from '../github.mjs';
 
 export const LANDING_MODES = Object.freeze(['github-merge', 'push']);
 export const LANDING_DEFAULT = 'github-merge';
@@ -308,7 +309,11 @@ export const TRAIN_STAGING_WORKFLOWS = Object.freeze({
   linux: '.github/workflows/clued-required-tests.yml',
   windows: '.github/workflows/clued-required-tests-windows.yml',
 });
-const workflowForRun = run => TRAIN_STAGING_WORKFLOWS[run.platform];
+// Whimwren 改名 B4 批三 PR-α（双认）：规范路径仍是旧名（PR-β 才翻）；登记的 run.workflow 在允许集合内就用观测到的那个，
+// 否则回落到规范路径。允许集合的唯一出处在 github.mjs（TRAIN_STAGING_WORKFLOW_ALIASES），这里转出给下游（flaky、status、maintenance）。
+export { TRAIN_STAGING_WORKFLOW_ALIASES };
+const workflowForRun = (platform, observed) => typeof observed === 'string' && TRAIN_STAGING_WORKFLOW_ALIASES[platform]?.includes(observed)
+  ? observed : TRAIN_STAGING_WORKFLOWS[platform];
 const TRAIN_TERMINAL_STEP = 'Confirm merge train test failure';
 
 // 块 B′（PLAN-train-f-leftovers-20261203 B）：pending 一律带形状，上游据此当拍处理，不再有“说不清在等什么”的 pending：
@@ -351,16 +356,21 @@ export async function exactTrainChecksDecision({ rules, inventory, batch, github
   if (batch?.requiredRunRecovery?.length) return pendingWith({ inFlight });
 
   const registered = new Map();
+  // 登记的 run.workflow（新旧文件名）另放一张表：不进 registered（runs 摘要的字段形状不变）。
+  const registeredWorkflows = new Map();
   let missing = false;
   if (required.some(c => c.pin === ACTIONS_APP_ID)) {
     if (!Array.isArray(batch.requiredRuns)) return pendingWith(inFlight ? { inFlight } : { waiting: 'runs_missing' });
     for (const run of batch.requiredRuns) {
       if (!plain(run) || TRAIN_REQUIRED_RUN_FIELDS.some(key => !Object.hasOwn(run, key)) || run.testSha !== batch.testSha
         || run.policyVersion !== batch.policyVersion || !Object.hasOwn(TRAIN_STAGING_WORKFLOWS, run.platform)
+        || (run.workflow !== undefined && (typeof run.workflow !== 'string'
+          || !TRAIN_STAGING_WORKFLOW_ALIASES[run.platform].includes(run.workflow)))
         || typeof run.checkName !== 'string' || !run.checkName || !positive(run.runId) || !positive(run.attempt)
         || registered.has(run.checkName)) return pendingWith({ mismatch: true });
       registered.set(run.checkName, { ...Object.fromEntries(TRAIN_REQUIRED_RUN_FIELDS.map(field => [field, run[field]])),
         runId: run.runId, attempt: run.attempt });
+      if (run.workflow !== undefined) registeredWorkflows.set(run.checkName, run.workflow);
     }
     missing = required.some(c => c.pin === ACTIONS_APP_ID && !registered.has(c.context));
   }
@@ -381,7 +391,7 @@ export async function exactTrainChecksDecision({ rules, inventory, batch, github
     const binding = registered.get(c.context);
     if (!binding) continue;
     const term = { ...binding, appId: c.pin, checkRunId: latest.id };
-    const workflow = workflowForRun(binding);
+    const workflow = workflowForRun(binding.platform, registeredWorkflows.get(binding.checkName));
     const key = workflow + ':' + binding.runId + ':' + binding.attempt;
     if (!observations.has(key)) {
       const observed = await Promise.resolve().then(() => github.readTrainRun({ ...binding, workflow }))

@@ -414,7 +414,8 @@ export function proxyBootstrapArguments({ env = process.env, execArgv = process.
 
 // The same list as DISPATCH_GATED_WORKFLOWS in scripts/ci/clued-work-admission.mjs
 // (this file is installed alone, so it keeps its own copy; a test compares them).
-export const DISPATCH_GATED_WORKFLOWS = ["clued-connection-authorization.yml", "clued-g4-database.yml", "information-flow-e2e.yml", "clued-handover-external-qualification.yml", "clued-handover-disposable-idle.yml"];
+// B4 批三 PR-α（双认）：g4 与两个 handover 的新文件名也列（旧名照旧，到 B8 删）。
+export const DISPATCH_GATED_WORKFLOWS = ["clued-connection-authorization.yml", "clued-g4-database.yml", "whimwren-g4-database.yml", "information-flow-e2e.yml", "clued-handover-external-qualification.yml", "whimwren-handover-external-qualification.yml", "clued-handover-disposable-idle.yml", "whimwren-handover-disposable-idle.yml"];
 const MAIN_EVENTS = new Set(["push", "schedule", "workflow_run", "pull_request_target", "workflow_dispatch"]);
 
 export function workflowPathOf(env) {
@@ -645,8 +646,11 @@ async function residentStatusSaying(fetchImpl, token, repository, headSha) {
 // The workflows whose required checks the train needs on S (ADR 0018 §8):
 // every required check of main must succeed there, and ci-suites-windows is
 // one (D6 N1). Each reads its own member PR runs below.
+// B4 批三 PR-α（双认）：新旧两条暂存工作流文件名都认（旧名照旧，到 B8 删）。
 const STAGING_WORKFLOWS = new Set(['.github/workflows/clued-required-tests.yml',
-  '.github/workflows/clued-required-tests-windows.yml']);
+  '.github/workflows/clued-required-tests-windows.yml',
+  '.github/workflows/whimwren-required-tests.yml',
+  '.github/workflows/whimwren-required-tests-windows.yml']);
 // Who may push the train's S (PLAN-cicd-endstate-v3-20261130 1.2, 丁′): the one list is TRAIN_LOGINS in
 // scripts/ci/clued-tree-reuse.mjs. Installed standalone and loaded from main, so this keeps a copy; a test compares the two.
 // Whimwren 改名（B7-1a）：身份以 App id 为主键（改名不改 id），login 只作兼容别名、新旧都认，旧名留到 B7-3/B8。
@@ -1120,6 +1124,10 @@ export function forkRefusal(pr, repository) {
 // Who may ask for the admission is the service's rule, read from its node registration when it issues one: this hook
 // knows no node and no machine, so a node registered later is served with no change here.
 export const TARGETED_WORKFLOW = ".github/workflows/clued-targeted-tests.yml";
+// B4 批三 PR-α（双认）：定向测试工作流的新文件名也认（规范常量仍是旧名，PR-β 才翻）。
+export const TARGETED_WORKFLOWS = Object.freeze([TARGETED_WORKFLOW, ".github/workflows/whimwren-targeted-tests.yml"]);
+// B4 批三 PR-α（双认）：重套件工作流的新文件名也认（旧名照旧，到 B8 删）。
+const REQUIRED_TESTS_WORKFLOWS = Object.freeze([".github/workflows/clued-required-tests.yml", ".github/workflows/whimwren-required-tests.yml"]);
 export const TARGETED_ADMISSION_CHECK = "kooyumi-targeted-admission";
 // Whimwren 改名（B7-1a）：定向准入检查名读侧新旧都认（映射表 b4-check-names 的同类名前缀 kooyumi-work-admission →
 // whimwren-work-admission 与 case_rule，kooyumi-targeted-admission → whimwren-targeted-admission）；写侧仍发旧名，拒绝文案仍用旧名。
@@ -1201,9 +1209,9 @@ export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileS
     TRAIN_LOGINS.includes(env.GITHUB_ACTOR)) {
     return stagingAdmission({ env, fetchImpl, readFile, now, sleep, repository, defaultBranch, workflow, result });
   }
-  const requiredDispatch = event === 'workflow_dispatch' && workflow === '.github/workflows/clued-required-tests.yml';
+  const requiredDispatch = event === 'workflow_dispatch' && REQUIRED_TESTS_WORKFLOWS.includes(workflow);
   // A dispatch on main starts as main does, except the two workflows that run a commit named in their inputs.
-  const targetedDispatch = event === 'workflow_dispatch' && workflow === TARGETED_WORKFLOW;
+  const targetedDispatch = event === 'workflow_dispatch' && TARGETED_WORKFLOWS.includes(workflow);
   if (MAIN_EVENTS.has(event) && result.ref === mainRef && !requiredDispatch && !targetedDispatch) {
     // Re-review 7, m1: pull_request_target runs on the default branch's ref
     // whatever the pull request's base, and a workflow may check out that
@@ -1347,7 +1355,7 @@ export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileS
     }
     let repair = { ok: true, why: "" };
     if (native.admitted && live && runnerAttempt > 1) {
-      if (workflow !== ".github/workflows/clued-required-tests.yml") {
+      if (!REQUIRED_TESTS_WORKFLOWS.includes(workflow)) {
         repair = await earlierAttemptsRanNothing(fetchImpl, token, repository, runId, runnerAttempt);
       } else if (run.head_sha !== pr.head.sha || run.path !== workflow || run.event !== "pull_request") {
         repair = { ok: false, why: "the run does not bind this workflow and PR head" };

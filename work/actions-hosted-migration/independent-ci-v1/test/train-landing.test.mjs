@@ -346,6 +346,39 @@ test('列车 v2：第 8 段只消费一次 Native 发送权，重启从共享回
   assert.equal(w.remote.totals().mainUpdates, 1);
 });
 
+// Whimwren 改名 B4 批三 PR-α（双认）：已登记 run.workflow 是新路径时，读原生运行按观测到的新路径查；没登记（缺省）回落到规范路径。
+// 修前红：exactTrainChecksDecision 丢掉 run.workflow，workflowForRun 一律按平台返回旧常量。
+test('双认：已登记 run.workflow 为新路径时读原生运行用新路径，未登记回落到规范路径', async () => {
+  const NEW_LINUX = '.github/workflows/whimwren-required-tests.yml';
+  const NEW_WINDOWS = '.github/workflows/whimwren-required-tests-windows.yml';
+  const checks = s7Green(S3);
+  const rules = mainRules();
+  const providerChecks = checks.filter(c => c.app.id === 15368 && ['ci-suites', 'ci-suites-windows', 'clued-cloud-tests', 'migration-verify'].includes(c.name));
+  const platformOf = name => name.endsWith('-windows') ? 'windows' : 'linux';
+  const runIdOf = name => platformOf(name) === 'windows' ? 102 : 101;
+  const baseRun = check => ({ testSha: S3, checkName: check.name, platform: platformOf(check.name), policyVersion: 'test',
+    runId: runIdOf(check.name), attempt: 1 });
+  const readWith = calls => ({ async readTrainRun({ runId, workflow }) {
+    calls.push({ runId, workflow });
+    return { jobs: providerChecks.filter(c => runIdOf(c.name) === runId).map(c => ({ ...c, checkRunId: c.id })) };
+  } });
+  const withWorkflow = providerChecks.map(check => ({ ...baseRun(check),
+    workflow: platformOf(check.name) === 'windows' ? NEW_WINDOWS : NEW_LINUX }));
+  const called = [];
+  const result = await L.exactTrainChecksDecision({ rules, inventory: { complete: true, checks },
+    batch: { testSha: S3, baseSha: T, policyVersion: 'test', requiredRuns: withWorkflow }, github: readWith(called) });
+  assert.equal(result.reason ?? null, null);
+  assert.ok(called.length > 0);
+  assert.ok(called.every(call => call.workflow === (call.runId === 102 ? NEW_WINDOWS : NEW_LINUX)), JSON.stringify(called));
+  // 没登记 workflow 的旧形状照旧走规范路径（旧名，PR-α 不改规范路径）。
+  const fallback = [];
+  const legacy = await L.exactTrainChecksDecision({ rules, inventory: { complete: true, checks },
+    batch: { testSha: S3, baseSha: T, policyVersion: 'test', requiredRuns: providerChecks.map(baseRun) }, github: readWith(fallback) });
+  assert.equal(legacy.reason ?? null, null);
+  assert.ok(fallback.every(call => call.workflow === (call.runId === 102
+    ? '.github/workflows/clued-required-tests-windows.yml' : '.github/workflows/clued-required-tests.yml')), JSON.stringify(fallback));
+});
+
 function productionTrainPorts(w, command, record = { config: { scope: 'project:fixture', repository: REPO, mergeTrainProtocolVersion: TRAIN_PROTOCOL_VERSION } }) {
   return trainPortsV2({ trainMode: 'on', record,
     github: w.github, nativeCommand: command, sourceManifestSha256: w.batch.sourceSha256, repositoryId: scope.repositoryId,

@@ -7,7 +7,9 @@
 import { createHash } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 import { VERIFY_RPC } from './clued-work-admission.mjs';
-import { STAGING_REF, TRAIN_STAGING_WORKFLOWS } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
+import { STAGING_REF, TRAIN_STAGING_WORKFLOW_ALIASES } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
+// B4 批三 PR-α（双认）：按运行时新旧两份暂存工作流文件名都查，结果合并（每个运行只在一个文件名下，按 path 过滤掉串门的分页）。
+const STAGING_WORKFLOW_FILES = Object.freeze(Object.values(TRAIN_STAGING_WORKFLOW_ALIASES).flat());
 
 export const FLAKY_ARTIFACT_PREFIX = 'clued-flaky-record-';
 export const FLAKY_PENDING_ACTION = 'ci_flaky_pending';
@@ -80,14 +82,22 @@ export async function recordTrainFlaky({ actions, rpc, repository, log }) {
   // 1. 两份重套件工作流在 S 上 push 触发、已结束的运行（第一页、默认条数）；每个运行的第 1..run_attempt 次尝试各一个 source。
   const query = new URLSearchParams({ branch: STAGING_BRANCH, event: 'push', status: 'completed' });
   const attempts = [];
-  for (const workflow of [TRAIN_STAGING_WORKFLOWS.linux, TRAIN_STAGING_WORKFLOWS.windows]) {
+  const seenRuns = new Set();
+  for (const workflow of STAGING_WORKFLOW_FILES) {
     const file = workflow.slice(workflow.lastIndexOf('/') + 1);
-    const body = await getJson(`/actions/workflows/${file}/runs?${query}`);
+    let body;
+    // 新文件名此刻可能还不存在（PR-β 才改名），GitHub 对该路径答 404：按“没有运行”跳过。
+    try { body = await getJson(`/actions/workflows/${file}/runs?${query}`); }
+    catch (error) {
+      if (error?.status === 404 || /actions_github_404|github_http_404/.test(String(error?.message ?? ''))) continue;
+      throw error;
+    }
     if (!Array.isArray(body?.workflow_runs)) throw new Error('flaky_github_runs_unreadable');
     for (const run of body.workflow_runs) {
-      if (run?.path !== workflow || run.head_branch !== STAGING_BRANCH || run.event !== 'push' || run.status !== 'completed'
+      if (run?.path !== workflow || seenRuns.has(run.id) || run.head_branch !== STAGING_BRANCH || run.event !== 'push' || run.status !== 'completed'
         || !(Number.isSafeInteger(run.id) && run.id > 0) || !(Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0)
         || !SHA.test(run.head_sha ?? '')) continue;
+      seenRuns.add(run.id);
       for (let n = 1; n <= run.run_attempt; n++) attempts.push({ run, attempt: n, source: `run:${run.id}:${n}` });
     }
   }
@@ -187,8 +197,13 @@ export async function failedCasesAt({ actions, testSha }) {
   const query = new URLSearchParams({ branch: STAGING_BRANCH, event: 'push', status: 'completed' });
   const listings = new Map(), cases = new Map(), budget = { left: FAILED_CASES_MAX_ARTIFACTS };
   try {
-  for (const workflow of [TRAIN_STAGING_WORKFLOWS.linux, TRAIN_STAGING_WORKFLOWS.windows]) {
-    const body = await actions.getJson(`/actions/workflows/${workflow.slice(workflow.lastIndexOf('/') + 1)}/runs?${query}`);
+  for (const workflow of STAGING_WORKFLOW_FILES) {
+    let body;
+    try { body = await actions.getJson(`/actions/workflows/${workflow.slice(workflow.lastIndexOf('/') + 1)}/runs?${query}`); }
+    catch (error) {
+      if (error?.status === 404 || /actions_github_404|github_http_404/.test(String(error?.message ?? ''))) continue;
+      throw error;
+    }
     if (!Array.isArray(body?.workflow_runs)) throw new Error('flaky_github_runs_unreadable');
     for (const run of body.workflow_runs) {
       if (run?.path !== workflow || run.head_sha !== testSha || run.head_branch !== STAGING_BRANCH || run.event !== 'push'

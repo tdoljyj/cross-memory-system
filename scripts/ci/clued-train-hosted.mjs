@@ -33,7 +33,7 @@ import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/clued-runn
 import { trainBringUp } from './clued-train-bring-up.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
 import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './clued-train-flaky.mjs';
-import { ACTIONS_APP_ID, BOARDING_DEFAULT, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
+import { ACTIONS_APP_ID, BOARDING_DEFAULT, boardingWorkflowsOf, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
 import { sameTrainStatus, trainStatusPlan } from './clued-train-status.mjs';
 import { createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
@@ -52,8 +52,9 @@ export const HOSTED_TRAIN_ACTION = 'hosted_train_command';
 export const HOSTED_EXECUTOR_APP_ID = 5164952;
 // The workflow_run triggers of whimwren-train-hosted.yml (by workflow name); main's push and a ten-minute schedule are the other two triggers. The boarding gate's light
 // checks run in clued-boarding (戊′, v3 §1.3).
+// B4 批三 PR-α（双认）：按工作流 name 触发的新旧名字都列（GitHub 允许列出暂不存在的 name）；旧名到 B8 删。
 export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['kooyumi-work-admission', 'clued-boarding', 'clued-required-tests',
-  'clued-required-tests-windows']);
+  'clued-required-tests-windows', 'whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows']);
 // A node reads this from its stage file train-landing.json; the hosted train has one: push, chained batches up to the limit.
 export const HOSTED_TRAIN_LANDING = Object.freeze({ landing: 'push', batchMax: BATCH_MAX_LIMIT, batchChain: true, unreadable: false });
 // Stage 8 checks once and exits (a node's STAGE8_CHECK_MS is its own bound for the same single look).
@@ -143,6 +144,10 @@ export async function hostedVerifyMember({ github, layerOfPaths, repository, mem
 //     done) — is red as soon as one of its parts is done and neither success nor skipped（分份红）; an entry without parts whose aggregate
 //     job is absent stays 缺失;
 //   - the PR open and not a draft.
+// B4 批三 PR-α（双认）：条目的工作流文件名按别名取最新一次运行（旧名与 whimwren-boarding.yml 两边都看）。
+const boardingRunOf = (runs, entry) => boardingWorkflowsOf(entry)
+  .map(file => runs?.[file]).filter(run => run && typeof run === 'object')
+  .sort((a, b) => (b.runNumber ?? 0) - (a.runNumber ?? 0))[0] ?? null;
 export function boardingVerdict({ boarding, runs, checks, pull, executorAppId }) {
   const lines = [];
   const red = [];
@@ -156,7 +161,7 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
   for (const entry of boarding) byCheck.set(entry.check, [...byCheck.get(entry.check) ?? [], entry]);
   for (const [check, entries] of byCheck) {
     const rows = entries.map(entry => {
-      const run = runs?.[entry.workflow];
+      const run = boardingRunOf(runs, entry);
       if (entry.app !== ACTIONS_APP_ID || run?.event !== 'pull_request' || !Array.isArray(run.jobs)) return null;
       return { entry, run, job: run.jobs.find(job => job?.name === entry.job) ?? null };
     }).filter(row => row);
@@ -236,7 +241,7 @@ export function boardingRunningSince({ boarding, runs, pull }) {
   if (pull?.state !== 'open' || pull.draft !== false) return null;
   let earliest = null;
   for (const entry of boarding) {
-    const run = runs?.[entry.workflow];
+    const run = boardingRunOf(runs, entry);
     if (entry.app !== ACTIONS_APP_ID || run?.event !== 'pull_request' || !Array.isArray(run.jobs)) continue;
     for (const job of run.jobs) {
       if (job?.status === 'completed') continue;
@@ -256,7 +261,7 @@ export function boardingRunningSince({ boarding, runs, pull }) {
 export async function hostedBoardMember({ github, boarding, executorAppId, member, pull }) {
   let runs, checks;
   try {
-    const workflows = [...new Set(boarding.map(entry => entry.workflow))];
+    const workflows = [...new Set(boarding.flatMap(entry => boardingWorkflowsOf(entry)))];
     // 块 H：先读检查运行，再按它们找运行（带条件的运行列表会滞后，github.mjs#readHeadWorkflowJobs）。
     const read = await github.readChecks(member.headSha);
     if (read?.complete !== true) return { ready: false, boarding: true };
@@ -338,9 +343,9 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
       if (!entry) return;
       const read = await github.readChecks(member.headSha);
       if (read?.complete !== true) return;
-      const jobs = await github.readHeadWorkflowJobs({ headSha: member.headSha, workflows: [entry.workflow], checks: read.checks });
+      const jobs = await github.readHeadWorkflowJobs({ headSha: member.headSha, workflows: boardingWorkflowsOf(entry), checks: read.checks });
       if (jobs?.complete !== true) return;
-      const run = jobs.runs?.[entry.workflow];
+      const run = boardingRunOf(jobs.runs, entry);
       const job = run?.event === 'pull_request' && Array.isArray(run.jobs) ? run.jobs.find(j => j?.name === entry.job) : null;
       const affected = job?.status === 'completed' ? job.conclusion : null;
       if (affected !== 'success' || stopped()) return;
@@ -886,8 +891,17 @@ export async function hostedRequeue({ actions, rpc, repository, log = console.lo
         }
         // K4: editing the title/body yields skipped admission runs; re-running one replays the skip, so take the newest non-skipped run
         // (as clued-work-admission.mjs does when it reads its own runs).
-        const run = ((await actions.getJson(`/actions/workflows/clued-work-admission.yml/runs?head_sha=${sha}&per_page=20`)).workflow_runs ?? [])
-          .filter(r => r?.conclusion !== 'skipped').sort((a, b) => b.id - a.id)[0];
+        // B4 批三 PR-α（双认）：准入工作流新旧两个文件名都查，结果合并后按原来的最新非 skipped 规则取。
+        // 两个文件里总有一个不存在（PR-β 前是新名，PR-β 后是旧名），GitHub 对该路径答 404：按“没有运行”跳过；
+        // 别的错误（包括非 404 的状态）照旧上抛，由外层记 requeue skipped。
+        const admissionRuns = [];
+        for (const file of ['clued-work-admission.yml', 'whimwren-work-admission.yml']) {
+          let listed;
+          try { listed = (await actions.getJson(`/actions/workflows/${file}/runs?head_sha=${sha}&per_page=20`)).workflow_runs ?? []; }
+          catch (error) { if (error?.status === 404) continue; throw error; }
+          admissionRuns.push(...listed.filter(r => r?.path === undefined || r.path === `.github/workflows/${file}`));
+        }
+        const run = admissionRuns.filter(r => r?.conclusion !== 'skipped').sort((a, b) => b.id - a.id)[0];
         if (!latest && run?.conclusion !== 'failure') continue;
         if (!requeueDue(run, clock())) continue;
         const response = await actions.post(`/actions/runs/${run.id}/rerun`);
