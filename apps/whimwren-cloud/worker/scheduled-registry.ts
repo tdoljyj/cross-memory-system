@@ -6,6 +6,7 @@ import {
 import { runStorageQueuedSweepScheduled } from "./storage-queued-dispatch";
 import { runStorageAccessDigestBackfillScheduled } from "./storage-access-digest-backfill";
 import { storageScheduleEnabled } from "./storage-scheduled-flags";
+import { presentIssuers, type IssuerPresentEnv } from "./issuer-present";
 
 // Wire contract of whimwren_worker_due_v1. Each key must have exactly one task.
 type WorkerDue = {
@@ -105,7 +106,9 @@ function readDue(value: unknown): WorkerDue {
   return due as WorkerDue;
 }
 
-export async function runScheduledTasks(env: ContinuityEnv, ctx: { waitUntil(promise: Promise<unknown>): void }) {
+export async function runScheduledTasks(env: IssuerPresentEnv, ctx: { waitUntil(promise: Promise<unknown>): void }) {
+  const presented = presentIssuers(env);
+  if (presented) ctx.waitUntil(presented);
   let due: WorkerDue;
   try {
     due = readDue(await fetchWorkerDue(env));
