@@ -118,7 +118,9 @@ test('舰队清洁重装预检并保留原连接，安装使用原 Binding 和�
   assert.ok(cleanup > lifecycle.indexOf('function Invoke-FleetCleanupPreflight('));
   // d81efffe：预检把每项不符收齐一次报全——carrier 存不下记一条失败、不再查连接；存下了才用它查原连接。
   assert.match(lifecycle.slice(0, cleanup), /try \{ \$carry = Save-FleetConnectionCarriers \$context; \$carried = \$true \} catch \{ \$failures\.Add\(\$_\) \}\s+if \(\$carried -and \$context\['checkConnection'\]\) \{\s+try \{\s+\$connection = & \$context\.checkConnection \$context \$carry/);
-  assert.match(lifecycle.slice(cleanup), /\$facts = Invoke-FleetCleanupPreflight \$context\s+if \(\$context\['verifyRemovalSubject'\]\) \{ & \$context\.verifyRemovalSubject \$context \}\s+Stop-FleetWindowsWriters/);
+  // 11c4f590 PR-2：判定（Assert-FleetWritersMayBeStopped）与停前快照挪到预检与停写者之间，停写者包进 try（失败整体回退）；
+  // 中间只允许注释行，先后仍是：预检 → verifyRemovalSubject → 判定 → 快照 → 停。
+  assert.match(lifecycle.slice(cleanup), /\$facts = Invoke-FleetCleanupPreflight \$context\s+if \(\$context\['verifyRemovalSubject'\]\) \{ & \$context\.verifyRemovalSubject \$context \}(?:\s*#[^\n]*)*\s+Assert-FleetWritersMayBeStopped\s+\$before = Get-FleetWritersSnapshot\s+Write-FleetWritersSnapshotLog \$context \$before(?:\s*#[^\n]*)*\s+try \{ Stop-FleetWindowsWriters \}/);
 
   assert.match(host, /\$preserved = Read-PreservedConnection \$controller\.SID\.Value/);
   assert.match(host, /'PRESERVED_CONNECTION_CARRIERS_VERIFIED' \}\)\s+return/);
