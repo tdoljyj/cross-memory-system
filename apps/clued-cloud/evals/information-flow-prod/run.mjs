@@ -9,7 +9,7 @@
 // -> Evidence withdrawal -> manifest STALE and recompile excludes the record.
 //
 // Required env: CLUED_E2E_EMAIL, CLUED_E2E_PASSWORD. Optional:
-// CLUED_E2E_BASE_URL (default https://clued.pixelgrav.com), --evidence-out.
+// CLUED_E2E_BASE_URL (default https://whimwren.com), --evidence-out.
 // Writes are permanent and stay in the test account (Receipts are immutable);
 // each run withdraws its own Evidence so later packs exclude its record.
 import crypto from 'node:crypto';
@@ -27,7 +27,7 @@ const arg = (name) => { const i = process.argv.indexOf(name); return i < 0 ? und
 const email = process.env.CLUED_E2E_EMAIL;
 const password = process.env.CLUED_E2E_PASSWORD;
 if (!email || !password) throw new Error('CLUED_E2E_EMAIL and CLUED_E2E_PASSWORD are required');
-const base = new URL(process.env.CLUED_E2E_BASE_URL ?? 'https://clued.pixelgrav.com').origin;
+const base = new URL(process.env.CLUED_E2E_BASE_URL ?? 'https://whimwren.com').origin;
 const supabase = resolveSupabasePublicConfig({});
 const runId = crypto.randomBytes(6).toString('hex');
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
