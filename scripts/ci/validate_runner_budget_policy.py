@@ -134,7 +134,9 @@ LEGACY_HOSTED_DEBT = {
         "jobs": {
             # Same exact image pin and coverage test: inspect both caches before
             # network pulls. No trigger, permission, timeout or runner expansion.
-            "database-gate-untrusted-hosted": "bd4d401f7c70da3cc222e995ecbfabc724b6939516f8763f64738dd52128adfb"
+            # Task eb3152a9: this branch's Node upgrade changed the job's bytes; the digest below is
+            # the new block hash (source_hash of the job block), controls and job count unchanged.
+            "database-gate-untrusted-hosted": "d48b75101d47ddee0b97a08215d3399703438a0bec0e866fd0592bfc63a750cd"
         }
     },
     "clued-information-flow-prod-e2e.yml": {
