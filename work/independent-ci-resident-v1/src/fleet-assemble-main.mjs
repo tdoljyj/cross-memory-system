@@ -10,7 +10,6 @@ import { acceptanceBytes } from './fleet-acceptance.mjs';
 import { acceptanceFromTarget, byTarget, names, observationOf, verifyReinstallAssets } from './fleet-self-pull.mjs';
 import { refuseUnderTest } from './production-root-guard.mjs';
 import { readBounded } from './store.mjs';
-import { readSized } from './read-sized.mjs';
 import { extractTar, readTar } from '../rollout/fleet/tar.mjs';
 import { fetchFleetReleaseAsset, sha256File } from '../rollout/fleet/fetch.mjs';
 
@@ -122,7 +121,7 @@ async function stageReinstall(run, bundle, target, files) {
     } finally { await handle.close(); }
     check(await sha256File(to) === hash, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');
     if (proofNames.has(name) || name.endsWith('.first-install-kit.json'))
-      return readSized(to, limit, 'FLEET_DELIVERY_ASSET_MANIFEST_REFUSED');
+      return readBounded(to, limit, 'FLEET_DELIVERY_ASSET_MANIFEST_REFUSED');
   } });
   return { status: 'FLEET_REINSTALL_VERIFIED', bootstrapSha256: digests.get(`${files.tag}.bootstrap.ps1`),
     sourceSha256: request.ciSourceManifestSha256 };
@@ -171,7 +170,7 @@ async function stageReinstallFromRelease(root, run, target, files) {
     await fs.copyFile(cached, to);
     check(await sha256File(to) === hash, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');
     if (proofNames.has(name) || name.endsWith('.first-install-kit.json'))
-      return readSized(to, limit, 'FLEET_DELIVERY_ASSET_MANIFEST_REFUSED');
+      return readBounded(to, limit, 'FLEET_DELIVERY_ASSET_MANIFEST_REFUSED');
   } });
   return { status: 'FLEET_REINSTALL_VERIFIED', bootstrapSha256: digests.get(`${files.tag}.bootstrap.ps1`),
     sourceSha256: request.ciSourceManifestSha256 };

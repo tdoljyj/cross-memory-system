@@ -101,9 +101,11 @@ export async function readBounded(file, maximum, code = 'BOUNDED_READ_REFUSED') 
     check(stat.isFile() && stat.nlink === 1 && stat.ino === link.ino, code, 'identity');
     check(stat.size > 0, code, 'empty');
     check(stat.size <= maximum, code, 'size');
-    const buffer = Buffer.alloc(maximum + 1);
-    const { bytesRead } = await handle.read(buffer, 0, maximum + 1, 0);
-    check(bytesRead === stat.size && bytesRead <= maximum, code, 'size-changed');
+    // The file's own size + 1, not the bound + 1: the bound can be 512 MiB for a file of a few KiB. The one extra byte is how a file that
+    // grew since the stat shows (it is refused as 'size-changed', as before).
+    const buffer = Buffer.alloc(stat.size + 1);
+    const { bytesRead } = await handle.read(buffer, 0, stat.size + 1, 0);
+    check(bytesRead === stat.size, code, 'size-changed');
     return buffer.subarray(0, bytesRead);
   } finally {
     await handle.close();
