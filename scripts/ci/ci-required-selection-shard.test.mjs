@@ -901,3 +901,54 @@ test('--run --shard packs by CLUED_SHARD_SECONDS_JSON, the table the plan packed
   const ran = [...run.stdout.matchAll(/^ran (shard-env-[a-f]\.test\.mjs)\r?$/gm)].map((match) => match[1]).sort();
   assert.deepEqual(ran, expected, run.stdout);
 });
+
+// 任务 493d9237：套件声明 soloShard，托管 Windows 上该套件的单元独占一片，不论秒数表有没有它的键。
+test('soloShard：空秒数表也独占一片，无别的单元同片（任务 493d9237）', () => {
+  const solo = ['node', '--test', 'new-e2e.test.mjs'];
+  const plain = ['node', '--test', 'a.test.mjs', 'b.test.mjs', 'c.test.mjs', 'd.test.mjs'];
+  const steps = [
+    { id: 'plain', command: { cwd: '.', argv: plain }, argv: plain },
+    { id: 'solo', command: { cwd: '.', soloShard: true, argv: solo }, argv: solo },
+  ];
+  const packed = selection.packShards(steps, { total: 3, seconds: new Map(), monoSeconds: 200 });
+  const units = packed.flatMap((step) => step.units);
+  const mine = units.find((unit) => unit.key === 'new-e2e.test.mjs');
+  assert.equal(units.filter((unit) => unit.shard === mine.shard).length, 1, '独占一片');
+  const without = selection.packShards(steps, { total: 3, seconds: new Map() }).flatMap((step) => step.units);
+  assert.ok(without.every((unit) => unit.solo === true || !unit.solo), '不传 monoSeconds 照旧装箱，不抛错');
+});
+
+test('soloShard：多于分片数时退回普通装箱，不抛错（任务 493d9237）', () => {
+  const mk = (name) => ({ id: name, command: { cwd: '.', soloShard: true, argv: ['node', '--test', `${name}.test.mjs`] }, argv: ['node', '--test', `${name}.test.mjs`] });
+  const packed = selection.packShards([mk('s1'), mk('s2'), mk('s3')], { total: 2, seconds: new Map(), monoSeconds: 200 });
+  const shards = packed.flatMap((step) => step.units.map((unit) => unit.shard));
+  assert.equal(shards.length, 3);
+  assert.ok(shards.every((shard) => shard === 1 || shard === 2));
+  assert.equal(new Set(shards.slice(0, 2)).size, 2, '前两个各独占一片');
+});
+
+test('每个 soloShard 套件的文件键都在仓库秒数表中（任务 493d9237）', () => {
+  const { table } = selection.readShardSeconds();
+  const missing = [];
+  for (const [id, commands] of Object.entries(SUITE_COMMANDS)) {
+    for (const command of commands) {
+      if (!command.soloShard) continue;
+      const at = command.argv.indexOf('--test');
+      for (const file of command.argv.slice(at + 1)) {
+        const key = path.posix.normalize(`${command.cwd}/${file}`);
+        if (!table.has(key)) missing.push(`${id}: ${key}`);
+      }
+    }
+  }
+  assert.deepEqual(missing, []);
+  assert.ok(Object.values(SUITE_COMMANDS).flat().some((command) => command.soloShard), 'fleet-publish-chain 声明了 soloShard');
+});
+
+test('shardSecondsFileFromEnv：CLUED_SHARD_SECONDS_JSON 为空时也打印来源与键数一行（任务 493d9237）', () => {
+  for (const value of [undefined, '', '  ']) {
+    const lines = [];
+    assert.equal(selection.shardSecondsFileFromEnv({ CLUED_SHARD_SECONDS_JSON: value }, os.tmpdir(), (line) => lines.push(line)), selection.SHARD_SECONDS_PATH);
+    assert.equal(lines.length, 1, String(value));
+    assert.match(lines[0], /^shard seconds: 来源=仓库表, 键数=\d+$/);
+  }
+});

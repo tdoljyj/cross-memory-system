@@ -147,7 +147,7 @@ test('env 覆盖：CLUED_SHARD_SECONDS_JSON 合格就写成临时表并用它，
   for (const value of ['', '   ', undefined]) {
     const before = lines.length;
     assert.equal(shardSecondsFileFromEnv({ CLUED_SHARD_SECONDS_JSON: value }, temp, logged), SHARD_SECONDS_PATH, String(value));
-    assert.equal(lines.length, before, `${String(value)}: nothing handed over, nothing to explain`);
+    assert.equal(lines.length, before + 1, `${String(value)}: nothing handed over, one line names the source (493d9237)`);
   }
 });
 

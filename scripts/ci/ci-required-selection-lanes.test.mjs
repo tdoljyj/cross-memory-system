@@ -41,6 +41,35 @@ function unitsOf(calls) {
   return units;
 }
 
+// The ceiling a lane's table seconds may reach (task 493d9237). The design bound (5.5 / 12.7 of the plan) assumes the plan
+// is made of units that can be split between lanes; a file bigger than that bound can only land whole in one lane, so no
+// packing of it ever satisfies the design bound alone. The ceiling is therefore the max of the design bound and the biggest
+// unsplittable file's seconds.
+function laneBound(total, biggest) {
+  return Math.max((5.5 / 12.7) * total, biggest);
+}
+
+test('lanes: laneBound takes the max of the design bound and the biggest unsplittable file (task 493d9237)', () => {
+  // A 1380 s file of a 2133 s plan: the design bound would be 924 s, which no packing of that file can hold.
+  assert.equal(laneBound(2133, 1380), 1380);
+  // A plan without a file over its design bound: the design bound alone decides (753 s of plan, biggest file 20 s).
+  assert.equal(laneBound(753, 20), (5.5 / 12.7) * 753);
+});
+
+// The room-lane judgment the lanes test asserts on, as a pure function (task 493d9237 返修): the lanes that still have
+// room may differ by at most one remaining unit's seconds; a difference above the biggest unit means whole commands
+// crowded into one room lane.
+function roomLoadsBalanced(loads, biggest) {
+  return Math.max(...loads) - Math.min(...loads) <= biggest;
+}
+
+test('lanes: roomLoadsBalanced passes 430/430 and refuses 550/430 with a 97 s unit (task 493d9237 返修)', () => {
+  assert.ok(roomLoadsBalanced([430, 430], 97), '430/430 with a 97 s biggest unit: the difference is 0');
+  assert.ok(!roomLoadsBalanced([550, 430], 97), '550/430 with a 97 s biggest unit: the difference 120 is above it');
+  // Red-before-fix fixture: whole commands (120 s) all crowded into one room lane over 430 s of files are refused.
+  assert.ok(!roomLoadsBalanced([430 + 120, 430], 97), 'whole commands crowded into one room lane are refused');
+});
+
 // executeSuite in this process with a recording spawn: the real plan of each suite, nothing started.
 function recordingSuite(calls, lane = null) {
   return (id, { root, env, shard } = {}) => {
@@ -111,10 +140,60 @@ test('lanes: the Windows ci-suites plan in 3 lanes runs each unit once, a file i
   t.diagnostic(`table seconds: plan ${total}, lanes ${loads.join(' / ')}`);
   // PR-A (53326f79) removed the old resident road, so the plan's table seconds fell from over 1000 to about 755.
   assert.ok(total > 500, `the table covers the plan (${total} s)`);
-  assert.ok(Math.max(...loads) <= (5.5 / 12.7) * total, `longest lane ${Math.max(...loads)} s of ${total} s (bound ${Math.round((5.5 / 12.7) * total)})`);
-  // The commands that run whole (drill, unittest discover, validators) are spread too, not all in one lane.
+  // A file is unsplittable: it lands whole in one lane. The ceiling of an unsplittable file is the max of the design
+  // ceiling and the file's own seconds (任务 493d9237), so a plan holding one file over the design ceiling is not failed
+  // by the ceiling the design gives a plan of splittable units.
+  const designBound = (5.5 / 12.7) * total;
+  const biggest = Math.max(...planUnits.filter((unit) => unit.file).map((unit) => table.get(unit.file) ?? 0));
+  const bound = laneBound(total, biggest);
+  assert.ok(Math.max(...loads) <= bound, `longest lane ${Math.max(...loads)} s of ${total} s (bound ${Math.round(bound)} = max(design ${Math.round(designBound)}, biggest file ${biggest})`);
+  // Balance: take the files over the design ceiling out of their lanes; what is left of every lane stays within the same
+  // ceiling applied to what is left, design ratio and biggest remaining file alike.
+  const fileSeconds = (unit) => table.get(unit.file) ?? 0;
+  const bigFiles = planUnits.filter((unit) => unit.file && fileSeconds(unit) > designBound);
+  const bigByLane = [0, 0, 0];
+  for (const unit of bigFiles) bigByLane[fileLane.get(unit.file) - 1] += fileSeconds(unit);
+  const bigSum = bigFiles.reduce((sum, unit) => sum + fileSeconds(unit), 0);
+  const restFiles = planUnits.filter((unit) => unit.file && fileSeconds(unit) <= designBound).map(fileSeconds);
+  const restBiggest = restFiles.length > 0 ? Math.max(...restFiles) : 0;
+  const restLoads = loads.map((load, at) => load - bigByLane[at]);
+  const restTotal = total - bigSum;
+  // A lane filled by a big file takes no more work, so the rest seconds are shared only by the lanes that still have room:
+  // bound = max((5.5/12.7) * restTotal * lanes / (lanes - lanes filled by big files), biggest remaining file).
+  // Here: 3 lanes, 1 filled -> (5.5/12.7) * 753 * 3/2 = 489. (The old bound spread 753 s over all 3 lanes, 326 s, and the
+  // filled lane holds 0 of it, so 0/406/347 could never pass.)
+  const lanesCount = loads.length;
+  const filledLanes = bigByLane.filter((seconds) => seconds > 0).length;
+  const restBound = Math.max(laneBound(restTotal, restBiggest), (5.5 / 12.7) * restTotal * lanesCount / (lanesCount - filledLanes));
+  t.diagnostic(`lanes without files over the design ceiling (${Math.round(designBound)} s): ${restLoads.join(' / ')} of ${restTotal} s, bound ${Math.round(restBound)} (biggest file ${restBiggest})`);
+  assert.ok(Math.max(...restLoads) <= restBound, `lanes without the ${bigFiles.length} files over the design ceiling: longest ${Math.max(...restLoads)} s of ${restTotal} s (bound ${Math.round(restBound)} over ${lanesCount - filledLanes} lanes with room, biggest file ${restBiggest})`);
+  // The commands that run whole (drill, unittest discover, validators) are spread too, not all in one lane. A lane filled
+  // by a file over the design ceiling takes no more work (493d9237), so they spread over the lanes that still have room.
+  // Judged by seconds, not by counts (493d9237 返修): each whole command weighs its table seconds (1 when the table holds
+  // no entry, as packShards does), and the lanes that still have room stay within one remaining unit of each other.
   const whole = laneUnits.map((units) => units.filter((unit) => !unit.file).length);
-  assert.ok(Math.max(...whole) < whole.reduce((a, b) => a + b, 0), `whole commands per lane ${whole}`);
+  const wholeSum = whole.reduce((a, b) => a + b, 0);
+  assert.ok(wholeSum > 0, 'the plan has whole commands');
+  const roomLanes = bigByLane.map((seconds, at) => (seconds === 0 ? at : -1)).filter((at) => at >= 0);
+  assert.ok(whole.every((count, at) => bigByLane[at] === 0 || count === 0), `no whole command in a lane filled by a big file: ${whole}`);
+  assert.ok(roomLanes.reduce((sum, at) => sum + whole[at], 0) === wholeSum, `whole commands per lane ${whole}`);
+  const wholeCalls = [];
+  for (const call of calls) {
+    const argv = call.argv.filter((arg) => !arg.startsWith('--test-reporter') && !arg.startsWith('--test-concurrency'));
+    const testAt = argv.indexOf('--test');
+    const unittestAt = argv.findIndex((arg, i) => arg === 'unittest' && argv[i - 1] === '-m');
+    const anchor = testAt >= 0 ? testAt : unittestAt >= 0 && argv[unittestAt + 1] !== 'discover' ? unittestAt : -1;
+    const operands = anchor < 0 ? [] : argv.filter((arg, i) => i > anchor && !arg.startsWith('-'));
+    if (operands.length > 0) continue;
+    const value = table.get(selection.wholeShardKey({ id: call.id, command: { cwd: call.cwd, argv } }));
+    wholeCalls.push({ lane: call.lane, secs: Number.isSafeInteger(value) && value > 0 ? value : 1 });
+  }
+  const wholeSecs = [0, 0, 0];
+  for (const { lane, secs } of wholeCalls) wholeSecs[lane - 1] += secs;
+  const restWholeBiggest = Math.max(restBiggest, ...wholeCalls.map(({ secs }) => secs));
+  const roomLoads = roomLanes.map((at) => restLoads[at] + wholeSecs[at]);
+  t.diagnostic(`whole commands: ${wholeSecs.join(' / ')} s (${wholeCalls.length}); room lanes with them ${roomLoads.join(' / ')} s, biggest remaining unit ${restWholeBiggest}`);
+  assert.ok(roomLoadsBalanced(roomLoads, restWholeBiggest), `room lane loads ${roomLoads.join(' / ')} differ by more than the biggest remaining unit (${restWholeBiggest})`);
 });
 
 // A part that runs its suite's units for this lane (unit u of a suite goes to lane (u mod n) + 1), each a real process

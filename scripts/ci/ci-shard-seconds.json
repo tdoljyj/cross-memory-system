@@ -582,6 +582,7 @@
   "work/independent-ci-resident-v1/rollout/test/fleet-fetch.test.mjs": 3,
   "work/independent-ci-resident-v1/rollout/test/fleet-lock-evidence.test.mjs": 1,
   "work/independent-ci-resident-v1/rollout/test/fleet-package-label.test.mjs": 1,
+  "work/independent-ci-resident-v1/rollout/test/fleet-publish-chain.e2e.test.mjs": 1380,
   "work/independent-ci-resident-v1/rollout/test/fleet-release-admission.test.mjs": 1,
   "work/independent-ci-resident-v1/rollout/test/fleet-self-pull.test.mjs": 1,
   "work/independent-ci-resident-v1/rollout/test/fleet-upgrade.test.mjs": 32,
