@@ -1,7 +1,7 @@
 {
   "name": "whimwren",
   "displayName": "Whimwren",
-  "description": "Whimwren for Claude Code (private trial): the Whimwren Skill and the Stop hook that reminds the agent to record outcomes in Whimwren and checkpoint. Uses your existing Whimwren connector; it does not add one.",
+  "description": "Whimwren for Claude Code (private trial): install this one plugin and authorize it once. It carries the Whimwren connection and Skill, keeps the standing rules you state, fetches them into new and compacted sessions, keeps a rule from staying only in local memory files, and reminds the agent to record outcomes and checkpoint.",
   "author": {
     "name": "Whimwren"
   },

@@ -596,16 +596,20 @@ def main() -> int:
 
 
 def rules_module():
-    """whimwren_rules.py beside this file (standing rules, §4.1); None when it cannot load."""
+    """(whimwren_rules.py beside this file (standing rules, §4.1), ""), or (None, why) when it cannot load."""
     try:
         here = str(Path(__file__).resolve().parent)
         if here not in sys.path:
             sys.path.insert(0, here)
         sys.dont_write_bytecode = True  # no __pycache__ inside the plugin or the worktree
         import whimwren_rules
-        return whimwren_rules
-    except Exception:
-        return None
+        return whimwren_rules, ""
+    except Exception as error:
+        return None, failure(error)
+
+
+def failure(error: Exception) -> str:
+    return " ".join(f"{type(error).__name__}: {error}".split())[:200]
 
 
 def run() -> int:
@@ -623,16 +627,26 @@ def run() -> int:
     reported = load_reported(path)
     new = [finding for finding in findings if finding.key not in reported]
     # Unsettled standing rules: the rules module remembers what it has already blocked for.
-    rules, owed = rules_module(), []
+    (rules, broken), owed = rules_module(), []
     if rules:
         try:
             owed = [Finding(key, message) for key, message in rules.stop_findings(payload)]
-        except Exception:
-            owed = []
+        except Exception as error:
+            broken = failure(error)
+    # A rules check that cannot run is said once per session; it never holds the stop by itself.
+    note = ""
+    off = any(os.environ.get(name, "").lower() == "off" for name in ("WHIMWREN_RULES", "WHIMWREN_RULES_STOP"))
+    if broken and not off and "rules-check" not in reported:
+        note = f"Whimwren：长期规矩的收工核对没有运行（{broken}），其余收工检查照常。"
     if not new and not owed:
+        if note:
+            save_reported(path, reported | {"rules-check"})
+            if hasattr(sys.stdout, "reconfigure"):
+                sys.stdout.reconfigure(encoding="utf-8")
+            print(json.dumps({"systemMessage": note}, ensure_ascii=False))
         return 0
-    if new:
-        save_reported(path, reported | {finding.key for finding in new})
+    if new or note:
+        save_reported(path, reported | {finding.key for finding in new} | ({"rules-check"} if note else set()))
     if owed:
         try:
             rules.mark_reported(payload, [finding.key for finding in owed])
@@ -642,7 +656,7 @@ def run() -> int:
         sys.stderr.reconfigure(encoding="utf-8")
     print(
         "Whimwren capture guard (protocol/agent/agent-contract.md §3 and §5):\n"
-        + "\n".join(finding.message for finding in new + owed)
+        + "\n".join([finding.message for finding in new + owed] + ([note] if note else []))
         + "\nHandle these now, or say in your reply why they need no record or that Whimwren is "
         "unavailable. Each item is reported once in each state.",
         file=sys.stderr,

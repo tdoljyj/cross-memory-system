@@ -49,9 +49,11 @@ class PluginLayoutTest(unittest.TestCase):
         # Skill or guard reaches existing installs; a pinned version would hide it until someone
         # raised it by hand.
         self.assertNotIn("version", manifest)
-        # Owner choice (Task 67c97003): the trial uses the existing Whimwren connector and adds none.
+        # Shared-rules memory §4.4: one plugin is enough. It declares one connection, this address, with no
+        # key, header or environment variable; the Owner authorizes it once in the browser.
         self.assertNotIn("mcpServers", manifest)
-        self.assertFalse((PLUGIN / ".mcp.json").exists())
+        self.assertEqual(load(PLUGIN / ".mcp.json"), {"mcpServers": {"whimwren": {
+            "type": "http", "url": "https://whimwren.com/mcp?via=plugin"}}})
         # claude.ai and Cowork refuse a plugin with a top-level bin/.
         self.assertFalse((PLUGIN / "bin").exists())
         self.assertTrue((PLUGIN / "skills" / "whimwren" / "SKILL.md").is_file())
@@ -105,7 +107,7 @@ class PluginLayoutTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("claude"), "Claude Code CLI not installed")
     def test_claude_validates_plugin_and_marketplace(self) -> None:
         for target in (PLUGIN, ROOT):
-            run = subprocess.run(["claude", "plugin", "validate", str(target)],
+            run = subprocess.run([shutil.which("claude"), "plugin", "validate", str(target)],
                                  capture_output=True, text=True, timeout=120)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
