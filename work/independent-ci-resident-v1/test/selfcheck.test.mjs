@@ -251,6 +251,20 @@ test('版本一万年：g99991231235959 加一秒得 g100000101000000，比较�
   assert.equal(s.versionOrderOf('g100000101000000'), 100000101000000n);
 });
 
+// b886f783 PR-D（用例 7）：v 前缀分配；产出必须过 VERSION，溢出与前缀集合外的串一律 VERSION_ORDER_REFUSED。
+test('v 前缀：正常产出通过 VERSION；g99991231235959 加一秒在 v 下溢出被拒；前缀不在集合内抛错', async () => {
+  const s = await import('../src/selfcheck.mjs');
+  assert.deepEqual([...s.VERSION_PREFIXES], ['g', 'v']);
+  const ms = Date.parse('2026-12-04T16:09:00.400Z');
+  const produced = s.nextPackageVersion(null, ms, 'v');
+  assert.equal(produced, 'v20261205000900');
+  assert.ok(s.VERSION.test(produced), produced);
+  assert.equal(s.nextPackageVersion('g20261205000900', ms, 'v'), 'v20261205000901');
+  assert.throws(() => s.nextPackageVersion('g99991231235959', 0, 'v'), { message: /VERSION_ORDER_REFUSED/ });
+  assert.throws(() => s.packageVersionAt(ms, 'x'), { message: /VERSION_ORDER_REFUSED/ });
+  assert.throws(() => s.nextPackageVersion(null, ms, 'v2'), { message: /VERSION_ORDER_REFUSED/ });
+});
+
 test('版本超过 2^53：Number 分不开的两个名字按 BigInt 分得开', async () => {
   const s = await import('../src/selfcheck.mjs');
   const [a, b] = ['g9007200101000000', 'g9007200101000001'];

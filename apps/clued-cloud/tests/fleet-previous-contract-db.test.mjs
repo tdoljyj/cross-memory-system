@@ -1,5 +1,5 @@
 // The previous-generation contract replay, in a pull request (task 976a131c): the latest sealed generation (the newest
-// fleet-node-g* tag HEAD descends from) replayed against this tree with previous-interface-check.mjs previousContractCheck,
+// fleet-node-g* or fleet-node-v* tag HEAD descends from) replayed against this tree with previous-interface-check.mjs previousContractCheck,
 // from the local git only. The release preflight stays the authoritative check.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -16,7 +16,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
 const head = () => git(['rev-parse', '--verify', 'HEAD^{commit}']);
 function latestSealed() {
-  const tag = git(['describe', '--tags', '--abbrev=0', '--match', 'fleet-node-g*', 'HEAD']);
+  const tag = git(['describe', '--tags', '--abbrev=0', '--match', 'fleet-node-g*', '--match', 'fleet-node-v*', 'HEAD']);
   return { tag, commit: git(['rev-parse', '--verify', `${tag}^{commit}`]) };
 }
 

@@ -35,6 +35,7 @@
 // it this script's input as COPY data, never as SQL text.
 
 import { execFileSync } from "node:child_process";
+import { VERSION_TAG_GLOBS } from '../../work/independent-ci-resident-v1/rollout/fleet/universal.mjs';
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from 'node:os';
@@ -223,8 +224,9 @@ function pinnedVersion({ version, commit, archive_sha256 }) {
   } catch { return false; }
 }
 
-function versionNames() {
-  return execFileSync('git', ['for-each-ref', '--format=%(refname:strip=2)', 'refs/tags/fleet-node-g*'], {
+// 两类 tag 模式一次列出（任务 b886f783 PR-D）；exec 可注入，测试不必碰本仓库的 tag。
+export function versionNames({ exec = execFileSync } = {}) {
+  return exec('git', ['for-each-ref', '--format=%(refname:strip=2)', ...VERSION_TAG_GLOBS.map(g => `refs/tags/${g}`)], {
     encoding: 'utf8', timeout: 10_000, maxBuffer: Infinity,
   }).trim().split('\n').map(tag => tag.trim().slice('fleet-node-'.length));
 }
