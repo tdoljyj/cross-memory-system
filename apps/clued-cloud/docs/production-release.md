@@ -83,11 +83,8 @@ backup artifact may be needed. Keep the reviewed schedule and existing Worker bi
   运行打印确认链接后失败；Owner 批准后重跑即可。每条文件的事务提交前都探门，所以把门弄坏的
   迁移提交不了；第一条文件执行出错时授权也随之回滚，不会被用掉。
 - `deploy`：在发布闸门和凭据检查之后、任何 `wrangler` 之前，单独一步消费；门不存在时失败。
-- 自举（只发生一次）：门还不存在时，只有 md5 等于工作流里 `RELEASE_DOOR_INSTALL_MD5` 的安装迁移
-  （`20261119130000_release_door_db_identity_v1.sql`）能作为第一条执行；它在同一事务里装上门、经新门消费授权、
-  探门、记账，任何一步不成整体回滚。顺序：`backup` → `migrate`（只填安装迁移）→ `migrate`
-  （其余待跑迁移）→ `deploy`。`tests/production-release-gate.test.mjs` 要求
-  `RELEASE_DOOR_INSTALL_MD5` 等于仓库里这份安装迁移的 md5。
+- 门不在生产库里时 `migrate` 直接失败，不执行任何文件（一次性安装迁移 `20261119130000_release_door_db_identity_v1.sql` 已完成）。
+  每个文件在执行前、提交后都必须在 `schema_migrations` 里恰好记一条，多记即失败并列出全部 md5。
 
 `tests/production-release-door-flow-db.test.mjs` 对一次性数据库原样执行工作流的这两步。
 

@@ -339,18 +339,15 @@ test('积压始终未追平时只等三分钟，最后一帧的过期或失败�
   }
 });
 
-test('发布门不依赖心跳，两个发布入口使用部署后状态模式', async () => {
+test('发布门不依赖心跳，发布入口使用部署后状态模式', async () => {
   const gate = await readFile(new URL('../scripts/production-release-gate.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(gate, /heartbeat/i);
-  const host = await readFile(new URL('../scripts/existing-release-v3-host/payload/release/' +
-    'existing-release-entry-v1/v3-host/release-once.mjs', import.meta.url), 'utf8');
   const postflight = await readFile(new URL('../scripts/projection-postflight.mjs', import.meta.url), 'utf8');
   // The workflow reaches the gate's --post-deploy through the projection postflight.
   assert.match(productionWorkflow, /node scripts\/projection-postflight\.mjs/);
-  assert.match(host, /production-release-gate\.mjs[' ,]+--post-deploy/);
   assert.match(postflight, /production-release-gate\.mjs/);
   assert.match(postflight, /'--post-deploy'/);
-  for (const caller of [productionWorkflow, host, postflight]) assert.doesNotMatch(caller, /--min-heartbeat-at/);
+  for (const caller of [productionWorkflow, postflight]) assert.doesNotMatch(caller, /--min-heartbeat-at/);
 });
 
 test('libpq tools get sslmode=require where the node-postgres URL says no-verify', () => {
@@ -1074,12 +1071,12 @@ test('deploy and migrate consume an Owner Grant before they change production', 
   // The door's input is the first COPY line, the file follows: neither is SQL text.
   assert.match(apply, /\{ printf '%s\\n' "\$door_input"; cat -- "\$file"; \} \| psql /);
   // One transaction per file, in this order: md5, consume (first file, door
-  // present), execute, consume (bootstrap install), activation readiness,
-  // probe, ledger. A file that breaks the door, or a missing grant, rolls back.
+  // present), execute, activation readiness, probe, ledger. There is no install
+  // branch. A file that breaks the door, or a missing grant, rolls back.
   const order = ["if md5(s) is distinct from '$expected' then raise exception",
     "if '$order' = 'consume' then", 'answer := clued_private.release_door_v1(door_input);', 'execute s;',
     "raise exception 'migration_sql_failed: %', sqlerrm using errcode = sqlstate;",
-    "if '$order' = 'install' then", "to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()')",
+    "to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()')",
     "perform clued_private.storage_conflict_require_scheduler_v1();", "raise exception 'release_door_probe_failed'",
     "raise exception 'release_door_probe_failed: %', sqlerrm using errcode = sqlstate;",
     'insert into supabase_migrations.schema_migrations', 'commit;'];
@@ -2661,27 +2658,58 @@ test('the release-path guard fails every use of a configuration path but readWra
   assert.deepEqual(configPathFindings(allowed), []);
 });
 
-// Release door v1 bootstrap (FABLE-release-identity-autonomous-20261119 §2):
-// while the door does not exist, only a first file whose md5 equals
-// RELEASE_DOOR_INSTALL_MD5 may run. The value is the md5 of the one install
-// migration, 20261119130000_release_door_db_identity_v1.sql (PR-A), as LF
-// bytes the way the runner checks them out. Wherever that file is in the
-// repository this test holds the pin to it; a changed file needs a new pin.
-test('the release workflow pins the md5 of the release door install migration', async () => {
-  const pins = [...productionWorkflow.matchAll(/^ {10}RELEASE_DOOR_INSTALL_MD5: '([0-9a-f]{32})'$/gm)].map((match) => match[1]);
-  assert.equal(pins.length, 1, 'exactly one pin, on the apply step');
+// Release door v1 (FABLE-release-identity-autonomous-20261119 §3, PR-C): the
+// one-time bootstrap is done (migrate 44480053587, 2026-11-19), so the apply
+// step has no install branch any more: without clued_private.release_door_v1
+// no migration runs, whatever its md5.
+test('the release workflow has no release door install branch', () => {
   const applyStep = productionWorkflow.split(/\n      - /).find((step) => step.startsWith('name: Apply the named migrations\n'));
-  assert.ok(applyStep.includes(`RELEASE_DOOR_INSTALL_MD5: '${pins[0]}'`));
-  assert.notEqual(pins[0], '0'.repeat(32), 'a real md5, not a placeholder');
-  const installs = migrationFiles.filter((name) => name.endsWith('_release_door_db_identity_v1.sql'));
-  assert.ok(installs.length <= 1, installs.join(', '));
-  // Before PR-A is merged into this checkout there is no file to compare with.
-  if (installs.length === 0) return;
-  assert.equal(installs[0], '20261119130000_release_door_db_identity_v1.sql');
-  const bytes = Buffer.from((await readFile(new URL(`../supabase/migrations/${installs[0]}`, import.meta.url), 'utf8'))
-    .replace(/\r\n/g, '\n'), 'utf8');
-  assert.equal(pins[0], createHash('md5').update(bytes).digest('hex'),
-    `set RELEASE_DOOR_INSTALL_MD5 in .github/workflows/clued-cloud-production-release.yml to the md5 of ${installs[0]}`);
+  assert.ok(applyStep, 'the apply step');
+  assert.doesNotMatch(productionWorkflow, /RELEASE_DOOR_INSTALL_MD5/);
+  assert.doesNotMatch(applyStep, /order=install|'\$order' = 'install'|release_door_not_installed/);
+  assert.match(applyStep, /elif \[ "\$door" = t \]; then order=consume\n\s+else\n\s+echo "::error title=发布门::/);
+});
+
+// Task 57445713 hardening: a BASH_ENV a dependency or an earlier step put into
+// GITHUB_ENV would be sourced by bash before the step's own script, next to a
+// production secret. Every step in the workflow, in any job, that runs after the
+// job's dependency install (npm ci, or the one install entry ci-deps.mjs) and
+// carries any secret clears it in its own env, the way NODE_OPTIONS is cleared
+// (a step's env wins over GITHUB_ENV). A secret counts wherever the yaml puts it:
+// the workflow env, the job env, the step's env, its run text or its with. The
+// Cloudflare deploy token itself is only ever a step's env, in release and rollback.
+test('every workflow step after npm ci that carries a production secret clears BASH_ENV', () => {
+  const SECRET = /\bsecrets\.[A-Za-z_][A-Za-z0-9_]*/;
+  const carries = (value, pattern = SECRET) => value != null && pattern.test(typeof value === 'string' ? value : JSON.stringify(value));
+  const DEPLOY_TOKEN = /\bsecrets\.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2\b/;
+  const workflow = createRequire(import.meta.url)('yaml').parse(productionWorkflow);
+  const { jobs } = workflow;
+  const jobLevel = Object.entries(jobs).filter(([, job]) => carries(job.env, DEPLOY_TOKEN)).map(([id]) => id);
+  assert.deepEqual(jobLevel, [], `these jobs carry the deploy token in the job env: ${jobLevel.join(', ')}`);
+  const deploySteps = Object.entries(jobs).flatMap(([id, job]) => (job.steps ?? [])
+    .filter((step) => carries(step.env, DEPLOY_TOKEN)).map((step) => ({ ...step, job: id })));
+  const jobsWithToken = [...new Set(deploySteps.map((step) => step.job))];
+  assert.deepEqual(jobsWithToken, ['release', 'rollback'], deploySteps.map((step) => `${step.job}: ${step.name}`).join(', '));
+  assert.ok(deploySteps.length >= 7, deploySteps.map((step) => `${step.job}: ${step.name}`).join(', '));
+  for (const step of deploySteps) assert.equal(typeof step.run, 'string', `${step.job}: ${step.name} is a bash run step`);
+  const install = (step) => typeof step.run === 'string' && /\bnpm ci\b|\bci-deps\.mjs install\b/.test(step.run);
+  const installed = [];
+  const secretSteps = Object.entries(jobs).flatMap(([id, job]) => {
+    const steps = job.steps ?? [];
+    const first = steps.findIndex(install);
+    if (first < 0) return [];
+    installed.push(id);
+    const inherited = carries(workflow.env) || carries(job.env);
+    return steps.slice(first + 1)
+      .filter((step) => inherited || carries(step.env) || carries(step.run) || carries(step.with))
+      .map((step) => ({ ...step, job: id }));
+  });
+  assert.deepEqual(installed, ['previous-interfaces', 'release', 'rollback'], 'every job that installs dependencies');
+  for (const step of deploySteps) {
+    assert.ok(secretSteps.some((other) => other.job === step.job && other.name === step.name), `${step.job}: ${step.name} runs after the install`);
+  }
+  const missing = secretSteps.filter((step) => step.env?.BASH_ENV !== '').map((step) => `${step.job}: ${step.name ?? step.run ?? step.uses}`);
+  assert.deepEqual(missing, [], `these steps carry a secret after npm ci without BASH_ENV: '': ${missing.join(', ')}`);
 });
 
 // Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.1, §1.3, §1.4). Every push to main and every hour,

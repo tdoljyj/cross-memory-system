@@ -77,7 +77,6 @@ apps/clued-cloud/tests/drill-test-sync-db.test.mjs
 apps/clued-cloud/tests/drill-test-sync-standalone.test.mjs
 apps/clued-cloud/tests/event-carrier-block-reasons-db.test.mjs
 apps/clued-cloud/tests/event-continuity-manifest-db.test.mjs
-apps/clued-cloud/tests/existing-release-v3-host.test.mjs
 apps/clued-cloud/tests/fixtures/production-release-pg.mjs
 apps/clued-cloud/tests/future-consent-authorization-db.test.mjs
 apps/clued-cloud/tests/global-scope-projection-invalidation-db.test.mjs

@@ -46,7 +46,7 @@ test("workflows: the admission and re-verification jobs read the state variable;
   assert.ok(!read("clued-work-admission.yml").includes("node --test"), "no self-test step before admission");
   const suite = SUITE_COMMANDS["admission-self-tests"][0].argv;
   for (const file of ["scripts/ci/clued-work-admission.test.mjs", "scripts/ci/merge-admission-policy.test.mjs",
-    "scripts/ci/clued-release-grant.test.mjs", "scripts/runner/clued-runner-job-started.test.mjs"])
+    "scripts/ci/clued-release-door.test.mjs", "scripts/runner/clued-runner-job-started.test.mjs"])
     assert.ok(suite.includes(file), `${file} runs in the admission-self-tests suite`);
   assert.ok(suite.includes("scripts/ci/merge-admission-policy-file.test.mjs"));
 });

@@ -28,13 +28,26 @@ test("release door v1: no release token, no PostgREST door, no advisory mode", (
     }
   }
   assert.equal(DOOR_FUNCTION, "clued_private.release_door_v1(jsonb)");
-  // clued-release-grant.mjs (token, PostgREST) stays only for the frozen Host
-  // publisher package that pins its bytes; the release workflow never calls it.
+  // The old token-and-PostgREST script clued-release-grant.mjs is deleted with
+  // the Host publisher package (Task 57445713); the workflow must not name it.
   assert.doesNotMatch(WORKFLOW, /clued-release-grant\.mjs/);
   // The script runs after npm ci with NODE_OPTIONS='' and loads only Node's own modules.
   const imports = [...SCRIPT.matchAll(/^import .* from "([^"]+)";$/gm)].map((match) => match[1]);
   assert.ok(imports.length > 0);
   for (const specifier of imports) assert.match(specifier, /^node:/, specifier);
+});
+
+// Task 57445713: the install branch is gone, so a missing door is never fixed by a migrate run.
+// The script's reason and the apply step's ::error say the same thing, word for word.
+const DOOR_MISSING = /发布门 clued_private\.release_door_v1 不在生产库里（CLUED_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。/;
+test("release door v1: a missing door says why it is missing and not to rerun, as the workflow does", () => {
+  const { reason } = explain({ mode: "deploy", answerText: "", errorText: "ERROR:  function clued_private.release_door_v1(jsonb) does not exist", env: env() });
+  assert.match(reason, DOOR_MISSING);
+  assert.doesNotMatch(reason, /自举|安装迁移/);
+  const workflowError = WORKFLOW.match(/echo "::error title=发布门::([^"]*)"/);
+  assert.ok(workflowError, "the apply step's missing-door ::error");
+  assert.equal(workflowError[1], reason);
+  assert.doesNotMatch(WORKFLOW, /自举|安装迁移/);
 });
 
 test("release door v1: deploy asks for the exact commit, migrate for the named files of it with the deploy bundled", () => {
@@ -80,10 +93,9 @@ test("release door v1: a consumed grant admits, a pending request prints its lin
   assert.match(r.reason, /已有可用授权.*重跑/);
 
   for (const [errorText, expected] of [
-    ["ERROR:  function clued_private.release_door_v1(jsonb) does not exist", /发布门.*不在这个数据库里.*自举/],
+    ["ERROR:  function clued_private.release_door_v1(jsonb) does not exist", DOOR_MISSING],
     ["ERROR:  permission denied for function release_door_v1", /登录角色无权调用发布门/],
     ["ERROR:  release_door_probe_failed", /探门失败.*回滚/],
-    ["ERROR:  release_door_not_installed", /发布门却仍不存在/],
     ["psql: error: connection to server failed: password authentication failed", /连不上生产库/],
     ["ERROR:  release_door_resources_invalid", /发布门拒绝了这次调用：release_door_resources_invalid/],
     // PR-A 4f4e7f6ee: the door refuses an account resolve_binding would refuse.
@@ -118,7 +130,7 @@ test("release door v1: main prints the input, reports the answer and exits 0 onl
     assert.match(fs.readFileSync(summary, "utf8"), new RegExp(`请 Owner 打开 https://kooyumi.pixelgrav.com/confirm/${REQUEST}`));
     fs.writeFileSync(errorFile, "ERROR:  function clued_private.release_door_v1(jsonb) does not exist\n");
     assert.equal(await main(["report", "--mode", "deploy", "--error-file", errorFile], base, io("")), 1);
-    assert.match(fs.readFileSync(summary, "utf8"), /自举/);
+    assert.match(fs.readFileSync(summary, "utf8"), DOOR_MISSING);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
