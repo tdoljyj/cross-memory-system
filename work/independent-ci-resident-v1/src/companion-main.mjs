@@ -28,6 +28,7 @@ import { readFleetDeliveryEvidence } from './fleet-delivery-evidence.mjs';
 import { readFleetFacts } from './fleet-facts.mjs';
 import { ReceiptChain } from './receipts.mjs';
 import { RetentionNotifier } from './retention-notify.mjs';
+import { ReinstallNotice } from './reinstall-notice.mjs';
 import { FleetLagNotifier, fleetLagReader, githubFleetChanges } from './fleet-lag-alert.mjs';
 import { pruneArchivedGenerations } from './generation-retention.mjs';
 import { SETTINGS_FILE, readRetentionSettings } from './retention-settings.mjs';
@@ -433,7 +434,8 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   try { poolConfig = validatePoolAlertConfig(raw.poolAlert); } catch { poolConfig = null; }
   const poolAlert = new PoolAlert({ config: poolConfig, a: companionArgv(cfg), run: (a, o) => poolRunner.run(a, o),
     dir: poolAlertDir(cfg.node.ownerProfileDirectory), clock: Date.now, uptimeMs: () => os.uptime() * 1000, node: cfg.node.nodeName });
-  alertSources.push(() => poolAlert.active(), () => fleetLag?.active() ?? [], () => retentionNotifier.active());
+  const reinstallNotice = new ReinstallNotice({ readStatus: () => readStatus(values.root) });
+  alertSources.push(() => poolAlert.active(), () => fleetLag?.active() ?? [], () => retentionNotifier.active(), () => reinstallNotice.active());
   keepalive(companionArgv(cfg).keepalive());
   // M5 (ADR 0022 §6 Q1, Q2): the WSL instance this session sees, for the Owner's read-only probe. In the background; never blocks.
   sessionFacts({ wsl: (...l) => [cfg.wslExe, '--distribution', cfg.distribution, '--user', 'root', '--exec', '/usr/bin/env', '-i', 'PATH=/usr/bin:/bin', 'LANG=C', 'LC_ALL=C', ...l],
@@ -453,6 +455,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   let lastBundlePrune = 0;
   const advisoryWork = async () => {
     await renewKeyCheck();
+    try { await reinstallNotice.step(); } catch { /* advisory; the last answer stands */ }
     try { await retentionNotifier.step(); } catch { /* advisory; the last answer stands until the next step */ }
     if (Date.now() - lastBundlePrune > BUNDLE_PRUNE_EVERY_MS) { lastBundlePrune = Date.now(); await companion.pruneOldBundles(); }
   };
