@@ -8,6 +8,7 @@ import { storageConnectionsTool } from './storage-connections';
 import { OWNER_REQUEST_TOOL } from './owner-requests';
 import { permissionDenial, permissionDenialResult } from './permission-guidance';
 import { canonicalToolName } from './tool-names';
+import { BND_HEX_RE } from './credential-prefix';
 import { mcpProfileEmailSnapshot, mcpProfileTool, type McpProfile } from './mcp-profile';
 
 const SCOPES = ['context:read', 'context:write', 'audit:read'];
@@ -115,7 +116,7 @@ async function bindingRpc(env: DelegatedOAuthEnv, name: string, bindingToken: st
 // the flag existed, never exceeds its own scopes.
 async function checkBinding(env: DelegatedOAuthEnv, props: AuthProps): Promise<readonly string[]> {
   const expiry = Date.parse(props?.expiresAt);
-  if (!props || !/^clued_bnd_[a-f0-9]{64}$/.test(props.bindingToken) || !Array.isArray(props.scopes) || !Number.isFinite(expiry) || expiry <= Date.now()) throw new OAuthError('invalid_grant', { description: 'BeamingFace authorization is expired or revoked.' });
+  if (!props || !BND_HEX_RE.test(props.bindingToken) || !Array.isArray(props.scopes) || !Number.isFinite(expiry) || expiry <= Date.now()) throw new OAuthError('invalid_grant', { description: 'BeamingFace authorization is expired or revoked.' });
   const status = await bindingRpc(env, 'clued_authorization_status_v12', props.bindingToken);
   if (status.active !== true || status.binding_id !== props.bindingId) throw new OAuthError('invalid_grant', { description: 'BeamingFace authorization is expired or revoked.' });
   const live = status.scopes;
