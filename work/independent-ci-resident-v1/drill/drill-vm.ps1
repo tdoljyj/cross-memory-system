@@ -1289,10 +1289,10 @@ function Get-DrillVerdict($E) {
   [void]$items.Add((Test-DrillSelfcheck 'A3' $E.status $now))
   # A4: both halves on the same package (upgrade-mailbox.mjs#consistent) and a settled first generation.
   $c = $E.current; $f = $E.facts
-  $a4 = ($null -ne $c) -and ($null -ne $f) -and (Get-Prop $f 'generation') -eq 1 -and (Get-Prop $c 'generation') -eq 1 -and $null -eq (Get-Prop $f 'staged') -and (Get-Prop $f 'pinsOk') -eq $true `
+  $a4 = ($null -ne $c) -and ($null -ne $f) -and (Get-Prop $f 'upgradeOrdinal') -eq 1 -and (Get-Prop $c 'upgradeOrdinal') -eq 1 -and $null -eq (Get-Prop $f 'staged') -and (Get-Prop $f 'pinsOk') -eq $true `
     -and [string](Get-Prop $f 'ciSourceManifestSha256') -ceq [string](Get-Prop $c 'ciSourceManifestSha256') -and [string](Get-Prop $f 'manifestSha256') -ceq [string](Get-Prop $c 'linux.manifestSha256') `
     -and (Get-Prop $f 'manifestSha256') -match '^[0-9a-f]{64}$'
-  [void]$items.Add((New-DrillItem 'A4' $a4 "facts.generation=$(Get-Prop $f 'generation') staged=$(Get-Prop $f 'staged') pinsOk=$(Get-Prop $f 'pinsOk')"))
+  [void]$items.Add((New-DrillItem 'A4' $a4 "facts.upgradeOrdinal=$(Get-Prop $f 'upgradeOrdinal') staged=$(Get-Prop $f 'staged') pinsOk=$(Get-Prop $f 'pinsOk')"))
   $local = [string](Get-Prop $c 'ciSourceManifestSha256')
   $a5 = ($local -match '^[0-9a-f]{64}$') -and $local -ceq [string]$E.acceptanceSource
   # a candidate (Fable ruling 11-19 renew-key section 4.3) has no production half: A5 is the guest's Source against the request's, here

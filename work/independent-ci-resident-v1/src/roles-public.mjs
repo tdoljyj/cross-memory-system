@@ -17,7 +17,7 @@ import path from 'node:path';
 import { HEX64, canonicalJson, check, exactKeys, parseBoundedJson, sha256 } from './canonical.mjs';
 import { TEMP_PREFIX, exists, nonce, readBounded } from './store.mjs';
 
-export const ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/1';
+export const ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/2';
 export const ROLES_PUBLIC_FILE = 'roles-public.json';
 export const ROLES_PUBLIC_LINUX_DIR = '/etc/clued-independent-ci/roles-v3';
 export const ROLES_PUBLIC_ROLES = Object.freeze(['gitleaks', 'trivy', 'contract-placement']);
@@ -31,9 +31,9 @@ const isIso = v => typeof v === 'string' && v.length <= 40 && Number.isFinite(Da
 const roleOf = name => name.slice(0, name.indexOf('.'));
 const fieldOf = name => (name.endsWith('.qualification.json') ? 'qualificationSha256' : 'policySha256');
 
-// { name: sha256 } of the six files the facts name, or null when the facts do not name all six (or have no generation).
+// { name: sha256 } of the six files the facts name, or null when the facts do not name all six (or have no upgradeOrdinal).
 export function rolesPublicWanted(facts) {
-  if (!facts || !Number.isSafeInteger(facts.generation) || facts.roles === null || typeof facts.roles !== 'object') return null;
+  if (!facts || !Number.isSafeInteger(facts.upgradeOrdinal) || facts.roles === null || typeof facts.roles !== 'object') return null;
   const out = {};
   for (const name of ROLES_PUBLIC_NAMES) {
     const sha = facts.roles[roleOf(name)]?.[fieldOf(name)];
@@ -55,8 +55,8 @@ export function rolePublicBytes(stdout, want) {
 
 export function validateRolesPublic(v) {
   const code = 'ROLES_PUBLIC_COPY_REFUSED';
-  exactKeys(v, ['contract', 'generation', 'factsObservedAt', 'observedAt', 'files'], code);
-  check(v.contract === ROLES_PUBLIC_CONTRACT && Number.isSafeInteger(v.generation) && v.generation >= 1 && isIso(v.factsObservedAt) && isIso(v.observedAt), code, 'head');
+  exactKeys(v, ['contract', 'upgradeOrdinal', 'factsObservedAt', 'observedAt', 'files'], code);
+  check(v.contract === ROLES_PUBLIC_CONTRACT && Number.isSafeInteger(v.upgradeOrdinal) && v.upgradeOrdinal >= 1 && isIso(v.factsObservedAt) && isIso(v.observedAt), code, 'head');
   exactKeys(v.files, ROLES_PUBLIC_NAMES, code);
   for (const name of ROLES_PUBLIC_NAMES) {
     const f = v.files[name];
@@ -66,16 +66,16 @@ export function validateRolesPublic(v) {
   return v;
 }
 
-// true when the copy is the one these facts name (same generation, every file's sha256 the facts' own).
+// true when the copy is the one these facts name (same upgradeOrdinal, every file's sha256 the facts' own).
 export function rolesPublicCurrent(copy, facts) {
   const want = rolesPublicWanted(facts);
   if (!want || !copy) return false;
   try { validateRolesPublic(copy); } catch { return false; }
-  return copy.generation === facts.generation && ROLES_PUBLIC_NAMES.every(n => copy.files[n].sha256 === want[n]);
+  return copy.upgradeOrdinal === facts.upgradeOrdinal && ROLES_PUBLIC_NAMES.every(n => copy.files[n].sha256 === want[n]);
 }
 
 export function rolesPublicDocument(facts, files, now) {
-  return validateRolesPublic({ contract: ROLES_PUBLIC_CONTRACT, generation: facts.generation, factsObservedAt: facts.observedAt, observedAt: new Date(now).toISOString(),
+  return validateRolesPublic({ contract: ROLES_PUBLIC_CONTRACT, upgradeOrdinal: facts.upgradeOrdinal, factsObservedAt: facts.observedAt, observedAt: new Date(now).toISOString(),
     files: Object.fromEntries(ROLES_PUBLIC_NAMES.map(n => [n, { sha256: sha256(files[n]), base64: files[n].toString('base64') }])) });
 }
 

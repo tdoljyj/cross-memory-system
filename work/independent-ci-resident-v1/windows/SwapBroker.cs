@@ -333,7 +333,7 @@ public sealed class SwapBroker : ServiceBase
       return new Dictionary<string,object> {
         {"schemaVersion",1},{"observedAt",Renewal.Stamp(DateTime.UtcNow)},{"nodeId",live.Node},
         {"bindingGeneration",live.Generation},{"installReceiptSha256",receiptSha},
-        {"installGeneration",Renewal.Number(current,"generation")},
+        {"upgradeOrdinal",Renewal.Number(current,"upgradeOrdinal")},
         {"windowsSourceSha256",Renewal.Str(current,"ciSourceManifestSha256")},
         {"supervisorSourceSha256",supervisor ? Renewal.Str(receipt,"companionSupervisorSourceSha256") : null},
         {"acl",true},{"connectionCarry",true},
@@ -907,8 +907,8 @@ internal static class FleetPull {
         var currentFile = Path.Combine(root,"upgrade","current.json");
         var current = ReadJson(currentFile,65536,null);
         var residentSha = Renewal.Str(current,"residentManifestSha256");
-        var generation = Renewal.Number(current,"generation");
-        Renewal.Require(NodeProfileV2.Hash(residentSha) && generation>0,"FLEET_GENERATION_CHANGED");
+        var upgradeOrdinal = Renewal.Number(current,"upgradeOrdinal");
+        Renewal.Require(NodeProfileV2.Hash(residentSha) && upgradeOrdinal>0,"FLEET_UPGRADE_ORDINAL_CHANGED");
         var src = Path.Combine(root,"resident",residentSha,"src");
         var parent = Path.Combine(root,"broker","fleet-pull");
         Directory.CreateDirectory(parent);
@@ -948,13 +948,13 @@ internal static class FleetPull {
         DateTime idleDeadline = DateTime.MaxValue;
         using (var idle = status==Prepared && latest.OnDuty ? ConfirmIdle(root,id,fingerprint,clock,stopped,out idleDeadline) : null) {
             current = ReadJson(currentFile,65536,null);
-            Renewal.Require(Renewal.Number(current,"generation")==generation && Renewal.Str(current,"residentManifestSha256")==residentSha,
-                "FLEET_GENERATION_CHANGED");
+            Renewal.Require(Renewal.Number(current,"upgradeOrdinal")==upgradeOrdinal && Renewal.Str(current,"residentManifestSha256")==residentSha,
+                "FLEET_UPGRADE_ORDINAL_CHANGED");
             if (status!=Prepared) {
                 var result=Answer(root,id,decision,code,status,fingerprint,sealedFleet ? (bool?)false : null);
                 if (status==NeedsReinstall && sealedFleet) {
                     result["nodeId"]=latest.Node; result["bindingId"]=latest.Binding; result["bindingGeneration"]=latest.Generation;
-                    result["installGeneration"]=generation; result["installReceiptSha256"]=Renewal.Str(current,"installReceiptSha256");
+                    result["upgradeOrdinal"]=upgradeOrdinal; result["installReceiptSha256"]=Renewal.Str(current,"installReceiptSha256");
                 }
                 return result;
             }
@@ -969,7 +969,7 @@ internal static class FleetPull {
                 mark=Taken(root,"operation-"+operation);
                 Renewal.Require(!File.Exists(mark),"FLEET_TARGET_ALREADY_REQUESTED");
             }
-            Renewal.Require(Renewal.Number(answer,"fromGeneration")==generation,"FLEET_GENERATION_CHANGED");
+            Renewal.Require(Renewal.Number(answer,"fromUpgradeOrdinal")==upgradeOrdinal,"FLEET_UPGRADE_ORDINAL_CHANGED");
             var now = clock();
             Renewal.Require(now<idleDeadline,"FLEET_WAITING_FOR_IDLE");
             using (var claim = new FileStream(mark,FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.WriteThrough)) {
@@ -1023,7 +1023,7 @@ internal static class FleetPull {
         if (fixture) return optional && !File.Exists(file) ? null : ReadJson(file,limit,hash);
         var raw=RenewalFiles.ReadProtected(file,limit,optional,null,false);
         if (raw==null) return null;
-        Renewal.Require(hash==null || Renewal.Digest(raw)==hash,"FLEET_GENERATION_CHANGED");
+        Renewal.Require(hash==null || Renewal.Digest(raw)==hash,"FLEET_UPGRADE_ORDINAL_CHANGED");
         return Renewal.Object(raw);
     }
 
@@ -1038,7 +1038,7 @@ internal static class FleetPull {
     static void CheckReinstallEntry(string root,string delivery,string operatorSid,Dictionary<string,object> current,
         Action<string,string> fixtureTask) {
         string receiptHash=Renewal.Str(current,"installReceiptSha256");
-        Renewal.Require(NodeProfileV2.Hash(receiptHash),"FLEET_GENERATION_CHANGED");
+        Renewal.Require(NodeProfileV2.Hash(receiptHash),"FLEET_UPGRADE_ORDINAL_CHANGED");
         var receipt=ReadReinstallInstallRecord(Path.Combine(root,"install","install-receipt.json"),262144,fixtureTask!=null,receiptHash);
         if (!receipt.ContainsKey("fleetReinstallEntrySha256"))
             throw new BrokerRefusal(Directory.Exists(delivery) || File.Exists(delivery)
@@ -1049,9 +1049,9 @@ internal static class FleetPull {
 
         const string relative="windows/fleet-reinstall-interactive.ps1";
         string resident=Renewal.Str(current,"residentManifestSha256");
-        Renewal.Require(NodeProfileV2.Hash(resident),"FLEET_GENERATION_CHANGED");
+        Renewal.Require(NodeProfileV2.Hash(resident),"FLEET_UPGRADE_ORDINAL_CHANGED");
         var raw=RenewalFiles.ReadProtected(Path.Combine(root,"config","resident-installed-manifest.json"),262144,false,null,false);
-        Renewal.Require(Renewal.Digest(raw)==resident,"FLEET_GENERATION_CHANGED");
+        Renewal.Require(Renewal.Digest(raw)==resident,"FLEET_UPGRADE_ORDINAL_CHANGED");
         // JavaScriptSerializer can return ArrayList for the installed manifest.
         // The same IList reader is used to pin the Broker's file-lock probe.
         var entry=SwapBroker.FleetManifestEntry(raw,relative);
@@ -1059,7 +1059,7 @@ internal static class FleetPull {
         Renewal.Require(NodeProfileV2.Hash(scriptHash),"FLEET_REINSTALL_ENTRY_CHANGED");
         var script=Path.Combine(root,"resident",resident,relative.Replace('/','\\'));
         var scriptBytes=RenewalFiles.ReadProtected(script,262144,false,null,false);
-        Renewal.Require(Renewal.Digest(scriptBytes)==scriptHash,"FLEET_GENERATION_CHANGED");
+        Renewal.Require(Renewal.Digest(scriptBytes)==scriptHash,"FLEET_UPGRADE_ORDINAL_CHANGED");
         var psi=new ProcessStartInfo(@"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
             "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+script+
             "\" -VerifyInstalledEntry -ExpectedOperatorSid "+operatorSid+" -ExpectedEntrySha256 "+expected);
@@ -1245,7 +1245,7 @@ internal static class FleetPull {
         check("current",delegate {
             current=ReadJson(Path.Combine(root,"upgrade","current.json"),65536,null);
             Renewal.Require(Renewal.Str(current,"installReceiptSha256")==Renewal.Str(pending,"installReceiptSha256") &&
-                Renewal.Number(current,"generation")==Renewal.Number(pending,"installGeneration"),"FLEET_GENERATION_CHANGED"); });
+                Renewal.Number(current,"upgradeOrdinal")==Renewal.Number(pending,"upgradeOrdinal"),"FLEET_UPGRADE_ORDINAL_CHANGED"); });
         check("idle",delegate {
             object busy;
             Renewal.Require(live.FleetTarget.TryGetValue("reinstall_busy",out busy) && Equals(busy,false) &&
@@ -1467,12 +1467,12 @@ internal static class FleetPull {
         var currentFile=Path.Combine(root,"upgrade","current.json");
         var current=ReadJson(currentFile,65536,null);
         string receipt=Renewal.Str(current,"installReceiptSha256"), resident=Renewal.Str(current,"residentManifestSha256");
-        long generation=Renewal.Number(current,"generation");
+        long upgradeOrdinal=Renewal.Number(current,"upgradeOrdinal");
         Renewal.Require(NodeProfileV2.Hash(resident) && NodeProfileV2.Hash(receipt) &&
-            receipt==Renewal.Str(prior,"installReceiptSha256") && generation==Renewal.Number(prior,"installGeneration"),
-            "FLEET_GENERATION_CHANGED");
+            receipt==Renewal.Str(prior,"installReceiptSha256") && upgradeOrdinal==Renewal.Number(prior,"upgradeOrdinal"),
+            "FLEET_UPGRADE_ORDINAL_CHANGED");
         return PublishCore(root,id,grant,fingerprint,hash,live,probe,clock,assemble,stopped,ownerSid,
-            fixtureDelivery ?? DeliveryRoot,fixtureTask,resident,generation,receipt,true);
+            fixtureDelivery ?? DeliveryRoot,fixtureTask,resident,upgradeOrdinal,receipt,true);
     }
 
     // d81efffe: the shared back half of a reinstall publication. The legacy refusal route and the Broker's own
@@ -1480,7 +1480,7 @@ internal static class FleetPull {
     internal static Dictionary<string,object> PublishCore(string root,string id,string grant,Dictionary<string,object> fingerprint,
         string hash,Renewal.Connection live,Func<Renewal.Connection> probe,Func<DateTime> clock,
         Func<string,string,Dictionary<string,object>> assemble,WaitHandle stopped,string ownerSid,
-        string delivery,Action<string,string> fixtureTask,string resident,long generation,string receipt,
+        string delivery,Action<string,string> fixtureTask,string resident,long upgradeOrdinal,string receipt,
         object reinstall,string preparedRun=null,Dictionary<string,object> prepared=null,bool renewOnly=false) {
         string operatorSid=ReinstallOperator(root,ownerSid,fixtureTask!=null);
         var currentFile=Path.Combine(root,"upgrade","current.json");
@@ -1528,8 +1528,8 @@ internal static class FleetPull {
             DateTime idleDeadline;
             using (var idle=latest.OnDuty ? ConfirmIdle(root,id,fingerprint,clock,stopped,out idleDeadline) : null) {
                 current=ReadJson(currentFile,65536,null);
-                Renewal.Require(Renewal.Str(current,"installReceiptSha256")==receipt && Renewal.Number(current,"generation")==generation,
-                    "FLEET_GENERATION_CHANGED");
+                Renewal.Require(Renewal.Str(current,"installReceiptSha256")==receipt && Renewal.Number(current,"upgradeOrdinal")==upgradeOrdinal,
+                    "FLEET_UPGRADE_ORDINAL_CHANGED");
                 Renewal.Require(ReinstallOperator(root,ownerSid,fixtureTask!=null)==operatorSid,"FLEET_REINSTALL_OPERATOR_REFUSED");
                 CheckReinstallEntry(root,delivery,operatorSid,current,fixtureTask);
                 string bootstrap=Renewal.Str(staged,"bootstrapSha256"), source=Renewal.Str(staged,"sourceSha256");
@@ -1544,7 +1544,7 @@ internal static class FleetPull {
                 var expiry=clock().AddMinutes(15);
                 if (latest.Expires<expiry) expiry=latest.Expires;
                 SwapBroker.WritePublicRecord(pointer,Renewal.Json(new { contract=ReinstallContract,operationId=operation,
-                    operatorSid=operatorSid,nodeId=latest.Node,bindingId=latest.Binding,bindingGeneration=latest.Generation,installGeneration=generation,
+                    operatorSid=operatorSid,nodeId=latest.Node,bindingId=latest.Binding,bindingGeneration=latest.Generation,upgradeOrdinal=upgradeOrdinal,
                     installReceiptSha256=receipt,grantId=grant,requestSha256=hash,targetFingerprint=fingerprint,
                     bootstrapSha256=bootstrap,sourceSha256=source,onDuty=latest.OnDuty,hasPeer=latest.FleetTarget["has_other_healthy"],
                     expiresAt=Renewal.Stamp(expiry) }));
@@ -1597,8 +1597,8 @@ internal static class FleetPull {
         var currentFile=Path.Combine(root,"upgrade","current.json");
         var current=ReadJson(currentFile,65536,null);
         string receipt=Renewal.Str(current,"installReceiptSha256"), resident=Renewal.Str(current,"residentManifestSha256");
-        long generation=Renewal.Number(current,"generation");
-        Renewal.Require(NodeProfileV2.Hash(resident) && NodeProfileV2.Hash(receipt) && generation>0,"FLEET_GENERATION_CHANGED");
+        long upgradeOrdinal=Renewal.Number(current,"upgradeOrdinal");
+        Renewal.Require(NodeProfileV2.Hash(resident) && NodeProfileV2.Hash(receipt) && upgradeOrdinal>0,"FLEET_UPGRADE_ORDINAL_CHANGED");
         // 5. One launch or one decline per target; only "expired without a click" may be published again.
         if (File.Exists(Path.Combine(root,"broker","taken","reinstall-"+hash))) return SelfOutcome(hash,null,"FLEET_REINSTALL_ALREADY_TAKEN",null);
         // 4. An unexpired, unclaimed pending for this same target is already the delivery.
@@ -1616,7 +1616,7 @@ internal static class FleetPull {
                 // new expiresAt (PublishCore's reuse branch), so a retried preflight finds it live. No reuse: published anew below.
                 if (!ExpiredDeliveryClosed(delivery,previous,result,clock())) {
                     var renewed=PublishCore(root,Guid.NewGuid().ToString("D"),Renewal.Str(target,"grant_id"),fingerprint,hash,live,
-                        probe,clock,assemble,stopped,ownerSid,delivery,fixtureTask,resident,generation,receipt,"self",null,null,true);
+                        probe,clock,assemble,stopped,ownerSid,delivery,fixtureTask,resident,upgradeOrdinal,receipt,"self",null,null,true);
                     if (renewed!=null) return SelfOutcome(hash,Renewal.Str(renewed,"code")==null ? operation : null,
                         Renewal.Str(renewed,"code"),Renewal.Str(renewed,"status"));
                 }
@@ -1647,7 +1647,7 @@ internal static class FleetPull {
             // The signed request names the source. Same source as installed: nothing to do.
             if (source==Renewal.Str(current,"ciSourceManifestSha256")) return SelfOutcome(hash,null,AlreadyCurrent,"ALREADY_CURRENT");
             var answer=PublishCore(root,Guid.NewGuid().ToString("D"),Renewal.Str(target,"grant_id"),fingerprint,hash,live,
-                probe,clock,assemble,stopped,ownerSid,delivery,fixtureTask,resident,generation,receipt,"self",run,staged);
+                probe,clock,assemble,stopped,ownerSid,delivery,fixtureTask,resident,upgradeOrdinal,receipt,"self",run,staged);
             // Report the delivery a reader can find, not this call's internal request id.
             string published=Renewal.Str(answer,"code")==null ? Renewal.Str(OptionalJson(pointer,16384),"operationId") : null;
             return SelfOutcome(hash,published,Renewal.Str(answer,"code"),Renewal.Str(answer,"status"));

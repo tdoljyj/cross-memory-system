@@ -1,19 +1,19 @@
 """Linux kit generator for a full reinstall (README.md section 6): writes the root scripts the Owner runs in the node's WSL distribution
 under `env -i` (phase A: checks and staging only; phase B: the Source switch, then backup, uninstall and reinstall of the Linux resident
-half, the upgrade tool, generation 1, the version facts and verify; resume: the rest of B after a failure past the Source switch).
+half, the upgrade tool, upgrade ordinal 1, the version facts and verify; resume: the rest of B after a failure past the Source switch).
 Windows, non-elevated, no WSL. Every Windows-provided byte is pinned into the scripts (sha256sum -c) and the scripts are hashed here.
 
 The INSTALLED Linux state the scripts expect is read from the node, not written by hand: the Linux version facts the companion keeps on
-the Windows side (resident/upgrade/mailbox/responses/version-facts.json: Source commit, ciSource, resident manifest, generation, roles)
-and the generation record (resident/upgrade/current.json: the installed package). Pass copies of both files.
+the Windows side (resident/upgrade/mailbox/responses/version-facts.json: Source commit, ciSource, resident manifest, upgradeOrdinal, roles)
+and the upgradeOrdinal record (resident/upgrade/current.json: the installed package). Pass copies of both files.
 
 History (r4 .. r7 on TURING, with the reviews that shaped each check): README.md section 9.
   python -I prep.py <config.json> <commit40> <new-manifest> <decision-uuid> <package-dir> <out-suffix> <in-dir-name>
-                    <installed-version-facts.json> <installed-generation.json> [<rehearsal report> (required unless out-suffix draft*)]
+                    <installed-version-facts.json> <installed-ordinal.json> [<rehearsal report> (required unless out-suffix draft*)]
 
 The generic node package (rollout/fleet, one UAC per node): --in-dir and --out-dir, together, replace <in-dir-name>:
   python -I prep.py <config.json> <commit40> <new-manifest> <decision-uuid> <package-dir> <out-suffix> --in-dir <Windows path>
-                    --out-dir <Windows path> <installed-version-facts.json> <installed-generation.json> [<rehearsal report>]
+                    --out-dir <Windows path> <installed-version-facts.json> <installed-ordinal.json> [<rehearsal report>]
 The scripts then read only <in-dir> (assemble.py's output, wherever it is) and write their evidence, version facts and review copies only
 into <out-dir> (both as /mnt/<drive>/...; the account that runs them needs read on the first and write on the second), are named A.sh,
 B.sh and B-resume.sh, take no argument and need no R4_CLEAN_ENV: the elevated launcher runs A, then B (B-resume once after a failure),
@@ -61,18 +61,28 @@ DRAFT = SUFFIX.startswith('draft')
 # review 1-4: root runs the tree's Linux scripts; the tree must be exactly the commit
 if not FLEET:   # the generic node package: this file's own tree is the unpacked, hash-checked archive of the commit
     _load('tree', os.path.join(HERE, '..', 'tools', 'tree.py')).verify(CFG['repo'], COMMIT, os.path.join(R, 'tree-' + COMMIT[:8]))
-# The installed Linux state, from the node's own files (copies): the Linux version facts and the generation record.
+# The installed Linux state, from the node's own files (copies): the Linux version facts and the upgrade ordinal record.
 _facts = json.load(open(ARGV[7], encoding='utf-8'))
 _gen = json.load(open(ARGV[8], encoding='utf-8'))
-assert _facts.get('contract') == 'clued.independent-ci.linux-version-facts/1' and 'staged' in _facts and _facts['staged'] is None and _facts.get('pinsOk') is True, 'INSTALLED_FACTS_NOT_A_SETTLED_GENERATION'
-# The generic node package (DESIGN section 73): the Linux side is what its own facts say; it need not be the generation the Windows
+# LEGACY transition entry (naming PR-C, task b886f783; PR-G deletes it): the facts and the record of a node installed before the rename name the
+# upgrade ordinal 'generation' (facts /1, resident-generation/1); read them as the new names so the rest of this file sees one shape.
+if _facts.get('contract') == 'clued.independent-ci.linux-version-facts/1':
+    assert 'upgradeOrdinal' not in _facts and type(_facts.get('generation')) is int, 'INSTALLED_FACTS_LEGACY_SHAPE'
+    _facts = {**{k: v for k, v in _facts.items() if k != 'generation'}, 'contract': 'clued.independent-ci.linux-version-facts/2', 'upgradeOrdinal': _facts['generation']}
+if _gen.get('contract') == 'clued.independent-ci.resident-generation/1':
+    _lin = _gen.get('linux')
+    assert isinstance(_lin, dict) and 'upgradeOrdinal' not in _lin and type(_lin.get('generation')) is int, 'INSTALLED_RECORD_LEGACY_SHAPE'
+    _gen = {**{k: v for k, v in _gen.items() if k not in ('generation', 'linux')}, 'contract': 'clued.independent-ci.resident-upgrade-ordinal/1',
+            'linux': {**{k: v for k, v in _lin.items() if k != 'generation'}, 'upgradeOrdinal': _lin['generation']}}
+assert _facts.get('contract') == 'clued.independent-ci.linux-version-facts/2' and 'staged' in _facts and _facts['staged'] is None and _facts.get('pinsOk') is True, 'INSTALLED_FACTS_NOT_A_SETTLED_UPGRADE_ORDINAL'
+# The generic node package (DESIGN section 73): the Linux side is what its own facts say; it need not be the upgrade ordinal the Windows
 # record names (a launch that stopped after Linux B). Phase A compares the live host with these values as root.
-assert _gen.get('contract') == 'clued.independent-ci.resident-generation/1' and (FLEET or _gen['linux'] == {'generation': _facts['generation'], 'manifestSha256': _facts['manifestSha256'], 'ciSourceManifestSha256': _facts['ciSourceManifestSha256']}), 'INSTALLED_FACTS_NOT_THE_GENERATION_RECORD'
+assert _gen.get('contract') == 'clued.independent-ci.resident-upgrade-ordinal/1' and (FLEET or _gen['linux'] == {'upgradeOrdinal': _facts['upgradeOrdinal'], 'manifestSha256': _facts['manifestSha256'], 'ciSourceManifestSha256': _facts['ciSourceManifestSha256']}), 'INSTALLED_FACTS_NOT_THE_UPGRADE_ORDINAL_RECORD'
 OLD_COMMIT = _facts['sourceCommit']
 OLD_MANIFEST = _facts['ciSourceManifestSha256']
 OLD_LINUX_RES_MANIFEST = _facts['manifestSha256']
-OLD_GENERATION = _facts['generation']
-assert re.fullmatch(r'[0-9a-f]{40}', OLD_COMMIT) and all(re.fullmatch(r'[0-9a-f]{64}', x) for x in (OLD_MANIFEST, OLD_LINUX_RES_MANIFEST)) and type(OLD_GENERATION) is int and OLD_GENERATION >= 1
+OLD_UPGRADE_ORDINAL = _facts['upgradeOrdinal']
+assert re.fullmatch(r'[0-9a-f]{40}', OLD_COMMIT) and all(re.fullmatch(r'[0-9a-f]{64}', x) for x in (OLD_MANIFEST, OLD_LINUX_RES_MANIFEST)) and type(OLD_UPGRADE_ORDINAL) is int and OLD_UPGRADE_ORDINAL >= 1
 # review 1-1: the node's own host facts (configuration linux.host), not TURING's
 NODE_SHA = CFG['linux']['host']['toolchainNodeSha256']
 PUB_SHA = CFG['linux']['host']['resultPublicKeySha256']
@@ -149,7 +159,7 @@ for src, name in (('check-host.py', 'check-host-r4.py'), ('verify-signed.mjs', '
 PKG_SHA = sha(os.path.join(PKG, 'package-manifest.json'))
 LINUX_RES_MANIFEST = pkg['linux']['manifestSha256']
 assert LINUX_RES_MANIFEST == sha(os.path.join(PKG, 'linux', 'manifest.json'))
-UPG_FILES = ['upgrade-v1/bin/clued-ci-upgrade-linux', 'upgrade-v1/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v1/manifest.json']
+UPG_FILES = ['upgrade-v2/bin/clued-ci-upgrade-linux', 'upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json']
 for f in UPG_FILES:
     assert sha(os.path.join(IN, 'linux-pkg', *f.split('/'))) == sha(os.path.join(PKG, 'linux', *f.split('/'))), ('UPGRADE_FILE_NOT_THE_PACKAGES', f)
 TREE_LINUX = os.path.join(HERE, '..', '..', 'linux') if FLEET else os.path.join(R, 'tree-' + COMMIT[:8], 'work', 'independent-ci-resident-v1', 'linux')
@@ -169,12 +179,12 @@ res_text = '\n'.join(['install-script.sha256=' + sha(os.path.join(IN, 'tools', '
                       + [sha(os.path.join(IN, 'linux-res-pkg', *f.split('/'))) + '  ' + f for f in RES_FILES]
                       + ['wsl.conf.boot=enabled', 'pid1=systemd', 'cgroup2=yes', 'opt.exists=no'] + ['unit.' + u + '.exists=no' for u in UNITS])
 INSTALL_PLAN = hashlib.sha256(res_text.encode('utf-8')).hexdigest()
-UPG_TOOL_SHA = sha(os.path.join(IN, 'linux-pkg', 'upgrade-v1', 'bin', 'clued-ci-upgrade-linux'))   # the version facts' upgradeToolSha256
-# install-resident-linux.sh --plan-upgrade-v1 (plan_upgrade_text + plan_sha), computed here from the same bytes and the expected host:
-# the resident half installed, no upgrade tool, no generation record yet. Phase A recomputes it on the host and must get this value.
+UPG_TOOL_SHA = sha(os.path.join(IN, 'linux-pkg', 'upgrade-v2', 'bin', 'clued-ci-upgrade-linux'))   # the version facts' upgradeToolSha256
+# install-resident-linux.sh --plan-upgrade-v2 (plan_upgrade_text + plan_sha), computed here from the same bytes and the expected host:
+# the resident half installed, no upgrade tool, no upgrade ordinal record yet. Phase A recomputes it on the host and must get this value.
 upg_text = '\n'.join(['install-script.sha256=' + sha(os.path.join(IN, 'tools', 'install-resident-linux.sh'))]
                      + [sha(os.path.join(IN, 'linux-pkg', *f.split('/'))) + '  ' + f for f in UPG_FILES]
-                     + ['resident.exists=yes', 'upgrade-v1.exists=no', 'generation.current.exists=no'])
+                     + ['resident.exists=yes', 'upgrade-v2.exists=no', 'upgrade-ordinal.current.exists=no'])
 UPG_PLAN = hashlib.sha256(upg_text.encode('utf-8')).hexdigest()
 files = ['tools/install-resident-linux.sh', 'tools/uninstall-resident-linux.sh'] + ['linux-pkg/' + f for f in UPG_FILES] + ['linux-res-pkg/' + f for f in RES_FILES] + ['tools/clued-ci-install-source-v2', 'tools/verify-resident-linux.sh', 'tools/derive-roles-r7.py', 'tools/verify-signed-r4.mjs', 'tools/check-host-r4.py',
          'tools/' + SIGNER, 'tools/verify-source-v2.sh'] + ['tools/' + n for n, _ in extra] + \
@@ -369,10 +379,13 @@ UPG_PLAN={UPG_PLAN}
 INSTALL_PLAN={INSTALL_PLAN}
 UPG_TOOL_SHA={UPG_TOOL_SHA}
 OLD_LINUX_RES_MANIFEST={OLD_LINUX_RES_MANIFEST}
-OLD_GENERATION={OLD_GENERATION}
+OLD_UPGRADE_ORDINAL={OLD_UPGRADE_ORDINAL}
 SUFFIX={SUFFIX}
-BACKUP_PATHS='/var/lib/clued-independent-ci/resident /opt/clued-independent-ci/resident-v1 /opt/clued-independent-ci/upgrade-v1 /etc/systemd/system/clued-ci-worker@.service /etc/systemd/system/clued-ci-wsprep@.service /etc/systemd/system/clued-ci-archive@.service'
-UPG=/opt/clued-independent-ci/upgrade-v1
+BACKUP_PATHS='/var/lib/clued-independent-ci/resident /opt/clued-independent-ci/resident-v1 /etc/systemd/system/clued-ci-worker@.service /etc/systemd/system/clued-ci-wsprep@.service /etc/systemd/system/clued-ci-archive@.service'
+UPG=/opt/clued-independent-ci/upgrade-v2
+# LEGACY transition entry (naming PR-C, task b886f783; PR-G deletes it): a node installed before the rename has its upgrade tool at upgrade-v1
+OLD_UPG_V1=/opt/clued-independent-ci/upgrade-v1
+for p in $OLD_UPG_V1 $UPG; do [ ! -e "$p" ] || BACKUP_PATHS="$BACKUP_PATHS $p"; done
 NODE=/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node
 NODE_SHA={NODE_SHA}
 PUB_SHA={PUB_SHA}
@@ -391,8 +404,8 @@ quiet_and_installed() {{
   m=$(sha256sum /etc/clued-independent-ci/formal-source-manifest-v2.json) || refuse INSTALLED_MANIFEST_UNREADABLE
   [ "${{m%% *}}" = "$OLD_MANIFEST" ] || refuse INSTALLED_MANIFEST_NOT_SOURCE34
 }}
-# r7: a plan text as it will be after the uninstall (no resident-v1, no unit file, no upgrade tool, no generation record)
-plan_after_uninstall() {{ head -n -1 "$1" | sed -e 's/^opt\\.exists=yes$/opt.exists=no/' -e 's/^\\(unit\\..*\\.exists=\\)yes$/\\1no/' -e 's/^upgrade-v1\\.exists=yes$/upgrade-v1.exists=no/' -e 's/^generation\\.current\\.exists=yes$/generation.current.exists=no/'; }}
+# r7: a plan text as it will be after the uninstall (no resident-v1, no unit file, no upgrade tool, no upgrade ordinal record)
+plan_after_uninstall() {{ head -n -1 "$1" | sed -e 's/^opt\\.exists=yes$/opt.exists=no/' -e 's/^\\(unit\\..*\\.exists=\\)yes$/\\1no/' -e 's/^upgrade-v2\\.exists=yes$/upgrade-v2.exists=no/' -e 's/^upgrade-ordinal\\.current\\.exists=yes$/upgrade-ordinal.current.exists=no/'; }}
 # r7: the same quiet checks after the Source switch: the NEW Source is the installed one
 quiet_and_installed_after_switch() {{
   u=$(systemctl list-units --all --no-legend --plain --state=active,activating,deactivating,reloading 'clued-ci-*') || refuse SYSTEMCTL_FAILED
@@ -442,21 +455,21 @@ reinstall_tail() {{
   [ "$(sha256sum /opt/clued-independent-ci/resident-v1/manifest.json | cut -d' ' -f1)" = "$LINUX_RES_MANIFEST" ] || refuse LINUX_RESIDENT_MANIFEST_NOT_THIS_PACKAGE
   # (4) the frozen upgrade tool with exactly the plan generated on Windows; found installed, it must have been this plan
   if [ -e "$UPG" ]; then
-    grep -q "\\"planSha256\\":\\"$UPG_PLAN\\"" /var/lib/clued-independent-ci/resident/upgrade-v1-install-plan.json || refuse UPGRADE_TOOL_PRESENT_NOT_THIS_PLAN_SEE_RECOVERY
+    grep -q "\\"planSha256\\":\\"$UPG_PLAN\\"" /var/lib/clued-independent-ci/resident/upgrade-v2-install-plan.json || refuse UPGRADE_TOOL_PRESENT_NOT_THIS_PLAN_SEE_RECOVERY
   else
-    bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --apply-upgrade-v1 "$STG/linux-pkg" "$UPG_PLAN" > "$T/upgrade-apply.stdout.json" || {{ cat "$T/upgrade-apply.stdout.json"; refuse UPGRADE_TOOL_INSTALL_FAILED_SEE_RECOVERY; }}
+    bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --apply-upgrade-v2 "$STG/linux-pkg" "$UPG_PLAN" > "$T/upgrade-apply.stdout.json" || {{ cat "$T/upgrade-apply.stdout.json"; refuse UPGRADE_TOOL_INSTALL_FAILED_SEE_RECOVERY; }}
     grep -q UPGRADE_TOOL_INSTALLED "$T/upgrade-apply.stdout.json" || refuse UPGRADE_TOOL_INSTALL_FAILED_SEE_RECOVERY
   fi
-  # (5) generation 1 = what is live now (adopt replays when it already recorded this package)
-  bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --adopt-generation 1 "$PKG_SHA" > "$T/upgrade-adopt.stdout.json" || {{ cat "$T/upgrade-adopt.stdout.json"; refuse GENERATION_ADOPT_FAILED_SEE_RECOVERY; }}
-  grep -q LINUX_GENERATION_ADOPTED "$T/upgrade-adopt.stdout.json" || refuse GENERATION_ADOPT_FAILED_SEE_RECOVERY
+  # (5) upgrade ordinal 1 = what is live now (adopt replays when it already recorded this package)
+  bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --adopt-upgrade-ordinal 1 "$PKG_SHA" > "$T/upgrade-adopt.stdout.json" || {{ cat "$T/upgrade-adopt.stdout.json"; refuse UPGRADE_ORDINAL_ADOPT_FAILED_SEE_RECOVERY; }}
+  grep -q LINUX_UPGRADE_ORDINAL_ADOPTED "$T/upgrade-adopt.stdout.json" || refuse UPGRADE_ORDINAL_ADOPT_FAILED_SEE_RECOVERY
   # (6) the version facts for the Windows verify (-LinuxVersionFactsFile), from the installed frozen tool, read-only
   VF="{OUT}/linux-version-facts.$(date -u +%Y%m%dT%H%M%SZ).json"
   $CLEAN $PY -I "$UPG/bin/clued-ci-upgrade-linux" version-facts > "$VF" || {{ cat "$VF"; refuse VERSION_FACTS_FAILED; }}
-  $CLEAN $PY -I -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(not (f.get("contract")=="clued.independent-ci.linux-version-facts/1" and f.get("generation")==1 and f.get("staged") is None and f.get("ciSourceManifestSha256")==sys.argv[2] and f.get("manifestSha256")==sys.argv[3] and f.get("pinsOk") is True and f.get("sourceCommit")==sys.argv[4] and f.get("upgradeToolSha256")==sys.argv[5]))' "$VF" "$NEW_MANIFEST" "$LINUX_RES_MANIFEST" "$COMMIT" "$UPG_TOOL_SHA" || refuse VERSION_FACTS_NOT_THIS_PACKAGE
+  $CLEAN $PY -I -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(not (f.get("contract")=="clued.independent-ci.linux-version-facts/2" and f.get("upgradeOrdinal")==1 and f.get("staged") is None and f.get("ciSourceManifestSha256")==sys.argv[2] and f.get("manifestSha256")==sys.argv[3] and f.get("pinsOk") is True and f.get("sourceCommit")==sys.argv[4] and f.get("upgradeToolSha256")==sys.argv[5]))' "$VF" "$NEW_MANIFEST" "$LINUX_RES_MANIFEST" "$COMMIT" "$UPG_TOOL_SHA" || refuse VERSION_FACTS_NOT_THIS_PACKAGE
   # (7) verify-resident-linux, every check fatal (the resident half and the upgrade channel were just installed)
   bash --noprofile --norc "$STG/tools/verify-resident-linux.sh" > "$T/l7-verify.stdout.json" || true
-  grep -q '"status":"{VERIFIED}"' "$T/l7-verify.stdout.json" && grep -q '"upgrade-v1-pins":true' "$T/l7-verify.stdout.json" && grep -q '"generation-current":true' "$T/l7-verify.stdout.json" || {{ cat "$T/l7-verify.stdout.json"; refuse RESIDENT_LINUX_NOT_VERIFIED_SEE_RECOVERY; }}
+  grep -q '"status":"{VERIFIED}"' "$T/l7-verify.stdout.json" && grep -q '"upgrade-v2-pins":true' "$T/l7-verify.stdout.json" && grep -q '"upgrade-ordinal-current":true' "$T/l7-verify.stdout.json" || {{ cat "$T/l7-verify.stdout.json"; refuse RESIDENT_LINUX_NOT_VERIFIED_SEE_RECOVERY; }}
   # (8) evidence for the Windows generator, and a public review copy in a new directory each run
   E="{OUT}/linux-live-manifest.$(date -u +%Y%m%dT%H%M%SZ).txt"
   {{ echo "source: reinstall-linux-B (root, Owner)"; echo "package: $PKG_SHA"; echo "capturedAt: $(date -u +%Y-%m-%dT%H:%M:%SZ)"; echo "command: /usr/bin/sha256sum /etc/clued-independent-ci/formal-source-manifest-v2.json"; echo "exit: 0"; echo "sha256: $(sha256sum /etc/clued-independent-ci/formal-source-manifest-v2.json | cut -d' ' -f1)"; }} > "$E"
@@ -464,7 +477,7 @@ reinstall_tail() {{
   install -d -m 0755 "$RO" "$RO/roles-signed" "$RO/tail"; install -m 0644 "$STG"/roles-signed/* "$RO/roles-signed/"; install -m 0644 "$T"/* "$RO/tail/"
   for f in host-B0.stdout.json host-B4.stdout.json sign.stdout.json verify-signed.stdout.json package.stdout.json l4-plan.stdout.json l5-apply.stdout.json l5-verify.stdout.json; do [ ! -e "$STG/$f" ] || install -m 0644 "$STG/$f" "$RO/"; done
   install -m 0644 "$BASE/uninstall-apply.stdout.json" "$BASE/pre-uninstall-backup.tar.sha256" "$BASE/superseded-suffix.txt" "$RO/"
-  echo "{{\\"status\\":\\"LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1\\",\\"evidence\\":\\"$E\\",\\"versionFacts\\":\\"$VF\\",\\"superseded\\":\\"$(cat "$BASE/superseded-suffix.txt")\\",\\"kept\\":\\"$KEPT\\",\\"backup\\":\\"$BASE/pre-uninstall-backup.tar\\",\\"outputs\\":\\"$RO\\"}}"
+  echo "{{\\"status\\":\\"LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1\\",\\"evidence\\":\\"$E\\",\\"versionFacts\\":\\"$VF\\",\\"superseded\\":\\"$(cat "$BASE/superseded-suffix.txt")\\",\\"kept\\":\\"$KEPT\\",\\"backup\\":\\"$BASE/pre-uninstall-backup.tar\\",\\"outputs\\":\\"$RO\\"}}"
 }}
 # B-2: the staged bare repo may hold exactly refs/heads/main at the accepted commit: no replace refs, alternates, grafts, shallow or links
 src_git_clean() {{
@@ -495,12 +508,14 @@ for p in {' '.join(V1_LEFTOVERS)}; do
   [ ! -e "$p" ] && [ ! -L "$p" ] || refuse "V1_LEFTOVER_NOT_MOVED:$p"
   V1MOVED="$V1MOVED${{V1MOVED:+,}}\\"$p\\""
 done
-# The installed Linux half (from the node's version facts): its resident (OLD_LINUX_RES_MANIFEST), the frozen upgrade tool and its generation are EXPECTED;
-# the installed tool's read-only version-facts must say exactly that (generation 1 of the old Source and resident, nothing staged)
+# The installed Linux half (from the node's version facts): its resident (OLD_LINUX_RES_MANIFEST), the frozen upgrade tool and its upgrade ordinal are EXPECTED;
+# the installed tool's read-only version-facts must say exactly that (upgrade ordinal 1 of the old Source and resident, nothing staged)
 [ "$(sha256sum /opt/clued-independent-ci/resident-v1/manifest.json | cut -d' ' -f1)" = "$OLD_LINUX_RES_MANIFEST" ] || refuse LINUX_RESIDENT_MANIFEST_NOT_THE_INSTALLED_R5C2
-[ -e "$UPG/bin/clued-ci-upgrade-linux" ] && [ -e /var/lib/clued-independent-ci/resident/upgrade/current.json ] || refuse UPGRADE_CHANNEL_NOT_THE_R5C2_ONE
-OLDF=$($CLEAN $PY -I "$UPG/bin/clued-ci-upgrade-linux" version-facts) || refuse OLD_VERSION_FACTS_FAILED
-printf '%s\\n' "$OLDF" | $CLEAN $PY -I -c 'import json,sys; f=json.load(sys.stdin); sys.exit(not (f.get("generation")==int(sys.argv[4]) and f.get("staged") is None and f.get("ciSourceManifestSha256")==sys.argv[1] and f.get("sourceCommit")==sys.argv[2] and f.get("manifestSha256")==sys.argv[3] and f.get("pinsOk") is True))' "$OLD_MANIFEST" "$OLD_COMMIT" "$OLD_LINUX_RES_MANIFEST" "$OLD_GENERATION" || {{ printf '%s\\n' "$OLDF"; refuse OLD_VERSION_FACTS_NOT_THE_INSTALLED_GENERATION; }}
+# the installed tool: upgrade-v1 on a node installed before the rename (LEGACY transition entry), upgrade-v2 on one that is not
+OLD_TOOL_DIR=$OLD_UPG_V1; [ -e "$OLD_TOOL_DIR/bin/clued-ci-upgrade-linux" ] || OLD_TOOL_DIR=$UPG
+[ -e "$OLD_TOOL_DIR/bin/clued-ci-upgrade-linux" ] && [ -e /var/lib/clued-independent-ci/resident/upgrade/current.json ] || refuse UPGRADE_CHANNEL_NOT_THE_R5C2_ONE
+OLDF=$($CLEAN $PY -I "$OLD_TOOL_DIR/bin/clued-ci-upgrade-linux" version-facts) || refuse OLD_VERSION_FACTS_FAILED
+printf '%s\\n' "$OLDF" | $CLEAN $PY -I -c 'import json,sys; f=json.load(sys.stdin); sys.exit(not (f.get("upgradeOrdinal", f.get("generation"))==int(sys.argv[4]) and f.get("staged") is None and f.get("ciSourceManifestSha256")==sys.argv[1] and f.get("sourceCommit")==sys.argv[2] and f.get("manifestSha256")==sys.argv[3] and f.get("pinsOk") is True))' "$OLD_MANIFEST" "$OLD_COMMIT" "$OLD_LINUX_RES_MANIFEST" "$OLD_UPGRADE_ORDINAL" || {{ printf '%s\\n' "$OLDF"; refuse OLD_VERSION_FACTS_NOT_THE_INSTALLED_UPGRADE_ORDINAL; }}
 # r7: the resident install refuses a non-empty runs directory and needs docker.service active (continue-after-boot): fail here, before B
 [ -z "$(ls -A /var/lib/clued-independent-ci/runs 2>/dev/null)" ] || refuse RUNS_NOT_EMPTY
 docker_ready
@@ -512,7 +527,7 @@ AVAIL=$(df --output=avail -B1 /root | tail -1 | tr -d ' ') || refuse ROOT_FREE_S
 SECRET=$(find $BACKUP_PATHS \\( -name '*.pem' -o -name '*.key' -o -name '*.token' -o -name '*secret*' \\) -print -quit) || refuse BACKUP_SCAN_FAILED
 [ -z "$SECRET" ] || refuse "BACKUP_WOULD_HOLD_A_SECRET:$SECRET"
 [ ! -e "$BASE" ] || refuse STAGING_EXISTS_PRESERVE
-install -d -o root -g root -m 0700 "$BASE" "$STG" "$STG/tools" "$STG/record" "$STG/linux-pkg" "$STG/linux-pkg/upgrade-v1" "$STG/linux-pkg/upgrade-v1/bin" "$STG/linux-res-pkg" "$STG/linux-res-pkg/bin" "$STG/linux-res-pkg/systemd"
+install -d -o root -g root -m 0700 "$BASE" "$STG" "$STG/tools" "$STG/record" "$STG/linux-pkg" "$STG/linux-pkg/upgrade-v2" "$STG/linux-pkg/upgrade-v2/bin" "$STG/linux-res-pkg" "$STG/linux-res-pkg/bin" "$STG/linux-res-pkg/systemd"
 {bundle_stage}
 for f in {' '.join(UPG_FILES)}; do install -o root -g root -m 0400 "$W/linux-pkg/$f" "$STG/linux-pkg/$f"; done   # r5c
 for f in {' '.join(RES_FILES)}; do install -o root -g root -m 0400 "$W/linux-res-pkg/$f" "$STG/linux-res-pkg/$f"; done   # r7
@@ -558,16 +573,18 @@ print(json.dumps({{"residentPinsNotTheNewSource":bad}})); sys.exit(1 if bad else
 {A_SHAPE}# r7: three read-only plans, pinned below. (1) the uninstall, live: phase B recomputes it and applies only the same sha.
 bash --noprofile --norc "$STG/tools/uninstall-resident-linux.sh" --plan > "$STG/uninstall-plan.A.stdout.txt" || {{ cat "$STG/uninstall-plan.A.stdout.txt"; refuse UNINSTALL_PLAN_REFUSED; }}
 grep -q '"status":"DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN"' "$STG/uninstall-plan.A.stdout.txt" || refuse UNINSTALL_PLAN_REFUSED
-for l in active= opt=yes upgrade-v1=yes staging=; do grep -qx "$l" "$STG/uninstall-plan.A.stdout.txt" || {{ cat "$STG/uninstall-plan.A.stdout.txt"; refuse "UNINSTALL_PLAN_NOT_THE_EXPECTED_HOST:$l"; }}; done
+for l in active= opt=yes staging=; do grep -qx "$l" "$STG/uninstall-plan.A.stdout.txt" || {{ cat "$STG/uninstall-plan.A.stdout.txt"; refuse "UNINSTALL_PLAN_NOT_THE_EXPECTED_HOST:$l"; }}; done
+# the installed upgrade tool is at upgrade-v2 (new layout) or upgrade-v1 (LEGACY transition entry: a node installed before the rename)
+grep -qx "upgrade-v2=yes" "$STG/uninstall-plan.A.stdout.txt" || grep -qx "upgrade-v1=yes" "$STG/uninstall-plan.A.stdout.txt" || {{ cat "$STG/uninstall-plan.A.stdout.txt"; refuse "UNINSTALL_PLAN_NOT_THE_EXPECTED_HOST:upgrade-tool"; }}
 printf '%s\\n' "$OLDF" > "$STG/old-version-facts.json"
 $CLEAN $PY -I "$STG/tools/check-reinstall-history.py" capture "$STG/uninstall-plan.A.stdout.txt" "$STG/old-version-facts.json" "$STG/upgrade-history.A.json" || refuse UPGRADE_HISTORY_NOT_SETTLED
 # (2) the resident install and (3) the upgrade-tool install, computed live on the staged copies with the lines that the uninstall
 # changes set as they will be then: they must be the plans generated on Windows (phase B applies exactly them)
 bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --plan "$STG/linux-res-pkg" > "$STG/install-plan.A.stdout.txt" || {{ cat "$STG/install-plan.A.stdout.txt"; refuse INSTALL_PLAN_REFUSED; }}
 [ "$(printf '%s' "$(plan_after_uninstall "$STG/install-plan.A.stdout.txt")" | sha256sum | cut -d' ' -f1)" = "$INSTALL_PLAN" ] || {{ cat "$STG/install-plan.A.stdout.txt"; refuse INSTALL_PLAN_NOT_AS_GENERATED; }}
-bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --plan-upgrade-v1 "$STG/linux-pkg" > "$STG/upgrade-plan.stdout.txt" || {{ cat "$STG/upgrade-plan.stdout.txt"; refuse UPGRADE_PLAN_REFUSED; }}
+bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --plan-upgrade-v2 "$STG/linux-pkg" > "$STG/upgrade-plan.stdout.txt" || {{ cat "$STG/upgrade-plan.stdout.txt"; refuse UPGRADE_PLAN_REFUSED; }}
 [ "$(printf '%s' "$(plan_after_uninstall "$STG/upgrade-plan.stdout.txt")" | sha256sum | cut -d' ' -f1)" = "$UPG_PLAN" ] || {{ cat "$STG/upgrade-plan.stdout.txt"; refuse UPGRADE_PLAN_NOT_AS_GENERATED; }}
-(cd "$STG" && sha256sum roles-in/* tools/* record/* linux-pkg/upgrade-v1/manifest.json linux-pkg/upgrade-v1/bin/*{phase_a_bundle} linux-res-pkg/manifest.json linux-res-pkg/bin/* linux-res-pkg/systemd/* upgrade-plan.stdout.txt install-plan.A.stdout.txt uninstall-plan.A.stdout.txt resident-pins.A.stdout.json old-version-facts.json upgrade-history.A.json src-head.txt > "$STG/phaseA.sha256")
+(cd "$STG" && sha256sum roles-in/* tools/* record/* linux-pkg/upgrade-v2/manifest.json linux-pkg/upgrade-v2/bin/*{phase_a_bundle} linux-res-pkg/manifest.json linux-res-pkg/bin/* linux-res-pkg/systemd/* upgrade-plan.stdout.txt install-plan.A.stdout.txt uninstall-plan.A.stdout.txt resident-pins.A.stdout.json old-version-facts.json upgrade-history.A.json src-head.txt > "$STG/phaseA.sha256")
 # review copy (public data only), written after staging (review minor 4)
 RV="{OUT}/review-A-{SUFFIX}"
 [ ! -e "$RV" ] || refuse REVIEW_COPY_EXISTS
@@ -578,7 +595,7 @@ echo "{{\\"status\\":\\"PHASE_A_DONE_NOTHING_SIGNED_NOTHING_INSTALLED\\",\\"phas
 """
 MODS = ['worker/qualification-v2.mjs', 'src/worker-v2.mjs', 'src/job-v2.mjs', 'src/proof.mjs', 'src/queue.mjs']
 B = "#!/bin/bash\n" + f"""# r7 Linux phase B (root; after the Source switch: backup, uninstall and reinstall of the Linux resident half, the upgrade tool,
-# generation 1, the version facts and verify, each step fatal, nothing rolled back (reinstall-linux-B-resume.sh continues after a failure); STEP B1 READS THE PRIVATE KEY /etc/clued-independent-ci/verify-result-key.pem through the
+# upgrade ordinal 1, the version facts and verify, each step fatal, nothing rolled back (reinstall-linux-B-resume.sh continues after a failure); STEP B1 READS THE PRIVATE KEY /etc/clued-independent-ci/verify-result-key.pem through the
 # reviewed {SIGNER}; nothing prints it). = run-linux-p2.py from the signing on, Source values changed.
 {HOW[1]}
 """ + COMMON + f"""{WANT_A_GATE}# B0: everything phase A staged is still as reviewed (minor 3): the manifest, every listed byte, the bare repo, the sign tool
@@ -602,7 +619,7 @@ UPN=$(grep -o '"planSha256":"[0-9a-f]\\{{64\\}}"' "$B0T/uninstall-plan.stdout.tx
 [ "$UPN" = "$UPA" ] || {{ cat "$B0T/uninstall-plan.stdout.txt"; refuse UNINSTALL_PLAN_CHANGED_SINCE_PHASE_A; }}
 bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --plan "$STG/linux-res-pkg" > "$B0T/install-plan.stdout.txt" || {{ cat "$B0T/install-plan.stdout.txt"; refuse INSTALL_PLAN_REFUSED; }}
 [ "$(printf '%s' "$(plan_after_uninstall "$B0T/install-plan.stdout.txt")" | sha256sum | cut -d' ' -f1)" = "$INSTALL_PLAN" ] || {{ cat "$B0T/install-plan.stdout.txt"; refuse INSTALL_PLAN_NOT_AS_GENERATED; }}
-bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --plan-upgrade-v1 "$STG/linux-pkg" > "$B0T/upgrade-plan.stdout.txt" || {{ cat "$B0T/upgrade-plan.stdout.txt"; refuse UPGRADE_PLAN_REFUSED; }}
+bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --plan-upgrade-v2 "$STG/linux-pkg" > "$B0T/upgrade-plan.stdout.txt" || {{ cat "$B0T/upgrade-plan.stdout.txt"; refuse UPGRADE_PLAN_REFUSED; }}
 [ "$(printf '%s' "$(plan_after_uninstall "$B0T/upgrade-plan.stdout.txt")" | sha256sum | cut -d' ' -f1)" = "$UPG_PLAN" ] || {{ cat "$B0T/upgrade-plan.stdout.txt"; refuse UPGRADE_PLAN_NOT_AS_GENERATED; }}
 quiet_and_installed
 $CLEAN $PY -I "$STG/tools/check-host-r4.py" "$STG/roles-in" "$NODE_SHA" "$PUB_SHA" > "$STG/host-B0.stdout.json" || {{ cat "$STG/host-B0.stdout.json"; refuse HOST_PINS_CHANGED; }}
@@ -640,7 +657,7 @@ grep -q INSTALLED_READINESS_CONFIRMED_NOT_EXECUTED "$STG/l5-apply.stdout.json" |
 bash --noprofile --norc "$STG/tools/verify-source-v2.sh" "$STG/roles-signed" > "$STG/l5-verify.stdout.json" || true
 cat "$STG/l5-verify.stdout.json"
 grep -q LINUX_SOURCE_V2_VERIFIED "$STG/l5-verify.stdout.json" || refuse SOURCE_V2_VERIFY_FAILED_AFTER_APPLY_SEE_RECOVERY
-# r7 B7b-B8: backup, uninstall and reinstall of the Linux resident half, the upgrade tool, generation 1, the version facts, verify and
+# r7 B7b-B8: backup, uninstall and reinstall of the Linux resident half, the upgrade tool, upgrade ordinal 1, the version facts, verify and
 # the evidence (reinstall_tail above). After a failure from here on, reinstall-linux-B-resume.sh runs the same again.
 reinstall_tail
 """

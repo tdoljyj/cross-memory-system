@@ -181,8 +181,8 @@ const fingerprint = p => JSON.stringify({ ...p, snapshot_age_seconds: null, flee
 // 用安装身份和交付证据读取的状态字段识别代次。状态只刷新写入时间时，保留同代在途读取。
 function deliveryIdentity(status) {
   const v = status?.versions;
-  return JSON.stringify([v?.localInstallGeneration, v?.windows?.ciSourceManifestSha256,
-    v?.linux?.localInstallGeneration, v?.linux?.ciSourceManifestSha256, v?.linux?.observedAt, v?.installedPackage,
+  return JSON.stringify([v?.upgradeOrdinal, v?.windows?.ciSourceManifestSha256,
+    v?.linux?.upgradeOrdinal, v?.linux?.ciSourceManifestSha256, v?.linux?.observedAt, v?.installedPackage,
     v?.consistent, v?.selfcheck, status?.executor?.state, status?.current, status?.pending?.length, status?.halt,
     status?.paused, status?.recent, status?.train?.last]);
 }
@@ -424,7 +424,7 @@ export class CompanionHeartbeat {
       const serviceRunning = scmSample && at - scmSample.started <= SNAPSHOT_FRESH_MS ? scmSample.value : null;
       // 同时核对本机读取时间和两端观察时间。
       const delivery = deliverySample && at - deliverySample.started <= NODE_HEARTBEAT_EVERY_MS &&
-        deliverySample.value?.installGeneration === status?.versions?.localInstallGeneration ? deliverySample.value : null;
+        deliverySample.value?.installGeneration === status?.versions?.upgradeOrdinal ? deliverySample.value : null;
       const facts = factsSample && at - factsSample.started <= NODE_HEARTBEAT_EVERY_MS ? factsSample.value : null;
       const payload = heartbeatPayload({ nodeName: this.nodeName, scope: this.scope, status, minimumAge,
         now, protocolVersion: this.protocolVersion, serviceRunning, delivery, facts,

@@ -197,7 +197,7 @@ test('selfcheck: a node without the upgrade mailbox, a failing helper or a bad f
 
 test('selfcheck: status /8 carries it through the board and the reader; a status without it (an older executor) reads as null', async () => {
   const board = new StatusBoard({ clock: () => T0 });
-  const view = { generation: 2, windows: { packageManifestSha256: 'c'.repeat(64), residentManifestSha256: 'a'.repeat(64), ciSourceManifestSha256: 'b'.repeat(64), policySha256: null },
+  const view = { upgradeOrdinal: 2, windows: { packageManifestSha256: 'c'.repeat(64), residentManifestSha256: 'a'.repeat(64), ciSourceManifestSha256: 'b'.repeat(64), policySha256: null },
     linux: null, consistent: null, upgrade: null,
     selfcheck: { observedAt: new Date(T0).toISOString(), result: 'FAIL', viewOk: false, viewCode: 'WORKER_VIEW_CHECK_FAILED', failures: ['EARLIER_ARCHIVES_VISIBLE', 'not a code'], containers: 0, containerCode: null } };
   board.setVersions(view);

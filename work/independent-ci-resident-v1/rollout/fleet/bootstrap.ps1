@@ -320,14 +320,14 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0, [int]$listLimit
     $launch = Get-Key $value 'launch'
     if ($launch -is [Collections.IDictionary]) {
       # Only these public pins and the fixed installed paths can bypass the
-      # free-text redactor (the entry path contains a 64-hex generation).
-      $generation = Get-Key $launch 'generation'
+      # free-text redactor (the entry path contains a 64-hex resident sha).
+      $upgradeOrdinal = Get-Key $launch 'upgradeOrdinal'
       $configSha = Get-Key $launch 'configSha256'
       $entry = Get-Key $launch 'entry'
       $nodeExe = Get-Key $launch 'nodeExe'
       $fixed = 'C:\ProgramData\CluedIndependentCI\resident'
       $kept['launch'] = [ordered]@{
-        generation = $(if (($generation -is [int] -or $generation -is [long]) -and $generation -gt 0) { $generation })
+        upgradeOrdinal = $(if (($upgradeOrdinal -is [int] -or $upgradeOrdinal -is [long]) -and $upgradeOrdinal -gt 0) { $upgradeOrdinal })
         configSha256 = $(if ($configSha -is [string] -and $configSha -cmatch '^[0-9a-f]{64}\z') { $configSha })
         entry = $(if ($entry -is [string] -and $entry -imatch ('\A' + [regex]::Escape($fixed) + '\\resident\\[0-9a-f]{64}\\src\\companion-main\.mjs\z')) { $entry })
         nodeExe = $(if ($nodeExe -is [string] -and $nodeExe -ieq ($fixed + '\runtime\node.exe')) { $nodeExe })
@@ -381,7 +381,7 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0, [int]$listLimit
     }
     if ((Get-Key $value 'code') -ceq 'FLEET_DEBUG_COMPANION_RESUME_REPLACED') {
       $detail = Get-Key $value 'detail'
-      $kept['detail'] = [ordered]@{classification='Replaced';generation=(Get-Key $detail 'generation')}
+      $kept['detail'] = [ordered]@{classification='Replaced';upgradeOrdinal=(Get-Key $detail 'upgradeOrdinal')}
       foreach ($key in @('previousReceiptSha256','installReceiptSha256','currentSha256','replacementOperationId','grantId')) {
         $pin = Get-Key $detail $key
         if ($pin -is [string] -and $pin -cmatch '^(?:[a-f0-9]{64}|[a-f0-9-]{36})$') { $kept.detail[$key] = $pin }
@@ -668,8 +668,8 @@ function Get-FleetReinstallEntryEvidence {
     try { $digest = [BitConverter]::ToString($sha.ComputeHash($raw)).Replace('-', '').ToLowerInvariant() }
     finally { $sha.Dispose() }
     $receipt = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([Text.Encoding]::UTF8.GetString($raw))
-    if ($current.contract -cne 'clued.independent-ci.resident-generation/1' -or
-        $receipt.contract -cnotmatch '^clued\.independent-ci\.resident-install-receipt/[1-6]$' -or
+    if ($current.contract -cnotin @('clued.independent-ci.resident-upgrade-ordinal/1', 'clued.independent-ci.resident-generation/1') -or
+        $receipt.contract -cnotmatch '^clued\.independent-ci\.resident-install-receipt/[1-7]$' -or
         $current.installReceiptSha256 -cne $digest) {
       throw 'FLEET_REINSTALL_INSTALL_EVIDENCE_REFUSED'
     }
@@ -706,6 +706,16 @@ function Get-FleetEntryFunctions([string]$path) {
   }
   [scriptblock]::Create(($parts -join [Environment]::NewLine))
 }
+# LEGACY (delete when both nodes are reinstalled): a node installed before the upgrade-ordinal rename writes current.json 'generation'
+# and pending.json 'installGeneration'; this code reinstalls it, so it reads the old key when the new one is absent and refuses both
+# present and different (FLEET_INSTALL_STATE_ORDINAL_CONFLICT).
+function Get-FleetInstalledUpgradeOrdinal($record, [string]$legacyName) {
+  $new = $record.PSObject.Properties['upgradeOrdinal']; $old = $record.PSObject.Properties[$legacyName]
+  if ($new -and $old -and $new.Value -ne $old.Value) { throw 'FLEET_INSTALL_STATE_ORDINAL_CONFLICT' }
+  if ($new) { return $new.Value }
+  if ($old) { return $old.Value }
+  $null
+}
 # 7ff9b7b6: this bootstrap's one check of its Broker delivery (the installed entry is older code). Every mismatch is named at once
 # (Data['problems']); expiry alone is FLEET_REINSTALL_DELIVERY_EXPIRED (retried). After the spent record (-AfterSpent, the UAC
 # answered) expiry is no reason: the protected stage checks the server itself.
@@ -721,7 +731,7 @@ function Get-FleetDeliverySubject([string]$operatorSid, [string]$operationId, [s
   foreach ($t in @(@('contract', { $p.contract -ceq 'clued.independent-ci.fleet-reinstall/1' }), @('operatorSid', { $p.operatorSid -ceq $operatorSid }),
       @('operationId', { $p.operationId -cmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and (-not $operationId -or $p.operationId -ceq $operationId) }),
       @('requestSha256', { $p.requestSha256 -cmatch '^[0-9a-f]{64}$' }), @('version', { $f.version -cmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' }),
-      @('installGeneration', { $c.generation -eq $p.installGeneration }), @('installReceiptSha256', { $c.installReceiptSha256 -ceq $p.installReceiptSha256 }),
+      @('upgradeOrdinal', { (Get-FleetInstalledUpgradeOrdinal $c 'generation') -eq (Get-FleetInstalledUpgradeOrdinal $p 'installGeneration') }), @('installReceiptSha256', { $c.installReceiptSha256 -ceq $p.installReceiptSha256 }),
       @('from', { -not $has.ContainsKey('from') -or $from -ceq $d }),
       @('bootstrap', { -not $has.ContainsKey('bootstrap') -or $bootstrap -ceq (Join-Path $d ('fleet-node-' + $f.version + '.bootstrap.ps1')) }),
       @('bootstrapSha256', { -not $has.ContainsKey('bootstrap') -or (Sha256File $bootstrap) -ceq $p.bootstrapSha256 }),
@@ -2093,7 +2103,7 @@ function Get-FleetHistoricalLauncherPlan($evidence, [string]$prepare, $checks) {
 
 function Assert-FleetUpgradeQuiescent([string]$root, $checks) {
   $status = Get-Key (Read-FleetRecoveryEvidence (Join-Path $root 'upgrade\status.json') -Optional) 'value'
-  if ((Get-Key $status 'contract') -cne 'clued.independent-ci.resident-upgrade-status/1' -or
+  if ((Get-Key $status 'contract') -cne 'clued.independent-ci.resident-upgrade-status/2' -or
       -not $status.ContainsKey('op') -or $null -ne $status.op) {
     Assert-FleetDebugResumeCheck $false 'UPGRADE_STATUS' 'upgrade.status.op' 'active or unknown' 'idle' -Replacement -Checks $checks
   }
@@ -2164,13 +2174,13 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   if (-not $launch) { return }
   $root = Join-Path $FleetResources.ciRoot 'resident'
   $pointerFile = Join-Path $root 'upgrade\current.json'
-  $laterGeneration = $false
+  $laterUpgradeOrdinal = $false
   if (-not $canResume) {
     # A retargeted cleanup cursor can still carry an old launch. An intervening
     # formal replacement must be classified before any debug cleanup continues.
     $current = Get-Key (Read-FleetRecoveryEvidence $pointerFile -Optional) 'value'
-    $laterGeneration = (Get-Key $current 'generation') -gt 1
-    if (-not $laterGeneration) { return }
+    $laterUpgradeOrdinal = (Get-Key $current 'upgradeOrdinal') -gt 1
+    if (-not $laterUpgradeOrdinal) { return }
   }
   $archive = Get-Key $launch 'archiveSha256'
   $acceptance = Get-Key $launch 'acceptanceSha256'
@@ -2186,7 +2196,7 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   }
   $logContract = Get-Key $terminal 'contract'
   $logStatus = Get-Key $terminal 'status'
-  # No paused launch to resume. With a later generation over it the launch is only more stale: the resume is given up
+  # No paused launch to resume. With a later upgrade ordinal over it the launch is only more stale: the resume is given up
   # and the retargeted cursor reinstalls as a whole (PLAN-cicd-endstate-s6-s8-20261130 section 11, table row 9).
   if ($archive -cnotmatch $sha256 -or $acceptance -cnotmatch $sha256 -or $logContract -cne $contract -or $logStatus -cne $paused) { return }
   $switchStatus = Get-Key (Get-Key $terminal 'companionHeadless') 'status'
@@ -2233,12 +2243,12 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   Assert-FleetLocalPath $pointerFile
   $actual = if ([IO.File]::Exists($liveFile)) { Sha256File $liveFile }
   $current = Read-FleetConnectionJson $pointerFile
-  if ($laterGeneration -and -not ((Get-Key $current 'generation') -gt 1)) {
+  if ($laterUpgradeOrdinal -and -not ((Get-Key $current 'upgradeOrdinal') -gt 1)) {
     # The upgrade count moved again since it was read: stale, not tampered. Only the checks above refuse; the resume is given up.
     Stop-FleetDebugResumeChecks $checks
     return
   }
-  if ($actual -and $actual -cne $receiptSha -and (Get-Key $current 'generation') -ne 1) {
+  if ($actual -and $actual -cne $receiptSha -and (Get-Key $current 'upgradeOrdinal') -ne 1) {
     foreach ($path in @($root, (Split-Path -Parent $liveFile), (Split-Path -Parent $pointerFile))) {
       Assert-FleetDeliveryTrust $path
     }
@@ -2257,13 +2267,13 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   Assert-FleetDebugResumeCheck ($actual -and $actual -ceq $receiptSha) 'LIVE_RECEIPT_SHA256' 'install-receipt.json.sha256' $actual $receiptSha -Checks $checks
   $running = @(Get-FleetServices | Where-Object { $_.Name -iin $FleetResources.services -and $_.State -ieq 'Running' -and $_.ProcessId -gt 0 })
   Assert-FleetDebugResumeCheck ($running.Count -eq $FleetResources.services.Count) 'RUNNING_SERVICES' 'services.runningCount' $running.Count $FleetResources.services.Count -Checks $checks
-  $generation = Get-Key $current 'generation'
+  $upgradeOrdinal = Get-Key $current 'upgradeOrdinal'
   $currentPackage = Get-Key $current 'packageManifestSha256'
   $currentSourceSha256 = Get-Key $current 'ciSourceManifestSha256'
   $currentReceipt = Get-Key $current 'installReceiptSha256'
-  # Upgraded in place since this launch (another upgrade count): the pointer is another generation's and the resume is
+  # Upgraded in place since this launch (another upgrade count): the pointer is another upgrade ordinal's and the resume is
   # stale, given up below once the tamper checks pass. It is no refusal of its own.
-  $upgraded = $generation -ne 1
+  $upgraded = $upgradeOrdinal -ne 1
   if (-not $upgraded) {
     Assert-FleetDebugResumeCheck ($packageSha -ceq $currentPackage) 'CURRENT_PACKAGE_SHA256' 'current.packageManifestSha256' $currentPackage $packageSha -Checks $checks
     Assert-FleetDebugResumeCheck ($planSourceSha256 -ceq $currentSourceSha256) 'CURRENT_SOURCE_SHA256' 'current.ciSourceManifestSha256' $currentSourceSha256 $planSourceSha256 -Checks $checks
@@ -2283,7 +2293,7 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   Stop-FleetDebugResumeChecks $checks
   if ($upgraded) { return }
   # A retry can supply a new switch helper, but it cannot qualify new runtime
-  # code by launching the old generation. Use the normal reinstall gate then.
+  # code by launching the old upgrade ordinal. Use the normal reinstall gate then.
   if ($archive -cne $context.archiveSha256) {
     if (-not (Test-FleetDebugResidentCodeMatch $root $residentTree)) { return }
     $priorTree = Join-Path $prepare ('tree-' + $head.Substring(0,8) + '\work\independent-ci-resident-v1')
@@ -2295,7 +2305,7 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
     }
   }
   if ($switchStatus -ceq 'COMPANION_HEADLESS_QUALIFIED' -and
-      -not (Test-FleetInstalledLinuxGeneration $root $current $head $planSourceSha256)) { return }
+      -not (Test-FleetInstalledLinuxUpgradeOrdinal $root $current $head $planSourceSha256)) { return }
   @{ archiveSha256=$archive; acceptanceSha256=$acceptance; sourceSha256=$planSourceSha256; commit=$head
     terminal=$terminal; prepare=$prepare; root=$root; target=$target }
 }
@@ -2403,7 +2413,7 @@ function Assert-FleetStaleReinstallBinding($approval, $context) {
       $context.acceptanceSha256 -cne $approval.targetFingerprint.acceptance_sha256) { throw 'FLEET_STALE_REINSTALL_SUBJECT_CHANGED' }
 }
 
-# The journal as it lies, whatever lane, mode, package or generation wrote it: only that it is this machine's and this
+# The journal as it lies, whatever lane, mode, package or upgrade ordinal wrote it: only that it is this machine's and this
 # operator's. A reinstall that takes it over keeps its operation (the connection carried under it) and nothing else.
 function Read-FleetStaleReinstallJournal([string]$file, $context) {
   $record = Read-FleetRecoveryEvidence $file 4096 -Optional
@@ -2511,7 +2521,7 @@ function Test-FleetStaleReinstallRetrySource([string]$root, $context) {
 }
 
 function Assert-FleetStaleReinstallUpgraderStopped {
-  # No upgrader service at all (an older generation, or one half removed) is stopped.
+  # No upgrader service at all (an older upgrade ordinal, or one half removed) is stopped.
   $upgrader = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIUpgrader' })
   if ($upgrader.Count -gt 1 -or ($upgrader.Count -eq 1 -and ($upgrader[0].State -cne 'Stopped' -or $upgrader[0].ProcessId -ne 0))) {
     throw 'FLEET_STALE_REINSTALL_UPGRADER_BUSY'
@@ -2545,9 +2555,9 @@ function Assert-FleetStaleReinstallResidentStopped {
 }
 
 # The stale reinstall host step's fence around the old resident and the upgrader, entered after the entry check. What
-# is installed, of whatever generation, is not read: the old resident is stopped through the SCM, never asked, and a
+# is installed, of whatever upgrade ordinal, is not read: the old resident is stopped through the SCM, never asked, and a
 # batch it held is not waited for (its lease runs out and another node takes the work). Services that are not there
-# (an older generation, a half-removed node) are stopped already.
+# (an older upgrade ordinal, a half-removed node) are stopped already.
 function Enter-FleetStaleReinstallFence([string]$residentRoot, $approval, $context, $recoveryFence) {
   $target = Get-FleetStaleReinstallProbe $context.nodeConnection $approval $approval.previousOperationId
   if (-not $target.has_other_healthy -and -not $approval.zeroNodeConsent) { throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' }
@@ -2630,7 +2640,7 @@ function Read-FleetStaleReinstallCompletion([string]$path, $context, $record) {
 
 function Invoke-FleetDebugCompanionSwitch([string]$helper, $candidate, [string]$operatorSid, [string]$registrarSha256, [string]$archiveSha256) {
   # Use the verified retry round's helper and registrar source together.
-  # The installed generation, services and their receipt remain in place.
+  # The installed upgrade ordinal, services and their receipt remain in place.
   . $helper
   $root = $candidate.root
   $acceptanceFile = Join-Path $root 'record\acceptance.json'
@@ -2696,14 +2706,14 @@ function Test-FleetInstalledReceipt([string]$receiptSha, [switch]$ExplainDebugRe
   $true
 }
 
-function Test-FleetInstalledLinuxGeneration([string]$root, $current, [string]$commit, [string]$sourceSha, [int]$Generation = 1) {
+function Test-FleetInstalledLinuxUpgradeOrdinal([string]$root, $current, [string]$commit, [string]$sourceSha, [int]$UpgradeOrdinal = 1) {
   $facts = Read-FleetConnectionJson (Join-Path $root 'upgrade\mailbox\responses\version-facts.json')
   $linux = Get-Key $current 'linux'
   $manifest = Get-Key $linux 'manifestSha256'
   $match = Get-Key $facts 'liveMatchesCurrent'
   $pins = Get-Key $facts 'pinsOk'
-  return ((Get-Key $facts 'contract') -ceq 'clued.independent-ci.linux-version-facts/1' -and
-    (Get-Key $facts 'generation') -eq $Generation -and (Get-Key $linux 'generation') -eq $Generation -and
+  return ((Get-Key $facts 'contract') -ceq 'clued.independent-ci.linux-version-facts/2' -and
+    (Get-Key $facts 'upgradeOrdinal') -eq $UpgradeOrdinal -and (Get-Key $linux 'upgradeOrdinal') -eq $UpgradeOrdinal -and
     $match -is [bool] -and $match -and $pins -is [bool] -and $pins -and $facts.ContainsKey('staged') -and $null -eq $facts.staged -and
     (Get-Key $facts 'sourceCommit') -ceq $commit -and (Get-Key $facts 'ciSourceManifestSha256') -ceq $sourceSha -and
     (Get-Key $linux 'ciSourceManifestSha256') -ceq $sourceSha -and $manifest -cmatch '^[0-9a-f]{64}$' -and
@@ -2725,9 +2735,9 @@ function Get-FleetNewInstall($context, [string]$resultFile) {
       (Get-Key $package 'commit') -cne $context.commit -or (Get-Key $package 'version') -cne $context.version) { return }
   $root = Join-Path $FleetResources.ciRoot 'resident'
   $current = Read-FleetConnectionJson (Join-Path $root 'upgrade\current.json')
-  if ((Get-Key $current 'generation') -ne 1 -or (Get-Key $current 'ciSourceManifestSha256') -cne $context.sourceSha256 -or
+  if ((Get-Key $current 'upgradeOrdinal') -ne 1 -or (Get-Key $current 'ciSourceManifestSha256') -cne $context.sourceSha256 -or
       (Get-Key $current 'installReceiptSha256') -cne $receiptSha -or
-      -not (Test-FleetInstalledLinuxGeneration $root $current $context.commit $context.sourceSha256) -or
+      -not (Test-FleetInstalledLinuxUpgradeOrdinal $root $current $context.commit $context.sourceSha256) -or
       -not (Test-FleetInstalledReceipt $receiptSha)) { return }
   $proof = @{
     sourceSha256 = $context.sourceSha256; receiptSha256 = $receiptSha
@@ -3105,7 +3115,7 @@ function Invoke-Stage {
       if ($null -ne (Get-FleetPathItem $journalRoot)) {
         Assert-FleetJournalRoot $journalRoot
         # The stale lane resumes only a journal its own approval wrote; any other journal, of whatever lane, mode,
-        # package or generation, is the predecessor its reinstall takes over below.
+        # package or upgrade ordinal, is the predecessor its reinstall takes over below.
         if ($recoveryRecord) {
           $staleJournal = Read-FleetStaleReinstallJournal $progressFile $context
           $progress = if (Test-FleetStaleReinstallBound $staleJournal $recoveryRecord) { Read-FleetProgress $progressFile $context } else { $null }

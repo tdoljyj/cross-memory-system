@@ -229,7 +229,7 @@ def snapshot(root):
 
 @unittest.skipIf(GIT is None, 'git not available')
 class World(unittest.TestCase):
-    """A template '/' with generation 1 live (Source A), built once; every test works on its own copy."""
+    """A template '/' with upgrade ordinal 1 live (Source A), built once; every test works on its own copy."""
 
     @classmethod
     def setUpClass(cls):
@@ -250,7 +250,7 @@ class World(unittest.TestCase):
         root = os.path.join(cls.tmpl, 'root')
         P = tool.paths(root)
         cls.pub_sha = sha(b'test public key')
-        # live generation 1
+        # live upgrade ordinal 1
         src = P['source']
         git('clone', '-q', '--no-checkout', repo, src)
         git('-C', src, 'checkout', '-q', '--detach', cls.commit['A'])
@@ -306,7 +306,7 @@ class World(unittest.TestCase):
         self.P['git'] = GIT
         self.host = FakeHost()
         r = tool.adopt(self.P, self.host, 1, PKG1)
-        self.assertEqual(r['status'], 'LINUX_GENERATION_ADOPTED')
+        self.assertEqual(r['status'], 'LINUX_UPGRADE_ORDINAL_ADOPTED')
 
     def derived_sha(self, role, version='B'):
         """Independent of the tool: the installed policy with only the seven Source binding values replaced."""
@@ -368,12 +368,12 @@ class StageTests(World):
             self.refused('TARGET_OUTSIDE_WHITELIST', tool.stage, self.P, self.host, OP2, pkg, 2, lm)
         pkg, lm = self.package(mutate=lambda m: m['linux']['sourceV2'].update(bundlePath='../source.bundle'))
         self.refused('TARGET_OUTSIDE_WHITELIST', tool.stage, self.P, self.host, OP2, pkg, 2, lm)
-        for argv in (['stage', '--op', OP2, '--package', '../' + '0' * 61, '--generation', '2', '--linux-manifest', '0' * 64],
-                     ['stage', '--op', 'x', '--package', '0' * 64, '--generation', '2', '--linux-manifest', '0' * 64],
-                     ['switch', '--op', OP2, '--from', '1', '--to', '2'], ['verify', '--generation', '0'], ['shell'], []):
+        for argv in (['stage', '--op', OP2, '--package', '../' + '0' * 61, '--upgrade-ordinal', '2', '--linux-manifest', '0' * 64],
+                     ['stage', '--op', 'x', '--package', '0' * 64, '--upgrade-ordinal', '2', '--linux-manifest', '0' * 64],
+                     ['switch', '--op', OP2, '--from-ordinal', '1', '--to-ordinal', '2'], ['verify', '--upgrade-ordinal', '0'], ['shell'], []):
             code, out = tool.main(argv, P=self.P, host=self.host, root_check=lambda: True)
             self.assertEqual((code, out['code']), (1, 'USAGE_REFUSED'), argv)
-        self.assertFalse(os.path.lexists(tool.gen_record_path(self.P, 2)))
+        self.assertFalse(os.path.lexists(tool.ordinal_record_path(self.P, 2)))
 
     def test_staged_bytes_that_do_not_match_their_hash_are_refused(self):
         pkg, lm = self.package(corrupt=lambda w: write(os.path.join(w, 'linux', 'systemd', UNITS[0]), b'changed after review'))
@@ -386,14 +386,14 @@ class StageTests(World):
         self.refused('PACKAGE_CHANGED', tool.stage, self.P, self.host, OP2, pkg, 2, lm)
         pkg, lm = self.package()
         self.refused('LINUX_MANIFEST_NOT_THE_REQUESTED_ONE', tool.stage, self.P, self.host, OP2, pkg, 2, '0' * 64)
-        self.assertFalse(os.path.lexists(tool.gen_record_path(self.P, 2)), 'no commit point')
+        self.assertFalse(os.path.lexists(tool.ordinal_record_path(self.P, 2)), 'no commit point')
 
     def test_derived_roles_must_equal_the_package_declaration(self):
         wrong = {r: self.derived_sha(r) for r in ROLES}
         wrong['trivy'] = '0' * 64
         e = self.refused('ROLES_DERIVED_MISMATCH', self.staged, derived=wrong)
         self.assertEqual(e.detail['derived'], self.derived_sha('trivy'))
-        self.assertFalse(os.path.lexists(tool.gen_record_path(self.P, 2)))
+        self.assertFalse(os.path.lexists(tool.ordinal_record_path(self.P, 2)))
 
     def test_derivation_changes_only_the_source_binding_and_signs_what_was_derived(self):
         r, _, _ = self.staged()
@@ -410,8 +410,8 @@ class StageTests(World):
             self.assertEqual({k: q[k] for k in tool.BIND}, {k: new[k] for k in tool.BIND})
         self.assertEqual(tool.head_commit(f'{nd}/source-v2'), self.commit['B'])
         self.assertEqual(pathlib.Path(f'{nd}/formal-source-manifest-v2.json').read_bytes(), self.manifest['B'])
-        rec = tool.read_gen(self.P, 2)
-        self.assertEqual(rec['fromGeneration'], 1)
+        rec = tool.read_ordinal(self.P, 2)
+        self.assertEqual(rec['fromUpgradeOrdinal'], 1)
         self.assertTrue(all(rec['items'][n]['switched'] for n, _, _ in tool.ITEMS))
         if os.name == 'posix':
             self.assertEqual(os.stat(f'{nd}/roles-v3').st_mode & 0o777, 0o700)
@@ -421,8 +421,8 @@ class StageTests(World):
         write(self.root + tool.PRODUCTION['node'], b'another node')
         self.assertEqual(self.refused('LINUX_HOST_FACTS_CHANGED', self.staged).detail['field'], 'nodeExecutableSha256')
         write(self.root + tool.PRODUCTION['node'], HOST_FILES[tool.PRODUCTION['node']])
-        self.refused('CHANNEL_CHANGE_NEEDS_REINSTALL', self.staged, extra={'linux/upgrade-v1/bin/clued-ci-upgrade-linux': b'# a newer tool\n'})
-        r, _, _ = self.staged(extra={'linux/upgrade-v1/bin/clued-ci-upgrade-linux': TOOL.read_bytes(), 'linux/upgrade-v1/manifest.json': self.upgrade_manifest()})
+        self.refused('CHANNEL_CHANGE_NEEDS_REINSTALL', self.staged, extra={'linux/upgrade-v2/bin/clued-ci-upgrade-linux': b'# a newer tool\n'})
+        r, _, _ = self.staged(extra={'linux/upgrade-v2/bin/clued-ci-upgrade-linux': TOOL.read_bytes(), 'linux/upgrade-v2/manifest.json': self.upgrade_manifest()})
         self.assertEqual(r['status'], 'LINUX_STAGED')
 
     def test_a_package_update_of_git_and_docker_is_out_of_date_and_the_pins_follow(self):
@@ -444,7 +444,7 @@ class StageTests(World):
                                      'gitExecutableSha256', 'dockerExecutableSha256']))
             self.assertEqual(r['roles'][role]['policySha256'], sha(new_bytes))
             self.assertNotEqual(r['roles'][role]['policySha256'], self.derived_sha(role))
-        self.assertEqual({role: v['policySha256'] for role, v in tool.read_gen(self.P, 2)['roles'].items()},
+        self.assertEqual({role: v['policySha256'] for role, v in tool.read_ordinal(self.P, 2)['roles'].items()},
                          {role: r['roles'][role]['policySha256'] for role in ROLES})
 
     @unittest.skipUnless(os.name == 'posix', 'links')
@@ -456,7 +456,7 @@ class StageTests(World):
         os.unlink(real)
         os.link(real + '.real', real)
         self.assertEqual(self.refused('LINUX_HOST_FACTS_CHANGED', self.staged).detail['field'], 'gitExecutableSha256')
-        self.assertFalse(os.path.lexists(tool.gen_record_path(self.P, 2)), 'no commit point')
+        self.assertFalse(os.path.lexists(tool.ordinal_record_path(self.P, 2)), 'no commit point')
 
     def test_stage_resumes_by_re_observation(self):
         def broken(*_a):
@@ -465,23 +465,23 @@ class StageTests(World):
         with self.assertRaises(Crash):
             self.staged()
         self.assertTrue(os.path.isdir(tool.next_dir(self.P, OP2)))
-        self.assertFalse(os.path.lexists(tool.gen_record_path(self.P, 2)))
+        self.assertFalse(os.path.lexists(tool.ordinal_record_path(self.P, 2)))
         self.host.sign_impl = None
         r, pkg, lm = self.staged()
         self.assertTrue(r['movedAsidePartial'])
         self.assertTrue(os.path.isdir(f"{self.P['archive']}/next-{OP2}-partial"), 'kept, not deleted')
         again = tool.stage(self.P, self.host, OP2, pkg, 2, lm)
         self.assertTrue(again['replayed'])
-        self.refused('GENERATION_ALREADY_USED', tool.stage, self.P, self.host, OP2, pkg, 2, '0' * 64)
-        self.refused('GENERATION_NOT_NEXT', tool.stage, self.P, self.host, OP1, pkg, 3, lm)
+        self.refused('UPGRADE_ORDINAL_ALREADY_USED', tool.stage, self.P, self.host, OP2, pkg, 2, '0' * 64)
+        self.refused('UPGRADE_ORDINAL_NOT_NEXT', tool.stage, self.P, self.host, OP1, pkg, 3, lm)
 
 
 class IdentityTests(World):
     """DESK 2026-11-12: the same ext4.vhdx attached by another WSL2 VM got another st_dev; every item looked replaced and every
-    stage refused (LIVE_NOT_THE_CURRENT_GENERATION, source-v2). Identity is (kind, ino) on the file system fsid now."""
+    stage refused (LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL, source-v2). Identity is (kind, ino) on the file system fsid now."""
 
     def rewrite_g1(self, change):
-        p = tool.gen_record_path(self.P, 1)
+        p = tool.ordinal_record_path(self.P, 1)
         rec = json.loads(pathlib.Path(p).read_bytes())
         change(rec)
         os.chmod(p, 0o644)
@@ -509,10 +509,10 @@ class IdentityTests(World):
         self.assertEqual(r['status'], 'LINUX_STAGED')
         self.assertEqual(tool.switch(self.P, self.host, OP2, 1, 2, lm)['status'], 'LINUX_SWITCHED')
         self.assertEqual(tool.rollback(self.P, self.host, OP2, 2, 1)['status'], 'LINUX_ROLLED_BACK')
-        self.assertEqual(tool.read_current(self.P)['generation'], 1)
+        self.assertEqual(tool.read_current(self.P)['upgradeOrdinal'], 1)
         self.assertIs(tool.version_facts(self.P, self.host)['liveMatchesCurrent'], True)
 
-    def test_a_damaged_generation_record_leaves_the_facts_readable(self):
+    def test_a_damaged_upgrade_ordinal_record_leaves_the_facts_readable(self):
         self.rewrite_g1(lambda rec: rec['items'].update({'resident-v1': 'not an object'}))
         self.assertIsNone(tool.version_facts(self.P, self.host)['liveMatchesCurrent'])
 
@@ -521,7 +521,7 @@ class IdentityTests(World):
         self.assertIs(tool.version_facts(self.P, self.host)['liveMatchesCurrent'], True)
         r, _pkg, _lm = self.staged()
         self.assertEqual(r['status'], 'LINUX_STAGED')
-        rec2 = tool.read_gen(self.P, 2)
+        rec2 = tool.read_ordinal(self.P, 2)
         for n, _, _ in tool.ITEMS:
             self.assertTrue(rec2['items'][n]['switched'] or tool.same(tool.ident(tool.live_item(self.P, n)), rec2['items'][n]), n)
 
@@ -532,16 +532,16 @@ class IdentityTests(World):
         shutil.copytree(aside, live)                       # same bytes, another inode: a replacement, not the original
         self.assertIs(tool.version_facts(self.P, self.host)['liveMatchesCurrent'], False)
         pkg, lm = self.package()
-        e = self.refused('LIVE_NOT_THE_CURRENT_GENERATION', tool.stage, self.P, self.host, OP2, pkg, 2, lm)
+        e = self.refused('LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL', tool.stage, self.P, self.host, OP2, pkg, 2, lm)
         self.assertEqual(e.detail['item'], 'resident-v1')
-        self.assertFalse(os.path.lexists(tool.gen_record_path(self.P, 2)))
+        self.assertFalse(os.path.lexists(tool.ordinal_record_path(self.P, 2)))
 
     def test_changed_content_under_the_same_inode_is_refused(self):
         unit = tool.live_item(self.P, f'units/{UNITS[0]}')
         with open(unit, 'ab') as f:                         # same inode, other bytes
             f.write(b'\n# changed\n')
         pkg, lm = self.package()
-        e = self.refused('LIVE_NOT_THE_CURRENT_GENERATION', tool.stage, self.P, self.host, OP2, pkg, 2, lm)
+        e = self.refused('LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL', tool.stage, self.P, self.host, OP2, pkg, 2, lm)
         self.assertEqual(e.detail['item'], f'units/{UNITS[0]}')
 
     def test_the_same_inode_number_on_another_file_system_is_refused(self):
@@ -550,7 +550,7 @@ class IdentityTests(World):
         tool.fs_id = lambda _p: '0002'
         try:
             pkg, lm = self.package()
-            self.refused('LIVE_NOT_THE_CURRENT_GENERATION', tool.stage, self.P, self.host, OP2, pkg, 2, lm)
+            self.refused('LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL', tool.stage, self.P, self.host, OP2, pkg, 2, lm)
             self.assertIs(tool.version_facts(self.P, self.host)['liveMatchesCurrent'], False)
         finally:
             tool.fs_id = real
@@ -589,7 +589,7 @@ class IdentityTests(World):
     def test_another_checked_out_source_commit_is_refused(self):
         self.rewrite_g1(lambda rec: rec.update(sourceCommit='0' * 40))
         pkg, lm = self.package()
-        e = self.refused('LIVE_NOT_THE_CURRENT_GENERATION', tool.stage, self.P, self.host, OP2, pkg, 2, lm)
+        e = self.refused('LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL', tool.stage, self.P, self.host, OP2, pkg, 2, lm)
         self.assertEqual(e.detail['item'], 'source-v2')
 
 
@@ -602,13 +602,42 @@ class SwitchTests(World):
         # Each argv the upgrader sends (upgrade-mailbox.mjs#upgradeToolArgs) goes through the real parser; version-facts
         # takes no argument at all (an empty SPEC entry once made it refuse every call).
         op, sha = '0' * 8 + '-0000-4000-8000-' + '0' * 12, 'a' * 64
-        cases = [['version-facts'], ['stage', '--op', op, '--package', sha, '--generation', '2', '--linux-manifest', sha],
-                 ['switch', '--op', op, '--from', '1', '--to', '2', '--linux-manifest', sha], ['rollback', '--op', op, '--from', '2', '--to', '1'],
-                 ['verify', '--generation', '2', '--op', op], ['retain', '--op', op, '--keep', '3', '--generation', '2']]
+        cases = [['version-facts'], ['stage', '--op', op, '--package', sha, '--upgrade-ordinal', '2', '--linux-manifest', sha],
+                 ['switch', '--op', op, '--from-ordinal', '1', '--to-ordinal', '2', '--linux-manifest', sha], ['rollback', '--op', op, '--from-ordinal', '2', '--to-ordinal', '1'],
+                 ['verify', '--upgrade-ordinal', '2', '--op', op], ['retain', '--op', op, '--keep', '3', '--upgrade-ordinal', '2']]
         for argv in cases:
             self.assertEqual(tool.parse(argv)[0], argv[0], argv)
         with self.assertRaises(tool.Refused):
             tool.parse(['version-facts', '--op', op])
+
+    def test_cli_stage_switch_verify_rollback_use_the_upgrade_ordinal_names_and_paths(self):
+        # naming PR-C: the argv the upgrader sends (upgrade-mailbox.mjs#upgradeToolArgs) and the places the tool writes
+        pkg, lm = self.package()
+        run = lambda argv: tool.main(argv, P=self.P, host=self.host, root_check=lambda: True)
+        opt = pathlib.Path(self.root).as_posix() + '/opt/clued-independent-ci'
+        self.assertEqual(pathlib.Path(self.P['upgrade']).as_posix(), opt + '/upgrade-v2')
+        self.assertEqual(pathlib.Path(self.P['ordinals']).as_posix(), opt + '/upgrade-ordinals')
+        code, out = run(['stage', '--op', OP2, '--package', pkg, '--upgrade-ordinal', '2', '--linux-manifest', lm])
+        self.assertEqual((code, out.get('status')), (0, 'LINUX_STAGED'), out)
+        self.assertTrue(os.path.isfile(f"{self.P['state']}/o2.json"), 'the staged record is state/o2.json')
+        self.assertFalse(os.path.lexists(f"{self.P['state']}/g2.json"))
+        code, out = run(['switch', '--op', OP2, '--from-ordinal', '1', '--to-ordinal', '2', '--linux-manifest', lm])
+        self.assertEqual((code, out.get('status'), out.get('upgradeOrdinal')), (0, 'LINUX_SWITCHED', 2), out)
+        self.assertTrue(os.path.isdir(f"{self.P['ordinals']}/o1"), 'the old live items are parked in upgrade-ordinals/o1')
+        self.assertFalse(os.path.lexists(opt + '/generations'))
+        self.assertEqual(tool.read_current(self.P)['upgradeOrdinal'], 2)
+        self.assertNotIn('generation', tool.read_current(self.P))
+        code, out = run(['verify', '--upgrade-ordinal', '2'])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(run(['version-facts'])[1]['upgradeOrdinal'], 2)
+        code, out = run(['rollback', '--op', OP2, '--from-ordinal', '2', '--to-ordinal', '1'])
+        self.assertEqual((code, out.get('status')), (0, 'LINUX_ROLLED_BACK'), out)
+        self.assertEqual(tool.read_current(self.P)['upgradeOrdinal'], 1)
+        # the old argv are not understood any more
+        for argv in (['stage', '--op', OP2, '--package', pkg, '--generation', '2', '--linux-manifest', lm], ['switch', '--op', OP2, '--from', '1', '--to', '2', '--linux-manifest', lm],
+                     ['verify', '--generation', '1']):
+            code, out = run(argv)
+            self.assertEqual((code, out['code']), (1, 'USAGE_REFUSED'), argv)
 
     def test_switch_verify_and_version_facts(self):
         before = self.live_idents()
@@ -616,21 +645,21 @@ class SwitchTests(World):
         self.assertEqual((r['status'], r['replayed']), ('LINUX_SWITCHED', False))
         if sys.platform.startswith('linux'):
             self.assertEqual(r['renameMode'], ['renameat2'])
-        rec2 = tool.read_gen(self.P, 2)
+        rec2 = tool.read_ordinal(self.P, 2)
         for n, _, _ in tool.ITEMS:
             self.assertTrue(tool.same(tool.ident(tool.live_item(self.P, n)), rec2['items'][n]), n)
-            self.assertTrue(tool.same(tool.ident(f'{tool.gen_dir(self.P, 1)}/{n}'), before[n]), 'the old item is parked, same inode')
-        self.assertEqual(tool.read_current(self.P)['generation'], 2)
+            self.assertTrue(tool.same(tool.ident(f'{tool.ordinal_dir(self.P, 1)}/{n}'), before[n]), 'the old item is parked, same inode')
+        self.assertEqual(tool.read_current(self.P)['upgradeOrdinal'], 2)
         self.assertFalse(os.path.lexists(tool.next_dir(self.P, OP2)))
         self.assertTrue(os.path.isdir(f"{self.P['archive']}/next-{OP2}"))
         self.assertEqual(self.host.reloads, 1)
         v = tool.verify(self.P, self.host, 2)
         self.assertTrue(all(v['checks'].values()))
         f = tool.version_facts(self.P, self.host)
-        self.assertEqual(sorted(f), sorted(['contract', 'generation', 'ciSourceManifestSha256', 'sourceCommit', 'manifestSha256', 'roles', 'pinsOk', 'staged',
+        self.assertEqual(sorted(f), sorted(['contract', 'upgradeOrdinal', 'ciSourceManifestSha256', 'sourceCommit', 'manifestSha256', 'roles', 'pinsOk', 'staged',
                                             'upgradeToolSha256', 'observedAt', 'liveMatchesCurrent']))
         self.assertIs(f['liveMatchesCurrent'], True)
-        self.assertEqual((f['generation'], f['sourceCommit'], f['ciSourceManifestSha256'], f['manifestSha256'], f['pinsOk'], f['staged']),
+        self.assertEqual((f['upgradeOrdinal'], f['sourceCommit'], f['ciSourceManifestSha256'], f['manifestSha256'], f['pinsOk'], f['staged']),
                          (2, self.commit['B'], sha(self.manifest['B']), lm, True, None))
         self.assertEqual(f['upgradeToolSha256'], sha(TOOL.read_bytes()))
         again = tool.switch(self.P, self.host, OP2, 1, 2, lm)
@@ -639,13 +668,13 @@ class SwitchTests(World):
     def test_version_facts_reports_a_pending_stage(self):
         self.staged()
         f = tool.version_facts(self.P, self.host)
-        self.assertEqual((f['generation'], f['staged']), (1, {'opId': OP2, 'generation': 2}))
+        self.assertEqual((f['upgradeOrdinal'], f['staged']), (1, {'opId': OP2, 'upgradeOrdinal': 2}))
 
     def test_switch_refuses_without_quiescence_and_moves_nothing(self):
         _, pkg, lm = self.staged()
         before = snapshot(self.root)
         self.host.quiet = {'linuxUnitsInactive': False, 'containersZero': True, 'details': {'busyUnits': ['clued-ci-worker@x.service']}}
-        code, out = tool.main(['switch', '--op', OP2, '--from', '1', '--to', '2', '--linux-manifest', lm], P=self.P, host=self.host, root_check=lambda: True)
+        code, out = tool.main(['switch', '--op', OP2, '--from-ordinal', '1', '--to-ordinal', '2', '--linux-manifest', lm], P=self.P, host=self.host, root_check=lambda: True)
         self.assertEqual((code, out['code'], out['upgradeCode']), (1, 'LINUX_QUIESCENCE_UNCONFIRMED', 'UPGRADE_LINUX_QUIESCENCE_UNCONFIRMED'))
         self.assertEqual(snapshot(self.root), before)
         self.host.quiet = {'linuxUnitsInactive': True, 'containersZero': False, 'details': {}}
@@ -654,8 +683,8 @@ class SwitchTests(World):
 
     def test_an_unexplainable_layout_is_inconsistent_and_nothing_moves(self):
         _, pkg, lm = self.staged()
-        os.makedirs(f'{tool.gen_dir(self.P, 1)}/units', exist_ok=True)
-        write(f'{tool.gen_dir(self.P, 1)}/units/{UNITS[1]}', b'someone else')
+        os.makedirs(f'{tool.ordinal_dir(self.P, 1)}/units', exist_ok=True)
+        write(f'{tool.ordinal_dir(self.P, 1)}/units/{UNITS[1]}', b'someone else')
         before = snapshot(self.root)
         e = self.refused('JOURNAL_INCONSISTENT', tool.switch, self.P, self.host, OP2, 1, 2, lm)
         self.assertEqual(e.detail['items'], [f'units/{UNITS[1]}'])
@@ -694,10 +723,10 @@ class RollbackTests(World):
         self.assertEqual((r['status'], r['replayed']), ('LINUX_ROLLED_BACK', False))
         self.assertEqual(self.live_idents(), before)
         cur = tool.read_current(self.P)
-        self.assertEqual((cur['generation'], cur['rolledBackFrom'], cur['opId']), (1, 2, OP2))
-        rec2 = tool.read_gen(self.P, 2)
+        self.assertEqual((cur['upgradeOrdinal'], cur['rolledBackFrom'], cur['opId']), (1, 2, OP2))
+        rec2 = tool.read_ordinal(self.P, 2)
         for n, _, _ in tool.ITEMS:
-            self.assertTrue(tool.same(tool.ident(f'{tool.gen_dir(self.P, 2)}/{n}'), rec2['items'][n]), 'the given-up generation is kept')
+            self.assertTrue(tool.same(tool.ident(f'{tool.ordinal_dir(self.P, 2)}/{n}'), rec2['items'][n]), 'the given-up upgrade ordinal is kept')
         self.assertTrue(all(tool.verify(self.P, self.host, 1)['checks'].values()))
         self.assertTrue(tool.rollback(self.P, self.host, OP2, 2, 1)['replayed'])
         self.assertIsNone(tool.version_facts(self.P, self.host)['staged'])
@@ -705,8 +734,8 @@ class RollbackTests(World):
         op3 = '33333333-3333-4333-8333-333333333333'
         pkg3, lm3 = self.package(text='resident v2 bis')
         r3 = tool.stage(self.P, self.host, op3, pkg3, 2, lm3)
-        self.assertEqual(sorted(r3['givenUpKeptAs']), sorted([f'g2-given-up-{OP2}']))
-        self.assertTrue(os.path.isfile(f"{self.P['state']}/given-up/g2-{OP2}.json"))
+        self.assertEqual(sorted(r3['givenUpKeptAs']), sorted([f'o2-given-up-{OP2}']))
+        self.assertTrue(os.path.isfile(f"{self.P['state']}/given-up/o2-{OP2}.json"))
         self.assertEqual(tool.switch(self.P, self.host, op3, 1, 2, lm3)['status'], 'LINUX_SWITCHED')
 
     def test_rollback_after_a_switch_interrupted_anywhere(self):
@@ -744,14 +773,14 @@ class RollbackTests(World):
         tool.switch(self.P, self.host, OP2, 1, 2, lm)
         with open(f"{self.P['roles']}/trivy.json", 'ab') as f:
             f.write(b' ')
-        e = self.refused('LINUX_GENERATION_NOT_VERIFIED', tool.verify, self.P, self.host, 2)
+        e = self.refused('LINUX_UPGRADE_ORDINAL_NOT_VERIFIED', tool.verify, self.P, self.host, 2)
         self.assertIn('roles', e.detail['failed'])
-        code, out = tool.main(['verify', '--op', OP2, '--generation', '2'], P=self.P, host=self.host, root_check=lambda: True)
+        code, out = tool.main(['verify', '--op', OP2, '--upgrade-ordinal', '2'], P=self.P, host=self.host, root_check=lambda: True)
         self.assertEqual((code, out['upgradeCode']), (1, 'UPGRADE_VERIFY_FAILED'))
 
 
 class RetainTests(World):
-    def test_the_fourth_generation_is_moved_never_deleted(self):
+    def test_the_fourth_upgrade_ordinal_is_moved_never_deleted(self):
         files_before = None
         ops = [f'{d * 8}-{d * 4}-4{d * 3}-8{d * 3}-{d * 12}' for d in '23456']
         parked = {}
@@ -759,19 +788,19 @@ class RetainTests(World):
             pkg, lm = self.package(text=f'resident r{gen}', source=None)
             self.assertEqual(tool.stage(self.P, self.host, op, pkg, gen, lm)['switched'], ['resident-v1'] + [f'units/{u}' for u in UNITS])
             tool.switch(self.P, self.host, op, gen - 1, gen, lm)
-            parked[gen - 1] = tool.ident(f'{tool.gen_dir(self.P, gen - 1)}/resident-v1')
+            parked[gen - 1] = tool.ident(f'{tool.ordinal_dir(self.P, gen - 1)}/resident-v1')
             self.assertTrue(all(tool.verify(self.P, self.host, gen)['checks'].values()))
             if gen == 4:
                 files_before = sorted(v for k, v in snapshot(self.root).items() if v not in ('dir', 'git'))
                 r = tool.retain(self.P, self.host, 3, 4, op)
-                self.assertEqual((r['kept'], r['archived'], r['deleted']), ([2, 3], [{'from': 'generations/g1', 'to': 'archive/g1'}], 0))
-                self.assertTrue(tool.same(tool.ident(f"{self.P['archive']}/g1/resident-v1"), parked[1]), 'renamed, same inode')
+                self.assertEqual((r['kept'], r['archived'], r['deleted']), ([2, 3], [{'from': 'upgrade-ordinals/o1', 'to': 'archive/o1'}], 0))
+                self.assertTrue(tool.same(tool.ident(f"{self.P['archive']}/o1/resident-v1"), parked[1]), 'renamed, same inode')
                 self.assertEqual(sorted(v for k, v in snapshot(self.root).items() if v not in ('dir', 'git')), files_before, 'no byte lost')
         # the mailbox kind linux-upgrade-retain {keep} runs exactly: retain --op <opId> --keep <keep>
         self.assertEqual(tool.main(['retain', '--op', ops[3], '--keep', '1'], P=self.P, host=self.host, root_check=lambda: True)[1]['code'], 'USAGE_REFUSED')
         code, r = tool.main(['retain', '--op', ops[3], '--keep', '3'], P=self.P, host=self.host, root_check=lambda: True)
-        self.assertEqual((code, r['status'], r['generation'], r['keep'], r['kept']), (0, 'LINUX_RETAINED', 5, 3, [3, 4]))
-        self.assertEqual(sorted(os.listdir(self.P['archive'])), sorted(['g1', 'g2'] + [f'next-{op}' for op in ops[:4]]))
+        self.assertEqual((code, r['status'], r['upgradeOrdinal'], r['keep'], r['kept']), (0, 'LINUX_RETAINED', 5, 3, [3, 4]))
+        self.assertEqual(sorted(os.listdir(self.P['archive'])), sorted(['o1', 'o2'] + [f'next-{op}' for op in ops[:4]]))
 
 
 @unittest.skipIf(BASH is None, 'no usable bash (the WSL launcher in System32 is not one)')
@@ -786,63 +815,99 @@ class ReinstallTests(World):
             os.rename(tool.live_item(self.P, f'units/{u}'), f'{keep}/units/{u}')
         os.rename(self.P['resident'], f'{keep}/resident-v1')
         root = pathlib.Path(self.root).as_posix()
-        call = ('source "$1"; CI_OPT="$2/opt/clued-independent-ci"; STATE="$2/var/lib/clued-independent-ci"; UPG="$CI_OPT/upgrade-v1"; '
-                'GENS="$CI_OPT/generations"; ARCH="$CI_OPT/archive"; UPG_STATE="$STATE/resident/upgrade"; '
-                'SAVED_PLANS="$STATE/resident/install-plan.json $STATE/resident/upgrade-v1-install-plan.json"; '
+        call = ('source "$1"; CI_OPT="$2/opt/clued-independent-ci"; STATE="$2/var/lib/clued-independent-ci"; UPG="$CI_OPT/upgrade-v2"; ORDS="$CI_OPT/upgrade-ordinals"; UPG_V1="$CI_OPT/upgrade-v1"; GENS_V1="$CI_OPT/generations"; '
+                'ARCH="$CI_OPT/archive"; UPG_STATE="$STATE/resident/upgrade"; '
+                'SAVED_PLANS="$STATE/resident/install-plan.json $STATE/resident/upgrade-v2-install-plan.json"; SAVED_PLANS_V1="$STATE/resident/upgrade-v1-install-plan.json"; '
                 'upgrade_channel_text; keep_upgrade_channel "$3"')
         return subprocess.run([BASH, '-c', call, 'x', (R / 'linux' / 'uninstall-resident-linux.sh').as_posix(), root, pathlib.Path(keep).as_posix()],
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True)
 
-    def test_upgrade_to_g3_uninstall_reinstall_adopt_numbers_both_halves_from_1(self):
+    def test_upgrade_to_o3_uninstall_reinstall_adopt_numbers_both_halves_from_1(self):
         for gen, op in ((2, OP1), (3, OP2)):
             pkg, lm = self.package(text=f'resident r{gen}', source=None)
             tool.stage(self.P, self.host, op, pkg, gen, lm)
             tool.switch(self.P, self.host, op, gen - 1, gen, lm)
-        self.assertEqual(tool.read_current(self.P)['generation'], 3)
+        self.assertEqual(tool.read_current(self.P)['upgradeOrdinal'], 3)
         pkg_re = '9' * 64
         e = self.refused('ALREADY_ADOPTED', tool.adopt, self.P, self.host, 1, pkg_re)
         self.assertEqual(e.detail['current'], 3)
         state_resident = f"{self.root}/var/lib/clued-independent-ci/resident"
-        for name in ('install-plan.json', 'upgrade-v1-install-plan.json'):
+        for name in ('install-plan.json', 'upgrade-v2-install-plan.json'):
             write(f'{state_resident}/{name}', b'{"planSha256":"x"}\n')
         keep = f"{self.root}/var/lib/clued-independent-ci/resident-uninstalled-T"
         r = self.uninstall(keep)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn('generations=g1 g2', r.stdout)
-        for p in (self.P['upgrade'], self.P['generations'], self.P['archive'], self.P['state'], f'{state_resident}/install-plan.json'):
+        self.assertIn('upgrade-ordinals=o1 o2', r.stdout)
+        for p in (self.P['upgrade'], self.P['ordinals'], self.P['archive'], self.P['state'], f'{state_resident}/install-plan.json'):
             self.assertFalse(os.path.lexists(p), p)
-        for p in ('upgrade-v1/manifest.json', 'generations/g1/resident-v1', 'generations/g2/resident-v1', f'opt-archive/next-{OP2}',
-                  'upgrade-state/current.json', 'upgrade-state/g3.json', 'install-plan.json', 'upgrade-v1-install-plan.json'):
+        for p in ('upgrade-v2/manifest.json', 'upgrade-ordinals/o1/resident-v1', 'upgrade-ordinals/o2/resident-v1', f'opt-archive/next-{OP2}',
+                  'upgrade-state/current.json', 'upgrade-state/o3.json', 'install-plan.json', 'upgrade-v2-install-plan.json'):
             self.assertTrue(os.path.lexists(f'{keep}/{p}'), f'kept, not deleted: {p}')
-        # reinstall: fresh resident-linux files, units and the (frozen) upgrade tool, then --adopt-generation 1
+        # reinstall: fresh resident-linux files, units and the (frozen) upgrade tool, then --adopt-upgrade-ordinal 1
         self.resident_files(self.P, 'resident reinstall', 'A', None)
         write(self.P['tool'], TOOL.read_bytes(), 0o755)
         write(self.P['signer'], SIGNER.read_bytes(), 0o644)
         write(self.P['upgrade'] + '/manifest.json', self.upgrade_manifest())
         os.makedirs(self.P['state'])
-        write(f"{self.P['state']}/g2.json", b'{}')  # an old record that the uninstall did not move
-        self.assertEqual(self.refused('STALE_UPGRADE_STATE_ARCHIVE_FIRST', tool.adopt, self.P, self.host, 1, pkg_re).detail['stale'], ['g2.json'])
-        os.unlink(f"{self.P['state']}/g2.json")
+        write(f"{self.P['state']}/o2.json", b'{}')  # an old record that the uninstall did not move
+        self.assertEqual(self.refused('STALE_UPGRADE_STATE_ARCHIVE_FIRST', tool.adopt, self.P, self.host, 1, pkg_re).detail['stale'], ['o2.json'])
+        os.unlink(f"{self.P['state']}/o2.json")
         a = tool.adopt(self.P, self.host, 1, pkg_re)
         lm_re = sha(self.resident_texts('resident reinstall', 'A')['linux/manifest.json'])
-        self.assertEqual((a['status'], a['replayed'], a['linuxManifestSha256']), ('LINUX_GENERATION_ADOPTED', False, lm_re))
+        self.assertEqual((a['status'], a['replayed'], a['linuxManifestSha256']), ('LINUX_UPGRADE_ORDINAL_ADOPTED', False, lm_re))
         facts = tool.version_facts(self.P, self.host)
-        self.assertEqual((facts['generation'], facts['manifestSha256'], facts['pinsOk'], facts['staged']), (1, lm_re, True, None))
-        if NODE:  # the resident's own consistency function, with the reinstalled Windows half at g1
-            current = {'contract': 'clued.independent-ci.resident-generation/1', 'generation': 1, 'packageManifestSha256': pkg_re, 'residentManifestSha256': '2' * 64,
+        self.assertEqual((facts['upgradeOrdinal'], facts['manifestSha256'], facts['pinsOk'], facts['staged']), (1, lm_re, True, None))
+        if NODE:  # the resident's own consistency function, with the reinstalled Windows half at o1
+            current = {'contract': 'clued.independent-ci.resident-upgrade-ordinal/1', 'upgradeOrdinal': 1, 'packageManifestSha256': pkg_re, 'residentManifestSha256': '2' * 64,
                        'ciSourceManifestSha256': facts['ciSourceManifestSha256'], 'policySha256': '3' * 64, 'installReceiptSha256': '4' * 64,
                        'stateCompat': {'schema': 1, 'readableBySchemas': [1]}, 'opId': None, 'at': NOW,
-                       'linux': {'generation': 1, 'manifestSha256': lm_re, 'ciSourceManifestSha256': facts['ciSourceManifestSha256']}}
+                       'linux': {'upgradeOrdinal': 1, 'manifestSha256': lm_re, 'ciSourceManifestSha256': facts['ciSourceManifestSha256']}}
             js = (f"import {{consistent}} from {json.dumps((R / 'src' / 'upgrade-mailbox.mjs').as_uri())};"
                   "const [c,f,n]=process.argv.slice(1);process.stdout.write(JSON.stringify(consistent(JSON.parse(c),JSON.parse(f),Date.parse(n))));")
             out = subprocess.run([NODE, '--input-type=module', '-e', js, json.dumps(current), json.dumps(facts), NOW], capture_output=True, text=True, timeout=60)
             self.assertEqual(out.stdout, 'true', out.stderr)
-        # the renumbered channel upgrades again: g1 -> g2 parks into a fresh generations/g1
+        # the renumbered channel upgrades again: o1 -> o2 parks into a fresh upgrade-ordinals/o1
         op3 = '33333333-3333-4333-8333-333333333333'
         pkg, lm = self.package(text='after reinstall', source=None)
         tool.stage(self.P, self.host, op3, pkg, 2, lm)
-        self.assertEqual(tool.switch(self.P, self.host, op3, 1, 2, lm)['generation'], 2)
+        self.assertEqual(tool.switch(self.P, self.host, op3, 1, 2, lm)['upgradeOrdinal'], 2)
         self.assertTrue(all(tool.verify(self.P, self.host, 2)['checks'].values()))
+
+
+class UninstallBothLayouts(unittest.TestCase):
+    """Naming PR-C: the uninstall script of the new package moves the upgrade channel of BOTH layouts into the evidence directory
+    (never deletes): upgrade-v1 + generations + upgrade/g<N>.json + upgrade-v1-install-plan.json of a node installed before the rename,
+    and upgrade-v2 + upgrade-ordinals + upgrade/o<N>.json + upgrade-v2-install-plan.json."""
+
+    def test_the_old_and_the_new_upgrade_layouts_are_both_moved(self):
+        with tempfile.TemporaryDirectory(prefix='clued-uninst-') as d:
+            root = pathlib.Path(d).as_posix()
+            opt, state = f'{root}/opt/clued-independent-ci', f'{root}/var/lib/clued-independent-ci/resident'
+            files = ['upgrade-v1/manifest.json', 'generations/g1/resident-v1/x', 'upgrade-v2/manifest.json', 'upgrade-ordinals/o1/resident-v1/x',
+                     'archive/next-a/y']
+            for rel in files:
+                write(f'{opt}/{rel}', b'x')
+            for rel in ('g1.json', 'o2.json', 'current.json'):
+                write(f'{state}/upgrade/{rel}', b'{}')
+            for rel in ('install-plan.json', 'upgrade-v1-install-plan.json', 'upgrade-v2-install-plan.json'):
+                write(f'{state}/{rel}', b'{}')
+            keep = f'{root}/var/lib/clued-independent-ci/resident-uninstalled-T'
+            call = ('source "$1"; CI_OPT="$2/opt/clued-independent-ci"; STATE="$2/var/lib/clued-independent-ci"; '
+                    'UPG_V1="$CI_OPT/upgrade-v1"; GENS_V1="$CI_OPT/generations"; UPG="$CI_OPT/upgrade-v2"; ORDS="$CI_OPT/upgrade-ordinals"; '
+                    'ARCH="$CI_OPT/archive"; UPG_STATE="$STATE/resident/upgrade"; '
+                    'SAVED_PLANS="$STATE/resident/install-plan.json $STATE/resident/upgrade-v2-install-plan.json"; '
+                    'SAVED_PLANS_V1="$STATE/resident/upgrade-v1-install-plan.json"; '
+                    'upgrade_channel_text; keep_upgrade_channel "$3"')
+            r = subprocess.run([BASH, '-c', call, 'x', (R / 'linux' / 'uninstall-resident-linux.sh').as_posix(), root, keep], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            for line in ('upgrade-v1=yes', 'generations=g1 ', 'upgrade-v2=yes', 'upgrade-ordinals=o1 '):
+                self.assertIn(line, r.stdout)
+            for p in ('upgrade-v1', 'generations', 'upgrade-v2', 'upgrade-ordinals', 'archive'):
+                self.assertFalse(os.path.lexists(f'{opt}/{p}'), f'moved away: {p}')
+            for p in ('upgrade-v1/manifest.json', 'generations/g1/resident-v1/x', 'upgrade-v2/manifest.json', 'upgrade-ordinals/o1/resident-v1/x',
+                      'opt-archive/next-a/y', 'upgrade-state/g1.json', 'upgrade-state/o2.json', 'install-plan.json', 'upgrade-v1-install-plan.json',
+                      'upgrade-v2-install-plan.json'):
+                self.assertTrue(os.path.lexists(f'{keep}/{p}'), f'kept, not deleted: {p}')
 
 
 class Primitives(unittest.TestCase):
@@ -880,7 +945,7 @@ class LinuxScripts(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
         with tempfile.TemporaryDirectory() as d:
             pkg = pathlib.Path(d)
-            names = ['upgrade-v1/bin/clued-ci-upgrade-linux', 'upgrade-v1/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v1/manifest.json']
+            names = ['upgrade-v2/bin/clued-ci-upgrade-linux', 'upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json']
             for n in names:
                 write(str(pkg / n), 'content of ' + n)
             script = (R / 'linux' / 'install-resident-linux.sh')
@@ -890,9 +955,9 @@ class LinuxScripts(unittest.TestCase):
             for n in names:
                 self.assertRegex(r.stdout, re.escape(sha(('content of ' + n).encode())) + r' [ *]' + re.escape(n))
         text = script.read_text(encoding='utf-8')
-        apply = text[text.index('    --apply-upgrade-v1)'):text.index('    --adopt-generation)')]
+        apply = text[text.index('    --apply-upgrade-v2)'):text.index('    --adopt-upgrade-ordinal)')]
         self.assertNotIn('$pkg/', apply.split('st=$(stage_copy_upgrade')[1], 'nothing is read from the package after staging')
-        self.assertIn('adopt --generation 1 --package', text)
+        self.assertIn('adopt --upgrade-ordinal 1 --package', text)
 
     def test_no_host_package_is_held_and_the_install_enables_the_distribution_security_updates(self):
         linux = TOOL.parent.parent
@@ -938,7 +1003,7 @@ class RealSigner(World):
             os.chmod(f, 0o600)
             write(f, tool.canonical_bytes(q))
             subprocess.run([NODE, '--input-type=module', '-e', sign_payload, f'{kdir}/key.pem', f], check=True, capture_output=True)
-        # generation 1 was adopted before the re-signing: adopt again on a fresh state
+        # upgrade ordinal 1 was adopted before the re-signing: adopt again on a fresh state
         rmtree(self.P['state'])
         tool.adopt(self.P, self.host, 1, PKG1)
         if change:

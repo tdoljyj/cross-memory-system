@@ -45,11 +45,11 @@ export class LinuxPort {
   }
 
   versionFacts(opId, key) { return this.call('linux-version-facts', opId, {}, key); }
-  stage({ opId, packageManifestSha256, generation, linuxManifestSha256 }, key) { return this.call('linux-upgrade-stage', opId, { packageManifestSha256, generation, linuxManifestSha256 }, key); }
-  switch({ opId, fromGeneration, toGeneration, linuxManifestSha256 }, key) { return this.call('linux-upgrade-switch', opId, { fromGeneration, toGeneration, linuxManifestSha256 }, key); }
-  rollback({ opId, fromGeneration, toGeneration }, key) { return this.call('linux-upgrade-rollback', opId, { fromGeneration, toGeneration }, key); }
-  verify({ opId, generation }, key) { return this.call('linux-upgrade-verify', opId, { generation }, key); }
-  retain({ opId, generation }, key) { return this.call('linux-upgrade-retain', opId, { generation, keep: UPGRADE_RETAIN_KEEP }, key); }
+  stage({ opId, packageManifestSha256, upgradeOrdinal, linuxManifestSha256 }, key) { return this.call('linux-upgrade-stage', opId, { packageManifestSha256, upgradeOrdinal, linuxManifestSha256 }, key); }
+  switch({ opId, fromUpgradeOrdinal, toUpgradeOrdinal, linuxManifestSha256 }, key) { return this.call('linux-upgrade-switch', opId, { fromUpgradeOrdinal, toUpgradeOrdinal, linuxManifestSha256 }, key); }
+  rollback({ opId, fromUpgradeOrdinal, toUpgradeOrdinal }, key) { return this.call('linux-upgrade-rollback', opId, { fromUpgradeOrdinal, toUpgradeOrdinal }, key); }
+  verify({ opId, upgradeOrdinal }, key) { return this.call('linux-upgrade-verify', opId, { upgradeOrdinal }, key); }
+  retain({ opId, upgradeOrdinal }, key) { return this.call('linux-upgrade-retain', opId, { upgradeOrdinal, keep: UPGRADE_RETAIN_KEEP }, key); }
   // The facts the companion keeps in responses\version-facts.json (null: none or invalid).
   readFacts() { return this.mailbox.readVersionFacts(); }
 }

@@ -18,6 +18,7 @@ spec.loader.exec_module(h)
 
 
 class History(unittest.TestCase):
+    LEGACY = False
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -27,27 +28,37 @@ class History(unittest.TestCase):
         self.windows = self.root / 'windows'
         self.groups = {k: (str(self.opt / Path(src).relative_to(h.OPT)) if src.startswith(h.OPT) else
                            str(self.state / Path(src).relative_to(h.STATE)), kept) for k, (src, kept) in h.GROUPS.items()}
-        self.write(self.opt / 'upgrade-v1/tool', b'old tool')
-        self.write(self.opt / 'generations/g1/resident-v1/old', b'old generation one')
-        self.write(self.opt / 'generations/g2/source-v2/old', b'rolled back generation two')
+        L = self.LEGACY
+        # LEGACY=True is a node installed before the upgrade-ordinal rename (upgrade-v1, generations/g<N>, facts /1 and current /1 name the
+        # ordinal 'generation'); the checker reads both layouts for good.
+        self.key = 'generation' if L else 'upgradeOrdinal'
+        self.write(self.opt / ('upgrade-v1' if L else 'upgrade-v2') / 'tool', b'old tool')
+        self.write(self.opt / ('generations/g1' if L else 'upgrade-ordinals/o1') / 'resident-v1/old', b'old upgrade ordinal one')
+        self.write(self.opt / ('generations/g2' if L else 'upgrade-ordinals/o2') / 'source-v2/old', b'rolled back upgrade ordinal two')
         self.write(self.opt / 'archive/old-evidence', b'kept evidence')
         self.write(self.state / 'install-plan.json', b'{}')
-        self.write(self.state / 'upgrade-v1-install-plan.json', b'{}')
-        self.facts = {'contract': 'clued.independent-ci.linux-version-facts/1', 'generation': 1, 'staged': None,
+        self.write(self.state / ('upgrade-v1-install-plan.json' if L else 'upgrade-v2-install-plan.json'), b'{}')
+        self.facts = {'contract': 'clued.independent-ci.linux-version-facts/' + ('1' if L else '2'), self.key: 1, 'staged': None,
                       'pinsOk': True, 'sourceCommit': 'a' * 40, 'ciSourceManifestSha256': 'b' * 64, 'manifestSha256': 'c' * 64}
-        self.cur = {'contract': 'clued.independent-ci.linux-upgrade-current/1', 'generation': 1,
+        self.cur = {'contract': 'clued.independent-ci.linux-upgrade-current/' + ('1' if L else '2'), self.key: 1,
                     'opId': 'historical-completed-op', 'sourceCommit': 'a' * 40,
                     'ciSourceManifestSha256': 'b' * 64, 'linuxManifestSha256': 'c' * 64, 'packageManifestSha256': 'd' * 64}
+        self.record_contract = 'clued.independent-ci.linux-upgrade-' + ('generation/1' if L else 'ordinal/1')
+        self.rec1, self.rec2 = ('g1.json', 'g2.json') if L else ('o1.json', 'o2.json')
         self.doc(self.state / 'upgrade/current.json', self.cur)
-        self.doc(self.state / 'upgrade/g1.json', {**self.cur, 'contract': 'clued.independent-ci.linux-upgrade-generation/1'})
-        self.doc(self.state / 'upgrade/g2.json', {'generation': 2, 'outcome': 'rolled-back'})
-        self.doc(self.windows / 'status.json', {'contract': 'clued.independent-ci.resident-upgrade-status/1', 'op': None,
+        self.doc(self.state / 'upgrade' / self.rec1, {**self.cur, 'contract': self.record_contract})
+        self.doc(self.state / 'upgrade' / self.rec2, {self.key: 2, 'outcome': 'rolled-back'})
+        self.doc(self.windows / 'status.json', {'contract': 'clued.independent-ci.resident-upgrade-status/' + ('1' if L else '2'), 'op': None,
                                               'writtenAt': datetime.datetime.now(datetime.timezone.utc).isoformat()})
-        self.doc(self.windows / 'current.json', {'contract': 'clued.independent-ci.resident-generation/1',
-                                               'linux': {'generation': 1, 'manifestSha256': 'c' * 64, 'ciSourceManifestSha256': 'b' * 64}})
-        lines = ['active=', 'opt=yes', 'units=clued-ci-worker@.service', 'saved-wsl-conf=', 'upgrade-v1=yes',
-                 'generations=g1 g2 ', 'archive=yes', 'staging=', 'upgrade-state=current.json g1.json g2.json ',
-                 'saved-plans= install-plan.json upgrade-v1-install-plan.json']
+        self.doc(self.windows / 'current.json', {'contract': 'clued.independent-ci.resident-generation/1' if L else 'clued.independent-ci.resident-upgrade-ordinal/1',
+                                               'linux': {self.key: 1, 'manifestSha256': 'c' * 64, 'ciSourceManifestSha256': 'b' * 64}})
+        self.ords = '' if L else 'o1 o2 '
+        self.gens = 'g1 g2 ' if L else ''
+        lines = ['active=', 'opt=yes', 'units=clued-ci-worker@.service', 'saved-wsl-conf=',
+                 'upgrade-v2=' + ('' if L else 'yes'), 'upgrade-ordinals=' + self.ords,
+                 'upgrade-v1=' + ('yes' if L else ''), 'generations=' + self.gens,
+                 'archive=yes', 'staging=', 'upgrade-state=current.json ' + self.rec1 + ' ' + self.rec2 + ' ',
+                 'saved-plans= install-plan.json ' + ('upgrade-v1-install-plan.json' if L else 'upgrade-v2-install-plan.json')]
         self.plan = '\n'.join(lines) + '\n' + json.dumps({'status': 'DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN',
                                                          'planSha256': hashlib.sha256('\n'.join(lines).encode()).hexdigest()})
 
@@ -69,27 +80,27 @@ class History(unittest.TestCase):
             h.verify(snap, windows=str(self.windows))
 
     def test_a_half_installed_node_is_judged_by_the_linux_sides_own_history(self):
-        # DESIGN section 73, desk-w-591 on 2026-11-13 (package 45d41ebf, phase A): Linux is generation 1 of the package whose launch
-        # stopped past phase B, its own current.json and g1.json say so, and the Windows record still names the Linux generation of
+        # DESIGN section 73, desk-w-591 on 2026-11-13 (package 45d41ebf, phase A): Linux is upgrade ordinal 1 of the package whose launch
+        # stopped past phase B, its own current.json and o1.json (g1.json before the rename) say so, and the Windows record still names the Linux ordinal of
         # the install before it. Phase A refused HISTORY_WINDOWS_GENERATION_MISMATCH / UPGRADE_HISTORY_NOT_SETTLED with nothing written.
-        self.doc(self.windows / 'current.json', {'contract': 'clued.independent-ci.resident-generation/1', 'ciSourceManifestSha256': '1' * 64,
-                                               'linux': {'generation': 1, 'manifestSha256': 'c' * 64, 'ciSourceManifestSha256': '1' * 64}})
+        self.doc(self.windows / 'current.json', {'contract': 'clued.independent-ci.resident-generation/1' if self.LEGACY else 'clued.independent-ci.resident-upgrade-ordinal/1', 'ciSourceManifestSha256': '1' * 64,
+                                               'linux': {self.key: 1, 'manifestSha256': 'c' * 64, 'ciSourceManifestSha256': '1' * 64}})
         snap = self.capture()                       # phase A
         h.verify(snap, windows=str(self.windows))   # phase B, before anything is moved
-        self.assertEqual((snap['generation'], snap['facts']['ciSourceManifestSha256']), (1, 'b' * 64))
+        self.assertEqual((snap['upgradeOrdinal'], snap['facts']['ciSourceManifestSha256']), (1, 'b' * 64))
         # what the Windows side must still say is only that no upgrade operation is under way
-        self.doc(self.windows / 'status.json', {'contract': 'clued.independent-ci.resident-upgrade-status/1', 'op': {'opId': 'x'},
+        self.doc(self.windows / 'status.json', {'contract': 'clued.independent-ci.resident-upgrade-status/' + ('1' if self.LEGACY else '2'), 'op': {'opId': 'x'},
                                               'writtenAt': datetime.datetime.now(datetime.timezone.utc).isoformat()})
         with self.assertRaisesRegex(ValueError, 'WINDOWS_UPGRADE_OPERATION_PRESENT_OR_UNKNOWN'):
             self.capture()
         with self.assertRaisesRegex(ValueError, 'WINDOWS_UPGRADE_OPERATION_PRESENT_OR_UNKNOWN'):
             h.verify(snap, windows=str(self.windows))
 
-    def test_pending_stage_and_mismatching_current_generation_are_refused(self):
-        for change in ({'staged': {'generation': 2}}, {'generation': 2}):
+    def test_pending_stage_and_mismatching_current_upgrade_ordinal_are_refused(self):
+        for change in ({'staged': {self.key: 2}}, {self.key: 2}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.capture({**self.facts, **change})
-        self.doc(self.state / 'upgrade/g1.json', {**self.cur, 'contract': 'clued.independent-ci.linux-upgrade-generation/1', 'sourceCommit': 'e' * 40})
+        self.doc(self.state / 'upgrade' / self.rec1, {**self.cur, 'contract': self.record_contract, 'sourceCommit': 'e' * 40})
         with self.assertRaisesRegex(ValueError, 'HISTORY_CURRENT_RECORD_MISMATCH'):
             self.capture()
 
@@ -132,8 +143,8 @@ class History(unittest.TestCase):
 
     def test_unreported_history_and_incorrect_plan_hash_are_refused(self):
         with self.assertRaisesRegex(ValueError, 'UNINSTALL_PLAN_HASH_MISMATCH'):
-            self.capture(plan=self.plan.replace('generations=g1 g2 ', 'generations='))
-        self.write(self.opt / 'generations/unreported/file', b'x')
+            self.capture(plan=self.plan.replace('=' + (self.gens or self.ords), '=', 1))
+        self.write(self.opt / ('generations' if self.LEGACY else 'upgrade-ordinals') / 'unreported/file', b'x')
         with self.assertRaisesRegex(ValueError, 'HISTORY_PLAN_NOT_LIVE'):
             self.capture()
 
@@ -147,18 +158,24 @@ class History(unittest.TestCase):
         keep = self.root / 'kept'
         source = ROOT.parent / 'linux/uninstall-resident-linux.sh'
         code = ('source "$1"; CI_OPT="$2/opt/clued-independent-ci"; STATE="$2/var/lib/clued-independent-ci"; '
-                'UPG="$CI_OPT/upgrade-v1"; GENS="$CI_OPT/generations"; ARCH="$CI_OPT/archive"; '
-                'UPG_STATE="$STATE/resident/upgrade"; SAVED_PLANS="$STATE/resident/install-plan.json $STATE/resident/upgrade-v1-install-plan.json"; '
+                'UPG="$CI_OPT/upgrade-v2"; ORDS="$CI_OPT/upgrade-ordinals"; UPG_V1="$CI_OPT/upgrade-v1"; GENS_V1="$CI_OPT/generations"; ARCH="$CI_OPT/archive"; '
+                'UPG_STATE="$STATE/resident/upgrade"; SAVED_PLANS="$STATE/resident/install-plan.json $STATE/resident/upgrade-v2-install-plan.json"; '
+                'SAVED_PLANS_V1="$STATE/resident/upgrade-v1-install-plan.json"; '
                 'keep_upgrade_channel "$3"')
         result = subprocess.run([bash, '--noprofile', '--norc', '-c', code, 'x', source.as_posix(), self.root.as_posix(), keep.as_posix()],
                                 capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         h.verify(snap, str(keep))
         self.assertTrue(all(not os.path.lexists(src) for src, _ in self.groups.values()))
-        self.assertEqual((keep / 'generations/g2/source-v2/old').read_bytes(), b'rolled back generation two')
+        self.assertEqual((keep / ('generations/g2' if self.LEGACY else 'upgrade-ordinals/o2') / 'source-v2/old').read_bytes(), b'rolled back upgrade ordinal two')
         (keep / 'opt-archive/old-evidence').unlink()
         with self.assertRaisesRegex(ValueError, 'KEPT_HISTORY_CHANGED_OR_INCOMPLETE'):
             h.verify(snap, str(keep))
+
+
+class LegacyHistory(History):
+    """A node installed before the rename: upgrade-v1, generations/g<N>, facts /1 and current /1 name the ordinal 'generation'."""
+    LEGACY = True
 
 
 if __name__ == '__main__':
@@ -166,7 +183,7 @@ if __name__ == '__main__':
 
 
 class HistoryLimitsTest(unittest.TestCase):
-    """DESK 2026-11-08: 29 upgraded generations kept about 300 000 history entries (archive g1-g26), over the old 200 000
+    """DESK 2026-11-08: 29 upgrades kept about 300 000 history entries (archive g1-g26), over the old 200 000
     bound, and the snapshot of them is tens of MB, over the old 4 MB JSON bound; phase A refused HISTORY_TREE_TOO_LARGE."""
 
     def test_bounds_fit_a_long_upgrade_history(self):

@@ -147,13 +147,13 @@ export async function runSlot(ports, { slotsRoot, layout: layoutOf = slotLayout 
   }
 }
 
-// An upgrade moved the node to another generation (upgradecurrent.json names it; this file lives in resident<generation>src):
-// this loop ends between jobs and the service starts the new generation's file. Unreadable: not moved (the service checks it).
-export function generationMoved(currentText, entryFile) {
-  let generation = null;
-  try { generation = JSON.parse(currentText)?.residentManifestSha256; } catch { generation = null; }
+// An upgrade moved the node to another resident build (upgradecurrent.json names it; this file lives in resident<residentSha>src):
+// this loop ends between jobs and the service starts the new resident build's file. Unreadable: not moved (the service checks it).
+export function residentMoved(currentText, entryFile) {
+  let residentSha = null;
+  try { residentSha = JSON.parse(currentText)?.residentManifestSha256; } catch { residentSha = null; }
   const mine = path.win32.basename(path.win32.dirname(path.win32.dirname(entryFile)));
-  return typeof generation === 'string' && /^[0-9a-f]{64}$/.test(generation) && generation !== mine;
+  return typeof residentSha === 'string' && /^[0-9a-f]{64}$/.test(residentSha) && residentSha !== mine;
 }
 
 // ---- the service's child: the ports are the installed binaries' verbs, JSON on stdin and the last stdout line
@@ -177,7 +177,7 @@ export function servicePorts({ root, slotsRoot }) {
   const must = (answer, code) => { if (answer?.ok !== true) fail(answer?.code ?? code); return answer; };
   return {
     stopped: () => {
-      try { return generationMoved(readFileSync(path.win32.join(root, 'upgrade', 'current.json'), 'utf8'), fileURLToPath(import.meta.url)); } catch { return false; }
+      try { return residentMoved(readFileSync(path.win32.join(root, 'upgrade', 'current.json'), 'utf8'), fileURLToPath(import.meta.url)); } catch { return false; }
     },
     oldService: () => verb(slots, ['--old-service', slotsRoot]),
     requestJit: slot => verb(broker, ['--runner-jit'], { contract: JIT_REQUEST_CONTRACT, slot }),

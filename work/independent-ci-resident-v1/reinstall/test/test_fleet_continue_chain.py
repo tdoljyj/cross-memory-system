@@ -309,7 +309,7 @@ class Steps(unittest.TestCase):
     stops = base.ContinueStep.stops
 
     def a_timeout(self, a_stdout, **case):
-        done = json.dumps({'status': 'LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1', 'evidence': '/mnt/x/out/' + ATIMEOUT_EXTRA[0], 'versionFacts': '/mnt/x/out/' + ATIMEOUT_EXTRA[1]})
+        done = json.dumps({'status': 'LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1', 'evidence': '/mnt/x/out/' + ATIMEOUT_EXTRA[0], 'versionFacts': '/mnt/x/out/' + ATIMEOUT_EXTRA[1]})
 
         def lay(s):
             out = s.ci / 'resident' / 'install' / RUN_NAME / 'out'; out.mkdir(parents=True)
@@ -354,7 +354,7 @@ class Steps(unittest.TestCase):
         return self.run_step(lay, completed=base.LINUX_DONE[:7], linuxFrom='out-directory', priorPinsOverride={}, companion=True, **dict({'mode': 'before'}, **case))
 
     def test_a_b_timeout_continuation_stopped_after_its_capture_is_continued_again_on_a_companion_node(self):
-        done = 'moved x\n' + json.dumps({'status': 'LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1', 'evidence': 'E_PATH', 'versionFacts': 'F_PATH'}) + '\n'
+        done = 'moved x\n' + json.dumps({'status': 'LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1', 'evidence': 'E_PATH', 'versionFacts': 'F_PATH'}) + '\n'
         r, produced, s = self.companion_b(done, mode='twice', failLocksOnce=True)
         self.assertEqual((r['firstStop'], r['stopped']), ('EXTERNAL_RESIDENT_BINARY_LOCK', None))   # the first run stopped after its captures, the second passed
         self.assertEqual(r['done'], ['file-locks', 'tokens-carried', 'continued-before-uninstall'])
@@ -381,7 +381,7 @@ class Steps(unittest.TestCase):
                         self.assertEqual(base.run_process_pids(produced), [s.live_pid] if live else [])
 
     def test_a_run_with_a_process_is_not_read_even_when_its_last_line_looks_final(self):
-        done = 'moved x\n' + json.dumps({'status': 'LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1', 'evidence': 'E_PATH', 'versionFacts': 'F_PATH'}) + '\n'
+        done = 'moved x\n' + json.dumps({'status': 'LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1', 'evidence': 'E_PATH', 'versionFacts': 'F_PATH'}) + '\n'
         for companion in (True, False):
             with self.subTest(companion=companion):
                 if companion:

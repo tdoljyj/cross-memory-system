@@ -167,15 +167,15 @@ public static class RunnerSlotPureTests {
     byte[] manifest = Utf8("{\"contract\":\"clued.independent-ci.resident-installed-manifest/1\",\"root\":\"resident\",\"files\":[{\"path\":\"src/a.mjs\",\"sha256\":\"" + new string('0', 64) + "\",\"bytes\":1}," + row + "]}");
     string current = "{\"residentManifestSha256\":\"" + RunnerSlotCore.Sha256(manifest) + "\",\"other\":1}";
     string g;
-    Same(null, RunnerSlotCore.CheckEntry(current, manifest, entry, out g), "entry fine"); Same(RunnerSlotCore.Sha256(manifest), g, "generation");
+    Same(null, RunnerSlotCore.CheckEntry(current, manifest, entry, out g), "entry fine"); Same(RunnerSlotCore.Sha256(manifest), g, "resident");
     Same("RUNNER_SLOT_ENTRY_CHANGED", RunnerSlotCore.CheckEntry(current, manifest, Utf8("export {}; \n"), out g), "entry changed");
     Same("RUNNER_SLOT_ENTRY_CHANGED", RunnerSlotCore.CheckEntry(current, manifest, null, out g), "entry missing");
-    Same("RUNNER_SLOT_MANIFEST_NOT_THE_GENERATION", RunnerSlotCore.CheckEntry("{\"residentManifestSha256\":\"" + new string('1', 64) + "\"}", manifest, entry, out g), "other generation");
-    Same("RUNNER_SLOT_GENERATION_UNREADABLE", RunnerSlotCore.CheckEntry("{}", manifest, entry, out g), "no generation");
-    Same("RUNNER_SLOT_GENERATION_UNREADABLE", RunnerSlotCore.CheckEntry("x", manifest, entry, out g), "current not json");
+    Same("RUNNER_SLOT_MANIFEST_NOT_THE_RESIDENT", RunnerSlotCore.CheckEntry("{\"residentManifestSha256\":\"" + new string('1', 64) + "\"}", manifest, entry, out g), "other resident");
+    Same("RUNNER_SLOT_RESIDENT_UNREADABLE", RunnerSlotCore.CheckEntry("{}", manifest, entry, out g), "no resident");
+    Same("RUNNER_SLOT_RESIDENT_UNREADABLE", RunnerSlotCore.CheckEntry("x", manifest, entry, out g), "current not json");
     byte[] without = Utf8("{\"files\":[]}");
     Same("RUNNER_SLOT_ENTRY_NOT_IN_MANIFEST", RunnerSlotCore.CheckEntry("{\"residentManifestSha256\":\"" + RunnerSlotCore.Sha256(without) + "\"}", without, entry, out g), "not in manifest");
-    Same(null, g, "no generation when refused");
+    Same(null, g, "no resident when refused");
   }
 
   static void Small() {

@@ -75,7 +75,7 @@ class Fixture:
             self.facts_roles[role] = {'policySha256': sha(b'policy ' + role.encode()), 'qualificationSha256': sha(b'q ' + role.encode())}
         src_manifest = b'{"installed":"source manifest"}'
         open(os.path.join(inst_dir, 'roles-v3', 'formal-source-manifest-v2.json'), 'wb').write(src_manifest)
-        self.facts = {'contract': 'clued.independent-ci.linux-version-facts/1', 'generation': 1, 'staged': None, 'pinsOk': True, 'sourceCommit': 'c' * 40,
+        self.facts = {'contract': 'clued.independent-ci.linux-version-facts/2', 'upgradeOrdinal': 1, 'staged': None, 'pinsOk': True, 'sourceCommit': 'c' * 40,
                       'ciSourceManifestSha256': sha(src_manifest), 'manifestSha256': sha(im), 'roles': self.facts_roles,
                       'upgradeToolSha256': 'd' * 64,
                       'observedAt': datetime.datetime.now(datetime.timezone.utc).isoformat()}
@@ -126,12 +126,12 @@ class FakeHost:
             plan.update({'upgraderService': upgrader, 'upgradeOpState': None, 'executorAlive': True})
         self.uninstall = {'status': 'DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN', 'planSha256': 'f' * 64, 'plan': plan}
         self.derive = derive or {'status': 'ROLE_POLICIES_V3_AND_UNSIGNED_PAYLOADS_WRITTEN', 'roles': {'gitleaks': {'repinned': {'entrySha256': {'old': 'o', 'new': 'n'}}}}}
-        gen_linux = {'generation': 1, 'manifestSha256': fx.facts['manifestSha256'], 'ciSourceManifestSha256': fx.facts['ciSourceManifestSha256']}
+        gen_linux = {'upgradeOrdinal': 1, 'manifestSha256': fx.facts['manifestSha256'], 'ciSourceManifestSha256': fx.facts['ciSourceManifestSha256']}
         self.json = {
             ('install', 'install-receipt.json'): {'residentManifestSha256': '9' * 64},
             ('state', 'status.json'): {'writtenAt': 'x', 'executor': {'state': 'PAUSED'}, 'current': None, 'halt': None},
             ('upgrade', 'status.json'): {'op': None},
-            ('upgrade', 'current.json'): {'contract': 'clued.independent-ci.resident-generation/1', 'generation': 1, 'packageManifestSha256': '8' * 64, 'linux': gen_linux},
+            ('upgrade', 'current.json'): {'contract': 'clued.independent-ci.resident-upgrade-ordinal/1', 'upgradeOrdinal': 1, 'packageManifestSha256': '8' * 64, 'linux': gen_linux},
             ('upgrade', 'mailbox', 'responses', 'version-facts.json'): fx.facts,
         }
         self.live_facts = json.loads(json.dumps(fx.facts))
@@ -222,7 +222,7 @@ class Rehearsal(unittest.TestCase):
     def test_version_facts_accept_the_optional_live_matches_current(self):
         # the Linux tool writes liveMatchesCurrent (DESK 2026-11-13: a strict key set refused the node's own facts)
         for v in (True, False, None):
-            self.assertEqual(rehearse.version_facts(json.dumps({**self.fx.facts, 'liveMatchesCurrent': v}).encode())['generation'], 1)
+            self.assertEqual(rehearse.version_facts(json.dumps({**self.fx.facts, 'liveMatchesCurrent': v}).encode())['upgradeOrdinal'], 1)
         with self.assertRaisesRegex(ValueError, 'LINUX_FACTS_INVALID'):
             rehearse.version_facts(json.dumps({**self.fx.facts, 'liveMatchesCurrent': 'yes'}).encode())
         with self.assertRaisesRegex(ValueError, 'LINUX_FACTS_INVALID'):
@@ -250,13 +250,40 @@ class Rehearsal(unittest.TestCase):
         self.assertNotIn(key, host.json)
         self.assertEqual(open(path, 'rb').read(), before)
 
+    def test_a_node_installed_before_the_rename_is_rehearsed_with_its_old_names(self):
+        # LEGACY transition entry (naming PR-C): facts /1 and the record resident-generation/1 name the upgrade ordinal 'generation'
+        legacy = lambda d: {**{k: v for k, v in d.items() if k != 'upgradeOrdinal'}, 'generation': d['upgradeOrdinal']}
+        facts = {**legacy(self.fx.facts), 'contract': 'clued.independent-ci.linux-version-facts/1'}
+        host = FakeHost(self.fx)
+        host.json[('upgrade', 'mailbox', 'responses', 'version-facts.json')] = facts
+        host.live_facts = facts
+        cur = host.json[('upgrade', 'current.json')]
+        host.json[('upgrade', 'current.json')] = {**legacy(cur), 'contract': 'clued.independent-ci.resident-generation/1', 'linux': legacy(cur['linux'])}
+        report = self.run_with(host)
+        self.assertEqual((report['status'], report['findings']), ('REHEARSAL_PASS', []))
+        self.assertEqual(report['checks']['linux']['upgradeOrdinal'], 1)
+        # the new contract with the old key is not a legacy document
+        with self.assertRaisesRegex(ValueError, 'LINUX_FACTS_INVALID'):
+            rehearse.version_facts(json.dumps({**facts, 'contract': self.fx.facts['contract']}).encode())
+
     def test_live_reader_uses_only_the_existing_fixed_read_command(self):
         expected = ['wsl.exe', '-d', 'configured-distro', '-u', 'root', '--exec', '/usr/bin/env', '-i',
                     'PATH=/usr/bin:/bin', 'HOME=/root', 'LANG=C', 'LC_ALL=C', 'GIT_NO_REPLACE_OBJECTS=1',
-                    '/usr/bin/python3.12', '-I', '/opt/clued-independent-ci/upgrade-v1/bin/clued-ci-upgrade-linux', 'version-facts']
+                    '/usr/bin/python3.12', '-I', '/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux', 'version-facts']
         with mock.patch.object(rehearse.subprocess, 'run', return_value=mock.Mock(returncode=0, stdout=b'original stdout')) as run:
             self.assertEqual(rehearse.Host().live_version_facts('configured-distro'), (0, b'original stdout'))
         run.assert_called_once_with(expected, capture_output=True, timeout=90)
+
+    def test_live_reader_falls_back_to_the_old_tool_path_only_when_the_new_one_does_not_exist(self):
+        # LEGACY transition entry: a node installed before the rename has the frozen tool at upgrade-v1
+        old = '/opt/clued-independent-ci/upgrade-v1/bin/clued-ci-upgrade-linux'
+        with mock.patch.object(rehearse.subprocess, 'run', side_effect=[mock.Mock(returncode=2, stdout=b''), mock.Mock(returncode=0, stdout=b'old tool')]) as run:
+            self.assertEqual(rehearse.Host().live_version_facts('configured-distro'), (0, b'old tool'))
+        self.assertEqual([c.args[0][-2] for c in run.call_args_list], [run.call_args_list[0].args[0][-2], old])
+        self.assertIn('upgrade-v2', run.call_args_list[0].args[0][-2])
+        with mock.patch.object(rehearse.subprocess, 'run', return_value=mock.Mock(returncode=1, stdout=b'{"status":"REFUSED"}')) as run:
+            self.assertEqual(rehearse.Host().live_version_facts('configured-distro'), (1, b'{"status":"REFUSED"}'))
+        self.assertEqual(run.call_count, 1, 'a refusal of the new tool is not a missing tool')
 
     def test_snapshot_and_live_observation_can_have_different_fresh_timestamps(self):
         host = FakeHost(self.fx)
@@ -295,7 +322,7 @@ class Rehearsal(unittest.TestCase):
                 self.assertIn('LINUX_FACTS_INVALID', codes(self.run_with(host)))
 
     def test_fact_shape_rejects_role_path_injection_missing_roles_and_bad_hashes(self):
-        for change in ({'generation': True}, {'contract': 'wrong'}, {'roles': {'../outside': self.fx.facts_roles['gitleaks']}},
+        for change in ({'upgradeOrdinal': True}, {'contract': 'wrong'}, {'roles': {'../outside': self.fx.facts_roles['gitleaks']}},
                        {'roles': {'gitleaks': self.fx.facts_roles['gitleaks']}}, {'sourceCommit': 'wrong'}, {'manifestSha256': None}):
             with self.subTest(change=change):
                 report = self.run_with(FakeHost(self.fx), linux_version_facts=self.snapshot(dict(self.fx.facts, **change)))
@@ -312,14 +339,14 @@ class Rehearsal(unittest.TestCase):
                 self.assertIn(code, codes(report))
 
     def test_staged_or_failed_pins_facts_fail_closed(self):
-        for change in ({'pinsOk': False}, {'staged': {'generation': 2}}):
+        for change in ({'pinsOk': False}, {'staged': {'upgradeOrdinal': 2}}):
             with self.subTest(change=change):
                 report = self.run_with(FakeHost(self.fx), linux_version_facts=self.snapshot(dict(self.fx.facts, **change)))
-                self.assertIn('LINUX_FACTS_NOT_A_SETTLED_GENERATION', codes(report))
+                self.assertIn('LINUX_FACTS_NOT_A_SETTLED_UPGRADE_ORDINAL', codes(report))
 
-    def test_snapshot_wrong_tool_and_generation_still_fail(self):
+    def test_snapshot_wrong_tool_and_upgrade_ordinal_still_fail(self):
         for change, code in (({'upgradeToolSha256': '0' * 64}, 'LINUX_FACTS_SNAPSHOT_NOT_THE_LIVE_NODE'),
-                             ({'generation': 2}, 'LINUX_FACTS_NOT_THE_GENERATION_RECORD')):
+                             ({'upgradeOrdinal': 2}, 'LINUX_FACTS_NOT_THE_UPGRADE_ORDINAL_RECORD')):
             with self.subTest(change=change):
                 report = self.run_with(FakeHost(self.fx), linux_version_facts=self.snapshot(dict(self.fx.facts, **change)))
                 self.assertIn(code, codes(report))
@@ -483,9 +510,9 @@ class Rehearsal(unittest.TestCase):
         self.assertIn('INSTALLED_ROLES_COPY_STALE', c)
         self.assertIn('INSTALLED_LINUX_MANIFEST_COPY_STALE', c)
 
-    def test_facts_not_the_generation_record(self):
-        h = FakeHost(self.fx); h.json[('upgrade', 'current.json')]['linux']['generation'] = 2
-        self.assertIn('LINUX_FACTS_NOT_THE_GENERATION_RECORD', codes(self.run_with(h)))
+    def test_facts_not_the_upgrade_ordinal_record(self):
+        h = FakeHost(self.fx); h.json[('upgrade', 'current.json')]['linux']['upgradeOrdinal'] = 2
+        self.assertIn('LINUX_FACTS_NOT_THE_UPGRADE_ORDINAL_RECORD', codes(self.run_with(h)))
 
     def test_installed_verify(self):
         r = self.run_with(FakeHost(self.fx, verify='denied'))
@@ -564,9 +591,9 @@ class CompanionHost(FakeHost):
         self.json[ROLES_PUBLIC_KEY] = self.roles_public()
         self.windows_argv = self.windows_installed = None
 
-    def roles_public(self, generation=1, files=None):
+    def roles_public(self, upgrade_ordinal=1, files=None):
         files = files or {name: (b'q ' if name.endswith('.qualification.json') else b'policy ') + name.split('.')[0].encode() for name in rehearse.ROLES_PUBLIC_NAMES}
-        return {'contract': 'clued.independent-ci.linux-roles-public/1', 'generation': generation, 'factsObservedAt': self.fx.facts['observedAt'],
+        return {'contract': 'clued.independent-ci.linux-roles-public/2', 'upgradeOrdinal': upgrade_ordinal, 'factsObservedAt': self.fx.facts['observedAt'],
                 'observedAt': '2026-11-12T12:00:00.123Z', 'files': {n: {'sha256': sha(b), 'base64': base64.b64encode(b).decode()} for n, b in files.items()}}
 
     def read_bounded(self, p, limit):
@@ -603,15 +630,15 @@ class CompanionNode(unittest.TestCase):
 
     def test_a_half_installed_node_is_rehearsed_as_it_is_by_the_generic_package(self):
         # DESIGN section 73 (desk-w-591, 2026-11-13): an earlier launch stopped after Linux B. The Windows record still names the Linux
-        # generation before it, the installed verify fails two-sides-consistent and nothing else, and the Linux side's Source manifest is
+        # upgrade ordinal before it, the installed verify fails two-sides-consistent and nothing else, and the Linux side's Source manifest is
         # not on the Windows side (prepare gives no copy). The generic package replaces both sides: recorded and left to Linux phase A.
         os.remove(self.fx.installed_manifest)
         os.remove(os.path.join(self.fx.cfg['linux']['installedRoles'], 'formal-source-manifest-v2.json'))
         host = CompanionHost(self.fx, verify='two-sides')
-        host.json[('upgrade', 'current.json')]['linux'] = {'generation': 1, 'manifestSha256': 'a' * 64, 'ciSourceManifestSha256': 'b' * 64}
+        host.json[('upgrade', 'current.json')]['linux'] = {'upgradeOrdinal': 1, 'manifestSha256': 'a' * 64, 'ciSourceManifestSha256': 'b' * 64}
         r = self.run_with(host, installed_linux_in_phase_a=True)
         self.assertEqual((r['status'], r['findings']), ('REHEARSAL_PASS', []))
-        self.assertIs(r['checks']['linux']['sameAsTheGenerationRecord'], False)
+        self.assertIs(r['checks']['linux']['sameAsTheUpgradeOrdinalRecord'], False)
         deferred = {'deferredTo': 'linux-phase-a', 'reason': 'INSTALLED_SOURCE_MANIFEST_BYTES_NOT_ON_WINDOWS'}
         self.assertEqual(r['checks']['linux']['installedSourceManifestCopy'], dict(deferred, expectedSha256=self.fx.facts['ciSourceManifestSha256']))
         self.assertEqual(r['checks']['roles'], deferred)
@@ -619,7 +646,7 @@ class CompanionNode(unittest.TestCase):
         self.assertEqual(r['checks']['linux']['rolesCopy'], self.fx.facts_roles, 'the role copies are still the facts\' ones')
         # any other failed check of the installed verify is still a finding; so is a node whose sides agree and whose verify fails that check
         host = CompanionHost(self.fx, verify='failed')
-        host.json[('upgrade', 'current.json')]['linux'] = {'generation': 1, 'manifestSha256': 'a' * 64, 'ciSourceManifestSha256': 'b' * 64}
+        host.json[('upgrade', 'current.json')]['linux'] = {'upgradeOrdinal': 1, 'manifestSha256': 'a' * 64, 'ciSourceManifestSha256': 'b' * 64}
         self.assertEqual(codes(self.run_with(host, installed_linux_in_phase_a=True)), ['INSTALLED_VERIFY_NOT_PASSING'])
         self.assertEqual(codes(self.run_with(CompanionHost(self.fx, verify='two-sides'), installed_linux_in_phase_a=True)), ['INSTALLED_VERIFY_NOT_PASSING'])
 
@@ -663,9 +690,9 @@ class CompanionNode(unittest.TestCase):
             (lambda h: changed(h, lambda d: d.update(extra=1)), 'ROLES_PUBLIC_COPY_INVALID'),
             (lambda h: changed(h, lambda d: d.update(contract='x')), 'ROLES_PUBLIC_COPY_INVALID'),
             (lambda h: changed(h, lambda d: d.update(observedAt='yesterday')), 'ROLES_PUBLIC_COPY_INVALID'),
-            (lambda h: json.dumps(h.roles_public()).replace('"generation"', '"generation": 1, "generation"', 1).encode(), 'ROLES_PUBLIC_COPY_INVALID'),
+            (lambda h: json.dumps(h.roles_public()).replace('"upgradeOrdinal"', '"upgradeOrdinal": 1, "upgradeOrdinal"', 1).encode(), 'ROLES_PUBLIC_COPY_INVALID'),
             (lambda h: b'\xff', 'ROLES_PUBLIC_COPY_INVALID'),
-            (lambda h: h.roles_public(generation=2), 'ROLES_PUBLIC_COPY_OTHER_GENERATION'),
+            (lambda h: h.roles_public(upgrade_ordinal=2), 'ROLES_PUBLIC_COPY_OTHER_UPGRADE_ORDINAL'),
             (lambda h: h.roles_public(files=other), 'ROLES_PUBLIC_COPY_NOT_THE_FACTS'),
             (lambda h: None, 'ROLES_PUBLIC_COPY_MISSING'),
         )

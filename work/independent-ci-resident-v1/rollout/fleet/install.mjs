@@ -22,9 +22,9 @@
 //      universal-manifest.json (version and commit the acceptance's) BEFORE anything is written; this file and the modules it imports must
 //      be the archive's own bytes.
 //   2. the node (readNode), read-only: install\install-receipt.json (none: NODE_HAS_NO_INSTALL_FIRST_INSTALL_PATH) and upgrade\current.json
-//      (one generation), record\* (the receipt's and the record manifest's hashes), config\policy.json and config\companion.json (the
+//      (one upgrade ordinal), record\* (the receipt's and the record manifest's hashes), config\policy.json and config\companion.json (the
 //      receipt's), runtime\node.exe (the record's controllerNodeSha256), install\companion-account.json and companion-wsl.json (a
-//      companion-account node), the Linux version facts and roles-public.json copy (a settled generation, at most an hour old:
+//      companion-account node), the Linux version facts and roles-public.json copy (a settled upgrade ordinal, at most an hour old:
 //      expectedInstalledLinux; each side is read from its own record and the two need not name the same package, DESIGN section 73),
 //      a reinstall's W1 pause an earlier stopped launch left (installedW1Reason), the installed tokens from the receipt
 //      (installedSecretsOf: target, fingerprint, binding id; INSTALLED_UPGRADE_TOKEN_UNKNOWN / INSTALLED_HEARTBEAT_TOKEN_UNKNOWN; never
@@ -96,6 +96,44 @@ const TOKEN_PATH = WIN_PATH;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const sha = b => createHash('sha256').update(b).digest('hex');
 const need = (ok, code, detail) => { if (!ok) throw new Refused(code, detail); };
+
+// ---- LEGACY transition entry (naming PR-C, task b886f783; PR-G deletes it once both nodes report evidence v2 on the new layout) ----
+// A node installed before the rename still carries the old names in what it wrote: upgrade\current.json (`generation`, `linux.generation`,
+// contract resident-generation/1) and the Linux version facts (linux-version-facts/1, `generation`, `staged.generation`). The reinstall of
+// that node reads them here, once, and everything after this function (judgeNode, the plan, the Python tools' input copies) sees the new
+// names only. A record that names two different ordinals, or none, is refused before W1 (the node is not described).
+const LEGACY_CURRENT_CONTRACT = 'clued.independent-ci.resident-generation/1';
+const ORDINAL_CURRENT_CONTRACT = 'clued.independent-ci.resident-upgrade-ordinal/1';
+const LEGACY_FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/1';
+const FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/2';
+const isOrdinal = v => Number.isSafeInteger(v) && v >= 1;
+function ordinalOf(obj, where) {
+  const has = k => obj !== null && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, k);
+  const named = ['upgradeOrdinal', 'generation'].filter(has).map(k => obj[k]);
+  need(named.length > 0 && named.every(isOrdinal), 'FLEET_INSTALL_STATE_ORDINAL_INVALID', { where, found: named.length ? named : null });
+  need(named.every(v => v === named[0]), 'FLEET_INSTALL_STATE_ORDINAL_CONFLICT', { where, found: named });
+  return named[0];
+}
+// current: the parsed upgrade\current.json of the installed node -> { upgradeOrdinal, linuxUpgradeOrdinal (null: no linux record), current (new names only) }
+export function readLegacyInstallState(current) {
+  const upgradeOrdinal = ordinalOf(current, 'current.json');
+  const hasLinux = current.linux !== undefined;
+  const linuxUpgradeOrdinal = hasLinux ? ordinalOf(current.linux, 'current.json linux') : null;
+  const { generation: _g, linux, ...rest } = current;
+  const { generation: _lg, ...linuxRest } = hasLinux ? linux : {};
+  return { upgradeOrdinal, linuxUpgradeOrdinal, current: {
+    ...rest, ...(rest.contract === LEGACY_CURRENT_CONTRACT ? { contract: ORDINAL_CURRENT_CONTRACT } : {}), upgradeOrdinal,
+    ...(hasLinux ? { linux: { ...linuxRest, upgradeOrdinal: linuxUpgradeOrdinal } } : {}) } };
+}
+// facts: the parsed version-facts.json of the Linux half -> the same facts with the new names (a /2 document comes back as it is)
+export function readLegacyLinuxFacts(facts) {
+  if (facts?.contract !== LEGACY_FACTS_CONTRACT) return facts;
+  const { generation, staged, ...rest } = facts;
+  need(isOrdinal(generation), 'LINUX_VERSION_FACTS_REFUSED', { where: 'version-facts/1 generation' });
+  const stagedNew = staged !== null && typeof staged === 'object' && !Array.isArray(staged) && Object.hasOwn(staged, 'generation')
+    ? (({ generation: g, ...r }) => ({ ...r, upgradeOrdinal: g }))(staged) : staged;
+  return { ...rest, contract: FACTS_CONTRACT, upgradeOrdinal: generation, staged: stagedNew };
+}
 const exact = (o, keys) => o !== null && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length === keys.length && keys.every(k => Object.hasOwn(o, k));
 const jsonOf = b => JSON.parse(Buffer.from(b).toString('utf8').replace(/^\uFEFF/, ''));
 const jsonOrNull = b => { try { return jsonOf(b); } catch { return null; } };
@@ -248,8 +286,9 @@ export function judgeNode(f, { now = Date.now() } = {}) {
   let receipt = null, current = null;
   check(() => {
     const identity = fleetInstallIdentity(f.receiptBytes, input(f.currentBytes, 'upgrade', 'current.json'));
-    need(identity !== null, 'NODE_RECEIPT_NOT_THE_CURRENT_GENERATION');
-    ({ receipt, current } = identity);
+    need(identity !== null, 'NODE_RECEIPT_NOT_THE_CURRENT_UPGRADE_ORDINAL');
+    ({ receipt } = identity);
+    current = readLegacyInstallState(identity.current).current;
   });
   // the installed record: its manifest's hashes and the receipt's
   const raw = f.raw;
@@ -258,7 +297,7 @@ export function judgeNode(f, { now = Date.now() } = {}) {
     for (const [n, e] of Object.entries(rm.files ?? {})) check(() => need(Object.hasOwn(raw, n) && sha(raw[n]) === e?.sha256, 'NODE_RECORD_FILE_CHANGED', n));
     if (current) {
       check(() => need(sha(raw['acceptance.json']) === receipt.acceptanceSha256 && sha(raw['installation.json']) === receipt.installationSha256
-        && sha(raw['source-manifest.json']) === current.ciSourceManifestSha256 && rm.sourceManifestSha256 === current.ciSourceManifestSha256, 'NODE_RECORD_NOT_THE_INSTALLED_GENERATION'));
+        && sha(raw['source-manifest.json']) === current.ciSourceManifestSha256 && rm.sourceManifestSha256 === current.ciSourceManifestSha256, 'NODE_RECORD_NOT_THE_INSTALLED_UPGRADE_ORDINAL'));
     }
     if (check(() => { [acc, inst, man, signers] = ['acceptance.json', 'installation.json', 'source-manifest.json', 'signers.json'].map(n => jsonOf(raw[n])); profile = acc.node; })) {
       profileSha256 = sha(Buffer.from(pyCanonical(profile), 'utf8'));
@@ -292,23 +331,27 @@ export function judgeNode(f, { now = Date.now() } = {}) {
     for (const { code, detail } of judged.refusals) check(() => need(false, code, detail));
     companionAccount = judged.companionAccount;
   }
-  // the Linux half, from its own record: the companion's version facts (a settled generation, at most an hour old) and roles-v3 copy.
-  // DESIGN section 73: it need not be the generation current.json names. A launch that stopped after Linux B leaves the Linux side at
+  // the Linux half, from its own record: the companion's version facts (a settled upgrade ordinal, at most an hour old) and roles-v3 copy.
+  // DESIGN section 73: it need not be the upgrade ordinal current.json names. A launch that stopped after Linux B leaves the Linux side at
   // that package and the Windows side at the one before it; the reinstall replaces both, each from what it is now (Linux A compares
   // the live host with expectedInstalledLinux as root), so no stop can leave a node this command cannot describe.
-  const { factsBytes } = f;
+  let { factsBytes } = f;
   let facts = null;
   const roles = {};
   let linuxHost = null;
   if (check(() => {
     input(factsBytes, 'upgrade', 'mailbox', 'responses', 'version-facts.json');
     try { facts = pyLoads(new TextDecoder('utf-8', { fatal: true }).decode(factsBytes)); } catch { throw new Refused('LINUX_VERSION_FACTS_REFUSED'); }
+    if (facts?.contract === LEGACY_FACTS_CONTRACT) {
+      facts = readLegacyLinuxFacts(facts);
+      factsBytes = Buffer.from(pyDumps(facts), 'utf8');
+    }
   })) {
-    check(() => need(facts?.contract === 'clued.independent-ci.linux-version-facts/1' && facts.staged === null && facts.pinsOk === true, 'LINUX_VERSION_FACTS_NOT_A_SETTLED_GENERATION'));
-    const named = check(() => need(Number.isSafeInteger(facts?.generation) && facts.generation >= 1 && HEX64.test(facts.manifestSha256 ?? '') && HEX64.test(facts.ciSourceManifestSha256 ?? ''), 'LINUX_VERSION_FACTS_REFUSED'));
+    check(() => need(facts?.contract === 'clued.independent-ci.linux-version-facts/2' && facts.staged === null && facts.pinsOk === true, 'LINUX_VERSION_FACTS_NOT_A_SETTLED_UPGRADE_ORDINAL'));
+    const named = check(() => need(Number.isSafeInteger(facts?.upgradeOrdinal) && facts.upgradeOrdinal >= 1 && HEX64.test(facts.manifestSha256 ?? '') && HEX64.test(facts.ciSourceManifestSha256 ?? ''), 'LINUX_VERSION_FACTS_REFUSED'));
     check(() => need(typeof facts?.observedAt === 'string' && Math.abs(now - Date.parse(facts.observedAt)) <= FACTS_MAX_AGE_MS, 'LINUX_VERSION_FACTS_NOT_FRESH', { observedAt: facts?.observedAt }));
     let copy = null;
-    if (named && check(() => { copy = companionCopy(f.rolesPublicBytes, facts.generation); })) {
+    if (named && check(() => { copy = companionCopy(f.rolesPublicBytes, facts.upgradeOrdinal); })) {
       for (const role of FORMAL_ROLES) {
         check(() => {
           need(sha(copy[`${role}.json`]) === facts.roles?.[role]?.policySha256 && sha(copy[`${role}.qualification.json`]) === facts.roles?.[role]?.qualificationSha256,
@@ -330,10 +373,10 @@ export function judgeNode(f, { now = Date.now() } = {}) {
     }
   }
   if (needs.length) return { needs, node: null };
-  // the installed Linux generation Linux A finds (section 8.2): the version facts. The installed Linux manifest's bytes are not on the
+  // the installed Linux upgrade ordinal Linux A finds (section 8.2): the version facts. The installed Linux manifest's bytes are not on the
   // Windows side; A compares the live one with this hash as root. The Linux side's Source manifest is the Windows record's only while the
   // two sides are one package (linuxMan; null otherwise: its bytes are then on the Linux side alone and A reads them there).
-  const expectedInstalledLinux = { generation: facts.generation, manifestSha256: facts.manifestSha256, ciSourceManifestSha256: facts.ciSourceManifestSha256 };
+  const expectedInstalledLinux = { upgradeOrdinal: facts.upgradeOrdinal, manifestSha256: facts.manifestSha256, ciSourceManifestSha256: facts.ciSourceManifestSha256 };
   const linuxMan = facts.ciSourceManifestSha256 === current.ciSourceManifestSha256 ? man : null;
   // a reinstall's W1 pause an earlier launch left in force (it stopped after Linux A began, or was cut off): this launch's W1 is that
   // pause, under its own reason, so a stopped launch never needs a person to lift a pause before the next prepare (section 7 step 4).
@@ -398,7 +441,7 @@ export async function upgraderConfigFor({ recordDir, residentTree }) {
   const cfg = { contract: 'clued.independent-ci.resident-upgrader-config/1', node: node.nodeName, nodeProfileSha256: manifest.nodeProfileSha256,
     ownerSid: node.ownerSid, root, supabaseUrl: inst.supabaseUrl, publishableKey: inst.publishableKey, confirmOrigin: CONFIRM_ORIGIN, tokenFile: target,
     timeouts: { drainMaxMinutes: 120, drainRetryMinutes: 60, deferMaxHours: 24, pauseConfirmMs: 600000, verifyMaxMs: 2700000, grantPollMs: [30000, 120000] },
-    keepGenerations: 3 };
+    keepUpgradeOrdinals: 3 };
   need(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(cfg.node ?? '') && cfg.root === DEFAULT_ROOT && typeof target === 'string', 'UPGRADER_CONFIG_INPUT_REFUSED');
   const { validateUpgraderConfig } = await import(pathToFileURL(path.join(residentTree, 'upgrader', 'src', 'config.mjs')).href);
   validateUpgraderConfig(cfg);
@@ -557,7 +600,7 @@ export async function assembleLinuxIn({ pkg, residentTree, bundle, commit, out, 
   const P = (...p) => path.join(pkg, ...p);
   for (const f of ['acceptance.json', 'installation.json', 'record-manifest.json', 'signers.json', 'source-manifest.json']) await copy(P('record', f), 'record', f);
   await copy(P('linux', 'bin', 'clued-ci-install-source-v2'), 'tools', 'clued-ci-install-source-v2');
-  for (const f of ['upgrade-v1/bin/clued-ci-upgrade-linux', 'upgrade-v1/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v1/manifest.json']) await copy(P('linux', ...f.split('/')), 'linux-pkg', ...f.split('/'));
+  for (const f of ['upgrade-v2/bin/clued-ci-upgrade-linux', 'upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json']) await copy(P('linux', ...f.split('/')), 'linux-pkg', ...f.split('/'));
   const m = jsonOf(await fs.readFile(P('package-manifest.json')));
   const sv2 = m.linux?.sourceV2;
   need(sv2 && sv2.commit === commit && sv2.bundlePath === 'linux/source-v2/source.bundle' && sha(await fs.readFile(P('linux', 'source-v2', 'source.bundle'))) === sv2.bundleSha256,
@@ -618,7 +661,7 @@ async function readBrokerCiObservation(root, node, now) {
 
 async function readVisibleCiConnection({ root, node, now }) {
   // The old resident's read-only state already relays the Broker's confirmed Binding.
-  // It never carries the private record's digest or generation; the elevated gate pins both.
+  // It never carries the private record's digest or upgrade ordinal; the elevated gate pins both.
   const observation = await readBrokerCiObservation(root, node, now);
   if (observation) return observation;
   const file = path.join(path.dirname(root), 'secrets', 'ci-admission.connection.json');
@@ -779,7 +822,8 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
   const installed = path.join(inputs, 'installed');
   await fs.mkdir(path.join(installed, 'roles-v3'), { recursive: true });
   await writeNew(path.join(installed, 'version-facts.json'), node.factsBytes);
-  await fs.copyFile(path.join(root, 'upgrade', 'current.json'), path.join(installed, 'generation.json'), fsSync.constants.COPYFILE_EXCL);
+  // the installed node's current.json with the new names only (readLegacyInstallState): what prep.py and rehearse.py read is never the old shape
+  await writeNew(path.join(installed, 'current.json'), JSON.stringify(node.current, null, 2) + '\n');
   for (const role of FORMAL_ROLES) {
     await writeNew(path.join(installed, 'roles-v3', `${role}.json`), node.roles[role].policyBytes);
     await writeNew(path.join(installed, 'roles-v3', `${role}.qualification.json`), node.roles[role].qualificationBytes);
@@ -811,7 +855,7 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
   // the package's prep.py, --in-dir/--out-dir form: A.sh, B.sh, B-resume.sh in <work>\linux\
   const suffix = `f${new Date(now).toISOString().replace(/[-:]/g, '').slice(0, 15).toLowerCase()}`;
   const p = python(path.join(R, 'reinstall', 'linux', 'prep.py'), [configFile, universal.commit, ciSourceManifestSha256, acceptance.fleetRefs.sourceAcceptanceRef, packageDir, suffix,
-    '--in-dir', linuxIn, '--out-dir', linuxOut, path.join(installed, 'version-facts.json'), path.join(installed, 'generation.json'), rr.report]);
+    '--in-dir', linuxIn, '--out-dir', linuxOut, path.join(installed, 'version-facts.json'), path.join(installed, 'current.json'), rr.report]);
   const pr = pyJson(p);
   need(p.status === 0 && pr?.scripts && pr.paths, 'LINUX_PREP_FAILED', p.stderr || p.last);
   const scripts = {};
@@ -822,7 +866,7 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
     scripts[k] = { path: file, sha256: sha(b) };
   }
 
-  // the plan (w1Paused and launcher null); first generate.py --check: every check of the launcher's generation that does not need the
+  // the plan (w1Paused and launcher null); first generate.py --check: every check of the launcher's upgrade ordinal that does not need the
   // pause, nothing written. Only then W1, so that a launcher that cannot be generated never leaves the old resident paused (review new-3).
   const linuxManifestSha256 = m.linux.manifestSha256;
   const plan = { contract: PLAN_CONTRACT, node: node.profile.nodeName, version: universal.version, archive_sha256: acceptance.archive_sha256, commit: universal.commit,
@@ -830,10 +874,10 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
     ...(ciConnection ? { ciConnection } : {}),
     packageDir, packageManifestSha256: first.packageManifestSha256, ciSourceManifestSha256, linuxManifestSha256, companionAccount,
     linux: { distribution: node.distribution, inDir: linuxIn, wslInDir: wslPath(linuxIn), outDir: linuxOut, scripts, timeoutSeconds: { ...LINUX_TIMEOUT_SECONDS } },
-    expectedLinux: { generation: 1, ciSourceManifestSha256, manifestSha256: linuxManifestSha256, packageManifestSha256: first.packageManifestSha256 },
+    expectedLinux: { upgradeOrdinal: 1, ciSourceManifestSha256, manifestSha256: linuxManifestSha256, packageManifestSha256: first.packageManifestSha256 },
     expectedInstalledWindows: { receiptSha256: node.current.installReceiptSha256, residentManifestSha256: node.current.residentManifestSha256,
       verifySha256: reviewedVerify,
-      sidesDiffer: node.expectedInstalledLinux.generation !== node.current.linux?.generation
+      sidesDiffer: node.expectedInstalledLinux.upgradeOrdinal !== node.current.linux?.upgradeOrdinal
         || node.expectedInstalledLinux.manifestSha256 !== node.current.linux?.manifestSha256
         || node.expectedInstalledLinux.ciSourceManifestSha256 !== node.current.linux?.ciSourceManifestSha256 },
     expectedInstalledLinux: { ...node.expectedInstalledLinux }, secrets, reasons, w1Paused: null, launcher: null };
@@ -967,8 +1011,8 @@ export function readKit(bytes) {
   need(exact(t, ['versionFacts', 'roles', 'formalSourceManifest', 'publicKeyPem', 'keyId', 'toolchainNodeSha256']), 'FIRST_INSTALL_KIT_REFUSED', 'template');
   const factsBytes = unb64(t.versionFacts, 'FIRST_INSTALL_KIT_REFUSED', 'versionFacts');
   const facts = pyLoads(factsBytes.toString('utf8'));
-  need(facts?.contract === 'clued.independent-ci.linux-version-facts/1' && facts.staged === null && facts.pinsOk === true && HEX64.test(facts.ciSourceManifestSha256 ?? ''),
-    'FIRST_INSTALL_KIT_TEMPLATE_NOT_A_SETTLED_GENERATION');
+  need(facts?.contract === 'clued.independent-ci.linux-version-facts/2' && facts.staged === null && facts.pinsOk === true && HEX64.test(facts.ciSourceManifestSha256 ?? ''),
+    'FIRST_INSTALL_KIT_TEMPLATE_NOT_A_SETTLED_UPGRADE_ORDINAL');
   const manifestBytes = unb64(t.formalSourceManifest, 'FIRST_INSTALL_KIT_REFUSED', 'formalSourceManifest');
   need(sha(manifestBytes) === facts.ciSourceManifestSha256, 'FIRST_INSTALL_KIT_MANIFEST_NOT_THE_FACTS');
   need(exact(t.roles, FORMAL_ROLES.flatMap(r => [`${r}.json`, `${r}.qualification.json`])), 'FIRST_INSTALL_KIT_REFUSED', 'roles');
@@ -1175,7 +1219,7 @@ async function prepareFirstInstallTail({ node, acceptance, universal, installedP
   // the Linux root steps run as the elevated operator (wsl --user root): the distribution is the operator's until the companion takes it
   companionAccount: false,
   linux: { distribution: node.distribution, inDir: linuxIn, wslInDir: wslPath(linuxIn), outDir: linuxOut, scripts, timeoutSeconds: { ...LINUX_TIMEOUT_SECONDS } },
-  expectedLinux: { generation: 1, ciSourceManifestSha256, manifestSha256: m.linux.manifestSha256, packageManifestSha256: pkgSha256 },
+  expectedLinux: { upgradeOrdinal: 1, ciSourceManifestSha256, manifestSha256: m.linux.manifestSha256, packageManifestSha256: pkgSha256 },
   expectedInstalledLinux: null, secrets, reasons: { pause: reasons.pause, rearm: reasons.rearm }, w1Paused: null, launcher: null };
   const planFile = path.join(work, 'install-plan.json');
   await writePlan(planFile, plan);

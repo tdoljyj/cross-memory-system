@@ -132,7 +132,7 @@ try {
     check(seen.paused === true && seen.pausedSha256 === inForce.sha256, 'DRILL_INSPECT_PAUSE');
     check(seen.pause?.source?.reason === upgradeReason, 'DRILL_INSPECT_REASON');
     check(seen.intakePause !== null && Array.isArray(seen.intakePause.holds), 'DRILL_INSPECT_INTAKE');
-    check(seen.upgrade?.generation === null && seen.upgrade?.op === null, 'DRILL_INSPECT_UPGRADE');
+    check(seen.upgrade?.upgradeOrdinal === null && seen.upgrade?.op === null, 'DRILL_INSPECT_UPGRADE');
     return { paused: seen.paused, intakeHolds: seen.intakePause.holds.length };
   });
 

@@ -38,7 +38,7 @@ const { Journal } = journalModule;
 const { PACKAGE_SLOTS, GENERATED_SLOTS } = planModule;
 const { executorFixture, fakeEngine } = helperModule;
 const { makeEnv, openOp } = harnessModule;
-const psReader = path.join(here, '../test/verify-generation-io.ps1');
+const psReader = path.join(here, '../test/verify-upgrade-ordinal-io.ps1');
 const verifier = path.join(residentRoot, 'windows/verify-resident.ps1');
 const receiptsVerifier = path.join(residentRoot, 'tools/verify-receipts.mjs');
 const jsonWrite = (file, value) => fs.writeFile(file, canonicalJson(value) + '\n');
@@ -73,11 +73,11 @@ async function run(t, { before = false, oldReceiptOnly = false, corrupt = false 
   const current = await jsonRead(path.join(env.root, 'upgrade/current.json'));
   current.installReceiptSha256 = sha256(await fs.readFile(receiptFile));
   await jsonWrite(path.join(env.root, 'upgrade/current.json'), current);
-  const generationFile = path.join(env.root, 'generations/g1/generation.json');
-  const generation = await jsonRead(generationFile), liveHashes = {};
+  const ordinalFile = path.join(env.root, 'upgrade-ordinals/o1/ordinal.json');
+  const ordinalRecord = await jsonRead(ordinalFile), liveHashes = {};
   for (const slot of [...PACKAGE_SLOTS, ...GENERATED_SLOTS]) liveHashes[slot] = sha256(await fs.readFile(path.join(env.root, ...slot.split('\\'))));
-  generation.filesSha256 = digest(liveHashes);
-  await jsonWrite(generationFile, generation);
+  ordinalRecord.filesSha256 = digest(liveHashes);
+  await jsonWrite(ordinalFile, ordinalRecord);
   const engine = fakeEngine();
   engine.runRoleProbe = async () => ({ ok: true, proof: { windowsTreeZero: true, serviceOriginalStopped: true },
     roleProbe: { result: 'not-held', code: 'ROLE_PROBE_NOT_HELD' },
@@ -106,17 +106,17 @@ async function run(t, { before = false, oldReceiptOnly = false, corrupt = false 
     brokerPending: () => port.brokerPending(), companionHeartbeat: () => port.companionHeartbeat(),
     requestUpgradeResume: a => port.requestUpgradeResume(a),
     stop() { trace.push('stop'); running = false; },
-    async start(policySha256, generation) {
-      trace.push('start:' + generation); running = true; f.advance(env.clock.now - f.clock());
+    async start(policySha256, upgradeOrdinal) {
+      trace.push('start:' + upgradeOrdinal); running = true; f.advance(env.clock.now - f.clock());
       executor = new executorClass(f.ports);
-      await f.receipts.append('service-start', { policySha256, generation, pid: 4242 });
+      await f.receipts.append('service-start', { policySha256, upgradeOrdinal, pid: 4242 });
     },
   };
   env.resident = fileResident; env.windows.resident = fileResident;
   // No call to FakeWindows.verify: the subprocess reads the actual switched fixture and actual production verifier functions.
   env.windows.verify = async args => {
-    trace.push('verify:' + args.generation);
-    if (corrupt && args.generation === 2 && !injected) {
+    trace.push('verify:' + args.upgradeOrdinal);
+    if (corrupt && args.upgradeOrdinal === 2 && !injected) {
       await fs.appendFile(path.join(env.root, 'record/acceptance.json'), ' '); injected = true;
     }
     const argv = ['-NoProfile', '-NonInteractive', '-File', psReader, '-Root', env.root, '-Verifier', verifier,
@@ -126,7 +126,7 @@ async function run(t, { before = false, oldReceiptOnly = false, corrupt = false 
     try { stdout = execFileSync(powershell, argv, { encoding: 'utf8', windowsHide: true }); }
     catch (e) { stdout = e.stdout ?? ''; exit = e.status ?? 1; }
     const result = parseApplyOutput(exit, stdout);
-    observations.push({ generation: args.generation, ...result });
+    observations.push({ upgradeOrdinal: args.upgradeOrdinal, ...result });
     return result;
   };
   env.ports.resident = fileResident;
@@ -146,7 +146,7 @@ async function run(t, { before = false, oldReceiptOnly = false, corrupt = false 
   const evidence = { runtimeBefore: BEFORE, runtimeAfter: AFTER, before, oldReceiptOnly, corrupt, outcome: terminal.outcome, code: terminal.code,
     steps: journal.steps.map(s => ({ step: s.step, ok: s.result?.ok, code: s.result?.code, detail: s.result?.detail })),
     trace, observations, pauseRemains: !!(await port.pauseState()),
-    boundary: { realMachineAndGenerations: true, realExecutorAndResidentPort: true, realPS51PinnedReadersAndGenerationPredicates: true,
+    boundary: { realMachineAndUpgradeOrdinals: true, realExecutorAndResidentPort: true, realPS51PinnedReadersAndUpgradeOrdinalPredicates: true,
       realReceiptChainVerifier: true, physicalHostServicesExercised: false, physicalLinuxSystemdExercised: false,
       substituted: ['SCM/task observations', 'Linux host/companion', 'Grant door', 'Native role reply'] } };
   if (process.env.CLUED_UPGRADE_REPORT_DIR) {
@@ -163,7 +163,7 @@ test('old complete interaction fails instead of receiving a fabricated fresh pro
 test('old receipt algorithm is rejected by real PS51 record readers after switching records', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
   const r = await run(t, { before: true, oldReceiptOnly: true });
   assert.equal(r.outcome, 'ROLLED_BACK_PAUSED');
-  assert.ok(r.observations.some(v => v.generation === 2 && v.checks?.['record-acceptance']?.detail === 'INSTALL_RECEIPT_CHANGED'));
+  assert.ok(r.observations.some(v => v.upgradeOrdinal === 2 && v.checks?.['record-acceptance']?.detail === 'INSTALL_RECEIPT_CHANGED'));
 });
 test('fixed isolated sequence pauses, switches both sides, verifies the real files and consumes its real resume request', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
   const r = await run(t);
@@ -171,9 +171,9 @@ test('fixed isolated sequence pauses, switches both sides, verifies the real fil
   assert.equal(r.pauseRemains, false);
   for (const step of ['pause', 'stop', 'switch-linux', 'switch-windows', 'start', 'verify', 'resume']) assert.ok(r.steps.some(s => s.step === step && s.ok));
 });
-test('an actual changed gen2 record rolls back, then real gen1 readers and receipt chain verify while the pause remains', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
+test('an actual changed upgrade ordinal 2 record rolls back, then real upgrade ordinal 1 readers and receipt chain verify while the pause remains', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
   const r = await run(t, { corrupt: true });
   assert.equal(r.outcome, 'ROLLED_BACK_PAUSED', JSON.stringify(r.observations));
   assert.equal(r.pauseRemains, true);
-  assert.ok(r.observations.some(v => v.generation === 1 && v.ok));
+  assert.ok(r.observations.some(v => v.upgradeOrdinal === 1 && v.ok));
 });

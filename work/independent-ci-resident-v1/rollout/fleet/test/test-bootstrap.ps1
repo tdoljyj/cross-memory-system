@@ -319,7 +319,7 @@ Case 'lifecycle:preserved connection reads a large install receipt' {
     [IO.File]::WriteAllText((Join-Path $directory 'resident\record\installation.json'),
       (@{ ciPrincipalBindingId = $ctx.bindingId; ciTokenPinSha256 = 'a' * 64 } | ConvertTo-Json -Compress))
     [IO.File]::WriteAllText((Join-Path $directory 'resident\install\install-receipt.json'),
-      (@{ contract = 'clued.independent-ci.resident-install-receipt/6'; heartbeatToken = @{ bindingId = 'fixture-heartbeat' };
+      (@{ contract = 'clued.independent-ci.resident-install-receipt/7'; heartbeatToken = @{ bindingId = 'fixture-heartbeat' };
           runnerSddlUnchanged = 'D:' + ('(A;;CC;;;S-1-5-21-1-2-3-1001)' * 2500) } | ConvertTo-Json -Compress))
     [IO.File]::WriteAllText((Join-Path $carry 'ci-node-heartbeat.token'), 'fixture-only')
     $connection = Get-FleetPreservedConnection $ctx $carry 'fixture-node' 'fixture-fingerprint-tool'
@@ -410,7 +410,7 @@ Case 'lifecycle:reinstall cleanup stops only for a live in-place swap (task 9b1d
     function Get-FleetInventory { throw 'FIXTURE_INVENTORY_REACHED' }
     function Put-Status([string]$text) { [IO.File]::WriteAllText($statusFile, $text) }
     function Put-Op([string]$state) {
-      Put-Status ('{"contract":"clued.independent-ci.resident-upgrade-status/1","op":{"opId":"' + $opId + '","state":"' + $state + '"}}')
+      Put-Status ('{"contract":"clued.independent-ci.resident-upgrade-status/2","op":{"opId":"' + $opId + '","state":"' + $state + '"}}')
     }
     foreach ($state in @('RUNNING','ROLLING_BACK')) {
       Put-Op $state
@@ -420,7 +420,7 @@ Case 'lifecycle:reinstall cleanup stops only for a live in-place swap (task 9b1d
       Put-Op $state
       Throws { Invoke-FleetCleanupPreflight @{} } 'FIXTURE_INVENTORY_REACHED' ('lifecycle:' + $state + '-is-superseded-by-the-reinstall')
     }
-    Put-Status '{"contract":"clued.independent-ci.resident-upgrade-status/1","op":null}'
+    Put-Status '{"contract":"clued.independent-ci.resident-upgrade-status/2","op":null}'
     Throws { Invoke-FleetCleanupPreflight @{} } 'FIXTURE_INVENTORY_REACHED' 'lifecycle:idle-upgrader-is-no-obstacle'
     Put-Status '{"op":'
     Throws { Invoke-FleetCleanupPreflight @{} } ('FLEET_REINSTALL_UPGRADE_IN_PROGRESS:' + [guid]::Empty.ToString('D') + '/UNREADABLE') 'lifecycle:unreadable-status-with-live-upgrader-refused'
@@ -1478,14 +1478,14 @@ Case 'self-pull: the Owner entry binds the pending decision and claims the opera
     $fp = @{ repository='fixture/repo'; version='g000028'; grant_id='g'; receipt_id='r'; accepted_at=$fixtureNow.ToString('o')
       request_sha256='a'*64; archive_sha256='b'*64; acceptance_sha256='c'*64 }
     $pending = @{ contract='clued.independent-ci.fleet-reinstall/1'; nodeId='n'; bindingId='b'; bindingGeneration=3
-      installGeneration=5; installReceiptSha256='d'*64; operationId=$operation; operatorSid=$operator; targetFingerprint=$fp
+      upgradeOrdinal=5; installReceiptSha256='d'*64; operationId=$operation; operatorSid=$operator; targetFingerprint=$fp
       requestSha256=$fp.request_sha256; expiresAt=$fixtureNow.AddMinutes(5).ToString('o'); onDuty=$false; hasPeer=$true }
     $probe = @{ nodeId='n'; bindingId='b'; bindingGeneration=3; code=$null; at=$fixtureNow.ToString('o'); onDuty=$false; fleetTarget=$fp.Clone() }
     $probe.fleetTarget.holder_package = @{ maintenance='available' }; $probe.fleetTarget.has_other_healthy = $true
     $probe.fleetTarget.reinstall_eligible = $true
     Put-DeliveryFixture (Join-Path $FleetDeliveryRoot 'pending.json') $pending
     Put-DeliveryFixture (Join-Path $FleetDeliveryRoot 'probe.json') $probe
-    Put-DeliveryFixture (Join-Path $FleetResidentRoot 'upgrade\current.json') @{ generation=5; installReceiptSha256='d'*64 }
+    Put-DeliveryFixture (Join-Path $FleetResidentRoot 'upgrade\current.json') @{ upgradeOrdinal=5; installReceiptSha256='d'*64 }
     Put-DeliveryFixture (Join-Path $FleetResidentRoot 'upgrade\status.json') @{ op=$null }
     Yes ((Get-FleetReinstallDelivery $operator $operation).operationId -ceq $operation) 'self-pull:one-bound-owner'
     Throws { Get-FleetReinstallDelivery 'S-1-5-21-1-2-3-1002' $operation } 'FLEET_REINSTALL_SUBJECT_CHANGED' 'self-pull:companion-cannot-consume-owner-handoff'
@@ -1534,12 +1534,12 @@ Case 'self-pull: the Owner entry passes the node''s own hold-after-install and r
     $fp = @{ repository='fixture/repo'; version='g000037'; grant_id='g'; receipt_id='r'; accepted_at=$fixtureNow.ToString('o')
       request_sha256='a'*64; archive_sha256='b'*64; acceptance_sha256='c'*64 }
     $pending = @{ contract='clued.independent-ci.fleet-reinstall/1'; nodeId='n'; bindingId='b'; bindingGeneration=3
-      installGeneration=5; installReceiptSha256=$receiptSha; operationId=$operation; operatorSid=$operator; targetFingerprint=$fp
+      upgradeOrdinal=5; installReceiptSha256=$receiptSha; operationId=$operation; operatorSid=$operator; targetFingerprint=$fp
       requestSha256=$fp.request_sha256; expiresAt=$fixtureNow.AddMinutes(5).ToString('o'); onDuty=$false; hasPeer=$false }
     $pointTo = { param([string]$hash)
       $pending.installReceiptSha256 = $hash
       [IO.File]::WriteAllText((Join-Path $FleetDeliveryRoot 'pending.json'), ($pending | ConvertTo-Json -Depth 8 -Compress))
-      [IO.File]::WriteAllText((Join-Path $FleetResidentRoot 'upgrade\current.json'), ('{"generation":5,"installReceiptSha256":"' + $hash + '"}')) }
+      [IO.File]::WriteAllText((Join-Path $FleetResidentRoot 'upgrade\current.json'), ('{"upgradeOrdinal":5,"installReceiptSha256":"' + $hash + '"}')) }
     & $pointTo $receiptSha
     [IO.File]::WriteAllText((Join-Path $FleetResidentRoot 'upgrade\status.json'), '{"op":null}')
     $pausedFile = Join-Path $FleetResidentRoot 'state\PAUSED.json'
@@ -1575,7 +1575,7 @@ function Get-FleetReinstallDelivery([string]$operatorSid, [string]$operationId) 
       ($operationId -and $pending.operationId -cne $operationId) -or $pending.requestSha256 -cnotmatch '^[0-9a-f]{64}$' -or
       $pending.targetFingerprint.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' -or
       ([DateTimeOffset]$pending.expiresAt) -le $now -or
-      $current.generation -ne $pending.installGeneration -or $current.installReceiptSha256 -cne $pending.installReceiptSha256) {
+      $current.upgradeOrdinal -ne $pending.upgradeOrdinal -or $current.installReceiptSha256 -cne $pending.installReceiptSha256) {
     throw 'FLEET_REINSTALL_SUBJECT_CHANGED'
   }
   if ([IO.File]::Exists((Join-Path $FleetResidentRoot 'state\PAUSED.json')) -and -not (Test-FleetOwnInstallHold $FleetResidentRoot)) { throw 'FLEET_REINSTALL_PAUSED' }
@@ -1624,8 +1624,8 @@ Case 'delivery: a UAC answered 37 minutes after publication still installs this 
   $PowerShellExe = 'fixture-powershell.exe'
   $fixture = @{ stage = $null; stop = $null; runAs = 0 }
   $put = { param([string]$file, $record) [IO.File]::WriteAllText($file, ($record | ConvertTo-Json -Depth 8 -Compress)) }
-  # One published delivery: expiresAt, the node's current generation, and whether its bootstrap changed after publication.
-  $publish = { param([DateTimeOffset]$expires, [int]$generation, [bool]$changedBootstrap)
+  # One published delivery: expiresAt, the node's current upgrade ordinal, and whether its bootstrap changed after publication.
+  $publish = { param([DateTimeOffset]$expires, [int]$upgradeOrdinal, [bool]$changedBootstrap)
     foreach ($d in @('claims', 'resident\upgrade')) { [void][IO.Directory]::CreateDirectory((Join-Path $FleetDeliveryRoot $d)) }
     foreach ($f in @([IO.Directory]::GetFiles((Join-Path $FleetDeliveryRoot 'claims')))) { [IO.File]::Delete($f) }
     [void][IO.Directory]::CreateDirectory($assets)
@@ -1634,11 +1634,11 @@ Case 'delivery: a UAC answered 37 minutes after publication still installs this 
     $fp = @{ repository='fixture/repo'; version='g000040'; grant_id='g'; receipt_id='r'; accepted_at=$t0.ToString('o')
       request_sha256=('a' * 64); archive_sha256=$ArchiveSha256; acceptance_sha256=$AcceptanceSha256 }
     & $put (Join-Path $FleetDeliveryRoot 'pending.json') @{ contract='clued.independent-ci.fleet-reinstall/1'; nodeId='n'; bindingId='b'
-      bindingGeneration=3; installGeneration=5; installReceiptSha256=('d' * 64); operationId=$ReinstallOperation; operatorSid=$operator
+      bindingGeneration=3; upgradeOrdinal=5; installReceiptSha256=('d' * 64); operationId=$ReinstallOperation; operatorSid=$operator
       targetFingerprint=$fp; requestSha256=$fp.request_sha256; expiresAt=$expires.ToString('o'); onDuty=$false; hasPeer=$true; grantId='g'
       bootstrapSha256=(Sha256File $fixtureCommandPath) }
     if ($changedBootstrap) { [IO.File]::WriteAllText($fixtureCommandPath, '# changed after publication') }
-    & $put (Join-Path $FleetResidentRoot 'upgrade\current.json') @{ generation=$generation; installReceiptSha256=('d' * 64) }
+    & $put (Join-Path $FleetResidentRoot 'upgrade\current.json') @{ upgradeOrdinal=$upgradeOrdinal; installReceiptSha256=('d' * 64) }
     & $put (Join-Path $FleetResidentRoot 'upgrade\status.json') @{ op=$null }
     Read-FleetDeliveryJson (Join-Path $FleetDeliveryRoot 'pending.json') 16384
   }
@@ -1707,22 +1707,22 @@ Case 'delivery: a UAC answered 37 minutes after publication still installs this 
       try { $answer = Invoke-Elevated 'install' @() 1 } catch { $err = $_.Exception.Message }
       Yes ($fixture.runAs -eq 1 -and $fixture.stage -ceq $ReinstallOperation -and $answer -and -not $answer.declined) (
         "delivery:${entry}: uac-answered-after-37-minutes-installs (stage: $($fixture.stage); error: $err)")
-      # T2, after the spent record: expiry is no check, a changed generation and a changed bootstrap are both named.
+      # T2, after the spent record: expiry is no check, a changed upgrade ordinal and a changed bootstrap are both named.
       $null = & $publish $t0.AddMinutes(15) 6 $true
       $caught = $null
       try { $null = & $stageCheck } catch { $caught = $_ }
       $named = @(Get-FixtureProblems $caught)
-      Yes ($null -ne $caught -and $caught.Exception.Message -ceq 'FLEET_REINSTALL_SUBJECT_CHANGED' -and $named -ccontains 'installGeneration' -and
+      Yes ($null -ne $caught -and $caught.Exception.Message -ceq 'FLEET_REINSTALL_SUBJECT_CHANGED' -and $named -ccontains 'upgradeOrdinal' -and
         $named -ccontains 'bootstrapSha256' -and $named -cnotcontains 'expiresAt') (
         "delivery:${entry}: after-spent-names-every-subject-change (got: $(if ($caught) { $caught.Exception.Message }) [$($named -join ',')])")
-      # T2, before the spent record (the preflight): expired, another generation and a changed bootstrap together: all three named.
+      # T2, before the spent record (the preflight): expired, another upgrade ordinal and a changed bootstrap together: all three named.
       $fixtureNow = $t0.AddMinutes(16)
       $null = & $publish $t0.AddMinutes(15) 6 $true
       $fixture.stop = $null; $caught = $null
       try { $null = & $preflightCheck } catch { $caught = $_ }
       $named = @(Get-FixtureProblems $caught)
       Yes ($null -ne $caught -and $caught.Exception.Message -ceq 'FLEET_REINSTALL_SUBJECT_CHANGED' -and $named -ccontains 'expiresAt' -and
-        $named -ccontains 'installGeneration' -and $named -ccontains 'bootstrapSha256') (
+        $named -ccontains 'upgradeOrdinal' -and $named -ccontains 'bootstrapSha256') (
         "delivery:${entry}: preflight-names-all-three (got: $(if ($caught) { $caught.Exception.Message }) [$($named -join ',')])")
       # T2, before the spent record (the recheck before RunAs): expiry alone is DELIVERY_EXPIRED, retried, and no RunAs.
       $fixtureNow = $t0.AddMinutes(16)
@@ -1737,7 +1737,7 @@ Case 'delivery: a UAC answered 37 minutes after publication still installs this 
         $state.code -ceq 'FLEET_REINSTALL_DELIVERY_EXPIRED') (
         "delivery:${entry}: expiry-before-runas-is-retried (got: $err; claim $(if ($state) { $state.phase + '/' + $state.code }); RunAs $($fixture.runAs))")
     }
-    # T2 (2.2 B), this tree's entry: expiry alone has its own code; expired and another generation are named together.
+    # T2 (2.2 B), this tree's entry: expiry alone has its own code; expired and another upgrade ordinal are named together.
     $fixtureNow = $t0.AddMinutes(16)
     $null = & $publish $t0.AddMinutes(15) 5 $false
     Throws { Get-FleetReinstallDelivery $operator $ReinstallOperation } 'FLEET_REINSTALL_DELIVERY_EXPIRED' 'delivery:entry-expiry-has-its-own-code'
@@ -1745,11 +1745,26 @@ Case 'delivery: a UAC answered 37 minutes after publication still installs this 
     $caught = $null
     try { $null = Get-FleetReinstallDelivery $operator $ReinstallOperation } catch { $caught = $_ }
     $named = @(if ($caught -and $caught.Exception.Data.Contains('problems')) { $caught.Exception.Data['problems'] })
-    Yes ($null -ne $caught -and $caught.Exception.Message -ceq 'FLEET_REINSTALL_SUBJECT_CHANGED' -and $named -ccontains 'expiresAt' -and $named -ccontains 'installGeneration') (
+    Yes ($null -ne $caught -and $caught.Exception.Message -ceq 'FLEET_REINSTALL_SUBJECT_CHANGED' -and $named -ccontains 'expiresAt' -and $named -ccontains 'upgradeOrdinal') (
       "delivery:entry-names-every-mismatch (got: $(if ($caught) { $caught.Exception.Message }) [$($named -join ',')])")
     $fixtureNow = $t0.AddMinutes(1)
     $null = & $publish $t0.AddMinutes(15) 5 $false
     Yes ((Get-FleetReinstallDelivery $operator $ReinstallOperation).operationId -ceq $ReinstallOperation) 'delivery:entry-live-delivery-passes'
+    # LEGACY (delete when both nodes are reinstalled): an old install's current.json 'generation' and pending.json 'installGeneration'
+    # are still read; a record carrying the new key and the old one with different values is refused (named 'upgradeOrdinal').
+    $pendingFile = Join-Path $FleetDeliveryRoot 'pending.json'; $currentFile = Join-Path $FleetResidentRoot 'upgrade\current.json'
+    $p0 = [IO.File]::ReadAllText($pendingFile) | ConvertFrom-Json; $c0 = [IO.File]::ReadAllText($currentFile) | ConvertFrom-Json
+    $p0.PSObject.Properties.Remove('upgradeOrdinal'); $p0 | Add-Member -NotePropertyName installGeneration -NotePropertyValue 5
+    $c0.PSObject.Properties.Remove('upgradeOrdinal'); $c0 | Add-Member -NotePropertyName generation -NotePropertyValue 5
+    & $put $pendingFile $p0; & $put $currentFile $c0
+    Yes ((Get-FleetReinstallDelivery $operator $ReinstallOperation).operationId -ceq $ReinstallOperation) 'delivery:entry-reads-the-legacy-install-keys'
+    $c0 | Add-Member -NotePropertyName upgradeOrdinal -NotePropertyValue 6
+    & $put $currentFile $c0
+    $caught = $null
+    try { $null = Get-FleetReinstallDelivery $operator $ReinstallOperation } catch { $caught = $_ }
+    $named = @(if ($caught -and $caught.Exception.Data.Contains('problems')) { $caught.Exception.Data['problems'] })
+    Yes ($null -ne $caught -and $caught.Exception.Message -ceq 'FLEET_REINSTALL_SUBJECT_CHANGED' -and $named -ccontains 'upgradeOrdinal') (
+      "delivery:entry-refuses-conflicting-ordinal-keys (got: $(if ($caught) { $caught.Exception.Message }) [$($named -join ',')])")
   } finally {
     $script:Work = $saved.Work; $script:Self = $saved.Self; $script:From = $saved.From
     $script:ReinstallPreflight = $null; $script:ReinstallClaimed = $false; $script:ReinstallFinished = $false

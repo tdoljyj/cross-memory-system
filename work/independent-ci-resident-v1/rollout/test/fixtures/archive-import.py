@@ -55,7 +55,7 @@ def complete_linux_b():
     form, = (a.value for n in tree.body if isinstance(n, ast.If) and isinstance(n.test, ast.Name) and n.test.id == 'FLEET'
              for a in n.body if isinstance(a, ast.Assign) and isinstance(a.targets[0], ast.Name) and a.targets[0].id == 'FORM')
     tail = next(ast.literal_eval(v) for k, v in zip(form.keys, form.values) if k.value == 'B_DONE')
-    tail = tail.replace('/var/lib/clued-independent-ci/resident/upgrade/g1.json', '"$SOURCE/var/lib/clued-independent-ci/resident/upgrade/g1.json"')
+    tail = tail.replace('/var/lib/clued-independent-ci/resident/upgrade/o1.json', '"$SOURCE/var/lib/clued-independent-ci/resident/upgrade/o1.json"')
     tail = tail.replace('/etc/clued-independent-ci/formal-source-manifest-v2.json', '"$SOURCE/etc/clued-independent-ci/formal-source-manifest-v2.json"')
     base = Path(source['prefix']) / 'root' / ('clued-ci-first-install-' + commit[:8])
     base.mkdir(parents=True)
@@ -79,7 +79,7 @@ for role in tool.ROLES:
 pins = []
 for name in (tool.TOOL_NAME, tool.SIGNER_NAME):
     path = source['upgrade'] + '/bin/' + name
-    write(path, (package / 'linux/upgrade-v1/bin' / name).read_bytes())
+    write(path, (package / 'linux/upgrade-v2/bin' / name).read_bytes())
     pins.append({'installedPath': tool.PRODUCTION['upgrade'] + '/bin/' + name, 'sha256': tool.sha_file(path)})
 write(source['upgrade'] + '/manifest.json', tool.canonical_bytes({'contract': tool.UPGRADE_TOOL_MANIFEST_CONTRACT, 'files': pins}))
 
@@ -98,7 +98,7 @@ with patch.object(tool, 'fs_id', return_value='2222'):
         rel = Path(command[-1]).relative_to('/opt/clued-independent-ci/source-v2/work/independent-ci-resident-v1')
         finish = runpy.run_path(str(resident / rel))['finish_import']
         def refused(windows_current):
-            record = Path(tool.gen_record_path(target, 1))
+            record = Path(tool.ordinal_record_path(target, 1))
             saved = record.read_bytes()
             try:
                 finish(tool, target, host, windows_current)
@@ -108,7 +108,7 @@ with patch.object(tool, 'fs_id', return_value='2222'):
                 raise AssertionError('不应登记此目标')
 
         refused({**win, 'packageManifestSha256': 'f' * 64})
-        refused({**win, 'generation': 2})
+        refused({**win, 'upgradeOrdinal': 2})
         unit = Path(target['units']) / tool.UNITS[0]
         contents = unit.read_bytes()
         unit.write_bytes(b'changed')
@@ -119,9 +119,9 @@ with patch.object(tool, 'fs_id', return_value='2222'):
         refused(win)
         staged.rmdir()
         finish(tool, target, host, win)
-        published = Path(tool.gen_record_path(target, 1)).read_bytes()
+        published = Path(tool.ordinal_record_path(target, 1)).read_bytes()
         finish(tool, target, host, win)
-        assert Path(tool.gen_record_path(target, 1)).read_bytes() == published
+        assert Path(tool.ordinal_record_path(target, 1)).read_bytes() == published
         # 交接之后，同盘上即使替换件字节一致，重试也不能给它登记新身份。
         parked = unit.with_suffix('.parked')
         unit.rename(parked)

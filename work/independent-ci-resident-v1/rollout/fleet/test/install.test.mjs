@@ -146,7 +146,7 @@ test('旧包重装入口把正式包身份带进生成启动器的计划', async
   assert.deepEqual(result.installedPackage, identity);
   assert.deepEqual(readJson(result.installPlan).installedPackage, identity);
   for (const call of tools.calls.filter(c => c.name.startsWith('generate.py'))) assert.deepEqual(call.plan.installedPackage, identity);
-  assert.equal(readJson(path.join(node.root, 'upgrade', 'current.json')).generation, 1);
+  assert.equal(readJson(path.join(node.root, 'upgrade', 'current.json')).upgradeOrdinal, 1);
 });
 
 test('universal: two builds of one commit, the same tar; the reinstall subset, no node configuration, no test', { timeout: 600_000 }, async () => {
@@ -192,7 +192,7 @@ test('install: one archive and one acceptance, two nodes: one Source, two packag
       assert.equal(plan.ciSourceManifestSha256, w.acceptance.ciSourceManifestSha256, 'the Source the acceptance names (source-hash)');
       assert.deepEqual(Object.keys(plan.linux).sort(), ['distribution', 'inDir', 'outDir', 'scripts', 'timeoutSeconds', 'wslInDir']);
       assert.deepEqual(Object.keys(plan.linux.scripts).sort(), ['A', 'B', 'BResume']);
-      assert.deepEqual(Object.keys(plan.expectedLinux).sort(), ['ciSourceManifestSha256', 'generation', 'manifestSha256', 'packageManifestSha256']);
+      assert.deepEqual(Object.keys(plan.expectedLinux).sort(), ['ciSourceManifestSha256', 'manifestSha256', 'packageManifestSha256', 'upgradeOrdinal']);
       assert.equal(plan.contract, PLAN_CONTRACT);
       assert.deepEqual([plan.version, plan.commit, plan.archive_sha256, plan.companionAccount], [VERSION, w.commit, w.release.source.archive_sha256, n.letter === 'b']);
       assert.equal(plan.linux.distribution, n.profile.wslDistribution);
@@ -203,14 +203,14 @@ test('install: one archive and one acceptance, two nodes: one Source, two packag
       assert.equal(plan.linux.wslInDir, `/mnt/${work[0].toLowerCase()}/${work.slice(3).replace(/\\/g, '/')}/linux-in`);
       for (const [k, file] of Object.entries(LINUX_SCRIPTS)) assert.deepEqual(plan.linux.scripts[k], { path: path.join(work, 'linux', file), sha256: sha(await fs.readFile(path.join(work, 'linux', file))) });
       assert.deepEqual(plan.linux.timeoutSeconds, { A: 1800, B: 7200 });
-      assert.deepEqual(plan.expectedLinux, { generation: 1, ciSourceManifestSha256: plan.ciSourceManifestSha256, manifestSha256: plan.linuxManifestSha256, packageManifestSha256: plan.packageManifestSha256 });
-      // section 8: the installed tokens from the receipt (targets, fingerprints, binding id), the installed Linux generation A must find
+      assert.deepEqual(plan.expectedLinux, { upgradeOrdinal: 1, ciSourceManifestSha256: plan.ciSourceManifestSha256, manifestSha256: plan.linuxManifestSha256, packageManifestSha256: plan.packageManifestSha256 });
+      // section 8: the installed tokens from the receipt (targets, fingerprints, binding id), the installed Linux upgrade ordinal A must find
       const receipt = readJson(path.join(n.root, 'install', 'install-receipt.json')), hb = receipt.heartbeatToken;
       assert.deepEqual(plan.secrets, { source: 'installed', upgradeToken: { target: receipt.upgradeToken.target, fingerprint: receipt.upgradeToken.fingerprint },
         heartbeatToken: hb ? { target: hb.target, fingerprint: hb.fingerprint, bindingId: hb.bindingId } : null });
       assert.equal(!!hb, n.letter === 'b');
       const current = readJson(path.join(n.root, 'upgrade', 'current.json'));
-      assert.deepEqual(plan.expectedInstalledLinux, { generation: 1, manifestSha256: n.pkg.linuxSha, ciSourceManifestSha256: n.pkg.ciSource });
+      assert.deepEqual(plan.expectedInstalledLinux, { upgradeOrdinal: 1, manifestSha256: n.pkg.linuxSha, ciSourceManifestSha256: n.pkg.ciSource });
       assert.deepEqual(plan.expectedInstalledLinux, current.linux);
       assert.deepEqual(plan.reasons, reasonsOf(VERSION));
       assert.deepEqual(plan.reasons, { pause: 'fleet-node-reinstall-2026-11-12-1-hold-after-install', rearm: 'fleet-node-reinstall-2026-11-12-1-rearm-after-verify',
@@ -227,7 +227,7 @@ test('install: one archive and one acceptance, two nodes: one Source, two packag
       assert.deepEqual(pa.slice(0, 5), [config, w.commit, plan.ciSourceManifestSha256, w.acceptance.fleetRefs.sourceAcceptanceRef, plan.packageDir]);
       assert.match(pa[5], /^f\d{8}t\d{6}$/);
       assert.deepEqual(pa.slice(6), ['--in-dir', plan.linux.inDir, '--out-dir', plan.linux.outDir, path.join(work, 'inputs', 'installed', 'version-facts.json'),
-        path.join(work, 'inputs', 'installed', 'generation.json'), path.join(work, 'rehearsal', 'rehearsal.stub.json')]);
+        path.join(work, 'inputs', 'installed', 'current.json'), path.join(work, 'rehearsal', 'rehearsal.stub.json')]);
       // generate.py --check before W1 (a launcher that cannot be generated never leaves the old resident paused), then W1, then generate.py
       assert.equal(py.calls[2].script, path.join(tree, 'reinstall', 'launcher', 'generate.py'));
       assert.deepEqual(py.calls[2].args, ['--fleet-plan', r.installPlan, '--check']);
@@ -257,7 +257,7 @@ test('install: one archive and one acceptance, two nodes: one Source, two packag
       assert.equal(spawnSync('git', ['-C', cfg.repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(), w.commit);
       // the companion account: RX on the inputs, Modify on the scripts' output directory; none on an Owner-run node
       // linux-in: assemble.py's layout, the package's bytes, src.git at the commit
-      for (const f of ['record/source-manifest.json', 'tools/clued-ci-install-source-v2', 'linux-pkg/upgrade-v1/bin/clued-ci-upgrade-linux', 'linux-pkg/upgrade-v1/manifest.json',
+      for (const f of ['record/source-manifest.json', 'tools/clued-ci-install-source-v2', 'linux-pkg/upgrade-v2/bin/clued-ci-upgrade-linux', 'linux-pkg/upgrade-v2/manifest.json',
         'linux-pkg/source-v2/source.bundle', 'linux-res-pkg/manifest.json', 'linux-res-pkg/systemd/clued-ci-worker@.service', 'tools/install-resident-linux.sh',
         'tools/check-host-r4.py', 'tools/verify-signed-r4.mjs', 'tools/derive-roles-r7.py']) await fs.access(path.join(work, 'linux-in', ...f.split('/')));
       assert.equal(sha(await fs.readFile(path.join(work, 'linux-in', 'linux-res-pkg', 'manifest.json'))), plan.linuxManifestSha256);
@@ -310,7 +310,7 @@ test('install, no stubs for prep.py and generate.py: A.sh, B.sh, B-resume.sh for
     for (const n of [w.a, w.b]) {
       const py = pythonTools({ real: ['prep.py', 'generate.py'], liveRoot: n.root });
       const work = path.join(n.dir, 'install-real');
-      // the real generate.py --check reads the live host as the launcher's generation does: it stops at the runner service, BEFORE W1
+      // the real generate.py --check reads the live host as the launcher's upgrade ordinal does: it stops at the runner service, BEFORE W1
       const hasCheck = fsSync.readFileSync(path.join(RES, 'reinstall', 'launcher', 'generate.py'), 'utf8').includes("'--check'");
       await assert.rejects(prepare(w, n, work, { python: py.fn }),
         e => {
@@ -341,8 +341,8 @@ test('install, no stubs for prep.py and generate.py: A.sh, B.sh, B-resume.sh for
   });
 
 // DESIGN section 73, the field timeline of 2026-11-13 (desk-w-591). The launch of an earlier package ran Linux A and B and then stopped at
-// its Windows preflight (RUNNER_SERVICE_NOT_AS_REVIEWED): the Linux side is that package's generation 1, the Windows side the install
-// before it (current.json still names the old Linux generation), and the launch's W1 pause is still in force. The node's files after it:
+// its Windows preflight (RUNNER_SERVICE_NOT_AS_REVIEWED): the Linux side is that package's upgrade ordinal 1, the Windows side the install
+// before it (current.json still names the old Linux upgrade ordinal), and the launch's W1 pause is still in force. The node's files after it:
 // the Linux version facts and role copies of that package (its Source, its acceptance references), the Windows record unchanged.
 async function leaveHalfInstalled(root, { ciSourceManifestSha256, w1Reason = null }) {
   const responses = path.join(root, 'upgrade', 'mailbox', 'responses');
@@ -384,7 +384,7 @@ test('install: a node an earlier package\'s launch left half installed (Linux ne
     assert.notEqual(half.facts.ciSourceManifestSha256, half.installedCi, 'the two sides name different packages');
     // each side from its own record: the Linux side is what its facts say, its Source manifest is not on the Windows side, the pause is a reinstall's W1
     const node = await readNode({ root });
-    assert.deepEqual(node.expectedInstalledLinux, { generation: 1, manifestSha256: half.facts.manifestSha256, ciSourceManifestSha256: half.facts.ciSourceManifestSha256 });
+    assert.deepEqual(node.expectedInstalledLinux, { upgradeOrdinal: 1, manifestSha256: half.facts.manifestSha256, ciSourceManifestSha256: half.facts.ciSourceManifestSha256 });
     assert.equal(node.linuxMan, null);
     assert.equal(node.installedW1Reason, earlier);
     assert.equal(node.current.linux.ciSourceManifestSha256, half.installedCi, 'the Windows record is untouched');
@@ -400,7 +400,7 @@ test('install: a node an earlier package\'s launch left half installed (Linux ne
     const a = fsSync.readFileSync(path.join(work, 'linux', LINUX_SCRIPTS.A), 'utf8');
     assert.match(a, new RegExp(`^OLD_MANIFEST=${half.facts.ciSourceManifestSha256}$`, 'm'));
     assert.match(a, new RegExp(`^OLD_LINUX_RES_MANIFEST=${half.facts.manifestSha256}$`, 'm'));
-    assert.match(a, /^OLD_GENERATION=1$/m);
+    assert.match(a, /^OLD_UPGRADE_ORDINAL=1$/m);
     assert.ok(a.includes('refuse INSTALLED_MANIFEST_NOT_SOURCE34') && a.includes('--old-manifest-file /etc/clued-independent-ci/formal-source-manifest-v2.json'), 'A reads the Linux side\'s own Source manifest, as root');
     const m = readJson(path.join(plan.packageDir, 'package-manifest.json'));
     assert.deepEqual(m.linux.sourceV2.rolesDerivedSha256, rolesDerivedReinstall({ node, newManifestBytes: fsSync.readFileSync(path.join(plan.packageDir, 'record', 'source-manifest.json')),
@@ -719,6 +719,42 @@ test('拒读、代次冲突和旧安装回执发生在 W1 前', async t => {
       { code: evidence.reason ?? 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED' });
     assert.equal(py.pauses.length, 0);
   }
+});
+// Naming PR-C (plan 1.4): an installed node's current.json still carries the old key `generation` until the reinstall replaces it.
+// readLegacyInstallState is the one reader of both names; a node that names two different ordinals is refused before W1.
+test('readLegacyInstallState: reads the old `generation` key and the new `upgradeOrdinal` key; two different ordinals are refused', async () => {
+  const { readLegacyInstallState } = await import('../install.mjs');
+  assert.equal(readLegacyInstallState({ generation: 3 }).upgradeOrdinal, 3, 'an installed node of before the rename');
+  assert.equal(readLegacyInstallState({ upgradeOrdinal: 4 }).upgradeOrdinal, 4, 'a node installed after the rename');
+  assert.equal(readLegacyInstallState({ generation: 4, upgradeOrdinal: 4 }).upgradeOrdinal, 4, 'both names, the same number');
+  assert.equal(readLegacyInstallState({ generation: 1, linux: { generation: 2 } }).linuxUpgradeOrdinal, 2);
+  assert.equal(readLegacyInstallState({ upgradeOrdinal: 1, linux: { upgradeOrdinal: 5 } }).linuxUpgradeOrdinal, 5);
+  assert.throws(() => readLegacyInstallState({ generation: 3, upgradeOrdinal: 4 }), { code: 'FLEET_INSTALL_STATE_ORDINAL_CONFLICT' });
+  assert.throws(() => readLegacyInstallState({ upgradeOrdinal: 1, linux: { generation: 1, upgradeOrdinal: 2 } }), { code: 'FLEET_INSTALL_STATE_ORDINAL_CONFLICT' });
+  for (const bad of [{}, { generation: 0 }, { generation: '2' }, { upgradeOrdinal: 1.5 }, null]) {
+    assert.throws(() => readLegacyInstallState(bad), { code: 'FLEET_INSTALL_STATE_ORDINAL_INVALID' }, JSON.stringify(bad));
+  }
+});
+
+test('prepare: an installed current.json that names two different upgrade ordinals is refused before W1; one that still has only the old key is prepared', async t => {
+  const w = await getWorld(), n = await nodeSite(t, 'a', fleetFacts());
+  const file = path.join(n.root, 'upgrade', 'current.json');
+  const cur = readJson(file);
+  const ordinal = cur.upgradeOrdinal ?? cur.generation;
+  assert.equal(ordinal, 1);
+  await fs.writeFile(file, JSON.stringify({ ...cur, generation: ordinal, upgradeOrdinal: ordinal + 1 }));
+  const py = pythonTools();
+  await assert.rejects(prepare(w, n, path.join(n.dir, 'conflict'), { python: py.fn, readCiConnection: async () => fixtureCiConnection(n) }),
+    { code: 'FLEET_INSTALL_STATE_ORDINAL_CONFLICT' });
+  assert.equal(py.pauses.length, 0, 'nothing was paused');
+  assert.equal(py.calls.length, 0, 'no tool ran');
+  // the node of before the rename: the old key only
+  const legacy = { ...cur }; delete legacy.upgradeOrdinal; legacy.generation = ordinal;
+  if (legacy.linux) { legacy.linux = { ...legacy.linux }; legacy.linux.generation = legacy.linux.upgradeOrdinal ?? legacy.linux.generation; delete legacy.linux.upgradeOrdinal; }
+  await fs.writeFile(file, JSON.stringify(legacy));
+  const py2 = pythonTools();
+  const result = await prepare(w, n, path.join(n.dir, 'legacy'), { python: py2.fn, readCiConnection: async () => fixtureCiConnection(n) });
+  assert.equal(result.status, 'FLEET_NODE_INSTALL_PREPARED');
 });
 test('普通权限 prepare 接受上一代 Source 的 Broker 观测，无需读取专用记录', async t => {
   const w = await getWorld(), now = Date.parse('2026-11-27T01:00:00Z');

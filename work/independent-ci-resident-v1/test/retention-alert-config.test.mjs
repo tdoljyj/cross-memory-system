@@ -7,18 +7,18 @@ import { rawPolicy, tempRoot } from './helpers.mjs';
 import { validatePolicy } from '../src/policy.mjs';
 import { SETTINGS_CONTRACT, parseRetentionSettings, readRetentionSettings } from '../src/retention-settings.mjs';
 import { pruneSpool } from '../src/retention.mjs';
-import { pruneArchivedGenerations } from '../src/generation-retention.mjs';
+import { pruneArchivedUpgradeOrdinals } from '../src/upgrade-ordinal-retention.mjs';
 import { RetentionNotifier } from '../src/retention-notify.mjs';
 import { ReceiptChain } from '../src/receipts.mjs';
-import { main as generationTool } from '../tools/retention-generations.mjs';
+import { main as upgradeOrdinalTool } from '../tools/retention-upgrade-ordinals.mjs';
 
 const DAY = 86_400_000;
 // e1d617af (PLAN-e1d617af-retention-false-alarm-20261211 二.A): the upgrader carries every operation on to 900-terminal.json, so
 // an operation directory with a UUID name and no (or a not yet written) terminal means one thing only: an upgrade in progress.
 const OP = '0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b';
-const RECORD = n => JSON.stringify({ generation: n, packageManifestSha256: 'a'.repeat(64), filesSha256: 'b'.repeat(64),
+const RECORD = n => JSON.stringify({ upgradeOrdinal: n, packageManifestSha256: 'a'.repeat(64), filesSha256: 'b'.repeat(64),
   residentBinPath: 'r', brokerBinPath: 'b', companionTaskArguments: 'c' });
-const TERMINAL = outcome => JSON.stringify({ contract: 'x', opId: OP, seq: 900, step: 'terminal', kind: 'terminal', outcome, code: null, generation: 9, grantId: null, at: '2026-11-08T08:00:00.000Z' });
+const TERMINAL = outcome => JSON.stringify({ contract: 'x', opId: OP, seq: 900, step: 'terminal', kind: 'terminal', outcome, code: null, upgradeOrdinal: 9, grantId: null, at: '2026-11-08T08:00:00.000Z' });
 const START = Date.parse('2026-11-08T08:00:00Z');
 const missing = () => ({ rule: RETENTION_RULE, refused: 'RETENTION_KEEP_LIST_UNREADABLE', classes: null, protected: null,
   deferred: 0, deleted: [], deletedBytes: 0, stopped: null });
@@ -69,13 +69,13 @@ test('real receipt chain: the read-only companion reports the alert on every hea
   assert.equal((await receipts.latest(['archive-retention-alert'], 8)).length, 1, 'companion wrote no service receipt');
 });
 
-test('settings hold only the contract and the protected generations: numbers come from the standard; empty keep is no extra protection', async t => {
+test('settings hold only the contract and the protected upgrade ordinals: numbers come from the standard; empty keep is no extra protection', async t => {
   const root = await tempRoot(t), file = path.join(root, 'settings.json');
   assert.deepEqual(await readRetentionSettings(file), { ok: true, settings: {} });
-  const s = { contract: SETTINGS_CONTRACT, generations: { protected: ['g2-1'] } };
+  const s = { contract: SETTINGS_CONTRACT, upgradeOrdinals: { protected: ['o2-1'] } };
   assert.deepEqual(parseRetentionSettings(JSON.stringify(s)), s);
   for (const gone of [{ disk: { drives: ['C:'], thresholdBytes: 1 } }, { linux: { success: { classBudgetBytes: 0, minKeepPerClass: 1 } } }, { windows: {} },
-    { emptyKeep: 'refuse' }, { generations: { enabled: true, keepNewest: 3, protected: [] } }, { generations: { protected: ['../x'] } }]) {
+    { emptyKeep: 'refuse' }, { upgradeOrdinals: { enabled: true, keepNewest: 3, protected: [] } }, { upgradeOrdinals: { protected: ['../x'] } }]) {
     assert.throws(() => parseRetentionSettings(JSON.stringify({ contract: SETTINGS_CONTRACT, ...gone })), /RETENTION_SETTINGS_INVALID/, JSON.stringify(gone));
   }
   await fs.writeFile(file, '{');
@@ -100,125 +100,125 @@ test('changed authorization stops real deletion before the first archive', async
   assert.equal((await fs.readdir(root)).length, 2);
 });
 
-test('archived generations retain three distinct newest generations and never touch live, rolled back or protected copies', async t => {
+test('archived upgrade ordinals retain three distinct newest upgrade ordinals and never touch live, rolled back or protected copies', async t => {
   const root = await tempRoot(t);
-  for (const d of ['archive', 'upgrade/ops', 'generations/g1', 'live']) await fs.mkdir(path.join(root, d), { recursive: true });
-  await fs.writeFile(path.join(root, 'upgrade/current.json'), JSON.stringify({ generation: 9 }));
-  for (const name of ['g1', 'g1-1', 'g2', 'g3', 'g4', 'g4-1', 'g5', 'g1-rolled-back-op']) {
+  for (const d of ['archive', 'upgrade/ops', 'upgrade-ordinals/o1', 'live']) await fs.mkdir(path.join(root, d), { recursive: true });
+  await fs.writeFile(path.join(root, 'upgrade/current.json'), JSON.stringify({ upgradeOrdinal: 9 }));
+  for (const name of ['o1', 'o1-1', 'o2', 'o3', 'o4', 'o4-1', 'o5', 'o1-rolled-back-op']) {
     await fs.mkdir(path.join(root, 'archive', name)); await fs.writeFile(path.join(root, 'archive', name, 'x'), 'x');
-    await fs.writeFile(path.join(root, 'archive', name, 'generation.json'), JSON.stringify({ generation: Number(/^g([0-9]+)/.exec(name)[1]),
+    await fs.writeFile(path.join(root, 'archive', name, 'ordinal.json'), JSON.stringify({ upgradeOrdinal: Number(/^o([0-9]+)/.exec(name)[1]),
       packageManifestSha256: 'a'.repeat(64), filesSha256: 'b'.repeat(64), residentBinPath: 'resident', brokerBinPath: 'broker', companionTaskArguments: 'companion' }));
   }
-  assert.equal((await pruneArchivedGenerations({ root })).code, 'RETENTION_GENERATIONS_MAINTENANCE_REQUIRED', 'Owner decision: enabled, three newest plus the current');
-  const result = await pruneArchivedGenerations({ root, allowDelete: true, settings: { generations: { protected: ['g1-1'] } } });
-  assert.deepEqual(result.deleted, ['g1', 'g2']);
-  assert.deepEqual((await fs.readdir(path.join(root, 'archive'))).sort(), ['g1-1', 'g1-rolled-back-op', 'g3', 'g4', 'g4-1', 'g5']);
-  assert.equal((await fs.stat(path.join(root, 'generations/g1'))).isDirectory(), true);
+  assert.equal((await pruneArchivedUpgradeOrdinals({ root })).code, 'RETENTION_UPGRADE_ORDINALS_MAINTENANCE_REQUIRED', 'Owner decision: enabled, three newest plus the current');
+  const result = await pruneArchivedUpgradeOrdinals({ root, allowDelete: true, settings: { upgradeOrdinals: { protected: ['o1-1'] } } });
+  assert.deepEqual(result.deleted, ['o1', 'o2']);
+  assert.deepEqual((await fs.readdir(path.join(root, 'archive'))).sort(), ['o1-1', 'o1-rolled-back-op', 'o3', 'o4', 'o4-1', 'o5']);
+  assert.equal((await fs.stat(path.join(root, 'upgrade-ordinals/o1'))).isDirectory(), true);
   // e1d617af: an upgrade operation without its terminal record is an upgrade in progress, not a broken layout: skip, report nothing.
   await fs.mkdir(path.join(root, 'upgrade/ops', OP));
   for (const allowDelete of [false, true]) {
-    const busy = await pruneArchivedGenerations({ root, allowDelete });
+    const busy = await pruneArchivedUpgradeOrdinals({ root, allowDelete });
     assert.equal(busy.code, null, `in-flight upgrade reports no code (allowDelete ${allowDelete})`);
     assert.equal(busy.skipped, 'UPGRADE_IN_PROGRESS');
     assert.deepEqual(busy.deleted, []);
   }
-  assert.deepEqual((await fs.readdir(path.join(root, 'archive'))).sort(), ['g1-1', 'g1-rolled-back-op', 'g3', 'g4', 'g4-1', 'g5'], 'nothing deleted while in flight');
+  assert.deepEqual((await fs.readdir(path.join(root, 'archive'))).sort(), ['o1-1', 'o1-rolled-back-op', 'o3', 'o4', 'o4-1', 'o5'], 'nothing deleted while in flight');
 });
 
-async function generationsRoot(t, { ops = true } = {}) {
+async function upgradeOrdinalsRoot(t, { ops = true } = {}) {
   const root = await tempRoot(t);
   await fs.mkdir(path.join(root, ops ? 'upgrade/ops' : 'upgrade'), { recursive: true });
-  await fs.writeFile(path.join(root, 'upgrade/current.json'), JSON.stringify({ generation: 9 }));
+  await fs.writeFile(path.join(root, 'upgrade/current.json'), JSON.stringify({ upgradeOrdinal: 9 }));
   for (let n = 1; n <= 5; n++) {
-    await fs.mkdir(path.join(root, 'archive', `g${n}`), { recursive: true });
-    await fs.writeFile(path.join(root, 'archive', `g${n}`, 'generation.json'), RECORD(n));
+    await fs.mkdir(path.join(root, 'archive', `o${n}`), { recursive: true });
+    await fs.writeFile(path.join(root, 'archive', `o${n}`, 'ordinal.json'), RECORD(n));
   }
   return root;
 }
 
 test('upgrade in flight: review reports nothing, switch gap included', async t => {
-  const root = await generationsRoot(t);
+  const root = await upgradeOrdinalsRoot(t);
   let now = START;
   const clock = () => now, receipts = await ReceiptChain.open(path.join(root, 'receipts'), clock);
-  const notifier = new RetentionNotifier({ receipts, clock, reviewGenerations: () => pruneArchivedGenerations({ root }) });
-  const generationKeys = () => notifier.active().map(a => a.key).filter(k => k.startsWith('retention:generations:'));
+  const notifier = new RetentionNotifier({ receipts, clock, reviewUpgradeOrdinals: () => pruneArchivedUpgradeOrdinals({ root }) });
+  const upgradeOrdinalKeys = () => notifier.active().map(a => a.key).filter(k => k.startsWith('retention:upgrade-ordinals:'));
   const step = async () => { now += 60_000; await notifier.step(); };
   await fs.mkdir(path.join(root, 'upgrade/ops', OP));
   await fs.rm(path.join(root, 'upgrade/current.json'));
   await step();
-  assert.deepEqual(generationKeys(), [], 'operation without terminal while current.json is being switched: no alert');
-  assert.equal((await pruneArchivedGenerations({ root, allowDelete: true })).skipped, 'UPGRADE_IN_PROGRESS');
+  assert.deepEqual(upgradeOrdinalKeys(), [], 'operation without terminal while current.json is being switched: no alert');
+  assert.equal((await pruneArchivedUpgradeOrdinals({ root, allowDelete: true })).skipped, 'UPGRADE_IN_PROGRESS');
   await fs.writeFile(path.join(root, 'upgrade/ops', OP, '900-terminal.json'), '');
   await step();
-  assert.deepEqual(generationKeys(), [], 'terminal created but not yet written: still in flight');
-  assert.equal((await pruneArchivedGenerations({ root })).skipped, 'UPGRADE_IN_PROGRESS');
+  assert.deepEqual(upgradeOrdinalKeys(), [], 'terminal created but not yet written: still in flight');
+  assert.equal((await pruneArchivedUpgradeOrdinals({ root })).skipped, 'UPGRADE_IN_PROGRESS');
   await fs.rm(path.join(root, 'upgrade/ops', OP, '900-terminal.json'));
   await fs.writeFile(path.join(root, 'upgrade/ops', OP, '900-terminal.json'), TERMINAL('SUCCEEDED'));
-  await fs.writeFile(path.join(root, 'upgrade/current.json'), JSON.stringify({ generation: 9 }));
+  await fs.writeFile(path.join(root, 'upgrade/current.json'), JSON.stringify({ upgradeOrdinal: 9 }));
   await step();
-  assert.deepEqual(generationKeys(), ['retention:generations:RETENTION_GENERATIONS_MAINTENANCE_REQUIRED'], 'finished upgrade: review resumes');
-  const since = notifier.active().find(a => a.key.startsWith('retention:generations:')).at;
+  assert.deepEqual(upgradeOrdinalKeys(), ['retention:upgrade-ordinals:RETENTION_UPGRADE_ORDINALS_MAINTENANCE_REQUIRED'], 'finished upgrade: review resumes');
+  const since = notifier.active().find(a => a.key.startsWith('retention:upgrade-ordinals:')).at;
   await fs.mkdir(path.join(root, 'upgrade/ops', '1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d'));
   await step();
-  assert.deepEqual(generationKeys(), ['retention:generations:RETENTION_GENERATIONS_MAINTENANCE_REQUIRED'], 'a skipped review keeps the last answer');
-  assert.equal(notifier.active().find(a => a.key.startsWith('retention:generations:')).at, since);
+  assert.deepEqual(upgradeOrdinalKeys(), ['retention:upgrade-ordinals:RETENTION_UPGRADE_ORDINALS_MAINTENANCE_REQUIRED'], 'a skipped review keeps the last answer');
+  assert.equal(notifier.active().find(a => a.key.startsWith('retention:upgrade-ordinals:')).at, since);
 });
 
 test('real layout problems are still reported, not mistaken for an upgrade in flight', async t => {
-  const noOps = await generationsRoot(t, { ops: false });
-  assert.equal((await pruneArchivedGenerations({ root: noOps })).code, 'RETENTION_GENERATIONS_BOUNDARY_UNCONFIRMED', 'archive without upgrade/ops');
-  const failed = await generationsRoot(t);
+  const noOps = await upgradeOrdinalsRoot(t, { ops: false });
+  assert.equal((await pruneArchivedUpgradeOrdinals({ root: noOps })).code, 'RETENTION_UPGRADE_ORDINALS_BOUNDARY_UNCONFIRMED', 'archive without upgrade/ops');
+  const failed = await upgradeOrdinalsRoot(t);
   await fs.mkdir(path.join(failed, 'upgrade/ops', OP));
   await fs.writeFile(path.join(failed, 'upgrade/ops', OP, '900-terminal.json'), TERMINAL('ROLLBACK_FAILED'));
-  assert.equal((await pruneArchivedGenerations({ root: failed })).code, 'RETENTION_GENERATIONS_BOUNDARY_UNCONFIRMED', 'ROLLBACK_FAILED needs the Owner');
-  const foreign = await generationsRoot(t);
+  assert.equal((await pruneArchivedUpgradeOrdinals({ root: failed })).code, 'RETENTION_UPGRADE_ORDINALS_BOUNDARY_UNCONFIRMED', 'ROLLBACK_FAILED needs the Owner');
+  const foreign = await upgradeOrdinalsRoot(t);
   await fs.mkdir(path.join(foreign, 'upgrade/ops/in-flight'));
-  assert.equal((await pruneArchivedGenerations({ root: foreign })).code, 'RETENTION_GENERATIONS_BOUNDARY_UNCONFIRMED', 'non-UUID operation without terminal');
+  assert.equal((await pruneArchivedUpgradeOrdinals({ root: foreign })).code, 'RETENTION_UPGRADE_ORDINALS_BOUNDARY_UNCONFIRMED', 'non-UUID operation without terminal');
   await fs.writeFile(path.join(foreign, 'upgrade/ops/in-flight/900-terminal.json'), TERMINAL('SUCCEEDED'));
-  assert.equal((await pruneArchivedGenerations({ root: foreign })).code, 'RETENTION_GENERATIONS_BOUNDARY_UNCONFIRMED', 'non-UUID operation with a terminal');
-  const record = await generationsRoot(t);
-  await fs.rm(path.join(record, 'archive/g1/generation.json'));
-  assert.equal((await pruneArchivedGenerations({ root: record })).code, 'RETENTION_GENERATIONS_RECORD_INVALID', 'archive/g1 without generation.json');
+  assert.equal((await pruneArchivedUpgradeOrdinals({ root: foreign })).code, 'RETENTION_UPGRADE_ORDINALS_BOUNDARY_UNCONFIRMED', 'non-UUID operation with a terminal');
+  const record = await upgradeOrdinalsRoot(t);
+  await fs.rm(path.join(record, 'archive/o1/ordinal.json'));
+  assert.equal((await pruneArchivedUpgradeOrdinals({ root: record })).code, 'RETENTION_UPGRADE_ORDINALS_RECORD_INVALID', 'archive/o1 without ordinal.json');
 });
 
-test('unconfirmed generation record or changed approval deletes no archived generation', async t => {
-  const root = await tempRoot(t), settings = { generations: { protected: [] } };
+test('unconfirmed upgrade ordinal record or changed approval deletes no archived upgrade ordinal', async t => {
+  const root = await tempRoot(t), settings = { upgradeOrdinals: { protected: [] } };
   await fs.mkdir(path.join(root, 'upgrade/ops'), { recursive: true });
-  await fs.writeFile(path.join(root, 'upgrade/current.json'), JSON.stringify({ generation: 9 }));
+  await fs.writeFile(path.join(root, 'upgrade/current.json'), JSON.stringify({ upgradeOrdinal: 9 }));
   for (let n = 1; n <= 4; n++) {
-    await fs.mkdir(path.join(root, 'archive', `g${n}`), { recursive: true });
-    if (n > 1) await fs.writeFile(path.join(root, 'archive', `g${n}`, 'generation.json'), JSON.stringify({ generation: n,
+    await fs.mkdir(path.join(root, 'archive', `o${n}`), { recursive: true });
+    if (n > 1) await fs.writeFile(path.join(root, 'archive', `o${n}`, 'ordinal.json'), JSON.stringify({ upgradeOrdinal: n,
       packageManifestSha256: 'a'.repeat(64), filesSha256: 'b'.repeat(64), residentBinPath: 'r', brokerBinPath: 'b', companionTaskArguments: 'c' }));
   }
-  assert.deepEqual((await pruneArchivedGenerations({ root, settings })).deleted, []);
-  const file = path.join(root, 'archive/g1/generation.json');
-  const record = { generation: 99, packageManifestSha256: 'a'.repeat(64), filesSha256: 'b'.repeat(64), residentBinPath: 'r', brokerBinPath: 'b', companionTaskArguments: 'c' };
+  assert.deepEqual((await pruneArchivedUpgradeOrdinals({ root, settings })).deleted, []);
+  const file = path.join(root, 'archive/o1/ordinal.json');
+  const record = { upgradeOrdinal: 99, packageManifestSha256: 'a'.repeat(64), filesSha256: 'b'.repeat(64), residentBinPath: 'r', brokerBinPath: 'b', companionTaskArguments: 'c' };
   await fs.writeFile(file, JSON.stringify(record));
-  assert.equal((await pruneArchivedGenerations({ root, settings })).code, 'RETENTION_GENERATIONS_RECORD_INVALID');
-  record.generation = 1; await fs.writeFile(file, JSON.stringify(record));
-  assert.equal((await pruneArchivedGenerations({ root, settings })).code, 'RETENTION_GENERATIONS_MAINTENANCE_REQUIRED');
-  assert.deepEqual((await pruneArchivedGenerations({ root, settings, allowDelete: true, authorizeDelete: async () => false })).deleted, []);
+  assert.equal((await pruneArchivedUpgradeOrdinals({ root, settings })).code, 'RETENTION_UPGRADE_ORDINALS_RECORD_INVALID');
+  record.upgradeOrdinal = 1; await fs.writeFile(file, JSON.stringify(record));
+  assert.equal((await pruneArchivedUpgradeOrdinals({ root, settings })).code, 'RETENTION_UPGRADE_ORDINALS_MAINTENANCE_REQUIRED');
+  assert.deepEqual((await pruneArchivedUpgradeOrdinals({ root, settings, allowDelete: true, authorizeDelete: async () => false })).deleted, []);
   assert.equal((await fs.readdir(path.join(root, 'archive'))).length, 4);
   await fs.mkdir(path.join(root, 'owner'));
   const settingsFile = path.join(root, 'owner/retention-settings.json');
   await fs.writeFile(settingsFile, JSON.stringify({ contract: SETTINGS_CONTRACT, ...settings }));
-  assert.equal((await generationTool(['--root', root])).code, 'RETENTION_GENERATIONS_MAINTENANCE_REQUIRED');
+  assert.equal((await upgradeOrdinalTool(['--root', root])).code, 'RETENTION_UPGRADE_ORDINALS_MAINTENANCE_REQUIRED');
   assert.equal((await fs.readdir(path.join(root, 'archive'))).length, 4, 'default tool invocation never deletes');
-  const applied = await generationTool(['--root', root, '--apply']);
-  assert.deepEqual(applied.deleted, ['g1']);
+  const applied = await upgradeOrdinalTool(['--root', root, '--apply']);
+  assert.deepEqual(applied.deleted, ['o1']);
   assert.equal(applied.code, null);
 });
 
-test('notifier reports size reminders and the generations review, keeps the last answer when a step fails; disk receipts are no longer its business', async t => {
+test('notifier reports size reminders and the upgrade ordinals review, keeps the last answer when a step fails; disk receipts are no longer its business', async t => {
   const root = await tempRoot(t), clock = () => START, receipts = await ReceiptChain.open(path.join(root, 'receipts'), clock);
   await receipts.append('disk-space-reminder', { drive: 'D:', freeBytes: 2 * 1024 ** 3 });
   await receipts.append('archive-retention-reminder', { totalBytes: 60 * 1024 ** 3 });
   let review = async () => { throw new Error('review unavailable'); };
-  const notifier = new RetentionNotifier({ receipts, clock, reviewGenerations: () => review() });
+  const notifier = new RetentionNotifier({ receipts, clock, reviewUpgradeOrdinals: () => review() });
   await assert.rejects(notifier.step()); assert.deepEqual(notifier.active(), [], 'a failed step reports nothing new');
-  review = async () => ({ code: 'RETENTION_GENERATIONS_MAINTENANCE_REQUIRED' });
+  review = async () => ({ code: 'RETENTION_UPGRADE_ORDINALS_MAINTENANCE_REQUIRED' });
   await notifier.step();
-  assert.deepEqual(notifier.active().map(m => m.key), ['retention:size', 'retention:generations:RETENTION_GENERATIONS_MAINTENANCE_REQUIRED']);
+  assert.deepEqual(notifier.active().map(m => m.key), ['retention:size', 'retention:upgrade-ordinals:RETENTION_UPGRADE_ORDINALS_MAINTENANCE_REQUIRED']);
   assert.ok(notifier.active()[0].body.includes('60 GiB'));
 });
 

@@ -16,7 +16,7 @@ public static class SupervisorPureTests {
   static string Launch(string patchKey, string patchValue) {
     Dictionary<string, string> v = new Dictionary<string, string>();
     v["contract"] = "\"clued.independent-ci.companion-launch/1\"";
-    v["generation"] = "3";
+    v["upgradeOrdinal"] = "3";
     v["nodeExe"] = "\"" + (Root + @"\runtime\node.exe").Replace(@"\", @"\\") + "\"";
     v["nodeExeSha256"] = "\"" + H('a') + "\"";
     v["entry"] = "\"" + (Root + @"\resident\" + H('b') + @"\src\companion-main.mjs").Replace(@"\", @"\\") + "\"";
@@ -39,14 +39,14 @@ public static class SupervisorPureTests {
       Console.Out.WriteLine(why == null ? "LAUNCH_ACCEPTED" : why);
       return why == null ? 0 : 1;
     }
-    // back-off: 5, 10, 20, 40, then 60 for ever; a 10-minute run clears it; a new generation never waits
+    // back-off: 5, 10, 20, 40, then 60 for ever; a 10-minute run clears it; a new upgrade ordinal never waits
     int[] want = { 5, 10, 20, 40, 60, 60, 60 };
     for (int i = 0; i < want.Length; i++) Ok(SupervisorCore.BackoffSeconds(i + 1) == want[i], "backoff-" + (i + 1));
     Ok(SupervisorCore.BackoffSeconds(1000) == 60, "backoff-never-gives-up");
     Ok(SupervisorCore.NextConsecutive(4, 601) == 1 && SupervisorCore.NextConsecutive(4, 30) == 5, "backoff-cleared-after-10-minutes");
     Ok(SupervisorCore.DelayBeforeStart(true, 3, 3, 4) == 0, "delay-none-when-served");
-    Ok(SupervisorCore.DelayBeforeStart(false, 3, 4, 4) == 0, "delay-none-for-new-generation");
-    Ok(SupervisorCore.DelayBeforeStart(false, 3, 3, 4) == 40, "delay-backoff-same-generation");
+    Ok(SupervisorCore.DelayBeforeStart(false, 3, 4, 4) == 0, "delay-none-for-new-upgrade-ordinal");
+    Ok(SupervisorCore.DelayBeforeStart(false, 3, 3, 4) == 40, "delay-backoff-same-upgrade-ordinal");
     int k = 0; for (int i = 0; i < 6; i++) k = SupervisorCore.NextConsecutive(k, 1);
     Ok(SupervisorCore.DelayBeforeStart(false, 1, 1, k) == 60, "six-kills-cap-60");
 
@@ -58,12 +58,12 @@ public static class SupervisorPureTests {
 
     // launch file
     LaunchSpec s = SupervisorCore.ParseLaunch(Launch(null, null), Root, Profile);
-    Ok(s.Generation == 3 && s.PathDirs.Length == 2 && s.EntrySha256 == H('c'), "launch-valid");
+    Ok(s.UpgradeOrdinal == 3 && s.PathDirs.Length == 2 && s.EntrySha256 == H('c'), "launch-valid");
     Ok(ParseRefusal(Launch("extra", "1")) == "LAUNCH_FILE_KEYS", "launch-extra-key");
     Ok(ParseRefusal(Launch("homeDir", null)) == "LAUNCH_FILE_KEYS", "launch-missing-key");
     Ok(ParseRefusal(Launch("contract", "\"x/1\"")) == "LAUNCH_FILE_CONTRACT", "launch-contract");
-    Ok(ParseRefusal(Launch("generation", "0")) == "LAUNCH_FILE_GENERATION", "launch-generation-zero");
-    Ok(ParseRefusal(Launch("generation", "\"3\"")) == "LAUNCH_FILE_GENERATION", "launch-generation-string");
+    Ok(ParseRefusal(Launch("upgradeOrdinal", "0")) == "LAUNCH_FILE_UPGRADE_ORDINAL", "launch-upgrade-ordinal-zero");
+    Ok(ParseRefusal(Launch("upgradeOrdinal", "\"3\"")) == "LAUNCH_FILE_UPGRADE_ORDINAL", "launch-upgrade-ordinal-string");
     Ok(ParseRefusal(Launch("nodeExe", "\"C:\\\\Temp\\\\node.exe\"")) == "LAUNCH_FILE_NODE", "launch-node-elsewhere");
     Ok(ParseRefusal(Launch("entry", "\"C:\\\\ProgramData\\\\CluedIndependentCI\\\\resident\\\\resident\\\\x\\\\src\\\\companion-main.mjs\"")) == "LAUNCH_FILE_ENTRY", "launch-entry-shape");
     Ok(ParseRefusal(Launch("entry", "\"C:\\\\ProgramData\\\\CluedIndependentCI\\\\resident\\\\resident\\\\" + H('b') + "\\\\src\\\\evil.mjs\"")) == "LAUNCH_FILE_ENTRY", "launch-entry-other-file");

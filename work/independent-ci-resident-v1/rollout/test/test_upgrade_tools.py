@@ -61,7 +61,7 @@ class UpgradeConfig(unittest.TestCase):
         self.out = os.path.join(self.d, 'upgrade-config.json')
 
     def current(self, pkg_sha):
-        json.dump({'generation': 1, 'packageManifestSha256': pkg_sha}, open(os.path.join(self.root, 'upgrade', 'current.json'), 'w'))
+        json.dump({'upgradeOrdinal': 1, 'packageManifestSha256': pkg_sha}, open(os.path.join(self.root, 'upgrade', 'current.json'), 'w'))
 
     def test_carries_the_installed_package(self):
         code, out, err = run('upgrade-config.py', self.cfg, self.pkg, self.root, self.out)
@@ -110,7 +110,7 @@ class RolesDerived(unittest.TestCase):
             open(os.path.join(self.roles, role + '.qualification.json'), 'wb').write(qb)
             self.installed[role] = (pol, pay)
             facts_roles[role] = {'policySha256': sha(pb), 'qualificationSha256': sha(qb)}
-        self.facts = {'contract': 'clued.independent-ci.linux-version-facts/1', 'generation': 1, 'ciSourceManifestSha256': sha(manifest_a), 'sourceCommit': self.commit['A'],
+        self.facts = {'contract': 'clued.independent-ci.linux-version-facts/2', 'upgradeOrdinal': 1, 'ciSourceManifestSha256': sha(manifest_a), 'sourceCommit': self.commit['A'],
                       'manifestSha256': 'e' * 64, 'roles': facts_roles, 'pinsOk': True, 'staged': None, 'upgradeToolSha256': sha(open(TOOL, 'rb').read()),
                       'observedAt': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z')}
         self.facts_file = os.path.join(self.d, 'version-facts.json')
@@ -145,9 +145,9 @@ class RolesDerived(unittest.TestCase):
 
     NAMES = tuple(n for r in ('gitleaks', 'trivy', 'contract-placement') for n in (r + '.json', r + '.qualification.json'))
 
-    def companion_doc(self, generation=1, files=None):
+    def companion_doc(self, upgradeOrdinal=1, files=None):
         files = files or {n: open(os.path.join(self.roles, n), 'rb').read() for n in self.NAMES}
-        return {'contract': 'clued.independent-ci.linux-roles-public/1', 'generation': generation, 'factsObservedAt': self.facts['observedAt'],
+        return {'contract': 'clued.independent-ci.linux-roles-public/2', 'upgradeOrdinal': upgradeOrdinal, 'factsObservedAt': self.facts['observedAt'],
                 'observedAt': self.facts['observedAt'], 'files': {n: {'sha256': sha(b), 'base64': base64.b64encode(b).decode()} for n, b in files.items()}}
 
     def write_copy(self, doc, raw=None):
@@ -156,7 +156,7 @@ class RolesDerived(unittest.TestCase):
         return path
 
     def derive_without_export(self):
-        """The configured directory is an empty public-six directory: the root export of this generation never ran."""
+        """The configured directory is an empty public-six directory: the root export of this upgradeOrdinal never ran."""
         empty = os.path.join(self.d, 'public-six-never-exported')
         os.makedirs(empty, exist_ok=True)
         return run('roles-derived.py', self.tree, self.repo, self.commit['B'], empty, self.manifest_file, sha(self.new_manifest), self.facts_file)
@@ -178,7 +178,7 @@ class RolesDerived(unittest.TestCase):
             ({**good, 'files': {**good['files'], 'gitleaks.json': {**good['files']['gitleaks.json'], 'sha256': 'f' * 64}}}, None, 'ROLES_PUBLIC_COPY_REFUSED'),
             ({**good, 'files': {k: v for k, v in good['files'].items() if k != 'trivy.qualification.json'}}, None, 'ROLES_PUBLIC_COPY_REFUSED'),
             ({**good, 'files': {**good['files'], 'trivy.json': {**good['files']['trivy.json'], 'base64': good['files']['trivy.json']['base64'] + '\n'}}}, None, 'ROLES_PUBLIC_COPY_REFUSED'),
-            ({**good, 'contract': 'clued.independent-ci.linux-roles-public/2'}, None, 'ROLES_PUBLIC_COPY_REFUSED'),
+            ({**good, 'contract': 'clued.independent-ci.linux-roles-public/1'}, None, 'ROLES_PUBLIC_COPY_REFUSED'),
             ({**good, 'extra': 1}, None, 'ROLES_PUBLIC_COPY_REFUSED'),
             (None, b'not json', 'ROLES_PUBLIC_COPY_REFUSED'),
             (None, b'\xff\xfe{}', 'ROLES_PUBLIC_COPY_REFUSED'),
@@ -188,7 +188,7 @@ class RolesDerived(unittest.TestCase):
             self.write_copy(doc, raw)
             code, out, _ = self.derive()
             self.assertEqual([code, out['code']], [1, want], (i, out))
-        # stale: the copy of this generation's facts, but the facts name newer files (same generation: nothing legitimate does this)
+        # stale: the copy of this upgrade ordinal's facts, but the facts name newer files (same upgrade ordinal: nothing legitimate does this)
         self.write_copy(good)
         newer = json.loads(json.dumps(self.facts)); newer['roles']['contract-placement']['qualificationSha256'] = 'a' * 64
         code, out, _ = self.derive(facts=newer)
@@ -202,18 +202,18 @@ class RolesDerived(unittest.TestCase):
         # ... and when that directory was never exported either: the old refusal, with the notice
         code, out, _ = self.derive_without_export()
         self.assertEqual([code, out['code'], out['notice']['code']], [1, 'INSTALLED_ROLES_COPY_MISSING', 'ROLES_PUBLIC_COPY_MISSING'])
-        # another generation (the facts are newer than the copy, or a rollback to an older companion): fallback, never the copy
-        self.write_copy(self.companion_doc(generation=7, files={n: b'{"older":true}\n' for n in self.NAMES}))
+        # another upgrade ordinal (the facts are newer than the copy, or a rollback to an older companion): fallback, never the copy
+        self.write_copy(self.companion_doc(upgradeOrdinal=7, files={n: b'{"older":true}\n' for n in self.NAMES}))
         code, out, err = self.derive()
-        self.assertEqual([code, out['copySource'], out['notice']['code'], out['notice']['copyGeneration'], out['notice']['factsGeneration']],
-                         [0, 'configured-directory', 'ROLES_PUBLIC_COPY_OTHER_GENERATION', 7, 1], err)
+        self.assertEqual([code, out['copySource'], out['notice']['code'], out['notice']['copyUpgradeOrdinal'], out['notice']['factsUpgradeOrdinal']],
+                         [0, 'configured-directory', 'ROLES_PUBLIC_COPY_OTHER_UPGRADE_ORDINAL', 7, 1], err)
         self.assertEqual(out['rolesDerivedSha256'], self.want())
         code, out, _ = self.derive_without_export()
-        self.assertEqual([code, out['code'], out['notice']['code']], [1, 'INSTALLED_ROLES_COPY_MISSING', 'ROLES_PUBLIC_COPY_OTHER_GENERATION'])
+        self.assertEqual([code, out['code'], out['notice']['code']], [1, 'INSTALLED_ROLES_COPY_MISSING', 'ROLES_PUBLIC_COPY_OTHER_UPGRADE_ORDINAL'])
 
     @unittest.skipUnless(shutil.which('node'), 'node is required')
     def test_install_then_build_next_package_needs_no_uac(self):
-        """The path end to end: the new generation's companion (the real UpgradeLane) reads the facts and the six live role files with
+        """The path end to end: the new upgradeOrdinal's companion (the real UpgradeLane) reads the facts and the six live role files with
         its fixed root argv (a fake WSL that serves root's roles-v3), writes version-facts.json and roles-public.json into
         upgrade/mailbox/responses/; roles-derived.py then derives from that copy while the configured directory stays empty (no
         export, no UAC). Before the fix the same build was refused INSTALLED_ROLES_COPY_MISSING."""
@@ -263,7 +263,7 @@ console.log(JSON.stringify({{ step, rolesPublic: lane.rolesPublic, reads }}));
         self.assertFalse(any('__pycache__' in d for d, _, _ in os.walk(self.tree)))
 
     def test_roles_copy_missing(self):
-        # Generation 13: the root export of this generation has not run yet (an empty public-six directory) -> a coded refusal, no traceback
+        # Generation 13: the root export of this upgrade ordinal has not run yet (an empty public-six directory) -> a coded refusal, no traceback
         empty = os.path.join(self.d, 'public-six-empty'); os.mkdir(empty)
         code, out, _ = run('roles-derived.py', self.tree, self.repo, self.commit['B'], empty, self.manifest_file, sha(self.new_manifest), self.facts_file)
         self.assertEqual([code, out['code'], out['role'], out['file']], [1, 'INSTALLED_ROLES_COPY_MISSING', 'gitleaks', 'gitleaks.json'])

@@ -1,4 +1,4 @@
-// Offline drill of the whole channel (spec B1): packages built by tools/build-package.mjs (/4), a generation-1 layout in a
+// Offline drill of the whole channel (spec B1): packages built by tools/build-package.mjs (/4), a upgrade ordinal-1 layout in a
 // temporary root, and stand-ins that speak the real contracts:
 //   - a resident that takes requests\ (pause, intake hold/lift) and owner\ (upgrade-resume, resume) with the resident's own
 //     validators, keeps state\PAUSED.json, state\status.json and a real receipt chain; the upgrader reads it through the real
@@ -9,7 +9,7 @@
 //     bundle; its own tests, test/test_upgrade_linux.py, cover it);
 //   - the Grant door, approved or rejected on "the page".
 // Scenario: N -> N+1 succeeds; N+2 is rejected on the page; N+2 again fails its verify and is rolled back to N+1, kept paused;
-// the Owner resumes; three more generations; three are kept, the older ones only moved to archive\. Then every step boundary
+// the Owner resumes; three more upgrade ordinals; three are kept, the older ones only moved to archive\. Then every step boundary
 // of an upgrade is crashed (intent written, result not) and resumed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,12 +26,12 @@ import { buildPackage } from '../../tools/build-package.mjs';
 import { fixtureRecord } from '../../../actions-hosted-migration/independent-ci-v1/test/resident-v2-fixtures.mjs';
 import { writeRecord } from '../../../actions-hosted-migration/independent-ci-v1/src/resident-v2/prepare-record.mjs';
 import { Machine } from '../src/machine.mjs';
-import { Generations, fsOps } from '../src/generations.mjs';
+import { UpgradeOrdinals, fsOps } from '../src/upgrade-ordinals.mjs';
 import { ResidentPort, PAUSE_CONTRACT } from '../src/resident-ports.mjs';
 import { LinuxPort } from '../src/linux-port.mjs';
 import { readPackageOnce } from '../src/package.mjs';
 import { Journal } from '../src/journal.mjs';
-import { FakeDoor, FakeWindows, T0, fakeClock, installGeneration1, tempDir, testConfig, treeDigest, upgradeRequestBytes } from './fixtures.mjs';
+import { FakeDoor, FakeWindows, T0, fakeClock, installUpgradeOrdinal1, tempDir, testConfig, treeDigest, upgradeRequestBytes } from './fixtures.mjs';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RESUME_CONTRACT = 'clued.independent-ci.resident-owner-resume/1';
@@ -56,7 +56,7 @@ async function buildPackages(t, count) {
     const policyInput = JSON.parse(await fs.readFile(path.join(HERE, 'config', 'policy.example.json'), 'utf8'));
     policyInput.node = profile; policyInput.nodeProfileSha256 = nodeProfileSha256(profile);
     policyInput.companion.userSid = profile.ownerSid; policyInput.linux.distribution = profile.wslDistribution;
-    policyInput.retention.checkEveryMs = 3_600_000 + i * 1000; // one generation differs from the next by its policy
+    policyInput.retention.checkEveryMs = 3_600_000 + i * 1000; // one upgradeOrdinal differs from the next by its policy
     const policyFile = path.join(root, `policy-${i}.json`);
     await fs.writeFile(policyFile, JSON.stringify(policyInput));
     const out = path.join(root, `pkg-${i}`);
@@ -130,10 +130,10 @@ class FileResident {
     await this.writeStatus();
   }
   stop() { this.running = false; }
-  async start(policySha256, generation) {
+  async start(policySha256, upgradeOrdinal) {
     if (this.running) return;
     this.running = true;
-    await this.receipts.append('service-start', { policySha256, pid: 1, generation });
+    await this.receipts.append('service-start', { policySha256, pid: 1, upgradeOrdinal });
     await this.tick();
   }
 }
@@ -164,36 +164,36 @@ class LinuxToolStandIn {
         let m;
         try { m = JSON.parse(await fs.readFile(path.join(this.root, 'upgrade', 'staged', flag('package'), 'package-manifest.json'), 'utf8')); } catch { return this.refuse('stage', 'PACKAGE_UNREADABLE', 'UPGRADE_PACKAGE_UNREADABLE'); }
         if (sha256(await fs.readFile(path.join(this.root, 'upgrade', 'staged', flag('package'), 'linux', 'manifest.json'))) !== flag('linux-manifest')) return this.refuse('stage', 'LINUX_MANIFEST_MISMATCH', 'UPGRADE_LINUX_STAGE_REFUSED');
-        s.history[flag('generation')] = { manifestSha256: m.linux.manifestSha256, ciSourceManifestSha256: m.ciSourceManifestSha256 };
+        s.history[flag('upgrade-ordinal')] = { manifestSha256: m.linux.manifestSha256, ciSourceManifestSha256: m.ciSourceManifestSha256 };
         await this.save(s);
-        return this.out(0, { status: 'LINUX_STAGED', replayed: false, generation: Number(flag('generation')), roles: Object.fromEntries(['gitleaks', 'trivy', 'contract-placement']
+        return this.out(0, { status: 'LINUX_STAGED', replayed: false, upgradeOrdinal: Number(flag('upgrade-ordinal')), roles: Object.fromEntries(['gitleaks', 'trivy', 'contract-placement']
           .map(r => [r, { policySha256: sha256(`${r} policy ${flag('package')}`), qualificationSha256: sha256(`${r} qualification ${flag('package')}`) }])) });
       }
       case 'switch': case 'rollback': {
-        const to = Number(flag('to'));
-        if (!s.history[to]) return this.refuse(sub, 'GENERATION_NOT_STAGED', sub === 'switch' ? 'UPGRADE_SWITCH_FAILED' : 'UPGRADE_ROLLBACK_FAILED');
-        if (sub === 'switch' && !this.quiescent && s.generation !== to) return this.refuse('switch', 'LINUX_QUIESCENCE_UNCONFIRMED', 'UPGRADE_LINUX_QUIESCENCE_UNCONFIRMED');
-        if (s.generation !== to) { s.generation = to; s.at = this.clock.now; await this.save(s); this.changed = true; }
-        return this.out(0, { status: sub === 'switch' ? 'LINUX_SWITCHED' : 'LINUX_ROLLED_BACK', generation: to });
+        const to = Number(flag('to-ordinal'));
+        if (!s.history[to]) return this.refuse(sub, 'UPGRADE_ORDINAL_NOT_STAGED', sub === 'switch' ? 'UPGRADE_SWITCH_FAILED' : 'UPGRADE_ROLLBACK_FAILED');
+        if (sub === 'switch' && !this.quiescent && s.upgradeOrdinal !== to) return this.refuse('switch', 'LINUX_QUIESCENCE_UNCONFIRMED', 'UPGRADE_LINUX_QUIESCENCE_UNCONFIRMED');
+        if (s.upgradeOrdinal !== to) { s.upgradeOrdinal = to; s.at = this.clock.now; await this.save(s); this.changed = true; }
+        return this.out(0, { status: sub === 'switch' ? 'LINUX_SWITCHED' : 'LINUX_ROLLED_BACK', upgradeOrdinal: to });
       }
       case 'verify': {
-        const g = Number(flag('generation'));
-        return s.generation === g && !this.failVerify(g) ? this.out(0, { status: 'LINUX_GENERATION_VERIFIED', generation: g }) : this.refuse('verify', 'PINS_MISMATCH', 'UPGRADE_VERIFY_FAILED');
+        const g = Number(flag('upgrade-ordinal'));
+        return s.upgradeOrdinal === g && !this.failVerify(g) ? this.out(0, { status: 'LINUX_UPGRADE_ORDINAL_VERIFIED', upgradeOrdinal: g }) : this.refuse('verify', 'PINS_MISMATCH', 'UPGRADE_VERIFY_FAILED');
       }
       case 'retain': {
-        const g = Number(flag('generation'));
+        const g = Number(flag('upgrade-ordinal'));
         if (!/^(?:[2-9]|10)$/.test(flag('keep') ?? '') || !argv.includes('--op')) return this.refuse('retain', 'USAGE_REFUSED', null);
-        if (s.generation !== g) return this.refuse('retain', 'CURRENT_GENERATION_MISMATCH', null);
+        if (s.upgradeOrdinal !== g) return this.refuse('retain', 'CURRENT_UPGRADE_ORDINAL_MISMATCH', null);
         this.retained.push(g);
-        return this.out(0, { status: 'LINUX_RETAINED', generation: g, kept: [], archived: [], deleted: 0 });
+        return this.out(0, { status: 'LINUX_RETAINED', upgradeOrdinal: g, kept: [], archived: [], deleted: 0 });
       }
       default: return this.refuse(null, 'USAGE_REFUSED', null);
     }
   }
   async facts() {
     const s = await this.state();
-    const h = s.history[s.generation];
-    return { contract: LINUX_VERSION_FACTS_CONTRACT, generation: s.generation, ciSourceManifestSha256: h.ciSourceManifestSha256, sourceCommit: null, manifestSha256: h.manifestSha256,
+    const h = s.history[s.upgradeOrdinal];
+    return { contract: LINUX_VERSION_FACTS_CONTRACT, upgradeOrdinal: s.upgradeOrdinal, ciSourceManifestSha256: h.ciSourceManifestSha256, sourceCommit: null, manifestSha256: h.manifestSha256,
       roles: {}, pinsOk: true, staged: null, upgradeToolSha256: 'd4'.repeat(32), observedAt: new Date(this.clock.now).toISOString() };
   }
 }
@@ -221,7 +221,7 @@ async function makeNode(t, shared, { failVerify = () => false } = {}) {
   const root = await tempDir(t, 'clued-drill-root-');
   const clock = fakeClock(T0);
   const [base] = shared.pkgs;
-  await installGeneration1(root, base, { upgraderManifest: base.manifest.upgrader.manifestSha256, nodeProfile: base.manifest.nodeProfileSha256, nodeIdentity: base.manifest.nodeIdentitySha256 });
+  await installUpgradeOrdinal1(root, base, { upgraderManifest: base.manifest.upgrader.manifestSha256, nodeProfile: base.manifest.nodeProfileSha256, nodeIdentity: base.manifest.nodeIdentitySha256 });
   const resident = await new FileResident(root, clock).open();
   const tool = new LinuxToolStandIn(root, clock);
   const companion = new DrillCompanion(root, clock, tool);
@@ -245,8 +245,8 @@ async function upgrade(node, pkg, { approveAfterMs = 20 * MIN, reject = false, c
   let writes = 0, crashes = 0;
   const tick = () => { writes += 1; if (crashAt && writes === crashAt) { crashes += 1; throw Object.assign(new Error('crash'), { injected: true }); } };
   const make = () => {
-    const gens = new Generations(node.root, { ops: fsOps });
-    const m = new Machine({ root: node.root, opId, config: node.config, clock: node.clock.fn, pid: 9, ports: node.ports, generations: gens });
+    const gens = new UpgradeOrdinals(node.root, { ops: fsOps });
+    const m = new Machine({ root: node.root, opId, config: node.config, clock: node.clock.fn, pid: 9, ports: node.ports, upgradeOrdinals: gens });
     // Crash points: each step's intent written, its result not.
     const real = m.journal.intent.bind(m.journal);
     m.journal.intent = async (...a) => { const r = await real(...a); tick(); return r; };
@@ -268,7 +268,7 @@ const managed = node => treeDigest(node.root, { exclude: rel => /^(?:requests|ow
   || rel === 'upgrade/status.json' || rel.startsWith('upgrade/inbox') });
 const readJson = async f => JSON.parse(await fs.readFile(f, 'utf8'));
 
-test('drill: N -> N+1, a rejected Grant, a failed verify rolled back and kept paused, the Owner resumes, five generations with three kept', async t => {
+test('drill: N -> N+1, a rejected Grant, a failed verify rolled back and kept paused, the Owner resumes, five upgradeOrdinals with three kept', async t => {
   const shared = await buildPackages(t, 7);
   const [, n1, n2, n3, n4, n5, n6] = shared.pkgs;
   const node = await makeNode(t, shared, { failVerify: g => g === 3 && node.failNext });
@@ -276,11 +276,11 @@ test('drill: N -> N+1, a rejected Grant, a failed verify rolled back and kept pa
 
   const a = await upgrade(node, n1);
   assert.equal(a.terminal.outcome, 'SUCCEEDED');
-  assert.equal((await readJson(path.join(node.root, 'upgrade', 'current.json'))).generation, 2);
+  assert.equal((await readJson(path.join(node.root, 'upgrade', 'current.json'))).upgradeOrdinal, 2);
   assert.equal(await node.resident.pausedBytes(), null, 'resumed by upgrade-resume');
   assert.deepEqual([...node.resident.holds.keys()], [], 'the intake hold is lifted');
   const starts = (await node.resident.receipts.latest(['service-start'], 5)).map(r => r.value.body);
-  assert.deepEqual(starts.map(b => [b.policySha256, b.generation]), [[n1.policySha, 2]]);
+  assert.deepEqual(starts.map(b => [b.policySha256, b.upgradeOrdinal]), [[n1.policySha, 2]]);
   assert.ok((await node.resident.receipts.latest(['upgrade-resumed'], 1)).length === 1);
 
   const before = await managed(node);
@@ -293,9 +293,9 @@ test('drill: N -> N+1, a rejected Grant, a failed verify rolled back and kept pa
   assert.deepEqual([c.terminal.outcome, c.terminal.code], ['ROLLED_BACK_PAUSED', 'UPGRADE_VERIFY_FAILED']);
   const afterRollback = await managed(node);
   for (const k of Object.keys(before).filter(k => !k.startsWith('fake-') && !k.startsWith('upgrade/staged') && !k.startsWith('resident/') && !k.startsWith('source/'))) {
-    assert.equal(afterRollback[k], before[k], `back to generation 2: ${k}`);
+    assert.equal(afterRollback[k], before[k], `back to upgradeOrdinal 2: ${k}`);
   }
-  assert.equal((await readJson(path.join(node.root, 'fake-linux.json'))).generation, 2);
+  assert.equal((await readJson(path.join(node.root, 'fake-linux.json'))).upgradeOrdinal, 2);
   const paused = await node.resident.pausedBytes();
   assert.ok(paused, 'kept paused');
   const status = await readJson(path.join(node.root, 'upgrade', 'status.json')).catch(() => null);
@@ -309,34 +309,34 @@ test('drill: N -> N+1, a rejected Grant, a failed verify rolled back and kept pa
 
   for (const [pkg, g] of [[n3, 3], [n4, 4], [n5, 5]]) {
     const r = await upgrade(node, pkg);
-    assert.equal(r.terminal.outcome, 'SUCCEEDED', `generation ${g}`);
-    assert.equal(r.terminal.generation, g);
+    assert.equal(r.terminal.outcome, 'SUCCEEDED', `upgradeOrdinal ${g}`);
+    assert.equal(r.terminal.upgradeOrdinal, g);
   }
-  assert.deepEqual((await fs.readdir(path.join(node.root, 'generations'))).sort(), ['g3', 'g4', 'g5']);
+  assert.deepEqual((await fs.readdir(path.join(node.root, 'upgrade-ordinals'))).sort(), ['o3', 'o4', 'o5']);
   const archived = (await fs.readdir(path.join(node.root, 'archive'))).sort();
-  assert.deepEqual(archived.filter(n => /^g\d$/.test(n)), ['g1', 'g2']);
-  assert.ok(archived.some(n => n.startsWith('g3-rolled-back-')), 'the rolled-back generation 3 is kept in archive\\');
-  // Nothing deleted: every generation's policy is still on disk.
-  assert.deepEqual(await fs.readFile(path.join(node.root, 'archive', 'g1', 'config', 'policy.json')), shared.pkgs[0].files.get('config/policy.json'));
-  assert.deepEqual(await fs.readFile(path.join(node.root, 'archive', 'g2', 'config', 'policy.json')), n1.files.get('config/policy.json'));
+  assert.deepEqual(archived.filter(n => /^o\d$/.test(n)), ['o1', 'o2']);
+  assert.ok(archived.some(n => n.startsWith('o3-rolled-back-')), 'the rolled-back upgradeOrdinal 3 is kept in archive\\');
+  // Nothing deleted: every upgrade ordinal's policy is still on disk.
+  assert.deepEqual(await fs.readFile(path.join(node.root, 'archive', 'o1', 'config', 'policy.json')), shared.pkgs[0].files.get('config/policy.json'));
+  assert.deepEqual(await fs.readFile(path.join(node.root, 'archive', 'o2', 'config', 'policy.json')), n1.files.get('config/policy.json'));
   assert.deepEqual(await fs.readFile(path.join(node.root, 'config', 'policy.json')), n5.files.get('config/policy.json'));
   const current = await readJson(path.join(node.root, 'upgrade', 'current.json'));
   assert.equal(current.packageManifestSha256, n5.sha);
   const facts = await node.companion.box.readVersionFacts();
-  assert.equal(facts.generation, 5);
+  assert.equal(facts.upgradeOrdinal, 5);
   // The receipt's Linux qualifications are the ones the stage derived; every success asked the Linux half to retain.
   const receipt = await readJson(path.join(node.root, 'install', 'install-receipt.json'));
   assert.equal(receipt.linux.qualificationsSha256.gitleaks, sha256(`gitleaks qualification ${n5.sha}`));
   assert.deepEqual(node.tool.retained, [2, 3, 4, 5]);
 
   // The Linux side not quiescent at the switch, in the root tool's own refusal format through the real mailbox: the class
-  // code is acted on (aborted: back on generation 5, the node resumed, outcome REFUSED), not taken for a failed switch.
+  // code is acted on (aborted: back on upgrade ordinal 5, the node resumed, outcome REFUSED), not taken for a failed switch.
   node.tool.quiescent = false;
   const q = await upgrade(node, n6);
   assert.deepEqual([q.terminal.outcome, q.terminal.code], ['REFUSED', 'UPGRADE_LINUX_QUIESCENCE_UNCONFIRMED']);
   const qj = await new Journal(path.join(node.root, 'upgrade', 'ops', q.opId), { opId: q.opId }).load();
   assert.ok(qj.steps.some(s => s.step === 'rollback-switch-linux' && s.result.ok), 'the Linux rollback ran (and moved nothing)');
-  assert.equal((await readJson(path.join(node.root, 'upgrade', 'current.json'))).generation, 5);
+  assert.equal((await readJson(path.join(node.root, 'upgrade', 'current.json'))).upgradeOrdinal, 5);
   assert.equal(await node.resident.pausedBytes(), null, 'resumed');
   assert.deepEqual(await fs.readFile(path.join(node.root, 'config', 'policy.json')), n5.files.get('config/policy.json'));
 });

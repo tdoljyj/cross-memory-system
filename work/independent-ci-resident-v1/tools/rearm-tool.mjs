@@ -48,23 +48,23 @@ export function failureView(f) {
 }
 
 // The in-place upgrade channel as inspect shows it (DESIGN §34), read-only and leniently (a file that cannot be read is null):
-// the generation upgrade\current.json names, the upgrader's op (state, phase, code, the Owner's confirm page while it waits for
-// the grant), its recent endings and the generations it keeps, the Linux side's version facts, and whether both sides agree.
+// the upgrade ordinal upgrade\current.json names, the upgrader's op (state, phase, code, the Owner's confirm page while it waits for
+// the grant), its recent endings and the upgrade ordinals it keeps, the Linux side's version facts, and whether both sides agree.
 export async function inspectUpgrade(root, policy = null, clock = Date.now) {
   const { current, facts, status } = await readVersionInputs(root);
   const view = policy ? versionsView({ current, facts, status }, { policy, now: clock() }) : null;
   const op = status?.op && typeof status.op === 'object' ? status.op : null;
   return {
-    generation: Number.isSafeInteger(current?.generation) ? current.generation : null,
+    upgradeOrdinal: Number.isSafeInteger(current?.upgradeOrdinal) ? current.upgradeOrdinal : null,
     packageManifestSha256: typeof current?.packageManifestSha256 === 'string' ? current.packageManifestSha256 : null,
-    linux: facts ? { generation: facts.generation ?? null, manifestSha256: facts.manifestSha256 ?? null, ciSourceManifestSha256: facts.ciSourceManifestSha256 ?? null,
+    linux: facts ? { upgradeOrdinal: facts.upgradeOrdinal ?? null, manifestSha256: facts.manifestSha256 ?? null, ciSourceManifestSha256: facts.ciSourceManifestSha256 ?? null,
       pinsOk: facts.pinsOk === true, observedAt: facts.observedAt ?? null } : null,
     consistent: view ? view.consistent : null,
     op: op ? { opId: op.opId ?? null, state: op.state ?? null, phase: op.phase ?? null, phaseSince: op.phaseSince ?? null, code: op.code ?? null,
-      fromGeneration: op.fromGeneration ?? null, toGeneration: op.toGeneration ?? null, confirmUrl: view?.upgrade?.confirmUrl ?? null, pausedBy: op.pausedBy ?? null,
+      fromUpgradeOrdinal: op.fromUpgradeOrdinal ?? null, toUpgradeOrdinal: op.toUpgradeOrdinal ?? null, confirmUrl: view?.upgrade?.confirmUrl ?? null, pausedBy: op.pausedBy ?? null,
       lastFailure: failureView(op.lastFailure) } : null,
     recent: Array.isArray(status?.recent) ? status.recent.slice(0, 10) : [],
-    generations: Array.isArray(status?.generations) ? status.generations.slice(0, 20) : [],
+    upgradeOrdinals: Array.isArray(status?.upgradeOrdinals) ? status.upgradeOrdinals.slice(0, 20) : [],
     statusWrittenAt: status?.writtenAt ?? null,
   };
 }

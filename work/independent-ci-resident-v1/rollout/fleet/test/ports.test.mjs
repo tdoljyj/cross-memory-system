@@ -152,9 +152,9 @@ test('roles-derived.py == rolesDerived end to end (the companion copy, fresh fac
   }
   const resp = path.join(d, 'responses');
   const now = new Date().toISOString();
-  const facts = { contract: 'clued.independent-ci.linux-version-facts/1', generation: 3, roles: factsRoles, upgradeToolSha256: sha(tool), observedAt: now };
+  const facts = { contract: 'clued.independent-ci.linux-version-facts/2', upgradeOrdinal: 3, roles: factsRoles, upgradeToolSha256: sha(tool), observedAt: now };
   await put(path.join(resp, 'version-facts.json'), JSON.stringify(facts));
-  await put(path.join(resp, 'roles-public.json'), JSON.stringify({ contract: 'clued.independent-ci.linux-roles-public/1', generation: 3, factsObservedAt: now, observedAt: now, files: copy }));
+  await put(path.join(resp, 'roles-public.json'), JSON.stringify({ contract: 'clued.independent-ci.linux-roles-public/2', upgradeOrdinal: 3, factsObservedAt: now, observedAt: now, files: copy }));
   const manifest = Buffer.from(o.manifest, 'base64');
   await put(path.join(d, 'source-manifest.json'), manifest);
   const runPy = () => {

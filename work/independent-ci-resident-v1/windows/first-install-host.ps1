@@ -87,7 +87,7 @@
     .NET Framework 4 csc.exe (every compile step), LocalAccounts / NetSecurity / ScheduledTasks modules, secedit
                                                                                                         Windows itself: checked, not addable (v1-base)
     the firewall rule CluedCIResident-BlockOutbound absent (FIREWALL_RULE_EXISTS), no resident root/services P1 residue (refused, not removed)
-    the CI resident's own trees, services, tasks, upgrader, generation 1                                 the installer itself
+    the CI resident's own trees, services, tasks, upgrader, upgrade ordinal 1                               the installer itself
     a registered GitHub runner                                                                          not needed: the broker swaps the
                                                                                                         stopped service's binary only
                                                                                                         (SwapBroker stable digest = SCM config)

@@ -83,7 +83,7 @@ async function makeRunningFixture(t) {
   const digest = async file => createHash('sha256').update(await fs.readFile(file)).digest('hex');
   const profile = 'C:\\Users\\Fixture\\AppData\\Local\\CluedIndependentCI\\companion-gh';
   const spec = JSON.stringify({
-    contract: 'clued.independent-ci.companion-launch/1', generation: 1,
+    contract: 'clued.independent-ci.companion-launch/1', upgradeOrdinal: 1,
     nodeExe, nodeExeSha256: await digest(nodeExe), entry, entrySha256: await digest(entry),
     configSha256: 'b'.repeat(64), ghConfigDir: path.join(profile, 'gh'), homeDir: path.join(profile, 'home'), pathDirs: [],
   });

@@ -40,7 +40,7 @@ test('封存轮换时旧当班等待、后备不投递，Broker 得到服务端�
   await lane.probe(receipt);
   await drive(lane,8);
   assert.equal(lane.posted.length,1,JSON.stringify(lane.answers));
-  assert.equal((await current(node)).generation,2);
+  assert.equal((await current(node)).upgradeOrdinal,2);
 });
 
 test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资产', { skip: process.platform !== 'win32' }, async t => {
@@ -128,7 +128,7 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   assert.deepEqual(await fs.readFile(path.join(claims, `${first.operationId}.spent.json`)), spentBefore, '旧操作的 spent 一字不动');
   assert.deepEqual(await fs.readFile(path.join(claims, `${first.operationId}.launched.json`)), launchedBefore, '旧操作的 launched 一字不动');
 
-  // A protected lifecycle terminal still needs this generation's two-sided facts.
+  // A protected lifecycle terminal still needs this upgrade ordinal's two-sided facts.
   const { operationId, grantId, requestSha256, sourceSha256, nodeId, bindingGeneration } = pending;
   const observedAt = new Date(now).toISOString();
   const receiptSha256 = '9'.repeat(64);
@@ -148,14 +148,14 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   assert.equal((await lane.state()).reinstall.phase, 'VERIFYING', '缺 Windows 读回');
   const probeFile = path.join(node.root, 'broker', 'renew-ci.json');
   await fs.writeFile(probeFile, json({ ...await read(probeFile), delivery: {
-    nodeId, bindingGeneration, installReceiptSha256: receiptSha256, installGeneration: next.generation,
+    nodeId, bindingGeneration, installReceiptSha256: receiptSha256, upgradeOrdinal: next.upgradeOrdinal,
     windowsSourceSha256: sourceSha256, observedAt,
   } }));
   await drive(lane, 1);
   assert.equal((await lane.state()).reinstall.phase, 'VERIFYING');
   const linuxFile = path.join(node.root, 'upgrade', 'mailbox', 'responses', 'version-facts.json');
   const linuxFacts = {
-    contract: 'clued.independent-ci.linux-version-facts/1', ciSourceManifestSha256: sourceSha256, generation: next.linux.generation,
+    contract: 'clued.independent-ci.linux-version-facts/2', ciSourceManifestSha256: sourceSha256, upgradeOrdinal: next.linux.upgradeOrdinal,
     staged: null, pinsOk: true, observedAt,
   };
   for (const live of [{ liveMatchesCurrent: null }, {}]) {
@@ -521,7 +521,7 @@ test('DESK 补发重装资格后为已有 g000033 台账重取 Broker 拒绝凭�
   const state = path.join(root, 'state', 'fleet-pull.json');
   const probe = path.join(root, 'broker', 'renew-ci.json');
   const observe = fleetTarget => put(probe, json({ at: new Date(time).toISOString(), onDuty: false, code: null, fleetTarget }));
-  const code = 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION';
+  const code = 'LINUX_LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL';
   await put(state, json({ targetVersion: target.version, grantId: grant.decision, phase: 'NEEDS_REINSTALL', code,
     requestId: null, targetFingerprint: fingerprint, reinstall: { repository, archiveSha256: target.archive_sha256,
       requestSha256: target.request_sha256, acceptanceSha256: target.acceptance_sha256 } }));
@@ -669,7 +669,7 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
         accepted_at: new Date(now - 1000).toISOString(), request_sha256: requestSha256,
         archive_sha256: 'd'.repeat(64), acceptance_sha256: 'e'.repeat(64) };
       const pending = { contract: 'clued.independent-ci.fleet-reinstall/1', requestSha256, operationId, grantId, nodeId,
-        bindingId, bindingGeneration: 1, installGeneration: 1, installReceiptSha256, sourceSha256, targetFingerprint,
+        bindingId, bindingGeneration: 1, upgradeOrdinal: 1, installReceiptSha256, sourceSha256, targetFingerprint,
         operatorSid: 'S-1-5-21-1-2-3-3001', onDuty: scenario === 'on-duty', hasPeer: true, expiresAt: new Date(now + 60_000).toISOString() };
       // on-duty：当班且有健康同伴的节点重装启动不等交接（重装不分当班）。
       const observe = { nodeId, bindingId, bindingGeneration: 1, onDuty: scenario === 'on-duty', code: null, at: new Date(now).toISOString(),
@@ -690,7 +690,7 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
       await fs.writeFile(path.join(root, 'fleet-delivery', 'interactive.ps1'), entry);
       await put('fleet-delivery/task.fixture.json', { enabled: scenario !== 'task-disabled' });
       await put('install/install-receipt.json', receipt);
-      await put('upgrade/current.json', { generation: 1, installReceiptSha256 });
+      await put('upgrade/current.json', { upgradeOrdinal: 1, installReceiptSha256 });
       if (hold) await put('state/PAUSED.json', { source: { reason: `fleet-node-reinstall-${hold}-hold-after-install`,
         requestSha256: 'f'.repeat(64) }, at: new Date(now - 60_000).toISOString() });
       await put(`${opDir}/assets/fixture.json`, {});
@@ -935,7 +935,7 @@ test('T8：装后暂停 reason 三语言一致：src、C#、PS 与 install.mjs r
       await fs.mkdir(path.join(root, 'upgrade'), { recursive: true });
       await fs.mkdir(path.join(root, 'state'), { recursive: true });
       await fs.writeFile(path.join(root, 'install', 'install-receipt.json'), receipt);
-      await fs.writeFile(path.join(root, 'upgrade', 'current.json'), json({ generation: 1, installReceiptSha256: sha(receipt) }));
+      await fs.writeFile(path.join(root, 'upgrade', 'current.json'), json({ upgradeOrdinal: 1, installReceiptSha256: sha(receipt) }));
       await fs.writeFile(path.join(root, 'state', 'PAUSED.json'), json({ source: { reason: reasonsOf(version).pause,
         requestSha256: 'f'.repeat(64) }, at: '2026-12-04T14:34:00.000Z' }));
       assert.deepEqual(await ownInstallHold(root), { paused: true, own: inside.includes(version) }, JSON.stringify(version));

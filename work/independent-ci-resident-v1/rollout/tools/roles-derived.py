@@ -10,9 +10,9 @@ The installed copy must be current: every <role>.json hashes to the node's own L
 
 Which copy (DESIGN §63, Task 3ea699f6): the companion's roles-public.json next to the version facts (upgrade/mailbox/responses/),
 which a companion of this fix or later rewrites from the live roles-v3 whenever the facts name other role files, so no root export
-with UAC is needed any more. It is used whenever it is there and names the facts' generation; then every file must hash to its own
+with UAC is needed any more. It is used whenever it is there and names the facts' upgradeOrdinal; then every file must hash to its own
 entry AND to the facts (a copy that does not is refused, never passed over). Only when it is absent (a companion older than the fix)
-or names another generation (facts newer than the copy, or a rollback to an older companion) is the configured directory used, as
+or names another upgradeOrdinal (facts newer than the copy, or a rollback to an older companion) is the configured directory used, as
 before, and the answer carries a "notice" that says so. Either way every byte is checked against the facts.
 
   python -I roles-derived.py <tree> <repo> <commit40> <installed roles-v3 copy> <new record source-manifest.json> <ciSourceManifestSha256> <version-facts.json>
@@ -21,10 +21,10 @@ import base64, binascii, datetime, hashlib, importlib.machinery, importlib.util,
 
 TOOL = 'work/independent-ci-resident-v1/linux/bin/clued-ci-upgrade-linux'
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
-FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/1'
+FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/2'
 FACTS_MAX_AGE = datetime.timedelta(hours=1)   # the companion rewrites them every 5 minutes
 ROLES_PUBLIC_FILE = 'roles-public.json'        # src/roles-public.mjs
-ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/1'
+ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/2'
 ROLES_PUBLIC_NAMES = tuple(n for r in ROLES for n in (r + '.json', r + '.qualification.json'))
 ROLES_PUBLIC_MAX_BYTES = 192 * 1024
 ROLES_PUBLIC_FILE_MAX_BYTES = 16 * 1024
@@ -55,7 +55,7 @@ def load_tool(tree, installed_sha):
 
 def read_copy(roles_dir, role, name, extra=None):
     """One file of root's copy of the installed roles-v3. A copy not made yet (an empty or missing public-six directory: the root
-    export of THIS generation has not run) is a refusal with its code, never a traceback."""
+    export of THIS upgradeOrdinal has not run) is a refusal with its code, never a traceback."""
     path = os.path.join(roles_dir, name)
     try:
         return open(path, 'rb').read()
@@ -65,9 +65,9 @@ def read_copy(roles_dir, role, name, extra=None):
         refuse('INSTALLED_ROLES_COPY_UNREADABLE', role=role, file=name, error=type(e).__name__, **(extra or {}))
 
 
-def companion_copy(facts_file, generation):
+def companion_copy(facts_file, upgradeOrdinal):
     """(files, notice): the six files of the companion's roles-public.json as {name: bytes}, or (None, notice) when it is absent or
-    names another generation than the facts. A copy that is there for this generation but is not well formed, or whose bytes do not
+    names another upgradeOrdinal than the facts. A copy that is there for this upgradeOrdinal but is not well formed, or whose bytes do not
     hash to its own entries, is a refusal (ROLES_PUBLIC_COPY_REFUSED): someone changed it, and it is never passed over."""
     path = os.path.join(os.path.dirname(os.path.abspath(facts_file)), ROLES_PUBLIC_FILE)
     try:
@@ -76,22 +76,22 @@ def companion_copy(facts_file, generation):
     except FileNotFoundError:
         return None, {'code': 'ROLES_PUBLIC_COPY_MISSING', 'copy': path,
                       'hint': 'the installed companion does not write the role copy (older than Task 3ea699f6): the configured '
-                              'linux.installedRoles directory, a root export of this generation, is used instead'}
+                              'linux.installedRoles directory, a root export of this upgradeOrdinal, is used instead'}
     except OSError as e:
         refuse('ROLES_PUBLIC_COPY_REFUSED', copy=path, error=type(e).__name__)
     try:
         if not 0 < len(raw) <= ROLES_PUBLIC_MAX_BYTES:
             raise ValueError('size')
         doc = json.loads(raw.decode('utf-8'))
-        if not isinstance(doc, dict) or set(doc) != {'contract', 'generation', 'factsObservedAt', 'observedAt', 'files'} \
-                or doc['contract'] != ROLES_PUBLIC_CONTRACT or type(doc['generation']) is not int \
+        if not isinstance(doc, dict) or set(doc) != {'contract', 'upgradeOrdinal', 'factsObservedAt', 'observedAt', 'files'} \
+                or doc['contract'] != ROLES_PUBLIC_CONTRACT or type(doc['upgradeOrdinal']) is not int \
                 or not isinstance(doc['files'], dict) or set(doc['files']) != set(ROLES_PUBLIC_NAMES):
             raise ValueError('shape')
     except ValueError:   # UnicodeDecodeError and json.JSONDecodeError are ValueErrors too
         refuse('ROLES_PUBLIC_COPY_REFUSED', copy=path)
-    if type(generation) is not int or doc['generation'] != generation:
-        return None, {'code': 'ROLES_PUBLIC_COPY_OTHER_GENERATION', 'copy': path, 'copyGeneration': doc['generation'], 'factsGeneration': generation,
-                      'hint': 'the companion rewrites the copy right after the first facts of a new generation (minutes after a switch): '
+    if type(upgradeOrdinal) is not int or doc['upgradeOrdinal'] != upgradeOrdinal:
+        return None, {'code': 'ROLES_PUBLIC_COPY_OTHER_UPGRADE_ORDINAL', 'copy': path, 'copyUpgradeOrdinal': doc['upgradeOrdinal'], 'factsUpgradeOrdinal': upgradeOrdinal,
+                      'hint': 'the companion rewrites the copy right after the first facts of a new upgradeOrdinal (minutes after a switch): '
                               'retry shortly; until then the configured linux.installedRoles directory is used'}
     files = {}
     for name in ROLES_PUBLIC_NAMES:
@@ -150,7 +150,7 @@ def main(argv):
             refuse('PINNED_FILE_MISSING_IN_NEW_COMMIT' if p.returncode else 'PINNED_FILE_EMPTY', path=rel)
         return hashlib.sha256(p.stdout).hexdigest()
 
-    companion, notice = companion_copy(facts_file, facts.get('generation'))
+    companion, notice = companion_copy(facts_file, facts.get('upgradeOrdinal'))
     origin = {'copySource': 'companion' if companion is not None else 'configured-directory', **({'notice': notice} if notice else {})}
 
     def copy_bytes(role, name):

@@ -16,5 +16,5 @@
     "verifyMaxMs": 2700000,
     "grantPollMs": [30000, 120000]
   },
-  "keepGenerations": 3
+  "keepUpgradeOrdinals": 3
 }

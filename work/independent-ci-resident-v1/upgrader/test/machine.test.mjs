@@ -34,17 +34,17 @@ for (const rollback of [false, true]) test(`real executor pause and role probe u
 test('Windows verify failure keeps the bounded failed check in the journal and status, including rollback', async t => {
   const env = await makeEnv(t);
   const verify = env.windows.verify.bind(env.windows);
-  env.windows.verify = async args => args.generation === 2 ? { ok: false, code: 'VERIFY_FAILED', at: 'generation-current' } : verify(args);
+  env.windows.verify = async args => args.upgradeOrdinal === 2 ? { ok: false, code: 'VERIFY_FAILED', at: 'upgrade-ordinal-current' } : verify(args);
   const op = await openOp(env, 'n2');
   const result = await runOp(env, op);
   assert.equal(result.terminal.outcome, 'ROLLED_BACK_PAUSED');
   const journal = await loadJournal(env, op);
   const failed = journal.steps.find(s => s.step === 'verify');
-  assert.deepEqual(failed.result.detail, { cause: 'windows', windowsCode: 'VERIFY_FAILED', where: 'verify', applyCode: 'VERIFY_FAILED', applyAt: 'generation-current' });
-  assert.deepEqual(lastFailureOf({}, journal.steps), { step: 'verify', code: U.VERIFY_FAILED, where: 'verify', applyCode: 'VERIFY_FAILED', applyAt: 'generation-current' });
+  assert.deepEqual(failed.result.detail, { cause: 'windows', windowsCode: 'VERIFY_FAILED', where: 'verify', applyCode: 'VERIFY_FAILED', applyAt: 'upgrade-ordinal-current' });
+  assert.deepEqual(lastFailureOf({}, journal.steps), { step: 'verify', code: U.VERIFY_FAILED, where: 'verify', applyCode: 'VERIFY_FAILED', applyAt: 'upgrade-ordinal-current' });
 });
 
-test('generation 2 record pins pass the real Windows verifier reader after the machine switches both records', { skip: process.platform !== 'win32' }, async t => {
+test('upgradeOrdinal 2 record pins pass the real Windows verifier reader after the machine switches both records', { skip: process.platform !== 'win32' }, async t => {
   const env = await makeEnv(t);
   const script = path.join(env.root, 'verify-record-pins.ps1');
   const verifier = fileURLToPath(new URL('../../windows/verify-resident.ps1', import.meta.url));
@@ -69,7 +69,7 @@ try {
     try {
       const out = execFileSync('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
         ['-NoProfile', '-NonInteractive', '-File', script, '-Root', env.root, '-Verifier', verifier], { encoding: 'utf8', windowsHide: true });
-      reads.push([args.generation, out.trim()]);
+      reads.push([args.upgradeOrdinal, out.trim()]);
       return normal;
     } catch { return { ok: false, code: 'VERIFY_FAILED', detail: 'INSTALL_RECEIPT_CHANGED' }; }
   };
@@ -82,46 +82,46 @@ try {
   assert.equal(receipt.installationSha256, sha256(await live(env, 'record\\installation.json')));
   // A changed record is still refused by the same real verifier helper.
   await fs.appendFile(path.join(env.root, 'record', 'acceptance.json'), ' ');
-  await assert.rejects(env.windows.verify({ opId: op, generation: 2 }).then(r => { if (!r.ok) throw new Error(r.detail); }), /INSTALL_RECEIPT_CHANGED/);
+  await assert.rejects(env.windows.verify({ opId: op, upgradeOrdinal: 2 }).then(r => { if (!r.ok) throw new Error(r.detail); }), /INSTALL_RECEIPT_CHANGED/);
 });
 
-test('N -> N+1: every step in order, generation 2 live, generation 1 kept, the node resumed', async t => {
+test('N -> N+1: every step in order, upgradeOrdinal 2 live, upgradeOrdinal 1 kept, the node resumed', async t => {
   const env = await makeEnv(t);
   const before = await readJson(path.join(env.root, 'upgrade', 'current.json'));
   const op = await openOp(env, 'n2');
   const { terminal } = await runOp(env, op);
   assert.equal(terminal.outcome, 'SUCCEEDED');
-  assert.equal(terminal.generation, 2);
+  assert.equal(terminal.upgradeOrdinal, 2);
   const j = await loadJournal(env, op);
   assert.deepEqual(j.steps.map(s => s.step), ['accept', 'grant', 'hold', 'drain', 'pause', 'stage-windows', 'stage-linux', 'stop', 'switch-linux', 'switch-windows',
     'start', 'verify', 'resume', 'retention']);
   assert.ok(j.steps.every(s => s.result.ok && s.result.replayed === false));
   const current = await readJson(path.join(env.root, 'upgrade', 'current.json'));
-  assert.equal(current.generation, 2);
+  assert.equal(current.upgradeOrdinal, 2);
   assert.equal(current.packageManifestSha256, env.pkgs.n2.sha);
   assert.equal(current.opId, op);
-  assert.deepEqual(await readJson(path.join(env.root, 'generations', 'g1', 'current.json')), before);
+  assert.deepEqual(await readJson(path.join(env.root, 'upgrade-ordinals', 'o1', 'current.json')), before);
   assert.deepEqual(await live(env, 'config\\policy.json'), env.pkgs.n2.files.get('config/policy.json'));
-  assert.deepEqual(await fs.readFile(path.join(env.root, 'generations', 'g1', 'config', 'policy.json')), env.pkgs.n1.files.get('config/policy.json'));
+  assert.deepEqual(await fs.readFile(path.join(env.root, 'upgrade-ordinals', 'o1', 'config', 'policy.json')), env.pkgs.n1.files.get('config/policy.json'));
   // Both resident directories side by side.
   await fs.access(path.join(env.root, 'resident', env.pkgs.n1.residentSha, 'src', 'service-main.mjs'));
   await fs.access(path.join(env.root, 'resident', env.pkgs.n2.residentSha, 'src', 'service-main.mjs'));
   const receipt = JSON.parse(await live(env, RECEIPT_SLOT));
-  assert.equal(receipt.contract, 'clued.independent-ci.resident-install-receipt/6');
+  assert.equal(receipt.contract, 'clued.independent-ci.resident-install-receipt/7');
   assert.equal(receipt.writtenBy, 'CluedCIUpgrader');
   assert.equal(receipt.inheritedFrom, before.installReceiptSha256);
   assert.equal(receipt.upgrade.opId, op);
   assert.deepEqual(receipt.upgrader, { service: 'CluedCIUpgrader', manifestSha256: 'c3'.repeat(32) }, 'the upgrader block is inherited unchanged');
   assert.equal(current.installReceiptSha256, sha256(await live(env, RECEIPT_SLOT)));
-  const rec = await readJson(path.join(env.root, 'generations', 'g2', 'generation.json'));
-  assert.equal(rec.generation, 2);
+  const rec = await readJson(path.join(env.root, 'upgrade-ordinals', 'o2', 'ordinal.json'));
+  assert.equal(rec.upgradeOrdinal, 2);
   const scm = await readJson(path.join(env.root, 'fake-scm.json'));
   assert.equal(scm.resident.binPath, rec.residentBinPath);
-  assert.equal((await readJson(path.join(env.root, 'fake-linux.json'))).generation, 2);
+  assert.equal((await readJson(path.join(env.root, 'fake-linux.json'))).upgradeOrdinal, 2);
   // Paused for the switch by this operation's own request, resumed by upgrade-resume; the intake hold lifted.
   assert.equal(env.resident.paused, null);
   assert.equal(env.resident.owner.length, 1);
-  assert.equal(env.resident.owner[0].generation, 2);
+  assert.equal(env.resident.owner[0].upgradeOrdinal, 2);
   assert.deepEqual([...env.resident.holds], []);
   assert.ok(env.resident.receipts.some(r => r.type === 'service-start' && r.body.policySha256 === env.pkgs.n2.policySha));
 });
@@ -185,7 +185,7 @@ test('a resumed step whose objects are already as planned is recorded as replaye
   const sw = (await loadJournal(env2, op2)).steps.find(s => s.step === 'switch-windows');
   assert.equal(sw.result.replayed, true);
   assert.equal(sw.result.ok, true);
-  // Crash right after its intent, and a live slot gets bytes of neither generation before the restart.
+  // Crash right after its intent, and a live slot gets bytes of neither upgrade ordinal before the restart.
   const env3 = await makeEnv(t);
   const op3 = await openOp(env3, 'n2');
   const r3 = await runOp(env3, op3, { crash: crashPlan(counter.log.indexOf('intent:85') + 1),
@@ -383,31 +383,31 @@ test('paused by someone else: the upgrade runs, the node stays paused (SUCCEEDED
   assert.equal(r.terminal.outcome, 'SUCCEEDED_STILL_PAUSED');
   assert.deepEqual(env.resident.paused, { sha256: 'aa'.repeat(32), requestSha256: 'bb'.repeat(32) });
   assert.deepEqual(env.resident.owner, []);
-  assert.equal((await readJson(path.join(env.root, 'upgrade', 'current.json'))).generation, 2);
+  assert.equal((await readJson(path.join(env.root, 'upgrade', 'current.json'))).upgradeOrdinal, 2);
 });
 
-test('verify fails: rolled back to generation 1 byte for byte, kept paused; the rollback failing as well ends ROLLBACK_FAILED', async t => {
+test('verify fails: rolled back to upgradeOrdinal 1 byte for byte, kept paused; the rollback failing as well ends ROLLBACK_FAILED', async t => {
   const env = await makeEnv(t, { windowsOptions: { failVerify: g => g === 2 } });
   const before = await managed(env);
   const op = await openOp(env, 'n2');
   const r = await runOp(env, op);
   assert.equal(r.terminal.outcome, 'ROLLED_BACK_PAUSED');
   assert.equal(r.terminal.code, U.VERIFY_FAILED);
-  assert.equal(r.terminal.generation, 1);
+  assert.equal(r.terminal.upgradeOrdinal, 1);
   const after = await managed(env);
   for (const slot of ['config/policy.json', 'config/companion.json', 'bin/SwapBroker.exe', 'runtime/node.exe', 'install/install-receipt.json', 'upgrade/current.json']) {
     assert.equal(after[slot], before[slot], slot);
   }
-  assert.equal((await readJson(path.join(env.root, 'fake-linux.json'))).generation, 1);
+  assert.equal((await readJson(path.join(env.root, 'fake-linux.json'))).upgradeOrdinal, 1);
   assert.equal((await readJson(path.join(env.root, 'fake-scm.json'))).resident.binPath, 'g1-resident');
   assert.ok(env.resident.paused, 'still paused');
   assert.deepEqual(env.resident.owner, [], 'no resume');
   assert.deepEqual([...env.resident.holds], []);
   const j = await loadJournal(env, op);
   assert.deepEqual(j.steps.slice(-6).map(s => s.step), ['rollback-stop', 'rollback-switch-windows', 'rollback-switch-linux', 'rollback-start', 'rollback-verify', 'keep-paused-notify']);
-  // N+1's files are kept for the Owner to look at, and generation number 2 is free again.
-  await fs.access(path.join(env.root, 'archive', 'g2-rolled-back-5e1f0000', 'config', 'policy.json'));
-  assert.deepEqual(await fs.readdir(path.join(env.root, 'generations')), ['g1']);
+  // N+1's files are kept for the Owner to look at, and upgrade ordinal number 2 is free again.
+  await fs.access(path.join(env.root, 'archive', 'o2-rolled-back-5e1f0000', 'config', 'policy.json'));
+  assert.deepEqual(await fs.readdir(path.join(env.root, 'upgrade-ordinals')), ['o1']);
 
   const env2 = await makeEnv(t, { windowsOptions: { failVerify: g => g === 2 }, linuxOptions: { failRollback: true } });
   const op2 = await openOp(env2, 'n2');
@@ -427,7 +427,7 @@ for (const rollback of [false, true]) test(`M5: ${rollback ? 'a rollback' : 'an 
   const calls = env.windows.calls;
   assert.ok(!calls.some(c => /RegisterCompanionTask/.test(c)), calls.join(' '));
   assert.ok(calls.includes('WriteCompanionLaunch:2'), calls.join(' '));
-  if (rollback) assert.ok(calls.includes('WriteCompanionLaunch:1'), 'the rollback writes generation 1 back');
+  if (rollback) assert.ok(calls.includes('WriteCompanionLaunch:1'), 'the rollback writes upgradeOrdinal 1 back');
   assert.ok(calls.lastIndexOf('RestartCompanion') > calls.indexOf('WriteCompanionLaunch:2'));
   assert.equal(env.windows.companionTaskRegistrations ?? 0, 0);
 });
@@ -473,37 +473,37 @@ test('the companion missing before the switch defers; a refused Linux stage abor
 
 test('a Linux refusal keeps the tool\'s own code and scalar detail next to the class code (DESK 2026-11-12)', async t => {
   const env = await makeEnv(t, { linuxOptions: { failStage: U.LINUX_STAGE_REFUSED,
-    failStageResult: { status: 'REFUSED', code: 'LIVE_NOT_THE_CURRENT_GENERATION', detail: { item: 'source-v2', path: '/opt/x y', n: 3, code: 'X' } } } });
+    failStageResult: { status: 'REFUSED', code: 'LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL', detail: { item: 'source-v2', path: '/opt/x y', n: 3, code: 'X' } } } });
   const op = await openOp(env, 'n2');
   const r = await runOp(env, op);
   assert.deepEqual([r.terminal.outcome, r.terminal.code], ['REFUSED', U.LINUX_STAGE_REFUSED]);
   const stage = (await loadJournal(env, op)).steps.find(s => s.step === 'stage-linux');
-  assert.deepEqual(stage.result.detail, { where: 'stage', linuxCode: U.LINUX_STAGE_REFUSED, toolCode: 'LIVE_NOT_THE_CURRENT_GENERATION', toolItem: 'source-v2',
+  assert.deepEqual(stage.result.detail, { where: 'stage', linuxCode: U.LINUX_STAGE_REFUSED, toolCode: 'LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL', toolItem: 'source-v2',
     toolPath: '.opt.x.y', toolN: 3 });
 });
 
 test('linuxFailure: journal-safe values only (other characters become ".", lists are joined), no objects, at most eight keys', () => {
   assert.deepEqual(linuxFailure('stage', null), { where: 'stage', linuxCode: null, toolCode: null });
   assert.deepEqual(linuxFailure('switch', { code: 'not a code', result: { code: 'bad code!', detail: ['a'] } }), { where: 'switch', linuxCode: null, toolCode: null });
-  assert.deepEqual(linuxFailure('verify', { code: 'UPGRADE_SWITCH_FAILED', result: { code: 'LINUX_GENERATION_NOT_VERIFIED',
+  assert.deepEqual(linuxFailure('verify', { code: 'UPGRADE_SWITCH_FAILED', result: { code: 'LINUX_UPGRADE_ORDINAL_NOT_VERIFIED',
     detail: { item: 'units/clued-ci-worker@.service', failed: ['contents', 'identities'], readiness: { trivy: true }, empty: '' } } }),
-  { where: 'verify', linuxCode: 'UPGRADE_SWITCH_FAILED', toolCode: 'LINUX_GENERATION_NOT_VERIFIED', toolItem: 'units.clued-ci-worker..service', toolFailed: 'contents.identities' });
+  { where: 'verify', linuxCode: 'UPGRADE_SWITCH_FAILED', toolCode: 'LINUX_UPGRADE_ORDINAL_NOT_VERIFIED', toolItem: 'units.clued-ci-worker..service', toolFailed: 'contents.identities' });
   const many = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`k${i}`, i]));
   const r = linuxFailure('verify', { code: 'UPGRADE_LINUX_STAGE_REFUSED', result: { code: 'X_Y', detail: { ...many, 'bad key': 1, nested: { a: 1 } } } });
   assert.equal(Object.keys(r).filter(k => k.startsWith('tool') && k !== 'toolCode').length, 8);
   assert.equal(linuxFailure('x', { result: { detail: { long: 'a'.repeat(200) } } }).toolLong.length, 80);
 });
 
-test('retention: the fourth generation moves generation 1 into archive\\ whole, nothing is deleted', async t => {
+test('retention: the fourth upgradeOrdinal moves upgradeOrdinal 1 into archive\\ whole, nothing is deleted', async t => {
   const env = await makeEnv(t, { packages: ['n2', 'n3', 'n4'] });
   for (const tag of ['n2', 'n3', 'n4']) {
     const op = await openOp(env, tag);
     assert.equal((await runOp(env, op)).terminal.outcome, 'SUCCEEDED', tag);
   }
-  assert.deepEqual((await fs.readdir(path.join(env.root, 'generations'))).sort(), ['g2', 'g3', 'g4']);
-  assert.deepEqual(await fs.readdir(path.join(env.root, 'archive')), ['g1']);
-  assert.deepEqual(await fs.readFile(path.join(env.root, 'archive', 'g1', 'config', 'policy.json')), env.pkgs.n1.files.get('config/policy.json'));
-  await fs.access(path.join(env.root, 'archive', 'g1', 'generation.json'));
+  assert.deepEqual((await fs.readdir(path.join(env.root, 'upgrade-ordinals'))).sort(), ['o2', 'o3', 'o4']);
+  assert.deepEqual(await fs.readdir(path.join(env.root, 'archive')), ['o1']);
+  assert.deepEqual(await fs.readFile(path.join(env.root, 'archive', 'o1', 'config', 'policy.json')), env.pkgs.n1.files.get('config/policy.json'));
+  await fs.access(path.join(env.root, 'archive', 'o1', 'ordinal.json'));
   await fs.access(path.join(env.root, 'resident', env.pkgs.n1.residentSha)); // content-addressed directories stay
 });
 
@@ -516,7 +516,7 @@ test('cancel: only before STAGE; it withdraws the pause and the hold', async t =
   } });
   assert.equal(r.terminal.outcome, 'CANCELLED');
   assert.deepEqual([...env.resident.holds], []);
-  assert.equal((await readJson(path.join(env.root, 'upgrade', 'current.json'))).generation, 1);
+  assert.equal((await readJson(path.join(env.root, 'upgrade', 'current.json'))).upgradeOrdinal, 1);
   // After STAGE a cancel file is ignored by the machine (the inbox refuses to write one, see upgrader-main.test).
   const env2 = await makeEnv(t);
   const op2 = await openOp(env2, 'n2');
@@ -536,22 +536,22 @@ test('decide() is pure: the same journal and facts give the same answer', () => 
 
 // ---- review of PR-1 ----
 
-test('B1: a rollback where N+1 had a slot with N\'s very bytes leaves no copy in g<N>; the next upgrade (another slot set) goes through', async t => {
+test('B1: a rollback where N+1 had a slot with N\'s very bytes leaves no copy in o<N>; the next upgrade (another slot set) goes through', async t => {
   // n2 keeps runtime\node.exe byte for byte (v1), n3 changes it (v2).
   const env = await makeEnv(t, { packages: ['n2', 'n3'], windowsOptions: { failVerify: g => g === 2 && env.failNext } });
   env.failNext = true;
   const op = await openOp(env, 'n2');
   assert.equal((await runOp(env, op)).terminal.outcome, 'ROLLED_BACK_PAUSED');
-  const g1 = await treeDigest(path.join(env.root, 'generations', 'g1'));
-  assert.deepEqual(Object.keys(g1).filter(k => !k.endsWith('/')), ['generation.json'], 'g1 holds no file but its record');
-  await fs.access(path.join(env.root, 'archive', 'g2-rolled-back-5e1f0000', 'runtime', 'node.exe'));
+  const g1 = await treeDigest(path.join(env.root, 'upgrade-ordinals', 'o1'));
+  assert.deepEqual(Object.keys(g1).filter(k => !k.endsWith('/')), ['ordinal.json'], 'g1 holds no file but its record');
+  await fs.access(path.join(env.root, 'archive', 'o2-rolled-back-5e1f0000', 'runtime', 'node.exe'));
   env.failNext = false;
   env.resident.paused = null; // the Owner resumed
   const op3 = await openOp(env, 'n3');
   const r = await runOp(env, op3);
   assert.equal(r.terminal.outcome, 'SUCCEEDED');
   assert.deepEqual(await live(env, 'runtime\\node.exe'), env.pkgs.n3.files.get('runtime/node.exe'));
-  assert.deepEqual(await fs.readFile(path.join(env.root, 'generations', 'g1', 'runtime', 'node.exe')), env.pkgs.n1.files.get('runtime/node.exe'));
+  assert.deepEqual(await fs.readFile(path.join(env.root, 'upgrade-ordinals', 'o1', 'runtime', 'node.exe')), env.pkgs.n1.files.get('runtime/node.exe'));
 });
 
 test('M1: a Linux switch refused for quiescence still runs rollback-switch-linux, then resumes (REFUSED)', async t => {
@@ -720,4 +720,25 @@ test('Task 42fe5ae4: applyFailure keeps only a fixed code shape and the journal\
   assert.deepEqual(applyFailure('stop-services', { code: 'not a code', at: '' }), { where: 'stop-services', applyCode: null, applyAt: null });
   assert.deepEqual(applyFailure('read-package'), { where: 'read-package', applyCode: null, applyAt: null });
   assert.equal(applyFailure('x', { code: 'A_B', at: 'y'.repeat(200) }).applyAt.length, 80);
+});
+
+// Task b886f783 PR-C: after one upgrade the node's current.json carries the key upgradeOrdinal (no generation key), and the
+// ordinal's own record lives in upgrade-ordinals\o2\ordinal.json; nothing is written under the old names.
+test('one upgrade leaves current.json with upgradeOrdinal=2 and the record in upgrade-ordinals/o2', async t => {
+  const env = await makeEnv(t);
+  const op = await openOp(env, 'n2');
+  assert.equal((await runOp(env, op)).terminal.outcome, 'SUCCEEDED');
+  const current = JSON.parse(await fs.readFile(path.join(env.root, 'upgrade', 'current.json'), 'utf8'));
+  assert.equal(current.upgradeOrdinal, 2);
+  assert.equal(Object.hasOwn(current, 'generation'), false);
+  assert.match(current.contract, /resident-upgrade-ordinal\/1$/);
+  const record = JSON.parse(await fs.readFile(path.join(env.root, 'upgrade-ordinals', 'o2', 'ordinal.json'), 'utf8'));
+  assert.equal(record.upgradeOrdinal, 2);
+  assert.ok((await fs.stat(path.join(env.root, 'upgrade-ordinals', 'o1', 'current.json'))).isFile(), 'the replaced current.json is kept in o1');
+  for (const old of ['generations', path.join('upgrade-ordinals', 'o2', 'generation.json')]) {
+    await assert.rejects(fs.stat(path.join(env.root, old)), { code: 'ENOENT' }, `${old} is not written`);
+  }
+  const receipt = JSON.parse(await live(env, RECEIPT_SLOT));
+  assert.equal(JSON.parse(await live(env, RECEIPT_SLOT)).contract.endsWith('/7'), true, 'install receipt is /7');
+  assert.equal(Object.hasOwn(receipt, 'generation'), false);
 });

@@ -360,7 +360,7 @@ function Assert-CompanionMaintenanceQuietValue($Status,$Upgrade,$Runner,[string]
   if(@('PAUSED','IDLE','STOPPED') -cnotcontains $state){throw 'MAINTENANCE_EXECUTOR_NOT_IDLE'}
   $train=Get-CompanionMaintenanceField $Status 'train';if((Get-CompanionMaintenanceField $train 'enabled') -cnotin @('off','shadow','on')){throw 'MAINTENANCE_TRAIN_UNKNOWN'}
   if(@($train.Keys) -ccontains 'running' -and $train.running -ne $false){throw 'MAINTENANCE_TRAIN_ACTIVE'}
-  Assert-CompanionMaintenanceFields $Upgrade @{contract='clued.independent-ci.resident-upgrade-status/1';op=$null} 'MAINTENANCE_UPGRADE_ACTIVE_OR_UNKNOWN'
+  Assert-CompanionMaintenanceFields $Upgrade @{contract='clued.independent-ci.resident-upgrade-status/2';op=$null} 'MAINTENANCE_UPGRADE_ACTIVE_OR_UNKNOWN'
   if($Runner.state -cne 'Stopped' -or $Runner.pid -ne 0){throw 'MAINTENANCE_RUNNER_NOT_STOPPED'}
 }
 function Assert-CompanionMaintenanceSource([string]$Root,$Subject) {
@@ -370,7 +370,7 @@ function Assert-CompanionMaintenanceSource([string]$Root,$Subject) {
   $receipt=ConvertFrom-CompanionMaintenanceJson $receiptBytes
   Assert-CompanionMaintenanceFields $receipt @{packageManifestSha256=$Subject.packageManifestSha256;residentManifestSha256=$Subject.residentManifestSha256} 'MAINTENANCE_INSTALLED_SUBJECT_CHANGED'
   $current=Read-CompanionMaintenanceJson ($Root+'\upgrade\current.json') -Live
-  Assert-CompanionMaintenanceFields $current @{contract='clued.independent-ci.resident-generation/1';packageManifestSha256=$Subject.packageManifestSha256;residentManifestSha256=$Subject.residentManifestSha256;ciSourceManifestSha256=$Subject.ciSourceManifestSha256;installReceiptSha256=$Subject.installReceiptSha256} 'MAINTENANCE_CURRENT_GENERATION_CHANGED'
+  Assert-CompanionMaintenanceFields $current @{contract='clued.independent-ci.resident-upgrade-ordinal/1';packageManifestSha256=$Subject.packageManifestSha256;residentManifestSha256=$Subject.residentManifestSha256;ciSourceManifestSha256=$Subject.ciSourceManifestSha256;installReceiptSha256=$Subject.installReceiptSha256} 'MAINTENANCE_CURRENT_GENERATION_CHANGED'
   $source=Read-CompanionMaintenancePublishedSlot $Root 'record\source-manifest.json' $Subject.ciSourceManifestSha256
   $installedSourceBytes=Read-CompanionMaintenancePublishedSlot $Root 'config\source-installed-manifest.json' (Get-CompanionMaintenanceField $receipt 'sourceManifestSha256')
   $installedSource=ConvertFrom-CompanionMaintenanceJson $installedSourceBytes
@@ -760,7 +760,7 @@ function Complete-CompanionMaintenanceQualification([string]$ContextFile,[string
   $at=Get-CompanionMaintenanceField $heartbeat 'at';if(($at -isnot [int] -and $at -isnot [long]) -or $at -lt $QualifiedSince.ToUnixTimeMilliseconds()){throw 'MAINTENANCE_NEW_HEARTBEAT_UNCONFIRMED'}
   $factsBytes=Read-CompanionMaintenanceBytes ($context.root+'\upgrade\mailbox\responses\version-facts.json') -Live
   $facts=ConvertFrom-CompanionMaintenanceJson $factsBytes
-  Assert-CompanionMaintenanceFields $facts @{contract='clued.independent-ci.linux-version-facts/1';ciSourceManifestSha256=$context.subject.ciSourceManifestSha256;pinsOk=$true} 'MAINTENANCE_NEW_LINUX_FACTS_UNCONFIRMED'
+  Assert-CompanionMaintenanceFields $facts @{contract='clued.independent-ci.linux-version-facts/2';ciSourceManifestSha256=$context.subject.ciSourceManifestSha256;pinsOk=$true} 'MAINTENANCE_NEW_LINUX_FACTS_UNCONFIRMED'
   if([DateTimeOffset]::Parse($facts.observedAt,[Globalization.CultureInfo]::InvariantCulture) -lt $QualifiedSince){throw 'MAINTENANCE_NEW_LINUX_FACTS_UNCONFIRMED'}
   $target=Open-CompanionMaintenanceEntry $context.subject.targetVhdxPath $false -MetadataOnly;$target.Dispose()
   $qualifiedProcesses=Get-CompanionMaintenanceVerifiedCompanionTree $context.root $context.subject $QualifiedSince

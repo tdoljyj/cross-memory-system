@@ -10,16 +10,16 @@
 
   It takes no path and no command string. Every action reads the op's white-listed plan (upgrader/src/plan.mjs),
   upgrade\ops\<OpId>\010-accept.plan.json, and only if its SHA-256 equals -PlanSha256. What it touches is derived from that plan, from
-  the staged package (upgrade\staged\<pkg>\package-manifest.json, by the plan's package hash), from the generation records
-  generations\g<N>\generation.json and from fixed names. Each action prints ONE line of JSON (contract
+  the staged package (upgrade\staged\<pkg>\package-manifest.json, by the plan's package hash), from the upgrade ordinal records
+  upgrade-ordinals\o<N>\ordinal.json and from fixed names. Each action prints ONE line of JSON (contract
   clued.independent-ci.upgrade-apply-result/1: ok, code and the action's own fields at the top level) and exits
     0  done (or found already done: replayed),
-    2  refused before any side effect (input, plan, generation record, live files not those of the generation, verify failed),
+    2  refused before any side effect (input, plan, upgrade ordinal record, live files not those of the upgrade ordinal, verify failed),
     1  failed after a side effect may have happened: the caller re-observes (ReadScm) before it retries or rolls back.
 
     -Action ReadScm               resident, broker, upgrader and runner services ({ exists, state: running | stopped | ..., processId,
                                   binPath }; runner adds originalBinary) and companionTask ({ exists, path, arguments, state }), each
-                                  matched against the from and to generations (from | to | neither).
+                                  matched against the from and to upgrade ordinals (from | to | neither).
     -Action Compile               the two service hosts, the generic helper and the companion job host with exactly the install recipe
                                   (Invoke-CompileRecipe, the same function as install-resident.ps1), from the staged or content-addressed
                                   sources whose hashes the staged package manifest gives, and the broker configuration: all into
@@ -27,27 +27,27 @@
                                   compiled\compile.json last, create-only. Run again: re-observed (replayed); an earlier op's compiled\
                                   (a rolled-back op of the same package) is set aside by rename and compiled again.
     -Action StopServices          stops the resident, waits until its executor has exited by itself (never killed), then the broker.
-    -Action SwitchScm -Generation N       both binary paths of generation N, read back. N = the plan's toGeneration: from the plan and
-                                  compile.json (generations\g<N>\generation.json, once written, must agree); N = fromGeneration: from its
-                                  generation record. The files the command lines pin must already be in place. First, generation N's
-                                  resident\<sha> and source\<sha> get their live parent's inheritance back (Repair-GenerationContentAcl: a
+    -Action SwitchScm -UpgradeOrdinal N       both binary paths of upgrade ordinal N, read back. N = the plan's toUpgradeOrdinal: from the plan and
+                                  compile.json (upgrade-ordinals\o<N>\ordinal.json, once written, must agree); N = fromUpgradeOrdinal: from its
+                                  upgrade ordinal record. The files the command lines pin must already be in place. First, upgrade ordinal N's
+                                  resident\<sha> and source\<sha> get their live parent's inheritance back (Repair-UpgradeOrdinalContentAcl: a
                                   rename out of upgrade\staged keeps the staged ACEs); the result carries contentAcl { repaired, resident, source }.
-    -Action WriteCompanionLaunch -Generation N   M5 (ADR 0022 section 4.4): generation N's config\companion-launch.json, replaced
+    -Action WriteCompanionLaunch -UpgradeOrdinal N   M5 (ADR 0022 section 4.4): upgrade ordinal N's config\companion-launch.json, replaced
                                   atomically, and the notifier task registered again for N. The companion task itself is NEVER
                                   registered here (it may hold the Owner's password, which this channel does not have): a task whose
                                   definition is neither the password one nor the interactive one is reported (companionTask.needsOwner,
                                   COMPANION_TASK_NEEDS_OWNER) and the upgrade goes on.
     -Action RestartCompanion      ends the companion's node and job hosts of the installed copy (not the task: the supervisor starts the
-                                  generation the launch file names at once), runs the task only when no supervisor runs, and waits up to
+                                  upgrade ordinal the launch file names at once), runs the task only when no supervisor runs, and waits up to
                                   90 s for the new companion.
     -Action StartServices         starts the broker, then the resident.
-    -Action Verify -Generation N [-ExpectPausedSha256 <sha>]   runs generation N's installed verify-resident.ps1 against the receipt
-                                  upgrade\current.json names (N must be current), once its hash is the one generation N's
+    -Action Verify -UpgradeOrdinal N [-ExpectPausedSha256 <sha>]   runs upgrade ordinal N's installed verify-resident.ps1 against the receipt
+                                  upgrade\current.json names (N must be current), once its hash is the one upgrade ordinal N's
                                   config\resident-installed-manifest.json (the plan's slot hash) pins.
 
     -Recover -OpId <id> [-Apply]  the Owner's emergency entry (scheme C), elevated: dry run by default. -Apply stops the upgrader, the
                                   resident (waiting for its executor) and the broker, then points both binary paths and the companion
-                                  launch file at the generation upgrade\current.json names, if its files are in place, and starts nothing.
+                                  launch file at the upgrade ordinal upgrade\current.json names, if its files are in place, and starts nothing.
                                   The resident stays paused; what was done is written to upgrade\ops\<OpId>\recover-<UTC>.json.
 #>
 [CmdletBinding()]
@@ -55,7 +55,7 @@ param(
   [ValidateSet('ReadScm', 'Compile', 'StopServices', 'SwitchScm', 'WriteCompanionLaunch', 'RestartCompanion', 'StartServices', 'Verify')][string]$Action,
   [ValidatePattern('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')][string]$OpId,
   [ValidatePattern('^[0-9a-f]{64}$')][string]$PlanSha256,
-  [ValidateRange(1, 999999)][int]$Generation,
+  [ValidateRange(1, 999999)][int]$UpgradeOrdinal,
   [ValidatePattern('^[0-9a-f]{64}$')][string]$ExpectPausedSha256,
   [switch]$Recover,
   [switch]$Apply
@@ -67,7 +67,7 @@ $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
 $Root = 'C:\ProgramData\CluedIndependentCI\resident'
 $InstalledCopy = '^C:\\ProgramData\\CluedIndependentCI\\resident\\upgrader\\[0-9a-f]{64}\\windows\\upgrade-apply\.ps1\z'
 $ResultContract = 'clued.independent-ci.upgrade-apply-result/1'
-$PlanContract = 'clued.independent-ci.resident-upgrade-plan/1'
+$PlanContract = 'clued.independent-ci.resident-upgrade-plan/2'
 $CompileContract = 'clued.independent-ci.upgrade-compile/1'
 $ServiceName = 'CluedCIResident'
 $BrokerName = 'CluedCISwapBroker'
@@ -128,7 +128,7 @@ function ConvertTo-NodeProfileCanonical($n) {
   $rows=@(foreach($key in $keys) { ($key | ConvertTo-Json -Compress)+':'+($n.$key | ConvertTo-Json -Compress) })
   return '{'+($rows -join ',')+'}'
 }
-# The two service command lines (install-resident.ps1 step 'services'; the generation records hold exactly these strings).
+# The two service command lines (install-resident.ps1 step 'services'; the upgrade ordinal records hold exactly these strings).
 function Get-ResidentBinPath([string]$root, [string]$policySha, [string]$nodeSha, [string]$residentSha, [string]$entrySha) {
   '"' + (Join-Path $root 'bin\ResidentServiceHost.exe') + '" "' + $root + '" ' + $policySha + ' "' + (Join-Path $root 'runtime\node.exe') + '" ' + $nodeSha + ' "' + (Join-Path $root ('resident\' + $residentSha + '\src\service-main.mjs')) + '" ' + $entrySha
 }
@@ -170,7 +170,7 @@ function Invoke-CompileRecipe([string]$compiler, [string]$fw, [string]$binOut, [
 function Get-SupervisorAction([string]$root) { [ordered]@{ path = (Join-Path $root 'bin\CluedCompanionSupervisor.exe'); arguments = ('"' + $root + '"') } }
 # The task's protection: SYSTEM and Administrators full, the Owner read only (ADR 0022 section 4.1).
 function Get-CompanionTaskSddl([string]$ownerSid) { "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;$ownerSid)" }
-# The companion child's arguments after node.exe, as the supervisor builds them (CompanionSupervisor.cs CommandLine); the generation
+# The companion child's arguments after node.exe, as the supervisor builds them (CompanionSupervisor.cs CommandLine); the upgrade ordinal
 # records keep this string as companionTaskArguments.
 function Get-CompanionLaunchArguments([string]$root, [string]$residentSha, [string]$configSha) {
   '"' + (Join-Path $root ('resident\' + $residentSha + '\src\companion-main.mjs')) + '" --root "' + $root + '" --config-sha256 ' + $configSha
@@ -183,12 +183,12 @@ function Get-CompanionGhDirs([string]$profileDir) {
 # The directories the child's PATH adds to the system ones: gh's (companion.json ghExe) and Git for Windows' cmd (build-bundle.ps1 $Git).
 function Get-CompanionPathDirs([string]$ghExe) { @((Split-Path -Parent $ghExe), 'C:\Program Files\Git\cmd') }
 # config\companion-launch.json, the one input of the supervisor (contract clued.independent-ci.companion-launch/1), keys in this order.
-function Get-CompanionLaunchJson([string]$root, [int]$generation, [string]$nodeSha, [string]$residentSha, [string]$entrySha, [string]$configSha, [string]$profileDir, [string[]]$pathDirs) {
+function Get-CompanionLaunchJson([string]$root, [int]$upgradeOrdinal, [string]$nodeSha, [string]$residentSha, [string]$entrySha, [string]$configSha, [string]$profileDir, [string[]]$pathDirs) {
   foreach ($h in @($nodeSha, $residentSha, $entrySha, $configSha)) { if ($h -cnotmatch '^[0-9a-f]{64}\z') { throw 'COMPANION_LAUNCH_HASH_REFUSED' } }
-  if ($generation -lt 1) { throw 'COMPANION_LAUNCH_GENERATION_REFUSED' }
+  if ($upgradeOrdinal -lt 1) { throw 'COMPANION_LAUNCH_UPGRADE_ORDINAL_REFUSED' }
   $gh = Get-CompanionGhDirs $profileDir
   $q = { param([string]$s) ConvertTo-Json -InputObject $s -Compress }
-  '{"contract":' + (& $q 'clued.independent-ci.companion-launch/1') + ',"generation":' + $generation + ',"nodeExe":' + (& $q (Join-Path $root 'runtime\node.exe')) +
+  '{"contract":' + (& $q 'clued.independent-ci.companion-launch/1') + ',"upgradeOrdinal":' + $upgradeOrdinal + ',"nodeExe":' + (& $q (Join-Path $root 'runtime\node.exe')) +
   ',"nodeExeSha256":"' + $nodeSha + '","entry":' + (& $q (Join-Path $root ('resident\' + $residentSha + '\src\companion-main.mjs'))) + ',"entrySha256":"' + $entrySha +
   '","configSha256":"' + $configSha + '","ghConfigDir":' + (& $q $gh.gh) + ',"homeDir":' + (& $q $gh.home) + ',"pathDirs":[' + ((@($pathDirs) | ForEach-Object { & $q $_ }) -join ',') + ']}'
 }
@@ -204,7 +204,7 @@ function Write-CompanionLaunch([string]$root, [string]$json) {
   $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose() }
 }
 # The notifier task (ADR 0022 section 4.3): the Owner's interactive token, not elevated, at log-on, one instance; no password, so the upgrade
-# channel registers it again for every generation.
+# channel registers it again for every upgrade ordinal.
 function Get-NotifierAction([string]$root, [string]$residentSha) {
   [ordered]@{ path = 'C:\Windows\System32\conhost.exe'
     arguments = '--headless "' + (Join-Path $root 'runtime\node.exe') + '" "' + (Join-Path $root ('resident\' + $residentSha + '\src\notifier-main.mjs')) + '" --root "' + $root + '"' }
@@ -283,7 +283,7 @@ function ConvertFrom-BrokerBinPath([string]$root, [string]$binPath) {
   if ((Get-BrokerBinPath $root $p.brokerConfigSha256 $p.nodeProfileSha256) -cne $binPath) { return $null }
   $p
 }
-# M5: the companion's arguments after node.exe (Get-CompanionLaunchArguments), as the generation records keep them.
+# M5: the companion's arguments after node.exe (Get-CompanionLaunchArguments), as the upgrade ordinal records keep them.
 function ConvertFrom-CompanionArguments([string]$root, [string]$arguments) {
   $e = [regex]::Escape($root)
   if ($arguments -cnotmatch ('^"' + $e + '\\resident\\([0-9a-f]{64})\\src\\companion-main\.mjs" --root "' + $e + '" --config-sha256 ([0-9a-f]{64})\z')) { return $null }
@@ -348,8 +348,8 @@ function Assert-UpgradePlan($p, [string]$opId) {
   $node = Get-Field $p 'node'
   if ($node -isnot [string] -or $node -cnotmatch '^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\z') { throw 'UPGRADE_PLAN_REFUSED:node' }
   if (-not (Test-Hex (Get-Field $p 'packageManifestSha256'))) { throw 'UPGRADE_PLAN_REFUSED:packageManifestSha256' }
-  $from = Get-Field $p 'fromGeneration'; $to = Get-Field $p 'toGeneration'
-  if (-not (Test-Int $from) -or -not (Test-Int $to) -or $from -lt 1 -or $to -ne $from + 1) { throw 'UPGRADE_PLAN_REFUSED:generations' }
+  $from = Get-Field $p 'fromUpgradeOrdinal'; $to = Get-Field $p 'toUpgradeOrdinal'
+  if (-not (Test-Int $from) -or -not (Test-Int $to) -or $from -lt 1 -or $to -ne $from + 1) { throw 'UPGRADE_PLAN_REFUSED:upgradeOrdinals' }
   $cur = Get-Field $p 'current'
   foreach ($k in @('residentManifestSha256', 'ciSourceManifestSha256', 'policySha256')) { if (-not (Test-Hex (Get-Field $cur $k))) { throw ('UPGRADE_PLAN_REFUSED:current.' + $k) } }
   $t = Get-Field $p 'target'
@@ -421,57 +421,57 @@ function Read-CompileRecord([string]$root, $plan) {
   $done
 }
 
-# ---- Generations (A6: generations\g<N>\generation.json; the to generation's record is written by the upgrader after the switch) ----
-function ConvertTo-GenerationView([string]$root, [int]$g, $r, [string]$nodeProfileSha) {
-  if ((Get-Field $r 'generation') -ne $g -or -not (Test-Int (Get-Field $r 'generation'))) { throw 'GENERATION_RECORD_REFUSED:generation' }
-  if (-not (Test-Hex (Get-Field $r 'packageManifestSha256'))) { throw 'GENERATION_RECORD_REFUSED:packageManifestSha256' }
+# ---- Upgrade ordinals (A6: upgrade-ordinals\o<N>\ordinal.json; the to upgrade ordinal's record is written by the upgrader after the switch) ----
+function ConvertTo-UpgradeOrdinalView([string]$root, [int]$g, $r, [string]$nodeProfileSha) {
+  if ((Get-Field $r 'upgradeOrdinal') -ne $g -or -not (Test-Int (Get-Field $r 'upgradeOrdinal'))) { throw 'UPGRADE_ORDINAL_RECORD_REFUSED:upgradeOrdinal' }
+  if (-not (Test-Hex (Get-Field $r 'packageManifestSha256'))) { throw 'UPGRADE_ORDINAL_RECORD_REFUSED:packageManifestSha256' }
   $res = ConvertFrom-ResidentBinPath $root ([string](Get-Field $r 'residentBinPath'))
-  if ($null -eq $res) { throw 'GENERATION_RECORD_REFUSED:residentBinPath' }
+  if ($null -eq $res) { throw 'UPGRADE_ORDINAL_RECORD_REFUSED:residentBinPath' }
   $bro = ConvertFrom-BrokerBinPath $root ([string](Get-Field $r 'brokerBinPath'))
-  if ($null -eq $bro -or $bro.nodeProfileSha256 -cne $nodeProfileSha) { throw 'GENERATION_RECORD_REFUSED:brokerBinPath' }
+  if ($null -eq $bro -or $bro.nodeProfileSha256 -cne $nodeProfileSha) { throw 'UPGRADE_ORDINAL_RECORD_REFUSED:brokerBinPath' }
   $com = ConvertFrom-CompanionArguments $root ([string](Get-Field $r 'companionTaskArguments'))
-  if ($null -eq $com -or $com.residentManifestSha256 -cne $res.residentManifestSha256) { throw 'GENERATION_RECORD_REFUSED:companionTaskArguments' }
-  [ordered]@{ generation = $g; record = $r; resident = $res; broker = $bro; companion = $com }
+  if ($null -eq $com -or $com.residentManifestSha256 -cne $res.residentManifestSha256) { throw 'UPGRADE_ORDINAL_RECORD_REFUSED:companionTaskArguments' }
+  [ordered]@{ upgradeOrdinal = $g; record = $r; resident = $res; broker = $bro; companion = $com }
 }
-function Read-GenerationRecord([string]$root, [int]$g, [string]$nodeProfileSha) {
-  $dir = Join-Path $root ('generations\g' + $g)
+function Read-UpgradeOrdinalRecord([string]$root, [int]$g, [string]$nodeProfileSha) {
+  $dir = Join-Path $root ('upgrade-ordinals\o' + $g)
   Assert-NoLinkChain $root $dir
-  $r = ConvertFrom-StrictJson (Read-SmallFile (Join-Path $dir 'generation.json') 65536 'GENERATION_RECORD') 'GENERATION_RECORD'
-  if (-not (Test-Hex (Get-Field $r 'filesSha256'))) { throw 'GENERATION_RECORD_REFUSED:filesSha256' }
-  ConvertTo-GenerationView $root $g $r $nodeProfileSha
+  $r = ConvertFrom-StrictJson (Read-SmallFile (Join-Path $dir 'ordinal.json') 65536 'UPGRADE_ORDINAL_RECORD') 'UPGRADE_ORDINAL_RECORD'
+  if (-not (Test-Hex (Get-Field $r 'filesSha256'))) { throw 'UPGRADE_ORDINAL_RECORD_REFUSED:filesSha256' }
+  ConvertTo-UpgradeOrdinalView $root $g $r $nodeProfileSha
 }
-# Generation N of a plan: the from generation by its record (it must be the plan's current); the to generation by the plan and the
+# Upgrade ordinal N of a plan: the from upgrade ordinal by its record (it must be the plan's current); the to upgrade ordinal by the plan and the
 # compile record (the same formulas as the install), and by its record too once the upgrader wrote it (they must agree).
-function Get-PlanGeneration($plan, [int]$g) {
+function Get-PlanUpgradeOrdinal($plan, [int]$g) {
   $t = $plan.target
-  if ($g -eq $plan.toGeneration) {
+  if ($g -eq $plan.toUpgradeOrdinal) {
     $done = Read-CompileRecord $Root $plan
-    $r = [pscustomobject][ordered]@{ generation = $g; packageManifestSha256 = $plan.packageManifestSha256
+    $r = [pscustomobject][ordered]@{ upgradeOrdinal = $g; packageManifestSha256 = $plan.packageManifestSha256
       residentBinPath = (Get-ResidentBinPath $Root $t.policySha256 $t.nodeSha256 $t.residentManifestSha256 $t.residentEntrySha256)
       brokerBinPath = (Get-BrokerBinPath $Root $done.brokerConfigSha256 $t.nodeProfileSha256)
       companionTaskArguments = (Get-CompanionLaunchArguments $Root $t.residentManifestSha256 $t.companionConfigSha256) }
-    $gen = ConvertTo-GenerationView $Root $g $r $t.nodeProfileSha256
-    if (Test-Path -LiteralPath (Join-Path $Root ('generations\g' + $g + '\generation.json'))) {
-      $kept = Read-GenerationRecord $Root $g $t.nodeProfileSha256
-      foreach ($k in @('packageManifestSha256', 'residentBinPath', 'brokerBinPath', 'companionTaskArguments')) { if ($kept.record.$k -cne $r.$k) { throw 'GENERATION_RECORD_NOT_THE_PLAN' } }
+    $gen = ConvertTo-UpgradeOrdinalView $Root $g $r $t.nodeProfileSha256
+    if (Test-Path -LiteralPath (Join-Path $Root ('upgrade-ordinals\o' + $g + '\ordinal.json'))) {
+      $kept = Read-UpgradeOrdinalRecord $Root $g $t.nodeProfileSha256
+      foreach ($k in @('packageManifestSha256', 'residentBinPath', 'brokerBinPath', 'companionTaskArguments')) { if ($kept.record.$k -cne $r.$k) { throw 'UPGRADE_ORDINAL_RECORD_NOT_THE_PLAN' } }
     }
     return $gen
   }
-  if ($g -ne $plan.fromGeneration) { throw 'UPGRADE_APPLY_GENERATION_REFUSED' }
-  $gen = Read-GenerationRecord $Root $g $t.nodeProfileSha256
-  if ($gen.resident.residentManifestSha256 -cne $plan.current.residentManifestSha256 -or $gen.resident.policySha256 -cne $plan.current.policySha256) { throw 'GENERATION_RECORD_NOT_THE_PLAN' }
+  if ($g -ne $plan.fromUpgradeOrdinal) { throw 'UPGRADE_APPLY_UPGRADE_ORDINAL_REFUSED' }
+  $gen = Read-UpgradeOrdinalRecord $Root $g $t.nodeProfileSha256
+  if ($gen.resident.residentManifestSha256 -cne $plan.current.residentManifestSha256 -or $gen.resident.policySha256 -cne $plan.current.policySha256) { throw 'UPGRADE_ORDINAL_RECORD_NOT_THE_PLAN' }
   $gen
 }
-# The live files a generation's command lines pin are the ones in place now (the switch comes after the files were placed).
-function Assert-GenerationInPlace([string]$root, $gen, [switch]$Companion) {
+# The live files a upgrade ordinal's command lines pin are the ones in place now (the switch comes after the files were placed).
+function Assert-UpgradeOrdinalInPlace([string]$root, $gen, [switch]$Companion) {
   $pins = @(@('runtime\node.exe', $gen.resident.nodeSha256), @(('resident\' + $gen.resident.residentManifestSha256 + '\src\service-main.mjs'), $gen.resident.entrySha256),
     @('config\policy.json', $gen.resident.policySha256), @('config\broker.json', $gen.broker.brokerConfigSha256))
   if ($Companion) { $pins = @(@('runtime\node.exe', $gen.resident.nodeSha256), @('config\companion.json', $gen.companion.companionConfigSha256)) }
   foreach ($pin in $pins) {
     $file = Join-Path $root $pin[0]
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Sha256File $file) -cne $pin[1]) { throw ('GENERATION_FILES_NOT_IN_PLACE:' + $pin[0]) }
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Sha256File $file) -cne $pin[1]) { throw ('UPGRADE_ORDINAL_FILES_NOT_IN_PLACE:' + $pin[0]) }
   }
-  if ($Companion -and -not (Test-Path -LiteralPath (Join-Path $root ('resident\' + $gen.companion.residentManifestSha256 + '\src\companion-main.mjs')) -PathType Leaf)) { throw 'GENERATION_FILES_NOT_IN_PLACE:companion-main.mjs' }
+  if ($Companion -and -not (Test-Path -LiteralPath (Join-Path $root ('resident\' + $gen.companion.residentManifestSha256 + '\src\companion-main.mjs')) -PathType Leaf)) { throw 'UPGRADE_ORDINAL_FILES_NOT_IN_PLACE:companion-main.mjs' }
 }
 # The node profile of the installed record (validated; the profile is pinned for the life of the channel).
 function Get-LiveNode([string]$root, [string]$nodeProfileSha) {
@@ -483,13 +483,13 @@ function Get-LiveNode([string]$root, [string]$nodeProfileSha) {
 }
 function Read-CurrentRecord([string]$root) {
   $cur = ConvertFrom-StrictJson (Read-SmallFile (Join-Path $root 'upgrade\current.json') 65536 'CURRENT_RECORD') 'CURRENT_RECORD'
-  if ((Get-Field $cur 'contract') -cne 'clued.independent-ci.resident-generation/1' -or -not (Test-Int (Get-Field $cur 'generation')) -or
+  if ((Get-Field $cur 'contract') -cne 'clued.independent-ci.resident-upgrade-ordinal/1' -or -not (Test-Int (Get-Field $cur 'upgradeOrdinal')) -or
     -not (Test-Hex (Get-Field $cur 'residentManifestSha256')) -or -not (Test-Hex (Get-Field $cur 'installReceiptSha256'))) { throw 'CURRENT_RECORD_REFUSED' }
   $cur
 }
 
 # ---- The content-addressed directories' ACLs (PR-1 review M2) ----
-# resident\<sha> and source\<sha> are moved in from upgrade\staged\ by one rename each (generations.mjs placeDirs), and a rename keeps the
+# resident\<sha> and source\<sha> are moved in from upgrade\staged\ by one rename each (upgrade-ordinals.mjs placeDirs), and a rename keeps the
 # security descriptor: the tree would keep what it inherited under upgrade\ and miss, for one, .\clued-control's read on source\. Every item
 # of such a tree must hold exactly what its live parent passes down: not protected, no explicit ACE, the parent's inheritable ACEs (SID and
 # mask) and nothing else. Test-ContentAcl is shared with verify-resident.ps1 (one text, held identical by test-upgrade-windows.ps1).
@@ -541,9 +541,9 @@ function Repair-ContentAcl([string]$dir) {
   if ((Test-ContentAcl $dir) -cne 'ok') { throw 'CONTENT_ACL_READBACK_MISMATCH' }
   $n
 }
-# Generation N's resident\<sha> and source\<sha>: the to generation's from the plan's target, the from generation's from its current.
-function Repair-GenerationContentAcl([string]$root, $plan, $gen) {
-  $sourceSha = if ($gen.generation -eq $plan.toGeneration) { $plan.target.ciSourceManifestSha256 } else { $plan.current.ciSourceManifestSha256 }
+# Upgrade ordinal N's resident\<sha> and source\<sha>: the to upgrade ordinal's from the plan's target, the from upgrade ordinal's from its current.
+function Repair-UpgradeOrdinalContentAcl([string]$root, $plan, $gen) {
+  $sourceSha = if ($gen.upgradeOrdinal -eq $plan.toUpgradeOrdinal) { $plan.target.ciSourceManifestSha256 } else { $plan.current.ciSourceManifestSha256 }
   $out = [ordered]@{ repaired = 0; resident = 0; source = 0 }
   foreach ($pair in @(@('resident', $gen.resident.residentManifestSha256), @('source', $sourceSha))) {
     $dir = Join-Path $root ($pair[0] + '\' + $pair[1])
@@ -580,8 +580,8 @@ function Test-ExecutorAlive([string]$root) {
   return [bool](Get-Process -Id $holderPid -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'node' })
 }
 # M5: what the companion runs is named by the launch file (the supervisor reads it): path is its node.exe, arguments the companion's
-# arguments derived from it (Get-CompanionLaunchArguments: the form the generation records keep), state the task's state. A launch
-# file that does not parse or does not fit the formula reads as arguments $null (matches neither generation).
+# arguments derived from it (Get-CompanionLaunchArguments: the form the upgrade ordinal records keep), state the task's state. A launch
+# file that does not parse or does not fit the formula reads as arguments $null (matches neither upgrade ordinal).
 function Get-CompanionLaunchFacts([string]$root) {
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
   $task = try { $svc.GetFolder('\Clued').GetTask($TaskName) } catch { $null }
@@ -589,9 +589,9 @@ function Get-CompanionLaunchFacts([string]$root) {
   $l = if (Test-Path -LiteralPath $file -PathType Leaf) { try { ConvertFrom-StrictJson (Read-SmallFile $file 8192 'COMPANION_LAUNCH') 'COMPANION_LAUNCH' } catch { $null } } else { $null }
   $launchArgs = $null; $gen = $null
   if ($null -ne $l -and (Get-Field $l 'contract') -ceq 'clued.independent-ci.companion-launch/1' -and ([string](Get-Field $l 'entry')) -cmatch ('^' + [regex]::Escape($root) + '\\resident\\([0-9a-f]{64})\\src\\companion-main\.mjs\z') -and (Test-Hex (Get-Field $l 'configSha256'))) {
-    $launchArgs = Get-CompanionLaunchArguments $root $Matches[1] (Get-Field $l 'configSha256'); $gen = Get-Field $l 'generation'
+    $launchArgs = Get-CompanionLaunchArguments $root $Matches[1] (Get-Field $l 'configSha256'); $gen = Get-Field $l 'upgradeOrdinal'
   }
-  [ordered]@{ exists = ($null -ne $task -and $null -ne $launchArgs); path = $(if ($null -ne $launchArgs) { Join-Path $root 'runtime\node.exe' } else { $null }); arguments = $launchArgs; state = $(if ($task) { [int]$task.State } else { $null }); launchGeneration = $gen }
+  [ordered]@{ exists = ($null -ne $task -and $null -ne $launchArgs); path = $(if ($null -ne $launchArgs) { Join-Path $root 'runtime\node.exe' } else { $null }); arguments = $launchArgs; state = $(if ($task) { [int]$task.State } else { $null }); launchUpgradeOrdinal = $gen }
 }
 function Get-CompanionProcesses([string]$root) {
   Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\CimCmdlets\CimCmdlets.psd1'
@@ -604,8 +604,8 @@ function Get-Match([string]$have, $fromValue, $toValue) { if ($null -ne $toValue
 
 # ---- The actions ----
 function Invoke-ReadScm($plan) {
-  $from = try { (Get-PlanGeneration $plan $plan.fromGeneration).record } catch { $null }
-  $to = try { (Get-PlanGeneration $plan $plan.toGeneration).record } catch { $null }
+  $from = try { (Get-PlanUpgradeOrdinal $plan $plan.fromUpgradeOrdinal).record } catch { $null }
+  $to = try { (Get-PlanUpgradeOrdinal $plan $plan.toUpgradeOrdinal).record } catch { $null }
   $pick = { param($rec, [string]$k) if ($null -ne $rec) { $rec.$k } else { $null } }
   $live = Get-LiveNode $Root $plan.target.nodeProfileSha256
   $r = Get-ServiceFacts $ServiceName; $b = Get-ServiceFacts $BrokerName; $u = Get-ServiceFacts $UpgraderName; $c = Get-CompanionLaunchFacts $Root
@@ -661,7 +661,7 @@ function Invoke-Compile($plan) {
     if ((Get-DaclPart (Get-Acl -LiteralPath (Join-Path $out $sub)).Sddl) -cne (Get-DaclPart (Get-Acl -LiteralPath (Join-Path $Root $sub)).Sddl)) { throw ('COMPILE_OUTPUT_ACL_MISMATCH:' + $sub) }
   }
   $hashes = Invoke-CompileRecipe $Csc $Fw (Join-Path $out 'bin') (Join-Path $out 'helpers') $residentHost $broker $v2 $jobHost
-  # The broker configuration of the new generation: the runner's stable digest (read-only, with the just-compiled broker, against the
+  # The broker configuration of the new upgrade ordinal: the runner's stable digest (read-only, with the just-compiled broker, against the
   # installed record), the new helper pin and the new record's acceptance.
   $live = Get-LiveNode $Root $t.nodeProfileSha256
   $stable = (& (Join-Path $out 'bin\SwapBroker.exe') --stable-digest $Root (Sha256File (Join-Path $Root 'record\acceptance.json')) $t.nodeProfileSha256 | Out-String).Trim()
@@ -687,12 +687,12 @@ function Invoke-StopServices {
   [ordered]@{ replayed = ($before.resident -ceq 'stopped' -and $before.broker -ceq 'stopped'); before = $before; executorAlive = $false }
 }
 function Invoke-SwitchScm($plan, [int]$g) {
-  $gen = Get-PlanGeneration $plan $g
-  Assert-GenerationInPlace $Root $gen
+  $gen = Get-PlanUpgradeOrdinal $plan $g
+  Assert-UpgradeOrdinalInPlace $Root $gen
   foreach ($name in @($ServiceName, $BrokerName)) { if ((Get-ServiceFacts $name).state -cne 'stopped') { throw ('SERVICES_NOT_STOPPED:' + $name) } }
-  # The content-addressed directories of generation N first (M2 of the PR-1 review): before any service can run code from them.
+  # The content-addressed directories of upgrade ordinal N first (M2 of the PR-1 review): before any service can run code from them.
   $script:Touched = $true
-  $acl = Repair-GenerationContentAcl $Root $plan $gen
+  $acl = Repair-UpgradeOrdinalContentAcl $Root $plan $gen
   $did = [ordered]@{}
   foreach ($pair in @(@($ServiceName, $gen.record.residentBinPath, 'resident', 'RESIDENT'), @($BrokerName, $gen.record.brokerBinPath, 'broker', 'BROKER'))) {
     $have = (Get-ServiceFacts $pair[0]).binPath
@@ -704,16 +704,16 @@ function Invoke-SwitchScm($plan, [int]$g) {
     Assert-ServiceBinary $pair[0] $pair[1]
     $did[$pair[2]] = [ordered]@{ changed = ($have -cne $pair[1]); binPath = $pair[1] }
   }
-  [ordered]@{ replayed = (-not $did.resident.changed -and -not $did.broker.changed -and $acl.repaired -eq 0); generation = $g; resident = $did.resident; broker = $did.broker; contentAcl = $acl }
+  [ordered]@{ replayed = (-not $did.resident.changed -and -not $did.broker.changed -and $acl.repaired -eq 0); upgradeOrdinal = $g; resident = $did.resident; broker = $did.broker; contentAcl = $acl }
 }
-# M5 (ADR 0022 section 4.4): generation N's launch file, replaced atomically; the notifier task for N. Never the companion task.
+# M5 (ADR 0022 section 4.4): upgrade ordinal N's launch file, replaced atomically; the notifier task for N. Never the companion task.
 function Invoke-WriteCompanionLaunch($plan, [int]$g) {
-  $gen = Get-PlanGeneration $plan $g
-  Assert-GenerationInPlace $Root $gen -Companion
+  $gen = Get-PlanUpgradeOrdinal $plan $g
+  Assert-UpgradeOrdinalInPlace $Root $gen -Companion
   $live = Get-LiveNode $Root $plan.target.nodeProfileSha256
   $entry = Join-Path $Root ('resident\' + $gen.companion.residentManifestSha256 + '\src\companion-main.mjs')
   $entrySha = Sha256File $entry
-  if ($g -eq $plan.toGeneration -and $entrySha -cne $plan.target.companionEntrySha256) { throw 'GENERATION_FILES_NOT_IN_PLACE:companion-main.mjs' }
+  if ($g -eq $plan.toUpgradeOrdinal -and $entrySha -cne $plan.target.companionEntrySha256) { throw 'UPGRADE_ORDINAL_FILES_NOT_IN_PLACE:companion-main.mjs' }
   $companionConfig = ConvertFrom-StrictJson (Read-SmallFile (Join-Path $Root 'config\companion.json') 65536 'COMPANION_CONFIG') 'COMPANION_CONFIG'
   $ghExe = [string](Get-Field $companionConfig 'ghExe')
   if ($ghExe -cnotmatch '^[A-Z]:\\[^"''\r\n;]+\\gh\.exe\z') { throw 'COMPANION_CONFIG_GH_EXE_REFUSED' }
@@ -725,10 +725,10 @@ function Invoke-WriteCompanionLaunch($plan, [int]$g) {
   $notifier = Register-NotifierTask $Root ([string]$live.node.ownerSid) $gen.companion.residentManifestSha256
   $task = Get-CompanionTaskFacts $Root ([string]$live.node.ownerSid)
   $needsOwner = @('password', 'interactive') -cnotcontains $task.mode
-  [ordered]@{ replayed = $same; generation = $g; launchSha256 = $launchSha; companionTaskArguments = (Get-CompanionLaunchArguments $Root $gen.companion.residentManifestSha256 $gen.companion.companionConfigSha256)
+  [ordered]@{ replayed = $same; upgradeOrdinal = $g; launchSha256 = $launchSha; companionTaskArguments = (Get-CompanionLaunchArguments $Root $gen.companion.residentManifestSha256 $gen.companion.companionConfigSha256)
     notifierTaskXmlSha256 = $notifier; companionTask = [ordered]@{ mode = $task.mode; needsOwner = $needsOwner; note = $(if ($needsOwner) { 'COMPANION_TASK_NEEDS_OWNER' } else { $null }) } }
 }
-# Ends the companion's node and job hosts of the installed copy, never the supervisor or the task: the supervisor starts the generation
+# Ends the companion's node and job hosts of the installed copy, never the supervisor or the task: the supervisor starts the upgrade ordinal
 # the launch file names at once. No supervisor running (the task is not running): SYSTEM runs the task (a password task runs without
 # the password; an interactive one only while the Owner is logged on). Then up to 90 s for the new companion.
 function Invoke-RestartCompanion {
@@ -739,7 +739,7 @@ function Invoke-RestartCompanion {
   $task = try { $svc.GetFolder('\Clued').GetTask($TaskName) } catch { $null }
   if ($null -eq $task) { throw 'COMPANION_TASK_MISSING' }
   $script:Touched = $true
-  # Every companion process there is now (the generation being replaced, and one of the new generation the supervisor may already
+  # Every companion process there is now (the upgrade ordinal being replaced, and one of the new upgrade ordinal the supervisor may already
   # have started): ended once; then only new processes count.
   $stopped = New-Object System.Collections.ArrayList
   foreach ($p in @(Get-CompanionProcesses $Root)) { [void]$stopped.Add([int]$p.ProcessId); Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -772,25 +772,25 @@ function Invoke-StartServices {
   Wait-ServiceState $ServiceName 'running' 60 'RESIDENT_START_TIMEOUT'
   [ordered]@{ replayed = ($before.broker -ceq 'running' -and $before.resident -ceq 'running'); brokerProcessId = (Get-ServiceFacts $BrokerName).processId; residentProcessId = (Get-ServiceFacts $ServiceName).processId }
 }
-# Generation N's own installed verify-resident.ps1 (resident\<its resident sha>\windows\), against the receipt upgrade\current.json names.
+# Upgrade ordinal N's own installed verify-resident.ps1 (resident\<its resident sha>\windows\), against the receipt upgrade\current.json names.
 # Read-only; a failed verify is a refusal (exit 2) naming the first check that failed.
 function Invoke-Verify($plan, [int]$g, [string]$pausedSha) {
-  if ($g -ne $plan.fromGeneration -and $g -ne $plan.toGeneration) { throw 'UPGRADE_APPLY_GENERATION_REFUSED' }
+  if ($g -ne $plan.fromUpgradeOrdinal -and $g -ne $plan.toUpgradeOrdinal) { throw 'UPGRADE_APPLY_UPGRADE_ORDINAL_REFUSED' }
   $cur = Read-CurrentRecord $Root
-  $residentSha = if ($g -eq $plan.toGeneration) { $plan.target.residentManifestSha256 } else { $plan.current.residentManifestSha256 }
-  if ($cur.generation -ne $g -or $cur.residentManifestSha256 -cne $residentSha) { throw 'CURRENT_NOT_THE_GENERATION' }
+  $residentSha = if ($g -eq $plan.toUpgradeOrdinal) { $plan.target.residentManifestSha256 } else { $plan.current.residentManifestSha256 }
+  if ($cur.upgradeOrdinal -ne $g -or $cur.residentManifestSha256 -cne $residentSha) { throw 'CURRENT_NOT_THE_UPGRADE_ORDINAL' }
   if ((Sha256File (Join-Path $Root 'install\install-receipt.json')) -cne $cur.installReceiptSha256) { throw 'INSTALL_RECEIPT_NOT_CURRENT' }
   $script = Join-Path $Root ('resident\' + $residentSha + '\windows\verify-resident.ps1')
   Assert-NoLinkChain $Root (Split-Path -Parent $script)
   if (-not (Test-Path -LiteralPath $script -PathType Leaf)) { throw 'VERIFY_SCRIPT_MISSING' }
-  # Run as SYSTEM only the reviewed bytes: the live config\resident-installed-manifest.json must be generation N's (the plan's slot hash:
-  # new for the to generation, old for the from generation) and it must pin this verify-resident.ps1.
+  # Run as SYSTEM only the reviewed bytes: the live config\resident-installed-manifest.json must be upgrade ordinal N's (the plan's slot hash:
+  # new for the to upgrade ordinal, old for the from upgrade ordinal) and it must pin this verify-resident.ps1.
   $slot = Find-PlanSlot $plan 'config\resident-installed-manifest.json'
-  $wantManifest = if ($g -eq $plan.toGeneration) { $slot.sha256 } else { Get-Field $slot 'oldSha256' }
+  $wantManifest = if ($g -eq $plan.toUpgradeOrdinal) { $slot.sha256 } else { Get-Field $slot 'oldSha256' }
   $manifestBytes = Read-SmallFile (Join-Path $Root 'config\resident-installed-manifest.json') 16777216 'RESIDENT_MANIFEST'
-  if (-not (Test-Hex $wantManifest) -or (Sha256Bytes $manifestBytes) -cne $wantManifest) { throw 'RESIDENT_MANIFEST_NOT_THE_GENERATION' }
+  if (-not (Test-Hex $wantManifest) -or (Sha256Bytes $manifestBytes) -cne $wantManifest) { throw 'RESIDENT_MANIFEST_NOT_THE_UPGRADE_ORDINAL' }
   $pin = @(@((ConvertFrom-StrictJson $manifestBytes 'RESIDENT_MANIFEST').files) | Where-Object { $_.path -ceq 'windows/verify-resident.ps1' })
-  if ($pin.Count -ne 1 -or -not (Test-Hex $pin[0].sha256) -or (Sha256Bytes (Read-SmallFile $script 4194304 'VERIFY_SCRIPT')) -cne $pin[0].sha256) { throw 'VERIFY_SCRIPT_NOT_THE_GENERATION' }
+  if ($pin.Count -ne 1 -or -not (Test-Hex $pin[0].sha256) -or (Sha256Bytes (Read-SmallFile $script 4194304 'VERIFY_SCRIPT')) -cne $pin[0].sha256) { throw 'VERIFY_SCRIPT_NOT_THE_UPGRADE_ORDINAL' }
   $verifyArgs = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $script, '-ExpectedInstallReceiptSha256', $cur.installReceiptSha256)
   if ($pausedSha) { $verifyArgs += @('-ExpectPausedSha256', $pausedSha) }
   $text = & $PowerShellExe @verifyArgs | Out-String
@@ -799,7 +799,7 @@ function Invoke-Verify($plan, [int]$g, [string]$pausedSha) {
   $checks = Get-Field $v 'checks'
   $failed = @(if ($null -ne $checks) { foreach ($p in $checks.PSObject.Properties) { if ((Get-Field $p.Value 'ok') -ne $true) { $p.Name } } })
   if ($exit -ne 0 -or $null -eq $v -or (Get-Field $v 'status') -cne 'RESIDENT_VERIFIED') { throw ('VERIFY_FAILED:' + $(if ($failed.Count) { $failed[0] } else { 'exit-' + $exit })) }
-  [ordered]@{ replayed = $false; generation = $g; verified = $v.status; installReceiptSha256 = $cur.installReceiptSha256; checks = @($checks.PSObject.Properties).Count }
+  [ordered]@{ replayed = $false; upgradeOrdinal = $g; verified = $v.status; installReceiptSha256 = $cur.installReceiptSha256; checks = @($checks.PSObject.Properties).Count }
 }
 # The Owner's emergency entry (scheme C). Dry run unless -Apply.
 function Invoke-Recover([string]$opId, [bool]$apply) {
@@ -811,10 +811,10 @@ function Invoke-Recover([string]$opId, [bool]$apply) {
   $planBytes = Read-SmallFile (Join-Path $dir '010-accept.plan.json') 16777216 'UPGRADE_PLAN'
   $plan = ConvertFrom-StrictJson $planBytes 'UPGRADE_PLAN'
   Assert-UpgradePlan $plan $opId
-  $g = [int](Read-CurrentRecord $Root).generation
-  $gen = Get-PlanGeneration $plan $g
-  Assert-GenerationInPlace $Root $gen
-  Assert-GenerationInPlace $Root $gen -Companion
+  $g = [int](Read-CurrentRecord $Root).upgradeOrdinal
+  $gen = Get-PlanUpgradeOrdinal $plan $g
+  Assert-UpgradeOrdinalInPlace $Root $gen
+  Assert-UpgradeOrdinalInPlace $Root $gen -Companion
   $journal = @(Get-ChildItem -LiteralPath $dir -File -Force | Where-Object { $_.Name -cmatch '^[0-9]{3}-[a-z0-9-]+(?:\.(?:intent|result|plan))?\.json\z' } | Sort-Object Name | ForEach-Object { $_.Name })
   $r = Get-ServiceFacts $ServiceName; $b = Get-ServiceFacts $BrokerName; $u = Get-ServiceFacts $UpgraderName; $c = Get-CompanionLaunchFacts $Root
   $todo = @()
@@ -823,19 +823,19 @@ function Invoke-Recover([string]$opId, [bool]$apply) {
   if ($b.state -cne 'stopped') { $todo += 'stop-broker' }
   if ($r.binPath -cne $gen.record.residentBinPath -or $b.binPath -cne $gen.record.brokerBinPath) { $todo += 'switch-scm' }
   if ($c.arguments -cne $gen.record.companionTaskArguments) { $todo += 'write-companion-launch' }
-  $srcSha = if ($g -eq $plan.toGeneration) { $plan.target.ciSourceManifestSha256 } else { $plan.current.ciSourceManifestSha256 }
+  $srcSha = if ($g -eq $plan.toUpgradeOrdinal) { $plan.target.ciSourceManifestSha256 } else { $plan.current.ciSourceManifestSha256 }
   if ((Test-ContentAcl (Join-Path $Root ('resident\' + $gen.resident.residentManifestSha256))) -cne 'ok' -or (Test-ContentAcl (Join-Path $Root ('source\' + $srcSha))) -cne 'ok') { $todo += 'repair-content-acl' }
-  $view = [ordered]@{ mode = $(if ($apply) { 'apply' } else { 'dry-run' }); planSha256 = (Sha256Bytes $planBytes); currentGeneration = $g; lastJournalEntry = $(if ($journal.Count) { $journal[-1] } else { $null })
+  $view = [ordered]@{ mode = $(if ($apply) { 'apply' } else { 'dry-run' }); planSha256 = (Sha256Bytes $planBytes); currentUpgradeOrdinal = $g; lastJournalEntry = $(if ($journal.Count) { $journal[-1] } else { $null })
     services = [ordered]@{ resident = $r.state; broker = $b.state; upgrader = $u.state }; todo = $todo; startsAnything = $false }
   if (-not $apply) { return $view }
   $script:Touched = $true
   if ($todo -ccontains 'stop-upgrader') { Invoke-ScAllowing 'UPGRADER_STOP_FAILED' @(0, 1061, 1062) @('stop', $UpgraderName); Wait-ServiceState $UpgraderName 'stopped' 120 'UPGRADER_STOP_TIMEOUT' }
   $null = Invoke-StopServices
-  if ($todo -ccontains 'repair-content-acl') { $null = Repair-GenerationContentAcl $Root $plan $gen }
+  if ($todo -ccontains 'repair-content-acl') { $null = Repair-UpgradeOrdinalContentAcl $Root $plan $gen }
   if ($todo -ccontains 'switch-scm') { $null = Invoke-SwitchScm $plan $g }
   if ($todo -ccontains 'write-companion-launch') { $null = Invoke-WriteCompanionLaunch $plan $g }
   $stamp = [DateTimeOffset]::UtcNow.ToString('yyyyMMddTHHmmssfffZ')
-  $note = [ordered]@{ contract = 'clued.independent-ci.upgrade-owner-recover/1'; opId = $opId; planSha256 = $view.planSha256; generation = $g; did = $todo; by = $me.User.Value; at = [DateTimeOffset]::UtcNow.ToString('o') }
+  $note = [ordered]@{ contract = 'clued.independent-ci.upgrade-owner-recover/1'; opId = $opId; planSha256 = $view.planSha256; upgradeOrdinal = $g; did = $todo; by = $me.User.Value; at = [DateTimeOffset]::UtcNow.ToString('o') }
   Write-New (Join-Path $dir ('recover-' + $stamp + '.json')) ((New-Object Text.UTF8Encoding($false)).GetBytes(($note | ConvertTo-Json -Compress)))
   $view.recordedAs = 'recover-' + $stamp + '.json'
   $view
@@ -844,7 +844,7 @@ function Invoke-Recover([string]$opId, [bool]$apply) {
 # One line: the envelope, then the action's own fields at the top level (the upgrader reads them there: windows-port.mjs).
 function Write-Result([bool]$ok, [string]$code, $detail) {
   $line = [ordered]@{ contract = $ResultContract; action = $(if ($Recover) { 'Recover' } else { $Action }); ok = $ok; code = $code; opId = $(if ($OpId) { $OpId } else { $null })
-    planSha256 = $(if ($PlanSha256) { $PlanSha256 } else { $null }); generation = $(if ($Generation) { $Generation } else { $null }) }
+    planSha256 = $(if ($PlanSha256) { $PlanSha256 } else { $null }); upgradeOrdinal = $(if ($UpgradeOrdinal) { $UpgradeOrdinal } else { $null }) }
   if ($detail -is [Collections.IDictionary]) { foreach ($k in @($detail.Keys)) { if (@('contract', 'action', 'ok', 'code') -cnotcontains $k) { $line[$k] = $detail[$k] } } }
   [Console]::Out.WriteLine(($line | ConvertTo-Json -Depth 8 -Compress))
 }
@@ -859,23 +859,23 @@ function Get-FailureCode([string]$message) {
 try {
   if (-not ([IO.Path]::GetFullPath($PSCommandPath) -match $InstalledCopy)) { throw 'RUN_THE_INSTALLED_COPY' }
   if ($Recover) {
-    if ($Action -or $PlanSha256 -or $Generation -or $ExpectPausedSha256) { throw 'UPGRADE_APPLY_ARGUMENTS_REFUSED' }
+    if ($Action -or $PlanSha256 -or $UpgradeOrdinal -or $ExpectPausedSha256) { throw 'UPGRADE_APPLY_ARGUMENTS_REFUSED' }
     $detail = Invoke-Recover $OpId ([bool]$Apply)
   } else {
     if ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne 'S-1-5-18') { throw 'UPGRADE_APPLY_SYSTEM_REQUIRED' }
     if (-not $Action -or -not $OpId -or -not $PlanSha256) { throw 'UPGRADE_APPLY_ARGUMENTS_REQUIRED' }
     if ($Apply -or ($ExpectPausedSha256 -and $Action -cne 'Verify')) { throw 'UPGRADE_APPLY_ARGUMENTS_REFUSED' }
-    $needsGeneration = @('SwitchScm', 'WriteCompanionLaunch', 'Verify') -ccontains $Action
-    if ($needsGeneration -ne [bool]$Generation) { throw 'UPGRADE_APPLY_GENERATION_REFUSED' }
+    $needsUpgradeOrdinal = @('SwitchScm', 'WriteCompanionLaunch', 'Verify') -ccontains $Action
+    if ($needsUpgradeOrdinal -ne [bool]$UpgradeOrdinal) { throw 'UPGRADE_APPLY_UPGRADE_ORDINAL_REFUSED' }
     $plan = Read-UpgradePlan $Root $OpId $PlanSha256
     $detail = if ($Action -ceq 'ReadScm') { Invoke-ReadScm $plan }
       elseif ($Action -ceq 'Compile') { Invoke-Compile $plan }
       elseif ($Action -ceq 'StopServices') { Invoke-StopServices }
-      elseif ($Action -ceq 'SwitchScm') { Invoke-SwitchScm $plan $Generation }
-      elseif ($Action -ceq 'WriteCompanionLaunch') { Invoke-WriteCompanionLaunch $plan $Generation }
+      elseif ($Action -ceq 'SwitchScm') { Invoke-SwitchScm $plan $UpgradeOrdinal }
+      elseif ($Action -ceq 'WriteCompanionLaunch') { Invoke-WriteCompanionLaunch $plan $UpgradeOrdinal }
       elseif ($Action -ceq 'RestartCompanion') { Invoke-RestartCompanion }
       elseif ($Action -ceq 'StartServices') { Invoke-StartServices }
-      else { Invoke-Verify $plan $Generation $ExpectPausedSha256 }
+      else { Invoke-Verify $plan $UpgradeOrdinal $ExpectPausedSha256 }
   }
   Write-Result $true $null $detail
   exit 0

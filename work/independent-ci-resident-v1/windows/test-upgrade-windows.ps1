@@ -4,12 +4,12 @@
   directory given by the caller; the C# host and its pure tests are compiled there with the in-box csc and run there.
   - upgrade-apply.ps1: takes no path or command string (parameter AST); every mutating sc call is exit-checked; the functions it shares with
     install-resident.ps1 (command-line formulas, compile recipe, broker config, companion task, node profile) are the same text;
-    plan -> binPath / Arguments round trips and refusals; the plan and generation records read from a scratch root (sha, links, shapes);
-    the generation's files must be in place; failure codes never carry free text; Recover is a dry run unless -Apply.
-  - install-resident.ps1: plan /8, receipt /6, the dry run and plan hash unchanged, the new steps in order, generation-1 after the
+    plan -> binPath / Arguments round trips and refusals; the plan and upgrade ordinal records read from a scratch root (sha, links, shapes);
+    the upgrade ordinal's files must be in place; failure codes never carry free text; Recover is a dry run unless -Apply.
+  - install-resident.ps1: plan /9, receipt /7, the dry run and plan hash unchanged, the new steps in order, upgrade-ordinal-1 after the
     receipt, no "supabase" anywhere in its text, the upgrader section of a scratch package (accepted and refused), package /4 checks,
-    the new directories ACE by ACE (and created in the scratch directory, read back), the generation files hash against node's own.
-  - verify-resident.ps1: receipts /5 and /6, the new checks, the version-facts rule; uninstall-resident.ps1 stops and deletes the upgrader.
+    the new directories ACE by ACE (and created in the scratch directory, read back), the upgrade ordinal files hash against node's own.
+  - verify-resident.ps1: receipts /5 and /7, the new checks, the version-facts rule; uninstall-resident.ps1 stops and deletes the upgrader.
   - request-upgrade.ps1: inbox name, request bytes (A3 order, <= 2 KiB), package directory rule.
   - UpgraderServiceHost.cs: compiled with install's own function, UpgraderHostPureTests.cs run; the command line install registers is
     parsed by the host as the SCM would hand it over.
@@ -56,12 +56,12 @@ foreach ($name in @('Sha256Bytes', 'Sha256Text', 'Sha256File', 'Invoke-Sc', 'Get
 foreach ($name in @('Root', 'OriginalBinary', 'Sc', 'Csc', 'GenericHelper', 'CompanionJobHost', 'SourceV2Windows', 'NodeProfileKeys')) {
   Yes ($assignments.ContainsKey('upgrade-apply.ps1:' + $name) -and $assignments['upgrade-apply.ps1:' + $name] -ceq $assignments['install-resident.ps1:' + $name]) ('same-constant:' + $name)
 }
-foreach ($name in @('Get-UpgraderBinPath', 'Get-GenerationFilesSha256')) { Yes ($functions['install-resident.ps1:' + $name] -ceq $functions['verify-resident.ps1:' + $name]) ('shared-with-verify:' + $name) }
+foreach ($name in @('Get-UpgraderBinPath', 'Get-UpgradeOrdinalFilesSha256')) { Yes ($functions['install-resident.ps1:' + $name] -ceq $functions['verify-resident.ps1:' + $name]) ('shared-with-verify:' + $name) }
 foreach ($name in @('Sha256Bytes', 'Get-Field')) { Yes ($functions.ContainsKey('request-upgrade.ps1:' + $name)) ('request-has:' + $name) }
 
 # 3. upgrade-apply.ps1 takes no path and no command string: every parameter is a fixed set, a fixed pattern, an int range or a switch.
 $params = @($asts['upgrade-apply.ps1'].ParamBlock.Parameters)
-Yes ((@($params | ForEach-Object { $_.Name.VariablePath.UserPath }) -join ',') -ceq 'Action,OpId,PlanSha256,Generation,ExpectPausedSha256,Recover,Apply') 'apply-parameters-exactly'
+Yes ((@($params | ForEach-Object { $_.Name.VariablePath.UserPath }) -join ',') -ceq 'Action,OpId,PlanSha256,UpgradeOrdinal,ExpectPausedSha256,Recover,Apply') 'apply-parameters-exactly'
 foreach ($p in $params) {
   $attrs = @($p.Attributes | ForEach-Object { $_.TypeName.Name })
   $type = $p.StaticType.FullName
@@ -96,13 +96,13 @@ Yes ($stopFn.IndexOf("@('stop', `$ServiceName)") -lt $stopFn.IndexOf("@('stop', 
 $startFn = $functions['upgrade-apply.ps1:Invoke-StartServices']
 Yes ($startFn.IndexOf("@('start', `$BrokerName)") -lt $startFn.IndexOf("@('start', `$ServiceName)")) 'start-broker-before-resident'
 
-# 4. Pure: the command lines, the plan, the generation records (functions of upgrade-apply.ps1).
+# 4. Pure: the command lines, the plan, the upgrade ordinal records (functions of upgrade-apply.ps1).
 . (UseVar 'upgrade-apply.ps1' @('Root', 'OriginalBinary', 'Sc', 'GenericHelper', 'CompanionJobHost', 'SourceV2Windows', 'SourceV2Files', 'PlanContract', 'CompileContract', 'PackageSlots', 'GeneratedSlots', 'ReceiptSlot', 'NodeProfileKeys'))
 $ProdRoot = $Root
 . (Use 'upgrade-apply.ps1' @('Sha256Bytes', 'Sha256Text', 'Sha256File', 'Get-DaclPart', 'Write-New', 'Assert-NodeProfile', 'ConvertTo-NodeProfileCanonical', 'Get-ResidentBinPath', 'Get-BrokerBinPath',
   'Get-BrokerConfigJson', 'Invoke-CompileRecipe', 'Get-CompanionLaunchArguments', 'Get-Field', 'Test-Int', 'Test-Hex', 'Test-PackagePath', 'ConvertFrom-ResidentBinPath', 'ConvertFrom-BrokerBinPath', 'ConvertFrom-CompanionArguments', 'ConvertFrom-ScState', 'ConvertFrom-ScBinPath',
-  'Test-CompanionCommandLine', 'Read-SmallFile', 'ConvertFrom-StrictJson', 'Assert-NoLinkChain', 'Assert-UpgradePlan', 'Read-UpgradePlan', 'Find-PlanSlot', 'Read-StagedManifest', 'Find-CompileInput', 'Read-CompileRecord', 'ConvertTo-GenerationView', 'Read-GenerationRecord', 'Get-PlanGeneration', 'Read-CurrentRecord',
-  'Assert-GenerationInPlace', 'Get-Match', 'Get-FailureCode'))
+  'Test-CompanionCommandLine', 'Read-SmallFile', 'ConvertFrom-StrictJson', 'Assert-NoLinkChain', 'Assert-UpgradePlan', 'Read-UpgradePlan', 'Find-PlanSlot', 'Read-StagedManifest', 'Find-CompileInput', 'Read-CompileRecord', 'ConvertTo-UpgradeOrdinalView', 'Read-UpgradeOrdinalRecord', 'Get-PlanUpgradeOrdinal', 'Read-CurrentRecord',
+  'Assert-UpgradeOrdinalInPlace', 'Get-Match', 'Get-FailureCode'))
 $h = { param([string]$c) $c * 64 }
 $rb = Get-ResidentBinPath $ProdRoot (& $h 'a') (& $h 'b') (& $h 'c') (& $h 'd')
 Yes ($rb -ceq ('"C:\ProgramData\CluedIndependentCI\resident\bin\ResidentServiceHost.exe" "C:\ProgramData\CluedIndependentCI\resident" ' + (& $h 'a') + ' "C:\ProgramData\CluedIndependentCI\resident\runtime\node.exe" ' + (& $h 'b') + ' "C:\ProgramData\CluedIndependentCI\resident\resident\' + (& $h 'c') + '\src\service-main.mjs" ' + (& $h 'd'))) 'resident-binpath-formula'
@@ -130,7 +130,7 @@ Yes (-not (Test-CompanionCommandLine ('"C:\ProgramData\CluedIndependentCI\reside
 # Win32_Process.CommandLine showed it on 2026-11-01 (PID 29028, parent conhost 44520 running the task's quoted arguments).
 $real = 'C:\ProgramData\CluedIndependentCI\resident\runtime\node.exe C:\ProgramData\CluedIndependentCI\resident\resident\716587c3dfd689e6a6d517b2bbddef1c4033ec2d79f1689b7c5de96f8fdd1142\src\companion-main.mjs --root C:\ProgramData\CluedIndependentCI\resident --config-sha256 d9beb17b0b2dc35fd0695afc4ed5147716d12de9b33802dc94bffc4d08eace28'
 Yes (Test-CompanionCommandLine $real $ProdRoot) 'companion-real-conhost-child-command-line'
-# DESK's, as op 8e3b3e1b left them (2026-11-01: PID 18880 of generation 2's resident 7efe27e0, PID 44232 of generation 1's under
+# DESK's, as op 8e3b3e1b left them (2026-11-01: PID 18880 of upgrade ordinal 2's resident 7efe27e0, PID 44232 of upgrade ordinal 1's under
 # conhost 45072 running the task's quoted arguments).
 foreach ($desk in @('C:\ProgramData\CluedIndependentCI\resident\runtime\node.exe C:\ProgramData\CluedIndependentCI\resident\resident\7efe27e0eb63aafcf368737a6340a24e9afef3d78047e60920006e405c6de443\src\companion-main.mjs --root C:\ProgramData\CluedIndependentCI\resident --config-sha256 faee4f91cbb6b6cc6d40729f76afda82d42357e9dfd0ff626ee6a79ea25edd76',
     'C:\ProgramData\CluedIndependentCI\resident\runtime\node.exe C:\ProgramData\CluedIndependentCI\resident\resident\716587c3dfd689e6a6d517b2bbddef1c4033ec2d79f1689b7c5de96f8fdd1142\src\companion-main.mjs --root C:\ProgramData\CluedIndependentCI\resident --config-sha256 b14a0fbe58bd503008a5de08c17a24a31dd899c5fc8fd3ca9f570a44efb69ba2')) {
@@ -155,7 +155,7 @@ foreach ($c in @(@('SERVICE_QC_FAILED:1060', 'SERVICE_QC_FAILED', '1060'), @('UP
 }
 Yes ((Get-Match 'x' 'x' 'y') -ceq 'from' -and (Get-Match 'y' 'x' 'y') -ceq 'to' -and (Get-Match 'z' 'x' 'y') -ceq 'neither' -and (Get-Match 'x' 'x' $null) -ceq 'from') 'match-from-to-neither'
 
-# 4b. The plan (upgrader/src/plan.mjs buildPlan's shape) and the generation records, read from a scratch root.
+# 4b. The plan (upgrader/src/plan.mjs buildPlan's shape) and the upgrade ordinal records, read from a scratch root.
 $Root = Join-Path $Scratch 'root'
 $opId = '11111111-2222-4333-8444-555555555555'
 $node = [pscustomobject][ordered]@{ contract = 'clued.independent-ci.node-profile/1'; nodeName = 'company'; hostname = 'COMPANY-PC'; ownerSid = 'S-1-5-21-1-2-3-1001'; ownerProfileDirectory = 'C:\Users\owner'
@@ -173,10 +173,10 @@ $pkg = Sha256Text $stagedManifest
 $null = Put ('upgrade\staged\' + $pkg + '\package-manifest.json') $stagedManifest
 $null = Put ('upgrade\staged\' + $pkg + '\resident\windows\CompanionJobHost.cs') $jobCs
 function Write-GenRecord([int]$g, [string]$pk, [string]$policy, [string]$nodeSha, [string]$res, [string]$entry, [string]$brokerCfg, [string]$compCfg, [hashtable]$override = @{}) {
-  $rec = [ordered]@{ generation = $g; packageManifestSha256 = $pk; residentBinPath = (Get-ResidentBinPath $Root $policy $nodeSha $res $entry); brokerBinPath = (Get-BrokerBinPath $Root $brokerCfg $profileSha)
+  $rec = [ordered]@{ upgradeOrdinal = $g; packageManifestSha256 = $pk; residentBinPath = (Get-ResidentBinPath $Root $policy $nodeSha $res $entry); brokerBinPath = (Get-BrokerBinPath $Root $brokerCfg $profileSha)
     companionTaskArguments = (Get-CompanionLaunchArguments $Root $res $compCfg); filesSha256 = (& $h '7') }
   foreach ($k in $override.Keys) { $rec[$k] = $override[$k] }
-  $null = Put ('generations\g' + $g + '\generation.json') ($rec | ConvertTo-Json -Compress)
+  $null = Put ('upgrade-ordinals\o' + $g + '\ordinal.json') ($rec | ConvertTo-Json -Compress)
 }
 Write-GenRecord 1 (& $h '3') $live.policy $live.node $r1 $live.entry $live.broker $live.companion
 function New-Slots {
@@ -195,7 +195,7 @@ function New-Plan([hashtable]$top = @{}, [hashtable]$tgt = @{}, $slots = (New-Sl
     nodeSha256 = (& $h '6'); residentEntrySha256 = (& $h '8'); companionEntrySha256 = (& $h '9'); stateCompat = $compat; windowsLayout = 'clued.independent-ci.resident-layout/1'; nodeIdentitySha256 = (& $h 'f')
     nodeProfileSha256 = $profileSha; linux = [ordered]@{ manifestSha256 = (& $h 'e'); sourceCommit = $null } }
   foreach ($k in $tgt.Keys) { $t[$k] = $tgt[$k] }
-  $p = [ordered]@{ contract = $PlanContract; opId = $opId; node = 'company'; requestSha256 = (& $h 'c'); packageManifestSha256 = $pkg; packageDirectory = 'C:\pkg'; fromGeneration = 1; toGeneration = 2
+  $p = [ordered]@{ contract = $PlanContract; opId = $opId; node = 'company'; requestSha256 = (& $h 'c'); packageManifestSha256 = $pkg; packageDirectory = 'C:\pkg'; fromUpgradeOrdinal = 1; toUpgradeOrdinal = 2
     acceptanceDecisionRef = 'abcdef01-2345-4678-9abc-def012345678'; drainMaxMinutes = 120; grantResource = ('ci-resident:company/' + $pkg)
     current = [ordered]@{ packageManifestSha256 = (& $h '3'); residentManifestSha256 = $r1; ciSourceManifestSha256 = (& $h 'c'); policySha256 = $live.policy; installReceiptSha256 = (& $h '0'); stateCompat = $compat; linux = $null; fileSha256 = (& $h '0') }
     target = $t; dirs = @([ordered]@{ kind = 'resident'; sha256 = $r2; present = $false }, [ordered]@{ kind = 'source'; sha256 = $c2; present = $false }); slots = $slots
@@ -210,7 +210,7 @@ function Write-Plan($p, [string]$id = $opId) {
 }
 $planSha = Write-Plan (New-Plan)
 $plan = Read-UpgradePlan $Root $opId $planSha
-Yes ($plan.toGeneration -eq 2 -and (Find-PlanSlot $plan 'bin\ResidentServiceHost.cs').sha256 -ceq (& $h 'b') -and (Find-PlanSlot $plan 'config\broker.json').kind -ceq 'generated') 'plan-read-by-sha'
+Yes ($plan.toUpgradeOrdinal -eq 2 -and (Find-PlanSlot $plan 'bin\ResidentServiceHost.cs').sha256 -ceq (& $h 'b') -and (Find-PlanSlot $plan 'config\broker.json').kind -ceq 'generated') 'plan-read-by-sha'
 Yes (Test-Refused { Read-UpgradePlan $Root $opId (& $h '0') } 'UPGRADE_PLAN_SHA_MISMATCH') 'plan-other-sha-refused'
 Yes (Test-Refused { Find-PlanSlot $plan 'bin\Other.cs' } 'UPGRADE_PLAN_SLOT_MISSING:bin\Other.cs') 'plan-slot-missing'
 Yes (Test-Refused { Read-UpgradePlan $Root '99999999-2222-4333-8444-555555555555' $planSha } 'DIRECTORY_MISSING:99999999-2222-4333-8444-555555555555') 'plan-other-op-missing'
@@ -218,13 +218,13 @@ $slotEdit = { param([string]$target, [hashtable]$set) $s = New-Slots; foreach ($
 $extraSlot = New-Slots; $extraSlot += ,([ordered]@{ target = 'upgrader\config\upgrader.json'; kind = 'package'; from = 'x'; sha256 = (& $h 'b'); oldSha256 = (& $h '1') })
 $missingSlot = @((New-Slots) | Where-Object { $_.target -cne 'record\signers.json' })
 $cases = @(
-  @(@{ contract = 'clued.independent-ci.resident-upgrade-plan/2' }, @{}, $null, 'UPGRADE_PLAN_REFUSED:contract'),
+  @(@{ contract = 'clued.independent-ci.resident-upgrade-plan/3' }, @{}, $null, 'UPGRADE_PLAN_REFUSED:contract'),
   @(@{ opId = '99999999-2222-4333-8444-555555555555' }, @{}, $null, 'UPGRADE_PLAN_REFUSED:opId'),
   @(@{ node = 'Company' }, @{}, $null, 'UPGRADE_PLAN_REFUSED:node'),
   @(@{ packageManifestSha256 = 'x' }, @{}, $null, 'UPGRADE_PLAN_REFUSED:packageManifestSha256'),
-  @(@{ toGeneration = 3 }, @{}, $null, 'UPGRADE_PLAN_REFUSED:generations'),
-  @(@{ fromGeneration = 0; toGeneration = 1 }, @{}, $null, 'UPGRADE_PLAN_REFUSED:generations'),
-  @(@{ fromGeneration = '1' }, @{}, $null, 'UPGRADE_PLAN_REFUSED:generations'),
+  @(@{ toUpgradeOrdinal = 3 }, @{}, $null, 'UPGRADE_PLAN_REFUSED:upgradeOrdinals'),
+  @(@{ fromUpgradeOrdinal = 0; toUpgradeOrdinal = 1 }, @{}, $null, 'UPGRADE_PLAN_REFUSED:upgradeOrdinals'),
+  @(@{ fromUpgradeOrdinal = '1' }, @{}, $null, 'UPGRADE_PLAN_REFUSED:upgradeOrdinals'),
   @(@{ current = $null }, @{}, $null, 'UPGRADE_PLAN_REFUSED:current.residentManifestSha256'),
   @(@{}, @{ policySha256 = (& $h 'A') }, $null, 'UPGRADE_PLAN_REFUSED:target.policySha256'),
   @(@{}, @{ policySha256 = (& $h 'c') }, $null, 'UPGRADE_PLAN_REFUSED:target.policySha256'),
@@ -269,45 +269,45 @@ Yes (Test-Refused { Find-CompileInput $Root $staged $jobTarget } ('COMPILE_INPUT
 $null = Put ('upgrade\staged\' + $pkg + '\package-manifest.json') ($stagedManifest + ' ')
 Yes (Test-Refused { Read-StagedManifest $Root $plan } 'STAGED_PACKAGE_CHANGED') 'staged-manifest-changed-refused'
 $null = Put ('upgrade\staged\' + $pkg + '\package-manifest.json') $stagedManifest
-# The generation records: from (1) by its record; to (2) by the plan and compile.json, and by its record once written.
-$g1 = Get-PlanGeneration $plan 1
-Yes ($g1.resident.entrySha256 -ceq $live.entry -and $g1.broker.brokerConfigSha256 -ceq $live.broker -and $g1.companion.companionConfigSha256 -ceq $live.companion) 'generation-from-read'
-Yes (Test-Refused { Get-PlanGeneration $plan 2 } 'COMPILE_RECORD_MISSING') 'generation-to-needs-the-compile-record'
+# The upgrade ordinal records: from (1) by its record; to (2) by the plan and compile.json, and by its record once written.
+$g1 = Get-PlanUpgradeOrdinal $plan 1
+Yes ($g1.resident.entrySha256 -ceq $live.entry -and $g1.broker.brokerConfigSha256 -ceq $live.broker -and $g1.companion.companionConfigSha256 -ceq $live.companion) 'upgrade-ordinal-from-read'
+Yes (Test-Refused { Get-PlanUpgradeOrdinal $plan 2 } 'COMPILE_RECORD_MISSING') 'upgrade-ordinal-to-needs-the-compile-record'
 $compileRecord = { param([string]$op, [string]$broker) $null = Put ('upgrade\staged\' + $pkg + '\compiled\compile.json') (([ordered]@{ contract = $CompileContract; opId = $op; packageManifestSha256 = $pkg; brokerConfigSha256 = $broker; files = @() }) | ConvertTo-Json -Compress) }
 & $compileRecord '33333333-2222-4333-8444-555555555555' (& $h '9')
-Yes (Test-Refused { Get-PlanGeneration $plan 2 } 'COMPILE_RECORD_OTHER_OP') 'generation-to-other-op-compile-refused'
+Yes (Test-Refused { Get-PlanUpgradeOrdinal $plan 2 } 'COMPILE_RECORD_OTHER_OP') 'upgrade-ordinal-to-other-op-compile-refused'
 & $compileRecord $opId (& $h '9')
-$g2 = Get-PlanGeneration $plan 2
+$g2 = Get-PlanUpgradeOrdinal $plan 2
 Yes ($g2.resident.residentManifestSha256 -ceq $r2 -and $g2.resident.policySha256 -ceq (& $h '5') -and $g2.resident.entrySha256 -ceq (& $h '8') -and $g2.broker.brokerConfigSha256 -ceq (& $h '9') -and
-  $g2.companion.companionConfigSha256 -ceq (& $h 'a') -and $g2.record.residentBinPath -ceq (Get-ResidentBinPath $Root (& $h '5') (& $h '6') $r2 (& $h '8'))) 'generation-to-from-the-plan'
-Yes (Test-Refused { Get-PlanGeneration $plan 3 } 'UPGRADE_APPLY_GENERATION_REFUSED') 'generation-outside-the-plan-refused'
-Assert-GenerationInPlace $Root $g1; Assert-GenerationInPlace $Root $g1 -Companion
-Yes $true 'generation-from-in-place'
-Yes (Test-Refused { Assert-GenerationInPlace $Root $g2 } 'GENERATION_FILES_NOT_IN_PLACE:runtime\node.exe') 'generation-to-not-in-place-refused'
+  $g2.companion.companionConfigSha256 -ceq (& $h 'a') -and $g2.record.residentBinPath -ceq (Get-ResidentBinPath $Root (& $h '5') (& $h '6') $r2 (& $h '8'))) 'upgrade-ordinal-to-from-the-plan'
+Yes (Test-Refused { Get-PlanUpgradeOrdinal $plan 3 } 'UPGRADE_APPLY_UPGRADE_ORDINAL_REFUSED') 'upgrade-ordinal-outside-the-plan-refused'
+Assert-UpgradeOrdinalInPlace $Root $g1; Assert-UpgradeOrdinalInPlace $Root $g1 -Companion
+Yes $true 'upgrade-ordinal-from-in-place'
+Yes (Test-Refused { Assert-UpgradeOrdinalInPlace $Root $g2 } 'UPGRADE_ORDINAL_FILES_NOT_IN_PLACE:runtime\node.exe') 'upgrade-ordinal-to-not-in-place-refused'
 $null = Put 'config\broker.json' '{"b":2}'
-Yes (Test-Refused { Assert-GenerationInPlace $Root $g1 } 'GENERATION_FILES_NOT_IN_PLACE:config\broker.json') 'generation-changed-file-refused'
+Yes (Test-Refused { Assert-UpgradeOrdinalInPlace $Root $g1 } 'UPGRADE_ORDINAL_FILES_NOT_IN_PLACE:config\broker.json') 'upgrade-ordinal-changed-file-refused'
 $null = Put 'config\broker.json' '{"b":1}'
 Write-GenRecord 2 $pkg (& $h '5') (& $h '6') $r2 (& $h '8') (& $h '9') (& $h 'a')
-Yes ((Get-PlanGeneration $plan 2).record.brokerBinPath -ceq $g2.record.brokerBinPath) 'generation-to-record-agrees'
+Yes ((Get-PlanUpgradeOrdinal $plan 2).record.brokerBinPath -ceq $g2.record.brokerBinPath) 'upgrade-ordinal-to-record-agrees'
 Write-GenRecord 2 $pkg (& $h '5') (& $h '6') $r2 (& $h '8') (& $h 'b') (& $h 'a')
-Yes (Test-Refused { Get-PlanGeneration $plan 2 } 'GENERATION_RECORD_NOT_THE_PLAN') 'generation-to-record-disagrees-refused'
+Yes (Test-Refused { Get-PlanUpgradeOrdinal $plan 2 } 'UPGRADE_ORDINAL_RECORD_NOT_THE_PLAN') 'upgrade-ordinal-to-record-disagrees-refused'
 Write-GenRecord 2 (& $h 'f') (& $h '5') (& $h '6') $r2 (& $h '8') (& $h '9') (& $h 'a')
-Yes (Test-Refused { Get-PlanGeneration $plan 2 } 'GENERATION_RECORD_NOT_THE_PLAN') 'generation-to-record-other-package-refused'
-foreach ($o in @(@{ generation = 7 }, @{ residentBinPath = ($rb) }, @{ brokerBinPath = (Get-BrokerBinPath $Root (& $h '9') (& $h '0')) }, @{ companionTaskArguments = (Get-CompanionLaunchArguments $Root $r1 (& $h 'a')) }, @{ filesSha256 = 'x' })) {
+Yes (Test-Refused { Get-PlanUpgradeOrdinal $plan 2 } 'UPGRADE_ORDINAL_RECORD_NOT_THE_PLAN') 'upgrade-ordinal-to-record-other-package-refused'
+foreach ($o in @(@{ upgradeOrdinal = 7 }, @{ residentBinPath = ($rb) }, @{ brokerBinPath = (Get-BrokerBinPath $Root (& $h '9') (& $h '0')) }, @{ companionTaskArguments = (Get-CompanionLaunchArguments $Root $r1 (& $h 'a')) }, @{ filesSha256 = 'x' })) {
   Write-GenRecord 2 $pkg (& $h '5') (& $h '6') $r2 (& $h '8') (& $h '9') (& $h 'a') $o
-  Yes (Test-Refused { Get-PlanGeneration $plan 2 } ('GENERATION_RECORD_REFUSED:' + @($o.Keys)[0])) ('generation-record-refused:' + @($o.Keys)[0])
+  Yes (Test-Refused { Get-PlanUpgradeOrdinal $plan 2 } ('UPGRADE_ORDINAL_RECORD_REFUSED:' + @($o.Keys)[0])) ('upgrade-ordinal-record-refused:' + @($o.Keys)[0])
 }
 $otherCurrent = New-Plan @{ current = [ordered]@{ residentManifestSha256 = $r2; ciSourceManifestSha256 = (& $h 'c'); policySha256 = $live.policy } }
 $s = Write-Plan $otherCurrent
-Yes (Test-Refused { Get-PlanGeneration (Read-UpgradePlan $Root $opId $s) 1 } 'GENERATION_RECORD_NOT_THE_PLAN') 'generation-from-not-the-plans-current-refused'
+Yes (Test-Refused { Get-PlanUpgradeOrdinal (Read-UpgradePlan $Root $opId $s) 1 } 'UPGRADE_ORDINAL_RECORD_NOT_THE_PLAN') 'upgrade-ordinal-from-not-the-plans-current-refused'
 $planSha = Write-Plan (New-Plan)
-$null = Put 'upgrade\current.json' (([ordered]@{ contract = 'clued.independent-ci.resident-generation/1'; generation = 1; residentManifestSha256 = $r1; installReceiptSha256 = (& $h '0') }) | ConvertTo-Json -Compress)
-Yes ((Read-CurrentRecord $Root).generation -eq 1) 'current-record-read'
-$null = Put 'upgrade\current.json' (([ordered]@{ contract = 'x'; generation = 1; residentManifestSha256 = $r1; installReceiptSha256 = (& $h '0') }) | ConvertTo-Json -Compress)
+$null = Put 'upgrade\current.json' (([ordered]@{ contract = 'clued.independent-ci.resident-upgrade-ordinal/1'; upgradeOrdinal = 1; residentManifestSha256 = $r1; installReceiptSha256 = (& $h '0') }) | ConvertTo-Json -Compress)
+Yes ((Read-CurrentRecord $Root).upgradeOrdinal -eq 1) 'current-record-read'
+$null = Put 'upgrade\current.json' (([ordered]@{ contract = 'x'; upgradeOrdinal = 1; residentManifestSha256 = $r1; installReceiptSha256 = (& $h '0') }) | ConvertTo-Json -Compress)
 Yes (Test-Refused { Read-CurrentRecord $Root } 'CURRENT_RECORD_REFUSED') 'current-record-refused'
-# 4c. PR-1 review M2: a tree moved in from upgrade\staged keeps the ACEs it inherited there; SwitchScm gives generation N's resident\<sha>
-#     and source\<sha> their live parent's inheritance back (Repair-GenerationContentAcl) and verify checks it (Test-ContentAcl, shared).
-. (Use 'upgrade-apply.ps1' @('Get-InheritableAceKeys', 'Test-ItemAcl', 'Test-ContentAcl', 'Reset-InheritedAcl', 'Repair-ContentAcl', 'Repair-GenerationContentAcl'))
+# 4c. PR-1 review M2: a tree moved in from upgrade\staged keeps the ACEs it inherited there; SwitchScm gives upgrade ordinal N's resident\<sha>
+#     and source\<sha> their live parent's inheritance back (Repair-UpgradeOrdinalContentAcl) and verify checks it (Test-ContentAcl, shared).
+. (Use 'upgrade-apply.ps1' @('Get-InheritableAceKeys', 'Test-ItemAcl', 'Test-ContentAcl', 'Reset-InheritedAcl', 'Repair-ContentAcl', 'Repair-UpgradeOrdinalContentAcl'))
 foreach ($name in @('Get-InheritableAceKeys', 'Test-ItemAcl', 'Test-ContentAcl')) { Yes ($functions['upgrade-apply.ps1:' + $name] -ceq $functions['verify-resident.ps1:' + $name]) ('content-acl-shared-with-verify:' + $name) }
 $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $ctrl = 'S-1-5-21-1-2-3-1015'; $stagedReader = 'S-1-5-21-1-2-3-1001'
@@ -340,33 +340,33 @@ $lt = Join-Path $Scratch 'm2-link-target'; [void][IO.Directory]::CreateDirectory
 Yes (Test-Refused { Repair-ContentAcl $placed } 'LINK_REFUSED:content') 'repair-refuses-a-link'
 Yes ((Test-ContentAcl $placed) -ceq 'link:link') 'verify-refuses-a-link'
 [IO.Directory]::Delete((Join-Path $placed 'link'))
-# SwitchScm's own call: generation N's two trees (the to generation: the plan's target; the from generation: the plan's current).
+# SwitchScm's own call: upgrade ordinal N's two trees (the to upgrade ordinal: the plan's target; the from upgrade ordinal: the plan's current).
 $Root = Join-Path $Scratch 'root'
 [void][IO.Directory]::CreateDirectory((Join-Path $Root ('source\' + $c2))); [void][IO.Directory]::CreateDirectory((Join-Path $Root ('source\' + (& $h 'c'))))
-$rg2 = Repair-GenerationContentAcl $Root $plan $g2
-Yes ($null -ne $rg2 -and (Test-ContentAcl (Join-Path $Root ('resident\' + $r2))) -ceq 'ok' -and (Test-ContentAcl (Join-Path $Root ('source\' + $c2))) -ceq 'ok') 'repair-generation-to'
-$rg1 = Repair-GenerationContentAcl $Root $plan $g1
-Yes ($rg1.repaired -eq 0) 'repair-generation-from-already-right'
+$rg2 = Repair-UpgradeOrdinalContentAcl $Root $plan $g2
+Yes ($null -ne $rg2 -and (Test-ContentAcl (Join-Path $Root ('resident\' + $r2))) -ceq 'ok' -and (Test-ContentAcl (Join-Path $Root ('source\' + $c2))) -ceq 'ok') 'repair-upgrade-ordinal-to'
+$rg1 = Repair-UpgradeOrdinalContentAcl $Root $plan $g1
+Yes ($rg1.repaired -eq 0) 'repair-upgrade-ordinal-from-already-right'
 $sw = $functions['upgrade-apply.ps1:Invoke-SwitchScm']
-Yes ($sw.IndexOf('Repair-GenerationContentAcl $Root $plan $gen') -gt 0 -and $sw.IndexOf('Repair-GenerationContentAcl $Root $plan $gen') -lt $sw.IndexOf("Invoke-Sc (`$pair[3]")) 'switch-repairs-before-the-binary-paths'
+Yes ($sw.IndexOf('Repair-UpgradeOrdinalContentAcl $Root $plan $gen') -gt 0 -and $sw.IndexOf('Repair-UpgradeOrdinalContentAcl $Root $plan $gen') -lt $sw.IndexOf("Invoke-Sc (`$pair[3]")) 'switch-repairs-before-the-binary-paths'
 Yes ($functions['upgrade-apply.ps1:Invoke-Recover'].Contains("'repair-content-acl'")) 'recover-repairs-the-content-acl'
 Yes ($verify.Contains("Record 'content-addressed-acl'") -and $verify.Contains("Test-ContentAcl (Join-Path `$Root ('source\' + `$ciSourceSha))")) 'verify-checks-the-content-acl'
 # PR-1 review m8: an earlier op's compile output of the same package is set aside, never a refusal of the new op.
 $cf = $functions['upgrade-apply.ps1:Invoke-Compile']
 Yes ($cf.Contains('$asideOther = ($null -ne $earlier) -and ((Get-Field $earlier ''opId'') -cne $plan.opId)') -and $cf.Contains("-and -not `$asideOther)") -and $cf.IndexOf('[IO.Directory]::Move($out, $out + $why') -gt 0) 'compile-sets-aside-an-earlier-op'
-# NIT: the verify script that runs as SYSTEM is the one generation N's resident manifest pins.
+# NIT: the verify script that runs as SYSTEM is the one upgrade ordinal N's resident manifest pins.
 $vf = $functions['upgrade-apply.ps1:Invoke-Verify']
-Yes ($vf.IndexOf("'VERIFY_SCRIPT_NOT_THE_GENERATION'") -gt 0 -and $vf.IndexOf("'VERIFY_SCRIPT_NOT_THE_GENERATION'") -lt $vf.IndexOf('& $PowerShellExe') -and $vf.Contains("'RESIDENT_MANIFEST_NOT_THE_GENERATION'")) 'verify-script-hash-checked-before-it-runs'
+Yes ($vf.IndexOf("'VERIFY_SCRIPT_NOT_THE_UPGRADE_ORDINAL'") -gt 0 -and $vf.IndexOf("'VERIFY_SCRIPT_NOT_THE_UPGRADE_ORDINAL'") -lt $vf.IndexOf('& $PowerShellExe') -and $vf.Contains("'RESIDENT_MANIFEST_NOT_THE_UPGRADE_ORDINAL'")) 'verify-script-hash-checked-before-it-runs'
 $Root = $ProdRoot
 
-# 5. install-resident.ps1: plan /8, receipt /6, the dry run, the plan hash and the new steps.
+# 5. install-resident.ps1: plan /9, receipt /7, the dry run, the plan hash and the new steps.
 Yes ($install -notmatch '(?i)supabase') 'install-never-names-supabase'
-Yes ($install.Contains("contract = 'clued.independent-ci.resident-install-plan/8'") -and $install.Contains("contract = 'clued.independent-ci.resident-install-receipt/6'")) 'install-plan-8-receipt-6'
+Yes ($install.Contains("contract = 'clued.independent-ci.resident-install-plan/9'") -and $install.Contains("contract = 'clued.independent-ci.resident-install-receipt/7'")) 'install-plan-9-receipt-7'
 Yes (([regex]::Matches($install, [regex]::Escape('$planSha = Sha256Text ($plan | ConvertTo-Json -Depth 8)'))).Count -eq 1 -and $install.Contains("if (`$ExpectedPlanSha256 -cne `$planSha) { throw 'PLAN_CHANGED_SINCE_REVIEW' }")) 'install-plan-hash-unchanged'
 $at = { param([string]$needle) $k = $install.IndexOf($needle); Yes ($k -gt 0) ('install-has:' + $needle); $k }
 Yes ((& $at 'if (-not $Apply) {') -lt (& $at "Step 'directories'")) 'install-dry-run-before-any-write'
 $order = @("Step 'directories'", "Step 'package-copy'", "Step 'service-hosts'", "Step 'services'", "Step 'companion-task'", "Step 'upgrader-files'", "Step 'upgrader-host'", "Step 'upgrader-service'", "Step 'node-secrets'", "Step 'runner-slots'", "Step 'runner-unchanged'",
-  "Write-New `$out", "`$genDir = Join-Path `$Root 'generations\g1'", "Write-New (Join-Path `$Root 'upgrade\current.json')", "'UPGRADER_SERVICE_START_FAILED'")
+  "Write-New `$out", "`$ordinalDir = Join-Path `$Root 'upgrade-ordinals\o1'", "Write-New (Join-Path `$Root 'upgrade\current.json')", "'UPGRADER_SERVICE_START_FAILED'")
 for ($k = 1; $k -lt $order.Count; $k++) { Yes ((& $at $order[$k - 1]) -lt (& $at $order[$k])) ('install-order:' + $order[$k]) }
 Yes ($install.Contains("'FRESH_INSTALL_REQUIRED_UPGRADE_THROUGH_CLUEDCIUPGRADER_REQUEST_UPGRADE'") -and -not $install.Contains('FRESH_INSTALL_REQUIRED_USE_UPGRADE_PATH')) 'install-refusal-points-at-the-upgrader'
 Yes ($install.Contains("@('create', `$UpgraderName, 'binPath=', `$u.binaryPath.Replace('`"', '\`"'), 'start=', 'delayed-auto', 'type=', 'own')") -and $install.Contains("Assert-ServiceBinary `$UpgraderName `$u.binaryPath")) 'install-upgrader-service-created-and-read-back'
@@ -379,10 +379,10 @@ Yes ($install.Contains("[string]`$UpgradeTokenFile") -and $functions['install-re
 Yes ($install.Contains('Write-NewSecret $ut.target $script:SecretBytes[''upgradeToken''] $ut.sddl')) 'install-upgrade-token-placed-create-only-with-its-sddl'
 $ha = & $h 'a'
 foreach ($t in @("upgrader\$ha\upgrader\src\upgrader-main.mjs", "upgrader\$ha\src\canonical.mjs", "upgrader\$ha\windows\upgrade-apply.ps1", 'upgrader\config\upgrader.json', 'upgrader\runtime\node.exe', 'upgrader\bin\UpgraderServiceHost.cs', "resident\$ha\src\x.mjs", 'bin\SwapBroker.cs')) { Yes ($t -cmatch $TargetShape) ('target-accepted:' + $t) }
-foreach ($t in @('upgrader\other\x', 'upgrader\config\sub\x', 'upgrader\state\x', "upgrader\$ha", 'upgrade\current.json', 'generations\g1\generation.json', 'secrets\resident-upgrade.token', 'state\PAUSED.json')) { Yes ($t -cnotmatch $TargetShape) ('target-refused:' + $t) }
+foreach ($t in @('upgrader\other\x', 'upgrader\config\sub\x', 'upgrader\state\x', "upgrader\$ha", 'upgrade\current.json', 'upgrade-ordinals\o1\ordinal.json', 'secrets\resident-upgrade.token', 'state\PAUSED.json')) { Yes ($t -cnotmatch $TargetShape) ('target-refused:' + $t) }
 
 # 5b. The upgrader section and package /4 of a scratch package (install's own functions).
-. (Use 'install-resident.ps1' @('Get-JsonField', 'Get-UpgraderPlan', 'Get-UpgradeTokenPlan', 'Assert-Package4', 'Read-PackageRecordFile', 'Get-UpgraderBinPath', 'Get-AclPlan', 'Get-GenerationFilesSha256', 'Invoke-UpgraderHostCompile'))
+. (Use 'install-resident.ps1' @('Get-JsonField', 'Get-UpgraderPlan', 'Get-UpgradeTokenPlan', 'Assert-Package4', 'Read-PackageRecordFile', 'Get-UpgraderBinPath', 'Get-AclPlan', 'Get-UpgradeOrdinalFilesSha256', 'Invoke-UpgraderHostCompile'))
 $Root = $ProdRoot; $OwnerSid = $node.ownerSid; $ControllerSid = $node.controllerSid; $Node = $node; $NodeProfileSha256 = $profileSha
 $UpgradeTokenTarget = Join-Path $Scratch 'secrets\resident-upgrade.token'; $UpgradeTokenFile = $null; $elevated = $false; $Identity = [ordered]@{ ciTokenPinSha256 = (& $h '0') }
 $m = & $h '7'
@@ -397,7 +397,7 @@ function Write-ScratchPackage([string]$name, [hashtable]$contents, [hashtable]$e
   [Text.Encoding]::UTF8.GetString($script:pkgBytes) | ConvertFrom-Json
 }
 $decision = 'abcdef01-2345-4678-9abc-def012345678'
-$cfg = [ordered]@{ contract = 'clued.independent-ci.resident-upgrader-config/1'; node = 'company'; nodeProfileSha256 = $profileSha; ownerSid = $node.ownerSid; root = $ProdRoot; tokenFile = $UpgradeTokenTarget; keepGenerations = 3 }
+$cfg = [ordered]@{ contract = 'clued.independent-ci.resident-upgrader-config/1'; node = 'company'; nodeProfileSha256 = $profileSha; ownerSid = $node.ownerSid; root = $ProdRoot; tokenFile = $UpgradeTokenTarget; keepUpgradeOrdinals = 3 }
 function Get-UpgraderContents([hashtable]$cfgOverride = @{}, [hashtable]$more = @{}) {
   $c = [ordered]@{}; foreach ($k in $cfg.Keys) { $c[$k] = $cfg[$k] }; foreach ($k in $cfgOverride.Keys) { $c[$k] = $cfgOverride[$k] }
   $out = @{ ('upgrader\' + $m + '\upgrader\src\upgrader-main.mjs') = 'main'; ('upgrader\' + $m + '\src\canonical.mjs') = 'canonical'; ('upgrader\' + $m + '\windows\upgrade-apply.ps1') = 'apply'; 'upgrader\config\upgrader.json' = ($c | ConvertTo-Json -Compress)
@@ -443,7 +443,7 @@ $fileWrite = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x400
 $admins = @('S-1-5-18', 'S-1-5-32-544')
 function Aces([string]$sddl) { @((New-Object Security.AccessControl.RawSecurityDescriptor($sddl)).DiscretionaryAcl) }
 function Others([string]$sddl) { @(Aces $sddl | Where-Object { $admins -cnotcontains $_.SecurityIdentifier.Value }) }
-$new = @('upgrader', 'secrets', 'upgrade', 'upgrade\inbox', 'upgrade\mailbox', 'upgrade\mailbox\requests', 'upgrade\mailbox\responses', 'generations', 'archive')
+$new = @('upgrader', 'secrets', 'upgrade', 'upgrade\inbox', 'upgrade\mailbox', 'upgrade\mailbox\requests', 'upgrade\mailbox\responses', 'upgrade-ordinals', 'archive')
 $keys = @($acl.Keys)
 foreach ($k in $new) {
   Yes ($keys -ccontains $k) ('acl-planned:' + $k)
@@ -465,7 +465,7 @@ Yes ($acl['upgrade\inbox'] -ceq $acl['inbox'].Replace("(A;OICI;0x1301bf;;;$res)"
 foreach ($k in @('upgrade\mailbox', 'upgrade\mailbox\requests')) { Yes (@(Others $acl[$k] | Where-Object { ($_.AccessMask -band $fileWrite) -ne 0 }).Count -eq 0) ('acl-no-write-but-system:' + $k) }
 $o = @(Others $acl['upgrade\mailbox\responses'])
 Yes (@($o | Where-Object { $_.SecurityIdentifier.Value -ceq $OwnerSid -and $_.AccessMask -eq 0x1301bf }).Count -eq 1 -and @($o | Where-Object { $_.SecurityIdentifier.Value -ceq $res -and ($_.AccessMask -band $fileWrite) -eq 0 }).Count -eq 1 -and $o.Count -eq 2) 'acl-upgrade-responses:owner-writes-resident-reads'
-Yes ($acl['generations'] -ceq $acl['config']) 'acl-generations-as-config'
+Yes ($acl['upgrade-ordinals'] -ceq $acl['config']) 'acl-upgrade-ordinals-as-config'
 $o = @(Others $acl['archive'])
 Yes ($o.Count -eq 1 -and $o[0].SecurityIdentifier.Value -ceq $OwnerSid -and $o[0].AccessMask -eq 0x1200a9) 'acl-archive-owner-read-only'
 Yes (@(Others $acl['upgrader'] | Where-Object { $_.SecurityIdentifier.Value -ceq $ControllerSid }).Count -eq 0 -and @(Others $acl['secrets']).Count -eq 0) 'acl-no-controller-on-the-channel'
@@ -486,16 +486,16 @@ foreach ($k in $new) {
   [IO.Directory]::SetAccessControl($dir, $mine)
 }
 
-# 5d. The generation files hash (generation.json filesSha256): the upgrader's digest of { slot: sha256 } over its package and generated slots
+# 5d. The upgrade ordinal files hash (ordinal.json filesSha256): the upgrader's digest of { slot: sha256 } over its package and generated slots
 #     (upgrader/src/machine.mjs digest(newShas)); install writes it for g1, verify recomputes it. Held to node's own over the same files.
 $groot = Join-Path $Scratch 'gen-root'
 foreach ($s in @($PackageSlots + $GeneratedSlots + @($ReceiptSlot, 'install\backfill-manifest.json', 'state\x.json'))) { $f = Join-Path $groot $s; [void][IO.Directory]::CreateDirectory((Split-Path -Parent $f)); [IO.File]::WriteAllText($f, ('content of ' + $s)) }
-$gsha = Get-GenerationFilesSha256 $groot
+$gsha = Get-UpgradeOrdinalFilesSha256 $groot
 [string[]]$sorted = @($PackageSlots + $GeneratedSlots); [Array]::Sort($sorted, [StringComparer]::Ordinal)
 $expect = Sha256Text ('{' + ((@($sorted | ForEach-Object { '"' + $_.Replace('\', '\\') + '":"' + (Sha256File (Join-Path $groot $_)) + '"' })) -join ',') + '}')
-Yes ($gsha -ceq $expect) 'generation-files-canonical'
+Yes ($gsha -ceq $expect) 'upgrade-ordinal-files-canonical'
 [IO.File]::WriteAllText((Join-Path $groot 'install\install-receipt.json'), 'other receipt'); [IO.File]::WriteAllText((Join-Path $groot 'state\x.json'), 'other')
-Yes ((Get-GenerationFilesSha256 $groot) -ceq $gsha) 'generation-files-receipt-and-state-not-part'
+Yes ((Get-UpgradeOrdinalFilesSha256 $groot) -ceq $gsha) 'upgrade-ordinal-files-receipt-and-state-not-part'
 $nodeCheck = 'skipped-no-node'
 $nodeCmd = (Get-Command $NodeExe -ErrorAction SilentlyContinue)
 if ($nodeCmd) {
@@ -511,7 +511,7 @@ for (const s of [...PACKAGE_SLOTS, ...GENERATED_SLOTS]) shas[s] = sha256(fs.read
 process.stdout.write(JSON.stringify({ digest: digest(shas), slots: [...PACKAGE_SLOTS, ...GENERATED_SLOTS, RECEIPT_SLOT] }));
 "@)
   $fromNode = (& $nodeCmd.Source $js $groot | Out-String).Trim() | ConvertFrom-Json
-  Yes ($LASTEXITCODE -eq 0 -and $fromNode.digest -ceq $gsha) ('generation-files-same-as-the-upgrader:' + $fromNode.digest)
+  Yes ($LASTEXITCODE -eq 0 -and $fromNode.digest -ceq $gsha) ('upgrade-ordinal-files-same-as-the-upgrader:' + $fromNode.digest)
   Yes ((@($fromNode.slots) -join '|') -ceq (@($PackageSlots + $GeneratedSlots + @($ReceiptSlot)) -join '|')) 'apply-slots-are-the-upgraders'
   $nodeCheck = 'checked'
 }
@@ -523,15 +523,15 @@ $vf = Get-VerifyInputFailure 'owner-free-text' 'private-path-or-token-value'
 Yes ($vf.check -ceq 'verify-inputs' -and $vf.detail -ceq 'VERIFY_INPUT_UNREADABLE') 'verify-input-failure-never-exports-raw-exception'
 $vf = Get-VerifyInputFailure 'record-acceptance' "INSTALL_RECEIPT_CHANGED`n"
 Yes ($vf.check -ceq 'record-acceptance' -and $vf.detail -ceq 'VERIFY_INPUT_UNREADABLE') 'verify-input-failure-refuses-trailing-newline'
-Yes ($verify.Contains("'clued.independent-ci.resident-install-receipt/5', 'clued.independent-ci.resident-install-receipt/6'") -and $verify.Contains('$ReceiptContracts -cnotcontains $receipt.contract')) 'verify-accepts-5-and-6'
-foreach ($name in @("Record 'paused-as-expected'", "Record 'not-paused'", "Record 'upgrader-service'", "Record 'upgrader-pin'", "Record 'generation-current'", "Record 'two-sides-consistent'", '[string]$LinuxVersionFactsFile', "[ValidatePattern('^[0-9a-f]{64}$')][string]`$ExpectPausedSha256")) { Yes ($verify.Contains($name)) ('verify-has:' + $name) }
-Yes ($verify.IndexOf("if (`$receipt.contract -ceq 'clued.independent-ci.resident-install-receipt/6') {") -lt $verify.IndexOf("Record 'upgrader-service'")) 'verify-upgrade-checks-only-for-6'
+Yes ($verify.Contains("'clued.independent-ci.resident-install-receipt/5', 'clued.independent-ci.resident-install-receipt/7'") -and $verify.Contains('$ReceiptContracts -cnotcontains $receipt.contract')) 'verify-accepts-5-and-7'
+foreach ($name in @("Record 'paused-as-expected'", "Record 'not-paused'", "Record 'upgrader-service'", "Record 'upgrader-pin'", "Record 'upgrade-ordinal-current'", "Record 'two-sides-consistent'", '[string]$LinuxVersionFactsFile', "[ValidatePattern('^[0-9a-f]{64}$')][string]`$ExpectPausedSha256")) { Yes ($verify.Contains($name)) ('verify-has:' + $name) }
+Yes ($verify.IndexOf("if (`$receipt.contract -ceq 'clued.independent-ci.resident-install-receipt/7') {") -lt $verify.IndexOf("Record 'upgrader-service'")) 'verify-upgrade-checks-only-for-7'
 . (Use 'verify-resident.ps1' @('Test-VersionFacts', 'Test-AdminOnlySddl'))
 $now = [DateTimeOffset]::Parse('2026-10-29T12:00:00Z')
-$cur = [pscustomobject]@{ generation = 1; ciSourceManifestSha256 = (& $h 'c'); linux = [pscustomobject]@{ generation = 1; manifestSha256 = (& $h 'e'); ciSourceManifestSha256 = (& $h 'c') } }
-function New-Facts([hashtable]$o = @{}) { $f = [ordered]@{ contract = 'clued.independent-ci.linux-version-facts/1'; generation = 1; ciSourceManifestSha256 = (& $h 'c'); sourceCommit = $null; manifestSha256 = (& $h 'e'); roles = @{}; pinsOk = $true; staged = $null; upgradeToolSha256 = (& $h 'f'); observedAt = '2026-10-29T11:55:00.000Z' }; foreach ($k in $o.Keys) { $f[$k] = $o[$k] }; ($f | ConvertTo-Json -Compress) | ConvertFrom-Json }
+$cur = [pscustomobject]@{ upgradeOrdinal = 1; ciSourceManifestSha256 = (& $h 'c'); linux = [pscustomobject]@{ upgradeOrdinal = 1; manifestSha256 = (& $h 'e'); ciSourceManifestSha256 = (& $h 'c') } }
+function New-Facts([hashtable]$o = @{}) { $f = [ordered]@{ contract = 'clued.independent-ci.linux-version-facts/2'; upgradeOrdinal = 1; ciSourceManifestSha256 = (& $h 'c'); sourceCommit = $null; manifestSha256 = (& $h 'e'); roles = @{}; pinsOk = $true; staged = $null; upgradeToolSha256 = (& $h 'f'); observedAt = '2026-10-29T11:55:00.000Z' }; foreach ($k in $o.Keys) { $f[$k] = $o[$k] }; ($f | ConvertTo-Json -Compress) | ConvertFrom-Json }
 Yes ((Test-VersionFacts $cur (New-Facts) $now $true) -ceq 'ok') 'facts-consistent'
-foreach ($c in @(@(@{ generation = 2 }, 'GENERATION'), @(@{ generation = $null }, 'GENERATION'), @(@{ ciSourceManifestSha256 = (& $h 'd') }, 'CI_SOURCE'), @(@{ manifestSha256 = (& $h 'd') }, 'LINUX_MANIFEST'), @(@{ pinsOk = $false }, 'PINS'),
+foreach ($c in @(@(@{ upgradeOrdinal = 2 }, 'UPGRADE_ORDINAL'), @(@{ upgradeOrdinal = $null }, 'UPGRADE_ORDINAL'), @(@{ ciSourceManifestSha256 = (& $h 'd') }, 'CI_SOURCE'), @(@{ manifestSha256 = (& $h 'd') }, 'LINUX_MANIFEST'), @(@{ pinsOk = $false }, 'PINS'),
     @(@{ pinsOk = 'true' }, 'PINS'), @(@{ contract = 'x' }, 'FACTS_CONTRACT'), @(@{ observedAt = '2026-10-29T11:44:59.000Z' }, 'FACTS_STALE'), @(@{ observedAt = '2026-10-29T12:06:00.000Z' }, 'FACTS_STALE'), @(@{ observedAt = 'yesterday' }, 'FACTS_STALE'))) {
   Yes ((Test-VersionFacts $cur (New-Facts $c[0]) $now $true) -ceq $c[1]) ('facts-refused:' + $c[1] + ':' + @($c[0].Keys)[0])
 }
@@ -587,4 +587,4 @@ $bc = Get-BrokerConfigJson (& $h 'a') (& $h 'b') (ConvertTo-NodeProfileCanonical
 $bcv = $bc | ConvertFrom-Json
 Yes ($bcv.contract -ceq 'clued.independent-ci.swap-broker-config/3' -and $bcv.helper.name -ceq 'controller-formal-generic-v2.exe' -and $bcv.originalBinary -ceq '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"' -and $bcv.node.nodeName -ceq 'company' -and $bcv.acceptanceSha256 -ceq (& $h 'c')) 'broker-config-json'
 
-[ordered]@{ status = 'UPGRADE_WINDOWS_OFFLINE_PASS'; assertions = $n; csharpAssertions = $csharp; generationFilesNode = $nodeCheck; hostRead = $false; hostWrite = $false } | ConvertTo-Json -Compress
+[ordered]@{ status = 'UPGRADE_WINDOWS_OFFLINE_PASS'; assertions = $n; csharpAssertions = $csharp; upgradeOrdinalFilesNode = $nodeCheck; hostRead = $false; hostWrite = $false } | ConvertTo-Json -Compress

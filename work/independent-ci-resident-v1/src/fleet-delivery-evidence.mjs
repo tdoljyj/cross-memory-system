@@ -69,15 +69,15 @@ export async function readFleetDeliveryEvidence({ root, status, now }) {
     if (!identity) return null;
     const { receipt, current } = identity;
     const versions = status?.versions;
-    if (broker.installReceiptSha256 !== current.installReceiptSha256 || broker.installGeneration !== current.generation ||
-        broker.windowsSourceSha256 !== current.ciSourceManifestSha256 || versions?.localInstallGeneration !== current.generation ||
+    if (broker.installReceiptSha256 !== current.installReceiptSha256 || broker.upgradeOrdinal !== current.upgradeOrdinal ||
+        broker.windowsSourceSha256 !== current.ciSourceManifestSha256 || versions?.upgradeOrdinal !== current.upgradeOrdinal ||
         versions?.windows?.ciSourceManifestSha256 !== current.ciSourceManifestSha256) return null;
 
     const linuxBytes = await read('upgrade/mailbox/responses/version-facts.json');
     const linux = JSON.parse(linuxBytes);
-    if (linux.contract !== 'clued.independent-ci.linux-version-facts/1' || !freshDeliveryTime(linux.observedAt, now) ||
+    if (linux.contract !== 'clued.independent-ci.linux-version-facts/2' || !freshDeliveryTime(linux.observedAt, now) ||
         Date.parse(linux.observedAt) !== Date.parse(versions.linux?.observedAt) || linux.ciSourceManifestSha256 !== versions.linux?.ciSourceManifestSha256 ||
-        linux.generation !== versions.linux?.localInstallGeneration) return null;
+        linux.upgradeOrdinal !== versions.linux?.upgradeOrdinal) return null;
     const packageView = versions.installedPackage;
     const packageVersion = packageView?.status === 'verified' && packageView.ciSourceManifestSha256 === broker.windowsSourceSha256
       ? packageView.version : null;
@@ -90,7 +90,7 @@ export async function readFleetDeliveryEvidence({ root, status, now }) {
       }
     } catch { /* Optional upgrade evidence remains unknown. */ }
 
-    const evidence = fleetEvidencePayload({ ...broker, brokerObservedAt: broker.observedAt, schemaVersion: 2, packageVersion,
+    const evidence = fleetEvidencePayload({ ...broker, installGeneration: broker.upgradeOrdinal, brokerObservedAt: broker.observedAt, schemaVersion: 2, packageVersion,
       brokerEvidenceSha256: sha256(canonicalJson(broker)), linuxFactsSha256: sha256(linuxBytes),
       linuxSourceSha256: linux.ciSourceManifestSha256, linuxObservedAt: linux.observedAt,
       linuxConsistent: versions.consistent,

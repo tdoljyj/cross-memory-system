@@ -84,12 +84,12 @@ async function assemble(root, run, deadline) {
     const answer = await main(args, { root, now, deadline, wslConfigPath: null });
     const { status, code } = answer;
     if (status !== PREPARED) return { status, code };
-    const { workDir, packageDir, packageManifestSha256, fromGeneration } = answer;
+    const { workDir, packageDir, packageManifestSha256, fromUpgradeOrdinal } = answer;
     check(typeof workDir === 'string' && path.dirname(workDir) === run && /^run-[a-zA-Z0-9]{6}$/.test(path.basename(workDir))
       && packageDir === path.join(workDir, 'package') && HEX64.test(packageManifestSha256 ?? '')
-      && Number.isSafeInteger(fromGeneration) && fromGeneration > 0, 'FLEET_PREPARED_PACKAGE_REFUSED');
+      && Number.isSafeInteger(fromUpgradeOrdinal) && fromUpgradeOrdinal > 0, 'FLEET_PREPARED_PACKAGE_REFUSED');
     for (const name of ['x', 'inputs']) await fs.rm(path.join(workDir, name), { recursive: true, force: true });
-    return { status, packageDir, packageManifestSha256, fromGeneration };
+    return { status, packageDir, packageManifestSha256, fromUpgradeOrdinal };
   } finally {
     await fs.rm(tree, { recursive: true, force: true });
     await fs.rm(tar, { force: true });

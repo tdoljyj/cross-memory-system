@@ -18,7 +18,7 @@ cfg = {'contract': 'clued.independent-ci.resident-upgrader-config/1', 'node': no
        'ownerSid': node['ownerSid'], 'root': root, 'supabaseUrl': inst['supabaseUrl'],
        'publishableKey': inst['publishableKey'], 'confirmOrigin': 'https://kooyumi.pixelgrav.com', 'tokenFile': target,
        'timeouts': {'drainMaxMinutes': 120, 'drainRetryMinutes': 60, 'deferMaxHours': 24, 'pauseConfirmMs': 600000, 'verifyMaxMs': 2700000, 'grantPollMs': [30000, 120000]},
-       'keepGenerations': 3}
+       'keepUpgradeOrdinals': 3}
 assert re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?', cfg['node']) and cfg['root'] == 'C:\\ProgramData\\CluedIndependentCI\\resident', cfg
 open(OUT, 'x', encoding='utf-8', newline='\n').write(json.dumps(cfg, indent=2) + '\n')
 mod = 'file:///' + os.path.join(TREE, 'work', 'independent-ci-resident-v1', 'upgrader', 'src', 'config.mjs').replace('\\', '/')

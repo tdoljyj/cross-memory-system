@@ -22,7 +22,7 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { JIT_VARIABLE, LAUNCH_CONTRACT, LINUX_LOADER, LINUX_SLOTS_ROOT, WSL_EXE, backoffSeconds, decide, generationMoved, hookEnvironment, launchSpec,
+import { JIT_VARIABLE, LAUNCH_CONTRACT, LINUX_LOADER, LINUX_SLOTS_ROOT, WSL_EXE, backoffSeconds, decide, residentMoved, hookEnvironment, launchSpec,
   linuxPorts, linuxSlotLayout, linuxSlotsOf, runLinuxSlots, runSlot, runnerEnvironment, slotLayout } from '../src/runner-slot.mjs';
 import { sourceHashOf } from '../rollout/fleet/install.mjs';
 import { buildUniversal } from '../rollout/fleet/universal.mjs';
@@ -72,12 +72,12 @@ test('decide: a slot that is off does nothing; on, the idle old service is stopp
   // no slot service on this node: nothing
   assert.equal(decide({ reply: null, old: { slot: null } }).action, 'idle');
   assert.deepEqual([1, 2, 3, 4, 5, 9].map(backoffSeconds), [5, 10, 20, 40, 60, 60]);
-  // an upgrade moved the node to another generation: the loop ends between jobs, the service starts the new generation's file
+  // an upgrade moved the node to another resident build: the loop ends between jobs, the service starts the new build's file
   const entry = path.win32.join('C:', 'ProgramData', 'CluedIndependentCI', 'resident', 'resident', 'a'.repeat(64), 'src', 'runner-slot.mjs');
-  assert.equal(generationMoved(JSON.stringify({ residentManifestSha256: 'a'.repeat(64) }), entry), false);
-  assert.equal(generationMoved(JSON.stringify({ residentManifestSha256: 'b'.repeat(64) }), entry), true);
-  assert.equal(generationMoved('not json', entry), false);
-  assert.equal(generationMoved('{}', entry), false);
+  assert.equal(residentMoved(JSON.stringify({ residentManifestSha256: 'a'.repeat(64) }), entry), false);
+  assert.equal(residentMoved(JSON.stringify({ residentManifestSha256: 'b'.repeat(64) }), entry), true);
+  assert.equal(residentMoved('not json', entry), false);
+  assert.equal(residentMoved('{}', entry), false);
 });
 
 test('environment: only the hook variables, TEMP/TMP in the work root, the tool cache, the npm cache and the JIT config', () => {

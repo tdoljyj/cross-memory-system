@@ -23,11 +23,11 @@ def finish_import(tool, paths, host, windows):
         commit = current['sourceCommit']
         package = current['packageManifestSha256']
         linux = windows['linux']
-        require(windows.get('contract') == 'clued.independent-ci.resident-generation/1'
-                and windows['generation'] == current['generation'] == 1
+        require(windows.get('contract') == 'clued.independent-ci.resident-upgrade-ordinal/1'
+                and windows['upgradeOrdinal'] == current['upgradeOrdinal'] == 1
                 and windows['opId'] is None and current['opId'] is None and current['rolledBackFrom'] is None
                 and tool.HEX64.fullmatch(package) and windows['packageManifestSha256'] == package
-                and linux['generation'] == 1 and linux['manifestSha256'] == current['linuxManifestSha256']
+                and linux['upgradeOrdinal'] == 1 and linux['manifestSha256'] == current['linuxManifestSha256']
                 and linux['ciSourceManifestSha256'] == windows['ciSourceManifestSha256'] == current['ciSourceManifestSha256']
                 and tool.HEX40.fullmatch(commit), 'FIRST_INSTALL_IMPORT_SUBJECT_CHANGED')
         require(not tool.stale_upgrade_state(paths) and not any(Path(paths['opt']).glob('.next-*')),
@@ -37,9 +37,9 @@ def finish_import(tool, paths, host, windows):
 
         # 此副本在源端 verify-resident-linux 成功之后写入，随已核验的 tar 一起到达。
         base = Path(paths['prefix'] + '/root/clued-ci-first-install-' + commit[:8])
-        original = tool.read_json(str(base / 'transfer-g1.json'), 'FIRST_INSTALL_IMPORT_PROOF_MISSING')
-        issued = tool.read_gen(paths, 1)
-        for key in ('sourceCommit', 'packageManifestSha256', 'linuxManifestSha256', 'ciSourceManifestSha256', 'opId', 'generation'):
+        original = tool.read_json(str(base / 'transfer-o1.json'), 'FIRST_INSTALL_IMPORT_PROOF_MISSING')
+        issued = tool.read_ordinal(paths, 1)
+        for key in ('sourceCommit', 'packageManifestSha256', 'linuxManifestSha256', 'ciSourceManifestSha256', 'opId', 'upgradeOrdinal'):
             require(original[key] == issued[key] == current[key], 'FIRST_INSTALL_IMPORT_SUBJECT_CHANGED')
 
         require(installation_contents(issued) == installation_contents(original), 'FIRST_INSTALL_IMPORT_RECORD_CHANGED')
@@ -56,21 +56,21 @@ def finish_import(tool, paths, host, windows):
         with tempfile.TemporaryDirectory(dir=paths['state']) as directory:
             candidate_paths = {**paths, 'state': directory}
             tool.adopt(candidate_paths, host, 1, package)
-            candidate = tool.read_gen(candidate_paths, 1)
+            candidate = tool.read_ordinal(candidate_paths, 1)
             require(all(item['fsid'] == target_fsid for item in candidate['items'].values()),
                     'FIRST_INSTALL_IMPORT_EXPECTED_NEW_FILESYSTEM')
             require(installation_contents(candidate) == installation_contents(original), 'FIRST_INSTALL_IMPORT_CONTENT_CHANGED')
-            # current.json 只绑定代号与内容。唯一需发布的是 g1，替换前两侧均完整。
-            os.replace(tool.gen_record_path(candidate_paths, 1), tool.gen_record_path(paths, 1))
+            # current.json 只绑定代号与内容。唯一需发布的是 o1，替换前两侧均完整。
+            os.replace(tool.ordinal_record_path(candidate_paths, 1), tool.ordinal_record_path(paths, 1))
 
 
 if __name__ == '__main__':
     loader = importlib.machinery.SourceFileLoader(
-        'upgrade_linux', '/opt/clued-independent-ci/upgrade-v1/bin/clued-ci-upgrade-linux')
+        'upgrade_linux', '/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux')
     tool = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(tool)
     tool.need(tool.is_root_linux(), 'ROOT_LINUX_REQUIRED')
     paths = tool.paths()
     windows = tool.read_json('/mnt/c/ProgramData/CluedIndependentCI/resident/upgrade/current.json',
-                             'FIRST_INSTALL_WINDOWS_GENERATION_UNREADABLE')
+                             'FIRST_INSTALL_WINDOWS_UPGRADE_ORDINAL_UNREADABLE')
     finish_import(tool, paths, tool.RealHost(paths), windows)

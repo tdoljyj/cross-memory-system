@@ -166,7 +166,7 @@ test('E4: nothing installed -- no reboot, no wait; A7 fails with why, and read-a
 // drilled here after an entry that ended done; nothing installed still comes first (the test above, a stopped entry).
 const entryDone = { line: JSON.stringify({ status: 'FIRST_INSTALL_DONE', stopCode: null, tree: 'C:\\t', node: 'C:\\n.exe' }), exit: 0 };
 test('E4: something installed (even half) -- the reboot and its wait run as before', opts, () => {
-  for (const [name, read] of [['e4-status', { ...nothing, status: { writtenAt: '2026-11-20T11:49:00Z' } }], ['e4-current', { ...nothing, current: { generation: 1 } }]]) {
+  for (const [name, read] of [['e4-status', { ...nothing, status: { writtenAt: '2026-11-20T11:49:00Z' } }], ['e4-current', { ...nothing, current: { upgradeOrdinal: 1 } }]]) {
     const r = runToA7(name, read, entryDone);
     assert.equal(r.code, 'done');
     assert.ok(r.sent.some(s => s.startsWith('vm-command:') && s.includes('Restart-Computer')), name + ': reboot sent: ' + JSON.stringify(r.sent));

@@ -904,7 +904,7 @@ test('旧摘牌换封存 Grant 后，等待新回执和验证开始后的同序�
       assert.equal((await rpc(payload)).status, 'ok');
       return payload;
     };
-    const oldBeat = await beat(old, installedSource, 'g000033', { installGeneration: 2 });
+    const oldBeat = await beat(old, installedSource, 'g000033', { upgradeOrdinal: 2 });
     const oldDrain = await delist(old, oldOp);
     assert.equal(oldDrain.install_ready, true);
     const next = await seedSealedPackage(db, 34, newSource);
@@ -936,11 +936,11 @@ test('旧摘牌换封存 Grant 后，等待新回执和验证开始后的同序�
     for (const options of [{ observationAt: new Date(verifyStartedAt).getTime() - 1000 },
       { selfcheckOnly: true }, { processClearance: null }, { processClearance: false },
       { repeatReceipt: initial }, { observationAgeMs: 6 * 60_000 }]) {
-      await beat(next, newSource, 'g000034', { installGeneration: 1, ...options });
+      await beat(next, newSource, 'g000034', { upgradeOrdinal: 1, ...options });
       await tick();
       assert.equal((await status()).state, 'delisted');
     }
-    const complete = await beat(next, newSource, 'g000034', { installGeneration: 1 });
+    const complete = await beat(next, newSource, 'g000034', { upgradeOrdinal: 1 });
     assert.notEqual(complete.fleet_delivery.installReceiptSha256, initial);
     assert.ok(complete.fleet_delivery.processClearance);
     await tick();

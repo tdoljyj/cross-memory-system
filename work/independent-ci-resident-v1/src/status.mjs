@@ -22,11 +22,11 @@ import { matchesFleetTarget, observationOf } from './fleet-self-pull.mjs';
 // { name, source, mode, probe }. The mode is the executor's own (ACTIVE | STANDBY | UNCERTAIN); the reader below accepts /5 and /6,
 // so a companion that is installed before its executor has restarted still reads the old file.
 // Contract /7 (in-place upgrade channel, Task 018da927, DESIGN §34): a new top-level key `versions`, what this node runs on both
-// sides and the upgrade in flight: { generation, windows: { packageManifestSha256, residentManifestSha256, ciSourceManifestSha256,
-// policySha256 }, linux: null | { observedAt, generation, ciSourceManifestSha256, manifestSha256, pinsOk }, consistent: true | false |
+// sides and the upgrade in flight: { upgradeOrdinal, windows: { packageManifestSha256, residentManifestSha256, ciSourceManifestSha256,
+// policySha256 }, linux: null | { observedAt, upgradeOrdinal, ciSourceManifestSha256, manifestSha256, pinsOk }, consistent: true | false |
 // null, upgrade: null | { opId, state, phase, since, code, confirmUrl } } (readVersions below), and five notice kinds (version-skew and
 // the upgrade's own four). The reader accepts /5 and /6 (no `versions`: read as null) and /7, so a companion installed or switched before its
-// executor restarted still reads the old file, and the old companion of a rolled-back generation reads /6 as it always did.
+// executor restarted still reads the old file, and the old companion of a rolled-back upgrade ordinal reads /6 as it always did.
 // Step 3c-2b (DESIGN §41.7, §41.3, §41.6; still /7: only `train` grows): `train` may carry `sweep` (train.mjs#trainSweepView: the
 // newest sweep and when this node last completed a full sweep since it became eligible for on-mode duty), `revokeHead` (the
 // Owner's revoke-head request and its result), `onSince` and `notOnDuty` (on, but this node is not ACTIVE). Each key is written
@@ -62,7 +62,7 @@ const EMPTY_TIMING = Object.freeze({ last: null, current: null, stats: null, pus
 import { renewalStatus, parseRenewalStatus } from './connection-renewal.mjs';
 import { acceptanceFromTarget, byTarget, names as fleetNames } from './fleet-self-pull.mjs';
 import { installedPackageView, versionOrderOf, parseInstalledPackage, parseSelfcheckView, readSelfcheck, selfcheckNotice, selfcheckView, withPackageSelfcheck } from './selfcheck.mjs';
-import { GENERATION_CURRENT_CONTRACT, LINUX_VERSION_FACTS_CONTRACT, UPGRADE_OP_STATES, UPGRADE_STATUS_CONTRACT, VERSION_FACTS_FILE, VERSION_FACTS_MAX_AGE_MS, VERSION_FACTS_FUTURE_MS,
+import { UPGRADE_ORDINAL_CURRENT_CONTRACT, LINUX_VERSION_FACTS_CONTRACT, UPGRADE_OP_STATES, UPGRADE_STATUS_CONTRACT, VERSION_FACTS_FILE, VERSION_FACTS_MAX_AGE_MS, VERSION_FACTS_FUTURE_MS,
   consistent as versionsConsistent } from './upgrade-mailbox.mjs';
 
 // Contract /8 (optimisation plan P1, Clued bf57ff10): a new top-level key `timing` (stage-timing.mjs): the newest finished batch's segment
@@ -382,16 +382,16 @@ function trainOf(t) {
 // ---- status /7 `versions` (in-place upgrade channel, Task 018da927, DESIGN §34) ----
 // Files the executor reads every tick (each one leniently: a file that is missing, torn or of another shape is "unknown", never an
 // error and never a HALT; the view only shows and the version-skew hold only acts on consistent === false):
-//   upgrade\current.json                             the generation the upgrader (or the install's generation-1 step) last made current;
+//   upgrade\current.json                             the upgrade ordinal the upgrader (or the install's ordinal-1 step) last made current;
 //   upgrade\mailbox\responses\version-facts.json     the Linux side's facts, written by the companion (upgrade-mailbox.mjs /1);
-//   upgrade\status.json                              the upgrader's own status (clued.independent-ci.resident-upgrade-status/1).
+//   upgrade\status.json                              the upgrader's own status (clued.independent-ci.resident-upgrade-status/2).
 export const UPGRADE_STATES = UPGRADE_OP_STATES;
 export const VERSION_FILE_MAX_BYTES = 64 * 1024;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const PHASE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 // The Owner's confirm page (confirmOrigin + confirm_path, A2): https only, no credentials, no spaces or quotes, bounded.
 export const CONFIRM_URL = /^https:\/\/[A-Za-z0-9.-]{1,253}(?::[0-9]{1,5})?\/[A-Za-z0-9._~\/?=&%#-]{0,400}$/;
-const generationOf = v => (Number.isSafeInteger(v) && v >= 1 ? v : null);
+const upgradeOrdinalOf = v => (Number.isSafeInteger(v) && v >= 1 ? v : null);
 const hexOrNull = v => (typeof v === 'string' && HEX64.test(v) ? v : null);
 const isoMs = v => { const t = ms(v); return t === null ? null : iso(t); };
 const plain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -409,11 +409,11 @@ export function parseVersions(v) {
   const installedPackage = installedPackageView(verified ? 'verified' : p && p.status !== 'unmarked' ? 'failed' : 'unmarked',
     identity, isoMs(p?.observedAt));
   const view = {
-    localInstallGeneration: generationOf(v.localInstallGeneration ?? v.generation),
+    upgradeOrdinal: upgradeOrdinalOf(v.upgradeOrdinal),
     installedPackage,
     windows: { packageManifestSha256: hexOrNull(v.windows.packageManifestSha256), residentManifestSha256: v.windows.residentManifestSha256,
       ciSourceManifestSha256: v.windows.ciSourceManifestSha256, policySha256: hexOrNull(v.windows.policySha256) },
-    linux: l ? { observedAt: isoMs(l.observedAt), localInstallGeneration: generationOf(l.localInstallGeneration ?? l.generation), ciSourceManifestSha256: hexOrNull(l.ciSourceManifestSha256),
+    linux: l ? { observedAt: isoMs(l.observedAt), upgradeOrdinal: upgradeOrdinalOf(l.upgradeOrdinal), ciSourceManifestSha256: hexOrNull(l.ciSourceManifestSha256),
       manifestSha256: hexOrNull(l.manifestSha256), pinsOk: l.pinsOk === true } : null,
     consistent: [true, false].includes(v.consistent) ? v.consistent : null,
     // Task 4a: the node's self-check (selfcheck.mjs); null before the first one. Only shown, nothing decides on it.
@@ -456,7 +456,7 @@ export async function readVersionInputs(root) {
   const [current, facts, status] = await Promise.all([readJsonLenient(path.join(upgrade, 'current.json')),
     readJsonLenient(path.join(upgrade, 'mailbox', 'responses', VERSION_FACTS_FILE)), readJsonLenient(path.join(upgrade, 'status.json'))]);
   const selfcheck = await readSelfcheck(path.join(upgrade, 'mailbox', 'responses'));
-  return { selfcheck, current: plain(current) && current.contract === GENERATION_CURRENT_CONTRACT ? current : null,
+  return { selfcheck, current: plain(current) && current.contract === UPGRADE_ORDINAL_CURRENT_CONTRACT ? current : null,
     facts: plain(facts) && facts.contract === LINUX_VERSION_FACTS_CONTRACT ? facts : null,
     status: plain(status) && status.contract === UPGRADE_STATUS_CONTRACT ? status : null };
 }
@@ -481,7 +481,7 @@ async function upgradePackageEvidence(root, { current, status }, policy, now) {
   if (!UUID.test(current.opId) || !HEX64.test(current.packageManifestSha256)) return fail;
   const statusAt = Date.parse(status?.writtenAt);
   if (!Number.isFinite(statusAt) || now - statusAt > VERSION_FACTS_MAX_AGE_MS || statusAt - now > VERSION_FACTS_FUTURE_MS
-    || !Object.hasOwn(status, 'op') || !Array.isArray(status.recent) || status.current?.generation !== current.generation
+    || !Object.hasOwn(status, 'op') || !Array.isArray(status.recent) || status.current?.upgradeOrdinal !== current.upgradeOrdinal
     || status.current?.packageManifestSha256 !== current.packageManifestSha256) return fail;
   const dir = path.join(root, 'upgrade', 'ops', current.opId);
   const bytesOf = async (file, limit) => {
@@ -500,15 +500,15 @@ async function upgradePackageEvidence(root, { current, status }, policy, now) {
     const policyEntries = manifest.files?.filter(f => f.path === 'config/policy.json');
     if (policyEntries?.length !== 1 || policyEntries[0].target !== 'config\\policy.json' || policyEntries[0].sha256 !== current.policySha256) return fail;
     const success = ['SUCCEEDED', 'SUCCEEDED_STILL_PAUSED'];
-    if (plan.contract !== 'clued.independent-ci.resident-upgrade-plan/1' || plan.opId !== current.opId
-      || plan.toGeneration !== current.generation || plan.fromGeneration + 1 !== plan.toGeneration
+    if (plan.contract !== 'clued.independent-ci.resident-upgrade-plan/2' || plan.opId !== current.opId
+      || plan.toUpgradeOrdinal !== current.upgradeOrdinal || plan.fromUpgradeOrdinal + 1 !== plan.toUpgradeOrdinal
       || plan.packageManifestSha256 !== current.packageManifestSha256 || plan.acceptanceDecisionRef !== accepted?.decisionRef
       || terminal.contract !== 'clued.independent-ci.resident-upgrade-journal/1' || terminal.opId !== current.opId
       || terminal.seq !== 900 || terminal.kind !== 'terminal' || terminal.step !== 'terminal' || terminal.code !== null
-      || terminal.generation !== current.generation || !success.includes(terminal.outcome)
+      || terminal.upgradeOrdinal !== current.upgradeOrdinal || !success.includes(terminal.outcome)
       || (status.op && (status.op.opId !== current.opId || status.op.state !== terminal.outcome))
       || status.recent?.some(r => r.opId === current.opId && r.outcome !== terminal.outcome)
-      || receipt.contract !== 'clued.independent-ci.resident-install-receipt/6' || receipt.writtenBy !== 'CluedCIUpgrader' || receipt.generation !== current.generation
+      || receipt.contract !== 'clued.independent-ci.resident-install-receipt/7' || receipt.writtenBy !== 'CluedCIUpgrader' || receipt.upgradeOrdinal !== current.upgradeOrdinal
       || receipt.upgrade?.opId !== current.opId || receipt.upgrade.decisionRef !== plan.acceptanceDecisionRef
       || !UUID.test(terminal.grantId ?? '') || receipt.upgrade.grantId !== terminal.grantId || receipt.packageManifestSha256 !== current.packageManifestSha256
       || manifest.contract !== 'clued.independent-ci.resident-package/4' || manifest.acceptance?.decisionRef !== plan.acceptanceDecisionRef
@@ -576,11 +576,11 @@ export function versionsView({ current, facts, status, selfcheck = null, package
   if (current && facts) { try { const c = versionsConsistent(current, facts, now); agreed = [true, false].includes(c) ? c : null; } catch { agreed = null; } }
   const op = plain(status?.op) ? status.op : null;
   return parseVersions({
-    localInstallGeneration: current?.generation ?? null,
+    upgradeOrdinal: current?.upgradeOrdinal ?? null,
     installedPackage: currentPackageView(packageEvidence, { current, facts, agreed, policy, policySha256 }),
     windows: { packageManifestSha256: current?.packageManifestSha256 ?? null, residentManifestSha256: policy.residentManifestSha256,
       ciSourceManifestSha256: policy.ciSourceManifestSha256, policySha256 },
-    linux: facts ? { observedAt: facts.observedAt, localInstallGeneration: facts.generation, ciSourceManifestSha256: facts.ciSourceManifestSha256, manifestSha256: facts.manifestSha256, pinsOk: facts.pinsOk } : null,
+    linux: facts ? { observedAt: facts.observedAt, upgradeOrdinal: facts.upgradeOrdinal, ciSourceManifestSha256: facts.ciSourceManifestSha256, manifestSha256: facts.manifestSha256, pinsOk: facts.pinsOk } : null,
     consistent: agreed,
     selfcheck: selfcheckView(selfcheck, now),
     upgrade: op ? { opId: op.opId, state: op.state, phase: op.phase, since: op.phaseSince, code: op.code, confirmUrl: op.grant?.confirmUrl ?? null } : null,
@@ -618,7 +618,7 @@ export async function readVersionState({ root, policy, policySha256 = null, cloc
 
 // The upgrade's notices (one key per fact, so the companion shows each once): the two sides disagree; the op in upgrade\status.json
 // waits for the Owner's page approval or is deferred; an op (current or among the recent ones) ended rolled back or with a failed
-// rollback. No free text: codes, generations and the op id only.
+// rollback. No free text: codes, upgrade ordinals and the op id only.
 export function versionNotices(view, upgradeStatus = null) {
   const out = [];
   if (!view) return out;
@@ -628,7 +628,7 @@ export function versionNotices(view, upgradeStatus = null) {
   if (pull?.phase === 'REFUSED' || (pull?.phase === 'NEEDS_REINSTALL' && (!pull.reinstall?.phase || pull.reinstall.phase === 'FAILED')))
     out.push({ key: `fleet-pull:${pull.grantId}`, kind: 'fleet-pull-refused', code: pull.reinstall?.code ?? pull.code,
       pr: null, headSha: null, at: null, until: null });
-  if (view.consistent === false) out.push({ key: `version-skew:w${view.localInstallGeneration ?? 'x'}:l${view.linux?.localInstallGeneration ?? 'x'}`, kind: 'version-skew', pr: null, headSha: null, code: 'UPGRADE_VERSION_SKEW', at: view.linux?.observedAt ?? null, until: null });
+  if (view.consistent === false) out.push({ key: `version-skew:w${view.upgradeOrdinal ?? 'x'}:l${view.linux?.upgradeOrdinal ?? 'x'}`, kind: 'version-skew', pr: null, headSha: null, code: 'UPGRADE_VERSION_SKEW', at: view.linux?.observedAt ?? null, until: null });
   const u = view.upgrade;
   if (u?.state === 'WAITING_GRANT') out.push({ key: `upgrade-grant-pending:${u.opId}`, kind: 'upgrade-grant-pending', pr: null, headSha: null, code: null, at: u.since, until: null });
   if (u?.state === 'DEFERRED') out.push({ key: `upgrade-deferred:${u.opId}:${u.code ?? 'x'}`, kind: 'upgrade-deferred', pr: null, headSha: null, code: u.code, at: u.since, until: null });

@@ -67,14 +67,14 @@ $staged = Join-Path $Stage 'linux-version-facts.phase-B.json'
 '''
 EVIDENCE = ('source: reinstall-linux-B (root, Owner)\npackage: %s\ncapturedAt: 2026-11-12T10:00:00Z\n'
             'command: /usr/bin/sha256sum /etc/clued-independent-ci/formal-source-manifest-v2.json\nexit: 0\nsha256: %s\n' % (PACKAGE, SOURCE))
-FACTS = {'contract': 'clued.independent-ci.linux-version-facts/1', 'generation': 1, 'staged': None, 'ciSourceManifestSha256': SOURCE,
+FACTS = {'contract': 'clued.independent-ci.linux-version-facts/2', 'upgradeOrdinal': 1, 'staged': None, 'ciSourceManifestSha256': SOURCE,
          'manifestSha256': LINUX_MANIFEST, 'pinsOk': True, 'sourceCommit': 'f' * 40}
 E_NAME, F_NAME = 'linux-live-manifest.20261112T100000Z.txt', 'linux-version-facts.20261112T100000Z.json'
 A_OK = {'outcome': 'EXITED', 'exit': 0, 'stdout': '{"status":"ROOT_STAGING_VERIFIED"}\n{"status":"PHASE_A_DONE_NOTHING_SIGNED_NOTHING_INSTALLED","phaseAManifestSha256":"%s"}\n' % ('1' * 64)}
 
 
 def b_done(evidence=WSL_OUT + '/' + E_NAME, facts=WSL_OUT + '/' + F_NAME):
-    return {'outcome': 'EXITED', 'exit': 0, 'stdout': 'moved x\n' + json.dumps({'status': 'LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1', 'evidence': evidence, 'versionFacts': facts}) + '\n'}
+    return {'outcome': 'EXITED', 'exit': 0, 'stdout': 'moved x\n' + json.dumps({'status': 'LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1', 'evidence': evidence, 'versionFacts': facts}) + '\n'}
 
 
 B_FAILED = {'outcome': 'EXITED', 'exit': 1, 'stdout': '{"status":"REFUSED","code":"RESIDENT_INSTALL_FAILED_SEE_RECOVERY"}\n'}
@@ -201,7 +201,7 @@ class FleetLinuxSteps(unittest.TestCase):
 
     def test_output_that_breaks_several_rules_stops_once_with_every_code(self):
         # 25282558 case C: the rules collect every code; the launcher's one stop names all of them, not only the first.
-        bad_facts = dict(FACTS, generation=2)
+        bad_facts = dict(FACTS, upgradeOrdinal=2)
         r = self.drive(files={E_NAME: EVIDENCE.replace(SOURCE, 'e' * 64).replace(PACKAGE, 'e' * 64), F_NAME: json.dumps(bad_facts)})
         codes = ['LIVE_LINUX_SOURCE_NOT_THIS_RECORD', 'LINUX_ADOPTED_ANOTHER_PACKAGE', 'LINUX_VERSION_FACTS_NOT_THIS_PACKAGE']
         self.assertEqual(r['report']['codes'], codes)
@@ -226,11 +226,11 @@ class FleetLinuxSteps(unittest.TestCase):
         def changed(**kw):
             d = dict(FACTS); d.update(kw); return d
         without = lambda k: {x: v for x, v in FACTS.items() if x != k}
-        for bad in (changed(generation=2), changed(generation='1'), changed(generation=True), changed(staged={'generation': 2}), changed(staged=False), without('staged'),
+        for bad in (changed(upgradeOrdinal=2), changed(upgradeOrdinal='1'), changed(upgradeOrdinal=True), changed(staged={'upgradeOrdinal': 2}), changed(staged=False), without('staged'),
                     changed(ciSourceManifestSha256='e' * 64), changed(manifestSha256='e' * 64), changed(pinsOk=False), changed(pinsOk='true'), changed(pinsOk=1), without('pinsOk'),
-                    changed(contract='clued.independent-ci.linux-version-facts/2'), without('contract'), without('generation')):
+                    changed(contract='clued.independent-ci.linux-version-facts/1'), without('contract'), without('upgradeOrdinal')):
             self.assertEqual(self.rules(facts=bad), ['LINUX_VERSION_FACTS_NOT_THIS_PACKAGE'], bad)
-        self.assertEqual(self.rules(raw=json.dumps(FACTS).replace('"generation": 1,', '"generation": 1.0,')), ['LINUX_VERSION_FACTS_NOT_THIS_PACKAGE'])
+        self.assertEqual(self.rules(raw=json.dumps(FACTS).replace('"upgradeOrdinal": 1,', '"upgradeOrdinal": 1.0,')), ['LINUX_VERSION_FACTS_NOT_THIS_PACKAGE'])
         for raw in ('', 'not json', '[]', '"x"', 'null'):
             self.assertEqual(self.rules(raw=raw), ['LINUX_VERSION_FACTS_UNREADABLE'], raw)
 
@@ -284,7 +284,7 @@ class FleetPins(unittest.TestCase):
             self.assertEqual([l for l in body(name).split('\n')[1:] if not l.lstrip().startswith('#')][0].split('   #')[0], first, name)
         self.assertIn('Remove-FirstInstallCredentials', body('Step-Install'))
         self.assertIn('Join-Path $FleetFirstInstallDirectory ([string]$w[4])', body('Step-CarryTokens'))
-        self.assertIn("'LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1'", body('Step-LinuxRoot'))
+        self.assertIn("'LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1'", body('Step-LinuxRoot'))
         self.assertNotIn('FleetFirstInstall', template.split('#region main', 1)[1])
         # pinned only from the plan's firstInstall; a first-install launcher pins no installed Resume door
         self.assertIn("'$FleetFirstInstall = ' + ('$true' if FIRST else '$null')", generator)
@@ -423,8 +423,8 @@ class FleetPlanChecks(unittest.TestCase):
         p = str(p); return '/mnt/' + p[0].lower() + p[2:].replace(chr(92), '/')
 
     def script(self, out=None, draft=0, extra=''):
-        old = ('OLD_MANIFEST=%s\nOLD_LINUX_RES_MANIFEST=%s\nOLD_GENERATION=3\nrefuse INSTALLED_MANIFEST_NOT_SOURCE34\nrefuse LINUX_RESIDENT_MANIFEST_NOT_THE_INSTALLED_R5C2\n'
-               'refuse OLD_VERSION_FACTS_NOT_THE_INSTALLED_GENERATION\n' % ('5' * 64, self.old_manifest))
+        old = ('OLD_MANIFEST=%s\nOLD_LINUX_RES_MANIFEST=%s\nOLD_UPGRADE_ORDINAL=3\nrefuse INSTALLED_MANIFEST_NOT_SOURCE34\nrefuse LINUX_RESIDENT_MANIFEST_NOT_THE_INSTALLED_R5C2\n'
+               'refuse OLD_VERSION_FACTS_NOT_THE_INSTALLED_UPGRADE_ORDINAL\n' % ('5' * 64, self.old_manifest))
         return ('#!/bin/bash\nDRAFT=%d\nW=%s\nO=%s\nBASE=/root/x\n%s%s' % (draft, self.wsl(self.ind), self.wsl(out or self.out), old, extra)).encode()
 
     def run_plan(self, change=None, argv=(), check=False):
@@ -443,10 +443,10 @@ class FleetPlanChecks(unittest.TestCase):
                 'packageDir': str(self.pkg), 'packageManifestSha256': pkg_sha, 'ciSourceManifestSha256': manifest['ciSourceManifestSha256'], 'linuxManifestSha256': manifest['linux']['manifestSha256'],
                 'companionAccount': False, 'linux': {'distribution': 'D', 'inDir': str(self.ind), 'wslInDir': self.wsl(self.ind), 'outDir': str(self.out), 'scripts': entries, 'timeoutSeconds': {'A': 1800, 'B': 7200}},
                 'secrets': {'source': 'installed', 'upgradeToken': {'target': str(self.live / 'secrets' / 'resident-upgrade.token'), 'fingerprint': '7' * 64}, 'heartbeatToken': None},
-                'expectedInstalledLinux': {'generation': 3, 'manifestSha256': '6' * 64, 'ciSourceManifestSha256': '5' * 64},
+                'expectedInstalledLinux': {'upgradeOrdinal': 3, 'manifestSha256': '6' * 64, 'ciSourceManifestSha256': '5' * 64},
                 'reasons': {'pause': 'fleet-node-reinstall-x', 'rearm': 'fleet-node-reinstall-x', 'w1Pause': 'fleet-node-reinstall-x-w1'}, 'launcher': None,
                 'w1Paused': None if check else {'sha256': '3' * 64, 'reason': 'fleet-node-reinstall-x-w1'},
-                'expectedLinux': {'generation': 1, 'ciSourceManifestSha256': manifest['ciSourceManifestSha256'], 'manifestSha256': manifest['linux']['manifestSha256'], 'packageManifestSha256': pkg_sha}}
+                'expectedLinux': {'upgradeOrdinal': 1, 'ciSourceManifestSha256': manifest['ciSourceManifestSha256'], 'manifestSha256': manifest['linux']['manifestSha256'], 'packageManifestSha256': pkg_sha}}
         if change:
             change(plan)
         (self.d / 'install-plan.json').write_text(json.dumps(plan), encoding='utf-8')
@@ -467,7 +467,7 @@ class FleetPlanChecks(unittest.TestCase):
 
     def test_a_plan_that_is_not_this_package_or_node_is_refused(self):
         for change, code in ((lambda p: p.update(node='node-b'), 'FLEET_PLAN_NOT_THIS_PACKAGE_NODE'), (lambda p: p['linux'].update(distribution='E'), 'FLEET_PLAN_NOT_THIS_PACKAGE_NODE'),
-                             (lambda p: p.update(linuxManifestSha256='e' * 64), 'FLEET_PLAN_NOT_THIS_PACKAGE'), (lambda p: p['expectedLinux'].update(generation=2), 'FLEET_PLAN_EXPECTED_LINUX_NOT_THIS_PACKAGE'),
+                             (lambda p: p.update(linuxManifestSha256='e' * 64), 'FLEET_PLAN_NOT_THIS_PACKAGE'), (lambda p: p['expectedLinux'].update(upgradeOrdinal=2), 'FLEET_PLAN_EXPECTED_LINUX_NOT_THIS_PACKAGE'),
                              (lambda p: p['expectedLinux'].update(packageManifestSha256='e' * 64), 'FLEET_PLAN_EXPECTED_LINUX_NOT_THIS_PACKAGE'), (lambda p: p.update(companionAccount='yes'), 'FLEET_PLAN_SHAPE'),
                              (lambda p: p['linux']['timeoutSeconds'].update(B=0), 'FLEET_PLAN_TIMEOUTS'), (lambda p: p['linux']['timeoutSeconds'].update(A=86401), 'FLEET_PLAN_TIMEOUTS'),
                              (lambda p: p['linux'].update(inDir=str(self.d / 'elsewhere')), 'FLEET_PLAN_IN_DIR_NOT_THE_SCRIPTS'), (lambda p: p['linux'].update(outDir=str(self.d / 'elsewhere')), 'FLEET_PLAN_OUT_DIR_NOT_THE_SCRIPTS'),
@@ -499,7 +499,7 @@ class FleetPlanChecks(unittest.TestCase):
                              (lambda p: p['secrets'].update(upgradeTokenFile='C:' + chr(92) + 'x.token'), 'FLEET_PLAN_SECRETS'),   # the old shape: no token file is ever named
                              (lambda p: p['secrets'].update(heartbeatToken=hb(bindingId='not-a-uuid')), 'FLEET_PLAN_SECRETS'), (lambda p: p['secrets'].update(heartbeatToken=hb(fingerprint='7' * 64)), 'FLEET_PLAN_SECRETS'),
                              (lambda p: p['secrets'].update(heartbeatToken={'target': 'x', 'fingerprint': '8' * 64}), 'FLEET_PLAN_SECRETS'),
-                             (lambda p: p.pop('expectedInstalledLinux'), 'FLEET_SCRIPTS_NOT_FOR_THE_PLANS_INSTALLED_LINUX'), (lambda p: p['expectedInstalledLinux'].update(generation=4), 'FLEET_SCRIPTS_NOT_FOR_THE_PLANS_INSTALLED_LINUX'),
+                             (lambda p: p.pop('expectedInstalledLinux'), 'FLEET_SCRIPTS_NOT_FOR_THE_PLANS_INSTALLED_LINUX'), (lambda p: p['expectedInstalledLinux'].update(upgradeOrdinal=4), 'FLEET_SCRIPTS_NOT_FOR_THE_PLANS_INSTALLED_LINUX'),
                              (lambda p: p['expectedInstalledLinux'].update(manifestSha256='e' * 64), 'FLEET_SCRIPTS_NOT_FOR_THE_PLANS_INSTALLED_LINUX'),
                              (lambda p: p['expectedInstalledLinux'].update(ciSourceManifestSha256='e' * 64), 'FLEET_SCRIPTS_NOT_FOR_THE_PLANS_INSTALLED_LINUX'),
                              (lambda p: p.pop('reasons'), 'FLEET_PLAN_REASONS'), (lambda p: p['reasons'].update(pause='Has Blanks'), 'FLEET_PLAN_REASONS'), (lambda p: p['reasons'].pop('w1Pause'), 'FLEET_PLAN_REASONS'),
@@ -520,7 +520,7 @@ class FleetPlanChecks(unittest.TestCase):
         # (first install, PR1 test 3) the plan rollout/fleet/install.mjs writes for a node without an install receipt: first-install.py's
         # scripts (A refuses any Linux CI, B names its own status, B-resume is B), no W1, the host preparation's tokens and facts
         a = ('#!/bin/bash\nDRAFT=0\nW=%s\nO=%s\nBASE=/root/x\nrefuse "NOT_A_FIRST_INSTALL:$p"\n' % (self.wsl(self.ind), self.wsl(self.out))).encode()
-        b = ('#!/bin/bash\nDRAFT=0\nW=%s\nO=%s\nBASE=/root/x\necho LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1\n' % (self.wsl(self.ind), self.wsl(self.out))).encode()
+        b = ('#!/bin/bash\nDRAFT=0\nW=%s\nO=%s\nBASE=/root/x\necho LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1\n' % (self.wsl(self.ind), self.wsl(self.out))).encode()
         self.scripts = {'A': a, 'B': b, 'BResume': b}
         vhdx = 'C:\\ProgramData\\CluedIndependentCI\\wsl\\D'
         raw = json.dumps({'contract': 'clued.independent-ci.first-install-facts/1', 'node': self.node, 'operatorSid': self.OPERATOR,
@@ -542,12 +542,12 @@ class FleetPlanChecks(unittest.TestCase):
                             (lambda p: p['reasons'].update(w1Pause='fleet-node-reinstall-x-w1'), 'FLEET_PLAN_REASONS'),
                             (lambda p: p['secrets'].update(source='installed'), 'FLEET_PLAN_SECRETS'),
                             (lambda p: p['secrets']['upgradeToken'].update(target=str(self.live / 'secrets' / 'resident-upgrade.token')), 'FLEET_PLAN_FIRST_INSTALL_SHAPE'),
-                            (lambda p: p.update(expectedInstalledLinux={'generation': 3, 'manifestSha256': '6' * 64, 'ciSourceManifestSha256': '5' * 64}), 'FLEET_PLAN_FIRST_INSTALL_SHAPE'),
+                            (lambda p: p.update(expectedInstalledLinux={'upgradeOrdinal': 3, 'manifestSha256': '6' * 64, 'ciSourceManifestSha256': '5' * 64}), 'FLEET_PLAN_FIRST_INSTALL_SHAPE'),
                             (lambda p: p['firstInstall'].update(factsSha256='e' * 64), 'FIRST_INSTALL_FACTS_NOT_THE_PLANS'),
                             (lambda p: p['firstInstall'].update(operatorSid='S-1-5-21-1-2-3-1009'), 'FIRST_INSTALL_FACTS_NOT_THE_PLANS'),
                             (lambda p: p['firstInstall'].pop('kitSha256'), 'FLEET_PLAN_FIRST_INSTALL')):
             self.assertIn(code, self.run_plan(both(extra)), code)
-        # a reinstall's scripts (they compare an installed Linux generation) are not a first install's
+        # a reinstall's scripts (they compare an installed Linux upgrade ordinal) are not a first install's
         fi = self.first_install(); self.scripts = {k: self.script() for k in ('A', 'B', 'BResume')}
         self.assertIn('FLEET_SCRIPTS_NOT_FIRST_INSTALL_SCRIPTS', self.run_plan(fi))
 

@@ -21,8 +21,8 @@
 //   linux: { manifestSha256 (of linux/manifest.json), sourceV2: null | { commit, bundlePath, bundleSha256, rolesDerivedSha256: { gitleaks,
 //     trivy, contract-placement } } (--source-v2: the accepted commit, its bundle file and the role hashes the Linux upgrade tool's stage
 //     must derive; the bundle is copied to linux/source-v2/source.bundle), files: [{ path, sha256, bytes }] of every file under linux/ };
-//     the frozen Linux upgrade tool and the signer go to linux/upgrade-v1/bin/ with linux/upgrade-v1/manifest.json
-//     (clued.independent-ci.linux-upgrade-tool-manifest/1: both at their installed paths under /opt/clued-independent-ci/upgrade-v1/);
+//     the frozen Linux upgrade tool and the signer go to linux/upgrade-v2/bin/ with linux/upgrade-v2/manifest.json
+//     (clued.independent-ci.linux-upgrade-tool-manifest/1: both at their installed paths under /opt/clued-independent-ci/upgrade-v2/);
 //   upgrader: { manifestSha256, files } of the upgrader's frozen code copy, upgrader\<manifestSha256>\, laid out as in this tree so its
 //     relative imports resolve: upgrader\src\* (R/upgrader/src), src\* (the resident modules they import, transitively; nothing else)
 //     and windows\upgrade-apply.ps1. Always computed, so an upgrade package names the upgrader it was built with and the upgrader
@@ -106,8 +106,8 @@ export const DEFAULT_STATE_COMPAT = Object.freeze({ schema: 1, readableBySchemas
 export const UPGRADER_MANIFEST_CONTRACT = 'clued.independent-ci.resident-upgrader-manifest/1';
 export const UPGRADER_CONFIG_CONTRACT = 'clued.independent-ci.resident-upgrader-config/1';
 export const LINUX_UPGRADE_TOOL_MANIFEST_CONTRACT = 'clued.independent-ci.linux-upgrade-tool-manifest/1';
-export const LINUX_UPGRADE_V1 = '/opt/clued-independent-ci/upgrade-v1';
-// The frozen Linux upgrade tool and the qualification signer (B3): repository file -> package path under linux/upgrade-v1/bin/.
+export const LINUX_UPGRADE_V2 = '/opt/clued-independent-ci/upgrade-v2';
+// The frozen Linux upgrade tool and the qualification signer (B3): repository file -> package path under linux/upgrade-v2/bin/.
 export const LINUX_UPGRADE_FILES = Object.freeze([['bin/clued-ci-upgrade-linux', 'clued-ci-upgrade-linux'], ['bin/clued-ci-sign-qualification-v2.mjs', 'clued-ci-sign-qualification-v2.mjs']]);
 export const LINUX_ROLES = Object.freeze(['gitleaks', 'trivy', 'contract-placement']);
 export const SOURCE_V2_BUNDLE = 'linux/source-v2/source.bundle';
@@ -245,12 +245,12 @@ export async function buildPackage({ out, policyFile, companionFile, nodeExe, re
   // The Linux half of the Source v2 install (bin/clued-ci-install-source-v2) is run once by root from this
   // reviewed copy, never installed or pinned by the unit guard; its hash is reported for the Owner's review.
   const sourceV2Installer = await copyNew(path.join(HERE, 'linux', 'bin', 'clued-ci-install-source-v2'), path.join(out, 'linux', 'bin', 'clued-ci-install-source-v2'));
-  // Package /4: the frozen Linux upgrade tool and the signer (installed once by root with install-resident-linux.sh --apply-upgrade-v1,
+  // Package /4: the frozen Linux upgrade tool and the signer (installed once by root with install-resident-linux.sh --apply-upgrade-v2,
   // pinned by their own manifest), and the accepted Source v2 bundle the tool's stage clones from.
   const upgradeTool = [];
-  for (const [rel, name] of LINUX_UPGRADE_FILES) upgradeTool.push({ name, ...await copyNew(path.join(HERE, 'linux', ...rel.split('/')), path.join(out, 'linux', 'upgrade-v1', 'bin', name)) });
-  await writeJson(path.join(out, 'linux', 'upgrade-v1', 'manifest.json'), { contract: LINUX_UPGRADE_TOOL_MANIFEST_CONTRACT,
-    files: upgradeTool.map(f => ({ installedPath: `${LINUX_UPGRADE_V1}/bin/${f.name}`, sha256: f.sha256 })) });
+  for (const [rel, name] of LINUX_UPGRADE_FILES) upgradeTool.push({ name, ...await copyNew(path.join(HERE, 'linux', ...rel.split('/')), path.join(out, 'linux', 'upgrade-v2', 'bin', name)) });
+  await writeJson(path.join(out, 'linux', 'upgrade-v2', 'manifest.json'), { contract: LINUX_UPGRADE_TOOL_MANIFEST_CONTRACT,
+    files: upgradeTool.map(f => ({ installedPath: `${LINUX_UPGRADE_V2}/bin/${f.name}`, sha256: f.sha256 })) });
   let sourceV2Section = null;
   if (sourceV2 !== null) {
     const bundle = await copyNew(sourceV2.bundle, path.join(out, ...SOURCE_V2_BUNDLE.split('/')));

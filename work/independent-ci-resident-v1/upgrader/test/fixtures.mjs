@@ -1,11 +1,11 @@
-// Test fixtures for the upgrader: /4 packages, an installed generation-1 layout in a temporary root, and fake ports that
+// Test fixtures for the upgrader: /4 packages, an installed upgrade ordinal-1 layout in a temporary root, and fake ports that
 // keep their own state (so that a "crash" of the upgrader, a new Machine on the same root, finds the world as it was).
 // Nothing here touches a real host directory, the network or a secret.
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { canonicalJson, sha256 } from '../../src/canonical.mjs';
-import { GENERATION_CURRENT_CONTRACT, LINUX_VERSION_FACTS_CONTRACT, derivedRequestId } from '../../src/upgrade-mailbox.mjs';
+import { UPGRADE_ORDINAL_CURRENT_CONTRACT, LINUX_VERSION_FACTS_CONTRACT, derivedRequestId } from '../../src/upgrade-mailbox.mjs';
 import { PACKAGE_CONTRACT, WINDOWS_LAYOUT } from '../src/package.mjs';
 import { GENERATED_SLOTS, RECEIPT_SLOT } from '../src/plan.mjs';
 import { UPGRADE_REQUEST_CONTRACT } from '../src/request.mjs';
@@ -33,7 +33,7 @@ export function testConfig(root, over = {}) {
     supabaseUrl: 'https://fixture-project.supabase.co', publishableKey: 'sb_publishable_FIXTUREONLY', confirmOrigin: 'https://kooyumi.pixelgrav.com',
     tokenFile: path.join(root, 'secrets', 'resident-upgrade.token'),
     timeouts: { drainMaxMinutes: 120, drainRetryMinutes: 60, deferMaxHours: 24, pauseConfirmMs: 600_000, verifyMaxMs: 2_700_000, grantPollMs: [30_000, 120_000] },
-    keepGenerations: 3, ...over };
+    keepUpgradeOrdinals: 3, ...over };
 }
 
 export const fakeCompiled = (slot, residentSha) => Buffer.from(`compiled ${slot} from ${residentSha}\n`, 'utf8');
@@ -84,28 +84,28 @@ export async function buildTestPackage(out, { tag, stateCompat = { schema: 1, re
 const live = (root, target) => path.join(root, ...target.split('\\'));
 async function put(file, bytes) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, bytes); }
 
-// The layout install-resident.ps1 leaves for generation 1 (spec A6), from one package.
-export async function installGeneration1(root, pkg, { at = T0, upgraderManifest = UPGRADER_MANIFEST, nodeProfile = NODE_PROFILE, nodeIdentity = NODE_IDENTITY } = {}) {
+// The layout install-resident.ps1 leaves for upgrade ordinal 1 (spec A6), from one package.
+export async function installUpgradeOrdinal1(root, pkg, { at = T0, upgraderManifest = UPGRADER_MANIFEST, nodeProfile = NODE_PROFILE, nodeIdentity = NODE_IDENTITY } = {}) {
   for (const e of pkg.manifest.files) await put(live(root, e.target), pkg.files.get(e.path));
   for (const slot of GENERATED_SLOTS) await put(live(root, slot), fakeCompiled(slot, pkg.residentSha));
-  const receipt = { contract: 'clued.independent-ci.resident-install-receipt/6', generation: 1, packageManifestSha256: pkg.sha, windowsLayout: WINDOWS_LAYOUT,
+  const receipt = { contract: 'clued.independent-ci.resident-install-receipt/7', upgradeOrdinal: 1, packageManifestSha256: pkg.sha, windowsLayout: WINDOWS_LAYOUT,
     stateCompat: pkg.manifest.stateCompat, nodeProfileSha256: nodeProfile, nodeIdentitySha256: nodeIdentity, policySha256: pkg.policySha,
     acceptanceSha256: sha256(pkg.files.get('record/acceptance.json')), installationSha256: sha256(pkg.files.get('record/installation.json')),
     upgrader: { service: 'CluedCIUpgrader', manifestSha256: upgraderManifest }, writtenBy: 'install-resident.ps1', inheritedFrom: null, upgrade: null,
-    linux: { generation: 1, manifestSha256: pkg.linuxSha, ciSourceManifestSha256: pkg.ciSource, qualificationsSha256: {} } };
+    linux: { upgradeOrdinal: 1, manifestSha256: pkg.linuxSha, ciSourceManifestSha256: pkg.ciSource, qualificationsSha256: {} } };
   const receiptBytes = json(receipt);
   await put(live(root, RECEIPT_SLOT), receiptBytes);
-  const current = { contract: GENERATION_CURRENT_CONTRACT, generation: 1, packageManifestSha256: pkg.sha, residentManifestSha256: pkg.residentSha, ciSourceManifestSha256: pkg.ciSource,
+  const current = { contract: UPGRADE_ORDINAL_CURRENT_CONTRACT, upgradeOrdinal: 1, packageManifestSha256: pkg.sha, residentManifestSha256: pkg.residentSha, ciSourceManifestSha256: pkg.ciSource,
     policySha256: pkg.policySha, installReceiptSha256: sha256(receiptBytes), stateCompat: pkg.manifest.stateCompat,
-    linux: { generation: 1, manifestSha256: pkg.linuxSha, ciSourceManifestSha256: pkg.ciSource }, opId: null, at: new Date(at).toISOString() };
+    linux: { upgradeOrdinal: 1, manifestSha256: pkg.linuxSha, ciSourceManifestSha256: pkg.ciSource }, opId: null, at: new Date(at).toISOString() };
   await put(path.join(root, 'upgrade', 'current.json'), json(current));
-  await put(path.join(root, 'generations', 'g1', 'generation.json'), json({ generation: 1, packageManifestSha256: pkg.sha, residentBinPath: 'g1-resident', brokerBinPath: 'g1-broker',
+  await put(path.join(root, 'upgrade-ordinals', 'o1', 'ordinal.json'), json({ upgradeOrdinal: 1, packageManifestSha256: pkg.sha, residentBinPath: 'g1-resident', brokerBinPath: 'g1-broker',
     companionTaskArguments: 'g1-companion', filesSha256: '0'.repeat(64) }));
   await fs.mkdir(path.join(root, 'upgrade', 'ops'), { recursive: true });
   await put(path.join(root, 'secrets', 'resident-upgrade.token'), Buffer.from('fixture-token-not-a-secret-000000\n'));
   await put(path.join(root, 'fake-scm.json'), json({ resident: { state: 'running', binPath: 'g1-resident' }, broker: { state: 'running', binPath: 'g1-broker' },
     runner: { state: 'stopped', originalBinary: true }, companionTask: { path: 'C:\\Windows\\System32\\conhost.exe', arguments: 'g1-companion' } }));
-  await put(path.join(root, 'fake-linux.json'), json({ generation: 1, history: { 1: { manifestSha256: pkg.linuxSha, ciSourceManifestSha256: pkg.ciSource } }, staged: null, at: at }));
+  await put(path.join(root, 'fake-linux.json'), json({ upgradeOrdinal: 1, history: { 1: { manifestSha256: pkg.linuxSha, ciSourceManifestSha256: pkg.ciSource } }, staged: null, at: at }));
   return { current, receipt };
 }
 
@@ -198,16 +198,16 @@ export class FakeResident {
   async trainOpen() { return this.trainOpenFlag; }
   async brokerPending() { return 0; }
   async companionHeartbeat() { return this.companionAlive ? this.now() : null; }
-  async requestUpgradeResume({ pausedSha256, opId, generation }) {
-    this.owner.push({ pausedSha256, opId, generation });
+  async requestUpgradeResume({ pausedSha256, opId, upgradeOrdinal }) {
+    this.owner.push({ pausedSha256, opId, upgradeOrdinal });
     if (this.paused && this.paused.sha256 === pausedSha256) this.paused = null;
     return true;
   }
   stop() { if (this.running) { this.running = false; this.lastWritten = this.now(); } }
-  start(policySha256, generation) {
+  start(policySha256, upgradeOrdinal) {
     if (this.running) return;
     this.running = true;
-    this.receipts.push({ seq: this.receipts.length + 1, type: 'service-start', body: { policySha256, pid: 1, generation } });
+    this.receipts.push({ seq: this.receipts.length + 1, type: 'service-start', body: { policySha256, pid: 1, upgradeOrdinal } });
   }
   snapshot() { return { holds: [...this.holds].sort(), paused: this.paused, pending: [...this.pending.keys()].sort(), running: this.running, receipts: this.receipts }; }
 }
@@ -246,26 +246,26 @@ export class FakeWindows {
     this.resident.stop();
     return { ok: true, code: null };
   }
-  async record(generation) { try { return JSON.parse(await fs.readFile(path.join(this.root, 'generations', `g${generation}`, 'generation.json'), 'utf8')); } catch { return null; } }
-  async switchScm({ generation }) {
-    this.calls.push(`SwitchScm:${generation}`);
-    if (this.failSwitch(generation)) return { ok: false, code: 'SCM_SWITCH_FAILED' };
+  async record(upgradeOrdinal) { try { return JSON.parse(await fs.readFile(path.join(this.root, 'upgrade-ordinals', `o${upgradeOrdinal}`, 'ordinal.json'), 'utf8')); } catch { return null; } }
+  async switchScm({ upgradeOrdinal }) {
+    this.calls.push(`SwitchScm:${upgradeOrdinal}`);
+    if (this.failSwitch(upgradeOrdinal)) return { ok: false, code: 'SCM_SWITCH_FAILED' };
     const s = await this.state();
     // upgrade-apply.ps1 Invoke-SwitchScm: SERVICES_NOT_STOPPED.
     if (s.resident.state !== 'stopped' || s.broker.state !== 'stopped') return { ok: false, code: 'SERVICES_NOT_STOPPED' };
-    const rec = await this.record(generation);
-    s.resident.binPath = rec?.residentBinPath ?? `gen ${generation} policy ${await shaOf(path.join(this.root, 'config', 'policy.json'))}`;
-    s.broker.binPath = rec?.brokerBinPath ?? `gen ${generation} broker ${await shaOf(path.join(this.root, 'config', 'broker.json'))}`;
+    const rec = await this.record(upgradeOrdinal);
+    s.resident.binPath = rec?.residentBinPath ?? `gen ${upgradeOrdinal} policy ${await shaOf(path.join(this.root, 'config', 'policy.json'))}`;
+    s.broker.binPath = rec?.brokerBinPath ?? `gen ${upgradeOrdinal} broker ${await shaOf(path.join(this.root, 'config', 'broker.json'))}`;
     await this.save(s);
     return { ok: true, code: null };
   }
   // M5: upgrade-apply.ps1 WriteCompanionLaunch (the launch file; the companion task itself is never registered by the channel).
-  async writeCompanionLaunch({ generation }) {
-    this.calls.push(`WriteCompanionLaunch:${generation}`);
+  async writeCompanionLaunch({ upgradeOrdinal }) {
+    this.calls.push(`WriteCompanionLaunch:${upgradeOrdinal}`);
     this.companionTaskRegistrations = this.companionTaskRegistrations ?? 0;
     const s = await this.state();
-    const rec = await this.record(generation);
-    s.companionTask.arguments = rec?.companionTaskArguments ?? `gen ${generation} companion ${await shaOf(path.join(this.root, 'config', 'companion.json'))}`;
+    const rec = await this.record(upgradeOrdinal);
+    s.companionTask.arguments = rec?.companionTaskArguments ?? `gen ${upgradeOrdinal} companion ${await shaOf(path.join(this.root, 'config', 'companion.json'))}`;
     await this.save(s);
     return { ok: true, code: null };
   }
@@ -278,16 +278,16 @@ export class FakeWindows {
   async startServices() {
     this.calls.push('StartServices');
     const cur = JSON.parse(await fs.readFile(path.join(this.root, 'upgrade', 'current.json'), 'utf8'));
-    if (this.failStart(cur.generation)) return { ok: false, code: 'START_FAILED' };
+    if (this.failStart(cur.upgradeOrdinal)) return { ok: false, code: 'START_FAILED' };
     const s = await this.state();
     s.resident.state = 'running'; s.broker.state = 'running';
     await this.save(s);
-    await this.resident.start(await shaOf(path.join(this.root, 'config', 'policy.json')), cur.generation);
+    await this.resident.start(await shaOf(path.join(this.root, 'config', 'policy.json')), cur.upgradeOrdinal);
     return { ok: true, code: null };
   }
-  async verify({ generation }) {
-    this.calls.push(`Verify:${generation}`);
-    return this.failVerify(generation) ? { ok: false, code: 'VERIFY_CHECK_FAILED' } : { ok: true, code: null };
+  async verify({ upgradeOrdinal }) {
+    this.calls.push(`Verify:${upgradeOrdinal}`);
+    return this.failVerify(upgradeOrdinal) ? { ok: false, code: 'VERIFY_CHECK_FAILED' } : { ok: true, code: null };
   }
 }
 
@@ -301,48 +301,48 @@ export class FakeLinux {
   }
   async state() { return JSON.parse(await fs.readFile(this.file, 'utf8')); }
   async save(s) { await fs.writeFile(this.file, json(s)); }
-  async stage({ packageManifestSha256, generation }) {
+  async stage({ packageManifestSha256, upgradeOrdinal }) {
     if (this.unavailable('stage')) return { ok: false, code: U.COMPANION_UNAVAILABLE };
     if (this.failStage) return { ok: false, code: this.failStage, result: this.failStageResult };
     const pkg = JSON.parse(await fs.readFile(path.join(this.root, 'upgrade', 'staged', packageManifestSha256, 'package-manifest.json'), 'utf8'));
     const s = await this.state();
-    s.history[generation] = { manifestSha256: pkg.linux.manifestSha256, ciSourceManifestSha256: pkg.ciSourceManifestSha256 };
-    s.staged = generation;
+    s.history[upgradeOrdinal] = { manifestSha256: pkg.linux.manifestSha256, ciSourceManifestSha256: pkg.ciSourceManifestSha256 };
+    s.staged = upgradeOrdinal;
     await this.save(s);
     return { ok: true, code: null, result: { status: 'LINUX_STAGED', roles: Object.fromEntries(['gitleaks', 'trivy', 'contract-placement'].map((r, i) => [r,
       { policySha256: sha256(`policy ${r} ${packageManifestSha256}`), qualificationSha256: sha256(`qualification ${r} ${i} ${packageManifestSha256}`) }])) } };
   }
-  async switch({ toGeneration }) {
+  async switch({ toUpgradeOrdinal }) {
     if (this.unavailable('switch')) return { ok: false, code: U.COMPANION_UNAVAILABLE };
     if (this.failSwitch) return { ok: false, code: this.failSwitch };
     const s = await this.state();
-    if (s.generation !== toGeneration) { s.generation = toGeneration; s.staged = null; s.at = this.clock.fn(); await this.save(s); }
+    if (s.upgradeOrdinal !== toUpgradeOrdinal) { s.upgradeOrdinal = toUpgradeOrdinal; s.staged = null; s.at = this.clock.fn(); await this.save(s); }
     return { ok: true, code: null, result: { status: 'switched' } };
   }
-  async rollback({ toGeneration }) {
+  async rollback({ toUpgradeOrdinal }) {
     if (this.unavailable('rollback')) return { ok: false, code: U.COMPANION_UNAVAILABLE };
     if (this.failRollback) return { ok: false, code: 'UPGRADE_ROLLBACK_FAILED' };
     const s = await this.state();
-    if (s.generation !== toGeneration) { s.generation = toGeneration; s.at = this.clock.fn(); await this.save(s); }
+    if (s.upgradeOrdinal !== toUpgradeOrdinal) { s.upgradeOrdinal = toUpgradeOrdinal; s.at = this.clock.fn(); await this.save(s); }
     return { ok: true, code: null, result: { status: 'rolled-back' } };
   }
-  async retain({ generation }) {
+  async retain({ upgradeOrdinal }) {
     if (this.unavailable('retain')) return { ok: false, code: U.COMPANION_UNAVAILABLE };
-    this.retained.push(generation);
-    return { ok: true, code: null, result: { status: 'LINUX_RETAINED', generation } };
+    this.retained.push(upgradeOrdinal);
+    return { ok: true, code: null, result: { status: 'LINUX_RETAINED', upgradeOrdinal } };
   }
-  async verify({ generation }) {
+  async verify({ upgradeOrdinal }) {
     if (this.unavailable('verify')) return { ok: false, code: U.COMPANION_UNAVAILABLE };
     const s = await this.state();
-    return s.generation === generation && !this.failVerify(generation) ? { ok: true, code: null } : { ok: false, code: 'UPGRADE_LINUX_VERIFY_REFUSED' };
+    return s.upgradeOrdinal === upgradeOrdinal && !this.failVerify(upgradeOrdinal) ? { ok: true, code: null } : { ok: false, code: 'UPGRADE_LINUX_VERIFY_REFUSED' };
   }
   async readFacts() {
     if (this.unavailable('facts')) return null;
     const s = await this.state();
     const now = this.clock.fn();
     const at = Math.max(s.at, Math.floor(now / (5 * MIN)) * 5 * MIN);
-    const h = s.history[s.generation];
-    return { contract: LINUX_VERSION_FACTS_CONTRACT, generation: s.generation, ciSourceManifestSha256: h.ciSourceManifestSha256, sourceCommit: null, manifestSha256: h.manifestSha256,
+    const h = s.history[s.upgradeOrdinal];
+    return { contract: LINUX_VERSION_FACTS_CONTRACT, upgradeOrdinal: s.upgradeOrdinal, ciSourceManifestSha256: h.ciSourceManifestSha256, sourceCommit: null, manifestSha256: h.manifestSha256,
       roles: {}, pinsOk: true, staged: null, upgradeToolSha256: 'd4'.repeat(32), observedAt: new Date(at).toISOString() };
   }
 }

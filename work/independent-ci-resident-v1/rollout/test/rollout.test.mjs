@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { canonicalJson, sha256 } from '../../src/canonical.mjs';
 import { STATUS_CONTRACT } from '../../src/status.mjs';
-import { GENERATION_CURRENT_CONTRACT, UPGRADE_STATUS_CONTRACT } from '../../src/upgrade-mailbox.mjs';
+import { UPGRADE_ORDINAL_CURRENT_CONTRACT, UPGRADE_STATUS_CONTRACT } from '../../src/upgrade-mailbox.mjs';
 import { buildTestPackage, tempDir } from '../../upgrader/test/fixtures.mjs';
 import { NEXT_CONTRACT, OBSERVATION_CONTRACT, buildRolloutPlan, main, nextStep, observe, validateRolloutPlan } from '../rollout.mjs';
 
@@ -23,7 +23,7 @@ const target = (p, node) => p.nodes.find(n => n.node === node).packageManifestSh
 function obs(p, node, { mode = 'STANDBY', atTarget = false, halt = null, paused = false, consistent = true, op = null, last = null, observed = 1, written = 1 } = {}) {
   return { contract: OBSERVATION_CONTRACT, observedAt: ago(observed), node, unreadable: [],
     resident: { writtenAt: ago(written), node, mode, halt, paused, consistent },
-    generation: { generation: atTarget ? 2 : 1, packageManifestSha256: atTarget ? target(p, node) : hex('0') },
+    upgradeOrdinal: { upgradeOrdinal: atTarget ? 2 : 1, packageManifestSha256: atTarget ? target(p, node) : hex('0') },
     upgrade: { op, last } };
 }
 
@@ -99,7 +99,7 @@ test('next: halts, rollbacks, two holders, paused standbys, stale and missing ob
   const extra = [...base(), { ...obs(p, 'node-a'), node: 'other-node', resident: { ...obs(p, 'node-a').resident, node: 'other-node' } }];
   r = nextStep(p, extra, NOW);
   assert.deepEqual([r.action, r.code], ['BLOCKED', 'ROLLOUT_NODE_NOT_IN_PLAN']);
-  const incomplete = base(); incomplete[1] = { ...incomplete[1], generation: null, unreadable: ['upgrade/current.json'] };
+  const incomplete = base(); incomplete[1] = { ...incomplete[1], upgradeOrdinal: null, unreadable: ['upgrade/current.json'] };
   r = nextStep(p, incomplete, NOW);
   assert.deepEqual([r.action, r.code], ['WAIT', 'ROLLOUT_OBSERVATION_INCOMPLETE']);
   assert.throws(() => nextStep(p, [...base(), obs(p, 'node-b')], NOW), { code: 'ROLLOUT_OBSERVATION_TWICE' });
@@ -204,16 +204,16 @@ test('observe: reads the three files, read-only; missing and malformed files are
     intakePause: null, node: { name: 'node-b', source: null, mode: 'ACTIVE', probe: null }, backfill: { complete: true, published: null, unreadable: null }, current: null, pending: [],
     recent: [], limits: null, queue: null, breaker: null, notices: [], train: { enabled: 'off', last: null }, versions: null, timing: null };
   await fs.writeFile(path.join(root, 'state', 'status.json'), JSON.stringify(status));
-  await fs.writeFile(path.join(root, 'upgrade', 'current.json'), JSON.stringify({ contract: GENERATION_CURRENT_CONTRACT, generation: 2, packageManifestSha256: hex('1'),
+  await fs.writeFile(path.join(root, 'upgrade', 'current.json'), JSON.stringify({ contract: UPGRADE_ORDINAL_CURRENT_CONTRACT, upgradeOrdinal: 2, packageManifestSha256: hex('1'),
     residentManifestSha256: hex('2'), ciSourceManifestSha256: hex('3'), policySha256: hex('4'), installReceiptSha256: hex('5'), stateCompat: { schema: 1, readableBySchemas: [1] },
-    linux: { generation: 2, manifestSha256: hex('6'), ciSourceManifestSha256: hex('3') }, opId: null, at: ago(60) }));
+    linux: { upgradeOrdinal: 2, manifestSha256: hex('6'), ciSourceManifestSha256: hex('3') }, opId: null, at: ago(60) }));
   await fs.writeFile(path.join(root, 'upgrade', 'status.json'), JSON.stringify({ contract: UPGRADE_STATUS_CONTRACT, writtenAt: ago(1), upgraderPid: 2, current: null, op: null,
-    recent: [{ opId: '11111111-1111-4111-8111-111111111111', outcome: 'SUCCEEDED', code: null, generation: 2, at: ago(30) }], generations: [] }));
+    recent: [{ opId: '11111111-1111-4111-8111-111111111111', outcome: 'SUCCEEDED', code: null, upgradeOrdinal: 2, at: ago(30) }], upgradeOrdinals: [] }));
   o = await observe(root, clock);
-  assert.deepEqual([o.node, o.resident.mode, o.resident.consistent, o.generation.generation, o.upgrade.last.outcome, o.unreadable], ['node-b', 'ACTIVE', null, 2, 'SUCCEEDED', []]);
+  assert.deepEqual([o.node, o.resident.mode, o.resident.consistent, o.upgradeOrdinal.upgradeOrdinal, o.upgrade.last.outcome, o.unreadable], ['node-b', 'ACTIVE', null, 2, 'SUCCEEDED', []]);
   await fs.writeFile(path.join(root, 'upgrade', 'current.json'), '{"half":');
   o = await observe(root, clock);
-  assert.deepEqual([o.generation, o.unreadable], [null, ['upgrade/current.json']]);
+  assert.deepEqual([o.upgradeOrdinal, o.unreadable], [null, ['upgrade/current.json']]);
 });
 
 test('封存模式等待服务端交接和后备释放', () => {

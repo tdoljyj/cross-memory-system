@@ -205,8 +205,8 @@ def build_prep(d, verified_word=None):
     os.rename(os.path.join(w, 'tree'), os.path.join(w, 'tree-' + commit[:8]))
     pkg = os.path.join(d, 'pkg')
     files = {'record/source-manifest.json': b'{"sourceSha":"%s"}' % commit.encode(), 'record/installation.json': b'{}', 'record/record-manifest.json': b'{}',
-             'record/signers.json': b'{}', 'linux/bin/clued-ci-install-source-v2': b'installer\n', 'linux/upgrade-v1/bin/clued-ci-upgrade-linux': b'upgrade\n',
-             'linux/upgrade-v1/bin/clued-ci-sign-qualification-v2.mjs': b'upgrade sign\n', 'linux/upgrade-v1/manifest.json': b'{"u":1}',
+             'record/signers.json': b'{}', 'linux/bin/clued-ci-install-source-v2': b'installer\n', 'linux/upgrade-v2/bin/clued-ci-upgrade-linux': b'upgrade\n',
+             'linux/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs': b'upgrade sign\n', 'linux/upgrade-v2/manifest.json': b'{"u":1}',
              'linux/manifest.json': b'{"r":1}', 'linux/bin/clued-ci-resident-linux': b'resident\n'}
     for u in ('worker', 'wsprep', 'archive'):
         files['linux/systemd/clued-ci-%s@.service' % u] = b'[Unit]\n'
@@ -223,7 +223,7 @@ def build_prep(d, verified_word=None):
     ind = os.path.join(w, 'linux', 'in-t')
     copies = {('record', f): ('record', f) for f in ('acceptance.json', 'installation.json', 'record-manifest.json', 'signers.json', 'source-manifest.json')}
     copies.update({('tools', 'clued-ci-install-source-v2'): ('linux', 'bin', 'clued-ci-install-source-v2')})
-    copies.update({('linux-pkg', 'upgrade-v1', *f.split('/')): ('linux', 'upgrade-v1', *f.split('/')) for f in ('bin/clued-ci-upgrade-linux', 'bin/clued-ci-sign-qualification-v2.mjs', 'manifest.json')})
+    copies.update({('linux-pkg', 'upgrade-v2', *f.split('/')): ('linux', 'upgrade-v2', *f.split('/')) for f in ('bin/clued-ci-upgrade-linux', 'bin/clued-ci-sign-qualification-v2.mjs', 'manifest.json')})
     for f in ['manifest.json', 'bin/clued-ci-resident-linux'] + ['systemd/clued-ci-%s@.service' % u for u in ('worker', 'wsprep', 'archive')]:
         copies[('linux-res-pkg', *f.split('/'))] = ('linux', *f.split('/'))
     for dst, src in copies.items():
@@ -237,10 +237,10 @@ def build_prep(d, verified_word=None):
     for n in ('install-resident-linux.sh', 'verify-resident-linux.sh', 'uninstall-resident-linux.sh'):
         with open(os.path.join(w, 'tree-' + commit[:8], *lin, n), 'rb') as a, open(os.path.join(ind, 'tools', n), 'wb') as b:
             b.write(a.read())
-    facts = {'contract': 'clued.independent-ci.linux-version-facts/1', 'staged': None, 'pinsOk': True, 'generation': 1, 'sourceCommit': 'c' * 40,
+    facts = {'contract': 'clued.independent-ci.linux-version-facts/2', 'staged': None, 'pinsOk': True, 'upgradeOrdinal': 1, 'sourceCommit': 'c' * 40,
              'ciSourceManifestSha256': 'a' * 64, 'manifestSha256': 'b' * 64}
-    gen = {'contract': 'clued.independent-ci.resident-generation/1', 'packageManifestSha256': 'f' * 64,
-           'linux': {'generation': 1, 'manifestSha256': 'b' * 64, 'ciSourceManifestSha256': 'a' * 64}}
+    gen = {'contract': 'clued.independent-ci.resident-upgrade-ordinal/1', 'packageManifestSha256': 'f' * 64,
+           'linux': {'upgradeOrdinal': 1, 'manifestSha256': 'b' * 64, 'ciSourceManifestSha256': 'a' * 64}}
     for name, doc in (('facts.json', facts), ('gen.json', gen)):
         with open(os.path.join(d, name), 'w', encoding='utf-8') as f:
             json.dump(doc, f)
@@ -294,6 +294,7 @@ class Prep(unittest.TestCase):
         self.assertIn('"$STG/tools/check-reinstall-history.py" "$RV/tools/"', a)
         self.assertIn('"$STG/upgrade-history.A.json" "$STG/phaseA.sha256" "$RV/"', a)
         self.assertNotIn('upgrade-v1=yes generations= archive=', a)
+        self.assertNotIn('upgrade-v2=yes upgrade-ordinals= archive=', a)
         self.assertLess(b.index('verify-live'), b.index('# B1 [PRIVATE KEY]'))
         self.assertIn('verify-kept', b)
 
@@ -322,7 +323,7 @@ class Prep(unittest.TestCase):
         self.assertNotIn(b'V1_HEAD', rd(w, 'linux', 'in-t', 'tools', 'verify-source-v2.sh'))
         self.assertEqual(out['pinnedFiles'], 24)   # + history verifier
         # the checks of the installed state: Source v2 head and manifest, the resident, the upgrade channel
-        for s in ('quiet_and_installed\n', 'refuse OLD_VERSION_FACTS_NOT_THE_INSTALLED_GENERATION', 'refuse HOST_PINS_CHANGED', 'refuse SIGNED_SET_REFUSED'):
+        for s in ('quiet_and_installed\n', 'refuse OLD_VERSION_FACTS_NOT_THE_INSTALLED_UPGRADE_ORDINAL', 'refuse HOST_PINS_CHANGED', 'refuse SIGNED_SET_REFUSED'):
             self.assertIn(s, a + b, s)
 
     def test_a_changed_signer_is_refused(self):
@@ -596,10 +597,10 @@ class PrepFleet(unittest.TestCase):
         a, b, resume = texts['A.sh'], texts['B.sh'], texts['B-resume.sh']
         self.assertIn('RV="$O/review-A-draft-t"', a)
         # phase A refuses, as root and before it stages anything, an installed Linux that is not the one these scripts were generated for
-        # (the facts and generation record prep.py was given: the plan's expectedInstalledLinux; generate.py --fleet-plan cross-checks them)
-        for line in ('OLD_LINUX_RES_MANIFEST=' + 'b' * 64 + '\n', 'OLD_MANIFEST=' + 'a' * 64 + '\n', 'OLD_GENERATION=1\n'):
+        # (the facts and upgrade ordinal record prep.py was given: the plan's expectedInstalledLinux; generate.py --fleet-plan cross-checks them)
+        for line in ('OLD_LINUX_RES_MANIFEST=' + 'b' * 64 + '\n', 'OLD_MANIFEST=' + 'a' * 64 + '\n', 'OLD_UPGRADE_ORDINAL=1\n'):
             self.assertIn('\n' + line, a)
-        for refusal in ('refuse INSTALLED_MANIFEST_NOT_SOURCE34', '= "$OLD_LINUX_RES_MANIFEST" ] || refuse LINUX_RESIDENT_MANIFEST_NOT_THE_INSTALLED_R5C2', 'refuse OLD_VERSION_FACTS_NOT_THE_INSTALLED_GENERATION'):
+        for refusal in ('refuse INSTALLED_MANIFEST_NOT_SOURCE34', '= "$OLD_LINUX_RES_MANIFEST" ] || refuse LINUX_RESIDENT_MANIFEST_NOT_THE_INSTALLED_R5C2', 'refuse OLD_VERSION_FACTS_NOT_THE_INSTALLED_UPGRADE_ORDINAL'):
             self.assertLess(a.index(refusal), a.index('install -d -o root -g root -m 0700 "$BASE"'), refusal)
         for s in ('VF="$O/linux-version-facts.', 'E="$O/linux-live-manifest.', 'RO="$O/out-B-$SUFFIX-'):
             self.assertIn(s, b); self.assertIn(s, resume)

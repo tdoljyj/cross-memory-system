@@ -46,7 +46,7 @@ $apply = if ($R5c.applyPlanSha256) { @(Get-InstallArgs -Apply) } else { @() }
 def plans(hb_supplied, binding=None, hb_target=HT, with_hb=True):
     up = {'target': UT, 'supplied': False, 'targetExists': False, 'sddl': 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)', 'fingerprint': None, 'verified': False}
     hb = {'target': HT, 'supplied': False, 'targetExists': False, 'directory': HD, 'directorySddl': 'DS', 'sddl': 'FS', 'fingerprint': None, 'verified': False, 'bindingId': None}
-    plan = {'contract': 'clued.independent-ci.resident-install-plan/8', 'secretsFingerprintDirectory': None, 'upgrader': {'service': 'CluedCIUpgrader', 'token': up}}
+    plan = {'contract': 'clued.independent-ci.resident-install-plan/9', 'secretsFingerprintDirectory': None, 'upgrader': {'service': 'CluedCIUpgrader', 'token': up}}
     if with_hb:
         plan['heartbeatToken'] = hb
     no = {'status': 'DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN', 'planSha256': 'a' * 64, 'plan': plan}

@@ -114,7 +114,7 @@ function Write-ContinueUninstallReport([string]$kept, [string]$uninstallReceiptS
 }
 
 # The prior launch finished Linux (or its phase B ran into the launcher's timeout) and stopped before its uninstall began: the
-# installed resident is still there, Linux is (or is becoming) the new package's generation 1. This step replaces the Linux steps only;
+# installed resident is still there, Linux is (or is becoming) the new package's upgrade ordinal 1. This step replaces the Linux steps only;
 # the uninstall preflight, the uninstall and everything after are the launcher's own.
 #   - the installed root is there and its install receipt is the reviewed one;
 #   - $ContinueLinuxFrom 'prior-launch': B's output as the prior launch checked and saved it, by the same rules again;
@@ -136,7 +136,7 @@ function Step-ContinueBeforeUninstall {
     $eb = $null; $fb = $null; $script:ContinueCaptureBuild = $null
     try {
       $capture = New-ContinueCapture $report $stop $ContinueLastRunDirectory
-      $b = Get-ContinuePriorRunResult $report $stop $ContinueLastRunDirectory 'LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1' 'LINUX_PHASE_B_FAILED_AFTER_ITS_TIMEOUT' $capture 'phaseB'
+      $b = Get-ContinuePriorRunResult $report $stop $ContinueLastRunDirectory 'LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1' 'LINUX_PHASE_B_FAILED_AFTER_ITS_TIMEOUT' $capture 'phaseB'
       $ef = Get-FleetOutFile ([string](Get-Key $b.last 'evidence')) '^linux-live-manifest\.[0-9]{8}T[0-9]{6}Z\.txt$'
       $ff = Get-FleetOutFile ([string](Get-Key $b.last 'versionFacts')) '^linux-version-facts\.[0-9]{8}T[0-9]{6}Z\.json$'
       if (-not $ef -or -not $ff) { & $stop 'LINUX_OUTPUT_PATHS_NOT_IN_THE_OUT_DIRECTORY' }
@@ -156,7 +156,7 @@ function Step-ContinueBeforeUninstall {
 }
 
 # The prior launch completed the uninstall and stopped (or was cut off) before the install completed: Linux is the new package's
-# generation 1, the old root is the kept resident-uninstalled-* directory, nothing is installed on the Windows side. This step replaces
+# upgrade ordinal 1, the old root is the kept resident-uninstalled-* directory, nothing is installed on the Windows side. This step replaces
 # the Linux steps and the uninstall; the install preflight, the install and everything after are the launcher's own.
 #   - no resident root, none of the three services; the kept root is the one the prior uninstall reported, a plain directory, the newest
 #     resident-uninstalled-*, holding the reviewed install receipt, the prior uninstall's receipt and the pinned terminal evidence;

@@ -1,4 +1,4 @@
-# Isolated integration boundary: real production verifier readers and generation/chain predicates.
+# Isolated integration boundary: real production verifier readers and upgrade ordinal/chain predicates.
 # SCM/task observations come from the isolated fixture, never from the host. This is not physical-host qualification.
 param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$Verifier,
       [Parameter(Mandatory)][string]$ReceiptsVerifier,[Parameter(Mandatory)][string]$NodeExe,
@@ -11,8 +11,8 @@ if (-not $fullRoot.StartsWith($tempRoot,[StringComparison]::OrdinalIgnoreCase) -
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($Verifier,[ref]$tokens,[ref]$errors)
 if($errors.Count){throw 'VERIFIER_PARSE_REFUSED'}
-foreach($name in @('Get-Field','Sha256File','Sha256Text','Read-ReviewedPublicJson','Get-GenerationFilesSha256',
-  'Test-GenerationCurrent','Test-VersionFacts','Test-TwoSidesConsistent','Get-VerifyVerdict')){
+foreach($name in @('Get-Field','Sha256File','Sha256Text','Read-ReviewedPublicJson','Get-UpgradeOrdinalFilesSha256',
+  'Test-UpgradeOrdinalCurrent','Test-VersionFacts','Test-TwoSidesConsistent','Get-VerifyVerdict')){
   $fun=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true)
   if($null -eq $fun){throw 'VERIFIER_FUNCTION_MISSING'}
   . ([scriptblock]::Create($fun.Extent.Text))
@@ -45,8 +45,8 @@ try{
   $phase='record-installation'
   $null=Read-ReviewedPublicJson (Join-Path $Root 'record\installation.json') $receipt.installationSha256 4MB
   Add-Check $phase $true
-  $gc=Test-GenerationCurrent $Root $receipt $cur.installReceiptSha256
-  Add-Check 'generation-current' $gc.ok $gc.detail
+  $gc=Test-UpgradeOrdinalCurrent $Root $receipt $cur.installReceiptSha256
+  Add-Check 'upgrade-ordinal-current' $gc.ok $gc.detail
   $tc=Test-TwoSidesConsistent $Root '' ([DateTimeOffset]::FromUnixTimeMilliseconds($Now))
   Add-Check 'two-sides-consistent' $tc.ok $tc.detail
   $pause=Join-Path $Root 'state\PAUSED.json'

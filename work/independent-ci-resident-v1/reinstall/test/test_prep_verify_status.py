@@ -66,7 +66,7 @@ class PrepVerifyStatus(unittest.TestCase):
             if fail_word:
                 line = line.replace(real_fail_word(), fail_word)
             fake = ('#!/bin/bash\nok=%d\n' % int(ok) + line + '\necho "{\\"status\\":\\"$status\\"' + extra
-                    + ',\\"upgrade-v1-pins\\":true,\\"generation-current\\":true}"\n')
+                    + ',\\"upgrade-v2-pins\\":true,\\"upgrade-ordinal-current\\":true}"\n')
             (root / 'stg' / 'tools' / 'verify-resident-linux.sh').write_text(fake, encoding='utf-8', newline='\n')
             driver = ('set -euo pipefail\nCASE_DIR=$(cd "$CASE_DIR" && pwd)\nSTG=$CASE_DIR/stg; T=$CASE_DIR/run\nPY=true\n'
                       'refuse() { printf \'REFUSED:%s\n\' "$1"; exit 3; }\n' + seg + 'printf "STEP7_PASSED\n"\n')

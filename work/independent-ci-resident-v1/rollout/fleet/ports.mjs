@@ -5,7 +5,7 @@
 //   deriveRole          linux/bin/clued-ci-upgrade-linux#derive_role (frozen; the Linux stage recomputes it: ROLES_DERIVED_MISMATCH)
 //   canonicalBytes      the same tool's canonical_bytes
 //   rolesDerived        rollout/tools/roles-derived.py with the companion's roles-public.json copy (no configured-directory fallback:
-//                       a node has no root export; a missing or other-generation copy is refused with the notice's code)
+//                       a node has no root export; a missing or other-upgrade ordinal copy is refused with the notice's code)
 // The record inputs and the Linux external pins are install.mjs's (recordInputsFor, linuxExternalPins): one rule for both of a node's ways.
 import { createHash } from 'node:crypto';
 import { PyFloat, pyCanonical, pyCopy, pyDumps, pyEqual, pyLoads } from './pyjson.mjs';
@@ -91,7 +91,8 @@ export function deriveRole(role, policy, payload, newManifestSha, newManifest, f
   return [newPolicy, newPayload];
 }
 
-const ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/1';
+const ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/2';
+const LEGACY_ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/1';
 const ROLES_PUBLIC_NAMES = Object.freeze(FORMAL_ROLES.flatMap(r => [`${r}.json`, `${r}.qualification.json`]));
 const ROLES_PUBLIC_MAX_BYTES = 192 * 1024;
 const ROLES_PUBLIC_FILE_MAX_BYTES = 16 * 1024;
@@ -100,21 +101,26 @@ const B64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const ISO_TZ = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/;
 const isInt = v => typeof v === 'number' && Number.isSafeInteger(v);
 
-// The companion's copy (roles-public.json next to the version facts): { name: bytes } for the facts' generation; absent or another
-// generation is refused here (the Python tool fell back to a root export the node does not have).
-export function companionCopy(rolesPublic, generation) {
+// The companion's copy (roles-public.json next to the version facts): { name: bytes } for the facts' upgrade ordinal; absent or another
+// upgrade ordinal is refused here (the Python tool fell back to a root export the node does not have).
+export function companionCopy(rolesPublic, upgradeOrdinal) {
   need(rolesPublic !== null, 'ROLES_PUBLIC_COPY_MISSING');
   let doc;
   try {
     if (!(rolesPublic.length > 0 && rolesPublic.length <= ROLES_PUBLIC_MAX_BYTES)) throw new Error('size');
     doc = pyLoads(new TextDecoder('utf-8', { fatal: true }).decode(rolesPublic));
-    if (!isDict(doc) || Object.keys(doc).sort().join('|') !== 'contract|factsObservedAt|files|generation|observedAt' || doc.contract !== ROLES_PUBLIC_CONTRACT
-      || !isInt(doc.generation) || !isDict(doc.files) || Object.keys(doc.files).sort().join('|') !== [...ROLES_PUBLIC_NAMES].sort().join('|')) throw new Error('shape');
+    // LEGACY transition entry (naming PR-C, task b886f783; PR-G deletes it): an installed node's roles-public.json is still /1 with `generation`
+    if (isDict(doc) && doc.contract === LEGACY_ROLES_PUBLIC_CONTRACT && Object.hasOwn(doc, 'generation') && !Object.hasOwn(doc, 'upgradeOrdinal')) {
+      const { generation, ...rest } = doc;
+      doc = { ...rest, contract: ROLES_PUBLIC_CONTRACT, upgradeOrdinal: generation };
+    }
+    if (!isDict(doc) || Object.keys(doc).sort().join('|') !== 'contract|factsObservedAt|files|observedAt|upgradeOrdinal' || doc.contract !== ROLES_PUBLIC_CONTRACT
+      || !isInt(doc.upgradeOrdinal) || !isDict(doc.files) || Object.keys(doc.files).sort().join('|') !== [...ROLES_PUBLIC_NAMES].sort().join('|')) throw new Error('shape');
   } catch (e) {
     if (e instanceof Refused) throw e;
     throw new Refused('ROLES_PUBLIC_COPY_REFUSED');
   }
-  need(isInt(generation) && doc.generation === generation, 'ROLES_PUBLIC_COPY_OTHER_GENERATION', { copyGeneration: doc.generation, factsGeneration: generation });
+  need(isInt(upgradeOrdinal) && doc.upgradeOrdinal === upgradeOrdinal, 'ROLES_PUBLIC_COPY_OTHER_UPGRADE_ORDINAL', { copyUpgradeOrdinal: doc.upgradeOrdinal, factsUpgradeOrdinal: upgradeOrdinal });
   const files = {};
   for (const name of ROLES_PUBLIC_NAMES) {
     const entry = doc.files[name];
@@ -132,7 +138,7 @@ export function rolesDerived({ toolBytes, readSourceFile, manifestBytes, ciSha, 
   need(HEX64.test(ciSha ?? ''), 'USAGE');
   let facts;
   try { facts = pyLoads(new TextDecoder('utf-8', { fatal: true }).decode(factsBytes)); } catch { throw new Refused('LINUX_VERSION_FACTS_REFUSED'); }
-  need(isDict(facts) && get(facts, 'contract') === 'clued.independent-ci.linux-version-facts/1' && isDict(get(facts, 'roles')), 'LINUX_VERSION_FACTS_REFUSED');
+  need(isDict(facts) && get(facts, 'contract') === 'clued.independent-ci.linux-version-facts/2' && isDict(get(facts, 'roles')), 'LINUX_VERSION_FACTS_REFUSED');
   need(typeof facts.observedAt === 'string' && ISO_TZ.test(facts.observedAt) && Number.isFinite(Date.parse(facts.observedAt)), 'LINUX_VERSION_FACTS_REFUSED');
   need(Math.abs(now - Date.parse(facts.observedAt)) <= FACTS_MAX_AGE_MS, 'LINUX_VERSION_FACTS_NOT_FRESH', { observedAt: facts.observedAt });
   const toolSha = sha(toolBytes);
@@ -146,7 +152,7 @@ export function rolesDerived({ toolBytes, readSourceFile, manifestBytes, ciSha, 
     need(b.length > 0, 'PINNED_FILE_EMPTY', { path: rel });
     return sha(b);
   };
-  const copy = companionCopy(rolesPublic, get(facts, 'generation'));
+  const copy = companionCopy(rolesPublic, get(facts, 'upgradeOrdinal'));
   const out = {};
   for (const role of FORMAL_ROLES) {
     const r = isDict(facts.roles[role]) ? facts.roles[role] : {};

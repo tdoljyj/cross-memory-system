@@ -43,8 +43,8 @@ test('config: exact keys, pauseConfirmMs >= 420 s, a public key only, and the ha
   assert.throws(() => validateUpgraderConfig({ ...c, supabaseUrl: 'http://insecure.example' }), { detail: 'origins' });
   assert.throws(() => validateUpgraderConfig({ ...c, tokenFile: '\\\\server\\share\\t' }), { detail: 'paths' });
   assert.throws(() => validateUpgraderConfig({ ...c, extra: 1 }), { code: 'UPGRADER_CONFIG_REFUSED' });
-  // The Linux half keeps 3 generations: the Windows side the same (round 2 of the PR-1 review).
-  for (const keepGenerations of [2, 4, 10]) assert.throws(() => validateUpgraderConfig({ ...c, keepGenerations }), { detail: 'keepGenerations' });
+  // The Linux half keeps 3 upgrade ordinals: the Windows side the same (round 2 of the PR-1 review).
+  for (const keepUpgradeOrdinals of [2, 4, 10]) assert.throws(() => validateUpgraderConfig({ ...c, keepUpgradeOrdinals }), { detail: 'keepUpgradeOrdinals' });
   assert.throws(() => validateUpgraderConfig({ ...c, timeouts: { ...c.timeouts, drainMaxMinutes: 121 } }), { detail: 'timeouts' });
   const file = path.join(root, 'upgrader.json');
   const bytes = Buffer.from(JSON.stringify(c));
@@ -129,8 +129,8 @@ test('grant client: only the configured endpoint, the public key, the token hash
 });
 
 test('windows port: fixed argv, one JSON line, exit 0 only on success', async () => {
-  assert.deepEqual(applyArgs('C:\\u\\upgrade-apply.ps1', 'SwitchScm', { opId: OP, planSha256: PKG, generation: 3 }).slice(-8),
-    ['-Action', 'SwitchScm', '-OpId', OP, '-PlanSha256', PKG, '-Generation', '3']);
+  assert.deepEqual(applyArgs('C:\\u\\upgrade-apply.ps1', 'SwitchScm', { opId: OP, planSha256: PKG, upgradeOrdinal: 3 }).slice(-8),
+    ['-Action', 'SwitchScm', '-OpId', OP, '-PlanSha256', PKG, '-UpgradeOrdinal', '3']);
   assert.throws(() => applyArgs('x', 'Invoke-Expression', { opId: OP, planSha256: PKG }), { code: 'UPGRADE_APPLY_ARGS_REFUSED' });
   assert.throws(() => applyArgs('x', 'Verify', { opId: OP, planSha256: PKG, expectPausedSha256: 'not-a-sha' }), { code: 'UPGRADE_APPLY_ARGS_REFUSED' });
   assert.deepEqual(parseApplyOutput(0, 'noise\n{"ok":true,"code":null,"resident":{"state":"stopped"}}'), { ok: true, code: null, resident: { state: 'stopped' } });
@@ -201,7 +201,7 @@ test('resident port: the frozen observation surface and the drop boxes, with the
   assert.deepEqual(await p.pauseState(), { sha256: sha256(paused), requestSha256: sha256(bytes) });
   // Receipts: names, and the bodies of the three frozen types only.
   const receipt = (seq, type, body) => fs.writeFile(path.join(root, 'state', 'receipts', `${String(seq).padStart(8, '0')}-${type}.json`), JSON.stringify({ body }));
-  await receipt(1, 'service-start', { policySha256: PKG, generation: 1 });
+  await receipt(1, 'service-start', { policySha256: PKG, upgradeOrdinal: 1 });
   await receipt(2, 'train-run-intent', {});
   await receipt(3, 'paused', { reason: 'x' });
   assert.equal(await p.receiptHead(), 3);
@@ -213,7 +213,7 @@ test('resident port: the frozen observation surface and the drop boxes, with the
   assert.equal(await p.brokerPending(), 1);
   await fs.writeFile(path.join(root, 'mailbox', 'responses', 'heartbeat.json'), JSON.stringify({ contract: 'x', at: T0 }));
   assert.equal(await p.companionHeartbeat(), T0);
-  await p.requestUpgradeResume({ pausedSha256: sha256(paused), opId: OP, generation: 2 });
+  await p.requestUpgradeResume({ pausedSha256: sha256(paused), opId: OP, upgradeOrdinal: 2 });
   const [ownerFile] = await fs.readdir(path.join(root, 'owner'));
   validateUpgradeResume(JSON.parse(await fs.readFile(path.join(root, 'owner', ownerFile), 'utf8')));
 });
@@ -232,28 +232,28 @@ test('linux port: through the upgrade mailbox; a resumed call finds its own requ
     }
   };
   const port = await LinuxPort.open(path.join(root, 'mailbox'), { clock: () => now, sleep: async ms => { await pass(); now += ms; }, pollMs: 10_000 });
-  answer = () => ({ exit: 0, stdout: '{"status":"LINUX_SWITCHED","generation":2}' });
-  const r = await port.switch({ opId: OP, fromGeneration: 1, toGeneration: 2, linuxManifestSha256: PKG }, 80);
+  answer = () => ({ exit: 0, stdout: '{"status":"LINUX_SWITCHED","upgradeOrdinal":2}' });
+  const r = await port.switch({ opId: OP, fromUpgradeOrdinal: 1, toUpgradeOrdinal: 2, linuxManifestSha256: PKG }, 80);
   assert.equal(r.ok, true);
   // Again with the same key: the same request, already answered (no second request file).
-  const again = await port.switch({ opId: OP, fromGeneration: 1, toGeneration: 2, linuxManifestSha256: PKG }, 80);
+  const again = await port.switch({ opId: OP, fromUpgradeOrdinal: 1, toUpgradeOrdinal: 2, linuxManifestSha256: PKG }, 80);
   assert.equal(again.requestId, r.requestId);
   assert.equal((await fs.readdir(path.join(root, 'mailbox', 'requests'))).length, 1);
   // Nobody answers: after the 5 minute deadline, unavailable.
   answer = null;
-  const lost = await port.verify({ opId: OP, generation: 2 }, 100);
+  const lost = await port.verify({ opId: OP, upgradeOrdinal: 2 }, 100);
   assert.equal(lost.code, U.COMPANION_UNAVAILABLE);
   // A refusal in the root tool's own format: the class code (upgradeCode) is what the upgrader acts on.
   answer = () => ({ exit: 1, stdout: JSON.stringify({ status: 'REFUSED', sub: 'switch', code: 'LINUX_QUIESCENCE_UNCONFIRMED', upgradeCode: 'UPGRADE_LINUX_QUIESCENCE_UNCONFIRMED', detail: {} }) });
-  const q = await port.switch({ opId: OP, fromGeneration: 2, toGeneration: 3, linuxManifestSha256: PKG }, 81);
+  const q = await port.switch({ opId: OP, fromUpgradeOrdinal: 2, toUpgradeOrdinal: 3, linuxManifestSha256: PKG }, 81);
   assert.deepEqual([q.ok, q.code, q.result.code], [false, U.LINUX_QUIESCENCE_UNCONFIRMED, 'LINUX_QUIESCENCE_UNCONFIRMED']);
   // A class code from outside this channel is not taken.
   answer = () => ({ exit: 1, stdout: JSON.stringify({ status: 'REFUSED', sub: 'stage', code: 'X', upgradeCode: 'SOMETHING_ELSE' }) });
-  const s = await port.stage({ opId: OP, packageManifestSha256: PKG, generation: 2, linuxManifestSha256: PKG }, 65);
+  const s = await port.stage({ opId: OP, packageManifestSha256: PKG, upgradeOrdinal: 2, linuxManifestSha256: PKG }, 65);
   assert.equal(s.code, 'UPGRADE_LINUX_TOOL_FAILED');
-  // retain: the tool's argv (clued-ci-upgrade-linux SPEC: --op and --keep required, --generation = current).
-  answer = r2 => { assert.deepEqual(upgradeToolArgs(r2), ['retain', '--op', OP, '--keep', '3', '--generation', '2']); return { exit: 0, stdout: '{"status":"LINUX_RETAINED","generation":2}' }; };
-  assert.equal((await port.retain({ opId: OP, generation: 2 }, 300)).ok, true);
+  // retain: the tool's argv (clued-ci-upgrade-linux SPEC: --op and --keep required, --upgrade-ordinal = current).
+  answer = r2 => { assert.deepEqual(upgradeToolArgs(r2), ['retain', '--op', OP, '--keep', '3', '--upgrade-ordinal', '2']); return { exit: 0, stdout: '{"status":"LINUX_RETAINED","upgradeOrdinal":2}' }; };
+  assert.equal((await port.retain({ opId: OP, upgradeOrdinal: 2 }, 300)).ok, true);
 });
 
 test('package: read once, every byte hashed; links, a changed file and a non-canonical manifest are refused', async t => {
@@ -314,7 +314,7 @@ test('linux port: a rollback re-run every minute for a whole day keeps sending t
   const pass = async () => {
     if (!up) return;
     for (const r of await companion.pending()) if (!r.refused) {
-      const resp = responseFromTool(r, { exit: 0, stdout: '{"status":"LINUX_ROLLED_BACK","generation":1}' }, () => now);
+      const resp = responseFromTool(r, { exit: 0, stdout: '{"status":"LINUX_ROLLED_BACK","upgradeOrdinal":1}' }, () => now);
       await companion.respond(r, { ok: resp.ok, code: resp.code, tool: resp.tool, result: resp.result });
     }
   };
@@ -322,7 +322,7 @@ test('linux port: a rollback re-run every minute for a whole day keeps sending t
   // The machine's rollback-switch-linux: the same key (its intent's seq) on every re-run, then the 60 s wait.
   let r, calls = 0;
   while (now - T0 < 23 * 3_600_000) {
-    r = await port.rollback({ opId: OP, fromGeneration: 2, toGeneration: 1 }, 220);
+    r = await port.rollback({ opId: OP, fromUpgradeOrdinal: 2, toUpgradeOrdinal: 1 }, 220);
     assert.equal(r.code, U.COMPANION_UNAVAILABLE);
     assert.notEqual(r.requestId, null, `call ${calls}: a request was sent`);
     calls += 1;
@@ -330,6 +330,19 @@ test('linux port: a rollback re-run every minute for a whole day keeps sending t
   }
   assert.ok(calls > 50, `${calls} calls`);
   up = true;
-  r = await port.rollback({ opId: OP, fromGeneration: 2, toGeneration: 1 }, 220);
+  r = await port.rollback({ opId: OP, fromUpgradeOrdinal: 2, toUpgradeOrdinal: 1 }, 220);
   assert.deepEqual([r.ok, r.code], [true, null]);
+});
+
+// Task b886f783 PR-C: the plan names the node-local upgrade ordinal by its own words, and the next ordinal is the current one plus one.
+test('plan: keys are fromUpgradeOrdinal/toUpgradeOrdinal with to = from + 1, contract /2; the old keys are refused', async () => {
+  const { PLAN_CONTRACT, validatePlan } = await import('../src/plan.mjs');
+  assert.equal(PLAN_CONTRACT, 'clued.independent-ci.resident-upgrade-plan/2');
+  const plan = { contract: PLAN_CONTRACT, opId: OP, node: 'n', requestSha256: PKG, packageManifestSha256: PKG, packageDirectory: 'p',
+    fromUpgradeOrdinal: 4, toUpgradeOrdinal: 5, acceptanceDecisionRef: 'd', drainMaxMinutes: 5, grantResource: 'r', current: {}, target: {}, dirs: [], slots: [], scm: {}, companionTask: 'arguments' };
+  assert.equal(validatePlan(plan), plan);
+  assert.throws(() => validatePlan({ ...plan, toUpgradeOrdinal: 6 }), { code: U.JOURNAL_INCONSISTENT });
+  const old = { ...plan, fromGeneration: 4, toGeneration: 5 };
+  delete old.fromUpgradeOrdinal; delete old.toUpgradeOrdinal;
+  assert.throws(() => validatePlan(old), { code: U.JOURNAL_INCONSISTENT }, 'a plan with the old key names is not a plan of this channel');
 });

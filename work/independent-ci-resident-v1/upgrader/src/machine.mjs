@@ -10,7 +10,7 @@
 // step, a wait or the end. step() acts on it: it writes the step's intent, acts through the ports, observes, and writes the
 // result. The journal is the only state, so a restart anywhere (intent written, result not) reads it again: the open step
 // is re-observed (journal.mjs Journal.recover) and either recorded as replayed, redone, finished item by item, or refused as
-// UPGRADE_JOURNAL_INCONSISTENT. Every effect is idempotent per item, and every byte the upgrade leaves behind (the generation
+// UPGRADE_JOURNAL_INCONSISTENT. Every effect is idempotent per item, and every byte the upgrade leaves behind (the upgrade ordinal
 // files, receipt, current.json) is computed from the journal's own records, so a resumed run ends byte for byte where an
 // uninterrupted one does.
 //
@@ -26,13 +26,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ResidentError, digest, isoNow, sha256 } from '../../src/canonical.mjs';
 import { exists, readBounded } from '../../src/store.mjs';
-import { GENERATION_CURRENT_CONTRACT, consistent, parseGenerationCurrent, validateGenerationCurrent } from '../../src/upgrade-mailbox.mjs';
+import { UPGRADE_ORDINAL_CURRENT_CONTRACT, consistent, parseUpgradeOrdinalCurrent, validateUpgradeOrdinalCurrent } from '../../src/upgrade-mailbox.mjs';
 import { U, categoryOf, outcomeOf, ownCode } from './codes.mjs';
 import { Journal, RETRY_SLOTS, jsonBytes, observation, seqFor, writeBytesNew } from './journal.mjs';
 import { ALL_SLOTS, GENERATED_SLOTS, RECEIPT_SLOT, buildPlan, validatePlan } from './plan.mjs';
 import { readPackageOnce } from './package.mjs';
 import { validateUpgradeRequest } from './request.mjs';
-import { Generations, fileSha } from './generations.mjs';
+import { UpgradeOrdinals, fileSha } from './upgrade-ordinals.mjs';
 import { pauseRequestBytes } from './resident-ports.mjs';
 
 const MIN = 60_000, HOUR = 3_600_000;
@@ -44,7 +44,7 @@ export const GRANT_DOOR_GIVE_UP_MS = 24 * HOUR;
 export const ROLLBACK_WAIT_MAX_MS = 24 * HOUR;
 const ROLE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 const HEX = /^[0-9a-f]{64}$/;
-export const RECEIPT_CONTRACT_V6 = 'clued.independent-ci.resident-install-receipt/6';
+export const RECEIPT_CONTRACT_V7 = 'clued.independent-ci.resident-install-receipt/7';
 const ABORT_AT_SWITCH = new Set([U.LINUX_QUIESCENCE_UNCONFIRMED, U.LINUX_HOST_FACTS_CHANGED]);
 const LINUX_STAGE_CODES = new Set([U.LINUX_STAGE_REFUSED, U.LINUX_HOST_FACTS_CHANGED]);
 // The receipt fields /5 names after the files the install compiled (install-resident.ps1 'service-hosts', 'broker-config').
@@ -166,7 +166,7 @@ export const applyFailure = (where, r = null) => ({ where, applyCode: typeof r?.
   applyAt: typeof r?.at === 'string' && r.at.length > 0 ? r.at.replace(/[^A-Za-z0-9_.:-]/g, '.').slice(0, 80) : null });
 // What the Linux tool itself said, kept next to this channel's code: the class code stays what the machine acts on, the tool's own
 // code and its scalar detail are no longer dropped (DESK 2026-11-12: UPGRADE_LINUX_STAGE_REFUSED with an empty detail hid
-// LIVE_NOT_THE_CURRENT_GENERATION / item source-v2, readable only in the companion's mailbox response). The journal admits only ids,
+// LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL / item source-v2, readable only in the companion's mailbox response). The journal admits only ids,
 // codes, digests, numbers and flags (journal.mjs checkDetail): a string (or a list of strings, joined with '.') is kept with every
 // other character turned into '.' and cut to 80, as applyFailure does with applyAt; objects are left out.
 const TOOL_CODE = /^[A-Z][A-Z0-9_]{0,79}$/;
@@ -199,7 +199,7 @@ const iso = ms => new Date(ms).toISOString();
 
 export class Machine {
   // root: the resident root (C:\ProgramData\CluedIndependentCI\resident); opId: the operation; config: upgrader.json.
-  constructor({ root, opId, config, clock = Date.now, pid = process.pid, ports, generations = null, readPackage = readPackageOnce, sleep = null }) {
+  constructor({ root, opId, config, clock = Date.now, pid = process.pid, ports, upgradeOrdinals = null, readPackage = readPackageOnce, sleep = null }) {
     this.root = root;
     this.opId = opId;
     this.config = config;
@@ -210,7 +210,7 @@ export class Machine {
     this.resident = ports.resident;
     this.windows = ports.windows;
     this.linux = ports.linux;
-    this.gens = generations ?? new Generations(root);
+    this.ordinals = upgradeOrdinals ?? new UpgradeOrdinals(root);
     this.readPackage = readPackage;
     this.opsRoot = path.join(root, 'upgrade', 'ops');
     this.journal = Journal.open(this.opsRoot, opId, { clock, pid });
@@ -232,9 +232,9 @@ export class Machine {
     }
     if (d.kind === 'terminal') {
       if (d.cleanup) await this.cleanup(j, {});
-      const generation = d.success ? j.plan.toGeneration : (j.plan?.fromGeneration ?? (await this.currentGeneration()));
+      const upgradeOrdinal = d.success ? j.plan.toUpgradeOrdinal : (j.plan?.fromUpgradeOrdinal ?? (await this.currentUpgradeOrdinal()));
       const grantId = entryOf(j, 'grant')?.result?.detail?.grantId ?? null;
-      const terminal = await this.journal.terminal({ outcome: d.outcome, code: d.code, generation, grantId });
+      const terminal = await this.journal.terminal({ outcome: d.outcome, code: d.code, upgradeOrdinal, grantId });
       return { done: true, terminal };
     }
     if (d.kind === 'continue') {
@@ -298,21 +298,21 @@ export class Machine {
   applyArgs(j, extra = {}) { return { opId: this.opId, planSha256: j.planSha256, ...extra }; }
   opFile(name) { return path.join(this.opsRoot, this.opId, name); }
 
-  async currentGeneration() {
-    try { return parseGenerationCurrent(await readBounded(this.gens.currentFile, 8192, 'GENERATION_CURRENT_REFUSED')).generation; } catch { return 0; }
+  async currentUpgradeOrdinal() {
+    try { return parseUpgradeOrdinalCurrent(await readBounded(this.ordinals.currentFile, 8192, 'UPGRADE_ORDINAL_CURRENT_REFUSED')).upgradeOrdinal; } catch { return 0; }
   }
 
   async readCurrent() {
-    try { return parseGenerationCurrent(await readBounded(this.gens.currentFile, 8192, 'GENERATION_CURRENT_REFUSED')); } catch { return null; }
+    try { return parseUpgradeOrdinalCurrent(await readBounded(this.ordinals.currentFile, 8192, 'UPGRADE_ORDINAL_CURRENT_REFUSED')); } catch { return null; }
   }
 
   // Everything ACCEPT reads of the node: current.json, the install receipt, the live slots and content-addressed directories.
   async nodeState() {
-    const bytes = await readBounded(this.gens.currentFile, 8192, U.CHANNEL_CHANGE_NEEDS_REINSTALL);
-    const generation = parseGenerationCurrent(bytes);
-    const receiptBytes = await readBounded(this.gens.live(RECEIPT_SLOT), 1024 * 1024, U.CHANNEL_CHANGE_NEEDS_REINSTALL);
-    const inv = await this.gens.inventory(ALL_SLOTS);
-    return { generation, generationSha256: sha256(bytes), receipt: JSON.parse(receiptBytes.toString('utf8')), receiptSha256: sha256(receiptBytes), live: inv.live, dirs: inv.dirs };
+    const bytes = await readBounded(this.ordinals.currentFile, 8192, U.CHANNEL_CHANGE_NEEDS_REINSTALL);
+    const currentJson = parseUpgradeOrdinalCurrent(bytes);
+    const receiptBytes = await readBounded(this.ordinals.live(RECEIPT_SLOT), 1024 * 1024, U.CHANNEL_CHANGE_NEEDS_REINSTALL);
+    const inv = await this.ordinals.inventory(ALL_SLOTS);
+    return { currentJson, currentSha256: sha256(bytes), receipt: JSON.parse(receiptBytes.toString('utf8')), receiptSha256: sha256(receiptBytes), live: inv.live, dirs: inv.dirs };
   }
 
   async computePlan(j) {
@@ -357,19 +357,19 @@ export class Machine {
     const ps = await this.resident.pauseState();
     if (ps && pauses.some(p => p.intent.args.requestSha256 === ps.requestSha256)) {
       if (await this.markerOnce(`resume-requested-${ps.sha256.slice(0, 16)}.json`, jsonBytes({ pausedSha256: ps.sha256 }))) {
-        await this.resident.requestUpgradeResume({ pausedSha256: ps.sha256, opId: this.opId, generation: j.plan.fromGeneration });
+        await this.resident.requestUpgradeResume({ pausedSha256: ps.sha256, opId: this.opId, upgradeOrdinal: j.plan.fromUpgradeOrdinal });
       }
     }
     if (entryOf(j, 'hold')?.result?.ok) await this.resident.liftHold(this.opId);
     if (withdrawStaged && j.plan) {
-      const from = this.gens.staged(j.plan.packageManifestSha256);
+      const from = this.ordinals.staged(j.plan.packageManifestSha256);
       const to = this.opFile('staged-withdrawn');
       if ((await exists(from)) && !(await exists(to))) await fs.rename(from, to);
     }
   }
 
-  // The verify conditions (spec B1) for generation `generation`, then upgrade-apply Verify and linux-upgrade-verify.
-  async verifyPoll(j, intent, { generation, policySha256, stopStep, startStep, codes, companionWaitMs = 0 }) {
+  // The verify conditions (spec B1) for upgrade ordinal `upgradeOrdinal`, then upgrade-apply Verify and linux-upgrade-verify.
+  async verifyPoll(j, intent, { upgradeOrdinal, policySha256, stopStep, startStep, codes, companionWaitMs = 0 }) {
     const now = this.clock();
     const deadline = Date.parse(intent.at) + this.t.verifyMaxMs;
     const stop = entryOf(j, stopStep).intent;
@@ -391,78 +391,78 @@ export class Machine {
       runner: scm.ok === true && scm.runner?.originalBinary === true && scm.runner?.state === 'stopped',
       broker: (await this.resident.brokerPending()) === 0,
       companion: this.heartbeatFresh(hb, now, startAt),
-      versions: cons === true && current?.generation === generation,
+      versions: cons === true && current?.upgradeOrdinal === upgradeOrdinal,
     };
     const waiting = Object.keys(conditions).filter(k => !conditions[k]);
     if (waiting.length === 0) {
       const ps = await this.resident.pauseState();
-      const w = await this.windows.verify(this.applyArgs(j, { generation, expectPausedSha256: ps?.sha256 ?? null }));
+      const w = await this.windows.verify(this.applyArgs(j, { upgradeOrdinal, expectPausedSha256: ps?.sha256 ?? null }));
       if (!w.ok) {
         const failure = applyFailure('verify', w);
         return { ok: false, code: codes.fail, detail: { cause: 'windows', windowsCode: failure.applyCode, ...failure } };
       }
-      const l = await this.linux.verify({ opId: this.opId, generation }, intent.seq);
+      const l = await this.linux.verify({ opId: this.opId, upgradeOrdinal }, intent.seq);
       if (!l.ok && l.code === U.COMPANION_UNAVAILABLE && codes.companion && now < Date.parse(intent.at) + companionWaitMs) return waitFor(POLL.transient, { code: codes.companion, waiting: 'linux-verify' });
       if (!l.ok) return { ok: false, code: codes.fail, detail: { cause: 'linux', ...linuxFailure('verify', l), linuxCode: l.code ?? null } };
-      return okd({ generation });
+      return okd({ upgradeOrdinal });
     }
     // Waiting only for the companion (its heartbeat, its version facts): a rollback waits up to companionWaitMs for it.
     // Versions count as waiting for the companion only while there are no fresh facts; facts that disagree (or another
-    // generation) are not something the companion's return can mend.
+    // upgrade ordinal) are not something the companion's return can mend.
     const onlyCompanion = waiting.every(k => k === 'companion' || (k === 'versions' && cons === null));
     if (now >= deadline && onlyCompanion && codes.companion && now < Date.parse(intent.at) + companionWaitMs) return waitFor(POLL.transient, { code: codes.companion, waiting: waiting[0] });
     if (now >= deadline) return { ok: false, code: onlyCompanion && codes.companion ? codes.companion : (cons === false ? codes.skew : codes.timeout), detail: { waiting: waiting[0] } };
     return waitFor(Math.min(POLL.verify, deadline - now), { code: null, waiting: waiting[0] });
   }
 
-  // The install receipt /6 of the new generation: every field of the previous one, then what this upgrade changed.
+  // The install receipt /7 of the new upgrade ordinal: every field of the previous one, then what this upgrade changed.
   receiptOf(j, intent, prev, prevSha, scm, newShas, rolesOf = null) {
     const plan = j.plan;
     const grant = entryOf(j, 'grant').result;
-    const out = { ...prev, contract: RECEIPT_CONTRACT_V6, generation: plan.toGeneration, packageManifestSha256: plan.packageManifestSha256,
+    const out = { ...prev, contract: RECEIPT_CONTRACT_V7, upgradeOrdinal: plan.toUpgradeOrdinal, packageManifestSha256: plan.packageManifestSha256,
       windowsLayout: plan.target.windowsLayout, stateCompat: plan.target.stateCompat, policySha256: plan.target.policySha256,
       companionConfigSha256: plan.target.companionConfigSha256, sourceManifestSha256: plan.target.sourceManifestSha256,
       acceptanceSha256: newShas['record\\acceptance.json'], installationSha256: newShas['record\\installation.json'],
       residentManifestSha256: plan.target.residentManifestSha256, ciSourceManifestSha256: plan.target.ciSourceManifestSha256,
       residentBinaryPath: scm.resident.binPath, brokerBinaryPath: scm.broker.binPath,
       companionTaskAction: { path: scm.companionTask.path, arguments: scm.companionTask.arguments },
-      linux: { generation: plan.toGeneration, manifestSha256: plan.target.linux.manifestSha256, ciSourceManifestSha256: plan.target.ciSourceManifestSha256,
+      linux: { upgradeOrdinal: plan.toUpgradeOrdinal, manifestSha256: plan.target.linux.manifestSha256, ciSourceManifestSha256: plan.target.ciSourceManifestSha256,
         qualificationsSha256: rolesOf ?? prev.linux?.qualificationsSha256 ?? {} },
       upgrader: prev.upgrader ?? null, writtenBy: 'CluedCIUpgrader', inheritedFrom: prevSha,
       upgrade: { opId: this.opId, requestId: j.request.requestId, grantId: grant.detail.grantId, grantReceiptId: grant.detail.receiptId, decisionRef: plan.acceptanceDecisionRef,
-        fromGeneration: plan.fromGeneration, startedAt: grant.at, completedAt: intent.at } };
+        fromUpgradeOrdinal: plan.fromUpgradeOrdinal, startedAt: grant.at, completedAt: intent.at } };
     for (const [slot, key] of Object.entries(COMPILED_RECEIPT_KEYS)) if (newShas[slot]) out[key] = newShas[slot];
     return out;
   }
 
   currentOf(j, intent, receiptSha256) {
     const plan = j.plan;
-    return validateGenerationCurrent({ contract: GENERATION_CURRENT_CONTRACT, generation: plan.toGeneration, packageManifestSha256: plan.packageManifestSha256,
+    return validateUpgradeOrdinalCurrent({ contract: UPGRADE_ORDINAL_CURRENT_CONTRACT, upgradeOrdinal: plan.toUpgradeOrdinal, packageManifestSha256: plan.packageManifestSha256,
       residentManifestSha256: plan.target.residentManifestSha256, ciSourceManifestSha256: plan.target.ciSourceManifestSha256, policySha256: plan.target.policySha256,
       installReceiptSha256: receiptSha256, stateCompat: plan.target.stateCompat,
-      linux: { generation: plan.toGeneration, manifestSha256: plan.target.linux.manifestSha256, ciSourceManifestSha256: plan.target.ciSourceManifestSha256 },
+      linux: { upgradeOrdinal: plan.toUpgradeOrdinal, manifestSha256: plan.target.linux.manifestSha256, ciSourceManifestSha256: plan.target.ciSourceManifestSha256 },
       opId: this.opId, at: intent.at });
   }
 
   // The objects switch-windows touches, as one map (journal before/planned/after).
   async switchObservation(j) {
-    const plan = j.plan, n = plan.fromGeneration;
+    const plan = j.plan, n = plan.fromUpgradeOrdinal;
     const o = {};
     for (const s of plan.slots) {
-      o[`live:${s.target}`] = observation(await fileSha(this.gens.live(s.target)));
-      o[`kept:${s.target}`] = observation(await fileSha(this.gens.kept(n, s.target)));
+      o[`live:${s.target}`] = observation(await fileSha(this.ordinals.live(s.target)));
+      o[`kept:${s.target}`] = observation(await fileSha(this.ordinals.kept(n, s.target)));
     }
     for (const d of plan.dirs) o[`dir:${d.kind}`] = observation(await fileSha(path.join(this.root, d.kind, d.sha256)));
-    o.current = observation(await fileSha(this.gens.currentFile));
-    o.keptCurrent = observation(await fileSha(this.gens.keptCurrent(n)));
-    o.record = observation(await fileSha(this.gens.recordFile(plan.toGeneration)));
+    o.current = observation(await fileSha(this.ordinals.currentFile));
+    o.keptCurrent = observation(await fileSha(this.ordinals.keptCurrent(n)));
+    o.record = observation(await fileSha(this.ordinals.recordFile(plan.toUpgradeOrdinal)));
     return o;
   }
 
   async restoreObservation(j) {
     const o = {};
-    for (const s of j.plan.slots) o[`live:${s.target}`] = observation(await fileSha(this.gens.live(s.target)));
-    o.current = observation(await fileSha(this.gens.currentFile));
+    for (const s of j.plan.slots) o[`live:${s.target}`] = observation(await fileSha(this.ordinals.live(s.target)));
+    o.current = observation(await fileSha(this.ordinals.currentFile));
     return o;
   }
 }
@@ -486,7 +486,7 @@ const STEPS = {
       if (p.failure) return failed(p.failure);
       if (!intent.planned.plan || p.planSha256 !== intent.planned.plan.sha256) return failed(U.PACKAGE_CHANGED);
       if (!(await exists(m.opFile('010-accept.plan.json')))) await m.journal.writePlan(p.planBytes);
-      return okd({ toGeneration: p.plan.toGeneration });
+      return okd({ toUpgradeOrdinal: p.plan.toUpgradeOrdinal });
     },
   },
 
@@ -569,7 +569,7 @@ const STEPS = {
       if (now >= Date.parse(intent.at) + m.t.pauseConfirmMs) {
         await m.resident.withdrawPause(name, m.opFile(`${seq3}-pause.withdrawn.json`));
         if (ps && ps.requestSha256 === ours && (await m.markerOnce(`resume-requested-${ps.sha256.slice(0, 16)}.json`, jsonBytes({ pausedSha256: ps.sha256 })))) {
-          await m.resident.requestUpgradeResume({ pausedSha256: ps.sha256, opId: m.opId, generation: plan.fromGeneration });
+          await m.resident.requestUpgradeResume({ pausedSha256: ps.sha256, opId: m.opId, upgradeOrdinal: plan.fromUpgradeOrdinal });
         }
         await m.resident.liftHold(m.opId);
         return failed(U.PAUSE_UNCONFIRMED);
@@ -588,7 +588,7 @@ const STEPS = {
         if (error instanceof ResidentError) return abort('read-package', { code: error.code });
         throw error;
       }
-      const dir = m.gens.staged(plan.packageManifestSha256);
+      const dir = m.ordinals.staged(plan.packageManifestSha256);
       const files = [['package-manifest.json', pkg.manifestBytes], ...pkg.bytesByPath.entries()];
       for (const [rel, bytes] of files) {
         const file = path.join(dir, ...rel.split('/'));
@@ -601,7 +601,7 @@ const STEPS = {
       const c = await m.windows.compile(m.applyArgs(j));
       if (!c.ok) return abort('compile', c);
       for (const slot of GENERATED_SLOTS) {
-        const s = await fileSha(m.gens.stagedSource(plan, { kind: 'generated', target: slot }));
+        const s = await fileSha(m.ordinals.stagedSource(plan, { kind: 'generated', target: slot }));
         if (typeof s !== 'string' || s.length !== 64) return abort('generated-slot');
       }
       return okd({ files: files.length });
@@ -612,7 +612,7 @@ const STEPS = {
     async run(m, j, intent) {
       const plan = m.planOf(j);
       if (await m.resident.halted()) { await m.cleanup(j, {}); return failed(U.RESIDENT_HALTED); }
-      const r = await m.linux.stage({ opId: m.opId, packageManifestSha256: plan.packageManifestSha256, generation: plan.toGeneration,
+      const r = await m.linux.stage({ opId: m.opId, packageManifestSha256: plan.packageManifestSha256, upgradeOrdinal: plan.toUpgradeOrdinal,
         linuxManifestSha256: plan.target.linux.manifestSha256 }, intent.seq);
       if (r.ok) {
         // The roles the stage derived and signed: the new install receipt's linux.qualificationsSha256 (one file, written once).
@@ -642,7 +642,7 @@ const STEPS = {
   'switch-linux': {
     async run(m, j, intent) {
       const plan = m.planOf(j);
-      const r = await m.linux.switch({ opId: m.opId, fromGeneration: plan.fromGeneration, toGeneration: plan.toGeneration, linuxManifestSha256: plan.target.linux.manifestSha256 }, intent.seq);
+      const r = await m.linux.switch({ opId: m.opId, fromUpgradeOrdinal: plan.fromUpgradeOrdinal, toUpgradeOrdinal: plan.toUpgradeOrdinal, linuxManifestSha256: plan.target.linux.manifestSha256 }, intent.seq);
       if (r.ok) return okd();
       return failed(ABORT_AT_SWITCH.has(r.code) ? r.code : U.SWITCH_FAILED, linuxFailure('switch', r));
     },
@@ -655,7 +655,7 @@ const STEPS = {
       const newShas = {};
       for (const s of plan.slots) {
         if (s.kind === 'package') newShas[s.target] = s.sha256;
-        else if (s.kind === 'generated') newShas[s.target] = await fileSha(m.gens.stagedSource(plan, s));
+        else if (s.kind === 'generated') newShas[s.target] = await fileSha(m.ordinals.stagedSource(plan, s));
       }
       const before = await m.switchObservation(j);
       const planned = {};
@@ -672,30 +672,30 @@ const STEPS = {
     observe: (m, j) => m.switchObservation(j),
     async run(m, j, intent) {
       const plan = m.planOf(j);
-      const n = plan.fromGeneration, n1 = plan.toGeneration;
+      const n = plan.fromUpgradeOrdinal, n1 = plan.toUpgradeOrdinal;
       const { newShas } = intent.args;
       const files = plan.slots.filter(s => s.kind !== 'receipt');
-      await m.gens.snapshot(n, plan, files);
-      await m.gens.place(n1, plan, s => newShas[s.target]);
-      const a = m.applyArgs(j, { generation: n1 });
+      await m.ordinals.snapshot(n, plan, files);
+      await m.ordinals.place(n1, plan, s => newShas[s.target]);
+      const a = m.applyArgs(j, { upgradeOrdinal: n1 });
       const sw = await m.windows.switchScm(a);
       if (!sw.ok) return failed(U.SWITCH_FAILED, applyFailure('switch-scm', sw));
       const task = await m.windows.writeCompanionLaunch(a);
       if (!task.ok) return failed(U.SWITCH_FAILED, applyFailure('write-companion-launch', task));
       const scm = await m.windows.readScm(m.applyArgs(j));
       if (!scm.ok || typeof scm.resident?.binPath !== 'string' || typeof scm.broker?.binPath !== 'string' || typeof scm.companionTask?.arguments !== 'string') return failed(U.SWITCH_FAILED, applyFailure('read-scm', scm));
-      await m.gens.writeOnce(m.gens.recordFile(n1), jsonBytes({ generation: n1, packageManifestSha256: plan.packageManifestSha256, residentBinPath: scm.resident.binPath,
+      await m.ordinals.writeOnce(m.ordinals.recordFile(n1), jsonBytes({ upgradeOrdinal: n1, packageManifestSha256: plan.packageManifestSha256, residentBinPath: scm.resident.binPath,
         brokerBinPath: scm.broker.binPath, companionTaskArguments: scm.companionTask.arguments, filesSha256: digest(newShas) }));
       const receiptSlot = plan.slots.find(s => s.kind === 'receipt');
-      await m.gens.snapshotItem(n, receiptSlot);
-      const prevBytes = await fs.readFile(m.gens.kept(n, RECEIPT_SLOT));
+      await m.ordinals.snapshotItem(n, receiptSlot);
+      const prevBytes = await fs.readFile(m.ordinals.kept(n, RECEIPT_SLOT));
       const stageL = all(j, 'stage-linux').filter(s => s.result?.ok).pop();
       let rolesOf = null;
       try { rolesOf = JSON.parse(await fs.readFile(m.opFile(`${String(stageL.seq).padStart(3, '0')}-stage-linux.roles.json`), 'utf8')); } catch { rolesOf = null; }
       const receiptBytes = jsonBytes(m.receiptOf(j, intent, JSON.parse(prevBytes.toString('utf8')), sha256(prevBytes), scm, newShas, rolesOf));
-      await m.gens.writeOnce(m.gens.live(RECEIPT_SLOT), receiptBytes);
-      await m.gens.switchCurrent(n, jsonBytes(m.currentOf(j, intent, sha256(receiptBytes))));
-      return okd({ generation: n1 });
+      await m.ordinals.writeOnce(m.ordinals.live(RECEIPT_SLOT), receiptBytes);
+      await m.ordinals.switchCurrent(n, jsonBytes(m.currentOf(j, intent, sha256(receiptBytes))));
+      return okd({ upgradeOrdinal: n1 });
     },
   },
 
@@ -710,14 +710,14 @@ const STEPS = {
   },
 
   verify: {
-    run: (m, j, intent) => m.verifyPoll(j, intent, { generation: j.plan.toGeneration, policySha256: j.plan.target.policySha256, stopStep: 'stop', startStep: 'start',
+    run: (m, j, intent) => m.verifyPoll(j, intent, { upgradeOrdinal: j.plan.toUpgradeOrdinal, policySha256: j.plan.target.policySha256, stopStep: 'stop', startStep: 'start',
       codes: { fail: U.VERIFY_FAILED, timeout: U.VERIFY_TIMEOUT, skew: U.VERSION_SKEW } }),
   },
 
   resume: {
     async run(m, j, intent) {
       const plan = m.planOf(j);
-      const generation = intent.args.mode === 'forward' ? plan.toGeneration : plan.fromGeneration;
+      const upgradeOrdinal = intent.args.mode === 'forward' ? plan.toUpgradeOrdinal : plan.fromUpgradeOrdinal;
       const p = lastOkPause(j);
       let pausedBy = p?.result.detail.pausedBy ?? 'upgrade';
       let resumed = false;
@@ -725,7 +725,7 @@ const STEPS = {
         const ps = await m.resident.pauseState();
         if (ps && ps.requestSha256 === p.intent.args.requestSha256) {
           if (await m.markerOnce(`resume-requested-${ps.sha256.slice(0, 16)}.json`, jsonBytes({ pausedSha256: ps.sha256 }))) {
-            await m.resident.requestUpgradeResume({ pausedSha256: ps.sha256, opId: m.opId, generation });
+            await m.resident.requestUpgradeResume({ pausedSha256: ps.sha256, opId: m.opId, upgradeOrdinal });
           }
           resumed = true;
         } else if (await m.resident.withdrawPause(p.intent.args.requestName, m.opFile(`${String(p.seq).padStart(3, '0')}-pause.withdrawn.json`))) {
@@ -742,9 +742,9 @@ const STEPS = {
 
   retention: {
     async run(m, j, intent) {
-      const archived = await m.gens.retain(m.config.keepGenerations, j.plan.toGeneration);
+      const archived = await m.ordinals.retain(m.config.keepUpgradeOrdinals, j.plan.toUpgradeOrdinal);
       // The Linux half keeps its own three (linux-upgrade-retain); its failure is recorded, the upgrade is done either way.
-      const l = await m.linux.retain({ opId: m.opId, generation: j.plan.toGeneration }, intent.seq);
+      const l = await m.linux.retain({ opId: m.opId, upgradeOrdinal: j.plan.toUpgradeOrdinal }, intent.seq);
       return okd({ archived: archived.length, linuxRetain: l.ok ? 'ok' : (l.code ?? 'failed') });
     },
   },
@@ -767,9 +767,9 @@ const STEPS = {
       // A re-run after a reboot during the wait finds the services started again (delayed-auto): stopped first (idempotent).
       const stop = await m.windows.stopServices(m.applyArgs(j));
       if (!stop.ok) return failed(U.ROLLBACK_FAILED, applyFailure('stop-services', stop));
-      await m.gens.restore(plan.fromGeneration, plan);
-      await m.gens.restoreCurrent(plan.fromGeneration, plan.toGeneration, plan.current.fileSha256);
-      const a = m.applyArgs(j, { generation: plan.fromGeneration });
+      await m.ordinals.restore(plan.fromUpgradeOrdinal, plan);
+      await m.ordinals.restoreCurrent(plan.fromUpgradeOrdinal, plan.toUpgradeOrdinal, plan.current.fileSha256);
+      const a = m.applyArgs(j, { upgradeOrdinal: plan.fromUpgradeOrdinal });
       const sw = await m.windows.switchScm(a);
       if (!sw.ok) return failed(U.ROLLBACK_FAILED, applyFailure('switch-scm', sw));
       const task = await m.windows.writeCompanionLaunch(a);
@@ -778,9 +778,9 @@ const STEPS = {
       // could not run, for example a refused password logon): a bounded wait, the node stopped. The wait shows why (status.json op.lastFailure).
       const c = await m.windows.restartCompanion(m.applyArgs(j));
       if (!c.ok) return m.rollbackWait(intent, applyFailure('restart-companion', c));
-      // The rolled-back generation's number is free again; its files stay in archive\.
-      await m.gens.retire(plan.toGeneration, m.opId.slice(0, 8));
-      return okd({ generation: plan.fromGeneration });
+      // The rolled-back upgrade ordinal's number is free again; its files stay in archive\.
+      await m.ordinals.retire(plan.toUpgradeOrdinal, m.opId.slice(0, 8));
+      return okd({ upgradeOrdinal: plan.fromUpgradeOrdinal });
     },
   },
 
@@ -790,7 +790,7 @@ const STEPS = {
       // The node stays stopped while the Linux half goes back, a reboot during the wait included.
       const stop = await m.windows.stopServices(m.applyArgs(j));
       if (!stop.ok) return failed(U.ROLLBACK_FAILED, applyFailure('stop-services', stop));
-      const r = await m.linux.rollback({ opId: m.opId, fromGeneration: plan.toGeneration, toGeneration: plan.fromGeneration }, intent.seq);
+      const r = await m.linux.rollback({ opId: m.opId, fromUpgradeOrdinal: plan.toUpgradeOrdinal, toUpgradeOrdinal: plan.fromUpgradeOrdinal }, intent.seq);
       if (r.ok) return okd();
       if (r.code === U.COMPANION_UNAVAILABLE) return m.rollbackWait(intent);
       return failed(U.ROLLBACK_FAILED, linuxFailure('rollback', r));
@@ -802,7 +802,7 @@ const STEPS = {
   },
 
   'rollback-verify': {
-    run: (m, j, intent) => m.verifyPoll(j, intent, { generation: j.plan.fromGeneration, policySha256: j.plan.current.policySha256, stopStep: 'rollback-stop',
+    run: (m, j, intent) => m.verifyPoll(j, intent, { upgradeOrdinal: j.plan.fromUpgradeOrdinal, policySha256: j.plan.current.policySha256, stopStep: 'rollback-stop',
       startStep: 'rollback-start', codes: { fail: U.ROLLBACK_FAILED, timeout: U.ROLLBACK_FAILED, skew: U.ROLLBACK_FAILED, companion: U.ROLLBACK_COMPANION_UNAVAILABLE },
       companionWaitMs: ROLLBACK_WAIT_MAX_MS }),
   },

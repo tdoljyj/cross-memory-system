@@ -19,7 +19,7 @@ import { fetchFleetReleaseAsset } from '../fleet/fetch.mjs';
 import { readTar } from '../fleet/tar.mjs';
 import { NODE_ENTRY } from '../fleet/delivery-assets.mjs';
 import { Upgrader } from '../../upgrader/src/upgrader-main.mjs';
-import { FakeDoor, FakeLinux, FakeResident, FakeWindows, fakeClock, installGeneration1, testConfig } from '../../upgrader/test/fixtures.mjs';
+import { FakeDoor, FakeLinux, FakeResident, FakeWindows, fakeClock, installUpgradeOrdinal1, testConfig } from '../../upgrader/test/fixtures.mjs';
 
 export const repository = 'tdoljyj/cross-memory-system';
 export const now = Date.parse('2026-11-25T08:00:00Z');
@@ -99,7 +99,7 @@ export function padSums(bytes, size) {
   return Buffer.concat(lines);
 }
 
-// Import the lanes when present so the same test on the original resident verifies the observed generation.
+// Import the lanes when present so the same test on the original resident verifies the observed upgrade ordinal.
 export const lanes = () => import('../../src/fleet-self-pull.mjs').catch(error => {
   if (error.code === 'ERR_MODULE_NOT_FOUND' && error.url?.endsWith('/src/fleet-self-pull.mjs')) return {};
   throw error;
@@ -120,7 +120,7 @@ export async function fixtureLanes({ node, release, broker, onDuty = false, peer
       fleetTarget: fleetTarget && { ...fleetTarget, other_sources: otherSources } }));
   const clock = fakeClock(clockNow());
   const resident = new FakeResident(clock);
-  const windows = new FakeWindows(root, resident, { failVerify: generation => failVerify && generation > 1 });
+  const windows = new FakeWindows(root, resident, { failVerify: upgradeOrdinal => failVerify && upgradeOrdinal > 1 });
   const up = await new Upgrader({ root, clock: clock.fn,
     config: testConfig(root, { node: node.profile.nodeName, nodeProfileSha256: node.pkg.manifest.nodeProfileSha256, ownerSid: node.profile.ownerSid }),
     ports: { resident, windows, linux: new FakeLinux(root, clock), door: new FakeDoor(clock, { approveAt: 0 }) } }).open();
@@ -227,7 +227,7 @@ export async function refreshLinuxFacts(node) {
   const roles = await read(path.join(dir, 'roles-public.json'));
   const at = new Date(now).toISOString();
   await fs.writeFile(path.join(dir, 'version-facts.json'), json({ ...facts, ...live.linux, observedAt: at }));
-  await fs.writeFile(path.join(dir, 'roles-public.json'), json({ ...roles, generation: live.linux.generation, factsObservedAt: at, observedAt: at }));
+  await fs.writeFile(path.join(dir, 'roles-public.json'), json({ ...roles, upgradeOrdinal: live.linux.upgradeOrdinal, factsObservedAt: at, observedAt: at }));
 }
 
 // The installer assembles its actual package. The privileged launcher and its Linux operations
@@ -278,7 +278,7 @@ export async function reinstallFixture(node, target) {
   const manifest = await read(path.join(plan.packageDir, 'package-manifest.json'));
   const files = new Map(await Promise.all(manifest.files.map(async f => [f.path, await fs.readFile(path.join(plan.packageDir, ...f.path.split('/')))])));
   const reinstalled = path.join(node.dir, 'reinstalled');
-  await installGeneration1(reinstalled, { manifest, files, sha: plan.packageManifestSha256, residentSha: manifest.residentManifestSha256,
+  await installUpgradeOrdinal1(reinstalled, { manifest, files, sha: plan.packageManifestSha256, residentSha: manifest.residentManifestSha256,
     ciSource: manifest.ciSourceManifestSha256, policySha: sha(files.get('config/policy.json')), linuxSha: manifest.linux.manifestSha256 },
   { at: now, upgraderManifest: manifest.upgrader.manifestSha256, nodeProfile: manifest.nodeProfileSha256, nodeIdentity: manifest.nodeIdentitySha256 });
   const installed = await current({ root: reinstalled });
@@ -339,9 +339,9 @@ export async function installHoldFixture(root, { reason, staleReceipt = false })
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, bytes);
   };
-  const receipt = json({ contract: 'clued.independent-ci.resident-install-receipt/6', installedPackage: { version: 'g000036' } });
+  const receipt = json({ contract: 'clued.independent-ci.resident-install-receipt/7', installedPackage: { version: 'g000036' } });
   await put(path.join(root, 'install', 'install-receipt.json'), receipt);
-  await put(path.join(root, 'upgrade', 'current.json'), json({ generation: 1,
+  await put(path.join(root, 'upgrade', 'current.json'), json({ upgradeOrdinal: 1,
     installReceiptSha256: staleReceipt ? sha(Buffer.from('an earlier receipt')) : sha(receipt) }));
   await put(path.join(root, 'state', 'PAUSED.json'), json({ source: { reason, requestSha256: 'f'.repeat(64) },
     at: '2026-12-04T14:34:00.000Z' }));

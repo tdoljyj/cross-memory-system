@@ -11,7 +11,7 @@ import * as publish from '../fleet/publish.mjs';
 import { writeTar } from '../fleet/tar.mjs';
 import { MANIFEST_NAME, UNIVERSAL_CONTRACT } from '../fleet/universal.mjs';
 import { parseVersions, readStatus, readVersionState, StatusBoard, StatusFile } from '../../src/status.mjs';
-import { GENERATION_CURRENT_CONTRACT, LINUX_VERSION_FACTS_CONTRACT, VERSION_FACTS_FILE } from '../../src/upgrade-mailbox.mjs';
+import { UPGRADE_ORDINAL_CURRENT_CONTRACT, LINUX_VERSION_FACTS_CONTRACT, VERSION_FACTS_FILE } from '../../src/upgrade-mailbox.mjs';
 import { acceptanceOf, REQUEST_CONTRACT } from '../../src/fleet-acceptance.mjs';
 import { buildStatus } from '../../upgrader/src/status.mjs';
 import { Journal } from '../../upgrader/src/journal.mjs';
@@ -256,8 +256,8 @@ async function installed(t, { legacy = false, local = 1, changedWindows = false,
   const policy = { residentManifestSha256: hash('d'), ciSourceManifestSha256: installedPackage.ciSourceManifestSha256 };
   const packageManifestSha256 = hash('e'), policySha256 = hash('f'), installReceiptSha256 = hash('1');
   const stateCompat = { schema: 1, readableBySchemas: [1] };
-  const linux = { generation: local, ciSourceManifestSha256: policy.ciSourceManifestSha256, manifestSha256: hash('2') };
-  const current = { contract: GENERATION_CURRENT_CONTRACT, generation: local, ...policy, policySha256,
+  const linux = { upgradeOrdinal: local, ciSourceManifestSha256: policy.ciSourceManifestSha256, manifestSha256: hash('2') };
+  const current = { contract: UPGRADE_ORDINAL_CURRENT_CONTRACT, upgradeOrdinal: local, ...policy, policySha256,
     packageManifestSha256: changedWindows ? hash('3') : packageManifestSha256, installReceiptSha256, stateCompat, linux, opId: null, at };
   const facts = { contract: LINUX_VERSION_FACTS_CONTRACT, ...linux, observedAt: at, sourceCommit: source.commit, roles: {},
     ciSourceManifestSha256: oldLinux ? hash('4') : linux.ciSourceManifestSha256, pinsOk: true, liveMatchesCurrent: true,
@@ -288,7 +288,7 @@ async function installed(t, { legacy = false, local = 1, changedWindows = false,
 
 test('旧包重装后的本机计数为 1，状态、自检及文本显示同一个第 23 代', async t => {
   const { root, view, label } = await installed(t);
-  assert.equal(view.localInstallGeneration, 1);
+  assert.equal(view.upgradeOrdinal, 1);
   assert.deepEqual(parseVersions(view).installedPackage, { ...installedPackage, status: 'verified', display: 'g000023', observedAt: at });
   assert.equal(view.selfcheck.installedPackage.status, 'verified');
   const status = new StatusBoard({ clock: () => now });
@@ -335,7 +335,7 @@ for (const [caseName, options] of [['当前 Windows 安装已换包', { changedW
 
 test('旧包的本机计数 23 只显示为本机计数', async t => {
   const { view, label } = await installed(t, { legacy: true, local: 23 });
-  assert.equal(view.localInstallGeneration, 23);
+  assert.equal(view.upgradeOrdinal, 23);
   assert.equal(view.installedPackage.version, null);
   assert.equal(view.installedPackage.display, '未标注');
   assert.equal((await label()).trim(), '未标注');
@@ -368,7 +368,7 @@ test('Windows 安装回执与启动器回读使用同一已校验的包身份 ' 
     `$ResidentRoot = ${ps(root)}; $PackageManifestSha256 = ${ps(hash('e'))}; $FleetInstalledPackageB64 = ${ps(identityB64)}`,
     `$pkg = @{ ciSourceManifestSha256 = ${ps(pkg.ciSourceManifestSha256)}; linux = @{sourceV2 = @{commit = ${ps(source.commit)}}} }`,
     '$identity = Read-InstalledPackageIdentity $FleetInstalledPackageB64 $pkg',
-    '$receipt = [ordered]@{ generation = 1; packageManifestSha256 = $PackageManifestSha256 }',
+    '$receipt = [ordered]@{ upgradeOrdinal = 1; packageManifestSha256 = $PackageManifestSha256 }',
     '$digest = Write-ResidentInstallReceipt $ResidentRoot $receipt $identity $PackageManifestSha256',
     '$current = @{ packageManifestSha256 = $PackageManifestSha256; installReceiptSha256 = $digest; ciSourceManifestSha256 = $pkg.ciSourceManifestSha256 }',
     "[IO.File]::WriteAllText((Join-Path $ResidentRoot 'upgrade/current.json'),(ConvertTo-Json $current -Compress))",
@@ -438,7 +438,7 @@ for (const version of ['g000023', 'g000024']) {
       files: [{ path: 'config/policy.json', target: 'config\\policy.json', sha256: current.policySha256 }],
       acceptance: { decisionRef: decision }, linux: { manifestSha256: facts.manifestSha256, sourceV2: { commit: source.commit } } };
     current.packageManifestSha256 = sha(JSON.stringify(manifest));
-    const installedReceipt = { ...policy, contract: 'clued.independent-ci.resident-install-receipt/6', generation: 2,
+    const installedReceipt = { ...policy, contract: 'clued.independent-ci.resident-install-receipt/7', upgradeOrdinal: 2,
       writtenBy: 'CluedCIUpgrader', upgrade: { opId: op, decisionRef: decision, grantId: receipt },
       policySha256: current.policySha256, packageManifestSha256: current.packageManifestSha256 };
     current.installReceiptSha256 = sha(JSON.stringify(installedReceipt));
@@ -446,13 +446,13 @@ for (const version of ['g000023', 'g000024']) {
     await write('upgrade/current.json', current);
     await write('install/install-receipt.json', installedReceipt);
     await write('upgrade/staged/' + current.packageManifestSha256 + '/package-manifest.json', manifest);
-    const plan = { contract: 'clued.independent-ci.resident-upgrade-plan/1', opId: op, fromGeneration: 1, toGeneration: 2,
+    const plan = { contract: 'clued.independent-ci.resident-upgrade-plan/2', opId: op, fromUpgradeOrdinal: 1, toUpgradeOrdinal: 2,
       acceptanceDecisionRef: decision, packageManifestSha256: current.packageManifestSha256, target: { ...policy,
         policySha256: current.policySha256, linux: { manifestSha256: facts.manifestSha256, sourceCommit: source.commit } } };
     const dir = 'upgrade/ops/' + op;
     await write(dir + '/010-accept.plan.json', plan);
     const journal = Journal.open(path.join(root, 'upgrade', 'ops'), op, { clock: () => now });
-    const terminal = await journal.terminal({ outcome: 'SUCCEEDED', generation: 2, grantId: receipt });
+    const terminal = await journal.terminal({ outcome: 'SUCCEEDED', upgradeOrdinal: 2, grantId: receipt });
     const status = buildStatus({ clock: () => now, pid: 1, current, recent: [{ opId: op, outcome: terminal.outcome, code: null, at }] });
     await write('upgrade/status.json', status);
     const refresh = async (time = now) => (await readVersionState({ root, policy, policySha256: current.policySha256, clock: () => time })).view;

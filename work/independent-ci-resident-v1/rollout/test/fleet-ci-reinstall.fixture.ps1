@@ -225,7 +225,7 @@ function New-FixtureApply {
 function New-FixtureInstall {
   $audit = Assert-ProtectedCiReinstall -Commit
   foreach ($subdir in @('install','record','state','secrets')) { [void][IO.Directory]::CreateDirectory((Join-Path $ResidentRoot $subdir)) }
-  Write-JsonFixture $receipt ([ordered]@{ contract = 'clued.independent-ci.resident-install-receipt/6'; packageManifestSha256 = $PackageManifestSha256
+  Write-JsonFixture $receipt ([ordered]@{ contract = 'clued.independent-ci.resident-install-receipt/7'; packageManifestSha256 = $PackageManifestSha256
     installationSha256 = (Get-FileSha $candidateFile); nodeIdentitySha256 = $IdentitySha256; ciConnectionReinstall = $audit })
   [IO.File]::Copy($candidateFile, $oldRecordPath)
   Write-JsonFixture (Join-Path $ResidentRoot 'state\PAUSED.json') @{ source = @{ requestSha256 = $installedPause.requestSha256 } }

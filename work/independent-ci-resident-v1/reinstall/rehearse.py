@@ -7,7 +7,7 @@ Every check runs the node's real tools or reads its real files, non-elevated, an
   verify      the INSTALLED verify-resident.ps1, real run against the installed receipt: VERIFIED, or PARTIALLY (admin-only parts)
   status      state/status.json, upgrade/status.json, upgrade/current.json: the fields and contracts the template and prep.py read
   upgrader    an installed CluedCIUpgrader must be stopped through SCM by the template's quiesce (never killed)
-  linux       the Linux version facts (Windows side) agree with the generation record; the configuration's root-made copies of the
+  linux       the Linux version facts (Windows side) agree with the upgrade ordinal record; the configuration's root-made copies of the
               installed Linux resident manifest and roles-v3 are the installed ones (facts: manifestSha256, roles policy/qualification)
   pins        the package's Linux resident manifest: the installed shape, its source-v2 pins = the NEW commit's files (linux-pins.py check)
   roles       the role derivation the Linux phase A will run (linux/tools/derive-roles.py, as a normal user in the node's WSL distribution
@@ -33,7 +33,21 @@ POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 
 SC = BS.join(['C:', 'Windows', 'System32', 'sc.exe'])
 CONTRACT = 'clued.independent-ci.reinstall-rehearsal/1'
 VERIFY_OK = ('RESIDENT_VERIFIED', 'RESIDENT_PARTIALLY_VERIFIED_RUN_ELEVATED')
-FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/1'
+FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/2'
+# LEGACY transition entries (naming PR-C, task b886f783; PR-G deletes them): a node installed before the rename has its facts (/1), its
+# companion roles copy (/1) and the Windows record (resident-generation/1) naming the upgrade ordinal 'generation'. They are read as the
+# new names so the checks below see one shape; a document of the new contract that still carries the old key is refused as unknown.
+LEGACY_FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/1'
+LEGACY_ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/1'
+LEGACY_ORDINAL_RECORD_CONTRACT = 'clued.independent-ci.resident-generation/1'
+ORDINAL_RECORD_CONTRACT = 'clued.independent-ci.resident-upgrade-ordinal/1'
+
+
+def rename_ordinal(doc, legacy_contract, contract):
+    """doc of the legacy contract with its 'generation' key under the new name and contract; anything else unchanged."""
+    if isinstance(doc, dict) and doc.get('contract') == legacy_contract and 'upgradeOrdinal' not in doc and 'generation' in doc:
+        return {**{k: v for k, v in doc.items() if k != 'generation'}, 'contract': contract, 'upgradeOrdinal': doc['generation']}
+    return doc
 FACTS_MAX_BYTES = 32 * 1024
 FACTS_MAX_AGE = datetime.timedelta(hours=1)
 FACTS_FUTURE_TOLERANCE = datetime.timedelta(seconds=30)
@@ -44,7 +58,7 @@ COMPANION_WSL_CONTRACT = 'clued.independent-ci.companion-wsl/1'
 COMPANION_RECORD_MAX_BYTES = 64 * 1024
 USER_SID = re.compile(r'S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}')
 # the companion's public copy of the live roles-v3 (src/roles-public.mjs; its other reader is rollout/tools/roles-derived.py)
-ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/1'
+ROLES_PUBLIC_CONTRACT = 'clued.independent-ci.linux-roles-public/2'
 ROLES_PUBLIC_NAMES = tuple(r + s for r in FACTS_ROLES for s in ('.json', '.qualification.json'))
 ROLES_PUBLIC_MAX_BYTES = 192 * 1024
 ROLES_PUBLIC_FILE_MAX_BYTES = 16 * 1024
@@ -141,16 +155,16 @@ def companion_records(account_raw, wsl_raw, owner_sid, distribution):
 
 
 def roles_public(raw, facts):
-    """{name: bytes} of the companion's public role copy: its own generation and entries, and every file the one the facts name."""
-    doc = bounded_json(raw, ROLES_PUBLIC_MAX_BYTES)
+    """{name: bytes} of the companion's public role copy: its own upgrade ordinal and entries, and every file the one the facts name."""
+    doc = rename_ordinal(bounded_json(raw, ROLES_PUBLIC_MAX_BYTES), LEGACY_ROLES_PUBLIC_CONTRACT, ROLES_PUBLIC_CONTRACT)
     iso = lambda v: isinstance(v, str) and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?(Z|[+-]\d\d:\d\d)', v) is not None
-    if (not isinstance(doc, dict) or set(doc) != {'contract', 'generation', 'factsObservedAt', 'observedAt', 'files'}
-            or doc['contract'] != ROLES_PUBLIC_CONTRACT or type(doc['generation']) is not int or doc['generation'] < 1
+    if (not isinstance(doc, dict) or set(doc) != {'contract', 'upgradeOrdinal', 'factsObservedAt', 'observedAt', 'files'}
+            or doc['contract'] != ROLES_PUBLIC_CONTRACT or type(doc['upgradeOrdinal']) is not int or doc['upgradeOrdinal'] < 1
             or not iso(doc['factsObservedAt']) or not iso(doc['observedAt'])
             or not isinstance(doc['files'], dict) or set(doc['files']) != set(ROLES_PUBLIC_NAMES)):
         raise Finding('ROLES_PUBLIC_COPY_INVALID')
-    if doc['generation'] != facts['generation']:
-        raise Finding('ROLES_PUBLIC_COPY_OTHER_GENERATION', copy=doc['generation'], facts=facts['generation'])
+    if doc['upgradeOrdinal'] != facts['upgradeOrdinal']:
+        raise Finding('ROLES_PUBLIC_COPY_OTHER_UPGRADE_ORDINAL', copy=doc['upgradeOrdinal'], facts=facts['upgradeOrdinal'])
     files = {}
     for name in ROLES_PUBLIC_NAMES:
         entry = doc['files'][name]
@@ -183,8 +197,8 @@ def version_facts(raw):
     """Bounded public facts only. An invalid document never supplies role names or comparison values."""
     if not 0 < len(raw) <= FACTS_MAX_BYTES:
         raise ValueError('LINUX_FACTS_INVALID')
-    f = strict_json(raw, 'LINUX_FACTS_INVALID')
-    required = {'contract', 'generation', 'staged', 'pinsOk', 'sourceCommit', 'ciSourceManifestSha256',
+    f = rename_ordinal(strict_json(raw, 'LINUX_FACTS_INVALID'), LEGACY_FACTS_CONTRACT, FACTS_CONTRACT)
+    required = {'contract', 'upgradeOrdinal', 'staged', 'pinsOk', 'sourceCommit', 'ciSourceManifestSha256',
                 'manifestSha256', 'roles', 'upgradeToolSha256', 'observedAt'}
     digest = lambda value: isinstance(value, str) and re.fullmatch(r'[0-9a-f]{64}', value) is not None
     # liveMatchesCurrent: optional, a bool or null (a tool from before it has none), as src/upgrade-mailbox.mjs#validateVersionFacts
@@ -192,7 +206,7 @@ def version_facts(raw):
         required = required | {'liveMatchesCurrent'}
     if (not isinstance(f, dict) or set(f) != required or f.get('contract') != FACTS_CONTRACT
             or f.get('liveMatchesCurrent') not in (None, True, False)
-            or type(f.get('generation')) is not int or not 1 <= f['generation'] <= 999999999
+            or type(f.get('upgradeOrdinal')) is not int or not 1 <= f['upgradeOrdinal'] <= 999999999
             or type(f.get('pinsOk')) is not bool
             or not isinstance(f.get('sourceCommit'), str) or re.fullmatch(r'[0-9a-f]{40}', f['sourceCommit']) is None
             or not all(digest(f.get(k)) for k in ('ciSourceManifestSha256', 'manifestSha256', 'upgradeToolSha256'))
@@ -201,7 +215,7 @@ def version_facts(raw):
                    or not all(digest(x) for x in v.values()) for v in f['roles'].values())):
         raise ValueError('LINUX_FACTS_INVALID')
     if f['staged'] is not None or f['pinsOk'] is not True:
-        raise ValueError('LINUX_FACTS_NOT_A_SETTLED_GENERATION')
+        raise ValueError('LINUX_FACTS_NOT_A_SETTLED_UPGRADE_ORDINAL')
     try:
         observed = datetime.datetime.fromisoformat(f['observedAt'].replace('Z', '+00:00'))
         if observed.tzinfo is None:
@@ -243,11 +257,15 @@ class Host:
             return f.read(FACTS_MAX_BYTES + 1)
 
     def live_version_facts(self, distribution):
-        """Existing frozen, root-only read command: no signing, staging, lock or mailbox writes."""
-        p = subprocess.run(['wsl.exe', '-d', distribution, '-u', 'root', '--exec', '/usr/bin/env', '-i',
-                            'PATH=/usr/bin:/bin', 'HOME=/root', 'LANG=C', 'LC_ALL=C', 'GIT_NO_REPLACE_OBJECTS=1',
-                            '/usr/bin/python3.12', '-I', '/opt/clued-independent-ci/upgrade-v1/bin/clued-ci-upgrade-linux',
-                            'version-facts'], capture_output=True, timeout=90)
+        """Existing frozen, root-only read command: no signing, staging, lock or mailbox writes. The installed tool is at upgrade-v2; a node
+        installed before the rename has it at upgrade-v1 (LEGACY transition entry), which is tried only when upgrade-v2 does not exist
+        (python cannot open it: no output at all), never when upgrade-v2 ran and refused."""
+        for tool in ('/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux', '/opt/clued-independent-ci/upgrade-v1/bin/clued-ci-upgrade-linux'):
+            p = subprocess.run(['wsl.exe', '-d', distribution, '-u', 'root', '--exec', '/usr/bin/env', '-i',
+                                'PATH=/usr/bin:/bin', 'HOME=/root', 'LANG=C', 'LC_ALL=C', 'GIT_NO_REPLACE_OBJECTS=1',
+                                '/usr/bin/python3.12', '-I', tool, 'version-facts'], capture_output=True, timeout=90)
+            if p.returncode == 0 or p.stdout:
+                break
         return p.returncode, p.stdout
 
     def read_bounded(self, p, limit):
@@ -473,6 +491,10 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
     st = host.read_json(host.path('state', 'status.json'))
     ust = host.read_json(host.path('upgrade', 'status.json')) if host.exists(host.path('upgrade', 'status.json')) else None
     gen = host.read_json(host.path('upgrade', 'current.json'))
+    if isinstance(gen, dict) and gen.get('contract') == LEGACY_ORDINAL_RECORD_CONTRACT:   # LEGACY transition entry: a node installed before the rename
+        gen = rename_ordinal(gen, LEGACY_ORDINAL_RECORD_CONTRACT, ORDINAL_RECORD_CONTRACT)
+        if isinstance(gen.get('linux'), dict) and 'generation' in gen['linux'] and 'upgradeOrdinal' not in gen['linux']:
+            gen = {**gen, 'linux': {**{k: v for k, v in gen['linux'].items() if k != 'generation'}, 'upgradeOrdinal': gen['linux']['generation']}}
     facts_path = linux_version_facts if linux_version_facts is not None else host.path('upgrade', 'mailbox', 'responses', 'version-facts.json')
     facts = {}
     checks['linuxFactsInput'] = {'source': 'explicit-snapshot' if linux_version_facts is not None else 'installed-mailbox', 'path': facts_path}
@@ -512,28 +534,28 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
             except (OSError, subprocess.SubprocessError):
                 find('LINUX_FACTS_LIVE_OBSERVATION_UNAVAILABLE')
     checks['status'] = {'statusKeys': sorted(st), 'executorState': (st.get('executor') or {}).get('state'), 'current': st.get('current'), 'halt': st.get('halt'),
-                        'upgradeOp': (ust or {}).get('op'), 'generation': gen.get('generation'), 'generationContract': gen.get('contract')}
+                        'upgradeOp': (ust or {}).get('op'), 'upgradeOrdinal': gen.get('upgradeOrdinal'), 'upgradeOrdinalContract': gen.get('contract')}
     for k in ('writtenAt', 'executor', 'current', 'halt'):
         if k not in st:
             find('STATUS_FIELD_MISSING', field=k)
-    if gen.get('contract') != 'clued.independent-ci.resident-generation/1':
-        find('GENERATION_RECORD_CONTRACT', contract=gen.get('contract'))
+    if gen.get('contract') != ORDINAL_RECORD_CONTRACT:
+        find('UPGRADE_ORDINAL_RECORD_CONTRACT', contract=gen.get('contract'))
     if ust is not None and ust.get('op') is not None:
         find('UPGRADE_OP_IN_PROGRESS', op=ust.get('op'))
 
-    # linux: facts vs generation record; the configuration's root-made copies are the installed ones
-    lin = {'factsContract': facts.get('contract'), 'generation': facts.get('generation'), 'sourceCommit': facts.get('sourceCommit'),
+    # linux: facts vs upgrade ordinal record; the configuration's root-made copies are the installed ones
+    lin = {'factsContract': facts.get('contract'), 'upgradeOrdinal': facts.get('upgradeOrdinal'), 'sourceCommit': facts.get('sourceCommit'),
            'ciSourceManifestSha256': facts.get('ciSourceManifestSha256'), 'manifestSha256': facts.get('manifestSha256'), 'pinsOk': facts.get('pinsOk'), 'staged': facts.get('staged')}
     checks['linux'] = lin
-    if not (facts.get('contract') == 'clued.independent-ci.linux-version-facts/1' and facts.get('staged') is None and facts.get('pinsOk') is True):
-        find('LINUX_FACTS_NOT_A_SETTLED_GENERATION', facts=lin)
+    if not (facts.get('contract') == 'clued.independent-ci.linux-version-facts/2' and facts.get('staged') is None and facts.get('pinsOk') is True):
+        find('LINUX_FACTS_NOT_A_SETTLED_UPGRADE_ORDINAL', facts=lin)
     # The generic node package (DESIGN section 73): each side is replaced from what it is now, so the Linux side need not be the
-    # generation the Windows record names (a launch that stopped after Linux B leaves exactly that). It is recorded, not refused; the
+    # upgrade ordinal the Windows record names (a launch that stopped after Linux B leaves exactly that). It is recorded, not refused; the
     # installed verify's two-sides-consistent, which says the same thing, is then the one check that may fail.
-    sides_differ = gen.get('linux') != {'generation': facts.get('generation'), 'manifestSha256': facts.get('manifestSha256'), 'ciSourceManifestSha256': facts.get('ciSourceManifestSha256')}
-    lin['sameAsTheGenerationRecord'] = not sides_differ
+    sides_differ = gen.get('linux') != {'upgradeOrdinal': facts.get('upgradeOrdinal'), 'manifestSha256': facts.get('manifestSha256'), 'ciSourceManifestSha256': facts.get('ciSourceManifestSha256')}
+    lin['sameAsTheUpgradeOrdinalRecord'] = not sides_differ
     if sides_differ and not installed_linux_in_phase_a:
-        find('LINUX_FACTS_NOT_THE_GENERATION_RECORD', record=gen.get('linux'))
+        find('LINUX_FACTS_NOT_THE_UPGRADE_ORDINAL_RECORD', record=gen.get('linux'))
     if verify_finding and not (installed_linux_in_phase_a and sides_differ and failed == ['two-sides-consistent']):
         find('INSTALLED_VERIFY_NOT_PASSING', status=v.get('status'), failed=failed)
     if installed_linux_in_phase_a:
