@@ -1958,13 +1958,12 @@ export async function baseTipCompare(fetchImpl, env, repository, pr) {
 // The train front brought up to date with main (Owner Decisions 9e2511fe item 3
 // and 78a3052f item 2; resident DESIGN §80; migration 20261116090000). One fact
 // links the two halves: the clued-admission App's check kooyumi-main-merge on
-// the new head, which scripts/ci/clued-front-main-merge.mjs posts only after
+// the new head, which scripts/ci/clued-train-bring-up.mjs posts only after
 // its own update-branch of the PR (expected head = the authorized head) made a
 // GitHub merge commit whose parents are exactly [authorized head, main]. Nobody
 // else holds that App's key (clued-admission environment, main only). Kept in
 // this file: a new imported file would widen the pinned Source closure.
 export const MAIN_MERGE_CHECK = "kooyumi-main-merge";
-export const MAIN_MERGE_WORKFLOW = "clued-front-main-merge.yml";
 export function mainMergeExternalId({ pr, from, main }) {
   if (!Number.isSafeInteger(pr) || pr < 1 || !/^[0-9a-f]{40}$/.test(from ?? "") || !/^[0-9a-f]{40}$/.test(main ?? ""))
     throw new Error("main merge attestation subject invalid");

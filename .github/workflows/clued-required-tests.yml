@@ -168,7 +168,7 @@ jobs:
       - name: Configure job temporary storage
         uses: ./trusted/.github/actions/ci-temporary-storage
       # Task 5f2ab233: on a hosted machine (place chose it) the selection's entry refuses any Git but the declared one, so
-      # this job prepares it step for step as hosted-required.yml (hosted-required.test.mjs); a node runner has it already.
+      # this job prepares it, the same step in every suite job (hosted-runner-steps.test.mjs); a node runner has it already.
       - &prepare-linux-git
         name: Prepare declared Git
         if: runner.environment == 'github-hosted'

@@ -138,7 +138,7 @@ test('丁′②重套件两份工作流：没有 pull_request、workflow_dispatc
   }
 });
 
-// 缺陷 216：暂存 push 上每棵树只跑一套必需测试：触发块写了 clued-train/staging 的只许是这两份工作流（hosted-required 再加回来即红），
+// 缺陷 216：暂存 push 上每棵树只跑一套必需测试：触发块写了 clued-train/staging 的只许是这两份工作流（别的工作流再加上即红），
 // 四个必需名都由同文件里的 <id>-verdict 汇总作业产出，每一片的终态都接到汇总作业。
 test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总作业产出一次', async () => {
   const { workflowJobs } = await import('./clued-work-admission.mjs');

@@ -1,4 +1,5 @@
-// 托管脚手架 hosted-required.yml 的结构约束（任务 04f9b91b）。纯文本读取；hosted-gitleaks 与自托管 R1 的区间扫描逐字一致并真跑一遍。
+// 托管机上跑的作业的结构约束（任务 04f9b91b 起；癸′ 删掉脚手架工作流后，对象是上车门 clued-boarding.yml 与两份重套件工作流）。
+// 纯文本读取；上车门 gitleaks 的 R1 区间扫描三步原文真跑一遍。
 // staging 会被列车强制改指：上一批没落地时 github.event.before 在检出里不存在，拿它当基线检查就报错变红。
 // 所以凡是给命令传比较基线的作业，一律由 train-base 按 scripts/ci/ci-base.mjs 现算（staging 时即 stagingBaseFromCheckout；与自托管同一来源）。
 import assert from 'node:assert/strict';
@@ -9,7 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const text = readFileSync(new URL('../../.github/workflows/hosted-required.yml', import.meta.url), 'utf8');
+const text = readFileSync(new URL('../../.github/workflows/clued-boarding.yml', import.meta.url), 'utf8');
 const SELF_HOSTED = readFileSync(new URL('../../.github/workflows/clued-required-tests.yml', import.meta.url), 'utf8');
 const REQUIRED_WINDOWS = readFileSync(new URL('../../.github/workflows/clued-required-tests-windows.yml', import.meta.url), 'utf8');
 
@@ -25,49 +26,19 @@ function jobs(source) {
   return new Map([...out].map(([id, lines]) => [id, lines.join('\n')]));
 }
 
-const BASE_ENV = /^\s+(BASE|CI_BASE_SHA):\s*(.+)$/gm;
-
-test('只在进 main 的 PR 上跑；暂存 push 由 clued-required-tests* 分片跑（缺陷 216），这里不再跑', () => {
-  assert.match(text, /pull_request:\n    types: \[opened, synchronize, reopened, closed\]\n    branches: \[main\]/);
+test('上车门只在进 main 的 PR 上跑；暂存 push 由 clued-required-tests* 分片跑（缺陷 216），这里不跑', () => {
+  assert.match(text, /pull_request:\n    types: \[opened, synchronize, reopened\]\n    branches: \[main\]/);
   assert.doesNotMatch(text, /^  push:/m);
-  // 块 F（任务 1c677eab）：只剩轻三项 gitleaks、trivy、contract-placement（上车门 BOARDING_DEFAULT 引用它们的 hosted- 名）；
-  // 重套件只在暂存批 S 上由 clued-required-tests*.yml 跑。没有 push 触发，也就没有按协议版本跳过暂存推送的守卫。
-  assert.deepEqual([...jobs(text).keys()], ['gitleaks', 'trivy', 'contract-placement']);
-  for (const [id, block] of jobs(text)) assert.equal(/^    if: (.+)$/m.exec(block)?.[1], "github.event.action != 'closed'", id);
+  // 轻三项 gitleaks、trivy、contract-placement 在前（上车门 BOARDING_DEFAULT 按作业名引用），其后是 K7b 的 affected-* 作业。
+  assert.deepEqual([...jobs(text).keys()].slice(0, 3), ['gitleaks', 'trivy', 'contract-placement']);
 });
 
 test('托管工作流不拿 github.event.before 当基线（staging 强制改指后它可能不存在）', () => {
   assert.doesNotMatch(text, /github\.event\.before/);
 });
 
-// CI_BASE_SHA 只有一处规则（scripts/ci/ci-base.mjs，任务 6cd46765）：每个要比较基线的作业在 train-base 步骤里从 main 读它，
-// 写进 GITHUB_ENV；没有哪一步自己设 CI_BASE_SHA 或 BASE（步骤 env 会盖过 GITHUB_ENV，#1292 就是步骤里取了 PR 旧合并基）。
-// 规则逐事件的取值与端到端（#1292 形状、dispatch 空基线）在 ci-base.test.mjs。
-const LOADS_CI_BASE = "git('show', 'origin/main:scripts/ci/ci-base.mjs')";
-test('传比较基线的作业都先跑 train-base（ci-base.mjs），不在步骤里自设基线', () => {
-  const all = jobs(text);
-  assert.ok(all.has('contract-placement'), [...all.keys()].join(','));
-  const users = [];
-  for (const [id, block] of all) {
-    const values = [...block.matchAll(BASE_ENV)].map(m => m[2]);
-    const usesBase = values.length > 0 || /\$CI_BASE_SHA|ci-required-selection\.mjs --run/.test(block);
-    if (!usesBase) continue;
-    users.push(id);
-    assert.match(block, /id: train-base\n/, `${id} 没有 train-base 步骤`);
-    assert.ok(block.includes(LOADS_CI_BASE), `${id} 的 train-base 不从 main 读 ci-base.mjs`);
-    for (const value of values) {
-      // hosted-gitleaks 用 R1 原文：基线经区间步骤取，区间步骤的推送基线取自 train-base。
-      assert.equal(value, '${{ steps.range.outputs.base }}', `${id} 在步骤里自设基线：${value}`);
-      assert.match(block, /\n {10}PUSH_BASE: \$\{\{ steps\.train-base\.outputs\.ci_base \}\}\n/, `${id} 的区间步骤不从 train-base 取推送基线`);
-    }
-  }
-  assert.match(all.get('contract-placement'), /--base "\$CI_BASE_SHA"/, 'contract-placement 用 CI_BASE_SHA 比较');
-  assert.ok(users.includes('contract-placement'), `contract-placement 应传基线：${users.join(',')}`);
-});
-
 // 主机缺什么只由托管工作流自己声明（FABLE-hosted-windows-suites §2.3、§2.4）：唯一入口读 CLUED_CI_HOST_LACKS，
 // 不跑带 [needs:<能力>] 的用例。节点工作流若也设了它，节点上这些用例会悄悄不跑，所以 .github 下别处出现即红。
-// 块 F（任务 1c677eab）起 hosted-required.yml 不再跑套件，不再声明。
 test('只有重套件 Windows 工作流与定向测试的托管 job 声明 CLUED_CI_HOST_LACKS，.github 下别处出现即红', () => {
   const root = fileURLToPath(new URL('../../.github/', import.meta.url));
   const elsewhere = readdirSync(root, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
@@ -99,11 +70,10 @@ test('托管 Windows 作业在跑套件前预热默认分析缓存，且这一�
   assert.match(steps[warm], /GetFolderPath\('LocalApplicationData'\)\) 'Microsoft\\Windows\\PowerShell\\ModuleAnalysisCache'/);
 });
 
-// ---- hosted-gitleaks = 自托管 R1 的区间扫描（PLAN-hosted-stale-base-20261123 第 2、3 节） ----
+// ---- 上车门 gitleaks = R1 的区间扫描（PLAN-hosted-stale-base-20261123 第 2、3 节） ----
 // 旧定义抄自已停用 gitleaks.yml 的全历史扫描，断言“现场 main 尖端 == 事件负载 base.sha”。负载 base.sha 是 PR 记录上的
 // 快照：reopened、手工重跑、运行期间 main 前进都会让它和现场 main 不等，红与 PR 无关。新定义只扫 base..head，不取现场 main。
-// 戊′：R1 gitleaks 作业已从 clued-required-tests.yml 挪到上车门工作流 clued-boarding.yml，逐字比对的对象随之换过去。
-const BOARDING = readFileSync(new URL('../../.github/workflows/clued-boarding.yml', import.meta.url), 'utf8');
+// 戊′：R1 gitleaks 作业在上车门工作流 clued-boarding.yml；癸′：脚手架里逐字相同的那一份已删，只剩这一份。
 const R1_STEPS = ['Resolve the changed range', 'Copy the changed history into a fresh Git directory', 'Scan the changed range with Gitleaks 8.30.1'];
 
 // 作业文本里的一步：env（键 → 原值）与 run（去掉 10 格缩进的块文本）。纯文本，不引 YAML 依赖。
@@ -134,26 +104,18 @@ function stepOf(block, name) {
 const trustedRef = block => block.split(/\n {6}- /).map(s => /\n {10}ref: ([^\n]+)\n(?: {10}[^\n]*\n)*? {10}path: trusted(?:\n|$)/.exec(s))
   .find(Boolean)?.[1];
 
-test('hosted-gitleaks 的三步与上车门 clued-boarding 的 R1 gitleaks 作业逐字一致，受信检出 ref 与其他托管作业相同', () => {
-  const hosted = jobs(text).get('gitleaks');
-  const r1 = jobs(BOARDING).get('gitleaks');
-  assert.ok(hosted && r1, '两边都要有 gitleaks 作业');
-  for (const name of R1_STEPS) {
-    const a = stepOf(hosted, name);
-    const b = stepOf(r1, name);
-    assert.equal(a.run, b.run, `${name} 的 run 与自托管不一致`);
-    assert.deepEqual(a.env, b.env, `${name} 的 env 与自托管不一致`);
-  }
-  const want = trustedRef(r1);
-  assert.ok(want, '上车门 gitleaks 的受信检出没有 ref');
-  assert.equal(trustedRef(hosted), want, 'hosted-gitleaks 的受信检出 ref 与上车门的不同');
-  assert.match(hosted, /\n {6}- name: Check out the candidate\n[\s\S]*?\n {10}fetch-depth: 0\n {10}path: candidate\n/, '候选检出要全历史');
-  assert.match(hosted, /\n {8}id: train-base\n/, '没有 train-base 步骤');
+test('上车门 gitleaks：候选全历史检出、先跑 train-base、受信检出有 ref，三步 R1 都在', () => {
+  const block = jobs(text).get('gitleaks');
+  assert.ok(block, 'clued-boarding.yml 没有 gitleaks 作业');
+  for (const name of R1_STEPS) assert.ok(stepOf(block, name).run.length > 0, name);
+  assert.ok(trustedRef(block), '上车门 gitleaks 的受信检出没有 ref');
+  assert.match(block, /\n {6}- name: Check out the candidate\n[\s\S]*?\n {10}fetch-depth: 0\n {10}path: candidate\n/, '候选检出要全历史');
+  assert.match(block, /\n {8}id: train-base\n/, '没有 train-base 步骤');
 });
 
-test('hosted-gitleaks 不读现场 main：作业里没有 refs/heads/main、github.com/$GITHUB_REPOSITORY、FETCH_TOKEN', () => {
+test('上车门 gitleaks 不读现场 main：作业里没有 refs/heads/main、github.com/$GITHUB_REPOSITORY、FETCH_TOKEN', () => {
   const block = jobs(text).get('gitleaks');
-  assert.ok(block, 'hosted-required.yml 没有 gitleaks 作业');
+  assert.ok(block, 'clued-boarding.yml 没有 gitleaks 作业');
   for (const needle of ['refs/heads/main', 'github.com/$GITHUB_REPOSITORY', 'FETCH_TOKEN']) {
     assert.ok(!block.includes(needle), `gitleaks 作业里还有 ${needle}`);
   }
@@ -195,7 +157,7 @@ process.exit(spawnSync(process.execPath, [${JSON.stringify(stub)}, ...args], { s
 `;
 
 function staleBaseRun(headFiles) {
-  const tmp = mkdtempSync(path.join(tmpdir(), 'hosted-gitleaks-stale-'));
+  const tmp = mkdtempSync(path.join(tmpdir(), 'boarding-gitleaks-stale-'));
   try {
     const globalConfig = path.join(tmp, 'gitconfig');
     writeFileSync(globalConfig, '[user]\n\tname = t\n\temail = t@invalid\n[commit]\n\tgpgSign = false\n[core]\n\thooksPath =\n\tautocrlf = false\n[init]\n\tdefaultBranch = main\n');
@@ -253,7 +215,7 @@ function staleBaseRun(headFiles) {
       return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
     };
     const block = jobs(text).get('gitleaks');
-    assert.ok(block, 'hosted-required.yml 没有 gitleaks 作业');
+    assert.ok(block, 'clued-boarding.yml 没有 gitleaks 作业');
     const [rangeStep, copyStep, scanStep] = R1_STEPS.map(name => stepOf(block, name));
     let r = run(rangeStep.run, candidate, { EVENT_NAME: 'pull_request', PR_BASE: A, PR_HEAD: H, PUSH_BASE: '' });
     assert.equal(r.code, 0, r.out);
@@ -268,13 +230,13 @@ function staleBaseRun(headFiles) {
   }
 }
 
-test('hosted-gitleaks 在旧 base（负载 base.sha 落后现场 main）下照常扫 PR 区间：干净则过', { skip: noBash }, () => {
+test('上车门 gitleaks 在旧 base（负载 base.sha 落后现场 main）下照常扫 PR 区间：干净则过', { skip: noBash }, () => {
   const r = staleBaseRun({ 'src/h.txt': 'h\n' });
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /scanned, no finding/);
 });
 
-test('hosted-gitleaks 在旧 base 下 PR 带假密钥则红', { skip: noBash }, () => {
+test('上车门 gitleaks 在旧 base 下 PR 带假密钥则红', { skip: noBash }, () => {
   const r = staleBaseRun({ 'src/h.js': LEAK });
   assert.notEqual(r.code, 0, r.out);
   assert.match(r.out, /gitleaks exited 1/);
@@ -384,7 +346,7 @@ test('Linux 的 Git 准备步骤在 runner 没配 Ubuntu 源时回落公网主�
 // 两份重套件工作流却没有“按声明装 Git”，选择器入口核主次版本不符拒跑（运行 46533609046、46533608992）。托管机上
 // 先装声明的 Git，步骤与本工作流逐字相同（只多托管条件，节点跳过、入口核对兜底）；Windows 托管作业进程是提权管理员，
 // 声明 non-elevated。作业上限不在此调：准入门不许无门控工作流调高节点可达作业的 timeout-minutes
-// （clued-work-admission.mjs self_hosted_timeout_raised_ungated）。癸′ 删脚手架时本节一起删。
+// （clued-work-admission.mjs self_hosted_timeout_raised_ungated）。
 const HOSTED_ONLY = "        if: runner.environment == 'github-hosted'";
 const RUNS_SUITES = /(?:ci-required-selection\.mjs|"\$SELECTOR") --run/;
 // 作业的各步（以 name: 或 uses: 等键开头），YAML 别名换成锚点那一步的原文，锚点标记去掉。
@@ -413,7 +375,7 @@ const hostedStep = (source, id, name) => {
   return steps[named(steps, name)];
 };
 
-// 块 F（任务 1c677eab）：hosted-required.yml 不再跑套件，比对的原文改取重套件工作流自己的（Linux 三个作业共用锚点那一步）。
+// 块 F（任务 1c677eab）：比对的原文取重套件工作流自己的（Linux 三个作业共用锚点那一步）。
 test('任务 5f2ab233 T1：重套件工作流每个跑套件的作业在托管机上先装声明的 Git，各作业步骤逐字一致', () => {
   const want = {
     linux: [hostedStep(SELF_HOSTED, 'clued-cloud-tests', 'Prepare declared Git')],

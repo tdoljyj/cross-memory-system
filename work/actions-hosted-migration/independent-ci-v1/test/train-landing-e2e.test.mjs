@@ -103,8 +103,8 @@ async function world(t, { prs, bad = () => false, sharedClaim = false, rules = '
   let tip = T0;
   for (let i = 1; i <= behind; i++) tip = commit(h(`M${i}`), [tip], Array.from({ length: i }, (_, k) => `m${k + 1}`));
   W.refs.set('heads/main', tip); W.T0 = T0;
-  // GitHub Actions: the four required checks of the main ruleset, by their own names (and in S7 the scaffold's six hosted-*: hosted-required.yml
-  // runs on pull requests and on pushes to clued-train/staging)
+  // GitHub Actions: the four required checks of the main ruleset, by their own names (and in the S7 fixture the scaffold's six hosted-*, as the
+  // scaffold workflow ran them on pull requests and on pushes to clued-train/staging on 11-22)
   const actions = sha => {
     for (const name of [...FOUR, ...SCANS.filter(n => !appScans.includes(n)), ...(hosted ? HOSTED : [])]) {
       const id = W.nextCheck++;

@@ -2083,7 +2083,7 @@ function workflowJobs(text) {
 // the step too, whatever the variable is called. Its checkout is the candidate's alone (no trusted copy), so its step is the
 // boarding form below; the step that selects reads what the run reads. Missing on affected-part-windows, fleet-contract failed
 // to import embedded-postgres (run 47414219037, job 145325871604); the same on the targeted hosted job (run 47420834398).
-// This is the one place the rule is decided; hosted-required.test.mjs holds no copy of it.
+// This is the one place the rule is decided; no other test file holds a copy of it.
 const PLAN_DRIVEN_RUN = / --run(?:-files)?(?:\s+|=)["'(@]*\$/;
 const planDriven = (step) => PLAN_DRIVEN_RUN.test(step.run ?? '');
 const PLAN_APP_DEPS_STEP = 'Install the application dependencies the affected suites need';
@@ -3324,7 +3324,7 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
   assert.match(job, /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected ci-suites --root candidate \$\{\{ strategy\.job-total > 1 && format\('--shard \{0\}\/\{1\}', matrix\.shard, strategy\.job-total\) \|\| '' \}\}\n {10}\$status = \$LASTEXITCODE\n[\s\S]*? {10}exit \$status\n/);
   assert.match(job, /"terminal_\$\{\{ matrix\.shard \}\}=\$\(\$status -eq 86\)"/);
   // Resolve the base, export its trusted files locally, on a hosted machine prepare the declared Git and warm the
-  // analysis cache as hosted-required.yml does (task 5f2ab233), install what the selected suites need, and run the
+  // analysis cache (task 5f2ab233, hosted-runner-steps.test.mjs), install what the selected suites need, and run the
   // selection's own entry point.
   assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}run: /g)].map((m) => m[1]),
     ['Resolve push baseline before loading trusted commands', 'Export the trusted base (selection and commands)',

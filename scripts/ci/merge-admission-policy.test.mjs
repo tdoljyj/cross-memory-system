@@ -233,15 +233,13 @@ test("I3: a state value that is not exactly one of the three, a missing, unreada
   // Left out: the hard cap is 120. A byte order mark is not an error (review NIT-1).
   assert.equal(loadPolicy(mutate((d) => { delete d.merge_slot_hard_cap_minutes; })).policy.merge_slot_hard_cap_minutes, 120);
   assert.deepEqual(loadPolicy(`\uFEFF${COMPATIBILITY_POLICY_TEXT}`).errors, []);
-  // \u620A\u2032: the boarding list. Left out: the default (clued-boarding.yml's four light jobs — K7b adds affected-tests, PLAN-pr-to-merge-latency-20261202 §2 A1 — and, in the cutover, the scaffold's); a
+  // \u620A\u2032: the boarding list. Left out: the default (clued-boarding.yml's four light jobs — K7b adds affected-tests, PLAN-pr-to-merge-latency-20261202 §2 A1); a
   // list given replaces it; a malformed one fails the file.
   assert.deepEqual(loadPolicy(mutate((d) => { delete d.boarding; })).policy.boarding, BOARDING_DEFAULT);
   assert.deepEqual(BOARDING_DEFAULT.map((e) => `${e.check}@${e.workflow}#${e.job}/${e.app}`), [
     "gitleaks@.github/workflows/clued-boarding.yml#gitleaks/15368", "trivy@.github/workflows/clued-boarding.yml#trivy/15368",
     "contract-placement@.github/workflows/clued-boarding.yml#contract-placement/15368",
-    "affected-tests@.github/workflows/clued-boarding.yml#affected-tests/15368",
-    "gitleaks@.github/workflows/hosted-required.yml#hosted-gitleaks/15368", "trivy@.github/workflows/hosted-required.yml#hosted-trivy/15368",
-    "contract-placement@.github/workflows/hosted-required.yml#hosted-contract-placement/15368"]);
+    "affected-tests@.github/workflows/clued-boarding.yml#affected-tests/15368"]);
   const own = [{ check: "gitleaks", workflow: ".github/workflows/clued-boarding.yml", job: "gitleaks", app: 15368 }];
   assert.deepEqual(loadPolicy(mutate((d) => { d.boarding = own; })).policy.boarding, own);
   for (const [name, value] of [["empty", []], ["not a list", {}], ["an unknown key", [{ ...own[0], extra: 1 }]],

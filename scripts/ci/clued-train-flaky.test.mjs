@@ -198,7 +198,7 @@ test('F5 服务端答没有待记的：不读尝试、不列工件、不下载�
 test('F6 只认两份重套件工作流在 S 分支上 push 触发、已结束的运行', async () => {
   const { recordTrainFlaky } = await load();
   const runs = [run(50, 1), run(51, 1, LINUX, { head_branch: 'main' }), run(52, 1, LINUX, { event: 'workflow_dispatch' }),
-    run(53, 1, '.github/workflows/hosted-required.yml'), run(54, 1, LINUX, { status: 'in_progress' })];
+    run(53, 1, '.github/workflows/clued-boarding.yml'), run(54, 1, LINUX, { status: 'in_progress' })];
   const h = harness({ runs: { [LINUX]: runs, [WINDOWS]: [run(60, 1, WINDOWS, { event: 'pull_request' })] }, attempts: { '50:1': at(1) },
     artifacts: {}, archives: {} });
   await recordTrainFlaky(h.args);

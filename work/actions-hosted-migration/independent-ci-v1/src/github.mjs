@@ -7,8 +7,7 @@ const READ_REQUEST_GUARD = Symbol.for('clued-read-request-guard');
 const READ_REQUEST_NO_RETRY = Symbol.for('clued-read-request-no-retry');
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
-const TRAIN_WORKFLOWS = new Set(['.github/workflows/clued-required-tests.yml', '.github/workflows/clued-required-tests-windows.yml',
-  '.github/workflows/hosted-required.yml']);
+const TRAIN_WORKFLOWS = new Set(['.github/workflows/clued-required-tests.yml', '.github/workflows/clued-required-tests-windows.yml']);
 // 列车的两条暂存分支（PLAN-train-hosted-fallback-20261205 2.3）：节点那条与托管兜底那条；S 上的必需运行只认这两条上的推送。
 const TRAIN_BRANCHES = new Set(['clued-train/staging', 'clued-train/staging-hosted']);
 const positive = value => Number.isSafeInteger(value) && value > 0;

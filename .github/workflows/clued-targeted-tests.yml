@@ -68,7 +68,7 @@ jobs:
           python-version: "3.12"
       - name: Configure job temporary storage
         uses: ./candidate/.github/actions/ci-temporary-storage
-      # Git, the MinGit archive and the PowerShell analysis cache as hosted-required.yml's Windows suite shards.
+      # Git, the MinGit archive and the PowerShell analysis cache as clued-required-tests-windows.yml's Windows suite shards.
       - name: Cache declared MinGit archive
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
@@ -126,7 +126,7 @@ jobs:
       # needs an application's dependencies (SUITE_APP_DEPENDENCIES; on Windows fleet-contract, apps/clued-cloud) gets them
       # installed by the one entry ci-deps.mjs and the marker set; any other suite installs nothing. The suite comes from
       # the environment, never from the expression text; the run step below still refuses a name that is not a suite id.
-      # hosted-required.test.mjs holds every job that runs a suite named at run time to these steps.
+      # No other test file holds a copy of these steps: every job that runs a suite named at run time uses them.
       - name: Select the application dependencies the affected suites need
         id: select
         shell: bash
@@ -167,7 +167,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
           CLUED_UNDER_TEST: "1"
           CLUED_CI_TARGETED_REMOTE: hosted
-          # This runner's job process is an elevated administrator (hosted-required.yml): the entry sends no file with a
+          # This runner's job process is an elevated administrator (a hosted Windows machine): the entry sends no file with a
           # [needs: mark here, and a missed one is skipped visibly.
           CLUED_CI_HOST_LACKS: non-elevated
         run: |

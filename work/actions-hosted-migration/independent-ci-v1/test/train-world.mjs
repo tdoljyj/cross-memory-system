@@ -106,10 +106,10 @@ const rulesFor = app => Object.freeze([
 // check, keeps the configured source on every batch row and echoes the tick's own digest on the probe).
 // 戊′ (v3 §2.2): every member head starts past the boarding gate (the hosted admission's check of the executor App green and the three
 // light checks green in clued-boarding.yml); a case changes a head's boarding runs, its draft flag, its paths, main's files.
-const BOARDING_WF = '.github/workflows/clued-boarding.yml', SCAFFOLD_WF = '.github/workflows/hosted-required.yml';
+const BOARDING_WF = '.github/workflows/clued-boarding.yml';
 const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contract-placement'].map(name => ({ name: prefix + name,
   status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
-// K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): clued-boarding.yml carries a fourth light job, affected-tests, with no hosted twin.
+// K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): clued-boarding.yml carries a fourth light job, affected-tests.
 const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber,
   jobs: [...lightJobs('', verdicts), ...['affected-tests'].map(name => ({ name, status: verdicts?.[name] === 'pending' ? 'in_progress' : 'completed',
     conclusion: verdicts?.[name] === 'pending' ? null : verdicts?.[name] ?? 'success' }))] });
@@ -899,4 +899,4 @@ async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, land
   return full ? result : { stage10: result.stage10, stage8: result.stage8 };
 }
 
-export { ROOT, REPO, REPOSITORY_ID, APP, ACTIONS, MAIN_RS, FF_RS, EXECUTOR, NOW, SOURCE, POLICY, TENANT, PROJECT, NODE, QUALIFICATION, SCOPE, iso, sha, flakyZip, T, G0, MEMBERS, ACTIONS_CHECKS, rulesFor, BOARDING_WF, SCAFFOLD_WF, lightJobs, boardingRun, world, trainJob, clock, nodeTick, hostedTick, nodeBeat };
+export { ROOT, REPO, REPOSITORY_ID, APP, ACTIONS, MAIN_RS, FF_RS, EXECUTOR, NOW, SOURCE, POLICY, TENANT, PROJECT, NODE, QUALIFICATION, SCOPE, iso, sha, flakyZip, T, G0, MEMBERS, ACTIONS_CHECKS, rulesFor, BOARDING_WF, lightJobs, boardingRun, world, trainJob, clock, nodeTick, hostedTick, nodeBeat };

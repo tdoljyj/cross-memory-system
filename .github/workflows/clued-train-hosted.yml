@@ -6,7 +6,7 @@ name: clued-train-hosted
 # composes S, pushes clued-train/staging, reads S's required checks, lands main or bisects, and exits. It never waits for the checks:
 # the next event runs the next tick. No node is on its path: it runs whether or not any node is on duty.
 # Triggers: the hosted admission finished (a member may have joined the queue), the boarding gate's light checks finished
-# (clued-boarding; in the cutover the scaffold hosted-required runs them too), the required tests finished on S, a required check
+# (clued-boarding), the required tests finished on S, a required check
 # on S failed terminally before its run finished (its summary job dispatches this workflow), main moved, and the
 # a tick every ten minutes (a lost event costs at most ten minutes).
 # Code comes from the default branch; no PR code is checked out. The Clued token and the App key come from the `clued-admission`
@@ -19,7 +19,7 @@ name: clued-train-hosted
 
 on:
   workflow_run:
-    workflows: [kooyumi-work-admission, clued-boarding, hosted-required, clued-required-tests, clued-required-tests-windows]
+    workflows: [kooyumi-work-admission, clued-boarding, clued-required-tests, clued-required-tests-windows]
     types: [completed]
   push:
     branches: [main]
