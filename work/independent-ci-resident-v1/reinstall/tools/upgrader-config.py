@@ -22,7 +22,7 @@ root = installed_name('Root')
 assert target and root, ('INSTALLER_ROOTS_NOT_READABLE', target, root)
 cfg = {'contract': 'clued.independent-ci.resident-upgrader-config/1', 'node': node['nodeName'], 'nodeProfileSha256': manifest['nodeProfileSha256'],
        'ownerSid': node['ownerSid'], 'root': root, 'supabaseUrl': inst['supabaseUrl'],
-       'publishableKey': inst['publishableKey'], 'confirmOrigin': 'https://kooyumi.pixelgrav.com', 'tokenFile': target,
+       'publishableKey': inst['publishableKey'], 'confirmOrigin': 'https://whimwren.com', 'tokenFile': target,
        'timeouts': {'drainMaxMinutes': 120, 'drainRetryMinutes': 60, 'deferMaxHours': 24, 'pauseConfirmMs': 600000, 'verifyMaxMs': 2700000, 'grantPollMs': [30000, 120000]},
        'keepUpgradeOrdinals': 3}
 # B7-delta1 (task 489152fa): the installed root is one of the two CI roots (new, or old); a third root is refused.

@@ -1238,7 +1238,7 @@ test('accept-door: the anonymous read is one POST of the resource with the repos
   const of = { resource, requestSha256: '2'.repeat(64) };
   for (const st of ['none', 'rejected', 'expired']) assert.deepEqual(door.readAnswer({ status: st, request_sha256: '2'.repeat(64), resources: [resource] }, of), { kind: st });
   assert.deepEqual(door.readAnswer({ status: 'pending', request_sha256: '2'.repeat(64), confirm_path: '/confirm/0b0b0b0b-1111-4111-8111-000000000001', expires_at: '2099-01-01T00:00:00Z' }, of),
-    { kind: 'pending', confirmUrl: 'https://kooyumi.pixelgrav.com/confirm/0b0b0b0b-1111-4111-8111-000000000001', expiresAt: '2099-01-01T00:00:00Z' });
+    { kind: 'pending', confirmUrl: 'https://whimwren.com/confirm/0b0b0b0b-1111-4111-8111-000000000001', expiresAt: '2099-01-01T00:00:00Z' });
 });
 
 test('accept-door: the Supabase address and key are the repository\'s one source (apps/clued-cloud/app/supabase-public-config.ts), never the environment; no token anywhere', async t => {
@@ -1325,7 +1325,7 @@ test("accept-door takes part A's answers as the migration writes them: pending's
   assert.equal(a.base.repository, REPO);
   assert.equal(a.base.request_sha256, '2'.repeat(64));
   assert.deepEqual(door.readAnswer(a.none, of), { kind: 'none' });
-  assert.deepEqual(door.readAnswer(a.pending, of), { kind: 'pending', confirmUrl: `https://kooyumi.pixelgrav.com/confirm/${A_ID}`, expiresAt: '2026-11-26T04:45:12.345678+00:00' });
+  assert.deepEqual(door.readAnswer(a.pending, of), { kind: 'pending', confirmUrl: `https://whimwren.com/confirm/${A_ID}`, expiresAt: '2026-11-26T04:45:12.345678+00:00' });
   assert.deepEqual(door.readAnswer(a.rejected, of), { kind: 'rejected' });
   assert.deepEqual(door.readAnswer(a.expired, of), { kind: 'expired' });
   const ok = door.readAnswer(a.accepted, of);

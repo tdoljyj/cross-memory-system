@@ -582,7 +582,7 @@ jobs:
         env:
           CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
           MIGRATIONS: ${{ inputs.migrations }}
-          CLUED_CONFIRM_ORIGIN: https://kooyumi.pixelgrav.com
+          CLUED_CONFIRM_ORIGIN: https://whimwren.com
         run: |
           set -euo pipefail
           evidence_dir=.sites-runtime/release-evidence
@@ -753,7 +753,7 @@ jobs:
         env:
           NODE_OPTIONS: ''
           CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
-          CLUED_CONFIRM_ORIGIN: https://kooyumi.pixelgrav.com
+          CLUED_CONFIRM_ORIGIN: https://whimwren.com
         run: |
           set -euo pipefail
           database_url=$(node -e 'let url; try { url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL) } catch { console.error("::error::CLUED_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
@@ -949,7 +949,7 @@ jobs:
           # none of it may preload code into the grant check.
           NODE_OPTIONS: ''
           CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
-          CLUED_CONFIRM_ORIGIN: https://kooyumi.pixelgrav.com
+          CLUED_CONFIRM_ORIGIN: https://whimwren.com
         run: |
           set -euo pipefail
           database_url=$(node -e 'let url; try { url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL) } catch { console.error("::error::CLUED_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')

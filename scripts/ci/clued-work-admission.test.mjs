@@ -2808,7 +2808,7 @@ test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with 
   let { outcome, calls } = await run(pending);
   assert.equal(outcome.admitted, false);
   assert.equal(outcome.verdict, "REJECTED");
-  assert.match(outcome.reasons[0], /^owner_review_required \(protected_path:scripts\/ci\/clued-work-admission\.mjs\); ask the Owner to approve https:\/\/kooyumi\.pixelgrav\.com\/confirm\/r1$/);
+  assert.match(outcome.reasons[0], /^owner_review_required \(protected_path:scripts\/ci\/clued-work-admission\.mjs\); ask the Owner to approve https:\/\/whimwren\.com\/confirm\/r1$/);
   const asked = calls.find((c) => c.url.endsWith(OWNER_REVIEW_RPC));
   assert.deepEqual(asked.body.p_input, { action: "repo.protected_change", resources: [`repo:o/r/${HEAD}`],
     note: `o/r#452 @ aaaaaaaaaaaa: 1 protected path(s) changed, see https://github.com/o/r/compare/${TIP}...${HEAD} (scripts/ci/clued-work-admission.mjs)` });
@@ -5895,7 +5895,7 @@ function hostedWorld(answers) {
       calls.push({ kind: "proof", audience: u.searchParams.get("audience"), authorization: init.headers.authorization });
       return Response.json({ value: proof });
     }
-    const kind = u.origin === "https://kooyumi.pixelgrav.com" ? "hosted" : "token";
+    const kind = u.origin === "https://whimwren.com" ? "hosted" : "token";
     calls.push({ kind, url: String(url), authorization: init.headers.authorization, body: JSON.parse(init.body) });
     const { status = 200, body = null, door = false, headers = {} } = answers[kind] ?? { status: 500 };
     return new Response(JSON.stringify(body), { status,

@@ -198,7 +198,7 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
         const body = Buffer.concat(chunks).toString('utf8');
         const url = new URL(req.url, 'http://edge');
         let status = 200, reply;
-        if (url.pathname === '/kooyumi.pixelgrav.com/v1/ci/node/renew') {
+        if (url.pathname === '/whimwren.com/v1/ci/node/renew') {
           assert.equal(req.headers.apikey, undefined);
           const r = await worker.fetch(new Request(contract.endpoint, { method: 'POST',
             headers: { 'content-type': 'application/json', 'CF-Connecting-IP': '198.51.100.77' }, body }), env);

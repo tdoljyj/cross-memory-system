@@ -115,7 +115,7 @@ test('connection renewal from serving Worker through the migrated database', {ti
       const unsigned = {...x.body, ...changes};
       const signature = sign('sha256', Buffer.from(JSON.stringify(unsigned,Object.keys(unsigned).sort())),
         {key,dsaEncoding:'ieee-p1363'}).toString('base64url');
-      const request = new Request('https://kooyumi.pixelgrav.com/v1/ci/node/renew',{method:'POST',
+      const request = new Request('https://whimwren.com/v1/ci/node/renew',{method:'POST',
         headers:{'content-type':'application/json','CF-Connecting-IP':ip},body:JSON.stringify(transform({...unsigned,signature}))});
       const res = await worker.fetch(request,env);
       assert.ok(res, 'production handler dispatches the renewal path');
@@ -321,7 +321,7 @@ test('connection renewal from serving Worker through the migrated database', {ti
     });
     await t.test('transport refuses insecure routes, malformed bodies, missing source and unavailable gateway', async () => {
       const x = await setup();
-      const endpoint='https://kooyumi.pixelgrav.com/v1/ci/node/renew';
+      const endpoint='https://whimwren.com/v1/ci/node/renew';
       for (const [url,method,body,expected] of [
         [endpoint+'?kind=ci','POST','{}',404],[endpoint.replace('https:','http:'),'POST','{}',404],
         [endpoint,'GET',undefined,405],[endpoint,'POST','x'.repeat(2049),400],[endpoint,'POST','{',400],

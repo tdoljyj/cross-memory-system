@@ -208,7 +208,7 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
   // opened again; PLAN-accept-align-open-20261125 1.2). accepted replays the same row on every read.
   const requestId = '0b0b0b0b-1111-4111-8111-000000000001';
   const door = { status: 'accepted', grant: FIX_DECISION, receipt: FIX_RECEIPT, acceptedAt: '2026-11-19T12:22:39.628169+00:00', reads: [],
-    confirmUrl: `https://kooyumi.pixelgrav.com/confirm/${requestId}`, expiresAt: '2099-01-01T00:00:00Z', answer: null, openTo: 'pending', opensSeen: 0, fail: 0,
+    confirmUrl: `https://whimwren.com/confirm/${requestId}`, expiresAt: '2099-01-01T00:00:00Z', answer: null, openTo: 'pending', opensSeen: 0, fail: 0,
     nodes: [{ name: 'TURING', source_sha256: 'b'.repeat(64), paused: false }] };
   const opensNow = () => { try { return JSON.parse(readFileSync(path.join(w.d, 'gh-state.json'), 'utf8')).calls.filter(c => c.args[0] === 'workflow').length; } catch { return 0; } };
   const answerOf = resource => {

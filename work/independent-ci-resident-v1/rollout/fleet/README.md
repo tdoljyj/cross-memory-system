@@ -216,7 +216,7 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 |---|---|---|
 | `none` | 开请求（上面那一次 `gh workflow run`），再读 | 每 15 秒读一次，从发出起最多 15 分钟（工作流该模式 job 超时 10 分钟加排队余量；`--wait` 不延长它），读失败也照样等到点 |
 | `none` / `expired`：发出请求 15 分钟后仍是 | `FLEET_ACCEPTANCE_NOT_OPENED`，带 `dispatchedAt`；退出码 1 | 什么都不写，不再发。原样重跑只会再发一次，所以先看发布工作流 `fleet-accept` 模式最近一次运行为什么没开出来，修好后再跑同一条命令 |
-| `pending`（`confirm_path`、`expires_at`，与 `request_id` 同在顶层） | `FLEET_ACCEPTANCE_WAITING_OWNER`，带 `confirmUrl`（`https://kooyumi.pixelgrav.com` + `confirm_path`）、`expiresAt`；退出码 0 | 什么都不写。Owner 打开链接批准后，原样重跑同一条命令 |
+| `pending`（`confirm_path`、`expires_at`，与 `request_id` 同在顶层） | `FLEET_ACCEPTANCE_WAITING_OWNER`，带 `confirmUrl`（`https://whimwren.com` + `confirm_path`）、`expiresAt`；退出码 0 | 什么都不写。Owner 打开链接批准后，原样重跑同一条命令 |
 | `accepted`（`grant_id`、`receipt_id`、`accepted_at`） | `FLEET_ACCEPTANCE_SEALED` | 封存，见下 |
 | `rejected`：任何时候读到（一开始就是也算） | `FLEET_ACCEPTANCE_REJECTED`，`answer: rejected`；退出码 1 | 不开请求、什么都不写。拒绝是终局：门对被拒的资源只回放 `rejected`、不再开请求，要接受须出新版本 |
 | `expired`：本次见过待批之后 | `FLEET_ACCEPTANCE_REJECTED`，`answer: expired`；退出码 1 | 什么都不写，候选留在未接受；原样重跑同一条命令重开 |

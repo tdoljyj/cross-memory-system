@@ -152,7 +152,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
           const result = spawnSync('bash', [script.split(path.sep).join('/')], { cwd, encoding: 'utf8', env: { ...base,
             PATH: `${bin}${path.delimiter}${process.env.PATH ?? process.env.Path ?? ''}`,
             CLUED_MIGRATION_DATABASE_URL: `postgresql://postgres:${password}@127.0.0.1:${server.options.port}/${name}`,
-            CLUED_CONFIRM_ORIGIN: 'https://kooyumi.pixelgrav.com', GITHUB_REPOSITORY: REPOSITORY, GITHUB_SHA: SHA,
+            CLUED_CONFIRM_ORIGIN: 'https://whimwren.com', GITHUB_REPOSITORY: REPOSITORY, GITHUB_SHA: SHA,
             GITHUB_RUN_ID: '4242', GITHUB_RUN_ATTEMPT: '1', GITHUB_STEP_SUMMARY: summary, RUNNER_TEMP: checkout.split(path.sep).join('/'), ...env } });
           return { status: result.status, out: `${result.stdout}\n${result.stderr}` };
         };
@@ -218,7 +218,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         for (let attempt = 1; attempt <= 2; attempt += 1) {
           const r = c.migrate([file]);
           assert.notEqual(r.status, 0, r.out);
-          assert.match(r.out, /https:\/\/kooyumi\.pixelgrav\.com\/confirm\/[0-9a-f-]{36}/);
+          assert.match(r.out, /https:\/\/whimwren\.com\/confirm\/[0-9a-f-]{36}/);
           assert.deepEqual([await c.ledger(), await c.value("select to_regclass('pending_table') is null"), await c.receipts()], [0, true, 0]);
           assert.equal(await c.value('select count(*)::int from clued_private.release_door_fixture_requests'), 1, `attempt ${attempt} reuses one request`);
         }
@@ -425,7 +425,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         c = await fresh({ door: true, autoApprove: false });
         r = c.deploy();
         assert.notEqual(r.status, 0, r.out);
-        assert.match(r.out, /https:\/\/kooyumi\.pixelgrav\.com\/confirm\/[0-9a-f-]{36}/);
+        assert.match(r.out, /https:\/\/whimwren\.com\/confirm\/[0-9a-f-]{36}/);
       });
     } finally {
       for (const client of clients.reverse()) await client.end().catch(() => {});
