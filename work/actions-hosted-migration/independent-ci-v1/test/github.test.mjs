@@ -649,3 +649,55 @@ test('H-c 单个运行 404 就跳过，结果与只有列表时相同', async ()
     checks: [{ app: { id: 15368 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/9/job/72` }] });
   assert.deepEqual(b, a, '404 的运行被跳过，答案与只有列表时一致');
 });
+
+// 块 V1（任务 ab7ceb75，PLAN-train-verdict-on-pr-20261203 §2.1）：列车状态检查 kooyumi-train-status 的端口。按 external_id（PR 号＋head）
+// 认本 PR 的那几条、读 id 最大的一条；最新一条未完成就 PATCH 它，已完成或没有就 POST 新的一条（带 head_sha）。只有托管执行者有这个端口。
+// 修前红：端口没有 readTrainStatus / upsertTrainStatus。
+test('列车状态检查端口：无则 POST、未完成则 PATCH 最新一条、已完成则 POST 新的；别的 PR 的不认；非托管拒', async () => {
+  const HOSTED = 5164952, STATUS = 'kooyumi-train-status';
+  assert.equal(githubSrc.TRAIN_STATUS_CHECK_NAME, STATUS);
+  const ext = n => githubSrc.trainStatusExternalId(n, HEAD);
+  assert.equal(ext(7), `clued-train:v1:pr:7:head:${HEAD}`);
+  const row = (id, n, status, extra = {}) => ({ id, name: STATUS, head_sha: HEAD, status, conclusion: status === 'completed' ? 'failure' : null,
+    app: { id: HOSTED }, external_id: ext(n), output: { title: `t${id}`, summary: `s${id}`, text: `{"v":1,"id":${id}}` }, ...extra });
+  const hosted = checks => {
+    const f = github({ checks, faults: { 'GET /app': [reply({ id: HOSTED })] } });
+    return { f, port: f.port({ appId: HOSTED, hostedExecutor: true }) };
+  };
+  const write = { pr: 7, headSha: HEAD, status: 'in_progress', title: '在批：合成中', summary: '**现在**：在批', text: '{"v":1}',
+    detailsUrl: `https://github.com/${REPO}/actions/runs/9/attempts/1` };
+
+  // 没有：POST，带 head_sha、名字、external_id、details_url，不带 conclusion。
+  const none = hosted([]);
+  assert.equal(await none.port.readTrainStatus({ pr: 7, headSha: HEAD }), null);
+  assert.deepEqual(await none.port.upsertTrainStatus(write), { changed: true, id: 500, method: 'POST' });
+  const posted = none.f.state.checks.at(-1);
+  assert.deepEqual([posted.name, posted.head_sha, posted.external_id, posted.status, posted.conclusion, posted.details_url, posted.output.title],
+    [STATUS, HEAD, ext(7), 'in_progress', undefined, write.detailsUrl, write.title]);
+
+  // 最新一条（id 最大）未完成：PATCH 它；别的 PR 的那条（id 更大）不认。
+  const open = hosted([row(600, 7, 'completed'), row(601, 7, 'queued'), row(700, 8, 'queued')]);
+  const current = await open.port.readTrainStatus({ pr: 7, headSha: HEAD });
+  assert.deepEqual(current, { id: 601, status: 'queued', conclusion: null, title: 't601', summary: 's601', text: '{"v":1,"id":601}', detailsUrl: null });
+  assert.deepEqual(await open.port.upsertTrainStatus({ ...write, status: 'completed', conclusion: 'failure', current }),
+    { changed: true, id: 601, method: 'PATCH' });
+  const patched = open.f.state.checks.find(check => check.id === 601);
+  assert.deepEqual([patched.status, patched.conclusion, typeof patched.completed_at], ['completed', 'failure', 'string']);
+  assert.equal(open.f.calls[`PATCH /repos/${REPO}/check-runs/601`], 1);
+  assert.equal(open.f.calls[postKey], undefined);
+
+  // 最新一条已完成（同一 head 状态又变了）：POST 新的一条，旧的不动。
+  const done = hosted([row(600, 7, 'completed')]);
+  assert.deepEqual(await done.port.upsertTrainStatus({ ...write, status: 'queued' }), { changed: true, id: 500, method: 'POST' });
+  assert.equal(done.f.state.checks.find(check => check.id === 600).status, 'completed');
+  assert.equal(done.f.calls[`PATCH /repos/${REPO}/check-runs/600`], undefined);
+
+  // 不合法的输入在发请求前拒；非托管端口没有这个能力。
+  const bad = hosted([]);
+  await assert.rejects(bad.port.upsertTrainStatus({ ...write, status: 'completed' }), { code: 'invalid_train_status' });
+  await assert.rejects(bad.port.upsertTrainStatus({ ...write, detailsUrl: 'https://example.com/x' }), { code: 'invalid_train_status' });
+  assert.equal(bad.f.calls[postKey], undefined);
+  const plain = github().port();
+  await assert.rejects(plain.readTrainStatus({ pr: 7, headSha: HEAD }), { code: 'train_status_not_configured' });
+  await assert.rejects(plain.upsertTrainStatus(write), { code: 'train_status_not_configured' });
+});
