@@ -194,7 +194,8 @@ LEGACY_HOSTED_DEBT = {
             # the new block hash (source_hash of the job block), controls and job count unchanged.
             # Whimwren 改名 B7（G4 docker 前缀）：作业变量 CLUED_G4_* 改成 WHIMWREN_G4_*、项目名前缀 clued-g4- 改成 whimwren-g4-、
             # 诊断文件 clued-g4-fresh-….json 改成 whimwren-g4-fresh-….json，别的不变（was 437c4996…）。
-            "database-gate-untrusted-hosted": "981eade0c4a734aa14de1b42c4ae8dac5bf9118e25e1b7d49591ef97a0c083f9"
+            # Whimwren 改名 B8：db lint 的私有模式名换成 whimwren_private，别的不变（was 981eade0…）。
+            "database-gate-untrusted-hosted": "702a44132f14c27b4c6444da4fca85964bd6e95ae91bffb37da4c6abbe446c62"
         }
     },
     "whimwren-information-flow-prod-e2e.yml": {
@@ -631,9 +632,10 @@ LOCAL_CALL_JOBS = {
         # fleet 36604c9a…); the control section keeps its bytes.
         # Whimwren 改名 B7 第 3 步：显示名改成 whimwren-migrate-on-main（was control 80f12fe3…；作业字节不变）。
         # Whimwren 改名 B7：plan 读停机记录先认 whimwren-migrate-halt、再认旧名 clued-migrate-halt（was control a2924c57…、plan f1b27465…）。
+        # Whimwren 改名 B8：release 调用多传一个可选的 WHIMWREN_DB_GATEWAY_TOKEN_NEXT（网关令牌换新角色；was release e2605371…）。
         "control_sha256": "9b97217249755e9fef92b28e4e2c7a0755fb40a1ab2abc8cd712e0e6b7d4b5db",
         "jobs": {"migrate": "ea630b40d595ec2e058b4915af0963d46c0a981ebac3b78f1e51b8a044c4e4e0",
-                 "release": "e2605371c23099481edc44198f0a19d4b8243c16664402982364e3abbeac9998",
+                 "release": "a2f7ed8513080f7fcb2717184e17b6f8c88fe609896352b986cb1639eeb7dba0",
                  "fleet": "d374059f4cbbf365fab3b436ceedc4aa220d64a1f0a4777ac7056aab92afb285"},
         "calls": {"migrate": "./.github/workflows/whimwren-cloud-production-release.yml",
                   "release": "./.github/workflows/whimwren-cloud-production-release.yml",

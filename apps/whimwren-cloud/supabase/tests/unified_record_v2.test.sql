@@ -3,15 +3,13 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(30);
 
--- The rename expand (20261217000000) moved every clued_ object to its whimwren_
--- name and left a security_invoker view under the old name. The canonical
--- objects are asserted under the new name; the compatibility view is asserted
--- separately so the old name keeps answering.
+-- Every object is asserted under its whimwren_ name; the old-name compatibility
+-- views are gone (20261227020000) and are asserted absent.
 select has_column('public','whimwren_memories','record_type','Unified Record has a type');
 select has_column('public','whimwren_memories','version','Unified Record has optimistic versioning');
 select has_view('public','whimwren_records_v2','Canonical record view exists');
-select has_view('public','clued_memories','Unified Record keeps an old-name compatibility view');
-select has_view('public','clued_records_v2','Canonical record view keeps an old-name compatibility view');
+select hasnt_view('public','clued_memories','Unified Record has no old-name view left');
+select hasnt_view('public','clued_records_v2','Canonical record view has no old-name view left');
 select has_function('whimwren_private','record_write_core',array['uuid','uuid','jsonb'],'Private write core exists');
 
 insert into auth.users(id,aud,role,email,created_at,updated_at)
@@ -112,7 +110,7 @@ $test$,'55000','archive_snapshot_immutable','Archive snapshot cannot be updated'
 
 select ok(
   exists(
-    select 1 from public.clued_audit_receipts r
+    select 1 from public.whimwren_audit_receipts r
     join public.whimwren_context_events e
       on e.user_id=r.user_id and e.record_id::text=r.object_id
      where r.idempotency_key='task-global-0001'

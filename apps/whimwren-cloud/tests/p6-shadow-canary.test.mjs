@@ -144,7 +144,7 @@ async function p5Surface(server) {
   try {
     await client.query("set role clued_p5_gateway");
     const session = (await client.query(
-      "select public.clued_p5_session_open($1,$2::jsonb) as result",
+      "select public.whimwren_p5_session_open($1,$2::jsonb) as result",
       [DB_TOKEN, JSON.stringify({
         organization_id: DB_IDS.orgA,
         workspace_id: DB_IDS.workspaceA,
@@ -158,10 +158,14 @@ async function p5Surface(server) {
     )).rows[0].result;
     await client.query("reset role");
     const removed = (await client.query(`select
-        to_regprocedure('public.clued_p5_attempt_begin(text,jsonb)') as attempt_begin,
-        to_regprocedure('public.clued_p5_attempt_resolve(text,jsonb,uuid)') as attempt_resolve,
-        to_regprocedure('public.clued_p5_mutate(text,jsonb,uuid)') as mutate,
-        to_regprocedure('public.clued_p5_record_commit_failure(text,jsonb,uuid,text)') as record_commit_failure,
+        coalesce(to_regprocedure('public.whimwren_p5_attempt_begin(text,jsonb)'),
+          to_regprocedure('public.clued_p5_attempt_begin(text,jsonb)')) as attempt_begin,
+        coalesce(to_regprocedure('public.whimwren_p5_attempt_resolve(text,jsonb,uuid)'),
+          to_regprocedure('public.clued_p5_attempt_resolve(text,jsonb,uuid)')) as attempt_resolve,
+        coalesce(to_regprocedure('public.whimwren_p5_mutate(text,jsonb,uuid)'),
+          to_regprocedure('public.clued_p5_mutate(text,jsonb,uuid)')) as mutate,
+        coalesce(to_regprocedure('public.whimwren_p5_record_commit_failure(text,jsonb,uuid,text)'),
+          to_regprocedure('public.clued_p5_record_commit_failure(text,jsonb,uuid,text)')) as record_commit_failure,
         to_regclass('public.whimwren_p5_gateway_attempts') as attempts,
         to_regclass('public.whimwren_p5_idempotency') as idempotency`)).rows[0];
     return { session_status: session.status, removed };

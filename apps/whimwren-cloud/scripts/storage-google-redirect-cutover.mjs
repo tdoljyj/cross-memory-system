@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 
 import { ISSUER_SLOTS } from '../worker/oauth-origin.mjs';
 
-export const VERSION = '1.0.1';
+export const VERSION = '1.0.2';
 // 489152fa B6 PR-6a: the input names both endpoints explicitly, so a third callback
 // (whimwren.com) is expressible and a rollback can return to any admitted callback.
 const CONTRACT = 'kooyumi.storage-google-redirect-cutover/2';
@@ -45,7 +45,7 @@ function callbackPredicate(instant) {
   return `x.status IN ('prepared','claimed') AND x.expires_at>${instant}
       AND (x.purpose IN ('connection','credential_recovery') OR
         (x.purpose='onboard' AND EXISTS (
-          SELECT 1 FROM clued_private.storage_onboard_attempts_v1 o
+          SELECT 1 FROM whimwren_private.storage_onboard_attempts_v1 o
           WHERE o.id=x.onboard_attempt_id AND o.oauth_attempt_id=x.id
             AND o.issuer_hash=x.issuer_hash AND o.owner_id=x.owner_id AND o.session_id=x.session_id
             AND o.state='begun' AND o.expires_at>${instant})))`;
@@ -61,20 +61,20 @@ SET LOCAL statement_timeout='15s';
 WITH observed AS (SELECT clock_timestamp() AS checked_at)
 SELECT i.id AS storage_issuer_id, a.oauth_client_id, a.redirect_uri,
   a.execution_enabled, a.read_enabled, a.onboard_open,
-  (SELECT count(*) FROM clued_private.storage_oauth_apps_v1 a0
+  (SELECT count(*) FROM whimwren_private.storage_oauth_apps_v1 a0
     WHERE a0.oauth_client_id='${GOOGLE_CLIENT_ID}' AND a0.revoked_at IS NULL) AS active_app_count,
-  (SELECT count(*) FROM clued_private.storage_oauth_attempts_v1 x
+  (SELECT count(*) FROM whimwren_private.storage_oauth_attempts_v1 x
     WHERE x.issuer_hash=a.issuer_hash AND ${callbackPredicate('observed.checked_at')}) AS callback_live,
-  (SELECT count(*) FROM clued_private.storage_onboard_attempts_v1 o
+  (SELECT count(*) FROM whimwren_private.storage_onboard_attempts_v1 o
     WHERE o.issuer_hash=a.issuer_hash AND o.state IN ('credential_staged','failed')
       AND o.expires_at>observed.checked_at AND o.credential_envelope IS NOT NULL) AS postexchange_resumable_live,
-  (SELECT count(*) FROM clued_private.storage_oauth_attempts_v1 x
+  (SELECT count(*) FROM whimwren_private.storage_oauth_attempts_v1 x
     WHERE x.issuer_hash=a.issuer_hash AND x.status='claimed'
       AND (x.expires_at<=observed.checked_at OR (x.purpose='onboard' AND EXISTS (
-        SELECT 1 FROM clued_private.storage_onboard_attempts_v1 o
+        SELECT 1 FROM whimwren_private.storage_onboard_attempts_v1 o
         WHERE o.id=x.onboard_attempt_id AND o.expires_at<=observed.checked_at)))) AS expired_claimed_history
-FROM clued_private.storage_oauth_apps_v1 a
-LEFT JOIN clued_private.issuer_identities_v1 i ON i.kind='storage' AND i.legacy_key=a.issuer_hash
+FROM whimwren_private.storage_oauth_apps_v1 a
+LEFT JOIN whimwren_private.issuer_identities_v1 i ON i.kind='storage' AND i.legacy_key=a.issuer_hash
 CROSS JOIN observed
 WHERE a.oauth_client_id='${GOOGLE_CLIENT_ID}' AND a.revoked_at IS NULL
 ORDER BY i.id;
@@ -104,20 +104,20 @@ DECLARE
   v_rows bigint;
 BEGIN
   SELECT pg_get_userbyid(c.relowner) INTO STRICT v_owner
-    FROM pg_class c WHERE c.oid='clued_private.storage_oauth_apps_v1'::regclass;
+    FROM pg_class c WHERE c.oid='whimwren_private.storage_oauth_apps_v1'::regclass;
   IF current_user IN ('anon','authenticated','service_role','authenticator')
       OR current_user IS DISTINCT FROM v_owner THEN
     RAISE EXCEPTION 'storage_google_redirect_operator_required' USING ERRCODE='42501';
   END IF;
-  LOCK TABLE clued_private.storage_oauth_apps_v1 IN SHARE ROW EXCLUSIVE MODE;
-  IF (SELECT count(*) FROM clued_private.storage_oauth_apps_v1 a
+  LOCK TABLE whimwren_private.storage_oauth_apps_v1 IN SHARE ROW EXCLUSIVE MODE;
+  IF (SELECT count(*) FROM whimwren_private.storage_oauth_apps_v1 a
       WHERE a.oauth_client_id='${GOOGLE_CLIENT_ID}' AND a.revoked_at IS NULL)<>1 THEN
     RAISE EXCEPTION 'storage_google_redirect_active_app_conflict' USING ERRCODE='40001';
   END IF;
   BEGIN
     SELECT a.issuer_hash INTO STRICT v_issuer_key
-      FROM clued_private.storage_oauth_apps_v1 a
-      JOIN clued_private.issuer_identities_v1 i ON i.legacy_key=a.issuer_hash AND i.kind='storage'
+      FROM whimwren_private.storage_oauth_apps_v1 a
+      JOIN whimwren_private.issuer_identities_v1 i ON i.legacy_key=a.issuer_hash AND i.kind='storage'
       WHERE i.id='${m.storage_issuer_id}'::uuid
         AND a.oauth_client_id='${GOOGLE_CLIENT_ID}' AND a.redirect_uri='${from}'
         AND a.revoked_at IS NULL AND ${flags('a')}
@@ -126,15 +126,15 @@ BEGIN
     RAISE EXCEPTION 'storage_google_redirect_compare_failed' USING ERRCODE='40001';
   END;
   v_checked_at:=clock_timestamp();
-  SELECT count(*) INTO v_callback_live FROM clued_private.storage_oauth_attempts_v1 x
+  SELECT count(*) INTO v_callback_live FROM whimwren_private.storage_oauth_attempts_v1 x
     WHERE x.issuer_hash=v_issuer_key AND ${callbackPredicate('v_checked_at')};
   IF v_callback_live<>0 THEN
     RAISE EXCEPTION 'storage_google_redirect_callbacks_live' USING ERRCODE='40001';
   END IF;
-  UPDATE clued_private.storage_oauth_apps_v1 a SET redirect_uri='${to}'
+  UPDATE whimwren_private.storage_oauth_apps_v1 a SET redirect_uri='${to}'
     WHERE a.issuer_hash=v_issuer_key AND a.oauth_client_id='${GOOGLE_CLIENT_ID}'
       AND a.redirect_uri='${from}' AND a.revoked_at IS NULL AND ${flags('a')}
-      AND EXISTS (SELECT 1 FROM clued_private.issuer_identities_v1 i
+      AND EXISTS (SELECT 1 FROM whimwren_private.issuer_identities_v1 i
         WHERE i.id='${m.storage_issuer_id}'::uuid AND i.kind='storage' AND i.legacy_key=a.issuer_hash);
   GET DIAGNOSTICS v_rows=ROW_COUNT;
   IF v_rows<>1 THEN

@@ -205,7 +205,7 @@ jobs:
         working-directory: ${{ env.CLOUD_APP }}
 
       - name: Lint public and private database schemas
-        run: npx --yes --cache "$HOME/.npm" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase db lint --local --schema public,clued_private --level error --fail-on error
+        run: npx --yes --cache "$HOME/.npm" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase db lint --local --schema public,whimwren_private --level error --fail-on error
         working-directory: ${{ env.CLOUD_APP }}
 
       - name: Run Unified Record V2 RLS and transaction tests
@@ -363,7 +363,7 @@ jobs:
         working-directory: ${{ env.CLOUD_APP }}
 
       - name: Lint public and private database schemas
-        run: npx --yes --cache "$HOME/.npm" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase db lint --local --schema public,clued_private --level error --fail-on error
+        run: npx --yes --cache "$HOME/.npm" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase db lint --local --schema public,whimwren_private --level error --fail-on error
         working-directory: ${{ env.CLOUD_APP }}
 
       - name: Run Unified Record V2 RLS and transaction tests

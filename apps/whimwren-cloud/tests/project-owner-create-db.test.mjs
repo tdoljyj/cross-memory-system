@@ -342,17 +342,14 @@ test('owner-declared project creation by an authorized connection', async (t) =>
 
     await t.test('12. no older entrance creates a Project for an API role', async () => {
       const entrances = (await admin.query(`select p.oid::regprocedure::text signature,
-          array(select r from unnest(array['anon','authenticated','service_role','clued_worker_gateway']) r
+          array(select r from unnest(array['anon','authenticated','service_role','clued_worker_gateway','whimwren_worker_gateway']) r
             where has_function_privilege(r,p.oid,'execute')) roles
         from pg_proc p
-        where p.pronamespace in ('public'::regnamespace,'whimwren_private'::regnamespace,'clued_private'::regnamespace)
+        where p.pronamespace in ('public'::regnamespace,'whimwren_private'::regnamespace)
           and p.proname ~ '^(clued|whimwren)_project_mutate$|^project_mutation_core|project_observe'
         order by p.oid::regprocedure::text collate "C"`)).rows;
       // The v1 observe entrances create a Project too; naming them keeps an unmatched pattern from passing.
       assert.deepEqual(entrances.map((row) => row.signature).filter((signature) => signature.includes('project_observe')), [
-        'clued_private.project_observe_core(uuid,uuid,jsonb)',
-        'clued_project_observe(text,jsonb)',
-        'clued_user_project_observe(jsonb)',
         'whimwren_private.project_observe_core(uuid,uuid,jsonb)',
         'whimwren_project_observe(text,jsonb)',
         'whimwren_user_project_observe(jsonb)',
@@ -368,7 +365,8 @@ test('owner-declared project creation by an authorized connection', async (t) =>
     await t.test('the new private functions are not callable by API roles', async () => {
       const rows = (await admin.query(`select p.proname,
           (has_function_privilege('anon',p.oid,'execute') or has_function_privilege('authenticated',p.oid,'execute')
-           or has_function_privilege('service_role',p.oid,'execute') or has_function_privilege('clued_worker_gateway',p.oid,'execute')) exposed
+           or has_function_privilege('service_role',p.oid,'execute') or has_function_privilege('clued_worker_gateway',p.oid,'execute')
+           or has_function_privilege('whimwren_worker_gateway',p.oid,'execute')) exposed
         from pg_proc p where p.pronamespace='whimwren_private'::regnamespace and p.proname like 'project_owner_create%' order by 1`)).rows;
       assert.deepEqual(rows, [{ proname: 'project_owner_create_binding_v1', exposed: false },
         { proname: 'project_owner_create_grant_v1', exposed: false },

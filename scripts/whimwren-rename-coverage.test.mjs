@@ -63,6 +63,33 @@ test('a done row may match nothing: an old name coming back fails; a coexisting 
   assert.equal(result.counts.get('b6'), 1);
 });
 
+// B8 删掉旧名壳之后：现行可执行文件里旧模式名和旧 RPC 名回来就失败。
+test('B8：现行代码里的旧模式名和旧 RPC 名按真实映射表被拒，角色名和整行注释不误拒', () => {
+  const real = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'whimwren-rename-map.json'), 'utf8'));
+  const compiled = compile(JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'whimwren-brand.json'), 'utf8')), real);
+  assert.deepEqual(compiled.errors, []);
+  const file = 'apps/whimwren-cloud/scripts/new-caller.mjs';
+  for (const token of ['clued_private.x', 'clued_watchdog.x', 'clued_storage_source.x', '/rest/v1/rpc/clued_x_v1']) {
+    assert.equal(classify([{ file, token }], compiled).regressions.length, 1, token);
+  }
+  for (const where of ['scripts/ci/x.mjs', '.github/workflows/x.yml', 'work/independent-ci-resident-v1/src/x.mjs']) {
+    assert.equal(classify([{ file: where, token: 'clued_private' }], compiled).regressions.length, 1, where);
+  }
+  assert.equal(classify([{ file, token: 'clued_worker_gateway' }], compiled).regressions.length, 0);
+  // 只放行注释的保留行：同一文件的代码行照样失败。
+  const commented = 'apps/whimwren-cloud/worker/storage-queued-dispatch.ts';
+  const result = classify([
+    { file: commented, token: 'clued_private.x', comment: true },
+    { file: commented, token: 'clued_private.x', comment: false },
+  ], compiled);
+  assert.equal(result.regressions.length, 1);
+  assert.equal(result.regressions[0].comment, false);
+  // 保留壳只放行它自己这一个名字。
+  const door = 'work/independent-ci-resident-v1/upgrader/src/grant-client.mjs';
+  assert.equal(classify([{ file: door, token: 'clued_owner_grant_door_consume_v1' }], compiled).regressions.length, 0);
+  assert.equal(classify([{ file: door, token: 'clued_x_v1' }], compiled).regressions.length, 1);
+});
+
 test('file contents: UTF-8 with NUL bytes is still text, UTF-16LE with a byte order mark is decoded, anything else reads as latin1', () => {
   assert.equal(decode(Buffer.from('a\u0000Clued')), 'a\u0000Clued');
   assert.equal(decode(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Clued', 'utf16le')])), 'Clued');

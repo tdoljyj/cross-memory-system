@@ -71,7 +71,7 @@ test('the two page RPCs are dropped and the ordering base stays', async () => {
   assert.equal(gone.ordering_set_gone, true, 'public.whimwren_merge_queue_ordering_set_v1 must be dropped');
   const base = await admin.query(`select to_regprocedure('whimwren_private.merge_queue_ordering_v1(uuid)') is not null as ordering,
     (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-      where n.nspname='clued_private' and p.proname='merge_queue_setting_view_v1') > 0 as setting_view`).then((r) => r.rows[0]);
+      where n.nspname='whimwren_private' and p.proname='merge_queue_setting_view_v1') > 0 as setting_view`).then((r) => r.rows[0]);
   assert.equal(base.ordering, true, 'whimwren_private.merge_queue_ordering_v1 must stay');
   assert.equal(base.setting_view, true, 'whimwren_private.merge_queue_setting_view_v1 must stay');
 });

@@ -196,7 +196,8 @@ test('search texts partitioned by source: same answers, fewer reads, parallel re
         from pg_class where oid='whimwren_private.search_text_v1'::regclass`)).rows[0],
       triggers: (await admin.query(`select pg_get_triggerdef(oid) d from pg_trigger where tgname like '%search_text%' order by 1`)).rows,
       functions: (await admin.query(`select proname,prosecdef,proconfig,pg_get_userbyid(proowner) o from pg_proc
-        where proname in ('search_text_sync_v1','whimwren_mcp_search_context','search_score_lc_v1','search_min_score_v1') order by 1`)).rows,
+        where proname in ('search_text_sync_v1','whimwren_mcp_search_context','search_score_lc_v1','search_min_score_v1')
+          and pronamespace in ('whimwren_private'::regnamespace,'public'::regnamespace) order by 1`)).rows,
     });
     const stateBefore = await tableState();
 

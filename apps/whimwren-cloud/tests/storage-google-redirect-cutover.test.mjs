@@ -76,10 +76,10 @@ test('generation is deterministic, read-only by default, and only changes the fi
   assert.match(sql, /SHARE ROW EXCLUSIVE MODE/);
   assert.match(sql, /FOR UPDATE OF a/);
   assert.match(sql, /GET DIAGNOSTICS v_rows=ROW_COUNT/);
-  assert.equal((sql.match(/\bUPDATE clued_private\./g) || []).length, 1);
+  assert.equal((sql.match(/\bUPDATE whimwren_private\./g) || []).length, 1);
   assert.doesNotMatch(sql, /\b(?:CREATE|DELETE|INSERT|TRUNCATE|GRANT|RETURNING)\b/i);
   assert.doesNotMatch(buildPreflightSql(), /\b(?:UPDATE|DELETE|INSERT|CREATE|FOR UPDATE)\b/i);
-  assert.doesNotMatch(buildPreflightSql().split('FROM clued_private.storage_oauth_apps_v1 a')[0],
+  assert.doesNotMatch(buildPreflightSql().split('FROM whimwren_private.storage_oauth_apps_v1 a')[0],
     /SELECT\s+(?:\*|a\.issuer_hash|i\.legacy_key)/i);
 });
 
@@ -100,44 +100,49 @@ test('the admitted callbacks are the three reviewed issuers and SQL names exactl
     for (const other of CALLBACKS.filter(value => value !== CALLBACKS[from] && value !== CALLBACKS[to])) {
       assert.ok(!sql.includes(other), `SQL must not name ${other}`);
     }
-    assert.equal((sql.match(/\bUPDATE clued_private\./g) || []).length, 1);
+    assert.equal((sql.match(/\bUPDATE whimwren_private\./g) || []).length, 1);
   }
 });
 
-function table(source, marker) {
-  const begin = source.indexOf(marker); assert.ok(begin >= 0, marker);
-  const end = source.indexOf('\n);', begin); assert.ok(end >= 0, marker);
-  return source.slice(begin, end + 4);
+// The historical migrations create these tables under the schema name of their day. The fixture takes their text as
+// written and moves it to the current names, which are the ones the cutover script addresses.
+function table(source, name) {
+  const marker = new RegExp(`create table (?:if not exists )?[a-z]+_private\\.${name} \\(`).exec(source);
+  assert.ok(marker, name);
+  const end = source.indexOf('\n);', marker.index); assert.ok(end >= 0, name);
+  return source.slice(marker.index, end + 4)
+    .replace(/\b[a-z]+_private\./g, 'whimwren_private.')
+    .replace(/\bpublic\.[a-z]+_audit_receipts\b/g, 'public.whimwren_audit_receipts');
 }
 async function realSchema() {
   const migration = async name => fs.readFile(path.join(app, 'supabase/migrations', name), 'utf8');
   const oauth = await migration('20260927075249_resource_center_oauth_connector_v1.sql');
   const identity = await migration('20261009070001_issuer_identity_credentials_v1.sql');
   const onboard = await migration('20261001040000_storage_onboard_n0.sql');
-  return `CREATE SCHEMA clued_private; CREATE SCHEMA auth;
+  return `CREATE SCHEMA whimwren_private; CREATE SCHEMA auth;
     CREATE TABLE auth.users (id uuid PRIMARY KEY);
-    CREATE TABLE clued_private.storage_connections_v1 (id uuid PRIMARY KEY);
-    CREATE TABLE public.clued_audit_receipts (id uuid PRIMARY KEY);
-    ${table(identity, 'create table if not exists clued_private.issuer_identities_v1 (')}
-    ${table(oauth, 'create table clued_private.storage_oauth_apps_v1 (')}
-    ALTER TABLE clued_private.storage_oauth_apps_v1
+    CREATE TABLE whimwren_private.storage_connections_v1 (id uuid PRIMARY KEY);
+    CREATE TABLE public.whimwren_audit_receipts (id uuid PRIMARY KEY);
+    ${table(identity, 'issuer_identities_v1')}
+    ${table(oauth, 'storage_oauth_apps_v1')}
+    ALTER TABLE whimwren_private.storage_oauth_apps_v1
       ADD COLUMN execution_enabled boolean NOT NULL DEFAULT false,
       ADD COLUMN read_enabled boolean NOT NULL DEFAULT false,
       ADD COLUMN onboard_open boolean NOT NULL DEFAULT false;
-    ${table(oauth, 'create table clued_private.storage_oauth_attempts_v1 (')}
-    ${table(onboard, 'create table clued_private.storage_onboard_attempts_v1 (')}
-    ALTER TABLE clued_private.storage_oauth_attempts_v1
+    ${table(oauth, 'storage_oauth_attempts_v1')}
+    ${table(onboard, 'storage_onboard_attempts_v1')}
+    ALTER TABLE whimwren_private.storage_oauth_attempts_v1
       ALTER COLUMN connection_id DROP NOT NULL,
       ADD COLUMN purpose text NOT NULL DEFAULT 'connection' CHECK (purpose IN ('connection','credential_recovery','onboard')),
-      ADD COLUMN onboard_attempt_id uuid REFERENCES clued_private.storage_onboard_attempts_v1(id);`;
+      ADD COLUMN onboard_attempt_id uuid REFERENCES whimwren_private.storage_onboard_attempts_v1(id);`;
 }
 const rows = result => (Array.isArray(result) ? result : [result]).flatMap(part => part.rows || []);
 async function snapshot(client) {
   return (await client.query(`SELECT jsonb_build_object(
-    'apps',(SELECT jsonb_agg(to_jsonb(a) ORDER BY issuer_hash) FROM clued_private.storage_oauth_apps_v1 a),
-    'identities',(SELECT jsonb_agg(to_jsonb(i) ORDER BY id) FROM clued_private.issuer_identities_v1 i),
-    'oauth',(SELECT jsonb_agg(to_jsonb(x) ORDER BY id) FROM clued_private.storage_oauth_attempts_v1 x),
-    'onboard',(SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM clued_private.storage_onboard_attempts_v1 o)
+    'apps',(SELECT jsonb_agg(to_jsonb(a) ORDER BY issuer_hash) FROM whimwren_private.storage_oauth_apps_v1 a),
+    'identities',(SELECT jsonb_agg(to_jsonb(i) ORDER BY id) FROM whimwren_private.issuer_identities_v1 i),
+    'oauth',(SELECT jsonb_agg(to_jsonb(x) ORDER BY id) FROM whimwren_private.storage_oauth_attempts_v1 x),
+    'onboard',(SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM whimwren_private.storage_onboard_attempts_v1 o)
   ) AS state`)).rows[0].state;
 }
 
@@ -159,8 +164,8 @@ test('forward/reverse SQL enforce callback drainage, exact CAS, operator and his
         const db = 'redirect_case_' + (++index); await control.query('CREATE DATABASE ' + db);
         const client = server.getPgClient(db); clients.push(client); await client.connect(); await client.query(schema);
         await client.query('INSERT INTO auth.users VALUES ($1)', [owner]);
-        await client.query("INSERT INTO clued_private.issuer_identities_v1(id,kind,legacy_key) VALUES($1,'storage',$2)", [issuer, key]);
-        await client.query(`INSERT INTO clued_private.storage_oauth_apps_v1
+        await client.query("INSERT INTO whimwren_private.issuer_identities_v1(id,kind,legacy_key) VALUES($1,'storage',$2)", [issuer, key]);
+        await client.query(`INSERT INTO whimwren_private.storage_oauth_apps_v1
           (issuer_hash,oauth_client_id,redirect_uri,execution_enabled,read_enabled,onboard_open)
           VALUES($1,$2,$3,false,true,true)`, [key, GOOGLE_CLIENT_ID, OLD_CALLBACK]);
         return { client, db };
@@ -168,8 +173,8 @@ test('forward/reverse SQL enforce callback drainage, exact CAS, operator and his
       async function attempt(client, { status = 'prepared', purpose = 'connection', seconds = 300,
         onboardState = 'begun', onboardSeconds = 300, credential = false } = {}) {
         const id = crypto.randomUUID(); const connection = crypto.randomUUID(); const onboardId = crypto.randomUUID();
-        await client.query('INSERT INTO clued_private.storage_connections_v1 VALUES($1)', [connection]);
-        if (purpose === 'onboard') await client.query(`INSERT INTO clued_private.storage_onboard_attempts_v1
+        await client.query('INSERT INTO whimwren_private.storage_connections_v1 VALUES($1)', [connection]);
+        if (purpose === 'onboard') await client.query(`INSERT INTO whimwren_private.storage_onboard_attempts_v1
           (id,owner_id,session_id,issuer_hash,oauth_attempt_id,connection_id,root_mode,root_name,tracks,
           normal_use_requested,default_refresh_requested,disclosure_version,disclosure_text,disclosure_sha256,
           state,provider_subject,granted_scope_profile,credential_envelope,run_token,run_lease_until,expires_at)
@@ -182,7 +187,7 @@ test('forward/reverse SQL enforce callback drainage, exact CAS, operator and his
           credential ? { fixture: true } : null,
           onboardState === 'credential_staged' ? crypto.randomUUID() : null,
           onboardState === 'credential_staged' ? new Date(Date.now() - 1000) : null, onboardSeconds]);
-        await client.query(`INSERT INTO clued_private.storage_oauth_attempts_v1
+        await client.query(`INSERT INTO whimwren_private.storage_oauth_attempts_v1
           (id,connection_id,owner_id,session_id,issuer_hash,connection_version,state_hash,verifier_envelope,
           expires_at,status,purpose,onboard_attempt_id)
           VALUES($1,$2,$3,$4,$5,1,$6,'{"fixture":true}',clock_timestamp()+make_interval(secs=>$7),$8,$9,$10)`,
@@ -248,40 +253,40 @@ test('forward/reverse SQL enforce callback drainage, exact CAS, operator and his
         await refused(client, 'storage_google_redirect_compare_failed', { ...metadata(), from: WHIMWREN_CALLBACK, to: OLD_CALLBACK });
       });
       for (const field of ['execution_enabled','read_enabled','onboard_open']) await t.test('flag CAS rejects a changed ' + field, async () => {
-        const { client } = await fixture(); await client.query(`UPDATE clued_private.storage_oauth_apps_v1 SET ${field}=NOT ${field}`);
+        const { client } = await fixture(); await client.query(`UPDATE whimwren_private.storage_oauth_apps_v1 SET ${field}=NOT ${field}`);
         await refused(client, 'storage_google_redirect_compare_failed');
       });
       for (const [label, setup] of [
-        ['client', "UPDATE clued_private.storage_oauth_apps_v1 SET oauth_client_id='different-client'"],
-        ['callback', "UPDATE clued_private.storage_oauth_apps_v1 SET redirect_uri='https://unexpected.test/storage/google/callback'"],
-        ['revoked app', 'UPDATE clued_private.storage_oauth_apps_v1 SET revoked_at=clock_timestamp()'],
-        ['authorization issuer', "UPDATE clued_private.issuer_identities_v1 SET kind='authorization'"],
-        ['missing issuer', 'DELETE FROM clued_private.issuer_identities_v1'],
-        ['multiple active apps', `INSERT INTO clued_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri)
-          SELECT repeat('c',64),oauth_client_id,redirect_uri FROM clued_private.storage_oauth_apps_v1`],
+        ['client', "UPDATE whimwren_private.storage_oauth_apps_v1 SET oauth_client_id='different-client'"],
+        ['callback', "UPDATE whimwren_private.storage_oauth_apps_v1 SET redirect_uri='https://unexpected.test/storage/google/callback'"],
+        ['revoked app', 'UPDATE whimwren_private.storage_oauth_apps_v1 SET revoked_at=clock_timestamp()'],
+        ['authorization issuer', "UPDATE whimwren_private.issuer_identities_v1 SET kind='authorization'"],
+        ['missing issuer', 'DELETE FROM whimwren_private.issuer_identities_v1'],
+        ['multiple active apps', `INSERT INTO whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri)
+          SELECT repeat('c',64),oauth_client_id,redirect_uri FROM whimwren_private.storage_oauth_apps_v1`],
       ]) await t.test('scope/CAS mismatch refuses: ' + label, async () => {
         const { client } = await fixture(); await client.query(setup); await refused(client);
       });
       for (const role of ['anon','authenticated','service_role','authenticator','fixture_operator']) await t.test('non-operator role rejected: ' + role, async () => {
         const { client } = await fixture();
-        await client.query(`GRANT USAGE ON SCHEMA clued_private TO ${role}; SET ROLE ${role}`);
+        await client.query(`GRANT USAGE ON SCHEMA whimwren_private TO ${role}; SET ROLE ${role}`);
         await assert.rejects(client.query(buildCutoverSql(metadata())), { message: 'storage_google_redirect_operator_required' });
         await client.query('ROLLBACK'); await client.query('RESET ROLE');
         assert.equal(rows(await client.query(buildPreflightSql()))[0].redirect_uri, OLD_CALLBACK);
       });
       await t.test('even a banned application role that owns the table is rejected', async () => {
-        const { client } = await fixture(); await client.query('GRANT USAGE ON SCHEMA clued_private TO anon; ALTER TABLE clued_private.storage_oauth_apps_v1 OWNER TO anon; SET ROLE anon');
+        const { client } = await fixture(); await client.query('GRANT USAGE ON SCHEMA whimwren_private TO anon; ALTER TABLE whimwren_private.storage_oauth_apps_v1 OWNER TO anon; SET ROLE anon');
         await assert.rejects(client.query(buildCutoverSql(metadata())), { message: 'storage_google_redirect_operator_required' });
         await client.query('ROLLBACK'); await client.query('RESET ROLE');
       });
       await t.test('a trigger suppressing the update rolls the entire transaction back', async () => {
         const { client } = await fixture(); await client.query(`CREATE FUNCTION public.fixture_no_update() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RETURN NULL; END$$;
-          CREATE TRIGGER fixture_no_update BEFORE UPDATE ON clued_private.storage_oauth_apps_v1 FOR EACH ROW EXECUTE FUNCTION public.fixture_no_update()`);
+          CREATE TRIGGER fixture_no_update BEFORE UPDATE ON whimwren_private.storage_oauth_apps_v1 FOR EACH ROW EXECUTE FUNCTION public.fixture_no_update()`);
         await refused(client, 'storage_google_redirect_update_conflict');
       });
       await t.test('concurrent app writer causes bounded lock timeout and zero cutover effects', async () => {
         const { client, db } = await fixture(); const writer = server.getPgClient(db); clients.push(writer); await writer.connect();
-        await writer.query('BEGIN; LOCK TABLE clued_private.storage_oauth_apps_v1 IN ROW EXCLUSIVE MODE');
+        await writer.query('BEGIN; LOCK TABLE whimwren_private.storage_oauth_apps_v1 IN ROW EXCLUSIVE MODE');
         try { await refused(client, 'canceling statement due to lock timeout'); } finally { await writer.query('ROLLBACK'); }
       });
     } finally {
@@ -289,8 +294,8 @@ test('forward/reverse SQL enforce callback drainage, exact CAS, operator and his
     }
   });
 
-// The expand rename leaves clued_private.storage_oauth_apps_v1 as a view over the real table; the cutover must
-// still act on the real object (operator check, LOCK, FOR UPDATE, UPDATE) after the full migration chain.
+// The rename chain moves the historical table to whimwren_private and later drops the old-name shells; the cutover
+// must act on the real object (operator check, LOCK, FOR UPDATE, UPDATE) after the full migration chain.
 test('cutover SQL works on the full migration chain after the rename expand', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'kooyumi-storage-redirect-expand-'));
   const server = newCluster({ databaseDir: directory, user: 'postgres',

@@ -22,7 +22,7 @@ export const WHIMWREN_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "script.workflow-source-profile": "1.0.10",
   "plugin.claude-code": "1.0.6",
   "script.whimwren-plugin-bundle": "1.0.12",
-  "script.storage-google-redirect-cutover": "1.0.1",
+  "script.storage-google-redirect-cutover": "1.0.2",
   "script.storage-zip": "1.0.0",
   "script.production-publisher-source": "1.0.0",
   "script.publisher-pr-qualification-source": "1.0.0",

@@ -87,7 +87,7 @@ test('publisher compiler: the fleet release is dispatched by the Owner or called
   assert.deepEqual(original.on.workflow_call,{inputs:{mode:{type:'string',required:true},migrations:{type:'string',default:''},
     fleet_release_run:{type:'string',default:''}},secrets:{WHIMWREN_PRODUCTION_BACKUP_KEY:{required:true},
     WHIMWREN_ATTESTATION_DATABASE_URL_V2:{required:true},WHIMWREN_MIGRATION_DATABASE_URL:{required:true},
-    WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2:{required:false}}});
+    WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2:{required:false},WHIMWREN_DB_GATEWAY_TOKEN_NEXT:{required:false}}});
   // Task 976a131c PR-2: the release job also runs after a skipped or failed replay job, never after a cancellation.
   assert.equal(String(original.jobs.release.if).replace(/\s+/g,' ').trim(),FLEET_RELEASE_CONDITION);
   const compile=v=>compilePublisherSource(file,p.source_yaml,{parseYaml:()=>v,source_kind:'fleet_replay_successor',
@@ -100,6 +100,8 @@ test('publisher compiler: the fleet release is dispatched by the Owner or called
     // The deploy token is optional, so the migrate call need not pass it: required, or not declared, is refused.
     v=>v.on.workflow_call.secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2={required:true},
     v=>delete v.on.workflow_call.secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2,
+    // Whimwren rename B8: the staged gateway token is optional too; required is refused.
+    v=>v.on.workflow_call.secrets.WHIMWREN_DB_GATEWAY_TOKEN_NEXT={required:true},
     v=>delete v.on.workflow_call.secrets.WHIMWREN_MIGRATION_DATABASE_URL,
     v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("(github.event_name == 'push' && (inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1')))","(github.event_name == 'push')"),
     v=>v.jobs.release.if=without(FLEET_RELEASE_CONDITION,"github.ref == 'refs/heads/main' && "),

@@ -199,8 +199,13 @@ test('C2-6: the release call passes the deploy token by name; the migrate call d
   assert.deepEqual(releaseWorkflow.on.workflow_call.secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2, { required: false });
   assert.equal(caller.jobs.release.secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2, '${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}');
   assert.equal(caller.jobs.migrate.secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2, undefined);
+  // B8: the staged gateway token is declared optional too, and likewise only the release call passes it.
+  assert.deepEqual(releaseWorkflow.on.workflow_call.secrets.WHIMWREN_DB_GATEWAY_TOKEN_NEXT, { required: false });
+  assert.equal(caller.jobs.release.secrets.WHIMWREN_DB_GATEWAY_TOKEN_NEXT, '${{ secrets.WHIMWREN_DB_GATEWAY_TOKEN_NEXT }}');
+  assert.equal(caller.jobs.migrate.secrets.WHIMWREN_DB_GATEWAY_TOKEN_NEXT, undefined);
   assert.deepEqual(Object.keys(caller.jobs.release.secrets).sort(),
-    [...Object.keys(caller.jobs.migrate.secrets), 'WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2'].sort());
+    [...Object.keys(caller.jobs.migrate.secrets), 'WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2',
+      'WHIMWREN_DB_GATEWAY_TOKEN_NEXT'].sort());
   assert.doesNotMatch(callerText, /secrets:\s*inherit/);
 });
 
