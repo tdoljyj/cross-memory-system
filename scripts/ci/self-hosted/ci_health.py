@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic, model-free health check for the Clued self-hosted CI pool."""
+"""Deterministic, model-free health check for the Whimwren self-hosted CI pool."""
 
 from __future__ import annotations
 
@@ -17,7 +17,13 @@ from pathlib import Path
 from typing import Any
 
 
-SCHEMA = "clued.ci-health-report/v1"
+# Whimwren rename: readers accept both report schemas. The writer keeps the legacy name until the
+# cut-over step, because the external ChatGPT Work consumer of latest.json still expects it; that
+# step switches SCHEMA to WHIMWREN_SCHEMA together with the new transport PR and trigger.
+LEGACY_SCHEMA = "clued.ci-health-report/v1"
+WHIMWREN_SCHEMA = "whimwren.ci-health-report/v1"
+ACCEPTED_SCHEMAS = frozenset({LEGACY_SCHEMA, WHIMWREN_SCHEMA})
+SCHEMA = LEGACY_SCHEMA
 DEFAULT_REPOSITORY = "tdoljyj/cross-memory-system"
 DEFAULT_STARTUP_DELAY_SECONDS = 300
 DEFAULT_MINIMUM_REPEATS = 2
@@ -25,7 +31,11 @@ DEFAULT_LOOKBACK_HOURS = 24
 OCCUPATION_DISPATCH_GRACE_SECONDS = 30
 HEARTBEAT_WORKFLOW = "whimwren-ci-runner-heartbeat.yml"
 HEARTBEAT_PREFIX = "runner-heartbeat / "
-TRANSPORT_REF = "automation/clued-ci-health-event"
+# The transport branch moves to the Whimwren name in the cut-over step; until then the previous
+# report is read from the new branch first and from the legacy branch when the new one has none.
+TRANSPORT_REF = "automation/whimwren-ci-health-event"
+LEGACY_TRANSPORT_REF = "automation/clued-ci-health-event"
+TRANSPORT_REFS = (TRANSPORT_REF, LEGACY_TRANSPORT_REF)
 TRANSPORT_REPORT_PATH = ".github/ci-health-events/latest.json"
 
 
@@ -54,7 +64,7 @@ class GitHubClient:
             headers={
                 "Accept": "application/vnd.github+json",
                 "Authorization": f"Bearer {self.token}",
-                "User-Agent": "clued-ci-health/1",
+                "User-Agent": "whimwren-ci-health/1",
                 "X-GitHub-Api-Version": "2022-11-28",
             },
         )
@@ -751,20 +761,29 @@ def collect_delay_context_jobs(
     return result
 
 
+def read_transport_report(client: GitHubClient, repository: str) -> dict[str, Any] | None:
+    """Return the report on the first transport branch that has one (new name, then legacy)."""
+    for ref in TRANSPORT_REFS:
+        try:
+            response = client.get(
+                f"/repos/{repository}/contents/{TRANSPORT_REPORT_PATH}",
+                {"ref": ref},
+            )
+        except RuntimeError as exc:
+            if "failed (404)" in str(exc):
+                continue
+            raise
+        encoded = str(response.get("content") or "").replace("\n", "")
+        if not encoded:
+            continue
+        return json.loads(base64.b64decode(encoded).decode("utf-8"))
+    return None
+
+
 def collect_previous_delay_jobs(client: GitHubClient, repository: str) -> list[dict[str, Any]]:
-    try:
-        response = client.get(
-            f"/repos/{repository}/contents/{TRANSPORT_REPORT_PATH}",
-            {"ref": TRANSPORT_REF},
-        )
-    except RuntimeError as exc:
-        if "failed (404)" in str(exc):
-            return []
-        raise
-    encoded = str(response.get("content") or "").replace("\n", "")
-    if not encoded:
+    report = read_transport_report(client, repository)
+    if report is None:
         return []
-    report = json.loads(base64.b64decode(encoded).decode("utf-8"))
     return previous_delay_jobs(report)
 
 

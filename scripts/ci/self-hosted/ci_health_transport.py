@@ -15,31 +15,66 @@ from pathlib import Path
 from typing import Any
 
 
-TRANSPORT_BRANCH = "automation/clued-ci-health-event"
+# Whimwren rename. The external ChatGPT Work trigger watches the legacy PR (#295) by its exact head
+# branch, title and labels, so the legacy PR keeps its legacy branch, title and body until the
+# cut-over step creates the Whimwren PR and repoints the trigger. Label names do not change.
+TRANSPORT_BRANCH = "automation/whimwren-ci-health-event"
+TRANSPORT_TITLE = "[Whimwren CI Health] anomaly event transport"
+LEGACY_TRANSPORT_BRANCH = "automation/clued-ci-health-event"
+LEGACY_TRANSPORT_TITLE = "[Clued CI Health] anomaly event transport"
 TRANSPORT_PATH = ".github/ci-health-events/latest.json"
-TRANSPORT_TITLE = "[Clued CI Health] anomaly event transport"
 TRANSPORT_LABEL = "ci-health-anomaly-event"
 DO_NOT_MERGE_LABEL = "do-not-merge"
-LABEL_SPECS = {
-    TRANSPORT_LABEL: {
-        "color": "b60205",
-        "description": "Machine-owned Clued CI health anomaly transport",
-    },
-    DO_NOT_MERGE_LABEL: {
-        "color": "b60205",
-        "description": "Long-lived machine transport; never merge",
-    },
-}
-PR_BODY = """<!-- clued-ci-health-event:v1 -->
-> [!CAUTION]
-> **DO NOT MERGE.** This is a long-lived, machine-owned event transport—not a code-change PR. Keep it open as Draft while the Clued CI Health event architecture is active. When the architecture is retired, close this PR and delete its branch without merging.
+TRANSPORT_LABEL_DESCRIPTION = "Machine-owned Whimwren CI health anomaly transport"
+LEGACY_TRANSPORT_LABEL_DESCRIPTION = "Machine-owned Clued CI health anomaly transport"
+DO_NOT_MERGE_LABEL_DESCRIPTION = "Long-lived machine transport; never merge"
 
-This draft pull request is the dedicated anomaly transport for Clued CI Health.
+
+def label_specs(transport_description: str) -> dict[str, dict[str, str]]:
+    return {
+        TRANSPORT_LABEL: {
+            "color": "b60205",
+            "description": transport_description,
+        },
+        DO_NOT_MERGE_LABEL: {
+            "color": "b60205",
+            "description": DO_NOT_MERGE_LABEL_DESCRIPTION,
+        },
+    }
+
+
+LABEL_SPECS = label_specs(TRANSPORT_LABEL_DESCRIPTION)
+LEGACY_LABEL_SPECS = label_specs(LEGACY_TRANSPORT_LABEL_DESCRIPTION)
+
+
+def pr_body(marker: str, product: str) -> str:
+    return f"""<!-- {marker}:v1 -->
+> [!CAUTION]
+> **DO NOT MERGE.** This is a long-lived, machine-owned event transport—not a code-change PR. Keep it open as Draft while the {product} CI Health event architecture is active. When the architecture is retired, close this PR and delete its branch without merging.
+
+This draft pull request is the dedicated anomaly transport for {product} CI Health.
 
 Only commit-update activity on this exact pull request, head branch, title, and labels may enter the ChatGPT Work analysis path. Ordinary pull requests, reviews, comments, merges, and close/recovery activity must be ignored. Structured evidence is stored at `.github/ci-health-events/latest.json` on the PR head.
 
 The transport may update this PR for a new anomaly fingerprint. Never merge its payload into `main`.
 """
+
+
+PR_BODY = pr_body("whimwren-ci-health-event", "Whimwren")
+LEGACY_PR_BODY = pr_body("clued-ci-health-event", "Clued")
+
+# The cut-over step switches the report writer (ci_health.SCHEMA) to the Whimwren schema; readers
+# accept both meanwhile.
+LEGACY_REPORT_SCHEMA = "clued.ci-health-report/v1"
+REPORT_SCHEMA = "whimwren.ci-health-report/v1"
+ACCEPTED_REPORT_SCHEMAS = frozenset({LEGACY_REPORT_SCHEMA, REPORT_SCHEMA})
+
+
+def transport_identity(branch: str) -> dict[str, Any]:
+    """Title, body and label specs that belong to a transport branch."""
+    if branch == LEGACY_TRANSPORT_BRANCH:
+        return {"title": LEGACY_TRANSPORT_TITLE, "body": LEGACY_PR_BODY, "label_specs": LEGACY_LABEL_SPECS}
+    return {"title": TRANSPORT_TITLE, "body": PR_BODY, "label_specs": LABEL_SPECS}
 
 
 class GitHubClient:
@@ -68,7 +103,7 @@ class GitHubClient:
                 "Accept": "application/vnd.github+json",
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "User-Agent": "clued-ci-health-transport/1",
+                "User-Agent": "whimwren-ci-health-transport/1",
                 "X-GitHub-Api-Version": "2022-11-28",
             },
         )
@@ -133,8 +168,23 @@ def read_current_report(client: GitHubClient, repository: str, branch: str) -> d
     return json.loads(raw.decode("utf-8"))
 
 
-def ensure_labels(client: GitHubClient, repository: str) -> None:
-    for label, spec in LABEL_SPECS.items():
+def select_transport(
+    client: GitHubClient, repository: str, owner: str
+) -> tuple[str, dict[str, Any] | None]:
+    """Use the Whimwren branch only once a PR exists for it (any state); otherwise the legacy one."""
+    pr = get_pr(client, repository, owner, TRANSPORT_BRANCH)
+    if pr is not None:
+        return TRANSPORT_BRANCH, pr
+    return LEGACY_TRANSPORT_BRANCH, get_pr(client, repository, owner, LEGACY_TRANSPORT_BRANCH)
+
+
+def ensure_labels(
+    client: GitHubClient,
+    repository: str,
+    specs: dict[str, dict[str, str]] | None = None,
+) -> None:
+    """Create missing labels only; existing labels (and their descriptions) are left alone."""
+    for label, spec in (LABEL_SPECS if specs is None else specs).items():
         encoded = urllib.parse.quote(label, safe="")
         existing = client.request(
             "GET",
@@ -212,7 +262,11 @@ def main() -> int:
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", "tdoljyj/cross-memory-system"))
     parser.add_argument("--base-branch", default="main")
-    parser.add_argument("--branch", default=TRANSPORT_BRANCH)
+    parser.add_argument(
+        "--branch",
+        default=None,
+        help="Transport head branch. Default: the Whimwren branch once a PR exists for it, else the legacy branch.",
+    )
     parser.add_argument(
         "--force-event",
         action="store_true",
@@ -224,12 +278,16 @@ def main() -> int:
     if not token:
         raise RuntimeError("GITHUB_TOKEN is required")
     report = json.loads(args.report.read_text(encoding="utf-8"))
-    if report.get("schema") != "clued.ci-health-report/v1":
+    if report.get("schema") not in ACCEPTED_REPORT_SCHEMAS:
         raise RuntimeError("Unexpected CI health report schema")
 
     owner = args.repository.split("/", 1)[0]
     client = GitHubClient(token, os.environ.get("GITHUB_API_URL", "https://api.github.com"))
-    pr = get_pr(client, args.repository, owner, args.branch)
+    if args.branch is None:
+        args.branch, pr = select_transport(client, args.repository, owner)
+    else:
+        pr = get_pr(client, args.repository, owner, args.branch)
+    identity = transport_identity(args.branch)
     current_report = read_current_report(client, args.repository, args.branch)
     previous_pr_state = pr.get("state") if pr else None
     action = decide_transport(report, current_report, previous_pr_state, args.force_event)
@@ -248,7 +306,7 @@ def main() -> int:
     if pr is not None and pr["state"] != "open":
         pr = client.request("PATCH", f"/repos/{args.repository}/pulls/{pr['number']}", {
             "state": "open",
-            "body": PR_BODY,
+            "body": identity["body"],
         })
 
     should_commit = (
@@ -262,15 +320,15 @@ def main() -> int:
 
     if pr is None:
         created = client.request("POST", f"/repos/{args.repository}/pulls", {
-            "title": TRANSPORT_TITLE,
+            "title": identity["title"],
             "head": args.branch,
             "base": args.base_branch,
-            "body": PR_BODY,
+            "body": identity["body"],
             "draft": True,
         })
         pr = created
 
-    ensure_labels(client, args.repository)
+    ensure_labels(client, args.repository, identity["label_specs"])
     client.request("POST", f"/repos/{args.repository}/issues/{pr['number']}/labels", {
         "labels": [TRANSPORT_LABEL, DO_NOT_MERGE_LABEL],
     })

@@ -124,9 +124,12 @@ LEGACY_HOSTED_DEBT = {
         # Whimwren rename B4-2: the analysis-mode variable reads vars.WHIMWREN_CI_HEALTH_ANALYSIS_MODE (was
         # vars.CLUED_CI_HEALTH_ANALYSIS_MODE). The control digest is unchanged (still dc029a09…); it is the job
         # deterministic-health-check whose fingerprint changed (job was 3021fc04…).
+        # Whimwren rename, CI-health transport step 1: the job's temporary report and analysis files are
+        # $RUNNER_TEMP/whimwren-ci-health.json / whimwren-ci-health-analysis.md (were clued-ci-health*;
+        # job was 4d520541…). Triggers, permissions and the control digest are unchanged.
         "control_sha256": "fd6d0797ec00507991b53e5c0825356566f8d3400495da42d0c2090707f09854",
         "jobs": {
-            "deterministic-health-check": "4d520541ed1f2bde7bac035ba94dbcab8e01dfb6040676f7f90cba0da5158669"
+            "deterministic-health-check": "4318740bfef0f69d2a9250967df33274438f3065efc2f341b865ba15d0f56eda"
         }
     },
     "whimwren-ci-usage-report.yml": {
