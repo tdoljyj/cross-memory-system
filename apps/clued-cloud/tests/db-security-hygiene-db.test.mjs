@@ -9,6 +9,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { checkDatabaseMaintenance } from './database-io-maintenance-db.case.mjs';
 import { checkWorkerDue } from './worker-due-db.case.mjs';
+import { toLegacy } from './legacy-name-fixture.mjs';
 
 // Database permission hygiene, P0-4 (migration 20261007120000, Clued Task 9a4d6d2c, Owner Decision
 // eed7154f; docs/maintenance/database-security.md). Two databases on one server: "plain" is what
@@ -88,11 +89,11 @@ async function readSources(directory, pattern) {
 // maps to clued_project_list_v2 the RPC).
 function rpcNames(source) {
   const names = new Set();
-  for (const match of source.matchAll(/(["'`])(clued_[a-z0-9_]+)\1/g)) names.add(match[2]);
-  for (const match of source.matchAll(/\bname:\s*["'](clued_[a-z0-9_]+)["']/g)) names.delete(match[1]);
-  for (const match of source.matchAll(/\/rest\/v1\/rpc\/(clued_[a-z0-9_]+)/g)) names.add(match[1]);
+  for (const match of source.matchAll(/(["'`])((?:clued|whimwren)_[a-z0-9_]+)\1/g)) names.add(toLegacy(match[2]));
+  for (const match of source.matchAll(/\bname:\s*["']((?:clued|whimwren)_[a-z0-9_]+)["']/g)) names.delete(toLegacy(match[1]));
+  for (const match of source.matchAll(/\/rest\/v1\/rpc\/((?:clued|whimwren)_[a-z0-9_]+)/g)) names.add(toLegacy(match[1]));
   for (const block of source.matchAll(/[rR]pcByTool = \{([^}]*)\}/g)) {
-    for (const match of block[1].matchAll(/:\s*["'](clued_[a-z0-9_]+)["']/g)) names.add(match[1]);
+    for (const match of block[1].matchAll(/:\s*["']((?:clued|whimwren)_[a-z0-9_]+)["']/g)) names.add(toLegacy(match[1]));
   }
   return names;
 }

@@ -80,7 +80,7 @@ const card = (f, name) => f.nodes('article').find(n => f.text(n).startsWith(name
 
 async function open(f) {
   f.emit('INITIAL_SESSION', { user: { id: 'owner', email: 'owner@example.test' }, access_token: 'fixture' });
-  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['clued_headless_binding_list_v1', { p_input: {} }]);
+  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['whimwren_headless_binding_list_v1', { p_input: {} }]);
   f.calls[0].resolve({ data: { status: 'ok', eligible: ELIGIBLE, bindings: ROWS }, error: null }); await f.settle();
 }
 
@@ -112,7 +112,7 @@ test('a heartbeat token is its own two-step issue with no permission to choose; 
   f.nodes('select', f.nodes('div').find(n => n.props?.['aria-label'] === '心跳令牌表单'))[1].props.onChange({ target: { value: 'b-node' } }); f.render();
   assert.equal(f.button('预览心跳令牌').props.disabled, false);
   f.button('预览心跳令牌').props.onClick(); f.render();
-  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_headless_heartbeat_binding_confirmation_issue_v1',
+  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['whimwren_headless_heartbeat_binding_confirmation_issue_v1',
     { p_input: { label: 'DESK heartbeat', days: 30, node_binding_id: 'b-node' } }]);
   f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'clued_hbc_a', view_digest: 'd'.repeat(64),
     confirmation_view: { kind: 'headless_heartbeat_binding_issue', label: 'DESK heartbeat', days: 30, scopes: ['ci:heartbeat'], selected: [],
@@ -125,7 +125,7 @@ test('a heartbeat token is its own two-step issue with no permission to choose; 
   assert.ok(f.text(confirm).includes('替换旧心跳连接old heartbeat'), 'and the old heartbeat connection that is replaced');
   // Step 2: exactly the previewed view; the token is shown once.
   f.button('确认签发心跳令牌').props.onClick(); f.render();
-  assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['clued_headless_heartbeat_binding_issue_v1',
+  assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['whimwren_headless_heartbeat_binding_issue_v1',
     { p_input: { confirmation_token: 'clued_hbc_a', view_digest: 'd'.repeat(64) } }]);
   f.calls[2].resolve({ data: { status: 'committed', binding_id: 'b-new', token: 'clued_hbt_' + 'x'.repeat(43),
     expires_at: '2099-01-01T00:00:00Z', scopes: ['ci:heartbeat'] }, error: null });
@@ -134,7 +134,7 @@ test('a heartbeat token is its own two-step issue with no permission to choose; 
   assert.ok(f.text().includes('令牌已签发，只显示这一次'));
   assert.ok(f.text().includes('只用于常驻节点心跳程序（安装时填给 -HeartbeatTokenFile），不能用于其他接口。'));
   assert.ok(!f.text().includes('用法：REST'), 'no generic REST or RPC usage for a heartbeat token');
-  assert.equal(f.calls[3].name, 'clued_headless_binding_list_v1', 'the list is read again');
+  assert.equal(f.calls[3].name, 'whimwren_headless_binding_list_v1', 'the list is read again');
   // A refusal is shown in plain words.
   f.calls[3].resolve({ data: { status: 'ok', eligible: ELIGIBLE, bindings: ROWS }, error: null }); await f.settle();
   const again = f.nodes('div').find(n => n.props?.['aria-label'] === '心跳令牌表单');
