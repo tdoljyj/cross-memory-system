@@ -50,7 +50,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const REPO = "tdoljyj/cross-memory-system";
 const NOW = new Date("2026-10-09T12:00:00Z");
 const WINDOW = windowOf(NOW, 7);
-const SELF = ["self-hosted", "Linux", "X64", "clued", "pool-general", "trust-internal"];
+const SELF = ["self-hosted", "Linux", "X64", "whimwren", "pool-general", "trust-internal"];
 const HOSTED = ["ubuntu-latest"];
 const sha = (n) => String(n).padStart(40, "0");
 

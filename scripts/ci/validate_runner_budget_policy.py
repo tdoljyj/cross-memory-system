@@ -587,11 +587,12 @@ SINGLE_POOL_VERDICT_NEEDS = re.compile(r"^\[place, ([a-z0-9-]+)\]$")
 SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public' || github.ref == "
                              "'refs/heads/clued-train/staging-hosted' || github.ref == "
                              "'refs/heads/whimwren-train/staging-hosted') && 'ubuntu-slim' || "
-                             "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}")
+                             "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"whimwren\",\"pool-general\",\"trust-internal\"]') }}")
 SINGLE_POOL_PLACEMENT = {
     # Whimwren rename B7-1c-a: place runs-on 加 whimwren-train/staging-hosted，字节重钉（原 397b1b83… / 7fa2728c…）。
-    "whimwren-required-tests.yml": "5c4e761f22894761160208fd74ec761ac07748915f12d7171de594976372e69b",
-    "whimwren-required-tests-windows.yml": "5a760defea4a84afe2915ef6319ba4e28a9e63c88ea93a50ff109690fc76686f",
+    # Whimwren rename B7 runner labels: place 的节点路由标签 clued → whimwren，字节重钉（原 5c4e761f… / 5a760def…）。
+    "whimwren-required-tests.yml": "7b5f32aa8b1293dafac76573af9c59e285fef014d6ece2b7ce8e190bf957cda1",
+    "whimwren-required-tests-windows.yml": "ed8cd7be8055e3cde622f61d5d9ee26e14ab3c3fd1e05814f264e4cfaff1421f",
 }
 
 # Exact local Source-candidate successors only. The original 42 debt rows,
@@ -652,8 +653,8 @@ REQUIRED_CHECK_NAMES = frozenset({
 # labels, plus one matrix selector. They cannot fall back to a hosted runner.
 # No new dynamic selector or entire expression-based route is admitted.
 EXISTING_SELF_HOSTED_MATRIX_ROUTES = {
-    "whimwren-ci-runner-heartbeat.yml/windows-route": "[self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, \"${{ matrix.site_label }}\"]",
-    "whimwren-ci-runner-heartbeat.yml/linux-route": "[self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, \"${{ matrix.route_label }}\"]"
+    "whimwren-ci-runner-heartbeat.yml/windows-route": "[self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, \"${{ matrix.site_label }}\"]",
+    "whimwren-ci-runner-heartbeat.yml/linux-route": "[self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, \"${{ matrix.route_label }}\"]"
 }
 STATE_CHANGE_RUNNER = (
     "$" + "{{ inputs.reason == 'state_change' && 'ubuntu-latest' || 'ubuntu-slim' }}"

@@ -69,7 +69,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         )
 
     def slow_job(self, job_id: int, pool: str, minutes: int = 6):
-        labels = ["self-hosted", "X64", "clued", "pool-general", "trust-internal"]
+        labels = ["self-hosted", "X64", "whimwren", "pool-general", "trust-internal"]
         if pool == "windows-general-v1":
             labels += ["Windows", "cap-python312"]
         else:
@@ -245,7 +245,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         t0 = datetime(2026, 9, 23, 3, 0, tzinfo=timezone.utc)
         gate = self.routed_job(
             1, name, t0 - timedelta(minutes=2), t0 - timedelta(minutes=2), t0 + timedelta(minutes=12),
-            labels=["self-hosted", "Windows", "X64", "clued", "pool-general", "trust-internal", "cap-node24"],
+            labels=["self-hosted", "Windows", "X64", "whimwren", "pool-general", "trust-internal", "cap-node24"],
             name="clued-g4-database",
         )
         probe = self.routed_job(
@@ -261,7 +261,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         idle = "whimwren-ci-company-linux-03"
         busy = "whimwren-ci-company-linux-01"
         t0 = datetime(2026, 9, 23, 3, 0, tzinfo=timezone.utc)
-        generic = ["self-hosted", "Linux", "X64", "clued", "pool-general", "trust-internal", "cap-docker-linux"]
+        generic = ["self-hosted", "Linux", "X64", "whimwren", "pool-general", "trust-internal", "cap-docker-linux"]
         jobs = [
             self.routed_job(1, idle, t0, t0 + timedelta(minutes=40), t0 + timedelta(minutes=41),
                             name=f"{health.HEARTBEAT_PREFIX}{idle}"),
@@ -284,7 +284,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
     def test_single_queued_eligible_job_does_not_flag_idle_runner(self):
         idle = "whimwren-ci-company-linux-03"
         t0 = datetime(2026, 9, 23, 3, 0, tzinfo=timezone.utc)
-        generic = ["self-hosted", "Linux", "X64", "clued", "pool-general", "trust-internal", "cap-docker-linux"]
+        generic = ["self-hosted", "Linux", "X64", "whimwren", "pool-general", "trust-internal", "cap-docker-linux"]
         jobs = [
             self.routed_job(1, idle, t0, t0 + timedelta(minutes=40), t0 + timedelta(minutes=41),
                             name=f"{health.HEARTBEAT_PREFIX}{idle}"),
@@ -505,7 +505,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
             "status": "queued",
             "conclusion": None,
             "runner_name": "",
-            "labels": ["self-hosted", "Linux", "X64", "clued", "pool-general", "trust-internal",
+            "labels": ["self-hosted", "Linux", "X64", "whimwren", "pool-general", "trust-internal",
                        "cap-docker-linux", "runtime-wsl2", "site-home"],
             "created_at": health.isoformat(t0 + timedelta(minutes=job_id)),
             "started_at": health.isoformat(t0 + timedelta(minutes=job_id)),

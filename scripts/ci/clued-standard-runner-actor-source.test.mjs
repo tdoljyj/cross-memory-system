@@ -45,7 +45,8 @@ test('actor Source bytes bound before parser, 256KiB remains a real cap',()=>{
 });
 test('typed actor excluded from PR count only on exact complete Source; mutated/unknown remain count1',()=>{
  const root=fileURLToPath(new URL('../../',import.meta.url));
- const read=(p)=>p.endsWith('clued-standard-runner-actor-sources.json')?Buffer.from(JSON.stringify(registry)):fs.readFileSync(p);
+ // B7: the workflow file is retired; the registered Source bytes stand in for it here.
+ const read=(p)=>p.endsWith('clued-standard-runner-actor-sources.json')?Buffer.from(JSON.stringify(registry)):p.endsWith('whimwren-standard-runner-actor-qualification.yml')?Buffer.from(raw):fs.readFileSync(p);
  assert.equal(ciWorkflows(root,()=>['whimwren-standard-runner-actor-qualification.yml'],read).size,0);
  const changed=(p)=>p.endsWith('whimwren-standard-runner-actor-qualification.yml')?Buffer.from(raw.replace('--execute','--plan')):read(p);
  assert.equal(ciWorkflows(root,()=>['whimwren-standard-runner-actor-qualification.yml'],changed).size,1);

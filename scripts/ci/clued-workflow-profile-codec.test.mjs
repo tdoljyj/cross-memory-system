@@ -47,9 +47,7 @@ test('all original sources and complete successors roundtrip without losing byte
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
-  // Whimwren 改名 B7 (pre-registration): seven later Sources, registered before the workflows change (each disk file is still
-  // its installed predecessor); strip each before the older projections below. The workflow PR that installs them makes each
-  // the file on disk.
+  // Whimwren 改名 B7: each of the seven later Sources is the workflow on disk; strip it before the older projections below.
   for(const [file,before,blob] of [['.github/workflows/design-refs.yml','0d5575fdabf9f2e811b893d6a09eb4b36d2e7600','4b352f2e22f71942f8e6fe3786f4ecba6006eefe'],
     ['.github/workflows/information-flow-e2e.yml','e92668850d704659d94974bd1a09f8de532648f7','5d46d256ee9a63594b1c7e624bfb4049ef6ad230'],
     ['.github/workflows/model-program-m2-scoped-consumer.yml','da6c77d5758f8f3e7a124fc3ab667fceebe235f8','5625caa83d644a841709cca0c63f4d414ca6796e'],
@@ -57,19 +55,20 @@ test('all original sources and complete successors roundtrip without losing byte
     ['.github/workflows/public-mcp-protocol.yml','eafe179711b488aa38b5087b1b0f78df295134b3','22ad7cb87dc883511795767dc150734f282e3581'],
     ['.github/workflows/whimwren-cloud-node22-install.yml','a80815dab8ff6a154ed69b653bf71cee633a85fd','a5760f281438c4fce2e56f12485926a633b0aea9'],
     ['.github/workflows/whimwren-g4-database.yml','19a39f9b6c96324aab975c31b3b238fc742e5ebe','1fc30c08cb6aedb3ad2bb4f3a1fde16d7c61b247']]) {
-    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),before,file);
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
+    assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===before).length,1,file);
     assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
     assert.equal(oldRoles.workflows[file].sources[blob].length,2,file);
     delete oldRoles.workflows[file].sources[blob];
   }
-  // Whimwren 改名 B5-T2: each of the five later Sources is the workflow on disk; strip it before the older projections below.
+  // Whimwren 改名 B5-T2: five later Sources; strip each before the older projections below. B7 moved each on disk to its
+  // whimwren-label Source (stripped above), so these are no longer the disk bytes.
   for(const [file,blob] of [['.github/workflows/information-flow-e2e.yml','e92668850d704659d94974bd1a09f8de532648f7'],
     ['.github/workflows/public-mcp-behavior.yml','5a195fab7a261032b0d0db6b23000a8f83da2315'],
     ['.github/workflows/public-mcp-protocol.yml','eafe179711b488aa38b5087b1b0f78df295134b3'],
     ['.github/workflows/whimwren-cloud-node22-install.yml','a80815dab8ff6a154ed69b653bf71cee633a85fd'],
     ['.github/workflows/whimwren-g4-database.yml','19a39f9b6c96324aab975c31b3b238fc742e5ebe']]) {
-    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
     assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
     assert.equal(oldRoles.workflows[file].sources[blob].length,2,file);
@@ -176,11 +175,13 @@ test('all original sources and complete successors roundtrip without losing byte
   for(const [file,blob] of NO_PUSH) {
     const added=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob);
     assert.equal(added.length,1,file);
-    if(file!==NODE22_OLD)assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
+    // B7 moved design-refs and the m2 scoped consumer on disk to their whimwren-label Sources (stripped above).
+    if(file!==NODE22_OLD)assert.equal(workflowBlob(added[0].source_yaml),blob,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
   }
   assert.equal(sources(original).length,66);
-  assert.equal(roleDefinitionDigest(original),'16f0ee925046a3d0c1d361b3955a42eb11b0ca891d3c6f38143dc7f48f2e176d');
+  // B7：三个 native617 待审 Source（两个交接资格工作流与 native617 派发）改用 whimwren 标签，下面两个目录摘要随之重钉。
+  assert.equal(roleDefinitionDigest(original),'b8de448a49ca987385f2874049795f28259ad6841aa72dce3be6ee2578999328');
   delete oldRoles.workflows[REQUIRED_TESTS_SOURCE.file];
   assert.deepEqual(oldRoles.workflows[WINDOWS].sources[WINDOWS_BLOB].map(role=>[role.job_id,role.definition_sha256]),
     [['ci-suites-windows','33451d0e5e3cc561d4b33ac2530087efe60b3e4f8f2c2db7382ce42d2a46b195']]);
@@ -196,7 +197,7 @@ test('all original sources and complete successors roundtrip without losing byte
     assert.ok(Array.isArray(oldRoles.workflows[file].sources[blob])&&oldRoles.workflows[file].sources[blob].length>0,file);
     delete oldRoles.workflows[file].sources[blob];
   }
-  assert.equal(roleDefinitionDigest(oldRoles),'3553817be3a3e68b1c8ca3bdb97a2f88f427de6b77788423e0edf5f601b747b7');
+  assert.equal(roleDefinitionDigest(oldRoles),'82df0b8b2ca6c0e29482d4ef29bbcd904d3a52f472b02de86f46433ff7799585');
   assert.ok(Buffer.byteLength(text)<=WORKFLOW_PROFILES_MAX_BYTES);
   assert.notEqual(hash(text),hash(JSON.stringify(semantic,null,2)+'\n'),'disk Source identity changes');
   for(const {path,row,text:source} of sources(decoded)) {

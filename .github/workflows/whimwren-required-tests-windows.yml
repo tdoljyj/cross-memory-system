@@ -48,7 +48,7 @@ jobs:
   # 不再有 PR 运行，也不再有等节点准入的门作业：PR head 的准入是托管准入，S 由 runner 钩子逐成员核准入。
   place:
     name: place
-    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging-hosted') && 'ubuntu-slim' || fromJSON('["self-hosted","Linux","X64","clued","pool-general","trust-internal"]') }}
+    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/clued-train/staging-hosted' || github.ref == 'refs/heads/whimwren-train/staging-hosted') && 'ubuntu-slim' || fromJSON('["self-hosted","Linux","X64","whimwren","pool-general","trust-internal"]') }}
     timeout-minutes: 5
     permissions:
       contents: read

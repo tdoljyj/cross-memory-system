@@ -27,7 +27,7 @@ jobs:
     # A literal self-hosted route (the runner budget policy admits no new hosted execution). The deploy token lives in
     # the clued-ci-jit environment under its own name, so no repository-level Cloudflare token can stand in for it;
     # until the Owner adds it the job passes without deploying.
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]
     # The steps' own timeouts (37, with the one-minute cloud app directory step) plus four minutes for the runner's set-up and post steps.
     timeout-minutes: 41
     concurrency:
