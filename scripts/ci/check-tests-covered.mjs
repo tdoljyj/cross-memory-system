@@ -1105,6 +1105,67 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
   return { head: state.head, main: state.main, base: state.base, graphMs, matches, groups: ordered(groups), deferred: ordered(deferred), verify };
 }
 
+// Reverse closure from explicit seed paths (or the worktree changes against base) to the test files that reach them,
+// each paired with the owning suite entry ({ suite, cwd, whole, platforms }) that runs it. Unlike planTargetedFiles it
+// takes an explicit base commit (never assumes a local origin/main ref), never runs SUITES/** fallbacks, and returns
+// test entries only (callers decide what their environment can execute vs name as a notice). Uses the same dependency
+// graph (extensionless TS resolution, execution edges, old base blobs, opaque esbuild/loader readers) as --run-files.
+export function reverseSuiteEntries(root, { base, seeds = null, env = process.env, opaqueScopes = OPAQUE_SCOPES } = {}) {
+  if (!base) throw new Error('reverseSuiteEntries needs an explicit base commit');
+  root = realpathSync.native(root);
+  if (realpathSync.native(targetGit(root, ['rev-parse', '--show-toplevel']).trim()) !== root) {
+    throw new Error('--root 必须指向 Git 工作树根目录');
+  }
+  targetGit(root, ['rev-parse', '--verify', `${base}^{commit}`]);
+  const state = targetInputs(root, base);
+  const graphSeeds = [...new Set(seeds === null ? state.seeds : seeds)].sort();
+  const work = worktreeReader(root);
+  const currentFiles = new Set([...state.files].filter((file) => work.read(file) !== null));
+  const graphState = { ...state, seeds: graphSeeds, files: currentFiles };
+  const old = oldGraphInputs(root, { base: state.base, seeds: [...new Set([...state.seeds, ...graphSeeds])] });
+  const { entries } = targetedEntries(root, graphState, env, work);
+  const { readers, opaque } = dependencyGraph(graphState, old, work, entries, opaqueScopes);
+  const dynamicReaders = new Map();
+  for (const [reader, scopes] of opaque) {
+    for (const file of graphSeeds) {
+      if (file === reader || ![...scopes].some(([scope, resource]) => (resource || GRAPH_SOURCE.test(file)) && file.startsWith(scope))) continue;
+      if (!dynamicReaders.has(file)) dynamicReaders.set(file, new Set());
+      dynamicReaders.get(file).add(reader);
+    }
+  }
+  const affected = reverseClosure(graphSeeds, readers, dynamicReaders);
+  const matches = [];
+  const seenMatch = new Set();
+  const testOwners = Object.create(null);
+  // Every test file reachable in the dependency graph, including tests no SUITE_COMMANDS command currently runs
+  // (testOwners[file] = []): callers can report unowned tests instead of silently losing them from graph.matches.
+  const affectedTests = [...affected.parent.keys()].filter((file) => isTestFile(file) && currentFiles.has(file)).sort();
+  for (const file of new Set([...entries.keys(), ...affectedTests])) {
+    if (!isTestFile(file)) continue;
+    const owners = [];
+    const ownerKeys = new Set();
+    for (const command of entries.get(file) ?? []) {
+      const ownerKey = JSON.stringify([command.suite, command.cwd]);
+      if (ownerKeys.has(ownerKey)) continue;
+      ownerKeys.add(ownerKey);
+      owners.push({ suite: command.suite, cwd: command.cwd, whole: Boolean(command.whole), platforms: [...command.platforms] });
+    }
+    testOwners[file] = owners;
+  }
+  for (const [file, commands] of entries) {
+    if (!isTestFile(file) || !affected.parent.has(file)) continue;
+    for (const command of commands) {
+      const key = JSON.stringify([command.suite, file, command.cwd]);
+      if (seenMatch.has(key)) continue;
+      seenMatch.add(key);
+      matches.push({ file, suite: command.suite, cwd: command.cwd, whole: Boolean(command.whole),
+        platforms: [...command.platforms], chain: affected.chain(file) });
+    }
+  }
+  matches.sort((a, b) => a.file.localeCompare(b.file) || a.suite.localeCompare(b.suite) || a.cwd.localeCompare(b.cwd));
+  return { base: state.base, seeds: graphSeeds, files: [...currentFiles].sort(), affectedTests, matches, testOwners };
+}
+
 // The main commit the lists are measured against: --base, CI_BASE_SHA (the required checks' base), else the newest
 // origin/main commit HEAD contains (a pull request's merge commit contains its base; the required checks fetch all).
 export function resolveBase(root, explicit, env = process.env) {

@@ -208,6 +208,63 @@ fs.writeFileSync('control-source-observed.json',JSON.stringify({
         self.assertEqual(self.head(), before)
         self.assertFalse((self.repo.dir / "scripts/ci/new-registry.json").exists())
 
+    def test_local_audit_never_installs_even_without_node_modules(self):
+        write(self.repo.dir / "apps/whimwren-cloud/package-lock.json", "{}\n")
+        self.commit("lockfile without store")
+        installed = []
+
+        def forbidden_install(app):
+            installed.append(app)
+            raise AssertionError("local audit must never install npm packages")
+
+        report = integration.audit(self.repo.dir, self.base, install=forbidden_install, local=True)
+        self.assertEqual(installed, [])
+        self.assertEqual(report["status"], "ok")
+        self.assertTrue(report["local"])
+        self.assertFalse((self.repo.dir / "apps/whimwren-cloud/node_modules").exists())
+
+    def test_local_audit_catches_unregistered_output_and_leaves_checkout_untouched(self):
+        self.generator("fs.writeFileSync('scripts/ci/new-local-registry.json','{}\\n');\n")
+        before = self.head()
+        with self.assertRaisesRegex(ValueError, "scripts/ci/new-local-registry.json 未登记到 config/whimwren-mechanical-files.json"):
+            integration.audit(self.repo.dir, self.base,
+                              install=lambda app: self.fail("local audit must not install"), local=True)
+        self.assertEqual(self.head(), before)
+        self.assertFalse((self.repo.dir / "scripts/ci/new-local-registry.json").exists())
+        worktrees = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=self.repo.dir,
+                                   capture_output=True, text=True, check=True).stdout
+        self.assertNotIn("mechanical-local-", worktrees, "throwaway worktree removed on failure")
+
+    def test_local_integrate_skips_only_yaml_reconcile_builder_when_yaml_missing(self):
+        write(self.repo.dir / "scripts/ci/whimwren-merge-reconcile-source-build.mjs",
+              'import fs from "node:fs"; fs.writeFileSync("unregistered-from-yaml-builder.txt", "x");\n')
+        self.commit("yaml-only builder that would fail without yaml")
+        original = integration._yaml_available
+        integration._yaml_available = lambda root: False
+        try:
+            report = integration.integrate_candidate(self.repo.dir, self.base, self.head(), write=True, local=True)
+        finally:
+            integration._yaml_available = original
+        self.assertEqual(report["skipped_local_generators"], ["scripts/ci/whimwren-merge-reconcile-source-build.mjs"])
+        self.assertFalse((self.repo.dir / "unregistered-from-yaml-builder.txt").exists())
+        self.assertEqual(report["qualification"], "local_mechanical_outputs_checked_not_execution_authority")
+
+    def test_local_cli_audit_local_prints_json_without_installing(self):
+        import contextlib
+        import io
+
+        class Out(io.StringIO):
+            def reconfigure(self, **kwargs):
+                pass
+
+        buffer = Out()
+        with contextlib.redirect_stdout(buffer):
+            code = integration.main(["--root", str(self.repo.dir), "--base", self.base, "--audit-local"])
+        self.assertEqual(code, 0)
+        report = json.loads(buffer.getvalue())
+        self.assertTrue(report["local"])
+        self.assertEqual(report["status"], "ok")
+
 
 if __name__ == "__main__":
     unittest.main()

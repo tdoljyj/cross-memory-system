@@ -79,7 +79,20 @@ def _mtimes(root: Path) -> dict[str, int]:
     return {name: (root / name).stat().st_mtime_ns for name in names if name and (root / name).is_file()}
 
 
-def integrate_candidate(root: Path, base: str, head: str, *, write: bool = False) -> dict:
+def _yaml_available(root: Path) -> bool:
+    """Whether the npm package `yaml` resolves from the cloud app directory (no install, no network)."""
+    app = components.cloud_app_dir(root)
+    app_dir = root / app
+    if (app_dir / "node_modules" / "yaml" / "package.json").is_file():
+        return True
+    node = shutil.which("node")
+    if not node or not app_dir.is_dir():
+        return False
+    done = subprocess.run([node, "-e", "require.resolve('yaml')"], cwd=app_dir, capture_output=True, text=True)
+    return done.returncode == 0
+
+
+def integrate_candidate(root: Path, base: str, head: str, *, write: bool = False, local: bool = False) -> dict:
     root = root.resolve()
     if not re.fullmatch(r"[a-f0-9]{40}", base) or not re.fullmatch(r"[a-f0-9]{40}", head):
         raise ValueError("integration requires exact base and candidate commit SHAs")
@@ -106,6 +119,18 @@ def integrate_candidate(root: Path, base: str, head: str, *, write: bool = False
     # acceptance/Source/host checks are neither regenerated nor bypassed here.
     # Every file a generator writes counts, even when it rewrites identical
     # bytes, so a new output is caught on its first run, not its first change.
+    skipped_local_generators = []
+    if local and not _yaml_available(root):
+        # Local prepush never installs npm packages. The reconcile-source builder alone imports
+        # `yaml`; its only write target is the fixed literal path scripts/ci/whimwren-merge-reconcile-source.json,
+        # already declared in mechanical_paths, so without `yaml` it cannot produce an unregistered path.
+        kept = []
+        for gen in generators:
+            if gen[1].endswith("whimwren-merge-reconcile-source-build.mjs"):
+                skipped_local_generators.append(gen[1])
+            else:
+                kept.append(gen)
+        generators = kept
     before = _mtimes(root)
     for _ in range(3):
         previous = _state(root)
@@ -131,14 +156,23 @@ def integrate_candidate(root: Path, base: str, head: str, *, write: bool = False
     problems = components.check(root, base)
     if problems:
         raise ValueError("integrated component verification failed: " + "; ".join(problems))
-    _command(root, ["node", "scripts/ci/check-pinned-registries.mjs", "--base", base, "--root", str(root)])
+    if not local:
+        # check-pinned-registries checks pdf-cmaps and imprint-rules through npm-dependent generators and reports
+        # exit 2 (not run) without the application store; local prepush has none and never installs. CI --audit keeps it.
+        _command(root, ["node", "scripts/ci/check-pinned-registries.mjs", "--base", base, "--root", str(root)])
     after = components.integration_plan(base, root, expected_head=head)
     paths = set(str(components._git_output(root, ["diff", "--name-only", "HEAD", "--"])).splitlines())
     paths.update(name for name in str(components._git_output(root, ["ls-files", "--others", "--exclude-standard", "-z"])).split("\0") if name)
     outputs = {name: hashlib.sha256(components._checked_file(root, name).read_bytes()).hexdigest()
                for name in sorted(paths) if (root / name).is_file()}
-    return {**after, "applied": True, "qualification": "pinned_registries_checked_not_execution_authority",
-            "output_sha256": outputs}
+    result = {**after, "applied": True,
+              "qualification": "local_mechanical_outputs_checked_not_execution_authority" if local
+              else "pinned_registries_checked_not_execution_authority",
+              "output_sha256": outputs}
+    if local:
+        result["local"] = True
+        result["skipped_local_generators"] = skipped_local_generators
+    return result
 
 
 def _npm_ci(app: Path) -> None:
@@ -161,21 +195,31 @@ def _is_link(path: Path) -> bool:
     return path.is_symlink() or bool(getattr(path, "is_junction", lambda: False)())
 
 
-def audit(root: Path, base: str, *, install=_npm_ci) -> dict:
+def audit(root: Path, base: str, *, install=_npm_ci, local: bool = False) -> dict:
     """CI check mechanical-outputs: integrate a throwaway worktree of HEAD and
     fail on any generator output that config/whimwren-mechanical-files.json lacks.
 
     Installed packages are only ever read: the candidate's node_modules (which
     may be a link to a shared store) is linked into the throwaway worktree, or,
-    when there is none, packages are installed into that worktree alone."""
+    when there is none, packages are installed into that worktree alone. With
+    local=True (--audit-local, push prepush) it NEVER installs packages: it links
+    an existing store from the candidate or the main checkout when one exists,
+    and integrate_candidate skips only the fixed-output npm-yaml builder."""
     root = root.resolve()
     head = str(components._git_output(root, ["rev-parse", "HEAD"])).strip()
-    with tempfile.TemporaryDirectory(prefix="mechanical-outputs-") as temp:
+    with tempfile.TemporaryDirectory(prefix="mechanical-local-" if local else "mechanical-outputs-") as temp:
         tree = Path(temp) / "candidate"
         components._git_output(root, ["worktree", "add", "--detach", "--quiet", str(tree), head])
         # B5-T1 过渡：候选与一次性工作树都按各自实际存在的应用目录（同一个提交，两边相同）。
         app = components.cloud_app_dir(tree)
         modules, target = root / components.cloud_app_dir(root) / "node_modules", tree / app / "node_modules"
+        if not modules.is_dir() and local:
+            common = Path(str(components._git_output(root, ["rev-parse", "--git-common-dir"])).strip())
+            common_dir = common if common.is_absolute() else (root / common).resolve()
+            for donor in (common_dir.parent / components.cloud_app_dir(root) / "node_modules", common_dir.parent / app / "node_modules"):
+                if donor.is_dir():
+                    modules = donor
+                    break
         try:
             if modules.is_dir():
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -183,10 +227,11 @@ def audit(root: Path, base: str, *, install=_npm_ci) -> dict:
                     subprocess.run(["cmd", "/c", "mklink", "/J", str(target), str(modules)], check=True, capture_output=True)
                 else:
                     target.symlink_to(modules, target_is_directory=True)
-            elif (tree / app / "package-lock.json").is_file():
+            elif not local and (tree / app / "package-lock.json").is_file():
                 install(tree / app)
-            report = integrate_candidate(tree, base, head, write=True)
+            report = integrate_candidate(tree, base, head, write=True, local=local)
             return {"check": "mechanical-outputs", "status": "ok", "base_commit": base, "head_commit": head,
+                    "local": local, "skipped_local_generators": report.get("skipped_local_generators", []),
                     "outputs": sorted(report["output_sha256"])}
         finally:
             if _is_link(target):
@@ -205,8 +250,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expect-head")
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--audit", action="store_true", help="integrate a throwaway worktree of HEAD (CI)")
+    parser.add_argument("--audit-local", action="store_true",
+                        help="push-prepush audit in a throwaway worktree without installing npm dependencies")
     args = parser.parse_args(argv)
     try:
+        if args.audit_local:
+            print(json.dumps(audit(args.root, args.base, local=True), indent=2, ensure_ascii=False))
+            return 0
         if args.audit:
             print(json.dumps(audit(args.root, args.base), indent=2, ensure_ascii=False))
             return 0
