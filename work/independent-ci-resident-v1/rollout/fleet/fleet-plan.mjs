@@ -20,7 +20,7 @@ import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { acceptResourceOf, readAnswer, statusReader } from './accept-door.mjs';
 import { selectTree, tagOf } from './universal.mjs';
-import { compareVersion } from '../../src/selfcheck.mjs';
+import { compareVersion, versionOrderOf } from '../../src/selfcheck.mjs';
 
 const WORKFLOW = 'clued-migrate-on-main.yml';
 // the tools a publish runs; a change in one of them is a different publish (the push chain's own publish workflow, the caller that
@@ -114,9 +114,16 @@ export function githubIo({ repository, token, fetch = globalThis.fetch, readStat
     tip: async () => (await json('/git/ref/heads/main')).object.sha,
     // the newest fleet package that carries acceptance.json; its commit comes from its request, and the door must answer accepted
     async sealed() {
-      const releases = await json('/releases?per_page=100');
-      const tags = releases.filter(r => !r.draft && /^fleet-node-/.test(r.tag_name) && r.assets?.some(a => a.name === `${r.tag_name}.acceptance.json`))
-        .map(r => r.tag_name);
+      // every page up to the first empty one (the list holds more than 100 releases, the old date-style tags among them)
+      const releases = [];
+      for (let page = 1; ; page++) {
+        const part = await json(`/releases?per_page=100&page=${page}`);
+        if (!Array.isArray(part) || part.length === 0) break;
+        releases.push(...part);
+      }
+      // a tag whose version is not a version string (fleet-node-2026.11.26-b9cca4ca, from before the version syntax) is skipped, not an error
+      const tags = releases.filter(r => !r.draft && /^fleet-node-/.test(r.tag_name) && versionOrderOf(r.tag_name.slice('fleet-node-'.length)) !== null
+        && r.assets?.some(a => a.name === `${r.tag_name}.acceptance.json`)).map(r => r.tag_name);
       check(tags.length > 0, 'FLEET_PLAN_SEALED_MISSING');
       const tag = tags.sort((a, b) => compareVersion(a.slice('fleet-node-'.length), b.slice('fleet-node-'.length))).at(-1);
       const release = releases.find(r => r.tag_name === tag);
