@@ -1,0 +1,20 @@
+{
+  "authority_effect": "M2_REFERENCE_BASELINE_QUALIFICATION_ONLY",
+  "data_scope": "FIXED_DETERMINISTIC_BASELINE_ONLY",
+  "domain_authority_receipt_ref": "development/contracts/model-program/stage-admission/m2-domain-authority/M2DomainAuthorityReceipt.M2-QUALIFICATION-REFERENCE-BASELINE-0ceb6352ce11.issued.json",
+  "experiment_profile_ref": "development/contracts/model-program/stage-admission/m2-domain-authority/ExperimentAuthorizationProfile.M2-QUALIFICATION-REFERENCE-BASELINE-0ceb6352ce11.issued.json",
+  "issued_at_utc": "2026-12-31T16:34:29.072381Z",
+  "prohibited_operations": [
+    "WEIGHT_LEARNING",
+    "TRAINING",
+    "MODEL_SELECTION_OR_TUNING",
+    "FINAL_HOLDOUT",
+    "PROTECTED48",
+    "PROMOTION",
+    "ACTIVATION",
+    "PRODUCTION_DEPLOYMENT",
+    "SEMANTIC_RECALL_RELEASE"
+  ],
+  "schema": "whimwren.model-m2-data-permission/1",
+  "status": "ISSUED"
+}

@@ -1864,6 +1864,17 @@
    "reason": "本地落盘产物旧 clued. schema 值的读侧双认兜底"
   },
   {
+   "id": "keep-m2-domain-authority-schema-names",
+   "action": "keep",
+   "batch": null,
+   "files": [
+    "scripts/model-program/issue_m2_domain_authority.py",
+    "scripts/model-program/validate_m2_domain_authority.py"
+   ],
+   "token": "(?:clued\\.model-program\\.m2-stage-binding-request/1|clued\\.model-experiment-authorization-profile/[0-9]+)",
+   "reason": "M2 域权威签发器与校验器：写入/校验的 schema 名沿用已签发 M1 ExperimentAuthorizationProfile 家族与 M2 阶段绑定请求读方的 clued. 旧名（签发工件按原字节保留旧名，读方按字符串比对），改名须与读方和已签发工件在协议版本窗口统一处理"
+  },
+  {
    "id": "b8-local-mirror-legacy-metadata",
    "action": "rename",
    "batch": "B8",

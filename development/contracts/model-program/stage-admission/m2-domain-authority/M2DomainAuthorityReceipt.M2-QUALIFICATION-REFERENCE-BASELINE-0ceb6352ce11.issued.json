@@ -1,0 +1,30 @@
+{
+  "adopted_decision_id": "d256f10a-c5f7-4957-b1bf-9bd7462c1222",
+  "adopted_decision_receipt": "c762b6d9-8d4e-46cd-b974-0c75f36294ec",
+  "authority_effect": "M2_REFERENCE_BASELINE_QUALIFICATION_ONLY",
+  "candidate_revision_sha256": "0ceb6352ce110a19932b6c1279d4a3ba549053c92bff77cc28942ee38b7f62e3",
+  "domain_authority": "M2_REFERENCE_BASELINE_QUALIFICATION",
+  "experiment_profile_ref": "development/contracts/model-program/stage-admission/m2-domain-authority/ExperimentAuthorizationProfile.M2-QUALIFICATION-REFERENCE-BASELINE-0ceb6352ce11.issued.json",
+  "issued_at_utc": "2026-12-31T16:34:29.072381Z",
+  "owner_authorization": {
+    "holder": "OWNER",
+    "instructions": [
+      "\u8981\u2014\u2014\u6388\u6743\u5efa M2 \u57df\u6743\u5a01\u56de\u6267\u4e0e\u8d44\u683c Profile \u7b7e\u53d1\u5668\uff0c\u5e76\u7b7e\u53d1\u56fa\u5b9a\u786e\u5b9a\u6027\u57fa\u7ebf\u7684 M2 \u8d44\u683c\u57df\u6743\u5a01\uff08\u4ec5 qualification\uff0c\u4e0d\u53d1\u8bad\u7ec3/\u9009\u578b/holdout/\u751f\u4ea7\uff09"
+    ],
+    "scope": "Domain authority for M2 reference-baseline qualification only.",
+    "source": "CURRENT_CONVERSATION"
+  },
+  "prohibited_operations": [
+    "WEIGHT_LEARNING",
+    "TRAINING",
+    "MODEL_SELECTION_OR_TUNING",
+    "FINAL_HOLDOUT",
+    "PROTECTED48",
+    "PROMOTION",
+    "ACTIVATION",
+    "PRODUCTION_DEPLOYMENT",
+    "SEMANTIC_RECALL_RELEASE"
+  ],
+  "schema": "whimwren.model-m2-domain-authority-receipt/1",
+  "status": "ISSUED"
+}
