@@ -27,7 +27,7 @@ async function fixture(t, options = {}) {
   const commit = w.source.commit;
   const plan = planOf(commit);
   const effects = [], runs = [];
-  const runReads = [], pauses = [];
+  const runReads = [], logReads = [], pauses = [];
   const settings = { ...options };
   const ledger = new Set(settings.applied ?? []);
   const index = await fs.readFile(w.index);
@@ -100,6 +100,9 @@ async function fixture(t, options = {}) {
     if (args[0] === 'run' && args[1] === 'view') {
       const run = runs.find(run => run.id === Number(args[2]));
       assert.ok(args.includes('--log'));
+      logReads.push(run.id);
+      const read = settings.readLog?.(run, logReads.length);
+      if (read) return read;
       const replay = run.replay ? `job\tstep\tdate ${INTERFACES_LABEL} ${JSON.stringify(run.replay)}\n` : '';
       return { status: 0, stdout: `${replay}job\tstep\tdate ${SNAPSHOT_LABEL} ${JSON.stringify(run.result)}\n` };
     }
@@ -182,7 +185,7 @@ async function fixture(t, options = {}) {
     assert.deepEqual(await fs.readFile(w.index), index);
     assert.ok(!effects.some(([effect]) => effect === 'tag'));
   };
-  return { w, commit, plan, effects, settings, prepare, noRelease, readRelease, runReads, pauses, requests };
+  return { w, commit, plan, effects, settings, prepare, noRelease, readRelease, runReads, logReads, pauses, requests };
 }
 
 const fixturePassword = 'fixture!@ secret';
@@ -429,6 +432,34 @@ test('长轮询中途一次读失败，下一拍再读而不整环拒', async t 
   assert.deepEqual(w.runReads, [1, 1, 1]);
   assert.deepEqual(w.pauses, [5000, 5000]);
   assert.deepEqual(w.effects, [['read'], ['tag']]);
+});
+
+// 任务 9a53e7c8（D:/w/tmp/DIAG-9a53e7c8-runlog-ready-20261209.md）：运行刚完成时 gh 读日志可能还拿不到（log not found），
+// 日志读与 wait() 同一规则，在 60 秒就绪窗口内每 5 秒重读；窗口用完仍读不到才拒，拒绝带上 gh 的现场。
+test('预检运行刚完成时第一次读日志失败，就绪窗口内重读后照常判定', async t => {
+  const w = await fixture(t, { applied: files, readLog: (_run, read) => read === 1
+    ? { status: 1, stdout: '', stderr: 'failed to get run log: log not found' } : null });
+  const observed = await w.readRelease();
+  assert.equal(observed.interfaces?.value?.runId, '1', JSON.stringify(observed));
+  assert.deepEqual(w.logReads, [1, 1]);
+  assert.ok(w.pauses.includes(5000), JSON.stringify(w.pauses));
+  const again = await fixture(t, { applied: files, readLog: (_run, read) => read === 1
+    ? { status: 1, stdout: '', stderr: 'failed to get run log: log not found' } : null });
+  const published = await again.prepare();
+  assert.equal(published.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.equal(published.migrationAdmission.interfaceRunId, '1', 'previous-interfaces 环 PASS');
+});
+
+test('日志一直读不到时就绪窗口用完才拒，拒绝带 gh 现场', async t => {
+  const w = await fixture(t, { applied: files, readLog: () => ({ status: 1, stdout: '', stderr: 'failed to get run log: log not found' }) });
+  await assert.rejects(w.readRelease(), error => {
+    assert.equal(error.code, 'FLEET_RELEASE_GITHUB_UNREADABLE');
+    assert.match(error.detail?.stderr ?? '', /log not found/);
+    assert.equal(error.detail?.command, 'run view 1');
+    return true;
+  });
+  assert.ok(w.logReads.length > 1, JSON.stringify(w.logReads));
+  assert.ok(w.pauses.reduce((sum, ms) => sum + ms, 0) <= 60_000, JSON.stringify(w.pauses));
 });
 
 test('运行一旦绑定，下一次发现主体变更就立即拒绝', async t => {

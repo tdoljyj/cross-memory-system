@@ -130,6 +130,10 @@ export async function runRetried({ command = null, args = [], run = null, env = 
   ready = true }) {
   const pause = sleep ?? (ms => sleepFor(ms));
   let waited = 0, attempt = 0, result = null, verdict = null;
+  const note = wait => console.error(JSON.stringify({ step: step ?? null,
+    command: (typeof args === 'function' ? args() : args).slice(0, 2).join(' ') || command?.join(' ') || null,
+    attempt, seconds: result.seconds, kind: verdict.kind, status: verdict.status ?? null,
+    stderr: String(result.stderr ?? '').slice(-300), waitMs: wait }));
   for (;;) {
     attempt += 1;
     if (attempt > attempts) break;
@@ -147,7 +151,8 @@ export async function runRetried({ command = null, args = [], run = null, env = 
     verdict = classifyFailure(result.stderr, { ready, timedOut: result.timedOut });
     // 下载每有新字节：连续失败计数与累计等待清零（§3.1）
     if (before !== null && progressed() > before) { waited = 0; attempt = 0; }
-    if (verdict.kind === 'refusal' || verdict.kind === 'unknown') break;
+    // 停下的这次失败也留一行（任务 9a53e7c8）：不重试的拒绝同样要在日志里看得到，waitMs 为 null
+    if (verdict.kind === 'refusal' || verdict.kind === 'unknown') { note(null); break; }
     if (reconcile && await reconcile()) {
       return { status: 0, stdout: '', stdoutBytes: Buffer.alloc(0), stderr: '', attempts: attempt, reconciled: true, classification: verdict };
     }
@@ -168,9 +173,7 @@ export async function runRetried({ command = null, args = [], run = null, env = 
       const leftNow = remaining();
       if (leftNow !== null && leftNow !== undefined && leftNow <= wait) break;
     }
-    console.error(JSON.stringify({ step: step ?? null, command: (typeof args === 'function' ? args() : args).slice(0, 2).join(' ') || command?.join(' ') || null,
-      attempt, seconds: result.seconds, kind: verdict.kind, status: verdict.status ?? null,
-      stderr: String(result.stderr ?? '').slice(-300), waitMs: wait }));
+    note(wait);
     await pause(wait);
     waited += wait;
   }
