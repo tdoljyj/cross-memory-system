@@ -1086,7 +1086,8 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
       let prereqManifest = null;
       try { prereqManifest = JSON.parse(await fs.readFile(entry.find(a => a.name === `${tag}.prereq-manifest.json`).file, 'utf8')); } catch { prereqManifest = null; }
       prereqAt = await fetchCandidatePrerequisites(prereqManifest, { root: cacheRoot, from: prereqDirectory,
-        ...(deps.downloadPrereq ? { download: deps.downloadPrereq } : {}), sleep: deps.sleep ?? sleepFor });
+        ...(deps.downloadPrereq ? { download: deps.downloadPrereq } : {}), ...(deps.probePrereq ? { probe: deps.probePrereq } : {}),
+        sleep: deps.sleep ?? sleepFor });
     }
     const given = new Map();
     for (const f of images) { const mm = ROLE_IMAGE.exec(path.basename(f)); check(mm, 'FIRST_INSTALL_IMAGE_FILE_NAME_REFUSED', path.basename(f)); given.set(mm[1], f); }

@@ -277,7 +277,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <目录>\fleet-node-<v>.boot
 bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象）：
 
 1. 核资产集合与每个哈希（两份 sums 文件；多一个、少一个、哈希不符都拒绝）。
-2. 先核并获取已钉住的 node、python、git。进入安装路径时才下载其余前置与 `.deb`，逐个核 SHA-256 与字节数。
+2. 先核并获取已钉住的 node、python、git。进入安装路径时才下载其余前置与 `.deb`，逐个核 SHA-256 与字节数。`.deb` 的地址都钉在 snapshot.ubuntu.com 的同一个时间戳上（上游的 pool 会删旧版本，快照不删）；`publish.mjs prepare` 对清单里每个钉住的地址探活，不通或长度不是钉值就拒绝该候选。
 3. 用 Windows 自带的 `tar.exe` 解出 `tree/`。`tar.exe` 写不了非 ASCII 文件名，所以构建器不许包里有这样的路径（第 2 节）；`prepare` 再逐文件核自己的字节，不信任解包工具。
 4. 有产品资源时先走现有升级通道。已到位、升级在途或已投递直接返回。需要重装时先查本机安装回执和交互入口，按上述场景分流。盘点确认空机后进入首装。提权阶段在同一把机器锁下复核恢复操作编号和包摘要。
 5. 清洁重装使用节点现有准入凭据执行维护 RPC。服务端拒绝或无法确认清理资格时，安装器保留原装。显式退役和回滚需要各自的服务端授权。首装的 `BOOTSTRAP_DONE` 要求运行核验和 companion 切换成功。
