@@ -54,7 +54,11 @@ function nextRoute(route, repo, headers) {
   const url = new URL(next[0][1]);
   const source = new URL(route, 'https://api.github.com');
   const targetPath = url.pathname.replace(/^\/repositories\/\d+(?=\/)/, '/repos/' + repo);
-  if (url.origin !== source.origin || url.username || url.password || url.hash || targetPath !== '/repos/' + repo + source.pathname) {
+  // GitHub 给 /commits/<ref>/statuses 的 Link 用同一端点的旧别名 /statuses/<ref>（12-11 实测）；只认同一 ref。
+  const statusesRef = /^\/commits\/([^/]+)\/statuses$/.exec(source.pathname)?.[1];
+  const samePath = targetPath === '/repos/' + repo + source.pathname ||
+    (statusesRef !== undefined && targetPath === '/repos/' + repo + '/statuses/' + statusesRef);
+  if (url.origin !== source.origin || url.username || url.password || url.hash || !samePath) {
     fail('API Link 指向其他端点：' + route);
   }
   const cursor = source.pathname === '/activity' ? 'after' : 'page';

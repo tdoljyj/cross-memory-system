@@ -745,6 +745,38 @@ test('gh 只发显式无 shell 的 GET，读取 Link 游标并拒绝换仓、换
   await assert.rejects(reader.getPage(route), /缺少游标/);
 });
 
+// 任务 cd0ee4b1：GitHub 给 /commits/<sha>/statuses 的 Link 用旧别名 /repositories/<id>/statuses/<sha>（12-11 实测 c94df752）。
+test('节点状态 Link 走旧别名 /statuses/<sha> 时认作同一端点、续读原路由；别的 sha 与别的端点仍拒', async () => {
+  const route = page('/commits/' + H + '/statuses');
+  let url;
+  const reader = ghReader({ repo, spawn: () => ({ status: 0,
+    stdout: 'HTTP/2.0 200 OK\r\nLink: <' + url + '>; rel="next", <' + url.replace('page=2', 'page=10') + '>; rel="last"\r\n\r\n[]' }) });
+  url = 'https://api.github.com/repositories/1334673495/statuses/' + H + '?per_page=100&page=2';
+  assert.equal((await reader.getPage(route)).next, route + '&page=2');
+  url = 'https://api.github.com/repos/' + repo + '/statuses/' + H + '?per_page=100&page=2';
+  assert.equal((await reader.getPage(route)).next, route + '&page=2');
+  url = 'https://api.github.com/repositories/1334673495/statuses/' + A + '?per_page=100&page=2';
+  await assert.rejects(reader.getPage(route), /其他端点/);
+  url = 'https://api.github.com/repositories/1334673495/statuses/' + H + '?per_page=100&page=2';
+  await assert.rejects(reader.getPage(page('/commits/' + H + '/check-runs')), /其他端点/);
+});
+
+test('节点状态两页、Link 为真实旧别名形态：读全两页，不记 read-unverified，第二页的停机段照常计入', async () => {
+  const f = fixture();
+  const halt = '停摆（BRIDGE_TRANSPORT_TIMEOUT）：执行器已停机，等 Owner 复位';
+  const route = page('/commits/' + H + '/statuses');
+  const first = Array.from({ length: 100 }, (_, i) => status(1000 - i, '当班', at(5)));
+  f.pages.set(route, { body: first, next: null });
+  f.pages.set(route + '&page=2', { body: [status(11, halt, at(3))], next: null });
+  const alias = 'https://api.github.com/repositories/1334673495/statuses/' + H + '?per_page=100&page=';
+  const { code, out } = await runMain(f, (r, args) => r === route ? { status: 0, stderr: '', stdout: ['HTTP/2.0 200 OK',
+    'Link: <' + alias + '2>; rel="next", <' + alias + '2>; rel="last"'].join('\r\n') + '\r\n\r\n' + JSON.stringify(first) } : undefined);
+  assert.equal(code, 0, JSON.stringify(out).slice(0, 400));
+  assert.equal(out.status, 'ok');
+  assert.deepEqual(out.unverified.filter(e => e.reason === 'read-unverified'), []);
+  assert.deepEqual(out.unverified.filter(e => e.reason === 'halt').map(e => e.status_id), [11]);
+});
+
 test('gh 只把经典保护端点明确返回的 404 视为未启用保护', async () => {
   let status = 404, message = 'Branch not protected';
   const reader = ghReader({ spawn(exe, args) {
