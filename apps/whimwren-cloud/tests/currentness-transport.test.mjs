@@ -50,15 +50,43 @@ test("M-LIVE-01: resume and log transport preserve omitted constraints and separ
       const args = tool === "whimwren_session_resume" ? { context_key: "global", response_view: "work_log" }
         : { context_key: "global", session_token: "session-test" };
       for (const token of [bindingToken, "account-or-legacy-oauth-token"]) {
+        // Client advisories batch 1: resume also returns client_advisories
+        // and mcp_tools, and syncs advisories after the resume RPC (no
+        // client_report here, so the sync alone, no context read).
+        const checkResult = (result) => {
+          if (tool !== "whimwren_session_resume") { assert.deepEqual(result, expected); return; }
+          const { client_advisories, mcp_tools, ...rest } = result;
+          assert.deepEqual(client_advisories, []);
+          assert.match(mcp_tools.manifest_hash, /^[0-9a-f]{64}$/);
+          assert.equal(mcp_tools.manifest_spec, 1);
+          assert.ok(Number.isInteger(mcp_tools.tool_count) && mcp_tools.tool_count > 0);
+          assert.deepEqual(rest, expected);
+        };
+        const checkCalls = (made) => {
+          const toolRpc = tool === "whimwren_read_log" ? "whimwren_mcp_read_log" : "whimwren_mcp_restore";
+          if (token === bindingToken) {
+            assert.deepEqual(made.map((call) => call.rpc), tool === "whimwren_session_resume"
+              ? [toolRpc, "whimwren_client_advisories_sync_v1"] : [toolRpc]);
+          } else {
+            assert.deepEqual(made.map((call) => call.rpc), made.map(() => "whimwren_oauth_call"));
+            assert.deepEqual(made.map((call) => call.body.p_tool), tool === "whimwren_session_resume"
+              ? [tool, "whimwren_client_advisories"] : [tool]);
+          }
+          assert.deepEqual(made[0].body.p_input, args);
+          if (made.length > 1) {
+            assert.equal(made[1].body.p_input.action, "sync");
+            assert.equal(made[1].body.p_input.report_present, false);
+          }
+        };
+        let before = calls.length;
         const mcp = await worker.fetch(mcpRequest(token, args, tool), env, ctx);
-        assert.equal(mcp.status, 200); assert.deepEqual((await mcp.json()).result.structuredContent, expected);
+        assert.equal(mcp.status, 200); checkResult((await mcp.json()).result.structuredContent);
+        checkCalls(calls.slice(before));
+        before = calls.length;
         const rest = await worker.fetch(new Request(`https://whimwren.test${pathname}`, { method: "POST",
           headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(args) }), env, ctx);
-        assert.equal(rest.status, 200); assert.deepEqual(await rest.json(), expected);
-        for (const call of calls.slice(-2)) {
-          assert.equal(call.rpc, token === bindingToken ? (tool === "whimwren_read_log" ? "whimwren_mcp_read_log" : "whimwren_mcp_restore") : "whimwren_oauth_call");
-          assert.deepEqual(call.body.p_input, args);
-        }
+        assert.equal(rest.status, 200); checkResult(await rest.json());
+        checkCalls(calls.slice(before));
       }
     }
   } finally { globalThis.fetch = previousFetch; }

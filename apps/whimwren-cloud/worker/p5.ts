@@ -2,7 +2,7 @@ import { P5_SESSION_PATTERN } from "./credential-prefix";
 
 export interface P5FeatureEnv {
   P5_TENANT_WRITES?: string;
-  /** Worker-only secret: a JWT whose database role is clued_p5_gateway. */
+  /** Worker-only secret: a JWT for the P5 gateway database role. */
   WHIMWREN_P5_GATEWAY_TOKEN?: string;
 }
 

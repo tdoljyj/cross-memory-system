@@ -209,7 +209,7 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "memory-publication-gate.yml": {
-        "control_sha256": "c7009b65c05e9330fddc754c3e902169a0ceb79de902778a869af9918925cc7c",
+        "control_sha256": "b78a7553b788ddab146a0c1b552d46afd86f02d6217dff8af788e7915334215c",
         "jobs": {
             "untrusted-hosted": "857932fb1712267e116dbe02552fa7242aa1aeedbfee8a758e2ea385cd9a7942"
         }

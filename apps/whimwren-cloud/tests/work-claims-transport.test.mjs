@@ -578,29 +578,45 @@ test('resume folds in contract_version and the live claims; a failed claims read
     work_claim_profile: claims.work_claim_profile,
   };
   const handler = ({ rpc, body }) => Response.json(
-    rpc === 'whimwren_work_claims_active_v1' || body.p_tool === 'whimwren_work_claims_active' ? claims : resume);
+    rpc === 'whimwren_work_claims_active_v1' || body.p_tool === 'whimwren_work_claims_active' ? claims
+      : rpc === 'whimwren_client_advisories_sync_v1' || body.p_tool === 'whimwren_client_advisories'
+        ? { status: 'ok', advisories: [] } : resume);
+  // Client advisories batch 1 folds client_advisories + mcp_tools into every
+  // resume; the rest of the result stays exactly as before.
+  const checkResume = (result) => {
+    const { client_advisories, mcp_tools, ...rest } = result;
+    assert.deepEqual(client_advisories, []);
+    assert.match(mcp_tools.manifest_hash, /^[0-9a-f]{64}$/);
+    assert.equal(mcp_tools.manifest_spec, 1);
+    assert.ok(Number.isInteger(mcp_tools.tool_count) && mcp_tools.tool_count > 0);
+    assert.deepEqual(rest, expected);
+  };
 
-  // MCP and REST, Binding and OAuth: the same two RPCs, the same folded result.
+  // MCP and REST, Binding and OAuth: the same three RPCs (resume, claims,
+  // advisory sync with no report), the same folded result.
   for (const token of [bindingToken, oauthToken]) {
     const { calls, restore } = mockFetch(handler);
     try {
       const viaMcp = await worker.fetch(mcp(token, 'whimwren_session_resume', { context_key: 'global' }), enabled, ctx);
       assert.equal(viaMcp.status, 200, await viaMcp.clone().text());
-      assert.deepEqual((await viaMcp.json()).result.structuredContent, expected);
+      checkResume((await viaMcp.json()).result.structuredContent);
       const viaRest = await worker.fetch(new Request('https://whimwren.test/v1/continuity/resume', { method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ context_key: 'global' }) }), enabled, ctx);
       assert.equal(viaRest.status, 200);
-      assert.deepEqual(await viaRest.json(), expected);
-      assert.equal(calls.length, 4);
+      checkResume(await viaRest.json());
+      assert.equal(calls.length, 6);
       if (token === bindingToken) {
-        assert.deepEqual(calls.map((c) => c.rpc), ['whimwren_mcp_restore', 'whimwren_work_claims_active_v1', 'whimwren_mcp_restore', 'whimwren_work_claims_active_v1']);
+        assert.deepEqual(calls.map((c) => c.rpc), ['whimwren_mcp_restore', 'whimwren_work_claims_active_v1', 'whimwren_client_advisories_sync_v1', 'whimwren_mcp_restore', 'whimwren_work_claims_active_v1', 'whimwren_client_advisories_sync_v1']);
         assert.deepEqual(calls[1].body.p_input, { scope: 'global' });
         assert.equal(calls[1].body.p_token_hash, calls[0].body.p_token_hash);
+        assert.equal(calls[2].body.p_token_hash, calls[0].body.p_token_hash);
       } else {
-        assert.deepEqual(calls.map((c) => c.tool), ['whimwren_session_resume', 'whimwren_work_claims_active', 'whimwren_session_resume', 'whimwren_work_claims_active']);
+        assert.deepEqual(calls.map((c) => c.tool), ['whimwren_session_resume', 'whimwren_work_claims_active', 'whimwren_client_advisories', 'whimwren_session_resume', 'whimwren_work_claims_active', 'whimwren_client_advisories']);
         assert.deepEqual(calls[1].body.p_input, { scope: 'global' });
       }
+      assert.equal(calls[2].body.p_input.action, 'sync');
+      assert.equal(calls[2].body.p_input.report_present, false);
     } finally { restore(); }
   }
 
@@ -636,7 +652,8 @@ test('resume folds in contract_version and the live claims; a failed claims read
     } finally { restore(); }
   }
 
-  // Flag off: contract identity remains present and only the restore RPC runs.
+  // Flag off: contract identity remains present; the restore RPC and the
+  // advisory sync run, but no claims read.
   {
     const { calls, restore } = mockFetch(handler);
     try {
@@ -647,7 +664,7 @@ test('resume folds in contract_version and the live claims; a failed claims read
       assert.equal('active_work_claims' in result, false);
       assert.deepEqual(result.whimwren_components, WHIMWREN_COMPONENTS, 'component versions do not depend on the work-claims flag');
       assert.equal('clued_components' in result, false, 'only the current field name is served');
-      assert.equal(calls.length, 1);
+      assert.deepEqual(calls.map((c) => c.rpc), ['whimwren_mcp_restore', 'whimwren_client_advisories_sync_v1']);
     } finally { restore(); }
   }
 

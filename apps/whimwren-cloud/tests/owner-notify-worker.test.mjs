@@ -152,6 +152,10 @@ function database(t, respond) {
     const name = url.pathname.replace("/rest/v1/rpc/", "");
     const call = { name, url: String(input), init, body: JSON.parse(init.body) };
     calls.push(call);
+    // Client advisories ride the same tick; no advisory is due in these tests.
+    if (name === "whimwren_client_advisory_notify_due_v1") {
+      return Response.json({ status: "ok", vapid: null, requests: [] });
+    }
     return respond(name, call);
   });
   t.mock.method(console, "warn", (...args) => warnings.push(args));
@@ -219,7 +223,7 @@ test("POST /api/owner-notify/wake 把五件事推到 Owner 的每台设备，回
 
   assert.deepEqual(scheduledTasks, [], "唤醒只推通知，不跑 */10 的登记任务");
   assert.deepEqual(db.calls.map((call) => call.name),
-    ["whimwren_owner_notify_due_v1", "whimwren_owner_notify_report_v1"]);
+    ["whimwren_owner_notify_due_v1", "whimwren_owner_notify_report_v1", "whimwren_client_advisory_notify_due_v1"]);
   const due = db.calls[0];
   assert.equal(due.url, `${DB}/rest/v1/rpc/whimwren_owner_notify_due_v1`);
   assert.equal(new Headers(due.init.headers).get("authorization"), `Bearer ${TOKEN}`);
@@ -264,7 +268,8 @@ test("POST /api/owner-notify/wake 把五件事推到 Owner 的每台设备，回
   // 已送达的请求不再出现在待通知里，再唤醒一次也不发也不报。
   await wake();
   assert.deepEqual(db.calls.map((call) => call.name),
-    ["whimwren_owner_notify_due_v1", "whimwren_owner_notify_report_v1", "whimwren_owner_notify_due_v1"]);
+    ["whimwren_owner_notify_due_v1", "whimwren_owner_notify_report_v1", "whimwren_client_advisory_notify_due_v1",
+      "whimwren_owner_notify_due_v1", "whimwren_client_advisory_notify_due_v1"]);
   assert.equal(pushed.received.length, 2);
 });
 
@@ -274,7 +279,8 @@ test("*/10 那一拍既跑登记任务，也调一次通知接口兜底", async 
     throw new Error(`unexpected RPC ${name}`);
   });
   await tick(t);
-  assert.deepEqual(db.calls.map((call) => call.name), ["whimwren_owner_notify_due_v1"],
+  assert.deepEqual(db.calls.map((call) => call.name),
+    ["whimwren_owner_notify_due_v1", "whimwren_client_advisory_notify_due_v1"],
     "*/10 那一拍自己取一次待通知，库里的唤醒漏了也有人推");
   assert.equal(scheduledTasks.length, 1);
   assert.equal(scheduledTasks[0].env, env);
@@ -311,7 +317,8 @@ test("线上不设 SUPABASE_URL：这一拍照样用内置的生产地址取待�
     passThroughOnException() {},
   });
   await Promise.all(pending);
-  assert.deepEqual(calls.map((call) => call.name), ["whimwren_owner_notify_due_v1"]);
+  assert.deepEqual(calls.map((call) => call.name),
+    ["whimwren_owner_notify_due_v1", "whimwren_client_advisory_notify_due_v1"]);
   assert.match(calls[0].headers.get("apikey") ?? "", /^sb_publishable_/);
   assert.ok(!warnings.some(([line]) => String(line).includes("owner_notify_unconfigured")));
 });
