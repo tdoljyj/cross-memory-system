@@ -122,6 +122,28 @@ test('fleet node contract: the package clients against the migrations', async t 
     assert.deepEqual(await writer.lifecycleReport({ prs: [] }), { onDuty: true, deployed: true, tracked: [] });
   });
 
+  // The package still names these three old RPCs: scripts/ci/clued-control-workflow-sources.json is pinned byte-for-byte
+  // by config/whimwren-rename-map.json (keep-ci-pinned-histories) and still spells them, so the coverage gate requires
+  // this file to call them. The old-name shims stand (20261217000000, 20261218000000): the same writes the merge train
+  // writer sends above, sent to the old names with the node's own token and the writer's own body shape
+  // ({p_token_hash, p_input}), answer 200 and exactly what the new names answer.
+  await t.test('merge train writer old-name shims (clued_work_* still answer)', async () => {
+    const env = { CLUED_SUPABASE_URL: f.url, CLUED_SUPABASE_PUBLISHABLE_KEY: f.key, CLUED_CONTEXT_READ_TOKEN: f.node.token };
+    const prRef = `${f.repository}#1`;
+    const calls = [
+      ['clued_work_merge_slot_touch_v1', 'whimwren_work_merge_slot_touch_v1', { scope: f.scope, pr_ref: prRef, head_sha: hex('c', 40), ci_state: 'failed' }],
+      ['clued_work_claim_adopt_v1', 'whimwren_work_claim_adopt_v1', { scope: f.scope, pr_ref: prRef, merge_sha: hex('c', 40) }],
+      ['clued_work_merge_slot_return_v1', 'whimwren_work_merge_slot_return_v1', { scope: f.scope, pr_ref: prRef }],
+    ];
+    for (const [oldName, newName, input] of calls) {
+      const current = await cluedRpc(f.seams.fetch, env, null, newName, input);
+      assert.equal(current.status, 200, `${newName}: ${JSON.stringify(current.body)}`);
+      const shim = await cluedRpc(f.seams.fetch, env, null, oldName, input);
+      assert.equal(shim.status, 200, `${oldName}: ${JSON.stringify(shim.body)}`);
+      assert.deepEqual(shim.body, current.body);
+    }
+  });
+
   await t.test('merge slot holders (merge-slot-native holders)', async () => {
     const native = createMergeSlotNative({ config, fetchImpl: f.seams.fetch, nativeToken: f.node.token });
     assert.deepEqual(await native.holders(), { onDuty: true, holders: [] });

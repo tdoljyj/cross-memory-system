@@ -83,7 +83,7 @@ test('on: the marked wrapper enters the original live Native role gate, which ca
         claim: { claim_id: CLAIM, task_id: TASK, context_key: scope, fence: 1, execution_epoch: 1, lease_version: 1,
           expires_at: '2099-01-01T00:00:00Z', status: 'ACTIVE', execution_handover_pending: false } }), { status: 200 });
     }
-    if (String(url).includes('/rest/v1/rpc/clued_work_merge_slot_holders_v1')) return new Response(JSON.stringify({ status: 'ok',
+    if (String(url).includes('/rest/v1/rpc/whimwren_work_merge_slot_holders_v1')) return new Response(JSON.stringify({ status: 'ok',
       holders: [], reason: 'admission_binding_required' }), { status: 200 });
     throw Error('unexpected route');
   });
@@ -92,7 +92,7 @@ test('on: the marked wrapper enters the original live Native role gate, which ca
   assert.notEqual(result.state, 'DELEGATED'); assert.ok(result.errors.some(v => v.includes('admission_binding_required')));
   assert.equal(calls.filter(v => v.url.startsWith('https://api.github.com')).length, 1);
   assert.equal(calls.filter(v => v.url.includes('/rest/v1/rpc/')).length, 2);
-  assert.deepEqual(calls.find(v => v.url.includes('/clued_work_merge_slot_holders_v1')).input, { scope, repository: REPO },
+  assert.deepEqual(calls.find(v => v.url.includes('/whimwren_work_merge_slot_holders_v1')).input, { scope, repository: REPO },
     'Native supplies the real project scope despite forged global PR prose');
   assert.deepEqual(result.actions, [], 'the actual Native role refusal still prevents every mutation');
   assert.ok(calls.every(v => v.method === 'GET' || v.url.includes('/rest/v1/rpc/')));

@@ -1,15 +1,17 @@
 // Merge train (DESIGN §41.4 "谁调用、用哪个令牌", step 3 of §41.1): the Native write port with the CI identity. The
 // resident node's Source v2 entries (stages 1, 8 and 10, run as clued-control) call it with the node's own ci-admission
 // Binding token (`clued_bnd_…`, entry-runtime.mjs#controllerPrincipal); Source B (merge-slot-native.mjs) re-exports it.
-// Existing server functions only, all pinned to the ci-admission role (migration 20261031060000, step 2a):
-//   touch      clued_work_merge_slot_touch_v1   {scope, pr_ref, head_sha, ci_state, hard_cap_minutes?, reason?}
-//   adopt      clued_work_claim_adopt_v1        {scope, pr_ref, merge_sha}
-//   return     clued_work_merge_slot_return_v1  {scope, pr_ref}  (gives back the slot only; it ends no PR binding)
-//   lifecycle  clued_work_pr_lifecycle_report_v1 {scope, repository, prs: [{pr_number, state: merged|closed, merge_sha?}]}
+// Existing server functions only, all pinned to the ci-admission role (migration 20261031060000, step 2a).
+// The names below are the whimwren_* ones: migration 20261217000000 renamed every public clued_* function (the old
+// names remain only as shims), so the REST path carries the new prefix:
+//   touch      whimwren_work_merge_slot_touch_v1   {scope, pr_ref, head_sha, ci_state, hard_cap_minutes?, reason?}
+//   adopt      whimwren_work_claim_adopt_v1        {scope, pr_ref, merge_sha}
+//   return     whimwren_work_merge_slot_return_v1  {scope, pr_ref}  (gives back the slot only; it ends no PR binding)
+//   lifecycle  whimwren_work_pr_lifecycle_report_v1 {scope, repository, prs: [{pr_number, state: merged|closed, merge_sha?}]}
 //              (migration 20261119140000): GitHub's facts about PRs that ended; answers the bindings still open (tracked)
-//   keepalive  clued_work_verify_v1             {action: merge_queue_keepalive, scope, repository, pr_refs}
-//   watermark  clued_work_verify_v1             {action: train_sweep_watermark, scope, repository, completed_at, updated_cursor, main_sha}
-//   nodes      clued_work_verify_v1             {action: ci_nodes_status, scope} (a read: §41.6 Source check)
+//   keepalive  whimwren_work_verify_v1             {action: merge_queue_keepalive, scope, repository, pr_refs}
+//   watermark  whimwren_work_verify_v1             {action: train_sweep_watermark, scope, repository, completed_at, updated_cursor, main_sha}
+//   nodes      whimwren_work_verify_v1             {action: ci_nodes_status, scope} (a read: §41.6 Source check)
 // The last two are step 2b's (migration 20261031090000). A server before 2b refuses an unknown action exactly like a bad
 // input (22023 work_claim_ci_command_invalid), so only this is "not deployed": ci_nodes_status itself answering 22023 (its
 // input is fixed) or the function unknown (404 PGRST202); onDuty is then null (the role was not read). A 22023 on the
@@ -19,11 +21,11 @@
 // Only one answer means "not on duty": Native's admission_binding_required (no ci-admission role on this Binding).
 import { createHash } from 'node:crypto';
 
-export const TOUCH_RPC = 'clued_work_merge_slot_touch_v1';
-export const ADOPT_RPC = 'clued_work_claim_adopt_v1';
-export const RETURN_RPC = 'clued_work_merge_slot_return_v1';
-export const VERIFY_RPC = 'clued_work_verify_v1';
-export const LIFECYCLE_RPC = 'clued_work_pr_lifecycle_report_v1';
+export const TOUCH_RPC = 'whimwren_work_merge_slot_touch_v1';
+export const ADOPT_RPC = 'whimwren_work_claim_adopt_v1';
+export const RETURN_RPC = 'whimwren_work_merge_slot_return_v1';
+export const VERIFY_RPC = 'whimwren_work_verify_v1';
+export const LIFECYCLE_RPC = 'whimwren_work_pr_lifecycle_report_v1';
 export const KEEPALIVE_ACTION = 'merge_queue_keepalive';
 export const WATERMARK_ACTION = 'train_sweep_watermark';
 export const NODES_STATUS_ACTION = 'ci_nodes_status';
