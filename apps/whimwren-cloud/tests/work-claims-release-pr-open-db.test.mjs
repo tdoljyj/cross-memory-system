@@ -280,6 +280,26 @@ test('manual release protects open pull requests served by the claim; every clai
       assert.deepEqual(result.open_prs, [{ pr_ref: ref(211), status: 'active', covered: true, served: true }]);
     });
 
+    await t.test('8. 9a248591 b: completed citing a PR this claim never authorized is refused; abandoned and authorized releases pass', async () => {
+      const r = await claim(await task());
+      const releaseEvidence = (outcome, evidence_ref) => call('holder', 'whimwren_work_release_v1', { scope: 'global',
+        claim_id: r.claim.claim_id, fence: r.claim.fence, lease_key: r.lease_key, outcome, evidence_ref });
+      const before = await row(r);
+      const result = await releaseEvidence('completed', ref(212));
+      assert.deepEqual([result.status, result.error_code, result.evidence_pr_number],
+        ['rejected', 'work_claim_release_pr_unauthorized', 212]);
+      assert.deepEqual(await row(r), before, 'a refused release changes nothing of the claim');
+      assert.equal(await releaseReceipts(r), 0);
+      // Authorizing the head (with the PR number) is the way out; the open-PR guard then holds it until merge.
+      committed(await authorize(r, sha(), 212));
+      await refused(r, 'completed', [[ref(212), 'unknown']]);
+      await forceEnd(r);
+      const dropped = await claim(await task());
+      const abandoned = await call('holder', 'whimwren_work_release_v1', { scope: 'global', claim_id: dropped.claim.claim_id,
+        fence: dropped.claim.fence, lease_key: dropped.lease_key, outcome: 'abandoned', evidence_ref: ref(213) });
+      assert.equal(abandoned.claim.status, 'RELEASED', 'dropping work stays possible without authorization');
+    });
+
     await t.test('release first, then close the Task', t => releaseBeforeClose(t, { user, admin, ref, sha, uuid, call, committed, task, claim, row, authorize, seen, release, binding, lifecycle }));
   } finally {
     for (const c of clients.reverse()) await c.end().catch(() => {});
