@@ -90,11 +90,13 @@ class PluginLayoutTest(unittest.TestCase):
 
     def test_no_old_names_on_install_side(self) -> None:
         # Mechanical copies follow their sources (not renamed in this batch): skills/** and the
-        # two script copies under hooks/. B8 tightens this once the sources are renamed.
+        # script copies under hooks/. B8 tightens this once the sources are renamed.
         old = re.compile(r"clued|kooyumi|kooyomi|beamingface", re.I)
         # README keeps the old install command once (migration note: clued@clued-private is uninstalled once).
         allowed = ("clued@clued-private",)
-        copies = {PLUGIN / "hooks" / "whimwren_capture_guard.py", PLUGIN / "hooks" / "run_python.sh"}
+        copies = {PLUGIN / "hooks" / name for name in (
+            "whimwren_capture_guard.py", "run_python.sh",
+            "whimwren_work_claim_guard.py", "whimwren_work_write_set.py")}
         files = [MARKETPLACE] + [p for p in PLUGIN.rglob("*") if p.is_file()
                                  and (PLUGIN / "skills") not in p.parents and p not in copies]
         for path in files:
@@ -108,6 +110,125 @@ class PluginLayoutTest(unittest.TestCase):
             run = subprocess.run([shutil.which("claude"), "plugin", "validate", str(target)],
                                  capture_output=True, text=True, timeout=120)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
+GUARD = "whimwren_work_claim_guard.py"
+WHIMWREN_REMOTE = "https://github.com/tdoljyj/cross-memory-system.git"
+
+
+class PluginWorkClaimGuardTest(unittest.TestCase):
+    """The plugin's work-claim guard, run through the commands hooks.json registers."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.project = Path(self.tmp.name) / "project"
+        self.project.mkdir()
+        self.git("init", "-q")
+        self.session = 0
+
+    def git(self, *args: str) -> None:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        subprocess.run(["git", "-C", str(self.project), *args], check=True, capture_output=True, env=env)
+
+    def commands(self, event: str, tool: str) -> list[str]:
+        return [hook["command"] for group in load(PLUGIN / "hooks" / "hooks.json")["hooks"][event]
+                for hook in group["hooks"] if GUARD in hook.get("command", "")
+                and (event == "SessionStart" or re.fullmatch(group["matcher"], tool))]
+
+    def fire(self, event: str, tool: str = "", tool_input: dict | None = None, response: dict | None = None,
+             **extra: str) -> subprocess.CompletedProcess:
+        self.session += 1  # Publish and spend are reported once per session.
+        payload = {"session_id": f"s{self.session}", "hook_event_name": event, "cwd": str(self.project)}
+        if tool:
+            payload.update(tool_name=tool, tool_input=tool_input or {})
+        if response is not None:
+            payload["tool_response"] = response
+        env = {**os.environ, "TMPDIR": self.tmp.name, "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
+               "CLAUDE_PROJECT_DIR": str(self.project), "PYTHONDONTWRITEBYTECODE": "1"}
+        for name in ("WHIMWREN_CONTEXT_READ_TOKEN", "CLUED_CONTEXT_READ_TOKEN"):
+            env.pop(name, None)
+        env.update(extra)
+        [command] = self.commands(event, tool)
+        return subprocess.run(["sh", "-c", command], input=json.dumps(payload), text=True,
+                              capture_output=True, env=env)
+
+    def acts(self) -> list[subprocess.CompletedProcess]:
+        return [self.fire("PreToolUse", "Bash", {"command": "git push"}),
+                self.fire("PreToolUse", "Bash", {"command": "npm install"}),
+                self.fire("PreToolUse", "Edit", {"file_path": str(self.project / "a.py")})]
+
+    def claimed(self) -> subprocess.CompletedProcess:
+        claim = {"claim_id": "11111111-1111-4111-8111-111111111111", "task_id": "22222222-2222-4222-8222-222222222222",
+                 "fence": 1, "lease_version": 1, "status": "ACTIVE", "write_set": ["a.py"],
+                 "expires_at": "2099-01-01T00:00:00+00:00"}
+        return self.fire("PostToolUse", "mcp__Whimwren__whimwren_work_claim",
+                         response={"status": "committed", "receipt_id": "r1", "claim": claim})
+
+    def assert_silent(self) -> None:
+        for run in [*self.acts(), self.fire("SessionStart"), self.claimed()]:
+            self.assertEqual((run.returncode, run.stdout, run.stderr), (0, "", ""))
+        self.assertFalse((self.project / ".whimwren").exists())
+
+    def assert_guards(self) -> None:
+        self.assertEqual([run.returncode for run in self.acts()], [2, 2, 2])
+        self.assertIn("whimwren_work_claim", self.fire("SessionStart").stdout)
+
+    def install_own_copy(self, text: str, registered: bool = True) -> None:
+        hooks = self.project / "scripts" / "hooks"
+        hooks.mkdir(parents=True, exist_ok=True)
+        (hooks / GUARD).write_text(text, encoding="utf-8")
+        (self.project / ".claude").mkdir(exist_ok=True)
+        settings = load(ROOT / ".claude" / "settings.json") if registered else {"hooks": {}}
+        (self.project / ".claude" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+
+    def test_does_nothing_in_a_project_that_does_not_use_claims(self) -> None:
+        self.assert_silent()
+        for remote in ("https://github.com/someone/else.git", "https://github.com/someone/cross-memory-system.git",
+                       "https://github.com/tdoljyj/cross-memory-system-notes"):
+            with self.subTest(remote=remote):
+                self.git("config", "remote.origin.url", remote)
+                self.assert_silent()
+
+    def test_does_nothing_outside_git(self) -> None:
+        shutil.rmtree(self.project / ".git")
+        self.assert_silent()
+
+    def test_guards_the_whimwren_repository_however_its_remote_is_written(self) -> None:
+        for name, remote in (("origin", WHIMWREN_REMOTE), ("upstream", "git@github.com:Tdoljyj/Cross-Memory-System"),
+                             ("origin", "ssh://git@github.com/tdoljyj/cross-memory-system.git/")):
+            with self.subTest(remote=remote):
+                self.git("config", f"remote.{name}.url", remote)
+                self.assert_guards()
+                self.git("config", "--unset", f"remote.{name}.url")
+
+    def test_no_environment_variable_switches_it_off(self) -> None:
+        self.git("config", "remote.origin.url", WHIMWREN_REMOTE)
+        for prefix in ("WHIMWREN_", "CLUED_"):
+            for name, value in (("WORK_CLAIM_GUARD", "off"), ("WORK_CLAIM", "11111111-1111-4111-8111-111111111111")):
+                with self.subTest(name=prefix + name):
+                    run = self.fire("PreToolUse", "Bash", {"command": "git push"}, **{prefix + name: value})
+                    self.assertEqual(run.returncode, 2, run.stderr)
+
+    def test_steps_aside_only_for_a_registered_copy_that_is_not_older(self) -> None:
+        self.git("config", "remote.origin.url", WHIMWREN_REMOTE)
+        same = (PLUGIN / "hooks" / GUARD).read_text(encoding="utf-8")
+        version = re.search(r'^__version__ = "([^"]+)"', same, re.MULTILINE).group(0)
+        for label, text, registered in (("empty", "", True), ("older", same.replace(version, '__version__ = "1.0.0"'), True),
+                                        ("same version, other content", same + "\n# changed\n", True),
+                                        ("not registered", same, False)):
+            with self.subTest(label):
+                self.install_own_copy(text, registered)
+                self.assert_guards()
+        for label, text in (("same", same), ("newer", same.replace(version, '__version__ = "99.0.0"'))):
+            with self.subTest(label):
+                self.install_own_copy(text)
+                self.assert_silent()
+
+    def test_stays_quiet_in_this_repository(self) -> None:
+        self.git("config", "remote.origin.url", WHIMWREN_REMOTE)
+        self.install_own_copy((ROOT / "scripts" / "hooks" / GUARD).read_text(encoding="utf-8"))
+        self.assert_silent()
 
 
 class PluginStopHookTest(unittest.TestCase):

@@ -1134,7 +1134,8 @@ class PluginWiringTest(unittest.TestCase):
     def test_the_local_script_runs_on_prompts_and_file_writes(self) -> None:
         for event, matcher in (("UserPromptSubmit", None), ("PreToolUse", "Write|Edit|MultiEdit|NotebookEdit")):
             with self.subTest(event=event):
-                ((found, handler),) = [(m, h) for m, h in handlers(event) if h["type"] == "command"]
+                ((found, handler),) = [(m, h) for m, h in handlers(event) if h["type"] == "command"
+                                       and "whimwren_work_claim_guard.py" not in h["command"]]
                 self.assertEqual(found, matcher)
                 self.assertIn("hooks/whimwren_rules.py", handler["command"])
                 # This repository's own settings do not register these events: no "already runs here" prefix.
@@ -1153,7 +1154,9 @@ class PluginCommandTest(unittest.TestCase):
         self.data = self.base / "data with space"
 
     def run_command(self, event: str, payload: dict, matcher: str | None = None, **extra) -> subprocess.CompletedProcess:
-        (handler,) = [h for m, h in handlers(event) if h["type"] == "command" and (matcher is None or m == matcher)]
+        # The work-claim guard has its own tests (test_claude_code_plugin.PluginWorkClaimGuardTest).
+        (handler,) = [h for m, h in handlers(event) if h["type"] == "command" and (matcher is None or m == matcher)
+                      and "whimwren_work_claim_guard.py" not in h["command"]]
         env = {key: value for key, value in os.environ.items()
                if not key.startswith(("WHIMWREN_", "CLUED_", "CLAUDE_"))}
         env.update(CLAUDE_PLUGIN_ROOT=self.plugin.as_posix(), CLAUDE_PLUGIN_DATA=self.data.as_posix(),
