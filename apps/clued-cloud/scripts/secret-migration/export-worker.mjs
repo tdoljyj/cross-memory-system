@@ -21,4 +21,14 @@ export default {
     }
     return Response.json({ boxes }, { headers: { 'cache-control': 'no-store' } });
   },
+  // The old Worker consumes a queue (clued-storage-jobs) and carries a cron trigger, and a version without these
+  // two handlers may be refused at upload time (unconfirmed: no source or official-doc evidence, one community post).
+  // This version is never deployed, so the platform never delivers queue messages or cron invocations to it. The
+  // handlers exist only to answer a possible "a consumer or a cron must have a handler" check. Note that
+  // clued-storage-jobs is configured with max_retries 0, so retryAll here would not preserve messages; that is
+  // acceptable only because nothing is ever delivered. Do not read these handlers as message-safe.
+  queue(batch) {
+    batch.retryAll();
+  },
+  scheduled() {},
 };
