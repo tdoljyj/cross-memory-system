@@ -18,6 +18,8 @@ import { headScansOf, ofJobIds } from '../published-on-github-v2.mjs';
 export const TRAIN_MODES = Object.freeze(['off', 'shadow', 'on']);
 // resident ADR 0018 §8 item 3 (train-landing.mjs#TRAIN_ONLY_CHECK, inlined: this module stays free of the landing module).
 export const TRAIN_ONLY_CHECK = 'kooyumi-train-landed';
+// Whimwren rename B7-3 (task 6e111142): the seal is pinned under the old or the new name; both count. Inlined on purpose (same bytes as train-landing.mjs).
+export const TRAIN_ONLY_CHECKS = Object.freeze(['kooyumi-train-landed', 'whimwren-train-landed']);
 export const TRAIN_MODE_DEFAULT = 'off';
 export const REQUIRED_CHECK_NAMES = Object.freeze(['kooyumi-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'kooyumi-admission-verified', 'kooyumi-merge-slot']);
 // R3 lean (FABLE-keep-train-replan-20261122 §1.1; resident DESIGN §82 item 1): the three scans may be required from GitHub Actions
@@ -102,7 +104,7 @@ export function requiredCheckFailure(rules, inventory, headSha, appId, { include
     // Two kinds cannot be qualified from a check-run inventory: a check pinned to no App (any App's run or a commit status would
     // do), and one pinned to this App that it does not publish. Park on those instead of assuming green.
     // resident ADR 0018 §8 item 3: kooyumi-train-landed (pinned to this App) is known and never published: absent is not a failure.
-    if (required.integration_id === appId && required.context === TRAIN_ONLY_CHECK) continue;
+    if (required.integration_id === appId && TRAIN_ONLY_CHECKS.includes(required.context)) continue;
     if (!(required.integration_id > 0) || (required.integration_id === appId && !REQUIRED_CHECK_NAMES.includes(required.context))) uncertain = true;
     const matches = inventory.checks.filter(c => c.name === required.context
       && (!(required.integration_id > 0) || c.app.id === required.integration_id));
@@ -130,7 +132,7 @@ export const sixPinned = (checks, appId) => Array.isArray(checks) && REQUIRED_CH
 // (appId: the App the train acts as, passed in by its caller) next to the project checks, and none of the six of the node era; every
 // entry is pinned to an App. Nobody publishes the seal, so no PR can be merged on GitHub; only the executor App, which bypasses, lands S.
 export const finalMainPinned = (checks, appId) => Array.isArray(checks) && checks.length > 0
-  && checks.some(c => plain(c) && c.context === TRAIN_ONLY_CHECK && c.integration_id === appId)
+  && checks.some(c => plain(c) && TRAIN_ONLY_CHECKS.includes(c.context) && c.integration_id === appId)
   && checks.every(c => plain(c) && Number.isSafeInteger(c.integration_id) && c.integration_id > 0 && !REQUIRED_CHECK_NAMES.includes(c.context));
 
 // The rules GitHub applies to main, reduced to the facts stages 8 and 10 need. Anything that is not exactly understood is

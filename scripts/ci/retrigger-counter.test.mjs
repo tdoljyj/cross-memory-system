@@ -1469,3 +1469,12 @@ test('whimwren B4-1a: 规则集把列车钉在新名 whimwren-train-landed 上�
   assert.equal(result.train_landing, 'enabled');
   assert.equal(result.prs[0].proven, true);
 });
+
+test('whimwren B4-1a: 新名封条钉到另一个 App 时报错点名新旧两个名字，仍判 train-app-unverified', async () => {
+  const f = fixture();
+  f.mainRule.parameters.required_status_checks[0].context = 'whimwren-train-landed';
+  f.set(rulesRoute, [f.mainRule, { ...requiredRule(), parameters: { required_status_checks: [
+    { context: 'whimwren-train-landed', integration_id: 123 },
+  ] } }]);
+  await assert.rejects(collectWith(f), { message: /kooyumi-train-landed.*whimwren-train-landed/, reason: 'train-app-unverified' });
+});

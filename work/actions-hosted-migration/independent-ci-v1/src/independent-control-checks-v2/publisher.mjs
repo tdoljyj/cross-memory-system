@@ -76,7 +76,7 @@ import { admittedFactsMatchJobV2, fullAdmissionFailureV2 } from '../full-admissi
 import { TRAIN_MODES, TRAIN_MODE_DEFAULT, RULESET_UNREADABLE, RULESET_READ_FAILED, readMainRules, STRICT_OFF_WITHOUT_TRAIN, MERGE_METHODS_NOT_MERGE_ONLY, TRAIN_TEST_MERGE_NOT_READY,
   TRAIN_TEST_MERGE_TREE_DIFFERS, TRAIN_FRONT_JOB_WITHOUT_TRAIN, TRAIN_SINGLE_GREEN_NOT_PROVEN, TRAIN_TEST_COMMIT_GONE, TRAIN_MODE_UNREADABLE, trainFrontRefused, trainFrontRefusal,
   trainHeadDecision, strictFrontHeadDecision, rulesetFacts, rulesetDecision, testMergeDecision, mergedAsTested,
-  requiredCheckFailure, REQUIRED_CHECK_FAILED, REQUIRED_CHECKS_UNREADABLE, REQUIRED_CHECK_NAMES, TRAIN_ONLY_CHECK, projectedHolderForJob, appScansNotDone } from './train-rules.mjs';
+  requiredCheckFailure, REQUIRED_CHECK_FAILED, REQUIRED_CHECKS_UNREADABLE, REQUIRED_CHECK_NAMES, TRAIN_ONLY_CHECKS, projectedHolderForJob, appScansNotDone } from './train-rules.mjs';
 import { requiredOnHead } from './train-facts.mjs';
 import { GREEN_LEDGER_UNAVAILABLE } from './green-ledger.mjs';
 import { ROLE_ALREADY_ON_GITHUB, publishedNames, ofJobIds } from '../published-on-github-v2.mjs';
@@ -189,7 +189,7 @@ export async function evaluateFirstTrainQueue({ work, job, github, admission, sl
     check(facts.observationOnly !== true && sameClaimGeneration(facts.observedClaim, claim), 'ACTUAL_COMPLETE_NATIVE_ADMISSION_REQUIRED');
     const { rules, facts: ruleFacts } = await readMainRules(github, APP_ID);
     const inventory = await github.readChecks(job.headSha);
-    const queueOnly = new Set([...Object.values(CONTROL_CHECKS_V2).map(c => c.name), TRAIN_ONLY_CHECK]);
+    const queueOnly = new Set([...Object.values(CONTROL_CHECKS_V2).map(c => c.name), ...TRAIN_ONLY_CHECKS]);
     const preQueueCheck = c => c.integration_id !== APP_ID || !queueOnly.has(c.context);
     failures = requiredCheckFailure(rules, inventory, job.headSha, APP_ID, { include: preQueueCheck });
     const preQueueRules = rules.filter(r => r.type === 'required_status_checks').map(r => ({ ...r, parameters: {

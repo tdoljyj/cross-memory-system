@@ -14,6 +14,8 @@ const positive = value => Number.isSafeInteger(value) && value > 0;
 const sha = /^[a-f0-9]{40}$/;
 const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const stagedScanNames = ['gitleaks', 'trivy', 'contract-placement'];
+// Whimwren rename B7-3 (task 6e111142): the never-published train-landed seal under the old or the new name.
+const TRAIN_LANDED_CHECKS = Object.freeze(['kooyumi-train-landed', 'whimwren-train-landed']);
 const stagedScanExternalId = /^independent-ci:staged:v2:[a-f0-9]{64}:a[12]$/;
 const STAGED_SCAN_REQUEST_MS = 2_000;
 const ACTIONS_APP_ID = 15368; // GitHub Actions: the App every job of a workflow file's own runs belongs to
@@ -781,7 +783,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
         || typeof body.name !== 'string'
         || !body.external_id?.startsWith('independent-ci:')
         // resident ADR 0018 §8 item 3: the never-published required check that keeps PR-page merges out in push mode
-        || body.name === 'kooyumi-train-landed') fail('invalid_check_publication');
+        || TRAIN_LANDED_CHECKS.includes(body.name)) fail('invalid_check_publication');
       if (pending) return scoped('/check-runs', 'POST', body, { noRetry: true });
       // Dedupe by external_id: one complete inventory of the head decides whether
       // this App already holds the run. Two copies, or a copy with a different
