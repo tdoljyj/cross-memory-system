@@ -967,9 +967,9 @@ test('重装等桌面：心跳带 fleet-reinstall 告警，写明哪一步、UAC
   assert.notEqual(reinstallAlerts(await f.beat())[0].text, first[0].text, '文字随步骤变');
 });
 
-test('重装进入 INSTALLING、VERIFYING、COMPLETE、FAILED 或 fleetPull 消失：告警清掉', async t => {
+test('重装进入 INSTALLING、VERIFYING、COMPLETE、DOWNLOADING 或 fleetPull 消失：告警清掉；FAILED 不清，保持需人工（281ec901）', async t => {
   const f = await reinstallBeat(t);
-  for (const phase of ['INSTALLING', 'VERIFYING', 'COMPLETE', 'FAILED', 'DOWNLOADING']) {
+  for (const phase of ['INSTALLING', 'VERIFYING', 'COMPLETE', 'DOWNLOADING']) {
     f.set(fleetPullStatus('PENDING_UAC'));
     assert.equal(reinstallAlerts(await f.beat()).length, 1);
     f.set(fleetPullStatus(phase));
@@ -977,6 +977,10 @@ test('重装进入 INSTALLING、VERIFYING、COMPLETE、FAILED 或 fleetPull 消�
   }
   f.set(fleetPullStatus('PENDING_UAC'));
   assert.equal(reinstallAlerts(await f.beat()).length, 1);
+  f.set(fleetPullStatus('FAILED'));
+  const failed = reinstallAlerts(await f.beat());
+  assert.equal(failed.length, 1, 'FAILED 保持');
+  assert.ok(failed[0].text.includes('需人工'), failed[0].text);
   f.set(status());
   assert.equal(reinstallAlerts(await f.beat()).length, 0, 'fleetPull 消失');
 });

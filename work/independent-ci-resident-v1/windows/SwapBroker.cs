@@ -1134,7 +1134,48 @@ internal static class FleetPull {
         if (string.IsNullOrEmpty(version) || version.Length>80 || !Version.IsMatch(version)) return null;
         return "fleet-node-reinstall-"+Regex.Replace(version.ToLowerInvariant(),"[^a-z0-9-]","-")+"-hold-after-install";
     }
-    internal static bool OwnInstallHold(string root) {
+    // 281ec901: the upgrader's own pause of an operation that is the current ROLLBACK_FAILED is the node's own too: the reinstall
+    // deletes the whole resident with it. Same rule as src/install-hold.mjs (pause-kind.mjs 'upgrade' kind: reason
+    // "resident-upgrade <opId> <seq>" and requestSha256 = the digest of its canonical request bytes; src/upgrade-ops.mjs: the
+    // terminal of <opId> is ROLLBACK_FAILED and no other operation has a later SUCCEEDED / SUCCEEDED_STILL_PAUSED terminal). T8 pins it.
+    static readonly Regex UpgradeHoldReason = new Regex(@"\Aresident-upgrade ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}) [1-9][0-9]{0,2}\z");
+    static bool PlainDirectory(string dir) {
+        return (File.GetAttributes(dir)&(FileAttributes.Directory|FileAttributes.ReparsePoint))==FileAttributes.Directory;
+    }
+    static Dictionary<string,object> OpTerminal(string dir) {
+        try {
+            var terminal=ReadJson(Path.Combine(dir,"900-terminal.json"),65536,null);
+            return Renewal.Str(terminal,"kind")=="terminal" ? terminal : null;
+        } catch (Exception) { return null; }
+    }
+    static bool OpTime(Dictionary<string,object> terminal,out DateTimeOffset at) {
+        return DateTimeOffset.TryParse(Renewal.Str(terminal,"at"),System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out at);
+    }
+    internal static bool RollbackFailedHold(string root) {
+        try {
+            var source=Child(ReadJson(Path.Combine(root,"state","PAUSED.json"),65536,null),"source");
+            string reason=Renewal.Str(source,"reason");
+            var match=reason==null ? null : UpgradeHoldReason.Match(reason);
+            if (match==null || !match.Success) return false;
+            if (Renewal.Str(source,"requestSha256")!=Renewal.Digest("{\"contract\":\"clued.independent-ci.resident-pause/1\",\"reason\":\""+reason+"\"}\n")) return false;
+            string opId=match.Groups[1].Value, ops=Path.Combine(root,"upgrade","ops"), dir=Path.Combine(ops,opId);
+            if (!PlainDirectory(root) || !PlainDirectory(ops) || !PlainDirectory(dir)) return false;
+            var failed=OpTerminal(dir);
+            if (failed==null || Renewal.Str(failed,"outcome")!="ROLLBACK_FAILED") return false;
+            DateTimeOffset failedAt;
+            if (!OpTime(failed,out failedAt)) return true;   // no usable time: any doubt keeps the current fault
+            foreach (var other in Directory.GetDirectories(ops)) {
+                if (string.Equals(Path.GetFileName(other),opId,StringComparison.Ordinal)) continue;
+                var terminal=OpTerminal(other);
+                string outcome=Renewal.Str(terminal,"outcome");
+                DateTimeOffset when;
+                if (terminal!=null && (outcome=="SUCCEEDED" || outcome=="SUCCEEDED_STILL_PAUSED") && OpTime(terminal,out when) && when>failedAt) return false;
+            }
+            return true;
+        } catch (Exception) { return false; }
+    }
+    internal static bool OwnInstallHold(string root) { return InstallHoldAfterInstall(root) || RollbackFailedHold(root); }
+    static bool InstallHoldAfterInstall(string root) {
         try {
             var current=ReadJson(Path.Combine(root,"upgrade","current.json"),65536,null);
             string hash=Renewal.Str(current,"installReceiptSha256");

@@ -89,9 +89,9 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\upgrade.m
 | Grant 被拒、过期、取消，排空超时 | 没动；hold 与暂停由升级代理撤回 | 同一条命令（同一个包再请求归 Owner 审批） |
 | 暂存、Linux stage 拒绝（含通道变更在 Grant 之后才发现） | 没动；暂存移到 `staged-withdrawn` | 走重装 |
 | 切换之后 VERIFY 不过 | 升级代理把 **Windows 与 Linux 两侧一起** 换回上一个版本，节点保持暂停（`ROLLED_BACK_PAUSED`） | Owner 看过后恢复；修包再发 |
-| 回滚失败（`ROLLBACK_FAILED`） | 可能两侧不同，节点保持暂停、不接活 | 走重装：通用重装不要求两侧先一致（ADR 0029） |
+| 回滚失败（`ROLLBACK_FAILED`） | 可能两侧不同，节点保持暂停、不接活 | 自动走重装（通用重装不要求两侧先一致，ADR 0029）：自拉取对本 grant 重新发起一次拉取，目标包的 `upgrade.mjs` 读 `upgrade\ops` 日志见到当前的 `ROLLBACK_FAILED` 即答“需重装”，之后沿用原重装链；这次回滚失败自己的升级类暂停不挡自拉取和重装（`install-hold`、Broker、`fleet-reinstall-interactive.ps1` 三处同一条规则）。Owner 只点重装弹出的那一次 UAC |
 
-与重装的区别：两侧的切换是同一个带日志的操作，由升级代理续跑或回滚，不存在“启动器一次性、停在中间等人续”的状态。唯一留给第二条路的是 `ROLLBACK_FAILED`。
+与重装的区别：两侧的切换是同一个带日志的操作，由升级代理续跑或回滚，不存在“启动器一次性、停在中间等人续”的状态。唯一留给第二条路的是 `ROLLBACK_FAILED`，它不要人工接手，由系统自动重装，只留 UAC。限制：自动重装的代码要先在升级前的版本里；已经回滚失败的旧版本节点不带这段，仍按 runbook 的 `-Recover` 处理。
 
 舰队层面：一台已升、另一台没升时列车以 `TRAIN_SOURCE_MISMATCH` 停车（原有规则），直到另一台也到同一个 Source（升级或重装）。预检照旧要求待命节点先升、当班节点最后升。
 

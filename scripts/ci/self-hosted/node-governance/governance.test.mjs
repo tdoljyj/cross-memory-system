@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..', '..', '..');
@@ -117,7 +117,7 @@ test('levels (standard section 2): fixed GiB whatever the drive size: below 30 y
   assert.equal(at(out.lines, 'e'), 'green', 'no share of a large drive: 200 GB free is green');
 });
 
-test('the status file is the one every reader takes: the executor and the PR page read what Write-Status wrote', { skip }, async (t) => {
+test('the status file has the shape Write-Status writes: no byte order mark, contract, level, intake and drives', { skip }, async (t) => {
   const r = render(t, 'company-primary');
   const file = path.join(r.dir, 'status.json');
   run(t, r, ['notify', 'levels', 'drive-round', 'sweep', 'status'], [
@@ -132,11 +132,6 @@ test('the status file is the one every reader takes: the executor and the PR pag
   assert.equal(s.level, 'red');
   assert.deepEqual(s.intake, { drive: 'D', level: 'red' });
   assert.deepEqual(s.drives.map((d) => [d.drive, d.level, d.freeGb]), [['C', 'green', 300], ['D', 'red', 8]]);
-  const { readNodeStatus, readCapacityAlert } = await import(pathToFileURL(path.join(ROOT, 'work/independent-ci-resident-v1/src/host-capacity.mjs')).href);
-  const read = await readNodeStatus(file);
-  assert.equal(read.ok, true);
-  assert.equal(read.intake.level, 'red');
-  assert.deepEqual(await readCapacityAlert(file, () => Date.parse(s.writtenAt)), { text: '节点资源红线（x D: 剩 8 GB，暂停接新批）' });
   const alerts = fs.readFileSync(path.join(r.dir, 'log.txt'), 'utf8');
   assert.match(alerts, /ALERT drive:D:red: D: 8 GB free of 2300 GB, below 10 GB: new resident batches wait until 15 GB/);
 });

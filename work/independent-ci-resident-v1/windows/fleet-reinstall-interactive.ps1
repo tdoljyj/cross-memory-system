@@ -149,7 +149,7 @@ function Get-FleetInstallHoldReason([string]$version) {
   'fleet-node-reinstall-' + ($version.ToLowerInvariant() -creplace '[^a-z0-9-]', '-') + '-hold-after-install'
 }
 
-function Test-FleetOwnInstallHold([string]$root) {
+function Test-FleetInstallHoldAfterInstall([string]$root) {
   try {
     $current = Read-FleetDeliveryJson (Join-Path $root 'upgrade\current.json') 65536
     $hash = [string]$current.installReceiptSha256
@@ -163,6 +163,59 @@ function Test-FleetOwnInstallHold([string]$root) {
     $hold = Read-FleetDeliveryJson (Join-Path $root 'state\PAUSED.json') 65536
     return ($null -ne $reason -and $null -ne $hold.source -and ([string]$hold.source.reason) -ceq $reason)
   } catch { return $false }
+}
+
+# 281ec901: the upgrader's own pause of an operation that is the current ROLLBACK_FAILED is the node's own too: the reinstall deletes
+# the whole resident with it. Same rule as src/install-hold.mjs (pause-kind.mjs 'upgrade' kind: reason "resident-upgrade <opId> <seq>"
+# and requestSha256 = the digest of its canonical request bytes; src/upgrade-ops.mjs: the terminal of <opId> is ROLLBACK_FAILED and no
+# other operation has a later SUCCEEDED / SUCCEEDED_STILL_PAUSED terminal). T8 pins the three copies to one table.
+function Get-FleetOpTerminal([string]$dir) {
+  try {
+    $terminal = Read-FleetDeliveryJson (Join-Path $dir '900-terminal.json') 65536
+    if ($terminal -is [psobject] -and ([string]$terminal.kind) -ceq 'terminal') { return $terminal }
+  } catch { }
+  $null
+}
+function Get-FleetOpTime($terminal) {
+  $value = $terminal.at
+  if ($value -is [DateTime]) { return [DateTimeOffset]$value.ToUniversalTime() }
+  $parsed = [DateTimeOffset]::MinValue
+  if ([DateTimeOffset]::TryParse([string]$value, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$parsed)) { return $parsed }
+  $null
+}
+function Test-FleetRollbackFailedHold([string]$root) {
+  try {
+    $hold = Read-FleetDeliveryJson (Join-Path $root 'state\PAUSED.json') 65536
+    $reason = [string]$hold.source.reason
+    $match = [regex]::Match($reason, '\Aresident-upgrade ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}) [1-9][0-9]{0,2}\z')
+    if (-not $match.Success) { return $false }
+    $canonical = '{"contract":"clued.independent-ci.resident-pause/1","reason":"' + $reason + '"}' + [char]10
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $digest = -join ($sha.ComputeHash((New-Object Text.UTF8Encoding($false)).GetBytes($canonical)) | ForEach-Object { $_.ToString('x2') }) } finally { $sha.Dispose() }
+    if (([string]$hold.source.requestSha256) -cne $digest) { return $false }
+    $opId = $match.Groups[1].Value
+    $ops = Join-Path $root 'upgrade\ops'
+    foreach ($path in @($root, $ops, (Join-Path $ops $opId))) {
+      $entry = Get-Item -LiteralPath $path -Force
+      if (-not $entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    }
+    $failed = Get-FleetOpTerminal (Join-Path $ops $opId)
+    if ($null -eq $failed -or ([string]$failed.outcome) -cne 'ROLLBACK_FAILED') { return $false }
+    $failedAt = Get-FleetOpTime $failed
+    if ($null -eq $failedAt) { return $true }   # no usable time: any doubt keeps the current fault
+    foreach ($other in @(Get-ChildItem -LiteralPath $ops -Directory -Force)) {
+      if ($other.Name -ceq $opId) { continue }
+      $terminal = Get-FleetOpTerminal $other.FullName
+      if ($null -eq $terminal -or (@('SUCCEEDED', 'SUCCEEDED_STILL_PAUSED') -cnotcontains ([string]$terminal.outcome))) { continue }
+      $when = Get-FleetOpTime $terminal
+      if ($null -ne $when -and $when -gt $failedAt) { return $false }
+    }
+    return $true
+  } catch { return $false }
+}
+
+function Test-FleetOwnInstallHold([string]$root) {
+  (Test-FleetInstallHoldAfterInstall $root) -or (Test-FleetRollbackFailedHold $root)
 }
 
 function Add-FleetInteractiveDesktopType {

@@ -90,10 +90,6 @@ export async function readFleetDeliveryEvidence({ root, status, now }) {
       const check = versions.selfcheck;
       const recent = (status.recent ?? []).filter(r => r.code && Number.isFinite(r.at) && r.at <= now && now - r.at <= 300_000)
         .sort((a, b) => b.at - a.at);
-      const landing = status.train?.last;
-      const landingAt = typeof landing?.at === 'number' ? landing.at : Date.parse(landing?.at);
-      if (landing?.landing?.error && landingAt <= now && now - landingAt <= 300_000)
-        recent.unshift({ code: landing.landing.error, at: landingAt });
       evidence.runtime = {
         idle: ['IDLE', 'COMPLETED', 'NOT_ADMITTED', 'DEFERRED'].includes(status.executor?.state)
           && status.current === null && status.pending?.length === 0 && !status.halt && !status.paused,

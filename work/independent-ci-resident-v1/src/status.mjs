@@ -149,7 +149,6 @@ export class StatusBoard {
   restoreTiming() { return false; }
   stageDone() { return false; }
   stageRelay() { return false; }
-  noteTrain() { return false; }
   touchTiming() { return false; }
 
   update(patch) {
@@ -651,7 +650,3 @@ export async function readStatus(root, clock = Date.now) {
   }
   return snapshot;
 }
-
-// bc982192 (C3, plan 戊): the landing mode the companion's poller proposes by (poller.mjs#landingMode): 'push' only when the status board
-// says a batch born now is stamped push (train.batchRoute, executor.mjs#batchRoute); no status, no field: github-merge.
-export const pollerLandingOf = status => (status?.train?.batchRoute === 'push' ? 'push' : 'github-merge');

@@ -344,6 +344,13 @@ public static class BrokerPureTests
             Console.WriteLine(new JavaScriptSerializer().Serialize(reasons));
             return 0;
         }
+        // 281ec901 T8: whether FleetPull.OwnInstallHold(root) counts the pause in this resident root as the node's own (a hold-after-install, or the
+        // upgrader's pause of an operation that is the current ROLLBACK_FAILED: the reinstall deletes it with the resident).
+        if (args.Length==2 && args[0]=="--own-install-hold") {
+            var own=typeof(FleetPull).GetMethod("OwnInstallHold",BindingFlags.Static|BindingFlags.NonPublic);
+            Console.WriteLine(own==null ? "\"OWN_INSTALL_HOLD_MISSING\"" : ((bool)own.Invoke(null,new object[]{args[1]}) ? "true" : "false"));
+            return 0;
+        }
         // 25282558：节点安装事实一轮（once）或连起两轮（twice：第二轮须结束第一轮还没完的采集）。fixture 用普通读代替受保护读。
         if (args.Length==6 && args[0]=="--fleet-facts-fixture") {
             var facts=typeof(SwapBroker).Assembly.GetType("FleetFacts");

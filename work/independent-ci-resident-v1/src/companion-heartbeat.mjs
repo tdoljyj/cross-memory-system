@@ -185,7 +185,7 @@ function deliveryIdentity(status) {
   return JSON.stringify([v?.upgradeOrdinal, v?.windows?.ciSourceManifestSha256,
     v?.linux?.upgradeOrdinal, v?.linux?.ciSourceManifestSha256, v?.linux?.observedAt, v?.installedPackage,
     v?.consistent, v?.selfcheck, status?.executor?.state, status?.current, status?.pending?.length, status?.halt,
-    status?.paused, status?.recent, status?.train?.last]);
+    status?.paused, status?.recent]);
 }
 
 const FAILED = Object.freeze({ ok: false, tokenRefused: false, notRegistered: false, serverNotReady: false, connectionOnly: false, autoHandovers: Object.freeze([]), watchdogTickAt: null, watchdogStale: null });

@@ -63,3 +63,22 @@ test('PR-A structure: neither the service nor the companion reaches a module of 
   }
   assert.deepEqual(problems, [], `old road reachable: ${problems.join(', ')}`);
 });
+
+// task a423a4fe: the node's old train leftovers are gone (policy train block, host-capacity, the shadow review tool).
+test('a423a4fe structure: the old train modules, tools and policy exports are gone', async () => {
+  const HERE = path.join(SRC, '..');
+  for (const rel of ['src/host-capacity.mjs', 'tools/train-shadow-review.mjs']) {
+    assert.equal(await fs.access(path.join(HERE, rel)).then(() => true, () => false), false, `${rel} must not exist`);
+  }
+  const policy = await import('../src/policy.mjs');
+  for (const name of ['FLEET_TRAIN', 'TRAIN_DEFAULTS', 'validateTrain', 'validateTrainV8', 'trainProtocolVersion']) {
+    assert.equal(Object.hasOwn(policy, name), false, `policy.mjs must not export ${name}`);
+  }
+  assert.ok(policy.LEGACY_POLICY_KEYS.includes('train'), 'train is a legacy policy key: read, dropped');
+});
+
+// windows/companion-maintenance.ps1 reads status.train.enabled (off, shadow or on, else MAINTENANCE_TRAIN_UNKNOWN): the stub stays.
+test('a423a4fe structure: the status board keeps the train stub {enabled: off, last: null}', async () => {
+  const { StatusBoard } = await import('../src/status.mjs');
+  assert.deepEqual(new StatusBoard().content.train, { enabled: 'off', last: null });
+});

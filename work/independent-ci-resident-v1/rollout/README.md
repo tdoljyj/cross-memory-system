@@ -49,7 +49,7 @@ node rollout\rollout.mjs next    --plan rollout.json --observation observation.<
 |---|---|
 | `UPGRADE <node>` | 该节点的 Agent 在 Owner 会话里非提权运行 build-upgrade 给出的 request 命令；Owner 在 `upgrade\status.json` 的 `confirmUrl` 页面批准一次 |
 | `WAIT` | 过一会儿重新 observe（升级在进行、节点 UNCERTAIN、observation 过期或缺；Owner 刚移交过时带 `--handover-issued-at <ISO>`，15 分钟内两个 ACTIVE 是 `WAIT ROLLOUT_HANDOVER_PENDING`） |
-| `BLOCKED` | 协调者报告 Owner：回滚了（`ROLLOUT_NODE_ROLLED_BACK`，节点保持暂停）、本次升级被拒或 Grant 过期（`ROLLOUT_NODE_UPGRADE_REFUSED`）、HALT、两个当班、没有待命节点等。plan 记了 `createdAt`：它之前的结局属于上一次 rollout，不算。Owner 看过之后（ROLLBACK_FAILED 先提权 `-Recover`），协调者用 `--ack-op <opId>` 确认那一个 op，它就不再阻塞 |
+| `BLOCKED` | 协调者报告 Owner：回滚了（`ROLLOUT_NODE_ROLLED_BACK`，节点保持暂停）、本次升级被拒或 Grant 过期（`ROLLOUT_NODE_UPGRADE_REFUSED`）、HALT、两个当班、没有待命节点等。plan 记了 `createdAt`：它之前的结局属于上一次 rollout，不算。Owner 看过之后（ROLLBACK_FAILED 的节点自动走通用重装，Owner 只点 UAC；不带这段的旧版本节点先提权 `-Recover`），协调者用 `--ack-op <opId>` 确认那一个 op，它就不再阻塞 |
 | `DONE` | 全部节点到了目标包、两侧一致、没有暂停，当班节点也在 plan 里 |
 
 - 封存舰队等服务端轮换，`ROLLOUT_SEALED_ROTATION` 携带尚待完成的节点。没有封存历史的舰队沿用先待命、后当班的升级顺序。

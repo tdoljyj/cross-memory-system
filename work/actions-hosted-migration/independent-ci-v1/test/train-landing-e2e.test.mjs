@@ -38,7 +38,6 @@ import { mergeSlotState } from '../../../../scripts/ci/clued-work-admission.mjs'
 // PR-A（task 53326f79）删掉了常驻执行器一侧：poller.mjs、engine-windows.mjs、train.mjs、admission-rerun.mjs 都不在了。
 // 本文件里曾直接驱动它们的用例已逐条删除（见各处注释），其余用例只走仍在线上 Source v2 的 stage 8 / stage 10 真实现。
 import { parseStatus, StatusBoard } from '../../../independent-ci-resident-v1/src/status.mjs';
-import { POLICY_CONTRACT_V8, TRAIN_DEFAULTS } from '../../../independent-ci-resident-v1/src/policy.mjs';
 import { HOSTED, SCAFFOLD_RULESET as SCAFFOLD_RS, portRules, scaffoldRules } from './s7-rules-fixture.mjs';
 import { nodeProfileSha256 } from '../../../independent-ci-resident-v1/src/node-profile.mjs';
 import { multiDutyGitHub } from '../../../independent-ci-resident-v1/test/multi-duty-fixture.mjs';

@@ -10,6 +10,7 @@ import { freshDeliveryTime } from './fleet-delivery-evidence.mjs';
 import { refuseUnderTest } from './production-root-guard.mjs';
 import { readBounded } from './store.mjs';
 import { ownInstallHold } from './install-hold.mjs';
+import { readUpgradeOps } from './upgrade-ops.mjs';
 import { versionOrderOf } from './selfcheck.mjs';
 import { fetchFleetReleaseAsset, restoreTransport, sha256File, TRANSPORT } from '../rollout/fleet/fetch.mjs';
 import { deliveryAssetManifestName, deliveryDigests, IMAGE_STORE_TAG, NODE_ENTRY, storeAssetName } from '../rollout/fleet/delivery-assets.mjs';
@@ -20,6 +21,7 @@ const REPO = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
 const OBSERVATION_AGE = 15 * 60_000;
 const RETRY = 60_000;
 const LIMIT = 30 * 60_000;
+const REPULL = 'FLEET_UPGRADE_ROLLBACK_REPULL'; // 台账 REQUESTED 的 code：这次请求是回滚失败后的重拉
 const SMALL = 256 * 1024; // local state files only; the release's metadata files, acceptance-request.json included, use METADATA_LIMIT
 const LEGACY_CACHE_SCAN = 64;
 const LEGACY_BASE_CANDIDATES = 4;
@@ -397,6 +399,9 @@ export function residentSelfPull({ root, repository, clock = Date.now,
   const launchChallenge = at('broker', 'responses', 'reinstall-idle.json');
   // 本节点自己的装后暂停已过时，不挡自拉（src/install-hold.mjs）；别的暂停照旧挡。
   const paused = async () => { const hold = await ownInstallHold(root); return hold.paused && !hold.own; };
+  // 本次请求回滚失败的升级操作是不是当前故障（日志里它是 ROLLBACK_FAILED、没有更晚的成功升级取代），且还没重拉过。
+  const currentRollbackFailure = async last => last.code !== REPULL
+    && ((await readUpgradeOps(root).catch(() => null)) ?? []).some(op => op.opId === last.requestId && op.class === 'held' && op.code === 'ROLLBACK_FAILED');
   let next = 0;
   let relayed;
   let active;
@@ -557,6 +562,18 @@ export function residentSelfPull({ root, repository, clock = Date.now,
         if (['SUCCEEDED', 'SUCCEEDED_STILL_PAUSED'].includes(outcome)) await show(target, 'CURRENT', null, last.requestId);
         if (['REFUSED', 'GRANT_REJECTED', 'GRANT_EXPIRED', 'CANCELLED', 'STALE'].includes(outcome))
           await show(target, 'REFUSED', codeOf(finished, 'FLEET_UPGRADE_REFUSED'), last.requestId);
+        if (outcome === 'ROLLBACK_FAILED' && await currentRollbackFailure(last)) {
+          // 281ec901：回滚失败的节点要走通用重装。重新发起一次 fleet-pull（新请求 id）：目标包的 upgrade.mjs 见到当前的
+          // ROLLBACK_FAILED 会答 FLEET_NODE_UPGRADE_NEEDS_REINSTALL，之后沿用原来的重装链。条件与首次拉取相同（空闲、没有别人的暂停；
+          // 这次回滚失败自己的暂停不算，见 install-hold.mjs），不满足就停在原台账、下一拍再看。每个 grant 只重拉一次：
+          // 重拉的请求自己又回滚失败，仍落到下面的 ROLLED_BACK（台账 code 即标记）。
+          if (!idle || stopped || (onDuty && !idle.queueEmpty) || await paused()) return;
+          const id = randomUUID();
+          await show(target, 'REQUESTED', REPULL, id);
+          try { await submit(id, { kind: 'fleet-pull', grantId: target.grant_id }); }
+          catch (error) { await show(target, 'REFUSED', codeOf(error, 'FLEET_BROKER_DELIVERY_UNKNOWN'), id); }
+          return;
+        }
         if (['ROLLED_BACK_PAUSED', 'ROLLBACK_FAILED'].includes(outcome)) await show(target, 'ROLLED_BACK', codeOf(finished, 'FLEET_UPGRADE_ROLLBACK'), last.requestId);
       }
       // The existing rollback notices own both rollback outcomes.

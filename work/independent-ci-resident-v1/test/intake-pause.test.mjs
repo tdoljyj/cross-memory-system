@@ -10,10 +10,9 @@ import { INTAKE_PAUSE_CONTRACT, INTAKE_PAUSE_FILE, INTAKE_PAUSE_MAX_MS, INTAKE_R
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { POLICY_CONTRACT_V8, TRAIN_DEFAULTS } from '../src/policy.mjs';
 import { StatusBoard, parseStatus } from '../src/status.mjs';
 import { until } from '../../../scripts/ci/test-clock-guard.mjs';
-import { BASE, HEAD, SOURCE, WINDOWS_CLEAN, executorFixture, fakeCompanion, fakeEngine, rawPolicy, tempRoot, triggerBytes } from './helpers.mjs';
+import { BASE, HEAD, SOURCE, WINDOWS_CLEAN, executorFixture, fakeCompanion, fakeEngine, tempRoot, triggerBytes } from './helpers.mjs';
 import { TRAIN_CONTROL_TIMING, TRAIN_FAILURE, TRAIN_PROTOCOL_VERSION } from '../../actions-hosted-migration/independent-ci-v1/src/merge-train-v2-contract.mjs';
 
 const MIN = 60_000;
@@ -42,10 +41,6 @@ const stagesRun = engine => engine.calls.filter(c => c[0] === 'stage').map(c => 
 const receiptTypes = async f => (await fs.readdir(path.join(f.root, 'state', 'receipts'))).map(n => n.replace(/^\d+-|\.json$/g, ''));
 const pick = r => [r.state, r.reason ?? null];
 const json = v => Buffer.from(JSON.stringify(v));
-function trainPolicy(protocolVersion) {
-  const base = rawPolicy();
-  return { ...base, contract: POLICY_CONTRACT_V8, train: { ...base.train, ...TRAIN_DEFAULTS, protocolVersion } };
-}
 // Stage 8 not ready (park.test.mjs): the batch rests at parking point B; then stage 8 succeeds.
 const notReady = code => ({ ok: false, code, proof: WINDOWS_CLEAN, brokerNoLaunch: false,
   outcome: { status: 'BLOCKED', reason: code, sideEffects: 0, mayHavePublished: false, diagnostic: null, scheduling: { ciRetryAfter: null, mergeQueue: { entered: false, state: null, position: null } }, safeToRerun: false } });

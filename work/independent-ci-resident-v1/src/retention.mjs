@@ -18,8 +18,7 @@
 //    a keep list that cannot be read, a redirected spool, a permission error or a directory that changed after planning
 //    deletes nothing more and is written into the receipt.
 //
-// Free disk space is not this module's: the node's governance task judges it and the executor reads its status file
-// (host-capacity.mjs#readNodeStatus).
+// Free disk space is not this module's: the node's governance task judges it.
 //
 // No Linux measurement and no Linux prune without a fresh companion heartbeat (Task 018da927 c): the request would wait
 // for its whole timeout (archive-usage: 3 minutes) and the service loop with it.
