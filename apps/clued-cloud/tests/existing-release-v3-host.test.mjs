@@ -35,7 +35,7 @@ const STAGES = 'payload/release/existing-release-entry-v1/v3/existing-stages.mjs
 const PDF_CONFIG = 'apps/clued-cloud/wrangler.pdf-extractor.jsonc';
 
 // The source freeze of revision 8, which pins every other file of the package.
-const SOURCE_FREEZE = '2e875e563fcd78cec4775166e737edc29b457b66bd862eafd7507175a433263e';
+const SOURCE_FREEZE = '205918edd2bcfedc34865d01638434db44ee5668a797caf1af09dca92481d28e';
 const V7_SOURCE_FREEZE = '75e8840f76f9a8e6a795b158107d7cce795bd592e9f01e3147722f5ed4801b2f';
 const V7_MANIFEST = 'c9b1a43105bdfcf8631e1abeec0c3552a56797bb259f3bccd767899953bacc8c';
 // Revision 6 as installed on the Host (Note fdfbe464@7): the bytes of its seven files.

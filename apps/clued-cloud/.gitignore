@@ -16,6 +16,9 @@
 # next.js
 /.next/
 /out/
+# vinext 的构建缓存：npm run build（scripts/build-verified.sh）会在应用目录里写它，
+# 生产 pre-deploy 的脏树判定不认未跟踪文件，它必须被忽略（task 73ec65dd）。
+/.vinext/
 
 # misc
 .DS_Store

@@ -17,7 +17,7 @@ const G6_SIGNATURE='public.clued_mcp_currentness_g6_gate(text,jsonb)';
 const CONSUMER_HEALTH_URL='https://clued.pixelgrav.com/healthz';
 const PINNED=Object.freeze({
  'apps/clued-cloud/scripts/verify-currentness-transport.mjs':'f5c59bdcd09834aa88f466879a072e30318d799ad8ab65c1c4e6337396a5a54a',
- 'apps/clued-cloud/scripts/production-release-gate.mjs':'b94feed3593aedd6526f81acbcd0bc9ba0b12640ec6253c27608190b9ce63768',
+ 'apps/clued-cloud/scripts/production-release-gate.mjs':'63cbbae8274e4c31fcfe2549f761c83d5ef7b77ca0d0fe5d735544e6bd66866a',
  'scripts/ci/clued-release-grant.mjs':'55b587d4e052b0281ce346c68ce1e4fc2c4f74d06287f0af1fa76481ca18c52e',
 });
 const EXTERNAL=new URL('../../verify-currentness-external.mjs',import.meta.url);

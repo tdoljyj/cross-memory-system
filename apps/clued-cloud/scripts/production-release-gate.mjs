@@ -22,6 +22,22 @@ function git(args) {
   return run.stdout.trim();
 }
 
+// 工作树里未提交的路径，相对 cwd（git status 在子目录里只报该目录下的路径）。rename 一行带两条路径，取新的那条。
+export function worktreePaths(cwd = repositoryDirectory) {
+  const run = spawnSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' });
+  if (run.error || run.status !== 0) throw new Error('git_status_failed');
+  return run.stdout.split('\n').map((line) => line.slice(3).trim()).filter(Boolean)
+    .map((path) => path.includes(' -> ') ? path.slice(path.lastIndexOf(' -> ') + 4) : path);
+}
+
+// 生产门只在干净的检出上跑：判定条件不变（有一行就拦），但错误信息带出全部路径，一次就看清是哪条
+// 未跟踪/改动让 deploy 停下（运行 47549273198、47549821257 只报 reason 措手不及，task 73ec65dd）。
+export function requireCleanWorktree(cwd = repositoryDirectory) {
+  const paths = worktreePaths(cwd);
+  if (paths.length > 0) throw new Error(`source_worktree_dirty: ${paths.join(', ')}`);
+  return null;
+}
+
 export function verifyReleaseState({ baseline, sourceSql, history, changedPaths,
   migrationFiles, migrationSources = {}, frontierDefinition }) {
   const errors = [];
@@ -167,7 +183,7 @@ async function main() {
   const dbUrl = process.env.CLUED_ATTESTATION_DATABASE_URL;
   if (!dbUrl) throw new Error('attestation_database_url_missing');
   const commit = git(['rev-parse', 'HEAD']);
-  if (git(['status', '--porcelain'])) throw new Error('source_worktree_dirty');
+  requireCleanWorktree(repositoryDirectory);
   if (process.env.GITHUB_ACTIONS === 'true' &&
       (process.env.GITHUB_SHA !== commit || process.env.GITHUB_REF !== 'refs/heads/main')) {
     throw new Error('production_source_not_main_checkout');
@@ -269,13 +285,21 @@ async function main() {
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 
+// stderr 的最后一行就是 reason，日志消费者（projection-postflight）只认这一行。单行消息原样放行：脏树消息
+// `source_worktree_dirty: 路径, 路径` 带空格、带引号、带反斜杠都要一字不改地出来；多行（或非 Error）才压成
+// production_release_blocked:unexpected_error。按字符类匹配错误名形状会把这三种字符挡在外面，消息就整条丢了
+// （task 73ec65dd 返修）。
+export function failureReason(error) {
+  if (error && typeof error.code === 'string') return `production_release_blocked:${error.code}`;
+  if (error instanceof Error && error.message.length > 0 && !/[\r\n]/.test(error.message)) {
+    return error.message;
+  }
+  return 'production_release_blocked:unexpected_error';
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   main().catch((error) => {
-    const reason = error && typeof error.code === 'string'
-      ? `production_release_blocked:${error.code}`
-      : error instanceof Error && /^[a-z0-9_.,:/-]+$/i.test(error.message)
-        ? error.message : 'production_release_blocked:unexpected_error';
-    process.stderr.write(`${reason}\n`);
+    process.stderr.write(`${failureReason(error)}\n`);
     process.exitCode = 1;
   });
 }

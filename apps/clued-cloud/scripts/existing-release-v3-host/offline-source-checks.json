@@ -1,10 +1,10 @@
 {
   "contract": "clued.existing-release-v3-host-source-checks/1",
   "revision": 8,
-  "packageManifestSha256": "39705672a485658219ab6b9d7d96f2e4309d1e854e91cbc84d2a24bd7ee4f9d3",
+  "packageManifestSha256": "eb668ec2cfa52e26a4fdd27ea7a5d51e3a712d82c9682b0d24a640d948ec4556",
   "checks": {
     "offlineChecksScript": "offline-checks-v7.mjs",
-    "offlineChecksScriptSha256": "50dd2a9a714387b234138c2f3ab45cd95929b80181c52e6ec95972bb754cbd57",
+    "offlineChecksScriptSha256": "925af90946b4e4c04b1bf55bc5c79262c3caa2cbf1ce7af23841cbf4183ed2f6",
     "result": "NOT_RUN: v8 安装后由获授权的发布身份在真实 Host 验证",
     "rootInstallExecuted": false,
     "credentialsRead": false,
