@@ -168,8 +168,11 @@ export async function previousContractCheck({ commit, previous, timeoutMs, root 
   const signal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
   // The isolated cluster and the previous contract receive no publisher credentials or database configuration. The three CLUED_ names
   // are only where the dependency store and local-verify's cache are (paths), so the replay reads what the node already holds.
-  const allowed = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|HOME|USERPROFILE|LOCALAPPDATA|PROGRAMDATA|PUBLIC|TEMP|TMP|TMPDIR|LANG|LC_ALL|CLUED_CI_NPM_CACHE|CLUED_LOCAL_VERIFY_HOME|CLUED_DEV_ROOT)$/i;
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => allowed.test(name)));
+  const allowed = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|HOME|USERPROFILE|LOCALAPPDATA|PROGRAMDATA|PUBLIC|TEMP|TMP|TMPDIR|LANG|LC_ALL|CLUED_CI_NPM_CACHE|CLUED_LOCAL_VERIFY_HOME|CLUED_DEV_ROOT|CLUED_LOCAL_SUITE_FULL_OUTPUT)$/i;
+  // The replay reads the selector's full output (ℹ summaries, failing block), so it declares it explicitly: the entry's
+  // teeSuiteOutput then pipes everything through instead of writing a log file and showing only the failure summary.
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => allowed.test(name))),
+    CLUED_LOCAL_SUITE_FULL_OUTPUT: '1' };
   const options = { cwd: root, env, ...(signal ? { signal } : {}), windowsHide: true, maxBuffer: 64 * 1024 * 1024 };
   // Progress on stderr, so a slow or stuck replay says which stage it is in.
   const started = Date.now();
