@@ -2185,9 +2185,9 @@ internal sealed class RenewalKey : IDisposable
 // which answers one JSON line {ok,codes,encoded_jit_config,runner_id} on stdout: the config goes nowhere else.
 internal static class RunnerJit {
     internal const string Contract="clued.ci-runner-jit/1", RequestContract="clued.independent-ci.runner-jit-request/1";
-    // The issuing Worker's address is not decided yet (PLAN §六); until it is, every request is refused with
-    // RUNNER_JIT_ISSUER_NOT_CONFIGURED, which the slot supervisor reads as "slot off" (the old runner service stays).
-    internal static readonly string Issuer=null;
+    // The issuing Worker (scripts/ci/runner-jit, POST /v1/runner/jit). A slot the Worker has not enabled answers 404 SLOT_DISABLED,
+    // which the slot supervisor reads as "slot off" (the old runner service stays).
+    internal static readonly string Issuer="https://clued-ci-runner-jit.tdoljef.workers.dev/v1/runner/jit";
     internal static readonly Regex SlotName=new Regex(@"\Aclued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-(?:win|linux)-[0-9]{2}\z");
     static readonly Regex Code=new Regex(@"\A[A-Z][A-Z0-9_]{1,79}\z");
 
