@@ -28,6 +28,13 @@ EXPECTED_UPSTREAM = {
 }
 
 def load(p): return json.loads(Path(p).read_text(encoding="utf-8"))
+# B8-A2/A3: m1/evidence/** moved to archive/development/contracts/model-program/m1/evidence/**.
+def evidence(name):
+    for base in (ROOT / "archive/development/contracts/model-program/m1", M1):
+        candidate = base / "evidence" / name
+        if candidate.is_file():
+            return candidate
+    return ROOT / "archive/development/contracts/model-program/m1" / "evidence" / name
 def sha_file(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 def canon(v): return json.dumps(v, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 def digest(v): return "sha256:" + hashlib.sha256((v.encode("utf-8") if isinstance(v, str) else canon(v))).hexdigest()
@@ -44,7 +51,7 @@ def set_path(obj, path, value=None, delete=False):
         cur[parts[-1]] = value
 
 def main():
-    closeout = load(M1 / "evidence/M1ExperimentProfile003ExecutionCloseout_20260918.json")
+    closeout = load(evidence("M1ExperimentProfile003ExecutionCloseout_20260918.json"))
     if closeout.get("result") != "PASS / CLUED_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED":
         fail("M1-03 prerequisite is not PASS")
 

@@ -1,5 +1,21 @@
 const CONFIGURATION_ERROR = "kooyumi_oauth_configuration_invalid";
 
+/** 489152fa B6 PR-6a: the single table of issuer slots. Every reader (this selector,
+ * web-origin-routing, verify-production-oauth-config, storage-client-registration-source
+ * and the Env types) derives its variable names from here instead of copying them.
+ * The whimwren.com slot is inert until its three variables are configured. */
+export const ISSUER_SLOTS = Object.freeze([
+  Object.freeze({ key: "primary", origin: "WHIMWREN_OAUTH_ORIGIN",
+    token: "WHIMWREN_AUTHORIZATION_ISSUER_TOKEN", kv: "OAUTH_KV",
+    reviewedOrigin: "https://clued.pixelgrav.com", productionKvBinding: false }),
+  Object.freeze({ key: "alt", origin: "WHIMWREN_ALT_OAUTH_ORIGIN",
+    token: "WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN", kv: "WHIMWREN_ALT_OAUTH_KV",
+    reviewedOrigin: "https://kooyumi.pixelgrav.com", productionKvBinding: false }),
+  Object.freeze({ key: "com", origin: "WHIMWREN_COM_OAUTH_ORIGIN",
+    token: "WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN", kv: "WHIMWREN_COM_OAUTH_KV",
+    reviewedOrigin: "https://whimwren.com", productionKvBinding: true }),
+]);
+
 export class OAuthOriginConfigurationError extends Error {
   constructor() {
     super(CONFIGURATION_ERROR);
@@ -22,19 +38,26 @@ function namespace(value) {
 export function selectOAuthOrigin(request, env) {
   const origin = new URL(request.url).origin;
   // A broken optional configuration must never take the existing issuer offline.
-  // Configuring the same origin leaves the optional issuer disabled.
-  if (origin === env.WHIMWREN_OAUTH_ORIGIN) return env;
-  const configured = env.WHIMWREN_ALT_OAUTH_ORIGIN;
-  const candidate = parsedOrigin(configured);
-  if (!candidate || origin !== candidate.origin) return env;
+  // Configuring the same origin leaves the optional issuer disabled: slots are
+  // visited in table order and an origin already claimed by an earlier slot is
+  // never re-selected, so one broken slot can only refuse its own origin.
+  if (origin === env[ISSUER_SLOTS[0].origin]) return env;
+  for (let index = 1; index < ISSUER_SLOTS.length; index += 1) {
+    const slot = ISSUER_SLOTS[index];
+    const configured = env[slot.origin];
+    const candidate = parsedOrigin(configured);
+    if (!candidate || origin !== candidate.origin) continue;
 
-  const token = env.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN;
-  const storage = env.WHIMWREN_ALT_OAUTH_KV;
-  if (candidate.protocol !== "https:" || candidate.origin !== configured ||
-      candidate.origin === parsedOrigin(env.WHIMWREN_OAUTH_ORIGIN)?.origin ||
-      typeof token !== "string" || !token.trim() || token === env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN ||
-      !namespace(storage) || storage === env.OAUTH_KV) {
-    throw new OAuthOriginConfigurationError();
+    const earlier = ISSUER_SLOTS.slice(0, index);
+    const token = env[slot.token];
+    const storage = env[slot.kv];
+    if (candidate.protocol !== "https:" || candidate.origin !== configured ||
+        earlier.some(other => candidate.origin === parsedOrigin(env[other.origin])?.origin) ||
+        typeof token !== "string" || !token.trim() || earlier.some(other => token === env[other.token]) ||
+        !namespace(storage) || earlier.some(other => storage === env[other.kv])) {
+      throw new OAuthOriginConfigurationError();
+    }
+    return { ...env, [ISSUER_SLOTS[0].origin]: origin, [ISSUER_SLOTS[0].token]: token, [ISSUER_SLOTS[0].kv]: storage };
   }
-  return { ...env, WHIMWREN_OAUTH_ORIGIN: origin, WHIMWREN_AUTHORIZATION_ISSUER_TOKEN: token, OAUTH_KV: storage };
+  return env;
 }

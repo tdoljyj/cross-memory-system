@@ -31,6 +31,15 @@ def location(root, name):
     return path
 
 
+def resolve_archived(root, name):
+    # B8-A2/A3: a frozen path may have moved to archive/<old path>; accept either location, new first.
+    for candidate in ('archive/' + name, name):
+        path = location(root, candidate)
+        if path.exists():
+            return path
+    return location(root, name)
+
+
 def inspect_installation(repo, freeze_path, expected_freeze):
     root = Path(repo).resolve()
     # Keep caller-selected path components until location() checks each link.
@@ -58,7 +67,7 @@ def inspect_installation(repo, freeze_path, expected_freeze):
     errors, observations = [], []
     expected_paths = {}
     for item in inputs['changes']:
-        path = location(root, item['path'])
+        path = resolve_archived(root, item['path'])
         expected = item['after_sha256']
         actual = digest(path.read_bytes()) if path.is_file() else None
         if path.exists() and not path.is_file():
@@ -68,8 +77,9 @@ def inspect_installation(repo, freeze_path, expected_freeze):
                            'path': item['path'], 'expected': expected, 'actual': actual})
         observations.append({'path': item['path'], 'expected': expected, 'actual': actual})
         expected_paths[item['path']] = expected
+        expected_paths['archive/' + item['path']] = expected
     for item in inputs['immutable_input_locks']:
-        path = location(root, item['path'])
+        path = resolve_archived(root, item['path'])
         actual = digest(path.read_bytes()) if path.is_file() else None
         if actual != item['sha256']:
             errors.append({'code': 'ACCEPTED_SOURCE_DRIFT', 'path': item['path'],

@@ -23,6 +23,12 @@ export interface DelegatedOAuthEnv extends ContinuityEnv {
   WHIMWREN_ALT_OAUTH_ORIGIN?: string;
   WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN?: string;
   WHIMWREN_ALT_OAUTH_KV?: KVNamespace;
+  // 489152fa B6 PR-6a: types only. selectOAuthOrigin maps the chosen slot onto
+  // WHIMWREN_OAUTH_ORIGIN, WHIMWREN_AUTHORIZATION_ISSUER_TOKEN and OAUTH_KV, so
+  // nothing below reads these three directly.
+  WHIMWREN_COM_OAUTH_ORIGIN?: string;
+  WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN?: string;
+  WHIMWREN_COM_OAUTH_KV?: KVNamespace;
   OAUTH_PROVIDER?: OAuthHelpers;
 }
 // narrowed: false only on an access token whose scopes are the whole grant's

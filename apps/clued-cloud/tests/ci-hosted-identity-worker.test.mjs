@@ -13,6 +13,12 @@ const bundle = await build({ stdin: { contents: "export * from './worker/ci-host
   bundle: true, platform: 'neutral', format: 'esm', write: false, logLevel: 'silent' });
 stop();
 const m = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+// 489152fa B8-C: p6.ts reads the version-affinity session header; bundled here because p6-shadow-canary.test.mjs
+// is outside this task's editable files.
+const p6Bundle = await build({ stdin: { contents: "export * from './worker/p6.ts';", resolveDir: cloud, loader: 'ts' },
+  bundle: true, platform: 'neutral', format: 'esm', write: false, logLevel: 'silent' });
+stop();
+const p6 = await import('data:text/javascript;base64,' + Buffer.from(p6Bundle.outputFiles[0].text).toString('base64'));
 const contract = JSON.parse(await readFile(path.join(cloud, 'worker/ci-hosted-identity.contract.json'), 'utf8'));
 const env = { SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'pk', WHIMWREN_DB_GATEWAY_TOKEN: 'gw' };
 const NOW = 1800000000000;
@@ -68,6 +74,21 @@ test('B8-C 双认：回执头新旧两个名字都发且值相同；导出名仍
     assert.equal(response.headers.get('x-clued-hosted-identity'), '1', label + '：旧名回执头');
     assert.equal(response.headers.get('x-whimwren-hosted-identity'), '1', label + '：新名回执头');
     assert.equal(response.headers.get('x-whimwren-hosted-identity'), response.headers.get('x-clued-hosted-identity'), label + '：两个头值相同');
+  }
+});
+
+test('B8-C 双认：会话 id 头只带新名与只带旧名结果相同；两个都带且值不同视同无效头，不静默取一个', () => {
+  const affinity = headers => p6.resolveVersionAffinity(new Request('https://clued.test/healthz', { headers }));
+  const key = 'session-key-0123456789', other = 'session-key-9876543210';
+  assert.equal(affinity({ 'x-clued-session-id': key }).source, 'session_header');
+  assert.deepEqual(affinity({ 'x-whimwren-session-id': key }), affinity({ 'x-clued-session-id': key }), '只带新名与只带旧名结果相同');
+  assert.deepEqual(affinity({ 'x-whimwren-session-id': key, 'x-clued-session-id': key }), affinity({ 'x-clued-session-id': key }), '两个都带且值相同：仍是会话头');
+  // 两个都带且值不同：与该处现有“头不合法”（会话头不安全/缺失）相同，不采用，回落到新生成的 cookie 亲和键。
+  for (const headers of [{ 'x-whimwren-session-id': key, 'x-clued-session-id': other },
+    { 'x-whimwren-session-id': other, 'x-clued-session-id': key }]) {
+    const conflict = affinity(headers);
+    assert.equal(conflict.source, 'generated_cookie', JSON.stringify(headers));
+    assert.equal(conflict.set_cookie, true, JSON.stringify(headers));
   }
 });
 

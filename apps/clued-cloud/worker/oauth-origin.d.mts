@@ -5,7 +5,22 @@ export interface OAuthOriginEnv {
   WHIMWREN_ALT_OAUTH_ORIGIN?: string;
   WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN?: string;
   WHIMWREN_ALT_OAUTH_KV?: KVNamespace;
+  // 489152fa B6 PR-6a: the inert whimwren.com slot.
+  WHIMWREN_COM_OAUTH_ORIGIN?: string;
+  WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN?: string;
+  WHIMWREN_COM_OAUTH_KV?: KVNamespace;
 }
+
+export interface IssuerSlot {
+  readonly key: "primary" | "alt" | "com";
+  readonly origin: keyof OAuthOriginEnv & string;
+  readonly token: keyof OAuthOriginEnv & string;
+  readonly kv: keyof OAuthOriginEnv & string;
+  readonly reviewedOrigin: string;
+  readonly productionKvBinding: boolean;
+}
+
+export const ISSUER_SLOTS: readonly IssuerSlot[];
 
 export class OAuthOriginConfigurationError extends Error {
   readonly code: "kooyumi_oauth_configuration_invalid";

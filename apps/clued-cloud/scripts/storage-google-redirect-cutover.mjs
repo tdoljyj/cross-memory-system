@@ -1,11 +1,18 @@
 // Offline SQL generation only. No database, provider, or credential access.
 import { readFile, stat } from 'node:fs/promises';
 
+import { ISSUER_SLOTS } from '../worker/oauth-origin.mjs';
+
 export const VERSION = '1.0.1';
-const CONTRACT = 'kooyumi.storage-google-redirect-cutover/1';
+// 489152fa B6 PR-6a: the input names both endpoints explicitly, so a third callback
+// (whimwren.com) is expressible and a rollback can return to any admitted callback.
+const CONTRACT = 'kooyumi.storage-google-redirect-cutover/2';
 export const GOOGLE_CLIENT_ID = '980987540427-hu235tq06q94cak7hsm9a6ds88kvpdig.apps.googleusercontent.com';
-export const OLD_CALLBACK = 'https://clued.pixelgrav.com/storage/google/callback';
-export const NEW_CALLBACK = 'https://kooyumi.pixelgrav.com/storage/google/callback';
+// The admitted callbacks come from the single issuer slot table.
+export const CALLBACKS = Object.freeze(ISSUER_SLOTS.map(slot => slot.reviewedOrigin + '/storage/google/callback'));
+export const OLD_CALLBACK = CALLBACKS[0];
+export const NEW_CALLBACK = CALLBACKS[1];
+export const WHIMWREN_CALLBACK = CALLBACKS[2];
 const FLAGS = ['execution_enabled', 'read_enabled', 'onboard_open'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const fail = () => { throw new Error('storage_google_redirect_input_invalid'); };
@@ -15,14 +22,14 @@ const exactKeys = (value, keys) => plain(value) && Reflect.ownKeys(value).length
   && keys.every(key => Object.hasOwn(value, key));
 
 export function validateCutover(input) {
-  if (!exactKeys(input, ['contract', 'storage_issuer_id', 'direction', 'expected_flags'])
+  if (!exactKeys(input, ['contract', 'storage_issuer_id', 'from', 'to', 'expected_flags'])
       || input.contract !== CONTRACT || typeof input.storage_issuer_id !== 'string'
       || !UUID.test(input.storage_issuer_id) || input.storage_issuer_id === '00000000-0000-0000-0000-000000000000'
-      || !['forward', 'reverse'].includes(input.direction)
+      || !CALLBACKS.includes(input.from) || !CALLBACKS.includes(input.to) || input.from === input.to
       || !exactKeys(input.expected_flags, FLAGS)
       || FLAGS.some(key => typeof input.expected_flags[key] !== 'boolean')) fail();
   return {
-    contract: CONTRACT, storage_issuer_id: input.storage_issuer_id, direction: input.direction,
+    contract: CONTRACT, storage_issuer_id: input.storage_issuer_id, from: input.from, to: input.to,
     expected_flags: Object.fromEntries(FLAGS.map(key => [key, input.expected_flags[key]])),
   };
 }
@@ -72,7 +79,7 @@ COMMIT;
 
 export function buildCutoverSql(input) {
   const m = validateCutover(input);
-  const [from, to] = m.direction === 'forward' ? [OLD_CALLBACK, NEW_CALLBACK] : [NEW_CALLBACK, OLD_CALLBACK];
+  const { from, to } = m;
   const flags = alias => FLAGS.map(key => `${alias}.${key} IS NOT DISTINCT FROM ${m.expected_flags[key]}`).join('\n      AND ');
   return `-- Reviewed deployment configuration only; not a schema migration or RPC.
 -- Quiesce new consent starts externally first. Zero live callbacks is not global

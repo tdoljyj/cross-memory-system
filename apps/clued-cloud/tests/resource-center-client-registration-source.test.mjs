@@ -115,6 +115,37 @@ test('either issuer mapping missing, duplicated, malformed or shared rejects bot
   }
 });
 
+// 489152fa B6 PR-6a: the whimwren.com slot is read from the same ISSUER_SLOTS table.
+const comResource = 'https://whimwren.com/mcp';
+const comNamespace = 'f'.repeat(32);
+const comConfiguration = () => ({ name: 'whimwren-cloud',
+  vars: { WHIMWREN_ALT_OAUTH_ORIGIN: 'https://kooyumi.pixelgrav.com', WHIMWREN_COM_OAUTH_ORIGIN: 'https://whimwren.com' },
+  kv_namespaces: [...oauthConfiguration().kv_namespaces, { binding: 'WHIMWREN_COM_OAUTH_KV', id: comNamespace }] });
+
+test('the whimwren.com resource selects the whimwren.com slot KV beside the two existing issuers', () => {
+  const config = comConfiguration();
+  assert.equal(oauthNamespace(config, comResource), comNamespace);
+  assert.equal(oauthNamespace(config, legacyResource), legacyNamespace);
+  assert.equal(oauthNamespace(config, kooyumiResource), kooyumiNamespace);
+});
+
+test('a whimwren.com resource without its binding or exact origin is refused', () => {
+  const missing = comConfiguration();
+  missing.kv_namespaces = missing.kv_namespaces.filter(item => item.binding !== 'WHIMWREN_COM_OAUTH_KV');
+  assert.throws(() => oauthNamespace(missing, comResource), /source_namespace_invalid/);
+  assert.throws(() => oauthNamespace(missing, legacyResource), /source_namespace_invalid/);
+  for (const origin of [undefined, '', 'http://whimwren.com', 'https://whimwren.com/', 'https://whimwren.com/mcp', 'https://other.pixelgrav.com']) {
+    const wrong = comConfiguration();
+    wrong.vars = { WHIMWREN_ALT_OAUTH_ORIGIN: 'https://kooyumi.pixelgrav.com', WHIMWREN_COM_OAUTH_ORIGIN: origin };
+    assert.throws(() => oauthNamespace(wrong, comResource), /source_namespace_invalid/);
+  }
+  // An unconfigured slot: the resource is known to the table but not bound in this
+  // configuration, so it fails while the two existing issuers keep working.
+  assert.throws(() => oauthNamespace(oauthConfiguration(), comResource), /source_namespace_invalid/);
+  assert.equal(oauthNamespace(oauthConfiguration(), legacyResource), legacyNamespace);
+  assert.equal(oauthNamespace(oauthConfiguration(), kooyumiResource), kooyumiNamespace);
+});
+
 test('provider collector performs one exact GET without redirects and removes secret before return', async () => {
   let count = 0;
   const clientId = 'id/with?query#fragment';

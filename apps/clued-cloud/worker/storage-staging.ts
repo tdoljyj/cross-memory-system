@@ -4,8 +4,8 @@
  *   single-use, 10-minute signed PUT URL plus its token. The token is HMAC-SHA256 under its own key
  *   (WHIMWREN_STORAGE_STAGING_URL_KEY) over owner, connection, Binding, staging_id, sha256, size, MIME
  *   and expiry. It travels in the `X-Clued-Upload-Token` request header (489152fa B8-C: the PUT
- *   endpoint also accepts `X-Whimwren-Upload-Token`, current name first, and required_headers still
- *   names the legacy header for un-upgraded clients), never in the URL, so
+ *   endpoint also accepts `X-Whimwren-Upload-Token`; both names with different values are refused like
+ *   any invalid token header, and required_headers still names the legacy header for un-upgraded clients), never in the URL, so
  *   request-URL logging cannot record it. The PUT endpoint accepts only that signature, never a
  *   Binding bearer, and nothing here logs a header.
  * - The staged object is AES-256-GCM in 64 KiB chunks under a per-object key
@@ -38,18 +38,18 @@ export const STAGING_CHUNK = 64 * 1024;
 export const STAGING_WINDOW_CHUNKS = 4;
 /** Decrypted windows kept by `readRange` (LRU): at most 1 MiB of plaintext per staged object. */
 export const STAGING_RANGE_CACHE_WINDOWS = 4;
-// 489152fa B8-C: the token header is read under the Whimwren name first; the Clued name stays accepted.
+// 489152fa B8-C: the token header is read under both names; both with different values are refused.
 // UPLOAD_TOKEN_HEADER stays exported with the legacy value, and required_headers (below) still tells
 // clients to send that legacy name until clients are upgraded.
 export const UPLOAD_TOKEN_HEADER_CURRENT = "x-whimwren-upload-token";
 export const UPLOAD_TOKEN_HEADER = "x-clued-upload-token";
 export const UPLOAD_TOKEN_HEADERS = [UPLOAD_TOKEN_HEADER_CURRENT, UPLOAD_TOKEN_HEADER] as const;
 function uploadTokenHeader(headers: Headers): string | null {
-  for (const name of UPLOAD_TOKEN_HEADERS) {
-    const value = headers.get(name);
-    if (value) return value;
-  }
-  return null;
+  const values = UPLOAD_TOKEN_HEADERS.map((name) => headers.get(name)).filter((value): value is string => !!value);
+  // 489152fa B8-C: both names with different values are refused like any invalid token header (upload_url_invalid),
+  // never one of the two picked silently.
+  if (values.length > 1 && values.some((value) => value !== values[0])) return null;
+  return values[0] ?? null;
 }
 const TAG = 16;
 const URL_CONTRACT = "clued.storage-staging-url/1";
@@ -539,7 +539,7 @@ export async function stageInline(runtime: StagingRuntime, tokenHash: string, in
   return receiveStaged(runtime, claims, bytes);
 }
 
-// ---- PUT /storage/staging/<staging_id>  (X-Clued-Upload-Token: <token>) ----------------------
+// ---- PUT /storage/staging/<staging_id>  (X-Clued-Upload-Token or X-Whimwren-Upload-Token: <token>) ----
 
 const uploadStatus: Record<StorageUploadCode, number> = {
   upload_url_invalid: 403, storage_binary_upload_disabled: 403, upload_url_used: 409, staging_expired: 410,

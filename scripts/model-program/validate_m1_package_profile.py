@@ -10,16 +10,23 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[2]
 M1=ROOT/'development/contracts/model-program/m1'
+# B8-A2/A3: m1/evidence/** moved to archive/development/contracts/model-program/m1/evidence/**.
+ARCHIVED_M1=ROOT/'archive/development/contracts/model-program/m1'
 SCRIPT=ROOT/'scripts/model-program/m1_prepare_package_variants.py'
 
 def load(p): return json.loads(Path(p).read_text(encoding='utf-8'))
+def evidence(name):
+    for base in (ARCHIVED_M1,M1):
+        candidate=base/'evidence'/name
+        if candidate.is_file(): return candidate
+    return ARCHIVED_M1/'evidence'/name
 def fail(m): print('FAIL: '+m,file=sys.stderr); raise SystemExit(1)
 def git_blob_sha1(p):
     b=Path(p).read_bytes()
     return hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
 
 def main():
-    closeout=load(M1/'evidence/M1ExperimentProfile003ExecutionCloseout_20260918.json')
+    closeout=load(evidence('M1ExperimentProfile003ExecutionCloseout_20260918.json'))
     if closeout.get('result')!='PASS / CLUED_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED':
         fail('M1-03 prerequisite not PASS')
 
@@ -42,7 +49,7 @@ def main():
     if matrix.get('m1_06_required_before_quality_selection') is not True:
         fail('quality selection moved before M1-06')
 
-    closeout1=load(M1/'evidence/M1PackageProfile001PreExecutionCloseout_20260918.json')
+    closeout1=load(evidence('M1PackageProfile001PreExecutionCloseout_20260918.json'))
     if closeout1.get('result')!='CANCELLED / CLUED_MODEL_M1_PKG_PROFILE_001_PRE_EXECUTION_NETWORK_ACCOUNTING_INCOMPLETE':
         fail('Profile 001 pre-execution closeout missing')
     if closeout1.get('attempt_accounting',{}).get('attempts_used')!=0 or closeout1.get('execution_observation',{}).get('process_started') is not False:
@@ -76,7 +83,7 @@ def main():
     if accounting.get('method')!='CONSERVATIVE_AT_REST_UPPER_BOUND' or accounting.get('install_mode')!='PIP_DOWNLOAD_THEN_OFFLINE_NO_INDEX_INSTALL' or accounting.get('fail_closed') is not True:
         fail('Profile 002 network accounting not fail-closed')
 
-    closeout2=load(M1/'evidence/M1PackageProfile002ExecutionCloseout_20260918.json')
+    closeout2=load(evidence('M1PackageProfile002ExecutionCloseout_20260918.json'))
     if closeout2.get('result')!='PASS / CLUED_MODEL_M1_PKG_PROFILE_002_VARIANTS_PREPARED_AND_INTEGRITY_VERIFIED':
         fail('Profile 002 PASS closeout missing')
     ex=closeout2.get('execution') or {}

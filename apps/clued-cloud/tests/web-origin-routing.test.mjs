@@ -154,6 +154,43 @@ test("look-alike hosts of the beamingface.com aliases are not admitted", async (
   assert.throws(() => new Request("https://beamingface.com@evil.test/"), TypeError);
 });
 
+// 489152fa B6 PR-6a: once the whimwren.com issuer slot is configured it stops being a
+// web alias, while the committed production config still lists it (that edit is PR-6b).
+test("an activated whimwren.com issuer slot takes whimwren.com out of the web aliases and admits its storage pages", async () => {
+  const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
+  const com = "https://whimwren.com", dev = "https://dev.whimwren.com";
+  const issuer = storage();
+  const production = { ...config.vars, WHIMWREN_OAUTH_ORIGIN: legacy,
+    WHIMWREN_COM_OAUTH_ORIGIN: com, WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN: "fixture-com-issuer-token",
+    WHIMWREN_COM_OAUTH_KV: issuer, WHIMWREN_AUTHORIZATION_ISSUER_TOKEN: "fixture-issuer-token", OAUTH_KV: storage(),
+    WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN: "fixture-alt-issuer-token", WHIMWREN_ALT_OAUTH_KV: storage(),
+    WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: com + "/storage/google/callback" };
+  const scoped = selectOAuthOrigin(new Request(com + "/mcp"), production);
+  assert.notEqual(scoped, production);
+  assert.equal(scoped.WHIMWREN_OAUTH_ORIGIN, com);
+  assert.equal(scoped.OAUTH_KV, issuer);
+  const unexpected = async () => { throw Error("issuer request must not reach the web alias handler"); };
+  assert.equal(await routeWebOrigin(new Request(com + "/"), scoped, unexpected), null);
+  assert.equal(await routeWebOrigin(new Request(com + "/mcp"), scoped, unexpected), null);
+  assert.equal(await routeWebOrigin(new Request(com + "/.well-known/oauth-authorization-server"), scoped, unexpected), null);
+  // dev.whimwren.com stays a web alias of the main issuer.
+  const devNative = await routeWebOrigin(new Request(dev + "/"), production, async () => new Response("native"));
+  assert.equal(await devNative.text(), "native");
+  const devConsent = await routeWebOrigin(new Request(dev + "/oauth/consent?x=1"), production, unexpected);
+  assert.equal(devConsent.status, 302);
+  assert.equal(devConsent.headers.get("location"), legacy + "/oauth/consent?x=1");
+  // whimwren.com's storage pages are admitted and kept on the registered callback origin.
+  for (const page of ["/storage", "/storage/admin", "/storage/connections", "/storage/onboard", "/storage/google/callback"]) {
+    const response = routeStorageOrigin(new Request(legacy + page + "?source=existing"), production);
+    assert.equal(response.status, 302, page);
+    assert.equal(response.headers.get("location"), com + page + "?source=existing");
+    assert.equal(routeStorageOrigin(new Request(com + page), production), null);
+  }
+});
+
+const storage = () => Object.freeze(Object.fromEntries(["get", "put", "delete", "list"].map(name =>
+  [name, () => { throw new Error("router must not access storage"); }])));
+
 test("whimwren.com and dev.whimwren.com enter the existing whimwren-cloud Worker as web aliases only", async () => {
   const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
   // B5a (PR-B): the Worker is whimwren-cloud and its vars carry the WHIMWREN_ names.

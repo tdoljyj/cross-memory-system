@@ -129,16 +129,17 @@ function safeAffinityKey(value: string | null) {
   return key.length >= 8 && key.length <= 256 && /^[A-Za-z0-9._~:-]+$/.test(key) ? key : null;
 }
 
-// 489152fa B8-C: current name first, the legacy name still accepted. Nothing here writes the header.
+// 489152fa B8-C: both names are accepted; both given with different values count as an invalid header
+// (neither picked). Nothing here writes the header.
 export const SESSION_ID_HEADER_CURRENT = "x-whimwren-session-id";
 export const SESSION_ID_HEADER = "x-clued-session-id";
 export const SESSION_ID_HEADERS = [SESSION_ID_HEADER_CURRENT, SESSION_ID_HEADER] as const;
 function sessionHeaderValue(headers: Headers) {
-  for (const name of SESSION_ID_HEADERS) {
-    const value = headers.get(name);
-    if (value) return value;
-  }
-  return null;
+  const values = SESSION_ID_HEADERS.map((name) => headers.get(name)).filter((value): value is string => !!value);
+  // 489152fa B8-C: both names with different values are refused like an invalid session header (not one picked
+  // silently); the caller then falls back exactly as it does for an unsafe or missing value.
+  if (values.length > 1 && values.some((value) => value !== values[0])) return null;
+  return values[0] ?? null;
 }
 
 export function resolveVersionAffinity(request: Request) {
@@ -146,7 +147,7 @@ export function resolveVersionAffinity(request: Request) {
   if (platformKey) return { key: platformKey, source: "platform_header", set_cookie: false } as const;
   const cookieKey = safeAffinityKey(cookieValue(request, "clued_version_key"));
   if (cookieKey) return { key: cookieKey, source: "clued_cookie", set_cookie: false } as const;
-  // 489152fa B8-C: the session id header is read under the Whimwren name first; the Clued name stays accepted.
+  // 489152fa B8-C: the session id header is read under both names; a conflicting pair counts as no header.
   const sessionKey = safeAffinityKey(sessionHeaderValue(request.headers));
   if (sessionKey) return { key: sessionKey, source: "session_header", set_cookie: false } as const;
   return { key: crypto.randomUUID(), source: "generated_cookie", set_cookie: true } as const;
