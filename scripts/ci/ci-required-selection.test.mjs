@@ -1100,7 +1100,7 @@ test('every Node suite runs when any file its tests reach through imports change
 });
 
 test('any workflow change runs the runner budget policy, the admission self-tests, the pinned-registry and the dependency-entry checks', () => {
-  assert.deepEqual(selectSuites('ci-suites', ['.github/workflows/trivy.yml']).suites, ['runner-budget-policy', 'admission-self-tests', 'pinned-registries', 'mechanical-outputs', 'ci-deps-entry']);
+  assert.deepEqual(selectSuites('ci-suites', ['.github/workflows/trivy.yml']).suites, ['fleet-publish-chain', 'runner-budget-policy', 'admission-self-tests', 'pinned-registries', 'mechanical-outputs', 'ci-deps-entry']);
 });
 
 test('a generator, the generated-file list or any file it names runs the mechanical-outputs audit', () => {
@@ -1679,11 +1679,11 @@ test('every job of any workflow that can run a suite needing application depende
     + '      - name: Run\n        run: node trusted/scripts/ci/ci-required-selection.mjs --run pinned-registries --root candidate\n';
   assert.deepEqual(appDependencyFindings('third.yml', third), [`third.yml other: can run pinned-registries, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`]);
   // A job on a GitHub-hosted image label is classified by that label: windows-2025 runs only the Windows suites (of them
-  // only fleet-contract needs the application dependencies, task 976a131c), ubuntu-24.04 runs the Linux ones; each is held
+  // only fleet-contract and fleet-publish-chain need the application dependencies, task 976a131c), ubuntu-24.04 runs the Linux ones; each is held
   // to the step for what it can run (Task 04f9b91b).
   const hosted = (label) => 'name: hosted\non:\n  pull_request:\njobs:\n  suites:\n    runs-on: ' + label + '\n    steps:\n'
     + '      - name: Run\n        run: node trusted/scripts/ci/ci-required-selection.mjs --run-selected ci-suites --root candidate\n';
-  const windowsFinding = [`hosted.yml suites: can run fleet-contract, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`];
+  const windowsFinding = [`hosted.yml suites: can run fleet-contract, fleet-publish-chain, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`];
   assert.deepEqual(appDependencyFindings('hosted.yml', hosted('windows-2025')), windowsFinding);
   assert.deepEqual(appDependencyFindings('hosted.yml', hosted('[self-hosted, Windows, X64]')), windowsFinding);
   assert.deepEqual(appDependencyFindings('hosted.yml', hosted('ubuntu-24.04')), [`hosted.yml suites: can run pinned-registries, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`]);
@@ -1695,9 +1695,9 @@ test('every job of any workflow that can run a suite needing application depende
     + '        run: node scripts/ci/ci-required-selection.mjs ' + run + '\n';
   const plannedStep = `and has no step "${PLAN_APP_DEPS_STEP}"`;
   assert.deepEqual(appDependencyFindings('p.yml', planned('windows-2025', '--run $suite --root .')),
-    [`p.yml part: can run fleet-contract, which need apps/clued-cloud, ${plannedStep}`]);
+    [`p.yml part: can run fleet-contract, fleet-publish-chain, which need apps/clued-cloud, ${plannedStep}`]);
   assert.deepEqual(appDependencyFindings('p.yml', planned('windows-2025', '--run-files $suite @files --only-named')),
-    [`p.yml part: can run fleet-contract, which need apps/clued-cloud, ${plannedStep}`]);
+    [`p.yml part: can run fleet-contract, fleet-publish-chain, which need apps/clued-cloud, ${plannedStep}`]);
   assert.deepEqual(appDependencyFindings('p.yml', planned('ubuntu-24.04', '--run "$suite" --root .')),
     [`p.yml part: can run pinned-registries, which need apps/clued-cloud, ${plannedStep}`]);
   // Each way to break the boarding form is a finding, on both affected parts.
@@ -1706,7 +1706,7 @@ test('every job of any workflow that can run a suite needing application depende
   const planStep = `      - name: ${PLAN_APP_DEPS_STEP}\n`;
   assert.equal(boarding.split(planStep).length - 1, 2, 'both affected parts install');
   assert.deepEqual(parts(boarding.replaceAll(planStep, '      - name: Install something\n')),
-    [`can run pinned-registries, which need apps/clued-cloud, ${plannedStep}`, `can run fleet-contract, which need apps/clued-cloud, ${plannedStep}`]);
+    [`can run pinned-registries, which need apps/clued-cloud, ${plannedStep}`, `can run fleet-contract, fleet-publish-chain, which need apps/clued-cloud, ${plannedStep}`]);
   assert.deepEqual(parts(boarding.replaceAll(planStep, `${planStep}        if: steps.select.outputs.app_deps != '[]'\n`)),
     [`"${PLAN_APP_DEPS_STEP}" has a condition (steps.select.outputs.app_deps != '[]'); it must run every time`,
       `"${PLAN_APP_DEPS_STEP}" has a condition (steps.select.outputs.app_deps != '[]'); it must run every time`]);
@@ -1729,7 +1729,7 @@ test('a job that takes its suite from a variable is held to the same application
   const planStep = `      - name: ${PLAN_APP_DEPS_STEP}\n`;
   const selectStep = '      - name: Select the application dependencies the affected suites need\n        id: select\n';
   assert.ok(targeted.includes(planStep) && targeted.includes(selectStep));
-  const needing = 'can run fleet-contract, which need apps/clued-cloud';
+  const needing = 'can run fleet-contract, fleet-publish-chain, which need apps/clued-cloud';
   // The suite from the environment ($env:SUITE, no plan): no install step.
   const start = targeted.indexOf(planStep), end = targeted.indexOf('\n      - ', start + planStep.length) + 1;
   assert.deepEqual(msgs(targeted.slice(0, start) + targeted.slice(end)), [`${needing}, and has no step "${PLAN_APP_DEPS_STEP}"`]);
@@ -1763,16 +1763,16 @@ const exprMsgs = (runsOn, run) => appDependencyFindings('t.yml', exprJob(runsOn,
 const noStep = (suites) => [`can run ${suites}, which need apps/clued-cloud, and has no step "${PLAN_APP_DEPS_STEP}"`];
 
 test('runs-on an expression that is not a placed route is held to the suites of both platforms', () => {
-  assert.deepEqual(exprMsgs('${{ matrix.os }}', 'node scripts/ci/ci-required-selection.mjs --run "$suite" --root .'), noStep('pinned-registries, fleet-contract'));
+  assert.deepEqual(exprMsgs('${{ matrix.os }}', 'node scripts/ci/ci-required-selection.mjs --run "$suite" --root .'), noStep('pinned-registries, fleet-contract, fleet-publish-chain'));
 });
 
 test('a PowerShell sub-expression suite name is a variable', () => {
-  assert.deepEqual(exprMsgs('windows-2025', '& node scripts/ci/ci-required-selection.mjs --run "$($row.suite)" --root .'), noStep('fleet-contract'));
+  assert.deepEqual(exprMsgs('windows-2025', '& node scripts/ci/ci-required-selection.mjs --run "$($row.suite)" --root .'), noStep('fleet-contract, fleet-publish-chain'));
 });
 
 test('--run=$s and two spaces before the suite are variables', () => {
-  assert.deepEqual(exprMsgs('windows-2025', 'node scripts/ci/ci-required-selection.mjs --run=$s --root .'), noStep('fleet-contract'));
-  assert.deepEqual(exprMsgs('windows-2025', 'node scripts/ci/ci-required-selection.mjs --run  $s --root .'), noStep('fleet-contract'));
+  assert.deepEqual(exprMsgs('windows-2025', 'node scripts/ci/ci-required-selection.mjs --run=$s --root .'), noStep('fleet-contract, fleet-publish-chain'));
+  assert.deepEqual(exprMsgs('windows-2025', 'node scripts/ci/ci-required-selection.mjs --run  $s --root .'), noStep('fleet-contract, fleet-publish-chain'));
 });
 
 // The execution proof requires every registered step of a required primary to succeed (clued-gated-proof.mjs); only
@@ -3904,4 +3904,25 @@ test('0c6f1017 run-files: a suite that does not run the executor still refuses, 
   // a file no suite runs at all is never replaced, even beside one that is
   await assert.rejects(selection.resolveRunFiles('resident-node', { root: ROOT, files: [FLEET_PUBLISH, 'scripts/ci/ci-required-selection.test.mjs'], env: process.env }),
     (error) => error instanceof selection.RunFilesError && error.unmatched.includes('scripts/ci/ci-required-selection.test.mjs') && error.hints.some((line) => line.startsWith(FLEET_PUBLISH + ' runs in resident-node')));
+});
+
+// e4117208 (PR-2): the publish chain rehearsal runs on the paths the chain is made of, and the chain is defined in one place, fleet-plan.mjs:
+// every file of the package tree (universal.mjs selectTree, the one rule of what a package holds) and every TOOLS entry selects it, so a file
+// added to the chain later cannot reach main without the rehearsal.
+test('e4117208: fleet-publish-chain is selected by every TOOLS entry and every file selectTree takes, and runs its one file', async () => {
+  const fleet = path.join(ROOT, 'work', 'independent-ci-resident-v1', 'rollout', 'fleet');
+  const { TOOLS, gitTree } = await import(pathToFileURL(path.join(fleet, 'fleet-plan.mjs')).href);
+  const { selectTree } = await import(pathToFileURL(path.join(fleet, 'universal.mjs')).href);
+  const { listing, read } = await gitTree({ root: ROOT, commit: 'HEAD' });
+  const files = [...TOOLS, ...await selectTree(listing, read)];
+  assert.ok(TOOLS.length === 3 && files.length > TOOLS.length);
+  const missed = files.filter((file) => !selectSuites('ci-suites', [file]).suites.includes('fleet-publish-chain'));
+  assert.deepEqual(missed, [], 'files of the package no pattern of fleet-publish-chain selects');
+  for (const input of ['apps/clued-cloud/supabase/migrations/20261002220000_owner_grants_v1.sql', '.github/workflows/clued-fleet-publish.yml']) {
+    assert.ok(selectSuites('ci-suites', [input]).suites.includes('fleet-publish-chain'), input);
+  }
+  const test = 'work/independent-ci-resident-v1/rollout/test/fleet-publish-chain.e2e.test.mjs';
+  assert.ok(SUITE_COMMANDS['fleet-publish-chain'].some((command) => command.argv.some((arg) => path.posix.join(command.cwd, arg) === test)), 'the suite runs the rehearsal file');
+  assert.deepEqual(selection.suitePlatforms('fleet-publish-chain'), ['win32']);
+  assert.equal(selection.SUITE_APP_DEPENDENCIES['fleet-publish-chain'], 'apps/clued-cloud');
 });

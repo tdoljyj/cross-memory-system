@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream, realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -92,6 +93,32 @@ function inspect(kind, location, target, code, detail) {
 // into the same directory, so a machine fetches a pinned file once, whichever of the two needs it first. The elevated lanes' cache is
 // admin-only (the hard-link source of elevated installs) and stays theirs: publish never elevates.
 export const PREREQ_CACHE_ROOT = 'C:\\ProgramData\\CluedBootstrap\\prereq';
+// The guarded prereq step's cache root override (task e4117208 T4): CLUED_FLEET_PREREQ_CACHE_ROOT, honoured only when its real
+// location is under the real temp dir (a rehearsal's override). Unset or empty: null, and PREREQ_CACHE_ROOT stands. A value that
+// cannot be had, or whose real location falls outside (a link under the temp dir pointing out included), is null too: a
+// production mis-setting falls back to the default instead of refusing the publish over it.
+export function prereqCacheRootFromEnv(env = process.env) {
+  const value = env.CLUED_FLEET_PREREQ_CACHE_ROOT;
+  if (typeof value !== 'string' || !value) return null;
+  const tmp = realpathSync(os.tmpdir());
+  const wanted = path.resolve(value);
+  // the nearest existing ancestor, real: a link under the temp dir that points out is out
+  let probe = wanted;
+  for (;;) {
+    let real;
+    try { real = realpathSync(probe); } catch (error) {
+      if (error?.code !== 'ENOENT') return null;
+      const parent = path.dirname(probe);
+      if (parent === probe) return null;
+      probe = parent;
+      continue;
+    }
+    const tail = path.relative(probe, wanted);
+    const full = tail ? path.join(real, tail) : real;
+    const under = path.relative(tmp, full);
+    return under && !under.startsWith('..') && !path.isAbsolute(under) ? full : null;
+  }
+}
 export const cachedPrereqFile = root => item => path.join(root, item.sha256, item.fileName);
 // bootstrap.ps1 Get-Prereq: five attempts, 1, 2, 4 and 8 seconds apart
 const FETCH_ATTEMPTS = 5;
