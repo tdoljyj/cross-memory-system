@@ -148,6 +148,7 @@
       "files": [
         "work/independent-ci-resident-v1/rollout/fleet/bootstrap.ps1",
         "work/independent-ci-resident-v1/rollout/fleet/install.mjs",
+        "work/independent-ci-resident-v1/rollout/fleet/test/first-install.test.mjs",
         "work/independent-ci-resident-v1/rollout/fleet/test/install.test.mjs",
         "work/independent-ci-resident-v1/windows/fleet-reinstall-interactive.ps1"
       ],

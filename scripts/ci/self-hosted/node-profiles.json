@@ -75,7 +75,7 @@
       "wsl_processors": 16,
       "wsl_swap_gb": 8,
       "suspend_free_memory_gb": 6.0,
-      "resume_free_memory_gb": 10.0
+      "resume_free_memory_gb": 8.0
     }
   },
   "lifecycle_states": [
