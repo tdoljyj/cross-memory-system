@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import test from 'node:test';
 import { schedulingFixture, uuid, digest, sha } from './ci-scheduling-stage1-fixture.mjs';
 import { buildStateSql, buildStageSql, buildActivateSql, proofOf, verifierOf } from '../scripts/issuer-provision.mjs';
-import { ISSUERS } from '../scripts/kooyumi-issuer-provision.mjs';
+import { ISSUERS } from '../scripts/alt-issuer-provision.mjs';
 import { seedFixtures } from '../scripts/drill-test-sync.mjs';
 import { buildPreflightSql, buildCutoverSql, GOOGLE_CLIENT_ID, OLD_CALLBACK, NEW_CALLBACK, WHIMWREN_CALLBACK }
   from '../scripts/storage-google-redirect-cutover.mjs';
@@ -114,7 +114,7 @@ test('B8: the generated SQL, the Grant door and execution_current work where the
   await t.test('execution_current answers under the new name', async () => {
     const ci = await f.connect('anon');
     const repository = 'fixture/repository-12345';
-    const env = { CLUED_SUPABASE_URL: URL_BASE, CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' };
+    const env = { WHIMWREN_SUPABASE_URL: URL_BASE, WHIMWREN_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' };
     let asked = 0;
     const fetchImpl = async (url, init) => {
       const name = String(url).slice(`${URL_BASE}/rest/v1/rpc/`.length);

@@ -56,13 +56,21 @@ test('the integrated gitleaks bytes match the exact preregistered scan-start Sou
   const third = load('fixtures/whimwren-b4-relay-audience-prereg.json');
   const relay = third.rows.find(r => r.file === FILE);
   assert.equal(third.installed, true);
-  const now = fs.readFileSync(new URL(FILE, ROOT), 'utf8');
-  assert.equal(workflowBlob(now), relay.after);
-  assert.equal(relay.before, row.after);
-  const second = relay.swaps.reduce((t, [from, to, count]) => {
+  // Whimwren 改名收尾：盘上是第四轮（只认新名）那一版，同样先倒回第三轮装上的那一版。
+  const fourth = load('fixtures/whimwren-b4-single-name-prereg.json');
+  const single = fourth.rows.find(r => r.file === FILE);
+  assert.equal(fourth.installed, true);
+  const undo = (value, swaps) => swaps.reduce((t, [from, to, count]) => {
     assert.equal(t.split(to).length, count + 1, to);
     return t.split(to).join(from);
-  }, now);
+  }, value);
+  const now = fs.readFileSync(new URL(FILE, ROOT), 'utf8');
+  assert.equal(workflowBlob(now), single.after);
+  assert.equal(single.before, relay.after);
+  const before = undo(now, single.swaps);
+  assert.equal(workflowBlob(before), relay.after);
+  assert.equal(relay.before, row.after);
+  const second = undo(before, relay.swaps);
   assert.equal(workflowBlob(second), row.after);
   assert.equal(row.before, B4_ENV);
   const disk = execFileSync('git', ['cat-file', 'blob', row.before], { cwd: new URL('.', ROOT), encoding: 'utf8' });

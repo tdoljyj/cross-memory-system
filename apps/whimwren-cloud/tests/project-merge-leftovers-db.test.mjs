@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
-import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { allowTestIssuerCredentials, CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 
@@ -110,7 +110,10 @@ before(async () => {
   [owner, allToken, ['context:read', 'context:write'], ['*']]);
   gateway = await connect();
   await setWorkerGatewayCaller(gateway);
-  for (const name of names.filter(name => name >= migrationName)) await apply(name);
+  for (const name of names.filter(name => name >= migrationName)) {
+    if (name === CV1_STOP) await testCredentialsToCv2(admin, [allToken]);
+    await apply(name);
+  }
   await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'other@example.invalid',now())`, [stranger]);
   await binding(['*'], { user: stranger, token: strangerToken });
 });

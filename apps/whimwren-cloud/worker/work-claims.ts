@@ -298,6 +298,16 @@ export function withWorkClaimContext(
       + (body.active_work_claims.some((claim) => asRecord(claim)?.confirmed === true)
         ? " First check the key of each claim that is yours: whimwren_work_renew action=ack_key with its claim_id and the lease_key from your compaction summary." : ""),
     ...(body.tasks_left_open ? { tasks_left_open: body.tasks_left_open } : {}),
+    // Release reminders (task 2f860ac8): the SQL fold has carried
+    // unreleased_work_claims since 20261229200000, but this fold-in
+    // dropped it, so no Agent ever saw it on resume.
+    ...(Array.isArray(body.unreleased_work_claims) && body.unreleased_work_claims.length
+      ? {
+          unreleased_work_claims: body.unreleased_work_claims,
+          unreleased_work_claims_next_step:
+            "Claims under this connection flagged as done or expiring but not released. For each: release it with whimwren_work_release if the work is done, renew it if you are still working, or say why it stays. Do not leave a finished claim unreleased.",
+        }
+      : {}),
     work_claim_profile: body.work_claim_profile ?? null,
   };
 }

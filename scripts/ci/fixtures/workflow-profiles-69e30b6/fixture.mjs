@@ -28,6 +28,8 @@ function read(name){const b=fs.readFileSync(new URL('./'+name,import.meta.url)),
 export function loadHistoricalWorkflowProfiles69e(){
   try{
     const semantic=parseWorkflowProfiles(read('profiles.disk3.json')),order=JSON.parse(read('profile-member-order.json'));
+    // The reader returns today's schema name; that commit's bytes carry the one from before the Whimwren rename.
+    semantic.schema='clued.gated-proof-profiles/2';
     if(!Array.isArray(order)||order.length!==275)fail();
     const keys=new Map(order.map(row=>[JSON.stringify(row.path),row.keys]));
     if(keys.size!==order.length)fail();let visited=0;

@@ -98,8 +98,8 @@ test('complete catalogue keeps required application CI and separately admits exa
   const qfile=Object.keys(PUBLISHER_PR_QUALIFICATION_FILES)[1],f=fixture(qfile),file='.github/workflows/application.yml';
   const text='name: App\non:\n  pull_request:\njobs:\n  main:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo application\n';
   const value=parseYaml(text),accepted_roles=roles(value),profile=compileRegisteredWorkflow(text,{primary_ids:['main'],parseYaml,accepted_roles});
-  const registry={schema:'clued.gated-proof-profiles/2',workflows:{[file]:profile}};
-  const roleSpecs={schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:accepted_roles}}}};
+  const registry={schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:profile}};
+  const roleSpecs={schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:accepted_roles}}}};
   const tip='a'.repeat(40),head='b'.repeat(40),repository='tdoljyj/cross-memory-system';
   const call=async(qualificationRegistry=f.registry,candidate=f.text)=>{
     const read=async route=>route.includes('/contents/.github/workflows?')?

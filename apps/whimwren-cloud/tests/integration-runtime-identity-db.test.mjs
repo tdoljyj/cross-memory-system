@@ -1,6 +1,6 @@
 import { stopCluster, startCluster, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS } from './cluster-cleanup.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
-import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { allowTestIssuerCredentials, CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -106,6 +106,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       await admin.query('insert into auth.users(id, email) values ($1, $2)', [id, `${id}@whimwren.test`]);
       return id;
     };
+    const rawProofs = [];
     const rawBinding = async (user, { scopes = ['context:read', 'context:write', 'audit:read'], organization = null,
       workspace = null, createdAt = null } = {}) => {
       const token = `whimwren_bnd_${crypto.randomBytes(24).toString('hex')}`;
@@ -118,6 +119,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
           case when $4::uuid is null then null else now() + interval '1 day' end,
           case when $4::uuid is null then null else 'agent_binding' end, coalesce($6, now())) returning id`,
       [user, sha(token), scopes, organization, workspace, createdAt]);
+      rawProofs.push(sha(token));
       return { id: rows[0].id, token, hash: sha(token), user };
     };
     const issuer = sha('integration-identity-issuer');
@@ -287,7 +289,10 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
     });
 
     // every later migration, in production order
-    for (const name of migrations.filter((name) => name > GRANTS)) await apply(name);
+    for (const name of migrations.filter((name) => name > GRANTS)) {
+      if (name === CV1_STOP) await testCredentialsToCv2(admin, rawProofs);
+      await apply(name);
+    }
     assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
     earlyWriterInstalled = true;
     const gateway=await connect();

@@ -42,8 +42,8 @@ function publisherGraphFixture(query,variables,tip,texts=publisherFixtureTexts) 
     {__typename:'Blob',oid:workflowBlob(texts[file]),byteSize:Buffer.byteLength(texts[file]),text:texts[file],isBinary:false,isTruncated:false}]))}}};
 }
 const snapshotFixtureFiles={
-  [snapshotProfile]:JSON.stringify({schema:'clued.gated-proof-profiles/2',workflows:{}}),
-  'scripts/ci/whimwren-gated-proof-role-specs.json':JSON.stringify({schema:'clued.gated-proof-role-specs/2',workflows:{}}),
+  [snapshotProfile]:JSON.stringify({schema:'whimwren.gated-proof-profiles/2',workflows:{}}),
+  'scripts/ci/whimwren-gated-proof-role-specs.json':JSON.stringify({schema:'whimwren.gated-proof-role-specs/2',workflows:{}}),
   'scripts/ci/whimwren-work-admission.mjs':'trusted gate',
   'scripts/ci/whimwren-docs-only.py':'trusted classifier',
   'scripts/ci/test_whimwren_docs_only.py':'trusted classifier tests',
@@ -135,8 +135,8 @@ test('exact registered dispatch publisher remains outside the PR test catalogue;
   const text='catalogue fixture',parsed={on:{pull_request:null},jobs:{main:{'runs-on':'ubuntu-latest',steps:[{run:'node --test'}]}}};
   const roles=[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
   const profile=compileRegisteredWorkflow(text,{primary_ids:['main'],parseYaml:()=>parsed,accepted_roles:roles});
-  const profiles={schema:'clued.gated-proof-profiles/2',workflows:{[file]:profile}};
-  const roleSpecs={schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
+  const profiles={schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:profile}};
+  const roleSpecs={schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
   const tip='c'.repeat(40),content=(p,t)=>({type:'file',path:p,sha:workflowBlob(t),encoding:'base64',size:Buffer.byteLength(t),content:Buffer.from(t).toString('base64')});
   const call=async({candidate=after,publisherRegistry=registry}={})=>{
     const read=async route=>route.includes('/contents/.github/workflows?')?
@@ -159,7 +159,7 @@ test('trusted snapshot admits the complete profile registry through 2 MiB withou
     const text=paddedSnapshot(snapshotProfile,bytes);
     withSnapshotFixture({[snapshotProfile]:text},({workspace,tip,workflows})=>{
       const snapshot=loadProofSnapshot(workspace,tip,workflows);
-      assert.equal(snapshot.profiles.schema,'clued.gated-proof-profiles/2');
+      assert.equal(snapshot.profiles.schema,'whimwren.gated-proof-profiles/2');
       assert.equal(snapshot.files[snapshotProfile],workflowBlob(text));
       assert.equal(snapshot.tip,tip);
     });
@@ -197,8 +197,8 @@ function executionWorld({conclusion='success',moveTip=false,moveSource=false,cha
   const parsed={on:{pull_request:null},jobs:{main:{'runs-on':'ubuntu-latest',steps:[{name:'Real primary',run:'node actual-tests.mjs'}]}}};
   const roles=[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
   const profile=compileRegisteredWorkflow(text,{primary_ids:['main'],parseYaml:()=>parsed,accepted_roles:roles});
-  const profiles={schema:'clued.gated-proof-profiles/2',workflows:{[file]:profile}};
-  const roleSpecs={schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
+  const profiles={schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:profile}};
+  const roleSpecs={schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
   const texts={'scripts/ci/whimwren-gated-proof-profiles.json':JSON.stringify(profiles),
     'scripts/ci/whimwren-gated-proof-role-specs.json':JSON.stringify(roleSpecs),
     'scripts/ci/whimwren-work-admission.mjs':'trusted gate',
@@ -411,8 +411,8 @@ test('complete catalogue retains counted CI when a PR deletes its gate; non-CI e
   const text='catalogue source',parsed={on:{pull_request:null},jobs:{main:{'runs-on':'ubuntu-latest',steps:[{run:'node --test'}]}}};
   const roles=[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
   const profile=compileRegisteredWorkflow(text,{primary_ids:['main'],parseYaml:()=>parsed,accepted_roles:roles});
-  const registry={schema:'clued.gated-proof-profiles/2',workflows:{[file]:profile}};
-  const roleSpecs={schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
+  const registry={schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:profile}};
+  const roleSpecs={schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
   const tip='c'.repeat(40),other='.github/workflows/maintenance.yml';
   const body='\njobs:\n  short:\n    runs-on: ubuntu-slim\n    timeout-minutes: 5\n    steps:\n      - run: echo short';
   const old='on: workflow_dispatch'+body,newText='on: workflow_dispatch\n# changed comment'+body;
@@ -686,8 +686,8 @@ function sevenConsumerExecutionWorld({moveMain=false,sourceRegistries=null}={}) 
 }
 
 test('inactive External2 arrays preserve predecessor-only worlds; malformed or mixed enrollment still refuses',()=>{
-  const root=()=>({schema:'clued.gated-proof-profiles/2',workflows:{},future_workflows:Array(7).fill({})});
-  const roles=()=>({schema:'clued.gated-proof-role-specs/2',workflows:{},future_workflows:Array(7).fill({})});
+  const root=()=>({schema:'whimwren.gated-proof-profiles/2',workflows:{},future_workflows:Array(7).fill({})});
+  const roles=()=>({schema:'whimwren.gated-proof-role-specs/2',workflows:{},future_workflows:Array(7).fill({})});
   assert.equal(external2FutureWorkflowCatalogue(root(),roles()).passed,true,'absent External2 is inactive');
   const emptyRoot=root(),emptyRoles=roles();emptyRoot.external2_future_workflows=[];emptyRoles.external2_future_workflows=[];
   assert.equal(external2FutureWorkflowCatalogue(emptyRoot,emptyRoles).passed,true,'explicit empty External2 is inactive');
@@ -838,7 +838,7 @@ test('same workflow path selects independent roles by exact source blob',()=>{
   const oldRoles=[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
   const newRoles=[{job_id:'main',definition_sha256:roleDefinitionDigest(newer.jobs.main)}];
   const text='old fixture',newText='new fixture';
-  const specs={schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{
+  const specs={schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{
     [workflowBlob(text)]:oldRoles,[workflowBlob(newText)]:newRoles}}}};
   assert.deepEqual(rolesForSource(specs,file,workflowBlob(newText)),newRoles);
   assert.throws(()=>compileRegisteredWorkflow(newText,{primary_ids:['main'],parseYaml:()=>newer,accepted_roles:oldRoles}));
@@ -848,8 +848,8 @@ test('executed source requires exact trusted registration and per-source roles',
   const text='source fixture',parsed={on:{pull_request:null},jobs:{main:{'runs-on':'ubuntu-latest',steps:[{run:'node --test'}]}}};
   const roles=[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
   const profile=compileRegisteredWorkflow(text,{primary_ids:['main'],parseYaml:()=>parsed,accepted_roles:roles});
-  const registry={schema:'clued.gated-proof-profiles/2',workflows:{[file]:profile}};
-  const roleSpecs={schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
+  const registry={schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:profile}};
+  const roleSpecs={schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}};
   const content={type:'file',path:file,sha:profile.workflow_blob,size:Buffer.byteLength(text),encoding:'base64',content:Buffer.from(text).toString('base64')};
   const routes=[];const call=extra=>workflowSourceOf({...options,registry,roleSpecs,
     graphRead:async()=>payload(),read:async route=>{routes.push(route);return content;},...extra});
@@ -886,9 +886,9 @@ test('shadow source observation reads the API rather than trusting event fields,
     const roles=[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
     const profile=compileRegisteredWorkflow(text,{primary_ids:['main'],parseYaml:()=>parsed,accepted_roles:roles});
     fs.writeFileSync(path.join(workspace,'scripts/ci/whimwren-gated-proof-profiles.json'),JSON.stringify({
-      schema:'clued.gated-proof-profiles/2',workflows:{[file]:profile}}));
+      schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:profile}}));
     fs.writeFileSync(path.join(workspace,'scripts/ci/whimwren-gated-proof-role-specs.json'),JSON.stringify({
-      schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}}));
+      schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}}));
     const completed={...run,path:file,status:'completed',conclusion:'success'};
     const content={type:'file',path:file,sha:profile.workflow_blob,size:Buffer.byteLength(text),encoding:'base64',content:Buffer.from(text).toString('base64')};
     const options={env:{GITHUB_REPOSITORY:repository},workspace,eventName:'workflow_run',
@@ -920,8 +920,8 @@ test('source shadow observes a bounded identity log without granting execution o
     const parsed={on:{pull_request:null},jobs:{'admission-gate':{steps:[]},main:{'runs-on':'ubuntu-latest',steps:[{run:'node --test'}]}}};
     const roles=[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
     const profile=compileRegisteredWorkflow(text,{primary_ids:['main'],parseYaml:()=>parsed,accepted_roles:roles});
-    fs.writeFileSync(path.join(workspace,'scripts/ci/whimwren-gated-proof-profiles.json'),JSON.stringify({schema:'clued.gated-proof-profiles/2',workflows:{[file]:profile}}));
-    fs.writeFileSync(path.join(workspace,'scripts/ci/whimwren-gated-proof-role-specs.json'),JSON.stringify({schema:'clued.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}}));
+    fs.writeFileSync(path.join(workspace,'scripts/ci/whimwren-gated-proof-profiles.json'),JSON.stringify({schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:profile}}));
+    fs.writeFileSync(path.join(workspace,'scripts/ci/whimwren-gated-proof-role-specs.json'),JSON.stringify({schema:'whimwren.gated-proof-role-specs/2',workflows:{[file]:{sources:{[profile.workflow_blob]:roles}}}}));
     const completed={...run,path:file,status:'completed',conclusion:'success',pull_requests:[{number:5}]};
     const job={id:8,run_id:run.id,run_attempt:run.run_attempt,name:'admission-gate',status:'completed',conclusion:'success'};
     const result={mode:'gate',event:'pull_request',head_sha:head,base_sha:base,pr_ref:repository+'#5',enforced:true,admitted:true,verdict:'ADMITTED'};

@@ -3,7 +3,7 @@
   "external2_future_workflows": [],
   "future_workflows": [],
   "native617_pending_sources": [],
-  "schema": "clued.gated-proof-profiles/3",
+  "schema": "whimwren.gated-proof-profiles/3",
   "workflows": {
     ".github/workflows/contract-placement.yml": {
       "accepted_sources": [

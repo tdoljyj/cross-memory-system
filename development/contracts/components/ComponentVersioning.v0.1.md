@@ -31,7 +31,7 @@ The Worker is built with the manifest's versions and reports them:
 
 - `/.well-known/whimwren-continuity` and `/v1/continuity/bootstrap`: `components: { schema, versions, source_commit }`, beside `kernel_version` and `lifecycle.contract.version`;
 - `/healthz`: `components` (the version map) beside `version` and `source_commit`;
-- every successful `whimwren_session_resume`: `clued_components`, independent of the work-claims flag.
+- every successful `whimwren_session_resume`: `whimwren_components`, independent of the work-claims flag.
 
 These describe the released build. A checkout ahead of production is unreleased work, not a mismatch to repair.
 
@@ -40,7 +40,7 @@ These describe the released build. A checkout ahead of production is unreleased 
 `scripts/hooks/whimwren_version_check.py` runs in Claude Code at two moments only, never on a schedule:
 
 - **SessionStart**: reads the service's component versions and compares them with this checkout's manifest, and with every installed copy of the Whimwren Skill it finds (`~/.claude/skills/whimwren`, synced claude.ai Skills under `~/.claude/skills/synced/*/whimwren`, `$CODEX_HOME/skills/whimwren`; copies still under the old folder name `clued` are found too). It reports a checkout older than the service, a contract newer than the served one, and a Skill copy that has no version, is older than the latest, or whose files differ from its version (for example a missing `references/`).
-- **PostToolUse on `whimwren_session_resume`**: compares the resume's `contract_version` and `clued_components` with the checkout. A newer served contract tells the Agent to read and follow the served contract, as agent-contract §1.6 requires.
+- **PostToolUse on `whimwren_session_resume`**: compares the resume's `contract_version` and `whimwren_components` with the checkout. A newer served contract tells the Agent to read and follow the served contract, as agent-contract §1.6 requires.
 
 The hook adds context and never blocks. `WHIMWREN_VERSION_CHECK=off` disables it; `=offline` skips the service read; `WHIMWREN_ORIGIN` sets the service origin.
 

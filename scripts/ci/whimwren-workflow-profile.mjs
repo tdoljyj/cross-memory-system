@@ -5,12 +5,12 @@ export const COMPONENT_VERSION = "1.0.11";
 // line remains a separate plaintext JSON string on a separate physical line.
 // Consumers receive the original /2 semantic value; raw Source pins still bind
 // the actual disk bytes, never this decoded projection.
-export const WORKFLOW_PROFILES_SCHEMA_V2='clued.gated-proof-profiles/2';
-export const WORKFLOW_PROFILES_SCHEMA_V3='clued.gated-proof-profiles/3';
-// Whimwren 改名 B4：登记表的 schema 名先新旧都读，磁盘上仍写旧名；等可信主线都能读新名，再把两份登记表换成新名。
-const RENAMED_PROFILES_SCHEMAS=new Map([['whimwren.gated-proof-profiles/2',WORKFLOW_PROFILES_SCHEMA_V2],
-  ['whimwren.gated-proof-profiles/3',WORKFLOW_PROFILES_SCHEMA_V3]]);
-export const ROLE_SPECS_SCHEMAS=Object.freeze(['clued.gated-proof-role-specs/2','whimwren.gated-proof-role-specs/2']);
+export const WORKFLOW_PROFILES_SCHEMA_V2='whimwren.gated-proof-profiles/2';
+export const WORKFLOW_PROFILES_SCHEMA_V3='whimwren.gated-proof-profiles/3';
+// Catalogues in old commits carry the schema names from before the Whimwren rename. They are read, never written.
+const RENAMED_PROFILES_SCHEMAS=new Map([['clued.gated-proof-profiles/2',WORKFLOW_PROFILES_SCHEMA_V2],
+  ['clued.gated-proof-profiles/3',WORKFLOW_PROFILES_SCHEMA_V3]]);
+export const ROLE_SPECS_SCHEMAS=Object.freeze(['whimwren.gated-proof-role-specs/2','clued.gated-proof-role-specs/2']);
 export const WORKFLOW_PROFILES_MAX_BYTES=2097152;
 export const WORKFLOW_SOURCE_MAX_BYTES=524288;
 export const WORKFLOW_SOURCE_MAX_LINES=8192;
@@ -476,7 +476,7 @@ export function futureWorkflowCatalogue(registry,specs) {
   const bad=reason=>({passed:false,state:'unknown',reason});
   try {
     registry=decodeWorkflowProfiles(registry);
-    if(registry?.schema!=='clued.gated-proof-profiles/2' || !ROLE_SPECS_SCHEMAS.includes(specs?.schema))
+    if(registry?.schema!==WORKFLOW_PROFILES_SCHEMA_V2 || !ROLE_SPECS_SCHEMAS.includes(specs?.schema))
       return bad('future catalogue schema missing');
     const entries=registry.future_workflows??[],roleEntries=specs.future_workflows??[];
     if(!Array.isArray(entries) || !Array.isArray(roleEntries) || entries.length>7 || roleEntries.length!==entries.length)
@@ -674,7 +674,7 @@ export function registeredWorkflowSource(registry,file,blob) {
   const unknown=reason=>({passed:false,state:'unknown',reason});
   try {
     registry=decodeWorkflowProfiles(registry);
-    if(registry?.schema!=='clued.gated-proof-profiles/2')return unknown('source registry schema missing');
+    if(registry?.schema!==WORKFLOW_PROFILES_SCHEMA_V2)return unknown('source registry schema missing');
     if(!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(file) || !/^[a-f0-9]{40}$/.test(blob))
       return unknown('CI source identity invalid');
     const root=registry.workflows?.[file];
@@ -706,7 +706,7 @@ export function registeredWorkflowSource(registry,file,blob) {
 export function selectRegisteredProfiles(registry,sources,{sourceApproved,directoryComplete}={}) {
   try {
   registry=decodeWorkflowProfiles(registry);
-  if(registry?.schema!=='clued.gated-proof-profiles/2' || !(sources instanceof Map) ||
+  if(registry?.schema!==WORKFLOW_PROFILES_SCHEMA_V2 || !(sources instanceof Map) ||
     directoryComplete!==true || sourceApproved!==true || !sources.size)
     return {passed:false,state:'unknown',reason:'source approval/directory/registry missing'};
   const selected={schema:registry.schema,workflows:{}};
@@ -789,7 +789,7 @@ export function external2FutureWorkflowCatalogue(registry,specs) {
   const bad=reason=>({passed:false,state:'unknown',reason});
   try {
     registry=decodeWorkflowProfiles(registry);
-    if(registry?.schema!=='clued.gated-proof-profiles/2'||!ROLE_SPECS_SCHEMAS.includes(specs?.schema))
+    if(registry?.schema!==WORKFLOW_PROFILES_SCHEMA_V2||!ROLE_SPECS_SCHEMAS.includes(specs?.schema))
       return bad('External2 default registry schema missing');
     const entries=Object.hasOwn(registry,'external2_future_workflows')?registry.external2_future_workflows:[],
       independent=Object.hasOwn(specs,'external2_future_workflows')?specs.external2_future_workflows:[];
@@ -917,7 +917,7 @@ export function native617PendingWorkflowCatalogue(registry,specs){
     authoritative:false,host_qualified:false,execution_permitted:false});
   try{
     registry=decodeWorkflowProfiles(registry);
-    if(registry?.schema!=='clued.gated-proof-profiles/2'||!ROLE_SPECS_SCHEMAS.includes(specs?.schema))
+    if(registry?.schema!==WORKFLOW_PROFILES_SCHEMA_V2||!ROLE_SPECS_SCHEMAS.includes(specs?.schema))
       return bad('native617 pending schema');
     const entries=registry.native617_pending_sources,roleEntries=specs.native617_pending_sources;
     if(!Array.isArray(entries)||entries.length!==3||!Array.isArray(roleEntries)||roleEntries.length!==3)

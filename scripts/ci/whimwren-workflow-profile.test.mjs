@@ -140,7 +140,7 @@ test('the earlier exact compound Source still decodes from its catalogue and com
 });
 test('unregistered, altered, revoked, ambiguous or partial candidate sources stay unknown',()=>{
   const p=compile(),file='.github/workflows/fixture.yml';
-  const registry={schema:'clued.gated-proof-profiles/2',workflows:{[file]:p}};
+  const registry={schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:p}};
   const sources=new Map([[file,p.workflow_blob]]),options={sourceApproved:true,directoryComplete:true};
   assert.equal(selectRegisteredProfiles(registry,sources,options).passed,true);
   assert.equal(selectRegisteredProfiles(registry,sources,{...options,sourceApproved:false}).state,'unknown');
@@ -155,7 +155,7 @@ test('unregistered, altered, revoked, ambiguous or partial candidate sources sta
 });
 test('a future source uses only an independently preregistered default-branch entry',()=>{
   const p=compile(),future=compile(SOURCE+'# reviewed future'),file='.github/workflows/fixture.yml';
-  p.accepted_sources=[future];const registry={schema:'clued.gated-proof-profiles/2',workflows:{[file]:p}};
+  p.accepted_sources=[future];const registry={schema:'whimwren.gated-proof-profiles/2',workflows:{[file]:p}};
   assert.equal(selectRegisteredProfiles(registry,new Map([[file,future.workflow_blob]]),{sourceApproved:true,directoryComplete:true}).passed,true);
 });
 

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { until } from '../../../scripts/ci/test-clock-guard.mjs';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 
@@ -247,7 +248,10 @@ test('search texts partitioned by source: same answers, fewer reads, parallel re
       await migrator.query('commit');
       await Promise.all(blocked);
     }
-    for (const name of names.filter((name) => name > MIGRATION)) await apply(admin, name);
+    for (const name of names.filter((name) => name > MIGRATION)) {
+      if (name === CV1_STOP) await testCredentialsToCv2(admin, [token]);
+      await apply(admin, name);
+    }
 
     await t.test('the texts survive the migration and the writes made while it ran', async () => {
       assert.ok(names.includes(MIGRATION));
@@ -408,7 +412,10 @@ test('a large account beside a small one: every search of one connection scans i
     const before = [];
     for (const account of accounts) before.push(JSON.parse(JSON.stringify(await search(gateway, account))));
     assert.ok(before.every((v) => v.results.length > 0), JSON.stringify(before));
-    for (const name of names.filter((name) => name >= MIGRATION)) await apply(admin, name);
+    for (const name of names.filter((name) => name >= MIGRATION)) {
+      if (name === CV1_STOP) await testCredentialsToCv2(admin, accounts.map((account) => account.token));
+      await apply(admin, name);
+    }
     await admin.query('analyze');
     const toast = (await admin.query(`select pg_relation_size(reltoastrelid)::int n from pg_class
       where oid='whimwren_private.search_text_record_part_v1'::regclass`)).rows[0].n;

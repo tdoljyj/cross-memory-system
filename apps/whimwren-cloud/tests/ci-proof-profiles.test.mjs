@@ -32,8 +32,8 @@ const parseYaml=text=>{const doc=YAML.parseDocument(text);assert.deepEqual(doc.e
 
 function assertRegisteredDefinitions(registry,roleSpecs) {
   assert.equal(require('yaml/package.json').version,'2.9.0');
-  assert.equal(registry.schema,'clued.gated-proof-profiles/2');
-  assert.equal(roleSpecs.schema,'clued.gated-proof-role-specs/2');
+  assert.equal(registry.schema,'whimwren.gated-proof-profiles/2');
+  assert.equal(roleSpecs.schema,'whimwren.gated-proof-role-specs/2');
   for(const [file,record] of Object.entries(registry.workflows)) {
     for(const entry of [record,...(record.accepted_sources??[])]) {
       assert.equal(entry.registration_status,'registered');

@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { CI_SIGNATURES, PR_LIFECYCLE_REPORT_SIGNATURE, setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
 const cloud = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -51,8 +52,10 @@ test('merge queue: a served repository is joined only through the CI door', { ti
     const names = (await fs.readdir(path.join(cloud, 'supabase/migrations'))).filter(n => n.endsWith('.sql')).sort();
     const gate = names.find(n => GATE.test(n));
     const gateSql = gate ? await fs.readFile(path.join(cloud, 'supabase/migrations', gate), 'utf8') : '';
+    const tokens = {}, ids = {};
     const apply = async list => {
       for (const name of list) {
+        if (name === CV1_STOP) await testCredentialsToCv2(admin, Object.values(tokens));
         try { await admin.query(await fs.readFile(path.join(cloud, 'supabase/migrations', name), 'utf8')); }
         catch (e) { throw new Error('Migration ' + name + ': ' + e.message, { cause: e }); }
       }
@@ -67,7 +70,6 @@ test('merge queue: a served repository is joined only through the CI door', { ti
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'join-only@example.invalid',now()),
       ($2,'join-only-old@example.invalid',now()),($3,'join-only-plain@example.invalid',now()),($4,'join-only-gap@example.invalid',now())`,
       [users.served, users.old, users.plain, users.gap]);
-    const tokens = {}, ids = {};
     const WRITE = ['context:read', 'context:write'];
     for (const [name, owner, scopes] of [['holder', users.served, WRITE], ['holder2', users.served, WRITE], ['ci', users.served, ['context:read']],
       ['oldholder', users.old, WRITE], ['oldci', users.old, ['context:read']], ['plainholder', users.plain, WRITE],

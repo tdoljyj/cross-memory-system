@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { workerGatewayRpc, setWorkerGatewayCaller, assertGatewayCloseoutBoundary }
   from './worker-gateway-caller-fixture.mjs';
 import { validateJournal, emptyReplayState, applyTransaction, queueAt, timestampMicros }
@@ -155,6 +156,7 @@ test('measurement history: real PostgreSQL transaction, privacy, immutability an
           });
           seededDigest = (await admin.query(`select whimwren_private.merge_measurement_page_v1($1,'{}') v`, [seedUser])).rows[0].v.source_digest;
         } else {
+          if (name === CV1_STOP) await testCredentialsToCv2(admin, [seedToken]);
           await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8'));
         }
       }

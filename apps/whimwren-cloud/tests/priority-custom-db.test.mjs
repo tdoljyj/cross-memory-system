@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';
 
@@ -105,7 +106,10 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
     assert.equal((await projection(agentTask)).priority_inputs.explicit_priority_signal, 12);
 
     await apply(migrationName);
-    for (const name of names.filter((name) => name > migrationName)) await apply(name);
+    for (const name of names.filter((name) => name > migrationName)) {
+      if (name === CV1_STOP) await testCredentialsToCv2(admin, Object.values(tokens));
+      await apply(name);
+    }
 
     // --- The boundary stays: no anonymous or gateway RPC is added. ---
     await assertGatewayCloseoutBoundary(admin);

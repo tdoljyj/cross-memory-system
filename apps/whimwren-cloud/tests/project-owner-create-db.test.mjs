@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
-import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { allowTestIssuerCredentials, CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
 // Owner-declared Project creation (migration 20261225002000; Decision 37b727d8,
@@ -51,8 +51,10 @@ test('owner-declared project creation by an authorized connection', async (t) =>
       grant usage on schema auth,extensions to anon,authenticated,service_role;
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     const migrations = (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((n) => n.endsWith('.sql')).sort();
+    const bindingProofs = [];
     async function migrate(names) {
       for (const name of names) {
+        if (name === CV1_STOP) await testCredentialsToCv2(admin, bindingProofs);
         try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
         catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
       }
@@ -71,6 +73,7 @@ test('owner-declared project creation by an authorized connection', async (t) =>
     // A connection holding every project permission, from before the v12 issuance flow.
     async function legacyConnection(contextKeys) {
       const token = proof();
+      bindingProofs.push(token);
       const { rows } = await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic','Legacy creator',$2,array['context:read','context:write'],$3) returning id`, [owner, token, contextKeys]);
       return { id: rows[0].id, token };

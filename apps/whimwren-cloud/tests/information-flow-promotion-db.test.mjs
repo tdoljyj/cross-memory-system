@@ -9,6 +9,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 // Information Flow M0-D slice S3 (contract M0DCloseout.v0.1 sections 4.3,
@@ -142,7 +143,10 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
     const preS3Input = noteInput(preS3Record, 'Written before S3');
     assert.equal((await native('whimwren_user_record_mutate', preS3Input)).status, 'committed');
     await apply(S3_MIGRATION);
-    for (const name of migrations.slice(s3Index + 1)) await apply(name);
+    for (const name of migrations.slice(s3Index + 1)) {
+      if (name === CV1_STOP) await testCredentialsToCv2(admin, [tokenA, tokenDoomed]);
+      await apply(name);
+    }
     await allowRawTestBindings(admin);
     workerCaller = server.getPgClient();
     clients.push(workerCaller);

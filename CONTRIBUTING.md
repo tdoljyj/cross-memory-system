@@ -64,7 +64,7 @@ Finish with `git diff --check`.
 
 ## Commit messages
 
-As in `git log`: an imperative summary line; a body that says what changed and why and names the Task or Owner Decision it serves (`Task 5077b641`); then the trailers at the end, `Clued-Work-Claim`, `Clued-Work-Scope` for a non-Global Task, and the `Co-Authored-By` and session trailers of the Agent.
+As in `git log`: an imperative summary line; a body that says what changed and why and names the Task or Owner Decision it serves (`Task 5077b641`); then the trailers at the end, `Whimwren-Work-Claim`, `Whimwren-Work-Scope` for a non-Global Task, and the `Co-Authored-By` and session trailers of the Agent.
 
 ## Dependabot pull requests
 

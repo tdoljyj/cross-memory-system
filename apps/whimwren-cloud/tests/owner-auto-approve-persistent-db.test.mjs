@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
@@ -98,7 +99,10 @@ test('persistent auto-approval upgrades installed timed state without rewriting 
       receipt_id,off_receipt_id,session_id from whimwren_private.owner_auto_approve_v1 order by id`)).rows;
     const oldGrantRow = (await admin.query(`select * from whimwren_private.owner_grants_v1 where id=$1`, [oldGrant.grant_id])).rows[0];
     await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', successor), 'utf8'));
-    for (const name of names.filter((n) => n > successor)) await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8'));
+    for (const name of names.filter((n) => n > successor)) {
+      if (name === CV1_STOP) await testCredentialsToCv2(admin, Object.values(bindings).map((binding) => binding.token));
+      await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8'));
+    }
     assert.deepEqual((await admin.query(`select
       has_function_privilege('authenticated','public.whimwren_owner_auto_approve_set_v1(jsonb)','EXECUTE') native,
       has_function_privilege('clued_worker_gateway','public.whimwren_owner_auto_approve_set_v1(jsonb)','EXECUTE') worker,

@@ -16,6 +16,7 @@ import { fixtureId as id } from '../../../work/independent-ci-resident-v1/rollou
 import { EPHEMERAL_INITDB_FLAGS, EPHEMERAL_POSTGRES_FLAGS, removeTestDirectory, startCluster, stopCluster } from './cluster-cleanup.mjs';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { installReleaseIdentityFixture } from './release-identity-fixture.mjs';
 
 export const repo = DEFAULT_REPO;
@@ -247,7 +248,9 @@ export async function seedPreviousSchema(t) {
       grant usage on schema auth,extensions to anon,authenticated,service_role;
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;
     `);
+    const proofs = [];
     const migrate = async name => {
+      if (name === CV1_STOP) await testCredentialsToCv2(admin, proofs);
       try { await admin.query(await fs.readFile(new URL(name, migrations), 'utf8')); }
       catch (error) { throw new Error(`迁移 ${name} 失败：${error.message}`, { cause: error }); }
     };
@@ -258,7 +261,7 @@ export async function seedPreviousSchema(t) {
     await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key)
       values($1,$2,'Fleet','fleet',$3),($4,$2,'Other project','other project',$5)`,
     [project, owner, scope, otherProject, `project:${otherProject}`]);
-    const bind = async (binding, name) => admin.query(`insert into public.whimwren_agent_bindings
+    const bind = async (binding, name) => proofs.push(sha(name)) && admin.query(`insert into public.whimwren_agent_bindings
       (id,user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,$2,'synthetic',$3,$4,array['context:read','context:write'],array['*'])`, [binding, owner, name, sha(name)]);
     const role = async (binding, name) => {

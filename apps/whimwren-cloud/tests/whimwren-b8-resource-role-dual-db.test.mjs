@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { CV1_STOP } from './issuer-credentials-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261226002000_whimwren_b8_resource_role_dual_v1.sql';
@@ -345,7 +346,8 @@ test('stored names: rows, constraint and functions move to the whimwren names in
       await admin.query(sql);
       assert.deepEqual(await snapshot(), after);
     });
-    for (const name of names.slice(cut + 1)) await apply(name);
+    // The later file that ends cv1 needs every issuer in use converted; whimwren-cv1-stop-db covers it.
+    for (const name of names.slice(cut + 1, names.indexOf(CV1_STOP))) await apply(name);
 
     await t.test('the Worker can present an issuer by itself, which renews the stored form; nobody else can', async () => {
       const present = (proof, kind = 'authorization') => admin.query('select public.whimwren_issuer_present_v1($1,$2) r', [proof, kind]);

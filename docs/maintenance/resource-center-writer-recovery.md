@@ -1,6 +1,6 @@
 # Resource Center writer recovery
 
-Applies to the candidate `clued.resource-center-write/1` create-only writer.
+Applies to the candidate `whimwren.resource-center-write/1` create-only writer.
 This runbook does not qualify production Drive storage or general filesystem tools.
 Do not mutate real Resource Center files to test recovery.
 

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { enableManualOwnerApprovalFixture } from './manual-owner-approval-fixture.mjs';
 import { CI_SIGNATURES, setWorkerGatewayCaller, workerGatewayRpc, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';
@@ -196,7 +197,9 @@ test('work claims over the per-Task cap consume Owner Grants; refusals carry an 
     const inFlight = await native('whimwren_work_claim_exemption_confirmation_issue_v1', { task_id: pendingTask, reason: 'in flight' });
     assert.equal(inFlight.status, 'issued', JSON.stringify(inFlight));
 
-    await apply(migrations.filter((name) => name >= STEP3));
+    await apply(migrations.filter((name) => name >= STEP3 && name < CV1_STOP));
+    await testCredentialsToCv2(admin, Object.values(tokens));
+    await apply(migrations.filter((name) => name >= CV1_STOP));
     workerCaller = server.getPgClient();
     clients.push(workerCaller);
     await workerCaller.connect();

@@ -642,10 +642,10 @@ jobs:
           set -euo pipefail
           export PLAN_JSON="$PLAN" PART_JSON="$PART"
           node --input-type=module -e '
-            const { appDependencies, plannedSuite } = await import(process.cwd() + "/scripts/ci/ci-required-selection.mjs");
+            const { appDependencies } = await import(process.cwd() + "/scripts/ci/ci-required-selection.mjs");
             const part = Number(process.env.PART_JSON);
             const plan = JSON.parse(process.env.PLAN_JSON).filter((entry) => Number(entry.part) === part);
-            const suites = plan.map((entry) => plannedSuite(entry.suite));
+            const suites = plan.map((entry) => entry.suite);
             console.log("app_deps=" + JSON.stringify(appDependencies(suites)));
             console.log("whimwren_cloud=" + (suites.includes("whimwren-cloud") || suites.includes("production-schema") ? "true" : "false"));
           ' >> "$GITHUB_OUTPUT"
@@ -849,7 +849,7 @@ jobs:
           } catch { Write-Output "::notice title=PowerShell analysis cache not warmed::$($_.Exception.Message)" }
           exit 0
       # Task 15a422bb: affected-part's two dependency steps, for this platform's plan. fleet-contract (Windows only) runs on
-      # embedded PostgreSQL and needs apps/clued-cloud's dependencies (SUITE_APP_DEPENDENCIES); without these steps it
+      # embedded PostgreSQL and needs apps/whimwren-cloud's dependencies (SUITE_APP_DEPENDENCIES); without these steps it
       # failed to import embedded-postgres (run 47414219037, job 145325871604). The selection test holds every job that
       # runs a plan's suites to them. The import takes a file URL: a Windows path is not one.
       - name: Select the application dependencies the affected suites need

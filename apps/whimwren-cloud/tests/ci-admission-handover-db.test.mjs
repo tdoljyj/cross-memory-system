@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { enableManualOwnerApprovalFixture } from './manual-owner-approval-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';
 
@@ -60,8 +61,10 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     const names = (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((name) => name.endsWith('.sql')).sort();
     assert.ok(names.includes(MIGRATION));
+    const tokens = {};
     const apply = async (list) => {
       for (const name of list) {
+        if (name === CV1_STOP) await testCredentialsToCv2(admin, Object.values(tokens));
         try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
         catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
       }
@@ -73,7 +76,6 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     const stranger = uuid();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at)
       values($1,'handover@example.invalid',now()),($2,'handover-other@example.invalid',now())`, [owner, stranger]);
-    const tokens = {};
     const ids = {};
     const bind = async (name, scopes, user = owner) => {
       tokens[name] = hash();

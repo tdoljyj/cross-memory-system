@@ -391,3 +391,35 @@ count to 250,000 and has PR-1 wire the nightly run rather than defer it.
 ### Boundary
 
 冻结 `IntegrationRuntime.v0.1.8.md` 的319146字节和SHA256 `ec96275cafa2bf0b09ba5abc18e4728b1d385fb63fc6dd9d5bf76d6f570c234d`保持不变，ERRATA-001–004原字节保持不变。本条只修正所列语义，并同步HeadlessBindingIssuance、WorkClaimAdmission §4.6、OwnerCredential §9及StorageNormalUse §6.2的对应说明。它不授予新的生产迁移、部署、机密操作、公开可见性、权限、预算、采购、Bootstrap、模型或Integration flag，也不代表整个产品业务READY。
+
+---
+
+## ERRATA-006 — Stored `clued.*` identifiers are read as `whimwren.*`
+
+- **Authority:** Owner Decision `0b6e831f-4059-4b7d-b459-f71a32291dca` (rename stored identifiers directly to the new names).
+- **Raised by:** the Whimwren rename, migration `20261231040000_whimwren_stored_names_v1.sql`.
+- **Status:** in force since that migration.
+
+**What the frozen text says.** `IntegrationRuntime.v0.1.8.md` writes the product's former name in the identifiers `clued.oauth.v12`, `clued.binding.v1`, `clued.integration-derivation.v1`, `clued.integration-facts.v1`, `clued.default.v1`, `clued.crv.v1` and `clued.integration-runtime.v1`.
+
+**Why that is out of date.** The product is now Whimwren. The migration changed the rows in use and the functions together, and only the new identifiers are accepted.
+
+### Replacement
+
+| Frozen text | Read as |
+|---|---|
+| `clued.oauth.v12` | `whimwren.oauth.v12` |
+| `clued.binding.v1` | `whimwren.binding.v1` |
+| `clued.integration-derivation.v1` | `whimwren.integration-derivation.v1` |
+| `clued.integration-facts.v1` | `whimwren.integration-facts.v1` |
+| `clued.default.v1` | `whimwren.default.v1` |
+| `clued.crv.v1` | `whimwren.crv.v1` |
+| `clued.integration-runtime.v1` | `whimwren.integration-runtime.v1` |
+
+The claim key of an Integration is likewise derived with `whimwren.integration-claim-key.v1` and `whimwren_principal_id`.
+
+ERRATA-005 describes the stored verifier as `cv1:`. The stored form is now `cv2:` (`whimwren.credential-verifier.v2:`), and cv1 no longer authenticates (`20261231070000_whimwren_cv1_stop_v1.sql`). What callers present is unchanged.
+
+### Boundary
+
+The bytes and SHA256 of `IntegrationRuntime.v0.1.8.md` and of ERRATA-001–005 are unchanged. This entry changes names only: no field, order, rule, permission or digest construction. Signed or logged history written before the migration keeps the old identifiers. `clued_connection_authorization_v12.sql` is the name of an applied migration and stays.

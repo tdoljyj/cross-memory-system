@@ -6,14 +6,14 @@ name: whimwren-required-tests
 # repository, the self-hosted Linux pool for a private one.
 #
 # - whimwren-cloud-tests: lint, migration ledger, typecheck, build and unit tests
-#   of apps/clued-cloud on every change. It replaces whimwren-cloud-quality-gate.yml,
+#   of apps/whimwren-cloud on every change. It replaces whimwren-cloud-quality-gate.yml,
 #   which stays disabled: that file is a registered ordinary-CI Source and
 #   still carries a GitHub-hosted job.
 # - ci-suites: resident and Source v2 tests, offline drill, components, runner
 #   budget policy, admission self-tests and the selection's own tests, chosen
 #   from the changed paths.
 # - migration-verify: replays production's recorded migration history from the
-#   committed schema-only snapshot (apps/clued-cloud/supabase/production-schema),
+#   committed schema-only snapshot (apps/whimwren-cloud/supabase/production-schema),
 #   requires its catalog to equal production's, applies pending migrations the
 #   way release migrate mode does, and fails a pending migration that reads a
 #   column only the repository chain has. No production credential.
@@ -231,14 +231,10 @@ jobs:
             exit 1
           fi
           echo "selector=$selector" >> "$GITHUB_OUTPUT"
-          # The trusted base selector may predate the check's name.
-          check=whimwren-cloud-tests
-          grep -q "^  'whimwren-cloud-tests': {" "$selector" || check=clued-cloud-tests
-          echo "check=$check" >> "$GITHUB_OUTPUT"
-          node "$selector" --check "$check"
+          node "$selector" --check whimwren-cloud-tests
       # The runner's persistent ~/.npm serves the lockfile (on a hosted machine setup-node's cache: npm fills it, K8).
       - name: Install from lockfile
-        if: steps.select.outputs.run_whimwren_cloud == 'true' || steps.select.outputs.run_clued_cloud == 'true'
+        if: steps.select.outputs.run_whimwren_cloud == 'true'
         env:
           npm_config_logs_dir: ${{ runner.temp }}/whimwren-npm-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
@@ -247,18 +243,17 @@ jobs:
           timeout --signal=TERM --kill-after=15s 2m npm rebuild @embedded-postgres/linux-x64
       - name: Lint, ledger, typecheck, build and unit tests
         id: test_verdict
-        if: steps.select.outputs.run_whimwren_cloud == 'true' || steps.select.outputs.run_clued_cloud == 'true'
+        if: steps.select.outputs.run_whimwren_cloud == 'true'
         env:
           WHIMWREN_TRAIN_TERMINAL_EXIT: "1"
           SELECTOR: ${{ steps.select.outputs.selector }}
-          CHECK: ${{ steps.select.outputs.check }}
           GITHUB_TOKEN: ${{ github.token }}
           # Whimwren Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
           WHIMWREN_UNDER_TEST: "1"
           WHIMWREN_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           status=0
-          node "$SELECTOR" --run-selected "$CHECK" --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
+          node "$SELECTOR" --run-selected whimwren-cloud-tests --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
           terminal=false
           if [ "$status" -eq 86 ]; then terminal=true; fi
           echo "terminal=$terminal" >> "$GITHUB_OUTPUT"

@@ -146,7 +146,6 @@ import { contractIs, legacyContractId } from "./contract-id";
 // Whimwren rename: builds define __WHIMWREN_BUILD_SHA__; older build steps still define the old name,
 // so it is read second until they move.
 declare const __WHIMWREN_BUILD_SHA__: string | null;
-declare const __CLUED_BUILD_SHA__: string | null;
 
 const ALL_SCOPES = [
   "context:read",
@@ -296,8 +295,7 @@ function corsHeaders(request: Request) {
 }
 
 function buildSourceCommit(): string | null {
-  const supplied = typeof __WHIMWREN_BUILD_SHA__ === "string" ? __WHIMWREN_BUILD_SHA__
-    : typeof __CLUED_BUILD_SHA__ === "string" ? __CLUED_BUILD_SHA__ : null;
+  const supplied = typeof __WHIMWREN_BUILD_SHA__ === "string" ? __WHIMWREN_BUILD_SHA__ : null;
   return supplied !== null && /^[0-9a-f]{40}$/.test(supplied) ? supplied : null;
 }
 
@@ -2930,10 +2928,7 @@ async function callWorkClaimsActive(request: Request, env: ContinuityEnv, scope:
 function withComponentVersions(name: string, value: unknown): unknown {
   if (name !== "whimwren_session_resume" || !value || typeof value !== "object" || Array.isArray(value)) return value;
   if ((value as Record<string, unknown>).error) return value;
-  // Whimwren rename: whimwren_components is the field; clued_components repeats it until installed
-  // version-check hooks read the new name.
-  const components = whimwrenComponents();
-  return { ...(value as Record<string, unknown>), whimwren_components: components, clued_components: components,
+  return { ...(value as Record<string, unknown>), whimwren_components: whimwrenComponents(),
     contract_version: AGENT_CONTRACT_VERSION, agent_contract_sha256: AGENT_CONTRACT_SHA256 };
 }
 

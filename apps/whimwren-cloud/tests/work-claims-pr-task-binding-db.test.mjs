@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { CV1_STOP, testCredentialsToCv2 } from './issuer-credentials-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { CI_SIGNATURES, PR_LIFECYCLE_REPORT_SIGNATURE, setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
@@ -112,6 +113,7 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
     assert.equal((await call('ci', 'whimwren_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#90` })).status, 'ok');
     if (process.env.WHIMWREN_PR_TASK_BASELINE !== '1') await admin.query(candidateMigration);
     if (process.env.WHIMWREN_PR_TASK_BASELINE !== '1') for(const migration of successorMigrations){
+      if (migration.name === CV1_STOP) await testCredentialsToCv2(admin, Object.values(tokens));
       try{await admin.query(migration.sql);}catch(error){throw new Error('Migration '+migration.name+': '+error.message,{cause:error});}
     }
 

@@ -42,7 +42,7 @@ jobs:
           node-version: 24.19.0
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
-      # Owner Decision 22b0e0ed: admit on the independent CI's own App 5368905 kooyumi-work-admission
+      # Owner Decision 22b0e0ed: admit on the independent CI's own App 5368905 whimwren-work-admission
       # check for this exact head, polled for at most 10 minutes; never on another App's check.
       - id: gate
         env:
@@ -112,7 +112,7 @@ jobs:
           echo "7848f42cfb1520c2258a6188bf88f002ad322e0c969c6e9b6962127ec2fce108  .gitleaks.toml" | sha256sum -c --quiet -
           echo "d7224d3b289a3fef9c54a2d2acee1ec9d21e69a8e3a841bd48f4380a8fb30dd8  scripts/ci/reviewed_gitleaks.py" | sha256sum -c --quiet -
           echo "7656040557f4dbc7f04c1439eb99ef45021610ca7698fe2f6eb186a625141595  scripts/ci/reviewed_gitleaks_historical.py" | sha256sum -c --quiet -
-          sed -n -E 's/^# (clued|whimwren)-reviewed-finding: \{"fingerprint":"([0-9a-f]{40}):.*$/\2/p' .gitleaks.toml | sort -u > "$control/reviewed-commits"
+          sed -n -E 's/^# whimwren-reviewed-finding: \{"fingerprint":"([0-9a-f]{40}):.*$/\1/p' .gitleaks.toml | sort -u > "$control/reviewed-commits"
           echo "3c632792af82ed938c2b99302ef1ed422433a8fc413fbe9c96e1fec17f1dd23f  $control/reviewed-commits" | sha256sum -c --quiet -
           git init --quiet --template= "$repo"
           auth="$(printf 'x-access-token:%s' "$FETCH_TOKEN" | base64 -w0)"

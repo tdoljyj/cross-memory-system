@@ -43,7 +43,7 @@ test("M-LIVE-01: resume and log transport preserve omitted constraints and separ
   try {
     for (const [tool, pathname, expected] of [
       // BUG-20260924-001 L1: resume reports capture completeness next to currentness.
-      ["whimwren_session_resume", "/v1/continuity/resume", { ...resume, ...CONTRACT_IDENTITY, whimwren_components: WHIMWREN_COMPONENTS, clued_components: WHIMWREN_COMPONENTS, authority_capture_completeness: {
+      ["whimwren_session_resume", "/v1/continuity/resume", { ...resume, ...CONTRACT_IDENTITY, whimwren_components: WHIMWREN_COMPONENTS, authority_capture_completeness: {
         state: "unknown", basis: "server_observes_only_writes_that_reached_whimwren", independent_of: "currentness" } }],
       ["whimwren_read_log", "/v1/continuity/log", log],
     ]) {

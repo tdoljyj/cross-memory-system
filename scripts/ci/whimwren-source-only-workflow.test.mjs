@@ -74,7 +74,7 @@ test('every existing ordinary registered profile keeps its ordinary classificati
 
 test('disk/3 wire input classifies ordinary Sources without mutating its wire catalogue',()=>{
   const world=load(),wire=JSON.parse(fs.readFileSync(new URL('./whimwren-gated-proof-profiles.json',import.meta.url))),before=JSON.stringify(wire);
-  assert.equal(wire.schema,'clued.gated-proof-profiles/3');
+  assert.equal(wire.schema,'whimwren.gated-proof-profiles/3');
   const [file,row]=Object.entries(world.registry.workflows)[0];
   const r=recognizeCatalogueWorkflow({...world,registry:wire,file,blob:row.workflow_blob});
   assert.equal(r.source_identified,true);assert.equal(r.kind,REGISTERED_SOURCE);

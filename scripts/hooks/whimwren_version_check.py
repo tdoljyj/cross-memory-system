@@ -13,7 +13,7 @@ it never runs on a schedule (AGENTS.md: version checks are request-triggered).
   A copy without a version, older than the latest, or whose files differ from
   its version is reported with the fix.
 * PostToolUse on whimwren_session_resume: compares the resume's
-  `contract_version` and component versions (`clued_components`) with this
+  `contract_version` and component versions (`whimwren_components`) with this
   checkout, so a mismatch is put in front of the agent the moment it appears
   (agent-contract §1.6).
 
@@ -71,7 +71,7 @@ def fetch_served(origin: str) -> tuple[dict | None, str | None]:
 
 def served_versions(bootstrap: dict) -> dict[str, str]:
     versions: dict[str, str] = {}
-    components = bootstrap.get("components") or bootstrap.get("clued_components")
+    components = bootstrap.get("components") or bootstrap.get("whimwren_components")
     if isinstance(components, dict) and isinstance(components.get("versions"), dict):
         versions.update({k: str(v) for k, v in components["versions"].items()})
     contract = ((bootstrap.get("lifecycle") or {}).get("contract") or {}).get("version")

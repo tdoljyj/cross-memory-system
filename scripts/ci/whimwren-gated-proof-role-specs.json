@@ -1,5 +1,5 @@
 {
-  "schema": "clued.gated-proof-role-specs/2",
+  "schema": "whimwren.gated-proof-role-specs/2",
   "audit_source": "d21f15888a8a0656e8f594c0ac619b6f4cda01f9",
   "workflows": {
     ".github/workflows/whimwren-cloud-node22-install.yml": {

@@ -1,4 +1,7 @@
-apps/clued-cloud/tests/kooyumi-issuer-provision.test.mjs
+# B8-A1 已归档：下面 30 行是 scripts/phase2-qualification/** 挪进 archive/ 后的位置。
+# B8-A2 过渡：下面 20 行是 legacy/local-memory-engine-vnext2/** 挪进 archive/ 后的同义条目（旧位置的 20 行保留到收尾 PR；新旧任一位置存在即可）。
+# B8-A3 过渡：下面 1 行是 work/successor-reviewer/** 挪进 archive/ 后的同义条目（三个不挪的 work/ 目录 — actions-hosted-migration、independent-ci-resident-v1、ci-required-tests-v1 — 没有同义条目）。
+# B8-A3 过渡：下面 2 行是 development/contracts/**/evidence/** 挪进 archive/ 后的同义条目（旧位置保留到收尾 PR；新旧任一位置存在即可）。
 apps/whimwren-cloud/evals/information-flow-e2e/aggregate.mjs
 apps/whimwren-cloud/evals/information-flow-e2e/harness.mjs
 apps/whimwren-cloud/evals/information-flow-e2e/principals.mjs
@@ -19,6 +22,7 @@ apps/whimwren-cloud/tests/agent-messages-db.test.mjs
 apps/whimwren-cloud/tests/agent-messages-switch-db.test.mjs
 apps/whimwren-cloud/tests/all-contexts-authorization-db.test.mjs
 apps/whimwren-cloud/tests/all-contexts-authorization-locks-db.test.mjs
+apps/whimwren-cloud/tests/alt-issuer-provision.test.mjs
 apps/whimwren-cloud/tests/approved-legacy-successor-reconcile-db.test.mjs
 apps/whimwren-cloud/tests/audit-receipt-lookup-indexes-db.test.mjs
 apps/whimwren-cloud/tests/authorization-closeout.test.mjs
@@ -298,11 +302,8 @@ apps/whimwren-cloud/tests/worker-gateway-db.test.mjs
 apps/whimwren-cloud/tests/worker-gateway-request-context-db.test.mjs
 apps/whimwren-cloud/tests/worker-runtime-gateway-egress.test.mjs
 apps/whimwren-cloud/tests/worker-scheduled.test.mjs
-# B8-A1 已归档：下面 30 行是 scripts/phase2-qualification/** 挪进 archive/ 后的位置。
-# B8-A3 过渡：下面 2 行是 development/contracts/**/evidence/** 挪进 archive/ 后的同义条目（旧位置保留到收尾 PR；新旧任一位置存在即可）。
 archive/development/contracts/context-authorization/evidence/final-integration-f8-r1/readable/repo/apps/clued-cloud/tests/task-goal-delivery-db.test.mjs
 archive/development/contracts/context-authorization/evidence/final-integration-f8-r1/readable/ui-acceptance/d01-main9231-task-goal-delivery-db.test.mjs
-# B8-A2 过渡：下面 20 行是 legacy/local-memory-engine-vnext2/** 挪进 archive/ 后的同义条目（旧位置的 20 行保留到收尾 PR；新旧任一位置存在即可）。
 archive/legacy/local-memory-engine-vnext2/tests/clued_testkit.py
 archive/legacy/local-memory-engine-vnext2/tests/test_acceptance.py
 archive/legacy/local-memory-engine-vnext2/tests/test_binding_layout.py
@@ -353,7 +354,6 @@ archive/scripts/phase2-qualification/preentry-parent/runtime-successor/host-bind
 archive/scripts/phase2-qualification/preentry-parent/runtime-successor/host-binding/test_start_window_fix.py
 archive/scripts/phase2-qualification/preentry-parent/runtime-successor/host-binding/test_stop_budget_fix.py
 archive/scripts/phase2-qualification/projection-rebuild-preparation/rebuild.test.mjs
-# B8-A3 过渡：下面 1 行是 work/successor-reviewer/** 挪进 archive/ 后的同义条目（三个不挪的 work/ 目录 — actions-hosted-migration、independent-ci-resident-v1、ci-required-tests-v1 — 没有同义条目）。
 archive/work/successor-reviewer/verify-issued-documents.test.mjs
 development/contracts/context-authorization/evidence/final-integration-f8-r1/readable/repo/apps/clued-cloud/tests/task-goal-delivery-db.test.mjs
 development/contracts/context-authorization/evidence/final-integration-f8-r1/readable/ui-acceptance/d01-main9231-task-goal-delivery-db.test.mjs

@@ -116,7 +116,8 @@ select ok(exists(select 1 from pg_temp.rr_result, jsonb_array_elements(r) f
     where f->>'reasons' like '%lease_expiring_soon%' and f->>'reasons' not like '%done_not_released%'),
   'c2 只报 lease_expiring_soon');
 select ok(exists(select 1 from pg_temp.rr_result, jsonb_array_elements(r) f
-    where f->>'reasons' like '%done_not_released%'
+    where f->>'reasons' like '%pr_closed_not_released%'
+      and f->>'reasons' not like '%done_not_released%'
       and f->>'reasons' not like '%lease_expired%' and f->>'reasons' not like '%lease_expiring%'),
   'c3 只报 done_not_released');
 
