@@ -2081,7 +2081,9 @@ Migration `20261001040000_storage_onboard_n0.sql`:
   `stage_credential`, `resume`, `effect_intent`, `effect_result`,
   `effect_stray`, `activate`, `fail`, `status`, `list`. `activate` creates in one transaction: Project →
   Decision (`user_explicit`, `user_confirmed`) → profile
-  (`/clued-cloud/google-drive/<root_folder_id>`, `clued.storage-onboard/1`) and
+  (`/whimwren-cloud/google-drive/<root_folder_id>`, `whimwren.storage-onboard/1`;
+  before migration `20261224237000` the old `/clued-cloud/` and
+  `clued.storage-onboard/1` names, which that migration moved to the new ones) and
   root artifact → track artifacts → `cloud_runtime` → connection → policy
   (`native_connection`) → read access (`normal/1` only if requested and granted,
   otherwise `{read}` `text/1`) → default refresh delegation (145426 shape).
@@ -2101,7 +2103,8 @@ Migration `20261001040000_storage_onboard_n0.sql`:
   callback or another resume holds it. A folder a run created but could not
   record (`effect_stray`) is listed as an orphan, also on a completed attempt.
 - `clued_resource_center_admin_v1(profile_register)` refuses the
-  `/clued-cloud/` prefix.
+  `/whimwren-cloud/` prefix (it refused `/clued-cloud/` before migration
+  `20261224237000`).
 - Gate (§2.5, Q9): only owners in `clued_private.storage_onboard_allowlist_v1`
   may begin, until the operator sets `storage_oauth_apps_v1.onboard_open=true`
   after Google verification (and CASA) passed. Nothing is seeded.
