@@ -516,7 +516,7 @@ test('Windows suite capacity admits a third live suite when all resources suffic
     const third = start('third', { room: 3 });
     await waitForSlotFixture(third, () => third.ready() || /queue position/.test(third.output()));
     assert.ok(third.ready(), third.output());
-    assert.ok(holders.every((run) => !run.closed));
+    assert.ok(holders.every((run) => !run.closed), holders.map((run, index) => `holder ${index} closed=${run.closed} exit=${run.child.exitCode} signal=${run.child.signalCode}\n${run.output()}`).join('\n---\n'));
     third.release();
     assert.deepEqual(await third.done, [0, null]);
   });
