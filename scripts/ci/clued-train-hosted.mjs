@@ -388,7 +388,7 @@ export const HOSTED_TICK_PROGRESS_ACTIONS = Object.freeze(['batch_reserve', 'bat
 // reader（托管兜底）：一拍只读一次的可见性、runner 列表、节点登记（beatFacts），推 S 前判落点用，拍末报告共用；缺省不判落点。
 export async function hostedBeat({ actions, rpc, repository, log = console.log, transport, openTransport = null, github, landing, job, layerOfPaths,
   executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT, clock = Date.now, live = () => {},
-  event = null, status = null, runUrl = null, bringUp = null, reader = null }) {
+  event = null, status = null, runUrl = null, bringUp = null, reader = null, env = process.env }) {
   try { await recordTrainFlaky({ actions, rpc, repository, log }); }
   catch (e) { log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   // 循环前打开 transport 一次、各步共用；每步的本步动作记在 stepActions，全拍合并后的动作判 schedule_progress。
@@ -472,6 +472,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
         gate, noteReturn, bringUp, log, flakyActions: actions, stagingRoute, hostedRefused, releaseStranded });
       steps.push({ stage10: result.stage10, stage8: result.stage8 ?? null, reason: result.reason ?? null, actions: [...stepActions],
         ...(stepRejected.length ? { rejected: [...stepRejected] } : {}) });
+      beatSummary(env, step, steps.at(-1), result);
       for (const h of Array.isArray(result.facts?.held) ? result.facts.held : []) observed.held.set(`${h.pr}@${h.headSha}`, h);
       const front = result.facts?.openFrontBatch;
       if (result.stage8 === 'SETTLED' && front) observed.landed.push({ kind: 'landed', mainSha: front.testSha,
@@ -507,6 +508,22 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
     if (event === 'schedule' && progressed.length)
       log(JSON.stringify({ schedule_progress: '本该触发的事件缺了', actions: [...new Set(progressed)] }));
   }
+}
+
+// 任务 889bc340（PLAN-cebb0699 方案 B）：每一步之后追加一行 {step, action, reason, batch, members}（外加 stage10、stage8、held）到
+// GITHUB_STEP_SUMMARY，“拍成功但没组批”能从摘要直接读到原因。辅助：没设变量不写，写失败只跳过，不改拍的结论。
+function beatSummary(env, step, entry, result) {
+  const file = env?.GITHUB_STEP_SUMMARY;
+  if (typeof file !== 'string' || !file) return;
+  try {
+    const front = result.facts?.openFrontBatch;
+    const members = front ? (Array.isArray(front.members) ? front.members.map(m => m?.pr) : [front.pr]) : [];
+    const held = Array.isArray(result.facts?.held) ? result.facts.held : [];
+    const line = { step: step + 1, action: entry.actions, reason: entry.reason, batch: front?.batchId ?? front?.testSha ?? null, members,
+      stage10: entry.stage10, stage8: entry.stage8, ...(held.length ? { held } : {}) };
+    fs.appendFileSync(file, `- ${JSON.stringify(line)}
+`);
+  } catch { /* 只是显示 */ }
 }
 
 // 块 V1：一条服务端回复里看到的批视图与结清事件。batch_cleanup 记清掉的那一批（取它清之前的视图）、原因、被挡成员与受保护文件；
