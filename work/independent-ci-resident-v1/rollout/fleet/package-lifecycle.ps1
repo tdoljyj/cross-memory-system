@@ -2847,7 +2847,7 @@ function Restore-FleetCompanionGh([string]$carried, [string]$gh, [string]$sid, $
 }
 
 # d81efffe: the two seam verbs Invoke-FleetCompanionProfileRebuild runs through the lifecycle context, and gh's path reader.
-# They live here, not in bootstrap.ps1: bootstrap is the node entry asset under the 256 KiB download cap of pre-37 residents,
+# They live here, not in bootstrap.ps1: bootstrap is the node entry asset (kept small so its release download stays short),
 # and Invoke-Stage dot-sources this file, so the context's seams see them.
 # The registrar's rebuild-profile verb, run straight so its own exit code is known (Invoke-CompanionRegistrar answers stdout only):
 # 0 rebuilt, 2 a guard refused, 1 the delete/create failed or the path changed. Same fixed environment and directory as

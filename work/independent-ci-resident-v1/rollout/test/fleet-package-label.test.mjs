@@ -412,8 +412,8 @@ test('Windows 安装器的已装版本身份：旧编号下限 g000023，v 串�
   assert.deepEqual(JSON.parse(run.stdout), { g000022: false, g000023: true, g20261205000900: true, v20261213093000: true, v123456: false, v100000101000000: false });
 });
 
-for (const version of ['g000023', 'g000024']) {
-  test('通用升级以同一操作、双端与接受证据显示 ' + version, async t => {
+for (const [version, requestPad] of [['g000023', 0], ['g000024', 0], ['g000023', 300 * 1024]]) {
+  test('通用升级以同一操作、双端与接受证据显示 ' + version + (requestPad ? '（请求文件超 256 KiB）' : ''), async t => {
     const { root, current, facts, policy, write, label } = await installed(t, { legacy: true, local: 2 });
     const op = '92431111-1111-4111-8111-111111111111';
     const decision = '12341111-1111-4111-8111-111111111111', receipt = '12342222-2222-4222-8222-222222222222';
@@ -424,6 +424,7 @@ for (const version of ['g000023', 'g000024']) {
       archive_sha256: source.archive_sha256, ciSourceManifestSha256: policy.ciSourceManifestSha256,
       firstInstallKitSha256: hash('6'), fleetRefs: { sourceAcceptanceRef: receipt, hostQualificationRef: receipt,
         ownerAuthorizationRef: decision, publisherQualificationRef: receipt, ownerPackageAcceptanceRef: receipt, formalRoles: {} } };
+    if (requestPad) req.requestPad = 'x'.repeat(requestPad);
     const requestHash = sha(JSON.stringify(req));
     const acceptedAt = '2026-11-26T12:00:00Z';
     const target = { version, repository: policy.repo, archive_sha256: req.archive_sha256, grant_id: decision,

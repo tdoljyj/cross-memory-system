@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
-import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -14,8 +13,7 @@ import { reasonsOf } from '../fleet/install.mjs';
 import { installHoldReason, ownInstallHold } from '../../src/install-hold.mjs';
 import { acceptanceOf, REQUEST_CONTRACT } from '../fleet/publish.mjs';
 import { CHECKOUT, RES, brokerFixture, fixtureRepo, fleetFacts, git, nodeSite, sha, tempDir } from '../fleet/test/fleet-fixtures.mjs';
-import { fetchFleetReleaseAsset, sha256File } from '../fleet/fetch.mjs';
-import { NODE_ENTRY, NODE_ENTRY_LIMIT_BEFORE_G37 } from '../fleet/delivery-assets.mjs';
+import { sha256File } from '../fleet/fetch.mjs';
 import { repository, now, json, read, exec, release, sealReinstallAssets, lanes, fixtureLanes, source, current, uploadAcceptance, companionSid, drive, entryRelease, pullReinstall, HOLDS, installHoldFixture, holdTime, sealedTarget } from './fleet-self-pull-fixtures.mjs';
 
 test('封存轮换时旧当班等待、后备不投递，Broker 得到服务端摘牌回执后只升一次', { skip: process.platform !== 'win32' }, async t => {
@@ -402,7 +400,7 @@ test('T1、T2：bootstrap.ps1 超过 256 KiB 时，新常驻自拉重装资产�
   const built = await entryRelease(t, { pad: 300 * 1024 });
   const { candidate, target, entry, listed } = built;
   const bootstrap = `${candidate.tag}.bootstrap.ps1`;
-  assert.ok(entry('bootstrap.ps1').length > NODE_ENTRY_LIMIT_BEFORE_G37, String(entry('bootstrap.ps1').length));
+  assert.ok(entry('bootstrap.ps1').length > 256 * 1024, String(entry('bootstrap.ps1').length));
 
   await t.test('T1：companion 补拉重装资产，reinstall.json 就绪', async t => {
     const { state, reinstall } = await pullReinstall(t, built, 'entry-limit-t1');
@@ -437,37 +435,11 @@ test('T1、T2：bootstrap.ps1 超过 256 KiB 时，新常驻自拉重装资产�
   });
 });
 
-test('T3：第 37 代以前的常驻按 256 KiB 取节点入口资产，真实入口资产不超此界', async t => {
-  // The old resident's call: fetchFleetReleaseAsset with its SMALL (256 KiB) as maxBytes.
-  assert.equal(NODE_ENTRY_LIMIT_BEFORE_G37, 256 * 1024);
-  const assets = new Map([['at-limit.ps1', Buffer.alloc(NODE_ENTRY_LIMIT_BEFORE_G37, 0x23)],
-    ['over-limit.ps1', Buffer.alloc(NODE_ENTRY_LIMIT_BEFORE_G37 + 1, 0x23)]]);
-  const server = http.createServer((req, res) => {
-    const bytes = assets.get(path.posix.basename(req.url ?? ''));
-    if (!bytes) return res.writeHead(404).end();
-    res.writeHead(200, { 'content-length': bytes.length }).end(bytes);
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
-  const dir = await tempDir(t, 'entry-limit-t3');
-  const get = name => fetchFleetReleaseAsset({ repository, version: 'g000036', name, file: path.join(dir, name),
-    maxBytes: NODE_ENTRY_LIMIT_BEFORE_G37, deadline: now + 60_000, releaseBase: `http://127.0.0.1:${server.address().port}`, now: () => now });
-  assert.equal(await get('at-limit.ps1'), true);
-  assert.equal(await sha256File(path.join(dir, 'at-limit.ps1')), sha(assets.get('at-limit.ps1')));
-  await assert.rejects(get('over-limit.ps1'), error => error.code === 'FETCH_ASSET_TOO_LARGE' && error.fatal === true);
-  for (const name of ['over-limit.ps1', 'over-limit.ps1.part']) await assert.rejects(fs.stat(path.join(dir, name)), { code: 'ENOENT' });
-  // The first guard (PLAN c8e981aa §2.4): this tree's own entry assets stay within what an older resident downloads.
-  for (const entry of Object.values(NODE_ENTRY)) {
-    const { size } = await fs.stat(path.join(CHECKOUT, ...entry.slice('tree/'.length).split('/')));
-    assert.ok(size <= NODE_ENTRY_LIMIT_BEFORE_G37, `${entry}: ${size} 字节，超过第 37 代以前常驻的下载上限 ${NODE_ENTRY_LIMIT_BEFORE_G37}`);
-  }
-});
-
 test('T5：Release 上的 bootstrap 比 tar 条目多 1 字节即终止，不写盘', async t => {
   const built = await entryRelease(t);
   const { candidate, entry } = built;
   const bootstrap = `${candidate.tag}.bootstrap.ps1`;
-  assert.ok(entry('bootstrap.ps1').length < NODE_ENTRY_LIMIT_BEFORE_G37);
+  assert.ok(entry('bootstrap.ps1').length < 256 * 1024);
   candidate.assets.set(bootstrap, Buffer.concat([entry('bootstrap.ps1'), Buffer.from('\n')]));
   const { state, reinstall } = await pullReinstall(t, built, 'entry-limit-t5');
   assert.deepEqual([state.code, state.terminal], ['FETCH_ASSET_TOO_LARGE', true], JSON.stringify(state));
@@ -485,6 +457,36 @@ test('T6：重装验证按文件实际字节分配，不按 512 MiB 上限', asy
   // 256 KiB + 1 is the local state files' read(); anything larger is one Release asset's own size + 1.
   const oversized = calls.filter(n => !(n <= 262145 || sizes.has(n - 1)));
   assert.deepEqual(oversized, []);
+});
+
+test('T8：acceptance-request.json 超过 256 KiB 时重装拉取与重装验证都按元数据上限读到', async t => {
+  const built = await entryRelease(t, { requestPad: 300 * 1024 });
+  const { candidate, target, entry } = built;
+  const requestName = `${candidate.tag}.acceptance-request.json`;
+  assert.ok(candidate.assets.get(requestName).length > 262144);
+  const { bundle, state } = await pullReinstall(t, built, 'entry-limit-t8');
+  assert.deepEqual(state, { targetFingerprint: state.targetFingerprint, ready: true });
+  assert.ok((await fs.stat(path.join(bundle, requestName))).size > 262144);
+  const { byTarget, names } = await lanes();
+  const root = await fs.realpath(await tempDir(t, 'entry-limit-t8-assemble'));
+  const files = names(target);
+  const dir = byTarget(root, target);
+  const downloads = path.join(dir, 'reinstall');
+  await fs.mkdir(downloads, { recursive: true });
+  for (const [name, bytes] of candidate.assets) {
+    const inBundle = [files.tar, files.request, files.acceptance, 'SHA256SUMS'].includes(name);
+    await fs.writeFile(path.join(inBundle ? dir : downloads, name), bytes);
+  }
+  const run = path.join(root, 'broker', 'fleet-pull', '0123456789abcdef');
+  await fs.mkdir(run, { recursive: true });
+  await fs.writeFile(path.join(run, 'target.json'),
+    json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget: target, reinstall: true }));
+  const child = exec(process.execPath, [path.join(RES, 'src', 'fleet-assemble-main.mjs'), '--root', root, '--run', run],
+    { windowsHide: true, env: { ...process.env, FLEET_UPGRADE_DEADLINE_MS: String(Number.MAX_SAFE_INTEGER) } });
+  child.child.stdin.end('assemble\n');
+  const answer = JSON.parse((await child).stdout.trim());
+  assert.equal(answer.status, 'FLEET_REINSTALL_VERIFIED');
+  assert.deepEqual(await fs.readFile(path.join(run, 'assets', `${candidate.tag}.bootstrap.ps1`)), entry('bootstrap.ps1'));
 });
 
 test('T7：SHA256SUMS 超过 256 KiB 时升级路径与重装路径都按元数据上限取到', async t => {

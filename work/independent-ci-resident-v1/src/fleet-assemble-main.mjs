@@ -7,7 +7,7 @@ import { createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { check, HEX64, sha256, UUID } from './canonical.mjs';
 import { acceptanceBytes } from './fleet-acceptance.mjs';
-import { acceptanceFromTarget, byTarget, names, observationOf, verifyReinstallAssets } from './fleet-self-pull.mjs';
+import { acceptanceFromTarget, byTarget, METADATA_LIMIT, names, observationOf, verifyReinstallAssets } from './fleet-self-pull.mjs';
 import { refuseUnderTest } from './production-root-guard.mjs';
 import { readBounded } from './store.mjs';
 import { extractTar, readTar } from '../rollout/fleet/tar.mjs';
@@ -57,7 +57,7 @@ async function assemble(root, run, deadline) {
   const bundle = byTarget(root, target);
   check(await fs.realpath(bundle) === bundle, 'FLEET_BROKER_PATH_REFUSED');
   if (input.reinstall === true) return stageReinstall(run, bundle, target, files);
-  const requestBytes = await readBounded(path.join(bundle, files.request), SMALL, 'FLEET_REQUEST_REFUSED');
+  const requestBytes = await readBounded(path.join(bundle, files.request), METADATA_LIMIT, 'FLEET_REQUEST_REFUSED');
   const acceptance = acceptanceFromTarget(target, requestBytes);
   check(Object.hasOwn(target, 'holder_package') || !onDuty || target.other_sources.every(peer => peer === acceptance.ciSourceManifestSha256), 'FLEET_WAITING_FOR_PEERS');
   const source = path.join(bundle, files.tar);
@@ -101,7 +101,7 @@ async function stageReinstall(run, bundle, target, files) {
   const downloads = path.join(bundle, 'reinstall');
   check(await fs.realpath(downloads) === downloads, 'FLEET_BROKER_PATH_REFUSED');
   await fs.mkdir(assets);
-  const requestBytes = await readBounded(path.join(bundle, files.request), SMALL, 'FLEET_REQUEST_REFUSED');
+  const requestBytes = await readBounded(path.join(bundle, files.request), METADATA_LIMIT, 'FLEET_REQUEST_REFUSED');
   const proofNames = new Set([files.request, `${files.tag}.candidate.SHA256SUMS`]);
   await fs.writeFile(path.join(run, files.request), requestBytes, { flag: 'wx' });
   const { request, digests } = await verifyReinstallAssets({ target, requestBytes, dir: assets, async supply(name, hash, limit) {
@@ -148,10 +148,10 @@ async function stageReinstallFromRelease(root, run, target, files) {
   const requestCache = path.join(cache, files.request);
   if (await sha256File(requestCache).catch(() => null) !== target.request_sha256) {
     await fs.rm(requestCache, { force: true });
-    check(await fetch(files.request, SMALL), 'FLEET_REQUEST_MISSING');
+    check(await fetch(files.request, METADATA_LIMIT), 'FLEET_REQUEST_MISSING');
   }
   check(await sha256File(requestCache) === target.request_sha256, 'FLEET_REQUEST_SHA_MISMATCH');
-  const requestBytes = await readBounded(requestCache, SMALL, 'FLEET_REQUEST_REFUSED');
+  const requestBytes = await readBounded(requestCache, METADATA_LIMIT, 'FLEET_REQUEST_REFUSED');
   const proofNames = new Set([files.request, `${files.tag}.candidate.SHA256SUMS`]);
   await fs.writeFile(path.join(run, files.request), requestBytes, { flag: 'wx' });
   const { request, digests } = await verifyReinstallAssets({ target, requestBytes, dir: assets, async supply(name, hash, limit) {

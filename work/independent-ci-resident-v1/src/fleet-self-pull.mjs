@@ -20,7 +20,7 @@ const REPO = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
 const OBSERVATION_AGE = 15 * 60_000;
 const RETRY = 60_000;
 const LIMIT = 30 * 60_000;
-const SMALL = 256 * 1024;
+const SMALL = 256 * 1024; // local state files only; the release's metadata files, acceptance-request.json included, use METADATA_LIMIT
 const LEGACY_CACHE_SCAN = 64;
 const LEGACY_BASE_CANDIDATES = 4;
 const MOVING = new Set(['WAITING_GRANT', 'WAITING_DRAIN', 'DEFERRED', 'RUNNING', 'ROLLING_BACK']);
@@ -106,7 +106,7 @@ export const names = target => {
 
 // 发布元数据（候选清单、kit、release.json、各 SHA256SUMS、acceptance.json）整读进内存或交给 bootstrap 的 JSON 读取器：
 // 16 MiB 是 bootstrap 的 JSON 读取上限，更大也装不上。这是内存界，完整性靠摘要。
-const METADATA_LIMIT = 16 * 1024 * 1024;
+export const METADATA_LIMIT = 16 * 1024 * 1024;
 const RELEASE_ASSET_LIMIT = 2 ** 31 - 1; // Release 单资产必须小于 2 GiB
 // 节点入口资产（NODE_ENTRY）以已验 tar 里同名条目的确切字节数为界：资产须与条目逐字节相同，多一个字节就是错的。
 const assetLimit = (name, files, entrySizes) => name === files.tar ? TRANSPORT.archiveMax
@@ -176,7 +176,7 @@ async function downloadReinstall(root, target, dir, fetch, fetchStored, clock) {
   const files = names(target);
   try {
     await fs.mkdir(destination, { recursive: true });
-    const requestBytes = await readBounded(path.join(dir, files.request), SMALL, 'FLEET_REQUEST_REFUSED');
+    const requestBytes = await readBounded(path.join(dir, files.request), METADATA_LIMIT, 'FLEET_REQUEST_REFUSED');
     await verifyReinstallAssets({ target, requestBytes, dir, supply: releaseReinstallSupply({ target, dir, fetch, fetchStored }) });
     const latest = (await read(path.join(root, 'state', 'fleet-target.json')))?.fleetTarget;
     if (matchesFleetTarget(targetFingerprint(target), latest)) await writeObservation(state, { ...projection, ready: true });
@@ -241,9 +241,9 @@ export function companionSelfPull({ root, repository, clock = Date.now, download
       await fs.mkdir(dir, { recursive: true });
       const requestFile = path.join(dir, files.request);
       if (await sha256File(requestFile).catch(() => null) !== target.request_sha256) {
-        check(await fetch(files.request, SMALL), 'FLEET_REQUEST_MISSING');
+        check(await fetch(files.request, METADATA_LIMIT), 'FLEET_REQUEST_MISSING');
       }
-      const acceptance = acceptanceFromTarget(target, await readBounded(requestFile, SMALL, 'FLEET_REQUEST_REFUSED'));
+      const acceptance = acceptanceFromTarget(target, await readBounded(requestFile, METADATA_LIMIT, 'FLEET_REQUEST_REFUSED'));
       if (needsSeal(target)) {
         const file = path.join(dir, files.acceptance);
         if (await sha256File(file).catch(() => null) !== target.acceptance_sha256) {
@@ -576,7 +576,7 @@ export function residentSelfPull({ root, repository, clock = Date.now,
       await show(target, 'DOWNLOADING', failure?.code ?? null);
       return;
     }
-    const requestBytes = await readBounded(path.join(bundle, names(target).request), SMALL, 'FLEET_REQUEST_REFUSED');
+    const requestBytes = await readBounded(path.join(bundle, names(target).request), METADATA_LIMIT, 'FLEET_REQUEST_REFUSED');
     const acceptance = acceptanceFromTarget(target, requestBytes);
     const source = acceptance.ciSourceManifestSha256;
     if (Object.hasOwn(target, 'holder_package')) {

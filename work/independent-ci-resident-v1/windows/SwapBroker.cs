@@ -850,7 +850,7 @@ internal static class FleetPull {
         Renewal.Require(Version.IsMatch(version ?? "") && NodeProfileV2.Hash(requestSha),"FLEET_TARGET_CHANGED");
         var bundle = Path.Combine(root,"bundles","fleet-pull",requestSha);
         VerifyDirectory(root,bundle);
-        var accepted = ReadJson(Path.Combine(bundle,"fleet-node-"+version+".acceptance-request.json"),262144,requestSha);
+        var accepted = ReadJson(Path.Combine(bundle,"fleet-node-"+version+".acceptance-request.json"),16*1024*1024,requestSha);
         string source = Renewal.Str(accepted,"ciSourceManifestSha256");
         object otherSources = null;
         Renewal.Require(NodeProfileV2.Hash(source) && target.TryGetValue("other_sources",out otherSources) &&
