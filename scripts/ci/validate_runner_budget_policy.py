@@ -497,13 +497,15 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # Task d8cca54f PR-2：fleet_version 不再限 89 字符（was ab91f3c1… / 控制段不变 / f8449472…）。
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取
  # （was 37f3051e… / 控制段不变 / 1140f4bd…）。
+# Task 57445713：回滚步在运行被取消或超时取消时也执行（failure() || cancelled()），遗留债务行逐字不动，控制段不变、作业数不增
+ # （was a587e861… / 控制段不变 / 2de7ea82…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': 'a587e86186b51ef2aec02567789bc6543ef6fed12a5534c918f4c6a7bfcab163',
+                                       'workflow_sha256': '236171124ad50f5b4bf45751126a65980579e4ab46bf3a7382340a44eef725ed',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': 'ce9c9e48380902b32113d1d493e13b8340fdb3e6201aa8b5e1bc1c79a8e42ebd',
-                                                     'jobs': {'release': '2de7ea822ee2a97672ca8e09a18cacc8329ae82c3b1585e109489ab3e0ca2728'}}},
+                                                     'jobs': {'release': '7663e1bef21c8ed9b07056d5a8aba6cd74365eca4659733abff7c23f9fa994a4'}}},
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
  'clued-currentness-post-deploy-attestation.yml': {'kind': 'legacy',
