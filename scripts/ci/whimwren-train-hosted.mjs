@@ -45,6 +45,8 @@ import { BATCH_MAX_LIMIT } from '../../work/actions-hosted-migration/independent
 import { createLandingPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing-port.mjs';
 import { runTrain, sharedBatchEffects, sharedTrainRuntime } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-maintenance.mjs';
 import { createSharedTrainPorts } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-shared-ports.mjs';
+import { MECHANICAL_CONFIG, MECHANICAL_WORKFLOW, mechanicalCandidates, mechanicalDispatches, parseMechanicalTrainConfig }
+  from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-mechanical.mjs';
 
 export const HOSTED_TRAIN_RPC = VERIFY_RPC;
 // The hosted executor's batch command (甲: one more action of the clued_work_verify_v1 branch; the mode value is hosted_train).
@@ -316,7 +318,7 @@ const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admis
 // releaseStranded（PLAN-train-node-offline-park-20261205 2.3）：被拒作废后撤掉旧 S 上排着的运行，辅助，缺省不撤。
 export async function hostedTrainTick({ transport: given, github, landing, job, layerOfPaths, executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT,
   clock = Date.now, live = () => {}, gate = null, noteReturn = null, bringUp = null, log = null, flakyActions = null, stagingRoute = null,
-  hostedRefused = null, releaseStranded = null }) {
+  hostedRefused = null, releaseStranded = null, noteConflictReturn = null }) {
   const config = given?.config;
   const drifted = new Map(), noted = new Map(), returning = new Map();
   const transport = typeof bringUp === 'function' && typeof given?.command === 'function' ? { ...given, command: async payload => {
@@ -406,12 +408,15 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
       if (typeof noteReturn === 'function') noteReturn(input);
     } };
   const trainV2 = sharedTrainRuntime({ transport, batchEffects, admission: HOSTED_ADMISSION, github, job, live, executorAppId });
+  // 任务 12758e2a：合成前退回的原因与当时的 main 不在请求里（只有摘要），在运行时端口上记下；服务端是否接受仍以请求回复为准。
+  const trainPort = typeof noteConflictReturn !== 'function' || typeof trainV2.returnMember !== 'function' ? trainV2
+    : { ...trainV2, returnMember: async input => { noteConflictReturn(input); return trainV2.returnMember(input); } };
   // 块 A：本步漂移退回成功的成员，各带起一次；结论随本步结论带出（bringUps），拍末写进该成员 head 上的 whimwren-train-status。
   // 放在 finally：退回已被服务端接受，runTrain 之后再抛错（这一拍照旧抛出、照旧红）也先带起，结论挂在抛出的错误上（bringUps），不留给人手。
   const bringUps = [];
   let stage10, thrown = null;
   try {
-    stage10 = await runTrain({ job, github, native: {}, landing, trainV2, admission: HOSTED_ADMISSION, live, assertLive: live, clock,
+    stage10 = await runTrain({ job, github, native: {}, landing, trainV2: trainPort, admission: HOSTED_ADMISSION, live, assertLive: live, clock,
       trainLanding: HOSTED_TRAIN_LANDING, ...executor });
   } catch (e) { thrown = e; throw e; } finally {
     for (const member of drifted.values()) {
@@ -495,12 +500,14 @@ export const HOSTED_TICK_PROGRESS_ACTIONS = Object.freeze(['batch_reserve', 'bat
 // reader（托管兜底）：一拍只读一次的可见性、runner 列表、节点登记（beatFacts），推 S 前判落点用，拍末报告共用；缺省不判落点。
 export async function hostedBeat({ actions, rpc, repository, log = console.log, transport, openTransport = null, github, landing, job, layerOfPaths,
   executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT, clock = Date.now, live = () => {},
-  event = null, status = null, bringUp = null, reader = null, env = process.env }) {
+  event = null, status = null, bringUp = null, reader = null, env = process.env, mechanical = null }) {
   try { await recordTrainFlaky({ actions, rpc, repository, log }); }
   catch (e) { log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   // 循环前打开 transport 一次、各步共用；每步的本步动作记在 stepActions，全拍合并后的动作判 schedule_progress。
   const t = transport ?? (typeof openTransport === 'function' ? await openTransport() : null);
   const progressed = [], steps = [], bringUps = [], beatLines = [];
+  const conflictBases = new Map(), mechanicalReturns = new Map();
+  const trainLanding = mechanical && mechanical.mode !== 'off' ? watchConflictBases(landing, conflictBases) : landing;
   let stepActions = [], stepRejected = [];
   // 块 V1：本拍看到的批视图（按 batchId，取最后一次）与结清事件（退队/回队、对分），拍末对账写列车状态检查用。只记，不改任何请求或回复。
   const observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [],
@@ -570,13 +577,15 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   const gate = ({ pr, headSha, lines, red }) => observed.gates.set(`${pr}@${headSha}`, { pr, headSha, lines, red });
   const noteReturn = ({ member, changedFiles }) => observed.returnFiles.set(`${member.pr}@${member.headSha}`,
     Array.isArray(changedFiles) ? changedFiles.filter(file => typeof file === 'string') : []);
+  const noteConflictReturn = mechanical && mechanical.mode !== 'off'
+    ? ({ member, baseSha, reason }) => mechanicalReturns.set(`${member?.pr}@${member?.headSha}`, { base: baseSha, reason }) : null;
   try {
     let result = null;
     for (let step = 0; step < HOSTED_TICK_MAX_STEPS; step++) {
       stepActions = [];
       stepRejected = [];
-      result = await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, clock, live,
-        gate, noteReturn, bringUp, log, flakyActions: actions, stagingRoute, hostedRefused, releaseStranded });
+      result = await hostedTrainTick({ transport: watched, github, landing: trainLanding, job, layerOfPaths, executorAppId, boarding, clock, live,
+        gate, noteReturn, bringUp, log, flakyActions: actions, stagingRoute, hostedRefused, releaseStranded, noteConflictReturn });
       steps.push({ stage10: result.stage10, stage8: result.stage8 ?? null, reason: result.reason ?? null, actions: [...stepActions],
         ...(stepRejected.length ? { rejected: [...stepRejected] } : {}) });
       beatSummary(env, step, steps.at(-1), result, beatLines);
@@ -617,9 +626,54 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
     try { const notice = beatNotice(beatLines); if (notice) log(notice); } catch { /* 只是显示 */ }
     await hostedRequeue({ actions, rpc, repository, log });
     await hostedGateRerun({ actions, log, clock });
+    await dispatchMechanical({ actions, config: mechanical, events: [...observed.events, ...returnEvents(observed, mechanicalReturns)],
+      conflictBases, log });
     if (event === 'schedule' && progressed.length)
       log(JSON.stringify({ schedule_progress: '本该触发的事件缺了', actions: [...new Set(progressed)] }));
   }
+}
+
+// 任务 12758e2a：服务端接受了的合成前退回，补上原因与 main，写成同 batch_cleanup 事件一样的形状。
+function returnEvents(observed, returns) {
+  return observed.returned.flatMap(member => {
+    const key = `${member.pr}@${member.headSha}`, noted = returns.get(key);
+    return noted ? [{ kind: 'cleanup', reason: noted.reason, base: noted.base, files: observed.returnFiles.get(key) ?? [],
+      blocked: member, batch: { members: [member] } }] : [];
+  });
+}
+
+// 任务 12758e2a：记下每个没合进临时链的 head 是撞在哪一步提交上的，其余原样透传。
+function watchConflictBases(landing, bases) {
+  if (typeof landing?.prepareBatchTmp !== 'function' || typeof landing.mergeIntoBatchTmp !== 'function') return landing;
+  let last = null;
+  return { ...landing,
+    prepareBatchTmp: async input => { last = input?.baseSha ?? null; return landing.prepareBatchTmp(input); },
+    mergeIntoBatchTmp: async input => {
+      const merged = await landing.mergeIntoBatchTmp(input);
+      if (merged?.status === 201) last = merged.sha ?? null;
+      else if (merged?.status === 409 && last) bases.set(input.headSha, last);
+      return merged;
+    } };
+}
+
+// 任务 12758e2a（ComponentVersioning v0.5 §2）：本拍被退回给人的撞车成员，各派一次无密钥的试算（只记“本来会怎么处理”，不改
+// 退回本身）。派过几次看该工作流最近 100 次运行名。辅助功能：读不到、派不出只记日志，从不抛。
+async function dispatchMechanical({ actions, config, events, conflictBases, log }) {
+  if (!config || config.mode === 'off') return;
+  try {
+    const candidates = mechanicalCandidates(events, conflictBases);
+    if (!candidates.length) return;
+    const route = `/actions/workflows/${MECHANICAL_WORKFLOW}`;
+    const limit = () => ({ signal: AbortSignal.timeout(10_000) });
+    const read = await actions.getJson(`${route}/runs?per_page=100`, limit());
+    const titles = Array.isArray(read?.workflow_runs) ? read.workflow_runs.map(run => run?.display_title) : null;
+    for (const c of mechanicalDispatches({ config, candidates, titles })) {
+      const response = c.run ? await actions.post(`${route}/dispatches`,
+        { ref: 'main', inputs: { pr: String(c.pr), head: c.head, previous: c.previous, main: c.main, trigger: c.trigger } }, limit()) : null;
+      log(JSON.stringify({ train_mechanical: { pr: c.pr, head: c.head, previous: c.previous, reason: c.reason,
+        dispatched: response ? response.status : null } }));
+    }
+  } catch (e) { log(JSON.stringify({ train_mechanical: 'skipped', reason: String(e?.code ?? e?.message ?? e) })); }
 }
 
 // 任务 889bc340（PLAN-cebb0699 方案 B）：每一步之后追加一行 {step, action, reason, wait, batch, members}（外加 stage10、stage8、held）到
@@ -672,7 +726,7 @@ function observeTrainReply(observed, payload, reply, before, remember) {
     observed.returned.push(observed.returning.get(payload.work_key));
   if (action === 'batch_cleanup') {
     observed.events.push({ kind: 'cleanup', reason: payload.reason ?? null, batch: before ?? { batchId: payload.batchId, members: [] },
-      blocked: payload.blockedMember ?? null, files: Array.isArray(payload.changedFiles) ? [...payload.changedFiles] : [] });
+      blocked: payload.blockedMember ?? null, base: payload.observedBaseSha ?? null, files: Array.isArray(payload.changedFiles) ? [...payload.changedFiles] : [] });
     if (typeof payload.batchId === 'string') observed.views.delete(payload.batchId);
   } else if (action === 'batch_bisect' && before) observed.events.push({ kind: 'bisected', batch: before });
   for (const view of [reply, reply.sibling, reply.successor]) remember(view);
@@ -1056,11 +1110,12 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
     return response;
   };
   return Object.freeze({
-    async getJson(route) { return (await request(route)).json(); },
+    async getJson(route, { signal } = {}) { return (await request(route, signal ? { signal } : {})).json(); },
     async download(route) { return Buffer.from(await (await request(route, { redirect: 'follow' })).arrayBuffer()); },
-    async post(route) {
+    async post(route, body, { signal } = {}) {
       if (!route.startsWith('/') || route.includes('..')) fail('invalid_actions_route');
-      const response = await fetchImpl(`${root}${route}`, { method: 'POST', headers });
+      const response = await fetchImpl(`${root}${route}`, { method: 'POST', headers,
+        ...(body ? { body: JSON.stringify(body) } : {}), ...(signal ? { signal } : {}) });
       return response;
     },
   });
@@ -1212,6 +1267,11 @@ export function hostedRpcPort({ fetchImpl, env, workspace, sleep, log }) {
   };
 }
 
+// 读不到配置按关。
+function readMechanicalConfig(workspace) {
+  try { return parseMechanicalTrainConfig(fs.readFileSync(path.join(workspace, MECHANICAL_CONFIG), 'utf8')); } catch { return null; }
+}
+
 export async function main({ env = process.env, fetchImpl = globalThis.fetch, clock = Date.now } = {}) {
   const repository = env.GITHUB_REPOSITORY, repositoryId = Number(env.GITHUB_REPOSITORY_ID), workspace = env.GITHUB_WORKSPACE;
   const appId = Number(env.WHIMWREN_ADMISSION_APP_ID), key = env.WHIMWREN_ADMISSION_APP_PRIVATE_KEY;
@@ -1246,7 +1306,7 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
       // 块 A：漂移退回后由同一个执行者 App 带起（update-branch＋证明）；令牌由带起模块自己按需铸（contents、pull_requests、checks 写）。
       bringUp: ({ pr, headSha }) => trainBringUp({ env, fetchImpl, pr, head: headSha, now: clock }),
       // 块 V1：列车状态检查由执行者 App 写（hosted 端口本就带 checks: write）。
-      status: github });
+      status: github, mechanical: readMechanicalConfig(workspace) });
   } catch (e) { beatError = e; }
   // PR-B：拍末报一次，送不出只记日志；之后照旧抛出本拍的错误或输出本拍结论。
   try {
