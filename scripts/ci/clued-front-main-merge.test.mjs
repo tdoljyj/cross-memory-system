@@ -947,18 +947,10 @@ test('R3: hosted-required still cancels PR runs and skips all jobs on close', ()
   assert.equal(concurrencyLine(source, 'cancel-in-progress'), cancelOnPr);
   assert.match(source.slice(source.indexOf('\non:\n'), source.indexOf('\npermissions:')), /^  pull_request:\n    types: \[opened, synchronize, reopened, closed\]/m);
   const jobs = [...source.split('\njobs:\n')[1].matchAll(/^  ([a-z0-9-]+):\n([\s\S]*?)(?=^  [a-z0-9-]+:\n|(?![\s\S]))/gm)];
-  assert.ok(jobs.length > 1);
-  // 块 D (任务 1c677eab): a pull request runs only the three light boarding checks (gitleaks, trivy, contract-placement);
-  // the nine heavy jobs are off with `if: false` until block F deletes them. Their guard here is the same `false`.
-  const heavy = new Set(['clued-cloud-tests-shard', 'clued-cloud-tests', 'ci-suites-shard', 'ci-suites', 'migration-verify-shard',
-    'migration-verify', 'ci-suites-windows-shard', 'ci-suites-windows', 'ci-suites-windows-duration']);
-  for (const [, id, job] of jobs) {
-    if (heavy.has(id)) {
-      assert.match(job, /^    if: false$/m, id);
-      continue;
-    }
-    assert.match(job, /^    if: (?:always\(\) && )?github.event.action != 'closed' && \(github.event_name != 'push' \|\| vars.CLUED_MERGE_TRAIN_PROTOCOL_VERSION != '2'\)$/m, id);
-  }
+  // 块 F (任务 1c677eab): only the three light boarding checks are left (gitleaks, trivy, contract-placement); the heavy suites
+  // run once on the staging batch S. With no push trigger there is no staging-push guard either.
+  assert.deepEqual(jobs.map(([, id]) => id), ['gitleaks', 'trivy', 'contract-placement']);
+  for (const [, id, job] of jobs) assert.match(job, /^    if: github.event.action != 'closed'$/m, id);
 });
 
 const minted = w => w.calls.filter(c => c.route?.startsWith('/app/installations/')).length;
@@ -2373,10 +2365,12 @@ test('R4: no required check of the merge channel needs a self-hosted resident no
     assert.ok(runners.length > 0, file);
     for (const runner of runners) assert.match(runner, /^(?:ubuntu-(?:slim|latest|[0-9]{2}\.[0-9]{2})|windows-[0-9]{4})$/, `${file}: runs-on ${runner}`);
   }
+  // 块 F (任务 1c677eab): the scaffold ruleset R1 is off and hosted-required.yml keeps only the light scans; R1's hosted- heavy
+  // suites have no publisher any more (they run on the staging batch S under their own names, on hosted machines too).
   const jobNames = new Set([...hosted.matchAll(/^    name: (hosted-[a-z0-9-]+)$/gm)].map(m => m[1]));
+  assert.deepEqual([...jobNames].sort(), ['hosted-contract-placement', 'hosted-gitleaks', 'hosted-trivy']);
   for (const { context, integration_id } of requiredOf(R1_RULES)) {
-    if (integration_id === GITHUB_ACTIONS_APP_ID) assert.ok(jobNames.has(context), `hosted-required.yml has no job named ${context}`);
-    else assert.deepEqual([context, integration_id], [APP_CHECK_NAME, ADMISSION_APP_ID]);
+    if (integration_id !== GITHUB_ACTIONS_APP_ID) assert.deepEqual([context, integration_id], [APP_CHECK_NAME, ADMISSION_APP_ID]);
   }
   assert.match(admissionFlow, /\non:\n  pull_request_target:\n/);
   assert.match(admissionFlow, /\n        run: node scripts\/ci\/clued-work-admission\.mjs --mode app-check\n/);

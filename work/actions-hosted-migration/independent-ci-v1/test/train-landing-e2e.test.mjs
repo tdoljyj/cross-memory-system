@@ -919,15 +919,12 @@ test('N9 E10: the same S parks on timeout, is re-run by the lane, and lands with
   assert.equal(e.adopted.filter(([, sha]) => sha === testSha).length, originalHeads.length);
 });
 
-test('N9 E11: a real failure on S parks within five minutes and becomes a failure at the deadline', async t => {
+test('N9 E11: a real failure on S fails at once, with no grace (块 F)', async t => {
   const { e, b, T } = await opened(t);
   const check = [...e.W.checks.values()].find(c => c.head_sha === b.testSha && c.app.id === ACTIONS);
-  Object.assign(check, { conclusion: 'failure', completed_at: iso(e.now + 60_000) });
+  Object.assign(check, { conclusion: 'failure', completed_at: iso(e.now) });
   const first = await stage8(t, e, b);
-  assert.deepEqual([first.reason, first.sideEffects], ['TRAIN_LANDING_CHECKS_PENDING', 0]);
-  e.now += 4 * 60_000;
-  const second = await stage8(t, e, b);
-  assert.deepEqual([second.reason, second.sideEffects], ['TRAIN_LANDING_CHECK_FAILED', 0]);
+  assert.deepEqual([first.reason, first.sideEffects], ['TRAIN_LANDING_CHECK_FAILED', 0]);
   untouched(e, T);
 });
 

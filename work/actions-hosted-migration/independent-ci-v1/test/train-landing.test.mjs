@@ -953,8 +953,9 @@ test('N9: only the newest verdict on S counts; inconclusive checks do not fail t
     assert.equal(d([run(1, 'success'), run(2, conclusion)]), L.TRAIN_LANDING_CHECKS_PENDING, conclusion);
     assert.equal(d([run(1, conclusion), run(2, 'success')]), null, conclusion);
   }
-  assert.equal(d([run(1, 'failure', '2026-11-18T09:55:00.001Z')]), L.TRAIN_LANDING_CHECKS_PENDING);
-  assert.equal(d([run(1, 'failure', '2026-11-18T09:55:00.000Z')]), L.TRAIN_LANDING_CHECK_FAILED);
+  // 块 F (任务 1c677eab, PLAN-train-v3 §8): no grace any more; a failure fails at once, however fresh.
+  assert.equal(d([run(1, 'failure', '2026-11-18T09:59:59.999Z')]), L.TRAIN_LANDING_CHECK_FAILED);
+  assert.equal(d([run(1, 'failure')]), L.TRAIN_LANDING_CHECK_FAILED);
 });
 
 // Fable 2026-11-20 三态选路 (补：可绕过字段读不到时, the last word): landingRoute reads main's rules (GET /rules/branches/main, each rule
@@ -1642,8 +1643,9 @@ test('N9: only the newest verdict on S counts; inconclusive checks do not fail t
     assert.equal(d([run(1, 'success'), run(2, conclusion)]), L.TRAIN_LANDING_CHECKS_PENDING, conclusion);
     assert.equal(d([run(1, conclusion), run(2, 'success')]), null, conclusion);
   }
-  assert.equal(d([run(1, 'failure', '2026-11-18T09:55:00.001Z')]), L.TRAIN_LANDING_CHECKS_PENDING);
-  assert.equal(d([run(1, 'failure', '2026-11-18T09:55:00.000Z')]), L.TRAIN_LANDING_CHECK_FAILED);
+  // 块 F (任务 1c677eab, PLAN-train-v3 §8): no grace any more; a failure fails at once, however fresh.
+  assert.equal(d([run(1, 'failure', '2026-11-18T09:59:59.999Z')]), L.TRAIN_LANDING_CHECK_FAILED);
+  assert.equal(d([run(1, 'failure')]), L.TRAIN_LANDING_CHECK_FAILED);
 });
 
 // Fable 2026-11-20 三态选路 (补：可绕过字段读不到时, the last word): landingRoute reads main's rules (GET /rules/branches/main, each rule

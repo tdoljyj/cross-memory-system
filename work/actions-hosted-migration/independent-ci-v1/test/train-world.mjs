@@ -139,7 +139,6 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   const log = [];
   const checks = new Map(), runOf = new Map(), temporary = new Map(), runAttempts = new Map();
   let nextCheck = 500, nextRun = 0, markers = 0, writes = 0;
-  let queuedJobs = 0;
   let flakyReady = false;
   let lagging = false;
 
@@ -583,9 +582,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     queued, stagedMembers, extended, checks, cleanupPayloads,
     recordedFlaky, flakyActions,
     get writes() { return writes; },
-    get queuedJobs() { return queuedJobs; }, set queuedJobs(v) { queuedJobs = v; },
     get flakyReady() { return flakyReady; }, set flakyReady(v) { flakyReady = v; },
-    jobsQueued: async () => queuedJobs,
     // The S whose required runs are still going (pushed, or a failed job re-run), in push order.
     unfinished: () => [...checks].filter(([, list]) => list.some(c => c.status !== 'completed')).map(([testSha]) => testSha),
     get batch() { return state.batches[0] ?? null; }, get sibling() { return state.batches[1] ?? null; },
@@ -659,8 +656,7 @@ async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, land
   const before = w.log.length;
   const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: source });
   if (strictLog) assert.deepEqual(w.log.splice(before), ['role_probe']);
-  const args = { transport, github, landing, job: trainJob(source), layerOfPaths, comments: w.commentPort, clock, executorAppId: EXECUTOR,
-    jobsQueued: w.jobsQueued };
+  const args = { transport, github, landing, job: trainJob(source), layerOfPaths, comments: w.commentPort, clock, executorAppId: EXECUTOR };
   const tick = hostedEntry.hostedBeat ?? (async params => params.transport && hostedTrainTick(params));
   const result = await tick({ ...args, actions: actions ?? w.flakyActions, rpc, repository: REPO, log, event });
   return full ? result : { stage10: result.stage10, stage8: result.stage8 };
