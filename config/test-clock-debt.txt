@@ -439,7 +439,6 @@ work/independent-ci-resident-v1/reinstall/test/test_file_locks.py
 work/independent-ci-resident-v1/reinstall/test/test_first_install_verify_status.py
 work/independent-ci-resident-v1/reinstall/test/test_fleet_continue.py
 work/independent-ci-resident-v1/reinstall/test/test_host_tool_pins.py
-work/independent-ci-resident-v1/reinstall/test/test_launcher_first_train.py
 work/independent-ci-resident-v1/reinstall/test/test_launcher_fleet_linux.py
 work/independent-ci-resident-v1/reinstall/test/test_launcher_service_state.py
 work/independent-ci-resident-v1/reinstall/test/test_prep_verify_status.py

@@ -23,7 +23,7 @@ Where a prior launch can be continued from (the last completed step decides; any
                      and the receipt of the original plan digest) and runs the launcher from its install preflight.
   after-uninstall    the uninstall completed and the install did not. The continuation skips Linux and the uninstall, carries the
                      tokens from the kept root and runs the launcher from its install preflight.
-  after-install      the install completed and one of first-train, verify, pause, companion, rearm, companion-headless did not pass (or
+  after-install      the install completed and one of runner-quiet, verify, pause, companion, rearm, companion-headless did not pass (or
                      the launch was cut off after the install). Nothing up to and including the install runs again and no token is
                      carried; the continuation runs the launcher's own lines from the first step that did not pass ($ContinueAfterInstallFrom),
                      each repeatable or checked first; the steps before it are proven again, elevated.
@@ -58,7 +58,7 @@ _spec = importlib.util.spec_from_file_location('resume', HERE / 'resume.py')
 RESUME = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(RESUME)
 BS = chr(92)
 CI_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI'])
-CONTINUE_FRAGMENT_SHA = '4f549074926bd154c48c1d0e230fbd857978bb78d9f51c2441d625729495f33d'   # continue-install.ps1, including the generation 25 connection gate ordering
+CONTINUE_FRAGMENT_SHA = '36f967e2a01ba38e5a08c34f3ec69c4508c584a3f880d5d037b2b73151e5c4ae'   # continue-install.ps1, including the generation 25 connection gate ordering
 FINISH_FRAGMENT_SHA = '2211dce65916ca9acdee4412016f41d6f913a2c1ccc4fa5e9825d6b22ff81ae2'   # finish-uninstall.ps1, resume.py's fragment + the cut-off evidence branch (independent review 2026-11-13: PASS-WITH-FIXES)
 KEPT = re.compile(r'resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}')
 LINUX_FILES = ['linux-report.json', 'linux-version-facts.json', 'linux-live-manifest.txt']
@@ -69,8 +69,8 @@ OLD_INSTALLED = '  if ($FleetPlanSha256) { Remove-FleetCarry }   # the installer
 INSIDE_STEPS = ['output', 'package', 'stage', 'windows-preflight-before-linux', 'tokens-carried', 'file-locks', 'linux-A', 'linux-B', 'linux-output-checked',
                 'uninstall-preflight', 'parent-acl-checked', 'quiesce']
 # after the install, in the launcher's order; each but the last has one line in #region main (prefix, the variable it assigns)
-POST_INSTALL = ['first-train', 'verify', 'pause', 'companion', 'rearm', 'companion-headless']
-POST_LINES = {'first-train': '  $train = ', 'verify': '  $verify = ', 'pause': '  $pause = ', 'companion': '  $companion = ', 'rearm': '  $rearm = '}
+POST_INSTALL = ['runner-quiet', 'verify', 'pause', 'companion', 'rearm', 'companion-headless']
+POST_LINES = {'runner-quiet': '  $quiet = ', 'verify': '  $verify = ', 'pause': '  $pause = ', 'companion': '  $companion = ', 'rearm': '  $rearm = '}
 POST_INSTALL_STATUSES = {'R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED', 'PAUSE_NOT_CONFIRMED', 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'}
 SERVICES = ['CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader']
 UPTO_LINUX = INSIDE_STEPS[:9]
@@ -153,8 +153,8 @@ def post_install_start(done, read, terminal):
     companion = terminal.get('companion') if isinstance(terminal, dict) else None
     need(not ('companion-headless' in done and 'companion' not in done) and not (isinstance(companion, dict) and companion.get('maintenanceDeferred')),
          'PRIOR_LAUNCH_RAN_COMPANION_MAINTENANCE_NOT_CONTINUED')
-    trained = bool(done & {'first-train', 'first-train-not-applicable', 'first-train-not-observed', 'first-train-role-unauthorized'})
-    need(not trained or field('first-train-report.json', 'runnerQuiet') is True, 'PRIOR_POST_INSTALL_RECORDS_INCONSISTENT', 'first-train-report.json')
+    trained = 'runner-quiet' in done
+    need(not trained or field('runner-quiet-report.json', 'runnerQuiet') is True, 'PRIOR_POST_INSTALL_RECORDS_INCONSISTENT', 'runner-quiet-report.json')
     need(trained or 'verify' not in done, 'PRIOR_POST_INSTALL_RECORDS_INCONSISTENT', 'verify')
     verified = 'verify' in done and field('verify.stdout.json', 'status') == 'RESIDENT_VERIFIED'
     need(verified or 'pause' not in done, 'PRIOR_POST_INSTALL_RECORDS_INCONSISTENT', 'pause')
@@ -162,13 +162,13 @@ def post_install_start(done, read, terminal):
     need('pause' in done or 'companion' not in done, 'PRIOR_POST_INSTALL_RECORDS_INCONSISTENT', 'companion')
     need('companion' in done or not done & {'rearm', 'rearm-not-needed'}, 'PRIOR_POST_INSTALL_RECORDS_INCONSISTENT', 'rearm')
     started = 'companion' in done and isinstance(companion, dict) and companion.get('started') is True   # cut off: unknown, so not passed
-    passed = {'first-train': trained, 'verify': verified, 'pause': 'pause' in done, 'companion': started,
+    passed = {'runner-quiet': trained, 'verify': verified, 'pause': 'pause' in done, 'companion': started,
               'rearm': started and ('rearm-not-needed' in done or ('rearm' in done and field('rearm-report.json', 'cleared') is True)),
               'companion-headless': 'companion-headless' in done and field('companion-headless-report.json', 'status') == 'COMPANION_HEADLESS_QUALIFIED'}
     start = next((step for step in POST_INSTALL if not passed[step]), None)
     need(start is not None, 'PRIOR_LAUNCH_COMPLETED_NOTHING_TO_CONTINUE')
     at = POST_INSTALL.index(start)
-    used = ['install-receipt.json'] + [name for i, name in ((1, 'first-train-report.json'), (2, 'verify.stdout.json'), (3, 'pause-report.json'), (5, 'rearm-report.json')) if at >= i]
+    used = ['install-receipt.json'] + [name for i, name in ((1, 'runner-quiet-report.json'), (2, 'verify.stdout.json'), (3, 'pause-report.json'), (5, 'rearm-report.json')) if at >= i]
     return start, used
 
 

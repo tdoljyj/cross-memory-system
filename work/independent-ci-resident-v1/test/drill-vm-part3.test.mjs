@@ -14,8 +14,8 @@ import {
 const NO_SLEEP = 'function Start-Sleep { }';
 
 // Fable renew-key ruling, supplement "eight on the path", item 5: a successful launcher ends with its own pause confirmed, so A6 holds
-// THAT pause (the request the launcher's terminal names, which state\PAUSED.json must name) with UNCERTAIN, no current batch, live 0 and
-// no HALT. An idle executor is no longer a pass: the install did not keep its pause.
+// THAT pause (the request the launcher's terminal names, which state\PAUSED.json must name) with no current batch and no HALT. An idle
+// executor is no longer a pass: the install did not keep its pause. d81efffe: no role is judged (the resident has none).
 test('A6 holds the pause this install confirmed, read from the launcher result; idle is not a pass', opts, () => {
   const e = JSON.parse(evidence());
   const a6 = over => { const r = verdictOf(evidence(over)); return { pass: pass(r).A6, detail: r.items.find(i => i.id === 'A6').detail }; };
@@ -32,11 +32,7 @@ test('A6 holds the pause this install confirmed, read from the launcher result; 
     ['no launcher result', { launcher: null }],
     ['neither side names a request', { launcher: { ...e.launcher, pause: { confirmed: true, requestSha256: null } }, pause: { requestSha256: null } }],
     ['a current batch', { status: { ...e.status, current: { batch: 'b1' } } }],
-    ['a live queue', { status: { ...e.status, queue: { live: 1 } } }],
     ['a HALT', { status: { ...e.status, halt: { code: 'X' } } }],
-    // the role is a confirmed "holds none" (drill-server-stand-in.test.mjs): the probe unanswered, or the slot held, is no pass
-    ['another mode', { status: { ...e.status, node: { mode: 'UNCERTAIN' } } }],
-    ['the launcher\'s probe refused', { launcher: { ...e.launcher, role: 'unauthorized', completed: ['pause-confirmed', 'first-train-role-unauthorized'] } }],
   ]) assert.equal(a6(over).pass, false, reason);
 });
 

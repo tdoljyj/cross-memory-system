@@ -1428,11 +1428,6 @@ if ($CompanionResume -or $StaleResume) {
   try { $null = Invoke-FleetDebugPostSwitchVerify $resume $proof $generation $manifest @{}; throw 'VERIFY_PIN_BYPASSED' }
   catch { Assert-Test ($_.Exception.Message -ceq 'FLEET_DEBUG_VERIFY_DOOR_CHANGED') $_.Exception.Message }
 
-  $terminal.role = 'not-held'
-  Save-FixtureJson $log $terminal
-  Assert-Test ($null -ne (Get-FleetDebugCompanionResume $ctx $progress $log $roundTree)) 'NOT_HELD_ROLE_LOST_RESUME'
-  $terminal.role = 'held'
-  Save-FixtureJson $log $terminal
   [void][IO.Directory]::CreateDirectory((Join-Path $FleetDebugRoot 'results'))
   function Assert-ResumeFailure([string]$code, [string]$field, $actual, $expected) {
     $result = Get-LastJsonLine (Invoke-FleetDebugRound { $null = Get-FleetDebugCompanionResume $ctx $progress $log $roundTree })
@@ -1442,12 +1437,6 @@ if ($CompanionResume -or $StaleResume) {
     Assert-Test ($detail.field -ceq $field -and $detail.actual -ceq $actual -and $detail.expected -ceq $expected) ('WRONG_RESUME_DETAIL:' + $field)
   }
   $subjectCode = 'FLEET_DEBUG_COMPANION_RESUME_SUBJECT_CHANGED:'
-  foreach ($role in @('unauthorized','unconfirmed',$null)) {
-    $terminal.role = $role
-    Save-FixtureJson $log $terminal
-    Assert-ResumeFailure ($subjectCode + 'TERMINAL_ROLE') 'terminal.role' $role 'held or not-held'
-  }
-  $terminal.role = 'held'
   $terminal.verify.status = 'Bearer fixture-private-value'
   Save-FixtureJson $log $terminal
   Assert-ResumeFailure ($subjectCode + 'TERMINAL_VERIFY') 'terminal.verify.status' '[redacted]' 'RESIDENT_VERIFIED'
@@ -2015,7 +2004,7 @@ if ($FailureDetails) {
   [void][IO.Directory]::CreateDirectory((Join-Path $launcher 'progress'))
   $report = @{status='COMPANION_HEADLESS_FELL_BACK'; result=@{failed='COMPANION_WSL_MOVE_FAILED:WSL_VHDX_STILL_IN_USE';
     qualification=@{why='linux-facts'; task=@{lastTaskResult=5}}; password='fixture-raw-password'; nested=@{lease_key='fixture-raw-lease'}}}
-  foreach ($name in @('companion-headless-report.json','first-train-report.json','linux-report.json','verify.stdout.json','progress\001-output.json','terminal.json')) {
+  foreach ($name in @('companion-headless-report.json','runner-quiet-report.json','linux-report.json','verify.stdout.json','progress\001-output.json','terminal.json')) {
     [IO.File]::WriteAllText((Join-Path $launcher $name), (ConvertTo-Json -InputObject $report -Depth 8))
   }
   [IO.File]::WriteAllText((Join-Path $launcher 'linux-out-acl-probe-report.json'), 'invalid JSON fixture')
@@ -2024,7 +2013,7 @@ if ($FailureDetails) {
   }) -join "`n")
   Assert-Test ($round.evidenceDirectory) 'LAUNCHER_EVIDENCE_DIRECTORY_NOT_RETURNED'
   $published = $round.evidenceDirectory
-  foreach ($name in @('companion-headless-report.json','first-train-report.json','linux-report.json','verify.stdout.json','progress\001-output.json','terminal.json','linux-out-acl-probe-report.json')) {
+  foreach ($name in @('companion-headless-report.json','runner-quiet-report.json','linux-report.json','verify.stdout.json','progress\001-output.json','terminal.json','linux-out-acl-probe-report.json')) {
     $saved = Join-Path $published ('launcher\' + $name)
     Assert-Test ([IO.File]::Exists($saved)) ('LAUNCHER_REPORT_MISSING:' + $name)
     Assert-Test ([IO.File]::ReadAllText($saved) -cnotmatch 'fixture-raw-(password|lease)|invalid JSON fixture') 'LAUNCHER_REPORT_SECRET'

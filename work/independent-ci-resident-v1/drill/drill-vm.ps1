@@ -222,8 +222,8 @@ $script:Drill = [ordered]@{
   # - launcher (task 87d330d0 PR-2, plan FABLE-drill-role-probe-20261124 section 4.2): stalled 10 minutes, or 25 minutes in the stage. Both
   #   hold for a launcher that writes no step-start line: the longest silent step seen is linux-B, 221.75 s (20261123T193713Z-...-ad98eac7
   #   and 20261123T201433Z-...-74bc5ef0-52d496e7), the companion account step at most 8 minutes, the stage after the fix about 17 minutes
-  #   (8.6 before first-train, 0.5 first-train, 0.2 verify and pause, 8 companion). Before, none: generation 16's first-train wait was
-  #   silent for 1505 s and the run ended on its 70-minute deadline; now a launcher that waits silently stops within ten minutes.
+  #   (8.6 before the runner-quiet wait, 0.5 runner-quiet wait, 0.2 verify and pause, 8 companion). A launcher that waits silently stops
+  #   within ten minutes.
   # A gate never fires past the foreground's stop: the deadline is judged first, so a short run (-RunTimeoutMinutes 10) ends on it.
   EntryHostLogMinutes = 15
   ProgressGates = [ordered]@{
@@ -1300,18 +1300,13 @@ function Get-DrillVerdict($E) {
   else { [void]$items.Add((New-DrillItem 'A5' $(if ($a5) { $null } else { $false }) "local=$local acceptance=$($E.acceptanceSource); production half by -Finalize")) }
   # A6 (Fable renew-key ruling, supplement "eight on the path", item 5): a successful launcher ends with its own pause confirmed, so the
   # node holds THAT pause: the request the launcher's terminal confirmed (pause.requestSha256, the one source) is the one state\PAUSED.json
-  # names, the status says paused and the executor rests PAUSED, with no current batch, live 0 and no HALT. Idle is no pass.
+  # names, the status says paused and the executor rests PAUSED, with no current batch and no HALT. Idle is no pass.
   $s = $E.status
   $want = [string](Get-Prop $E.launcher 'pause.requestSha256'); $held = [string](Get-Prop $E.pause 'requestSha256')
   $ownPause = ((Get-Prop $E.launcher 'pause.confirmed') -eq $true) -and ($want -cmatch '^[0-9a-f]{64}$') -and ($held -ceq $want)
-  # The role is a confirmed one (FABLE-drill-role-probe-20261124.md, PR-3): the drill binding holds no role in the drill's server, so the
-  # launcher's probe is answered not-held, its first train is not applicable, and the node rests STANDBY. UNCERTAIN (the probe refused or
-  # unanswered: the drill would be talking to a server that does not know its token) is no pass, and neither is holding the slot.
-  $role = [string](Get-Prop $E.launcher 'role'); $done = @(Get-Prop $E.launcher 'completed' | ForEach-Object { [string]$_ })
-  $noRole = ($role -ceq 'not-held') -and ($done -ccontains 'first-train-not-applicable') -and ([string](Get-Prop $s 'node.mode') -ceq 'STANDBY')
-  $a6 = $ownPause -and $noRole -and ((Get-Prop $s 'paused') -eq $true) -and ([string](Get-Prop $s 'executor.state') -ceq 'PAUSED') `
-    -and ($null -eq (Get-Prop $s 'current')) -and ((Get-Prop $s 'queue.live') -eq 0) -and ($null -eq (Get-Prop $s 'halt'))
-  [void]$items.Add((New-DrillItem 'A6' $a6 "pause=$held confirmedByLauncher=$want paused=$(Get-Prop $s 'paused') executor=$(Get-Prop $s 'executor.state') mode=$(Get-Prop $s 'node.mode') role=$role firstTrainNotApplicable=$($done -ccontains 'first-train-not-applicable') current=$($null -ne (Get-Prop $s 'current')) live=$(Get-Prop $s 'queue.live') halt=$(Get-Prop $s 'halt.code')"))
+  $a6 = $ownPause -and ((Get-Prop $s 'paused') -eq $true) -and ([string](Get-Prop $s 'executor.state') -ceq 'PAUSED') `
+    -and ($null -eq (Get-Prop $s 'current')) -and ($null -eq (Get-Prop $s 'halt'))
+  [void]$items.Add((New-DrillItem 'A6' $a6 "pause=$held confirmedByLauncher=$want paused=$(Get-Prop $s 'paused') executor=$(Get-Prop $s 'executor.state') current=$($null -ne (Get-Prop $s 'current')) halt=$(Get-Prop $s 'halt.code')"))
   # A7: the status rewritten after this boot, and a self-check that passed, is fresh AND was observed after this boot (never the boot before's).
   $r = $E.reboot
   if ($null -eq $r) { [void]$items.Add((New-DrillItem 'A7' $false 'not run')) }

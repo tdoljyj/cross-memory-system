@@ -234,12 +234,12 @@ function Step-ContinueInsideUninstall {
 
 # The prior launch completed the install; a later step did not pass, or the launch was cut off after it. This step replaces everything up to
 # and including the install: nothing of Linux, the uninstall or the install runs again, and no token is carried (the installer placed them).
-# $ContinueAfterInstallFrom (continue.py, from the prior progress records and reports) is the first of first-train, verify, pause,
-# companion, rearm, companion-headless that did not pass. From there on the launcher's own lines run; each is repeatable (the first-train
+# $ContinueAfterInstallFrom (continue.py, from the prior progress records and reports) is the first of runner-quiet, verify, pause,
+# companion, rearm, companion-headless that did not pass. From there on the launcher's own lines run; each is repeatable (the runner-quiet
 # wait, verify, the companion task (it ignores a second instance), rearm, companion-headless) or checked first (the pause:
 # Step-ContinuePauseAfterInstall). The steps before it passed in the prior launch and are proven again here, elevated:
 #   - the installed root is the prior launch's install (its receipt is the one the prior launch kept);
-#   - first-train: the prior report says runnerQuiet; verify: the prior verify printed RESIDENT_VERIFIED;
+#   - runner-quiet: the prior report says runnerQuiet; verify: the prior verify printed RESIDENT_VERIFIED;
 #   - pause: state\PAUSED.json still names the prior pause request (otherwise CONTINUE_PRIOR_PAUSE_NO_LONGER_IN_FORCE);
 #   - companion: the main flow starts it again after the connection gate, a no-op while the task runs;
 #   - rearm: its prior report (nothing after it depends on it).
@@ -248,7 +248,7 @@ function Step-ContinueInsideUninstall {
 function Step-ContinueAfterInstall {
   $report = [ordered]@{ mode = 'after-install'; from = $ContinueAfterInstallFrom; priorRoot = $ContinuePriorRoot; originalLauncherSha256 = $ContinueOriginalLauncherSha256; priorFiles = [ordered]@{}; state = [ordered]@{}; codes = @() }
   $stop = { param([string]$code) $report.codes = @($code); Write-Json 'continue-report.json' $report; Stop-Launch $code $report }
-  $from = [Array]::IndexOf([string[]]@('first-train', 'verify', 'pause', 'companion', 'rearm', 'companion-headless'), [string]$ContinueAfterInstallFrom)
+  $from = [Array]::IndexOf([string[]]@('runner-quiet', 'verify', 'pause', 'companion', 'rearm', 'companion-headless'), [string]$ContinueAfterInstallFrom)
   if ($from -lt 0) { & $stop 'CONTINUE_PINS_REFUSED' }
   $prior = Get-ContinuePrior $report $stop
   $readPrior = { param([string]$name) try { Parse-Json ($Strict8.GetString($prior[$name])) } catch { $null } }
@@ -260,9 +260,9 @@ function Step-ContinueAfterInstall {
     parentAcl = $kept; quiesce = $kept; uninstall = $kept; archive = [ordered]@{ directory = $null; moved = 0; receiptSha256 = $null } }
   $r['linux'] = Set-ContinueLinuxOutput $report $stop $prior['linux-live-manifest.txt'] $prior['linux-version-facts.json']   # verify's facts
   if ($from -gt 0) {
-    $t = & $readPrior 'first-train-report.json'
+    $t = & $readPrior 'runner-quiet-report.json'
     if ((Get-Key $t 'runnerQuiet') -ne $true) { & $stop 'CONTINUE_PRIOR_STEP_DID_NOT_PASS' }
-    $t['continuedFrom'] = $ContinuePriorRoot; $r['train'] = $t
+    $t['continuedFrom'] = $ContinuePriorRoot; $r['quiet'] = $t
   }
   if ($from -gt 1) {
     if ((Get-Key (& $readPrior 'verify.stdout.json') 'status') -cne 'RESIDENT_VERIFIED') { & $stop 'CONTINUE_PRIOR_STEP_DID_NOT_PASS' }
@@ -293,8 +293,8 @@ function Step-ContinueAfterInstall {
   }
   # this run's own record of the steps the prior launch passed (a later continuation reads this launch directory only)
   Write-New (Join-Path $Out 'install-receipt.json') $prior['install-receipt.json']
-  foreach ($name in @('first-train-report.json', 'verify.stdout.json', 'pause-report.json', 'rearm-report.json')) { if ($prior.Contains($name)) { Write-New (Join-Path $Out $name) $prior[$name] } }
-  if ($from -gt 0) { $Done.Add($(if ((Get-Key $r.train 'notApplicable') -eq $true) { 'first-train-not-applicable' } elseif ((Get-Key $r.train 'observed') -eq $true -and (Get-Key $r.train 'halted') -ne $true) { 'first-train' } else { 'first-train-not-observed' })) }
+  foreach ($name in @('runner-quiet-report.json', 'verify.stdout.json', 'pause-report.json', 'rearm-report.json')) { if ($prior.Contains($name)) { Write-New (Join-Path $Out $name) $prior[$name] } }
+  if ($from -gt 0) { $Done.Add('runner-quiet') }
   if ($from -gt 1) { $Done.Add('verify') }
   if ($from -gt 2) { $Done.Add('pause') }
   Write-Json 'continue-report.json' $report

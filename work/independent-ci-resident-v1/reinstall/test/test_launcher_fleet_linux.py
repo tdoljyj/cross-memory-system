@@ -714,7 +714,7 @@ class CarriedTokens(unittest.TestCase):
             self.assertIn('"' + domain + '`0", \'^' + shape + "\\z'", template)
         main = template.split('#region main', 1)[1]
         order = [main.index(x) for x in ('Step-WindowsPreflightBeforeLinux', '$carried = Step-CarryTokens', "$UpgradeTokenFile = $carried['upgradeToken']", '$fileLocks = Step-FileLocks', '$linux = Step-LinuxRoot',
-                                         '  Step-UninstallPreflight', '$uninstall = Step-Uninstall', '$install = Step-Install', 'if ($FleetPlanSha256) { Remove-FleetCarry }', '$train = Step-WaitFirstTrain')]
+                                         '  Step-UninstallPreflight', '$uninstall = Step-Uninstall', '$install = Step-Install', 'if ($FleetPlanSha256) { Remove-FleetCarry }', '$quiet = Step-WaitRunnerQuiet')]
         self.assertEqual(order, sorted(order))   # copied before the uninstall, removed only once the installer has run
         self.assertEqual(template.count('carriedTokens = $CarriedTokens'), 3)   # every terminal says where the copies are and whether they were removed
         self.assertIn("-cne $FleetUpgradeTokenFingerprint -or ($HeartbeatTokenFile -and [string](Get-Key $b.heartbeat 'fingerprint') -cne $FleetHeartbeatTokenFingerprint))) { $r.codes += 'CARRIED_TOKEN_FINGERPRINT_MISMATCH' }", template)
@@ -740,12 +740,13 @@ foreach ($name in @('Sha256Bytes', 'Write-New', 'Write-Json', 'Stop-Launch', 'Re
 }
 # the launcher's own catch and finally (the text between its main try and its final terminal)
 $text = [IO.File]::ReadAllText($Template)
-$m = [regex]::Match($text, '(?s)\n(\} catch \{\r?\n  Remove-FleetCarry\r?\n.*?\r?\n\} finally \{.*?\r?\n\})\r?\n\$terminal = \[ordered\]@\{')
+$m = [regex]::Match($text, '(?s)\n(\} catch \{\r?\n(?:  \$failure = \$_\r?\n)?  Remove-FleetCarry\r?\n.*?\r?\n\} finally \{.*?\r?\n\})\r?\n\$terminal = \[ordered\]@\{')
 if (-not $m.Success) { throw 'MAIN_HANDLERS_NOT_FOUND' }
 $U8 = New-Object Text.UTF8Encoding($false); $Strict8 = New-Object Text.UTF8Encoding($false, $true)
 $Done = New-Object Collections.Generic.List[string]
 $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $StageSddl = 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $me + ')'
+$DebugDiagnosticsScript = $null   # the launcher's own param (template.ps1:39): the catch spliced in below reads it on every exception
 $Out = Join-Path $Work 'launch'; [void][IO.Directory]::CreateDirectory($Out)
 $CarryParent = Join-Path $Work 'ci-root'; [void][IO.Directory]::CreateDirectory($CarryParent)
 $CarriedTokens = [ordered]@{ directory = $null; tokens = @(); removed = $null; removeError = $null }
@@ -880,7 +881,7 @@ class CarriedTokensNeverStay(unittest.TestCase):
         template = TEMPLATE.read_text(encoding='utf-8')
         main = template.split('#region main', 1)[1]
         self.assertLess(main.index('Step-HostHygiene'), main.index('$null = Step-SweepCarry')); self.assertLess(main.index('$null = Step-SweepCarry'), main.index('Step-Output\n'))
-        self.assertIn('} catch {\n  Remove-FleetCarry\n  Restore-W1Pause\n  if (-not [IO.File]::Exists((Join-Path $Out \'terminal.json\')))', main)
+        self.assertIn('} catch {\n  $failure = $_\n  Remove-FleetCarry\n  Restore-W1Pause\n  if (-not [IO.File]::Exists((Join-Path $Out \'terminal.json\')))', main)
         self.assertRegex(main, r'(?s)\} finally \{.*?\n  Remove-FleetCarry\n')
         stop = template.split('function Stop-Launch', 1)[1].split('\n}', 1)[0]
         self.assertLess(stop.index('Remove-FleetCarry'), stop.index("Write-Json 'terminal.json'"))
@@ -912,7 +913,7 @@ $node = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.Functi
 $out = Join-Path $Work 'launch'; $elevated = Join-Path $Work 'ci\reinstall-progress-x'; [void][IO.Directory]::CreateDirectory($out)
 $Done.Add('carry-swept')   # before the launch directory exists: counted, not written
 $Progress.pins = [ordered]@{ sourceSha = ('1' * 40); packageHead = ('2' * 40) }; $Progress.out = $out; $Progress.elevated = $elevated
-$Done.Add('output'); $Done.Add('first-train-not-observed')
+$Done.Add('output'); $Done.Add('runner-quiet')
 [IO.File]::WriteAllText((Join-Path $elevated '004-install.json'), 'someone else')   # a record is never overwritten: the step's record cannot be written, the launch stops
 $again = try { $Done.Add('install'); 'added' } catch { 'refused' }
 # files a Linux step wrote: read only as plain files in plain directories
@@ -939,10 +940,10 @@ class ProgressRecordsAndCheckedReads(unittest.TestCase):
             p = subprocess.run([str(POWERSHELL), '-NoProfile', '-NonInteractive', '-File', str(root / 'driver.ps1'), str(TEMPLATE), str(root / 'work')], capture_output=True, text=True, encoding='utf-8', timeout=60)
             self.assertEqual(p.returncode, 0, p.stderr)
             *steps, r = [json.loads(line) for line in p.stdout.splitlines()]
-            self.assertEqual([row['name'] for row in steps], ['carry-swept', 'output', 'first-train-not-observed', 'install'])
-        self.assertEqual((r['done'][:3], r['contains'], r['again']), (['carry-swept', 'output', 'first-train-not-observed'], True, 'refused'))
-        self.assertEqual(r['launch'][:2], ['002-output.json', '003-first-train-not-observed.json'])   # numbered by completion; the step before the launch directory has no record
-        self.assertEqual(r['elevated'], ['002-output.json', '003-first-train-not-observed.json', '004-install.json'])
+            self.assertEqual([row['name'] for row in steps], ['carry-swept', 'output', 'runner-quiet', 'install'])
+        self.assertEqual((r['done'][:3], r['contains'], r['again']), (['carry-swept', 'output', 'runner-quiet'], True, 'refused'))
+        self.assertEqual(r['launch'][:2], ['002-output.json', '003-runner-quiet.json'])   # numbered by completion; the step before the launch directory has no record
+        self.assertEqual(r['elevated'], ['002-output.json', '003-runner-quiet.json', '004-install.json'])
         rec = r['record']
         self.assertEqual((rec['contract'], rec['index'], rec['step'], rec['pid'], rec['pins']['sourceSha'], r['same']), ('clued.independent-ci.reinstall-launch-progress/1', 2, 'output', r['pid'], '1' * 40, True))
         self.assertRegex(rec['processStart'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z$')
@@ -1100,7 +1101,7 @@ class OutAclProbeAndW1Restore(unittest.TestCase):
         order = [root.index(x) for x in ('New-FleetRegistrar', "Step-LinuxOutAclProbe $exe", '$W1Restore.armed = $false', "$a = Invoke-FleetLinuxScript 'A' $exe", "if ($a.outcome -ceq 'REFUSED') { if (Test-FleetRefusedBeforeAnyChange $a.code) { $W1Restore.armed = $true }", "Invoke-FleetLinuxScript 'B'")]
         self.assertEqual(order, sorted(order))
         self.assertEqual(root.count('$W1Restore.armed = $true'), 1)   # re-armed only when the registrar refused phase A before running anything
-        self.assertRegex(main, r'\} catch \{\n  Remove-FleetCarry\n  Restore-W1Pause\n')
+        self.assertRegex(main, r'\} catch \{\n  \$failure = \$_\n  Remove-FleetCarry\n  Restore-W1Pause\n')
 
     def test_the_probe_is_the_real_run_layout_and_the_capture_is_what_is_read(self):
         template = TEMPLATE.read_text(encoding='utf-8')

@@ -6076,31 +6076,26 @@ GitHub 推荐 ephemeral / JIT runner，针对的是 job 步骤直接在 runner �
    - 待查、不在本次：切换日里 head 已 started、之后因 main 前进被第 8 段 `RESIDENT_BASE_MOVED` 结束的 PR（账本一次性规则不让重跑），属 C5 切换步骤与 C7 验收，由 DESK 登记缺陷行。
 5. **主规则集的认法。** 见 §82 第 4 条：`landingRoute` 与 `rulesetFacts` 共用 `sixPinned`/`pinAllowed`，扫描钉 Actions 时第 10 段读到 push、`appScans` 为空，第 1 条的条件在现场成立；端到端 `train-landing-e2e.test.mjs` 的 E3、E8、E1（读不到状态）锁住。
 
-## 84. 首装的令牌被拒与角色没确认：launcher 判成明确失败（任务 `87d330d0`，FABLE-drill-role-probe-20261124 §3、§5 PR-1，分支 `claude/launcher-role-unauthorized`）
+## 84. 首装的 launcher 等待只有 runner-quiet，不再判角色（任务 `d81efffe`；87d330d0 的首列车与角色判定整套删除）
 
 ### 84.1 为什么
 
-- 令牌被服务端拒绝（吊销、过期、范围不符，或根本没登记）时，角色探测答 uncertain，码 `ROLE_PROBE_CONNECTION_UNAUTHORIZED`，节点一直是 `UNCERTAIN`（§29.2 第 2 条）。
-- launcher 的 first-train 第一阶段只在列车跑完、HALT、“不适用”（STANDBY、not-held）三种情况下提前结束，所以要空等满 1500 秒；等完照常 verify、pause，终态仍写 `R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED`，首装算成功。第 16 代演练 20261123T201433Z 就是这样等了 1505 秒。
+- PR-A 之后的常驻没有角色。状态板（`src/status.mjs`）写出的 `node` 是固定的 `{name:'node', source:null, mode:'STANDBY', probe:{at, result:'not-held', failures:0, failingSince:null}}`，`queue` 为 null，`train.enabled` 为 `off`。
+- launcher 旧的第一阶段（等列车跑完 / HALT / “不适用”/ 角色确认）因此一条都不成立：“不适用”要 STANDBY+not-held 加上节点名、Source、queue 的形状，角色要 ACTIVE+held 或 STANDBY+not-held，`train` 为 off 更不会跑完；结果是空等满 1500 秒，终态 `role=unconfirmed`，首装被判“角色未确认”而失败——节点已装、已验、已暂停，却不回岗。
 - 常驻这一侧不改：401 只退避、不 HALT（UNCERTAIN 等同 STANDBY，不开批次；HALT 要 Owner 复位，令牌续期后节点本可自己恢复）。
+- 修法：launcher 不对角色做任何判定，首装与重装的等待一样，只看 runner-quiet。
 
 ### 84.2 规则
 
-1. **令牌被拒立即结束第一阶段。** 条件全部满足：
-   - 与“不适用”分支同样核对的状态框架：合同、节点名、Source、`writtenAt` 不早于本步开始、执行器 IDLE、无 HALT、无 current、队列无在跑（`Test-FirstTrainStatusFrame`）；
-   - 模式 `UNCERTAIN`，探测结果 uncertain，探测时刻不早于本步开始；
-   - status 的 `notices` 里有一条 `role-probe-connection`、码 `ROLE_PROBE_CONNECTION_UNAUTHORIZED`，时刻不早于同一份 status 的 `probe.failingSince`（当前这段连续失败的起点，须是合法时刻；中间有过 held 或 not-held 就被清空或换成更晚的时刻），且不超过 15 分钟（`role-probe.mjs` observe 发出，执行器并入 status）。
-   - 为什么和 `failingSince` 比、不和本步开始比（PLAN-launcher-role-review-m1m2-20261124 第 1 节，审查中-1）：通知每段失败只发一次，时刻是这段失败里第一次被拒；新常驻在安装尾段就开始探测，首探可能早于本步开始（第 16 代只差 12 秒），和本步开始比，这条通知就永远不算。通知属不属于眼下这段失败，常驻在 status 里已经给出答案。“探测时刻不早于本步开始”保留：它保证 launcher 在本步之内亲眼看到一次新的 uncertain；竞态时要等到下一次探测（约 66 秒），仍在 120 秒以内。
-2. **普通 uncertain 不提前结束。** 网络抖动答 uncertain，一分钟后可能答 held 并开列车，这正是 review M1 要挡的。`FIRST_TRAIN_WAIT_SECONDS`（1500）和它的 assert 都不动。
-3. **为什么令牌被拒可以提前结束。** 列车只在 ACTIVE 时开，ACTIVE 只来自 held；服务端刚拒绝这张令牌，下一次探测至少 60 秒之后，令牌不换就不会变成 held。第二阶段“runner 安静两次”照常执行，verify 仍受它保护。
-4. **步骤的角色。** first-train 报告和 launcher 终态都有 `role`：
-   - `unauthorized`：第 1 条成立；步骤行 `first-train-role-unauthorized`，`result` 为 failed，`rejectCode` 为 `ROLE_PROBE_CONNECTION_UNAUTHORIZED`；
-   - `not-held`：“不适用”分支成立；
-   - `held` 或 `not-held`：否则取最后一次轮询的状态（本节点、本 Source、`writtenAt` 不早于本步开始、探测不超过 15 分钟；ACTIVE+held 或 STANDBY+not-held）；
-   - `unconfirmed`：以上都不成立（普通 uncertain 等满、读不到状态等）。
-5. **之后照常 verify、pause 和后续各步**，它们不依赖角色，节点留在安全的暂停状态。终态 `status` 的取值不变。
-6. **首装判定。** `rollout/fleet/bootstrap.ps1` 的 `Get-LauncherVerdict`（它决定 `BOOTSTRAP_DONE`，演练入口据此给出 `FIRST_INSTALL_DONE`）：launcher 走到 VERIFIED_PAUSED 之后先判角色、再判换账户（PLAN-launcher-role-review-m1m2-20261124 第 2 节，审查中-2：否则令牌被拒又碰上换账户没过时，结论只说换账户，根因不出现在任何结论里），`role` 不是 `held` 或 `not-held` 就不算完成，换账户过没过都一样，状态 `BOOTSTRAP_FIRST_INSTALL_ROLE_NOT_CONFIRMED`，码 `FIRST_INSTALL_ROLE_UNAUTHORIZED`（令牌被拒）或 `FIRST_INSTALL_ROLE_UNCONFIRMED`（其余，包括终态没有 `role`）；换账户的状态仍在结论的 `companionSwitch` 里。角色确认之后换账户没过，才是 `BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE`。处理办法：前者换一张有效令牌，两者都重跑同一条首装命令。重装的判定不变。
-7. **续装**（`continue.py`）把 `first-train-role-unauthorized` 与其他三个 first-train 步骤名同样看作“第一阶段已结束”。
+1. **唯一的等待是 runner-quiet。** `Step-WaitRunnerQuiet`：上限 `$RunnerQuietWaitSeconds`（900 秒）；条件是 executor 不在 RUNNING，且 runner 在原二进制上、已停止（PID 0），两次轮询间隔 5 秒。报告写 `runner-quiet-report.json`（`runnerQuiet`、`seconds`、`startedAt`、`endedAt`、`runnerAfter`、`error`），进度行只带 `startedAt`、`endedAt`、`seconds`、`runnerQuiet`。
+2. **步骤名。** `Done` 只有 `runner-quiet` 与 `runner-not-quiet-verify-skipped`；没有 `role`，也没有 `observations`。
+3. **未安静不运行 verify。** `runnerQuiet` 为假时照旧写暂停请求并停下常驻，verify 记为 `NOT_RUN_RUNNER_NOT_QUIET`。
+4. **模板参数。** 等待的上限只有一个：`generate.py` 注入的 `$RunnerQuietWaitSeconds`（`RUNNER_QUIET_WAIT_SECONDS`，900）。生成器不注入别的等待秒数，报告清单里也没有第二项。
+5. **终态。** `terminal.json` 不再有 `role`，也不再带 `train`；`runnerQuiet = $quiet` 带出这次等待的结果。`sourceSha`、`packageHead`、`planSha256`、`uninstall`、`archive`、`install`、`verify`、`pause`、`companion`、`companionHeadless` 等字段不变。
+6. **首装判定。** `rollout/fleet/bootstrap.ps1` 的 `Get-LauncherVerdict`（决定 `BOOTSTRAP_DONE`，演练入口据此给出 `FIRST_INSTALL_DONE`）只剩两步：终端不以 `R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED` 结束 → `BOOTSTRAP_LAUNCHER_ENDED`（码取终端的）；首装的 `companionHeadless` 不是 `COMPANION_HEADLESS_QUALIFIED` → `BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE`（码是换账户的状态）；否则 `BOOTSTRAP_DONE`。每种结论都把换账户状态留在 `companionSwitch` 里；重装的判定不变。
+7. **续装**（`continue.py`）：POST_INSTALL 的步骤名是 `runner-quiet`（对应 `$quiet =` 行），读 `runner-quiet-report.json`；`continue-install.ps1` 的 `Done` 只补 `runner-quiet`。
+8. **调试续跑**：终端字段表只有暂停、verify、提交与 Source 等字段，没有角色；续跑不因角色拒绝。
+9. **演练 A6**：不再看角色与 `queue.live`，只要求 launcher 确认的那次暂停被节点持有——`launcher.pause.requestSha256` 等于 `PAUSED.json` 的 `requestSha256`、`paused` 为真、executor `PAUSED`、无 current、无 HALT。
 
 ### 84.3 步骤开始行（FABLE §3.3）
 
@@ -6110,14 +6105,14 @@ GitHub 推荐 ephemeral / JIT runner，针对的是 job 步骤直接在 runner �
 
 ### 84.4 已知局限
 
-- 通知每轮失败只发一次，记在本地账本（`connectionNotified`），通知本身只在常驻进程的内存里（执行器的角色通知只留最近 10 条，每个 tick 写进 status）。常驻在一段失败中途重启过，通知就没了，账本又记着“已发过”，不再发；老节点重装时账本已记过也是一样。这两种情况 launcher 都退回等满 1500 秒，判 `unconfirmed`。方向安全，只是慢。全新首装账本为空，不受影响。要彻底消掉得在 status 的 `probe` 里加 `code`（改状态合同），这一轮不做。
-- 通知列表截前 50 条（executor.mjs），角色通知排在版本、companion 通知之后；极端情况下被截掉，同样退回 `unconfirmed`。
+- runner-quiet 只看 executor 的状态与 runner 的标志，不看队列与批次：一个一直不停的 runner 会让等待走到上限 900 秒，之后不运行 verify、以未验暂停停下（方向安全，只是慢）。
+- 等待里不判角色，也就没有任何提前结束：节点本来就没有角色可确认。
 
 ### 84.5 测试
 
-- `reinstall/test/test_launcher_first_train.py`：带通知的 uncertain 一次轮询结束、`first-train-role-unauthorized`、`role=unauthorized`，通知早于本步但不早于 `failingSince` 也一样；普通 uncertain 等满、`role=unconfirmed`；反例（通知早于 `failingSince`、探测早于本步、别的通知种类或码、模式不是 UNCERTAIN、别的节点或 Source、执行器不空闲、队列有在跑、状态过期或合同未知）不提前结束；“不适用”`role=not-held`，ACTIVE+held `role=held`。
-- `test/first-install-switch.test.mjs`（Windows 必需检查会跑）：真实 `Step-WaitFirstTrain` 与进度处理（真实 `Wait-Until`）下令牌被拒几秒结束、步骤行 failed 带拒绝码、开始行在前；通知早于本步但属于当前这段失败也几秒结束；反例（上一段失败的旧通知、探测早于本步、`failingSince` 为 null 或不是时刻、码是 `ROLE_PROBE_UNCERTAIN`）不提前结束；`Get-LauncherVerdict` 与演练入口的判定表，含换账户 FELL_BACK 时角色未确认仍以 `FIRST_INSTALL_ROLE_*` 停下；终态带 `role`。
-- 端到端：下一代候选包用假令牌演练一次，first-train 步骤 `seconds` 小于 120，入口以 `FIRST_INSTALL_ROLE_UNAUTHORIZED` 结束（修复前：回执 20261123T201433Z-2026.11.24-74bc5ef0-52d496e7，1505 秒，`DRILL_RUN_TIMEOUT`）。
+- `reinstall/test/test_launcher_runner_quiet.py`：真实 `Step-WaitRunnerQuiet` 下 `waits` 只有 `[900]`、`done` 只有 `runner-quiet`、报告 `runnerQuiet` 为真且没有 `role`；未安静时 `runner-not-quiet-verify-skipped`，不运行 verify。
+- `test/first-install-switch.test.mjs`（Windows 必需检查会跑）：用真实生产者（`StatusBoard`，固定时钟）写 status，`Wait-Until` 只收到 `$RunnerQuietWaitSeconds`；终态没有 `role`；`Get-LauncherVerdict` 与演练入口的判定表：首装换账户通过即 `BOOTSTRAP_DONE`，没过是 `BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE`，重装不变。
+- 端到端：下一代候选包演练一次，首装 launcher 的 runner-quiet 步骤 `seconds` 远小于 900，入口在换账户通过后以 `FIRST_INSTALL_DONE` 结束。
 
 ## 85. 停放的车头批被新 S 取代：第 10 段一个定义，车头批每种结束都回报（bc982192，分支 `claude/parked-front-v2`，设计 FABLE-parked-front-vs-frontfailed-20261123，按 main 的 `frontFailed` 重做）
 

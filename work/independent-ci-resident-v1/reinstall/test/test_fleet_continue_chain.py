@@ -54,25 +54,25 @@ class Chain(unittest.TestCase):
 
     def test_a_continuation_whose_verify_fails_again_is_continued_from_verify(self):
         s = self.s
-        points.installed_scene(s, ['first-train', 'verify', 'pause-not-confirmed-resident-stopped'], status='R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED', verify='RESIDENT_NOT_VERIFIED', companion=False)
+        points.installed_scene(s, ['runner-quiet', 'verify', 'pause-not-confirmed-resident-stopped'], status='R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED', verify='RESIDENT_NOT_VERIFIED', companion=False)
         s.write()
         root = sha(s.launcher.read_bytes())
         (s.work / 'install-plan.json').write_text(json.dumps({'launcher': {'path': str(s.launcher), 'sha256': root}}), encoding='utf-8')   # the plan names the root launcher
         data1, f1 = self.build(s.launcher, 11)
         self.assertEqual((f1['mode'], f1['afterInstallFrom'], f1['rootLauncherSha256'], f1['priorIsAContinuation']), ('after-install', 'verify', root, False))
         c1 = s.work / 'continuation-1.ps1'; c1.write_bytes(data1)
-        # the continuation ran: the first-train wait it carried is on its own record, verify failed again, the resident was stopped
+        # the continuation ran: the runner-quiet wait it carried is on its own record, verify failed again, the resident was stopped
         l1 = Path(f1['launchDir'])
-        steps1 = ['output', 'package', 'stage', 'first-train-not-observed', 'continued-after-install', 'verify', 'pause-not-confirmed-resident-stopped']
+        steps1 = ['output', 'package', 'stage', 'runner-quiet', 'continued-after-install', 'verify', 'pause-not-confirmed-resident-stopped']
         lay_launch(s, l1, steps1, {'status': 'R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED', 'code': None, 'companion': {'started': False}},
-                   dict(linux_files(s), **{'install-receipt.json': points.RECEIPT_BYTES, 'first-train-report.json': b'{"runnerQuiet":true}', 'verify.stdout.json': b'{"status":"RESIDENT_NOT_VERIFIED"}',
+                   dict(linux_files(s), **{'install-receipt.json': points.RECEIPT_BYTES, 'runner-quiet-report.json': b'{"runnerQuiet":true}', 'verify.stdout.json': b'{"status":"RESIDENT_NOT_VERIFIED"}',
                                            'pause-report.json': b'{"verified":false,"confirmed":false}'}))
         data2, f2 = self.build(c1, 12)
         self.assertEqual((f2['mode'], f2['afterInstallFrom'], f2['priorLaunchDir'], f2['priorIsAContinuation'], f2['skippedContinuationLaunchDir'], f2['rootLauncherSha256'], f2['originalLauncherSha256']),
                          ('after-install', 'verify', str(l1), True, None, root, sha(data1)))
         text2 = data2.decode('utf-8')
         self.assertIn("\n$ContinueOriginalLauncherSha256 = '" + sha(data1) + "'\n$ContinueRootLauncherSha256 = '" + root + "'\n$ContinuePriorRoot = '" + str(l1) + "'\n", text2)
-        self.assertEqual(set(f2['priorFileSha256']), {'terminal.json', 'install-receipt.json', 'first-train-report.json'} | set(CONTINUE.LINUX_FILES))
+        self.assertEqual(set(f2['priorFileSha256']), {'terminal.json', 'install-receipt.json', 'runner-quiet-report.json'} | set(CONTINUE.LINUX_FILES))
         self.assertEqual(data2.count(b'function Step-ContinueAfterInstall {'), 1)   # the fragment once, not once per generation
         base.ContinueGenerator.parses(self, data2)
         # the second continuation stopped before its own step completed: nothing it did is relied on, the first one's launch is continued again

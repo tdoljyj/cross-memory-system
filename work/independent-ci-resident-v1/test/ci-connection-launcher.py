@@ -22,7 +22,7 @@ elif mode == 'non-fleet':
 elif mode == 'inside-uninstall':
     inside_scene(scene)
 elif mode == 'after-install':
-    installed_scene(scene, ['first-train', 'verify'], status='STOPPED', verify='RESIDENT_NOT_VERIFIED')
+    installed_scene(scene, ['runner-quiet', 'verify'], status='STOPPED', verify='RESIDENT_NOT_VERIFIED')
 elif mode == 'before-uninstall':
     scene.terminal.update(completed=LINUX_DONE, code='UNINSTALL_PLAN_REFUSED', detail={})
 elif mode in ('a-timeout', 'b-timeout'):

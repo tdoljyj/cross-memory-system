@@ -158,14 +158,13 @@ $cases = @(
   @{ status = 'FLEET_LIFECYCLE_COMPLETE'; mode = 'Reinstall' },
   @{ status = 'BOOTSTRAP_STAGE_FAILED'; code = 'FLEET_HOST_PREPARATION_FAILED:STAGE_CHILD_FAILED'; message = 'x' },
   @{ status = 'RESTART_THEN_RUN_THE_SAME_COMMAND'; code = 'RESTART_THEN_RUN_THE_SAME_COMMAND' },
-  @{ status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; bootstrapPhase = 'launcher'; role = 'unconfirmed'; companionHeadless = @{ status = 'COMPANION_HEADLESS_QUALIFIED' } },
-  @{ status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; bootstrapPhase = 'launcher'; role = 'held'; companionHeadless = @{ status = 'COMPANION_HEADLESS_QUALIFIED' } },
+  @{ status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; bootstrapPhase = 'launcher'; companionHeadless = @{ status = 'COMPANION_HEADLESS_QUALIFIED' } },
   @{ status = 'FLEET_NODE_UPGRADE_REQUESTED' },
   $null)
 ConvertTo-JsonLine @($cases | ForEach-Object { $o = Get-InstallOutcome $_; [ordered]@{ result = $o.result; code = $o.code } }) -Progress`);
   assert.deepEqual(value.map(o => [o.result, o.code]), [
     ['ok', null], ['failed', 'FLEET_HOST_PREPARATION_FAILED'], ['restart', 'RESTART_THEN_RUN_THE_SAME_COMMAND'],
-    ['failed', 'FIRST_INSTALL_ROLE_UNCONFIRMED'], ['ok', null], ['ok', null], ['failed', null]], out);
+    ['ok', null], ['ok', null], ['failed', null]], out);
 });
 
 // T6: the directory every local user may read and only SYSTEM and the Administrators may write; the install stage hands the same file to

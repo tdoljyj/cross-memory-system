@@ -1,9 +1,9 @@
 // PR-3 of D:/w/tmp/FABLE-drill-role-probe-20261124.md ("the drill uses the test project"): the drill kit names the drill's server instead
 // of production in the first-install kit's two public fields and nothing else; the guest is cut off from the production host; the CI
 // token is the Owner's drill binding, read where the drill's guest credential is read, never made up; without it the drill refuses
-// before any boot. Before this change the 17th candidate's drill ended FIRST_INSTALL_ROLE_UNAUTHORIZED: a made-up token against
-// production can only be answered "unauthorized" (receipt 20261124T023108Z-2026.11.24-c015ec10-17c175cc, A1).
-// Every case goes through the real functions: makeDrillKit, drill-vm.ps1 and first-install-entry.ps1 dot-sourced.
+// before any boot (a made-up token against production can only be answered "unauthorized": receipt
+// 20261124T023108Z-2026.11.24-c015ec10-17c175cc, A1). Every case goes through the real functions: makeDrillKit, drill-vm.ps1 and
+// first-install-entry.ps1 dot-sourced.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -179,20 +179,22 @@ test('the guest\'s CI token is the drill binding handed in, never one made up; i
   assert.equal(fs.existsSync(path.join(none, 'ci-admission.token')), false);
 });
 
-test('A6 passes on a confirmed role only: STANDBY with the launcher\'s not-held and its first train not applicable; UNCERTAIN is no pass', { skip: !windows }, () => {
+test('A6 passes on the pause the launcher confirmed: paused, the executor PAUSED, no current batch and no HALT; idle is no pass', { skip: !windows }, () => {
   const e = JSON.parse(evidence());
   const item = ev => verdictOf(JSON.stringify(ev)).items.find(i => i.id === 'A6');
-  assert.equal(e.status.node.mode, 'STANDBY'); assert.equal(e.launcher.role, 'not-held'); assert.ok(e.launcher.completed.includes('first-train-not-applicable'));
   assert.equal(item(e).pass, true, item(e).detail);
-  // what the 17th candidate's drill read: the probe refused, the mode unknown
-  const uncertain = structuredClone(e); uncertain.status.node.mode = 'UNCERTAIN';
-  assert.equal(item(uncertain).pass, false); assert.match(item(uncertain).detail, /mode=UNCERTAIN/);
-  const unauthorized = structuredClone(e); unauthorized.launcher.role = 'unauthorized';
-  assert.equal(item(unauthorized).pass, false); assert.match(item(unauthorized).detail, /role=unauthorized/);
-  const held = structuredClone(e); held.status.node.mode = 'ACTIVE'; held.launcher.role = 'held';
-  assert.equal(item(held).pass, false, 'the drill binding has no role: holding the slot is not this drill');
-  const trained = structuredClone(e); trained.launcher.completed = ['first-train'];
-  assert.equal(item(trained).pass, false);
+  // d81efffe: no role is judged any more (the resident has none); the status's mode changes nothing here
+  const active = structuredClone(e); active.status.node.mode = 'ACTIVE';
+  assert.equal(item(active).pass, true, item(active).detail);
+  // what the 17th candidate's drill read: idle, the pause not held
+  const idle = structuredClone(e); idle.status.paused = false; idle.status.executor.state = 'IDLE';
+  assert.equal(item(idle).pass, false); assert.match(item(idle).detail, /paused=False/);
+  const busy = structuredClone(e); busy.status.current = { generation: 2 };
+  assert.equal(item(busy).pass, false); assert.match(item(busy).detail, /current=True/);
+  const halted = structuredClone(e); halted.status.halt = { code: 'HALTED' };
+  assert.equal(item(halted).pass, false); assert.match(item(halted).detail, /halt=HALTED/);
+  const notTheLaunchers = structuredClone(e); notTheLaunchers.pause.requestSha256 = '5'.repeat(64);
+  assert.equal(item(notTheLaunchers).pass, false, 'the node must hold the pause the launcher confirmed');
 });
 
 test('the guest entry cuts the production host off (hosts) and refuses a From whose kit still names it', { skip: !windows }, async () => {
