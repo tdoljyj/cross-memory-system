@@ -2,7 +2,7 @@
 
 Private trial, not published. This one plugin is all you need: it brings its own connection
 to Whimwren (`https://whimwren.com/mcp?via=plugin`, no key in the plugin), the Whimwren Skill
-(`skills/whimwren`, invoked as `/whimwren-auto:whimwren` or picked up by its description) and the
+(`skills/whimwren`, invoked as `/whimwren:whimwren` or picked up by its description) and the
 automatic actions below. Design: `docs/engineering/shared-rules-memory/README.md`.
 
 ## Install
@@ -11,22 +11,22 @@ In Claude Code (local CLI or desktop app; cloud sessions do not install plugins)
 
 ```
 /plugin marketplace add tdoljyj/cross-memory-system
-/plugin install whimwren-auto@whimwren-private
+/plugin install whimwren@whimwren-private
 ```
 
 The repository is private, so Claude Code uses your git credentials for GitHub.
 
 Then authorize the plugin's connection once, in the browser: run `/mcp`, choose
-`plugin:whimwren-auto:whimwren` and authenticate. The automatic actions never start a sign-in;
+`plugin:whimwren:whimwren` and authenticate. The automatic actions never start a sign-in;
 until you authorize, or after the sign-in expires, your messages go through as usual and
 the fetch fails with a short notice.
 After an update on `main`, run `/plugin marketplace update whimwren-private` and then
-`/plugin update whimwren-auto@whimwren-private`.
+`/plugin update whimwren@whimwren-private`.
 
-The plugin is called `whimwren-auto`, not `whimwren`, on purpose. A Whimwren Skill uploaded to a
-claude.ai account reaches the desktop app as a plugin named `whimwren`, and Claude Code drops an
-installed plugin of the same name whole: no automatic actions, no connection. Under its own name
-both load; you then see the Skill twice, which is harmless.
+There is one Whimwren plugin, and its name is `whimwren`; new features are upgrades of it, never a
+second plugin. If your claude.ai account already holds an uploaded `whimwren` (for example only the
+Skill), upgrade that copy to this version instead of installing another one beside it: Claude Code
+loads only one plugin of a name, and the account's copy wins.
 
 ## What happens by itself
 
@@ -57,7 +57,7 @@ Set an environment variable to `off` (for example under `env` in `~/.claude/sett
 
 **Fetching has no environment variable.** It is the Host calling the plugin's connection, and
 Claude Code has no switch for a single such action. To stop it: turn off
-`plugin:whimwren-auto:whimwren` in `/mcp` (this also removes the plugin's Whimwren tools),
+`plugin:whimwren:whimwren` in `/mcp` (this also removes the plugin's Whimwren tools),
 disable the plugin with `/plugin`, or set `disableAllHooks` (every hook from everywhere).
 Set `WHIMWREN_RULES_DELIVERY=off` too, or the script keeps asking for the missing rules.
 
@@ -88,5 +88,5 @@ new one: `/plugin uninstall clued@clued-private`, then the install command above
 `python3 scripts/build_claude_code_plugin.py` and commit the copies; `--check` fails
 when a copy is stale, and `tests/test_whimwren_components.py` runs it on every pull request.
 `plugin.json` has no `version` on purpose: Claude Code versions the install by commit,
-so `/plugin marketplace update whimwren-private` followed by `/plugin update whimwren-auto@whimwren-private`
+so `/plugin marketplace update whimwren-private` followed by `/plugin update whimwren@whimwren-private`
 picks up every merged change.
