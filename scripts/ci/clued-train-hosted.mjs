@@ -393,7 +393,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   catch (e) { log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   // 循环前打开 transport 一次、各步共用；每步的本步动作记在 stepActions，全拍合并后的动作判 schedule_progress。
   const t = transport ?? (typeof openTransport === 'function' ? await openTransport() : null);
-  const progressed = [], steps = [], bringUps = [];
+  const progressed = [], steps = [], bringUps = [], beatLines = [];
   let stepActions = [], stepRejected = [];
   // 块 V1：本拍看到的批视图（按 batchId，取最后一次）与结清事件（退队/回队、对分），拍末对账写列车状态检查用。只记，不改任何请求或回复。
   const observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [],
@@ -472,7 +472,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
         gate, noteReturn, bringUp, log, flakyActions: actions, stagingRoute, hostedRefused, releaseStranded });
       steps.push({ stage10: result.stage10, stage8: result.stage8 ?? null, reason: result.reason ?? null, actions: [...stepActions],
         ...(stepRejected.length ? { rejected: [...stepRejected] } : {}) });
-      beatSummary(env, step, steps.at(-1), result);
+      beatSummary(env, step, steps.at(-1), result, beatLines);
       for (const h of Array.isArray(result.facts?.held) ? result.facts.held : []) observed.held.set(`${h.pr}@${h.headSha}`, h);
       const front = result.facts?.openFrontBatch;
       if (result.stage8 === 'SETTLED' && front) observed.landed.push({ kind: 'landed', mainSha: front.testSha,
@@ -503,6 +503,8 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
       try { e.bringUps = [...bringUps, ...(Array.isArray(e.bringUps) ? e.bringUps : [])]; } catch { /* 只是显示 */ }
     throw e;
   } finally {
+    // 任务 889bc340：各步那一行拍末合成恰好一条 notice（经 API 的 check-run annotations 读得到）。辅助：出错只跳过。
+    try { const notice = beatNotice(beatLines); if (notice) log(notice); } catch { /* 只是显示 */ }
     await hostedRequeue({ actions, log });
     await hostedGateRerun({ actions, log, clock });
     if (event === 'schedule' && progressed.length)
@@ -510,20 +512,37 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   }
 }
 
-// 任务 889bc340（PLAN-cebb0699 方案 B）：每一步之后追加一行 {step, action, reason, batch, members}（外加 stage10、stage8、held）到
-// GITHUB_STEP_SUMMARY，“拍成功但没组批”能从摘要直接读到原因。辅助：没设变量不写，写失败只跳过，不改拍的结论。
-function beatSummary(env, step, entry, result) {
-  const file = env?.GITHUB_STEP_SUMMARY;
-  if (typeof file !== 'string' || !file) return;
+// 任务 889bc340（PLAN-cebb0699 方案 B）：每一步之后追加一行 {step, action, reason, wouldDo, batch, members}（外加 stage10、stage8、held）到
+// GITHUB_STEP_SUMMARY，“拍成功但没组批”能从摘要直接读到原因；同一行 JSON 也攒进 lines，拍末由 beatNotice 合成一条 notice。
+// 辅助：没设变量不写文件，写失败只跳过，不改拍的结论。
+function beatSummary(env, step, entry, result, lines) {
   try {
     const front = result.facts?.openFrontBatch;
     const members = front ? (Array.isArray(front.members) ? front.members.map(m => m?.pr) : [front.pr]) : [];
     const held = Array.isArray(result.facts?.held) ? result.facts.held : [];
-    const line = { step: step + 1, action: entry.actions, reason: entry.reason, batch: front?.batchId ?? front?.testSha ?? null, members,
-      stage10: entry.stage10, stage8: entry.stage8, ...(held.length ? { held } : {}) };
-    fs.appendFileSync(file, `- ${JSON.stringify(line)}
+    const line = JSON.stringify({ step: step + 1, action: entry.actions, reason: entry.reason, wouldDo: result.facts?.wouldDo ?? null,
+      batch: front?.batchId ?? front?.testSha ?? null, members, stage10: entry.stage10, stage8: entry.stage8, ...(held.length ? { held } : {}) });
+    lines.push(line);
+    const file = env?.GITHUB_STEP_SUMMARY;
+    if (typeof file === 'string' && file) fs.appendFileSync(file, `- ${line}
 `);
   } catch { /* 只是显示 */ }
+}
+
+// 任务 889bc340：本拍各步那一行（beatSummary 的同一个 JSON）合成恰好一条 GitHub 工作流命令 notice（只一条，避开每步 10 条注解的
+// 上限）。步骤摘要只有网页能看，notice 进 check-run 的 annotations，经 API 读得到（#1652 合入后首拍 48724145928 的 output 为空）。
+// 消息按工作流命令规则转义：% -> %25，回车 -> %0D，换行 -> %0A，各步以 %0A 连接。没有步骤 -> null（不输出）。
+// 独审返修问题 1：runner 把注解消息截到前 4096 个字符，截掉的是最后一步。转义前按未转义长度控在上限内：从最前面的步骤丢，
+// 用一行“前 N 步略（见步骤摘要）”代替，最后一步完整保留。
+const NOTICE_MESSAGE_MAX = 4096; // actions/runner 注解消息上限（ExecutionContext.cs _maxIssueMessageLength）
+export function beatNotice(lines) {
+  if (!Array.isArray(lines) || !lines.length) return null;
+  const kept = [...lines];
+  let skipped = 0;
+  const body = () => (skipped ? [`前 ${skipped} 步略（见步骤摘要）`, ...kept] : kept).join('\n');
+  while (kept.length > 1 && body().length > NOTICE_MESSAGE_MAX) { kept.shift(); skipped++; }
+  const message = body().replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+  return `::notice title=列车拍每步结论::${message}`;
 }
 
 // 块 V1：一条服务端回复里看到的批视图与结清事件。batch_cleanup 记清掉的那一批（取它清之前的视图）、原因、被挡成员与受保护文件；
