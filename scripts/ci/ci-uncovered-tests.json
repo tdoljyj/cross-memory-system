@@ -899,35 +899,7 @@
       "line": 103,
       "platform": "win32",
       "task": "2f404059-925f-4636-9605-d0c5d112256e",
-      "reason": "只在 Windows 注册，运行它的 clued-cloud 只在 Linux 跑，CI 从没执行过（2f404059）；待迁到 win32 套件或删"
-    },
-    {
-      "path": "scripts/ci/clued-independent-supervisor.test.mjs",
-      "line": 119,
-      "platform": "win32",
-      "task": "2f404059-925f-4636-9605-d0c5d112256e",
-      "reason": "只在 Windows 注册，运行它的 clued-cloud 只在 Linux 跑，CI 从没执行过（2f404059）；待迁到 win32 套件或删"
-    },
-    {
-      "path": "scripts/ci/clued-independent-supervisor.test.mjs",
-      "line": 128,
-      "platform": "win32",
-      "task": "2f404059-925f-4636-9605-d0c5d112256e",
-      "reason": "只在 Windows 注册，运行它的 clued-cloud 只在 Linux 跑，CI 从没执行过（2f404059）；待迁到 win32 套件或删"
-    },
-    {
-      "path": "scripts/ci/clued-independent-supervisor.test.mjs",
-      "line": 134,
-      "platform": "win32",
-      "task": "2f404059-925f-4636-9605-d0c5d112256e",
-      "reason": "只在 Windows 注册，运行它的 clued-cloud 只在 Linux 跑，CI 从没执行过（2f404059）；待迁到 win32 套件或删"
-    },
-    {
-      "path": "scripts/runner/qualify-work-handover.test.mjs",
-      "line": 210,
-      "platform": "win32",
-      "task": "2f404059-925f-4636-9605-d0c5d112256e",
-      "reason": "只在 Windows 注册，运行它的 clued-cloud 只在 Linux 跑，CI 从没执行过（2f404059）；待迁到 win32 套件或删"
+      "reason": "只在 Windows 注册，运行它的 clued-cloud 只在 Linux 跑，CI 从没执行过（2f404059）；6174c09e 试迁 fleet-contract 在 win32 实跑为红：:115 中文经启动器 stdin 后乱码（得“涓枃”，期望“中文”），待修编码再迁"
     }
   ]
 }
