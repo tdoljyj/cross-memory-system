@@ -126,7 +126,7 @@ test('Binding and OAuth callers reach the same RPCs with the arguments passed th
           assert.equal(call.rpc, expectedRpc[name]);
           assert.match(call.body.p_token_hash, /^[0-9a-f]{64}$/);
         } else {
-          assert.equal(call.rpc, 'clued_oauth_call');
+          assert.equal(call.rpc, 'whimwren_oauth_call');
           assert.equal(call.body.p_tool, name);
         }
         assert.deepEqual(call.body.p_input, args[name]);

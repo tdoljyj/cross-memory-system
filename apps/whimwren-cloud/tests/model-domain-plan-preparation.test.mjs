@@ -38,7 +38,7 @@ test('denied/malformed/private source never produces a plan or invokes a second 
     { ...anchors(), source_scope: 'global' }, { ...anchors(), owner_adoption_server_ref: { ...anchors().owner_adoption_server_ref, version: 2 } }]) {
     let reads = 0;
     await assert.rejects(prepareExactPlanWithExistingBindingRpc(async name => {
-      assert.equal(name, 'clued_model_dataset_split_owner_anchor_refs_candidate'); reads++; return reply;
+      assert.equal(name, 'whimwren_model_dataset_split_owner_anchor_refs_candidate'); reads++; return reply;
     }, {}));
     assert.equal(reads, 1);
   }
@@ -46,7 +46,7 @@ test('denied/malformed/private source never produces a plan or invokes a second 
 });
 test('proposal exact UTF8/hash matches original twelve-field writer contract and has no authority/effect', async () => {
   const out = await prepareExactPlanWithExistingBindingRpc(async name => {
-    assert.equal(name, 'clued_model_dataset_split_owner_anchor_refs_candidate'); return anchors();
+    assert.equal(name, 'whimwren_model_dataset_split_owner_anchor_refs_candidate'); return anchors();
   }, {});
   assert.equal(out.status, 'PLAN_ARTIFACT_PROPOSAL_UNCOMMITTED_UNAUTHORIZED');
   assert.equal(out.plan_bytes, Buffer.byteLength(out.plan_utf8));
@@ -120,7 +120,7 @@ test('actual Worker call captures one current Binding, exposes a proposal and ne
   const calls = [];
   globalThis.fetch = async (url, options) => {
     const target = new URL(String(url));
-    assert.equal(target.pathname, '/rest/v1/rpc/clued_model_dataset_split_owner_anchor_refs_candidate');
+    assert.equal(target.pathname, '/rest/v1/rpc/whimwren_model_dataset_split_owner_anchor_refs_candidate');
     assert.equal(options.method, 'POST');
     const body = JSON.parse(options.body);
     assert.deepEqual(body, { p_token_hash: tokenHash, p_input: { schema: 'clued.model-owner-anchor-refs/1' } });
@@ -142,7 +142,7 @@ test('actual Worker call captures one current Binding, exposes a proposal and ne
     const body = await response.json();
     assert.equal(body.result.structuredContent.status,'PLAN_ARTIFACT_PROPOSAL_UNCOMMITTED_UNAUTHORIZED');
     assert.equal(body.result.structuredContent.authority_effect,'NONE');
-    assert.deepEqual(calls,['/rest/v1/rpc/clued_model_dataset_split_owner_anchor_refs_candidate']);
+    assert.deepEqual(calls,['/rest/v1/rpc/whimwren_model_dataset_split_owner_anchor_refs_candidate']);
     assert(!JSON.stringify(body).includes(token)); assert(!JSON.stringify(body).includes(tokenHash));
   } finally { globalThis.fetch = previousFetch; }
 });

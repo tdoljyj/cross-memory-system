@@ -1,5 +1,5 @@
 import type { CanonicalRef, ExistingBindingRpc } from './model-domain-rpc-source.mjs';
-export const SOURCE_RPC: 'clued_model_reference_owner_approval_refs_candidate';
+export const SOURCE_RPC: 'whimwren_model_reference_owner_approval_refs_candidate';
 export interface OwnerApprovalReferences {
   readonly status: 'CURRENT_EXACT_OWNER_APPROVAL_REFS_ONLY';
   readonly approval_record_ref: CanonicalRef; readonly receipt_id: string; readonly event_id: string;

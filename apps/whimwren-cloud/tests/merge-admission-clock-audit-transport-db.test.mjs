@@ -132,9 +132,12 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before the search view): 89f85a9d988408daac31674cc1d6ff2ea9e91a67d31da1f0ce5267cf32af3ce5.
   // Owner-requested Project creation (0b47b996) only rewords two bootstrap project-creation values; the C1 audit tool, RPC
-  // mapping, error mapping and REST route are unchanged.
-  // Prior pin (before owner-requested creation): fb09c43d48387865230f8f690401db426bf52bebfbaf0dcaedb1acd758f9acb0.
-  assert.equal(hash(workerSource),'66e9b942fd8809319b029b93fa8b2a5fa7eb7b572dd74c87bb1ec23755da6a4c');
+  // mapping, error mapping and REST route are unchanged (pin 66e9b942fd8809319b029b93fa8b2a5fa7eb7b572dd74c87bb1ec23755da6a4c).
+  // B8-M then only switches the worker's remaining REST RPC calls (clued_mcp_*, clued_user_*, clued_oauth_call, record/intake,
+  // model candidates) and the agent bindings table read to the whimwren_* database names; the C1 audit tool, error mapping and
+  // REST route are unchanged.
+  // Prior pin (before both): fb09c43d48387865230f8f690401db426bf52bebfbaf0dcaedb1acd758f9acb0.
+  assert.equal(hash(workerSource),'bc58aad9b4dc26904ce6d2915a0ee9564846cf47789ec6a220816a14a11c35e4');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

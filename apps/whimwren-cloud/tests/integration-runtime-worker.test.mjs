@@ -153,7 +153,7 @@ test('contract delivery: every successful MCP and HTTP resume reports source ide
   const version = Number(/^Contract version: (\d+)$/m.exec(source)[1]);
   const sha256 = crypto.createHash('sha256').update(source).digest('hex');
   const mocked = mockFetch((rpc) => {
-    if (rpc === 'clued_mcp_restore') return Response.json({ status: 'restored', version: 1, session_token: 'fixture-session', snapshot: {} });
+    if (rpc === 'whimwren_mcp_restore') return Response.json({ status: 'restored', version: 1, session_token: 'fixture-session', snapshot: {} });
     if (rpc === 'whimwren_work_claims_active_v1') return Response.json({ status: 'ok', active_work_claims: [] });
     throw new Error(`unexpected RPC ${rpc}`);
   });
@@ -250,7 +250,7 @@ test('audit measurement metadata and dispatch preserve the existing gateway and 
   }
   const input={context_key:'global',measurement:{after_sequence:1,end_sequence:3,stream_id:ID,limit:2}};
   const mocked=mockFetch(rpc=>{
-    assert.equal(rpc,'clued_mcp_audit_receipts');
+    assert.equal(rpc,'whimwren_mcp_audit_receipts');
     return Response.json({status:'NOT_MEASURED',reason:'stream_not_started',events:[],official_metric:false});
   });
   try {
