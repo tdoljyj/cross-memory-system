@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { V1_REQUIRED_SOURCE } from '../runtime/one-shot.mjs';
 import { protectedAuthority } from '../runtime/one-shot-v2.mjs';
 import { outcomeFailureCode, TRANSIENT_CODES, UNKNOWN_CODES } from '../src/resident-v2/stage-fact.mjs';
 
@@ -35,17 +34,6 @@ export function staticClosure(entry) {
   }
   return [...seen].sort();
 }
-
-test('v1 one-shot pins exactly the transitive static load closure of runtime/one-shot.mjs (publisher, admission, evaluator)', () => {
-  const closure = staticClosure(CI + 'runtime/one-shot.mjs');
-  assert.deepEqual([...V1_REQUIRED_SOURCE], closure);
-  assert.ok(V1_REQUIRED_SOURCE.includes('scripts/ci/clued-pr-task-binding.mjs'), 'the shared Native binding normalizer is in the actual admission import closure');
-  // The round-3 omission: full-admission.mjs imports queue-facts.mjs, which only a transitive walk reaches.
-  assert.ok(V1_REQUIRED_SOURCE.includes(`${CI}src/independent-control-checks-v1/queue-facts.mjs`));
-  // The pin list the one-shot enforces is the closure, not a one-level list: dropping a transitive file is visible.
-  const oneLevel = staticClosure(CI + 'src/staged-check-publisher.mjs');
-  assert.ok(closure.length > oneLevel.length && oneLevel.every(p => closure.includes(p)));
-});
 
 test('v2 protected Native verify carries the same bounded 10 s signal as v1', async () => {
   let opts = null;

@@ -11,7 +11,6 @@ import { verifyResultV2 } from '../src/proof-v2.mjs';
 import { pae, signDsse, verifyDsse, PAYLOAD_TYPE } from '../src/provenance-v1/dsse.mjs';
 import { buildStatement, statementBytes, validateStatementV1, checkStatementBinding, builderId, STATEMENT_TYPE, PREDICATE_TYPE } from '../src/provenance-v1/statement.mjs';
 import { writeProvenance, listProvenance, provenanceFileName } from '../src/provenance-v1/store.mjs';
-import { verifyProvenanceForCommit, main as verifyMain } from '../src/provenance-v1/verify.mjs';
 import { provenanceEnvelope, emitProvenance } from '../worker/protected-job-bridge-v4/provenance-emit.mjs';
 import { emitProvenanceBestEffort } from '../worker/protected-job-bridge-v4/linux-worker.mjs';
 import { HEAD, BASE, NOW, iso, hex, tempDir, signerKeys, signResult } from './resident-v2-fixtures.mjs';
@@ -153,50 +152,6 @@ test('emit: the Linux generation point writes one DSSE file per job, create-only
     { ...e.ports, loadPolicy: async () => ({ config: { ...e.f.config, signingKeyFile: '/x' }, publicKey: other.publicKeyPem }) }), /EXISTING_RESULT_KEY_CHANGED/);
   // Result authority changed between signing and attesting.
   assert.throws(() => provenanceEnvelope({ issue: e.issue, signed: e.signed, observation: null, config: { ...e.f.config, runtimeIdentity: 'other' }, key: e.f.keys.privateKey }), /PROVENANCE_RESULT_AUTHORITY_CHANGED/);
-});
-
-test('verify by commit: passes with the public key; wrong commit, wrong key, tampered file and wrong tree all fail', async t => {
-  const e = await emitted(t), keys = [{ keyId: 'fixture-key', pem: e.f.keys.publicKeyPem }];
-  const ok = await verifyProvenanceForCommit({ dir: e.dir, sha: HEAD, publicKeys: keys, treeOf: async () => TREE });
-  assert.equal(ok.ok, true); assert.equal(ok.found, 1); assert.equal(ok.results[0].role, 'trivy'); assert.equal(ok.results[0].treeChecked, true);
-  assert.equal(ok.results[0].builder, `urn:clued:independent-ci:node:fixture-runtime:source:${MANIFEST}`);
-  assert.equal((await verifyProvenanceForCommit({ dir: e.dir, sha: 'f'.repeat(40), publicKeys: keys })).ok, false);          // nothing for that commit
-  assert.equal((await verifyProvenanceForCommit({ dir: e.dir, sha: HEAD, publicKeys: [{ pem: signerKeys().publicKeyPem }] })).results[0].error, 'dsse_signature_invalid');
-  assert.equal((await verifyProvenanceForCommit({ dir: e.dir, sha: HEAD, publicKeys: keys, treeOf: async () => '1'.repeat(40) })).results[0].error, 'provenance_tree_mismatch');
-  assert.equal((await verifyProvenanceForCommit({ dir: e.dir, sha: HEAD, publicKeys: keys, role: 'gitleaks' })).ok, false);   // no gitleaks attestation
-  // Change one byte of the stored file's payload: the signature no longer verifies.
-  const env = JSON.parse(await fs.readFile(e.out.file, 'utf8'));
-  await fs.writeFile(e.out.file, JSON.stringify({ ...env, payload: flip(env.payload, 40) }));
-  assert.equal((await verifyProvenanceForCommit({ dir: e.dir, sha: HEAD, publicKeys: keys })).results[0].error, 'dsse_signature_invalid');
-  // A same-length raw byte change anywhere in the file is caught as well (signature, JSON or payload).
-  const raw = await fs.readFile(e.out.file); raw[raw.length - 10] ^= 1; await fs.writeFile(e.out.file, raw);
-  assert.equal((await verifyProvenanceForCommit({ dir: e.dir, sha: HEAD, publicKeys: keys })).ok, false);
-  await assert.rejects(verifyProvenanceForCommit({ dir: e.dir, sha: 'abc', publicKeys: keys }), /commit_sha_invalid/);
-  await assert.rejects(verifyProvenanceForCommit({ dir: e.dir, sha: HEAD, publicKeys: [] }), /public_key_required/);
-});
-
-test('verify is read-only: the directory is unchanged after any verification', async t => {
-  const e = await emitted(t), keys = [{ pem: e.f.keys.publicKeyPem }];
-  const snapshot = async () => JSON.stringify(await Promise.all((await fs.readdir(e.dir)).map(async n => [n, (await fs.stat(path.join(e.dir, n))).mtimeMs, (await fs.readFile(path.join(e.dir, n))).toString('base64')])));
-  const before = await snapshot();
-  await verifyProvenanceForCommit({ dir: e.dir, sha: HEAD, publicKeys: keys });
-  await verifyProvenanceForCommit({ dir: e.dir, sha: HEAD, publicKeys: [{ pem: signerKeys().publicKeyPem }] });
-  assert.equal(await snapshot(), before);
-});
-
-test('verify command: exit 0 on a good attestation, 1 on a bad one, 2 on bad usage', async t => {
-  const e = await emitted(t), pub = path.join(e.dir, '..', `pub-${path.basename(e.dir)}.pem`);
-  await fs.writeFile(pub, e.f.keys.publicKeyPem); t.after(() => fs.rm(pub, { force: true }));
-  const run = async args => { let text = ''; const code = await verifyMain(args, { write: s => { text += s; } }); return { code, text }; };
-  const good = await run(['--sha', HEAD, '--pubkey', pub, '--dir', e.dir]);
-  assert.equal(good.code, 0); assert.match(good.text, /1\/1 attestation\(s\) verified/); assert.match(good.text, /OK .*role=trivy conclusion=success/);
-  assert.equal(JSON.parse((await run(['--sha', HEAD, '--pubkey', pub, '--dir', e.dir, '--json'])).text).ok, true);
-  const other = path.join(e.dir, '..', `other-${path.basename(e.dir)}.pem`);
-  await fs.writeFile(other, signerKeys().publicKeyPem); t.after(() => fs.rm(other, { force: true }));
-  assert.equal((await run(['--sha', HEAD, '--pubkey', other, '--dir', e.dir])).code, 1);
-  assert.equal((await run(['--sha', 'f'.repeat(40), '--pubkey', pub, '--dir', e.dir])).code, 1);
-  assert.equal((await run(['--sha', 'nothex', '--pubkey', pub])).code, 2);
-  assert.equal((await run(['--bogus'])).code, 2);
 });
 
 test('writeProvenance refuses a different file for the same job and an oversized one', async t => {

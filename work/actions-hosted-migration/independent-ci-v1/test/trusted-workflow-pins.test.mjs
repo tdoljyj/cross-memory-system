@@ -17,21 +17,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { canonical } from '../src/proof.mjs';
 import { JOB_CONTRACT, jobId } from '../src/queue.mjs';
 import { makeJobV2 } from '../src/job-v2.mjs';
-import * as gitleaksV3 from '../worker/formal-gitleaks-v3/required-history/prepare.mjs';
 import * as gitleaksV4 from '../worker/formal-gitleaks-v4/required-history/prepare.mjs';
 import * as trivyPlansV2 from '../worker/required-trivy-v2/plans.mjs';
 import * as trivyPlansV3 from '../worker/required-trivy-v3/plans.mjs';
-import * as placementV1 from '../worker/formal-contract-placement-v1/adapter.mjs';
 import * as placementV2 from '../worker/formal-contract-placement-v2/adapter.mjs';
-import * as entryV1 from '../worker/formal-contract-placement-v1/container-entry.mjs';
 import * as entryV2 from '../worker/formal-contract-placement-v2/container-entry.mjs';
-import { PLACEMENT_WORKFLOW_SHA256S as POLICY_V2_PLACEMENT } from '../worker/formal-fixed-role-policy-v2/policy.mjs';
 import { PLACEMENT_WORKFLOW_SHA256S as POLICY_V3_PLACEMENT } from '../worker/formal-fixed-role-policy-v3/policy.mjs';
-import * as bridgeV3 from '../worker/protected-job-bridge-v3/signed-result.mjs';
 import * as bridgeV4 from '../worker/protected-job-bridge-v4/signed-result.mjs';
-import { REQUIRED_SOURCE_PATHS as BRIDGE_V3_SOURCE } from '../worker/protected-job-bridge-v3/boundary.mjs';
 import { REQUIRED_SOURCE_PATHS as BRIDGE_V4_SOURCE } from '../worker/protected-job-bridge-v4/boundary.mjs';
-import { requiredSourcePaths as policyV2Paths } from '../worker/formal-fixed-role-policy-v2/policy.mjs';
 import { requiredSourcePaths as policyV3Paths } from '../worker/formal-fixed-role-policy-v3/policy.mjs';
 import { WORKFLOWS, VERSIONS, GITLEAKS, TRIVY, PLACEMENT, workflowBytes, sha256, gitBlob, acceptedSha256s, GITLEAKS_SUCCESSOR, successorWorkflowBytes } from './fixtures/trusted-workflows.mjs';
 import { TRUSTED_WORKFLOWS, TRUSTED_WORKFLOW_PATHS, trustedWorkflowSha256s, GITLEAKS_SUCCESSOR_WORKFLOW, activeGitleaksWorkflowSha256s } from '../worker/trusted-workflows.mjs';
@@ -80,8 +73,6 @@ test('the active gitleaks successor is separate from the immutable 726 workflow 
   const active = GITLEAKS_SUCCESSOR ? [GITLEAKS_SUCCESSOR.files[GITLEAKS].sha256] : [];
   assert.deepEqual([...activeGitleaksWorkflowSha256s()], active);
   assert.deepEqual([...gitleaksV4.WORKFLOW_SHA256S], active);
-  assert.deepEqual([...gitleaksV3.WORKFLOW_SHA256S], acceptedSha256s(GITLEAKS));
-  assert.ok(active.every(sha => !gitleaksV3.WORKFLOW_SHA256S.includes(sha)));
   if (!GITLEAKS_SUCCESSOR) { assert.equal(GITLEAKS_SUCCESSOR_WORKFLOW, null); return; }
   const bytes = successorWorkflowBytes(), entry = GITLEAKS_SUCCESSOR.files[GITLEAKS];
   assert.equal(sha256(bytes), entry.sha256); assert.equal(gitBlob(bytes), entry.blob);
@@ -133,50 +124,36 @@ test('a malformed table refuses to load: duplicate, non-hex, unknown path, or a 
 
 test('legacy roles and placement policies retain both reviewed generations', () => {
   const sets = [
-    ['gitleaks v3', gitleaksV3.WORKFLOW_SHA256S, GITLEAKS],
     ['required-trivy v2', trivyPlansV2.WORKFLOW_SHA256S, TRIVY],
-    ['placement v1', placementV1.WORKFLOW_SHA256S, PLACEMENT], ['placement v2', placementV2.WORKFLOW_SHA256S, PLACEMENT],
-    ['policy v2', POLICY_V2_PLACEMENT, PLACEMENT], ['policy v3', POLICY_V3_PLACEMENT, PLACEMENT],
+    ['placement v2', placementV2.WORKFLOW_SHA256S, PLACEMENT], ['policy v3', POLICY_V3_PLACEMENT, PLACEMENT],
   ];
   for (const [name, set, file] of sets) {
     assert.ok(Object.isFrozen(set), name);
     assert.deepEqual([...set], acceptedSha256s(file), name);
     assert.ok(set.every(value => /^[a-f0-9]{64}$/.test(value)), name);
   }
-  assert.equal(gitleaksV3.WORKFLOW_PATH, GITLEAKS); assert.equal(gitleaksV4.WORKFLOW_PATH, GITLEAKS);
-  for (const module of [gitleaksV3]) {
-    assert.deepEqual(Object.keys(module.SOURCE_PINS).sort(), ['.gitleaks.toml', 'scripts/ci/reviewed_gitleaks.py']);
-  }
-  for (const [name, module] of [['placement v1', placementV1], ['placement v2', placementV2], ['required-trivy v3', trivyPlansV3]]) {
+  assert.equal(gitleaksV4.WORKFLOW_PATH, GITLEAKS);
+  for (const [name, module] of [['placement v2', placementV2], ['required-trivy v3', trivyPlansV3]]) {
     assert.equal(Object.hasOwn(module, 'WORKFLOW_SHA256'), false, name);
   }
   // Kept only for the superseded H4 formal-trivy-v2 adapter; it is the pre-PR-B value.
   assert.equal(trivyPlansV2.WORKFLOW_SHA256, acceptedSha256s(TRIVY)[0]);
   // The signed-result checks import the placement adapters' sets; linking them proves no stale single-pin import.
-  assert.equal(typeof bridgeV3.verifySignedBridgeResult, 'function');
   assert.equal(typeof bridgeV4.observationFacts, 'function');
   // The table is pinned wherever a closure of these modules is verified.
   const TABLE = 'work/actions-hosted-migration/independent-ci-v1/worker/trusted-workflows.mjs';
   for (const role of ['gitleaks', 'trivy', 'contract-placement']) {
-    assert.ok(policyV2Paths(role).includes(TABLE), `policy v2 ${role}`); assert.ok(policyV3Paths(role).includes(TABLE), `policy v3 ${role}`);
+    assert.ok(policyV3Paths(role).includes(TABLE), `policy v3 ${role}`);
   }
-  assert.ok(BRIDGE_V3_SOURCE.includes(TABLE) && BRIDGE_V4_SOURCE.includes(TABLE));
-  for (const adapter of ['formal-gitleaks-v3', 'formal-gitleaks-v4', 'formal-trivy-v2', 'formal-trivy-v3', 'formal-trivy-v4', 'formal-contract-placement-v1', 'formal-contract-placement-v2']) {
+  assert.ok(BRIDGE_V4_SOURCE.includes(TABLE));
+  for (const adapter of ['formal-gitleaks-v4', 'formal-trivy-v4', 'formal-contract-placement-v2']) {
     assert.match(fs.readFileSync(new URL(`../worker/${adapter}/adapter.mjs`, import.meta.url), 'utf8'), /(?:P\+)?'worker\/trusted-workflows\.mjs'/, adapter);
   }
 });
 
-test('gitleaks acceptedWorkflowSha256 (v3, v4): one declared accepted pin, nothing else', () => {
+test('gitleaks acceptedWorkflowSha256 (v4): one declared accepted pin, nothing else', () => {
   const [main, prB] = acceptedSha256s(GITLEAKS), other = h(9);
   const role = pins => ({ sourceFiles: pins.map(sha => ({ path: GITLEAKS, sha256: sha })).concat([{ path: '.gitleaks.toml', sha256: h(1) }]) });
-  for (const module of [gitleaksV3]) {
-    assert.equal(module.acceptedWorkflowSha256(role([main])), main);
-    assert.equal(module.acceptedWorkflowSha256(role([prB])), prB);
-    for (const bad of [role([]), role([other]), role([main, prB]), role([main, main]), { sourceFiles: null }, null,
-      { sourceFiles: [{ path: GITLEAKS.toUpperCase(), sha256: main }] }, { sourceFiles: [{ path: GITLEAKS, sha256: main.toUpperCase() }] }]) {
-      assert.throws(() => module.acceptedWorkflowSha256(bad), { code: 'TRUSTED_REVIEW_SOURCE_PIN_REQUIRED' });
-    }
-  }
   const active = GITLEAKS_SUCCESSOR ? GITLEAKS_SUCCESSOR.files[GITLEAKS].sha256 : null;
   if (active) assert.equal(gitleaksV4.acceptedWorkflowSha256(role([active])), active);
   for (const bad of [role([]), role([main]), role([prB]), role([other]), role(active ? [active, active] : []), { sourceFiles: null }, null])
@@ -206,7 +183,7 @@ test('required trivy plans: legacy and Source v2 enforce their separate frozen w
 });
 
 test('placement role profile (v1, v2): both reviewed contract-placement.yml versions are accepted, anything else refused', () => {
-  for (const [adapter, entry] of [[placementV1, entryV1], [placementV2, entryV2]]) {
+  for (const [adapter, entry] of [[placementV2, entryV2]]) {
     const tools = { node: { path: '/usr/local/bin/node', sha256: h(1) }, python: { path: '/usr/bin/python3', sha256: h(2) }, git: { path: '/usr/bin/git', sha256: h(3) },
       esbuildJs: { path: '/opt/esbuild/lib/main.js', sha256: h(5) }, esbuildBinary: { path: '/opt/esbuild/bin/esbuild', sha256: h(6) } };
     const config = { executionMode: 'node-entry', image: 'sha256:' + h(7), containerNodeExecutable: tools.node.path, containerNodeSha256: tools.node.sha256,

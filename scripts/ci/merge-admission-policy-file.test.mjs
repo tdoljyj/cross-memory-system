@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { loadPolicy, POLICY_PATH, readPolicy, STATE_VARIABLE } from "./merge-admission-policy.mjs";
 import { RECOMMENDED_POLICY_TEXT } from "./merge-admission-policy.fixtures.mjs";
 import { SUITE_COMMANDS } from "./ci-required-selection.mjs";
+import { ADMISSION_MODES } from "./clued-work-admission.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -111,4 +112,93 @@ test("S8 round 2: landing precheck, shadow compare, failover drill and bypass-ev
   assert.deepEqual(tracked.filter((file) => pointer.test(fs.readFileSync(path.join(ROOT, file), "utf8"))), []);
   const seconds = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/ci-shard-seconds.json"), "utf8"));
   assert.deepEqual(Object.keys(seconds).filter((key) => /shadow-compare|landing-precheck|failover-drill|bypass-events/.test(key)), []);
+});
+
+// Task 53326f79 PR-B: the independent node's old path (the scan engine, the old admission, the old control checks) is removed
+// from the repository's shared core. CI is the independent-ci-v1 directory; the closure is its source-closure.json (package identity).
+const CI = "work/actions-hosted-migration/independent-ci-v1/";
+const CLOSURE_JSON = CI + "src/resident-v2/source-closure.json";
+const REMOVED = [
+  "runtime/one-shot.mjs",
+  "src/formal-work-admission-check-v1/publisher.mjs",
+  "src/formal-work-admission-check-v1/startup.mjs",
+  "src/full-admission.mjs",
+  "src/independent-control-checks-v1/closure.mjs",
+  "src/independent-control-checks-v1/consumer.mjs",
+  "src/independent-control-checks-v1/publisher.mjs",
+  "src/independent-control-checks-v1/queue-facts.mjs",
+  "src/independent-control-checks-v1/startup.mjs",
+  "src/independent-control-checks-v2/consumer.mjs",
+  "src/provenance-v1/verify.mjs",
+  "src/staged-check-publisher.mjs",
+  "worker/formal-contract-placement-v1/adapter.mjs",
+  "worker/formal-contract-placement-v1/container-entry.mjs",
+  "worker/formal-fixed-role-policy-v2/integration.mjs",
+  "worker/formal-fixed-role-policy-v2/policy.mjs",
+  "worker/formal-gitleaks-v2/adapter.mjs",
+  "worker/formal-gitleaks-v2/required-history/prepare.mjs",
+  "worker/formal-gitleaks-v2/required-history/selftest-shim.mjs",
+  "worker/formal-gitleaks-v3/adapter.mjs",
+  "worker/formal-gitleaks-v3/required-history/prepare.mjs",
+  "worker/formal-gitleaks-v3/required-history/selftest-shim.mjs",
+  "worker/formal-trivy-v2/adapter.mjs",
+  "worker/formal-trivy-v2/cache.mjs",
+  "worker/formal-trivy-v2/docker.mjs",
+  "worker/formal-trivy-v3/adapter.mjs",
+  "worker/linux-formal-install-v1/README.md",
+  "worker/linux-formal-install-v1/install.mjs",
+  "worker/linux-formal-install-v1/manifest.json",
+  "worker/linux-formal-install-v1/selftest.mjs",
+  "worker/protected-controller-ports-v1/refs.mjs",
+  "worker/protected-job-bridge-v2/boundary.mjs",
+  "worker/protected-job-bridge-v2/formal-spool-acl.ps1",
+  "worker/protected-job-bridge-v2/held-source.mjs",
+  "worker/protected-job-bridge-v2/hold-source.ps1",
+  "worker/protected-job-bridge-v2/linux-worker.mjs",
+  "worker/protected-job-bridge-v2/mailbox.mjs",
+  "worker/protected-job-bridge-v2/protocol.mjs",
+  "worker/protected-job-bridge-v2/relay-public.ps1",
+  "worker/protected-job-bridge-v2/relay-record.mjs",
+  "worker/protected-job-bridge-v2/signed-result.mjs",
+  "worker/protected-job-bridge-v2/windows-issuer.mjs",
+  "worker/protected-job-bridge-v3/boundary.mjs",
+  "worker/protected-job-bridge-v3/formal-spool-acl.ps1",
+  "worker/protected-job-bridge-v3/held-source.mjs",
+  "worker/protected-job-bridge-v3/hold-source.ps1",
+  "worker/protected-job-bridge-v3/issue-job.mjs",
+  "worker/protected-job-bridge-v3/linux-worker.mjs",
+  "worker/protected-job-bridge-v3/mailbox.mjs",
+  "worker/protected-job-bridge-v3/protocol.mjs",
+  "worker/protected-job-bridge-v3/relay-public.ps1",
+  "worker/protected-job-bridge-v3/relay-record.mjs",
+  "worker/protected-job-bridge-v3/signed-result.mjs",
+  "worker/protected-job-bridge-v3/windows-issuer.mjs",
+].map((file) => CI + file);
+// What the frozen Linux upgrader pins and loads (PINNED_FILE_MISSING_IN_NEW_COMMIT / LINUX_GENERATION_NOT_VERIFIED if missing).
+const KEPT = [
+  "worker/qualification-v2.mjs",
+  "worker/protected-job-bridge-v4/linux-worker.mjs",
+  "src/worker-v2.mjs",
+  "src/job-v2.mjs",
+  "src/proof.mjs",
+  "src/queue.mjs",
+].map((file) => CI + file);
+
+test("PR-B: the removed old-path files do not exist", () => {
+  assert.deepEqual(REMOVED.filter((file) => fs.existsSync(path.join(ROOT, file))), []);
+});
+
+test("PR-B: the source closure does not list the removed files", () => {
+  const closure = JSON.parse(fs.readFileSync(path.join(ROOT, CLOSURE_JSON), "utf8"));
+  assert.deepEqual(REMOVED.filter((file) => closure.paths.includes(file)), []);
+});
+
+test("PR-B: the admission modes no longer include node", () => {
+  assert.ok(!ADMISSION_MODES.includes("node"), JSON.stringify(ADMISSION_MODES));
+});
+
+test("PR-B: the files the frozen Linux upgrader pins still exist and are still in the closure", () => {
+  const closure = JSON.parse(fs.readFileSync(path.join(ROOT, CLOSURE_JSON), "utf8"));
+  assert.deepEqual(KEPT.filter((file) => !fs.existsSync(path.join(ROOT, file))), []);
+  assert.deepEqual(KEPT.filter((file) => !closure.paths.includes(file)), []);
 });

@@ -12,7 +12,6 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { batchJobsV2, batchRefV2 } from '../src/job-v2.mjs';
 import { recordBatchClaim, readBatchClaim, validateBatchClaimRecord } from '../src/batch-claim-v2.mjs';
-import { controlJobsFor } from '../src/independent-control-checks-v2/consumer.mjs';
 import { CONTROL_CHECKS_V2 } from '../src/independent-control-checks-v2/publisher.mjs';
 import { mergeQueueEntryV2 } from '../src/independent-control-checks-v2/queue-facts.mjs';
 import { sanitizeSchedulingV2, sanitizeAdmissionDiagnosticV2 } from '../src/admission-facts-v2.mjs';
@@ -39,20 +38,6 @@ test('batch claim: a later batch of the same content and attempt (another create
   assert.equal(record.createdAt, iso(NOW));
   assert.throws(() => validateBatchClaimRecord(record, batchJobsV2(base({ attempt: 2 }))['work-admission']), { code: 'BATCH_CLAIM_RECORD_INVALID' });
   assert.throws(() => validateBatchClaimRecord({ ...record, createdAt: 'yesterday' }, later['work-admission']), { code: 'BATCH_CLAIM_RECORD_INVALID' });
-});
-
-test('control consumer (audit, §9 item 3): unaffected, it re-derives the jobs from the record and ids exclude createdAt', async t => {
-  const dir = await tempDir(t);
-  const jobs = batchJobsV2(base());
-  const c = { claimId: randomUUID(), fence: 2, epoch: 1, expiresAt: iso(NOW + 3600_000) };
-  await recordBatchClaim(dir, jobs['work-admission'], c, iso(NOW));
-  const record = JSON.parse(await fs.readFile(path.join(dir, `${batchRefV2(jobs['work-admission'])}.json`), 'utf8'));
-  const name = CONTROL_CHECKS_V2['control-admission'].name;
-  const found = controlJobsFor([record], { repository: REPO, headSha: HEAD, name }, 'd'.repeat(64));
-  assert.equal(found.length, 1);
-  // the same control job id a later batch (another createdAt) derives
-  assert.equal(found[0].job.id, batchJobsV2(base({ createdAt: iso(NOW + 999_000) }))['control-admission'].id);
-  assert.deepEqual(found[0].claim, { claimId: c.claimId, fence: 2, epoch: 1 });
 });
 
 test('merge-queue entry fact: in the queue (head, waiting), not in it (none, lapsed, out), unknown when malformed', () => {

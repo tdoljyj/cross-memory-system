@@ -6,8 +6,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { canonical, digest } from '../src/proof.mjs';
-import { validateFormalAcceptance } from '../worker/protected-job-bridge-v2/boundary.mjs';
-import { decodeHeldSource } from '../worker/protected-job-bridge-v2/held-source.mjs';
 import { fixtureRecord, NOW } from './resident-v2-fixtures.mjs';
 import { deriveBatch, deriveTrainRun, residentBatchKey } from '../src/resident-v2/derive-batch.mjs';
 import { trainRunKey } from '../src/resident-v2/train-run.mjs';
@@ -27,32 +25,6 @@ function held(docs, controllerSid = SID) {
     sourceHashes: { 'config/merge-admission-policy.json': hash(policy) }, policyBase64: policy.toString('base64') }));
 }
 
-test('real legacy held decoder then acceptance validator rejects a current /2 record before the secret/port continuation', () => {
-  const r = fixtureRecord();
-  // Same legacy controller wrapper deliberately passes its old held gate: the /1 acceptance gate must still reject /2.
-  const decoded = decodeHeldSource(held(r.docs), NOW);
-  const config = JSON.parse(decoded.documents['installation.json']), accepted = JSON.parse(decoded.documents['acceptance.json']);
-  let secretReads = 0, ports = 0;
-  const continuation = () => { validateFormalAcceptance(config, accepted, identity, NOW); secretReads++; ports++; };
-  assert.throws(continuation, { code: 'EXISTING_FORMAL_CONTROLLER_CONFIG_REQUIRED' });
-  assert.equal(secretReads, 0); assert.equal(ports, 0);
-  assert.throws(() => decodeHeldSource(held(r.docs, r.inputs.node.controllerSid), NOW), { code: 'HELD_SOURCE_RECORD_REFUSED' });
-});
-
-test('the existing genuine legacy /1 shape still passes the old pure acceptance gate only on its accepted identity', () => {
-  const config = { contract: 'clued.independent-ci.one-shot/1', enabled: true, repository: 'tdoljyj/cross-memory-system', appId: 5368905, installationId: 172706661,
-    repositoryId: 1334673495, acceptanceSha256: null, sourceManifestSha256: 'a'.repeat(64), ciTokenPinSha256: 'b'.repeat(64), evaluatorSha256: 'c'.repeat(64), policySha256: 'd'.repeat(64),
-    ciPrincipalBindingId: uuid, ciPrincipalQualificationRef: uuid, appPublicKeySha256Base64: 'A'.repeat(43)+'=', scope: `project:${uuid}` };
-  const accepted = { contract: 'clued.independent-ci.accepted-installation/1', domain: 'production', accepted: true, repository: config.repository,
-    configSha256: digest(config), platform: 'win32', arch: 'x64', controllerAccount: 'clued-control', hostname: 'TURING', workerCannotReadController: true,
-    acceptedAt: new Date(NOW-1000).toISOString(), expiresAt: new Date(NOW+3600000).toISOString(), ciPrincipalBindingId: uuid, ciPrincipalQualificationRef: uuid,
-    ciTokenPinSha256: config.ciTokenPinSha256, appPublicKeySha256Base64: config.appPublicKeySha256Base64,
-    ...Object.fromEntries(['sourceAcceptanceRef','hostQualificationRef','ownerAuthorizationRef','publisherQualificationRef','ownerPackageAcceptanceRef','installationReceiptRef'].map(k=>[k,uuid])) };
-  config.acceptanceSha256 = digest(accepted);
-  assert.equal(validateFormalAcceptance(config, accepted, identity, NOW), accepted);
-  assert.throws(() => validateFormalAcceptance(config, accepted, {...identity, hostname:'COMPANY-01'}, NOW), { code: 'FORMAL_CONTROLLER_ACCEPTANCE_MISSING' });
-});
-
 test('all actual current formal/train producers bind the same complete-node hash without selecting a legacy entry', () => {
   const r=fixtureRecord(), s=subject(), key=residentBatchKey(s), batchId=key.slice(0,16)+'-123456789abc';
   const d=deriveBatch({recordDocs:r.docs,subject:s,batchKey:key,batchId,now:NOW});
@@ -61,9 +33,6 @@ test('all actual current formal/train producers bind the same complete-node hash
   const plans=Object.entries({...d.files,...tr.files}).filter(([n])=>n.endsWith('/formal-service-entry.json')).map(([,v])=>JSON.parse(v));
   assert.equal(plans.length,9);
   for(const p of plans){assert.equal(p.contract,'clued.independent-ci.fixed-formal-windows-entry/3');assert.equal(p.nodeProfileSha256,digest(r.inputs.node));assert.equal(p.acceptanceSha256,r.recordManifest.acceptanceSha256);}
-  const current=fs.readFileSync(new URL('../src/independent-control-checks-v2/consumer.mjs',import.meta.url),'utf8');
-  assert.match(current,/CONSUMER_PROVIDER_V2 = 'independent-control-checks-v2'/);
-  assert.doesNotMatch(current,/from ['"][^'"]*independent-control-checks-v1/);
   const publisher=fs.readFileSync(new URL('../src/independent-control-checks-v2/publisher.mjs',import.meta.url),'utf8');
   assert.doesNotMatch(publisher,/(?:import\(|from\s*)['"][^'"]*independent-control-checks-v1/);
   assert.equal(canonical(r.inputs.node),JSON.stringify(JSON.parse(canonical(r.inputs.node))));
