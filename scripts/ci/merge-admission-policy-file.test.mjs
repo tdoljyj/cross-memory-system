@@ -66,13 +66,14 @@ test("癸′: the boarding list, the workflows and the train's triggers name no 
   }
   assert.deepEqual([...new Set(policy.boarding.map((entry) => entry.workflow))], [".github/workflows/clued-boarding.yml"]);
   assert.deepEqual(policy.boarding.map((entry) => entry.check), ["gitleaks", "trivy", "contract-placement", "affected-tests"]);
-  // 脚手架工作流不在仓库里；作业名以 hosted- 开头的只剩两个，都不是脚手架、不进任何清单：合入后迁移的计划作业
-  // （clued-migrate-on-main.yml，发布路径）与定向测试作业（clued-targeted-tests.yml，只派发）。
+  // 脚手架工作流不在仓库里；作业名以 hosted- 开头的只剩三个，都不是脚手架、不进任何清单：合入后迁移的计划作业与
+  // 自动发布的判停作业（clued-migrate-on-main.yml，发布路径；任务 57445713）与定向测试作业（clued-targeted-tests.yml，只派发）。
   assert.ok(!fs.existsSync(path.join(workflows, "hosted-required.yml")), "hosted-required.yml is deleted");
   const files = fs.readdirSync(workflows).filter((file) => /\.ya?ml$/.test(file));
   const scaffoldJobs = files.flatMap((file) => [...fs.readFileSync(path.join(workflows, file), "utf8").matchAll(/^ {4}name: (hosted-.+)$/gm)]
     .map((m) => `${file}#${m[1]}`));
-  assert.deepEqual(scaffoldJobs, ["clued-migrate-on-main.yml#hosted-migrate-plan", "clued-targeted-tests.yml#hosted-targeted-tests"]);
+  assert.deepEqual(scaffoldJobs, ["clued-migrate-on-main.yml#hosted-migrate-plan", "clued-migrate-on-main.yml#hosted-release-halt",
+    "clued-targeted-tests.yml#hosted-targeted-tests"]);
   // 列车一拍的触发清单：每个名字都是现有工作流的名字，其中没有 hosted-required。
   const train = fs.readFileSync(path.join(workflows, "clued-train-hosted.yml"), "utf8");
   const listed = /^ {2}workflow_run:\n {4}workflows: \[([^\]]+)\]$/m.exec(train)[1].split(",").map((name) => name.trim());

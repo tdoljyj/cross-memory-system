@@ -72,15 +72,17 @@ test('publisher compiler: dispatch-only, exact one-shot route, Owner/main gate a
 });
 
 // Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.4): the fleet release may also be called by
-// clued-migrate-on-main.yml; a push call is admitted for migrate only, a dispatch still needs the Owner.
-const MIGRATE_ON_MAIN_CONDITION="github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || (github.event_name == 'push' && inputs.mode == 'migrate'))";
+// clued-migrate-on-main.yml; a push call is admitted for migrate, and (task 57445713, PLAN-57445713-3c-open §B3) for deploy
+// or release on the caller's first attempt only; a dispatch still needs the Owner.
+const MIGRATE_ON_MAIN_CONDITION="github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || (github.event_name == 'push' && (inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1'))))";
 const FLEET_RELEASE_CONDITION='!cancelled() && '+MIGRATE_ON_MAIN_CONDITION;
-test('publisher compiler: the fleet release is dispatched by the Owner or called for migrate on main, nothing else',()=>{
+test('publisher compiler: the fleet release is dispatched by the Owner or called on main for migrate, deploy or release, nothing else',()=>{
   const p=source('fleet_replay_successor'),original=p.workflow_definition;
   assert.deepEqual(Object.keys(original.on).sort(),['workflow_call','workflow_dispatch']);
   assert.deepEqual(original.on.workflow_call,{inputs:{mode:{type:'string',required:true},migrations:{type:'string',default:''},
     fleet_release_run:{type:'string',default:''}},secrets:{CLUED_PRODUCTION_BACKUP_KEY:{required:true},
-    CLUED_ATTESTATION_DATABASE_URL_V2:{required:true},CLUED_MIGRATION_DATABASE_URL:{required:true}}});
+    CLUED_ATTESTATION_DATABASE_URL_V2:{required:true},CLUED_MIGRATION_DATABASE_URL:{required:true},
+    CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2:{required:false}}});
   // Task 976a131c PR-2: the release job also runs after a skipped or failed replay job, never after a cancellation.
   assert.equal(String(original.jobs.release.if).replace(/\s+/g,' ').trim(),FLEET_RELEASE_CONDITION);
   const compile=v=>compilePublisherSource(file,p.source_yaml,{parseYaml:()=>v,source_kind:'fleet_replay_successor',
@@ -89,14 +91,24 @@ test('publisher compiler: the fleet release is dispatched by the Owner or called
   const without=(x,text)=>x.replace(text,'');
   for(const mutate of [v=>v.on.push={branches:['main']},v=>v.on.schedule=[{cron:'0 * * * *'}],v=>v.on.pull_request={},
     v=>delete v.on.workflow_dispatch,v=>v.on.workflow_call.inputs.expected_release_sha={type:'string',default:''},
-    v=>v.on.workflow_call.inputs.mode.default='migrate',v=>v.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2={required:true},
+    v=>v.on.workflow_call.inputs.mode.default='migrate',
+    // The deploy token is optional, so the migrate call need not pass it: required, or not declared, is refused.
+    v=>v.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2={required:true},
+    v=>delete v.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2,
     v=>delete v.on.workflow_call.secrets.CLUED_MIGRATION_DATABASE_URL,
-    v=>v.jobs.release.if=without(FLEET_RELEASE_CONDITION," && inputs.mode == 'migrate'"),
+    v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("(github.event_name == 'push' && (inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1')))","(github.event_name == 'push')"),
     v=>v.jobs.release.if=without(FLEET_RELEASE_CONDITION,"github.ref == 'refs/heads/main' && "),
     v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("github.event_name == 'push'","github.event_name == 'schedule'"),
     v=>v.jobs.release.if=without(FLEET_RELEASE_CONDITION,"github.event_name == 'workflow_dispatch' && "),
-    v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("inputs.mode == 'migrate'","inputs.mode != ''")]) {
+    v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("inputs.mode == 'migrate'","inputs.mode != ''"),
+    // Task 57445713: deploy and release only on the first attempt, only by push, and a dispatch only by the Owner.
+    v=>v.jobs.release.if=without(FLEET_RELEASE_CONDITION," && github.run_attempt == '1'"),
+    v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("(inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1'))","inputs.mode != ''"),
+    v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("(inputs.mode == 'deploy' || inputs.mode == 'release')","inputs.mode != ''"),
+    v=>v.jobs.release.if=without(FLEET_RELEASE_CONDITION," && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner"),
+    v=>v.jobs.release.if=without(FLEET_RELEASE_CONDITION," && github.triggering_actor == github.repository_owner")]) {
     const v=structuredClone(original);mutate(v);
+    assert.notDeepEqual(v,original,'each mutation changes the source');
     assert.throws(()=>compile(v),/unregistered publisher Source/);
   }
 });

@@ -6,6 +6,14 @@ name: Clued migrate on main
 # mode, which backs up first and consumes the release door's grant as a dispatch does. A file whose SQL failed halts
 # the list until its text changes (clued-migrate-halt). A push to main is the only trigger (addendum §1.1): admission
 # exempts exactly that from its gate, and the next landing makes up for a run that was lost.
+#
+# Task 57445713 (FABLE-auto-release-20261122 §2–§4; PLAN-57445713-3c-open-20261211 §B3): the same run then releases the
+# Workers, after the migrations. plan also reads, with no credential, the commit each public edge serves and compares it
+# with this push by git alone (scripts/release-plan.mjs): deploy, release, or nothing (also when this push is no longer
+# main's tip: the later run releases). release calls the release workflow with that verdict once migrate succeeded or
+# was skipped, never after a failed or cancelled migration. halt then disables this workflow, stopping automatic
+# migrations and releases together, only when a rollback did not restore or two automatic releases in a row ended in
+# rollback (scripts/release-halt.mjs); the Owner re-enabling it on GitHub resets it.
 on:
   push:
     branches: [main]
@@ -29,6 +37,7 @@ jobs:
       actions: read
     outputs:
       migrations: ${{ steps.plan.outputs.migrations }}
+      release_mode: ${{ steps.release_plan.outputs.mode }}
     defaults:
       run:
         working-directory: apps/clued-cloud
@@ -36,6 +45,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         timeout-minutes: 3
         with:
+          # The whole history and every branch: the release plan diffs from the served commit, and origin/main is the tip.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         timeout-minutes: 5
@@ -76,6 +87,11 @@ jobs:
           [[ "$list" =~ ^[0-9a-z_.,]*$ ]]
           echo "Pending migrations: ${list:-none}"
           echo "migrations=$list" >> "$GITHUB_OUTPUT"
+      # No credential: the public edge and git alone. A push that is no longer main's tip yields (mode empty).
+      - name: Plan the Worker release
+        id: release_plan
+        timeout-minutes: 3
+        run: node scripts/release-plan.mjs
 
   migrate:
     needs: plan
@@ -92,3 +108,63 @@ jobs:
       CLUED_PRODUCTION_BACKUP_KEY: ${{ secrets.CLUED_PRODUCTION_BACKUP_KEY }}
       CLUED_ATTESTATION_DATABASE_URL_V2: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
       CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
+
+  release:
+    # Task 57445713: the Worker release, after the migrations of the same push. The called release job admits a push call
+    # for deploy or release on this run's first attempt only, and queues in its own group behind any dispatched release.
+    needs: [plan, migrate]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.plan.result == 'success' && needs.plan.outputs.release_mode != '' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped') }}
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    uses: ./.github/workflows/clued-cloud-production-release.yml
+    with:
+      mode: ${{ needs.plan.outputs.release_mode }}
+    secrets:
+      CLUED_PRODUCTION_BACKUP_KEY: ${{ secrets.CLUED_PRODUCTION_BACKUP_KEY }}
+      CLUED_ATTESTATION_DATABASE_URL_V2: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+      CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
+      CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+
+  halt:
+    # Task 57445713 (FABLE-auto-release-20261122 §4): after a release attempt of this run's first attempt, decide from the
+    # Actions API alone whether to halt. The only job that writes: Actions, to disable this workflow, and issues, for the
+    # fixed status issue. No environment, no secret.
+    name: hosted-release-halt
+    needs: [release]
+    if: ${{ always() && github.run_attempt == '1' && needs.release.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+      issues: write
+    defaults:
+      run:
+        working-directory: apps/clued-cloud
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        timeout-minutes: 5
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        timeout-minutes: 2
+        uses: ./.github/actions/ci-temporary-storage
+      - name: Decide whether to halt the automatic release
+        id: decide
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-halt.mjs decide
+      - name: Disable this workflow and tell the Owner
+        if: ${{ steps.decide.outputs.halt == 'true' }}
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HALT_REASON: ${{ steps.decide.outputs.reason }}
+        run: node scripts/release-halt.mjs halt
