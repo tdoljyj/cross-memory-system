@@ -52,8 +52,11 @@ const qualifySince = "([DateTimeOffset]'2026-11-24T09:39:00Z')";
 const stubs = `
 $script:log = New-Object Collections.ArrayList
 $script:ran = $false
-$CompanionQualifySeconds = 1
-function Start-Sleep { [Threading.Thread]::Sleep(60) }
+$CompanionQualifySeconds = 20
+# A clock that only the sleep moves: how many looks the qualification takes follows from the seconds given, not from the host's speed.
+$script:clockMs = 0
+function Get-CompanionMonotonicMs { $script:clockMs }
+function Start-Sleep { param([int]$Seconds = 0, [int]$Milliseconds = 0) $script:clockMs += $Seconds * 1000 + $Milliseconds }
 function Stop-Process { [void]$script:log.Add('stop-process') }
 function Get-CompanionProcessTree { [ordered]@{ supervisors = $(if ($script:ran) { @($script:supervisors) } else { @() }); children = @() } }
 function Get-CompanionTaskRunFacts { [void]$script:log.Add('run-facts'); [ordered]@{ state = 2; enabled = $true; lastRunTime = $null; nextRunTime = '2026-11-24T09:45:00.0000000+00:00'; lastTaskResult = 0; numberOfMissedRuns = 0
@@ -98,7 +101,7 @@ test('Q1 Q2 Q3: none counted: the account switch says 0 at every look, the queue
   const e = got.printed.qualification;
   assert.ok(e, 'the result carries the qualification\'s evidence');
   assert.equal(e.why, 'supervisor-process');
-  assert.ok(e.looks >= 2, `looks: ${e.looks}`);
+  assert.equal(e.looks, 2);
   assert.deepEqual(e.supervisorCounts.split(',').map(Number), Array(e.looks).fill(0));
   assert.deepEqual(e.supervisors, []);
   assert.deepEqual(e.children, []);
@@ -134,13 +137,11 @@ test('Q1: a look that stops before counting is -1, and the counts follow the loo
 $script:n = 0
 function Get-CompanionProcessTree { $script:n++; if ($script:n -eq 2) { Remove-Item -LiteralPath ${q(path.join(dir, 'config', 'companion-launch.json'))} }
   [ordered]@{ supervisors = $(if ($script:n -le 1) { @() } else { @(${sup(5001)}, ${sup(5002)}) }); children = @() } }
-$r = Wait-CompanionQualified ${q(dir)} '${SID}' ${qualifySince} 1
+$r = Wait-CompanionQualified ${q(dir)} '${SID}' ${qualifySince} 30
 $e = Get-CompanionQualifyEvidence
 [ordered]@{ why = $r; counts = $e.supervisorCounts; supervisors = $e.supervisors; children = $e.children } | ConvertTo-Json -Compress`);
   assert.equal(got.why, 'launch-file');
-  const counts = got.counts.split(',').map(Number);
-  assert.deepEqual(counts.slice(0, 2), [0, 2]);
-  assert.ok(counts.slice(2).every(c => c === -1), got.counts);
+  assert.deepEqual(got.counts.split(',').map(Number), [0, 2, -1]);
   // the last look stopped at the launch file before it counted: it names no supervisors and no children (null, not an empty list)
   assert.deepEqual([got.supervisors, got.children], [null, null]);
 });
@@ -218,7 +219,7 @@ $e = Get-CompanionQualifyEvidence
 [ordered]@{ why = $r; counts = $e.supervisorCounts; supervisors = $e.supervisors } | ConvertTo-Json -Compress`);
   // one supervisor: the look goes on to the companion child (none here), as without the evidence
   assert.equal(got.why, 'companion-process');
-  assert.ok(got.counts.split(',').every(c => c === '-1'), got.counts);
+  assert.equal(got.counts, '-1');
   assert.equal(got.supervisors, null);
 });
 
@@ -262,7 +263,7 @@ ${accountSwitch(dir)}
   assert.equal(got.manualRecovery, true);
   assert.ok(got.fallbackError.type);
   const evidence = got.qualification;
-  assert.ok(evidence.processLooks.length >= 2);
+  assert.equal(evidence.processLooks.length, 2);
   assert.equal(evidence.processLooks.length, evidence.looks);
   for (const look of evidence.processLooks) {
     assert.equal(look.why, 'companion-process');
