@@ -34,7 +34,7 @@ import { outcomeFailureCode } from '../src/resident-v2/stage-fact.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import { createFullAdmissionPortV2 } from '../src/full-admission-v2.mjs';
-import { mergeSlotState } from '../../../../scripts/ci/clued-work-admission.mjs';
+import { mergeSlotState } from '../../../../scripts/ci/whimwren-work-admission.mjs';
 // PR-A（task 53326f79）删掉了常驻执行器一侧：poller.mjs、engine-windows.mjs、train.mjs、admission-rerun.mjs 都不在了。
 // 本文件里曾直接驱动它们的用例已逐条删除（见各处注释），其余用例只走仍在线上 Source v2 的 stage 8 / stage 10 真实现。
 import { parseStatus, StatusBoard } from '../../../independent-ci-resident-v1/src/status.mjs';

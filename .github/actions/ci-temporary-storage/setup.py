@@ -38,8 +38,8 @@ def configure_temporary_storage(env=None):
     finally:
         probe.unlink(missing_ok=True)
     values = dict.fromkeys(("TMPDIR", "TMP", "TEMP"), str(root))
-    values["PYTHONPYCACHEPREFIX"] = str(root / "clued-pycache")
-    values["WRANGLER_LOG_PATH"] = str(root / "clued-wrangler-logs")
+    values["PYTHONPYCACHEPREFIX"] = str(root / "whimwren-pycache")
+    values["WRANGLER_LOG_PATH"] = str(root / "whimwren-wrangler-logs")
     if flag == "true":
         values["PROMPTFOO_CONFIG_DIR"] = str(root / "clued-promptfoo")
     with open(env_file, "a", encoding="utf-8", newline="") as output:

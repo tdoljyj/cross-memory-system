@@ -1580,7 +1580,7 @@ def source_write_set(claim: dict, root: Path | None) -> list[str]:
     if root is None:
         return paths
     try:
-        policy = json.loads((root / "config/clued-mechanical-files.json").read_text(encoding="utf-8"))
+        policy = json.loads((root / "config/whimwren-mechanical-files.json").read_text(encoding="utf-8"))
         if (set(policy) - {"marker_paths"} != {"schema", "repository", "context_keys", "mechanical_paths"}
                 or policy["schema"] != 1
                 or not isinstance(policy["repository"], str)

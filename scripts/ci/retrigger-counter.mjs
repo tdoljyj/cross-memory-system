@@ -15,12 +15,10 @@ const STAGING_SET = new Set(STAGINGS);
 // Whimwren rename B7 step 3: the ruleset pins the train under the new name only; the old name kooyumi-train-landed is refused.
 const LANDED_CHECKS = ['whimwren-train-landed'];
 const STAGING_GUARDS = ['creation', 'update', 'deletion'];
-// 列车 App 私钥在这两个环境里，持有身份的作业都会留下部署记录。
-// Whimwren rename B4-2：双读新旧环境。旧环境 clued-admission 里的部署记录是历史持有时间段（B4-2 之前），
-// B4-2 起持有身份的作业（whimwren-train-hosted / clued-work-admission / whimwren-ci-usage-report）改在新环境
-// whimwren-admission 留下记录，所以两边的持有时段都要读、合并后再判落地推送是否被覆盖；私钥环境的部署
-// 分支策略也两边各核一遍。B8 删旧环境时去掉旧名，只留 whimwren-admission。
-const ENVIRONMENTS = ['clued-admission', 'whimwren-admission'];
+// 列车 App 私钥在这个环境里，持有身份的作业都会留下部署记录。
+// Whimwren 改名 B4（PR-2）：只读新环境 whimwren-admission。B4-2 起持有身份的作业（whimwren-train-hosted /
+// whimwren-work-admission / whimwren-ci-usage-report）都在这里留下记录；B4-2 之前的旧环境不再读。
+const ENVIRONMENTS = ['whimwren-admission'];
 const DEPLOYMENT_END = new Set(['success', 'failure', 'error', 'inactive']);
 const DEPLOYMENTS_QUERY = 'query($owner:String!,$name:String!,$env:String!,$after:String){repository(owner:$owner,name:$name){' +
   'deployments(environments:[$env],orderBy:{field:CREATED_AT,direction:DESC},first:100,after:$after){pageInfo{hasNextPage endCursor}' +
@@ -416,7 +414,7 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
     fail(listDrift(route));
   }
 
-  // 私钥环境只许 main 部署，否则别的分支上的工作流也能持有列车身份。新旧两个环境各核一遍。
+  // 私钥环境只许 main 部署，否则别的分支上的工作流也能持有列车身份。
   async function environmentProblems() {
     const problems = [];
     for (const environment of ENVIRONMENTS) {
@@ -877,7 +875,7 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
     }
     // 部署连状态按页从 GraphQL 读（独立额度桶，游标分页不受头部追加影响）；环境里也有非 main 的部署，在这里筛掉。
     // 重复 databaseId 内容不一致判读取期间变化；某条状态超过本页条数时对该条回退 REST，读到的少于 totalCount 报错。
-    // 每个私钥环境各读一遍（新旧的持有时段合并），游标与已读条目按环境各自独立，label 带环境避免串缓存。
+    // 按私钥环境读，游标与已读条目按环境各自独立，label 带环境避免串缓存。
     async function deployments(environment, from) {
       const [owner, name] = repo.split('/');
       const seen = new Map(), cursors = new Set(), rows = [];
@@ -943,7 +941,6 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
       }
     }
     // 持有身份的作业时段：部署状态 in_progress 到首个终态。log_url 认不出作业时 manual 为 null，覆盖的推送不算证实。
-    // 新旧私钥环境的持有时间段合并成一份（历史时段在旧环境，B4-2 起在新环境），调用方按图论覆不覆盖判断不变。
     async function holdingJobs(from, to) {
       const runsPrefix = web + '/actions/runs/';
       const jobLink = url => url.startsWith(runsPrefix) ? /^([1-9]\d*)\/job\/([1-9]\d*)$/.exec(url.slice(runsPrefix.length)) : null;
@@ -1024,7 +1021,7 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
       }
     }
 
-    // 执行者运行：列车 App 私钥在环境 clued-admission / whimwren-admission，可被手动派发或重跑的工作流持有，身份本身不算证明。
+    // 执行者运行：列车 App 私钥在环境 whimwren-admission，可被手动派发或重跑的工作流持有，身份本身不算证明。
     // 每次列车推送须落在自动发起的持有身份作业时段内；人工发起的持有身份运行与在途时段相交即记人工干预。
     if (trainApp) {
       const lastLand = Math.max(...[...samples.values()].map(s => s.land.at));

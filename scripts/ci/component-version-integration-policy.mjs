@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// config/clued-mechanical-files.json is the only list of generated files.
+// config/whimwren-mechanical-files.json is the only list of generated files.
 //   mechanical_paths: wholly generated outputs (claim conflicts ignore them).
 //   marker_paths:     hand-written files whose generated lines only may change:
 //                     declared component version markers and 40/64-hex digests.
@@ -7,13 +7,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 // B5-T1 过渡：与 cloud-app.mjs 的 canonicalCloudPath 同义（新前缀改写成旧前缀），在此内联而不 import，
-// 免得 Source v2 钉住的源码闭包（clued-work-admission.mjs 引入本文件）多一个文件。
+// 免得 Source v2 钉住的源码闭包（whimwren-work-admission.mjs 引入本文件）多一个文件。
 const canonicalCloudPath = (file) => {
   const text = String(file).replaceAll('\\', '/');
   return text === 'apps/whimwren-cloud' || text.startsWith('apps/whimwren-cloud/') ? 'apps/clued-cloud' + text.slice('apps/whimwren-cloud'.length) : text;
 };
 
-export const POLICY = 'config/clued-mechanical-files.json';
+export const POLICY = 'config/whimwren-mechanical-files.json';
 const fail = message => { throw new Error(message); };
 const LITERAL = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
 const badParts = p => p.split('/').some(part => part === '.' || part === '..' || part === '.git');
@@ -48,7 +48,7 @@ const matchesMechanical = (policy, p) => policy.mechanical_paths.some(pattern =>
 export const isMechanicalPath = (policy, p) => matchesMechanical(policy, p) || matchesMechanical(policy, canonicalCloudPath(p));
 export const isMarkerPath = (policy, p) => (policy.marker_paths ?? []).includes(p) || (policy.marker_paths ?? []).includes(canonicalCloudPath(p));
 
-// The version-marker lines components declare for one file (config/clued-components.json).
+// The version-marker lines components declare for one file (config/whimwren-components.json).
 export function markerPatterns(manifestText, file) {
   const manifest = JSON.parse(manifestText), result = [];
   for (const c of manifest?.components ?? []) {
@@ -70,7 +70,7 @@ const MODULE_VERSION = /^export const COMPONENT_VERSION[ \t]*=[ \t]*(['"])[0-9]+
 export function markerOnlyDiff(before, after, patterns, file = '') {
   if (typeof before !== 'string' || typeof after !== 'string' || before.length > 2 ** 21 || after.length > 2 ** 21) return false;
   // The manifest's component entries are hand-written; only version/content_sha256 are generated.
-  if (file === 'config/clued-components.json') return mechanicalFieldDiff(file, before, after);
+  if (file === 'config/whimwren-components.json') return mechanicalFieldDiff(file, before, after);
   const mask = text => text.replace(/\r\n/g, '\n').split('\n').map(line => {
     for (const p of patterns) if (p.re.test(line)) return p.line;
     if (file.endsWith('.mjs') && MODULE_VERSION.test(line)) return '<component-version>';
@@ -87,7 +87,7 @@ const sameJson = (a, b) => {
 
 export function mechanicalFieldDiff(file, before, after) {
   if (typeof before !== 'string' || typeof after !== 'string' || before.length > 2 ** 21 || after.length > 2 ** 21) return false;
-  if (file === 'config/clued-components.json') {
+  if (file === 'config/whimwren-components.json') {
     try {
       const normalize = text => {
         const p = JSON.parse(text);
@@ -119,7 +119,7 @@ export async function computeMechanicalPathsProven({ policy, changedPaths, baseS
   const declared = p => isMechanicalPath(policy, p) || isMarkerPath(policy, p);
   const paths = [...new Set(changedPaths)].filter(p => literal(p) && declared(p));
   let manifest = null;
-  const manifestAtBase = () => (manifest ??= readFileAt('config/clued-components.json', baseSha));
+  const manifestAtBase = () => (manifest ??= readFileAt('config/whimwren-components.json', baseSha));
   return (await Promise.all(paths.map(async file => {
     try {
       if (typeof readFileEntryAt !== 'function') return null;
@@ -132,7 +132,7 @@ export async function computeMechanicalPathsProven({ policy, changedPaths, baseS
         return markerOnlyDiff(before, after, text ? markerPatterns(text, file) : [], file) ? file : null;
       } catch { return null; }
     }
-    if (file === 'config/clued-components.json' || file.endsWith('.mjs')) {
+    if (file === 'config/whimwren-components.json' || file.endsWith('.mjs')) {
       try {
         const [before, after] = await Promise.all([readFileAt(file, baseSha), readFileAt(file, headSha)]);
         return mechanicalFieldDiff(file, before, after) ? file : null;

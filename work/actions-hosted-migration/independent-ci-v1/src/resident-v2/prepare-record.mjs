@@ -185,7 +185,7 @@ export function assembleRecord(inputs, sourceFiles) {
     installationId: inputs.installationId, appKeyId: inputs.appKeyId, appPublicKeySha256Base64: inputs.appPublicKeySha256Base64, scope: inputs.scope,
     ciPrincipalBindingId: inputs.ciPrincipalBindingId, ciPrincipalQualificationRef: inputs.references.ciPrincipalQualificationRef, ciPrincipalRoleRef: inputs.ciPrincipalRoleRef,
     ciTokenPinSha256: inputs.ciTokenPinSha256, supabaseUrl: inputs.supabaseUrl, publishableKey: inputs.publishableKey,
-    evaluatorSha256: pin('scripts/ci/clued-work-admission.mjs'), policySha256: pin('config/merge-admission-policy.json'),
+    evaluatorSha256: pin('scripts/ci/whimwren-work-admission.mjs'), policySha256: pin('config/merge-admission-policy.json'),
     controllerNodeSha256: inputs.controllerNodeSha256, acceptanceSha256: null, sourceManifestSha256: hash(manifestText), checks: CHECKS_V2,
     ...Object.fromEntries(['mergeTrainProtocolVersion', 'mergeTrainNode'].filter(k => Object.hasOwn(inputs, k)).map(k => [k, inputs[k]])) };
   const signersText = canonical(inputs.signers);

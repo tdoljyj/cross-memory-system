@@ -1,7 +1,7 @@
 // Exact historical test fixture only. No live Source qualification or authority.
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
-import {parseWorkflowProfiles} from '../../clued-workflow-profile.mjs';
+import {parseWorkflowProfiles} from '../../whimwren-workflow-profile.mjs';
 const commit='69e30b6bf1633e4637865b8c7f1ae0ff6cd746b8';
 const pins={
   "profiles.disk3.json": {

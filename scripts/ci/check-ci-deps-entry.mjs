@@ -46,7 +46,7 @@ const EXEC_CALL = /\b(?:exec\w*|spawn\w*|run|system|Popen|call|check_call|check_
 const COMMENT = /^\s*(#|\/\/|\*|\/\*|rem\s|::)/i;
 const YAML_NAME = /^\s*-?\s*name:/;
 // Pinned copies of historical workflow definitions: data, never run.
-const SNAPSHOT_LINES = [['scripts/ci/clued-workflow-profile.mjs', 'const SOURCE3_WORKFLOW_DEFINITIONS = ']];
+const SNAPSHOT_LINES = [['scripts/ci/whimwren-workflow-profile.mjs', 'const SOURCE3_WORKFLOW_DEFINITIONS = ']];
 
 export function offendingLines(file, text) {
   if (file === ENTRY || NOT_SCANNED.test(file)) return [];

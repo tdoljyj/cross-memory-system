@@ -16,7 +16,7 @@ Sources (left) and their copies under integrations/claude-code/whimwren/ (right)
 
 Only files git tracks are copied, so an untracked draft or a .DS_Store in the
 source never reaches the plugin; on the plugin side __pycache__ and .DS_Store
-are ignored, as scripts/clued_components.py does. The plugin's own files
+are ignored, as scripts/whimwren_components.py does. The plugin's own files
 (.claude-plugin/plugin.json, hooks/hooks.json, README.md) are written by hand
 and not touched here. plugin.json carries no version on purpose: Claude Code
 then versions an installed plugin by commit, so every change reaches existing

@@ -58,7 +58,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { appJwt } from "./clued-work-admission.mjs";
+import { appJwt } from "./whimwren-work-admission.mjs";
 import { collectAttribution, attributionMetrics } from "./ci-usage-attribution.mjs";
 
 export const REQUEST_CAP = 200;

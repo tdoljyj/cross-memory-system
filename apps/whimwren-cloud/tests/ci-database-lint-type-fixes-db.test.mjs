@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {schedulingFixture,uuid,digest,sha} from './ci-scheduling-stage1-fixture.mjs';
 import {makeJobV2} from '../../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
-import {makeIndependentPublicationIdentity} from '../../../scripts/ci/clued-independent-publication-identity.mjs';
+import {makeIndependentPublicationIdentity} from '../../../scripts/ci/whimwren-independent-publication-identity.mjs';
 
 const MIGRATION=new URL('../supabase/migrations/20261111064000_ci_database_lint_type_fixes_v1.sql',import.meta.url);
 const PRINCIPAL='whimwren_private.ci_scan_start_verify_principal_v1(uuid,jsonb)';

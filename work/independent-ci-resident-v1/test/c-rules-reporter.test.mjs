@@ -1,5 +1,5 @@
 // Fable 11-21 T5 (push landing follow-up): the rules after C add whimwren-train-landed pinned to App 5368905, which nothing ever publishes.
-// The merge-slot reporter (scripts/ci/clued-merge-slot-ci.mjs) reads main's required checks live (requiredChecksOf) and counts every one
+// The merge-slot reporter (scripts/ci/whimwren-merge-slot-ci.mjs) reads main's required checks live (requiredChecksOf) and counts every one
 // but whimwren-merge-slot (ciRequiredChecks). Under C it lists whimwren-train-landed as missing.
 // Rule (Fable 11-21 open points §2): under C a head whose CI is all green MUST be idle, never green. green means "every required check
 // passed, the slot is kept 30 minutes for someone to merge on the PR page"; after C nobody merges there, and a green would move the slot
@@ -8,7 +8,7 @@
 // skip whimwren-train-landed turns this test red. Kept out of scripts/ci (a protected path).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ciStateOf, requiredChecksOf } from '../../../scripts/ci/clued-merge-slot-ci.mjs';
+import { ciStateOf, requiredChecksOf } from '../../../scripts/ci/whimwren-merge-slot-ci.mjs';
 
 const REPO = 'o/r', HEAD = 'a'.repeat(40), APP = 5368905;
 const NAMES = ['gitleaks', 'trivy', 'whimwren-work-admission', 'whimwren-admission-verified', 'whimwren-merge-slot', 'contract-placement'];

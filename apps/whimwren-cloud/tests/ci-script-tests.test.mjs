@@ -11,7 +11,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { resolveSupabasePublicConfig } from '../app/supabase-public-config.ts';
-import { PUBLIC_CONFIG_SOURCE, resolvePublicSupabaseConfig } from '../../../scripts/ci/clued-work-admission.mjs';
+import { PUBLIC_CONFIG_SOURCE, resolvePublicSupabaseConfig } from '../../../scripts/ci/whimwren-work-admission.mjs';
 import { cloudPathIn } from '../../../scripts/ci/cloud-app.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -30,6 +30,6 @@ test('the admission script and the runner hook read the application public Supab
   assert.ok(base64.length + Math.ceil(base64.length / 60) <= 32768, `${PUBLIC_CONFIG_SOURCE} is over the runner hook's 32768-character limit`);
   const runner = /return \{ url: "(https:\/\/[a-z0-9-]+\.supabase\.co)", key: "(sb_publishable_[A-Za-z0-9_-]+)" \};/.exec(text);
   assert.deepEqual(runner?.slice(1), [url, key]);
-  // The admission self-test's own check of the default (scripts/ci/clued-work-admission.test.mjs).
+  // The admission self-test's own check of the default (scripts/ci/whimwren-work-admission.test.mjs).
   assert.match(url, /^https:\/\/[a-z]+\.supabase\.co$/);
 });

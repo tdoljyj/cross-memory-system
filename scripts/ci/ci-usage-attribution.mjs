@@ -1,6 +1,6 @@
 // Read-only attribution of merged-PR samples. Unknown evidence stays unknown;
 // a later head or a cancelled run is not proof of why GitHub cancelled it.
-import {ADMISSION_APP_ID} from './clued-work-admission.mjs';
+import {ADMISSION_APP_ID} from './whimwren-work-admission.mjs';
 const SHA = /^[a-f0-9]{40}$/;
 const time = (value) => Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
 // Read-only; this never admits work. Whimwren rename B7 step 3: the admission check counts under its new name only.
@@ -10,7 +10,7 @@ export function admissionObservation(check, appId, head) {
   if (!admissionNames.has(check?.name) || check.app?.id !== appId ||
       check.head_sha !== head || check.status !== 'completed') return null;
   const match = /^(?:RE-VERIFIED(?: \(state change\))?: )?(ADMITTED|REJECTED|NOT ADMITTED) \[(normal|efficiency|frozen) · (protected|code|docs) · reruns (\d+)\]$/.exec(check.output?.title ?? '');
-  // 任务 9280bdc2：托管准入检查自 12-16 起带可选的 :publication:<uuid> 后缀（clued-work-admission.mjs 的 EXTERNAL_ID 同形）。
+  // 任务 9280bdc2：托管准入检查自 12-16 起带可选的 :publication:<uuid> 后缀（whimwren-work-admission.mjs 的 EXTERNAL_ID 同形）。
   const identity = /^pr:([1-9][0-9]{0,9}):run:([0-9]{1,20})(?::publication:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$/.exec(check.external_id ?? '');
   const at = time(check.completed_at);
   // Keep malformed/unknown titles as barriers. Dropping them would attribute

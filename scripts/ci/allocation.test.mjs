@@ -46,7 +46,7 @@ test('丁′①placement：公开/私有 × 五类作业逐格；私有无在线
 // 提交 C（PLAN-s6v3-ding-followup-20261130 第 2 条①，替换丁′④）：place 不再联网读 runner 列表，落点只看可见性与引用。
 // 私有：clued-train/staging 与 main → 三组节点标签；clued-train/staging-hosted（列车一拍判定“没有在线节点”后推的引用）→ 三组托管标签。
 test('提交C①place：私有 staging → 三组节点标签且不读网络；staging-hosted 且名单内推送者 → 三组托管、run=true；名单外 → run=false', async (t) => {
-  const { placeOutputs, main } = await import('./clued-place.mjs');
+  const { placeOutputs, main } = await import('./whimwren-place.mjs');
   const { REQUIRED_RUNS_ON } = await allocation();
   const node = ['linux', 'linux_docker', 'windows'].map((group) => [...REQUIRED_RUNS_ON[group].node]);
   const hosted = ['linux', 'linux_docker', 'windows'].map((group) => REQUIRED_RUNS_ON[group].hosted);
@@ -92,7 +92,7 @@ test('提交C①place：私有 staging → 三组节点标签且不读网络；s
   }));
   assert.equal(written.run, 'true');
   assert.deepEqual([JSON.parse(written.linux), JSON.parse(written.linux_docker), JSON.parse(written.windows)], node);
-  const source = readFileSync(path.join(ROOT, 'scripts/ci/clued-place.mjs'), 'utf8');
+  const source = readFileSync(path.join(ROOT, 'scripts/ci/whimwren-place.mjs'), 'utf8');
   assert.doesNotMatch(source, /readRunners|CLUED_RUNNERS_READ_TOKEN|actions\/runners/, 'place 源码里不再有读 runner 的代码');
 });
 
@@ -100,7 +100,7 @@ test('提交C①place：私有 staging → 三组节点标签且不读网络；s
 // 列车一拍推的 clued-train/staging-hosted 也落托管；YAML 里那组节点标签逐字等于 REQUIRED_RUNS_ON.linux.node。place 不再读 runner，
 // 工作流里没有 CI_HEALTH_GITHUB_TOKEN；place 的权限加 actions: read（C2 读暂存运行用）。
 test('丁′②重套件两份工作流：没有 pull_request、workflow_dispatch 触发，没有 admission-gate；只由 main 与两个暂存引用推送触发，首个作业 place 按可见性与引用落点', async () => {
-  const { workflowJobs, workflowTriggers } = await import('./clued-work-admission.mjs');
+  const { workflowJobs, workflowTriggers } = await import('./whimwren-work-admission.mjs');
   const { REQUIRED_RUNS_ON } = await allocation();
   // Whimwren 改名 B7-1c-a：暂存分支读侧新旧都认（旧 clued-train/* 与新 whimwren-train/* 都触发、都落托管），写侧不动。
   const placeRoute = "    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/clued-train/staging-hosted'"
@@ -149,7 +149,7 @@ test('丁′②重套件两份工作流：没有 pull_request、workflow_dispatc
 // 缺陷 216：暂存 push 上每棵树只跑一套必需测试：触发块写了 clued-train/staging 的只许是这两份工作流（别的工作流再加上即红），
 // 四个必需名都由同文件里的 <id>-verdict 汇总作业产出，每一片的终态都接到汇总作业。
 test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总作业产出一次', async () => {
-  const { workflowJobs } = await import('./clued-work-admission.mjs');
+  const { workflowJobs } = await import('./whimwren-work-admission.mjs');
   const dir = path.join(ROOT, '.github/workflows');
   const onStaging = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).filter((f) => {
     const text = readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g, '\n');
@@ -217,7 +217,7 @@ test('托管兜底⑥工作流：两份重套件工作流里没有只认 clued-t
 });
 
 test('F2 暂存批分片矩阵 fail-fast，汇总作业终结红时派发一拍列车；分片作业没有 actions 权限', async () => {
-  const { workflowJobs } = await import('./clued-work-admission.mjs');
+  const { workflowJobs } = await import('./whimwren-work-admission.mjs');
   const heavyJobs = { 'whimwren-required-tests.yml': ['clued-cloud-tests', 'ci-suites', 'migration-verify'],
     'whimwren-required-tests-windows.yml': ['ci-suites-windows'] };
   const onStagingTerminal = `\${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && ${STAGING_REFS} }}`;
@@ -297,7 +297,7 @@ function stagingGithub(workflow, { stagingRun = (run) => run, jobs = (list) => l
 }
 // 跑 place 的入口：事件文件、输出文件都是真文件，日志从 console.log 收；返回输出的 run 与日志里的原因码。
 async function runPlace(t, workflow, { ref = 'refs/heads/main', actor = 'clued-admission[bot]', ...github } = {}) {
-  const { main } = await import('./clued-place.mjs');
+  const { main } = await import('./whimwren-place.mjs');
   const dir = mkdtempSync(path.join(tmpdir(), 'c2-place-'));
   t.after(() => removeTestDirectory(dir));
   const eventPath = path.join(dir, 'event.json');
@@ -390,9 +390,9 @@ test('C2⑥ 合并提交（不在任何暂存引用上跑过）→ run=true；�
 });
 
 test('C2 原因码封闭：暂存判定里写出的每个码都在 STAGING_REASONS，词表里每个码都有用例照着它断言', async (t) => {
-  const { STAGING_REASONS, STAGING_STEPS } = await import('./clued-tree-reuse.mjs');
+  const { STAGING_REASONS, STAGING_STEPS } = await import('./whimwren-tree-reuse.mjs');
   assert.ok(Object.isFrozen(STAGING_REASONS) && new Set(STAGING_REASONS).size === STAGING_REASONS.length);
-  const text = readFileSync(path.join(ROOT, 'scripts/ci/clued-tree-reuse.mjs'), 'utf8');
+  const text = readFileSync(path.join(ROOT, 'scripts/ci/whimwren-tree-reuse.mjs'), 'utf8');
   const section = text.slice(text.indexOf('const STAGING_BRANCHES'));
   const literal = [...section.matchAll(/\brequireStaging\((?:(?!requireStaging\()[\s\S])*?'([a-z_]+)'\);/g)].map((m) => m[1]);
   assert.equal(literal.length, [...section.matchAll(/\brequireStaging\(/g)].length, '每处 requireStaging 都写字面码');
@@ -403,7 +403,7 @@ test('C2 原因码封闭：暂存判定里写出的每个码都在 STAGING_REASO
   // 上面几条用例没覆盖到的码在这里各断言一次。
   const cases = [
     [{ stagingRun: (run) => ({ ...run, path: '.github/workflows/other.yml' }) }, 'staging_run_identity'],
-    // K9：暂存推送读到的提交没有树 → 照跑（树的复用另见 clued-tree-reuse.test.mjs）。
+    // K9：暂存推送读到的提交没有树 → 照跑（树的复用另见 whimwren-tree-reuse.test.mjs）。
     [{ ref: 'refs/heads/clued-train/staging', routes: { commit: () => reply(200, {}) } }, 'staging_tree_unreadable'],
     [{ routes: { jobs: () => reply(200, { total_count: 9, jobs: [] }) } }, 'staging_job_listing_incomplete'],
     [{ routes: { runs: () => reply(200, null) } }, `unexpected_error@${STAGING_STEPS[0]}`],

@@ -46,7 +46,7 @@ SCHEMA = "whimwren.compute-panel/v1"
 WORKFLOW = "whimwren-compute-panel.yml"
 PROBE_PREFIX = "compute-probe / "
 # This workflow's token cannot list the repository's runners (Administration: read); every tick of the merge train does and
-# logs what it saw in one line (scripts/ci/clued-train-hosted.mjs, runners_seen).
+# logs what it saw in one line (scripts/ci/whimwren-train-hosted.mjs, runners_seen).
 TRAIN_WORKFLOW = "whimwren-train-hosted.yml"
 # The panel schedules no job on a dedicated runner. Its disk, memory and governance come from the job it does run: the
 # check job of the runner isolation probe (run by hand only) ends by printing the probe's lines (dedicated_health).

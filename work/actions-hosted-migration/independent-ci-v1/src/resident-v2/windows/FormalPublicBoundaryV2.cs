@@ -63,7 +63,7 @@ public sealed class FormalPublicBoundaryV2 : IDisposable {
   Deny("FIXED_FORMAL_ENTRY_ROLE_REQUIRED");return null;
  }
  // Every v2 entry imports these; a record that does not pin them is not a Source v2 record.
- static readonly string[] CoreSource={"scripts/ci/clued-work-admission.mjs","config/merge-admission-policy.json",P+"src/proof.mjs",P+"src/job-v2.mjs",P+"src/proof-v2.mjs",
+ static readonly string[] CoreSource={"scripts/ci/whimwren-work-admission.mjs","config/merge-admission-policy.json",P+"src/proof.mjs",P+"src/job-v2.mjs",P+"src/proof-v2.mjs",
   P+"src/full-admission-v2.mjs",P+"src/batch-claim-v2.mjs",P+"src/effect-journal.mjs",P+"src/github.mjs",P+"src/resident-v2/layout.mjs",P+"src/resident-v2/prepare-record.mjs",
   P+"src/resident-v2/record.mjs",P+"src/resident-v2/stage-package.mjs",P+"src/resident-v2/stage-inputs.mjs",P+"src/resident-v2/windows/NodeProfileV2.cs",P+"src/independent-control-checks-v2/queue-facts.mjs"};
  public string Nonce,ConfigHash,SelectedRole,EntryHash,AcceptanceHash,SourceManifestHash,SourceRoot;public int Stage;public DateTimeOffset RuntimeDeadlineUtc;DateTimeOffset acceptedExpiry;

@@ -54,12 +54,12 @@ test('program code: npm handed an install command, or shell text in a line that 
 
 test('test files, fixtures, JSON snapshots and ci-deps.mjs are not scanned; the pinned workflow copies are data', () => {
   for (const file of ['scripts/ci/x.test.mjs', 'scripts/ci/test_x.py', 'scripts/ci/fixtures/a.yml', 'scripts/runner/test/a.test.mjs',
-    'scripts/ci/clued-gated-proof-profiles.json', 'scripts/ci/ci-deps.mjs', 'scripts/ci/README.md']) {
+    'scripts/ci/whimwren-gated-proof-profiles.json', 'scripts/ci/ci-deps.mjs', 'scripts/ci/README.md']) {
     assert.deepEqual(offendingLines(file, 'npm ci\nnpm(["ci"])\n'), [], file);
   }
   assert.equal(offendingLines('scripts/runner/test/helper.sh', 'npm ci\n').length, 1, 'a script beside the tests is scanned');
-  assert.deepEqual(offendingLines('scripts/ci/clued-workflow-profile.mjs', 'const SOURCE3_WORKFLOW_DEFINITIONS = {"run":"npm ci --prefix a"};\n'), []);
-  assert.equal(offendingLines('scripts/ci/clued-workflow-profile.mjs', 'execSync("npm ci");\n').length, 1);
+  assert.deepEqual(offendingLines('scripts/ci/whimwren-workflow-profile.mjs', 'const SOURCE3_WORKFLOW_DEFINITIONS = {"run":"npm ci --prefix a"};\n'), []);
+  assert.equal(offendingLines('scripts/ci/whimwren-workflow-profile.mjs', 'execSync("npm ci");\n').length, 1);
 });
 
 test('only listed workflow lines pass; against the base the list only shrinks; nothing but a workflow line may be listed', () => {

@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = ROOT / "scripts" / "hooks" / "whimwren_version_check.py"
 sys.path.insert(0, str(ROOT / "scripts"))
-import clued_components as cc  # noqa: E402
+import whimwren_components as cc  # noqa: E402
 
 MANIFEST = cc.load_manifest(ROOT)
 LOCAL = {c["id"]: c["version"] for c in MANIFEST["components"]}

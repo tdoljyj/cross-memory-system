@@ -749,10 +749,10 @@ test('plan keeps a halted file halted until its text changes, and a halt on a fi
 // one EXECUTE in one transaction. A file production accepts then fails locally (top-level LOCK TABLE, 25P01:
 // 20261124120000, 20261124130000) and the reverse. So the CLI applies no migration anywhere
 // ([db.migrations] enabled = false, which holds for `start` and for `db reset`), and each caller of
-// `supabase start` has one entry that applies the chain through scripts/ci/clued-local-migrate.mjs.
+// `supabase start` has one entry that applies the chain through scripts/ci/whimwren-local-migrate.mjs.
 // The three workflows are registered byte for byte, so the entry is a repository script they already call.
 // `supabase db start` starts the database alone: a start as well (Task 4432ee9b).
-const LOCAL_MIGRATE = 'scripts/ci/clued-local-migrate.mjs';
+const LOCAL_MIGRATE = 'scripts/ci/whimwren-local-migrate.mjs';
 const CLI_START = /\bsupabase(?:@[\w.-]+)?\s+(?:db\s+)?start\b/;
 // Commands that push migration files through the CLI whatever the config says.
 const CLI_APPLIES = /\bsupabase(?:@[\w.-]+)?\s+(?:db\s+push|migration\s+up)\b/;
@@ -790,21 +790,21 @@ const packageScripts = () => JSON.parse(read('apps', 'whimwren-cloud', 'package.
 
 // Who applies the migration chain for each file that runs `supabase start`. A new caller is added here with its
 // entry; a caller without one starts an empty database.
-// `clued-g4-fresh-start.mjs --verify`: its verify() applies the chain after it has proven the container is this run's
+// `whimwren-g4-fresh-start.mjs --verify`: its verify() applies the chain after it has proven the container is this run's
 // own and before it reads the history.
 function freshStartVerifyProblems() {
   const problems = [];
-  const source = read('scripts', 'ci', 'clued-g4-fresh-start.mjs');
+  const source = read('scripts', 'ci', 'whimwren-g4-fresh-start.mjs');
   const verify = /^export function verify\(([\s\S]*?)^\}/m.exec(source)?.[1] ?? '';
   const identity = verify.indexOf('verifyContainer(');
   const apply = verify.indexOf('runtime.applyMigrations(');
   const history = verify.indexOf('schema_migrations');
   if (!(identity >= 0 && identity < apply && apply < history)) {
-    problems.push('clued-g4-fresh-start.mjs verify() does not apply the chain between verifyContainer and the history query');
+    problems.push('whimwren-g4-fresh-start.mjs verify() does not apply the chain between verifyContainer and the history query');
   }
   if (!/applyMigrations: defaultApplyMigrations\b/.test(source) ||
-    !/function defaultApplyMigrations\([\s\S]*?clued-local-migrate\.mjs[\s\S]*?^\}/m.test(source)) {
-    problems.push(`clued-g4-fresh-start.mjs does not run ${LOCAL_MIGRATE} as its applyMigrations default`);
+    !/function defaultApplyMigrations\([\s\S]*?whimwren-local-migrate\.mjs[\s\S]*?^\}/m.test(source)) {
+    problems.push(`whimwren-g4-fresh-start.mjs does not run ${LOCAL_MIGRATE} as its applyMigrations default`);
   }
   return problems;
 }
@@ -818,7 +818,7 @@ const START_CALLERS = {
     }
     const reset = /export function resetDatabase\(\) \{([\s\S]*?)\n\}/.exec(
       read('apps', 'whimwren-cloud', 'evals', 'information-flow-e2e', 'stack.mjs'))?.[1] ?? '';
-    if (!(reset.indexOf("'db', 'reset'") >= 0 && reset.indexOf("'db', 'reset'") < reset.indexOf('clued-local-migrate.mjs'))) {
+    if (!(reset.indexOf("'db', 'reset'") >= 0 && reset.indexOf("'db', 'reset'") < reset.indexOf('whimwren-local-migrate.mjs'))) {
       problems.push(`stack.mjs resetDatabase() does not run ${LOCAL_MIGRATE} after the CLI reset`);
     }
     const run = read('apps', 'whimwren-cloud', 'evals', 'information-flow-e2e', 'run.mjs');
@@ -831,15 +831,15 @@ const START_CALLERS = {
     // Each route: start (and a CLI reset that now only recreates an empty database), then the fixture script, which
     // begins with the local executor, before any behaviour evaluation.
     const problems = startEntryProblems(text, /npm run mcp:isolated:fixture\b/, /npm run mcp:eval\b/);
-    if (!/^node \.\.\/\.\.\/scripts\/ci\/clued-local-migrate\.mjs && /.test(packageScripts()['mcp:isolated:fixture'] ?? '')) {
+    if (!/^node \.\.\/\.\.\/scripts\/ci\/whimwren-local-migrate\.mjs && /.test(packageScripts()['mcp:isolated:fixture'] ?? '')) {
       problems.push(`package.json mcp:isolated:fixture does not begin with ${LOCAL_MIGRATE}`);
     }
     return problems;
   },
   // B4 批三改名后按文件名排序落在这里（whimwren- 排在 public-mcp-behavior.yml 之后）。
   'whimwren-g4-database.yml': (text) => [
-    // Each route: start, then `clued-g4-fresh-start.mjs --verify`, which applies the chain.
-    ...startEntryProblems(text, /clued-g4-fresh-start\.mjs --verify\b/, /\bsupabase\s+(?:db\s+lint|test\s+db)\b/),
+    // Each route: start, then `whimwren-g4-fresh-start.mjs --verify`, which applies the chain.
+    ...startEntryProblems(text, /whimwren-g4-fresh-start\.mjs --verify\b/, /\bsupabase\s+(?:db\s+lint|test\s+db)\b/),
     ...freshStartVerifyProblems(),
   ],
   'package.json': () => {
@@ -847,20 +847,20 @@ const START_CALLERS = {
     const scripts = Object.entries(packageScripts()).filter(([, command]) => CLI_START.test(command)).map(([name]) => name);
     const problems = [];
     if (JSON.stringify(scripts) !== JSON.stringify(['db:start'])) problems.push(`scripts that run supabase start: ${scripts.join(', ')}`);
-    if (!/\bsupabase@[\w.-]+ start && node \.\.\/\.\.\/scripts\/ci\/clued-local-migrate\.mjs$/.test(start)) {
+    if (!/\bsupabase@[\w.-]+ start && node \.\.\/\.\.\/scripts\/ci\/whimwren-local-migrate\.mjs$/.test(start)) {
       problems.push(`package.json db:start does not run ${LOCAL_MIGRATE} after supabase start`);
     }
     return problems;
   },
   // The real database command of production-schema (PLAN-g4-red-merged-20261125 §2.2, Task 4432ee9b): in
-  // realDatabase(), the start, then `clued-g4-fresh-start.mjs --verify`, then the checks.
-  'clued-real-database.mjs': (text) => {
+  // realDatabase(), the start, then `whimwren-g4-fresh-start.mjs --verify`, then the checks.
+  'whimwren-real-database.mjs': (text) => {
     const body = /^export async function realDatabase\(([\s\S]*?)^\}/m.exec(text)?.[1] ?? '';
     const start = body.search(/\bsupabase\(START\b/);
     const verify = body.indexOf("fresh('--verify')");
     const checks = body.indexOf('for (const step of steps)');
     return [...(start >= 0 && start < verify && verify < checks ? []
-      : ['realDatabase() does not run clued-g4-fresh-start.mjs --verify between supabase(START) and its checks']),
+      : ['realDatabase() does not run whimwren-g4-fresh-start.mjs --verify between supabase(START) and its checks']),
     ...freshStartVerifyProblems()];
   },
 };

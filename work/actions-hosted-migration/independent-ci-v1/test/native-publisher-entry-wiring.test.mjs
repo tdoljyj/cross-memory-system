@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { publicationControllerGithub, controllerPorts } from '../src/resident-v2/entry-runtime.mjs';
-import { makeIndependentPublicationIdentity } from '../../../../scripts/ci/clued-independent-publication-identity.mjs';
-import { independentAdmissionCheck, verifyClaim } from '../../../../scripts/ci/clued-work-admission.mjs';
+import { makeIndependentPublicationIdentity } from '../../../../scripts/ci/whimwren-independent-publication-identity.mjs';
+import { independentAdmissionCheck, verifyClaim } from '../../../../scripts/ci/whimwren-work-admission.mjs';
 import { batchJobsV2, claimGeneration, subjectOfV2 } from '../src/job-v2.mjs';
 import { digest, canonical } from '../src/proof.mjs';
 import { ENTRY_V2 } from '../src/resident-v2/layout.mjs';
@@ -22,7 +22,7 @@ import { createMergeSlotNative } from '../src/independent-control-checks-v2/merg
 import { main as roleProbeMain, probeRole } from '../src/resident-v2/role-probe-entry.mjs';
 import { main as stageOneMain } from '../src/formal-work-admission-check-v2/startup.mjs';
 import { createFullAdmissionPortV2 } from '../src/full-admission-v2.mjs';
-import { createTrainHeadPublicationRuntime } from '../../../../scripts/ci/clued-independent-publication-runtime.mjs';
+import { createTrainHeadPublicationRuntime } from '../../../../scripts/ci/whimwren-independent-publication-runtime.mjs';
 import { trainHeadWorkKey } from '../src/merge-train-v2-contract.mjs';
 
 const gate = () => {

@@ -3,10 +3,10 @@ import { createVerify, generateKeyPairSync } from "node:crypto";
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
 
-import { ADMISSION_APP_ID as ADMISSION_APP, DISPATCH_GATED_WORKFLOWS as ADMISSION_DISPATCH_GATED, resolvePublicSupabaseConfig } from "../ci/clued-work-admission.mjs";
+import { ADMISSION_APP_ID as ADMISSION_APP, DISPATCH_GATED_WORKFLOWS as ADMISSION_DISPATCH_GATED, resolvePublicSupabaseConfig } from "../ci/whimwren-work-admission.mjs";
 import { ADMISSION_APP_ID, DISPATCH_GATED_WORKFLOWS, HOOK_VERSION, COMPONENT_VERSION, OBSERVATION_ATTEMPT_MS, READ_ATTEMPTS, READ_ATTEMPT_MS, READ_RETRY_DELAYS_MS, decide, decideWithCurrentEpoch, main, proxyBootstrapArguments, retryingFetch, shortCheckFindings, waitLimitSeconds, workflowPathOf } from "./whimwren-runner-job-started.mjs";
 import { qualifyNativeRetryCandidate } from "./qualify-native-admission-retry-candidate.mjs";
-import { workflowIsGated } from "../ci/clued-work-admission.mjs";
+import { workflowIsGated } from "../ci/whimwren-work-admission.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1178,7 +1178,7 @@ const lateStep = (name, conclusion) => ({ name, status: "completed", conclusion 
 const refusedInSetup = (overrides = {}) => ({ id: 70, name: "admission-gate", status: "completed", conclusion: "failure", run_attempt: 1,
   labels: SELF_HOSTED, steps: [lateStep("Set up job", "success"), lateStep("Set up runner", "failure"),
     lateStep("Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683", "skipped"),
-    lateStep("Run node scripts/ci/clued-work-admission.mjs --mode gate", "skipped"), lateStep("Complete job", "success")], ...overrides });
+    lateStep("Run node scripts/ci/whimwren-work-admission.mjs --mode gate", "skipped"), lateStep("Complete job", "success")], ...overrides });
 const skippedHeavy = (overrides = {}) => ({ id: 71, name: "ci-suites", status: "completed", conclusion: "skipped", run_attempt: 1, steps: [], ...overrides });
 const lateCheck = nativeCheck({ started_at: "2026-10-04T05:30:00Z", completed_at: "2026-10-04T05:30:00Z" });
 const lateRerun = (n, who, earlier, overrides = {}) => run({ GITHUB_RUN_ATTEMPT: String(n), ...who }, {
@@ -1230,11 +1230,11 @@ test("Native hook (defect B): a re-run of a workflow-changing pull request start
 
 test("Native hook (defect B): an earlier attempt that ran anything, or that cannot be read, refuses; one admitted head runs once", async () => {
   const ranGate = refusedInSetup({ conclusion: "success", steps: [lateStep("Set up job", "success"), lateStep("Set up runner", "success"),
-    lateStep("Run node scripts/ci/clued-work-admission.mjs --mode gate", "success"), lateStep("Complete job", "success")] });
+    lateStep("Run node scripts/ci/whimwren-work-admission.mjs --mode gate", "success"), lateStep("Complete job", "success")] });
   const cases = {
     "the gate ran and succeeded": [jobsOf(ranGate, skippedHeavy())],
     "the gate ran and failed in its own step": [jobsOf(refusedInSetup({ steps: [lateStep("Set up job", "success"), lateStep("Set up runner", "success"),
-      lateStep("Run node scripts/ci/clued-work-admission.mjs --mode gate", "failure"), lateStep("Complete job", "success")] }), skippedHeavy())],
+      lateStep("Run node scripts/ci/whimwren-work-admission.mjs --mode gate", "failure"), lateStep("Complete job", "success")] }), skippedHeavy())],
     "a workflow step named like the hook": [jobsOf(refusedInSetup({ steps: [lateStep("Set up job", "success"), lateStep("Set up runner", "success"),
       lateStep("Set up runner", "failure"), lateStep("Complete job", "success")] }), skippedHeavy())],
     "a heavy job ran": [jobsOf(refusedInSetup(), skippedHeavy({ conclusion: "failure", steps: [lateStep("Set up job", "success"), lateStep("Set up runner", "success"), lateStep("Run tests", "failure")] }))],
@@ -1463,7 +1463,7 @@ test("runner hook App settings: new WHIMWREN_ names first, old CLUED_ names stil
 // The loader runs the component source from main. Versioned copies are source candidates with their own pins.
 test("the hook component is the file runners load from main; the earlier immutable sources stay for their pins", () => {
   assert.equal(COMPONENT_VERSION, "1.0.14");
-  const manifest = JSON.parse(fs.readFileSync(new URL("../../config/clued-components.json", import.meta.url), "utf8"));
+  const manifest = JSON.parse(fs.readFileSync(new URL("../../config/whimwren-components.json", import.meta.url), "utf8"));
   const component = manifest.components.find((c) => c.id === "hook.runner-job-started");
   assert.deepEqual([component.version, component.files, component.version_marker.file], [COMPONENT_VERSION, ["whimwren-runner-job-started.mjs", "clued-runner-job-started.mjs"], "whimwren-runner-job-started.mjs"]);
   for (const [name, version] of [["required-tests-late-admission-v1", "1.0.3"], ["work-handover-native-admission-retry-v1", "1.0.2"], ["work-handover-native-admission-v1", "1.0.1"]]) {
@@ -1856,7 +1856,7 @@ test("提交 D hook: with the read-only App, the statuses are read with the hook
   assert.deepEqual([forbidden.result.allow, forbidden.result.reason], [false, ABSENT_REASON]);
 });
 test("提交 D: the hook and the gate word the resident's text alike (two copies: the hook is installed alone)", async () => {
-  const gateModule = await import("../ci/clued-work-admission.mjs");
+  const gateModule = await import("../ci/whimwren-work-admission.mjs");
   const hookModule = await import("./whimwren-runner-job-started.mjs");
   assert.equal(hookModule.RESIDENT_STATUS_CONTEXT_PREFIX, gateModule.RESIDENT_STATUS_CONTEXT_PREFIX);
   for (const statuses of [[residentStatus(46, FIELD_RESIDENT), residentStatus(45, "旧"), residentStatus(47, "另一节点", "resident-queue/desk (info only)")],
@@ -1916,8 +1916,8 @@ test('B4 批三双认：whimwren 暂存工作流与 g4/handover 派发门控都�
   }
 });
 
-test('丁′③列车登录名单只有一个出处：钩子单独安装，留的副本与 scripts/ci/clued-tree-reuse.mjs 的 TRAIN_LOGINS 逐字相同', async () => {
-  const { TRAIN_LOGINS } = await import('../ci/clued-tree-reuse.mjs');
+test('丁′③列车登录名单只有一个出处：钩子单独安装，留的副本与 scripts/ci/whimwren-tree-reuse.mjs 的 TRAIN_LOGINS 逐字相同', async () => {
+  const { TRAIN_LOGINS } = await import('../ci/whimwren-tree-reuse.mjs');
   const { TRAIN_LOGINS: hookCopy } = await import('./whimwren-runner-job-started.mjs');
   assert.deepEqual([...hookCopy], [...TRAIN_LOGINS]);
   assert.ok(TRAIN_LOGINS.includes(EXECUTOR_BOT), '执行者 App 5164952 的 bot 在名单里');
@@ -1935,7 +1935,7 @@ test('丁′③PR 路由：改了工作流的 PR head 凭 whimwren-admission-ver
 });
 
 // 任务 9280bdc2（PLAN-9280bdc2-runner-refuse-20261216 §3–4）：托管准入检查从 12-16 起 external_id 带 :publication:<uuid> 后缀
-// （发方 clued-work-admission.mjs:3991；读方 EXTERNAL_ID 第 3214 行接受它）。钩子的 hostedAdmissionCheck 绑定正则也要接受这个可选后缀；
+// （发方 whimwren-work-admission.mjs:3991；读方 EXTERNAL_ID 第 3214 行接受它）。钩子的 hostedAdmissionCheck 绑定正则也要接受这个可选后缀；
 // 后缀格式错、别的 PR 号仍不认，结论仍须 success。时间一律用注入时钟（本文件在 config/test-clock-debt.txt）。
 const HOSTED_SUFFIX_OBSERVED = Date.parse(RUN_CREATED) + 1_000;
 const PUBLICATION = 'b17dc473-4c5a-4f6b-8d7e-9a0b1c2d3e4f';
@@ -2174,7 +2174,7 @@ test('B7-1a 暂存引用双认不放到相似引用：whimwren-train/staging.tmp
 });
 
 test('B7-1a bot login 双认：新旧 login 都在 TRAIN_LOGINS 且两处逐字相同；新 login 推旧分支、新分支都放行，名单外仍拒', async () => {
-  const { TRAIN_LOGINS } = await import('../ci/clued-tree-reuse.mjs');
+  const { TRAIN_LOGINS } = await import('../ci/whimwren-tree-reuse.mjs');
   const { TRAIN_LOGINS: hookCopy } = await import('./whimwren-runner-job-started.mjs');
   assert.deepEqual([...hookCopy], [...TRAIN_LOGINS], '钩子副本与 clued-tree-reuse 的 TRAIN_LOGINS 逐字相同');
   for (const login of ['clued-ci-checks-turing-20261018[bot]', NEW_APP5368905_BOT, EXECUTOR_BOT, NEW_EXECUTOR_BOT])

@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readTar, extractTar } from '../../../work/independent-ci-resident-v1/rollout/fleet/tar.mjs';
 import { landMain } from '../../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
-import { createMergeTrainNativeWriter } from '../../../scripts/ci/clued-merge-train-native.mjs';
+import { createMergeTrainNativeWriter } from '../../../scripts/ci/whimwren-merge-train-native.mjs';
 import { qualifyDelivery } from '../../../scripts/ci/clued-fleet-accept.mjs';
 import { acceptResourceOf, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { fleetDeliveryPreflight } from '../../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
@@ -1066,7 +1066,7 @@ async function previousReleaseCompatibility(t) {
   const old = relative => import(pathToFileURL(path.join(extract,'release','tree',relative)).href);
   const prefix = 'work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/';
   const { heartbeatPayload } = await old('work/independent-ci-resident-v1/src/companion-heartbeat.mjs');
-  const { createMergeTrainNativeWriter: oldWriter } = await old('scripts/ci/clued-merge-train-native.mjs');
+  const { createMergeTrainNativeWriter: oldWriter } = await old('scripts/ci/whimwren-merge-train-native.mjs');
   const { strictFrontSourceHealthy } = await old(prefix + 'train-strict.mjs');
   const { landMain: oldLand } = await old(prefix + 'train-landing.mjs');
   const db = await seedPreviousSchema(t);

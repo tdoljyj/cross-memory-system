@@ -11,25 +11,37 @@ const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const BASE='93940d4f6c06179e319c81173269d48cdc8e6420';
 const TRAIN_V2_BASE='c28b21dc0f02dff5b3fb4f2c83e2545ac06bb98e';
 const OPTIONS={base:BASE};
-const PUBLICATION_PORT='scripts/ci/clued-independent-publication-port.mjs';
-const baseText=(name,base=BASE)=>execFileSync('git',['show',`${base}:${name}`],{cwd:ROOT}).toString('utf8');
+const PUBLICATION_PORT='scripts/ci/whimwren-independent-publication-port.mjs';
+// Whimwren 改名 B4（PR-2）：历史基线里这些文件还叫 clued-* 旧名。
+const beforeRename=name=>name.replace(/(^|\/)whimwren-([^/]+)$/,'$1clued-$2');
+const atBase=(name,base)=>execFileSync('git',['ls-tree','--name-only',base,'--',name],{cwd:ROOT}).toString()!==''?name:beforeRename(name);
+const baseText=(name,base=BASE)=>execFileSync('git',['show',`${base}:${atBase(name,base)}`],{cwd:ROOT}).toString('utf8');
+const afterRename=name=>fs.existsSync(path.join(ROOT,name))?name:name.replace(/(^|\/)clued-([^/]+)$/,'$1whimwren-$2');
 function implementationBlobsAt(base){
   const text=baseText(CONTROL_SOURCE_MODULE,base),marker='export const MERGE_RECONCILE_CONTROL_SOURCE=freeze(';
   const start=text.indexOf(marker)+marker.length;
   return JSON.parse(text.slice(start,text.indexOf('\n});',start)+2)).implementation_blobs;
 }
 const baseBlobs=implementationBlobsAt(BASE);
-const CONTROL_SOURCE_MECHANICAL_FILES=controlSourceMechanicalFiles(JSON.parse(baseText('config/clued-mechanical-files.json')),baseBlobs);
+const CONTROL_SOURCE_MECHANICAL_FILES=controlSourceMechanicalFiles(JSON.parse(baseText('config/whimwren-mechanical-files.json')),baseBlobs);
 function fixture(t,base=BASE){
   const mechanical=base===BASE?CONTROL_SOURCE_MECHANICAL_FILES:
-    controlSourceMechanicalFiles(JSON.parse(baseText('config/clued-mechanical-files.json',base)),implementationBlobsAt(base));
-  const files=new Set([CONTROL_SOURCE_MODULE,CONTROL_SOURCE_REGISTRY,'config/clued-components.json',...mechanical,
-    'scripts/ci/clued-workflow-profile.mjs','scripts/ci/component-version-integration-policy.mjs']);
+    controlSourceMechanicalFiles(JSON.parse(baseText('config/whimwren-mechanical-files.json',base)),implementationBlobsAt(base));
+  const files=new Set([CONTROL_SOURCE_MODULE,CONTROL_SOURCE_REGISTRY,'config/whimwren-components.json',...mechanical.map(afterRename),
+    'scripts/ci/whimwren-workflow-profile.mjs','scripts/ci/component-version-integration-policy.mjs']);
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'control-source-pins-'));
   execFileSync('git',['clone','--shared','--no-checkout','--quiet',ROOT,dir],{stdio:'pipe'});
   execFileSync('git',['read-tree','HEAD'],{cwd:dir,stdio:'pipe'});
   // External2 退役删掉了历史基线机械清单里的几个模块；这里没有可拷的文件，pin 照历史保留（见 planControlSourcePins）。
   for(const name of files){if(!fs.existsSync(path.join(ROOT,name)))continue;const f=path.join(dir,name);fs.mkdirSync(path.dirname(f),{recursive:true});fs.copyFileSync(path.join(ROOT,name),f);}
+  // Whimwren 改名 B4（PR-2）：改名顺带改了这些模块里的 import，正文不再只差版本号。
+  // 只差改名的，这里按基线正文加当前版本号重建"只改版本号"的状态，测的还是同一条规则。
+  for(const name of mechanical){
+    const current=afterRename(name);if(current===name||current===PUBLICATION_PORT||!fs.existsSync(path.join(ROOT,current)))continue;
+    const now=fs.readFileSync(path.join(ROOT,current),'utf8'),marker=now.match(/^export const COMPONENT_VERSION[^\r\n]+/m)[0];
+    const rebuilt=baseText(name,base).replace(/^export const COMPONENT_VERSION[^\r\n]+/m,marker),plain=t=>t.replace(/\r\n/g,'\n').replaceAll('whimwren','clued');
+    if(plain(rebuilt)===plain(now))fs.writeFileSync(path.join(dir,current),rebuilt);
+  }
   // The checked-in descriptor is a frozen base snapshot. Make every case
   // independent from whether another successful test already materialised it.
   for(const name of [CONTROL_SOURCE_MODULE,CONTROL_SOURCE_REGISTRY]){
@@ -50,7 +62,7 @@ test('actual version materialisation is reported, deterministically generated an
   // The real v2 publication port changes behavior, so its historical pin
   // cannot move. Exercise its mechanical path with a marker-only fixture.
   const actual=await planControlSourcePins(root,OPTIONS);
-  assert.deepEqual(actual.changes.map(c=>c.file),CONTROL_SOURCE_MECHANICAL_FILES.filter(name=>name!==PUBLICATION_PORT));
+  assert.deepEqual(actual.changes.map(c=>c.file),CONTROL_SOURCE_MECHANICAL_FILES.filter(name=>name!==beforeRename(PUBLICATION_PORT)));
   const marker=/^export const COMPONENT_VERSION[^\r\n]+/m;
   edit(root,PUBLICATION_PORT,current=>baseText(PUBLICATION_PORT).replace(marker,current.match(marker)[0]));
   const planned=await planControlSourcePins(root,OPTIONS);
@@ -71,13 +83,13 @@ test('missing, invalid or unavailable trusted base refuses before writes',async 
   const cli=path.join(ROOT,'scripts/ci/whimwren-control-source-pins.mjs');const p=spawnSync(process.execPath,[cli,'--root',root,'--base',BASE],{encoding:'utf8'});assert.equal(p.status,1);assert.equal(JSON.parse(p.stdout).status,'stale');assert.deepEqual(pair(root),before);
 });
 test('implementation logic changes cannot be converted to registry metadata',async t=>{
-  const root=fixture(t),file=CONTROL_SOURCE_MECHANICAL_FILES[0];edit(root,file,x=>x+'\nthrow new Error("not metadata");\n');
+  const root=fixture(t),pin=CONTROL_SOURCE_MECHANICAL_FILES[0],file=afterRename(pin);edit(root,file,x=>x+'\nthrow new Error("not metadata");\n');
   const planned=await planControlSourcePins(root,OPTIONS);
-  assert.equal(planned.changes.some(c=>c.file===file),false,'a body edit never moves its pin');
+  assert.equal(planned.changes.some(c=>c.file===pin),false,'a body edit never moves its pin');
   await writeControlSourcePins(root,OPTIONS);
-  assert.equal(JSON.parse(read(root,CONTROL_SOURCE_REGISTRY)).workflows['.github/workflows/clued-merge-reconcile.yml'].sources[0].implementation_blobs[file],baseBlobs[file]);
+  assert.equal(JSON.parse(read(root,CONTROL_SOURCE_REGISTRY)).workflows['.github/workflows/clued-merge-reconcile.yml'].sources[0].implementation_blobs[pin],baseBlobs[pin]);
   const forged=JSON.parse(read(root,CONTROL_SOURCE_REGISTRY));
-  edit(root,CONTROL_SOURCE_MODULE,x=>x.replaceAll(baseBlobs[file],execFileSync('git',['hash-object',path.join(root,file)]).toString().trim()));
+  edit(root,CONTROL_SOURCE_MODULE,x=>x.replaceAll(baseBlobs[pin],execFileSync('git',['hash-object',path.join(root,file)]).toString().trim()));
   await assert.rejects(planControlSourcePins(root,OPTIONS),/neither trusted nor derived|descriptor\/catalogue pins disagree/);
   assert.ok(forged);
 });
@@ -86,7 +98,7 @@ test('implementation logic changes cannot be converted to registry metadata',asy
 // its own trusted base, so the list format of the change itself is exercised.
 test('the checkout passes with its own commit as the trusted base',async()=>{
   const head=execFileSync('git',['rev-parse','HEAD'],{cwd:ROOT}).toString().trim();
-  const clean=execFileSync('git',['status','--porcelain','--',CONTROL_SOURCE_MODULE,CONTROL_SOURCE_REGISTRY,'config/clued-mechanical-files.json'],{cwd:ROOT}).toString()==='';
+  const clean=execFileSync('git',['status','--porcelain','--',CONTROL_SOURCE_MODULE,CONTROL_SOURCE_REGISTRY,'config/whimwren-mechanical-files.json'],{cwd:ROOT}).toString()==='';
   const result=await checkControlSourcePins(ROOT,{base:head});
   assert.equal(result.status,clean?'ok':result.status,JSON.stringify(result.details));
   if(clean)assert.deepEqual(result.details,[]);
@@ -118,7 +130,7 @@ test('tampering with either train v2 Source or FullRole is refused before mechan
   }
 });
 test('duplicate version markers and manifest mismatches refuse without any registry write',async t=>{
-  const root=fixture(t);edit(root,CONTROL_SOURCE_MECHANICAL_FILES[0],x=>x+"\nexport const COMPONENT_VERSION = '9.9.9';\n");await refusesWithoutWrites(root,/one component version marker/);
+  const root=fixture(t);edit(root,afterRename(CONTROL_SOURCE_MECHANICAL_FILES[0]),x=>x+"\nexport const COMPONENT_VERSION = '9.9.9';\n");await refusesWithoutWrites(root,/one component version marker/);
 });
 test('candidate cannot rewrite a pinned old object to an invented missing object',async t=>{
   const root=fixture(t);for(const name of [CONTROL_SOURCE_MODULE,CONTROL_SOURCE_REGISTRY])edit(root,name,x=>x.replaceAll('d925cfe3d1bbd05a532c8b825cab01a0063df21b','0'.repeat(40)));await refusesWithoutWrites(root,/neither trusted nor derived/);
@@ -141,7 +153,7 @@ test('a linked ancestor directory is refused before materialisation',async t=>{
 });
 test('a manifest version mismatch refuses rather than registering inconsistent code',async t=>{
   const root=fixture(t);
-  edit(root,'config/clued-components.json',x=>{
+  edit(root,'config/whimwren-components.json',x=>{
     const manifest=JSON.parse(x),components=manifest.components.filter(c=>c.id==='script.independent-native-publication');
     assert.equal(components.length,1,'the target component must exist exactly once');
     const component=components[0],before=component.version;
@@ -174,23 +186,23 @@ test('a candidate comparison policy is never evaluated',async t=>{
 test('historical metadata uses the trusted-base compiler without evaluating a candidate successor',async t=>{
   const root=fixture(t),expected=await planControlSourcePins(root,OPTIONS);
   const candidate="throw new Error('CANDIDATE_PROFILE_EXECUTED');\n";
-  edit(root,'scripts/ci/clued-workflow-profile.mjs',()=>candidate);
+  edit(root,'scripts/ci/whimwren-workflow-profile.mjs',()=>candidate);
   assert.deepEqual(await planControlSourcePins(root,OPTIONS),expected);
   assert.equal((await writeControlSourcePins(root,OPTIONS)).changed,true);
   assert.equal((await checkControlSourcePins(root,OPTIONS)).status,'ok');
-  assert.equal(read(root,'scripts/ci/clued-workflow-profile.mjs'),candidate);
+  assert.equal(read(root,'scripts/ci/whimwren-workflow-profile.mjs'),candidate);
 });
 test('a compiler successor must still occupy a plain file path',async t=>{
-  const root=fixture(t),name=path.join(root,'scripts/ci/clued-workflow-profile.mjs');
+  const root=fixture(t),name=path.join(root,'scripts/ci/whimwren-workflow-profile.mjs');
   fs.renameSync(name,name+'.saved');fs.mkdirSync(name);
   await refusesWithoutWrites(root,/not a plain path|working file mode differs/);
 });
 test('a Git executable-mode substitution is refused even when all bytes are unchanged',async t=>{
-  const root=fixture(t);execFileSync('git',['update-index','--chmod=+x','--',CONTROL_SOURCE_MECHANICAL_FILES[0]],{cwd:root,stdio:'pipe'});
+  const root=fixture(t);execFileSync('git',['update-index','--chmod=+x','--',afterRename(CONTROL_SOURCE_MECHANICAL_FILES[0])],{cwd:root,stdio:'pipe'});
   await refusesWithoutWrites(root,/file mode differs from trusted base/);
 });
 test('refreshable pins come only from the single mechanical-file policy',()=>{
-  const policy=JSON.parse(fs.readFileSync(path.join(ROOT,'config/clued-mechanical-files.json'),'utf8'));
+  const policy=JSON.parse(fs.readFileSync(path.join(ROOT,'config/whimwren-mechanical-files.json'),'utf8'));
   const derived=controlSourceMechanicalFiles(policy,baseBlobs);
   // Only declared, descriptor-pinned version modules; a declared generated registry keeps its historical pin.
   assert.ok(derived.length&&derived.every(n=>n.endsWith('.mjs')&&[...policy.mechanical_paths,...(policy.marker_paths??[])].includes(n)&&Object.hasOwn(baseBlobs,n)));

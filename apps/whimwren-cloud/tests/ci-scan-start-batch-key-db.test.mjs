@@ -367,7 +367,7 @@ test('K rows taken before the migration are carried over as S = H, attempt 1 and
         'whimwren_private.ci_scan_start_verify_core_principal_v1(uuid,jsonb)'])
         assert.equal((await ctx.admin.query('select to_regprocedure($1) p',[gone])).rows[0].p,null,gone);
       // 20261108161615: the Native verifier admits a PR only for the Task the CI's discovery bound to it (the backfilled
-      // relation of this pre-existing claim is 'unknown'); the CI resolves it, as scripts/ci/clued-pr-task-binding.mjs does.
+      // relation of this pre-existing claim is 'unknown'); the CI resolves it, as scripts/ci/whimwren-pr-task-binding.mjs does.
       const resolved=await f.verify({action:'resolve_pr_claim',scope,pr_ref:`${repository}#${pr}`,head_sha:H,base_sha:T,target_branch:'main'});
       assert.equal(resolved.binding_status,'bound',JSON.stringify(resolved));
       const beforeLater=await rows();
