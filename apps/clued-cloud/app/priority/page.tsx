@@ -25,7 +25,7 @@ type Change = { id: number; recordId: string; title: string; priority: number; p
 const object = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown) => typeof value === "string" ? value : null;
 const MESSAGES: Record<string, string> = {
-  direct_human_session_required: "需要你本人直接登录 BeamingFace，授权给应用的登录不能改优先级。",
+  direct_human_session_required: "需要你本人直接登录 Whimwren，授权给应用的登录不能改优先级。",
   custom_priority_session_required: "当前登录缺少会话信息，请退出后重新登录。",
   custom_priority_version_conflict: "这一条在你打开页面后被改过，已显示最新的值，请确认后再改。",
   custom_priority_nothing_to_undo: "这一条还没有可以撤回的修改。",
@@ -168,12 +168,12 @@ export default function PriorityPage() {
   }
 
   return <main className="context-page owner-confirm">
-    <header><Link href="/">BeamingFace</Link> <Link href="/grants">我的授权</Link> <Link href="/work-claims">谁在做哪个任务</Link></header>
+    <header><Link href="/">Whimwren</Link> <Link href="/grants">我的授权</Link> <Link href="/work-claims">谁在做哪个任务</Link></header>
     <h1>优先级</h1>
     <p className="context-muted">每条任务都有一个<strong>自动分</strong>（0–100）：系统按任务里写的紧急程度、是否卡住别的事、风险、影响面、时间要求和成本自动算出来，用来决定先推荐做什么、合并排队谁在前。</p>
     <p className="context-muted">你可以给任意一条进行中的任务加上<strong>你的优先级</strong>（0–100，0 表示不设）。它按 0.3 倍加进自动分（填 100 就加 30 分，总分最高 100），记录列表里设过的也排在最前面。Agent 自己不能填这个数；只有你在这里改，或者你明确让某个 Agent 去改时它才会改。Agent 代改时会附上它记下的你的要求，这段话是 Agent 写的，请在这里核对，不对就撤回。每次修改都有记录，你可以一键撤回最近一次。</p>
     <p className="context-muted">以前 Agent 自己填的数字已经停用，不再参与排序，下面只作为“原来的数字”显示。</p>
-    {!ready ? <p role="status">正在读取登录状态…</p> : !session ? <p><Link href="/">登录 BeamingFace</Link> 后管理优先级。</p> : <>
+    {!ready ? <p role="status">正在读取登录状态…</p> : !session ? <p><Link href="/">登录 Whimwren</Link> 后管理优先级。</p> : <>
       <p className="context-muted">已登录 {session.user.email || session.user.id}</p>
       <button type="button" disabled={working} onClick={() => void load()}>刷新</button>
       {notice && <p role="status">{notice}</p>}

@@ -121,6 +121,75 @@ test('the production configuration is read only through readWranglerConfig', asy
   }
 });
 
+// ffef528b B6 PR-6b: the committed production configuration now declares the whimwren.com
+// issuer slot, so the real file is what the step provisions against.
+test('PR-6b: the real production configuration declares the whimwren.com slot with its own KV id', async () => {
+  const parsed = await readWranglerConfig(fileURLToPath(new URL('../wrangler.production.jsonc', import.meta.url)));
+  const declared = declaredIssuers(parsed);
+  assert.deepEqual(declared.map(({ row }) => row.slot), ['alt', 'com']);
+  const com = declared.find(({ row }) => row.slot === 'com');
+  assert.equal(com.row.origin_var, 'WHIMWREN_COM_OAUTH_ORIGIN');
+  assert.equal(com.kvId, 'eecfdc365fd54653baa77e6b33c3c7cc');
+  assert.equal(parsed.vars.WHIMWREN_COM_OAUTH_ORIGIN, 'https://whimwren.com');
+  // The token stays out of the repository: only the origin and the KV id are declared.
+  assert.ok(!Object.hasOwn(parsed.vars, com.row.secret_name));
+  // A complete production (both secrets and both active verifiers) is a no-op.
+  const w = world({ kv: [OLD_KV_ID, KV_ID, com.kvId],
+    secrets: [ALT.secret_name, com.row.secret_name],
+    db: { [ALT.resource]: { registrations: 1, identity_key: 'a'.repeat(64), active: 1, revoked: false },
+      [com.row.resource]: { registrations: 1, identity_key: 'b'.repeat(64), active: 1, revoked: false } } });
+  assert.deepEqual(await run(w, 'deploy', parsed), { changed: [] });
+  assert.equal(w.puts.length + w.stages.length, 0);
+  // A missing slot on the whimwren.com side is created before anything is written, in deploy mode.
+  const half = world({ kv: [OLD_KV_ID, KV_ID, com.kvId], secrets: [ALT.secret_name],
+    db: { [ALT.resource]: { registrations: 1, identity_key: 'a'.repeat(64), active: 1, revoked: false } } });
+  assert.deepEqual(await run(half, 'deploy', parsed), { changed: ['com'] });
+  assert.equal(half.puts[0].name, com.row.secret_name);
+});
+
+test('PR-6b: issuer_state_conflict stops the step before any write and names the resource', async () => {
+  for (const state of [{ registrations: 2, identity_key: null, active: 0, revoked: false },
+    { registrations: 1, identity_key: 'a'.repeat(64), active: 0, revoked: true }]) {
+    const w = world({ db: { [ALT.resource]: state } });
+    await assert.rejects(run(w), error => {
+      assert.equal(error.code, 'issuer_state_conflict');
+      assert.ok(error.message.includes(ALT.resource), error.message);
+      assert.ok(!error.message.includes('a'.repeat(64)), 'the conflict message carries no credential');
+      return true;
+    });
+    assert.equal(w.puts.length + w.stages.length, 0);
+    assert.ok(!w.calls.some(call => call.startsWith('wrangler secret put')));
+  }
+});
+
+test('PR-6b: a failed state read stops the step with no write and keeps psql output out of the error', async () => {
+  const isState = options => (options?.input ?? '').startsWith('BEGIN READ ONLY');
+  const broken = world();
+  const inner = broken.exec;
+  broken.deps.exec = async (command, args, options) => isState(options)
+    ? { code: 3, stdout: '', stderr: 'ERROR: permission denied for issuer_step_state_unreadable' }
+    : inner(command, args, options);
+  await assert.rejects(run(broken), error => {
+    assert.equal(error.code, 'database_failed');
+    assert.ok(error.message.includes('issuer_step_state_unreadable'), error.message);
+    assert.ok(!error.message.includes('ERROR: permission denied'));
+    return true;
+  });
+  assert.equal(broken.puts.length + broken.stages.length, 0);
+
+  const garbage = world();
+  const read = garbage.exec;
+  garbage.deps.exec = async (command, args, options) => isState(options)
+    ? { code: 0, stdout: 'not json\n', stderr: '' }
+    : read(command, args, options);
+  await assert.rejects(run(garbage), error => {
+    assert.equal(error.code, 'unreadable_output');
+    assert.ok(error.message.includes('state'), error.message);
+    return true;
+  });
+  assert.equal(garbage.puts.length + garbage.stages.length, 0);
+});
+
 test('secret and database record both missing: stage, then put, then activate; secret never leaks', async () => {
   const w = world();
   const result = await run(w);

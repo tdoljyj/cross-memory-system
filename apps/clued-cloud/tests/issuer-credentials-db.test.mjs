@@ -10,6 +10,8 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { testAccountCloud } from './resource-center-account-cloud-db.fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { ISSUERS } from '../scripts/kooyumi-issuer-provision.mjs';
+import { buildStateSql, buildStageSql, buildActivateSql, verifierOf } from '../scripts/issuer-provision.mjs';
 import { testStorageOAuth } from './resource-center-oauth-db.fixture.mjs';
 import { testStorageOnboard } from './resource-center-storage-onboard-db.fixture.mjs';
 
@@ -356,6 +358,41 @@ test('issuer identity, versioned digests and independently retired credentials',
       await denied(resolve(key,'authorization'));await admin.query(await sql(MIGRATION));await denied(resolve(key,'authorization'));
       const proof=hex(),generation=await stage(id,proof);await activate(id,generation);
       assert.equal(await resolve(proof,'authorization'),key);await denied(resolve(key,'authorization'));
+    });
+    // ffef528b B6 PR-6b: the release issuer step builds its own SQL. Those statements must run
+    // on a real cluster and leave the same result the step reads back (PR-6a reserved the slot;
+    // PR-6b declares it, so the whimwren.com resource is the one that gets provisioned).
+    await t.test('the release issuer step stage/activate SQL runs on a real cluster and reports the right state',async()=>{
+      const com=ISSUERS.find(row=>row.slot==='com'),key=hex(),secret=hex();
+      const proof=crypto.createHash('sha256').update(secret).digest('hex'),ver=verifierOf(proof);
+      const rowOf=async(sql,args)=>(await admin.query(sql,args)).rows[0];
+      // The step's own read-only state query runs against the empty database.
+      await admin.query(buildStateSql(com.resource));
+      const idOf=async()=>(await admin.query(`select id from whimwren_private.issuer_identities_v1
+        where kind='authorization' and legacy_key=$1`,[key])).rows[0]?.id;
+      assert.equal(await idOf(),undefined,'the identity is registered by the step, not before it');
+      // Stage, then read back what the step would read: one registration, no active credential yet.
+      await admin.query(buildStageSql({resource:com.resource,identityKey:key,verifier:ver}));
+      const id=await idOf();
+      assert.ok(id,'the step registered the whimwren.com identity');
+      const staged=await rowOf(`select c.state,c.verifier,c.generation::int g from whimwren_private.issuer_credentials_v1 c
+        where c.issuer_id=$1`,[id]);
+      assert.equal(staged.state,'staged');
+      assert.equal(staged.verifier,ver);
+      assert.equal((await rowOf(`select count(*)::int n from whimwren_private.issuer_credentials_v1
+        where issuer_id=$1 and state='active'`,[id])).n,0);
+      // Activate, then the state the step reports after a successful run.
+      await admin.query(buildActivateSql({resource:com.resource,identityKey:key,verifier:ver,generation:staged.g}));
+      assert.equal((await rowOf(`select state from whimwren_private.issuer_credentials_v1
+        where issuer_id=$1 and generation=$2`,[id,staged.g])).state,'active');
+      assert.equal((await rowOf(`select count(*)::int n from whimwren_private.issuer_credentials_v1
+        where issuer_id=$1 and state='active'`,[id])).n,1);
+      // The proof the step generated resolves to the identity it registered.
+      assert.equal((await admin.query(`select whimwren_private.issuer_resolve_identity_v1($1,'authorization') v`,[proof])).rows[0].v,key);
+      // Replaying the activate statement is a no-op, as the step's retry assumes.
+      await admin.query(buildActivateSql({resource:com.resource,identityKey:key,verifier:ver,generation:staged.g}));
+      assert.equal((await rowOf(`select state from whimwren_private.issuer_credentials_v1
+        where issuer_id=$1 and generation=$2`,[id,staged.g])).state,'active');
     });
     await t.test('credential expiry is checked after an issuer lock wait; issuer revoke refuses a current generation',async()=>{
       const key=hex(),proof=hex();await admin.query(`insert into whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri)
