@@ -167,6 +167,8 @@ const AUTHORIZATION_DB_TESTS = [
   'storage-legacy-create-registration-db', 'storage-legacy-directory-recovery-db', 'storage-master-control-db',
   'storage-registration-reconcile-db', 'storage-semantic-recovery-db', 'task-goal-delivery-db', 'task-goal-delivery-production-schema-db',
   'task-owner-detail-db', 'work-claims-generated-files-db', 'work-claims-lease-pin-db',
+  // 钥匙回执确认 key_unconfirmed 与 holder 主动缩短 lease（573d5dce，提案 08e0e633 第二层 1+2，20261228120000）。
+  'work-claims-key-ack-shorten-db',
   // The merge queue of a served repository is joined only through the CI door (20261122140000).
   'merge-queue-ci-join-only-db',
   'merge-queue-resident-db',
