@@ -462,7 +462,7 @@ Case 'lifecycle:maintenance RPC status, consent and replay' {
   Yes ($answer.code -ceq 'FLEET_MAINTENANCE_SUBJECT_REFUSED') 'lifecycle:other-node-reply-refused'
 }
 
-foreach ($name in @('Read-Sha256Sums', 'Get-ReleaseVersion', 'Get-RequiredAssets', 'Test-AssetSet', 'Test-PrereqManifest', 'Get-LastJsonLine', 'Get-ElevatedArguments', 'Test-UacDeclined',
+foreach ($name in @('Read-Sha256Sums', 'Get-ReleaseVersion', 'Get-RequiredAssets', 'Get-AssetSetNames', 'Test-AssetSet', 'Test-PrereqManifest', 'Get-LastJsonLine', 'Get-ElevatedArguments', 'Test-UacDeclined',
     'Test-SafePath', 'Test-SafeArgument', 'Get-ExtractState', 'Get-StageFailure', 'Stop-StageWithCause', 'Test-StageOperator',
     'Sha256File', 'Invoke-StageChild', 'Clear-CredentialDirectory', 'Test-FirstInstallCheck', 'Copy-ToWork', 'Test-UnderDirectory', 'Test-LauncherRoleConfirmed', 'Get-LauncherVerdict',
     'Get-NeededPrereqs', 'Expand-Cached', 'Invoke-PrereqTar', 'Get-BootstrapUpgradeRoute', 'ConvertTo-PlainData', 'ConvertTo-JsonLine', 'Out-Result', 'Out-Step', 'Add-ResultLine', 'Get-StageVerdict', 'Read-StageResult',
@@ -1651,8 +1651,12 @@ Throws { Get-ReleaseVersion @("$t.tar", 'fleet-node-2026.11.16-2.tar') } 'BOOTST
 $release = [ordered]@{ "$t.tar" = $h1; "$t.release.json" = $h2; "$t.bootstrap.ps1" = $h3; "$t.prereq-manifest.json" = $h1 }
 $reinstall = @("$t.tar", "$t.release.json", 'SHA256SUMS', "$t.bootstrap.ps1", "$t.prereq-manifest.json", "$t.acceptance.json")
 Yes ((Test-AssetSet $reinstall $release $null $v $false @()).Count -eq 0) 'assets:reinstall-complete'
-$c = Test-AssetSet ($reinstall + 'notes.txt') $release $null $v $false @()
-Yes ($c.Count -eq 1 -and $c[0] -ceq 'ASSET_NOT_LISTED:notes.txt') 'assets:unlisted-file-refused'
+$c = Test-AssetSet ($reinstall + @("$t.acceptance-request.json", "$t.candidate.SHA256SUMS", "$t.tar.gz", "$t.transport-gzip.json", 'notes.txt')) $release $null $v $false @()
+Yes ($c.Count -eq 0) 'assets:whole-release-download-accepted'
+$c = Test-AssetSet (@($reinstall | Where-Object { $_ -cne "$t.bootstrap.ps1" }) + 'notes.txt') $release $null $v $false @()
+Yes ($c -ccontains "ASSET_LISTED_NOT_PRESENT:$t.bootstrap.ps1" -and $c -ccontains "ASSET_REQUIRED_MISSING:$t.bootstrap.ps1" -and -not @($c | Where-Object { $_ -clike 'ASSET_NOT_LISTED:*' }).Count) 'assets:extra-files-do-not-hide-a-missing-one'
+Yes (((Get-AssetSetNames ($reinstall + @('notes.txt', "$t.tar.gz")) $release $null $v @()) -join '|') -ceq ($reinstall -join '|')) 'assets:names-are-the-asset-set'
+Yes ((Get-ReleaseVersion @("$t.tar", "$t.tar.gz", "$t.tar.delta.gz")) -ceq $v) 'version:transport-assets-beside'
 $c = Test-AssetSet ($reinstall | Where-Object { $_ -cne "$t.bootstrap.ps1" }) $release $null $v $false @()
 Yes ($c -ccontains "ASSET_LISTED_NOT_PRESENT:$t.bootstrap.ps1" -and $c -ccontains "ASSET_REQUIRED_MISSING:$t.bootstrap.ps1") 'assets:listed-missing-refused'
 $c = Test-AssetSet ($reinstall | Where-Object { $_ -cne "$t.acceptance.json" }) $release $null $v $false @()

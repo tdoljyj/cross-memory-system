@@ -14,8 +14,8 @@
     fleet-node-<v>.acceptance.json (the Owner's acceptance; install.mjs validates it as a whole)
     and, for a first install, fleet-node-<v>.first-install-kit.json, role-image-<64hex>.tar.gz (each local role image the kit names)
     and fleet-node-<v>.first-install.SHA256SUMS (over those two kinds; uploaded by publish.mjs prepare).
-  Every file in <dir> must be listed in exactly one of the two sums files with its hash (the acceptance, the two sums files and the
-  prerequisite files the manifest names excepted); a listed file that is missing, an unlisted file, or a hash that differs refuses.
+  Every file either sums file lists must be in <dir> with its hash; a listed file that is missing or a hash that differs refuses.
+  Any other file in <dir> (the whole Release may be downloaded into it) is not read, checked or copied.
 
   Steps, each judged by the last JSON object of what it ran:
     1. the asset set and every hash (Test-AssetSet, Read-Sha256Sums);
@@ -106,21 +106,27 @@ function Get-RequiredAssets([string]$version, [bool]$firstInstall) {
   if ($firstInstall) { $r += @("$t.first-install-kit.json", "$t.first-install.SHA256SUMS") }
   , $r
 }
-# The asset set: every present file listed (in one sums file), every listed file present, every required one there. $prereqFiles:
-# the prerequisite file names the manifest allows to lie in the directory (checked by their own pins later). Returns the codes.
+# The asset set: every listed file present (in one sums file), every required one there; other files in the directory are not looked
+# at. $prereqFiles is kept for callers that dot-source this across versions (drill/first-install-entry.ps1). Returns the codes.
 function Test-AssetSet([string[]]$present, $sums, $firstSums, [string]$version, [bool]$firstInstall, [string[]]$prereqFiles) {
   $codes = @()
   $t = 'fleet-node-' + $version
-  $free = @('SHA256SUMS', "$t.acceptance.json", "$t.first-install.SHA256SUMS") + @($prereqFiles)
   $listed = @{}
   foreach ($k in @($sums.Keys)) { $listed[$k] = 'release' }
   if ($null -ne $firstSums) { foreach ($k in @($firstSums.Keys)) { if ($listed.ContainsKey($k)) { $codes += ('ASSET_IN_BOTH_SUMS:' + $k) } else { $listed[$k] = 'first-install' } } }
-  foreach ($n in @($present)) { if (-not $listed.ContainsKey($n) -and $free -cnotcontains $n) { $codes += ('ASSET_NOT_LISTED:' + $n) } }
   foreach ($n in @($listed.Keys)) { if (@($present) -cnotcontains $n) { $codes += ('ASSET_LISTED_NOT_PRESENT:' + $n) } }
   foreach ($n in (Get-RequiredAssets $version $firstInstall)) { if (@($present) -cnotcontains $n) { $codes += ('ASSET_REQUIRED_MISSING:' + $n) } }
   if ($null -ne $firstSums) { foreach ($k in @($firstSums.Keys)) { if ($k -cne "$t.first-install-kit.json" -and $k -cnotmatch '^role-image-[0-9a-f]{64}\.tar\.gz$') { $codes += ('FIRST_INSTALL_SUMS_NAMES_OTHER:' + $k) } } }
   foreach ($k in @($sums.Keys)) { if ($k -cmatch '^role-image-' -or $k -ceq "$t.first-install-kit.json") { $codes += ('RELEASE_SUMS_NAMES_FIRST_INSTALL_ASSET:' + $k) } }
   , @($codes | Sort-Object -Unique)
+}
+# The asset set's names among $present, in $present's order: those either sums file lists, and the few that lie there unlisted (the
+# sums files, the acceptance, the prerequisite files the manifest names). Only these are copied on (-StaleReinstall).
+function Get-AssetSetNames([string[]]$present, $sums, $firstSums, [string]$version, [string[]]$prereqFiles) {
+  $t = 'fleet-node-' + $version
+  $known = @('SHA256SUMS', "$t.acceptance.json", "$t.first-install.SHA256SUMS") + @($prereqFiles) + @($sums.Keys)
+  if ($null -ne $firstSums) { $known += @($firstSums.Keys) }
+  , @(@($present) | Where-Object { $known -ccontains $_ })
 }
 # The prerequisite manifest: exactly the seven items, each pinned (sha256 and bytes), an https URL, a plain file name, a known kind;
 # the WSL package with its exact version; the docker closure as .deb files, each pinned (the drill VM's set, installed by dpkg from
@@ -3592,6 +3598,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   }
   $codes = Test-AssetSet $present $sums $firstSums $version $false $prereqNamesInDir
   if ($codes.Count) { Stop-Bootstrap 'assets' 'ASSET_SET_REFUSED' $codes }
+  $assetNames = Get-AssetSetNames $present $sums $firstSums $version $prereqNamesInDir
   $all = [ordered]@{}; foreach ($k in @($sums.Keys)) { $all[$k] = $sums[$k] }; if ($null -ne $firstSums) { foreach ($k in @($firstSums.Keys)) { $all[$k] = $firstSums[$k] } }
   foreach ($n in @($all.Keys)) {
     if ($DebugRound -and $n -cmatch '^role-image-[0-9a-f]{64}\.tar\.gz$' -and
@@ -3647,7 +3654,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     $made = $null; $failure = $null
     try {
       $made = New-FleetStaleReinstallApproval $script:From $script:Self $operator $ZeroNodeConsent.IsPresent $all $nodeExe[0] (
-        Join-Path $x ($Resident.Replace('/', '\') + '\tools\secret-fingerprint.mjs'))
+        Join-Path $x ($Resident.Replace('/', '\') + '\tools\secret-fingerprint.mjs')) $assetNames
     } catch { $failure = $_ }
     [IO.Directory]::Delete($script:Work, $true)
     if ($failure) {

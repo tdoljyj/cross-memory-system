@@ -2071,7 +2071,7 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
 #   the fields and the live check first, all that differs in one refusal (Data['FleetStaleReinstallPreflight']) before
 #   anything is written; then the directory, the assets, the approval.
 function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [string]$operator, [bool]$zeroNodeConsent, $listed,
-    [string]$nodeExe, [string]$tool) {
+    [string]$nodeExe, [string]$tool, [string[]]$assetNames) {
   $uuid = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
   $tag = 'fleet-node-' + (Get-ReleaseVersion @($listed.Keys))
   $acceptFile = Join-Path $from "$tag.acceptance.json"
@@ -2193,7 +2193,7 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
   $assets = Join-Path $directory 'assets'
   if (-not (Get-FleetRecoveryPathItem $FleetDebugRoot)) { New-FleetDebugDirectory $FleetDebugRoot }
   foreach ($path in @($recovery, $directory, $assets)) { New-FleetDebugDirectory $path }
-  foreach ($file in @(Get-ChildItem -LiteralPath $from -File -Force)) {
+  foreach ($file in @(Get-ChildItem -LiteralPath $from -File -Force | Where-Object { @($assetNames) -ccontains $_.Name })) {
     $sha = Get-Key $listed $file.Name
     if (-not $sha) { $sha = Sha256File $file.FullName }
     $held = Join-Path $assets $file.Name
