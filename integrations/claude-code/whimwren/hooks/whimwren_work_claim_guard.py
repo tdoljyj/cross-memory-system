@@ -99,7 +99,7 @@ try:
 except ImportError:
     key_state = None
 
-__version__ = "1.4.0"
+__version__ = "1.4.1"
 
 CLAIM_FILE = Path(".whimwren") / "work-claim.json"
 # Local state directories that are not repository files.
@@ -711,8 +711,20 @@ def uses_claims(payload: dict) -> bool:
     return any(claims_repository(url) for url in remote_urls(project_dir(payload)))
 
 
+_remotes: dict[str, list[str]] | None = None  # set for one hook call, so git is asked once per directory
+
+
 def remote_urls(directory: Path) -> list[str]:
     """The remote addresses of the repository `directory` is in; none when git cannot say."""
+    if _remotes is None:
+        return ask_remote_urls(directory)
+    key = str(directory.resolve())
+    if key not in _remotes:
+        _remotes[key] = ask_remote_urls(directory)
+    return _remotes[key]
+
+
+def ask_remote_urls(directory: Path) -> list[str]:
     # A GIT_DIR and the like from the caller must not point the question at another repository.
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     try:
@@ -789,7 +801,7 @@ def load_claims(path: Path) -> dict[str, dict]:
 def save_claims(path: Path, claims: dict[str, dict]) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # two hooks may save at once
         tmp.write_text(json.dumps({"claims": claims}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         tmp.replace(path)
     except OSError:
@@ -1596,15 +1608,26 @@ def cache_project_hooks(payload: dict) -> None:
                                           for name in ("project_id", "repository", "mode")):
             received.setdefault(item["project_id"], {})[item["repository"].lower()] = {
                 "mode": item["mode"], "version": item.get("version"), "updated_at": item.get("updated_at")}
-    if not received:
+    # The projects this answer speaks for ("*" is all): what it no longer lists for them is gone. A service that
+    # does not say keeps the older rule, where an empty list changes nothing.
+    scope = body.get("project_hooks_scope")
+    scope = {key for key in scope if isinstance(key, str)} if isinstance(scope, list) else set()
+    known = read_hooks()
+    # "*" speaks for one account only, and another account of this user may share the file: drop what came from
+    # the same Whimwren connection, and keep the rest.
+    source = payload.get("tool_name", "").rsplit("__", 1)[0]
+    projects = {project: entry for project, entry in known.items()
+                if not (f"project:{project}" in scope or "*" in scope and entry.get("source") in (None, source))}
+    if not received and len(projects) == len(known):
         return
     moved = {name for repositories in received.values() for name in repositories}
-    projects = read_hooks()
     for entry in projects.values():
         entry["repositories"] = {name: value for name, value in entry["repositories"].items() if name not in moved}
     now = datetime.now(BEIJING).isoformat(timespec="seconds")
     for project, repositories in received.items():
-        projects[project] = {"cached_at": now, "repositories": repositories}
+        # A project outside the scope is one a merged project was renamed to: its list is only partly here, so add.
+        previous = projects.get(project, {}).get("repositories", {}) if scope else {}
+        projects[project] = {"cached_at": now, "source": source, "repositories": {**previous, **repositories}}
     path = hooks_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
@@ -1712,15 +1735,16 @@ def observe_call(payload: dict, result: int, findings: list) -> None:
     root = project_dir(payload).resolve()
     urls = remote_urls(root)
     hook = registration(urls)
+    claimed = any(claims_repository(url) for url in urls)
+    if (claimed and result != 2) or (not claimed and (uses_claims(payload) or not recording(hook))):
+        return  # nothing to write; a copy the project registers itself enforces and only records its refusals
     paths = relative_targets(payload, root) if payload.get("tool_name") in EDIT_TOOLS else []
-    if any(claims_repository(url) for url in urls):
-        if result == 2:
-            for check, reason in findings:
-                write_observation(payload, "github.com/" + REPOSITORY, hook["project_id"] if hook else None,
-                                  "enforced", f"{check}:{reason}", paths, load_claims(claim_file(root)))
+    if claimed:
+        claims = load_claims(claim_file(root))
+        for check, reason in findings:
+            write_observation(payload, "github.com/" + REPOSITORY, hook["project_id"] if hook else None,
+                              "enforced", f"{check}:{reason}", paths, claims)
         return
-    if uses_claims(payload) or not recording(hook):
-        return  # a copy the project registers itself enforces; there is nothing to only record
     would: list = []
     if check_claim(payload, observe_claims_file(), hook["repository"], would) == 2:
         claims = load_claims(observe_claims_file())
@@ -1793,6 +1817,8 @@ def observe_report() -> int:
 
 
 def main() -> int:
+    global _remotes
+    _remotes = {}
     if "--observe-report" in sys.argv[1:]:
         return observe_report()
     try:

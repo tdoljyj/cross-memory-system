@@ -202,7 +202,10 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Prior pin (before client advisories): 6e27cb862bbceeab6751e823c522373c699e9e0641ce1c1399b2a1b8af48897a.
   // Red PR report 1a (PR #2244) folds the red-PR reminders into the answer flow and registers their oauth tool arm in continuity.ts; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before the red PR report): e21611b71ddf863be4f1fbcfc1167cb1668110fbd711006a79feb15952c8ccf1.
-  assert.equal(hash(workerSource),'f7ea6b9eb94c8d1a621afa44e5d422a85fa64ab5210a3d120e1c01cce3fc738f');
+  // Task 503ec706 hooks review only passes project_hooks_scope through the resume result; the C1 audit tool, RPC mapping, error
+  // mapping and REST route are unchanged.
+  // Prior pin (before the hooks review): f7ea6b9eb94c8d1a621afa44e5d422a85fa64ab5210a3d120e1c01cce3fc738f.
+  assert.equal(hash(workerSource),'58cf542b33973e127ce1e09762f297174affcaf95b06f9a61844e8525fb79870');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

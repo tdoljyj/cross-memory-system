@@ -70,7 +70,8 @@ function measuredFetch(answer, waves) {
 
 const resume = { status: 'restored', session_token: 'session-test', version: 7, active_constraints: [] };
 const hooks = [{ project_id: '11111111-2222-4333-8444-555555555555', repository: 'github.com/octo/site', mode: 'record', version: 2 }];
-const claims = { status: 'ok', active_work_claims: [], work_claim_profile: {}, project_hooks: hooks };
+const claims = { status: 'ok', active_work_claims: [], work_claim_profile: {}, project_hooks: hooks,
+  project_hooks_scope: ['*'] };
 const summary = { status: 'ok', unread_count: 1, open_request_count: 0, awaiting_reply_count: 0, latest_unread: [] };
 const renewed = { status: 'committed', receipt_id: 'r-2', claim: { claim_id: CLAIM, lease_version: 2 } };
 const answerResume = (call) => (isSummary(call) ? summary : isClaims(call) ? claims
@@ -88,6 +89,7 @@ test('resume reads claims and inbox concurrently, then syncs advisories: three s
       assert.equal(result.agent_inbox.unread_count, 1);
       assert.deepEqual(result.active_work_claims, []);
       assert.deepEqual(result.project_hooks, hooks, 'the project hook settings reach the resume result');
+      assert.deepEqual(result.project_hooks_scope, ['*'], 'with the projects the list speaks for');
       assert.equal(result.session_token, 'session-test');
       assert.deepEqual(result.client_advisories, []);
       assert.match(result.mcp_tools.manifest_hash, /^[0-9a-f]{64}$/);
