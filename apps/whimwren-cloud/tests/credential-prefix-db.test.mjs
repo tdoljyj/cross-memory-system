@@ -385,7 +385,8 @@ test('credential prefix issuance (20261219020000) through the legacy-name client
     assert.ok(migrations.includes(ISSUE_MIGRATION), `${ISSUE_MIGRATION} must exist`);
     assert.ok(migrations.includes(EXPAND_MIGRATION), `${EXPAND_MIGRATION} must exist`);
     for (const name of migrations) {
-      if (name === ISSUE_MIGRATION || name === EXPAND_MIGRATION) continue;
+      // Later migrations only ever run on a renamed database, so this pre-rename replay stops at the issuing one.
+      if (name >= ISSUE_MIGRATION || name === EXPAND_MIGRATION) continue;
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }

@@ -378,7 +378,7 @@ function bootstrapContract(origin: string, env?: ContinuityEnv) {
       },
       project_views_v2: {
         enabled: env ? recordsV2Enabled(env) : false,
-        levels: ["global", "project"],
+        levels: ["global", "profile", "project"],
         views: ["state", "task", "decision", "archive", "log"],
         canonical_write_core: true,
         semantic_contract: currentWorkContract,
@@ -1314,13 +1314,13 @@ const tools = [
   {
     name: "clued_session_resume",
     description:
-      "Call at the start of every authorized session. Restores the latest canonical Clued checkpoint plus subsequent events, provenance, version and the next expected action. Resident constraints come as an index by default (id, title, scope, version, updated_at and a one-line summary; summary_is_full_text marks a summary that is the whole text). Before acting in an area a constraint covers, read its full text by resuming with constraint_ids.",
+      "Call at the start of every authorized session. Restores the latest canonical Clued checkpoint plus subsequent events, provenance, version and the next expected action. Resident constraints come as an index by default (id, title, scope, version, updated_at and a one-line summary; summary_is_full_text marks a summary that is the whole text). Before acting in an area a constraint covers, read its full text by resuming with constraint_ids. unread_scopes names scopes this connection may not read (profile): say they were not read instead of answering from other scopes.",
     inputSchema: {
       type: "object",
       properties: {
         context_key: {
           type: "string",
-          description: "Context to resume: \"global\" (default) or \"project:<canonical_project_id>\". A bare project UUID is rejected.",
+          description: "Context to resume: \"global\" (default), \"profile\" (personal profile, read only: no checkpoint) or \"project:<canonical_project_id>\". A bare project UUID is rejected.",
         },
         client_session_id: {
           type: "string",
@@ -1571,7 +1571,7 @@ const tools = [
   {
     name: "clued_search_context",
     description:
-      "Search authorized current context and events with deterministic term matching (whole query first, then at least 60% of its terms, or every term of a one-term query; Chinese is split into two-character terms). Without context_key, or with scope=all, every readable project and Global are searched; a context_key alone searches that scope only, and scope=context without context_key searches the session's own context. No match is not evidence that a record does not exist. Superseded history is excluded unless explicitly requested. Page with cursor set to page.next_cursor; paging stops at 10000 results (page.cursor_limit_reached), so narrow the query instead. A context_key other than the session's own context is refused with session_context_mismatch.",
+      "Search authorized current context and events with deterministic term matching (whole query first, then at least 60% of its terms, or every term of a one-term query; Chinese is split into two-character terms). Without context_key, or with scope=all, every readable project, Global and, with its own read grant, the personal profile are searched (unread_scopes names profile when it was not); a context_key alone searches that scope only, and scope=context without context_key searches the session's own context. No match is not evidence that a record does not exist. Superseded history is excluded unless explicitly requested. Page with cursor set to page.next_cursor; paging stops at 10000 results (page.cursor_limit_reached), so narrow the query instead. A context_key other than the session's own context is refused with session_context_mismatch.",
     inputSchema: {
       type: "object",
       required: ["session_token", "query"],
@@ -2218,7 +2218,9 @@ const REQUEST_RULE_REJECTIONS: Readonly<Record<string, string | null>> = {
   session_context_mismatch:
     "This session_token was resumed with a different context_key. Omit context_key to use the session's own context, or pass the context_key you resumed with; to work in another context, resume with that context_key.",
   requested_context_not_authorized:
-    "context_key must be \"global\" or \"project:<canonical_project_id>\", not a bare project ID. Retry with the prefixed key.",
+    "context_key must be \"global\", \"profile\" or \"project:<canonical_project_id>\", not a bare project ID. Retry with the prefixed key.",
+  profile_checkpoint_not_allowed:
+    "The personal profile takes no checkpoint. Checkpoint the global or project session the work belongs to.",
   checkpoint_event_not_authorized:
     "coverage.event_ids may list only events of this checkpoint's context_key. Checkpoint each context separately: resume with that context's context_key (for example project:<id> for project-scope writes), reconcile, then checkpoint with the same context_key and its own event ids.",
   decision_event_requires_record:

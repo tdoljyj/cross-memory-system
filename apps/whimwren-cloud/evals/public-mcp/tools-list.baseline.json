@@ -32,13 +32,13 @@
     },
     {
       "name": "whimwren_session_resume",
-      "description": "Call at the start of every authorized session. Restores the latest canonical Clued checkpoint plus subsequent events, provenance, version and the next expected action. Resident constraints come as an index by default (id, title, scope, version, updated_at and a one-line summary; summary_is_full_text marks a summary that is the whole text). Before acting in an area a constraint covers, read its full text by resuming with constraint_ids. Required Clued scope: context:read.",
+      "description": "Call at the start of every authorized session. Restores the latest canonical Clued checkpoint plus subsequent events, provenance, version and the next expected action. Resident constraints come as an index by default (id, title, scope, version, updated_at and a one-line summary; summary_is_full_text marks a summary that is the whole text). Before acting in an area a constraint covers, read its full text by resuming with constraint_ids. unread_scopes names scopes this connection may not read (profile): say they were not read instead of answering from other scopes. Required Clued scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "context_key": {
             "type": "string",
-            "description": "Context to resume: \"global\" (default) or \"project:<canonical_project_id>\". A bare project UUID is rejected."
+            "description": "Context to resume: \"global\" (default), \"profile\" (personal profile, read only: no checkpoint) or \"project:<canonical_project_id>\". A bare project UUID is rejected."
           },
           "client_session_id": {
             "type": "string",
@@ -731,7 +731,7 @@
     },
     {
       "name": "whimwren_search_context",
-      "description": "Search authorized current context and events with deterministic term matching (whole query first, then at least 60% of its terms, or every term of a one-term query; Chinese is split into two-character terms). Without context_key, or with scope=all, every readable project and Global are searched; a context_key alone searches that scope only, and scope=context without context_key searches the session's own context. No match is not evidence that a record does not exist. Superseded history is excluded unless explicitly requested. Page with cursor set to page.next_cursor; paging stops at 10000 results (page.cursor_limit_reached), so narrow the query instead. A context_key other than the session's own context is refused with session_context_mismatch. Required Clued scope: context:read.",
+      "description": "Search authorized current context and events with deterministic term matching (whole query first, then at least 60% of its terms, or every term of a one-term query; Chinese is split into two-character terms). Without context_key, or with scope=all, every readable project, Global and, with its own read grant, the personal profile are searched (unread_scopes names profile when it was not); a context_key alone searches that scope only, and scope=context without context_key searches the session's own context. No match is not evidence that a record does not exist. Superseded history is excluded unless explicitly requested. Page with cursor set to page.next_cursor; paging stops at 10000 results (page.cursor_limit_reached), so narrow the query instead. A context_key other than the session's own context is refused with session_context_mismatch. Required Clued scope: context:read.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -1298,7 +1298,7 @@
     },
     {
       "name": "whimwren_record_list",
-      "description": "Read canonical records at the overall planning level (compatible level=global) or for one effective project. By default, only records proven current by the shared server Currentness Core are returned; an active Event remains a separate search_context current source. Set include_history=true explicitly for historical or diagnostic records, which are not authoritative current rows. Read overall planning priority first, then project State, Task and Decision; use Log or Archive only for history. Every view returns the same canonical id. Opted-in Tasks additionally return task_workflow metadata (the server goal_version, definition, delivery_refs and authorized file locators/Receipts). Each linked source is permission-checked again; an inaccessible source stays unknown. This projection grants no additional read or execution authority. A record list also returns page: total_count is the number of records readable under these arguments, and next_cursor is null on the last page; to read a whole list, call again with cursor=next_cursor until it is null. The list is complete when the number of distinct ids equals total_count and every page reported the same total_count; otherwise records changed meanwhile, so read again from the first page. Required Clued scope: context:read.",
+      "description": "Read canonical records at the overall planning level (compatible level=global), in the personal profile (level=profile, which needs its own read grant and is never part of level=global), or for one effective project. By default, only records proven current by the shared server Currentness Core are returned; an active Event remains a separate search_context current source. Set include_history=true explicitly for historical or diagnostic records, which are not authoritative current rows. Read overall planning priority first, then project State, Task and Decision; use Log or Archive only for history. Every view returns the same canonical id. Opted-in Tasks additionally return task_workflow metadata (the server goal_version, definition, delivery_refs and authorized file locators/Receipts). Each linked source is permission-checked again; an inaccessible source stays unknown. This projection grants no additional read or execution authority. A record list also returns page: total_count is the number of records readable under these arguments, and next_cursor is null on the last page; to read a whole list, call again with cursor=next_cursor until it is null. The list is complete when the number of distinct ids equals total_count and every page reported the same total_count; otherwise records changed meanwhile, so read again from the first page. Required Clued scope: context:read.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -1309,10 +1309,11 @@
             "type": "string",
             "enum": [
               "global",
+              "profile",
               "project"
             ],
             "default": "global",
-            "description": "Use global for overall planning, or project for one effective project."
+            "description": "Use global for overall planning, profile for the personal profile, or project for one effective project."
           },
           "project_id": {
             "type": "string",
@@ -1325,6 +1326,7 @@
               "state",
               "task",
               "decision",
+              "profile_fact",
               "archive",
               "log"
             ]

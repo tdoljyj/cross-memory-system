@@ -26,6 +26,7 @@ function contextOf(args: Json, toolName: string): string | null {
   const scope = toolName === 'clued_search_context' ? undefined : args.scope;
   const projectId = typeof args.project_id === 'string' ? args.project_id.toLowerCase() : null;
   if ((args.level === 'project' || scope === 'project') && projectId && UUID.test(projectId)) return `project:${projectId}`;
+  if (toolName === 'clued_record_list' && args.level === 'profile') return 'profile';
   const replacement = args.replacement && typeof args.replacement === 'object' ? (args.replacement as Json).scope : undefined;
   const named = [scope, args.context_key, args.event_scope, replacement].find(value => value !== undefined && value !== null);
   if (named !== undefined) return typeof named === 'string' && CONTEXT.test(named.toLowerCase()) ? named.toLowerCase() : null;

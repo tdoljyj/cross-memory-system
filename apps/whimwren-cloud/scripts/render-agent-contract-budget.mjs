@@ -79,7 +79,7 @@ for (const [index, response] of responses.entries()) {
   for (const field of ["endpoints", "authentication", "capabilities"]) assert.equal(field in response.structuredContent, false);
 }
 const synthetic = "# Contract\nContract version: 999\n" + Array.from({ length: 4 }, (_, i) =>
-  `## Synthetic ${i}\n${'字"\\\n'.repeat(7_000)}`).join("");
+  `## Synthetic ${i}\n${'字"\\\n'.repeat(6_000)}`).join("");
 const contract = { markdown: synthetic, version: 999, sha256: hash(synthetic) };
 const syntheticMetadata = { ...bootstrap, agent_contract: { version: 999, sha256: contract.sha256 },
   lifecycle: { ...bootstrap.lifecycle, contract: { ...bootstrap.lifecycle.contract, version: 999 } } };

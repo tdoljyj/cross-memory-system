@@ -412,7 +412,7 @@ async function renderViews(memoryRoot, source, snapshotVersion, pendingCount) {
   const projects = source.projects ?? [];
   const events = source.events ?? [];
   const incomplete = source.views_complete !== true;
-  const activeProfile = records.filter((record) => record.scope === "profile" && record.record_type === "profile_fact" && record.lifecycle_status === "active");
+  const activeProfile = records.filter((record) => record.scope === "profile" && record.lifecycle_status === "active");
   await writeText(memoryRoot, "profile.md", activeProfile.length
     ? `# Profile\n\n${activeProfile.map(mirrorLine).sort().join("\n")}\n`
     : emptyView("Profile", incomplete));

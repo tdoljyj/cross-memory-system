@@ -116,11 +116,16 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Whimwren rename B8 cloud step 1 lets the resource-center authority, renewal and write request checks accept the
   // whimwren.* contract id next to clued.*; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before B8 cloud step 1): 0bedbc4bbeb5b12f33a7b3af42d45af696cdb33b399f43ac5bf1e1dd8fd0b668.
-  assert.equal(hash(workerSource),'a9bd4fed116b15d3bdac5423f7e535450801ebf91d22c8321219652efedfa93b');
+  // Scope redesign step 1 (7d3fccaf) only lists the profile level, describes profile reads in the resume and search tools and
+  // explains the refused profile checkpoint; the C1 audit tool, RPC mapping and REST route are unchanged.
+  // Prior pin (before the profile reads): a9bd4fed116b15d3bdac5423f7e535450801ebf91d22c8321219652efedfa93b.
+  assert.equal(hash(workerSource),'d4b520237af160f206441c8ac17d7a899eb2af9a6d46e1082d480228988a2f8c');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.
-  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'89c589f73779b3b61fafedb0a1adcf2a7ff84f9c5725fc6646e9595f6c3b4853');
+  // Scope redesign step 1 (7d3fccaf) only names the profile context when a level=profile record list is refused.
+  // Prior pin (before the profile reads): 89c589f73779b3b61fafedb0a1adcf2a7ff84f9c5725fc6646e9595f6c3b4853.
+  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'2455766bede6ef7ad7d498a3feaa188179667c1d689ba2f95b21959c5a4613a9');
   assert.equal(hash(await fs.readFile(path.join(cloud,'worker/result-sanitization.ts'),'utf8')),'0e34c15fcb327f65a6195dec9ded24fae7c96f6d2cb38f36e6a2694db0cf70ff');
   const workerContents=workerSource;
   const workerOutput=path.join(workerDirectory,'continuity.mjs');

@@ -25,7 +25,7 @@ export const currentWorkContract = {
   current_truth: ["state", "task", "decision"],
   context_architecture: "clued-context-v2",
   standard_work_projection: ["state", "task", "decision", "archive", "log"],
-  projection_levels: ["global", "project"],
+  projection_levels: ["global", "profile", "project"],
   online_authority: "authenticated_canonical_service",
   current_sources: ["canonical_records", "active_event_truth_carriers"],
   task_execution_body: "canonical_task_only",
@@ -64,16 +64,16 @@ export const recordTools = [
   {
     name: "clued_record_list",
     description:
-      "Read canonical records at the overall planning level (compatible level=global) or for one effective project. By default, only records proven current by the shared server Currentness Core are returned; an active Event remains a separate search_context current source. Set include_history=true explicitly for historical or diagnostic records, which are not authoritative current rows. Read overall planning priority first, then project State, Task and Decision; use Log or Archive only for history. Every view returns the same canonical id. Opted-in Tasks additionally return task_workflow metadata (the server goal_version, definition, delivery_refs and authorized file locators/Receipts). Each linked source is permission-checked again; an inaccessible source stays unknown. This projection grants no additional read or execution authority. A record list also returns page: total_count is the number of records readable under these arguments, and next_cursor is null on the last page; to read a whole list, call again with cursor=next_cursor until it is null. The list is complete when the number of distinct ids equals total_count and every page reported the same total_count; otherwise records changed meanwhile, so read again from the first page.",
+      "Read canonical records at the overall planning level (compatible level=global), in the personal profile (level=profile, which needs its own read grant and is never part of level=global), or for one effective project. By default, only records proven current by the shared server Currentness Core are returned; an active Event remains a separate search_context current source. Set include_history=true explicitly for historical or diagnostic records, which are not authoritative current rows. Read overall planning priority first, then project State, Task and Decision; use Log or Archive only for history. Every view returns the same canonical id. Opted-in Tasks additionally return task_workflow metadata (the server goal_version, definition, delivery_refs and authorized file locators/Receipts). Each linked source is permission-checked again; an inaccessible source stays unknown. This projection grants no additional read or execution authority. A record list also returns page: total_count is the number of records readable under these arguments, and next_cursor is null on the last page; to read a whole list, call again with cursor=next_cursor until it is null. The list is complete when the number of distinct ids equals total_count and every page reported the same total_count; otherwise records changed meanwhile, so read again from the first page.",
     inputSchema: {
       type: "object",
       required: ["record_type"],
       properties: {
-        level: { type: "string", enum: ["global", "project"], default: "global", description: "Use global for overall planning, or project for one effective project." },
+        level: { type: "string", enum: ["global", "profile", "project"], default: "global", description: "Use global for overall planning, profile for the personal profile, or project for one effective project." },
         project_id: { type: "string", format: "uuid" },
         record_type: {
           type: "string",
-          enum: ["note", "state", "task", "decision", "archive", "log"],
+          enum: ["note", "state", "task", "decision", "profile_fact", "archive", "log"],
         },
         limit: { type: "integer", minimum: 1, maximum: 200, default: 100 },
         include_history: { type: "boolean", default: false, description: "Explicit history/diagnostic view; shadowed records are non-authoritative." },

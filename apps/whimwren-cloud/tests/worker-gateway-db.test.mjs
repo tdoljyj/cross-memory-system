@@ -10,7 +10,7 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import { EXPAND_MIGRATION, toLegacy, toLegacyDeep } from './legacy-name-fixture.mjs';
-import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, CLOSEOUT_MIGRATION, WORKER_SIGNATURES,
+import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, SCOPE_READ_MIGRATION, CLOSEOUT_MIGRATION, WORKER_SIGNATURES,
   assertAuthorizationSuccessorBoundary, assertGatewayCloseoutBoundary, snapshotAuthorizationCallerBoundary,
   snapshotCallerCatalog, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
@@ -500,7 +500,7 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
       // Install accepted independent successors before measuring the authorization pair.
       // Their Native RPC additions must be in the exact baseline, not ignored by it.
       // the two authorization successors replay on their old names, before the rename expand
-      for (const name of migrations.filter(n=>n>CLOSEOUT_MIGRATION&&n!==EXPAND_MIGRATION&&n!==CREDENTIAL_PREFIX_ISSUE_MIGRATION&&!AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(n))) {
+      for (const name of migrations.filter(n=>n>CLOSEOUT_MIGRATION&&n!==EXPAND_MIGRATION&&n!==CREDENTIAL_PREFIX_ISSUE_MIGRATION&&n!==SCOPE_READ_MIGRATION&&!AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(n))) {
         try {
           const laterSql=await fs.readFile(path.join(root,'supabase/migrations',name),'utf8');
           if(name===CLOCK_MIGRATION) await applyClockFixtureCapability(admin,migrator,caller,laterSql);
@@ -524,6 +524,7 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
       // B6 PR-3b (20261219020000): the apc issuer is installed by the authorization successors above,
       // so the credential prefix issue migration runs only here, after them and the expand, and once.
       await migrator.query(await fs.readFile(path.join(root,'supabase/migrations',CREDENTIAL_PREFIX_ISSUE_MIGRATION),'utf8'));
+      await migrator.query(await fs.readFile(path.join(root,'supabase/migrations',SCOPE_READ_MIGRATION),'utf8'));
     });
     // Task 0acec439 (PLAN-projection-watchdog-20261204 §3, T3): with every
     // migration applied, the retired heartbeat RPC no longer exists, and nothing

@@ -150,6 +150,19 @@ async function activateFixture(fixture, exportRoot, expectedCurrentSnapshotVersi
   });
 }
 
+test("profile.md lists every active personal record, not only profile facts", async () => {
+  const source = canonicalSource();
+  source.records.push(
+    record({ id: "rec_personal_note", record_type: "note", scope: "profile", title: "Personal note" }),
+    record({ id: "rec_retired_note", record_type: "note", scope: "profile", title: "Old note", lifecycle_status: "superseded", closure_summary: "Superseded", closed_at: BUILD_EPOCH }),
+  );
+  const { snapshot } = await buildFixture(source);
+  const profile = await readFile(path.join(snapshot, "memory", "profile.md"), "utf8");
+  assert.match(profile, /`rec_profile`/);
+  assert.match(profile, /`rec_personal_note`/);
+  assert.doesNotMatch(profile, /rec_retired_note|rec_global/);
+});
+
 test("M0 emits profile/global/projects, canonical objects, raw Events, evidence, one index and Manifest v6", async () => {
   const { snapshot, result } = await buildFixture();
   const root = path.join(snapshot, "memory");
