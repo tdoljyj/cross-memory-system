@@ -819,7 +819,7 @@ test('T6b readHeadWorkflowJobs 的作业带出 startedAt；原始作业没有 st
 // 认本 PR 的那几条、读 id 最大的一条；最新一条未完成就 PATCH 它，已完成或没有就 POST 新的一条（带 head_sha）。只有托管执行者有这个端口。
 // 修前红：端口没有 readTrainStatus / upsertTrainStatus。
 test('列车状态检查端口：无则 POST、未完成则 PATCH 最新一条、已完成则 POST 新的；别的 PR 的不认；非托管拒', async () => {
-  const HOSTED = 5164952, STATUS = 'kooyumi-train-status';
+  const HOSTED = 5164952, STATUS = 'whimwren-train-status';
   assert.equal(githubSrc.TRAIN_STATUS_CHECK_NAME, STATUS);
   const ext = n => githubSrc.trainStatusExternalId(n, HEAD);
   assert.equal(ext(7), `clued-train:v1:pr:7:head:${HEAD}`);
@@ -868,8 +868,9 @@ test('列车状态检查端口：无则 POST、未完成则 PATCH 最新一条�
 });
 
 // Whimwren rename B7 (readers accept both names): the train's own previous status check is found under the old or the new name;
-// the newest of the PR's decides, another name of this App is not one, and the port still posts under TRAIN_STATUS_CHECK_NAME.
-test('列车状态检查端口：上一条新旧名都认（最新一条定），别的名字不认，写仍用旧名', async () => {
+// the newest of the PR's decides, another name of this App is not one, and the port posts under TRAIN_STATUS_CHECK_NAME (B7 step 2:
+// the new name; a PATCH of an unfinished old-name check renames it).
+test('列车状态检查端口：上一条新旧名都认（最新一条定），别的名字不认，写用新名', async () => {
   const HOSTED = 5164952, ext = n => githubSrc.trainStatusExternalId(n, HEAD);
   assert.deepEqual([...githubSrc.TRAIN_STATUS_CHECK_NAMES], ['kooyumi-train-status', 'whimwren-train-status']);
   const row = (id, name, status) => ({ id, name, head_sha: HEAD, status, conclusion: status === 'completed' ? 'failure' : null,
@@ -880,6 +881,10 @@ test('列车状态检查端口：上一条新旧名都认（最新一条定）�
   };
   const renamed = hosted([row(600, 'kooyumi-train-status', 'completed'), row(601, 'whimwren-train-status', 'queued'), row(700, 'kooyumi-merge-slot', 'queued')]);
   assert.equal((await renamed.port.readTrainStatus({ pr: 7, headSha: HEAD })).id, 601);
+  const legacy = hosted([row(601, 'kooyumi-train-status', 'queued')]);
+  assert.equal((await legacy.port.readTrainStatus({ pr: 7, headSha: HEAD })).id, 601);
+  await legacy.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'in_progress', title: 't', summary: 's', text: '{}' });
+  assert.equal(legacy.f.state.checks.find(check => check.id === 601).name, 'whimwren-train-status');
   assert.deepEqual(await renamed.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'in_progress', title: 't', summary: 's', text: '{}' }),
     { changed: true, id: 601, method: 'PATCH' });
   const other = hosted([row(700, 'whimwren-merge-slot', 'queued')]);

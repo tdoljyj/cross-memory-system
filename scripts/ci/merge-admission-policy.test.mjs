@@ -717,7 +717,7 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
   assert.equal(outcome.admission_mode.label, "normal · docs · reruns 0");
   assert.equal(modeLabel("normal", "docs", row()), "normal · docs · reruns 0");
   const summary = renderSummary(outcome);
-  assert.match(summary, /^## kooyumi-work-admission\n\n\*\*Mode:\*\* `normal` · layer `docs` · source `default` · policy v1\n\*\*Verdict:\*\* `ADMITTED`/);
+  assert.match(summary, /^## whimwren-work-admission\n\n\*\*Mode:\*\* `normal` · layer `docs` · source `default` · policy v1\n\*\*Verdict:\*\* `ADMITTED`/);
   assert.match(summary, /\| work_claim \| owner_grant \| up_to_date \| merge_slot \| reruns_per_head \| auto_merge \| merge_actor \|\n\| --- \| --- \| --- \| --- \| --- \| --- \| --- \|\n\| enforce \| none \| strict_only \| required \| 0 \| allowed \| any \|/);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "merge-admission-main-"));
@@ -742,7 +742,7 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
   const publicationInputs = [];
   const appFetch = async (url, init = {}) => {
     const target = String(url);
-    if (init.method === "POST" && target.endsWith("/check-runs") && !/^whimwren-/.test(JSON.parse(init.body).name)) posts.push(JSON.parse(init.body));
+    if (init.method === "POST" && target.endsWith("/check-runs")) posts.push(JSON.parse(init.body));
     let body, status = 200;
     if (target.includes("/rest/v1/rpc/whimwren_work_verify_v1")) {
       const input = JSON.parse(init.body).p_input;
@@ -771,7 +771,7 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
   await appCheck({ env: { ...appEnv, ADMISSION_OUTCOME: "success", ADMISSION_VERDICT: "ADMITTED", ADMISSION_MODE: "normal · code · reruns 0",
     ADMISSION_MERGE_SLOT: "not_required" }, fetchImpl: appFetch, now: () => 1_800_000_000_000 });
   assert.deepEqual(posts.map((post) => [post.name, post.output.title]), [
-    ["kooyumi-admission-verified", "ADMITTED [normal · code · reruns 0]"],
+    ["whimwren-admission-verified", "ADMITTED [normal · code · reruns 0]"],
   ]);
   assert.equal(publicationInputs.length, 1);
   assert.ok(publicationInputs.every(input => input.action === "publication_begin" && input.head_sha === HEAD && input.pr_ref === "o/r#9"));
@@ -805,6 +805,6 @@ test("B7 rename: isCheckName accepts the old and the new name of each check and 
   assert.equal(isCheckName("kooyumi-train-status-x", "kooyumi-train-status"), false);
   assert.equal(oldCheckName("constructor"), "constructor");
   assert.equal(oldCheckName(undefined), undefined);
-  // The admission App mirrors only CHECK_NAME_PAIRS (postNewNameMirror); the job names stay out of that table.
+  // The admission App posts only CHECK_NAME_PAIRS names (postedCheckName); the job names stay out of that table.
   for (const old of Object.keys(JOB_NAME_PAIRS)) assert.equal(Object.hasOwn(CHECK_NAME_PAIRS, old), false, old);
 });

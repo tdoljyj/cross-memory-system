@@ -40,7 +40,7 @@ concurrency:
 
 jobs:
   tick:
-    name: clued-train-hosted
+    name: whimwren-train-hosted
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-slim
     timeout-minutes: 10

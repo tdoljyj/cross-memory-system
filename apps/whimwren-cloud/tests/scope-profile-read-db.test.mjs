@@ -27,6 +27,7 @@ test('profile scope reads', async (t) => {
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
+  let patched = [];
   try {
     await startCluster(server);
     const admin = server.getPgClient();
@@ -45,7 +46,17 @@ test('profile scope reads', async (t) => {
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations')))
       .filter((name) => name.endsWith('.sql')).sort()) {
-      try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
+      const sql = await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8');
+      if (name.endsWith('_scope_read_profile_v1.sql')) {
+        // Production keeps some function bodies with CRLF line breaks; the migration must still match them.
+        patched = [...new Set([...sql.matchAll(/scope_read_patch\('([^']+)'/g)].map((match) => match[1]))];
+        assert.ok(patched.includes('public.whimwren_record_list(text,jsonb)'));
+        for (const signature of patched) {
+          const body = (await admin.query('select pg_get_functiondef($1::regprocedure) v', [signature])).rows[0].v;
+          await admin.query(body.replace(/\r?\n/g, '\r\n'));
+        }
+      }
+      try { await admin.query(sql); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
     await allowRawTestBindings(admin);
@@ -386,6 +397,12 @@ test('profile scope reads', async (t) => {
             and m.lifecycle_status='active' and m.canonical_scope='global' order by m.updated_at desc`)).rows);
         assert.ok(plan.includes('whimwren_memories_active_standing_scope_idx'), plan);
       } finally { await admin.query('rollback'); }
+    });
+
+    await t.test('patched functions no longer carry CRLF line breaks', async () => {
+      const left = (await admin.query(`select s from unnest($1::text[]) s
+        where strpos(pg_get_functiondef(s::regprocedure),chr(13))>0`, [patched])).rows;
+      assert.deepEqual(left, []);
     });
 
     await t.test('no grant changed', async () => assert.deepEqual(await grants(), grantsBefore));

@@ -101,6 +101,7 @@ import {
   CHECK_NAME_PAIRS,
   checkNames,
   isCheckName,
+  newCheckName,
   oldCheckName,
   resolveMode,
 } from "./merge-admission-policy.mjs";
@@ -2751,7 +2752,7 @@ export async function evaluate(args) {
 }
 
 export const MERGE_SLOT_CHECK_NAME = "kooyumi-merge-slot";
-// Whimwren rename B4: the App posts each of these checks twice while both names are required (CHECK_NAME_PAIRS).
+// Whimwren rename B4/B7: the new name of the merge-slot check; since B7 step 2 the App posts it under this name only (postedCheckName).
 export const MERGE_SLOT_CHECK_NAME_NEW = CHECK_NAME_PAIRS[MERGE_SLOT_CHECK_NAME];
 
 export function mergeSlotRef(repository, branch) {
@@ -2786,7 +2787,7 @@ export function mergeSlotCheck({ admitted, state, ref, until, tip, claimId, bran
   const [modeState, modeLayer] = String(mode ?? "").split(" · ");
   if (!admitted) {
     return { success: false, title: "Not admitted",
-      summary: "kooyumi-work-admission did not admit this head, so it cannot hold the merge slot." };
+      summary: "whimwren-work-admission did not admit this head, so it cannot hold the merge slot." };
   }
   switch (state) {
     case "not_required":
@@ -2978,7 +2979,7 @@ export async function reverify(args) {
 }
 
 export function renderReverifySummary(result) {
-  const lines = ["## kooyumi-work-admission re-verification", ""];
+  const lines = ["## whimwren-work-admission re-verification", ""];
   if (result.mode) {
     lines.push(`**Mode:** \`${result.mode.state}\` · source \`${result.mode.source}\``);
     for (const error of result.mode.errors ?? []) lines.push(`- fail closed to frozen: ${error}`);
@@ -4096,7 +4097,7 @@ async function dispatchAdmitCore({ env, fetchImpl, workspace }) {
 
 export function renderSummary(outcome) {
   const lines = [];
-  lines.push("## kooyumi-work-admission");
+  lines.push("## whimwren-work-admission");
   lines.push("");
   // Merge Admission v0.1 §10: the mode first, then the rules it gave.
   const admission = outcome.admission_mode;
@@ -4180,18 +4181,10 @@ function appendFile(file, text) {
 
 export const APP_CHECK_NAME = "kooyumi-admission-verified";
 export const APP_CHECK_NAME_NEW = CHECK_NAME_PAIRS[APP_CHECK_NAME];
-// The same check again under the new name. Best effort: the old name stays the one the rules read until the switch, so a
-// failure here is reported (new_name_error) and never undoes or fails the old check.
-async function postNewNameMirror(fetchImpl, env, repository, token, body) {
-  const next = CHECK_NAME_PAIRS[body.name];
-  if (!next) return null;
-  try {
-    await appRequest(fetchImpl, env, "POST", `/repos/${repository}/check-runs`, token, { ...body, name: next });
-    return null;
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
-}
+// Whimwren rename B7 step 2 (writers post the new names): the App posts each check once, under its new name only (the
+// dual posting of B4 is gone). APP_CHECK_NAME and MERGE_SLOT_CHECK_NAME stay the old names that readers key on
+// (checkNames/isCheckName accept both) until step 3; postedCheckName is the name that goes on the wire.
+export const postedCheckName = (name) => newCheckName(name) ?? name;
 
 function base64url(input) {
   return Buffer.from(input).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
@@ -4289,12 +4282,11 @@ export async function postAppCheckCore({ env, fetchImpl, now = () => Date.now(),
       ? `pr:${number}:run:${runId}` + (publication?.publication_id ? `:publication:${publication.publication_id}` : "") : undefined;
     publicationPostStarted = true;
     const posting = {
-      name, head_sha: headSha, status: "completed", conclusion: success ? "success" : "failure",
+      name: postedCheckName(name), head_sha: headSha, status: "completed", conclusion: success ? "success" : "failure",
       ...(externalId ? { external_id: externalId } : {}),
       output: { title, summary },
     };
     const check = await appRequest(fetchImpl, env, "POST", `/repos/${repository}/check-runs`, token.token, posting);
-    let mirrored = { ...posting };
     if (publication?.publication_id) {
       const finishReply = await cluedRpc(fetchImpl, env, env.GITHUB_WORKSPACE, VERIFY_RPC, {
         action: "publication_finish", scope: publicationScope,
@@ -4313,15 +4305,9 @@ export async function postAppCheckCore({ env, fetchImpl, now = () => Date.now(),
           },
         });
         success = false;
-        mirrored = { ...posting, conclusion: "failure", output: {
-          title: "REJECTED: handover superseded this publication",
-          summary: "This publication finished after its execution epoch was revoked.",
-        } };
       }
     }
-    const newNameError = await postNewNameMirror(fetchImpl, env, repository, token.token, mirrored);
     return { posted: true, head_sha: headSha, conclusion: success ? "success" : "failure", check_run_id: check.id ?? null,
-      ...(newNameError ? { new_name_error: newNameError } : {}),
       ...(publication?.publication_id ? { external_id: externalId, publication_observation: {
         publication_id: publication.publication_id, begin_receipt_id: publication.receipt_id,
         begin_execution_epoch: publication.execution_epoch ?? publication.claim?.execution_epoch,
@@ -4433,13 +4419,12 @@ export async function postModeAdmission({ env, fetchImpl, now = () => Date.now()
     const runId = String(env.GITHUB_RUN_ID ?? "").trim();
     const externalId = /^[0-9]{1,10}$/.test(number) && /^[0-9]{1,20}$/.test(runId) ? `pr:${number}:run:${runId}` : undefined;
     const inProgress = {
-      name: APP_CHECK_NAME, head_sha: headSha, status: "in_progress", ...(externalId ? { external_id: externalId } : {}),
+      name: postedCheckName(APP_CHECK_NAME), head_sha: headSha, status: "in_progress", ...(externalId ? { external_id: externalId } : {}),
       output: train ? { title: TRAIN_ADMITTED_TITLE, summary: `${summary}\n\n已准入：这个提交由托管列车成批落地，PR 页面不合入；这条检查不结束。\n\n${admissionModeLine(admissionMode, true)}` }
         : { title: TRAIN_LANDS_TITLE, summary: `准入模式为节点：这个提交由列车落地，PR 页面不合入；这条检查不结束。\n\n${line}` },
     };
     const check = await appRequest(fetchImpl, env, "POST", `/repos/${repository}/check-runs`, token.token, inProgress);
-    const newNameError = await postNewNameMirror(fetchImpl, env, repository, token.token, inProgress);
-    return { posted: true, head_sha: headSha, conclusion: null, check_run_id: check.id ?? null, ...(newNameError ? { new_name_error: newNameError } : {}) };
+    return { posted: true, head_sha: headSha, conclusion: null, check_run_id: check.id ?? null };
   } catch (error) {
     return { posted: false, error: error instanceof Error ? error.message : String(error) };
   }
@@ -4525,7 +4510,7 @@ export async function appCheck({ env, fetchImpl, now = () => Date.now(), observa
   }
   const result = unread ?? await postModeAdmission({
     env, fetchImpl, now, observation_recorder, admissionMode, headSha, success, title: mode ? `${verdict} [${mode}]` : verdict, prNumber: env.ADMISSION_PR_NUMBER,
-    summary: `kooyumi-work-admission ${success ? "admitted" : "did not admit"} this head (run ${env.GITHUB_RUN_ID ?? "?"})${mode ? ` in mode ${mode}` : ""}.`,
+    summary: `whimwren-work-admission ${success ? "admitted" : "did not admit"} this head (run ${env.GITHUB_RUN_ID ?? "?"})${mode ? ` in mode ${mode}` : ""}.`,
   });
   result.admission_mode = admissionMode ? { mode: admissionMode.mode, generation: admissionMode.generation } : null;
   // The lease cycles nobody claimed are counted by asking again as long as Whimwren says so; then the list of the generation that
@@ -4757,7 +4742,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, fetc
     console.log(JSON.stringify(result, null, 2));
     appendFile(env.GITHUB_STEP_SUMMARY, renderReverifySummary(result));
     if (result.errors.length) {
-      console.error(`::error title=kooyumi-work-admission re-verification::${result.errors.length} PR(s) could not be re-verified`);
+      console.error(`::error title=whimwren-work-admission re-verification::${result.errors.length} PR(s) could not be re-verified`);
       return 1;
     }
     return 0;
@@ -4802,20 +4787,20 @@ export async function main(argv = process.argv.slice(2), env = process.env, fetc
     "",
   ].join("\n"));
   if (outcome.error) {
-    console.error(`::error title=kooyumi-work-admission::${withTokenHint(outcome.error)}`);
+    console.error(`::error title=whimwren-work-admission::${withTokenHint(outcome.error)}`);
     return 1;
   }
   // PR_NOT_OPEN: the workflow posts no check for it, but the run still fails:
   // the runner hook admits a workflow-changing pull request's jobs on the
   // admission run's success alone (confirmation review MAJOR-N1).
   if (outcome.verdict === "PR_NOT_OPEN") {
-    console.error(`::error title=kooyumi-work-admission::${outcome.reasons.join("; ")}`);
+    console.error(`::error title=whimwren-work-admission::${outcome.reasons.join("; ")}`);
     return 1;
   }
   if (!outcome.admitted) {
     const text = withTokenHint(`${outcome.verdict}: ${outcome.reasons.join("; ")}`);
     if (mode === "required" || mode === "dispatch-admit") {
-      console.error(`::error title=kooyumi-work-admission::${text}`);
+      console.error(`::error title=whimwren-work-admission::${text}`);
       return 1;
     }
     // Merge Admission step 2 (review MAJOR-1): on attempt 1 a gate that does

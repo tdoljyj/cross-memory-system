@@ -8,7 +8,7 @@ import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过
 
 // 已审定的候选工作流摘要，原样内联自 merge-reconcile-config.mjs#MERGE_RECONCILE_WORKFLOW_SHA256（该模块随执行器删除；
 // 常驻已不再装载这份配置，测试只借这个常量钉住 Source）。
-const MERGE_RECONCILE_WORKFLOW_SHA256='4c8f699d20bb67c7d200504e25e43e2f4e200e8613aa3eb586b3f3ebb3d42f1c';
+const MERGE_RECONCILE_WORKFLOW_SHA256='265121a422754639e842f9fb8811cba97815064b61687a51ed5fdfb7050667fd';
 
 const root=path.resolve(new URL('../../',import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,'$1'));
 const yaml=createRequire(cloudPackageJson())('yaml');
