@@ -10,7 +10,7 @@ Whimwren 是一个让人发现有趣内容、好用应用和新玩法的数字�
 
 当前产品版本以根目录 [`VERSION`](./VERSION) 为准。
 
-当前品牌名称为 **Whimwren**（原 BeamingFace、Clued）。新域名定为 whimwren.com，尚未绑定上线；上一版品牌域名 [beamingface.com](https://beamingface.com) 与 [dev.beamingface.com](https://dev.beamingface.com) 也只是配置目标，未核验上线。上一版品牌材料见[品牌展示与更名规范 v0.4（BeamingFace，固定，Google Drive）](https://drive.google.com/file/d/1g7G1OPK_CLT4f39whfWyIcQzVm0ygeP5/view)。文档改名不代表新域名已经绑定或上线。
+当前品牌名称为 **Whimwren**（原 BeamingFace、Clued）。正式域名为 whimwren.com（网站、Connect 与 MCP 均在此）；上一版品牌域名 [beamingface.com](https://beamingface.com) 与 [dev.beamingface.com](https://dev.beamingface.com) 也只是配置目标，未核验上线。上一版品牌材料见[品牌展示与更名规范 v0.4（BeamingFace，固定，Google Drive）](https://drive.google.com/file/d/1g7G1OPK_CLT4f39whfWyIcQzVm0ygeP5/view)。
 
 `Kooyumi` / `KooYomi` / `Clued` / `clued` 仍保留在技术兼容标识中，包括目录和包名、Skill/MCP 工具名、RPC/Schema、协议字串、存储键、旧接口与域名、正式工作流、版本标签及历史原件。其中目录和包名、工具名、RPC/Schema、协议字串、存储键和工作流会按批次改为 `whimwren`，改完之前照旧可用；旧接口与域名在新入口跑通后才撤下；版本标签、历史原件、固定版本的披露和确认摘要不改；GitHub 仓库标识仍为 `cross-memory-system`。上一次更名见[品牌更名说明](./archive/docs/maintenance/beamingface-branding.md)。
 
@@ -18,11 +18,10 @@ Whimwren 是一个让人发现有趣内容、好用应用和新玩法的数字�
 
 普通用户不需要 clone、浏览或直接依赖本仓库。
 
-- 新域名 whimwren.com 尚未上线；上一版品牌的正式域名：<https://beamingface.com>；开发域名：<https://dev.beamingface.com>（待完成绑定与上线核验）。
-- 切换前的现有网站与 Connect 入口：<https://kooyomi.com> · <https://kooyomi.com/connect>。
+- 网站与 Connect 入口：<https://whimwren.com> · <https://whimwren.com/connect>。上一版品牌域名 <https://beamingface.com> / <https://dev.beamingface.com> 仍待完成绑定与上线核验。
 - Whimwren Skill：[Skill 入口](./skills/whimwren/SKILL.md) · [安装与更新说明](./skills/README.md)。供支持 Skill 的 Agent 读取和维护经授权的个人与项目上下文，也用于 Whimwren 的开发与维护；技术兼容名称仍为 `clued`。
 - 使用 Skill 前，先在客户端连接 Whimwren MCP 并完成授权，再启用 Skill。Skill 提供操作指引；安装 Skill 本身不会建立 MCP 连接、创建账户或增加访问权限。
-- MCP/OAuth 继续使用已注册的 `https://kooyumi.pixelgrav.com/mcp`；既有 `clued.pixelgrav.com` 连接保留各自的 resource、issuer 和 Binding。主站更名不迁移这些技术身份，不复制旧 token。
+- MCP/OAuth 入口：`https://whimwren.com/mcp`。旧域名 `kooyomi.com`、`kooyumi.pixelgrav.com`、`clued.pixelgrav.com` 不再作为入口，正在改名 B8-I 中撤下；旧域上的既有连接改连新入口要走客户端正常 OAuth，不迁移旧 resource、issuer 和 Binding，不复制旧 token。
 - 产品运行时通过正式的 App / Web / Agent / MCP 入口访问 Whimwren 服务。
 - Git/GitHub 仅参与开发、验证、构建、发布与治理，不作为普通用户请求中转层或产品可用性的前提。
 

@@ -68,8 +68,8 @@ class BundleTests(unittest.TestCase):
     def test_brand_and_versions_follow_the_rename(self):
         self.assertEqual(bundle.INTERFACE["displayName"], "Whimwren")
         self.assertNotIn("BeamingFace", bundle.DESCRIPTION)
-        self.assertEqual(bundle.PACKAGE_VERSION, "1.0.7")
-        self.assertEqual(bundle.__version__, "1.0.6")
+        self.assertEqual(bundle.PACKAGE_VERSION, "1.0.8")
+        self.assertEqual(bundle.__version__, "1.0.7")
 
     def test_bundle_version_matches_the_component_registry(self):
         registry = json.loads((Path(__file__).absolute().parents[2] / "config/clued-components.json")

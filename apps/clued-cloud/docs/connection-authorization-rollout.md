@@ -102,10 +102,11 @@ Binding secret in provider props. Only a hash is stored by the Whimwren database
 
 ## Actual targets and prerequisites
 
-Production is Worker `clued-cloud`, with its public site at `https://kooyomi.com`, backed by
-Supabase project `ccxsikzwxlolxqlosril` (`clued-prod`). The compatible
-`kooyumi.pixelgrav.com` and `clued.pixelgrav.com` MCP/OAuth origins retain their
-own resource, issuer and Binding identities. The repository Sites project
+Production is Worker `whimwren-cloud`, with its public site, Connect and MCP/OAuth at
+`https://whimwren.com`, backed by Supabase project `ccxsikzwxlolxqlosril` (`clued-prod`).
+The legacy `kooyomi.com`, `kooyumi.pixelgrav.com` and `clued.pixelgrav.com` domains are
+no longer entry points and are being retired in rename batch B8-I; until then their
+MCP/OAuth origins retain their own resource, issuer and Binding identities. The repository Sites project
 `appgprj_6a8a7bff59548191b5250e5c28b8c80c` is a different publishing target.
 Do not deploy this change to Sites as a substitute for the production Worker.
 
@@ -144,7 +145,7 @@ configure these on the same reviewed Worker version:
 
 | Setting | Required value / handling |
 |---|---|
-| `WHIMWREN_OAUTH_ORIGIN` | Exact HTTPS origin, no path or trailing slash; production is `https://clued.pixelgrav.com` |
+| `WHIMWREN_OAUTH_ORIGIN` | Exact HTTPS origin, no path or trailing slash. In production this primary slot still holds the legacy `https://clued.pixelgrav.com`, which is being retired in B8-I; the current origin `https://whimwren.com` is configured as `WHIMWREN_COM_OAUTH_ORIGIN` |
 | `SUPABASE_URL` | The approved environment's Supabase API URL |
 | `SUPABASE_PUBLISHABLE_KEY` | Publishable key for that same environment; never a service-role key |
 | `OAUTH_KV` | Dedicated OAuth provider namespace for that environment |
