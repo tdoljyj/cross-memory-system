@@ -91,7 +91,7 @@ jobs:
       - name: Install isolated replay dependencies
         timeout-minutes: 20
         shell: bash
-        run: node scripts/ci/ci-deps.mjs install apps/clued-cloud
+        run: node scripts/ci/ci-deps.mjs install apps/whimwren-cloud
       - name: Replay the previous sealed package interfaces
         id: replay
         timeout-minutes: 30

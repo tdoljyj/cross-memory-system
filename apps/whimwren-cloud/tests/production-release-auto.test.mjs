@@ -5,7 +5,7 @@
 // whimwren-migrate-on-main.yml only in FABLE §4's two cases. The release workflow gains no trigger and no job: its push
 // branch admits deploy and release on the caller's first attempt, and the deploy token is passed by the release call alone.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -131,7 +131,7 @@ test('C2-8: the plan job also plans the release, with no credential and the whol
   assert.equal(step.run, 'node scripts/release-plan.mjs');
   assert.equal(step.env, undefined, 'no credential reaches the release plan');
   assert.ok(plan.steps.indexOf(step) > plan.steps.findIndex((entry) => entry.id === 'plan'), 'after the migration plan');
-  assert.equal(plan.defaults.run['working-directory'], 'apps/clued-cloud');
+  assert.equal(plan.defaults.run['working-directory'], 'apps/whimwren-cloud');
 });
 
 test('C2-8: a plan that finds the push is no longer main\'s tip yields with mode \'\' and ends successfully', async () => {
@@ -922,4 +922,30 @@ test('PR-B 3: the called workflow decides in its own plan job; a failed replay s
   assert.ok(steps.indexOf('Record the previous package interface replay') > steps.indexOf('Require the previous package interface replay'));
   assert.match(JSON.stringify(publish.steps), /publish\.mjs publish --workflow --commit/);
   assert.doesNotMatch(calleeText, /CLOUDFLARE_DEPLOY_TOKEN|CLUED_PRODUCTION_BACKUP_KEY/);
+});
+
+// Task c7f69a04: an app directory the release workflows run in must exist in the checkout (a rename that misses a
+// workflow stops every automatic release at its first step).
+test('c7f69a04: every app directory the four release workflows run in exists and has a package.json', () => {
+  for (const name of ['whimwren-migrate-on-main', 'whimwren-fleet-publish', 'whimwren-cloud-release-recover',
+    'whimwren-cloud-production-release']) {
+    const references = [];
+    const take = (text, pattern) => { for (const match of String(text).matchAll(pattern)) references.push(match[1]); };
+    const walk = (node) => {
+      if (typeof node === 'string') {
+        take(node, /ci-deps\.mjs\s+install\s+["']?(apps\/[\w.-]+)/g);
+        take(node, /(apps\/[\w.-]+)\/node_modules\/wrangler\//g);
+      }
+      if (!node || typeof node !== 'object') return;
+      for (const [key, value] of Object.entries(node)) {
+        if (key === 'working-directory' || key === 'cache-dependency-path') take(value, /(apps\/[\w.-]+)/g);
+        walk(value);
+      }
+    };
+    walk(parseYaml(readFileSync(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8')));
+    assert.ok(references.length > 0, `${name}: no app directory reference found`);
+    const missing = [...new Set(references)].filter((directory) =>
+      !existsSync(new URL(`../../../${directory}/package.json`, import.meta.url)));
+    assert.deepEqual(missing, [], `${name}: app directories without a package.json in the checkout`);
+  }
 });
