@@ -91,18 +91,19 @@ let workSeq = 0;
 const upgrade = (w, n, over = {}) => upgradeNode({ artifactPath: w.tar, artifactSha256: w.release.source.archive_sha256, acceptance: w.acceptance, root: n.root,
   workDir: path.join(n.dir, `upgrade-${workSeq += 1}`), ...over });
 
-test('同一 Source 的调试安装仍须投递正式升级', { timeout: 900_000 }, async t => {
+test('同一 Source 的调试安装仍须投递正式升级', async t => {
   const w = await getWorld();
+  const now = Date.parse('2026-11-27T00:01:00Z');
   const tree = new Map(readTar(await fs.readFile(w.tar)).map(e => [e.path, e.data]));
   const recordSourceFiles = JSON.parse(tree.get(`tree/${CLOSURE}`)).paths.map(p => {
     const bytes = tree.get(`tree/${p}`);
     return { path: p, sha256: sha(bytes), bytes: bytes.length };
   });
-  const n = await nodeSite(t, 'x', w.fleet, { recordOverrides: { sourceCommit: w.commit }, recordSourceFiles });
+  const n = await nodeSite(t, 'x', w.fleet, { now, recordOverrides: { sourceCommit: w.commit }, recordSourceFiles });
   assert.equal(n.pkg.ciSource, w.acceptance.ciSourceManifestSha256);
   assert.equal(n.pkg.residentSha, w.release.source.resident_manifest_sha256);
   const q = requester();
-  const result = await upgrade(w, n, { request: q.request, wslConfigPath: path.join(n.dir, '.wslconfig') });
+  const result = await upgrade(w, n, { now, request: q.request, wslConfigPath: path.join(n.dir, '.wslconfig') });
   assert.equal(result.status, 'FLEET_NODE_UPGRADE_REQUESTED', JSON.stringify(result));
   assert.equal(q.calls.length, 1);
   assert.equal(q.calls[0].decisionRef, w.acceptance.fleetRefs.ownerDecisionRef);
@@ -124,10 +125,10 @@ test('同一 Source 的调试安装仍须投递正式升级', { timeout: 900_000
     await fs.writeFile(currentFile, JSON.stringify({ ...cur, installReceiptSha256: sha(bytes) }));
   };
   await markInstalled({ ...id, archiveSha256: 'f'.repeat(64) });
-  const wrongArchive = await upgrade(w, n, { noRequest: true });
+  const wrongArchive = await upgrade(w, n, { now, noRequest: true });
   assert.equal(wrongArchive.status, 'FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED', JSON.stringify(wrongArchive));
   await markInstalled(id);
-  const installed = await upgrade(w, n, { request: q.request, wslConfigPath: path.join(n.dir, '.wslconfig') });
+  const installed = await upgrade(w, n, { now, request: q.request, wslConfigPath: path.join(n.dir, '.wslconfig') });
   assert.equal(installed.status, 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', JSON.stringify(installed));
   assert.equal(q.calls.length, 1);
 });
