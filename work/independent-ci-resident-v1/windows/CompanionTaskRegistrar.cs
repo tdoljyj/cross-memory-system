@@ -24,6 +24,10 @@
 //   CluedCompanionTaskRegistrar.exe root-shell "C:\ProgramData\CluedIndependentCI\resident"
 //       A new random password for the account and its existing password task, then wsl.exe --distribution <D> --user root in a new
 //       console as the account: the Owner's way into the resident distribution's root.
+//   CluedCompanionTaskRegistrar.exe terminate-distribution <companionSid>
+//       During drained fleet removal, use the same native account logon to
+//       terminate only CluedResident-Linux. The caller has stopped its tasks
+//       and checked the registered VHDX before asking for termination.
 //   CluedCompanionTaskRegistrar.exe root-run "C:\ProgramData\CluedIndependentCI\resident" <scriptPath> <sha256hex> <outDir> <timeoutSeconds>
 //       One pinned root script in the resident distribution as the companion account (a reinstall's Linux steps; no console). The
 //       script is <root>\install\linux-run-<32hex>\script.sh and outDir is that directory's out\ (both made by the elevated caller: the
@@ -189,6 +193,7 @@ public static class RegistrarCore {
   public const int ImportDoneExitCode = 0x434C4901;
   public const string ImportTaskSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)";
   public const string WslExe = @"C:\Program Files\WSL\wsl.exe";
+  public static string TerminateDistributionCommandLine() { return "\"" + WslExe + "\" --terminate CluedResident-Linux"; }
   public const string MachineWslClientScript = @"# Shared with RegistrarCore.MachineWslClientScript; tests hold the resolver identical.
 # Definitions only. No WSL command, installation or account change occurs here.
 function Get-CluedMachineWslClient {
@@ -797,6 +802,7 @@ public static class CluedCompanionTaskRegistrar {
       if ((args.Length == 2 || (args.Length == 5 && long.TryParse(args[4], out uidArg) && uidArg >= 0 && uidArg <= 4294967295L)) && args[0] == "register-account" && string.Equals(args[1], RegistrarCore.FixedRoot, StringComparison.OrdinalIgnoreCase))
         return RegisterAccount(RegistrarCore.FixedRoot, args.Length == 5 ? args[2] : null, args.Length == 5 ? args[3] : null, uidArg, false, null);
       if (args.Length == 2 && args[0] == "root-shell" && string.Equals(args[1], RegistrarCore.FixedRoot, StringComparison.OrdinalIgnoreCase)) return RegisterAccount(RegistrarCore.FixedRoot, null, null, -1, true, null);
+      if (args.Length == 2 && args[0] == "terminate-distribution" && RegistrarCore.ValidSid(args[1])) return TerminateDistribution(args[1]);
       if (args.Length == 2 && args[0] == "remove-account" && RegistrarCore.ValidAccountName(args[1])) return RemoveAccount(args[1]);
       if (args.Length == 2 && args[0] == "prepare-account" && RegistrarCore.ValidAccountName(args[1])) return PrepareAccount(args[1]);
       if (args.Length == 2 && args[0] == "account-facts" && RegistrarCore.ValidSid(args[1])) return AccountFacts(args[1]);
@@ -1051,6 +1057,38 @@ public static class CluedCompanionTaskRegistrar {
       ZeroMemory(r, new UIntPtr(RandomBytes)); Marshal.FreeHGlobal(r);
       if (pw != IntPtr.Zero) { ZeroMemory(pw, bytes); Marshal.FreeHGlobal(pw); }
     }
+  }
+  static int TerminateDistribution(string sid) {
+    string account = Environment.MachineName + @"\clued-companion";
+    if (SidOf(account) != sid) { Print("COMPANION_ACCOUNT_SID_REFUSED", null); return 2; }
+    string why = AccountRefusalOf(sid) ?? RegistrarCore.MachineWslClientRefusal();
+    if (why != null) { Print(why, null); return 2; }
+    IntPtr pw = NewRandomPassword();
+    PROCESS_INFORMATION pi;
+    try {
+      int parmErr;
+      IntPtr info = pw;
+      int result = NetUserSetInfo(null, "clued-companion", 1003, ref info, out parmErr);
+      if (result != 0) { Print("ACCOUNT_PASSWORD_NOT_SET", result.ToString()); return 1; }
+      STARTUPINFO si = new STARTUPINFO(); si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
+      var cmd = new StringBuilder(RegistrarCore.TerminateDistributionCommandLine());
+      if (!CreateProcessWithLogonW("clued-companion", Environment.MachineName, pw, 1, RegistrarCore.WslExe,
+          cmd, 0x08000000, IntPtr.Zero, @"C:\Windows\System32", ref si, out pi)) {
+        Print("COMPANION_WSL_TERMINATE_NOT_STARTED", Marshal.GetLastWin32Error().ToString()); return 1;
+      }
+    } finally {
+      ZeroMemory(pw, new UIntPtr((uint)((RegistrarCore.RandomPasswordChars + 1) * 2)));
+      Marshal.FreeHGlobal(pw);
+    }
+    CloseHandle(pi.hThread);
+    try {
+      uint wait = WaitForSingleObject(pi.hProcess, 60000), exit;
+      if (wait != 0 || !GetExitCodeProcess(pi.hProcess, out exit)) {
+        Print("COMPANION_WSL_TERMINATE_UNCONFIRMED", wait.ToString()); return 1;
+      }
+      if (exit != 0) { Print("COMPANION_WSL_TERMINATE_FAILED", exit.ToString()); return 1; }
+      Print("COMPANION_WSL_TERMINATED", null); return 0;
+    } finally { CloseHandle(pi.hProcess); }
   }
   // RegisterTaskDefinition with a password, through the folder's own vtable (the password only as VARIANT(BSTR)).
   static int RegisterWithPassword(object folder, object def, string taskName, string account, IntPtr bstr, string sddl) {

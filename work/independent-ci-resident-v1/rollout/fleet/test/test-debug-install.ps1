@@ -1,5 +1,5 @@
 param([Parameter(Mandatory)][string]$Work, [string]$Incoming, [switch]$HostTarget, [switch]$FailureDetails, [switch]$CarryShape,
-  [switch]$ZeroNodeConsentRound, [switch]$ConsentResume, [switch]$CompanionCleanup)
+  [switch]$ZeroNodeConsentRound, [switch]$ConsentResume, [switch]$CompanionCleanup, [switch]$CleanupCompleteResume)
 $ErrorActionPreference = 'Stop'
 $fixtureRoot = $Work
 . (Join-Path $PSScriptRoot '..\bootstrap.ps1')
@@ -12,10 +12,12 @@ if ($CompanionCleanup) {
   $sid = 'S-1-5-21-1-2-3-1002'
   $id = '{71000000-0000-4000-8000-000000000001}'
   $other = '{71000000-0000-4000-8000-000000000002}'
-  $disk = Join-Path $Work 'ext4.vhdx'
+  $target = Join-Path $Work 'CluedResident-Linux'
+  [void][IO.Directory]::CreateDirectory($target)
+  $disk = Join-Path $target 'ext4.vhdx'
   $name = $FleetResources.distribution
-  $row = @{id=$id; name=$name; ownerSid=$sid; basePath=$Work; kind='dedicated'; recordedDirectory=$Work}
-  $key = [pscustomobject]@{ values=@{DistributionName=$name; BasePath=('\\?\' + $Work); VhdFileName='ext4.vhdx'} }
+  $row = @{id=$id; name=$name; ownerSid=$sid; basePath=$target; kind='dedicated'; recordedDirectory=$target}
+  $key = [pscustomobject]@{ values=@{DistributionName=$name; BasePath=('\\?\' + $target); VhdFileName='ext4.vhdx'} }
   $key | Add-Member ScriptMethod GetValue { param($value) $this.values[$value] }
   $key | Add-Member ScriptMethod Dispose { }
   $lxss = [pscustomobject]@{ keys=@{ $id=$key; $other=[pscustomobject]@{ keep=$true } }; default=$id; failDelete=$false }
@@ -35,13 +37,23 @@ if ($CompanionCleanup) {
     Assert-Test ($ownerSid -ceq $sid -and $Writable) 'WRONG_WRITABLE_HIVE'
     & $action $lxss
   }
-  function Remove-FixtureCompanionWsl { Invoke-FleetOwnedWsl $row 'remove' ('a' * 32) }
+  function Get-FleetWslRegistryRows([string]$ownerSid) {
+    if ($ownerSid -ceq $row.ownerSid -and $lxss.keys.ContainsKey($row.id)) {
+      @{id=$row.id; name=$row.name; basePath=$row.basePath}
+    }
+  }
+  function Remove-FixtureCompanionWsl { Invoke-FleetOwnedWsl $row 'remove' ('a' * 32) $terminate }
   function Get-FixtureRefusal { try { $null = Remove-FixtureCompanionWsl; 'ACCEPTED' } catch { $_.Exception.Message } }
+  $terminate = $null
   [IO.File]::WriteAllText($disk, 'fixture-only')
+  $diagnostic = Join-Path $target 'companion-wsl-import-result.json'
+  $partial = Join-Path $target 'ext4.vhdx.partial'
+  $temporary = $diagnostic + '.' + ('a' * 32) + '.tmp'
+  foreach ($entry in @($diagnostic, $partial, $temporary)) { [IO.File]::WriteAllText($entry, 'fixture-only') }
   $key.values.BasePath = Join-Path $Work 'unrelated'
   $code = Get-FixtureRefusal
   Assert-Test ($code -ceq 'FLEET_WSL_REGISTRATION_CHANGED' -and [IO.File]::Exists($disk)) ('CHANGED_REGISTRATION: ' + $code)
-  $key.values.BasePath = '\\?\' + $Work
+  $key.values.BasePath = '\\?\' + $target
   $key.values.VhdFileName = 'other.vhdx'
   Assert-Test ((Get-FixtureRefusal) -ceq 'FLEET_WSL_REGISTRATION_CHANGED') 'WRONG_VHDX_NAME_ACCEPTED'
   $key.values.VhdFileName = 'ext4.vhdx'
@@ -49,10 +61,19 @@ if ($CompanionCleanup) {
   New-Item -Path $alias -ItemType HardLink -Target $disk | Out-Null
   Assert-Test ((Get-FixtureRefusal) -ceq 'FLEET_WSL_DISK_IDENTITY_REFUSED' -and $lxss.keys.ContainsKey($id)) 'HARD_LINK_ACCEPTED'
   [IO.File]::Delete($alias)
+  $termination = @{calls=0}
+  $terminate = {
+    param($subject)
+    Assert-Test ($subject.id -ceq $lxss.default -and $subject.ownerSid -ceq $sid -and $subject.basePath -ceq $target -and
+      $lxss.keys.ContainsKey($subject.id)) 'TERMINATION_SUBJECT_CHANGED'
+    $termination.calls++
+  }
   function Wait-FleetWslDiskRelease { throw 'FLEET_WSL_DISK_IN_USE' }
   $busy = [IO.File]::Open($disk, 'Open', 'ReadWrite', 'None')
   try {
-    Assert-Test ((Get-FixtureRefusal) -ceq 'FLEET_WSL_DISK_IN_USE' -and $lxss.keys.ContainsKey($id)) 'BUSY_DISK_REGISTRATION_REMOVED'
+    $code = Get-FixtureRefusal
+    Assert-Test ($code -ceq 'FLEET_WSL_DISK_IN_USE' -and $termination.calls -eq 1 -and
+      $lxss.keys.ContainsKey($id)) ('BUSY_DISK_NOT_SAFELY_TERMINATED: ' + $code)
   } finally { $busy.Dispose() }
   $lxss.failDelete = $true
   Assert-Test ((Get-FixtureRefusal) -like '*INJECTED_REGISTRY_FAILURE*' -and -not [IO.File]::Exists($disk) -and
@@ -60,6 +81,7 @@ if ($CompanionCleanup) {
   $lxss.failDelete = $false
   Assert-Test ((Remove-FixtureCompanionWsl) -eq 0 -and -not $lxss.keys.ContainsKey($id) -and $null -eq $lxss.default -and
     $lxss.keys[$other].keep) 'RETRY_DID_NOT_REMOVE_EXACT_REGISTRATION'
+  Assert-Test (-not [IO.Directory]::Exists($target)) 'REGISTERED_COMPANION_DIRECTORY_NOT_REMOVED'
 
   # Round six left the cursor at cleanup and the same live operation delisted.
   $grant = '71000000-0000-4000-8000-000000000003'
@@ -104,6 +126,76 @@ if ($CompanionCleanup) {
   $done = Invoke-FleetLifecycle $ctx 'Reinstall' $journal ${function:Get-FleetStepState} ${function:Invoke-FleetStep}
   Assert-Test ($done.status -ceq 'FLEET_LIFECYCLE_COMPLETE' -and $done.operationId -ceq $progress.operationId -and
     $resume.cleanups -eq 1 -and $resume.installs -eq 1) 'DELISTED_RETRY_DID_NOT_REACH_INSTALL'
+  return
+}
+
+if ($CleanupCompleteResume) {
+  $FleetResources.ciRoot = Join-Path $Work 'ci'
+  $FleetResources.journalRoot = Join-Path $Work 'journal'
+  $operator = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $sid = 'S-1-5-21-1-2-3-1002'
+  $target = Join-Path $Work 'external\CluedResident-Linux'
+  [void][IO.Directory]::CreateDirectory($target)
+  $disk = Join-Path $target 'ext4.vhdx'
+  $diagnostic = Join-Path $target 'companion-wsl-import-result.json'
+  [IO.File]::WriteAllText($disk, 'fixture-only')
+  [IO.File]::WriteAllText($diagnostic, 'fixture-only')
+  $shared = Join-Path $Work 'CluedCI-Linux'
+  [void][IO.Directory]::CreateDirectory($shared)
+  $sharedDisk = Join-Path $shared 'ext4.vhdx'
+  [IO.File]::WriteAllText($sharedDisk, 'shared')
+  $record = @{contract='clued.independent-ci.companion-wsl/1'; stage='qualified'; companionSid=$sid
+    distro=$FleetResources.distribution; target=$disk}
+  $ctx = @{machine='FIXTURE'; operatorSid=$operator; archiveSha256=('a'*64); acceptanceSha256=('b'*64)
+    action='Install'; debugBaseSha256=('c'*64); sourceSha256=('d'*64)}
+  $progress = New-FleetProgress $ctx 'Reinstall'
+  $progress.step = 'install'
+  $progress.debugCleanupComplete = $true
+  $progress.drainReceiptId = '71000000-0000-4000-8000-000000000004'
+  $journal = Join-Path $Work 'retry.json'
+  Write-FleetProgress $journal $progress
+  $ctx.archiveSha256 = 'e'*64
+  $ctx.acceptanceSha256 = 'f'*64
+  $resume = @{checks=0; installs=0; overlap=$true}
+  function Assert-FleetDebugAttemptIdle($progress) {}
+  function Read-FleetDebugDrain($context) {
+    Assert-Test ($context.drainProgress.step -ceq 'install' -and $context.drainProgress.debugCleanupComplete) 'WRONG_RESUME_CURSOR'
+    $resume.checks++
+  }
+  function Invoke-FleetMaintenance { throw 'ALREADY_DELISTED_RESUME_REENTERED_MAINTENANCE' }
+  function Invoke-FleetCleanup { throw 'ALREADY_DELISTED_RESUME_REPEATED_CLEANUP' }
+  function Get-LocalUser { @{SID=@{Value=$sid}} }
+  function Get-FleetWslRegistryRows([string]$ownerSid) {
+    if ($ownerSid -ceq $operator) {
+      @{id='{71000000-0000-4000-8000-000000000001}'; name='CluedCI-Linux'; basePath=$(if ($resume.overlap) { $target } else { $shared })}
+    }
+  }
+  $ctx.checkConnection = { param($context, $carry) @{companionWsl=$record} }
+  $ctx.observeInstall = { param($context) if ($resume.installs -gt 0) { @{sourceSha256=$context.sourceSha256} } }
+  $ctx.install = {
+    param($context)
+    Assert-Test (-not [IO.Directory]::Exists($target)) 'INSTALL_REACHED_WITH_OLD_WSL_CONTENTS'
+    $resume.installs++
+    @{sourceSha256=$context.sourceSha256}
+  }
+  $refused = try {
+    $null = Invoke-FleetLifecycle $ctx 'Reinstall' $journal ${function:Get-FleetStepState} ${function:Invoke-FleetStep}
+    'ACCEPTED'
+  } catch { $_.Exception.Message }
+  Assert-Test ($refused -ceq 'FLEET_WSL_CLEANUP_PATH_IN_USE' -and [IO.File]::Exists($disk)) ('SHARED_WSL_DIRECTORY_NOT_REFUSED: ' + $refused)
+  $resume.overlap = $false
+  $unknown = Join-Path $target 'unrelated.txt'
+  [IO.File]::WriteAllText($unknown, 'unrelated')
+  $refused = try {
+    $null = Invoke-FleetLifecycle $ctx 'Reinstall' $journal ${function:Get-FleetStepState} ${function:Invoke-FleetStep}
+    'ACCEPTED'
+  } catch { $_.Exception.Message }
+  Assert-Test ($refused -ceq 'FLEET_WSL_CLEANUP_ENTRY_REFUSED' -and [IO.File]::Exists($unknown) -and
+    [IO.File]::Exists($disk)) ('UNKNOWN_FILE_NOT_REFUSED: ' + $refused)
+  [IO.File]::Delete($unknown)
+  $done = Invoke-FleetLifecycle $ctx 'Reinstall' $journal ${function:Get-FleetStepState} ${function:Invoke-FleetStep}
+  Assert-Test ($done.status -ceq 'FLEET_LIFECYCLE_COMPLETE' -and $done.operationId -ceq $progress.operationId -and
+    $resume.checks -eq 3 -and $resume.installs -eq 1 -and [IO.File]::ReadAllText($sharedDisk) -ceq 'shared') 'CLEANUP_COMPLETE_RESUME_FAILED'
   return
 }
 
@@ -541,12 +633,12 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   function Get-FleetCarrierFingerprint { 'a' * 64 }
   function Invoke-StageChild { @{exit=0; last=@{status='PRESERVED_CONNECTION_CARRIERS_VERIFIED'}} }
   Add-FleetConnectionPreflight $ctx $Work @{node='fixture'; environment=@{}} 'fingerprint-fixture' @() ''
-  & $ctx.checkConnection $ctx $carry
+  $null = & $ctx.checkConnection $ctx $carry
   $projection = Read-FleetConnectionJson $ctx.preflightInput.connectionFile
   Assert-Test ($projection.companionWsl.target -ceq $disk) 'P1_PROJECTION_LOST_RECORDED_TARGET'
   [IO.File]::Delete($installation)
   $ctx.companionWsl = $null
-  & $ctx.checkConnection $ctx $carry
+  $null = & $ctx.checkConnection $ctx $carry
   $projection = Read-FleetConnectionJson $ctx.preflightInput.connectionFile
   Assert-Test ($projection.companionWsl.target -ceq $disk) 'RESUME_LOST_RECORDED_TARGET'
   function Invoke-StageChild([string]$exe, [string[]]$argv) {

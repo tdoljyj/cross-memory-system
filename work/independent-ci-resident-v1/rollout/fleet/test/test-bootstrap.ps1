@@ -121,7 +121,7 @@ Case 'lifecycle:paths and native credential carriers' {
   function Assert-FleetJournalRoot([string]$root) { [void][IO.Directory]::CreateDirectory($root) }
   $ctx = @{ operationId = 'a'*32; maintenance = @{ connection = @{ heartbeatToken = @{} } } }
   $carry = Get-FleetCarryDirectory $ctx
-  $paths = @('resident\upgrade\current.json','resident\state\ledger\old.json','resident-uninstalled-fixture\old',
+  $paths = @('resident\upgrade\current.json','resident\state\ledger\old.json','Resident-Uninstalled-fixture\old',
     'wsl\CluedResident-Linux\fixture','secrets\ci-admission.token','secrets\ci-admission.connection.json','another-product\fixture') + @($FleetResources.stagedTokens.Keys)
   try {
     [void][IO.Directory]::CreateDirectory($carry)
@@ -141,6 +141,7 @@ Case 'lifecycle:paths and native credential carriers' {
     Throws { Save-FleetConnectionCarriers $ctx } 'FLEET_CONNECTION_CARRIER_REFUSED' 'lifecycle:oversized-upgrade-token-refused'
     [IO.File]::WriteAllText($renewed, 'rotated-offline-fixture')
     $null = Save-FleetConnectionCarriers $ctx
+    Yes (@(Get-FleetProductPaths) -contains (Join-Path $FleetResources.ciRoot 'Resident-Uninstalled-fixture')) 'lifecycle:p1-kept-root-case-also-cleaned'
     Yes ([IO.File]::ReadAllText((Join-Path $carry 'resident-upgrade.token')) -ceq 'rotated-offline-fixture') 'lifecycle:current-token-replaces-old-carry'
     Remove-FleetProductPaths
     Yes (@(Get-FleetProductPaths).Count -eq 0) 'lifecycle:malformed-old-product-paths-removed'

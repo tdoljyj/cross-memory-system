@@ -15,6 +15,8 @@ public static class RegistrarPureTests {
   const string Owner = "S-1-5-21-20-21-22-1001";
 
   public static int Main(string[] args) {
+    var terminate = typeof(RegistrarCore).GetMethod("TerminateDistributionCommandLine");
+    Ok(terminate != null && (string)terminate.Invoke(null, null) == "\"C:\\Program Files\\WSL\\wsl.exe\" --terminate CluedResident-Linux", "terminate-exact-companion-distribution");
     // the capture's BY_HANDLE_FILE_INFORMATION must match the native layout (52 bytes; links at 40), else the link count is another field
     Type fi = typeof(CluedCompanionTaskRegistrar).GetNestedType("BY_HANDLE_FILE_INFORMATION", BindingFlags.NonPublic);
     Ok(fi != null && Marshal.SizeOf(fi) == 52 && (int)Marshal.OffsetOf(fi, "VolumeSerialNumber") == 28 && (int)Marshal.OffsetOf(fi, "FileSizeLow") == 36

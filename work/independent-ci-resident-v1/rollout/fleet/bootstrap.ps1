@@ -1401,6 +1401,7 @@ function Add-FleetConnectionPreflight($context, [string]$stageDir, $protected, [
     Add-ResultLine $out (ConvertTo-JsonLine @{status='PRESERVED_CONNECTION_CARRIERS_VERIFIED'} -Progress)
     $connection.rpcSite = @{ scope=$ctx.nodeConnection.scope; supabaseUrl=$ctx.nodeConnection.supabaseUrl; publishableKey=$ctx.nodeConnection.publishableKey }
     Write-FleetJournalJson (Join-Path $carry 'metadata.json') $connection
+    $connection
   }
 }
 
@@ -1464,6 +1465,16 @@ function Invoke-Stage {
       . (Join-Path $residentTree 'rollout\fleet\package-lifecycle.ps1')
       $context = New-FleetContext $protected.acceptance $ArchiveSha256 $ExpectedOperatorSid $Action
       $context.ownerUac = $true
+      $context.terminateCompanionDistribution = {
+        param($row)
+        . (Join-Path $residentTree 'windows\companion-headless.ps1')
+        $source = Join-Path $residentTree $CompanionBuildPrograms.registrar[0]
+        $build = New-CompanionBuildFromPackage $stageDir $source $RegistrarSha256 $ArchiveSha256
+        try {
+          $answer = (Invoke-CompanionRegistrar $stageDir @('terminate-distribution', $row.ownerSid) $build.registrar.exe) | ConvertFrom-Json
+          if ($answer.code -cne 'COMPANION_WSL_TERMINATED') { Stop-StageWithCause 'FLEET_WSL_TERMINATE_REFUSED' $answer.code }
+        } finally { Remove-CompanionBuild $build.directory }
+      }
       if ($DebugBase) {
         if ($Reset -or $ReinstallOperation -or $LifecycleMode -cne 'Reinstall' -or
             $DebugBase -ine (Join-Path (Split-Path -Parent $PSCommandPath) 'debug-base.json') -or
@@ -1641,7 +1652,6 @@ function Invoke-Stage {
         $context.install = {
           param($ctx)
           $carry = Get-FleetCarryDirectory $ctx
-          & $ctx.checkConnection $ctx $carry
           $prepare = $null
           $beforeLaunch = $null
           if ($DebugBase) {

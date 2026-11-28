@@ -939,9 +939,59 @@ function Get-FleetWslInventory([string]$sid, [string]$profileDirectory, [string]
   }
 }
 
+function Assert-FleetWslCleanupPath([string]$directory, [string]$companionSid, $allowed = @()) {
+  Assert-FleetLocalPath $directory -ExtendedPath
+  $operator = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  foreach ($sid in @($operator, $companionSid) | Where-Object { $_ } | Select-Object -Unique) {
+    foreach ($reg in @(Get-FleetWslRegistryRows $sid)) {
+      if (-not $reg.name) { continue }
+      $path = Get-FleetWslRegistrationBasePath $reg.basePath
+      if ($path -ine $directory -and -not $path.StartsWith($directory + '\', [StringComparison]::OrdinalIgnoreCase) -and
+          -not $directory.StartsWith($path + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+      if (-not @($allowed | Where-Object { $_.kind -ceq 'dedicated' -and $_.ownerSid -ceq $sid -and
+          $_.id -ieq $reg.id -and $_.name -ieq $reg.name -and $_.basePath -ieq $path }).Count) {
+        throw 'FLEET_WSL_CLEANUP_PATH_IN_USE'
+      }
+    }
+  }
+}
+
+# A qualified location authorizes removal of WSL's files, not arbitrary
+# contents. Validate the full set before deleting or unregistering anything.
+function Get-FleetCompanionWslCleanupEntries([string]$directory) {
+  Assert-FleetLocalPath $directory -ExtendedPath
+  $longPath = '\\?\' + $directory
+  $attributes = Get-FleetLongPathAttributes $longPath
+  if ($null -eq $attributes) { return }
+  if (-not ($attributes -band [IO.FileAttributes]::Directory)) { throw 'FLEET_WSL_CLEANUP_ENTRY_REFUSED' }
+  foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($longPath)) {
+    if ([IO.Path]::GetFileName($entry) -inotmatch '\A(?:ext4\.vhdx(?:\.partial)?|companion-wsl-import-result\.json(?:\.[0-9a-f]{32}\.tmp)?)\z' -or
+        ((Get-FleetProductEntryAttributes $entry) -band [IO.FileAttributes]::Directory)) {
+      throw 'FLEET_WSL_CLEANUP_ENTRY_REFUSED'
+    }
+    $entry.Substring(4)
+  }
+}
+
+function Remove-FleetCompanionWslDirectory([string]$directory) {
+  foreach ($entry in @(Get-FleetCompanionWslCleanupEntries $directory)) { Remove-FleetWslDisk $entry }
+  Assert-FleetLocalPath $directory -ExtendedPath
+  $longPath = '\\?\' + $directory
+  if ($null -ne (Get-FleetLongPathAttributes $longPath)) { [IO.Directory]::Delete($longPath, $false) }
+  if ($null -ne (Get-FleetLongPathAttributes $longPath)) { throw 'FLEET_DEDICATED_WSL_STILL_PRESENT' }
+}
+
+function Get-FleetRecordedCompanionCleanupDirectory($record, $allowed = @()) {
+  $companion = Get-LocalUser -Name $FleetResources.account -ErrorAction Stop
+  $sid = $companion.SID.Value
+  $directory = Get-FleetCompanionWslDirectory $record $sid $FleetResources.distribution
+  Assert-FleetWslCleanupPath $directory $sid $allowed
+  $directory
+}
+
 # Use the exclusive, no-follow handle for both identity checks and deletion.
 # Error 32 (sharing violation) is the only retryable observation.
-function Remove-FleetWslDisk([string]$path) {
+function Remove-FleetWslDisk([string]$path, [scriptblock]$OnBusy) {
   Assert-FleetLocalPath $path
   if (-not ('CluedFleetWslDisk' -as [type])) {
     Add-Type -TypeDefinition @'
@@ -990,7 +1040,10 @@ public static class CluedFleetWslDisk {
   $clock = [Diagnostics.Stopwatch]::StartNew()
   do {
     $code = [CluedFleetWslDisk]::Remove(('\\?\' + $path))
-    if ($code -eq 32) { Wait-FleetWslDiskRelease }
+    if ($code -eq 32) {
+      if ($OnBusy) { & $OnBusy | Out-Null; $OnBusy = $null }
+      Wait-FleetWslDiskRelease
+    }
   } while ($code -eq 32 -and $clock.Elapsed.TotalSeconds -lt 120)
   if ($code -eq -1) { throw 'FLEET_WSL_DISK_IDENTITY_REFUSED' }
   if ($code -eq 32) { throw 'FLEET_WSL_DISK_IN_USE' }
@@ -1002,11 +1055,14 @@ public static class CluedFleetWslDisk {
 
 function Wait-FleetWslDiskRelease { Start-Sleep -Seconds 2 }
 
-function Remove-FleetCompanionWsl($row) {
+function Remove-FleetCompanionWsl($row, [scriptblock]$Terminate) {
   $id = [Guid]::Empty
   if ($row.name -ine $FleetResources.distribution -or -not [Guid]::TryParseExact($row.id, 'B', [ref]$id)) {
     throw 'FLEET_WSL_REGISTRATION_REFUSED'
   }
+  Assert-FleetWslCleanupPath $row.basePath $row.ownerSid @($row)
+  $null = @(Get-FleetCompanionWslCleanupEntries $row.basePath)
+  $stop = if ($Terminate) { { & $Terminate $row } }
   Invoke-FleetWslRegistry $row.ownerSid -Writable -Action {
     param($lxss)
     $key = $lxss.OpenSubKey($row.id)
@@ -1021,10 +1077,11 @@ function Remove-FleetCompanionWsl($row) {
     } finally { $key.Dispose() }
     # Keep the registration until the disk has gone. If registry removal is
     # interrupted, the next inventory still identifies exactly what to finish.
-    Remove-FleetWslDisk (Join-Path $path 'ext4.vhdx')
+    Remove-FleetWslDisk (Join-Path $path 'ext4.vhdx') $stop
     if ($lxss.GetValue('DefaultDistribution') -ieq $row.id) { $lxss.DeleteValue('DefaultDistribution') }
     $lxss.DeleteSubKeyTree($row.id)
   }
+  Remove-FleetCompanionWslDirectory $row.basePath
 }
 
 function New-FleetSharedLinuxCommand([bool]$remove) {
@@ -1080,13 +1137,13 @@ exit 0
 }
 
 # Bind the current Windows SID and the exact Lxss registration in the child.
-function Invoke-FleetOwnedWsl($row, [ValidateSet('probe','remove')][string]$mode, [string]$operationId) {
+function Invoke-FleetOwnedWsl($row, [ValidateSet('probe','remove')][string]$mode, [string]$operationId, [scriptblock]$Terminate) {
   $current = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   if ($current -cne $row.ownerSid) {
     $companion = Get-LocalUser -Name $FleetResources.account -ErrorAction Stop
     if ($companion.SID.Value -cne $row.ownerSid) { throw 'FLEET_WSL_OWNER_SID_REFUSED' }
     if ($row.kind -ceq 'dedicated' -and $mode -ceq 'remove') {
-      Remove-FleetCompanionWsl $row
+      Remove-FleetCompanionWsl $row $Terminate
       return 0
     }
   }
@@ -1197,11 +1254,11 @@ function Get-FleetSharedWslState($rows, [string]$operationId) {
   'complete'
 }
 
-function Remove-FleetWslProducts($rows, [string]$operationId) {
+function Remove-FleetWslProducts($rows, [string]$operationId, [scriptblock]$Terminate) {
   foreach ($row in $rows) {
     Assert-FleetLocalPath $row.basePath
     if ($row.kind -ceq 'dedicated') { Assert-FleetLocalPath (Join-Path $row.basePath 'ext4.vhdx') }
-    $code = Invoke-FleetOwnedWsl $row 'remove' $operationId
+    $code = Invoke-FleetOwnedWsl $row 'remove' $operationId $Terminate
     if ($code -ne 0) { throw 'FLEET_WSL_CLEANUP_REFUSED' }
     $after = @(Get-FleetWslInventory $row.ownerSid (Get-FleetProfileDirectory $row.ownerSid) (Get-Key $row 'recordedDirectory') |
       Where-Object { $_.name -ieq $row.name })
@@ -1223,6 +1280,7 @@ function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
   }
   $companionWslFailure = $null
   $companionWsl = $null
+  $companionOwnerSid = $null
   $wsl = @()
   try {
     foreach ($service in @(Get-FleetServices)) {
@@ -1253,11 +1311,11 @@ function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
       $residue.Add('account:' + $account.Name)
       if ($account.Name -ieq $FleetResources.account) {
         try {
-          $sid = $account.SID.Value
-          $profile = Get-FleetProfileDirectory $sid
-          $companionWsl = Read-FleetCompanionWslRecord $sid
+          $companionOwnerSid = $account.SID.Value
+          $profile = Get-FleetProfileDirectory $companionOwnerSid
+          $companionWsl = Read-FleetCompanionWslRecord $companionOwnerSid
           $directory = if ($companionWsl) { [IO.Path]::GetDirectoryName($companionWsl.target) }
-          $wsl += @(Get-FleetWslInventory $sid $profile $directory)
+          $wsl += @(Get-FleetWslInventory $companionOwnerSid $profile $directory)
         } catch {
           $companionWslFailure = Get-FleetWslInventoryFailureCode $_.Exception
           Add-Unknown 'COMPANION_WSL' $_ $companionWslFailure
@@ -1269,7 +1327,7 @@ function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
     if ($registration.kind -ceq 'dedicated') { $residue.Add('wsl:' + $registration.ownerSid + ':' + $registration.name) }
   }
   @{ complete = $unknown.Count -eq 0; residue = $residue.ToArray(); unknown = $unknown.ToArray()
-    companionWslFailure = $companionWslFailure; companionWsl = $companionWsl; wsl = $wsl }
+    companionWslFailure = $companionWslFailure; companionWsl = $companionWsl; companionSid = $companionOwnerSid; wsl = $wsl }
 }
 
 function Test-FleetOldConnectionSidecar {
@@ -1307,7 +1365,9 @@ function Get-FleetProductPaths {
   $longRoot = '\\?\' + $root
   $kept = if ($null -ne (Get-FleetLongPathAttributes $longRoot)) {
     foreach ($child in [IO.Directory]::EnumerateFileSystemEntries($longRoot)) {
-      if ([IO.Path]::GetFileName($child) -cmatch $FleetResources.keptRootPattern) { $child.Substring(4) }
+      $candidate = [IO.Path]::GetFileName($child)
+      if ($candidate -imatch $FleetResources.keptRootPattern) { $child.Substring(4) }
+      elseif ($candidate -like 'resident-uninstalled-*') { throw 'FLEET_KEPT_ROOT_NAME_REFUSED' }
     }
   }
   $paths = @($FleetResources.ciDirectories + $FleetResources.distributionDirectories | ForEach-Object { [IO.Path]::Combine($root, $_) }) +
@@ -1443,20 +1503,31 @@ function Invoke-FleetCleanupPreflight($context) {
     if ($cause -ceq 'COMPANION_WSL' -and $facts['companionWslFailure']) { $cause = $facts.companionWslFailure }
     Stop-StageWithCause 'FLEET_LOCAL_INVENTORY_INCOMPLETE' $cause
   }
-  $null = @(Get-FleetProductPaths)
+  $paths = @(Get-FleetProductPaths)
+  foreach ($relative in $FleetResources.distributionDirectories) {
+    $directory = Join-Path $FleetResources.ciRoot $relative
+    if ($paths -icontains $directory) { Assert-FleetWslCleanupPath $directory (Get-Key $facts 'companionSid') $facts.wsl }
+  }
   foreach ($row in @($facts.wsl)) {
     Assert-FleetLocalPath $row.basePath
     if ($row.kind -ceq 'dedicated') { Assert-FleetLocalPath (Join-Path $row.basePath 'ext4.vhdx') }
   }
-  $record = Get-Key $facts 'companionWsl'
+  $context.companionWsl = Get-Key $facts 'companionWsl'
+  $record = $context.companionWsl
   if ($record -and -not @($facts.wsl | Where-Object { $_.kind -ceq 'dedicated' -and $_.ownerSid -ceq $record.companionSid }).Count -and
       (Get-FleetPathItem $record.target)) { throw 'FLEET_DEDICATED_WSL_STILL_PRESENT' }
-  $context.companionWsl = $record
   foreach ($service in @(Get-FleetServices)) { Assert-FleetServiceOwnership $service }
   foreach ($rule in @(Get-FleetFirewallRules)) { Assert-FleetFirewallOwnership $rule }
   if ($context['preflightCleanup']) { & $context.preflightCleanup $context }
   $carry = Save-FleetConnectionCarriers $context
-  if ($context['checkConnection']) { & $context.checkConnection $context $carry }
+  if ($context['checkConnection']) {
+    $connection = & $context.checkConnection $context $carry
+    if (-not $record) { $context.companionWsl = Get-Key $connection 'companionWsl' }
+  }
+  if ($context.companionWsl) {
+    $directory = Get-FleetRecordedCompanionCleanupDirectory $context.companionWsl $facts.wsl
+    $null = @(Get-FleetCompanionWslCleanupEntries $directory)
+  }
   $facts
 }
 
@@ -1464,7 +1535,11 @@ function Invoke-FleetCleanup($context) {
   $facts = Invoke-FleetCleanupPreflight $context
   Stop-FleetWindowsWriters
   Clear-FleetWslScratchTasks $context.operationId
-  Remove-FleetWslProducts $facts.wsl $context.operationId
+  Remove-FleetWslProducts $facts.wsl $context.operationId $context['terminateCompanionDistribution']
+  if ($context.companionWsl) {
+    $directory = Get-FleetRecordedCompanionCleanupDirectory $context.companionWsl
+    Remove-FleetCompanionWslDirectory $directory
+  }
   Remove-FleetWindowsRegistrations
   Remove-FleetResidentRootAce
   # The server-confirmed active Binding is folded into the new immutable
@@ -1484,6 +1559,12 @@ function Get-FleetStepState([string]$step, $context) {
       # routing signals, but can legitimately remain during a clean reinstall.
       if (@($facts.residue -match '^(service|task|firewall|wsl):').Count -or @(Get-FleetProductPaths).Count -or (Test-FleetResidentRootAce)) {
         return 'pending'
+      }
+      $record = Get-Key $facts 'companionWsl'
+      if (-not $record) { $record = Get-Key $context 'companionWsl' }
+      if ($record) {
+        $directory = Get-FleetRecordedCompanionCleanupDirectory $record
+        if ($null -ne (Get-FleetLongPathAttributes ('\\?\' + $directory))) { return 'pending' }
       }
       if ((Test-FleetOldConnectionSidecar) -or @((Get-FleetWslScratchTasks $context['operationId'])).Count) { return 'pending' }
       return Get-FleetSharedWslState $facts.wsl $context['operationId']
@@ -1516,6 +1597,17 @@ function Invoke-FleetStep([string]$step, $context) {
     if ($cleanup -ceq 'pending' -and -not $context['requireFreshDrain']) { throw 'FLEET_MAINTENANCE_STALE_DRAIN' }
     if ($cleanup -ceq 'pending') { Invoke-FleetCleanup $context }
     if ((Get-FleetStepState 'cleanup' $context) -cne 'complete') { throw 'FLEET_STEP_NOT_CONFIRMED:cleanup' }
+  }
+  if ($context['checkConnection']) {
+    $connection = & $context.checkConnection $context (Get-FleetCarryDirectory $context)
+    $record = Get-Key $connection 'companionWsl'
+    # Older journals may have confirmed cleanup with the target still present.
+    # Repair it under the same live drain, before the launcher can own WSL.
+    if ($debug -and $record -and (Get-Key $context.drainProgress 'debugCleanupComplete') -and
+        -not (Get-Key $context.drainProgress 'debugLaunchStarted')) {
+      $directory = Get-FleetRecordedCompanionCleanupDirectory $record
+      Remove-FleetCompanionWslDirectory $directory
+    }
   }
   $result = & $context.install $context
   if ($null -eq $result -or $result.sourceSha256 -cne $context.sourceSha256) { throw 'FLEET_INSTALL_POSTCONDITION_UNAVAILABLE' }
