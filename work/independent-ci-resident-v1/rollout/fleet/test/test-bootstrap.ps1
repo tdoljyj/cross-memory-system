@@ -1376,12 +1376,12 @@ throw $Code
     [IO.File]::WriteAllText($hostFixture, @'
 param([switch]$CheckPreservedConnection)
 if (-not $CheckPreservedConnection) { exit 7 }
-[Console]::Error.WriteLine('fixture host diagnostic')
+[Console]::Error.WriteLine('first-install-host.ps1:42 fixture host diagnostic')
 [Console]::WriteLine('{"status":"PRESERVED_CONNECTION_CARRIERS_VERIFIED"}')
 '@)
     $run = Invoke-FleetHostChild @('-File', $hostFixture, '-CheckPreservedConnection') $null @{}
     Yes ($run.exit -eq 0 -and $run.last.status -ceq 'PRESERVED_CONNECTION_CARRIERS_VERIFIED' -and
-      $run.stderr -clike '*fixture host diagnostic*') 'h1:host-child-keeps-arguments-verdict-and-stderr'
+      $run.stderr -ceq 'first-install-host.ps1:42' -and $run.stdout -cnotmatch 'fixture host diagnostic') 'h1:host-child-keeps-arguments-verdict-and-safe-stderr'
   }
   # what the pattern H1 replaced does on this host (recorded for the report, not a check): `& powershell -File <child> 2>&1` under Stop
   $old = $null
