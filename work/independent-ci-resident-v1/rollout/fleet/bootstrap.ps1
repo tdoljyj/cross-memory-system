@@ -247,27 +247,50 @@ function Get-FleetDebugErrorDetails($record) {
     }) }
 }
 
-function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0) {
+function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0, [int]$listLimit = 30) {
   if ($depth -ge 12) { return '[truncated]' }
   if ($value -is [Collections.IDictionary]) {
     # Stage output can contain child stdout, credential records and env maps.
     # Project diagnostic fields only, even inside nested verdicts.
     $kept = [ordered]@{}
-    foreach ($key in @('contract','status','stage','step','name','started','at','archiveReadyAt','ms','result','code','codes','rejectCode','message','type','hresult',
+    foreach ($key in @('contract','status','stage','step','name','started','at','archiveReadyAt','importedAt','ms','result','code','codes','rejectCode','message','type','hresult',
         'error','diagnosticError','exceptionChain','scriptStackTrace','invocationInfo','scriptName','scriptLineNumber','offsetInLine',
         'child','exit','timedOut','pid','last','detail','found','foundCount','path','distro','target','why','next','completed','stderrCode',
         'role','verify','companion','companionHeadless','linux','pause','notOk','launcherTail','launcherTerminal','sourcePosition',
         'inventoryFailures','evidenceError','ran','failed','fellBack','earlierPendingFellBack','qualified','manualRecovery',
         'preflight','refusals','wsl','source','target','distribution','imported','importResult','importWatch','importDiagnostic',
         'registrar','registrarDetail','task','taskRun','qualification','mode','state','lastTaskResult','instances','enginePid',
+        'instanceGuid','enabled','lastRunTime','nextRunTime','numberOfMissedRuns','fallbackError',
         'before','after','returned','runError','transitions','startedAfterMs','endedAfterMs','instancesUnreadable',
-        'supervisorCounts','looks','supervisors','children','memory','waitSeconds','runnerQuiet','confirmed','verified',
+        'supervisorCounts','looks','supervisors','children','processLooks','supervisorCount','supervisor','exits','generation','ranSeconds',
+        'lastRefusal','failure','parentPid','sessionId','created','configSha256Matches','entryMatches','imagePathMatches','commandLineReadable',
+        'startupPaths','adminOwner','untrustedWriter','denyAces','companionReadExecuteAce','companionModifyAce',
+        'memory','waitSeconds','runnerQuiet','confirmed','verified',
         'vmShutdown','exclusiveFileConfirmed','vhdxRelease','phase','refusal','client','file','readable','commands','ok','problems','logonType',
         'exitCode','registration','matches','basePathMatches','truncated','finishedAt','identity',
         'userHiveLoaded','resumed','runs','pinned','installedPackage','install','train','paused','index',
         'installedCommit','installedArchiveSha256','sourceSha256','receiptSha256','sourceSha','packageHead','postSwitchVerify')) {
-      $field = Get-Key $value $key
-      if ($null -ne $field) { $kept[$key] = ConvertTo-FleetDebugDiagnostic $field ($depth + 1) }
+      $field = $value[$key]
+      if ($null -ne $field) {
+        $limit = if ($key -in @('processLooks','exits')) { 50 } else { 30 }
+        $kept[$key] = ConvertTo-FleetDebugDiagnostic $field ($depth + 1) $limit
+      }
+    }
+    $launch = Get-Key $value 'launch'
+    if ($launch -is [Collections.IDictionary]) {
+      # Only these public pins and the fixed installed paths can bypass the
+      # free-text redactor (the entry path contains a 64-hex generation).
+      $generation = Get-Key $launch 'generation'
+      $configSha = Get-Key $launch 'configSha256'
+      $entry = Get-Key $launch 'entry'
+      $nodeExe = Get-Key $launch 'nodeExe'
+      $fixed = 'C:\ProgramData\CluedIndependentCI\resident'
+      $kept['launch'] = [ordered]@{
+        generation = $(if (($generation -is [int] -or $generation -is [long]) -and $generation -gt 0) { $generation })
+        configSha256 = $(if ($configSha -is [string] -and $configSha -cmatch '^[0-9a-f]{64}\z') { $configSha })
+        entry = $(if ($entry -is [string] -and $entry -imatch ('\A' + [regex]::Escape($fixed) + '\\resident\\[0-9a-f]{64}\\src\\companion-main\.mjs\z')) { $entry })
+        nodeExe = $(if ($nodeExe -is [string] -and $nodeExe -ieq ($fixed + '\runtime\node.exe')) { $nodeExe })
+      }
     }
     foreach ($key in @('installedArchiveSha256','sourceSha256','receiptSha256','sourceSha','packageManifestSha256','planSha256')) {
       $digest = Get-Key $value $key
@@ -310,7 +333,7 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0) {
   }
   if ($value -is [string]) { return (Protect-FleetDebugText $value) }
   if ($value -is [Collections.IList]) {
-    return ,@(foreach ($entry in ($value | Select-Object -First 30)) {
+    return ,@(foreach ($entry in ($value | Select-Object -First $listLimit)) {
       ConvertTo-FleetDebugDiagnostic $entry ($depth + 1)
     })
   }

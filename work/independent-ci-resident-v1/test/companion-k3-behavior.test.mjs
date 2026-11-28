@@ -252,6 +252,8 @@ try {
 @{ first=$first; afterFirst=$afterFirst; result=$second; log=@($script:log); stage=$(if ($second) { (Read-CompanionWslRecord $root).stage }) } | ConvertTo-Json -Depth 10 -Compress`);
   assert.equal(got.first.failed, 'COMPANION_HEADLESS_QUALIFICATION_FAILED:FIXTURE_NOT_READY', JSON.stringify(got.first));
   assert.ok(Date.parse(got.first.wsl.archiveReadyAt) >= Date.parse(got.first.wsl.at));
+  assert.equal(got.first.wsl.stage, 'imported', 'a failed qualification reports the recorded import, not the earlier export stage');
+  assert.ok(Date.parse(got.first.wsl.importedAt) >= Date.parse(got.first.wsl.archiveReadyAt));
   assert.equal(got.afterFirst, 'imported');
   assert.equal(got.result.qualified, true, got.result.failed);
   assert.equal(got.stage, 'qualified');

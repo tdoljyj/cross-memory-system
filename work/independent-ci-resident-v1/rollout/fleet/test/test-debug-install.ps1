@@ -720,6 +720,30 @@ if ($FailureDetails) {
   $detail = Get-LastJsonLine ([IO.File]::ReadAllText($file))
   Assert-Test ($detail.verdict.launcherTerminal.result.failed -ceq $report.result.failed -and
     $detail.verdict.launcherTerminal.result.qualification.task.lastTaskResult -eq 5) 'LAUNCHER_TERMINAL_DETAIL_LOST'
+
+  $pin = 'b' * 64
+  $root = 'C:\ProgramData\CluedIndependentCI\resident'
+  $entry = "$root\resident\$pin\src\companion-main.mjs"
+  $retry = @{status='COMPANION_HEADLESS_FELL_BACK'; result=@{qualification=@{
+    launch=@{generation=1; configSha256=$pin; entry=$entry; nodeExe="$root\runtime\node.exe"; homeDir='fixture-private-home'}
+    processLooks=@(1..48 | ForEach-Object { @{index=$_; why='companion-process'; children=@(@{
+      pid=42; parentPid=7; created='2026-11-29T00:00:00Z'; configSha256Matches=$false; entryMatches=$true; commandLine='fixture-private-command'
+    })} })
+    supervisor=@{lastRefusal='LAUNCH_ACL_OWNER'; exits=@(1..50 | ForEach-Object { @{exitCode=$_; generation=1; ranSeconds=0; failure='CHILD_CREATE_FAILED'} })}
+    task=@{lastTaskResult=267009; instances=@(@{instanceGuid='{AAAAAAAA-0000-0000-0000-000000000001}'; state=4; enginePid=7})}
+  }}}
+  $retryDir = Write-FleetDebugFailure @{installedCommit=('a'*40); launcherTerminal=@{companionHeadless=$retry}} @() '' ''
+  foreach ($reportName in @('companion-headless-retry-report.json', 'verdict.json')) {
+    $raw = [IO.File]::ReadAllText((Join-Path $retryDir $reportName))
+    $saved = Get-LastJsonLine $raw
+    $q = if ($reportName -ceq 'verdict.json') { $saved.verdict.launcherTerminal.companionHeadless.result.qualification } else { $saved.result.qualification }
+    Assert-Test ($q.launch.generation -eq 1 -and $q.launch.configSha256 -ceq $pin -and $q.launch.entry -ceq $entry -and
+      $q.launch.nodeExe -ceq "$root\runtime\node.exe" -and $q.processLooks.Count -eq 48 -and
+      $q.processLooks[47].children[0].parentPid -eq 7 -and $q.processLooks[47].children[0].entryMatches -eq $true -and
+      $q.processLooks[47].children[0].configSha256Matches -eq $false -and $q.supervisor.exits.Count -eq 50 -and
+      $q.supervisor.exits[49].failure -ceq 'CHILD_CREATE_FAILED' -and $q.supervisor.lastRefusal -ceq 'LAUNCH_ACL_OWNER' -and
+      $q.task.lastTaskResult -eq 267009 -and $q.task.instances[0].instanceGuid -and $raw -cnotmatch 'fixture-private') ('COMPANION_RETRY_DIAGNOSTICS_LOST:' + $reportName)
+  }
   return
 }
 
