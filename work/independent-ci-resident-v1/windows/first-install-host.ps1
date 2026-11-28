@@ -274,16 +274,9 @@ function Test-SddlIs([string]$actual, [string]$want, [string[]]$allowedOwners) {
   $wk = @(foreach ($x in $w.DiscretionaryAcl) { & $key $x }) | Sort-Object
   (@($ak) -join ';') -ceq (@($wk) -join ';')
 }
-# Take the owner list from the runtime verifier in the same verified tree. Do not execute its verification entry point.
 function Test-SecretTargetSddl([string]$actual, [string]$controllerSid) {
-  $tokens = $null; $errors = $null
-  $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'verify-resident.ps1'), [ref]$tokens, [ref]$errors)
-  $admin = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and
-    $n.Parent -is [Management.Automation.Language.NamedBlockAst] -and $n.Left.Extent.Text -ceq '$SecretAdmins' }, $false))
-  if ($errors.Count -or $admin.Count -ne 1) { throw 'VERIFY_SECRET_HELPERS_NOT_FOUND' }
-  . ([scriptblock]::Create($admin[0].Extent.Text))
-  if (-not $SecretAdmins.Count) { throw 'VERIFY_SECRET_HELPERS_NOT_FOUND' }
-  Test-SddlIs $actual (Get-SecretFileSddl $controllerSid) $SecretAdmins
+  . (Join-Path $PSScriptRoot '..\rollout\fleet\package-lifecycle.ps1')
+  Test-SddlIs $actual (Get-SecretFileSddl $controllerSid) @(Get-FleetSecretAdminSids)
 }
 # A service's SID as Windows derives it (S-1-5-80- and the SHA-1 of the upper-case name in UTF-16LE as five 32-bit words; what
 # `sc.exe showsid` prints): known whether or not the service exists, so an uninstall's leftover ACE on the CI root is found.
@@ -1176,6 +1169,40 @@ function Read-PreservedConnection([string]$controllerSid) {
   }
 }
 
+function Assert-HostAccount($user) {
+  if (-not $user.Enabled) { Stop-Host 'SERVICE_ACCOUNT_DISABLED' $user.Name }
+  if (@(Get-LocalGroupMember -SID 'S-1-5-32-544' | Where-Object { $_.SID.Value -ceq $user.SID.Value }).Count) {
+    Stop-Host 'SERVICE_ACCOUNT_IS_AN_ADMINISTRATOR' $user.Name
+  }
+}
+
+function Assert-HostReadOnlyPrerequisites([string]$R) {
+  Enter-Step 'v1-base'
+  # v1 base: what Windows itself must have for the installer
+  $base = [ordered]@{ csc = [IO.File]::Exists('C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe')
+    localAccounts = [IO.Directory]::Exists('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\Microsoft.PowerShell.LocalAccounts')
+    netSecurity = [IO.File]::Exists('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\NetSecurity\NetSecurity.psd1')
+    scheduledTasks = [IO.File]::Exists('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\ScheduledTasks\ScheduledTasks.psd1'); secedit = [IO.File]::Exists('C:\Windows\System32\SecEdit.exe') }
+  $vb = Get-V1BaseCodes $base
+  if ($vb.Count) { Stop-Host 'V1_BASE_MISSING' $vb }
+  Step 'v1-base' 'present'
+  Enter-Step 'node-key-check'
+  # N7, read only: the node's two identity keys as the packaged registration script finds them (Get-NodeKeyObservation). One of them,
+  # the identity key not in the TPM, either not valid or not readable, or none and no usable TPM, is refused here, before anything is
+  # installed.
+  $NodeKeyScript = Join-Path $R 'registration\export-node-registration.ps1'
+  $nodeKeys = try { Get-NodeKeyObservation $NodeKeyScript } catch { Stop-Host 'HOST_NODE_KEY_SCRIPT_REFUSED' ([string]$_.Exception.Message) }
+  $nodeKeyPlan = Get-NodeKeyPlan $nodeKeys
+  if ($nodeKeyPlan.code) { Stop-Host $nodeKeyPlan.code $nodeKeys }
+  Step 'node-key-check' ([ordered]@{ plan = $nodeKeyPlan.action; observed = $nodeKeys })
+}
+
+function Get-HostElevatedOperator {
+  $wi = [Security.Principal.WindowsIdentity]::GetCurrent()
+  if (-not (New-Object Security.Principal.WindowsPrincipal($wi)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Stop-Host 'RUN_ELEVATED' $null }
+  $wi.User.Value
+}
+
 function Invoke-HostPreparation {
   # the credential list (data next to this script, in the archive under its hash), read before anything else is done
   Enter-Step 'credential-files'
@@ -1188,10 +1215,8 @@ function Invoke-HostPreparation {
   Step 'execution-policy' $policy.scopes
   # the operator: elevated, and the account the bootstrap ran as (M4), before anything else
   Enter-Step 'operator'
-  $wi = [Security.Principal.WindowsIdentity]::GetCurrent()
-  if (-not (New-Object Security.Principal.WindowsPrincipal($wi)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Stop-Host 'RUN_ELEVATED' $null }
+  $operator = Get-HostElevatedOperator
   if (-not $CheckPreservedConnection) { Assert-CiInstallBaseline $CiRoot }
-  $operator = $wi.User.Value
   $oc = Test-ExpectedOperator $operator $ExpectedOperatorSid
   if ($oc) { Stop-Host $oc ([ordered]@{ elevatedAs = $operator; bootstrapRanAs = $ExpectedOperatorSid }) }
   foreach ($a in @($Tree, $PrereqDirectory, $PrereqManifest, $Kit)) { if (-not $a) { Stop-Host 'USAGE' $null } }
@@ -1210,6 +1235,14 @@ function Invoke-HostPreparation {
       $script = Join-Path $Tree 'work\independent-ci-resident-v1\windows\companion-gh-login.ps1'
       $login = Invoke-CompanionGhLogin $script 'Check' @('-Offline') $profile $companion.SID.Value $gh
       if ($login.exit -ne 0 -or $login.status -cne 'COMPANION_GH_LOGIN_READY') { throw 'FLEET_PRESERVED_COMPANION_LOGIN_REFUSED' }
+      foreach ($account in @($controller, $companion, (Get-LocalUser -Name 'clued-runner' -ErrorAction SilentlyContinue))) {
+        if ($null -ne $account) { Assert-HostAccount $account }
+      }
+      $resident = Join-Path $Tree 'work\independent-ci-resident-v1'
+      if ((Sha256File (Join-Path $resident 'windows\CompanionTaskRegistrar.cs')) -cne $RegistrarSha256) {
+        throw 'FLEET_PRESERVED_REGISTRAR_PIN_REFUSED'
+      }
+      Assert-HostReadOnlyPrerequisites $resident
       ConvertTo-JsonLine ([ordered]@{ status = 'PRESERVED_CONNECTION_CARRIERS_VERIFIED' })
       return
     }
@@ -1275,24 +1308,7 @@ function Invoke-HostPreparation {
     $GhExe = try { Get-KitGhExe ($Strict8.GetString([IO.File]::ReadAllBytes($kitCopy))) } catch { Stop-Host 'KIT_GH_EXE_REFUSED' $null }
     Step 'stage' $stage
     if ($Reset) { Enter-Step 'reset'; Invoke-Reset $old $observed $operator; return }
-    Enter-Step 'v1-base'
-    # v1 base: what Windows itself must have for the installer
-    $base = [ordered]@{ csc = [IO.File]::Exists('C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe')
-      localAccounts = [IO.Directory]::Exists('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\Microsoft.PowerShell.LocalAccounts')
-      netSecurity = [IO.File]::Exists('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\NetSecurity\NetSecurity.psd1')
-      scheduledTasks = [IO.File]::Exists('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\ScheduledTasks\ScheduledTasks.psd1'); secedit = [IO.File]::Exists('C:\Windows\System32\SecEdit.exe') }
-    $vb = Get-V1BaseCodes $base
-    if ($vb.Count) { Stop-Host 'V1_BASE_MISSING' $vb }
-    Step 'v1-base' 'present'
-    Enter-Step 'node-key-check'
-    # N7, read only: the node's two identity keys as the packaged registration script finds them (Get-NodeKeyObservation). One of them,
-    # the identity key not in the TPM, either not valid or not readable, or none and no usable TPM, is refused here, before anything is
-    # installed.
-    $NodeKeyScript = Join-Path $R 'registration\export-node-registration.ps1'
-    $nodeKeys = try { Get-NodeKeyObservation $NodeKeyScript } catch { Stop-Host 'HOST_NODE_KEY_SCRIPT_REFUSED' ([string]$_.Exception.Message) }
-    $nodeKeyPlan = Get-NodeKeyPlan $nodeKeys
-    if ($nodeKeyPlan.code) { Stop-Host $nodeKeyPlan.code $nodeKeys }
-    Step 'node-key-check' ([ordered]@{ plan = $nodeKeyPlan.action; observed = $nodeKeys })
+    Assert-HostReadOnlyPrerequisites $R
     Enter-Step 'wsl'
     # WSL at the pinned version (M7)
     $wantWsl = [string](Get-Key $items['wsl'] 'version')
@@ -1338,8 +1354,7 @@ function Invoke-HostPreparation {
     foreach ($name in @('clued-control', 'clued-runner')) {
       $u = Get-LocalUser -Name $name -ErrorAction SilentlyContinue
       if ($null -eq $u) { $u = New-LocalUser -Name $name -Password (ConvertTo-Secure (New-RandomPassword)) -PasswordNeverExpires -UserMayNotChangePassword -AccountNeverExpires -Description 'Clued independent CI service account' }
-      if (-not $u.Enabled) { Stop-Host 'SERVICE_ACCOUNT_DISABLED' $name }
-      if (@(Get-LocalGroupMember -SID 'S-1-5-32-544' | Where-Object { $_.SID.Value -ceq $u.SID.Value }).Count) { Stop-Host 'SERVICE_ACCOUNT_IS_AN_ADMINISTRATOR' $name }
+      Assert-HostAccount $u
     }
     $controllerSid = (Get-LocalUser -Name 'clued-control').SID.Value
     # clued-control never denied the right to log on as a service (install-resident.ps1 Test-ServiceLogonRight): read only, a USER_RIGHTS

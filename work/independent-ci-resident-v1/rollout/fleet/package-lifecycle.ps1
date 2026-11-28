@@ -120,6 +120,11 @@ function Stop-FleetWindowsWriters {
   } while ($true)
 }
 
+function Assert-FleetFirewallOwnership($rule) {
+  $filter = @($rule | Get-NetFirewallServiceFilter -ErrorAction Stop)
+  if ($filter.Count -ne 1 -or $filter[0].Service -ine $FleetResources.services[0]) { throw 'FLEET_FIREWALL_OWNERSHIP_REFUSED' }
+}
+
 function Remove-FleetWindowsRegistrations {
   Assert-FleetWindowsWritersStopped
   foreach ($task in @(Get-FleetTasks)) { Unregister-ScheduledTask -InputObject $task -Confirm:$false -ErrorAction Stop }
@@ -128,8 +133,7 @@ function Remove-FleetWindowsRegistrations {
     Remove-FleetServiceRegistration $service.Name
   }
   foreach ($rule in @(Get-FleetFirewallRules)) {
-    $filter = @($rule | Get-NetFirewallServiceFilter -ErrorAction Stop)
-    if ($filter.Count -ne 1 -or $filter[0].Service -ine $FleetResources.services[0]) { throw 'FLEET_FIREWALL_OWNERSHIP_REFUSED' }
+    Assert-FleetFirewallOwnership $rule
     Disable-NetFirewallRule -InputObject $rule -ErrorAction Stop | Out-Null
     Remove-NetFirewallRule -InputObject $rule -ErrorAction Stop
   }
@@ -258,6 +262,30 @@ function Get-FleetCarrierFingerprint([string]$node, [string]$tool, [string]$kind
   } finally { $process.Dispose() }
 }
 
+# The packaged runtime verifier is authoritative for the secret owner allowlist.
+# Load only the literal assignment, never the verifier's entry point.
+function Get-FleetSecretAdminSids {
+  $tokens = $null; $errors = $null
+  $verifier = Join-Path $PSScriptRoot '..\..\windows\verify-resident.ps1'
+  $ast = [Management.Automation.Language.Parser]::ParseFile($verifier, [ref]$tokens, [ref]$errors)
+  $admin = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+    $n.Parent -is [Management.Automation.Language.NamedBlockAst] -and $n.Left.Extent.Text -ceq '$SecretAdmins' }, $false))
+  if ($errors.Count -or $admin.Count -ne 1) { throw 'VERIFY_SECRET_HELPERS_NOT_FOUND' }
+  . ([scriptblock]::Create($admin[0].Extent.Text))
+  if (-not $SecretAdmins.Count) { throw 'VERIFY_SECRET_HELPERS_NOT_FOUND' }
+  $SecretAdmins
+}
+
+function Assert-FleetMaintenanceCarrierAcl($acl, [string]$controller) {
+  $administrators = @(Get-FleetSecretAdminSids)
+  $rules = @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+  if (-not $acl.AreAccessRulesProtected -or $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -cnotin $administrators -or
+      @($rules | Where-Object {
+        $_.AccessControlType -ne 'Allow' -or ($_.IdentityReference.Value -cnotin $administrators -and
+          ($_.IdentityReference.Value -cne $controller -or ($_.FileSystemRights -band ([Security.AccessControl.FileSystemRights]'Write,Delete,DeleteSubdirectoriesAndFiles,ChangePermissions,TakeOwnership'))))
+      }).Count) { throw 'FLEET_MAINTENANCE_CARRIER_ACL_REFUSED' }
+}
+
 function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [string]$tool) {
   $installed = Read-FleetConnectionJson (Join-Path $FleetResources.ciRoot 'resident\record\installation.json')
   $site = if ($installed) { $installed } else { $carriedSite }
@@ -268,13 +296,7 @@ function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [s
   if ($null -eq (Get-FleetConnectionCarrier $file)) { throw 'FLEET_REQUIRED_CONNECTION_CARRIER_MISSING' }
   $acl = Get-Acl -LiteralPath $file -ErrorAction Stop
   $controller = (Get-LocalUser -Name $FleetResources.controller -ErrorAction Stop).SID.Value
-  $administrators = @('S-1-5-18','S-1-5-32-544')
-  $rules = @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
-  if (-not $acl.AreAccessRulesProtected -or $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -cnotin $administrators -or
-      @($rules | Where-Object {
-        $_.AccessControlType -ne 'Allow' -or ($_.IdentityReference.Value -cnotin $administrators -and
-          ($_.IdentityReference.Value -cne $controller -or ($_.FileSystemRights -band ([Security.AccessControl.FileSystemRights]'Write,ChangePermissions,TakeOwnership'))))
-      }).Count) { throw 'FLEET_MAINTENANCE_CARRIER_ACL_REFUSED' }
+  Assert-FleetMaintenanceCarrierAcl $acl $controller
   $connection = @{
     scope = $site['scope']; supabaseUrl = $site['supabaseUrl']; publishableKey = $site['publishableKey']
     authHash = Get-FleetCarrierFingerprint $nodeExe $tool 'ci-rpc' $file
@@ -312,13 +334,18 @@ function Get-FleetPreservedConnection($Context, [string]$carry, [string]$nodeExe
   $next.ciPrincipalBindingId = $Context.bindingId
   $next.ciTokenPinSha256 = $ciPin
   $upgrade = Get-FleetCarrierFingerprint $nodeExe $tool 'ci-token' (Join-Path $carry 'resident-upgrade.token')
+  $previousUpgrade = Get-Key (Get-Key $saved 'upgradeToken') 'fingerprint'
+  if ($previousUpgrade -and $upgrade -cne $previousUpgrade) { throw 'FLEET_PRESERVED_CARRIER_REFUSED:upgradeToken' }
   $hbFile = Join-Path $carry 'ci-node-heartbeat.token'
   $receipt = Read-FleetInstallReceipt (Join-Path $root 'resident\install\install-receipt.json')
   $heartbeat = Get-Key $receipt 'heartbeatToken'
   if (-not $heartbeat) { $heartbeat = Get-Key (Get-Key $facts 'credentials') 'heartbeatToken' }
   if (-not $heartbeat) { $heartbeat = Get-Key $saved 'heartbeatToken' }
   if (Get-FleetConnectionCarrier $hbFile) {
-    $heartbeat = @{bindingId=(Get-Key $heartbeat 'bindingId'); fingerprint=(Get-FleetCarrierFingerprint $nodeExe $tool 'heartbeat-token' $hbFile)}
+    $pin = Get-FleetCarrierFingerprint $nodeExe $tool 'heartbeat-token' $hbFile
+    $expected = Get-Key $heartbeat 'fingerprint'
+    if ($expected -and $pin -cne $expected) { throw 'FLEET_PRESERVED_CARRIER_REFUSED:heartbeatToken' }
+    $heartbeat = @{bindingId=(Get-Key $heartbeat 'bindingId'); fingerprint=$pin}
   } elseif ($heartbeat -and ((Get-Key $heartbeat 'placed') -eq $true -or (Get-Key $heartbeat 'fingerprint'))) {
     throw 'FLEET_REQUIRED_CONNECTION_CARRIER_MISSING'
   } else { $heartbeat = $null }
@@ -452,6 +479,7 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
         $receipt = $status['receipt_id']
         if ($receipt -cnotmatch $uuid) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
         $state = $status['state']
+        if ($state -ceq 'returned') { throw 'FLEET_MAINTENANCE_OPERATION_ALREADY_RETURNED' }
         $activeDrain = $state -cin @('delisted','draining')
         $reuseDrain = $activeDrain
         if ($freshIntent) {
@@ -472,7 +500,7 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
         }
         if (-not $reuseDrain) {
           if (-not $Context['requireFreshDrain'] -or $Context['mode'] -cne 'Reinstall' -or -not $progress -or
-              $state -cnotin @('delisted','verifying','returned')) { throw 'FLEET_MAINTENANCE_NOT_SAFE_TO_REMOVE' }
+              $state -cnotin @('delisted','verifying')) { throw 'FLEET_MAINTENANCE_NOT_SAFE_TO_REMOVE' }
           $requested = & $Now
           $progress['requireFreshDrain'] = $true
           $progress['freshDrainIntent'] = @{ afterReceiptId=$receipt; requestedAt=$requested.ToString('o') }
@@ -481,6 +509,13 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
       }
     } else {
       if (-not $Context['installed']) { throw 'FLEET_INSTALL_POSTCONDITION_UNAVAILABLE' }
+      # A previous invocation may have ended after the server committed return.
+      # Its live receipt is enough to finish the journal without another write.
+      if ($status['operation_id'] -ceq $operation -and $status['state'] -ceq 'returned' -and -not $status['install_ready']) {
+        if ($status['receipt_id'] -cnotmatch $uuid) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
+        return @{ok=$true; sealed=$true; restored=$true; archiveSha256=$Context.archiveSha256; acceptanceSha256=$Context.acceptanceSha256
+          operationId=$Context.operationId; returnReceiptId=$status['receipt_id']}
+      }
       $write.command = 'verify_started'
     }
     $deadline = (& $Now).AddMinutes(45)
@@ -514,7 +549,6 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
             ok=$true; sealed=$true; archiveSha256=$Context.archiveSha256; acceptanceSha256=$Context.acceptanceSha256
             operationId=$Context.operationId; bindingId=$node['bindingId']; bindingGeneration=$node['generation']
             ownerUac=$true; drained=$true; hasDuty=$false; freshDrain=($Context['requireFreshDrain'] -eq $true)
-            connection=$Context['preservedConnection']
           }
         }
       } else {
@@ -999,6 +1033,22 @@ function Get-FleetCarryDirectory($context) {
   Join-Path $FleetResources.journalRoot ('connection-' + $context.operationId)
 }
 
+function Remove-FleetCompletedCarry($context) {
+  $carry = Get-FleetCarryDirectory $context
+  Assert-FleetLocalPath $carry
+  if ($null -eq (Get-FleetPathItem $carry)) { return }
+  Assert-FleetJournalRoot $carry
+  $names = @($FleetResources.stagedTokens.Values) + @('metadata.json')
+  $allowed = $names + @($names | ForEach-Object { $_ + '.pending' })
+  $items = @(Get-ChildItem -LiteralPath $carry -Force -ErrorAction Stop)
+  foreach ($item in $items) {
+    if ($item.Name -cnotin $allowed -or $item.PSIsContainer -or $item.LinkType) { throw 'FLEET_REINSTALL_CARRY_CONTENT_REFUSED' }
+    Assert-FleetLocalPath $item.FullName
+  }
+  foreach ($item in $items) { [IO.File]::Delete($item.FullName) }
+  [IO.Directory]::Delete($carry)
+}
+
 function Get-FleetConnectionCarrier([string]$path) {
   Assert-FleetLocalPath $path
   $item = Get-FleetPathItem $path
@@ -1024,7 +1074,9 @@ function Save-FleetConnectionCarriers($context) {
     if ($null -eq $source -and $null -eq $carried) { $source = Get-FleetConnectionCarrier (Join-Path $FleetResources.ciRoot ('first-install\credentials\' + $name)) }
     if ($null -eq $source) {
       if ($null -ne $carried) { continue }
-      if ($name -ceq 'resident-upgrade.token' -or $null -ne $context.maintenance.connection['heartbeatToken']) { throw 'FLEET_REQUIRED_CONNECTION_CARRIER_MISSING' }
+      # Get-FleetPreservedConnection decides whether the optional heartbeat
+      # was registered, using the receipt, facts and protected metadata.
+      if ($name -ceq 'resident-upgrade.token') { throw 'FLEET_REQUIRED_CONNECTION_CARRIER_MISSING' }
       continue
     }
     # Move through a private pending name so a terminated Copy cannot become
@@ -1040,13 +1092,21 @@ function Save-FleetConnectionCarriers($context) {
   $carry
 }
 
-function Invoke-FleetCleanup($context) {
+function Invoke-FleetCleanupPreflight($context) {
   $facts = Get-FleetInventory
   if (-not $facts.complete) { throw 'FLEET_LOCAL_INVENTORY_INCOMPLETE' }
   $null = @(Get-FleetProductPaths)
+  foreach ($row in @($facts.wsl)) { Assert-FleetLocalPath $row.basePath }
+  foreach ($service in @(Get-FleetServices)) { Assert-FleetServiceOwnership $service }
+  foreach ($rule in @(Get-FleetFirewallRules)) { Assert-FleetFirewallOwnership $rule }
   if ($context['preflightCleanup']) { & $context.preflightCleanup $context }
   $carry = Save-FleetConnectionCarriers $context
   if ($context['checkConnection']) { & $context.checkConnection $context $carry }
+  $facts
+}
+
+function Invoke-FleetCleanup($context) {
+  $facts = Invoke-FleetCleanupPreflight $context
   Stop-FleetWindowsWriters
   Clear-FleetWslScratchTasks $context.operationId
   Remove-FleetWslProducts $facts.wsl $context.operationId
@@ -1088,7 +1148,9 @@ function Invoke-FleetStep([string]$step, $context) {
   if ($step -cne 'install' -or -not $context['install']) { throw 'FLEET_INSTALL_POSTCONDITION_UNAVAILABLE' }
   if ($context.retryingInstall) {
     $cleanup = Get-FleetStepState 'cleanup' $context
+    if ($cleanup -cnotin @('pending','complete')) { throw 'FLEET_STEP_NOT_CONFIRMED:cleanup' }
     if ($cleanup -ceq 'pending') { $context.requireFreshDrain = $true }
+    $null = Invoke-FleetCleanupPreflight $context
     $gate = Invoke-FleetMaintenance -Phase 'before-remove' -Context $context
     Assert-FleetRemovalGate $gate $context
     $context.maintenance = $gate
@@ -1126,6 +1188,7 @@ function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh,
     }
     if ($RetargetReinstall -and $context.action -ceq 'Install' -and $value.mode -ceq 'Reinstall' -and
         $value.archiveSha256 -cmatch '^[0-9a-f]{64}$' -and $value.acceptanceSha256 -cmatch '^[0-9a-f]{64}$') {
+      if ($value.step -ceq 'complete') { throw 'FLEET_REINSTALL_FINISH_PREVIOUS_TARGET' }
       # Keep the carry and the local journal directory. The server operation
       # belongs to the previous Grant, so the new package has its own UUID.
       $next = New-FleetProgress $context 'Reinstall'
@@ -1182,6 +1245,9 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
   $context.operationId = $progress.operationId
   $context.drainProgress = $progress
   $context.drainJournal = $file
+  foreach ($key in @('bindingId','bindingGeneration')) {
+    if ((Get-Key $progress $key) -and (Get-Key $context $key) -ne $progress[$key]) { throw 'FLEET_MAINTENANCE_BINDING_REFUSED' }
+  }
   foreach ($key in @('bindingId','bindingGeneration','previewReceipt','maintenanceOperationId','requireFreshDrain')) {
     if ($progress.step -ceq 'intent' -and $context['previewReceipt'] -and $key -ceq 'previewReceipt') {
       $progress[$key] = $context[$key]
@@ -1204,6 +1270,7 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
     $step = $steps[$i]
     if ($step -ceq 'return' -and (& $Observe 'verify' $context) -cne 'complete') { throw 'FLEET_INSTALL_POSTCONDITION_UNAVAILABLE' }
     if ($step -ceq 'cleanup' -or $step -ceq 'return') {
+      if ($step -ceq 'cleanup') { $null = Invoke-FleetCleanupPreflight $context }
       $phase = if ($step -ceq 'cleanup') { 'before-remove' } else { 'before-return' }
       $gate = Invoke-FleetMaintenance -Phase $phase -Context $context
       if ($gate.ok -ne $true) { throw $gate.code }
@@ -1228,13 +1295,14 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
     }
     if ($state -cne 'complete') { throw ('FLEET_STEP_NOT_CONFIRMED:' + $step) }
   }
-  if ($mode -ceq 'Reinstall' -and $context['reinstallOperation']) {
+  if ($mode -ceq 'Reinstall') {
     $receipt = Get-Key $context.installed 'receiptSha256'
     if ($receipt -cnotmatch '^[0-9a-f]{64}$' -or $context.maintenance.returnReceiptId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') {
       throw 'FLEET_REINSTALL_RESULT_REFUSED'
     }
     $progress.completion = @{ grantId = $context.grantId; nodeId = $context.nodeConnection.nodeId
-      sourceSha256 = $context.sourceSha256; receiptSha256 = $receipt; returnReceiptId = $context.maintenance.returnReceiptId }
+      sourceSha256 = $context.sourceSha256; receiptSha256 = $receipt; returnReceiptId = $context.maintenance.returnReceiptId
+      localVerification = Get-Key $context.installed 'localVerification' }
   }
   $progress.step = 'complete'
   Write-FleetProgress $file $progress

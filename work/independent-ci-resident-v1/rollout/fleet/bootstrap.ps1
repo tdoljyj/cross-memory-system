@@ -568,10 +568,12 @@ function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSecond
   }
   $proc.WaitForExit()
   $err = [string]$e.Result
-  # The first code can precede the retained stderr tail.
-  $stderrCode = [regex]::Match($err, '(?<!\w)FLEET_[A-Z][A-Z0-9_]*(?::\w+)?(?!\w)').Value
+  # Keep stable codes and a P1 source position only. External tools can echo
+  # private inputs in stderr, including in the lines around an exception.
+  $stderrCode = [regex]::Match($err, '(?<!\w)FLEET_[A-Z][A-Z0-9_]{1,89}(?::(?:ciToken|appKey|upgradeToken|heartbeatToken))?(?!\w)').Value
+  $position = [regex]::Match($err, '(?i)first-install-host\.ps1:(\d{1,6})(?=\s|$)')
   [ordered]@{ exit = $proc.ExitCode; timedOut = $false; pid = $proc.Id; stdout = $out.ToString(); stderrCode = $stderrCode
-    stderr = $(if ($err.Length -gt 4000) { $err.Substring($err.Length - 4000) } else { $err }); last = (Get-LastJsonLine $out.ToString()) }
+    stderr = $(if ($position.Success) { 'first-install-host.ps1:' + $position.Groups[1].Value }); last = (Get-LastJsonLine $out.ToString()) }
 }
 # One line appended to a stage's output file and flushed to disk (the outer run reads the file while the stage runs: shared for reading).
 function Add-ResultLine([string]$path, [string]$line) {
@@ -590,7 +592,7 @@ function Get-StageVerdict($run, [string]$child) {
 function Add-StageChildFailure($run, [string]$child, [string]$out) {
   $code = Get-Key $run 'stderrCode'
   if (-not $code) { $code = Get-Key $run.last 'code' }
-  if (-not $code) { $code = 'STAGE_CHILD_FAILED' }
+  if ($code -cnotmatch '^[A-Z][A-Z0-9_]{1,89}(?::(?:ciToken|appKey|upgradeToken|heartbeatToken))?$') { $code = 'STAGE_CHILD_FAILED' }
   Add-ResultLine $out (ConvertTo-JsonLine ([ordered]@{ child = $child; exit = $run.exit; stderr = (Get-Key $run 'stderr'); code = $code }) -Progress)
   $code
 }
@@ -817,13 +819,19 @@ function Get-BootstrapUpgradeRoute($run) {
   'Refused'
 }
 
-function Confirm-BootstrapZeroNode {
-  if ([Console]::IsInputRedirected) { return $false }
-  [Console]::WriteLine('CI will be unavailable until the new installation passes service verification. Type YES to consent to this maintenance, or press Enter to decline.')
-  [Console]::ReadLine() -ceq 'YES'
+function Confirm-FleetStagePreview($preview, $context, [string]$receipt, [bool]$zeroNodeConsent, $delivery) {
+  Assert-FleetPreview $preview $context
+  if ($receipt -and $receipt -cne $preview.previewReceipt) { throw 'FLEET_MAINTENANCE_PREVIEW_REFUSED' }
+  if ($delivery -and ($context.nodeConnection.nodeId -cne $delivery.nodeId -or ($preview.healthyPeers -gt 0) -ne $delivery.hasPeer)) {
+    throw 'FLEET_REINSTALL_PREVIEW_CHANGED'
+  }
+  if ($preview.healthyPeers -eq 0 -and (-not $zeroNodeConsent -or $receipt -cne $preview.previewReceipt)) {
+    throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT'
+  }
+  $context.previewReceipt = $preview.previewReceipt
+  $context.zeroNodeConsent = $zeroNodeConsent -and $receipt -ceq $preview.previewReceipt
 }
 
-# ------------------------------------------------------------------ the elevated stages (this file, -Stage)
 function Get-FleetSealedInstallPins($delivery, [string]$residentTree) {
   $tag = 'fleet-node-' + $delivery.targetFingerprint.version
   $assets = Get-FleetReinstallAssetDirectory $delivery
@@ -918,6 +926,15 @@ function Invoke-FirstInstallLauncher([string]$stageDir, [string]$archive, [strin
   $verdict
 }
 
+function Test-FleetInstalledReceipt([string]$receiptSha) {
+  $receipt = Join-Path $FleetResources.ciRoot 'resident\install\install-receipt.json'
+  Assert-FleetLocalPath $receipt
+  if (-not [IO.File]::Exists($receipt) -or (Sha256File $receipt) -cne $receiptSha) { return $false }
+  $running = @(Get-FleetServices | Where-Object { $_.Name -iin $FleetResources.services -and $_.State -ieq 'Running' -and $_.ProcessId -gt 0 })
+  if ($running.Count -ne $FleetResources.services.Count) { return $false }
+  $true
+}
+
 function Get-FleetNewInstall($context, [string]$resultFile) {
   Assert-FleetLocalPath $resultFile
   $terminal = (Read-StageResult $resultFile).last
@@ -929,11 +946,7 @@ function Get-FleetNewInstall($context, [string]$resultFile) {
   $receiptSha = Get-Key (Get-Key $terminal 'install') 'receiptSha256'
   $started = [DateTimeOffset]::MinValue
   if ($receiptSha -cnotmatch '^[0-9a-f]{64}$' -or -not [DateTimeOffset]::TryParse([string](Get-Key $terminal 'at'), [ref]$started)) { return }
-  $receipt = Join-Path $FleetResources.ciRoot 'resident\install\install-receipt.json'
-  Assert-FleetLocalPath $receipt
-  if (-not [IO.File]::Exists($receipt) -or (Sha256File $receipt) -cne $receiptSha) { return }
-  $running = @(Get-FleetServices | Where-Object { $_.Name -iin $FleetResources.services -and $_.State -ieq 'Running' -and $_.ProcessId -gt 0 })
-  if ($running.Count -ne $FleetResources.services.Count) { return }
+  if (-not (Test-FleetInstalledReceipt $receiptSha)) { return }
   @{
     sourceSha256 = $context.sourceSha256; receiptSha256 = $receiptSha
     startedAt = $started.ToUniversalTime().ToString('o'); localVerification = 'RESIDENT_VERIFIED_AND_COMPANION_QUALIFIED'
@@ -957,13 +970,126 @@ function Confirm-FleetDeliveryComplete([string]$path, $delivery, $progress, $ins
       $progress.bindingGeneration -ne $delivery.bindingGeneration -or
       (Get-Key $evidence 'receiptSha256') -cne $installProof.receiptSha256 -or
       $evidence.returnReceiptId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') { throw 'FLEET_REINSTALL_RESULT_REFUSED' }
-  Write-FleetDeliveryResult $path $delivery 'COMPLETE' '' $installProof.receiptSha256 $evidence.returnReceiptId
   $back = Read-FleetConnectionJson $path
-  if ($back.phase -cne 'COMPLETE' -or $back.operationId -cne $delivery.operationId -or $back.grantId -cne $delivery.grantId -or
+  if ((Get-Key $back 'phase') -cne 'COMPLETE') {
+    Write-FleetDeliveryResult $path $delivery 'COMPLETE' '' $installProof.receiptSha256 $evidence.returnReceiptId
+    $back = Read-FleetConnectionJson $path
+  }
+  Assert-FleetDeliveryResult $back $delivery $installProof.receiptSha256 $evidence.returnReceiptId
+}
+
+function Assert-FleetDeliveryResult($back, $delivery, [string]$receiptSha, [string]$returned) {
+  if ((Get-Key $back 'contract') -cne 'clued.independent-ci.fleet-reinstall-result/1' -or
+      $back.phase -cne 'COMPLETE' -or $back.operationId -cne $delivery.operationId -or $back.grantId -cne $delivery.grantId -or
       $back.requestSha256 -cne $delivery.requestSha256 -or $back.sourceSha256 -cne $delivery.sourceSha256 -or
       $back.nodeId -cne $delivery.nodeId -or $back.bindingGeneration -ne $delivery.bindingGeneration -or
-      $back.receiptSha256 -cne $installProof.receiptSha256 -or $back.returnReceiptId -cne $evidence.returnReceiptId) {
+      $receiptSha -cnotmatch '^[0-9a-f]{64}$' -or $back.receiptSha256 -cne $receiptSha -or
+      $returned -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or $back.returnReceiptId -cne $returned) {
     throw 'FLEET_REINSTALL_RESULT_WRITE_FAILED'
+  }
+}
+
+function Confirm-ProtectedInstallInputs($protected, [string]$entry, [string]$archive, [string]$archiveSha, [string]$kitSha,
+    [string]$linuxNodeSha, [string]$registrarSha, [string]$out) {
+  $check = Invoke-StageChild $protected.node @($entry, 'first-install-check', '--artifact', $archive, '--artifact-sha', $archiveSha,
+    '--acceptance', $protected.acceptance, '--from', $protected.assets) 0 $out $protected.environment
+  $codes = Test-FirstInstallCheck $check.last $archiveSha $kitSha (Sha256File $protected.node)
+  if ($check.exit -ne 0 -or $codes.Count) {
+    Stop-StageWithCause 'PROTECTED_INSTALL_INPUTS_REFUSED' (Add-StageChildFailure $check 'install.mjs first-install-check' $out)
+  }
+  Get-ProtectedHostPins $check.last $linuxNodeSha $registrarSha
+}
+
+function Get-ProtectedHostPins($check, [string]$linuxNode, [string]$registrar) {
+  $pins = @{
+    toolchainNodeSha256 = Get-Key $check 'toolchainNodeSha256'
+    registrarSha256 = Get-Key $check 'registrarSha256'
+  }
+  if ($pins.toolchainNodeSha256 -cne $linuxNode) { throw 'PROTECTED_INSTALL_PIN_CHANGED:toolchainNodeSha256' }
+  if ($pins.registrarSha256 -cne $registrar) { throw 'PROTECTED_INSTALL_PIN_CHANGED:registrarSha256' }
+  $pins
+}
+
+# This cursor survives both carrier removal and delivery result publication.
+# Only files owned by this exact operation may be removed.
+function Complete-FleetReinstall([string]$progressFile, $context, $delivery, [string]$resultFile) {
+  $progress = Read-FleetProgress $progressFile $context
+  $proof = Get-Key $progress 'completion'
+  if (-not $progress -or $progress.mode -cne 'Reinstall' -or $progress.step -cne 'complete' -or
+      $progress.operationId -cne $context.operationId -or
+      (Get-FleetProgressMaintenanceId $progress) -cne ([Guid]$(if ($context['maintenanceOperationId']) { $context.maintenanceOperationId } else { $context.operationId })).ToString('D') -or
+      (Get-Key $proof 'grantId') -cne $context.grantId -or (Get-Key $proof 'sourceSha256') -cne $context.sourceSha256 -or
+      (Get-Key $proof 'nodeId') -cne $context.nodeConnection.nodeId -or
+      $progress.bindingId -cne $context.bindingId -or $progress.bindingGeneration -ne $context.bindingGeneration -or
+      (Get-Key $proof 'returnReceiptId') -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
+      (Get-Key $proof 'receiptSha256') -cnotmatch '^[0-9a-f]{64}$' -or
+      ((Get-Key $proof 'localVerification') -cne 'RESIDENT_VERIFIED_AND_COMPANION_QUALIFIED' -and
+        (Get-Key (Get-FleetNewInstall $context (Join-Path $FleetResources.journalRoot ('launcher-' + $context.operationId + '.jsonl'))) 'receiptSha256') -cne $proof.receiptSha256) -or
+      -not (Test-FleetInstalledReceipt $proof.receiptSha256)) { throw 'FLEET_REINSTALL_RESULT_REFUSED' }
+
+  if ($delivery -and ((Get-FleetProgressMaintenanceId $progress) -cne $delivery.operationId -or
+      $proof.grantId -cne $delivery.grantId -or $proof.nodeId -cne $delivery.nodeId -or
+      $proof.sourceSha256 -cne $delivery.sourceSha256 -or $progress.bindingId -cne $delivery.bindingId -or
+      $progress.bindingGeneration -ne $delivery.bindingGeneration)) { throw 'FLEET_REINSTALL_RESULT_REFUSED' }
+
+  Remove-FleetCompletedCarry $context
+  if ($delivery) { Confirm-FleetDeliveryComplete $resultFile $delivery $progress $proof }
+  $launcher = Join-Path $FleetResources.journalRoot ('launcher-' + $context.operationId + '.jsonl')
+  Assert-FleetLocalPath $launcher
+  [IO.File]::Delete($launcher)
+  [IO.File]::Delete($progressFile)
+  if (@(Get-ChildItem -LiteralPath $FleetResources.journalRoot -Force).Count -eq 0) {
+    [IO.Directory]::Delete($FleetResources.journalRoot)
+  }
+}
+
+function Add-FleetConnectionPreflight($context, [string]$stageDir, $protected, [string]$fingerprintTool, [string[]]$p1Args, [string]$out) {
+  $context.preflightInput = @{
+    connectionFile = Join-Path $stageDir 'preserved-connection.json'
+    protected = $protected; fingerprintTool = $fingerprintTool; p1Args = $p1Args; out = $out
+  }
+  $context.preflightCleanup = {
+    param($ctx)
+    foreach ($feature in @('Microsoft-Windows-Subsystem-Linux','VirtualMachinePlatform')) {
+      if ((Get-WindowsOptionalFeature -Online -FeatureName $feature -ErrorAction Stop).State -ne 'Enabled') { throw 'FLEET_WINDOWS_FEATURE_NOT_READY' }
+    }
+  }
+  $context.checkConnection = {
+    param($ctx, $carry)
+    $inputFiles = $ctx.preflightInput
+    $connectionFile = $inputFiles.connectionFile
+    $protected = $inputFiles.protected
+    $fingerprintTool = $inputFiles.fingerprintTool
+    $p1Args = $inputFiles.p1Args
+    $out = $inputFiles.out
+    $connection = Get-FleetPreservedConnection $ctx $carry $protected.node $fingerprintTool
+    if ($null -eq $connection -or (Get-Key (Get-Key $connection 'nodeRecord') 'ciPrincipalBindingId') -cne $ctx.bindingId) {
+      throw 'FLEET_PRESERVED_BINDING_REFUSED'
+    }
+    $record = [ordered]@{}
+    foreach ($key in @('appKeyId','appPublicKeySha256Base64','ciPrincipalBindingId','ciPrincipalQualificationRef','ciPrincipalRoleRef','ciTokenPinSha256')) {
+      $record[$key] = Get-Key (Get-Key $connection 'nodeRecord') $key
+      if ($record[$key] -isnot [string] -and $record[$key] -isnot [int] -and $record[$key] -isnot [long]) { throw 'FLEET_PRESERVED_CONNECTION_SHAPE_REFUSED' }
+    }
+    $upgradePin = Get-Key (Get-Key $connection 'upgradeToken') 'fingerprint'
+    $heartbeat = Get-Key $connection 'heartbeatToken'
+    $heartbeatProjection = if ($heartbeat) {
+      @{ bindingId = Get-Key $heartbeat 'bindingId'; fingerprint = Get-Key $heartbeat 'fingerprint' }
+    }
+    if ($upgradePin -cnotmatch '^[0-9a-f]{64}$' -or ($heartbeat -and ($heartbeatProjection.fingerprint -cnotmatch '^[0-9a-f]{64}$' -or
+        $heartbeatProjection.bindingId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'))) { throw 'FLEET_PRESERVED_CONNECTION_SHAPE_REFUSED' }
+    [IO.File]::WriteAllText($connectionFile, (ConvertTo-JsonLine -Progress @{
+      nodeRecord = $record; upgradeToken = @{fingerprint = $upgradePin}; heartbeatToken = $heartbeatProjection
+    }))
+    $args = $p1Args + @('-PreservedConnectionFile', $connectionFile, '-PreservedCarrierDirectory', $carry, '-PreservedNodeExe', $protected.node, '-CheckPreservedConnection')
+    $run = Invoke-StageChild $PowerShellExe $args 0 $null $protected.environment
+    $answer = Get-StageVerdict $run 'first-install-host.ps1'
+    if ($run.exit -ne 0 -or (Get-Key $answer 'status') -cne 'PRESERVED_CONNECTION_CARRIERS_VERIFIED') {
+      Stop-StageWithCause 'FLEET_PRESERVED_CONNECTION_CHECK_FAILED' (Add-StageChildFailure $run 'first-install-host.ps1' $out)
+    }
+    Add-ResultLine $out (ConvertTo-JsonLine @{status='PRESERVED_CONNECTION_CARRIERS_VERIFIED'} -Progress)
+    $connection.rpcSite = @{ scope=$ctx.nodeConnection.scope; supabaseUrl=$ctx.nodeConnection.supabaseUrl; publishableKey=$ctx.nodeConnection.publishableKey }
+    Write-FleetJournalJson (Join-Path $carry 'metadata.json') $connection
   }
 }
 
@@ -1020,16 +1146,9 @@ function Invoke-Stage {
       }
       if ($sealed) { $KitSha256 = $sealed.kitSha }
       $protected = Get-ProtectedInstallInputs $stageDir $sealed
-      $check = Invoke-StageChild $protected.node @($entry, 'first-install-check', '--artifact', $copy, '--artifact-sha', $ArchiveSha256,
-        '--acceptance', $protected.acceptance, '--from', $protected.assets) 0 $out $protected.environment
-      $codes = Test-FirstInstallCheck $check.last $ArchiveSha256 $KitSha256 (Sha256File $protected.node)
-      if ($check.exit -ne 0 -or $codes.Count) {
-        Stop-StageWithCause 'PROTECTED_INSTALL_INPUTS_REFUSED' (Add-StageChildFailure $check 'install.mjs first-install-check' $out)
-      }
-      if ($sealed) {
-        $ToolchainNodeSha256 = Get-Key $check.last 'toolchainNodeSha256'
-        $RegistrarSha256 = Get-Key $check.last 'registrarSha256'
-      }
+      $pins = Confirm-ProtectedInstallInputs $protected $entry $copy $ArchiveSha256 $KitSha256 $ToolchainNodeSha256 $RegistrarSha256 $out
+      $ToolchainNodeSha256 = $pins.toolchainNodeSha256
+      $RegistrarSha256 = $pins.registrarSha256
       . (Join-Path $residentTree 'rollout\fleet\package-lifecycle.ps1')
       $context = New-FleetContext $protected.acceptance $ArchiveSha256 $ExpectedOperatorSid $Action
       $context.ownerUac = $true
@@ -1055,6 +1174,19 @@ function Invoke-Stage {
           }
         }
       }
+      # A result can outlive its completed journal. An exact replay can only
+      # report the verified result, even if its original caller lost the reply.
+      if ($deliveryResult -and -not $progress) {
+        Assert-FleetLocalPath $deliveryResult
+        $priorResult = Read-FleetConnectionJson $deliveryResult
+        if ((Get-Key $priorResult 'phase') -ceq 'COMPLETE') {
+          $completionDue = $true
+          Assert-FleetDeliveryResult $priorResult $delivery $priorResult.receiptSha256 $priorResult.returnReceiptId
+          if (-not (Test-FleetInstalledReceipt $priorResult.receiptSha256)) { throw 'FLEET_INSTALL_POSTCONDITION_UNAVAILABLE' }
+          $verdict = @{ status = 'FLEET_LIFECYCLE_COMPLETE'; mode = 'Reinstall'; operationId = ([Guid]$delivery.operationId).ToString('N') }
+          return
+        }
+      }
       $freshOutput = $null
       if ($null -ne $progress -and $progress.mode -ceq 'Fresh') {
         $freshOutput = Join-Path $journalRoot ('launcher-' + $progress.operationId + '.jsonl')
@@ -1074,7 +1206,8 @@ function Invoke-Stage {
       }
       $resumeAsReinstall = $null -ne $progress -and $progress.mode -ceq 'Fresh' -and $progress.step -cin @('launcher','verify') -and -not $Reset -and
         -not (Get-FleetNewInstall $context $freshOutput)
-      $mode = Get-FleetLifecycleMode $Action (Get-FleetInventory) $progress
+      $finishingReinstall = $progress -and $progress.mode -ceq 'Reinstall' -and $progress.step -ceq 'complete'
+      $mode = if ($finishingReinstall) { 'Resume' } else { Get-FleetLifecycleMode $Action (Get-FleetInventory) $progress }
       if ($mode -ceq 'InspectUpgrade') {
         if ($Reset) { throw 'RESET_ONLY_WITHOUT_A_RESIDENT' }
         if (-not $delivery -and $LifecycleMode -cne 'Reinstall') {
@@ -1091,17 +1224,21 @@ function Invoke-Stage {
         }
         $mode = 'Reinstall'
       }
-      # A Broker permit opens the reinstall lane. An existing journal requires manual recovery.
+      # A repeated Broker permit can resume only its exact protected operation.
       if ($delivery -and $mode -cne 'Reinstall') {
-        throw 'FLEET_REINSTALL_MODE_CHANGED'
+        if (-not $progress -or $progress.mode -cne 'Reinstall' -or
+            (Get-FleetProgressMaintenanceId $progress) -cne $delivery.operationId) { throw 'FLEET_REINSTALL_MODE_CHANGED' }
+        $context.reinstallResume = $true
       }
       if ($mode -ceq 'Probe') { throw 'FLEET_LOCAL_INVENTORY_INCOMPLETE' }
       if ($Reset -and $mode -cne 'Fresh' -and -not ($null -ne $progress -and $progress.mode -ceq 'Fresh' -and $progress.step -ceq 'install')) {
         throw 'RESET_ONLY_WITHOUT_A_RESIDENT'
       }
       if ($resumeAsReinstall) { $mode = 'Reinstall' }
-      Add-ProtectedInstallTools $protected $stageDir
-      $p1Args += @('-BootstrapRunnerDirectory', $protected.runner)
+      if (-not $finishingReinstall) {
+        Add-ProtectedInstallTools $protected $stageDir
+        $p1Args += @('-BootstrapRunnerDirectory', $protected.runner)
+      }
       if ($mode -cne 'Fresh' -and ($resumeAsReinstall -or $null -eq $progress -or $progress.mode -cne 'Fresh')) {
         Assert-FleetJournalRoot $FleetResources.journalRoot
         if ($Action -cne 'Install') { throw 'FLEET_MAINTENANCE_ACTION_REFUSED' }
@@ -1149,22 +1286,21 @@ function Invoke-Stage {
             $context.reinstallResume = $null -ne $progress
           }
         }
-        $preview = Invoke-FleetMaintenance -Phase 'preview' -Context $context
-        if (-not $preview.ok) { throw $preview.code }
-        Assert-FleetPreview $preview $context
-        if ($PreviewReceipt -and $PreviewReceipt -cne $preview.previewReceipt) { throw 'FLEET_MAINTENANCE_PREVIEW_REFUSED' }
-        if ($delivery -and ($context.nodeConnection.nodeId -cne $delivery.nodeId -or ($preview.healthyPeers -gt 0) -ne $delivery.hasPeer)) {
-          throw 'FLEET_REINSTALL_PREVIEW_CHANGED'
+        if ($finishingReinstall) {
+          $completionDue = $true
+          $context.operationId = $progress.operationId
+          $context.maintenanceOperationId = Get-Key $progress 'maintenanceOperationId'
+          Complete-FleetReinstall $progressFile $context $resultDelivery $deliveryResult
+          $verdict = @{ status = 'FLEET_LIFECYCLE_COMPLETE'; mode = 'Reinstall'; operationId = $progress.operationId }
+          return
         }
-        $consented = $ZeroNodeConsent.IsPresent -and $PreviewReceipt -ceq $preview.previewReceipt
-        if ($preview.healthyPeers -eq 0 -and -not $consented) {
-          if ($delivery) { throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' }
-          # A partial cleanup can hide the Broker projection before UAC. Ask here, before any destructive effect.
-          if (-not (Confirm-BootstrapZeroNode)) { throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' }
-          $consented = $true
+        $resumingVerified = $progress -and $progress.step -cin @('verify','return') -and
+          (Get-FleetNewInstall $context (Join-Path $journalRoot ('launcher-' + $progress.operationId + '.jsonl')))
+        if (-not $resumingVerified) {
+          $preview = Invoke-FleetMaintenance -Phase 'preview' -Context $context
+          if (-not $preview.ok) { throw $preview.code }
+          Confirm-FleetStagePreview $preview $context $PreviewReceipt $ZeroNodeConsent.IsPresent $delivery
         }
-        $context.previewReceipt = $preview.previewReceipt
-        $context.zeroNodeConsent = $consented
         if ($resumeAsReinstall) {
           # The fresh lane has no maintenance operation. Keep its ID, and commit the new intent only after preview and consent.
           $progress.mode = 'Reinstall'
@@ -1174,43 +1310,7 @@ function Invoke-Stage {
           Write-FleetProgress $progressFile $progress
         }
         if ($deliveryResult) { Write-FleetDeliveryResult $deliveryResult $resultDelivery 'INSTALLING' '' '' }
-        $connectionFile = Join-Path $stageDir 'preserved-connection.json'
-        $context.preflightCleanup = {
-          param($ctx)
-          foreach ($feature in @('Microsoft-Windows-Subsystem-Linux','VirtualMachinePlatform')) {
-            if ((Get-WindowsOptionalFeature -Online -FeatureName $feature -ErrorAction Stop).State -ne 'Enabled') { throw 'FLEET_WINDOWS_FEATURE_NOT_READY' }
-          }
-        }
-        $context.checkConnection = {
-          param($ctx, $carry)
-          $connection = Get-FleetPreservedConnection $ctx $carry $protected.node $fingerprintTool
-          if ($null -eq $connection -or (Get-Key (Get-Key $connection 'nodeRecord') 'ciPrincipalBindingId') -cne $ctx.bindingId) {
-            throw 'FLEET_PRESERVED_BINDING_REFUSED'
-          }
-          $record = [ordered]@{}
-          foreach ($key in @('appKeyId','appPublicKeySha256Base64','ciPrincipalBindingId','ciPrincipalQualificationRef','ciPrincipalRoleRef','ciTokenPinSha256')) {
-            $record[$key] = Get-Key (Get-Key $connection 'nodeRecord') $key
-            if ($record[$key] -isnot [string] -and $record[$key] -isnot [int] -and $record[$key] -isnot [long]) { throw 'FLEET_PRESERVED_CONNECTION_SHAPE_REFUSED' }
-          }
-          $upgradePin = Get-Key (Get-Key $connection 'upgradeToken') 'fingerprint'
-          $heartbeat = Get-Key $connection 'heartbeatToken'
-          $heartbeatProjection = if ($heartbeat) {
-            @{ bindingId = Get-Key $heartbeat 'bindingId'; fingerprint = Get-Key $heartbeat 'fingerprint' }
-          }
-          if ($upgradePin -cnotmatch '^[0-9a-f]{64}$' -or ($heartbeat -and ($heartbeatProjection.fingerprint -cnotmatch '^[0-9a-f]{64}$' -or
-              $heartbeatProjection.bindingId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'))) { throw 'FLEET_PRESERVED_CONNECTION_SHAPE_REFUSED' }
-          [IO.File]::WriteAllText($connectionFile, (ConvertTo-JsonLine -Progress @{
-            nodeRecord = $record; upgradeToken = @{fingerprint = $upgradePin}; heartbeatToken = $heartbeatProjection
-          }))
-          $args = $p1Args + @('-PreservedConnectionFile', $connectionFile, '-PreservedCarrierDirectory', $carry, '-PreservedNodeExe', $protected.node, '-CheckPreservedConnection')
-          $run = Invoke-StageChild $PowerShellExe $args 0 $out $protected.environment
-          $answer = Get-StageVerdict $run 'first-install-host.ps1'
-          if ($run.exit -ne 0 -or (Get-Key $answer 'status') -cne 'PRESERVED_CONNECTION_CARRIERS_VERIFIED') {
-            Stop-StageWithCause 'FLEET_PRESERVED_CONNECTION_CHECK_FAILED' (Add-StageChildFailure $run 'first-install-host.ps1' $out)
-          }
-          $connection.rpcSite = @{ scope=$ctx.nodeConnection.scope; supabaseUrl=$ctx.nodeConnection.supabaseUrl; publishableKey=$ctx.nodeConnection.publishableKey }
-          Write-FleetJournalJson (Join-Path $carry 'metadata.json') $connection
-        }
+        Add-FleetConnectionPreflight $context $stageDir $protected $fingerprintTool $p1Args $out
         $context.observeInstall = {
           param($ctx)
           Get-FleetNewInstall $ctx (Join-Path $FleetResources.journalRoot ('launcher-' + $ctx.operationId + '.jsonl'))
@@ -1219,7 +1319,7 @@ function Invoke-Stage {
           param($ctx)
           $carry = Get-FleetCarryDirectory $ctx
           & $ctx.checkConnection $ctx $carry
-          $args = $p1Args + @('-PreservedConnectionFile', $connectionFile, '-PreservedCarrierDirectory', $carry, '-PreservedNodeExe', $protected.node)
+          $args = $p1Args + @('-PreservedConnectionFile', $ctx.preflightInput.connectionFile, '-PreservedCarrierDirectory', $carry, '-PreservedNodeExe', $protected.node)
           $run = Invoke-StageChild $PowerShellExe $args 0 $out $protected.environment
           $answer = Get-StageVerdict $run 'first-install-host.ps1'
           if ($run.exit -ne 0 -or (Get-Key $answer 'status') -cne 'FIRST_INSTALL_HOST_READY') {
@@ -1238,25 +1338,9 @@ function Invoke-Stage {
         }
         $verdict = Invoke-FleetLifecycle $context $mode $progressFile ${function:Get-FleetStepState} ${function:Invoke-FleetStep}
         $status = $verdict.status
-        if ($resultDelivery -and $status -ceq 'FLEET_LIFECYCLE_COMPLETE') {
+        if ($context.mode -ceq 'Reinstall' -and $status -ceq 'FLEET_LIFECYCLE_COMPLETE') {
           $completionDue = $true
-          $installProof = & $context.observeInstall $context
-          if (-not $installProof) { throw 'FLEET_INSTALL_POSTCONDITION_UNAVAILABLE' }
-          Confirm-FleetDeliveryComplete $deliveryResult $resultDelivery (Read-FleetProgress $progressFile $context) $installProof
-        }
-        if ($context.mode -ceq 'Reinstall') {
-          $carry = Get-FleetCarryDirectory $context
-          Assert-FleetLocalPath $carry
-          foreach ($name in $FleetResources.stagedTokens.Values) {
-            $file = Join-Path $carry $name
-            Assert-FleetLocalPath $file
-            [IO.File]::Delete($file)
-            [IO.File]::Delete($file + '.pending')
-          }
-          if ([IO.Directory]::Exists($carry)) { [IO.Directory]::Delete($carry) }
-          [IO.File]::Delete((Join-Path $FleetResources.journalRoot ('launcher-' + $context.operationId + '.jsonl')))
-          [IO.File]::Delete($progressFile)
-          [IO.Directory]::Delete($FleetResources.journalRoot)
+          Complete-FleetReinstall $progressFile $context $resultDelivery $deliveryResult
         }
         return
       }
