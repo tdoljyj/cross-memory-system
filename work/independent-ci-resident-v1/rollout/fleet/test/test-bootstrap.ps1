@@ -1144,21 +1144,24 @@ Yes ($wslItem['sha256'] -ceq 'a3505a50f4cc585551d11d9de824ba4375448d7a68f2e71d3f
 Yes (@($committed['debs']).Count -eq 21 -and @($committed['debs'] | Where-Object { [string]$_['sha256'] -cnotmatch '^[0-9a-f]{64}$' }).Count -eq 0 -and @($committed['debs'] | Where-Object { $_['package'] -ceq 'docker.io' }).Count -eq 1 -and @($committed['debs'] | Where-Object { [string]$_['package'] -cmatch '^(lib)?python3\.12' -and [string]$_['version'] -ceq '3.12.3-1ubuntu0.17' }).Count -eq 5) 'prereq:21-debs-pinned'
 Yes ($null -eq (Get-Key $committed 'aptPins')) 'prereq:no-apt-resolution'
 # Measured from the pinned ZIPs, including directory entries and the archive's top-level directory (DESK, 2026-11-17).
-# Capture the real extraction destination before any I/O: this checks Windows' default path budget even on a long-path-enabled host.
+# Use the bootstrap's default root and stop after the path budget check, before touching the cache on disk.
 Case 'cache:default-Windows-path-budget' {
   $measured = @{ node = 125; python = 20; git = 64; 'actions-runner' = 61 }
-  function Get-ExtractState([string]$dir, [string]$sourceSha256) { 'absent' }
-  $WorkParent = Join-Path $env:TEMP ('budget-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
-  function Invoke-PrereqTar([string]$LiteralPath, [string]$DestinationPath) { $script:cacheDestination = $DestinationPath; throw 'CACHE_PATH_CAPTURED' }
+  $rootAssignment = $ast.EndBlock.Statements | Where-Object {
+    $_ -is [Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$WorkParent'
+  }
+  $WorkParent = $rootAssignment.Right.Expression.SafeGetValue()
+  function Get-ExtractState([string]$dir, [string]$sourceSha256) { $script:cacheDestination = $dir; throw 'CACHE_PATH_CAPTURED' }
   foreach ($i in @($committed['items'] | Where-Object { $_['kind'] -ceq 'zip' })) {
     $name = [string]$i['name']; $max = Get-Key $i 'maxEntryPathLength'
     Yes ($measured.ContainsKey($name) -and $max -eq $measured[$name]) ('cache:measured-max-entry:' + $name)
     $script:cacheDestination = $null
     Throws { Expand-Cached 'not-read.zip' $name ([string]$i['sha256']) $measured[$name] } 'CACHE_PATH_CAPTURED' ('cache:capture:' + $name)
     $dest = [string]$script:cacheDestination
-    Yes ($dest.Length -gt 0 -and $dest.Length + 1 + $measured[$name] -le 259) ('cache:default-path-at-most-259:' + $name + ':' + ($dest.Length + 1 + $measured[$name]))
-    $prefix = Join-Path (Join-Path $WorkParent 'tools') ($name + '-' + [string]$i['sha256'])
-    Yes ($dest -cmatch ('^' + [regex]::Escape($prefix) + '\.p-[0-9a-f]{8}$')) ('cache:short-destination:' + $name)
+    $longest = $dest.Length + '.p-00000000'.Length + 1 + $measured[$name]
+    Yes ($dest.Length -gt 0 -and $longest -le 259) ('cache:default-path-at-most-259:' + $name + ':' + $longest)
+    $expected = Join-Path (Join-Path $WorkParent 'tools') ($name + '-' + [string]$i['sha256'])
+    Yes ($dest -ceq $expected) ('cache:short-destination:' + $name)
   }
 }
 function New-Pinned {
@@ -1239,6 +1242,7 @@ Case 'cache:expansion-budget-and-full-hash-integrity' {
     $expected = Join-Path (Join-Path $WorkParent 'tools') ('node-' + $h1)
     $budget = 259 - ($expected.Length + '.p-12345678'.Length + 1)
     $dir = Expand-Cached 'not-read.zip' 'node' $h1 $budget
+    Yes ($script:cacheDestination -cmatch ('^' + [regex]::Escape($expected) + '\.p-[0-9a-f]{8}$')) 'cache:partial-destination'
     Yes ($dir -ceq $expected -and $script:cacheDestination.Length + 1 + $budget -eq 259) 'cache:259-accepted'
     Yes (([IO.File]::ReadAllText((Join-Path $dir '.bootstrap-complete'))) -ceq $h1) 'cache:marker-is-full-sha256'
     Yes ((Expand-Cached 'not-read.zip' 'node' $h1 $budget) -ceq $dir -and $script:cacheExpansions -eq 1) 'cache:complete-reused'
