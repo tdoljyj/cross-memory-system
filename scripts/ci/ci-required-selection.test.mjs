@@ -122,7 +122,8 @@ function slotFixture(t) {
     }
     registerHooks({ resolve(specifier, context, next) {
       if (specifier === './check-tests-covered.mjs' && process.env.SLOT_FIXTURE_PLAN_LINUX === '1') {
-        const source = 'import { planTargetedFiles as plan } from ' + JSON.stringify(${JSON.stringify(plannerModule)}) +
+        const planner = JSON.stringify(${JSON.stringify(plannerModule)});
+        const source = 'export * from ' + planner + '; import { planTargetedFiles as plan } from ' + planner +
           '; export const planTargetedFiles = (root, suite, named, options) => plan(root, suite, named, { ...options, platform: "linux" });';
         return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
       }
