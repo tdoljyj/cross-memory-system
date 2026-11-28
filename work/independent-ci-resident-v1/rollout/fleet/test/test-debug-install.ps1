@@ -193,6 +193,7 @@ if ($CleanupCompleteResume) {
   Assert-Test ($refused -ceq 'FLEET_WSL_CLEANUP_ENTRY_REFUSED' -and [IO.File]::Exists($unknown) -and
     [IO.File]::Exists($disk)) ('UNKNOWN_FILE_NOT_REFUSED: ' + $refused)
   [IO.File]::Delete($unknown)
+  [IO.File]::WriteAllText((Join-Path $target 'shortcut.ico'), 'WSL distribution shortcut fixture')
   $done = Invoke-FleetLifecycle $ctx 'Reinstall' $journal ${function:Get-FleetStepState} ${function:Invoke-FleetStep}
   Assert-Test ($done.status -ceq 'FLEET_LIFECYCLE_COMPLETE' -and $done.operationId -ceq $progress.operationId -and
     $resume.checks -eq 3 -and $resume.installs -eq 1 -and [IO.File]::ReadAllText($sharedDisk) -ceq 'shared') 'CLEANUP_COMPLETE_RESUME_FAILED'
@@ -362,6 +363,23 @@ if ($FailureDetails) {
   $native = Get-LastJsonLine ((Invoke-FleetDebugRound { throw [IO.FileNotFoundException]::new('missing prerequisites') }) -join "`n")
   $detail = Get-LastJsonLine ([IO.File]::ReadAllText((Join-Path $native.evidenceDirectory 'verdict.json')))
   Assert-Test ($native.step -ceq 'arguments' -and $detail.verdict.type -ceq 'System.IO.FileNotFoundException') 'EARLY_EXCEPTION_DETAIL_LOST'
+
+  $target = Join-Path $Work 'companion-disk'
+  $wrongType = Join-Path $target 'shortcut.ico'
+  [void][IO.Directory]::CreateDirectory($wrongType)
+  $disk = Join-Path $target 'ext4.vhdx'
+  [IO.File]::WriteAllText($disk, 'fixture-disk')
+  [IO.File]::WriteAllText((Join-Path $target 'unrelated.txt'), 'fixture-private-content')
+  [IO.File]::WriteAllText((Join-Path $target 'swap.vhdx'), 'fixture-swap')
+  $cleanup = Get-LastJsonLine ((Invoke-FleetDebugRound { Remove-FleetCompanionWslDirectory $target }) -join "`n")
+  $raw = [IO.File]::ReadAllText((Join-Path $cleanup.evidenceDirectory 'verdict.json'))
+  $detail = Get-Key (Get-Key (Get-LastJsonLine $raw) 'verdict') 'detail'
+  $found = Get-Key $detail 'found'
+  Assert-Test ($cleanup.code -ceq 'FLEET_WSL_CLEANUP_ENTRY_REFUSED' -and (Get-Key $detail 'foundCount') -eq 3 -and @($found).Count -eq 3 -and
+    $found -ccontains 'shortcut.ico' -and $found -ccontains 'unrelated.txt' -and $found -ccontains 'swap.vhdx' -and
+    [IO.File]::Exists($disk) -and [IO.Directory]::Exists($wrongType) -and
+    $raw -cnotmatch 'companion-disk|fixture-private-content|fixture-swap') 'WSL_CLEANUP_REFUSAL_NAMES_LOST_OR_UNSAFE'
+
   $success = Get-LastJsonLine ((Invoke-FleetDebugRound { ConvertTo-JsonLine @{status='FLEET_DEBUG_INSTALLED'; commit=('a'*40)} }) -join "`n")
   Assert-Test ($success.status -ceq 'FLEET_DEBUG_INSTALLED' -and $success.commit -ceq ('a'*40) -and
     -not (Get-Key $success 'evidenceDirectory')) 'SUCCESS_CHANGED_BY_DIAGNOSTICS'

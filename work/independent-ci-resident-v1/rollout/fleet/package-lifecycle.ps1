@@ -963,14 +963,24 @@ function Get-FleetCompanionWslCleanupEntries([string]$directory) {
   $longPath = '\\?\' + $directory
   $attributes = Get-FleetLongPathAttributes $longPath
   if ($null -eq $attributes) { return }
-  if (-not ($attributes -band [IO.FileAttributes]::Directory)) { throw 'FLEET_WSL_CLEANUP_ENTRY_REFUSED' }
-  foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($longPath)) {
-    if ([IO.Path]::GetFileName($entry) -inotmatch '\A(?:ext4\.vhdx(?:\.partial)?|companion-wsl-import-result\.json(?:\.[0-9a-f]{32}\.tmp)?)\z' -or
-        ((Get-FleetProductEntryAttributes $entry) -band [IO.FileAttributes]::Directory)) {
-      throw 'FLEET_WSL_CLEANUP_ENTRY_REFUSED'
+  $refused = [Collections.Generic.List[string]]::new()
+  $entries = @(if ($attributes -band [IO.FileAttributes]::Directory) {
+    $unsafe = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
+    foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($longPath)) {
+      $name = [IO.Path]::GetFileName($entry)
+      # WSL stores shortcut.ico in the distro BasePath and normally removes it on unregister.
+      if ($name -inotmatch '\A(?:ext4\.vhdx(?:\.partial)?|companion-wsl-import-result\.json(?:\.[0-9a-f]{32}\.tmp)?|shortcut\.ico)\z' -or
+          ([IO.File]::GetAttributes($entry) -band $unsafe)) {
+        $refused.Add($name)
+      } else { $entry.Substring(4) }
     }
-    $entry.Substring(4)
+  } else { $refused.Add([IO.Path]::GetFileName($directory)) })
+  if ($refused.Count) {
+    $failure = [InvalidOperationException]::new('FLEET_WSL_CLEANUP_ENTRY_REFUSED')
+    $failure.Data['FleetWslCleanupEntries'] = $refused.ToArray()
+    throw $failure
   }
+  $entries
 }
 
 function Remove-FleetCompanionWslDirectory([string]$directory) {

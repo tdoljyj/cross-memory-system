@@ -210,7 +210,12 @@ function Get-StageFailure([string]$stage, $exception) {
   $code = if ($exception.Data.Contains('StageFailureCode')) { $exception.Data['StageFailureCode'] }
     elseif ($message -cmatch '^([A-Z][A-Z0-9_]+)(?::|$)') { $Matches[1] }
     else { 'BOOTSTRAP_STAGE_FAILED' }
-  [ordered]@{ status = 'BOOTSTRAP_STAGE_FAILED'; stage = $stage; code = $code; message = $message; type = $exception.GetType().FullName }
+  $failure = [ordered]@{ status = 'BOOTSTRAP_STAGE_FAILED'; stage = $stage; code = $code; message = $message; type = $exception.GetType().FullName }
+  if ($code -ceq 'FLEET_WSL_CLEANUP_ENTRY_REFUSED' -and $exception.Data.Contains('FleetWslCleanupEntries')) {
+    $names = $exception.Data['FleetWslCleanupEntries']
+    $failure.detail = @{ found = @($names | Select-Object -First 30 | ForEach-Object { Protect-FleetDebugText $_ }); foundCount = $names.Count }
+  }
+  $failure
 }
 function Stop-StageWithCause([string]$code, [string]$cause) {
   if ($cause) { $code += ':' + $cause }
@@ -249,7 +254,7 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0) {
     $kept = [ordered]@{}
     foreach ($key in @('contract','status','stage','step','name','started','at','ms','result','code','codes','rejectCode','message','type','hresult',
         'error','exceptionChain','scriptStackTrace','invocationInfo','scriptName','scriptLineNumber','offsetInLine',
-        'child','exit','timedOut','pid','last','detail','found','path','distro','target','why','next','completed',
+        'child','exit','timedOut','pid','last','detail','found','foundCount','path','distro','target','why','next','completed',
         'role','verify','companion','companionHeadless','linux','pause','notOk','launcherTail','sourcePosition',
         'inventoryFailures','evidenceError')) {
       $field = Get-Key $value $key
