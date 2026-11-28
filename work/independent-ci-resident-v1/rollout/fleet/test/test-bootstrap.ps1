@@ -9,6 +9,8 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Web.Extensions   # JavaScriptSerializer (Windows PowerShell 5.1 does not load it by itself)
 $here = $PSScriptRoot
+$DebugBase = ''
+$DebugRound = $false
 $script:n = 0
 # Every failed check is named (a failure does not hide the checks after it); the run fails at the end when any did.
 $script:failures = New-Object Collections.Generic.List[string]
@@ -58,15 +60,25 @@ Case 'lifecycle:durable cleanup and install readback' {
   [void][IO.Directory]::CreateDirectory($directory)
   $file = Join-Path $directory 'operation.json'
   $context = @{ machine = 'FIXTURE'; operatorSid = 'S-1-5-21-1-2-3-1001'; archiveSha256 = 'a' * 64; acceptanceSha256 = 'b' * 64; action = 'Install' }
+  $context.grantId = '71000000-0000-4000-8000-000000000013'
+  $context.sourceSha256 = 'e' * 64
+  $context.nodeConnection = @{nodeId='71000000-0000-4000-8000-000000000014'}
+  function Invoke-FleetCleanupPreflight { }
   $machine = @{ cleanup = $false; install = $false; verify = $false; return = $false; revoked = $false; operations = @(); phases = @() }
   function Invoke-FleetMaintenance([string]$Phase, $Context) {
     $machine.phases += $Phase
     if ($Phase -ceq 'before-return' -and $machine.revoked) { return @{ ok = $false; code = 'FLEET_TARGET_REVOKED' } }
     if ($Phase -ceq 'before-return') { $machine['return'] = $true }
     @{ ok = $true; sealed = $true; archiveSha256 = $Context.archiveSha256; acceptanceSha256 = $Context.acceptanceSha256
-      operationId = $Context.operationId; ownerUac = $true; drained = $true; hasDuty = $false }
+      operationId = $Context.operationId; ownerUac = $true; drained = $true; hasDuty = $false; returnReceiptId = '71000000-0000-4000-8000-000000000015' }
   }
-  $observe = { param($step, $context) if ($machine[$step]) { 'complete' } else { 'pending' } }
+  $observe = {
+    param($step, $context)
+    if ($machine[$step]) {
+      if ($step -ceq 'verify') { $context.installed = @{receiptSha256='d'*64} }
+      'complete'
+    } else { 'pending' }
+  }
   $apply = {
     param($step, $context)
     $machine.operations += $step
@@ -109,7 +121,7 @@ Case 'lifecycle:paths and native credential carriers' {
   function Assert-FleetJournalRoot([string]$root) { [void][IO.Directory]::CreateDirectory($root) }
   $ctx = @{ operationId = 'a'*32; maintenance = @{ connection = @{ heartbeatToken = @{} } } }
   $carry = Get-FleetCarryDirectory $ctx
-  $paths = @('resident\upgrade\current.json','resident\state\ledger\old.json','resident-uninstalled-fixture\old',
+  $paths = @('resident\upgrade\current.json','resident\state\ledger\old.json','Resident-Uninstalled-fixture\old',
     'wsl\CluedResident-Linux\fixture','secrets\ci-admission.token','secrets\ci-admission.connection.json','another-product\fixture') + @($FleetResources.stagedTokens.Keys)
   try {
     [void][IO.Directory]::CreateDirectory($carry)
@@ -129,6 +141,7 @@ Case 'lifecycle:paths and native credential carriers' {
     Throws { Save-FleetConnectionCarriers $ctx } 'FLEET_CONNECTION_CARRIER_REFUSED' 'lifecycle:oversized-upgrade-token-refused'
     [IO.File]::WriteAllText($renewed, 'rotated-offline-fixture')
     $null = Save-FleetConnectionCarriers $ctx
+    Yes (@(Get-FleetProductPaths) -contains (Join-Path $FleetResources.ciRoot 'Resident-Uninstalled-fixture')) 'lifecycle:p1-kept-root-case-also-cleaned'
     Yes ([IO.File]::ReadAllText((Join-Path $carry 'resident-upgrade.token')) -ceq 'rotated-offline-fixture') 'lifecycle:current-token-replaces-old-carry'
     Remove-FleetProductPaths
     Yes (@(Get-FleetProductPaths).Count -eq 0) 'lifecycle:malformed-old-product-paths-removed'
@@ -230,6 +243,7 @@ Case 'lifecycle:retry cannot use a previously drained result to delete' {
       operationId=$ctx.operationId; ownerUac=$true; drained=$true; hasDuty=$false}
   }
   function Get-FleetStepState { if ($ctx.effects.Count) { 'complete' } else { 'pending' } }
+  function Invoke-FleetCleanupPreflight { }
   function Invoke-FleetCleanup { $ctx.effects.Add('delete') }
   Throws { Invoke-FleetStep 'install' $ctx } 'FLEET_MAINTENANCE_STALE_DRAIN' 'lifecycle:old-removal-receipt-refused-at-cleanup'
   Yes ($ctx.effects.Count -eq 0) 'lifecycle:replayed-drain-cannot-delete'
@@ -395,11 +409,14 @@ Case 'lifecycle:maintenance RPC status, consent and replay' {
 }
 
 foreach ($name in @('Read-Sha256Sums', 'Get-ReleaseVersion', 'Get-RequiredAssets', 'Test-AssetSet', 'Test-PrereqManifest', 'Get-LastJsonLine', 'Get-ElevatedArguments', 'Test-UacDeclined',
-    'Test-SafePath', 'Test-SafeArgument', 'Get-ExtractState', 'Get-StageFailure', 'Test-StageOperator',
-    'Sha256File', 'Invoke-StageChild', 'Clear-CredentialDirectory', 'Test-FirstInstallCheck', 'Copy-ToWork', 'Test-UnderDirectory', 'Get-LauncherVerdict',
+    'Test-SafePath', 'Test-SafeArgument', 'Get-ExtractState', 'Get-StageFailure', 'Stop-StageWithCause', 'Test-StageOperator',
+    'Sha256File', 'Invoke-StageChild', 'Clear-CredentialDirectory', 'Test-FirstInstallCheck', 'Copy-ToWork', 'Test-UnderDirectory', 'Test-LauncherRoleConfirmed', 'Get-LauncherVerdict',
     'Get-NeededPrereqs', 'Expand-Cached', 'Invoke-PrereqTar', 'Get-BootstrapUpgradeRoute', 'ConvertTo-PlainData', 'ConvertTo-JsonLine', 'Out-Result', 'Out-Step', 'Add-ResultLine', 'Get-StageVerdict', 'Read-StageResult',
-    'Invoke-FirstInstallLauncher', 'Complete-InstallStageVerdict', 'Get-InstallStageVerdict', 'Copy-BootstrapEvidence')) {
+    'Confirm-FleetStagePreview', 'Invoke-FleetHostChild', 'Add-FleetConnectionPreflight', 'Add-StageChildFailure', 'Invoke-FirstInstallLauncher', 'Complete-InstallStageVerdict', 'Get-InstallStageVerdict', 'Copy-BootstrapEvidence')) {
   Yes ($functions.ContainsKey($name)) ('present:' + $name); if ($functions.ContainsKey($name)) { . ([scriptblock]::Create($functions[$name])) }
+}
+foreach ($name in @('Set-FleetChildEnvironment', 'Get-StageChildCode', 'Protect-FleetDebugText', 'ConvertTo-FleetDebugDiagnostic', 'Get-FleetDebugLogTail')) {
+  if ($functions.ContainsKey($name)) { . ([scriptblock]::Create($functions[$name])) }
 }
 Case 'lifecycle:protected journal routing' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
@@ -453,8 +470,8 @@ Case 'lifecycle:protected journal routing' {
   $start = $body.IndexOf('$journalRoot = ')
   $end = $body.IndexOf('$clearCredentials = $true', $start)
   $route = [scriptblock]::Create($body.Substring($start, $end - $start))
-  function Invoke-FixtureRouting([bool]$Reset, [string]$LifecycleMode = 'Probe') {
-    $Action = 'Install'; $PreviewReceipt = $null; $ZeroNodeConsent = [switch]$false
+  function Invoke-FixtureRouting([bool]$Reset, [string]$LifecycleMode = 'Probe', [string]$PreviewReceipt = '', [switch]$ZeroNodeConsent) {
+    $Action = 'Install'
     $out = $null; $verdict = $null; $copy = 'fixture.tar'; $ArchiveSha256 = $context.archiveSha256; $stageDir = $directory; $p1Args = @()
     $ProtectedToolCache = Join-Path $directory 'tools'
     $fixture.upgrades = $fixture.confirmations = 0
@@ -479,8 +496,8 @@ Case 'lifecycle:protected journal routing' {
 
     [void][IO.Directory]::CreateDirectory($root)
     $fixture.Clear(); $fixture.upgradeStatus = 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL'; $fixture.consent = $true
-    Invoke-FixtureRouting $false
-    Yes ($null -eq $fixture['error'] -and $fixture.upgrades -eq 1 -and $fixture.confirmations -eq 1 -and
+    Invoke-FixtureRouting $false 'Probe' ($context.grantId + '.' + $context.acceptanceSha256) -ZeroNodeConsent
+    Yes ($null -eq $fixture['error'] -and $fixture.upgrades -eq 1 -and $fixture.confirmations -eq 0 -and
       $fixture['lifecycleMode'] -ceq 'Reinstall' -and $fixture['consentPassed'] -eq $true -and
       (Get-Key $fixture.verdict 'status') -ceq 'FLEET_LIFECYCLE_COMPLETE') ('lifecycle:protected-reselect-and-preview-continue-together (got: ' + $fixture['error'] + ')')
 
@@ -496,11 +513,11 @@ Case 'lifecycle:protected journal routing' {
     Invoke-FixtureRouting $false
     Yes ($fixture['error'] -ceq 'FLEET_REINSTALL_REQUIRES_PREVIEW' -and [IO.File]::Exists($hidden)) ('lifecycle:nonempty-journal-is-not-removed (got: ' + $fixture['error'] + ')')
 
-    # Refusing the in-window prompt never reaches lifecycle writes.
+    # A zero-peer result without consent bound before UAC never reaches lifecycle writes.
     $fixture.Clear(); $fixture.consent = $false
     Invoke-FixtureRouting $false 'Reinstall'
     $kitBytes = [IO.FileInfo]::new($Kit).Length
-    Yes ($fixture['error'] -ceq 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' -and $fixture.confirmations -eq 1 -and
+    Yes ($fixture['error'] -ceq 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' -and $fixture.confirmations -eq 0 -and
       $null -eq $fixture['lifecycleMode'] -and
       (Get-Key $fixture['connected'] 'supabaseUrl') -ceq 'https://fixtureproject.supabase.co' -and
       (Get-Key $fixture['connected'] 'publishableKey') -ceq 'sb_publishable_0000000000') (
@@ -811,12 +828,65 @@ Case 'self-pull: pin the elevated toolchain before starting it' {
     Throws { Get-ProtectedInstallInputs (Join-Path $tmp 'bad-manifest') $sealed } 'LOCAL_COPY_NOT_THE_PINNED:prereqs.json' 'self-pull:caller-cannot-pin-a-different-manifest'
   } finally { [IO.Directory]::Delete($tmp, $true) }
 }
-Case 'self-pull: persist and read back the result before cleanup' {
-  $stage = $functions['Invoke-Stage']
-  $commit = $stage.IndexOf('Confirm-FleetDeliveryComplete')
-  $cleanup = $stage.IndexOf('[IO.File]::Delete($progressFile)')
-  Yes ($commit -ge 0 -and $commit -lt $cleanup) 'self-pull:durable-result-before-log-cleanup'
+Case 'self-pull: real finish and resume with metadata and a protected cursor' {
+  . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
+  foreach ($name in @('Complete-FleetReinstall','Confirm-FleetDeliveryComplete','Assert-FleetDeliveryResult','Write-FleetDeliveryResult','Test-FleetInstalledReceipt')) {
+    . ([scriptblock]::Create($functions[$name]))
+  }
+  $root = Join-Path $env:TEMP ('fleet-finish-' + [Guid]::NewGuid().ToString('N'))
+  $FleetResources.ciRoot = Join-Path $root 'product'
+  $FleetResources.journalRoot = Join-Path $root 'journal'
+  function Assert-FleetJournalRoot([string]$p) { [void][IO.Directory]::CreateDirectory($p) }
+  function Get-FleetServices { foreach ($name in $FleetResources.services) { @{Name=$name;State='Running';ProcessId=17} } }
+  $ctx = @{ machine='FIXTURE'; operatorSid='S-1-5-21-1-2-3-1001'; action='Install'; archiveSha256='a'*64
+    acceptanceSha256='b'*64; sourceSha256='c'*64; grantId='71000000-0000-4000-8000-000000000019'
+    bindingId='71000000-0000-4000-8000-000000000020'; bindingGeneration=4
+    nodeConnection=@{nodeId='71000000-0000-4000-8000-000000000021'}; reinstallOperation='71000000-0000-4000-8000-000000000022' }
+  $receipt = Join-Path $FleetResources.ciRoot 'resident\install\install-receipt.json'
+  $progressFile = Join-Path $FleetResources.journalRoot 'operation.json'
+  $deliveryPath = Join-Path $root 'delivery'
+  $result = Join-Path $deliveryPath 'result.json'
+  try {
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $receipt))
+    [IO.File]::WriteAllText($receipt, '{"fixture":true}')
+    $journal = New-FleetProgress $ctx 'Reinstall'
+    $ctx.operationId = $journal.operationId
+    $launcher = Join-Path $FleetResources.journalRoot ('launcher-' + $ctx.operationId + '.jsonl')
+    $journal.step = 'complete'
+    $journal.bindingId = $ctx.bindingId
+    $journal.bindingGeneration = $ctx.bindingGeneration
+    $journal.completion = @{ grantId=$ctx.grantId; nodeId=$ctx.nodeConnection.nodeId; sourceSha256=$ctx.sourceSha256
+      receiptSha256=(Sha256File $receipt); returnReceiptId='71000000-0000-4000-8000-000000000023'; localVerification='RESIDENT_VERIFIED_AND_COMPANION_QUALIFIED' }
+    $delivery = @{operationId=$ctx.reinstallOperation; grantId=$ctx.grantId; sourceSha256=$ctx.sourceSha256; requestSha256='d'*64
+      nodeId=$ctx.nodeConnection.nodeId; bindingId=$ctx.bindingId; bindingGeneration=$ctx.bindingGeneration}
+    $carry = Get-FleetCarryDirectory $ctx
+    Assert-FleetJournalRoot $carry
+    foreach ($name in @('metadata.json','metadata.json.pending','resident-upgrade.token','ci-node-heartbeat.token','ci-node-heartbeat.token.pending','unknown.txt')) {
+      [IO.File]::WriteAllText((Join-Path $carry $name), 'fixture')
+    }
+    Write-FleetProgress $progressFile $journal
+    $finish = { Complete-FleetReinstall $progressFile $ctx $delivery $result }
+    Throws $finish 'FLEET_REINSTALL_CARRY_CONTENT_REFUSED' 'finish:unknown-file-refuses-before-any-deletion'
+    Yes ([IO.File]::Exists((Join-Path $carry 'metadata.json')) -and [IO.File]::Exists((Join-Path $carry 'resident-upgrade.token'))) 'finish:failed-sweep-keeps-known-carriers'
+    [IO.File]::Delete((Join-Path $carry 'unknown.txt'))
+    # A missing result parent forces the real publish to fail after the sweep.
+    Throws $finish '*' 'finish:interrupted-before-result-publication'
+    Yes (-not [IO.Directory]::Exists($carry) -and [IO.File]::Exists($progressFile) -and -not [IO.File]::Exists($result)) 'finish:metadata-removed-and-complete-cursor-kept'
+    [void][IO.Directory]::CreateDirectory($deliveryPath)
+    # A directory where the launcher receipt normally is interrupts journal
+    # cleanup after COMPLETE is durably written.
+    [void][IO.Directory]::CreateDirectory($launcher)
+    Throws $finish '*' 'finish:interrupted-after-result-publication'
+    $resultSha = Sha256File $result
+    $back = Read-FleetConnectionJson $result
+    Yes ($back.phase -ceq 'COMPLETE' -and $back.operationId -ceq $delivery.operationId -and [IO.File]::Exists($progressFile)) 'finish:result-binds-original-operation'
+    [IO.Directory]::Delete($launcher)
+    & $finish
+    Yes (-not [IO.Directory]::Exists($FleetResources.journalRoot) -and (Sha256File $result) -ceq $resultSha) 'finish:resumes-without-republishing'
+    Assert-FleetDeliveryResult (Read-FleetConnectionJson $result) $delivery $journal.completion.receiptSha256 $journal.completion.returnReceiptId
+  } finally { [IO.Directory]::Delete($root,$true) }
 }
+
 Case 'self-pull: stop on deterministic failure and resume transient preflight' {
   . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1')
   $fixtureNow = [DateTimeOffset]::Parse('2026-11-27T12:00:00Z')
@@ -849,7 +919,9 @@ Case 'self-pull: stop on deterministic failure and resume transient preflight' {
 
 Case 'first-install: manual manifest must match the accepted archive' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
-  . ([scriptblock]::Create($functions['Get-ProtectedInstallInputs']))
+  foreach ($name in @('Get-ProtectedInstallInputs','Confirm-ProtectedInstallInputs','Get-ProtectedHostPins')) {
+    . ([scriptblock]::Create($functions[$name]))
+  }
   $body = $functions['Invoke-Stage']
   $start = $body.IndexOf('$sealed = if ($delivery)')
   $end = $body.IndexOf('. (Join-Path $residentTree', $start)
@@ -875,6 +947,7 @@ Case 'first-install: manual manifest must match the accepted archive' {
     $AcceptanceSha256 = Sha256File $AcceptanceFile
     $ControllerNode = Join-Path $root 'node.exe'; [IO.File]::WriteAllText($ControllerNode, 'fixture-node')
     $pin = Sha256File $ControllerNode
+    $ToolchainNodeSha256 = 'b' * 64; $RegistrarSha256 = 'a' * 64
     $Kit = Join-Path $root 'kit.json'
     [IO.File]::WriteAllText($Kit, ('{"record":{"controllerNodeSha256":"' + $pin + '"}}')); $KitSha256 = Sha256File $Kit
     $FirstInstallSums = Join-Path $root 'first.SHA256SUMS'
@@ -887,7 +960,7 @@ Case 'first-install: manual manifest must match the accepted archive' {
     $entry = Join-Path $residentTree 'rollout\fleet\install.mjs'; $out = $null; $delivery = $null
     function Invoke-StageChild {
       @{ exit=0; last=@{ status='FIRST_INSTALL_INPUTS_ACCEPTED'; archiveSha256=$ArchiveSha256; kitSha256=$KitSha256
-        controllerNodeSha256=$pin; toolchainNodeSha256=$pin; registrarSha256=('a'*64) } }
+        controllerNodeSha256=$pin; toolchainNodeSha256=$ToolchainNodeSha256; registrarSha256=$RegistrarSha256 } }
     }
     function Add-ProtectedInstallTools { $calls.tools++; $calls.cache++ }
     function Invoke-FleetMaintenance { $calls.maintenance++ }
@@ -926,6 +999,7 @@ Case 'cache:protected-prereq-same-digest-expands-once' {
     $AcceptanceFile = Join-Path $root 'acceptance.json'; [IO.File]::WriteAllText($AcceptanceFile, '{}'); $AcceptanceSha256 = Sha256File $AcceptanceFile
     $ControllerNode = Join-Path $root 'node.exe'; [IO.File]::WriteAllText($ControllerNode, 'fixture-node')
     $pin = Sha256File $ControllerNode
+    $ToolchainNodeSha256 = 'b' * 64; $RegistrarSha256 = 'a' * 64
     $Kit = Join-Path $root 'kit.json'
     [IO.File]::WriteAllText($Kit, ('{"record":{"controllerNodeSha256":"' + $pin + '"}}')); $KitSha256 = Sha256File $Kit
     $FirstInstallSums = Join-Path $root 'sums.txt'; [IO.File]::WriteAllText($FirstInstallSums, "$KitSha256  kit.json`n"); $FirstInstallSumsSha256 = Sha256File $FirstInstallSums
@@ -1212,10 +1286,57 @@ try {
     "if (`$Grandchild) { `$null = cmd.exe /c 'echo grandchild-stderr 1>&2'; '{`"status`":`"FIRST_INSTALL_HOST_READY`"}'; exit 0 }`r`n" +
     "'{`"status`":`"STOPPED`",`"code`":`"LINUX_PHASE_B_NOT_COMPLETED`"}'`r`nthrow 'Stop-Launch: LINUX_PHASE_B_NOT_COMPLETED'`r`n", (New-Object Text.UTF8Encoding($false)))
   $childArgs = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $child)
+  Case 'debug-stage:an empty or null override removes the inherited variable' {
+    . ([scriptblock]::Create($functions['Invoke-NonElevated']))
+    $probe = Join-Path $tmp 'environment.ps1'
+    [IO.File]::WriteAllText($probe, @'
+$names = @(Get-ChildItem Env: | ForEach-Object Name)
+[pscustomobject]@{ status = 'ENVIRONMENT_OBSERVED'; nodeOptions = ($names -contains 'NODE_OPTIONS'); nodePath = ($names -contains 'NODE_PATH'); value = $env:CLUED_STAGE_TEST_VALUE } | ConvertTo-Json -Compress
+'@)
+    $names = @('NODE_OPTIONS', 'NODE_PATH')
+    $old = @{}
+    foreach ($name in $names) { $old[$name] = [Environment]::GetEnvironmentVariable($name) }
+    try {
+      foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, 'inherited-fixture') }
+      $probeArgs = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $probe)
+      $overrides = @{ NODE_OPTIONS = ''; NODE_PATH = $null; CLUED_STAGE_TEST_VALUE = 'forwarded-fixture' }
+      foreach ($run in @((Invoke-StageChild $PowerShellExe $probeArgs 20 $null $overrides), (Invoke-NonElevated $PowerShellExe $probeArgs $overrides))) {
+        Yes ($run.exit -eq 0 -and (Get-Key $run.last 'status') -ceq 'ENVIRONMENT_OBSERVED') 'debug-stage:child-observed-environment'
+        Yes ((Get-Key $run.last 'nodeOptions') -eq $false) 'debug-stage:NODE_OPTIONS-is-absent'
+        Yes ((Get-Key $run.last 'nodePath') -eq $false) 'debug-stage:NODE_PATH-is-absent'
+        Yes ((Get-Key $run.last 'value') -ceq 'forwarded-fixture') 'debug-stage:nonempty-override-is-preserved'
+      }
+      Yes ($env:NODE_OPTIONS -ceq 'inherited-fixture' -and $env:NODE_PATH -ceq 'inherited-fixture') 'debug-stage:parent-environment-is-preserved'
+    } finally { foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $old[$name]) } }
+  }
+  Case 'debug-stage:stable failures survive without raw stderr or credential suffixes' {
+    $DebugBase = 'fixture'
+    $probe = Join-Path $tmp 'refusal.ps1'
+    [IO.File]::WriteAllText($probe, @'
+param([string]$Code)
+[Console]::Error.WriteLine('unstructured warning containing FLEET_UNRELATED_CODE')
+throw $Code
+'@)
+    $log = Join-Path $tmp 'refusal.jsonl'
+    foreach ($item in @(
+        @('ENVIRONMENT_INJECTION_REFUSED:NODE_OPTIONS,DOTNET_StartupHooks', 'ENVIRONMENT_INJECTION_REFUSED:NODE_OPTIONS,DOTNET_StartupHooks', 'ENVIRONMENT_INJECTION_REFUSED'),
+        @('ELEVATED_HOST_LOADED_USER_MODULE:FixtureTools@C:\Private\fixture', 'ELEVATED_HOST_LOADED_USER_MODULE:FixtureTools', 'ELEVATED_HOST_LOADED_USER_MODULE'),
+        @('OWNER_ACCOUNT_REQUIRED', 'OWNER_ACCOUNT_REQUIRED', 'OWNER_ACCOUNT_REQUIRED'),
+        @('FLEET_CARRIER_MISSING:ciToken', 'FLEET_CARRIER_MISSING:ciToken', 'FLEET_CARRIER_MISSING:ciToken'),
+        @('CREDENTIAL_REFUSED:PRIVATE_FIXTURE_VALUE', 'CREDENTIAL_REFUSED', 'CREDENTIAL_REFUSED'))) {
+      $run = Invoke-StageChild $PowerShellExe @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $probe, $item[0]) 20
+      Yes ($run.exit -ne 0 -and $run.stderrCode -ceq $item[1]) ('debug-stage:stderr-code-' + $item[2] + ' got=' + $run.stderrCode)
+      Yes ((Add-StageChildFailure $run 'launcher' $log) -ceq $item[2]) ('debug-stage:summary-code-' + $item[2])
+      $lines = @([IO.File]::ReadAllLines($log, [Text.Encoding]::UTF8))
+      $published = @(Get-FleetDebugLogTail $lines)
+      Yes ((Get-Key $published[-1] 'stderrCode') -ceq $item[1]) ('debug-stage:published-code-' + $item[2])
+    }
+    Yes ([IO.File]::ReadAllText($log) -cnotmatch 'PRIVATE_FIXTURE_VALUE|C:\\Private|FLEET_UNRELATED_CODE') 'debug-stage:no-raw-stderr-in-log'
+  }
   Case 'h1:a-launcher-that-stops-keeps-its-terminal' {
     $r = Invoke-StageChild $PowerShellExe ($childArgs + '-RunApprovedInstall') 300
     Yes ($r.exit -eq 1 -and [string](Get-Key $r.last 'status') -ceq 'STOPPED' -and [string](Get-Key $r.last 'code') -ceq 'LINUX_PHASE_B_NOT_COMPLETED') ('h1:terminal-kept exit=' + $r.exit + ' last=' + (ConvertTo-Json $r.last -Compress))
-    Yes ([string]$r.stderr -match 'Stop-Launch: LINUX_PHASE_B_NOT_COMPLETED' -and [string]$r.stderr -match 'noise on stderr') ('h1:stderr-kept-apart ' + $r.stderr)
+    Yes (-not $r.stderr -and -not $r.stderrCode) 'h1:unclassified-stderr-is-not-carried-forward'
     Yes ([string]$r.stdout -notmatch 'noise on stderr') 'h1:stdout-is-only-stdout'
   }
   Case 'h1:a-grandchild-on-stderr-does-not-end-the-host-stage' {
@@ -1249,8 +1370,18 @@ try {
   }
   Case 'h1:the-stages-never-merge-stderr-into-the-verdict' {
     Yes ($stageBody -notmatch '2>&1') 'h1:no-2>&1-in-Invoke-Stage'
-    Yes ($stageBody -match 'Invoke-StageChild \$PowerShellExe' -and $functions['Invoke-FirstInstallLauncher'] -match 'Invoke-StageChild \$PowerShellExe' -and
+    Yes ($stageBody -match 'Invoke-FleetHostChild' -and $functions['Invoke-FirstInstallLauncher'] -match 'Invoke-StageChild \$PowerShellExe' -and
       $functions['Invoke-FirstInstallLauncher'] -notmatch '2>&1') 'h1:host-and-launcher-through-Invoke-StageChild'
+    $hostFixture = Join-Path $tmp 'host-ready.ps1'
+    [IO.File]::WriteAllText($hostFixture, @'
+param([switch]$CheckPreservedConnection)
+if (-not $CheckPreservedConnection) { exit 7 }
+[Console]::Error.WriteLine('first-install-host.ps1:42 fixture host diagnostic')
+[Console]::WriteLine('{"status":"PRESERVED_CONNECTION_CARRIERS_VERIFIED"}')
+'@)
+    $run = Invoke-FleetHostChild @('-File', $hostFixture, '-CheckPreservedConnection') $null @{}
+    Yes ($run.exit -eq 0 -and $run.last.status -ceq 'PRESERVED_CONNECTION_CARRIERS_VERIFIED' -and
+      $run.stderr -ceq 'first-install-host.ps1:42' -and $run.stdout -cnotmatch 'fixture host diagnostic') 'h1:host-child-keeps-arguments-verdict-and-safe-stderr'
   }
   # what the pattern H1 replaced does on this host (recorded for the report, not a check): `& powershell -File <child> 2>&1` under Stop
   $old = $null
@@ -1365,7 +1496,7 @@ try {
     $m = New-Pinned; $m['debs'][0]['sha256'] = $null; foreach ($i in @($m['items'])) { if ($i['name'] -ceq 'wsl') { $i['sha256'] = $null } }
     Yes ((Test-PrereqManifest $m (Get-NeededPrereqs $false) $false).Count -eq 0) 'm6:reinstall-ignores-first-install-pins'
     Yes ((Test-PrereqManifest $m) -ccontains 'PREREQ_NOT_PINNED:wsl') 'm6:first-install-still-refuses'
-    Yes ($main -match '(?s)Get-NeededPrereqs \$false.*Get-Prereq \$nodeItem.*Get-BootstrapUpgradeRoute.*return.*Get-NeededPrereqs \$true.*\$debDir') 'm6:the-bootstrap-fetches-by-need'
+    Yes ($main -match '(?s)Get-NeededPrereqs \$false.*Get-InstallPrereq \$nodeItem.*Get-BootstrapUpgradeRoute.*return.*Get-NeededPrereqs \$true.*\$debDir') 'm6:the-bootstrap-fetches-by-need'
   }
 
   # The one JSON writer (Fable ruling 11-19 renew-key section 4.4a; the same defect as first-install-host.ps1, drill 3bc571a6 A1): under

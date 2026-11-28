@@ -17,7 +17,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { after } from 'node:test';
-import { CI_ROOT, FIRST_INSTALL_VHDX_DIRECTORY, RESIDENT_SERVICE_SID, firstInstallCheck, LINUX_SCRIPTS, PLAN_CONTRACT, firstInstallKitOf, imageAssetOf, installedFleetMaterial, main, prepareInstall, readKit, sourceHashOf } from '../install.mjs';
+import { CI_ROOT, DEBUG_INPUT_CONTRACT, FIRST_INSTALL_VHDX_DIRECTORY, RESIDENT_SERVICE_SID, firstInstallCheck, LINUX_SCRIPTS, PLAN_CONTRACT, firstInstallKitOf, imageAssetOf, installedFleetMaterial, main, prepareInstall, readKit, sourceHashOf } from '../install.mjs';
 import { buildUniversal } from '../universal.mjs';
 import { readPackageOnce } from '../../../upgrader/src/package.mjs';
 import { roles } from '../../../../actions-hosted-migration/independent-ci-v1/test/resident-v2-fixtures.mjs';
@@ -98,7 +98,7 @@ async function getWorld() {
       ownerPackageAcceptanceRef: decision, installationReceiptRef: receipt, ownerDecisionRef: decision, ownerReceiptRef: receipt, formalRoles: roles() },
     firstInstallKitSha256: sha(kitBytes) };
   const sh = await sourceHashOf({ artifactPath: built.tar, artifactSha256: release.source.archive_sha256, acceptance: draft });
-  world = { commit, template, d, tar: built.tar, release, from, kit, kitBytes, acceptance: { ...draft, ciSourceManifestSha256: sh.ciSourceManifestSha256 } };
+  world = { repo, commit, template, d, tar: built.tar, release, from, kit, kitBytes, acceptance: { ...draft, ciSourceManifestSha256: sh.ciSourceManifestSha256 } };
   return world;
 }
 
@@ -114,6 +114,53 @@ async function freshSite(t, w, over = {}) {
 const prepareFresh = (w, site, work, over = {}) => prepareInstall({ artifactPath: w.tar, artifactSha256: w.release.source.archive_sha256, acceptance: w.acceptance,
   root: site.root, ciRoot: site.ciRoot, from: w.from, workDir: work, scm: SCM, serviceState: () => 'absent', hostname: () => HOST, ciRootSddl: () => '',
   controllerNode: path.join(w.template.root, 'runtime', 'node.exe'), ...over });
+
+test('debug prepare consumes the committed archive and produces the real install package without a sealed identity', async t => {
+  const w = await getWorld();
+  const directory = 'D:\\clued-resident\\wsl\\CluedResident-Linux';
+  const site = await freshSite(t, w, f => ({ companionWsl: { ...f.companionWsl, vhdxDirectory: directory } }));
+  const factsFile = path.join(site.ciRoot, 'first-install', 'facts.json');
+  const preserved = path.join(site.d, 'preserved-connection.json');
+  const wslRecord = { contract: 'clued.independent-ci.companion-wsl/1', stage: 'qualified',
+    companionSid: site.facts.node.ownerSid, distro: site.facts.node.wslDistribution, target: directory + '\\ext4.vhdx' };
+  const check = ['first-install-facts-check', '--facts', factsFile];
+  await assert.rejects(main(check, { hostname: () => HOST }), { code: 'FIRST_INSTALL_FACTS_REFUSED' });
+  await fs.writeFile(preserved, JSON.stringify({ companionWsl: wslRecord }));
+  assert.equal((await main([...check, '--preserved-connection', preserved], { hostname: () => HOST })).status, 'FIRST_INSTALL_FACTS_VALID');
+  for (const bad of [{ companionSid: site.facts.operatorSid }, { stage: 'moved' }, { target: directory + '\\other\\ext4.vhdx' }]) {
+    await fs.writeFile(preserved, JSON.stringify({ companionWsl: { ...wslRecord, ...bad } }));
+    await assert.rejects(main([...check, '--preserved-connection', preserved], { hostname: () => HOST }), { code: 'FIRST_INSTALL_FACTS_REFUSED' });
+  }
+  await fs.writeFile(preserved, JSON.stringify({ companionWsl: wslRecord }));
+  const version = `debug-${w.commit.slice(0, 12)}`;
+  const from = path.join(site.d, 'debug');
+  const built = await buildUniversal({ repo: w.repo, commit: w.commit, version, out: from });
+  const digest = built.source.archive_sha256;
+  const input = { ...w.acceptance, contract: DEBUG_INPUT_CONTRACT, version, archive_sha256: digest };
+  delete input.ciSourceManifestSha256;
+  const computed = await sourceHashOf({ artifactPath: built.tar, artifactSha256: digest, acceptance: input, debug: true });
+  input.ciSourceManifestSha256 = computed.ciSourceManifestSha256;
+  const inputFile = path.join(from, 'debug.json');
+  await fs.writeFile(inputFile, JSON.stringify(input));
+  await fs.writeFile(path.join(from, `fleet-node-${version}.first-install-kit.json`), w.kitBytes);
+  for (const image of w.kit.images.local) await fs.copyFile(path.join(w.from, image.asset), path.join(from, image.asset));
+  const work = path.join(site.d, 'prepare'), py = pythonTools();
+  const args = ['prepare', '--artifact', built.tar, '--artifact-sha', digest, '--acceptance', inputFile, '--from', from, '--work', work];
+  const deps = { root: site.root, ciRoot: site.ciRoot, hostname: () => HOST, scm: SCM, serviceState: () => 'absent',
+    ciRootSddl: () => '', controllerNode: path.join(w.template.root, 'runtime', 'node.exe'), python: py.fn,
+    wslConfigPath: path.join(site.d, 'wslconfig') };
+  await assert.rejects(main(args, deps), { code: 'FLEET_ACCEPTANCE_REFUSED' });
+  const prepared = await main([...args, '--debug', '--preserved-connection', preserved], deps);
+  assert.equal(prepared.status, 'FLEET_NODE_FIRST_INSTALL_PREPARED');
+  const plan = readJson(prepared.installPlan);
+  assert.deepEqual([plan.commit, plan.archive_sha256, plan.ciSourceManifestSha256], [w.commit, digest, input.ciSourceManifestSha256]);
+  assert.equal(plan.installedPackage, undefined);
+  assert.equal(plan.firstInstall.wslVhdxDirectory, directory);
+  assert.equal(readJson(py.calls[0].args[0]).companionAccount.wslVhdxDirectory, directory);
+  assert.equal(py.calls.at(-1).plan.firstInstall.wslVhdxDirectory, directory);
+  const builtPackage = await readPackageOnce(plan.packageDir, plan.packageManifestSha256);
+  assert.equal(builtPackage.manifest.linux.sourceV2.commit, w.commit);
+});
 
 test('first install: no receipt, the same command: the node from this machine\'s facts and the accepted kit, one package, the first-install scripts, no W1',
   { timeout: 600_000 }, async t => {

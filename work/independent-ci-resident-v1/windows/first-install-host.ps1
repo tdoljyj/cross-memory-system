@@ -96,11 +96,12 @@
   imports CluedResident-Linux to the operator's own WSL and first-install\companion-wsl.json (P1's own record, never install\) says
   stage "owner-imported" with the import's ext4.vhdx; the first-install plan runs Linux A/B as the operator (companionAccount false)
   and the existing switch (rearm-resident.ps1 -CompanionAccount -WslVhdxDirectory <facts.companionWsl.vhdxDirectory>, the launcher's
-  Step-CompanionHeadless) moves it to the companion account and writes install\companion-wsl.json itself.
+  Step-CompanionHeadless) transfers it to the companion account and writes install\companion-wsl.json itself.
 #>
 param([string]$Tree, [string]$PrereqDirectory, [string]$PrereqManifest, [string]$PrereqManifestSha256, [string]$KitSha256, [string]$ToolchainNodeSha256,
   [string]$RegistrarSha256, [string]$ExpectedOperatorSid, [string]$CredentialDirectory, [string]$Kit, [switch]$Reset, [string]$StepProgress,
   [string]$PreservedConnectionFile, [string]$PreservedCarrierDirectory, [string]$PreservedNodeExe, [switch]$CheckPreservedConnection,
+  [switch]$ResumePreservedConnection, [switch]$DebugDiagnostics,
   [string]$BootstrapNodeExe, [string]$BootstrapRunnerDirectory)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -113,7 +114,7 @@ $CredDir = 'C:\ProgramData\CluedIndependentCI\first-install\credentials'
 $ControlRoot = 'C:\ProgramData\CluedControl'
 $OriginalBinary = '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"'   # install-resident.ps1 $OriginalBinary
 $Distribution = 'CluedResident-Linux'
-$VhdxDirectory = 'C:\ProgramData\CluedIndependentCI\wsl\CluedResident-Linux'   # facts.companionWsl.vhdxDirectory: where the M5-b switch moves it
+$VhdxDirectory = 'C:\ProgramData\CluedIndependentCI\wsl\CluedResident-Linux'   # fresh default; reinstall uses the preserved companion record
 # where P1 imports it (the operator's, until the switch): never the switch's target itself, which would make its plan 'forget' (no move,
 # no Set-CompanionVhdxAcl) instead of the move DESK-W-591 took (companion-headless.ps1 Get-CompanionWslMovePlan)
 $ImportDirectory = 'C:\ProgramData\CluedIndependentCI\wsl-first-install\CluedResident-Linux'
@@ -180,6 +181,8 @@ function Get-CiRootSddl([string]$operatorSid, [string]$controllerSid) { 'O:BAG:B
 # first-install\: the operator reads (prepare runs non-elevated); credentials\: SYSTEM and Administrators only.
 function Get-FirstInstallSddl([string]$operatorSid) { 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $operatorSid + ')' }
 function Get-AdminOnlySddl { 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
+function Get-FirstInstallFileSddl([string]$operatorSid) { 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;' + $operatorSid + ')' }
+function Get-AdminOnlyFileSddl { 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)' }
 # install-resident.ps1's own two (test-first-install-host.ps1 holds them to its text): a secret file, and its folder.
 function Get-SecretFileSddl([string]$controllerSid) { 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;' + $controllerSid + ')' }
 function Get-SecretDirectorySddl([string]$controllerSid) { 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $controllerSid + ')' }
@@ -263,15 +266,20 @@ function Get-NodeKeyPlan($observed) {
   foreach ($k in @($i, $e)) { if ((Get-Key $k 'valid') -ne $true) { return (& $refuse 'HOST_NODE_KEY_INVALID') } }
   [ordered]@{ action = 'present'; code = $null }
 }
-# An existing directory's descriptor against the wanted one: owner and DACL equal ACE for ACE (order-insensitive), protected.
-function Test-SddlIs([string]$actual, [string]$want) {
+# Compare the protected DACL ACE for ACE (order-insensitive) and require the expected owner unless a list is supplied.
+function Test-SddlIs([string]$actual, [string]$want, [string[]]$allowedOwners) {
   try { $a = New-Object Security.AccessControl.RawSecurityDescriptor($actual); $w = New-Object Security.AccessControl.RawSecurityDescriptor($want) } catch { return $false }
-  if ($a.Owner.Value -cne $w.Owner.Value) { return $false }
+  if ($null -eq $allowedOwners) { $allowedOwners = @($w.Owner.Value) }
+  if ($null -eq $a.Owner -or $allowedOwners -cnotcontains $a.Owner.Value) { return $false }
   if ((($a.ControlFlags -band [Security.AccessControl.ControlFlags]::DiscretionaryAclProtected) -eq 0)) { return $false }
   $key = { param($ace) ([string]$ace.AceQualifier) + '|' + $ace.SecurityIdentifier.Value + '|' + $ace.AccessMask + '|' + ([int]$ace.AceFlags -band 0x0F) }
   $ak = @(foreach ($x in $a.DiscretionaryAcl) { & $key $x }) | Sort-Object
   $wk = @(foreach ($x in $w.DiscretionaryAcl) { & $key $x }) | Sort-Object
   (@($ak) -join ';') -ceq (@($wk) -join ';')
+}
+function Test-SecretTargetSddl([string]$actual, [string]$controllerSid) {
+  . (Join-Path $PSScriptRoot '..\rollout\fleet\package-lifecycle.ps1')
+  Test-SddlIs $actual (Get-SecretFileSddl $controllerSid) @(Get-FleetSecretAdminSids)
 }
 # A service's SID as Windows derives it (S-1-5-80- and the SHA-1 of the upper-case name in UTF-16LE as five 32-bit words; what
 # `sc.exe showsid` prints): known whether or not the service exists, so an uninstall's leftover ACE on the CI root is found.
@@ -287,7 +295,7 @@ function Test-CiRootHasResidentAce([string]$sddl, [string]$serviceSid) {
 # What of a Clued resident is on this host: the codes, each naming what was found (M5). $observed: services, firewallRule,
 # companionTask, residentRoot, residentAce, keptRoots, ciTokenWithoutFacts, companionDistribution ('no-account', 'absent', 'present',
 # 'unknown': the companion's registrations could not be read, which is never taken as none).
-function Get-ResidueCodes($observed) {
+function Get-ResidueCodes($observed, [string]$targetDirectory = $VhdxDirectory) {
   $codes = @()
   foreach ($s in @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader')) { if (@($observed.services) -ccontains $s) { $codes += ('SERVICE:' + $s) } }
   if ($observed.firewallRule) { $codes += 'FIREWALL_RULE:CluedCIResident-BlockOutbound' }
@@ -295,7 +303,7 @@ function Get-ResidueCodes($observed) {
   if ($observed.residentRoot) { $codes += ('DIRECTORY:' + $ResidentRoot) }
   if ((Get-Key $observed 'residentAce') -eq $true) { $codes += 'CI_ROOT_RESIDENT_ACE:CluedCIResident' }
   foreach ($k in @(Get-Key $observed 'keptRoots' | Where-Object { $_ })) { $codes += ('KEPT_ROOT:' + $k) }
-  if ((Get-Key $observed 'vhdxTargetNotEmpty') -eq $true) { $codes += ('DIRECTORY_NOT_EMPTY:' + $VhdxDirectory) }
+  if ((Get-Key $observed 'vhdxTargetNotEmpty') -eq $true) { $codes += ('DIRECTORY_NOT_EMPTY:' + $targetDirectory) }
   if ((Get-Key $observed 'ciTokenWithoutFacts') -eq $true) { $codes += ('SECRET_NOT_PLACED_BY_THIS_FIRST_INSTALL:' + $SecretTargets['ciToken']) }
   switch ([string](Get-Key $observed 'companionDistribution')) {
     'present' { $codes += ('WSL_DISTRIBUTION_OF_THE_COMPANION:' + $Distribution) }
@@ -509,25 +517,68 @@ function Stop-Host([string]$code, $detail) {
 # name (HOST_OUTPUT_NOT_PLAIN_DATA), never as a bare exception and never written in a form someone has to guess at.
 function Invoke-Host {
   try { Invoke-HostPreparation } catch {
+    $failure = $_
     $x = $_.Exception
     if ($x.Data['OutputNotPlainData'] -eq $true -and [string]$x.Message -cmatch '^OUTPUT_NOT_PLAIN_DATA:(.*):([^:]*)$') { Stop-Host 'HOST_OUTPUT_NOT_PLAIN_DATA' ([ordered]@{ at = $Matches[1]; type = $Matches[2] }) }
     # any other exception passes through as it is (stderr, no verdict), after the line of the step it ended
     Get-FailedStepLine $null
+    if ($DebugDiagnostics) {
+      try {
+        # The parent passes its protected, verified package tree. Import into
+        # a child scope so the bootstrap's variables do not replace P1's state.
+        & {
+          . (Join-Path $Tree 'work\independent-ci-resident-v1\rollout\fleet\bootstrap.ps1')
+          $terminal = Get-StageFailure 'host' $failure.Exception
+          $terminal.message = Protect-FleetDebugText $terminal.message
+          $terminal.error = Get-FleetDebugErrorDetails $failure
+          ConvertTo-JsonLine $terminal -Progress
+        }
+      } catch { }
+    }
     throw
   }
 }function Clear-Secrets {
   foreach ($k in @($script:Secrets.Keys)) { [Array]::Clear($script:Secrets[$k], 0, $script:Secrets[$k].Length) }; $script:Secrets.Clear()
   if ($null -ne $script:CompanionToken) { [Array]::Clear($script:CompanionToken, 0, $script:CompanionToken.Length); $script:CompanionToken = $null }
 }
-function New-Dir([string]$path, [string]$sddl) {
+# The reinstall has already verified the connection carriers. Normalize only
+# installer-owned paths and only their DACL, preserving the trusted owner.
+function Confirm-ReinstallProductAcl([string]$path, [string]$sddl, [string]$kind) {
+  if ($kind -ceq 'FILE') {
+    if ($null -eq (Get-FleetConnectionCarrier $path)) { throw 'FLEET_PRESERVED_CARRIER_CHANGED' }
+  } else { Assert-FleetLocalPath $path }
+  $owners = @('S-1-5-18', 'S-1-5-32-544')
+  $acl = Get-Acl -LiteralPath $path -ErrorAction Stop
+  $detail = [ordered]@{ path = $path; actual = $acl.Sddl; want = $sddl }
+  if (Test-SddlIs $detail.actual $sddl $owners) { return 'checked' }
+  $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+  if ($owner -cnotin $owners) { Stop-Host ($kind + '_ACL_NOT_THE_WANTED') $detail }
+  try {
+    $acl.SetSecurityDescriptorSddlForm($sddl, [Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $path -AclObject $acl -ErrorAction Stop
+  } catch {
+    $detail['why'] = $_.Exception.Message
+    Stop-Host ($kind + '_ACL_REPAIR_FAILED') $detail
+  }
+  Assert-FleetLocalPath $path
+  $readback = Get-Acl -LiteralPath $path -ErrorAction Stop
+  $detail.actual = $readback.Sddl
+  if (-not (Test-SddlIs $detail.actual $sddl @($owner))) { Stop-Host ($kind + '_ACL_READBACK') $detail }
+  'reconciled'
+}
+function New-Dir([string]$path, [string]$sddl, [switch]$ReconcileAcl) {
   if ([IO.Directory]::Exists($path)) {
+    if ($ReconcileAcl) { return (Confirm-ReinstallProductAcl $path $sddl 'DIRECTORY') }
     if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Host 'DIRECTORY_IS_A_LINK' $path }
-    if (-not (Test-SddlIs (Get-Acl -LiteralPath $path).Sddl $sddl)) { Stop-Host 'DIRECTORY_ACL_NOT_THE_WANTED' ([ordered]@{ path = $path; actual = (Get-Acl -LiteralPath $path).Sddl; want = $sddl }) }
+    $actual = (Get-Acl -LiteralPath $path).Sddl
+    if (-not (Test-SddlIs $actual $sddl)) { Stop-Host 'DIRECTORY_ACL_NOT_THE_WANTED' ([ordered]@{ path = $path; actual = $actual; want = $sddl }) }
     return 'checked'
   }
+  if ($ReconcileAcl) { Assert-FleetLocalPath $path }
   $ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetSecurityDescriptorSddlForm($sddl)
   [void][IO.Directory]::CreateDirectory($path, $ds)
-  if (-not (Test-SddlIs (Get-Acl -LiteralPath $path).Sddl $sddl)) { Stop-Host 'DIRECTORY_ACL_READBACK' $path }
+  $actual = (Get-Acl -LiteralPath $path).Sddl
+  if (-not (Test-SddlIs $actual $sddl)) { Stop-Host 'DIRECTORY_ACL_READBACK' ([ordered]@{ path = $path; actual = $actual; want = $sddl }) }
   'made'
 }
 function Write-CreateOnly([string]$path, [byte[]]$bytes, [string]$sddl) {
@@ -555,7 +606,7 @@ function Copy-PreservedCredential([string]$source, [string]$target, [scriptblock
   }) {
   $partial = $target + '.partial-' + [Guid]::NewGuid().ToString('N')
   $acl = [Security.AccessControl.FileSecurity]::new()
-  $acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)')
+  $acl.SetSecurityDescriptorSddlForm((Get-AdminOnlyFileSddl))
   $inputFile = [IO.File]::Open($source, 'Open', 'Read', 'Read')
   try {
     $output = & $Create $partial $acl
@@ -757,6 +808,10 @@ function Get-SecretFingerprint([byte[]]$secret, [string]$kind, [string]$carrier)
 function Invoke-FactsCheck([string]$factsFile) {
   $psi = New-Object Diagnostics.ProcessStartInfo
   $psi.FileName = $script:NodeExe; $psi.Arguments = '"' + $script:InstallMjs + '" first-install-facts-check --facts "' + $factsFile + '"'; $psi.WorkingDirectory = 'C:\Windows\System32'
+  if ($PreservedConnectionFile) {
+    $psi.Arguments += ' --preserved-connection "' + $PreservedConnectionFile + '"'
+    if ($ResumePreservedConnection -and $DebugDiagnostics) { $psi.Arguments += ' --debug' }
+  }
   $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
   $psi.EnvironmentVariables.Clear(); foreach ($kv in @(@('SystemRoot', 'C:\Windows'), @('WINDIR', 'C:\Windows'), @('PATH', 'C:\Windows\System32'), @('COMPUTERNAME', [Environment]::MachineName))) { $psi.EnvironmentVariables[$kv[0]] = $kv[1] }
   $p = [Diagnostics.Process]::Start($psi)
@@ -835,7 +890,7 @@ function Get-SecretState([string]$name, $facts, [string]$controllerSid) {
   if (-not [IO.File]::Exists($file)) { return 'missing' }
   $item = Get-Item -LiteralPath $file -Force
   if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return 'differs' }
-  if ($SecretTargets.Contains($name) -and -not (Test-SddlIs (Get-Acl -LiteralPath $file).Sddl (Get-SecretFileSddl $controllerSid))) { return 'differs' }
+  if ($SecretTargets.Contains($name) -and -not (Test-SecretTargetSddl (Get-Acl -LiteralPath $file).Sddl $controllerSid)) { return 'differs' }
   $b = [IO.File]::ReadAllBytes($file)
   try { $fp = Get-SecretFingerprintOf $name $b } finally { [Array]::Clear($b, 0, $b.Length) }
   if ($fp -ceq $want) { 'match' } else { 'differs' }
@@ -1081,7 +1136,26 @@ function Invoke-NodeKeyStep([string]$registrationScript, [string]$powershell) {
   $r.action = 'created'
   $r
 }
-function Get-ObservedResidue([bool]$factsPresent) {
+function Test-FirstInstallWslTargetResidue([string]$directory, $preservedWsl) {
+  if (-not $preservedWsl) {
+    return [IO.Directory]::Exists($directory) -and @(Get-ChildItem -LiteralPath $directory -Force).Count -gt 0
+  }
+  Assert-FleetLocalPath $preservedWsl.target
+  $item = Get-FleetPathItem $directory
+  if ($null -eq $item) { return $false }
+  if (-not $item.PSIsContainer) { return $true }
+  foreach ($entry in @(Get-ChildItem -LiteralPath $directory -Force -ErrorAction Stop)) {
+    # The companion registrar can leave its diagnostic after unregistering.
+    if ($entry.Name -cne 'companion-wsl-import-result.json') { return $true }
+    $result = Read-FleetConnectionJson $entry.FullName
+    if ((Get-Key $result 'contract') -cne 'clued.independent-ci.companion-wsl-import-result/1' -or
+        (Get-Key $result 'distro') -cne $preservedWsl.distro -or (Get-Key $result 'vhdx') -ine $preservedWsl.target -or
+        (Get-Key (Get-Key $result 'identity') 'sid') -cne $preservedWsl.companionSid) { return $true }
+  }
+  $false
+}
+
+function Get-ObservedResidue([bool]$factsPresent, [string]$targetDirectory = $VhdxDirectory, $preservedWsl) {
   $sddl = try { (Get-Acl -LiteralPath $CiRoot).Sddl } catch { '' }
   [ordered]@{ services = @(Get-Service -Name 'CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
     firewallRule = [bool](Get-NetFirewallRule -Name 'CluedCIResident-BlockOutbound' -ErrorAction SilentlyContinue)
@@ -1089,7 +1163,7 @@ function Get-ObservedResidue([bool]$factsPresent) {
     residentAce = ($sddl -and (Test-CiRootHasResidentAce $sddl (Get-ServiceSid 'CluedCIResident')))
     keptRoots = @($(if ([IO.Directory]::Exists($CiRoot)) { Get-ChildItem -LiteralPath $CiRoot -Directory -Force | Where-Object { $_.Name -like 'resident-uninstalled-*' } | ForEach-Object { $_.Name } }))
     ciTokenWithoutFacts = ([IO.File]::Exists($SecretTargets['ciToken']) -and -not $factsPresent)
-    vhdxTargetNotEmpty = ([IO.Directory]::Exists($VhdxDirectory) -and @(Get-ChildItem -LiteralPath $VhdxDirectory -Force).Count -gt 0)
+    vhdxTargetNotEmpty = (Test-FirstInstallWslTargetResidue $targetDirectory $preservedWsl)
     companionDistribution = (Get-CompanionDistributionState) }
 }
 
@@ -1148,7 +1222,7 @@ function Read-PreservedConnection([string]$controllerSid) {
     foreach ($spec in $specs) {
       $file = Get-FleetConnectionCarrier $spec[3]
       if ($null -eq $file -or -not $spec[2] -or
-          ($SecretTargets.Contains($spec[0]) -and -not (Test-SddlIs (Get-Acl -LiteralPath $file.FullName -ErrorAction Stop).Sddl (Get-SecretFileSddl $controllerSid))) -or
+          ($SecretTargets.Contains($spec[0]) -and -not (Test-SecretTargetSddl (Get-Acl -LiteralPath $file.FullName -ErrorAction Stop).Sddl $controllerSid)) -or
           (Get-SecretFingerprint $null $spec[1] $file.FullName) -cne $spec[2]) { throw ('FLEET_PRESERVED_CARRIER_REFUSED:' + $spec[0]) }
       if (-not $SecretTargets.Contains($spec[0])) { $carriers[$spec[0]] = $file.FullName }
     }
@@ -1161,7 +1235,41 @@ function Read-PreservedConnection([string]$controllerSid) {
       ciPrincipalRoleRef = $record['ciPrincipalRoleRef']; ciTokenPinSha256 = $record['ciTokenPinSha256'] }
     credentials = [ordered]@{ heartbeatToken = $heartbeat; upgradeToken = $upgrade }
     carriers = $carriers
+    companionWsl = Get-Key $data 'companionWsl'
   }
+}
+
+function Assert-HostAccount($user) {
+  if (-not $user.Enabled) { Stop-Host 'SERVICE_ACCOUNT_DISABLED' $user.Name }
+  if (@(Get-LocalGroupMember -SID 'S-1-5-32-544' | Where-Object { $_.SID.Value -ceq $user.SID.Value }).Count) {
+    Stop-Host 'SERVICE_ACCOUNT_IS_AN_ADMINISTRATOR' $user.Name
+  }
+}
+
+function Assert-HostReadOnlyPrerequisites([string]$registrationScript) {
+  Enter-Step 'v1-base'
+  # v1 base: what Windows itself must have for the installer
+  $base = [ordered]@{ csc = [IO.File]::Exists('C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe')
+    localAccounts = [IO.Directory]::Exists('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\Microsoft.PowerShell.LocalAccounts')
+    netSecurity = [IO.File]::Exists('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\NetSecurity\NetSecurity.psd1')
+    scheduledTasks = [IO.File]::Exists('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\ScheduledTasks\ScheduledTasks.psd1'); secedit = [IO.File]::Exists('C:\Windows\System32\SecEdit.exe') }
+  $vb = Get-V1BaseCodes $base
+  if ($vb.Count) { Stop-Host 'V1_BASE_MISSING' $vb }
+  Step 'v1-base' 'present'
+  Enter-Step 'node-key-check'
+  # N7, read only: the node's two identity keys as the packaged registration script finds them (Get-NodeKeyObservation). One of them,
+  # the identity key not in the TPM, either not valid or not readable, or none and no usable TPM, is refused here, before anything is
+  # installed.
+  $nodeKeys = try { Get-NodeKeyObservation $registrationScript } catch { Stop-Host 'HOST_NODE_KEY_SCRIPT_REFUSED' ([string]$_.Exception.Message) }
+  $nodeKeyPlan = Get-NodeKeyPlan $nodeKeys
+  if ($nodeKeyPlan.code) { Stop-Host $nodeKeyPlan.code $nodeKeys }
+  Step 'node-key-check' ([ordered]@{ plan = $nodeKeyPlan.action; observed = $nodeKeys })
+}
+
+function Get-HostElevatedOperator {
+  $wi = [Security.Principal.WindowsIdentity]::GetCurrent()
+  if (-not (New-Object Security.Principal.WindowsPrincipal($wi)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Stop-Host 'RUN_ELEVATED' $null }
+  $wi.User.Value
 }
 
 function Invoke-HostPreparation {
@@ -1176,43 +1284,60 @@ function Invoke-HostPreparation {
   Step 'execution-policy' $policy.scopes
   # the operator: elevated, and the account the bootstrap ran as (M4), before anything else
   Enter-Step 'operator'
-  $wi = [Security.Principal.WindowsIdentity]::GetCurrent()
-  if (-not (New-Object Security.Principal.WindowsPrincipal($wi)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Stop-Host 'RUN_ELEVATED' $null }
+  $operator = Get-HostElevatedOperator
   if (-not $CheckPreservedConnection) { Assert-CiInstallBaseline $CiRoot }
-  $operator = $wi.User.Value
   $oc = Test-ExpectedOperator $operator $ExpectedOperatorSid
   if ($oc) { Stop-Host $oc ([ordered]@{ elevatedAs = $operator; bootstrapRanAs = $ExpectedOperatorSid }) }
   foreach ($a in @($Tree, $PrereqDirectory, $PrereqManifest, $Kit)) { if (-not $a) { Stop-Host 'USAGE' $null } }
   foreach ($h in @($PrereqManifestSha256, $KitSha256, $ToolchainNodeSha256, $RegistrarSha256)) { if ($h -cnotmatch '^[0-9a-f]{64}$') { Stop-Host 'USAGE' 'pinned sha256 required (install.mjs first-install-check)' } }
   Step 'operator' $operator
+  $R = Join-Path $Tree 'work\independent-ci-resident-v1'
+  $NodeKeyScript = Join-Path $R 'registration\export-node-registration.ps1'
   $preserved = $null
+  $preservedWsl = $null
   if ($PreservedConnectionFile -or $CheckPreservedConnection) {
     $controller = Get-LocalUser -Name 'clued-control' -ErrorAction Stop
     $preserved = Read-PreservedConnection $controller.SID.Value
-    if ($CheckPreservedConnection) {
+    $preservedWsl = Get-Key $preserved 'companionWsl'
+    . (Join-Path $R 'rollout\fleet\package-lifecycle.ps1')
+    if ($preservedWsl -or $CheckPreservedConnection) {
       $companion = Get-LocalUser -Name $CompanionAccountName -ErrorAction Stop
-      . (Join-Path $Tree 'work\independent-ci-resident-v1\rollout\fleet\package-lifecycle.ps1')
+      if ($preservedWsl) {
+        $VhdxDirectory = Get-FleetCompanionWslDirectory $preservedWsl $companion.SID.Value $Distribution -AllowImported:($ResumePreservedConnection -and $DebugDiagnostics)
+        Assert-FleetLocalPath $preservedWsl.target
+        if ($VhdxDirectory -ieq $ImportDirectory) { throw 'NODE_COMPANION_WSL_RECORD_REFUSED' }
+      }
+    }
+    if ($CheckPreservedConnection) {
       $profile = Get-FleetProfileDirectory $companion.SID.Value
       if (-not $profile -or (Sha256File $Kit) -cne $KitSha256) { throw 'FLEET_PRESERVED_COMPANION_LOGIN_REFUSED' }
       $gh = Get-KitGhExe ([IO.File]::ReadAllText($Kit))
-      $script = Join-Path $Tree 'work\independent-ci-resident-v1\windows\companion-gh-login.ps1'
+      $script = Join-Path $R 'windows\companion-gh-login.ps1'
       $login = Invoke-CompanionGhLogin $script 'Check' @('-Offline') $profile $companion.SID.Value $gh
       if ($login.exit -ne 0 -or $login.status -cne 'COMPANION_GH_LOGIN_READY') { throw 'FLEET_PRESERVED_COMPANION_LOGIN_REFUSED' }
+      foreach ($account in @($controller, $companion, (Get-LocalUser -Name 'clued-runner' -ErrorAction SilentlyContinue))) {
+        if ($null -ne $account) { Assert-HostAccount $account }
+      }
+      if ((Sha256File (Join-Path $R 'windows\CompanionTaskRegistrar.cs')) -cne $RegistrarSha256) {
+        throw 'FLEET_PRESERVED_REGISTRAR_PIN_REFUSED'
+      }
+      Assert-HostReadOnlyPrerequisites $NodeKeyScript
       ConvertTo-JsonLine ([ordered]@{ status = 'PRESERVED_CONNECTION_CARRIERS_VERIFIED' })
       return
     }
   }
   Enter-Step 'residue'
   $factsFile = Join-Path $FirstDir 'facts.json'
+  if ($preserved) { $null = Get-FleetConnectionCarrier $factsFile }
   $js = New-Object Web.Script.Serialization.JavaScriptSerializer
   $old = if ([IO.File]::Exists($factsFile)) { $js.DeserializeObject($Strict8.GetString([IO.File]::ReadAllBytes($factsFile))) } else { $null }
   # residue (M5); -Reset needs only that no resident is there
-  $observed = Get-ObservedResidue ($null -ne $old)
+  $observed = Get-ObservedResidue ($null -ne $old) $VhdxDirectory $preservedWsl
   if ($preserved) {
-    if ($null -ne $old) { Stop-Host 'FLEET_PRESERVED_INSTALL_RESIDUE' $null }
+    if ($null -ne $old -and -not $ResumePreservedConnection) { Stop-Host 'FLEET_PRESERVED_INSTALL_RESIDUE' $null }
     $observed['ciTokenWithoutFacts'] = $false
   }
-  $res = Get-ResidueCodes $observed
+  $res = Get-ResidueCodes $observed $VhdxDirectory
   if (-not $Reset -and $res.Count) { Stop-Host 'FIRST_INSTALL_RESIDUE_PRESENT' ([ordered]@{ found = $res; next = 'a first install needs a clean machine: a node with a resident is reinstalled; leftovers of an uninstalled one (named above) are removed by a person first' }) }
   Step 'residue' $(if ($res.Count) { $res } else { 'none' })
   if (-not $Reset) {
@@ -1246,7 +1371,6 @@ function Invoke-HostPreparation {
     foreach ($d in @(Get-Key $man 'debs')) { $null = Copy-Verified (Join-Path (Join-Path $PrereqDirectory 'debs') $d['fileName']) (Join-Path $debDir $d['fileName']) $d['sha256'] $d['bytes'] }
     $debList = Join-Path $stage 'debs.sha256'
     [IO.File]::WriteAllText($debList, (Get-DebListText @(Get-Key $man 'debs')), $Utf8)
-    $R = Join-Path $Tree 'work\independent-ci-resident-v1'
     $script:FingerprintTool = Join-Path $R 'tools\secret-fingerprint.mjs'
     $script:InstallMjs = Join-Path $R 'rollout\fleet\install.mjs'
     $kitCopy = Copy-Verified $Kit (Join-Path $stage 'first-install-kit.json') $KitSha256 $null
@@ -1263,24 +1387,7 @@ function Invoke-HostPreparation {
     $GhExe = try { Get-KitGhExe ($Strict8.GetString([IO.File]::ReadAllBytes($kitCopy))) } catch { Stop-Host 'KIT_GH_EXE_REFUSED' $null }
     Step 'stage' $stage
     if ($Reset) { Enter-Step 'reset'; Invoke-Reset $old $observed $operator; return }
-    Enter-Step 'v1-base'
-    # v1 base: what Windows itself must have for the installer
-    $base = [ordered]@{ csc = [IO.File]::Exists('C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe')
-      localAccounts = [IO.Directory]::Exists('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\Microsoft.PowerShell.LocalAccounts')
-      netSecurity = [IO.File]::Exists('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\NetSecurity\NetSecurity.psd1')
-      scheduledTasks = [IO.File]::Exists('C:\Windows\System32\WindowsPowerShell\v1.0\Modules\ScheduledTasks\ScheduledTasks.psd1'); secedit = [IO.File]::Exists('C:\Windows\System32\SecEdit.exe') }
-    $vb = Get-V1BaseCodes $base
-    if ($vb.Count) { Stop-Host 'V1_BASE_MISSING' $vb }
-    Step 'v1-base' 'present'
-    Enter-Step 'node-key-check'
-    # N7, read only: the node's two identity keys as the packaged registration script finds them (Get-NodeKeyObservation). One of them,
-    # the identity key not in the TPM, either not valid or not readable, or none and no usable TPM, is refused here, before anything is
-    # installed.
-    $NodeKeyScript = Join-Path $R 'registration\export-node-registration.ps1'
-    $nodeKeys = try { Get-NodeKeyObservation $NodeKeyScript } catch { Stop-Host 'HOST_NODE_KEY_SCRIPT_REFUSED' ([string]$_.Exception.Message) }
-    $nodeKeyPlan = Get-NodeKeyPlan $nodeKeys
-    if ($nodeKeyPlan.code) { Stop-Host $nodeKeyPlan.code $nodeKeys }
-    Step 'node-key-check' ([ordered]@{ plan = $nodeKeyPlan.action; observed = $nodeKeys })
+    Assert-HostReadOnlyPrerequisites $NodeKeyScript
     Enter-Step 'wsl'
     # WSL at the pinned version (M7)
     $wantWsl = [string](Get-Key $items['wsl'] 'version')
@@ -1326,8 +1433,7 @@ function Invoke-HostPreparation {
     foreach ($name in @('clued-control', 'clued-runner')) {
       $u = Get-LocalUser -Name $name -ErrorAction SilentlyContinue
       if ($null -eq $u) { $u = New-LocalUser -Name $name -Password (ConvertTo-Secure (New-RandomPassword)) -PasswordNeverExpires -UserMayNotChangePassword -AccountNeverExpires -Description 'Clued independent CI service account' }
-      if (-not $u.Enabled) { Stop-Host 'SERVICE_ACCOUNT_DISABLED' $name }
-      if (@(Get-LocalGroupMember -SID 'S-1-5-32-544' | Where-Object { $_.SID.Value -ceq $u.SID.Value }).Count) { Stop-Host 'SERVICE_ACCOUNT_IS_AN_ADMINISTRATOR' $name }
+      Assert-HostAccount $u
     }
     $controllerSid = (Get-LocalUser -Name 'clued-control').SID.Value
     # clued-control never denied the right to log on as a service (install-resident.ps1 Test-ServiceLogonRight): read only, a USER_RIGHTS
@@ -1357,13 +1463,13 @@ function Invoke-HostPreparation {
     # CI root, formal-spool and its outgoing and incoming, first-install, credentials, the secrets folder (Get-CiRootDirectories)
     $ci = [ordered]@{}
     $dirs = Get-CiRootDirectories $operator $controllerSid
-    foreach ($k in @($dirs.Keys)) { $ci[$k] = New-Dir $dirs[$k][0] $dirs[$k][1] }
+    foreach ($k in @($dirs.Keys)) { $ci[$k] = New-Dir $dirs[$k][0] $dirs[$k][1] -ReconcileAcl:([bool]$preserved) }
     Step 'ci-root' $ci
     Enter-Step 'runner'
     # the carrier runner: binaries and a stopped, manual service as .\clued-control; never registered with GitHub
     $runnerDir = Join-Path $ControlRoot 'runner'
-    $null = New-Dir $ControlRoot ('O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $controllerSid + ')')
-    $null = New-Dir (Split-Path -Parent $SecretTargets['appKey']) (Get-SecretDirectorySddl $controllerSid)
+    $null = New-Dir $ControlRoot ('O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $controllerSid + ')') -ReconcileAcl:([bool]$preserved)
+    $null = New-Dir (Split-Path -Parent $SecretTargets['appKey']) (Get-SecretDirectorySddl $controllerSid) -ReconcileAcl:([bool]$preserved)
     # M5: resumable and checked: a cut-off expansion is set aside and done again, a completed one is held to the pinned archive
     $runnerMark = Join-Path $ControlRoot 'runner.first-install-complete'
     $null = Expand-Verified $staged['actions-runner'] $runnerDir $runnerMark ([string]$items['actions-runner']['sha256']) $BootstrapRunnerDirectory
@@ -1383,8 +1489,9 @@ function Invoke-HostPreparation {
     $listed = (Invoke-Wsl @('--list', '--quiet') 120).stdout
     if (@($listed -split "`r?`n" | Where-Object { $_.Trim() -ceq $Distribution }).Count -eq 0) {
       if ([IO.Directory]::Exists($ImportDirectory) -and @(Get-ChildItem -LiteralPath $ImportDirectory -Force).Count) { Stop-Host 'IMPORT_DIRECTORY_NOT_EMPTY' $ImportDirectory }
-      $null = New-Dir (Split-Path -Parent $ImportDirectory) ('O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $operator + ')')
-      $null = New-Dir $ImportDirectory ('O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $operator + ')')
+      $importAcl = 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $operator + ')'
+      $null = New-Dir (Split-Path -Parent $ImportDirectory) $importAcl -ReconcileAcl:([bool]$preserved)
+      $null = New-Dir $ImportDirectory $importAcl -ReconcileAcl:([bool]$preserved)
       $imp = Invoke-Wsl @('--install', '--from-file', $staged['ubuntu-rootfs'], '--name', $Distribution, '--location', $ImportDirectory, '--no-launch')
       if ($imp.exit -ne 0) { Stop-Host 'DISTRIBUTION_INSTALL_FAILED' ([ordered]@{ exit = $imp.exit; stderr = $imp.stderr; stdout = $imp.stdout }) }
     }
@@ -1477,10 +1584,18 @@ function Invoke-HostPreparation {
     # only now, in this order (M1): facts.json (whole or not at all, create-only), then the secrets, then the companion WSL record. A run
     # cut off between them leaves facts.json without (some) secrets: the next run asks for what is missing, held to the fingerprints it
     # records, and -Reset removes it; never the App key and the ci-admission token without the facts that say whose they are.
-    if ($null -eq $old) { Write-NewFile $factsFile ($Utf8.GetBytes((ConvertTo-JsonLine $facts) + "`n")) (Get-FirstInstallSddl $operator) }
+    $factsAcl = Get-FirstInstallFileSddl $operator
+    if ($null -eq $old) { Write-NewFile $factsFile ($Utf8.GetBytes((ConvertTo-JsonLine $facts) + "`n")) $factsAcl }
+    elseif ($preserved) { $null = Confirm-ReinstallProductAcl $factsFile $factsAcl 'FILE' }
     if ($preserved) {
       foreach ($name in $preserved.carriers.Keys) {
         $target = Join-Path $CredDir $script:CredentialList.files[$name]
+        if ($ResumePreservedConnection -and [IO.File]::Exists($target)) {
+          $null = Get-FleetConnectionCarrier $target
+          if ((Get-SecretState $name $facts $controllerSid) -cne 'match') { throw 'FLEET_PRESERVED_CARRIER_CHANGED' }
+          $null = Confirm-ReinstallProductAcl $target (Get-AdminOnlyFileSddl) 'FILE'
+          continue
+        }
         Copy-PreservedCredential $preserved.carriers[$name] $target
       }
     }
@@ -1490,8 +1605,11 @@ function Invoke-HostPreparation {
     Clear-Secrets
     $cw = [ordered]@{ contract = 'clued.independent-ci.companion-wsl/1'; distro = $Distribution; target = ($ImportDirectory + '\ext4.vhdx'); companionSid = $nodeProfile.ownerSid; stage = 'owner-imported'; imported = $true; importedBy = $operator }
     $cwFile = Join-Path $FirstDir 'companion-wsl.json'
-    if ([IO.File]::Exists($cwFile)) { if ($Strict8.GetString([IO.File]::ReadAllBytes($cwFile)).Trim() -cne (ConvertTo-JsonLine $cw)) { Stop-Host 'COMPANION_WSL_RECORD_ALREADY_WRITTEN_DIFFERS' $cwFile } }
-    else { Write-NewFile $cwFile ($Utf8.GetBytes((ConvertTo-JsonLine $cw) + "`n")) (Get-FirstInstallSddl $operator) }
+    if ([IO.File]::Exists($cwFile)) {
+      if ($preserved) { $null = Get-FleetConnectionCarrier $cwFile }
+      if ($Strict8.GetString([IO.File]::ReadAllBytes($cwFile)).Trim() -cne (ConvertTo-JsonLine $cw)) { Stop-Host 'COMPANION_WSL_RECORD_ALREADY_WRITTEN_DIFFERS' $cwFile }
+      if ($preserved) { $null = Confirm-ReinstallProductAcl $cwFile $factsAcl 'FILE' }
+    } else { Write-NewFile $cwFile ($Utf8.GetBytes((ConvertTo-JsonLine $cw) + "`n")) $factsAcl }
     Step 'credentials' ([ordered]@{ plan = $plan.mode; companionToken = $companionSource })
     ConvertTo-JsonLine ([ordered]@{ status = 'FIRST_INSTALL_HOST_READY'; facts = $factsFile; factsSha256 = (Sha256File $factsFile); node = $nodeProfile.nodeName; credentials = $plan.mode })
   } finally {

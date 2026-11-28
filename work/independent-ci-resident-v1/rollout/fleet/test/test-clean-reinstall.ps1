@@ -29,7 +29,8 @@ try {
   }
   $base = @{ repository = 'fixture/repo'; machine = 'FIXTURE'; operatorSid = $operator; archiveSha256 = 'a' * 64
     acceptanceSha256 = 'b' * 64; sourceSha256 = 'c' * 64; action = 'Install'; ownerUac = $true; zeroNodeConsent = $true
-    grantId = '73f65562-5419-4ca8-bff0-8783ebb1b0d2'; preservedConnection = @{heartbeatToken=@{}}
+    grantId = '73f65562-5419-4ca8-bff0-8783ebb1b0d2'
+    bindingId = '83f65562-5419-4ca8-bff0-8783ebb1b0d2'; bindingGeneration = 3
     nodeConnection = @{scope='global'; nodeId='03f65562-5419-4ca8-bff0-8783ebb1b0d2';bindingId='83f65562-5419-4ca8-bff0-8783ebb1b0d2';generation=3} }
   $deliveryContext = $base.Clone()
   $deliveryContext.reinstallOperation = 'a1000000-0000-4000-8000-000000000001'
@@ -136,7 +137,7 @@ try {
   }
   $base.observeInstall = {
     param($ctx)
-    if ($fixtureMachine.finished) { @{ status = 'verified'; sourceSha256 = $ctx.sourceSha256 } }
+    if ($fixtureMachine.finished) { @{ status = 'verified'; sourceSha256 = $ctx.sourceSha256; receiptSha256 = 'd' * 64; localVerification = 'RESIDENT_VERIFIED_AND_COMPANION_QUALIFIED' } }
   }
   $base.install = {
     param($ctx)
@@ -184,7 +185,7 @@ try {
   $wire.state = 'available'; $wire.operation = $null; $wire.writes = @(); $wire.readyRead = $false
   $fixtureMachine.order.Clear()
   Throws $run 'FLEET_MAINTENANCE_DRAIN_TIMEOUT' 'clean-reinstall:drain-before-removal'
-  Yes (($fixtureMachine.order -join ',') -ceq 'before-remove') 'clean-reinstall:no-mutation-before-drain'
+  Yes (($fixtureMachine.order -join ',') -ceq 'check-connection,before-remove') 'clean-reinstall:no-mutation-before-drain'
   $fixtureMachine.refuseDrain = $false
   $checkConnection = $base.checkConnection
   $base.checkConnection = { throw 'FIXTURE_CONNECTION_REFUSED' }
@@ -213,7 +214,7 @@ try {
   Throws $run 'FLEET_MAINTENANCE_VERIFY_TIMEOUT' 'clean-reinstall:forwards-across-unconfirmed-Windows'
   $fixtureMachine.finished = $false
   Put-Fixture (Join-Path $FleetResources.ciRoot 'resident\upgrade\current.json')
-  $effects = $fixtureMachine.order.Count
+  $effects = @($fixtureMachine.order | Where-Object { $_ -ne 'check-connection' }).Count
   $oldDelists = @($wire.writes | Where-Object command -eq 'delist').Count
   $wire.loseDelist = $true
   Throws $run 'FLEET_FIXTURE_DELIST_RESPONSE_LOST' 'clean-reinstall:lost-fresh-drain-response-stops'
@@ -223,7 +224,7 @@ try {
     $lastDelist.binding_generation -eq $base.nodeConnection.generation -and $lastDelist.sole_node_agreed) 'clean-reinstall:explicit-fresh-drain-keeps-current-subject-and-consent'
   $wire.stale = $true
   Throws $run 'FLEET_MAINTENANCE_STALE_DRAIN' 'clean-reinstall:old-drain-after-verify-refuses'
-  Yes ($fixtureMachine.order.Count -eq ($effects + 2) -and [IO.File]::Exists((Join-Path $FleetResources.ciRoot 'resident\upgrade\current.json'))) 'clean-reinstall:old-drain-means-zero-deletions'
+  Yes (@($fixtureMachine.order | Where-Object { $_ -ne 'check-connection' }).Count -eq ($effects + 2) -and [IO.File]::Exists((Join-Path $FleetResources.ciRoot 'resident\upgrade\current.json'))) 'clean-reinstall:old-drain-means-zero-deletions'
   $wire.stale = $false
   $install = $base.install
   $base.install = { throw 'FIXTURE_FRESH_DRAIN_RECOVERED' }
@@ -233,8 +234,11 @@ try {
   $base.install = $install
   $fixtureMachine.finished = $true
   $fixtureMachine.refuseReturn = $false
+  $wire.state = 'returned'
+  $previousWrites = $wire.writes.Count
   $done = & $run
-  Yes ($done.status -ceq 'FLEET_LIFECYCLE_COMPLETE' -and $fixtureMachine.installedTries -eq 3) 'clean-reinstall:verified-resume-only-returns-to-service'
+  Yes ($done.status -ceq 'FLEET_LIFECYCLE_COMPLETE' -and $fixtureMachine.installedTries -eq 3 -and
+    $wire.writes.Count -eq $previousWrites) 'clean-reinstall:returned-operation-resume-only-finishes'
   Yes (@($fixtureMachine.order | Where-Object {$_ -ceq 'unregister-companion'}).Count -eq 2) 'clean-reinstall:only-two-real-WSL-residues-unregistered'
   Yes (@($fixtureMachine.order | Where-Object {$_ -ceq 'before-return'}).Count -eq 2) 'clean-reinstall:return-readback-retried'
 } finally {

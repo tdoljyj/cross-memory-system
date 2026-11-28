@@ -55,7 +55,7 @@ import { DEFAULT_ROOT, FLEET_REF_KEYS, FORMAL_ROLES, OWN_MODULES, configInputsFo
 import { Refused, TOOL_PATH, rolesDerived } from './ports.mjs';
 import { pyCanonical, pyDumps } from './pyjson.mjs';
 import { DEFAULT_REPO, fetchPackage } from './fetch.mjs';
-import { packageGenerationOf } from '../../src/selfcheck.mjs';
+import { packageGenerationOf, parseInstalledPackage } from '../../src/selfcheck.mjs';
 import { sourceRefsOf } from '../../src/fleet-delivery-evidence.mjs';
 import { extractTar } from './tar.mjs';
 import { BUNDLE_NAME, bundleHeads } from './universal.mjs';
@@ -114,6 +114,19 @@ export function defaultRequest({ script, packageDir, packageManifestSha256, deci
   const answer = parsed(r.stdout.trim());
   need(r.status === 0 && answer?.status === 'UPGRADE_REQUESTED', 'UPGRADE_REQUEST_FAILED', { stderr: r.stderr, stdout: r.stdout.trim().slice(-300) });
   return answer;
+}
+
+async function matchesInstalledPackage(policyFile, cur, receipt, expected, fleetRefs) {
+  if (!expected || receipt.packageManifestSha256 !== cur.packageManifestSha256) return false;
+  const bytes = await readOrNull(policyFile);
+  if (!bytes || sha(bytes) !== cur.policySha256 || receipt.policySha256 !== cur.policySha256) return false;
+  const accepted = parsed(bytes.toString('utf8'))?.ownerAcceptance;
+  if (!accepted || accepted.decisionRef !== fleetRefs.ownerDecisionRef || accepted.installReceiptRef !== fleetRefs.installationReceiptRef) return false;
+  // The upgrader inherits the original install receipt's fields but pins its
+  // own package identity in the new policy. A debug install has neither proof.
+  if (cur.opId && (receipt.upgrade?.opId !== cur.opId || receipt.upgrade.decisionRef !== accepted.decisionRef)) return false;
+  const identity = parseInstalledPackage(cur.opId ? accepted.installedPackage : receipt.installedPackage);
+  return identity !== null && Object.keys(expected).every(key => identity[key] === expected[key]);
 }
 
 export async function upgradeNode({ artifactPath, artifactSha256, acceptance, root = DEFAULT_ROOT, workDir, now = Date.now(), node: nodeBin = process.execPath,
@@ -183,7 +196,9 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
   if (cur.ciSourceManifestSha256 === accepted && cur.residentManifestSha256 === universal.facts.residentManifestSha256
     && cur.linux?.ciSourceManifestSha256 === accepted && liveFacts?.ciSourceManifestSha256 === accepted && liveFacts.staged === null) {
     if (!base.capabilities.complete) return route('COMPANION_SUPERVISOR_NEEDS_REINSTALL');
-    return { ...base, status: 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', generation: cur.generation, packageManifestSha256: cur.packageManifestSha256, wslCapacity: applyWslCapacity() };
+    if (await matchesInstalledPackage(at('config', 'policy.json'), cur, receipt, installedPackage, acceptance.fleetRefs)) {
+      return { ...base, status: 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', generation: cur.generation, packageManifestSha256: cur.packageManifestSha256, wslCapacity: applyWslCapacity() };
+    }
   }
 
   // 3. the node, as a reinstall reads it; an upgrade also needs its two sides to be one Source

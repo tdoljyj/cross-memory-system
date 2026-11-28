@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { firstInstallCheck } from '../fleet/install.mjs';
 import { acceptanceOf } from '../fleet/publish.mjs';
 import { releaseAssets } from '../fleet/test/delivery-release-fixture.mjs';
-import { checkWindowsBoundary } from '../fleet/test/windows-delivery-fixture.mjs';
+import { checkOfflinePreservedPreflight, checkPreservedPreflight, checkWindowsBoundary } from '../fleet/test/windows-delivery-fixture.mjs';
 
 test('Windows 主机夹具保留位于 runner 根目录下的测试工作路径', { skip: process.platform !== 'win32' }, () => {
   const launcher = fileURLToPath(new URL('../fleet/test/launcher-check-host.py', import.meta.url));
@@ -55,3 +55,6 @@ test('Windows 使用真实舰队资产验证首装操作人和重装计划', { s
   assert.equal(checked.kitSha256, w.prepared.firstInstallKitSha256);
   await checkWindowsBoundary(t, w, acceptance, checked, now);
 });
+
+test('Windows 离线候选包在保留连接通过后、产品清理前停止', { skip: process.platform !== 'win32' }, checkOfflinePreservedPreflight);
+test('Windows 钉住发布物的历史复现与候选原包预检', { skip: process.platform !== 'win32' }, checkPreservedPreflight);

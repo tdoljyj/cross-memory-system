@@ -139,3 +139,11 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\upgrade.m
 - **回执**：两个命令所有非拒绝的答复都带 `wslCapacity: { status: written | unchanged | skipped, from, to, backup[, reason] }`；拒绝的答复不带，因为拒绝时什么都没写。
 - **测试**：`test/fleet-wsl-capacity.test.mjs` 覆盖改写语义、跳过的各种情形、`node-profiles.json` 在包里；`rollout/test/fleet-upgrade.test.mjs` 末条锁住写入范围：除了 work 目录、`.wslconfig` 和它的备份，节点根目录或 Owner 家目录里任何别的文件被新增、改动或删除，测试就红。在测试标记下，临时目录以外一律不写（`src/production-root-guard.mjs`），所以测试碰不到本机真实的 `.wslconfig`。
 - **不变**：冻结通道（`upgrader/src`、`upgrade-apply.ps1`）、服务端、Grant、2.2 里的其余步骤都不变。
+
+## 7. 修订 2：通用调试安装（2026-11-28，Decision 2564e649 v2）
+
+通用安装有两个入口。`bootstrap.ps1 -From` 接受正式交付的精确资产。`bootstrap.ps1 -DebugFrom` 在原安装 Owner 提升的 Windows 会话内等待调试包，每份投递运行一次并记录实际安装结果。一台调试节点使用现行正式 Grant 摘牌排空，保留连接载体，另一台继续跑 CI。UAC 授权覆盖该会话的全部轮次。
+
+改动提交在 DESK，正式构包器读取提交并通过 SMB 投递。节点用保护目录固化这轮输入，按安装阶段回执续跑。调试成功依据是本机两侧一致、服务运行、伴随账户及离线自检通过。调试 Source 保持维护中，待正式包按既有路径回岗。
+
+首台调通即开 PR，CI 只在收口 PR 执行。合入后核正式候选与调通 tar 的有效载荷逐文件一致，并单列包元数据差异。Owner 批一次正式接受。首台通过原地升级并验证回岗后，第二台直接走正式路径。具体命令及当前正式切换门禁见[通用交付手册 §6.1](../../rollout/fleet/README.md#61-调试安装decision-2564e649-v2)。

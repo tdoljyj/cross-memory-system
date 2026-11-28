@@ -190,6 +190,8 @@ node R/rollout/fleet/publish.mjs prepare --commit <main 的 40 位 SHA> --dir <�
 
 正式发布使用规定的候选测试与发布准入结果。`seal --drill-receipt` 可附历史候选的合格演练回执，核对的是同一候选的 tar、Source 和 kit 摘要。使用演练保留值生成的接受文件不能成为正式 Release 资产。
 
+`prepare` 可选带 `--windows-preflight <run-id>` 核对指定的 Windows CI 结果。准备候选时始终核对候选字节和前置工具钉值。
+
 ### 4.3 接受：seal 开请求、Owner 在确认页批准、seal 封存
 
 “接受”不是聊天里的一句话，是 Owner 在 Clued 确认页批准一条 `fleet.accept` Grant（不可自动批准，只认页面上的确认；Binding 与委托 OAuth 批不了）。`seal` 自己向接受门开这条请求、自己等，批了就封存。口头“接受”和手写的 Decision 记录在代码里没有入口：`--decision-record` 已撤，给了就是 `USAGE`。
@@ -319,6 +321,40 @@ bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象�
 5. 重试需要再次清理时，读回的 `drain_confirmed_at` 必须覆盖本次摘牌请求。换包后以新 Grant、预检回执和维护 UUID 重新摘牌，沿用同一份受保护的凭据暂存。
 6. 升级器在长操作期间独立更新锁心跳。服务仍在运行而心跳无法核实时，安装入口暂停。服务已停止才可将该升级视为已弃。
 7. 两台同时重装时，先摘牌的备班仍有健康同伴。后摘牌的当班需要在本次 UAC 会话同意停机。服务端记录暂停、两小时截止和恢复动作。窗口内等待两台以同一封存包健康回归。到期后，服务端可从已通过回归验证的节点中恢复一台当班。没有合格节点时列车继续暂停。节点根据服务端读回展示进度。
+
+### 6.1 调试安装（Decision 2564e649 v2）
+
+正式入口仍为 `bootstrap.ps1 -From <已接受资产目录>`。调试入口由原安装 Owner 在所选节点的 Windows 管理员 PowerShell 中启动一次。DESK 上提交修复后发包，节点在同一个管理员会话内逐轮运行。会话在本机安装确认成功后退出，也可以由 Owner 关闭。
+
+```powershell
+# 节点，使用已构建或已检出的调试提交里的 bootstrap.ps1
+& C:\w\fleet-debug\bootstrap.ps1 -DebugFrom C:\ProgramData\CluedFleetDebug\inbox -DebugPublisherSid <节点识别的投递账号SID>
+```
+
+用现有 Windows SMB 连接访问该节点的 `C:\ProgramData\CluedFleetDebug`。本机 DESK 可直接用本地路径，远程 TURING 可用为该目录配置的共享。共享权限允许 DESK 的投递账号写入 `inbox`，节点脚本设置 NTFS 权限，允许该账号读取 `results`。Windows 登录和 UAC 使用原生界面。能够投递包即能够以管理员身份执行该包。Owner 只需让有权操作调试节点的账号使用该目录。
+
+```powershell
+$fleet = 'work/independent-ci-resident-v1/rollout/fleet'
+$nodeDrop = '\\TURING\CluedFleetDebug'
+# DESK 每轮提交后执行。--base 为该节点现行封存包的接受文件、kit、首装 SHA256SUMS 和角色镜像所在目录
+node "$fleet/debug-install.mjs" deliver --repo . --commit (git rev-parse HEAD) --base D:\w\fleet-sealed --to $nodeDrop --out D:\w\fleet-debug-out
+# 使用上一步给出的 round
+node "$fleet/debug-install.mjs" result --to $nodeDrop --round <round>
+```
+
+构包读取提交对象和正式 `buildUniversal`，每轮通过同一 SMB 路径原子投递 tar 及小型元数据。kit 和角色镜像按 SHA-256 投递一次，节点在保护目录内校验并复用。前置工具从节点本地缓存或按 manifest 下载。节点只处理完整的 `round-…` 目录，每轮结果带提交、归档摘要及成功凭据或失败阶段。失败时重新提交后再投递，或以同一提交重投重试。
+
+节点用现行正式 Grant 摘牌排空一次。清理和保留载体通过本机 journal 续跑。同一输入从可核实的 Linux 和 Windows 里程碑继续。换 Source 需要重做受影响的安装步骤。成功要求安装回执、服务运行、Windows/WSL 一致、伴随账户通过自检以及真实 `not-held`。成功的调试节点继续保持摘牌。
+
+第一台调通后，把 DESK 的调试分支开 PR，走正常准入和一次 CI。合入后从验证过的提交内容用正式发布路径构包并 `prepare`，用下列命令核对 DESK 留存的投递 tar（输出的 `debugTar`）和正式 tar。输出逐项列出发生变化的通用清单及 Git bundle 摘要，执行载荷差异会拒绝。
+
+```powershell
+node "$fleet/debug-install.mjs" compare --debug-tar <调通轮次的tar> --formal-tar <正式候选的tar> --to $nodeDrop --round <调通轮次>
+```
+
+保持 Source 引用、角色材料和状态兼容声明一致。Owner 通过现有接受链接批准一次，再用 `seal` 的结果发布。预定顺序是首台通过通用升级切正式包并回岗，第二台随后装正式包，现场失败时才启用调试。
+
+正式切换在本机实现范围之外仍有待验证的门禁。旧 Grant 下已摘牌的节点，收到新 Grant 时，现有 Broker 先查状态。只有新 Grant 下的排空状态才会返回 `install_ready`。同一 Source 的现有升级短路也须核对正式包身份。首台的正式包证据和回岗状态都确认后，再摘牌第二台。
 
 ## 7. 凭据在哪里
 

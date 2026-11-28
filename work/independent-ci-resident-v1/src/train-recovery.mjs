@@ -1,8 +1,8 @@
 // Owner companion only. The installation token can rerun Actions in one
 // repository. The installed runner hook never receives this App's key.
+import { createSign } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { appJwt } from '../../../scripts/runner/clued-runner-job-started.mjs';
 
 const SHA = /^[a-f0-9]{40}$/;
 const UUID = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -13,6 +13,15 @@ const STATE = 'CLUED_MERGE_ADMISSION_STATE';
 const ACTOR = 'CLUED_TRAIN_REPAIR_ACTOR_ID';
 const positive = value => Number.isSafeInteger(value) && value > 0;
 const unsent = why => ({ outcome: 'unsent', why });
+
+function appJwt(appId, privateKeyPem, nowSeconds) {
+  const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const header = encode({ alg: 'RS256', typ: 'JWT' });
+  const payload = encode({ iat: nowSeconds - 60, exp: nowSeconds + 540, iss: String(appId) });
+  const signer = createSign('RSA-SHA256');
+  signer.update(`${header}.${payload}`);
+  return `${header}.${payload}.${signer.sign(privateKeyPem, 'base64url')}`;
+}
 
 export function createTrainRecoveryPort({ repository, appId, keyFile, authorize, fetchImpl = globalThis.fetch, readKey = readFile, now = Date.now }) {
   const id = Number(appId);

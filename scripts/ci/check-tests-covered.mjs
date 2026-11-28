@@ -113,7 +113,8 @@ function runningTests(bySuite, trackedSet, source) {
   while (pending.length > 0) {
     const file = pending.pop();
     const imports = NODE_SOURCE.test(file) ? topLevelImports(source(file) ?? '').map((spec) => resolve(file, spec)) : [];
-    const invoked = FLEET_POWERSHELL_CALLS.filter(({ caller, call }) => caller === file && call.test(source(file)))
+    const invoked = FLEET_POWERSHELL_CALLS.filter(({ caller, call, via }) => caller === file && call.test(source(file)) &&
+      (!via || via.call.test(source(via.file))))
       .map(({ script }) => script);
     for (const target of [...imports, ...invoked]) {
       if (!isTestFile(target) || !trackedSet.has(target) || runs.has(target)) continue;
@@ -362,6 +363,12 @@ const FLEET_POWERSHELL_CALLS = [
     call: /^\s*const r = powershellFile\(path\.join\(FLEET_TESTS, 'test-bootstrap\.ps1'\)(?:, \[[^\]]*\])?\);\s*$/m },
   { caller: FLEET + '/test/test-bootstrap.ps1', script: FLEET + '/test/test-clean-reinstall.ps1',
     call: /^\s*\. \(Join-Path \$here 'test-clean-reinstall\.ps1'\)\s*$/m },
+  { caller: RESIDENT + '/rollout/test/fleet-debug-install.test.mjs', script: FLEET + '/test/test-debug-install.ps1',
+    call: /const fixture = fileURLToPath\(new URL\('\.\.\/fleet\/test\/test-debug-install\.ps1', import\.meta\.url\)\);[\s\S]*?spawnSync\(ps, \[[^\]]*'-File', fixture\b/ },
+  { caller: RESIDENT + '/rollout/test/fleet-delivery-windows.test.mjs', script: FLEET + '/test/test-preserved-preflight.ps1',
+    call: /test\([^\n]+, checkOfflinePreservedPreflight\);/,
+    via: { file: FLEET + '/test/windows-delivery-fixture.mjs',
+      call: /const psScript = fileURLToPath\(new URL\('\.\/test-preserved-preflight\.ps1', import\.meta\.url\)\);[\s\S]*?run\('powershell\.exe', \[[^\]]*'-File', psScript\b/ } },
 ];
 const R9_REGISTRY = 'scripts/ci/merge-admission-r9-source.json';
 const R9_READER = 'scripts/ci/merge-admission-r9-reregister.mjs';

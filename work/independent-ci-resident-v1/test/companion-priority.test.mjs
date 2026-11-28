@@ -92,7 +92,8 @@ async function runFixture(root, mode, host) {
   const profileDir = path.join(root, 'profile');
   const { main, JOB_HOST_PROBE } = await loadIsolatedMain(profileDir);
   if (mode === 'import') return { calls, priority: getPriority(0) };
-  process.env.USERPROFILE = profileDir;
+  process.env.USERPROFILE = mode === 'profile-case' ? profileDir.toUpperCase()
+    : mode === 'profile-other' ? path.join(root, 'other-profile') : profileDir;
 
   const cfg = JSON.parse(await fs.readFile(new URL('../config/companion.example.json', import.meta.url), 'utf8'));
   // 固定夹具主机名，避免开发机名称影响配置校验。
@@ -130,14 +131,18 @@ async function runFixture(root, mode, host) {
       assert.equal(result.code, 0, JSON.stringify(result));
       return result;
     }
-    if (mode === 'live' || mode === 'non-windows') throw stop;
+    if (mode === 'live' || mode === 'non-windows' || mode === 'profile-case' || mode === 'profile-other') throw stop;
     if (argv[0] === cfg.ghExe && argv[4] === `repos/${cfg.repo}/pulls/${pull.number}`) {
       return { code: 0, stdout: JSON.stringify({ number: pull.number, state: pull.state, merged: false, head: pull.headSha }) };
     }
     if (argv[0].endsWith('\\sc.exe')) return { code: 0, stdout: 'STATE : 4 RUNNING' };
     return { code: 1, stdout: '', stderr: '' };
   };
-  if (mode === 'live' || mode === 'non-windows') {
+  if (mode === 'profile-other') {
+    await assert.rejects(main(requestArgs), { code: 'COMPANION_NODE_IDENTITY_CHANGED' });
+    return { calls };
+  }
+  if (mode === 'live' || mode === 'non-windows' || mode === 'profile-case') {
     // 在第二次真实子进程调用前结束，早期初始化均使用隔离夹具。
     await assert.rejects(main(requestArgs), error => error === stop);
     return { ...startup, calls };
@@ -183,6 +188,11 @@ if (process.argv[2] === '--priority-fixture') {
 
   test('非 Windows 启动分支不读写进程优先级', { skip: !windows }, async t => {
     assert.deepEqual(await startFixture(t, 'non-windows'), { calls: [], node: belowNormal });
+  });
+
+  test('Windows 批量登录的档案路径允许大小写差异，其他档案继续拒绝', { skip: !windows }, async t => {
+    assert.deepEqual(await startFixture(t, 'profile-case'), { calls: [['set', 0, normal], ['get', 0]], node: normal });
+    assert.deepEqual(await startFixture(t, 'profile-other'), { calls: [] });
   });
 
   test('原生 Windows 启动与真实 JobHost 继承', { skip: !windows }, async t => {

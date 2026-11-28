@@ -16,7 +16,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { POLICY_CONTRACT_V8 } from '../../src/policy.mjs';
+import { CLOSURE } from '../fleet/facts.mjs';
 import { sourceHashOf } from '../fleet/install.mjs';
+import { readTar } from '../fleet/tar.mjs';
 import { main, upgradeNode } from '../fleet/upgrade.mjs';
 import { buildUniversal } from '../fleet/universal.mjs';
 import { stageTransport } from '../fleet/transport-assets.mjs';
@@ -88,6 +90,48 @@ test('即使 Source 相同，缺少本机监督器编译证明也须重装', asy
 let workSeq = 0;
 const upgrade = (w, n, over = {}) => upgradeNode({ artifactPath: w.tar, artifactSha256: w.release.source.archive_sha256, acceptance: w.acceptance, root: n.root,
   workDir: path.join(n.dir, `upgrade-${workSeq += 1}`), ...over });
+
+test('同一 Source 的调试安装仍须投递正式升级', async t => {
+  const w = await getWorld();
+  const now = Date.parse('2026-11-27T00:01:00Z');
+  const tree = new Map(readTar(await fs.readFile(w.tar)).map(e => [e.path, e.data]));
+  const recordSourceFiles = JSON.parse(tree.get(`tree/${CLOSURE}`)).paths.map(p => {
+    const bytes = tree.get(`tree/${p}`);
+    return { path: p, sha256: sha(bytes), bytes: bytes.length };
+  });
+  const n = await nodeSite(t, 'x', w.fleet, { now, recordOverrides: { sourceCommit: w.commit }, recordSourceFiles });
+  assert.equal(n.pkg.ciSource, w.acceptance.ciSourceManifestSha256);
+  assert.equal(n.pkg.residentSha, w.release.source.resident_manifest_sha256);
+  const q = requester();
+  const result = await upgrade(w, n, { now, request: q.request, wslConfigPath: path.join(n.dir, '.wslconfig') });
+  assert.equal(result.status, 'FLEET_NODE_UPGRADE_REQUESTED', JSON.stringify(result));
+  assert.equal(q.calls.length, 1);
+  assert.equal(q.calls[0].decisionRef, w.acceptance.fleetRefs.ownerDecisionRef);
+
+  const at = (...p) => path.join(n.root, ...p);
+  const policyFile = at('config', 'policy.json'), policy = await readJson(policyFile);
+  policy.ownerAcceptance = { decisionRef: w.acceptance.fleetRefs.ownerDecisionRef,
+    installReceiptRef: w.acceptance.fleetRefs.installationReceiptRef };
+  const policyBytes = JSON.stringify(policy);
+  await fs.writeFile(policyFile, policyBytes);
+  const receiptFile = at('install', 'install-receipt.json'), receipt = await readJson(receiptFile);
+  const currentFile = at('upgrade', 'current.json'), cur = await readJson(currentFile);
+  cur.policySha256 = receipt.policySha256 = sha(policyBytes);
+  const id = { packageGeneration: 24, version: VERSION, releaseTag: `fleet-node-${VERSION}`, commit: w.commit,
+    ciSourceManifestSha256: w.acceptance.ciSourceManifestSha256, archiveSha256: w.acceptance.archive_sha256 };
+  const markInstalled = async identity => {
+    const bytes = JSON.stringify({ ...receipt, installedPackage: identity });
+    await fs.writeFile(receiptFile, bytes);
+    await fs.writeFile(currentFile, JSON.stringify({ ...cur, installReceiptSha256: sha(bytes) }));
+  };
+  await markInstalled({ ...id, archiveSha256: 'f'.repeat(64) });
+  const wrongArchive = await upgrade(w, n, { now, noRequest: true });
+  assert.equal(wrongArchive.status, 'FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED', JSON.stringify(wrongArchive));
+  await markInstalled(id);
+  const installed = await upgrade(w, n, { now, request: q.request, wslConfigPath: path.join(n.dir, '.wslconfig') });
+  assert.equal(installed.status, 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', JSON.stringify(installed));
+  assert.equal(q.calls.length, 1);
+});
 
 // The frozen upgrader on the node's root, with the request the command made: the Grant approved at once (the Owner's automatic approval).
 async function runUpgrader(n, call, m) {

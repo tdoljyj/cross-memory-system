@@ -93,7 +93,8 @@ function rolePolicy(role, letter, fleet, installedCi, { toolchainSha = hex(32), 
 // policyContract: the installed policy's contract (default policy.example.json's /7, whose train it keeps; /8 and later carry the fleet's
 // train, policy.mjs FLEET_TRAIN, on: as the nodes in the field do).
 export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAccount = false, heartbeat = false, policyContract = null,
-  recordOverrides = {}, roleImages = {}, recordSourceFiles = sourceFiles() } = {}) {
+  recordOverrides = {}, roleImages = {}, recordSourceFiles = sourceFiles(),
+  nodeExe = Buffer.from(`fixture node runtime ${letter}\n`), toolchainSha = hex(32) } = {}) {
   const d = await tempDir(t, `fleetnode${letter}`);
   const profile = profileOf(letter);
   const signer = signerKeys();
@@ -101,8 +102,7 @@ export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAc
     .map(k => [k, randomUUID()]));
   Object.assign(references, { sourceAcceptanceRef: fleet.sourceAcceptanceRef, hostQualificationRef: fleet.hostQualificationRef });
   // the record's controllerNodeSha256 is the installed runtime's (reinstall README section 8); the role policies share the node's toolchain node
-  const nodeExe = Buffer.from(`fixture node runtime ${letter}\n`);
-  const toolchainSha = hex(32), resultPublicKeySha256 = sha(Buffer.from(signer.publicKeyPem, 'ascii'));
+  const resultPublicKeySha256 = sha(Buffer.from(signer.publicKeyPem, 'ascii'));
   const inputs = recordInputs({ node: profile, formalRoles: fleet.formalRoles, sourceCommit: 'c'.repeat(40), controllerNodeSha256: sha(nodeExe),
     publishableKey: 'sb_publishable_0000000000' }, references, signer);   // the upgrader configuration's shape (a fresh install writes one)
   Object.assign(inputs, recordOverrides);

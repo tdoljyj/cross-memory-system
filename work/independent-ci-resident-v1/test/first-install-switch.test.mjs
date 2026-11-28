@@ -222,7 +222,7 @@ $load = { param($file, [string[]]$names)
   $tokens = $null; $errors = $null; $a = [Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
   foreach ($name in $names) { . ([scriptblock]::Create(@($a.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true))[0].Extent.Text)) }
   foreach ($name in $names) { Set-Item -Path ('function:global:' + $name) -Value (Get-Item -LiteralPath ('function:' + $name)).ScriptBlock } }
-& $load ${psLiteral(BOOTSTRAP)} @('Get-Key', 'Get-LauncherVerdict')
+& $load ${psLiteral(BOOTSTRAP)} @('Get-Key', 'Test-LauncherRoleConfirmed', 'Get-LauncherVerdict')
 & $load ${psLiteral(ENTRY)} @('Get-EntryProperty', 'ConvertTo-FirstInstallEntryResult')
 $out = @()
 $Q = 'COMPANION_HEADLESS_QUALIFIED'; $F = 'COMPANION_HEADLESS_FELL_BACK'

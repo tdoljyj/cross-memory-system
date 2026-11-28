@@ -5,13 +5,7 @@ if(Test-Path -LiteralPath $Scratch){throw 'NEW_SCRATCH_REQUIRED'}
 [void][IO.Directory]::CreateDirectory((Join-Path $Scratch 'install'))
 [IO.File]::WriteAllText((Join-Path $Scratch 'install\install-receipt.json'),'{"residentManifestSha256":"'+('a'*64)+'"}')
 $tokens=$null;$errors=$null
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'companion-headless.ps1'),[ref]$tokens,[ref]$errors)
-if($errors.Count){throw 'SOURCE_PARSE_ERROR'}
-foreach($name in @('Invoke-CompanionAccountSwitch','Test-CompanionPendingMaintenance','Get-CompanionQualifyEvidence','Watch-CompanionTaskRun')){
- $function=@($ast.FindAll({param($node)$node -is [Management.Automation.Language.FunctionDefinitionAst]},$false)|Where-Object Name -CEQ $name)
- if($function.Count -ne 1){throw 'FUNCTION_COUNT'}
- . ([scriptblock]::Create($function[0].Extent.Text))
-}
+. (Join-Path $PSScriptRoot 'companion-headless.ps1')
 $count=0
 function Yes([bool]$condition,[string]$label){if(-not $condition){throw $label};$script:count++}
 $script:events=New-Object Collections.Generic.List[string]
@@ -52,9 +46,11 @@ function Invoke-CompanionRegistrar {
 function Invoke-CompanionWslImportTask { 3 }
 function ConvertTo-CompanionOrdered($value) { $value }
 function Remove-CompanionOwnerRegistration { throw 'FIXTURE_FORGET_FAILED' }
+function Register-CompanionStartTask { }
 function Start-CompanionTask { $script:events.Add('start-companion') }
 function Wait-CompanionQualified { if($script:scenario -cne 'qualified'){'FIXTURE_NOT_QUALIFIED'} }
 function Get-CompanionTaskFacts { [pscustomobject]@{mode='password'} }
+function Get-CompanionTaskRunFacts { @{} }
 function Write-CompanionWslRecord { $script:events.Add('write-qualified') }
 function Remove-CompanionFallbackTask { $script:events.Add('remove-fallback') }
 function Complete-CompanionMaintenanceQualification { $script:events.Add('qualification-proof') }
@@ -74,6 +70,8 @@ foreach($case in @('move-failed','registrar-failed','import-failed','forget-fail
  $script:recordStage=if($case -ceq 'import-failed'){'moved'}elseif($case -ceq 'forget-failed'){'imported'}else{'forgotten'}
  $result=Invoke-CompanionAccountSwitch $Scratch $node (Join-Path $Scratch 'data') 'account' @bound
  Yes ($result.manualRecovery -and -not $result.fellBack -and -not $result.qualified -and $script:events.Contains('cleanup')) ('NO_FORCE_OR_FALLBACK_ON_'+$case)
+ if($case -ceq 'import-failed'){Yes ($result.failed -ceq 'WSL_IMPORT_FAILED:3') 'IMPORT_FAILURE_HAS_RESULT_CODE'}
+ if($case -ceq 'qualification-failed'){Yes ($result.failed -ceq 'COMPANION_HEADLESS_QUALIFICATION_FAILED:FIXTURE_NOT_QUALIFIED') 'QUALIFICATION_FAILURE_HAS_RESULT_CODE'}
 }
 $script:events.Clear();$script:scenario='qualified';$script:recordStage='forgotten'
 $result=Invoke-CompanionAccountSwitch $Scratch $node (Join-Path $Scratch 'data') 'account' @bound

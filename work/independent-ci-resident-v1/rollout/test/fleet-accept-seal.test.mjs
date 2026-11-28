@@ -230,7 +230,7 @@ test('prepare 发布可复验的运输资产，续跑保持正式 tar、清单�
 });
 
 const fixtureKit = () => ({ record: { repository: 'tdoljyj/cross-memory-system', scope: 'project:11111111-1111-4111-8111-111111111111' } });
-const prepareFixtures = { readKit: fixtureKit, verifyDeliveryTree: () => {}, admitRelease: async subject => ({ ...subject, status: 'PASS' }) };
+const prepareFixtures = { readKit: fixtureKit, verifyDeliveryTree: () => {}, checkCandidateBytes: () => {}, verifyWindowsPreflight: () => {}, admitRelease: async subject => ({ ...subject, status: 'PASS' }) };
 
 function gen27Tags(w) {
   return { ...w.deps.generationTags, list: async () => ['fleet-node-g000025', 'fleet-node-g000026', ...await w.deps.generationTags.list()] };
@@ -814,7 +814,7 @@ test('第 27 代统一发布的运输附件经回读验证，部分上传后续�
   const args = ['--commit', commit, '--dir', w.build, '--out', w.out, '--image', w.image, '--index', w.index, '--transport-base', transportBase];
   const run = (argv = ['publish', ...args, '--wait', '5']) => publishModule.main(argv, {
     ...w.deps, clock: time.clock, sleep: time.sleep, ghCommand, generationTags,
-    release, readKit: () => fixtureKit(), verifyDeliveryTree: () => {},
+    release, readKit: () => fixtureKit(), verifyDeliveryTree: () => {}, checkCandidateBytes: () => {},
     fleetWorkflow: async (phase, candidate, details) => {
       if (phase === 'preflight') {
         projections.push(candidate.requestSha256);

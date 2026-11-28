@@ -390,7 +390,13 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   // there); the config's script paths must lie under it, or the companion does not start with a stale Source in its hands.
   const ciSourceManifestSha256 = sha256(await fs.readFile(path.join(values.root, 'record', 'source-manifest.json')));
   let cfg = validateCompanionConfig(raw.companion, { root: values.root, ciSourceManifestSha256 });
-  check(os.hostname().toUpperCase() === cfg.node.hostname && process.env.USERPROFILE === cfg.node.ownerProfileDirectory, 'COMPANION_NODE_IDENTITY_CHANGED');
+  // The registrar and supervisor compare Windows profile paths without
+  // regard to case. A batch logon can spell the same directory differently.
+  const profile = process.env.USERPROFILE;
+  const sameProfile = process.platform === 'win32'
+    ? profile?.toUpperCase() === cfg.node.ownerProfileDirectory.toUpperCase()
+    : profile === cfg.node.ownerProfileDirectory;
+  check(os.hostname().toUpperCase() === cfg.node.hostname && sameProfile, 'COMPANION_NODE_IDENTITY_CHANGED');
   // One companion per node (Task 42fe5ae4): op 8e3b3e1b's rollback started one more every minute and all of them served the
   // same mailboxes. Refreshed every minute while the lanes run.
   const instanceLock = await acquireCompanionLock(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-lock'),
