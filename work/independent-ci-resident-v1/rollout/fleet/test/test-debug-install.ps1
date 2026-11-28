@@ -16,7 +16,7 @@ if ($CompanionResume) {
   $archive = 'a' * 64
   $source = 'b' * 64
   $package = 'c' * 64
-  $head = 'd' * 40
+  $head = '89060217f1e4a50f17088f61b4b89819e1d39a23'
   $acceptance = 'e' * 64
   $sid = 'S-1-5-21-1-2-3-1001'
   $operation = '1' * 32
@@ -34,23 +34,65 @@ if ($CompanionResume) {
   $request = 'f' * 64
   Save-FixtureJson $receipt @{packageManifestSha256=$package; residentManifestSha256=('2'*64)}
   Save-FixtureJson $pause @{source=@{requestSha256=$request}}
-  Save-FixtureJson (Join-Path $root 'upgrade\current.json') @{generation=1; packageManifestSha256=$package;
+  $current = @{generation=1; packageManifestSha256=$package;
     ciSourceManifestSha256=$source; installReceiptSha256=(Sha256File $receipt)}
-  Save-FixtureJson (Join-Path $prepare 'install-plan.json') @{archive_sha256=$archive; commit=$head;
-    ciSourceManifestSha256=$source; packageManifestSha256=$package; firstInstall=@{operatorSid=$sid; wslVhdxDirectory='D:\clued-resident\wsl\CluedResident-Linux'}}
-  $terminal = @{contract='clued.independent-ci.source-v2-windows-launch-terminal/1'; at=[DateTimeOffset]::UtcNow.ToString('o');
-    status='R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; role='not-held'; sourceSha=$source; packageHead=$head
-    install=@{receiptSha256=(Sha256File $receipt)}; verify=@{status='RESIDENT_VERIFIED'}
-    pause=@{confirmed=$true; requestSha256=$request; paused=@{sha256=(Sha256File $pause)}}
-    companionHeadless=@{status='COMPANION_HEADLESS_FELL_BACK'} }
+  $plan = @{archive_sha256=$archive; commit=$head; ciSourceManifestSha256=$source; packageManifestSha256=$package;
+    firstInstall=@{operatorSid=$sid; wslVhdxDirectory='D:\clued-resident\wsl\CluedResident-Linux'}}
+  $currentFile = Join-Path $root 'upgrade\current.json'
+  $planFile = Join-Path $prepare 'install-plan.json'
+  Save-FixtureJson $currentFile $current
+  Save-FixtureJson $planFile $plan
+  # Successful Windows/WSL install with a failed companion switch, in the
+  # terminal format emitted by the round-12 launcher at 89060217f.
+  $terminal = [ordered]@{contract='clued.independent-ci.source-v2-windows-launch-terminal/1'
+    status='R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; role='held'; sourceSha=$source; packageHead=$head
+    planSha256=('4'*64); uninstall=@{}; archive=@{}
+    install=@{status='RESIDENT_INSTALLED'; receiptSha256=(Sha256File $receipt); started=$true; installedPackage=$null}
+    parentAcl=@{}; train=@{runnerQuiet=$true; role='held'}; verify=@{status='RESIDENT_VERIFIED'; installedPackage=$null}
+    pause=@{verified=$true; confirmed=$true; requestSha256=$request; paused=@{sha256=(Sha256File $pause); text='fixture pause'}}
+    companion=@{started=$false; firstInstallSwitch=$true}; rearm=@{requested=$false; cleared=$false}
+    companionHeadless=@{ran=$true; status='COMPANION_HEADLESS_FELL_BACK'; result=@{fellBack=$true}}
+    fileLocks=@{}; linux=@{}; carriedTokens=@{}; installedPackage=$null
+    completed=@('install','verify'); at=[DateTimeOffset]::UtcNow.ToString('o')}
   $log = Join-Path $Work 'launcher.jsonl'
-  Add-ResultLine $log (ConvertTo-JsonLine $terminal)
+  Add-ResultLine $log (ConvertTo-Json -InputObject $terminal -Depth 6)
   $ctx = @{archiveSha256=('8'*64); acceptanceSha256=('9'*64); commit=('7'*40); sourceSha256=('6'*64);
-    debugBaseSha256=('5'*64); operatorSid=$sid}
-  $progress = @{operationId=$operation; debugPreviousArchiveSha256=$archive; debugPreviousAcceptanceSha256=$acceptance; step='intent'}
+    debugBaseSha256=('5'*64); operatorSid=$sid; machine='fixture'; action='Install'}
+  $oldContext = $ctx.Clone()
+  $oldContext.archiveSha256 = $archive
+  $oldContext.acceptanceSha256 = $acceptance
+  $oldContext.commit = $head
+  $oldContext.sourceSha256 = $source
+  $journal = Join-Path $Work 'operation.json'
+  $oldProgress = New-FleetProgress $oldContext 'Reinstall'
+  $oldProgress.operationId = $operation
+  $oldProgress.step = 'install'
+  $oldProgress.debugCleanupComplete = $true
+  $oldProgress.debugLaunchStarted = $true
+  Write-FleetProgress $journal $oldProgress
+  $sameRound = Read-FleetProgress $journal $oldContext -RetargetReinstall
+  Assert-Test (-not (Get-Key $sameRound 'debugPreviousArchiveSha256')) 'ROUND_12_PROGRESS_UNEXPECTED_FIELDS'
+  $sameResume = Get-FleetDebugCompanionResume $oldContext $sameRound $log
+  Assert-Test ((Get-Key $sameResume 'prepare') -ceq $prepare) 'SAME_ROUND_PREPARE_LOST'
+  # Round 12 could persist the previous round's archive alone after
+  # retargeting, even though its own launcher has already started.
+  $oldProgress.debugPreviousArchiveSha256 = '1' * 64
+  Write-FleetProgress $journal $oldProgress
+  $sameRound = Read-FleetProgress $journal $oldContext -RetargetReinstall
+  $sameResume = Get-FleetDebugCompanionResume $oldContext $sameRound $log
+  Assert-Test ((Get-Key $sameResume 'prepare') -ceq $prepare) 'LEGACY_PREVIOUS_ARCHIVE_OVERRULED_CURRENT_LAUNCH'
+  function Assert-FleetDebugAttemptIdle($subject) {
+    Assert-Test ($subject.archiveSha256 -ceq $archive -and $subject.operationId -ceq $operation) 'LEGACY_IDLE_CHECK_USED_PREVIOUS_LAUNCH'
+    throw 'EXPECTED_IDLE_CHECK_BOUNDARY'
+  }
+  try { $null = Invoke-FleetLifecycle $oldContext 'Reinstall' $journal {}; throw 'IDLE_CHECK_SKIPPED' }
+  catch { Assert-Test ($_.Exception.Message -ceq 'EXPECTED_IDLE_CHECK_BOUNDARY') $_.Exception.Message }
+  $progress = Read-FleetProgress $journal $ctx -RetargetReinstall
+  Assert-Test ($progress.debugPreviousStep -ceq 'install' -and $progress.operationId -ceq $operation) 'ROUND_12_PROGRESS_NOT_RETARGETED'
   $resume = Get-FleetDebugCompanionResume $ctx $progress $log
   Assert-Test ($resume.archiveSha256 -ceq $archive -and $resume.acceptanceSha256 -ceq $acceptance -and $resume.commit -ceq $head -and
-    $resume.sourceSha256 -ceq $source -and $resume.terminal.install.receiptSha256 -ceq (Sha256File $receipt)) 'COMPANION_RESUME_INSTALL_SUBJECT_LOST'
+    $resume.sourceSha256 -ceq $source -and $resume.prepare -ceq $prepare -and $resume.target -ceq $plan.firstInstall.wslVhdxDirectory -and
+    $resume.terminal.install.receiptSha256 -ceq (Sha256File $receipt)) 'COMPANION_RESUME_INSTALL_SUBJECT_LOST'
   $script:companionCalls = 0
   $returned = Invoke-FleetDebugCompanionResume $resume $log {
     param($candidate)
@@ -62,12 +104,13 @@ if ($CompanionResume) {
     (Read-StageResult $log).last.packageHead -ceq $head) 'COMPANION_ONLY_RESUME_NOT_RECORDED'
   $resume = Get-FleetDebugCompanionResume $ctx $progress $log
   $null = Invoke-FleetDebugCompanionResume $resume $log { throw 'QUALIFIED_SWITCH_REPEATED' }
+  $proof = Get-FleetNewInstall $oldContext $log
+  Assert-Test ((Get-Key $proof 'receiptSha256') -ceq (Sha256File $receipt)) 'HELD_ROLE_LOST_INSTALL_PROOF'
   $generation = '2' * 64
   $verify = Join-Path $root "resident\$generation\windows\verify-resident.ps1"
   [void][IO.Directory]::CreateDirectory((Split-Path -Parent $verify))
   [IO.File]::WriteAllText($verify, '# verify fixture')
   $manifest = @{files=@(@{path='windows/verify-resident.ps1'; sha256=(Sha256File $verify)})}
-  $proof = @{receiptSha256=(Sha256File $receipt); pauseSha256=(Sha256File $pause)}
   function Invoke-StageChild($exe, $arguments, $limit, $output, $environment) {
     Assert-Test ($arguments -ccontains $verify -and $arguments -ccontains '-ReadOnly' -and
       $arguments -ccontains $proof.receiptSha256 -and $arguments -ccontains $proof.pauseSha256 -and
@@ -79,9 +122,52 @@ if ($CompanionResume) {
   [IO.File]::AppendAllText($verify, ' tampered')
   try { $null = Invoke-FleetDebugPostSwitchVerify $resume $proof $generation $manifest @{}; throw 'VERIFY_PIN_BYPASSED' }
   catch { Assert-Test ($_.Exception.Message -ceq 'FLEET_DEBUG_VERIFY_DOOR_CHANGED') $_.Exception.Message }
+
+  $terminal.role = 'not-held'
+  Save-FixtureJson $log $terminal
+  Assert-Test ($null -ne (Get-FleetDebugCompanionResume $ctx $progress $log)) 'NOT_HELD_ROLE_LOST_RESUME'
+  $terminal.role = 'held'
+  Save-FixtureJson $log $terminal
+  [void][IO.Directory]::CreateDirectory((Join-Path $FleetDebugRoot 'results'))
+  function Assert-ResumeFailure([string]$code, [string]$field, $actual, $expected) {
+    $result = Get-LastJsonLine (Invoke-FleetDebugRound { $null = Get-FleetDebugCompanionResume $ctx $progress $log })
+    Assert-Test ($result.code -ceq $code -and $result.evidenceDirectory) ('WRONG_RESUME_CODE:' + $result.code)
+    $published = Read-FleetConnectionJson (Join-Path $result.evidenceDirectory 'verdict.json')
+    $detail = $published.verdict.detail
+    Assert-Test ($detail.field -ceq $field -and $detail.actual -ceq $actual -and $detail.expected -ceq $expected) ('WRONG_RESUME_DETAIL:' + $field)
+  }
+  $subjectCode = 'FLEET_DEBUG_COMPANION_RESUME_SUBJECT_CHANGED:'
+  foreach ($role in @('unauthorized','unconfirmed',$null)) {
+    $terminal.role = $role
+    Save-FixtureJson $log $terminal
+    Assert-ResumeFailure ($subjectCode + 'TERMINAL_ROLE') 'terminal.role' $role 'held or not-held'
+  }
+  $terminal.role = 'held'
+  $terminal.verify.status = 'Bearer fixture-private-value'
+  Save-FixtureJson $log $terminal
+  Assert-ResumeFailure ($subjectCode + 'TERMINAL_VERIFY') 'terminal.verify.status' '[redacted]' 'RESIDENT_VERIFIED'
+  $terminal.verify.status = 'RESIDENT_VERIFIED'
+  $terminal.packageHead = 'a' * 40
+  Save-FixtureJson $log $terminal
+  Assert-ResumeFailure ($subjectCode + 'TERMINAL_COMMIT') 'terminal.packageHead' $terminal.packageHead $head
+  $terminal.packageHead = $head
+  Save-FixtureJson $log $terminal
+  $plan.archive_sha256 = $ctx.archiveSha256
+  Save-FixtureJson $planFile $plan
+  Assert-ResumeFailure ($subjectCode + 'PLAN_ARCHIVE_SHA256') 'plan.archive_sha256' $ctx.archiveSha256 $archive
+  $plan.archive_sha256 = $archive
+  Save-FixtureJson $planFile $plan
+  $current.generation = 2
+  Save-FixtureJson $currentFile $current
+  Assert-ResumeFailure ($subjectCode + 'CURRENT_GENERATION') 'current.generation' 2 1
+  $current.generation = 1
+  $current.ciSourceManifestSha256 = '4' * 64
+  Save-FixtureJson $currentFile $current
+  Assert-ResumeFailure ($subjectCode + 'CURRENT_SOURCE_SHA256') 'current.ciSourceManifestSha256' $current.ciSourceManifestSha256 $source
+  $current.ciSourceManifestSha256 = $source
+  Save-FixtureJson $currentFile $current
   Save-FixtureJson $pause @{source=@{requestSha256=('3'*64)}}
-  try { $null = Get-FleetDebugCompanionResume $ctx $progress $log; throw 'CHANGED_PAUSE_ACCEPTED' }
-  catch { Assert-Test ($_.Exception.Message -ceq 'FLEET_DEBUG_PAUSE_CHANGED') $_.Exception.Message }
+  Assert-ResumeFailure 'FLEET_DEBUG_PAUSE_CHANGED:PAUSE_FILE_SHA256' 'PAUSED.json.sha256' (Sha256File $pause) $terminal.pause.paused.sha256
   return
 }
 

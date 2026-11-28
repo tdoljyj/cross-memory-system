@@ -215,6 +215,7 @@ function Get-StageFailure([string]$stage, $exception) {
     $names = $exception.Data['FleetWslCleanupEntries']
     $failure.detail = @{ found = @($names | Select-Object -First 30 | ForEach-Object { Protect-FleetDebugText $_ }); foundCount = $names.Count }
   }
+  if ($exception.Data.Contains('FleetDebugResumeCheck')) { $failure.detail = $exception.Data['FleetDebugResumeCheck'] }
   $failure
 }
 function Stop-StageWithCause([string]$code, [string]$cause) {
@@ -286,6 +287,23 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0) {
       foreach ($key in @('actual','want')) {
         $sddl = Get-Key $detail $key
         if ($sddl -is [string]) { $kept['detail'][$key] = Protect-FleetDebugText $sddl }
+      }
+    }
+    if ((Get-Key $value 'code') -cmatch '^FLEET_DEBUG_(?:COMPANION_RESUME_SUBJECT|PAUSE)_CHANGED:[A-Z][A-Z0-9_]+$') {
+      $detail = Get-Key $value 'detail'
+      $field = Get-Key $detail 'field'
+      if ($field -is [string] -and $field -cmatch '^[a-zA-Z][a-zA-Z0-9_.]+$') {
+        $check = [ordered]@{field=$field}
+        foreach ($key in @('actual','expected')) {
+          $observed = Get-Key $detail $key
+          # These fields contain public integrity pins. Other strings still
+          # pass through the normal credential filter.
+          $check[$key] = if ($field -cmatch '(?:Sha(?:256)?|sha256)$' -and
+              $observed -is [string] -and $observed -cmatch '^[a-f0-9]{64}$') { $observed }
+            elseif ($observed -is [string]) { Protect-FleetDebugText $observed }
+            elseif ($observed -is [ValueType]) { $observed }
+        }
+        $kept['detail'] = $check
       }
     }
     return $kept
@@ -607,6 +625,8 @@ function Test-UnderDirectory([string]$path, [string]$dir) {
 # switch not done the switch's status, no terminal an empty code; a done verdict has none. The status words: BOOTSTRAP_LAUNCHER_ENDED,
 # BOOTSTRAP_FIRST_INSTALL_ROLE_NOT_CONFIRMED, BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE, BOOTSTRAP_DONE; the step line and the
 # result line carry the code (Out-LauncherVerdict), and the drill's entry takes it as its stop code from this verdict.
+function Test-LauncherRoleConfirmed($role) { 'held' -ceq $role -or 'not-held' -ceq $role }
+
 function Get-LauncherVerdict([bool]$firstInstall, $terminal) {
   $ts = [string](Get-Key $terminal 'status')
   $chh = Get-Key $terminal 'companionHeadless'
@@ -619,7 +639,7 @@ function Get-LauncherVerdict([bool]$firstInstall, $terminal) {
   # terminal role is its first-train wait's: unauthorized (the service refused the node's CI token), unconfirmed (no definite answer in
   # the wait), not-held or held; a terminal without one is unconfirmed. A reinstall's verdict is as before.
   $role = [string](Get-Key $terminal 'role')
-  if ($firstInstall -and $role -cne 'held' -and $role -cne 'not-held') {
+  if ($firstInstall -and -not (Test-LauncherRoleConfirmed $role)) {
     $unauthorized = $role -ceq 'unauthorized'
     return [ordered]@{ status = 'BOOTSTRAP_FIRST_INSTALL_ROLE_NOT_CONFIRMED'; code = $(if ($unauthorized) { 'FIRST_INSTALL_ROLE_UNAUTHORIZED' } else { 'FIRST_INSTALL_ROLE_UNCONFIRMED' }); companionSwitch = $ch
       next = $(if ($unauthorized) { 'installed, verified and paused, but the service refused this node''s CI token (ROLE_PROBE_CONNECTION_UNAUTHORIZED): the token is revoked, expired or not registered; give a valid one and run the same first-install command again' }
@@ -1340,15 +1360,20 @@ function Invoke-FirstInstallLauncher([string]$stageDir, [string]$archive, [strin
   $verdict
 }
 
+function Assert-FleetDebugResumeCheck([bool]$matched, [string]$check, [string]$field, $actual, $expected, [switch]$Pause) {
+  if ($matched) { return }
+  $code = if ($Pause) { 'FLEET_DEBUG_PAUSE_CHANGED:' + $check } else { 'FLEET_DEBUG_COMPANION_RESUME_SUBJECT_CHANGED:' + $check }
+  $exception = [InvalidOperationException]::new($code)
+  $exception.Data['StageFailureCode'] = $code
+  $exception.Data['FleetDebugResumeCheck'] = [ordered]@{field=$field; actual=$actual; expected=$expected}
+  throw $exception
+}
+
 function Get-FleetDebugCompanionResume($context, $progress, [string]$log) {
-  $archive = Get-Key $progress 'debugPreviousArchiveSha256'
-  $acceptance = Get-Key $progress 'debugPreviousAcceptanceSha256'
-  $step = Get-Key $progress 'debugPreviousStep'
-  if (-not $archive -and (Get-Key $progress 'debugLaunchStarted')) {
-    $archive = $progress.archiveSha256
-    $acceptance = $progress.acceptanceSha256
-    $step = $progress.step
-  }
+  $launch = Get-FleetDebugLaunchProgress $progress
+  $archive = Get-Key $launch 'archiveSha256'
+  $acceptance = Get-Key $launch 'acceptanceSha256'
+  $step = Get-Key $launch 'step'
   if ($archive -cnotmatch '^[0-9a-f]{64}$' -or $acceptance -cnotmatch '^[0-9a-f]{64}$') { return }
   Assert-FleetLocalPath $log
   $terminal = (Read-StageResult $log).last
@@ -1360,33 +1385,58 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log) {
   Assert-FleetDeliveryTrust $prepare
   $plan = Read-FleetConnectionJson (Join-Path $prepare 'install-plan.json')
   $first = Get-Key $plan 'firstInstall'
+  $planArchive = Get-Key $plan 'archive_sha256'
+  $packageSha = Get-Key $plan 'packageManifestSha256'
+  $planCommit = Get-Key $plan 'commit'
+  $planSource = Get-Key $plan 'ciSourceManifestSha256'
+  $operator = Get-Key $first 'operatorSid'
   $target = Get-Key $first 'wslVhdxDirectory'
+  $head = Get-Key $terminal 'packageHead'
+  $source = Get-Key $terminal 'sourceSha'
+  $role = Get-Key $terminal 'role'
+  $verified = Get-Key (Get-Key $terminal 'verify') 'status'
   $receiptSha = Get-Key (Get-Key $terminal 'install') 'receiptSha256'
-  if ((Get-Key $plan 'archive_sha256') -cne $archive -or (Get-Key $plan 'packageManifestSha256') -cnotmatch '^[0-9a-f]{64}$' -or
-      (Get-Key $terminal 'packageHead') -cnotmatch '^[0-9a-f]{40}$' -or $terminal.packageHead -cne (Get-Key $plan 'commit') -or
-      (Get-Key $terminal 'sourceSha') -cnotmatch '^[0-9a-f]{64}$' -or $terminal.sourceSha -cne (Get-Key $plan 'ciSourceManifestSha256') -or
-      (Get-Key $first 'operatorSid') -cne $context.operatorSid -or -not (Test-SafePath $target) -or
-      (Get-Key $terminal 'role') -cne 'not-held' -or (Get-Key (Get-Key $terminal 'verify') 'status') -cne 'RESIDENT_VERIFIED' -or
-      $receiptSha -cnotmatch '^[0-9a-f]{64}$' -or -not (Test-FleetInstalledReceipt $receiptSha)) {
-    throw 'FLEET_DEBUG_COMPANION_RESUME_SUBJECT_CHANGED'
-  }
+  Assert-FleetDebugResumeCheck ($archive -ceq $planArchive) 'PLAN_ARCHIVE_SHA256' 'plan.archive_sha256' $planArchive $archive
+  Assert-FleetDebugResumeCheck ($packageSha -is [string] -and $packageSha -cmatch '^[a-f0-9]{64}$') 'PLAN_PACKAGE_SHA256' 'plan.packageManifestSha256' $packageSha '64 lowercase hex digits'
+  Assert-FleetDebugResumeCheck ($head -is [string] -and $head -cmatch '^[a-f0-9]{40}$') 'TERMINAL_COMMIT_FORMAT' 'terminal.packageHead' $head '40 lowercase hex digits'
+  Assert-FleetDebugResumeCheck ($head -ceq $planCommit) 'TERMINAL_COMMIT' 'terminal.packageHead' $head $planCommit
+  Assert-FleetDebugResumeCheck ($source -is [string] -and $source -cmatch '^[a-f0-9]{64}$') 'TERMINAL_SOURCE_FORMAT' 'terminal.sourceSha' $source '64 lowercase hex digits'
+  Assert-FleetDebugResumeCheck ($source -ceq $planSource) 'TERMINAL_SOURCE_SHA256' 'terminal.sourceSha' $source $planSource
+  Assert-FleetDebugResumeCheck ($context.operatorSid -ceq $operator) 'PLAN_OPERATOR_SID' 'plan.firstInstall.operatorSid' $operator $context.operatorSid
+  Assert-FleetDebugResumeCheck ($target -is [string] -and (Test-SafePath $target)) 'PLAN_VHDX_DIRECTORY' 'plan.firstInstall.wslVhdxDirectory' $target 'safe absolute Windows path'
+  Assert-FleetDebugResumeCheck (Test-LauncherRoleConfirmed $role) 'TERMINAL_ROLE' 'terminal.role' $role 'held or not-held'
+  Assert-FleetDebugResumeCheck ('RESIDENT_VERIFIED' -ceq $verified) 'TERMINAL_VERIFY' 'terminal.verify.status' $verified 'RESIDENT_VERIFIED'
+  Assert-FleetDebugResumeCheck ($receiptSha -is [string] -and $receiptSha -cmatch '^[a-f0-9]{64}$') 'TERMINAL_RECEIPT_FORMAT' 'terminal.install.receiptSha256' $receiptSha '64 lowercase hex digits'
+  $null = Test-FleetInstalledReceipt $receiptSha -ExplainDebugResume
   $root = Join-Path $FleetResources.ciRoot 'resident'
   $current = Read-FleetConnectionJson (Join-Path $root 'upgrade\current.json')
-  if ((Get-Key $current 'generation') -ne 1 -or (Get-Key $current 'packageManifestSha256') -cne $plan.packageManifestSha256 -or
-      (Get-Key $current 'ciSourceManifestSha256') -cne $terminal.sourceSha -or (Get-Key $current 'installReceiptSha256') -cne $receiptSha) {
-    throw 'FLEET_DEBUG_COMPANION_RESUME_SUBJECT_CHANGED'
-  }
+  $generation = Get-Key $current 'generation'
+  $currentPackage = Get-Key $current 'packageManifestSha256'
+  $currentSource = Get-Key $current 'ciSourceManifestSha256'
+  $currentReceipt = Get-Key $current 'installReceiptSha256'
+  Assert-FleetDebugResumeCheck ($generation -eq 1) 'CURRENT_GENERATION' 'current.generation' $generation 1
+  Assert-FleetDebugResumeCheck ($packageSha -ceq $currentPackage) 'CURRENT_PACKAGE_SHA256' 'current.packageManifestSha256' $currentPackage $packageSha
+  Assert-FleetDebugResumeCheck ($source -ceq $currentSource) 'CURRENT_SOURCE_SHA256' 'current.ciSourceManifestSha256' $currentSource $source
+  Assert-FleetDebugResumeCheck ($receiptSha -ceq $currentReceipt) 'CURRENT_RECEIPT_SHA256' 'current.installReceiptSha256' $currentReceipt $receiptSha
   $pause = Get-Key $terminal 'pause'
   $pauseFile = Join-Path $root 'state\PAUSED.json'
   Assert-FleetLocalPath $pauseFile
+  $confirmed = Get-Key $pause 'confirmed'
   $request = Get-Key $pause 'requestSha256'
-  if ((Get-Key $pause 'confirmed') -ne $true -or $request -cnotmatch '^[0-9a-f]{64}$' -or
-      (Get-Key (Get-Key $pause 'paused') 'sha256') -cnotmatch '^[0-9a-f]{64}$') { throw 'FLEET_DEBUG_PAUSE_CHANGED' }
+  $pauseSha = Get-Key (Get-Key $pause 'paused') 'sha256'
+  Assert-FleetDebugResumeCheck ($confirmed -is [bool] -and $confirmed) 'TERMINAL_PAUSE_CONFIRMED' 'terminal.pause.confirmed' $confirmed $true -Pause
+  Assert-FleetDebugResumeCheck ($request -is [string] -and $request -cmatch '^[a-f0-9]{64}$') 'TERMINAL_PAUSE_REQUEST_FORMAT' 'terminal.pause.requestSha256' $request '64 lowercase hex digits' -Pause
+  Assert-FleetDebugResumeCheck ($pauseSha -is [string] -and $pauseSha -cmatch '^[a-f0-9]{64}$') 'TERMINAL_PAUSE_FILE_FORMAT' 'terminal.pause.paused.sha256' $pauseSha '64 lowercase hex digits' -Pause
   if ([IO.File]::Exists($pauseFile)) {
-    if ((Sha256File $pauseFile) -cne $pause.paused.sha256 -or
-        (Get-Key (Get-Key (Read-FleetConnectionJson $pauseFile) 'source') 'requestSha256') -cne $request) { throw 'FLEET_DEBUG_PAUSE_CHANGED' }
-  } elseif ($step -cne 'complete' -or $switchStatus -cne 'COMPANION_HEADLESS_QUALIFIED') { throw 'FLEET_DEBUG_PAUSE_CHANGED' }
-  @{ archiveSha256=$archive; acceptanceSha256=$acceptance; sourceSha256=$terminal.sourceSha; commit=$terminal.packageHead
+    $actualPause = Sha256File $pauseFile
+    Assert-FleetDebugResumeCheck ($pauseSha -ceq $actualPause) 'PAUSE_FILE_SHA256' 'PAUSED.json.sha256' $actualPause $pauseSha -Pause
+    $actualRequest = Get-Key (Get-Key (Read-FleetConnectionJson $pauseFile) 'source') 'requestSha256'
+    Assert-FleetDebugResumeCheck ($request -ceq $actualRequest) 'PAUSE_REQUEST_SHA256' 'PAUSED.json.source.requestSha256' $actualRequest $request -Pause
+  } else {
+    Assert-FleetDebugResumeCheck ('complete' -ceq $step) 'MISSING_PAUSE_STEP' 'progress.step' $step 'complete' -Pause
+    Assert-FleetDebugResumeCheck ('COMPANION_HEADLESS_QUALIFIED' -ceq $switchStatus) 'MISSING_PAUSE_SWITCH' 'terminal.companionHeadless.status' $switchStatus 'COMPANION_HEADLESS_QUALIFIED' -Pause
+  }
+  @{ archiveSha256=$archive; acceptanceSha256=$acceptance; sourceSha256=$source; commit=$head
     terminal=$terminal; prepare=$prepare; root=$root; target=$target }
 }
 
@@ -1447,12 +1497,19 @@ function Invoke-FleetDebugPostSwitchVerify($candidate, $proof, [string]$gen, $ma
   Invoke-StageChild $PowerShellExe $args 0 $null $environment
 }
 
-function Test-FleetInstalledReceipt([string]$receiptSha) {
+function Test-FleetInstalledReceipt([string]$receiptSha, [switch]$ExplainDebugResume) {
   $receipt = Join-Path $FleetResources.ciRoot 'resident\install\install-receipt.json'
   Assert-FleetLocalPath $receipt
-  if (-not [IO.File]::Exists($receipt) -or (Sha256File $receipt) -cne $receiptSha) { return $false }
+  $actual = if ([IO.File]::Exists($receipt)) { Sha256File $receipt }
+  if (-not $actual -or $actual -cne $receiptSha) {
+    if ($ExplainDebugResume) { Assert-FleetDebugResumeCheck $false 'LIVE_RECEIPT_SHA256' 'install-receipt.json.sha256' $actual $receiptSha }
+    return $false
+  }
   $running = @(Get-FleetServices | Where-Object { $_.Name -iin $FleetResources.services -and $_.State -ieq 'Running' -and $_.ProcessId -gt 0 })
-  if ($running.Count -ne $FleetResources.services.Count) { return $false }
+  if ($running.Count -ne $FleetResources.services.Count) {
+    if ($ExplainDebugResume) { Assert-FleetDebugResumeCheck $false 'RUNNING_SERVICES' 'services.runningCount' $running.Count $FleetResources.services.Count }
+    return $false
+  }
   $true
 }
 
@@ -1462,8 +1519,7 @@ function Get-FleetNewInstall($context, [string]$resultFile) {
   if ((Get-LauncherVerdict $true $terminal).status -cne 'BOOTSTRAP_DONE') { return }
   $package = Get-Key $terminal 'installedPackage'
   if ($context['debugBaseSha256']) {
-    if ((Get-Key $terminal 'sourceSha') -cne $context.sourceSha256 -or (Get-Key $terminal 'packageHead') -cne $context.commit -or
-        (Get-Key $terminal 'role') -cne 'not-held') { return }
+    if ((Get-Key $terminal 'sourceSha') -cne $context.sourceSha256 -or (Get-Key $terminal 'packageHead') -cne $context.commit) { return }
   } elseif ((Get-Key $package 'archiveSha256') -cne $context.archiveSha256 -or
       (Get-Key $package 'ciSourceManifestSha256') -cne $context.sourceSha256 -or
       (Get-Key $package 'commit') -cne $context.commit -or (Get-Key $package 'version') -cne $context.version) { return }

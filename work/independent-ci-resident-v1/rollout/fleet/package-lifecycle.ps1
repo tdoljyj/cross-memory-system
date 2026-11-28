@@ -659,6 +659,17 @@ function Read-FleetDebugDrain($context) {
   $status
 }
 
+function Get-FleetDebugLaunchProgress($progress) {
+  # Once this round launched, its log belongs to this round, even if an
+  # older journal still carries a previous round's archive.
+  if (Get-Key $progress 'debugLaunchStarted') { return $progress }
+  $archive = Get-Key $progress 'debugPreviousArchiveSha256'
+  if ($archive) {
+    @{archiveSha256=$archive; acceptanceSha256=(Get-Key $progress 'debugPreviousAcceptanceSha256')
+      step=(Get-Key $progress 'debugPreviousStep')}
+  }
+}
+
 function Assert-FleetDebugAttemptIdle($progress) {
   if (-not $progress) { return }
   $carry = Get-FleetCarryDirectory $progress
@@ -1734,8 +1745,8 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
   $debug = $context['debugBaseSha256']
   $progress = Read-FleetProgress $file $context -RetargetReinstall
   if ($debug -and $progress -and $progress.step -cne 'complete') {
-    $previous = Get-Key $progress 'debugPreviousArchiveSha256'
-    $runningSubject = @{ operationId = $progress.operationId; archiveSha256 = $(if ($previous) { $previous } else { $progress.archiveSha256 }) }
+    $launch = Get-FleetDebugLaunchProgress $progress
+    $runningSubject = @{ operationId = $progress.operationId; archiveSha256 = $(if ($launch) { $launch.archiveSha256 } else { $progress.archiveSha256 }) }
     Assert-FleetDebugAttemptIdle $runningSubject
   }
   if ($null -eq $progress) {
