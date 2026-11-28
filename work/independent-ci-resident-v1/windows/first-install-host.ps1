@@ -263,15 +263,27 @@ function Get-NodeKeyPlan($observed) {
   foreach ($k in @($i, $e)) { if ((Get-Key $k 'valid') -ne $true) { return (& $refuse 'HOST_NODE_KEY_INVALID') } }
   [ordered]@{ action = 'present'; code = $null }
 }
-# An existing directory's descriptor against the wanted one: owner and DACL equal ACE for ACE (order-insensitive), protected.
-function Test-SddlIs([string]$actual, [string]$want) {
+# Compare the protected DACL ACE for ACE (order-insensitive) and require the expected owner unless a list is supplied.
+function Test-SddlIs([string]$actual, [string]$want, [string[]]$allowedOwners) {
   try { $a = New-Object Security.AccessControl.RawSecurityDescriptor($actual); $w = New-Object Security.AccessControl.RawSecurityDescriptor($want) } catch { return $false }
-  if ($a.Owner.Value -cne $w.Owner.Value) { return $false }
+  if ($null -eq $allowedOwners) { $allowedOwners = @($w.Owner.Value) }
+  if ($null -eq $a.Owner -or $allowedOwners -cnotcontains $a.Owner.Value) { return $false }
   if ((($a.ControlFlags -band [Security.AccessControl.ControlFlags]::DiscretionaryAclProtected) -eq 0)) { return $false }
   $key = { param($ace) ([string]$ace.AceQualifier) + '|' + $ace.SecurityIdentifier.Value + '|' + $ace.AccessMask + '|' + ([int]$ace.AceFlags -band 0x0F) }
   $ak = @(foreach ($x in $a.DiscretionaryAcl) { & $key $x }) | Sort-Object
   $wk = @(foreach ($x in $w.DiscretionaryAcl) { & $key $x }) | Sort-Object
   (@($ak) -join ';') -ceq (@($wk) -join ';')
+}
+# Take the owner list from the runtime verifier in the same verified tree. Do not execute its verification entry point.
+function Test-SecretTargetSddl([string]$actual, [string]$controllerSid) {
+  $tokens = $null; $errors = $null
+  $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'verify-resident.ps1'), [ref]$tokens, [ref]$errors)
+  $admin = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+    $n.Parent -is [Management.Automation.Language.NamedBlockAst] -and $n.Left.Extent.Text -ceq '$SecretAdmins' }, $false))
+  if ($errors.Count -or $admin.Count -ne 1) { throw 'VERIFY_SECRET_HELPERS_NOT_FOUND' }
+  . ([scriptblock]::Create($admin[0].Extent.Text))
+  if (-not $SecretAdmins.Count) { throw 'VERIFY_SECRET_HELPERS_NOT_FOUND' }
+  Test-SddlIs $actual (Get-SecretFileSddl $controllerSid) $SecretAdmins
 }
 # A service's SID as Windows derives it (S-1-5-80- and the SHA-1 of the upper-case name in UTF-16LE as five 32-bit words; what
 # `sc.exe showsid` prints): known whether or not the service exists, so an uninstall's leftover ACE on the CI root is found.
@@ -835,7 +847,7 @@ function Get-SecretState([string]$name, $facts, [string]$controllerSid) {
   if (-not [IO.File]::Exists($file)) { return 'missing' }
   $item = Get-Item -LiteralPath $file -Force
   if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return 'differs' }
-  if ($SecretTargets.Contains($name) -and -not (Test-SddlIs (Get-Acl -LiteralPath $file).Sddl (Get-SecretFileSddl $controllerSid))) { return 'differs' }
+  if ($SecretTargets.Contains($name) -and -not (Test-SecretTargetSddl (Get-Acl -LiteralPath $file).Sddl $controllerSid)) { return 'differs' }
   $b = [IO.File]::ReadAllBytes($file)
   try { $fp = Get-SecretFingerprintOf $name $b } finally { [Array]::Clear($b, 0, $b.Length) }
   if ($fp -ceq $want) { 'match' } else { 'differs' }
@@ -1148,7 +1160,7 @@ function Read-PreservedConnection([string]$controllerSid) {
     foreach ($spec in $specs) {
       $file = Get-FleetConnectionCarrier $spec[3]
       if ($null -eq $file -or -not $spec[2] -or
-          ($SecretTargets.Contains($spec[0]) -and -not (Test-SddlIs (Get-Acl -LiteralPath $file.FullName -ErrorAction Stop).Sddl (Get-SecretFileSddl $controllerSid))) -or
+          ($SecretTargets.Contains($spec[0]) -and -not (Test-SecretTargetSddl (Get-Acl -LiteralPath $file.FullName -ErrorAction Stop).Sddl $controllerSid)) -or
           (Get-SecretFingerprint $null $spec[1] $file.FullName) -cne $spec[2]) { throw ('FLEET_PRESERVED_CARRIER_REFUSED:' + $spec[0]) }
       if (-not $SecretTargets.Contains($spec[0])) { $carriers[$spec[0]] = $file.FullName }
     }

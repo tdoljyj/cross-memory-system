@@ -205,8 +205,16 @@ function Get-ExtractState([string]$dir, [string]$sourceSha256) {
 # L4: a stage's terminating exception, kept with its message and type.
 function Get-StageFailure([string]$stage, $exception) {
   $message = [string]$exception.Message
-  $code = if ($message -cmatch '^([A-Z][A-Z0-9_]+)(?::|$)') { $Matches[1] } else { 'BOOTSTRAP_STAGE_FAILED' }
+  $code = if ($exception.Data.Contains('StageFailureCode')) { $exception.Data['StageFailureCode'] }
+    elseif ($message -cmatch '^([A-Z][A-Z0-9_]+)(?::|$)') { $Matches[1] }
+    else { 'BOOTSTRAP_STAGE_FAILED' }
   [ordered]@{ status = 'BOOTSTRAP_STAGE_FAILED'; stage = $stage; code = $code; message = $message; type = $exception.GetType().FullName }
+}
+function Stop-StageWithCause([string]$code, [string]$cause) {
+  if ($cause) { $code += ':' + $cause }
+  $exception = [InvalidOperationException]::new($code)
+  $exception.Data['StageFailureCode'] = $code
+  throw $exception
 }
 # M4: the elevated stage runs as the operator who started the bootstrap, or not at all (a UAC prompt answered with another account).
 function Test-StageOperator([string]$actualSid, [string]$expectedSid) {
@@ -560,7 +568,10 @@ function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSecond
   }
   $proc.WaitForExit()
   $err = [string]$e.Result
-  [ordered]@{ exit = $proc.ExitCode; timedOut = $false; pid = $proc.Id; stdout = $out.ToString(); stderr = $(if ($err.Length -gt 4000) { $err.Substring($err.Length - 4000) } else { $err }); last = (Get-LastJsonLine $out.ToString()) }
+  # The first code can precede the retained stderr tail.
+  $stderrCode = [regex]::Match($err, '(?<!\w)FLEET_[A-Z][A-Z0-9_]*(?::\w+)?(?!\w)').Value
+  [ordered]@{ exit = $proc.ExitCode; timedOut = $false; pid = $proc.Id; stdout = $out.ToString(); stderrCode = $stderrCode
+    stderr = $(if ($err.Length -gt 4000) { $err.Substring($err.Length - 4000) } else { $err }); last = (Get-LastJsonLine $out.ToString()) }
 }
 # One line appended to a stage's output file and flushed to disk (the outer run reads the file while the stage runs: shared for reading).
 function Add-ResultLine([string]$path, [string]$line) {
@@ -574,6 +585,14 @@ function Add-ResultLine([string]$path, [string]$line) {
 function Get-StageVerdict($run, [string]$child) {
   if ($run.last -is [Collections.IDictionary] -and [string](Get-Key $run.last 'status')) { return $run.last }
   [ordered]@{ status = 'STAGE_CHILD_PRINTED_NO_VERDICT'; child = $child; exit = $run.exit; timedOut = $run.timedOut }
+}
+# Preserve the stderr tail of a refused child, without making the diagnostic line a stage verdict.
+function Add-StageChildFailure($run, [string]$child, [string]$out) {
+  $code = Get-Key $run 'stderrCode'
+  if (-not $code) { $code = Get-Key $run.last 'code' }
+  if (-not $code) { $code = 'STAGE_CHILD_FAILED' }
+  Add-ResultLine $out (ConvertTo-JsonLine ([ordered]@{ child = $child; exit = $run.exit; stderr = (Get-Key $run 'stderr'); code = $code }) -Progress)
+  $code
 }
 # The outer run's reading of a stage's output file: every line, and the verdict (the last object with a status) or $null.
 function Read-StageResult([string]$path) {
@@ -881,14 +900,21 @@ function Invoke-FirstInstallLauncher([string]$stageDir, [string]$archive, [strin
   $run = Invoke-StageChild $inputFiles.node @($entry, 'prepare', '--artifact', $archive, '--artifact-sha', $ArchiveSha256,
     '--acceptance', $inputFiles.acceptance, '--work', $work, '--from', $inputFiles.assets) 0 $out $inputFiles.environment
   $prepared = Get-StageVerdict $run 'install.mjs'
-  if ($run.exit -ne 0 -or (Get-Key $prepared 'status') -cne 'FLEET_NODE_FIRST_INSTALL_PREPARED') { return $prepared }
+  if ($run.exit -ne 0 -or (Get-Key $prepared 'status') -cne 'FLEET_NODE_FIRST_INSTALL_PREPARED') {
+    $prepared['code'] = Add-StageChildFailure $run 'install.mjs' $out
+    return $prepared
+  }
   $launcher = Get-Key $prepared 'launcher'
   $file = Join-Path $work 'launcher.ps1'
   if ((Get-Key $launcher 'path') -cne $file -or (Get-Key $launcher 'sha256') -cne (Sha256File $file)) { throw 'LAUNCHER_CHANGED' }
   if ($BeforeLaunch) { & $BeforeLaunch }
   $run = Invoke-StageChild $PowerShellExe @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $file, '-RunApprovedInstall') 0 $out $inputFiles.environment
   $verdict = Get-StageVerdict $run 'launcher'
-  if ($run.exit -ne 0 -and (Get-Key $verdict 'status') -ceq 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED') { throw 'LAUNCHER_EXIT_CONFLICT' }
+  if ($run.exit -ne 0 -or (Get-Key $verdict 'status') -cne 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED') {
+    $code = Add-StageChildFailure $run 'launcher' $out
+    if ((Get-Key $verdict 'status') -ceq 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED') { Stop-StageWithCause 'LAUNCHER_EXIT_CONFLICT' $code }
+    $verdict['code'] = $code
+  }
   $verdict
 }
 
@@ -997,7 +1023,9 @@ function Invoke-Stage {
       $check = Invoke-StageChild $protected.node @($entry, 'first-install-check', '--artifact', $copy, '--artifact-sha', $ArchiveSha256,
         '--acceptance', $protected.acceptance, '--from', $protected.assets) 0 $out $protected.environment
       $codes = Test-FirstInstallCheck $check.last $ArchiveSha256 $KitSha256 (Sha256File $protected.node)
-      if ($check.exit -ne 0 -or $codes.Count) { throw 'PROTECTED_INSTALL_INPUTS_REFUSED' }
+      if ($check.exit -ne 0 -or $codes.Count) {
+        Stop-StageWithCause 'PROTECTED_INSTALL_INPUTS_REFUSED' (Add-StageChildFailure $check 'install.mjs first-install-check' $out)
+      }
       if ($sealed) {
         $ToolchainNodeSha256 = Get-Key $check.last 'toolchainNodeSha256'
         $RegistrarSha256 = Get-Key $check.last 'registrarSha256'
@@ -1059,7 +1087,7 @@ function Invoke-Stage {
             '--acceptance', $protected.acceptance, '--work', $upgradeWork) 0 $out $protected.environment
           $route = Get-BootstrapUpgradeRoute $run
           if ($route -ceq 'Complete') { $verdict = $run.last; return }
-          if ($route -ceq 'Refused') { throw ('FLEET_UPGRADE_REFUSED:' + (Get-Key $run.last 'code')) }
+          if ($route -ceq 'Refused') { Stop-StageWithCause 'FLEET_UPGRADE_REFUSED' (Add-StageChildFailure $run 'upgrade.mjs' $out) }
         }
         $mode = 'Reinstall'
       }
@@ -1178,7 +1206,7 @@ function Invoke-Stage {
           $run = Invoke-StageChild $PowerShellExe $args 0 $out $protected.environment
           $answer = Get-StageVerdict $run 'first-install-host.ps1'
           if ($run.exit -ne 0 -or (Get-Key $answer 'status') -cne 'PRESERVED_CONNECTION_CARRIERS_VERIFIED') {
-            throw ('FLEET_PRESERVED_CONNECTION_CHECK_FAILED:' + (Get-Key $answer 'code'))
+            Stop-StageWithCause 'FLEET_PRESERVED_CONNECTION_CHECK_FAILED' (Add-StageChildFailure $run 'first-install-host.ps1' $out)
           }
           $connection.rpcSite = @{ scope=$ctx.nodeConnection.scope; supabaseUrl=$ctx.nodeConnection.supabaseUrl; publishableKey=$ctx.nodeConnection.publishableKey }
           Write-FleetJournalJson (Join-Path $carry 'metadata.json') $connection
@@ -1195,7 +1223,7 @@ function Invoke-Stage {
           $run = Invoke-StageChild $PowerShellExe $args 0 $out $protected.environment
           $answer = Get-StageVerdict $run 'first-install-host.ps1'
           if ($run.exit -ne 0 -or (Get-Key $answer 'status') -cne 'FIRST_INSTALL_HOST_READY') {
-            throw ('FLEET_HOST_PREPARATION_FAILED:' + (Get-Key $answer 'code'))
+            Stop-StageWithCause 'FLEET_HOST_PREPARATION_FAILED' (Add-StageChildFailure $run 'first-install-host.ps1' $out)
           }
           $localResult = Join-Path $FleetResources.journalRoot ('launcher-' + $ctx.operationId + '.jsonl')
           Assert-FleetLocalPath $localResult
@@ -1204,7 +1232,7 @@ function Invoke-Stage {
           $proof = Get-FleetNewInstall $ctx $localResult
           if (-not $proof) {
             $result = Get-LauncherVerdict $true $terminal
-            throw ('FLEET_LOCAL_INSTALL_NOT_VERIFIED:' + $result['code'])
+            Stop-StageWithCause 'FLEET_LOCAL_INSTALL_NOT_VERIFIED' $result['code']
           }
           $proof
         }
@@ -1258,9 +1286,14 @@ function Invoke-Stage {
       if (-not $swept.cleared) { throw ('CREDENTIALS_LEFT_BY_AN_EARLIER_RUN_NOT_REMOVED:' + $CredentialDirectory) }
       if ($Reset) { $p1Args += '-Reset' }
       $run = Invoke-StageChild $PowerShellExe $p1Args 0 $out $protected.environment
-      Add-ResultLine $out (ConvertTo-JsonLine ([ordered]@{ child = 'first-install-host.ps1'; exit = $run.exit; stderr = $run.stderr }) -Progress)
       $verdict = Get-StageVerdict $run 'first-install-host.ps1'
       $status = [string](Get-Key $verdict 'status')
+      $expectedStatus = if ($Reset) { 'FIRST_INSTALL_HOST_RESET' } else { 'FIRST_INSTALL_HOST_READY' }
+      if ($run.exit -ne 0 -or $status -cne $expectedStatus) {
+        $verdict['code'] = Add-StageChildFailure $run 'first-install-host.ps1' $out
+      } else {
+        Add-ResultLine $out (ConvertTo-JsonLine ([ordered]@{ child = 'first-install-host.ps1'; exit = $run.exit; stderr = $run.stderr }) -Progress)
+      }
       if ($Reset -and $run.exit -eq 0 -and $status -ceq 'FIRST_INSTALL_HOST_RESET' -and $null -ne $progress) {
         [IO.File]::Delete($freshOutput)
         [IO.File]::Delete($progressFile)
@@ -1295,7 +1328,9 @@ function Invoke-Stage {
     $verdict = Complete-InstallStageVerdict $verdict $stageDir
     if ($deliveryResult -and -not $completionDue -and (Get-Command Write-FleetJournalJson -ErrorAction SilentlyContinue)) {
       try {
-        Write-FleetDeliveryResult $deliveryResult $resultDelivery 'FAILED' (Get-Key $verdict 'code') ''
+        # The Broker consumes a single code. The stage verdict retains the full cause chain.
+        $deliveryCode = ([string](Get-Key $verdict 'code') -split ':', 2)[0]
+        Write-FleetDeliveryResult $deliveryResult $resultDelivery 'FAILED' $deliveryCode ''
       } catch {
         $verdict = @{ status = 'BOOTSTRAP_STAGE_FAILED'; code = 'FLEET_REINSTALL_RESULT_WRITE_FAILED' }
       }
@@ -1475,7 +1510,7 @@ function Invoke-Bootstrap {
   if ($h.declined) { Stop-Bootstrap 'host' 'UAC_DECLINED' 'nothing elevated ran; run the same command again to continue' }
   $st = [string](Get-Key $h.last 'status')
   if ($delivery -and $st -cne 'FLEET_LIFECYCLE_COMPLETE') {
-    $code = [string](Get-Key $h.last 'code')
+    $code = ([string](Get-Key $h.last 'code') -split ':', 2)[0]
     if ($code -cnotmatch '^[A-Z][A-Z0-9_]{1,79}$') { $code = 'FLEET_REINSTALL_STAGE_UNCONFIRMED' }
     Stop-Bootstrap 'host' $code $h.last
   }
