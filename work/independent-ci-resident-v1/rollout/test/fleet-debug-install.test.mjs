@@ -110,3 +110,15 @@ test('重装准备按伴随账户记录检查外部 VHDX 目录', { skip: proces
   const run = spawnSync(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fixture, '-Work', dir, '-HostTarget'], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stdout + run.stderr);
 });
+
+for (const [name, mode] of [
+  ['调试失败明细可经既有会话回传，包含异常位置和过滤后的日志尾部', '-FailureDetails'],
+  ['清理前和续跑时均拒绝损坏的伴随发行版暂存记录', '-CarryShape'],
+]) {
+  test(name, { skip: process.platform !== 'win32' }, async t => {
+    const dir = await tempDir(t, 'debug-diag-');
+    const fixture = fileURLToPath(new URL('../fleet/test/test-debug-install.ps1', import.meta.url));
+    const run = spawnSync(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fixture, '-Work', dir, mode], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+  });
+}

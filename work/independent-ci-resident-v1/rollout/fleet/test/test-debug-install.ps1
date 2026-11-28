@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Work, [string]$Incoming, [switch]$HostTarget)
+param([Parameter(Mandatory)][string]$Work, [string]$Incoming, [switch]$HostTarget, [switch]$FailureDetails, [switch]$CarryShape)
 $ErrorActionPreference = 'Stop'
 $fixtureRoot = $Work
 . (Join-Path $PSScriptRoot '..\bootstrap.ps1')
@@ -6,6 +6,113 @@ $fixtureRoot = $Work
 $Work = $fixtureRoot
 
 function Assert-Test($ok, [string]$code) { if (-not $ok) { throw $code } }
+
+if ($FailureDetails) {
+  $FleetDebugRoot = $Work
+  $results = Join-Path $Work 'results'
+  [void][IO.Directory]::CreateDirectory($results)
+  # Only the trust check is substituted. The writer uses the real result folder and inherited ACL.
+  function Assert-FleetDeliveryTrust([string]$path) {
+    Assert-Test ($path -in @($Work, $results)) 'DIAGNOSTICS_TRUSTED_UNEXPECTED_PATH'
+    Assert-Test (-not ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint)) 'DIAGNOSTICS_LINK'
+  }
+  $Stage = 'debug-round'
+  $secret = 'unique-test-lease-value'
+  $body = {
+    Out-Step 'assets' 'ok' $null @('SHA256SUMS')
+    $script:FleetDebugStep = 'host'
+    $script:FleetDebugHostOutput = Join-Path $Work 'stage.jsonl'
+    $failure = try {
+      throw [IO.IOException]::new('could not open registered disk', [UnauthorizedAccessException]::new("lease_key=$secret"))
+    } catch {
+      $verdict = Get-StageFailure 'install' $_.Exception
+      $verdict.error = Get-FleetDebugErrorDetails $_
+      $verdict
+    }
+    [IO.File]::WriteAllLines($script:FleetDebugHostOutput, @(
+      '{"name":"credential-files","result":"ok","environment":{"demo":"env-secret"}}',
+      '{"status":"FIRST_INSTALL_HOST_REFUSED","code":"TEST_HOST","detail":{"path":"D:\\fixture\\ext4.vhdx","stdout":"raw-secret","token":"field-secret"}}',
+      'Bearer raw-unstructured-secret',
+      (ConvertTo-JsonLine $failure)
+    ))
+    $failure.step = 'host'
+    ConvertTo-JsonLine $failure
+  }
+  $last = Get-LastJsonLine ((Invoke-FleetDebugRound $body) -join "`n")
+  # The 21:25 parent uses the child's final step, code and evidenceDirectory.
+  Assert-Test ($last.step -ceq 'host' -and $last.code -ceq 'BOOTSTRAP_STAGE_FAILED' -and
+    [IO.Path]::GetDirectoryName($last.evidenceDirectory) -ieq $results) 'RUNNING_SESSION_DID_NOT_GET_EVIDENCE'
+  $detailFile = Join-Path $last.evidenceDirectory 'verdict.json'
+  $raw = [IO.File]::ReadAllText($detailFile)
+  $detail = Get-LastJsonLine $raw
+  Assert-Test ($detail.verdict.message -ceq 'could not open registered disk' -and $detail.verdict.type -ceq 'System.IO.IOException' -and
+    $detail.verdict.error.exceptionChain[1].type -ceq 'System.UnauthorizedAccessException' -and
+    $detail.verdict.error.scriptStackTrace -like '*test-debug-install.ps1*' -and
+    $detail.verdict.error.invocationInfo.scriptName -like '*test-debug-install.ps1' -and
+    $detail.verdict.error.invocationInfo.scriptLineNumber -gt 0) 'NATIVE_FAILURE_CONTEXT_LOST'
+  Assert-Test ($detail.logs.bootstrap[0].name -ceq 'assets' -and $detail.logs.host[1].detail.path -ceq 'D:\fixture\ext4.vhdx') 'STAGE_TAIL_LOST'
+  Assert-Test ($raw -notmatch "$secret|env-secret|raw-secret|field-secret|raw-unstructured-secret" -and
+    (Get-Acl -LiteralPath $detailFile).Access.Where({ $_.IsInherited }).Count -gt 0) 'DIAGNOSTIC_SECRET_OR_ACL'
+
+  $refused = Get-LastJsonLine ((Invoke-FleetDebugRound { Stop-Bootstrap 'first-install-check' 'FIXTURE_REFUSED' @{codes=@('CHECK_ONE','CHECK_TWO')} }) -join "`n")
+  $detail = Get-LastJsonLine ([IO.File]::ReadAllText((Join-Path $refused.evidenceDirectory 'verdict.json')))
+  Assert-Test ($refused.step -ceq 'first-install-check' -and $refused.code -ceq 'FIXTURE_REFUSED' -and
+    $detail.verdict.detail.codes.Count -eq 2) 'EXPLICIT_REFUSAL_DETAIL_LOST'
+  $native = Get-LastJsonLine ((Invoke-FleetDebugRound { throw [IO.FileNotFoundException]::new('missing prerequisites') }) -join "`n")
+  $detail = Get-LastJsonLine ([IO.File]::ReadAllText((Join-Path $native.evidenceDirectory 'verdict.json')))
+  Assert-Test ($native.step -ceq 'arguments' -and $detail.verdict.type -ceq 'System.IO.FileNotFoundException') 'EARLY_EXCEPTION_DETAIL_LOST'
+  $success = Get-LastJsonLine ((Invoke-FleetDebugRound { ConvertTo-JsonLine @{status='FLEET_DEBUG_INSTALLED'; commit=('a'*40)} }) -join "`n")
+  Assert-Test ($success.status -ceq 'FLEET_DEBUG_INSTALLED' -and $success.commit -ceq ('a'*40) -and
+    -not (Get-Key $success 'evidenceDirectory')) 'SUCCESS_CHANGED_BY_DIAGNOSTICS'
+
+  & {
+    $resident = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
+    $tree = [IO.Path]::GetFullPath((Join-Path $resident '..\..'))
+    . (Join-Path $resident 'windows\first-install-host.ps1') -Tree $tree -DebugDiagnostics
+    function Invoke-HostPreparation { throw [IO.IOException]::new('P1 fixture failure', [ArgumentException]::new('bad target')) }
+    $lines = [Collections.Generic.List[string]]::new()
+    try { Invoke-Host | ForEach-Object { $lines.Add([string]$_) } } catch { }
+    $child = Get-LastJsonLine ($lines -join "`n")
+    Assert-Test ($child.message -ceq 'P1 fixture failure' -and $child.error.exceptionChain[1].message -ceq 'bad target' -and
+      $child.error.invocationInfo.scriptLineNumber -gt 0) 'P1_NATIVE_FAILURE_CONTEXT_LOST'
+  }
+  $template = Join-Path $PSScriptRoot '..\..\..\reinstall\launcher\template.ps1'
+  $tokens = $null; $errors = $null
+  $ast = [Management.Automation.Language.Parser]::ParseFile($template, [ref]$tokens, [ref]$errors)
+  Assert-Test ($errors.Count -eq 0) 'LAUNCHER_PARSE'
+  $function = $ast.Find({ param($item) $item -is [Management.Automation.Language.FunctionDefinitionAst] -and $item.Name -ceq 'Get-FleetDebugLauncherTerminal' }, $true)
+  . ([scriptblock]::Create($function.Extent.Text))
+  $child = try { throw [IO.IOException]::new('launcher fixture failure', [ArgumentException]::new("Bearer $secret")) }
+    catch {
+      $json = Get-FleetDebugLauncherTerminal (Join-Path $PSScriptRoot '..\bootstrap.ps1') '{"status":"STOPPED","code":"LAUNCHER_EXCEPTION"}' $_
+      Get-LastJsonLine $json
+    }
+  Assert-Test ($child.status -ceq 'STOPPED' -and $child.error.exceptionChain[0].message -ceq 'launcher fixture failure' -and
+    $child.error.exceptionChain[1].message -ceq '[redacted]' -and $child.error.invocationInfo.scriptLineNumber -gt 0) 'LAUNCHER_NATIVE_FAILURE_CONTEXT_LOST'
+  return
+}
+
+if ($CarryShape) {
+  $FleetResources.ciRoot = Join-Path $Work 'ci'
+  $carry = Join-Path $Work 'carry'
+  [void][IO.Directory]::CreateDirectory($carry)
+  $binding = '71000000-0000-4000-8000-000000000001'
+  $sid = 'S-1-5-21-1-2-3-1002'
+  $record = @{contract='clued.independent-ci.companion-wsl/1'; stage='qualified'; companionSid=$sid
+    distro=$FleetResources.distribution; target=(Join-Path $Work 'disk\ext4.vhdx')}
+  $saved = @{nodeRecord=@{ciPrincipalBindingId=$binding; ciTokenPinSha256=('a'*64)}; companionWsl=@{stage='qualified'}}
+  $file = Join-Path $carry 'metadata.json'
+  [IO.File]::WriteAllText($file, (ConvertTo-JsonLine $saved))
+  function Get-FleetCarrierFingerprint { 'a' * 64 }
+  foreach ($observed in @($record, $null)) {
+    $code = try {
+      $null = Get-FleetPreservedConnection @{bindingId=$binding; companionWsl=$observed} $carry 'fixture' 'fixture'
+      'ACCEPTED_BAD_SAVED_RECORD'
+    } catch { $_.Exception.Message }
+    Assert-Test ($code -ceq 'NODE_COMPANION_WSL_RECORD_REFUSED') ('CARRY_RECORD_VALIDATION: ' + $code)
+  }
+  return
+}
 
 if ($HostTarget) {
   $R = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
@@ -112,12 +219,17 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   function Get-LocalUser {}
   function Assert-FleetLocalPath([string]$path) { throw "access denied: $path" }
   function Get-FleetProductPaths { throw 'INCOMPLETE_INVENTORY_REACHED_CLEANUP' }
+  $debugContext = @{debugBaseSha256=('a' * 64)}
   try {
-    $null = Invoke-FleetCleanupPreflight @{}
+    $null = Invoke-FleetCleanupPreflight $debugContext
     throw 'INCOMPLETE_INVENTORY_ACCEPTED'
   } catch {
     $failure = Get-InstallStageVerdict (Get-StageFailure 'install' $_.Exception)
     Assert-Test ($failure.code -ceq 'FLEET_LOCAL_INVENTORY_INCOMPLETE:SERVICES_DIRECTORY') ("INVENTORY_FAILURE_CODE: " + $failure.code)
+    $diagnostics = $debugContext.debugInventoryFailures
+    Assert-Test ($diagnostics[0].name -ceq 'SERVICES' -and
+      $diagnostics[0].error.exceptionChain[0].message -ceq 'service provider unavailable' -and
+      @($diagnostics | Where-Object { $_.name -ceq 'DIRECTORY' }).Count -gt 0) 'INVENTORY_DIAGNOSTICS_LOST'
   }
 }
 

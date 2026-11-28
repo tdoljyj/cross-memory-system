@@ -101,7 +101,7 @@
 param([string]$Tree, [string]$PrereqDirectory, [string]$PrereqManifest, [string]$PrereqManifestSha256, [string]$KitSha256, [string]$ToolchainNodeSha256,
   [string]$RegistrarSha256, [string]$ExpectedOperatorSid, [string]$CredentialDirectory, [string]$Kit, [switch]$Reset, [string]$StepProgress,
   [string]$PreservedConnectionFile, [string]$PreservedCarrierDirectory, [string]$PreservedNodeExe, [switch]$CheckPreservedConnection,
-  [switch]$ResumePreservedConnection,
+  [switch]$ResumePreservedConnection, [switch]$DebugDiagnostics,
   [string]$BootstrapNodeExe, [string]$BootstrapRunnerDirectory)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -515,10 +515,24 @@ function Stop-Host([string]$code, $detail) {
 # name (HOST_OUTPUT_NOT_PLAIN_DATA), never as a bare exception and never written in a form someone has to guess at.
 function Invoke-Host {
   try { Invoke-HostPreparation } catch {
+    $failure = $_
     $x = $_.Exception
     if ($x.Data['OutputNotPlainData'] -eq $true -and [string]$x.Message -cmatch '^OUTPUT_NOT_PLAIN_DATA:(.*):([^:]*)$') { Stop-Host 'HOST_OUTPUT_NOT_PLAIN_DATA' ([ordered]@{ at = $Matches[1]; type = $Matches[2] }) }
     # any other exception passes through as it is (stderr, no verdict), after the line of the step it ended
     Get-FailedStepLine $null
+    if ($DebugDiagnostics) {
+      try {
+        # The parent passes its protected, verified package tree. Import into
+        # a child scope so the bootstrap's variables do not replace P1's state.
+        & {
+          . (Join-Path $Tree 'work\independent-ci-resident-v1\rollout\fleet\bootstrap.ps1')
+          $terminal = Get-StageFailure 'host' $failure.Exception
+          $terminal.message = Protect-FleetDebugText $terminal.message
+          $terminal.error = Get-FleetDebugErrorDetails $failure
+          ConvertTo-JsonLine $terminal -Progress
+        }
+      } catch { }
+    }
     throw
   }
 }function Clear-Secrets {

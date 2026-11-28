@@ -36,7 +36,7 @@ elevated Windows PowerShell 5.1 started with no profile loaded. Without -RunAppr
 Every stop writes the raw values to W\launch (terminal.json detail and the *-report.json files).
 #>
 [CmdletBinding()]
-param([switch]$RunApprovedInstall,[switch]$CompanionMaintenance,[switch]$DebugRetry)
+param([switch]$RunApprovedInstall,[switch]$CompanionMaintenance,[switch]$DebugRetry,[string]$DebugDiagnosticsScript)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 # The launcher's own monotonic clock (Windows PowerShell 5.1 has no TickCount64): every step line's ms is read from it, and a
@@ -50,6 +50,10 @@ $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
 #endregion pins
 if ($DraftOnly) { '{"status":"DRAFT_NOT_APPROVED"}'; return }   # P2
 if ($DebugRetry -and (-not $FleetDebugFirstInstall -or $CompanionMaintenance)) { throw 'FLEET_DEBUG_LAUNCH_REFUSED' }
+if ($DebugDiagnosticsScript -and (-not $DebugRetry -or
+    $DebugDiagnosticsScript -notmatch '\AC:\\Windows\\Temp\\cb-[a-f0-9]{32}\\tree\\work\\independent-ci-resident-v1\\rollout\\fleet\\bootstrap\.ps1\z')) {
+  throw 'FLEET_DEBUG_LAUNCH_REFUSED'
+}
 
 #region generic
 $PS = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -117,6 +121,13 @@ $ChildEnv = [ordered]@{
 function Sha256Bytes([byte[]]$b) { $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash($b))).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose() } }
 function Write-New([string]$path, [byte[]]$bytes) { $f = [IO.File]::Open($path, 'CreateNew', 'Write', 'None'); try { $f.Write($bytes, 0, $bytes.Length); $f.Flush($true) } finally { $f.Dispose() } }
 function Write-Json([string]$name, $obj) { Write-New (Join-Path $Out $name) ($U8.GetBytes(($obj | ConvertTo-Json -Depth 8))) }
+function Get-FleetDebugLauncherTerminal([string]$diagnosticsScript, [string]$terminalText, $failure) {
+  # The debug bootstrap supplies the script from its verified protected tree.
+  . $diagnosticsScript
+  $terminal = Get-LastJsonLine $terminalText
+  $terminal['error'] = Get-FleetDebugErrorDetails $failure
+  ConvertTo-JsonLine (ConvertTo-FleetDebugDiagnostic $terminal) -Progress
+}
 function Get-Key($d, [string]$k) {
   if ($null -eq $d -or $d -isnot [Collections.IDictionary]) { return $null }
   $has = if ($d.PSObject.Methods['ContainsKey']) { $d.ContainsKey($k) } else { $d.Contains($k) }   # generic Dictionary / OrderedDictionary
@@ -2608,10 +2619,15 @@ try {
   if ($CompanionWslVhdxDirectory) { Write-Json 'companion-wsl-carry-report.json' (Step-CarryCompanionWslRecord ([string](Get-Key $uninstall 'keptAt'))) }
   $companionHeadless = if ($verify.status -ceq 'RESIDENT_VERIFIED' -and ($companion.started -or $maintenanceDeferred -or (Get-Key $companion 'firstInstallSwitch') -eq $true)) { Step-CompanionHeadless } else { [ordered]@{ ran = $false; status = 'NOT_RUN_VERIFY_OR_COMPANION_NOT_PASSED' } }
 } catch {
+  $failure = $_
   Remove-FleetCarry
   Restore-W1Pause
   if (-not [IO.File]::Exists((Join-Path $Out 'terminal.json'))) { Write-Json 'terminal.json' ([ordered]@{ contract = 'clued.independent-ci.source-v2-windows-launch-terminal/1'; status = 'STOPPED'; code = 'LAUNCHER_EXCEPTION'; detail = $_.Exception.Message; completed = @($Done); sourceSha = $SourceSha; packageHead = $PackageHead; carriedTokens = $CarriedTokens; w1Pause = $W1Restore.result; at = [DateTimeOffset]::UtcNow.ToString('o') }) }
-  Get-Content -LiteralPath (Join-Path $Out 'terminal.json') -Raw -Encoding UTF8   # Write-Json's UTF-8 without BOM (5.1 reads ANSI otherwise)
+  $terminalText = Get-Content -LiteralPath (Join-Path $Out 'terminal.json') -Raw -Encoding UTF8   # Write-Json's UTF-8 without BOM (5.1 reads ANSI otherwise)
+  if ($DebugDiagnosticsScript) {
+    try { $terminalText = Get-FleetDebugLauncherTerminal $DebugDiagnosticsScript $terminalText $failure } catch { }
+  }
+  $terminalText
   throw
 } finally {
   Restore-CompanionTaskTriggers

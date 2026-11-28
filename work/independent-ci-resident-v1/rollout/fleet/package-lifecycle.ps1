@@ -354,6 +354,11 @@ function Get-FleetPreservedConnection($Context, [string]$carry, [string]$nodeExe
   } else { $heartbeat = $null }
   $observedWsl = Get-Key $Context 'companionWsl'
   $savedWsl = Get-Key $saved 'companionWsl'
+  foreach ($wsl in @($observedWsl, $savedWsl)) {
+    if ($null -ne $wsl) {
+      $null = Get-FleetCompanionWslDirectory $wsl (Get-Key $wsl 'companionSid') $FleetResources.distribution
+    }
+  }
   if ($observedWsl -and $savedWsl -and
       ($observedWsl.target -ine $savedWsl.target -or $observedWsl.companionSid -cne $savedWsl.companionSid)) {
     throw 'FLEET_PRESERVED_WSL_TARGET_CHANGED'
@@ -674,7 +679,7 @@ function Repair-FleetDebugWindowsPartial($context, [string]$prepare) {
   if (Get-FleetPathItem $root) { Remove-FleetProductPaths @($root) }
 }
 
-function Resume-FleetDebugPause($proof, [string]$rearmSha) {
+function Resume-FleetDebugPause($proof, [string]$rearmSha, [string]$out) {
   $root = Join-Path $FleetResources.ciRoot 'resident'
   $paused = Join-Path $root 'state\PAUSED.json'
   if (-not (Get-FleetConnectionCarrier $paused)) { return }
@@ -698,8 +703,11 @@ function Resume-FleetDebugPause($proof, [string]$rearmSha) {
   Assert-FleetLocalPath $door
   if ($rearmSha -cnotmatch '^[a-f0-9]{64}$' -or (Sha256File $door) -cne $rearmSha) { throw 'FLEET_DEBUG_RESUME_DOOR_CHANGED' }
   $run = Invoke-StageChild $PowerShellExe @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$door,
-    '-Request','Resume','-ExpectedPausedSha256',$want) 60
-  if ($run.exit -ne 0 -or (Get-Key $run.last 'status') -cne 'RESUME_REQUESTED_SERVICE_WILL_VERIFY') { throw 'FLEET_DEBUG_RESUME_REFUSED' }
+    '-Request','Resume','-ExpectedPausedSha256',$want) 60 $out
+  if ($run.exit -ne 0 -or (Get-Key $run.last 'status') -cne 'RESUME_REQUESTED_SERVICE_WILL_VERIFY') {
+    $null = Add-StageChildFailure $run 'rearm-resident.ps1' $out
+    throw 'FLEET_DEBUG_RESUME_REFUSED'
+  }
   $wait = [Diagnostics.Stopwatch]::StartNew()
   while (Get-FleetPathItem $paused) {
     # Match the fleet launcher's existing W1 Resume acknowledgement window.
@@ -708,14 +716,14 @@ function Resume-FleetDebugPause($proof, [string]$rearmSha) {
   }
 }
 
-function Complete-FleetDebugInstall([string]$file, $context, [scriptblock]$Observe, [string]$rearmSha) {
+function Complete-FleetDebugInstall([string]$file, $context, [scriptblock]$Observe, [string]$rearmSha, [string]$out) {
   $progress = Read-FleetProgress $file $context
   $proof = & $Observe $context
   if (-not $progress -or $progress.step -cne 'complete' -or $progress.operationId -cne $context.operationId -or
       (Get-Key $proof 'receiptSha256') -cnotmatch '^[a-f0-9]{64}$') { throw 'FLEET_DEBUG_INSTALL_NOT_CONFIRMED' }
   $context.drainProgress = $progress
   $status = Read-FleetDebugDrain $context
-  Resume-FleetDebugPause $proof $rearmSha
+  Resume-FleetDebugPause $proof $rearmSha $out
   Remove-FleetCompletedCarry $context
   @{status='FLEET_DEBUG_INSTALLED'; commit=$context.commit; archiveSha256=$context.archiveSha256; sourceSha256=$context.sourceSha256
     operationId=$progress.operationId; receiptSha256=$proof.receiptSha256; drainReceiptId=$status.receipt_id}
@@ -863,7 +871,9 @@ function Read-FleetCompanionWslRecord([string]$sid) {
     }
   }
   if (-not $file) { return }
-  $record = try { Read-FleetConnectionJson $file } catch { throw 'NODE_COMPANION_WSL_RECORD_REFUSED' }
+  $record = try { Read-FleetConnectionJson $file } catch {
+    throw [InvalidOperationException]::new('NODE_COMPANION_WSL_RECORD_REFUSED', $_.Exception)
+  }
   $null = Get-FleetCompanionWslDirectory $record $sid $FleetResources.distribution
   Assert-FleetLocalPath $record.target
   # Only location and registration identity need to survive deletion.
@@ -1076,9 +1086,13 @@ function Remove-FleetWslProducts($rows, [string]$operationId) {
 }
 
 # A denied or unreadable observation may never classify a host as clean.
-function Get-FleetInventory {
+function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
   $residue = [Collections.Generic.List[string]]::new()
   $unknown = [Collections.Generic.List[string]]::new()
+  function Add-Unknown([string]$name, $failure, [string]$code) {
+    $unknown.Add($name)
+    if ($null -ne $Diagnostics) { $Diagnostics.Add(@{name=$name; code=$code; error=(Get-FleetDebugErrorDetails $failure)}) }
+  }
   $companionWslFailure = $null
   $companionWsl = $null
   $wsl = @()
@@ -1086,26 +1100,26 @@ function Get-FleetInventory {
     foreach ($service in @(Get-FleetServices)) {
       $residue.Add('service:' + $service.Name)
     }
-  } catch { $unknown.Add('SERVICES') }
+  } catch { Add-Unknown 'SERVICES' $_ }
   $paths = @($FleetResources.ciRoot) + @($FleetResources.controlEntries + @($FleetResources.controlKey) | ForEach-Object { Join-Path $FleetResources.controlRoot $_ })
   foreach ($root in $paths) {
     try {
       Assert-FleetLocalPath $root
       if ($null -ne (Get-FleetPathItem $root)) { $residue.Add('directory:' + $root) }
-    } catch { $unknown.Add('DIRECTORY') }
+    } catch { Add-Unknown 'DIRECTORY' $_ }
   }
   try {
     $operator = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $wsl += @(Get-FleetWslInventory $operator (Get-FleetProfileDirectory $operator))
-  } catch { $unknown.Add('OPERATOR_WSL') }
+  } catch { Add-Unknown 'OPERATOR_WSL' $_ }
   try {
     $tasks = @(Get-FleetTasks)
     foreach ($task in $tasks) { $residue.Add('task:' + $task.TaskName) }
-  } catch { $unknown.Add('TASKS') }
+  } catch { Add-Unknown 'TASKS' $_ }
   try {
     $rules = @(Get-FleetFirewallRules)
     foreach ($rule in $rules) { $residue.Add('firewall:' + $rule.Name) }
-  } catch { $unknown.Add('FIREWALL') }
+  } catch { Add-Unknown 'FIREWALL' $_ }
   try {
     foreach ($account in @(Get-LocalUser -ErrorAction Stop | Where-Object { $_.Name -iin @($FleetResources.account,$FleetResources.controller) })) {
       $residue.Add('account:' + $account.Name)
@@ -1117,12 +1131,12 @@ function Get-FleetInventory {
           $directory = if ($companionWsl) { [IO.Path]::GetDirectoryName($companionWsl.target) }
           $wsl += @(Get-FleetWslInventory $sid $profile $directory)
         } catch {
-          $unknown.Add('COMPANION_WSL')
           $companionWslFailure = Get-FleetWslInventoryFailureCode $_.Exception
+          Add-Unknown 'COMPANION_WSL' $_ $companionWslFailure
         }
       }
     }
-  } catch { $unknown.Add('ACCOUNTS') }
+  } catch { Add-Unknown 'ACCOUNTS' $_ }
   foreach ($registration in $wsl) {
     if ($registration.kind -ceq 'dedicated') { $residue.Add('wsl:' + $registration.ownerSid + ':' + $registration.name) }
   }
@@ -1290,7 +1304,11 @@ function Save-FleetConnectionCarriers($context) {
 }
 
 function Invoke-FleetCleanupPreflight($context) {
-  $facts = Get-FleetInventory
+  $facts = if (Get-Key $context 'debugBaseSha256') {
+    $diagnostics = [Collections.Generic.List[object]]::new()
+    $context.debugInventoryFailures = $diagnostics
+    Get-FleetInventory -Diagnostics $diagnostics
+  } else { Get-FleetInventory }
   if (-not $facts.complete) {
     # The running debug session accepts only one compact cause segment.
     $cause = (@($facts.unknown | Select-Object -Unique) -join '_')

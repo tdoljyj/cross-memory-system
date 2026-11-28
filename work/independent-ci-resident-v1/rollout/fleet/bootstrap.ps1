@@ -218,6 +218,115 @@ function Stop-StageWithCause([string]$code, [string]$cause) {
   $exception.Data['StageFailureCode'] = $code
   throw $exception
 }
+
+function Protect-FleetDebugText([string]$text) {
+  # Free-form error messages sometimes contain arguments, headers or opaque credentials.
+  # Keep the type and location even when the message cannot be published.
+  if ($text -match '(?im)-----BEGIN |\b(?:bearer|basic)\s+\S|(?:clued_bnd_|clued_hbt_|gh[pousr]_|github_pat_|sb_secret_|sbp_|AKIA|eyJ)[A-Za-z0-9_-]{8,}|\b[a-f0-9]{64}\b|https?://[^\s/]+@|https?://[^\s''"]+\?|\b(?:authorization|apikey|authHash|[A-Za-z0-9_-]*(?:token|password|secret|lease[ _-]?key|private[ _-]?key|app[ _-]?key))["'']?\s*[:=]|^\s*[A-Z_][A-Z0-9_]*=') {
+    return '[redacted]'
+  }
+  if ($text.Length -gt 4096) { return $text.Substring(0,4096) + ' [truncated]' }
+  $text
+}
+
+function Get-FleetDebugErrorDetails($record) {
+  $chain = @(for ($cause = $record.Exception; $cause; $cause = $cause.InnerException) {
+    @{type=$cause.GetType().FullName; message=(Protect-FleetDebugText $cause.Message); hresult=$cause.HResult}
+  })
+  $position = $record.InvocationInfo
+  [ordered]@{ exceptionChain=$chain; scriptStackTrace=(Protect-FleetDebugText $record.ScriptStackTrace)
+    invocationInfo=$(if ($position) {
+      @{scriptName=(Protect-FleetDebugText $position.ScriptName)
+        scriptLineNumber=$position.ScriptLineNumber; offsetInLine=$position.OffsetInLine}
+    }) }
+}
+
+function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0) {
+  if ($depth -ge 7) { return '[truncated]' }
+  if ($value -is [Collections.IDictionary]) {
+    # Stage output can contain child stdout, credential records and env maps.
+    # Project diagnostic fields only, even inside nested verdicts.
+    $kept = [ordered]@{}
+    foreach ($key in @('contract','status','stage','step','name','started','at','ms','result','code','codes','rejectCode','message','type','hresult',
+        'error','exceptionChain','scriptStackTrace','invocationInfo','scriptName','scriptLineNumber','offsetInLine',
+        'child','exit','timedOut','pid','last','detail','found','path','distro','target','why','next','completed',
+        'role','verify','companion','companionHeadless','linux','pause','notOk','launcherTail','sourcePosition',
+        'inventoryFailures','evidenceError')) {
+      $field = Get-Key $value $key
+      if ($null -ne $field) { $kept[$key] = ConvertTo-FleetDebugDiagnostic $field ($depth + 1) }
+    }
+    return $kept
+  }
+  if ($value -is [string]) { return (Protect-FleetDebugText $value) }
+  if ($value -is [Collections.IList]) {
+    return ,@(foreach ($entry in ($value | Select-Object -First 30)) {
+      ConvertTo-FleetDebugDiagnostic $entry ($depth + 1)
+    })
+  }
+  if ($value -is [ValueType]) { $value }
+}
+
+function Get-FleetDebugLogTail([string[]]$lines) {
+  foreach ($line in ($lines | Select-Object -Last 30)) {
+    if ($line.Length -gt 65536 -or -not $line.TrimStart().StartsWith('{')) { continue }
+    $entry = ConvertTo-FleetDebugDiagnostic (Get-LastJsonLine $line)
+    if ($entry -and $entry.Count) { $entry }
+  }
+}
+
+function Write-FleetDebugFailure($verdict, $bootstrapTail, [string]$hostLog) {
+  $results = Join-Path $FleetDebugRoot 'results'
+  foreach ($path in @($FleetDebugRoot, $results)) { Assert-FleetDeliveryTrust $path }
+  # The running session already grants its publisher read-only inheritance
+  # here, including when the publisher and the elevated operator differ.
+  $directory = Join-Path $results ('failure-' + [Guid]::NewGuid().ToString('N') + '.detail')
+  [void][IO.Directory]::CreateDirectory($directory)
+  $hostLogError = $null
+  $hostTail = if ($hostLog -and [IO.File]::Exists($hostLog)) {
+    try { Get-FleetDebugLogTail @(Get-Content -LiteralPath $hostLog -Encoding UTF8 -Tail 30) }
+    catch { $hostLogError = $_.Exception.GetType().FullName }
+  }
+  $evidence = [ordered]@{ contract='clued.independent-ci.fleet-debug-failure/1'
+    verdict=(ConvertTo-FleetDebugDiagnostic $verdict)
+    logs=@{bootstrap=@(Get-FleetDebugLogTail $bootstrapTail); host=@($hostTail); hostLogError=$hostLogError} }
+  $file = Join-Path $directory 'verdict.json'
+  $json = ConvertTo-JsonLine $evidence -Progress
+  if ((Get-Key (Get-LastJsonLine $json) 'contract') -cne $evidence.contract) { throw 'FLEET_DEBUG_EVIDENCE_NOT_SERIALIZED' }
+  [IO.File]::WriteAllText(($file + '.pending'), $json)
+  [IO.File]::Move(($file + '.pending'), $file)
+  $directory
+}
+
+function Invoke-FleetDebugRound([scriptblock]$Run = { Invoke-Bootstrap -DebugRound }) {
+  $script:FleetDebugStep = 'arguments'
+  $script:FleetDebugHostOutput = $null
+  $lines = [Collections.Generic.Queue[string]]::new()
+  $errorRecord = $null
+  try {
+    & $Run | ForEach-Object {
+      if ($lines.Count -eq 30) { $null = $lines.Dequeue() }
+      $lines.Enqueue([string]$_)
+    }
+  } catch { $errorRecord = $_ }
+  $last = Get-LastJsonLine ($lines.ToArray() -join "`n")
+  if ($null -eq $errorRecord -and (Get-Key $last 'status') -ceq 'FLEET_DEBUG_INSTALLED') {
+    ConvertTo-JsonLine $last -Progress
+    return
+  }
+  if (-not (Get-Key $last 'status') -or ($errorRecord -and (Get-Key $last 'status') -cne 'BOOTSTRAP_REFUSED')) {
+    $last = if ($errorRecord) { Get-StageFailure $script:FleetDebugStep $errorRecord.Exception }
+      else { @{status='BOOTSTRAP_STAGE_FAILED'; code='FLEET_DEBUG_STAGE_UNCONFIRMED'} }
+  }
+  if ($errorRecord) { $last['error'] = Get-FleetDebugErrorDetails $errorRecord }
+  if (-not (Get-Key $last 'step')) { $last['step'] = $script:FleetDebugStep }
+  $code = Get-Key $last 'code'
+  if ($code -cnotmatch '^[A-Z][A-Z0-9_]{1,90}(?::[A-Z][A-Z0-9_]{1,90})?$') { $code = 'FLEET_DEBUG_STAGE_UNCONFIRMED' }
+  $result = [ordered]@{status=$last['status']; code=$code; step=$last['step']; evidenceDirectory=$null}
+  try { $result.evidenceDirectory = Write-FleetDebugFailure $last $lines.ToArray() $script:FleetDebugHostOutput }
+  catch { $result.evidenceError = $_.Exception.GetType().FullName }
+  ConvertTo-JsonLine $result -Progress
+}
+
 # M4: the elevated stage runs as the operator who started the bootstrap, or not at all (a UAC prompt answered with another account).
 function Test-StageOperator([string]$actualSid, [string]$expectedSid) {
   if ($expectedSid -cnotmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { return 'EXPECTED_OPERATOR_SID_REQUIRED' }
@@ -614,6 +723,7 @@ function Stop-Bootstrap([string]$step, [string]$code, $detail) {
   elseif ($script:ReinstallPreflight) { try { Write-FleetReinstallClaim $ReinstallOperation 'PREFLIGHT' $code } catch {} }
   Out-Step $step 'failed' $code $null
   Out-Result 'BOOTSTRAP_REFUSED' $step ([ordered]@{ code = $code; detail = $detail })
+  if ($Stage -ceq 'debug-round') { throw 'FLEET_DEBUG_BOOTSTRAP_REFUSED' }
   exit 1
 }
 # One elevated stage of this same file (-File, arguments one by one). Returns its exit, its last JSON object and the output file;
@@ -711,12 +821,12 @@ function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSecond
   }
   $proc.WaitForExit()
   $err = [string]$e.Result
-  # Keep stable codes and a P1 source position only. External tools can echo
+  # Keep stable codes and a known script source position only. External tools can echo
   # private inputs in stderr, including in the lines around an exception.
   $stderrCode = [regex]::Match($err, '(?<!\w)FLEET_[A-Z][A-Z0-9_]{1,89}(?::(?:ciToken|appKey|upgradeToken|heartbeatToken))?(?!\w)').Value
-  $position = [regex]::Match($err, '(?i)first-install-host\.ps1:(\d{1,6})(?=\s|$)')
+  $position = [regex]::Match($err, '(?i)(?:first-install-host|bootstrap|launcher|package-lifecycle|rearm-resident)\.ps1:\d{1,6}(?=\s|$)')
   [ordered]@{ exit = $proc.ExitCode; timedOut = $false; pid = $proc.Id; stdout = $out.ToString(); stderrCode = $stderrCode
-    stderr = $(if ($position.Success) { 'first-install-host.ps1:' + $position.Groups[1].Value }); last = (Get-LastJsonLine $out.ToString()) }
+    stderr = $(if ($position.Success) { $position.Value }); last = (Get-LastJsonLine $out.ToString()) }
 }
 # One line appended to a stage's output file and flushed to disk (the outer run reads the file while the stage runs: shared for reading).
 function Add-ResultLine([string]$path, [string]$line) {
@@ -736,7 +846,15 @@ function Add-StageChildFailure($run, [string]$child, [string]$out) {
   $code = Get-Key $run 'stderrCode'
   if (-not $code) { $code = Get-Key $run.last 'code' }
   if ($code -cnotmatch '^[A-Z][A-Z0-9_]{1,89}(?::(?:ciToken|appKey|upgradeToken|heartbeatToken))?$') { $code = 'STAGE_CHILD_FAILED' }
-  Add-ResultLine $out (ConvertTo-JsonLine ([ordered]@{ child = $child; exit = $run.exit; stderr = (Get-Key $run 'stderr'); code = $code }) -Progress)
+  $position = Get-Key $run 'stderr'
+  $note = [ordered]@{ child = $child; exit = $run.exit; stderr = $position; code = $code }
+  if ($DebugBase) {
+    $note.sourcePosition = $position
+    # Save the structured terminal as one line. The launcher's JSON may span
+    # more lines than the log tail, and may be followed by a diagnostic note.
+    $note.last = ConvertTo-FleetDebugDiagnostic $run.last
+  }
+  Add-ResultLine $out (ConvertTo-JsonLine $note -Progress)
   $code
 }
 # The outer run's reading of a stage's output file: every line, and the verdict (the last object with a status) or $null.
@@ -1092,7 +1210,12 @@ function Invoke-FirstInstallLauncher([string]$stageDir, [string]$archive, [strin
   if ($PrepareDirectory -and -not [IO.File]::Exists($marker)) { Write-FleetJournalJson $marker $prepared }
   if ($BeforeLaunch) { & $BeforeLaunch }
   $args = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $file, '-RunApprovedInstall')
-  if ($PrepareDirectory) { $args += '-DebugRetry' }
+  if ($PrepareDirectory) {
+    # The entry and diagnostics script come from the same verified archive
+    # extracted into the install stage's private directory.
+    $diagnosticsScript = Join-Path (Split-Path -Parent $entry) 'bootstrap.ps1'
+    $args += @('-DebugRetry', '-DebugDiagnosticsScript', $diagnosticsScript)
+  }
   $run = Invoke-StageChild $PowerShellExe $args 0 $out $inputFiles.environment
   $verdict = Get-StageVerdict $run 'launcher'
   if ($run.exit -ne 0 -or (Get-Key $verdict 'status') -cne 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED') {
@@ -1284,6 +1407,7 @@ function Add-FleetConnectionPreflight($context, [string]$stageDir, $protected, [
 
 function Invoke-Stage {
   $stageDir = $null; $status = $null; $verdict = $null
+  $context = $null
   $lock = $null; $locked = $false; $clearCredentials = $false
   $delivery = $null; $resultDelivery = $null; $deliveryResult = $null; $completionDue = $false
   $out = if ($Result -and (Test-SafePath $Result)) { $Result } else { $null }   # every line below is appended to it when it is made
@@ -1361,6 +1485,7 @@ function Invoke-Stage {
       $p1Args = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $p1, '-Tree', (Join-Path $stageDir 'tree'), '-PrereqDirectory', $PrereqDirectory,
         '-PrereqManifest', $protected.manifest, '-PrereqManifestSha256', $PrereqManifestSha256, '-KitSha256', $KitSha256, '-ToolchainNodeSha256', $ToolchainNodeSha256,
         '-RegistrarSha256', $RegistrarSha256, '-ExpectedOperatorSid', $ExpectedOperatorSid, '-Kit', $protected.kit, '-BootstrapNodeExe', $protected.node)
+      if ($DebugBase) { $p1Args += '-DebugDiagnostics' }
       $journalRoot = $FleetResources.journalRoot
       $progressFile = Join-Path $journalRoot 'operation.json'
       $progress = $null
@@ -1555,7 +1680,7 @@ function Invoke-Stage {
         $status = $verdict.status
         if ($DebugBase -and $status -ceq 'FLEET_LIFECYCLE_COMPLETE') {
           $rearmSha = Sha256File (Join-Path $residentTree 'windows\rearm-resident.ps1')
-          $verdict = Complete-FleetDebugInstall $progressFile $context $context.observeInstall $rearmSha
+          $verdict = Complete-FleetDebugInstall $progressFile $context $context.observeInstall $rearmSha $out
           if (-not (Clear-CredentialDirectory $CredentialDirectory).cleared) { throw 'CREDENTIAL_STAGING_CLEANUP_FAILED' }
         } elseif ($context.mode -ceq 'Reinstall' -and $status -ceq 'FLEET_LIFECYCLE_COMPLETE') {
           $completionDue = $true
@@ -1621,6 +1746,12 @@ function Invoke-Stage {
     }
   } catch {
     $f = Get-StageFailure $Stage $_.Exception
+    if ($DebugBase) {
+      $f.message = Protect-FleetDebugText $f.message
+      $f.error = Get-FleetDebugErrorDetails $_
+      $inventoryFailures = Get-Key $context 'debugInventoryFailures'
+      if ($inventoryFailures) { $f.inventoryFailures = $inventoryFailures.ToArray() }
+    }
     Add-ResultLine $out (ConvertTo-JsonLine $f -Progress); $status = $f.status; $verdict = $f
   } finally {
     if ($clearCredentials) {
@@ -1628,7 +1759,18 @@ function Invoke-Stage {
       Add-ResultLine $out (ConvertTo-JsonLine ([ordered]@{ credentialsCleared = $c.cleared; directory = $CredentialDirectory }) -Progress)
       if (-not $c.cleared) { $verdict = [ordered]@{ status = 'BOOTSTRAP_STAGE_FAILED'; code = 'CREDENTIAL_STAGING_CLEANUP_FAILED' } }
     }
-    $verdict = Complete-InstallStageVerdict $verdict $stageDir
+    if ($DebugBase) {
+      $operationId = Get-Key $context 'operationId'
+      if ($verdict -and (Get-Key $verdict 'status') -cne 'FLEET_DEBUG_INSTALLED' -and $operationId -cmatch '^[a-f0-9]{32}$') {
+        try {
+          $log = Join-Path $FleetResources.journalRoot ('launcher-' + $operationId + '.jsonl')
+          Assert-FleetLocalPath $log
+          if ([IO.File]::Exists($log)) {
+            $verdict['launcherTail'] = @(Get-FleetDebugLogTail @(Get-Content -LiteralPath $log -Encoding UTF8 -Tail 30))
+          }
+        } catch { $verdict['evidenceError'] = $_.Exception.GetType().FullName }
+      }
+    } else { $verdict = Complete-InstallStageVerdict $verdict $stageDir }
     if ($deliveryResult -and -not $completionDue -and (Get-Command Write-FleetJournalJson -ErrorAction SilentlyContinue)) {
       try {
         # The Broker consumes a single code. The stage verdict retains the full cause chain.
@@ -1680,6 +1822,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     Write-FleetReinstallClaim $ReinstallOperation 'PREFLIGHT' ''
   }
   # 1. the asset set and every hash
+  if ($DebugRound) { $script:FleetDebugStep = 'assets' }
   $present = @(Get-ChildItem -LiteralPath $script:From -File -Force | ForEach-Object { $_.Name })
   $version = try { Get-ReleaseVersion $present } catch { Stop-Bootstrap 'assets' ([string]$_.Exception.Message) $null }
   $t = 'fleet-node-' + $version
@@ -1709,6 +1852,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   }
   Out-Step 'assets' 'ok' $null @($all.Keys)
   # 2. the prerequisites
+  if ($DebugRound) { $script:FleetDebugStep = 'prereq' }
   $m = $js.DeserializeObject([IO.File]::ReadAllText($prereqFile))
   # Download the controller tools before selecting the installation lane.
   $needed = Get-NeededPrereqs $false
@@ -1736,6 +1880,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   $childEnv = @{ PATH = ((Split-Path -Parent $nodeExe[0]) + ';C:\Windows\System32;C:\Windows'); PSModulePath = $env:PSModulePath }
   if ($DebugRound) { $childEnv.NODE_OPTIONS = ''; $childEnv.NODE_PATH = '' }
   # 3. the archive's tree (a new work directory every run: never a half one)
+  if ($DebugRound) { $script:FleetDebugStep = 'unpack' }
   $tar = Join-Path $script:From "$t.tar"
   $x = Join-Path $script:Work 'x'; [void][IO.Directory]::CreateDirectory($x)
   & $TarExe -x -f $tar -C $x 'tree' 'universal-manifest.json'
@@ -1768,6 +1913,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     $mode = 'Reinstall'
   }
   # The protected stage can use these same pinned assets for either install lane.
+  if ($DebugRound) { $script:FleetDebugStep = 'prereq' }
   $codes = Test-AssetSet $present $sums $firstSums $version $true $prereqNamesInDir
   if ($codes.Count) { Stop-Bootstrap 'assets' 'ASSET_SET_REFUSED' $codes }
   $pc = Test-PrereqManifest $m (Get-NeededPrereqs $true) $true
@@ -1776,6 +1922,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   $debDir = Join-Path $pre 'debs'; [void][IO.Directory]::CreateDirectory($debDir)
   foreach ($d in @($m['debs'])) { $null = Get-InstallPrereq $d $debDir }
   $checkArgs = @($install, 'first-install-check', '--artifact', $tar, '--artifact-sha', $archiveSha, '--acceptance', $acceptance, '--from', $script:From)
+  if ($DebugRound) { $script:FleetDebugStep = 'first-install-check' }
   if ($DebugRound) { $checkArgs += '--debug' }
   $c = Invoke-NonElevated $nodeExe[0] $checkArgs $childEnv
   $chk = $c.last
@@ -1786,6 +1933,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     Stop-Bootstrap 'first-install-check' $(if ($fc -ccontains 'CONTROLLER_NODE_NOT_THE_FLEETS') { 'CONTROLLER_NODE_NOT_THE_FLEETS' } else { 'FIRST_INSTALL_INPUTS_NOT_ACCEPTED' }) ([ordered]@{ codes = $fc; exit = $c.exit; last = $chk; stderr = $c.stderr })
   }
   Out-Step 'first-install-check' 'ok' $null $null
+  if ($DebugRound) { $script:FleetDebugStep = 'host' }
   # M3: the elevated stage reads local copies only (the archive and the manifest copied into the work directory, held to their hashes;
   # the prerequisites are there already): an elevated token does not see a drive letter the Owner mapped
   $hostIn = Join-Path $script:Work 'host-inputs'
@@ -1812,11 +1960,14 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   $hostArgs = $hostInputs + @('-Action', $Action, '-LifecycleMode', $mode)
   if ($DebugRound) {
     $out = Join-Path $script:Work 'stage.jsonl'
+    $script:FleetDebugHostOutput = $out
     $args = Get-ElevatedArguments $script:Self (@('-Stage','install','-Result',$out,'-DebugBase',(Join-Path $script:From 'debug-base.json')) + $hostArgs)
     if ($ZeroNodeConsent) { $args += '-ZeroNodeConsent' }
     $stage = Invoke-StageChild $PowerShellExe $args 0 $null $childEnv
     $last = (Read-StageResult $out).last
-    if ($stage.exit -ne 0 -or -not $last) { Stop-Bootstrap 'host' 'FLEET_DEBUG_STAGE_UNCONFIRMED' $null }
+    if (-not $last -or ($stage.exit -ne 0 -and (Get-Key $last 'status') -cne 'BOOTSTRAP_STAGE_FAILED')) {
+      Stop-Bootstrap 'host' 'FLEET_DEBUG_STAGE_UNCONFIRMED' @{exit=$stage.exit; sourcePosition=$stage.stderr; last=$last}
+    }
     $last['step'] = 'host'
     ConvertTo-JsonLine $last -Progress
     return
@@ -1880,7 +2031,7 @@ $script:ReinstallPreflight = $null; $script:ReinstallPreflightLock = $null; $scr
 if ($MyInvocation.InvocationName -ne '.') {
   if ($DebugFrom) { Invoke-FleetDebugSession }
   elseif ($Stage -ceq 'debug-round') {
-    try { Invoke-Bootstrap -DebugRound }
+    try { Invoke-FleetDebugRound }
     finally { if ($script:Work) { [IO.Directory]::Delete($script:Work, $true) } }
   }
   elseif ($Stage) { Invoke-Stage }
