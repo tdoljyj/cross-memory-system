@@ -32,7 +32,15 @@ if ($CompanionResume) {
   $receipt = Join-Path $root 'install\install-receipt.json'
   $pause = Join-Path $root 'state\PAUSED.json'
   $request = 'f' * 64
-  Save-FixtureJson $receipt @{packageManifestSha256=$package; residentManifestSha256=('2'*64)}
+  $roundTree = Join-Path $Work 'round-tree'
+  [void][IO.Directory]::CreateDirectory((Join-Path $roundTree 'src'))
+  [void][IO.Directory]::CreateDirectory((Join-Path $root 'config'))
+  $candidateSource = Join-Path $roundTree 'src\train-recovery.mjs'
+  $priorSource = "import { appJwt } from '../../../scripts/runner/clued-runner-job-started.mjs';"
+  [IO.File]::WriteAllText($candidateSource, $priorSource)
+  $residentManifest = Join-Path $root 'config\resident-installed-manifest.json'
+  Save-FixtureJson $residentManifest @{files=@(@{path='src/train-recovery.mjs'; sha256=(Sha256File $candidateSource)})}
+  Save-FixtureJson $receipt @{packageManifestSha256=$package; residentManifestSha256=(Sha256File $residentManifest)}
   Save-FixtureJson $pause @{source=@{requestSha256=$request}}
   $current = @{generation=1; packageManifestSha256=$package;
     ciSourceManifestSha256=$source; installReceiptSha256=(Sha256File $receipt)}
@@ -89,7 +97,14 @@ if ($CompanionResume) {
   catch { Assert-Test ($_.Exception.Message -ceq 'EXPECTED_IDLE_CHECK_BOUNDARY') $_.Exception.Message }
   $progress = Read-FleetProgress $journal $ctx -RetargetReinstall
   Assert-Test ($progress.debugPreviousStep -ceq 'install' -and $progress.operationId -ceq $operation) 'ROUND_12_PROGRESS_NOT_RETARGETED'
-  $resume = Get-FleetDebugCompanionResume $ctx $progress $log
+  [IO.File]::WriteAllText($candidateSource, "import { createSign } from 'node:crypto';")
+  $resume = Get-FleetDebugCompanionResume $ctx $progress $log $roundTree
+  Assert-Test ($null -eq $resume -and $progress.step -ceq 'intent') 'CHANGED_RESIDENT_SOURCE_REUSED_INSTALLED_GENERATION'
+  [IO.File]::WriteAllText($candidateSource, $priorSource)
+  $progress.step = 'cleanup'
+  Assert-Test ($null -eq (Get-FleetDebugCompanionResume $ctx $progress $log $roundTree)) 'CLEANUP_RETRY_REUSED_PREVIOUS_INSTALL'
+  $progress.step = 'intent'
+  $resume = Get-FleetDebugCompanionResume $ctx $progress $log $roundTree
   Assert-Test ($resume.archiveSha256 -ceq $archive -and $resume.acceptanceSha256 -ceq $acceptance -and $resume.commit -ceq $head -and
     $resume.sourceSha256 -ceq $source -and $resume.prepare -ceq $prepare -and $resume.target -ceq $plan.firstInstall.wslVhdxDirectory -and
     $resume.terminal.install.receiptSha256 -ceq (Sha256File $receipt)) 'COMPANION_RESUME_INSTALL_SUBJECT_LOST'
@@ -102,7 +117,7 @@ if ($CompanionResume) {
   }
   Assert-Test ($script:companionCalls -eq 1 -and $returned.companionHeadless.status -ceq 'COMPANION_HEADLESS_QUALIFIED' -and
     (Read-StageResult $log).last.packageHead -ceq $head) 'COMPANION_ONLY_RESUME_NOT_RECORDED'
-  $resume = Get-FleetDebugCompanionResume $ctx $progress $log
+  $resume = Get-FleetDebugCompanionResume $ctx $progress $log $roundTree
   $null = Invoke-FleetDebugCompanionResume $resume $log { throw 'QUALIFIED_SWITCH_REPEATED' }
   $proof = Get-FleetNewInstall $oldContext $log
   Assert-Test ((Get-Key $proof 'receiptSha256') -ceq (Sha256File $receipt) -and
@@ -141,12 +156,12 @@ if ($CompanionResume) {
 
   $terminal.role = 'not-held'
   Save-FixtureJson $log $terminal
-  Assert-Test ($null -ne (Get-FleetDebugCompanionResume $ctx $progress $log)) 'NOT_HELD_ROLE_LOST_RESUME'
+  Assert-Test ($null -ne (Get-FleetDebugCompanionResume $ctx $progress $log $roundTree)) 'NOT_HELD_ROLE_LOST_RESUME'
   $terminal.role = 'held'
   Save-FixtureJson $log $terminal
   [void][IO.Directory]::CreateDirectory((Join-Path $FleetDebugRoot 'results'))
   function Assert-ResumeFailure([string]$code, [string]$field, $actual, $expected) {
-    $result = Get-LastJsonLine (Invoke-FleetDebugRound { $null = Get-FleetDebugCompanionResume $ctx $progress $log })
+    $result = Get-LastJsonLine (Invoke-FleetDebugRound { $null = Get-FleetDebugCompanionResume $ctx $progress $log $roundTree })
     Assert-Test ($result.code -ceq $code -and $result.evidenceDirectory) ('WRONG_RESUME_CODE:' + $result.code)
     $published = Read-FleetConnectionJson (Join-Path $result.evidenceDirectory 'verdict.json')
     $detail = $published.verdict.detail

@@ -1392,7 +1392,31 @@ function Assert-FleetDebugResumeCheck([bool]$matched, [string]$check, [string]$f
   throw $exception
 }
 
-function Get-FleetDebugCompanionResume($context, $progress, [string]$log) {
+function Test-FleetDebugResidentCodeMatch([string]$root, [string]$residentTree) {
+  $receipt = Read-FleetInstallReceipt (Join-Path $root 'install\install-receipt.json')
+  $generation = Get-Key $receipt 'residentManifestSha256'
+  $file = Join-Path $root 'config\resident-installed-manifest.json'
+  Assert-FleetLocalPath $file
+  if ($generation -cnotmatch '^[0-9a-f]{64}$' -or (Sha256File $file) -cne $generation) { throw 'FLEET_DEBUG_RESUME_DOOR_CHANGED' }
+  $files = Get-Key (Read-FleetInstallReceipt $file) 'files'
+  $source = @($files | Where-Object { (Get-Key $_ 'path') -clike 'src/*' })
+  $incoming = @(Get-ChildItem -LiteralPath (Join-Path $residentTree 'src') -Recurse -File -Force -ErrorAction Stop)
+  if ($source.Count -ne $incoming.Count) { return $false }
+  $fleet = @($files | Where-Object { (Get-Key $_ 'path') -clike 'rollout/fleet/*' })
+  foreach ($entry in ($source + $fleet)) {
+    $rel = Get-Key $entry 'path'
+    if ($rel -cnotmatch '^(?:src|rollout/fleet)(?:/[A-Za-z0-9_.@-]+)+$' -or $rel -cmatch '/\.\.?(?:/|$)') {
+      throw 'FLEET_DEBUG_RESUME_DOOR_CHANGED'
+    }
+    $inputFile = Join-Path $residentTree $rel.Replace('/', '\')
+    if (-not [IO.File]::Exists($inputFile) -or (Sha256File $inputFile) -cne (Get-Key $entry 'sha256')) { return $false }
+  }
+  $true
+}
+
+function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [string]$residentTree) {
+  # A retargeted round may use the previous install only before it enters cleanup.
+  if (-not (Get-Key $progress 'debugLaunchStarted') -and (Get-Key $progress 'step') -cne 'intent') { return }
   $launch = Get-FleetDebugLaunchProgress $progress
   $archive = Get-Key $launch 'archiveSha256'
   $acceptance = Get-Key $launch 'acceptanceSha256'
@@ -1460,6 +1484,9 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log) {
     Assert-FleetDebugResumeCheck ('complete' -ceq $step) 'MISSING_PAUSE_STEP' 'progress.step' $step 'complete' -Pause
     Assert-FleetDebugResumeCheck ('COMPANION_HEADLESS_QUALIFIED' -ceq $switchStatus) 'MISSING_PAUSE_SWITCH' 'terminal.companionHeadless.status' $switchStatus 'COMPANION_HEADLESS_QUALIFIED' -Pause
   }
+  # A retry can supply a new switch helper, but it cannot qualify new runtime
+  # code by launching the old generation. Use the normal reinstall gate then.
+  if ($archive -cne $context.archiveSha256 -and -not (Test-FleetDebugResidentCodeMatch $root $residentTree)) { return }
   @{ archiveSha256=$archive; acceptanceSha256=$acceptance; sourceSha256=$planSourceSha256; commit=$head
     terminal=$terminal; prepare=$prepare; root=$root; target=$target }
 }
@@ -1908,7 +1935,7 @@ function Invoke-Stage {
         $context.bindingGeneration = $context.nodeConnection.generation
         if ($DebugBase -and $progress) {
           $debugLauncherLog = Join-Path $journalRoot ('launcher-' + $progress.operationId + '.jsonl')
-          $candidate = Get-FleetDebugCompanionResume $context $progress $debugLauncherLog
+          $candidate = Get-FleetDebugCompanionResume $context $progress $debugLauncherLog $residentTree
           if ($candidate) {
             $debugLauncherTerminal = $candidate.terminal
             try { $context.debugLauncherOutput = Get-FleetDebugPriorLauncherOutput $candidate.prepare $candidate.terminal }
