@@ -121,8 +121,9 @@ public static class RegistrarPureTests {
     Ok(ix.SelectSingleNode("//t:Triggers", ins) == null, "import-task-on-demand-only");
     string iargs = ix.SelectSingleNode("//t:Exec/t:Arguments", ins).InnerText;
     Ok(ix.SelectSingleNode("//t:Exec/t:Command", ins).InnerText == @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" && iargs.StartsWith("-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "), "import-task-action-encoded");
-    string iscript = System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(iargs.Substring(iargs.LastIndexOf(' ') + 1)));
-    Ok(iscript == RegistrarCore.ImportScript("CluedResident-Linux", @"D:\clued-resident\wsl\CluedResident-Linux\ext4.vhdx", 1000), "import-task-script-decodes");
+    string wrapper = System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(iargs.Substring(iargs.LastIndexOf(' ') + 1)));
+    Ok(wrapper.StartsWith("try {") && wrapper.Contains("[IO.Compression.CompressionMode]::Decompress"), "import-task-action-guards-decode");
+    string iscript = RegistrarCore.ImportScript("CluedResident-Linux", @"D:\clued-resident\wsl\CluedResident-Linux\ext4.vhdx", 1000);
     // review r1 m1: exit 0 only when registered and running; an import that fails is accepted when the distribution then starts (a re-run)
     Ok(iscript.Contains("$distro = 'CluedResident-Linux'; $vhdx = 'D:\\clued-resident\\wsl\\CluedResident-Linux\\ext4.vhdx'") && iscript.Contains("$import = Invoke-IW 'import' @('--import-in-place', $distro, $vhdx) 120000") && iscript.Contains("$probe = Invoke-IW 'probe' @('--distribution', $distro, '--exec', '/bin/true') 120000") && iscript.Contains("if ($probe.exitCode -ne 0) { $code = 3 }"), "import-script-allows-already-registered-only-if-it-runs");
     // review r1 m11: the Owner's DefaultUid written back

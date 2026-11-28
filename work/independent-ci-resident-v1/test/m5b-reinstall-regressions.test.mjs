@@ -84,7 +84,17 @@ async function fixture() {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-m5b-import-'));
     const csc = path.join(framework, 'csc.exe');
     const dumpSource = path.join(dir, 'Dump.cs'), dump = path.join(dir, 'dump.exe');
-    await fs.writeFile(dumpSource, 'public static class Dump { public static int Main(string[] a) { System.Console.Write(a[0] == "--validator" ? RegistrarCore.MachineWslClientScript : a.Length == 2 ? RegistrarCore.ImportScript("CluedResident-Linux", a[0], 1000, a[1]) : RegistrarCore.ImportScript("M5TestDistro", a[0], 1000)); return 0; } }');
+    await fs.writeFile(dumpSource, `
+public static class Dump {
+  public static int Main(string[] a) {
+    if (a[0] == "--validator") System.Console.Write(RegistrarCore.MachineWslClientScript);
+    else if (a[0] == "--action") System.Console.Write(RegistrarCore.ImportArguments("CluedResident-Linux", a[1], 1000, a[2], a[3]));
+    else if (a[0] == "--xml") System.Console.Write(RegistrarCore.ImportTaskXml("S-1-5-21-1-2-3-1000", "CluedResident-Linux", a[1], 1000, a[2], a[3]));
+    else if (a.Length == 2) System.Console.Write(RegistrarCore.ImportScript("CluedResident-Linux", a[0], 1000, a[1]));
+    else System.Console.Write(RegistrarCore.ImportScript("M5TestDistro", a[0], 1000));
+    return 0;
+  }
+}`);
     const refs = ['System.dll', 'System.Core.dll', 'System.Web.Extensions.dll'].map(n => `/reference:${path.join(framework, n)}`);
     const compiled = run(csc, ['/nologo', '/noconfig', '/target:exe', '/main:Dump', ...refs, `/out:${dump}`, source, dumpSource]);
     assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
@@ -185,6 +195,68 @@ if (@($raw.DiscretionaryAcl | Where-Object { $_.SecurityIdentifier.Value -eq 'S-
   return { result, diagnostic: JSON.parse(bytes.toString('utf8')), uidFile, output };
 }
 
+async function archiveAction({ missingTarget = false } = {}) {
+  const { dir, dump } = await fixture();
+  const scratch = await fs.mkdtemp(path.join(dir, 'archive-action-'));
+  const target = path.join(scratch, 'wsl-target');
+  if (!missingTarget) {
+    await fs.mkdir(target);
+    await fs.writeFile(path.join(target, 'companion-wsl-transfer.tar'), Buffer.alloc(1024));
+  }
+  const vhdx = path.join(target, 'ext4.vhdx');
+  const fallback = path.join(scratch, 'companion-wsl-import-fallback.json');
+  await fs.writeFile(fallback, '');
+  const args = [vhdx, 'a'.repeat(64), fallback]; // deliberate archive digest mismatch
+  const generated = run(dump, ['--action', ...args]);
+  assert.equal(generated.status, 0, generated.stderr);
+  const xml = run(dump, ['--xml', ...args]);
+  assert.equal(xml.status, 0, xml.stderr);
+  assert.equal(xml.stdout.match(/<Arguments>([^<]+)<\/Arguments>/)?.[1], generated.stdout);
+  return { action: generated.stdout, primary: path.join(target, 'companion-wsl-import-result.json'), fallback };
+}
+
+test('首装原样执行注册器的归档导入参数，在目标不可写时返回诊断 [needs:non-elevated]', { skip: !windows }, async t => {
+  const { action, fallback } = await archiveAction({ missingTarget: true });
+  // The missing target makes the first write fail before WSL can start.
+  const child = run(powershell, [action], { windowsVerbatimArguments: true });
+  t.diagnostic('归档动作长度 ' + action.length + '，退出码 ' + child.status);
+  assert.equal(child.status, 7, child.stderr);
+  const report = JSON.parse(await fs.readFile(fallback, 'utf8'));
+  assert.equal(report.phase, 'diagnostic-write');
+  assert.equal(report.exitCode, 7);
+  assert.equal(report.error.type, 'DirectoryNotFoundException');
+  assert.match(report.diagnosticError.hresult, /^0x[0-9A-F]{8}$/);
+});
+
+test('首装原样执行归档任务参数，越过解码并写出归档校验失败的诊断 [needs:non-elevated]', { skip: !windows }, async t => {
+  const { action, primary } = await archiveAction();
+  const child = run(powershell, [action], { windowsVerbatimArguments: true });
+  // An operator registration at another location also fails shut here.
+  // Neither branch runs wsl.exe or writes HKCU.
+  assert.ok([4, 9].includes(child.status), child.stderr);
+  const report = JSON.parse(await fs.readFile(primary, 'utf8'));
+  assert.equal(report.phase, 'archive-validation');
+  assert.equal(report.exitCode, child.status);
+  assert.deepEqual(report.commands, []);
+  t.diagnostic('归档动作长度 ' + action.length + '，退出码 ' + child.status);
+});
+
+test('首装归档动作解码异常也留下终态诊断 [needs:non-elevated]', { skip: !windows }, async () => {
+  const { action, primary } = await archiveAction();
+  const marker = ' -EncodedCommand ';
+  const [prefix, encoded] = action.split(marker);
+  const usable = Buffer.from(encoded, 'base64').toString('utf16le');
+  const broken = usable.replace(/::FromBase64String\('[A-Za-z0-9+/=]+'\)/, "::FromBase64String('!')");
+  assert.notEqual(broken, usable);
+  const child = run(powershell, [prefix + marker + Buffer.from(broken, 'utf16le').toString('base64')], { windowsVerbatimArguments: true });
+  assert.equal(child.status, 11, child.stderr);
+  const report = JSON.parse(await fs.readFile(primary, 'utf8'));
+  assert.equal(report.phase, 'decode');
+  assert.equal(report.exitCode, 11);
+  assert.equal(report.error.type, 'FormatException');
+  assert.match(report.error.hresult, /^0x[0-9A-F]{8}$/);
+});
+
 test('首装导入任务验证 tar 摘要，再以 WSL 2 导入并确认可启动 [needs:non-elevated]', { skip: !windows }, async t => {
   const { createHash } = await import('node:crypto');
   const archiveHash = createHash('sha256').update('fixture archive').digest('hex');
@@ -194,7 +266,7 @@ test('首装导入任务验证 tar 摘要，再以 WSL 2 导入并确认可启�
   assert.equal(await fs.readFile(ok.uidFile, 'utf8'), '1000');
   const bad = await execute(t, { archiveHash: '0'.repeat(64), registered: false, importExit: 0, probeExit: 0 });
   assert.equal(bad.result.status, 9);
-  assert.deepEqual(bad.diagnostic.commands.map(c => c.phase), ['version', 'status']);
+  assert.deepEqual(bad.diagnostic.commands, []);
 });
 
 test('M5-b import failure records bounded separate exit/output and exact subject [needs:non-elevated]', { skip: !windows }, async t => {

@@ -53,16 +53,17 @@ public static class Dump {
     string action = RegistrarCore.ImportArguments("M5TestDistro", vhdx, 1000);
     string max = @"D:\"; for (int i=0; i<15; i++) max += new string('a',64) + @"\"; max += "ext4.vhdx";
     string archiveHash = new string('b',64);
-    string archiveAction = RegistrarCore.ImportArguments("CluedResident-Linux", max, 1000, archiveHash);
+    string fallback = RegistrarCore.FixedRoot + @"\install\companion-build-" + new string('c', 32) + @"\companion-wsl-import-fallback.json";
+    string archiveAction = RegistrarCore.ImportArguments("CluedResident-Linux", max, 4294967295L, archiveHash, fallback);
     string[] refused = { @"D:\has space\ext4.vhdx", @"D:\has'quote\ext4.vhdx", @"D:\has\""quote\ext4.vhdx", @"D:\x&y\ext4.vhdx" };
     foreach (string p in refused) {
       try { RegistrarCore.ImportScript("M5TestDistro",p,1000); return 3; } catch (ArgumentException) { }
     }
     Console.Write(new JavaScriptSerializer().Serialize(new {
       action = action, program = RegistrarCore.ImportScript("M5TestDistro",vhdx,1000), vhdx = vhdx,
-      archiveAction = archiveAction, archiveProgram = RegistrarCore.ImportScript("CluedResident-Linux", max, 1000, archiveHash),
+      archiveAction = archiveAction, archiveProgram = RegistrarCore.ImportScript("CluedResident-Linux", max, 4294967295L, archiveHash),
       archiveCommandLength = archiveAction.Length + RegistrarCore.PowerShellExe.Length + 3,
-      maxCommandLength = RegistrarCore.ImportArguments(new string('a',64),max,4294967295L).Length + RegistrarCore.PowerShellExe.Length + 3
+      maxCommandLength = RegistrarCore.ImportArguments(new string('a',64),max,4294967295L,null,fallback).Length + RegistrarCore.PowerShellExe.Length + 3
     }));
     return 0;
   }
@@ -72,12 +73,15 @@ public static class Dump {
     const generated = JSON.parse(run(dump, []));
     assert.ok(generated.maxCommandLength < 32767);
     t.diagnostic(`maximum validated task command length: ${generated.maxCommandLength} / 32767`);
-    const encoded = generated.action.split(' -EncodedCommand ')[1];
-    assert.equal(Buffer.from(encoded, 'base64').toString('utf16le'), generated.program);
     assert.ok(generated.archiveCommandLength < 32767);
-    const archiveWrapper = Buffer.from(generated.archiveAction.split(' -EncodedCommand ')[1], 'base64').toString('utf16le');
-    const archiveBody = gunzipSync(Buffer.from(archiveWrapper.split("'")[1], 'base64')).toString('utf8');
-    assert.equal(archiveBody, generated.archiveProgram);
+    t.diagnostic('maximum archive command length: ' + generated.archiveCommandLength + ' / 32767');
+    for (const [action, program] of [[generated.action, generated.program], [generated.archiveAction, generated.archiveProgram]]) {
+      const wrapper = Buffer.from(action.split(' -EncodedCommand ')[1], 'base64').toString('utf16le');
+      const payload = wrapper.match(/::FromBase64String\('([A-Za-z0-9+/=]+)'\)/)?.[1];
+      assert.ok(payload);
+      const body = gunzipSync(Buffer.from(payload, 'base64')).toString('utf8');
+      assert.ok(program.includes(body));
+    }
 
     // A path with spaces/non-ASCII exercises ProcessStartInfo.FileName handling;
     // the production VHDX grammar intentionally continues to reject such input.

@@ -253,8 +253,8 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0) {
     # Stage output can contain child stdout, credential records and env maps.
     # Project diagnostic fields only, even inside nested verdicts.
     $kept = [ordered]@{}
-    foreach ($key in @('contract','status','stage','step','name','started','at','ms','result','code','codes','rejectCode','message','type','hresult',
-        'error','exceptionChain','scriptStackTrace','invocationInfo','scriptName','scriptLineNumber','offsetInLine',
+    foreach ($key in @('contract','status','stage','step','name','started','at','archiveReadyAt','ms','result','code','codes','rejectCode','message','type','hresult',
+        'error','diagnosticError','exceptionChain','scriptStackTrace','invocationInfo','scriptName','scriptLineNumber','offsetInLine',
         'child','exit','timedOut','pid','last','detail','found','foundCount','path','distro','target','why','next','completed','stderrCode',
         'role','verify','companion','companionHeadless','linux','pause','notOk','launcherTail','launcherTerminal','sourcePosition',
         'inventoryFailures','evidenceError','ran','failed','fellBack','earlierPendingFellBack','qualified','manualRecovery',

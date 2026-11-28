@@ -251,11 +251,40 @@ try {
 } finally { $lock.Dispose() }
 @{ first=$first; afterFirst=$afterFirst; result=$second; log=@($script:log); stage=$(if ($second) { (Read-CompanionWslRecord $root).stage }) } | ConvertTo-Json -Depth 10 -Compress`);
   assert.equal(got.first.failed, 'COMPANION_HEADLESS_QUALIFICATION_FAILED:FIXTURE_NOT_READY', JSON.stringify(got.first));
+  assert.ok(Date.parse(got.first.wsl.archiveReadyAt) >= Date.parse(got.first.wsl.at));
   assert.equal(got.afterFirst, 'imported');
   assert.equal(got.result.qualified, true, got.result.failed);
   assert.equal(got.stage, 'qualified');
   assert.deepEqual(got.log.filter(x => ['export', 'import', 'qualify', 'unregister'].includes(x)),
     ['export', 'import', 'qualify', 'qualify', 'unregister']);
+});
+
+test('伴随切换回读本轮备用诊断，并拒绝旧诊断和未许可字段', { skip: !windows }, async () => {
+  const dir = await scratch('import-diagnostic-fallback');
+  const got = headlessPs(
+    '$dir = ' + psq(dir) + '\n' + [
+      'Set-StrictMode -Version Latest',
+      "$fallback = Join-Path $dir 'companion-wsl-import-fallback.json'",
+      "$primary = Join-Path $dir 'companion-wsl-import-result.json'",
+      "$distro = 'CluedResident-Linux'",
+      '$since = [DateTimeOffset]::UtcNow.AddSeconds(-2)',
+      "$record = @{ contract='clued.independent-ci.companion-wsl-import-result/1'; vhdx=(Join-Path $dir 'ext4.vhdx');",
+      "  distro=$distro; startedAt=$since.AddSeconds(-1).ToString('o'); phase='decode'; exitCode=11; refusal=$null;",
+      "  file=$null; registration=$null; commands=@(); error=@{type='FormatException'; hresult='0x80131537'; message='fixture-private-value'};",
+      "  diagnosticError=@{type='UnauthorizedAccessException'; hresult='0x80070005'} }",
+      'function Save-Diagnostic($path) { [IO.File]::WriteAllText($path, ($record | ConvertTo-Json -Compress)) }',
+      'Save-Diagnostic $primary',
+      'Save-Diagnostic $fallback',
+      '$stale = Read-CompanionImportDiagnostic $dir $distro $since $fallback',
+      "$record.startedAt = $since.AddSeconds(1).ToString('o')",
+      'Save-Diagnostic $fallback',
+      '$fresh = Read-CompanionImportDiagnostic $dir $distro $since $fallback',
+      '@{staleMissing=($null -eq $stale); fresh=$fresh} | ConvertTo-Json -Depth 5 -Compress',
+    ].join('\n'));
+  assert.equal(got.staleMissing, true);
+  assert.equal(got.fresh.phase, 'decode');
+  assert.deepEqual(got.fresh.error, { type: 'FormatException', hresult: '0x80131537' });
+  assert.deepEqual(got.fresh.diagnosticError, { type: 'UnauthorizedAccessException', hresult: '0x80070005' });
 });
 
 test('T1 import (drill r11): an instance queued for 120 s is not-started, stopped, and its task deleted; no exit code is read', { skip: !windows }, () => {

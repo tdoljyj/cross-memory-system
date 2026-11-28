@@ -1087,6 +1087,7 @@ function Export-CompanionWslArchive([string]$root, $record, [string]$targetDir) 
   $item = Get-Item -LiteralPath $archive -Force -ErrorAction Stop
   if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -le 0) { throw 'WSL_ARCHIVE_PATH_REFUSED' }
   $record['archiveSha256'] = Get-CompanionFileSha256 $archive
+  $record['archiveReadyAt'] = [DateTimeOffset]::UtcNow.ToString('o')
   $record.stage = 'archive-ready'
   Write-CompanionWslRecord $root $record
   $record
@@ -1254,23 +1255,36 @@ function Remove-CompanionOwnerRegistration([string]$root, $record) {
 $script:CompanionImportWatch = $null
 function Get-CompanionImportWatch { if (Test-Path -LiteralPath 'variable:script:CompanionImportWatch') { $script:CompanionImportWatch } else { $null } }
 # Milliseconds on the monotonic clock: a wall-clock step (a time sync) neither stops an import nor shifts its timings.
-function Read-CompanionImportDiagnostic([string]$directory, [string]$distro, [DateTimeOffset]$since) {
+function Read-CompanionImportDiagnostic([string]$directory, [string]$distro, [DateTimeOffset]$since, [string]$fallbackFile) {
+  foreach ($file in @($fallbackFile, (Join-Path $directory 'companion-wsl-import-result.json'))) {
+    if (-not $file) { continue }
+    $report = Read-CompanionImportDiagnosticFile $file $directory $distro $since
+    if ($null -ne $report) { return $report }
+  }
+}
+function Read-CompanionImportDiagnosticFile([string]$file, [string]$directory, [string]$distro, [DateTimeOffset]$since) {
   try {
-    $file = Join-Path $directory 'companion-wsl-import-result.json'
     $item = Get-Item -LiteralPath $file -Force -ErrorAction Stop
-    if ($item.PSIsContainer -or $item.LinkType -or $item.Length -gt 65536) { return }
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -le 0 -or $item.Length -gt 65536) { return }
     $record = [IO.File]::ReadAllText($file) | ConvertFrom-Json
     $started = [DateTimeOffset]::MinValue
     if ($record.contract -cne 'clued.independent-ci.companion-wsl-import-result/1' -or $record.distro -cne $distro -or
         $record.vhdx -ine (Join-Path $directory 'ext4.vhdx') -or
         -not [DateTimeOffset]::TryParse([string]$record.startedAt, [ref]$started) -or $started -lt $since) { return }
-    $phases = @('starting','client-validation','version','status','import','probe','registration','default_uid','complete')
+    $phases = @('starting','diagnostic-write','decode','identity','archive-validation','client-validation','version','status','import','probe','registration','default_uid','complete')
     $diagnostic = [ordered]@{ contract=$record.contract; started=$started.ToUniversalTime().ToString('o')
       phase=$(if ($record.phase -cin $phases) { $record.phase }); exitCode=$record.exitCode -as [int64]
       refusal=$(if ($record.refusal -cmatch '^WSL_MACHINE_CLIENT_[A-Z_]+$') { $record.refusal }) }
     if ($record.file) { $diagnostic.file = @{readable=[bool]$record.file.readable; hresult=$(if ($record.file.hresult -cmatch '^0x[0-9A-F]{8}$') { $record.file.hresult })} }
     if ($record.registration) { $diagnostic.registration = @{matches=$record.registration.matches -as [int]; basePathMatches=[bool]$record.registration.basePathMatches} }
-    if ($record.error -and $record.error.hresult -cmatch '^0x[0-9A-F]{8}$') { $diagnostic.error = @{hresult=$record.error.hresult} }
+    foreach ($name in @('error','diagnosticError')) {
+      $property = $record.PSObject.Properties[$name]
+      if ($null -eq $property -or $null -eq $property.Value) { continue }
+      $fault = $property.Value
+      if ($fault.hresult -cmatch '^0x[0-9A-F]{8}$') {
+        $diagnostic[$name] = @{hresult=$fault.hresult; type=$(if ($fault.PSObject.Properties['type'] -and $fault.type -cmatch '^[A-Za-z][A-Za-z0-9_]{0,79}$') { $fault.type })}
+      }
+    }
     $diagnostic.commands = @(foreach ($command in $record.commands) {
       if ($command.phase -cin $phases) {
         [ordered]@{ phase=$command.phase; exitCode=$command.exitCode -as [int64]; timedOut=[bool]$command.timedOut; truncated=[bool]$command.truncated }
@@ -1513,7 +1527,7 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
       $importStarted = [DateTimeOffset]::UtcNow
       $result.importResult = if ($record.stage -ceq 'archive-ready') { Invoke-CompanionWslImportTask -RunSeconds 1800 } else { Invoke-CompanionWslImportTask }
       $result.importWatch = Get-CompanionImportWatch
-      $result.importDiagnostic = Read-CompanionImportDiagnostic $vhdxDir $distro $importStarted
+      $result.importDiagnostic = Read-CompanionImportDiagnostic $vhdxDir $distro $importStarted (Join-Path $build.directory 'companion-wsl-import-fallback.json')
       # Only the program's own success code is an import (task 87d330d0): 0 is what an instance that never ran leaves.
       if (-not (($result.importResult -is [long] -or $result.importResult -is [int]) -and [int64]$result.importResult -eq $CompanionImportDoneExitCode)) {
         $result.failed = 'WSL_IMPORT_FAILED:' + [string]$result.importResult
