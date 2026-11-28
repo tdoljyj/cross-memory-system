@@ -1065,7 +1065,7 @@ function Add-ProtectedInstallTools($inputs, [string]$stageDir) {
 }
 
 function Invoke-FirstInstallLauncher([string]$stageDir, [string]$archive, [string]$entry, $inputFiles, [string]$out, [scriptblock]$BeforeLaunch,
-    [string]$PrepareDirectory) {
+    [string]$PrepareDirectory, [string]$PreservedConnectionFile) {
   $work = if ($PrepareDirectory) { $PrepareDirectory } else { Join-Path $stageDir 'prepare' }
   $marker = Join-Path $work 'prepared.json'
   $prepared = if ($PrepareDirectory -and [IO.File]::Exists($marker)) { Read-FleetConnectionJson $marker } else {
@@ -1076,6 +1076,7 @@ function Invoke-FirstInstallLauncher([string]$stageDir, [string]$archive, [strin
     }
     $args = @($entry, 'prepare', '--artifact', $archive, '--artifact-sha', $ArchiveSha256,
       '--acceptance', $inputFiles.acceptance, '--work', $work, '--from', $inputFiles.assets)
+    if ($PreservedConnectionFile) { $args += @('--preserved-connection', $PreservedConnectionFile) }
     if ($DebugBase) { $args += '--debug' }
     $run = Invoke-StageChild $inputFiles.node $args 0 $out $inputFiles.environment
     $answer = Get-StageVerdict $run 'install.mjs'
@@ -1267,6 +1268,7 @@ function Add-FleetConnectionPreflight($context, [string]$stageDir, $protected, [
         $heartbeatProjection.bindingId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'))) { throw 'FLEET_PRESERVED_CONNECTION_SHAPE_REFUSED' }
     [IO.File]::WriteAllText($connectionFile, (ConvertTo-JsonLine -Progress @{
       nodeRecord = $record; upgradeToken = @{fingerprint = $upgradePin}; heartbeatToken = $heartbeatProjection
+      companionWsl = Get-Key $connection 'companionWsl'
     }))
     $args = $p1Args + @('-PreservedConnectionFile', $connectionFile, '-PreservedCarrierDirectory', $carry, '-PreservedNodeExe', $protected.node, '-CheckPreservedConnection')
     $run = Invoke-StageChild $PowerShellExe $args 0 $null $protected.environment
@@ -1541,7 +1543,7 @@ function Invoke-Stage {
           $localResult = Join-Path $FleetResources.journalRoot ('launcher-' + $ctx.operationId + '.jsonl')
           Assert-FleetLocalPath $localResult
           [IO.File]::Delete($localResult)
-          $terminal = Invoke-FirstInstallLauncher $stageDir $copy $entry $protected $localResult $beforeLaunch $prepare
+          $terminal = Invoke-FirstInstallLauncher $stageDir $copy $entry $protected $localResult $beforeLaunch $prepare $ctx.preflightInput.connectionFile
           $proof = Get-FleetNewInstall $ctx $localResult
           if (-not $proof) {
             $result = Get-LauncherVerdict $true $terminal

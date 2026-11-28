@@ -352,7 +352,14 @@ function Get-FleetPreservedConnection($Context, [string]$carry, [string]$nodeExe
   } elseif ($heartbeat -and ((Get-Key $heartbeat 'placed') -eq $true -or (Get-Key $heartbeat 'fingerprint'))) {
     throw 'FLEET_REQUIRED_CONNECTION_CARRIER_MISSING'
   } else { $heartbeat = $null }
-  @{nodeRecord=$next; upgradeToken=@{fingerprint=$upgrade}; heartbeatToken=$heartbeat}
+  $observedWsl = Get-Key $Context 'companionWsl'
+  $savedWsl = Get-Key $saved 'companionWsl'
+  if ($observedWsl -and $savedWsl -and
+      ($observedWsl.target -ine $savedWsl.target -or $observedWsl.companionSid -cne $savedWsl.companionSid)) {
+    throw 'FLEET_PRESERVED_WSL_TARGET_CHANGED'
+  }
+  @{nodeRecord=$next; upgradeToken=@{fingerprint=$upgrade}; heartbeatToken=$heartbeat
+    companionWsl=$(if ($observedWsl) { $observedWsl } else { $savedWsl })}
 }
 
 function Get-FleetNodeRpcFailure($ErrorRecord) {
@@ -812,7 +819,8 @@ function Get-FleetWslInventoryFailureCode($exception) {
     if ($code -cin @('FLEET_WSL_OWNER_PROFILE_REFUSED', 'FLEET_WSL_OWNER_SID_REFUSED',
         'FLEET_WSL_OWNER_HIVE_UNAVAILABLE', 'FLEET_WSL_OWNER_HIVE_NOT_UNLOADED',
         'FLEET_WSL_REGISTRATION_CHANGED', 'FLEET_WSL_REGISTRATION_REFUSED',
-        'FLEET_WSL_REGISTRATION_PATH_REFUSED', 'FLEET_RESOURCE_REPARSE_POINT')) { return $code }
+        'FLEET_WSL_REGISTRATION_PATH_REFUSED', 'FLEET_RESOURCE_REPARSE_POINT',
+        'NODE_COMPANION_WSL_RECORD_REFUSED')) { return $code }
     if ($cause -is [Security.SecurityException] -or $cause -is [UnauthorizedAccessException]) {
       return 'FLEET_WSL_OWNER_ACCESS_DENIED'
     }
@@ -820,10 +828,53 @@ function Get-FleetWslInventoryFailureCode($exception) {
   'COMPANION_WSL'
 }
 
-function Get-FleetWslInventory([string]$sid, [string]$profileDirectory) {
+# Keep the record and target checks aligned with install.mjs companionWslDirectory.
+function Get-FleetCompanionWslDirectory($record, [string]$sid, [string]$distribution) {
+  foreach ($key in @('contract', 'stage', 'companionSid', 'distro', 'target')) {
+    if ((Get-Key $record $key) -isnot [string]) { throw 'NODE_COMPANION_WSL_RECORD_REFUSED' }
+  }
+  if ($record.contract -cne 'clued.independent-ci.companion-wsl/1' -or
+      $record.stage -cne 'qualified' -or $record.companionSid -cne $sid -or
+      $sid -cnotmatch '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}\z' -or
+      -not $distribution -or $record.distro -cne $distribution -or
+      $record.target -cnotmatch '\A([A-Z]:(?:\\(?!\.\.)[A-Za-z0-9._-]{0,63}[A-Za-z0-9_-]){1,7})\\ext4\.vhdx\z') {
+    throw 'NODE_COMPANION_WSL_RECORD_REFUSED'
+  }
+  $Matches[1]
+}
+
+function Read-FleetCompanionWslRecord([string]$sid) {
+  $parent = $FleetResources.ciRoot
+  $relative = 'install\companion-wsl.json'
+  $live = Join-Path $parent ('resident\' + $relative)
+  Assert-FleetLocalPath $live
+  $file = $live
+  if ($null -eq (Get-FleetPathItem $live)) {
+    if ($null -eq (Get-FleetPathItem $parent)) { return }
+    # Same kept-root names and newest-first order as install.mjs.
+    $kept = @(Get-ChildItem -LiteralPath $parent -Force -ErrorAction Stop |
+      Where-Object { $_.Name -cmatch '^resident-uninstalled-[0-9]{8}T[0-9]{6}Z-[0-9a-f]+$' } | Sort-Object Name -Descending)
+    $file = $null
+    foreach ($root in $kept) {
+      if (-not $root.PSIsContainer) { throw 'NODE_COMPANION_WSL_RECORD_REFUSED' }
+      $candidate = Join-Path $root.FullName $relative
+      Assert-FleetLocalPath $candidate
+      if ($null -ne (Get-FleetPathItem $candidate)) { $file = $candidate; break }
+    }
+  }
+  if (-not $file) { return }
+  $record = try { Read-FleetConnectionJson $file } catch { throw 'NODE_COMPANION_WSL_RECORD_REFUSED' }
+  $null = Get-FleetCompanionWslDirectory $record $sid $FleetResources.distribution
+  Assert-FleetLocalPath $record.target
+  # Only location and registration identity need to survive deletion.
+  @{contract=$record.contract; stage=$record.stage; companionSid=$record.companionSid; distro=$record.distro; target=$record.target}
+}
+
+function Get-FleetWslInventory([string]$sid, [string]$profileDirectory, [string]$recordedDirectory) {
   if ($sid -cnotmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw 'FLEET_WSL_OWNER_SID_REFUSED' }
   $dedicated = @($FleetResources.distributionDirectories | ForEach-Object { Join-Path $FleetResources.ciRoot $_ })
   if ($profileDirectory) { $dedicated += Join-Path $profileDirectory ('WSL\' + $FleetResources.distribution) }
+  if ($recordedDirectory) { $dedicated = @($recordedDirectory) }
   $seen = @{}
   foreach ($row in @(Get-FleetWslRegistryRows $sid)) {
     if ($row.name -ine $FleetResources.distribution -and $row.name -ine $FleetResources.sharedDistribution) { continue }
@@ -840,7 +891,7 @@ function Get-FleetWslInventory([string]$sid, [string]$profileDirectory) {
       if ($dedicated -inotcontains $path) { throw 'FLEET_WSL_REGISTRATION_PATH_REFUSED' }
       'dedicated'
     } else { 'shared-candidate' }
-    @{ id = $id.ToString('B'); ownerSid = $sid; name = $row.name; basePath = $path; kind = $kind }
+    @{ id = $id.ToString('B'); ownerSid = $sid; name = $row.name; basePath = $path; kind = $kind; recordedDirectory = $recordedDirectory }
   }
 }
 
@@ -1011,9 +1062,11 @@ function Get-FleetSharedWslState($rows, [string]$operationId) {
 function Remove-FleetWslProducts($rows, [string]$operationId) {
   foreach ($row in $rows) {
     Assert-FleetLocalPath $row.basePath
+    if ($row.kind -ceq 'dedicated') { Assert-FleetLocalPath (Join-Path $row.basePath 'ext4.vhdx') }
     $code = Invoke-FleetOwnedWsl $row 'remove' $operationId
     if ($code -ne 0) { throw 'FLEET_WSL_CLEANUP_REFUSED' }
-    $after = @(Get-FleetWslInventory $row.ownerSid (Get-FleetProfileDirectory $row.ownerSid) | Where-Object { $_.name -ieq $row.name })
+    $after = @(Get-FleetWslInventory $row.ownerSid (Get-FleetProfileDirectory $row.ownerSid) (Get-Key $row 'recordedDirectory') |
+      Where-Object { $_.name -ieq $row.name })
     if ($row.kind -ceq 'dedicated') {
       if ($after.Count -or (Get-FleetPathItem (Join-Path $row.basePath 'ext4.vhdx'))) { throw 'FLEET_DEDICATED_WSL_STILL_PRESENT' }
     } elseif ($after.Count -ne 1 -or $after[0].id -cne $row.id -or $after[0].basePath -ine $row.basePath) {
@@ -1027,6 +1080,7 @@ function Get-FleetInventory {
   $residue = [Collections.Generic.List[string]]::new()
   $unknown = [Collections.Generic.List[string]]::new()
   $companionWslFailure = $null
+  $companionWsl = $null
   $wsl = @()
   try {
     foreach ($service in @(Get-FleetServices)) {
@@ -1056,8 +1110,13 @@ function Get-FleetInventory {
     foreach ($account in @(Get-LocalUser -ErrorAction Stop | Where-Object { $_.Name -iin @($FleetResources.account,$FleetResources.controller) })) {
       $residue.Add('account:' + $account.Name)
       if ($account.Name -ieq $FleetResources.account) {
-        try { $wsl += @(Get-FleetWslInventory $account.SID.Value (Get-FleetProfileDirectory $account.SID.Value)) }
-        catch {
+        try {
+          $sid = $account.SID.Value
+          $profile = Get-FleetProfileDirectory $sid
+          $companionWsl = Read-FleetCompanionWslRecord $sid
+          $directory = if ($companionWsl) { [IO.Path]::GetDirectoryName($companionWsl.target) }
+          $wsl += @(Get-FleetWslInventory $sid $profile $directory)
+        } catch {
           $unknown.Add('COMPANION_WSL')
           $companionWslFailure = Get-FleetWslInventoryFailureCode $_.Exception
         }
@@ -1068,7 +1127,7 @@ function Get-FleetInventory {
     if ($registration.kind -ceq 'dedicated') { $residue.Add('wsl:' + $registration.ownerSid + ':' + $registration.name) }
   }
   @{ complete = $unknown.Count -eq 0; residue = $residue.ToArray(); unknown = $unknown.ToArray()
-    companionWslFailure = $companionWslFailure; wsl = $wsl }
+    companionWslFailure = $companionWslFailure; companionWsl = $companionWsl; wsl = $wsl }
 }
 
 function Test-FleetOldConnectionSidecar {
@@ -1239,7 +1298,14 @@ function Invoke-FleetCleanupPreflight($context) {
     Stop-StageWithCause 'FLEET_LOCAL_INVENTORY_INCOMPLETE' $cause
   }
   $null = @(Get-FleetProductPaths)
-  foreach ($row in @($facts.wsl)) { Assert-FleetLocalPath $row.basePath }
+  foreach ($row in @($facts.wsl)) {
+    Assert-FleetLocalPath $row.basePath
+    if ($row.kind -ceq 'dedicated') { Assert-FleetLocalPath (Join-Path $row.basePath 'ext4.vhdx') }
+  }
+  $record = Get-Key $facts 'companionWsl'
+  if ($record -and -not @($facts.wsl | Where-Object { $_.kind -ceq 'dedicated' -and $_.ownerSid -ceq $record.companionSid }).Count -and
+      (Get-FleetPathItem $record.target)) { throw 'FLEET_DEDICATED_WSL_STILL_PRESENT' }
+  $context.companionWsl = $record
   foreach ($service in @(Get-FleetServices)) { Assert-FleetServiceOwnership $service }
   foreach ($rule in @(Get-FleetFirewallRules)) { Assert-FleetFirewallOwnership $rule }
   if ($context['preflightCleanup']) { & $context.preflightCleanup $context }

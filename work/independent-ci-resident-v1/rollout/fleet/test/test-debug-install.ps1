@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Work, [string]$Incoming)
+param([Parameter(Mandatory)][string]$Work, [string]$Incoming, [switch]$HostTarget)
 $ErrorActionPreference = 'Stop'
 $fixtureRoot = $Work
 . (Join-Path $PSScriptRoot '..\bootstrap.ps1')
@@ -6,6 +6,55 @@ $fixtureRoot = $Work
 $Work = $fixtureRoot
 
 function Assert-Test($ok, [string]$code) { if (-not $ok) { throw $code } }
+
+if ($HostTarget) {
+  $R = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
+  $checkout = [IO.Path]::GetFullPath((Join-Path $R '..\..'))
+  $operator = 'S-1-5-21-1-2-3-1001'
+  $companionSid = 'S-1-5-21-1-2-3-1002'
+  $pin = 'a' * 64
+  $params = @{Tree=$checkout; ExpectedOperatorSid=$operator; PrereqDirectory=$Work; PrereqManifest='fixture'; Kit='fixture'
+    PrereqManifestSha256=$pin; KitSha256=$pin; ToolchainNodeSha256=$pin; RegistrarSha256=$pin
+    PreservedConnectionFile=(Join-Path $Work 'connection.json')}
+  . (Join-Path $R 'windows\first-install-host.ps1') @params
+  $CiRoot = Join-Path $Work 'ci'
+  $ResidentRoot = Join-Path $CiRoot 'resident'
+  $FirstDir = Join-Path $CiRoot 'first-install'
+  $VhdxDirectory = Join-Path $CiRoot 'wsl\CluedResident-Linux'
+  $SecretTargets = @{ciToken=(Join-Path $Work 'unused')}
+  $custom = Join-Path $Work 'external\CluedResident-Linux'
+  [void][IO.Directory]::CreateDirectory($custom)
+  $record = @{contract='clued.independent-ci.companion-wsl/1'; stage='qualified'; companionSid=$companionSid
+    distro=$Distribution; target=(Join-Path $custom 'ext4.vhdx')}
+  $diagnostic = Join-Path $custom 'companion-wsl-import-result.json'
+  $diagnosticRecord = @{contract='clued.independent-ci.companion-wsl-import-result/1'; distro=$Distribution
+    vhdx=$record.target; identity=@{sid=$companionSid}}
+  [IO.File]::WriteAllText($diagnostic, (ConvertTo-JsonLine $diagnosticRecord))
+  function Get-HostElevatedOperator { $operator }
+  function Get-ExecutionPolicy([switch]$List) {
+    foreach ($scope in @('MachinePolicy','UserPolicy','Process','CurrentUser','LocalMachine')) {
+      [pscustomobject]@{Scope=$scope; ExecutionPolicy='Undefined'}
+    }
+  }
+  function Read-PreservedConnection { @{companionWsl=$record} }
+  function Get-LocalUser { @{SID=@{Value=$companionSid}} }
+  function Get-Service {}
+  function Get-NetFirewallRule {}
+  function Get-ScheduledTask {}
+  function Get-CompanionDistributionState { 'absent' }
+  function Step {}
+  function Enter-Step($step) {
+    if ($step -ceq 'execution-policy-baseline') { throw 'BASELINE_REACHED' }
+    Assert-Test ($step -cin @('credential-files','execution-policy','operator','residue')) 'UNEXPECTED_P1_STEP'
+  }
+  function Stop-Host($code, $detail) { throw ($code + ':' + ($detail.found -join ',')) }
+  $first = try { Invoke-HostPreparation; 'NO_VERDICT' } catch { $_.Exception.Message }
+  Assert-Test ($first -ceq 'BASELINE_REACHED') ('P1_REFUSED_ITS_DIAGNOSTIC:' + $first)
+  [IO.File]::WriteAllText($record.target, 'fixture-only')
+  $second = try { Invoke-HostPreparation; 'NO_VERDICT' } catch { $_.Exception.Message }
+  Assert-Test ($second -ceq ('FIRST_INSTALL_RESIDUE_PRESENT:DIRECTORY_NOT_EMPTY:' + $custom)) ('P1_MISSED_RECORDED_DISK_RESIDUE:' + $second)
+  return
+}
 
 if ($Incoming) {
   $cache = Join-Path $Work 'cache'
@@ -104,6 +153,115 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
       Assert-Test ($failure.message -ceq $failure.code) 'INVENTORY_EXCEPTION_DETAIL_LEAKED'
     }
   }
+}
+
+# A qualified record under live or kept install authorizes only its own SID
+# and exact registration. Cleanup still rechecks the registration and disk.
+& {
+  . (Join-Path $PSScriptRoot '..\package-lifecycle.ps1')
+  $FleetResources.ciRoot = Join-Path $Work 'fixture-ci'
+  $FleetResources.controlRoot = Join-Path $Work 'fixture-control'
+  $operator = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $companionSid = 'S-1-5-21-1-2-3-1002'
+  $targetDir = Join-Path $Work 'external\CluedResident-Linux'
+  $disk = Join-Path $targetDir 'ext4.vhdx'
+  $record = @{contract='clued.independent-ci.companion-wsl/1'; stage='qualified'; companionSid=$companionSid
+    distro=$FleetResources.distribution; target=$disk}
+  $live = Join-Path $FleetResources.ciRoot 'resident\install'
+  $kept = Join-Path $FleetResources.ciRoot 'resident-uninstalled-20261128T210000Z-abcd\install'
+  foreach ($dir in @($targetDir, $live, $kept)) { [void][IO.Directory]::CreateDirectory($dir) }
+  $liveRecord = Join-Path $live 'companion-wsl.json'
+  $keptRecord = Join-Path $kept 'companion-wsl.json'
+  $json = $record | ConvertTo-Json -Compress
+  [IO.File]::WriteAllText($keptRecord, $json)
+  [IO.File]::WriteAllText($liveRecord, $json)
+  [IO.File]::WriteAllText($disk, 'fixture-only')
+  function Get-FleetServices {}
+  function Get-FleetTasks {}
+  function Get-FleetFirewallRules {}
+  function Get-FleetProfileDirectory {}
+  function Save-FleetConnectionCarriers {}
+  function Get-LocalUser { @{Name=$FleetResources.account; SID=@{Value=$companionSid}} }
+  $registry = @{sid=$companionSid; base=$targetDir; present=$true}
+  function Get-FleetWslRegistryRows([string]$sid) {
+    if ($registry.present -and $sid -ceq $registry.sid) {
+      @{id='{00000000-0000-4000-8000-000000000001}'; name=$FleetResources.distribution; basePath=$registry.base}
+    }
+    if ($sid -ceq $companionSid) {
+      @{id='{00000000-0000-4000-8000-000000000002}'; name=$FleetResources.sharedDistribution; basePath=(Join-Path $Work 'shared')}
+    }
+  }
+  foreach ($source in @($liveRecord, $keptRecord)) {
+    $ctx = @{}
+    $facts = Invoke-FleetCleanupPreflight $ctx
+    $dedicated = @($facts.wsl | Where-Object { $_.kind -ceq 'dedicated' })
+    Assert-Test ($dedicated.Count -eq 1 -and $dedicated[0].basePath -ieq $targetDir -and $dedicated[0].ownerSid -ceq $companionSid) 'RECORDED_COMPANION_PATH_NOT_IN_INVENTORY'
+    Assert-Test ($ctx.companionWsl.target -ceq $disk) 'CLEANUP_DID_NOT_CARRY_RECORDED_TARGET'
+    if ($source -ceq $liveRecord) { [IO.File]::Delete($liveRecord) }
+  }
+  $binding = '71000000-0000-4000-8000-000000000001'
+  $ctx.bindingId = $binding
+  $ctx.nodeConnection = @{scope='global'; supabaseUrl='https://fixture.invalid'; publishableKey='fixture'}
+  $carry = Join-Path $Work 'preserved'
+  $installation = Join-Path $FleetResources.ciRoot 'resident\record\installation.json'
+  [void][IO.Directory]::CreateDirectory($carry)
+  [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($installation))
+  [IO.File]::WriteAllText($installation, (@{ciPrincipalBindingId=$binding; ciTokenPinSha256=('a'*64)
+    appKeyId=1; appPublicKeySha256Base64='fixture'; ciPrincipalQualificationRef=$binding; ciPrincipalRoleRef=$binding} | ConvertTo-Json -Compress))
+  function Get-FleetCarrierFingerprint { 'a' * 64 }
+  function Invoke-StageChild { @{exit=0; last=@{status='PRESERVED_CONNECTION_CARRIERS_VERIFIED'}} }
+  Add-FleetConnectionPreflight $ctx $Work @{node='fixture'; environment=@{}} 'fingerprint-fixture' @() ''
+  & $ctx.checkConnection $ctx $carry
+  $projection = Read-FleetConnectionJson $ctx.preflightInput.connectionFile
+  Assert-Test ($projection.companionWsl.target -ceq $disk) 'P1_PROJECTION_LOST_RECORDED_TARGET'
+  [IO.File]::Delete($installation)
+  $ctx.companionWsl = $null
+  & $ctx.checkConnection $ctx $carry
+  $projection = Read-FleetConnectionJson $ctx.preflightInput.connectionFile
+  Assert-Test ($projection.companionWsl.target -ceq $disk) 'RESUME_LOST_RECORDED_TARGET'
+  function Invoke-StageChild([string]$exe, [string[]]$argv) {
+    $position = [Array]::IndexOf($argv, '--preserved-connection')
+    Assert-Test ($argv[1] -ceq 'prepare' -and $position -ge 0 -and $argv[$position + 1] -ceq $ctx.preflightInput.connectionFile) 'LAUNCHER_PREPARE_MISSING_PROJECTION'
+    @{exit=1; last=@{status='FLEET_NODE_INSTALL_REFUSED'; code='FIXTURE_PREPARE_BOUNDARY'}}
+  }
+  $inputFiles = @{node='fixture'; environment=@{}; acceptance='fixture'; assets=$Work}
+  $prepare = Invoke-FirstInstallLauncher $Work 'fixture.tar' 'install.mjs' $inputFiles '' -PreservedConnectionFile $ctx.preflightInput.connectionFile
+  Assert-Test ($prepare.code -ceq 'FIXTURE_PREPARE_BOUNDARY') 'TEST_LAUNCHER_CROSSED_PREPARE_BOUNDARY'
+
+  foreach ($bad in @(@{companionSid=$operator}, @{stage='moved'}, @{distro='Unrelated'}, @{target=(Join-Path $targetDir '..\ext4.vhdx')})) {
+    $invalid = $record.Clone()
+    foreach ($k in $bad.Keys) { $invalid[$k] = $bad[$k] }
+    [IO.File]::WriteAllText($liveRecord, ($invalid | ConvertTo-Json -Compress))
+    $facts = Get-FleetInventory
+    Assert-Test (-not $facts.complete -and $facts.companionWslFailure -ceq 'NODE_COMPANION_WSL_RECORD_REFUSED') 'BAD_LIVE_RECORD_USED_KEPT_FALLBACK'
+  }
+  [IO.File]::Delete($liveRecord)
+  $registry.base = Join-Path $Work 'unrelated'
+  Assert-Test ((Get-FleetInventory).companionWslFailure -ceq 'FLEET_WSL_REGISTRATION_PATH_REFUSED') 'RECORD_AUTHORIZED_DIFFERENT_PATH'
+  $registry.base = $targetDir
+  $registry.sid = $operator
+  Assert-Test ((Get-FleetInventory).unknown -contains 'OPERATOR_WSL') 'COMPANION_RECORD_AUTHORIZED_OPERATOR'
+  $registry.sid = $companionSid
+  $registry.present = $false
+  $orphan = try { $null = Invoke-FleetCleanupPreflight @{}; 'ACCEPTED' } catch { $_.Exception.Message }
+  Assert-Test ($orphan -ceq 'FLEET_DEDICATED_WSL_STILL_PRESENT') 'CLEANUP_ACCEPTED_UNREGISTERED_DISK'
+  $registry.present = $true
+
+  $removed = [Collections.Generic.List[string]]::new()
+  function Invoke-FleetOwnedWsl($row, [string]$mode) {
+    Assert-Test ($mode -ceq 'remove' -and $row.ownerSid -ceq $companionSid) 'CLEANUP_WRONG_OWNER'
+    $removed.Add($row.name)
+    if ($row.kind -ceq 'dedicated') {
+      Assert-Test ($row.basePath -ieq $targetDir) 'CLEANUP_WRONG_PATH'
+      $registry.present = $false
+      [IO.File]::Delete($disk)
+    }
+    0
+  }
+  $facts = Get-FleetInventory
+  $sharedFirst = @($facts.wsl | Sort-Object kind -Descending)
+  Remove-FleetWslProducts $sharedFirst ('a' * 32)
+  Assert-Test (($removed -join ',') -ceq ('Ubuntu-24.04,' + $FleetResources.distribution)) 'CLEANUP_READBACK_DID_NOT_KEEP_REGISTRATION_SCOPE'
 }
 
 # Exercise the real lifecycle and atomic on-disk cursor with the Windows and

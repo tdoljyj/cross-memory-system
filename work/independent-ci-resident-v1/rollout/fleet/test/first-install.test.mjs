@@ -117,7 +117,21 @@ const prepareFresh = (w, site, work, over = {}) => prepareInstall({ artifactPath
 
 test('debug prepare consumes the committed archive and produces the real install package without a sealed identity', async t => {
   const w = await getWorld();
-  const site = await freshSite(t, w);
+  const directory = 'D:\\clued-resident\\wsl\\CluedResident-Linux';
+  const site = await freshSite(t, w, f => ({ companionWsl: { ...f.companionWsl, vhdxDirectory: directory } }));
+  const factsFile = path.join(site.ciRoot, 'first-install', 'facts.json');
+  const preserved = path.join(site.d, 'preserved-connection.json');
+  const wslRecord = { contract: 'clued.independent-ci.companion-wsl/1', stage: 'qualified',
+    companionSid: site.facts.node.ownerSid, distro: site.facts.node.wslDistribution, target: directory + '\\ext4.vhdx' };
+  const check = ['first-install-facts-check', '--facts', factsFile];
+  await assert.rejects(main(check, { hostname: () => HOST }), { code: 'FIRST_INSTALL_FACTS_REFUSED' });
+  await fs.writeFile(preserved, JSON.stringify({ companionWsl: wslRecord }));
+  assert.equal((await main([...check, '--preserved-connection', preserved], { hostname: () => HOST })).status, 'FIRST_INSTALL_FACTS_VALID');
+  for (const bad of [{ companionSid: site.facts.operatorSid }, { stage: 'moved' }, { target: directory + '\\other\\ext4.vhdx' }]) {
+    await fs.writeFile(preserved, JSON.stringify({ companionWsl: { ...wslRecord, ...bad } }));
+    await assert.rejects(main([...check, '--preserved-connection', preserved], { hostname: () => HOST }), { code: 'FIRST_INSTALL_FACTS_REFUSED' });
+  }
+  await fs.writeFile(preserved, JSON.stringify({ companionWsl: wslRecord }));
   const version = `debug-${w.commit.slice(0, 12)}`;
   const from = path.join(site.d, 'debug');
   const built = await buildUniversal({ repo: w.repo, commit: w.commit, version, out: from });
@@ -136,11 +150,14 @@ test('debug prepare consumes the committed archive and produces the real install
     ciRootSddl: () => '', controllerNode: path.join(w.template.root, 'runtime', 'node.exe'), python: py.fn,
     wslConfigPath: path.join(site.d, 'wslconfig') };
   await assert.rejects(main(args, deps), { code: 'FLEET_ACCEPTANCE_REFUSED' });
-  const prepared = await main([...args, '--debug'], deps);
+  const prepared = await main([...args, '--debug', '--preserved-connection', preserved], deps);
   assert.equal(prepared.status, 'FLEET_NODE_FIRST_INSTALL_PREPARED');
   const plan = readJson(prepared.installPlan);
   assert.deepEqual([plan.commit, plan.archive_sha256, plan.ciSourceManifestSha256], [w.commit, digest, input.ciSourceManifestSha256]);
   assert.equal(plan.installedPackage, undefined);
+  assert.equal(plan.firstInstall.wslVhdxDirectory, directory);
+  assert.equal(readJson(py.calls[0].args[0]).companionAccount.wslVhdxDirectory, directory);
+  assert.equal(py.calls.at(-1).plan.firstInstall.wslVhdxDirectory, directory);
   const builtPackage = await readPackageOnce(plan.packageDir, plan.packageManifestSha256);
   assert.equal(builtPackage.manifest.linux.sourceV2.commit, w.commit);
 });

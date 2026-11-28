@@ -103,3 +103,10 @@ test('管理员循环只消费完整投递一次，失败后还能消费下一�
   assert.equal(result.status, 'FLEET_DEBUG_INSTALLED');
   assert.equal(result.commit, 'a'.repeat(40));
 });
+
+test('重装准备按伴随账户记录检查外部 VHDX 目录', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await tempDir(t, 'debugtarget-');
+  const fixture = fileURLToPath(new URL('../fleet/test/test-debug-install.ps1', import.meta.url));
+  const run = spawnSync(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fixture, '-Work', dir, '-HostTarget'], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+});

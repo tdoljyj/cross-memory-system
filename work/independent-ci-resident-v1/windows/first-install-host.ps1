@@ -114,7 +114,7 @@ $CredDir = 'C:\ProgramData\CluedIndependentCI\first-install\credentials'
 $ControlRoot = 'C:\ProgramData\CluedControl'
 $OriginalBinary = '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"'   # install-resident.ps1 $OriginalBinary
 $Distribution = 'CluedResident-Linux'
-$VhdxDirectory = 'C:\ProgramData\CluedIndependentCI\wsl\CluedResident-Linux'   # facts.companionWsl.vhdxDirectory: where the M5-b switch moves it
+$VhdxDirectory = 'C:\ProgramData\CluedIndependentCI\wsl\CluedResident-Linux'   # fresh default; reinstall uses the preserved companion record
 # where P1 imports it (the operator's, until the switch): never the switch's target itself, which would make its plan 'forget' (no move,
 # no Set-CompanionVhdxAcl) instead of the move DESK-W-591 took (companion-headless.ps1 Get-CompanionWslMovePlan)
 $ImportDirectory = 'C:\ProgramData\CluedIndependentCI\wsl-first-install\CluedResident-Linux'
@@ -293,7 +293,7 @@ function Test-CiRootHasResidentAce([string]$sddl, [string]$serviceSid) {
 # What of a Clued resident is on this host: the codes, each naming what was found (M5). $observed: services, firewallRule,
 # companionTask, residentRoot, residentAce, keptRoots, ciTokenWithoutFacts, companionDistribution ('no-account', 'absent', 'present',
 # 'unknown': the companion's registrations could not be read, which is never taken as none).
-function Get-ResidueCodes($observed) {
+function Get-ResidueCodes($observed, [string]$targetDirectory = $VhdxDirectory) {
   $codes = @()
   foreach ($s in @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader')) { if (@($observed.services) -ccontains $s) { $codes += ('SERVICE:' + $s) } }
   if ($observed.firewallRule) { $codes += 'FIREWALL_RULE:CluedCIResident-BlockOutbound' }
@@ -301,7 +301,7 @@ function Get-ResidueCodes($observed) {
   if ($observed.residentRoot) { $codes += ('DIRECTORY:' + $ResidentRoot) }
   if ((Get-Key $observed 'residentAce') -eq $true) { $codes += 'CI_ROOT_RESIDENT_ACE:CluedCIResident' }
   foreach ($k in @(Get-Key $observed 'keptRoots' | Where-Object { $_ })) { $codes += ('KEPT_ROOT:' + $k) }
-  if ((Get-Key $observed 'vhdxTargetNotEmpty') -eq $true) { $codes += ('DIRECTORY_NOT_EMPTY:' + $VhdxDirectory) }
+  if ((Get-Key $observed 'vhdxTargetNotEmpty') -eq $true) { $codes += ('DIRECTORY_NOT_EMPTY:' + $targetDirectory) }
   if ((Get-Key $observed 'ciTokenWithoutFacts') -eq $true) { $codes += ('SECRET_NOT_PLACED_BY_THIS_FIRST_INSTALL:' + $SecretTargets['ciToken']) }
   switch ([string](Get-Key $observed 'companionDistribution')) {
     'present' { $codes += ('WSL_DISTRIBUTION_OF_THE_COMPANION:' + $Distribution) }
@@ -763,6 +763,7 @@ function Get-SecretFingerprint([byte[]]$secret, [string]$kind, [string]$carrier)
 function Invoke-FactsCheck([string]$factsFile) {
   $psi = New-Object Diagnostics.ProcessStartInfo
   $psi.FileName = $script:NodeExe; $psi.Arguments = '"' + $script:InstallMjs + '" first-install-facts-check --facts "' + $factsFile + '"'; $psi.WorkingDirectory = 'C:\Windows\System32'
+  if ($PreservedConnectionFile) { $psi.Arguments += ' --preserved-connection "' + $PreservedConnectionFile + '"' }
   $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
   $psi.EnvironmentVariables.Clear(); foreach ($kv in @(@('SystemRoot', 'C:\Windows'), @('WINDIR', 'C:\Windows'), @('PATH', 'C:\Windows\System32'), @('COMPUTERNAME', [Environment]::MachineName))) { $psi.EnvironmentVariables[$kv[0]] = $kv[1] }
   $p = [Diagnostics.Process]::Start($psi)
@@ -1087,7 +1088,26 @@ function Invoke-NodeKeyStep([string]$registrationScript, [string]$powershell) {
   $r.action = 'created'
   $r
 }
-function Get-ObservedResidue([bool]$factsPresent) {
+function Test-FirstInstallWslTargetResidue([string]$directory, $preservedWsl) {
+  if (-not $preservedWsl) {
+    return [IO.Directory]::Exists($directory) -and @(Get-ChildItem -LiteralPath $directory -Force).Count -gt 0
+  }
+  Assert-FleetLocalPath $preservedWsl.target
+  $item = Get-FleetPathItem $directory
+  if ($null -eq $item) { return $false }
+  if (-not $item.PSIsContainer) { return $true }
+  foreach ($entry in @(Get-ChildItem -LiteralPath $directory -Force -ErrorAction Stop)) {
+    # The companion registrar can leave its diagnostic after unregistering.
+    if ($entry.Name -cne 'companion-wsl-import-result.json') { return $true }
+    $result = Read-FleetConnectionJson $entry.FullName
+    if ((Get-Key $result 'contract') -cne 'clued.independent-ci.companion-wsl-import-result/1' -or
+        (Get-Key $result 'distro') -cne $preservedWsl.distro -or (Get-Key $result 'vhdx') -ine $preservedWsl.target -or
+        (Get-Key (Get-Key $result 'identity') 'sid') -cne $preservedWsl.companionSid) { return $true }
+  }
+  $false
+}
+
+function Get-ObservedResidue([bool]$factsPresent, [string]$targetDirectory = $VhdxDirectory, $preservedWsl) {
   $sddl = try { (Get-Acl -LiteralPath $CiRoot).Sddl } catch { '' }
   [ordered]@{ services = @(Get-Service -Name 'CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
     firewallRule = [bool](Get-NetFirewallRule -Name 'CluedCIResident-BlockOutbound' -ErrorAction SilentlyContinue)
@@ -1095,7 +1115,7 @@ function Get-ObservedResidue([bool]$factsPresent) {
     residentAce = ($sddl -and (Test-CiRootHasResidentAce $sddl (Get-ServiceSid 'CluedCIResident')))
     keptRoots = @($(if ([IO.Directory]::Exists($CiRoot)) { Get-ChildItem -LiteralPath $CiRoot -Directory -Force | Where-Object { $_.Name -like 'resident-uninstalled-*' } | ForEach-Object { $_.Name } }))
     ciTokenWithoutFacts = ([IO.File]::Exists($SecretTargets['ciToken']) -and -not $factsPresent)
-    vhdxTargetNotEmpty = ([IO.Directory]::Exists($VhdxDirectory) -and @(Get-ChildItem -LiteralPath $VhdxDirectory -Force).Count -gt 0)
+    vhdxTargetNotEmpty = (Test-FirstInstallWslTargetResidue $targetDirectory $preservedWsl)
     companionDistribution = (Get-CompanionDistributionState) }
 }
 
@@ -1167,6 +1187,7 @@ function Read-PreservedConnection([string]$controllerSid) {
       ciPrincipalRoleRef = $record['ciPrincipalRoleRef']; ciTokenPinSha256 = $record['ciTokenPinSha256'] }
     credentials = [ordered]@{ heartbeatToken = $heartbeat; upgradeToken = $upgrade }
     carriers = $carriers
+    companionWsl = Get-Key $data 'companionWsl'
   }
 }
 
@@ -1224,12 +1245,21 @@ function Invoke-HostPreparation {
   foreach ($h in @($PrereqManifestSha256, $KitSha256, $ToolchainNodeSha256, $RegistrarSha256)) { if ($h -cnotmatch '^[0-9a-f]{64}$') { Stop-Host 'USAGE' 'pinned sha256 required (install.mjs first-install-check)' } }
   Step 'operator' $operator
   $preserved = $null
+  $preservedWsl = $null
   if ($PreservedConnectionFile -or $CheckPreservedConnection) {
     $controller = Get-LocalUser -Name 'clued-control' -ErrorAction Stop
     $preserved = Read-PreservedConnection $controller.SID.Value
-    if ($CheckPreservedConnection) {
+    $preservedWsl = Get-Key $preserved 'companionWsl'
+    if ($preservedWsl -or $CheckPreservedConnection) {
       $companion = Get-LocalUser -Name $CompanionAccountName -ErrorAction Stop
       . (Join-Path $Tree 'work\independent-ci-resident-v1\rollout\fleet\package-lifecycle.ps1')
+      if ($preservedWsl) {
+        $VhdxDirectory = Get-FleetCompanionWslDirectory $preservedWsl $companion.SID.Value $Distribution
+        Assert-FleetLocalPath $preservedWsl.target
+        if ($VhdxDirectory -ieq $ImportDirectory) { throw 'NODE_COMPANION_WSL_RECORD_REFUSED' }
+      }
+    }
+    if ($CheckPreservedConnection) {
       $profile = Get-FleetProfileDirectory $companion.SID.Value
       if (-not $profile -or (Sha256File $Kit) -cne $KitSha256) { throw 'FLEET_PRESERVED_COMPANION_LOGIN_REFUSED' }
       $gh = Get-KitGhExe ([IO.File]::ReadAllText($Kit))
@@ -1253,12 +1283,12 @@ function Invoke-HostPreparation {
   $js = New-Object Web.Script.Serialization.JavaScriptSerializer
   $old = if ([IO.File]::Exists($factsFile)) { $js.DeserializeObject($Strict8.GetString([IO.File]::ReadAllBytes($factsFile))) } else { $null }
   # residue (M5); -Reset needs only that no resident is there
-  $observed = Get-ObservedResidue ($null -ne $old)
+  $observed = Get-ObservedResidue ($null -ne $old) $VhdxDirectory $preservedWsl
   if ($preserved) {
     if ($null -ne $old -and -not $ResumePreservedConnection) { Stop-Host 'FLEET_PRESERVED_INSTALL_RESIDUE' $null }
     $observed['ciTokenWithoutFacts'] = $false
   }
-  $res = Get-ResidueCodes $observed
+  $res = Get-ResidueCodes $observed $VhdxDirectory
   if (-not $Reset -and $res.Count) { Stop-Host 'FIRST_INSTALL_RESIDUE_PRESENT' ([ordered]@{ found = $res; next = 'a first install needs a clean machine: a node with a resident is reinstalled; leftovers of an uninstalled one (named above) are removed by a person first' }) }
   Step 'residue' $(if ($res.Count) { $res } else { 'none' })
   if (-not $Reset) {
