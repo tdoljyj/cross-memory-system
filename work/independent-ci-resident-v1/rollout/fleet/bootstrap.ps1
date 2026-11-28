@@ -260,6 +260,14 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0) {
       $field = Get-Key $value $key
       if ($null -ne $field) { $kept[$key] = ConvertTo-FleetDebugDiagnostic $field ($depth + 1) }
     }
+    if ((Get-Key $value 'code') -cmatch '^(DIRECTORY|FILE)_ACL_(NOT_THE_WANTED|REPAIR_FAILED|READBACK)$' -and
+        $kept['detail'] -is [Collections.IDictionary]) {
+      $detail = Get-Key $value 'detail'
+      foreach ($key in @('actual','want')) {
+        $sddl = Get-Key $detail $key
+        if ($sddl -is [string]) { $kept['detail'][$key] = Protect-FleetDebugText $sddl }
+      }
+    }
     return $kept
   }
   if ($value -is [string]) { return (Protect-FleetDebugText $value) }

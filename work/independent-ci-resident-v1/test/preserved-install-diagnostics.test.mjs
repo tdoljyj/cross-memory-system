@@ -100,6 +100,7 @@ $assignment = $bootstrapAst.Find({
 $context = @{ bindingId = ${psLiteral(binding)} }
 if ($assignment) { . ([scriptblock]::Create($assignment.Extent.Text)) }
 $protected = @{ node = 'fixture-node'; environment = @{} }
+$DebugBase = $null
 $PowerShellExe = ${psLiteral(POWERSHELL)}
 $p1Args = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ${psLiteral(child)})
 $out = ${psLiteral(output)}

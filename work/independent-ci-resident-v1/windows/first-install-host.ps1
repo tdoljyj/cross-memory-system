@@ -181,6 +181,8 @@ function Get-CiRootSddl([string]$operatorSid, [string]$controllerSid) { 'O:BAG:B
 # first-install\: the operator reads (prepare runs non-elevated); credentials\: SYSTEM and Administrators only.
 function Get-FirstInstallSddl([string]$operatorSid) { 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $operatorSid + ')' }
 function Get-AdminOnlySddl { 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
+function Get-FirstInstallFileSddl([string]$operatorSid) { 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;' + $operatorSid + ')' }
+function Get-AdminOnlyFileSddl { 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)' }
 # install-resident.ps1's own two (test-first-install-host.ps1 holds them to its text): a secret file, and its folder.
 function Get-SecretFileSddl([string]$controllerSid) { 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;' + $controllerSid + ')' }
 function Get-SecretDirectorySddl([string]$controllerSid) { 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $controllerSid + ')' }
@@ -539,15 +541,44 @@ function Invoke-Host {
   foreach ($k in @($script:Secrets.Keys)) { [Array]::Clear($script:Secrets[$k], 0, $script:Secrets[$k].Length) }; $script:Secrets.Clear()
   if ($null -ne $script:CompanionToken) { [Array]::Clear($script:CompanionToken, 0, $script:CompanionToken.Length); $script:CompanionToken = $null }
 }
-function New-Dir([string]$path, [string]$sddl) {
+# The reinstall has already verified the connection carriers. Normalize only
+# installer-owned paths and only their DACL, preserving the trusted owner.
+function Confirm-ReinstallProductAcl([string]$path, [string]$sddl, [string]$kind) {
+  if ($kind -ceq 'FILE') {
+    if ($null -eq (Get-FleetConnectionCarrier $path)) { throw 'FLEET_PRESERVED_CARRIER_CHANGED' }
+  } else { Assert-FleetLocalPath $path }
+  $owners = @('S-1-5-18', 'S-1-5-32-544')
+  $acl = Get-Acl -LiteralPath $path -ErrorAction Stop
+  $detail = [ordered]@{ path = $path; actual = $acl.Sddl; want = $sddl }
+  if (Test-SddlIs $detail.actual $sddl $owners) { return 'checked' }
+  $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+  if ($owner -cnotin $owners) { Stop-Host ($kind + '_ACL_NOT_THE_WANTED') $detail }
+  try {
+    $acl.SetSecurityDescriptorSddlForm($sddl, [Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $path -AclObject $acl -ErrorAction Stop
+  } catch {
+    $detail['why'] = $_.Exception.Message
+    Stop-Host ($kind + '_ACL_REPAIR_FAILED') $detail
+  }
+  Assert-FleetLocalPath $path
+  $readback = Get-Acl -LiteralPath $path -ErrorAction Stop
+  $detail.actual = $readback.Sddl
+  if (-not (Test-SddlIs $detail.actual $sddl @($owner))) { Stop-Host ($kind + '_ACL_READBACK') $detail }
+  'reconciled'
+}
+function New-Dir([string]$path, [string]$sddl, [switch]$ReconcileAcl) {
   if ([IO.Directory]::Exists($path)) {
+    if ($ReconcileAcl) { return (Confirm-ReinstallProductAcl $path $sddl 'DIRECTORY') }
     if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Host 'DIRECTORY_IS_A_LINK' $path }
-    if (-not (Test-SddlIs (Get-Acl -LiteralPath $path).Sddl $sddl)) { Stop-Host 'DIRECTORY_ACL_NOT_THE_WANTED' ([ordered]@{ path = $path; actual = (Get-Acl -LiteralPath $path).Sddl; want = $sddl }) }
+    $actual = (Get-Acl -LiteralPath $path).Sddl
+    if (-not (Test-SddlIs $actual $sddl)) { Stop-Host 'DIRECTORY_ACL_NOT_THE_WANTED' ([ordered]@{ path = $path; actual = $actual; want = $sddl }) }
     return 'checked'
   }
+  if ($ReconcileAcl) { Assert-FleetLocalPath $path }
   $ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetSecurityDescriptorSddlForm($sddl)
   [void][IO.Directory]::CreateDirectory($path, $ds)
-  if (-not (Test-SddlIs (Get-Acl -LiteralPath $path).Sddl $sddl)) { Stop-Host 'DIRECTORY_ACL_READBACK' $path }
+  $actual = (Get-Acl -LiteralPath $path).Sddl
+  if (-not (Test-SddlIs $actual $sddl)) { Stop-Host 'DIRECTORY_ACL_READBACK' ([ordered]@{ path = $path; actual = $actual; want = $sddl }) }
   'made'
 }
 function Write-CreateOnly([string]$path, [byte[]]$bytes, [string]$sddl) {
@@ -575,7 +606,7 @@ function Copy-PreservedCredential([string]$source, [string]$target, [scriptblock
   }) {
   $partial = $target + '.partial-' + [Guid]::NewGuid().ToString('N')
   $acl = [Security.AccessControl.FileSecurity]::new()
-  $acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)')
+  $acl.SetSecurityDescriptorSddlForm((Get-AdminOnlyFileSddl))
   $inputFile = [IO.File]::Open($source, 'Open', 'Read', 'Read')
   try {
     $output = & $Create $partial $acl
@@ -1265,9 +1296,9 @@ function Invoke-HostPreparation {
     $controller = Get-LocalUser -Name 'clued-control' -ErrorAction Stop
     $preserved = Read-PreservedConnection $controller.SID.Value
     $preservedWsl = Get-Key $preserved 'companionWsl'
+    . (Join-Path $R 'rollout\fleet\package-lifecycle.ps1')
     if ($preservedWsl -or $CheckPreservedConnection) {
       $companion = Get-LocalUser -Name $CompanionAccountName -ErrorAction Stop
-      . (Join-Path $R 'rollout\fleet\package-lifecycle.ps1')
       if ($preservedWsl) {
         $VhdxDirectory = Get-FleetCompanionWslDirectory $preservedWsl $companion.SID.Value $Distribution
         Assert-FleetLocalPath $preservedWsl.target
@@ -1294,6 +1325,7 @@ function Invoke-HostPreparation {
   }
   Enter-Step 'residue'
   $factsFile = Join-Path $FirstDir 'facts.json'
+  if ($preserved) { $null = Get-FleetConnectionCarrier $factsFile }
   $js = New-Object Web.Script.Serialization.JavaScriptSerializer
   $old = if ([IO.File]::Exists($factsFile)) { $js.DeserializeObject($Strict8.GetString([IO.File]::ReadAllBytes($factsFile))) } else { $null }
   # residue (M5); -Reset needs only that no resident is there
@@ -1428,13 +1460,13 @@ function Invoke-HostPreparation {
     # CI root, formal-spool and its outgoing and incoming, first-install, credentials, the secrets folder (Get-CiRootDirectories)
     $ci = [ordered]@{}
     $dirs = Get-CiRootDirectories $operator $controllerSid
-    foreach ($k in @($dirs.Keys)) { $ci[$k] = New-Dir $dirs[$k][0] $dirs[$k][1] }
+    foreach ($k in @($dirs.Keys)) { $ci[$k] = New-Dir $dirs[$k][0] $dirs[$k][1] -ReconcileAcl:([bool]$preserved) }
     Step 'ci-root' $ci
     Enter-Step 'runner'
     # the carrier runner: binaries and a stopped, manual service as .\clued-control; never registered with GitHub
     $runnerDir = Join-Path $ControlRoot 'runner'
-    $null = New-Dir $ControlRoot ('O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $controllerSid + ')')
-    $null = New-Dir (Split-Path -Parent $SecretTargets['appKey']) (Get-SecretDirectorySddl $controllerSid)
+    $null = New-Dir $ControlRoot ('O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $controllerSid + ')') -ReconcileAcl:([bool]$preserved)
+    $null = New-Dir (Split-Path -Parent $SecretTargets['appKey']) (Get-SecretDirectorySddl $controllerSid) -ReconcileAcl:([bool]$preserved)
     # M5: resumable and checked: a cut-off expansion is set aside and done again, a completed one is held to the pinned archive
     $runnerMark = Join-Path $ControlRoot 'runner.first-install-complete'
     $null = Expand-Verified $staged['actions-runner'] $runnerDir $runnerMark ([string]$items['actions-runner']['sha256']) $BootstrapRunnerDirectory
@@ -1454,8 +1486,9 @@ function Invoke-HostPreparation {
     $listed = (Invoke-Wsl @('--list', '--quiet') 120).stdout
     if (@($listed -split "`r?`n" | Where-Object { $_.Trim() -ceq $Distribution }).Count -eq 0) {
       if ([IO.Directory]::Exists($ImportDirectory) -and @(Get-ChildItem -LiteralPath $ImportDirectory -Force).Count) { Stop-Host 'IMPORT_DIRECTORY_NOT_EMPTY' $ImportDirectory }
-      $null = New-Dir (Split-Path -Parent $ImportDirectory) ('O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $operator + ')')
-      $null = New-Dir $ImportDirectory ('O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $operator + ')')
+      $importAcl = 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $operator + ')'
+      $null = New-Dir (Split-Path -Parent $ImportDirectory) $importAcl -ReconcileAcl:([bool]$preserved)
+      $null = New-Dir $ImportDirectory $importAcl -ReconcileAcl:([bool]$preserved)
       $imp = Invoke-Wsl @('--install', '--from-file', $staged['ubuntu-rootfs'], '--name', $Distribution, '--location', $ImportDirectory, '--no-launch')
       if ($imp.exit -ne 0) { Stop-Host 'DISTRIBUTION_INSTALL_FAILED' ([ordered]@{ exit = $imp.exit; stderr = $imp.stderr; stdout = $imp.stdout }) }
     }
@@ -1548,12 +1581,16 @@ function Invoke-HostPreparation {
     # only now, in this order (M1): facts.json (whole or not at all, create-only), then the secrets, then the companion WSL record. A run
     # cut off between them leaves facts.json without (some) secrets: the next run asks for what is missing, held to the fingerprints it
     # records, and -Reset removes it; never the App key and the ci-admission token without the facts that say whose they are.
-    if ($null -eq $old) { Write-NewFile $factsFile ($Utf8.GetBytes((ConvertTo-JsonLine $facts) + "`n")) (Get-FirstInstallSddl $operator) }
+    $factsAcl = Get-FirstInstallFileSddl $operator
+    if ($null -eq $old) { Write-NewFile $factsFile ($Utf8.GetBytes((ConvertTo-JsonLine $facts) + "`n")) $factsAcl }
+    elseif ($preserved) { $null = Confirm-ReinstallProductAcl $factsFile $factsAcl 'FILE' }
     if ($preserved) {
       foreach ($name in $preserved.carriers.Keys) {
         $target = Join-Path $CredDir $script:CredentialList.files[$name]
         if ($ResumePreservedConnection -and [IO.File]::Exists($target)) {
+          $null = Get-FleetConnectionCarrier $target
           if ((Get-SecretState $name $facts $controllerSid) -cne 'match') { throw 'FLEET_PRESERVED_CARRIER_CHANGED' }
+          $null = Confirm-ReinstallProductAcl $target (Get-AdminOnlyFileSddl) 'FILE'
           continue
         }
         Copy-PreservedCredential $preserved.carriers[$name] $target
@@ -1565,8 +1602,11 @@ function Invoke-HostPreparation {
     Clear-Secrets
     $cw = [ordered]@{ contract = 'clued.independent-ci.companion-wsl/1'; distro = $Distribution; target = ($ImportDirectory + '\ext4.vhdx'); companionSid = $nodeProfile.ownerSid; stage = 'owner-imported'; imported = $true; importedBy = $operator }
     $cwFile = Join-Path $FirstDir 'companion-wsl.json'
-    if ([IO.File]::Exists($cwFile)) { if ($Strict8.GetString([IO.File]::ReadAllBytes($cwFile)).Trim() -cne (ConvertTo-JsonLine $cw)) { Stop-Host 'COMPANION_WSL_RECORD_ALREADY_WRITTEN_DIFFERS' $cwFile } }
-    else { Write-NewFile $cwFile ($Utf8.GetBytes((ConvertTo-JsonLine $cw) + "`n")) (Get-FirstInstallSddl $operator) }
+    if ([IO.File]::Exists($cwFile)) {
+      if ($preserved) { $null = Get-FleetConnectionCarrier $cwFile }
+      if ($Strict8.GetString([IO.File]::ReadAllBytes($cwFile)).Trim() -cne (ConvertTo-JsonLine $cw)) { Stop-Host 'COMPANION_WSL_RECORD_ALREADY_WRITTEN_DIFFERS' $cwFile }
+      if ($preserved) { $null = Confirm-ReinstallProductAcl $cwFile $factsAcl 'FILE' }
+    } else { Write-NewFile $cwFile ($Utf8.GetBytes((ConvertTo-JsonLine $cw) + "`n")) $factsAcl }
     Step 'credentials' ([ordered]@{ plan = $plan.mode; companionToken = $companionSource })
     ConvertTo-JsonLine ([ordered]@{ status = 'FIRST_INSTALL_HOST_READY'; facts = $factsFile; factsSha256 = (Sha256File $factsFile); node = $nodeProfile.nodeName; credentials = $plan.mode })
   } finally {

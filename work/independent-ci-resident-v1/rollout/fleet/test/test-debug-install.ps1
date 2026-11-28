@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Work, [string]$Incoming, [switch]$HostTarget, [switch]$FailureDetails, [switch]$CarryShape,
+param([Parameter(Mandatory)][string]$Work, [string]$Incoming, [switch]$HostTarget, [switch]$FailureDetails, [switch]$CarryShape, [switch]$HostAcl,
   [switch]$ZeroNodeConsentRound, [switch]$ConsentResume, [switch]$CompanionCleanup, [switch]$CleanupCompleteResume)
 $ErrorActionPreference = 'Stop'
 $fixtureRoot = $Work
@@ -7,6 +7,89 @@ $fixtureRoot = $Work
 $Work = $fixtureRoot
 
 function Assert-Test($ok, [string]$code) { if (-not $ok) { throw $code } }
+
+if ($HostAcl) {
+  $hostScript = Join-Path $PSScriptRoot '..\..\..\windows\first-install-host.ps1'
+  . $hostScript
+  $CiRoot = Join-Path $Work 'ci'
+  $FirstDir = Join-Path $CiRoot 'first-install'
+  $CredDir = Join-Path $FirstDir 'credentials'
+  $ControlRoot = Join-Path $Work 'control'
+  $SecretTargets = @{ciToken=(Join-Path $CiRoot 'secrets\ci-admission.token'); appKey=(Join-Path $ControlRoot 'trusted\controller-checks-app.pem')}
+  $operator = 'S-1-5-21-1-2-3-1001'
+  $controller = 'S-1-5-21-1-2-3-1002'
+  $directories = Get-CiRootDirectories $operator $controller
+  $directories['control'] = @($ControlRoot, ('O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $controller + ')'))
+  $directories['trusted'] = @((Split-Path -Parent $SecretTargets.appKey), (Get-SecretDirectorySddl $controller))
+  $importAcl = 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $operator + ')'
+  $directories['import-parent'] = @((Join-Path $CiRoot 'wsl-first-install'), $importAcl)
+  $directories['import'] = @((Join-Path $CiRoot 'wsl-first-install\CluedResident-Linux'), $importAcl)
+  $script:acl = @{}
+  $script:writes = 0
+  # Exercise the real path and descriptor checks. An unelevated fixture
+  # cannot assign Administrators or SYSTEM as the owner of its directories.
+  function Get-Acl([string]$LiteralPath) {
+    $descriptor = if ([IO.File]::Exists($LiteralPath)) { [Security.AccessControl.FileSecurity]::new() }
+      else { [Security.AccessControl.DirectorySecurity]::new() }
+    $descriptor.SetSecurityDescriptorSddlForm($script:acl[$LiteralPath])
+    $descriptor
+  }
+  function Set-Acl([string]$LiteralPath, $AclObject) {
+    Assert-Test ($script:acl.ContainsKey($LiteralPath)) 'ACL_WRITE_OUTSIDE_FIXTURE'
+    $script:writes++
+    if (-not $script:dropWrite) { $script:acl[$LiteralPath] = $AclObject.Sddl }
+  }
+  function Stop-Host($code, $detail) {
+    $script:aclDetail = $detail
+    throw $code
+  }
+  function Read-Refusal([scriptblock]$action) { try { $null = & $action; 'UNEXPECTED_ACCEPTANCE' } catch { $_.Exception.Message } }
+  $script:dropWrite = $false
+  $old = (Get-AdminOnlySddl) -creplace '^O:BA', 'O:SY'
+  foreach ($dir in $directories.Values) {
+    $path, $want = $dir
+    [void][IO.Directory]::CreateDirectory($path)
+    $script:acl[$path] = $old + '(A;OICI;FR;;;AU)'
+    $code = Read-Refusal { New-Dir $path $want }
+    Assert-Test ($code -ceq 'DIRECTORY_ACL_NOT_THE_WANTED' -and $script:aclDetail.actual -and $script:aclDetail.want -ceq $want) 'FRESH_INSTALL_REPAIRED_OLD_ACL'
+    $before = $script:writes
+    try { $state = New-Dir $path $want -ReconcileAcl } catch { throw ('REINSTALL_REJECTED_OLD_ACL: ' + $_.Exception.Message) }
+    Assert-Test ($state -ceq 'reconciled' -and $script:writes -eq ($before + 1) -and
+      (Test-SddlIs $script:acl[$path] $want @('S-1-5-18', 'S-1-5-32-544'))) ('REINSTALL_DACL_NOT_APPLIED: ' + $path)
+    Assert-Test ((New-Dir $path $want -ReconcileAcl) -ceq 'checked' -and $script:writes -eq ($before + 1)) 'REINSTALL_REWROTE_MATCHING_ACL'
+  }
+  $path, $want = $directories[$CiRoot]
+  $before = $script:writes
+  $script:acl[$path] = $want -creplace '^O:BA', ('O:' + $operator)
+  Assert-Test ((Read-Refusal { New-Dir $path $want -ReconcileAcl }) -ceq 'DIRECTORY_ACL_NOT_THE_WANTED' -and
+    $script:writes -eq $before) 'REINSTALL_REPAIRED_FOREIGN_OWNER'
+  $link = Join-Path $Work 'link'
+  $null = New-Item -ItemType Junction -Path $link -Target $CiRoot
+  try {
+    $code = Read-Refusal { New-Dir (Join-Path $link 'secrets') $want -ReconcileAcl }
+    Assert-Test ($code -like 'FLEET_RESOURCE_REPARSE_POINT:*' -and $script:writes -eq $before) 'REINSTALL_FOLLOWED_PARENT_LINK'
+  } finally { [IO.Directory]::Delete($link) }
+  $script:dropWrite = $true
+  $script:acl[$path] = $old
+  Assert-Test ((Read-Refusal { New-Dir $path $want -ReconcileAcl }) -ceq 'DIRECTORY_ACL_READBACK' -and
+    $script:aclDetail.path -ceq $path -and $script:aclDetail.actual -and $script:aclDetail.want -ceq $want) 'REINSTALL_SKIPPED_READBACK'
+  $script:dropWrite = $false
+  $files = @(
+    @((Join-Path $FirstDir 'facts.json'), (Get-FirstInstallFileSddl $operator)),
+    @((Join-Path $FirstDir 'companion-wsl.json'), (Get-FirstInstallFileSddl $operator)),
+    @((Join-Path $CredDir 'resident-upgrade.token'), (Get-AdminOnlyFileSddl)),
+    @((Join-Path $CredDir 'ci-node-heartbeat.token'), (Get-AdminOnlyFileSddl))
+  )
+  foreach ($file in $files) {
+    $path, $want = $file
+    [IO.File]::WriteAllText($path, 'fixture-only')
+    $script:acl[$path] = 'O:SYG:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;AU)'
+    Assert-Test ((Confirm-ReinstallProductAcl $path $want 'FILE') -ceq 'reconciled' -and
+      (Test-SddlIs $script:acl[$path] $want @('S-1-5-18')) -and
+      [IO.File]::ReadAllText($path) -ceq 'fixture-only') 'REINSTALL_FILE_ACL_OR_BYTES'
+  }
+  return
+}
 
 if ($CompanionCleanup) {
   $sid = 'S-1-5-21-1-2-3-1002'
@@ -355,6 +438,22 @@ if ($FailureDetails) {
   Assert-Test ($detail.logs.bootstrap[0].name -ceq 'assets' -and $detail.logs.host[1].detail.path -ceq 'D:\fixture\ext4.vhdx') 'STAGE_TAIL_LOST'
   Assert-Test ($raw -notmatch "$secret|env-secret|raw-secret|field-secret|raw-unstructured-secret" -and
     (Get-Acl -LiteralPath $detailFile).Access.Where({ $_.IsInherited }).Count -gt 0) 'DIAGNOSTIC_SECRET_OR_ACL'
+
+  $actual = 'O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+  $want = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+  $aclRefusal = Get-LastJsonLine ((Invoke-FleetDebugRound {
+    $DebugBase = 'fixture'
+    $child = @{status='FIRST_INSTALL_HOST_REFUSED'; code='DIRECTORY_ACL_NOT_THE_WANTED'
+      detail=@{path='D:\fixture\ci'; actual=$actual; want=$want}}
+    $script:FleetDebugStep = 'host'
+    $script:FleetDebugHostOutput = Join-Path $Work 'stage-acl.jsonl'
+    $code = Add-StageChildFailure @{last=$child; exit=1} 'first-install-host.ps1' $script:FleetDebugHostOutput
+    Stop-StageWithCause 'FLEET_HOST_PREPARATION_FAILED' $code
+  }) -join "`n")
+  $detail = Get-LastJsonLine ([IO.File]::ReadAllText((Join-Path $aclRefusal.evidenceDirectory 'verdict.json')))
+  $aclDetail = $detail.logs.host[-1].last.detail
+  Assert-Test ($aclDetail.path -ceq 'D:\fixture\ci' -and (Get-Key $aclDetail 'actual') -ceq $actual -and
+    (Get-Key $aclDetail 'want') -ceq $want) 'P1_ACL_DESCRIPTORS_LOST'
 
   $refused = Get-LastJsonLine ((Invoke-FleetDebugRound { Stop-Bootstrap 'first-install-check' 'FIXTURE_REFUSED' @{codes=@('CHECK_ONE','CHECK_TWO')} }) -join "`n")
   $detail = Get-LastJsonLine ([IO.File]::ReadAllText((Join-Path $refused.evidenceDirectory 'verdict.json')))

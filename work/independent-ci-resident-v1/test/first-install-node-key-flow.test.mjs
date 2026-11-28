@@ -9,7 +9,7 @@ test('N7 uses the same packaged registration script for preserved preflight and 
   const resident = path.join(dir, 'work', 'independent-ci-resident-v1');
   const fleet = path.join(resident, 'rollout', 'fleet');
   fs.mkdirSync(fleet, { recursive: true });
-  fs.writeFileSync(path.join(fleet, 'package-lifecycle.ps1'), "function Get-FleetProfileDirectory { 'C:\\Users\\fixture' }\n");
+  fs.writeFileSync(path.join(fleet, 'package-lifecycle.ps1'), "function Get-FleetProfileDirectory { 'C:\\Users\\fixture' }\nfunction Get-FleetConnectionCarrier {}\n");
   fs.writeFileSync(path.join(dir, 'facts.json'), '{}');
   fs.writeFileSync(path.join(dir, 'tool.exe'), '');
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({

@@ -140,6 +140,7 @@ for (const [name, mode] of [
   ['调试清单仅在本轮显式同意时允许零节点摘牌，已经确认的同一次排空可续跑', '-ZeroNodeConsentRound'],
   ['同一包只变更停摆同意时沿用清理和验证进度', '-ConsentResume'],
   ['调试失败明细可经既有会话回传，包含异常位置和过滤后的日志尾部', '-FailureDetails'],
+  ['重装修复受信产品目录的旧 ACL 并复核，首次安装继续拒绝', '-HostAcl'],
   ['清理前和续跑时均拒绝损坏的伴随发行版暂存记录', '-CarryShape'],
 ]) {
   test(name, { skip: process.platform !== 'win32' }, async t => {
