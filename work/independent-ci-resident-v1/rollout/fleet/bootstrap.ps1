@@ -1388,20 +1388,21 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log) {
   $planArchive = Get-Key $plan 'archive_sha256'
   $packageSha = Get-Key $plan 'packageManifestSha256'
   $planCommit = Get-Key $plan 'commit'
-  $planSource = Get-Key $plan 'ciSourceManifestSha256'
+  $planSourceSha256 = Get-Key $plan 'ciSourceManifestSha256'
   $operator = Get-Key $first 'operatorSid'
   $target = Get-Key $first 'wslVhdxDirectory'
   $head = Get-Key $terminal 'packageHead'
-  $source = Get-Key $terminal 'sourceSha'
+  $sourceCommit = Get-Key $terminal 'sourceSha'
   $role = Get-Key $terminal 'role'
   $verified = Get-Key (Get-Key $terminal 'verify') 'status'
   $receiptSha = Get-Key (Get-Key $terminal 'install') 'receiptSha256'
   Assert-FleetDebugResumeCheck ($archive -ceq $planArchive) 'PLAN_ARCHIVE_SHA256' 'plan.archive_sha256' $planArchive $archive
   Assert-FleetDebugResumeCheck ($packageSha -is [string] -and $packageSha -cmatch '^[a-f0-9]{64}$') 'PLAN_PACKAGE_SHA256' 'plan.packageManifestSha256' $packageSha '64 lowercase hex digits'
+  Assert-FleetDebugResumeCheck ($planSourceSha256 -is [string] -and $planSourceSha256 -cmatch '^[a-f0-9]{64}$') 'PLAN_SOURCE_SHA256' 'plan.ciSourceManifestSha256' $planSourceSha256 '64 lowercase hex digits'
   Assert-FleetDebugResumeCheck ($head -is [string] -and $head -cmatch '^[a-f0-9]{40}$') 'TERMINAL_COMMIT_FORMAT' 'terminal.packageHead' $head '40 lowercase hex digits'
   Assert-FleetDebugResumeCheck ($head -ceq $planCommit) 'TERMINAL_COMMIT' 'terminal.packageHead' $head $planCommit
-  Assert-FleetDebugResumeCheck ($source -is [string] -and $source -cmatch '^[a-f0-9]{64}$') 'TERMINAL_SOURCE_FORMAT' 'terminal.sourceSha' $source '64 lowercase hex digits'
-  Assert-FleetDebugResumeCheck ($source -ceq $planSource) 'TERMINAL_SOURCE_SHA256' 'terminal.sourceSha' $source $planSource
+  Assert-FleetDebugResumeCheck ($sourceCommit -is [string] -and $sourceCommit -cmatch '^[a-f0-9]{40}$') 'TERMINAL_SOURCE_FORMAT' 'terminal.sourceSha' $sourceCommit '40 lowercase hex digits'
+  Assert-FleetDebugResumeCheck ($sourceCommit -ceq $planCommit) 'TERMINAL_SOURCE_COMMIT' 'terminal.sourceSha' $sourceCommit $planCommit
   Assert-FleetDebugResumeCheck ($context.operatorSid -ceq $operator) 'PLAN_OPERATOR_SID' 'plan.firstInstall.operatorSid' $operator $context.operatorSid
   Assert-FleetDebugResumeCheck ($target -is [string] -and (Test-SafePath $target)) 'PLAN_VHDX_DIRECTORY' 'plan.firstInstall.wslVhdxDirectory' $target 'safe absolute Windows path'
   Assert-FleetDebugResumeCheck (Test-LauncherRoleConfirmed $role) 'TERMINAL_ROLE' 'terminal.role' $role 'held or not-held'
@@ -1412,11 +1413,11 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log) {
   $current = Read-FleetConnectionJson (Join-Path $root 'upgrade\current.json')
   $generation = Get-Key $current 'generation'
   $currentPackage = Get-Key $current 'packageManifestSha256'
-  $currentSource = Get-Key $current 'ciSourceManifestSha256'
+  $currentSourceSha256 = Get-Key $current 'ciSourceManifestSha256'
   $currentReceipt = Get-Key $current 'installReceiptSha256'
   Assert-FleetDebugResumeCheck ($generation -eq 1) 'CURRENT_GENERATION' 'current.generation' $generation 1
   Assert-FleetDebugResumeCheck ($packageSha -ceq $currentPackage) 'CURRENT_PACKAGE_SHA256' 'current.packageManifestSha256' $currentPackage $packageSha
-  Assert-FleetDebugResumeCheck ($source -ceq $currentSource) 'CURRENT_SOURCE_SHA256' 'current.ciSourceManifestSha256' $currentSource $source
+  Assert-FleetDebugResumeCheck ($planSourceSha256 -ceq $currentSourceSha256) 'CURRENT_SOURCE_SHA256' 'current.ciSourceManifestSha256' $currentSourceSha256 $planSourceSha256
   Assert-FleetDebugResumeCheck ($receiptSha -ceq $currentReceipt) 'CURRENT_RECEIPT_SHA256' 'current.installReceiptSha256' $currentReceipt $receiptSha
   $pause = Get-Key $terminal 'pause'
   $pauseFile = Join-Path $root 'state\PAUSED.json'
@@ -1436,7 +1437,7 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log) {
     Assert-FleetDebugResumeCheck ('complete' -ceq $step) 'MISSING_PAUSE_STEP' 'progress.step' $step 'complete' -Pause
     Assert-FleetDebugResumeCheck ('COMPANION_HEADLESS_QUALIFIED' -ceq $switchStatus) 'MISSING_PAUSE_SWITCH' 'terminal.companionHeadless.status' $switchStatus 'COMPANION_HEADLESS_QUALIFIED' -Pause
   }
-  @{ archiveSha256=$archive; acceptanceSha256=$acceptance; sourceSha256=$source; commit=$head
+  @{ archiveSha256=$archive; acceptanceSha256=$acceptance; sourceSha256=$planSourceSha256; commit=$head
     terminal=$terminal; prepare=$prepare; root=$root; target=$target }
 }
 
@@ -1517,19 +1518,25 @@ function Get-FleetNewInstall($context, [string]$resultFile) {
   Assert-FleetLocalPath $resultFile
   $terminal = (Read-StageResult $resultFile).last
   if ((Get-LauncherVerdict $true $terminal).status -cne 'BOOTSTRAP_DONE') { return }
+  $receiptSha = Get-Key (Get-Key $terminal 'install') 'receiptSha256'
+  $terminalAt = [DateTimeOffset]::MinValue
+  if ($receiptSha -cnotmatch '^[0-9a-f]{64}$' -or -not [DateTimeOffset]::TryParse([string](Get-Key $terminal 'at'), [ref]$terminalAt)) { return }
   $package = Get-Key $terminal 'installedPackage'
   if ($context['debugBaseSha256']) {
-    if ((Get-Key $terminal 'sourceSha') -cne $context.sourceSha256 -or (Get-Key $terminal 'packageHead') -cne $context.commit) { return }
+    if ((Get-Key $terminal 'sourceSha') -cne $context.commit -or (Get-Key $terminal 'packageHead') -cne $context.commit) { return }
+    # Debug launchers carry the source commit in the terminal. The current
+    # generation binds the source manifest digest to the same install receipt.
+    $current = Read-FleetConnectionJson (Join-Path $FleetResources.ciRoot 'resident\upgrade\current.json')
+    if ((Get-Key $current 'generation') -ne 1 -or
+        (Get-Key $current 'ciSourceManifestSha256') -cne $context.sourceSha256 -or
+        (Get-Key $current 'installReceiptSha256') -cne $receiptSha) { return }
   } elseif ((Get-Key $package 'archiveSha256') -cne $context.archiveSha256 -or
       (Get-Key $package 'ciSourceManifestSha256') -cne $context.sourceSha256 -or
       (Get-Key $package 'commit') -cne $context.commit -or (Get-Key $package 'version') -cne $context.version) { return }
-  $receiptSha = Get-Key (Get-Key $terminal 'install') 'receiptSha256'
-  $started = [DateTimeOffset]::MinValue
-  if ($receiptSha -cnotmatch '^[0-9a-f]{64}$' -or -not [DateTimeOffset]::TryParse([string](Get-Key $terminal 'at'), [ref]$started)) { return }
   if (-not (Test-FleetInstalledReceipt $receiptSha)) { return }
   $proof = @{
     sourceSha256 = $context.sourceSha256; receiptSha256 = $receiptSha
-    startedAt = $started.ToUniversalTime().ToString('o'); localVerification = 'RESIDENT_VERIFIED_AND_COMPANION_QUALIFIED'
+    terminalAt = $terminalAt.ToUniversalTime().ToString('o'); localVerification = 'RESIDENT_VERIFIED_AND_COMPANION_QUALIFIED'
   }
   if ($context['debugBaseSha256']) {
     $pause = Get-Key $terminal 'pause'

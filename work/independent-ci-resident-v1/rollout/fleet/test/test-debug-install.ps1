@@ -45,7 +45,7 @@ if ($CompanionResume) {
   # Successful Windows/WSL install with a failed companion switch, in the
   # terminal format emitted by the round-12 launcher at 89060217f.
   $terminal = [ordered]@{contract='clued.independent-ci.source-v2-windows-launch-terminal/1'
-    status='R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; role='held'; sourceSha=$source; packageHead=$head
+    status='R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; role='held'; sourceSha=$head; packageHead=$head
     planSha256=('4'*64); uninstall=@{}; archive=@{}
     install=@{status='RESIDENT_INSTALLED'; receiptSha256=(Sha256File $receipt); started=$true; installedPackage=$null}
     parentAcl=@{}; train=@{runnerQuiet=$true; role='held'}; verify=@{status='RESIDENT_VERIFIED'; installedPackage=$null}
@@ -105,7 +105,23 @@ if ($CompanionResume) {
   $resume = Get-FleetDebugCompanionResume $ctx $progress $log
   $null = Invoke-FleetDebugCompanionResume $resume $log { throw 'QUALIFIED_SWITCH_REPEATED' }
   $proof = Get-FleetNewInstall $oldContext $log
-  Assert-Test ((Get-Key $proof 'receiptSha256') -ceq (Sha256File $receipt)) 'HELD_ROLE_LOST_INSTALL_PROOF'
+  Assert-Test ((Get-Key $proof 'receiptSha256') -ceq (Sha256File $receipt) -and
+    (Get-Key $proof 'sourceSha256') -ceq $source) 'ROUND_12_INSTALL_PROOF_LOST'
+  Assert-Test ($proof.terminalAt -ceq $terminal.at) 'INSTALL_PROOF_TERMINAL_TIME_LOST'
+  $returned.sourceSha = 'a' * 40
+  Save-FixtureJson $log $returned
+  Assert-Test ($null -eq (Get-FleetNewInstall $oldContext $log)) 'INSTALL_PROOF_ACCEPTED_WRONG_SOURCE_COMMIT'
+  $returned.sourceSha = $head
+  Save-FixtureJson $log $returned
+  $current.ciSourceManifestSha256 = '4' * 64
+  Save-FixtureJson $currentFile $current
+  Assert-Test ($null -eq (Get-FleetNewInstall $oldContext $log)) 'INSTALL_PROOF_ACCEPTED_WRONG_SOURCE_DIGEST'
+  $current.ciSourceManifestSha256 = $source
+  $current.installReceiptSha256 = '5' * 64
+  Save-FixtureJson $currentFile $current
+  Assert-Test ($null -eq (Get-FleetNewInstall $oldContext $log)) 'INSTALL_PROOF_ACCEPTED_UNBOUND_CURRENT'
+  $current.installReceiptSha256 = Sha256File $receipt
+  Save-FixtureJson $currentFile $current
   $generation = '2' * 64
   $verify = Join-Path $root "resident\$generation\windows\verify-resident.ps1"
   [void][IO.Directory]::CreateDirectory((Split-Path -Parent $verify))
@@ -151,11 +167,22 @@ if ($CompanionResume) {
   Save-FixtureJson $log $terminal
   Assert-ResumeFailure ($subjectCode + 'TERMINAL_COMMIT') 'terminal.packageHead' $terminal.packageHead $head
   $terminal.packageHead = $head
+  $terminal.sourceSha = $source
+  Save-FixtureJson $log $terminal
+  Assert-ResumeFailure ($subjectCode + 'TERMINAL_SOURCE_FORMAT') 'terminal.sourceSha' $source '40 lowercase hex digits'
+  $terminal.sourceSha = 'a' * 40
+  Save-FixtureJson $log $terminal
+  Assert-ResumeFailure ($subjectCode + 'TERMINAL_SOURCE_COMMIT') 'terminal.sourceSha' $terminal.sourceSha $head
+  $terminal.sourceSha = $head
   Save-FixtureJson $log $terminal
   $plan.archive_sha256 = $ctx.archiveSha256
   Save-FixtureJson $planFile $plan
   Assert-ResumeFailure ($subjectCode + 'PLAN_ARCHIVE_SHA256') 'plan.archive_sha256' $ctx.archiveSha256 $archive
   $plan.archive_sha256 = $archive
+  $plan.ciSourceManifestSha256 = $head
+  Save-FixtureJson $planFile $plan
+  Assert-ResumeFailure ($subjectCode + 'PLAN_SOURCE_SHA256') 'plan.ciSourceManifestSha256' $head '64 lowercase hex digits'
+  $plan.ciSourceManifestSha256 = $source
   Save-FixtureJson $planFile $plan
   $current.generation = 2
   Save-FixtureJson $currentFile $current
