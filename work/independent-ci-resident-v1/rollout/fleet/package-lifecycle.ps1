@@ -178,7 +178,7 @@ function New-FleetProgress($context, [string]$mode) {
   $operation = if ($context['reinstallOperation']) { ([Guid]$context['reinstallOperation']).ToString('N') } else { [guid]::NewGuid().ToString('N') }
   $value = [ordered]@{ contract = 'clued.fleet.lifecycle-progress/1'; operationId = $operation; mode = $mode; step = 'intent' }
   foreach ($key in @('machine','operatorSid','archiveSha256','acceptanceSha256','action')) { $value[$key] = $context[$key] }
-  foreach ($key in @('debugBaseSha256','debugBaseArchiveSha256','debugGrantId')) {
+  foreach ($key in @('debugBaseSha256','debugBaseArchiveSha256','debugGrantId','debugInstallInputsSha256')) {
     if ($context[$key]) { $value[$key] = $context[$key] }
   }
   $value
@@ -483,13 +483,18 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
     if ($Phase -ceq 'before-remove') {
       $write.command = 'delist'
       $write.method = 'reinstall'
-      if (-not $status['has_other_healthy'] -and $Context['zeroNodeConsent'] -eq $true) { $write.sole_node_agreed = $true }
+      $debug = $Context['debugBaseSha256']
+      $hasPeer = $status['has_other_healthy']
+      $consent = $Context['zeroNodeConsent'] -eq $true
+      # The server checks peer health again under its lock. An explicit debug
+      # round consent covers a peer disappearing between status and delist.
+      if ($consent -and ($debug -or -not $hasPeer)) { $write.sole_node_agreed = $true }
       $progress = $Context['drainProgress']
       $freshIntent = Get-Key $progress 'freshDrainIntent'
       $lastDrain = Get-Key $progress 'drainReceiptId'
       $same = $status['operation_id'] -ceq $operation
-      if (-not $status['has_other_healthy'] -and -not $Context['zeroNodeConsent'] -and
-          -not ($Context['debugBaseSha256'] -and $same -and $status['state'] -cin @('delisted','draining'))) {
+      $needsConsent = -not $hasPeer -and -not $consent
+      if ($needsConsent -and -not ($debug -and $same -and $status['state'] -cin @('delisted','draining'))) {
         throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT'
       }
       if (($freshIntent -or $lastDrain) -and -not $same) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
@@ -519,6 +524,7 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
         if (-not $reuseDrain) {
           if (-not $Context['requireFreshDrain'] -or $Context['mode'] -cne 'Reinstall' -or -not $progress -or
               $state -cnotin @('delisted','verifying')) { throw 'FLEET_MAINTENANCE_NOT_SAFE_TO_REMOVE' }
+          if ($needsConsent) { throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' }
           $requested = & $Now
           $progress['requireFreshDrain'] = $true
           $progress['freshDrainIntent'] = @{ afterReceiptId=$receipt; requestedAt=$requested.ToString('o') }
@@ -624,6 +630,19 @@ function Set-FleetDebugContext($context, [string]$inputFile, [string]$baseFile) 
       (Get-Key $base 'cluedDecision') -cne $context.grantId -or (Get-Key $base 'repository') -cne $context.repository -or
       (Get-Key $base 'firstInstallKitSha256') -cne (Get-Key $inputData 'firstInstallKitSha256') -or
       ($js.Serialize((Get-Key $base 'fleetRefs'))) -cne ($js.Serialize((Get-Key $inputData 'fleetRefs')))) { throw 'FLEET_DEBUG_BASE_CHANGED' }
+  $context.zeroNodeConsent = $false
+  if ($inputData.ContainsKey('zeroNodeConsent')) {
+    if ($inputData['zeroNodeConsent'] -isnot [bool]) { throw 'FLEET_DEBUG_INPUT_REFUSED' }
+    $context.zeroNodeConsent = $inputData['zeroNodeConsent']
+    [void]$inputData.Remove('zeroNodeConsent')
+  }
+  # The verified round bytes still bind the maintenance request. This separate
+  # digest lets a retry of the same installer reuse the already proven steps.
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try {
+    $inputs = [Text.Encoding]::UTF8.GetBytes($js.Serialize($inputData))
+    $context.debugInstallInputsSha256 = [BitConverter]::ToString($sha.ComputeHash($inputs)).Replace('-', '').ToLowerInvariant()
+  } finally { $sha.Dispose() }
   $context.debugBaseSha256 = Sha256File $baseFile
   $context.debugBaseArchiveSha256 = $base.archive_sha256
   $context.debugGrantId = $base.cluedDecision
@@ -1415,6 +1434,11 @@ function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh,
       if ($value.mode -cne 'Reinstall' -or ($toDebug -and -not $fromDebug -and
           ($value.archiveSha256 -cne $context.debugBaseArchiveSha256 -or $value.acceptanceSha256 -cne $toDebug))) {
         throw 'FLEET_DEBUG_PREVIOUS_OPERATION_REFUSED'
+      }
+      if ($toDebug -and $fromDebug -and $value.archiveSha256 -ceq $context.archiveSha256 -and
+          $context['debugInstallInputsSha256'] -and (Get-Key $value 'debugInstallInputsSha256') -ceq $context.debugInstallInputsSha256) {
+        $value.acceptanceSha256 = $context.acceptanceSha256
+        return $value
       }
       # A fresh round rechecks residue under the same drain. A formal package
       # for a different seal must enter the normal fresh maintenance gate.

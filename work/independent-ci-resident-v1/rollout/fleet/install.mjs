@@ -148,7 +148,9 @@ function validateInstallInput(input, now, { debug = false, draft = false } = {})
   if (!debug) return validateAcceptance(input, now, { draft });
   need(input?.contract === DEBUG_INPUT_CONTRACT && typeof input.commit === 'string' &&
     input.version === 'debug-' + input.commit.slice(0, 12), 'FLEET_DEBUG_INPUT_REFUSED');
-  validateAcceptance({ ...input, contract: ACCEPTANCE_CONTRACT }, now, { draft });
+  const { zeroNodeConsent, ...acceptance } = input;
+  need(!Object.hasOwn(input, 'zeroNodeConsent') || typeof zeroNodeConsent === 'boolean', 'FLEET_DEBUG_INPUT_REFUSED');
+  validateAcceptance({ ...acceptance, contract: ACCEPTANCE_CONTRACT }, now, { draft });
   return input;
 }
 

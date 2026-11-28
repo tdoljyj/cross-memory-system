@@ -1,4 +1,5 @@
-param([Parameter(Mandatory)][string]$Work, [string]$Incoming, [switch]$HostTarget, [switch]$FailureDetails, [switch]$CarryShape)
+param([Parameter(Mandatory)][string]$Work, [string]$Incoming, [switch]$HostTarget, [switch]$FailureDetails, [switch]$CarryShape,
+  [switch]$ZeroNodeConsentRound, [switch]$ConsentResume)
 $ErrorActionPreference = 'Stop'
 $fixtureRoot = $Work
 . (Join-Path $PSScriptRoot '..\bootstrap.ps1')
@@ -6,6 +7,115 @@ $fixtureRoot = $Work
 $Work = $fixtureRoot
 
 function Assert-Test($ok, [string]$code) { if (-not $ok) { throw $code } }
+
+if ($ZeroNodeConsentRound) {
+  $baseFile = Join-Path $Work 'debug-base.json'
+  $inputFile = Join-Path $Work 'round.debug.json'
+  $fixtureNodeId = '00000000-0000-4000-8000-000000000001'
+  $binding = '00000000-0000-4000-8000-000000000002'
+  $grant = '00000000-0000-4000-8000-000000000003'
+  $drained = '00000000-0000-4000-8000-000000000004'
+  $base = [ordered]@{ contract='clued.independent-ci.fleet-node-acceptance/1'; repository='fixture/repo'; version='g000029'
+    archive_sha256=('a' * 64); cluedDecision=$grant; fleetRefs=@{sourceAcceptanceRef=$grant}; firstInstallKitSha256=('b' * 64) }
+  [IO.File]::WriteAllText($baseFile, ($base | ConvertTo-Json -Compress))
+  $round = [ordered]@{ contract='clued.independent-ci.fleet-debug-input/1'; repository=$base.repository; version='debug-0123456789ab'
+    archive_sha256=('c' * 64); cluedDecision=$grant; fleetRefs=$base.fleetRefs; firstInstallKitSha256=$base.firstInstallKitSha256
+    ciSourceManifestSha256=('d' * 64); commit='0123456789ab0123456789ab0123456789ab0123' }
+  $case = @{ operation=$null; ready=$false; hasPeer=$false; writes=[Collections.Generic.List[object]]::new() }
+  $send = {
+    param($request)
+    if ($request.command -ceq 'delist') {
+      $case.writes.Add($request)
+      $case.operation = $request.operation_id
+      $case.ready = $true
+      $case.hasPeer = $false
+    }
+    @{status='ok'; node_id=$fixtureNodeId; binding_generation=1; grant_id=$grant; has_other_healthy=$case.hasPeer;
+      install_ready=$case.ready; state=$(if ($case.operation) {'delisted'} else {'available'}); operation_id=$case.operation; receipt_id=$drained}
+  }
+  function Read-FixtureContext {
+    [IO.File]::WriteAllText($inputFile, ($round | ConvertTo-Json -Compress))
+    $ctx = New-FleetContext $inputFile $round.archive_sha256 'S-1-5-21-1-2-3-1001' 'Install'
+    $ctx.ownerUac = $true
+    $ctx.operationId = 'e' * 32
+    $ctx.mode = 'Reinstall'
+    $ctx.nodeConnection = @{nodeId=$fixtureNodeId; bindingId=$binding; generation=1; scope='global'}
+    Set-FleetDebugContext $ctx $inputFile $baseFile
+    $ctx
+  }
+  $ZeroNodeConsent = [switch]$true # A reused administrator session may still forward its old switch.
+  $absent = Read-FixtureContext
+  $refused = Invoke-FleetMaintenance -Phase before-remove -Context $absent -Send $send
+  Assert-Test ($refused.code -ceq 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' -and $case.writes.Count -eq 0) 'NO_ROUND_CONSENT_MUST_REFUSE'
+  $round.zeroNodeConsent = 'true'
+  $invalid = try { $null = Read-FixtureContext; 'ACCEPTED' } catch { $_.Exception.Message }
+  Assert-Test ($invalid -ceq 'FLEET_DEBUG_INPUT_REFUSED') ('BAD_ROUND_CONSENT_ACCEPTED:' + $invalid)
+  $round.zeroNodeConsent = $true
+  $consent = Read-FixtureContext
+  $allowed = Invoke-FleetMaintenance -Phase before-remove -Context $consent -Send $send
+  Assert-Test ($allowed.ok -and $allowed.drained -and $case.writes.Count -eq 1 -and
+    $case.writes[0]['sole_node_agreed'] -is [bool] -and $case.writes[0].sole_node_agreed) 'ROUND_CONSENT_NOT_SENT'
+  $round.Remove('zeroNodeConsent')
+  $retry = Read-FixtureContext
+  $resumed = Invoke-FleetMaintenance -Phase before-remove -Context $retry -Send $send
+  Assert-Test ($resumed.ok -and $case.writes.Count -eq 1 -and -not $retry.zeroNodeConsent) 'SAME_DRAIN_MUST_RESUME_WITHOUT_NEW_CONSENT'
+  $retry.operationId = 'f' * 32
+  $refused = Invoke-FleetMaintenance -Phase before-remove -Context $retry -Send $send
+  Assert-Test ($refused.code -ceq 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' -and $case.writes.Count -eq 1) 'ROUND_CONSENT_LEAKED_TO_NEW_DRAIN'
+  $retry.operationId = $consent.operationId
+  $retry.requireFreshDrain = $true
+  $retry.drainProgress = New-FleetProgress $retry 'Reinstall'
+  $retry.drainProgress.drainReceiptId = '00000000-0000-4000-8000-000000000005'
+  $retry.drainJournal = Join-Path $Work 'fresh-drain.json'
+  $case.ready = $false
+  $refused = Invoke-FleetMaintenance -Phase before-remove -Context $retry -Send $send
+  $freshRefused = $refused.code -ceq 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' -and $case.writes.Count -eq 1 -and
+    -not [IO.File]::Exists($retry.drainJournal)
+  $case.writes.Clear()
+  $case.operation = $null
+  $case.hasPeer = $true
+  $allowed = Invoke-FleetMaintenance -Phase before-remove -Context $consent -Send $send
+  $peerRaceConfirmed = $allowed.ok -and $case.writes.Count -eq 1 -and $case.writes[0]['sole_node_agreed'] -eq $true
+  Assert-Test ($freshRefused -and $peerRaceConfirmed) "DRAIN_CONSENT_FRESH_REFUSED_${freshRefused}_PEER_RACE_${peerRaceConfirmed}"
+  return
+}
+
+if ($ConsentResume) {
+  $baseFile = Join-Path $Work 'debug-base.json'
+  $inputFile = Join-Path $Work 'round.debug.json'
+  $journal = Join-Path $Work 'operation.json'
+  $grant = '00000000-0000-4000-8000-000000000003'
+  $base = [ordered]@{ contract='clued.independent-ci.fleet-node-acceptance/1'; repository='fixture/repo'; version='g000029'
+    archive_sha256=('a' * 64); cluedDecision=$grant; fleetRefs=@{sourceAcceptanceRef=$grant}; firstInstallKitSha256=('b' * 64) }
+  $round = [ordered]@{ contract='clued.independent-ci.fleet-debug-input/1'; repository=$base.repository; version='debug-0123456789ab'
+    archive_sha256=('c' * 64); cluedDecision=$grant; fleetRefs=$base.fleetRefs; firstInstallKitSha256=$base.firstInstallKitSha256
+    ciSourceManifestSha256=('d' * 64); commit='0123456789ab0123456789ab0123456789ab0123'; zeroNodeConsent=$true }
+  [IO.File]::WriteAllText($baseFile, ($base | ConvertTo-Json -Compress))
+  function Read-FixtureContext {
+    [IO.File]::WriteAllText($inputFile, ($round | ConvertTo-Json -Compress))
+    $ctx = New-FleetContext $inputFile $round.archive_sha256 'S-1-5-21-1-2-3-1001' 'Install'
+    Set-FleetDebugContext $ctx $inputFile $baseFile
+    $ctx
+  }
+  $original = Read-FixtureContext
+  $progress = New-FleetProgress $original 'Reinstall'
+  $progress.step = 'verify'
+  $progress.debugCleanupComplete = $true
+  $progress.debugLaunchStarted = $true
+  $progress.drainReceiptId = '00000000-0000-4000-8000-000000000004'
+  Write-FleetProgress $journal $progress
+  $round.Remove('zeroNodeConsent')
+  $retry = Read-FixtureContext
+  $resumed = Read-FleetProgress $journal $retry -RetargetReinstall
+  Assert-Test ($resumed.step -ceq 'verify' -and $resumed.debugCleanupComplete -and $resumed.debugLaunchStarted -and
+    $resumed.drainReceiptId -ceq $progress.drainReceiptId -and $resumed.operationId -ceq $progress.operationId -and
+    $resumed.acceptanceSha256 -ceq $retry.acceptanceSha256) 'CONSENT_ONLY_CHANGE_REPEATED_CLEANUP'
+  $round.ciSourceManifestSha256 = 'f' * 64
+  $changed = Read-FixtureContext
+  $retargeted = Read-FleetProgress $journal $changed -RetargetReinstall
+  Assert-Test ($retargeted.step -ceq 'intent' -and $retargeted.debugPreviousArchiveSha256 -ceq $original.archiveSha256) 'CHANGED_INSTALL_INPUTS_REUSED_CURSOR'
+  return
+}
 
 if ($FailureDetails) {
   $FleetDebugRoot = $Work
@@ -178,6 +288,15 @@ if ($Incoming) {
     Assert-Test ($answer.archiveSha256 -ceq $again.archiveSha256) 'SNAPSHOT_CACHE'
     foreach ($file in @(Get-ChildItem $second -File)) { [IO.File]::Move($file.FullName, (Join-Path $Work $file.Name)) }
   } finally { [IO.Directory]::Move(($shared + '.off'), $shared) }
+  $inputName = 'fleet-node-debug-' + $answer.commit.Substring(0,12) + '.debug.json'
+  $incomingInput = Join-Path $Incoming $inputName
+  $originalInput = [IO.File]::ReadAllText($incomingInput)
+  try {
+    [IO.File]::WriteAllText($incomingInput, $originalInput.Replace('"zeroNodeConsent":true', '"zeroNodeConsent":false'))
+    $refused = try { $null = Copy-FleetDebugSnapshot $Incoming (Join-Path $Work 'tampered') $cache; 'ACCEPTED' }
+      catch { $_.Exception.Message }
+    Assert-Test ($refused -ceq ('LOCAL_COPY_NOT_THE_PINNED:' + $inputName)) 'SNAPSHOT_ACCEPTED_ALTERED_CONSENT'
+  } finally { [IO.File]::WriteAllText($incomingInput, $originalInput) }
   return
 }
 

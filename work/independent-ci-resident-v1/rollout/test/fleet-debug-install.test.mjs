@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { sha256 } from '../../src/canonical.mjs';
 import { acceptanceOf } from '../fleet/publish.mjs';
 import { releaseAssets } from '../fleet/test/delivery-release-fixture.mjs';
 import { git, tempDir } from '../fleet/test/fleet-fixtures.mjs';
@@ -58,17 +59,39 @@ test('调试投递使用提交字节，打包后能进调试安装检查，正�
     return { exit: run.status, result: JSON.parse(run.stdout) };
   };
   const input = path.join(round, `fleet-node-${delivery.version}.debug.json`);
+  assert.equal(Object.hasOwn(JSON.parse(await fs.readFile(input, 'utf8')), 'zeroNodeConsent'), false);
+  const consented = spawnSync(process.execPath, [fileURLToPath(debugModule), 'deliver', '--repo', repo, '--commit', commit,
+    '--base', base, '--to', target, '--out', path.join(base, 'out'), '--zero-node-consent'], { encoding: 'utf8' });
+  assert.equal(consented.status, 0, consented.stdout + consented.stderr);
+  const consentDelivery = JSON.parse(consented.stdout);
+  const inputName = path.basename(input);
+  const consentBytes = await fs.readFile(path.join(consentDelivery.directory, inputName));
+  assert.equal(JSON.parse(consentBytes).zeroNodeConsent, true);
+  const debugSums = (await fs.readFile(path.join(consentDelivery.directory, 'DEBUGSUMS'), 'utf8')).trimEnd().split(/\r?\n/);
+  assert.ok(debugSums.includes(`${sha256(consentBytes)}  ${inputName}`));
+  assert.equal(consentDelivery.archiveSha256, delivery.archiveSha256);
+  assert.equal(consentDelivery.ciSourceManifestSha256, delivery.ciSourceManifestSha256);
   const snapshot = await tempDir(t, 'debugsnapshot-');
   if (process.platform === 'win32') {
     const fixture = fileURLToPath(new URL('../fleet/test/test-debug-install.ps1', import.meta.url));
-    const run = spawnSync(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fixture, '-Work', snapshot, '-Incoming', round], { encoding: 'utf8' });
+    const run = spawnSync(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fixture, '-Work', snapshot,
+      '-Incoming', consentDelivery.directory], { encoding: 'utf8' });
     assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.deepEqual(await fs.readFile(path.join(snapshot, inputName)), consentBytes);
   } else {
     await fs.cp(round, snapshot, { recursive: true });
     const sums = await fs.readFile(path.join(round, `fleet-node-${delivery.version}.first-install.SHA256SUMS`), 'utf8');
     for (const line of sums.trimEnd().split('\n')) await fs.copyFile(path.join(target, 'inbox', 'assets', line.slice(0, 64)), path.join(snapshot, line.slice(66)));
   }
   assert.equal(call(artifact, delivery.archiveSha256, input, snapshot, true).result.status, 'FIRST_INSTALL_INPUTS_ACCEPTED');
+  const consentInput = path.join(consentDelivery.directory, inputName);
+  assert.equal(call(artifact, delivery.archiveSha256, consentInput, snapshot, true).result.status, 'FIRST_INSTALL_INPUTS_ACCEPTED');
+  const invalidConsent = path.join(target, 'invalid-consent.json');
+  await fs.writeFile(invalidConsent, JSON.stringify({ ...JSON.parse(consentBytes), zeroNodeConsent: 'true' }));
+  assert.equal(call(artifact, delivery.archiveSha256, invalidConsent, snapshot, true).result.code, 'FLEET_DEBUG_INPUT_REFUSED');
+  const formalWithConsent = path.join(target, 'formal-with-consent.json');
+  await fs.writeFile(formalWithConsent, JSON.stringify({ ...acceptance, zeroNodeConsent: true }));
+  assert.equal(call(artifact, delivery.archiveSha256, formalWithConsent, snapshot).result.code, 'FLEET_ACCEPTANCE_REFUSED');
   assert.equal(call(artifact, delivery.archiveSha256, input, round).result.code, 'FLEET_ACCEPTANCE_REFUSED');
   const tampered = path.join(base, `${w.tag}.tar`);
   await fs.appendFile(tampered, 'tampered');
@@ -112,6 +135,8 @@ test('重装准备按伴随账户记录检查外部 VHDX 目录', { skip: proces
 });
 
 for (const [name, mode] of [
+  ['调试清单仅在本轮显式同意时允许零节点摘牌，已经确认的同一次排空可续跑', '-ZeroNodeConsentRound'],
+  ['同一包只变更停摆同意时沿用清理和验证进度', '-ConsentResume'],
   ['调试失败明细可经既有会话回传，包含异常位置和过滤后的日志尾部', '-FailureDetails'],
   ['清理前和续跑时均拒绝损坏的伴随发行版暂存记录', '-CarryShape'],
 ]) {

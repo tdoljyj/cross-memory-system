@@ -471,7 +471,6 @@ function Invoke-FleetDebugSession {
         $result.commit = $inputData.commit
         $result.archiveSha256 = $inputData.archiveSha256
         $args = Get-ElevatedArguments $inputData.entry @('-Stage','debug-round','-From',$snapshot)
-        if ($ZeroNodeConsent) { $args += '-ZeroNodeConsent' }
         $run = Invoke-StageChild $PowerShellExe $args 0 $null @{ PATH='C:\Windows\System32;C:\Windows'; NODE_OPTIONS=''; NODE_PATH='' }
         $last = $run.last
         $code = [string](Get-Key $last 'code')
@@ -1474,7 +1473,6 @@ function Invoke-Stage {
         Assert-FleetDeliveryTrust (Split-Path -Parent $DebugBase)
         Assert-FleetDeliveryTrust $DebugBase
         Set-FleetDebugContext $context $protected.acceptance $DebugBase
-        $context.zeroNodeConsent = $ZeroNodeConsent.IsPresent
       }
       if ($delivery) {
         if ($context.sourceSha256 -cne $delivery.sourceSha256 -or $context.grantId -cne $delivery.grantId -or
@@ -1962,7 +1960,6 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     $out = Join-Path $script:Work 'stage.jsonl'
     $script:FleetDebugHostOutput = $out
     $args = Get-ElevatedArguments $script:Self (@('-Stage','install','-Result',$out,'-DebugBase',(Join-Path $script:From 'debug-base.json')) + $hostArgs)
-    if ($ZeroNodeConsent) { $args += '-ZeroNodeConsent' }
     $stage = Invoke-StageChild $PowerShellExe $args 0 $null $childEnv
     $last = (Read-StageResult $out).last
     if (-not $last -or ($stage.exit -ne 0 -and (Get-Key $last 'status') -cne 'BOOTSTRAP_STAGE_FAILED')) {

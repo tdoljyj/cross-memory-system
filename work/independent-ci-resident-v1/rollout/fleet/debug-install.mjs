@@ -30,7 +30,8 @@ async function acceptedMaterial(base) {
   return { acceptance, acceptanceBytes, kit, listed, images };
 }
 
-export async function deliver({ repo, commit, base, to, out = path.join(os.tmpdir(), 'fleet-debug-out'), stateCompat = null }) {
+export async function deliver({ repo, commit, base, to, out = path.join(os.tmpdir(), 'fleet-debug-out'), stateCompat = null,
+  zeroNodeConsent = false }) {
   check(HEX40.test(commit ?? ''), 'COMMIT_MUST_BE_40_LOWERCASE_HEX');
   const material = await acceptedMaterial(base);
   const version = 'debug-' + commit.slice(0, 12), tag = tagOf(version);
@@ -54,6 +55,7 @@ export async function deliver({ repo, commit, base, to, out = path.join(os.tmpdi
     delete draft.ciSourceManifestSha256;
     const { ciSourceManifestSha256 } = await sourceHashOf({ artifactPath: builtInfo.tar, artifactSha256: archiveSha256, acceptance: draft, debug: true });
     const input = { ...draft, ciSourceManifestSha256 };
+    if (zeroNodeConsent === true) input.zeroNodeConsent = true;
     await fs.mkdir(assets);
     await stageNodeEntry(build, assets);
     for (const { name, file } of build.assets.slice(0, 2)) await fs.copyFile(file, path.join(assets, name));
@@ -143,11 +145,13 @@ if (import.meta.main) {
     const [mode, ...args] = process.argv.slice(2);
     const names = mode === 'deliver' ? ['repo', 'commit', 'base', 'to', 'out', 'state-compat'] :
       mode === 'result' ? ['to', 'round'] : ['debug-tar', 'formal-tar', 'to', 'round'];
-    const { values } = parseArgs({ args, options: Object.fromEntries(names.map(name => [name, { type: 'string' }])) });
+    const options = Object.fromEntries(names.map(name => [name, { type: 'string' }]));
+    if (mode === 'deliver') options['zero-node-consent'] = { type: 'boolean' };
+    const { values } = parseArgs({ args, options });
     if (mode === 'deliver') {
       check(values.commit && values.base && values.to, 'USAGE');
       const stateCompat = values['state-compat'] ? JSON.parse(await fs.readFile(values['state-compat'], 'utf8')) : null;
-      return deliver({ ...values, repo: values.repo ?? process.cwd(), stateCompat });
+      return deliver({ ...values, repo: values.repo ?? process.cwd(), stateCompat, zeroNodeConsent: values['zero-node-consent'] });
     }
     if (mode === 'result' && values.to && values.round) return readResult(values);
     check(mode === 'compare' && values['debug-tar'] && values['formal-tar'], 'USAGE');
