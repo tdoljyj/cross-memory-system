@@ -329,12 +329,12 @@ ConvertTo-Json -Depth 6 -Compress -InputObject $out`);
   assert.deepEqual(r.notCreated, { action: null, code: 'HOST_NODE_KEY_NOT_CREATED', identity: null, encryption: null, calls: ['init-keys confirm=True provider=tpm policy=Bypass'] });
 });
 
-test('N7: the host checks the keys before its first write and creates them after the accounts, before the credentials, from the packaged script', { skip }, () => {
+test('N7: the host checks the keys before WSL preparation and creates them after the accounts, before the credentials, from the packaged script', { skip }, () => {
   const main = mainFlow();
   const at = s => { const i = main.indexOf(s); assert.ok(i >= 0, s); return i; };
-  const v1 = at("Enter-Step 'v1-base'"), check = at("Enter-Step 'node-key-check'"), wsl = at("Enter-Step 'wsl'");
+  const stage = at("Enter-Step 'stage'"), check = main.lastIndexOf('Assert-HostReadOnlyPrerequisites $NodeKeyScript'), wsl = at("Enter-Step 'wsl'");
   const accounts = at("Enter-Step 'accounts'"), step = at("Enter-Step 'node-key'\n"), credentials = at("Enter-Step 'credentials'");
-  assert.ok(v1 < check && check < wsl && accounts < step && step < credentials, JSON.stringify({ v1, check, wsl, accounts, step, credentials }));
+  assert.ok(stage < check && check < wsl && wsl < accounts && accounts < step && step < credentials, JSON.stringify({ stage, check, wsl, accounts, step, credentials }));
   assert.ok(main.includes("$NodeKeyScript = Join-Path $R 'registration\\export-node-registration.ps1'"), 'the packaged script, from the archive\'s tree');
   const text = fs.readFileSync(HOST, 'utf8');
   const fn = text.slice(text.indexOf('function Invoke-NodeKeyStep'));

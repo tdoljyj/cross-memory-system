@@ -1212,7 +1212,7 @@ function Assert-HostAccount($user) {
   }
 }
 
-function Assert-HostReadOnlyPrerequisites([string]$R) {
+function Assert-HostReadOnlyPrerequisites([string]$registrationScript) {
   Enter-Step 'v1-base'
   # v1 base: what Windows itself must have for the installer
   $base = [ordered]@{ csc = [IO.File]::Exists('C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe')
@@ -1226,8 +1226,7 @@ function Assert-HostReadOnlyPrerequisites([string]$R) {
   # N7, read only: the node's two identity keys as the packaged registration script finds them (Get-NodeKeyObservation). One of them,
   # the identity key not in the TPM, either not valid or not readable, or none and no usable TPM, is refused here, before anything is
   # installed.
-  $NodeKeyScript = Join-Path $R 'registration\export-node-registration.ps1'
-  $nodeKeys = try { Get-NodeKeyObservation $NodeKeyScript } catch { Stop-Host 'HOST_NODE_KEY_SCRIPT_REFUSED' ([string]$_.Exception.Message) }
+  $nodeKeys = try { Get-NodeKeyObservation $registrationScript } catch { Stop-Host 'HOST_NODE_KEY_SCRIPT_REFUSED' ([string]$_.Exception.Message) }
   $nodeKeyPlan = Get-NodeKeyPlan $nodeKeys
   if ($nodeKeyPlan.code) { Stop-Host $nodeKeyPlan.code $nodeKeys }
   Step 'node-key-check' ([ordered]@{ plan = $nodeKeyPlan.action; observed = $nodeKeys })
@@ -1258,6 +1257,8 @@ function Invoke-HostPreparation {
   foreach ($a in @($Tree, $PrereqDirectory, $PrereqManifest, $Kit)) { if (-not $a) { Stop-Host 'USAGE' $null } }
   foreach ($h in @($PrereqManifestSha256, $KitSha256, $ToolchainNodeSha256, $RegistrarSha256)) { if ($h -cnotmatch '^[0-9a-f]{64}$') { Stop-Host 'USAGE' 'pinned sha256 required (install.mjs first-install-check)' } }
   Step 'operator' $operator
+  $R = Join-Path $Tree 'work\independent-ci-resident-v1'
+  $NodeKeyScript = Join-Path $R 'registration\export-node-registration.ps1'
   $preserved = $null
   $preservedWsl = $null
   if ($PreservedConnectionFile -or $CheckPreservedConnection) {
@@ -1266,7 +1267,7 @@ function Invoke-HostPreparation {
     $preservedWsl = Get-Key $preserved 'companionWsl'
     if ($preservedWsl -or $CheckPreservedConnection) {
       $companion = Get-LocalUser -Name $CompanionAccountName -ErrorAction Stop
-      . (Join-Path $Tree 'work\independent-ci-resident-v1\rollout\fleet\package-lifecycle.ps1')
+      . (Join-Path $R 'rollout\fleet\package-lifecycle.ps1')
       if ($preservedWsl) {
         $VhdxDirectory = Get-FleetCompanionWslDirectory $preservedWsl $companion.SID.Value $Distribution
         Assert-FleetLocalPath $preservedWsl.target
@@ -1277,17 +1278,16 @@ function Invoke-HostPreparation {
       $profile = Get-FleetProfileDirectory $companion.SID.Value
       if (-not $profile -or (Sha256File $Kit) -cne $KitSha256) { throw 'FLEET_PRESERVED_COMPANION_LOGIN_REFUSED' }
       $gh = Get-KitGhExe ([IO.File]::ReadAllText($Kit))
-      $script = Join-Path $Tree 'work\independent-ci-resident-v1\windows\companion-gh-login.ps1'
+      $script = Join-Path $R 'windows\companion-gh-login.ps1'
       $login = Invoke-CompanionGhLogin $script 'Check' @('-Offline') $profile $companion.SID.Value $gh
       if ($login.exit -ne 0 -or $login.status -cne 'COMPANION_GH_LOGIN_READY') { throw 'FLEET_PRESERVED_COMPANION_LOGIN_REFUSED' }
       foreach ($account in @($controller, $companion, (Get-LocalUser -Name 'clued-runner' -ErrorAction SilentlyContinue))) {
         if ($null -ne $account) { Assert-HostAccount $account }
       }
-      $resident = Join-Path $Tree 'work\independent-ci-resident-v1'
-      if ((Sha256File (Join-Path $resident 'windows\CompanionTaskRegistrar.cs')) -cne $RegistrarSha256) {
+      if ((Sha256File (Join-Path $R 'windows\CompanionTaskRegistrar.cs')) -cne $RegistrarSha256) {
         throw 'FLEET_PRESERVED_REGISTRAR_PIN_REFUSED'
       }
-      Assert-HostReadOnlyPrerequisites $resident
+      Assert-HostReadOnlyPrerequisites $NodeKeyScript
       ConvertTo-JsonLine ([ordered]@{ status = 'PRESERVED_CONNECTION_CARRIERS_VERIFIED' })
       return
     }
@@ -1336,7 +1336,6 @@ function Invoke-HostPreparation {
     foreach ($d in @(Get-Key $man 'debs')) { $null = Copy-Verified (Join-Path (Join-Path $PrereqDirectory 'debs') $d['fileName']) (Join-Path $debDir $d['fileName']) $d['sha256'] $d['bytes'] }
     $debList = Join-Path $stage 'debs.sha256'
     [IO.File]::WriteAllText($debList, (Get-DebListText @(Get-Key $man 'debs')), $Utf8)
-    $R = Join-Path $Tree 'work\independent-ci-resident-v1'
     $script:FingerprintTool = Join-Path $R 'tools\secret-fingerprint.mjs'
     $script:InstallMjs = Join-Path $R 'rollout\fleet\install.mjs'
     $kitCopy = Copy-Verified $Kit (Join-Path $stage 'first-install-kit.json') $KitSha256 $null
@@ -1353,7 +1352,7 @@ function Invoke-HostPreparation {
     $GhExe = try { Get-KitGhExe ($Strict8.GetString([IO.File]::ReadAllBytes($kitCopy))) } catch { Stop-Host 'KIT_GH_EXE_REFUSED' $null }
     Step 'stage' $stage
     if ($Reset) { Enter-Step 'reset'; Invoke-Reset $old $observed $operator; return }
-    Assert-HostReadOnlyPrerequisites $R
+    Assert-HostReadOnlyPrerequisites $NodeKeyScript
     Enter-Step 'wsl'
     # WSL at the pinned version (M7)
     $wantWsl = [string](Get-Key $items['wsl'] 'version')
