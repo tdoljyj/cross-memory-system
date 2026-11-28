@@ -667,13 +667,48 @@ function Repair-FleetDebugWindowsPartial($context, [string]$prepare) {
   if (Get-FleetPathItem $root) { Remove-FleetProductPaths @($root) }
 }
 
-function Complete-FleetDebugInstall([string]$file, $context, [scriptblock]$Observe) {
+function Resume-FleetDebugPause($proof, [string]$rearmSha) {
+  $root = Join-Path $FleetResources.ciRoot 'resident'
+  $paused = Join-Path $root 'state\PAUSED.json'
+  if (-not (Get-FleetConnectionCarrier $paused)) { return }
+  $want = Get-Key $proof 'pauseSha256'
+  $requestSha = Get-Key $proof 'pauseRequestSha256'
+  # Bind the request and CAS digest to one read. The launcher's pause
+  # confirmation and its terminal's file digest are separate observations.
+  $bytes = [IO.File]::ReadAllBytes($paused)
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { $actual = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant() }
+  finally { $sha.Dispose() }
+  if ($actual -cne $want -or $requestSha -cnotmatch '^[a-f0-9]{64}$') { throw 'FLEET_DEBUG_PAUSE_CHANGED' }
+  $pause = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([Text.Encoding]::UTF8.GetString($bytes))
+  if ((Get-Key (Get-Key $pause 'source') 'requestSha256') -cne $requestSha) { throw 'FLEET_DEBUG_PAUSE_CHANGED' }
+  $receiptFile = Join-Path $root 'install\install-receipt.json'
+  Assert-FleetLocalPath $receiptFile
+  if ((Sha256File $receiptFile) -cne $proof.receiptSha256) { throw 'FLEET_DEBUG_INSTALL_NOT_CONFIRMED' }
+  $manifest = Get-Key (Read-FleetInstallReceipt $receiptFile) 'residentManifestSha256'
+  if ($manifest -cnotmatch '^[a-f0-9]{64}$') { throw 'FLEET_DEBUG_INSTALL_NOT_CONFIRMED' }
+  $door = Join-Path $root "resident\$manifest\windows\rearm-resident.ps1"
+  Assert-FleetLocalPath $door
+  if ($rearmSha -cnotmatch '^[a-f0-9]{64}$' -or (Sha256File $door) -cne $rearmSha) { throw 'FLEET_DEBUG_RESUME_DOOR_CHANGED' }
+  $run = Invoke-StageChild $PowerShellExe @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$door,
+    '-Request','Resume','-ExpectedPausedSha256',$want) 60
+  if ($run.exit -ne 0 -or (Get-Key $run.last 'status') -cne 'RESUME_REQUESTED_SERVICE_WILL_VERIFY') { throw 'FLEET_DEBUG_RESUME_REFUSED' }
+  $wait = [Diagnostics.Stopwatch]::StartNew()
+  while (Get-FleetPathItem $paused) {
+    # Match the fleet launcher's existing W1 Resume acknowledgement window.
+    if ($wait.Elapsed.TotalSeconds -ge 420) { throw 'FLEET_DEBUG_RESUME_NOT_CONFIRMED' }
+    Start-Sleep -Seconds 1
+  }
+}
+
+function Complete-FleetDebugInstall([string]$file, $context, [scriptblock]$Observe, [string]$rearmSha) {
   $progress = Read-FleetProgress $file $context
   $proof = & $Observe $context
   if (-not $progress -or $progress.step -cne 'complete' -or $progress.operationId -cne $context.operationId -or
       (Get-Key $proof 'receiptSha256') -cnotmatch '^[a-f0-9]{64}$') { throw 'FLEET_DEBUG_INSTALL_NOT_CONFIRMED' }
   $context.drainProgress = $progress
   $status = Read-FleetDebugDrain $context
+  Resume-FleetDebugPause $proof $rearmSha
   Remove-FleetCompletedCarry $context
   @{status='FLEET_DEBUG_INSTALLED'; commit=$context.commit; archiveSha256=$context.archiveSha256; sourceSha256=$context.sourceSha256
     operationId=$progress.operationId; receiptSha256=$proof.receiptSha256; drainReceiptId=$status.receipt_id}

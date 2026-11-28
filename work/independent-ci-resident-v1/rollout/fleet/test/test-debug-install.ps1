@@ -193,4 +193,41 @@ Repair-FleetDebugWindowsPartial $context $prepare
 Repair-FleetDebugWindowsPartial $context $prepare
 Assert-Test ($script:windowsCleanupCalls -eq 1 -and -not [IO.Directory]::Exists($partialRoot)) 'PARTIAL_WINDOWS_REPAIR'
 Assert-Test ([IO.File]::Exists($DebugLinuxCheckpoint) -and [IO.File]::Exists($carrier)) 'PARTIAL_WINDOWS_DELETED_OTHER_PHASE'
+
+# Exercise successful debug finalization with the real pause and receipt
+# bindings in a temp root. The installed Resume door is the only stub.
+$FleetResources.ciRoot = $Work
+$residentSha = '3' * 64
+$resumePath = Join-Path $ResidentRoot "resident\$residentSha\windows\rearm-resident.ps1"
+[void][IO.Directory]::CreateDirectory((Split-Path -Parent $resumePath))
+[IO.File]::WriteAllText($resumePath, 'fixture Resume door')
+[IO.File]::WriteAllText($installReceipt, (ConvertTo-Json -InputObject @{residentManifestSha256=$residentSha} -Compress))
+$pauseFile = Join-Path $ResidentRoot 'state\PAUSED.json'
+[void][IO.Directory]::CreateDirectory((Split-Path -Parent $pauseFile))
+$requestSha = '4' * 64
+[IO.File]::WriteAllText($pauseFile, ('{"source":{"requestSha256":"' + $requestSha + '"}}'))
+$launcherPause = Sha256File $pauseFile
+$script:resumeCalls = 0
+function Invoke-StageChild($exe, $arguments, $limitSeconds) {
+  Assert-Test ($exe -ceq $PowerShellExe -and $arguments[-5] -ceq $resumePath -and
+    $arguments[-4] -ceq '-Request' -and $arguments[-3] -ceq 'Resume' -and
+    $arguments[-2] -ceq '-ExpectedPausedSha256' -and $arguments[-1] -ceq $launcherPause) 'RESUME_CAS_ARGUMENTS'
+  $script:resumeCalls++
+  [IO.File]::Delete($pauseFile)
+  @{exit=0; last=@{status='RESUME_REQUESTED_SERVICE_WILL_VERIFY'}}
+}
+function Remove-FleetCompletedCarry($context) {}
+$proof = { @{ receiptSha256=(Sha256File $installReceipt); pauseSha256=$launcherPause; pauseRequestSha256=$requestSha } }
+$copy.commit = $PackageHead
+$null = Complete-FleetDebugInstall $journal $copy $proof (Sha256File $resumePath)
+Assert-Test ($script:resumeCalls -eq 1 -and -not [IO.File]::Exists($pauseFile)) 'DEBUG_FINALIZATION_LEFT_LAUNCHER_PAUSED'
+$null = Complete-FleetDebugInstall $journal $copy $proof (Sha256File $resumePath)
+Assert-Test ($script:resumeCalls -eq 1) 'DEBUG_FINALIZATION_RESUMED_TWICE'
+[IO.File]::WriteAllText($pauseFile, ('{"source":{"requestSha256":"' + ('5' * 64) + '"}}'))
+$launcherPause = Sha256File $pauseFile # Even if the terminal observed its digest, this is a different request.
+try {
+  $null = Complete-FleetDebugInstall $journal $copy $proof (Sha256File $resumePath)
+  throw 'INDEPENDENT_PAUSE_ACCEPTED'
+} catch { Assert-Test ($_.Exception.Message -ceq 'FLEET_DEBUG_PAUSE_CHANGED') $_.Exception.Message }
+Assert-Test ($script:resumeCalls -eq 1 -and [IO.File]::Exists($pauseFile)) 'INDEPENDENT_PAUSE_REMOVED'
 'DEBUG_ROUNDS_VERIFIED'

@@ -1976,15 +1976,20 @@ internal sealed class RenewalGateway
         Renewal.Require(Renewal.Str(target,"grant_id")==grant && target.ContainsKey("holder_package"),"FLEET_TARGET_CHANGED");
         if (!Equals(target["install_ready"],true)) {
             var info=target["holder_package"] as Dictionary<string,object>;
-            bool draining=Renewal.Str(info,"maintenance")=="delisted";
-            Renewal.Require(draining || !live.OnDuty || Equals(target["has_other_healthy"],false),"FLEET_WAITING_FOR_HANDOVER");
+            bool delisted=Renewal.Str(info,"maintenance")=="delisted";
+            Renewal.Require(delisted || !live.OnDuty || Equals(target["has_other_healthy"],false),"FLEET_WAITING_FOR_HANDOVER");
+            // A delisted row can belong to a previous Grant. Only the server
+            // knows its Grant and may replace it with this operation's intent.
+            bool poll=delisted && Renewal.Str(target,"operation_id")==operation;
             var answer=post(rpc+"/rest/v1/rpc/clued_work_verify_v1",publicKey,Renewal.Json(new {
-                p_token_hash=hash,p_input=new {action="fleet_maintenance",command=draining?"status":"delist",scope=scope,node_id=live.Node,
+                p_token_hash=hash,p_input=new {action="fleet_maintenance",command=poll?"status":"delist",scope=scope,node_id=live.Node,
                     binding_generation=live.Generation,grant_id=grant,operation_id=operation,method="in_place"}
             }));
             Renewal.Require(Renewal.Str(answer,"status")=="ok" && Renewal.Str(answer,"grant_id")==grant &&
-                answer.ContainsKey("install_ready") && Equals(answer["install_ready"],true),"FLEET_MAINTENANCE_DRAINING");
+                Renewal.Str(answer,"operation_id")==operation && answer.ContainsKey("install_ready") &&
+                Equals(answer["install_ready"],true),"FLEET_MAINTENANCE_DRAINING");
             live.FleetTarget=Probe(hash).FleetTarget;
+            Renewal.Require(Renewal.Str(live.FleetTarget,"operation_id")==operation,"FLEET_MAINTENANCE_DRAINING");
         }
     }
     void ReadProbeFields(Dictionary<string,object> reply,Renewal.Connection connection) {

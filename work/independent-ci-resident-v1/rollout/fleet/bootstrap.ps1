@@ -1126,10 +1126,16 @@ function Get-FleetNewInstall($context, [string]$resultFile) {
   $started = [DateTimeOffset]::MinValue
   if ($receiptSha -cnotmatch '^[0-9a-f]{64}$' -or -not [DateTimeOffset]::TryParse([string](Get-Key $terminal 'at'), [ref]$started)) { return }
   if (-not (Test-FleetInstalledReceipt $receiptSha)) { return }
-  @{
+  $proof = @{
     sourceSha256 = $context.sourceSha256; receiptSha256 = $receiptSha
     startedAt = $started.ToUniversalTime().ToString('o'); localVerification = 'RESIDENT_VERIFIED_AND_COMPANION_QUALIFIED'
   }
+  if ($context['debugBaseSha256']) {
+    $pause = Get-Key $terminal 'pause'
+    $proof.pauseRequestSha256 = Get-Key $pause 'requestSha256'
+    $proof.pauseSha256 = Get-Key (Get-Key $pause 'paused') 'sha256'
+  }
+  $proof
 }
 
 function Write-FleetDeliveryResult([string]$path, $delivery, [string]$phase, [string]$code, [string]$receiptSha, [string]$returnReceiptId = '') {
@@ -1546,7 +1552,8 @@ function Invoke-Stage {
         $verdict = Invoke-FleetLifecycle $context $mode $progressFile ${function:Get-FleetStepState} ${function:Invoke-FleetStep}
         $status = $verdict.status
         if ($DebugBase -and $status -ceq 'FLEET_LIFECYCLE_COMPLETE') {
-          $verdict = Complete-FleetDebugInstall $progressFile $context $context.observeInstall
+          $rearmSha = Sha256File (Join-Path $residentTree 'windows\rearm-resident.ps1')
+          $verdict = Complete-FleetDebugInstall $progressFile $context $context.observeInstall $rearmSha
           if (-not (Clear-CredentialDirectory $CredentialDirectory).cleared) { throw 'CREDENTIAL_STAGING_CLEANUP_FAILED' }
         } elseif ($context.mode -ceq 'Reinstall' -and $status -ceq 'FLEET_LIFECYCLE_COMPLETE') {
           $completionDue = $true
