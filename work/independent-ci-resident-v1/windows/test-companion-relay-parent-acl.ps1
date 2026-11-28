@@ -1,5 +1,6 @@
-# Actual PS5/TEMP NTFS checks. Only helper ASTs and the installer's two step bodies (parent-acl, companion-relay-parent-acl) execute; no
-# installer, task, service or WSL entry executes. The CI root and formal-spool are made the way the first install makes them
+# Actual PS5/TEMP NTFS checks. The installer's two step bodies (parent-acl, companion-relay-parent-acl) run on scratch directories.
+# The companion library is loaded before its task, process and WSL ports are stubbed.
+# The CI root and formal-spool are made the way the first install makes them
 # (first-install-host.ps1: one CreateDirectory with the final DACL, which Windows reads back as D:P, no AI); not elevated, TEMP only.
 param([Parameter(Mandatory)][string]$Scratch)
 Set-StrictMode -Version 2.0
@@ -21,7 +22,7 @@ foreach($name in @('install-resident.ps1','companion-headless.ps1','verify-resid
 }
 Yes ($defs['install-resident.ps1:Get-RelayParentAclPresence'] -ceq $defs['companion-headless.ps1:Get-RelayParentAclPresence']) 'one-byte-identical-pure-rule'
 foreach($n in @('Get-DaclPart','Get-DaclShape','Get-ParentAce','Get-AceKeys','Get-ParentAclState','Add-ParentAce','Get-RelayParentAclPresence','Assert-CompanionRelayParentPlan','Add-CompanionRelayParentAce','Get-CompanionRelayParentsPlan')){Yes ($defs.ContainsKey('install-resident.ps1:'+$n)) ('installer-defines-'+$n);. ([scriptblock]::Create($defs['install-resident.ps1:'+$n]))}
-foreach($n in @('Get-CompanionRelayParentPaths','Get-CompanionRelayParentsProblem','Invoke-CompanionAccountSwitch','Get-CompanionQualifyEvidence','Watch-CompanionTaskRun')){. ([scriptblock]::Create($defs['companion-headless.ps1:'+$n]))}
+. (Join-Path $here 'companion-headless.ps1')
 . ([scriptblock]::Create($defs['first-install-host.ps1:Get-CiRootSddl']))
 function Get-StepBody([string]$step){
  $s=@($asts['install-resident.ps1'].FindAll({param($n)$n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Step' -and $n.CommandElements.Count -gt 2 -and $n.CommandElements[1].Extent.Text -ceq ("'"+$step+"'")},$true))
@@ -140,6 +141,7 @@ function Get-CompanionAccountFacts { @{} };function Get-CompanionDomainCredsDisa
 function Register-CompanionFallbackTask { $script:effects++ };function Write-CompanionPending { $script:effects++ };function Stop-CompanionTask { $script:effects++ };function Get-CompanionProcessTree { @{supervisors=@()} };function Wait-CompanionTaskNotRunning {};function Register-CompanionStartTask {};function Remove-CompanionStartTask {}
 function Invoke-CompanionWslMove { [ordered]@{stage='qualified';target=(Join-Path $CiRoot 'data\ext4.vhdx');ownerRegistration=$null} };function Invoke-CompanionRegistrar { '{"code":"REGISTERED"}' }
 function Start-CompanionTask { $script:effects++ };function Wait-CompanionQualified { if($script:lateDeny){New-Parent (Join-Path $CiRoot 'formal-spool')};$null };function Get-CompanionTaskFacts { @{mode='password'} }
+function Get-CompanionTaskRunFacts { @{} }
 function ConvertTo-CompanionOrdered($value) { $value };function Write-CompanionWslRecord { $script:qualifiedWrites++ };function Remove-CompanionFallbackTask {};function Invoke-CompanionStopAndFallback { $script:fallbacks++ };function Invoke-CompanionFallback { $script:fallbacks++ }
 $CompanionPendingFile='install\companion-headless-pending.json';$node=[pscustomobject]@{ownerSid=$OwnerSid;wslDistribution='fixture'}
 New-Scene 'switch-missing';$effects=0;$qualifiedWrites=0;$fallbacks=0;$lateDeny=$false
@@ -149,6 +151,9 @@ foreach($late in @($false,$true)){
  New-Scene ('switch-'+$late);$resPlan=Get-ParentAclState $CiRoot $resident;$parentPlan=Get-CompanionRelayParentsPlan $resPlan;$null=Add-ParentAce $resPlan;foreach($p in $parentPlan){$null=Add-CompanionRelayParentAce $p}
  [void][IO.Directory]::CreateDirectory((Join-Path $CiRoot 'install'));[IO.File]::WriteAllText((Join-Path $CiRoot 'install\install-receipt.json'),'{"residentManifestSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}')
  $effects=0;$qualifiedWrites=0;$fallbacks=0;$lateDeny=$late;$r=Invoke-CompanionAccountSwitch $CiRoot $node (Join-Path $CiRoot 'data') 'account'
- if($late){Yes (-not $r.qualified -and $qualifiedWrites -eq 0 -and $fallbacks -eq 1) 'switch-final-parent-recheck-prevents-false-qualification'}else{Yes ($r.qualified -and $qualifiedWrites -eq 1) 'switch-qualifies-with-real-two-parent-proof'}
+ if($late){
+  Yes (-not $r.qualified -and $r.fellBack -and $r.failed -ceq 'COMPANION_HEADLESS_QUALIFICATION_FAILED:COMPANION_RELAY_PARENT_ACL_REFUSED' -and
+    $qualifiedWrites -eq 0 -and $fallbacks -eq 1) 'switch-final-parent-recheck-prevents-false-qualification'
+ }else{Yes ($r.qualified -and $qualifiedWrites -eq 1) 'switch-qualifies-with-real-two-parent-proof'}
 }
 [ordered]@{status='COMPANION_RELAY_PARENT_TEMP_PASS';assertions=$count;taskServiceWslEffects=$false;productionAclWrites=$false}|ConvertTo-Json -Compress
