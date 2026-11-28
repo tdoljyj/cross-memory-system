@@ -415,6 +415,9 @@ foreach ($name in @('Read-Sha256Sums', 'Get-ReleaseVersion', 'Get-RequiredAssets
     'Confirm-FleetStagePreview', 'Add-FleetConnectionPreflight', 'Add-StageChildFailure', 'Invoke-FirstInstallLauncher', 'Complete-InstallStageVerdict', 'Get-InstallStageVerdict', 'Copy-BootstrapEvidence')) {
   Yes ($functions.ContainsKey($name)) ('present:' + $name); if ($functions.ContainsKey($name)) { . ([scriptblock]::Create($functions[$name])) }
 }
+foreach ($name in @('Set-FleetChildEnvironment', 'Get-StageChildCode', 'Protect-FleetDebugText', 'ConvertTo-FleetDebugDiagnostic', 'Get-FleetDebugLogTail')) {
+  if ($functions.ContainsKey($name)) { . ([scriptblock]::Create($functions[$name])) }
+}
 Case 'lifecycle:protected journal routing' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
   $directory = Join-Path $env:TEMP ('clued-lifecycle-routing-' + [Guid]::NewGuid().ToString('N'))
@@ -1279,6 +1282,53 @@ try {
     "if (`$Grandchild) { `$null = cmd.exe /c 'echo grandchild-stderr 1>&2'; '{`"status`":`"FIRST_INSTALL_HOST_READY`"}'; exit 0 }`r`n" +
     "'{`"status`":`"STOPPED`",`"code`":`"LINUX_PHASE_B_NOT_COMPLETED`"}'`r`nthrow 'Stop-Launch: LINUX_PHASE_B_NOT_COMPLETED'`r`n", (New-Object Text.UTF8Encoding($false)))
   $childArgs = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $child)
+  Case 'debug-stage:an empty or null override removes the inherited variable' {
+    . ([scriptblock]::Create($functions['Invoke-NonElevated']))
+    $probe = Join-Path $tmp 'environment.ps1'
+    [IO.File]::WriteAllText($probe, @'
+$names = @(Get-ChildItem Env: | ForEach-Object Name)
+[pscustomobject]@{ status = 'ENVIRONMENT_OBSERVED'; nodeOptions = ($names -contains 'NODE_OPTIONS'); nodePath = ($names -contains 'NODE_PATH'); value = $env:CLUED_STAGE_TEST_VALUE } | ConvertTo-Json -Compress
+'@)
+    $names = @('NODE_OPTIONS', 'NODE_PATH')
+    $old = @{}
+    foreach ($name in $names) { $old[$name] = [Environment]::GetEnvironmentVariable($name) }
+    try {
+      foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, 'inherited-fixture') }
+      $probeArgs = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $probe)
+      $overrides = @{ NODE_OPTIONS = ''; NODE_PATH = $null; CLUED_STAGE_TEST_VALUE = 'forwarded-fixture' }
+      foreach ($run in @((Invoke-StageChild $PowerShellExe $probeArgs 20 $null $overrides), (Invoke-NonElevated $PowerShellExe $probeArgs $overrides))) {
+        Yes ($run.exit -eq 0 -and (Get-Key $run.last 'status') -ceq 'ENVIRONMENT_OBSERVED') 'debug-stage:child-observed-environment'
+        Yes ((Get-Key $run.last 'nodeOptions') -eq $false) 'debug-stage:NODE_OPTIONS-is-absent'
+        Yes ((Get-Key $run.last 'nodePath') -eq $false) 'debug-stage:NODE_PATH-is-absent'
+        Yes ((Get-Key $run.last 'value') -ceq 'forwarded-fixture') 'debug-stage:nonempty-override-is-preserved'
+      }
+      Yes ($env:NODE_OPTIONS -ceq 'inherited-fixture' -and $env:NODE_PATH -ceq 'inherited-fixture') 'debug-stage:parent-environment-is-preserved'
+    } finally { foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $old[$name]) } }
+  }
+  Case 'debug-stage:stable failures survive without raw stderr or credential suffixes' {
+    $DebugBase = 'fixture'
+    $probe = Join-Path $tmp 'refusal.ps1'
+    [IO.File]::WriteAllText($probe, @'
+param([string]$Code)
+[Console]::Error.WriteLine('unstructured warning containing FLEET_UNRELATED_CODE')
+throw $Code
+'@)
+    $log = Join-Path $tmp 'refusal.jsonl'
+    foreach ($item in @(
+        @('ENVIRONMENT_INJECTION_REFUSED:NODE_OPTIONS,DOTNET_StartupHooks', 'ENVIRONMENT_INJECTION_REFUSED:NODE_OPTIONS,DOTNET_StartupHooks', 'ENVIRONMENT_INJECTION_REFUSED'),
+        @('ELEVATED_HOST_LOADED_USER_MODULE:FixtureTools@C:\Private\fixture', 'ELEVATED_HOST_LOADED_USER_MODULE:FixtureTools', 'ELEVATED_HOST_LOADED_USER_MODULE'),
+        @('OWNER_ACCOUNT_REQUIRED', 'OWNER_ACCOUNT_REQUIRED', 'OWNER_ACCOUNT_REQUIRED'),
+        @('FLEET_CARRIER_MISSING:ciToken', 'FLEET_CARRIER_MISSING:ciToken', 'FLEET_CARRIER_MISSING:ciToken'),
+        @('CREDENTIAL_REFUSED:PRIVATE_FIXTURE_VALUE', 'CREDENTIAL_REFUSED', 'CREDENTIAL_REFUSED'))) {
+      $run = Invoke-StageChild $PowerShellExe @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $probe, $item[0]) 20
+      Yes ($run.exit -ne 0 -and $run.stderrCode -ceq $item[1]) ('debug-stage:stderr-code-' + $item[2] + ' got=' + $run.stderrCode)
+      Yes ((Add-StageChildFailure $run 'launcher' $log) -ceq $item[2]) ('debug-stage:summary-code-' + $item[2])
+      $lines = @([IO.File]::ReadAllLines($log, [Text.Encoding]::UTF8))
+      $published = @(Get-FleetDebugLogTail $lines)
+      Yes ((Get-Key $published[-1] 'stderrCode') -ceq $item[1]) ('debug-stage:published-code-' + $item[2])
+    }
+    Yes ([IO.File]::ReadAllText($log) -cnotmatch 'PRIVATE_FIXTURE_VALUE|C:\\Private|FLEET_UNRELATED_CODE') 'debug-stage:no-raw-stderr-in-log'
+  }
   Case 'h1:a-launcher-that-stops-keeps-its-terminal' {
     $r = Invoke-StageChild $PowerShellExe ($childArgs + '-RunApprovedInstall') 300
     Yes ($r.exit -eq 1 -and [string](Get-Key $r.last 'status') -ceq 'STOPPED' -and [string](Get-Key $r.last 'code') -ceq 'LINUX_PHASE_B_NOT_COMPLETED') ('h1:terminal-kept exit=' + $r.exit + ' last=' + (ConvertTo-Json $r.last -Compress))

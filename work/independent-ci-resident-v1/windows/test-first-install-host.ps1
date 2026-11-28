@@ -166,7 +166,8 @@ Yes ($prep -notmatch 'apt-get install' -and $prep -notmatch 'apt-get update' -an
 Yes ($prep -notmatch '(?m)^\s*apt' -or $prep -match 'DPkg::Lock::Timeout') 'm6:lock-timeout-wherever-apt-remains'
 Yes ($prep -match 'refuse_tail') 'm6:refusals-carry-the-stderr-tail'
 Yes ($main -match "'--exec'" -or $text -match "'--exec'") 'wsl:exec-not-the-shell'
-Yes ($main -match '\$RegistrarSha256' -and $text -notmatch "Sha256File \(Join-Path \`$R 'windows\\CompanionTaskRegistrar\.cs'\)") 'l2:registrar-pin-from-the-archive'
+# A local hash can verify the staged registrar, but it must never replace the archive pin.
+Yes ($main -match '\$RegistrarSha256' -and $text -notmatch '(?im)^\s*\$(?:script:)?RegistrarSha256\s*=') 'l2:registrar-pin-from-the-archive'
 
 # ---- token fingerprints: the same as tools/secret-fingerprint.mjs (synthetic tokens of each shape, not credentials)
 $ciTok = 'clued_bnd_' + ('Ab9_-' * 6); $hbTok = 'clued_hbt_' + ('x' * 43)

@@ -254,7 +254,7 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0) {
     $kept = [ordered]@{}
     foreach ($key in @('contract','status','stage','step','name','started','at','ms','result','code','codes','rejectCode','message','type','hresult',
         'error','exceptionChain','scriptStackTrace','invocationInfo','scriptName','scriptLineNumber','offsetInLine',
-        'child','exit','timedOut','pid','last','detail','found','foundCount','path','distro','target','why','next','completed',
+        'child','exit','timedOut','pid','last','detail','found','foundCount','path','distro','target','why','next','completed','stderrCode',
         'role','verify','companion','companionHeadless','linux','pause','notOk','launcherTail','sourcePosition',
         'inventoryFailures','evidenceError')) {
       $field = Get-Key $value $key
@@ -794,11 +794,45 @@ function Invoke-Elevated([string]$step, [string[]]$named, [int]$limitSeconds, [s
   if ($null -eq $read.last) { Stop-Bootstrap $step 'STAGE_GAVE_NO_VERDICT' ([ordered]@{ exit = $p.ExitCode; output = $result; lines = @($read.lines).Count }) }
   [ordered]@{ declined = $false; exit = $p.ExitCode; last = $read.last; output = $result }
 }
-function Invoke-NonElevated([string]$exe, [string[]]$arguments, [hashtable]$envAdd) {
+function Set-FleetChildEnvironment([Diagnostics.ProcessStartInfo]$startInfo, [hashtable]$overrides) {
+  foreach ($name in $overrides.Keys) {
+    $value = [string]$overrides[$name]
+    # An empty entry still appears in the Windows child's Env: provider.
+    if ($value.Length -eq 0) { $startInfo.EnvironmentVariables.Remove($name) }
+    else { $startInfo.EnvironmentVariables[$name] = $value }
+  }
+}
+
+function Get-StageChildCode([string]$text) {
+  # Only a standalone error code, never a token found in warning text or the
+  # PowerShell source excerpt. A suffix is data and needs a separate allowlist.
+  $match = [regex]::Match($text, '(?m)^(?:Error: )?(?<code>[A-Z][A-Z0-9]{0,88}_[A-Z0-9_]{1,89})(?::(?<detail>[^\r\n]*))?\r?$')
+  if (-not $match.Success) { return }
+  $code = $match.Groups['code'].Value
+  if ($code.Length -gt 91 -or (Protect-FleetDebugText $code) -cne $code) { return }
+  $detail = $match.Groups['detail'].Value
+  if ($detail -cin @('ciToken','appKey','upgradeToken','heartbeatToken')) { return ($code + ':' + $detail) }
+  $names = @(switch -CaseSensitive ($code) {
+    'ENVIRONMENT_INJECTION_REFUSED' {
+      $detail -split ',' | Where-Object { $_ -match '^(COR_(?:ENABLE_PROFILING|PROFILER(?:_PATH(?:_32|_64)?)?)|(?:CORECLR|COMPlus|DOTNET)_[A-Za-z0-9_]{1,64}|NODE_(?:OPTIONS|PATH))$' }
+    }
+    'ELEVATED_HOST_LOADED_USER_MODULE' {
+      $detail -split ',' | ForEach-Object {
+        # Drop ModuleBase. A path can contain private account or directory names.
+        if ($_ -cmatch '^([A-Za-z][A-Za-z0-9_.-]{0,79})@[^,]+$') { $Matches[1] }
+      }
+    }
+  })
+  $safeNames = @($names | Where-Object { (Protect-FleetDebugText $_) -ceq $_ } | Select-Object -First 10)
+  if ($safeNames.Count) { return ($code + ':' + ($safeNames -join ',')) }
+  $code
+}
+
+function Invoke-NonElevated([string]$exe, [string[]]$arguments, [hashtable]$envAdd = @{}) {
   $psi = New-Object Diagnostics.ProcessStartInfo
   $psi.FileName = $exe; $psi.Arguments = (($arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' ')
   $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
-  foreach ($k in @($envAdd.Keys)) { $psi.EnvironmentVariables[$k] = $envAdd[$k] }
+  Set-FleetChildEnvironment $psi $envAdd
   $proc = [Diagnostics.Process]::Start($psi)
   $o = $proc.StandardOutput.ReadToEndAsync(); $e = $proc.StandardError.ReadToEndAsync()
   $proc.WaitForExit()
@@ -815,7 +849,7 @@ function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSecond
   $psi = New-Object Diagnostics.ProcessStartInfo
   $psi.FileName = $exe; $psi.Arguments = (($arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' ')
   $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $false
-  foreach ($k in $envAdd.Keys) { $psi.EnvironmentVariables[$k] = $envAdd[$k] }
+  Set-FleetChildEnvironment $psi $envAdd
   $proc = [Diagnostics.Process]::Start($psi)
   $e = $proc.StandardError.ReadToEndAsync()
   $out = New-Object Text.StringBuilder
@@ -835,7 +869,7 @@ function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSecond
   $err = [string]$e.Result
   # Keep stable codes and a known script source position only. External tools can echo
   # private inputs in stderr, including in the lines around an exception.
-  $stderrCode = [regex]::Match($err, '(?<!\w)FLEET_[A-Z][A-Z0-9_]{1,89}(?::(?:ciToken|appKey|upgradeToken|heartbeatToken))?(?!\w)').Value
+  $stderrCode = if ($proc.ExitCode -ne 0) { Get-StageChildCode $err }
   $position = [regex]::Match($err, '(?i)(?:first-install-host|bootstrap|launcher|package-lifecycle|rearm-resident)\.ps1:\d{1,6}(?=\s|$)')
   [ordered]@{ exit = $proc.ExitCode; timedOut = $false; pid = $proc.Id; stdout = $out.ToString(); stderrCode = $stderrCode
     stderr = $(if ($position.Success) { $position.Value }); last = (Get-LastJsonLine $out.ToString()) }
@@ -853,21 +887,25 @@ function Get-StageVerdict($run, [string]$child) {
   if ($run.last -is [Collections.IDictionary] -and [string](Get-Key $run.last 'status')) { return $run.last }
   [ordered]@{ status = 'STAGE_CHILD_PRINTED_NO_VERDICT'; child = $child; exit = $run.exit; timedOut = $run.timedOut }
 }
-# Preserve the stderr tail of a refused child, without making the diagnostic line a stage verdict.
+# Preserve the classified code and source position without publishing raw stderr.
 function Add-StageChildFailure($run, [string]$child, [string]$out) {
-  $code = Get-Key $run 'stderrCode'
-  if (-not $code) { $code = Get-Key $run.last 'code' }
-  if ($code -cnotmatch '^[A-Z][A-Z0-9_]{1,89}(?::(?:ciToken|appKey|upgradeToken|heartbeatToken))?$') { $code = 'STAGE_CHILD_FAILED' }
+  $stderrCode = Get-Key $run 'stderrCode'
+  $terminalCode = Get-StageChildCode (Get-Key $run.last 'code')
+  $code = if ($stderrCode) { $stderrCode } elseif ($terminalCode) { $terminalCode } else { 'STAGE_CHILD_FAILED' }
+  # The session's compact result supports one cause and the legacy carrier labels.
+  $summary = if ($code -cmatch '^[A-Z][A-Z0-9_]{1,90}(?::(?:ciToken|appKey|upgradeToken|heartbeatToken))?$') { $code } else { ($code -split ':', 2)[0] }
   $position = Get-Key $run 'stderr'
-  $note = [ordered]@{ child = $child; exit = $run.exit; stderr = $position; code = $code }
+  $note = [ordered]@{ child = $child; exit = $run.exit; stderr = $position; code = $summary }
   if ($DebugBase) {
     $note.sourcePosition = $position
+    $note.stderrCode = $stderrCode
     # Save the structured terminal as one line. The launcher's JSON may span
     # more lines than the log tail, and may be followed by a diagnostic note.
     $note.last = ConvertTo-FleetDebugDiagnostic $run.last
+    if ($note.last -is [Collections.IDictionary] -and (Get-Key $note.last 'code')) { $note.last['code'] = $terminalCode }
   }
   Add-ResultLine $out (ConvertTo-JsonLine $note -Progress)
-  $code
+  $summary
 }
 # The outer run's reading of a stage's output file: every line, and the verdict (the last object with a status) or $null.
 function Read-StageResult([string]$path) {

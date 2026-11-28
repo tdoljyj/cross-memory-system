@@ -76,7 +76,7 @@ $result | ConvertTo-Json -Depth 5 -Compress
   for (const key of ['stranger', 'extraAce', 'unprotected']) assert.deepEqual(result[key], refused, key);
 });
 
-test('保留连接子进程异常时记录 stderr 尾部并保留首个 FLEET 码', { skip }, t => {
+test('保留连接子进程异常时记录安全的源码位置和首个稳定码', { skip }, t => {
   const root = tempDir(t, 'preserved-child-');
   const child = path.join(root, 'throw.ps1');
   const output = path.join(root, 'stage.jsonl');
@@ -90,7 +90,7 @@ throw 'fixture unexpected exception'
 `);
   const result = ps(`${PRELUDE}
 ${load(BOOTSTRAP, ['Get-Key', 'Get-LastJsonLine', 'Invoke-StageChild', 'Get-StageVerdict', 'Add-ResultLine',
-    'ConvertTo-JsonLine', 'ConvertTo-PlainData', 'Get-StageFailure'])}
+    'ConvertTo-JsonLine', 'ConvertTo-PlainData', 'Get-StageFailure', 'Set-FleetChildEnvironment', 'Get-StageChildCode', 'Protect-FleetDebugText'])}
 $bootstrapAst = $ast
 ${load(BOOTSTRAP, ['Add-StageChildFailure', 'Stop-StageWithCause'], [], { optional: true })}
 ${load(BOOTSTRAP, ['Add-FleetConnectionPreflight'], [], { optional: true })}
