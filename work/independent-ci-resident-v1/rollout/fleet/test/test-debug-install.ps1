@@ -72,6 +72,40 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   }
 }
 
+& {
+  function Get-FleetServices {}
+  function Get-FleetTasks {}
+  function Get-FleetFirewallRules {}
+  function Assert-FleetLocalPath {}
+  function Get-FleetPathItem {}
+  function Get-FleetProductPaths { throw 'INCOMPLETE_INVENTORY_REACHED_CLEANUP' }
+  $companionSid = 'S-1-5-21-1-2-3-1002'
+  function Get-LocalUser { @{ Name = $FleetResources.account; SID = @{ Value = $companionSid } } }
+  function Get-FleetProfileDirectory([string]$sid) {
+    if ($sid -ceq $companionSid -and $injectDenied) {
+      # Only the exception kind may escape, never the message or nested text.
+      throw [Management.Automation.MethodInvocationException]::new('fixture wrapper',
+        [Security.SecurityException]::new('denied: fixture-private-path'))
+    }
+  }
+  function Get-FleetWslRegistryRows([string]$sid) {
+    if ($sid -ceq $companionSid) {
+      @{ id = '{00000000-0000-4000-8000-000000000001}'; name = $FleetResources.distribution; basePath = 'Z:\fixture-private-path' }
+    }
+  }
+  foreach ($injectDenied in @($false, $true)) {
+    $expected = if ($injectDenied) { 'FLEET_WSL_OWNER_ACCESS_DENIED' } else { 'FLEET_WSL_REGISTRATION_PATH_REFUSED' }
+    try {
+      $null = Invoke-FleetCleanupPreflight @{}
+      throw 'INCOMPLETE_INVENTORY_ACCEPTED'
+    } catch {
+      $failure = Get-InstallStageVerdict (Get-StageFailure 'install' $_.Exception)
+      Assert-Test ($failure.code -ceq ('FLEET_LOCAL_INVENTORY_INCOMPLETE:' + $expected)) ("COMPANION_WSL_FAILURE_CODE: " + $failure.code)
+      Assert-Test ($failure.message -ceq $failure.code) 'INVENTORY_EXCEPTION_DETAIL_LEAKED'
+    }
+  }
+}
+
 # Exercise the real lifecycle and atomic on-disk cursor with the Windows and
 # service boundaries replaced by observations of a temporary fixture.
 $journal = Join-Path $Work 'operation.json'

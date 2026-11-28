@@ -806,6 +806,20 @@ function Get-FleetWslRegistryRows([string]$sid) {
   }
 }
 
+function Get-FleetWslInventoryFailureCode($exception) {
+  for ($cause = $exception; $null -ne $cause; $cause = $cause.InnerException) {
+    $code = ([string]$cause.Message -split ':', 2)[0]
+    if ($code -cin @('FLEET_WSL_OWNER_PROFILE_REFUSED', 'FLEET_WSL_OWNER_SID_REFUSED',
+        'FLEET_WSL_OWNER_HIVE_UNAVAILABLE', 'FLEET_WSL_OWNER_HIVE_NOT_UNLOADED',
+        'FLEET_WSL_REGISTRATION_CHANGED', 'FLEET_WSL_REGISTRATION_REFUSED',
+        'FLEET_WSL_REGISTRATION_PATH_REFUSED', 'FLEET_RESOURCE_REPARSE_POINT')) { return $code }
+    if ($cause -is [Security.SecurityException] -or $cause -is [UnauthorizedAccessException]) {
+      return 'FLEET_WSL_OWNER_ACCESS_DENIED'
+    }
+  }
+  'COMPANION_WSL'
+}
+
 function Get-FleetWslInventory([string]$sid, [string]$profileDirectory) {
   if ($sid -cnotmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw 'FLEET_WSL_OWNER_SID_REFUSED' }
   $dedicated = @($FleetResources.distributionDirectories | ForEach-Object { Join-Path $FleetResources.ciRoot $_ })
@@ -1012,6 +1026,7 @@ function Remove-FleetWslProducts($rows, [string]$operationId) {
 function Get-FleetInventory {
   $residue = [Collections.Generic.List[string]]::new()
   $unknown = [Collections.Generic.List[string]]::new()
+  $companionWslFailure = $null
   $wsl = @()
   try {
     foreach ($service in @(Get-FleetServices)) {
@@ -1042,14 +1057,18 @@ function Get-FleetInventory {
       $residue.Add('account:' + $account.Name)
       if ($account.Name -ieq $FleetResources.account) {
         try { $wsl += @(Get-FleetWslInventory $account.SID.Value (Get-FleetProfileDirectory $account.SID.Value)) }
-        catch { $unknown.Add('COMPANION_WSL') }
+        catch {
+          $unknown.Add('COMPANION_WSL')
+          $companionWslFailure = Get-FleetWslInventoryFailureCode $_.Exception
+        }
       }
     }
   } catch { $unknown.Add('ACCOUNTS') }
   foreach ($registration in $wsl) {
     if ($registration.kind -ceq 'dedicated') { $residue.Add('wsl:' + $registration.ownerSid + ':' + $registration.name) }
   }
-  @{ complete = $unknown.Count -eq 0; residue = $residue.ToArray(); unknown = $unknown.ToArray(); wsl = $wsl }
+  @{ complete = $unknown.Count -eq 0; residue = $residue.ToArray(); unknown = $unknown.ToArray()
+    companionWslFailure = $companionWslFailure; wsl = $wsl }
 }
 
 function Test-FleetOldConnectionSidecar {
@@ -1214,8 +1233,9 @@ function Save-FleetConnectionCarriers($context) {
 function Invoke-FleetCleanupPreflight($context) {
   $facts = Get-FleetInventory
   if (-not $facts.complete) {
-    # Send only fixed observation names through the compact round result.
+    # The running debug session accepts only one compact cause segment.
     $cause = (@($facts.unknown | Select-Object -Unique) -join '_')
+    if ($cause -ceq 'COMPANION_WSL' -and $facts['companionWslFailure']) { $cause = $facts.companionWslFailure }
     Stop-StageWithCause 'FLEET_LOCAL_INVENTORY_INCOMPLETE' $cause
   }
   $null = @(Get-FleetProductPaths)
