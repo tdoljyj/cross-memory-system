@@ -170,8 +170,7 @@ $record = Read-CompanionWslRecord ${psq(root)}
 test('伴随任务仍在排队时拒绝交接 WSL 发行版', { skip: !windows }, () => {
   const got = headlessPs(fakeScheduler(R11_QUEUED, { runExQueues: true }) + `
 Start-CompanionTask
-function Start-Sleep([int]$Milliseconds) { Invoke-FakeSleep $Milliseconds }
-$result = try { Wait-CompanionTaskNotRunning; 'quiet' } catch { $_.Exception.Message }
+$result = try { Wait-CompanionTaskNotRunning -Sleep { Invoke-FakeSleep 500 }; 'quiet' } catch { $_.Exception.Message }
 @{ result=$result; waited=$script:ms } | ConvertTo-Json -Compress`);
   assert.equal(got.result, 'COMPANION_TASK_NOT_QUIET');
   assert.equal(got.waited, 30000);
@@ -269,7 +268,7 @@ test('伴随切换回读本轮备用诊断，并拒绝旧诊断和未许可字�
       "$fallback = Join-Path $dir 'companion-wsl-import-fallback.json'",
       "$primary = Join-Path $dir 'companion-wsl-import-result.json'",
       "$distro = 'CluedResident-Linux'",
-      '$since = [DateTimeOffset]::UtcNow.AddSeconds(-2)',
+      "$since = [DateTimeOffset]'2026-11-28T16:21:51Z'",
       "$record = @{ contract='clued.independent-ci.companion-wsl-import-result/1'; vhdx=(Join-Path $dir 'ext4.vhdx');",
       "  distro=$distro; startedAt=$since.AddSeconds(-1).ToString('o'); phase='decode'; exitCode=11; refusal=$null;",
       "  file=$null; registration=$null; commands=@(); error=@{type='FormatException'; hresult='0x80131537'; message='fixture-private-value'};",

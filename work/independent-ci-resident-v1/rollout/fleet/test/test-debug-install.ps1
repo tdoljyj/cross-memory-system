@@ -1,6 +1,6 @@
 param([Parameter(Mandatory)][string]$Work, [string]$Incoming, [switch]$HostTarget, [switch]$FailureDetails, [switch]$CarryShape, [switch]$HostAcl,
   [switch]$ZeroNodeConsentRound, [switch]$ConsentResume, [switch]$CompanionCleanup, [switch]$CleanupCompleteResume,
-  [switch]$CompanionResume, [switch]$ChildExit, [switch]$ImportedReinstall)
+  [switch]$CompanionResume, [switch]$ChildExit, [switch]$ImportedReinstall, [string]$TamperedAssets)
 $ErrorActionPreference = 'Stop'
 trap { [Console]::Error.WriteLine($_.ScriptStackTrace); break }
 $fixtureRoot = $Work
@@ -9,6 +9,23 @@ $fixtureRoot = $Work
 $Work = $fixtureRoot
 
 function Assert-Test($ok, [string]$code) { if (-not $ok) { throw $code } }
+
+if ($TamperedAssets) {
+  $From = $TamperedAssets
+  # Supply a standard-user role to exercise the formal hash gate on either type of runner.
+  function New-Object {
+    param([string]$TypeName, [object[]]$ArgumentList)
+    if ($TypeName -ceq 'Security.Principal.WindowsPrincipal') {
+      $principal = [pscustomobject]@{}
+      $principal | Add-Member ScriptMethod IsInRole { param($role) $false }
+      return $principal
+    }
+    Microsoft.PowerShell.Utility\New-Object @PSBoundParameters
+  }
+  function Get-NeededPrereqs { throw 'TAMPERED_FIXTURE_PASSED_ASSET_GATE' }
+  Invoke-Bootstrap
+  throw 'TAMPERED_FIXTURE_WAS_NOT_REFUSED'
+}
 
 if ($ChildExit) {
   $source = Join-Path $PSScriptRoot '..\bootstrap.ps1'
@@ -214,7 +231,7 @@ if ($CompanionResume) {
     companion=@{started=$false; firstInstallSwitch=$true}; rearm=@{requested=$false; cleared=$false}
     companionHeadless=@{ran=$true; status='COMPANION_HEADLESS_FELL_BACK'; result=@{fellBack=$true}}
     fileLocks=@{}; linux=@{}; carriedTokens=@{}; installedPackage=$null
-    completed=@('install','verify'); at=[DateTimeOffset]::UtcNow.ToString('o')}
+    completed=@('install','verify'); at='2026-11-28T16:21:51.0000000+00:00'}
   $log = Join-Path $Work 'launcher.jsonl'
   Add-ResultLine $log (ConvertTo-Json -InputObject $terminal -Depth 6)
   $ctx = @{archiveSha256=('8'*64); acceptanceSha256=('9'*64); commit=('7'*40); sourceSha256=('6'*64);

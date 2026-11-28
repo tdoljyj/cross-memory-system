@@ -412,7 +412,7 @@ foreach ($name in @('Read-Sha256Sums', 'Get-ReleaseVersion', 'Get-RequiredAssets
     'Test-SafePath', 'Test-SafeArgument', 'Get-ExtractState', 'Get-StageFailure', 'Stop-StageWithCause', 'Test-StageOperator',
     'Sha256File', 'Invoke-StageChild', 'Clear-CredentialDirectory', 'Test-FirstInstallCheck', 'Copy-ToWork', 'Test-UnderDirectory', 'Test-LauncherRoleConfirmed', 'Get-LauncherVerdict',
     'Get-NeededPrereqs', 'Expand-Cached', 'Invoke-PrereqTar', 'Get-BootstrapUpgradeRoute', 'ConvertTo-PlainData', 'ConvertTo-JsonLine', 'Out-Result', 'Out-Step', 'Add-ResultLine', 'Get-StageVerdict', 'Read-StageResult',
-    'Confirm-FleetStagePreview', 'Add-FleetConnectionPreflight', 'Add-StageChildFailure', 'Invoke-FirstInstallLauncher', 'Complete-InstallStageVerdict', 'Get-InstallStageVerdict', 'Copy-BootstrapEvidence')) {
+    'Confirm-FleetStagePreview', 'Invoke-FleetHostChild', 'Add-FleetConnectionPreflight', 'Add-StageChildFailure', 'Invoke-FirstInstallLauncher', 'Complete-InstallStageVerdict', 'Get-InstallStageVerdict', 'Copy-BootstrapEvidence')) {
   Yes ($functions.ContainsKey($name)) ('present:' + $name); if ($functions.ContainsKey($name)) { . ([scriptblock]::Create($functions[$name])) }
 }
 foreach ($name in @('Set-FleetChildEnvironment', 'Get-StageChildCode', 'Protect-FleetDebugText', 'ConvertTo-FleetDebugDiagnostic', 'Get-FleetDebugLogTail')) {
@@ -1370,8 +1370,18 @@ throw $Code
   }
   Case 'h1:the-stages-never-merge-stderr-into-the-verdict' {
     Yes ($stageBody -notmatch '2>&1') 'h1:no-2>&1-in-Invoke-Stage'
-    Yes ($stageBody -match 'Invoke-StageChild \$PowerShellExe' -and $functions['Invoke-FirstInstallLauncher'] -match 'Invoke-StageChild \$PowerShellExe' -and
+    Yes ($stageBody -match 'Invoke-FleetHostChild' -and $functions['Invoke-FirstInstallLauncher'] -match 'Invoke-StageChild \$PowerShellExe' -and
       $functions['Invoke-FirstInstallLauncher'] -notmatch '2>&1') 'h1:host-and-launcher-through-Invoke-StageChild'
+    $hostFixture = Join-Path $tmp 'host-ready.ps1'
+    [IO.File]::WriteAllText($hostFixture, @'
+param([switch]$CheckPreservedConnection)
+if (-not $CheckPreservedConnection) { exit 7 }
+[Console]::Error.WriteLine('fixture host diagnostic')
+[Console]::WriteLine('{"status":"PRESERVED_CONNECTION_CARRIERS_VERIFIED"}')
+'@)
+    $run = Invoke-FleetHostChild @('-File', $hostFixture, '-CheckPreservedConnection') $null @{}
+    Yes ($run.exit -eq 0 -and $run.last.status -ceq 'PRESERVED_CONNECTION_CARRIERS_VERIFIED' -and
+      $run.stderr -clike '*fixture host diagnostic*') 'h1:host-child-keeps-arguments-verdict-and-stderr'
   }
   # what the pattern H1 replaced does on this host (recorded for the report, not a check): `& powershell -File <child> 2>&1` under Stop
   $old = $null

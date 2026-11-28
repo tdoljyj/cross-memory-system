@@ -246,7 +246,7 @@ $sendStatus = {
 $preview = Invoke-FleetMaintenance 'preview' $context -Send $sendStatus
 Require $preview.ok 'FIXTURE_PREVIEW_REFUSED'
 Assert-FleetPreview $preview $context
-$hostArgs = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$PSCommandPath,'-Inputs',$Inputs,'-HostChild')
+$hostArgs = @('-File',$PSCommandPath,'-Inputs',$Inputs,'-HostChild')
 if ($f.mode -ne 'candidate') {
   # The historical script's elevation probe was inline. Invoke its packaged
   # Read-PreservedConnection unchanged with the usual check-only projection.
@@ -256,7 +256,7 @@ if ($f.mode -ne 'candidate') {
   $link = @{nodeRecord=$installed; upgradeToken=@{fingerprint=(Get-FleetCarrierFingerprint $ControllerNode $tool 'ci-token' (Join-Path $carry 'resident-upgrade.token'))}}
   $projection = Join-Path $root 'connection.json'
   Put $projection ($link | ConvertTo-Json -Depth 4 -Compress)
-  $historical = Invoke-StageChild $PowerShellExe ($hostArgs + @('-PreservedConnectionFile',$projection,'-PreservedCarrierDirectory',$carry,
+  $historical = Invoke-StageChild $PowerShellExe (@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass') + $hostArgs + @('-PreservedConnectionFile',$projection,'-PreservedCarrierDirectory',$carry,
     '-PreservedNodeExe',$protected.node,'-CheckPreservedConnection')) 0 $stageOut @{}
   $position = [regex]::Match([string]$historical.stderr, 'first-install-host\.ps1:\d+').Value
   $code = [regex]::Match([string]$historical.stderr, 'FLEET_[A-Z0-9_]+(?::(?:ciToken|appKey))?').Value

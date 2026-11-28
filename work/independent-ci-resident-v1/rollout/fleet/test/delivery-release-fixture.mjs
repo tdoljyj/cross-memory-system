@@ -12,7 +12,7 @@ import { buildUniversal } from '../universal.mjs';
 import { fixtureRepo, fleetFacts, git, nodeSite, runFakeGh, sha, tempDir } from './fleet-fixtures.mjs';
 export const fixtureId = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const scope = `project:${fixtureId(2)}`;
-export async function releaseAssets(t, now, version = 'g000025', sourceFixture = null) {
+export async function releaseAssets(t, now, version = 'g000025', sourceFixture = null, { nodeExe, toolchainSha } = {}) {
   const repo = DEFAULT_REPO, tag = `fleet-node-${version}`;
   const acceptanceName = `${tag}.acceptance.json`, kitName = `${tag}.first-install-kit.json`;
   const d = await tempDir(t, 'fleet-release-');
@@ -34,7 +34,7 @@ export async function releaseAssets(t, now, version = 'g000025', sourceFixture =
     images.push(file);
   }
   const fleet = fleetFacts();
-  const template = await nodeSite(t, 'a', fleet, { now, roleImages,
+  const template = await nodeSite(t, 'a', fleet, { now, roleImages, nodeExe, toolchainSha,
     recordOverrides: { scope, appId: 101, installationId: 102, repositoryId: 103, appKeyId: 104,
       ciPrincipalBindingId: fixtureId(11), ciPrincipalRoleRef: fixtureId(14) } });
   const index = path.join(d, 'index.md'), out = path.join(d, 'release'), state = path.join(d, 'github.json');

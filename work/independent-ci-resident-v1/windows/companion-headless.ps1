@@ -746,13 +746,13 @@ function Stop-CompanionTask {
   if ($null -ne $task) { try { $task.Stop(0) } catch { } }
 }
 # A queued instance also makes IgnoreNew drop the next run.
-function Wait-CompanionTaskNotRunning {
+function Wait-CompanionTaskNotRunning([scriptblock]$Sleep = { Start-Sleep -Milliseconds 500 }) {
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
   $until = (Get-CompanionMonotonicMs) + 30000
   do {
     $state = try { [int]$svc.GetFolder('\Clued').GetTask('CluedCIResidentCompanion').State } catch { 0 }
     if ($state -notin @(2,4)) { return }
-    Start-Sleep -Milliseconds 500
+    & $Sleep
   } while ((Get-CompanionMonotonicMs) -lt $until)
   throw 'COMPANION_TASK_NOT_QUIET'
 }

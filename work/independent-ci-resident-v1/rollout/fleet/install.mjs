@@ -939,7 +939,7 @@ export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl =
   const n = f.node, H = String(hostname ?? '');
   need(exact(n, NODE_PROFILE_KEYS) && n.contract === 'clued.independent-ci.node-profile/1', 'FIRST_INSTALL_FACTS_REFUSED', 'node');
   // the derivation rules (first-install-host.ps1): the machine's own name; the carrier runner named after the node; the one distribution
-  need(H !== '' && n.hostname === H, 'FIRST_INSTALL_FACTS_NOT_THIS_MACHINE', { facts: n.hostname, machine: H });
+  need(H !== '' && n.hostname === H.toUpperCase(), 'FIRST_INSTALL_FACTS_NOT_THIS_MACHINE', { facts: n.hostname, machine: H });
   need(n.nodeName === H.toLowerCase() && n.runnerService === `actions.runner.tdoljyj-cross-memory-system.clued-ci-${n.nodeName}` && n.wslDistribution === FIRST_INSTALL_DISTRIBUTION,
     'FIRST_INSTALL_PROFILE_NOT_DERIVED', { nodeName: n.nodeName, runnerService: n.runnerService, wslDistribution: n.wslDistribution });
   need(USER_SID.test(f.operatorSid ?? '') && f.operatorSid !== n.ownerSid && f.operatorSid !== n.controllerSid, 'FIRST_INSTALL_FACTS_REFUSED', 'operatorSid');

@@ -1830,6 +1830,11 @@ function Complete-FleetReinstall([string]$progressFile, $context, $delivery, [st
   }
 }
 
+function Invoke-FleetHostChild([string[]]$p1Args, [string]$out, $environment) {
+  $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass') + $p1Args
+  Invoke-StageChild $PowerShellExe $arguments 0 $out $environment
+}
+
 function Add-FleetConnectionPreflight($context, [string]$stageDir, $protected, [string]$fingerprintTool, [string[]]$p1Args, [string]$out) {
   $context.preflightInput = @{
     connectionFile = Join-Path $stageDir 'preserved-connection.json'
@@ -1870,7 +1875,7 @@ function Add-FleetConnectionPreflight($context, [string]$stageDir, $protected, [
       companionWsl = Get-Key $connection 'companionWsl'
     }))
     $args = $p1Args + @('-PreservedConnectionFile', $connectionFile, '-PreservedCarrierDirectory', $carry, '-PreservedNodeExe', $protected.node, '-CheckPreservedConnection')
-    $run = Invoke-StageChild $PowerShellExe $args 0 $null $protected.environment
+    $run = Invoke-FleetHostChild $args $null $protected.environment
     $answer = Get-StageVerdict $run 'first-install-host.ps1'
     if ($run.exit -ne 0 -or (Get-Key $answer 'status') -cne 'PRESERVED_CONNECTION_CARRIERS_VERIFIED') {
       Stop-StageWithCause 'FLEET_PRESERVED_CONNECTION_CHECK_FAILED' (Add-StageChildFailure $run 'first-install-host.ps1' $out)
@@ -1972,7 +1977,7 @@ function Invoke-Stage {
         $context.reinstallOperation = $ReinstallOperation
       }
       $p1 = Join-Path $residentTree 'windows\first-install-host.ps1'
-      $p1Args = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $p1, '-Tree', (Join-Path $stageDir 'tree'), '-PrereqDirectory', $PrereqDirectory,
+      $p1Args = @('-File', $p1, '-Tree', (Join-Path $stageDir 'tree'), '-PrereqDirectory', $PrereqDirectory,
         '-PrereqManifest', $protected.manifest, '-PrereqManifestSha256', $PrereqManifestSha256, '-KitSha256', $KitSha256, '-ToolchainNodeSha256', $ToolchainNodeSha256,
         '-RegistrarSha256', $RegistrarSha256, '-ExpectedOperatorSid', $ExpectedOperatorSid, '-Kit', $protected.kit, '-BootstrapNodeExe', $protected.node)
       if ($DebugBase) {
@@ -2205,7 +2210,7 @@ function Invoke-Stage {
           }
           if (-not $prepare -or -not [IO.File]::Exists((Join-Path $prepare 'prepared.json'))) {
             $args = $p1Args + @('-PreservedConnectionFile', $ctx.preflightInput.connectionFile, '-PreservedCarrierDirectory', $carry, '-PreservedNodeExe', $protected.node)
-            $run = Invoke-StageChild $PowerShellExe $args 0 $out $protected.environment
+            $run = Invoke-FleetHostChild $args $out $protected.environment
             $answer = Get-StageVerdict $run 'first-install-host.ps1'
             if ($DebugBase -and (Get-Key $answer 'status') -ceq 'RESTART_THEN_RUN_THE_SAME_COMMAND') {
               $null = Add-StageChildFailure $run 'first-install-host.ps1' $out
@@ -2266,7 +2271,7 @@ function Invoke-Stage {
       Add-ResultLine $out (ConvertTo-JsonLine ([ordered]@{ credentialsLeftByAnEarlierRun = $swept.existed; removed = $swept.cleared; directory = $CredentialDirectory }) -Progress)
       if (-not $swept.cleared) { throw ('CREDENTIALS_LEFT_BY_AN_EARLIER_RUN_NOT_REMOVED:' + $CredentialDirectory) }
       if ($Reset) { $p1Args += '-Reset' }
-      $run = Invoke-StageChild $PowerShellExe $p1Args 0 $out $protected.environment
+      $run = Invoke-FleetHostChild $p1Args $out $protected.environment
       $verdict = Get-StageVerdict $run 'first-install-host.ps1'
       $status = [string](Get-Key $verdict 'status')
       $expectedStatus = if ($Reset) { 'FIRST_INSTALL_HOST_RESET' } else { 'FIRST_INSTALL_HOST_READY' }

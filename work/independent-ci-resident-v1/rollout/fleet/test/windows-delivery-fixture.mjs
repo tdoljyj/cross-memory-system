@@ -9,13 +9,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acceptanceBytes } from '../../../src/fleet-acceptance.mjs';
 import { firstInstallCheck, PLAN_CONTRACT, prepareInstall, readArchive, readKit, sourceHashOf } from '../install.mjs';
-import { allocatePackageGeneration, readBuild, stageNodeEntry } from '../publish.mjs';
+import { acceptanceOf, allocatePackageGeneration, readBuild, stageNodeEntry } from '../publish.mjs';
 import { deliveryAssetManifestName, NODE_ENTRY, sumsText } from '../delivery-assets.mjs';
 import { assertWindowsPreflight, checkCandidateBytes, checkCandidatePrerequisites, WINDOWS_PREFLIGHT_CONTRACT } from '../candidate-preflight.mjs';
 import { buildUniversal } from '../universal.mjs';
 import { extractTar } from '../tar.mjs';
 import { fingerprintAppKey } from '../../../tools/secret-fingerprint.mjs';
-import { fixtureId } from './delivery-release-fixture.mjs';
+import { fixtureId, releaseAssets } from './delivery-release-fixture.mjs';
 import { CHECKOUT, fixtureRepo, git, nodeSite, sha, tempDir } from './fleet-fixtures.mjs';
 
 const generatorHost = fileURLToPath(new URL('./launcher-check-host.py', import.meta.url));
@@ -181,19 +181,21 @@ const historicalSums = new Map([
 ]);
 const psScript = fileURLToPath(new URL('./test-preserved-preflight.ps1', import.meta.url));
 const R = 'work/independent-ci-resident-v1';
-const archiveName = 'fleet-node-g000029.tar';
+const prereqManifest = `${R}/rollout/fleet/prereq-manifest.json`;
 const kitName = 'fleet-node-g000029.first-install-kit.json';
 const acceptanceName = 'fleet-node-g000029.acceptance.json';
 
 function preflightMaterial() {
   const root = path.join(os.tmpdir(), 'fleet-preflight-material');
-  const context = readJson(path.join(root, 'context.json'));
+  const contextFile = path.join(root, 'context.json');
+  if (!fsSync.existsSync(contextFile)) return null;
+  const context = readJson(contextFile);
   const kitDir = path.join(root, 'release');
   const buildDir = fsSync.existsSync(path.join(root, 'build')) ? path.join(root, 'build') : kitDir;
   return { kitDir, buildDir, prereq: path.join(root, 'prereqs'), runId: context.runId ?? null, version: context.version, allPrereqs: context.allPrereqs };
 }
 
-async function readPreflightSubject(t, build, kitDir, acceptance, prereq, mode, allPrereqs, previous) {
+async function readPreflightSubject(t, build, kitDir, kitFile, imagePins, acceptance, prereq, mode, allPrereqs, previous) {
   const archive = path.join(build.assets[0].file);
   const tag = build.release.source.release_tag;
   const root = await tempDir(t, 'fwp-');
@@ -201,18 +203,18 @@ async function readPreflightSubject(t, build, kitDir, acceptance, prereq, mode, 
   await fs.mkdir(assets);
   await stageNodeEntry(build, assets);
   for (const asset of build.assets.slice(0, 2)) await fs.copyFile(asset.file, path.join(assets, asset.name));
-  const kitBytes = await fs.readFile(path.join(kitDir, kitName));
+  const kitBytes = await fs.readFile(path.join(kitDir, kitFile));
   const kit = readKit(kitBytes);
   const firstSums = new Map([[tag + '.first-install-kit.json', sha(kitBytes)]]);
   await fs.writeFile(path.join(assets, tag + '.first-install-kit.json'), kitBytes);
-  assert.deepEqual([...new Set(kit.images.local.map(image => image.asset))], [roleImage]);
-  const image = path.join(kitDir, roleImage);
-  // Use the original role image bytes; compute the digest from the copied file.
-  const imageCopy = path.join(assets, roleImage);
-  await fs.copyFile(image, imageCopy);
-  const imageHash = await fileSha(imageCopy);
-  assert.equal(imageHash, historicalSums.get(roleImage));
-  firstSums.set(roleImage, imageHash);
+  for (const asset of new Set(kit.images.local.map(image => image.asset))) {
+    assert.ok(imagePins.has(asset), `Missing fixture pin for ${asset}`);
+    const copy = path.join(assets, asset);
+    await fs.copyFile(path.join(kitDir, asset), copy);
+    const digest = await fileSha(copy);
+    assert.equal(digest, imagePins.get(asset));
+    firstSums.set(asset, digest);
+  }
   const firstInstallSums = sumsText(firstSums);
   await fs.writeFile(path.join(assets, tag + '.first-install.SHA256SUMS'), firstInstallSums);
   await fs.writeFile(path.join(assets, tag + '.acceptance.json'), acceptanceBytes(acceptance));
@@ -270,8 +272,83 @@ async function fileSha(file) {
   return digest.digest('hex');
 }
 
+function assertPreservedBoundary(result) {
+  assert.equal(result.status, 'PRESERVED_CONNECTION_CARRIERS_VERIFIED');
+  assert.equal(result.boundary, 'BEFORE_FLEET_CLEANUP');
+  assert.equal(result.simulatedDelist, 1);
+  assert.equal(result.longPath, 262);
+}
+
+// Required CI assembles a small, offline subject from the candidate. Windows
+// really runs Node; the other archive members are only inspected or unpacked.
+const makeFixturePrereqs = String.raw`
+import hashlib, io, json, os, sys, tarfile, zipfile
+
+manifest, directory, node = sys.argv[1:]
+with open(manifest, encoding='utf-8') as source:
+    data = json.load(source)
+for item in data['items']:
+    name = item['name']
+    filename = os.path.join(directory, item['fileName'])
+    if name == 'linux-node':
+        payload = b'fixture Linux Node bytes\n'
+        with tarfile.open(filename, 'w:xz') as archive:
+            entry = tarfile.TarInfo('fixture/bin/node')
+            entry.size = len(payload)
+            archive.addfile(entry, io.BytesIO(payload))
+    elif item['kind'] == 'zip':
+        with zipfile.ZipFile(filename, 'w') as archive:
+            if name == 'node':
+                archive.write(node, 'node.exe')
+            else:
+                member = {'python': 'python.exe', 'git': 'cmd/git.exe', 'actions-runner': 'bin/fixture.txt'}[name]
+                archive.writestr(member, 'fixture, never executed')
+    else:
+        continue
+    with open(filename, 'rb') as source:
+        item['sha256'] = hashlib.file_digest(source, 'sha256').hexdigest()
+    item['bytes'] = os.path.getsize(filename)
+with open(manifest, 'w', encoding='utf-8') as target:
+    json.dump(data, target)
+print(hashlib.sha256(payload).hexdigest())
+`;
+
+export async function checkOfflinePreservedPreflight(t) {
+  const source = await fixtureRepo(t);
+  const prereq = await tempDir(t, 'fleet-media-');
+  const { stdout } = await run('python', ['-I', '-B', '-c', makeFixturePrereqs, path.join(source.repo, prereqManifest), prereq, process.execPath],
+    { windowsHide: true });
+  git(source.repo, 'add', prereqManifest);
+  git(source.repo, 'commit', '-qm', 'pin the offline runtime fixture');
+  source.commit = git(source.repo, 'rev-parse', 'HEAD').toString().trim();
+
+  const now = Date.parse('2026-11-01T00:00:00Z');
+  const w = await releaseAssets(t, now, 'g000025', source, {
+    nodeExe: await fs.readFile(process.execPath), toolchainSha: stdout.trim(),
+  });
+  const request = readJson(w.prepared.request);
+  const acceptance = acceptanceOf(request, { decision: randomUUID(), receipt: randomUUID(), acceptedAt: new Date(now).toISOString() });
+  const kitFile = w.tag + '.first-install-kit.json';
+  const kitDir = await tempDir(t, 'fleet-kit-');
+  const imagePins = new Map();
+  for (const name of [kitFile, ...new Set(readKit(w.asset(kitFile)).images.local.map(image => image.asset))]) {
+    const asset = w.asset(name);
+    await fs.writeFile(path.join(kitDir, name), asset);
+    imagePins.set(name, sha(asset));
+  }
+  const previous = { archiveSha256: sha('previous archive'), acceptanceSha256: sha('previous acceptance'), grantId: randomUUID() };
+  const build = await readBuild(path.dirname(w.build.tar));
+  const { result } = await readPreflightSubject(t, build, kitDir, kitFile, imagePins, acceptance, prereq, 'candidate', undefined, previous);
+  assertPreservedBoundary(result);
+}
+
 export async function checkPreservedPreflight(t) {
-  const { kitDir, buildDir, prereq, runId, version: pinnedVersion, allPrereqs } = preflightMaterial();
+  const material = preflightMaterial();
+  if (!material) {
+    t.skip('可选历史回放需要预置的 g000029 发布物与钉住的运行时');
+    return;
+  }
+  const { kitDir, buildDir, prereq, runId, version: pinnedVersion, allPrereqs } = material;
   const hist = await readBuild(buildDir);
   assert.equal(hist.release.source.archive_sha256, '65bade1b81d0687be31d5192b06431e763b1a2262d3fdcb5b4ffb225dc88fef7');
   const historicalAcceptance = readJson(path.join(kitDir, acceptanceName));
@@ -296,7 +373,10 @@ export async function checkPreservedPreflight(t) {
   delete acceptance.ciSourceManifestSha256;
   const source = await sourceHashOf({ artifactPath: built.tar, artifactSha256: acceptance.archive_sha256, acceptance });
   acceptance.ciSourceManifestSha256 = source.ciSourceManifestSha256;
-  const historical = await readPreflightSubject(t, hist, kitDir, historicalAcceptance, prereq, 'historical', allPrereqs);
+  assert.deepEqual([...new Set(readKit(await fs.readFile(path.join(kitDir, kitName))).images.local.map(image => image.asset))], [roleImage]);
+  const readSubject = (build, acceptance, mode, previous) =>
+    readPreflightSubject(t, build, kitDir, kitName, historicalSums, acceptance, prereq, mode, allPrereqs, previous);
+  const historical = await readSubject(hist, historicalAcceptance, 'historical');
   assert.deepEqual(historical.result, {
     status: 'HISTORICAL_REPLAY', firstInstall: 'FIRST_INSTALL_INPUTS_ACCEPTED', code: 'FLEET_PRESERVED_INPUT_REFUSED',
     position: 'first-install-host.ps1:1090', exit: 1, cleanup: 0,
@@ -304,17 +384,13 @@ export async function checkPreservedPreflight(t) {
   const baseline = await buildUniversal({ repo: CHECKOUT, commit: aclBaselineCommit, version, out: path.join(tmp, 'acl-baseline') });
   const aclAcceptance = { ...acceptance, commit: aclBaselineCommit, archive_sha256: baseline.source.archive_sha256 };
   const aclBuild = await readBuild(path.dirname(baseline.tar));
-  const acl = await readPreflightSubject(t, aclBuild, kitDir, aclAcceptance, prereq, 'baseline-acl');
+  const acl = await readSubject(aclBuild, aclAcceptance, 'baseline-acl');
   assert.equal(acl.result.code, 'FLEET_PRESERVED_CARRIER_REFUSED:ciToken');
   assert.equal(acl.result.exit, 1);
   const previous = { archiveSha256: historicalAcceptance.archive_sha256,
     acceptanceSha256: await fileSha(path.join(kitDir, acceptanceName)), grantId: historicalAcceptance.cluedDecision };
-  const { result, pins, byteSubject, manifestSha, firstInstallSumsSha } = await readPreflightSubject(
-    t, candidate, kitDir, acceptance, prereq, 'candidate', allPrereqs, previous);
-  assert.equal(result.status, 'PRESERVED_CONNECTION_CARRIERS_VERIFIED');
-  assert.equal(result.boundary, 'BEFORE_FLEET_CLEANUP');
-  assert.equal(result.simulatedDelist, 1);
-  assert.equal(result.longPath, 262);
+  const { result, pins, byteSubject, manifestSha, firstInstallSumsSha } = await readSubject(candidate, acceptance, 'candidate', previous);
+  assertPreservedBoundary(result);
   const evidence = {
     contract: WINDOWS_PREFLIGHT_CONTRACT, ciTest: 'rollout/test/fleet-delivery-windows.test.mjs',
     runId, status: result.status, boundary: result.boundary, version, commit,

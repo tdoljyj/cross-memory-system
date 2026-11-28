@@ -7,7 +7,8 @@ if ($errors.Count) { throw $errors[0] }
 $pins = [regex]::Match($source, '(?s)#region pins\s+(.+?)#endregion pins').Groups[1].Value
 . ([scriptblock]::Create($pins))
 foreach ($name in @('Test-PreparedW1','Assert-CiInstallBaseline','Restore-W1Pause','Get-FileSha','Sha256Bytes','Get-Key','Parse-Json',
-    'Wait-Until','Stop-Launch','Write-Json','Write-New','Invoke-Child','Step-SweepCarry','Step-Output','Restore-CompanionTaskTriggers')) {
+    'Wait-Until','Stop-Launch','Write-Json','Write-New','Invoke-Child','Step-SweepCarry','Step-Output','Restore-CompanionTaskTriggers',
+    'Read-DebugWindowsInstall')) {
   $fn = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name}, $true)
   if ($fn) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
@@ -53,6 +54,7 @@ $W1Restore = @{armed=$false;result=$null}; $Done = New-Object 'Collections.Gener
 $CompanionTaskRestore = [ordered]@{ disabled = [Collections.Generic.List[object]]::new(); restart = $false; uninstallStarted = $false }
 $CarriedTokens = @{}; $calls = New-Object Collections.ArrayList
 $Progress = @{}
+$DebugRetry = $false
 function Step-Identity {}
 function Step-HostHygiene {}
 $sweep = (Get-Command Step-SweepCarry).ScriptBlock

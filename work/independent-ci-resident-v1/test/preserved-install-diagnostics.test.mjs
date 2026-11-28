@@ -93,7 +93,7 @@ ${load(BOOTSTRAP, ['Get-Key', 'Get-LastJsonLine', 'Invoke-StageChild', 'Get-Stag
     'ConvertTo-JsonLine', 'ConvertTo-PlainData', 'Get-StageFailure', 'Set-FleetChildEnvironment', 'Get-StageChildCode', 'Protect-FleetDebugText'])}
 $bootstrapAst = $ast
 ${load(BOOTSTRAP, ['Add-StageChildFailure', 'Stop-StageWithCause'], [], { optional: true })}
-${load(BOOTSTRAP, ['Add-FleetConnectionPreflight'], [], { optional: true })}
+${load(BOOTSTRAP, ['Invoke-FleetHostChild', 'Add-FleetConnectionPreflight'], [], { optional: true })}
 $assignment = $bootstrapAst.Find({
   param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$context.checkConnection'
 }, $true)
@@ -102,7 +102,7 @@ if ($assignment) { . ([scriptblock]::Create($assignment.Extent.Text)) }
 $protected = @{ node = 'fixture-node'; environment = @{} }
 $DebugBase = $null
 $PowerShellExe = ${psLiteral(POWERSHELL)}
-$p1Args = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ${psLiteral(child)})
+$p1Args = @('-File', ${psLiteral(child)})
 $out = ${psLiteral(output)}
 $connectionFile = ${psLiteral(path.join(root, 'connection.json'))}
 $fingerprintTool = 'fixture-fingerprint-tool'

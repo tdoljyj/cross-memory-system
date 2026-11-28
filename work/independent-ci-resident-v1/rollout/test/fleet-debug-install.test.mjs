@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { sha256 } from '../../src/canonical.mjs';
 import { acceptanceOf } from '../fleet/publish.mjs';
 import { releaseAssets } from '../fleet/test/delivery-release-fixture.mjs';
@@ -13,11 +13,11 @@ import { readTar } from '../fleet/tar.mjs';
 import { buildUniversal } from '../fleet/universal.mjs';
 
 const resident = 'work/independent-ci-resident-v1';
-const bootstrap = fileURLToPath(new URL('../fleet/bootstrap.ps1', import.meta.url));
+const fixture = fileURLToPath(new URL('../fleet/test/test-debug-install.ps1', import.meta.url));
 const debugModule = new URL('../fleet/debug-install.mjs', import.meta.url);
 const ps = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 
-test('调试投递使用提交字节，打包后能进调试安装检查，正式入口拒绝调试身份和被改过的包', { timeout: 120_000 }, async t => {
+test('调试投递使用提交字节，打包后能进调试安装检查，正式入口拒绝调试身份和被改过的包', async t => {
   const now = Date.parse('2026-11-01T00:00:00Z');
   const w = await releaseAssets(t, now);
   const { repo } = w.sourceRepo;
@@ -73,7 +73,6 @@ test('调试投递使用提交字节，打包后能进调试安装检查，正�
   assert.equal(consentDelivery.ciSourceManifestSha256, delivery.ciSourceManifestSha256);
   const snapshot = await tempDir(t, 'debugsnapshot-');
   if (process.platform === 'win32') {
-    const fixture = fileURLToPath(new URL('../fleet/test/test-debug-install.ps1', import.meta.url));
     const run = spawnSync(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fixture, '-Work', snapshot,
       '-Incoming', consentDelivery.directory], { encoding: 'utf8' });
     assert.equal(run.status, 0, run.stdout + run.stderr);
@@ -99,10 +98,12 @@ test('调试投递使用提交字节，打包后能进调试安装检查，正�
   assert.equal(refused.exit, 1);
   assert.equal(refused.result.code, 'FLEET_ARTIFACT_SHA_MISMATCH');
   if (process.platform === 'win32') {
-    const run = spawnSync(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', bootstrap, '-From', base], { encoding: 'utf8' });
+    const run = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', fixture,
+      '-Work', snapshot, '-TamperedAssets', base], { encoding: 'utf8' });
     assert.equal(run.status, 1, run.stderr);
     const result = JSON.parse(run.stdout.trim().split(/\r?\n/).at(-1));
     assert.equal(result.code, 'ASSET_HASH_MISMATCH', JSON.stringify(result));
+    assert.equal(result.detail, path.basename(tampered));
   }
 
   const formal = await buildUniversal({ repo, commit, version: 'g000027', out: path.join(base, 'formal') });
