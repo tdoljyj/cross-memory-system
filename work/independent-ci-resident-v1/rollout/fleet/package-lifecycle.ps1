@@ -1663,6 +1663,8 @@ function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh,
       if ($sameGrant -and (Get-Key $value 'drainReceiptId')) { $next.drainReceiptId = $value.drainReceiptId }
       if ($toDebug -and $fromDebug -and (Get-Key $value 'debugLaunchStarted')) {
         $next.debugPreviousArchiveSha256 = $value.archiveSha256
+        $next.debugPreviousAcceptanceSha256 = $value.acceptanceSha256
+        $next.debugPreviousStep = $value.step
       }
       if ($toDebug -and $fromDebug -and (Get-Key $value 'debugCleanupComplete') -and -not (Get-Key $value 'debugLaunchStarted')) {
         $next.debugCleanupComplete = $true

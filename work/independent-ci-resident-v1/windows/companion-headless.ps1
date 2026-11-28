@@ -577,15 +577,16 @@ function Stop-CompanionTask {
   $task = try { $svc.GetFolder('\Clued').GetTask('CluedCIResidentCompanion') } catch { $null }
   if ($null -ne $task) { try { $task.Stop(0) } catch { } }
 }
-# Review MINOR 2: until the task's instance no longer counts as running (IgnoreNew would drop the next Run), at most 30 s.
+# A queued instance also makes IgnoreNew drop the next run.
 function Wait-CompanionTaskNotRunning {
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $until = [DateTime]::UtcNow.AddSeconds(30)
-  while ([DateTime]::UtcNow -lt $until) {
+  $until = (Get-CompanionMonotonicMs) + 30000
+  do {
     $state = try { [int]$svc.GetFolder('\Clued').GetTask('CluedCIResidentCompanion').State } catch { 0 }
-    if ($state -ne 4) { return }
+    if ($state -notin @(2,4)) { return }
     Start-Sleep -Milliseconds 500
-  }
+  } while ((Get-CompanionMonotonicMs) -lt $until)
+  throw 'COMPANION_TASK_NOT_QUIET'
 }
 # The instance the last Run returned (its guid, state and engine), for Watch-CompanionTaskRun; reading it never fails the Run.
 # K3 (task 87d330d0, FABLE-drill-companion-k3-20261124.md): every start of the companion account's tasks ignores constraints
@@ -1059,8 +1060,13 @@ function Invoke-CompanionWslMove([string]$root, [string]$distro, [string]$target
   $target = Join-Path $targetDir 'ext4.vhdx'; $partial = $target + '.partial'
   $existing = Read-CompanionWslRecord $root
   $record = if ($null -ne $existing) { $existing } else { [ordered]@{ contract = $CompanionWslContract; distro = $distro; target = $target; companionSid = $companionSid; stage = 'new'; imported = $false } }
-  if ([string]$record.target -cne $target -or [string]$record.distro -cne $distro) { throw 'WSL_RECORD_IS_ANOTHER_MOVE' }
-  if (@('moved', 'imported', 'forgotten', 'qualified') -ccontains [string]$record.stage -and (Test-Path -LiteralPath $target -PathType Leaf)) { return $record }
+  if ([string]$record.contract -cne $CompanionWslContract -or [string]$record.companionSid -cne $companionSid -or
+      [string]$record.target -ine $target -or [string]$record.distro -cne $distro) { throw 'WSL_RECORD_IS_ANOTHER_MOVE' }
+  if (@('moved', 'imported', 'forgotten', 'qualified') -ccontains [string]$record.stage) {
+    if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw 'WSL_RECORDED_VHDX_MISSING' }
+    if ((Get-Item -LiteralPath $target -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'WSL_TARGET_PARENT_IS_A_LINK' }
+    return $record
+  }
   # Review r2 n4: cut after the copy was verified (stage 'copied', with its hash): the copy is finished from the record, never copied again.
   if ([string]$record.stage -ceq 'copied') {
     $want = [string]$record.copy.targetSha256
@@ -1090,6 +1096,9 @@ function Invoke-CompanionWslMove([string]$root, [string]$distro, [string]$target
   $source = if ($r) { Join-Path ([string]$r.basePath) 'ext4.vhdx' } elseif ($existing) { [string]$existing.source } else { $null }
   $plan = Get-CompanionWslMovePlan $r ([bool]($source -and (Test-Path -LiteralPath $source -PathType Leaf))) $targetDir (Test-Path -LiteralPath $target -PathType Leaf)
   if ($plan.action -ceq 'refuse') { throw $plan.code }
+  if ($plan.action -ceq 'done' -or ($plan.action -ceq 'forget' -and -not $existing -and $source -ine $target)) {
+    throw 'WSL_UNJOURNALED_TARGET_REFUSED'
+  }
   # 1. exported: before anything changes
   if ($null -ne $r -and -not ($record.PSObject.Properties.Name -ccontains 'ownerExport' -or ($record -is [Collections.IDictionary] -and $record.Contains('ownerExport')))) {
     $file = Join-Path $root ('install\companion-wsl-owner-' + ([string]$r.guid).Trim('{}') + '.reg')
@@ -1101,8 +1110,9 @@ function Invoke-CompanionWslMove([string]$root, [string]$distro, [string]$target
   # 2. moved
   if ($plan.action -ceq 'move' -or $plan.action -ceq 'forget') {
     Invoke-CompanionWslTerminate $distro
-    if ($source -and (Test-Path -LiteralPath $source -PathType Leaf)) {
-      $release = Assert-CompanionWslVhdxReleased $source -AllowVmShutdown:$AllowVmShutdown -MaintenanceContextFile $MaintenanceContextFile -ExpectedMaintenanceContextSha256 $ExpectedMaintenanceContextSha256
+    $releasePath = if ($plan.action -ceq 'forget') { $target } else { $source }
+    if ($releasePath) {
+      $release = Assert-CompanionWslVhdxReleased $releasePath -AllowVmShutdown:$AllowVmShutdown -MaintenanceContextFile $MaintenanceContextFile -ExpectedMaintenanceContextSha256 $ExpectedMaintenanceContextSha256
       $record = ConvertTo-CompanionOrdered $record; $record['vhdxRelease'] = $release
       Write-CompanionWslRecord $root $record
     }
@@ -1170,6 +1180,32 @@ function Remove-CompanionOwnerRegistration([string]$root, $record) {
 $script:CompanionImportWatch = $null
 function Get-CompanionImportWatch { if (Test-Path -LiteralPath 'variable:script:CompanionImportWatch') { $script:CompanionImportWatch } else { $null } }
 # Milliseconds on the monotonic clock: a wall-clock step (a time sync) neither stops an import nor shifts its timings.
+function Read-CompanionImportDiagnostic([string]$directory, [string]$distro, [DateTimeOffset]$since) {
+  try {
+    $file = Join-Path $directory 'companion-wsl-import-result.json'
+    $item = Get-Item -LiteralPath $file -Force -ErrorAction Stop
+    if ($item.PSIsContainer -or $item.LinkType -or $item.Length -gt 65536) { return }
+    $record = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+    $started = [DateTimeOffset]::MinValue
+    if ($record.contract -cne 'clued.independent-ci.companion-wsl-import-result/1' -or $record.distro -cne $distro -or
+        $record.vhdx -ine (Join-Path $directory 'ext4.vhdx') -or
+        -not [DateTimeOffset]::TryParse([string]$record.startedAt, [ref]$started) -or $started -lt $since) { return }
+    $phases = @('starting','client-validation','version','status','import','probe','registration','default_uid','complete')
+    $diagnostic = [ordered]@{ contract=$record.contract; started=$started.ToUniversalTime().ToString('o')
+      phase=$(if ($record.phase -cin $phases) { $record.phase }); exitCode=$record.exitCode -as [int64]
+      refusal=$(if ($record.refusal -cmatch '^WSL_MACHINE_CLIENT_[A-Z_]+$') { $record.refusal }) }
+    if ($record.file) { $diagnostic.file = @{readable=[bool]$record.file.readable; hresult=$(if ($record.file.hresult -cmatch '^0x[0-9A-F]{8}$') { $record.file.hresult })} }
+    if ($record.registration) { $diagnostic.registration = @{matches=$record.registration.matches -as [int]; basePathMatches=[bool]$record.registration.basePathMatches} }
+    if ($record.error -and $record.error.hresult -cmatch '^0x[0-9A-F]{8}$') { $diagnostic.error = @{hresult=$record.error.hresult} }
+    $diagnostic.commands = @(foreach ($command in $record.commands) {
+      if ($command.phase -cin $phases) {
+        [ordered]@{ phase=$command.phase; exitCode=$command.exitCode -as [int64]; timedOut=[bool]$command.timedOut; truncated=[bool]$command.truncated }
+      }
+    })
+    $diagnostic
+  } catch { }
+}
+
 function Get-CompanionMonotonicMs { [double]([Diagnostics.Stopwatch]::GetTimestamp() * 1000.0 / [Diagnostics.Stopwatch]::Frequency) }
 # Runs the one-shot import task once and deletes it (task 87d330d0, drill r11: an instance still queued was taken for an end two seconds
 # after Run, its LastTaskResult 0 for the program's exit 0, and the task deleted under it). Started with RunEx(ignore constraints, K3).
@@ -1360,10 +1396,16 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
       Stop-CompanionTask
       foreach ($p in @((Get-CompanionProcessTree $root).supervisors)) { Stop-Process -Id ([int]$p.ProcessId) -Force -ErrorAction SilentlyContinue }
     }
-    Wait-CompanionTaskNotRunning
+    try { Wait-CompanionTaskNotRunning } catch {
+      $result.failed = 'COMPANION_TASK_NOT_QUIET'
+      if ($MaintenanceContextFile) { $result.manualRecovery = $true }
+      else { $null = Invoke-CompanionFallback $root $sid; $result.fellBack = $true }
+      return $result
+    }
     try { $record = Invoke-CompanionWslMove $root $distro $vhdxDir $sid -AllowVmShutdown:$AllowWslVmShutdown -MaintenanceContextFile $MaintenanceContextFile -ExpectedMaintenanceContextSha256 $ExpectedMaintenanceContextSha256; $result.wsl = $record } catch {
       $why = [string]$_.Exception.Message
       $result.failed = 'COMPANION_WSL_MOVE_FAILED:' + $(if ($why -cmatch '^WSL_[A-Z_]{1,60}\z') { $why } else { 'UNEXPECTED' })
+      $result.error = @{ type=$_.Exception.GetType().FullName; hresult=$_.Exception.HResult; scriptStackTrace=$_.ScriptStackTrace }
       if ($MaintenanceContextFile) { $result.manualRecovery = $true }
       else { $null = Invoke-CompanionFallback $root $sid; $result.fellBack = $true }
       return $result
@@ -1385,8 +1427,10 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
       return $result
     }
     if ($needImport) {
+      $importStarted = [DateTimeOffset]::UtcNow
       $result.importResult = Invoke-CompanionWslImportTask
       $result.importWatch = Get-CompanionImportWatch
+      $result.importDiagnostic = Read-CompanionImportDiagnostic $vhdxDir $distro $importStarted
       # Only the program's own success code is an import (task 87d330d0): 0 is what an instance that never ran leaves.
       if (-not (($result.importResult -is [long] -or $result.importResult -is [int]) -and [int64]$result.importResult -eq $CompanionImportDoneExitCode)) {
         $result.failed = 'WSL_IMPORT_FAILED:' + [string]$result.importResult
@@ -1425,7 +1469,12 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
       else { $null = Invoke-CompanionStopAndFallback $root $sid; $result.fellBack = $true }
       return $result
     }
-    Wait-CompanionTaskNotRunning
+    try { Wait-CompanionTaskNotRunning } catch {
+      $result.failed = 'COMPANION_TASK_NOT_QUIET'
+      if ($MaintenanceContextFile) { $result.manualRecovery = $true }
+      else { $null = Invoke-CompanionFallback $root $sid; $result.fellBack = $true }
+      return $result
+    }
     $since = [DateTimeOffset]::UtcNow
     $runWatch = Watch-CompanionTaskRun { Start-CompanionTask }
     if ($null -ne $runWatch.runError) { $result.runError = 'COMPANION_TASK_RUN_FAILED' }

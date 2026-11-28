@@ -126,8 +126,11 @@ export async function comparePayload(debugTar, formalTar, result = null) {
   const [debug, formal] = await Promise.all([checkedPayload(debugTar), checkedPayload(formalTar)]);
   check(debug.universal.version === 'debug-' + debug.universal.commit.slice(0, 12) && /^g[0-9]{6}$/.test(formal.universal.version),
     'FLEET_DEBUG_COMPARE_SUBJECT_REFUSED');
-  if (result) check(result.status === 'FLEET_DEBUG_INSTALLED' && result.commit === debug.universal.commit &&
-    result.archiveSha256 === debug.archiveSha256, 'FLEET_DEBUG_COMPARE_RESULT_MISMATCH');
+  if (result) {
+    check(result.status === 'FLEET_DEBUG_INSTALLED' && result.commit === debug.universal.commit &&
+      result.archiveSha256 === debug.archiveSha256, 'FLEET_DEBUG_COMPARE_RESULT_MISMATCH');
+    check(!result.evidenceDirectory, 'FLEET_DEBUG_COMPARE_RESUMED_INSTALL');
+  }
   const digest = entries => new Map(entries.map(e => [e.path, sha256(e.data)]));
   const before = digest(debug.entries), after = digest(formal.entries);
   const names = new Set([...before.keys(), ...after.keys()]);

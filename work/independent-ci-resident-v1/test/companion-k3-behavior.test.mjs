@@ -167,6 +167,35 @@ $record = Read-CompanionWslRecord ${psq(root)}
 [ordered]@{ failed = $r.failed; fellBack = $r.fellBack; qualified = $r.qualified; importResult = $r.importResult; importWatch = $r['importWatch']
   log = @($script:log); stage = [string]$record.stage; imported = [bool]$record.imported; start = $script:registered['CluedCIResidentCompanionStart'] } | ConvertTo-Json -Depth 8 -Compress`;
 
+test('伴随任务仍在排队时拒绝交接 WSL 发行版', { skip: !windows }, () => {
+  const got = headlessPs(fakeScheduler(R11_QUEUED, { runExQueues: true }) + `
+Start-CompanionTask
+function Start-Sleep([int]$Milliseconds) { Invoke-FakeSleep $Milliseconds }
+$result = try { Wait-CompanionTaskNotRunning; 'quiet' } catch { $_.Exception.Message }
+@{ result=$result; waited=$script:ms } | ConvertTo-Json -Compress`);
+  assert.equal(got.result, 'COMPANION_TASK_NOT_QUIET');
+  assert.equal(got.waited, 30000);
+});
+
+test('WSL 交接拒绝无记录的磁盘和其他账户的交接记录', { skip: !windows }, async () => {
+  const root = await switchRoot('wsl-handoff');
+  const target = path.join(root, 'target');
+  await fs.mkdir(target);
+  await fs.writeFile(path.join(target, 'ext4.vhdx'), 'fixture');
+  const got = headlessPs(`
+$root = ${psq(root)}; $target = ${psq(target)}
+$sid = 'S-1-5-21-1-2-3-1001'; $distro = 'CluedResident-Linux'
+function Get-WslRegistrations { @() }
+function Read-Move { try { $null = Invoke-CompanionWslMove $root $distro $target $sid; 'accepted' } catch { $_.Exception.Message } }
+$orphan = Read-Move
+Write-CompanionWslRecord $root @{contract=$CompanionWslContract; target=(Join-Path $target 'ext4.vhdx'); distro=$distro;
+  companionSid='S-1-5-21-1-2-3-1002'; stage='moved'}
+$wrongAccount = Read-Move
+@{ orphan=$orphan; wrongAccount=$wrongAccount } | ConvertTo-Json -Compress`);
+  assert.equal(got.orphan, 'WSL_UNJOURNALED_TARGET_REFUSED');
+  assert.equal(got.wrongAccount, 'WSL_RECORD_IS_ANOTHER_MOVE');
+});
+
 test('T1 import (drill r11): an instance queued for 120 s is not-started, stopped, and its task deleted; no exit code is read', { skip: !windows }, () => {
   const got = headlessPs(fakeScheduler(R11_QUEUED, { runExQueues: true }) + importCall);
   assert.equal(got.r, 'not-started', `drill r11 sequence returned ${JSON.stringify(got.r)} (${got.type}); log ${got.log.join(',')}`);

@@ -36,7 +36,7 @@ elevated Windows PowerShell 5.1 started with no profile loaded. Without -RunAppr
 Every stop writes the raw values to W\launch (terminal.json detail and the *-report.json files).
 #>
 [CmdletBinding()]
-param([switch]$RunApprovedInstall,[switch]$CompanionMaintenance,[switch]$DebugRetry,[string]$DebugDiagnosticsScript)
+param([switch]$RunApprovedInstall,[switch]$CompanionMaintenance,[switch]$DebugRetry,[string]$DebugDiagnosticsScript,[string]$DebugLaunchId)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 # The launcher's own monotonic clock (Windows PowerShell 5.1 has no TickCount64): every step line's ms is read from it, and a
@@ -54,6 +54,7 @@ if ($DebugDiagnosticsScript -and (-not $DebugRetry -or
     $DebugDiagnosticsScript -notmatch '\AC:\\Windows\\Temp\\cb-[a-f0-9]{32}\\tree\\work\\independent-ci-resident-v1\\rollout\\fleet\\bootstrap\.ps1\z')) {
   throw 'FLEET_DEBUG_LAUNCH_REFUSED'
 }
+if ($DebugLaunchId -and (-not $DebugRetry -or $DebugLaunchId -cnotmatch '^[a-f0-9]{32}$')) { throw 'FLEET_DEBUG_LAUNCH_REFUSED' }
 
 #region generic
 $PS = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -61,8 +62,10 @@ $Sc = 'C:\Windows\System32\sc.exe'
 $Out = $LaunchOutPin   # F1: fresh per generation, never reused
 $DebugLinuxCheckpoint = $null
 if ($DebugRetry) {
-  $DebugLinuxCheckpoint = Join-Path (Split-Path -Parent $LaunchOutPin) 'debug-linux.json'
-  $Out = $LaunchOutPin + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
+  $prepare = Split-Path -Parent $LaunchOutPin
+  $DebugLinuxCheckpoint = Join-Path $prepare 'debug-linux.json'
+  $Out = if ($DebugLaunchId) { Join-Path $prepare ('launch-debug-' + $DebugLaunchId) }
+    else { $LaunchOutPin + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8) }
 }
 $PackageRoot = $PackageRootPin   # P1: pinned package directory
 $Spool = 'C:\ProgramData\CluedIndependentCI\formal-spool'
@@ -1691,7 +1694,10 @@ function Step-CompanionHeadless {
       }
     } else { $c = Invoke-Child 'companion-headless' $rearm $accountArgs }
     $r.ran = $true; $r.exit = $c.exit; $r.stdout = (Tail $c.stdout)
-    $r.status = if ([string]$c.stdout -match '"status":\s*"(COMPANION_HEADLESS_[A-Z_]+)"') { $Matches[1] } else { 'UNREADABLE' }
+    $answer = Parse-Json $c.stdout
+    $status = Get-Key $answer 'status'
+    $r.status = if ($status -cmatch '^COMPANION_HEADLESS_[A-Z_]+$') { $status } else { 'UNREADABLE' }
+    $r['result'] = Get-Key $answer 'result'
   } catch { $r.error = $_.Exception.Message; if ($CompanionMaintenance) { $r.status = 'COMPANION_MAINTENANCE_NOT_COMPLETED_PRESERVED' } }
   Write-Json 'companion-headless-report.json' $r
   $Done.Add('companion-headless')

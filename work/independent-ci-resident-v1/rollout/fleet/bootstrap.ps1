@@ -247,7 +247,7 @@ function Get-FleetDebugErrorDetails($record) {
 }
 
 function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0) {
-  if ($depth -ge 7) { return '[truncated]' }
+  if ($depth -ge 12) { return '[truncated]' }
   if ($value -is [Collections.IDictionary]) {
     # Stage output can contain child stdout, credential records and env maps.
     # Project diagnostic fields only, even inside nested verdicts.
@@ -255,10 +255,30 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0) {
     foreach ($key in @('contract','status','stage','step','name','started','at','ms','result','code','codes','rejectCode','message','type','hresult',
         'error','exceptionChain','scriptStackTrace','invocationInfo','scriptName','scriptLineNumber','offsetInLine',
         'child','exit','timedOut','pid','last','detail','found','foundCount','path','distro','target','why','next','completed','stderrCode',
-        'role','verify','companion','companionHeadless','linux','pause','notOk','launcherTail','sourcePosition',
-        'inventoryFailures','evidenceError')) {
+        'role','verify','companion','companionHeadless','linux','pause','notOk','launcherTail','launcherTerminal','sourcePosition',
+        'inventoryFailures','evidenceError','ran','failed','fellBack','earlierPendingFellBack','qualified','manualRecovery',
+        'preflight','refusals','wsl','source','target','distribution','imported','importResult','importWatch','importDiagnostic',
+        'registrar','registrarDetail','task','taskRun','qualification','mode','state','lastTaskResult','instances','enginePid',
+        'before','after','returned','runError','transitions','startedAfterMs','endedAfterMs','instancesUnreadable',
+        'supervisorCounts','looks','supervisors','children','memory','waitSeconds','runnerQuiet','confirmed','verified',
+        'vmShutdown','exclusiveFileConfirmed','vhdxRelease','phase','refusal','client','file','readable','commands','ok','problems','logonType',
+        'exitCode','registration','matches','basePathMatches','truncated','finishedAt','identity',
+        'userHiveLoaded','resumed','runs','pinned','installedPackage','install','train','paused','index',
+        'installedCommit','installedArchiveSha256','sourceSha256','receiptSha256','sourceSha','packageHead','postSwitchVerify')) {
       $field = Get-Key $value $key
       if ($null -ne $field) { $kept[$key] = ConvertTo-FleetDebugDiagnostic $field ($depth + 1) }
+    }
+    foreach ($key in @('installedArchiveSha256','sourceSha256','receiptSha256','sourceSha','packageManifestSha256','planSha256')) {
+      $digest = Get-Key $value $key
+      if ($digest -is [string] -and $digest -cmatch '^[a-f0-9]{64}$') { $kept[$key] = $digest }
+    }
+    $checks = Get-Key $value 'checks'
+    if ($checks -is [Collections.IDictionary]) {
+      $kept['checks'] = @(foreach ($name in $checks.Keys) {
+        if ($name -cnotmatch '^[a-zA-Z0-9._-]{1,90}$') { continue }
+        $check = ConvertTo-FleetDebugDiagnostic $checks[$name] ($depth + 1)
+        if ($check -is [Collections.IDictionary]) { $check['name'] = $name; $check }
+      })
     }
     if ((Get-Key $value 'code') -cmatch '^(DIRECTORY|FILE)_ACL_(NOT_THE_WANTED|REPAIR_FAILED|READBACK)$' -and
         $kept['detail'] -is [Collections.IDictionary]) {
@@ -287,7 +307,30 @@ function Get-FleetDebugLogTail([string[]]$lines) {
   }
 }
 
-function Write-FleetDebugFailure($verdict, $bootstrapTail, [string]$hostLog) {
+function Read-FleetDebugReport($item) {
+  if ($item.PSIsContainer -or $item.LinkType -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+      $item.Length -gt 16MB) { return }
+  Get-LastJsonLine ([IO.File]::ReadAllText($item.FullName))
+}
+
+function Copy-FleetDebugLauncherReports([string]$source, [string]$target) {
+  Assert-FleetDeliveryTrust $source
+  [void][IO.Directory]::CreateDirectory($target)
+  foreach ($directory in @($source, (Join-Path $source 'progress'))) {
+    if (-not [IO.Directory]::Exists($directory)) { continue }
+    Assert-FleetDeliveryTrust $directory
+    $destination = if ($directory -ceq $source) { $target } else { Join-Path $target 'progress' }
+    [void][IO.Directory]::CreateDirectory($destination)
+    foreach ($item in (Get-ChildItem -LiteralPath $directory -File -Force)) {
+      if ($item.Name -cnotmatch '^(?:[A-Za-z0-9._-]+(?:-report|\.stdout)|[0-9]{3}-[A-Za-z0-9_-]+|terminal|intent|install-receipt|linux-version-facts|ci-connection-after-install)\.json$') { continue }
+      $report = try { Read-FleetDebugReport $item } catch { $null }
+      $safe = if ($report) { ConvertTo-FleetDebugDiagnostic $report } else { @{status='FLEET_DEBUG_REPORT_UNREADABLE'} }
+      [IO.File]::WriteAllText((Join-Path $destination $item.Name), (ConvertTo-JsonLine $safe -Progress))
+    }
+  }
+}
+
+function Write-FleetDebugFailure($verdict, $bootstrapTail, [string]$hostLog, [string]$launcherOutput) {
   $results = Join-Path $FleetDebugRoot 'results'
   foreach ($path in @($FleetDebugRoot, $results)) { Assert-FleetDeliveryTrust $path }
   # The running session already grants its publisher read-only inheritance
@@ -302,6 +345,16 @@ function Write-FleetDebugFailure($verdict, $bootstrapTail, [string]$hostLog) {
   $evidence = [ordered]@{ contract='clued.independent-ci.fleet-debug-failure/1'
     verdict=(ConvertTo-FleetDebugDiagnostic $verdict)
     logs=@{bootstrap=@(Get-FleetDebugLogTail $bootstrapTail); host=@($hostTail); hostLogError=$hostLogError} }
+  if ($launcherOutput -and [IO.Directory]::Exists($launcherOutput)) {
+    try { Copy-FleetDebugLauncherReports $launcherOutput (Join-Path $directory 'launcher') }
+    catch { $evidence.verdict['evidenceError'] = $_.Exception.GetType().FullName }
+  }
+  if (Get-Key $verdict 'installedCommit') {
+    $report = Get-Key (Get-Key $evidence.verdict 'launcherTerminal') 'companionHeadless'
+    if ($report) {
+      [IO.File]::WriteAllText((Join-Path $directory 'companion-headless-retry-report.json'), (ConvertTo-JsonLine $report -Progress))
+    }
+  }
   $file = Join-Path $directory 'verdict.json'
   $json = ConvertTo-JsonLine $evidence -Progress
   if ((Get-Key (Get-LastJsonLine $json) 'contract') -cne $evidence.contract) { throw 'FLEET_DEBUG_EVIDENCE_NOT_SERIALIZED' }
@@ -323,6 +376,13 @@ function Invoke-FleetDebugRound([scriptblock]$Run = { Invoke-Bootstrap -DebugRou
   } catch { $errorRecord = $_ }
   $last = Get-LastJsonLine ($lines.ToArray() -join "`n")
   if ($null -eq $errorRecord -and (Get-Key $last 'status') -ceq 'FLEET_DEBUG_INSTALLED') {
+    if (Get-Key $last 'installedCommit') {
+      # An older session's result envelope binds commit/archive to the input.
+      # The published evidence identifies the bytes that actually stayed installed.
+      $last['evidenceDirectory'] = Write-FleetDebugFailure $last $lines.ToArray() $script:FleetDebugHostOutput (Get-Key $last 'launcherOutput')
+      [void]$last.Remove('launcherOutput')
+      [void]$last.Remove('launcherTerminal')
+    }
     ConvertTo-JsonLine $last -Progress
     return
   }
@@ -335,7 +395,10 @@ function Invoke-FleetDebugRound([scriptblock]$Run = { Invoke-Bootstrap -DebugRou
   $code = Get-Key $last 'code'
   if ($code -cnotmatch '^[A-Z][A-Z0-9_]{1,90}(?::[A-Z][A-Z0-9_]{1,90})?$') { $code = 'FLEET_DEBUG_STAGE_UNCONFIRMED' }
   $result = [ordered]@{status=$last['status']; code=$code; step=$last['step']; evidenceDirectory=$null}
-  try { $result.evidenceDirectory = Write-FleetDebugFailure $last $lines.ToArray() $script:FleetDebugHostOutput }
+  try {
+    $launcherOutput = Get-Key $last 'launcherOutput'
+    $result.evidenceDirectory = Write-FleetDebugFailure $last $lines.ToArray() $script:FleetDebugHostOutput $launcherOutput
+  }
   catch { $result.evidenceError = $_.Exception.GetType().FullName }
   ConvertTo-JsonLine $result -Progress
 }
@@ -1233,7 +1296,7 @@ function Add-ProtectedInstallTools($inputs, [string]$stageDir) {
 }
 
 function Invoke-FirstInstallLauncher([string]$stageDir, [string]$archive, [string]$entry, $inputFiles, [string]$out, [scriptblock]$BeforeLaunch,
-    [string]$PrepareDirectory, [string]$PreservedConnectionFile) {
+    [string]$PrepareDirectory, [string]$PreservedConnectionFile, [string]$DebugLaunchId) {
   $work = if ($PrepareDirectory) { $PrepareDirectory } else { Join-Path $stageDir 'prepare' }
   $marker = Join-Path $work 'prepared.json'
   $prepared = if ($PrepareDirectory -and [IO.File]::Exists($marker)) { Read-FleetConnectionJson $marker } else {
@@ -1265,6 +1328,7 @@ function Invoke-FirstInstallLauncher([string]$stageDir, [string]$archive, [strin
     # extracted into the install stage's private directory.
     $diagnosticsScript = Join-Path (Split-Path -Parent $entry) 'bootstrap.ps1'
     $args += @('-DebugRetry', '-DebugDiagnosticsScript', $diagnosticsScript)
+    if ($DebugLaunchId) { $args += @('-DebugLaunchId', $DebugLaunchId) }
   }
   $run = Invoke-StageChild $PowerShellExe $args 0 $out $inputFiles.environment
   $verdict = Get-StageVerdict $run 'launcher'
@@ -1274,6 +1338,113 @@ function Invoke-FirstInstallLauncher([string]$stageDir, [string]$archive, [strin
     $verdict['code'] = $code
   }
   $verdict
+}
+
+function Get-FleetDebugCompanionResume($context, $progress, [string]$log) {
+  $archive = Get-Key $progress 'debugPreviousArchiveSha256'
+  $acceptance = Get-Key $progress 'debugPreviousAcceptanceSha256'
+  $step = Get-Key $progress 'debugPreviousStep'
+  if (-not $archive -and (Get-Key $progress 'debugLaunchStarted')) {
+    $archive = $progress.archiveSha256
+    $acceptance = $progress.acceptanceSha256
+    $step = $progress.step
+  }
+  if ($archive -cnotmatch '^[0-9a-f]{64}$' -or $acceptance -cnotmatch '^[0-9a-f]{64}$') { return }
+  Assert-FleetLocalPath $log
+  $terminal = (Read-StageResult $log).last
+  $switchStatus = Get-Key (Get-Key $terminal 'companionHeadless') 'status'
+  if ((Get-Key $terminal 'contract') -cne 'clued.independent-ci.source-v2-windows-launch-terminal/1' -or
+      (Get-Key $terminal 'status') -cne 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED') { return }
+  $prepare = Join-Path $FleetDebugRoot ('work\p-' + $archive.Substring(0,16) + '\prepare')
+  Assert-FleetLocalPath $prepare
+  Assert-FleetDeliveryTrust $prepare
+  $plan = Read-FleetConnectionJson (Join-Path $prepare 'install-plan.json')
+  $first = Get-Key $plan 'firstInstall'
+  $target = Get-Key $first 'wslVhdxDirectory'
+  $receiptSha = Get-Key (Get-Key $terminal 'install') 'receiptSha256'
+  if ((Get-Key $plan 'archive_sha256') -cne $archive -or (Get-Key $plan 'packageManifestSha256') -cnotmatch '^[0-9a-f]{64}$' -or
+      (Get-Key $terminal 'packageHead') -cnotmatch '^[0-9a-f]{40}$' -or $terminal.packageHead -cne (Get-Key $plan 'commit') -or
+      (Get-Key $terminal 'sourceSha') -cnotmatch '^[0-9a-f]{64}$' -or $terminal.sourceSha -cne (Get-Key $plan 'ciSourceManifestSha256') -or
+      (Get-Key $first 'operatorSid') -cne $context.operatorSid -or -not (Test-SafePath $target) -or
+      (Get-Key $terminal 'role') -cne 'not-held' -or (Get-Key (Get-Key $terminal 'verify') 'status') -cne 'RESIDENT_VERIFIED' -or
+      $receiptSha -cnotmatch '^[0-9a-f]{64}$' -or -not (Test-FleetInstalledReceipt $receiptSha)) {
+    throw 'FLEET_DEBUG_COMPANION_RESUME_SUBJECT_CHANGED'
+  }
+  $root = Join-Path $FleetResources.ciRoot 'resident'
+  $current = Read-FleetConnectionJson (Join-Path $root 'upgrade\current.json')
+  if ((Get-Key $current 'generation') -ne 1 -or (Get-Key $current 'packageManifestSha256') -cne $plan.packageManifestSha256 -or
+      (Get-Key $current 'ciSourceManifestSha256') -cne $terminal.sourceSha -or (Get-Key $current 'installReceiptSha256') -cne $receiptSha) {
+    throw 'FLEET_DEBUG_COMPANION_RESUME_SUBJECT_CHANGED'
+  }
+  $pause = Get-Key $terminal 'pause'
+  $pauseFile = Join-Path $root 'state\PAUSED.json'
+  Assert-FleetLocalPath $pauseFile
+  $request = Get-Key $pause 'requestSha256'
+  if ((Get-Key $pause 'confirmed') -ne $true -or $request -cnotmatch '^[0-9a-f]{64}$' -or
+      (Get-Key (Get-Key $pause 'paused') 'sha256') -cnotmatch '^[0-9a-f]{64}$') { throw 'FLEET_DEBUG_PAUSE_CHANGED' }
+  if ([IO.File]::Exists($pauseFile)) {
+    if ((Sha256File $pauseFile) -cne $pause.paused.sha256 -or
+        (Get-Key (Get-Key (Read-FleetConnectionJson $pauseFile) 'source') 'requestSha256') -cne $request) { throw 'FLEET_DEBUG_PAUSE_CHANGED' }
+  } elseif ($step -cne 'complete' -or $switchStatus -cne 'COMPANION_HEADLESS_QUALIFIED') { throw 'FLEET_DEBUG_PAUSE_CHANGED' }
+  @{ archiveSha256=$archive; acceptanceSha256=$acceptance; sourceSha256=$terminal.sourceSha; commit=$terminal.packageHead
+    terminal=$terminal; prepare=$prepare; root=$root; target=$target }
+}
+
+function Invoke-FleetDebugCompanionResume($candidate, [string]$log, [scriptblock]$Switch) {
+  $terminal = $candidate.terminal
+  if ((Get-Key (Get-Key $terminal 'companionHeadless') 'status') -ceq 'COMPANION_HEADLESS_QUALIFIED') { return $terminal }
+  $report = & $Switch $candidate
+  $terminal['companionHeadless'] = $report
+  Add-ResultLine $log (ConvertTo-JsonLine $terminal -Progress)
+  $terminal
+}
+
+function Invoke-FleetDebugCompanionSwitch([string]$helper, $candidate, [string]$operatorSid) {
+  # This file is from the newly verified round. The registrar build still
+  # uses its installed generation and its resident-manifest pins.
+  . $helper
+  $root = $candidate.root
+  $acceptanceFile = Join-Path $root 'record\acceptance.json'
+  Assert-FleetLocalPath $acceptanceFile
+  $node = (Get-Content -LiteralPath $acceptanceFile -Raw -Encoding UTF8 | ConvertFrom-Json).node
+  if ($null -eq (Read-CompanionAccountRecord $root $node) -or
+      (Get-CompanionOperatorSid $root $node) -cne $operatorSid -or
+      [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $operatorSid) { throw 'OWNER_ACCOUNT_REQUIRED' }
+  $report = Invoke-CompanionAccountSwitch $root $node $candidate.target 'account'
+  $report = Get-LastJsonLine (ConvertTo-Json -InputObject $report -Depth 12 -Compress)
+  @{ status=$(if ($report.qualified) { 'COMPANION_HEADLESS_QUALIFIED' }
+    elseif ($report.failed -ceq 'PREFLIGHT') { 'COMPANION_HEADLESS_PREFLIGHT_REFUSED' }
+    elseif ($report.fellBack) { 'COMPANION_HEADLESS_FELL_BACK' }
+    else { 'COMPANION_HEADLESS_FAILED' }); result=$report }
+}
+
+function Get-FleetDebugPriorLauncherOutput([string]$prepare, $terminal) {
+  foreach ($dir in (Get-ChildItem -LiteralPath $prepare -Directory -Filter 'launch-*')) {
+    if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+    Assert-FleetDeliveryTrust $dir.FullName
+    $file = Join-Path $dir.FullName 'terminal.json'
+    if (-not [IO.File]::Exists($file)) { continue }
+    $prior = Read-FleetDebugReport (Get-Item -LiteralPath $file -Force)
+    if ((Get-Key $prior 'at') -ceq $terminal.at -and (Get-Key $prior 'sourceSha') -ceq $terminal.sourceSha -and
+        (Get-Key $prior 'packageHead') -ceq $terminal.packageHead) { return $dir.FullName }
+  }
+}
+
+function Get-FleetDebugInstalledScriptPin($manifest, [string]$name) {
+  $pins = @((Get-Key $manifest 'files') | Where-Object { (Get-Key $_ 'path') -ceq ('windows/' + $name) })
+  $pin = if ($pins.Count -eq 1) { Get-Key $pins[0] 'sha256' }
+  if ($pin -cnotmatch '^[0-9a-f]{64}$') { throw 'FLEET_DEBUG_RESUME_DOOR_CHANGED' }
+  $pin
+}
+
+function Invoke-FleetDebugPostSwitchVerify($candidate, $proof, [string]$gen, $manifest, $environment) {
+  $verify = Join-Path $candidate.root "resident\$gen\windows\verify-resident.ps1"
+  Assert-FleetLocalPath $verify
+  if ((Sha256File $verify) -cne (Get-FleetDebugInstalledScriptPin $manifest 'verify-resident.ps1')) { throw 'FLEET_DEBUG_VERIFY_DOOR_CHANGED' }
+  $args = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$verify,
+    '-ExpectedInstallReceiptSha256',$proof.receiptSha256,'-ReadOnly')
+  if ([IO.File]::Exists((Join-Path $candidate.root 'state\PAUSED.json'))) { $args += @('-ExpectPausedSha256',$proof.pauseSha256) }
+  Invoke-StageChild $PowerShellExe $args 0 $null $environment
 }
 
 function Test-FleetInstalledReceipt([string]$receiptSha) {
@@ -1459,6 +1630,9 @@ function Add-FleetConnectionPreflight($context, [string]$stageDir, $protected, [
 function Invoke-Stage {
   $stageDir = $null; $status = $null; $verdict = $null
   $context = $null
+  $debugLauncherLog = $null
+  $debugLauncherTerminal = $null
+  $candidate = $null
   $lock = $null; $locked = $false; $clearCredentials = $false
   $delivery = $null; $resultDelivery = $null; $deliveryResult = $null; $completionDue = $false
   $out = if ($Result -and (Test-SafePath $Result)) { $Result } else { $null }   # every line below is appended to it when it is made
@@ -1642,6 +1816,59 @@ function Invoke-Stage {
         $context.nodeConnection = Connect-FleetMaintenance $kitRecord $carriedSite $protected.node $fingerprintTool
         $context.bindingId = $context.nodeConnection.bindingId
         $context.bindingGeneration = $context.nodeConnection.generation
+        if ($DebugBase -and $progress) {
+          $debugLauncherLog = Join-Path $journalRoot ('launcher-' + $progress.operationId + '.jsonl')
+          $candidate = Get-FleetDebugCompanionResume $context $progress $debugLauncherLog
+          if ($candidate) {
+            $debugLauncherTerminal = $candidate.terminal
+            try { $context.debugLauncherOutput = Get-FleetDebugPriorLauncherOutput $candidate.prepare $candidate.terminal }
+            catch { $context.debugLauncherEvidenceError = $_.Exception.GetType().FullName }
+            Assert-FleetDebugAttemptIdle @{operationId=$progress.operationId; archiveSha256=$candidate.archiveSha256}
+            $installedContext = $context.Clone()
+            foreach ($key in @('archiveSha256','acceptanceSha256','sourceSha256','commit')) { $installedContext[$key] = $candidate[$key] }
+            $prior = Read-FleetProgress $progressFile $installedContext -RetargetReinstall
+            $installedContext.operationId = $prior.operationId
+            $installedContext.drainProgress = $prior
+            if ((Get-Key $prior 'bindingId') -cne $context.bindingId -or
+                (Get-Key $prior 'bindingGeneration') -ne $context.bindingGeneration) { throw 'FLEET_MAINTENANCE_BINDING_REFUSED' }
+            $null = Read-FleetDebugDrain $installedContext
+            $debugLauncherTerminal = Invoke-FleetDebugCompanionResume $candidate $debugLauncherLog {
+              param($subject)
+              try { Invoke-FleetDebugCompanionSwitch (Join-Path $residentTree 'windows\companion-headless.ps1') $subject $context.operatorSid }
+              catch { @{status='COMPANION_HEADLESS_FAILED'; error=(Get-FleetDebugErrorDetails $_)} }
+            }
+            $proof = Get-FleetNewInstall $installedContext $debugLauncherLog
+            if (-not $proof) { Stop-StageWithCause 'FLEET_LOCAL_INSTALL_NOT_VERIFIED' (Get-LauncherVerdict $true $debugLauncherTerminal).code }
+            $receipt = Read-FleetInstallReceipt (Join-Path $candidate.root 'install\install-receipt.json')
+            $gen = Get-Key $receipt 'residentManifestSha256'
+            if ($gen -cnotmatch '^[0-9a-f]{64}$') { throw 'FLEET_DEBUG_INSTALL_NOT_CONFIRMED' }
+            $manifestPath = Join-Path $candidate.root 'config\resident-installed-manifest.json'
+            Assert-FleetLocalPath $manifestPath
+            if ((Sha256File $manifestPath) -cne $gen) { throw 'FLEET_DEBUG_RESUME_DOOR_CHANGED' }
+            $manifest = Read-FleetInstallReceipt $manifestPath
+            $run = Invoke-FleetDebugPostSwitchVerify $candidate $proof $gen $manifest $protected.environment
+            $debugLauncherTerminal['postSwitchVerify'] = Get-StageVerdict $run 'verify-resident.ps1'
+            if ($run.exit -ne 0 -or (Get-Key $run.last 'status') -cne 'RESIDENT_VERIFIED') {
+              Stop-StageWithCause 'FLEET_DEBUG_POST_SWITCH_VERIFY_REFUSED' (Add-StageChildFailure $run 'verify-resident.ps1' $out)
+            }
+            $prior.step = 'complete'
+            Write-FleetProgress $progressFile $prior
+            $verdict = Complete-FleetDebugInstall $progressFile $installedContext {
+              param($ctx) Get-FleetNewInstall $ctx $debugLauncherLog
+            } (Get-FleetDebugInstalledScriptPin $manifest 'rearm-resident.ps1') $out
+            if (-not (Clear-CredentialDirectory $CredentialDirectory).cleared) { throw 'CREDENTIAL_STAGING_CLEANUP_FAILED' }
+            # The running session binds commit/archive to the delivery. The
+            # installed Source and receipt still identify the previous round.
+            $verdict['launcherTerminal'] = $debugLauncherTerminal
+            if ($candidate.archiveSha256 -cne $context.archiveSha256) {
+              $verdict['installedCommit'] = $candidate.commit
+              $verdict['installedArchiveSha256'] = $candidate.archiveSha256
+            }
+            $verdict.commit = $context.commit
+            $verdict.archiveSha256 = $context.archiveSha256
+            return
+          }
+        }
         if ($delivery -and ($context.bindingId -cne $delivery.bindingId -or $context.bindingGeneration -ne $delivery.bindingGeneration -or
             $context.nodeConnection.nodeId -cne $delivery.nodeId)) { throw 'FLEET_REINSTALL_BINDING_CHANGED' }
         if (-not $DebugBase -and -not $delivery -and -not $env:CLUED_UNDER_TEST -and -not $env:NODE_TEST_CONTEXT) {
@@ -1727,7 +1954,10 @@ function Invoke-Stage {
           $localResult = Join-Path $FleetResources.journalRoot ('launcher-' + $ctx.operationId + '.jsonl')
           Assert-FleetLocalPath $localResult
           [IO.File]::Delete($localResult)
-          $terminal = Invoke-FirstInstallLauncher $stageDir $copy $entry $protected $localResult $beforeLaunch $prepare $ctx.preflightInput.connectionFile
+          $launchId = if ($DebugBase) { [Guid]::NewGuid().ToString('N') }
+          if ($launchId) { $ctx.debugLauncherOutput = Join-Path $prepare ('launch-debug-' + $launchId) }
+          $terminal = Invoke-FirstInstallLauncher $stageDir $copy $entry $protected $localResult $beforeLaunch $prepare $ctx.preflightInput.connectionFile $launchId
+          if ($DebugBase) { $ctx.debugLauncherTerminal = $terminal }
           $proof = Get-FleetNewInstall $ctx $localResult
           if (-not $proof) {
             $result = Get-LauncherVerdict $true $terminal
@@ -1820,12 +2050,20 @@ function Invoke-Stage {
     }
     if ($DebugBase) {
       $operationId = Get-Key $context 'operationId'
-      if ($verdict -and (Get-Key $verdict 'status') -cne 'FLEET_DEBUG_INSTALLED' -and $operationId -cmatch '^[a-f0-9]{32}$') {
+      if ($verdict -and ((Get-Key $verdict 'status') -cne 'FLEET_DEBUG_INSTALLED' -or (Get-Key $verdict 'installedCommit'))) {
         try {
-          $log = Join-Path $FleetResources.journalRoot ('launcher-' + $operationId + '.jsonl')
-          Assert-FleetLocalPath $log
-          if ([IO.File]::Exists($log)) {
+          $log = if ($debugLauncherLog) { $debugLauncherLog }
+            elseif ($operationId -cmatch '^[a-f0-9]{32}$') { Join-Path $FleetResources.journalRoot ('launcher-' + $operationId + '.jsonl') }
+          if ($log) { Assert-FleetLocalPath $log }
+          if ($log -and [IO.File]::Exists($log)) {
             $verdict['launcherTail'] = @(Get-FleetDebugLogTail @(Get-Content -LiteralPath $log -Encoding UTF8 -Tail 30))
+          }
+          $verdict['launcherTerminal'] = if ($debugLauncherTerminal) { $debugLauncherTerminal } else { Get-Key $context 'debugLauncherTerminal' }
+          $verdict['launcherOutput'] = Get-Key $context 'debugLauncherOutput'
+          $verdict['evidenceError'] = Get-Key $context 'debugLauncherEvidenceError'
+          if ($candidate) {
+            $verdict['installedCommit'] = $candidate.commit
+            $verdict['installedArchiveSha256'] = $candidate.archiveSha256
           }
         } catch { $verdict['evidenceError'] = $_.Exception.GetType().FullName }
       }

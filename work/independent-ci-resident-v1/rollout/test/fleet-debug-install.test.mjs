@@ -112,6 +112,8 @@ test('调试投递使用提交字节，打包后能进调试安装检查，正�
   assert.deepEqual(parity.metadata.map(e => e.path), ['universal-manifest.json']);
   await assert.rejects(comparePayload(delivery.debugTar, formal.tar, { ...installed, archiveSha256: '0'.repeat(64) }),
     { code: 'FLEET_DEBUG_COMPARE_RESULT_MISMATCH' });
+  await assert.rejects(comparePayload(delivery.debugTar, formal.tar, { ...installed, evidenceDirectory: 'verified-prior-install' }),
+    { code: 'FLEET_DEBUG_COMPARE_RESUMED_INSTALL' });
   await assert.rejects(comparePayload(artifact, w.build.tar), { code: 'FLEET_DEBUG_PAYLOAD_CHANGED' });
 });
 
@@ -140,6 +142,7 @@ for (const [name, mode] of [
   ['调试清单仅在本轮显式同意时允许零节点摘牌，已经确认的同一次排空可续跑', '-ZeroNodeConsentRound'],
   ['同一包只变更停摆同意时沿用清理和验证进度', '-ConsentResume'],
   ['调试失败明细可经既有会话回传，包含异常位置和过滤后的日志尾部', '-FailureDetails'],
+  ['伴随切换重投保留原安装身份和暂停证据，只续跑未通过的切换', '-CompanionResume'],
   ['重装修复受信产品目录的旧 ACL 并复核，首次安装继续拒绝', '-HostAcl'],
   ['清理前和续跑时均拒绝损坏的伴随发行版暂存记录', '-CarryShape'],
 ]) {

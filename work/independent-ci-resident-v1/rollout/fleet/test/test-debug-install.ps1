@@ -1,12 +1,89 @@
 param([Parameter(Mandatory)][string]$Work, [string]$Incoming, [switch]$HostTarget, [switch]$FailureDetails, [switch]$CarryShape, [switch]$HostAcl,
-  [switch]$ZeroNodeConsentRound, [switch]$ConsentResume, [switch]$CompanionCleanup, [switch]$CleanupCompleteResume)
+  [switch]$ZeroNodeConsentRound, [switch]$ConsentResume, [switch]$CompanionCleanup, [switch]$CleanupCompleteResume,
+  [switch]$CompanionResume)
 $ErrorActionPreference = 'Stop'
+trap { [Console]::Error.WriteLine($_.ScriptStackTrace); break }
 $fixtureRoot = $Work
 . (Join-Path $PSScriptRoot '..\bootstrap.ps1')
 . (Join-Path $PSScriptRoot '..\package-lifecycle.ps1')
 $Work = $fixtureRoot
 
 function Assert-Test($ok, [string]$code) { if (-not $ok) { throw $code } }
+
+if ($CompanionResume) {
+  $FleetResources.ciRoot = Join-Path $Work 'ci'
+  $FleetDebugRoot = Join-Path $Work 'debug'
+  $archive = 'a' * 64
+  $source = 'b' * 64
+  $package = 'c' * 64
+  $head = 'd' * 40
+  $acceptance = 'e' * 64
+  $sid = 'S-1-5-21-1-2-3-1001'
+  $operation = '1' * 32
+  $prepare = Join-Path $FleetDebugRoot ('work\p-' + $archive.Substring(0,16) + '\prepare')
+  $root = Join-Path $FleetResources.ciRoot 'resident'
+  foreach ($dir in @($prepare, (Join-Path $root 'upgrade'), (Join-Path $root 'state'), (Join-Path $root 'install'))) {
+    [void][IO.Directory]::CreateDirectory($dir)
+  }
+  function Assert-FleetDeliveryTrust([string]$path) { Assert-Test ([IO.Directory]::Exists($path)) 'EXPECTED_PROTECTED_DIRECTORY' }
+  function Read-FleetConnectionJson([string]$file) { Get-LastJsonLine ([IO.File]::ReadAllText($file)) }
+  function Save-FixtureJson([string]$file, $value) { [IO.File]::WriteAllText($file, (ConvertTo-JsonLine $value)) }
+  function Get-FleetServices { foreach ($name in $FleetResources.services) { @{Name=$name; State='Running'; ProcessId=42} } }
+  $receipt = Join-Path $root 'install\install-receipt.json'
+  $pause = Join-Path $root 'state\PAUSED.json'
+  $request = 'f' * 64
+  Save-FixtureJson $receipt @{packageManifestSha256=$package; residentManifestSha256=('2'*64)}
+  Save-FixtureJson $pause @{source=@{requestSha256=$request}}
+  Save-FixtureJson (Join-Path $root 'upgrade\current.json') @{generation=1; packageManifestSha256=$package;
+    ciSourceManifestSha256=$source; installReceiptSha256=(Sha256File $receipt)}
+  Save-FixtureJson (Join-Path $prepare 'install-plan.json') @{archive_sha256=$archive; commit=$head;
+    ciSourceManifestSha256=$source; packageManifestSha256=$package; firstInstall=@{operatorSid=$sid; wslVhdxDirectory='D:\clued-resident\wsl\CluedResident-Linux'}}
+  $terminal = @{contract='clued.independent-ci.source-v2-windows-launch-terminal/1'; at=[DateTimeOffset]::UtcNow.ToString('o');
+    status='R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; role='not-held'; sourceSha=$source; packageHead=$head
+    install=@{receiptSha256=(Sha256File $receipt)}; verify=@{status='RESIDENT_VERIFIED'}
+    pause=@{confirmed=$true; requestSha256=$request; paused=@{sha256=(Sha256File $pause)}}
+    companionHeadless=@{status='COMPANION_HEADLESS_FELL_BACK'} }
+  $log = Join-Path $Work 'launcher.jsonl'
+  Add-ResultLine $log (ConvertTo-JsonLine $terminal)
+  $ctx = @{archiveSha256=('8'*64); acceptanceSha256=('9'*64); commit=('7'*40); sourceSha256=('6'*64);
+    debugBaseSha256=('5'*64); operatorSid=$sid}
+  $progress = @{operationId=$operation; debugPreviousArchiveSha256=$archive; debugPreviousAcceptanceSha256=$acceptance; step='intent'}
+  $resume = Get-FleetDebugCompanionResume $ctx $progress $log
+  Assert-Test ($resume.archiveSha256 -ceq $archive -and $resume.acceptanceSha256 -ceq $acceptance -and $resume.commit -ceq $head -and
+    $resume.sourceSha256 -ceq $source -and $resume.terminal.install.receiptSha256 -ceq (Sha256File $receipt)) 'COMPANION_RESUME_INSTALL_SUBJECT_LOST'
+  $script:companionCalls = 0
+  $returned = Invoke-FleetDebugCompanionResume $resume $log {
+    param($candidate)
+    $script:companionCalls++
+    Assert-Test ($candidate.commit -ceq $head) 'COMPANION_CANDIDATE_CHANGED'
+    @{status='COMPANION_HEADLESS_QUALIFIED'}
+  }
+  Assert-Test ($script:companionCalls -eq 1 -and $returned.companionHeadless.status -ceq 'COMPANION_HEADLESS_QUALIFIED' -and
+    (Read-StageResult $log).last.packageHead -ceq $head) 'COMPANION_ONLY_RESUME_NOT_RECORDED'
+  $resume = Get-FleetDebugCompanionResume $ctx $progress $log
+  $null = Invoke-FleetDebugCompanionResume $resume $log { throw 'QUALIFIED_SWITCH_REPEATED' }
+  $generation = '2' * 64
+  $verify = Join-Path $root "resident\$generation\windows\verify-resident.ps1"
+  [void][IO.Directory]::CreateDirectory((Split-Path -Parent $verify))
+  [IO.File]::WriteAllText($verify, '# verify fixture')
+  $manifest = @{files=@(@{path='windows/verify-resident.ps1'; sha256=(Sha256File $verify)})}
+  $proof = @{receiptSha256=(Sha256File $receipt); pauseSha256=(Sha256File $pause)}
+  function Invoke-StageChild($exe, $arguments, $limit, $output, $environment) {
+    Assert-Test ($arguments -ccontains $verify -and $arguments -ccontains '-ReadOnly' -and
+      $arguments -ccontains $proof.receiptSha256 -and $arguments -ccontains $proof.pauseSha256 -and
+      $arguments -cnotcontains '-LinuxVersionFactsFile') 'RESUME_VERIFY_DID_NOT_USE_LIVE_LINUX_FACTS'
+    @{exit=0; last=@{status='RESIDENT_VERIFIED'}}
+  }
+  $verified = Invoke-FleetDebugPostSwitchVerify $resume $proof $generation $manifest @{}
+  Assert-Test ($verified.last.status -ceq 'RESIDENT_VERIFIED') 'RESUME_VERIFY_NOT_RUN'
+  [IO.File]::AppendAllText($verify, ' tampered')
+  try { $null = Invoke-FleetDebugPostSwitchVerify $resume $proof $generation $manifest @{}; throw 'VERIFY_PIN_BYPASSED' }
+  catch { Assert-Test ($_.Exception.Message -ceq 'FLEET_DEBUG_VERIFY_DOOR_CHANGED') $_.Exception.Message }
+  Save-FixtureJson $pause @{source=@{requestSha256=('3'*64)}}
+  try { $null = Get-FleetDebugCompanionResume $ctx $progress $log; throw 'CHANGED_PAUSE_ACCEPTED' }
+  catch { Assert-Test ($_.Exception.Message -ceq 'FLEET_DEBUG_PAUSE_CHANGED') $_.Exception.Message }
+  return
+}
 
 if ($HostAcl) {
   $hostScript = Join-Path $PSScriptRoot '..\..\..\windows\first-install-host.ps1'
@@ -395,10 +472,11 @@ if ($ConsentResume) {
 if ($FailureDetails) {
   $FleetDebugRoot = $Work
   $results = Join-Path $Work 'results'
+  $launcher = Join-Path $Work 'launch-debug-fixture'
   [void][IO.Directory]::CreateDirectory($results)
   # Only the trust check is substituted. The writer uses the real result folder and inherited ACL.
   function Assert-FleetDeliveryTrust([string]$path) {
-    Assert-Test ($path -in @($Work, $results)) 'DIAGNOSTICS_TRUSTED_UNEXPECTED_PATH'
+    Assert-Test ($path -in @($Work, $results, $launcher, (Join-Path $launcher 'progress'))) 'DIAGNOSTICS_TRUSTED_UNEXPECTED_PATH'
     Assert-Test (-not ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint)) 'DIAGNOSTICS_LINK'
   }
   $Stage = 'debug-round'
@@ -507,6 +585,28 @@ if ($FailureDetails) {
     }
   Assert-Test ($child.status -ceq 'STOPPED' -and $child.error.exceptionChain[0].message -ceq 'launcher fixture failure' -and
     $child.error.exceptionChain[1].message -ceq '[redacted]' -and $child.error.invocationInfo.scriptLineNumber -gt 0) 'LAUNCHER_NATIVE_FAILURE_CONTEXT_LOST'
+  $Work = $fixtureRoot
+  [void][IO.Directory]::CreateDirectory((Join-Path $launcher 'progress'))
+  $report = @{status='COMPANION_HEADLESS_FELL_BACK'; result=@{failed='COMPANION_WSL_MOVE_FAILED:WSL_VHDX_STILL_IN_USE';
+    qualification=@{why='linux-facts'; task=@{lastTaskResult=5}}; password='fixture-raw-password'; nested=@{lease_key='fixture-raw-lease'}}}
+  foreach ($name in @('companion-headless-report.json','first-train-report.json','linux-report.json','verify.stdout.json','progress\001-output.json','terminal.json')) {
+    [IO.File]::WriteAllText((Join-Path $launcher $name), (ConvertTo-Json -InputObject $report -Depth 8))
+  }
+  [IO.File]::WriteAllText((Join-Path $launcher 'linux-out-acl-probe-report.json'), 'invalid JSON fixture')
+  $round = Get-LastJsonLine ((Invoke-FleetDebugRound {
+    ConvertTo-JsonLine @{status='BOOTSTRAP_STAGE_FAILED'; code='FLEET_LOCAL_INSTALL_NOT_VERIFIED'; launcherTerminal=$report; launcherOutput=$launcher}
+  }) -join "`n")
+  Assert-Test ($round.evidenceDirectory) 'LAUNCHER_EVIDENCE_DIRECTORY_NOT_RETURNED'
+  $published = $round.evidenceDirectory
+  foreach ($name in @('companion-headless-report.json','first-train-report.json','linux-report.json','verify.stdout.json','progress\001-output.json','terminal.json','linux-out-acl-probe-report.json')) {
+    $saved = Join-Path $published ('launcher\' + $name)
+    Assert-Test ([IO.File]::Exists($saved)) ('LAUNCHER_REPORT_MISSING:' + $name)
+    Assert-Test ([IO.File]::ReadAllText($saved) -cnotmatch 'fixture-raw-(password|lease)|invalid JSON fixture') 'LAUNCHER_REPORT_SECRET'
+  }
+  $file = Join-Path $published 'verdict.json'
+  $detail = Get-LastJsonLine ([IO.File]::ReadAllText($file))
+  Assert-Test ($detail.verdict.launcherTerminal.result.failed -ceq $report.result.failed -and
+    $detail.verdict.launcherTerminal.result.qualification.task.lastTaskResult -eq 5) 'LAUNCHER_TERMINAL_DETAIL_LOST'
   return
 }
 
