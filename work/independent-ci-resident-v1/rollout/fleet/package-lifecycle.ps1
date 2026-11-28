@@ -1017,35 +1017,35 @@ function Get-FleetInventory {
     foreach ($service in @(Get-FleetServices)) {
       $residue.Add('service:' + $service.Name)
     }
-  } catch { $unknown.Add('services') }
+  } catch { $unknown.Add('SERVICES') }
   $paths = @($FleetResources.ciRoot) + @($FleetResources.controlEntries + @($FleetResources.controlKey) | ForEach-Object { Join-Path $FleetResources.controlRoot $_ })
   foreach ($root in $paths) {
     try {
       Assert-FleetLocalPath $root
       if ($null -ne (Get-FleetPathItem $root)) { $residue.Add('directory:' + $root) }
-    } catch { $unknown.Add('directory:' + $root) }
+    } catch { $unknown.Add('DIRECTORY') }
   }
   try {
     $operator = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $wsl += @(Get-FleetWslInventory $operator (Get-FleetProfileDirectory $operator))
-  } catch { $unknown.Add('operator-wsl') }
+  } catch { $unknown.Add('OPERATOR_WSL') }
   try {
     $tasks = @(Get-FleetTasks)
     foreach ($task in $tasks) { $residue.Add('task:' + $task.TaskName) }
-  } catch { $unknown.Add('tasks') }
+  } catch { $unknown.Add('TASKS') }
   try {
     $rules = @(Get-FleetFirewallRules)
     foreach ($rule in $rules) { $residue.Add('firewall:' + $rule.Name) }
-  } catch { $unknown.Add('firewall') }
+  } catch { $unknown.Add('FIREWALL') }
   try {
     foreach ($account in @(Get-LocalUser -ErrorAction Stop | Where-Object { $_.Name -iin @($FleetResources.account,$FleetResources.controller) })) {
       $residue.Add('account:' + $account.Name)
       if ($account.Name -ieq $FleetResources.account) {
         try { $wsl += @(Get-FleetWslInventory $account.SID.Value (Get-FleetProfileDirectory $account.SID.Value)) }
-        catch { $unknown.Add('companion-wsl') }
+        catch { $unknown.Add('COMPANION_WSL') }
       }
     }
-  } catch { $unknown.Add('accounts') }
+  } catch { $unknown.Add('ACCOUNTS') }
   foreach ($registration in $wsl) {
     if ($registration.kind -ceq 'dedicated') { $residue.Add('wsl:' + $registration.ownerSid + ':' + $registration.name) }
   }
@@ -1213,7 +1213,11 @@ function Save-FleetConnectionCarriers($context) {
 
 function Invoke-FleetCleanupPreflight($context) {
   $facts = Get-FleetInventory
-  if (-not $facts.complete) { throw 'FLEET_LOCAL_INVENTORY_INCOMPLETE' }
+  if (-not $facts.complete) {
+    # Send only fixed observation names through the compact round result.
+    $cause = (@($facts.unknown | Select-Object -Unique) -join '_')
+    Stop-StageWithCause 'FLEET_LOCAL_INVENTORY_INCOMPLETE' $cause
+  }
   $null = @(Get-FleetProductPaths)
   foreach ($row in @($facts.wsl)) { Assert-FleetLocalPath $row.basePath }
   foreach ($service in @(Get-FleetServices)) { Assert-FleetServiceOwnership $service }

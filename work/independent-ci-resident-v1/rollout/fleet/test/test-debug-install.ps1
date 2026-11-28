@@ -52,6 +52,26 @@ Invoke-FleetDebugRounds $inbox $results $apply -Once
 $passed = Read-FleetConnectionJson (Join-Path $results ($second + '.json'))
 Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTALLED') 'NEXT_ROUND_RESULT'
 
+# Execute cleanup preflight against unreadable observations and check the
+# terminal code consumed by the resident debug session.
+& {
+  function Get-FleetServices { throw 'service provider unavailable' }
+  function Get-FleetTasks {}
+  function Get-FleetFirewallRules {}
+  function Get-FleetWslInventory {}
+  function Get-FleetProfileDirectory {}
+  function Get-LocalUser {}
+  function Assert-FleetLocalPath([string]$path) { throw "access denied: $path" }
+  function Get-FleetProductPaths { throw 'INCOMPLETE_INVENTORY_REACHED_CLEANUP' }
+  try {
+    $null = Invoke-FleetCleanupPreflight @{}
+    throw 'INCOMPLETE_INVENTORY_ACCEPTED'
+  } catch {
+    $failure = Get-InstallStageVerdict (Get-StageFailure 'install' $_.Exception)
+    Assert-Test ($failure.code -ceq 'FLEET_LOCAL_INVENTORY_INCOMPLETE:SERVICES_DIRECTORY') ("INVENTORY_FAILURE_CODE: " + $failure.code)
+  }
+}
+
 # Exercise the real lifecycle and atomic on-disk cursor with the Windows and
 # service boundaries replaced by observations of a temporary fixture.
 $journal = Join-Path $Work 'operation.json'
