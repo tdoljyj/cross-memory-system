@@ -70,6 +70,12 @@ clued-runner、clued-control 名下的计划任务，非提权看不到（任务
 
 ## 6. 发行版迁移
 
+Fleet 首装的 Linux A/B 仍在操作者预备的专用发行版执行。若源是
+`wsl-first-install\CluedResident-Linux`，伴随切换由 WSL 导出 tar，在目标目录记录归档
+SHA-256，并由伴随账户持有只读句柄校验后导入 WSL 2。沿用下方的批处理登录、启动探针、
+DefaultUid 和伴随验收。验收成功后，只注销记录绑定的操作者源登记并清除归档。中断按
+`archive-ready`、`imported`、`forgotten`、`qualified` 续跑。此路径只操作该专用发行版。
+
 - 选择：**移动文件 + `wsl --import-in-place`**。
   - 不用 export/import：要打包解包 61 GB / 239 GB，TURING 没有空间，docker 镜像层还要重新解压。
   - 不用 `wsl --manage --move`：它只能改同一个用户名下的位置，不换用户。

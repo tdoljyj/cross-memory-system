@@ -249,8 +249,10 @@ function Get-CluedMachineWslClient {
   // Review r1 m1/m11: its action is ImportScript as -EncodedCommand (no quoting through cmd or the task XML): exit ImportDoneExitCode only when the
   // distribution is registered for the account and runs; an import that fails because a cut-off earlier run already registered it is
   // accepted when the distribution then starts; the Owner's DefaultUid is written back (it was 1000 on TURING; import-in-place gives 0).
-  public static string ImportScript(string distro, string vhdx, long defaultUid) {
-    if (!ValidDistro(distro) || !ValidVhdx(vhdx) || defaultUid < 0 || defaultUid > 4294967295L) throw new ArgumentException("IMPORT_ARGUMENTS_INVALID");
+  public static string ImportScript(string distro, string vhdx, long defaultUid, string archiveSha256 = null) {
+    if (!ValidDistro(distro) || !ValidVhdx(vhdx) || defaultUid < 0 || defaultUid > 4294967295L ||
+        (archiveSha256 != null && (distro != "CluedResident-Linux" || !Regex.IsMatch(archiveSha256, @"\A[0-9a-f]{64}\z"))))
+      throw new ArgumentException("IMPORT_ARGUMENTS_INVALID");
     // WSL parses its leading options from the raw command line, unlike a CRT
     // argv consumer: quoting "--version" makes it a Linux command. Every token
     // below is fixed or passes the no-whitespace/no-quote Distro/Vhdx grammar,
@@ -400,7 +402,7 @@ try {
   catch { $record.refusal = if ($_.Exception.Message -cmatch '^WSL_MACHINE_CLIENT_[A-Z_]+$') { $_.Exception.Message } else { 'WSL_MACHINE_CLIENT_UNREADABLE' }; $code = 8; throw }
   $null = Invoke-ImportWsl 'version' @('--version') 15000
   $null = Invoke-ImportWsl 'status' @('--status') 15000
-  $import = Invoke-ImportWsl 'import' @('--import-in-place', $distro, $vhdx) 120000
+  __IMPORT__
   $probe = Invoke-ImportWsl 'probe' @('--distribution', $distro, '--exec', '/bin/true') 120000
   if ($probe.exitCode -ne 0) { $code = 3 }
   else {
@@ -428,6 +430,25 @@ finally {
 if ($code -eq 0) { exit __DONE__ }; exit $code
 ";
     // Fixed source only: drop indentation to retain the Win32 EncodedCommand limit, including the maximum validated VHDX path.
+    const string importInPlace = "$import = Invoke-ImportWsl 'import' @('--import-in-place', $distro, $vhdx) 120000";
+    string importArchive = @"
+$baseKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss'
+$existing = @(Get-ChildItem -LiteralPath $baseKey -ErrorAction SilentlyContinue | Where-Object { $_.GetValue('DistributionName') -ieq $distro })
+if ($existing.Count) {
+  if ($existing.Count -ne 1 -or ($existing[0].GetValue('BasePath') -replace '^\\\\\?\\', '').TrimEnd('\') -ine $directory) { $code=4; throw 'WSL_ARCHIVE_REGISTRATION_REFUSED' }
+} else {
+  $record.phase = 'import'
+  $archive = Join-Path $directory 'companion-wsl-transfer.tar'
+  $f = [IO.File]::Open($archive, 'Open', 'Read', 'Read')
+  try {
+    $h = Get-FileHash -InputStream $f -Algorithm SHA256
+    if ($h.Hash -ine '__ARCHIVE_SHA256__') { $code=9; throw 'WSL_ARCHIVE_HASH_MISMATCH' }
+    $import = Invoke-ImportWsl 'import' @('--import', $distro, $directory, $archive, '--version', '2') 1800000
+    if ($import.exitCode -ne 0) { $code=10; throw 'WSL_ARCHIVE_IMPORT_FAILED' }
+  } finally { $f.Dispose() }
+}
+";
+    script = script.Replace("__IMPORT__", archiveSha256 == null ? importInPlace : importArchive.Replace("__ARCHIVE_SHA256__", archiveSha256));
     script = Regex.Replace(script.Replace("__WSL_CLIENT__", MachineWslClientScript), @"(?m)^[ \t]+", "");
     script = Regex.Replace(script, @"(?m)^#[^\r\n]*(?:\r?\n|$)", "");
     // Short fixed-local spellings keep the generated action below Win32's 32767-character limit. No input is code.
@@ -470,12 +491,23 @@ if ($code -eq 0) { exit __DONE__ }; exit $code
       } catch { return "WSL_MACHINE_CLIENT_UNREADABLE"; }
     }
   }
-  public static string ImportArguments(string distro, string vhdx, long defaultUid) {
-    return "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(ImportScript(distro, vhdx, defaultUid)));
+  public static string ImportArguments(string distro, string vhdx, long defaultUid, string archiveSha256 = null) {
+    string script = ImportScript(distro, vhdx, defaultUid, archiveSha256);
+    if (archiveSha256 != null) {
+      // Keep the larger archive action within CreateProcess's command-line limit.
+      using (var data = new System.IO.MemoryStream()) {
+        byte[] bytes = Encoding.UTF8.GetBytes(script);
+        using (var zip = new System.IO.Compression.GZipStream(data, System.IO.Compression.CompressionMode.Compress, true))
+          zip.Write(bytes, 0, bytes.Length);
+        script = "$m=[IO.MemoryStream]::new([Convert]::FromBase64String('" + Convert.ToBase64String(data.ToArray()) +
+          "'));$s=[IO.StreamReader]::new([IO.Compression.GZipStream]::new($m,'Decompress'));try{. ([scriptblock]::Create($s.ReadToEnd()))}finally{$s.Dispose()}";
+      }
+    }
+    return "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
   }
-  public static string ImportTaskXml(string accountSid, string distro, string vhdx, long defaultUid) {
+  public static string ImportTaskXml(string accountSid, string distro, string vhdx, long defaultUid, string archiveSha256 = null) {
     if (!ValidSid(accountSid)) throw new ArgumentException("ACCOUNT_SID_INVALID");
-    string arguments = ImportArguments(distro, vhdx, defaultUid);
+    string arguments = ImportArguments(distro, vhdx, defaultUid, archiveSha256);
     return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>"
       + "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">"
       + "<RegistrationInfo><Description>Clued CI: one-shot WSL registration of the resident distribution for the companion account. ADR 0023.</Description></RegistrationInfo>"
@@ -799,8 +831,8 @@ public static class CluedCompanionTaskRegistrar {
       if (args.Length == 2 && args[0] == "token-facts" && int.TryParse(args[1], out pid) && pid > 0) return TokenFacts(pid);
       // M5-b (ADR 0023).
       long uidArg = -1;
-      if ((args.Length == 2 || (args.Length == 5 && long.TryParse(args[4], out uidArg) && uidArg >= 0 && uidArg <= 4294967295L)) && args[0] == "register-account" && string.Equals(args[1], RegistrarCore.FixedRoot, StringComparison.OrdinalIgnoreCase))
-        return RegisterAccount(RegistrarCore.FixedRoot, args.Length == 5 ? args[2] : null, args.Length == 5 ? args[3] : null, uidArg, false, null);
+      if ((args.Length == 2 || ((args.Length == 5 || args.Length == 6) && long.TryParse(args[4], out uidArg) && uidArg >= 0 && uidArg <= 4294967295L)) && args[0] == "register-account" && string.Equals(args[1], RegistrarCore.FixedRoot, StringComparison.OrdinalIgnoreCase))
+        return RegisterAccount(RegistrarCore.FixedRoot, args.Length >= 5 ? args[2] : null, args.Length >= 5 ? args[3] : null, uidArg, false, null, args.Length == 6 ? args[5] : null);
       if (args.Length == 2 && args[0] == "root-shell" && string.Equals(args[1], RegistrarCore.FixedRoot, StringComparison.OrdinalIgnoreCase)) return RegisterAccount(RegistrarCore.FixedRoot, null, null, -1, true, null);
       if (args.Length == 2 && args[0] == "terminate-distribution" && RegistrarCore.ValidSid(args[1])) return TerminateDistribution(args[1]);
       if (args.Length == 2 && args[0] == "remove-account" && RegistrarCore.ValidAccountName(args[1])) return RemoveAccount(args[1]);
@@ -1118,9 +1150,9 @@ public static class CluedCompanionTaskRegistrar {
   // root-run <root> <script> <sha256> <outDir> <timeout>: root-shell's checks and password change, then the pinned script instead of a
   // console (run != null): its SHA-256 is checked before anything changes; the wait never kills.
   // Steps: acceptance, account, wslclient, script, service, folder, definition, pending, random, setpassword, register, import, shell, run, readback.
-  static int RegisterAccount(string root, string distro, string vhdx, long defaultUid, bool rootShell, RootRunRequest run) {
+  static int RegisterAccount(string root, string distro, string vhdx, long defaultUid, bool rootShell, RootRunRequest run, string archiveSha256 = null) {
     string step = "acceptance";
-    try { return RegisterAccountSteps(root, distro, vhdx, defaultUid, rootShell, run, ref step); } catch (Exception e) { throw new RegistrarStepException(step, e); }
+    try { return RegisterAccountSteps(root, distro, vhdx, defaultUid, rootShell, run, archiveSha256, ref step); } catch (Exception e) { throw new RegistrarStepException(step, e); }
   }
   // The script as the caller reads it now: a plain file in a plain directory with a plain out\ beside it, and the pinned bytes. null: as
   // pinned; else the code.
@@ -1175,7 +1207,7 @@ public static class CluedCompanionTaskRegistrar {
       return null;
     } catch (System.IO.IOException) { return "ROOT_RUN_SCRIPT_UNREADABLE"; } catch (UnauthorizedAccessException) { return "ROOT_RUN_SCRIPT_UNREADABLE"; }
   }
-  static int RegisterAccountSteps(string root, string distro, string vhdx, long defaultUid, bool rootShell, RootRunRequest run, ref string step) {
+  static int RegisterAccountSteps(string root, string distro, string vhdx, long defaultUid, bool rootShell, RootRunRequest run, string archiveSha256, ref string step) {
     bool asAccount = rootShell || run != null;   // both start a process as the account over its existing password task
     step = "acceptance";
     string acceptance = System.IO.File.ReadAllText(root + @"\record\acceptance.json", new UTF8Encoding(false, true));
@@ -1222,7 +1254,7 @@ public static class CluedCompanionTaskRegistrar {
     object def = Call(svc, "NewTask", 0);
     Set(def, "XmlText", RegistrarCore.PasswordTaskXml(root, sid));
     object importDef = null;
-    if (distro != null) { importDef = Call(svc, "NewTask", 0); Set(importDef, "XmlText", RegistrarCore.ImportTaskXml(sid, distro, vhdx, defaultUid)); }
+    if (distro != null) { importDef = Call(svc, "NewTask", 0); Set(importDef, "XmlText", RegistrarCore.ImportTaskXml(sid, distro, vhdx, defaultUid, archiveSha256)); }
     if (!asAccount) {
       // As register-password: only while the switch that started this program still holds its marker.
       step = "pending";

@@ -96,7 +96,7 @@
   imports CluedResident-Linux to the operator's own WSL and first-install\companion-wsl.json (P1's own record, never install\) says
   stage "owner-imported" with the import's ext4.vhdx; the first-install plan runs Linux A/B as the operator (companionAccount false)
   and the existing switch (rearm-resident.ps1 -CompanionAccount -WslVhdxDirectory <facts.companionWsl.vhdxDirectory>, the launcher's
-  Step-CompanionHeadless) moves it to the companion account and writes install\companion-wsl.json itself.
+  Step-CompanionHeadless) transfers it to the companion account and writes install\companion-wsl.json itself.
 #>
 param([string]$Tree, [string]$PrereqDirectory, [string]$PrereqManifest, [string]$PrereqManifestSha256, [string]$KitSha256, [string]$ToolchainNodeSha256,
   [string]$RegistrarSha256, [string]$ExpectedOperatorSid, [string]$CredentialDirectory, [string]$Kit, [switch]$Reset, [string]$StepProgress,

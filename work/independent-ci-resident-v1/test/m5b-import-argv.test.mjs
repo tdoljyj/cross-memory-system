@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { gunzipSync } from 'node:zlib';
 
 const windows = process.platform === 'win32';
 const framework = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319';
@@ -51,12 +52,16 @@ public static class Dump {
     string vhdx = @"D:\clued-resident\wsl\M5TestDistro\ext4.vhdx";
     string action = RegistrarCore.ImportArguments("M5TestDistro", vhdx, 1000);
     string max = @"D:\"; for (int i=0; i<15; i++) max += new string('a',64) + @"\"; max += "ext4.vhdx";
+    string archiveHash = new string('b',64);
+    string archiveAction = RegistrarCore.ImportArguments("CluedResident-Linux", max, 1000, archiveHash);
     string[] refused = { @"D:\has space\ext4.vhdx", @"D:\has'quote\ext4.vhdx", @"D:\has\""quote\ext4.vhdx", @"D:\x&y\ext4.vhdx" };
     foreach (string p in refused) {
       try { RegistrarCore.ImportScript("M5TestDistro",p,1000); return 3; } catch (ArgumentException) { }
     }
     Console.Write(new JavaScriptSerializer().Serialize(new {
       action = action, program = RegistrarCore.ImportScript("M5TestDistro",vhdx,1000), vhdx = vhdx,
+      archiveAction = archiveAction, archiveProgram = RegistrarCore.ImportScript("CluedResident-Linux", max, 1000, archiveHash),
+      archiveCommandLength = archiveAction.Length + RegistrarCore.PowerShellExe.Length + 3,
       maxCommandLength = RegistrarCore.ImportArguments(new string('a',64),max,4294967295L).Length + RegistrarCore.PowerShellExe.Length + 3
     }));
     return 0;
@@ -69,6 +74,10 @@ public static class Dump {
     t.diagnostic(`maximum validated task command length: ${generated.maxCommandLength} / 32767`);
     const encoded = generated.action.split(' -EncodedCommand ')[1];
     assert.equal(Buffer.from(encoded, 'base64').toString('utf16le'), generated.program);
+    assert.ok(generated.archiveCommandLength < 32767);
+    const archiveWrapper = Buffer.from(generated.archiveAction.split(' -EncodedCommand ')[1], 'base64').toString('utf16le');
+    const archiveBody = gunzipSync(Buffer.from(archiveWrapper.split("'")[1], 'base64')).toString('utf8');
+    assert.equal(archiveBody, generated.archiveProgram);
 
     // A path with spaces/non-ASCII exercises ProcessStartInfo.FileName handling;
     // the production VHDX grammar intentionally continues to reject such input.

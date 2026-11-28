@@ -934,6 +934,8 @@ function Get-FleetWslInventory([string]$sid, [string]$profileDirectory, [string]
   if ($sid -cnotmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw 'FLEET_WSL_OWNER_SID_REFUSED' }
   $dedicated = @($FleetResources.distributionDirectories | ForEach-Object { Join-Path $FleetResources.ciRoot $_ })
   if ($profileDirectory) { $dedicated += Join-Path $profileDirectory ('WSL\' + $FleetResources.distribution) }
+  # Only the companion's inventory receives the recorded final target. The
+  # operator still has its own first-install staging directory until cutover.
   if ($recordedDirectory) { $dedicated = @($recordedDirectory) }
   $seen = @{}
   foreach ($row in @(Get-FleetWslRegistryRows $sid)) {
@@ -980,7 +982,7 @@ function Get-FleetCompanionWslCleanupEntries([string]$directory) {
     foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($longPath)) {
       $name = [IO.Path]::GetFileName($entry)
       # WSL stores shortcut.ico in the distro BasePath and normally removes it on unregister.
-      if ($name -inotmatch '\A(?:ext4\.vhdx(?:\.partial)?|companion-wsl-import-result\.json(?:\.[0-9a-f]{32}\.tmp)?|shortcut\.ico)\z' -or
+      if ($name -inotmatch '\A(?:ext4\.vhdx(?:\.partial)?|companion-wsl-transfer\.tar|companion-wsl-import-result\.json(?:\.[0-9a-f]{32}\.tmp)?|shortcut\.ico)\z' -or
           ([IO.File]::GetAttributes($entry) -band $unsafe)) {
         $refused.Add($name)
       } else { $entry.Substring(4) }

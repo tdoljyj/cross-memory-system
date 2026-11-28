@@ -84,7 +84,7 @@ async function fixture() {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-m5b-import-'));
     const csc = path.join(framework, 'csc.exe');
     const dumpSource = path.join(dir, 'Dump.cs'), dump = path.join(dir, 'dump.exe');
-    await fs.writeFile(dumpSource, 'public static class Dump { public static int Main(string[] a) { System.Console.Write(a[0] == "--validator" ? RegistrarCore.MachineWslClientScript : RegistrarCore.ImportScript("M5TestDistro", a[0], 1000)); return 0; } }');
+    await fs.writeFile(dumpSource, 'public static class Dump { public static int Main(string[] a) { System.Console.Write(a[0] == "--validator" ? RegistrarCore.MachineWslClientScript : a.Length == 2 ? RegistrarCore.ImportScript("CluedResident-Linux", a[0], 1000, a[1]) : RegistrarCore.ImportScript("M5TestDistro", a[0], 1000)); return 0; } }');
     const refs = ['System.dll', 'System.Core.dll', 'System.Web.Extensions.dll'].map(n => `/reference:${path.join(framework, n)}`);
     const compiled = run(csc, ['/nologo', '/noconfig', '/target:exe', '/main:Dump', ...refs, `/out:${dump}`, source, dumpSource]);
     assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
@@ -94,7 +94,7 @@ public static class FakeWsl {
   public static int Main(string[] a) {
     if (Environment.GetEnvironmentVariable("FAKE_UTF16") == "1") Console.OutputEncoding = System.Text.Encoding.Unicode;
     if (Environment.GetEnvironmentVariable("FAKE_GBK") == "1") Console.OutputEncoding = System.Text.Encoding.GetEncoding(936);
-    string step = a[0] == "--import-in-place" ? "IMPORT" : a[0] == "--distribution" ? "PROBE" : "INFO";
+    string step = a[0] == "--import-in-place" || a[0] == "--import" ? "IMPORT" : a[0] == "--distribution" ? "PROBE" : "INFO";
     if (step == "PROBE" && Environment.GetEnvironmentVariable("FAKE_HANG") == "1") System.Threading.Thread.Sleep(10000);
     Console.WriteLine("WSL fixture " + step + " \\u7248\\u672c\\u6d4b\\u8bd5");
     if (step != "INFO") {
@@ -102,7 +102,12 @@ public static class FakeWsl {
       Console.Error.WriteLine("GH_TOKEN=${secret}");
       Console.Write(new string('x', 9000));
     }
-    int code; return Int32.TryParse(Environment.GetEnvironmentVariable("FAKE_" + step + "_EXIT"), out code) ? code : 0;
+    int code; if (!Int32.TryParse(Environment.GetEnvironmentVariable("FAKE_" + step + "_EXIT"), out code)) code = 0;
+    if (a[0] == "--import" && code == 0) {
+      if (a.Length != 6 || a[1] != "CluedResident-Linux" || a[4] != "--version" || a[5] != "2") return 90;
+      System.IO.File.WriteAllText(Environment.GetEnvironmentVariable("FAKE_REG_MARKER"), a[2]);
+    }
+    return code;
   }
 }`);
     const builtFake = run(csc, ['/nologo', '/noconfig', '/target:exe', `/out:${fake}`, fakeSource]);
@@ -117,11 +122,13 @@ public static class FakeWsl {
 // needs a standard user, says so in its name, and does not run on a host that cannot give one (CLUED_CI_HOST_LACKS;
 // task 04f9b91b: all eight exited 7 on the elevated GitHub-hosted Windows runner).
 async function execute(t, { importExit = 9, probeExit = 7, registered = true, wrongBase = false,
-  extendedBase = false, utf16 = false, gbk = false, hang = false, stale = false, weakOldAcl = false, clientRefusal = false } = {}) {
+  extendedBase = false, utf16 = false, gbk = false, hang = false, stale = false, weakOldAcl = false, clientRefusal = false,
+  archiveHash = null } = {}) {
   const tools = await fixture(), dir = await fs.mkdtemp(path.join(tools.dir, 'run-'));
   const vhdx = path.join(dir, 'ext4.vhdx'), uidFile = path.join(dir, 'uid.txt');
   await fs.writeFile(vhdx, 'offline fixture; never imported');
-  const dumped = run(tools.dump, [vhdx]);
+  if (archiveHash) await fs.writeFile(path.join(dir, 'companion-wsl-transfer.tar'), 'fixture archive');
+  const dumped = run(tools.dump, archiveHash ? [vhdx, archiveHash] : [vhdx]);
   assert.equal(dumped.status, 0, dumped.stdout + dumped.stderr);
   // Substitute only the trust transport. The shared resolver has its own negative
   // tests below; the complete generated lifecycle/diagnostic program stays real.
@@ -136,12 +143,14 @@ function Get-FixtureWslClient {
 }
 function global:Get-ChildItem { param([string]$LiteralPath)
   if ($LiteralPath -eq 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss') {
-    if ($env:FAKE_REGISTERED -eq '1') { [pscustomobject]@{ PSPath = 'HKCU:\\Fixture\\one' } }; return
+    if ($env:FAKE_REGISTERED -eq '1' -or [IO.File]::Exists($env:FAKE_REG_MARKER)) {
+      [pscustomobject]@{ PSPath = 'HKCU:\\Fixture\\one' }
+    }; return
   }; throw 'UNEXPECTED_FIXTURE_REGISTRY_READ'
 }
 function global:Get-ItemProperty { param([string]$LiteralPath)
   if ($LiteralPath -ne 'HKCU:\\Fixture\\one') { throw 'UNEXPECTED_FIXTURE_REGISTRY_READ' }
-  [pscustomobject]@{ DistributionName = 'M5TestDistro'; BasePath = $env:FAKE_REG_BASE; VhdFileName = 'ext4.vhdx' }
+  [pscustomobject]@{ DistributionName = $env:FAKE_DISTRO; BasePath = $env:FAKE_REG_BASE; VhdFileName = 'ext4.vhdx' }
 }
 function global:Set-ItemProperty { param([string]$LiteralPath,[string]$Name,$Value,[string]$Type)
   if ($LiteralPath -ne 'HKCU:\\Fixture\\one' -or $Name -ne 'DefaultUid' -or $Type -ne 'DWord') { throw 'UNEXPECTED_FIXTURE_REGISTRY_WRITE' }
@@ -163,6 +172,7 @@ if (@($raw.DiscretionaryAcl | Where-Object { $_.SecurityIdentifier.Value -eq 'S-
   const result = run(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], {
     env: { ...process.env, FAKE_IMPORT_EXIT: String(importExit), FAKE_PROBE_EXIT: String(probeExit),
       FAKE_REGISTERED: registered ? '1' : '0', FAKE_REG_BASE: wrongBase ? 'C:\\wrong' : (extendedBase ? '\\\\?\\' : '') + dir,
+      FAKE_DISTRO: archiveHash ? 'CluedResident-Linux' : 'M5TestDistro', FAKE_REG_MARKER: path.join(dir, 'registered.txt'),
       FAKE_UID_FILE: uidFile, FAKE_OUTPUT_PATH: output, FAKE_UTF16: utf16 ? '1' : '0', FAKE_GBK: gbk ? '1' : '0', FAKE_CLIENT_REFUSAL: clientRefusal ? '1' : '0', FAKE_HANG: hang ? '1' : '0' },
   });
   assert.equal(await fs.stat(output).then(() => true, () => false), true,
@@ -174,6 +184,18 @@ if (@($raw.DiscretionaryAcl | Where-Object { $_.SecurityIdentifier.Value -eq 'S-
   assert.ok(!(result.stdout + result.stderr).includes(secret), 'no fixture token printed to console');
   return { result, diagnostic: JSON.parse(bytes.toString('utf8')), uidFile, output };
 }
+
+test('首装导入任务验证 tar 摘要，再以 WSL 2 导入并确认可启动 [needs:non-elevated]', { skip: !windows }, async t => {
+  const { createHash } = await import('node:crypto');
+  const archiveHash = createHash('sha256').update('fixture archive').digest('hex');
+  const ok = await execute(t, { archiveHash, registered: false, importExit: 0, probeExit: 0 });
+  assert.equal(ok.result.status, 1129072897);
+  assert.deepEqual(ok.diagnostic.commands.map(c => c.phase), ['version', 'status', 'import', 'probe']);
+  assert.equal(await fs.readFile(ok.uidFile, 'utf8'), '1000');
+  const bad = await execute(t, { archiveHash: '0'.repeat(64), registered: false, importExit: 0, probeExit: 0 });
+  assert.equal(bad.result.status, 9);
+  assert.deepEqual(bad.diagnostic.commands.map(c => c.phase), ['version', 'status']);
+});
 
 test('M5-b import failure records bounded separate exit/output and exact subject [needs:non-elevated]', { skip: !windows }, async t => {
   const { result, diagnostic: d, uidFile } = await execute(t);

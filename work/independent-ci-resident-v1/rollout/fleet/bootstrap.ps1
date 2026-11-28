@@ -1450,9 +1450,9 @@ function Invoke-FleetDebugCompanionResume($candidate, [string]$log, [scriptblock
   $terminal
 }
 
-function Invoke-FleetDebugCompanionSwitch([string]$helper, $candidate, [string]$operatorSid) {
-  # This file is from the newly verified round. The registrar build still
-  # uses its installed generation and its resident-manifest pins.
+function Invoke-FleetDebugCompanionSwitch([string]$helper, $candidate, [string]$operatorSid, [string]$registrarSha256, [string]$archiveSha256) {
+  # Use the verified retry round's helper and registrar source together.
+  # The installed generation, services and their receipt remain in place.
   . $helper
   $root = $candidate.root
   $acceptanceFile = Join-Path $root 'record\acceptance.json'
@@ -1461,7 +1461,11 @@ function Invoke-FleetDebugCompanionSwitch([string]$helper, $candidate, [string]$
   if ($null -eq (Read-CompanionAccountRecord $root $node) -or
       (Get-CompanionOperatorSid $root $node) -cne $operatorSid -or
       [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $operatorSid) { throw 'OWNER_ACCOUNT_REQUIRED' }
-  $report = Invoke-CompanionAccountSwitch $root $node $candidate.target 'account'
+  $source = Join-Path (Split-Path -Parent (Split-Path -Parent $helper)) $CompanionBuildPrograms.registrar[0]
+  $report = Invoke-CompanionAccountSwitch $root $node $candidate.target 'account' -BuildRegistrar {
+    param($installRoot)
+    New-CompanionBuildFromPackage $installRoot $source $registrarSha256 $archiveSha256
+  }
   $report = Get-LastJsonLine (ConvertTo-Json -InputObject $report -Depth 12 -Compress)
   @{ status=$(if ($report.qualified) { 'COMPANION_HEADLESS_QUALIFIED' }
     elseif ($report.failed -ceq 'PREFLIGHT') { 'COMPANION_HEADLESS_PREFLIGHT_REFUSED' }
@@ -1897,7 +1901,7 @@ function Invoke-Stage {
             $null = Read-FleetDebugDrain $installedContext
             $debugLauncherTerminal = Invoke-FleetDebugCompanionResume $candidate $debugLauncherLog {
               param($subject)
-              try { Invoke-FleetDebugCompanionSwitch (Join-Path $residentTree 'windows\companion-headless.ps1') $subject $context.operatorSid }
+              try { Invoke-FleetDebugCompanionSwitch (Join-Path $residentTree 'windows\companion-headless.ps1') $subject $context.operatorSid $RegistrarSha256 $ArchiveSha256 }
               catch { @{status='COMPANION_HEADLESS_FAILED'; error=(Get-FleetDebugErrorDetails $_)} }
             }
             $proof = Get-FleetNewInstall $installedContext $debugLauncherLog

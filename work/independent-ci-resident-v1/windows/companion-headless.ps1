@@ -1052,6 +1052,45 @@ function Write-CompanionWslRecord([string]$root, $record) {
   if (Test-Path -LiteralPath $f) { [IO.File]::Replace($tmp, $f, [NullString]::Value) } else { [IO.File]::Move($tmp, $f) }
 }
 function Set-CompanionWslStage($record, [string]$stage) { if ($record -is [Collections.IDictionary]) { $record['stage'] = $stage } else { $record.stage = $stage } }
+function Set-CompanionWslArchiveAcl([string]$directory, [string]$archive, [string]$sid) {
+  # The operator creates and seals the archive before granting the companion
+  # write access to the leaf directory. Only the archive needs a separate ACL.
+  $null = Assert-CompanionVhdxParents (Split-Path -Parent $directory)
+  $leaf = Get-Item -LiteralPath $directory -Force -ErrorAction Stop
+  $file = Get-Item -LiteralPath $archive -Force -ErrorAction Stop
+  if (-not $leaf.PSIsContainer -or $leaf.Attributes -band [IO.FileAttributes]::ReparsePoint -or
+      $file.PSIsContainer -or $file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'WSL_ARCHIVE_PATH_REFUSED' }
+  $fileAcl = New-Object Security.AccessControl.FileSecurity
+  $fileAcl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;' + $sid + ')')
+  $file.SetAccessControl($fileAcl)
+  $dirAcl = New-Object Security.AccessControl.DirectorySecurity
+  $dirAcl.SetSecurityDescriptorSddlForm((Get-CompanionVhdxSddl $sid), [Security.AccessControl.AccessControlSections]::Access)
+  $leaf.SetAccessControl($dirAcl)
+}
+function Export-CompanionWslArchive([string]$root, $record, [string]$targetDir) {
+  $record = ConvertTo-CompanionOrdered $record
+  $created = Assert-CompanionVhdxParents $targetDir
+  if (-not $record.Contains('parentsCreated')) { $record['parentsCreated'] = @() }
+  $record['parentsCreated'] = @(@($record.parentsCreated) + @($created) | Select-Object -Unique)
+  Write-CompanionWslRecord $root $record
+  $archive = Join-Path $targetDir 'companion-wsl-transfer.tar'
+  if (Test-Path -LiteralPath $archive) {
+    $item = Get-Item -LiteralPath $archive -Force
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'WSL_ARCHIVE_PATH_REFUSED' }
+    [IO.File]::Delete($archive)
+  }
+  $client = Get-CluedMachineWslClient
+  # WSL's tar exporter reads the filesystem in the VM. Its VHD exporter
+  # opens the registered Windows disk file, which can still be attached.
+  $export = Invoke-NativeChild $client.path @('--export', [string]$record.distro, $archive)
+  if ($null -eq $export.exit -or $export.exit -ne 0) { throw 'WSL_ARCHIVE_EXPORT_FAILED' }
+  $item = Get-Item -LiteralPath $archive -Force -ErrorAction Stop
+  if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -le 0) { throw 'WSL_ARCHIVE_PATH_REFUSED' }
+  $record['archiveSha256'] = Get-CompanionFileSha256 $archive
+  $record.stage = 'archive-ready'
+  Write-CompanionWslRecord $root $record
+  $record
+}
 # The move (review r1 M4), as stages kept in install\companion-wsl.json (admin-only) so a cut-off switch resumes and a roll-back finds
 # everything: exported (the Owner's full registration key, reg.exe's own copy, in install\ and its values in the record) -> moved
 # (ext4.vhdx in targetDir, protected) -> imported (the account's import program exited $CompanionImportDoneExitCode) -> forgotten (the Owner's key removed) ->
@@ -1062,6 +1101,11 @@ function Invoke-CompanionWslMove([string]$root, [string]$distro, [string]$target
   $record = if ($null -ne $existing) { $existing } else { [ordered]@{ contract = $CompanionWslContract; distro = $distro; target = $target; companionSid = $companionSid; stage = 'new'; imported = $false } }
   if ([string]$record.contract -cne $CompanionWslContract -or [string]$record.companionSid -cne $companionSid -or
       [string]$record.target -ine $target -or [string]$record.distro -cne $distro) { throw 'WSL_RECORD_IS_ANOTHER_MOVE' }
+  $archiveTransfer = ConvertTo-CompanionOrdered $record
+  if ($archiveTransfer.Contains('archiveSha256') -and ($AllowVmShutdown -or $MaintenanceContextFile -or $ExpectedMaintenanceContextSha256)) {
+    throw 'WSL_ARCHIVE_MAINTENANCE_CONFLICT'
+  }
+  if ([string]$record.stage -ceq 'archive-ready') { return $record }
   if (@('moved', 'imported', 'forgotten', 'qualified') -ccontains [string]$record.stage) {
     if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw 'WSL_RECORDED_VHDX_MISSING' }
     if ((Get-Item -LiteralPath $target -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'WSL_TARGET_PARENT_IS_A_LINK' }
@@ -1106,6 +1150,17 @@ function Invoke-CompanionWslMove([string]$root, [string]$distro, [string]$target
     $record = [ordered]@{ contract = $CompanionWslContract; distro = $distro; target = $target; companionSid = $companionSid; stage = 'exported'; imported = $false
       source = $source; ownerRegistration = $r; ownerExport = $file; ownerDefaultDistribution = (Get-CompanionLxssDefault); at = [DateTimeOffset]::UtcNow.ToString('o') }
     Write-CompanionWslRecord $root $record
+  }
+  # Fleet first-install stages Linux A/B under the operator before the switch.
+  # Bind the archive path to that exact dedicated registration. Legacy moves
+  # and separately authorized maintenance keep their recorded transfer path.
+  $firstInstallSource = Join-Path (Split-Path -Parent $root) 'wsl-first-install\CluedResident-Linux\ext4.vhdx'
+  if (-not $AllowVmShutdown -and -not $MaintenanceContextFile -and -not $ExpectedMaintenanceContextSha256 -and
+      $distro -ceq 'CluedResident-Linux' -and $plan.action -ceq 'move' -and $source -ieq $firstInstallSource) {
+    if ($record.ownerRegistration.guid -ine $r.guid -or $record.source -ine $source -or
+        $target.StartsWith((Split-Path -Parent $source) + '\', [StringComparison]::OrdinalIgnoreCase) -or
+        $source.StartsWith($targetDir + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'WSL_ARCHIVE_SOURCE_CHANGED' }
+    return Export-CompanionWslArchive $root $record $targetDir
   }
   # 2. moved
   if ($plan.action -ceq 'move' -or $plan.action -ceq 'forget') {
@@ -1163,7 +1218,26 @@ function ConvertTo-CompanionOrdered($o) {
 function Remove-CompanionOwnerRegistration([string]$root, $record) {
   $record = ConvertTo-CompanionOrdered $record
   $guid = if ($record.Contains('ownerRegistration') -and $null -ne $record.ownerRegistration) { [string]$record.ownerRegistration.guid } else { $null }
-  if ($guid) {
+  if ($record.Contains('archiveSha256')) {
+    $expectedSource = Join-Path (Split-Path -Parent $root) 'wsl-first-install\CluedResident-Linux\ext4.vhdx'
+    if ($record.distro -cne 'CluedResident-Linux' -or $record.source -ine $expectedSource -or
+        $guid -inotmatch '^\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}\z') { throw 'WSL_ARCHIVE_SOURCE_CHANGED' }
+    $target = Get-Item -LiteralPath ([string]$record.target) -Force -ErrorAction Stop
+    if ($target.PSIsContainer -or $target.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'WSL_ARCHIVE_PATH_REFUSED' }
+    $rows = @(Get-WslRegistrations)
+    $still = @($rows | Where-Object { $_.guid -ieq $guid -or $_.name -ieq $record.distro })
+    if ($still.Count) {
+      if ($still.Count -ne 1 -or $still[0].guid -ine $guid -or $still[0].name -cne 'CluedResident-Linux' -or
+          (Join-Path ([string]$still[0].basePath) 'ext4.vhdx') -ine [string]$record.source) { throw 'WSL_ARCHIVE_SOURCE_CHANGED' }
+      if (@($rows | Where-Object { $_.guid -ine $guid -and $_.basePath -ieq $still[0].basePath }).Count) { throw 'WSL_ARCHIVE_SOURCE_CHANGED' }
+      $client = Get-CluedMachineWslClient
+      $unregister = Invoke-NativeChild $client.path @('--unregister', [string]$record.distro) 600
+      if ($null -eq $unregister.exit -or $unregister.exit -ne 0 -or
+          @(Get-WslRegistrations | Where-Object { $_.guid -ieq $guid -or $_.name -ieq $record.distro }).Count) { throw 'WSL_ARCHIVE_SOURCE_UNREGISTER_FAILED' }
+    }
+    $archive = Join-Path (Split-Path -Parent ([string]$record.target)) 'companion-wsl-transfer.tar'
+    if (Test-Path -LiteralPath $archive -PathType Leaf) { [IO.File]::Delete($archive) }
+  } elseif ($guid) {
     $still = @(Get-WslRegistrations | Where-Object { $_.guid -ceq $guid -and $_.name -ceq [string]$record.distro })
     if ($still.Count) { Remove-CompanionLxssKey $guid }
     if ((Get-CompanionLxssDefault) -ceq $guid) { Remove-CompanionLxssDefault }
@@ -1219,7 +1293,7 @@ function Get-CompanionMonotonicMs { [double]([Diagnostics.Stopwatch]::GetTimesta
 # that cannot read the task: stopped, 'unreadable'. A RunEx that throws: 'run-failed:0x<HRESULT>'. No task: 'not-registered'. The task is deleted on every way out. Whether the last
 # result is an import is the caller's ($CompanionImportDoneExitCode), never this function's.
 function Invoke-CompanionWslImportTask([scriptblock]$Service = { $s = New-Object -ComObject 'Schedule.Service'; $s.Connect(); $s },
-    [scriptblock]$Sleep = { Start-Sleep -Milliseconds 500 }, [scriptblock]$Now = { Get-CompanionMonotonicMs }) {
+    [scriptblock]$Sleep = { Start-Sleep -Milliseconds 500 }, [scriptblock]$Now = { Get-CompanionMonotonicMs }, [int]$RunSeconds = $CompanionImportRunSeconds) {
   $script:CompanionImportWatch = $null
   $svc = & $Service
   $folder = $svc.GetFolder('\Clued')
@@ -1274,7 +1348,7 @@ function Invoke-CompanionWslImportTask([scriptblock]$Service = { $s = New-Object
         if ($null -eq $instances -and $result -eq $CompanionImportDoneExitCode) { $endedAt = $ms; $why = 'ended' + $tail; return $result }
       }
       if ($null -eq $startedAt -and $ms -ge $CompanionImportStartSeconds * 1000L) { try { $task.Stop(0) } catch { }; $why = 'not-started' + $tail; return 'not-started' }
-      if ($ms -ge $CompanionImportRunSeconds * 1000L) { try { $task.Stop(0) } catch { }; $why = 'timeout' + $tail; return 'timeout' }
+      if ($ms -ge $RunSeconds * 1000L) { try { $task.Stop(0) } catch { }; $why = 'timeout' + $tail; return 'timeout' }
     }
   } finally {
     try {
@@ -1350,7 +1424,8 @@ function Get-CompanionRelayParentsProblem([string]$sid) {
   }
   $null
 }
-function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [string]$mode, [switch]$AllowWslVmShutdown, [string]$MaintenanceContextFile, [string]$ExpectedMaintenanceContextSha256) {
+function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [string]$mode, [switch]$AllowWslVmShutdown, [string]$MaintenanceContextFile, [string]$ExpectedMaintenanceContextSha256,
+    [scriptblock]$BuildRegistrar = { param($installRoot) New-CompanionBuild $installRoot }) {
   $sid = [string]$node.ownerSid; $distro = [string]$node.wslDistribution
   $result = [ordered]@{ mode = $mode; preflight = $null; wsl = $null; importResult = $null; importWatch = $null; registrar = $null; qualified = $false; failed = $null; fellBack = $false; task = $null }
   $maintenance = $null
@@ -1379,7 +1454,7 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
   }
   if (-not $vhdxDir) { $result.failed = 'WSL_VHDX_DIRECTORY_REQUIRED'; return $result }
   $build = $null
-  try { $build = New-CompanionBuild $root } catch { $why = [string]$_.Exception.Message; $result.failed = 'COMPANION_BUILD_FAILED:' + $(if ($why -cmatch '^COMPANION_BUILD_[A-Z_]{1,60}\z') { $why } else { 'UNEXPECTED' }) }
+  try { $build = & $BuildRegistrar $root } catch { $why = [string]$_.Exception.Message; $result.failed = 'COMPANION_BUILD_FAILED:' + $(if ($why -cmatch '^COMPANION_BUILD_[A-Z_]{1,60}\z') { $why } else { 'UNEXPECTED' }) }
   if ($null -eq $build) { return $result }
   $result.build = [ordered]@{ generation = $build.generation; registrarSourceSha256 = $build.registrar.sourceSha256; registrarSha256 = $build.registrar.sha256 }
   $script:CompanionRegistrarExe = $build.registrar.exe
@@ -1402,7 +1477,14 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
       else { $null = Invoke-CompanionFallback $root $sid; $result.fellBack = $true }
       return $result
     }
-    try { $record = Invoke-CompanionWslMove $root $distro $vhdxDir $sid -AllowVmShutdown:$AllowWslVmShutdown -MaintenanceContextFile $MaintenanceContextFile -ExpectedMaintenanceContextSha256 $ExpectedMaintenanceContextSha256; $result.wsl = $record } catch {
+    try {
+      $record = ConvertTo-CompanionOrdered (Invoke-CompanionWslMove $root $distro $vhdxDir $sid -AllowVmShutdown:$AllowWslVmShutdown -MaintenanceContextFile $MaintenanceContextFile -ExpectedMaintenanceContextSha256 $ExpectedMaintenanceContextSha256)
+      if ($record.stage -ceq 'archive-ready') {
+        $archive = Join-Path $vhdxDir 'companion-wsl-transfer.tar'
+        Set-CompanionWslArchiveAcl $vhdxDir $archive $sid
+      }
+      $result.wsl = $record
+    } catch {
       $why = [string]$_.Exception.Message
       $result.failed = 'COMPANION_WSL_MOVE_FAILED:' + $(if ($why -cmatch '^WSL_[A-Z_]{1,60}\z') { $why } else { 'UNEXPECTED' })
       $result.error = @{ type=$_.Exception.GetType().FullName; hresult=$_.Exception.HResult; scriptStackTrace=$_.ScriptStackTrace }
@@ -1415,6 +1497,7 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
     $uid = 0L
     if ($null -ne $record.ownerRegistration -and $null -ne $record.ownerRegistration.values) { $v = $record.ownerRegistration.values; $u = if ($v -is [Collections.IDictionary]) { $v['DefaultUid'] } else { $v.DefaultUid }; if ($null -ne $u) { $uid = [int64]$u } }
     $registrarArgs = if ($needImport) { @('register-account', $root, $distro, $vhdx, [string]$uid) } else { @('register-account', $root) }
+    if ($record.stage -ceq 'archive-ready') { $registrarArgs += [string]$record.archiveSha256 }
     $reg = Invoke-CompanionRegistrar $root $registrarArgs $build.registrar.exe
     $code = try { [string]($reg | ConvertFrom-Json).code } catch { 'REGISTRAR_OUTPUT_UNREADABLE' }
     $result.registrar = if ($code -cmatch '^[A-Z][A-Z0-9_]{0,63}\z') { $code } else { 'REGISTRAR_OUTPUT_UNREADABLE' }
@@ -1428,7 +1511,7 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
     }
     if ($needImport) {
       $importStarted = [DateTimeOffset]::UtcNow
-      $result.importResult = Invoke-CompanionWslImportTask
+      $result.importResult = if ($record.stage -ceq 'archive-ready') { Invoke-CompanionWslImportTask -RunSeconds 1800 } else { Invoke-CompanionWslImportTask }
       $result.importWatch = Get-CompanionImportWatch
       $result.importDiagnostic = Read-CompanionImportDiagnostic $vhdxDir $distro $importStarted
       # Only the program's own success code is an import (task 87d330d0): 0 is what an instance that never ran leaves.
@@ -1441,7 +1524,7 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
       $record = ConvertTo-CompanionOrdered $record; $record.stage = 'imported'; $record.imported = $true; $record.importedAt = [DateTimeOffset]::UtcNow.ToString('o')
       Write-CompanionWslRecord $root $record
     }
-    if ([string]$record.stage -ceq 'imported') {
+    if ([string]$record.stage -ceq 'imported' -and -not $record.Contains('archiveSha256')) {
       try { $record = Remove-CompanionOwnerRegistration $root $record } catch {
         $result.failed = 'COMPANION_WSL_FORGET_FAILED'
         if ($MaintenanceContextFile) { $result.manualRecovery = $true }
@@ -1482,6 +1565,14 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
     $result.task = Get-CompanionTaskFacts $root $sid
     if ($null -eq $why) { $why = Get-CompanionRelayParentsProblem $sid }
     if ($null -eq $why -and $result.task.mode -ceq 'password') {
+      if ($record.stage -ceq 'imported') {
+        try { $record = Remove-CompanionOwnerRegistration $root $record } catch {
+          $cause = [string]$_.Exception.Message
+          $result.failed = 'COMPANION_WSL_FORGET_FAILED' + $(if ($cause -cmatch '^WSL_ARCHIVE_[A-Z_]+\z') { ':' + $cause })
+          $null = Invoke-CompanionStopAndFallback $root $sid; $result.fellBack = $true
+          return $result
+        }
+      }
       $record = ConvertTo-CompanionOrdered $record; $record.stage = 'qualified'; $record.qualifiedAt = [DateTimeOffset]::UtcNow.ToString('o')
       Write-CompanionWslRecord $root $record
       $result.wsl = $record
