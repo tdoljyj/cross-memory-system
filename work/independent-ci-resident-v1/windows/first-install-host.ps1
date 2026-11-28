@@ -808,7 +808,10 @@ function Get-SecretFingerprint([byte[]]$secret, [string]$kind, [string]$carrier)
 function Invoke-FactsCheck([string]$factsFile) {
   $psi = New-Object Diagnostics.ProcessStartInfo
   $psi.FileName = $script:NodeExe; $psi.Arguments = '"' + $script:InstallMjs + '" first-install-facts-check --facts "' + $factsFile + '"'; $psi.WorkingDirectory = 'C:\Windows\System32'
-  if ($PreservedConnectionFile) { $psi.Arguments += ' --preserved-connection "' + $PreservedConnectionFile + '"' }
+  if ($PreservedConnectionFile) {
+    $psi.Arguments += ' --preserved-connection "' + $PreservedConnectionFile + '"'
+    if ($ResumePreservedConnection -and $DebugDiagnostics) { $psi.Arguments += ' --debug' }
+  }
   $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
   $psi.EnvironmentVariables.Clear(); foreach ($kv in @(@('SystemRoot', 'C:\Windows'), @('WINDIR', 'C:\Windows'), @('PATH', 'C:\Windows\System32'), @('COMPUTERNAME', [Environment]::MachineName))) { $psi.EnvironmentVariables[$kv[0]] = $kv[1] }
   $p = [Diagnostics.Process]::Start($psi)
@@ -1300,7 +1303,7 @@ function Invoke-HostPreparation {
     if ($preservedWsl -or $CheckPreservedConnection) {
       $companion = Get-LocalUser -Name $CompanionAccountName -ErrorAction Stop
       if ($preservedWsl) {
-        $VhdxDirectory = Get-FleetCompanionWslDirectory $preservedWsl $companion.SID.Value $Distribution
+        $VhdxDirectory = Get-FleetCompanionWslDirectory $preservedWsl $companion.SID.Value $Distribution -AllowImported:($ResumePreservedConnection -and $DebugDiagnostics)
         Assert-FleetLocalPath $preservedWsl.target
         if ($VhdxDirectory -ieq $ImportDirectory) { throw 'NODE_COMPANION_WSL_RECORD_REFUSED' }
       }

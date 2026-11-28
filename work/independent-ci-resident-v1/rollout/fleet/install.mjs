@@ -99,12 +99,15 @@ const need = (ok, code, detail) => { if (!ok) throw new Refused(code, detail); }
 const exact = (o, keys) => o !== null && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length === keys.length && keys.every(k => Object.hasOwn(o, k));
 const jsonOf = b => JSON.parse(Buffer.from(b).toString('utf8').replace(/^\uFEFF/, ''));
 
-// The same qualified registration and target rule as Get-FleetCompanionWslDirectory.
-function companionWslDirectory(record, sid, distribution, code = 'NODE_COMPANION_WSL_RECORD_REFUSED') {
+// The same target rule as Get-FleetCompanionWslDirectory. A debug reinstall
+// may carry the location of an imported disk across cleanup and preparation.
+function companionWslDirectory(record, sid, distribution, code = 'NODE_COMPANION_WSL_RECORD_REFUSED', allowImported = false) {
   const target = typeof record?.target === 'string'
     ? /^([A-Z]:(?:\\(?!\.\.)[A-Za-z0-9._-]{0,63}[A-Za-z0-9_-]){1,7})\\ext4\.vhdx$/.exec(record.target)
     : null;
-  need(record?.contract === 'clued.independent-ci.companion-wsl/1' && record.stage === 'qualified'
+  const imported = allowImported && record?.stage === 'imported' && record.imported === true
+    && typeof record.archiveSha256 === 'string' && /^[a-f0-9]{64}$/.test(record.archiveSha256);
+  need(record?.contract === 'clued.independent-ci.companion-wsl/1' && (record.stage === 'qualified' || imported)
     && record.companionSid === sid && USER_SID.test(sid) && typeof distribution === 'string'
     && distribution.length > 0 && record.distro === distribution && target, code, 'companionWsl');
   return target[1];
@@ -611,7 +614,7 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
   const fresh = (await readOrNull(path.join(root, 'install', 'install-receipt.json'))) === null;
   need(!debug || fresh, 'FLEET_DEBUG_PREPARE_REQUIRES_CLEAN_HOST');
   const node = fresh
-    ? await readFreshNode({ root, ciRoot, from, acceptance, controllerNode, serviceState, hostname, ciRootSddl, listDir, preservedCompanionWsl })
+    ? await readFreshNode({ root, ciRoot, from, acceptance, controllerNode, serviceState, hostname, ciRootSddl, listDir, preservedCompanionWsl, debug })
     : await readNode({ root, now });
   // The Linux side is already this package's and the Windows side is not: this package's own launch stopped between the two. Its
   // Linux phases cannot run again over themselves; that launch is continued from where it stopped (reinstall/README.md, --fleet-continue).
@@ -929,7 +932,7 @@ export function readKit(bytes) {
 }
 
 // facts.json, held to the rules the host preparation derived it by: nothing in it is a choice, every name follows from the machine.
-export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl = null }) {
+export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl = null, debug = false }) {
   const f = jsonOf(bytes);
   need(exact(f, ['contract', 'observedAt', 'node', 'operatorSid', 'companionWsl', 'nodeRecord', 'credentials', 'signer', 'linuxHost']) && f.contract === FIRST_INSTALL_FACTS_CONTRACT
     && typeof f.observedAt === 'string' && ISO_Z.test(f.observedAt), 'FIRST_INSTALL_FACTS_REFUSED', 'shape');
@@ -941,7 +944,7 @@ export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl =
     'FIRST_INSTALL_PROFILE_NOT_DERIVED', { nodeName: n.nodeName, runnerService: n.runnerService, wslDistribution: n.wslDistribution });
   need(USER_SID.test(f.operatorSid ?? '') && f.operatorSid !== n.ownerSid && f.operatorSid !== n.controllerSid, 'FIRST_INSTALL_FACTS_REFUSED', 'operatorSid');
   const target = preservedCompanionWsl === null ? FIRST_INSTALL_VHDX_DIRECTORY
-    : companionWslDirectory(preservedCompanionWsl, n.ownerSid, n.wslDistribution, 'FIRST_INSTALL_FACTS_REFUSED');
+    : companionWslDirectory(preservedCompanionWsl, n.ownerSid, n.wslDistribution, 'FIRST_INSTALL_FACTS_REFUSED', debug);
   need(exact(f.companionWsl, ['distribution', 'vhdxDirectory']) && f.companionWsl.distribution === n.wslDistribution && f.companionWsl.vhdxDirectory === target,
     'FIRST_INSTALL_FACTS_REFUSED', 'companionWsl');
   const r = f.nodeRecord;
@@ -968,7 +971,7 @@ export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl =
 // this machine's facts and the accepted kit, in the shape the reinstall's stages read (recordInputsFor, configInputsFor,
 // rolesDerivedReinstall: the template takes the installed node's place, as first-install.py's Linux A derives from it).
 export async function readFreshNode({ root, ciRoot = CI_ROOT, from, acceptance, controllerNode, serviceState = defaultServiceState, hostname = defaultHostname, ciRootSddl = defaultCiRootSddl,
-  listDir = d => fs.readdir(d), preservedCompanionWsl = null }) {
+  listDir = d => fs.readdir(d), preservedCompanionWsl = null, debug = false }) {
   const residue = [], residueUnchecked = [];
   for (const s of RESIDENT_SERVICES) { const st = serviceState(s); if (st !== 'absent') residue.push(`service:${s}:${st}`); }
   if (fsSync.existsSync(root)) residue.push(`directory:${root}`);
@@ -998,7 +1001,7 @@ export async function readFreshNode({ root, ciRoot = CI_ROOT, from, acceptance, 
   const factsFile = path.join(ciRoot, 'first-install', 'facts.json');
   const factsRaw = await readOrNull(factsFile);
   need(factsRaw !== null, 'FIRST_INSTALL_FACTS_MISSING', { file: factsFile, next: 'the host preparation (bootstrap.ps1 runs windows/first-install-host.ps1) writes it' });
-  const facts = readFirstInstallFacts(factsRaw, { hostname: hostname(), preservedCompanionWsl });
+  const facts = readFirstInstallFacts(factsRaw, { hostname: hostname(), preservedCompanionWsl, debug });
   // the controller runtime: every node's is the same (kit.record.controllerNodeSha256); the one running this is the bootstrap's, by hash
   const nodeExeSha256 = sha(await fs.readFile(controllerNode));
   need(nodeExeSha256 === kit.record.controllerNodeSha256, 'FIRST_INSTALL_CONTROLLER_NODE_NOT_THE_FLEETS', { runtime: nodeExeSha256, fleet: kit.record.controllerNodeSha256 });
@@ -1178,10 +1181,12 @@ export async function main(argv, deps = {}) {
     return firstInstallCheck({ artifactPath: values.artifact, artifactSha256: values['artifact-sha'], acceptance: jsonOf(await fs.readFile(values.acceptance)), from: path.resolve(values.from), debug: values.debug });
   }
   if (cmd === 'first-install-facts-check') {
-    const { values } = parseArgs({ args: rest, options: { facts: { type: 'string' }, 'preserved-connection': { type: 'string' } } });
+    const { values } = parseArgs({ args: rest, options: { facts: { type: 'string' },
+      'preserved-connection': { type: 'string' }, debug: { type: 'boolean' } } });
     need(values.facts, 'USAGE');
     const raw = await fs.readFile(values.facts);
-    readFirstInstallFacts(raw, { hostname: (deps.hostname ?? defaultHostname)(), preservedCompanionWsl: await readPreservedCompanionWsl(values['preserved-connection']) });
+    readFirstInstallFacts(raw, { hostname: (deps.hostname ?? defaultHostname)(),
+      preservedCompanionWsl: await readPreservedCompanionWsl(values['preserved-connection']), debug: values.debug });
     return { status: 'FIRST_INSTALL_FACTS_VALID', factsSha256: sha(raw) };
   }
   if (cmd === 'first-install-kit') {

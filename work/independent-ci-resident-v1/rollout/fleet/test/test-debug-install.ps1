@@ -1,6 +1,6 @@
 param([Parameter(Mandatory)][string]$Work, [string]$Incoming, [switch]$HostTarget, [switch]$FailureDetails, [switch]$CarryShape, [switch]$HostAcl,
   [switch]$ZeroNodeConsentRound, [switch]$ConsentResume, [switch]$CompanionCleanup, [switch]$CleanupCompleteResume,
-  [switch]$CompanionResume)
+  [switch]$CompanionResume, [switch]$ChildExit, [switch]$ImportedReinstall)
 $ErrorActionPreference = 'Stop'
 trap { [Console]::Error.WriteLine($_.ScriptStackTrace); break }
 $fixtureRoot = $Work
@@ -9,6 +9,159 @@ $fixtureRoot = $Work
 $Work = $fixtureRoot
 
 function Assert-Test($ok, [string]$code) { if (-not $ok) { throw $code } }
+
+if ($ChildExit) {
+  $source = Join-Path $PSScriptRoot '..\bootstrap.ps1'
+  $entry = Join-Path $Work 'bootstrap.ps1'
+  $results = Join-Path $Work 'results'
+  $null = [IO.Directory]::CreateDirectory($results)
+  $inherited = Join-Path $results ('failure-' + ('a'*32) + '.detail')
+  $null = [IO.Directory]::CreateDirectory($inherited)
+  $tokens = $null; $errors = $null
+  $ast = [Management.Automation.Language.Parser]::ParseFile($source, [ref]$tokens, [ref]$errors)
+  Assert-Test ($errors.Count -eq 0) 'BOOTSTRAP_PARSE'
+  # Substitute the host-affecting body and trust check. The entry point, child
+  # process boundary, stream parsing and evidence writer are the shipped code.
+  $text = $ast.Extent.Text
+  $bodies = @{
+    'Invoke-Bootstrap' = @'
+param([switch]$DebugRound)
+$script:FleetDebugStep = 'cleanup'
+Out-Step 'host' 'ok' $null @{password='fixture-raw-password'}
+Out-Step 'cleanup' 'failed' 'FIXTURE_REINSTALL_STEP_REFUSED' $null
+if ($env:FLEET_FIXTURE_EXIT -ceq 'shadow') {
+  $stage = @{exit=1}
+  Stop-Bootstrap 'cleanup' 'FIXTURE_REINSTALL_STEP_REFUSED' @{why='fixture-stage-shadow'}
+}
+if ($env:FLEET_FIXTURE_EXIT -ceq 'native') { throw [IO.IOException]::new('Bearer fixture-raw-native') }
+if ($env:FLEET_FIXTURE_EXIT -ceq 'restart') {
+  Out-Result 'RESTART_THEN_RUN_THE_SAME_COMMAND' 'host' @{why='fixture-restart'}
+  return
+}
+if ($env:FLEET_FIXTURE_EXIT -ceq 'cleanup') {
+  # Removing a file with Directory.Delete raises a real cleanup exception.
+  $script:Work = Join-Path $FleetDebugRoot 'not-a-directory'
+  [IO.File]::WriteAllText($script:Work, 'fixture')
+  throw 'FIXTURE_REINSTALL_STEP_REFUSED'
+}
+ConvertTo-JsonLine @{evidenceDirectory=(Join-Path $FleetDebugRoot ('results\failure-' + ('a'*32) + '.detail'))}
+Write-Error 'FIXTURE_REINSTALL_EXIT:Bearer fixture-raw-stderr' -ErrorAction Continue
+exit 23
+'@
+    'Assert-FleetDeliveryTrust' = 'param([string]$path) if (-not [IO.Directory]::Exists($path)) { throw "FIXTURE_DIRECTORY_MISSING" }'
+  }
+  $definitions = $ast.FindAll({
+    param($node)
+    $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $bodies.ContainsKey($node.Name)
+  }, $true)
+  foreach ($definition in ($definitions | Sort-Object { $_.Extent.StartOffset } -Descending)) {
+    $start = $definition.Extent.StartOffset
+    $text = $text.Substring(0, $start) + 'function ' + $definition.Name + " {`n" + $bodies[$definition.Name] +
+      "`n}`n" + $text.Substring($definition.Extent.EndOffset)
+  }
+  $text = $text.Replace("'C:\ProgramData\CluedFleetDebug'", "'" + $Work + "'")
+  [IO.File]::WriteAllText($entry, $text)
+  $args = Get-ElevatedArguments $entry @('-Stage','debug-round','-From',$Work)
+  $run = Invoke-StageChild $PowerShellExe $args 0 $null @{FLEET_FIXTURE_EXIT='abrupt'}
+  $last = $run.last
+  Assert-Test ((Get-Key $last 'step') -ceq 'cleanup' -and (Get-Key $last 'code') -ceq 'FIXTURE_REINSTALL_EXIT' -and
+    (Get-Key $last 'evidenceDirectory')) ('OLD_SESSION_LOST_ABRUPT_REINSTALL_EXIT: ' + (ConvertTo-JsonLine @{
+      exit=$run.exit; stderrCode=$run.stderrCode; sourcePosition=$run.stderr; type=$run.stderrType; last=$last
+    }))
+  $raw = [IO.File]::ReadAllText((Join-Path $last.evidenceDirectory 'verdict.json'))
+  $child = (Get-LastJsonLine $raw).verdict.child
+  Assert-Test ($child.exit -eq 23 -and $child.timedOut -eq $false -and $child.stderrCode -ceq 'FIXTURE_REINSTALL_EXIT' -and
+    $child.sourcePosition -cmatch '^bootstrap\.ps1:[0-9]+$' -and $child.type -and
+    $child.stepTail[-1].name -ceq 'cleanup' -and $child.stepTail[-1].result -ceq 'failed' -and
+    $child.stepTail[-1].code -ceq 'FIXTURE_REINSTALL_STEP_REFUSED' -and $child.evidenceDirectory -ieq $inherited -and
+    $raw -cnotmatch 'fixture-raw') 'ABRUPT_REINSTALL_EXIT_DIAGNOSTICS_LOST_OR_UNSAFE'
+  $run = Invoke-StageChild $PowerShellExe $args 0 $null @{FLEET_FIXTURE_EXIT='native'}
+  $last = $run.last
+  $detail = Get-LastJsonLine ([IO.File]::ReadAllText((Join-Path $last.evidenceDirectory 'verdict.json')))
+  Assert-Test ($last.step -ceq 'cleanup' -and $last.code -ceq 'BOOTSTRAP_STAGE_FAILED' -and
+    $detail.verdict.error.exceptionChain[0].type -ceq 'System.IO.IOException' -and
+    $detail.verdict.error.exceptionChain[0].message -ceq '[redacted]') 'NATIVE_REINSTALL_FAILURE_LOST'
+  $run = Invoke-StageChild $PowerShellExe $args 0 $null @{FLEET_FIXTURE_EXIT='shadow'}
+  $last = $run.last
+  $detail = Get-LastJsonLine ([IO.File]::ReadAllText((Join-Path $last.evidenceDirectory 'verdict.json')))
+  Assert-Test ($last.step -ceq 'cleanup' -and $last.code -ceq 'FIXTURE_REINSTALL_STEP_REFUSED' -and
+    $detail.verdict.detail.why -ceq 'fixture-stage-shadow') 'LOCAL_STAGE_SHADOWED_DEBUG_ENTRY_MODE'
+  $run = Invoke-StageChild $PowerShellExe $args 0 $null @{FLEET_FIXTURE_EXIT='restart'}
+  Assert-Test ($run.last.step -ceq 'host' -and $run.last.code -ceq 'RESTART_THEN_RUN_THE_SAME_COMMAND') 'RESTART_VERDICT_LOST'
+  $run = Invoke-StageChild $PowerShellExe $args 0 $null @{FLEET_FIXTURE_EXIT='cleanup'}
+  $last = $run.last
+  $detail = Get-LastJsonLine ([IO.File]::ReadAllText((Join-Path $last.evidenceDirectory 'verdict.json')))
+  Assert-Test ($last.step -ceq 'cleanup' -and $last.code -ceq 'FIXTURE_REINSTALL_STEP_REFUSED' -and
+    $detail.verdict.cleanupError.exceptionChain[0].type) 'CLEANUP_EXCEPTION_MASKED_REINSTALL_FAILURE'
+  return
+}
+
+if ($ImportedReinstall) {
+  $FleetResources.ciRoot = Join-Path $Work 'ci'
+  $FleetResources.journalRoot = Join-Path $Work 'journal'
+  $FleetResources.controlRoot = Join-Path $Work 'control'
+  $operator = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $fixtureCompanionSid = 'S-1-5-21-1-2-3-1002'
+  $target = Join-Path $Work 'CluedResident-Linux'
+  $disk = Join-Path $target 'ext4.vhdx'
+  $recordFile = Join-Path $FleetResources.ciRoot 'resident\install\companion-wsl.json'
+  foreach ($directory in @($target, (Split-Path -Parent $recordFile), $FleetResources.journalRoot)) {
+    $null = [IO.Directory]::CreateDirectory($directory)
+  }
+  [IO.File]::WriteAllText($disk, 'fixture-disk')
+  $record = @{contract='clued.independent-ci.companion-wsl/1'; stage='imported'; imported=$true; archiveSha256=('a'*64);
+    target=$disk; companionSid=$fixtureCompanionSid; distro=$FleetResources.distribution}
+  [IO.File]::WriteAllText($recordFile, (ConvertTo-JsonLine $record))
+  $registration = @{id='{71000000-0000-4000-8000-000000000008}'; name=$record.distro; basePath=$target}
+  function Get-LocalUser { @{Name=$FleetResources.account; SID=@{Value=$fixtureCompanionSid}} }
+  function Get-FleetProfileDirectory { $Work }
+  function Get-FleetWslRegistryRows([string]$owner) { if ($owner -ceq $fixtureCompanionSid) { $registration } }
+  function Assert-FleetDeliveryTrust([string]$path) { Assert-Test ($path -ieq $recordFile) 'WRONG_IMPORTED_RECORD_TRUST_CHECK' }
+  function Get-FleetServices {
+    foreach ($name in $FleetResources.services) {
+      @{Name=$name; State='Running'; ProcessId=42; PathName=(Join-Path $FleetResources.ciRoot 'resident\bin\service.exe')}
+    }
+  }
+  function Get-FleetTasks { @{TaskName='CluedCIResidentCompanion'; State='Ready'} }
+  function Get-FleetFirewallRules {}
+  function Save-FleetConnectionCarriers($context) { $Work }
+  function Get-FleetProductPaths {}
+  $context = @{machine='FIXTURE'; action='Install'; operatorSid=$operator; debugBaseSha256=('b'*64)
+    archiveSha256=('c'*64); acceptanceSha256=('d'*64)}
+  $journal = Join-Path $FleetResources.journalRoot 'operation.json'
+  $previous = New-FleetProgress $context 'Reinstall'
+  $previous.step = 'install'
+  $previous.debugCleanupComplete = $true
+  $previous.debugLaunchStarted = $true
+  $previous.drainReceiptId = '71000000-0000-4000-8000-000000000004'
+  Write-FleetProgress $journal $previous
+  $context.archiveSha256 = 'e'*64
+  $context.acceptanceSha256 = 'f'*64
+  $progress = Read-FleetProgress $journal $context -RetargetReinstall
+  $context.operationId = $progress.operationId
+  Assert-Test ($progress.step -ceq 'intent' -and (Get-Key $progress 'debugLaunchStarted') -ne $true -and
+    $progress.debugPreviousStep -ceq 'install' -and $progress.debugPreviousArchiveSha256 -ceq $previous.archiveSha256 -and
+    $progress.operationId -ceq $previous.operationId -and $progress.drainReceiptId -ceq $previous.drainReceiptId) 'NEW_ARCHIVE_REUSED_PREVIOUS_INSTALL_CURSOR'
+  $progress.step = 'cleanup'
+  Write-FleetProgress $journal $progress
+  $context.archiveSha256 = '1'*64
+  $context.acceptanceSha256 = '2'*64
+  $retry = Read-FleetProgress $journal $context -RetargetReinstall
+  Assert-Test ($retry.step -ceq 'cleanup' -and $retry.debugPreviousArchiveSha256 -ceq $previous.archiveSha256 -and
+    $retry.drainReceiptId -ceq $previous.drainReceiptId) 'RETARGET_LOST_PREVIOUS_LAUNCH_OR_REOPENED_COMPANION_RESUME'
+  $formal = Get-FleetInventory
+  Assert-Test (-not $formal.complete -and $formal.unknown -ccontains 'COMPANION_WSL') 'FORMAL_INVENTORY_ACCEPTED_UNQUALIFIED_WSL'
+  $facts = Invoke-FleetCleanupPreflight $context
+  Assert-Test ($facts.complete -and @($facts.wsl).Count -eq 1 -and @($facts.wsl)[0].kind -ceq 'dedicated' -and
+    @($facts.wsl)[0].basePath -ieq $target -and $context.companionWsl.stage -ceq 'imported' -and
+    $context.companionWsl.imported -eq $true -and [IO.File]::Exists($disk)) 'DEBUG_PREFLIGHT_LOST_IMPORTED_TARGET'
+  Assert-Test ((Get-FleetStepState 'cleanup' $context) -ceq 'pending') 'CLEANUP_OBSERVER_DID_NOT_RECOGNIZE_IMPORTED_TARGET'
+  $registration.basePath = Join-Path $Work 'different'
+  $refusal = try { $null = Invoke-FleetCleanupPreflight $context; 'ACCEPTED' } catch { $_.Exception.Message }
+  Assert-Test ($refusal -ceq 'FLEET_LOCAL_INVENTORY_INCOMPLETE:FLEET_WSL_REGISTRATION_PATH_REFUSED' -and
+    [IO.File]::Exists($disk)) 'DEBUG_PREFLIGHT_ACCEPTED_CHANGED_IMPORTED_TARGET'
+  return
+}
 
 if ($CompanionResume) {
   $FleetResources.ciRoot = Join-Path $Work 'ci'
@@ -688,6 +841,14 @@ if ($FailureDetails) {
   $success = Get-LastJsonLine ((Invoke-FleetDebugRound { ConvertTo-JsonLine @{status='FLEET_DEBUG_INSTALLED'; commit=('a'*40)} }) -join "`n")
   Assert-Test ($success.status -ceq 'FLEET_DEBUG_INSTALLED' -and $success.commit -ceq ('a'*40) -and
     -not (Get-Key $success 'evidenceDirectory')) 'SUCCESS_CHANGED_BY_DIAGNOSTICS'
+  & {
+    function Write-FleetDebugFailure { throw [IO.IOException]::new('fixture evidence write refused') }
+    $unpublished = Get-LastJsonLine ((Invoke-FleetDebugRound {
+      ConvertTo-JsonLine @{status='FLEET_DEBUG_INSTALLED'; commit=('a'*40); installedCommit=('b'*40); step='verify'}
+    }) -join "`n")
+    Assert-Test ($unpublished.status -ceq 'BOOTSTRAP_STAGE_FAILED' -and $unpublished.step -ceq 'verify' -and
+      $unpublished.code -ceq 'FLEET_DEBUG_EVIDENCE_WRITE_FAILED') 'PRIOR_GENERATION_REPORTED_AS_NEW_WITHOUT_EVIDENCE'
+  }
 
   & {
     $resident = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))

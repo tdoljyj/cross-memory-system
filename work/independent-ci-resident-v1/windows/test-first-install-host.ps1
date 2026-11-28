@@ -204,7 +204,26 @@ if ([IO.File]::ReadAllText($installMjs).Contains('first-install-facts-check')) {
     $saved = $env:COMPUTERNAME; $env:COMPUTERNAME = 'DESK-W-591'
     try { $out = & $Node $installMjs first-install-facts-check --facts $draft | Out-String } finally { $env:COMPUTERNAME = $saved }
     Yes ((Get-Key ($js.DeserializeObject(@($out.Trim() -split "`r?`n")[-1])) 'status') -ceq 'FIRST_INSTALL_FACTS_VALID') ('m1:the-draft-passes-install-mjs ' + $out.Trim())
-  } finally { Remove-Item -LiteralPath $draft -Force -ErrorAction SilentlyContinue }
+    . ([scriptblock]::Create($functions['Invoke-FactsCheck']))
+    $script:NodeExe = (Get-Command $Node -CommandType Application).Source
+    $script:InstallMjs = $installMjs
+    $reinstallFacts = New-Good
+    $reinstallFacts.node = Get-NodeProfile ([Environment]::MachineName) $control $companion 'C:\Users\clued-companion'
+    $reinstallFacts.signer = Get-Signer $reinstallFacts.node $pem ([DateTime]::new(2026, 11, 16, 0, 0, 0, [DateTimeKind]::Utc))
+    $reinstallFacts.companionWsl.vhdxDirectory = 'D:\clued-resident\wsl\CluedResident-Linux'
+    [IO.File]::WriteAllText($draft, $js.Serialize($reinstallFacts))
+    $PreservedConnectionFile = $draft + '.preserved'
+    $importedRecord = @{contract='clued.independent-ci.companion-wsl/1'; stage='imported'; imported=$true; archiveSha256=('a'*64);
+      companionSid=$companion; distro=$Distribution; target=($reinstallFacts.companionWsl.vhdxDirectory + '\ext4.vhdx')}
+    [IO.File]::WriteAllText($PreservedConnectionFile, $js.Serialize(@{companionWsl=$importedRecord}))
+    $ResumePreservedConnection = $false; $DebugDiagnostics = $false
+    $formal = Invoke-FactsCheck $draft
+    Yes (-not $formal.ok -and (Get-Key $formal.result 'code') -ceq 'FIRST_INSTALL_FACTS_REFUSED') 'm1:formal-refuses-imported-record'
+    $ResumePreservedConnection = $true; $DebugDiagnostics = $true
+    Yes ((Invoke-FactsCheck $draft).ok) 'm1:debug-reinstall-checks-imported-target-in-real-node-child'
+  } finally {
+    Remove-Item -LiteralPath $draft, ($draft + '.preserved') -Force -ErrorAction SilentlyContinue
+  }
 } else { $script:skipped = 'm1:install.mjs-has-no-first-install-facts-check-yet' }
 
 # ---- the Linux facts first-install-facts.py prints
