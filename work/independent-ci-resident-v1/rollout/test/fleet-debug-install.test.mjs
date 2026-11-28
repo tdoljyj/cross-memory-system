@@ -135,6 +135,7 @@ test('重装准备按伴随账户记录检查外部 VHDX 目录', { skip: proces
 });
 
 for (const [name, mode] of [
+  ['伴随账户专用 WSL 清理无需 S4U，并校验磁盘和注销续跑', '-CompanionCleanup'],
   ['调试清单仅在本轮显式同意时允许零节点摘牌，已经确认的同一次排空可续跑', '-ZeroNodeConsentRound'],
   ['同一包只变更停摆同意时沿用清理和验证进度', '-ConsentResume'],
   ['调试失败明细可经既有会话回传，包含异常位置和过滤后的日志尾部', '-FailureDetails'],

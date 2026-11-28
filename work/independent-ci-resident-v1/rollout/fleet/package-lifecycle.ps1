@@ -804,12 +804,16 @@ function Get-FleetProfileDirectory([string]$sid) {
   } finally { $profile.Dispose() }
 }
 
-function Get-FleetWslRegistryRows([string]$sid) {
+function Invoke-FleetWslRegistry([string]$sid, [scriptblock]$action, [switch]$Writable) {
+  if ($sid -cnotmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw 'FLEET_WSL_OWNER_SID_REFUSED' }
   $owner = [Microsoft.Win32.Registry]::Users.OpenSubKey($sid)
   $mount = $null
   if ($null -eq $owner) {
     $profile = Get-FleetProfileDirectory $sid
-    if (-not $profile) { return }
+    if (-not $profile) {
+      if ($Writable) { throw 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE' }
+      return
+    }
     $hive = Join-Path $profile 'NTUSER.DAT'
     Assert-FleetLocalPath $hive
     if ($null -eq (Get-FleetPathItem $hive)) { throw 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE' }
@@ -821,21 +825,29 @@ function Get-FleetWslRegistryRows([string]$sid) {
   }
   try {
     if ($null -eq $owner) { throw 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE' }
-    $lxss = $owner.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Lxss')
-    if ($null -eq $lxss) { return }
-    try {
-      foreach ($id in $lxss.GetSubKeyNames()) {
-        $key = $lxss.OpenSubKey($id)
-        if ($null -eq $key) { throw 'FLEET_WSL_REGISTRATION_CHANGED' }
-        try { @{ id = $id; name = $key.GetValue('DistributionName'); basePath = $key.GetValue('BasePath') } }
-        finally { $key.Dispose() }
-      }
-    } finally { $lxss.Dispose() }
+    $lxss = $owner.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Lxss', $Writable.IsPresent)
+    if ($null -eq $lxss) {
+      if ($Writable) { throw 'FLEET_WSL_REGISTRATION_CHANGED' }
+      return
+    }
+    try { & $action $lxss } finally { $lxss.Dispose() }
   } finally {
     if ($null -ne $owner) { $owner.Dispose() }
     if ($mount) {
       $child = Invoke-NativeChild $reg @('unload', ('HKU\' + $mount)) 120
       if ($child.exit -ne 0) { throw 'FLEET_WSL_OWNER_HIVE_NOT_UNLOADED' }
+    }
+  }
+}
+
+function Get-FleetWslRegistryRows([string]$sid) {
+  Invoke-FleetWslRegistry $sid {
+    param($lxss)
+    foreach ($id in $lxss.GetSubKeyNames()) {
+      $key = $lxss.OpenSubKey($id)
+      if ($null -eq $key) { throw 'FLEET_WSL_REGISTRATION_CHANGED' }
+      try { @{ id = $id; name = $key.GetValue('DistributionName'); basePath = $key.GetValue('BasePath') } }
+      finally { $key.Dispose() }
     }
   }
 }
@@ -899,6 +911,14 @@ function Read-FleetCompanionWslRecord([string]$sid) {
   @{contract=$record.contract; stage=$record.stage; companionSid=$record.companionSid; distro=$record.distro; target=$record.target}
 }
 
+function Get-FleetWslRegistrationBasePath([string]$path) {
+  if ($path.StartsWith('\\?\', [StringComparison]::Ordinal)) { $path = $path.Substring(4) }
+  if ($path -notmatch '^[A-Z]:\\[^:*?"<>|]+$' -or $path.Split('\') -contains '..' -or $path.Split('\') -contains '.') {
+    throw 'FLEET_WSL_REGISTRATION_PATH_REFUSED'
+  }
+  [IO.Path]::GetFullPath($path).TrimEnd('\')
+}
+
 function Get-FleetWslInventory([string]$sid, [string]$profileDirectory, [string]$recordedDirectory) {
   if ($sid -cnotmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw 'FLEET_WSL_OWNER_SID_REFUSED' }
   $dedicated = @($FleetResources.distributionDirectories | ForEach-Object { Join-Path $FleetResources.ciRoot $_ })
@@ -910,17 +930,100 @@ function Get-FleetWslInventory([string]$sid, [string]$profileDirectory, [string]
     $id = [guid]::Empty
     if (-not [guid]::TryParseExact($row.id, 'B', [ref]$id) -or $seen.ContainsKey($row.name)) { throw 'FLEET_WSL_REGISTRATION_REFUSED' }
     $seen[$row.name] = $true
-    $path = [string]$row.basePath
-    if ($path.StartsWith('\\?\', [StringComparison]::Ordinal)) { $path = $path.Substring(4) }
-    if ($path -notmatch '^[A-Z]:\\[^:*?"<>|]+$' -or $path.Split('\') -contains '..' -or $path.Split('\') -contains '.') {
-      throw 'FLEET_WSL_REGISTRATION_PATH_REFUSED'
-    }
-    $path = [IO.Path]::GetFullPath($path).TrimEnd('\')
+    $path = Get-FleetWslRegistrationBasePath $row.basePath
     $kind = if ($row.name -ieq $FleetResources.distribution) {
       if ($dedicated -inotcontains $path) { throw 'FLEET_WSL_REGISTRATION_PATH_REFUSED' }
       'dedicated'
     } else { 'shared-candidate' }
     @{ id = $id.ToString('B'); ownerSid = $sid; name = $row.name; basePath = $path; kind = $kind; recordedDirectory = $recordedDirectory }
+  }
+}
+
+# Use the exclusive, no-follow handle for both identity checks and deletion.
+# Error 32 (sharing violation) is the only retryable observation.
+function Remove-FleetWslDisk([string]$path) {
+  Assert-FleetLocalPath $path
+  if (-not ('CluedFleetWslDisk' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+public static class CluedFleetWslDisk {
+  [StructLayout(LayoutKind.Sequential)]
+  struct FileInformation {
+    public uint Attributes;
+    public System.Runtime.InteropServices.ComTypes.FILETIME Creation, Access, Write;
+    public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+  }
+
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security,
+    uint disposition, uint flags, IntPtr template);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInformation information);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, StringBuilder path, uint capacity, uint flags);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool SetFileInformationByHandle(SafeFileHandle handle, int kind, ref byte disposition, uint size);
+
+  public static int Remove(string path) {
+    const uint readAndDelete = 0x80010000, openExisting = 3, openReparsePoint = 0x00200000;
+    using (var handle = CreateFile(path, readAndDelete, 0, IntPtr.Zero, openExisting, openReparsePoint, IntPtr.Zero)) {
+      if (handle.IsInvalid) return Marshal.GetLastWin32Error();
+      FileInformation file;
+      if (!GetFileInformationByHandle(handle, out file)) return Marshal.GetLastWin32Error();
+      if ((file.Attributes & (0x10 | 0x400)) != 0 || file.Links != 1) return -1;
+      var finalPath = new StringBuilder(32768);
+      uint size = GetFinalPathNameByHandle(handle, finalPath, (uint)finalPath.Capacity, 0);
+      if (size == 0) return Marshal.GetLastWin32Error();
+      if (size >= finalPath.Capacity || !String.Equals(path, finalPath.ToString(), StringComparison.OrdinalIgnoreCase)) return -1;
+      byte deleteFile = 1;
+      const int fileDispositionInfo = 4;
+      return SetFileInformationByHandle(handle, fileDispositionInfo, ref deleteFile, 1) ? 0 : Marshal.GetLastWin32Error();
+    }
+  }
+}
+'@ -ErrorAction Stop
+  }
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  do {
+    $code = [CluedFleetWslDisk]::Remove(('\\?\' + $path))
+    if ($code -eq 32) { Wait-FleetWslDiskRelease }
+  } while ($code -eq 32 -and $clock.Elapsed.TotalSeconds -lt 120)
+  if ($code -eq -1) { throw 'FLEET_WSL_DISK_IDENTITY_REFUSED' }
+  if ($code -eq 32) { throw 'FLEET_WSL_DISK_IN_USE' }
+  if ($code -notin @(0, 2, 3)) {
+    throw [IO.IOException]::new('FLEET_WSL_DISK_DELETE_REFUSED', [ComponentModel.Win32Exception]::new($code))
+  }
+  if ($null -ne (Get-FleetPathItem $path)) { throw 'FLEET_DEDICATED_WSL_STILL_PRESENT' }
+}
+
+function Wait-FleetWslDiskRelease { Start-Sleep -Seconds 2 }
+
+function Remove-FleetCompanionWsl($row) {
+  $id = [Guid]::Empty
+  if ($row.name -ine $FleetResources.distribution -or -not [Guid]::TryParseExact($row.id, 'B', [ref]$id)) {
+    throw 'FLEET_WSL_REGISTRATION_REFUSED'
+  }
+  Invoke-FleetWslRegistry $row.ownerSid -Writable -Action {
+    param($lxss)
+    $key = $lxss.OpenSubKey($row.id)
+    if ($null -eq $key) { throw 'FLEET_WSL_REGISTRATION_CHANGED' }
+    try {
+      $path = Get-FleetWslRegistrationBasePath $key.GetValue('BasePath')
+      $diskName = $key.GetValue('VhdFileName')
+      if ($key.GetValue('DistributionName') -ine $row.name -or $path -ine $row.basePath -or
+          ($null -ne $diskName -and $diskName -cnotin @('', 'ext4.vhdx'))) {
+        throw 'FLEET_WSL_REGISTRATION_CHANGED'
+      }
+    } finally { $key.Dispose() }
+    # Keep the registration until the disk has gone. If registry removal is
+    # interrupted, the next inventory still identifies exactly what to finish.
+    Remove-FleetWslDisk (Join-Path $path 'ext4.vhdx')
+    if ($lxss.GetValue('DefaultDistribution') -ieq $row.id) { $lxss.DeleteValue('DefaultDistribution') }
+    $lxss.DeleteSubKeyTree($row.id)
   }
 }
 
@@ -978,6 +1081,15 @@ exit 0
 
 # Bind the current Windows SID and the exact Lxss registration in the child.
 function Invoke-FleetOwnedWsl($row, [ValidateSet('probe','remove')][string]$mode, [string]$operationId) {
+  $current = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  if ($current -cne $row.ownerSid) {
+    $companion = Get-LocalUser -Name $FleetResources.account -ErrorAction Stop
+    if ($companion.SID.Value -cne $row.ownerSid) { throw 'FLEET_WSL_OWNER_SID_REFUSED' }
+    if ($row.kind -ceq 'dedicated' -and $mode -ceq 'remove') {
+      Remove-FleetCompanionWsl $row
+      return 0
+    }
+  }
   $base = "'" + $row.basePath.Replace("'", "''") + "'"
   $native = if ($row.kind -ceq 'shared-candidate') {
     $linux = New-FleetSharedLinuxCommand ($mode -ceq 'remove')
@@ -1013,7 +1125,6 @@ try {
   $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
   $powershell = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
   $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' + $encoded
-  $current = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   if ($current -ceq $row.ownerSid) {
     $p = Start-Process -FilePath $powershell -ArgumentList $arguments -WindowStyle Hidden -PassThru
     try {
@@ -1021,8 +1132,6 @@ try {
       return $p.ExitCode
     } finally { $p.Dispose() }
   }
-  $companion = Get-LocalUser -Name $FleetResources.account -ErrorAction Stop
-  if ($companion.SID.Value -cne $row.ownerSid) { throw 'FLEET_WSL_OWNER_SID_REFUSED' }
   if ($operationId -cnotmatch '^[0-9a-f]{32}$') { throw 'FLEET_OPERATION_ID_REFUSED' }
   $taskName = 'CluedFleetWsl-' + $operationId + '-' + ([Guid]$row.id).ToString('N') + '-' + $mode
   $principal = New-ScheduledTaskPrincipal -UserId $row.ownerSid -LogonType S4U -RunLevel Limited

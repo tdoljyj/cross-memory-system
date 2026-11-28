@@ -1,5 +1,5 @@
 param([Parameter(Mandatory)][string]$Work, [string]$Incoming, [switch]$HostTarget, [switch]$FailureDetails, [switch]$CarryShape,
-  [switch]$ZeroNodeConsentRound, [switch]$ConsentResume)
+  [switch]$ZeroNodeConsentRound, [switch]$ConsentResume, [switch]$CompanionCleanup)
 $ErrorActionPreference = 'Stop'
 $fixtureRoot = $Work
 . (Join-Path $PSScriptRoot '..\bootstrap.ps1')
@@ -7,6 +7,105 @@ $fixtureRoot = $Work
 $Work = $fixtureRoot
 
 function Assert-Test($ok, [string]$code) { if (-not $ok) { throw $code } }
+
+if ($CompanionCleanup) {
+  $sid = 'S-1-5-21-1-2-3-1002'
+  $id = '{71000000-0000-4000-8000-000000000001}'
+  $other = '{71000000-0000-4000-8000-000000000002}'
+  $disk = Join-Path $Work 'ext4.vhdx'
+  $name = $FleetResources.distribution
+  $row = @{id=$id; name=$name; ownerSid=$sid; basePath=$Work; kind='dedicated'; recordedDirectory=$Work}
+  $key = [pscustomobject]@{ values=@{DistributionName=$name; BasePath=('\\?\' + $Work); VhdFileName='ext4.vhdx'} }
+  $key | Add-Member ScriptMethod GetValue { param($value) $this.values[$value] }
+  $key | Add-Member ScriptMethod Dispose { }
+  $lxss = [pscustomobject]@{ keys=@{ $id=$key; $other=[pscustomobject]@{ keep=$true } }; default=$id; failDelete=$false }
+  $lxss | Add-Member ScriptMethod GetSubKeyNames { @($this.keys.Keys) }
+  $lxss | Add-Member ScriptMethod OpenSubKey { param($name) $this.keys[$name] }
+  $lxss | Add-Member ScriptMethod GetValue { param($name) if ($name -eq 'DefaultDistribution') { $this.default } }
+  $lxss | Add-Member ScriptMethod DeleteValue { param($name) if ($name -ne 'DefaultDistribution') { throw 'UNEXPECTED_VALUE' }; $this.default = $null }
+  $lxss | Add-Member ScriptMethod DeleteSubKeyTree {
+    param($name)
+    if ($this.failDelete) { throw 'INJECTED_REGISTRY_FAILURE' }
+    $this.keys.Remove($name)
+  }
+  function Get-LocalUser { @{SID=@{Value=$sid}} }
+  function Register-ScheduledTask { throw 'COMPANION_CLEANUP_TRIED_S4U' }
+  function New-ScheduledTaskPrincipal { throw 'COMPANION_CLEANUP_TRIED_S4U' }
+  function Invoke-FleetWslRegistry([string]$ownerSid, [scriptblock]$action, [switch]$Writable) {
+    Assert-Test ($ownerSid -ceq $sid -and $Writable) 'WRONG_WRITABLE_HIVE'
+    & $action $lxss
+  }
+  function Remove-FixtureCompanionWsl { Invoke-FleetOwnedWsl $row 'remove' ('a' * 32) }
+  function Get-FixtureRefusal { try { $null = Remove-FixtureCompanionWsl; 'ACCEPTED' } catch { $_.Exception.Message } }
+  [IO.File]::WriteAllText($disk, 'fixture-only')
+  $key.values.BasePath = Join-Path $Work 'unrelated'
+  $code = Get-FixtureRefusal
+  Assert-Test ($code -ceq 'FLEET_WSL_REGISTRATION_CHANGED' -and [IO.File]::Exists($disk)) ('CHANGED_REGISTRATION: ' + $code)
+  $key.values.BasePath = '\\?\' + $Work
+  $key.values.VhdFileName = 'other.vhdx'
+  Assert-Test ((Get-FixtureRefusal) -ceq 'FLEET_WSL_REGISTRATION_CHANGED') 'WRONG_VHDX_NAME_ACCEPTED'
+  $key.values.VhdFileName = 'ext4.vhdx'
+  $alias = Join-Path $Work 'hard-link.vhdx'
+  New-Item -Path $alias -ItemType HardLink -Target $disk | Out-Null
+  Assert-Test ((Get-FixtureRefusal) -ceq 'FLEET_WSL_DISK_IDENTITY_REFUSED' -and $lxss.keys.ContainsKey($id)) 'HARD_LINK_ACCEPTED'
+  [IO.File]::Delete($alias)
+  function Wait-FleetWslDiskRelease { throw 'FLEET_WSL_DISK_IN_USE' }
+  $busy = [IO.File]::Open($disk, 'Open', 'ReadWrite', 'None')
+  try {
+    Assert-Test ((Get-FixtureRefusal) -ceq 'FLEET_WSL_DISK_IN_USE' -and $lxss.keys.ContainsKey($id)) 'BUSY_DISK_REGISTRATION_REMOVED'
+  } finally { $busy.Dispose() }
+  $lxss.failDelete = $true
+  Assert-Test ((Get-FixtureRefusal) -like '*INJECTED_REGISTRY_FAILURE*' -and -not [IO.File]::Exists($disk) -and
+    $lxss.keys.ContainsKey($id)) 'DISK_FIRST_INTERRUPTION_NOT_OBSERVED'
+  $lxss.failDelete = $false
+  Assert-Test ((Remove-FixtureCompanionWsl) -eq 0 -and -not $lxss.keys.ContainsKey($id) -and $null -eq $lxss.default -and
+    $lxss.keys[$other].keep) 'RETRY_DID_NOT_REMOVE_EXACT_REGISTRATION'
+
+  # Round six left the cursor at cleanup and the same live operation delisted.
+  $grant = '71000000-0000-4000-8000-000000000003'
+  $receipt = '71000000-0000-4000-8000-000000000004'
+  $binding = '71000000-0000-4000-8000-000000000005'
+  $fixtureNodeId = '71000000-0000-4000-8000-000000000006'
+  $ctx = @{machine='FIXTURE'; operatorSid='S-1-5-21-1-2-3-1001'; archiveSha256=('a'*64); acceptanceSha256=('b'*64)
+    action='Install'; debugBaseSha256=('c'*64); debugGrantId=$grant; ownerUac=$true; grantId=$grant; zeroNodeConsent=$true
+    bindingId=$binding; bindingGeneration=1; nodeConnection=@{scope='global'; nodeId=$fixtureNodeId; bindingId=$binding; generation=1}
+    sourceSha256=('d'*64)}
+  $progress = New-FleetProgress $ctx 'Reinstall'
+  $progress.step = 'cleanup'
+  $progress.drainReceiptId = $receipt
+  $progress.bindingId = $binding
+  $progress.bindingGeneration = 1
+  $maintenanceOperation = Get-FleetProgressMaintenanceId $progress
+  $journal = Join-Path $Work 'retry.json'
+  Write-FleetProgress $journal $progress
+  $ctx.archiveSha256 = 'e'*64
+  $ctx.acceptanceSha256 = 'f'*64
+  $resume = @{residue=$true; cleanups=0; installs=0}
+  function Assert-FleetDebugAttemptIdle($progress) {}
+  function Invoke-FleetNodeRpc($connection, $rpc, $data) {
+    Assert-Test ($data.command -ceq 'status') 'DELISTED_RETRY_TRIED_TO_DELIST_AGAIN'
+    @{status='ok'; node_id=$fixtureNodeId; binding_generation=1; grant_id=$grant; has_other_healthy=$false
+      install_ready=$true; state='delisted'; operation_id=$maintenanceOperation; receipt_id=$receipt}
+  }
+  function Invoke-FleetCleanupPreflight($context) {}
+  function Get-FleetInventory { @{complete=$true; residue=@(); wsl=@()} }
+  function Get-FleetProductPaths { if ($resume.residue) { 'fixture-residue' } }
+  function Test-FleetResidentRootAce { $false }
+  function Test-FleetOldConnectionSidecar { $false }
+  function Get-FleetWslScratchTasks {}
+  function Invoke-FleetCleanup($context) { $resume.cleanups++; $resume.residue=$false }
+  $ctx.observeInstall = { param($context) if ($resume.installs -gt 0) { @{sourceSha256=$context.sourceSha256} } }
+  $ctx.install = {
+    param($context)
+    Assert-Test ($context.drainProgress.debugCleanupComplete -eq $true) 'INSTALL_BEFORE_CLEANUP_READBACK'
+    $resume.installs++
+    @{sourceSha256=$context.sourceSha256}
+  }
+  $done = Invoke-FleetLifecycle $ctx 'Reinstall' $journal ${function:Get-FleetStepState} ${function:Invoke-FleetStep}
+  Assert-Test ($done.status -ceq 'FLEET_LIFECYCLE_COMPLETE' -and $done.operationId -ceq $progress.operationId -and
+    $resume.cleanups -eq 1 -and $resume.installs -eq 1) 'DELISTED_RETRY_DID_NOT_REACH_INSTALL'
+  return
+}
 
 if ($ZeroNodeConsentRound) {
   $baseFile = Join-Path $Work 'debug-base.json'
