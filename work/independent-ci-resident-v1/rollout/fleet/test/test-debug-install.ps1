@@ -123,7 +123,8 @@ $template = Join-Path $PSScriptRoot '..\..\..\reinstall\launcher\template.ps1'
 $tokens = $null; $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($template, [ref]$tokens, [ref]$errors)
 Assert-Test ($errors.Count -eq 0) 'LAUNCHER_PARSE'
-foreach ($name in @('Read-DebugLinuxCheckpoint','Read-DebugWindowsInstall','Test-FleetLinuxOutput','Get-FileSha','Write-New','Sha256Bytes')) {
+foreach ($name in @('Read-DebugLinuxCheckpoint','Read-DebugWindowsInstall','Step-FirstInstallPreflight',
+    'Step-FirstInstallWindowsPreflight','Test-FleetLinuxOutput','Get-FileSha','Write-New','Sha256Bytes')) {
   $body = $ast.Find({ param($entry) $entry -is [Management.Automation.Language.FunctionDefinitionAst] -and $entry.Name -ceq $name }, $true)
   Assert-Test ($null -ne $body) ('MISSING_LAUNCHER_FUNCTION:' + $name)
   . ([scriptblock]::Create($body.Extent.Text))
@@ -160,6 +161,9 @@ $current = Join-Path $ResidentRoot 'upgrade\current.json'
   packageManifestSha256=$PackageManifestSha256; ciSourceManifestSha256=$CiSourceManifestSha256} -Compress))
 $windows = Read-DebugWindowsInstall
 Assert-Test ($windows.resumed -eq $true -and $windows.receiptSha256 -ceq (Sha256File $installReceipt)) 'WINDOWS_RESUME'
+$DebugWindowsInstall = $windows
+Step-FirstInstallPreflight
+Step-FirstInstallWindowsPreflight
 [IO.File]::AppendAllText($installReceipt, 'changed')
 try {
   $null = Read-DebugWindowsInstall

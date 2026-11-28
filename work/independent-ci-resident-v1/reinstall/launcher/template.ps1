@@ -2078,7 +2078,6 @@ function Test-OldVerifyResult($child, [bool]$sidesDiffer) {
     $failed.Count -eq 1 -and $failed[0] -ceq 'two-sides-consistent' -and $checks[$failed[0]].ok -is [bool]
 }
 function Step-WindowsPreflightBeforeLinux {
-  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return }
   if ($FleetFirstInstall) { $W1Restore.armed = $false; Step-FirstInstallPreflight; return }   # no installed resident, no W1 pause to lift
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   $report = [ordered]@{}; $codes = New-Object Collections.Generic.List[string]
@@ -2338,7 +2337,6 @@ function Read-VerifiedResidentLocks([string]$phase) {
   Stop-Launch 'EXTERNAL_RESIDENT_BINARY_LOCK' $report
 }
 function Step-FileLocks {
-  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return }
   # A first install has no installed binary to hold a lock. Its slot (after the tokens are carried, before Linux A) runs the first
   # install's Windows preflight instead: Linux B cannot be undone, so whatever the Windows side would refuse is refused before it.
   if ($FleetFirstInstall) { Step-FirstInstallWindowsPreflight; return $null }
@@ -2402,6 +2400,7 @@ function Get-NodeIdentityKeyCheck {
   } catch { [ordered]@{ keys = $null; missing = $null; code = 'NODE_IDENTITY_KEY_UNREADABLE'; error = [string]$_.Exception.Message } }
 }
 function Step-FirstInstallPreflight {
+  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return }
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   $residue = Get-FirstInstallResidue
   $report = [ordered]@{ root = $residue.root; services = $residue.services; directory = $FleetFirstInstallDirectory; directoryOk = $false; identityKeys = $null; codes = @() }
@@ -2424,6 +2423,7 @@ function Step-FirstInstallPreflight {
 # the installer's dry runs with and without the carried tokens, the ACL migration plan, the spool). Its result is kept; the install
 # preflight after Linux (main region) returns it instead of running a second time into the same report names.
 function Step-FirstInstallWindowsPreflight {
+  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return }
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   $report = [ordered]@{}; $codes = New-Object Collections.Generic.List[string]
   $runner = Wait-RunnerState; $report['runner'] = $runner
