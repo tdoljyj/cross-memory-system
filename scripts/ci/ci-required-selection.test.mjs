@@ -976,10 +976,12 @@ test('Windows pregrant rejects a Windows worker that starts during the second WS
     let windowsBusy = false;
     let wslReads = 0;
     t.mock.method(os, 'hostname', () => 'DESK-W-591');
+    const now = Date.UTC(2026, 10, 28);
+    t.mock.method(Date, 'now', () => now);
     const defaultRead = readFileSync;
     const { default: fs } = await import('node:fs');
     t.mock.method(fs, 'readFileSync', (file, ...args) => typeof file === 'string' && file.startsWith('C:\\ProgramData\\CluedIndependentCI')
-      ? JSON.stringify({ writtenAt: new Date().toISOString(), current: null }) : defaultRead(file, ...args));
+      ? JSON.stringify({ writtenAt: new Date(now).toISOString(), current: null }) : defaultRead(file, ...args));
     const exec = () => assert.fail('expected a promisified capacity probe');
     exec[promisify.custom] = async (file, args) => {
       if (file === 'powershell.exe') return { stdout: String(Number(windowsBusy)) };
@@ -999,9 +1001,9 @@ test('Windows pregrant rejects a Windows worker that starts during the second WS
     t.after(() => { childProcess.execFile = originalExec; t.mock.restoreAll(); syncBuiltinESMExports(); });
     const { windowsSuiteCapacity } = await import('./local-suite-capacity.mjs?pregrant-worker');
     const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
-    const capacity = { ...windowsSuiteCapacity({ timeout: 5_000 }), sample: () => ({ physical: 64 * 1024 ** 3, commit: 64 * 1024 ** 3, cpu: 32 }) };
+    const capacity = { ...windowsSuiteCapacity({}), sample: () => ({ physical: 64 * 1024 ** 3, commit: 64 * 1024 ** 3, cpu: 32 }) };
     const result = await withLocalSuiteSlot('pregrant-worker', command, {
-      directory, capacity, probeMs: 50, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(20_000)]),
+      directory, capacity, probeMs: 50, signal: stop.signal,
     });
     assert.ok(windowsBusy, 'production switched to busy during the second probe');
     assert.equal(existsSync(started), false, 'the native Job started a suite after production became busy');
@@ -1024,7 +1026,7 @@ test('Windows pregrant checks fresh resource headroom after the guard is ready',
     };
     const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
     const result = await withLocalSuiteSlot('pregrant-resources', command, {
-      directory, capacity, probeMs: 50, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(20_000)]),
+      directory, capacity, probeMs: 50, signal: stop.signal,
     });
     assert.equal(existsSync(started), false, 'the native Job started despite the drop in physical memory');
     assert.equal(samples, 3);
@@ -1048,7 +1050,8 @@ for (const phase of ['ready', 'drain']) {
           process.stdin.on('data', () => fs.writeFileSync(${JSON.stringify(permitted)}, ''));
           process.stdin.on('end', () => fs.writeFileSync(${JSON.stringify(eof)}, ''));
           process.stdin.resume();
-          setInterval(() => {}, 60_000);`;
+          // Keep the stalled guard alive after the owner closes stdin.
+          fs.watch(${JSON.stringify(directory)}, () => {});`;
         guard = originalSpawn(process.execPath, ['-e', mock], options);
         return guard;
       });
@@ -1056,26 +1059,26 @@ for (const phase of ['ready', 'drain']) {
       t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
       const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
       const stop = new AbortController();
-      const expired = Symbol('watchdog expired');
-      const watchdog = new AbortController();
+      const markers = watch(directory);
       const result = withLocalSuiteSlot(`stalled-${phase}`, command, {
         directory, signal: stop.signal, guardTimeoutMs: 1_000,
         capacity: { needs: { physical: 1, commit: 1, cpu: 1 }, production: () => null, sample: () => ({ physical: 1, commit: 1, cpu: 1 }) },
       }).then((code) => ({ code }), (error) => ({ error }));
       try {
         if (phase === 'drain') {
-          const waitSignal = AbortSignal.timeout(10_000);
-          while (!existsSync(permitted)) await delay(20, undefined, { signal: waitSignal });
+          while (!existsSync(permitted)) {
+            const change = await Promise.race([once(markers, 'change'), result]);
+            assert.ok(Array.isArray(change), 'guard stopped before receiving permission');
+          }
           stop.abort();
-          while (!existsSync(eof)) await delay(20, undefined, { signal: waitSignal });
         }
-        const outcome = await Promise.race([result, delay(10_000, expired, { signal: watchdog.signal })]);
-        assert.notEqual(outcome, expired, `guard stalled at ${phase} and the request never returned`);
+        const outcome = await result;
         assert.match(outcome.error?.message ?? '', new RegExp(`guard.*${phase}.*timed out`, 'i'));
+        if (phase === 'drain') assert.ok(existsSync(eof), 'guard received EOF before being terminated');
         assert.deepEqual(tickets(), []);
         assert.equal(pidAlive(guard.pid), false);
       } finally {
-        watchdog.abort();
+        markers.close();
         stop.abort();
         guard?.kill();
         await result;
@@ -1101,7 +1104,7 @@ test('Windows compact hosts with at most eight logical CPUs can start the first 
     t.after(() => { childProcess.execFile = originalExec; t.mock.restoreAll(); syncBuiltinESMExports(); });
     const { windowsSuiteCapacity, suiteCapacityShortfalls } = await import('./local-suite-capacity.mjs?compact-cpu');
     for (logical of [8, 1, 2, 3, 4, 5, 6, 7]) {
-      const capacity = windowsSuiteCapacity({ timeout: 5_000 });
+      const capacity = windowsSuiteCapacity({});
       const sample = await capacity.sample(new AbortController().signal);
       assert.deepEqual(suiteCapacityShortfalls(capacity.needs, sample, 0), [], `${logical} logical CPUs at 90% idle`);
     }
@@ -1109,8 +1112,7 @@ test('Windows compact hosts with at most eight logical CPUs can start the first 
     const { directory, command, started } = pregrantFixture(t);
     const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
     const result = await withLocalSuiteSlot('compact-cpu', command, {
-      directory, capacity: { ...windowsSuiteCapacity({ timeout: 5_000 }), production: () => null },
-      signal: AbortSignal.timeout(20_000),
+      directory, capacity: { ...windowsSuiteCapacity({}), production: () => null },
     });
     assert.equal(result, 0);
     assert.ok(existsSync(started));
