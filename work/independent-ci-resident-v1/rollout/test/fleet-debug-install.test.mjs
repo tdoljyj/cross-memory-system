@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { acceptanceOf } from '../fleet/publish.mjs';
+import { releaseAssets } from '../fleet/test/delivery-release-fixture.mjs';
+import { git, tempDir } from '../fleet/test/fleet-fixtures.mjs';
+import { readTar } from '../fleet/tar.mjs';
+import { buildUniversal } from '../fleet/universal.mjs';
+
+const resident = 'work/independent-ci-resident-v1';
+const bootstrap = fileURLToPath(new URL('../fleet/bootstrap.ps1', import.meta.url));
+const debugModule = new URL('../fleet/debug-install.mjs', import.meta.url);
+const ps = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+
+test('调试投递使用提交字节，打包后能进调试安装检查，正式入口拒绝调试身份和被改过的包', { timeout: 120_000 }, async t => {
+  const now = Date.parse('2026-11-01T00:00:00Z');
+  const w = await releaseAssets(t, now);
+  const { repo } = w.sourceRepo;
+  const request = JSON.parse(await fs.readFile(w.prepared.request, 'utf8'));
+  const acceptance = acceptanceOf(request, { decision: randomUUID(), receipt: randomUUID(), acceptedAt: new Date(now).toISOString() });
+  const base = await tempDir(t, 'debugbase-');
+  for (const { name } of w.assets()) {
+    if ((!name.endsWith('.acceptance-request.json') && !name.endsWith('.transport-gzip.json') && !name.endsWith('.tar.gz')) ||
+        name.startsWith('role-image-')) await fs.writeFile(path.join(base, name), w.asset(name));
+  }
+  await fs.writeFile(path.join(base, w.acceptanceName), JSON.stringify(acceptance));
+
+  const payload = `${resident}/rollout/fleet/bootstrap.ps1`;
+  await fs.appendFile(path.join(repo, payload), '\n# fixture commit one\n');
+  git(repo, '-c', 'core.autocrlf=false', 'add', payload);
+  git(repo, 'commit', '-qm', 'update the bootstrap in a second commit');
+  const commit = git(repo, 'rev-parse', 'HEAD').toString().trim();
+  const committed = await fs.readFile(path.join(repo, payload));
+  await fs.appendFile(path.join(repo, payload), '# uncommitted bytes\n');
+
+  const { deliver, comparePayload, readResult } = await import(debugModule.href);
+  const target = await tempDir(t, 'debugdrop-');
+  await fs.mkdir(path.join(target, 'results'));
+  const delivery = await deliver({ repo, commit, base, to: target, out: path.join(base, 'out') });
+  assert.equal(delivery.commit, commit);
+  const round = delivery.directory;
+  assert.deepEqual((await fs.readdir(path.join(target, 'inbox'))).sort(), ['assets', delivery.round]);
+  assert.equal((await readResult({ to: target, round: delivery.round })).status, 'FLEET_DEBUG_RESULT_PENDING');
+  assert.deepEqual(await fs.readFile(path.join(round, `fleet-node-${delivery.version}.bootstrap.ps1`)), committed);
+  const artifact = path.join(round, `fleet-node-${delivery.version}.tar`);
+  assert.deepEqual(await fs.readFile(artifact), await fs.readFile(delivery.debugTar));
+  const entries = readTar(await fs.readFile(artifact));
+  assert.deepEqual(entries.find(e => e.path === `tree/${payload}`).data, committed);
+
+  const installFile = fileURLToPath(new URL('../fleet/install.mjs', import.meta.url));
+  const call = (artifactPath, sha, input, from, debug = false) => {
+    const run = spawnSync(process.execPath, [installFile, 'first-install-check', '--artifact', artifactPath,
+      '--artifact-sha', sha, '--acceptance', input, '--from', from, ...(debug ? ['--debug'] : [])], { encoding: 'utf8' });
+    return { exit: run.status, result: JSON.parse(run.stdout) };
+  };
+  const input = path.join(round, `fleet-node-${delivery.version}.debug.json`);
+  const snapshot = await tempDir(t, 'debugsnapshot-');
+  if (process.platform === 'win32') {
+    const fixture = fileURLToPath(new URL('../fleet/test/test-debug-install.ps1', import.meta.url));
+    const run = spawnSync(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fixture, '-Work', snapshot, '-Incoming', round], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+  } else {
+    await fs.cp(round, snapshot, { recursive: true });
+    const sums = await fs.readFile(path.join(round, `fleet-node-${delivery.version}.first-install.SHA256SUMS`), 'utf8');
+    for (const line of sums.trimEnd().split('\n')) await fs.copyFile(path.join(target, 'inbox', 'assets', line.slice(0, 64)), path.join(snapshot, line.slice(66)));
+  }
+  assert.equal(call(artifact, delivery.archiveSha256, input, snapshot, true).result.status, 'FIRST_INSTALL_INPUTS_ACCEPTED');
+  assert.equal(call(artifact, delivery.archiveSha256, input, round).result.code, 'FLEET_ACCEPTANCE_REFUSED');
+  const tampered = path.join(base, `${w.tag}.tar`);
+  await fs.appendFile(tampered, 'tampered');
+  const refused = call(tampered, acceptance.archive_sha256, path.join(base, w.acceptanceName), base);
+  assert.equal(refused.exit, 1);
+  assert.equal(refused.result.code, 'FLEET_ARTIFACT_SHA_MISMATCH');
+  if (process.platform === 'win32') {
+    const run = spawnSync(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', bootstrap, '-From', base], { encoding: 'utf8' });
+    assert.equal(run.status, 1, run.stderr);
+    const result = JSON.parse(run.stdout.trim().split(/\r?\n/).at(-1));
+    assert.equal(result.code, 'ASSET_HASH_MISMATCH', JSON.stringify(result));
+  }
+
+  const formal = await buildUniversal({ repo, commit, version: 'g000027', out: path.join(base, 'formal') });
+  const installed = { status: 'FLEET_DEBUG_INSTALLED', commit, archiveSha256: delivery.archiveSha256 };
+  const parity = await comparePayload(delivery.debugTar, formal.tar, installed);
+  assert.equal(parity.status, 'FLEET_DEBUG_PAYLOAD_MATCH');
+  assert.deepEqual(parity.metadata.map(e => e.path), ['universal-manifest.json']);
+  await assert.rejects(comparePayload(delivery.debugTar, formal.tar, { ...installed, archiveSha256: '0'.repeat(64) }),
+    { code: 'FLEET_DEBUG_COMPARE_RESULT_MISMATCH' });
+  await assert.rejects(comparePayload(artifact, w.build.tar), { code: 'FLEET_DEBUG_PAYLOAD_CHANGED' });
+});
+
+test('管理员循环只消费完整投递一次，失败后还能消费下一轮', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await tempDir(t, 'debugloop-');
+  const fixture = fileURLToPath(new URL('../fleet/test/test-debug-install.ps1', import.meta.url));
+  const run = spawnSync(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fixture, '-Work', dir], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /DEBUG_ROUNDS_VERIFIED/);
+  const { readResult } = await import(debugModule.href);
+  const result = await readResult({ to: dir, round: 'round-' + '2'.repeat(32) });
+  assert.equal(result.status, 'FLEET_DEBUG_INSTALLED');
+  assert.equal(result.commit, 'a'.repeat(40));
+});

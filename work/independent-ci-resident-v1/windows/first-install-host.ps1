@@ -101,6 +101,7 @@
 param([string]$Tree, [string]$PrereqDirectory, [string]$PrereqManifest, [string]$PrereqManifestSha256, [string]$KitSha256, [string]$ToolchainNodeSha256,
   [string]$RegistrarSha256, [string]$ExpectedOperatorSid, [string]$CredentialDirectory, [string]$Kit, [switch]$Reset, [string]$StepProgress,
   [string]$PreservedConnectionFile, [string]$PreservedCarrierDirectory, [string]$PreservedNodeExe, [switch]$CheckPreservedConnection,
+  [switch]$ResumePreservedConnection,
   [string]$BootstrapNodeExe, [string]$BootstrapRunnerDirectory)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -1254,7 +1255,7 @@ function Invoke-HostPreparation {
   # residue (M5); -Reset needs only that no resident is there
   $observed = Get-ObservedResidue ($null -ne $old)
   if ($preserved) {
-    if ($null -ne $old) { Stop-Host 'FLEET_PRESERVED_INSTALL_RESIDUE' $null }
+    if ($null -ne $old -and -not $ResumePreservedConnection) { Stop-Host 'FLEET_PRESERVED_INSTALL_RESIDUE' $null }
     $observed['ciTokenWithoutFacts'] = $false
   }
   $res = Get-ResidueCodes $observed
@@ -1508,6 +1509,10 @@ function Invoke-HostPreparation {
     if ($preserved) {
       foreach ($name in $preserved.carriers.Keys) {
         $target = Join-Path $CredDir $script:CredentialList.files[$name]
+        if ($ResumePreservedConnection -and [IO.File]::Exists($target)) {
+          if ((Get-SecretState $name $facts $controllerSid) -cne 'match') { throw 'FLEET_PRESERVED_CARRIER_CHANGED' }
+          continue
+        }
         Copy-PreservedCredential $preserved.carriers[$name] $target
       }
     }

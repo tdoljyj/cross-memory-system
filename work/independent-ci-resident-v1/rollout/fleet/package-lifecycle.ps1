@@ -178,6 +178,9 @@ function New-FleetProgress($context, [string]$mode) {
   $operation = if ($context['reinstallOperation']) { ([Guid]$context['reinstallOperation']).ToString('N') } else { [guid]::NewGuid().ToString('N') }
   $value = [ordered]@{ contract = 'clued.fleet.lifecycle-progress/1'; operationId = $operation; mode = $mode; step = 'intent' }
   foreach ($key in @('machine','operatorSid','archiveSha256','acceptanceSha256','action')) { $value[$key] = $context[$key] }
+  foreach ($key in @('debugBaseSha256','debugBaseArchiveSha256','debugGrantId')) {
+    if ($context[$key]) { $value[$key] = $context[$key] }
+  }
   $value
 }
 
@@ -466,7 +469,6 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
     $write.operation_id = $operation
     $reuseDrain = $false
     if ($Phase -ceq 'before-remove') {
-      if (-not $status['has_other_healthy'] -and -not $Context['zeroNodeConsent']) { throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' }
       $write.command = 'delist'
       $write.method = 'reinstall'
       if (-not $status['has_other_healthy'] -and $Context['zeroNodeConsent'] -eq $true) { $write.sole_node_agreed = $true }
@@ -474,6 +476,10 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
       $freshIntent = Get-Key $progress 'freshDrainIntent'
       $lastDrain = Get-Key $progress 'drainReceiptId'
       $same = $status['operation_id'] -ceq $operation
+      if (-not $status['has_other_healthy'] -and -not $Context['zeroNodeConsent'] -and
+          -not ($Context['debugBaseSha256'] -and $same -and $status['state'] -cin @('delisted','draining'))) {
+        throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT'
+      }
       if (($freshIntent -or $lastDrain) -and -not $same) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
       if ($same) {
         $receipt = $status['receipt_id']
@@ -594,6 +600,83 @@ function New-FleetContext([string]$acceptanceFile, [string]$archiveSha256, [stri
     acceptanceSha256 = Sha256File $acceptanceFile; sourceSha256 = $acceptance['ciSourceManifestSha256']
     machine = [Environment]::MachineName.ToUpperInvariant(); operatorSid = $operatorSid; action = $action
   }
+}
+
+function Set-FleetDebugContext($context, [string]$inputFile, [string]$baseFile) {
+  $js = New-Object Web.Script.Serialization.JavaScriptSerializer -Property @{ MaxJsonLength = [int]::MaxValue }
+  $inputData = $js.DeserializeObject([IO.File]::ReadAllText($inputFile))
+  $base = $js.DeserializeObject([IO.File]::ReadAllText($baseFile))
+  if ((Get-Key $inputData 'contract') -cne 'clued.independent-ci.fleet-debug-input/1' -or
+      (Get-Key $base 'contract') -cne 'clued.independent-ci.fleet-node-acceptance/1' -or
+      (Get-Key $base 'version') -cnotmatch '^g[0-9]{6}$' -or (Get-Key $base 'archive_sha256') -cnotmatch '^[a-f0-9]{64}$' -or
+      (Get-Key $base 'cluedDecision') -cne $context.grantId -or (Get-Key $base 'repository') -cne $context.repository -or
+      (Get-Key $base 'firstInstallKitSha256') -cne (Get-Key $inputData 'firstInstallKitSha256') -or
+      ($js.Serialize((Get-Key $base 'fleetRefs'))) -cne ($js.Serialize((Get-Key $inputData 'fleetRefs')))) { throw 'FLEET_DEBUG_BASE_CHANGED' }
+  $context.debugBaseSha256 = Sha256File $baseFile
+  $context.debugBaseArchiveSha256 = $base.archive_sha256
+  $context.debugGrantId = $base.cluedDecision
+}
+
+function Read-FleetDebugDrain($context) {
+  $node = $context.nodeConnection
+  $read = @{ action='fleet_maintenance'; command='status'; scope=$node.scope; node_id=$node.nodeId; binding_generation=$node.generation }
+  $status = Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $read
+  Assert-FleetMaintenanceStatus $status $read $context.debugGrantId
+  if ((Get-Key $status 'operation_id') -cne (Get-FleetProgressMaintenanceId $context.drainProgress) -or
+      (Get-Key $status 'receipt_id') -cne (Get-Key $context.drainProgress 'drainReceiptId') -or
+      (Get-Key $status 'state') -cne 'delisted' -or (Get-Key $status 'install_ready') -ne $true) { throw 'FLEET_DEBUG_DRAIN_NOT_CONFIRMED' }
+  $status
+}
+
+function Assert-FleetDebugAttemptIdle($progress) {
+  if (-not $progress) { return }
+  $carry = Get-FleetCarryDirectory $progress
+  $launcher = '\CluedFleetDebug\work\p-' + $progress.archiveSha256.Substring(0,16) + '\prepare\'
+  $linux = Join-Path $FleetResources.ciRoot 'linux-run-'
+  $wsl = '/mnt/c/' + $linux.Substring(3).Replace('\','/')
+  foreach ($proc in @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop)) {
+    $line = [string]$proc.CommandLine
+    if ($proc.ProcessId -ne $PID -and ($line.IndexOf($carry, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+        $line.IndexOf($launcher, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+        $line.IndexOf($linux, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $line.Contains($wsl))) {
+      throw 'FLEET_DEBUG_PREVIOUS_ROUND_RUNNING'
+    }
+  }
+}
+
+function Repair-FleetDebugWindowsPartial($context, [string]$prepare) {
+  if (-not (Get-Key $context.drainProgress 'debugLaunchStarted')) { return }
+  $plan = Read-FleetConnectionJson (Join-Path $prepare 'install-plan.json')
+  if ((Get-Key $plan 'archive_sha256') -cne $context.archiveSha256 -or
+      (Get-Key $plan 'commit') -cne $context.commit -or
+      (Get-Key $plan 'packageManifestSha256') -cnotmatch '^[0-9a-f]{64}$') { throw 'FLEET_DEBUG_PREPARED_PLAN_CHANGED' }
+  $root = Join-Path $FleetResources.ciRoot 'resident'
+  $current = Read-FleetConnectionJson (Join-Path $root 'upgrade\current.json')
+  if ($current) {
+    if ((Get-Key $current 'packageManifestSha256') -cne $plan.packageManifestSha256 -or
+        (Get-Key $current 'ciSourceManifestSha256') -cne $context.sourceSha256) { throw 'FLEET_DEBUG_WINDOWS_SUBJECT_CHANGED' }
+    return
+  }
+  if (-not (Get-FleetPathItem $root) -and -not @(Get-FleetServices).Count -and -not @(Get-FleetTasks).Count -and
+      -not @(Get-FleetFirewallRules).Count -and -not (Test-FleetResidentRootAce)) { return }
+  Assert-FleetLocalPath $root -ExtendedPath
+  if (Get-FleetPathItem $root) { $null = Get-FleetReadOnlyProductEntries ('\\?\' + $root) }
+  Stop-FleetWindowsWriters
+  Remove-FleetWindowsRegistrations
+  Remove-FleetResidentRootAce
+  if (Get-FleetPathItem $root) { Remove-FleetProductPaths @($root) }
+}
+
+function Complete-FleetDebugInstall([string]$file, $context, [scriptblock]$Observe) {
+  $progress = Read-FleetProgress $file $context
+  $proof = & $Observe $context
+  if (-not $progress -or $progress.step -cne 'complete' -or $progress.operationId -cne $context.operationId -or
+      (Get-Key $proof 'receiptSha256') -cnotmatch '^[a-f0-9]{64}$') { throw 'FLEET_DEBUG_INSTALL_NOT_CONFIRMED' }
+  $context.drainProgress = $progress
+  $status = Read-FleetDebugDrain $context
+  Remove-FleetCompletedCarry $context
+  @{status='FLEET_DEBUG_INSTALLED'; commit=$context.commit; archiveSha256=$context.archiveSha256; sourceSha256=$context.sourceSha256
+    operationId=$progress.operationId; receiptSha256=$proof.receiptSha256; drainReceiptId=$status.receipt_id}
 }
 
 function Assert-FleetPreview($preview, $context) {
@@ -983,8 +1066,7 @@ function Get-FleetProductPaths {
   }
 }
 
-function Remove-FleetProductPaths {
-  $paths = @(Get-FleetProductPaths)
+function Remove-FleetProductPaths([string[]]$paths = @(Get-FleetProductPaths)) {
   foreach ($path in $paths) {
     Assert-FleetLocalPath $path -ExtendedPath
     $longPath = '\\?\' + $path
@@ -1070,6 +1152,8 @@ function Save-FleetConnectionCarriers($context) {
     $name = $FleetResources.stagedTokens[$relative]
     $target = Join-Path $carry $name
     $carried = Get-FleetConnectionCarrier $target
+    if ($context['debugBaseSha256'] -and $null -ne $carried -and
+        (Get-FleetPathItem (Join-Path $carry 'metadata.json'))) { continue }
     $source = Get-FleetConnectionCarrier (Join-Path $FleetResources.ciRoot $relative)
     if ($null -eq $source -and $null -eq $carried) { $source = Get-FleetConnectionCarrier (Join-Path $FleetResources.ciRoot ('first-install\credentials\' + $name)) }
     if ($null -eq $source) {
@@ -1146,7 +1230,10 @@ function Get-FleetStepState([string]$step, $context) {
 function Invoke-FleetStep([string]$step, $context) {
   if ($step -ceq 'cleanup') { Invoke-FleetCleanup $context; return }
   if ($step -cne 'install' -or -not $context['install']) { throw 'FLEET_INSTALL_POSTCONDITION_UNAVAILABLE' }
-  if ($context.retryingInstall) {
+  $debug = $context['debugBaseSha256']
+  if ($debug) {
+    $null = Read-FleetDebugDrain $context
+  } elseif ($context.retryingInstall) {
     $cleanup = Get-FleetStepState 'cleanup' $context
     if ($cleanup -cnotin @('pending','complete')) { throw 'FLEET_STEP_NOT_CONFIRMED:cleanup' }
     if ($cleanup -ceq 'pending') { $context.requireFreshDrain = $true }
@@ -1174,6 +1261,37 @@ function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh,
       $value.step -cnotin @('intent','cleanup','install','launcher','verify','return','complete')) { throw 'FLEET_PROGRESS_REFUSED' }
   foreach ($key in @('machine','operatorSid','action')) {
     if ($value[$key] -cne $context[$key]) { throw ('FLEET_PROGRESS_DIFFERS:' + $key) }
+  }
+  $fromDebug = Get-Key $value 'debugBaseSha256'
+  $toDebug = $context['debugBaseSha256']
+  if ($toDebug -or $fromDebug) {
+    if ($fromDebug -and $toDebug -and $fromDebug -cne $toDebug) { throw 'FLEET_DEBUG_BASE_CHANGED' }
+    if (-not $RetargetReinstall -and $fromDebug -cne $toDebug) { throw 'FLEET_PROGRESS_DIFFERS:debugBaseSha256' }
+    if ($RetargetReinstall -and ($fromDebug -cne $toDebug -or $value.archiveSha256 -cne $context.archiveSha256 -or
+        $value.acceptanceSha256 -cne $context.acceptanceSha256)) {
+      if ($value.mode -cne 'Reinstall' -or ($toDebug -and -not $fromDebug -and
+          ($value.archiveSha256 -cne $context.debugBaseArchiveSha256 -or $value.acceptanceSha256 -cne $toDebug))) {
+        throw 'FLEET_DEBUG_PREVIOUS_OPERATION_REFUSED'
+      }
+      # A fresh round rechecks residue under the same drain. A formal package
+      # for a different seal must enter the normal fresh maintenance gate.
+      $sameGrant = $toDebug -or ((Get-Key $value 'debugGrantId') -ceq $context.grantId)
+      $next = New-FleetProgress $context 'Reinstall'
+      $next.maintenanceOperationId = if ($sameGrant) { Get-FleetProgressMaintenanceId $value } else { ([Guid]$next.operationId).ToString('D') }
+      $next.operationId = $value.operationId
+      foreach ($name in @('bindingId','bindingGeneration')) {
+        if (Get-Key $value $name) { $next[$name] = $value[$name] }
+      }
+      if ($sameGrant -and (Get-Key $value 'drainReceiptId')) { $next.drainReceiptId = $value.drainReceiptId }
+      if ($toDebug -and $fromDebug -and (Get-Key $value 'debugLaunchStarted')) {
+        $next.debugPreviousArchiveSha256 = $value.archiveSha256
+      }
+      if ($toDebug -and $fromDebug -and (Get-Key $value 'debugCleanupComplete') -and -not (Get-Key $value 'debugLaunchStarted')) {
+        $next.debugCleanupComplete = $true
+        $next.step = 'install'
+      }
+      return $next
+    }
   }
   foreach ($key in @('archiveSha256','acceptanceSha256')) {
     if ($value[$key] -ceq $context[$key]) { continue }
@@ -1233,10 +1351,16 @@ function Assert-FleetRemovalGate($gate, $context) {
 # particular, an unknown side effect is not a reason to run cleanup again.
 # The caller executes this function only while holding the machine mutex.
 function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptblock]$Observe, [scriptblock]$Apply) {
+  $debug = $context['debugBaseSha256']
   $progress = Read-FleetProgress $file $context -RetargetReinstall
+  if ($debug -and $progress -and $progress.step -cne 'complete') {
+    $previous = Get-Key $progress 'debugPreviousArchiveSha256'
+    $runningSubject = @{ operationId = $progress.operationId; archiveSha256 = $(if ($previous) { $previous } else { $progress.archiveSha256 }) }
+    Assert-FleetDebugAttemptIdle $runningSubject
+  }
   if ($null -eq $progress) {
     $progress = New-FleetProgress $context $mode
-  } elseif ($progress.Keys -ccontains 'maintenanceOperationId' -and $progress.step -ceq 'intent' -and
+  } elseif (-not $debug -and $progress.Keys -ccontains 'maintenanceOperationId' -and $progress.step -ceq 'intent' -and
       $context['previewReceipt'] -cne ($context['grantId'] + '.' + $context.acceptanceSha256)) {
     throw 'FLEET_REINSTALL_REQUIRES_PREVIEW'
   }
@@ -1255,13 +1379,13 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
     elseif ($context.Keys -ccontains $key) { $progress[$key] = $context[$key] }
   }
   Write-FleetProgress $file $progress
-  $steps = @(if ($mode -ceq 'Retire') { 'cleanup' } elseif ($mode -ceq 'Fresh') { 'install'; 'verify' } else { 'cleanup'; 'install'; 'verify'; 'return' })
+  $steps = @(if ($debug) { 'cleanup'; 'install'; 'verify' } elseif ($mode -ceq 'Retire') { 'cleanup' } elseif ($mode -ceq 'Fresh') { 'install'; 'verify' } else { 'cleanup'; 'install'; 'verify'; 'return' })
   if ($progress.step -ceq 'complete') { return @{ status = 'FLEET_LIFECYCLE_COMPLETE'; mode = $mode; operationId = $progress.operationId } }
   if ($mode -ceq 'Reinstall' -and $progress.step -cin @('verify','return') -and (& $Observe 'verify' $context) -cne 'complete') {
     # The protected journal is a cursor. A missing terminal still requires
     # fresh maintenance authorization before the retry may clean anything.
     $progress.step = 'install'
-    $context.requireFreshDrain = $progress['requireFreshDrain'] = $true
+    if (-not $debug) { $context.requireFreshDrain = $progress['requireFreshDrain'] = $true }
     Write-FleetProgress $file $progress
   }
   $start = if ($progress.step -ceq 'intent') { 0 } else { [Array]::IndexOf($steps, $progress.step) }
@@ -1294,8 +1418,13 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
       $state = & $Observe $step $context
     }
     if ($state -cne 'complete') { throw ('FLEET_STEP_NOT_CONFIRMED:' + $step) }
+    if ($debug -and $step -ceq 'cleanup') {
+      $progress.debugCleanupComplete = $true
+      $progress.step = 'install'
+      Write-FleetProgress $file $progress
+    }
   }
-  if ($mode -ceq 'Reinstall') {
+  if ($mode -ceq 'Reinstall' -and -not $debug) {
     $receipt = Get-Key $context.installed 'receiptSha256'
     if ($receipt -cnotmatch '^[0-9a-f]{64}$' -or $context.maintenance.returnReceiptId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') {
       throw 'FLEET_REINSTALL_RESULT_REFUSED'

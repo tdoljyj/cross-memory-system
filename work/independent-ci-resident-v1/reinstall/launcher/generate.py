@@ -167,7 +167,7 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = '384d5ddf3c0bf2a53fcfcd64d7975ee1a4a4bf32a2bcc571da60fd3b8492849a'
+TEMPLATE_SHA = 'ae245f59d9f8e7b4e87929791ee6ec943a1f49611d31f016a3f2e22b2df1ca47'
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
@@ -772,6 +772,7 @@ lines += [
     '$FleetHeadlessSha256 = ' + _fq(FLEET and FLEET['headlessSha256']) + '   # the package companion-headless.ps1 (New-CompanionBuildFromPackage)',
     '$FleetRegistrarSha256 = ' + _fq(FLEET and FLEET['registrarSha256']) + '   # the package CompanionTaskRegistrar.cs (root-run)',
     '$FleetFirstInstall = ' + ('$true' if FIRST else '$null') + '   # set: no resident is installed (no W1, no uninstall); the tokens are the host preparation\'s',
+    '$FleetDebugFirstInstall = ' + ('$true' if FIRST and _version == 'debug-' + PLAN['commit'][:12] else '$false'),
     '$FleetFirstInstallDirectory = ' + (q(FIRST_DIR + BS + 'credentials') if FIRST else '$null') + '   # the host preparation\'s two tokens; deleted once the installer has run',
     '$FirstInstallRegistrationScript = ' + _fq(FIRST and FIRST_REGISTRATION[0]) + '   # r5 N7: registration/export-node-registration.ps1 of the unpacked package; its key names and finder read the identity keys',
     '$FirstInstallRegistrationScriptSha256 = ' + _fq(FIRST and FIRST_REGISTRATION[1]),

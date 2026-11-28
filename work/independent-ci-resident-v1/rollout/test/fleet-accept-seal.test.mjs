@@ -814,7 +814,7 @@ test('第 27 代统一发布的运输附件经回读验证，部分上传后续�
   const args = ['--commit', commit, '--dir', w.build, '--out', w.out, '--image', w.image, '--index', w.index, '--transport-base', transportBase];
   const run = (argv = ['publish', ...args, '--wait', '5']) => publishModule.main(argv, {
     ...w.deps, clock: time.clock, sleep: time.sleep, ghCommand, generationTags,
-    release, readKit: () => fixtureKit(), verifyDeliveryTree: () => {}, checkCandidateBytes: () => {}, verifyWindowsPreflight: () => {},
+    release, readKit: () => fixtureKit(), verifyDeliveryTree: () => {}, checkCandidateBytes: () => {},
     fleetWorkflow: async (phase, candidate, details) => {
       if (phase === 'preflight') {
         projections.push(candidate.requestSha256);

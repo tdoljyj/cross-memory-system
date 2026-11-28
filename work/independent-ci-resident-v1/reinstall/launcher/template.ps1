@@ -36,7 +36,7 @@ elevated Windows PowerShell 5.1 started with no profile loaded. Without -RunAppr
 Every stop writes the raw values to W\launch (terminal.json detail and the *-report.json files).
 #>
 [CmdletBinding()]
-param([switch]$RunApprovedInstall,[switch]$CompanionMaintenance)
+param([switch]$RunApprovedInstall,[switch]$CompanionMaintenance,[switch]$DebugRetry)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 # The launcher's own monotonic clock (Windows PowerShell 5.1 has no TickCount64): every step line's ms is read from it, and a
@@ -49,11 +49,17 @@ $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
 #PINS#
 #endregion pins
 if ($DraftOnly) { '{"status":"DRAFT_NOT_APPROVED"}'; return }   # P2
+if ($DebugRetry -and (-not $FleetDebugFirstInstall -or $CompanionMaintenance)) { throw 'FLEET_DEBUG_LAUNCH_REFUSED' }
 
 #region generic
 $PS = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $Sc = 'C:\Windows\System32\sc.exe'
 $Out = $LaunchOutPin   # F1: fresh per generation, never reused
+$DebugLinuxCheckpoint = $null
+if ($DebugRetry) {
+  $DebugLinuxCheckpoint = Join-Path (Split-Path -Parent $LaunchOutPin) 'debug-linux.json'
+  $Out = $LaunchOutPin + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
+}
 $PackageRoot = $PackageRootPin   # P1: pinned package directory
 $Spool = 'C:\ProgramData\CluedIndependentCI\formal-spool'
 $ResidentRoot = 'C:\ProgramData\CluedIndependentCI\resident'
@@ -722,6 +728,7 @@ function Test-ControllerLogonRightRefused($dryRun) {
   ($null -ne $pf) -and -not ($l -is [bool] -and $l)
 }
 function Step-Preflight {
+  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return $false }
   if ($FleetFirstInstall -and $Done.Contains('preflight')) { return $script:FirstInstallPreflightResult }   # ran before Linux A (Step-FirstInstallWindowsPreflight)
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   $report = [ordered]@{}; $codes = New-Object Collections.Generic.List[string]
@@ -810,6 +817,7 @@ function Read-FleetInstalledPackage([string]$receiptSha) {
   } catch { return $null }
 }
 function Step-Install {
+  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return $DebugWindowsInstall }
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   $ciApply = $null
   if (Get-Variable FleetCiConnectionB64 -ValueOnly -ErrorAction SilentlyContinue) {
@@ -834,7 +842,9 @@ function Step-Install {
     if ($null -eq $installedPackage) { Stop-Launch 'INSTALLED_PACKAGE_EVIDENCE_MISMATCH' $sha }
     $Progress['installedPackage'] = $installedPackage
   }
-  if ($FleetFirstInstall) { Remove-FirstInstallCredentials }   # the installer has placed both tokens
+  if ($FleetFirstInstall -and -not (Get-Variable DebugRetry -ValueOnly -ErrorAction SilentlyContinue)) {
+    Remove-FirstInstallCredentials
+  }
   $Done.Add('install')
   [ordered]@{ status = 'RESIDENT_INSTALLED'; receiptSha256 = $sha; started = (Get-Key $iv 'started'); installedPackage = $installedPackage }
 }
@@ -1049,6 +1059,7 @@ function Test-OldRootQuiet {
 # (no delete/WRITE_DAC/WRITE_OWNER/write right). Idempotent: an ACL already equal to the pinned "after" is accepted unchanged.
 # Anything else (other than exactly before or exactly after) refuses before anything is written.
 function Step-ParentAcl {
+  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return }
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   # r5 S2: READ-ONLY. The installer of 91288d28 appends the service SID's 0x120080 ACE itself (plan /7 parentAcl, step parent-acl; a
   # no-op when it is already there, as after r4.1). Here only: the CI root's DACL is still exactly the generation-time one.
@@ -1695,11 +1706,43 @@ function Test-FleetLinuxOutput([string]$evidenceText, [string]$factsText) {
       $f.ContainsKey('ciSourceManifestSha256') -and $f['ciSourceManifestSha256'] -is [string] -and $f['ciSourceManifestSha256'] -ceq $CiSourceManifestSha256 -and
       $f.ContainsKey('manifestSha256') -and $f['manifestSha256'] -is [string] -and $f['manifestSha256'] -ceq $FleetLinuxManifestSha256 -and
       $f.ContainsKey('pinsOk') -and $f['pinsOk'] -is [bool] -and $f['pinsOk'])) { $codes += 'LINUX_VERSION_FACTS_NOT_THIS_PACKAGE' }
-  elseif ((Get-Variable FleetInstalledPackageB64 -ValueOnly -ErrorAction SilentlyContinue) -and
+  elseif (((Get-Variable DebugRetry -ValueOnly -ErrorAction SilentlyContinue) -or
+      (Get-Variable FleetInstalledPackageB64 -ValueOnly -ErrorAction SilentlyContinue)) -and
       ((Get-Key $f 'sourceCommit') -cne $PackageHead -or (Get-Key $f 'liveMatchesCurrent') -eq $false)) {
     $codes += 'LINUX_VERSION_FACTS_NOT_THIS_PACKAGE'
   }
   , $codes
+}
+
+function Read-DebugLinuxCheckpoint {
+  if (-not $DebugLinuxCheckpoint -or -not [IO.File]::Exists($DebugLinuxCheckpoint)) { return }
+  $checkpoint = Parse-Json ([IO.File]::ReadAllText($DebugLinuxCheckpoint))
+  $codes = Test-FleetLinuxOutput (Get-Key $checkpoint 'evidence') (Get-Key $checkpoint 'facts')
+  if ((Get-Key $checkpoint 'packageManifestSha256') -cne $PackageManifestSha256 -or $codes.Count) {
+    Stop-Launch 'FLEET_DEBUG_LINUX_CHECKPOINT_CHANGED' $null
+  }
+  $bytes = $U8.GetBytes([string]$checkpoint.facts)
+  $staged = Join-Path $Stage 'linux-version-facts.phase-B.json'
+  Write-New $staged $bytes
+  [ordered]@{ factsSource = $staged; factsSha256 = (Sha256Bytes $bytes); resumed = $true }
+}
+
+function Read-DebugWindowsInstall {
+  if (-not $DebugRetry) { return }
+  $file = Join-Path $ResidentRoot 'upgrade\current.json'
+  if (-not [IO.File]::Exists($file)) { return }
+  $current = Parse-Json ([IO.File]::ReadAllText($file))
+  $receipt = Join-Path $ResidentRoot 'install\install-receipt.json'
+  $sha = Get-FileSha $receipt
+  if ($sha -cnotmatch '^[0-9a-f]{64}$' -or (Get-Key $current 'installReceiptSha256') -cne $sha -or
+      (Get-Key $current 'generation') -ne 1 -or (Get-Key $current 'packageManifestSha256') -cne $PackageManifestSha256 -or
+      (Get-Key $current 'ciSourceManifestSha256') -cne $CiSourceManifestSha256) {
+    Stop-Launch 'FLEET_DEBUG_WINDOWS_RECEIPT_CHANGED' $null
+  }
+  foreach ($service in @('CluedCISwapBroker', 'CluedCIResident', 'CluedCIUpgrader')) {
+    if ((Get-ScState $service).state -ne 4) { Start-Service -Name $service -ErrorAction Stop }
+  }
+  [ordered]@{ status = 'RESIDENT_INSTALLED'; receiptSha256 = $sha; resumed = $true }
 }
 # A file B names in its last line: directly in the pinned out directory, with the name B gives it; its Windows path, else $null.
 function Get-FleetOutFile([string]$wslPath, [string]$namePattern) {
@@ -1913,10 +1956,16 @@ function Set-FleetLinuxDirectories {
   # Out: <CI root>\reinstall-linux-out-<32hex>, made HERE (it must not exist): no part of its path is the Owner's, so nothing of the
   # Owner's session can replace it or anything in it. SYSTEM and Administrators; on a companion node the account may write in it.
   if ((Split-Path -Parent $FleetOutDir) -cne $CarryParent -or (Split-Path -Leaf $FleetOutDir) -cnotmatch '^reinstall-linux-out-[0-9a-f]{32}$') { Stop-Launch 'LINUX_OUT_DIRECTORY_NOT_UNDER_THE_CI_ROOT' $FleetOutDir }
-  if ([IO.Directory]::Exists($FleetOutDir) -or [IO.File]::Exists($FleetOutDir)) { Stop-Launch 'LINUX_OUT_DIRECTORY_EXISTS' $FleetOutDir }
+  $exists = [IO.Directory]::Exists($FleetOutDir)
+  if ([IO.File]::Exists($FleetOutDir) -or ($exists -and -not (Get-Variable DebugRetry -ValueOnly -ErrorAction SilentlyContinue))) {
+    Stop-Launch 'LINUX_OUT_DIRECTORY_EXISTS' $FleetOutDir
+  }
   $ds = New-Object Security.AccessControl.DirectorySecurity
   $ds.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' + $(if ($FleetCompanionAccount) { '(A;OICI;0x1301bf;;;' + $OwnerSid + ')' } else { '' }))
-  [void][IO.Directory]::CreateDirectory($FleetOutDir, $ds)
+  if (-not $exists) { [void][IO.Directory]::CreateDirectory($FleetOutDir, $ds) }
+  if (([IO.File]::GetAttributes($FleetOutDir) -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    Stop-Launch 'LINUX_DIRECTORY_REPARSE_REFUSED' $FleetOutDir
+  }
   $back = [IO.Directory]::GetAccessControl($FleetOutDir)
   if ($back.GetOwner([Security.Principal.SecurityIdentifier]).Value -cne 'S-1-5-32-544' -or -not $back.AreAccessRulesProtected -or $back.GetSecurityDescriptorSddlForm('Access') -cne $ds.GetSecurityDescriptorSddlForm('Access')) { Stop-Launch 'LINUX_OUT_DIRECTORY_ACL_UNCONFIRMED' $back.GetSecurityDescriptorSddlForm('All') }
   if ($FleetCompanionAccount) {
@@ -2029,6 +2078,7 @@ function Test-OldVerifyResult($child, [bool]$sidesDiffer) {
     $failed.Count -eq 1 -and $failed[0] -ceq 'two-sides-consistent' -and $checks[$failed[0]].ok -is [bool]
 }
 function Step-WindowsPreflightBeforeLinux {
+  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return }
   if ($FleetFirstInstall) { $W1Restore.armed = $false; Step-FirstInstallPreflight; return }   # no installed resident, no W1 pause to lift
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   $report = [ordered]@{}; $codes = New-Object Collections.Generic.List[string]
@@ -2206,6 +2256,7 @@ function Step-SweepCarry {
 # Returns the copies' paths. A token that is not there, not a plain file or not the pinned one stops the launch before anything changes,
 # and nothing is left behind then.
 function Step-CarryTokens {
+  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return @{} }
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   $want = @(, @('upgradeToken', $UpgradeTokenTarget, 'ci-token', $FleetUpgradeTokenFingerprint, 'resident-upgrade.token'))
   if ($FleetHeartbeatTokenFingerprint) { $want += , @('heartbeatToken', $HeartbeatTokenTarget, 'heartbeat-token', $FleetHeartbeatTokenFingerprint, 'ci-node-heartbeat.token') }
@@ -2287,6 +2338,7 @@ function Read-VerifiedResidentLocks([string]$phase) {
   Stop-Launch 'EXTERNAL_RESIDENT_BINARY_LOCK' $report
 }
 function Step-FileLocks {
+  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return }
   # A first install has no installed binary to hold a lock. Its slot (after the tokens are carried, before Linux A) runs the first
   # install's Windows preflight instead: Linux B cannot be undone, so whatever the Windows side would refuse is refused before it.
   if ($FleetFirstInstall) { Step-FirstInstallWindowsPreflight; return $null }
@@ -2396,6 +2448,11 @@ function Remove-FirstInstallCredentials {
 # Linux A, then B (B-resume once after a failed B), then B's output by rule. A timeout stops the launch and kills nothing. Returns the
 # staged copy of the version facts (and its hash) for verify -LinuxVersionFactsFile.
 function Step-LinuxRoot {
+  if (Get-Variable DebugRetry -ValueOnly -ErrorAction SilentlyContinue) {
+    $checkpoint = Read-DebugLinuxCheckpoint
+    if ($checkpoint) { return $checkpoint }
+    if ($DebugWindowsInstall) { Stop-Launch 'FLEET_DEBUG_LINUX_CHECKPOINT_MISSING' $null }
+  }
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   $report = [ordered]@{ companionAccount = [bool]$FleetCompanionAccount; distribution = $FleetDistribution; planSha256 = $FleetPlanSha256; registrar = $null; runs = @(); evidence = $null; versionFacts = $null; codes = @() }
   # B's final status: a first install's B (reinstall/linux/first-install.py --in-dir) names itself; the rules for its output are the same
@@ -2476,6 +2533,14 @@ function Step-LinuxRoot {
   Write-New (Join-Path $Out 'linux-live-manifest.txt') $eb; Write-New (Join-Path $Out 'linux-version-facts.json') $fb
   $report['evidenceSha256'] = Sha256Bytes $eb; $report['versionFactsSha256'] = Sha256Bytes $fb
   Write-Json 'linux-report.json' $report
+  if (Get-Variable DebugLinuxCheckpoint -ValueOnly -ErrorAction SilentlyContinue) {
+    $pending = $DebugLinuxCheckpoint + '.pending'
+    [IO.File]::Delete($pending)
+    Write-New $pending ($U8.GetBytes((ConvertTo-Json -InputObject @{
+      packageManifestSha256 = $PackageManifestSha256; evidence = $Strict8.GetString($eb); facts = $Strict8.GetString($fb)
+    } -Compress)))
+    [IO.File]::Move($pending, $DebugLinuxCheckpoint)
+  }
   $Done.Add('linux-output-checked')
   [ordered]@{ factsSource = $staged; factsSha256 = (Sha256Bytes $fb); evidenceSha256 = (Sha256Bytes $eb); runs = $report.runs }
 }
@@ -2512,6 +2577,7 @@ try {
   $W1Restore.armed = $preparedW1
   try { Assert-CiInstallBaseline (Split-Path -Parent $ResidentRoot) }
   catch { Stop-Launch $_.Exception.Message $null }
+  $DebugWindowsInstall = Read-DebugWindowsInstall
   $fileLocks = $null; $linux = $null
   if ($FleetPlanSha256) {   # the generic node package: Linux A and B inside this run, before anything of the Windows side
     Step-WindowsPreflightBeforeLinux   # read-only: what the Windows side would refuse is refused before Linux B, which cannot be undone

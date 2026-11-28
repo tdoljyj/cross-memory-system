@@ -1127,7 +1127,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
         acceptance: acceptanceOf(request, DRILL_RESERVED), directory: prereqDirectory, now,
       });
       if (deps.verifyWindowsPreflight) await deps.verifyWindowsPreflight(subject);
-      else checkWindowsPreflightRun(ghCommand, repo, windowsPreflight, subject);
+      else if (windowsPreflight !== undefined) checkWindowsPreflightRun(ghCommand, repo, windowsPreflight, subject);
     }
     lap(3);
     // 4. The formal entry reconciles production for the staged commit before any tag, Release or index write.

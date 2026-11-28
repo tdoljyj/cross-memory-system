@@ -1,0 +1,192 @@
+param([Parameter(Mandatory)][string]$Work, [string]$Incoming)
+$ErrorActionPreference = 'Stop'
+$fixtureRoot = $Work
+. (Join-Path $PSScriptRoot '..\bootstrap.ps1')
+. (Join-Path $PSScriptRoot '..\package-lifecycle.ps1')
+$Work = $fixtureRoot
+
+function Assert-Test($ok, [string]$code) { if (-not $ok) { throw $code } }
+
+if ($Incoming) {
+  $cache = Join-Path $Work 'cache'
+  [void][IO.Directory]::CreateDirectory($cache)
+  $first = Join-Path $Work 'first'
+  $second = Join-Path $Work 'second'
+  $answer = Copy-FleetDebugSnapshot $Incoming $first $cache
+  Assert-Test ($answer.commit -cmatch '^[a-f0-9]{40}$') 'SNAPSHOT_COMMIT'
+  # A fresh snapshot with the same checksums needs no shared input files.
+  $shared = Join-Path (Split-Path -Parent $Incoming) 'assets'
+  [IO.Directory]::Move($shared, ($shared + '.off'))
+  try {
+    $again = Copy-FleetDebugSnapshot $Incoming $second $cache
+    Assert-Test ($answer.archiveSha256 -ceq $again.archiveSha256) 'SNAPSHOT_CACHE'
+    foreach ($file in @(Get-ChildItem $second -File)) { [IO.File]::Move($file.FullName, (Join-Path $Work $file.Name)) }
+  } finally { [IO.Directory]::Move(($shared + '.off'), $shared) }
+  return
+}
+
+$inbox = Join-Path $Work 'inbox'
+$results = Join-Path $Work 'results'
+foreach ($dir in @($inbox, $results)) { [void][IO.Directory]::CreateDirectory($dir) }
+$first = 'round-' + ('1' * 32)
+$second = 'round-' + ('2' * 32)
+$script:attempts = 0
+$apply = {
+  param($incoming, $result)
+  $script:attempts++
+  $result.commit = 'a' * 40
+  if ($result.round -ceq $first) { throw 'INJECTED_FIRST_ROUND_FAILURE' }
+  $result.status = 'FLEET_DEBUG_INSTALLED'
+}
+[void][IO.Directory]::CreateDirectory((Join-Path $inbox '.pending-upload'))
+Invoke-FleetDebugRounds $inbox $results $apply -Once
+Assert-Test ($script:attempts -eq 0) 'INCOMPLETE_UPLOAD_CONSUMED'
+[IO.Directory]::Move((Join-Path $inbox '.pending-upload'), (Join-Path $inbox $first))
+Invoke-FleetDebugRounds $inbox $results $apply -Once
+Invoke-FleetDebugRounds $inbox $results $apply -Once
+Assert-Test ($script:attempts -eq 1) 'ROUND_RAN_MORE_THAN_ONCE'
+$failed = Read-FleetConnectionJson (Join-Path $results ($first + '.json'))
+Assert-Test ($failed.code -ceq 'INJECTED_FIRST_ROUND_FAILURE' -and $failed.commit -ceq ('a' * 40)) 'FAILED_RESULT'
+[void][IO.Directory]::CreateDirectory((Join-Path $inbox $second))
+Invoke-FleetDebugRounds $inbox $results $apply -Once
+$passed = Read-FleetConnectionJson (Join-Path $results ($second + '.json'))
+Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTALLED') 'NEXT_ROUND_RESULT'
+
+# Exercise the real lifecycle and atomic on-disk cursor with the Windows and
+# service boundaries replaced by observations of a temporary fixture.
+$journal = Join-Path $Work 'operation.json'
+$carrier = Join-Path $Work 'carrier'
+[IO.File]::WriteAllText($carrier, 'synthetic-carrier')
+$script:cleanupCalls = 0
+$script:installCalls = 0
+$script:delistCalls = 0
+$script:ready = $false
+$script:retryArchive = $null
+$sid = 'S-1-5-21-1-2-3-1001'
+$node = '00000000-0000-4000-8000-000000000001'
+$binding = '00000000-0000-4000-8000-000000000002'
+$grant = '00000000-0000-4000-8000-000000000003'
+$script:fixtureDrain = '00000000-0000-4000-8000-000000000004'
+$context = @{ machine='FIXTURE'; operatorSid=$sid; archiveSha256=('a' * 64); acceptanceSha256=('b' * 64); action='Install'
+  debugBaseSha256=('c' * 64); debugGrantId=$grant; grantId=$grant; ownerUac=$true; sourceSha256=('d' * 64)
+  bindingId=$binding; bindingGeneration=1; nodeConnection=@{nodeId=$node; bindingId=$binding; generation=1; scope='global'} }
+function Invoke-FleetCleanupPreflight($context) {
+  Assert-Test ([IO.File]::Exists($carrier)) 'CARRY_WAS_REMOVED'
+}
+function Assert-FleetDebugAttemptIdle($progress) {
+  Assert-Test ($progress.archiveSha256 -ceq ('a' * 64)) 'RESUME_SUBJECT'
+}
+function Invoke-FleetNodeRpc($connection, $rpc, $data) {
+  if ($data.command -ceq 'delist') {
+    $script:delistCalls++
+    $script:maintenanceOperation = $data.operation_id
+  } elseif ($data.command -cne 'status') { throw 'UNEXPECTED_RPC' }
+  @{status='ok'; node_id=$connection.nodeId; binding_generation=1; grant_id=$grant; has_other_healthy=$true;
+    install_ready=($script:delistCalls -gt 0); state='delisted'; operation_id=$script:maintenanceOperation; receipt_id=$script:fixtureDrain}
+}
+$script:maintenanceOperation = $null
+function Invoke-FleetCleanup($context) { $script:cleanupCalls++ }
+$observe = {
+  param($step, $context)
+  if ($step -ceq 'cleanup' -and $script:cleanupCalls -eq 0) { return 'pending' }
+  if ($step -ceq 'install' -and -not $script:ready) { return 'pending' }
+  'complete'
+}
+$context.install = {
+  param($context)
+  $script:installCalls++
+  Assert-Test ([IO.File]::Exists($carrier)) 'CARRY_WAS_REMOVED'
+  if ($script:installCalls -eq 1) { throw 'INJECTED_INSTALL_FAILURE' }
+  $script:retryArchive = $context.archiveSha256
+  $script:ready = $true
+  @{sourceSha256=$context.sourceSha256}
+}
+try {
+  $null = Invoke-FleetLifecycle $context 'Reinstall' $journal $observe ${function:Invoke-FleetStep}
+  throw 'EXPECTED_INSTALL_FAILURE'
+} catch { Assert-Test ($_.Exception.Message -ceq 'INJECTED_INSTALL_FAILURE') $_.Exception.Message }
+$interrupted = Read-FleetProgress $journal $context
+Assert-Test ($interrupted.step -ceq 'install') 'CLEANUP_CURSOR'
+$revision = $context.Clone()
+$revision.archiveSha256 = 'e' * 64
+$revision.acceptanceSha256 = 'f' * 64
+$retargeted = Read-FleetProgress $journal $revision -RetargetReinstall
+Assert-Test ($retargeted.step -ceq 'install' -and $retargeted.archiveSha256 -ceq $revision.archiveSha256 -and
+  $retargeted.operationId -ceq $interrupted.operationId -and $retargeted.drainReceiptId -ceq $interrupted.drainReceiptId) 'REVISION_DISCARDED_CONFIRMED_CLEANUP'
+$copy = $context.Clone()
+$done = Invoke-FleetLifecycle $copy 'Reinstall' $journal $observe ${function:Invoke-FleetStep}
+Assert-Test ($done.status -ceq 'FLEET_LIFECYCLE_COMPLETE' -and $script:retryArchive -ceq $context.archiveSha256) 'SAME_INPUT_RESUME'
+Assert-Test ($script:cleanupCalls -eq 1 -and $script:installCalls -eq 2 -and $script:delistCalls -eq 1) 'RESUME_REPEATED_CLEANUP'
+Assert-Test ([IO.File]::Exists($carrier)) 'CARRY_REMOVED_BEFORE_FINALIZATION'
+
+$template = Join-Path $PSScriptRoot '..\..\..\reinstall\launcher\template.ps1'
+$tokens = $null; $errors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile($template, [ref]$tokens, [ref]$errors)
+Assert-Test ($errors.Count -eq 0) 'LAUNCHER_PARSE'
+foreach ($name in @('Read-DebugLinuxCheckpoint','Read-DebugWindowsInstall','Test-FleetLinuxOutput','Get-FileSha','Write-New','Sha256Bytes')) {
+  $body = $ast.Find({ param($entry) $entry -is [Management.Automation.Language.FunctionDefinitionAst] -and $entry.Name -ceq $name }, $true)
+  Assert-Test ($null -ne $body) ('MISSING_LAUNCHER_FUNCTION:' + $name)
+  . ([scriptblock]::Create($body.Extent.Text))
+}
+function Parse-Json([string]$value) { $Js.DeserializeObject($value) }
+function Stop-Launch([string]$code, $detail) { throw $code }
+function Get-ScState([string]$service) { @{state=4} }
+function Start-Service { throw 'COMPLETED_SERVICE_STARTED_AGAIN' }
+$Js = New-Object Web.Script.Serialization.JavaScriptSerializer
+$U8 = [Text.UTF8Encoding]::new($false)
+$DebugRetry = $true
+Remove-Variable -Name Stage
+$Stage = Join-Path $Work 'stage'
+[void][IO.Directory]::CreateDirectory($Stage)
+$PackageHead = 'e' * 40
+$PackageManifestSha256 = 'f' * 64
+$CiSourceManifestSha256 = '1' * 64
+$FleetLinuxManifestSha256 = '2' * 64
+$DebugLinuxCheckpoint = Join-Path $Work 'debug-linux.json'
+$evidence = "sha256: $CiSourceManifestSha256`npackage: $PackageManifestSha256`nexit: 0`n"
+$facts = @{contract='clued.independent-ci.linux-version-facts/1'; generation=1; staged=$null; ciSourceManifestSha256=$CiSourceManifestSha256;
+  sourceCommit=$PackageHead; manifestSha256=$FleetLinuxManifestSha256; pinsOk=$true; liveMatchesCurrent=$true}
+[IO.File]::WriteAllText($DebugLinuxCheckpoint, (ConvertTo-Json -InputObject @{
+  packageManifestSha256=$PackageManifestSha256; evidence=$evidence; facts=(ConvertTo-Json -InputObject $facts -Compress)
+} -Compress))
+$linux = Read-DebugLinuxCheckpoint
+Assert-Test ($linux.resumed -eq $true -and (Sha256File $linux.factsSource) -ceq $linux.factsSha256) 'LINUX_RESUME'
+$ResidentRoot = Join-Path $Work 'resident'
+foreach ($part in @('install','upgrade')) { [void][IO.Directory]::CreateDirectory((Join-Path $ResidentRoot $part)) }
+$installReceipt = Join-Path $ResidentRoot 'install\install-receipt.json'
+[IO.File]::WriteAllText($installReceipt, '{}')
+$current = Join-Path $ResidentRoot 'upgrade\current.json'
+[IO.File]::WriteAllText($current, (ConvertTo-Json -InputObject @{generation=1; installReceiptSha256=(Sha256File $installReceipt);
+  packageManifestSha256=$PackageManifestSha256; ciSourceManifestSha256=$CiSourceManifestSha256} -Compress))
+$windows = Read-DebugWindowsInstall
+Assert-Test ($windows.resumed -eq $true -and $windows.receiptSha256 -ceq (Sha256File $installReceipt)) 'WINDOWS_RESUME'
+[IO.File]::AppendAllText($installReceipt, 'changed')
+try {
+  $null = Read-DebugWindowsInstall
+  throw 'WINDOWS_TAMPER_ACCEPTED'
+} catch { Assert-Test ($_.Exception.Message -ceq 'FLEET_DEBUG_WINDOWS_RECEIPT_CHANGED') $_.Exception.Message }
+
+$FleetResources.ciRoot = Join-Path $Work 'partial-ci'
+$partialRoot = Join-Path $FleetResources.ciRoot 'resident'
+[void][IO.Directory]::CreateDirectory($partialRoot)
+[IO.File]::WriteAllText((Join-Path $partialRoot 'partial.txt'), 'fixture')
+$prepare = Join-Path $Work 'prepare'
+[void][IO.Directory]::CreateDirectory($prepare)
+$context.commit = $PackageHead
+$context.drainProgress.debugLaunchStarted = $true
+[IO.File]::WriteAllText((Join-Path $prepare 'install-plan.json'), (ConvertTo-Json -InputObject @{
+  archive_sha256=$context.archiveSha256; commit=$context.commit; packageManifestSha256=$PackageManifestSha256
+} -Compress))
+$script:windowsCleanupCalls = 0
+function Stop-FleetWindowsWriters { $script:windowsCleanupCalls++ }
+function Remove-FleetWindowsRegistrations {}
+function Remove-FleetResidentRootAce {}
+function Get-FleetServices {}
+function Get-FleetTasks {}
+function Get-FleetFirewallRules {}
+function Test-FleetResidentRootAce { $false }
+Repair-FleetDebugWindowsPartial $context $prepare
+Repair-FleetDebugWindowsPartial $context $prepare
+Assert-Test ($script:windowsCleanupCalls -eq 1 -and -not [IO.Directory]::Exists($partialRoot)) 'PARTIAL_WINDOWS_REPAIR'
+Assert-Test ([IO.File]::Exists($DebugLinuxCheckpoint) -and [IO.File]::Exists($carrier)) 'PARTIAL_WINDOWS_DELETED_OTHER_PHASE'
+'DEBUG_ROUNDS_VERIFIED'
