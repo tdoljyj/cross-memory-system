@@ -206,6 +206,41 @@ test('precheck: Linux facts that say the live tree is not the current generation
   assert.notEqual((await run()).code, 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION');
 });
 
+test('调试首装的归档交接完成后，伴随账户发布的 Linux 事实可直接通过正式包预检', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await tempDir(t, 'clued-handoff-');
+  const linux = { [TOOL]: await fs.readFile(path.join(RESIDENT, 'linux', 'bin', 'clued-ci-upgrade-linux')) };
+  const base = await pkgWithCopy(path.join(dir, 'n1'), 'n1', { linux });
+  const next = await pkgWithCopy(path.join(dir, 'n2'), 'n2', { linux });
+  const root = await node(t, base);
+  // 从真实注册程序生成的归档任务取出导入后的命令，只执行参数构造，不接触 WSL 或任务计划程序。
+  const ps = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference = 'Stop'
+    Add-Type -Path $env:REGISTRAR_SOURCE -ReferencedAssemblies System.dll,System.Core.dll,System.Web.Extensions.dll
+    $distro = 'CluedResident-Linux'
+    $program = [RegistrarCore]::ImportScript($distro, 'D:\\fixture\\ext4.vhdx', 0, ('a' * 64))
+    $ast = [Management.Automation.Language.Parser]::ParseInput($program, [ref]$null, [ref]$null)
+    $probe = @($ast.FindAll({param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Invoke-IW' -and $n.CommandElements[1].Value -ceq 'probe'}, $true))
+    if ($probe.Count -ne 1) { throw 'IMPORT_PROBE_NOT_ONE' }
+    function Invoke-IW($phase, $arguments, $ms) { ConvertTo-Json -Compress -InputObject $arguments }
+    & ([scriptblock]::Create($probe[0].Extent.Text))`], {
+    env: { ...process.env, REGISTRAR_SOURCE: path.join(RESIDENT, 'windows', 'CompanionTaskRegistrar.cs') }, encoding: 'utf8', windowsHide: true,
+  });
+  assert.equal(ps.status, 0, ps.stderr);
+  const fixture = fileURLToPath(new URL('./fixtures/archive-import.py', import.meta.url));
+  const result = spawnSync('python', ['-I', '-B', fixture, dir, base.dir, root, ps.stdout.trim()], { encoding: 'utf8', windowsHide: true });
+  assert.equal(result.status, 0, result.stderr);
+  const { before, after } = JSON.parse(result.stdout);
+  const check = async facts => {
+    await writeFacts(root, facts);
+    return precheck({ root, pkgDir: next.dir, pkgSha: next.sha, acceptance: DECISION, clock: () => T });
+  };
+  assert.equal((await check(before)).code, 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION');
+  const verdict = await check(after);
+  assert.equal(verdict.status, 'PRECHECK_PASS', JSON.stringify(verdict));
+  assert.deepEqual(after, { ...before, liveMatchesCurrent: true });
+  assert.deepEqual([verdict.plan.fromGeneration, verdict.plan.toGeneration], [1, 2]);
+});
+
 test('precheck: the frozen Linux upgrade tool, signer and tool manifest must be the installed package\'s and the node\'s', async t => {
   for (const changed of [TOOL, SIGNER, TOOL_MANIFEST]) {
     const { run } = await world(t, { linux: { [changed]: FROZEN_LINUX[changed] + '# changed\n' } });

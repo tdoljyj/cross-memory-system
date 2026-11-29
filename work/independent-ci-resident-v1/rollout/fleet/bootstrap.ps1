@@ -1704,7 +1704,18 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   }
   # A retry can supply a new switch helper, but it cannot qualify new runtime
   # code by launching the old generation. Use the normal reinstall gate then.
-  if ($archive -cne $context.archiveSha256 -and -not (Test-FleetDebugResidentCodeMatch $root $residentTree)) { return }
+  if ($archive -cne $context.archiveSha256) {
+    if (-not (Test-FleetDebugResidentCodeMatch $root $residentTree)) { return }
+    $priorTree = Join-Path $prepare ('tree-' + $head.Substring(0,8) + '\work\independent-ci-resident-v1')
+    foreach ($name in @('first-install.py','finish-archive-import.py')) {
+      $old = Join-Path $priorTree ('reinstall\linux\' + $name)
+      $new = Join-Path $residentTree ('reinstall\linux\' + $name)
+      Assert-FleetLocalPath $old
+      if (-not [IO.File]::Exists($old) -or (Sha256File $old) -cne (Sha256File $new)) { return }
+    }
+  }
+  if ($switchStatus -ceq 'COMPANION_HEADLESS_QUALIFIED' -and
+      -not (Test-FleetInstalledLinuxGeneration $root $current $head $planSourceSha256)) { return }
   @{ archiveSha256=$archive; acceptanceSha256=$acceptance; sourceSha256=$planSourceSha256; commit=$head
     terminal=$terminal; prepare=$prepare; root=$root; target=$target }
 }
@@ -1786,6 +1797,20 @@ function Test-FleetInstalledReceipt([string]$receiptSha, [switch]$ExplainDebugRe
   $true
 }
 
+function Test-FleetInstalledLinuxGeneration([string]$root, $current, [string]$commit, [string]$sourceSha) {
+  $facts = Read-FleetConnectionJson (Join-Path $root 'upgrade\mailbox\responses\version-facts.json')
+  $linux = Get-Key $current 'linux'
+  $manifest = Get-Key $linux 'manifestSha256'
+  $match = Get-Key $facts 'liveMatchesCurrent'
+  $pins = Get-Key $facts 'pinsOk'
+  return ((Get-Key $facts 'contract') -ceq 'clued.independent-ci.linux-version-facts/1' -and
+    (Get-Key $facts 'generation') -eq 1 -and (Get-Key $linux 'generation') -eq 1 -and
+    $match -is [bool] -and $match -and $pins -is [bool] -and $pins -and $facts.ContainsKey('staged') -and $null -eq $facts.staged -and
+    (Get-Key $facts 'sourceCommit') -ceq $commit -and (Get-Key $facts 'ciSourceManifestSha256') -ceq $sourceSha -and
+    (Get-Key $linux 'ciSourceManifestSha256') -ceq $sourceSha -and $manifest -cmatch '^[0-9a-f]{64}$' -and
+    (Get-Key $facts 'manifestSha256') -ceq $manifest)
+}
+
 function Get-FleetNewInstall($context, [string]$resultFile) {
   Assert-FleetLocalPath $resultFile
   $terminal = (Read-StageResult $resultFile).last
@@ -1796,16 +1821,15 @@ function Get-FleetNewInstall($context, [string]$resultFile) {
   $package = Get-Key $terminal 'installedPackage'
   if ($context['debugBaseSha256']) {
     if ((Get-Key $terminal 'sourceSha') -cne $context.commit -or (Get-Key $terminal 'packageHead') -cne $context.commit) { return }
-    # Debug launchers carry the source commit in the terminal. The current
-    # generation binds the source manifest digest to the same install receipt.
-    $current = Read-FleetConnectionJson (Join-Path $FleetResources.ciRoot 'resident\upgrade\current.json')
-    if ((Get-Key $current 'generation') -ne 1 -or
-        (Get-Key $current 'ciSourceManifestSha256') -cne $context.sourceSha256 -or
-        (Get-Key $current 'installReceiptSha256') -cne $receiptSha) { return }
   } elseif ((Get-Key $package 'archiveSha256') -cne $context.archiveSha256 -or
       (Get-Key $package 'ciSourceManifestSha256') -cne $context.sourceSha256 -or
       (Get-Key $package 'commit') -cne $context.commit -or (Get-Key $package 'version') -cne $context.version) { return }
-  if (-not (Test-FleetInstalledReceipt $receiptSha)) { return }
+  $root = Join-Path $FleetResources.ciRoot 'resident'
+  $current = Read-FleetConnectionJson (Join-Path $root 'upgrade\current.json')
+  if ((Get-Key $current 'generation') -ne 1 -or (Get-Key $current 'ciSourceManifestSha256') -cne $context.sourceSha256 -or
+      (Get-Key $current 'installReceiptSha256') -cne $receiptSha -or
+      -not (Test-FleetInstalledLinuxGeneration $root $current $context.commit $context.sourceSha256) -or
+      -not (Test-FleetInstalledReceipt $receiptSha)) { return }
   $proof = @{
     sourceSha256 = $context.sourceSha256; receiptSha256 = $receiptSha
     terminalAt = $terminalAt.ToUniversalTime().ToString('o'); localVerification = 'RESIDENT_VERIFIED_AND_COMPANION_QUALIFIED'
