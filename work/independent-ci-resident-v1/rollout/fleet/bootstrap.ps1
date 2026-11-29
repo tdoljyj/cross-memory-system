@@ -2432,6 +2432,105 @@ function Assert-FleetStaleReinstallUpgraderStopped {
   }
 }
 
+# The old resident's own view (state\status.json, written by its service account) names no batch. It is read for
+# that alone, not trusted as evidence, at the resident's own status size limit.
+function Assert-FleetStaleReinstallResidentIdle([string]$root) {
+  $file = Join-Path $root 'state\status.json'
+  Assert-FleetLocalPath $file
+  $item = Get-FleetPathItem $file
+  if ($null -eq $item -or $item.PSIsContainer -or $item.LinkType -or $item.Length -lt 1 -or $item.Length -gt 262144) {
+    throw 'FLEET_STALE_REINSTALL_RESIDENT_BUSY'
+  }
+  try {
+    $js = New-Object Web.Script.Serialization.JavaScriptSerializer -Property @{ MaxJsonLength = 262144 }
+    $status = $js.DeserializeObject([IO.File]::ReadAllText($item.FullName))
+  } catch { throw 'FLEET_STALE_REINSTALL_RESIDENT_BUSY' }
+  if ($status -isnot [Collections.IDictionary] -or -not $status.ContainsKey('current') -or $null -ne $status['current']) {
+    throw 'FLEET_STALE_REINSTALL_RESIDENT_BUSY'
+  }
+}
+
+# The SCM has the resident stopped and no executor (the resident tree's src\service-main.mjs) is left running.
+function Test-FleetStaleReinstallResidentStopped {
+  $resident = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIResident' })
+  if ($resident.Count -ne 1 -or $resident[0].State -cne 'Stopped' -or $resident[0].ProcessId -ne 0) { return $false }
+  $tree = Join-Path $FleetResources.ciRoot 'resident\resident\'
+  foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction Stop)) {
+    $line = [string]$process.CommandLine
+    if ($line.IndexOf($tree, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+        $line.IndexOf('\src\service-main.mjs', [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $false }
+  }
+  $true
+}
+
+function Assert-FleetStaleReinstallResidentStopped {
+  if (-not (Test-FleetStaleReinstallResidentStopped)) { throw 'FLEET_STALE_REINSTALL_RESIDENT_RESTARTED' }
+}
+
+# The stale reinstall host step's fence around the old resident and the upgrader, entered after the entry check.
+function Enter-FleetStaleReinstallFence([string]$residentRoot, $approval, $context, $recoveryFence) {
+  Assert-FleetStaleReinstallSource $residentRoot $approval
+  $target = Get-FleetStaleReinstallProbe $context.nodeConnection $approval $approval.previousOperationId
+  if (-not $target.has_other_healthy -and -not $approval.zeroNodeConsent) { throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' }
+  # The old resident is stopped through the SCM, never asked: an older generation's idle answer is not
+  # this package's to rely on. Its own status, read before and after, shows no batch.
+  Assert-FleetStaleReinstallResidentIdle $residentRoot
+  $resident = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIResident' })
+  if ($resident.Count -ne 1 -or $resident[0].State -cnotin @('Running','Stopped')) { throw 'FLEET_STALE_REINSTALL_RESIDENT_BUSY' }
+  Assert-FleetServiceOwnership $resident[0]
+  if ($resident[0].State -ceq 'Running') {
+    $recoveryFence.residentStoppedByUs = $true
+    Stop-Service -Name $resident[0].Name -ErrorAction Stop
+  }
+  # The SCM can report Stopped before the executor's node child has left; the executor's own leave bounds this.
+  while (-not (Test-FleetStaleReinstallResidentStopped)) { Start-Sleep -Seconds 1 }
+  Assert-FleetStaleReinstallResidentIdle $residentRoot
+  Assert-FleetStaleReinstallSource $residentRoot $approval
+  $upgrader = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIUpgrader' })
+  if ($upgrader.Count -ne 1 -or $upgrader[0].State -cnotin @('Running','Stopped')) { throw 'FLEET_STALE_REINSTALL_UPGRADER_BUSY' }
+  Assert-FleetServiceOwnership $upgrader[0]
+  # The installed upgrader has no lifecycle mutex. Stop its confirmed idle SCM
+  # writer gracefully now that the old resident is stopped.
+  if ($upgrader[0].State -ceq 'Running') {
+    $recoveryFence.stoppedByUs = $true
+    Stop-Service -Name $upgrader[0].Name -ErrorAction Stop
+  }
+  Assert-FleetStaleReinstallUpgraderStopped
+  Assert-FleetStaleReinstallSource $residentRoot $approval
+  $null = Get-FleetStaleReinstallProbe $context.nodeConnection $approval $approval.previousOperationId
+  $context.recoveryCarrierReceiptSha256 = $approval.replacementReceiptSha256
+  $context.verifyRemovalSubject = {
+    param($ctx)
+    Assert-FleetStaleReinstallResidentStopped
+    Assert-FleetStaleReinstallUpgraderStopped
+    Assert-FleetStaleReinstallSource $residentRoot $approval
+    $null = Get-FleetStaleReinstallProbe $context.nodeConnection $approval $approval.previousOperationId
+    if ($ctx.maintenance.operationId -cne $ctx.operationId -or $ctx.drainProgress.drainReceiptId -ceq $approval.previousDrainReceiptId) {
+      throw 'FLEET_STALE_REINSTALL_DRAIN_CHANGED'
+    }
+    $gate = Invoke-FleetMaintenance -Phase 'before-remove' -Context $ctx
+    Assert-FleetRemovalGate $gate $ctx
+  }
+  $context.afterStopWriters = { $recoveryFence.cleanupOwned = $true }
+}
+
+# What the fence stopped and cleanup did not take over is started again; a failed start is recorded in the verdict.
+function Exit-FleetStaleReinstallFence([string]$residentRoot, $approval, $recoveryFence, $verdict) {
+  $unconfirmed = [Collections.Generic.List[string]]::new()
+  if ($recoveryFence.residentStoppedByUs -and -not $recoveryFence.cleanupOwned) {
+    try { Start-Service -Name 'CluedCIResident' -ErrorAction Stop }
+    catch { $unconfirmed.Add('FLEET_STALE_REINSTALL_RESIDENT_RESTART_UNCONFIRMED') }
+  }
+  if ($recoveryFence.stoppedByUs -and -not $recoveryFence.cleanupOwned) {
+    try {
+      Assert-FleetStaleReinstallSource $residentRoot $approval
+      Assert-FleetStaleReinstallUpgraderStopped
+      Start-Service -Name 'CluedCIUpgrader' -ErrorAction Stop
+    } catch { $unconfirmed.Add('FLEET_STALE_REINSTALL_UPGRADER_RESTART_UNCONFIRMED') }
+  }
+  if ($verdict -and $unconfirmed.Count) { $verdict['recoveryFenceRelease'] = $unconfirmed -join ',' }
+}
+
 function Read-FleetStaleReinstallCompletion([string]$path, $context, $record) {
   $approval = $record.value
   $receipt = (Read-FleetRecoveryEvidence $path 16384).value
@@ -2790,7 +2889,7 @@ function Invoke-Stage {
   $lock = $null; $locked = $false; $clearCredentials = $false
   $delivery = $null; $resultDelivery = $null; $deliveryResult = $null; $completionDue = $false
   $recoveryRecord = $null
-  $recoveryFence = @{hold=$null; stoppedByUs=$false; cleanupOwned=$false}
+  $recoveryFence = @{stoppedByUs=$false; residentStoppedByUs=$false; cleanupOwned=$false}
   $out = if ($Result -and (Test-SafePath $Result)) { $Result } else { $null }   # every line below is appended to it when it is made
   try {
     if ($DebugBase) { Add-ResultLine $out (Out-Step 'host' 'started' $null $null) }
@@ -3065,39 +3164,7 @@ function Invoke-Stage {
             }
             . $entryScript
             Assert-FleetReinstallEntry $entryEvidence.operatorSid $entryEvidence.entrySha256
-            Assert-FleetStaleReinstallSource $residentRoot $approval
-            $target = Get-FleetStaleReinstallProbe $context.nodeConnection $approval $approval.previousOperationId
-            if (-not $target.has_other_healthy -and -not $approval.zeroNodeConsent) { throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' }
-            $recoveryFence.hold = Enter-FleetStaleReinstallIdle $residentRoot $approval
-            Assert-FleetStaleReinstallSource $residentRoot $approval
-            $upgrader = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIUpgrader' })
-            if ($upgrader.Count -ne 1 -or $upgrader[0].State -cnotin @('Running','Stopped')) { throw 'FLEET_STALE_REINSTALL_UPGRADER_BUSY' }
-            Assert-FleetServiceOwnership $upgrader[0]
-            # The installed upgrader has no lifecycle mutex. Stop its confirmed idle SCM
-            # writer gracefully while the resident's existing idle reservation is held.
-            if ($upgrader[0].State -ceq 'Running') {
-              $recoveryFence.stoppedByUs = $true
-              Stop-Service -Name $upgrader[0].Name -ErrorAction Stop
-            }
-            Assert-FleetStaleReinstallUpgraderStopped
-            Assert-FleetStaleReinstallSource $residentRoot $approval
-            $null = Get-FleetStaleReinstallProbe $context.nodeConnection $approval $approval.previousOperationId
-            $context.recoveryCarrierReceiptSha256 = $approval.replacementReceiptSha256
-            $context.verifyRemovalSubject = {
-              param($ctx)
-              Assert-FleetStaleReinstallUpgraderStopped
-              Assert-FleetStaleReinstallSource $residentRoot $approval
-              $null = Get-FleetStaleReinstallProbe $context.nodeConnection $approval $approval.previousOperationId
-              if ($ctx.maintenance.operationId -cne $ctx.operationId -or $ctx.drainProgress.drainReceiptId -ceq $approval.previousDrainReceiptId) {
-                throw 'FLEET_STALE_REINSTALL_DRAIN_CHANGED'
-              }
-              $gate = Invoke-FleetMaintenance -Phase 'before-remove' -Context $ctx
-              Assert-FleetRemovalGate $gate $ctx
-            }
-            $context.afterStopWriters = {
-              $recoveryFence.cleanupOwned = $true
-              if ($recoveryFence.hold) { $recoveryFence.hold.Dispose(); $recoveryFence.hold = $null }
-            }
+            Enter-FleetStaleReinstallFence $residentRoot $approval $context $recoveryFence
           } elseif ($progress.step -ceq 'intent') { throw 'FLEET_STALE_REINSTALL_SOURCE_CHANGED' }
           else { Assert-FleetStaleReinstallRetrySource $residentRoot $context }
           if ($isPrior) {
@@ -3397,16 +3464,7 @@ function Invoke-Stage {
     }
     try {
       try {
-        if ($recoveryFence.hold) { $recoveryFence.hold.Dispose() }
-        if ($recoveryFence.stoppedByUs -and -not $recoveryFence.cleanupOwned) {
-          try {
-            Assert-FleetStaleReinstallSource $residentRoot $approval
-            Assert-FleetStaleReinstallUpgraderStopped
-            Start-Service -Name 'CluedCIUpgrader' -ErrorAction Stop
-          } catch {
-            if ($verdict) { $verdict['recoveryFenceRelease'] = 'FLEET_STALE_REINSTALL_UPGRADER_RESTART_UNCONFIRMED' }
-          }
-        }
+        if ($recoveryFence.residentStoppedByUs -or $recoveryFence.stoppedByUs) { Exit-FleetStaleReinstallFence $residentRoot $approval $recoveryFence $verdict }
         if ($stageDir -and -not (Get-Key $verdict 'stagingDirectory')) {
           $cleanupAction = if ($DebugBase) { 'Stop' } else { 'SilentlyContinue' }
           Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction $cleanupAction

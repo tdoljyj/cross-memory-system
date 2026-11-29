@@ -715,8 +715,11 @@ if ($CompanionResume -or $StaleResume) {
         Save-FixtureProbe { param($p) $p.fleetTarget.version = 'g000035' }
         $refusal = (Get-FixtureRefusal $probeOf).code
         Assert-Test ($refusal -ceq 'FLEET_STALE_REINSTALL_TARGET_CHANGED:version') ('G9_TARGET_CODE_CHANGED ' + $refusal)
-        # The formal lane's three rechecks read the server through the stage's own connection, not a directory.
-        $stageCalls = @([regex]::Matches((Get-Command Invoke-Stage -CommandType Function).ScriptBlock.ToString(),
+        # The formal lane's three rechecks read the server through the stage's own connection, not a directory. They sit in
+        # the fence the stage enters with that connection.
+        $stageText = (Get-Command Invoke-Stage -CommandType Function).ScriptBlock.ToString()
+        Assert-Test ($stageText -cmatch 'Enter-FleetStaleReinstallFence \$residentRoot \$approval \$context \$recoveryFence') 'G9_STAGE_SKIPS_THE_FENCE'
+        $stageCalls = @([regex]::Matches($stageText + (Get-Command Enter-FleetStaleReinstallFence -CommandType Function).ScriptBlock.ToString(),
           'Get-FleetStaleReinstallProbe (\S+) ') | ForEach-Object { $_.Groups[1].Value })
         Assert-Test ($stageCalls.Count -eq 3 -and @($stageCalls | Where-Object { $_ -cne '$context.nodeConnection' }).Count -eq 0) (
           'G9_STAGE_PROBE_NOT_LIVE ' + ($stageCalls -join ','))
@@ -944,6 +947,143 @@ if ($CompanionResume -or $StaleResume) {
         Assert-Test ($refusal -ceq 'FLEET_STALE_REINSTALL_SOURCE_CHANGED') ('G6_CHANGED_CURRENT ' + $refusal)
         [IO.File]::WriteAllText($currentFile, $goodCurrent)
         Assert-FleetStaleReinstallSource $root $approval
+        # G10: the host step's fence stops the old resident through the SCM itself and asks nothing of it. A generation-33
+        # resident answers the idle handshake with idle:false (its queue is never empty); it is beside every case, unused.
+        & {
+          Save-FixtureProbe
+          $statusFile = Join-Path $root 'state\status.json'
+          $brokerResponses = Join-Path $root 'broker\responses'
+          $brokerRequests = Join-Path $root 'broker\requests'
+          foreach ($dir in @($brokerResponses, $brokerRequests)) { [void][IO.Directory]::CreateDirectory($dir) }
+          $notice = Join-Path $brokerResponses 'reinstall-idle.json'
+          $tree = Join-Path $root ('resident\' + ('4' * 40))
+          $executorLine = '"C:\Program Files\nodejs\node.exe" "' + (Join-Path $tree 'src\service-main.mjs') + '"'
+          $fenceContext = @{nodeConnection=$fixtureConnection}
+          $script:fence = $null
+          function Reset-FixtureFence([string]$resident = 'Running', [string]$current = 'null', [int]$lingers = 0, [string]$currentAfterStop = 'null') {
+            foreach ($dir in @($brokerResponses, $brokerRequests)) {
+              foreach ($file in @(Get-ChildItem -LiteralPath $dir -File -Force)) { [IO.File]::Delete($file.FullName) }
+            }
+            $script:fence = @{services=[ordered]@{CluedCIResident=$resident; CluedCISwapBroker='Running'; CluedCIUpgrader='Running'}
+              executor=($resident -ceq 'Running'); lingers=$lingers; lingered=0; currentAfterStop=$currentAfterStop; sleeps=0; writers=0
+              executorAtUpgraderStop=$null; stops=[Collections.Generic.List[string]]::new(); starts=[Collections.Generic.List[string]]::new()}
+            [IO.File]::WriteAllText($statusFile, '{"executor":{"state":"DEFERRED"},"current":' + $current + '}')
+            @{hold=$null; stoppedByUs=$false; residentStoppedByUs=$false; cleanupOwned=$false}
+          }
+          function Get-FleetServices {
+            foreach ($name in $script:fence.services.Keys) {
+              $state = $script:fence.services[$name]
+              @{Name=$name; State=$state; ProcessId=$(if ($state -ceq 'Stopped') { 0 } else { 42 })
+                PathName=('"' + (Join-Path $tree ('windows\' + $name + '.exe')) + '" --service')}
+            }
+          }
+          function Get-CimInstance {
+            if ($script:fence.executor -and $script:fence.services.CluedCIResident -ceq 'Stopped') {
+              # The SCM reports Stopped before the executor's node child has left.
+              if ($script:fence.lingers -gt 0) { $script:fence.lingers--; $script:fence.lingered++ } else { $script:fence.executor = $false }
+            }
+            @{ProcessId=7; ExecutablePath='C:\Windows\explorer.exe'; CommandLine='C:\Windows\explorer.exe'}
+            if ($script:fence.executor) { @{ProcessId=4242; ExecutablePath='C:\Program Files\nodejs\node.exe'; CommandLine=$executorLine} }
+          }
+          function Stop-Service([string]$Name, $ErrorAction) {
+            $script:fence.stops.Add($Name)
+            $script:fence.services[$Name] = 'Stopped'
+            if ($Name -ceq 'CluedCIResident') {
+              if ($script:fence.lingers -eq 0) { $script:fence.executor = $false }
+              [IO.File]::WriteAllText($statusFile, '{"executor":{"state":"STOPPED"},"current":' + $script:fence.currentAfterStop + '}')
+            } elseif ($Name -ceq 'CluedCIUpgrader') { $script:fence.executorAtUpgraderStop = $script:fence.executor }
+          }
+          function Start-Service([string]$Name, $ErrorAction) {
+            $script:fence.starts.Add($Name)
+            $script:fence.services[$Name] = 'Running'
+            if ($Name -ceq 'CluedCIResident') { $script:fence.executor = $true }
+          }
+          function Start-Sleep { $script:fence.sleeps++ }
+          # As the real reader: a carrier not there yet reads as nothing.
+          function Read-FleetConnectionJson([string]$file) {
+            if ([IO.File]::Exists($file)) { (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($file)) }
+          }
+          function Stop-FleetWindowsWriters { $script:fence.writers++ }
+          # Generation 33's confirmIdle (canStart={queueEmpty:false}): every challenge it sees is answered idle:false.
+          $generation33 = [PowerShell]::Create()
+          [void]$generation33.AddScript({
+            param([string]$responses, [string]$requests)
+            $js = New-Object Web.Script.Serialization.JavaScriptSerializer
+            $answered = @{}
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while ($clock.Elapsed.TotalMinutes -lt 10) {
+              try {
+                $notice = Join-Path $responses 'reinstall-idle.json'
+                if ([IO.File]::Exists($notice)) {
+                  $id = [string]$js.DeserializeObject([IO.File]::ReadAllText($notice))['requestId']
+                  $challenge = Join-Path $responses ($id + '.idle')
+                  if (-not $answered.ContainsKey($id) -and [IO.File]::Exists($challenge)) {
+                    $asked = $js.DeserializeObject([IO.File]::ReadAllText($challenge))
+                    $pending = Join-Path $requests ($id + '.pending')
+                    [IO.File]::WriteAllText($pending, $js.Serialize(@{requestId=$asked['requestId']; nonce=$asked['nonce']
+                      expiresAt=$asked['expiresAt']; idle=$false}))
+                    [IO.File]::Move($pending, (Join-Path $requests ($id + '.idle')))
+                    $answered[$id] = $true
+                  }
+                }
+              } catch { }
+              [Threading.Thread]::Sleep(20)
+            }
+          }).AddArgument($brokerResponses).AddArgument($brokerRequests)
+          $generation33Run = $generation33.BeginInvoke()
+          $failures = [Collections.Generic.List[string]]::new()
+          $check = { param($ok, [string]$code) if (-not $ok) { $failures.Add($code) } }
+          try {
+            # R1: a running resident with no batch: stopped before the upgrader, and the handshake is never written.
+            $recoveryFence = Reset-FixtureFence
+            $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
+            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'CluedCIResident,CluedCIUpgrader' -and
+              -not [IO.File]::Exists($notice) -and $recoveryFence.residentStoppedByUs -eq $true) ('R1_FENCE ' + $code + ' stops=' + ($script:fence.stops -join ','))
+            $verdict = @{}
+            Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
+            & $check (($script:fence.starts -join ',') -ceq 'CluedCIResident,CluedCIUpgrader' -and -not $verdict.ContainsKey('recoveryFenceRelease')) (
+              'R1_RESTORE starts=' + ($script:fence.starts -join ','))
+            # R2: a batch before the stop: refused, nothing stopped.
+            $recoveryFence = Reset-FixtureFence -current '{"pr":1419}'
+            $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
+            & $check ($code -ceq 'FLEET_STALE_REINSTALL_RESIDENT_BUSY' -and $script:fence.stops.Count -eq 0) ('R2_BUSY_BEFORE_STOP ' + $code + ' stops=' + ($script:fence.stops -join ','))
+            # R3: the frozen status after the stop still names a batch: refused, and the release starts the resident again.
+            $recoveryFence = Reset-FixtureFence -currentAfterStop '{"pr":1419}'
+            $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
+            $verdict = @{}
+            Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
+            & $check ($code -ceq 'FLEET_STALE_REINSTALL_RESIDENT_BUSY' -and ($script:fence.stops -join ',') -ceq 'CluedCIResident' -and
+              ($script:fence.starts -join ',') -ceq 'CluedCIResident' -and -not $verdict.ContainsKey('recoveryFenceRelease')) (
+              'R3_BUSY_AFTER_STOP ' + $code + ' stops=' + ($script:fence.stops -join ',') + ' starts=' + ($script:fence.starts -join ','))
+            # R4: the SCM says Stopped while the executor's process stays for three reads: the fence waits it out first.
+            $recoveryFence = Reset-FixtureFence -lingers 3
+            $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
+            & $check ($code -ceq 'ACCEPTED' -and $script:fence.lingered -eq 3 -and $script:fence.sleeps -ge 1 -and
+              $script:fence.executorAtUpgraderStop -eq $false) ('R4_LINGERING_EXECUTOR ' + $code + ' lingered=' + $script:fence.lingered +
+              ' atUpgraderStop=' + $script:fence.executorAtUpgraderStop)
+            # R5: the resident is started again before removal: cleanup refuses before it stops the writers.
+            $recoveryFence = Reset-FixtureFence
+            $residentRoot = $root
+            $code = (Get-FixtureRefusal {
+              Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence
+              $script:fence.services.CluedCIResident = 'Running'; $script:fence.executor = $true
+              Invoke-FleetCleanup $fenceContext }).code
+            & $check ($code -ceq 'FLEET_STALE_REINSTALL_RESIDENT_RESTARTED' -and $script:fence.writers -eq 0) ('R5_RESTARTED_RESIDENT ' + $code + ' writers=' + $script:fence.writers)
+            # R6: a resident already stopped with no batch passes; it is neither stopped nor started by the fence.
+            $recoveryFence = Reset-FixtureFence -resident 'Stopped'
+            $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
+            $verdict = @{}
+            Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
+            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'CluedCIUpgrader' -and
+              ($script:fence.starts -join ',') -ceq 'CluedCIUpgrader' -and -not $recoveryFence.residentStoppedByUs) (
+              'R6_ALREADY_STOPPED ' + $code + ' stops=' + ($script:fence.stops -join ',') + ' starts=' + ($script:fence.starts -join ','))
+          } finally {
+            $generation33.Stop()
+            $generation33.Dispose()
+            [IO.File]::Delete($statusFile)
+          }
+          Assert-Test ($failures.Count -eq 0) ('G10 ' + ($failures -join ' | '))
+        }
         # G7 (second half): the journal is gone after completion: the one directory with this acceptance and a receipt is replayed.
         [IO.File]::WriteAllText((Join-Path $targetDir 'lifecycle-receipt.json'), '{}')
         $decoy = Join-Path $recoveryRoot $newDrain
