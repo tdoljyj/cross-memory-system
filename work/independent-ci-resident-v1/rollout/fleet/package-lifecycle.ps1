@@ -314,6 +314,24 @@ function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [s
   $connection
 }
 
+# The node and its fleet target as the server holds them at this moment: the connection's own self read, then the
+# maintenance status for the binding it names. Nothing is taken from the Broker's cached projection; a status without
+# the target or the duty is refused, not filled in.
+function Read-FleetLiveProbe($connection) {
+  $self = Invoke-FleetNodeRpc $connection 'clued_ci_connection_self_v1' @{scope=$connection.scope}
+  $registered = Get-Key $self 'node'
+  if ((Get-Key $self 'status') -cne 'ok' -or (Get-Key $self 'contract') -cne 'clued.ci.connection-self/1' -or
+      $null -eq $registered) { throw 'FLEET_MAINTENANCE_CONNECTION_REFUSED' }
+  $read = @{ action='fleet_maintenance'; command='status'; scope=$connection.scope
+    node_id=(Get-Key $registered 'node_id'); binding_generation=(Get-Key $registered 'binding_generation') }
+  $reply = Invoke-FleetNodeRpc $connection 'clued_work_verify_v1' $read
+  if ($reply -isnot [Collections.IDictionary] -or $reply['status'] -cne 'ok' -or $reply['node_id'] -cne $read.node_id -or
+      $reply['binding_generation'] -ne $read.binding_generation) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
+  if (-not $reply.Contains('fleet_target') -or $reply['on_duty'] -isnot [bool]) { throw 'FLEET_MAINTENANCE_STATUS_INCOMPLETE' }
+  @{ nodeId = $read.node_id; bindingId = (Get-Key $self 'binding_id'); bindingGeneration = $read.binding_generation
+    onDuty = $reply['on_duty']; expiresAt = (Get-Key $self 'connection_expires_at'); fleetTarget = $reply['fleet_target'] }
+}
+
 function Get-FleetPreservedConnection($Context, [string]$carry, [string]$nodeExe, [string]$tool) {
   $root = $FleetResources.ciRoot
   $saved = Read-FleetConnectionJson (Join-Path $carry 'metadata.json')

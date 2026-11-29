@@ -172,28 +172,18 @@ public static class CluedFleetInteractiveDesktop {
 }
 
 function Get-FleetReinstallDelivery([string]$operatorSid, [string]$operationId) {
+  # The node and its fleet target are checked against the server by the elevated bootstrap itself, not here against the
+  # Broker's cached projection.
   $pending = Read-FleetDeliveryJson (Join-Path $FleetDeliveryRoot 'pending.json') 16384
-  $probe = Read-FleetDeliveryJson (Join-Path $FleetDeliveryRoot 'probe.json')
   $current = Read-FleetDeliveryJson (Join-Path $FleetResidentRoot 'upgrade\current.json')
   $now = [DateTimeOffset]::UtcNow
   if ($pending.contract -cne 'clued.independent-ci.fleet-reinstall/1' -or $pending.operatorSid -cne $operatorSid -or
       $pending.operationId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
       ($operationId -and $pending.operationId -cne $operationId) -or $pending.requestSha256 -cnotmatch '^[0-9a-f]{64}$' -or
       $pending.targetFingerprint.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._+-]{0,88}$' -or
-      ([DateTimeOffset]$pending.expiresAt) -le $now -or $probe.code -or ([DateTimeOffset]$probe.at) -gt $now -or
-      ([DateTimeOffset]$probe.at).AddMinutes(10) -le $now -or
-      $probe.nodeId -cne $pending.nodeId -or $probe.bindingId -cne $pending.bindingId -or $probe.bindingGeneration -ne $pending.bindingGeneration -or
+      ([DateTimeOffset]$pending.expiresAt) -le $now -or
       $current.generation -ne $pending.installGeneration -or $current.installReceiptSha256 -cne $pending.installReceiptSha256) {
     throw 'FLEET_REINSTALL_SUBJECT_CHANGED'
-  }
-  foreach ($key in @('repository','version','grant_id','receipt_id','accepted_at','request_sha256','archive_sha256','acceptance_sha256')) {
-    if ($probe.fleetTarget.$key -cne $pending.targetFingerprint.$key) { throw 'FLEET_TARGET_CHANGED' }
-  }
-  $target = $probe.fleetTarget
-  if (-not $target.PSObject.Properties['reinstall_eligible'] -or $target.reinstall_eligible -isnot [bool] -or -not $target.reinstall_eligible -or
-      $probe.onDuty -ne $pending.onDuty -or
-      $target.has_other_healthy -ne $pending.hasPeer -or ($probe.onDuty -and $target.has_other_healthy)) {
-    throw 'FLEET_WAITING_FOR_HANDOVER'
   }
   if ([IO.File]::Exists((Join-Path $FleetResidentRoot 'state\PAUSED.json'))) { throw 'FLEET_REINSTALL_PAUSED' }
   $upgrade = Read-FleetDeliveryJson (Join-Path $FleetResidentRoot 'upgrade\status.json')

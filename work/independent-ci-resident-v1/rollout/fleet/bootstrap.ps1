@@ -1263,8 +1263,9 @@ function Read-StageResult([string]$path) {
   $last = Get-LastJsonLine $text
   [ordered]@{ lines = @(([string]$text) -split "`r?`n" | Where-Object { $_ -ne '' }); last = $(if ($last -is [Collections.IDictionary] -and [string](Get-Key $last 'status')) { $last } else { $null }) }
 }
-# One HTTP attempt. The response headers and each pending read share the download's deadline and have a 30 s timeout.
-function Receive-Prereq($item, [string]$partial, [long]$offset, [Diagnostics.Stopwatch]$clock, [int]$limitMs) {
+# One HTTP attempt. The response headers and each pending read have a 30 s timeout; a download that keeps arriving has no
+# total deadline (its bytes are held to the pin at the end).
+function Receive-Prereq($item, [string]$partial, [long]$offset) {
   $expected = [long]$item['bytes']
   $request = [Net.WebRequest]::Create([string]$item['url'])
   $request.UserAgent = 'fleet-node-bootstrap'
@@ -1273,10 +1274,8 @@ function Receive-Prereq($item, [string]$partial, [long]$offset, [Diagnostics.Sto
   $response = $null
   try {
     try {
-      $wait = [int][Math]::Min(30000, $limitMs - $clock.ElapsedMilliseconds)
-      if ($wait -le 0) { return @{ state = 'retry'; reason = 'deadline' } }
       $pending = $request.GetResponseAsync()
-      if (-not $pending.Wait($wait)) { return @{ state = 'retry'; reason = 'timeout' } }
+      if (-not $pending.Wait(30000)) { return @{ state = 'retry'; reason = 'timeout' } }
       $response = $pending.Result
     }
     catch {
@@ -1321,11 +1320,9 @@ function Receive-Prereq($item, [string]$partial, [long]$offset, [Diagnostics.Sto
       $buffer = New-Object byte[] 65536
       $received = $offset
       while ($true) {
-        $wait = [int][Math]::Min(30000, $limitMs - $clock.ElapsedMilliseconds)
-        if ($wait -le 0) { return @{ state = 'retry'; reason = 'deadline' } }
         try {
           $read = $stream.ReadAsync($buffer, 0, $buffer.Length)
-          if (-not $read.Wait($wait)) { return @{ state = 'retry'; reason = 'timeout' } }
+          if (-not $read.Wait(30000)) { return @{ state = 'retry'; reason = 'timeout' } }
           $count = $read.Result
         } catch { return @{ state = 'retry'; reason = 'interrupted_body' } }
         if ($count -eq 0) { break }
@@ -1342,12 +1339,13 @@ function Receive-Prereq($item, [string]$partial, [long]$offset, [Diagnostics.Sto
   }
 }
 
-# Local and downloaded bytes both have to match the pin before this file can be used.
+# Local and downloaded bytes both have to match the pin before this file can be used; so does a file already at the target,
+# which is otherwise removed and fetched again.
 function Get-Prereq($item, [string]$dest, [scriptblock]$waitBeforeRetry = { param($milliseconds) Start-Sleep -Milliseconds $milliseconds }) {
   $target = Join-Path $dest $item['fileName']
   $local = Join-Path $script:From $item['fileName']
   $partial = $target + '.part'
-  if (($script:ReinstallPreflight -or $Stage -ceq 'debug-round') -and [IO.File]::Exists($target)) {
+  if ([IO.File]::Exists($target)) {
     if ((Get-Item -LiteralPath $target).Length -eq [long]$item['bytes'] -and (Sha256File $target) -ceq $item['sha256']) { return $target }
     [IO.File]::Delete($target)
   }
@@ -1358,21 +1356,18 @@ function Get-Prereq($item, [string]$dest, [scriptblock]$waitBeforeRetry = { para
       $len = (Get-Item -LiteralPath $partial).Length
     } else {
       [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-      $clock = [Diagnostics.Stopwatch]::StartNew()
-      $limitMs = 30 * 60 * 1000
       $maxAttempts = 5
       $attempts = 0
-      $download = @{ state = 'retry'; reason = 'deadline' }
-      while ($attempts -lt $maxAttempts -and $clock.ElapsedMilliseconds -lt $limitMs) {
+      $download = @{ state = 'retry'; reason = 'none' }
+      while ($attempts -lt $maxAttempts) {
         $offset = if ([IO.File]::Exists($partial)) { (Get-Item -LiteralPath $partial).Length } else { 0 }
         if ($offset -ge [long]$item['bytes']) { [IO.File]::Delete($partial); $offset = 0 }
         $attempts++
-        $download = Receive-Prereq $item $partial $offset $clock $limitMs
+        $download = Receive-Prereq $item $partial $offset
         if ($download.state -notin @('retry', 'restart')) { break }
         if ($download.state -eq 'restart') { [IO.File]::Delete($partial) }
         if ($attempts -ge $maxAttempts) { break }
         $delay = [int](1000 * [Math]::Pow(2, $attempts - 1))
-        if ($clock.ElapsedMilliseconds + $delay -ge $limitMs) { $download.reason = 'deadline'; break }
         & $waitBeforeRetry $delay
       }
       if ($download.state -ne 'complete' -and $download.state -ne 'length') {
@@ -1391,18 +1386,43 @@ function Get-Prereq($item, [string]$dest, [scriptblock]$waitBeforeRetry = { para
   $target
 }
 
+# The elevated lanes (a debug round, a formal reinstall's approval, the stale reinstall entry) against the window's own.
+function Test-BootstrapElevatedLane { [bool]($DebugRound -or $approval -or $StaleReinstall) }
+
+# The lane's prerequisite cache, kept across runs: admin-only for the elevated lanes, beside the work directories otherwise.
+function Get-PrereqCacheRoot {
+  if (Test-BootstrapElevatedLane) {
+    $root = Join-Path $FleetDebugRoot 'work\prereq'
+    New-FleetDebugDirectory $root
+  } else {
+    $root = Join-Path $WorkParent 'prereq'
+    [void][IO.Directory]::CreateDirectory($root)
+  }
+  $root
+}
+
+# A pinned prerequisite is fetched once into <cache>\<sha256> and taken from there in every later run of the lane; the run's
+# own directory gets a hard link to it (elevated lanes) or a copy held to the pin (the window).
 function Get-InstallPrereq($item, [string]$dest) {
-  if ($Stage -cne 'debug-round') { return Get-Prereq $item $dest }
   $digest = [string]$item['sha256']
   if ($digest -cnotmatch '^[0-9a-f]{64}$') { throw 'PREREQ_NOT_PINNED' }
-  $root = Join-Path $FleetDebugRoot 'work\prereq'
-  New-FleetDebugDirectory $root
-  $cache = Join-Path $root $digest
-  New-FleetDebugDirectory $cache
+  $cache = Join-Path (Get-PrereqCacheRoot) $digest
+  if (Test-BootstrapElevatedLane) { New-FleetDebugDirectory $cache } else { [void][IO.Directory]::CreateDirectory($cache) }
   $cached = Get-Prereq $item $cache
   $file = Join-Path $dest $item['fileName']
-  $null = New-Item -ItemType HardLink -Path $file -Target $cached
+  if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) }
+  if (Test-BootstrapElevatedLane) { $null = New-Item -ItemType HardLink -Path $file -Target $cached }
+  else { $file = Copy-ToWork $cached $dest $digest }
   $file
+}
+
+# After the prerequisite step: only the digests the current manifest names stay in the lane's cache.
+function Remove-UnlistedPrereqCache($m) {
+  $root = Get-PrereqCacheRoot
+  $listed = @(@($m['items']) + @($m['debs']) | Where-Object { $_ } | ForEach-Object { [string]$_['sha256'] })
+  foreach ($dir in @(Get-ChildItem -LiteralPath $root -Directory -Force -ErrorAction Stop)) {
+    if ($dir.Name -cmatch '^[0-9a-f]{64}$' -and $dir.Name -cnotin $listed) { [IO.Directory]::Delete($dir.FullName, $true) }
+  }
 }
 # L1: a zip expanded once per sha256 into the tools cache: into a new directory, marked complete, then renamed into place; a directory
 # found incomplete (a cut-off run) is renamed aside, kept, and the expansion done again.
@@ -2102,7 +2122,8 @@ function Get-FleetStaleReinstallOperationId([string]$journalId, [string]$previou
 #   a debug journal that names none: every field and the two live checks first, all that differs in one refusal
 #   (Data['FleetStaleReinstallPreflight']) before anything is written; then the directory, the assets, the approval;
 #   no journal: the one completed directory for this acceptance, for the formal lane to replay.
-function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [string]$operator, [bool]$zeroNodeConsent, $listed) {
+function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [string]$operator, [bool]$zeroNodeConsent, $listed,
+    [string]$nodeExe, [string]$tool) {
   $uuid = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
   $tag = 'fleet-node-' + (Get-ReleaseVersion @($listed.Keys))
   $acceptFile = Join-Path $from "$tag.acceptance.json"
@@ -2138,7 +2159,7 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
   $problems = [Collections.Generic.List[string]]::new()
   $root = Join-Path $FleetResources.ciRoot 'resident'
   $evidence = @{}
-  foreach ($source in @(@{name='probe'; file='broker\renew-ci.json'; limit=262144}, @{name='current'; file='upgrade\current.json'; limit=262144},
+  foreach ($source in @(@{name='current'; file='upgrade\current.json'; limit=262144},
       @{name='receipt'; file='install\install-receipt.json'; limit=1MB})) {
     $evidence[$source.name] = try { Read-FleetRecoveryEvidence (Join-Path $root $source.file) $source.limit } catch { $problems.Add($source.name + ':unreadable'); $null }
   }
@@ -2148,7 +2169,15 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
   foreach ($name in @($acceptFile, (Join-Path $from 'SHA256SUMS'), (Join-Path $from "$tag.first-install.SHA256SUMS"), $bootstrap)) {
     $hashes[$name] = try { Sha256File $name } catch { $null }
   }
-  $probe = Get-Key $evidence.probe 'value'
+  # The node and its target are read from the server once, through the node's own connection, and judged as read.
+  $probe = try {
+    $kitJson = New-Object Web.Script.Serialization.JavaScriptSerializer -Property @{ MaxJsonLength = [int]::MaxValue }
+    $kitRecord = Get-Key ($kitJson.DeserializeObject([IO.File]::ReadAllText((Join-Path $from "$tag.first-install-kit.json")))) 'record'
+    Read-FleetLiveProbe (Connect-FleetMaintenance $kitRecord $null $nodeExe $tool)
+  } catch {
+    $code = [string]$_.Exception.Message
+    $problems.Add('live:' + $(if ($code -cmatch '^[A-Z][A-Z0-9_]+$') { $code } else { 'unreadable' })); $null
+  }
   $current = Get-Key $evidence.current 'value'
   $live = Get-Key $probe 'fleetTarget'
   $target = [ordered]@{}
@@ -2175,7 +2204,7 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
       'sourceSha256','bootstrapSha256','sumsSha256','firstInstallSumsSha256')) {
     if ($approval[$field] -cnotmatch '^[a-f0-9]{64}$') { $problems.Add($field) }
   }
-  # The journal's binding is the one the Broker reports, and the target the Broker reports is the package in -From.
+  # The journal's binding is the one the server reports, and the target the server reports is the package in -From.
   $same = [ordered]@{
     'journal.bindingId' = @((Get-Key $journal 'bindingId'), $approval.bindingId)
     'journal.bindingGeneration' = @((Get-Key $journal 'bindingGeneration'), $approval.bindingGeneration)
@@ -2200,8 +2229,8 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
       else { $problems.Add('source:unreadable') }
     }
   }
-  if ($evidence.probe) {
-    try { $null = Get-FleetStaleReinstallProbe $root $approval $approval.previousOperationId } catch {
+  if ($probe) {
+    try { $null = Assert-FleetStaleReinstallProbe $probe $approval $approval.previousOperationId } catch {
       $code = [string]$_.Exception.Message
       $problems.Add($(if ($code -cmatch '^[A-Z][A-Z0-9_]+(?::[A-Za-z0-9_.,:-]*)?$') { $code } else { 'probe:unreadable' }))
     }
@@ -2289,21 +2318,22 @@ function New-FleetStaleReinstallProgress($context, $previous, $record, $replacem
 # The live probe's clock, its one reading (a test gives its fixture time here instead of the machine's).
 function Get-FleetStaleReinstallNow { [DateTimeOffset]::UtcNow }
 
-function Get-FleetStaleReinstallProbe([string]$root, $approval, [string]$expectedOperation) {
-  $probe = (Read-FleetRecoveryEvidence (Join-Path $root 'broker\renew-ci.json')).value
+# The server as it is now (Read-FleetLiveProbe through the node's own connection), judged against the approval.
+function Get-FleetStaleReinstallProbe($connection, $approval, [string]$expectedOperation) {
+  Assert-FleetStaleReinstallProbe (Read-FleetLiveProbe $connection) $approval $expectedOperation
+}
+
+function Assert-FleetStaleReinstallProbe($probe, $approval, [string]$expectedOperation) {
   $target = Get-Key $probe 'fleetTarget'
   $holder = Get-Key $target 'holder_package'
   $now = Get-FleetStaleReinstallNow
-  $at = [DateTimeOffset]::MinValue
   $expires = [DateTimeOffset]::MinValue
-  # What refuses is what refused before; every item that does is named, not only the first.
+  # Every item that refuses is named, not only the first.
   $items = [ordered]@{
-    'code' = (Get-Key $probe 'code')
     'nodeId' = (Get-Key $probe 'nodeId') -cne $approval.nodeId
     'bindingId' = (Get-Key $probe 'bindingId') -cne $approval.bindingId
     'bindingGeneration' = (Get-Key $probe 'bindingGeneration') -ne $approval.bindingGeneration
     'onDuty' = (Get-Key $probe 'onDuty') -cne $false
-    'at' = -not [DateTimeOffset]::TryParse((Get-Key $probe 'at'), [ref]$at) -or $at -lt $now.AddMinutes(-5) -or $at -gt $now
     'expiresAt' = -not [DateTimeOffset]::TryParse((Get-Key $probe 'expiresAt'), [ref]$expires) -or $expires -le $now
     'reinstall_eligible' = (Get-Key $target 'reinstall_eligible') -cne $true
     'reinstall_busy' = (Get-Key $target 'reinstall_busy') -cne $false
@@ -3033,7 +3063,7 @@ function Invoke-Stage {
             . $entryScript
             Assert-FleetReinstallEntry $entryEvidence.operatorSid $entryEvidence.entrySha256
             Assert-FleetStaleReinstallSource $residentRoot $approval
-            $target = Get-FleetStaleReinstallProbe $residentRoot $approval $approval.previousOperationId
+            $target = Get-FleetStaleReinstallProbe $context.nodeConnection $approval $approval.previousOperationId
             if (-not $target.has_other_healthy -and -not $approval.zeroNodeConsent) { throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' }
             $recoveryFence.hold = Enter-FleetStaleReinstallIdle $residentRoot $approval
             Assert-FleetStaleReinstallSource $residentRoot $approval
@@ -3048,13 +3078,13 @@ function Invoke-Stage {
             }
             Assert-FleetStaleReinstallUpgraderStopped
             Assert-FleetStaleReinstallSource $residentRoot $approval
-            $null = Get-FleetStaleReinstallProbe $residentRoot $approval $approval.previousOperationId
+            $null = Get-FleetStaleReinstallProbe $context.nodeConnection $approval $approval.previousOperationId
             $context.recoveryCarrierReceiptSha256 = $approval.replacementReceiptSha256
             $context.verifyRemovalSubject = {
               param($ctx)
               Assert-FleetStaleReinstallUpgraderStopped
               Assert-FleetStaleReinstallSource $residentRoot $approval
-              $null = Get-FleetStaleReinstallProbe $residentRoot $approval $approval.previousOperationId
+              $null = Get-FleetStaleReinstallProbe $context.nodeConnection $approval $approval.previousOperationId
               if ($ctx.maintenance.operationId -cne $ctx.operationId -or $ctx.drainProgress.drainReceiptId -ceq $approval.previousDrainReceiptId) {
                 throw 'FLEET_STALE_REINSTALL_DRAIN_CHANGED'
               }
@@ -3475,7 +3505,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   $needed = Get-NeededPrereqs $false
   $pc = Test-PrereqManifest $m $needed $false
   if ($pc.Count) { Stop-Bootstrap 'prereq' $(if (@($pc | Where-Object { $_ -like 'PREREQ_NOT_PINNED:*' }).Count) { 'PREREQ_NOT_PINNED' } else { 'PREREQ_MANIFEST_REFUSED' }) $pc }
-  if ($DebugRound -or $approval -or $StaleReinstall) {
+  if (Test-BootstrapElevatedLane) {
     $script:Work = Join-Path 'C:\Windows\Temp' ('cd-' + [Guid]::NewGuid().ToString('N').Substring(0,8))
     New-FleetDebugDirectory $script:Work
     Assert-FleetDeliveryTrust $script:Work
@@ -3488,7 +3518,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   [void][IO.Directory]::CreateDirectory($pre)
   $nodeItem = @($m['items'] | Where-Object { $_['name'] -ceq 'node' })[0]
   $file = Get-InstallPrereq $nodeItem $pre
-  $nodeDir = if ($DebugRound -or $approval -or $StaleReinstall) {
+  $nodeDir = if (Test-BootstrapElevatedLane) {
     New-FleetDebugDirectory $ProtectedToolCache
     Expand-Cached $file 'node' $nodeItem['sha256'] (Get-Key $nodeItem 'maxEntryPathLength') $ProtectedToolCache $script:Work
   } else { Expand-Cached $file 'node' $nodeItem['sha256'] (Get-Key $nodeItem 'maxEntryPathLength') }
@@ -3496,7 +3526,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   if ($nodeExe.Count -ne 1) { Stop-Bootstrap 'prereq' 'PREREQ_TOOL_NOT_ONE' ([ordered]@{ node = $nodeExe.Count }) }
   Out-Step 'prereq' 'ok' $null @('node')
   $childEnv = @{ PATH = ((Split-Path -Parent $nodeExe[0]) + ';C:\Windows\System32;C:\Windows'); PSModulePath = $env:PSModulePath }
-  if ($DebugRound -or $approval -or $StaleReinstall) { $childEnv.NODE_OPTIONS = ''; $childEnv.NODE_PATH = '' }
+  if (Test-BootstrapElevatedLane) { $childEnv.NODE_OPTIONS = ''; $childEnv.NODE_PATH = '' }
   # 3. the archive's tree (a new work directory every run: never a half one)
   if ($DebugRound) { $script:FleetDebugStep = 'unpack' }
   $tar = Join-Path $script:From "$t.tar"
@@ -3514,7 +3544,10 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     # The assets are checked and the package's lifecycle code is loaded: write the approval, then hand over to the formal
     # lane as the copy of this file beside the copied assets. Its output and exit code are this run's.
     $made = $null; $failure = $null
-    try { $made = New-FleetStaleReinstallApproval $script:From $script:Self $operator $ZeroNodeConsent.IsPresent $all } catch { $failure = $_ }
+    try {
+      $made = New-FleetStaleReinstallApproval $script:From $script:Self $operator $ZeroNodeConsent.IsPresent $all $nodeExe[0] (
+        Join-Path $x ($Resident.Replace('/', '\') + '\tools\secret-fingerprint.mjs'))
+    } catch { $failure = $_ }
     [IO.Directory]::Delete($script:Work, $true)
     if ($failure) {
       $refused = @($failure.Exception.Data['FleetStaleReinstallPreflight'] | Where-Object { $_ })
@@ -3564,6 +3597,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   foreach ($i in @($m['items'] | Where-Object { $_['name'] -cne 'node' })) { $null = Get-InstallPrereq $i $pre }
   $debDir = Join-Path $pre 'debs'; [void][IO.Directory]::CreateDirectory($debDir)
   foreach ($d in @($m['debs'])) { $null = Get-InstallPrereq $d $debDir }
+  Remove-UnlistedPrereqCache $m
   $checkArgs = @($install, 'first-install-check', '--artifact', $tar, '--artifact-sha', $archiveSha, '--acceptance', $acceptance, '--from', $script:From)
   if ($DebugRound) { $script:FleetDebugStep = 'first-install-check' }
   if ($DebugRound) { $checkArgs += '--debug' }
