@@ -336,11 +336,19 @@ function Get-FleetPreservedConnection($Context, [string]$carry, [string]$nodeExe
   }
   $next.ciPrincipalBindingId = $Context.bindingId
   $next.ciTokenPinSha256 = $ciPin
+  $receiptFile = Join-Path $root 'resident\install\install-receipt.json'
+  $receipt = Read-FleetInstallReceipt $receiptFile
   $upgrade = Get-FleetCarrierFingerprint $nodeExe $tool 'ci-token' (Join-Path $carry 'resident-upgrade.token')
   $previousUpgrade = Get-Key (Get-Key $saved 'upgradeToken') 'fingerprint'
-  if ($previousUpgrade -and $upgrade -cne $previousUpgrade) { throw 'FLEET_PRESERVED_CARRIER_REFUSED:upgradeToken' }
+  if ($previousUpgrade -and $upgrade -cne $previousUpgrade) {
+    if (-not $Context['recoveryCarrierReceiptSha256'] -or -not $receipt -or
+        (Sha256File $receiptFile) -cne $Context.recoveryCarrierReceiptSha256 -or
+        (Get-Key (Get-Key $receipt 'upgradeToken') 'fingerprint') -cne $upgrade -or
+        (Get-Key (Get-Key $receipt 'upgrader') 'tokenFingerprint') -cne $upgrade) {
+      throw 'FLEET_PRESERVED_CARRIER_REFUSED:upgradeToken'
+    }
+  }
   $hbFile = Join-Path $carry 'ci-node-heartbeat.token'
-  $receipt = Read-FleetInstallReceipt (Join-Path $root 'resident\install\install-receipt.json')
   $heartbeat = Get-Key $receipt 'heartbeatToken'
   if (-not $heartbeat) { $heartbeat = Get-Key (Get-Key $facts 'credentials') 'heartbeatToken' }
   if (-not $heartbeat) { $heartbeat = Get-Key $saved 'heartbeatToken' }
@@ -493,6 +501,11 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
       $freshIntent = Get-Key $progress 'freshDrainIntent'
       $lastDrain = Get-Key $progress 'drainReceiptId'
       $same = $status['operation_id'] -ceq $operation
+      $previousOperation = Get-Key $progress 'previousOperationId'
+      $previousReceipt = Get-Key $progress 'previousDrainReceiptId'
+      if ($previousOperation -and ((-not $same -and ($status['operation_id'] -cne $previousOperation -or
+            $status['receipt_id'] -cne $previousReceipt -or $status['state'] -cne 'delisted')) -or
+          ($same -and $status['receipt_id'] -ceq $previousReceipt))) { throw 'FLEET_STALE_REINSTALL_DRAIN_CHANGED' }
       $needsConsent = -not $hasPeer -and -not $consent
       if ($needsConsent -and -not ($debug -and $same -and $status['state'] -cin @('delisted','draining'))) {
         throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT'
@@ -556,6 +569,7 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
       if ($status['operation_id'] -cne $operation -or $status['receipt_id'] -cnotmatch $uuid) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
       if ($Phase -ceq 'before-remove') {
         if ($status['state'] -cnotin @('delisted','draining')) { throw 'FLEET_MAINTENANCE_NOT_SAFE_TO_REMOVE' }
+        if ($previousOperation -and $status['receipt_id'] -ceq $previousReceipt) { throw 'FLEET_STALE_REINSTALL_DRAIN_CHANGED' }
         if ($status['state'] -ceq 'delisted' -and $status['install_ready']) {
           if ($Context['requireFreshDrain']) {
             $confirmed = [DateTimeOffset]::MinValue
@@ -659,6 +673,22 @@ function Read-FleetDebugDrain($context) {
   $status
 }
 
+function Assert-FleetRecoveryInstallDrain($context) {
+  $progress = $context.drainProgress
+  $operation = Get-Key $progress 'maintenanceOperationId'
+  $receipt = Get-Key $progress 'drainReceiptId'
+  $uuid = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+  if ($operation -cnotmatch $uuid -or $receipt -cnotmatch $uuid -or
+      $operation -ceq (Get-Key $progress 'previousOperationId') -or
+      $receipt -ceq (Get-Key $progress 'previousDrainReceiptId')) { throw 'FLEET_STALE_REINSTALL_DRAIN_CHANGED' }
+  $node = $context.nodeConnection
+  $read = @{ action='fleet_maintenance'; command='status'; scope=$node.scope; node_id=$node.nodeId; binding_generation=$node.generation }
+  $status = Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $read
+  Assert-FleetMaintenanceStatus $status $read $context.grantId
+  if ($status.operation_id -cne $operation -or $status.receipt_id -cne $receipt -or
+      $status.state -cne 'delisted' -or -not $status.install_ready) { throw 'FLEET_STALE_REINSTALL_DRAIN_CHANGED' }
+}
+
 function Get-FleetDebugLaunchProgress($progress) {
   # Once this round launched, its log belongs to this round, even if an
   # older journal still carries a previous round's archive.
@@ -752,11 +782,19 @@ function Complete-FleetDebugInstall([string]$file, $context, [scriptblock]$Obser
   if (-not $progress -or $progress.step -cne 'complete' -or $progress.operationId -cne $context.operationId -or
       (Get-Key $proof 'receiptSha256') -cnotmatch '^[a-f0-9]{64}$') { throw 'FLEET_DEBUG_INSTALL_NOT_CONFIRMED' }
   $context.drainProgress = $progress
-  $status = Read-FleetDebugDrain $context
+  $context.maintenanceOperationId = Get-Key $progress 'maintenanceOperationId'
+  $context.installed = $proof
   Resume-FleetDebugPause $proof $rearmSha $out
+  if ((Get-Key $context['maintenance'] 'restored') -ne $true) {
+    # Older complete journals only proved the local install. Confirm the
+    # same operation has now returned before reporting a successful round.
+    $gate = Invoke-FleetMaintenance -Phase 'before-return' -Context $context
+    if ($gate.ok -ne $true) { throw $gate.code }
+    if ($gate.restored -ne $true) { throw 'FLEET_MAINTENANCE_NOT_RESTORED' }
+  }
   Remove-FleetCompletedCarry $context
   @{status='FLEET_DEBUG_INSTALLED'; commit=$context.commit; archiveSha256=$context.archiveSha256; sourceSha256=$context.sourceSha256
-    operationId=$progress.operationId; receiptSha256=$proof.receiptSha256; drainReceiptId=$status.receipt_id}
+    operationId=$progress.operationId; receiptSha256=$proof.receiptSha256; drainReceiptId=(Get-Key $progress 'drainReceiptId')}
 }
 
 function Assert-FleetPreview($preview, $context) {
@@ -1497,6 +1535,15 @@ function Save-FleetConnectionCarriers($context) {
   foreach ($path in @((Join-Path $FleetResources.ciRoot $FleetResources.admissionAssets[0]), (Join-Path $FleetResources.controlRoot $FleetResources.controlKey))) {
     if ($null -eq (Get-FleetConnectionCarrier $path)) { throw 'FLEET_REQUIRED_CONNECTION_CARRIER_MISSING' }
   }
+  $liveReceipt = $null
+  $saved = $null
+  if ($context['recoveryCarrierReceiptSha256']) {
+    $file = Join-Path $FleetResources.ciRoot 'resident\install\install-receipt.json'
+    $proof = Read-FleetRecoveryEvidence $file 1MB
+    if ($proof.sha256 -cne $context.recoveryCarrierReceiptSha256) { throw 'FLEET_STALE_REINSTALL_SOURCE_CHANGED' }
+    $liveReceipt = $proof.value
+    $saved = Read-FleetConnectionJson (Join-Path $carry 'metadata.json')
+  }
   foreach ($relative in $FleetResources.stagedTokens.Keys) {
     $name = $FleetResources.stagedTokens[$relative]
     $target = Join-Path $carry $name
@@ -1512,6 +1559,22 @@ function Save-FleetConnectionCarriers($context) {
       if ($name -ceq 'resident-upgrade.token') { throw 'FLEET_REQUIRED_CONNECTION_CARRIER_MISSING' }
       continue
     }
+    $sourceSha = if ($liveReceipt) { Sha256File $source.FullName }
+    if ($sourceSha -and $carried -and $sourceSha -cne (Sha256File $carried.FullName)) {
+      $type = if ($name -ceq 'resident-upgrade.token') { 'upgradeToken' } else { 'heartbeatToken' }
+      $kind = if ($type -ceq 'upgradeToken') { 'ci-token' } else { 'heartbeat-token' }
+      $inputFiles = $context.preflightInput
+      $oldPin = Get-FleetCarrierFingerprint $inputFiles.protected.node $inputFiles.fingerprintTool $kind $carried.FullName
+      $newPin = Get-FleetCarrierFingerprint $inputFiles.protected.node $inputFiles.fingerprintTool $kind $source.FullName
+      $previous = Get-Key $saved $type
+      $active = Get-Key $liveReceipt $type
+      # Allow the retry after copying a validated replacement and before metadata readback.
+      if (($oldPin -cne (Get-Key $previous 'fingerprint') -and $oldPin -cne (Get-Key $active 'fingerprint')) -or
+          $newPin -cne (Get-Key $active 'fingerprint') -or
+          ($type -ceq 'upgradeToken' -and $newPin -cne (Get-Key (Get-Key $liveReceipt 'upgrader') 'tokenFingerprint'))) {
+        throw ('FLEET_PRESERVED_CARRIER_REFUSED:' + $type)
+      }
+    }
     # Move through a private pending name so a terminated Copy cannot become
     # the next attempt's accepted carrier.
     $pending = $target + '.pending'
@@ -1520,7 +1583,8 @@ function Save-FleetConnectionCarriers($context) {
     [IO.File]::Copy($source.FullName, $pending, $false)
     if ($null -eq $carried) { [IO.File]::Move($pending, $target) }
     else { [IO.File]::Replace($pending, $target, [NullString]::Value) }
-    if ($null -eq (Get-FleetConnectionCarrier $target)) { throw 'FLEET_CREDENTIAL_CARRY_READBACK_REFUSED' }
+    if ($null -eq (Get-FleetConnectionCarrier $target) -or
+        ($sourceSha -and (Sha256File $target) -cne $sourceSha)) { throw 'FLEET_CREDENTIAL_CARRY_READBACK_REFUSED' }
   }
   $carry
 }
@@ -1568,7 +1632,9 @@ function Invoke-FleetCleanupPreflight($context) {
 
 function Invoke-FleetCleanup($context) {
   $facts = Invoke-FleetCleanupPreflight $context
+  if ($context['verifyRemovalSubject']) { & $context.verifyRemovalSubject $context }
   Stop-FleetWindowsWriters
+  if ($context['afterStopWriters']) { & $context.afterStopWriters }
   Clear-FleetWslScratchTasks $context.operationId
   Remove-FleetWslProducts $facts.wsl $context.operationId $context['terminateCompanionDistribution']
   if ($context.companionWsl) {
@@ -1645,6 +1711,11 @@ function Invoke-FleetStep([string]$step, $context) {
       Remove-FleetCompanionWslDirectory $directory
     }
   }
+  if (Get-Key $context['drainProgress'] 'recoveryApprovalSha256') {
+    # The destructive cleanup and connection preflight may have taken time.
+    # Reconfirm the recorded drain before launching without submitting another delist.
+    Assert-FleetRecoveryInstallDrain $context
+  }
   $result = & $context.install $context
   if ($null -eq $result -or $result.sourceSha256 -cne $context.sourceSha256) { throw 'FLEET_INSTALL_POSTCONDITION_UNAVAILABLE' }
   $context.installed = $result
@@ -1657,7 +1728,8 @@ function New-FleetRetargetedReinstallProgress($context, $previous) {
   $next
 }
 
-function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh, [switch]$RetargetReinstall, [switch]$ReadPreviousCompletedReinstall) {
+function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh, [switch]$RetargetReinstall,
+    [switch]$ReadPreviousCompletedReinstall, [string]$PreviousDebugBase) {
   Assert-FleetLocalPath $file
   if ($null -eq (Get-FleetPathItem $file)) { return $null }
   # A recovery reader must allow the locked install stage to replace the journal.
@@ -1676,6 +1748,10 @@ function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh,
   }
   $fromDebug = Get-Key $value 'debugBaseSha256'
   $toDebug = $context['debugBaseSha256']
+  if ($PreviousDebugBase -and $fromDebug) {
+    if ($fromDebug -cne $PreviousDebugBase -or $toDebug -or $value.mode -cne 'Reinstall') { throw 'FLEET_DEBUG_BASE_CHANGED' }
+    return $value
+  }
   if ($toDebug -or $fromDebug) {
     if ($fromDebug -and $toDebug -and $fromDebug -cne $toDebug) { throw 'FLEET_DEBUG_BASE_CHANGED' }
     if (-not $RetargetReinstall -and $fromDebug -cne $toDebug) { throw 'FLEET_PROGRESS_DIFFERS:debugBaseSha256' }
@@ -1829,7 +1905,7 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
     elseif ($context.Keys -ccontains $key) { $progress[$key] = $context[$key] }
   }
   Write-FleetProgress $file $progress
-  $steps = @(if ($debug) { 'cleanup'; 'install'; 'verify' } elseif ($mode -ceq 'Retire') { 'cleanup' } elseif ($mode -ceq 'Fresh') { 'install'; 'verify' } else { 'cleanup'; 'install'; 'verify'; 'return' })
+  $steps = @(if ($mode -ceq 'Retire') { 'cleanup' } elseif ($mode -ceq 'Fresh') { 'install'; 'verify' } else { 'cleanup'; 'install'; 'verify'; 'return' })
   if ($progress.step -ceq 'complete') { return @{ status = 'FLEET_LIFECYCLE_COMPLETE'; mode = $mode; operationId = $progress.operationId } }
   if ($mode -ceq 'Reinstall' -and $progress.step -cin @('verify','return') -and (& $Observe 'verify' $context) -cne 'complete') {
     # The protected journal is a cursor. A missing terminal still requires
@@ -1843,7 +1919,10 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
   for ($i = $start; $i -lt $steps.Count; $i++) {
     $step = $steps[$i]
     if ($debug) { Set-FleetDebugLifecycleStep $context $step }
-    if ($step -ceq 'return' -and (& $Observe 'verify' $context) -cne 'complete') { throw 'FLEET_INSTALL_POSTCONDITION_UNAVAILABLE' }
+    if ($step -ceq 'return') {
+      if ((& $Observe 'verify' $context) -cne 'complete') { throw 'FLEET_INSTALL_POSTCONDITION_UNAVAILABLE' }
+      if ($context['prepareReturn']) { & $context.prepareReturn $context | Out-Null }
+    }
     if ($step -ceq 'cleanup' -or $step -ceq 'return') {
       if ($step -ceq 'cleanup') { $null = Invoke-FleetCleanupPreflight $context }
       $phase = if ($step -ceq 'cleanup') { 'before-remove' } else { 'before-return' }

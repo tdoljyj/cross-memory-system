@@ -67,8 +67,40 @@ public static class BrokerPureTests
         // The validated object copies strings and does not retain caller-owned mutable dictionaries.
         map["hostname"]="CHANGED";Yes(node.Hostname=="COMPANY-01"&&NodeProfileV2.Current.Hostname=="COMPANY-01","immutable-profile-after-input-mutation");
     }
+    static void FleetLockCases(string manifest) {
+        var manifestEntry=typeof(SwapBroker).GetMethod("FleetManifestEntry",BindingFlags.Static|BindingFlags.NonPublic);
+        var evaluate=typeof(SwapBroker).GetMethod("EvaluateFleetLockOutput",BindingFlags.Static|BindingFlags.NonPublic);
+        Yes(manifestEntry!=null && evaluate!=null,"fleet lock parsing must be callable without host access");
+        var entry=(Dictionary<string,object>)manifestEntry.Invoke(null,new object[]{manifest,"windows/fleet-file-locks.ps1"});
+        Yes(Renewal.Str(entry,"sha256")=="d08744b2a76c535e00774ddbd0a846fdabd374f1b4b8b9f130943b6adaa7b4a2","manifest lock script pin");
+        entry=(Dictionary<string,object>)manifestEntry.Invoke(null,new object[]{manifest,"windows/fleet-reinstall-interactive.ps1"});
+        Yes(Renewal.Number(entry,"bytes")==20736,"manifest reinstall entry");
+        const string empty=@"{""contract"":""clued.independent-ci.rehearsal-file-locks/1"",""status"":""OBSERVED"",
+          ""rootProcesses"":[],""coverage"":""installed-public-binaries-only"",""directoryHandlesCovered"":false,
+          ""secretsEnumerated"":false,""fileCount"":6,""lockers"":[],""external"":[],""unknownProcesses"":[],
+          ""companionTaskObservation"":{""before"":""UNREADABLE"",""after"":""UNREADABLE"",""beforeCode"":""COMPANION_TASK_ACCESS_DENIED"",
+          ""afterCode"":""COMPANION_TASK_ACCESS_DENIED"",""unverifiedTaskLockersRemainExternal"":true}}";
+        Action<string,bool?,string> check=(output,clear,code)=> {
+            object[] call={output,null};
+            var result=evaluate.Invoke(null,call);
+            Yes(Equals(result,clear) && Equals(call[1],code),"lock result "+(code ?? "true"));
+        };
+        check(empty,true,null);
+        check(empty.Replace(@"""external"":[]",@"""external"":[{""pid"":42,""startedFileTime"":134404244747549333,
+          ""application"":""node.exe"",""service"":"""",""expected"":false,""identityPrecisionTicks"":null}]"),false,"LOCKS_EXTERNAL");
+        check(empty.Replace(@"""unknownProcesses"":[]",@"""unknownProcesses"":[{""pid"":42}]"),false,"LOCKS_UNKNOWN_PROCESS");
+        check(empty.Replace(@"""external"":[]",@"""external"":{}"),null,"LOCKS_OUTPUT_REFUSED");
+        check(empty.Replace(@"""secretsEnumerated"":false",@"""secretsEnumerated"":true"),null,"LOCKS_OUTPUT_REFUSED");
+        check("{",null,"LOCKS_OUTPUT_REFUSED");
+        Console.WriteLine("Fleet lock JSON: "+n+" cases");
+    }
+
     public static int Main(string[] args)
     {
+        if (args.Length==2 && args[0]=="--fleet-lock-json-fixture") {
+            FleetLockCases(File.ReadAllText(args[1]));
+            return 0;
+        }
         if (args.Length==2 && args[0]=="--fleet-request-shape-fixture") {
             try {
                 Console.WriteLine(FleetPull.Parse(System.Text.Encoding.UTF8.GetBytes(args[1]))==null ? "UNRECOGNIZED" : "PARSED");

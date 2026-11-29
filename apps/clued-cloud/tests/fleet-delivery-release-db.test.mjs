@@ -19,6 +19,7 @@ import { firstInstallCheck } from '../../../work/independent-ci-resident-v1/roll
 import { DEFAULT_REPO, seal } from '../../../work/independent-ci-resident-v1/rollout/fleet/publish.mjs';
 import { missingMigrations, readbackSql, releaseRequirements } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
 import { sha } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/fleet-fixtures.mjs';
+import { deliveryHeartbeatFixture } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/delivery-heartbeat-fixture.mjs';
 import { fixtureId as id, releaseAssets } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/delivery-release-fixture.mjs';
 import { checkWindowsBoundary } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/windows-delivery-fixture.mjs';
 import { acceptanceFromTarget, observationOf } from '../../../work/independent-ci-resident-v1/src/fleet-self-pull.mjs';
@@ -1039,6 +1040,136 @@ test('摘牌回执查询在大租户历史中使用三键索引，并保留摘�
       assert.equal(replay.receipt_id, reply.receipt_id);
     }
     assert.deepEqual(await receipts(), [...before, reply.receipt_id].sort());
+  } finally { await db.close(); }
+});
+
+test('交付证据 T3：节点原样心跳入库，服务端补验证并回岗', async t => {
+  const db = await seedPreviousSchema(t);
+  try {
+    await db.upgrade();
+    const { admin, anon } = db;
+    const pkg = await seedSealedPackage(db, 34, installedSource);
+    const operation = id(934);
+    const rpc = payload => dbValue(anon, 'select public.clued_work_verify_v1($1,$2) v', [sha('fixture-standby'), payload]);
+    const maintenance = (command, fields = {}) => rpc({ action: 'fleet_maintenance', command, scope: 'global',
+      node_id: standby, binding_generation: 1, grant_id: pkg.grantId, ...fields });
+    assert.equal((await maintenance('delist', { method: 'in_place', operation_id: operation })).state, 'delisted');
+    const row = () => dbValue(admin, `select to_jsonb(m) v from clued_private.fleet_maintenance_v1 m where node_id=$1`, [standby]);
+    const evidence = () => admin.query(`select evidence, runtime from clued_private.fleet_node_delivery_evidence_v1
+      where user_id=$1 and node_id=$2`, [owner, standby]);
+    const tick = () => admin.query('select clued_private.fleet_maintenance_tick_v1($1)', [owner]);
+    const beat = async () => {
+      const at = await dbValue(admin, 'select clock_timestamp() v');
+      const fixture = await deliveryHeartbeatFixture(t, { now: at.getTime(), nodeId: standby, source: installedSource,
+        target: { grant_id: pkg.grantId, receipt_id: pkg.receiptId, acceptance_sha256: pkg.acceptanceSha256 } });
+      await fixture.relay();
+      const payload = await fixture.heartbeat({ denyBroker: true });
+      assert.ok(payload.fleet_delivery, '伴随没有可原样发送的 fleet_delivery');
+      assert.equal((await rpc(payload)).status, 'ok');
+      return payload;
+    };
+    assert.equal((await row()).verify_started_at, null);
+    assert.equal((await evidence()).rowCount, 0);
+    const first = await beat();
+    assert.deepEqual((await evidence()).rows, [{ evidence: first.fleet_delivery, runtime: first.fleet_runtime }]);
+    await tick();
+    const verifying = await row();
+    assert.equal(verifying.state, 'delisted');
+    assert.ok(verifying.verify_started_at);
+    assert.equal(await dbValue(admin, "select metadata->>'principal' v from public.clued_audit_receipts where id=$1",
+      [verifying.verify_receipt_id]), 'server_watchdog');
+    // The return requires observations newer than verify_started_at. Read a new
+    // node snapshot and send it through the same path with the DB's clock.
+    await beat();
+    await tick();
+    const status = await maintenance('status');
+    assert.equal(status.state, 'returned');
+    assert.equal(status.operation_id, operation);
+    assert.equal(status.install_ready, false);
+    assert.equal((await evidence()).rowCount, 1);
+  } finally { await db.close(); }
+});
+
+test('旧摘牌换封存 Grant 后，等待新回执和验证开始后的同序列交付证据', async t => {
+  const db = await seedPreviousSchema(t);
+  try {
+    await db.upgrade();
+    const { admin, anon } = db;
+    const old = await seedSealedPackage(db, 33, installedSource);
+    const newSource = sha('sealed recovery successor');
+    const oldOp = id(951), newOp = id(952);
+    await admin.query('delete from clued_private.ci_node_liveness_v1 where node_id=$1', [primary]);
+    const rpc = input => dbValue(anon, 'select public.clued_work_verify_v1($1,$2) v', [sha('fixture-standby'), input]);
+    const maintenance = (command, fields = {}) => rpc({ action: 'fleet_maintenance', command, scope: 'global',
+      node_id: standby, binding_generation: 1, ...fields });
+    const delist = (grant, operation, consent = true) => maintenance('delist', { grant_id: grant.grantId,
+      operation_id: operation, method: 'reinstall', ...(consent ? { sole_node_agreed: true } : {}) });
+    const tick = () => admin.query('select clued_private.fleet_maintenance_tick_v1($1)', [owner]);
+    const beat = async (pkg, source, packageGeneration, options) => {
+      const at = await dbValue(admin, "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') v");
+      const observedAt = options.observationAt ?? Date.parse(at) - (options.observationAgeMs ?? 0);
+      if (options.observationAt !== undefined) assert.ok(Date.parse(at) - observedAt < 5 * 60_000);
+      const fixture = await deliveryHeartbeatFixture(t, { now: observedAt, nodeId: standby, source, packageGeneration,
+        target: { grant_id: pkg.grantId, receipt_id: pkg.receiptId, acceptance_sha256: pkg.acceptanceSha256 }, ...options });
+      await fixture.relay();
+      const { fleet_delivery: delivery, ...heartbeat } = await fixture.heartbeat({ denyBroker: true });
+      assert.ok(delivery);
+      if (Object.hasOwn(options, 'processClearance')) assert.equal(delivery.processClearance, options.processClearance);
+      const payload = { ...heartbeat, fleet_runtime: { ...heartbeat.fleet_runtime, selfcheckAt: at },
+        ...(options.selfcheckOnly ? {} : { fleet_delivery: options.repeatReceipt
+          ? { ...delivery, installReceiptSha256: options.repeatReceipt } : delivery }) };
+      assert.equal((await rpc(payload)).status, 'ok');
+      return payload;
+    };
+    const oldBeat = await beat(old, installedSource, 33, { installGeneration: 2 });
+    const oldDrain = await delist(old, oldOp);
+    assert.equal(oldDrain.install_ready, true);
+    const next = await seedSealedPackage(db, 34, newSource);
+    const oldStatus = await maintenance('status');
+    assert.equal(oldStatus.grant_id, next.grantId);
+    assert.equal(oldStatus.receipt_id, oldDrain.receipt_id);
+    assert.equal(oldStatus.install_ready, false);
+    assert.equal(oldStatus.reinstall_eligible, true);
+    await assert.rejects(delist(next, oldOp), /fleet_maintenance_operation_conflict/);
+    await assert.rejects(delist(next, newOp, false), /fleet_maintenance_last_node/);
+    await assert.rejects(maintenance('status', { binding_generation: 2 }), /fleet_maintenance_generation_changed/);
+    await admin.query(`insert into clued_private.fleet_landing_v1(user_id,node_id,effect_key,grant_id,binding_generation,base_sha,test_sha)
+      values($1,$2,'stale-debug-drain',$3,1,$4,$5)`, [owner, standby, next.grantId, 'a'.repeat(40), 'b'.repeat(40)]);
+    const waiting = await delist(next, newOp);
+    assert.equal(waiting.install_ready, false);
+    assert.notEqual(waiting.receipt_id, oldDrain.receipt_id);
+    const status = () => maintenance('status');
+    await admin.query("update clued_private.fleet_landing_v1 set settled_at=clock_timestamp() where effect_key='stale-debug-drain'");
+    const ready = await status();
+    assert.equal(ready.install_ready, true);
+    assert.equal(ready.operation_id, newOp);
+    assert.equal(ready.receipt_id, waiting.receipt_id);
+    assert.equal((await delist(next, newOp)).receipt_id, ready.receipt_id);
+    const initial = await dbValue(admin, 'select initial_receipt v from clued_private.fleet_maintenance_v1 where node_id=$1', [standby]);
+    assert.equal(initial, oldBeat.fleet_delivery.installReceiptSha256);
+    await maintenance('verify_started', { grant_id: next.grantId, operation_id: newOp });
+    const verifyStartedAt = await dbValue(admin, 'select verify_started_at v from clued_private.fleet_maintenance_v1 where node_id=$1', [standby]);
+    assert.ok(verifyStartedAt);
+    for (const options of [{ observationAt: new Date(verifyStartedAt).getTime() - 1000 },
+      { selfcheckOnly: true }, { processClearance: null }, { processClearance: false },
+      { repeatReceipt: initial }, { observationAgeMs: 6 * 60_000 }]) {
+      await beat(next, newSource, 34, { installGeneration: 1, ...options });
+      await tick();
+      assert.equal((await status()).state, 'delisted');
+    }
+    const complete = await beat(next, newSource, 34, { installGeneration: 1 });
+    assert.notEqual(complete.fleet_delivery.installReceiptSha256, initial);
+    assert.ok(complete.fleet_delivery.processClearance);
+    await tick();
+    const returned = await status();
+    assert.equal(returned.state, 'returned');
+    assert.equal(returned.operation_id, newOp);
+    assert.equal(returned.install_ready, false);
+    await tick();
+    assert.equal((await status()).receipt_id, returned.receipt_id);
+    const { rows: receipts } = await admin.query(`select id,metadata from public.clued_audit_receipts
+      where user_id=$1 and object_id=$2 and operation='fleet_maintenance_returned'`, [owner, standby]);
+    assert.deepEqual(receipts, [{ id: returned.receipt_id, metadata: { operation_id: newOp, grant_id: next.grantId } }]);
   } finally { await db.close(); }
 });
 
