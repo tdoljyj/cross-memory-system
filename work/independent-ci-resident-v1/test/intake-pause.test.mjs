@@ -632,6 +632,7 @@ test('review minor 4: a state that stays unreadable shows a hold on the status, 
   f.advance(1);
   assert.equal((await f.exec.tick()).state, 'HALTED');
   assert.equal((await f.ledger.halted()).value.code, 'INTAKE_PAUSE_STATE_UNAVAILABLE');
+  assert.equal(board.snapshot().executor.state, 'HALTED', 'the status publishes the same HALT');
   assert.equal((await receiptTypes(f)).filter(x => x === 'intake-pause-unconfirmed').length, 1);
   assert.equal(f.engine.calls.length, 0);
   assert.throws(() => validateIntakeRequest({ ...intakePauseRequest({ reason: 'r' }), holder: 'unconfirmed' }), { code: 'INTAKE_REQUEST_REFUSED' }, 'a reserved name');

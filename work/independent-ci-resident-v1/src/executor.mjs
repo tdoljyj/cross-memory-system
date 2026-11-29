@@ -1852,10 +1852,11 @@ export class ResidentExecutor {
 
   resourceHandoverProof(intake) {
     const now = this.clock();
-    const holds = this.intakePause?.active(now);
-    if (trainProtocolVersion(this.policy.train) !== 1 || !intake || this.intakeTroubleSince != null ||
-        this.resourceSampleAt == null || now < this.resourceSampleAt || holds?.length !== 1 ||
-        !isResourceGuardHold(holds[0]) || this.versionState?.view?.upgrade?.state === 'WAITING_DRAIN') {
+    // 状态板只从已确认的暂停状态提取资源交班证据。
+    const canReadHolds = trainProtocolVersion(this.policy.train) === 1 && intake && this.intakeTroubleSince == null &&
+      this.resourceSampleAt != null && now >= this.resourceSampleAt && this.versionState?.view?.upgrade?.state !== 'WAITING_DRAIN';
+    const holds = canReadHolds ? this.intakePause?.active(now) : null;
+    if (holds?.length !== 1 || !isResourceGuardHold(holds[0])) {
       this.resourceEpisode = null;
       return intake;
     }
