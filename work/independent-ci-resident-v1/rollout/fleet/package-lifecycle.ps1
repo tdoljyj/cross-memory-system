@@ -1653,7 +1653,7 @@ function Invoke-FleetStep([string]$step, $context) {
 function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh, [switch]$RetargetReinstall) {
   Assert-FleetLocalPath $file
   if ($null -eq (Get-FleetPathItem $file)) { return $null }
-  # 普通会话读取进度时，持锁的安装阶段仍可原子替换记录。
+  # A recovery reader must allow the locked install stage to replace the journal.
   $stream = [IO.File]::Open($file, 'Open', 'Read', ([IO.FileShare]::Read -bor [IO.FileShare]::Delete))
   try {
     if ($stream.Length -gt 4096) { throw 'FLEET_PROGRESS_REFUSED' }
