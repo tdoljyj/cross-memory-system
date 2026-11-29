@@ -4,6 +4,7 @@ import childProcess from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,7 @@ import { gunzipSync } from 'node:zlib';
 import { planFiles } from '../../../../scripts/ci/ci-required-selection.mjs';
 import * as publishModule from '../fleet/publish.mjs';
 import { transportAssetNames } from '../fleet/fetch.mjs';
+import { previousInterfaceCheck } from '../fleet/previous-interface-check.mjs';
 import { requirementsDigest } from '../fleet/release-migrations.mjs';
 import { GRANT, GRANT_RECEIPT, REPO, TAG, fakeTime, prepWorld, resourceOf, sealedNothing, sha, timed, uploadsOf, world } from '../fleet/test/publish-fixtures.mjs';
 
@@ -432,6 +434,67 @@ test('上一包接口回放失败时，确认链接尚未开启', async t => {
     { code: 'FLEET_PREVIOUS_INTERFACES_REFUSED' });
   assert.deepEqual(await w.opens(), []);
   assert.deepEqual(links, []);
+});
+
+test('上一包接口回放完整检出历史树，只替换迁移且创建依赖后点名输入保持一致', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-fixture-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const write = async (file, contents = '') => {
+    const target = path.join(root, file);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, contents);
+  };
+  const app = 'apps/clued-cloud';
+  const migrations = `${app}/supabase/migrations`;
+  const named = `${app}/tests/fleet-delivery-release-db.test.mjs`;
+  const outside = 'docs/replay-fixture.md';
+  const inputsModule = new URL('../../../../scripts/ci/check-tests-covered.mjs', import.meta.url);
+  git('init', '--template=');
+  for (const file of [named, `${app}/scripts/fixture`, `${app}/worker/fixture`, `${app}/app/fixture`,
+    `${app}/package.json`, `${app}/package-lock.json`, `${app}/.npmrc`,
+    'work/independent-ci-resident-v1/fixture', 'work/actions-hosted-migration/fixture',
+    'config/fixture', '.github/workflows/fixture', '.gitleaks.toml']) {
+    await write(file);
+  }
+  await write(`${app}/.gitignore`, '/node_modules\n');
+  await write(outside, 'previous');
+  await write(`${migrations}/existing.sql`, 'select 1;');
+  await write(`${migrations}/removed.sql`, 'select 2;');
+  // 用选择器自身的快照检查依赖目录对点名输入的影响。
+  await write('scripts/ci/ci-required-selection.mjs', `
+    import assert from 'node:assert/strict';
+    import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+    import path from 'node:path';
+    import { namedTargetInputs } from ${JSON.stringify(inputsModule.href)};
+    const [, , , tree, , , named] = process.argv;
+    const inputs = namedTargetInputs(tree, [named]);
+    const dependency = path.join(tree, '${app}/node_modules/example/index.js');
+    await mkdir(path.dirname(dependency), { recursive: true });
+    await writeFile(dependency, '');
+    inputs.verify();
+    assert.equal(await readFile(path.join(tree, '${outside}'), 'utf8'), 'previous');
+    assert.deepEqual((await readdir(path.join(tree, '${migrations}'))).sort(), ['added.sql', 'existing.sql']);
+    assert.equal(await readFile(path.join(tree, '${migrations}/existing.sql'), 'utf8'), 'select 3;');
+    assert.equal(await readFile(path.join(tree, '${migrations}/added.sql'), 'utf8'), 'select 4;');
+    console.log('ℹ pass 1\\nℹ skipped 0');
+  `);
+  const commitFixture = (message) => {
+    git('add', '--all');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  const previous = commitFixture('上一代');
+  await write(outside, 'candidate');
+  await write(`${migrations}/existing.sql`, 'select 3;');
+  await write(`${migrations}/added.sql`, 'select 4;');
+  await fs.unlink(path.join(root, migrations, 'removed.sql'));
+  await write(`${app}/.gitignore`, '/other\n');
+  const commit = commitFixture('候选版本');
+  const replay = await previousInterfaceCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root })
+    .catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
+  assert.equal(replay.status, 'PASS');
+  assert.deepEqual(replay.files, [named]);
 });
 
 test('封存续跑复核开单所用的前包证据摘要，拒绝漂移', async t => {

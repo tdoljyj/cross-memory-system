@@ -35,31 +35,21 @@ export async function previousInterfaceCheck({ commit, previous, timeoutMs, root
   if (!sha.test(commit) || !sha.test(previous.commit) || commit === previous.commit) throw new Error('FLEET_PREVIOUS_TEST_SUBJECT_REFUSED');
   const stage = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-previous-interfaces-'));
   const tree = path.join(stage, 'tree');
-  const archive = path.join(stage, 'tree.tar');
   const signal = AbortSignal.timeout(Math.min(timeoutMs, PREVIOUS_INTERFACE_TIMEOUT_MS));
   // The isolated cluster and old test code receive no publisher credentials or
   // database configuration. The selector prepares locked dependencies in the staged checkout.
   const allowed = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|HOME|USERPROFILE|LOCALAPPDATA|PROGRAMDATA|PUBLIC|TEMP|TMP|TMPDIR|LANG|LC_ALL)$/i;
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => allowed.test(name)));
   const options = { cwd: root, env, signal, windowsHide: true, maxBuffer: 4 * 1024 * 1024 };
-  const tar = process.platform === 'win32' ? path.join(env.SystemRoot ?? env.SYSTEMROOT ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
-  const extract = async (revision, files = []) => {
-    await exec('git', ['archive', '--format=tar', `--output=${archive}`, revision, '--', ...files], options);
-    await exec(tar, ['-xf', archive, '-C', tree], options);
-  };
   try {
     await exec('git', ['merge-base', '--is-ancestor', previous.commit, commit], options);
-    await exec('git', ['clone', '--shared', '--no-checkout', '--no-tags', '--template=', '--', root, tree], options);
+    await exec('git', ['clone', '--shared', '--no-checkout', '--no-tags', '--template=',
+      '--config', 'core.longpaths=true', '--', root, tree], options);
     const stagedOptions = { ...options, cwd: tree };
-    await exec('git', ['update-ref', '--no-deref', 'HEAD', previous.commit], stagedOptions);
+    await exec('git', ['checkout', '--detach', previous.commit], stagedOptions);
     await exec('git', ['update-ref', 'refs/remotes/origin/main', commit], stagedOptions);
-    // 上一代的封存包演练通过 git ls-files 取源文件清单及模式。
-    await exec('git', ['read-tree', previous.commit], stagedOptions);
-    // 列车演练把 Worker 及其 app 依赖一起打包，封存包演练还会读取源闭包里的工作流和扫描配置。
-    await extract(previous.commit, [`${app}/tests`, `${app}/scripts`, `${app}/worker`, `${app}/app`,
-      `${app}/package.json`, `${app}/package-lock.json`, `${app}/.npmrc`, 'scripts',
-      'work/independent-ci-resident-v1', 'work/actions-hosted-migration', 'config', '.github/workflows', '.gitleaks.toml']);
-    await extract(commit, [migrations]);
+    // 仅替换工作树中的迁移，连同候选提交删除的文件一起处理。索引仍供上一代演练读取其源文件清单。
+    await exec('git', ['restore', `--source=${commit}`, '--worktree', '--', migrations], stagedOptions);
     const files = [];
     for (const file of tests) {
       try { if ((await fs.lstat(path.join(tree, file))).isFile()) files.push(file); }
