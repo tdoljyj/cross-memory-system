@@ -1,16 +1,40 @@
-// The eight required checks are pinned to their producing GitHub Apps.
 export const RELEASE_REPOSITORY = 'tdoljyj/cross-memory-system';
 export const RELEASE_OWNER = 'tdoljyj';
 export const RELEASE_API_VERSION = '2022-11-28';
 const sha = /^[0-9a-f]{40}$/;
-const required = new Map([
-  ...['ci-suites', 'ci-suites-windows', 'clued-cloud-tests', 'migration-verify', 'gitleaks', 'trivy', 'contract-placement']
-    .map(name => [`hosted-${name}`, 15368]),
-  ['kooyumi-work-admission', 5368905],
-]);
+const ACTIONS_APP_ID = 15368;
 
 export function insist(condition, code, detail) {
   if (!condition) throw Object.assign(new Error(code), { code, detail });
+}
+
+async function requiredActionsChecks(api, base) {
+  const unreadable = 'FLEET_RELEASE_CHECKS_UNREADABLE';
+  const checks = new Map();
+  for (let page = 1; ; page++) {
+    insist(page <= 10, unreadable);
+    let rules;
+    try {
+      rules = await api(`${base}/rules/branches/main?per_page=100&page=${page}`);
+    } catch (error) {
+      insist(false, unreadable, error?.detail);
+    }
+    insist(Array.isArray(rules) && rules.length <= 100, unreadable);
+    for (const rule of rules) {
+      insist(typeof rule?.type === 'string' && rule.type, unreadable);
+      if (rule.type !== 'required_status_checks') continue;
+      const required = rule.parameters?.required_status_checks;
+      insist(Array.isArray(required), unreadable);
+      for (const check of required) {
+        if (check?.integration_id !== ACTIONS_APP_ID) continue;
+        insist(typeof check.context === 'string' && check.context.trim(), unreadable);
+        checks.set(`${ACTIONS_APP_ID}/${check.context}`, null);
+      }
+    }
+    if (rules.length < 100) break;
+  }
+  insist(checks.size > 0, unreadable);
+  return checks;
 }
 
 export async function admitFleetRelease({ api, repository, commit }) {
@@ -41,7 +65,7 @@ export async function admitFleetRelease({ api, repository, commit }) {
     'FLEET_RELEASE_MERGED_PR_REFUSED', { commit, number });
   const checked = await api(`${base}/commits/${head}`);
   insist(checked?.sha === head && checked.commit?.tree?.sha === tree, 'FLEET_RELEASE_MERGED_TREE_CHANGED', { commit, head });
-  const checks = new Map([...required].map(([name, app]) => [`${app}/${name}`, null]));
+  const checks = await requiredActionsChecks(api, base);
 
   // Read every page. Among checks started by merge time, a newer queued, skipped or failed check supersedes an older green.
   const seen = new Set();

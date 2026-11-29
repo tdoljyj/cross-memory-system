@@ -26,9 +26,11 @@ const files = [
 const workflowPath = '.github/workflows/clued-cloud-production-release.yml';
 const root = new URL('../../../../', import.meta.url);
 const planOf = commit => releaseRequirements(commit, file => readFileSync(new URL(file, root)));
-const required = ['hosted-ci-suites', 'hosted-ci-suites-windows', 'hosted-clued-cloud-tests', 'hosted-migration-verify',
-  'hosted-gitleaks', 'hosted-trivy', 'hosted-contract-placement', 'kooyumi-work-admission'];
-const appOf = name => name.startsWith('hosted-') ? 15368 : 5368905;
+const actionsChecks = ['hosted-ci-suites', 'hosted-ci-suites-windows', 'hosted-clued-cloud-tests', 'hosted-migration-verify',
+  'hosted-gitleaks', 'hosted-trivy', 'hosted-contract-placement'].map(context => ({ context, integration_id: 15368 }));
+const admissionCheck = { context: 'kooyumi-work-admission', integration_id: 5368905 };
+const requiredStatusRule = (...checks) => ({ type: 'required_status_checks', parameters: { required_status_checks: checks } });
+const rules = [requiredStatusRule(...actionsChecks.slice(0, 4)), requiredStatusRule(...actionsChecks.slice(3), admissionCheck)];
 async function fixture(t, options = {}) {
   const w = await prepWorld(t, { version: 'g000025', released: false, spawnGh: false });
   const commit = w.source.commit;
@@ -42,8 +44,9 @@ async function fixture(t, options = {}) {
   const head = 'd'.repeat(40), tree = 'e'.repeat(40);
   const pr = { number: 1387, state: 'closed', merged_at: '2026-11-27T01:00:00Z', merge_commit_sha: commit,
     head: { sha: head, repo: { full_name: DEFAULT_REPO } }, base: { ref: 'main', repo: { full_name: DEFAULT_REPO } } };
-  const checks = required.map((name, id) => ({ name, id: id + 1, app: { id: appOf(name) }, head_sha: head,
-    started_at: '2026-11-27T00:30:00Z', status: 'completed', conclusion: 'success' }));
+  const checks = (settings.noAdmissionCheck ? actionsChecks : [...actionsChecks, admissionCheck])
+    .map(({ context, integration_id }, id) => ({ name: context, id: id + 1, app: { id: integration_id }, head_sha: head,
+      started_at: '2026-11-27T00:30:00Z', status: 'completed', conclusion: 'success' }));
   const publisherStateDirectory = join(w.d, 'publisher-state');
   const snapshot = () => ({ base: true, applied: plan.flatMap((row, i) => ledger.has(row.file) ? [{ name: row.name,
     version: `20261127160${String(i + 1).padStart(3, "0")}`, digest: settings.badDigest && i === 0 ? 'f'.repeat(64) : row.digest }] : []),
@@ -64,9 +67,9 @@ async function fixture(t, options = {}) {
     });
     if (args[1] === `${repo}/commits/${commit}/pulls?per_page=100`) return reply([pr]);
     if (args[1] === `${repo}/pulls/${pr.number}`) return reply({ ...pr, merged: !settings.notMerged });
-    if (args[1]?.startsWith(`${repo}/rules`)) {
-      assert.ok(!settings.noRules, 'no ruleset read credential');
-      throw new Error('release admission must not query rulesets');
+    if (args[1]?.startsWith(`${repo}/rules/branches/main?per_page=100&page=`)) {
+      const offset = (Number(args[1].split('=').at(-1)) - 1) * 100;
+      return settings.noRules ? { status: 1 } : reply((settings.rules ?? rules).slice(offset, offset + 100));
     }
     if (args[1]?.includes('/check-runs?')) {
       if (!args[1].includes(`/commits/${head}/`)) return reply({ total_count: 0, check_runs: [] });
@@ -227,6 +230,34 @@ test('落地合并提交无需自身有检查，须读取其已合并 PR 的 hea
   assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
 });
 
+test('七项 Actions 必需检查全绿且缺少 5368905 的检查时仍可发布', async t => {
+  const w = await fixture(t, { applied: files, noAdmissionCheck: true });
+  assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+});
+
+test('规则集没有钉到 Actions 的必需检查时拒绝发布', async t => {
+  const w = await fixture(t, { applied: files, rules: [requiredStatusRule(admissionCheck, { context: actionsChecks[0].context })] });
+  await assert.rejects(w.prepare(), { code: 'FLEET_RELEASE_CHECKS_UNREADABLE' });
+  await w.noRelease();
+});
+
+test('规则集新增 Actions 必需检查且 head 缺失该检查时拒绝发布', async t => {
+  const extra = { context: 'additional-release-check', integration_id: 15368 };
+  const w = await fixture(t, { applied: files, rules: [...rules, requiredStatusRule(extra), requiredStatusRule(extra)] });
+  await assert.rejects(w.prepare(), { code: 'FLEET_RELEASE_CHECKS_NOT_GREEN',
+    detail: { commit: w.commit, head: 'd'.repeat(40), blocked: ['15368/additional-release-check'] } });
+  await w.noRelease();
+});
+
+test('规则集后续页的 Actions 必需检查也参与发布准入', async t => {
+  const firstPage = [...rules, ...Array.from({ length: 100 - rules.length }, () => ({ type: 'pull_request' }))];
+  const extra = { context: 'second-page-check', integration_id: 15368 };
+  const w = await fixture(t, { applied: files, rules: [...firstPage, requiredStatusRule(extra)] });
+  await assert.rejects(w.prepare(), { code: 'FLEET_RELEASE_CHECKS_NOT_GREEN',
+    detail: { commit: w.commit, head: 'd'.repeat(40), blocked: ['15368/second-page-check'] } });
+  await w.noRelease();
+});
+
 test('略过合入之后在同一 head 启动的七项 skipped 检查', async t => {
   const w = await fixture(t, { applied: files, skippedAfterMerge: true });
   assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
@@ -239,9 +270,10 @@ test('合入前启动且编号更新的 skipped 检查仍拒绝发布', async t 
   await w.noRelease();
 });
 
-test('没有规则集专用读取授权时，固定检查仍可完成发布准入', async t => {
+test('规则集读取失败时，即使检查全绿也拒绝发布', async t => {
   const w = await fixture(t, { applied: files, noRules: true });
-  assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  await assert.rejects(w.prepare(), { code: 'FLEET_RELEASE_CHECKS_UNREADABLE' });
+  await w.noRelease();
 });
 
 test('迁移有缺项且备份失败时，正式 prepare 必须零生产写入、零占号、零 Release', async t => {
