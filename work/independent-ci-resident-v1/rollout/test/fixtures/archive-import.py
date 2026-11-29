@@ -42,7 +42,15 @@ def complete_linux_b():
     base = Path(source['prefix']) / 'root' / ('clued-ci-first-install-' + commit[:8])
     base.mkdir(parents=True)
     git_core = subprocess.check_output(['git', '--exec-path'], text=True).strip()
-    bash = Path(git_core).parents[2] / 'usr/bin/bash.exe'
+    git_roots = [Path(git_core).parents[2]]
+    if program_files := os.environ.get('ProgramFiles'):
+        git_roots.append(Path(program_files) / 'Git')
+    # 只检查 Git 安装目录，避开 PATH 上可能出现的 System32 WSL 启动器。
+    candidates = [root / name for root in git_roots for name in ('usr/bin/bash.exe', 'bin/bash.exe')]
+    bash = next((candidate for candidate in candidates if candidate.is_file()), None)
+    if bash is None:
+        checked = ', '.join(map(str, candidates))
+        raise FileNotFoundError(f'归档导入夹具找不到 Git for Windows 的 bash.exe，已检查 {checked}')
     env = {**os.environ, 'PATH': str(bash.parent) + os.pathsep + os.environ['PATH'], 'SOURCE': Path(source['prefix']).as_posix(),
            'BASE': base.as_posix(), 'T': work.as_posix(), 'O': work.as_posix(), 'VF': 'fixture', 'PKG_SHA': win['packageManifestSha256']}
     subprocess.run([str(bash), '--noprofile', '--norc', '-c', 'set -eu\ndate() { echo 20261101T080000Z; }\n' + tail],

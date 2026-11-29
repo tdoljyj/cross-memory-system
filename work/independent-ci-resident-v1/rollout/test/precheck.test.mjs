@@ -227,7 +227,12 @@ test('调试首装的归档交接完成后，伴随账户发布的 Linux 事实�
   });
   assert.equal(ps.status, 0, ps.stderr);
   const fixture = fileURLToPath(new URL('./fixtures/archive-import.py', import.meta.url));
-  const result = spawnSync('python', ['-I', '-B', fixture, dir, base.dir, root, ps.stdout.trim()], { encoding: 'utf8', windowsHide: true });
+  // 让 git --exec-path 返回没有 bash 的 MinGit 布局。
+  const minGitCore = path.join(dir, 'MinGit', 'mingw64', 'libexec', 'git-core');
+  await fs.mkdir(minGitCore, { recursive: true });
+  const result = spawnSync('python', ['-I', '-B', fixture, dir, base.dir, root, ps.stdout.trim()], {
+    env: { ...process.env, GIT_EXEC_PATH: minGitCore }, encoding: 'utf8', windowsHide: true,
+  });
   assert.equal(result.status, 0, result.stderr);
   const { before, after } = JSON.parse(result.stdout);
   const check = async facts => {
