@@ -2574,7 +2574,11 @@ function Invoke-Bootstrap([switch]$DebugRound) {
         Write-Host 'CI will be unavailable until the new installation passes service verification. Continue at the Windows UAC prompt to consent.'
         $switches += '-ZeroNodeConsent'
       }
-    } elseif ($mode -cne 'Probe' -and -not ($mode -ceq 'Reinstall' -and $preview.code -ceq 'FLEET_MAINTENANCE_PREVIEW_UNKNOWN')) {
+    } elseif ($preview.code -ceq 'FLEET_MAINTENANCE_PREVIEW_UNKNOWN') {
+      Write-Host 'If there are no other healthy nodes, CI will be unavailable until the new installation passes service verification. Continue at the Windows UAC prompt to consent.'
+      $hostArgs += @('-PreviewReceipt', ($context.grantId + '.' + $context.acceptanceSha256))
+      $switches += '-ZeroNodeConsent'
+    } elseif ($mode -cne 'Probe') {
       Stop-Bootstrap 'host' $preview.code $null
     }
   }
