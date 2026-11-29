@@ -264,6 +264,10 @@ test('首装导入任务验证 tar 摘要，再以 WSL 2 导入并确认可启�
   assert.equal(ok.result.status, 1129072897);
   assert.deepEqual(ok.diagnostic.commands.map(c => c.phase), ['version', 'status', 'import', 'probe']);
   assert.equal(await fs.readFile(ok.uidFile, 'utf8'), '1000');
+  const refused = await execute(t, { archiveHash, registered: false, importExit: 0, probeExit: 1 });
+  assert.equal(refused.result.status, 3, '导入成功后，第一代登记失败也必须中止交接');
+  assert.deepEqual(refused.diagnostic.commands.slice(-2).map(c => [c.phase, c.exitCode]), [['import', 0], ['probe', 1]]);
+  await assert.rejects(fs.readFile(refused.uidFile), { code: 'ENOENT' });
   const bad = await execute(t, { archiveHash: '0'.repeat(64), registered: false, importExit: 0, probeExit: 0 });
   assert.equal(bad.result.status, 9);
   assert.deepEqual(bad.diagnostic.commands, []);

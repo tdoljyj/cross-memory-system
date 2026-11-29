@@ -443,7 +443,7 @@ function Invoke-ImportWsl([string]$phase, [string[]]$arguments, [int]$timeoutMs)
   $null = Invoke-ImportWsl 'version' @('--version') 15000
   $null = Invoke-ImportWsl 'status' @('--status') 15000
   __IMPORT__
-  $probe = Invoke-ImportWsl 'probe' @('--distribution', $distro, '--exec', '/bin/true') 120000
+  $probe = Invoke-ImportWsl 'probe' @('--distribution', $distro, __IMPORT_PROBE__) 120000
   if ($probe.exitCode -ne 0) { $code = 3 }
   else {
     $record.phase = 'registration'
@@ -493,6 +493,9 @@ if ($null -ne $archiveFile) {
 ";
     body = body.Replace("__PREPARE_ARCHIVE__", archiveSha256 == null ? "" : prepareArchive.Replace("__ARCHIVE_SHA256__", archiveSha256));
     body = body.Replace("__IMPORT__", archiveSha256 == null ? importInPlace : importArchive);
+    // tar 会重建 ext4 条目。确认目标登记后，归档导入及其重试均须在目标盘完成第一代登记。
+    body = body.Replace("__IMPORT_PROBE__", archiveSha256 == null ? "'--exec', '/bin/true'" :
+      "'--user', 'root', '--exec', '/usr/bin/python3.12', '-I', '-B', '/opt/clued-independent-ci/source-v2/work/independent-ci-resident-v1/reinstall/linux/finish-archive-import.py'");
     body = Regex.Replace(body.Replace("__WSL_CLIENT__", MachineWslClientScript), @"(?m)^[ \t]+", "");
     body = Regex.Replace(body, @"(?m)^#[^\r\n]*(?:\r?\n|$)", "");
     // Keep existing short spellings in the generated program.
