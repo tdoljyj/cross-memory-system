@@ -1934,6 +1934,65 @@ function Complete-FleetReinstall([string]$progressFile, $context, $delivery, [st
   }
 }
 
+function Assert-FleetCompletedReinstallCanRetarget($progress, $context, $delivery) {
+  $receipt = [string](Get-Key $progress 'previewReceipt')
+  $grant = $receipt.Split('.')[0]
+  # The old journal recorded complete only after return. Its preview and Binding identify that operation.
+  if ($grant -ceq $context.grantId -or $grant -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
+      $receipt -cne ($grant + '.' + $progress.acceptanceSha256) -or
+      (Get-Key $progress 'bindingId') -cne $context.bindingId -or
+      (Get-Key $progress 'bindingGeneration') -ne $context.bindingGeneration) {
+    throw 'FLEET_REINSTALL_FINISH_PREVIOUS_TARGET'
+  }
+  if ($delivery) {
+    $operation = Get-FleetProgressMaintenanceId $progress
+    $proof = Get-Key $progress 'completion'
+    $receiptSha = Get-Key $proof 'receiptSha256'
+    $sourceSha = Get-Key $proof 'sourceSha256'
+    if ($operation -ceq $delivery.operationId -or (Get-Key $proof 'grantId') -cne $grant -or
+        (Get-Key $proof 'nodeId') -cne $delivery.nodeId -or $sourceSha -cnotmatch '^[0-9a-f]{64}$' -or
+        $receiptSha -cne $delivery.installReceiptSha256) { throw 'FLEET_REINSTALL_PREVIOUS_RESULT_UNCONFIRMED' }
+
+    # pending.json now points at the new delivery. Find the old result by its journal UUID.
+    Assert-FleetDeliveryTrust $FleetDeliveryRoot
+    $resultPath = $null
+    $subject = @{ operationId = $operation; grantId = $grant; sourceSha256 = $sourceSha
+      nodeId = $delivery.nodeId; bindingGeneration = $progress.bindingGeneration }
+    foreach ($request in (Get-ChildItem -LiteralPath $FleetDeliveryRoot -Directory -Force -ErrorAction Stop)) {
+      if ($request.Name -cnotmatch '^[0-9a-f]{64}$') { continue }
+      Assert-FleetDeliveryTrust $request.FullName
+      $directory = Join-Path $request.FullName $operation
+      if ($null -eq (Get-FleetPathItem $directory)) { continue }
+      Assert-FleetDeliveryTrust $directory
+      if ($resultPath) { throw 'FLEET_REINSTALL_PREVIOUS_RESULT_UNCONFIRMED' }
+      $resultPath = Join-Path $directory 'result.json'
+      $subject.requestSha256 = $request.Name
+    }
+    if (-not $resultPath -or $null -eq (Get-FleetPathItem $resultPath)) { throw 'FLEET_REINSTALL_PREVIOUS_RESULT_UNCONFIRMED' }
+    Assert-FleetDeliveryTrust $resultPath
+    $result = Read-FleetConnectionJson $resultPath
+    try { Assert-FleetDeliveryResult $result $subject $receiptSha (Get-Key $proof 'returnReceiptId') }
+    catch { throw 'FLEET_REINSTALL_PREVIOUS_RESULT_UNCONFIRMED' }
+    return
+  }
+  # A pending delivery for this operation still needs its original result path.
+  $deliveryRoot = 'C:\ProgramData\CluedFleetDelivery'
+  if ($null -ne (Get-FleetPathItem $deliveryRoot)) {
+    Assert-FleetDeliveryTrust $deliveryRoot
+    $pendingFile = Join-Path $deliveryRoot 'pending.json'
+    if ($null -ne (Get-FleetPathItem $pendingFile)) {
+      Assert-FleetDeliveryTrust $pendingFile
+      $pending = Read-FleetConnectionJson $pendingFile
+      $pendingOperation = Get-Key $pending 'operationId'
+      if ((Get-Key $pending 'contract') -cne 'clued.independent-ci.fleet-reinstall/1' -or
+          $pendingOperation -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
+          $pendingOperation -ceq (Get-FleetProgressMaintenanceId $progress)) {
+        throw 'FLEET_REINSTALL_FINISH_PREVIOUS_TARGET'
+      }
+    }
+  }
+}
+
 function Invoke-FleetHostChild([string[]]$p1Args, [string]$out, $environment) {
   $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass') + $p1Args
   Invoke-StageChild $PowerShellExe $arguments 0 $out $environment
@@ -2094,6 +2153,8 @@ function Invoke-Stage {
       Assert-FleetLocalPath $journalRoot
       $entryScript = Join-Path $residentTree 'windows\fleet-reinstall-interactive.ps1'
       $manualInstall = -not ($delivery -or $DebugBase -or $Reset) -and $Action -ceq 'Install'
+      $hasTargetPreview = $manualInstall -and $LifecycleMode -cin @('Probe','Reinstall') -and
+        $PreviewReceipt -ceq ($context.grantId + '.' + $context.acceptanceSha256)
       if ($RecoveryOperation -and -not $manualInstall) { throw 'FLEET_REINSTALL_RECOVERY_CHANGED' }
       if ($manualInstall -and ($RecoveryOperation -or $LifecycleMode -cin @('Reinstall','Probe'))) {
         $recovery = Get-FleetManualReinstallRecovery $context $entryScript
@@ -2101,7 +2162,7 @@ function Invoke-Stage {
       }
       if ($null -ne (Get-FleetPathItem $journalRoot)) {
         Assert-FleetJournalRoot $journalRoot
-        $progress = Read-FleetProgress $progressFile $context -ArchiveStaleFresh -RetargetReinstall
+        $progress = Read-FleetProgress $progressFile $context -ArchiveStaleFresh -RetargetReinstall -ReadPreviousCompletedReinstall:($hasTargetPreview -or $delivery)
         if ($null -eq $progress) {
           if ([IO.Directory]::Exists($journalRoot) -and @(Get-ChildItem -LiteralPath $journalRoot -Force -ErrorAction Stop).Count -eq 0) {
             [IO.Directory]::Delete($journalRoot)
@@ -2140,21 +2201,27 @@ function Invoke-Stage {
       }
       $resumeAsReinstall = $null -ne $progress -and $progress.mode -ceq 'Fresh' -and $progress.step -cin @('launcher','verify') -and -not $Reset -and
         -not (Get-FleetNewInstall $context $freshOutput)
-      $finishingReinstall = $progress -and $progress.mode -ceq 'Reinstall' -and $progress.step -ceq 'complete'
-      $mode = if ($finishingReinstall) { 'Resume' } elseif ($DebugBase) { 'Reinstall' } else { Get-FleetLifecycleMode $Action (Get-FleetInventory) $progress }
+      $completedReinstall = $progress -and $progress.mode -ceq 'Reinstall' -and $progress.step -ceq 'complete'
+      $previousComplete = $completedReinstall -and
+        ($progress.archiveSha256 -cne $context.archiveSha256 -or $progress.acceptanceSha256 -cne $context.acceptanceSha256)
+      $finishingReinstall = $completedReinstall -and -not $previousComplete
+      $mode = if ($finishingReinstall) { 'Resume' } elseif ($DebugBase -or $previousComplete) { 'Reinstall' } else { Get-FleetLifecycleMode $Action (Get-FleetInventory) $progress }
       if ($mode -ceq 'InspectUpgrade') {
         if ($Reset) { throw 'RESET_ONLY_WITHOUT_A_RESIDENT' }
         if (-not $delivery -and $LifecycleMode -cne 'Reinstall') {
-          if ($null -ne (Get-FleetPathItem $journalRoot)) { throw 'FLEET_REINSTALL_REQUIRES_PREVIEW' }
-          # A request can outlive this stage; its package must survive stage cleanup and stay protected.
-          Assert-FleetJournalRoot $ProtectedToolCache
-          $upgradeWork = Join-Path $ProtectedToolCache ('upgrade-' + [Guid]::NewGuid().ToString('N'))
-          $upgrade = Join-Path $residentTree 'rollout\fleet\upgrade.mjs'
-          $run = Invoke-StageChild $protected.node @($upgrade, '--artifact', $copy, '--artifact-sha', $ArchiveSha256,
-            '--acceptance', $protected.acceptance, '--work', $upgradeWork) 0 $out $protected.environment
-          $route = Get-BootstrapUpgradeRoute $run
-          if ($route -ceq 'Complete') { $verdict = $run.last; return }
-          if ($route -ceq 'Refused') { Stop-StageWithCause 'FLEET_UPGRADE_REFUSED' (Add-StageChildFailure $run 'upgrade.mjs' $out) }
+          if ($null -eq (Get-FleetPathItem $journalRoot)) {
+            # A request can outlive this stage; its package must survive stage cleanup and stay protected.
+            Assert-FleetJournalRoot $ProtectedToolCache
+            $upgradeWork = Join-Path $ProtectedToolCache ('upgrade-' + [Guid]::NewGuid().ToString('N'))
+            $upgrade = Join-Path $residentTree 'rollout\fleet\upgrade.mjs'
+            $run = Invoke-StageChild $protected.node @($upgrade, '--artifact', $copy, '--artifact-sha', $ArchiveSha256,
+              '--acceptance', $protected.acceptance, '--work', $upgradeWork) 0 $out $protected.environment
+            $route = Get-BootstrapUpgradeRoute $run
+            if ($route -ceq 'Complete') { $verdict = $run.last; return }
+            if ($route -ceq 'Refused') { Stop-StageWithCause 'FLEET_UPGRADE_REFUSED' (Add-StageChildFailure $run 'upgrade.mjs' $out) }
+          } elseif (-not $hasTargetPreview) {
+            throw 'FLEET_REINSTALL_REQUIRES_PREVIEW'
+          }
         }
         $mode = 'Reinstall'
       }
@@ -2293,6 +2360,10 @@ function Invoke-Stage {
           if (-not $preview.ok) { throw $preview.code }
           Confirm-FleetStagePreview $preview $context $PreviewReceipt $ZeroNodeConsent.IsPresent $delivery
         }
+        if ($previousComplete) {
+          Assert-FleetCompletedReinstallCanRetarget $progress $context $delivery
+          $progress = New-FleetRetargetedReinstallProgress $context $progress
+        }
         if ($resumeAsReinstall) {
           # The fresh lane has no maintenance operation. Keep its ID, and commit the new intent only after preview and consent.
           $progress.mode = 'Reinstall'
@@ -2348,7 +2419,7 @@ function Invoke-Stage {
           }
           $proof
         }
-        $verdict = Invoke-FleetLifecycle $context $mode $progressFile ${function:Get-FleetStepState} ${function:Invoke-FleetStep}
+        $verdict = Invoke-FleetLifecycle $context $mode $progressFile ${function:Get-FleetStepState} ${function:Invoke-FleetStep} -LockedProgress $progress
         $status = $verdict.status
         if ($DebugBase -and $status -ceq 'FLEET_LIFECYCLE_COMPLETE') {
           $rearmSha = Sha256File (Join-Path $residentTree 'windows\rearm-resident.ps1')
