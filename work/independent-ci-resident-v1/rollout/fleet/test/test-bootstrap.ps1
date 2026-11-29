@@ -723,6 +723,26 @@ Case 'self-pull: live one-shot launch gate' {
   $start = $launch.IndexOf('-Verb RunAs')
   Yes ($gate -ge 0 -and $gate -lt $start) 'self-pull:runas-requires-live-broker-permit'
 }
+Case 'self-pull: manual reinstall of an enrolled node stops before UAC' {
+  $body = $functions['Invoke-Bootstrap']
+  $start = $body.IndexOf('  $facts = Get-FleetInventory')
+  $end = $body.IndexOf('  # The protected stage can use', $start)
+  $route = [scriptblock]::Create($body.Substring($start, $end - $start))
+  . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
+  function Get-FleetInventory { @{ complete = $true; residue = @('directory:resident') } }
+  function Test-FleetProgressHint { $false }
+  function Invoke-NonElevated { @{ exit = 0; last = @{ status = 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL' } } }
+  function Get-FleetReinstallEntryEvidence { @{ entrySha256 = 'a' * 64; operatorSid = $operator } }
+  function Assert-FleetReinstallEntry {}
+  function Out-Step {}
+  function Stop-Bootstrap($step, $code) { throw $code }
+  $Action = 'Install'; $DebugRound = $false; $Reset = $false; $delivery = $null
+  $operator = 'S-1-5-21-1-2-3-1001'
+  $nodeExe = @('fixture-node.exe'); $install = $file; $tar = $file
+  $acceptance = $file; $archiveSha = 'b' * 64; $childEnv = @{}
+  $script:Work = $env:TEMP
+  Throws { . $route } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:enrolled-manual-reinstall-does-not-reach-elevation-or-delist'
+}
 Case 'self-pull: only attempts that reached RunAs consume the launch' {
   . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1')
   . ([scriptblock]::Create($functions['Invoke-Elevated']))

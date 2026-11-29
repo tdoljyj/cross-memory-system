@@ -840,11 +840,12 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   const broker = await brokerFixture(t);
   const candidate = await release(t, fleet, repo, commit, 'g000028');
   const target = sealReinstallAssets(candidate);
-  async function start(letter) {
+  async function start(letter, taskEnabled = true) {
     const node = await nodeSite(t, letter, fleet, { now });
     const file = path.join(node.root, 'install', 'install-receipt.json');
     const receipt = await read(file);
     receipt.companionSupervisorSourceSha256 = '1'.repeat(64);
+    receipt.fleetReinstallEntrySha256 = sha(Buffer.from('# fixture'));
     const bytes = json(receipt);
     await fs.writeFile(file, bytes);
     const currentFile = path.join(node.root, 'upgrade', 'current.json');
@@ -852,6 +853,7 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
     const deliveryRoot = path.join(node.root, 'fleet-delivery');
     await fs.mkdir(deliveryRoot);
     await fs.writeFile(path.join(deliveryRoot, 'interactive.ps1'), '# fixture');
+    await fs.writeFile(path.join(deliveryRoot, 'task.fixture.json'), json({ enabled: taskEnabled }));
     await fs.writeFile(path.join(node.root, 'install', 'companion-account.json'), json({
       companionSid: 'S-1-5-21-1-2-3-2001', operatorSid: 'S-1-5-21-1-2-3-3001',
     }));
@@ -912,12 +914,20 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   await drive(lane, 1);
   assert.equal((await lane.state()).phase, 'CURRENT');
 
+  await t.test('脚本与安装回执合格，固定任务禁用时不得发布交付', async () => {
+    const disabled = await start('v', false);
+    assert.equal(disabled.lane.answers[1]?.code, 'FLEET_REINSTALL_TASK_READBACK_MISMATCH',
+      JSON.stringify(disabled.lane.answers));
+    assert.equal((await disabled.lane.state()).reinstall.phase, 'FAILED');
+    assert.deepEqual((await fs.readdir(disabled.deliveryRoot)).sort(), ['interactive.ps1', 'task.fixture.json']);
+  });
+
   const image = [...candidate.assets.keys()].find(name => name.startsWith('role-image-'));
   candidate.assets.set(image, Buffer.from('tampered'));
   const changed = await start('t');
   assert.equal((await changed.lane.state()).reinstall.code, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');
   assert.equal(changed.lane.answers.length, 1);
-  assert.deepEqual(await fs.readdir(changed.deliveryRoot), ['interactive.ps1']);
+  assert.deepEqual((await fs.readdir(changed.deliveryRoot)).sort(), ['interactive.ps1', 'task.fixture.json']);
 });
 
 test('重装维护资格和中断投递均按同一封存目标恢复', async t => {
