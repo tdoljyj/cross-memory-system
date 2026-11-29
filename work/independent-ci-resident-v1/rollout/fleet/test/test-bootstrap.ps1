@@ -1,4 +1,4 @@
-<#
+﻿<#
   Offline check of rollout/fleet/bootstrap.ps1's pure functions (the asset set and its sums files, the prerequisite manifest, the
   elevated command and the UAC refusal). Nothing on the host is read or changed; the functions are taken from the real script by AST.
   The fleet-node-powershell.test.mjs wrapper builds the first-install kit fixture and passes its path here.
@@ -412,7 +412,8 @@ foreach ($name in @('Read-Sha256Sums', 'Get-ReleaseVersion', 'Get-RequiredAssets
     'Test-SafePath', 'Test-SafeArgument', 'Get-ExtractState', 'Get-StageFailure', 'Stop-StageWithCause', 'Test-StageOperator',
     'Sha256File', 'Invoke-StageChild', 'Clear-CredentialDirectory', 'Test-FirstInstallCheck', 'Copy-ToWork', 'Test-UnderDirectory', 'Test-LauncherRoleConfirmed', 'Get-LauncherVerdict',
     'Get-NeededPrereqs', 'Expand-Cached', 'Invoke-PrereqTar', 'Get-BootstrapUpgradeRoute', 'ConvertTo-PlainData', 'ConvertTo-JsonLine', 'Out-Result', 'Out-Step', 'Add-ResultLine', 'Get-StageVerdict', 'Read-StageResult',
-    'Confirm-FleetStagePreview', 'Invoke-FleetHostChild', 'Add-FleetConnectionPreflight', 'Add-StageChildFailure', 'Invoke-FirstInstallLauncher', 'Complete-InstallStageVerdict', 'Get-InstallStageVerdict', 'Copy-BootstrapEvidence')) {
+    'Confirm-FleetStagePreview', 'Assert-FleetCompletedReinstallCanRetarget', 'Write-FleetDeliveryResult', 'Assert-FleetDeliveryResult',
+    'Invoke-FleetHostChild', 'Add-FleetConnectionPreflight', 'Add-StageChildFailure', 'Invoke-FirstInstallLauncher', 'Complete-InstallStageVerdict', 'Get-InstallStageVerdict', 'Copy-BootstrapEvidence')) {
   Yes ($functions.ContainsKey($name)) ('present:' + $name); if ($functions.ContainsKey($name)) { . ([scriptblock]::Create($functions[$name])) }
 }
 foreach ($name in @('Set-FleetChildEnvironment', 'Get-StageChildCode', 'Protect-FleetDebugText', 'ConvertTo-FleetDebugDiagnostic', 'Get-FleetDebugLogTail')) {
@@ -424,14 +425,36 @@ Case 'lifecycle:protected journal routing' {
   $FleetResources.journalRoot = Join-Path $directory 'journal'
   $root = $FleetResources.journalRoot
   $file = Join-Path $root 'operation.json'
-  $context = @{ grantId = 'fixture-grant'; machine = 'FIXTURE'; operatorSid = 'S-1-5-21-1-2-3-1001'; archiveSha256 = 'a' * 64; acceptanceSha256 = 'b' * 64; action = 'Install' }
+  $FleetDeliveryRoot = Join-Path $directory 'delivery'
+  $carry = $null
+  $context = @{ grantId = '71000000-0000-4000-8000-000000000019'; machine = 'FIXTURE'; operatorSid = 'S-1-5-21-1-2-3-1001'
+    archiveSha256 = 'a' * 64; acceptanceSha256 = 'b' * 64; action = 'Install'; ownerUac = $true }
+  $nodeId = '71000000-0000-4000-8000-000000000021'
+  $bindingId = '71000000-0000-4000-8000-000000000020'
   $fixture = @{}
+  $lifecycle = ${function:Invoke-FleetLifecycle}
+  $maintenance = ${function:Invoke-FleetMaintenance}
+  $pathItem = ${function:Get-FleetPathItem}
+  function Get-FleetPathItem([string]$path) {
+    if ($path -like 'C:\ProgramData\CluedFleetDelivery*') { return }
+    & $pathItem $path
+  }
+  function Assert-FleetDeliveryTrust([string]$path) {
+    if ($path -cne $FleetDeliveryRoot -and -not (Test-UnderDirectory $path $FleetDeliveryRoot)) { throw 'UNEXPECTED_DELIVERY_PATH' }
+  }
   function Get-FleetManualReinstallRecovery {}
   function Get-FleetInventory { @{ complete = $true; residue = @('directory:resident') } }
   function Get-FleetNewInstall { $null }
-  function Invoke-FleetLifecycle($context, $mode) {
+  function Invoke-FleetCleanupPreflight($context) { $fixture.intent = Read-FleetProgress $file $context }
+  function Invoke-FleetLifecycle($context, $mode, $file, $Observe, $Apply, $LockedProgress) {
     $fixture.lifecycleMode = $mode
     $fixture.consentPassed = $context.zeroNodeConsent
+    if ($fixture['serverOperation']) {
+      $fixture.routedOperation = Get-FleetProgressMaintenanceId $progress
+      $PSBoundParameters['Observe'] = { throw 'FIXTURE_BEFORE_CLEANUP' }
+      $PSBoundParameters['Apply'] = { throw 'FIXTURE_CLEANUP_FORBIDDEN' }
+      return & $lifecycle @PSBoundParameters
+    }
     $context.mode = 'Fixture'
     @{ status = 'FLEET_LIFECYCLE_COMPLETE' }
   }
@@ -445,17 +468,30 @@ Case 'lifecycle:protected journal routing' {
 
   function Connect-FleetMaintenance($record) {
     $fixture.connected = $record
-    @{ bindingId = 'fixture-binding'; generation = 1 }
+    @{ bindingId = $bindingId; generation = 1; nodeId = $nodeId; scope = 'global' }
   }
   function Invoke-FleetMaintenance($Phase, $Context) {
-    if ($Phase -cne 'preview' -or $Context.bindingId -cne 'fixture-binding') { throw 'UNEXPECTED_MAINTENANCE' }
+    if ($Phase -ceq 'before-remove' -and $fixture['serverOperation']) {
+      $send = {
+        param($request)
+        if ($request.command -ceq 'delist') {
+          $fixture.delist = $request
+          $fixture.serverOperation = $request.operation_id
+        } elseif ($request.command -cne 'status') { throw 'FIXTURE_UNEXPECTED_REQUEST' }
+        @{ status='ok'; node_id=$nodeId; binding_generation=1; grant_id=$Context.grantId
+          has_other_healthy=$false; state='delisted'; install_ready=($null -ne $fixture['delist'])
+          operation_id=$fixture.serverOperation; receipt_id='71000000-0000-4000-8000-000000000023' }
+      }
+      return & $maintenance $Phase $Context -Send $send -Now { $fixture.clock } -Wait { $fixture.clock = $fixture.clock.AddMinutes(45) }
+    }
+    if ($Phase -cne 'preview' -or $Context.bindingId -cne $bindingId) { throw 'UNEXPECTED_MAINTENANCE' }
     @{
       ok = $true; sealed = $true; healthyPeers = 0; archiveSha256 = $Context.archiveSha256
       acceptanceSha256 = $Context.acceptanceSha256; previewReceipt = $Context.grantId + '.' + $Context.acceptanceSha256
     }
   }
   function Get-Acl([string]$LiteralPath) {
-    if ($LiteralPath -cnotin @($root, (Join-Path $directory 'tools'))) { throw 'UNEXPECTED_ACL_PATH' }
+    if ($LiteralPath -cnotin @($root, (Join-Path $directory 'tools'), $carry)) { throw 'UNEXPECTED_ACL_PATH' }
     $acl = [Security.AccessControl.DirectorySecurity]::new()
     $sddl = if ($fixture['aclRefused']) { 'O:BAG:BAD:P(A;OICI;FA;;;WD)' } else { 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
     $acl.SetSecurityDescriptorSddlForm($sddl)
@@ -463,7 +499,7 @@ Case 'lifecycle:protected journal routing' {
   }
   $assertJournal = ${function:Assert-FleetJournalRoot}
   function Assert-FleetJournalRoot([string]$path) {
-    if ($path -cnotin @($root, (Join-Path $directory 'tools'))) { throw 'UNEXPECTED_JOURNAL_PATH' }
+    if ($path -cnotin @($root, (Join-Path $directory 'tools'), $carry)) { throw 'UNEXPECTED_JOURNAL_PATH' }
     [void][IO.Directory]::CreateDirectory($path)
     & $assertJournal $path
   }
@@ -478,7 +514,12 @@ Case 'lifecycle:protected journal routing' {
     $out = $null; $verdict = $null; $copy = 'fixture.tar'; $ArchiveSha256 = $context.archiveSha256; $stageDir = $directory; $p1Args = @()
     $ProtectedToolCache = Join-Path $directory 'tools'
     $fixture.upgrades = $fixture.confirmations = 0
-    $progress = $null; $delivery = $null; $deliveryResult = $null; $resultDelivery = $null
+    $progress = $null; $delivery = $fixture['delivery']; $deliveryResult = $null; $resultDelivery = $delivery
+    if ($delivery) {
+      $context = $context.Clone()
+      $context.reinstallOperation = $delivery.operationId
+      $deliveryResult = $fixture.newResult
+    }
     try { . $route } catch { $fixture.error = $_.Exception.Message }
     finally { $fixture.verdict = $verdict; $fixture.progress = $progress }
   }
@@ -516,6 +557,15 @@ Case 'lifecycle:protected journal routing' {
     Invoke-FixtureRouting $false
     Yes ($fixture['error'] -ceq 'FLEET_REINSTALL_REQUIRES_PREVIEW' -and [IO.File]::Exists($hidden)) ('lifecycle:nonempty-journal-is-not-removed (got: ' + $fixture['error'] + ')')
 
+    $newReceipt = $context.grantId + '.' + $context.acceptanceSha256
+    $fixture.Clear()
+    Invoke-FixtureRouting $false 'Probe' ($context.grantId + '.' + ('c' * 64)) -ZeroNodeConsent
+    Yes ($fixture['error'] -ceq 'FLEET_REINSTALL_REQUIRES_PREVIEW' -and -not [IO.File]::Exists($file)) 'lifecycle:orphaned-journal-needs-current-preview'
+    $fixture.Clear()
+    Invoke-FixtureRouting $false 'Probe' $newReceipt -ZeroNodeConsent
+    Yes ($null -eq $fixture['error'] -and $fixture.lifecycleMode -ceq 'Reinstall' -and $fixture.consentPassed -eq $true -and
+      $fixture.upgrades -eq 0 -and [IO.File]::Exists($hidden)) ('lifecycle:consented-probe-without-journal-can-reinstall (got: ' + $fixture['error'] + ')')
+
     # A zero-peer result without consent bound before UAC never reaches lifecycle writes.
     $fixture.Clear(); $fixture.consent = $false
     Invoke-FixtureRouting $false 'Reinstall'
@@ -526,6 +576,109 @@ Case 'lifecycle:protected journal routing' {
       (Get-Key $fixture['connected'] 'publishableKey') -ceq 'sb_publishable_0000000000') (
       'lifecycle:reinstall-reads-protected-kit (' + $kitBytes + ' bytes; got: ' + $fixture['error'] + ')')
     [IO.File]::Delete($hidden)
+
+    $prior = $context.Clone()
+    $prior.archiveSha256 = 'c' * 64; $prior.acceptanceSha256 = 'd' * 64
+    $prior.grantId = '71000000-0000-4000-8000-000000000018'
+    $oldReinstall = New-FleetProgress $prior 'Reinstall'
+    $oldReinstall.step = 'cleanup'
+    Write-FleetProgress $file $oldReinstall
+    $carry = Get-FleetCarryDirectory $oldReinstall
+    [void][IO.Directory]::CreateDirectory($carry)
+    $fixture.Clear()
+    $fixture.serverOperation = Get-FleetProgressMaintenanceId $oldReinstall
+    $fixture.clock = [DateTimeOffset]::Parse('2026-11-27T00:00:00Z')
+    Invoke-FixtureRouting $false 'Probe' $newReceipt -ZeroNodeConsent
+    $delist = $fixture['delist']
+    $back = if ($delist) { Read-FleetProgress $file $context }
+    Yes ($fixture['error'] -ceq 'FIXTURE_BEFORE_CLEANUP' -and
+      (Get-Key $delist 'grant_id') -ceq $context.grantId -and (Get-Key $delist 'sole_node_agreed') -eq $true -and
+      (Get-Key $delist 'operation_id') -cne (Get-FleetProgressMaintenanceId $oldReinstall) -and
+      (Get-Key $delist 'operation_id') -ceq (Get-FleetProgressMaintenanceId $back) -and
+      (Get-FleetCarryDirectory $back) -ceq $carry) ('lifecycle:zero-peer-retarget-delists-the-new-grant (got: ' + $fixture['error'] + ')')
+    Yes ($delist -and $fixture['routedOperation'] -ceq (Get-Key $delist 'operation_id')) (
+      "lifecycle:retarget-uses-one-maintenance-id (stage: $($fixture['routedOperation']); delist: $(Get-Key $delist 'operation_id'))")
+
+    # g000029 wrote the terminal cursor after return, before the completion object was added.
+    $oldReinstall.step = 'complete'
+    $oldReinstall.bindingId = $bindingId; $oldReinstall.bindingGeneration = 2
+    $oldReinstall.previewReceipt = $prior.grantId + '.' + $prior.acceptanceSha256
+    Write-FleetProgress $file $oldReinstall
+    $foreignBytes = [IO.File]::ReadAllText($file)
+    $fixture.Clear()
+    Invoke-FixtureRouting $false 'Probe' $newReceipt -ZeroNodeConsent
+    Yes ($fixture['error'] -ceq 'FLEET_REINSTALL_FINISH_PREVIOUS_TARGET' -and [IO.File]::ReadAllText($file) -ceq $foreignBytes) 'lifecycle:previous-complete-with-other-binding-is-kept'
+
+    $oldReinstall.bindingGeneration = 1
+    Write-FleetProgress $file $oldReinstall
+    $fixture.Clear()
+    $fixture.serverOperation = Get-FleetProgressMaintenanceId $oldReinstall
+    $fixture.clock = [DateTimeOffset]::Parse('2026-11-27T00:00:00Z')
+    Invoke-FixtureRouting $false 'Probe' $newReceipt -ZeroNodeConsent
+    $delist = $fixture['delist']
+    $back = if ($delist) { Read-FleetProgress $file $context }
+    Yes ($fixture['error'] -ceq 'FIXTURE_BEFORE_CLEANUP' -and (Get-Key $delist 'grant_id') -ceq $context.grantId -and
+      (Get-Key $delist 'operation_id') -cne (Get-FleetProgressMaintenanceId $oldReinstall) -and
+      (Get-Key $delist 'operation_id') -ceq (Get-FleetProgressMaintenanceId $back) -and
+      (Get-FleetCarryDirectory $back) -ceq $carry -and [IO.Directory]::Exists($carry)) (
+      'lifecycle:previous-g000029-complete-can-start-new-reinstall (got: ' + $fixture['error'] + ')')
+    [IO.File]::Delete($file)
+
+    $oldOperation = Get-FleetProgressMaintenanceId $oldReinstall
+    $oldReinstall.completion = @{
+      grantId = $prior.grantId; nodeId = $nodeId; sourceSha256 = 'e' * 64; receiptSha256 = 'f' * 64
+      returnReceiptId = '71000000-0000-4000-8000-000000000024'
+      localVerification = 'RESIDENT_VERIFIED_AND_COMPANION_QUALIFIED'
+    }
+    $newDelivery = @{
+      operationId = '71000000-0000-4000-8000-000000000025'; grantId = $context.grantId; nodeId = $nodeId
+      bindingId = $bindingId; bindingGeneration = 1; hasPeer = $false; sourceSha256 = '9' * 64
+      installReceiptSha256 = $oldReinstall.completion.receiptSha256; requestSha256 = '8' * 64
+    }
+    $requestSha = '7' * 64
+    $oldResult = Join-Path $FleetDeliveryRoot "$requestSha\$oldOperation\result.json"
+    $newResult = Join-Path $FleetDeliveryRoot ($newDelivery.requestSha256 + '\' + $newDelivery.operationId + '\result.json')
+    foreach ($path in @($oldResult, $newResult)) { [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path)) }
+    $oldDelivery = @{
+      operationId = $oldOperation; requestSha256 = $requestSha; bindingGeneration = 1
+      grantId = $prior.grantId; sourceSha256 = $oldReinstall.completion.sourceSha256; nodeId = $nodeId
+    }
+    foreach ($scenario in @('confirmed','missing','other-node')) {
+      Write-FleetProgress $file $oldReinstall
+      $journalBytes = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+      [IO.File]::Delete($oldResult)
+      [IO.File]::Delete($newResult)
+      if ($scenario -cne 'missing') {
+        $resultSubject = $oldDelivery.Clone()
+        if ($scenario -ceq 'other-node') { $resultSubject.nodeId = $newDelivery.operationId }
+        Write-FleetDeliveryResult $oldResult $resultSubject 'COMPLETE' '' $oldReinstall.completion.receiptSha256 $oldReinstall.completion.returnReceiptId
+        $resultBytes = [Convert]::ToBase64String([IO.File]::ReadAllBytes($oldResult))
+      }
+      $fixture.Clear()
+      $fixture.delivery = $newDelivery; $fixture.newResult = $newResult
+      $fixture.serverOperation = $oldOperation
+      $fixture.clock = [DateTimeOffset]::Parse('2026-11-27T00:00:00Z')
+      Invoke-FixtureRouting $false 'Reinstall' $newReceipt -ZeroNodeConsent
+      if ($scenario -ceq 'confirmed') {
+        $back = if ($fixture['delist']) { Read-FleetProgress $file $context }
+        Yes ($fixture['error'] -ceq 'FIXTURE_BEFORE_CLEANUP' -and
+          (Get-Key $fixture['delist'] 'grant_id') -ceq $newDelivery.grantId -and
+          (Get-Key $fixture['delist'] 'operation_id') -ceq $newDelivery.operationId -and
+          (Get-FleetProgressMaintenanceId $fixture['intent']) -ceq $newDelivery.operationId -and
+          $fixture.intent.step -ceq 'intent' -and
+          (Get-FleetProgressMaintenanceId $back) -ceq $newDelivery.operationId -and
+          [Convert]::ToBase64String([IO.File]::ReadAllBytes($oldResult)) -ceq $resultBytes) (
+          'lifecycle:previous-broker-result-confirmed-new-permit-can-retarget (got: ' + $fixture['error'] + ')')
+      } else {
+        Yes ($fixture['error'] -ceq 'FLEET_REINSTALL_PREVIOUS_RESULT_UNCONFIRMED' -and
+          [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) -ceq $journalBytes -and
+          $null -eq $fixture['lifecycleMode'] -and $null -eq $fixture['delist'] -and -not [IO.File]::Exists($newResult) -and
+          $(if ($scenario -ceq 'missing') { -not [IO.File]::Exists($oldResult) }
+            else { [Convert]::ToBase64String([IO.File]::ReadAllBytes($oldResult)) -ceq $resultBytes })) (
+          'lifecycle:previous-broker-result-' + $scenario + '-keeps-journal (got: ' + $fixture['error'] + ')')
+      }
+    }
+    [IO.File]::Delete($file)
 
     $fixture.Clear()
     $fresh = New-FleetProgress $context 'Fresh'; $fresh.step = 'launcher'

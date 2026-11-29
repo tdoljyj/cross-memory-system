@@ -12,6 +12,24 @@ import sys
 from unittest.mock import patch
 
 
+def find_git_bash(git_core, program_files):
+    git_roots = [Path(git_core).parents[2]]
+    if program_files:
+        git_roots.append(Path(program_files) / 'Git')
+    # 只检查 Git 安装目录，避开 PATH 上可能出现的 System32 WSL 启动器。
+    candidates = [root / name for root in git_roots for name in ('usr/bin/bash.exe', 'bin/bash.exe')]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    checked = ', '.join(map(str, candidates))
+    raise FileNotFoundError(f'归档导入夹具找不到 Git for Windows 的 bash.exe，已检查 {checked}')
+
+
+if sys.argv[1:2] == ['--find-git-bash']:
+    print(find_git_bash(*sys.argv[2:]))
+    sys.exit(0)
+
+
 resident = Path(__file__).resolve().parents[3]
 work, package, windows = map(Path, sys.argv[1:4])
 command = json.loads(sys.argv[4])
@@ -42,7 +60,7 @@ def complete_linux_b():
     base = Path(source['prefix']) / 'root' / ('clued-ci-first-install-' + commit[:8])
     base.mkdir(parents=True)
     git_core = subprocess.check_output(['git', '--exec-path'], text=True).strip()
-    bash = Path(git_core).parents[2] / 'usr/bin/bash.exe'
+    bash = find_git_bash(git_core, os.environ.get('ProgramFiles'))
     env = {**os.environ, 'PATH': str(bash.parent) + os.pathsep + os.environ['PATH'], 'SOURCE': Path(source['prefix']).as_posix(),
            'BASE': base.as_posix(), 'T': work.as_posix(), 'O': work.as_posix(), 'VF': 'fixture', 'PKG_SHA': win['packageManifestSha256']}
     subprocess.run([str(bash), '--noprofile', '--norc', '-c', 'set -eu\ndate() { echo 20261101T080000Z; }\n' + tail],
