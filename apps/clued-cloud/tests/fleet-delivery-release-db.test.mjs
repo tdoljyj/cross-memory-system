@@ -27,6 +27,8 @@ import { EPHEMERAL_INITDB_FLAGS, EPHEMERAL_POSTGRES_FLAGS, removeTestDirectory, 
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { drill as sharedTrainFixture, landReadyBatch } from './merge-train-rollout-db.test.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { schedulingFixture } from './ci-scheduling-stage1-fixture.mjs';
+import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 import { TRANSIENT_CODES } from '../../../work/independent-ci-resident-v1/src/classify.mjs';
 
 const repo = DEFAULT_REPO;
@@ -638,6 +640,52 @@ async function seedSealedPackage({ admin, human }, generation, sourceSha256, ide
   [input.grantId, input.acceptanceSha256, sourceSha256, candidate.commit]);
   return { status: 'sealed', grantId: input.grantId, receiptId: input.receiptId, acceptanceSha256: input.acceptanceSha256, sealedAt };
 }
+
+test('真实续期 RPC 在封存规则生效前仍给 legacy 节点返回重装目标', async t => {
+  const db = await schedulingFixture();
+  t.after(db.close);
+  const { admin, gateway, user, project } = db;
+  const name = 'legacy-reinstall-probe';
+  const issue = await db.native('clued_headless_binding_confirmation_issue_v1', {
+    label: name, days: 30,
+    selected: [{ resource_kind: 'scope', resource_id: `project:${project}`, environment: 'canonical', actions: ['read'] }],
+  });
+  assert.equal(issue.status, 'issued', issue.error_code);
+  const binding = db.committed(await db.native('clued_headless_binding_issue_v1', {
+    confirmation_token: issue.confirmation_token, view_digest: issue.view_digest,
+  }));
+  const { node_id: node } = db.committed(await db.native('clued_ci_node_registration_v1', {
+    ...db.registration(), binding_id: binding.binding_id, name,
+  }));
+  await db.approve(node);
+  await db.live(node);
+  await admin.query('update clued_private.ci_node_liveness_v1 set reported_source_sha256=$2 where node_id=$1', [node, installedSource]);
+  await installReleaseDoor(db);
+  const previous = await seedSealedPackage(db, 32, sha('previous sealed Source'));
+  const current = await seedSealedPackage(db, 33, sha('current sealed Source'));
+  await admin.query(`insert into clued_private.fleet_maintenance_v1
+    (node_id,user_id,binding_generation,operation_id,grant_id,state,method,owner_repair_required)
+    select node_id,user_id,binding_generation,$2,$3,'delisted','reinstall',false
+    from clued_private.ci_nodes_v1 where node_id=$1`, [node, id(91), previous.grantId]);
+  assert.equal(await dbValue(admin, 'select clued_private.fleet_sealed_rule_active_v1($1) v', [user]), false);
+  const fingerprint = await dbValue(admin, 'select identity_fingerprint v from clued_private.ci_nodes_v1 where node_id=$1', [node]);
+
+  await setWorkerGatewayCaller(gateway);
+  const response = await dbValue(gateway, `select public.clued_ci_connection_renew_v1(
+    $1::jsonb || jsonb_build_object('issued_at', to_char(statement_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+  ) v`, [{
+    contract: 'clued.ci-connection-renew/1', kind: 'ci', project_id: project, node_id: node,
+    identity_fingerprint: fingerprint, old_binding_id: binding.binding_id, old_token_hash: sha(binding.token),
+    generation: 1, new_token_hash: null,
+  }]);
+  assert.equal(response.status, 'ok', response.error_code);
+  assert.ok(response.fleet_update?.holder_package, '真实续期响应缺少 fleet_update.holder_package');
+  assert.equal(response.fleet_update.grant_id, current.grantId);
+  assert.equal(response.fleet_update.holder_package.classification, 'legacy');
+  assert.equal(response.fleet_update.holder_package.maintenance, 'delisted');
+  assert.equal(response.fleet_update.reinstall_eligible, true);
+  assert.equal(response.fleet_target, null);
+});
 
 test('旧 Grant 摘牌的 legacy 节点可走当前封存包的 Broker 重装', async t => {
   const db = await seedPreviousSchema(t);

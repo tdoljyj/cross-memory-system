@@ -19,3 +19,18 @@ begin
   end if;
   execute patched;
 end $$;
+
+-- 有封存记录即可探询重装目标，列车仍按节点到位情况切换规则。
+do $$
+declare
+  renewal text:=pg_get_functiondef('public.clued_ci_connection_renew_v1(jsonb)'::regprocedure);
+  anchor text:=$a$case when clued_private.fleet_sealed_rule_active_v1(u)
+          then clued_private.fleet_probe_targets_v1(u,n.node_id)$a$;
+  replacement text:=$r$case when exists(select 1 from clued_private.fleet_seals_v1(u))
+          then clued_private.fleet_probe_targets_v1(u,n.node_id)$r$;
+begin
+  if length(renewal)-length(replace(renewal,anchor,''))<>length(anchor) then
+    raise exception 'fleet_legacy_reinstall_renew_anchor_mismatch';
+  end if;
+  execute replace(renewal,anchor,replacement);
+end $$;
