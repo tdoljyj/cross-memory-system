@@ -161,7 +161,10 @@ $a$  hb:=clued_private.ci_failover_heartbeat_caller_v1(p_token_hash);$a$,
 $r$  if op='ci_node_heartbeat' and p_token_hash ~ '^[0-9a-f]{64}$' then
     perform clued_private.fleet_role_lock_v1(x.user_id) from (
       select distinct candidate.user_id from public.clued_agent_bindings candidate
-      where candidate.token_hash in (p_token_hash,clued_private.ci_heartbeat_token_hash_v1(p_token_hash))
+      where candidate.token_hash in (
+        clued_private.credential_verifier_v1(p_token_hash),
+        clued_private.ci_heartbeat_token_hash_v1(p_token_hash)
+      )
       order by candidate.user_id
     ) x;
   end if;

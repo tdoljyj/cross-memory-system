@@ -139,14 +139,13 @@ import { EXECUTION_RETRY_STAGES, RELAY_TRAIN_FRONT_LOCAL, STAGE2_RETRY_KEEPS_ABA
 import { HEAVY_ROLES, RELAY_STAGE, ROLE_STAGES, trainSettings, trainSweepMode, trainLandingMode, trainProtocolVersion } from './policy.mjs';
 import { PROBE_REQUEST_CONTRACT, RESIDENT_REQUEST_CONTRACTS, REQUEST_MAX_AGE_MS, validateResidentRequest } from './resident-requests.mjs';
 import { ALERT_RECEIPT } from './retention.mjs';
-import { NODE_RESOURCE_HOLDER } from './host-capacity.mjs';
+import { NODE_RESOURCE_HOLDER, RESOURCE_ONLY_SOURCE, isResourceGuardHold } from './host-capacity.mjs';
 import { stageHeadScans } from './head-scans.mjs';
 import { HEAD_MOVED, PR_CLOSED, PR_DRAFT, PR_DRAFT_HELD, prCandidate } from './pr-candidate.mjs';
 import { CODE, HEX40, HEX64, ResidentError, canonicalJson, check, digest, exactKeys, parseBoundedJson, sha256 } from './canonical.mjs';
 import { UPGRADE_RESUME_CONTRACT, validateUpgradeResume } from './upgrade-mailbox.mjs';
 import { ARCHIVE_LINUX_REQUEST_MS, CHECK_REFS_REQUEST_MS, PREPARE_WORKSPACES_REQUEST_MS, PULL_STATES, QUIESCENCE_TOTAL_MS, REBUILD_BUNDLE_REQUEST_MS } from './mailbox.mjs';
-import { INTAKE_PAUSE_CONTRACT, INTAKE_PAUSE_MAX_MINUTES, INTAKE_RESUME_CONTRACT, IntakePause, isResourceGuardHold,
-  RESOURCE_ONLY_SOURCE, UNCONFIRMED_HOLDER } from './intake-pause.mjs';
+import { INTAKE_PAUSE_CONTRACT, INTAKE_PAUSE_MAX_MINUTES, INTAKE_RESUME_CONTRACT, IntakePause, UNCONFIRMED_HOLDER } from './intake-pause.mjs';
 import { RETIRED_DUAL_ACTIVE_HOLDER } from './node-duty.mjs';
 import { TRAIN_STAGE } from './policy.mjs';
 import { TRAIN_HEAD_LEASE_COMPLETED, TRAIN_HEAD_LEASE_HELD, classifyFailure } from './classify.mjs';
@@ -1806,6 +1805,7 @@ export class ResidentExecutor {
     try { await this.intakeRefresh(); } catch { return null; }
     let next;
     try {
+      check(typeof v.holder === 'string' && v.holder !== NODE_RESOURCE_HOLDER, 'INTAKE_REQUEST_REFUSED');
       check(v.holder !== RETIRED_DUAL_ACTIVE_HOLDER || trainProtocolVersion(this.policy.train) !== 2, 'INTAKE_HOLDER_RETIRED');
       next = this.intakePause.apply(v, requestSha256, this.clock());
     } catch (error) {
@@ -2057,7 +2057,7 @@ export class ResidentExecutor {
       request = { contract: INTAKE_RESUME_CONTRACT, ...word, reason: liftReason };
     }
     const requestSha256 = digest(request);
-    const next = holder === NODE_RESOURCE_HOLDER ? p.applyResourceGuard(request, now) : p.apply(request, requestSha256, now);
+    const next = p.apply(request, holder === NODE_RESOURCE_HOLDER ? null : requestSha256, now);
     try { await p.save(next.data); } catch (error) { await this.intakeTrouble(error, 'write'); return null; }
     this.intakeTroubleSince = null;
     const { kind, ...facts } = next.result;

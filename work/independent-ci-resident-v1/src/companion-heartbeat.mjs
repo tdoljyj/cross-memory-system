@@ -33,8 +33,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { NODE_NAME, operationalIntakePause } from './node-duty.mjs';
-import { NODE_RESOURCE_HOLDER } from './host-capacity.mjs';
-import { RESOURCE_ONLY_SOURCE } from './intake-pause.mjs';
+import { NODE_RESOURCE_HOLDER, RESOURCE_ONLY_SOURCE } from './host-capacity.mjs';
 import { fleetEvidencePayload, freshDeliveryTime } from './fleet-delivery-evidence.mjs';
 import { parseIncluded } from './poller.mjs';
 

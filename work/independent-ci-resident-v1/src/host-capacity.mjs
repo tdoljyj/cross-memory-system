@@ -65,6 +65,9 @@ export const NODE_RESOURCE_RED = 'NODE_RESOURCE_RED';
 export const NODE_MEMORY_LOW = 'NODE_MEMORY_LOW';
 // The executor's intake hold of this guard (executor.mjs#nodeResourceRefresh).
 export const NODE_RESOURCE_HOLDER = 'node-resource';
+export const RESOURCE_ONLY_SOURCE = 'node_resource_only';
+// 资源守卫通过执行器写入状态，不经过有请求文件散列的外部入口。
+export const isResourceGuardHold = hold => hold?.holder === NODE_RESOURCE_HOLDER && hold.requestSha256 === null;
 const GB = 1024 ** 3;
 
 // The drive of the resident's WSL disk from the install record (companion-wsl.json), null when it says none.

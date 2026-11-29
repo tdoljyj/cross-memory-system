@@ -36,12 +36,15 @@ function node(t, { free = { C: 80, D: 80 }, mem = 8, statusFile, clock = () => T
 const hb = (board, now) => heartbeatPayload({ nodeName: 'home-primary', status: parseStatus(Buffer.from(canonicalJson(board.snapshot()))),
   serviceRunning: true, now, resourceHandover: true });
 
-test('external intake requests cannot use the resource guard holder', () => {
-  const input = { holder: NODE_RESOURCE_HOLDER, reason: 'external request' };
+test('external intake requests cannot use the resource guard holder', async t => {
+  const f = await executorFixture(t, { now: T0 });
   for (const request of [intakePauseRequest, intakeResumeRequest]) {
-    assert.throws(() => request(input, () => T0), { code: 'INTAKE_REQUEST_REFUSED' });
-    assert.throws(() => request({ ...input, holder: [input.holder] }, () => T0), { code: 'INTAKE_REQUEST_REFUSED' });
+    const payload = request({ reason: 'external request' }, f.clock);
+    for (const holder of [NODE_RESOURCE_HOLDER, [NODE_RESOURCE_HOLDER]]) {
+      assert.equal(await f.exec.takeIntakeRequest({ ...payload, holder }, 'a'.repeat(64)), 'rejected');
+    }
   }
+  assert.equal(f.exec.intakePause.view(f.clock()), null);
 });
 
 test('Owner、升级和来源不明的停收阻断资源交班资格', async t => {

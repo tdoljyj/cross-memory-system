@@ -44,8 +44,8 @@ import { CODE, HEX40, HEX64, sha256, canonicalJson, check, exactKeys, parseBound
 import { writableUnderTest } from './production-root-guard.mjs';
 import { nonce, readBounded } from './store.mjs';
 import { reasonCodeList } from './queue.mjs';
-import { HOLDER, INTAKE_HOLDS_MAX, RESOURCE_ONLY_SOURCE } from './intake-pause.mjs';
-import { NODE_RESOURCE_HOLDER } from './host-capacity.mjs';
+import { HOLDER, INTAKE_HOLDS_MAX } from './intake-pause.mjs';
+import { NODE_RESOURCE_HOLDER, RESOURCE_ONLY_SOURCE } from './host-capacity.mjs';
 import { parseRevokeHead, parseTrainLast, parseTrainNodes, parseTrainSweep } from './train.mjs';
 import { NODE_NAME, NODE_SOURCE } from './node-duty.mjs';
 import { StageTimings, parseTiming } from './stage-timing.mjs';
