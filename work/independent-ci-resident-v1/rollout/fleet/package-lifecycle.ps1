@@ -1653,8 +1653,14 @@ function Invoke-FleetStep([string]$step, $context) {
 function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh, [switch]$RetargetReinstall) {
   Assert-FleetLocalPath $file
   if ($null -eq (Get-FleetPathItem $file)) { return $null }
-  if ((Get-Item -LiteralPath $file -Force).Length -gt 4096) { throw 'FLEET_PROGRESS_REFUSED' }
-  $value = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($file))
+  # 普通会话读取进度时，持锁的安装阶段仍可原子替换记录。
+  $stream = [IO.File]::Open($file, 'Open', 'Read', ([IO.FileShare]::Read -bor [IO.FileShare]::Delete))
+  try {
+    if ($stream.Length -gt 4096) { throw 'FLEET_PROGRESS_REFUSED' }
+    $reader = [IO.StreamReader]::new($stream)
+    try { $raw = $reader.ReadToEnd() } finally { $reader.Dispose() }
+  } finally { $stream.Dispose() }
+  $value = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject($raw)
   if ($value.contract -cne 'clued.fleet.lifecycle-progress/1' -or $value.operationId -cnotmatch '^[0-9a-f]{32}$' -or
       $value.mode -cnotin @('Fresh','Reinstall','Rollback','Retire') -or
       $value.step -cnotin @('intent','cleanup','install','launcher','verify','return','complete')) { throw 'FLEET_PROGRESS_REFUSED' }

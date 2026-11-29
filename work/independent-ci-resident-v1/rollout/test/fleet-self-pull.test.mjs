@@ -852,9 +852,11 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
     const currentFile = path.join(node.root, 'upgrade', 'current.json');
     await fs.writeFile(currentFile, json({ ...await read(currentFile), installReceiptSha256: sha(bytes) }));
     const deliveryRoot = path.join(node.root, 'fleet-delivery');
-    await fs.mkdir(deliveryRoot);
-    await fs.writeFile(path.join(deliveryRoot, 'interactive.ps1'), '# fixture');
-    if (taskEnabled !== null) await fs.writeFile(path.join(deliveryRoot, 'task.fixture.json'), json({ enabled: taskEnabled }));
+    if (entryInstalled) {
+      await fs.mkdir(deliveryRoot);
+      await fs.writeFile(path.join(deliveryRoot, 'interactive.ps1'), '# fixture');
+      if (taskEnabled !== null) await fs.writeFile(path.join(deliveryRoot, 'task.fixture.json'), json({ enabled: taskEnabled }));
+    }
     await fs.writeFile(path.join(node.root, 'install', 'companion-account.json'), json({
       contract: 'clued.independent-ci.companion-account/1',
       companionSid: 'S-1-5-21-1-2-3-2001', operatorSid: 'S-1-5-21-1-2-3-3001',

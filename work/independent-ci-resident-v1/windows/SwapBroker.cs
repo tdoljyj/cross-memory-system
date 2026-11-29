@@ -953,8 +953,9 @@ internal static class FleetPull {
         string receiptHash=Renewal.Str(current,"installReceiptSha256");
         Renewal.Require(NodeProfileV2.Hash(receiptHash),"FLEET_GENERATION_CHANGED");
         var receipt=ReadReinstallInstallRecord(Path.Combine(root,"install","install-receipt.json"),262144,fixtureTask!=null,receiptHash);
-        Renewal.Require(receipt.ContainsKey("fleetReinstallEntrySha256"),Directory.Exists(delivery)
-            ? "FLEET_REINSTALL_ENTRY_CHANGED" : "FLEET_REINSTALL_ENTRY_NOT_INSTALLED");
+        if (!receipt.ContainsKey("fleetReinstallEntrySha256"))
+            throw new BrokerRefusal(Directory.Exists(delivery) || File.Exists(delivery)
+                ? "FLEET_REINSTALL_ENTRY_CHANGED" : "FLEET_REINSTALL_ENTRY_NOT_INSTALLED");
         string expected=Renewal.Str(receipt,"fleetReinstallEntrySha256");
         Renewal.Require(NodeProfileV2.Hash(expected),"FLEET_REINSTALL_ENTRY_CHANGED");
         if (fixtureTask!=null) { fixtureTask(operatorSid,expected); return; }

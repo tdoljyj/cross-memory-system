@@ -731,12 +731,12 @@ Case 'self-pull: manual reinstall of an enrolled node stops before UAC' {
   $body = $functions['Invoke-Bootstrap']
   $start = $body.IndexOf('  $facts = Get-FleetInventory')
   $end = $body.IndexOf('  # The protected stage can use', $start)
-  $route = [scriptblock]::Create($body.Substring($start, $end - $start))
+  $routeBody = [scriptblock]::Create($body.Substring($start, $end - $start))
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
   . ([scriptblock]::Create($functions['Get-FleetManualReinstallRecovery']))
-  $fixture = @{ enrolled = $true; present = $true; journal = $false; checked = 0; result = $null }
+  $fixture = @{ enrolled = $true; present = $true; checked = 0 }
   function Get-FleetInventory { @{ complete = $true; residue = @(if ($fixture.present) { 'directory:resident' }) } }
-  function Test-FleetProgressHint { $fixture.journal }
+  function Test-FleetProgressHint { $false }
   function Invoke-NonElevated { @{ exit = 0; last = @{ status = 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL' } } }
   function Get-FleetReinstallEntryEvidence { if ($fixture.enrolled) { @{ entrySha256 = 'a' * 64; operatorSid = $operator } } }
   function Assert-FleetLocalPath { throw 'NO_HOST_PROBE' }
@@ -758,13 +758,13 @@ Case 'self-pull: manual reinstall of an enrolled node stops before UAC' {
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $entry))
     [IO.File]::WriteAllText($entry, 'function Assert-FleetReinstallEntry { $fixture.checked++ }')
     $script:Work = $x
-    Throws { . $route } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:enrolled-manual-reinstall-does-not-reach-elevation-or-delist'
+    Throws { . $routeBody } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:enrolled-manual-reinstall-does-not-reach-elevation-or-delist'
     Yes ($fixture.checked -eq 1) 'self-pull:manual-routing-uses-entry-readback'
     $fixture.enrolled = $false
-    . $route
+    . $routeBody
     Yes ($mode -ceq 'Reinstall' -and -not $recovery) 'self-pull:legacy-first-enrollment'
     $fixture.present = $false
-    . $route
+    . $routeBody
     Yes ($mode -ceq 'Fresh' -and -not $recovery) 'self-pull:fresh-still-enters-install'
 
     $fixture.enrolled = $true
