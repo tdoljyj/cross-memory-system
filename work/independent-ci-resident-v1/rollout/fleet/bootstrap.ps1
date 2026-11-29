@@ -1934,7 +1934,7 @@ function Complete-FleetReinstall([string]$progressFile, $context, $delivery, [st
   }
 }
 
-function Assert-FleetCompletedReinstallCanRetarget($progress, $context) {
+function Assert-FleetCompletedReinstallCanRetarget($progress, $context, $delivery) {
   $receipt = [string](Get-Key $progress 'previewReceipt')
   $grant = $receipt.Split('.')[0]
   # The old journal recorded complete only after return. Its preview and Binding identify that operation.
@@ -1943,6 +1943,37 @@ function Assert-FleetCompletedReinstallCanRetarget($progress, $context) {
       (Get-Key $progress 'bindingId') -cne $context.bindingId -or
       (Get-Key $progress 'bindingGeneration') -ne $context.bindingGeneration) {
     throw 'FLEET_REINSTALL_FINISH_PREVIOUS_TARGET'
+  }
+  if ($delivery) {
+    $operation = Get-FleetProgressMaintenanceId $progress
+    $proof = Get-Key $progress 'completion'
+    $receiptSha = Get-Key $proof 'receiptSha256'
+    $sourceSha = Get-Key $proof 'sourceSha256'
+    if ($operation -ceq $delivery.operationId -or (Get-Key $proof 'grantId') -cne $grant -or
+        (Get-Key $proof 'nodeId') -cne $delivery.nodeId -or $sourceSha -cnotmatch '^[0-9a-f]{64}$' -or
+        $receiptSha -cne $delivery.installReceiptSha256) { throw 'FLEET_REINSTALL_PREVIOUS_RESULT_UNCONFIRMED' }
+
+    # pending.json now points at the new delivery. Find the old result by its journal UUID.
+    Assert-FleetDeliveryTrust $FleetDeliveryRoot
+    $resultPath = $null
+    $subject = @{ operationId = $operation; grantId = $grant; sourceSha256 = $sourceSha
+      nodeId = $delivery.nodeId; bindingGeneration = $progress.bindingGeneration }
+    foreach ($request in (Get-ChildItem -LiteralPath $FleetDeliveryRoot -Directory -Force -ErrorAction Stop)) {
+      if ($request.Name -cnotmatch '^[0-9a-f]{64}$') { continue }
+      Assert-FleetDeliveryTrust $request.FullName
+      $directory = Join-Path $request.FullName $operation
+      if ($null -eq (Get-FleetPathItem $directory)) { continue }
+      Assert-FleetDeliveryTrust $directory
+      if ($resultPath) { throw 'FLEET_REINSTALL_PREVIOUS_RESULT_UNCONFIRMED' }
+      $resultPath = Join-Path $directory 'result.json'
+      $subject.requestSha256 = $request.Name
+    }
+    if (-not $resultPath -or $null -eq (Get-FleetPathItem $resultPath)) { throw 'FLEET_REINSTALL_PREVIOUS_RESULT_UNCONFIRMED' }
+    Assert-FleetDeliveryTrust $resultPath
+    $result = Read-FleetConnectionJson $resultPath
+    try { Assert-FleetDeliveryResult $result $subject $receiptSha (Get-Key $proof 'returnReceiptId') }
+    catch { throw 'FLEET_REINSTALL_PREVIOUS_RESULT_UNCONFIRMED' }
+    return
   }
   # A pending delivery for this operation still needs its original result path.
   $deliveryRoot = 'C:\ProgramData\CluedFleetDelivery'
@@ -2131,7 +2162,7 @@ function Invoke-Stage {
       }
       if ($null -ne (Get-FleetPathItem $journalRoot)) {
         Assert-FleetJournalRoot $journalRoot
-        $progress = Read-FleetProgress $progressFile $context -ArchiveStaleFresh -RetargetReinstall -ReadPreviousCompletedReinstall:$hasTargetPreview
+        $progress = Read-FleetProgress $progressFile $context -ArchiveStaleFresh -RetargetReinstall -ReadPreviousCompletedReinstall:($hasTargetPreview -or $delivery)
         if ($null -eq $progress) {
           if ([IO.Directory]::Exists($journalRoot) -and @(Get-ChildItem -LiteralPath $journalRoot -Force -ErrorAction Stop).Count -eq 0) {
             [IO.Directory]::Delete($journalRoot)
@@ -2330,7 +2361,7 @@ function Invoke-Stage {
           Confirm-FleetStagePreview $preview $context $PreviewReceipt $ZeroNodeConsent.IsPresent $delivery
         }
         if ($previousComplete) {
-          Assert-FleetCompletedReinstallCanRetarget $progress $context
+          Assert-FleetCompletedReinstallCanRetarget $progress $context $delivery
           $progress = New-FleetRetargetedReinstallProgress $context $progress
         }
         if ($resumeAsReinstall) {
