@@ -467,9 +467,11 @@ export function residentSelfPull({ root, repository, clock = Date.now,
       // The existing rollback notices own both rollback outcomes.
       return;
     }
+    // 旧探询缺少维护信息时，台账可能只有 NEEDS_REINSTALL。资格补齐后重新向 Broker 取受保护的拒绝凭据。
+    const canRefreshRefusal = needsSeal(target) && target.holder_package && target.reinstall_eligible === true;
     if (last?.grantId === target.grant_id && (['CURRENT', 'REFUSED'].includes(last.phase)
       || (last.phase === 'NEEDS_REINSTALL' && matchesFleetTarget(last.targetFingerprint, target)
-        && (!needsSeal(target) || last.reinstall)))) return;
+        && (!canRefreshRefusal || last.reinstall?.refusalId)))) return;
     if (!idle || (onDuty && !idle.queueEmpty) || stopped || (op && MOVING.has(op.state))
       || await paused()) return;
     const bundle = byTarget(root, target);
@@ -533,9 +535,11 @@ export function residentSelfPull({ root, repository, clock = Date.now,
       const latest = await observe();
       const op = (await read(at('upgrade', 'status.json')))?.op;
       const target = latest?.fleetTarget;
-      // For launch the Broker binds the current target/duty with a live probe
-      // after this reservation. The resident attests only to its local queue.
-      const confirmed = canStart?.queueEmpty === true && !MOVING.has(op?.state) && !(await paused()) && !stopped &&
+      // 待命节点本机空闲时，队列仍可能有车队待办。Broker 在持有空闲保留时重验目标、当班和服务端活动。
+      const standbyReinstall = launch !== null && latest?.onDuty === false && target.reinstall_eligible === true &&
+        matchesFleetTarget(ping.targetFingerprint, target);
+      const queueIdle = canStart?.queueEmpty === true || (canStart?.queueEmpty === false && standbyReinstall);
+      const confirmed = queueIdle && !MOVING.has(op?.state) && !(await paused()) && !stopped &&
         (launch !== null || latest?.onDuty === true &&
           matchesFleetTarget(last?.targetFingerprint, target) && matchesFleetTarget(ping.targetFingerprint, target));
       const ack = { requestId: id, nonce: ping.nonce, expiresAt: ping.expiresAt, idle: confirmed };

@@ -970,6 +970,105 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   assert.deepEqual((await fs.readdir(changed.deliveryRoot)).sort(), ['interactive.ps1', 'task.fixture.json']);
 });
 
+test('DESK 补发重装资格后为已有 g000033 台账重取 Broker 拒绝凭据', async t => {
+  const { residentSelfPull, targetFingerprint, byTarget, names } = await lanes();
+  const root = await tempDir(t, 'legacy-reinstall-qualification');
+  const time = Date.parse('2026-11-29T09:38:03.163Z');
+  const grant = { decision: '44e3032d-8288-402c-b7de-1050ea6f7745',
+    receipt: 'e869cc57-eda0-4f3a-96a5-c38377176383', acceptedAt: '2026-11-29T08:49:15Z' };
+  const request = { contract: REQUEST_CONTRACT, repository, version: 'g000033',
+    commit: 'aedd6ecff64fe4b77e9ccba09dc5ff0b4b7a6954',
+    archive_sha256: '424e7d49bee0434637be605268997757a83843dcd99cb487605ec9a8118174bd',
+    ciSourceManifestSha256: '820b249e29577223e9f2949c58fd20c73d5151796d5458ddf274a7175c2c8bb8',
+    firstInstallKitSha256: '684780a4833fade2e4669641d2a221eed53720119f3f17c4e317d19ca7d00e8b',
+    fleetRefs: { ...fleetFacts(), ownerAuthorizationRef: randomUUID(), publisherQualificationRef: randomUUID(),
+      ownerPackageAcceptanceRef: randomUUID() } };
+  const requestBytes = json(request);
+  const target = { repository, version: request.version, grant_id: grant.decision, receipt_id: grant.receipt,
+    accepted_at: '2026-11-29T08:49:15.410524+00:00', archive_sha256: request.archive_sha256,
+    request_sha256: sha(requestBytes), acceptance_sha256: sha(acceptanceBytes(acceptanceOf(request, grant))), other_sources: [] };
+  const fingerprint = targetFingerprint(target);
+  const bundle = byTarget(root, target);
+  async function put(file, bytes) {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, bytes);
+  }
+  const state = path.join(root, 'state', 'fleet-pull.json');
+  const probe = path.join(root, 'broker', 'renew-ci.json');
+  const observe = fleetTarget => put(probe, json({ at: new Date(time).toISOString(), onDuty: false, code: null, fleetTarget }));
+  const code = 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION';
+  await put(state, json({ targetVersion: target.version, grantId: grant.decision, phase: 'NEEDS_REINSTALL', code,
+    requestId: null, targetFingerprint: fingerprint, reinstall: { repository, archiveSha256: target.archive_sha256,
+      requestSha256: target.request_sha256, acceptanceSha256: target.acceptance_sha256 } }));
+  await put(path.join(bundle, names(target).request), requestBytes);
+  await put(path.join(bundle, 'ready.json'), json({ grantId: grant.decision }));
+  await put(path.join(bundle, 'reinstall.json'), json({ targetFingerprint: fingerprint, ready: true }));
+  const submissions = [];
+  const resident = residentSelfPull({ root, repository, clock: () => time, deliveryRoot: null,
+    submit: async (id, payload) => {
+      await put(path.join(root, 'broker', 'requests', `${id}.json`), json(payload));
+      submissions.push({ id, payload });
+    } });
+  const idle = { queueEmpty: true };
+  await observe(target);
+  await resident.tick(idle);
+  assert.deepEqual(submissions, [], '缺服务端资格时继续等待');
+
+  const eligible = { ...target, holder_package: { classification: 'legacy', maintenance: 'delisted' },
+    operation_id: '4064c82b-0000-4000-8000-000000000000', has_other_healthy: false, install_ready: false,
+    reinstall_eligible: true, reinstall_busy: false };
+  await observe({ ...eligible, reinstall_eligible: false });
+  await resident.tick(idle);
+  assert.deepEqual(submissions, [], '资格明确为否时保持原台账');
+  await observe(eligible);
+  await resident.tick(idle);
+  assert.deepEqual(submissions.map(({ payload }) => payload), [{ kind: 'fleet-pull', grantId: grant.decision }]);
+  const refusalId = submissions[0].id;
+  await put(path.join(root, 'broker', 'responses', `${refusalId}.json`), json({ requestId: refusalId,
+    grantId: grant.decision, status: 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL', delivered: false, code, targetFingerprint: fingerprint }));
+  await resident.tick(idle);
+  await resident.tick(idle);
+  assert.deepEqual(submissions[1]?.payload, { kind: 'fleet-reinstall', grantId: grant.decision, refusalId });
+  assert.equal((await read(state)).reinstall.phase, 'PREPARING');
+  await resident.tick(idle);
+  assert.equal(submissions.length, 2, '同一拒绝凭据只提交一次');
+});
+
+test('DESK 待命且仅有排队工作时能确认重装启动空闲', async t => {
+  const { residentSelfPull, targetFingerprint } = await lanes();
+  const time = Date.parse('2026-11-29T09:39:58.633Z');
+  const target = { repository, version: 'g000033', grant_id: '44e3032d-8288-402c-b7de-1050ea6f7745',
+    receipt_id: 'e869cc57-eda0-4f3a-96a5-c38377176383', accepted_at: '2026-11-29T08:49:15.410524+00:00',
+    request_sha256: 'a6b6d7bc5ce1792c1304e275d3b2a5d15caba5d7a7bd1c160460d564465a7b3b',
+    archive_sha256: '424e7d49bee0434637be605268997757a83843dcd99cb487605ec9a8118174bd',
+    acceptance_sha256: '3edf7a3e4ddb323027556dfca74a2c57192ff9e3a9c8718ab801aac0416d327d',
+    other_sources: [], holder_package: { classification: 'legacy', maintenance: 'delisted' }, reinstall_eligible: true };
+  const fingerprint = targetFingerprint(target);
+  for (const scenario of [
+    { name: '仅排队', queue: { queueEmpty: false }, expected: true },
+    { name: '本机忙碌', queue: null, expected: false },
+    { name: '已当班', queue: { queueEmpty: false }, onDuty: true, expected: false },
+    { name: '目标变动', queue: { queueEmpty: false }, differentTarget: true, expected: false },
+  ]) await t.test(scenario.name, async t => {
+    const root = await tempDir(t, 'legacy-reinstall-idle');
+    async function put(file, value) {
+      const full = path.join(root, file);
+      await fs.mkdir(path.dirname(full), { recursive: true });
+      await fs.writeFile(full, json(value));
+    }
+    const requestId = randomUUID(), expiresAt = time + 30_000;
+    await put('broker/renew-ci.json', { at: new Date(time).toISOString(), code: null, onDuty: scenario.onDuty ?? false,
+      fleetTarget: scenario.differentTarget ? { ...target, grant_id: randomUUID() } : target });
+    await put('broker/responses/reinstall-idle.json', { requestId, operationId: randomUUID(), expiresAt });
+    await put(`broker/responses/${requestId}.idle`, { requestId, nonce: randomUUID(), expiresAt, targetFingerprint: fingerprint });
+    await Promise.all([fs.mkdir(path.join(root, 'broker', 'requests')), fs.mkdir(path.join(root, 'state'))]);
+    const resident = residentSelfPull({ root, repository, clock: () => time, deliveryRoot: null });
+    await resident.confirmIdle(scenario.queue);
+    assert.equal((await read(path.join(root, 'broker', 'requests', `${requestId}.idle`))).idle, scenario.expected);
+    assert.equal(await resident.holdingIdle(), scenario.expected);
+  });
+});
+
 test('重装维护资格和中断投递均按同一封存目标恢复', async t => {
   const { residentSelfPull, targetFingerprint, byTarget } = await lanes();
   for (const scenario of ['handover', 'restart', 'unknown']) await t.test(scenario, async t => {
