@@ -33,6 +33,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { NODE_NAME, operationalIntakePause } from './node-duty.mjs';
+import { NODE_RESOURCE_HOLDER } from './host-capacity.mjs';
+import { RESOURCE_ONLY_SOURCE } from './intake-pause.mjs';
 import { fleetEvidencePayload, freshDeliveryTime } from './fleet-delivery-evidence.mjs';
 import { parseIncluded } from './poller.mjs';
 
@@ -84,11 +86,16 @@ const iso = ms => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
 const isoOf = v => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : null);
 const plain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const tokenHash = token => createHash('sha256').update(token, 'utf8').digest('hex');
+const RESOURCE_ALERT_TEXT = Object.freeze({
+  no_target: '没有合格后备', safe_point_unconfirmed: '安全点未确认', external_write_unsettled: '还有未裁决的外部写入',
+  handover_refused: '移交被服务端拒绝', switch_off: '自动换班已关闭',
+});
+const resourceAlertReason = reason => typeof reason === 'string' && Object.hasOwn(RESOURCE_ALERT_TEXT, reason);
 
 // The server's p_input from what the companion sees (exactly the keys ci_node_heartbeat_v1 accepts). status: status.mjs#parseStatus
 // or null; serviceRunning: true | false | null (SCM unreadable: the snapshot's freshness stands in, the server needs a boolean).
 export function heartbeatPayload({ nodeName, scope, status, statusError = false, serviceRunning = null, now, minimumAge = 0,
-  protocolVersion = 1, delivery = null, deliveryNow = now }) {
+  protocolVersion = 1, delivery = null, deliveryNow = now, resourceHandover = false }) {
   const age = status && Number.isFinite(status.writtenAt) ? Math.max(minimumAge, now - status.writtenAt) : null;
   const fresh = !!status && !statusError && age !== null && age <= SNAPSHOT_FRESH_MS;
   const running = [true, false].includes(serviceRunning) ? serviceRunning : fresh;
@@ -119,6 +126,21 @@ export function heartbeatPayload({ nodeName, scope, status, statusError = false,
     ci_source_manifest_sha256: fresh && HEX64.test(source ?? '') ? source : null, service_running: running,
     snapshot_age_seconds: age === null ? null : Math.min(999_999_999, Math.floor(age / 1000)) };
   if (NODE_NAME.test(nodeName ?? '')) p.node_name = nodeName;
+  if (resourceHandover && protocolVersion === 1) {
+    const observedAt = readable && status.writtenAt <= now ? status.writtenAt : now;
+    const r = status?.intakePause?.resource;
+    p.resource_hold = { observed_at: iso(observedAt) };
+    if (state === 'INTAKE_PAUSED' && status.writtenAt <= now &&
+        r?.source === RESOURCE_ONLY_SOURCE && /^[0-9a-f]{32}$/.test(r.episode ?? '')
+        && Number.isFinite(r.observedAt) && r.observedAt <= observedAt && now - r.observedAt <= SNAPSHOT_FRESH_MS
+        && Math.max(0, minimumAge) + observedAt - r.observedAt <= SNAPSHOT_FRESH_MS
+        && status.intakePause.until > now && status.intakePause.holders?.length === 1
+        && status.intakePause.holders[0]?.holder === NODE_RESOURCE_HOLDER
+        && status.intakePause.holders[0].until === status.intakePause.until) {
+      Object.assign(p.resource_hold, { source: r.source, episode: r.episode,
+        safe: r.safe === true && status.current == null && status.executor?.state !== 'RUNNING' });
+    }
+  }
   const evidence = readable ? fleetEvidencePayload(delivery) : null;
   if (evidence && evidence.windowsSourceSha256 === p.ci_source_manifest_sha256 &&
       freshDeliveryTime(evidence.brokerObservedAt, deliveryNow) && freshDeliveryTime(evidence.linuxObservedAt, deliveryNow)) p.fleet_delivery = evidence;
@@ -127,7 +149,8 @@ export function heartbeatPayload({ nodeName, scope, status, statusError = false,
 }
 
 // What a change means: anything but the snapshot's age (which moves every pass).
-const fingerprint = p => JSON.stringify({ ...p, snapshot_age_seconds: null, fleet_delivery: null, fleet_runtime: null });
+const fingerprint = p => JSON.stringify({ ...p, snapshot_age_seconds: null, fleet_delivery: null, fleet_runtime: null,
+  resource_hold: p.resource_hold ? { ...p.resource_hold, observed_at: null } : null });
 
 // 用安装身份和交付证据读取的状态字段识别代次。状态只刷新写入时间时，保留同代在途读取。
 function deliveryIdentity(status) {
@@ -178,7 +201,14 @@ export function parseHeartbeatReply(v) {
       to: UUID.test(h.to_binding_id ?? '') ? h.to_binding_id.toLowerCase() : null, at, trigger: typeof h.trigger === 'string' && h.trigger.length <= 64 ? h.trigger : null,
       createdAt: isoOf(h.created_at) }));
   }
+  const resourceAlerts = [];
+  for (const a of Array.isArray(v.resource_handover_alerts) ? v.resource_handover_alerts.slice(0, 50) : []) {
+    const at = isoOf(a?.next_check_at);
+    if (!UUID.test(a?.receipt_id ?? '') || !resourceAlertReason(a?.reason) || !at) continue;
+    resourceAlerts.push({ receiptId: a.receipt_id.toLowerCase(), at, reason: a.reason });
+  }
   return { ok: true, receivedAt: isoOf(v.received_at), tokenRefused: false, notRegistered: false, serverNotReady: false, connectionOnly: false, autoHandovers: Object.freeze(autoHandovers), watchdogTickAt, watchdogStale,
+    ...(v.resource_handover === true ? { resourceHandover: true, resourceAlerts } : {}),
     nodeBindingId: UUID.test(v.node_binding_id ?? '') ? v.node_binding_id.toLowerCase() : null, viaLink: typeof v.via_link === 'boolean' ? v.via_link : null };
 }
 
@@ -233,8 +263,15 @@ export function serviceRunningFrom(r) {
 // The compute panel's issue comment for one automatic take-over to this node (only fixed words, this node's name and the
 // receipt's own values: connection ids, not names, are what the server lists).
 export function handoverComment(h, ownerLogin, nodeName) {
+  if (h.reason) {
+    return `${HANDOVER_MARKER(h.receiptId)}\n@${ownerLogin} 节点 ${nodeName} 因资源红线停收，交班等待：${RESOURCE_ALERT_TEXT[h.reason]}。看门狗预计复判 ${h.at}，回执 ${h.receiptId}。`;
+  }
   const from = h.from ? `连接 ${h.from}` : '原持有节点';
-  return `${HANDOVER_MARKER(h.receiptId)}\n@${ownerLogin} 自动接班：ci-admission 已从${from}交给本节点 ${nodeName}（${h.at ?? '时刻未知'}，回执 ${h.receiptId}）。服务端看门狗判定原持有节点失联；不会自动交回，需要时请在 /bindings 用一键移交。`;
+  const triggers = { [RESOURCE_ONLY_SOURCE]: '原持有节点持续因资源红线停收，且已到安全点', silence: '原持有节点失联',
+    service_not_running: '原持有节点服务未运行或状态过期', halted: '原持有节点持续 HALT', fleet_holder_package_revoked: '原持有节点的包已撤销' };
+  const trigger = Object.hasOwn(triggers, h.trigger) ? triggers[h.trigger]
+    : CODE.test(h.trigger ?? '') ? `原持有节点自报故障 ${h.trigger}` : '自动接班条件已满足';
+  return `${HANDOVER_MARKER(h.receiptId)}\n@${ownerLogin} 自动接班：ci-admission 已从${from}交给本节点 ${nodeName}（${h.at ?? '时刻未知'}，回执 ${h.receiptId}）。服务端看门狗判定${trigger}。需要交回时请在 /bindings 用一键移交。`;
 }
 
 const validIssue = issue => Number.isSafeInteger(issue) && issue > 0;
@@ -353,7 +390,7 @@ export class CompanionHeartbeat {
       const delivery = deliverySample && at - deliverySample.started <= NODE_HEARTBEAT_EVERY_MS &&
         deliverySample.value?.installGeneration === status?.versions?.localInstallGeneration ? deliverySample.value : null;
       const payload = heartbeatPayload({ nodeName: this.nodeName, scope: this.scope, status, minimumAge,
-        now, protocolVersion: this.protocolVersion, serviceRunning, delivery,
+        now, protocolVersion: this.protocolVersion, serviceRunning, delivery, resourceHandover: this.resourceHandover,
         deliveryNow: delivery ? Math.max(now, deliverySample.wallTime + at - deliverySample.started) : now });
       if (lastSucceeded && at - lastAttempt < NODE_HEARTBEAT_EVERY_MS && fingerprint(payload) === this.lastFingerprint) return;
       const value = token.value;
@@ -432,7 +469,7 @@ export class CompanionHeartbeat {
     try { status = await this.readStatus(); } catch { statusError = true; }
     try { running = await this.serviceRunning(); } catch { running = null; }
     const input = { nodeName: this.nodeName, scope: this.scope, status, statusError, serviceRunning: running, now,
-      protocolVersion: this.protocolVersion };
+      protocolVersion: this.protocolVersion, resourceHandover: this.resourceHandover };
     let payload = heartbeatPayload(input);
     const changed = this.lastFingerprint !== null && fingerprint(payload) !== this.lastFingerprint;
     // A clock that went back (now < lastSentAt) is due at once: waiting for it to catch up would be silence to the server, whose own
@@ -449,6 +486,7 @@ export class CompanionHeartbeat {
   }
 
   recordReply(payload, r, now) {
+    if (r?.ok || r?.errorKind === 'SERVER_REJECTED') this.resourceHandover = r.resourceHandover === true;
     this.updateDiagnostics({ lastErrorKind: heartbeatError(r), lastServerAckAt: (r?.ok ? isoOf(r.receivedAt) : null) ?? this.diagnostics.lastServerAckAt });
     this.lastSentAt = now;
     if (r?.notRegistered === true) {
@@ -495,12 +533,13 @@ export class CompanionHeartbeat {
     if (stale === true) {
       void this.say(`watchdog-stale:${r.watchdogTickAt ?? 'never'}`, '自动接班看门狗未运行', `服务端看门狗${r.watchdogTickAt !== null ? `自 ${iso(r.watchdogTickAt)} 起` : ''}没有运行（超过 5 分钟）：失联的节点不会被自动交出。请检查 KooYomi 的 pg_cron 作业 clued-ci-admission-failover。`);
     }
-    // The server lists only take-overs to this node's connection.
-    for (const h of r.autoHandovers ?? []) {
+    // 接班回执只给新持有者，资源告警只给报告停收的节点。
+    for (const h of [...(r.autoHandovers ?? []), ...(r.resourceAlerts ?? [])]) {
       const created = Date.parse(h.createdAt ?? '');
       if (Number.isFinite(created) && !(this.autoHandoverSince >= created)) this.autoHandoverSince = created;
       if (this.handovers.has(h.receiptId)) continue;
-      const receipt = { receiptId: h.receiptId, from: h.from ?? null, at: h.at ?? null };
+      const receipt = { receiptId: h.receiptId, from: h.from ?? null, at: h.at ?? null,
+        ...(h.reason ? { reason: h.reason } : {}), ...(h.trigger ? { trigger: h.trigger } : {}) };
       const receivedAt = this.clock();
       this.rememberHandover({ receipt, status: 'pending', issue: null, attempts: 0, firstSeenAt: receivedAt, retryAt: receivedAt });
       this.handoverDirty = true;
@@ -532,6 +571,7 @@ export class CompanionHeartbeat {
       if (!UUID.test(id) || id !== id.toLowerCase() || receipt?.receiptId !== id || !HANDOVER_STATES.has(record.status)
         || (receipt.from !== null && (typeof receipt.from !== 'string' || !UUID.test(receipt.from)))
         || (receipt.at !== null && isoOf(receipt.at) !== receipt.at)
+        || (receipt.reason !== undefined && (!resourceAlertReason(receipt.reason) || receipt.at === null))
         || ![record.attempts, record.firstSeenAt, record.retryAt].every(Number.isSafeInteger)
         || (record.status === 'unknown' && !validIssue(record.issue))) throw new Error('HANDOVER_OUTBOX_INVALID');
     }

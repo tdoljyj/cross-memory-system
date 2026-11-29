@@ -37,11 +37,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ResidentError, canonicalJson, check, exactKeys, isoNow, parseBoundedJson } from './canonical.mjs';
 import { exists, nonce, readBounded } from './store.mjs';
+import { NODE_RESOURCE_HOLDER } from './host-capacity.mjs';
 
 export const INTAKE_PAUSE_CONTRACT = 'clued.independent-ci.resident-intake-pause/1';
 export const INTAKE_RESUME_CONTRACT = 'clued.independent-ci.resident-intake-resume/1';
 export const INTAKE_STATE_CONTRACT = 'clued.independent-ci.resident-intake-pause-state/1';
 export const INTAKE_PAUSE_FILE = 'INTAKE-PAUSE.json';
+export const RESOURCE_ONLY_SOURCE = 'node_resource_only';
+export const isResourceGuardHold = hold => hold?.holder === NODE_RESOURCE_HOLDER && hold.requestSha256 === null;
 export const INTAKE_PAUSE_MAX_MS = 2 * 60 * 60_000;
 export const INTAKE_PAUSE_MAX_MINUTES = 120;
 // A request dated this far ahead of the executor's clock is refused (the writer's clock is wrong).
@@ -60,6 +63,10 @@ const at = v => (typeof v === 'string' && Number.isFinite(Date.parse(v))) ? Date
 
 // A request's own shape (the executor reads at most 1024 bytes of it). Returns the value with requestedAt in ms.
 export function validateIntakeRequest(v) {
+  return validateRequest(v, false);
+}
+
+function validateRequest(v, resourceGuard) {
   check(v !== null && typeof v === 'object' && !Array.isArray(v), 'INTAKE_REQUEST_REFUSED');
   if (v.contract === INTAKE_PAUSE_CONTRACT) {
     exactKeys(v, ['contract', 'holder', 'minutes', 'reason', 'requestedAt', 'nonce'], 'INTAKE_REQUEST_REFUSED');
@@ -68,7 +75,9 @@ export function validateIntakeRequest(v) {
     check(v.contract === INTAKE_RESUME_CONTRACT, 'INTAKE_REQUEST_REFUSED');
     exactKeys(v, ['contract', 'holder', 'reason', 'requestedAt', 'nonce'], 'INTAKE_REQUEST_REFUSED');
   }
-  check(HOLDER.test(v.holder ?? '') && v.holder !== UNCONFIRMED_HOLDER && reasonOk(v.reason) && NONCE.test(v.nonce ?? '') && at(v.requestedAt) !== null, 'INTAKE_REQUEST_REFUSED');
+  check(typeof v.holder === 'string' && HOLDER.test(v.holder) && v.holder !== UNCONFIRMED_HOLDER
+    && reasonOk(v.reason) && NONCE.test(v.nonce ?? '') && at(v.requestedAt) !== null, 'INTAKE_REQUEST_REFUSED');
+  check((v.holder === NODE_RESOURCE_HOLDER) === resourceGuard, 'INTAKE_REQUEST_REFUSED');
   return { ...v, requestedAtMs: at(v.requestedAt) };
 }
 
@@ -157,7 +166,15 @@ export class IntakePause {
   // A request as the next state, without writing it: { data, result }. Throws a ResidentError with the refusal's code.
   // result: { kind: 'intake-paused', holder, until, renewed } | { kind: 'intake-resumed', holder, held }.
   apply(request, requestSha256, now = this.clock()) {
-    const v = validateIntakeRequest(request);
+    return this.nextState(validateIntakeRequest(request), requestSha256, now);
+  }
+
+  applyResourceGuard(request, now = this.clock()) {
+    // 资源守卫没有外部请求文件。旧包对同名暂停保存过合成请求的散列，按来源不明处理。
+    return this.nextState(validateRequest(request, true), null, now);
+  }
+
+  nextState(v, requestSha256, now) {
     check(v.requestedAtMs <= now + INTAKE_REQUEST_SKEW_MS, 'INTAKE_REQUEST_CLOCK_SKEW');
     // An ended hold is dropped once no request as old as its last word could still be in force (such a request ends
     // within two hours of its requestedAt). A hold not yet marked ended stays until settle() has marked it.

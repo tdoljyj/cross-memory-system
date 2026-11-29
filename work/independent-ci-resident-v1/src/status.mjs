@@ -44,7 +44,8 @@ import { CODE, HEX40, HEX64, sha256, canonicalJson, check, exactKeys, parseBound
 import { writableUnderTest } from './production-root-guard.mjs';
 import { nonce, readBounded } from './store.mjs';
 import { reasonCodeList } from './queue.mjs';
-import { HOLDER, INTAKE_HOLDS_MAX } from './intake-pause.mjs';
+import { HOLDER, INTAKE_HOLDS_MAX, RESOURCE_ONLY_SOURCE } from './intake-pause.mjs';
+import { NODE_RESOURCE_HOLDER } from './host-capacity.mjs';
 import { parseRevokeHead, parseTrainLast, parseTrainNodes, parseTrainSweep } from './train.mjs';
 import { NODE_NAME, NODE_SOURCE } from './node-duty.mjs';
 import { StageTimings, parseTiming } from './stage-timing.mjs';
@@ -315,6 +316,20 @@ const TOP_V6 = ['contract', 'writtenAt', 'changedAt', 'pid', 'executor', 'halt',
 const TOP_V7 = [...TOP_V6, 'versions'];
 const TOP = [...TOP_V7, 'timing'];
 const ms = v => (typeof v === 'string' && Number.isFinite(Date.parse(v))) ? Date.parse(v) : (Number.isSafeInteger(v) && v > 0 ? v : null);
+
+function parseIntakePause(pause) {
+  if (!plain(pause)) return null;
+  const all = Array.isArray(pause.holders) ? pause.holders : [];
+  const holders = all.filter(h => typeof h?.holder === 'string' && HOLDER.test(h.holder)).slice(0, INTAKE_HOLDS_MAX)
+    .map(h => ({ holder: h.holder, since: ms(h.since), until: ms(h.until) }));
+  const until = ms(pause.until), r = pause.resource, observedAt = ms(r?.observedAt);
+  const resource = r?.source === RESOURCE_ONLY_SOURCE && typeof r.episode === 'string' && /^[0-9a-f]{32}$/.test(r.episode)
+    && typeof r.safe === 'boolean' && observedAt !== null && all.length === 1 && holders.length === 1
+    && holders[0].holder === NODE_RESOURCE_HOLDER && holders[0].since !== null && holders[0].until === until && until !== null
+    ? { source: r.source, episode: r.episode, observedAt, safe: r.safe } : null;
+  return { until, holders, ...(resource ? { resource } : {}) };
+}
+
 export function parseStatus(bytes) {
   const v = parseBoundedJson(bytes, STATUS_MAX_BYTES, 'STATUS_REFUSED');
   check(v && typeof v === 'object' && STATUS_CONTRACTS_READABLE.includes(v.contract), 'STATUS_REFUSED');
@@ -329,9 +344,7 @@ export function parseStatus(bytes) {
     halt: v.halt && typeof v.halt.code === 'string' && CODE.test(v.halt.code) ? { code: v.halt.code, at: Date.parse(v.halt.at) || null } : null,
     paused: v.paused === true,
     // A hold whose end the reader cannot read is still a hold (the companion then shows it without an end).
-    intakePause: v.intakePause && typeof v.intakePause === 'object' && !Array.isArray(v.intakePause)
-      ? { until: ms(v.intakePause.until), holders: Array.isArray(v.intakePause.holders) ? v.intakePause.holders.filter(h => typeof h?.holder === 'string' && HOLDER.test(h.holder))
-        .slice(0, INTAKE_HOLDS_MAX).map(h => ({ holder: h.holder, since: ms(h.since), until: ms(h.until) })) : [] } : null,
+    intakePause: parseIntakePause(v.intakePause),
     // The node (C1, C3); null: one node. A name that does not fit is no node: the companion falls back to its own. source: /6 only.
     node: v.node && typeof v.node === 'object' && NODE_NAME.test(v.node.name ?? '')
       ? { name: v.node.name, source: NODE_SOURCE.test(v.node.source ?? '') ? v.node.source : null, mode: NODE_MODES.includes(v.node.mode) ? v.node.mode : 'UNCERTAIN',
