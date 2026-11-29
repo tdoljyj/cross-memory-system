@@ -158,3 +158,16 @@ for (const [name, mode] of [
     assert.equal(run.status, 0, run.stdout + run.stderr);
   });
 }
+
+for (const [mode, name] of [
+  ['classify', '正式升级使旧伴随续跑过时，同归档和新归档都退回重装入口'],
+  ['refuse', '伴随续跑拒绝篡改并报告所有可验证的字段差异'],
+  ['handoff', '受保护的正式后继重装交接沿用本地进度并独立排空'],
+]) {
+  test(name, { skip: process.platform !== 'win32' }, async t => {
+    const dir = await tempDir(t, 'debug-stale-');
+    const fixture = fileURLToPath(new URL('../fleet/test/test-debug-install.ps1', import.meta.url));
+    const run = spawnSync(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fixture, '-Work', dir, '-StaleResume', mode], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+  });
+}

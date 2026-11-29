@@ -11,6 +11,8 @@ Add-Type -AssemblyName System.Web.Extensions   # JavaScriptSerializer (Windows P
 $here = $PSScriptRoot
 $DebugBase = ''
 $DebugRound = $false
+$recoveryRecord = $null
+$approval = $null
 $script:n = 0
 # Every failed check is named (a failure does not hide the checks after it); the run fails at the end when any did.
 $script:failures = New-Object Collections.Generic.List[string]

@@ -980,10 +980,14 @@ internal static class FleetPull {
         Renewal.Require(NodeProfileV2.Hash(resident),"FLEET_GENERATION_CHANGED");
         var raw=RenewalFiles.ReadProtected(Path.Combine(root,"config","resident-installed-manifest.json"),262144,false,null,false);
         Renewal.Require(Renewal.Digest(raw)==resident,"FLEET_GENERATION_CHANGED");
+        // JavaScriptSerializer can return ArrayList for the installed manifest.
+        // The same IList reader is used to pin the Broker's file-lock probe.
         var entry=SwapBroker.FleetManifestEntry(raw,relative);
+        string scriptHash=Renewal.Str(entry,"sha256");
+        Renewal.Require(NodeProfileV2.Hash(scriptHash),"FLEET_REINSTALL_ENTRY_CHANGED");
         var script=Path.Combine(root,"resident",resident,relative.Replace('/','\\'));
         var scriptBytes=RenewalFiles.ReadProtected(script,262144,false,null,false);
-        Renewal.Require(Renewal.Digest(scriptBytes)==Renewal.Str(entry,"sha256"),"FLEET_GENERATION_CHANGED");
+        Renewal.Require(Renewal.Digest(scriptBytes)==scriptHash,"FLEET_GENERATION_CHANGED");
         var psi=new ProcessStartInfo(@"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
             "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+script+
             "\" -VerifyInstalledEntry -ExpectedOperatorSid "+operatorSid+" -ExpectedEntrySha256 "+expected);
