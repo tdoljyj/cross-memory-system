@@ -325,9 +325,12 @@ function Read-FleetLiveProbe($connection) {
   $read = @{ action='fleet_maintenance'; command='status'; scope=$connection.scope
     node_id=(Get-Key $registered 'node_id'); binding_generation=(Get-Key $registered 'binding_generation') }
   $reply = Invoke-FleetNodeRpc $connection 'clued_work_verify_v1' $read
-  if ($reply -isnot [Collections.IDictionary] -or $reply['status'] -cne 'ok' -or $reply['node_id'] -cne $read.node_id -or
-      $reply['binding_generation'] -ne $read.binding_generation) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
-  if (-not $reply.Contains('fleet_target') -or $reply['on_duty'] -isnot [bool]) { throw 'FLEET_MAINTENANCE_STATUS_INCOMPLETE' }
+  # The reply is the serializer's Dictionary[string,object] (Hashtable in tests): its keys are asked with ContainsKey.
+  if ($reply -isnot [Collections.IDictionary] -or (Get-Key $reply 'status') -cne 'ok' -or (Get-Key $reply 'node_id') -cne $read.node_id -or
+      (Get-Key $reply 'binding_generation') -ne $read.binding_generation) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
+  if (-not $reply.ContainsKey('fleet_target') -or -not $reply.ContainsKey('on_duty') -or $reply['on_duty'] -isnot [bool]) {
+    throw 'FLEET_MAINTENANCE_STATUS_INCOMPLETE'
+  }
   @{ nodeId = $read.node_id; bindingId = (Get-Key $self 'binding_id'); bindingGeneration = $read.binding_generation
     onDuty = $reply['on_duty']; expiresAt = (Get-Key $self 'connection_expires_at'); fleetTarget = $reply['fleet_target'] }
 }

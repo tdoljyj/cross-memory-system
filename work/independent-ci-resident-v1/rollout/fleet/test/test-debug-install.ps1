@@ -617,13 +617,16 @@ if ($CompanionResume -or $StaleResume) {
           if ($script:connectFailure) { throw $script:connectFailure }
           $fixtureConnection
         }
+        # Both replies reach the reader as the real RPC's JavaScriptSerializer gives them, not as hashtables.
+        $replyJson = New-Object Web.Script.Serialization.JavaScriptSerializer
         function Invoke-FleetNodeRpc($connection, $rpc, $data) {
           $view = $script:live
           Assert-Test ($connection.nodeId -ceq $nodeId -and $connection.scope -ceq 'global') 'LIVE_READ_CONNECTION'
           if ($rpc -ceq 'clued_ci_connection_self_v1') {
             Assert-Test ($data.scope -ceq 'global' -and $data.Count -eq 1) 'LIVE_SELF_INPUT'
-            return @{status='ok'; contract='clued.ci.connection-self/1'; binding_id=$view.bindingId; connection_expires_at=$view.expiresAt
-              node=@{node_id=$view.nodeId; binding_generation=$view.bindingGeneration; state='active'}}
+            return $replyJson.DeserializeObject($replyJson.Serialize(@{status='ok'; contract='clued.ci.connection-self/1'
+              binding_id=$view.bindingId; connection_expires_at=$view.expiresAt
+              node=@{node_id=$view.nodeId; binding_generation=$view.bindingGeneration; state='active'}}))
           }
           Assert-Test ($rpc -ceq 'clued_work_verify_v1' -and $data.action -ceq 'fleet_maintenance' -and $data.command -ceq 'status' -and
             $data.scope -ceq 'global' -and $data.node_id -ceq $view.nodeId -and $data.binding_generation -eq $view.bindingGeneration) 'LIVE_READ_NOT_STATUS'
@@ -631,7 +634,7 @@ if ($CompanionResume -or $StaleResume) {
             has_other_healthy=$view.fleetTarget.has_other_healthy; install_ready=$false; state='delisted'; operation_id=$previousOp
             receipt_id=$previousDrain; fleet_target=$view.fleetTarget; on_duty=$view.onDuty}
           foreach ($key in $script:liveDrop) { [void]$reply.Remove($key) }
-          $reply
+          $replyJson.DeserializeObject($replyJson.Serialize($reply))
         }
         function Invoke-FixtureGenerate([bool]$consent) {
           $kept = $FleetResources.journalRoot

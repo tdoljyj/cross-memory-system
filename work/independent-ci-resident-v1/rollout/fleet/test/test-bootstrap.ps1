@@ -1891,6 +1891,16 @@ if (-not $CheckPreservedConnection) { exit 7 }
       Remove-UnlistedPrereqCache @{ items = @($item); debs = @() }
       Yes (-not [IO.Directory]::Exists($unlisted) -and [IO.File]::Exists((Join-Path $root ($sha + '\fixture.zip'))) -and
         [IO.Directory]::Exists($foreign)) 'prereq:unlisted-digests-removed-after-the-step'
+      # A digest directory that cannot be removed (a file in it held open) is skipped: the others go, the install goes on.
+      $held = Join-Path $root ('1' * 64)
+      $other = Join-Path $root ('2' * 64)
+      foreach ($dir in @($held, $other)) { [void][IO.Directory]::CreateDirectory($dir); [IO.File]::WriteAllText((Join-Path $dir 'old.zip'), 'old') }
+      $lock = [IO.File]::Open((Join-Path $held 'old.zip'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+      try {
+        $went = try { Remove-UnlistedPrereqCache @{ items = @($item); debs = @() }; 'on' } catch { 'threw: ' + $_.Exception.Message }
+      } finally { $lock.Dispose() }
+      Yes ($went -ceq 'on' -and -not [IO.Directory]::Exists($other) -and [IO.File]::Exists((Join-Path $root ($sha + '\fixture.zip')))) (
+        'prereq:a-failed-prune-stops-the-install ' + $went)
       Yes ($main -match '(?s)Get-InstallPrereq \$d \$debDir.*Remove-UnlistedPrereqCache \$m') 'prereq:the-bootstrap-prunes-after-the-step'
       Yes ($functions['Get-Prereq'] -notmatch 'Stopwatch|limitMs' -and $functions['Receive-Prereq'] -notmatch 'limitMs') 'prereq:no-total-download-deadline'
     } finally { $script:From = $keptFrom; $script:ReinstallPreflight = $keptPreflight }

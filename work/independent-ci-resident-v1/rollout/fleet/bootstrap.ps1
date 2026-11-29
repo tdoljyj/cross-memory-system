@@ -1416,12 +1416,15 @@ function Get-InstallPrereq($item, [string]$dest) {
   $file
 }
 
-# After the prerequisite step: only the digests the current manifest names stay in the lane's cache.
+# After the prerequisite step: only the digests the current manifest names stay in the lane's cache. A directory that
+# cannot be removed now is skipped (the next run tries again): this clean-up never stops the install.
 function Remove-UnlistedPrereqCache($m) {
   $root = Get-PrereqCacheRoot
   $listed = @(@($m['items']) + @($m['debs']) | Where-Object { $_ } | ForEach-Object { [string]$_['sha256'] })
   foreach ($dir in @(Get-ChildItem -LiteralPath $root -Directory -Force -ErrorAction Stop)) {
-    if ($dir.Name -cmatch '^[0-9a-f]{64}$' -and $dir.Name -cnotin $listed) { [IO.Directory]::Delete($dir.FullName, $true) }
+    if ($dir.Name -cmatch '^[0-9a-f]{64}$' -and $dir.Name -cnotin $listed) {
+      try { [IO.Directory]::Delete($dir.FullName, $true) } catch { }
+    }
   }
 }
 # L1: a zip expanded once per sha256 into the tools cache: into a new directory, marked complete, then renamed into place; a directory
