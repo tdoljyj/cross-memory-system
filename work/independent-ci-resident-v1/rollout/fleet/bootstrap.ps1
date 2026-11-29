@@ -2321,6 +2321,9 @@ function New-FleetStaleReinstallProgress($context, $previous, $record, $replacem
 # The live probe's clock, its one reading (a test gives its fixture time here instead of the machine's).
 function Get-FleetStaleReinstallNow { [DateTimeOffset]::UtcNow }
 
+# The stale reinstall fence's one wait (a test moves its fixture clock here instead of waiting).
+function Wait-FleetStaleReinstallClock([int]$seconds) { Start-Sleep -Seconds $seconds }
+
 # The server as it is now (Read-FleetLiveProbe through the node's own connection), judged against the approval.
 function Get-FleetStaleReinstallProbe($connection, $approval, [string]$expectedOperation) {
   Assert-FleetStaleReinstallProbe (Read-FleetLiveProbe $connection) $approval $expectedOperation
@@ -2489,7 +2492,7 @@ function Enter-FleetStaleReinstallFence([string]$residentRoot, $approval, $conte
   $until = (Get-FleetStaleReinstallNow).AddSeconds(600)
   while (-not (Test-FleetStaleReinstallResidentStopped)) {
     if ((Get-FleetStaleReinstallNow) -gt $until) { throw 'FLEET_STALE_REINSTALL_RESIDENT_NOT_STOPPED' }
-    Start-Sleep -Seconds 2
+    Wait-FleetStaleReinstallClock 2
   }
   Assert-FleetStaleReinstallResidentIdle $residentRoot
   Assert-FleetStaleReinstallSource $residentRoot $approval

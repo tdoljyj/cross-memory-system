@@ -1002,10 +1002,10 @@ if ($CompanionResume -or $StaleResume) {
             $script:fence.services[$Name] = 'Running'
             if ($Name -ceq 'CluedCIResident') { $script:fence.executor = $true }
           }
-          # Sleeping moves the fixture's clock instead of waiting; a wait with no end is stopped here.
-          function Start-Sleep([int]$Seconds, [int]$Milliseconds) {
+          # The fence's wait moves the fixture's clock instead of waiting; a wait with no end is stopped here.
+          function Wait-FleetStaleReinstallClock([int]$seconds) {
             $script:fence.sleeps++
-            $script:fence.slept += $Seconds
+            $script:fence.slept += $seconds
             if ($script:fence.sleeps -gt 1000) { throw 'FIXTURE_WAIT_UNBOUNDED' }
           }
           function Get-FleetStaleReinstallNow { $fixtureNow.AddSeconds($script:fence.slept) }
@@ -1014,33 +1014,18 @@ if ($CompanionResume -or $StaleResume) {
             if ([IO.File]::Exists($file)) { (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($file)) }
           }
           function Stop-FleetWindowsWriters { $script:fence.writers++ }
-          # Generation 33's confirmIdle (canStart={queueEmpty:false}): every challenge it sees is answered idle:false.
-          $generation33 = [PowerShell]::Create()
-          [void]$generation33.AddScript({
-            param([string]$responses, [string]$requests)
-            $js = New-Object Web.Script.Serialization.JavaScriptSerializer
-            $answered = @{}
-            $clock = [Diagnostics.Stopwatch]::StartNew()
-            while ($clock.Elapsed.TotalMinutes -lt 10) {
-              try {
-                $notice = Join-Path $responses 'reinstall-idle.json'
-                if ([IO.File]::Exists($notice)) {
-                  $id = [string]$js.DeserializeObject([IO.File]::ReadAllText($notice))['requestId']
-                  $challenge = Join-Path $responses ($id + '.idle')
-                  if (-not $answered.ContainsKey($id) -and [IO.File]::Exists($challenge)) {
-                    $asked = $js.DeserializeObject([IO.File]::ReadAllText($challenge))
-                    $pending = Join-Path $requests ($id + '.pending')
-                    [IO.File]::WriteAllText($pending, $js.Serialize(@{requestId=$asked['requestId']; nonce=$asked['nonce']
-                      expiresAt=$asked['expiresAt']; idle=$false}))
-                    [IO.File]::Move($pending, (Join-Path $requests ($id + '.idle')))
-                    $answered[$id] = $true
-                  }
-                }
-              } catch { }
-              [Threading.Thread]::Sleep(20)
+          # Generation 33's confirmIdle (canStart={queueEmpty:false}): the moment the idle notice is written beside its
+          # challenge, the resident answers that challenge idle:false. Answered in step, so nothing here waits on a clock.
+          $writeJournal = (Get-Command Write-FleetJournalJson -CommandType Function).ScriptBlock
+          function Write-FleetJournalJson([string]$file, $value) {
+            & $writeJournal $file $value
+            if ($file -ceq $notice) {
+              $js = New-Object Web.Script.Serialization.JavaScriptSerializer
+              $asked = $js.DeserializeObject([IO.File]::ReadAllText((Join-Path $brokerResponses ($value.requestId + '.idle'))))
+              [IO.File]::WriteAllText((Join-Path $brokerRequests ($value.requestId + '.idle')), $js.Serialize(@{requestId=$asked['requestId']
+                nonce=$asked['nonce']; expiresAt=$asked['expiresAt']; idle=$false}))
             }
-          }).AddArgument($brokerResponses).AddArgument($brokerRequests)
-          $generation33Run = $generation33.BeginInvoke()
+          }
           $failures = [Collections.Generic.List[string]]::new()
           $check = { param($ok, [string]$code) if (-not $ok) { $failures.Add($code) } }
           try {
@@ -1098,11 +1083,7 @@ if ($CompanionResume -or $StaleResume) {
             & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'CluedCIUpgrader' -and
               ($script:fence.starts -join ',') -ceq 'CluedCIUpgrader' -and -not $recoveryFence.residentStoppedByUs) (
               'R6_ALREADY_STOPPED ' + $code + ' stops=' + ($script:fence.stops -join ',') + ' starts=' + ($script:fence.starts -join ','))
-          } finally {
-            $generation33.Stop()
-            $generation33.Dispose()
-            [IO.File]::Delete($statusFile)
-          }
+          } finally { [IO.File]::Delete($statusFile) }
           Assert-Test ($failures.Count -eq 0) ('G10 ' + ($failures -join ' | '))
         }
         # G7 (second half): the journal is gone after completion: the one directory with this acceptance and a receipt is replayed.

@@ -1902,7 +1902,7 @@ if (-not $CheckPreservedConnection) { exit 7 }
       Yes ($went -ceq 'on' -and -not [IO.Directory]::Exists($other) -and [IO.File]::Exists((Join-Path $root ($sha + '\fixture.zip')))) (
         'prereq:a-failed-prune-stops-the-install ' + $went)
       Yes ($main -match '(?s)Get-InstallPrereq \$d \$debDir.*Remove-UnlistedPrereqCache \$m') 'prereq:the-bootstrap-prunes-after-the-step'
-      Yes ($functions['Get-Prereq'] -notmatch 'Stopwatch|limitMs' -and $functions['Receive-Prereq'] -notmatch 'limitMs') 'prereq:no-total-download-deadline'
+      Yes ($functions['Get-Prereq'] -notmatch '\.Elapsed|limitMs' -and $functions['Receive-Prereq'] -notmatch 'limitMs') 'prereq:no-total-download-deadline'
     } finally { $script:From = $keptFrom; $script:ReinstallPreflight = $keptPreflight }
   }
 
