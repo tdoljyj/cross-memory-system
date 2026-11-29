@@ -33,3 +33,17 @@ test('第 29 代回放上一代接口时能打包 Worker 及其应用依赖', as
     'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs',
   ]);
 });
+
+test('第 33 代接口在候选提交的迁移上真跑且零跳过', async () => {
+  const commit = execFileSync('git', ['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: root, encoding: 'utf8' }).trim();
+  const previous = { commit: 'aedd6ecff64fe4b77e9ccba09dc5ff0b4b7a6954' };
+  const result = await previousInterfaceCheck({ root, commit, previous, timeoutMs: PREVIOUS_INTERFACE_TIMEOUT_MS, testReader });
+
+  assert.equal(result.status, 'PASS');
+  assert.equal(result.commit, commit);
+  assert.equal(result.previousCommit, previous.commit);
+  assert.deepEqual(result.files, [
+    'apps/clued-cloud/tests/owner-grants-fleet-accept-door-db.test.mjs',
+    'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs',
+  ]);
+});
