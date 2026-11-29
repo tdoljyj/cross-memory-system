@@ -2286,11 +2286,14 @@ function New-FleetStaleReinstallProgress($context, $previous, $record, $replacem
   $next
 }
 
+# The live probe's clock, its one reading (a test gives its fixture time here instead of the machine's).
+function Get-FleetStaleReinstallNow { [DateTimeOffset]::UtcNow }
+
 function Get-FleetStaleReinstallProbe([string]$root, $approval, [string]$expectedOperation) {
   $probe = (Read-FleetRecoveryEvidence (Join-Path $root 'broker\renew-ci.json')).value
   $target = Get-Key $probe 'fleetTarget'
   $holder = Get-Key $target 'holder_package'
-  $now = [DateTimeOffset]::UtcNow
+  $now = Get-FleetStaleReinstallNow
   $at = [DateTimeOffset]::MinValue
   $expires = [DateTimeOffset]::MinValue
   # What refuses is what refused before; every item that does is named, not only the first.

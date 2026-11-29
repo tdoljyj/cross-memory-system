@@ -580,8 +580,11 @@ if ($CompanionResume -or $StaleResume) {
         $probeFile = Join-Path $root 'broker\renew-ci.json'
         $recoveryRoot = Join-Path $FleetDebugRoot 'recovery'
         # The Broker's projection as a healthy sole node shows it; $change edits one copy before it is written.
+        # The probe is judged at the fixture's time, not the machine's.
+        $fixtureNow = [DateTimeOffset]::Parse('2026-11-29T14:30:00Z')
+        function Get-FleetStaleReinstallNow { $fixtureNow }
         function Save-FixtureProbe([scriptblock]$change = {}) {
-          $now = [DateTimeOffset]::UtcNow
+          $now = $fixtureNow
           $probe = @{at=$now.AddSeconds(-5).ToString('o'); expiresAt=$now.AddMinutes(10).ToString('o'); code=$null; onDuty=$false
             nodeId=$nodeId; bindingId=$binding; bindingGeneration=1
             fleetTarget=@{repository='fixture/repo'; version='g000034'; grant_id=$nextGrant; receipt_id=$returned
