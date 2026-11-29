@@ -2450,14 +2450,16 @@ function Assert-FleetStaleReinstallResidentIdle([string]$root) {
   }
 }
 
-# The SCM has the resident stopped and no executor (the resident tree's src\service-main.mjs) is left running.
+# The SCM has the resident stopped and no executor (the resident runtime's node.exe running the resident tree's
+# src\service-main.mjs) is left running.
 function Test-FleetStaleReinstallResidentStopped {
   $resident = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIResident' })
   if ($resident.Count -ne 1 -or $resident[0].State -cne 'Stopped' -or $resident[0].ProcessId -ne 0) { return $false }
   $tree = Join-Path $FleetResources.ciRoot 'resident\resident\'
+  $node = Join-Path $FleetResources.ciRoot 'resident\runtime\node.exe'
   foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction Stop)) {
     $line = [string]$process.CommandLine
-    if ($line.IndexOf($tree, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+    if (([string]$process.ExecutablePath) -ieq $node -and $line.IndexOf($tree, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
         $line.IndexOf('\src\service-main.mjs', [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $false }
   }
   $true
@@ -2482,8 +2484,13 @@ function Enter-FleetStaleReinstallFence([string]$residentRoot, $approval, $conte
     $recoveryFence.residentStoppedByUs = $true
     Stop-Service -Name $resident[0].Name -ErrorAction Stop
   }
-  # The SCM can report Stopped before the executor's node child has left; the executor's own leave bounds this.
-  while (-not (Test-FleetStaleReinstallResidentStopped)) { Start-Sleep -Seconds 1 }
+  # The SCM can report Stopped before the executor's node child has left. As upgrade-apply's resident stop,
+  # 600 seconds; the release then starts the resident again.
+  $until = (Get-FleetStaleReinstallNow).AddSeconds(600)
+  while (-not (Test-FleetStaleReinstallResidentStopped)) {
+    if ((Get-FleetStaleReinstallNow) -gt $until) { throw 'FLEET_STALE_REINSTALL_RESIDENT_NOT_STOPPED' }
+    Start-Sleep -Seconds 2
+  }
   Assert-FleetStaleReinstallResidentIdle $residentRoot
   Assert-FleetStaleReinstallSource $residentRoot $approval
   $upgrader = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIUpgrader' })
@@ -2517,16 +2524,17 @@ function Enter-FleetStaleReinstallFence([string]$residentRoot, $approval, $conte
 # What the fence stopped and cleanup did not take over is started again; a failed start is recorded in the verdict.
 function Exit-FleetStaleReinstallFence([string]$residentRoot, $approval, $recoveryFence, $verdict) {
   $unconfirmed = [Collections.Generic.List[string]]::new()
-  if ($recoveryFence.residentStoppedByUs -and -not $recoveryFence.cleanupOwned) {
-    try { Start-Service -Name 'CluedCIResident' -ErrorAction Stop }
-    catch { $unconfirmed.Add('FLEET_STALE_REINSTALL_RESIDENT_RESTART_UNCONFIRMED') }
-  }
+  # The upgrader first: its start checks an empty inbox and no PAUSED, which a resident started before it could change.
   if ($recoveryFence.stoppedByUs -and -not $recoveryFence.cleanupOwned) {
     try {
       Assert-FleetStaleReinstallSource $residentRoot $approval
       Assert-FleetStaleReinstallUpgraderStopped
       Start-Service -Name 'CluedCIUpgrader' -ErrorAction Stop
     } catch { $unconfirmed.Add('FLEET_STALE_REINSTALL_UPGRADER_RESTART_UNCONFIRMED') }
+  }
+  if ($recoveryFence.residentStoppedByUs -and -not $recoveryFence.cleanupOwned) {
+    try { Start-Service -Name 'CluedCIResident' -ErrorAction Stop }
+    catch { $unconfirmed.Add('FLEET_STALE_REINSTALL_RESIDENT_RESTART_UNCONFIRMED') }
   }
   if ($verdict -and $unconfirmed.Count) { $verdict['recoveryFenceRelease'] = $unconfirmed -join ',' }
 }

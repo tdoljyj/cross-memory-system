@@ -957,15 +957,17 @@ if ($CompanionResume -or $StaleResume) {
           foreach ($dir in @($brokerResponses, $brokerRequests)) { [void][IO.Directory]::CreateDirectory($dir) }
           $notice = Join-Path $brokerResponses 'reinstall-idle.json'
           $tree = Join-Path $root ('resident\' + ('4' * 40))
-          $executorLine = '"C:\Program Files\nodejs\node.exe" "' + (Join-Path $tree 'src\service-main.mjs') + '"'
+          $runtimeNode = Join-Path $root 'runtime\node.exe'
+          $executorLine = '"' + $runtimeNode + '" "' + (Join-Path $tree 'src\service-main.mjs') + '"'
           $fenceContext = @{nodeConnection=$fixtureConnection}
           $script:fence = $null
-          function Reset-FixtureFence([string]$resident = 'Running', [string]$current = 'null', [int]$lingers = 0, [string]$currentAfterStop = 'null') {
+          function Reset-FixtureFence([string]$resident = 'Running', [string]$current = 'null', [int]$lingers = 0, [string]$currentAfterStop = 'null',
+              [switch]$Decoy) {
             foreach ($dir in @($brokerResponses, $brokerRequests)) {
               foreach ($file in @(Get-ChildItem -LiteralPath $dir -File -Force)) { [IO.File]::Delete($file.FullName) }
             }
             $script:fence = @{services=[ordered]@{CluedCIResident=$resident; CluedCISwapBroker='Running'; CluedCIUpgrader='Running'}
-              executor=($resident -ceq 'Running'); lingers=$lingers; lingered=0; currentAfterStop=$currentAfterStop; sleeps=0; writers=0
+              executor=($resident -ceq 'Running'); lingers=$lingers; lingered=0; currentAfterStop=$currentAfterStop; sleeps=0; slept=0; writers=0; decoy=$Decoy.IsPresent
               executorAtUpgraderStop=$null; stops=[Collections.Generic.List[string]]::new(); starts=[Collections.Generic.List[string]]::new()}
             [IO.File]::WriteAllText($statusFile, '{"executor":{"state":"DEFERRED"},"current":' + $current + '}')
             @{hold=$null; stoppedByUs=$false; residentStoppedByUs=$false; cleanupOwned=$false}
@@ -983,7 +985,9 @@ if ($CompanionResume -or $StaleResume) {
               if ($script:fence.lingers -gt 0) { $script:fence.lingers--; $script:fence.lingered++ } else { $script:fence.executor = $false }
             }
             @{ProcessId=7; ExecutablePath='C:\Windows\explorer.exe'; CommandLine='C:\Windows\explorer.exe'}
-            if ($script:fence.executor) { @{ProcessId=4242; ExecutablePath='C:\Program Files\nodejs\node.exe'; CommandLine=$executorLine} }
+            if ($script:fence.executor) { @{ProcessId=4242; ExecutablePath=$runtimeNode; CommandLine=$executorLine} }
+            # Another node naming the same file (an editor's, say) is not the executor.
+            if ($script:fence.decoy) { @{ProcessId=4343; ExecutablePath='C:\Program Files\nodejs\node.exe'; CommandLine=$executorLine} }
           }
           function Stop-Service([string]$Name, $ErrorAction) {
             $script:fence.stops.Add($Name)
@@ -998,7 +1002,13 @@ if ($CompanionResume -or $StaleResume) {
             $script:fence.services[$Name] = 'Running'
             if ($Name -ceq 'CluedCIResident') { $script:fence.executor = $true }
           }
-          function Start-Sleep { $script:fence.sleeps++ }
+          # Sleeping moves the fixture's clock instead of waiting; a wait with no end is stopped here.
+          function Start-Sleep([int]$Seconds, [int]$Milliseconds) {
+            $script:fence.sleeps++
+            $script:fence.slept += $Seconds
+            if ($script:fence.sleeps -gt 1000) { throw 'FIXTURE_WAIT_UNBOUNDED' }
+          }
+          function Get-FleetStaleReinstallNow { $fixtureNow.AddSeconds($script:fence.slept) }
           # As the real reader: a carrier not there yet reads as nothing.
           function Read-FleetConnectionJson([string]$file) {
             if ([IO.File]::Exists($file)) { (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($file)) }
@@ -1041,7 +1051,8 @@ if ($CompanionResume -or $StaleResume) {
               -not [IO.File]::Exists($notice) -and $recoveryFence.residentStoppedByUs -eq $true) ('R1_FENCE ' + $code + ' stops=' + ($script:fence.stops -join ','))
             $verdict = @{}
             Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
-            & $check (($script:fence.starts -join ',') -ceq 'CluedCIResident,CluedCIUpgrader' -and -not $verdict.ContainsKey('recoveryFenceRelease')) (
+            # The upgrader starts first: a resident started before it could fill the inbox the upgrader's start checks empty.
+            & $check (($script:fence.starts -join ',') -ceq 'CluedCIUpgrader,CluedCIResident' -and -not $verdict.ContainsKey('recoveryFenceRelease')) (
               'R1_RESTORE starts=' + ($script:fence.starts -join ','))
             # R2: a batch before the stop: refused, nothing stopped.
             $recoveryFence = Reset-FixtureFence -current '{"pr":1419}'
@@ -1069,8 +1080,18 @@ if ($CompanionResume -or $StaleResume) {
               $script:fence.services.CluedCIResident = 'Running'; $script:fence.executor = $true
               Invoke-FleetCleanup $fenceContext }).code
             & $check ($code -ceq 'FLEET_STALE_REINSTALL_RESIDENT_RESTARTED' -and $script:fence.writers -eq 0) ('R5_RESTARTED_RESIDENT ' + $code + ' writers=' + $script:fence.writers)
-            # R6: a resident already stopped with no batch passes; it is neither stopped nor started by the fence.
-            $recoveryFence = Reset-FixtureFence -resident 'Stopped'
+            # R7: the executor never leaves: after 600 seconds the fence refuses, and the release starts the resident again.
+            $recoveryFence = Reset-FixtureFence -lingers 100000
+            $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
+            $verdict = @{}
+            Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
+            & $check ($code -ceq 'FLEET_STALE_REINSTALL_RESIDENT_NOT_STOPPED' -and $script:fence.slept -ge 600 -and
+              ($script:fence.stops -join ',') -ceq 'CluedCIResident' -and ($script:fence.starts -join ',') -ceq 'CluedCIResident') (
+              'R7_EXECUTOR_NEVER_LEFT ' + $code + ' slept=' + $script:fence.slept + ' stops=' + ($script:fence.stops -join ',') +
+              ' starts=' + ($script:fence.starts -join ','))
+            # R6: a resident already stopped with no batch passes; it is neither stopped nor started by the fence. Another
+            # node naming the executor's file is not taken for it.
+            $recoveryFence = Reset-FixtureFence -resident 'Stopped' -Decoy
             $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
             $verdict = @{}
             Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
