@@ -35,6 +35,7 @@ const repo = DEFAULT_REPO;
 const sealMigration = '20261127120000_fleet_delivery_seal_v1.sql';
 const sourceRuleMigration = '20261127210000_fleet_sealed_source_rule_v1.sql';
 const receiptLookupMigration = '20261128170000_audit_receipt_object_lookup_idx.sql';
+const legacyReinstallMigration = '20261129172000_fleet_legacy_reinstall_route_v1.sql';
 const migrations = new URL('../supabase/migrations/', import.meta.url);
 const owner = id(1), project = id(2), primary = id(3), standby = id(4), retired = id(5);
 const otherProject = id(7), revoked = id(8);
@@ -263,9 +264,9 @@ async function seedPreviousSchema(t) {
     await human.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
       [owner, JSON.stringify({ sub: owner, role: 'authenticated', session_id: id(6), aal: 'aal1',
         amr: [{ method: 'password', timestamp: 1795000000 }] })]);
-    return { admin, anon, human, heartbeat, registerNode, connect, migrate, upgrade: async ({ before } = {}) => {
+    return { admin, anon, human, heartbeat, registerNode, connect, migrate, upgrade: async ({ from = sealMigration, before } = {}) => {
       assert.ok(names.includes(sealMigration), `缺迁移 ${sealMigration}`);
-      for (const name of names.filter(name => name >= sealMigration && (!before || name < before))) await migrate(name);
+      for (const name of names.filter(name => name >= from && (!before || name < before))) await migrate(name);
     }, close };
   } catch (error) {
     await close();
@@ -380,22 +381,33 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
       assert.match(dbErrors[0].message, /function clued_private\.fleet_delivery_registry_v1\(.*\) does not exist/);
       dbErrors.length = 0;
     });
-    await db.upgrade();
-    await t.test('发布门通过同一 SQL 快照核对 pending 交付迁移和实际续期接口', async () => {
+    await db.upgrade({ before: legacyReinstallMigration });
+    await t.test('发布门通过 SQL 快照核对交付迁移和 legacy 重装接口', async () => {
       const root = new URL('../../../', import.meta.url);
       const plan = releaseRequirements(w.build.source.commit, file => readFileSync(new URL(file, root)));
       await admin.query(`create schema supabase_migrations;
         create table supabase_migrations.schema_migrations(version text primary key, name text, statements text[])`);
-      for (const { file, name, version } of plan) {
+      const record = async ({ file, name, version }) => {
         const sql = await fs.readFile(new URL(file, migrations), 'utf8');
         await admin.query('insert into supabase_migrations.schema_migrations values ($1, $2, array[$3])', [version, name, sql]);
-      }
-      const snapshot = (await admin.query(readbackSql(plan)))[1].rows[0].jsonb_build_object;
+      };
+      const readSnapshot = async () => (await admin.query(readbackSql(plan)))[1].rows[0].jsonb_build_object;
+      const legacyIndex = plan.findIndex(({ file }) => file === legacyReinstallMigration);
+      assert.ok(legacyIndex >= 0, legacyReinstallMigration);
+      for (const row of plan.slice(0, legacyIndex)) await record(row);
+      const before = await readSnapshot();
+      assert.equal(before.interfaces.legacyReinstallRoute, false);
+      assert.deepEqual(missingMigrations(plan, before), plan.slice(legacyIndex).map(row => row.file));
+
+      await db.upgrade({ from: legacyReinstallMigration });
+      for (const row of plan.slice(legacyIndex)) await record(row);
+      const snapshot = await readSnapshot();
       assert.equal(snapshot.interfaces.pendingDelivery, true);
       assert.equal(snapshot.interfaces.deliveryRecipients, true);
       assert.equal(snapshot.interfaces.previousInterfaceGate, true);
       assert.equal(snapshot.interfaces.deliveryPeerRecipients, true);
       assert.equal(snapshot.interfaces.sealedSourceRule, true);
+      assert.equal(snapshot.interfaces.legacyReinstallRoute, true);
       assert.deepEqual(missingMigrations(plan, snapshot), []);
     });
     await t.test('发布端拒绝被替换的请求、tar、kit 和 Source', async () => {
