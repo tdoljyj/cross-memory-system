@@ -1128,13 +1128,8 @@ if ([IO.Directory]::Exists('C:\ProgramData\CluedFleetDelivery') -or $receipt.PSO
   $reinstallProblem = try {
     . $reinstallVerify
     $operator = if ($companionAccountRecord -and $companionAccountRecord -isnot [string]) { [string]$companionAccountRecord.operatorSid } else { $companionOwnerSid }
-    Assert-FleetDeliveryAcl $FleetDeliveryRoot $operator $false
-    Assert-FleetDeliveryAcl (Join-Path $FleetDeliveryRoot 'claims') $operator $true
-    $scheduler = New-Object -ComObject 'Schedule.Service'; $scheduler.Connect()
-    if (-not (Test-FleetReinstallTaskDefinition ($scheduler.GetFolder('\Clued').GetTask($FleetReinstallTask)) $operator)) { throw 'FLEET_REINSTALL_TASK_READBACK_MISMATCH' }
-    $entry = Join-Path $FleetDeliveryRoot 'interactive.ps1'
-    if ((Get-Item -LiteralPath $entry -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'FLEET_REINSTALL_ENTRY_CHANGED' }
-    if ($receipt.PSObject.Properties['fleetReinstallEntrySha256'] -and (Sha256File $entry) -cne $receipt.fleetReinstallEntrySha256) { throw 'FLEET_REINSTALL_ENTRY_CHANGED' }
+    if (-not $receipt.PSObject.Properties['fleetReinstallEntrySha256']) { throw 'FLEET_REINSTALL_ENTRY_NOT_INSTALLED' }
+    Assert-FleetReinstallEntry $operator $receipt.fleetReinstallEntrySha256
     $null
   } catch { [string]$_.Exception.Message }
   Record 'fleet-reinstall-task' ($null -eq $reinstallProblem) $reinstallProblem

@@ -25,6 +25,7 @@
 |---|---|---|
 | 接受这一版 | 在 Clued 确认页批准一次 `fleet.accept`（页上写版本、哈希与后果：全部登记节点原地升级，当班节点升级时 CI 暂停几分钟）。口头“接受”、手写的 Decision 都不起作用 | 无 |
 | 每台节点升级 | 自动审批开着：什么都不做。没开：在该节点 `upgrade\status.json` 的 `confirmUrl` 页面点一次批准 | 无 |
+| 已接入节点清洁重装 | 节点自行补齐资产。原安装操作员进入活动桌面，等待同一 bootstrap 的提示 | 确认一次 |
 | 当班节点 | 可用包当班可继续落地，有健康空闲的当前包备班时排空交班。旧方留作后备，服务端放行清理后才升级。 | 单机删旧重装须明确确认 |
 | 升级回滚了（`ROLLED_BACK_PAUSED`） | 看原因；恢复该节点 | 无 |
 
@@ -261,11 +262,11 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 
 ## 5. 每台节点：唯一入口 bootstrap.ps1（重装与首装）
 
-已注册交互入口的节点若确认无法原地升级，会从同一封存 Release 补齐重装资产。Broker 按接受请求钉住的候选校验单逐个校验，再发布到受保护的 `C:\ProgramData\CluedFleetDelivery`。节点在待命可维护或服务端交班释放后，使用安装确认的 Owner SID 和低权限交互任务启动下方同一入口。锁屏、断开连接或无人登录时等待。Owner 在活动桌面确认一次 bootstrap 的 UAC。若此次维护会中断 CI，提示在同一次 UAC 前显示。
+已接入的节点若确认无法原地升级，会从同一封存 Release 补齐重装资产。Broker 按接受请求钉住的候选校验单核验资产，发布交付和发启动许可前均读回本机交互入口。安装回执钉住脚本摘要。固定任务必须启用，并匹配原安装操作员 SID、低权限运行级别、固定动作和访问控制。校验通过后，Broker 才把交付发布到受保护的 `C:\ProgramData\CluedFleetDelivery`。锁屏、断开连接或账号不符时等待。原安装操作员在活动桌面确认一次 UAC。若此次维护会中断 CI，提示在同一次 UAC 前显示。
 
-进度见 `status.json` 的 `versions.fleetPull.reinstall`。例如 `DOWNLOADING`、`WAITING_FOR_HANDOVER`、`WAITING_FOR_OWNER_SESSION`、`PENDING_UAC`、`INSTALLING`、`VERIFYING` 和 `FAILED`。只有同一操作的安装回执、Linux 实况与服务端回归全都确认，才显示 `CURRENT`。摘要或封存不符时停止。取消 UAC 或中断的尝试需要 Owner 主动重新运行下方命令。已装旧节点若报 `FLEET_REINSTALL_ENTRY_NOT_INSTALLED`，首次通过下方同一命令安装交互入口。
+进度见 `status.json` 的 `versions.fleetPull.reinstall`。例如 `DOWNLOADING`、`WAITING_FOR_HANDOVER`、`WAITING_FOR_OWNER_SESSION`、`PENDING_UAC`、`INSTALLING`、`VERIFYING` 和 `FAILED`。同一操作的安装回执、Linux 实况与服务端回归齐备后才显示 `CURRENT`。入口任务被删除、禁用或定义漂移时返回 `FLEET_REINSTALL_TASK_READBACK_MISMATCH`。已接入节点从普通资产目录发起新重装时，bootstrap 在 UAC 前返回 `FLEET_REINSTALL_BROKER_REQUIRED`。
 
-在节点上、Owner 会话、**普通（非提权）窗口**，用系统自带的 Windows PowerShell 5.1。重装与首装是同一条命令，**没有任何节点参数**：
+空机首装、安装回执未登记交互入口的旧代首次接入（`FLEET_REINSTALL_ENTRY_NOT_INSTALLED`），以及已有同操作受保护进度且上一阶段已结束的人工恢复，均使用下面的命令。取消 UAC 或结果不明时先按操作记录判停。人工恢复需匹配原操作员、机器、操作和两个包摘要。用节点上原安装操作员的**普通（非提权）窗口**和系统自带的 Windows PowerShell 5.1：
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File <目录>\fleet-node-<v>.bootstrap.ps1 -From <目录>
@@ -278,7 +279,7 @@ bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象�
 1. 核资产集合与每个哈希（两份 sums 文件；多一个、少一个、哈希不符都拒绝）。
 2. 先核并获取已钉住的 node、python、git。进入安装路径时才下载其余前置与 `.deb`，逐个核 SHA-256 与字节数。
 3. 用 Windows 自带的 `tar.exe` 解出 `tree/`。`tar.exe` 写不了非 ASCII 文件名，所以构建器不许包里有这样的路径（第 2 节）；`prepare` 再逐文件核自己的字节，不信任解包工具。
-4. 有产品资源时先走现有升级通道。已到位、升级在途或已投递直接返回。旧装明确无法升级时以同包进入重装分流。只有完整盘点确认空机，才进入首装。提权阶段以同一把机器锁读回与本机、操作人和包摘要绑定的进度。
+4. 有产品资源时先走现有升级通道。已到位、升级在途或已投递直接返回。需要重装时先查本机安装回执和交互入口，按上述场景分流。盘点确认空机后进入首装。提权阶段在同一把机器锁下复核恢复操作编号和包摘要。
 5. 清洁重装使用节点现有准入凭据执行维护 RPC。服务端拒绝或无法确认清理资格时，安装器保留原装。显式退役和回滚需要各自的服务端授权。首装的 `BOOTSTRAP_DONE` 要求运行核验和 companion 切换成功。
 
 主机准备或提权阶段拒绝时，`HOST_PREPARATION_NOT_DONE` 带原拒绝码和消息。失败时若已生成安装计划或启动器报告，从结果的 `evidenceDirectory` 进入管理员专用留存目录。留存失败时，结果带 `evidenceError` 和保留的 `stagingDirectory`。
@@ -316,7 +317,7 @@ bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象�
 
 1. 正式封存后先让备班上报当前包、Windows 和 Linux 身份、近期健康和空闲。
 2. 旧当班完成在途批再交班，随后作为后备保留旧装。新当班主线推进读回成功，或无活满 12 小时且新当班自检通过后，服务端才释放后备。
-3. 安装器在 UAC 前查询其它健康节点。摘牌操作匹配目标包、节点与 Binding 代次，且 `install_ready=true` 时才能清理。单机删旧重装需要明确确认。
+3. Broker 发启动许可时复查封存目标、交互入口和当前空闲状态。安装器在 UAC 前查询其它健康节点。摘牌操作匹配目标包、节点与 Binding 代次，且 `install_ready=true` 时才能清理。单机删旧重装需要在同一次 UAC 前提示影响并取得同意。
 4. 服务端根据新启动后的当前包回执、自检和备班状态自动恢复节点。节点故障导致自动推进暂停时，按[运维手册 §5.1](../../docs/runbook.md#51-当班包不合格或无法核实)处理。
 5. 重试需要再次清理时，读回的 `drain_confirmed_at` 必须覆盖本次摘牌请求。换包后以新 Grant、预检回执和维护 UUID 重新摘牌，沿用同一份受保护的凭据暂存。
 6. 升级器在长操作期间独立更新锁心跳。服务仍在运行而心跳无法核实时，安装入口暂停。服务已停止才可将该升级视为已弃。
