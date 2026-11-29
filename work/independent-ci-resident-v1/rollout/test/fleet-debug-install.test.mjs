@@ -163,6 +163,7 @@ for (const [mode, name] of [
   ['classify', '正式升级使旧伴随续跑过时，同归档和新归档都退回重装入口'],
   ['refuse', '伴随续跑拒绝篡改并报告所有可验证的字段差异'],
   ['handoff', '受保护的正式后继重装交接沿用本地进度并独立排空'],
+  ['generate', '过时重装生成入口：预检一次报全，生成的批准文件与资产走完未改的正式路径，绑定后原样复用'],
 ]) {
   test(name, { skip: process.platform !== 'win32' }, async t => {
     const dir = await tempDir(t, 'debug-stale-');
