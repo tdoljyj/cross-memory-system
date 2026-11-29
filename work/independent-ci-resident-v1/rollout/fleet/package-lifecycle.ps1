@@ -1650,7 +1650,14 @@ function Invoke-FleetStep([string]$step, $context) {
   $context.installed = $result
 }
 
-function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh, [switch]$RetargetReinstall) {
+function New-FleetRetargetedReinstallProgress($context, $previous) {
+  $next = New-FleetProgress $context 'Reinstall'
+  $next.maintenanceOperationId = ([Guid]$next.operationId).ToString('D')
+  $next.operationId = $previous.operationId
+  $next
+}
+
+function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh, [switch]$RetargetReinstall, [switch]$ReadPreviousCompletedReinstall) {
   Assert-FleetLocalPath $file
   if ($null -eq (Get-FleetPathItem $file)) { return $null }
   # A recovery reader must allow the locked install stage to replace the journal.
@@ -1724,13 +1731,13 @@ function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh,
     }
     if ($RetargetReinstall -and $context.action -ceq 'Install' -and $value.mode -ceq 'Reinstall' -and
         $value.archiveSha256 -cmatch '^[0-9a-f]{64}$' -and $value.acceptanceSha256 -cmatch '^[0-9a-f]{64}$') {
-      if ($value.step -ceq 'complete') { throw 'FLEET_REINSTALL_FINISH_PREVIOUS_TARGET' }
+      if ($value.step -ceq 'complete') {
+        if ($ReadPreviousCompletedReinstall) { return $value }
+        throw 'FLEET_REINSTALL_FINISH_PREVIOUS_TARGET'
+      }
       # Keep the carry and the local journal directory. The server operation
       # belongs to the previous Grant, so the new package has its own UUID.
-      $next = New-FleetProgress $context 'Reinstall'
-      $next.maintenanceOperationId = ([Guid]$next.operationId).ToString('D')
-      $next.operationId = $value.operationId
-      return $next
+      return New-FleetRetargetedReinstallProgress $context $value
     }
     throw ('FLEET_PROGRESS_DIFFERS:' + $key)
   }
@@ -1765,7 +1772,8 @@ function Write-FleetProgress([string]$file, $value) {
     }
   }
   $back = Read-FleetProgress $file $value
-  if ($back.step -cne $value.step -or $back.operationId -cne $value.operationId) { throw 'FLEET_PROGRESS_READBACK_FAILED' }
+  if ($back.step -cne $value.step -or $back.operationId -cne $value.operationId -or
+      (Get-Key $back 'maintenanceOperationId') -cne (Get-Key $value 'maintenanceOperationId')) { throw 'FLEET_PROGRESS_READBACK_FAILED' }
 }
 
 function Assert-FleetRemovalGate($gate, $context) {
@@ -1789,9 +1797,11 @@ function Set-FleetDebugLifecycleStep($context, [string]$step) {
 # Observe callbacks return complete only from durable postconditions. In
 # particular, an unknown side effect is not a reason to run cleanup again.
 # The caller executes this function only while holding the machine mutex.
-function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptblock]$Observe, [scriptblock]$Apply) {
+function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptblock]$Observe, [scriptblock]$Apply,
+    $LockedProgress = (Read-FleetProgress $file $context -RetargetReinstall)) {
   $debug = $context['debugBaseSha256']
-  $progress = Read-FleetProgress $file $context -RetargetReinstall
+  # Reuse the cursor already read under the stage mutex, including its chosen maintenance UUID.
+  $progress = $LockedProgress
   if ($debug -and $progress -and $progress.step -cne 'complete') {
     $launch = Get-FleetDebugLaunchProgress $progress
     $runningSubject = @{ operationId = $progress.operationId; archiveSha256 = $(if ($launch) { $launch.archiveSha256 } else { $progress.archiveSha256 }) }
@@ -1811,10 +1821,11 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
   foreach ($key in @('bindingId','bindingGeneration')) {
     if ((Get-Key $progress $key) -and (Get-Key $context $key) -ne $progress[$key]) { throw 'FLEET_MAINTENANCE_BINDING_REFUSED' }
   }
+  if ($progress.step -ceq 'intent' -and $context['previewReceipt']) {
+    $progress['previewReceipt'] = $context.previewReceipt
+  }
   foreach ($key in @('bindingId','bindingGeneration','previewReceipt','maintenanceOperationId','requireFreshDrain')) {
-    if ($progress.step -ceq 'intent' -and $context['previewReceipt'] -and $key -ceq 'previewReceipt') {
-      $progress[$key] = $context[$key]
-    } elseif ($progress.Keys -ccontains $key) { $context[$key] = $progress[$key] }
+    if ($progress.Keys -ccontains $key) { $context[$key] = $progress[$key] }
     elseif ($context.Keys -ccontains $key) { $progress[$key] = $context[$key] }
   }
   Write-FleetProgress $file $progress
