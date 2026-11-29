@@ -436,7 +436,21 @@ test('上一包接口回放失败时，确认链接尚未开启', async t => {
   assert.deepEqual(links, []);
 });
 
-test('上一包接口回放完整检出历史树，只替换迁移且创建依赖后点名输入保持一致', async t => {
+const replayLifecycleSource = "    . ${quote(path.join(ps, 'package-lifecycle.ps1'))}\n";
+const replayContext = "    $ctx = @{ repository='fixture/repo'; machine='FIXTURE'; operatorSid='S-1-5-21-1-2-3-1001'; action='Install';\n";
+const replayInventory = `    # 维护 RPC 夹具使用无残留的宿主机事实与内存中的节点连接。
+    function Get-FleetInventory { @{ complete=$true; residue=@(); unknown=@(); wsl=@() } }
+    function Get-FleetProductPaths { }
+    function Get-FleetServices { }
+    function Get-FleetFirewallRules { }
+    function Save-FleetConnectionCarriers { }
+`;
+const replayInstall = "      if ($step -ceq 'install') { $v.installed = @{sourceSha256=$v.sourceSha256";
+const legacyDeliveryFixture = replayLifecycleSource + replayContext + replayInstall + '} }';
+const isolatedDeliveryFixture = replayLifecycleSource + replayInventory + replayContext + replayInstall +
+  "; receiptSha256=${quote(sha('new Windows receipt'))}} }";
+
+async function preparePreviousInterfaceReplay(t, deliveryFixture) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-fixture-'));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -451,12 +465,14 @@ test('上一包接口回放完整检出历史树，只替换迁移且创建依�
   const outside = 'docs/replay-fixture.md';
   const inputsModule = new URL('../../../../scripts/ci/check-tests-covered.mjs', import.meta.url);
   git('init', '--template=');
-  for (const file of [named, `${app}/scripts/fixture`, `${app}/worker/fixture`, `${app}/app/fixture`,
+  for (const file of [`${app}/scripts/fixture`, `${app}/worker/fixture`, `${app}/app/fixture`,
     `${app}/package.json`, `${app}/package-lock.json`, `${app}/.npmrc`,
     'work/independent-ci-resident-v1/fixture', 'work/actions-hosted-migration/fixture',
     'config/fixture', '.github/workflows/fixture', '.gitleaks.toml']) {
     await write(file);
   }
+  await write('.gitattributes', `${named} text eol=lf\n`);
+  await write(named, deliveryFixture);
   await write(`${app}/.gitignore`, '/node_modules\n');
   await write(outside, 'previous');
   await write(`${migrations}/existing.sql`, 'select 1;');
@@ -473,6 +489,7 @@ test('上一包接口回放完整检出历史树，只替换迁移且创建依�
     await mkdir(path.dirname(dependency), { recursive: true });
     await writeFile(dependency, '');
     inputs.verify();
+    assert.equal(await readFile(path.join(tree, named), 'utf8'), ${JSON.stringify(isolatedDeliveryFixture)});
     assert.equal(await readFile(path.join(tree, '${outside}'), 'utf8'), 'previous');
     assert.deepEqual((await readdir(path.join(tree, '${migrations}'))).sort(), ['added.sql', 'existing.sql']);
     assert.equal(await readFile(path.join(tree, '${migrations}/existing.sql'), 'utf8'), 'select 3;');
@@ -491,10 +508,24 @@ test('上一包接口回放完整检出历史树，只替换迁移且创建依�
   await fs.unlink(path.join(root, migrations, 'removed.sql'));
   await write(`${app}/.gitignore`, '/other\n');
   const commit = commitFixture('候选版本');
-  const replay = await previousInterfaceCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root })
-    .catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
-  assert.equal(replay.status, 'PASS');
-  assert.deepEqual(replay.files, [named]);
+  return { named, run: () => previousInterfaceCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
+}
+
+test('上一包接口回放隔离盘点夹具并替换迁移，创建依赖后点名输入保持一致', async t => {
+  for (const [name, fixture] of [['旧夹具', legacyDeliveryFixture], ['已隔离夹具', isolatedDeliveryFixture]]) {
+    await t.test(name, async subtest => {
+      const { named, run } = await preparePreviousInterfaceReplay(subtest, fixture);
+      const replay = await run()
+        .catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
+      assert.equal(replay.status, 'PASS');
+      assert.deepEqual(replay.files, [named]);
+    });
+  }
+});
+
+test('上一包交付夹具的注入位置不匹配时拒绝回放', async t => {
+  const { run } = await preparePreviousInterfaceReplay(t, replayContext);
+  await assert.rejects(run, { message: 'FLEET_PREVIOUS_DELIVERY_FIXTURE_REFUSED' });
 });
 
 test('封存续跑复核开单所用的前包证据摘要，拒绝漂移', async t => {

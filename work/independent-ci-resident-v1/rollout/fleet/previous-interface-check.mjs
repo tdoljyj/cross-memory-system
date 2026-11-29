@@ -11,7 +11,8 @@ const checkout = fileURLToPath(new URL('../../../../', import.meta.url));
 const app = 'apps/clued-cloud';
 const migrations = `${app}/supabase/migrations`;
 const acceptDoorTest = `${app}/tests/owner-grants-fleet-accept-door-db.test.mjs`;
-const tests = [acceptDoorTest, `${app}/tests/fleet-delivery-release-db.test.mjs`];
+const deliveryTest = `${app}/tests/fleet-delivery-release-db.test.mjs`;
+const tests = [acceptDoorTest, deliveryTest];
 const sha = /^[0-9a-f]{40}$/;
 export const PREVIOUS_INTERFACE_TIMEOUT_MS = 12 * 60_000;
 
@@ -29,8 +30,16 @@ export function migrationTreeDigest(commit, root = checkout) {
   return createHash('sha256').update(raw).update(blobs).digest('hex');
 }
 
-// Run the prior commit's assertions and helpers unchanged, against an isolated
-// PostgreSQL initialized with the candidate commit's committed migrations.
+function replaceDeliveryFixtureBlock(source, legacy, fixed) {
+  const legacyParts = source.split(legacy);
+  const fixedCount = source.split(fixed).length - 1;
+  if (legacyParts.length === 2 && fixedCount === 0) return legacyParts.join(fixed);
+  if (legacyParts.length === 1 && fixedCount === 1) return source;
+  throw new Error('FLEET_PREVIOUS_DELIVERY_FIXTURE_REFUSED');
+}
+
+// Run the prior commit's assertions against isolated PostgreSQL initialized with
+// the candidate commit's migrations. Repair known fixtures only in the replay tree.
 export async function previousInterfaceCheck({ commit, previous, timeoutMs, root = checkout, testReader }) {
   if (!sha.test(commit) || !sha.test(previous.commit) || commit === previous.commit) throw new Error('FLEET_PREVIOUS_TEST_SUBJECT_REFUSED');
   const stage = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-previous-interfaces-'));
@@ -66,6 +75,25 @@ export async function previousInterfaceCheck({ commit, previous, timeoutMs, root
       created_at=statement_timestamp()-interval '2 seconds',
       expires_at=statement_timestamp()-interval '1 second'`;
       const fixed = source.replace(legacy + fixtureEnd, stable + fixtureEnd);
+      if (fixed !== source) await fs.writeFile(fixture, fixed);
+    }
+    if (files.includes(deliveryTest)) {
+      const fixture = path.join(tree, deliveryTest);
+      const source = await fs.readFile(fixture, 'utf8');
+      const lifecycle = "    . ${quote(path.join(ps, 'package-lifecycle.ps1'))}\n";
+      const context = "    $ctx = @{ repository='fixture/repo'; machine='FIXTURE'; operatorSid='S-1-5-21-1-2-3-1001'; action='Install';\n";
+      const inventory = `    # 维护 RPC 夹具使用无残留的宿主机事实与内存中的节点连接。
+    function Get-FleetInventory { @{ complete=$true; residue=@(); unknown=@(); wsl=@() } }
+    function Get-FleetProductPaths { }
+    function Get-FleetServices { }
+    function Get-FleetFirewallRules { }
+    function Save-FleetConnectionCarriers { }
+`;
+      const isolated = replaceDeliveryFixtureBlock(source, lifecycle + context, lifecycle + inventory + context);
+      // 原夹具只模拟 Source，生命周期收口还校验模拟安装回执。
+      const install = "      if ($step -ceq 'install') { $v.installed = @{sourceSha256=$v.sourceSha256";
+      const fixed = replaceDeliveryFixtureBlock(isolated, install + '} }',
+        install + "; receiptSha256=${quote(sha('new Windows receipt'))}} }");
       if (fixed !== source) await fs.writeFile(fixture, fixed);
     }
     const { stdout } = await exec(process.execPath, [path.join(root, 'scripts/ci/ci-required-selection.mjs'),
