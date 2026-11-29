@@ -103,12 +103,11 @@ import os from 'node:os';
 import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, statusReader } from './accept-door.mjs';
 import { assertWindowsPreflight, checkCandidateBytes } from './candidate-preflight.mjs';
 import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, sumsText } from './delivery-assets.mjs';
-import { deliveryBound, deliverySubject, fleetDeliveryPreflight } from './delivery-preflight.mjs';
-import { deliveryProjectionReaders, verifyDeliveryTree } from './delivery-reader.mjs';
+import { deliverySubject } from './delivery-preflight.mjs';
+import { verifyDeliveryTree } from './delivery-reader.mjs';
 import { deliveryWorkflowClient } from './delivery-workflow.mjs';
 import { RESIDENT } from './facts.mjs';
 import { DEFAULT_ROOT, readArchive, readKit, sourceHashOf, validateAcceptance } from './install.mjs';
-import { previousInterfaceCheck, PREVIOUS_INTERFACE_TIMEOUT_MS } from './previous-interface-check.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from './release-migration-workflow.mjs';
 import { readTar } from './tar.mjs';
 import { previousTransportVersion, TRANSPORT, transportAssetNames } from './fetch.mjs';
@@ -772,9 +771,12 @@ async function sealedTemplate(options) {
 // anything goes up): the release's SHA256SUMS names the request's tar and release.json, release.json names its version, commit and tar, the
 // tar downloaded from the Release has that hash, and the Source the archive's own source-hash gives on it (sourceOf) is the request's; with
 // `kit`, the kit as checkKitOnRelease holds it. `stage` keeps the downloaded tar for a second call. The Source it computed.
-async function checkRequestOnRelease({ ghCommand, repo, request, stage, kit = true, deps = {}, now = Date.now() }) {
+// Without `tar` (seal) the tar is not downloaded: the digest GitHub reports for it, when it reports one, is the request's; the release
+// workflow checks the tar's digest again in the same transaction that opens or seals.
+async function checkRequestOnRelease({ ghCommand, repo, request, stage, kit = true, tar = true, deps = {}, now = Date.now() }) {
   const tag = tagOf(request.version), tarName = `${tag}.tar`, relName = `${tag}.release.json`;
-  const names = new Set((await viewRelease(ghCommand, repo, tag)).assets.map(x => x.name));
+  const assets = (await viewRelease(ghCommand, repo, tag)).assets;
+  const names = new Set(assets.map(x => x.name));
   check(names.has('SHA256SUMS') && names.has(tarName) && names.has(relName), 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { missing: ['SHA256SUMS', tarName, relName].filter(n => !names.has(n)) });
   const dl = path.join(stage, 'release');
   await fs.mkdir(dl, { recursive: true });
@@ -788,6 +790,12 @@ async function checkRequestOnRelease({ ghCommand, repo, request, stage, kit = tr
     && (packageGenerationOf(request.version) === null || s.release_tag === tag)
     && s?.archive_sha256 === request.archive_sha256, 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS',
     { request: { version: request.version, commit: request.commit, archive_sha256: request.archive_sha256 }, release: s ? { version: s.version, commit: s.commit, archive_sha256: s.archive_sha256 } : null });
+  if (!tar) {
+    const digest = /^sha256:([0-9a-f]{64})$/.exec(assets.find(x => x.name === tarName)?.digest ?? '')?.[1];
+    check(digest === undefined || digest === request.archive_sha256, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { request: request.archive_sha256, release: digest });
+    if (kit) await checkKitOnRelease({ ghCommand, repo, tag, kitSha256: request.firstInstallKitSha256 });
+    return null;
+  }
   const tarFile = path.join(stage, tarName);
   let have = null;
   try { have = sha(await fs.readFile(tarFile)); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
@@ -1276,7 +1284,7 @@ export const SEAL_INPUT_ERRORS = Object.freeze(['USAGE', 'REQUEST_REFUSED', 'REQ
   'SEAL_ANOTHER_ACCEPTANCE_IN_DIRECTORY', 'SEAL_REQUEST_REFUSED', 'SEAL_DRILL_RECEIPT_REFUSED', 'SEAL_DRILL_RECEIPT_NOT_A_CANDIDATE', 'SEAL_DRILL_RECEIPT_NOT_PASS',
   'SEAL_DRILL_RECEIPT_NOT_THIS_PACKAGE', 'SEAL_DRILL_RECEIPT_NOT_THE_RECORDED', 'ACCEPT_RESOURCE_REFUSED', 'ACCEPT_DOOR_NOT_CONFIGURED',
   'ACCEPT_DOOR_VERSION_ALREADY_ACCEPTED', 'ACCEPT_DOOR_REFUSED', 'ACCEPT_DOOR_ANSWER_REFUSED', 'FLEET_ACCEPTANCE_DEADLINE',
-  'FLEET_DELIVERY_PREFLIGHT_REFUSED', 'FLEET_PREVIOUS_INTERFACES_REFUSED', 'FLEET_DELIVERY_SEAL_NOT_CONFIRMED']);
+  'FLEET_DELIVERY_PREFLIGHT_REFUSED', 'FLEET_DELIVERY_SEAL_NOT_CONFIRMED']);
 
 // The second half of an acceptance (see the head of this file). `deps` is for tests only (a stand-in for the archive's source-hash, the door's
 // anonymous read, the clock and the sleep of --wait); the command line cannot reach it and reads the door with the repository's public
@@ -1323,7 +1331,6 @@ export async function seal(options) {
   }
   readRequest(r);
   const stagedRelease = packageGenerationOf(r.version) >= STAGED_PREFLIGHT_GENERATION;
-  if (stagedRelease && boundedOpen && deadline === undefined) end += PREVIOUS_INTERFACE_TIMEOUT_MS;
   const preflightEnd = boundedOpen ? end - OPEN_WAIT_MS - OPEN_RESERVE_MS : end;
   let sealEnd = boundedOpen ? end - OPEN_OUTPUT_MS : end;
   check(expectedRequestSha256 === undefined || sha(requestBytes) === expectedRequestSha256, 'SEAL_REQUEST_NOT_ON_RELEASE');
@@ -1359,7 +1366,7 @@ export async function seal(options) {
   };
   let noRetry = false;
   try {
-    await checkRequestOnRelease({ ghCommand: preflightGh, repo, request: r, stage, kit: true, deps, now });
+    await checkRequestOnRelease({ ghCommand: preflightGh, repo, request: r, stage, kit: true, tar: false, deps, now });
     const requestSha256 = sha(requestBytes);
     const onRelease = await requestOnRelease({ ghCommand: preflightGh, repo, tag, stage });
     check(onRelease !== null && onRelease.equals(requestBytes), 'SEAL_REQUEST_NOT_ON_RELEASE', { asset: `${tag}.acceptance-request.json`,
@@ -1367,93 +1374,7 @@ export async function seal(options) {
     const candidate = deliverySubject(r, requestSha256);
     const guarded = packageGenerationOf(r.version) >= 25;
     const durable = candidateDirectory(path.dirname(request), tag);
-    const verifyReleaseDelivery = async (limit, archiveFile) => {
-      const read = boundedRead(limit);
-      const local = await readOrNull(path.join(durable, 'candidate.SHA256SUMS'));
-      const localRequest = await readOrNull(path.join(durable, path.basename(request)));
-      const transportNames = new Set(['gzip', 'delta'].flatMap(kind => Object.values(transportAssetNames(r.version, kind))));
-      const localDelivery = local?.toString('utf8').split('\n')
-        .filter(line => !transportNames.has(line.slice(line.indexOf('  ') + 2))).join('\n');
-      check(localDelivery && localRequest?.equals(requestBytes) && sha(localDelivery) === r.deliveryAssetsSha256,
-        'FLEET_DELIVERY_ASSET_MANIFEST_REFUSED');
-      const assetFile = name => downloadAsset(boundedGh(limit), repo, tag, name, path.join(stage, 'verify-assets'));
-      const manifest = await read(await assetFile(deliveryAssetManifestName(r.version)));
-      const kit = await read(await assetFile(tag + '.first-install-kit.json'));
-      await checkDeliveryAssets({ request: r, manifest, kit, assetSha256: async name => {
-        if (archiveFile && name === tag + '.tar') return fileSha(archiveFile);
-        const file = await assetFile(name);
-        try { return await fileSha(file); }
-        finally { await fs.rm(file, { force: true }); }
-      } });
-      remaining(limit);
-    };
-    if (stagedRelease) await verifyReleaseDelivery(preflightEnd, path.join(stage, tag + '.tar'));
     const workflow = limit => deps.fleetWorkflow ?? deliveryWorkflowClient({ runGh: boundedGh(limit), sleep });
-    const checkDelivery = async (phase, limit) => {
-      if (!guarded && deps.readFleetRegistry === undefined) return null;
-      const readEnd = Math.min(limit, clock() + OPEN_WAIT_MS);
-      const signal = AbortSignal.timeout(remaining(readEnd));
-      const readers = deliveryProjectionReaders({
-        read: (candidate, options) => workflow(readEnd)('project', candidate, null, options) });
-      const result = await fleetDeliveryPreflight({ candidate, clock, signal,
-        readFleetRegistry: deps.readFleetRegistry ?? readers.readFleetRegistry });
-      remaining(limit);
-      check(result.status === 'PASS',
-        'FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase, candidate, ...result });
-      return result;
-    };
-    const replayPrefix = `previous-interfaces-${requestSha256}-`;
-    const openPrefix = `open-${requestSha256}-`;
-    let openedReplaySha256;
-    const verifyPrevious = async (limit, runReplay = false) => {
-      const refusal = 'FLEET_PREVIOUS_INTERFACES_REFUSED';
-      const inputs = { ghCommand: boundedGh(limit), repo, index, version: r.version, deps,
-        timeoutMs: () => remaining(limit), readFile: boundedRead(limit) };
-      const readPrevious = deps.previousInterfaceSubject ?? previousSeal;
-      const readSubject = async phase => {
-        const { commit, acceptanceSha256 } = await readPrevious({ ...inputs, stage: path.join(stage, phase) });
-        check(HEX40.test(commit) && HEX64.test(acceptanceSha256), refusal);
-        return { commit, acceptanceSha256 };
-      };
-      try {
-        const files = await fs.readdir(durable);
-        const names = files.filter(name => name.startsWith(replayPrefix) && name.endsWith('.json'));
-        const attempts = files.filter(name => name.startsWith(openPrefix) && name.endsWith('.json'));
-        check(names.length <= 1 && (runReplay || attempts.length > 0), refusal, 'opening is not bound to one replay result');
-        const previous = await readSubject('previous-interface-subject');
-        let file = names[0];
-        if (file === undefined && runReplay && attempts.length === 0) {
-          const run = deps.previousInterfaces ?? previousInterfaceCheck;
-          const evidence = await run({ commit: r.commit, repository: repo, version: r.version, previous, timeoutMs: remaining(limit) });
-          const back = await readSubject('previous-interface-readback');
-          check(evidence?.status === 'PASS' && evidence.commit === r.commit && evidence.previousCommit === previous.commit &&
-            Array.isArray(evidence.files) && evidence.files.length > 0 && evidence.files.every(name => typeof name === 'string' && name.length > 0) &&
-            back.commit === previous.commit && back.acceptanceSha256 === previous.acceptanceSha256, refusal);
-          const bytes = Buffer.from(JSON.stringify({ candidate, previous, files: evidence.files }));
-          file = `${replayPrefix}${sha(bytes)}.json`;
-          remaining(limit);
-          await writeAtomic(path.join(durable, file), bytes);
-        }
-        check(file !== undefined, refusal, 'replay evidence was not recorded before opening');
-        const read = boundedRead(limit);
-        const bytes = await read(path.join(durable, file));
-        const digest = sha(bytes);
-        check(file === `${replayPrefix}${digest}.json` && (openedReplaySha256 === undefined || openedReplaySha256 === digest), refusal);
-        for (const attempt of attempts) {
-          const opened = JSON.parse(await read(path.join(durable, attempt)));
-          check(opened.requestSha256 === requestSha256 && opened.previousInterfacesSha256 === digest,
-            refusal, 'the replay digest differs from the opening journal');
-        }
-        const evidence = JSON.parse(bytes);
-        check(deliveryBound(evidence.candidate, candidate) && evidence.previous?.commit === previous.commit &&
-          evidence.previous.acceptanceSha256 === previous.acceptanceSha256 && Array.isArray(evidence.files) && evidence.files.length > 0, refusal);
-        return digest;
-      } catch (error) {
-        if ([refusal, 'FLEET_ACCEPTANCE_DEADLINE'].includes(error?.code)) throw error;
-        fail('FLEET_PREVIOUS_INTERFACES_REFUSED', { reason: error?.code ?? error?.name ?? 'ERROR' });
-      }
-    };
-    let deliveryBeforeOpen = guarded ? null : await checkDelivery('before-open', preflightEnd);
     // the Owner's acceptance: one fleet.accept Grant on this request (accept-door.mjs), read anonymously; opened once when the door has none open
     const resource = acceptResourceOf({ repository: r.repository, version: r.version, archiveSha256: r.archive_sha256, requestSha256 });
     let answer = null, openedAt = null, seenOpen = false, skewWaited = false, waitStep = 0, readFailure = null, dispatchFailure = null, runId, dispatchId;
@@ -1502,10 +1423,7 @@ export async function seal(options) {
       if (a.kind === 'pending') {
         noRetry = true;
         const valid = Date.parse(a.expiresAt) > clock();
-        if (!seenOpen && valid) {
-          if (stagedRelease) openedReplaySha256 = await verifyPrevious(Math.min(sealEnd, Date.parse(a.expiresAt)));
-          onPending?.({ confirmUrl: a.confirmUrl, expiresAt: a.expiresAt, resource });
-        }
+        if (!seenOpen && valid) onPending?.({ confirmUrl: a.confirmUrl, expiresAt: a.expiresAt, resource });
         seenOpen = true;
         await pause(WAIT_STEPS_MS[Math.min(waitStep++, WAIT_STEPS_MS.length - 1)], pendingUntil());
         continue;
@@ -1524,10 +1442,6 @@ export async function seal(options) {
         const subject = { repository: r.repository, version: r.version, requestSha256 };
         const { prior, next: marker } = stagedRelease ? await priorOpenAttempt(durable, subject, epoch, clock) : {};
         const mayRetry = prior?.runId && openRunFailed({ runGh: preflightGh, repository: r.repository, runId: prior.runId });
-        if ((!prior || mayRetry) && guarded) {
-          deliveryBeforeOpen = await checkDelivery('before-open', preflightEnd);
-          if (stagedRelease) openedReplaySha256 = await verifyPrevious(preflightEnd, true);
-        }
         if (mayRetry || (stagedRelease && !prior)) {
           const current = await readStatus(resource, { timeoutMs: remaining(preflightEnd) });
           const latest = readAnswer(current, { resource, requestSha256 });
@@ -1538,8 +1452,7 @@ export async function seal(options) {
         dispatchId = prior?.dispatchId;
         let dispatch = !prior || mayRetry;
         noRetry = true;
-        const state = { ...subject, epoch, at: clock(), dispatchId: marker && path.basename(marker, '.json'),
-          ...(openedReplaySha256 ? { previousInterfacesSha256: openedReplaySha256 } : {}) };
+        const state = { ...subject, epoch, at: clock(), dispatchId: marker && path.basename(marker, '.json') };
         if (dispatch && marker) {
           // Claim this slot before POST; a missing response leaves the slot unresolved.
           remaining(preflightEnd);
@@ -1576,7 +1489,6 @@ export async function seal(options) {
       await clearStage();
       if (readFailure || Date.parse(answer.expiresAt) <= clock()) return unreadable();
       return { status: 'FLEET_ACCEPTANCE_WAITING_OWNER', version: r.version, opened: true, confirmUrl: answer.confirmUrl, expiresAt: answer.expiresAt, resource,
-        ...(openedReplaySha256 ? { previousInterfacesSha256: openedReplaySha256 } : {}),
         next: 'the Owner approves on confirmUrl; then the same seal again (--wait <minutes> waits for it)' };
     }
     if (NOT_OPEN.includes(answer.kind) && !seenOpen) {
@@ -1604,17 +1516,9 @@ export async function seal(options) {
       'FLEET_DELIVERY_SEAL_NOT_CONFIRMED', 'the acceptance door sealed different bytes');
     const alreadySealed = guarded && answer.sealedAcceptanceSha256 === acceptanceSha256;
     if (stagedRelease && !alreadySealed && deadline === undefined) {
-      // Pre-attachment validation, a queued replay and seal, and final readback have separate budgets.
-      sealEnd = Math.max(sealEnd, clock() + OPEN_WAIT_MS + CONFIRM_WAIT_MS + CONFIRM_READBACK_MS + OPEN_OUTPUT_MS);
+      // A queued confirmation run and the final readback have their own budgets.
+      sealEnd = Math.max(sealEnd, clock() + CONFIRM_WAIT_MS + CONFIRM_READBACK_MS + OPEN_OUTPUT_MS);
     }
-    const deliveryBeforeAttach = alreadySealed ? null : await checkDelivery('before-attach', sealEnd);
-    if (deliveryBeforeAttach) {
-      const currentRequest = await requestOnRelease({ ghCommand: boundedGh(sealEnd), repo, tag, stage });
-      check(currentRequest?.equals(requestBytes) && (await boundedRead(sealEnd)(request)).equals(requestBytes),
-        'FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-attach', reason: 'FLEET_CANDIDATE_REQUEST_CHANGED', candidate });
-      if (stagedRelease) await verifyReleaseDelivery(sealEnd);
-    }
-    const previousInterfacesSha256 = stagedRelease && !alreadySealed ? await verifyPrevious(sealEnd) : undefined;
     const staged = path.join(stage, 'up', `${tag}.acceptance.json`);
     remaining(sealEnd);
     await fs.mkdir(path.dirname(staged));
@@ -1670,8 +1574,6 @@ export async function seal(options) {
     }
     return { ...attached, status: 'FLEET_ACCEPTANCE_SEALED', acceptance: final, grantId: answer.grantId, receiptId: answer.receiptId,
       ...(guarded ? { acceptanceSha256 } : {}),
-      ...(previousInterfacesSha256 ? { previousInterfacesSha256 } : {}),
-      ...(deliveryBeforeAttach ? { deliveryPreflight: { beforeOpen: deliveryBeforeOpen, beforeAttach: deliveryBeforeAttach } } : {}),
       ...(packageDir ? { packageDir } : {}) };
   } catch (error) {
     if (noRetry) error.noSealRetry = true;

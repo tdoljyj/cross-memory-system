@@ -58,5 +58,10 @@
     "file": "20261129172000_fleet_legacy_reinstall_route_v1.sql",
     "requires": ["20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql", "20261128120000_fleet_reinstall_eligibility_v1.sql"],
     "probe": "legacyReinstallRoute"
+  },
+  {
+    "file": "20261130090000_fleet_previous_interface_record_v1.sql",
+    "requires": ["20261127123000_fleet_previous_interface_gate_v1.sql", "20261127210000_fleet_sealed_source_rule_v1.sql"],
+    "probe": "previousInterfaceRecord"
   }
 ]

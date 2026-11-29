@@ -23,7 +23,10 @@ const files = [
   '20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql',
   '20261128120000_fleet_reinstall_eligibility_v1.sql',
   '20261129172000_fleet_legacy_reinstall_route_v1.sql',
+  '20261130090000_fleet_previous_interface_record_v1.sql',
 ];
+const recordMigration = '20261130090000_fleet_previous_interface_record_v1.sql';
+const INTERFACES_LABEL = 'CLUED_FLEET_PREVIOUS_INTERFACES_V1';
 const workflowPath = '.github/workflows/clued-cloud-production-release.yml';
 const root = new URL('../../../../', import.meta.url);
 const planOf = commit => releaseRequirements(commit, file => readFileSync(new URL(file, root)));
@@ -93,7 +96,8 @@ async function fixture(t, options = {}) {
     if (args[0] === 'run' && args[1] === 'view') {
       const run = runs.find(run => run.id === Number(args[2]));
       assert.ok(args.includes('--log'));
-      return { status: 0, stdout: `job\tstep\tdate ${SNAPSHOT_LABEL} ${JSON.stringify(run.result)}\n` };
+      const replay = run.replay ? `job\tstep\tdate ${INTERFACES_LABEL} ${JSON.stringify(run.replay)}\n` : '';
+      return { status: 0, stdout: `${replay}job\tstep\tdate ${SNAPSHOT_LABEL} ${JSON.stringify(run.result)}\n` };
     }
     if (args[0] === 'api' && args[2] === 'POST') {
       assert.equal(args[4], 'X-GitHub-Api-Version: 2026-03-10');
@@ -120,12 +124,17 @@ async function fixture(t, options = {}) {
         assert.equal(mode, 'preflight');
         assert.equal(input.migrations, undefined);
         effects.push(['read']);
+        if (settings.replay === 'failed') conclusion = 'failure';
       }
+      // The preflight run replays the previous package before any migration and records the result when the table exists.
+      const replay = mode !== 'preflight' || ['missing', 'failed'].includes(settings.replay) ? null
+        : { commit: settings.replay === 'other-commit' ? '0'.repeat(40) : commit, runId: String(id), migrationsSha256: 'a'.repeat(64),
+          recorded: settings.replay !== 'unrecorded' && ledger.has(recordMigration) };
       const result = { commit, runId: String(id), requirementsSha256: settings.badReadback && mode === 'migrate' ? 'z' : requirementsDigest(plan), snapshot: snapshot() };
       const repository = { full_name: DEFAULT_REPO };
       runs.push({ id, display_title: `fleet-release-${mode}-${input.fleet_release_run}`, path: workflowPath, head_branch: 'main', head_sha: head,
         event: 'workflow_dispatch', run_attempt: 1, status: 'completed', conclusion, repository, head_repository: repository,
-        actor: { login: 'tdoljyj' }, triggering_actor: { login: 'tdoljyj' }, result });
+        actor: { login: 'tdoljyj' }, triggering_actor: { login: 'tdoljyj' }, result, replay });
       if (mode === 'migrate' && settings.lostDispatch) return { status: 1 };
       return reply({ workflow_run_id: id });
     }
@@ -285,7 +294,7 @@ test('迁移有缺项且备份失败时，正式 prepare 必须零生产写入�
   const release = {
     admit: async () => {},
     requirements: async () => plan,
-    read: async () => ({ snapshot: { base: true, applied: [], interfaces: Object.fromEntries(plan.map(({ probe }) => [probe, false])) } }),
+    read: async () => ({ runId: '1', recorded: true, snapshot: { base: true, applied: [], interfaces: Object.fromEntries(plan.map(({ probe }) => [probe, false])) } }),
     migrate: async missing => {
       effects.push(missing);
       throw Object.assign(new Error('备份失败'), { code: 'FLEET_MIGRATION_RUN_FAILED' });
@@ -307,8 +316,9 @@ test('正式 prepare 一次派发全部迁移缺项，凭同提交回读出包�
   const published = await w.prepare();
   assert.equal(published.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
   assert.deepEqual(published.migrationAdmission, { commit: w.commit, requirementsSha256: requirementsDigest(w.plan), readRunId: '1',
-    migrationRunId: '2', dispatched: files });
-  assert.deepEqual(w.effects, [['read'], ['migrate', ...files], ...files.map(file => ['apply', file]), ['tag']]);
+    migrationRunId: '2', interfaceRunId: '3', dispatched: files });
+  // The first run replayed before the evidence table existed, so one more preflight run records it after the migration.
+  assert.deepEqual(w.effects, [['read'], ['migrate', ...files], ...files.map(file => ['apply', file]), ['read'], ['tag']]);
   assert.ok((await w.w.assets()).some(asset => asset.name.endsWith('.acceptance-request.json')));
   const complete = await fixture(t, { applied: files });
   assert.equal((await complete.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
@@ -371,6 +381,20 @@ test('红灯、跳过、错误 PR、错误身份、换头、备份失败与账�
   });
 });
 
+test('预检运行的上一包回放缺失、失败或不属于该提交时不派 migrate、不出包', async t => {
+  for (const [replay, code, effectNames] of [
+    ['missing', 'FLEET_PREVIOUS_INTERFACES_READBACK_REFUSED', ['read']],
+    ['other-commit', 'FLEET_PREVIOUS_INTERFACES_READBACK_REFUSED', ['read']],
+    ['failed', 'FLEET_MIGRATION_RUN_FAILED', ['read']],
+    ['unrecorded', 'FLEET_PREVIOUS_INTERFACES_NOT_RECORDED', ['read', 'migrate', ...files.map(() => 'apply'), 'read']],
+  ]) await t.test(replay, async t => {
+    const w = await fixture(t, { replay });
+    await assert.rejects(w.prepare(), { code });
+    assert.deepEqual(w.effects.map(([effect]) => effect), effectNames);
+    await w.noRelease();
+  });
+});
+
 test('派发回执丢失时保留未决操作，重新发现部分成功的运行后只派剩余项', async t => {
   const w = await fixture(t, { lostDispatch: true, migrateFailure: 'partial' });
   const secondBuild = join(w.w.d, 'second-build');
@@ -382,7 +406,7 @@ test('派发回执丢失时保留未决操作，重新发现部分成功的运�
   assert.deepEqual(w.effects, [['read'], ['migrate', ...files], ['apply', files[0]]]);
   Object.assign(w.settings, { lostDispatch: false, hideRun: false, migrateFailure: null });
   assert.equal((await w.prepare(secondBuild)).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
-  assert.deepEqual(w.effects.slice(3), [['read'], ['migrate', ...files.slice(1)], ...files.slice(1).map(file => ['apply', file]), ['tag']]);
+  assert.deepEqual(w.effects.slice(3), [['read'], ['migrate', ...files.slice(1)], ...files.slice(1).map(file => ['apply', file]), ['read'], ['tag']]);
 });
 
 test('同一发布者从两个构建目录并发，首次迁移只 POST 一次', async t => {

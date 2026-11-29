@@ -349,34 +349,29 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
         return await seal({ request: release.prepared.request, ghCommand: release.ghCommand, index: release.index,
           now: sqlNow, openOnly, deadline: pollNow + 1_200_000,
           deps: { readStatus: resource => readStatus(release, resource), generationTags: release.generationTags,
-            previousInterfaceSubject: async () => ({ commit: '9'.repeat(40), acceptanceSha256: '7'.repeat(64) }),
-            previousInterfaces: async ({ commit, previous }) => ({ status: 'PASS', commit, previousCommit: previous.commit, files: ['prior.test.mjs'] }),
             fleetWorkflow: (...args) => workflow(release, ...args), clock: pollClock,
             sleep: async ms => { if (openError) throw openError; pollNow += ms; } } });
       } catch (error) { throw openError ?? error; }
     };
     const trace = () => w.timeline.splice(0);
     const requests = () => dbValue(admin, "select count(*)::int v from clued_private.owner_requests_v1 where action='fleet.accept'");
-    const refuseBeforeOpen = async (reason, { release = w, reads = ['sql:project', 'sql:project'], verify } = {}) => {
+    const refuseAtOpen = async (reason, { release = w, reads = ['sql:project', 'sql:project'] } = {}) => {
       const assetsBefore = release.assets();
       const indexBefore = await fs.readFile(release.index);
       const outputBefore = (await fs.readdir(release.out)).sort();
       await assert.rejects(publish(true, release), error => {
-        assert.equal(error.code, 'FLEET_DELIVERY_PREFLIGHT_REFUSED');
-        assert.equal(error.detail.phase, 'before-open');
-        assert.equal(error.detail.reason, reason);
-        verify?.(error.detail.nodes);
+        assert.equal(error.message, `FLEET_DELIVERY_PREFLIGHT_REFUSED: ${reason}`);
         return true;
       });
-      assert.deepEqual(release.timeline.splice(0), reads);
+      assert.deepEqual(release.timeline.splice(0), ['dispatch:open', ...reads], '开单运行在开门事务前按登记拒绝');
       assert.equal(await requests(), 0);
       assert.equal(await dbValue(admin, 'select count(*)::int v from clued_private.fleet_accepted_v1'), 0);
       assert.deepEqual(release.assets(), assetsBefore, '拒单不得写入或替换发布资产');
       assert.deepEqual(await fs.readFile(release.index), indexBefore);
       assert.deepEqual((await fs.readdir(release.out)).sort(), outputBefore);
     };
-    await t.test('缺 20261127120000 时只读投影即报缺迁移，尚未派发 open', async () => {
-      await refuseBeforeOpen('FLEET_REGISTRY_INCOMPLETE', { reads: ['sql:project'] });
+    await t.test('缺 20261127120000 时开单运行的只读投影即报缺迁移，尚未开门', async () => {
+      await refuseAtOpen('FLEET_REGISTRY_INCOMPLETE', { reads: ['sql:project'] });
       assert.equal(dbErrors.length, 1);
       assert.equal(dbErrors[0].code, '42883');
       assert.match(dbErrors[0].message, /function clued_private\.fleet_delivery_registry_v1\(.*\) does not exist/);
@@ -415,7 +410,7 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
       const requestName = `${tag}.acceptance-request.json`;
       const alteredSource = Buffer.from(JSON.stringify({ ...JSON.parse(w.asset(requestName)), ciSourceManifestSha256: sha('other Source') }));
       for (const [name, code] of [[requestName, 'FLEET_ACCEPT_REQUEST_SHA256_MISMATCH'],
-        [`${tag}.tar`, 'FLEET_ARTIFACT_SHA_MISMATCH'], [`${tag}.first-install-kit.json`, 'FLEET_DELIVERY_KIT_REFUSED']]) {
+        [`${tag}.tar`, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED'], [`${tag}.first-install-kit.json`, 'FLEET_DELIVERY_KIT_REFUSED']]) {
         await assert.rejects(w.input('open', { overrides: { [name]: Buffer.concat([w.asset(name), Buffer.from('\n')]) } }),
           new RegExp(code));
       }
@@ -458,7 +453,7 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
         afterProject = undefined;
         await admin.query('update clued_private.ci_nodes_v1 set version=version+1 where node_id=$1', [standby]);
       };
-      await refuseBeforeOpen('FLEET_REGISTRY_CHANGED');
+      await refuseAtOpen('FLEET_REGISTRY_CHANGED');
       await assert.rejects(dbValue(admin, 'select clued_private.fleet_delivery_require_snapshot_v1($1,$2) v', [candidate, before.snapshotToken]),
         /fleet_delivery_registry_changed/);
     });
@@ -496,7 +491,7 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
     assert.equal(await dbValue(admin, 'select project_id v from clued_private.ci_nodes_v1 where node_id=$1', [standby]), otherProject);
     const pending = await publish();
     assert.equal(pending.status, 'FLEET_ACCEPTANCE_WAITING_OWNER', '两台 pending 节点必须通过开单预检');
-    assert.deepEqual(trace(), ['sql:project', 'sql:project', 'dispatch:open', 'sql:project', 'sql:project', 'sql:open']);
+    assert.deepEqual(trace(), ['dispatch:open', 'sql:project', 'sql:project', 'sql:open'], 'seal 开单前不再自起 project');
     assert.equal(await requests(), 1);
     const approve = async requestId => {
       const issue = await dbValue(human, 'select public.clued_owner_grant_confirmation_issue_v1($1) v',
@@ -556,8 +551,8 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
     await heartbeat(standby, '16 minutes');
     loseSealResponse = true;
     await assert.rejects(publish(false), { code: 'FLEET_DELIVERY_SEAL_NOT_CONFIRMED' });
-    assert.deepEqual(trace(), ['owner:approved', 'sql:project', 'sql:project', 'upload:acceptance', 'read:acceptance',
-      'sql:project', 'sql:project', 'sql:confirm']);
+    assert.deepEqual(trace(), ['owner:approved', 'upload:acceptance', 'read:acceptance',
+      'sql:project', 'sql:project', 'sql:confirm'], 'seal 挂接受文件前不再自起 project');
     const sealed = await publish(false);
     assert.equal(sealed.status, 'FLEET_ACCEPTANCE_SEALED');
     assert.deepEqual(trace(), [], '回读同一封存后不重复开单、上传或封存');
@@ -698,6 +693,50 @@ test('真实续期 RPC 在封存规则生效前仍给 legacy 节点返回重装�
   assert.equal(response.fleet_update.holder_package.maintenance, 'delisted');
   assert.equal(response.fleet_update.reinstall_eligible, true);
   assert.equal(response.fleet_target, null);
+});
+
+test('预检回放证据落表后按键封存：40 分钟前的证据能封，上一封存包变了照拒', async t => {
+  const db = await seedPreviousSchema(t);
+  try {
+    await db.upgrade();
+    const { admin } = db;
+    const predecessorOf = grantId => dbValue(admin, `select jsonb_build_object('repository',repository,'version',version,
+      'commit',source_commit,'archiveSha256',archive_sha256,'requestSha256',request_sha256,'acceptanceSha256',acceptance_sha256) v
+      from clued_private.fleet_accepted_v1 where grant_id=$1`, [grantId]);
+    const migrationsSha256 = sha('recorded migration tree');
+    // The replay ran 40 minutes before the seal, by the database's own clock.
+    const checkedAt = (await dbValue(admin, "select clock_timestamp()-interval '40 minutes' v")).getTime();
+    const record = (candidate, previous, overrides = {}) => dbValue(admin, 'select clued_private.fleet_previous_interface_record_v1($1) v', [{
+      contract: 'clued.fleet-previous-interface.v1', status: 'PASS', candidate: { repository: repo, commit: candidate.commit },
+      previous, migrationsSha256, workflowCommit: candidate.commit, runId: '4321', checkedAt, ...overrides }]);
+    const accepted = generation => seedSealedPackage(db, generation, sha(`Source ${generation}`), {},
+      async (input, registry, sealInput) => ({ input, registry, sealInput }));
+    const sealByKey = async ({ input, registry, sealInput }, fields = {}) =>
+      sealInput({ ...input, snapshotToken: (await registry()).snapshotToken, migrationsSha256, ...fields });
+    const first = await seedSealedPackage(db, 32, sha('Source 32'));
+    const previous = await predecessorOf(first.grantId);
+    const current = await accepted(33);
+    await assert.rejects(sealByKey(current), /fleet_previous_interface_evidence_required/, '没有落表证据不得封存');
+    await assert.rejects(record(current.input.candidate, { ...previous, acceptanceSha256: sha('other seal') }),
+      /fleet_previous_interface_predecessor_changed/, '写入时上一封存包不符即拒');
+    await assert.rejects(record(current.input.candidate, previous, { workflowCommit: 'f'.repeat(40) }),
+      /fleet_previous_interface_evidence_mismatch/, '回放必须在候选提交本身运行');
+    assert.equal((await record(current.input.candidate, previous)).status, 'recorded');
+    await assert.rejects(sealByKey(current, { migrationsSha256: sha('other migration tree') }),
+      /fleet_previous_interface_evidence_required/, '迁移摘要不符查不到证据');
+    const sealed = await sealByKey(current);
+    assert.equal(sealed.status, 'sealed', '40 分钟前落表的证据仍可封存');
+    const persisted = await dbValue(admin, 'select previous_interface_evidence v from clued_private.fleet_accepted_v1 where grant_id=$1',
+      [current.input.grantId]);
+    assert.deepEqual([persisted.candidate.commit, persisted.previous.commit, persisted.migrationsSha256, persisted.runId],
+      [current.input.candidate.commit, previous.commit, migrationsSha256, '4321']);
+
+    const next = await accepted(34);
+    assert.equal((await record(next.input.candidate, await predecessorOf(current.input.grantId))).status, 'recorded');
+    await seedSealedPackage(db, 35, sha('Source 35'));
+    await assert.rejects(sealByKey(next), /fleet_previous_interface_predecessor_changed/, '落表后上一封存包变了照拒');
+    assert.equal(await dbValue(admin, 'select sealed_at v from clued_private.fleet_accepted_v1 where grant_id=$1', [next.input.grantId]), null);
+  } finally { await db.close(); }
 });
 
 test('旧 Grant 摘牌的 legacy 节点可走当前封存包的 Broker 重装', async t => {

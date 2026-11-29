@@ -19,6 +19,12 @@
 //       - the request's commit is an ancestor of the checked-out main.
 //     Only checked values of fixed shapes reach the door's input; no
 //     downloaded byte reaches a shell or SQL text.
+//   clued-fleet-accept.mjs previous-interfaces, then record-interfaces
+//     in the preflight run a fleet release dispatches at its exact commit,
+//     before any migration: replay the previous sealed package's tests
+//     against this commit's migrations (no credential), then record the
+//     result with the release login and print it for the publisher. The
+//     seal transaction finds the row by commit, migrations and predecessor.
 //   clued-fleet-accept.mjs report [--error-file <psql stderr>]
 //     reads the door's answer on standard input, writes the confirmation link
 //     to the run summary and exits 0 when the request is pending or the
@@ -36,7 +42,8 @@ import path from 'node:path';
 import { verifyInterfaceEvidence } from './clued-fleet-interface-evidence.mjs';
 import { acceptanceBytes, acceptanceOf } from '../../work/independent-ci-resident-v1/src/fleet-acceptance.mjs';
 import { acceptResourceOf, readAnswer, statusReader } from '../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
-import { previousInterfaceCheck } from '../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
+import { migrationTreeDigest, previousInterfaceCheck } from '../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
+import { INTERFACES_LABEL } from '../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
 import { deliveryBound, deliverySubject, fleetDeliveryPreflight } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
 import { verifyDeliveryTree } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-reader.mjs';
 import { deliveryWorkflowPacket, STAGED_PAYLOAD_MAX_LENGTH, STAGED_REQUEST_MAX_BYTES } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-workflow.mjs';
@@ -53,6 +60,8 @@ const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,88}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const MAX_ASSET_BYTES = 1024 * 1024;
+const RUN_ID = /^[1-9][0-9]{0,19}$/;
+const COMMIT = /^[0-9a-f]{40}$/;
 
 const refuse = (code, detail) => { throw new Error(detail ? `${code}: ${detail}` : code); };
 
@@ -141,7 +150,7 @@ const gitIsAncestor = (commit) => {
   catch { return false; }
 };
 
-export async function buildInput(env, { fetchImpl = fetch, isAncestor = gitIsAncestor, isPinned } = {}) {
+export async function buildInput(env, { fetchImpl = fetch, isAncestor = gitIsAncestor, isPinned, readKit } = {}) {
   const run = runInputs(env);
   if (env.FLEET_OPERATION === 'project' && env.FLEET_DELIVERY_KEY?.includes('.')) return stagedInput(env, run, isAncestor);
   const requestBytes = await download(assetUrl(run.repository, run.version, requestAssetName(run.version)), fetchImpl);
@@ -149,7 +158,7 @@ export async function buildInput(env, { fetchImpl = fetch, isAncestor = gitIsAnc
   const { resource, commit } = checkRequest(run, requestBytes, sumsBytes);
   if (!isAncestor(commit)) refuse("FLEET_ACCEPT_COMMIT_NOT_ON_MAIN", commit);
   const input = doorInput(env, resource);
-  if (gated(run.version)) input.delivery = await deliveryInput(env, JSON.parse(requestBytes), run, sumsBytes, fetchImpl, isPinned);
+  if (gated(run.version)) input.delivery = await deliveryInput(env, JSON.parse(requestBytes), run, sumsBytes, fetchImpl, isPinned, readKit);
   else if (env.FLEET_OPERATION || env.FLEET_DELIVERY_KEY || env.FLEET_ACCEPTANCE_SHA256) refuse('FLEET_DELIVERY_GENERATION_REFUSED');
   return input;
 }
@@ -198,7 +207,8 @@ function generationVersions() {
 // the sealed predecessor. The seal transaction rechecks the latest row.
 async function readPreviousInterfacePackage(candidate, { fetchImpl = fetch, isPinned = pinnedGeneration,
   listVersions = generationVersions, readStatus = statusReader() } = {}) {
-  const versions = listVersions().filter(version => gated(version) && version < candidate.version).sort().reverse();
+  const versions = listVersions().filter(version => gated(version) && (candidate.version === undefined || version < candidate.version))
+    .sort().reverse();
   for (const version of versions) {
     let priorBytes;
     try { priorBytes = await download(assetUrl(candidate.repository, version, requestAssetName(version)), fetchImpl); }
@@ -220,27 +230,36 @@ async function readPreviousInterfacePackage(candidate, { fetchImpl = fetch, isPi
   return refuse('FLEET_DELIVERY_PREVIOUS_INTERFACE_PREDECESSOR_MISSING');
 }
 
+// The preflight run of a fleet release replays at its own commit, before the
+// version and request exist: the candidate is the repository and the commit.
 export async function replayPreviousInterfaces(env, deps = {}) {
-  const { fetchImpl = fetch, isAncestor = gitIsAncestor, isPinned = pinnedGeneration,
-    replay = previousInterfaceCheck, clock = Date.now } = deps;
-  const run = runInputs(env);
-  if (!gated(run.version) || !/^[0-9a-f]{40}$/.test(env.GITHUB_SHA ?? '') ||
-      !/^[1-9][0-9]{0,19}$/.test(env.GITHUB_RUN_ID ?? '') || env.GITHUB_RUN_ATTEMPT !== '1') {
+  const { replay = previousInterfaceCheck, clock = Date.now } = deps;
+  const repository = env.GITHUB_REPOSITORY ?? '', commit = env.GITHUB_SHA ?? '';
+  if (!REPOSITORY.test(repository) || !COMMIT.test(commit) || !RUN_ID.test(env.GITHUB_RUN_ID ?? '') || env.GITHUB_RUN_ATTEMPT !== '1') {
     refuse('FLEET_DELIVERY_PREVIOUS_INTERFACE_RUN_REFUSED');
   }
-  const bytes = await download(assetUrl(run.repository, run.version, requestAssetName(run.version)), fetchImpl);
-  if (hash(bytes) !== run.requestSha256) refuse('FLEET_ACCEPT_REQUEST_SHA256_MISMATCH');
-  const request = readRequest(JSON.parse(bytes));
-  if (request.version !== run.version || request.repository !== run.repository || !isAncestor(request.commit) || !isPinned(request)) {
-    refuse('FLEET_DELIVERY_SUBJECT_CHANGED');
-  }
-  const candidate = deliverySubject(request, run.requestSha256);
+  const candidate = { repository, commit };
   const previous = await readPreviousInterfacePackage(candidate, deps);
-  const result = await replay({ commit: candidate.commit, previous, timeoutMs: 12 * 60_000 });
-  if (result?.status !== 'PASS' || result.commit !== candidate.commit || result.previousCommit !== previous.commit ||
+  const result = await replay({ commit, previous, timeoutMs: 12 * 60_000 });
+  if (result?.status !== 'PASS' || result.commit !== commit || result.previousCommit !== previous.commit ||
       !HEX64.test(result.migrationsSha256 ?? '')) refuse('FLEET_DELIVERY_PREVIOUS_INTERFACE_RUN_REFUSED');
-  return { status: 'PASS', candidate, previous, migrationsSha256: result.migrationsSha256,
-    checkedAt: clock(), workflowCommit: env.GITHUB_SHA, runId: env.GITHUB_RUN_ID };
+  return { contract: 'clued.fleet-previous-interface.v1', status: 'PASS', candidate, previous, migrationsSha256: result.migrationsSha256,
+    checkedAt: clock(), workflowCommit: commit, runId: env.GITHUB_RUN_ID };
+}
+
+// The GitHub API reports a sha256 digest for each Release asset it has one
+// for (read anonymously); an asset without one, or no answer, is downloaded.
+async function releaseDigests(repository, tag, fetchImpl) {
+  try {
+    const response = await fetchImpl(`https://api.github.com/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`,
+      { headers: { accept: 'application/vnd.github+json' }, redirect: 'follow', signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) return new Map();
+    const release = await response.json();
+    return new Map((Array.isArray(release?.assets) ? release.assets : []).flatMap(asset => {
+      const digest = /^sha256:([0-9a-f]{64})$/.exec(asset?.digest ?? '')?.[1];
+      return typeof asset?.name === 'string' && digest ? [[asset.name, digest]] : [];
+    }));
+  } catch { return new Map(); }
 }
 
 async function verifyDeliverySource(archive, request, candidate) {
@@ -256,7 +275,7 @@ async function verifyDeliverySource(archive, request, candidate) {
   }
 }
 
-async function deliveryInput(env, request, run, sumsBytes, fetchImpl, isPinned = pinnedGeneration) {
+async function deliveryInput(env, request, run, sumsBytes, fetchImpl, isPinned = pinnedGeneration, readKit) {
   const operation = env.FLEET_OPERATION || 'open';
   const transportKey = env.FLEET_DELIVERY_KEY || null;
   const expected = env.FLEET_ACCEPTANCE_SHA256 || null;
@@ -268,22 +287,33 @@ async function deliveryInput(env, request, run, sumsBytes, fetchImpl, isPinned =
   const candidate = deliverySubject(request, run.requestSha256);
   if (operation === 'project') return { operation, candidate, transportKey };
 
-  const tag = tagOf(run.version);
+  const tag = tagOf(run.version), tarName = tag + '.tar';
   const asset = name => assetUrl(run.repository, run.version, name);
-  const archive = await download(asset(tag + '.tar'), fetchImpl, 512 * 1024 * 1024);
+  const digests = await releaseDigests(run.repository, tag, fetchImpl);
+  const assetSha256 = name => {
+    if (digests.has(name)) return digests.get(name);
+    const large = name === tarName || name.startsWith('role-image-');
+    return download(asset(name), fetchImpl, name === tarName ? 512 * 1024 * 1024 : large ? 2 * 1024 ** 3 : MAX_ASSET_BYTES,
+      { digestOnly: true, timeout: large ? 90_000 : 30_000 });
+  };
+  // open recomputes the Source from the tar; confirm only holds the tar to
+  // the digest open checked, which is the same bytes.
+  const archive = operation === 'open' ? await download(asset(tarName), fetchImpl, 512 * 1024 * 1024) : null;
+  const archiveSha256 = archive ? hash(archive) : await assetSha256(tarName);
+  if (archiveSha256 !== candidate.archiveSha256 || (archive && digests.has(tarName) && digests.get(tarName) !== archiveSha256)) {
+    refuse('FLEET_DELIVERY_RELEASE_ASSET_CHANGED', tarName);
+  }
   const kit = await download(asset(tag + '.first-install-kit.json'), fetchImpl);
   if (generation(run.version) >= 27) {
     const manifest = await download(asset(deliveryAssetManifestName(run.version)), fetchImpl);
     await checkDeliveryAssets({ request, manifest, kit, assetSha256: name => {
-      if (name === tag + '.tar') return hash(archive);
+      if (name === tarName) return archiveSha256;
       if (name === 'SHA256SUMS') return hash(sumsBytes);
-      const roleImage = name.startsWith('role-image-');
-      return download(asset(name), fetchImpl, roleImage ? 2 * 1024 ** 3 : MAX_ASSET_BYTES,
-        { digestOnly: true, timeout: roleImage ? 90_000 : 30_000 });
+      return assetSha256(name);
     } });
   }
-  await verifyDeliverySource(archive, request, candidate);
-  checkDeliveryKit(kit, candidate);
+  if (archive) await verifyDeliverySource(archive, request, candidate);
+  checkDeliveryKit(kit, candidate, readKit);
 
   if (operation === 'open') return { operation, candidate };
   const bytes = await download(asset(tag + '.acceptance.json'), fetchImpl);
@@ -344,24 +374,34 @@ const DELIVERY_DB_FUNCTIONS = {
   project: 'fleet_delivery_registry_v1',
   open: 'fleet_accept_door_v1',
   confirm: 'fleet_delivery_seal_v1',
+  record: 'fleet_previous_interface_record_v1',
 };
+const RECORD_FUNCTION = 'clued_private.fleet_previous_interface_record_v1(jsonb)';
+
+function psql(env, args, input = '') {
+  return execFileSync('docker', ['run', '--rm', '-i', '--user', `${process.getuid()}:${process.getgid()}`,
+    'postgres:17-alpine', 'psql', env.CLUED_FLEET_DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-X', '-qtA', ...args],
+  { input, encoding: 'utf8', timeout: 30_000, maxBuffer: 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+}
 
 function callDeliveryDatabase(env, operation, input) {
   const fn = DELIVERY_DB_FUNCTIONS[operation];
   if (!fn || !env.CLUED_FLEET_DATABASE_URL) refuse('FLEET_DELIVERY_DATABASE_NOT_CONFIGURED');
   try {
-    const answer = execFileSync('docker', ['run', '--rm', '-i', '--user', `${process.getuid()}:${process.getgid()}`,
-      'postgres:17-alpine', 'psql', env.CLUED_FLEET_DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-X', '-qtA',
+    // The release that brings the evidence table replays before it is migrated: that run has nothing to record into.
+    if (operation === 'record' && psql(env, ['-c', `select to_regprocedure('${RECORD_FUNCTION}') is not null`]).trim() !== 't') {
+      return { status: 'unavailable' };
+    }
+    const answer = psql(env, [
       '-c', 'create temp table door_input(line text)',
       '-c', String.raw`copy door_input(line) from stdin with (format csv, delimiter e'\x01', quote e'\x02')`,
       ...(operation === 'project' ? ['-c', 'begin read only'] : []),
       ...(operation === 'confirm' ? ['-c', `do $$ begin
-        if to_regprocedure('clued_private.fleet_require_previous_interface_v1(jsonb,clued_private.fleet_accepted_v1)') is null then
+        if to_regprocedure('${RECORD_FUNCTION}') is null then
           raise exception 'fleet_previous_interface_migration_required'; end if;
         end $$`] : []),
       '-c', `select clued_private.${fn}(line::jsonb)::text from door_input`,
-      ...(operation === 'project' ? ['-c', 'commit'] : [])],
-    { input: JSON.stringify(input) + '\n', encoding: 'utf8', timeout: 30_000, maxBuffer: 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+      ...(operation === 'project' ? ['-c', 'commit'] : [])], JSON.stringify(input) + '\n');
     return JSON.parse(answer.trim());
   } catch (error) {
     const refusal = /^ERROR:\s+(fleet_previous_interface_[a-z_]+)\s*$/m.exec(String(error.stderr ?? ''));
@@ -485,12 +525,32 @@ export async function main(argv = process.argv.slice(2), env = process.env,
       return 1;
     }
   }
+  if (command === 'record-interfaces') {
+    try {
+      const evidence = verifyInterfaceEvidence(env);
+      const database = deps.database ?? ((operation, fields) => callDeliveryDatabase(env, operation, fields));
+      const answer = await database('record', evidence);
+      const recorded = answer?.status === 'recorded';
+      if (!(recorded && answer.candidateCommit === evidence.candidate.commit && answer.migrationsSha256 === evidence.migrationsSha256 &&
+          answer.previousAcceptanceSha256 === evidence.previous.acceptanceSha256) && answer?.status !== 'unavailable') {
+        refuse('FLEET_DELIVERY_PREVIOUS_INTERFACE_EVIDENCE_MISMATCH');
+      }
+      const { candidate: { commit }, runId, migrationsSha256 } = evidence;
+      io.write(`${INTERFACES_LABEL} ${JSON.stringify({ commit, runId, migrationsSha256, recorded })}\n`);
+      return 0;
+    } catch (error) {
+      const message = /^FLEET_DELIVERY_[A-Z_]+$/.test(error?.message ?? '') ? error.message : 'FLEET_DELIVERY_DATABASE_REFUSED';
+      io.error(`::error title=上一包接口证据::${message}\n`);
+      return 1;
+    }
+  }
   if (command === "delivery") {
     try {
       const input = JSON.parse(typeof io.stdin === 'string' ? io.stdin : await readStream(io.stdin ?? process.stdin));
       const database = deps.database ?? ((operation, fields) => callDeliveryDatabase(env, operation, fields));
+      // The seal transaction finds the preflight run's replay by this commit, these migrations and the current predecessor.
       const interfaceEvidence = input.delivery.operation === 'confirm'
-        ? await verifyInterfaceEvidence(env, input.delivery, candidate => readPreviousInterfacePackage(candidate, deps))
+        ? { migrationsSha256: migrationTreeDigest(input.delivery.candidate.commit) }
         : undefined;
       const result = await qualifyDelivery(input, database, deps.clock, { interfaceEvidence, fetchImpl: deps.fetchImpl });
       if (input.delivery.operation === 'open') return main(['report'], env, { ...io, stdin: JSON.stringify(result) });

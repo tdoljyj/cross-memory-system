@@ -5,7 +5,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ensureDir, readJson, writeNew } from '../../src/store.mjs';
 import { admitFleetRelease, insist, RELEASE_OWNER } from './release-admission.mjs';
-import { missingMigrations, releaseRequirements, requirementsDigest, SNAPSHOT_LABEL } from './release-migrations.mjs';
+import { INTERFACES_LABEL, missingMigrations, releaseRequirements, requirementsDigest, SNAPSHOT_LABEL } from './release-migrations.mjs';
 
 const workflow = 'clued-cloud-production-release.yml';
 const workflowPath = `.github/workflows/${workflow}`;
@@ -15,21 +15,33 @@ const validId = id => Number.isSafeInteger(id) && id > 0;
 const pollMs = 5_000;
 const readinessMs = 60_000;
 
+// The preflight run replays the previous sealed package against this commit before anything is migrated (a failed replay fails
+// that run, so nothing is migrated) and records the result for the seal transaction. The release that brings the evidence table
+// cannot record it before migrating, so one more preflight run replays and records it after the migration.
 export async function reconcileFleetRelease(release) {
   await release.admit();
   const requirements = await release.requirements();
   const first = await release.read(requirements);
   const missing = missingMigrations(requirements, first.snapshot);
   let migrationRunId = null;
+  let interfaceRunId = first.recorded ? first.runId : null;
   if (missing.length) {
     await release.admit();
     const applied = await release.migrate(missing, requirements);
     const remaining = missingMigrations(requirements, applied.snapshot);
     insist(remaining.length === 0, 'FLEET_MIGRATION_INCOMPLETE', { missing: remaining });
     migrationRunId = applied.runId;
+    if (interfaceRunId === null) {
+      await release.admit();
+      const again = await release.read(requirements);
+      const left = missingMigrations(requirements, again.snapshot);
+      insist(left.length === 0, 'FLEET_MIGRATION_INCOMPLETE', { missing: left });
+      if (again.recorded) interfaceRunId = again.runId;
+    }
   }
+  insist(interfaceRunId !== null, 'FLEET_PREVIOUS_INTERFACES_NOT_RECORDED');
   await release.admit();
-  return { requirementsSha256: requirementsDigest(requirements), readRunId: first.runId, migrationRunId, dispatched: missing };
+  return { requirementsSha256: requirementsDigest(requirements), readRunId: first.runId, migrationRunId, interfaceRunId, dispatched: missing };
 }
 
 export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep, keyOf = randomUUID,
@@ -94,7 +106,14 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
     try { result = JSON.parse(lines[0].split(`${SNAPSHOT_LABEL} `)[1]); } catch { insist(false, 'FLEET_MIGRATION_READBACK_REFUSED', { id }); }
     insist(result?.commit === commit && result.runId === String(id) && result.requirementsSha256 === requirementsDigest(plan),
       'FLEET_MIGRATION_READBACK_REFUSED', { id });
-    return { runId: result.runId, snapshot: result.snapshot };
+    if (mode !== 'preflight') return { runId: result.runId, snapshot: result.snapshot };
+    // The same run's replay, recorded or not (the evidence table may not exist yet).
+    const replays = log.split(/\r?\n/).filter(line => line.includes(`${INTERFACES_LABEL} `));
+    let replay = null;
+    try { if (replays.length === 1) replay = JSON.parse(replays[0].split(`${INTERFACES_LABEL} `)[1]); } catch { replay = null; }
+    insist(replay?.commit === commit && replay.runId === String(id) && /^[0-9a-f]{64}$/.test(replay.migrationsSha256 ?? '') &&
+      typeof replay.recorded === 'boolean', 'FLEET_PREVIOUS_INTERFACES_READBACK_REFUSED', { id });
+    return { runId: result.runId, snapshot: result.snapshot, recorded: replay.recorded };
   };
 
   const code = 'FLEET_MIGRATION_JOURNAL_REFUSED';
