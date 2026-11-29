@@ -104,6 +104,15 @@ const probes = {
     bodyContains("'reinstall_busy',clued_private.fleet_node_busy_v1(node)"))}
     and ${procedure('fleet_maintenance_request_v1(uuid,uuid,jsonb)', 'jsonb',
     bodyContains("'reinstall_eligible',clued_private.fleet_reinstall_eligible_v1(m,target)"))}`,
+  // The removed legacy early return leaves the maintenance lookup immediately after BEGIN.
+  legacyReinstallRoute: `${procedure('fleet_probe_targets_v1(uuid,uuid)', 'jsonb',
+    bodyContains('begin\n\n  select x.* into m from clued_private.fleet_maintenance_v1'))}
+    and (case when to_regtype('clued_private.fleet_maintenance_v1') is not null then
+      ${procedure('fleet_reinstall_eligible_v1(clued_private.fleet_maintenance_v1,uuid)', 'boolean',
+    bodyContains("and ((m).method='reinstall' or"))} else false end)
+    and exists (select 1 from pg_proc p
+      where p.oid = to_regprocedure('public.clued_ci_connection_renew_v1(jsonb)')
+        and ${bodyContains('case when exists(select 1 from clued_private.fleet_seals_v1(u))\n          then clued_private.fleet_probe_targets_v1(u,n.node_id)')})`,
 };
 
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {
