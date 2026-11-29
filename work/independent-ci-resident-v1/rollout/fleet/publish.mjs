@@ -1232,6 +1232,16 @@ function checkCommitOnMain(ghCommand, repo, commit, { exact = false } = {}) {
 }
 
 // The acceptance request on the Release (prepare's step 6, seal's last check before the door): its bytes there, or null when it has none.
+// every top-level field of the request that differs from the Release's request, all at once (null: none on the Release; []: only the
+// bytes differ; the Release's not JSON: its fields are those of an empty object)
+function requestFieldsDiffering(releaseBytes, request) {
+  if (releaseBytes === null) return null;
+  let there = {};
+  try { there = JSON.parse(releaseBytes.toString('utf8').replace(/^\uFEFF/, '')) ?? {}; } catch { there = {}; }
+  if (typeof there !== 'object' || Array.isArray(there)) there = {};
+  return [...new Set([...Object.keys(there), ...Object.keys(request)])].sort()
+    .filter(key => JSON.stringify(there[key]) !== JSON.stringify(request[key]));
+}
 async function requestOnRelease({ ghCommand, repo, tag, stage }) {
   const name = `${tag}.acceptance-request.json`;
   if (!(await viewRelease(ghCommand, repo, tag)).assets.some(x => x.name === name)) return null;
@@ -1370,7 +1380,8 @@ export async function seal(options) {
     const requestSha256 = sha(requestBytes);
     const onRelease = await requestOnRelease({ ghCommand: preflightGh, repo, tag, stage });
     check(onRelease !== null && onRelease.equals(requestBytes), 'SEAL_REQUEST_NOT_ON_RELEASE', { asset: `${tag}.acceptance-request.json`,
-      release: onRelease === null ? null : sha(onRelease), request: requestSha256, note: 'the release workflow reads the request from the Release: run the same prepare again' });
+      release: onRelease === null ? null : sha(onRelease), request: requestSha256, fields: requestFieldsDiffering(onRelease, r),
+      note: 'the release workflow reads the request from the Release: run the same prepare again' });
     const candidate = deliverySubject(r, requestSha256);
     const guarded = packageGenerationOf(r.version) >= 25;
     const durable = candidateDirectory(path.dirname(request), tag);
