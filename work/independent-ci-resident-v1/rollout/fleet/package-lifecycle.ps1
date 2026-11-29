@@ -1653,8 +1653,14 @@ function Invoke-FleetStep([string]$step, $context) {
 function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh, [switch]$RetargetReinstall) {
   Assert-FleetLocalPath $file
   if ($null -eq (Get-FleetPathItem $file)) { return $null }
-  if ((Get-Item -LiteralPath $file -Force).Length -gt 4096) { throw 'FLEET_PROGRESS_REFUSED' }
-  $value = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($file))
+  # A recovery reader must allow the locked install stage to replace the journal.
+  $stream = [IO.File]::Open($file, 'Open', 'Read', ([IO.FileShare]::Read -bor [IO.FileShare]::Delete))
+  try {
+    if ($stream.Length -gt 4096) { throw 'FLEET_PROGRESS_REFUSED' }
+    $reader = [IO.StreamReader]::new($stream)
+    try { $raw = $reader.ReadToEnd() } finally { $reader.Dispose() }
+  } finally { $stream.Dispose() }
+  $value = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject($raw)
   if ($value.contract -cne 'clued.fleet.lifecycle-progress/1' -or $value.operationId -cnotmatch '^[0-9a-f]{32}$' -or
       $value.mode -cnotin @('Fresh','Reinstall','Rollback','Retire') -or
       $value.step -cnotin @('intent','cleanup','install','launcher','verify','return','complete')) { throw 'FLEET_PROGRESS_REFUSED' }
@@ -1743,6 +1749,21 @@ function Write-FleetJournalJson([string]$file, $value) {
 
 function Write-FleetProgress([string]$file, $value) {
   Write-FleetJournalJson $file $value
+  if ($value.mode -cin @('Fresh','Reinstall') -and -not (Get-Key $value 'debugBaseSha256') -and
+      $value.operatorSid -cmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+$') {
+    # Only this progress record is readable for same-operation recovery before UAC.
+    # The journal directory and credential carry keep their administrator-only ACLs.
+    $acl = [IO.File]::GetAccessControl($file)
+    $sid = [Security.Principal.SecurityIdentifier]::new($value.operatorSid)
+    $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, 'Read', 'Allow')
+    if (-not @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]) | Where-Object {
+      $_.IdentityReference -eq $rule.IdentityReference -and $_.FileSystemRights -eq $rule.FileSystemRights -and
+        $_.AccessControlType -eq $rule.AccessControlType
+    }).Count) {
+      $acl.AddAccessRule($rule)
+      [IO.File]::SetAccessControl($file, $acl)
+    }
+  }
   $back = Read-FleetProgress $file $value
   if ($back.step -cne $value.step -or $back.operationId -cne $value.operationId) { throw 'FLEET_PROGRESS_READBACK_FAILED' }
 }

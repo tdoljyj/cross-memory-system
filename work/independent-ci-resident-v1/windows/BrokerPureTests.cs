@@ -43,6 +43,15 @@ public static class BrokerPureTests
         try { a(); } catch (BrokerRefusal r) { Yes(r.Code == code, what + ":" + r.Code); return; }
         throw new Exception("NOT_REFUSED:" + what);
     }
+    static Action<string,string> ReinstallTaskFixture(string delivery) {
+        return (sid,expected)=> {
+            var script=Path.Combine(delivery,"interactive.ps1");
+            Renewal.Require(File.Exists(script) && SwapBroker.ShaFile(script)==expected,"FLEET_REINSTALL_ENTRY_CHANGED");
+            var fixture=Path.Combine(delivery,"task.fixture.json");
+            Renewal.Require(File.Exists(fixture) && Equals(Renewal.Object(File.ReadAllText(fixture))["enabled"],true),
+                "FLEET_REINSTALL_TASK_READBACK_MISMATCH");
+        };
+    }
     static Dictionary<string,object> Profile(){return new Dictionary<string,object>{{"contract",NodeProfileV2.Contract},{"nodeName","company-node"},{"hostname","COMPANY-01"},{"ownerSid","S-1-5-21-9-8-7-1105"},{"ownerProfileDirectory","C:\\Users\\company-owner"},{"controllerSid","S-1-5-21-9-8-7-1016"},{"runnerService","actions.runner.tdoljyj-cross-memory-system.clued-ci-company-01"},{"mutationMutex","Global\\CluedControlControllerMutationV1-COMPANY-01-1016"},{"wslDistribution","Company-24.04"}};}
     static void ProfileConfigCases(){
         var map=Profile();var node=NodeProfileV2.FromDictionary(map);string acceptance=new string('a',64);
@@ -123,9 +132,10 @@ public static class BrokerPureTests
                 var now=DateTime.Parse(args[5]).ToUniversalTime().AddMilliseconds(1);
                 Func<string,string,Dictionary<string,object>> assemble=(run,script)=>
                     FleetPull.Assemble(root,run,args.Length==7?args[6]:script,args[4],null,scratch);
+                var delivery=Path.Combine(root,"fleet-delivery");
                 answer=FleetPull.IsReinstall(payload)
                     ? FleetPull.PublishReinstall(root,args[2],payload,probe,()=>now,assemble,null,
-                        "S-1-5-21-1-2-3-2001",Path.Combine(root,"fleet-delivery"))
+                        "S-1-5-21-1-2-3-2001",delivery,ReinstallTaskFixture(delivery))
                     : FleetPull.Submit(root,args[2],args[3],probe,payload,()=>now,assemble, null, (operation,targetGrant) => {
                         var receipt=Renewal.Object(File.ReadAllText(Path.Combine(root,"broker","delist.fixture.json")));
                         Yes(Renewal.Str(receipt,"grant_id")==targetGrant,"摘牌回执绑定目标包");
@@ -156,7 +166,7 @@ public static class BrokerPureTests
                             return new Renewal.Connection { Node=Renewal.Str(v,"nodeId"),Binding=Renewal.Str(v,"bindingId"),
                                 Generation=Renewal.Number(v,"bindingGeneration"), Expires=now.AddMinutes(5),
                                 OnDuty=(bool)v["onDuty"],FleetTarget=v["fleetTarget"] as Dictionary<string,object> };
-                        },()=>true,()=>now,null);
+                        },()=>true,()=>now,null,"S-1-5-21-1-2-3-3001",ReinstallTaskFixture(delivery));
                         break;
                     case "recover":
                         FleetPull.RestoreReinstallResult(Path.Combine(operation,"result.json"),pending,

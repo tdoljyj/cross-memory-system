@@ -51,6 +51,7 @@ param([string]$From, [string]$DebugFrom, [string]$DebugPublisherSid, [string]$De
   [ValidateSet('Fresh','Probe','Reinstall','Retire','Rollback')][string]$LifecycleMode = 'Probe',
   [string]$PreviewReceipt, [switch]$ZeroNodeConsent,
   [string]$AcceptanceFile, [string]$AcceptanceSha256, [string]$FirstInstallSums, [string]$FirstInstallSumsSha256, [switch]$Reset,
+  [ValidatePattern('^[0-9a-f]{32}$')][string]$RecoveryOperation,
   [ValidatePattern('^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$')][string]$ReinstallOperation)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -583,6 +584,85 @@ function Assert-FleetDeliveryTrust([string]$path) {
   })
   if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
       $acl.GetOwner($sid).Value -cnotin $manager -or $unsafe.Count) { throw 'FLEET_REINSTALL_ROOT_REFUSED' }
+}
+
+function Get-FleetReinstallEntryEvidence {
+  $root = Join-Path $FleetResources.ciRoot 'resident'
+  $delivery = 'C:\ProgramData\CluedFleetDelivery'
+  $files = @((Join-Path $root 'upgrade\current.json'), (Join-Path $root 'install\install-receipt.json'))
+  try {
+    $hasDelivery = $null -ne (Get-FleetPathItem $delivery)
+    $hasCurrent = $null -ne (Get-FleetPathItem $files[0])
+    $hasReceipt = $null -ne (Get-FleetPathItem $files[1])
+    if (-not ($hasCurrent -or $hasReceipt)) {
+      if ($hasDelivery) { return @{ problem = 'FLEET_REINSTALL_ENTRY_CHANGED' } }
+      return
+    }
+    foreach ($path in @($root, (Split-Path -Parent $files[0]), (Split-Path -Parent $files[1])) + $files) {
+      Assert-FleetLocalPath $path
+      Assert-FleetDeliveryTrust $path
+    }
+    $current = Read-FleetInstallReceipt $files[0]
+    $receiptItem = Get-FleetPathItem $files[1]
+    if ($receiptItem.PSIsContainer -or $receiptItem.LinkType -or $receiptItem.Length -lt 1 -or $receiptItem.Length -gt 1MB) {
+      throw 'FLEET_REINSTALL_INSTALL_EVIDENCE_REFUSED'
+    }
+    $raw = [IO.File]::ReadAllBytes($files[1])
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $digest = [BitConverter]::ToString($sha.ComputeHash($raw)).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+    $receipt = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([Text.Encoding]::UTF8.GetString($raw))
+    if ($current.contract -cne 'clued.independent-ci.resident-generation/1' -or
+        $receipt.contract -cnotmatch '^clued\.independent-ci\.resident-install-receipt/[1-6]$' -or
+        $current.installReceiptSha256 -cne $digest) {
+      throw 'FLEET_REINSTALL_INSTALL_EVIDENCE_REFUSED'
+    }
+    if (-not $receipt.ContainsKey('fleetReinstallEntrySha256')) {
+      if ($hasDelivery) { return @{ problem = 'FLEET_REINSTALL_ENTRY_CHANGED' } }
+      return
+    }
+    $sid = Get-Key (Get-Key $receipt 'node') 'ownerSid'
+    $account = Join-Path $root 'install\companion-account.json'
+    if ($null -ne (Get-FleetPathItem $account)) {
+      Assert-FleetLocalPath $account
+      Assert-FleetDeliveryTrust $account
+      $record = Read-FleetConnectionJson $account
+      if ($record.contract -cne 'clued.independent-ci.companion-account/1') {
+        return @{ problem = 'FLEET_REINSTALL_OPERATOR_REFUSED' }
+      }
+      $sid = $record.operatorSid
+    }
+    @{ entrySha256 = $receipt.fleetReinstallEntrySha256; operatorSid = $sid }
+  } catch { @{ problem = 'FLEET_REINSTALL_INSTALL_EVIDENCE_REFUSED' } }
+}
+
+function Get-FleetManualReinstallRecovery($context, [string]$entryScript, [switch]$CheckActiveStage) {
+  $journal = Join-Path $FleetResources.journalRoot 'operation.json'
+  $progress = try {
+    Assert-FleetLocalPath $journal
+    Assert-FleetDeliveryTrust $journal
+    Read-FleetProgress $journal $context
+  } catch { $null }
+  if ($progress -and $progress.mode -cin @('Fresh','Reinstall') -and -not (Get-Key $progress 'debugBaseSha256')) {
+    if ($CheckActiveStage) {
+      try {
+        $running = [Threading.Mutex]::OpenExisting('Global\CluedIndependentCI.PackageLifecycle', 'Synchronize')
+        $running.Dispose()
+        throw 'FLEET_REINSTALL_IN_PROGRESS'
+      } catch [Threading.WaitHandleCannotBeOpenedException] {
+        # No elevated stage still holds the lifecycle mutex.
+      } catch [UnauthorizedAccessException] { throw 'FLEET_REINSTALL_IN_PROGRESS' }
+    }
+    return $progress.operationId
+  }
+  $entry = Get-FleetReinstallEntryEvidence
+  if (-not $entry) { return }
+  if ($entry['problem']) { throw $entry.problem }
+  if ($entry.operatorSid -cne $context.operatorSid) { throw 'FLEET_REINSTALL_OPERATOR_REFUSED' }
+  if (-not [IO.File]::Exists($entryScript)) { throw 'FLEET_REINSTALL_ENTRY_CHECK_FAILED' }
+  . $entryScript
+  Assert-FleetReinstallEntry $entry.operatorSid $entry.entrySha256
+  throw 'FLEET_REINSTALL_BROKER_REQUIRED'
 }
 
 function New-FleetDebugDirectory([string]$path, [string]$reader = '', [string]$writer = '') {
@@ -1988,6 +2068,13 @@ function Invoke-Stage {
       $progressFile = Join-Path $journalRoot 'operation.json'
       $progress = $null
       Assert-FleetLocalPath $journalRoot
+      $entryScript = Join-Path $residentTree 'windows\fleet-reinstall-interactive.ps1'
+      $manualInstall = -not ($delivery -or $DebugBase -or $Reset) -and $Action -ceq 'Install'
+      if ($RecoveryOperation -and -not $manualInstall) { throw 'FLEET_REINSTALL_RECOVERY_CHANGED' }
+      if ($manualInstall -and ($RecoveryOperation -or $LifecycleMode -cin @('Reinstall','Probe'))) {
+        $recovery = Get-FleetManualReinstallRecovery $context $entryScript
+        if ($RecoveryOperation -and $recovery -cne $RecoveryOperation) { throw 'FLEET_REINSTALL_RECOVERY_CHANGED' }
+      }
       if ($null -ne (Get-FleetPathItem $journalRoot)) {
         Assert-FleetJournalRoot $journalRoot
         $progress = Read-FleetProgress $progressFile $context -ArchiveStaleFresh -RetargetReinstall
@@ -2058,6 +2145,9 @@ function Invoke-Stage {
         throw 'RESET_ONLY_WITHOUT_A_RESIDENT'
       }
       if ($resumeAsReinstall) { $mode = 'Reinstall' }
+      if ($manualInstall -and $LifecycleMode -ceq 'Fresh' -and $mode -cin @('Reinstall','Resume')) {
+        $null = Get-FleetManualReinstallRecovery $context $entryScript
+      }
       if (-not $finishingReinstall) {
         Add-ProtectedInstallTools $protected $stageDir
         $p1Args += @('-BootstrapRunnerDirectory', $protected.runner)
@@ -2476,6 +2566,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   . $lifecycle
   $facts = Get-FleetInventory
   $mode = Get-FleetLifecycleMode $Action $facts $null
+  $recovery = $null
   if ($Action -ceq 'Install' -and (Test-FleetProgressHint)) { $mode = 'Probe' }
   if ($delivery -or $DebugRound) { $mode = 'Reinstall' }
   if ($Reset -and $mode -ceq 'InspectUpgrade') { Stop-Bootstrap 'arguments' 'RESET_ONLY_WITHOUT_A_RESIDENT' $null }
@@ -2493,6 +2584,13 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     if ($route -ceq 'Refused') { Stop-Bootstrap 'upgrade' 'FLEET_UPGRADE_REFUSED' $u.last }
     Out-Step 'upgrade' 'ok' $null 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL'
     $mode = 'Reinstall'
+  }
+  if (-not ($delivery -or $DebugRound -or $Reset) -and $Action -ceq 'Install' -and $mode -cin @('Reinstall','Probe')) {
+    try {
+      $context = New-FleetContext $acceptance $archiveSha $operator $Action
+      $entryScript = Join-Path $x ($Resident.Replace('/', '\') + '\windows\fleet-reinstall-interactive.ps1')
+      $recovery = Get-FleetManualReinstallRecovery $context $entryScript -CheckActiveStage
+    } catch { Stop-Bootstrap 'host' ([string]$_.Exception.Message) $null }
   }
   # The protected stage can use these same pinned assets for either install lane.
   if ($DebugRound) { $script:FleetDebugStep = 'prereq' }
@@ -2587,6 +2685,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     $hostArgs += @('-ReinstallOperation', $ReinstallOperation)
     Write-Host ('Preparing clean reinstall of ' + $context.version + ' on ' + $context.machine + '.')
   }
+  if ($recovery) { $hostArgs += @('-RecoveryOperation', $recovery) }
   $h = Invoke-Elevated 'install' $hostArgs ($HostLimitSeconds + $LauncherLimitSeconds + 5400) $switches
   if ($h.declined) { Stop-Bootstrap 'host' 'UAC_DECLINED' 'nothing elevated ran; run the same command again to continue' }
   $st = [string](Get-Key $h.last 'status')
