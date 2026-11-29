@@ -52,6 +52,12 @@ async function reinstallThroughMaintenanceRpc(t, db, { node, tokenHash, grant, p
     Add-Type -AssemblyName System.Web.Extensions
     . ${quote(path.join(ps, 'bootstrap.ps1'))}
     . ${quote(path.join(ps, 'package-lifecycle.ps1'))}
+    # 维护 RPC 夹具使用无残留的宿主机事实与内存中的节点连接。
+    function Get-FleetInventory { @{ complete=$true; residue=@(); unknown=@(); wsl=@() } }
+    function Get-FleetProductPaths { }
+    function Get-FleetServices { }
+    function Get-FleetFirewallRules { }
+    function Save-FleetConnectionCarriers { }
     $ctx = @{ repository='fixture/repo'; machine='FIXTURE'; operatorSid='S-1-5-21-1-2-3-1001'; action='Install';
       archiveSha256='a'*64; acceptanceSha256='b'*64; sourceSha256='c'*64;
       ownerUac=$${phase?.uac === false ? 'false' : 'true'}; zeroNodeConsent=$${phase?.consent === false ? 'false' : 'true'};
@@ -87,7 +93,7 @@ async function reinstallThroughMaintenanceRpc(t, db, { node, tokenHash, grant, p
     $apply = { param($step,$v)
       [Console]::WriteLine((@{effect=$step} | ConvertTo-Json -Compress))
       $observed[$step] = $true
-      if ($step -ceq 'install') { $v.installed = @{sourceSha256=$v.sourceSha256} }
+      if ($step -ceq 'install') { $v.installed = @{sourceSha256=$v.sourceSha256; receiptSha256=${quote(sha('new Windows receipt'))}} }
     }
     $done = Invoke-FleetLifecycle $ctx 'Reinstall' ${quote(path.join(work, 'operation.json'))} $look $apply
     [Console]::WriteLine(($done | ConvertTo-Json -Compress))
