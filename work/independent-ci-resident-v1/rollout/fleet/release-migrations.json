@@ -60,7 +60,7 @@
     "probe": "legacyReinstallRoute"
   },
   {
-    "file": "20261130090000_fleet_previous_interface_record_v1.sql",
+    "file": "20261130100000_fleet_previous_interface_record_v1.sql",
     "requires": ["20261127123000_fleet_previous_interface_gate_v1.sql", "20261127210000_fleet_sealed_source_rule_v1.sql"],
     "probe": "previousInterfaceRecord"
   }

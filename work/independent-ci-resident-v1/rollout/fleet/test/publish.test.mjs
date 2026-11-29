@@ -1232,7 +1232,8 @@ test('seal refuses before the door is read or a request opened: fleetRefs naming
     [withRefs({ ownerAuthorizationRef: DRILL_RESERVED.receipt }), 'ACCEPTANCE_IS_THE_DRILLS_STAND_IN'],
     [withRefs({ sourceAcceptanceRef: '00000000-0000-4000-8000-000000000001' }), 'SEAL_REQUEST_REFUSED'],
     [withRefs({ formalRoles: { gitleaks: {} } }), 'SEAL_REQUEST_REFUSED'],
-    [JSON.stringify({ ...request, ciSourceManifestSha256: 'c'.repeat(64) }), 'ACCEPTANCE_SOURCE_NOT_THE_RELEASES'],
+    // Source 改由 open 运行重算：seal 传 tar:false，请求与 Release 资产不同即报 SEAL_REQUEST_NOT_ON_RELEASE
+    [JSON.stringify({ ...request, ciSourceManifestSha256: 'c'.repeat(64) }), 'SEAL_REQUEST_NOT_ON_RELEASE'],
   ]) {
     await fs.writeFile(w.requestFile, text);
     await assert.rejects(w.sealDoor(), { code }, text.slice(0, 80));
