@@ -561,8 +561,9 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
   $body = $functions['Invoke-Bootstrap']
   $start = $body.IndexOf('  $hostArgs = ')
   $route = [scriptblock]::Create($body.Substring($start, $body.LastIndexOf('}') - $start))
-  function Invoke-ReselectFixture([string]$status, [bool]$declined = $false, [scriptblock]$ProtectedStage, [switch]$SelfPull) {
-    $fixture = @{ elevated = 0; upgrades = 0 }
+  function Invoke-ReselectFixture([string]$status, [bool]$declined = $false, [scriptblock]$ProtectedStage,
+      [switch]$SelfPull, [switch]$ManualReinstall) {
+    $fixture = @{ elevated = 0; upgrades = 0; warnings = @() }
     $Action = 'Install'; $Reset = $false; $hostInputs = @('-Tar', 'fixture.tar')
     $recovery = $null
     $mode = 'Probe'; $acceptLocal = 'fixture.json'; $archiveSha = 'a' * 64; $operator = 'fixture-operator'
@@ -572,15 +573,24 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     $grant = '70000000-0000-4000-8000-000000000006'
     $delivery = if ($SelfPull) { @{ targetFingerprint = $target; hasPeer = $true; grantId = $grant } } else { $null }
     if ($delivery) { $mode = 'Reinstall' }
+    if ($ManualReinstall) { $mode = 'Reinstall'; $grant = $protectedContext.grantId }
     function New-FleetContext { @{ archiveSha256 = $archiveSha; acceptanceSha256 = 'b' * 64; grantId = $grant; action='Install'; version='g000028'; machine='FIXTURE' } }
     function Get-FleetReinstallDelivery { $delivery }
     function Test-FleetInteractiveDesktop { $true }
-    function Invoke-FleetMaintenance { @{ ok = $false; code = 'FIXTURE_PREVIEW_UNAVAILABLE' } }
+    function Invoke-FleetMaintenance($Phase, $Context) {
+      if ($ManualReinstall) { return & $maintenance -Phase $Phase -Context $Context -Now { $probe.at } }
+      @{ ok = $false; code = 'FIXTURE_PREVIEW_UNAVAILABLE' }
+    }
     function Invoke-NonElevated { $fixture.upgrades++; throw 'UNEXPECTED_SECOND_ROUTE' }
-    function Invoke-Elevated {
+    function Write-Host([string]$message) { $fixture.warnings += $message }
+    function Invoke-Elevated($step, $named, $limitSeconds, $switches) {
       $fixture.elevated++
+      $receiptIndex = [array]::IndexOf($named, '-PreviewReceipt')
+      $fixture.receipt = if ($receiptIndex -ge 0) { $named[$receiptIndex + 1] } else { '' }
+      $fixture.consent = $switches -ccontains '-ZeroNodeConsent'
+      $fixture.uacWarning = [bool]($fixture.warnings -cmatch 'UAC')
       if ($ProtectedStage) {
-        try { $status = & $ProtectedStage }
+        try { $status = & $ProtectedStage $fixture.receipt $fixture.consent }
         catch { return @{ declined = $false; exit = 1; last = (Get-StageFailure 'install' $_.Exception); output = 'fixture.out' } }
       }
       @{ declined = $declined; exit = 0; last = @{ status = $status }; output = 'fixture.out' }
@@ -661,6 +671,50 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
   $wire.scenario = 'persistent'; $wire.attempts = 0
   Throws { Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $write } 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_500_POSTGREST_57014' 'lifecycle:delist-rpc-error-reports-codes'
   Yes ($wire.attempts -eq 1) 'lifecycle:delist-sends-once'
+
+  $probe = @{ denied = $true; at = [DateTimeOffset]::Parse('2026-11-29T00:00:00Z') }
+  function Read-FleetConnectionJson {
+    if ($probe.denied) { throw [UnauthorizedAccessException]::new('fixture probe is unreadable') }
+    @{ at = $probe.at.ToString('o'); fleetTarget = @{
+        archive_sha256 = $protectedContext.archiveSha256; grant_id = $protectedContext.grantId; has_other_healthy = $true
+      } }
+  }
+  $sent = @{ delist = $null }
+  $send = {
+    param($request)
+    if ($request.command -ceq 'delist') { $sent.delist = $request }
+    $ready = $null -ne $sent.delist
+    @{
+      status = 'ok'; node_id = $node.nodeId; binding_generation = $node.generation; grant_id = $protectedContext.grantId
+      has_other_healthy = $false; install_ready = $ready
+      state = $(if ($ready) { 'delisted' } else { 'available' })
+      operation_id = $(if ($ready) { $sent.delist.operation_id })
+      receipt_id = '63f65562-5419-4ca8-bff0-8783ebb1b0d2'
+    }
+  }
+  $confirmAndDrain = {
+    param([string]$receipt, [bool]$consent)
+    $ctx = $protectedContext.Clone()
+    $ctx.ownerUac = $true
+    $ctx.operationId = 'd' * 32
+    $preview = & $maintenance -Phase 'preview' -Context $ctx -Send $send -Now { $probe.at }
+    if (-not $preview.ok) { throw $preview.code }
+    Confirm-FleetStagePreview $preview $ctx $receipt $consent $null
+    $drain = & $maintenance -Phase 'before-remove' -Context $ctx -Send $send -Now { $probe.at } -Wait { throw 'UNEXPECTED_DRAIN_WAIT' }
+    if (-not $drain.ok) { throw $drain.code }
+    'FLEET_LIFECYCLE_COMPLETE'
+  }
+  $receipt = $protectedContext.grantId + '.' + $protectedContext.acceptanceSha256
+  $unknown = Invoke-ReselectFixture '' -ManualReinstall -ProtectedStage $confirmAndDrain
+  Yes ($unknown.elevated -eq 1 -and $unknown.uacWarning -and $unknown.receipt -ceq $receipt -and $unknown.consent -and
+    $unknown['result'] -ceq 'FLEET_LIFECYCLE_COMPLETE' -and $null -ne $sent.delist -and
+    $sent.delist['sole_node_agreed'] -is [bool] -and $sent.delist['sole_node_agreed']) (
+    'lifecycle:manual-reinstall-unreadable-preview-collects-uac-consent (protected error: ' + $unknown['error'] + ')')
+
+  $probe.denied = $false
+  $peer = Invoke-ReselectFixture 'FLEET_LIFECYCLE_COMPLETE' -ManualReinstall
+  Yes ($peer.elevated -eq 1 -and $peer.receipt -ceq $receipt -and -not $peer.consent -and -not $peer.uacWarning) (
+    'lifecycle:manual-reinstall-healthy-peer-does-not-collect-zero-node-consent')
 }
 
 # Use the loaded function body with the clock supplied by the calling fixture.
