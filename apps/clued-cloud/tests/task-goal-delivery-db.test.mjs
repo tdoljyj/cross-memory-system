@@ -859,7 +859,8 @@ test('Task goal/file completion uses exact M1 admission, persisted Storage proof
       for (const { signature } of functions) for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
         assert.equal((await admin.query("select has_function_privilege($1,$2::regprocedure,'EXECUTE') v", [role, signature])).rows[0].v, false, role + ' ' + signature);
       }
-      const definition = (await admin.query("select pg_get_functiondef('clued_private.record_mutation_core(uuid,uuid,jsonb,text)'::regprocedure) d")).rows[0].d;
+      // Ordinary creation and strict internal writes share the five-argument core.
+      const definition = (await admin.query("select pg_get_functiondef('clued_private.record_mutation_core(uuid,uuid,jsonb,text,boolean)'::regprocedure) d")).rows[0].d;
       assert.ok(definition.indexOf('task_goal_delivery_admit_v1') > definition.indexOf("if v_record.version<>v_base"));
       await assertGatewayCloseoutBoundary(admin);
     });

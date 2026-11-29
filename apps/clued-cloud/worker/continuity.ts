@@ -1929,7 +1929,6 @@ const rpcByTool = {
 const RECORD_TYPE_REQUIRED_FIELDS: Readonly<Record<string, { field: string; error: string }>> = {
   decision: { field: "rationale", error: "decision_rationale_required" },
   state: { field: "state_kind", error: "state_state_kind_required" },
-  task: { field: "execution_bucket", error: "task_execution_bucket_required" },
   profile_fact: { field: "fact_kind", error: "profile_fact_fact_kind_required" },
   note: { field: "note_kind", error: "note_note_kind_required" },
 };
@@ -1960,7 +1959,8 @@ function validateRecordMutationInput(args: unknown) {
     ? mutation as Record<string, unknown>
     : null;
   const typeFields = mutationObject?.type_fields;
-  if (mutationObject && (!typeFields || Array.isArray(typeFields) || typeof typeFields !== "object")) {
+  const taskFieldsOmitted = input.record_type === "task" && typeFields === undefined;
+  if (mutationObject && !taskFieldsOmitted && (!typeFields || Array.isArray(typeFields) || typeof typeFields !== "object")) {
     invalid.push({ field: "mutation.type_fields", error: "must_be_object" });
   }
   const fields = typeFields && !Array.isArray(typeFields) && typeof typeFields === "object"

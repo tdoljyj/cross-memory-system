@@ -430,13 +430,17 @@ test('record create exposes exact confirmation error without request text or a s
       assert.deepEqual(error.invalid_fields, [{ field: 'user_confirmed', error: 'authority_escalation_forbidden' }]);
       assert.match(error.hint, /records that the main claim is the Owner's own words in this conversation; do not ask the Owner again/);
       assert.deepEqual(Object.keys(error.create_contract), ['type_specific_fields']);
-      assert.deepEqual(error.create_contract.type_specific_fields.task,
-        { field: 'execution_bucket', error: 'task_execution_bucket_required' });
+      assert.deepEqual(error.create_contract.type_specific_fields, {
+        decision: { field: 'rationale', error: 'decision_rationale_required' },
+        state: { field: 'state_kind', error: 'state_state_kind_required' },
+        profile_fact: { field: 'fact_kind', error: 'profile_fact_fact_kind_required' },
+        note: { field: 'note_kind', error: 'note_note_kind_required' },
+      });
     }
   } finally { globalThis.fetch = original; }
 });
 
-test('missing source reason and task bucket are actionable tool errors without confirmation hints', async () => {
+test('missing source reason, missing note kind, and invalid task fields are actionable tool errors', async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () => { assert.fail('invalid create must not reach storage'); };
   try {
@@ -446,11 +450,15 @@ test('missing source reason and task bucket are actionable tool errors without c
     assert.deepEqual(reason.missing_fields, ['source_unavailable_reason']);
     assert.deepEqual(reason.invalid_fields, []);
     assert.equal(reason.hint, undefined);
-    const bucket = await recordRejection({ ...recordInput, user_confirmed: true,
+    const note = await recordRejection({ ...recordInput, record_type: 'note', user_confirmed: true,
       mutation: { ...recordInput.mutation, type_fields: {} } });
-    assert.deepEqual(bucket.invalid_fields,
-      [{ field: 'mutation.type_fields.execution_bucket', error: 'task_execution_bucket_required' }]);
-    assert.equal(bucket.hint, undefined);
+    assert.deepEqual(note.invalid_fields,
+      [{ field: 'mutation.type_fields.note_kind', error: 'note_note_kind_required' }]);
+    assert.equal(note.hint, undefined);
+    const task = await recordRejection({ ...recordInput, user_confirmed: true,
+      mutation: { ...recordInput.mutation, type_fields: null } });
+    assert.deepEqual(task.invalid_fields, [{ field: 'mutation.type_fields', error: 'must_be_object' }]);
+    assert.equal(task.hint, undefined);
   } finally { globalThis.fetch = original; }
 });
 
@@ -475,8 +483,9 @@ test('record validation projection discards values, raw diagnostics and caller-s
     assert.deepEqual(error.missing_fields, ['source_unavailable_reason']);
     assert.deepEqual(error.invalid_fields, [{ field: 'user_confirmed', error: 'authority_escalation_forbidden' }]);
     assert.equal(JSON.stringify(error).includes('secret'), false);
-    assert.deepEqual(error.create_contract.type_specific_fields.task,
-      { field: 'execution_bucket', error: 'task_execution_bucket_required' });
+    assert.equal(error.create_contract.type_specific_fields.task, undefined);
+    assert.deepEqual(error.create_contract.type_specific_fields.note,
+      { field: 'note_kind', error: 'note_note_kind_required' });
   } finally { globalThis.fetch = original; }
 });
 
