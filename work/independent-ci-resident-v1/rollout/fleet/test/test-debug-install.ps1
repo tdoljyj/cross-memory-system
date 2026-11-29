@@ -204,6 +204,14 @@ if ($CompanionResume) {
   $request = 'f' * 64
   $roundTree = Join-Path $Work 'round-tree'
   [void][IO.Directory]::CreateDirectory((Join-Path $roundTree 'src'))
+  $priorTree = Join-Path $prepare ('tree-' + $head.Substring(0,8) + '\work\independent-ci-resident-v1')
+  foreach ($tree in @($roundTree,$priorTree)) {
+    $linuxTools = Join-Path $tree 'reinstall\linux'
+    [void][IO.Directory]::CreateDirectory($linuxTools)
+    foreach ($name in @('first-install.py','finish-archive-import.py')) {
+      [IO.File]::WriteAllText((Join-Path $linuxTools $name), '# fixture')
+    }
+  }
   [void][IO.Directory]::CreateDirectory((Join-Path $root 'config'))
   $candidateSource = Join-Path $roundTree 'src\train-recovery.mjs'
   $priorSource = "import { appJwt } from '../../../scripts/runner/clued-runner-job-started.mjs';"
@@ -212,8 +220,14 @@ if ($CompanionResume) {
   Save-FixtureJson $residentManifest @{files=@(@{path='src/train-recovery.mjs'; sha256=(Sha256File $candidateSource)})}
   Save-FixtureJson $receipt @{packageManifestSha256=$package; residentManifestSha256=(Sha256File $residentManifest)}
   Save-FixtureJson $pause @{source=@{requestSha256=$request}}
-  $current = @{generation=1; packageManifestSha256=$package;
+  $linuxManifest = '3' * 64
+  $current = @{generation=1; packageManifestSha256=$package; linux=@{generation=1; manifestSha256=$linuxManifest; ciSourceManifestSha256=$source};
     ciSourceManifestSha256=$source; installReceiptSha256=(Sha256File $receipt)}
+  $factsFile = Join-Path $root 'upgrade\mailbox\responses\version-facts.json'
+  [void][IO.Directory]::CreateDirectory((Split-Path -Parent $factsFile))
+  $facts = @{contract='clued.independent-ci.linux-version-facts/1'; generation=1; staged=$null; pinsOk=$true
+    ciSourceManifestSha256=$source; sourceCommit=$head; manifestSha256=$linuxManifest; liveMatchesCurrent=$true}
+  Save-FixtureJson $factsFile $facts
   $plan = @{archive_sha256=$archive; commit=$head; ciSourceManifestSha256=$source; packageManifestSha256=$package;
     firstInstall=@{operatorSid=$sid; wslVhdxDirectory='D:\clued-resident\wsl\CluedResident-Linux'}}
   $currentFile = Join-Path $root 'upgrade\current.json'
@@ -274,6 +288,10 @@ if ($CompanionResume) {
   $progress.step = 'cleanup'
   Assert-Test ($null -eq (Get-FleetDebugCompanionResume $ctx $progress $log $roundTree)) 'CLEANUP_RETRY_REUSED_PREVIOUS_INSTALL'
   $progress.step = 'intent'
+  $oldImport = Join-Path $priorTree 'reinstall\linux\finish-archive-import.py'
+  [IO.File]::Delete($oldImport)
+  Assert-Test ($null -eq (Get-FleetDebugCompanionResume $ctx $progress $log $roundTree)) 'PRE_FIX_ARCHIVE_REUSED'
+  [IO.File]::WriteAllText($oldImport, '# fixture')
   $resume = Get-FleetDebugCompanionResume $ctx $progress $log $roundTree
   Assert-Test ($resume.archiveSha256 -ceq $archive -and $resume.acceptanceSha256 -ceq $acceptance -and $resume.commit -ceq $head -and
     $resume.sourceSha256 -ceq $source -and $resume.prepare -ceq $prepare -and $resume.target -ceq $plan.firstInstall.wslVhdxDirectory -and
@@ -287,6 +305,21 @@ if ($CompanionResume) {
   }
   Assert-Test ($script:companionCalls -eq 1 -and $returned.companionHeadless.status -ceq 'COMPANION_HEADLESS_QUALIFIED' -and
     (Read-StageResult $log).last.packageHead -ceq $head) 'COMPANION_ONLY_RESUME_NOT_RECORDED'
+  $facts.liveMatchesCurrent = $false
+  Save-FixtureJson $factsFile $facts
+  $formal = $oldContext.Clone()
+  $formal.Remove('debugBaseSha256')
+  $formal.version = 'g000031'
+  $returned.installedPackage = @{archiveSha256=$archive; ciSourceManifestSha256=$source; commit=$head; version=$formal.version}
+  $formalLog = Join-Path $Work 'formal-launcher.jsonl'
+  Save-FixtureJson $formalLog $returned
+  Assert-Test ($null -eq (Get-FleetNewInstall $formal $formalLog)) 'FORMAL_INSTALL_ACCEPTED_STALE_LINUX_GENERATION'
+  Assert-Test ($null -eq (Get-FleetNewInstall $oldContext $log)) 'STALE_LINUX_GENERATION_ACCEPTED_AS_INSTALLED'
+  Assert-Test ($null -eq (Get-FleetDebugCompanionResume $ctx $progress $log $roundTree)) 'STALE_LINUX_GENERATION_REUSED_BY_NEXT_ROUND'
+  $facts.liveMatchesCurrent = $true
+  Save-FixtureJson $factsFile $facts
+  Assert-Test ((Get-Key (Get-FleetNewInstall $formal $formalLog) 'receiptSha256') -ceq (Sha256File $receipt)) 'FORMAL_INSTALL_LOST_LINUX_PROOF'
+  $returned.installedPackage = $null
   $resume = Get-FleetDebugCompanionResume $ctx $progress $log $roundTree
   $null = Invoke-FleetDebugCompanionResume $resume $log { throw 'QUALIFIED_SWITCH_REPEATED' }
   $proof = Get-FleetNewInstall $oldContext $log

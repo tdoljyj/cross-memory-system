@@ -540,7 +540,7 @@ grep -q LINUX_GENERATION_ADOPTED "$T/upgrade-adopt.stdout.json" || refuse GENERA
 # B10: the version facts for the Windows side, from the installed frozen tool, read-only
 VF="@@VF@@"
 $CLEAN $PY -I "$UPG/bin/clued-ci-upgrade-linux" version-facts > "$VF" || { cat "$VF"; refuse VERSION_FACTS_FAILED; }
-$CLEAN $PY -I -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(not (f.get("contract")=="clued.independent-ci.linux-version-facts/1" and f.get("generation")==1 and f.get("staged") is None and f.get("ciSourceManifestSha256")==sys.argv[2] and f.get("manifestSha256")==sys.argv[3] and f.get("pinsOk") is True))' "$VF" "$NEW_MANIFEST" "$LINUX_RES_MANIFEST" || { cat "$VF"; refuse VERSION_FACTS_NOT_THIS_INSTALL; }
+$CLEAN $PY -I -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(not (f.get("contract")=="clued.independent-ci.linux-version-facts/1" and f.get("generation")==1 and f.get("staged") is None and f.get("ciSourceManifestSha256")==sys.argv[2] and f.get("manifestSha256")==sys.argv[3] and f.get("pinsOk") is True and f.get("liveMatchesCurrent") is True))' "$VF" "$NEW_MANIFEST" "$LINUX_RES_MANIFEST" || { cat "$VF"; refuse VERSION_FACTS_NOT_THIS_INSTALL; }
 # B11: verify-resident-linux, every check fatal
 bash --noprofile --norc "$STG/tools/verify-resident-linux.sh" > "$T/verify-resident.stdout.json" || true
 cat "$T/verify-resident.stdout.json"
@@ -583,7 +583,11 @@ if FLEET:
             # an A cut off before it completed left a staging without phaseA.sha256: kept aside whole (never deleted), A again
             'BASE_GATE': '[ ! -e "$BASE" ] || mv -n -T "$BASE" "$BASE.cut-$(date -u +%Y%m%dT%H%M%SZ)" || refuse STAGING_CUT_OFF_NOT_KEPT_ASIDE\n[ ! -e "$BASE" ] || refuse STAGING_EXISTS_PRESERVE\n',
             'VF': '$O/linux-version-facts.$(date -u +%Y%m%dT%H%M%SZ).json',
-            'B_DONE': ('E="$O/linux-live-manifest.$(date -u +%Y%m%dT%H%M%SZ).txt"\n'
+            'B_DONE': ('# 留下已核验的源盘 g1，供账户交接在导入后的文件系统复核。\n'
+                       'install -m 0600 /var/lib/clued-independent-ci/resident/upgrade/g1.json "$T/transfer-g1.json"\n'
+                       'if [ -e "$BASE/transfer-g1.json" ]; then cmp -s "$BASE/transfer-g1.json" "$T/transfer-g1.json" || refuse FIRST_INSTALL_TRANSFER_RECORD_CHANGED; '
+                       'else mv -T "$T/transfer-g1.json" "$BASE/transfer-g1.json"; fi\n'
+                       'E="$O/linux-live-manifest.$(date -u +%Y%m%dT%H%M%SZ).txt"\n'
                        '{ echo "source: first-install-linux-B (root, launcher)"; echo "package: $PKG_SHA"; echo "capturedAt: $(date -u +%Y-%m-%dT%H:%M:%SZ)"; '
                        'echo "command: /usr/bin/sha256sum /etc/clued-independent-ci/formal-source-manifest-v2.json"; echo "exit: 0"; '
                        'echo "sha256: $(sha256sum /etc/clued-independent-ci/formal-source-manifest-v2.json | cut -d\' \' -f1)"; } > "$E"\n'
