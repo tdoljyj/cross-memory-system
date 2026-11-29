@@ -303,6 +303,7 @@ for item in data['items']:
             else:
                 member = {'python': 'python.exe', 'git': 'cmd/git.exe', 'actions-runner': 'bin/fixture.txt'}[name]
                 archive.writestr(member, 'fixture, never executed')
+            item['maxEntryPathLength'] = max(len(member.rstrip('/')) for member in archive.namelist())
     else:
         continue
     with open(filename, 'rb') as source:
@@ -316,8 +317,18 @@ print(hashlib.sha256(payload).hexdigest())
 export async function checkOfflinePreservedPreflight(t) {
   const source = await fixtureRepo(t);
   const prereq = await tempDir(t, 'fleet-media-');
-  const { stdout } = await run('python', ['-I', '-B', '-c', makeFixturePrereqs, path.join(source.repo, prereqManifest), prereq, process.execPath],
+  const manifestFile = path.join(source.repo, prereqManifest);
+  const { stdout } = await run('python', ['-I', '-B', '-c', makeFixturePrereqs, manifestFile, prereq, process.execPath],
     { windowsHide: true });
+  // A release ZIP's longer path pin can falsely exhaust the bootstrap cache budget.
+  const zipItems = readJson(manifestFile).items.filter(item => item.kind === 'zip');
+  const tarExe = path.join(process.env.SystemRoot, 'System32', 'tar.exe');
+  for (const item of zipItems) {
+    const { stdout: listing } = await run(tarExe, ['-tf', path.join(prereq, item.fileName)], { windowsHide: true });
+    const members = listing.trimEnd().split(/\r?\n/);
+    const longest = Math.max(...members.map(member => member.replace(/\/$/, '').length));
+    assert.equal(item.maxEntryPathLength, longest, `Offline ZIP path pin: ${item.name}`);
+  }
   git(source.repo, 'add', prereqManifest);
   git(source.repo, 'commit', '-qm', 'pin the offline runtime fixture');
   source.commit = git(source.repo, 'rev-parse', 'HEAD').toString().trim();
