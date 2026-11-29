@@ -1,4 +1,5 @@
 # The low-privilege task has a fixed action, delivery root and bootstrap arguments.
+param([switch]$VerifyInstalledEntry, [string]$ExpectedOperatorSid, [string]$ExpectedEntrySha256)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $FleetDeliveryRoot = 'C:\ProgramData\CluedFleetDelivery'
@@ -59,6 +60,42 @@ function Test-FleetReinstallTaskDefinition($task, [string]$operator) {
   [Convert]::ToBase64String($expected) -ceq [Convert]::ToBase64String($stored)
 }
 
+function Get-FleetReinstallScheduledTask {
+  $scheduler = New-Object -ComObject 'Schedule.Service'; $scheduler.Connect()
+  $scheduler.GetFolder('\Clued').GetTask($FleetReinstallTask)
+}
+
+function Assert-FleetReinstallEntry([string]$operator, [string]$expectedSha256) {
+  if ($operator -cnotmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+$') { throw 'FLEET_REINSTALL_OPERATOR_REFUSED' }
+  try {
+    Assert-FleetDeliveryAcl $FleetDeliveryRoot $operator $false
+    Assert-FleetDeliveryAcl (Join-Path $FleetDeliveryRoot 'claims') $operator $true
+  } catch { throw 'FLEET_REINSTALL_ROOT_REFUSED' }
+  try {
+    $entry = Get-Item -LiteralPath (Join-Path $FleetDeliveryRoot 'interactive.ps1') -Force
+    if ($entry.PSIsContainer -or $entry.LinkType -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $expectedSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+        (Get-FileHash -LiteralPath $entry.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expectedSha256) {
+      throw 'FLEET_REINSTALL_ENTRY_CHANGED'
+    }
+    $acl = Get-Acl -LiteralPath $entry.FullName
+    $sid = [Security.Principal.SecurityIdentifier]
+    $rules = @($acl.GetAccessRules($true, $true, $sid))
+    if ($acl.GetOwner($sid).Value -cnotin @('S-1-5-18','S-1-5-32-544') -or
+        @($rules | Where-Object {
+          $_.AccessControlType -ne 'Allow' -or ($_.IdentityReference.Value -cnotin @('S-1-5-18','S-1-5-32-544') -and
+            ([int]$_.FileSystemRights -band 0x500d0156))
+        }).Count -or -not @($rules | Where-Object {
+          $_.IdentityReference.Value -ceq $operator -and ([int]$_.FileSystemRights -band 0x120089) -eq 0x120089
+        }).Count) { throw 'FLEET_REINSTALL_ENTRY_CHANGED' }
+  } catch { throw 'FLEET_REINSTALL_ENTRY_CHANGED' }
+  try {
+    if (-not (Test-FleetReinstallTaskDefinition (Get-FleetReinstallScheduledTask) $operator)) {
+      throw 'FLEET_REINSTALL_TASK_READBACK_MISMATCH'
+    }
+  } catch { throw 'FLEET_REINSTALL_TASK_READBACK_MISMATCH' }
+}
+
 function Install-FleetReinstallEntry([string]$operator, [string]$scriptPath) {
   if ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT -or $operator -cnotmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+$') {
     throw 'FLEET_REINSTALL_INSTALL_REFUSED'
@@ -88,10 +125,9 @@ function Install-FleetReinstallEntry([string]$operator, [string]$scriptPath) {
   $periodic = $def.Triggers.Create(1); $periodic.StartBoundary = [DateTime]::Now.ToString('s'); $periodic.Repetition.Interval = 'PT1M'
   $action = $def.Actions.Create(0); $action.Path = $FleetReinstallExecutable; $action.Arguments = $FleetReinstallArguments
   # TASK_CREATE_OR_UPDATE | TASK_DONT_ADD_PRINCIPAL_ACE
-  $task = $folder.RegisterTaskDefinition($FleetReinstallTask, $def, 22, $null, $null, 3, (Get-FleetReinstallTaskSddl $operator))
-  if (-not (Test-FleetReinstallTaskDefinition $task $operator)) { throw 'FLEET_REINSTALL_TASK_READBACK_MISMATCH' }
-  $hash = (Get-FileHash -LiteralPath $entry -Algorithm SHA256).Hash.ToLowerInvariant()
-  if ($hash -cne (Get-FileHash -LiteralPath $scriptPath -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'FLEET_REINSTALL_ENTRY_CHANGED' }
+  $null = $folder.RegisterTaskDefinition($FleetReinstallTask, $def, 22, $null, $null, 3, (Get-FleetReinstallTaskSddl $operator))
+  $hash = (Get-FileHash -LiteralPath $scriptPath -Algorithm SHA256).Hash.ToLowerInvariant()
+  Assert-FleetReinstallEntry $operator $hash
   $hash
 }
 
@@ -300,5 +336,15 @@ function Invoke-FleetInteractiveReinstall {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
+  if ($VerifyInstalledEntry) {
+    try {
+      Assert-FleetReinstallEntry $ExpectedOperatorSid $ExpectedEntrySha256
+      'OK'
+      exit 0
+    } catch {
+      [string]$_.Exception.Message
+      exit 1
+    }
+  }
   try { Invoke-FleetInteractiveReinstall } catch { Write-Verbose ([string]$_.Exception.Message) }
 }
