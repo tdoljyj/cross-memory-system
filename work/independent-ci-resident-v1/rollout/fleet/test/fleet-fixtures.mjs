@@ -3,12 +3,13 @@
 // profile, identity, signer and policy; the fleet record facts shared), installed as generation 1 into a temporary root
 // (upgrader/test/fixtures.mjs installGeneration1), with the companion's roles-public.json copy and fresh version facts.
 // Nothing here touches a real host directory, the network or a secret.
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { selectTree } from '../universal.mjs';
 import { TRUSTED_SOURCE, canonicalBytes } from '../ports.mjs';
 import { PyFloat } from '../pyjson.mjs';
@@ -29,6 +30,16 @@ export async function tempDir(t, prefix = 'fleet') {
   const d = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   t.after(() => fs.rm(d, { recursive: true, force: true, maxRetries: 3 }));
   return d;
+}
+export async function brokerFixture(t) {
+  const out = path.join(await tempDir(t, 'd2broker'), 'broker-fixture.exe');
+  const v2 = path.join(CHECKOUT, 'work', 'actions-hosted-migration', 'independent-ci-v1', 'src', 'resident-v2', 'windows');
+  const files = ['SwapBroker.cs', 'ResidentServiceHost.cs', 'BrokerPureTests.cs'].map(name => path.join(RES, 'windows', name));
+  const sourceV2 = ['ResidentScmV2.cs', 'ScmPidHandshakeV2.cs', 'NodeProfileV2.cs'].map(name => path.join(v2, name));
+  const csc = path.join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+  await promisify(execFile)(csc, ['/nologo', '/noconfig', '/target:exe', '/main:BrokerPureTests', '/r:System.dll', '/r:System.Core.dll',
+    '/r:System.ServiceProcess.dll', '/r:System.Web.Extensions.dll', `/out:${out}`, ...files, ...sourceV2], { windowsHide: true });
+  return out;
 }
 const put = async (file, data) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, data); };
 

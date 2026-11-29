@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][string]$Work, [string]$Incoming, [switch]$HostTarget, [switch]$FailureDetails, [switch]$CarryShape, [switch]$HostAcl,
   [switch]$ZeroNodeConsentRound, [switch]$ConsentResume, [switch]$CompanionCleanup, [switch]$CleanupCompleteResume,
-  [switch]$CompanionResume, [switch]$ChildExit, [switch]$ImportedReinstall, [string]$TamperedAssets)
+  [switch]$CompanionResume, [switch]$ChildExit, [switch]$ImportedReinstall, [string]$TamperedAssets,
+  [switch]$SharedReturn, [switch]$SharedStepsAst)
 $ErrorActionPreference = 'Stop'
 trap { [Console]::Error.WriteLine($_.ScriptStackTrace); break }
 $fixtureRoot = $Work
@@ -9,6 +10,120 @@ $fixtureRoot = $Work
 $Work = $fixtureRoot
 
 function Assert-Test($ok, [string]$code) { if (-not $ok) { throw $code } }
+
+if ($SharedStepsAst) {
+  $tokens = $null; $errors = $null
+  $ast = [Management.Automation.Language.Parser]::ParseFile(
+    (Join-Path $PSScriptRoot '..\package-lifecycle.ps1'), [ref]$tokens, [ref]$errors)
+  Assert-Test ($errors.Count -eq 0) 'LIFECYCLE_PARSE'
+  $lifecycle = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+    $n.Name -ceq 'Invoke-FleetLifecycle' }, $true)
+  $steps = $lifecycle.Body.Find({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+    $n.Left.Extent.Text -ceq '$steps' }, $false)
+  Assert-Test ($null -ne $steps) 'LIFECYCLE_STEPS_MISSING'
+  $sourceVariable = $steps.Right.Find({ param($n) $n -is [Management.Automation.Language.VariableExpressionAst] -and
+    $n.VariablePath.UserPath -cne 'mode' }, $true)
+  $sourceKey = $steps.Right.Find({ param($n) $n -is [Management.Automation.Language.StringConstantExpressionAst] -and
+    $n.Value -ieq 'debugBaseSha256' }, $true)
+  Assert-Test ($null -eq $sourceVariable -and $null -eq $sourceKey) 'DEBUG_HAS_SEPARATE_LIFECYCLE_STEPS'
+  return
+}
+
+if ($SharedReturn) {
+  $grant = '71000000-0000-4000-8000-000000000003'
+  $fixtureNode = '71000000-0000-4000-8000-000000000004'
+  $binding = '71000000-0000-4000-8000-000000000005'
+  $fixtureDrainReceipt = '71000000-0000-4000-8000-000000000006'
+  $oldOperation = '71000000-0000-4000-8000-000000000007'
+  $returnReceipt = '71000000-0000-4000-8000-000000000008'
+  function Invoke-FleetCleanupPreflight($context) {}
+  function Assert-FleetDebugAttemptIdle($progress) {}
+  $maintenance = ${function:Invoke-FleetMaintenance}
+  function Invoke-FleetMaintenance($Phase, $Context) {
+    & $maintenance $Phase $Context -Now { $wire.clock } -Wait { $wire.clock = $wire.clock.AddMinutes(15) }
+  }
+  function Invoke-FleetNodeRpc($connection, $rpc, $data) {
+    Assert-Test ($rpc -ceq 'clued_work_verify_v1' -and $data.node_id -ceq $fixtureNode -and $data.binding_generation -eq 1) 'WRONG_RPC_SUBJECT'
+    $wire.trace.Add($data.command)
+    if ($data.command -cne 'status') {
+      $cursor = Read-FleetProgress $journal $context
+      Assert-Test ($data.grant_id -ceq $grant -and
+        $data.operation_id -ceq (Get-FleetProgressMaintenanceId $cursor)) 'RPC_WITHOUT_DURABLE_OPERATION'
+      if ($data.command -ceq 'delist') {
+        $wire.operation = $data.operation_id
+        $wire.state = 'delisted'
+      } elseif ($data.command -ceq 'verify_started') {
+        Assert-Test ($wire.installed -and -not $wire.paused -and $data.operation_id -ceq $wire.operation) 'VERIFY_WITHOUT_CURRENT_INSTALL'
+        $wire.verifying = $true
+        if ($scenario -ceq 'returned') { $wire.state = 'returned' }
+      } else { throw 'UNKNOWN_MAINTENANCE_COMMAND' }
+    }
+    $operation = if ($scenario -ceq 'old-receipt' -and $wire.verifying) { $oldOperation } else { $wire.operation }
+    $ready = $wire.state -ceq 'delisted' -and -not $wire.verifying -and $scenario -cne 'drain-timeout'
+    @{status='ok'; node_id=$fixtureNode; binding_generation=1; grant_id=$grant; has_other_healthy=$true;
+      install_ready=$ready; state=$wire.state; operation_id=$operation;
+      receipt_id=$(if ($wire.state -ceq 'returned') { $returnReceipt } else { $fixtureDrainReceipt })}
+  }
+  $observe = {
+    param($step, $ctx)
+    if ($step -ceq 'return') { return (& ${function:Get-FleetStepState} $step $ctx) }
+    if ($step -cin @('install','verify') -and $wire.installed) { return 'complete' }
+    if ($step -ceq 'cleanup' -and $wire.cleaned) { return 'complete' }
+    'pending'
+  }
+  $apply = {
+    param($step, $ctx)
+    $wire.trace.Add($step)
+    if ($step -ceq 'cleanup') { $wire.cleaned = $true }
+    if ($step -ceq 'install') {
+      Assert-Test $wire.cleaned 'INSTALL_WITHOUT_CLEANUP'
+      if ($scenario -ceq 'install-interrupted') { throw 'FIXTURE_INSTALL_INTERRUPTED' }
+      $wire.installed = $true
+      $ctx.installed = @{receiptSha256=('d'*64); sourceSha256=$ctx.sourceSha256}
+    }
+  }
+  foreach ($case in @(
+    @{name='returned'; failure=$null; cursor='complete'},
+    @{name='drain-timeout'; failure='FLEET_MAINTENANCE_DRAIN_TIMEOUT'; cursor='intent'},
+    @{name='install-interrupted'; failure='FIXTURE_INSTALL_INTERRUPTED'; cursor='install'},
+    @{name='old-receipt'; failure='FLEET_MAINTENANCE_SUBJECT_REFUSED'; cursor='verify'},
+    @{name='verify-timeout'; failure='FLEET_MAINTENANCE_VERIFY_TIMEOUT'; cursor='verify'}
+  )) {
+    $scenario = $case.name
+    $traces = @{}
+    $outcomes = @{}
+    foreach ($source in @('formal','debug')) {
+      $context = @{machine='FIXTURE'; action='Install'; operatorSid='S-1-5-21-1-2-3-1001'; ownerUac=$true
+        archiveSha256=('a'*64); acceptanceSha256=('b'*64); sourceSha256=('c'*64); grantId=$grant
+        nodeConnection=@{scope='global'; nodeId=$fixtureNode; bindingId=$binding; generation=1}}
+      if ($source -ceq 'debug') {
+        $context.debugBaseSha256 = 'e'*64
+        $context.debugGrantId = $grant
+        $context.prepareReturn = { param($ctx) $wire.paused = $false }
+      }
+      $wire = @{state='available'; operation=$null; verifying=$false; installed=$false; cleaned=$false
+        paused=($source -ceq 'debug'); clock=[DateTimeOffset]::Parse('2026-11-29T00:00:00Z'); trace=[Collections.Generic.List[string]]::new()}
+      $journal = Join-Path $Work ($scenario + '-' + $source + '.json')
+      $preview = Invoke-FleetMaintenance 'preview' $context
+      Assert-Test $preview.ok ('FIXTURE_PREVIEW_FAILED:' + (Get-Key $preview 'code'))
+      $context.previewReceipt = $preview.previewReceipt
+      $failure = $null; $done = $null
+      try { $done = Invoke-FleetLifecycle $context 'Reinstall' $journal $observe $apply }
+      catch { $failure = $_.Exception.Message }
+      $cursor = Read-FleetProgress $journal $context
+      $traces[$source] = $wire.trace -join ','
+      $outcomes[$source] = @{failure=$failure; cursor=(Get-Key $cursor 'step'); status=(Get-Key $done 'status'); verifying=$wire.verifying}
+    }
+    Assert-Test ($traces.formal -ceq $traces.debug) ('REINSTALL_SOURCE_CHANGED_MAINTENANCE:' + $scenario + ':' + $traces.debug)
+    foreach ($source in @('formal','debug')) {
+      $outcome = $outcomes[$source]
+      Assert-Test ($outcome.failure -ceq $case.failure -and $outcome.cursor -ceq $case.cursor) ('WRONG_LIFECYCLE_OUTCOME:' + $scenario + ':' + $source + ':' + $outcome.failure)
+      if ($case.failure) { Assert-Test (-not $outcome.status) 'UNRETURNED_REINSTALL_REPORTED_SUCCESS' }
+      else { Assert-Test ($outcome.verifying -and $outcome.status -ceq 'FLEET_LIFECYCLE_COMPLETE') 'REINSTALL_COMPLETED_WITHOUT_RETURN' }
+    }
+  }
+  return
+}
 
 if ($TamperedAssets) {
   $From = $TamperedAssets
@@ -593,12 +708,17 @@ if ($CompanionCleanup) {
   Write-FleetProgress $journal $progress
   $ctx.archiveSha256 = 'e'*64
   $ctx.acceptanceSha256 = 'f'*64
-  $resume = @{residue=$true; cleanups=0; installs=0}
+  $resume = @{residue=$true; cleanups=0; installs=0; returned=$false}
   function Assert-FleetDebugAttemptIdle($progress) {}
   function Invoke-FleetNodeRpc($connection, $rpc, $data) {
-    Assert-Test ($data.command -ceq 'status') 'DELISTED_RETRY_TRIED_TO_DELIST_AGAIN'
+    Assert-Test ($data.command -cin @('status','verify_started')) 'DELISTED_RETRY_TRIED_TO_DELIST_AGAIN'
+    if ($data.command -ceq 'verify_started') {
+      Assert-Test ($resume.installs -eq 1) 'RETURN_BEFORE_INSTALL'
+      $resume.returned = $true
+    }
     @{status='ok'; node_id=$fixtureNodeId; binding_generation=1; grant_id=$grant; has_other_healthy=$false
-      install_ready=$true; state='delisted'; operation_id=$maintenanceOperation; receipt_id=$receipt}
+      install_ready=(-not $resume.returned); state=$(if ($resume.returned) { 'returned' } else { 'delisted' })
+      operation_id=$maintenanceOperation; receipt_id=$receipt}
   }
   function Invoke-FleetCleanupPreflight($context) {}
   function Get-FleetInventory { @{complete=$true; residue=@(); wsl=@()} }
@@ -653,7 +773,11 @@ if ($CleanupCompleteResume) {
     Assert-Test ($context.drainProgress.step -ceq 'install' -and $context.drainProgress.debugCleanupComplete) 'WRONG_RESUME_CURSOR'
     $resume.checks++
   }
-  function Invoke-FleetMaintenance { throw 'ALREADY_DELISTED_RESUME_REENTERED_MAINTENANCE' }
+  function Invoke-FleetMaintenance($Phase, $Context) {
+    Assert-Test ($Phase -ceq 'before-return') 'ALREADY_DELISTED_RESUME_REENTERED_DRAIN'
+    @{ok=$true; sealed=$true; restored=$true; archiveSha256=$Context.archiveSha256
+      acceptanceSha256=$Context.acceptanceSha256; operationId=$Context.operationId}
+  }
   function Invoke-FleetCleanup { throw 'ALREADY_DELISTED_RESUME_REPEATED_CLEANUP' }
   function Get-LocalUser { @{SID=@{Value=$sid}} }
   function Get-FleetWslRegistryRows([string]$ownerSid) {
@@ -1290,13 +1414,19 @@ function Invoke-FleetCleanupPreflight($context) {
 function Assert-FleetDebugAttemptIdle($progress) {
   Assert-Test ($progress.archiveSha256 -ceq ('a' * 64)) 'RESUME_SUBJECT'
 }
+$script:fixtureReturned = $false
 function Invoke-FleetNodeRpc($connection, $rpc, $data) {
   if ($data.command -ceq 'delist') {
     $script:delistCalls++
     $script:maintenanceOperation = $data.operation_id
+  } elseif ($data.command -ceq 'verify_started') {
+    Assert-Test ($script:ready -and $data.operation_id -ceq $script:maintenanceOperation) 'VERIFY_WRONG_OPERATION'
+    $script:fixtureReturned = $true
   } elseif ($data.command -cne 'status') { throw 'UNEXPECTED_RPC' }
   @{status='ok'; node_id=$connection.nodeId; binding_generation=1; grant_id=$grant; has_other_healthy=$true;
-    install_ready=($script:delistCalls -gt 0); state='delisted'; operation_id=$script:maintenanceOperation; receipt_id=$script:fixtureDrain}
+    install_ready=($script:delistCalls -gt 0 -and -not $script:fixtureReturned)
+    state=$(if ($script:fixtureReturned) { 'returned' } else { 'delisted' })
+    operation_id=$script:maintenanceOperation; receipt_id=$script:fixtureDrain}
 }
 $script:maintenanceOperation = $null
 function Invoke-FleetCleanup($context) { $script:cleanupCalls++ }
@@ -1433,6 +1563,8 @@ function Invoke-StageChild($exe, $arguments, $limitSeconds) {
 function Remove-FleetCompletedCarry($context) {}
 $proof = { @{ receiptSha256=(Sha256File $installReceipt); pauseSha256=$launcherPause; pauseRequestSha256=$requestSha } }
 $copy.commit = $PackageHead
+# Simulate reopening a completed journal without the previous process's return gate.
+$copy.Remove('maintenance')
 $null = Complete-FleetDebugInstall $journal $copy $proof (Sha256File $resumePath)
 Assert-Test ($script:resumeCalls -eq 1 -and -not [IO.File]::Exists($pauseFile)) 'DEBUG_FINALIZATION_LEFT_LAUNCHER_PAUSED'
 $null = Complete-FleetDebugInstall $journal $copy $proof (Sha256File $resumePath)

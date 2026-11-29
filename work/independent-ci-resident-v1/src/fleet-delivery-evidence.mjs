@@ -49,7 +49,7 @@ export function fleetInstallIdentity(bytes, currentBytes) {
 export async function readFleetDeliveryEvidence({ root, status, now }) {
   const read = name => readBounded(path.join(root, name), 262144, 'FLEET_DELIVERY_EVIDENCE_REFUSED');
   try {
-    const observation = JSON.parse(await read('broker/renew-ci.json'));
+    const observation = JSON.parse(await read('state/fleet-target.json'));
     const broker = observation.delivery;
     if (!broker || !freshDeliveryTime(broker.observedAt, now)) return null;
     const identity = fleetInstallIdentity(await read('install/install-receipt.json'), await read('upgrade/current.json'));

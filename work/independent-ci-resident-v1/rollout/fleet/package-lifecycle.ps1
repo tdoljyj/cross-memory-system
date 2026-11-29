@@ -752,11 +752,19 @@ function Complete-FleetDebugInstall([string]$file, $context, [scriptblock]$Obser
   if (-not $progress -or $progress.step -cne 'complete' -or $progress.operationId -cne $context.operationId -or
       (Get-Key $proof 'receiptSha256') -cnotmatch '^[a-f0-9]{64}$') { throw 'FLEET_DEBUG_INSTALL_NOT_CONFIRMED' }
   $context.drainProgress = $progress
-  $status = Read-FleetDebugDrain $context
+  $context.maintenanceOperationId = Get-Key $progress 'maintenanceOperationId'
+  $context.installed = $proof
   Resume-FleetDebugPause $proof $rearmSha $out
+  if ((Get-Key $context['maintenance'] 'restored') -ne $true) {
+    # Older complete journals only proved the local install. Confirm the
+    # same operation has now returned before reporting a successful round.
+    $gate = Invoke-FleetMaintenance -Phase 'before-return' -Context $context
+    if ($gate.ok -ne $true) { throw $gate.code }
+    if ($gate.restored -ne $true) { throw 'FLEET_MAINTENANCE_NOT_RESTORED' }
+  }
   Remove-FleetCompletedCarry $context
   @{status='FLEET_DEBUG_INSTALLED'; commit=$context.commit; archiveSha256=$context.archiveSha256; sourceSha256=$context.sourceSha256
-    operationId=$progress.operationId; receiptSha256=$proof.receiptSha256; drainReceiptId=$status.receipt_id}
+    operationId=$progress.operationId; receiptSha256=$proof.receiptSha256; drainReceiptId=(Get-Key $progress 'drainReceiptId')}
 }
 
 function Assert-FleetPreview($preview, $context) {
@@ -1829,7 +1837,7 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
     elseif ($context.Keys -ccontains $key) { $progress[$key] = $context[$key] }
   }
   Write-FleetProgress $file $progress
-  $steps = @(if ($debug) { 'cleanup'; 'install'; 'verify' } elseif ($mode -ceq 'Retire') { 'cleanup' } elseif ($mode -ceq 'Fresh') { 'install'; 'verify' } else { 'cleanup'; 'install'; 'verify'; 'return' })
+  $steps = @(if ($mode -ceq 'Retire') { 'cleanup' } elseif ($mode -ceq 'Fresh') { 'install'; 'verify' } else { 'cleanup'; 'install'; 'verify'; 'return' })
   if ($progress.step -ceq 'complete') { return @{ status = 'FLEET_LIFECYCLE_COMPLETE'; mode = $mode; operationId = $progress.operationId } }
   if ($mode -ceq 'Reinstall' -and $progress.step -cin @('verify','return') -and (& $Observe 'verify' $context) -cne 'complete') {
     # The protected journal is a cursor. A missing terminal still requires
@@ -1843,7 +1851,10 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
   for ($i = $start; $i -lt $steps.Count; $i++) {
     $step = $steps[$i]
     if ($debug) { Set-FleetDebugLifecycleStep $context $step }
-    if ($step -ceq 'return' -and (& $Observe 'verify' $context) -cne 'complete') { throw 'FLEET_INSTALL_POSTCONDITION_UNAVAILABLE' }
+    if ($step -ceq 'return') {
+      if ((& $Observe 'verify' $context) -cne 'complete') { throw 'FLEET_INSTALL_POSTCONDITION_UNAVAILABLE' }
+      if ($context['prepareReturn']) { & $context.prepareReturn $context | Out-Null }
+    }
     if ($step -ceq 'cleanup' -or $step -ceq 'return') {
       if ($step -ceq 'cleanup') { $null = Invoke-FleetCleanupPreflight $context }
       $phase = if ($step -ceq 'cleanup') { 'before-remove' } else { 'before-return' }

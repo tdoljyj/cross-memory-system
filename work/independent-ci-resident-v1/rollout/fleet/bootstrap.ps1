@@ -2298,11 +2298,14 @@ function Invoke-Stage {
             if ($run.exit -ne 0 -or (Get-Key $run.last 'status') -cne 'RESIDENT_VERIFIED') {
               Stop-StageWithCause 'FLEET_DEBUG_POST_SWITCH_VERIFY_REFUSED' (Add-StageChildFailure $run 'verify-resident.ps1' $out)
             }
-            $prior.step = 'complete'
-            Write-FleetProgress $progressFile $prior
-            $verdict = Complete-FleetDebugInstall $progressFile $installedContext {
+            $rearmSha = Get-FleetDebugInstalledScriptPin $manifest 'rearm-resident.ps1'
+            $installedContext.observeInstall = {
               param($ctx) Get-FleetNewInstall $ctx $debugLauncherLog
-            } (Get-FleetDebugInstalledScriptPin $manifest 'rearm-resident.ps1') $out
+            }
+            $installedContext.prepareReturn = { param($ctx) Resume-FleetDebugPause $ctx.installed $rearmSha $out }
+            $prior.step = 'verify'
+            $null = Invoke-FleetLifecycle $installedContext 'Reinstall' $progressFile ${function:Get-FleetStepState} ${function:Invoke-FleetStep} -LockedProgress $prior
+            $verdict = Complete-FleetDebugInstall $progressFile $installedContext $installedContext.observeInstall $rearmSha $out
             if (-not (Clear-CredentialDirectory $CredentialDirectory).cleared) { throw 'CREDENTIAL_STAGING_CLEANUP_FAILED' }
             # The running session binds commit/archive to the delivery. The
             # installed Source and receipt still identify the previous round.
@@ -2378,6 +2381,10 @@ function Invoke-Stage {
           param($ctx)
           Get-FleetNewInstall $ctx (Join-Path $FleetResources.journalRoot ('launcher-' + $ctx.operationId + '.jsonl'))
         }
+        if ($DebugBase) {
+          $rearmSha = Sha256File (Join-Path $residentTree 'windows\rearm-resident.ps1')
+          $context.prepareReturn = { param($ctx) Resume-FleetDebugPause $ctx.installed $rearmSha $out }
+        }
         $context.install = {
           param($ctx)
           $carry = Get-FleetCarryDirectory $ctx
@@ -2422,7 +2429,6 @@ function Invoke-Stage {
         $verdict = Invoke-FleetLifecycle $context $mode $progressFile ${function:Get-FleetStepState} ${function:Invoke-FleetStep} -LockedProgress $progress
         $status = $verdict.status
         if ($DebugBase -and $status -ceq 'FLEET_LIFECYCLE_COMPLETE') {
-          $rearmSha = Sha256File (Join-Path $residentTree 'windows\rearm-resident.ps1')
           $verdict = Complete-FleetDebugInstall $progressFile $context $context.observeInstall $rearmSha $out
           if (-not (Clear-CredentialDirectory $CredentialDirectory).cleared) { throw 'CREDENTIAL_STAGING_CLEANUP_FAILED' }
         } elseif ($context.mode -ceq 'Reinstall' -and $status -ceq 'FLEET_LIFECYCLE_COMPLETE') {

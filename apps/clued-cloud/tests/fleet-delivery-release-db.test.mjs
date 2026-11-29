@@ -19,6 +19,7 @@ import { firstInstallCheck } from '../../../work/independent-ci-resident-v1/roll
 import { DEFAULT_REPO, seal } from '../../../work/independent-ci-resident-v1/rollout/fleet/publish.mjs';
 import { missingMigrations, readbackSql, releaseRequirements } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
 import { sha } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/fleet-fixtures.mjs';
+import { deliveryHeartbeatFixture } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/delivery-heartbeat-fixture.mjs';
 import { fixtureId as id, releaseAssets } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/delivery-release-fixture.mjs';
 import { checkWindowsBoundary } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/windows-delivery-fixture.mjs';
 import { acceptanceFromTarget, observationOf } from '../../../work/independent-ci-resident-v1/src/fleet-self-pull.mjs';
@@ -1039,6 +1040,53 @@ test('摘牌回执查询在大租户历史中使用三键索引，并保留摘�
       assert.equal(replay.receipt_id, reply.receipt_id);
     }
     assert.deepEqual(await receipts(), [...before, reply.receipt_id].sort());
+  } finally { await db.close(); }
+});
+
+test('交付证据 T3：节点原样心跳入库，服务端补验证并回岗', async t => {
+  const db = await seedPreviousSchema(t);
+  try {
+    await db.upgrade();
+    const { admin, anon } = db;
+    const pkg = await seedSealedPackage(db, 34, installedSource);
+    const operation = id(934);
+    const rpc = payload => dbValue(anon, 'select public.clued_work_verify_v1($1,$2) v', [sha('fixture-standby'), payload]);
+    const maintenance = (command, fields = {}) => rpc({ action: 'fleet_maintenance', command, scope: 'global',
+      node_id: standby, binding_generation: 1, grant_id: pkg.grantId, ...fields });
+    assert.equal((await maintenance('delist', { method: 'in_place', operation_id: operation })).state, 'delisted');
+    const row = () => dbValue(admin, `select to_jsonb(m) v from clued_private.fleet_maintenance_v1 m where node_id=$1`, [standby]);
+    const evidence = () => admin.query(`select evidence, runtime from clued_private.fleet_node_delivery_evidence_v1
+      where user_id=$1 and node_id=$2`, [owner, standby]);
+    const tick = () => admin.query('select clued_private.fleet_maintenance_tick_v1($1)', [owner]);
+    const beat = async () => {
+      const at = await dbValue(admin, 'select clock_timestamp() v');
+      const fixture = await deliveryHeartbeatFixture(t, { now: at.getTime(), nodeId: standby, source: installedSource,
+        target: { grant_id: pkg.grantId, receipt_id: pkg.receiptId, acceptance_sha256: pkg.acceptanceSha256 } });
+      await fixture.relay();
+      const payload = await fixture.heartbeat({ denyBroker: true });
+      assert.ok(payload.fleet_delivery, '伴随没有可原样发送的 fleet_delivery');
+      assert.equal((await rpc(payload)).status, 'ok');
+      return payload;
+    };
+    assert.equal((await row()).verify_started_at, null);
+    assert.equal((await evidence()).rowCount, 0);
+    const first = await beat();
+    assert.deepEqual((await evidence()).rows, [{ evidence: first.fleet_delivery, runtime: first.fleet_runtime }]);
+    await tick();
+    const verifying = await row();
+    assert.equal(verifying.state, 'delisted');
+    assert.ok(verifying.verify_started_at);
+    assert.equal(await dbValue(admin, "select metadata->>'principal' v from public.clued_audit_receipts where id=$1",
+      [verifying.verify_receipt_id]), 'server_watchdog');
+    // The return requires observations newer than verify_started_at. Read a new
+    // node snapshot and send it through the same path with the DB's clock.
+    await beat();
+    await tick();
+    const status = await maintenance('status');
+    assert.equal(status.state, 'returned');
+    assert.equal(status.operation_id, operation);
+    assert.equal(status.install_ready, false);
+    assert.equal((await evidence()).rowCount, 1);
   } finally { await db.close(); }
 });
 
