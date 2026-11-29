@@ -1743,6 +1743,21 @@ function Write-FleetJournalJson([string]$file, $value) {
 
 function Write-FleetProgress([string]$file, $value) {
   Write-FleetJournalJson $file $value
+  if ($value.mode -cin @('Fresh','Reinstall') -and -not (Get-Key $value 'debugBaseSha256') -and
+      $value.operatorSid -cmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+$') {
+    # Only this progress record is readable for same-operation recovery before UAC.
+    # The journal directory and credential carry keep their administrator-only ACLs.
+    $acl = [IO.File]::GetAccessControl($file)
+    $sid = [Security.Principal.SecurityIdentifier]::new($value.operatorSid)
+    $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, 'Read', 'Allow')
+    if (-not @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]) | Where-Object {
+      $_.IdentityReference -eq $rule.IdentityReference -and $_.FileSystemRights -eq $rule.FileSystemRights -and
+        $_.AccessControlType -eq $rule.AccessControlType
+    }).Count) {
+      $acl.AddAccessRule($rule)
+      [IO.File]::SetAccessControl($file, $acl)
+    }
+  }
   $back = Read-FleetProgress $file $value
   if ($back.step -cne $value.step -or $back.operationId -cne $value.operationId) { throw 'FLEET_PROGRESS_READBACK_FAILED' }
 }

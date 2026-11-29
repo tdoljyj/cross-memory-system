@@ -223,8 +223,9 @@ test('组装入口接受带 UTF-8 BOM 的 Broker 握手，拒绝其他内容', a
 });
 
 async function fixtureLanes({ node, release, broker, onDuty = false, peers = [], failVerify = false,
-  runBroker = args => exec(broker, args, { windowsHide: true }), upload, clockNow = () => now, deliveryRoot = null }) {
-  const { companionSelfPull, residentSelfPull } = await lanes();
+  runBroker = args => exec(broker, args, { windowsHide: true }), upload, clockNow = () => now, deliveryRoot = null,
+  loadLanes = lanes }) {
+  const { companionSelfPull, residentSelfPull } = await loadLanes();
   if (!residentSelfPull) return null;
   const root = node.root;
   for (const parts of [['state'], ['broker', 'requests'], ['broker', 'responses'], ['upgrade', 'inbox']])
@@ -840,12 +841,12 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   const broker = await brokerFixture(t);
   const candidate = await release(t, fleet, repo, commit, 'g000028');
   const target = sealReinstallAssets(candidate);
-  async function start(letter, taskEnabled = true) {
+  async function start(letter, { taskEnabled = true, entryInstalled = true, loadLanes = lanes } = {}) {
     const node = await nodeSite(t, letter, fleet, { now });
     const file = path.join(node.root, 'install', 'install-receipt.json');
     const receipt = await read(file);
     receipt.companionSupervisorSourceSha256 = '1'.repeat(64);
-    receipt.fleetReinstallEntrySha256 = sha(Buffer.from('# fixture'));
+    if (entryInstalled) receipt.fleetReinstallEntrySha256 = sha(Buffer.from('# fixture'));
     const bytes = json(receipt);
     await fs.writeFile(file, bytes);
     const currentFile = path.join(node.root, 'upgrade', 'current.json');
@@ -853,11 +854,12 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
     const deliveryRoot = path.join(node.root, 'fleet-delivery');
     await fs.mkdir(deliveryRoot);
     await fs.writeFile(path.join(deliveryRoot, 'interactive.ps1'), '# fixture');
-    await fs.writeFile(path.join(deliveryRoot, 'task.fixture.json'), json({ enabled: taskEnabled }));
+    if (taskEnabled !== null) await fs.writeFile(path.join(deliveryRoot, 'task.fixture.json'), json({ enabled: taskEnabled }));
     await fs.writeFile(path.join(node.root, 'install', 'companion-account.json'), json({
+      contract: 'clued.independent-ci.companion-account/1',
       companionSid: 'S-1-5-21-1-2-3-2001', operatorSid: 'S-1-5-21-1-2-3-3001',
     }));
-    const lane = await fixtureLanes({ node, release: candidate, broker, deliveryRoot });
+    const lane = await fixtureLanes({ node, release: candidate, broker, deliveryRoot, loadLanes });
     await lane.probe({ ...target, holder_package: { classification: 'previous', maintenance: 'available' },
       has_other_healthy: true, reinstall_eligible: true, reinstall_busy: false });
     await drive(lane, 8);
@@ -887,10 +889,14 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   const receiptSha256 = '9'.repeat(64);
   const next = { ...await read(currentFile), ciSourceManifestSha256: sourceSha256, installReceiptSha256: receiptSha256 };
   await fs.writeFile(currentFile, json(next));
-  await fs.writeFile(path.join(path.dirname(installedAssets), 'result.json'), json({
+  const resultFile = path.join(path.dirname(installedAssets), 'result.json');
+  const result = {
     contract: 'clued.independent-ci.fleet-reinstall-result/1', operationId, grantId, requestSha256, sourceSha256,
     nodeId, bindingGeneration, phase: 'COMPLETE', receiptSha256, returnReceiptId: randomUUID(), at: observedAt,
-  }));
+  };
+  await fs.writeFile(resultFile, json(result));
+  await drive(lane, 1);
+  assert.equal((await lane.state()).reinstall.phase, 'VERIFYING', '缺 Windows 读回');
   const probeFile = path.join(node.root, 'broker', 'renew-ci.json');
   await fs.writeFile(probeFile, json({ ...await read(probeFile), delivery: {
     nodeId, bindingGeneration, installReceiptSha256: receiptSha256, installGeneration: next.generation,
@@ -911,15 +917,47 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
     });
   }
   await fs.writeFile(linuxFile, json({ ...linuxFacts, liveMatchesCurrent: true }));
+  await fs.writeFile(resultFile, json({ ...result, returnReceiptId: null }));
+  await drive(lane, 1);
+  assert.equal((await lane.state()).reinstall.phase, 'VERIFYING', '缺同操作回归回执');
+  await fs.writeFile(resultFile, json(result));
   await drive(lane, 1);
   assert.equal((await lane.state()).phase, 'CURRENT');
 
   await t.test('脚本与安装回执合格，固定任务禁用时不得发布交付', async () => {
-    const disabled = await start('v', false);
+    const disabled = await start('v', { taskEnabled: false });
     assert.equal(disabled.lane.answers[1]?.code, 'FLEET_REINSTALL_TASK_READBACK_MISMATCH',
       JSON.stringify(disabled.lane.answers));
     assert.equal((await disabled.lane.state()).reinstall.phase, 'FAILED');
     assert.deepEqual((await fs.readdir(disabled.deliveryRoot)).sort(), ['interactive.ps1', 'task.fixture.json']);
+  });
+  await t.test('有入口回执时，删除固定任务不得降级为首次接入', async () => {
+    const deleted = await start('u', { taskEnabled: null });
+    assert.equal(deleted.lane.answers[1]?.code, 'FLEET_REINSTALL_TASK_READBACK_MISMATCH', JSON.stringify(deleted.lane.answers));
+    assert.equal((await deleted.lane.state()).reinstall.phase, 'FAILED');
+    assert.deepEqual(await fs.readdir(deleted.deliveryRoot), ['interactive.ps1']);
+  });
+  await t.test('旧代安装回执未登记入口时给出首次接入状态', async () => {
+    const legacy = await start('w', { entryInstalled: false, taskEnabled: null });
+    assert.equal(legacy.lane.answers[1]?.code, 'FLEET_REINSTALL_ENTRY_NOT_INSTALLED', JSON.stringify(legacy.lane.answers));
+    assert.equal((await legacy.lane.state()).reinstall.phase, 'FAILED');
+    await assert.rejects(fs.stat(legacy.deliveryRoot), { code: 'ENOENT' });
+  });
+  await t.test('g29 的自拉实现收到同一封存目标后止于升级拒绝', async t => {
+    const commit = '5d6e535b8faf2fc0320e219d455c45d4ef1fb866';
+    const module = 'work/independent-ci-resident-v1/src/fleet-self-pull.mjs';
+    try { git(CHECKOUT, 'cat-file', '-e', commit); }
+    catch { t.skip('浅检出没有 g29 历史对象'); return; }
+    const original = pathToFileURL(path.join(CHECKOUT, module));
+    const source = git(CHECKOUT, 'show', commit + ':' + module).toString()
+      .replace(/^(import .* from )'(\.{1,2}\/[^']+)';$/gm, (_, prefix, name) => prefix + JSON.stringify(new URL(name, original).href) + ';');
+    const loadLanes = () => import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+    const old = await start('x', { entryInstalled: false, taskEnabled: null, loadLanes });
+    assert.equal((await old.lane.state()).phase, 'NEEDS_REINSTALL');
+    assert.equal(old.lane.answers.length, 1);
+    assert.equal(old.lane.answers[0].code, 'COMPANION_SUPERVISOR_NEEDS_REINSTALL');
+    await assert.rejects(fs.stat(path.join(byTarget(old.node.root, target), 'reinstall', candidate.tag + '.bootstrap.ps1')), { code: 'ENOENT' });
+    await assert.rejects(fs.stat(path.join(old.deliveryRoot, 'pending.json')), { code: 'ENOENT' });
   });
 
   const image = [...candidate.assets.keys()].find(name => name.startsWith('role-image-'));
@@ -988,13 +1026,16 @@ test('重装维护资格和中断投递均按同一封存目标恢复', async t 
 test('Broker 重装夹具复核启动、重建终态并回收失效交付', { skip: process.platform !== 'win32' }, async t => {
   const broker = await brokerFixture(t);
   const { residentSelfPull } = await lanes();
-  for (const scenario of ['withdrawn', 'replacement', 'binding', 'busy', 'reserve', 'consent', 'launch',
+  for (const scenario of ['withdrawn', 'replacement', 'binding', 'busy', 'reserve', 'consent', 'task-disabled', 'launch',
     'renew-expired', 'renew-binding', 'spent-without-ack', 'recover', 'sweep']) {
     await t.test(scenario, async t => {
       const root = await tempDir(t, 'broker-reinstall');
       const operationId = randomUUID(), requestSha256 = 'a'.repeat(64);
       const grantId = randomUUID(), nodeId = randomUUID(), bindingId = randomUUID();
-      const sourceSha256 = 'b'.repeat(64), installReceiptSha256 = 'c'.repeat(64);
+      const sourceSha256 = 'b'.repeat(64);
+      const entry = '# fixture';
+      const receipt = { fleetReinstallEntrySha256: sha(Buffer.from(entry)) };
+      const installReceiptSha256 = sha(json(receipt));
       const targetFingerprint = { repository, version: 'g000028', grant_id: grantId, receipt_id: randomUUID(),
         accepted_at: new Date(now - 1000).toISOString(), request_sha256: requestSha256,
         archive_sha256: 'd'.repeat(64), acceptance_sha256: 'e'.repeat(64) };
@@ -1016,6 +1057,9 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
       const permit = path.join(root, opDir, 'launch-permit.json');
       const run = mode => exec(broker, ['--fleet-reinstall-fixture', root, new Date(now).toISOString(), mode], { windowsHide: true });
       await put('fleet-delivery/pending.json', pending);
+      await fs.writeFile(path.join(root, 'fleet-delivery', 'interactive.ps1'), entry);
+      await put('fleet-delivery/task.fixture.json', { enabled: scenario !== 'task-disabled' });
+      await put('install/install-receipt.json', receipt);
       await put('upgrade/current.json', { generation: 1, installReceiptSha256 });
       await put(`${opDir}/assets/fixture.json`, {});
       await put(`${claims}/${operationId}.launch.json`, { operationId, nonce: launchNonce, at: observe.at });
@@ -1068,6 +1112,7 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
       const expected = {
         withdrawn: 'FLEET_TARGET_CHANGED', replacement: 'FLEET_TARGET_CHANGED', binding: 'FLEET_REINSTALL_BINDING_CHANGED',
         busy: 'FLEET_WAITING_FOR_IDLE', reserve: 'FLEET_MAINTENANCE_BLOCKED', consent: 'FLEET_REINSTALL_PREVIEW_CHANGED', launch: 'OK',
+        'task-disabled': 'FLEET_REINSTALL_TASK_READBACK_MISMATCH',
         'renew-expired': 'OK', 'renew-binding': 'FLEET_REINSTALL_BINDING_CHANGED',
       };
       if (scenario === 'withdrawn') later.fleetTarget = null;

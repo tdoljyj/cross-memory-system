@@ -426,6 +426,7 @@ Case 'lifecycle:protected journal routing' {
   $file = Join-Path $root 'operation.json'
   $context = @{ grantId = 'fixture-grant'; machine = 'FIXTURE'; operatorSid = 'S-1-5-21-1-2-3-1001'; archiveSha256 = 'a' * 64; acceptanceSha256 = 'b' * 64; action = 'Install' }
   $fixture = @{}
+  function Get-FleetManualReinstallRecovery {}
   function Get-FleetInventory { @{ complete = $true; residue = @('directory:resident') } }
   function Get-FleetNewInstall { $null }
   function Invoke-FleetLifecycle($context, $mode) {
@@ -472,6 +473,8 @@ Case 'lifecycle:protected journal routing' {
   $route = [scriptblock]::Create($body.Substring($start, $end - $start))
   function Invoke-FixtureRouting([bool]$Reset, [string]$LifecycleMode = 'Probe', [string]$PreviewReceipt = '', [switch]$ZeroNodeConsent) {
     $Action = 'Install'
+    $RecoveryOperation = ''
+    $DebugBase = ''
     $out = $null; $verdict = $null; $copy = 'fixture.tar'; $ArchiveSha256 = $context.archiveSha256; $stageDir = $directory; $p1Args = @()
     $ProtectedToolCache = Join-Path $directory 'tools'
     $fixture.upgrades = $fixture.confirmations = 0
@@ -561,6 +564,7 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
   function Invoke-ReselectFixture([string]$status, [bool]$declined = $false, [scriptblock]$ProtectedStage, [switch]$SelfPull) {
     $fixture = @{ elevated = 0; upgrades = 0 }
     $Action = 'Install'; $Reset = $false; $hostInputs = @('-Tar', 'fixture.tar')
+    $recovery = $null
     $mode = 'Probe'; $acceptLocal = 'fixture.json'; $archiveSha = 'a' * 64; $operator = 'fixture-operator'
     $HostLimitSeconds = $LauncherLimitSeconds = 1
     $ReinstallOperation = '70000000-0000-4000-8000-000000000005'
@@ -729,19 +733,109 @@ Case 'self-pull: manual reinstall of an enrolled node stops before UAC' {
   $end = $body.IndexOf('  # The protected stage can use', $start)
   $route = [scriptblock]::Create($body.Substring($start, $end - $start))
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
-  function Get-FleetInventory { @{ complete = $true; residue = @('directory:resident') } }
-  function Test-FleetProgressHint { $false }
+  . ([scriptblock]::Create($functions['Get-FleetManualReinstallRecovery']))
+  $fixture = @{ enrolled = $true; present = $true; journal = $false; checked = 0; result = $null }
+  function Get-FleetInventory { @{ complete = $true; residue = @(if ($fixture.present) { 'directory:resident' }) } }
+  function Test-FleetProgressHint { $fixture.journal }
   function Invoke-NonElevated { @{ exit = 0; last = @{ status = 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL' } } }
-  function Get-FleetReinstallEntryEvidence { @{ entrySha256 = 'a' * 64; operatorSid = $operator } }
-  function Assert-FleetReinstallEntry {}
+  function Get-FleetReinstallEntryEvidence { if ($fixture.enrolled) { @{ entrySha256 = 'a' * 64; operatorSid = $operator } } }
+  function Assert-FleetLocalPath { throw 'NO_HOST_PROBE' }
+  function Assert-FleetDeliveryTrust {}
+  function New-FleetContext { $context }
   function Out-Step {}
   function Stop-Bootstrap($step, $code) { throw $code }
   $Action = 'Install'; $DebugRound = $false; $Reset = $false; $delivery = $null
   $operator = 'S-1-5-21-1-2-3-1001'
   $nodeExe = @('fixture-node.exe'); $install = $file; $tar = $file
   $acceptance = $file; $archiveSha = 'b' * 64; $childEnv = @{}
-  $script:Work = $env:TEMP
-  Throws { . $route } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:enrolled-manual-reinstall-does-not-reach-elevation-or-delist'
+  $context = @{ machine = 'FIXTURE'; operatorSid = $operator; action = $Action; archiveSha256 = $archiveSha; acceptanceSha256 = 'c' * 64 }
+  $x = Join-Path $env:TEMP ('clued-manual-route-' + [Guid]::NewGuid().ToString('N'))
+  $FleetResources.journalRoot = $x
+  $Resident = 'fixture'
+  $entry = Join-Path $x 'fixture\windows\fleet-reinstall-interactive.ps1'
+  $saved = Get-Variable -Name Work -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+  try {
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $entry))
+    [IO.File]::WriteAllText($entry, 'function Assert-FleetReinstallEntry { $fixture.checked++ }')
+    $script:Work = $x
+    Throws { . $route } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:enrolled-manual-reinstall-does-not-reach-elevation-or-delist'
+    Yes ($fixture.checked -eq 1) 'self-pull:manual-routing-uses-entry-readback'
+    $fixture.enrolled = $false
+    . $route
+    Yes ($mode -ceq 'Reinstall' -and -not $recovery) 'self-pull:legacy-first-enrollment'
+    $fixture.present = $false
+    . $route
+    Yes ($mode -ceq 'Fresh' -and -not $recovery) 'self-pull:fresh-still-enters-install'
+
+    $fixture.enrolled = $true
+    function Assert-FleetLocalPath([string]$path) { if ($path -cne (Join-Path $x 'operation.json')) { throw 'NO_HOST_PROBE' } }
+    $progress = New-FleetProgress $context 'Reinstall'
+    [IO.File]::WriteAllText((Join-Path $x 'operation.json'), ($progress | ConvertTo-Json -Compress))
+    # The real journal parser must see the same package and operator. The
+    # stage's mutex is deliberately not sampled by this isolated fixture.
+    Yes ((Get-FleetManualReinstallRecovery $context $entry) -ceq $progress.operationId) 'self-pull:exact-journal-allows-recovery'
+    $context.acceptanceSha256 = 'd' * 64
+    Throws { Get-FleetManualReinstallRecovery $context $entry } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:another-seal-cannot-reuse-recovery'
+  } finally {
+    $script:Work = $saved
+    [IO.Directory]::Delete($x, $true)
+  }
+}
+
+Case 'self-pull: the installed entry readback rejects task and script drift' {
+  . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1')
+  $operator = 'S-1-5-21-1-2-3-1001'
+  $FleetDeliveryRoot = Join-Path $env:TEMP ('clued-task-readback-' + [Guid]::NewGuid().ToString('N'))
+  function New-TaskCollection($values) {
+    $collection = [pscustomobject]@{ Count = $values.Count; Values = $values }
+    $collection | Add-Member ScriptMethod Item { param($index) $this.Values[$index - 1] } -PassThru
+  }
+  $principal = [pscustomobject]@{ UserId = $operator; RunLevel = 0; LogonType = 3 }
+  $action = [pscustomobject]@{ Path = $FleetReinstallExecutable; Arguments = $FleetReinstallArguments }
+  $task = [pscustomobject]@{ Enabled = $true; Sddl = Get-FleetReinstallTaskSddl $operator; Definition = @{
+    Principal = $principal; Settings = @{ MultipleInstances = 2 }; Actions = New-TaskCollection @($action)
+    Triggers = New-TaskCollection @(@{ Type=9; Enabled=$true }, @{ Type=11; StateChange=8; Enabled=$true },
+      @{ Type=1; Enabled=$true; Repetition=@{Interval='PT1M'} })
+  } }
+  $task | Add-Member ScriptMethod GetSecurityDescriptor { $this.Sddl }
+  function Get-FleetReinstallScheduledTask { $task }
+  function Get-Acl([string]$LiteralPath) {
+    if ($LiteralPath -ceq $entryFixturePath) {
+      $acl = [Security.AccessControl.FileSecurity]::new()
+      $acl.SetSecurityDescriptorSddlForm("O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;$operator)")
+    } else {
+      $acl = [Security.AccessControl.DirectorySecurity]::new()
+      $acl.SetSecurityDescriptorSddlForm((Get-FleetDeliveryAcl $operator ($LiteralPath -ceq (Join-Path $FleetDeliveryRoot 'claims'))))
+    }
+    $acl
+  }
+  try {
+    [void][IO.Directory]::CreateDirectory((Join-Path $FleetDeliveryRoot 'claims'))
+    $entryFixturePath = Join-Path $FleetDeliveryRoot 'interactive.ps1'
+    [IO.File]::WriteAllText($entryFixturePath, '# fixture')
+    $expected = Sha256File $entryFixturePath
+    Assert-FleetReinstallEntry $operator $expected
+    $saved = $task; $task = $null
+    Throws { Assert-FleetReinstallEntry $operator $expected } 'FLEET_REINSTALL_TASK_READBACK_MISMATCH' 'self-pull:missing-task'
+    $task = $saved
+    $task.Enabled = $false
+    Throws { Assert-FleetReinstallEntry $operator $expected } 'FLEET_REINSTALL_TASK_READBACK_MISMATCH' 'self-pull:disabled-task'
+    $task.Enabled = $true
+    $principal.UserId = 'S-1-5-21-1-2-3-1002'
+    Throws { Assert-FleetReinstallEntry $operator $expected } 'FLEET_REINSTALL_TASK_READBACK_MISMATCH' 'self-pull:wrong-task-sid'
+    $principal.UserId = $operator
+    $principal.RunLevel = 1
+    Throws { Assert-FleetReinstallEntry $operator $expected } 'FLEET_REINSTALL_TASK_READBACK_MISMATCH' 'self-pull:elevated-task'
+    $principal.RunLevel = 0
+    $action.Arguments += ' -Other'
+    Throws { Assert-FleetReinstallEntry $operator $expected } 'FLEET_REINSTALL_TASK_READBACK_MISMATCH' 'self-pull:changed-task-action'
+    $action.Arguments = $FleetReinstallArguments
+    $task.Sddl = 'D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;WD)'
+    Throws { Assert-FleetReinstallEntry $operator $expected } 'FLEET_REINSTALL_TASK_READBACK_MISMATCH' 'self-pull:changed-task-acl'
+    $task.Sddl = Get-FleetReinstallTaskSddl $operator
+    [IO.File]::WriteAllText($entryFixturePath, '# changed')
+    Throws { Assert-FleetReinstallEntry $operator $expected } 'FLEET_REINSTALL_ENTRY_CHANGED' 'self-pull:changed-entry-bytes'
+  } finally { [IO.Directory]::Delete($FleetDeliveryRoot, $true) }
 }
 Case 'self-pull: only attempts that reached RunAs consume the launch' {
   . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1')
