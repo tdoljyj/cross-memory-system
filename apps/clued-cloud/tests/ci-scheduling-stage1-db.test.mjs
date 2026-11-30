@@ -26,6 +26,7 @@ test('stage1 scheduling: real PostgreSQL full migration chain and isolated autho
       const native={a:true,x:false,g:false},gateway={a:false,x:false,g:true};
       assert.deepEqual(Object.fromEntries(catalog.map(r=>[r.s,{a:r.a,x:r.x,g:r.g}])),{
         'clued_ci_connection_self_v1(text,jsonb)':{a:false,x:true,g:false},
+        'clued_ci_targeted_admission_v1(text,jsonb)':{a:false,x:true,g:false},
         'clued_ci_node_binding_rebind_apply_v1(jsonb)':native,'clued_ci_node_binding_rebind_confirmation_issue_v1(jsonb)':native,
         'clued_ci_node_apply_v1(jsonb)':native,'clued_ci_node_confirmation_issue_v1(jsonb)':native,
         'clued_ci_node_registration_v1(jsonb)':native,'clued_ci_nodes_v1(jsonb)':native,
