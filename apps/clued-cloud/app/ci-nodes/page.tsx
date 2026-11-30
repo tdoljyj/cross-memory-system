@@ -139,10 +139,18 @@ function sensitiveText(value: string): boolean {
     || /\bpostgres(?:ql)?:\/\/[^\s/:@]+:[^\s/@]+@/i.test(value);
 }
 
+// A P-256 public key exactly as a node exports it. Its shape leaves no room for secret text, so its random
+// coordinates are not scanned as text (Task 929cc6db: one in a few thousand contains gho_ or ghp_).
+function publicKey(value: unknown): boolean {
+  return object(value) && Object.keys(value).length === 4 && Object.keys(value).every(key => ["kty", "crv", "x", "y"].includes(key))
+    && value.kty === "EC" && value.crv === "P-256" && /^[A-Za-z0-9_-]{43}$/.test(str(value.x)) && /^[A-Za-z0-9_-]{43}$/.test(str(value.y));
+}
+
 function publicDocument(value: unknown, depth = 0): boolean {
   if (depth > 16) return false;
   if (Array.isArray(value)) return value.length <= 1000 && value.every(item => publicDocument(item, depth + 1));
   if (typeof value === "string") return !sensitiveText(value);
+  if (publicKey(value)) return true;
   if (!object(value)) return value === null || typeof value === "string" || typeof value === "boolean" || typeof value === "number";
   return Object.entries(value).every(([key, item]) => !/^(d|p|q|dp|dq|qi|oth|k|private_key|password|secret|access_token|refresh_token|lease_key|confirmation_token)$/i.test(key)
     && publicDocument(item, depth + 1));
@@ -261,11 +269,7 @@ function registrationDocument(source: string, bindings: Listing["bindings"]): Js
     throw new RequestFailure("公开登记资料不符合要求。请核对连接、摘要和公开密钥，不能包含密码或私钥。");
   }
   for (const key of ["identity_public_jwk", "encryption_public_jwk"]) {
-    const jwk = value[key];
-    if (!object(jwk) || Object.keys(jwk).length !== 4 || !Object.keys(jwk).every(item => ["kty", "crv", "x", "y"].includes(item))
-      || !Object.values(jwk).every(item => typeof item === "string")
-      || jwk.kty !== "EC" || jwk.crv !== "P-256" || !/^[A-Za-z0-9_-]{43}$/.test(str(jwk.x))
-      || !/^[A-Za-z0-9_-]{43}$/.test(str(jwk.y))) throw new RequestFailure("请使用节点导出的 P-256 公开密钥资料。");
+    if (!publicKey(value[key])) throw new RequestFailure("请使用节点导出的 P-256 公开密钥资料。");
   }
   return value;
 }
