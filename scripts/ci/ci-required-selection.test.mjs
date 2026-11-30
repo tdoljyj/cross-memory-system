@@ -170,7 +170,7 @@ function slotFixture(t) {
   });
   function start(name, {
     waitMs = 25_000, holdMs = 35_000, ci, tree = false, probeErrors = 0, probeAfter = 0, suite = 'retrigger-counter', mode = '--run', body = null, named = null, extraFiles = {},
-    extraEnv = {}, startupDelayMs = 0, prepare, onlyNamed = false, runtimeReader, room = 2, resources = {}, productionOnReady = false, denyJobProbe = false, consoleCancel = false,
+    extraEnv = {}, startupDelayMs = 0, prepare, onlyNamed = false, runtimeReader, room = 2, resources = {}, productionOnReady = false, denyJobProbe = false, consoleCancel = false, fail = false,
   } = {}) {
     const root = path.join(dir, name);
     const scripts = path.join(root, 'scripts', 'ci');
@@ -196,7 +196,8 @@ function slotFixture(t) {
         if (launched.error || launched.status !== 0) throw new Error('cannot launch fixture descendant');
       }
       writeFileSync('ready', '');
-      const poll = setInterval(() => { if (existsSync('release')) clearInterval(poll); }, 20);
+      // fail: the released probe ends red, so the exit code shows the test result.
+      const poll = setInterval(() => { if (existsSync('release')) { clearInterval(poll); if (${fail}) process.exitCode = 1; } }, 20);
       setTimeout(() => { clearInterval(poll); process.exitCode = 1; }, 35_000).unref();
     `;
     writeFileSync(path.join(scripts, 'retrigger-counter.test.mjs'), body ?? probe);
@@ -3473,13 +3474,8 @@ for (const onlyNamed of [false, true]) {
   test(`run-files 9a${onlyNamed ? ' --only-named' : ''}: origin/main fetched forward during the run keeps the test result`,
     { skip: onlyNamed && process.platform !== 'win32' }, async (t) => {
       const start = slotFixture(t);
-      for (const [name, body, code] of [['main-moved-green', null, 0], ['main-moved-red', 'red', 1]]) {
-        const run = start(name + (onlyNamed ? '-only' : ''), { mode: '--run-files', onlyNamed, body: body && `
-          import { existsSync, writeFileSync } from 'node:fs';
-          writeFileSync('ready', '');
-          await new Promise((resolve) => { const poll = setInterval(() => { if (existsSync('release')) { clearInterval(poll); resolve(); } }, 20); });
-          throw new Error('fails on its own');
-        ` });
+      for (const [name, fail, code] of [['main-moved-green', false, 0], ['main-moved-red', true, 1]]) {
+        const run = start(name + (onlyNamed ? '-only' : ''), { mode: '--run-files', onlyNamed, fail });
         await waitForSlotFixture(run, run.ready);
         advanceOriginMain(run.root);
         run.release();
