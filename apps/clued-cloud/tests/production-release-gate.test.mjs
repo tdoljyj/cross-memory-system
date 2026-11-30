@@ -25,6 +25,8 @@ const postBaselineMigrationSources = Object.fromEntries(await Promise.all(
 const productionWorkflow = await readFile(new URL(
   '../../../.github/workflows/clued-cloud-production-release.yml', import.meta.url), 'utf8');
 const productionReleaseJob = productionWorkflow.split('\n  release:\n')[1];
+// The release job's own concurrency group: the first key of the job, under its one comment line.
+const RELEASE_JOB_GROUP = /\n  release:\r?\n    #[^\n]*\r?\n    concurrency:\r?\n      group: \$\{\{ (.+) \}\}\r?\n      cancel-in-progress: false\r?\n/;
 const now = new Date('2026-09-23T05:12:49Z');
 const OWNER = 'a'.repeat(64), OTHER = 'b'.repeat(64);
 
@@ -551,7 +553,7 @@ test('fleet-accept only checks the published request and opens the Owner request
   // workflow never expands the two inputs.
   assert.equal(productionWorkflow.match(/\$\{\{ inputs\.fleet_(version|request_sha256) \}\}/g).length, 4);
   // Its own concurrency group: it neither waits for a release nor holds one up.
-  const group = /\nconcurrency:\n  group: \$\{\{ (.+) \}\}\n/.exec(productionWorkflow)?.[1];
+  const group = RELEASE_JOB_GROUP.exec(productionWorkflow)?.[1];
   assert.ok(group, 'the concurrency group is an expression');
   const groupOf = (mode) => evaluateExpression(group, { inputs: { mode }, failed: false, outcomes: {} });
   for (const mode of RELEASE_MODES) {
@@ -2403,8 +2405,22 @@ const BOT = { actor: 'kooyumi-train[bot]', triggering_actor: 'kooyumi-train[bot]
 const releaseJobRuns = (github, inputs) => evaluateCondition(releaseJobCondition(), { failed: false, outcomes: {},
   github: { ref: MAIN, repository_owner: OWNER_LOGIN, actor: OWNER_LOGIN, triggering_actor: OWNER_LOGIN, event_name: 'workflow_dispatch', ...github },
   inputs: { migrations: '', fleet_release_run: '', ...inputs } });
-const releaseGroupFor = (mode) => evaluateExpression(/\nconcurrency:\r?\n  group: \$\{\{ (.+) \}\}\r?\n/.exec(productionWorkflow)[1],
+const releaseGroupFor = (mode) => evaluateExpression(RELEASE_JOB_GROUP.exec(productionWorkflow)[1],
   { inputs: { mode, fleet_release_run: '' }, failed: false, outcomes: {} });
+
+// A called workflow's top-level concurrency is not known to hold for a call; the release job's own group is what
+// queues a called migration behind a dispatched release, so the group lives on the job (addendum §2.1 item 6).
+test('the release concurrency group is the release job\'s own, not the workflow\'s', () => {
+  const release = parseWorkflow(productionWorkflow);
+  assert.equal(release.concurrency, undefined, 'no workflow-level concurrency');
+  assert.doesNotMatch(productionWorkflow, /^concurrency:/m);
+  assert.deepEqual(Object.keys(release.jobs), ['release']);
+  assert.deepEqual(Object.keys(release.jobs.release.concurrency), ['group', 'cancel-in-progress']);
+  assert.equal(release.jobs.release.concurrency['cancel-in-progress'], false);
+  assert.equal(expressionOf(release.jobs.release.concurrency.group), RELEASE_JOB_GROUP.exec(productionWorkflow)[1]);
+  assert.equal(expressionOf(release.jobs.release.concurrency.group), "inputs.mode == 'fleet-accept' && 'clued-cloud-fleet-accept' || " +
+    "(inputs.mode == 'preflight' && inputs.fleet_release_run != '') && 'clued-cloud-fleet-migration-read' || 'clued-cloud-production-release'");
+});
 
 test('the release job admits a push call only for migrate on main; a dispatch still needs the Owner as actor and trigger', () => {
   assert.equal(releaseJobCondition(), "github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && " +
@@ -2448,7 +2464,7 @@ test('the release workflow is called only with mode, migrations and the fleet ru
   });
   // The other secrets live in the clued-release environment the called job declares; this one is a repository secret.
   assert.deepEqual(call.secrets, { CLUED_PRODUCTION_BACKUP_KEY: { required: true } });
-  // A call keeps the release's own concurrency group, so it queues behind any release or migration in flight.
+  // The group is the release job's own, so a called run queues behind any release or migration in flight.
   assert.equal(releaseGroupFor('migrate'), 'clued-cloud-production-release');
 });
 
