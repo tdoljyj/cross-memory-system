@@ -367,7 +367,9 @@ HOSTED_SCAFFOLD_JOBS = {
             # Task 788c2598：12 个作业都在协议 v2 的 staging push 上跳过（was a854461e…, d4e57974…,
             # 333a1966…, e94c5620…, 93216a63…, 24e2cf81…, 3a212b51…, 4e9fc891…, ddc24fc7…,
             # 5f197a5d…, 1626d64a…, 86692591…，按下列顺序）。
-            "clued-cloud-tests-shard": "0c680d8c8edf95545105f323f29c7b06e17dd826c79b5b5acdec2dfdc7fe3c3b",
+            # Task 9037d5d5：Prepare declared Git 的各 Ubuntu 套件改从 runner 自己的 apt 源读（was 0c680d8c…；该步的锚点在此作业，
+            # 其余作业经 *prepare-linux-git 别名引用，字节不变）。
+            "clued-cloud-tests-shard": "a063413d40119eb96496a3f660f2e23c9febb750162e255b310b7056944c161d",
             "clued-cloud-tests": "3433a114f199e01f5090c8451590800bfa787fba8f7ce9058023a5da4c1f189c",
             "ci-suites-shard": "9ff902d7744f0fdca55773813fe9231496704c2c688617ca94941b0de453a603",
             "ci-suites": "d399983081dfaae15c60fb914459b36527232bdf05afe446bd86ee28d913d55a",
