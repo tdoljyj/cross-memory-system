@@ -356,7 +356,8 @@ OWNER_DECISION_HOSTED_JOBS = {
 # matrix: seven Windows suite shards, four Linux suite shards, four migration shards
 # and two application shards (task 3435f8bf). Windows also reports duration. A matrix job's name is a
 # format() whose literal starts with "hosted-", the one quoted branch job_check_names reads. Temporary: at the switch back (stage S8) the
-# workflows and these entries are deleted in one change; a stale entry fails.
+# workflows and these entries are deleted in one change; a stale entry fails. The targeted-test workflow
+# (clued-targeted-tests.yml, task d54f6375) runs one hosted- job on the same hosted machine for the same period.
 HOSTED_SCAFFOLD_SOURCE = "61b65d61"
 HOSTED_SCAFFOLD_PREFIX = "hosted-"
 HOSTED_SCAFFOLD_JOBS = {
@@ -390,6 +391,17 @@ HOSTED_SCAFFOLD_JOBS = {
             "scaffold-phase": "973b475909436bd551f30f1cfc8d64d06178c340d89f4ceeb98725169edac16c",
             # Task 2fb32dc7: its own concurrency group clued-front-main-merge-hosted (was fcaa51b2…, the shared group).
             "merge-main": "71d1b3ec9125e118e5d0aa1f3d3a6a05c6461ffd2e8694a3386886673a34ad2b"
+        }
+    },
+    "clued-targeted-tests.yml": {
+        # Task d54f6375 (PLAN-agent-tests-all-machines-20261130 §1): an agent's named files on the same hosted
+        # windows-2025 as hosted-required's Windows shards. Task 0365176c (PLAN-targeted-balanced-allocation-20261130
+        # §3.6): one dispatch runs one job, by its target input (was control 937e5b1a…, hosted 7417e9a7…, when both
+        # jobs raced; then c9192f01…, with a node job that skipped the targeted-test admission and was removed until
+        # plan steps 8 and 9). Dispatch only, no PR, no ruleset names it.
+        "control_sha256": "b76f27612e89dca65e573c3b6fe271ba6817e402a44937c7f01d79284e9f07ac",
+        "jobs": {
+            "hosted": "43d25ed1b1955ed0957a2aecf2bd518a598129bd94457b723ee09ed39ff3a879"
         }
     }
 }

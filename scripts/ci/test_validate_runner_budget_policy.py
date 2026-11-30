@@ -498,8 +498,9 @@ class HostedScaffoldTests(unittest.TestCase):
         texts = self.real()
         report = policy.evaluate_workflows(texts)
         self.assertEqual(report["status"], "PASS", report["violations"])
-        self.assertEqual(report["hosted_scaffold_jobs"], 14)
-        self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"hosted-required.yml", "clued-front-main-merge-hosted.yml"})
+        self.assertEqual(report["hosted_scaffold_jobs"], 15)
+        self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"hosted-required.yml", "clued-front-main-merge-hosted.yml",
+                                                              "clued-targeted-tests.yml"})
         names = set()
         for filename in policy.HOSTED_SCAFFOLD_JOBS:
             _, jobs, _ = policy.split_workflow(texts[filename])
@@ -510,8 +511,16 @@ class HostedScaffoldTests(unittest.TestCase):
                                  "hosted-migration-verify", "hosted-migration-verify-shard-{0}",
                                  "hosted-ci-suites-windows", "hosted-ci-suites-windows-shard-{0}",
                                  "hosted-ci-suites-windows-duration", "hosted-gitleaks", "hosted-trivy", "hosted-contract-placement",
-                                 "hosted-scaffold-phase", "hosted-clued-front-main-merge"})
+                                 "hosted-scaffold-phase", "hosted-clued-front-main-merge", "hosted-targeted-tests"})
         self.assertFalse(names & policy.REQUIRED_CHECK_NAMES)
+
+    def test_targeted_tests_have_no_self_hosted_route(self):
+        # Task 0365176c review: the runner hook admits any workflow_dispatch on main, so a self-hosted targeted job would
+        # run any commit on a node without admission (framework V7). It comes back with its own admission (plan steps 8, 9).
+        self.assertEqual(set(policy.EXISTING_SELF_HOSTED_MATRIX_ROUTES),
+                         {"clued-ci-runner-heartbeat.yml/windows-route", "clued-ci-runner-heartbeat.yml/linux-route"})
+        _, jobs, _ = policy.split_workflow(self.real()["clued-targeted-tests.yml"])
+        self.assertEqual(set(jobs), {"hosted"})
 
     def test_changed_renamed_moved_or_removed_scaffold_fails(self):
         texts = self.real()
