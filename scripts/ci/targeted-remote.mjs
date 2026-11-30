@@ -22,6 +22,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { HOSTED, NODE, hostedJobsQueued, jobsQueuedFor, neverPickedUp, targetedOverflow } from './allocation.mjs';
 import { HOST_CAPABILITIES, hostLacksSwitches, suitePlatforms } from './ci-required-selection.mjs';
+import { LOCAL_INTERRUPTED_EXIT } from './local-suite-slots.mjs';
 import { NEEDS_APP_DEPENDENCIES } from './local-verify.mjs';
 import { preflight as pushPreflight } from './push-preflight.mjs';
 
@@ -216,10 +217,14 @@ export class RemoteRun {
     this.log(`run-files 在 ${job.runner_name}（${where}）开跑：${job.html_url ?? this.url}，快照 ${this.sha}，基准 ${this.base}`);
   }
 
-  // 跑完的作业：按发起节点的格式打印它的输出，退出码取日志末行。
-  async collect(job) {
+  // 跑完的作业的日志：{ lines, status }（remoteResult）。先读后判：以中断码退出的是让出，不打印。
+  async result(job) {
     const logs = await this.gh(['api', `repos/${REPOSITORY}/actions/jobs/${job.id}/logs`]);
-    const { lines, status } = remoteResult(logs.status === 0 ? logs.stdout : '');
+    return remoteResult(logs.status === 0 ? logs.stdout : '');
+  }
+
+  // 按发起节点的格式打印它的输出，退出码取日志末行。
+  report(job, { lines, status }) {
     for (const line of lines) this.log(line);
     if (status === null) {
       this.log(`run-files 远端作业 ${job.id} 结束（${job.conclusion}），日志里读不到退出码，退出 2：${job.html_url ?? this.url}`);
@@ -340,6 +345,17 @@ export async function runWithOverflow({ runLocal, start, log = console.log, poll
     running = null;
     if (gone) await gone.finish();
   };
+  // 让出（有作业排到它的标签上，或远端以中断码退出）：撤掉；节点 runner 让出后还有别的节点的空闲 runner 就改派一次，
+  // 票据一直在排，不用重新排。
+  const yieldRemote = async (current, reason) => {
+    const again = current.target === NODE && !respilled;
+    log(`run-files 撤回远端运行：${reason}${again ? '' : '；只等发起节点'}`);
+    await drop();
+    if (again && !localWon && !localEnded) {
+      respilled = true;
+      begin();
+    }
+  };
   const begin = () => {
     starting = (async () => {
       let found = null;
@@ -399,9 +415,16 @@ export async function runWithOverflow({ runLocal, start, log = console.log, poll
       }
       running = job;
       if (running?.status === 'completed') {
+        const result = await current.result(running);
+        if (remote !== current) continue;
+        // 远端入口在目标节点批不下或自停都以票据的中断码退出：那是让出，不是结果；发起节点的票据还在排就不撤。
+        if (result.status === LOCAL_INTERRUPTED_EXIT && !remoteWon) {
+          await yieldRemote(current, `远端以 ${LOCAL_INTERRUPTED_EXIT} 退出（目标节点批不下或自停），算让出`);
+          continue;
+        }
         takeRemote();
-        await settled; // 票据撤完（返回 130）再取远端结果
-        try { return await current.collect(running); } finally { await drop(); }
+        await settled; // 票据撤完（返回 130）再报远端结果
+        try { return current.report(running, result); } finally { await drop(); }
       }
       if (!running && jobs.length > 0 && jobs.every((each) => each.status === 'completed')) {
         const refused = current.target === HOSTED && jobs.some(neverPickedUp);
@@ -414,14 +437,7 @@ export async function runWithOverflow({ runLocal, start, log = console.log, poll
       const reason = await current.mustYield();
       if (remote !== current) continue;
       if (reason) {
-        // 节点 runner 让出后，还有别的节点的空闲 runner 就改派一次；票据一直在排，不用重新排。
-        const again = current.target === NODE && !respilled;
-        log(`run-files 撤回远端运行：${reason}${again ? '' : '；只等发起节点'}`);
-        await drop();
-        if (again && !localWon && !localEnded) {
-          respilled = true;
-          begin();
-        }
+        await yieldRemote(current, reason);
         continue;
       }
     }
