@@ -397,9 +397,11 @@ HOSTED_SCAFFOLD_JOBS = {
         # Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.1): plan reads production's applied history read-only on
         # the hosted machine the release job runs on, in the clued-release environment; its migrate job is a local call
         # (LOCAL_CALL_JOBS). Framework revision 12: the hosted machines are the standing half of the pool.
-        "control_sha256": "84b27ea75d0833bca3a025e55029a9e46a04fbd40f51cde84cf6cef45cbed696",
+        # Addendum §2.1: a push to main is the only trigger, and the halt record counts only from a main run of this
+        # repository (was control 84b27ea7…, plan 3bb6f377…).
+        "control_sha256": "277e9255f2e31878cee21a8091b913575cde7b240faa39736080acbb5d04e8c3",
         "jobs": {
-            "plan": "3bb6f377318a97c5c74d944279d90c50efcd979fad855f545ba91b6351be2ad8"
+            "plan": "da61b6858c6bbabd14eb2d91d3bfd26823f70d0b82d51824f223b28e7843e4d4"
         }
     },
     "clued-targeted-tests.yml": {
@@ -423,7 +425,7 @@ LOCAL_CALL_SOURCE = "7ed7aa16"
 LOCAL_CALL_TARGET = re.compile(r"\./\.github/workflows/([A-Za-z0-9_.-]+\.ya?ml)")
 LOCAL_CALL_JOBS = {
     "clued-migrate-on-main.yml": {
-        "control_sha256": "84b27ea75d0833bca3a025e55029a9e46a04fbd40f51cde84cf6cef45cbed696",
+        "control_sha256": "277e9255f2e31878cee21a8091b913575cde7b240faa39736080acbb5d04e8c3",
         "jobs": {"migrate": "9478a482e4594afff5496b979bed0b6a68d3f6b32d5ded49cdb462e51eb78709"},
         "calls": {"migrate": "./.github/workflows/clued-cloud-production-release.yml"},
     },
@@ -461,14 +463,16 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # Task 788c2598：从 d7da5f592 接续。兼容回放是 release 作业内的一步。
  # Task 2ca37bb4：回放移到发布预检运行的迁移读取前并落表，确认不再回放、不再延长时限。
  # Task 7ed7aa16：main 上的自动迁移以 workflow_call 调 migrate，同 md5 已应用即跳过，SQL 失败留判停记录
- # （was 359628b3… / 2726af89… / 4437d3fb…）。
+ # （was 359628b3… / 2726af89… / 4437d3fb…）。返修（PLAN-migrate-on-merge-addendum-20261201 §2.1）：放行条件只留
+ # Owner 的 workflow_dispatch 与 push 调用的 migrate，判停只认两个正面前缀，并发组挪到 release 作业级
+ # （was c3e4d7fb… / beb096e9… / 9014b376…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': 'c3e4d7fbf5e642175778e0b17178ee95d67174238dfdc49f50b0bdd309f977c7',
+                                       'workflow_sha256': '38f02eb5b526e511d4ab9ce5f4332ede2efb1b41a8a95ff2fe7c483938a45496',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
-                                       'successor': {'control_sha256': 'beb096e95baa036ef775445423625633d24b5e04f4e7446ae618c7f1077e8665',
-                                                     'jobs': {'release': '9014b376cb671c3df17abd4b71c9fce09f74a2b3da915053d4b329cbb90eb47a'}}}}
+                                       'successor': {'control_sha256': 'efd5a834aca33eb52ddf1b717491addf79ca65dbd5655168db97e5636ac8f41b',
+                                                     'jobs': {'release': '92a8235d4e0c88ed636e87f7036f7ab813390a6eb81012072463f49c628a50c9'}}}}
 
 # The preceding clued-merge-slot-ci.yml pin recorded the home-linux-01 retirement
 # (Owner Decision 2907d858). That change removed the one "Clued handover hook
