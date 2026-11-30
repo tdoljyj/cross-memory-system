@@ -713,16 +713,26 @@ test('plan keeps a halted file halted until its text changes, and a halt on a fi
   assert.equal(fixed.code, 0, fixed.err);
   assert.equal(fixed.out, `${[LIVE_TARGET, ...AFTER_LIVE_TARGET].join(',')}\n`);
 
-  // The halted file was applied since (a fix through a new file, or by the next run): it is not first, so nothing halts.
+  // The halted file was applied since (a fix through a new file, or by the next run): it is not listed, so nothing halts.
   const appliedSince = [...history, { version: '20261201000000', name: 'fleet_maintenance_status_live_target_v1',
     statements_md5: md5(state.migrations[LIVE_TARGET]) }];
   const moved = await plan(state, appliedSince, { ...halted, md5: md5(state.migrations[LIVE_TARGET]) });
   assert.equal(moved.code, 0, moved.err);
   assert.equal(moved.out, `${AFTER_LIVE_TARGET.join(',')}\n`);
 
-  // Only the first file is held: the same file further down the list is reached only after the ones before it.
-  assert.equal(haltProblem({ ...halted, file: AFTER_LIVE_TARGET[1], md5: md5(state.migrations[AFTER_LIVE_TARGET[1]]) },
-    [LIVE_TARGET, ...AFTER_LIVE_TARGET], state.migrations), null);
+  // The halted file holds the list wherever it stands in it: an earlier file landing since (a late branch) puts it
+  // second, and it would still be reached, with the text that failed, in the same run.
+  const further = { ...halted, file: AFTER_LIVE_TARGET[1], md5: md5(state.migrations[AFTER_LIVE_TARGET[1]]) };
+  assert.equal(haltProblem(further, [LIVE_TARGET, ...AFTER_LIVE_TARGET], state.migrations), `migrate_halted:${further.file}:${further.md5}`);
+  const earlier = '20261129000000_late_branch.sql';
+  state.migrations[earlier] = 'select 1129;\n';
+  const second = { ...halted, md5: md5(state.migrations[LIVE_TARGET]) };
+  assert.equal(planMigrations({ ...state, history }).migrations.indexOf(LIVE_TARGET), 1, 'the halted file is second in the list');
+  const held = await plan(state, history, second);
+  assert.equal(held.code, 1);
+  assert.equal(held.out, '');
+  assert.match(held.err, new RegExp(`migrate_halted:${LIVE_TARGET}:${second.md5}`));
+  delete state.migrations[earlier];
   // No halt record at all.
   assert.equal(haltProblem(null, [LIVE_TARGET], state.migrations), null);
   // A record this workflow never writes is not a halt: it is named on standard error and the list goes on.
