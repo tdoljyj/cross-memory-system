@@ -237,7 +237,7 @@ test('the PR page text per head: running stage, queue position, outcome, HALT, s
   assert.match(describe({ pull: pull(), status: s(b => b.setPending([{ pr: 7, headSha: H(7), baseSha: MAIN, deferred: 'TRAIN_FRONT_BOUND_HEAD' }])), now }).description, /已为队首认领绑定/);
   assert.equal(describe({ pull: pull(), status: s(b => b.outcome({ pr: 7, headSha: H(7), outcome: 'NOT_ADMITTED', code: 'OWNER_REVIEW_REQUIRED', klass: 'waiting' })), now }).state, 'pending');
   assert.equal(describe({ pull: pull(), status: s(b => b.outcome({ pr: 7, headSha: H(7), outcome: 'IGNORED', code: 'HEAD_ALREADY_PUBLISHED_NO_RETRY' })), now }), null, 'what was written stays');
-  assert.equal(describe({ pull: pull(), status: s(b => b.update({ halt: { code: 'ROLE_ALREADY_PUBLISHED_ON_HEAD', at: '2026-10-22T08:00:00Z' } })), now }).state, 'pending', 'task 2edb6c2c: no error row');
+  assert.equal(describe({ pull: pull(), status: s(b => b.update({ halt: { code: 'ROLE_ALREADY_PUBLISHED_ON_HEAD', at: '2026-10-22T08:00:00Z' } })), now }).state, 'error');
   const stale = boardStatus(b => b.update({ backfill: { complete: true, published: 0, unreadable: 0 } }), now - 10 * 60_000);
   assert.match(describe({ pull: pull(), status: stale, now }).description, /未更新/);
   assert.equal(describe({ pull: pull(), status: s(() => {}), now }).weak, true, '"proposed" never replaces a written status');
@@ -770,22 +770,37 @@ test('G-5 the held texts describe writes read back as their hint, with the lines
   assert.equal(m.heldHintText('compare-unavailable', 0), null);
 });
 
-// Task 2edb6c2c (PLAN-resident-halt-20261201 §3.2): a row this node queued says the HALT as it is: the resident executor stopped, which
-// does not affect the merge (pending, not error), and no "等 Owner 复位". The Owner's own notification (events) still says it.
-test('task 2edb6c2c: under a HALT a queued, parked-at-A or unqueued head says 常驻执行器停机（码），不影响合入, pending, never 复位', () => {
+// Task 2edb6c2c (PLAN-resident-halt-20261201 §3.2, review item 1): what a pass really writes on the PR page under a HALT
+// (NodeDuty#want, not describe alone). A head this node never queued gets nothing; a head it queued still says
+// 停摆（码）：执行器已停机，等 Owner 复位 and one parked at A 执行器已停机（码），等 Owner 复位, both errors, on duty or UNCERTAIN.
+// The Owner's own notification (events) still says it.
+test('task 2edb6c2c: under a HALT a pass writes nothing on an unqueued head and the HALT, error, on a queued or parked-at-A head', async t => {
+  const root = await tempRoot(t);
   const now = Date.parse('2026-12-01T03:00:00Z');
-  const pull = { pr: 7, headSha: H(7), eligible: true, hint: null, behindBy: 0 };
-  const halt = { halt: { code: 'ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED', at: '2026-11-30T11:28:40.619Z' }, backfill: { complete: true, published: 0, unreadable: 0 } };
-  const rows = {
-    queued: [{ pr: 7, headSha: H(7), baseSha: MAIN, state: 'QUEUED', position: 1 }],
-    'parked at A': [{ pr: 7, headSha: H(7), baseSha: MAIN, state: 'RUNNING', reason: 'PARKED_A' }],
-    'never queued': [],
-  };
-  for (const [name, pending] of Object.entries(rows)) {
-    const d = describe({ pull, now, status: boardStatus(b => { b.setPending(pending); b.update(halt); }, now) });
-    assert.deepEqual(d, { state: 'pending', description: '常驻执行器停机（ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED），不影响合入' }, name);
-    assert.doesNotMatch(d.description, /复位/, name);
+  const PS = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  const field = (a, k) => a.find(x => x.startsWith(`${k}=`))?.slice(k.length + 1);
+  const CODE = 'ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED';
+  const halt = { code: CODE, at: '2026-11-30T11:28:40.619Z' };
+  const nodeAs = mode => ({ name: 'node-b', mode, probe: { at: new Date(now - 30_000).toISOString(), result: mode === 'ACTIVE' ? 'held' : 'not-held', failures: 0, failingSince: null } });
+  const pulls = [7, 8, 9].map(n => ({ pr: n, headSha: H(n), eligible: true, hint: null, behindBy: 0 }));
+  const pending = [{ pr: 7, headSha: H(7), baseSha: MAIN, state: 'QUEUED', position: 1 }, { pr: 8, headSha: H(8), baseSha: MAIN, state: 'RUNNING', reason: 'PARKED_A' }];
+  const halted = mode => boardStatus(b => { b.setPending(pending); b.update({ backfill: { complete: true, published: 0, unreadable: 0 }, node: nodeAs(mode), halt }); }, now);
+  // The queued row is live: NodeDuty#stalledText. The row parked at A is not live; its own row text (describe) is written as a result.
+  const TEXT = `停摆（${CODE}）：执行器已停机，等 Owner 复位`, PARKED = `执行器已停机（${CODE}），等 Owner 复位`;
+  for (const mode of ['ACTIVE', 'UNCERTAIN']) {
+    const calls = [];
+    const run = async argv => {
+      calls.push(argv);
+      if (argv.some(a => a.includes('/rules/branches/main'))) return rulesReply(REQUIRED);
+      if (argv[4] === 'user') return { code: 0, stdout: 'tdoljyj\n' };
+      if (argv[4]?.includes('/statuses?')) return { code: 0, stdout: '[]' };
+      return { code: 0, stdout: '{}' };
+    };
+    const reporter = new PrStatusReporter({ node: 'node-b', repo: REPO, ghExe: 'C:\\gh.exe', powershellExe: PS, run, clock: () => now, store: await LocalStore.open(path.join(root, `${mode}.json`), () => now), notifications: false, writeRequest: async () => {} });
+    await reporter.pass({ pulls, status: halted(mode) });
+    const written = calls.filter(a => a.includes('POST')).map(a => [a.find(x => x.includes('/statuses/')).split('/').at(-1), field(a, 'state'), field(a, 'context'), field(a, 'description')]);
+    assert.deepEqual(written.sort((a, b) => a[0].localeCompare(b[0])), [[H(7), 'error', PR_STATUS_CONTEXT, TEXT], [H(8), 'error', PR_STATUS_CONTEXT, PARKED]], mode);
   }
-  const shown = events({ status: boardStatus(b => b.update(halt), now), now });
+  const shown = events({ status: boardStatus(b => b.update({ halt }), now), now });
   assert.ok(shown.some(e => e.title === '常驻执行器已停机（HALT）'), 'the Owner notice stays');
 });
