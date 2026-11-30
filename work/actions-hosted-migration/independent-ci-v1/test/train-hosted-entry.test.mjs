@@ -8,8 +8,17 @@
 //   2. every required check on S green -> main updated exactly once, to S;
 //   3. one required check on S red -> one bisect, main does not move.
 // Before PR-己 the hosted entry does not exist and every case fails on its import.
+// 己′＋乙′ (PLAN-cicd-endstate-v3-20261130 §2.2): the tick is the train's only executor, acting as the executor App the caller passes
+// in, under the final rules (§1.3: the four project checks pinned to GitHub Actions and the seal kooyumi-train-landed pinned to the
+// executor App, which alone bypasses; the fast-forward-only guard next to it). Each entry runs under rules that name its own App. Three
+// cases fail before 己′:
+//   ① no node on duty, every heartbeat stopped: a PR past the boarding gate is still composed, and once S is green the executor App
+//     fast-forwards main (before: K/ read the rules as the node App, the main ruleset was not identified, nobody composed);
+//   ② two ticks at once: one acts; the other, finding the batch held with a write intent not yet settled, only reads and exits;
+//   ③ the tick on the current main throws twice: the third tick runs the train code of main as it was at the last landing
+//     (scripts/ci/clued-train-rescue.mjs; before: no such step).
 // The last case holds the workflow's structure (environment, default-branch checkout, a concurrency group that never cancels,
-// the trigger set), as the other workflow structure tests do: a regular expression over the file's text.
+// the trigger set, the rescue steps), as the other workflow structure tests do: a regular expression over the file's text.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,7 +31,7 @@ import { batchJobsV2 } from '../src/job-v2.mjs';
 import { makeTrainRun, TRAIN_RUN_SHADOW_DEFAULTS } from '../src/resident-v2/train-run.mjs';
 import { protectedTrainPort } from '../src/resident-v2/entry-runtime.mjs';
 import { TRAIN_REQUIRED_RUN_FIELDS, trainBatchKey, trainEffectKey } from '../src/merge-train-v2-contract.mjs';
-import { REQUIRED_CHECK_NAMES, TRAIN_ONLY_CHECK } from '../src/independent-control-checks-v2/train-rules.mjs';
+import { TRAIN_ONLY_CHECK } from '../src/independent-control-checks-v2/train-rules.mjs';
 import { BATCH_MAX_LIMIT, TRAIN_STAGING_WORKFLOWS } from '../src/independent-control-checks-v2/train-landing.mjs';
 import { createLandingPort } from '../src/independent-control-checks-v2/train-landing-port.mjs';
 import { createGitHubChecksPort } from '../src/github.mjs';
@@ -34,7 +43,7 @@ import { HOSTED_EXECUTOR_APP_ID, HOSTED_TRAIN_ACTION, HOSTED_TRAIN_RPC, HOSTED_T
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const REPO = 'tdoljyj/cross-memory-system', REPOSITORY_ID = 1334673495;
-const APP = 5368905, ACTIONS = 15368, MAIN_RS = 24182890, FF_RS = 27500001;
+const APP = 5368905, ACTIONS = 15368, MAIN_RS = 24182890, FF_RS = 27500001, EXECUTOR = 5164952;
 const NOW = Date.parse('2026-11-30T04:00:00.000Z');
 const SOURCE = 'c'.repeat(64), POLICY = 'policy-1';
 const TENANT = '00000000-0000-4000-8000-0000000000a1', PROJECT = '00000000-0000-4000-8000-0000000000a2';
@@ -46,16 +55,17 @@ const T = sha('main T'), G0 = sha('generation 0');
 const MEMBERS = Object.freeze([41, 42].map((pr, i) => Object.freeze({ pr, headSha: sha('head ' + pr),
   claimId: `0000000${i + 1}-2222-4333-8444-555555555555`, fence: 3, epoch: 1 })));
 const ACTIONS_CHECKS = Object.freeze([['ci-suites', 'linux'], ['clued-cloud-tests', 'linux'], ['migration-verify', 'linux'], ['ci-suites-windows', 'windows']]);
-// main's rules as the GitHub port gives them: the six and kooyumi-train-landed pinned to this App, the project checks to Actions,
-// strict; the guard ruleset (fast-forward only, no deletion) next to it.
-const RULES = Object.freeze([
+// main's final rules as the GitHub port gives them (v3 §1.3): the four project checks pinned to Actions and the seal
+// kooyumi-train-landed pinned to the executor App, strict, the executor App alone bypassing it; the guard ruleset (fast-forward only,
+// no deletion, nobody bypasses) next to it. The App is the entry's own: the node App for the node entry, the executor App for the tick.
+const rulesFor = app => Object.freeze([
   { type: 'required_status_checks', rulesetId: MAIN_RS, parameters: { strict_required_status_checks_policy: true, required_status_checks: [
-    ...REQUIRED_CHECK_NAMES.map(context => ({ context, integration_id: APP })),
-    ...ACTIONS_CHECKS.map(([context]) => ({ context, integration_id: ACTIONS })), { context: TRAIN_ONLY_CHECK, integration_id: APP }] } },
+    ...ACTIONS_CHECKS.map(([context]) => ({ context, integration_id: ACTIONS })), { context: TRAIN_ONLY_CHECK, integration_id: app }] } },
   { type: 'non_fast_forward', rulesetId: FF_RS, parameters: null }, { type: 'deletion', rulesetId: FF_RS, parameters: null },
 ]);
 
-function world() {
+function world({ app = APP, members = MEMBERS } = {}) {
+  const RULES = rulesFor(app);
   const refs = { main: T, staging: sha('old staging'), generation: G0 };
   const commits = new Map([[T, { sha: T, tree: sha('tree T'), parents: [sha('root')] }]]);
   const merge = (base, head) => {
@@ -68,13 +78,12 @@ function world() {
   const checks = new Map(), runOf = new Map(), temporary = new Map();
   let nextCheck = 500, nextRun = 0, markers = 0;
 
-  // GitHub Actions starts the required runs on clued-train/staging: the six of this App are on S (as s7Green puts them), the four
-  // project checks start in progress, one Actions run per platform.
+  // GitHub Actions starts the required runs on clued-train/staging: the four project checks start in progress, one Actions run per
+  // platform. Nothing of the seal's App is on S (nobody ever publishes the seal).
   function startRuns(testSha) {
     nextRun++;
     const runIds = { linux: 1000 + nextRun, windows: 2000 + nextRun };
-    const list = [...REQUIRED_CHECK_NAMES.map(name => ({ id: ++nextCheck, name, head_sha: testSha, app: { id: APP }, status: 'completed', conclusion: 'success' })),
-      ...ACTIONS_CHECKS.map(([name, platform]) => {
+    const list = [...ACTIONS_CHECKS.map(([name, platform]) => {
         const check = { id: ++nextCheck, name, head_sha: testSha, app: { id: ACTIONS }, status: 'in_progress', conclusion: null, platform };
         runOf.set(check.id, runIds[platform]);
         return check;
@@ -90,14 +99,14 @@ function world() {
     }
   }
   const pullOf = pr => {
-    const member = MEMBERS.find(m => m.pr === pr);
+    const member = members.find(m => m.pr === pr);
     return { number: pr, state: 'open', draft: false, merged: false, mergeable: true, merge_commit_sha: merge(refs.main, member.headSha),
       head: { sha: member.headSha, repo: { full_name: REPO } }, base: { sha: T, ref: 'main', repo: { full_name: REPO } } };
   };
   const github = {
     readBranchRules: async branch => ({ complete: true, branch, rules: structuredClone(RULES) }),
     readRuleset: async id => ({ id, currentUserCanBypass: id === MAIN_RS ? 'always' : 'never' }),
-    readRuleBypass: async id => (id === FF_RS ? [] : [{ actor_id: APP, actor_type: 'Integration', bypass_mode: 'always' }]),
+    readRuleBypass: async id => (id === FF_RS ? [] : [{ actor_id: app, actor_type: 'Integration', bypass_mode: 'always' }]),
     readBranchHead: async name => { assert.equal(name, 'main'); return { sha: refs.main }; },
     readPullRequest: async pr => pullOf(pr),
     readChangedPaths: async job => ({ complete: true, pr: job.pr, headSha: job.headSha, baseSha: job.baseSha, paths: [`apps/clued-cloud/lib/pr-${job.pr}.ts`] }),
@@ -145,8 +154,10 @@ function world() {
     },
   };
 
-  // The server's side of the batch protocol (M/ ci_train_batch_command_v2), one batch at a time; replies as the RPC returns them.
+  // The server's side of the batch protocol (M/ ci_train_batch_command_v2), one batch at a time; replies as the RPC returns them. As the
+  // server does, a reserve while a batch is open and an acquire while it is held are refused (ci_head_lease_held).
   const state = { batch: null, held: false };
+  const leaseHeld = () => ({ status: 'rejected', error_code: 'ci_head_lease_held', reason: 'ci_head_lease_held', batchId: state.batch.batchId });
   const batchKey = (baseSha, members) => trainBatchKey({ ...SCOPE, baseSha, members, sourceSha256: SOURCE, policyVersion: POLICY });
   const make = (baseSha, members, parentBatchId = null) => ({ batchId: batchKey(baseSha, members), baseSha, members, parentBatchId,
     generation: 1, expiresAt: iso(Date.now() + 90_000), state: 'forming', sourceSha256: SOURCE, policyVersion: POLICY });
@@ -165,15 +176,16 @@ function world() {
         source_manifest_sha256: SOURCE, atomic_landing_qualification_ref: QUALIFICATION, tenant_id: TENANT, project_id: PROJECT };
       case 'work_pending': return { status: 'ok', policy_version: POLICY, batch_max: 3, active_batch: b !== null, active_batch_id: b?.batchId ?? null,
         work: b && !state.held ? [{ action: 'batch_acquire', batchId: b.batchId, state: b.state, member_count: b.members.length }] : [],
-        queue: b ? [] : MEMBERS.map((m, i) => ({ ...m, position: i + 1, sequence: i })) };
+        queue: b ? [] : members.map((m, i) => ({ ...m, position: i + 1, sequence: i })) };
       case 'batch_reserve':
-        assert.equal(b, null);
+        if (b !== null) return leaseHeld();
         state.batch = make(payload.baseSha, payload.members);
         state.held = true;
         effects.batches.push(payload.members.map(m => m.pr));
         return view();
       case 'batch_acquire':
         assert.equal(payload.batchId, b.batchId);
+        if (state.held) return leaseHeld();
         Object.assign(b, { generation: b.generation + 1, expiresAt: iso(Date.now() + 90_000) });
         state.held = true;
         return view();
@@ -221,7 +233,7 @@ function world() {
       default: assert.fail(`unexpected action ${action}`);
     }
   }
-  return { refs, effects, log, server, github, landing, finish, get batch() { return state.batch; } };
+  return { refs, effects, log, server, github, landing, finish, commits, get batch() { return state.batch; } };
 }
 
 const trainJob = () => makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: REPO, runId: 'a'.repeat(16) + '-' + 'b'.repeat(12), mode: 'on',
@@ -258,7 +270,7 @@ async function nodeTick(w) {
 }
 
 // The hosted entry: its transport over the Clued RPC (one action of clued_work_verify_v1), then one tick.
-async function hostedTick(w, rpcCalls) {
+async function hostedTick(w, rpcCalls, { strictLog = true } = {}) {
   const rpc = async (name, input) => {
     rpcCalls.push([name, input.action]);
     assert.equal(input.repository_id, REPOSITORY_ID);
@@ -266,7 +278,8 @@ async function hostedTick(w, rpcCalls) {
   };
   const before = w.log.length;
   const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: SOURCE });
-  assert.deepEqual(w.log.splice(before), ['role_probe']);
+  if (strictLog) assert.deepEqual(w.log.splice(before), ['role_probe']);
+  // No executor App passed: the entry's own default, the executor App (main() passes the App of the key it holds).
   const result = await hostedTrainTick({ transport, github: w.github, landing: w.landing, job: trainJob(), layerOfPaths: () => 'code', clock });
   return { stage10: result.stage10, stage8: result.stage8 };
 }
@@ -275,8 +288,8 @@ async function bothEntries(t, drive) {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const rpcCalls = [];
   const runs = {};
-  for (const [name, tick] of [['node', nodeTick], ['hosted', w => hostedTick(w, rpcCalls)]]) {
-    const w = world();
+  for (const [name, tick, app] of [['node', nodeTick, APP], ['hosted', w => hostedTick(w, rpcCalls), EXECUTOR]]) {
+    const w = world({ app });
     runs[name] = { results: await drive(w, () => tick(w)), effects: w.effects, log: w.log.slice(), refs: { ...w.refs } };
   }
   assert.ok(rpcCalls.length > 0 && rpcCalls.every(([name, action]) => name === HOSTED_TRAIN_RPC && action === HOSTED_TRAIN_ACTION), JSON.stringify(rpcCalls));
@@ -323,6 +336,115 @@ test('H7 托管入口与节点入口：S 上一项红发二分，main 不动', a
   assert.ok(!run.log.includes('landing_prepare'));
 });
 
+test('己′ ① 唯一执行者：没有节点在班、心跳全停，终版规则下已过上车门的 PR 被合成，S 绿后 main 由执行者 App 快进', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  // The world has no node: only the tick talks to the server, which answers it for its executor row (M/20261130150000: on duty with
+  // no readiness, heartbeat or sealed source). main's rules name the executor App alone (seal and bypass).
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  const first = await hostedTick(w, []);
+  assert.deepEqual(first, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.equal(w.effects.staging.length, 1);
+  w.finish(w.refs.staging, 'green');
+  const second = await hostedTick(w, []);
+  assert.deepEqual(second, { stage10: 'OPEN_FRONT_BATCH', stage8: 'SETTLED' });
+  assert.deepEqual(w.effects.main, w.effects.staging);
+  assert.equal(w.refs.main, w.effects.staging[0]);
+  assert.ok(w.log.includes('landing_send') && w.log.includes('landing_reconcile'));
+});
+
+test('己′ ② 两拍同时起：只一拍动手；另一拍读到批被持有、暂存写意图未裁决即退出，不写任何东西', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  // Two ticks started together from an idle train: the server reserves one batch; the other tick's reserve is refused and it exits.
+  const together = world({ app: EXECUTOR });
+  const results = await Promise.all([hostedTick(together, [], { strictLog: false }), hostedTick(together, [], { strictLog: false })]);
+  assert.deepEqual(results, [{ stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }]);
+  assert.deepEqual(together.effects.batches, [[41, 42]]);
+  assert.equal(together.effects.staging.length, 1);
+  assert.equal(together.log.filter(a => a === 'batch_reserve').length, 2);
+  assert.equal(together.log.filter(a => a === 'staging_send').length, 1);
+
+  // One tick stopped inside its staging write (the intent is sent, not yet settled); a second tick runs from start to end meanwhile.
+  const w = world({ app: EXECUTOR });
+  const stage = w.landing.stageIntent;
+  let entered, release;
+  const inside = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  w.landing.stageIntent = async intent => { entered(); await gate; return stage(intent); };
+  const first = hostedTick(w, [], { strictLog: false });
+  await inside;
+  assert.equal(w.batch.stagingState, 'sent');
+  const before = { log: w.log.length, batches: w.effects.batches.length, refs: { ...w.refs } };
+  const merges = [];
+  const merge = w.landing.mergeIntoBatchTmp;
+  w.landing.mergeIntoBatchTmp = async input => { merges.push(input); return merge(input); };
+  const second = await hostedTick(w, [], { strictLog: false });
+  assert.deepEqual(second, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
+  assert.deepEqual(w.log.slice(before.log), ['role_probe', 'work_pending']);
+  assert.deepEqual([w.effects.batches.length, merges.length, w.effects.staging.length], [before.batches, 0, 0]);
+  assert.deepEqual(w.refs, before.refs);
+  release();
+  assert.deepEqual(await first, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
+  assert.equal(w.effects.staging.length, 1);
+  assert.equal(w.refs.staging, w.effects.staging[0]);
+});
+
+test('己′ ③ 列车自救：main 上的一拍入口抛错两次，第三拍用上次落地时 main 提交上的列车代码跑通', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { rescueRef, RESCUE_AFTER_FAILURES } = await import('../../../../scripts/ci/clued-train-rescue.mjs');
+  assert.equal(RESCUE_AFTER_FAILURES, 2);
+  const w = world({ app: EXECUTOR });
+  const LANDED = sha('main when the train last landed'), S1 = sha('S landed then'), BROKEN = sha('main with a broken train');
+  // The train code of each main commit: the current main's entry throws; main as it was when the executor last landed runs the tick.
+  const codeAt = new Map([[BROKEN, async () => { throw new Error('broken train'); }], [LANDED, () => hostedTick(w, [])]]);
+  // GitHub: the completed runs of this workflow (newest first) and the pushes to main (newest first): the executor App's landing
+  // LANDED -> S1, then a push by someone else S1 -> BROKEN.
+  const history = [{ id: 9000, run_number: 100, head_branch: 'main', status: 'completed', conclusion: 'success' }];
+  const pushes = [
+    { activity_type: 'push', ref: 'refs/heads/main', before: S1, after: BROKEN, actor: { login: 'tdoljyj', type: 'User' } },
+    { activity_type: 'push', ref: 'refs/heads/main', before: LANDED, after: S1, actor: { login: 'clued-admission[bot]', type: 'Bot' } },
+  ];
+  const fetchImpl = async (url, init) => {
+    assert.equal(init.headers.authorization, 'Bearer run-token');
+    const u = new URL(url);
+    if (u.pathname === `/repos/${REPO}/actions/workflows/clued-train-hosted.yml/runs`) {
+      assert.equal(u.searchParams.get('branch'), 'main');
+      assert.equal(u.searchParams.get('status'), 'completed');
+      return new Response(JSON.stringify({ total_count: history.length, workflow_runs: history }), { status: 200 });
+    }
+    if (u.pathname === `/repos/${REPO}/activity`) {
+      assert.deepEqual([u.searchParams.get('ref'), u.searchParams.get('activity_type')], ['refs/heads/main', 'push']);
+      return new Response(JSON.stringify(pushes), { status: 200 });
+    }
+    return assert.fail(`unexpected request ${url}`);
+  };
+  const ticks = [];
+  for (let n = 1; n <= 3; n++) {
+    const runId = 9000 + n;
+    let failed = false, decision = null, rescued = null;
+    try { await codeAt.get(BROKEN)(); } catch { failed = true; }
+    if (failed) {
+      decision = await rescueRef({ fetchImpl, repository: REPO, token: 'run-token', runId, headSha: BROKEN });
+      if (decision.ref) rescued = await codeAt.get(decision.ref)();
+    }
+    // The run's conclusion is the tick on main's: it stays red while main's train code is broken, rescued or not.
+    history.unshift({ id: runId, run_number: 100 + n, head_branch: 'main', status: 'completed', conclusion: failed ? 'failure' : 'success' });
+    ticks.push({ decision, rescued });
+  }
+  assert.deepEqual(ticks.map(x => x.decision), [{ ref: null, reason: 'not_consecutive' }, { ref: null, reason: 'not_consecutive' },
+    { ref: LANDED, reason: 'rescue' }]);
+  assert.deepEqual(ticks.map(x => x.rescued), [null, null, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }]);
+  assert.deepEqual(w.effects.batches, [[41, 42]]);
+  assert.equal(w.effects.staging.length, 1);
+  // An auxiliary step: a read that fails does nothing; no landing by the executor, or the last landing's main being this main, neither.
+  assert.deepEqual(await rescueRef({ fetchImpl: async () => { throw new Error('offline'); }, repository: REPO, token: 'run-token', runId: 9100,
+    headSha: BROKEN }), { ref: null, reason: 'read_failed' });
+  pushes.pop();
+  assert.deepEqual(await rescueRef({ fetchImpl, repository: REPO, token: 'run-token', runId: 9100, headSha: BROKEN }), { ref: null, reason: 'no_landing' });
+  pushes.push({ activity_type: 'push', ref: 'refs/heads/main', before: BROKEN, after: S1, actor: { login: 'clued-admission[bot]', type: 'Bot' } });
+  assert.deepEqual(await rescueRef({ fetchImpl, repository: REPO, token: 'run-token', runId: 9100, headSha: BROKEN }), { ref: null, reason: 'same_code' });
+});
+
 test('托管列车入口：落地设置固定为推送、链式成批，源码摘要覆盖入口与 K/', () => {
   assert.deepEqual(HOSTED_TRAIN_LANDING, { landing: 'push', batchMax: BATCH_MAX_LIMIT, batchChain: true, unreadable: false });
   const source = hostedTrainSource(ROOT);
@@ -343,10 +465,11 @@ test('托管执行者身份：两个端口默认仍拒托管准入 App，只有�
   }
 });
 
-test('托管列车工作流：环境 clued-admission、只检出默认分支、同组一拍不取消、触发集合', () => {
+test('托管列车工作流：环境 clued-admission、检出默认分支、同组一拍不取消、触发集合、自救步骤', () => {
   const text = fs.readFileSync(path.join(ROOT, '.github/workflows/clued-train-hosted.yml'), 'utf8');
   assert.match(text, /^name: clued-train-hosted$/m);
-  // Triggers: the hosted admission, the two required-test workflows (on PR heads and on S), main moving, and the reverify run (hourly).
+  // Triggers: the hosted admission, the boarding gate (in the cutover, the scaffold that runs the light checks: v3 §1.3), the two
+  // required-test workflows (on S), main moving, and the reverify run (hourly).
   const on = text.match(/^on:\n((?: {2}.*\n|\n)+)/m)?.[1] ?? '';
   assert.deepEqual([...on.matchAll(/^ {2}([a-z_]+):/gm)].map(m => m[1]).sort(), ['push', 'workflow_run']);
   assert.match(on, /^ {2}push:\n {4}branches: \[main\]$/m);
@@ -356,18 +479,36 @@ test('托管列车工作流：环境 clued-admission、只检出默认分支、�
   const names = fs.readdirSync(path.join(ROOT, '.github/workflows')).filter(f => f.endsWith('.yml'))
     .map(f => fs.readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8').match(/^name: (.+)$/m)?.[1]);
   for (const name of listed) assert.ok(names.includes(name), `${name} is no workflow's name`);
-  assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['clued-required-tests', 'clued-required-tests-windows', 'clued-work-admission-reverify', 'kooyumi-work-admission']);
+  assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['clued-required-tests', 'clued-required-tests-windows', 'clued-work-admission-reverify', 'hosted-required',
+    'kooyumi-work-admission']);
   assert.doesNotMatch(text, /pull_request|schedule:|workflow_dispatch/);
   // One tick at a time; a running one is never cancelled.
   assert.match(text, /^concurrency:\n {2}group: clued-train-hosted\n {2}cancel-in-progress: false$/m);
-  assert.match(text, /^permissions:\n {2}contents: read$/m);
-  // The environment's keys only for main; only the default branch is checked out, without credentials.
+  // actions: read for the rescue step's read of this workflow's own runs.
+  assert.match(text, /^permissions:\n {2}contents: read\n {2}actions: read$/m);
+  // The environment's keys only for main; the default branch is checked out, and for the rescue main as it was at the executor's last
+  // landing (a commit of main's own history), both without credentials.
   assert.match(text, /^ {4}environment: clued-admission$/m);
   assert.match(text, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
   const checkouts = [...text.matchAll(/uses: actions\/checkout@[0-9a-f]{40}[^\n]*\n {8}with:\n((?: {10}.*\n)+)/g)].map(m => m[1]);
-  assert.equal(checkouts.length, 1);
+  assert.equal(checkouts.length, 2);
   assert.match(checkouts[0], /^ {10}ref: \$\{\{ github\.event\.repository\.default_branch \|\| 'main' \}\}$/m);
-  assert.match(checkouts[0], /^ {10}persist-credentials: false$/m);
-  assert.equal((text.match(/actions\/checkout@/g) ?? []).length, 1);
+  assert.match(checkouts[1], /^ {10}ref: \$\{\{ steps\.rescue\.outputs\.ref \}\}\n {10}path: train-rescue$/m);
+  for (const c of checkouts) assert.match(c, /^ {10}persist-credentials: false$/m);
+  assert.equal((text.match(/actions\/checkout@/g) ?? []).length, 2);
+  // The steps in order: the tick on main (its failure does not stop the job), the rescue choice only after it failed, the tick with the
+  // rescue code only when one was chosen, and last the tick on main's own conclusion, so the run history counts main's failures.
+  const steps = text.split(/\n {6}- /).slice(1).map(step => step.split('\n')[0]);
+  assert.deepEqual(steps.slice(3), ['name: Run one tick of the hosted train', 'name: Find the train code of the last landing',
+    'name: Check out the train code of the last landing', 'name: Run one tick with the train code of the last landing', 'name: The tick on main failed']);
+  assert.match(text, /- name: Run one tick of the hosted train\n {8}id: tick\n {8}continue-on-error: true\n/);
   assert.match(text, /^ {8}run: node scripts\/ci\/clued-train-hosted\.mjs$/m);
+  assert.match(text, /- name: Find the train code of the last landing\n {8}id: rescue\n {8}if: steps\.tick\.outcome == 'failure'\n/);
+  assert.match(text, /^ {8}run: node scripts\/ci\/clued-train-rescue\.mjs$/m);
+  assert.match(text, /- name: Check out the train code of the last landing\n {8}if: steps\.rescue\.outputs\.ref != ''\n/);
+  assert.match(text, /- name: Run one tick with the train code of the last landing\n {8}if: steps\.rescue\.outputs\.ref != ''\n {8}working-directory: train-rescue\n/);
+  assert.match(text, /^ {8}run: GITHUB_WORKSPACE="\$PWD" node scripts\/ci\/clued-train-hosted\.mjs$/m);
+  assert.match(text, /- name: The tick on main failed\n {8}if: steps\.tick\.outcome == 'failure'\n {8}run: exit 1\n/);
+  // Both ticks hold the same three secrets; no other step does.
+  assert.equal((text.match(/secrets\.CLUED_ADMISSION_APP_KEY/g) ?? []).length, 2);
 });

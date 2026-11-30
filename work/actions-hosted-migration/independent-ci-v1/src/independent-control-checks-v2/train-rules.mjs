@@ -126,6 +126,12 @@ export const sixPinned = (checks, appId) => Array.isArray(checks) && REQUIRED_CH
   const of = checks.filter(c => plain(c) && c.context === n);
   return of.some(c => pinAllowed(n, c.integration_id, appId)) && of.every(c => Number.isSafeInteger(c.integration_id) && c.integration_id > 0);
 });
+// 己′＋乙′ (PLAN-cicd-endstate-v3-20261130 §1.3): the final main ruleset carries the seal kooyumi-train-landed pinned to the executor App
+// (appId: the App the train acts as, passed in by its caller) next to the project checks, and none of the six of the node era; every
+// entry is pinned to an App. Nobody publishes the seal, so no PR can be merged on GitHub; only the executor App, which bypasses, lands S.
+export const finalMainPinned = (checks, appId) => Array.isArray(checks) && checks.length > 0
+  && checks.some(c => plain(c) && c.context === TRAIN_ONLY_CHECK && c.integration_id === appId)
+  && checks.every(c => plain(c) && Number.isSafeInteger(c.integration_id) && c.integration_id > 0 && !REQUIRED_CHECK_NAMES.includes(c.context));
 
 // The rules GitHub applies to main, reduced to the facts stages 8 and 10 need. Anything that is not exactly understood is
 // unreadable: no required_status_checks rule (the ruleset disabled), one of the six checks with no entry pinned as pinAllowed allows

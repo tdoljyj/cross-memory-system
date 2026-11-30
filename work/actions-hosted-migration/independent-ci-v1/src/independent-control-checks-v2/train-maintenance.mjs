@@ -227,8 +227,10 @@ const queueSubject = ({ pr, headSha, claimId, fence, epoch }) =>
   ({ pr, head_sha: headSha, claim_id: claimId, claim_fence: fence, execution_epoch: epoch });
 const workHandle = ({ work_key, generation, lease_version }) => ({ work_key, generation, lease_version });
 
+// executorAppId (己′＋乙′, PLAN-cicd-endstate-v3-20261130 §2.2): the App main's rules and the landing route are read as; the node entry
+// leaves it (this App), the train tick (scripts/ci/clued-train-hosted.mjs) passes the hosted admission App.
 async function runSharedTrain({ job, trainV2: train, github, native, landing, trainLanding, admission, live = () => {},
-  clock = Date.now, startedAt }, fx) {
+  clock = Date.now, startedAt, executorAppId = APP_ID }, fx) {
   validateTrainRun(job);
   const scope = train?.scope;
   let onDuty = false, mainSha = null, rules = null, route = null, appScans = null, openFrontBatch = null;
@@ -283,14 +285,14 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     let pending = await pendingWork();
     onDuty = holderPackage?.refusal !== 'admission_binding_required';
     if (sourceStop && !pending.active_batch && !pending.work.some(w => w.reconcile === true)) return facts(sourceStop);
-    const read = await readMainRules(github, APP_ID);
+    const read = await readMainRules(github, executorAppId);
     const checks = read.rules.filter(rule => rule.type === 'required_status_checks');
     if (!checks.length || !checks.every(rule => typeof rule.parameters?.strict_required_status_checks_policy === 'boolean'))
       return facts('TRAIN_SOURCE_UNREADABLE');
     rules = { strict: checks.some(rule => rule.parameters.strict_required_status_checks_policy), mergeOnly: false };
     if (!rules.strict) return facts('TRAIN_STRICT_OFF');
-    appScans = appScansPinned(read.rules, APP_ID);
-    route = await (train.readRoute ?? readLandingRoute)({ github, appId: APP_ID, rules: read.rules });
+    appScans = appScansPinned(read.rules, executorAppId);
+    route = await (train.readRoute ?? readLandingRoute)({ github, appId: executorAppId, rules: read.rules });
     if (route?.route !== 'push') return facts('TRAIN_SOURCE_UNREADABLE');
     if (!pending.active_batch && pending.work.length === 0 && pending.queue.length === 0)
       return pending.more_work === true ? waiting() : idle();
@@ -1916,8 +1918,9 @@ async function renewFrontSlot({ job, native, sweepStore, holder, front, wouldDo,
   return t.touched === true ? 'TOUCHED' : 'NOT_TOUCHED';
 }
 
-// Stage 10's batch effects over the shared ports (flat: createSharedTrainPorts): stage S, reconcile, and read S's required checks.
-export function sharedBatchEffects({ flat, landing, github }) {
+// Stage 10's batch effects over the shared ports (flat: createSharedTrainPorts): stage S, reconcile, and read S's required checks
+// (executorAppId: the App main's rules are read as, as runSharedTrain's).
+export function sharedBatchEffects({ flat, landing, github, executorAppId = APP_ID }) {
   return {
     stageBatch: flat.stageBatch,
     reconcileBatch: flat.reconcileBatch,
@@ -1926,7 +1929,7 @@ export function sharedBatchEffects({ flat, landing, github }) {
       const refs = await landing.readTrainRefs();
       if (refs.mainSha !== batch.baseSha || refs.stagingSha !== batch.testSha
         || refs.generationRefOid !== batch.stagingObservation?.generationRefOid) return { state: 'pending' };
-      const { rules } = await readMainRules(github, APP_ID);
+      const { rules } = await readMainRules(github, executorAppId);
       const inventory = await github.readChecks(batch.testSha);
       const verdict = await exactTrainChecksDecision({ rules, inventory, batch, github });
       if (verdict.reason === null) return { state: 'ready' };
