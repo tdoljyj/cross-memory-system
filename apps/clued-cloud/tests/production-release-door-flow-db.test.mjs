@@ -2,6 +2,7 @@ import { stopCluster, startCluster, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_F
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,6 +48,8 @@ create table clued_private.release_door_fixture_grants(grant_id uuid primary key
 create table clued_private.release_door_fixture_requests(request_id uuid primary key default gen_random_uuid(),
   action text not null, resources jsonb not null);
 create table clued_private.release_door_fixture_receipts(n bigserial primary key, grant_id uuid not null, input jsonb not null);
+create table clued_private.release_identity_v1(repository text primary key);
+insert into clued_private.release_identity_v1 values ('tdoljyj/cross-memory-system');
 create function clued_private.release_door_v1(p_input jsonb) returns jsonb language plpgsql as $door$
 declare
   v_grant clued_private.release_door_fixture_grants;
@@ -59,6 +62,10 @@ begin
       or (p_input ? 'run_id' and p_input->>'run_id' !~ '^[1-9][0-9]{0,19}$')
       or (p_input ? 'run_attempt' and p_input->>'run_attempt' !~ '^[1-9][0-9]{0,5}$') then
     raise exception 'release_door_input_invalid';
+  end if;
+  -- The door's own configuration, as PR-A's door: the registered identity, read before a probe is answered.
+  if not exists(select 1 from clued_private.release_identity_v1) then
+    raise exception 'release_door_identity_missing' using errcode = '55000';
   end if;
   if coalesce((p_input->>'probe')::boolean, false) then
     return jsonb_build_object('status', 'ok', 'probe', true);
@@ -116,7 +123,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         '[ "$#" -ge 2 ] && [ "$2" = psql ] || { echo "docker stand-in: only postgres:17-alpine psql" >&2; exit 97; }\n' +
         `shift 2\nexec node "${psqlFixture}" "$@"\n`, { mode: 0o755 });
 
-      let databases = 0;
+      let databases = 0, scripts = 0;
       // One database and one checkout per case: migrations under
       // apps/clued-cloud/supabase/migrations, the grant script under scripts/ci.
       async function fresh({ door = false, autoApprove = true } = {}) {
@@ -139,7 +146,10 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         const write = (file, text) => fs.writeFile(path.join(migrations, file), text);
         const run = (stepName, cwd, env) => {
           const base = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(path|node_options|github_.*|clued_.*|release_.*|migrations)$/i.test(key)));
-          const result = spawnSync('bash', ['-c', stepScript(stepName)], { cwd, encoding: 'utf8', env: { ...base,
+          // From a file, not -c: on Windows a command line ends at 8191 characters and the step is longer than that.
+          const script = path.join(checkout, `step-${++scripts}.sh`);
+          writeFileSync(script, stepScript(stepName));
+          const result = spawnSync('bash', [script.split(path.sep).join('/')], { cwd, encoding: 'utf8', env: { ...base,
             PATH: `${bin}${path.delimiter}${process.env.PATH ?? process.env.Path ?? ''}`,
             CLUED_MIGRATION_DATABASE_URL: `postgresql://postgres:${password}@127.0.0.1:${server.options.port}/${name}`,
             CLUED_CONFIRM_ORIGIN: 'https://kooyumi.pixelgrav.com', GITHUB_REPOSITORY: REPOSITORY, GITHUB_SHA: SHA,
@@ -153,7 +163,9 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         const ledger = () => value('select count(*)::int from supabase_migrations.schema_migrations');
         const doorExists = () => value("select to_regprocedure('clued_private.release_door_v1(jsonb)') is not null");
         const receipts = () => value('select count(*)::int from clued_private.release_door_fixture_receipts');
-        return { db, write, migrate, deploy, value, ledger, doorExists, receipts, summary };
+        const halt = () => fs.readFile(path.join(checkout, 'apps/clued-cloud/.sites-runtime/release-evidence/migrate-halt.json'), 'utf8')
+          .then(JSON.parse, () => null);
+        return { db, write, migrate, deploy, value, ledger, doorExists, receipts, summary, halt };
       }
       const resource = (file) => `repo:${REPOSITORY}/${SHA}/apps/clued-cloud/supabase/migrations/${file}`;
 
@@ -259,10 +271,143 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         assert.equal(await c.ledger(), 2);
         assert.equal(await c.receipts(), 1);
         assert.deepEqual((await c.value('select input from clued_private.release_door_fixture_receipts')).resources, files.map(resource));
-        // A file already recorded is refused before any door call.
+        // A file already recorded with the same text is passed over before any door call (migrate on main, 7ed7aa16).
         const again = c.migrate([files[0]]);
-        assert.notEqual(again.status, 0);
-        assert.equal(await c.receipts(), 1);
+        assert.equal(again.status, 0, again.out);
+        assert.match(again.out, /already applied/);
+        assert.deepEqual([await c.ledger(), await c.receipts()], [2, 1]);
+      });
+
+      // Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.3): the plan and the apply both go by short
+      // name and text, so a list that names an applied file passes over it; the same name with other text is refused;
+      // a file whose SQL fails leaves a halt record, which a missing grant does not.
+      await t.test('migrate on main: an applied file is passed over, the next consumes for the whole list, a failing SQL leaves the halt', async () => {
+        let c = await fresh({ door: true });
+        const files = ['20990106000000_on_main_a.sql', '20990106000001_on_main_b.sql'];
+        await c.write(files[0], 'create table on_main_a(x int);\n');
+        let r = c.migrate([files[0]]);
+        assert.equal(r.status, 0, r.out);
+        await c.write(files[1], 'create table on_main_b(x int);\n');
+        r = c.migrate(files);
+        assert.equal(r.status, 0, r.out);
+        assert.deepEqual([await c.ledger(), await c.receipts()], [2, 2]);
+        // The second file is the first applied: it consumes, inside its own transaction, the grant for the whole list.
+        assert.deepEqual((await c.value('select input from clued_private.release_door_fixture_receipts order by n desc limit 1')).resources,
+          files.map(resource));
+        assert.equal(await c.halt(), null);
+
+        // The same short name with other text: refused before any door call; nothing changes and no halt is left.
+        const other = '20990106000002_on_main_a.sql';
+        await c.write(other, 'create table on_main_a_again(x int);\n');
+        r = c.migrate([other]);
+        assert.notEqual(r.status, 0, r.out);
+        assert.match(r.out, /recorded in production with other text/);
+        assert.deepEqual([await c.ledger(), await c.receipts(), await c.halt()], [2, 2, null]);
+
+        // A file whose SQL fails: rolled back, and the halt names it with its md5, this commit and this run.
+        const broken = '20990106000003_on_main_broken.sql', brokenText = 'select * from no_such_on_main_table;\n';
+        const good = '20990106000004_on_main_good.sql';
+        await c.write(broken, brokenText);
+        await c.write(good, 'create table on_main_good(x int);\n');
+        r = c.migrate([good, broken]);
+        assert.notEqual(r.status, 0, r.out);
+        assert.equal(await c.ledger(), 3, 'the good file committed; the broken one rolled back');
+        assert.deepEqual(await c.halt(), { contract: 'clued.migrate-halt.v1', file: broken, md5: md5(brokenText), source_commit: SHA, run_id: '4242' });
+        assert.match(r.out, /ERROR: +migration_sql_failed: .*no_such_on_main_table/);
+
+        // No grant: the run fails without a halt, so a later grant goes through on the next run.
+        c = await fresh({ door: true, autoApprove: false });
+        await c.write(good, 'create table on_main_good(x int);\n');
+        r = c.migrate([good]);
+        assert.notEqual(r.status, 0, r.out);
+        assert.deepEqual([await c.ledger(), await c.halt()], [0, null]);
+      });
+
+      // Addendum §1.2: the halt goes by two positive marks only, the file's own SQL failing and the door not answering
+      // after it ran. Anything else (the door's configuration, a transient server condition) is not the file's fault:
+      // a halt there could only be let go by changing a text that has nothing wrong with it.
+      await t.test('migrate on main: only the file\'s own failure halts; a door configuration error or a transient error does not', async () => {
+        const haltOf = (file, text) => ({ contract: 'clued.migrate-halt.v1', file, md5: md5(text), source_commit: SHA, run_id: '4242' });
+        const good = '20990107000000_halt_good.sql', goodText = 'create table halt_good(x int);\n';
+
+        // The door refuses the first file's consumption for its own configuration (no registered identity): the file
+        // never ran. The run fails and nothing halts.
+        let c = await fresh({ door: true });
+        await c.db.query('delete from clued_private.release_identity_v1');
+        await c.write(good, goodText);
+        let r = c.migrate([good]);
+        assert.notEqual(r.status, 0, r.out);
+        assert.match(r.out, /ERROR: +release_door_identity_missing/);
+        assert.deepEqual([await c.ledger(), await c.value("select to_regclass('halt_good') is null"), await c.halt()], [0, true, null]);
+
+        // The file's text removes the door, hollows it, or takes away what the door stands on: the probe after it
+        // fails, in the door's own words too, and that is the file's fault. Rolled back and halted.
+        for (const [file, text, said] of [
+          ['20990107000001_drop_door.sql', 'drop function clued_private.release_door_v1(jsonb);\n', /ERROR: +release_door_probe_failed/],
+          ['20990107000002_hollow_door.sql', "create or replace function clued_private.release_door_v1(p_input jsonb) returns jsonb language sql as $$ select '{\"status\": \"broken\"}'::jsonb $$;\n", /ERROR: +release_door_probe_failed/],
+          ['20990107000003_drop_identity.sql', 'delete from clued_private.release_identity_v1;\n', /ERROR: +release_door_probe_failed: release_door_identity_missing/],
+          // An ASSERT inside the door is not among `others`: the probe names it all the same.
+          ['20990107000006_assert_door.sql', "create or replace function clued_private.release_door_v1(p_input jsonb) returns jsonb language plpgsql as $$ begin assert false, 'door asserts'; return null; end $$;\n", /ERROR: +release_door_probe_failed: door asserts/]]) {
+          c = await fresh({ door: true });
+          await c.write(file, text);
+          r = c.migrate([file]);
+          assert.notEqual(r.status, 0, r.out);
+          assert.match(r.out, said, file);
+          assert.deepEqual([await c.ledger(), await c.receipts()], [0, 0], file);
+          assert.equal(await c.value("select clued_private.release_door_v1('{\"probe\": true}')->>'status'"), 'ok', file);
+          assert.deepEqual(await c.halt(), haltOf(file, text), file);
+        }
+
+        // A file that raises the door's own words is still a failing file: halted, and not taken for a missing grant
+        // (no request is opened for it).
+        c = await fresh({ door: true });
+        const mimic = '20990107000004_mimic.sql', mimicText = "do $$ begin raise exception 'release_grant_not_consumed'; end $$;\n";
+        await c.write(mimic, mimicText);
+        r = c.migrate([mimic]);
+        assert.notEqual(r.status, 0, r.out);
+        assert.match(r.out, /ERROR: +migration_sql_failed: release_grant_not_consumed/);
+        assert.deepEqual(await c.halt(), haltOf(mimic, mimicText));
+        assert.equal(await c.value('select count(*)::int from clued_private.release_door_fixture_requests'), 0);
+
+        // A failing ASSERT is the file's own failure (PLAN-migrate-assert-halt-20261201 §2.1): `others` does not
+        // cover assert_failure, so the handler names it. Without the mark every landing would try the file again,
+        // with one more backup each time.
+        c = await fresh({ door: true });
+        const asserts = '20990107000007_assert.sql', assertsText = "do $$ begin assert false, 'simulated assert'; end $$;\n";
+        await c.write(asserts, assertsText);
+        r = c.migrate([asserts]);
+        assert.notEqual(r.status, 0, r.out);
+        assert.match(r.out, /ERROR: +migration_sql_failed: simulated assert/);
+        assert.deepEqual([await c.ledger(), await c.receipts()], [0, 0]);
+        assert.deepEqual(await c.halt(), haltOf(asserts, assertsText));
+
+        // A deferred constraint the file leaves violated would only fail at commit, outside the handler: it is
+        // checked right after the file's text, so it is the file's failure too.
+        c = await fresh({ door: true });
+        const deferred = '20990107000008_deferred.sql', deferredText = 'create table halt_parent(id int primary key);\n'
+          + 'create table halt_child(parent int references halt_parent(id) deferrable initially deferred);\n'
+          + 'insert into halt_child values (1);\n';
+        await c.write(deferred, deferredText);
+        r = c.migrate([deferred]);
+        assert.notEqual(r.status, 0, r.out);
+        assert.match(r.out, /ERROR: +migration_sql_failed: .*violates foreign key constraint/);
+        assert.deepEqual([await c.ledger(), await c.receipts(), await c.value("select to_regclass('halt_child') is null")], [0, 0, true]);
+        assert.deepEqual(await c.halt(), haltOf(deferred, deferredText));
+
+        // A transient server condition while the file runs (a deadlock, a lock timeout; raised here by SQLSTATE, since
+        // a real one needs a second session): the error passes as it is and nothing halts; the next run tries again.
+        // A cancel (57014, a statement timeout too) is never handled at all and must stop at once.
+        for (const [code, name] of [['40P01', 'deadlock'], ['55P03', 'lock_timeout'], ['53200', 'out_of_memory'], ['08006', 'connection'], ['57P01', 'shutdown'],
+          ['57014', 'query_canceled']]) {
+          c = await fresh({ door: true });
+          const file = `20990107000005_${name}.sql`;
+          await c.write(file, `do $$ begin raise exception 'simulated ${name}' using errcode = '${code}'; end $$;\n`);
+          r = c.migrate([file]);
+          assert.notEqual(r.status, 0, r.out);
+          assert.match(r.out, new RegExp(`ERROR: +simulated ${name}`), code);
+          assert.doesNotMatch(r.out, /migration_sql_failed/, code);
+          assert.deepEqual([await c.ledger(), await c.halt()], [0, null], code);
+        }
       });
 
       await t.test('12: deploy consumes through the database login role and fails when the door does not exist', async () => {

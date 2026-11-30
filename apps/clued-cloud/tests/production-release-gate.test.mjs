@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -24,6 +25,8 @@ const postBaselineMigrationSources = Object.fromEntries(await Promise.all(
 const productionWorkflow = await readFile(new URL(
   '../../../.github/workflows/clued-cloud-production-release.yml', import.meta.url), 'utf8');
 const productionReleaseJob = productionWorkflow.split('\n  release:\n')[1];
+// The release job's own concurrency group: the first key of the job, under its one comment line.
+const RELEASE_JOB_GROUP = /\n  release:\r?\n    #[^\n]*\r?\n    concurrency:\r?\n      group: \$\{\{ (.+) \}\}\r?\n      cancel-in-progress: false\r?\n/;
 const now = new Date('2026-09-23T05:12:49Z');
 const OWNER = 'a'.repeat(64), OTHER = 'b'.repeat(64);
 
@@ -550,7 +553,7 @@ test('fleet-accept only checks the published request and opens the Owner request
   // workflow never expands the two inputs.
   assert.equal(productionWorkflow.match(/\$\{\{ inputs\.fleet_(version|request_sha256) \}\}/g).length, 4);
   // Its own concurrency group: it neither waits for a release nor holds one up.
-  const group = /\nconcurrency:\n  group: \$\{\{ (.+) \}\}\n/.exec(productionWorkflow)?.[1];
+  const group = RELEASE_JOB_GROUP.exec(productionWorkflow)?.[1];
   assert.ok(group, 'the concurrency group is an expression');
   const groupOf = (mode) => evaluateExpression(group, { inputs: { mode }, failed: false, outcomes: {} });
   for (const mode of RELEASE_MODES) {
@@ -928,8 +931,10 @@ test('deploy and migrate consume an Owner Grant before they change production', 
   // probe, ledger. A file that breaks the door, or a missing grant, rolls back.
   const order = ["if md5(s) is distinct from '$expected' then raise exception",
     "if '$order' = 'consume' then", 'answer := clued_private.release_door_v1(door_input);', 'execute s;',
+    "raise exception 'migration_sql_failed: %', sqlerrm using errcode = sqlstate;",
     "if '$order' = 'install' then", "to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()')",
     "perform clued_private.storage_conflict_require_scheduler_v1();", "raise exception 'release_door_probe_failed'",
+    "raise exception 'release_door_probe_failed: %', sqlerrm using errcode = sqlstate;",
     'insert into supabase_migrations.schema_migrations', 'commit;'];
   const at = order.map((text) => apply.indexOf(text));
   assert.ok(at.every((value, index) => value >= 0 && (index === 0 || value > at[index - 1])), JSON.stringify(at));
@@ -979,6 +984,7 @@ test('production deploy and attestation secrets are read only by main-only clued
     'clued-cloud-production-release.yml:release',
     'clued-currentness-post-deploy-attestation.yml:verify-and-attest',
     'clued-integration-runtime-config.yml:configure',
+    'clued-migrate-on-main.yml:plan',
     'clued-storage-executor-window.yml:open-window',
     'clued-storage-executor-window.yml:open',
     'clued-storage-executor-window.yml:close',
@@ -2385,4 +2391,295 @@ test('the release workflow pins the md5 of the release door install migration', 
     .replace(/\r\n/g, '\n'), 'utf8');
   assert.equal(pins[0], createHash('md5').update(bytes).digest('hex'),
     `set RELEASE_DOOR_INSTALL_MD5 in .github/workflows/clued-cloud-production-release.yml to the md5 of ${installs[0]}`);
+});
+
+// Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.1, §1.3, §1.4). Every push to main and every hour,
+// clued-migrate-on-main.yml plans the pending migrations read-only and calls this workflow's migrate mode with them.
+// A call carries the caller's event (push, schedule): the job admits those only for migrate; a dispatch keeps the Owner rule.
+const MIGRATE_ON_MAIN = new URL('../../../.github/workflows/clued-migrate-on-main.yml', import.meta.url);
+const parseWorkflow = (text) => createRequire(import.meta.url)('yaml').parse(text);
+const expressionOf = (value) => String(value).trim().replace(/^\$\{\{\s*/, '').replace(/\s*\}\}$/, '').replace(/\s+/g, ' ');
+const releaseJobCondition = () => expressionOf(parseWorkflow(productionWorkflow).jobs.release.if);
+const MAIN = 'refs/heads/main', OWNER_LOGIN = 'tdoljyj';
+const BOT = { actor: 'kooyumi-train[bot]', triggering_actor: 'kooyumi-train[bot]' };
+const releaseJobRuns = (github, inputs) => evaluateCondition(releaseJobCondition(), { failed: false, outcomes: {},
+  github: { ref: MAIN, repository_owner: OWNER_LOGIN, actor: OWNER_LOGIN, triggering_actor: OWNER_LOGIN, event_name: 'workflow_dispatch', ...github },
+  inputs: { migrations: '', fleet_release_run: '', ...inputs } });
+const releaseGroupFor = (mode) => evaluateExpression(RELEASE_JOB_GROUP.exec(productionWorkflow)[1],
+  { inputs: { mode, fleet_release_run: '' }, failed: false, outcomes: {} });
+
+// A called workflow's top-level concurrency is not known to hold for a call; the release job's own group is what
+// queues a called migration behind a dispatched release, so the group lives on the job (addendum §2.1 item 6).
+test('the release concurrency group is the release job\'s own, not the workflow\'s', () => {
+  const release = parseWorkflow(productionWorkflow);
+  assert.equal(release.concurrency, undefined, 'no workflow-level concurrency');
+  assert.doesNotMatch(productionWorkflow, /^concurrency:/m);
+  assert.deepEqual(Object.keys(release.jobs), ['release']);
+  assert.deepEqual(Object.keys(release.jobs.release.concurrency), ['group', 'cancel-in-progress']);
+  assert.equal(release.jobs.release.concurrency['cancel-in-progress'], false);
+  assert.equal(expressionOf(release.jobs.release.concurrency.group), RELEASE_JOB_GROUP.exec(productionWorkflow)[1]);
+  assert.equal(expressionOf(release.jobs.release.concurrency.group), "inputs.mode == 'fleet-accept' && 'clued-cloud-fleet-accept' || " +
+    "(inputs.mode == 'preflight' && inputs.fleet_release_run != '') && 'clued-cloud-fleet-migration-read' || 'clued-cloud-production-release'");
+});
+
+test('the release job admits a push call only for migrate on main; a dispatch still needs the Owner as actor and trigger', () => {
+  assert.equal(releaseJobCondition(), "github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && " +
+    "github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || " +
+    "(github.event_name == 'push' && inputs.mode == 'migrate'))");
+  assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { mode: 'migrate', migrations: MIGRATION }), true, 'push + migrate');
+  // No caller carries a schedule event any more (addendum §1.1), so the condition has no way in for one.
+  assert.equal(releaseJobRuns({ event_name: 'schedule', actor: 'github-actions[bot]', triggering_actor: 'github-actions[bot]' },
+    { mode: 'migrate', migrations: MIGRATION }), false, 'schedule + migrate');
+  assert.equal(releaseJobRuns({ event_name: 'schedule' }, { mode: 'migrate', migrations: MIGRATION }), false, 'schedule + migrate as the Owner');
+  assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { mode: 'deploy' }), false, 'push + deploy');
+  assert.equal(releaseJobRuns({ actor: 'someone-else', triggering_actor: 'someone-else' }, { mode: 'migrate', migrations: MIGRATION }), false,
+    'a dispatch by anyone but the Owner');
+  // Every other mode stays out of a push or schedule call, whoever pushed: the Owner rule belongs to a dispatch only,
+  // so the Owner's own push to main does not open deploy or release through the call.
+  for (const event_name of ['push', 'schedule']) {
+    for (const mode of RELEASE_MODES.filter((m) => m !== 'migrate')) {
+      assert.equal(releaseJobRuns({ event_name, ...BOT }, { mode }), false, `${event_name} + ${mode}`);
+      assert.equal(releaseJobRuns({ event_name, actor: OWNER_LOGIN, triggering_actor: OWNER_LOGIN }, { mode }), false, `${event_name} by the Owner + ${mode}`);
+    }
+  }
+  // The Owner's dispatch is unchanged; a re-run by someone else, another branch or another event is not admitted.
+  for (const mode of RELEASE_MODES) assert.equal(releaseJobRuns({}, { mode }), true, `Owner dispatch: ${mode}`);
+  assert.equal(releaseJobRuns({ triggering_actor: 'someone-else' }, { mode: 'deploy' }), false);
+  assert.equal(releaseJobRuns({ event_name: 'push', ref: 'refs/heads/feature', ...BOT }, { mode: 'migrate' }), false);
+  assert.equal(releaseJobRuns({ event_name: 'schedule', ref: 'refs/heads/feature' }, { mode: 'migrate' }), false);
+  for (const event_name of ['pull_request', 'pull_request_target', 'workflow_run', 'workflow_dispatch', 'repository_dispatch']) {
+    assert.equal(releaseJobRuns({ event_name, ...BOT }, { mode: 'migrate', migrations: MIGRATION }), false, event_name);
+  }
+});
+
+test('the release workflow is called only with mode, migrations and the fleet run, and the backup key by name', () => {
+  const release = parseWorkflow(productionWorkflow);
+  assert.deepEqual(Object.keys(release.on).sort(), ['workflow_call', 'workflow_dispatch']);
+  const call = release.on.workflow_call;
+  assert.deepEqual(Object.keys(call).sort(), ['inputs', 'secrets']);
+  assert.deepEqual(call.inputs, {
+    mode: { type: 'string', required: true },
+    migrations: { type: 'string', default: '' },
+    fleet_release_run: { type: 'string', default: '' },
+  });
+  // The other secrets live in the clued-release environment the called job declares; this one is a repository secret.
+  assert.deepEqual(call.secrets, { CLUED_PRODUCTION_BACKUP_KEY: { required: true } });
+  // The group is the release job's own, so a called run queues behind any release or migration in flight.
+  assert.equal(releaseGroupFor('migrate'), 'clued-cloud-production-release');
+});
+
+test('clued-migrate-on-main runs on every main push, plans read-only and calls migrate only with a non-empty list', async () => {
+  const text = await readFile(MIGRATE_ON_MAIN, 'utf8');
+  const caller = parseWorkflow(text);
+  // A push to main is the only trigger (admission exempts exactly that from its gate). No paths filter: every landing
+  // re-plans, so a run lost to a transient failure is made up by the next one.
+  assert.deepEqual(Object.keys(caller.on), ['push']);
+  assert.deepEqual(caller.on.push, { branches: ['main'] });
+  assert.deepEqual(caller.permissions, {});
+  assert.deepEqual(caller.concurrency, { group: 'clued-migrate-on-main', 'cancel-in-progress': false });
+  for (const mode of RELEASE_MODES) assert.notEqual(releaseGroupFor(mode), caller.concurrency.group, mode);
+  assert.deepEqual(Object.keys(caller.jobs).sort(), ['migrate', 'plan']);
+
+  const planJob = caller.jobs.plan;
+  assert.equal(planJob['runs-on'], 'ubuntu-24.04');
+  assert.equal(planJob.environment, 'clued-release');
+  assert.equal(expressionOf(planJob.if), "github.ref == 'refs/heads/main'");
+  assert.deepEqual(planJob.permissions, { contents: 'read', actions: 'read' });
+  assert.deepEqual(planJob.outputs, { migrations: '${{ steps.plan.outputs.migrations }}' });
+  const planText = text.slice(text.indexOf('\n  plan:\n'), text.indexOf('\n  migrate:\n'));
+  // Read-only: the attestation login in a read-only transaction, never the migration login.
+  assert.deepEqual([...planText.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]), ['CLUED_ATTESTATION_DATABASE_URL_V2']);
+  const planStep = planJob.steps.find((step) => step.id === 'plan');
+  assert.match(planStep.run, /-c 'begin read only' -f supabase\/production-schema\/applied\.sql -c 'commit'/);
+  assert.match(planStep.run, /node scripts\/migration-ledger\.mjs plan --history /);
+  assert.match(planStep.run, /clued-migrate-halt/);
+
+  const migrate = caller.jobs.migrate;
+  assert.equal(migrate.needs, 'plan');
+  assert.equal(expressionOf(migrate.if), "needs.plan.outputs.migrations != ''");
+  assert.equal(migrate.uses, './.github/workflows/clued-cloud-production-release.yml');
+  assert.deepEqual(migrate.with, { mode: 'migrate', migrations: '${{ needs.plan.outputs.migrations }}' });
+  assert.deepEqual(migrate.secrets, { CLUED_PRODUCTION_BACKUP_KEY: '${{ secrets.CLUED_PRODUCTION_BACKUP_KEY }}' });
+  assert.deepEqual(migrate.permissions, { contents: 'read', checks: 'read', 'pull-requests': 'read' });
+  const runs = (migrations) => evaluateCondition(expressionOf(migrate.if), { failed: false, outcomes: {}, needs: { plan: { outputs: { migrations } } } });
+  assert.equal(runs(''), false, 'an empty list calls nothing');
+  assert.equal(runs(MIGRATION), true);
+  // What the call runs: migrate mode, admitted by the push branch of the job condition, backup first.
+  assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { ...migrate.with, migrations: MIGRATION }), true);
+  const run = simulateRelease({ mode: 'migrate', migrations: MIGRATION });
+  assert.equal(run.conclusion, 'success');
+  assert.ok(run.ran.indexOf('Create and verify encrypted pre-migration backup') < run.ran.indexOf('Apply the named migrations'));
+});
+
+// A called workflow cannot hold more than its calling job grants: asking for more fails the run at start-up, and only
+// after the change is on main, where the caller runs. So a permission the release workflow gains must be granted here
+// in the same change (addendum §2.1 item 7).
+test('the migrate call grants at least every permission the release workflow and its jobs ask for', async () => {
+  const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8'));
+  const release = parseWorkflow(productionWorkflow);
+  const rank = { none: 0, read: 1, write: 2 };
+  const granted = caller.jobs.migrate.permissions;
+  const asked = [['workflow', release.permissions], ...Object.entries(release.jobs).map(([id, job]) => [`job ${id}`, job.permissions])]
+    .filter(([, permissions]) => permissions !== undefined);
+  assert.equal(asked[0][0], 'workflow', 'the release workflow states its permissions');
+  for (const [where, permissions] of asked) {
+    assert.equal(typeof permissions, 'object', `${where}: permissions by scope, not read-all or write-all`);
+    for (const [scope, level] of Object.entries(permissions)) {
+      assert.ok(Object.hasOwn(rank, level), `${where}: ${scope}: ${level}`);
+      assert.ok(rank[granted[scope] ?? 'none'] >= rank[level], `${where} asks ${scope}: ${level}; the call grants ${granted[scope] ?? 'none'}`);
+    }
+  }
+});
+
+// The plan step runs as written, in a copy of this application, with stand-ins for docker (production's applied
+// history, read-only) and gh (the newest clued-migrate-halt record).
+test('the plan step hands the pending list to the call; a halt, an unreadable halt store or history leaves no list', async () => {
+  const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8'));
+  const script = caller.jobs.plan.steps.find((step) => step.id === 'plan').run;
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'clued-migrate-plan-'));
+  try {
+    const app = path.join(directory, 'app');
+    const appRoot = fileURLToPath(new URL('..', import.meta.url));
+    for (const part of ['scripts/migration-ledger.mjs', 'scripts/production-release-baseline.json', 'supabase/migrations',
+      'supabase/ledger', 'supabase/production-schema/applied.sql']) {
+      fs.cpSync(path.join(appRoot, part), path.join(app, part), { recursive: true });
+    }
+    const probe = '20991231000000_migrate_on_main_probe.sql';
+    fs.writeFileSync(path.join(app, 'supabase/migrations', probe), 'select 1;\n');
+    const ledger = JSON.parse(fs.readFileSync(path.join(app, 'supabase/ledger/production-history.json'), 'utf8'));
+    const historyFile = path.join(directory, 'history.json');
+    fs.writeFileSync(historyFile, JSON.stringify(ledger.rows.map(({ version, name, statements_md5 }) => ({ version, name, statements_md5 }))));
+    const expected = spawnSync(process.execPath, ['scripts/migration-ledger.mjs', 'plan', '--history', historyFile], { cwd: app, encoding: 'utf8' });
+    assert.equal(expected.status, 0, expected.stderr);
+    const pending = expected.stdout.trim().split(',');
+    assert.equal(pending.at(-1), probe);
+
+    const bin = path.join(directory, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'docker'), '#!/usr/bin/env bash\n' +
+      'case "$*" in *"-c begin read only -f supabase/production-schema/applied.sql -c commit"*) ;; *) echo "docker stand-in: $*" >&2; exit 97 ;; esac\n' +
+      '[ -z "${FAKE_DOCKER_FAIL:-}" ] || exit 2\ncat -- "$FAKE_HISTORY"\n');
+    fs.writeFileSync(path.join(bin, 'gh'), '#!/usr/bin/env bash\n' +
+      '[ -z "${FAKE_GH_FAIL:-}" ] || exit 1\n' +
+      'if [ "$1" = api ]; then\n' +
+      '  case "$2" in "repos/$GITHUB_REPOSITORY/actions/artifacts?name=clued-migrate-halt&per_page=100") ;; *) exit 98 ;; esac\n' +
+      '  [ -z "${FAKE_HALT:-}" ] || echo 777\n  exit 0\nfi\n' +
+      'if [ "$1 $2 $3" = "run download 777" ]; then\n' +
+      '  while [ "$#" -gt 0 ] && [ "$1" != --dir ]; do shift; done\n' +
+      '  mkdir -p "$2" && cp -- "$FAKE_HALT" "$2/migrate-halt.json"; exit 0\nfi\nexit 99\n');
+    const slash = (file) => file.split(path.sep).join('/');
+    let n = 0;
+    const run = (env) => {
+      const output = path.join(directory, `output-${n++}`);
+      fs.writeFileSync(output, '');
+      const result = spawnSync('bash', ['-c', `chmod +x "$FAKE_BIN"/*; PATH="$(cd "$FAKE_BIN" && pwd):$PATH"\n${script}`], {
+        cwd: app, encoding: 'utf8', env: { ...process.env,
+          CLUED_ATTESTATION_DATABASE_URL: 'postgresql://reader:secret@db.example.supabase.co:5432/postgres?sslmode=no-verify',
+          GH_TOKEN: 'token', GITHUB_REPOSITORY: 'tdoljyj/cross-memory-system', GITHUB_OUTPUT: slash(output),
+          RUNNER_TEMP: slash(directory), FAKE_BIN: slash(bin), FAKE_HISTORY: slash(historyFile), ...env } });
+      return { status: result.status, out: `${result.stdout}\n${result.stderr}`, output: fs.readFileSync(output, 'utf8') };
+    };
+
+    const ok = run({});
+    assert.equal(ok.status, 0, ok.out);
+    assert.equal(ok.output, `migrations=${pending.join(',')}\n`);
+
+    const haltFile = path.join(directory, 'halt.json');
+    const first = fs.readFileSync(path.join(app, 'supabase/migrations', pending[0]));
+    fs.writeFileSync(haltFile, JSON.stringify({ contract: 'clued.migrate-halt.v1', file: pending[0],
+      md5: createHash('md5').update(first).digest('hex'), source_commit: 'a'.repeat(40), run_id: '777' }));
+    const halted = run({ FAKE_HALT: slash(haltFile) });
+    assert.notEqual(halted.status, 0, halted.out);
+    assert.match(halted.out, new RegExp(`migrate_halted:${pending[0].replaceAll('.', '\\.')}`));
+    assert.equal(halted.output, '');
+
+    // Not able to tell whether a halt holds, or what production holds: no list; the next push or hour tries again.
+    for (const env of [{ FAKE_GH_FAIL: '1' }, { FAKE_DOCKER_FAIL: '1' }]) {
+      const refused = run(env);
+      assert.notEqual(refused.status, 0, JSON.stringify(env));
+      assert.equal(refused.output, '', JSON.stringify(env));
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+// The halt record is read by artifact name, and any workflow run in the repository (a pull request's included) can
+// upload under that name. Only a record written by a run of this repository on main counts: the filter the plan step
+// hands to gh runs here as written, through jq. Hosted Linux always has jq; elsewhere the case runs when jq is there.
+const JQ_PRESENT = spawnSync('jq', ['--version'], { encoding: 'utf8' }).status === 0;
+test('the plan step reads the halt record only from an unexpired artifact of a main run of this repository',
+  { skip: process.platform !== 'linux' && !JQ_PRESENT }, async () => {
+    const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8'));
+    const script = caller.jobs.plan.steps.find((step) => step.id === 'plan').run;
+    const filter = /--jq '([^']+)'/.exec(script)?.[1];
+    assert.ok(filter, 'the jq filter of the plan step');
+    const artifact = (id, created_at, run, expired = false) => ({ id: id * 10, name: 'clued-migrate-halt', expired, created_at,
+      workflow_run: { id, repository_id: 1001, head_repository_id: 1001, head_branch: 'main', head_sha: 'a'.repeat(40), ...run } });
+    const select = (artifacts) => {
+      const result = spawnSync('jq', ['-r', filter], { input: JSON.stringify({ total_count: artifacts.length, artifacts }), encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    const onMain = artifact(101, '2026-12-01T01:00:00Z', {});
+    const onBranch = artifact(102, '2026-12-01T02:00:00Z', { head_branch: 'claude/some-branch' });
+    const fromFork = artifact(103, '2026-12-01T03:00:00Z', { head_repository_id: 2002 });
+    const expired = artifact(104, '2026-12-01T04:00:00Z', {}, true);
+    // Newer records from a branch, from another repository's head and an expired one do not displace the main record.
+    assert.equal(select([expired, fromFork, onBranch, onMain]), '101');
+    assert.equal(select([onMain, artifact(105, '2026-12-01T05:00:00Z', {})]), '105', 'the newest main record');
+    assert.equal(select([onBranch, fromFork, expired]), '', 'no record of a main run: no halt');
+    assert.equal(select([]), '');
+  });
+
+test('a migration whose SQL fails leaves the halt record as clued-migrate-halt for the next plan', () => {
+  const apply = releaseSteps.find((s) => s.name === 'Apply the named migrations');
+  assert.match(apply.text, /migrate-halt\.json/);
+  assert.match(apply.text, /clued\.migrate-halt\.v1/);
+  // The halt goes by two positive marks (addendum §1.2): the file's own SQL failed, or the door did not answer after
+  // it ran. No list of the errors that are not the file's: an error nobody listed must not halt.
+  assert.match(apply.text, /\n +if \[ "\$status" = 1 \] && grep -Eq 'ERROR: \+\(migration_sql_failed\|release_door_probe_failed\)' "\$err"; then\r?\n/);
+  assert.doesNotMatch(apply.text, /account_not_available|release_door_input_invalid|permission denied for function release_door_v1/);
+  // A transient server condition while the file runs is not the file's fault: it passes without the mark.
+  // A failing ASSERT is not among `others` and is the file's failure: the handler names it. A deferred constraint is
+  // checked inside the handled block, not at commit (PLAN-migrate-assert-halt-20261201 §2.1).
+  assert.match(apply.text, /\n +execute s;\r?\n +set constraints all immediate;\r?\n +exception when others or assert_failure then\r?\n +if sqlstate like '40%' or sqlstate like '53%' or sqlstate like '57%' or sqlstate like '08%' or sqlstate = '55P03' then raise; end if;\r?\n +raise exception 'migration_sql_failed: %', sqlerrm using errcode = sqlstate;\r?\n/);
+  // The probe after the file: an ASSERT inside the door carries the probe's mark as any other error does.
+  assert.match(apply.text, /\n +exception when others or assert_failure then\r?\n +if sqlerrm = 'release_door_probe_failed' then raise; end if;\r?\n +raise exception 'release_door_probe_failed: %', sqlerrm using errcode = sqlstate;\r?\n/);
+  assert.doesNotMatch(apply.text, /exception when others then/);
+  // A missing grant is the door's own answer at the start of the line, never the same words raised by a file.
+  assert.match(apply.text, /\n +if \[ "\$first" = yes \] && grep -Eq 'ERROR: \+release_grant_not_consumed' "\$err"; then\r?\n/);
+  const upload =releaseSteps.find((s) => s.name === 'Record the migration halt');
+  assert.ok(upload, 'the halt upload step');
+  assert.equal(upload.condition, "always() && inputs.mode == 'migrate' && steps.apply_migrations.outcome == 'failure'");
+  assert.match(upload.text, /\n {10}name: clued-migrate-halt\r?\n/);
+  assert.match(upload.text, /\n {10}path: apps\/clued-cloud\/\.sites-runtime\/release-evidence\/migrate-halt\.json\r?\n/);
+  assert.match(upload.text, /\n {10}if-no-files-found: ignore\r?\n/);
+  const failed = simulateRelease({ mode: 'migrate', migrations: MIGRATION }, 'Apply the named migrations');
+  assert.equal(failed.conclusion, 'failure');
+  assert.ok(failed.ran.includes('Record the migration halt'));
+  for (const mode of RELEASE_MODES) {
+    const ok = simulateRelease({ mode, ...(mode === 'migrate' ? { migrations: MIGRATION } : {}) });
+    assert.ok(!ok.ran.includes('Record the migration halt'), mode);
+  }
+});
+
+// A call passes only the declared inputs; any other inputs.<name> reads as the empty string (GitHub expressions:
+// dereferencing a missing property yields ''). The mode check, which reads them all, must accept that for migrate.
+test('a migrate call passes the exclusive-mode check with every input a call does not declare read as empty', () => {
+  const validate = releaseSteps.find((s) => s.name === 'Validate exclusive release mode');
+  const declared = parseWorkflow(productionWorkflow).on.workflow_call.inputs;
+  const inputs = { mode: 'migrate', migrations: MIGRATION, fleet_release_run: '' };
+  const env = {};
+  for (const [, key, name] of validate.text.matchAll(/\n {10}([A-Z_0-9]+): \$\{\{ inputs\.(\w+) \}\}/g)) {
+    env[key] = Object.hasOwn(declared, name) ? inputs[name] : '';
+  }
+  assert.equal(env.ROLLBACK_DRILL, '', 'rollback_drill is not declared for a call');
+  const script = validate.text.slice(validate.text.indexOf('run: |\n') + 'run: |\n'.length)
+    .split('\n').map((line) => line.replace(/^ {10}/, '')).join('\n');
+  const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { PATH: process.env.PATH, RELEASE_MODE: 'migrate', ...env } });
+  assert.equal(result.status, 0, result.stderr);
+  // The drill step stays off with an empty rollback_drill.
+  const drill = releaseSteps.find((s) => /inputs\.rollback_drill/.test(s.condition ?? ''));
+  assert.equal(evaluateCondition(drill.condition, { inputs: { ...inputs, rollback_drill: '' }, failed: false, outcomes: {} }), false);
 });

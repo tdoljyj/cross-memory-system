@@ -69,7 +69,7 @@ def frozen(text, name="legacy.yml"):
 class RunnerBudgetPolicyTests(unittest.TestCase):
     def evaluate(self, texts, baseline=None, owner_hosted=None):
         return policy.evaluate_workflows(texts, {} if baseline is None else baseline,
-                                         {} if owner_hosted is None else owner_hosted, {}, {}, {})
+                                         {} if owner_hosted is None else owner_hosted, {}, {}, {}, {})
 
     def assert_pass(self, report):
         self.assertEqual(report["violations"], [], report["violations"])
@@ -292,18 +292,18 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
                 self.assertEqual(set(jobs), {"release"})
             debt = ({filename: policy.LEGACY_HOSTED_DEBT[filename]} if successor["kind"] == "legacy" else {})
             owner = ({filename: policy.OWNER_DECISION_HOSTED_JOBS[filename]} if successor["kind"] == "owner" else {})
-            self.assert_pass(policy.evaluate_workflows({filename: text}, debt, owner, {}, {}, {}))
+            self.assert_pass(policy.evaluate_workflows({filename: text}, debt, owner, {}, {}, {}, {}))
             # Full workflow identity and exact previous-map identity are both
             # mandatory. A candidate hash is never a generic hosted permit.
             changed = text.replace("    runs-on: ubuntu", "    timeout-minutes: 360\n    runs-on: ubuntu", 1)
             self.assertNotEqual(changed, text)
-            self.assertEqual(policy.evaluate_workflows({filename: changed}, debt, owner, {}, {}, {})["status"], "FAIL")
+            self.assertEqual(policy.evaluate_workflows({filename: changed}, debt, owner, {}, {}, {}, {})["status"], "FAIL")
             changed = text.replace("jobs:\n", "jobs:\n  extra-paid-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n", 1)
-            self.assertEqual(policy.evaluate_workflows({filename: changed}, debt, owner, {}, {}, {})["status"], "FAIL")
+            self.assertEqual(policy.evaluate_workflows({filename: changed}, debt, owner, {}, {}, {}, {})["status"], "FAIL")
             altered_debt, altered_owner = copy.deepcopy(debt), copy.deepcopy(owner)
             target = altered_debt if debt else altered_owner
             target[filename]["control_sha256"] = "a" * 64
-            self.assertEqual(policy.evaluate_workflows({filename: text}, altered_debt, altered_owner, {}, {}, {})["status"], "FAIL")
+            self.assertEqual(policy.evaluate_workflows({filename: text}, altered_debt, altered_owner, {}, {}, {}, {})["status"], "FAIL")
     def test_hosted_executors_never_carry_a_required_check_name(self):
         # Owner Decision bc6fdad1: a same-name hosted check run counts as the
         # required check even though the ruleset pins App 5368905.
@@ -498,20 +498,24 @@ class HostedScaffoldTests(unittest.TestCase):
         texts = self.real()
         report = policy.evaluate_workflows(texts)
         self.assertEqual(report["status"], "PASS", report["violations"])
-        self.assertEqual(report["hosted_scaffold_jobs"], 15)
+        # Task 7ed7aa16: the migrate-on-main plan job is the sixteenth.
+        self.assertEqual(report["hosted_scaffold_jobs"], 16)
         self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"hosted-required.yml", "clued-front-main-merge-hosted.yml",
-                                                              "clued-targeted-tests.yml"})
+                                                              "clued-targeted-tests.yml", "clued-migrate-on-main.yml"})
         names = set()
         for filename in policy.HOSTED_SCAFFOLD_JOBS:
             _, jobs, _ = policy.split_workflow(texts[filename])
             for job_id, block in jobs.items():
+                if job_id in policy.LOCAL_CALL_JOBS.get(filename, {}).get("jobs", {}):
+                    continue  # Task 7ed7aa16: a local call runs nothing itself (LocalCallJobTests).
                 self.assertEqual(policy.classify_route(filename, job_id, policy.job_fields(block))[0], "hosted", (filename, job_id))
                 names |= policy.job_check_names(job_id, policy.job_fields(block))
         self.assertEqual(names, {"hosted-ci-suites", "hosted-ci-suites-shard-{0}", "hosted-clued-cloud-tests", "hosted-clued-cloud-tests-shard-{0}",
                                  "hosted-migration-verify", "hosted-migration-verify-shard-{0}",
                                  "hosted-ci-suites-windows", "hosted-ci-suites-windows-shard-{0}",
                                  "hosted-ci-suites-windows-duration", "hosted-gitleaks", "hosted-trivy", "hosted-contract-placement",
-                                 "hosted-scaffold-phase", "hosted-clued-front-main-merge", "hosted-targeted-tests"})
+                                 "hosted-scaffold-phase", "hosted-clued-front-main-merge", "hosted-targeted-tests",
+                                 "hosted-migrate-plan"})
         self.assertFalse(names & policy.REQUIRED_CHECK_NAMES)
 
     def test_targeted_tests_have_no_self_hosted_route(self):
@@ -551,16 +555,16 @@ class HostedScaffoldTests(unittest.TestCase):
     def test_scaffold_table_schema_fails_closed(self):
         text = PREFIX + job("check", "ubuntu-24.04").replace("  check:\n", "  check:\n    name: hosted-check\n", 1)
         exact = frozen(text)
-        self.assertEqual(policy.evaluate_workflows({"legacy.yml": text}, {}, {}, exact, {}, {})["status"], "PASS")
+        self.assertEqual(policy.evaluate_workflows({"legacy.yml": text}, {}, {}, exact, {}, {}, {})["status"], "PASS")
         for invalid in [[], {"legacy.yml": {"control_sha256": "0" * 64, "jobs": {}}},
                         {"legacy.yml": {**exact["legacy.yml"], "extra": True}}]:
             with self.subTest(invalid=invalid):
-                report = policy.evaluate_workflows({"legacy.yml": text}, {}, {}, invalid, {}, {})
+                report = policy.evaluate_workflows({"legacy.yml": text}, {}, {}, invalid, {}, {}, {})
                 self.assertTrue(any("hosted scaffold" in row["reason"] for row in report["violations"]), report)
         self.assertTrue(any("never both" in row["reason"]
-                            for row in policy.evaluate_workflows({"legacy.yml": text}, {}, exact, exact, {}, {})["violations"]))
+                            for row in policy.evaluate_workflows({"legacy.yml": text}, {}, exact, exact, {}, {}, {})["violations"]))
         unnamed = PREFIX + job("check", "ubuntu-24.04")
-        report = policy.evaluate_workflows({"legacy.yml": unnamed}, {}, {}, frozen(unnamed), {}, {})
+        report = policy.evaluate_workflows({"legacy.yml": unnamed}, {}, {}, frozen(unnamed), {}, {}, {})
         self.assertTrue(any("check name only" in row["reason"] for row in report["violations"]), report)
 
 
@@ -615,14 +619,14 @@ class LongTermHostedTests(unittest.TestCase):
     def test_long_term_table_schema_fails_closed(self):
         text = PREFIX + job("check", "ubuntu-slim")
         exact = frozen(text)
-        self.assertEqual(policy.evaluate_workflows({"legacy.yml": text}, {}, {}, {}, {}, exact)["status"], "PASS")
+        self.assertEqual(policy.evaluate_workflows({"legacy.yml": text}, {}, {}, {}, {}, exact, {})["status"], "PASS")
         for invalid in [[], {"legacy.yml": {"control_sha256": "0" * 64, "jobs": {}}},
                         {"legacy.yml": {**exact["legacy.yml"], "extra": True}}]:
             with self.subTest(invalid=invalid):
-                report = policy.evaluate_workflows({"legacy.yml": text}, {}, {}, {}, {}, invalid)
+                report = policy.evaluate_workflows({"legacy.yml": text}, {}, {}, {}, {}, invalid, {})
                 self.assertTrue(any("long-term hosted" in row["reason"] for row in report["violations"]), report)
         for owner, scaffold in [(exact, {}), ({}, exact)]:
-            report = policy.evaluate_workflows({"legacy.yml": text}, {}, owner, scaffold, {}, exact)
+            report = policy.evaluate_workflows({"legacy.yml": text}, {}, owner, scaffold, {}, exact, {})
             self.assertTrue(any("never both" in row["reason"] for row in report["violations"]), report)
 
 
@@ -637,7 +641,7 @@ class Native617MigrationTests(unittest.TestCase):
             self.assertNotIn(filename, policy.LEGACY_HOSTED_DEBT)
             text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
             report = policy.evaluate_workflows({filename: text}, baseline={}, owner_hosted={}, scaffold={},
-                                                shared_groups={}, long_term={})
+                                                shared_groups={}, long_term={}, local_calls={})
             self.assertEqual(report["status"], "PASS", report)
             self.assertIn("handover-native-", text)
             self.assertIn("node scripts/ci/clued-handover-native-entry.mjs --check", text)
@@ -648,7 +652,8 @@ class Native617MigrationTests(unittest.TestCase):
             restored = text.replace("runs-on: " + route, "runs-on: ubuntu-24.04")
             self.assertNotEqual(restored, text)
             self.assertEqual(policy.evaluate_workflows({filename: restored}, baseline={},
-                                                      owner_hosted={}, scaffold={}, shared_groups={}, long_term={})["status"], "FAIL")
+                                                      owner_hosted={}, scaffold={}, shared_groups={}, long_term={},
+                                                      local_calls={})["status"], "FAIL")
 
 
 class SharedConcurrencyGroupTests(unittest.TestCase):
@@ -682,23 +687,23 @@ class SharedConcurrencyGroupTests(unittest.TestCase):
             "    timeout-minutes: 3\n", "    timeout-minutes: 3\n    concurrency:\n      group: fixture\n      cancel-in-progress: false\n", 1)
         for first, second in [(PREFIX + job(), PREFIX + job()), (PREFIX + job(), job_level), (job_level, job_level)]:
             with self.subTest(first=first, second=second):
-                report = policy.evaluate_workflows({"a.yml": first, "b.yml": second}, {}, {}, {}, {}, {})
+                report = policy.evaluate_workflows({"a.yml": first, "b.yml": second}, {}, {}, {}, {}, {}, {})
                 self.assert_shared(report, "'fixture'")
                 self.assertEqual({row["workflow"] for row in self.shared(report)}, {"a.yml", "b.yml"})
                 self.assertTrue(all("a.yml, b.yml" in row["reason"] for row in self.shared(report)), report["violations"])
         # A group scoped by the workflow, or the same group twice in one file, is not shared between files.
         scoped = PREFIX.replace("  group: fixture\n", "  group: ${{ github.workflow }}-${{ github.ref }}\n")
-        self.assertEqual(policy.evaluate_workflows({"a.yml": scoped + job(), "b.yml": scoped + job()}, {}, {}, {}, {}, {})["status"], "PASS")
+        self.assertEqual(policy.evaluate_workflows({"a.yml": scoped + job(), "b.yml": scoped + job()}, {}, {}, {}, {}, {}, {})["status"], "PASS")
         twice = PREFIX + job("one") + job("two").replace(
             "    timeout-minutes: 3\n", "    timeout-minutes: 3\n    concurrency:\n      group: fixture\n      cancel-in-progress: false\n", 1)
-        self.assertEqual(policy.evaluate_workflows({"a.yml": twice}, {}, {}, {}, {}, {})["status"], "PASS")
+        self.assertEqual(policy.evaluate_workflows({"a.yml": twice}, {}, {}, {}, {}, {}, {})["status"], "PASS")
         ambiguous = PREFIX.replace("  group: fixture\n", "  group: >-\n    fixture\n")
-        self.assert_shared(policy.evaluate_workflows({"a.yml": ambiguous + job()}, {}, {}, {}, {}, {}), "ambiguous concurrency group")
+        self.assert_shared(policy.evaluate_workflows({"a.yml": ambiguous + job()}, {}, {}, {}, {}, {}, {}), "ambiguous concurrency group")
 
     def test_group_names_differing_only_in_case_are_one_group(self):
         # GitHub compares concurrency group names case-insensitively.
         upper = PREFIX.replace("  group: fixture\n", "  group: FIXTURE\n") + job()
-        report = policy.evaluate_workflows({"a.yml": PREFIX + job(), "b.yml": upper}, {}, {}, {}, {}, {})
+        report = policy.evaluate_workflows({"a.yml": PREFIX + job(), "b.yml": upper}, {}, {}, {}, {}, {}, {})
         self.assert_shared(report, "'fixture' is shared by a.yml, b.yml")
         self.assertEqual({row["workflow"] for row in self.shared(report)}, {"a.yml", "b.yml"})
         # The exemption compares the same way: a fourth file in another case is one more, a row in another case still holds.
@@ -748,8 +753,147 @@ class SharedConcurrencyGroupTests(unittest.TestCase):
                         {"g": {"workflows": ("a.yml", "b.yml"), "note": "n"},
                          "G": {"workflows": ("c.yml", "d.yml"), "note": "n"}}]:
             with self.subTest(invalid=invalid):
-                report = policy.evaluate_workflows({"a.yml": text}, {}, {}, {}, invalid, {})
+                report = policy.evaluate_workflows({"a.yml": text}, {}, {}, {}, invalid, {}, {})
                 self.assert_shared(report, "invalid shared concurrency group exemption")
+
+
+
+# Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.1): a job that calls a workflow of this repository runs nothing of its
+# own; what runs is the called workflow's jobs, routed and pinned in that file. Such a call is admitted only as an exact
+# row of LOCAL_CALL_JOBS (whole workflow controls, the job block and its local target), and a stale row fails.
+CALLER = """name: caller
+on:
+  push:
+    branches: [main]
+permissions: {}
+concurrency:
+  group: caller
+  cancel-in-progress: false
+jobs:
+  migrate:
+    uses: ./.github/workflows/called.yml
+    with:
+      mode: migrate
+    permissions:
+      contents: read
+"""
+CALLED = PREFIX.replace("name: fixture", "name: called") + job()
+
+
+def local_call(text=CALLER, name="caller.yml", target="./.github/workflows/called.yml"):
+    control, jobs, _ = policy.split_workflow(text)
+    return {name: {"control_sha256": policy.source_hash(control),
+                   "jobs": {"migrate": policy.source_hash(jobs["migrate"])}, "calls": {"migrate": target}}}
+
+
+class LocalCallJobTests(unittest.TestCase):
+    def evaluate(self, texts, local_calls):
+        return policy.evaluate_workflows(texts, {}, {}, {}, {}, {}, local_calls)
+
+    def assert_rejected(self, report, reason):
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(any(reason in row["reason"] for row in report["violations"]), report["violations"])
+
+    def test_an_exact_local_call_passes_and_runs_nothing_of_its_own(self):
+        report = self.evaluate({"caller.yml": CALLER, "called.yml": CALLED}, local_call())
+        self.assertEqual(report["violations"], [])
+        caller = next(row for row in report["workflows"] if row["workflow"] == "caller.yml")
+        self.assertEqual([(row["job"], row["kind"], row["local_call"]) for row in caller["jobs"]], [("migrate", "local-call", True)])
+        self.assertFalse(caller["hosted"])
+        self.assertFalse(caller["self_hosted"])
+
+    def test_an_unregistered_or_changed_call_fails(self):
+        texts = {"caller.yml": CALLER, "called.yml": CALLED}
+        self.assert_rejected(self.evaluate(texts, {}), "reusable")
+        for changed, reason in [
+            (CALLER.replace("mode: migrate", "mode: deploy"), "local call job changed"),
+            (CALLER.replace("    branches: [main]\n", "    branches: [main]\n  schedule:\n    - cron: '0 * * * *'\n"),
+             "local call workflow controls changed"),
+            (CALLER.replace("./.github/workflows/called.yml", "./.github/workflows/other.yml"), "local call job changed"),
+        ]:
+            with self.subTest(reason=reason):
+                self.assert_rejected(self.evaluate({**texts, "caller.yml": changed}, local_call()), reason)
+        # The registered target must be the job's own, a workflow file of this repository that exists here.
+        self.assert_rejected(self.evaluate(texts, local_call(target="./.github/workflows/other.yml")), "local call target")
+        self.assert_rejected(self.evaluate({"caller.yml": CALLER}, local_call()), "local call target")
+        remote = CALLER.replace("./.github/workflows/called.yml", "octo/repo/.github/workflows/called.yml@v1")
+        self.assert_rejected(self.evaluate({"caller.yml": remote, "called.yml": CALLED},
+                                           local_call(remote, target="octo/repo/.github/workflows/called.yml@v1")),
+                             "invalid local call")
+
+    def test_a_stale_or_malformed_row_fails(self):
+        self.assert_rejected(self.evaluate({"called.yml": CALLED}, local_call()), "removed local call job must be deleted")
+        exact = local_call()
+        for invalid in [[], {"caller.yml": {**exact["caller.yml"], "extra": True}},
+                        {"caller.yml": {**exact["caller.yml"], "calls": {}}},
+                        {"caller.yml": {**exact["caller.yml"], "calls": {"other": "./.github/workflows/called.yml"}}},
+                        {"caller.yml": {**exact["caller.yml"], "jobs": {}}}]:
+            with self.subTest(invalid=invalid):
+                self.assert_rejected(self.evaluate({"caller.yml": CALLER, "called.yml": CALLED}, invalid), "invalid local call")
+
+    def test_the_real_tree_registers_exactly_migrate_on_main(self):
+        self.assertEqual(set(policy.LOCAL_CALL_JOBS), {"clued-migrate-on-main.yml"})
+        self.assertEqual(policy.LOCAL_CALL_JOBS["clued-migrate-on-main.yml"]["calls"],
+                         {"migrate": "./.github/workflows/clued-cloud-production-release.yml"})
+        texts = {p.name: p.read_text(encoding="utf-8") for p in policy.WORKFLOW_DIR.glob("*.yml")}
+        report = policy.evaluate_workflows(texts)
+        self.assertEqual(report["violations"], [])
+        caller = next(row for row in report["workflows"] if row["workflow"] == "clued-migrate-on-main.yml")
+        self.assertEqual({row["job"]: (row["kind"], row["hosted_scaffold"], row["local_call"]) for row in caller["jobs"]},
+                         {"plan": ("hosted", True, False), "migrate": ("local-call", False, True)})
+
+
+class SinglePoolPlacementTests(unittest.TestCase):
+    evaluate = RunnerBudgetPolicyTests.evaluate
+    assert_pass = RunnerBudgetPolicyTests.assert_pass
+    assert_rejected = RunnerBudgetPolicyTests.assert_rejected
+
+    # 丁′ (Decision 3ba39ac0, PLAN-cicd-endstate-v3-20261130 1.4, 2.2): the required-test workflows' jobs take runs-on from
+    # their place job only; place is pinned by its bytes; nothing else may route by expression.
+    def test_single_pool_place_job_and_placed_routes(self):
+        texts = {p.name: p.read_text(encoding="utf-8") for p in policy.WORKFLOW_DIR.glob("*.yml")}
+        report = policy.evaluate_workflows(texts)
+        self.assert_pass(report)
+        self.assertEqual(report["single_pool_source"], "3ba39ac0")
+        kinds = {(workflow["workflow"], row["job"]): row["kind"] for workflow in report["workflows"] for row in workflow["jobs"]}
+        # 提交 C (PLAN-s6v3-ding-followup-20261130 第 2 条③): place itself routes by repository visibility and ref only:
+        # public or clued-train/staging-hosted -> the hosted slim machine, otherwise the node Linux pool.
+        place_route = ("    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == "
+                       "'refs/heads/clued-train/staging-hosted') && 'ubuntu-slim' || "
+                       "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}\n")
+        for file in ["clued-required-tests.yml", "clued-required-tests-windows.yml"]:
+            self.assertEqual(kinds[(file, "place")], "place", file)
+            self.assertIn(place_route, texts[file], file)
+        self.assertEqual({job for (file, job), kind in kinds.items() if kind == "placed"},
+                         {"clued-cloud-tests", "ci-suites", "migration-verify", "gitleaks", "trivy", "contract-placement",
+                          "ci-suites-windows"})
+        linux = texts["clued-required-tests.yml"]
+        route = "    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n"
+        self.assertIn(route, linux)
+        by_visibility = "place job must route by repository visibility"
+        for reason, changed in [
+            ("place job changed", linux.replace("    timeout-minutes: 5\n", "    timeout-minutes: 6\n", 1)),
+            (by_visibility, linux.replace(place_route, "    runs-on: ubuntu-slim\n", 1)),
+            (by_visibility, linux.replace(place_route, "    runs-on: " + SELF_HOSTED + "\n", 1)),
+            (by_visibility, linux.replace(place_route, place_route.replace("staging-hosted", "staging"), 1)),
+            ("unknown, dynamic", linux.replace(route, "    runs-on: ${{ fromJSON(needs.place.outputs.other) }}\n", 1)),
+            ("removed Decision 3ba39ac0 place job", linux.replace("  place:\n", "  placer:\n", 1)),
+        ]:
+            self.assertNotEqual(changed, linux, reason)
+            with self.subTest(reason=reason, at=changed.index("  place") if "  place:" in changed else -1):
+                self.assert_rejected(policy.evaluate_workflows({**texts, "clued-required-tests.yml": changed}), reason)
+        # A placed route without needs: place, or without place's run condition, is a dynamic route.
+        for old, new in [("    needs: place\n", "    needs: [place]\n"),
+                         ("    if: needs.place.outputs.run == 'true'\n", "    if: always()\n")]:
+            with self.subTest(old=old):
+                self.assert_rejected(policy.evaluate_workflows({**texts, "clued-required-tests.yml": linux.replace(old, new, 1)}),
+                                     "unknown, dynamic")
+        # Another workflow cannot borrow the placed route.
+        borrowed = PREFIX + "  place:\n    runs-on: ubuntu-slim\n    steps:\n      - run: echo\n" + \
+            "  heavy:\n    needs: place\n    if: needs.place.outputs.run == 'true'\n" + route + "    steps:\n      - run: echo\n"
+        report = self.evaluate({"borrowed.yml": borrowed})
+        self.assert_rejected(report, "new GitHub-hosted")
+        self.assert_rejected(report, "unknown, dynamic")
 
 
 if __name__ == "__main__":

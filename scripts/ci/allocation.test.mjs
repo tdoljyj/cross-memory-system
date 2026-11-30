@@ -42,36 +42,91 @@ test('丁′①placement：公开/私有 × 五类作业逐格；私有无在线
   assert.doesNotMatch(source, /^import |process\.|readFileSync|fetch\(/m, 'allocation.mjs 只查表，不读任何东西');
 });
 
-const NODE_LINUX = ['self-hosted', 'Linux', 'X64', 'clued', 'pool-general', 'trust-internal'];
-const NODE_WINDOWS = ['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312'];
-const online = (labels, extra = {}) => ({ name: 'rn', status: 'online', busy: true, labels: labels.map((name) => ({ name })), ...extra });
-
-test('丁′④place：私有且没有在线合格节点 runner → 托管标签；有则节点标签；公开一律托管、不读 runner', async () => {
-  const { placeOutputs } = await import('./clued-place.mjs');
-  const staging = { event: 'push', ref: 'refs/heads/clued-train/staging', actor: 'clued-admission[bot]' };
-  const outputs = (extra) => placeOutputs({ ...staging, ...extra });
-  const pub = outputs({ visibility: 'public', runners: undefined });
-  assert.deepEqual([pub.run, JSON.parse(pub.linux), JSON.parse(pub.linux_docker), JSON.parse(pub.windows)],
-    [true, 'ubuntu-24.04', 'ubuntu-24.04', 'windows-2025']);
-  const none = outputs({ visibility: 'private', runners: [] });
-  assert.deepEqual([JSON.parse(none.linux), JSON.parse(none.windows)], ['ubuntu-24.04', 'windows-2025'], '私有、没有任何节点 runner：托管兜底');
-  const offline = outputs({ visibility: 'private', runners: [online(NODE_LINUX, { status: 'offline' }), online(NODE_WINDOWS, { status: 'offline' })] });
-  assert.deepEqual([JSON.parse(offline.linux), JSON.parse(offline.windows)], ['ubuntu-24.04', 'windows-2025'], '离线的不算');
-  const linuxOnly = outputs({ visibility: 'private', runners: [online(NODE_LINUX)] });
-  assert.deepEqual(JSON.parse(linuxOnly.linux), NODE_LINUX, '在线（忙也算，作业排着等它）就上节点');
-  assert.equal(JSON.parse(linuxOnly.windows), 'windows-2025', '每个平台各自判定');
-  assert.equal(JSON.parse(linuxOnly.linux_docker), 'ubuntu-24.04', '带 docker 能力的那组没有合格 runner：托管');
-  const both = outputs({ visibility: 'private', runners: [online([...NODE_LINUX, 'cap-docker-linux']), online(NODE_WINDOWS)] });
-  assert.deepEqual([JSON.parse(both.linux), JSON.parse(both.linux_docker), JSON.parse(both.windows)],
-    [NODE_LINUX, [...NODE_LINUX, 'cap-docker-linux'], NODE_WINDOWS]);
-  const unread = outputs({ visibility: 'private', runners: null });
-  assert.deepEqual(JSON.parse(unread.linux), NODE_LINUX, '私有读不到 runner 列表：照表上节点，不凭猜测花托管额度');
-  assert.match(unread.reason, /读不到/);
-  // 资格：只有 main 推送与列车登录名单里的 bot 推暂存才真跑；其余作业带 -skipped 名字不跑。
-  for (const actor of ['clued-ci-checks-turing-20261018[bot]', 'clued-admission[bot]']) assert.equal(outputs({ visibility: 'public', actor }).run, true, actor);
-  assert.equal(outputs({ visibility: 'public', actor: 'someone' }).run, false);
-  assert.equal(placeOutputs({ event: 'push', ref: 'refs/heads/main', actor: 'someone', visibility: 'public' }).run, true);
+// 提交 C（PLAN-s6v3-ding-followup-20261130 第 2 条①，替换丁′④）：place 不再联网读 runner 列表，落点只看可见性与引用。
+// 私有：clued-train/staging 与 main → 三组节点标签；clued-train/staging-hosted（列车一拍判定“没有在线节点”后推的引用）→ 三组托管标签。
+test('提交C①place：私有 staging → 三组节点标签且不读网络；staging-hosted 且名单内推送者 → 三组托管、run=true；名单外 → run=false', async (t) => {
+  const { placeOutputs, main } = await import('./clued-place.mjs');
+  const { REQUIRED_RUNS_ON } = await allocation();
+  const node = ['linux', 'linux_docker', 'windows'].map((group) => [...REQUIRED_RUNS_ON[group].node]);
+  const hosted = ['linux', 'linux_docker', 'windows'].map((group) => REQUIRED_RUNS_ON[group].hosted);
+  const groups = (out) => [JSON.parse(out.linux), JSON.parse(out.linux_docker), JSON.parse(out.windows)];
+  const bot = 'clued-admission[bot]';
+  const push = (ref, actor, visibility) => placeOutputs({ event: 'push', ref, actor, visibility });
+  const staging = push('refs/heads/clued-train/staging', bot, 'private');
+  assert.equal(staging.run, true);
+  assert.deepEqual(groups(staging), node, '私有 staging：三组节点标签');
+  assert.deepEqual(groups(push('refs/heads/main', 'someone', 'private')), node, '私有 main 推送：节点标签');
+  const fallback = push('refs/heads/clued-train/staging-hosted', bot, 'private');
+  assert.equal(fallback.run, true, '名单内推送者推 staging-hosted 真跑');
+  assert.deepEqual(groups(fallback), hosted, '私有 staging-hosted：三组托管标签');
+  for (const actor of ['clued-ci-checks-turing-20261018[bot]', bot]) {
+    assert.equal(push('refs/heads/clued-train/staging-hosted', actor, 'private').run, true, actor);
+  }
+  assert.equal(push('refs/heads/clued-train/staging-hosted', 'someone', 'private').run, false, '名单外推送者不跑');
+  assert.equal(push('refs/heads/clued-train/staging-other', bot, 'private').run, false, '别的引用不跑');
+  assert.deepEqual(groups(push('refs/heads/clued-train/staging', bot, 'public')), hosted, '公开一律托管');
+  assert.deepEqual(groups(push('refs/heads/main', 'someone', undefined)), hosted, '可见性读不到按公开');
   assert.equal(placeOutputs({ event: 'pull_request', ref: 'refs/pull/9/merge', actor: 'o', visibility: 'public' }).run, false);
+  // 入口：私有 staging 推送跑一遍 main，fetch 替身（参数与全局）一次都不被调用。
+  const dir = mkdtempSync(path.join(tmpdir(), 'clued-place-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const eventPath = path.join(dir, 'event.json');
+  const outputPath = path.join(dir, 'output');
+  writeFileSync(eventPath, JSON.stringify({ repository: { visibility: 'private', default_branch: 'main' } }));
+  writeFileSync(outputPath, '');
+  let fetched = 0;
+  const stub = async () => { fetched += 1; return new Response('{}', { status: 200 }); };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = stub;
+  try {
+    await main({ GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: outputPath, GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging',
+      GITHUB_ACTOR: bot, GITHUB_REPOSITORY: 'o/r', GITHUB_TOKEN: 'test-only', CLUED_RUNNERS_READ_TOKEN: 'test-only' }, stub);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(fetched, 0, 'place 不再联网读 runner 列表');
+  const written = Object.fromEntries(readFileSync(outputPath, 'utf8').trim().split('\n').map((line) => {
+    const at = line.indexOf('=');
+    return [line.slice(0, at), line.slice(at + 1)];
+  }));
+  assert.equal(written.run, 'true');
+  assert.deepEqual([JSON.parse(written.linux), JSON.parse(written.linux_docker), JSON.parse(written.windows)], node);
+  const source = readFileSync(path.join(ROOT, 'scripts/ci/clued-place.mjs'), 'utf8');
+  assert.doesNotMatch(source, /readRunners|CLUED_RUNNERS_READ_TOKEN|actions\/runners/, 'place 源码里不再有读 runner 的代码');
+});
+
+// 提交 C（PLAN-s6v3-ding-followup-20261130 第 2 条②、第 3 条做法 1）：place 公开落托管 slim、私有落节点 Linux 池（Windows 那份同样），
+// 列车一拍推的 clued-train/staging-hosted 也落托管；YAML 里那组节点标签逐字等于 REQUIRED_RUNS_ON.linux.node。place 不再读 runner，
+// 工作流里没有 CI_HEALTH_GITHUB_TOKEN；place 的权限加 actions: read（C2 读暂存运行用）。
+test('丁′②重套件两份工作流：没有 pull_request、workflow_dispatch 触发，没有 admission-gate；只由 main 与两个暂存引用推送触发，首个作业 place 按可见性与引用落点', async () => {
+  const { workflowJobs, workflowTriggers } = await import('./clued-work-admission.mjs');
+  const { REQUIRED_RUNS_ON } = await allocation();
+  const placeRoute = "    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/clued-train/staging-hosted')"
+    + ` && 'ubuntu-slim' || fromJSON('${JSON.stringify(REQUIRED_RUNS_ON.linux.node)}') }}`;
+  assert.equal(placeRoute, "    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/clued-train/staging-hosted')"
+    + " && 'ubuntu-slim' || fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}");
+  for (const file of ['clued-required-tests.yml', 'clued-required-tests-windows.yml']) {
+    const text = readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8').replace(/\r\n/g, '\n');
+    const triggers = workflowTriggers(text);
+    assert.doesNotMatch(triggers, /pull_request|workflow_dispatch|schedule|workflow_run/, `${file}：开一个 PR，它的 head 上不跑重套件`);
+    assert.equal(triggers, 'on:\n  push:\n    branches: [main, clued-train/staging, clued-train/staging-hosted]', file);
+    assert.ok(text.includes("  group: ${{ github.workflow }}-${{ (startsWith(github.ref, 'refs/heads/clued-train/') && github.sha) || github.ref }}\n"),
+      `${file}：两个暂存引用都按 S 提交分并发组`);
+    assert.doesNotMatch(text, /CI_HEALTH_GITHUB_TOKEN|CLUED_RUNNERS_READ_TOKEN/, `${file}：place 不再读 runner，不带这个 secret`);
+    const jobs = workflowJobs(text);
+    assert.ok(!jobs.some((job) => job.name === 'admission-gate'), `${file}：不再有等节点准入的门作业`);
+    assert.equal(jobs[0].name, 'place', `${file}：首个作业是 place`);
+    assert.ok(jobs[0].lines.includes(placeRoute), `${file}：place 公开在托管 slim、私有在节点 Linux 池`);
+    const permissions = jobs[0].lines.slice(jobs[0].lines.indexOf('    permissions:') + 1);
+    assert.deepEqual(permissions.slice(0, permissions.findIndex((line) => !line.startsWith('      '))),
+      ['      contents: read', '      actions: read'], `${file}：place 能读 Actions 运行`);
+    for (const job of jobs.slice(1)) {
+      assert.ok(job.lines.includes('    needs: place'), `${file}/${job.name} needs place`);
+      const runsOn = job.lines.find((line) => line.startsWith('    runs-on:'));
+      assert.match(runsOn, /^    runs-on: \$\{\{ fromJSON\(needs\.place\.outputs\.(linux|linux_docker|windows)\) \}\}$/, `${file}/${job.name}`);
+      assert.ok(job.lines.includes("    if: needs.place.outputs.run == 'true'"), `${file}/${job.name}：只在 place 判定该跑时跑`);
+    }
+  }
 });
 
 // C2（任务 a4980576，PLAN-s6v3-ding-followup-20261130 第 3 节）：main 推送时 place 按同一提交在暂存引用上的运行判 run。

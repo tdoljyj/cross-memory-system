@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 import {
   defaultPaths, main, releaseBaselinePath,
   LEDGER_CONTRACT, TRANSFORMS, applyTransform, baselineVersion, buildLedger, characterLength,
-  compareLedgerWithHistory, evaluateLedger, fileVersion, historyOnlyDirectory, historyRowMd5,
-  ledgerPath, listPendingMigrations, matchTransform, md5, migrateTextProblem, migrationsDirectory,
+  compareLedgerWithHistory, evaluateLedger, fileVersion, haltProblem, historyOnlyDirectory, historyRowMd5,
+  ledgerPath, listPendingMigrations, matchTransform, md5, migrateTextProblem, migrationsDirectory, MIGRATE_HALT_CONTRACT, planMigrations,
   readHistoricalThrough, readLedger, readSqlDirectory, verifyLedger,
 } from '../scripts/migration-ledger.mjs';
 
@@ -555,8 +555,10 @@ function checkoutCopy() {
 async function quiet(run) {
   const out = []; const err = [];
   const { write: o } = process.stdout; const { write: e } = process.stderr;
-  process.stdout.write = (chunk) => { out.push(String(chunk)); return true; };
-  process.stderr.write = (chunk) => { err.push(String(chunk)); return true; };
+  // The CLI writes strings; the test runner reports to its parent in Buffers on the same stdout while main awaits I/O.
+  // Those pass through, or a report from an earlier test lands in the captured output.
+  process.stdout.write = (chunk, ...rest) => typeof chunk === 'string' ? (out.push(chunk), true) : o.call(process.stdout, chunk, ...rest);
+  process.stderr.write = (chunk, ...rest) => typeof chunk === 'string' ? (err.push(chunk), true) : e.call(process.stderr, chunk, ...rest);
   try { return { code: await run(), out: out.join(''), err: err.join('') }; }
   finally { process.stdout.write = o; process.stderr.write = e; }
 }
@@ -601,6 +603,144 @@ test('export --out writes new history-only texts next to that ledger, never into
     assert.equal(JSON.parse(readFileSync(out, 'utf8')).history_through, '20991231000000');
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.2): the files the main-push workflow hands to
+// migrate mode are what the release gate's evaluateLedger leaves pending, minus the pending files production already
+// holds under the same short name and the same text. The version production records is the apply time, never the
+// file's timestamp, so only the short name and the text decide.
+function planCheckout(state) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-ledger-plan-'));
+  const paths = {
+    ledger: path.join(root, 'ledger', 'production-history.json'),
+    migrations: path.join(root, 'migrations'),
+    historyOnly: path.join(root, 'ledger', 'history-only'),
+    baseline: path.join(root, 'production-release-baseline.json'),
+  };
+  mkdirSync(paths.migrations, { recursive: true });
+  mkdirSync(paths.historyOnly, { recursive: true });
+  for (const [name, text] of Object.entries(state.migrations)) writeFileSync(path.join(paths.migrations, name), text);
+  for (const [name, text] of Object.entries(state.historyOnly)) writeFileSync(path.join(paths.historyOnly, name), text);
+  writeFileSync(paths.ledger, JSON.stringify(state.ledger));
+  const source = Object.keys(state.migrations).find((name) => name.startsWith(state.historicalThrough));
+  writeFileSync(paths.baseline, JSON.stringify({ source_migration: source }));
+  return { root, paths };
+}
+
+async function plan(state, history, halt) {
+  const { root, paths } = planCheckout(state);
+  try {
+    const historyFile = path.join(root, 'history.json');
+    writeFileSync(historyFile, JSON.stringify(history));
+    const args = ['plan', '--history', historyFile];
+    if (halt !== undefined) {
+      const haltFile = path.join(root, 'migrate-halt.json');
+      writeFileSync(haltFile, typeof halt === 'string' ? halt : JSON.stringify(halt));
+      args.push('--halt', haltFile);
+    }
+    return await quiet(() => main(args, paths));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const LIVE_TARGET = '20261130090000_fleet_maintenance_status_live_target_v1.sql';
+const AFTER_LIVE_TARGET = ['20261130100000_fleet_previous_interface_record_v1.sql', '20261130150000_train_executor_v1.sql',
+  '20261130153000_ci_targeted_admission_v1.sql', '20261130160000_ci_flaky_quarantine_v1.sql'];
+
+function planFixture() {
+  const state = fixture();
+  // Written out of order: the list is by file name, not by the order a directory returns.
+  for (const name of [...AFTER_LIVE_TARGET].reverse()) state.migrations[name] = `select '${name}';\n`;
+  state.migrations[LIVE_TARGET] = "select 'live target';\n";
+  return state;
+}
+
+test('plan lists by short name and text: an applied file under another version is not listed, the rest are, in file order', async () => {
+  const state = planFixture();
+  // Migrate mode recorded the file at its apply time (11-30 09:39 Beijing time), not under the file's 090000.
+  const history = [...historyOf(state.ledger),
+    { version: '20261130013917', name: 'fleet_maintenance_status_live_target_v1', statements_md5: md5("select 'live target';\n") }];
+  const result = await plan(state, history);
+  assert.equal(result.code, 0, result.err);
+  assert.equal(result.out, `${AFTER_LIVE_TARGET.join(',')}\n`);
+
+  const pure = planMigrations({ ...state, history });
+  assert.deepEqual(pure, { errors: [], migrations: AFTER_LIVE_TARGET });
+
+  // A file whose time stamp is older than a row production already holds is still listed: by name, not by order.
+  state.migrations['20261129000000_late_branch.sql'] = 'select 1129;\n';
+  const late = await plan(state, history);
+  assert.equal(late.code, 0, late.err);
+  assert.equal(late.out, `${['20261129000000_late_branch.sql', ...AFTER_LIVE_TARGET].join(',')}\n`);
+
+  // Nothing pending: an empty list, and success.
+  const none = await plan(fixture(), historyOf(fixture().ledger));
+  assert.equal(none.code, 0, none.err);
+  assert.equal(none.out, '\n');
+});
+
+test('plan stops on a short name production holds with another text and reports every one, listing nothing', async () => {
+  const state = planFixture();
+  const history = [...historyOf(state.ledger),
+    { version: '20261130013917', name: 'fleet_maintenance_status_live_target_v1', statements_md5: md5('select 0;\n') },
+    { version: '20261130020000', name: 'train_executor_v1', statements_md5: md5('select 00;\n') }];
+  const result = await plan(state, history);
+  assert.equal(result.code, 1);
+  assert.equal(result.out, '');
+  assert.match(result.err, /production_row_not_in_repository:20261130013917_fleet_maintenance_status_live_target_v1/);
+  assert.match(result.err, /production_row_not_in_repository:20261130020000_train_executor_v1/);
+  assert.match(result.err, /migrate_plan_refused:2/);
+  // The same verdict the release gate reaches (one judgement, so this never passes what the gate then refuses).
+  const gate = evaluateLedger({ ...state, history });
+  assert.deepEqual(planMigrations({ ...state, history }), { errors: gate.errors, migrations: [] });
+});
+
+test('plan keeps a halted file halted until its text changes, and a halt on a file no longer listed lets the list through', async () => {
+  const state = planFixture();
+  const history = historyOf(state.ledger);
+  const halted = { contract: MIGRATE_HALT_CONTRACT, file: LIVE_TARGET, md5: md5(state.migrations[LIVE_TARGET]) };
+  const refused = await plan(state, history, halted);
+  assert.equal(refused.code, 1);
+  assert.equal(refused.out, '');
+  assert.match(refused.err, new RegExp(`migrate_halted:${LIVE_TARGET}:${halted.md5}`));
+  assert.equal(haltProblem(halted, [LIVE_TARGET, ...AFTER_LIVE_TARGET], state.migrations), `migrate_halted:${LIVE_TARGET}:${halted.md5}`);
+
+  // One byte changed (the fix lands): the halt lets go and the list starts from that file.
+  state.migrations[LIVE_TARGET] = "select 'live target, fixed';\n";
+  const fixed = await plan(state, history, halted);
+  assert.equal(fixed.code, 0, fixed.err);
+  assert.equal(fixed.out, `${[LIVE_TARGET, ...AFTER_LIVE_TARGET].join(',')}\n`);
+
+  // The halted file was applied since (a fix through a new file, or by the next run): it is not listed, so nothing halts.
+  const appliedSince = [...history, { version: '20261201000000', name: 'fleet_maintenance_status_live_target_v1',
+    statements_md5: md5(state.migrations[LIVE_TARGET]) }];
+  const moved = await plan(state, appliedSince, { ...halted, md5: md5(state.migrations[LIVE_TARGET]) });
+  assert.equal(moved.code, 0, moved.err);
+  assert.equal(moved.out, `${AFTER_LIVE_TARGET.join(',')}\n`);
+
+  // The halted file holds the list wherever it stands in it: an earlier file landing since (a late branch) puts it
+  // second, and it would still be reached, with the text that failed, in the same run.
+  const further = { ...halted, file: AFTER_LIVE_TARGET[1], md5: md5(state.migrations[AFTER_LIVE_TARGET[1]]) };
+  assert.equal(haltProblem(further, [LIVE_TARGET, ...AFTER_LIVE_TARGET], state.migrations), `migrate_halted:${further.file}:${further.md5}`);
+  const earlier = '20261129000000_late_branch.sql';
+  state.migrations[earlier] = 'select 1129;\n';
+  const second = { ...halted, md5: md5(state.migrations[LIVE_TARGET]) };
+  assert.equal(planMigrations({ ...state, history }).migrations.indexOf(LIVE_TARGET), 1, 'the halted file is second in the list');
+  const held = await plan(state, history, second);
+  assert.equal(held.code, 1);
+  assert.equal(held.out, '');
+  assert.match(held.err, new RegExp(`migrate_halted:${LIVE_TARGET}:${second.md5}`));
+  delete state.migrations[earlier];
+  // No halt record at all.
+  assert.equal(haltProblem(null, [LIVE_TARGET], state.migrations), null);
+  // A record this workflow never writes is not a halt: it is named on standard error and the list goes on.
+  for (const record of ['not json', { contract: 'other', file: LIVE_TARGET, md5: halted.md5 }, { contract: MIGRATE_HALT_CONTRACT, file: LIVE_TARGET }]) {
+    const unread = await plan(state, history, record);
+    assert.equal(unread.code, 0, unread.err);
+    assert.match(unread.err, /migrate_halt_record_unreadable/);
+    assert.equal(unread.out, `${[LIVE_TARGET, ...AFTER_LIVE_TARGET].join(',')}\n`);
   }
 });
 

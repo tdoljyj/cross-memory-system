@@ -45,14 +45,12 @@ export const REQUIRED_RUNS_ON = Object.freeze({
     [NODE]: Object.freeze(['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312']) }),
 });
 
-// 每组标签各自判定。runners 是 GET /actions/runners 的对象数组；null 或缺省表示读不到，照表落节点（没有证据说节点都不在，
-// 不凭猜测花私有托管额度）。
-export function requiredRunsOn({ visibility, runners } = {}) {
+// 三组标签按同一个判定落点。hosted 是“这次走托管兜底”：私有且没有在线合格节点 runner，由列车一拍在推 S 之前判（读 runner
+// 列表、调 placement），结果是它推的引用（clued-train/staging-hosted），place 只读引用（PLAN-s6v3-ding-followup-20261130 第 2 条）。
+export function requiredRunsOn({ visibility, hosted = false } = {}) {
+  const side = placement({ visibility, nodeRunnersOnline: !hosted }).required;
   const result = {};
-  for (const [group, labels] of Object.entries(REQUIRED_RUNS_ON)) {
-    const nodeRunnersOnline = !Array.isArray(runners) || onlineRunnerFor(runners, labels[NODE]);
-    result[group] = labels[placement({ visibility, nodeRunnersOnline }).required];
-  }
+  for (const [group, labels] of Object.entries(REQUIRED_RUNS_ON)) result[group] = labels[side];
   return result;
 }
 

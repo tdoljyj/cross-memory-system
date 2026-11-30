@@ -41,7 +41,7 @@ import { chainOfFront, openFrontBatchOf, trainDue } from '../../../independent-c
 import { AdmissionRerunner, AdmissionRerunState, decide, HEAD_RECHECK_MS } from '../../../independent-ci-resident-v1/src/admission-rerun.mjs';
 import { parseStatus, pollerLandingOf, readStatus, StatusBoard, StatusFile } from '../../../independent-ci-resident-v1/src/status.mjs';
 import { POLICY_CONTRACT_V8, TRAIN_DEFAULTS } from '../../../independent-ci-resident-v1/src/policy.mjs';
-import { CLEAN_PROOF, executorFixture, fakeCompanion, fakeEngine, rawPolicy, RESIDENT, TEST_NODE } from '../../../independent-ci-resident-v1/test/helpers.mjs';
+import { CLEAN_PROOF, executorFixture, fakeCompanion, fakeEngine, prEraWorkflow, rawPolicy, RESIDENT, TEST_NODE } from '../../../independent-ci-resident-v1/test/helpers.mjs';
 import { HOSTED, SCAFFOLD_RULESET as SCAFFOLD_RS, portRules, scaffoldRules } from './s7-rules-fixture.mjs';
 import { nodeProfileSha256 } from '../../../independent-ci-resident-v1/src/node-profile.mjs';
 import { multiDutyGitHub } from '../../../independent-ci-resident-v1/test/multi-duty-fixture.mjs';
@@ -835,7 +835,8 @@ test('N9 E10: the same S parks on timeout, is re-run by the lane, and lands with
 
   const staging = 'clued-train/staging';
   const workflow = '.github/workflows/clued-required-tests.yml';
-  const source = await fs.readFile(new URL(`../../../../${workflow}`, import.meta.url));
+  // 丁′ (PLAN-s6v3-ding-followup-20261130 第 1 条): the repair lane under test reads the last PR-era bytes of the workflow.
+  const source = Buffer.from(await prEraWorkflow(workflow));
   const run = { id: 712, workflow_id: 100, path: workflow, head_sha: testSha, head_branch: staging,
     event: 'push', run_attempt: 1, status: 'completed', conclusion: 'cancelled' };
   const state = await AdmissionRerunState.open(path.join(await tempDir(t), 'rerun.json'), e.clock);

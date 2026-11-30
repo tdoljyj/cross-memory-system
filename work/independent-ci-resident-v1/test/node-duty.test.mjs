@@ -191,3 +191,40 @@ test('ADR 0028: a STANDBY reminds of nothing; a reminder written before ends onc
   pruneMemory(old, NOW + 86_400_000);
   assert.deepEqual(old.standby, {});
 });
+
+// Task 2edb6c2c (PLAN-resident-halt-20261201 §1.5, §3.2): DESK, HALTed and never on duty, wrote "执行器已停机（码），等 Owner 复位" as an
+// error on every open PR head (the 11-23 branch of want()). Merging no longer goes through the resident executor, so the text was true
+// of no PR and asked the Owner for a step the merge never needed. A HALT is said on no head this node did not queue, in any mode.
+const HALT_CODE = 'ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED';
+const OLD_HALT_TEXT = `执行器已停机（${HALT_CODE}），等 Owner 复位`;
+const NEW_HALT_TEXT = `常驻执行器停机（${HALT_CODE}），不影响合入`;
+test('task 2edb6c2c: a HALT is never written on an open PR head this node did not queue, STANDBY, UNCERTAIN or ACTIVE', async () => {
+  for (const mode of ['STANDBY', 'UNCERTAIN', 'ACTIVE']) {
+    const t = duty();
+    const status = fresh({ node: known(mode), halt: { code: HALT_CODE, at: iso(NOW - MIN) } });
+    await t.d.prepare({ status, pulls: [pull(1)], now: NOW });
+    for (const base of [{ state: 'error', description: OLD_HALT_TEXT }, { state: 'pending', description: NEW_HALT_TEXT }])
+      assert.equal(t.d.want(pull(1), status, NOW, base), null, `${mode}: ${base.description}`);
+  }
+});
+// The old error rows already on open heads end once: a head whose latest row of this node is still the old HALT text is rewritten with
+// the new one (pending, no 复位) while the HALT lasts, once; another node's row, a closed head, a described head or a stale status: nothing.
+test('task 2edb6c2c: an old HALT row (等 Owner 复位) left on an open head is rewritten once with the new text, then never again', async () => {
+  const own = nodeContext('node-b');
+  for (const mode of ['UNCERTAIN', 'STANDBY', 'ACTIVE']) {
+    const t = duty();
+    const status = fresh({ node: known(mode), halt: { code: HALT_CODE, at: iso(NOW - 60 * MIN) } });
+    const old = (context = own) => ({ state: 'error', description: OLD_HALT_TEXT, at: iso(NOW - 30 * MIN), context, kind: 'halted', dutyAt: null, n: 1 });
+    const posted = { [H(1)]: old(), [H(2)]: old(), [H(3)]: old(nodeContext('node-a')), [H(4)]: old() };
+    const pulls = [pull(1), pull(3), pull(4)];
+    await t.d.prepare({ status, pulls, now: NOW, posted });
+    const out = await t.d.extra({ posted, described: new Set([H(4)]), pulls, now: NOW, status });
+    assert.deepEqual(out.map(o => [o.headSha, o.context, o.want.state, o.want.description]), [[H(1), own, 'pending', NEW_HALT_TEXT]], mode);
+    // A stale status is no HALT known now: nothing.
+    assert.deepEqual(await t.d.extra({ posted, described: new Set(), pulls, now: NOW + 10 * MIN, status }), [], `${mode}: stale`);
+    // The reporter remembers what it wrote (pr-status.mjs#pass remember: state, description, kind): the next pass writes nothing.
+    posted[H(1)] = { ...posted[H(1)], state: out[0].want.state, description: out[0].want.description, kind: out[0].want.kind ?? null, at: iso(NOW) };
+    const later = NOW + 20 * MIN;
+    assert.deepEqual(await t.d.extra({ posted, described: new Set([H(4)]), pulls, now: later, status: { ...status, writtenAt: later - 10_000 } }), [], `${mode}: once`);
+  }
+});

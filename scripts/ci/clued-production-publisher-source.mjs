@@ -17,6 +17,12 @@ export const PUBLISHER_PROBE_LABELS=Object.freeze(['self-hosted','Windows','X64'
 export const PUBLISHER_PROBE_CONDITION=`needs.admission-gate.outputs.admitted == 'true' && (${PUBLISHER_OWNER_CONDITION} && inputs.mode == 'host-principal-probe')`;
 export const PUBLISHER_QUALIFY_CONDITION=`needs.admission-gate.outputs.admitted == 'true' && (${PUBLISHER_OWNER_CONDITION} && (inputs.mode == 'success' || inputs.mode == 'failure' || inputs.mode == 'cancel'))`;
 const FLEET_REPLAY_KIND='fleet_replay_successor';
+// Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.3): the fleet release is also called by clued-migrate-on-main.yml.
+// The Owner rule belongs to a dispatch; a push call is admitted for migrate only (addendum §1.1: push is the caller's
+// one trigger). The call passes exactly these inputs and the backup key; push is never this workflow's own trigger.
+export const PUBLISHER_MIGRATE_ON_MAIN_CONDITION="github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || (github.event_name == 'push' && inputs.mode == 'migrate'))";
+const FLEET_CALL=Object.freeze({inputs:{mode:{type:'string',required:true},migrations:{type:'string',default:''},
+  fleet_release_run:{type:'string',default:''}},secrets:{CLUED_PRODUCTION_BACKUP_KEY:{required:true}}});
 const FLEET_RELEASE_TIMEOUT="${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 165 || inputs.mode == 'fleet-accept' && 10 || 45 }}";
 const hash=text=>createHash('sha256').update(text).digest('hex');
 const sha=/^[a-f0-9]{40}$/,digest=/^[a-f0-9]{64}$/;
@@ -42,7 +48,8 @@ export function compilePublisherSource(file,text,{parseYaml,accepted_roles,sourc
     descriptor.purpose==='production_publisher'&&operation!=='modify_workflow')bad('exact Source operation');
   if((legacy||fleet)?descriptor.purpose!=='production_publisher':source_kind!=='gated_successor')bad('source kind');
   const value=parseYaml(text),production=descriptor.purpose==='production_publisher';
-  if(!plain(value)||!keys(value.on,['workflow_dispatch'])||!plain(value.jobs)||
+  if(!plain(value)||!(fleet?keys(value.on,['workflow_dispatch','workflow_call'])&&same(value.on.workflow_call,FLEET_CALL):
+    keys(value.on,['workflow_dispatch']))||!plain(value.jobs)||
     !same(Object.keys(value.jobs).sort(),[...primary_ids,...legacy||fleet?[]:['admission-gate']].sort()))bad('dispatch-only concrete jobs');
   const inputs=value.on.workflow_dispatch?.inputs;
   if(!legacy&&!fleet&&(!plain(inputs)||inputs.admission_run_id?.type!=='string'||inputs.admission_run_id?.required!==true))bad('exact dispatch admission input');
@@ -63,7 +70,7 @@ export function compilePublisherSource(file,text,{parseYaml,accepted_roles,sourc
       job.permissions!==undefined&&(!keys(job.permissions,['contents'])||job.permissions.contents!=='read'))bad('primary job');
     if(fleet) {
       if(job['runs-on']!=='ubuntu-24.04'||job['timeout-minutes']!==FLEET_RELEASE_TIMEOUT||
-        job.needs!==undefined||condition(job.if)!==PUBLISHER_OWNER_CONDITION)bad('exact fleet release job');
+        job.needs!==undefined||condition(job.if)!==PUBLISHER_MIGRATE_ON_MAIN_CONDITION)bad('exact fleet release job');
     } else if(!Number.isInteger(job['timeout-minutes'])||job['timeout-minutes']<1||
       job['timeout-minutes']>(production?45:probe?5:12))bad('primary job timeout');
     if(!legacy&&!fleet&&(!same(job['runs-on'],probe?PUBLISHER_PROBE_LABELS:PUBLISHER_LABELS)||job.needs!=='admission-gate'||

@@ -251,7 +251,9 @@ test('Connect joins the existing main production release after its Grant and mai
   assert.match(job.if, /github\.triggering_actor == github\.repository_owner/);
   assert.equal(job.environment, 'clued-release');
   assert.equal(job.defaults.run['working-directory'], 'apps/clued-cloud');
-  assert.equal(workflow.concurrency['cancel-in-progress'], false);
+  // The group is the release job's own (a called workflow's top-level group is not known to hold for a call).
+  assert.equal(workflow.concurrency, undefined);
+  assert.equal(job.concurrency['cancel-in-progress'], false);
   const ordered = ['Verify and build Kooyumi Connect release source', 'Verify database prerequisites and record projection state',
     'Consume the Owner Grant for this commit', 'Deploy Clued PDF extractor Worker', 'Deploy Clued production Worker',
     'Wait until production serves this commit', 'Verify production serves the repository Agent contract',

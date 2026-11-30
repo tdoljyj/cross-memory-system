@@ -12,6 +12,16 @@ import { ResidentExecutor } from '../src/executor.mjs';
 import { ExecutedHeads, BACKFILL_MANIFEST_CONTRACT } from '../src/executed-heads.mjs';
 import { RunQueue } from '../src/queue.mjs';
 import { nodeProfileSha256 } from '../src/node-profile.mjs';
+import { PR_ERA_REQUIRED_TESTS, prEraRequiredTestsEntry } from '../../../scripts/ci/fixtures/retired-gated-proof-catalogue.mjs';
+
+// 丁′ (Decision 3ba39ac0; PLAN-s6v3-ding-followup-20261130 第 1 条): the two required-test workflows now run on main and train pushes
+// only, with no PR run, no admission-gate and no dispatch; the repair lane (admission-rerun.mjs) retires with them and is deleted in
+// 癸′. Its tests keep testing the code that is still installed on nodes against the last PR-era bytes of those two workflows, read from
+// the last PR-era gated-proof catalogue (Git objects; task b89cb5ae deleted the live entries); every other file is read from the repository.
+export async function prEraWorkflow(file) {
+  if (!Object.hasOwn(PR_ERA_REQUIRED_TESTS, file)) return fs.readFile(new URL(`../../../${file}`, import.meta.url), 'utf8');
+  return prEraRequiredTestsEntry(file).source_yaml;
+}
 
 export const TEST_NODE = Object.freeze({ contract: 'clued.independent-ci.node-profile/1', nodeName: 'fixture-node', hostname: 'NODE-B',
   ownerSid: 'S-1-5-21-1-2-3-1001', ownerProfileDirectory: 'C:\\Users\\fixture-owner', controllerSid: 'S-1-5-21-1-2-3-1015',
