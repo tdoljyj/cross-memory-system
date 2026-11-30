@@ -2382,3 +2382,32 @@ test('R4: no required check of the merge channel needs a self-hosted resident no
   assert.doesNotMatch(admissionFlow, /fetch-depth/);
   for (const file of selfTest) assert.doesNotMatch(fs.readFileSync(path.join(ROOT, file), 'utf8'), /(?:spawnSync|execFileSync|execSync)\(\s*["'`]git\b/, `${file} runs git`);
 });
+
+// PLAN-cicd-endstate-s6-s8 PR-戊 3 (N10): the final rules of main, one ruleset of eight for good: the seven of GitHub Actions under their
+// own names and the hosted admission of App 5164952, which is also the seal (in node mode it is the unfinished "由列车落地" check).
+const FINAL_RULES = [...['gitleaks', 'trivy', 'contract-placement', 'ci-suites', 'clued-cloud-tests', 'migration-verify', 'ci-suites-windows']
+  .map(context => ({ context, integration_id: GITHUB_ACTIONS_APP_ID })), { context: APP_CHECK_NAME, integration_id: ADMISSION_APP_ID }];
+
+test('N10: under the final rules the self-hosted copy changes nothing; the hosted copy brings only a pull request whose hosted admission is green', async () => {
+  const scene = () => { const w = scene0823(); w.pins = {}; w.required = FINAL_RULES; return w; };
+  const self = scene();
+  for (const p of self.prs.values()) self.check(p.head, APP_CHECK_NAME, 'success', ADMISSION_APP_ID);
+  const s = await self.run();
+  assert.equal(s.result, 'none', JSON.stringify(s)); assert.match(s.reason, /封口项/); assert.deepEqual(self.brought(), []);
+  // Node mode: every hosted admission is the unfinished check (over an older green one), so the hosted copy brings nobody.
+  const w = scene();
+  assert.equal((await phaseOutput(w)).output, 'in_force=true\n');
+  w.check(sha(0x1156), APP_CHECK_NAME, 'success', ADMISSION_APP_ID);
+  for (const p of w.prs.values()) w.check(p.head, APP_CHECK_NAME, null, ADMISSION_APP_ID);
+  let r = await w.run({}, SCAFFOLD);
+  assert.equal(r.result, 'none', JSON.stringify(r)); assert.deepEqual(w.brought(), []);
+  assert.match(r.train.members.find(m => m.pr === 1156).state, /托管准入未绿/, statesOf(r));
+  // Hosted mode: #1224's hosted admission is green, #1156's (earlier in the order) is not: #1224 is the one brought.
+  w.check(sha(0x1224), APP_CHECK_NAME, 'success', ADMISSION_APP_ID);
+  r = await w.run({}, SCAFFOLD);
+  assert.equal(r.result, 'merged', JSON.stringify(r)); assert.deepEqual(w.brought(), [1224]);
+  // The scaffold ruleset (hosted- names) is as before: the hosted copy does not ask for the green admission first.
+  const scaffold = rulesOf(scene0823(), 'scaffold');
+  r = await scaffold.run({}, SCAFFOLD);
+  assert.equal(r.result, 'merged', JSON.stringify(r)); assert.deepEqual(scaffold.brought(), [1156]);
+});

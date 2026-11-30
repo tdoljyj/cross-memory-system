@@ -1534,7 +1534,10 @@ Case 'assets:role image from the shared store' {
   $tagAssignment = $ast.Find({ param($a) $a -is [Management.Automation.Language.AssignmentStatementAst] -and $a.Left.Extent.Text -ceq '$ImageStoreTag' }, $true)
   if (-not $tagAssignment) { throw 'missing:$ImageStoreTag' }
   . ([scriptblock]::Create($tagAssignment.Extent.Text))
+  # A root as deep as a runner's temp directory, and more (a hosted runner's was 93 characters): every path the step writes under it
+  # has to stay inside MAX_PATH (259 characters), which a machine without long paths enforces and one with them does not.
   $storeTest = Join-Path $env:TEMP ('clued-image-store-' + [Guid]::NewGuid().ToString('N'))
+  if ($storeTest.Length -lt 120) { $storeTest += '-' + ('d' * (119 - $storeTest.Length)) }
   $WorkParent = Join-Path $storeTest 'bootstrap'
   $keptFrom = Get-Variable -Name From -Scope Script -ValueOnly -ErrorAction SilentlyContinue
   $script:From = Join-Path $storeTest 'from'
@@ -1549,15 +1552,17 @@ Case 'assets:role image from the shared store' {
   $without = @($reinstall + @("$t.first-install-kit.json", "$t.first-install.SHA256SUMS"))
   $acceptance = Join-Path $script:From "$t.acceptance.json"
   [IO.File]::WriteAllText($acceptance, '{"repository":"tdoljyj/cross-memory-system","version":"' + $v + '"}')
-  $wire = @{ probes = @(); gets = @(); status = 200; body = $imageBytes }
+  $wire = @{ probes = @(); gets = @(); paths = @(); status = 200; body = $imageBytes }
   function Get-ImageStoreLength([string]$url) { $wire.probes += $url; if ($wire.status -eq 404) { $null } else { [long]$wire.body.Length } }
-  function Receive-Prereq($item, [string]$partial) { $wire.gets += [string]$item['url']; [IO.File]::WriteAllBytes($partial, $wire.body); @{ state = 'complete' } }
+  function Receive-Prereq($item, [string]$partial) { $wire.gets += [string]$item['url']; $wire.paths += $partial; [IO.File]::WriteAllBytes($partial, $wire.body); @{ state = 'complete' } }
   function Stop-Bootstrap($step, $code, $detail) { throw $code }
   $placed = Join-Path $script:From $imageName
-  $cached = Join-Path $WorkParent ('prereq\' + $digest + '\' + $imageName)
+  $cached = Join-Path $WorkParent ('prereq\' + $digest + '\image.tar.gz')
   $url = 'https://github.com/tdoljyj/cross-memory-system/releases/download/fleet-role-images/sha256-' + $digest + '.tar.gz'
   try {
     $out = Add-StoredRoleImages $listed $without $acceptance
+    $long = @(@($wire.paths) + @(Get-ChildItem -LiteralPath $storeTest -Recurse -Force | ForEach-Object { $_.FullName }) | Where-Object { $_.Length -gt 259 })
+    Yes ($wire.paths.Count -eq 1 -and $long.Count -eq 0) ('store:paths-within-MAX_PATH ' + (($long | ForEach-Object { [string]$_.Length + ':' + $_ }) -join ','))
     Yes ($out -ccontains $imageName -and (Test-AssetSet $out $release $listed $v $true @()).Count -eq 0) ('store:image-joins-the-asset-set ' + ($out -join ','))
     Yes ([IO.File]::Exists($placed) -and (Sha256File $placed) -ceq $digest) 'store:image-placed-under-its-listed-name'
     Yes ([IO.File]::Exists($cached) -and (Sha256File $cached) -ceq $digest) 'store:image-kept-in-the-prerequisite-cache'

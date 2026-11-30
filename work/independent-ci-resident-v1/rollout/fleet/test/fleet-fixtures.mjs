@@ -242,7 +242,10 @@ export function runFakeGh(args, env, { fs, path, createHash }) {
     if (log.commitMissing === 'fail') return refuse('error connecting to api.github.com');
     stdout = JSON.stringify({ sha: args[1].split('/').pop() });
   }
-  if (args[0] === 'release' && args[1] === 'view') stdout = JSON.stringify({ url: 'https://github.com/' + args[args.indexOf('--repo') + 1] + '/releases/tag/' + args[2], tagName: args[2], assets: assetsOf(args[2]).map(a => ({ name: a.name, size: a.size })) });
+  // the state's digests: true answers each asset's digest as gh 2.97.0 does ("sha256:<hex>" of the stored bytes); digestOf[<name>] replaces
+  // that one (null: GitHub reports none for it)
+  const digestOf = a => !log.digests ? {} : { digest: log.digestOf && a.name in log.digestOf ? log.digestOf[a.name] : 'sha256:' + a.sha256 };
+  if (args[0] === 'release' && args[1] === 'view') stdout = JSON.stringify({ url: 'https://github.com/' + args[args.indexOf('--repo') + 1] + '/releases/tag/' + args[2], tagName: args[2], assets: assetsOf(args[2]).map(a => ({ name: a.name, size: a.size, ...digestOf(a) })) });
   if (args[0] === 'release' && args[1] === 'download') {
     const name = args[args.indexOf('--pattern') + 1], dir = args[args.indexOf('--dir') + 1];
     if (env.FAKE_GH_FAIL_DOWNLOAD === name) return refuse('net/http: TLS handshake timeout');
