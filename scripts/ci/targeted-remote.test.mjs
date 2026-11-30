@@ -407,10 +407,29 @@ test('①入口接法：入口不直接派远端，把 onBlocked 交给发起节
   assert.match(entry, /withLocalSuiteSlot\(id, \{[\s\S]{0,400}?onBlocked/, 'onBlocked 随选项传给 withLocalSuiteSlot');
 });
 
-// 名额修复那一侧（local-suite-slots.mjs，另一个代理在返修，本任务不改它）：queueSuite 在现有 announce 处调 onBlocked。
-// 它没接上之前这条是 todo：不挡套件，接上即转绿；接上之前真实入口不会溢出，只等发起节点。
-test('①对接点：queueSuite 第一次被挡时调用 options.onBlocked', { todo: '等名额修复分支在 announce 处加 onBlocked 回调（规划 3.6）' }, () => {
-  assert.match(readFileSync(path.join(ROOT, 'scripts/ci/local-suite-slots.mjs'), 'utf8'), /onBlocked\?\.\(/);
+// 对接点（规划 3.6）：queueSuite 排到却进不了场时调 options.onBlocked；探测自身启动时间失败不算被挡。
+test('①对接点：queueSuite 被挡时调用 options.onBlocked，原因就是它打印的那一句', async (t) => {
+  const source = readFileSync(path.join(ROOT, 'scripts/ci/local-suite-slots.mjs'), 'utf8');
+  assert.match(source, /onBlocked\?\.\(/);
+  if (process.platform !== 'win32') return;
+  const { withLocalSuiteSlot, LOCAL_INTERRUPTED_EXIT } = await import('./local-suite-slots.mjs');
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'targeted-blocked-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const stop = new AbortController();
+  const blocked = [];
+  let started = false;
+  let samples = 0;
+  // 余量永远不够：票据排在队首也进不了场。
+  const capacity = { suspend: 0, needsFor: () => ({ physical: 1, commit: 1, cpu: 0 }),
+    // 没接回调时也收得住：采样第三次自己停。
+    sample: async () => { if (++samples > 2) stop.abort(); return { physical: 0, commit: 0, cpu: 0 }; } };
+  const status = await withLocalSuiteSlot('selection', { root: ROOT, env: {}, timeoutExit: 124, beforeStart: () => { started = true; },
+    work: { files: ['a.test.mjs'] } }, { directory, capacity, signal: stop.signal, probeMs: 1,
+    onBlocked: (message) => { blocked.push(message); stop.abort(); } });
+  assert.equal(status, LOCAL_INTERRUPTED_EXIT);
+  assert.equal(started, false, '没进场');
+  assert.equal(blocked.length, 1);
+  assert.match(blocked[0], /^queue position 1; holders: none; resources: /);
 });
 
 test('用例 5：推前检查不过（gitleaks 有发现）就不推、不派，说明原因只等发起节点；推送只用一种 refspec；公开只派托管作业', async (t) => {
