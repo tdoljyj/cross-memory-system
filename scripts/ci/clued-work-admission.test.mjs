@@ -4631,51 +4631,63 @@ test('R1: the gate step of #1202 main push exits 0 with admitted=false, so the h
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C2 (FABLE-cicd-framework-v1 §2.5 item 2; PLAN-cicd-endstate-s6-s8 step 11): one judgement for both landings. A main
-// push whose tree already passed every check the main ruleset requires, on the pushed commit itself (push landing: main
-// fast-forwarded to S, whose staging run posted them) or on the merged head of the same tree (github-merge, the PR kept
-// up to date with main), runs no heavy job; the gate says on which commit it was verified. The required list is read
-// from GitHub's rules for main at the push (rules/branches/main), never copied here.
-// #1430's real replies (scripts/ci/fixtures/main-push-tree-reuse-1430.json): the head's required checks are the hosted-*
-// ones of hosted-required.yml; its clued-required-tests runs passed with every heavy job refused, so the reuse by job
-// names says required_jobs_not_passed and main push 5ec8db1b3 ran every heavy job again on tree 593a5933.
+// C2 (FABLE-cicd-framework-v1 §2.5 item 2; PLAN-targeted-balanced-allocation-20261130 §6 step 12): push landing
+// fast-forwards main to S, the very commit the train tested on clued-train/staging. Only that commit counts: the main push
+// of S runs no heavy job when S's latest push run of this workflow on clued-train/staging was triggered by the train App
+// and passed, the gate and every listed job once under its real name. Nothing else is read for it: not main's rules, not
+// check runs, not a second parent.
+// #1430's real replies (scripts/ci/fixtures/main-push-tree-reuse-1430.json): a github-merge whose head's clued-required-tests
+// runs passed with every heavy job refused by the gate. Its merge commit never ran on staging, so main push 5ec8db1b3 is
+// the tree's one real run on the nodes (the shadow seven) and runs.
 const TREE_REUSE_1430 = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/ci/fixtures/main-push-tree-reuse-1430.json'), 'utf8'));
 const TRAIN_PUSHER = 'clued-ci-checks-turing-20261018[bot]';
-const checksNotice = (code) => `main push required checks by tree: ${code}; the heavy jobs run`;
-const checksNotices = (outcome) => outcome.notices.filter((notice) => notice.startsWith('main push required checks by tree:'));
-function checksCase(workflow, mutate = () => {}, fixture = TREE_REUSE_1430) {
+const stagingNotice = (code) => `main push staging run: ${code}; the heavy jobs run`;
+const stagingNotices = (outcome) => outcome.notices.filter((notice) => notice.startsWith('main push staging run:'));
+const stagingRunsRoute = (repository, workflow, sha) =>
+  `https://api.github.com/repos/${repository}/actions/workflows/${workflow}/runs?branch=clued-train/staging&event=push&head_sha=${sha}&per_page=100`;
+// Reads C2 must not make: main's rules, any check-run listing.
+const rulesOrChecksRead = (ctx) => ctx.calls.filter((url) => url.includes('/rules/') || url.includes('/check-runs'));
+// #1430 as recorded, main's rules and every check run of the merge and of the head included (every required check of
+// the rules passed on the head, so a judgement by them would skip this push); the staging listing for its merge commit
+// is GitHub's empty reply (no staging run has that sha).
+function case1430(workflow, mutate = () => {}) {
   return treeReuseCase(workflow, (c) => {
     const api = `https://api.github.com/repos/${c.f.repository}`;
-    c.api = api;
-    c.rulesRoute = `${api}/rules/branches/main?per_page=100`;
-    c.checksRoute = (sha) => `${api}/commits/${sha}/check-runs?filter=all&per_page=100&page=1`;
-    c.routes[c.rulesRoute] = () => c.f.rules;
-    for (const sha of Object.keys(c.f.check_runs)) c.routes[c.checksRoute(sha)] = () => c.f.check_runs[sha];
-    c.head = c.f.pr.head.sha;
-    // The latest check run of a name, skipped copies aside (the head's are the PR's closed event).
-    c.latest = (name, sha = c.head) => c.f.check_runs[sha].check_runs.filter((run) => run.name === name && run.conclusion !== 'skipped')
-      .sort((a, b) => b.id - a.id)[0];
+    c.routes[`${api}/rules/branches/main?per_page=100`] = () => c.f.rules;
+    for (const sha of Object.keys(c.f.check_runs)) {
+      c.routes[`${api}/commits/${sha}/check-runs?filter=all&per_page=100&page=1`] = () => c.f.check_runs[sha];
+    }
+    c.routes[stagingRunsRoute(c.f.repository, workflow, c.f.merge.sha)] = () => ({ total_count: 0, workflow_runs: [] });
     mutate(c);
-  }, fixture, { scans: false });
+  }, TREE_REUSE_1430, { scans: false });
 }
-// Push landing, constructed (no S has landed yet): main fast-forwarded by the train's App to S, a commit of #1430's tree
-// on top of main 5ec8db1b3 with no PR of its own; S carries the required checks of its clued-train/staging run, here
-// the head's recorded required-name check runs with head_sha set to S.
+// Push landing, constructed: no train has landed yet and clued-train/staging has no run at all (read 2026-11-30:
+// total_count 0). main fast-forwarded by the train's App to S, a commit of #1430's tree on top of main 5ec8db1b3. S's
+// staging run is #1430's recorded main push run of the same workflow with the staging branch, S, the train App,
+// attempt 1 and a pass; its job list is the gate and every listed job under its real name, each passed.
 const S = 'c2' + '5'.repeat(38);
+const STAGING_RUN_ID = 46500000001;
 function landedCase(workflow, mutate = () => {}) {
-  return checksCase(workflow, (c) => {
+  return treeReuseCase(workflow, (c) => {
+    const api = `https://api.github.com/repos/${c.f.repository}`;
     c.env.GITHUB_SHA = S;
     c.env.GITHUB_ACTOR = TRAIN_PUSHER;
     c.event = { ref: c.env.GITHUB_REF, after: S };
-    const required = new Set(c.f.rules.flatMap((rule) => rule.parameters?.required_status_checks ?? []).map((check) => check.context));
-    c.f.check_runs[S] = { check_runs: c.f.check_runs[c.head].check_runs.filter((run) => required.has(run.name))
-      .map((run) => ({ ...run, app: { ...run.app }, head_sha: S })) };
-    c.f.check_runs[S].total_count = c.f.check_runs[S].check_runs.length;
-    c.routes[`${c.api}/commits/${S}`] = () => ({ sha: S, commit: { tree: { sha: c.f.merge.commit.tree.sha } }, parents: [{ sha: c.f.merge.sha }] });
-    c.routes[`${c.api}/commits/${S}/pulls?per_page=100`] = () => [];
-    c.routes[c.checksRoute(S)] = () => c.f.check_runs[S];
+    const train = { login: TRAIN_PUSHER, id: 240000001, type: 'Bot' };
+    c.stagingRun = { ...structuredClone(c.w.push_run), id: STAGING_RUN_ID, run_number: 1500, run_attempt: 1,
+      head_branch: 'clued-train/staging', head_sha: S, status: 'completed', conclusion: 'success',
+      actor: { ...train }, triggering_actor: { ...train } };
+    c.staging = { total_count: 1, workflow_runs: [c.stagingRun] };
+    const names = ['admission-gate', ...(workflow === 'clued-required-tests.yml'
+      ? ['clued-cloud-tests', 'ci-suites', 'migration-verify', 'gitleaks', 'trivy', 'contract-placement'] : ['ci-suites-windows'])];
+    c.stagingJobs = { total_count: names.length, jobs: names.map((name, i) => ({ id: 1361000000 + i, run_id: STAGING_RUN_ID,
+      run_attempt: 1, name, status: 'completed', conclusion: 'success' })) };
+    c.stagingRunsRoute = stagingRunsRoute(c.f.repository, workflow, S);
+    c.stagingJobsRoute = `${api}/actions/runs/${STAGING_RUN_ID}/attempts/1/jobs?per_page=100`;
+    c.routes[c.stagingRunsRoute] = () => c.staging;
+    c.routes[c.stagingJobsRoute] = () => c.stagingJobs;
     mutate(c);
-  });
+  }, TREE_REUSE_1430, { scans: false });
 }
 
 test('C2 fixture: #1430 merged a head of the same tree whose required-test runs refused every heavy job', () => {
@@ -4691,32 +4703,50 @@ test('C2 fixture: #1430 merged a head of the same tree whose required-test runs 
 });
 
 for (const [label, workflow] of [['C2 Linux', 'clued-required-tests.yml'], ['C2w Windows', 'clued-required-tests-windows.yml']]) {
-  test(`${label}: #1430's main push is not run again; every required check passed on the merged head of the same tree`, async () => {
-    const ctx = checksCase(workflow);
+  test(`${label}: #1430's main push runs - the head's node run was skipped by its gate and the merge commit never ran on staging`, async () => {
+    const ctx = case1430(workflow);
     const outcome = await treeReuseGate(ctx);
-    assert.deepEqual([outcome.admitted, outcome.verdict], [false, 'TREE_ALREADY_TESTED'], JSON.stringify(outcome));
-    assert.equal(outcome.tree_reuse.source_sha, TREE_REUSE_1430.pr.head.sha);
-    assert.equal(outcome.tree_reuse.tested_tree, TREE_REUSE_1430.merge.commit.tree.sha);
-    assert.equal(outcome.tree_reuse.current_sha_pass, false);
-    const why = outcome.reasons.join(' ');
-    assert.match(why, new RegExp(`already verified on ${TREE_REUSE_1430.pr.head.sha}`));
-    assert.match(why, /593a593396528361d578be6514c6339510cd31f3/);
-    for (const name of ['hosted-ci-suites', 'hosted-ci-suites-windows', 'kooyumi-admission-verified']) assert.ok(why.includes(name), name);
-    // The list is GitHub's rules for main, read at the push.
-    assert.ok(ctx.calls.includes(ctx.rulesRoute));
+    assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
+    assert.equal(outcome.tree_reuse, undefined);
+    assert.deepEqual(reuseNotices(outcome), [reuseNotice('required_jobs_not_passed')]);
+    assert.deepEqual(stagingNotices(outcome), [stagingNotice('staging_run_missing')]);
+    assert.deepEqual(rulesOrChecksRead(ctx), []);
+    // No second parent: the merged head is read once, by the reuse by run, and never for C2.
+    assert.equal(ctx.calls.filter((url) => url.endsWith(`/commits/${TREE_REUSE_1430.pr.head.sha}`)).length, 1);
   });
 
-  test(`${label}: push landing - main fast-forwarded to S, whose staging run passed every required check, is not run again`, async () => {
+  test(`${label}: push landing - main fast-forwarded to S, whose staging run by the train App passed, is not run again`, async () => {
     const ctx = landedCase(workflow);
     const outcome = await treeReuseGate(ctx);
     assert.deepEqual([outcome.admitted, outcome.verdict], [false, 'TREE_ALREADY_TESTED'], JSON.stringify(outcome));
     assert.equal(outcome.tree_reuse.source_sha, S);
-    assert.match(outcome.reasons.join(' '), new RegExp(`already verified on ${S}`));
+    assert.equal(outcome.tree_reuse.source_run_id, STAGING_RUN_ID);
+    assert.equal(outcome.tree_reuse.current_sha_pass, false);
+    const why = outcome.reasons.join(' ');
+    assert.ok(why.includes(`main push ${S}: this very commit already passed ${workflow} in run ${STAGING_RUN_ID} attempt 1 on clued-train/staging`), why);
+    assert.match(why, /train App/);
+    assert.deepEqual(rulesOrChecksRead(ctx), []);
+    assert.deepEqual(ctx.calls.slice(-2), [ctx.stagingRunsRoute, ctx.stagingJobsRoute]);
   });
 }
 
-test('C2: the gate step of #1430 main push exits 0 with admitted=false, so the heavy jobs are skipped', async () => {
-  const ctx = checksCase('clued-required-tests.yml');
+test('C2: the gate step of #1430 main push exits 0 with admitted=true, so the heavy jobs run', async () => {
+  const ctx = case1430('clued-required-tests.yml');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tree-reuse-'));
+  try {
+    const eventPath = path.join(dir, 'event.json');
+    fs.writeFileSync(eventPath, JSON.stringify(ctx.event));
+    const code = await mainWith(['--mode', 'gate'], { ...ctx.env, GITHUB_EVENT_PATH: eventPath,
+      GITHUB_OUTPUT: path.join(dir, 'out'), GITHUB_STEP_SUMMARY: path.join(dir, 'summary') }, ctx.fetchImpl);
+    assert.equal(code, 0);
+    const out = fs.readFileSync(path.join(dir, 'out'), 'utf8');
+    assert.match(out, /^admitted=true$/m);
+    assert.doesNotMatch(out, /^verdict=TREE_ALREADY_TESTED$/m);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('C2: the gate step of a push landing of S exits 0 with admitted=false, so the heavy jobs are skipped', async () => {
+  const ctx = landedCase('clued-required-tests.yml');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tree-reuse-'));
   try {
     const eventPath = path.join(dir, 'event.json');
@@ -4730,57 +4760,41 @@ test('C2: the gate step of #1430 main push exits 0 with admitted=false, so the h
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// Guards: each still runs the heavy jobs, before C2 and after it; after it the second notice names exactly this code.
-const withRequired = (c, change) => change(c.f.rules.find((rule) => rule.type === 'required_status_checks').parameters.required_status_checks);
-const CHECKS_STILL_RUNS = [
-  ['the head tree differs from the merge tree', (c) => { c.f.source.commit.tree.sha = 'f'.repeat(40); }, 'merged_tree_differs'],
-  ['main\'s old tip is not an ancestor of the head', (c) => { Object.assign(c.f.compare, { status: 'diverged', behind_by: 1 }); }, 'base_not_ancestor'],
-  ['a required check failed on the head', (c) => { c.latest('hosted-trivy').conclusion = 'failure'; }, 'required_checks_not_passed'],
-  ['a required check is still running on the head', (c) => { Object.assign(c.latest('hosted-ci-suites'), { status: 'in_progress', conclusion: null }); }, 'required_checks_not_passed'],
-  ['a required check is missing on the head', (c) => { const list = c.f.check_runs[c.head];
-    list.check_runs = list.check_runs.filter((run) => run.name !== 'kooyumi-admission-verified'); list.total_count = list.check_runs.length; }, 'required_checks_not_passed'],
-  ['a required check passed only from another App', (c) => { c.latest('hosted-gitleaks').app.id = 1; }, 'required_checks_not_passed'],
-  ['a later run of a required check failed after its pass', (c) => { const list = c.f.check_runs[c.head];
-    list.check_runs.push({ ...c.latest('hosted-migration-verify'), id: 9e11, conclusion: 'failure' }); list.total_count += 1; }, 'required_checks_not_passed'],
-  ['a required check was only skipped', (c) => { const list = c.f.check_runs[c.head];
-    list.check_runs = list.check_runs.filter((run) => run.name !== 'hosted-ci-suites-windows' || run.conclusion === 'skipped'); list.total_count = list.check_runs.length; }, 'required_checks_not_passed'],
-  ['the ruleset requires a check nobody posted', (c) => withRequired(c, (list) => list.push({ context: 'new-required-check', integration_id: 15368 })), 'required_checks_not_passed'],
-  ['the rules of main list no required check', (c) => { c.f.rules = c.f.rules.filter((rule) => rule.type !== 'required_status_checks'); }, 'required_checks_unlisted'],
-  ['a required check of the rules has no name', (c) => withRequired(c, (list) => list.push({ context: '', integration_id: 15368 })), 'required_checks_unlisted'],
-  ['main is not fast-forward only', (c) => { c.f.rules = c.f.rules.filter((rule) => rule.type !== 'non_fast_forward'); }, 'main_not_fast_forward_only'],
-  ['the rules listing is at its limit', (c) => { c.f.rules = Array.from({ length: 100 }, () => c.f.rules[0]); }, 'rules_listing_incomplete'],
-  ['the head\'s check listing is incomplete', (c) => { c.f.check_runs[c.head].total_count += 1; }, 'check_listing_incomplete'],
-  ['the rules of main cannot be read', (c) => { c.routes[c.rulesRoute] = { status: 403 }; }, 'github_request_failed@rules:403'],
-  ['the head\'s check runs cannot be read', (c) => { c.routes[c.checksRoute(c.head)] = new Error('offline'); }, 'github_request_threw@checks'],
+// Guards: each runs the heavy jobs of the push of S, the staging notice naming exactly this code.
+const newerStagingRun = (c, change) => { const run = { ...structuredClone(c.stagingRun), id: STAGING_RUN_ID + 1, run_number: 1501, ...change };
+  c.staging.workflow_runs.push(run); c.staging.total_count += 1; };
+const STAGING_STILL_RUNS = [
+  ['S never ran on clued-train/staging', (c) => { c.staging = { total_count: 0, workflow_runs: [] }; }, 'staging_run_missing'],
+  ['S\'s staging run failed (a required job failed)', (c) => { c.stagingRun.conclusion = 'failure'; c.stagingJobs.jobs[1].conclusion = 'failure'; }, 'staging_run_not_passed'],
+  ['S\'s staging run is still running', (c) => { Object.assign(c.stagingRun, { status: 'in_progress', conclusion: null }); }, 'staging_run_not_passed'],
+  ['S\'s staging run was cancelled', (c) => { c.stagingRun.conclusion = 'cancelled'; }, 'staging_run_not_passed'],
+  ['a newer staging run of S failed after the pass', (c) => newerStagingRun(c, { conclusion: 'failure' }), 'staging_run_not_passed'],
+  ['a newer staging run of S is still running after the pass', (c) => newerStagingRun(c, { status: 'queued', conclusion: null }), 'staging_run_not_passed'],
+  ['S\'s staging run was not triggered by the train App', (c) => { c.stagingRun.actor = { login: 'tdoljyj', id: 52366662, type: 'User' }; }, 'staging_run_actor'],
+  ['S\'s staging run was triggered by another App', (c) => { c.stagingRun.actor = { login: 'clued-admission[bot]', id: 337003645, type: 'Bot' }; }, 'staging_run_actor'],
+  ['the passing run is on another branch', (c) => { c.stagingRun.head_branch = 'main'; }, 'staging_run_identity'],
+  ['the passing run is of another commit', (c) => { c.stagingRun.head_sha = 'e'.repeat(40); }, 'staging_run_identity'],
+  ['the passing run is of another workflow', (c) => { c.stagingRun.path = '.github/workflows/hosted-required.yml'; }, 'staging_run_identity'],
+  ['the passing run is not a push run', (c) => { c.stagingRun.event = 'workflow_dispatch'; }, 'staging_run_identity'],
+  ['S\'s staging run passed with the heavy jobs skipped by its gate', (c) => { for (const job of c.stagingJobs.jobs.slice(1)) {
+    job.name = `${job.name}-skipped`; job.conclusion = 'skipped'; } }, 'required_jobs_not_passed'],
+  ['a listed job is missing from S\'s staging run', (c) => { c.stagingJobs.jobs.pop(); c.stagingJobs.total_count -= 1; }, 'required_jobs_not_passed'],
+  ['S\'s staging job list is incomplete', (c) => { c.stagingJobs.total_count += 1; }, 'job_listing_incomplete'],
+  ['S\'s staging run listing is incomplete', (c) => { c.staging.total_count += 1; }, 'staging_run_listing_incomplete'],
+  ['S\'s staging runs cannot be read', (c) => { c.routes[c.stagingRunsRoute] = { status: 403 }; }, 'github_request_failed@staging_runs:403'],
+  ['S\'s staging job list cannot be read', (c) => { c.routes[c.stagingJobsRoute] = new Error('offline'); }, 'github_request_threw@staging_jobs'],
   ['the pusher is someone else', (c) => { c.env.GITHUB_ACTOR = 'someone'; }, 'push_context_not_eligible'],
 ];
-for (const [label, mutate, code] of CHECKS_STILL_RUNS) {
+for (const [label, mutate, code] of STAGING_STILL_RUNS) {
   for (const workflow of ['clued-required-tests.yml', 'clued-required-tests-windows.yml']) {
     test(`C2 guard (${workflow}): ${label} -> the heavy jobs run, reason ${code}`, async () => {
-      const outcome = await treeReuseGate(checksCase(workflow, mutate));
+      const ctx = landedCase(workflow, mutate);
+      const outcome = await treeReuseGate(ctx);
       assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
-      assert.deepEqual(checksNotices(outcome), [checksNotice(code)]);
+      assert.deepEqual(stagingNotices(outcome), [stagingNotice(code)]);
+      assert.deepEqual(rulesOrChecksRead(ctx), []);
     });
   }
-}
-const LANDED_STILL_RUNS = [
-  ['a required check is missing on S', (c) => { const list = c.f.check_runs[S];
-    list.check_runs = list.check_runs.filter((run) => run.name !== 'hosted-trivy'); list.total_count = list.check_runs.length; }, 'required_checks_not_passed'],
-  ['a required check failed on S', (c) => { c.latest('hosted-clued-cloud-tests', S).conclusion = 'failure'; }, 'required_checks_not_passed'],
-  ['S is a merge whose second parent has another tree', (c) => {
-    const twin = 'd2' + '6'.repeat(38);
-    const list = c.f.check_runs[S];
-    list.check_runs = list.check_runs.filter((run) => run.name !== 'hosted-trivy'); list.total_count = list.check_runs.length;
-    c.routes[`${c.api}/commits/${S}`] = () => ({ sha: S, commit: { tree: { sha: c.f.merge.commit.tree.sha } }, parents: [{ sha: c.f.merge.sha }, { sha: twin }] });
-    c.routes[`${c.api}/commits/${twin}`] = () => ({ sha: twin, commit: { tree: { sha: 'e'.repeat(40) } }, parents: [{ sha: c.f.merge.sha }] });
-  }, 'merged_tree_differs'],
-];
-for (const [label, mutate, code] of LANDED_STILL_RUNS) {
-  test(`C2 guard (push landing): ${label} -> the heavy jobs run, reason ${code}`, async () => {
-    const outcome = await treeReuseGate(landedCase('clued-required-tests.yml', mutate));
-    assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
-    assert.deepEqual(checksNotices(outcome), [checksNotice(code)]);
-  });
 }
 
 // 甲2 (FABLE-same-tree-main-push-redesign-20261123 §3): during the scaffold the merge can land while the head's
@@ -5304,6 +5318,25 @@ for (const [code, ask] of DIRECT_REASONS) {
   });
 }
 
+// C2 is not asked when the merged head's node run was refused by its gate or its gate never decided: that main push is the
+// tree's one real run on the nodes (the shadow seven, PLAN-targeted-balanced-allocation-20261130 §6 step 12), so nothing
+// of C2 is read and only the reuse notice is given.
+for (const workflow of WORKFLOWS) {
+  for (const [label, mutate, code] of [
+    ['the gate waited, then refused', (c) => { inFlight1239(c); const recorded = c.w.jobs; let reads = 0;
+      c.routes[c.jobsRoute] = () => (++reads === 1 ? gateWaitingJobs(c) : recorded); }, 'pr_run_not_admitted'],
+    ['the gate never decided', (c) => { inFlight1239(c); c.routes[c.jobsRoute] = () => gateWaitingJobs(c); }, 'pr_run_gate_undecided'],
+  ]) {
+    test(`C2 not asked (${workflow}): the merged head's node run - ${label} -> the main push runs once, ${code}, no C2 read`, async () => {
+      const ctx = treeReuseCase(workflow, mutate, TREE_REUSE_1239);
+      const outcome = await treeReuseGate(ctx);
+      assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
+      assert.deepEqual(outcome.notices.filter((notice) => notice.startsWith('main push ')), [reuseNotice(code)]);
+      assert.deepEqual(ctx.calls.filter((url) => url.includes('clued-train') || url.includes('/rules/') || url.includes('/check-runs')), []);
+    });
+  }
+}
+
 test('R3c: the reason vocabulary is closed - every code is in REASONS, and every code of clued-tree-reuse.mjs has a guard', async () => {
   const reuse = await import('./clued-tree-reuse.mjs');
   assert.ok(Array.isArray(reuse.REASONS) && Object.isFrozen(reuse.REASONS), 'REASONS is a frozen array');
@@ -5323,7 +5356,7 @@ test('R3c: the reason vocabulary is closed - every code is in REASONS, and every
   for (const code of reuse.REASONS) assert.ok(own.includes(code) || report.includes(code), `${code} is still produced`);
   const guarded = new Set([...STILL_RUNS.map((row) => row[2]), ...DIRECT_REASONS.map((row) => row[0].split('@')[0]), IN_FLIGHT_REASON,
     ...IN_FLIGHT_GUARDS.map((row) => row[2].split('@')[0]), 'pr_run_gate_undecided', 'pr_run_not_admitted',
-    ...CHECKS_STILL_RUNS.map((row) => row[2].split('@')[0]), ...LANDED_STILL_RUNS.map((row) => row[2]),
+    ...STAGING_STILL_RUNS.map((row) => row[2].split('@')[0]),
     'github_request_failed', 'github_request_threw', 'unexpected_error']);
   for (const code of own) assert.ok(guarded.has(code), `${code} has a guard that expects it`);
   for (const family of ['github_request_failed', 'github_request_threw', 'unexpected_error']) assert.ok(own.includes(family), family);
