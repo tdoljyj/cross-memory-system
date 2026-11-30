@@ -1467,7 +1467,9 @@ function Get-ImageStoreLength([string]$url, [scriptblock]$waitBeforeRetry = { pa
 function Add-StoredRoleImages($firstSums, [string[]]$present, [string]$acceptanceFile) {
   $out = @($present)
   if ($null -eq $firstSums -or $delivery -or (Test-BootstrapElevatedLane)) { return , $out }
-  $missing = @(@($firstSums.Keys) | Where-Object { $_ -cmatch '^role-image-[0-9a-f]{64}\.tar\.gz$' -and $out -cnotcontains $_ })
+  # A listed image already in -From counts only when its bytes are the pinned ones: a copy cut short is taken again, not refused.
+  $missing = @(@($firstSums.Keys) | Where-Object { $_ -cmatch '^role-image-[0-9a-f]{64}\.tar\.gz$' -and ($out -cnotcontains $_ -or
+    -not [IO.File]::Exists((Join-Path $script:From $_)) -or (Sha256File (Join-Path $script:From $_)) -cne [string]$firstSums[$_]) })
   if (-not $missing.Count) { return , $out }
   $repository = $null
   if ([IO.File]::Exists($acceptanceFile)) {
@@ -1486,9 +1488,19 @@ function Add-StoredRoleImages($firstSums, [string[]]$present, [string]$acceptanc
       [void][IO.Directory]::CreateDirectory($cache)
       $cached = Get-Prereq @{ fileName = $name; sha256 = $digest; bytes = $bytes; url = $url } $cache
     }
-    try { $null = Copy-ToWork $cached $script:From $digest }
+    # As Get-Prereq: copy under a temporary name, check the digest, then move into place, so a killed copy never sits under the name.
+    $placed = Join-Path $script:From $name
+    $part = $placed + '.part'
+    try {
+      if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) }
+      [IO.File]::Copy($cached, $part, $true)
+      if ((Sha256File $part) -cne $digest) { throw ('LOCAL_COPY_NOT_THE_PINNED:' + $name) }
+      if ([IO.File]::Exists($placed)) { [IO.File]::Delete($placed) }
+      [IO.File]::Move($part, $placed)
+    }
     catch { Stop-Bootstrap 'assets' 'ROLE_IMAGE_FROM_NOT_WRITABLE' ([ordered]@{ name = $name; reason = [string]$_.Exception.Message; hint = 'copy the assets to a folder on a local disk and run again' }) }
-    $out += $name
+    finally { if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) } }
+    if ($out -cnotcontains $name) { $out += $name }
   }
   , $out
 }

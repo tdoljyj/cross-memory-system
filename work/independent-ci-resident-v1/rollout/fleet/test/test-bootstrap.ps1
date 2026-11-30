@@ -1511,6 +1511,14 @@ Case 'assets:role image from the shared store' {
     $wire.probes = @()
     $out = Add-StoredRoleImages $listed ($without + $imageName) $acceptance
     Yes (@($out | Where-Object { $_ -ceq $imageName }).Count -eq 1 -and $wire.probes.Count -eq 0) 'store:present-image-untouched'
+    # A copy killed half way left a cut image (and its temporary file) in the directory, and the cache is gone too: the next run takes
+    # it again from the store, by itself, and the asset set passes; no temporary file stays behind.
+    [IO.File]::WriteAllBytes($placed, $imageBytes[0..9]); [IO.File]::WriteAllBytes($placed + '.part', $imageBytes[0..4])
+    [IO.File]::Delete($cached); $wire.probes = @(); $wire.gets = @()
+    $out = Add-StoredRoleImages $listed ($without + $imageName) $acceptance
+    $c = Test-AssetSet $out $release $listed $v $true @()
+    Yes (@($out | Where-Object { $_ -ceq $imageName }).Count -eq 1 -and $c.Count -eq 0 -and (Sha256File $placed) -ceq $digest -and $wire.gets.Count -eq 1 -and -not [IO.File]::Exists($placed + '.part')) ('store:cut-copy-taken-again ' + ($c -join ','))
+    $wire.probes = @(); $wire.gets = @()
     # The store has none (404): the directory stays as it was and the asset set refuses as before.
     [IO.File]::Delete($placed); [IO.File]::Delete($cached); $wire.status = 404
     $out = Add-StoredRoleImages $listed $without $acceptance
