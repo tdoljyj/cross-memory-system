@@ -337,8 +337,9 @@ test('发布门不依赖心跳，两个发布入口使用部署后状态模式',
 
 test('libpq tools get sslmode=require where the node-postgres URL says no-verify', () => {
   const scripts = [...productionWorkflow.matchAll(/node -e '((?:const|let) url[^']*)'/g)].map((m) => m[1]);
-  // Capacity gate, backup, migration login role, apply, (release door v1) the deploy grant step, the fleet-accept door step and the applied-history export.
-  assert.equal(scripts.length, 7);
+  // Capacity gate, backup, migration login role, apply, (release door v1) the deploy grant step, the fleet-accept door step, the
+  // applied-history export and the preflight run's interface replay record.
+  assert.equal(scripts.length, 8);
   for (const script of scripts) {
     const run = (value) => spawnSync(process.execPath, ['-e', script], {
       env: { ...process.env, CLUED_ATTESTATION_DATABASE_URL: value, CLUED_MIGRATION_DATABASE_URL: value },
@@ -545,9 +546,9 @@ test('fleet-accept only checks the published request and opens the Owner request
     assert.match(step.text, /NODE_OPTIONS: ''/);
     assert.doesNotMatch(step.text.slice(step.text.indexOf('run: |')), /\$\{\{|FLEET_VERSION|FLEET_REQUEST_SHA256|release_door_v1|owner_auto_approve/, step.name);
   }
-  // Outside the inputs block and the two env lines of each of the two steps that
-  // take them, the workflow never expands the two inputs.
-  assert.equal(productionWorkflow.match(/\$\{\{ inputs\.fleet_(version|request_sha256) \}\}/g).length, 6);
+  // Outside the inputs block and the two env lines of the check step, the
+  // workflow never expands the two inputs.
+  assert.equal(productionWorkflow.match(/\$\{\{ inputs\.fleet_(version|request_sha256) \}\}/g).length, 4);
   // Its own concurrency group: it neither waits for a release nor holds one up.
   const group = /\nconcurrency:\n  group: \$\{\{ (.+) \}\}\n/.exec(productionWorkflow)?.[1];
   assert.ok(group, 'the concurrency group is an expression');
@@ -560,7 +561,7 @@ test('fleet-accept only checks the published request and opens the Owner request
   assert.equal(fleetRun('migrate'), 'clued-cloud-production-release');
 });
 
-test('直接派发确认在同一 Linux 发布作业内先回放，再读取凭据和封存', () => {
+test('上一包回放只在发布预检运行的迁移读取前跑一次并落表，确认不再回放', () => {
   const jobs = [...productionWorkflow.split('\njobs:\n')[1].matchAll(/^ {2}([\w-]+):$/gm)].map(match => match[1]);
   assert.deepEqual(jobs, ['release']);
   assert.doesNotMatch(productionReleaseJob, /^    needs:/m);
@@ -571,39 +572,48 @@ test('直接派发确认在同一 Linux 发布作业内先回放，再读取凭�
   const replay = releaseSteps.find(step => step.id === 'replay');
   const python = releaseSteps.find(step => step.text.includes('uses: actions/setup-python@'));
   const install = releaseSteps.find(step => step.name === 'Install isolated replay dependencies');
+  const record = releaseSteps.find(step => step.name === 'Record the previous package interface replay');
+  const read = releaseSteps.find(step => step.name === 'Read the fleet migration prerequisites');
   const credentials = /\bsecrets\s*(?:\.|\[)|github\.token/;
-  const firstCredential = releaseSteps.findIndex(step => credentials.test(step.text));
   let previous = releaseSteps.indexOf(checkout);
-  for (const step of [python, install, replay]) {
-    assert.equal(step?.condition, "inputs.mode == 'fleet-accept' && inputs.fleet_operation == 'confirm'");
-    assert.doesNotMatch(step.text, credentials);
+  for (const step of [python, install, replay, record, read]) {
+    assert.equal(step?.condition, "inputs.mode == 'preflight' && inputs.fleet_release_run != ''", step?.name);
     const at = releaseSteps.indexOf(step);
-    assert.ok(at > previous && at < firstCredential, step.name);
+    assert.ok(at > previous, step.name);
     previous = at;
   }
+  for (const step of [python, install, replay]) assert.doesNotMatch(step.text, credentials, step.name);
   assert.match(replay.text, /^ {8}timeout-minutes: 15$/m);
   assert.match(replay.text, /node scripts\/ci\/clued-fleet-accept\.mjs previous-interfaces/);
   assert.match(replay.text, /NODE_OPTIONS: ''/);
-  const confirm = { mode: 'fleet-accept', fleet_operation: 'confirm' };
-  const successful = simulateRelease(confirm);
-  assert.ok(successful.ran.includes(FLEET_OPEN_STEP));
-  const total = successful.steps.reduce((sum, step) => {
-    const minutes = Number(/^ {8}timeout-minutes: (\d+)$/m.exec(step.text)?.[1]);
-    assert.ok(minutes > 0, `${step.name} has no timeout-minutes`);
-    return sum + minutes;
-  }, 0);
-  assert.ok(jobTimeoutMinutes('fleet-accept', 'confirm') >= total);
-  for (const step of [python, install, replay]) {
-    const failed = simulateRelease(confirm, step.name);
-    assert.equal(failed.conclusion, 'failure');
-    assert.ok(!failed.steps.some(step => credentials.test(step.text)));
-    for (const operation of ['open', 'project']) {
-      assert.ok(!simulateRelease({ ...confirm, fleet_operation: operation }).ran.includes(step.name));
-    }
+  assert.match(record.text, /FLEET_INTERFACE_RESULT: \$\{\{ steps\.replay\.outputs\.evidence \}\}/);
+  assert.match(record.text, /CLUED_MIGRATION_DATABASE_URL: \$\{\{ secrets\.CLUED_MIGRATION_DATABASE_URL \}\}/);
+  assert.match(record.text, /clued-fleet-accept\.mjs record-interfaces/);
+  const preflight = { mode: 'preflight', fleet_release_run: 'operation', expected_release_sha: 'a'.repeat(40) };
+  const readonly = simulateRelease(preflight);
+  assert.equal(readonly.conclusion, 'success');
+  const names = [python, install, replay, record, read].map(step => step.name);
+  assert.deepEqual(readonly.ran.filter(name => names.includes(name)), names);
+  for (const failure of names.slice(0, 4)) {
+    const refused = simulateRelease(preflight, failure);
+    assert.equal(refused.conclusion, 'failure');
+    assert.ok(!refused.ran.includes(read.name), failure);
   }
+  const preflightTotal = readonly.steps.reduce((sum, step) => sum + Number(/^ {8}timeout-minutes: (\d+)$/m.exec(step.text)?.[1] ?? 0), 0);
+  assert.ok(jobTimeoutMinutes('preflight') >= preflightTotal);
+  // Confirmation reads the recorded evidence in the seal transaction: no replay, no replay output.
+  const confirm = simulateRelease({ mode: 'fleet-accept', fleet_operation: 'confirm' });
+  assert.ok(confirm.ran.includes(FLEET_OPEN_STEP));
+  for (const name of names) assert.ok(!confirm.ran.includes(name), name);
+  for (const mode of RELEASE_MODES.filter(mode => mode !== 'preflight')) {
+    const other = simulateRelease({ mode, ...(mode === 'migrate' ? { migrations: MIGRATION } : {}) });
+    for (const name of names.slice(0, 4)) assert.ok(!other.ran.includes(name), `${mode}: ${name}`);
+  }
+  assert.ok(!simulateRelease({ mode: 'preflight' }).ran.includes(replay.name));
+  assert.equal(jobTimeoutMinutes('fleet-accept', 'confirm'), 10);
   assert.equal(productionWorkflow.match(/clued-fleet-accept\.mjs delivery/g)?.length, 1);
   const seal = releaseSteps.find(step => step.name === FLEET_OPEN_STEP);
-  assert.match(seal.text, /FLEET_INTERFACE_RESULT: \$\{\{ steps\.replay\.outputs\.evidence \}\}/);
+  assert.doesNotMatch(seal.text, /FLEET_INTERFACE_RESULT/);
   assert.doesNotMatch(productionWorkflow, /FLEET_INTERFACE_PROOF_KEY/);
 });
 
@@ -613,9 +623,11 @@ test('舰队交付 DB 回放文件不注册会被跳过的平台和本地资产�
   assert.deepEqual(skips, [], '上一代接口回放要求测试报告的 skipped 为 0');
 });
 
-test('直接确认只封存候选、上一封存包和迁移摘要均与同次回放相符的结果', async t => {
+test('预检运行回放上一封存包并按同次运行落表，确认只带迁移摘要交封存事务按键查', async t => {
   const { replayPreviousInterfaces, main, REQUEST_CONTRACT } = await import('../../../scripts/ci/clued-fleet-accept.mjs');
   const { migrationTreeDigest } = await import('../../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs');
+  const { deliverySubject } = await import('../../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs');
+  const { INTERFACES_LABEL } = await import('../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs');
   const { REQUEST_FLEET_REFS } = await import('../../../work/independent-ci-resident-v1/src/fleet-acceptance.mjs');
   const repository = 'acme/widgets';
   const grantId = '11111111-2222-4333-8444-555555555555', receiptId = '11111111-2222-4333-8444-555555555556';
@@ -627,9 +639,9 @@ test('直接确认只封存候选、上一封存包和迁移摘要均与同次�
     archive_sha256: char.repeat(64), ciSourceManifestSha256: '1'.repeat(64), firstInstallKitSha256: '2'.repeat(64),
     fleetRefs: Object.fromEntries(REQUEST_FLEET_REFS.map(key => [key, key === 'formalRoles' ? {} : grantId])),
     ...(version === 'g000027' ? { deliveryAssetsSha256: '3'.repeat(64) } : {}) });
-  const assets = new Map([['g000025', request('g000025', 'a')], ['g000026', request('g000026', 'b')], ['g000027', request('g000027', 'c')]]);
-  const env = { GITHUB_REPOSITORY: repository, GITHUB_SHA: 'f'.repeat(40), GITHUB_RUN_ID: '4', GITHUB_RUN_ATTEMPT: '1',
-    FLEET_VERSION: 'g000027', FLEET_REQUEST_SHA256: createHash('sha256').update(assets.get('g000027')).digest('hex') };
+  const assets = new Map([['g000025', request('g000025', 'a')], ['g000026', request('g000026', 'b')]]);
+  // The preflight run knows only the commit it was dispatched at: no version, no request.
+  const env = { GITHUB_REPOSITORY: repository, GITHUB_SHA: candidateCommit, GITHUB_RUN_ID: '4', GITHUB_RUN_ATTEMPT: '1' };
   const migrationsSha256 = migrationTreeDigest(candidateCommit), acceptanceSha256 = '5'.repeat(64);
   const replayed = [];
   const deps = { listVersions: () => [...assets.keys()], isAncestor: () => true, isPinned: () => true,
@@ -643,18 +655,18 @@ test('直接确认只封存候选、上一封存包和迁移摘要均与同次�
     }, clock: () => now.getTime() };
   const result = await replayPreviousInterfaces(env, deps);
   assert.deepEqual(replayed, ['g000025']);
-  assert.equal(result.candidate.commit, candidateCommit);
+  assert.deepEqual(result.candidate, { repository, commit: candidateCommit });
+  assert.deepEqual([result.contract, result.status, result.workflowCommit, result.runId, result.migrationsSha256],
+    ['clued.fleet-previous-interface.v1', 'PASS', candidateCommit, '4', migrationsSha256]);
   assert.equal(result.previous.commit, 'a'.repeat(40));
+  assert.equal(result.previous.acceptanceSha256, acceptanceSha256);
   await assert.rejects(replayPreviousInterfaces(env, { ...deps, replay: async () => ({ status: 'FAIL' }) }), /INTERFACE_RUN_REFUSED/);
+  await assert.rejects(replayPreviousInterfaces({ ...env, GITHUB_RUN_ATTEMPT: '2' }, deps), /INTERFACE_RUN_REFUSED/);
 
-  const transportKey = generateKeyPairSync('x25519').publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
-  const { candidate } = result;
-  const delivery = { operation: 'confirm', candidate, acceptanceSha256, grantId, receiptId, acceptedAt: now.toISOString(), transportKey };
-  const dispatch = async (evidence, database) => {
+  const record = async (evidence, database) => {
     const output = [], errors = [];
-    const code = await main(['delivery'], { ...env, FLEET_INTERFACE_RESULT: evidence }, {
-      stdin: JSON.stringify({ delivery }), write: message => output.push(message), error: message => errors.push(message),
-    }, { ...deps, database });
+    const code = await main(['record-interfaces'], { ...env, FLEET_INTERFACE_RESULT: evidence }, {
+      write: message => output.push(message), error: message => errors.push(message) }, { database });
     return { code, output: output.join(''), error: errors.join('') };
   };
   for (const [name, evidence, reason] of [
@@ -662,32 +674,65 @@ test('直接确认只封存候选、上一封存包和迁移摘要均与同次�
     ['回放输出无法解析', '{', /EVIDENCE_REQUIRED/],
     ['回放返回失败', { ...result, status: 'FAIL' }, /EVIDENCE_MISMATCH/],
     ['来自另一次运行', { ...result, runId: '5' }, /EVIDENCE_MISMATCH/],
-    ['候选提交不符', { ...result, candidate: { ...candidate, commit: 'd'.repeat(40) } }, /EVIDENCE_MISMATCH/],
-    ['上一封存提交不符', { ...result, previous: { ...result.previous, commit: 'd'.repeat(40) } }, /EVIDENCE_MISMATCH/],
+    ['候选提交不符', { ...result, candidate: { repository, commit: 'd'.repeat(40) } }, /EVIDENCE_MISMATCH/],
     ['迁移摘要不符', { ...result, migrationsSha256: '6'.repeat(64) }, /EVIDENCE_MISMATCH/],
   ]) {
     await t.test(name, async () => {
-      const outcome = await dispatch(typeof evidence === 'string' ? evidence : JSON.stringify(evidence),
+      const outcome = await record(typeof evidence === 'string' ? evidence : JSON.stringify(evidence),
         () => assert.fail('回放核对未通过时不得访问数据库'));
       assert.equal(outcome.code, 1);
       assert.match(outcome.error, reason);
+      assert.doesNotMatch(outcome.output, new RegExp(INTERFACES_LABEL));
     });
   }
-  await t.test('同次回放的三项均相符即封存', async () => {
+  await t.test('上一封存包已变由数据库拒绝，不报落表', async () => {
+    const outcome = await record(JSON.stringify(result), () => {
+      throw new Error('FLEET_DELIVERY_PREVIOUS_INTERFACE_PREDECESSOR_CHANGED');
+    });
+    assert.equal(outcome.code, 1);
+    assert.match(outcome.error, /PREDECESSOR_CHANGED/);
+    assert.doesNotMatch(outcome.output, new RegExp(INTERFACES_LABEL));
+  });
+  await t.test('同次回放落表后报出提交、运行和迁移摘要', async () => {
     const operations = [];
-    const outcome = await dispatch(JSON.stringify(result), (operation, input) => {
+    const outcome = await record(JSON.stringify(result), (operation, input) => {
+      operations.push(operation);
+      assert.deepEqual(input, result);
+      return { status: 'recorded', candidateCommit, migrationsSha256, previousAcceptanceSha256: acceptanceSha256 };
+    });
+    assert.equal(outcome.code, 0, outcome.error);
+    assert.deepEqual(operations, ['record']);
+    const line = outcome.output.split('\n').find(text => text.startsWith(`${INTERFACES_LABEL} `));
+    assert.deepEqual(JSON.parse(line.slice(INTERFACES_LABEL.length + 1)), { commit: candidateCommit, runId: '4', migrationsSha256, recorded: true });
+  });
+  await t.test('证据表尚未迁移时照报回放通过、未落表', async () => {
+    const outcome = await record(JSON.stringify(result), () => ({ status: 'unavailable' }));
+    assert.equal(outcome.code, 0, outcome.error);
+    const line = outcome.output.split('\n').find(text => text.startsWith(`${INTERFACES_LABEL} `));
+    assert.equal(JSON.parse(line.slice(INTERFACES_LABEL.length + 1)).recorded, false);
+  });
+
+  const requestBytes = request('g000027', 'c');
+  const candidate = deliverySubject(JSON.parse(requestBytes), createHash('sha256').update(requestBytes).digest('hex'));
+  const transportKey = generateKeyPairSync('x25519').publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+  const delivery = { operation: 'confirm', candidate, acceptanceSha256, grantId, receiptId, acceptedAt: now.toISOString(), transportKey };
+  await t.test('确认不读回放输出，只把候选迁移摘要交封存事务', async () => {
+    const operations = [], output = [], errors = [];
+    const code = await main(['delivery'], { ...env, GITHUB_SHA: 'f'.repeat(40), FLEET_INTERFACE_RESULT: '{' }, {
+      stdin: JSON.stringify({ delivery }), write: message => output.push(message), error: message => errors.push(message),
+    }, { ...deps, database: (operation, input) => {
       operations.push(operation);
       if (operation === 'project') return { ...candidate, candidate, complete: true, nodes: [],
         observedAt: now.toISOString(), snapshotToken: '7'.repeat(64) };
       assert.equal(operation, 'confirm');
       assert.deepEqual(input.candidate, candidate);
       assert.equal(input.migrationsSha256, migrationsSha256);
-      assert.deepEqual(input.previousInterfaceEvidence.previous, result.previous);
+      assert.equal(input.previousInterfaceEvidence, undefined);
       return { status: 'sealed' };
-    });
-    assert.equal(outcome.code, 0, outcome.error);
+    } });
+    assert.equal(code, 0, errors.join(''));
     assert.deepEqual(operations, ['project', 'project', 'confirm']);
-    assert.match(outcome.output, /^CLUED_FLEET_DELIVERY_V1 /);
+    assert.match(output.join(''), /^CLUED_FLEET_DELIVERY_V1 /);
   });
 });
 
@@ -1043,10 +1088,12 @@ test('舰队迁移在数据库凭据前核同 SHA，备份失败和准入失败�
   const readback = 'Read back fleet migrations and interfaces';
   const fleet = { fleet_release_run: 'operation', expected_release_sha: 'a'.repeat(40) };
   const readonly = simulateRelease({ ...fleet, mode: 'preflight' });
+  const record = 'Record the previous package interface replay';
   const databaseCredential = step => /secrets\.CLUED_\w*DATABASE_URL/.test(step.text);
-  assert.deepEqual(readonly.steps.filter(databaseCredential).map(step => step.name), [read]);
-  assert.deepEqual(readonly.steps.filter(step => /secrets\./.test(step.text)).map(step => step.name), [read]);
-  assert.ok(readonly.ran.indexOf(admission) < readonly.ran.indexOf(read));
+  assert.deepEqual(readonly.steps.filter(databaseCredential).map(step => step.name), [record, read]);
+  assert.deepEqual(readonly.steps.filter(step => /secrets\./.test(step.text)).map(step => step.name), [record, read]);
+  assert.ok(readonly.ran.indexOf(admission) < readonly.ran.indexOf(record));
+  assert.ok(readonly.ran.indexOf(record) < readonly.ran.indexOf(read));
   assert.ok(!readonly.ran.includes('Preserve release evidence'));
   const mode = { ...fleet, mode: 'migrate', migrations: '20261127120000_fleet_delivery_seal_v1.sql' };
   const admitted = simulateRelease(mode);

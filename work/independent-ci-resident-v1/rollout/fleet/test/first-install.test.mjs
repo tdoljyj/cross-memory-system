@@ -436,10 +436,15 @@ test('3bc571a6 end to end: prepare on the installed node with no Decision, the O
     assert.deepEqual(request.fleetRefs, { sourceAcceptanceRef: material.installed.sourceAcceptanceRef, hostQualificationRef: material.installed.hostQualificationRef,
       ownerAuthorizationRef: material.installed.ownerAuthorizationRef, publisherQualificationRef: material.installed.publisherQualificationRef,
       ownerPackageAcceptanceRef: material.installed.ownerPackageAcceptanceRef, formalRoles: material.formalRoles });
-    // the request's Source well formed but not the one the Release's tar gives (the archive's own source-hash on the downloaded tar): refused, nothing up
+    // the request's Source well formed but not the Release's: seal no longer downloads the tar (Source 改由 open 运行重算); the request is not
+    // the one prepare put on the Release, refused with every differing field named, nothing up
     const requestBytes = await fs.readFile(p.request);
     await fs.writeFile(p.request, JSON.stringify({ ...request, ciSourceManifestSha256: sha(Buffer.from('another Source')) }, null, 2) + '\n');
-    await assert.rejects(r0.seal(p.request), { code: 'ACCEPTANCE_SOURCE_NOT_THE_RELEASES' });
+    await assert.rejects(r0.seal(p.request), e => {
+      assert.equal(e.code, 'SEAL_REQUEST_NOT_ON_RELEASE', e.message);
+      assert.deepEqual(e.detail.fields, ['ciSourceManifestSha256']);
+      return true;
+    });
     assert.ok(!r0.assets().some(a => a.name === `fleet-node-${VERSION}.acceptance.json`));
     await fs.writeFile(p.request, requestBytes);
     // the Owner approves the fleet.accept Grant on the confirm page; seal takes no node root and no kit: the request and the door's answer
