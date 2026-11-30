@@ -636,6 +636,29 @@ test('⑥节点作业先跑完：按发起节点的格式打印它的失败列�
   assert.ok(cleanedUp(github.calls));
 });
 
+// 节点作业里的入口批不下（⑦）或自停（⑧）都以票据的中断码 130 退出：那是让出，不是结果。
+const YIELDED_LOG = REMOTE_LOG.replace('not ok 1 - fails on purpose', 'run-files 目标节点没余量（queue position 1）')
+  .replace('  失败的测试：fails on purpose', '').replace('clued-targeted-exit 1', 'clued-targeted-exit 130');
+
+test('⑥发起端还在、节点作业以 130 退出（批不下或自停）→ 按让出处理：撤掉、至多改派一次，不撤发起节点的票据，退出码取发起节点', async () => {
+  const done = (id) => ({ ...NODE_JOB, id, status: 'completed', conclusion: 'failure' });
+  const github = fakeGitHub({ visibility: 'private', logs: YIELDED_LOG,
+    jobs: [[SKIPPED_HOSTED, { ...NODE_JOB }], [SKIPPED_HOSTED, done(8)]],
+    laterJobs: [[SKIPPED_HOSTED, { ...NODE_JOB, id: 9, runner_name: 'rn-gamma-win' }], [SKIPPED_HOSTED, done(9)]] });
+  const record = {};
+  const { status, lines, started } = await nodeOverflow(github, blockedUntil(
+    () => github.state.cancelled.length === 2 && refDeletes(github.calls).length === 2, { exit: 1, record }), ['beta', 'gamma', 'beta']);
+  assert.equal(status, 1, '退出码取发起节点的结果，不是远端的 130');
+  assert.ok(record.ran && !record.aborted, '发起节点的票据没被撤，批下后在发起节点跑完');
+  assert.deepEqual(started, ['beta', 'gamma'], '让出后改派一次，且只改派一次');
+  assert.deepEqual(github.state.cancelled, [77, 78]);
+  const text = lines.join('\n');
+  assert.match(text, /撤回远端运行：远端以 130 退出.*让出/);
+  assert.match(text, /撤回远端运行：远端以 130 退出.*只等发起节点/);
+  assert.doesNotMatch(text, /退出 130 —— 定向结果/, '130 不当成远端结果打印');
+  assert.doesNotMatch(text, /目标节点没余量/, '让出的作业日志不当成结果转印');
+});
+
 test('⑦节点作业里入口当场批不下 → 立即退出并报“目标节点没余量”，不占着 runner 等', async () => {
   const { runOnTargetNode } = await remote();
   const lines = [];
