@@ -17,7 +17,28 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 const VERSION = '2026.11.12-1', TAG = `fleet-node-${VERSION}`, COMMIT = 'a1'.repeat(20);
 const FLEET = 'tree/work/independent-ci-resident-v1/rollout/fleet/';
 const BOOTSTRAP = Buffer.from('# bootstrap.ps1 of the accepted commit\r\nparam([string]$From)\r\n');
-const PREREQ = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-node-prereq-manifest/1', items: [] }) + '\n');
+// A prerequisite manifest of the bootstrap's shape (nine items, one deb), each file a few bytes: publish takes them by sha256 from a
+// content-addressed cache (<root>/<sha256>/<fileName>) a case points deps.prereqCacheRoot at; no real archive check ever reads them.
+const prereqPin = (fields, fileName) => {
+  const body = Buffer.from(`fixture prerequisite ${fileName}\n`);
+  return { ...fields, fileName, sha256: sha(body), bytes: body.length, body };
+};
+const PREREQ_PINS = [...[['node', 'zip'], ['python', 'zip'], ['git', 'zip'], ['ubuntu-rootfs', 'wsl'], ['actions-runner', 'zip'],
+  ['linux-node', 'tar.xz'], ['wsl', 'msi'], ['gh', 'msi'], ['git-for-windows', 'exe']].map(([name, kind]) => prereqPin({ name, kind,
+  url: `https://prereq.example/${name}.bin`, ...(kind === 'zip' ? { maxEntryPathLength: 20 } : {}), ...(name === 'wsl' ? { version: '2.6.1.0' } : {}) },
+  `${name}.bin`)), prereqPin({ package: 'fixture-deb', version: '1.0', url: 'https://prereq.example/fixture-deb_1.0_amd64.deb' }, 'fixture-deb_1.0_amd64.deb')];
+const pinOnly = ({ body, ...item }) => item;
+const PREREQ_MANIFEST = { contract: 'clued.independent-ci.fleet-node-prereq-manifest/1',
+  items: PREREQ_PINS.filter(p => p.name).map(pinOnly), debs: PREREQ_PINS.filter(p => p.package).map(pinOnly) };
+const PREREQ = Buffer.from(JSON.stringify(PREREQ_MANIFEST) + '\n');
+// The cache as a run that fetched them leaves it: every pin but those named in `except` (file names).
+async function fillPrereqCache(root, except = []) {
+  for (const { fileName, sha256, body } of PREREQ_PINS) {
+    if (except.includes(fileName)) continue;
+    await fs.mkdir(path.join(root, sha256), { recursive: true });
+    await fs.writeFile(path.join(root, sha256, fileName), body);
+  }
+}
 
 function makeBuild(version = VERSION) {
   const tag = `fleet-node-${version}`;
@@ -138,7 +159,11 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
     if (door.fail > 0) { door.fail--; throw Object.assign(new Error('ACCEPT_DOOR_UNAVAILABLE'), { code: 'ACCEPT_DOOR_UNAVAILABLE', detail: { http: 503, message: null } }); }
     return answerOf(resource);
   };
-  const deps = { kitOf, readKit: () => ({}), fleetMaterial: async () => ({ formalRoles, installed: { ...carried, ciSourceManifestSha256: templateSource } }),
+  const prereqCacheRoot = path.join(w.d, 'prereq-cache');
+  await fillPrereqCache(prereqCacheRoot);
+  // no case reaches the network: a prerequisite the cache lacks is a download that fails
+  const downloadPrereq = async url => { throw Object.assign(new Error(`the fixture has no network: ${url}`), { code: 'TEST_NO_NETWORK' }); };
+  const deps = { prereqCacheRoot, downloadPrereq, kitOf, readKit: () => ({}), fleetMaterial: async () => ({ formalRoles, installed: { ...carried, ciSourceManifestSha256: templateSource } }),
     sourceHash: async args => { s.sourceDrafts.push(args); return { ciSourceManifestSha256: s.sourceOf }; }, readStatus };
   if (version !== VERSION) {
     const tags = new Map(['fleet-node-2026.11.26-5444c2ac', 'fleet-node-g000023', 'fleet-node-g000024'].map(name => [name, null]));
@@ -175,6 +200,6 @@ const fakeTime = (start, onSleep = () => {}) => {
 };
 const timed = (w, time, over = {}) => w.sealDoor({ deps: { ...w.deps, clock: time.clock, sleep: time.sleep }, now: time.now, ...over });
 
-export { sha, VERSION, TAG, COMMIT, FLEET, BOOTSTRAP, PREREQ, world, REPO, RELEASE_ASSETS, rowOf,
+export { sha, VERSION, TAG, COMMIT, FLEET, BOOTSTRAP, PREREQ, PREREQ_PINS, IMAGE, fillPrereqCache, world, REPO, RELEASE_ASSETS, rowOf,
   seedRelease, FIX, FIX_DECISION, FIX_RECEIPT, FIX_ACCEPTED_AT, requestLine, prepWorld, GRANT, GRANT_RECEIPT, REQUEST_ASSET,
   resourceOf, sealedNothing, fakeTime, timed, uploadsOf };

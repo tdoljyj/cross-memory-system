@@ -46,8 +46,9 @@
 //   5. --out (new or the one of an earlier run): the kit and the images in it; whatever of kit, images and fleet-node-<v>.first-install.SHA256SUMS
 //      the Release lacks is uploaded (attachFirstInstallKit, resuming: what is there is kept only when it is the same bytes, another image or
 //      sums file is replaced, another kit refused) and read back; the whole request is held to the Release (checkRequestOnRelease with the kit,
-//      the check seal makes: SHA256SUMS and release.json naming the request's tar and commit, the tar downloaded from the Release giving the
-//      request's Source), so prepare never writes a request seal would refuse;
+//      the check seal makes: SHA256SUMS and release.json naming the request's tar and commit, the Release's tar giving the request's Source),
+//      so prepare never writes a request seal would refuse. Every read-back holds an asset to the sha256 GitHub reports for it, downloading it
+//      only when GitHub reports none (468e0afd C2); each upload and read-back prints one timing line on stderr;
 //   6. then fleet-node-<v>.acceptance-request.json (REQUEST_CONTRACT): tar,
 //      commit, repository, Source, kit hash and those fleetRefs, and the request file's sha256 (the acceptance door's resource binds it).
 //      No Decision, receipt or time: the Owner reviews it. It goes up as a Release asset first (never --clobber; the same bytes there are
@@ -101,7 +102,7 @@ import { parseArgs } from 'node:util';
 import { setTimeout as sleepFor } from 'node:timers/promises';
 import os from 'node:os';
 import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, statusReader } from './accept-door.mjs';
-import { assertWindowsPreflight, checkCandidateBytes } from './candidate-preflight.mjs';
+import { assertWindowsPreflight, checkCandidateBytes, fetchCandidatePrerequisites, PREREQ_CACHE_ROOT, takeByDigest } from './candidate-preflight.mjs';
 import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, sumsText } from './delivery-assets.mjs';
 import { deliverySubject } from './delivery-preflight.mjs';
 import { verifyDeliveryTree } from './delivery-reader.mjs';
@@ -361,6 +362,29 @@ async function viewRelease(ghCommand, repo, tag, budget) {
   return v;
 }
 
+// The sha256 GitHub reports for an asset it stores (gh 2.97.0 `release view --json assets`: "sha256:<hex>" of the stored bytes), or null when
+// it reports none. GitHub computes it on the bytes it holds and it is read over the same TLS channel a download would be, so it is trusted as
+// much as a download hashed here (468e0afd C2); without it the asset is downloaded and hashed as before.
+const assetDigest = asset => /^sha256:([0-9a-f]{64})$/.exec(asset?.digest ?? '')?.[1] ?? null;
+// One line per asset uploaded or read back, on stderr like the step lines (468e0afd C2: what step 5 is made of, asset by asset).
+async function assetLap(fields, work) {
+  const at = Date.now();
+  const result = await work();
+  const t = Date.now();
+  console.error(JSON.stringify({ ...fields, ...(typeof result?.by === 'string' ? { by: result.by } : {}),
+    startedAt: new Date(at).toISOString(), endedAt: new Date(t).toISOString(), seconds: (t - at) / 1000 }));
+  return result;
+}
+// One asset's sha256 on the Release (`asset`: its entry in a view of it): GitHub's digest when it reports one, else downloaded into `stage` and
+// hashed. { sha256, by: 'digest' | 'download' }.
+function releaseAssetSha({ ghCommand, repo, tag, name, asset, stage, budget }) {
+  return assetLap({ releaseAsset: name, step: 'read-back' }, async () => {
+    const digest = assetDigest(asset);
+    if (digest !== null) return { sha256: digest, by: 'digest' };
+    return { sha256: await fileSha(await downloadAsset(ghCommand, repo, tag, name, stage, budget)), by: 'download' };
+  });
+}
+
 async function uploadReleaseAsset({ ghCommand, repo, tag, file, bytes, differentCode }) {
   const name = path.basename(file);
   const budget = releaseBudget(ghCommand);
@@ -371,7 +395,7 @@ async function uploadReleaseAsset({ ghCommand, repo, tag, file, bytes, different
     check(asset.size === bytes.length, differentCode, { asset: name, release: asset.size, this: bytes.length });
     const stage = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-upload-check-'));
     try {
-      const there = await fileSha(await downloadAsset(ghCommand, repo, tag, name, stage, budget));
+      const { sha256: there } = await releaseAssetSha({ ghCommand, repo, tag, name, asset, stage, budget });
       const expected = sha(bytes);
       check(there === expected, differentCode, { asset: name, release: there, this: expected });
       return true;
@@ -380,7 +404,8 @@ async function uploadReleaseAsset({ ghCommand, repo, tag, file, bytes, different
     }
   };
   // An upload can reach GitHub before the connection fails. Reconcile the exact asset before sending it again.
-  return retryReleaseGh(ghCommand, run => run(['release', 'upload', tag, file, '--repo', repo]), budget, reconcile);
+  return assetLap({ releaseAsset: name, step: 'upload', bytes: bytes.length },
+    () => retryReleaseGh(ghCommand, run => run(['release', 'upload', tag, file, '--repo', repo]), budget, reconcile));
 }
 
 // The candidate's commit on GitHub (the Release's --target), asked before anything is written: a commit never pushed is refused here.
@@ -648,8 +673,9 @@ async function checkKitOnRelease({ ghCommand, repo, tag, kitSha256, archiveSha25
 }
 
 // prepare's step (see the head of this file). resume: the same kit may already be there from an upload that stopped half way; what is there
-// is kept only when it is the same bytes (downloaded and compared, never by its size), another image or sums file is replaced, another kit
-// refused, and only what is missing is uploaded, the sums file last; the sums file is read back whole.
+// is kept only when it is the same bytes (GitHub's digest of them, else downloaded and compared; never by its size), another image or sums
+// file is replaced, another kit refused, and only what is missing is uploaded, the sums file last; the sums file is read back whole (by
+// GitHub's digest when it reports one, as every read-back here).
 export async function attachFirstInstallKit({ version, kit, images = [], repo = DEFAULT_REPO, ghCommand = ['gh'], resume = false, stagedSums }) {
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(VERSION.test(version ?? ''), 'PUBLISH_VERSION_REFUSED');
@@ -684,8 +710,9 @@ export async function attachFirstInstallKit({ version, kit, images = [], repo = 
       const name = path.basename(u.file);
       if (resume && present.has(name)) {
         // what is there is kept only when it is these bytes (review: never by its size); a kit that is not this one is never replaced or completed
-        const there = await fs.readFile(await downloadAsset(ghCommand, repo, tag, name, path.join(stage, 'there')));
-        if (there.equals(u.bytes)) continue;
+        const { sha256: there } = await releaseAssetSha({ ghCommand, repo, tag, name, asset: before.assets.find(x => x.name === name),
+          stage: path.join(stage, 'there') });
+        if (there === sha(u.bytes)) continue;
         // A resume can fill missing assets and keep identical ones. Published
         // bytes remain available for the current release and its predecessors.
         fail('PUBLISH_FIRST_INSTALL_KIT_ALREADY_ATTACHED_DIFFERENT', name);
@@ -699,7 +726,7 @@ export async function attachFirstInstallKit({ version, kit, images = [], repo = 
     // A guarded release reads back the actual kit and images as well as their sums.
     for (const u of stagedSums ? uploads : uploads.slice(-1)) {
       const name = path.basename(u.file);
-      const back = await fileSha(await downloadAsset(ghCommand, repo, tag, name, path.join(stage, 'back')));
+      const { sha256: back } = await releaseAssetSha({ ghCommand, repo, tag, name, asset: v.assets.find(x => x.name === name), stage: path.join(stage, 'back') });
       check(back === sha(u.bytes), name === sumsName ? 'PUBLISH_FIRST_INSTALL_SUMS_NOT_AS_UPLOADED' : 'PUBLISH_RELEASE_ASSET_CHANGED', name);
     }
     return { status: 'FLEET_FIRST_INSTALL_KIT_ATTACHED', tag, url: v.url, version, kitSha256: sha(kitBytes), images: have, sums: sumsName };
@@ -772,8 +799,10 @@ async function sealedTemplate(options) {
 // tar downloaded from the Release has that hash, and the Source the archive's own source-hash gives on it (sourceOf) is the request's; with
 // `kit`, the kit as checkKitOnRelease holds it. `stage` keeps the downloaded tar for a second call. The Source it computed.
 // Without `tar` (seal) the tar is not downloaded: the digest GitHub reports for it, when it reports one, is the request's; the release
-// workflow checks the tar's digest again in the same transaction that opens or seals.
-async function checkRequestOnRelease({ ghCommand, repo, request, stage, kit = true, tar = true, deps = {}, now = Date.now() }) {
+// workflow checks the tar's digest again in the same transaction that opens or seals. `heldTar` (prepare's step 5): this machine's copy of
+// the request's tar; when GitHub's digest of the Release's tar is the request's, the Source is computed on that copy (the same bytes)
+// instead of a download.
+async function checkRequestOnRelease({ ghCommand, repo, request, stage, kit = true, tar = true, heldTar = null, deps = {}, now = Date.now() }) {
   const tag = tagOf(request.version), tarName = `${tag}.tar`, relName = `${tag}.release.json`;
   const assets = (await viewRelease(ghCommand, repo, tag)).assets;
   const names = new Set(assets.map(x => x.name));
@@ -790,15 +819,18 @@ async function checkRequestOnRelease({ ghCommand, repo, request, stage, kit = tr
     && (packageGenerationOf(request.version) === null || s.release_tag === tag)
     && s?.archive_sha256 === request.archive_sha256, 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS',
     { request: { version: request.version, commit: request.commit, archive_sha256: request.archive_sha256 }, release: s ? { version: s.version, commit: s.commit, archive_sha256: s.archive_sha256 } : null });
+  const digest = assetDigest(assets.find(x => x.name === tarName));
+  check(digest === null || digest === request.archive_sha256, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { request: request.archive_sha256, release: digest });
   if (!tar) {
-    const digest = /^sha256:([0-9a-f]{64})$/.exec(assets.find(x => x.name === tarName)?.digest ?? '')?.[1];
-    check(digest === undefined || digest === request.archive_sha256, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { request: request.archive_sha256, release: digest });
     if (kit) await checkKitOnRelease({ ghCommand, repo, tag, kitSha256: request.firstInstallKitSha256 });
     return null;
   }
-  const tarFile = path.join(stage, tarName);
-  let have = null;
-  try { have = sha(await fs.readFile(tarFile)); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+  const held = digest !== null && heldTar !== null && await fileSha(heldTar) === request.archive_sha256;
+  const tarFile = held ? heldTar : path.join(stage, tarName);
+  let have = held ? request.archive_sha256 : null;
+  if (!held) {
+    try { have = sha(await fs.readFile(tarFile)); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+  }
   if (have !== request.archive_sha256) {
     await fs.rm(tarFile, { force: true });
     await fs.rename(await downloadAsset(ghCommand, repo, tag, tarName, dl), tarFile);
@@ -839,9 +871,12 @@ async function checkStagedFiles(assets, expected) {
 }
 
 async function checkPublishedFiles({ names, digests, ghCommand, repo, tag, stage }) {
-  for (const name of names) {
-    const file = await downloadAsset(ghCommand, repo, tag, name, stage);
-    check(await fileSha(file) === digests.get(name), 'PUBLISH_RELEASE_ASSET_CHANGED', name);
+  const list = [...names];
+  if (list.length === 0) return;
+  const { assets } = await viewRelease(ghCommand, repo, tag);
+  for (const name of list) {
+    const { sha256 } = await releaseAssetSha({ ghCommand, repo, tag, name, asset: assets.find(x => x.name === name), stage });
+    check(sha256 === digests.get(name), 'PUBLISH_RELEASE_ASSET_CHANGED', name);
   }
 }
 
@@ -966,7 +1001,7 @@ function checkWindowsPreflightRun(ghCommand, repo, runId, subject) {
 // The first half of an acceptance (see the head of this file). `deps` is for tests only (the kit and the record material of a fixture node, a
 // stand-in for the archive's source-hash); the command line cannot reach it.
 export async function prepare({ version, dir, out, images = [], transportBase = null, repo = DEFAULT_REPO, index = DEFAULT_INDEX, root = DEFAULT_ROOT, ghCommand = ['gh'],
-  now = Date.now(), prereqDirectory = path.join(dir, 'prereq'), windowsPreflight, deps = {} }, beforePublish) {
+  now = Date.now(), prereqDirectory = null, windowsPreflight, deps = {} }, beforePublish) {
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(VERSION.test(version ?? ''), 'PUBLISH_VERSION_REFUSED');
   const build = await readBuild(dir);
@@ -1044,7 +1079,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     let kit;
     try { kit = JSON.parse(kitBytes.toString('utf8')); } catch { fail('FIRST_INSTALL_KIT_NOT_JSON'); }
     // 2. the request: what this node carries into every acceptance; its Source from the build's own tar (the bytes step 0 checked and step 4
-    //    puts on the Release; step 5 recomputes it on the tar downloaded from the Release, the check seal makes)
+    //    puts on the Release; step 5 recomputes it on the Release's tar, this copy when GitHub's digest of that tar is this one's, else downloaded)
     let request;
     if (savedRequest) {
       request = readRequest(JSON.parse(savedRequest));
@@ -1067,7 +1102,17 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     // steps 3, 4 and 5 each print one line of when they started and ended, on stderr (Fable ruling 0e418483, node-install batch 3.3 B: what
     // prepare's 8-9 minutes are made of is not known yet)
     let lapAt = Date.now(); const lap = n => { const t = Date.now(); console.error(JSON.stringify({ prepareStep: n, startedAt: new Date(lapAt).toISOString(), endedAt: new Date(t).toISOString(), seconds: (t - lapAt) / 1000 })); lapAt = t; };
-    // 3. every local role image: given, else the previous Release's
+    // 3. the prerequisites by their pinned sha256 first (cheap, and every one missing is reported at once before any image is fetched), then
+    //    every local role image: given, else by the sealed template's pin from this machine's cache (fetched from its Release when missing),
+    //    else the previous Release's. One content-addressed cache holds both (candidate-preflight.mjs PREREQ_CACHE_ROOT).
+    const cacheRoot = deps.prereqCacheRoot ?? PREREQ_CACHE_ROOT;
+    let prereqAt = null;
+    if (guarded) {
+      let prereqManifest = null;
+      try { prereqManifest = JSON.parse(await fs.readFile(entry.find(a => a.name === `${tag}.prereq-manifest.json`).file, 'utf8')); } catch { prereqManifest = null; }
+      prereqAt = await fetchCandidatePrerequisites(prereqManifest, { root: cacheRoot, from: prereqDirectory,
+        ...(deps.downloadPrereq ? { download: deps.downloadPrereq } : {}), sleep: deps.sleep ?? sleepFor });
+    }
     const given = new Map();
     for (const f of images) { const mm = ROLE_IMAGE.exec(path.basename(f)); check(mm, 'FIRST_INSTALL_IMAGE_FILE_NAME_REFUSED', path.basename(f)); given.set(mm[1], f); }
     const ids = localImagesOf(kit);
@@ -1080,8 +1125,19 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
       const pin = template?.imageDigests.get(name);
       let f = held ? path.join(durable, name) : given.get(id);
       if (!f && template && HEX64.test(pin ?? '')) {
-        f = await downloadAsset(ghCommand, repo, template.tag, name, prevStage);
-        check(await fileSha(f) === pin, 'PREPARE_PREVIOUS_IMAGE_NOT_ITS_SUMS', { asset: name, from: template.tag });
+        const fromRelease = async partial => {
+          const file = await downloadAsset(ghCommand, repo, template.tag, name, prevStage);
+          await fs.rename(file, partial).catch(async error => { if (error?.code !== 'EXDEV') throw error; await fs.copyFile(file, partial); });
+        };
+        // the cache only saves the download: a cache this machine cannot write leaves the image downloaded into the stage, as before
+        const taken = await takeByDigest({ root: cacheRoot, sha256: pin, name, download: fromRelease })
+          .catch(error => { if (!error?.syscall) throw error; return null; });
+        check(!taken?.problem, 'PREPARE_PREVIOUS_IMAGE_NOT_ITS_SUMS', { asset: name, from: template.tag });
+        f = taken?.file;
+        if (!f) {
+          f = await downloadAsset(ghCommand, repo, template.tag, name, prevStage);
+          check(await fileSha(f) === pin, 'PREPARE_PREVIOUS_IMAGE_NOT_ITS_SUMS', { asset: name, from: template.tag });
+        }
       }
       if (!f && !template) f = await previousImage({ ghCommand, repo, index, version, id, stage: prevStage });
       check(f, 'PREPARE_IMAGE_MISSING', { id, asset: `role-image-${id}.tar.gz`, note: 'give it with --image; the previous Release has none of that id' });
@@ -1132,13 +1188,14 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
       await checkStagedFiles(transportAssets, transportDigests);
       const subject = await (deps.checkCandidateBytes ?? checkCandidateBytes)({
         assets: [...releaseAssets, ...stagedCandidate.materialAssets], request,
-        acceptance: acceptanceOf(request, DRILL_RESERVED), directory: prereqDirectory, now,
+        acceptance: acceptanceOf(request, DRILL_RESERVED), directory: prereqAt, now,
       });
       if (deps.verifyWindowsPreflight) await deps.verifyWindowsPreflight(subject);
       else if (windowsPreflight !== undefined) checkWindowsPreflightRun(ghCommand, repo, windowsPreflight, subject);
     }
     lap(3);
-    // 4. The formal entry reconciles production for the staged commit before any tag, Release or index write.
+    // 4. The formal entry's production reconcile (started by prepareCommit beside the build and steps 0-3) is joined before any tag, Release
+    //    or index write.
     const migrationAdmission = await beforePublish?.();
     const verifyMain = beforePublish && (() => checkCommitOnMain(ghCommand, repo, s.commit, { exact: true }));
     if (numbered) {
@@ -1178,7 +1235,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     const placed = [];
     for (const [id, f] of files) { const to = path.join(out, `role-image-${id}.tar.gz`); if (path.resolve(f) !== path.resolve(to)) await fs.copyFile(f, to); placed.push(to); }
     const attached = await attachFirstInstallKit({ version, kit: kitFile, images: placed, repo, ghCommand, resume: true, stagedSums });
-    await checkRequestOnRelease({ ghCommand, repo, request, stage, kit: true, deps, now });
+    await checkRequestOnRelease({ ghCommand, repo, request, stage, kit: true, heldTar: tarAsset.file, deps, now });
     if (guarded) {
       await checkPublishedFiles({ names: [sums, ...entry, releaseAssets.at(-1)].map(a => a.name), digests: stagedCandidate.digests, ghCommand, repo, tag,
         stage: path.join(stage, 'verify-assets') });
@@ -1632,38 +1689,54 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(HEX40.test(commit ?? ''), 'COMMIT_MUST_BE_40_LOWERCASE_HEX');
   checkCommitOnMain(ghCommand, repo, commit, { exact: true });
-  const generationTags = deps.generationTags ?? githubGenerationTags(ghCommand, repo);
-  const existing = await fs.stat(dir).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
-  if (!existing) {
-    const version = await allocatePackageGeneration(generationTags);
-    await fs.mkdir(path.dirname(dir), { recursive: true });
-    const scratch = await fs.mkdtemp(path.join(path.dirname(dir), '.fleet-build-'));
-    const built = path.join(scratch, 'build');
-    try {
-      await (deps.buildUniversal ?? buildUniversal)({ repo: checkout, commit, version, out: built });
-      await fs.rename(built, dir);
-    } finally {
-      await fs.rm(scratch, { recursive: true, force: true });
-    }
-  }
-  const meta = (await fs.readdir(dir)).filter(n => /^fleet-node-g[0-9]{6}\.release\.json$/.test(n));
-  check(meta.length === 1, 'PUBLISH_BUILD_DIR_REFUSED');
-  const { release } = await readBuild(dir);
-  const s = release.source;
-  check(!requireDelivery || packageGenerationOf(s.version) >= STAGED_PREFLIGHT_GENERATION, 'FLEET_DELIVERY_GENERATION_REFUSED');
-  check(s.commit === commit && packageGenerationOf(s.version) > BASELINE_GENERATION, 'PREPARE_BUILD_NOT_THIS_COMMIT', s.commit);
-  const beforePublish = async () => {
-    if (deps.admitRelease) return admitFleetRelease({ repository: repo, commit, admit: deps.admitRelease });
-    const evidence = await reconcileFleetRelease(deps.release ?? fleetReleaseWorkflow({
+  // The production reconcile (release admission, the preflight run, the migrations production lacks, all inside reconcileFleetRelease in
+  // their order) depends only on the repository and this exact main commit: it starts here and runs beside the build and prepare's steps
+  // 0-3, and prepare's step 4 joins it before any tag, Release or index write, as before (468e0afd A1). Either side failing waits for the
+  // other to settle (a migration run is never left running unreported) and both are reported at once. The one difference: a local staging
+  // failure may now come after a migration reached production; what it applies depends only on this merged, green main commit, and the
+  // next publish reconciles the same way.
+  const reconciled = (async () => deps.admitRelease ? admitFleetRelease({ repository: repo, commit, admit: deps.admitRelease })
+    : reconcileFleetRelease(deps.release ?? fleetReleaseWorkflow({
       repository: repo, commit, runGh: (args, timeout) => gh(ghCommand, args, timeout),
-    }));
-    if (packageGenerationOf(s.version) < STAGED_PREFLIGHT_GENERATION) return evidence;
-    check(HEX64.test(evidence?.requirementsSha256 ?? '') && OPEN_RUN_ID.test(evidence.readRunId ?? '') &&
-      Array.isArray(evidence.dispatched) && (evidence.dispatched.length ? OPEN_RUN_ID.test(evidence.migrationRunId ?? '') : evidence.migrationRunId === null),
-    'FLEET_RELEASE_ADMISSION_REFUSED');
-    return { ...evidence, repository: repo, commit, status: 'PASS' };
-  };
-  return prepare({ ...options, version: s.version, dir, out, repo, ghCommand, deps: { ...deps, generationTags } }, beforePublish);
+    })))();
+  reconciled.catch(() => {});   // awaited at step 4 or on a failure below; never an unhandled rejection meanwhile
+  try {
+    const generationTags = deps.generationTags ?? githubGenerationTags(ghCommand, repo);
+    const existing = await fs.stat(dir).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    if (!existing) {
+      const version = await allocatePackageGeneration(generationTags);
+      await fs.mkdir(path.dirname(dir), { recursive: true });
+      const scratch = await fs.mkdtemp(path.join(path.dirname(dir), '.fleet-build-'));
+      const built = path.join(scratch, 'build');
+      try {
+        await (deps.buildUniversal ?? buildUniversal)({ repo: checkout, commit, version, out: built });
+        await fs.rename(built, dir);
+      } finally {
+        await fs.rm(scratch, { recursive: true, force: true });
+      }
+    }
+    const meta = (await fs.readdir(dir)).filter(n => /^fleet-node-g[0-9]{6}\.release\.json$/.test(n));
+    check(meta.length === 1, 'PUBLISH_BUILD_DIR_REFUSED');
+    const { release } = await readBuild(dir);
+    const s = release.source;
+    check(!requireDelivery || packageGenerationOf(s.version) >= STAGED_PREFLIGHT_GENERATION, 'FLEET_DELIVERY_GENERATION_REFUSED');
+    check(s.commit === commit && packageGenerationOf(s.version) > BASELINE_GENERATION, 'PREPARE_BUILD_NOT_THIS_COMMIT', s.commit);
+    const beforePublish = async () => {
+      const evidence = await reconciled;
+      if (deps.admitRelease || packageGenerationOf(s.version) < STAGED_PREFLIGHT_GENERATION) return evidence;
+      check(HEX64.test(evidence?.requirementsSha256 ?? '') && OPEN_RUN_ID.test(evidence.readRunId ?? '') &&
+        Array.isArray(evidence.dispatched) && (evidence.dispatched.length ? OPEN_RUN_ID.test(evidence.migrationRunId ?? '') : evidence.migrationRunId === null),
+      'FLEET_RELEASE_ADMISSION_REFUSED');
+      return { ...evidence, repository: repo, commit, status: 'PASS' };
+    };
+    return await prepare({ ...options, version: s.version, dir, out, repo, ghCommand, deps: { ...deps, generationTags } }, beforePublish);
+  } catch (error) {
+    const [settled] = await Promise.allSettled([reconciled]);
+    if (settled.status === 'fulfilled' || settled.reason === error) throw error;
+    const report = e => ({ code: e?.code ?? null, ...(e?.detail !== undefined ? { detail: e.detail } : {}),
+      ...(e?.code ? {} : { message: String(e?.message ?? e).slice(0, 300) }) });
+    fail('FLEET_PREPARE_AND_RELEASE_FAILED', { prepare: report(error), release: report(settled.reason) });
+  }
 }
 
 export async function main(argv, deps = {}) {
