@@ -324,7 +324,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const HOOK_VERSION = "native-admission-no-wait-v1";
-export const COMPONENT_VERSION = "1.0.9";
+export const COMPONENT_VERSION = "1.0.10";
 
 // Transient reads (see the header).
 export const READ_ATTEMPTS = 3;
@@ -527,12 +527,17 @@ export const INDEPENDENT_ADMISSION_APP_ID = 5368905;
 export const INDEPENDENT_ADMISSION_CHECK = "kooyumi-work-admission";
 const NATIVE_ADMISSION_ID = /^independent-ci:native-work-admission:(?:[a-f0-9]{64}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9}:a[1-9][0-9]{0,9}|v2:[a-f0-9]{64}:a[12]:c[a-f0-9]{8}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9})$/;
 
+// A kind of admission check of App 5368905: its name, the shape of its external_id, and whether its summary must name the
+// one pull request it admits. The PR admission is the default; the targeted-test admission (below) is the other.
+const NATIVE_ADMISSION_KIND = { name: INDEPENDENT_ADMISSION_CHECK, externalId: NATIVE_ADMISSION_ID, namesPullRequest: true };
 // observedAt: the time the pages were read (a number), or a clock read after the last page (a function; the hook passes its clock,
 // so a check completed while a read was tried again is judged at the time it was seen, not at a time taken before the retries).
-export async function nativeAdmissionCheck(fetchImpl, token, repository, headSha, prNumber, since, observedAt = Date.now) {
+// Besides the verdict: foreign (checks of that name on the head by another App), and for a completed check identified (its
+// external_id has the kind's shape) and timed (it belongs to this run's event), so a caller can say every item that failed.
+export async function nativeAdmissionCheck(fetchImpl, token, repository, headSha, prNumber, since, observedAt = Date.now, kind = NATIVE_ADMISSION_KIND) {
   const checks = [];
   for (let page = 1; page <= 10; page += 1) {
-    const body = await github(fetchImpl, token, `/repos/${repository}/commits/${headSha}/check-runs?check_name=${INDEPENDENT_ADMISSION_CHECK}&filter=all&per_page=100&page=${page}`);
+    const body = await github(fetchImpl, token, `/repos/${repository}/commits/${headSha}/check-runs?check_name=${kind.name}&filter=all&per_page=100&page=${page}`);
     if (!body || !Array.isArray(body.check_runs) || !Number.isSafeInteger(body.total_count)
       || body.total_count < 0 || body.total_count > 1000) throw new Error("Native admission checks are incomplete or malformed.");
     checks.push(...body.check_runs);
@@ -540,17 +545,48 @@ export async function nativeAdmissionCheck(fetchImpl, token, repository, headSha
     if (page === 10 || body.check_runs.length === 0) throw new Error("Native admission checks are incomplete.");
   }
   const observed = typeof observedAt === "function" ? observedAt() : observedAt;
-  const newest = checks.filter(check => check?.name === INDEPENDENT_ADMISSION_CHECK
-    && check.head_sha === headSha && Number(check.app?.id) === INDEPENDENT_ADMISSION_APP_ID)
-    .sort((a, b) => Number(b.id) - Number(a.id))[0] ?? null;
-  if (!newest || newest.status !== "completed") return { settled: false, check: newest, admitted: false };
+  const sameName = checks.filter(check => check?.name === kind.name && check.head_sha === headSha);
+  const own = sameName.filter(check => Number(check.app?.id) === INDEPENDENT_ADMISSION_APP_ID);
+  const foreign = sameName.length - own.length;
+  const newest = own.sort((a, b) => Number(b.id) - Number(a.id))[0] ?? null;
+  if (!newest || newest.status !== "completed") return { settled: false, check: newest, admitted: false, foreign };
   const named = [...String(newest.output?.summary ?? "").matchAll(/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#([0-9]{1,10})(?![0-9])/g)]
     .filter(match => match[1].toLowerCase() === repository.toLowerCase()).map(match => Number(match[2]));
   const started = Date.parse(newest.started_at);
   const completed = Date.parse(newest.completed_at);
-  const bound = NATIVE_ADMISSION_ID.test(String(newest.external_id ?? ""))
-    && named.length > 0 && named.every(number => number === Number(prNumber))
-    && Number.isSafeInteger(newest.id) && newest.id > 0
+  const identified = kind.externalId.test(String(newest.external_id ?? ""));
+  const timed = Number.isSafeInteger(newest.id) && newest.id > 0
+    && Number.isFinite(started) && Number.isFinite(completed) && completed >= started
+    && completed <= observed + SAME_EVENT_MS && Number.isFinite(since) && started >= since - SAME_EVENT_MS;
+  const bound = identified && timed
+    && (!kind.namesPullRequest || (named.length > 0 && named.every(number => number === Number(prNumber))));
+  return { settled: true, check: newest, admitted: bound && newest.conclusion === "success", foreign, identified, timed };
+}
+
+// 丁′ (PLAN-cicd-endstate-v3-20261130 1.2, 2.2): the hosted admission, kooyumi-admission-verified by the executor App 5164952,
+// is the PR head's admission too. Its external_id binds the PR (pr:<n>:run:<id>); the newest such check of this App on this head
+// for this PR decides. Keep the bindings identical to scripts/ci/clued-tree-reuse.mjs and .github/workflows/clued-admission.yml.
+export const HOSTED_ADMISSION_APP_ID = 5164952;
+export const HOSTED_ADMISSION_CHECK = "kooyumi-admission-verified";
+export async function hostedAdmissionCheck(fetchImpl, token, repository, headSha, prNumber, since, observedAt = Date.now) {
+  const checks = [];
+  for (let page = 1; page <= 10; page += 1) {
+    const body = await github(fetchImpl, token, `/repos/${repository}/commits/${headSha}/check-runs?check_name=${HOSTED_ADMISSION_CHECK}&filter=all&per_page=100&page=${page}`);
+    if (!body || !Array.isArray(body.check_runs) || !Number.isSafeInteger(body.total_count)
+      || body.total_count < 0 || body.total_count > 1000) throw new Error("Hosted admission checks are incomplete or malformed.");
+    checks.push(...body.check_runs);
+    if (checks.length >= body.total_count) break;
+    if (page === 10 || body.check_runs.length === 0) throw new Error("Hosted admission checks are incomplete.");
+  }
+  const observed = typeof observedAt === "function" ? observedAt() : observedAt;
+  const boundTo = (check) => /^pr:([1-9][0-9]{0,9}):run:[1-9][0-9]{0,19}$/.exec(String(check?.external_id ?? ""))?.[1];
+  const newest = checks.filter(check => check?.name === HOSTED_ADMISSION_CHECK && check.head_sha === headSha
+    && Number(check.app?.id) === HOSTED_ADMISSION_APP_ID && boundTo(check) === String(prNumber))
+    .sort((a, b) => Number(b.id) - Number(a.id))[0] ?? null;
+  if (!newest || newest.status !== "completed") return { settled: false, check: newest, admitted: false };
+  const started = Date.parse(newest.started_at);
+  const completed = Date.parse(newest.completed_at);
+  const bound = Number.isSafeInteger(newest.id) && newest.id > 0
     && Number.isFinite(started) && Number.isFinite(completed) && completed >= started
     && completed <= observed + SAME_EVENT_MS && Number.isFinite(since) && started >= since - SAME_EVENT_MS;
   return { settled: true, check: newest, admitted: bound && newest.conclusion === "success" };
@@ -590,7 +626,9 @@ async function residentStatusSaying(fetchImpl, token, repository, headSha) {
 // one (D6 N1). Each reads its own member PR runs below.
 const STAGING_WORKFLOWS = new Set(['.github/workflows/clued-required-tests.yml',
   '.github/workflows/clued-required-tests-windows.yml']);
-const STAGING_ACTOR = 'clued-ci-checks-turing-20261018[bot]';
+// Who may push the train's S (PLAN-cicd-endstate-v3-20261130 1.2, 丁′): the one list is TRAIN_LOGINS in
+// scripts/ci/clued-tree-reuse.mjs. Installed standalone and loaded from main, so this keeps a copy; a test compares the two.
+export const TRAIN_LOGINS = Object.freeze(['clued-ci-checks-turing-20261018[bot]', 'clued-admission[bot]']);
 const ADMISSION_STATE_VARIABLE = 'CLUED_MERGE_ADMISSION_STATE';
 const TRAIN_REPAIR_ACTOR_VARIABLE = 'CLUED_TRAIN_REPAIR_ACTOR_ID';
 // Protocol 2 activates this protected Git ref before its first staging push.
@@ -697,7 +735,7 @@ async function stagingAdmission({ env, fetchImpl, readFile, now, sleep, reposito
   const run = await github(fetchImpl, token, `/repos/${repository}/actions/runs/${runId}`);
   const attempt = attemptNumber(env.GITHUB_RUN_ATTEMPT ?? '1');
   if ((v2 && String(run?.id) !== runId) || run?.event !== 'push' || run.head_sha !== sha || run.head_branch !== 'clued-train/staging'
-    || run.path !== workflow || run.actor?.login !== STAGING_ACTOR
+    || run.path !== workflow || !TRAIN_LOGINS.includes(run.actor?.login)
     || attempt === null || run.run_attempt !== attempt || !Number.isFinite(Date.parse(run.created_at)))
     return refuse('run does not bind the workflow, App actor, attempt and S');
   const modeToken = v2 ? await readToken({ env, fetchImpl, readFile, now, repository, checksRead: true, modeRead: true }) : null;
@@ -710,7 +748,7 @@ async function stagingAdmission({ env, fetchImpl, readFile, now, sleep, reposito
     if (config.frozen) return refuse('merge admission is frozen');
     const actor = run.triggering_actor;
     if (!Number.isSafeInteger(actor?.id) || actor.id <= 0 || String(actor.id) !== config.recoveryActorId
-      || actor.type !== 'Bot' || !/^[a-z0-9-]+\[bot\]$/.test(actor.login ?? '') || actor.login === STAGING_ACTOR)
+      || actor.type !== 'Bot' || !/^[a-z0-9-]+\[bot\]$/.test(actor.login ?? '') || TRAIN_LOGINS.includes(actor.login))
       return refuse('rerun triggering actor is not the configured recovery App');
     if (attempt > REPAIR_ATTEMPTS_MAX) return refuse('the staging run exceeded its repair budget');
     if (env.GITHUB_JOB === GATE_JOB) {
@@ -755,10 +793,15 @@ async function stagingAdmission({ env, fetchImpl, readFile, now, sleep, reposito
       && candidate.path === workflow && candidate.pull_requests?.some(pull => pull.number === pr.number))
       .sort((a, b) => Number(b.id) - Number(a.id))[0];
     const since = Date.parse(latest?.created_at);
-    if (!Number.isFinite(since) || since < Date.parse(pr.created_at) || since > now() + SAME_EVENT_MS)
-      return refuse('member has no current PR workflow event');
-    const admission = await nativeAdmissionCheck(fetchImpl, token, repository, head, pr.number, since, now);
-    if (!admission.admitted) return refuse(`PR #${pr.number} has no successful exact-head Native admission`);
+    const event = Number.isFinite(since) && since >= Date.parse(pr.created_at) && since <= now() + SAME_EVENT_MS;
+    const native = event ? await nativeAdmissionCheck(fetchImpl, token, repository, head, pr.number, since, now) : null;
+    // 丁′: the required workflows have no PR run any more; the member's admission is then the hosted one, bound to this PR
+    // and no older than it. A failed read is no admission.
+    const hosted = native?.admitted ? null
+      : await hostedAdmissionCheck(fetchImpl, token, repository, head, pr.number, Date.parse(pr.created_at), now).catch(() => null);
+    if (!native?.admitted && !hosted?.admitted) return refuse(event
+      ? `PR #${pr.number} has no successful exact-head Native or hosted admission`
+      : `member has no current PR workflow event and PR #${pr.number} has no successful exact-head hosted admission`);
     members.push({ number: pr.number, head });
   }
   // Re-read all members after the proof reads, then main. A moved/closed PR
@@ -1023,6 +1066,76 @@ export function forkRefusal(pr, repository) {
     : head.toLowerCase() !== own ? `fork ${head}` : `base repository ${base ?? "(unreadable)"}`;
   return `pull request #${pr?.number ?? "(unknown)"} comes from ${from}, not ${repository}; a fork's head never runs on this runner`;
 }
+// targeted-admission:begin
+// V7's second kind of admission (PLAN-targeted-balanced-allocation-20261130 §12.1, Decision d4d78dc5). The targeted-tests
+// workflow is dispatched on the default branch and runs inputs.sha, a snapshot of a working tree nobody reviewed. It starts on
+// this runner only when every item holds, and a refusal names every item that does not:
+//   - the dispatch is on the default branch (the workflow's definition is the default branch's, not the snapshot's);
+//   - inputs.sha is a commit SHA and refs/heads/clued-test/<sha> of this repository points at it (no other ref admits);
+//   - that commit holds App 5368905's kooyumi-targeted-admission check: successful, its external_id a targeted admission id,
+//     of this run's event (the same window as the PR admission, SAME_EVENT_MS; an older admission is not replayed);
+//   - the repository is private (a public repository's snapshots go to hosted runners, §12.4);
+//   - never a fork pull request's head, admission or not (forkRefusal, as for a pull request's own jobs).
+// Who may ask for the admission is the service's rule, read from its node registration when it issues one: this hook
+// knows no node and no machine, so a node registered later is served with no change here.
+export const TARGETED_WORKFLOW = ".github/workflows/clued-targeted-tests.yml";
+export const TARGETED_ADMISSION_CHECK = "kooyumi-targeted-admission";
+export const TARGETED_REF_PREFIX = "refs/heads/clued-test/";
+const TARGETED_ADMISSION_KIND = { name: TARGETED_ADMISSION_CHECK, namesPullRequest: false,
+  externalId: /^independent-ci:targeted-admission:v1:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/ };
+async function targetedAdmission({ env, fetchImpl, readFile, now, repository, defaultBranch, token, run, runId, result }) {
+  const why = [];
+  if (result.ref !== `refs/heads/${defaultBranch}`) why.push(`dispatched on ${result.ref}, not ${defaultBranch}`);
+  const payload = JSON.parse(String(readFile(env.GITHUB_EVENT_PATH, "utf8")));
+  const input = payload?.inputs?.sha;
+  const sha = typeof input === "string" && /^[0-9a-f]{40}$/.test(input) ? input : null;
+  let check = null;
+  if (!sha) {
+    why.push("inputs.sha is not a 40-character commit SHA");
+  } else {
+    const name = `${TARGETED_REF_PREFIX}${sha}`;
+    const ref = await github(fetchImpl, token, `/repos/${repository}/git/ref/${name.slice("refs/".length)}`, { allowMissing: true });
+    if (!ref || Array.isArray(ref) || ref.ref !== name) why.push(`${name} does not exist`);
+    else if (ref.object?.type !== "commit") why.push(`${name} is not a commit`);
+    else if (ref.object.sha !== sha) why.push(`${name} points at ${ref.object.sha}`);
+    const since = Date.parse(run && run.created_at);
+    if (!Number.isFinite(since)) throw new Error(`run ${runId} has no created_at.`);
+    const checksToken = await readToken({ env, fetchImpl, readFile, now, repository, checksRead: true });
+    const admission = await nativeAdmissionCheck(fetchImpl, checksToken, repository, sha, null, since, now, TARGETED_ADMISSION_KIND);
+    check = admission.check;
+    if (!check) {
+      why.push(`no ${TARGETED_ADMISSION_CHECK} check from App ${INDEPENDENT_ADMISSION_APP_ID}${admission.foreign ? ` (${admission.foreign} by another App)` : ""}`);
+    } else if (!admission.settled) {
+      why.push(`targeted admission ${check.id} is not completed`);
+    } else {
+      if (check.conclusion !== "success") why.push(`targeted admission ${check.id} conclusion is ${check.conclusion}`);
+      if (!admission.identified) why.push(`targeted admission ${check.id} external_id is not a targeted admission id`);
+      if (!admission.timed) why.push(`targeted admission ${check.id} is not of this run's event`);
+    }
+    for (let page = 1; ; page += 1) {
+      const pulls = await github(fetchImpl, token, `/repos/${repository}/commits/${sha}/pulls?per_page=100&page=${page}`);
+      if (!Array.isArray(pulls)) throw new Error(`The pull requests of ${sha} are unreadable.`);
+      for (const pr of pulls) {
+        const fork = pr?.head?.sha === sha ? forkRefusal(pr, repository) : "";
+        if (fork) why.push(fork);
+      }
+      if (pulls.length < 100) break;
+      if (page === 10) throw new Error(`The pull requests of ${sha} are incomplete.`);
+    }
+  }
+  const repo = await github(fetchImpl, token, `/repos/${repository}`);
+  if (repo?.private !== true || repo.visibility !== "private") {
+    const seen = typeof repo?.visibility === "string" && repo.visibility !== "private" ? repo.visibility
+      : repo?.private === false ? "public" : "of unconfirmed visibility";
+    why.push(`repository is ${seen}, not private`);
+  }
+  result.allow = why.length === 0;
+  result.reason = result.allow
+    ? `targeted tests of ${sha}: targeted admission ${check.id} of App ${INDEPENDENT_ADMISSION_APP_ID} on ${TARGETED_REF_PREFIX}${sha}, private repository`
+    : `targeted tests of ${sha ?? "(no commit)"} refused: ${why.join("; ")}`;
+  return result;
+}
+// targeted-admission:end
 export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileSync, sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   now = () => Date.now(), timeoutSignal = null }) {
   const fetchImpl = hookReads({ env, fetchImpl: rawFetch, sleep, now, timeoutSignal });
@@ -1041,11 +1154,13 @@ export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileS
   const event = result.event;
   if (event === 'push' && result.ref === 'refs/heads/clued-train/staging' &&
     STAGING_WORKFLOWS.has(workflow) &&
-    env.GITHUB_ACTOR === STAGING_ACTOR) {
+    TRAIN_LOGINS.includes(env.GITHUB_ACTOR)) {
     return stagingAdmission({ env, fetchImpl, readFile, now, sleep, repository, defaultBranch, workflow, result });
   }
   const requiredDispatch = event === 'workflow_dispatch' && workflow === '.github/workflows/clued-required-tests.yml';
-  if (MAIN_EVENTS.has(event) && result.ref === mainRef && !requiredDispatch) {
+  // A dispatch on main starts as main does, except the two workflows that run a commit named in their inputs.
+  const targetedDispatch = event === 'workflow_dispatch' && workflow === TARGETED_WORKFLOW;
+  if (MAIN_EVENTS.has(event) && result.ref === mainRef && !requiredDispatch && !targetedDispatch) {
     // Re-review 7, m1: pull_request_target runs on the default branch's ref
     // whatever the pull request's base, and a workflow may check out that
     // base, which an Agent controls when it is another branch.
@@ -1084,6 +1199,7 @@ export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileS
       return result;
     }
     const file = workflow.slice(".github/workflows/".length);
+    if (targetedDispatch) return targetedAdmission({ env, fetchImpl, readFile, now, repository, defaultBranch, token, run, runId, result });
     if (requiredDispatch) {
       const payload = JSON.parse(String(readFile(env.GITHUB_EVENT_PATH, 'utf8')));
       const { pr: number, head } = payload?.inputs ?? {};
@@ -1165,7 +1281,13 @@ export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileS
     // independent CI's App 5368905. The legacy clued-work-admission.yml's state is not read and its
     // pull_request_target run never stands in, whether or not that workflow is enabled again.
     const nativeToken = await readToken({ env, fetchImpl, readFile, now, repository, checksRead: true });
-    const native = await nativeAdmissionCheck(fetchImpl, nativeToken, repository, pr.head.sha, pr.number, since, now);
+    const nativeCheck = await nativeAdmissionCheck(fetchImpl, nativeToken, repository, pr.head.sha, pr.number, since, now);
+    // 丁′: the executor App's hosted admission of this head for this PR in this event counts as well. One attempt, as the refusal
+    // here never waits; a failed read is no admission.
+    const hosted = nativeCheck.admitted ? null
+      : await hostedAdmissionCheck((url, init) => fetchImpl(url, { ...init, maxAttempts: 1 }), nativeToken, repository, pr.head.sha,
+        pr.number, since, now).catch(() => null);
+    const native = hosted?.admitted ? { ...hosted, kind: "hosted admission" } : { ...nativeCheck, kind: "Native admission" };
     const current = native.admitted ? await github(fetchImpl, token, `/repos/${repository}/pulls/${pr.number}`) : null;
     const same = current?.base?.ref === defaultBranch
       && current.base?.repo?.full_name?.toLowerCase() === repository.toLowerCase() && current.head?.sha === pr.head.sha;
@@ -1193,7 +1315,7 @@ export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileS
       }
     }
     result.allow = Boolean(native.admitted && live && repair.ok);
-    result.reason = `pull request #${pr.number} changes ${[...new Set(changed)].join(", ")}; Native admission ${native.check?.id ?? "absent"}: `
+    result.reason = `pull request #${pr.number} changes ${[...new Set(changed)].join(", ")}; ${native.kind} ${native.check?.id ?? "absent"}: `
       + `${result.allow ? `succeeded${merged ? "; merged with this head meanwhile" : ""}` : `not admitted (binding, current head, conclusion, freshness or rerun${repair.why ? `: ${repair.why}` : ""})`}${rerun}`;
     // 提交 D: no admission at all; the admission side's own words say why (CLAIM_NOT_CURRENT, a wait, a stop). Text only.
     if (!result.allow && !native.check) {

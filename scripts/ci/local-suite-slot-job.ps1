@@ -1,4 +1,4 @@
-param([switch]$Probe, [switch]$ResidentFiles, [string]$Directory, [string]$Node, [string]$Worker)
+param([switch]$Probe, [switch]$Usage, [switch]$ResidentFiles, [string]$Directory, [string]$Node, [string]$Worker)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
@@ -15,6 +15,7 @@ using System.Threading.Tasks;
 public static class LocalSuiteJob {
     private const int BasicAccounting = 1;
     private const int ExtendedLimits = 9;
+    private const int MemoryUsage = 28;
     private const uint KillOnClose = 0x2000;
     private const uint JobQuery = 0x0004;
     private const int FileNotFound = 2;
@@ -27,6 +28,9 @@ public static class LocalSuiteJob {
     private const uint WaitTimeout = 258;
     private const uint BelowNormalPriorityClass = 0x00004000;
     private const int DrainTimeoutMs = 10000;
+    // Job exit status of a suite stopped by the memory check below; the queue
+    // decides on the "preempted" receipt, since a suite may exit 3 by itself.
+    private const int PreemptedExit = 3;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct StartupInfo {
@@ -74,6 +78,17 @@ public static class LocalSuiteJob {
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryUsageInfo {
+        public ulong JobMemory, PeakJobMemoryUsed;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatus {
+        public uint Length, MemoryLoad;
+        public ulong TotalPhys, AvailPhys, TotalPageFile, AvailPageFile, TotalVirtual, AvailVirtual, AvailExtendedVirtual;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct Accounting {
         public long UserTime, KernelTime, PeriodUserTime, PeriodKernelTime;
         public uint PageFaults, TotalProcesses, ActiveProcesses, TerminatedProcesses;
@@ -87,6 +102,10 @@ public static class LocalSuiteJob {
     private static extern bool SetInformationJobObject(IntPtr job, int kind, ref Limits limits, int size);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool QueryInformationJobObject(IntPtr job, int kind, out Accounting accounting, int size, IntPtr returned);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool QueryInformationJobObject(IntPtr job, int kind, out MemoryUsageInfo usage, int size, IntPtr returned);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool TerminateJobObject(IntPtr job, uint exitCode);
     [DllImport("kernel32.dll")]
@@ -124,6 +143,37 @@ public static class LocalSuiteJob {
         }
         CloseHandle(job);
         return "live";
+    }
+
+    // Committed bytes of every process in the suite Job, the same quantity the
+    // host commit counter already includes.
+    public static string Usage(string request) {
+        IntPtr job = OpenJobObject(JobQuery, false, JobName(request));
+        if (job == IntPtr.Zero) {
+            int error = Marshal.GetLastWin32Error();
+            return error == FileNotFound ? "gone" : "unknown-" + error;
+        }
+        try {
+            MemoryUsageInfo info;
+            if (!QueryInformationJobObject(job, MemoryUsage, out info, Marshal.SizeOf(typeof(MemoryUsageInfo)), IntPtr.Zero))
+                return "unknown-" + Marshal.GetLastWin32Error();
+            return info.JobMemory.ToString();
+        } finally {
+            CloseHandle(job);
+        }
+    }
+
+    private static bool MemoryOf(IntPtr job, out MemoryUsageInfo info) {
+        return QueryInformationJobObject(job, MemoryUsage, out info, Marshal.SizeOf(typeof(MemoryUsageInfo)), IntPtr.Zero);
+    }
+
+    // Every suite steps aside while the host is below the line at which this
+    // profile suspends production (physical or commit), whatever its own need.
+    private static bool HostBelowSuspendLine(long suspendBytes) {
+        if (suspendBytes <= 0) return false;
+        var host = new MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(MemoryStatus)) };
+        if (!GlobalMemoryStatusEx(ref host)) return false;
+        return host.AvailPhys < (ulong)suspendBytes || host.AvailPageFile < (ulong)suspendBytes;
     }
 
     private static uint Active(IntPtr job) {
@@ -278,7 +328,7 @@ public static class LocalSuiteJob {
         }
     }
 
-    public static int Run(string requestPath, string node, string worker) {
+    public static int Run(string requestPath, string node, string worker, long suspendBytes) {
         IntPtr job = CreateJobObject(IntPtr.Zero, JobName(Path.GetFileName(requestPath)));
         int createError = Marshal.GetLastWin32Error();
         if (job == IntPtr.Zero) throw new Win32Exception(createError);
@@ -295,6 +345,7 @@ public static class LocalSuiteJob {
             if (input.ReadByte() != 1) return 1;
             Task<int> disconnect = Task.Run(() => input.ReadByte());
             int status = 1;
+            bool preempted = false;
             IntPtr child = IntPtr.Zero;
             try {
                 if (!disconnect.IsCompleted) child = StartWorker(job, node, worker);
@@ -305,6 +356,11 @@ public static class LocalSuiteJob {
                         break;
                     }
                     if (wait != WaitTimeout) throw new Win32Exception();
+                    if (HostBelowSuspendLine(suspendBytes)) {
+                        preempted = true;
+                        status = PreemptedExit;
+                        break;
+                    }
                 }
             } finally {
                 if (child != IntPtr.Zero) CloseHandle(child);
@@ -314,7 +370,11 @@ public static class LocalSuiteJob {
                     if (drain.ElapsedMilliseconds >= DrainTimeoutMs) throw new IOException("suite job drain timed out");
                     Thread.Sleep(20);
                 }
-                File.WriteAllText(Path.Combine(requestPath, "drained"), "");
+                // The drain receipt carries the Job's peak committed bytes for the next need.
+                MemoryUsageInfo usage;
+                string peak = MemoryOf(job, out usage) ? usage.PeakJobMemoryUsed.ToString() : "";
+                if (preempted) File.WriteAllText(Path.Combine(requestPath, "preempted"), "");
+                File.WriteAllText(Path.Combine(requestPath, "drained"), peak);
             }
             return status;
         } finally {
@@ -331,10 +391,17 @@ if ($Probe) {
     exit 0
 }
 
+if ($Usage) {
+    foreach ($request in (ConvertFrom-Json $env:CLUED_LOCAL_SUITE_JOB_PROBE)) {
+        "$request $([LocalSuiteJob]::Usage($request))"
+    }
+    exit 0
+}
+
 if ($ResidentFiles) {
     [LocalSuiteJob]::RunResidentFiles($Directory, $Node, $Worker)
     exit 0
 }
 
 $guard = ConvertFrom-Json $env:CLUED_LOCAL_SUITE_GUARD
-exit [LocalSuiteJob]::Run($guard.requestPath, $guard.node, $guard.worker)
+exit [LocalSuiteJob]::Run($guard.requestPath, $guard.node, $guard.worker, [long]$guard.suspendBytes)

@@ -22,7 +22,8 @@ import { TRAIN_BATCH_MEMBER_FIELDS, TRAIN_FAILURE, TRAIN_LANDING_INTENT_FIELDS, 
 
 export const LANDING_MODES = Object.freeze(['github-merge', 'push']);
 export const LANDING_DEFAULT = 'github-merge';
-export const BATCH_MAX_LIMIT = 4;
+// 批成员上限封顶 5（GitHub merge queue 默认 max_entries_to_merge 5）；服务端的批上限在 1..5 间自适应，组批取 min(上限, 可上车数)。
+export const BATCH_MAX_LIMIT = 5;
 // ADR 0018 §3 / ADR 0019: a batch of several PRs is tested as the cumulative merge T -> S1 = merge(T, H1) -> S2 = merge(S1, H2) -> ... -> S. The
 // bundle (build-bundle.ps1) and the workspace preparation (prepare-workspaces.py) take such an S only from a descriptor /4 that names
 // the members, and the resident writes /4 only with an installed Source and a Linux side that take it. Whether they do is not known

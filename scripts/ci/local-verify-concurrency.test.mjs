@@ -350,11 +350,12 @@ function probeRepository(t, { seconds, cancel = false }) {
       if (specifier !== './local-suite-slots.mjs') return next(specifier, context);
       const source = 'import { withLocalSuiteSlot as acquire } from ' + JSON.stringify(${JSON.stringify(slotModule)}) + ';'
         + 'export const withLocalSuiteSlot = (id, command) => {'
-        + ' const stop = new AbortController();'
+        + ' const stop = new AbortController(); let samples = 0;'
         + ' return acquire(id, command, { directory: ' + JSON.stringify(${JSON.stringify(queue)})
         + ', signal: stop.signal, probeMs: 200, capacity: {'
-        + ' needs: { physical: 1, commit: 1, cpu: 1 }, sample: () => ({ physical: 2, commit: 2, cpu: 2 }),'
-        + ' production: () => { if (!${cancel}) return null; setImmediate(() => stop.abort()); return "fixture CI is active"; }'
+        + ' needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }),'
+        + ' sample: () => { if (!${cancel}) return { physical: 2, commit: 2, cpu: 2 };'
+        + ' if (++samples > 1) stop.abort(); return { physical: 0, commit: 2, cpu: 2 }; }'
         + ' } }); };';
       return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
     }});`);
@@ -380,7 +381,8 @@ test('Windows local verification yields even with --no-yield and propagates canc
   const { base, main, changes, env, stamps } = probeRepository(t, { seconds: 0, cancel: true });
   const home = path.join(base, 'verify');
   const result = await runTool({ dir: changes[0].dir, main, env, home });
-  assert.match(result.output, /fixture CI is active/);
+  // The host is below the suite's memory need from the first sample: the run yields before anything starts.
+  assert.match(result.output, /queue position 1; holders: none; resources: physical memory/);
   assert.deepEqual(stampsOf(stamps), [], 'the candidate and baseline did not run');
   assert.equal(result.code, 130, result.output);
 });

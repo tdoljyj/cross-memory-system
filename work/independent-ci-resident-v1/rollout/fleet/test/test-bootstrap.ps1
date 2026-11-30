@@ -682,6 +682,65 @@ Case 'lifecycle:protected journal routing' {
     }
     [IO.File]::Delete($file)
 
+    # PR-bing (PLAN-cicd-endstate-s6-s8-20261130 section 11): G1-G5 again in the Broker's launch. Whatever journal another
+    # package left, of any lane or mode, the delivery takes over: its own operation, the local cursor kept; none refuses.
+    $staleOperation = '71000000-0000-4000-8000-000000000031'
+    $debugJournal = { param([string]$mode, [string]$step, [string]$grant)
+      $j = New-FleetProgress $prior $mode; $j.step = $step; $j.debugBaseSha256 = 'e' * 64; $j.debugGrantId = $grant
+      $j.maintenanceOperationId = $staleOperation; $j.bindingId = $bindingId; $j.bindingGeneration = 1; $j }
+    $otherAction = { param([string]$action) $subject = $prior.Clone(); $subject.action = $action
+      $j = New-FleetProgress $subject $action; $j.step = 'cleanup'; $j }
+    $brokerCases = [ordered]@{
+      'G1_DEBUG_REINSTALL' = (& $debugJournal 'Reinstall' 'install' $prior.grantId)
+      'G1_DEBUG_FRESH' = (& $debugJournal 'Fresh' 'launcher' $prior.grantId)
+      'G2_NONE' = $null
+      'G3_LEGACY_FRESH' = (& { $j = New-FleetProgress $prior 'Fresh'; $j.step = 'launcher'; $j })
+      'G4_REINSTALL' = (& { $j = New-FleetProgress $prior 'Reinstall'; $j.step = 'install'; $j.bindingId = $bindingId; $j.bindingGeneration = 1; $j })
+      'G5_SAME_GRANT_DEBUG' = (& $debugJournal 'Reinstall' 'install' $context.grantId)
+      'ROLLBACK' = (& $otherAction 'Rollback')
+      'RETIRE' = (& $otherAction 'Retire')
+    }
+    $brokerFailures = [Collections.Generic.List[string]]::new()
+    $deliveryJournal = ([Guid]$newDelivery.operationId).ToString('N')
+    # A Broker launch starts from a fresh context: drop the maintenance state earlier cases left on the shared one.
+    $outerContext = $context
+    $context = $context.Clone()
+    foreach ($key in @('maintenanceOperationId','requireFreshDrain')) { $context.Remove($key) }
+    foreach ($name in $brokerCases.Keys) {
+      $journalValue = $brokerCases[$name]
+      try {
+        if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) }
+        if ([IO.File]::Exists($newResult)) { [IO.File]::Delete($newResult) }
+        [void][IO.Directory]::CreateDirectory($root)
+        if ($journalValue) { Write-FleetProgress $file $journalValue }
+        # A formal Fresh journal of another package is archived; its round starts over under the delivery's operation.
+        $archives = $null -eq $journalValue -or ($journalValue.mode -ceq 'Fresh' -and -not (Get-Key $journalValue 'debugBaseSha256'))
+        $expectedJournal = if ($archives) { $deliveryJournal } else { $journalValue.operationId }
+        $carry = Get-FleetCarryDirectory @{operationId=$expectedJournal}
+        $fixture.Clear()
+        $fixture.delivery = $newDelivery; $fixture.newResult = $newResult
+        $fixture.serverOperation = $staleOperation
+        $fixture.clock = [DateTimeOffset]::Parse('2026-11-27T00:00:00Z')
+        Invoke-FixtureRouting $false 'Reinstall' $newReceipt -ZeroNodeConsent
+        $delist = $fixture['delist']
+        $intent = $fixture['intent']
+        if (-not ($fixture['error'] -ceq 'FIXTURE_BEFORE_CLEANUP' -and (Get-Key $delist 'operation_id') -ceq $newDelivery.operationId -and
+            (Get-Key $delist 'grant_id') -ceq $newDelivery.grantId -and (Get-FleetProgressMaintenanceId $intent) -ceq $newDelivery.operationId -and
+            (Get-Key $intent 'operationId') -ceq $expectedJournal -and (Get-Key $intent 'mode') -ceq 'Reinstall')) {
+          $brokerFailures.Add($name + ' error=' + $fixture['error'] + ' delist=' + (Get-Key $delist 'operation_id') +
+            ' intent=' + (Get-Key $intent 'operationId') + '/' + (Get-FleetProgressMaintenanceId $intent))
+        }
+      } catch { $brokerFailures.Add($name + ' threw ' + $_.Exception.Message) }
+    }
+    foreach ($archived in @(Get-ChildItem -LiteralPath $directory -Directory -Force | Where-Object { $_.Name -clike 'journal.archived-*' })) {
+      [IO.Directory]::Delete($archived.FullName, $true)
+    }
+    if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) }
+    [void][IO.Directory]::CreateDirectory($root)
+    $carry = $null
+    $context = $outerContext
+    Yes ($brokerFailures.Count -eq 0) ('lifecycle:broker-launch-takes-over-any-journal (' + ($brokerFailures -join ' | ') + ')')
+
     $fixture.Clear()
     $fresh = New-FleetProgress $context 'Fresh'; $fresh.step = 'launcher'
     Write-FleetProgress $file $fresh
@@ -1468,14 +1527,17 @@ Yes ($c -ccontains "RELEASE_SUMS_NAMES_FIRST_INSTALL_ASSET:role-image-$img.tar.g
 #      always did. Wrong bytes are refused and leave nothing; a store without it (404) leaves the directory as it was; a delivery, a
 #      debug round and an approved lane never fetch; the step's cache clean-up keeps the version's image digests.
 Case 'assets:role image from the shared store' {
-  foreach ($name in @('Add-StoredRoleImages', 'Get-ImageStoreUrl', 'Get-Prereq', 'Get-PrereqCacheRoot', 'Test-BootstrapElevatedLane', 'Remove-UnlistedPrereqCache')) {
+  foreach ($name in @('Add-StoredRoleImages', 'Get-RoleImageCacheFile', 'Get-ImageStoreUrl', 'Get-Prereq', 'Get-PrereqCacheRoot', 'Test-BootstrapElevatedLane', 'Remove-UnlistedPrereqCache')) {
     if (-not $functions.ContainsKey($name)) { throw ('missing:' + $name) }
     . ([scriptblock]::Create($functions[$name]))
   }
   $tagAssignment = $ast.Find({ param($a) $a -is [Management.Automation.Language.AssignmentStatementAst] -and $a.Left.Extent.Text -ceq '$ImageStoreTag' }, $true)
   if (-not $tagAssignment) { throw 'missing:$ImageStoreTag' }
   . ([scriptblock]::Create($tagAssignment.Extent.Text))
+  # A root as deep as a runner's temp directory, and more (a hosted runner's was 93 characters): every path the step writes under it
+  # has to stay inside MAX_PATH (259 characters), which a machine without long paths enforces and one with them does not.
   $storeTest = Join-Path $env:TEMP ('clued-image-store-' + [Guid]::NewGuid().ToString('N'))
+  if ($storeTest.Length -lt 120) { $storeTest += '-' + ('d' * (119 - $storeTest.Length)) }
   $WorkParent = Join-Path $storeTest 'bootstrap'
   $keptFrom = Get-Variable -Name From -Scope Script -ValueOnly -ErrorAction SilentlyContinue
   $script:From = Join-Path $storeTest 'from'
@@ -1490,15 +1552,18 @@ Case 'assets:role image from the shared store' {
   $without = @($reinstall + @("$t.first-install-kit.json", "$t.first-install.SHA256SUMS"))
   $acceptance = Join-Path $script:From "$t.acceptance.json"
   [IO.File]::WriteAllText($acceptance, '{"repository":"tdoljyj/cross-memory-system","version":"' + $v + '"}')
-  $wire = @{ probes = @(); gets = @(); status = 200; body = $imageBytes }
+  $wire = @{ probes = @(); gets = @(); paths = @(); status = 200; body = $imageBytes }
   function Get-ImageStoreLength([string]$url) { $wire.probes += $url; if ($wire.status -eq 404) { $null } else { [long]$wire.body.Length } }
-  function Receive-Prereq($item, [string]$partial) { $wire.gets += [string]$item['url']; [IO.File]::WriteAllBytes($partial, $wire.body); @{ state = 'complete' } }
+  function Receive-Prereq($item, [string]$partial) { $wire.gets += [string]$item['url']; $wire.paths += $partial; [IO.File]::WriteAllBytes($partial, $wire.body); @{ state = 'complete' } }
   function Stop-Bootstrap($step, $code, $detail) { throw $code }
   $placed = Join-Path $script:From $imageName
-  $cached = Join-Path $WorkParent ('prereq\' + $digest + '\' + $imageName)
+  # The cache paths come from the bootstrap's own function, never a file name written here.
+  $cached = Get-RoleImageCacheFile (Join-Path $WorkParent 'prereq') $digest
   $url = 'https://github.com/tdoljyj/cross-memory-system/releases/download/fleet-role-images/sha256-' + $digest + '.tar.gz'
   try {
     $out = Add-StoredRoleImages $listed $without $acceptance
+    $long = @(@($wire.paths) + @(Get-ChildItem -LiteralPath $storeTest -Recurse -Force | ForEach-Object { $_.FullName }) | Where-Object { $_.Length -gt 259 })
+    Yes ($wire.paths.Count -eq 1 -and $long.Count -eq 0) ('store:paths-within-MAX_PATH ' + (($long | ForEach-Object { [string]$_.Length + ':' + $_ }) -join ','))
     Yes ($out -ccontains $imageName -and (Test-AssetSet $out $release $listed $v $true @()).Count -eq 0) ('store:image-joins-the-asset-set ' + ($out -join ','))
     Yes ([IO.File]::Exists($placed) -and (Sha256File $placed) -ceq $digest) 'store:image-placed-under-its-listed-name'
     Yes ([IO.File]::Exists($cached) -and (Sha256File $cached) -ceq $digest) 'store:image-kept-in-the-prerequisite-cache'
@@ -1538,6 +1603,16 @@ Case 'assets:role image from the shared store' {
       Yes ($out -cnotcontains $imageName -and $wire.probes.Count -eq 0 -and -not [IO.File]::Exists($placed)) ('store:no-fetch-in-' + $lane)
       $delivery = $null; $DebugRound = $false; $approval = $null
     }
+    # G6 (PR-丙 重装不分代): the image only in the shared store, the elevated -StaleReinstall entry: taken by its digest as the
+    # window takes it, into the elevated lanes' cache, before the entry copies -From into its assets.
+    $FleetDebugRoot = Join-Path $storeTest 'debug'
+    function New-FleetDebugDirectory([string]$path) { [void][IO.Directory]::CreateDirectory($path) }
+    $StaleReinstall = $true; $wire.probes = @(); $wire.gets = @()
+    try { $out = Add-StoredRoleImages $listed $without $acceptance } finally { $StaleReinstall = $false }
+    $staleCached = Get-RoleImageCacheFile (Join-Path $FleetDebugRoot 'work\prereq') $digest
+    Yes ($out -ccontains $imageName -and [IO.File]::Exists($placed) -and (Sha256File $placed) -ceq $digest -and
+      [IO.File]::Exists($staleCached) -and $wire.gets.Count -eq 1 -and $wire.gets[0] -ceq $url) ('store:G6-stale-reinstall-fetches ' + ($wire.gets -join ','))
+    [IO.File]::Delete($placed)
     # No repository in the acceptance file: nothing to fetch from.
     [IO.File]::WriteAllText($acceptance, '{}'); $wire.probes = @()
     $out = Add-StoredRoleImages $listed $without $acceptance

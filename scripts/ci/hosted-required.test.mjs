@@ -94,11 +94,12 @@ test('选择套件的 --check 参数与自托管一致', () => {
 // 主机缺什么只由托管工作流自己声明（FABLE-hosted-windows-suites §2.3、§2.4）：唯一入口读 CLUED_CI_HOST_LACKS，
 // 不跑带 [needs:<能力>] 的用例。节点工作流若也设了它，节点上这些用例会悄悄不跑，所以 .github 下别处出现即红；
 // 托管的 Windows 套件步骤只声明 non-elevated（作业进程是提权管理员，日志已证实）。S8 删托管工作流时本条一起删。
-test('只有 hosted-required.yml 的 Windows 套件步骤声明 CLUED_CI_HOST_LACKS: non-elevated，.github 下别处出现即红', () => {
+test('只有 hosted-required.yml 的 Windows 套件步骤与定向测试的托管 job 声明 CLUED_CI_HOST_LACKS: non-elevated，.github 下别处出现即红', () => {
   const root = fileURLToPath(new URL('../../.github/', import.meta.url));
   const elsewhere = readdirSync(root, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
     .map(e => path.join(e.parentPath ?? e.path, e.name))
-    .filter(file => path.relative(root, file).replaceAll('\\', '/') !== 'workflows/hosted-required.yml')
+    // 定向测试工作流（任务 d54f6375）的托管 job 跑在同一种托管机上，同样声明；它的节点池 job 不声明（targeted-remote.test.mjs）。
+    .filter(file => !['workflows/hosted-required.yml', 'workflows/clued-targeted-tests.yml'].includes(path.relative(root, file).replaceAll('\\', '/')))
     .filter(file => readFileSync(file, 'utf8').includes('CLUED_CI_HOST_LACKS'))
     .map(file => path.relative(root, file).replaceAll('\\', '/'));
   assert.deepEqual(elsewhere, [], '只有托管工作流可以声明主机缺的能力');
@@ -453,4 +454,104 @@ test('汇总步骤实际执行，只有分片作业 result 为 success 才退出
       assert.equal(r.status, code, `${id} ${result || '(空)'}: ${r.stdout}${r.stderr}`);
     }
   }
+});
+
+// 任务 9037d5d5：Linux 的 Prepare declared Git 原先把 archive.ubuntu.com / security.ubuntu.com 写死，绕开托管 runner 自带的就近镜像，
+// run 46426199994 十个 Linux 分片全卡在公网主站 InRelease。各套件的仓库地址改从 runner 自己的 apt 源配置读（deb822 的
+// ubuntu.sources 或旧式 sources.list），读不到才回落主站。这一步原文真跑：/etc/apt/ 换成假目录，apt-get、apt-cache、dpkg-deb
+// 换成桩，看写进 sources.list 的是什么；版本校验、signed-by、Error-Mode=any、只 download 不 install 照旧。
+const KEYRING = '/usr/share/keyrings/ubuntu-archive-keyring.gpg';
+function prepareGitRun(etc) {
+  const block = [...jobs(text).values()].find(b => b.includes('- &prepare-linux-git\n'));
+  assert.ok(block, '没有作业定义 &prepare-linux-git');
+  const { run } = stepOf(block.replace('- &prepare-linux-git\n        name:', '- name:'), 'Prepare declared Git');
+  const root = mkdtempSync(path.join(tmpdir(), 'clued-hosted-apt-mirror-'));
+  try {
+    const apt = path.join(root, 'etc-apt');
+    for (const [file, body] of Object.entries(etc)) {
+      mkdirSync(path.dirname(path.join(apt, file)), { recursive: true });
+      writeFileSync(path.join(apt, file), body);
+    }
+    mkdirSync(path.join(root, 'trusted', 'config'), { recursive: true });
+    writeFileSync(path.join(root, 'trusted', 'config', 'ci-toolchain.json'), '{ "linux": { "git": "2.43.0" } }\n');
+    mkdirSync(path.join(root, 'temp'));
+    const capture = fwd(path.join(root, 'captured'));
+    const stubs = `
+apt-get() {
+  case "$1" in
+    update) [[ "$*" == 'update -o APT::Update::Error-Mode=any' ]] || return 9; cp sources.list '${capture}.sources'; cp "$APT_CONFIG" '${capture}.conf' ;;
+    download) [[ $# == 2 ]] || return 9; echo "$2" > '${capture}.download'; : > git_2.43.0-1ubuntu1_amd64.deb ;;
+    *) return 9 ;;
+  esac
+}
+apt-cache() { echo '  Candidate: 1:2.43.0-1ubuntu1'; }
+dpkg-deb() { mkdir -p package/usr/bin; printf '#!/bin/sh\\necho "git version 2.43.0"\\n' > package/usr/bin/git; chmod +x package/usr/bin/git; }
+`;
+    const real = run.split('/etc/apt/').length - 1;
+    const script = run.replaceAll('/etc/apt/', `${fwd(apt)}/`);
+    const r = spawnSync(BASH, ['--noprofile', '--norc', '-eo', 'pipefail', '-c', stubs + script], {
+      cwd: root, encoding: 'utf8',
+      env: { ...process.env, RUNNER_TEMP: fwd(path.join(root, 'temp')), GITHUB_PATH: fwd(path.join(root, 'github-path')) },
+    });
+    const read = suffix => existsSync(`${capture}${suffix}`) ? readFileSync(`${capture}${suffix}`, 'utf8') : null;
+    return { real, status: r.status, out: `${r.stdout}${r.stderr}`, sources: read('.sources'), conf: read('.conf'), download: read('.download') };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+const debLines = (main, updates, security) => [
+  `deb [signed-by=${KEYRING}] ${main} noble main`,
+  `deb [signed-by=${KEYRING}] ${updates} noble-updates main`,
+  `deb [signed-by=${KEYRING}] ${security} noble-security main`,
+];
+const sourceLines = r => (r.sources ?? '').split('\n').filter(Boolean);
+function assertPrepared(r) {
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /^git version 2\.43\.0$/m);
+  assert.equal(r.download, 'git=1:2.43.0-1ubuntu1\n', '只 download 声明版本的包');
+  assert.match(r.conf, /^Dir::Etc::sourceparts "-";$/m, '仍只用本步写的 sources.list，不读系统源目录');
+}
+
+test('Linux 的 Git 准备步骤从 runner 的 apt 源配置读镜像，不再只认写死的 archive.ubuntu.com', { skip: noBash }, () => {
+  // GitHub 托管 runner 的 deb822 样式：主套件指 runner 的镜像列表，安全套件另一个地址；deb-src 段和停用段不算。
+  const r = prepareGitRun({
+    'sources.list.d/ubuntu.sources': [
+      'Types: deb-src', 'URIs: http://src.example.invalid/ubuntu/', 'Suites: noble noble-updates noble-security', 'Components: main', '',
+      'Types: deb', 'URIs: http://disabled.example.invalid/ubuntu/', 'Suites: noble noble-updates noble-security', 'Components: main',
+      'Enabled: no', '',
+      '# comment', 'Types: deb', 'URIs: mirror+file:/etc/apt/apt-mirrors.txt', 'Suites: noble noble-updates noble-backports',
+      'Components: main restricted universe multiverse', `Signed-By: ${KEYRING}`, '',
+      'Types: deb', 'URIs: http://azure.archive.ubuntu.com/ubuntu/', 'Suites: noble-security',
+      'Components: main restricted universe multiverse', `Signed-By: ${KEYRING}`, '',
+    ].join('\n'),
+    'sources.list': '# Ubuntu sources have moved to /etc/apt/sources.list.d/ubuntu.sources\n',
+  });
+  assert.ok(r.real >= 2, `这一步要读 runner 的 /etc/apt/ 源配置（ubuntu.sources 与 sources.list），现只出现 ${r.real} 处`);
+  assertPrepared(r);
+  assert.doesNotMatch(r.sources, /archive\.ubuntu\.com\/ubuntu |security\.ubuntu\.com/, 'runner 配了镜像就不该再直连公网主站');
+  assert.deepEqual(sourceLines(r), debLines('mirror+file:/etc/apt/apt-mirrors.txt', 'mirror+file:/etc/apt/apt-mirrors.txt',
+    'http://azure.archive.ubuntu.com/ubuntu/'));
+});
+
+test('Linux 的 Git 准备步骤兼容旧式 sources.list，主套件与安全套件各取各的地址', { skip: noBash }, () => {
+  const r = prepareGitRun({
+    'sources.list': [
+      '# deb http://commented.example.invalid/ubuntu/ noble main',
+      'deb-src http://src.example.invalid/ubuntu/ noble main',
+      `deb [arch=amd64 signed-by=${KEYRING}] http://azure.archive.ubuntu.com/ubuntu/ noble main restricted`,
+      'deb http://azure.archive.ubuntu.com/ubuntu/ noble-updates main restricted',
+      'deb http://security.example.invalid/ubuntu/ noble-security main',
+      '',
+    ].join('\n'),
+  });
+  assertPrepared(r);
+  assert.deepEqual(sourceLines(r), debLines('http://azure.archive.ubuntu.com/ubuntu/', 'http://azure.archive.ubuntu.com/ubuntu/',
+    'http://security.example.invalid/ubuntu/'));
+});
+
+test('Linux 的 Git 准备步骤在 runner 没配 Ubuntu 源时回落公网主站', { skip: noBash }, () => {
+  const r = prepareGitRun({});
+  assertPrepared(r);
+  assert.deepEqual(sourceLines(r), debLines('https://archive.ubuntu.com/ubuntu', 'https://archive.ubuntu.com/ubuntu',
+    'https://security.ubuntu.com/ubuntu'));
 });

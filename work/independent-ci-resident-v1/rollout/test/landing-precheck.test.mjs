@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { ghPort, landingPrecheck, MAIN_RULESET_ID, SNAPSHOT_CONTRACT } from '../landing-precheck.mjs';
+import { clickPrecheck, FINAL_REQUIRED, ghPort, landingPrecheck, MAIN_RULESET_ID, SNAPSHOT_CONTRACT } from '../landing-precheck.mjs';
 
 const REPO = 'o/r', APP = 5368905, GHA = 15368, FF = 27500001;
 const sha = n => n.toString(16).padStart(40, '0');
@@ -454,4 +454,101 @@ test('S7 C2 (must-red): the scaffold bypass list not exactly the App, or push la
   // --after: P6 judges the route; P3 does not read the missing items there
   const after = s7World(); after.status.train.last.landing = { route: 'push', missing: [], bypass: { main: 'always', independent: 'never' } };
   assert.equal((await run(after, 'after', { only: ['P3'] })).items.P3.pass, true);
+});
+
+// ---- PLAN-cicd-endstate-s6-s8 PR-戊 4 (N11): the Owner's one click (enable #292, disable the scaffold). Before it: the draft of #292
+// is the final ruleset word for word and the fast-forward-only ruleset is there with nobody on its bypass list. After it: the first
+// pull request merged in hosted mode.
+const HOSTED_APP = 5164952, SCAFFOLD_ID = 27843120;
+const STAGING_ID = 27437951;
+const TRAIN_APPS = () => [APP, HOSTED_APP].map(actor_id => ({ actor_id, actor_type: 'Integration', bypass_mode: 'always' }));
+function clickWorld() {
+  const final = [...FINAL_REQUIRED.map(c => ({ ...c }))];
+  const main = { id: MAIN_RULESET_ID, name: 'main write policy', target: 'branch', enforcement: 'disabled', updated_at: iso(NOW - 3_600_000),
+    conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } }, bypass_actors: TRAIN_APPS(),
+    rules: [{ type: 'deletion' }, { type: 'pull_request', parameters: { allowed_merge_methods: ['merge'] } },
+      { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true, required_status_checks: final } }] };
+  const staging = { id: STAGING_ID, name: 'staging', target: 'branch', enforcement: 'active',
+    conditions: { ref_name: { include: ['refs/heads/clued-staging/**'], exclude: [] } }, bypass_actors: TRAIN_APPS(), rules: [{ type: 'creation' }, { type: 'update' }] };
+  const ff = { id: FF, name: 'main fast-forward only', target: 'branch', enforcement: 'active',
+    conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } }, bypass_actors: [], rules: [{ type: 'deletion' }, { type: 'non_fast_forward' }] };
+  const scaffold = { id: SCAFFOLD_ID, name: 'hosted scaffold', target: 'branch', enforcement: 'active',
+    conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } }, bypass_actors: [], rules: [{ type: 'required_status_checks', parameters: { required_status_checks: [] } }] };
+  const w = { rulesets: new Map([[MAIN_RULESET_ID, main], [FF, ff], [SCAFFOLD_ID, scaffold], [STAGING_ID, staging]]), pulls: [], checks: new Map(), calls: [] };
+  w.required = () => w.rulesets.get(MAIN_RULESET_ID).rules.find(r => r.type === 'required_status_checks').parameters;
+  const answer = raw => {
+    const r = raw.replace(/[?&]per_page=100&page=\d+$/, '');
+    w.calls.push(r);
+    let m;
+    if (r === `repos/${REPO}/rulesets?includes_parents=true`) return [...w.rulesets.values()].map(({ id, name, target, enforcement }) => ({ id, name, target, enforcement }));
+    if ((m = /^repos\/o\/r\/rulesets\/(\d+)$/.exec(r))) { if (!w.rulesets.has(Number(m[1]))) throw new Error('HTTP 404'); return structuredClone(w.rulesets.get(Number(m[1]))); }
+    if (r === `repos/${REPO}/pulls?state=closed&base=main&sort=updated&direction=desc`) return w.pulls;
+    if ((m = /^repos\/o\/r\/commits\/([0-9a-f]{40})\/check-runs\?check_name=kooyumi-admission-verified&filter=all$/.exec(r))) return { check_runs: w.checks.get(m[1]) ?? [] };
+    throw new Error(`unexpected route ${r}`);
+  };
+  w.gh = { get: async r => answer(r), paged: async (r, key) => { const b = answer(r); return key ? b[key] : b; } };
+  w.run = mode => clickPrecheck({ mode, repo: REPO, gh: w.gh, clock: () => NOW });
+  return w;
+}
+
+test('N11 pre-click: GO when the draft of #292 is the final ruleset and the fast-forward-only ruleset has no bypass; reads only', async () => {
+  const w = clickWorld();
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'GO', JSON.stringify(r));
+  assert.deepEqual(Object.keys(r.items), ['draft', 'fastForwardOnly', 'staging']);
+  assert.deepEqual(FINAL_REQUIRED.map(c => `${c.context}@${c.integration_id}`), ['gitleaks@15368', 'trivy@15368', 'contract-placement@15368', 'ci-suites@15368',
+    'clued-cloud-tests@15368', 'migration-verify@15368', 'ci-suites-windows@15368', 'kooyumi-admission-verified@5164952']);
+});
+
+test('N11 pre-click: one check too many, one too few, one more on the bypass list and a bypass on the fast-forward-only ruleset are all listed at once', async () => {
+  const w = clickWorld();
+  const p = w.required();
+  p.required_status_checks.push({ context: 'kooyumi-merge-slot', integration_id: APP });
+  p.required_status_checks.splice(p.required_status_checks.findIndex(c => c.context === 'trivy'), 1);
+  w.rulesets.get(MAIN_RULESET_ID).bypass_actors.push({ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' });
+  w.rulesets.get(FF).bypass_actors.push({ actor_id: 1, actor_type: 'OrganizationAdmin', bypass_mode: 'always' });
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO');
+  assert.deepEqual(r.items.draft.failed, ['REQUIRED_EXTRA:kooyumi-merge-slot@5368905', 'REQUIRED_MISSING:trivy@15368', 'BYPASS_EXTRA:RepositoryRole:5:always']);
+  assert.deepEqual(r.items.fastForwardOnly.failed, [`BYPASS_NOT_EMPTY:${FF}:OrganizationAdmin:1:always`]);
+  // The rest of the draft word for word as well: strict off, the App missing from the bypass list, a check pinned to another App.
+  const v = clickWorld();
+  v.required().strict_required_status_checks_policy = false;
+  v.rulesets.get(MAIN_RULESET_ID).bypass_actors = [];
+  v.required().required_status_checks.find(c => c.context === 'kooyumi-admission-verified').integration_id = APP;
+  v.rulesets.delete(FF);
+  const s = await v.run('pre-click');
+  assert.deepEqual(s.items.draft.failed, ['REQUIRED_EXTRA:kooyumi-admission-verified@5368905', 'REQUIRED_MISSING:kooyumi-admission-verified@5164952',
+    'BYPASS_MISSING:Integration:5368905:always', 'BYPASS_MISSING:Integration:5164952:always', 'STRICT_OFF']);
+  assert.deepEqual(s.items.fastForwardOnly.failed, ['NO_FAST_FORWARD_ONLY_RULESET']);
+});
+
+test('N11 pre-click (public train): both train Apps on the bypass list of #292 and of the staging ruleset, nobody else', async () => {
+  const w = clickWorld();
+  assert.equal((await w.run('pre-click')).items.staging.pass, true);
+  w.rulesets.get(MAIN_RULESET_ID).bypass_actors.pop();
+  w.rulesets.get(STAGING_ID).bypass_actors = [{ actor_id: APP, actor_type: 'Integration', bypass_mode: 'always' }, { actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }];
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO');
+  assert.deepEqual(r.items.draft.failed, ['BYPASS_MISSING:Integration:5164952:always']);
+  assert.deepEqual(r.items.staging.failed, ['BYPASS_EXTRA:RepositoryRole:5:always', 'BYPASS_MISSING:Integration:5164952:always']);
+});
+
+test('N11 post-click: GO once #292 is in force as the final ruleset, the scaffold is off, and a pull request has merged on a green hosted admission', async () => {
+  const w = clickWorld();
+  let r = await w.run('post-click');
+  assert.deepEqual([r.verdict, r.items.switched.failed, r.items.firstHostedMerge.failed], ['NO-GO', ['MAIN_RULESET_NOT_ACTIVE', 'SCAFFOLD_STILL_ACTIVE'], ['NO_PULL_REQUEST_MERGED_SINCE_THE_CLICK']]);
+  w.rulesets.get(MAIN_RULESET_ID).enforcement = 'active'; w.rulesets.get(SCAFFOLD_ID).enforcement = 'disabled';
+  // merged before the click, closed without a merge, and merged after it on the unfinished (node mode) check: none is the one
+  w.pulls.push({ number: 1, merged_at: iso(NOW - 2 * 3_600_000), head: { sha: sha(1) } }, { number: 2, merged_at: null, head: { sha: sha(2) } },
+    { number: 3, merged_at: iso(NOW - 60_000), head: { sha: sha(3) } });
+  w.checks.set(sha(1), [{ id: 1, name: 'kooyumi-admission-verified', head_sha: sha(1), app: { id: HOSTED_APP }, status: 'completed', conclusion: 'success' }]);
+  w.checks.set(sha(3), [{ id: 3, name: 'kooyumi-admission-verified', head_sha: sha(3), app: { id: HOSTED_APP }, status: 'completed', conclusion: 'success' },
+    { id: 4, name: 'kooyumi-admission-verified', head_sha: sha(3), app: { id: HOSTED_APP }, status: 'in_progress', conclusion: null }]);
+  r = await w.run('post-click');
+  assert.deepEqual([r.verdict, r.items.switched.pass, r.items.firstHostedMerge.failed], ['NO-GO', true, ['NO_PULL_REQUEST_MERGED_ON_A_GREEN_HOSTED_ADMISSION']]);
+  w.pulls.push({ number: 4, merged_at: iso(NOW - 30_000), head: { sha: sha(4) } });
+  w.checks.set(sha(4), [{ id: 5, name: 'kooyumi-admission-verified', head_sha: sha(4), app: { id: HOSTED_APP }, status: 'completed', conclusion: 'success' }]);
+  r = await w.run('post-click');
+  assert.deepEqual([r.verdict, r.items.firstHostedMerge.pr], ['GO', 4]);
 });

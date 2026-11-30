@@ -63,7 +63,7 @@ import { runStrictLane, strictIdentity, strictSettingsDigest, strictReadiness, s
 import { ScanProgress } from './train-scan-progress.mjs';
 import { layerOf, loadPolicy } from '../../../../../scripts/ci/merge-admission-policy.mjs';
 import { resolvePRTaskBinding } from '../../../../../scripts/ci/clued-pr-task-binding.mjs';
-import { STAGING_REF, STAGING_TMP_REF, effectiveBatchMax, pickMembers, bisectAfter, readBatchChain, readStageTrainLandingFact, readLandingRoute,
+import { BATCH_MAX_LIMIT, STAGING_REF, STAGING_TMP_REF, effectiveBatchMax, pickMembers, bisectAfter, readBatchChain, readStageTrainLandingFact, readLandingRoute,
   invalidateTrainIntent, publishTrainStaging, reconcileTrainIntent, trainMainContains, validTrainMembers, fixTrainMarker, sharedTrainMembers,
   TRAIN_STAGING_WORKFLOWS, runsOfRequired, ABSENT_OID, exactTrainChecksDecision, TRAIN_LANDING_CHECK_FAILED } from './train-landing.mjs';
 import { createSharedTrainPorts } from './train-shared-ports.mjs';
@@ -262,7 +262,8 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     const pending = await command('work_pending');
     if (pending?.status !== 'ok' || !Array.isArray(pending.work) || pending.work.length > 32
       || !Array.isArray(pending.queue) || pending.queue.length > RIDER_MAX_READS
-      || typeof pending.active_batch !== 'boolean' || ![1, 2, 3].includes(pending.batch_max)
+      || typeof pending.active_batch !== 'boolean'
+      || !Number.isSafeInteger(pending.batch_max) || pending.batch_max < 1 || pending.batch_max > BATCH_MAX_LIMIT
       || typeof pending.policy_version !== 'string' || !pending.policy_version)
       fail('TRAIN_SOURCE_UNREADABLE');
     if (Object.hasOwn(pending, 'holder_package')) {
@@ -303,7 +304,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     const reconcile = pending.work.find(item => item.reconcile === true && item.action !== 'batch_acquire');
     if (reconcile && typeof train.resumeHead === 'function') { fx.n++; await train.resumeHead(reconcile); return waiting(); }
     const dueBatch = pending.work.find(item => item.action === 'batch_acquire');
-    const receiveMax = trainLanding.batchChain === true ? 4 : 1;
+    const receiveMax = trainLanding.batchChain === true ? BATCH_MAX_LIMIT : 1;
     if (dueBatch && HASH.test(dueBatch.batchId ?? '') && Number.isSafeInteger(dueBatch.member_count)
       && dueBatch.member_count > 0 && dueBatch.member_count <= receiveMax) {
       const batch = await command('batch_acquire', { batchId: dueBatch.batchId });
