@@ -123,10 +123,46 @@ jobs:
           Acquire::Retries "2";
           EOF
           keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+          # Each suite from the runner's own apt sources: hosted runners name a nearby mirror there, and the public archive
+          # reached directly timed out on every Linux shard (run 46426199994). The public archive only when the runner names none.
+          repository() {
+            local suite=$1 fallback=$2 uri='' file files=()
+            for file in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
+              if [[ -r "$file" ]]; then files+=("$file"); fi
+            done
+            if (( ${#files[@]} )); then
+              uri=$(awk -v suite="$suite" '
+                function has(list, word,   n, i, w) { n = split(list, w); for (i = 1; i <= n; i++) if (w[i] == word) return 1; return 0 }
+                function stanza(   u) {
+                  split(f["uris"], u)
+                  if (has(f["types"], "deb") && tolower(f["enabled"]) !~ /no/ && has(f["suites"], suite) && has(f["components"], "main") && u[1] != "") {
+                    print u[1]; found = 1; exit
+                  }
+                  split("", f); field = ""
+                }
+                FNR == 1 { stanza() }
+                FILENAME ~ /\.sources$/ {
+                  if ($0 ~ /^#/) next
+                  if ($0 ~ /^[ \t]*$/) { stanza(); next }
+                  if ($0 ~ /^[ \t]/) value = $0
+                  else { field = tolower($0); sub(/:.*/, "", field); value = $0; sub(/^[^:]*:/, "", value) }
+                  f[field] = f[field] " " value
+                  next
+                }
+                {
+                  line = $0; sub(/#.*/, "", line)
+                  if ((a = index(line, "[")) && (b = index(line, "]")) > a) line = substr(line, 1, a - 1) " " substr(line, b + 1)
+                  n = split(line, w)
+                  if (w[1] == "deb" && w[3] == suite) for (i = 4; i <= n; i++) if (w[i] == "main") { print w[2]; found = 1; exit }
+                }
+                END { if (!found) stanza() }' "${files[@]}")
+            fi
+            printf '%s\n' "${uri:-$fallback}"
+          }
           cat >sources.list <<EOF
-          deb [signed-by=$keyring] https://archive.ubuntu.com/ubuntu noble main
-          deb [signed-by=$keyring] https://archive.ubuntu.com/ubuntu noble-updates main
-          deb [signed-by=$keyring] https://security.ubuntu.com/ubuntu noble-security main
+          deb [signed-by=$keyring] $(repository noble https://archive.ubuntu.com/ubuntu) noble main
+          deb [signed-by=$keyring] $(repository noble-updates https://archive.ubuntu.com/ubuntu) noble-updates main
+          deb [signed-by=$keyring] $(repository noble-security https://security.ubuntu.com/ubuntu) noble-security main
           EOF
           apt-get update -o APT::Update::Error-Mode=any
           package=$(LC_ALL=C apt-cache policy git | awk '$1 == "Candidate:" { print $2 }')
