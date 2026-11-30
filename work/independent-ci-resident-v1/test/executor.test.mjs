@@ -442,19 +442,83 @@ test('a role probe whose child timed out after a proven cleanup is uncertain: no
   assert.equal(await w.exec.roleProbeMaintenance({ watch: { key: 'k', pr: 884, lastEnd: Number.NaN } }), null);
   assert.equal(await w.ledger.halted(), null); assert.deepEqual(w.exec.queueWatchBook.get('k').failures, 1);
 });
-test('a role probe ending without proven cleanup, busy, or with a missing outcome still HALTs', async t => {
+// Task 2edb6c2c: the endings are told apart by their proof, not by their code. Both cleanup proofs and an outcome that is absent or
+// says nothing ran and nothing was published: the role is only unknown (uncertain). BROKER_BUSY stays a HALT whatever its proof says:
+// another swap (a crashed process's leftover) holds the broker, which this probe's proofs do not cover (roleProbeRecover).
+test('a role probe ending without proven cleanup or busy still HALTs; a completed child without an outcome is uncertain', async t => {
   const endings = {
     'a process left in the tree': probeStageEnding({ receipt: { tree_cleanup_confirmed: false, tree_active_processes: 1 } }),
     'a timeout fact that claims one live process': (() => { const e = probeStageEnding(); return { ...e, proof: { ...e.proof, windowsTreeZero: false } }; })(),
     'a timeout whose runner was not read back': (() => { const e = probeStageEnding(); return { ...e, proof: { ...e.proof, serviceOriginalStopped: false } }; })(),
     'the broker busy with the original restored': probeStageEnding({ broker: { ok: false, code: 'BROKER_BUSY', started: false, startCallIssued: false, helperPid: null, stoppedInTime: false } }),
+  };
+  const uncertain = {
     'a completed child without an outcome': probeStageEnding({ receipt: { state: 'FIXED_CHILD_COMPLETED', failure_code: null, node_exit_code: 0, timed_out: false } }),
   };
   assert.deepEqual([endings['the broker busy with the original restored'].code, endings['the broker busy with the original restored'].proof], ['BROKER_BUSY', { windowsTreeZero: true, serviceOriginalStopped: true }]);
-  assert.equal(endings['a completed child without an outcome'].code, 'STAGE_OUTCOME_MISSING');
+  assert.deepEqual([uncertain['a completed child without an outcome'].code, uncertain['a completed child without an outcome'].proof, uncertain['a completed child without an outcome'].outcome],
+    ['STAGE_OUTCOME_MISSING', { windowsTreeZero: true, serviceOriginalStopped: true }, null]);
   for (const [name, ending] of Object.entries(endings)) {
     const f = await executorFixture(t);
     f.engine.runRoleProbe = async () => ending;
+    assert.equal((await f.exec.tick()).state, 'HALTED', name);
+    assert.equal((await f.ledger.halted()).value.code, 'ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED', name);
+  }
+  for (const [name, ending] of Object.entries(uncertain)) {
+    const f = await executorFixture(t);
+    f.engine.runRoleProbe = async () => ending;
+    f.exec.roleProbeMode = 'STANDBY';
+    assert.notEqual((await f.exec.tick()).state, 'HALTED', name);
+    assert.equal(await f.ledger.halted(), null, name);
+    const [result] = await f.receipts.latest(['role-probe-result'], 1);
+    assert.deepEqual(result.value.body.fact, { result: 'uncertain', code: 'ROLE_PROBE_UNCERTAIN' }, name);
+    assert.equal(f.exec.roleProbeMode, 'STANDBY', name);
+  }
+});
+// Field 2026-11-30 19:28:40 (DESK, task 2edb6c2c, PLAN-resident-halt-20261201 §1): the probe's child could not read the CI connection
+// record (CI_CONNECTION_RECORD_REFUSED, very likely a 10 s PowerShell ACL check under load), wrote no role fact, and the ending was
+// STAGE_OUTCOME_MISSING with both cleanup proofs. Nothing ran on and nothing was published; only the role was unknown. It HALTed for
+// an Owner re-arm and froze the self-pull and the in-place upgrade with it.
+const FIELD_ENDING = (o = {}) => ({ ok: false, code: 'STAGE_OUTCOME_MISSING', proof: { windowsTreeZero: true, serviceOriginalStopped: true },
+  outcome: { status: 'BLOCKED', reason: 'CI_CONNECTION_RECORD_REFUSED', sideEffects: 0, mayHavePublished: false }, roleProbe: null, ...o });
+test('task 2edb6c2c: a probe refused its CI connection record after a proven cleanup is uncertain, never a HALT; the next answer clears it', async t => {
+  const f = await executorFixture(t); let answer = FIELD_ENDING(), calls = 0;
+  f.engine.runRoleProbe = async () => { calls++; return answer; };
+  f.exec.roleProbeMode = 'STANDBY';
+  assert.notEqual((await f.exec.tick()).state, 'HALTED');
+  assert.equal(await f.ledger.halted(), null);
+  assert.equal(calls, 1);
+  const [result] = await f.receipts.latest(['role-probe-result'], 1);
+  assert.deepEqual(result.value.body.fact, { result: 'uncertain', code: 'ROLE_PROBE_UNCERTAIN' });
+  // which uncertain ending it was, in codes only
+  assert.deepEqual(result.value.body.ending, { failureCode: 'STAGE_OUTCOME_MISSING', outcomeReason: 'CI_CONNECTION_RECORD_REFUSED' });
+  assert.equal(f.exec.roleProbeMode, 'STANDBY');
+  assert.equal(f.exec.roleProbe.snapshot().failures, 1);
+  // backed off like any uncertain answer; the next probe answers not-held and the role book's count is back to zero
+  answer = probeResult({ result: 'not-held', code: 'ROLE_PROBE_NOT_HELD' });
+  f.advance(60_000); assert.notEqual((await f.exec.tick()).state, 'HALTED');
+  assert.equal(calls, 2);
+  assert.equal(f.exec.roleProbe.snapshot().failures, 0);
+  assert.equal(f.exec.roleProbeMode, 'STANDBY');
+  assert.equal(await f.ledger.halted(), null);
+  assert.equal((await f.ledger.keys()).length, 0);
+});
+// The guard is not loosened: an unproven cleanup, an outcome that may have published or ran something, or an engine that threw (no proof
+// at all) still HALTs, before and after task 2edb6c2c.
+test('task 2edb6c2c: the field ending without either proof, with a side effect or a possible publication, or a throw still HALTs', async t => {
+  const endings = {
+    'the tree not proven zero': () => FIELD_ENDING({ proof: { windowsTreeZero: false, serviceOriginalStopped: true } }),
+    'the original runner not read back stopped': () => FIELD_ENDING({ proof: { windowsTreeZero: true, serviceOriginalStopped: false } }),
+    'an outcome that may have published': () => FIELD_ENDING({ outcome: { status: 'BLOCKED', reason: 'CI_CONNECTION_RECORD_REFUSED', sideEffects: 0, mayHavePublished: true } }),
+    'an outcome with a side effect': () => FIELD_ENDING({ outcome: { status: 'BLOCKED', reason: 'CI_CONNECTION_RECORD_REFUSED', sideEffects: 1, mayHavePublished: false } }),
+    'an outcome without its side-effect count': () => FIELD_ENDING({ outcome: { status: 'BLOCKED', reason: 'CI_CONNECTION_RECORD_REFUSED', mayHavePublished: false } }),
+    'no proof at all': () => FIELD_ENDING({ proof: null }),
+    'the engine threw': () => { throw Object.assign(new Error('x'), { code: 'STAGE_OUTCOME_MISSING' }); },
+  };
+  for (const [name, ending] of Object.entries(endings)) {
+    const f = await executorFixture(t);
+    f.engine.runRoleProbe = async () => ending();
+    f.exec.roleProbeMode = 'STANDBY';
     assert.equal((await f.exec.tick()).state, 'HALTED', name);
     assert.equal((await f.ledger.halted()).value.code, 'ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED', name);
   }
@@ -477,9 +541,9 @@ test('a role probe the engine threw on HALTs with the thrown code in facts.engin
     assert.equal((await g.ledger.halted()).value.facts.engineError, 'ENGINE_THREW');
   }
 });
-test('a role probe answered ok with a FAILED outcome HALTs with the outcome, the proof and the fact flag in facts', async t => {
+test('a role probe answered ok with a FAILED outcome that may have published HALTs with the outcome, the proof and the fact flag in facts', async t => {
   const f = await executorFixture(t);
-  f.engine.runRoleProbe = async () => probeResult(undefined, { outcome: { status: 'FAILED', reason: 'CI_CREDENTIAL_REFUSED', sideEffects: 0, mayHavePublished: false } });
+  f.engine.runRoleProbe = async () => probeResult(undefined, { outcome: { status: 'FAILED', reason: 'CI_CREDENTIAL_REFUSED', sideEffects: 0, mayHavePublished: true } });
   assert.equal((await f.exec.tick()).state, 'HALTED');
   const halt = (await f.ledger.halted()).value;
   assert.equal(halt.code, 'ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED');

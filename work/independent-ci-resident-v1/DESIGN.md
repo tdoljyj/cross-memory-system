@@ -2439,6 +2439,7 @@ STANDBY 不再写备用提醒、不再为此读任何 head（ADR 0028）。原�
    - held → `ACTIVE`；
    - not-held → `STANDBY`；
    - uncertain → 保持原模式。启动后还没有确定结果时，仍是 `UNCERTAIN`。连续三次不确定的通知是 C2 已有的。
+   - 没有角色事实、但两项清理证明成立且 outcome 不存在或零副作用、未发布（`BROKER_BUSY` 除外）的结局也是 uncertain，不 HALT；其余没有事实的结局 HALT（§56.2，任务 `2edb6c2c`）。
    - not-held 是安全方向，先生效再写回执。held 要等探测结果回执写成之后才生效。
    - 每次模式转换写一条回执 `node-mode`（`from`、`to`、`why`）。回执写不出来不影响模式。
 3. **不是 ACTIVE 时调度什么也不开**：不取排队行，不开 attempt 2，不做 waiting-retry。
@@ -4378,7 +4379,7 @@ companion 对执行器的答复：拒绝的原因是整仓 `fetch` 或 `ls-remot
   - 有确定答复（held、not-held）时，照常记账并更新节点模式。记账时存成普通的 `ROLE_PROBE_HELD`（`role-probe.mjs#roleBookFact`），所以上一代读回去也认得。
   - 观察的 uncertain 答复不记进角色账：观察比定时探测频繁得多，一次 90 s 的网络抖动不该让 Owner 收到“连续三次无法确认”；定时探测仍照原样计数。但对熔断器，它和别的探测一样算一次失败（只是打断连续成功的计数，不通知 Owner），网络还在抖时不会凑够提前试跑的条件。
   - 探测途中时钟往回跳了，就不记账。
-  - 没有确认事实就 HALT（`ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED`）；忙时只延期。唯一例外：第 11 段子进程超时（`STAGE_CHILD_TIMEOUT`）而进程树清零、原 runner 已读回停止（两项证明都成立），按 `ROLE_PROBE_UNCERTAIN` 处理：记账、计入熔断器、退避，模式不变，不 HALT，观察答复为 unknown（TURING 2026-11-15 08:13Z 因此误停）。`BROKER_BUSY`、任一证明不成立、`STAGE_OUTCOME_MISSING` 照旧 HALT。
+  - 没有确认事实时按证明判，不按码枚举（任务 `2edb6c2c`）：进程树清零、原 runner 已读回停止（两项证明都成立），且 outcome 不存在或零副作用、`mayHavePublished=false`，按 `ROLE_PROBE_UNCERTAIN` 处理：记账、计入熔断器、退避，模式不变，不 HALT，观察答复为 unknown；结果回执的 `ending` 记下这次的 `failureCode`、`outcomeReason`（只有码）。起因：TURING 2026-11-15 08:13Z 子进程超时（`STAGE_CHILD_TIMEOUT`）、DESK 2026-11-30 19:28（北京）子进程读 CI 连接记录被拒（`STAGE_OUTCOME_MISSING`，outcome 理由 `CI_CONNECTION_RECORD_REFUSED`）都因此误停，DESK 那次还冻结了自拉与原地升级。仍然 HALT（`ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED`）的只有：任一证明不成立（含 `STAGE_INVOKER_TERMINAL_UNCONFIRMED`）；`BROKER_BUSY`（别的换跑占着 broker，本次证明管不到它）；outcome 有副作用、可能已发布或缺副作用计数；引擎抛错（没有证明可看）。忙时只延期。
   - 不带观察的探测如果说“观察到队首”，不算事实。
 - **断流。** holders 读不到时，探测回答 `ROLE_PROBE_UNCERTAIN`：不提前尝试，不 HALT，按 `QUEUE_WATCH_FAIL_MS` 退避，批次照原来的退避重试。
 - **效果。**
