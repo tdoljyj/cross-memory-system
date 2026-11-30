@@ -2762,11 +2762,11 @@ async function reverifyCore({ env, fetchImpl, workspace, now = () => Date.now(),
   }
   // PR-戊 2: the list of the admission mode's current generation, cleared by the same code as the hosted admission's own run.
   try {
-    const admissionMode = await readAdmissionMode({ env, fetchImpl, workspace,
-      subject: { repository, target_branch: null, pr_ref: null, head_sha: null, run_id: String(env.GITHUB_RUN_ID ?? "").trim() || null } });
+    const subject = admissionModeSubject(env);
+    const admissionMode = await readAdmissionMode({ env, fetchImpl, workspace, now, subject });
     if (admissionMode) {
       result.admission_mode = { mode: admissionMode.mode, generation: admissionMode.generation };
-      result.mode_rejudged = await clearAdmissionRejudge({ env, fetchImpl, now, workspace, readPolicyFile, mode: admissionMode });
+      result.mode_rejudged = await clearAdmissionRejudge({ env, fetchImpl, now, workspace, readPolicyFile, mode: admissionMode, subject });
       for (const row of result.mode_rejudged) if (row.done === "error") result.errors.push({ pr: row.pr, error: `admission mode list: ${row.error}` });
     }
   } catch (error) {
@@ -2863,24 +2863,25 @@ export const INDEPENDENT_GATE_WAIT_CEILING_SECONDS = 780;
 // The gate waits for the node admission only when the hosted check says one is coming (its mode line: node-shadow=expected, or the
 // unfinished check), within the wait of the independent source; hosted mode with no node waits for nothing.
 export const EITHER_GATE_SOURCE = "either-admission";
-// The admission mode (§4.2): one fact Clued holds, hosted or node, with a generation that grows by one on every turn. The hosted
-// admission asks for it before it posts (ADMISSION_MODE_RPC, the same endpoint, key and Binding token hash as verify):
-//   { action: "read", repository, target_branch, pr_ref, head_sha, run_id }
-//     -> { status: "ok", mode: "hosted" | "node", generation, node_expected, recheck_after_seconds, rejudge: [{ pr_number, head_sha }] }
-//        node_expected: a node is there to admit this head. recheck_after_seconds > 0: ask again after that long (Clued counts
-//        the lease cycles in which nobody claimed this head's node admission by being asked, and turns the mode back itself).
-//        rejudge: the in-flight heads this generation has not judged yet.
-//   { action: "settle", repository, pr_number, head_sha, generation, outcome, check_run_id }   one entry of the list is done
-// A service without the interface (404 PGRST202) is hosted mode as before it existed; any other answer is not a mode.
-export const ADMISSION_MODE_RPC = "clued_admission_mode_v1";
+// The admission mode (§4.2): one fact Clued holds, with a generation that grows on every turn. The hosted admission asks for it
+// before it posts, through the verify endpoint (PR-甲, migration 20261130120000_admission_mode_v1, ci_admission_inquiry_v1):
+//   clued_work_verify_v1 { action: "admission_mode", scope: "project:<id>", repository_id, [pr, head_sha, [claim_id, claim_fence,
+//     execution_epoch]], [rejudged: [head_sha]], [visibility] }
+//     -> { status: "ok", admission_mode, mode_generation, node_admission, ask_again_at?, rejudge: [{ pr, head_sha, mode_generation, mode }] }
+//        node_admission "leased" | "issued": a node is admitting this head. ask_again_at: ask again then (Clued counts the lease
+//        cycles in which nobody claimed this head's node admission by being asked, and turns the mode back itself).
+//        rejudge: the in-flight heads this generation has not judged yet; rejudged: the heads of it that are done.
+// Without a project scope or a repository id nothing is asked, and an answer that carries no admission_mode (a service from before
+// the interface, a refusal) is no mode: hosted as before the mode existed. A 5xx, or an admission_mode that is not one, is unread.
+export const ADMISSION_MODE_ACTION = "admission_mode";
 // PLAN-public-train-parallel-20261130 §1: the third mode, the train on hosted machines (the repository is public). A head the
 // hosted admission admits gets the same unfinished check as in node mode, its mode line ending in " admitted"; the gate takes that
 // for the admission and names the hosted machines. A head it does not admit gets the completed failure.
-export const HOSTED_TRAIN_MODE = "hosted-train";
+export const HOSTED_TRAIN_MODE = "hosted_train";
 export const TRAIN_ADMITTED_TITLE = "已准入，由列车落地";
 export const ADMISSION_MODES = Object.freeze(["hosted", "node", HOSTED_TRAIN_MODE]);
 export const TRAIN_LANDS_TITLE = "由列车落地";
-const ADMISSION_MODE_LINE = /^admission-mode: (hosted|node|hosted-train) generation=([1-9][0-9]{0,14}) node-shadow=(expected|none)( admitted)?$/m;
+const ADMISSION_MODE_LINE = /^admission-mode: (hosted|node|hosted_train) generation=(0|[1-9][0-9]{0,14}) node-shadow=(expected|none)( admitted)?$/m;
 // The mode a hosted admission check was posted in, as one line of its summary: the gate reads node-shadow from it, and the list
 // of a generation is cleared once by it (clearAdmissionRejudge).
 export const admissionModeLine = (mode, admitted = false) => `admission-mode: ${mode.mode} generation=${mode.generation} node-shadow=${mode.node_expected ? "expected" : "none"}${admitted ? " admitted" : ""}`;
@@ -4098,21 +4099,44 @@ export function repositoryVisibility(env) {
   }
 }
 
-// PLAN-cicd-endstate-s6-s8-20261130 §4.2, PR-戊 2: the admission mode as Clued holds it now (see ADMISSION_MODE_RPC), or null when the
-// service has no such interface yet (hosted mode as before, no line on the check). Throws when the answer is not a mode.
-export async function readAdmissionMode({ env, fetchImpl, workspace = env.GITHUB_WORKSPACE, subject }) {
-  const reply = await cluedRpc(fetchImpl, env, workspace, ADMISSION_MODE_RPC, { action: "read", ...subject, visibility: repositoryVisibility(env) });
-  if (reply.status === 404 && reply.body && reply.body.code === "PGRST202") return null;
-  const body = reply.body;
-  if (reply.status !== 200 || !body || typeof body !== "object" || body.status !== "ok" || !ADMISSION_MODES.includes(body.mode)
-    || !Number.isSafeInteger(body.generation) || body.generation < 1) {
-    throw new Error(`the admission mode could not be read (${ADMISSION_MODE_RPC}: ${reply.status === 200 ? "not a mode" : reply.detail}); nothing is posted`);
+// Whom the mode is asked about: the project (the scope of the claim of this pull request, or the one the repository names for runs
+// with no pull request), the repository, and, for the admission of one head, the head and the claim the node admission would be
+// for. null when the project or the repository is not known (nothing is asked).
+const PROJECT_SCOPE = /^project:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const CLAIM_UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const POSITIVE = /^[1-9][0-9]{0,14}$/;
+export function admissionModeSubject(env, { headSha = null, prNumber = null } = {}) {
+  const word = (value) => String(value ?? "").trim();
+  const scope = [env.ADMISSION_SCOPE, env.CLUED_ADMISSION_MODE_SCOPE].map((value) => word(value).toLowerCase()).find((value) => PROJECT_SCOPE.test(value));
+  if (!scope || !POSITIVE.test(word(env.GITHUB_REPOSITORY_ID))) return null;
+  const subject = { scope, repository_id: Number(word(env.GITHUB_REPOSITORY_ID)) };
+  if (/^[0-9a-f]{40}$/.test(word(headSha)) && /^[1-9][0-9]{0,9}$/.test(word(prNumber))) {
+    subject.pr = Number(word(prNumber));
+    subject.head_sha = word(headSha);
+    const claim = word(env.ADMISSION_CLAIM_ID).toLowerCase(), fence = word(env.ADMISSION_CLAIM_FENCE), epoch = word(env.ADMISSION_EXECUTION_EPOCH);
+    if (CLAIM_UUID.test(claim) && POSITIVE.test(fence) && POSITIVE.test(epoch)) Object.assign(subject, { claim_id: claim, claim_fence: Number(fence), execution_epoch: Number(epoch) });
   }
+  return subject;
+}
+
+// PLAN-cicd-endstate-s6-s8-20261130 §4.2, PR-戊 2: the admission mode as Clued holds it now (see ADMISSION_MODE_ACTION), or null when
+// there is none to read (hosted as before, no line on the check). rejudged: the listed heads that are done. Throws when unread.
+export async function readAdmissionMode({ env, fetchImpl, workspace = env.GITHUB_WORKSPACE, subject, now = () => Date.now(), rejudged = [] }) {
+  if (!subject) return null;
+  const visibility = repositoryVisibility(env);
+  const reply = await cluedRpc(fetchImpl, env, workspace, VERIFY_RPC, { action: ADMISSION_MODE_ACTION, ...subject,
+    ...(rejudged.length ? { rejudged } : {}), ...(visibility ? { visibility } : {}) });
+  const body = reply.body;
+  const unread = (why) => new Error(`the admission mode could not be read (${VERIFY_RPC} ${ADMISSION_MODE_ACTION}: ${why}); nothing is posted`);
+  if (reply.status !== 200 && !(reply.status >= 400 && reply.status < 500)) throw unread(reply.detail);
+  if (reply.status !== 200 || !body || typeof body !== "object" || !("admission_mode" in body)) return null;
+  if (body.status !== "ok" || !ADMISSION_MODES.includes(body.admission_mode) || !Number.isSafeInteger(body.mode_generation) || body.mode_generation < 0) throw unread("not a mode");
   const rejudge = (Array.isArray(body.rejudge) ? body.rejudge : [])
-    .filter((entry) => entry && Number.isSafeInteger(entry.pr_number) && entry.pr_number > 0 && /^[0-9a-f]{40}$/.test(String(entry.head_sha ?? "")))
-    .map((entry) => ({ pr_number: entry.pr_number, head_sha: entry.head_sha }));
-  return { mode: body.mode, generation: body.generation, node_expected: body.node_expected === true,
-    recheck_after_seconds: Number.isSafeInteger(body.recheck_after_seconds) && body.recheck_after_seconds > 0 ? body.recheck_after_seconds : 0, rejudge };
+    .filter((entry) => entry && Number.isSafeInteger(entry.pr) && entry.pr > 0 && /^[0-9a-f]{40}$/.test(String(entry.head_sha ?? "")))
+    .map((entry) => ({ pr_number: entry.pr, head_sha: entry.head_sha }));
+  const again = Date.parse(typeof body.ask_again_at === "string" ? body.ask_again_at : "");
+  return { mode: body.admission_mode, generation: body.mode_generation, node_expected: body.node_admission === "leased" || body.node_admission === "issued",
+    recheck_after_seconds: Number.isFinite(again) ? Math.max(1, Math.ceil((again - now()) / 1000)) : 0, rejudge };
 }
 
 // The hosted admission of one head as the mode has it. Hosted mode (or no mode interface): the verdict, as a completed check with
@@ -4151,8 +4175,9 @@ export async function postModeAdmission({ env, fetchImpl, now = () => Date.now()
 // run, the hourly re-verification and every push to main all come here, and whoever comes first does it. Hosted mode: the head is
 // judged now (judge; by default the admission's own evaluation) and gets the completed check. Node mode: the unfinished check
 // over whatever green stood there. Done is read off the head itself: its newest hosted admission naming the pull request carries
-// this mode and generation, so a lost settlement or two runs at once post nothing twice. Each entry is then settled with Clued.
-export async function clearAdmissionRejudge({ env, fetchImpl, now = () => Date.now(), workspace = env.GITHUB_WORKSPACE, readPolicyFile, observation_recorder, mode, judge }) {
+// this mode and generation, so a lost settlement or two runs at once post nothing twice. The heads that are done are then told to
+// Clued in one more inquiry (rejudged; subject: the project and the repository).
+export async function clearAdmissionRejudge({ env, fetchImpl, now = () => Date.now(), workspace = env.GITHUB_WORKSPACE, readPolicyFile, observation_recorder, mode, judge, subject = null }) {
   const repository = env.GITHUB_REPOSITORY;
   judge ??= ({ pr }) => evaluate({ env, event: { pull_request: pr }, eventName: "pull_request_target", fetchImpl, workspace, withSummary: false,
     ...(readPolicyFile ? { readPolicyFile } : {}) });
@@ -4185,12 +4210,17 @@ export async function clearAdmissionRejudge({ env, fetchImpl, now = () => Date.n
           row.check_run_id = posted.check_run_id;
         }
       }
-      const settled = await cluedRpc(fetchImpl, env, workspace, ADMISSION_MODE_RPC, { action: "settle", repository, pr_number: entry.pr_number,
-        head_sha: entry.head_sha, generation: mode.generation, outcome: row.done, check_run_id: row.check_run_id === undefined ? null : String(row.check_run_id) });
-      if (settled.status !== 200) row.settle_error = settled.detail;
     } catch (error) {
       row.done = "error";
       row.error = error instanceof Error ? error.message : String(error);
+    }
+  }
+  const done = [...new Set(rows.filter((row) => row.done !== "error").map((row) => row.head))];
+  if (subject && done.length) {
+    try {
+      await readAdmissionMode({ env, fetchImpl, workspace, now, subject: { scope: subject.scope, repository_id: subject.repository_id }, rejudged: done });
+    } catch (error) {
+      for (const row of rows) if (row.done !== "error") row.settle_error = error instanceof Error ? error.message : String(error);
     }
   }
   return rows;
@@ -4208,12 +4238,10 @@ export async function appCheck({ env, fetchImpl, now = () => Date.now(), observa
   // Merge Admission v0.1 §10: the title names the mode, "ADMITTED [normal · code · reruns 0]".
   const mode = (env.ADMISSION_MODE ?? "").replace(/[\r\n[\]]/g, " ").trim();
   // PR-戊 2: the admission mode first. Unread, nothing is posted (in node mode a green check here would open the PR page's merge).
-  const subject = { repository: env.GITHUB_REPOSITORY, target_branch: (env.ADMISSION_BASE_REF ?? "").trim() || null,
-    pr_ref: /^[0-9]{1,10}$/.test(String(env.ADMISSION_PR_NUMBER ?? "").trim()) ? `${env.GITHUB_REPOSITORY}#${String(env.ADMISSION_PR_NUMBER).trim()}` : null,
-    head_sha: headSha, run_id: String(env.GITHUB_RUN_ID ?? "").trim() || null };
+  const subject = admissionModeSubject(env, { headSha, prNumber: env.ADMISSION_PR_NUMBER });
   let admissionMode, unread = null;
   try {
-    admissionMode = await readAdmissionMode({ env, fetchImpl, subject });
+    admissionMode = await readAdmissionMode({ env, fetchImpl, now, subject });
   } catch (error) {
     unread = { posted: false, error: error instanceof Error ? error.message : String(error) };
     // The same record a failed post leaves (postAppCheck); the merge slot check below does not depend on the mode.
@@ -4243,11 +4271,11 @@ export async function appCheck({ env, fetchImpl, now = () => Date.now(), observa
       let current = admissionMode;
       while (current && current.recheck_after_seconds > 0) {
         await sleep(current.recheck_after_seconds * 1000);
-        current = await readAdmissionMode({ env, fetchImpl, subject });
+        current = await readAdmissionMode({ env, fetchImpl, now, subject });
       }
       if (current) {
         result.admission_mode = { mode: current.mode, generation: current.generation };
-        result.rejudged = await clearAdmissionRejudge({ env, fetchImpl, now, observation_recorder, mode: current, judge });
+        result.rejudged = await clearAdmissionRejudge({ env, fetchImpl, now, observation_recorder, mode: current, judge, subject });
       }
     } catch (error) {
       result.rejudge_error = error instanceof Error ? error.message : String(error);
@@ -4484,6 +4512,10 @@ export async function main(argv = process.argv.slice(2), env = process.env, fetc
     `enforced=${String(outcome.enforced)}`,
     `verdict=${outcome.verdict ?? ""}`,
     `claim_id=${outcome.claim_id ?? ""}`,
+    // PR-戊 2: whom the admission mode is asked about (admissionModeSubject: ADMISSION_SCOPE, ADMISSION_CLAIM_FENCE, ADMISSION_EXECUTION_EPOCH).
+    `scope=${outcome.scope ?? ""}`,
+    `claim_fence=${(outcome.claim && outcome.claim.fence) ?? (outcome.claim_binding && outcome.claim_binding.fence) ?? ""}`,
+    `execution_epoch=${(outcome.claim_binding && outcome.claim_binding.execution_epoch) ?? ""}`,
     `head_sha=${outcome.head_sha ?? ""}`,
     `admission_mode=${String((outcome.admission_mode && outcome.admission_mode.label) ?? "").replace(/[\r\n]/g, " ")}`,
     ...mergeSlotOutputs(outcome),

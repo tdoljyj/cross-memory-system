@@ -251,8 +251,6 @@ function fakeFetch(script) {
       responder = Object.hasOwn(script, actionKey) ? script[actionKey]
         : { body: bindingPayload(call.body.p_input) };
     }
-    // PR-戊 2: unless a test scripts it, Clued has no admission mode interface yet (hosted mode as before).
-    if (!responder && call.url.endsWith("/rest/v1/rpc/clued_admission_mode_v1")) responder = { status: 404, body: { code: "PGRST202", message: "not deployed" } };
     if (!responder && call.url === EPOCH_URL && call.body?.p_input?.action === "execution_current")
       responder = { body: { status: "ok", guard_required: false, epoch_current: null } };
     // Re-review 10: unless a test scripts them, the base branch's tip is TIP
@@ -5450,7 +5448,8 @@ test("N5 gate job on a hosted machine: exactly these bytes are registered before
   }
 });
 const EITHER_ADMISSION_GATE_DIGEST = "d32a62b46e757409b06f6b855eb98023570db537629764741fc65a01cc2f27e6";
-const MODE_URL = `${PUBLIC.url}/rest/v1/rpc/clued_admission_mode_v1`;
+const MODE_SCOPE = "project:00000000-0000-4000-8000-0000000000aa";
+const modeCalls = (world) => world.calls.filter((call) => call.body?.p_input?.action === "admission_mode").map((call) => call.body.p_input);
 const modeLine = (mode, generation, shadow = "none") => `admission-mode: ${mode} generation=${generation} node-shadow=${shadow}`;
 const trainCheck = (overrides = {}) => appCheckRun({ id: 2, status: "in_progress", conclusion: null,
   output: { title: "由列车落地", summary: modeLine("node", 4, "expected") }, ...overrides });
@@ -5489,14 +5488,14 @@ test("N5 gate of either admission: node admission alone runs on the nodes, hoste
 
 test("N5 gate of either admission, hosted train mode: the unfinished check of an admitted head admits on hosted machines without any node", async () => {
   const admitted = appCheckRun({ id: 2, status: "in_progress", conclusion: null,
-    output: { title: admissionModule.TRAIN_ADMITTED_TITLE, summary: `admitted.\n\n${modeLine("hosted-train", 6)} admitted` } });
+    output: { title: admissionModule.TRAIN_ADMITTED_TITLE, summary: `admitted.\n\n${modeLine("hosted_train", 6)} admitted` } });
   let run = await eitherGate([admitted]);
   assert.deepEqual([...routed(run.outcome), run.outcome.verdict, run.slept], [true, "hosted", false, "ADMITTED", []]);
   // Unfinished without the word (a node mode check, or a train mode line that does not say admitted) is not the admission.
-  run = await eitherGate([{ ...admitted, output: { title: "由列车落地", summary: modeLine("hosted-train", 6) } }], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "60" } });
+  run = await eitherGate([{ ...admitted, output: { title: "由列车落地", summary: modeLine("hosted_train", 6) } }], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "60" } });
   assert.deepEqual([...routed(run.outcome), run.outcome.verdict], [false, null, false, "ADMISSION_PENDING"]);
   // A head the train mode does not admit has the completed failure: refused at once.
-  run = await eitherGate([appCheckRun({ conclusion: "failure", output: { title: "REJECTED", summary: modeLine("hosted-train", 6) } })]);
+  run = await eitherGate([appCheckRun({ conclusion: "failure", output: { title: "REJECTED", summary: modeLine("hosted_train", 6) } })]);
   assert.deepEqual([...routed(run.outcome), run.slept], [false, null, false, []]);
 });
 
@@ -5541,13 +5540,9 @@ function modeWorld({ mode, heads = { 452: HEAD }, checks = [] }) {
   const world = { posted: [], settled: [], reads: 0, checks: [...checks], nextId: 100, slept: [] };
   const pem = appKeyPem();
   world.env = (extra = {}) => env({ GITHUB_RUN_ID: "77", ADMISSION_PR_NUMBER: "452", ADMISSION_OUTCOME: "success", ADMISSION_VERDICT: "ADMITTED",
-    ADMISSION_BASE_REF: "main", CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD, ...extra });
+    ADMISSION_BASE_REF: "main", CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD,
+    ADMISSION_SCOPE: MODE_SCOPE, GITHUB_REPOSITORY_ID: "4242", ...extra });
   const fake = fakeFetch({
-    [`POST ${MODE_URL}`]: (call) => {
-      const input = call.body.p_input;
-      if (input.action === "settle") { world.settled.push(`${input.pr_number}:${input.head_sha}:${input.generation}`); return { body: { status: "ok" } }; }
-      return typeof mode === "function" ? mode(world.reads++, input) : (world.reads++, mode);
-    },
     "GET https://api.test/repos/o/r/pulls/": (call) => {
       const number = Number(/\/pulls\/([0-9]+)/.exec(call.url)[1]);
       return call.url.includes("/files") ? files : { body: freshPull({ number, head: { sha: heads[number], repo: { full_name: "o/r" } } }) };
@@ -5556,7 +5551,13 @@ function modeWorld({ mode, heads = { 452: HEAD }, checks = [] }) {
       const sha = /\/commits\/([0-9a-f]{40})\/check-runs/.exec(call.url)[1];
       return { body: { check_runs: world.checks.filter((check) => check.head_sha === sha && call.url.includes(`check_name=${check.name}`)) } };
     },
-    [VERIFY]: { body: { ...admittedPayload, publication_required: false } },
+    // PR-甲: the mode is asked through the verify endpoint (action admission_mode); rejudged tells the heads that are done.
+    [VERIFY]: (call) => {
+      const input = call.body.p_input;
+      if (input.action !== "admission_mode") return { body: { ...admittedPayload, publication_required: false } };
+      if (input.rejudged) { world.settled.push(...input.rejudged); return typeof mode === "function" ? mode(world.reads, input) : mode; }
+      return typeof mode === "function" ? mode(world.reads++, input) : (world.reads++, mode);
+    },
     "GET https://api.test/repos/o/r/installation": { body: { id: 99 } },
     "POST https://api.test/app/installations/99/access_tokens": { status: 201, body: { token: "ghs_app" } },
     "POST https://api.test/repos/o/r/check-runs": (call) => {
@@ -5573,7 +5574,12 @@ function modeWorld({ mode, heads = { 452: HEAD }, checks = [] }) {
   world.admissions = () => world.posted.filter((check) => check.name === APP_CHECK_NAME);
   return world;
 }
-const modeReply = (overrides = {}) => ({ body: { status: "ok", mode: "hosted", generation: 5, node_expected: false, recheck_after_seconds: 0, rejudge: [], ...overrides } });
+// The answer of ci_admission_inquiry_v1, from the words of these tests: node_expected -> node_admission leased; recheck_after_seconds
+// -> ask_again_at that long after the fixed clock of the world.
+const modeReply = ({ mode = "hosted", generation = 5, node_expected = false, recheck_after_seconds = 0, rejudge = [] } = {}) => ({ body: {
+  status: "ok", admission_mode: mode, mode_generation: generation, visibility: "public", node_admission: node_expected ? "leased" : "not_applicable",
+  ...(recheck_after_seconds ? { ask_again_at: new Date(1_800_000_000_000 + recheck_after_seconds * 1000).toISOString() } : {}),
+  rejudge: rejudge.map((entry) => ({ pr: entry.pr_number, head_sha: entry.head_sha, mode_generation: generation, mode })) } });
 
 test("S9: every read of the admission mode reports the visibility of the repository from the event", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "visibility-"));
@@ -5585,10 +5591,23 @@ test("S9: every read of the admission mode reports the visibility of the reposit
   assert.equal(repositoryVisibility({ GITHUB_EVENT_PATH: path.join(dir, "none.json") }), null);
   assert.equal(repositoryVisibility({ ADMISSION_REPOSITORY_VISIBILITY: "public", GITHUB_EVENT_PATH: file }), "public");
   const sent = [];
-  await admissionModule.readAdmissionMode({ env: { GITHUB_EVENT_PATH: file, CLUED_CONTEXT_READ_TOKEN: "synthetic-clued", CLUED_SUPABASE_URL: "https://supabase.test", CLUED_SUPABASE_PUBLISHABLE_KEY: "synthetic-public" },
-    workspace: dir, subject: { repository: "o/r" },
-    fetchImpl: async (url, init) => { sent.push(JSON.parse(init.body).p_input); return new Response(JSON.stringify({ code: "PGRST202" }), { status: 404 }); } });
-  assert.deepEqual(sent, [{ action: "read", repository: "o/r", visibility: "private" }]);
+  const urls = [];
+  const asked = { GITHUB_EVENT_PATH: file, CLUED_CONTEXT_READ_TOKEN: "synthetic-clued", CLUED_SUPABASE_URL: "https://supabase.test", CLUED_SUPABASE_PUBLISHABLE_KEY: "synthetic-public" };
+  const fetchImpl = async (url, init) => { urls.push(String(url)); sent.push(JSON.parse(init.body).p_input); return new Response(JSON.stringify({ code: "PGRST202" }), { status: 404 }); };
+  // Whom it is asked about: the project of the claim (or the one the repository names), the repository id, the head and the claim.
+  const claim = "10000000-0000-4000-8000-000000000021";
+  const subject = admissionModule.admissionModeSubject({ ADMISSION_SCOPE: MODE_SCOPE.toUpperCase().replace("PROJECT", "project"), GITHUB_REPOSITORY_ID: "4242",
+    ADMISSION_CLAIM_ID: claim, ADMISSION_CLAIM_FENCE: "3", ADMISSION_EXECUTION_EPOCH: "7" }, { headSha: HEAD, prNumber: "452" });
+  assert.deepEqual(subject, { scope: MODE_SCOPE, repository_id: 4242, pr: 452, head_sha: HEAD, claim_id: claim, claim_fence: 3, execution_epoch: 7 });
+  assert.deepEqual(admissionModule.admissionModeSubject({ ADMISSION_SCOPE: "global", CLUED_ADMISSION_MODE_SCOPE: MODE_SCOPE, GITHUB_REPOSITORY_ID: "4242" }), { scope: MODE_SCOPE, repository_id: 4242 });
+  assert.equal(admissionModule.admissionModeSubject({ ADMISSION_SCOPE: "global", GITHUB_REPOSITORY_ID: "4242" }), null);
+  assert.equal(admissionModule.admissionModeSubject({ ADMISSION_SCOPE: MODE_SCOPE }), null);
+  // Nobody to ask about: nothing is asked, hosted as before.
+  assert.equal(await admissionModule.readAdmissionMode({ env: asked, workspace: dir, subject: null, fetchImpl }), null);
+  assert.deepEqual(sent, []);
+  assert.equal(await admissionModule.readAdmissionMode({ env: asked, workspace: dir, subject: { scope: MODE_SCOPE, repository_id: 4242 }, fetchImpl }), null);
+  assert.deepEqual(sent, [{ action: "admission_mode", scope: MODE_SCOPE, repository_id: 4242, visibility: "private" }]);
+  assert.match(urls[0], /\/rest\/v1\/rpc\/clued_work_verify_v1$/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -5602,8 +5621,7 @@ test("N6 hosted admission in node mode: the check is posted unfinished (由列�
   assert.match(check.output.summary, /^admission-mode: node generation=4 node-shadow=expected$/m);
   assert.deepEqual([result.posted, result.conclusion, result.admission_mode], [true, null, { mode: "node", generation: 4 }]);
   assert.ok(!world.calls.some((call) => call.body?.p_input?.action === "publication_begin"), "node mode publishes nothing");
-  const read = world.calls.find((call) => call.url === MODE_URL).body.p_input;
-  assert.deepEqual(read, { action: "read", repository: "o/r", target_branch: "main", pr_ref: "o/r#452", head_sha: HEAD, run_id: "77", visibility: null });
+  assert.deepEqual(modeCalls(world), [{ action: "admission_mode", scope: MODE_SCOPE, repository_id: 4242, pr: 452, head_sha: HEAD }]);
   // The gate does not take it for green (N5), and a red admission is unfinished just the same.
   assert.equal((await eitherGate([{ ...check, external_id: "pr:452:run:77" }])).outcome.admitted, false);
   const red = modeWorld({ mode: modeReply({ mode: "node", generation: 4 }) });
@@ -5612,20 +5630,20 @@ test("N6 hosted admission in node mode: the check is posted unfinished (由列�
 });
 
 test("N6 hosted admission in hosted train mode: admitted is the unfinished check that says so, not admitted is the failure", async () => {
-  const world = modeWorld({ mode: modeReply({ mode: "hosted-train", generation: 6 }) });
+  const world = modeWorld({ mode: modeReply({ mode: "hosted_train", generation: 6 }) });
   const result = await world.run();
   const [check] = world.admissions();
   assert.equal(world.admissions().length, 1);
   assert.deepEqual([check.status, "conclusion" in check, check.output.title], ["in_progress", false, "已准入，由列车落地"]);
-  assert.match(check.output.summary, /^admission-mode: hosted-train generation=6 node-shadow=none admitted$/m);
-  assert.deepEqual([result.posted, result.conclusion, result.admission_mode], [true, null, { mode: "hosted-train", generation: 6 }]);
+  assert.match(check.output.summary, /^admission-mode: hosted_train generation=6 node-shadow=none admitted$/m);
+  assert.deepEqual([result.posted, result.conclusion, result.admission_mode], [true, null, { mode: "hosted_train", generation: 6 }]);
   // The gate takes exactly this check for the admission (N5).
   assert.deepEqual(routed((await eitherGate([{ ...check, external_id: "pr:452:run:77" }])).outcome), [true, "hosted", false]);
-  const red = modeWorld({ mode: modeReply({ mode: "hosted-train", generation: 6 }) });
+  const red = modeWorld({ mode: modeReply({ mode: "hosted_train", generation: 6 }) });
   await red.run({ ADMISSION_OUTCOME: "failure", ADMISSION_VERDICT: "REJECTED" });
   const [refused] = red.admissions();
   assert.deepEqual([refused.status, refused.conclusion], ["completed", "failure"]);
-  assert.match(refused.output.summary, /^admission-mode: hosted-train generation=6 node-shadow=none$/m);
+  assert.match(refused.output.summary, /^admission-mode: hosted_train generation=6 node-shadow=none$/m);
 });
 
 test("N6 hosted admission in hosted mode: the real conclusion, with the mode on it; an undeployed mode interface is hosted mode", async () => {
@@ -5633,12 +5651,24 @@ test("N6 hosted admission in hosted mode: the real conclusion, with the mode on 
   await world.run();
   assert.deepEqual(world.admissions().map((c) => [c.status, c.conclusion]), [["completed", "success"]]);
   assert.match(world.admissions()[0].output.summary, /^admission-mode: hosted generation=5 node-shadow=expected$/m);
-  world = modeWorld({ mode: { status: 404, body: { code: "PGRST202", message: "Could not find the function" } } });
-  const result = await world.run();
-  assert.deepEqual(world.admissions().map((c) => [c.status, c.conclusion]), [["completed", "success"]]);
-  assert.equal(result.admission_mode, null);
+  // An answer with no admission_mode (a service from before the interface, a refusal), or no project to ask about: hosted as before.
+  for (const none of [{ status: 404, body: { code: "PGRST202", message: "Could not find the function" } }, { status: 400, body: { code: "22023" } },
+    { body: { status: "rejected", error_code: "admission_binding_required" } }, { body: { status: "ok", verdict: "verified" } }]) {
+    world = modeWorld({ mode: none });
+    const result = await world.run();
+    assert.deepEqual(world.admissions().map((c) => [c.status, c.conclusion]), [["completed", "success"]]);
+    assert.deepEqual([result.admission_mode, modeCalls(world).length], [null, 1]);
+    assert.doesNotMatch(world.admissions()[0].output.summary, /admission-mode:/);
+  }
+  world = modeWorld({ mode: modeReply({ mode: "node" }) });
+  const unasked = await world.run({ ADMISSION_SCOPE: "global" });
+  assert.deepEqual([world.admissions().map((c) => c.conclusion), unasked.admission_mode, modeCalls(world)], [["success"], null, []]);
+  // Protocol 2 not in use: hosted, generation 0.
+  world = modeWorld({ mode: { body: { status: "ok", admission_mode: "hosted", mode_generation: 0, rejudge: [] } } });
+  await world.run();
+  assert.match(world.admissions()[0].output.summary, /^admission-mode: hosted generation=0 node-shadow=none$/m);
   // Any other answer is not a mode: no hosted admission is posted, and the step fails (the required check stays missing).
-  for (const broken of [{ status: 500, body: {} }, { body: { status: "ok", mode: "both", generation: 5 } }, { body: { status: "ok", mode: "node", generation: 0 } }]) {
+  for (const broken of [{ status: 500, body: {} }, { body: { status: "ok", admission_mode: "both", mode_generation: 5 } }, { body: { status: "ok", admission_mode: "node", mode_generation: -1 } }]) {
     world = modeWorld({ mode: broken });
     const failed = await world.run();
     assert.deepEqual([failed.posted, world.posted.filter((check) => check.name === APP_CHECK_NAME).length], [false, 0]);
@@ -5654,7 +5684,8 @@ test("N6 hosted admission: the lease cycles nobody claimed are counted by asking
   await world.run();
   assert.deepEqual(world.slept, [90_000, 90_000]);
   assert.deepEqual(world.admissions().map((c) => [c.status, c.conclusion ?? null]), [["in_progress", null], ["completed", "success"]]);
-  assert.deepEqual(world.settled, [`452:${HEAD}:5`]);
+  assert.deepEqual(world.settled, [HEAD]);
+  assert.deepEqual(modeCalls(world).at(-1), { action: "admission_mode", scope: MODE_SCOPE, repository_id: 4242, rejudged: [HEAD] });
 });
 
 test("N6 hosted admission: a new mode generation judges each in-flight head of the list exactly once, however often it runs", async () => {
@@ -5667,7 +5698,7 @@ test("N6 hosted admission: a new mode generation judges each in-flight head of t
   const once = [[heads[461], "completed", "success", "pr:461:run:77"], [heads[462], "completed", "failure", "pr:462:run:77"], [heads[463], "completed", "success", "pr:463:run:77"]];
   assert.deepEqual(listed(), once);
   for (const check of world.admissions()) assert.match(check.output.summary, /^admission-mode: hosted generation=5 node-shadow=none$/m);
-  assert.deepEqual(world.settled, rejudge.map((entry) => `${entry.pr_number}:${entry.head_sha}:5`));
+  assert.deepEqual(world.settled, rejudge.map((entry) => entry.head_sha));
   assert.deepEqual(first.rejudged.map((entry) => [entry.pr, entry.done]), [[461, "posted"], [462, "posted"], [463, "posted"]]);
   const second = await world.run();
   assert.deepEqual(listed(), once, "a second run of the same generation posts nothing more on the listed heads");
@@ -5685,5 +5716,5 @@ test("N6 hosted admission: a new mode generation judges each in-flight head of t
   // A listed head that is no longer its pull request's head gets nothing and is settled.
   const moved = modeWorld({ mode: modeReply({ rejudge: [{ pr_number: 461, head_sha: "9".repeat(40) }] }), heads });
   const stale = await moved.run();
-  assert.deepEqual([stale.rejudged.map((entry) => entry.done), moved.admissions().length, moved.settled], [["stale"], 1, [`461:${"9".repeat(40)}:5`]]);
+  assert.deepEqual([stale.rejudged.map((entry) => entry.done), moved.admissions().length, moved.settled], [["stale"], 1, ["9".repeat(40)]]);
 });
