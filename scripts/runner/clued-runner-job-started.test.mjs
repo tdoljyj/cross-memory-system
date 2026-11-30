@@ -1339,7 +1339,7 @@ test("runner hook (Decision d8bc893c): with its read-only App configured, the ho
 
 // The loader runs the component source from main. Versioned copies are source candidates with their own pins.
 test("the hook component is the file runners load from main; the earlier immutable sources stay for their pins", () => {
-  assert.equal(COMPONENT_VERSION, "1.0.9");
+  assert.equal(COMPONENT_VERSION, "1.0.10");
   const manifest = JSON.parse(fs.readFileSync(new URL("../../config/clued-components.json", import.meta.url), "utf8"));
   const component = manifest.components.find((c) => c.id === "hook.runner-job-started");
   assert.deepEqual([component.version, component.files, component.version_marker.file], [COMPONENT_VERSION, ["clued-runner-job-started.mjs"], "clued-runner-job-started.mjs"]);
@@ -1798,4 +1798,147 @@ test('丁′③PR 路由：改了工作流的 PR head 凭 kooyumi-admission-veri
   assert.match(result.reason, /hosted admission 90: succeeded/);
   const red = { ...nativeScript(), [HOSTED_ADMISSION]: { body: { total_count: 1, check_runs: [hostedCheck({ external_id: 'pr:10:run:777' })] } } };
   assert.equal((await run({}, red)).result.allow, false);
+});
+
+// Targeted-test admission (PLAN-targeted-balanced-allocation-20261130 §12.1, Decision d4d78dc5; V7's second kind of
+// admission). clued-targeted-tests.yml dispatched on main runs inputs.sha, a commit nobody reviewed: it starts on this
+// runner only for a clued-test/<sha> snapshot that holds a targeted admission, in a private repository, never a fork's head.
+const TARGETED_REF = `${API}/git/ref/heads/clued-test/${HEAD}`;
+const TARGETED_CHECKS = `${API}/commits/${HEAD}/check-runs?check_name=kooyumi-targeted-admission`;
+const TARGETED_PULLS = `${API}/commits/${HEAD}/pulls`;
+const TARGETED_ADMISSION_ID = `independent-ci:targeted-admission:v1:${"1".repeat(8)}-${"2".repeat(4)}-${"3".repeat(4)}-${"4".repeat(4)}-${"5".repeat(12)}`;
+const targetedCheck = (overrides = {}) => ({ id: 90, name: "kooyumi-targeted-admission", app: { id: 5368905 }, head_sha: HEAD,
+  status: "completed", conclusion: "success", started_at: RUN_CREATED, completed_at: RUN_CREATED,
+  external_id: TARGETED_ADMISSION_ID, output: { summary: "Targeted test admission" }, ...overrides });
+const targetedEnv = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", GITHUB_REF_NAME: "main", GITHUB_SHA: SHA,
+  GITHUB_WORKFLOW_REF: "o/r/.github/workflows/clued-targeted-tests.yml@refs/heads/main" };
+const targetedScript = (overrides = {}) => ({
+  [API]: { body: { full_name: "o/r", private: true, visibility: "private" } },
+  [TARGETED_REF]: { body: { ref: `refs/heads/clued-test/${HEAD}`, object: { type: "commit", sha: HEAD } } },
+  [TARGETED_CHECKS]: { body: { total_count: 1, check_runs: [targetedCheck()] } },
+  [TARGETED_PULLS]: { body: [] }, ...overrides });
+const targeted = (script = {}, overrides = {}, inputs = { sha: HEAD }) =>
+  run({ ...targetedEnv, ...overrides }, targetedScript(script), JSON.stringify({ inputs }));
+const targetedChecks = (...checks) => ({ [TARGETED_CHECKS]: { body: { total_count: checks.length, check_runs: checks } } });
+
+test("targeted admission ⑥: a clued-test snapshot with its targeted admission, in a private repository, starts", async () => {
+  const { result, calls } = await targeted();
+  assert.equal(result.allow, true, result.reason);
+  assert.match(result.reason, /^targeted tests of b{40}: targeted admission 90 /);
+  assert.equal(calls.some((c) => c.method !== "GET"), false, "the hook only reads");
+});
+test("targeted admission ①: a dispatch on main without a targeted admission is refused (it used to start as any dispatch on main)", async () => {
+  const { result } = await targeted(targetedChecks());
+  assert.equal(result.allow, false, result.reason);
+  assert.match(result.reason, /no kooyumi-targeted-admission check from App 5368905/);
+});
+test("targeted admission ②: only the commit refs/heads/clued-test/<sha> points at", async () => {
+  // No such ref (the commit is on another branch only), the ref at another commit, a ref that is not a commit, a malformed input.
+  for (const [script, inputs, wording] of [
+    [{ [TARGETED_REF]: { status: 404, body: { message: "Not Found" } } }, { sha: HEAD }, /refs\/heads\/clued-test\/b{40} does not exist/],
+    [{ [TARGETED_REF]: { body: { ref: `refs/heads/clued-test/${HEAD}`, object: { type: "commit", sha: SHA } } } }, { sha: HEAD }, /points at a{40}/],
+    [{ [TARGETED_REF]: { body: { ref: `refs/heads/clued-test/${HEAD}`, object: { type: "tag", sha: HEAD } } } }, { sha: HEAD }, /is not a commit/],
+    // Only the exact ref counts, whatever else an answer names.
+    [{ [TARGETED_REF]: { body: { ref: `refs/heads/clued-test/${HEAD}-x`, object: { type: "commit", sha: HEAD } } } }, { sha: HEAD }, /does not exist/],
+    [{}, { sha: "main" }, /inputs\.sha is not a 40-character commit SHA/],
+    [{}, { sha: HEAD.slice(0, 39) }, /inputs\.sha is not a 40-character commit SHA/],
+    [{}, {}, /inputs\.sha is not a 40-character commit SHA/],
+  ]) {
+    const { result } = await targeted(script, {}, inputs);
+    assert.equal(result.allow, false, JSON.stringify(inputs));
+    assert.match(result.reason, wording);
+  }
+});
+test("targeted admission ③: the check is App 5368905's kooyumi-targeted-admission, successful, of this run's event; every failing item is named at once", async () => {
+  const late = "2026-10-04T05:10:00Z", early = "2026-10-04T04:00:00Z";
+  for (const [checks, wording] of [
+    [[targetedCheck({ app: { id: 4242 } })], /no kooyumi-targeted-admission check from App 5368905 \(1 by another App\)/],
+    // The PR admission on the same commit is another kind: it admits a pull request head, not a snapshot.
+    [[nativeCheck({ id: 91 })], /no kooyumi-targeted-admission check from App 5368905/],
+    [[targetedCheck({ external_id: nativeCheck().external_id })], /external_id is not a targeted admission id/],
+    [[targetedCheck({ conclusion: "failure" })], /conclusion is failure/],
+    [[targetedCheck({ status: "in_progress", conclusion: null })], /is not completed/],
+    [[targetedCheck({ started_at: early, completed_at: early })], /is not of this run's event/],
+    [[targetedCheck({ head_sha: SHA })], /no kooyumi-targeted-admission check from App 5368905/],
+  ]) {
+    const { result } = await targeted(targetedChecks(...checks));
+    assert.equal(result.allow, false, wording.source);
+    assert.match(result.reason, wording);
+  }
+  // A check dated after the moment it is read is not this event's either (the hook's clock, as for the PR admission).
+  const fake = fakeFetch({ [RUN]: thisRun(), ...targetedScript(targetedChecks(targetedCheck({ started_at: late, completed_at: late }))) });
+  const dated = await decide({ env: env(targetedEnv), fetchImpl: fake.fetchImpl, sleep: async () => {}, now: () => Date.parse(RUN_CREATED) + 1_000,
+    readFile: (p) => (p === "/token" ? "ghp_read\n" : JSON.stringify({ inputs: { sha: HEAD } })) });
+  assert.equal(dated.allow, false);
+  assert.match(dated.reason, /is not of this run's event/);
+  // The newest check of the App is the one judged: an older success does not stand in for a newer failure.
+  assert.equal((await targeted(targetedChecks(targetedCheck({ id: 90 }), targetedCheck({ id: 95, conclusion: "failure" })))).result.allow, false);
+  // Several items at once: all of them in the one refusal.
+  const { result } = await targeted({ [API]: { body: { full_name: "o/r", private: false, visibility: "public" } },
+    [TARGETED_REF]: { status: 404, body: null },
+    ...targetedChecks(targetedCheck({ conclusion: "failure", external_id: "x", started_at: early, completed_at: early })) },
+  { GITHUB_REF: "refs/heads/feature/x", GITHUB_REF_NAME: "feature/x",
+    GITHUB_WORKFLOW_REF: "o/r/.github/workflows/clued-targeted-tests.yml@refs/heads/feature/x" });
+  assert.equal(result.allow, false);
+  for (const wording of [/dispatched on refs\/heads\/feature\/x, not main/, /does not exist/, /conclusion is failure/,
+    /external_id is not a targeted admission id/, /is not of this run's event/, /repository is public, not private/])
+    assert.match(result.reason, wording);
+});
+test("targeted admission ④: a fork pull request's head never starts, admission or not", async () => {
+  const pull = (head, base = { full_name: "o/r" }) => ({ number: 31, state: "open", head: { sha: HEAD, repo: head }, base: { ref: "main", repo: base } });
+  for (const [list, wording] of [
+    [[pull({ full_name: "fork/r" })], /pull request #31 comes from fork fork\/r, not o\/r; a fork's head never runs on this runner/],
+    [[pull(null)], /pull request #31 comes from an unreadable head repository/],
+    [[pull({ full_name: "o/r" }), pull({ full_name: "fork/r" })], /fork fork\/r/],
+  ]) {
+    const { result } = await targeted({ [TARGETED_PULLS]: { body: list } });
+    assert.equal(result.allow, false, wording.source);
+    assert.match(result.reason, wording);
+  }
+  // This repository's own pull request at the same commit, or a fork pull request that merely contains it, is no fork head.
+  assert.equal((await targeted({ [TARGETED_PULLS]: { body: [pull({ full_name: "o/r" })] } })).result.allow, true);
+  assert.equal((await targeted({ [TARGETED_PULLS]: { body: [{ ...pull({ full_name: "fork/r" }), head: { sha: SHA, repo: { full_name: "fork/r" } } }] } })).result.allow, true);
+  // An answer that is not a list is no answer: refused, not read as "no pull request".
+  assert.equal(await targeted({ [TARGETED_PULLS]: { body: { message: "x" } } }).then((r) => r.result.allow, () => false), false);
+});
+test("targeted admission ⑤: a repository that is not private never starts a snapshot on this runner", async () => {
+  for (const repo of [{ private: false, visibility: "public" }, { private: false }, { private: true, visibility: "internal" }, { visibility: "private" }, {}]) {
+    const { result } = await targeted({ [API]: { body: { full_name: "o/r", ...repo } } });
+    assert.equal(result.allow, false, JSON.stringify(repo));
+    assert.match(result.reason, /repository is .+, not private/);
+  }
+});
+test("targeted admission: off main, re-run, or another workflow's dispatch on main", async () => {
+  const offMain = await targeted({}, { GITHUB_REF: "refs/heads/feature/x", GITHUB_REF_NAME: "feature/x",
+    GITHUB_WORKFLOW_REF: "o/r/.github/workflows/clued-targeted-tests.yml@refs/heads/feature/x" });
+  assert.equal(offMain.result.allow, false);
+  assert.match(offMain.result.reason, /dispatched on refs\/heads\/feature\/x, not main/);
+  for (const attempt of ["2", "3"]) {
+    const rerun = await targeted({ [RUN]: thisRun({ run_attempt: Number(attempt) }) }, { GITHUB_RUN_ATTEMPT: attempt });
+    assert.equal(rerun.result.allow, false);
+    assert.match(rerun.result.reason, /re-runs are refused/);
+  }
+  // Every other workflow dispatched on main starts as before, with no read at all.
+  const other = await run({ ...targetedEnv, GITHUB_WORKFLOW_REF: "o/r/.github/workflows/check.yml@refs/heads/main" }, {});
+  assert.deepEqual([other.result.allow, other.result.reason, other.calls.length], [true, "workflow_dispatch on main", 0]);
+});
+test("targeted admission ⑦: the hook's rule and the issuing function name no machine", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const profiles = JSON.parse(fs.readFileSync(path.join(here, "../ci/self-hosted/node-profiles.json"), "utf8"));
+  // Every name the registry gives a machine, its site or its runners; a new host's names join by being registered.
+  const names = new Set();
+  const collect = (value, key = "") => {
+    if (typeof value === "string") { if (/^(hostname|host_id|name|runner_name|site)$/.test(key) && value.length >= 3) { names.add(value.toLowerCase()); if (key === "hostname") names.add(value.toLowerCase().split("-")[0]); } }
+    else if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) collect(v, Array.isArray(value) ? key : k);
+  };
+  collect(profiles.hosts);
+  assert.ok(names.size >= 2, "the registry names its hosts");
+  const hook = fs.readFileSync(path.join(here, "clued-runner-job-started.mjs"), "utf8");
+  const section = /\/\/ targeted-admission:begin\r?\n([\s\S]+?)\/\/ targeted-admission:end/.exec(hook);
+  assert.ok(section, "the targeted admission rule is one marked section of the hook");
+  const migrations = path.join(here, "../../apps/clued-cloud/supabase/migrations");
+  const sql = fs.readdirSync(migrations).filter((name) => name.endsWith("_ci_targeted_admission_v1.sql"));
+  assert.equal(sql.length, 1, "one migration issues targeted admissions");
+  for (const [label, text] of [["hook", section[1]], ["migration", fs.readFileSync(path.join(migrations, sql[0]), "utf8")]])
+    for (const name of names) assert.equal(text.toLowerCase().includes(name), false, `${label} names ${name}`);
 });

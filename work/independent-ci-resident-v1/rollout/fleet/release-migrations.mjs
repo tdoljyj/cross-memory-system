@@ -130,6 +130,16 @@ const probes = {
     and exists (select 1 from pg_proc p
       where p.oid = to_regprocedure('public.clued_ci_connection_renew_v1(jsonb)')
         and ${bodyContains('clued_private.ci_node_on_duty_v1(u,p,n.node_id,old.id)')})`,
+  // Targeted-test admissions: the row table, the issuing rule read from the node registration, and the connection's entry.
+  targetedAdmission: `${relation('ci_targeted_admissions_v1', { admission_id: 'uuid', user_id: 'uuid', project_id: 'uuid', node_id: 'uuid',
+    binding_id: 'uuid', repository_id: 'bigint', repository_name: 'text', head_sha: 'text', issued_at: 'timestamptz' })}
+    and ${procedure('ci_targeted_admission_issue_v1(public.clued_agent_bindings,jsonb)', 'jsonb', `p.provolatile = 'v'
+      and ${bodyContains("elsif n.state not in ('active','draining') then reasons:=array_append(reasons,'node_not_approved');")}
+      and ${bodyContains("if p_input->>'visibility' is distinct from 'private' then")}`)}
+    and exists (select 1 from pg_proc p
+      where p.oid = to_regprocedure('public.clued_ci_targeted_admission_v1(text,jsonb)') and p.prosecdef
+        and has_function_privilege('anon', p.oid, 'EXECUTE')
+        and ${bodyContains('return clued_private.ci_targeted_admission_issue_v1(b, p_input);')})`,
 };
 
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {
