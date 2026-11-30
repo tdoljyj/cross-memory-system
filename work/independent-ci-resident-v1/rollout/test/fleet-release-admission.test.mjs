@@ -33,45 +33,61 @@ async function fixture(t, options = {}) {
   const index = await fs.readFile(w.index);
   const reply = value => ({ status: 0, stdout: JSON.stringify(value) });
   const head = 'd'.repeat(40), tree = 'e'.repeat(40);
-  const pr = { number: 1387, state: 'closed', merged_at: '2026-11-27T01:00:00Z', merge_commit_sha: commit,
-    head: { sha: head, repo: { full_name: DEFAULT_REPO } }, base: { ref: 'main', repo: { full_name: DEFAULT_REPO } } };
+  // A train S (壬′): main's commit is S itself; its second parent has the same tree only for a single member that contained the tip.
+  const train = settings.train;
+  const second = settings.wrongParent ? 'b'.repeat(40) : head;
+  const landedAt = train ? '2026-11-27T02:00:00Z' : '2026-11-27T01:00:00Z';
   const checks = (settings.noAdmissionCheck ? actionsChecks : [...actionsChecks, admissionCheck])
     .map(({ context, integration_id }, id) => ({ name: context, id: id + 1, app: { id: integration_id }, head_sha: head,
       started_at: '2026-11-27T00:30:00Z', status: 'completed', conclusion: 'success' }));
+  const trainRow = sha => ([name, conclusion = 'success', id, started_at = '2026-11-27T02:00:30Z', status = 'completed']) =>
+    ({ name, id, app: { id: 15368 }, head_sha: sha, started_at, status, conclusion: status === 'completed' ? conclusion : null });
+  // Scheduled checks keep landing on main's tip: unfiltered, S lists far more than 1000 check runs.
+  const noise = sha => Array.from({ length: train?.noise ?? 0 }, (_, i) => ({ name: 'scheduled-probe', id: 10_000 + i, app: { id: 15368 },
+    head_sha: sha, started_at: '2026-11-27T03:00:00Z', status: 'completed', conclusion: 'success' }));
+  const checkRunsOn = sha => train ? [...(sha === commit ? (train.s ?? []).map(trainRow(commit)).concat(noise(commit))
+    : sha === second ? (train.second ?? []).map(trainRow(second)) : [])]
+    : sha !== head ? []
+    : settings.skippedAfterMerge ? [...checks, ...checks.filter(row => row.app.id === 15368)
+      .map(row => ({ ...row, id: row.id + 80, started_at: '2026-11-27T01:00:01Z', conclusion: 'skipped' }))]
+    : settings.red ? [...checks, { ...checks[0], id: 80, started_at: '2026-11-27T00:59:59Z',
+      ...(settings.red === 'queued' ? { status: 'queued', conclusion: null } : { conclusion: settings.red }) }]
+    : settings.badCheckApp ? [{ ...checks[0], app: { id: 123 } }, ...checks.slice(1)]
+    : settings.otherCheckSha ? [{ ...checks[0], head_sha: '0'.repeat(40) }, ...checks.slice(1)]
+    : settings.noMergeChecks ? [] : checks;
   const publisherStateDirectory = join(w.d, 'publisher-state');
   const snapshot = () => ({ base: true, applied: plan.flatMap((row, i) => ledger.has(row.file) ? [{ name: row.name,
     version: `20261127160${String(i + 1).padStart(3, "0")}`, digest: settings.badDigest && i === 0 ? 'f'.repeat(64) : row.digest }] : []),
     interfaces: Object.fromEntries(plan.map(row => [row.probe, ledger.has(row.file) && settings.brokenInterface !== row.probe])) });
   let operations = 0;
+  const requests = [];
   const runGh = args => {
     const repo = `repos/${DEFAULT_REPO}`;
+    if (args[0] === 'api' && args.length === 4) requests.push(args[1]);
     if (args[1] === 'user') return reply({ login: settings.actor ?? 'tdoljyj' });
     if (args[1] === `${repo}/git/ref/heads/main`) {
       const sha = settings.wrongTip || (settings.changeBeforeMigrate && runs.length) ? '0'.repeat(40) : commit;
       return reply({ ref: 'refs/heads/main', object: { type: 'commit', sha } });
     }
     if (args[1] === `${repo}/commits/${commit}`) return reply({
-      sha: commit, parents: [{ sha: 'a'.repeat(40) }, { sha: settings.wrongParent ? 'b'.repeat(40) : head }], commit: { tree: { sha: tree } },
+      sha: commit, parents: [{ sha: 'a'.repeat(40) }, { sha: second }], commit: { tree: { sha: tree }, committer: { date: landedAt } },
     });
-    if (args[1] === `${repo}/commits/${head}`) return reply({
-      sha: head, commit: { tree: { sha: settings.otherTree ? 'f'.repeat(40) : tree } },
+    if (args[1] === `${repo}/commits/${second}`) return reply({
+      sha: second, commit: { tree: { sha: settings.otherTree || (train && !train.sameTree) ? 'f'.repeat(40) : tree } },
     });
-    if (args[1] === `${repo}/commits/${commit}/pulls?per_page=100`) return reply([pr]);
-    if (args[1] === `${repo}/pulls/${pr.number}`) return reply({ ...pr, merged: !settings.notMerged });
     if (args[1]?.startsWith(`${repo}/rules/branches/main?per_page=100&page=`)) {
       const offset = (Number(args[1].split('=').at(-1)) - 1) * 100;
       return settings.noRules ? { status: 1 } : reply((settings.rules ?? rules).slice(offset, offset + 100));
     }
     if (args[1]?.includes('/check-runs?')) {
-      if (!args[1].includes(`/commits/${head}/`)) return reply({ total_count: 0, check_runs: [] });
-      const rows = settings.skippedAfterMerge ? [...checks, ...checks.filter(row => row.app.id === 15368)
-        .map(row => ({ ...row, id: row.id + 80, started_at: '2026-11-27T01:00:01Z', conclusion: 'skipped' }))]
-        : settings.red ? [...checks, { ...checks[0], id: 80, started_at: '2026-11-27T00:59:59Z',
-          ...(settings.red === 'queued' ? { status: 'queued', conclusion: null } : { conclusion: settings.red }) }]
-        : settings.badCheckApp ? [{ ...checks[0], app: { id: 123 } }, ...checks.slice(1)]
-        : settings.otherCheckSha ? [{ ...checks[0], head_sha: '0'.repeat(40) }, ...checks.slice(1)]
-        : settings.noMergeChecks ? [] : checks;
-      return reply({ total_count: rows.length, check_runs: rows });
+      // GitHub's own filters: check_name and app_id narrow the list, page and per_page cut it.
+      const [route, query] = args[1].split('?');
+      const params = new URLSearchParams(query);
+      const at = /\/commits\/([0-9a-f]{40})\/check-runs$/.exec(route)?.[1];
+      const name = params.get('check_name'), app = params.get('app_id');
+      const all = checkRunsOn(at).filter(row => (name === null || row.name === name) && (app === null || String(row.app.id) === app));
+      const page = Number(params.get('page') ?? 1), size = Number(params.get('per_page') ?? 30);
+      return reply({ total_count: all.length, check_runs: all.slice((page - 1) * size, page * size) });
     }
     if (args[1]?.includes('/runs?')) return reply({ workflow_runs: settings.hideRun ? [] : runs });
     if (args[1]?.match(/\/runs\/\d+$/)) {
@@ -160,7 +176,7 @@ async function fixture(t, options = {}) {
     assert.deepEqual(await fs.readFile(w.index), index);
     assert.ok(!effects.some(([effect]) => effect === 'tag'));
   };
-  return { w, commit, plan, effects, settings, prepare, noRelease, runReads, pauses };
+  return { w, commit, plan, effects, settings, prepare, noRelease, runReads, pauses, requests };
 }
 
 const fixturePassword = 'fixture!@ secret';
@@ -222,7 +238,7 @@ test('发布准入 CLI 钉住返回 merge_commit_sha 的 GitHub API 版本', () 
   assert.match(source, /'X-GitHub-Api-Version':\s*RELEASE_API_VERSION\b/);
 });
 
-test('落地合并提交无需自身有检查，须读取其已合并 PR 的 head', async t => {
+test('切换前：落地合并提交无需自身有检查，读取树相同的第二父', async t => {
   const w = await fixture(t, { applied: files });
   assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
 });
@@ -242,7 +258,7 @@ test('规则集新增 Actions 必需检查且 head 缺失该检查时拒绝发�
   const extra = { context: 'additional-release-check', integration_id: 15368 };
   const w = await fixture(t, { applied: files, rules: [...rules, requiredStatusRule(extra), requiredStatusRule(extra)] });
   await assert.rejects(w.prepare(), { code: 'FLEET_RELEASE_CHECKS_NOT_GREEN',
-    detail: { commit: w.commit, head: 'd'.repeat(40), blocked: ['15368/additional-release-check'] } });
+    detail: { commit: w.commit, evidence: [w.commit, 'd'.repeat(40)], blocked: ['15368/additional-release-check'] } });
   await w.noRelease();
 });
 
@@ -251,7 +267,7 @@ test('规则集后续页的 Actions 必需检查也参与发布准入', async t 
   const extra = { context: 'second-page-check', integration_id: 15368 };
   const w = await fixture(t, { applied: files, rules: [...firstPage, requiredStatusRule(extra)] });
   await assert.rejects(w.prepare(), { code: 'FLEET_RELEASE_CHECKS_NOT_GREEN',
-    detail: { commit: w.commit, head: 'd'.repeat(40), blocked: ['15368/second-page-check'] } });
+    detail: { commit: w.commit, evidence: [w.commit, 'd'.repeat(40)], blocked: ['15368/second-page-check'] } });
   await w.noRelease();
 });
 
@@ -265,6 +281,62 @@ test('合入前启动且编号更新的 skipped 检查仍拒绝发布', async t 
   await assert.rejects(w.prepare(), { code: 'FLEET_RELEASE_CHECKS_NOT_GREEN' });
   assert.deepEqual(w.effects, []);
   await w.noRelease();
+});
+
+// 壬′ 之后：main 提交就是列车 S，四项重套件挂在 S 上；终版规则为四项加封口项。
+const FOUR = ['hosted-ci-suites', 'hosted-ci-suites-windows', 'hosted-clued-cloud-tests', 'hosted-migration-verify'];
+const finalRules = [requiredStatusRule(...FOUR.map(context => ({ context, integration_id: 15368 })),
+  { context: 'kooyumi-train-landed', integration_id: 5368905 })];
+const fourGreen = FOUR.map((name, i) => [name, 'success', 100 + i]);
+const beforeLanding = '2026-11-27T01:30:00Z';
+
+test('必红1：多成员 S 第二父树不同、无 PR，四项在 S 上全绿且晚于提交时刻，未过滤超过 1000 条仍出包', async t => {
+  const w = await fixture(t, { applied: files, rules: finalRules, train: { sameTree: false, s: fourGreen, noise: 1500 - FOUR.length } });
+  assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  const reads = w.requests.filter(route => route.includes('/check-runs?'));
+  assert.ok(reads.length > 0);
+  for (const route of reads) {
+    const params = new URLSearchParams(route.split('?')[1]);
+    assert.ok(FOUR.includes(params.get('check_name')), route);
+    assert.equal(params.get('app_id'), '15368', route);
+    assert.equal(params.get('filter'), 'all', route);
+  }
+});
+
+test('必红2：单成员 S 第二父树相同但其上无四项，四项在 S 上全绿时出包', async t => {
+  const w = await fixture(t, { applied: files, rules: finalRules,
+    train: { sameTree: true, s: fourGreen, second: [['hosted-gitleaks', 'success', 1, beforeLanding]] } });
+  assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+});
+
+test('必红3：S 上一项失败、一项缺失时拒绝，blocked 一次列全恰为这两项', async t => {
+  const w = await fixture(t, { applied: files, rules: finalRules,
+    train: { sameTree: false, s: [fourGreen[0], [FOUR[1], 'failure', 101], fourGreen[3]] } });
+  await assert.rejects(w.prepare(), { code: 'FLEET_RELEASE_CHECKS_NOT_GREEN',
+    detail: { commit: w.commit, evidence: [w.commit], blocked: [`15368/${FOUR[1]}`, `15368/${FOUR[2]}`] } });
+  assert.deepEqual(w.effects, []);
+  await w.noRelease();
+});
+
+test('必红4：S 上绿之后有更新的同名失败时拒绝', async t => {
+  const w = await fixture(t, { applied: files, rules: finalRules,
+    train: { sameTree: false, s: [...fourGreen, [FOUR[0], 'failure', 200, '2026-11-27T02:10:00Z']] } });
+  await assert.rejects(w.prepare(), { code: 'FLEET_RELEASE_CHECKS_NOT_GREEN',
+    detail: { commit: w.commit, evidence: [w.commit], blocked: [`15368/${FOUR[0]}`] } });
+  await w.noRelease();
+});
+
+test('必红5：四项只在树不同的第二父上绿时拒绝', async t => {
+  const w = await fixture(t, { applied: files, rules: finalRules,
+    train: { sameTree: false, second: fourGreen.map(([name, conclusion, id]) => [name, conclusion, id, beforeLanding]) } });
+  await assert.rejects(w.prepare(), { code: 'FLEET_RELEASE_CHECKS_NOT_GREEN',
+    detail: { commit: w.commit, evidence: [w.commit], blocked: FOUR.map(name => `15368/${name}`) } });
+  await w.noRelease();
+});
+
+test('必红6：发布准入不读 PR，源码不含 /pulls、merge_commit_sha 与 MERGED_PR', () => {
+  const source = readFileSync(new URL('../fleet/release-admission.mjs', import.meta.url), 'utf8');
+  for (const word of ['/pulls', 'merge_commit_sha', 'MERGED_PR']) assert.ok(!source.includes(word), word);
 });
 
 test('规则集读取失败时，即使检查全绿也拒绝发布', async t => {
@@ -342,13 +414,12 @@ test('派发后的就绪窗口用尽且主体仍不符时拒绝', async t => {
   await w.noRelease();
 });
 
-test('红灯、跳过、错误 PR、错误身份、换头、备份失败与账本冲突均不出包', async t => {
+test('红灯、跳过、第二父不符、错误身份、换头、备份失败与账本冲突均不出包', async t => {
   for (const [options, code, effectNames] of [
     [{ red: 'failure' }, 'FLEET_RELEASE_CHECKS_NOT_GREEN', []],
     [{ red: 'queued' }, 'FLEET_RELEASE_CHECKS_NOT_GREEN', []],
-    [{ wrongParent: true }, 'FLEET_RELEASE_MERGED_PR_REFUSED', []],
-    [{ notMerged: true }, 'FLEET_RELEASE_MERGED_PR_REFUSED', []],
-    [{ otherTree: true }, 'FLEET_RELEASE_MERGED_TREE_CHANGED', []],
+    [{ wrongParent: true }, 'FLEET_RELEASE_CHECKS_NOT_GREEN', []],
+    [{ otherTree: true }, 'FLEET_RELEASE_CHECKS_NOT_GREEN', []],
     [{ noMergeChecks: true }, 'FLEET_RELEASE_CHECKS_NOT_GREEN', []],
     [{ badCheckApp: true }, 'FLEET_RELEASE_CHECKS_NOT_GREEN', []],
     [{ otherCheckSha: true }, 'FLEET_RELEASE_CHECKS_UNREADABLE', []],

@@ -459,7 +459,7 @@ test('S7 C2 (must-red): the scaffold bypass list not exactly the App, or push la
 // ---- PLAN-cicd-endstate-s6-s8 PR-戊 4 (N11): the Owner's one click (enable #292, disable the scaffold). Before it: the draft of #292
 // is the final ruleset word for word and the fast-forward-only ruleset is there with nobody on its bypass list. After it: the first
 // pull request merged in hosted mode.
-const HOSTED_APP = 5164952, SCAFFOLD_ID = 27843120;
+const HOSTED_APP = 5164952, SCAFFOLD_ID = 27843120, RELEASE_REPO = 'tdoljyj/cross-memory-system';
 const STAGING_ID = 27437951;
 const TRAIN_APPS = () => [APP, HOSTED_APP].map(actor_id => ({ actor_id, actor_type: 'Integration', bypass_mode: 'always' }));
 function clickWorld() {
@@ -476,18 +476,38 @@ function clickWorld() {
     conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } }, bypass_actors: [], rules: [{ type: 'required_status_checks', parameters: { required_status_checks: [] } }] };
   const w = { rulesets: new Map([[MAIN_RULESET_ID, main], [FF, ff], [SCAFFOLD_ID, scaffold], [STAGING_ID, staging]]), pulls: [], checks: new Map(), calls: [] };
   w.required = () => w.rulesets.get(MAIN_RULESET_ID).rules.find(r => r.type === 'required_status_checks').parameters;
+  // Release admission (task b4fc5159) reads main's tip, a train S whose second parent has another tree, and the live branch rules:
+  // the four heavy suites of Actions plus the seal. The four are green on S.
+  const S = sha(0x5), landedAt = iso(NOW - 600_000);
+  w.tip = S;
+  w.commits = new Map([[S, { sha: S, parents: [{ sha: sha(0x6) }, { sha: sha(0x7) }], commit: { tree: { sha: sha(0xe) }, committer: { date: landedAt } } }],
+    [sha(0x7), { sha: sha(0x7), commit: { tree: { sha: sha(0xf) } } }]]);
+  w.branchRules = [{ type: 'required_status_checks', ruleset_id: MAIN_RULESET_ID, parameters: { required_status_checks: [...FOUR.map(context => ({ context, integration_id: GHA })),
+    { context: 'kooyumi-train-landed', integration_id: APP }] } }];
+  w.checks.set(S, FOUR.map((name, i) => ({ id: 100 + i, name, head_sha: S, app: { id: GHA }, started_at: iso(NOW - 300_000), status: 'completed', conclusion: 'success' })));
+  const base = `repos/${RELEASE_REPO}/`;
   const answer = raw => {
     const r = raw.replace(/[?&]per_page=100&page=\d+$/, '');
     w.calls.push(r);
+    if (!r.startsWith(base)) throw new Error(`unexpected route ${r}`);
+    const rest = r.slice(base.length);
     let m;
-    if (r === `repos/${REPO}/rulesets?includes_parents=true`) return [...w.rulesets.values()].map(({ id, name, target, enforcement }) => ({ id, name, target, enforcement }));
-    if ((m = /^repos\/o\/r\/rulesets\/(\d+)$/.exec(r))) { if (!w.rulesets.has(Number(m[1]))) throw new Error('HTTP 404'); return structuredClone(w.rulesets.get(Number(m[1]))); }
-    if (r === `repos/${REPO}/pulls?state=closed&base=main&sort=updated&direction=desc`) return w.pulls;
-    if ((m = /^repos\/o\/r\/commits\/([0-9a-f]{40})\/check-runs\?check_name=kooyumi-admission-verified&filter=all$/.exec(r))) return { check_runs: w.checks.get(m[1]) ?? [] };
+    if (rest === 'rulesets?includes_parents=true') return [...w.rulesets.values()].map(({ id, name, target, enforcement }) => ({ id, name, target, enforcement }));
+    if ((m = /^rulesets\/(\d+)$/.exec(rest))) { if (!w.rulesets.has(Number(m[1]))) throw new Error('HTTP 404'); return structuredClone(w.rulesets.get(Number(m[1]))); }
+    if (rest === 'pulls?state=closed&base=main&sort=updated&direction=desc') return w.pulls;
+    if (rest === 'git/ref/heads/main') return { ref: 'refs/heads/main', object: { type: 'commit', sha: w.tip } };
+    if (rest === 'rules/branches/main') return structuredClone(w.branchRules);
+    if ((m = /^commits\/([0-9a-f]{40})$/.exec(rest)) && w.commits.has(m[1])) return structuredClone(w.commits.get(m[1]));
+    if ((m = /^commits\/([0-9a-f]{40})\/check-runs\?(.*)$/.exec(rest))) {
+      const q = new URLSearchParams(m[2]);
+      assert.equal(q.get('filter'), 'all', rest);
+      const rows = (w.checks.get(m[1]) ?? []).filter(c => c.name === q.get('check_name') && (!q.has('app_id') || String(c.app.id) === q.get('app_id')));
+      return { total_count: rows.length, check_runs: structuredClone(rows) };
+    }
     throw new Error(`unexpected route ${r}`);
   };
   w.gh = { get: async r => answer(r), paged: async (r, key) => { const b = answer(r); return key ? b[key] : b; } };
-  w.run = mode => clickPrecheck({ mode, repo: REPO, gh: w.gh, clock: () => NOW });
+  w.run = mode => clickPrecheck({ mode, repo: RELEASE_REPO, gh: w.gh, clock: () => NOW });
   return w;
 }
 
@@ -551,4 +571,32 @@ test('N11 post-click: GO once #292 is in force as the final ruleset, the scaffol
   w.checks.set(sha(4), [{ id: 5, name: 'kooyumi-admission-verified', head_sha: sha(4), app: { id: HOSTED_APP }, status: 'completed', conclusion: 'success' }]);
   r = await w.run('post-click');
   assert.deepEqual([r.verdict, r.items.firstHostedMerge.pr], ['GO', 4]);
+});
+
+// Task b4fc5159: post-click also asks the release admission of main's current tip (a train S), read-only, through the same gh port.
+const clickSwitched = () => {
+  const w = clickWorld();
+  w.rulesets.get(MAIN_RULESET_ID).enforcement = 'active'; w.rulesets.get(SCAFFOLD_ID).enforcement = 'disabled';
+  w.pulls.push({ number: 4, merged_at: iso(NOW - 30_000), head: { sha: sha(4) } });
+  w.checks.set(sha(4), [{ id: 5, name: 'kooyumi-admission-verified', head_sha: sha(4), app: { id: HOSTED_APP }, status: 'completed', conclusion: 'success' }]);
+  return w;
+};
+
+test('post-click releaseAdmission: GO when the four Actions suites are green on S itself', async () => {
+  const w = clickSwitched();
+  const r = await w.run('post-click');
+  assert.equal(r.verdict, 'GO', JSON.stringify(r));
+  assert.deepEqual(Object.keys(r.items), ['switched', 'firstHostedMerge', 'releaseAdmission']);
+  assert.deepEqual(r.items.releaseAdmission, { pass: true, commit: sha(5), evidence: [sha(5)] });
+});
+
+test('post-click releaseAdmission: NO-GO listing what is not green when one of the four is missing on S', async () => {
+  const w = clickSwitched();
+  w.checks.set(sha(5), w.checks.get(sha(5)).filter(c => c.name !== 'migration-verify'));
+  const r = await w.run('post-click');
+  assert.equal(r.verdict, 'NO-GO');
+  assert.deepEqual(r.items.releaseAdmission, { pass: false, failed: ['FLEET_RELEASE_CHECKS_NOT_GREEN'], commit: sha(5), evidence: [sha(5)],
+    blocked: ['15368/migration-verify'] });
+  assert.equal(r.items.switched.pass, true);
+  assert.equal(r.items.firstHostedMerge.pass, true);
 });

@@ -34,7 +34,35 @@ async function requiredActionsChecks(api, base) {
     if (rules.length < 100) break;
   }
   insist(checks.size > 0, unreadable);
-  return checks;
+  return [...checks.keys()].map(key => key.slice(`${ACTIONS_APP_ID}/`.length));
+}
+
+// The newest candidate of one required check on one evidence commit, read by name and App: unfiltered, the scheduled checks on main's
+// tip outgrow GitHub's 1000-row list. A candidate started by `until`; a newer queued, skipped or failed one supersedes an older green.
+async function newestCheck(api, base, at, name, until) {
+  const unreadable = 'FLEET_RELEASE_CHECKS_UNREADABLE';
+  const seen = new Set();
+  let newest = null;
+  for (let page = 1; ; page++) {
+    insist(page <= 10, unreadable);
+    const result = await api(`${base}/commits/${at}/check-runs?check_name=${encodeURIComponent(name)}&app_id=${ACTIONS_APP_ID}&filter=all&per_page=100&page=${page}`);
+    const rows = result?.check_runs;
+    insist(Array.isArray(rows) && rows.length <= 100 && Number.isSafeInteger(result.total_count) && result.total_count <= 1000, unreadable);
+    for (const row of rows) {
+      insist(Number.isSafeInteger(row?.id) && !seen.has(row.id) && row.head_sha === at, unreadable);
+      seen.add(row.id);
+      if (row.name !== name || row.app?.id !== ACTIONS_APP_ID) continue;
+      if (until !== Infinity) {
+        const startedAt = typeof row.started_at === 'string' ? Date.parse(row.started_at) : NaN;
+        insist(Number.isFinite(startedAt), unreadable);
+        if (startedAt > until) continue;
+      }
+      if (row.id > (newest?.id ?? 0)) newest = row;
+    }
+    if (seen.size === result.total_count) break;
+    insist(rows.length === 100 && seen.size < result.total_count, unreadable);
+  }
+  return newest;
 }
 
 export async function admitFleetRelease({ api, repository, commit }) {
@@ -46,50 +74,35 @@ export async function admitFleetRelease({ api, repository, commit }) {
       'FLEET_RELEASE_MAIN_CHANGED', { expected: commit, actual: ref?.object?.sha });
   };
   await readMain();
-  const merge = await api(`${base}/commits/${commit}`);
-  const head = merge?.parents?.[1]?.sha;
-  const tree = merge?.commit?.tree?.sha;
-  const bound = pull => pull?.state === 'closed' && pull.merged_at && pull.merge_commit_sha === commit &&
-    pull.base?.ref === 'main' && pull.base.repo?.full_name === repository &&
-    pull.head?.repo?.full_name === repository && pull.head.sha === head;
-  insist(merge?.sha === commit && merge.parents?.length === 2 && sha.test(merge.parents[0]?.sha) &&
-    sha.test(head) && sha.test(tree), 'FLEET_RELEASE_MERGED_PR_REFUSED', { commit });
-  const pulls = await api(`${base}/commits/${commit}/pulls?per_page=100`);
-  insist(Array.isArray(pulls) && pulls.length < 100, 'FLEET_RELEASE_MERGED_PR_REFUSED', { commit });
-  const matches = pulls.filter(bound);
-  const number = matches[0]?.number;
-  insist(matches.length === 1 && Number.isSafeInteger(number) && number > 0, 'FLEET_RELEASE_MERGED_PR_REFUSED', { commit });
-  const pull = await api(`${base}/pulls/${number}`);
-  const mergedAt = typeof pull?.merged_at === 'string' ? Date.parse(pull.merged_at) : NaN;
-  insist(bound(pull) && pull.number === number && pull.merged === true && Number.isFinite(mergedAt),
-    'FLEET_RELEASE_MERGED_PR_REFUSED', { commit, number });
-  const checked = await api(`${base}/commits/${head}`);
-  insist(checked?.sha === head && checked.commit?.tree?.sha === tree, 'FLEET_RELEASE_MERGED_TREE_CHANGED', { commit, head });
-  const checks = await requiredActionsChecks(api, base);
-
-  // Read every page. Among checks started by merge time, a newer queued, skipped or failed check supersedes an older green.
-  const seen = new Set();
-  for (let page = 1; ; page++) {
-    insist(page <= 10, 'FLEET_RELEASE_CHECKS_UNREADABLE');
-    const result = await api(`${base}/commits/${head}/check-runs?filter=all&per_page=100&page=${page}`);
-    const rows = result?.check_runs;
-    insist(Array.isArray(rows) && rows.length <= 100 && Number.isSafeInteger(result.total_count) && result.total_count <= 1000,
-      'FLEET_RELEASE_CHECKS_UNREADABLE');
-    for (const row of rows) {
-      insist(Number.isSafeInteger(row?.id) && !seen.has(row.id) && row.head_sha === head, 'FLEET_RELEASE_CHECKS_UNREADABLE');
-      seen.add(row.id);
-      const key = `${row.app?.id}/${row.name}`;
-      if (!checks.has(key)) continue;
-      const startedAt = typeof row.started_at === 'string' ? Date.parse(row.started_at) : NaN;
-      insist(Number.isFinite(startedAt), 'FLEET_RELEASE_CHECKS_UNREADABLE');
-      if (startedAt <= mergedAt && row.id > (checks.get(key)?.id ?? 0)) checks.set(key, row);
-    }
-    if (seen.size === result.total_count) break;
-    insist(rows.length === 100 && seen.size < result.total_count, 'FLEET_RELEASE_CHECKS_UNREADABLE');
+  // The evidence is every commit with main's tree: the commit itself, and its second parent when that has the same tree (a merge of a
+  // pull request, or a single-member train S that contained the tip). On the second parent only checks started by the time the commit
+  // was made count: a check GitHub adds there afterwards (a skipped one from the closed event) does not speak for main.
+  const tip = await api(`${base}/commits/${commit}`);
+  const tree = tip?.commit?.tree?.sha, landed = Date.parse(tip?.commit?.committer?.date ?? '');
+  insist(tip?.sha === commit && sha.test(tree) && Number.isFinite(landed), 'FLEET_RELEASE_COMMIT_UNREADABLE', { commit });
+  const evidence = [{ sha: commit, until: Infinity }];
+  const second = tip.parents?.[1]?.sha;
+  if (second !== undefined) {
+    const parent = await api(`${base}/commits/${second}`);
+    insist(parent?.sha === second && sha.test(parent.commit?.tree?.sha), 'FLEET_RELEASE_COMMIT_UNREADABLE', { commit });
+    if (parent.commit.tree.sha === tree) evidence.push({ sha: second, until: landed });
   }
-  const blocked = [...checks].filter(([, row]) => row?.status !== 'completed' || row.conclusion !== 'success').map(([key]) => key);
-  insist(blocked.length === 0, 'FLEET_RELEASE_CHECKS_NOT_GREEN', { commit, head, blocked });
+  const names = await requiredActionsChecks(api, base);
+
+  // Each required check is green when its newest candidate on some evidence commit is a completed success; every one that is not is listed.
+  const blocked = [];
+  for (const name of names) {
+    let green = false;
+    for (const { sha: at, until } of evidence) {
+      const row = await newestCheck(api, base, at, name, until);
+      green ||= row?.status === 'completed' && row.conclusion === 'success';
+    }
+    if (!green) blocked.push(`${ACTIONS_APP_ID}/${name}`);
+  }
+  const shas = evidence.map(({ sha: at }) => at);
+  insist(blocked.length === 0, 'FLEET_RELEASE_CHECKS_NOT_GREEN', { commit, evidence: shas, blocked });
   await readMain();
+  return { commit, evidence: shas };
 }
 
 if (import.meta.main) {
