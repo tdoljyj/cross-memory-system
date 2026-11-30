@@ -226,6 +226,32 @@ test('resident-node: a file whose tests keep ending is not ended when its total 
   assert.doesNotMatch(text, /超过 .*被终止/);
 });
 
+// The limit counts from the report's last line, not from the last look at it: a file that hangs after a test ended is ended
+// one limit after that, never two (review MAJOR-1: two limits outlast the 45-minute ci-suites job, unnamed). A fixture
+// helper writes a marker 1.4 limits after the hang begins; a file ended within one limit of its last progress never writes it.
+test('resident-node: a file that hangs after a test ended is ended one limit after its last progress', (t) => {
+  const limit = 5000;
+  const root = residentFixture(t, {
+    'test/quick.test.mjs': quick('earlier file'),
+    'rollout/test/hang.test.mjs': `import test from 'node:test';
+import net from 'node:net';
+import { markLate } from '../../late.mjs';
+test('first done', () => {});
+test('hangs after progress', async () => { net.createServer().listen(0); markLate(); await new Promise(() => {}); });
+`,
+  }, {
+    // Work done by the fixture, not a wait in the test's orchestration.
+    'late.mjs': `import { writeFileSync } from 'node:fs';
+export const markLate = () => setTimeout(() => writeFileSync('late-marker', ''), ${limit * 1.4});
+`,
+  });
+  const { status, text } = guarded(root, 'resident-node', limit, ONE_LANE);
+  assert.equal(status, 1, text);
+  assert.match(text, /::error::resident-node: rollout\/test\/hang\.test\.mjs 超过 5 秒被终止/);
+  assert.match(text, /::error title=resident-node 开始了没结束::.*hang\.test\.mjs :: hangs after progress/);
+  assert.ok(!existsSync(path.join(root, RESIDENT, 'late-marker')), `the file ran more than 1.4 limits past its last progress:\n${text}`);
+});
+
 test('selection: a stuck file times out by name and the files after it still run', (t) => {
   const files = selectionFiles();
   const stuck = files[1];
