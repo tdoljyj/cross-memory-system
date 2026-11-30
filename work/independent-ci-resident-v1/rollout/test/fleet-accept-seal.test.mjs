@@ -762,6 +762,76 @@ test('上一包交付夹具的注入位置不匹配时拒绝回放', async t => 
   await assert.rejects(run, { message: 'FLEET_PREVIOUS_DELIVERY_FIXTURE_REFUSED' });
 });
 
+// 共用夹具按迁移目录核匿名授权的闭世界清单，与真库上的 assertGatewayCloseoutBoundary 同理；上一代调用方测试只导入它、不认识具体函数。
+const sharedFixture = (anonymous, exports = ['GATEWAY_ROLE', 'LEGACY_NOTE']) => `import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const migrations = path.join(path.dirname(fileURLToPath(import.meta.url)), '../supabase/migrations');
+${exports.map(name => `export const ${name} = ${JSON.stringify(name)};`).join('\n')}
+export const ANONYMOUS = ${JSON.stringify(anonymous)};
+export async function assertGatewayCloseoutBoundary() {
+  const granted = [];
+  for (const name of (await fs.readdir(migrations)).sort()) {
+    for (const m of (await fs.readFile(path.join(migrations, name), 'utf8')).matchAll(/function public\\.(\\S+) to anon/g)) granted.push(m[1]);
+  }
+  if (JSON.stringify(granted.sort()) !== JSON.stringify([...ANONYMOUS].sort())) throw new Error('匿名授权与夹具清单不一致: ' + granted.join(','));
+}
+`;
+
+async function prepareSharedFixtureReplay(t, candidate) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-shared-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const write = async (file, contents) => {
+    const target = path.join(root, file);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, contents);
+  };
+  const app = 'apps/clued-cloud';
+  const migrations = `${app}/supabase/migrations`;
+  const fixture = `${app}/tests/worker-gateway-caller-fixture.mjs`;
+  const caller = `${app}/tests/owner-grants-fleet-accept-door-db.test.mjs`;
+  const callerSource = "import { GATEWAY_ROLE, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';\nawait assertGatewayCloseoutBoundary();\nexport const role = GATEWAY_ROLE;\n";
+  git('init', '--template=');
+  await write(`${migrations}/0001_a.sql`, 'grant execute on function public.clued_a_v1(text) to anon;\n');
+  await write(fixture, sharedFixture(['clued_a_v1(text)']));
+  await write(caller, callerSource);
+  // 选择器替身：在回放树里加载上一代调用方测试，加载失败即非零退出。
+  await write('scripts/ci/ci-required-selection.mjs', `
+    import path from 'node:path';
+    import { pathToFileURL } from 'node:url';
+    const [, , , tree, , , named] = process.argv;
+    await import(pathToFileURL(path.join(tree, named)).href);
+    console.log('ℹ pass 1\\nℹ skipped 0');
+  `);
+  const commitFixture = (message) => {
+    git('add', '--all');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  const previous = commitFixture('上一代');
+  await candidate({ write, migrations, fixture });
+  const commit = commitFixture('候选版本');
+  return { caller, fixture, run: () => previousInterfaceCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
+}
+
+test('候选迁移新增匿名函数并登记在候选夹具里，回放脚本不改即通过', async t => {
+  const { caller, run } = await prepareSharedFixtureReplay(t, async ({ write, migrations, fixture }) => {
+    await write(`${migrations}/0002_b.sql`, 'grant execute on function public.clued_b_v1(jsonb) to anon;\n');
+    await write(fixture, sharedFixture(['clued_a_v1(text)', 'clued_b_v1(jsonb)']));
+  });
+  const replay = await run().catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
+  assert.equal(replay.status, 'PASS');
+  assert.deepEqual(replay.files, [caller]);
+});
+
+test('候选夹具删掉上一代有的导出时拒绝回放并一次报出全部名字', async t => {
+  const { fixture, run } = await prepareSharedFixtureReplay(t, async ({ write, fixture }) => {
+    await write(fixture, sharedFixture(['clued_a_v1(text)'], []));
+  });
+  await assert.rejects(run, { message: `FLEET_PREVIOUS_SHARED_FIXTURE_EXPORT_MISSING ${fixture}:GATEWAY_ROLE, ${fixture}:LEGACY_NOTE` });
+});
+
 test('已受理的开单运行终局失败且门为 none，才按准确运行编号重试', async t => {
   const { w, run } = await publishWorld(t);
   w.door.openTo = 'none';

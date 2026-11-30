@@ -34,7 +34,7 @@ export const batchOf = ({ batchId, generation }) => ({ batchId, generation });
 const rolloutTest = import.meta.main ? test : () => {};
 
 let gatewayModule;
-export async function drill(t, { through } = {}) {
+export async function drill(t, { through, activateExecution = true } = {}) {
   // 与片 1 使用同一真实 Worker 入口。HTTP 替身只把 RPC 转发给隔离库。
   gatewayModule ??= (async () => {
     const { build, stop } = appRequire('esbuild');
@@ -66,7 +66,8 @@ export async function drill(t, { through } = {}) {
   assert.equal(pool.status, 'issued', JSON.stringify(pool));
   db.committed(await db.native('clued_ci_pool_apply_v1', { confirmation_token: pool.confirmation_token, view_digest: pool.view_digest }));
   await db.modelMode();
-  await admin.query(`update clued_private.work_claim_execution_policy_v1
+  // 生产现场这一行是空的；activateExecution:false 保持原样，由协议 2 的命令入口自己启用。
+  if (activateExecution) await admin.query(`update clued_private.work_claim_execution_policy_v1
     set activated_at=clock_timestamp(),qualification_commit=$1 where singleton`, [sha('source')]);
   const head = (pr = 1788) => ({ pr, head_sha: sha(`s7-head-${pr}`), claim_id: db.claim.claim_id,
     claim_fence: Number(db.claim.fence), execution_epoch: Number(db.claim.execution_epoch) });
@@ -100,14 +101,31 @@ export async function drill(t, { through } = {}) {
     [sha('source'), source, binding]);
     return { id, binding, local, pair, token, tokenHash };
   }
-  async function enableV2() {
+  async function enableV2({ landingRef = true } = {}) {
     // 只设定隔离库切换后的配置，排空和拒写由真实发布入口判定。
     await admin.query(`update clued_private.ci_quota_counters_v1 set policy=policy||$2::jsonb
       where project_id=$1 and row_kind='pool_policy'`, [project, { signature_gateway_active: true,
       merge_train_v2: { source_manifest_sha256: source, source_commit: sha('source'), policy_version: policyVersion, stop_scope: 'none',
-        staging_actor_id: 501, atomic_landing_qualification_ref: atomicLandingQualificationRef } }]);
+        staging_actor_id: 501, ...(landingRef ? { atomic_landing_qualification_ref: atomicLandingQualificationRef } : {}) } }]);
+  }
+  // 托管执行者：托管连接经 clued_work_verify_v1 的 hosted_train_command 发与节点相同的命令，不经签名网关。
+  // 托管连接：ci-admission、用途为“其他”。夹具的主连接默认是“常驻节点”用途，当托管连接用之前先改过来。
+  const hostedConnection = () => admin.query(`update clued_private.binding_roles_v1 set purpose='other'
+    where binding_id=$1 and role='ci-admission' and revoked_at is null`, [db.binding]);
+  async function hostedExecutor(trainSource = digest('hosted train source')) {
+    await hostedConnection();
+    const executor = { hosted: true, tokenHash: db.token, source: trainSource, id: null };
+    executor.probe = await command(executor, 'role_probe');
+    executor.id = executor.probe.node_id;
+    return executor;
   }
   async function command(node, action, fields = {}) {
+    if (node.hosted) {
+      // 与托管入口（scripts/ci/clued-train-hosted.mjs）发的同形：外层不带 scope，批命令原样放在 command 里。
+      return legacy(node, { scope: undefined, action: 'hosted_train_command', repository_id: repositoryId, repository,
+        command: { protocol_version: TRAIN_PROTOCOL_VERSION, action, scope, repository, repository_id: repositoryId,
+          target_branch: 'main', source_manifest_sha256: node.source, ...fields } });
+    }
     const { value: trust } = await one(transport, 'select public.clued_ci_node_trust_v1($1,$2) value', [node.tokenHash, node.id]);
     const { value: now } = await one(admin, 'select floor(extract(epoch from clock_timestamp())*1000)::float8 value');
     const payload = { protocol_version: TRAIN_PROTOCOL_VERSION, action, repository_id: repositoryId,
@@ -212,21 +230,29 @@ export async function drill(t, { through } = {}) {
     assert.equal(queue.status, 'leased', JSON.stringify(queue));
     assert.equal((await command(node, 'merge_queue_join', { ...leaseOf(queue), check_run_id: observed.checkRunId,
       inventory_digest: digest(JSON.stringify([observed])) })).joined, true);
-    const baseSha = sha('base'), testSha = sha(`test of ${subject.head_sha}`);
-    const members = [{ pr: subject.pr, headSha: subject.head_sha, claimId: subject.claim_id,
-      fence: subject.claim_fence, epoch: subject.execution_epoch }];
+    return stage(node, subject);
+  }
+  // 已在队里的成员：组批、封批、推暂存、登记必需运行。节点与托管执行者同一段；subjects 可为一个或多个（多成员批按批序串成链）。
+  let staging = 0;
+  async function stage(node, subjects, { baseSha = sha('base') } = {}) {
+    const list = [subjects].flat(), k = staging++;
+    const testSha = sha(`test of ${list.map(item => item.head_sha).join('+')}${baseSha === sha('base') ? '' : ` on ${baseSha}`}`);
+    const members = list.map(item => ({ pr: item.pr, headSha: item.head_sha, claimId: item.claim_id,
+      fence: item.claim_fence, epoch: item.execution_epoch }));
     const batch = await command(node, 'batch_reserve', { baseSha, members });
     assert.equal(batch.state, 'forming', JSON.stringify(batch));
-    assert.equal(batch.batchId, trainBatchKey({ ...keyScope, baseSha, members, sourceSha256: source, policyVersion }));
+    if (!node.hosted) assert.equal(batch.batchId, trainBatchKey({ ...keyScope, baseSha, members, sourceSha256: source, policyVersion }));
     const handle = batchOf(batch);
-    const sealed = await command(node, 'batch_seal', { ...handle, testSha, treeSha: sha('tree'),
-      steps: [{ sha: testSha, firstParent: baseSha, secondParent: subject.head_sha }], checksPolicyVersion: policyVersion });
-    assert.equal(sealed.state, 'sealed');
-    const generationRefOid = sha('staged marker');
+    const steps = [];
+    for (const [i, member] of batch.members.entries()) steps.push({ sha: i === batch.members.length - 1 ? testSha : sha(`step ${i} of ${testSha}`),
+      firstParent: i === 0 ? baseSha : steps[i - 1].sha, secondParent: member.headSha });
+    const sealed = await command(node, 'batch_seal', { ...handle, testSha, treeSha: sha('tree'), steps, checksPolicyVersion: policyVersion });
+    assert.equal(sealed.state, 'sealed', JSON.stringify(sealed));
+    const generationRefOid = k === 0 ? sha('staged marker') : sha(`staged marker ${k}`);
     assert.equal((await command(node, 'staging_prepare', { ...handle, generationRefOid })).stagingState, 'reserved');
     assert.equal((await command(node, 'staging_send', handle)).stagingState, 'sent');
-    const runs = ['linux', 'windows'].map((platform, i) => ({ testSha, platform, policyVersion, runId: i + 10,
-      checkName: `fixture-${platform}`, checkRunId: i + 1000, appId: 15368, actorId: 501, attempt: 1,
+    const runs = ['linux', 'windows'].map((platform, i) => ({ testSha, platform, policyVersion, runId: i + 10 + 100 * k,
+      checkName: `fixture-${platform}`, checkRunId: i + 1000 + 100 * k, appId: 15368, actorId: 501, attempt: 1,
       event: 'push', ref: 'refs/heads/clued-train/staging', workflow: TRAIN_STAGING_WORKFLOWS[platform] }));
     const observation = await github.write('staging ref', () => {
       for (const run of runs) github.count('requiredRuns', run, node.id);
@@ -244,7 +270,8 @@ export async function drill(t, { through } = {}) {
     return { ...staged, generationRefOid, runs };
   }
   return { db, scope, keyScope, source, clock, github, digest, sha, uuid, one, head, addNode, enableV2, authorize, command,
-    legacy, openCheck, postCheck, finishCheck, checks, joinAndStage, protectedTransport };
+    legacy, openCheck, postCheck, finishCheck, checks, joinAndStage, stage, hostedExecutor, hostedConnection, protectedTransport, paths,
+    transport, anon, admin, user, project, repositoryId, repository, api };
 }
 
 export async function probe(d, node) {
@@ -314,6 +341,8 @@ async function sendLandingIntent(d, node, acquired, staged) {
 
 export async function landReadyBatch(d, node, acquired, staged, { apiMs = 0, loseReply = false } = {}) {
   assert.equal(typeof landing.landTrainIntent, 'function', '片 4 未集成落地比较交换和读回');
+  const mainBefore = d.github.effects().filter(row => row.kind === 'mainUpdates').length;
+  const casBefore = d.github.requests().filter(row => row.operation === 'main CAS').length;
   const { intent, send } = await sendLandingIntent(d, node, acquired, staged);
   // 落地端以数据库时间为基准核截止，效果仍由独立的故障演练时钟计时。
   const { now } = await d.one(d.db.admin, 'select floor(extract(epoch from clock_timestamp())*1000)::float8 now');
@@ -338,8 +367,9 @@ export async function landReadyBatch(d, node, acquired, staged, { apiMs = 0, los
     assert.ok(adopted.receipt_id);
     assert.equal((await d.command(node, 'claim_adopt', request)).receipt_id, adopted.receipt_id);
   }
-  assert.deepEqual(d.github.effects().filter(row => row.kind === 'mainUpdates').map(row => [row.subject, row.node]), [[staged.testSha, node.id]]);
-  assert.equal(d.github.requests().filter(row => row.operation === 'main CAS').length, 1);
+  assert.deepEqual(d.github.effects().filter(row => row.kind === 'mainUpdates').slice(mainBefore).map(row => [row.subject, row.node]),
+    [[staged.testSha, node.id]]);
+  assert.equal(d.github.requests().filter(row => row.operation === 'main CAS').length - casBefore, 1);
 }
 
 async function legacyPublisher(d, node, subject) {
