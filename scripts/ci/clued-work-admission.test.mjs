@@ -4715,6 +4715,16 @@ for (const [label, workflow] of [['C2 Linux', 'clued-required-tests.yml'], ['C2w
     assert.equal(ctx.calls.filter((url) => url.endsWith(`/commits/${TREE_REUSE_1430.pr.head.sha}`)).length, 1);
   });
 
+  test(`${label}: push landing - the executor App (clued-admission[bot]) triggered both the staging run of S and the main push: not run again`, async () => {
+    const executor = { login: 'clued-admission[bot]', id: 337003645, type: 'Bot' };
+    const ctx = landedCase(workflow, (c) => { c.env.GITHUB_ACTOR = executor.login;
+      c.stagingRun.actor = { ...executor }; c.stagingRun.triggering_actor = { ...executor }; });
+    const outcome = await treeReuseGate(ctx);
+    assert.deepEqual([outcome.admitted, outcome.verdict], [false, 'TREE_ALREADY_TESTED'], JSON.stringify(outcome));
+    assert.equal(outcome.tree_reuse.source_run_id, STAGING_RUN_ID);
+    assert.deepEqual(ctx.calls.slice(-2), [ctx.stagingRunsRoute, ctx.stagingJobsRoute]);
+  });
+
   test(`${label}: push landing - main fast-forwarded to S, whose staging run by the train App passed, is not run again`, async () => {
     const ctx = landedCase(workflow);
     const outcome = await treeReuseGate(ctx);
@@ -4771,7 +4781,7 @@ const STAGING_STILL_RUNS = [
   ['a newer staging run of S failed after the pass', (c) => newerStagingRun(c, { conclusion: 'failure' }), 'staging_run_not_passed'],
   ['a newer staging run of S is still running after the pass', (c) => newerStagingRun(c, { status: 'queued', conclusion: null }), 'staging_run_not_passed'],
   ['S\'s staging run was not triggered by the train App', (c) => { c.stagingRun.actor = { login: 'tdoljyj', id: 52366662, type: 'User' }; }, 'staging_run_actor'],
-  ['S\'s staging run was triggered by another App', (c) => { c.stagingRun.actor = { login: 'clued-admission[bot]', id: 337003645, type: 'Bot' }; }, 'staging_run_actor'],
+  ['S\'s staging run was triggered by another App', (c) => { c.stagingRun.actor = { login: 'github-actions[bot]', id: 41898282, type: 'Bot' }; }, 'staging_run_actor'],
   ['the passing run is on another branch', (c) => { c.stagingRun.head_branch = 'main'; }, 'staging_run_identity'],
   ['the passing run is of another commit', (c) => { c.stagingRun.head_sha = 'e'.repeat(40); }, 'staging_run_identity'],
   ['the passing run is of another workflow', (c) => { c.stagingRun.path = '.github/workflows/hosted-required.yml'; }, 'staging_run_identity'],

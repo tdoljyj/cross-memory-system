@@ -353,7 +353,7 @@ export function validateStagingRun({ repository, sha, workflow, runs }) {
     run.path === `.github/workflows/${workflow}` && run.repository?.full_name === repository &&
     run.head_repository?.full_name === repository && Number.isSafeInteger(run.id) &&
     Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0, 'staging_run_identity');
-  requireProof(run.actor?.login === TRAIN_LOGIN && run.actor.type === 'Bot', 'staging_run_actor');
+  requireProof([TRAIN_LOGIN, EXECUTOR_LOGIN].includes(run.actor?.login) && run.actor.type === 'Bot', 'staging_run_actor');
   requireProof(run.status === 'completed' && run.conclusion === 'success', 'staging_run_not_passed');
   return run;
 }
