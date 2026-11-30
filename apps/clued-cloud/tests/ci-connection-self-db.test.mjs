@@ -154,7 +154,7 @@ test('CI 连接自查使用完整迁移链和匿名 RPC', { timeout: 900000 }, a
 
 // 定向测试准入（PLAN-targeted-balanced-allocation-20261130 §12.1，Decision d4d78dc5）。
 // 发起资格只从节点登记读：连接有效、节点已批准、未吊销未退役。不要求在班。
-test('定向测试准入按节点登记签发：完整迁移链和匿名 RPC', { timeout: 900000 }, async t => {
+test('定向测试准入按节点登记签发：完整迁移链和匿名 RPC', async t => {
   const f = await schedulingFixture();
   t.after(() => f.close());
   const caller = await f.connect('anon');
@@ -202,7 +202,7 @@ test('定向测试准入按节点登记签发：完整迁移链和匿名 RPC', {
       head: recorded[0].head_sha },
     { admission: answer.admission_id, node: first.id, binding: first.binding, user: f.user, project: f.project, repo: repositoryId,
       name: repository, head: head('first') });
-    assert.equal(new Date(recorded[0].issued_at).getTime(), new Date(answer.issued_at).getTime());
+    assert.equal(Date.parse(recorded[0].issued_at), Date.parse(answer.issued_at));
   });
 
   await t.test('2 未登记的连接：不认识的令牌 42501；有效连接但没挂节点，不发', async () => {
