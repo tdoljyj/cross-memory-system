@@ -345,7 +345,9 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         for (const [file, text, said] of [
           ['20990107000001_drop_door.sql', 'drop function clued_private.release_door_v1(jsonb);\n', /ERROR: +release_door_probe_failed/],
           ['20990107000002_hollow_door.sql', "create or replace function clued_private.release_door_v1(p_input jsonb) returns jsonb language sql as $$ select '{\"status\": \"broken\"}'::jsonb $$;\n", /ERROR: +release_door_probe_failed/],
-          ['20990107000003_drop_identity.sql', 'delete from clued_private.release_identity_v1;\n', /ERROR: +release_door_probe_failed: release_door_identity_missing/]]) {
+          ['20990107000003_drop_identity.sql', 'delete from clued_private.release_identity_v1;\n', /ERROR: +release_door_probe_failed: release_door_identity_missing/],
+          // An ASSERT inside the door is not among `others`: the probe names it all the same.
+          ['20990107000006_assert_door.sql', "create or replace function clued_private.release_door_v1(p_input jsonb) returns jsonb language plpgsql as $$ begin assert false, 'door asserts'; return null; end $$;\n", /ERROR: +release_door_probe_failed: door asserts/]]) {
           c = await fresh({ door: true });
           await c.write(file, text);
           r = c.migrate([file]);
@@ -367,9 +369,36 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         assert.deepEqual(await c.halt(), haltOf(mimic, mimicText));
         assert.equal(await c.value('select count(*)::int from clued_private.release_door_fixture_requests'), 0);
 
+        // A failing ASSERT is the file's own failure (PLAN-migrate-assert-halt-20261201 §2.1): `others` does not
+        // cover assert_failure, so the handler names it. Without the mark every landing would try the file again,
+        // with one more backup each time.
+        c = await fresh({ door: true });
+        const asserts = '20990107000007_assert.sql', assertsText = "do $$ begin assert false, 'simulated assert'; end $$;\n";
+        await c.write(asserts, assertsText);
+        r = c.migrate([asserts]);
+        assert.notEqual(r.status, 0, r.out);
+        assert.match(r.out, /ERROR: +migration_sql_failed: simulated assert/);
+        assert.deepEqual([await c.ledger(), await c.receipts()], [0, 0]);
+        assert.deepEqual(await c.halt(), haltOf(asserts, assertsText));
+
+        // A deferred constraint the file leaves violated would only fail at commit, outside the handler: it is
+        // checked right after the file's text, so it is the file's failure too.
+        c = await fresh({ door: true });
+        const deferred = '20990107000008_deferred.sql', deferredText = 'create table halt_parent(id int primary key);\n'
+          + 'create table halt_child(parent int references halt_parent(id) deferrable initially deferred);\n'
+          + 'insert into halt_child values (1);\n';
+        await c.write(deferred, deferredText);
+        r = c.migrate([deferred]);
+        assert.notEqual(r.status, 0, r.out);
+        assert.match(r.out, /ERROR: +migration_sql_failed: .*violates foreign key constraint/);
+        assert.deepEqual([await c.ledger(), await c.receipts(), await c.value("select to_regclass('halt_child') is null")], [0, 0, true]);
+        assert.deepEqual(await c.halt(), haltOf(deferred, deferredText));
+
         // A transient server condition while the file runs (a deadlock, a lock timeout; raised here by SQLSTATE, since
         // a real one needs a second session): the error passes as it is and nothing halts; the next run tries again.
-        for (const [code, name] of [['40P01', 'deadlock'], ['55P03', 'lock_timeout'], ['53200', 'out_of_memory'], ['08006', 'connection'], ['57P01', 'shutdown']]) {
+        // A cancel (57014, a statement timeout too) is never handled at all and must stop at once.
+        for (const [code, name] of [['40P01', 'deadlock'], ['55P03', 'lock_timeout'], ['53200', 'out_of_memory'], ['08006', 'connection'], ['57P01', 'shutdown'],
+          ['57014', 'query_canceled']]) {
           c = await fresh({ door: true });
           const file = `20990107000005_${name}.sql`;
           await c.write(file, `do $$ begin raise exception 'simulated ${name}' using errcode = '${code}'; end $$;\n`);

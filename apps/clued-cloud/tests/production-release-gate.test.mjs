@@ -2641,7 +2641,12 @@ test('a migration whose SQL fails leaves the halt record as clued-migrate-halt f
   assert.match(apply.text, /\n +if \[ "\$status" = 1 \] && grep -Eq 'ERROR: \+\(migration_sql_failed\|release_door_probe_failed\)' "\$err"; then\r?\n/);
   assert.doesNotMatch(apply.text, /account_not_available|release_door_input_invalid|permission denied for function release_door_v1/);
   // A transient server condition while the file runs is not the file's fault: it passes without the mark.
-  assert.match(apply.text, /exception when others then\r?\n +if sqlstate like '40%' or sqlstate like '53%' or sqlstate like '57%' or sqlstate like '08%' or sqlstate = '55P03' then raise; end if;\r?\n +raise exception 'migration_sql_failed: %', sqlerrm using errcode = sqlstate;\r?\n/);
+  // A failing ASSERT is not among `others` and is the file's failure: the handler names it. A deferred constraint is
+  // checked inside the handled block, not at commit (PLAN-migrate-assert-halt-20261201 §2.1).
+  assert.match(apply.text, /\n +execute s;\r?\n +set constraints all immediate;\r?\n +exception when others or assert_failure then\r?\n +if sqlstate like '40%' or sqlstate like '53%' or sqlstate like '57%' or sqlstate like '08%' or sqlstate = '55P03' then raise; end if;\r?\n +raise exception 'migration_sql_failed: %', sqlerrm using errcode = sqlstate;\r?\n/);
+  // The probe after the file: an ASSERT inside the door carries the probe's mark as any other error does.
+  assert.match(apply.text, /\n +exception when others or assert_failure then\r?\n +if sqlerrm = 'release_door_probe_failed' then raise; end if;\r?\n +raise exception 'release_door_probe_failed: %', sqlerrm using errcode = sqlstate;\r?\n/);
+  assert.doesNotMatch(apply.text, /exception when others then/);
   // A missing grant is the door's own answer at the start of the line, never the same words raised by a file.
   assert.match(apply.text, /\n +if \[ "\$first" = yes \] && grep -Eq 'ERROR: \+release_grant_not_consumed' "\$err"; then\r?\n/);
   const upload =releaseSteps.find((s) => s.name === 'Record the migration halt');
