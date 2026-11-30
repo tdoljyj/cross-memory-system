@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import {
   gateConditionHolds, gateFindings, registeredBootstrapOrdinarySuccessor,
-  sha256Hex, workflowFindings, workflowJobs,
+  sha256Hex, workflowFindings, workflowJobs, workflowRunsOnlyOnTrustedPushes,
 } from './clued-work-admission.mjs';
 import {
   compileRegisteredWorkflow, registeredWorkflowSource, roleDefinitionDigest,
@@ -160,8 +160,11 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   // Resident ADR 0032 step 2: the Windows side of the required tests is registered after this generation, additive too
   // The current Source exports the trusted base from the local candidate object store (Task 04f9b91b).
   const WINDOWS = '.github/workflows/clued-required-tests-windows.yml';
-  const WINDOWS_BLOB = workflowBlob(fs.readFileSync(new URL(WINDOWS, ROOT), 'utf8'));
-  assert.equal(profileBefore.workflows[WINDOWS].workflow_blob, WINDOWS_BLOB);
+  // 丁′ (Decision 3ba39ac0): once the live file runs on main and train pushes only it is no registrable Source; the registry keeps
+  // its last PR-era bytes (癸′ deletes them), so the live bytes are compared only while the file is still the PR-era shape.
+  const WINDOWS_LIVE = fs.readFileSync(new URL(WINDOWS, ROOT), 'utf8');
+  const WINDOWS_BLOB = profileBefore.workflows[WINDOWS].workflow_blob;
+  if (!workflowRunsOnlyOnTrustedPushes(WINDOWS_LIVE)) assert.equal(WINDOWS_BLOB, workflowBlob(WINDOWS_LIVE));
   assert.deepEqual(rolesBefore.workflows[WINDOWS].sources[WINDOWS_BLOB].map(role => [role.job_id, role.definition_sha256]),
     [['ci-suites-windows', '33451d0e5e3cc561d4b33ac2530087efe60b3e4f8f2c2db7382ce42d2a46b195']]);
   delete profileBefore.workflows[WINDOWS];

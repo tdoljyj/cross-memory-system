@@ -28,36 +28,38 @@ name: clued-required-tests
 # candidate checkout is the code under test (reviewed through the protected
 # paths). A change to the selection or to this workflow runs every suite.
 #
-# 丁′（PLAN-cicd-endstate-v3-20261130 1.4、2.2）：只在 main 推送与列车推 clued-train/staging 的 S 时运行；
-# PR head 上不再跑这一整轮。首个作业 place 判定该不该跑并按仓库可见性给出 runs-on（托管机或节点 runner）。
+# 丁′（PLAN-cicd-endstate-v3-20261130 1.4、2.2）：只在 main 推送与列车推 clued-train/staging（或 staging-hosted）的 S
+# 时运行；PR head 上不再跑这一整轮。首个作业 place 判定该不该跑并按仓库可见性与引用给出 runs-on（托管机或节点 runner）。
 # A job carries its required name only when it runs: a push place did not
 # accept gives <name>-skipped, so the required check stays missing (fail
 # closed) instead of a skipped job counting as success. Never rerun failed or
 # single jobs.
 on:
   push:
-    branches: [main, clued-train/staging]
+    branches: [main, clued-train/staging, clued-train/staging-hosted]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/clued-train/staging' && github.sha) || github.ref }}
+  group: ${{ github.workflow }}-${{ (startsWith(github.ref, 'refs/heads/clued-train/') && github.sha) || github.ref }}
   # Staging has one group per S, so later batches cannot replace queued CI.
   # Main pushes never cancel a running main run.
   cancel-in-progress: false
 
 jobs:
-  # 丁′ 单池放置（PLAN-cicd-endstate-v3-20261130 1.4、2.2）：首个作业在托管 slim 上，用 main 上的
-  # scripts/ci/clued-place.mjs 判定这次推送该不该跑（main 推送，或列车登录名单里的 bot 推 S），并按仓库可见性
-  # 给出各组 runs-on：公开 → 托管机；私有 → 节点 runner；私有而没有在线合格的节点 runner → 托管机兜底。
+  # 丁′ 单池放置（PLAN-cicd-endstate-v3-20261130 1.4、2.2；PLAN-s6v3-ding-followup-20261130 第 2 条）：首个作业
+  # 公开时在托管 slim、私有时在节点 Linux 池（列车一拍判定没有在线节点、把 S 推到 clued-train/staging-hosted 时在托管
+  # slim），用 main 上的 scripts/ci/clued-place.mjs 判定这次推送该不该跑（main 推送，或列车登录名单里的 bot 推 S），并按
+  # 仓库可见性与引用给出各组 runs-on：公开或 staging-hosted → 托管机；其余私有 → 节点 runner。place 不读 runner 列表。
   # 不再有 PR 运行，也不再有等节点准入的门作业：PR head 的准入是托管准入，S 由 runner 钩子逐成员核准入。
   place:
     name: place
-    runs-on: ubuntu-slim
+    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/clued-train/staging-hosted') && 'ubuntu-slim' || fromJSON('["self-hosted","Linux","X64","clued","pool-general","trust-internal"]') }}
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read
     outputs:
       run: ${{ steps.place.outputs.run }}
       linux: ${{ steps.place.outputs.linux }}
@@ -76,8 +78,6 @@ jobs:
       - id: place
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          # 私有时读 runner 列表（Administration 读），与 clued-ci-health.yml 同一个令牌；公开时不读。
-          CLUED_RUNNERS_READ_TOKEN: ${{ github.event.repository.visibility != 'public' && secrets.CI_HEALTH_GITHUB_TOKEN || '' }}
         run: node scripts/ci/clued-place.mjs
 
   clued-cloud-tests:

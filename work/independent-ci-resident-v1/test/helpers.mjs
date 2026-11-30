@@ -12,6 +12,21 @@ import { ResidentExecutor } from '../src/executor.mjs';
 import { ExecutedHeads, BACKFILL_MANIFEST_CONTRACT } from '../src/executed-heads.mjs';
 import { RunQueue } from '../src/queue.mjs';
 import { nodeProfileSha256 } from '../src/node-profile.mjs';
+import { parseWorkflowProfiles } from '../../../scripts/ci/clued-workflow-profile.mjs';
+
+// 丁′ (Decision 3ba39ac0; PLAN-s6v3-ding-followup-20261130 第 1 条): the two required-test workflows now run on main and train pushes
+// only, with no PR run, no admission-gate and no dispatch; the repair lane (admission-rerun.mjs) retires with them and is deleted in
+// 癸′. Its tests keep testing the code that is still installed on nodes against the last PR-era bytes of those two workflows, which the
+// gated-proof registry (scripts/ci/clued-gated-proof-profiles.json) still holds; every other file is read from the repository.
+const PR_ERA_WORKFLOWS = new Set(['.github/workflows/clued-required-tests.yml', '.github/workflows/clued-required-tests-windows.yml']);
+let prEraRegistry = null;
+export async function prEraWorkflow(file) {
+  if (!PR_ERA_WORKFLOWS.has(file)) return fs.readFile(new URL(`../../../${file}`, import.meta.url), 'utf8');
+  prEraRegistry ??= parseWorkflowProfiles(await fs.readFile(new URL('../../../scripts/ci/clued-gated-proof-profiles.json', import.meta.url)));
+  const source = prEraRegistry.workflows[file]?.source_yaml;
+  if (typeof source !== 'string') throw new Error(`no registered PR-era source for ${file}`);
+  return source;
+}
 
 export const TEST_NODE = Object.freeze({ contract: 'clued.independent-ci.node-profile/1', nodeName: 'fixture-node', hostname: 'NODE-B',
   ownerSid: 'S-1-5-21-1-2-3-1001', ownerProfileDirectory: 'C:\\Users\\fixture-owner', controllerSid: 'S-1-5-21-1-2-3-1015',

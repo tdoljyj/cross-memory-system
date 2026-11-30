@@ -930,9 +930,10 @@ test('Q1: 树复用的 ancestry 工作流不触发 closed', () => {
 });
 
 // 丁′ (Decision 3ba39ac0): the required-test workflows have no gate and no PR run; one group per S, never cancelled.
-test('Q2: 重套件工作流没有门，并发组按 S 提交分、main 按分支分，不取消', () => {
+// 提交 C (PLAN-s6v3-ding-followup-20261130 第 2 条): both staging refs (clued-train/staging, clued-train/staging-hosted) group per S.
+test('Q2: 重套件工作流没有门，并发组按 S 提交分（两个暂存引用）、main 按分支分，不取消', () => {
   const sources = frameworkRequiredWorkflows.map(requiredWorkflow);
-  const group = "  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/clued-train/staging' && github.sha) || github.ref }}";
+  const group = "  group: ${{ github.workflow }}-${{ (startsWith(github.ref, 'refs/heads/clued-train/') && github.sha) || github.ref }}";
   assert.deepEqual(sources.map(source => ({
     group: concurrencyLine(source, 'group'),
     cancel: concurrencyLine(source, 'cancel-in-progress'),

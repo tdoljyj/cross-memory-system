@@ -12,7 +12,7 @@ import { iso, H, NOW, REPO, T } from '../../actions-hosted-migration/independent
 import { ACTIONS, MIN, LINUX_RUN, WINDOWS_RUN, SKIPPED_NAME, detailsUrl, front } from './train-front-fixture.mjs';
 import { AdmissionRerunState, AdmissionRerunner } from '../src/admission-rerun.mjs';
 import { trainPageLine, trainSummary } from '../src/train.mjs';
-import { tempRoot } from './helpers.mjs';
+import { prEraWorkflow, tempRoot } from './helpers.mjs';
 
 const PR = 910;
 const NATIVE_ID = `independent-ci:native-work-admission:${'3'.repeat(64)}:f9:e1:a1`;
@@ -51,7 +51,7 @@ function model(e) {
 async function laneGh(e, m) {
   const pull = { number: PR, state: 'open', head: { sha: H, ref: 'claude/incident-1192', repo: { full_name: REPO } }, base: { ref: 'main', sha: T, repo: { full_name: REPO } } };
   const checks = () => [...e.gh.world.checks.values()].filter(c => c.head_sha === H).map(c => structuredClone(c));
-  const sources = Object.fromEntries(await Promise.all(Object.values(WORKFLOWS).map(async w => [w.path, await fs.readFile(new URL(`../../../${w.path}`, import.meta.url))])));
+  const sources = Object.fromEntries(await Promise.all(Object.values(WORKFLOWS).map(async w => [w.path, Buffer.from(await prEraWorkflow(w.path))])));
   return {
     repo: REPO,
     async get(route) {

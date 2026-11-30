@@ -704,21 +704,31 @@ class SinglePoolPlacementTests(unittest.TestCase):
         self.assert_pass(report)
         self.assertEqual(report["single_pool_source"], "3ba39ac0")
         kinds = {(workflow["workflow"], row["job"]): row["kind"] for workflow in report["workflows"] for row in workflow["jobs"]}
+        # 提交 C (PLAN-s6v3-ding-followup-20261130 第 2 条③): place itself routes by repository visibility and ref only:
+        # public or clued-train/staging-hosted -> the hosted slim machine, otherwise the node Linux pool.
+        place_route = ("    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == "
+                       "'refs/heads/clued-train/staging-hosted') && 'ubuntu-slim' || "
+                       "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}\n")
         for file in ["clued-required-tests.yml", "clued-required-tests-windows.yml"]:
-            self.assertEqual(kinds[(file, "place")], "hosted", file)
+            self.assertEqual(kinds[(file, "place")], "place", file)
+            self.assertIn(place_route, texts[file], file)
         self.assertEqual({job for (file, job), kind in kinds.items() if kind == "placed"},
                          {"clued-cloud-tests", "ci-suites", "migration-verify", "gitleaks", "trivy", "contract-placement",
                           "ci-suites-windows"})
         linux = texts["clued-required-tests.yml"]
         route = "    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n"
         self.assertIn(route, linux)
-        for reason, changed in {
-            "place job changed": linux.replace("    timeout-minutes: 5\n", "    timeout-minutes: 6\n", 1),
-            "place job must stay on a literal hosted route": linux.replace("    runs-on: ubuntu-slim\n", "    runs-on: " + SELF_HOSTED + "\n", 1),
-            "unknown, dynamic": linux.replace(route, "    runs-on: ${{ fromJSON(needs.place.outputs.other) }}\n", 1),
-            "removed Decision 3ba39ac0 place job": linux.replace("  place:\n", "  placer:\n", 1),
-        }.items():
-            with self.subTest(reason=reason):
+        by_visibility = "place job must route by repository visibility"
+        for reason, changed in [
+            ("place job changed", linux.replace("    timeout-minutes: 5\n", "    timeout-minutes: 6\n", 1)),
+            (by_visibility, linux.replace(place_route, "    runs-on: ubuntu-slim\n", 1)),
+            (by_visibility, linux.replace(place_route, "    runs-on: " + SELF_HOSTED + "\n", 1)),
+            (by_visibility, linux.replace(place_route, place_route.replace("staging-hosted", "staging"), 1)),
+            ("unknown, dynamic", linux.replace(route, "    runs-on: ${{ fromJSON(needs.place.outputs.other) }}\n", 1)),
+            ("removed Decision 3ba39ac0 place job", linux.replace("  place:\n", "  placer:\n", 1)),
+        ]:
+            self.assertNotEqual(changed, linux, reason)
+            with self.subTest(reason=reason, at=changed.index("  place") if "  place:" in changed else -1):
                 self.assert_rejected(policy.evaluate_workflows({**texts, "clued-required-tests.yml": changed}), reason)
         # A placed route without needs: place, or without place's run condition, is a dynamic route.
         for old, new in [("    needs: place\n", "    needs: [place]\n"),

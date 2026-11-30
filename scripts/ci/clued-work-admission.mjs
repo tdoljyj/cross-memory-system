@@ -1751,9 +1751,10 @@ export function workflowTriggers(text) {
   return block.join("\n");
 }
 
-const TRUSTED_PUSH_BRANCHES = new Set(["main", "clued-train/staging"]);
-// 丁′ (Decision 3ba39ac0): the trigger block is exactly a push to main and/or clued-train/staging; such a workflow never
-// runs on a pull request. Any other spelling reads as "not only these pushes".
+const TRUSTED_PUSH_BRANCHES = new Set(["main", "clued-train/staging", "clued-train/staging-hosted"]);
+// 丁′ (Decision 3ba39ac0): the trigger block is exactly a push to main and/or the train's staging refs (clued-train/staging,
+// and clued-train/staging-hosted, where the train beat pushes S when no node runner is online: PLAN-s6v3-ding-followup-20261130
+// 第 2 条); such a workflow never runs on a pull request. Any other spelling reads as "not only these pushes".
 export const workflowRunsOnlyOnTrustedPushes = (text) => triggersArePushToTrustedBranches(workflowTriggers(text));
 function triggersArePushToTrustedBranches(triggers) {
   const lines = triggers.split("\n");

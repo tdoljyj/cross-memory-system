@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { AdmissionRerunner, AdmissionRerunState } from '../src/admission-rerun.mjs';
-import { executorFixture, fakeEngine, triggerBytes, CI_SOURCE, WINDOWS_CLEAN } from './helpers.mjs';
+import { executorFixture, fakeEngine, triggerBytes, CI_SOURCE, WINDOWS_CLEAN, prEraWorkflow } from './helpers.mjs';
 import { setup, iso, T, S, TREE, CLAIM, REPO, NOW } from '../../actions-hosted-migration/independent-ci-v1/test/train-strict-fixtures.mjs';
 import { admittedFacts } from '../../actions-hosted-migration/independent-ci-v1/test/resident-v2-fixtures.mjs';
 import { batchJobsV2, claimGeneration } from '../../actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
@@ -42,7 +42,8 @@ test('E9: #1159 recovers from parking B on the same head with one rerun and no p
     return p;
   };
   const workflow = '.github/workflows/clued-required-tests.yml';
-  const source = await fs.readFile(new URL(`../../../${workflow}`, import.meta.url));
+  // 丁′ (PLAN-s6v3-ding-followup-20261130 第 1 条): the last PR-era bytes of the workflow.
+  const source = Buffer.from(await prEraWorkflow(workflow));
   const actions = { id: RUN, workflow_id: WORKFLOW, path: workflow, head_sha: HEAD, event: 'pull_request', status: 'completed', run_attempt: 1, pull_requests: [{ number: PR }] };
   const mutations = [], pushes = [];
   const gh = {

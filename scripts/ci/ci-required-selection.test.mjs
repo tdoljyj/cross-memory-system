@@ -1585,7 +1585,7 @@ for (const file of ['apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json'
 // required jobs run only on main and S pushes, where place routes them (allocation.test.mjs ②).
 test('丁′ required-tests has no lost-run dispatch, no PR trigger and no gate; its heavy jobs follow place', () => {
   const text = readFileSync(path.join(ROOT, '.github/workflows/clued-required-tests.yml'), 'utf8');
-  assert.match(text, /\non:\n  push:\n    branches: \[main, clued-train\/staging\]\n\n/);
+  assert.match(text, /\non:\n  push:\n    branches: \[main, clued-train\/staging, clued-train\/staging-hosted\]\n\n/);
   assert.doesNotMatch(text, /\n  (?:workflow_dispatch|pull_request|pull_request_target):|\n  admission-gate:\n/);
   for (const name of ['clued-cloud-tests', 'ci-suites', 'migration-verify']) {
     const job = text.slice(text.indexOf(`\n  ${name}:\n`) + 1).split(/\n  [a-z][a-z-]+:\n/)[0];
@@ -3300,8 +3300,8 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
 // own name, exactly as clued-required-tests.yml does (ADR 0018 §8; ADR 0032 "counted the same way").
 test('bors staging, Windows side: the train App push to clued-train/staging publishes ci-suites-windows', async () => {
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
-  assert.match(text, /\non:\n {2}push:\n {4}branches: \[main, clued-train\/staging\]\n\n/);
-  assert.match(text, /group:.*github\.ref == 'refs\/heads\/clued-train\/staging' && github\.sha/);
+  assert.match(text, /\non:\n {2}push:\n {4}branches: \[main, clued-train\/staging, clued-train\/staging-hosted\]\n\n/);
+  assert.match(text, /group:.*startsWith\(github\.ref, 'refs\/heads\/clued-train\/'\) && github\.sha/);
   assert.match(text, /\n  cancel-in-progress: false\n/);
   const job = text.slice(text.indexOf('\n  ci-suites-windows:\n') + 1);
   const field = (name) => job.match(new RegExp(`^    ${name}: (.*)$`, 'm'))[1].replace(/^\$\{\{\s*|\s*\}\}$/g, '');
@@ -3314,6 +3314,7 @@ test('bors staging, Windows side: the train App push to clued-train/staging publ
   const { eligible } = await import('./clued-place.mjs');
   for (const [change, allowed] of [[{}, true], [{ actor: 'clued-admission[bot]' }, true], [{ actor: 'owner' }, false],
     [{ ref: 'refs/heads/clued-train/staging.tmp' }, false], [{ event: 'schedule' }, false],
+    [{ ref: 'refs/heads/clued-train/staging-hosted' }, true], [{ ref: 'refs/heads/clued-train/staging-hosted', actor: 'owner' }, false],
     [{ ref: 'refs/heads/main' }, true], [{ ref: 'refs/heads/main', actor: 'o' }, true]]) {
     assert.equal(eligible({ event: 'push', ref: 'refs/heads/clued-train/staging', actor: 'clued-ci-checks-turing-20261018[bot]', ...change }),
       allowed, JSON.stringify(change));

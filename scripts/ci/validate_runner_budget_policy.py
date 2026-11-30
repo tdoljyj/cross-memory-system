@@ -405,19 +405,25 @@ HOSTED_SCAFFOLD_JOBS = {
 }
 
 # Decision 3ba39ac0 (PLAN-cicd-endstate-v3-20261130 1.4, 2.2, 丁′): single-pool placement. The two required-test
-# workflows run on pushes to main and clued-train/staging only; their first job, place, runs on a GitHub-hosted slim
-# machine and answers, from scripts/ci/allocation.mjs on main, where every other job runs: hosted for a public
-# repository, the node runners for a private one, hosted when no node runner is online. The place job is pinned by
-# its bytes like the tables above; every other job of these files may take its runs-on from place and nothing else
+# workflows run on pushes to main and the train's staging refs only; their first job, place, answers, from
+# scripts/ci/allocation.mjs on main, where every other job runs: hosted for a public repository, the node runners for a
+# private one, hosted on clued-train/staging-hosted (the train beat's "no node runner online" ref). place itself runs
+# on exactly SINGLE_POOL_PLACE_RUNS_ON (PLAN-s6v3-ding-followup-20261130 第 2 条): the hosted slim machine for a public
+# repository or that ref, the node Linux pool otherwise, so a private repository spends no hosted minute on it. The
+# place job is also pinned by its bytes like the tables above; every other job of these files may take its runs-on from
+# place and nothing else
 # (exactly SINGLE_POOL_ROUTE, needs: place, if: place said run). No other workflow may route by expression. A file
 # of the table that no longer has its place job fails.
 SINGLE_POOL_SOURCE = "3ba39ac0"
 SINGLE_POOL_PLACE_JOB = "place"
 SINGLE_POOL_ROUTE = re.compile(r"^\$\{\{ fromJSON\(needs\.place\.outputs\.(?:linux|linux_docker|windows)\) \}\}$")
 SINGLE_POOL_CONDITION = "needs.place.outputs.run == 'true'"
+SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public' || github.ref == "
+                             "'refs/heads/clued-train/staging-hosted') && 'ubuntu-slim' || "
+                             "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}")
 SINGLE_POOL_PLACEMENT = {
-    "clued-required-tests.yml": "94bb8f29540bbf03f1bb68ef72367fbde51e0dc72d6ffe5b6307fb696475fdb9",
-    "clued-required-tests-windows.yml": "fd0f3affec7bc627ae43b09b29271447e94280a691d1baf09221be9080bba2b7",
+    "clued-required-tests.yml": "aa6fb90e13e9518d946c94ddc95f7fce41127d2132ca1696032e59861a03b7d3",
+    "clued-required-tests-windows.yml": "7689a7296ca3a2c9b98617a2dac0869082bd935e09c6686a16891e7b6724b326",
 }
 
 # Exact local Source-candidate successors only. The original 42 debt rows,
@@ -806,9 +812,12 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
             place_hash = SINGLE_POOL_PLACEMENT.get(filename) if job_id == SINGLE_POOL_PLACE_JOB else None
             if place_hash:
                 observed_place.add(filename)
-                if kind != "hosted":
-                    reject(filename, "Decision " + SINGLE_POOL_SOURCE + " place job must stay on a literal hosted route", job_id)
-                elif source_hash(block) != place_hash:
+                if "uses" in fields[job_id] or fields[job_id].get("runs-on", "").strip() != SINGLE_POOL_PLACE_RUNS_ON:
+                    reject(filename, "Decision " + SINGLE_POOL_SOURCE + " place job must route by repository visibility "
+                           "exactly as SINGLE_POOL_PLACE_RUNS_ON", job_id)
+                else:
+                    kind = "place"
+                if source_hash(block) != place_hash:
                     reject(filename, "Decision " + SINGLE_POOL_SOURCE + " place job changed", job_id)
             elif (filename in SINGLE_POOL_PLACEMENT and kind == "unknown" and "uses" not in fields[job_id]
                     and SINGLE_POOL_ROUTE.fullmatch(fields[job_id].get("runs-on", "").strip())
@@ -856,7 +865,7 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
                                " check name only (Owner Decision " + HOSTED_SCAFFOLD_SOURCE + ")", job_id)
             if kind == "unknown":
                 reject(filename, "unknown, dynamic, reusable or mixed runner route is prohibited", job_id)
-            elif kind == "placed":
+            elif kind in {"placed", "place"}:
                 pass
             elif kind != "self-hosted":
                 if not legacy_hash and not owner_hash and not scaffold_hash and not place_hash:
