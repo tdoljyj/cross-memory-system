@@ -60,16 +60,21 @@ function jwt(appId, key, now) {
   return `${input}.${createSign('RSA-SHA256').update(input).sign(key).toString('base64url')}`;
 }
 
+// The hosted admission App: refused by default; the hosted train's executor when hostedExecutor is true.
+export const HOSTED_EXECUTOR_APP_ID = 5164952;
+
 // This port cannot merge, write contents, change rules or dispatch a workflow.
 // The private-key provider belongs to the protected control-service principal;
 // it is never passed to worker processes, manifests, PRs or loggers.
 export function createGitHubChecksPort({ repository, repositoryId, appId, installationId,
   privateKeyProvider, fetchImpl = globalThis.fetch, clock = Date.now, maxPages = 10,
   forbiddenAppIds = [5365273, 5164952], includeModeRead = false, includeActionsRead = false, retryWindowMs = 4_000, sleep = wait, budgetObserver = null, budgetObservedAtFetch = false,
-  stagedScanJournal = null, batchRoute = null } = {}) {
-  if (!repoPattern.test(repository ?? '') || ![repositoryId, appId, installationId].every(positive)
-    || [5365273, 5164952].includes(appId) || !Array.isArray(forbiddenAppIds)
-    || forbiddenAppIds.includes(appId) || typeof privateKeyProvider !== 'function'
+  stagedScanJournal = null, batchRoute = null, hostedExecutor = false } = {}) {
+  // The hosted train entry (scripts/ci/clued-train-hosted.mjs) acts as the hosted admission App, and only it, and only when it says so.
+  const hosted = hostedExecutor === true;
+  if (!repoPattern.test(repository ?? '') || ![repositoryId, appId, installationId].every(positive) || typeof hostedExecutor !== 'boolean'
+    || (hosted ? appId !== HOSTED_EXECUTOR_APP_ID : [5365273, 5164952].includes(appId)) || !Array.isArray(forbiddenAppIds)
+    || (!hosted && forbiddenAppIds.includes(appId)) || typeof privateKeyProvider !== 'function'
     || typeof fetchImpl !== 'function' || !positive(maxPages) || maxPages > 100
     || typeof includeModeRead !== 'boolean' || typeof includeActionsRead !== 'boolean' || typeof clock !== 'function' || typeof sleep !== 'function'
     || !Number.isSafeInteger(retryWindowMs) || retryWindowMs < 0 || retryWindowMs > 10_000 || typeof budgetObservedAtFetch !== 'boolean'

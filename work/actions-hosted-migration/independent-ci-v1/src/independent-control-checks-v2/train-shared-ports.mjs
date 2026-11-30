@@ -17,7 +17,10 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
     ...(['sent', 'unknown'].includes(batch.landingIntent?.state)
       ? { landing: { state: batch.landingIntent.state, intent: landingIntent(batch.landingIntent) } } : {}),
   });
-  const exact = (batch, expected) => batch?.sourceSha256 === config.sourceManifestSha256 && batch.testSha === expected.testSha
+  // config.sharedBatchSource (the train tick): the server keys batches by its configured source, not by this code's digest.
+  const sharedBatchSource = config.sharedBatchSource === true;
+  const sourceHeld = batch => (sharedBatchSource ? HASH.test(batch?.sourceSha256 ?? '') : batch?.sourceSha256 === config.sourceManifestSha256);
+  const exact = (batch, expected) => sourceHeld(batch) && batch.testSha === expected.testSha
     && batch.baseSha === expected.baseSha && batch.members?.[0]?.pr === expected.pr && batch.members[0].headSha === expected.headSha
     && batch.batchId === trainBatchKey({ ...scope, baseSha: batch.baseSha, members: batch.members,
       sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion });
@@ -73,7 +76,7 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
     return { ...settled, effectId: settled.effect_key };
   }
   return Object.freeze({
-    protocolVersion: TRAIN_PROTOCOL_VERSION, repositoryId: scope.repositoryId,
+    protocolVersion: TRAIN_PROTOCOL_VERSION, repositoryId: scope.repositoryId, sharedBatchSource,
     atomicLandingQualified: authorized,
     async readAdmission(job, input) {
       if ((input.pr_ref !== undefined && input.pr_ref !== job.repo + '#' + job.pr)

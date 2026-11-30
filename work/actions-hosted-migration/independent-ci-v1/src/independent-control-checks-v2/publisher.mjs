@@ -234,8 +234,10 @@ function sourceBinding(job, packet, facts, authority) {
 // Merge train only (trainMode 'on'): slotNative (merge-slot-native.mjs: holders, touch), sweepStore (train-sweep-store.mjs:
 // latestProof, frontBatches, refused) and pullsUpdatedSince(cursorIso) -> {complete, pulls: [{number, updatedAt}]}
 // (github.mjs readPullsUpdatedSince). Any of them missing is "not proven", never a green.
+// executorAppId (己′＋乙′, PLAN-cicd-endstate-v3-20261130 §2.2): the App the v2 landing reads main's rules and the bypass as and lands with;
+// the node entry leaves it (this App), the train tick (scripts/ci/clued-train-hosted.mjs) passes the hosted admission App.
 function engine({ github, journal, admission, assertLive, record, authority, batchClaim, greenLedger = null, trainMode = TRAIN_MODE_DEFAULT, trainModeUnreadable = false,
-  slotNative = null, sweepStore = null, pullsUpdatedSince = null, clock = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)), claimAssist = null,
+  executorAppId = APP_ID, slotNative = null, sweepStore = null, pullsUpdatedSince = null, clock = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)), claimAssist = null,
   trainLanding = null, landing = null, batchRoute = null, trainV2 = null }, production) {
   const domain = production ? 'production' : 'fixture';
   // The green ledger is required where a green is written (publishPair), not here: the merge-gate consumer only reads (review M1).
@@ -763,7 +765,7 @@ function engine({ github, journal, admission, assertLive, record, authority, bat
 
   async function landOneV2(input) {
     let intent, mayHaveSent = false, sideEffects = 0;
-    const blocked = reason => ({ status: 'BLOCKED', reason, sideEffects, productionAuthorized: false });
+    const blocked = (reason, extra = {}) => ({ status: 'BLOCKED', reason, ...extra, sideEffects, productionAuthorized: false });
     try {
       const job = fixedJob(input);
       check(push && job.role === 'control-merge-slot' && isTrainFrontJobV2(job)
@@ -772,7 +774,9 @@ function engine({ github, journal, admission, assertLive, record, authority, bat
       const batch = await trainV2.readBatch({ repository: job.repo, targetBranch: 'main', testSha: job.testSha,
         baseSha: job.baseSha, headSha: job.headSha, pr: job.pr });
       if (batch == null) return blocked(TRAIN_LANDING_CHECKS_PENDING);
-      check(batch?.baseSha === job.baseSha && batch.testSha === job.testSha && batch.sourceSha256 === job.sourceManifestSha256
+      // The train tick's batches carry the server's configured source (trainV2.sharedBatchSource), not this code's digest.
+      check(batch?.baseSha === job.baseSha && batch.testSha === job.testSha
+        && (trainV2.sharedBatchSource === true ? HASH.test(batch.sourceSha256 ?? '') : batch.sourceSha256 === job.sourceManifestSha256)
         && validTrainMembers(batch.members) && batch.members[0].pr === job.pr && batch.members[0].headSha === job.headSha, TRAIN_BATCH_CHANGED);
       const { scope } = batch;
       check(scope?.targetBranch === 'main' && (trainV2.repositoryId === undefined || scope.repositoryId === trainV2.repositoryId)
@@ -794,16 +798,18 @@ function engine({ github, journal, admission, assertLive, record, authority, bat
         result = await reconcileTrainIntent({ ...ports(), receipt: batch.landing.state === 'settled' ? batch.landing.receipt : null });
       } else {
         // Cutover authorization includes the isolated-repository App/rules proof.
-        check(await trainV2.atomicLandingQualified({ repository: job.repo, appId: APP_ID }) === true, TRAIN_LANDING_RULES_MISSING);
-        const { rules } = await readMainRules(github, APP_ID);
+        check(await trainV2.atomicLandingQualified({ repository: job.repo, appId: executorAppId }) === true, TRAIN_LANDING_RULES_MISSING);
+        const { rules } = await readMainRules(github, executorAppId);
         const observedAt = new Date(clock()).toISOString();
         const bypass = [];
-        check(await trainV2RulesValid({ rules, appId: APP_ID,
+        // Every rule that does not fit, named at once (the stage-8 outcome's missing items, as landingRoute's).
+        const rulesValid = await trainV2RulesValid({ rules, appId: executorAppId,
           readBypass: async id => {
             const actors = await trainV2.readRuleBypass({ repository: job.repo, rulesetId: id });
             bypass.push({ id, actors });
             return actors;
-          } }), TRAIN_LANDING_RULES_MISSING);
+          } });
+        if (!rulesValid.ok) return blocked(TRAIN_LANDING_RULES_MISSING, { missing: rulesValid.missing });
         const chain = await readBatchChain({ readGitCommit: sha => github.readGitCommit(sha), baseSha: job.baseSha,
           heads: batch.members.map(m => m.headSha), testSha: job.testSha, steps: batch.steps });
         check(Array.isArray(batch.steps) && chain.ok && chain.tree === batch.testTree, TRAIN_BATCH_CHANGED);
