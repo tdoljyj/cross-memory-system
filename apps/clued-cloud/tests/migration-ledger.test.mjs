@@ -555,8 +555,10 @@ function checkoutCopy() {
 async function quiet(run) {
   const out = []; const err = [];
   const { write: o } = process.stdout; const { write: e } = process.stderr;
-  process.stdout.write = (chunk) => { out.push(String(chunk)); return true; };
-  process.stderr.write = (chunk) => { err.push(String(chunk)); return true; };
+  // The CLI writes strings; the test runner reports to its parent in Buffers on the same stdout while main awaits I/O.
+  // Those pass through, or a report from an earlier test lands in the captured output.
+  process.stdout.write = (chunk, ...rest) => typeof chunk === 'string' ? (out.push(chunk), true) : o.call(process.stdout, chunk, ...rest);
+  process.stderr.write = (chunk, ...rest) => typeof chunk === 'string' ? (err.push(chunk), true) : e.call(process.stderr, chunk, ...rest);
   try { return { code: await run(), out: out.join(''), err: err.join('') }; }
   finally { process.stdout.write = o; process.stderr.write = e; }
 }

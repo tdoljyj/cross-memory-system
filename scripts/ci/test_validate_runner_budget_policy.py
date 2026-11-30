@@ -498,9 +498,10 @@ class HostedScaffoldTests(unittest.TestCase):
         texts = self.real()
         report = policy.evaluate_workflows(texts)
         self.assertEqual(report["status"], "PASS", report["violations"])
-        self.assertEqual(report["hosted_scaffold_jobs"], 15)
+        # Task 7ed7aa16: the migrate-on-main plan job is the sixteenth.
+        self.assertEqual(report["hosted_scaffold_jobs"], 16)
         self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"hosted-required.yml", "clued-front-main-merge-hosted.yml",
-                                                              "clued-targeted-tests.yml"})
+                                                              "clued-targeted-tests.yml", "clued-migrate-on-main.yml"})
         names = set()
         for filename in policy.HOSTED_SCAFFOLD_JOBS:
             _, jobs, _ = policy.split_workflow(texts[filename])
@@ -511,7 +512,8 @@ class HostedScaffoldTests(unittest.TestCase):
                                  "hosted-migration-verify", "hosted-migration-verify-shard-{0}",
                                  "hosted-ci-suites-windows", "hosted-ci-suites-windows-shard-{0}",
                                  "hosted-ci-suites-windows-duration", "hosted-gitleaks", "hosted-trivy", "hosted-contract-placement",
-                                 "hosted-scaffold-phase", "hosted-clued-front-main-merge", "hosted-targeted-tests"})
+                                 "hosted-scaffold-phase", "hosted-clued-front-main-merge", "hosted-targeted-tests",
+                                 "hosted-migrate-plan"})
         self.assertFalse(names & policy.REQUIRED_CHECK_NAMES)
 
     def test_targeted_tests_have_no_self_hosted_route(self):
