@@ -10,54 +10,67 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 // 模块在用例里加载：修前它不存在，各条用例各自红。
 const allocation = () => import('./allocation.mjs');
 
-const MODES = ['direct', 'hosted-train', 'node-train'];
-const REQUIRED = { direct: 'hosted', 'hosted-train': 'hosted', 'node-train': 'node' };
-const TRAIN_BEAT = { direct: null, 'hosted-train': 'hosted', 'node-train': null };
-const SHADOW = { direct: 'node', 'hosted-train': 'node', 'node-train': null };
+// 丁′（PLAN-cicd-endstate-v3-20261130 1.4、2.2）：服务端不再有“模式”，落点只跟仓库可见性走。五类作业（发布照旧，不在表里）。
+const JOB_KINDS = ['admission', 'trainBeat', 'boarding', 'required', 'targeted'];
+const TABLE = {
+  public: { admission: 'hosted', trainBeat: 'hosted', boarding: 'hosted', required: 'hosted', targeted: 'hosted' },
+  private: { admission: 'hosted', trainBeat: 'hosted', boarding: 'node', required: 'node', targeted: 'node' },
+};
+const cellOf = (placed, job) => (job === 'targeted' ? placed.targeted.overflow : placed[job]);
 
-test('②placement：三态 × 公开/私有 × 托管未接 × 托管排队逐格，公开只去托管机、私有只去节点 runner，没有一格两处都派', async () => {
-  const { placement, MODES: exported } = await allocation();
-  assert.deepEqual([...exported], MODES);
-  let cells = 0;
-  for (const mode of MODES) {
-    for (const visibility of ['public', 'private']) {
-      for (const hostedRefused of [false, true]) {
-        for (const hostedQueued of [false, true]) {
-          const cell = `${mode}/${visibility}/未接=${hostedRefused}/排队=${hostedQueued}`;
-          const placed = placement({ mode, visibility, hostedQueued, hostedRefused });
-          // 七项跟着模式走，托管够不够用都不逐作业溢出（规划 3.5）。
-          assert.equal(placed.required, REQUIRED[mode], cell);
-          assert.equal(placed.admission, 'hosted', cell);
-          assert.equal(placed.trainBeat, TRAIN_BEAT[mode], cell);
-          assert.equal(placed.shadow, SHADOW[mode], cell);
-          const { overflow, reason } = placed.targeted;
-          assert.ok(overflow === null || typeof overflow === 'string', `${cell}: 溢出去向是一处或没有，不是一组`);
-          if (visibility === 'private') {
-            assert.equal(overflow, 'node', `${cell}: 私有只溢出到节点 runner，不受托管状态影响`);
-          } else if (hostedRefused || hostedQueued) {
-            assert.equal(overflow, null, `${cell}: 托管未接或有排队时不溢出，也不改去节点 runner`);
-            assert.match(reason, hostedRefused ? /托管未接/ : /排队/, cell);
-          } else {
-            assert.equal(overflow, 'hosted', `${cell}: 公开且托管无排队溢出到托管机`);
-          }
-          assert.equal(overflow === null, reason !== null, `${cell}: 不溢出必有原因，溢出不带原因`);
-          cells += 1;
-        }
+test('丁′①placement：公开/私有 × 五类作业逐格；私有无在线节点 runner 时只有重套件落托管兜底；源码里搜不到 mode', async () => {
+  const { placement, JOBS } = await allocation();
+  assert.deepEqual([...JOBS], JOB_KINDS);
+  for (const visibility of ['public', 'private']) {
+    for (const nodeRunnersOnline of [true, false]) {
+      const placed = placement({ visibility, nodeRunnersOnline });
+      assert.deepEqual(Object.keys(placed).sort(), [...JOB_KINDS].sort(), visibility);
+      for (const job of JOB_KINDS) {
+        const want = visibility === 'private' && job === 'required' && !nodeRunnersOnline ? 'hosted' : TABLE[visibility][job];
+        assert.equal(cellOf(placed, job), want, `${visibility}/节点在线=${nodeRunnersOnline}/${job}`);
       }
     }
   }
-  assert.equal(cells, 24);
+  for (const visibility of [undefined, null, '']) assert.equal(placement({ visibility }).required, 'hosted', `读不到按公开：${visibility}`);
+  assert.equal(placement({ visibility: 'internal' }).required, 'node', '不是公开就不上托管机');
+  // 定向测试那一格照旧：公开且托管有排队或未接时不溢出，私有只去节点 runner。
+  assert.equal(placement({ visibility: 'public', hostedQueued: true }).targeted.overflow, null);
+  assert.equal(placement({ visibility: 'private', hostedRefused: true }).targeted.overflow, 'node');
+  const source = readFileSync(path.join(ROOT, 'scripts/ci/allocation.mjs'), 'utf8');
+  assert.doesNotMatch(source, /\bmodes?\b|direct|hosted-train|node-train/i, 'allocation.mjs 里不再有模式');
+  assert.doesNotMatch(source, /^import |process\.|readFileSync|fetch\(/m, 'allocation.mjs 只查表，不读任何东西');
 });
 
-test('②placement：可见性读不到按公开；模式不认识就抛；纯函数不读环境', async () => {
-  const { placement } = await allocation();
-  for (const visibility of [undefined, null, '']) {
-    assert.equal(placement({ mode: 'direct', visibility }).targeted.overflow, 'hosted', String(visibility));
-  }
-  assert.equal(placement({ mode: 'direct', visibility: 'internal' }).targeted.overflow, 'node', '不是公开就不上托管机');
-  for (const mode of [undefined, 'hosted', 'NODE-TRAIN']) assert.throws(() => placement({ mode, visibility: 'public' }), /mode/, String(mode));
-  const source = readFileSync(path.join(ROOT, 'scripts/ci/allocation.mjs'), 'utf8');
-  assert.doesNotMatch(source, /^import |process\.|readFileSync|fetch\(/m, 'allocation.mjs 只查表，不读任何东西');
+const NODE_LINUX = ['self-hosted', 'Linux', 'X64', 'clued', 'pool-general', 'trust-internal'];
+const NODE_WINDOWS = ['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312'];
+const online = (labels, extra = {}) => ({ name: 'rn', status: 'online', busy: true, labels: labels.map((name) => ({ name })), ...extra });
+
+test('丁′④place：私有且没有在线合格节点 runner → 托管标签；有则节点标签；公开一律托管、不读 runner', async () => {
+  const { placeOutputs } = await import('./clued-place.mjs');
+  const staging = { event: 'push', ref: 'refs/heads/clued-train/staging', actor: 'clued-admission[bot]' };
+  const outputs = (extra) => placeOutputs({ ...staging, ...extra });
+  const pub = outputs({ visibility: 'public', runners: undefined });
+  assert.deepEqual([pub.run, JSON.parse(pub.linux), JSON.parse(pub.linux_docker), JSON.parse(pub.windows)],
+    [true, 'ubuntu-24.04', 'ubuntu-24.04', 'windows-2025']);
+  const none = outputs({ visibility: 'private', runners: [] });
+  assert.deepEqual([JSON.parse(none.linux), JSON.parse(none.windows)], ['ubuntu-24.04', 'windows-2025'], '私有、没有任何节点 runner：托管兜底');
+  const offline = outputs({ visibility: 'private', runners: [online(NODE_LINUX, { status: 'offline' }), online(NODE_WINDOWS, { status: 'offline' })] });
+  assert.deepEqual([JSON.parse(offline.linux), JSON.parse(offline.windows)], ['ubuntu-24.04', 'windows-2025'], '离线的不算');
+  const linuxOnly = outputs({ visibility: 'private', runners: [online(NODE_LINUX)] });
+  assert.deepEqual(JSON.parse(linuxOnly.linux), NODE_LINUX, '在线（忙也算，作业排着等它）就上节点');
+  assert.equal(JSON.parse(linuxOnly.windows), 'windows-2025', '每个平台各自判定');
+  assert.equal(JSON.parse(linuxOnly.linux_docker), 'ubuntu-24.04', '带 docker 能力的那组没有合格 runner：托管');
+  const both = outputs({ visibility: 'private', runners: [online([...NODE_LINUX, 'cap-docker-linux']), online(NODE_WINDOWS)] });
+  assert.deepEqual([JSON.parse(both.linux), JSON.parse(both.linux_docker), JSON.parse(both.windows)],
+    [NODE_LINUX, [...NODE_LINUX, 'cap-docker-linux'], NODE_WINDOWS]);
+  const unread = outputs({ visibility: 'private', runners: null });
+  assert.deepEqual(JSON.parse(unread.linux), NODE_LINUX, '私有读不到 runner 列表：照表上节点，不凭猜测花托管额度');
+  assert.match(unread.reason, /读不到/);
+  // 资格：只有 main 推送与列车登录名单里的 bot 推暂存才真跑；其余作业带 -skipped 名字不跑。
+  for (const actor of ['clued-ci-checks-turing-20261018[bot]', 'clued-admission[bot]']) assert.equal(outputs({ visibility: 'public', actor }).run, true, actor);
+  assert.equal(outputs({ visibility: 'public', actor: 'someone' }).run, false);
+  assert.equal(placeOutputs({ event: 'push', ref: 'refs/heads/main', actor: 'someone', visibility: 'public' }).run, true);
+  assert.equal(placeOutputs({ event: 'pull_request', ref: 'refs/pull/9/merge', actor: 'o', visibility: 'public' }).run, false);
 });
 
 const LABELS = ['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312'];

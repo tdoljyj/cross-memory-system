@@ -1859,6 +1859,27 @@ test("gate guard: new workflows with self-hosted jobs need the gate; new hosted 
   assert.deepEqual(gateFindings(comment, null), []);
 });
 
+// 丁′（PLAN-cicd-endstate-v3-20261130 2.2）：重套件工作流删掉 pull_request 触发和门作业，只由 main 与 clued-train/staging 的推送
+// 启动。base 有门、head 去门的这一改动要过 main 上的准入；修前报 admission_gate_missing。其他触发或分支照旧要门。
+test("丁′ gate guard: a workflow only main and clued-train/staging pushes start needs no admission gate", () => {
+  const gated = fs.readFileSync(new URL("../../.github/workflows/design-refs.yml", import.meta.url), "utf8");
+  assert.equal(workflowIsGated(gated), true, "the base has the gate");
+  const pushOnly = "name: x\non:\n  push:\n    branches: [main, clued-train/staging]\njobs:\n  place:\n    runs-on: ubuntu-slim\n"
+    + "    steps:\n      - run: node place.mjs\n  heavy:\n    needs: place\n    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n"
+    + "    steps:\n      - run: npm test\n  node:\n    runs-on: [self-hosted, Linux, X64]\n    steps:\n      - run: npm test\n";
+  assert.deepEqual(gateFindings(pushOnly, gated), []);
+  assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", "[main]"), gated), []);
+  for (const other of ["[main, feature]", "[main, main]", "['**']", "[]"]) {
+    assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", other), gated), ["admission_gate_missing"], other);
+  }
+  for (const triggers of ["on:\n  pull_request:\n  push:\n    branches: [main, clued-train/staging]\n",
+    "on:\n  push:\n    branches: [main, clued-train/staging]\n  workflow_dispatch:\n", "on: push\n",
+    "on:\n  push:\n    branches: [main, clued-train/staging]\n    tags: ['*']\n"]) {
+    assert.deepEqual(gateFindings(pushOnly.replace("on:\n  push:\n    branches: [main, clued-train/staging]\n", triggers), gated),
+      ["admission_gate_missing"], triggers);
+  }
+});
+
 test("gate guard: the exact state_change expression stays hosted without weakening other expressions", () => {
   const hosted = "name: x\non: pull_request\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n";
   const expression = "${{ inputs.reason == 'state_change' && 'ubuntu-latest' || 'ubuntu-slim' }}";
@@ -4186,9 +4207,8 @@ test('trusted admission catalogue reader permits only the profile through 2 MiB 
 test('historical G4 gate-only cutover uses the registered Native gate without changing its execution routes', async () => {
   const file = '.github/workflows/clued-g4-database.yml';
   const text = g4GateSource;
-  const required = fs.readFileSync(new URL('../../.github/workflows/clued-required-tests.yml', import.meta.url), 'utf8');
+  // 丁′ (Decision 3ba39ac0): clued-required-tests.yml has no gate any more; the G4 gate is held by its digest alone.
   const gateJob = value => admissionModule.workflowJobs(value).find(job => job.name === 'admission-gate');
-  assert.equal(gateJob(text).lines.join('\n'), gateJob(required).lines.join('\n').replace(CANCEL_ONLY_GATE_IF, ''));
   assert.equal(admissionModule.sha256Hex(gateJob(text).lines.join('\n')),
     '9c582144f424d1bc9ef7d3b048d3b7771c7b639ef5544bc04a8a80515c52b2f2');
   const profiles = parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json', import.meta.url)));
@@ -4967,7 +4987,12 @@ test('R2: a workflow with a PR trigger and a main push trigger is in the reuse t
     return pushHitsMain && (names.includes('pull_request') || names.includes('pull_request_target'));
   });
   // The reading finds every workflow of the table, so it is not blind.
-  for (const workflow of Object.keys(TARGETS)) assert.ok(both.includes(workflow), `${workflow} has both triggers`);
+  // 丁′ (Decision 3ba39ac0): the required-test workflows run on main and clued-train/staging pushes only, no PR trigger.
+  const pushOnly = (file) => {
+    const { names, pushHitsMain } = workflowTriggers(fs.readFileSync(path.join(dir, file), 'utf8'));
+    return names.join() === 'push' && pushHitsMain;
+  };
+  for (const workflow of Object.keys(TARGETS)) assert.ok(both.includes(workflow) || pushOnly(workflow), `${workflow} has both triggers, or main pushes only`);
   const outside = both.filter((file) => !Object.hasOwn(TARGETS, file));
   // The only exemption is the gate's own word that the file's bytes are frozen (changing it takes a registered
   // successor on trusted main first): its bootstrap ordinary Sources and its placement Source. No file name here.
@@ -5021,7 +5046,7 @@ test('T2: every required job of every gate-decided workflow of the reuse table i
   for (const workflow of ancestry) {
     const target = TARGETS[workflow];
     const text = fs.readFileSync(path.join(ROOT, '.github/workflows', workflow), 'utf8');
-    const jobs = workflowJobs(text).map((job) => job.name).filter((name) => name !== 'admission-gate');
+    const jobs = workflowJobs(text).map((job) => job.name).filter((name) => name !== 'admission-gate' && name !== 'place');
     assert.deepEqual([...target.jobs].sort(), [...jobs].sort(), `${workflow}: jobs and table agree`);
     // The required name is the job id, or <id>-skipped when the job does not run.
     for (const job of jobs) assert.ok(text.includes(`&& '${job}' || '${job}-skipped'`), `${workflow}: ${job} carries its required name`);
@@ -5430,6 +5455,8 @@ test("N5 gate job on a hosted machine: exactly these bytes are registered before
   for (const file of ["clued-required-tests.yml", "clued-required-tests-windows.yml"]) {
     let text = fs.readFileSync(path.join(ROOT, ".github/workflows", file), "utf8").replace(/\r\n/g, "\n");
     const gateOf = (source) => workflowJobs(source).find((job) => job.name === "admission-gate").lines.join("\n");
+    // 丁′ (Decision 3ba39ac0): the required-test workflows lost their gate; nothing to derive.
+    if (!workflowJobs(text).some((job) => job.name === "admission-gate")) { assert.ok(GATE_JOB_SHA256.has(EITHER_ADMISSION_GATE_DIGEST)); continue; }
     // Once the workflow carries the hosted gate (the pull request after this one) there is nothing to derive.
     if (sha256Hex(gateOf(text)) === EITHER_ADMISSION_GATE_DIGEST) continue;
     const base = text;

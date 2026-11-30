@@ -1410,6 +1410,10 @@ export function gateFindings(headText, baseText, { registeredPublisherTransition
     }
     return findings;
   }
+  // 丁′ (PLAN-cicd-endstate-v3-20261130 1.4, 2.2): a workflow that only a push to main or to the train's staging branch
+  // starts never runs a PR head, so it needs no admission gate: main is merged code, and the runner hook admits S on the
+  // train login and every member's admission. Any other trigger or branch keeps the gate.
+  if (triggersArePushToTrustedBranches(workflowTriggers(headText))) return [];
   const gate = jobs.find((job) => job.name === GATE_JOB);
   if (!gate) return ["admission_gate_missing"];
   const findings = [];
@@ -1745,6 +1749,18 @@ export function workflowTriggers(text) {
     if (lines[i].trim()) block.push(lines[i].trimEnd());
   }
   return block.join("\n");
+}
+
+const TRUSTED_PUSH_BRANCHES = new Set(["main", "clued-train/staging"]);
+// 丁′ (Decision 3ba39ac0): the trigger block is exactly a push to main and/or clued-train/staging; such a workflow never
+// runs on a pull request. Any other spelling reads as "not only these pushes".
+export const workflowRunsOnlyOnTrustedPushes = (text) => triggersArePushToTrustedBranches(workflowTriggers(text));
+function triggersArePushToTrustedBranches(triggers) {
+  const lines = triggers.split("\n");
+  if (lines.length !== 3 || lines[0] !== "on:" || lines[1] !== "  push:") return false;
+  const list = /^    branches: \[([a-z0-9/_-]+(?:, [a-z0-9/_-]+)*)\]$/.exec(lines[2]);
+  const branches = list ? list[1].split(", ") : [];
+  return branches.length > 0 && new Set(branches).size === branches.length && branches.every((branch) => TRUSTED_PUSH_BRANCHES.has(branch));
 }
 
 const PR_ONLY_TRIGGERS = /^(on|true)\s*:\s*(\[\s*)?(pull_request|workflow_dispatch)(\s*,\s*(pull_request|workflow_dispatch))*(\s*\])?\s*$/;

@@ -45,6 +45,10 @@ const GATE_JOB = 'admission-gate';
 // Existing repository executor identity, observed on PR #688. This permits
 // proof lookup only; it does not move a bot onto the trusted runner route.
 const EXECUTOR_LOGIN = 'clued-admission[bot]';
+// 列车登录名单，唯一出处：谁推到 clued-train/staging 的 S 算列车的。App 5368905 的 bot（节点开的列车，删净时去掉）与执行者
+// App 5164952 的 bot（托管机上的列车一拍，PLAN-cicd-endstate-v3-20261130 1.2）。读它的：重套件工作流的 place 作业
+// （scripts/ci/clued-place.mjs）；runner 钩子单独安装、留副本，测试逐字比对（clued-runner-job-started.test.mjs）。
+export const TRAIN_LOGINS = Object.freeze(['clued-ci-checks-turing-20261018[bot]', EXECUTOR_LOGIN]);
 const executorMerged = (actor) => actor?.login === EXECUTOR_LOGIN && actor.id === 337003645 && actor.type === 'Bot';
 // Who may have triggered the PR run. The caller decides; without a caller's word only the owner counts.
 const ownerTriggered = (owner) => (actor) => actor?.login === owner;
