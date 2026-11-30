@@ -58,7 +58,7 @@
 // The suite run modes (--run, --run-selected, --write-known, --run-files) wait for a machine-wide suite slot outside GitHub Actions.
 import { spawn as spawnAsync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -354,7 +354,8 @@ export const SUITE_COMMANDS = {
   'node-governance': [{ cwd: '.', argv: ['node', '--test', '{tests:scripts/ci/self-hosted/node-governance}'] },
     { cwd: '.', argv: [PYTHON, '-I', '-B', 'scripts/ci/self-hosted/validate_node_profiles.py'], quiet: true }],
   // The upgrade precheck and rollout tools' own tests (rollout/test) run with the resident's (defect 15894c2a review M1).
-  'resident-node': [{ cwd: RESIDENT, argv: ['node', '--test', '{tests:test}', '{tests:rollout/test}'] }],
+  // perFile: the command runs as one command per file (residentFilePool), each with its own limit.
+  'resident-node': [{ cwd: RESIDENT, perFile: true, argv: ['node', '--test', '{tests:test}', '{tests:rollout/test}'] }],
   'resident-python': [{ cwd: RESIDENT, argv: [PYTHON, '-I', '-B', '-m', 'unittest', 'discover', '-s', 'test', '-p', 'test_*.py'] },
     { cwd: RESIDENT, argv: [PYTHON, '-I', '-B', '-m', 'unittest', 'discover', '-s', 'rollout/test', '-p', 'test_*.py'] }],
   'reinstall-python': [{ cwd: `${RESIDENT}/reinstall`, argv: [PYTHON, '-I', '-B', '-m', 'unittest', 'discover', '-s', 'test', '-p', 'test_*.py'] }],
@@ -399,7 +400,7 @@ export const SUITE_COMMANDS = {
     { cwd: '.', argv: ['node', 'scripts/ci/check-cron-budget.mjs'] }],
   'ci-deps-entry': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/ci-deps.test.mjs', 'scripts/ci/check-ci-deps-entry.test.mjs'] },
     { cwd: '.', argv: ['node', 'scripts/ci/check-ci-deps-entry.mjs', '--base', '{base}'] }],
-  'selection': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/ci-required-selection.test.mjs', 'scripts/ci/ci-required-selection-candidate.test.mjs',
+  'selection': [{ cwd: '.', perFile: true, argv: ['node', '--test', 'scripts/ci/ci-required-selection.test.mjs', 'scripts/ci/ci-required-selection-candidate.test.mjs',
     'scripts/ci/ci-required-selection-flaky.test.mjs', 'scripts/ci/ci-required-selection-lanes.test.mjs', 'scripts/ci/ci-required-selection-timeout.test.mjs',
     'scripts/ci/ci-required-selection-budget.test.mjs',
     'scripts/ci/ci-required-selection-toolchain.test.mjs',
@@ -1730,8 +1731,11 @@ const isNodeTest = (argv) => argv[0] === 'node' && argv.includes('--test');
 // One limit at the entry (FABLE-flaky-four-replan-20261124 §2; PLAN-ci-p90-next-20261125 补充裁定, task 3435f8bf): a test or
 // command that hangs fails with its name, not at the job's limit (90 minutes for hosted and node Windows jobs, 30 for
 // migration-verify) with none. executeSuite starts the first run of every command (node --test, the run-tests wrapper, any
-// other) with COMMAND_TIMEOUT_MS and ends it with SIGKILL. A resident-node list runs as one command per file, each with
-// its own limit. Node times each test (--test-timeout) but never a test file (its FileTest has no timeout). For a node
+// other) with COMMAND_TIMEOUT_MS and ends it with SIGKILL. A command marked perFile (resident-node, selection) runs as one
+// command per file, each with its own limit; for a file with the trusted reporter the limit is the time its report shows no
+// test beginning or ending (when it runs out, a report that grew since the last look starts the same limit again), so a
+// file is never ended for its length, only for a hang (task f2f76533). Node times each test (--test-timeout) but never a
+// test file (its FileTest has no timeout). For a node
 // --test command with the trusted reporter, the entry names each file and test that began and did not end:
 // the reporter writes Node's test:dequeue and test:complete, which reach it as they happen (not in report order), and the
 // parent sends both for each file itself, so a file that hangs is named even when its process sent nothing
@@ -1775,8 +1779,8 @@ const LISTED_TEST_SWITCH = /^--test-(?:concurrency|skip-pattern)=/;
 const DRAIN_MS = 10_000;
 
 // Split execution only after expansion, candidate comparison and shard assignment. Keep the effective Node file concurrency.
-function residentFilePool(id, argv, cwd) {
-  if (id !== 'resident-node' || argv[0] !== 'node' || argv[1] !== '--test') return null;
+function residentFilePool(command, argv, cwd) {
+  if (!command.perFile || argv[0] !== 'node' || argv[1] !== '--test') return null;
   const args = argv.slice(2);
   const files = args.filter((arg) => !arg.startsWith('-'));
   if (files.length === 0 || new Set(files.map(posixPath)).size !== files.length
@@ -1952,10 +1956,27 @@ async function runResidentPool(input) {
         const output = path.join(dir, index + '.log');
         const fileLimit = new AbortController();
         const signal = AbortSignal.any([fileLimit.signal, deadline.signal]);
+        // With a report (the trusted reporter writes as each test begins and ends) the limit is the time it shows no
+        // progress: when it runs out, a report that grew since the last look starts the same limit again.
+        const report = options.includes('--test-reporter-destination={file-report}') ? path.join(dir, index + '.jsonl') : null;
+        let seen = 0;
+        const progressed = () => {
+          if (!report) return false;
+          let size = 0;
+          try { size = statSync(report).size; } catch { /* not written yet */ }
+          if (size <= seen) return false;
+          seen = size;
+          return true;
+        };
         let timer;
+        const expireFile = () => {
+          if (signal.aborted) return;
+          if (progressed()) timer = setTimeout(expireFile, timeout);
+          else fileLimit.abort({ code: 'ETIMEDOUT', message: 'timed out after ' + limitText(timeout) });
+        };
         const started = () => {
           if (signal.aborted) return;
-          timer = setTimeout(() => fileLimit.abort({ code: 'ETIMEDOUT', message: 'timed out after ' + limitText(timeout) }), timeout);
+          timer = setTimeout(expireFile, timeout);
         };
         let result;
         try {
@@ -1994,7 +2015,7 @@ function writeResidentReport(destination, reports, complete) {
   writeFileSync(destination, events.map((event) => `${JSON.stringify(event)}\n`).join(''));
 }
 
-function spawnResidentPool(command, args, { cwd, env }, { files, concurrency, root, commandCwd, log, temp, timeout, wholeTimeout }) {
+function spawnResidentPool(command, args, { cwd, env }, { id, files, concurrency, root, commandCwd, log, temp, timeout, wholeTimeout }) {
   const prefix = '--test-reporter-destination=';
   const destination = args.find((arg) => arg.startsWith(prefix) && arg !== `${prefix}stdout`)?.slice(prefix.length);
   const flags = args.slice(1).filter((arg) => arg.startsWith('-'));
@@ -2007,7 +2028,7 @@ function spawnResidentPool(command, args, { cwd, env }, { files, concurrency, ro
       : String(process.hrtime.bigint() + BigInt(Math.ceil(wholeTimeout * 1e6)));
     writeFileSync(input, JSON.stringify({ files, concurrency, timeout, wholeTimeout, wholeDeadline,
       options: flags.map((arg) => destination && arg === `${prefix}${destination}` ? `${prefix}{file-report}` : arg) }));
-    log(`resident-node: ${files.length} 个文件，并发 ${Math.min(concurrency, files.length)}，每文件限额 ${limitText(timeout)}`);
+    log(`${id}: ${files.length} 个文件，并发 ${Math.min(concurrency, files.length)}，每文件限额 ${limitText(timeout)}`);
     const pool = spawnSync(process.execPath, [fileURLToPath(import.meta.url), RESIDENT_FILE_POOL, input],
       { cwd, env, stdio: 'inherit', windowsHide: true });
     if (pool.status !== 0) throw pool.error ?? new Error(`file pool exited ${pool.status ?? pool.signal}`);
@@ -2019,27 +2040,27 @@ function spawnResidentPool(command, args, { cwd, env }, { files, concurrency, ro
     const reports = [];
     for (const [index, result] of results.entries()) {
       const { file, error } = result;
-      log(`::group::resident-node: (${commandCwd}) ${command} --test ${flags.filter((arg) => !arg.startsWith('--test-reporter')).concat(file).join(' ')}`);
+      log(`::group::${id}: (${commandCwd}) ${command} --test ${flags.filter((arg) => !arg.startsWith('--test-reporter')).concat(file).join(' ')}`);
       const output = read(path.join(dir, `${index}.log`));
       if (output) log(output.trimEnd());
       log('::endgroup::');
       const raw = destination ? read(path.join(dir, `${index}.jsonl`)) : '';
       if (destination) reports.push(readReport(raw));
       if (error?.code === 'ETIMEDOUT') {
-        log(`::error::resident-node: ${file} 超过 ${limitText(timeout)}被终止`);
-        logUnfinishedTests('resident-node', raw, root, log);
+        log(`::error::${id}: ${file} 超过 ${limitText(timeout)}被终止${destination ? `（${limitText(timeout)}内没有用例开始或结束）` : ''}`);
+        logUnfinishedTests(id, raw, root, log);
       } else if (error?.code === 'ERETRYDEADLINE' || error?.code === 'ERESIDENTCLEANUP') {
-        logUnfinishedTests('resident-node', raw, root, log);
+        logUnfinishedTests(id, raw, root, log);
       } else if (error) {
-        log(`::error::resident-node: ${file} did not start (limit ${limitText(timeout)}): ${error.message}`);
+        log(`::error::${id}: ${file} did not start (limit ${limitText(timeout)}): ${error.message}`);
       } else if (result.status !== 0 && result.status !== 1) {
-        log(`::error::resident-node: ${file} exited ${result.status ?? result.signal}`);
+        log(`::error::${id}: ${file} exited ${result.status ?? result.signal}`);
       }
-      if (error?.cleanup) log(`::error::resident-node: ${file} 进程归属清理失败：${error.cleanup}`);
+      if (error?.cleanup) log(`::error::${id}: ${file} 进程归属清理失败：${error.cleanup}`);
     }
     if (destination) writeResidentReport(destination, reports, !poolError);
     if (poolError) {
-      log(`::error::resident-node: ${poolError.message}`);
+      log(`::error::${id}: ${poolError.message}`);
       return { status: null, error: poolError, filePoolReported: true };
     }
     // A timeout, start error, signal or crash can never be represented as a normal assertion failure eligible for retry.
@@ -2400,8 +2421,8 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
     const switches = given[0] === 'node' && given[1] === '--test'
       ? [...skipSwitches, ...(given.some((arg) => arg.startsWith('--test-concurrency')) ? [] : laneSwitches)] : [];
     const plain = switches.length > 0 ? [given[0], given[1], ...switches, ...given.slice(2)] : given;
-    const pool = !files && residentFilePool(id, plain, cwd);
-    const filePool = pool ? { ...pool, root, commandCwd: command.cwd, log, timeout: commandTimeoutMs,
+    const pool = !files && residentFilePool(command, plain, cwd);
+    const filePool = pool ? { ...pool, id, root, commandCwd: command.cwd, log, timeout: commandTimeoutMs,
       temp: env.RUNNER_TEMP || os.tmpdir() } : null;
     let argv = plain;
     let reportDir = null;
