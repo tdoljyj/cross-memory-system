@@ -339,9 +339,10 @@ const waitingJob = (labels) => ({ id: 901, status: 'queued', runner_name: '', la
 const QUEUED_HOSTED = { id: 5, name: 'hosted-targeted-tests', status: 'queued', runner_name: '', labels: ['windows-2025'] };
 const SKIPPED_NODES = { id: 6, name: 'targeted-tests-nodes', status: 'completed', conclusion: 'skipped', runner_name: null, steps: [] };
 
-// waiting：别的工作流此刻排着的作业，数组或 (state) => 数组；jobs / laterJobs：第一次、第二次派出的运行各轮的作业。
+// waiting：别的工作流此刻排着的作业，数组或 (state) => 数组；jobs / laterJobs：第一次、第二次派出的运行各轮的作业；
+// runAppears(calls)：派出的运行此刻在列表里看不看得到。
 function fakeGitHub({ visibility = 'public', workflow = { status: 0, stdout: 'active\n', stderr: '' }, runners = [], waiting = [],
-  jobs = [[QUEUED_HOSTED, SKIPPED_NODES]], laterJobs = [[]], logs = '', dispatch = 0 } = {}) {
+  jobs = [[QUEUED_HOSTED, SKIPPED_NODES]], laterJobs = [[]], logs = '', dispatch = 0, runAppears = () => true } = {}) {
   const calls = [];
   const state = { dispatched: 0, cancelled: [], polls: new Map() };
   const ok = (stdout) => ({ status: 0, stdout, stderr: '' });
@@ -362,6 +363,7 @@ function fakeGitHub({ visibility = 'public', workflow = { status: 0, stdout: 'ac
     }
     if (verb === 'api' && target.endsWith('/runs/900/jobs?per_page=100')) return ok(JSON.stringify({ jobs: now() }));
     if (verb === 'api' && target.includes(`workflows/${WORKFLOW}/runs?event=workflow_dispatch`)) {
+      if (!runAppears(calls)) return ok(JSON.stringify({ workflow_runs: [] }));
       return ok(JSON.stringify({ workflow_runs: [{ id: 76 + state.dispatched, html_url: `https://github.test/runs/${76 + state.dispatched}`,
         display_title: `clued-targeted-tests s ${SNAP} NONCE` }] }));
     }
@@ -782,6 +784,49 @@ test('⑧发起入口已退出、七项排到同一组标签 → 作业内用同
   assert.equal(await read([waitingJob([...NODE_LABELS, 'site-alpha'])]), null, '指到别的节点的不算');
   assert.equal(await read([]), null);
   assert.equal(await queuedOntoThisJob({ api: async () => null, runId: '77', runnerName: 'rn-beta-win' }), null, '读不到不自停');
+});
+
+test('用例 7：派发后找不到运行 → 删引用，也撤掉随后才冒出来的那次运行', async (t) => {
+  // 运行在入口放弃找之后才出现在列表里（GitHub 建运行有延迟）：放弃时删掉引用后再看一眼，带这次 nonce 的撤掉。
+  const github = fakeGitHub({ runAppears: (calls) => refDeletes(calls).length > 0 });
+  const { handle, lines } = await start(t, github);
+  assert.equal(handle, null);
+  assert.match(lines.join('\n'), /未溢出：派发后找不到带 NONCE 的运行/);
+  assert.equal(refDeletes(github.calls).length, 1, '引用删了');
+  assert.deepEqual(github.state.cancelled, [77], '运行也撤了');
+});
+
+test('用例 7：清旧引用：运行都结束的删；没有运行、推上来已超过一个派发窗口的也删；刚推的、在跑的、读不到推送时间的不动；引用已没了、还没结束的运行撤掉', async () => {
+  const { cleanupStale, DISPATCH_WINDOW_MS } = await remote();
+  const sha = (c) => c.repeat(40);
+  const now = Date.parse('2026-11-30T12:00:00Z');
+  const ago = (ms) => new Date(now - ms).toISOString();
+  const title = (each) => `clued-targeted-tests selection ${each} nonce-${each.slice(0, 4)}`;
+  const refs = [sha('a'), sha('b'), sha('c'), sha('1'), sha('2')];
+  const runs = [{ id: 1, status: 'completed', display_title: title(sha('a')) }, { id: 2, status: 'in_progress', display_title: title(sha('1')) },
+    { id: 3, status: 'queued', display_title: title(sha('3')) }, { id: 4, status: 'completed', display_title: title(sha('4')) }];
+  // 引用的推送时间：仓库活动里那条 branch_creation；sha('2') 那条读不到。
+  const created = { [sha('b')]: ago(DISPATCH_WINDOW_MS + 1_000), [sha('c')]: ago(1_000) };
+  const calls = [];
+  const ok = (stdout) => ({ status: 0, stdout, stderr: '' });
+  const run = async (command, args) => {
+    calls.push([command, ...args]);
+    if (command === 'git' && args[0] === 'ls-remote') return ok(refs.map((each) => `${each}\trefs/heads/clued-test/${each}\n`).join(''));
+    if (command === 'git') return ok('');
+    if (args[0] === 'api' && args[1].includes(`actions/workflows/${WORKFLOW}/runs`)) return ok(JSON.stringify({ workflow_runs: runs }));
+    const activity = /^repos\/[^/]+\/[^/]+\/activity\?ref=refs\/heads\/clued-test\/([0-9a-f]{40})&activity_type=branch_creation/.exec(args[1] ?? '');
+    if (args[0] === 'api' && activity) {
+      const at = created[activity[1]];
+      return at ? ok(JSON.stringify([{ ref: `refs/heads/clued-test/${activity[1]}`, timestamp: at, activity_type: 'branch_creation' }])) : { status: 1, stdout: '', stderr: 'HTTP 502' };
+    }
+    if (args[0] === 'run' && args[1] === 'cancel') return ok('');
+    return { status: 1, stdout: '', stderr: `unexpected ${args.join(' ')}` };
+  };
+  await cleanupStale({ gh: (args) => run('gh', args), git: (args) => run('git', args), now: () => now });
+  const deleted = calls.filter(([command, verb, , flag]) => command === 'git' && verb === 'push' && flag === '--delete').flatMap((call) => call.slice(4));
+  assert.deepEqual(deleted.sort(), [`refs/heads/clued-test/${sha('a')}`, `refs/heads/clued-test/${sha('b')}`]);
+  const cancelledRuns = calls.filter(([command, verb, sub]) => command === 'gh' && verb === 'run' && sub === 'cancel').map((call) => call[3]);
+  assert.deepEqual(cancelledRuns, ['3'], '只撤引用已没了、还没结束的那次');
 });
 
 test('用例 7：发起节点先批下就取消远端运行、删 ref，远端不再跟', async (t) => {
