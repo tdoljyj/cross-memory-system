@@ -1198,6 +1198,32 @@ test('Windows queue admits a suite while Runner.Worker runs if memory is above t
     assert.ok(existsSync(started));
   });
 
+test('Windows suite whose recorded peak exceeds the host still runs alone, so the record can be rewritten',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    // A leak once recorded 1e15 bytes. Turing compact-v1: 16 GB less the 2.5 GiB resume line, no holder.
+    const { directory, command, started } = pregrantFixture(t);
+    const peaks = path.join(directory, 'clued-local-suite-peak-v1');
+    mkdirSync(peaks);
+    writeFileSync(path.join(peaks, 'full-huge-peak'), '1000000000000000');
+    const { suiteNeeds } = await import('./local-suite-capacity.mjs');
+    const stop = new AbortController();
+    let samples = 0;
+    const capacity = {
+      needsFor: (suite, mode) => {
+        const { memory } = suiteNeeds(suite, mode, directory);
+        return { physical: memory, commit: memory, cpu: 1 };
+      },
+      sample: () => {
+        if (++samples === 5) stop.abort();
+        return { physical: 16e9 - 2.5 * 1024 ** 3, commit: 24e9, cpu: 8 };
+      },
+    };
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    const result = await withLocalSuiteSlot('huge-peak', command, { directory, capacity, probeMs: 50, signal: stop.signal });
+    assert.equal(result, 0, 'with no holder the need is capped at the 8 GiB default');
+    assert.ok(existsSync(started));
+  });
+
 test('Windows suite within its measured need stops with the preempt exit when host memory falls below the suspend line, and requeues once',
   { skip: process.platform !== 'win32' }, async (t) => {
     const { directory, command } = pregrantFixture(t);
@@ -1231,6 +1257,42 @@ test('Windows suite within its measured need stops with the preempt exit when ho
     assert.ok(requeued && preempted(), `no preempt exit below the suspend line:\n${lines.join('\n')}`);
     assert.equal(await result, 0);
     assert.equal(guards, 2, 'one guard was stopped, the requeued one ran to the end');
+  });
+
+test('Windows suite stopped below the suspend line keeps its larger complete peak',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const { directory, command } = pregrantFixture(t);
+    const worker = holdingWorker(directory, 16 * 1024 ** 2);
+    const peakPath = path.join(directory, 'clued-local-suite-peak-v1', 'full-memline-keep');
+    mkdirSync(path.dirname(peakPath));
+    writeFileSync(peakPath, String(1024 ** 3));
+    const lines = [];
+    const log = console.log;
+    t.mock.method(console, 'log', (...args) => { lines.push(args.join(' ')); log(...args); });
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    let guards = 0;
+    const capacity = {
+      needsFor: () => ({ physical: 8 * 1024 ** 3, commit: 8 * 1024 ** 3, cpu: 1 }),
+      get suspend() { return ++guards === 1 ? Number.MAX_SAFE_INTEGER : 0; },
+      sample: () => ({ physical: 64 * 1024 ** 3, commit: 64 * 1024 ** 3, cpu: 32 }),
+    };
+    const stop = new AbortController();
+    let settled = false;
+    const result = withLocalSuiteSlot('memline-keep', command, { directory, capacity, probeMs: 50, signal: stop.signal })
+      .finally(() => { settled = true; });
+    const preempted = () => lines.some((line) => /^LOCAL_SUITE_PREEMPTED: memline-keep exited 3 /.test(line));
+    let afterPreempt;
+    try {
+      // The requeued worker holds until release, so this reads what the stopped run left.
+      if (await within(30_000, () => preempted() || settled)) afterPreempt = readFileSync(peakPath, 'utf8');
+    } finally {
+      worker.release();
+      const timer = setTimeout(() => stop.abort(), 60_000);
+      await result.catch(() => {});
+      clearTimeout(timer);
+    }
+    assert.ok(preempted(), `no preempt exit below the suspend line:\n${lines.join('\n')}`);
+    assert.equal(afterPreempt, String(1024 ** 3), 'a stopped run saw only part of its peak and must not lower the record');
   });
 
 for (const phase of ['ready', 'drain']) {
