@@ -34,7 +34,7 @@ import {
   samePRBindingAuthority,
   selectHolderBinding,
 } from "./clued-merge-slot-ci.mjs";
-import { ADMISSION_APP_ID, workflowFormFindings, workflowIsGated, gateFindings, workflowRunsOnlyOnTrustedPushes } from "./clued-work-admission.mjs";
+import { ADMISSION_APP_ID, workflowFormFindings, workflowIsGated, gateFindings } from "./clued-work-admission.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REPO = "tdoljyj/cross-memory-system";
@@ -352,10 +352,13 @@ test("PR CI enumeration retains registered ordinary Sources and excludes only ex
     return false;
   });
   const profiles=parseWorkflowProfiles(fs.readFileSync(path.join(ROOT,'scripts/ci/clued-gated-proof-profiles.json'))),
-    specs=JSON.parse(fs.readFileSync(path.join(ROOT,'scripts/ci/clued-gated-proof-role-specs.json'))),
-    pushOnly=fs.readdirSync(dir).filter(name=>/\.ya?ml$/.test(name)&&workflowRunsOnlyOnTrustedPushes(fs.readFileSync(path.join(dir,name),'utf8'))),
-    ordinary=fs.readdirSync(dir).filter(name=>{
-      const file='.github/workflows/'+name;if(!Object.hasOwn(profiles.workflows,file)||gated.includes(name)||pushOnly.includes(name))return false;
+    specs=JSON.parse(fs.readFileSync(path.join(ROOT,'scripts/ci/clued-gated-proof-role-specs.json')));
+  // The gated-proof catalogue is the set of workflows a PR head must have run: R9 and gated proof both require one registered
+  // Source per counted PR CI workflow. 丁′ (Decision 3ba39ac0) moved the required-test workflows to main and S pushes only,
+  // so they left both sets together (task b89cb5ae).
+  assert.deepEqual([...WORKFLOWS.keys()].sort(),Object.keys(profiles.workflows).sort());
+  const ordinary=fs.readdirSync(dir).filter(name=>{
+      const file='.github/workflows/'+name;if(!Object.hasOwn(profiles.workflows,file)||gated.includes(name))return false;
       const selected=registeredWorkflowSource(profiles,file,gitBlobSha(fs.readFileSync(path.join(ROOT,file))));
       assert.equal(selected.passed,true,file);assert.equal(selected.profile.gated,false);
       const roles=rolesForSource(specs,file,selected.profile.workflow_blob);assert.ok(roles?.length);
@@ -370,9 +373,6 @@ test("PR CI enumeration retains registered ordinary Sources and excludes only ex
   assert.equal(WORKFLOWS.has('.github/workflows/clued-compute-panel.yml'),false);
   assert.equal(WORKFLOWS.has('.github/workflows/clued-native617-admission-dispatch.yml'),false);
   assert.equal(WORKFLOWS.has('.github/workflows/clued-front-main-merge.yml'),false);
-  // 丁′ (Decision 3ba39ac0): the required-test workflows run on main and S pushes only; no PR run, not counted.
-  assert.deepEqual(pushOnly.filter(name=>name.startsWith('clued-required-tests')).sort(),['clued-required-tests-windows.yml','clued-required-tests.yml']);
-  for(const name of pushOnly)assert.equal(WORKFLOWS.has('.github/workflows/'+name),false,name);
 });
 
 test("the workflow is triggered by every CI workflow's completion, runs default-branch code and is hosted", () => {

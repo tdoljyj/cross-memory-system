@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {retiredCatalogue} from './fixtures/retired-gated-proof-catalogue.mjs';
+import {retiredCatalogue,prEraRequiredTestsEntry,PR_ERA_CATALOGUE_COMMIT} from './fixtures/retired-gated-proof-catalogue.mjs';
 
 test('Native617 candidate Source catalogue is complete but never an accepted registration',async()=>{
   const {native617PendingWorkflowCatalogue}=await import('./clued-workflow-profile.mjs');
@@ -47,16 +47,10 @@ import {compileRegisteredWorkflow,selectRegisteredProfiles,roleDefinitionDigest,
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
-import {workflowJobs,AUTOMATION_BOT,workflowRunsOnlyOnTrustedPushes} from './clued-work-admission.mjs';
-// 丁′ (Decision 3ba39ac0): once the committed required-tests workflow runs on main and S pushes only, it is no PR CI and
-// not counted (clued-merge-slot-ci.mjs ciWorkflows); the registered compound Source stays the last PR-run bytes, read
-// from the catalogue. Until then it is the committed bytes.
-const requiredTestsSourceText=()=>{
-  const live=fs.readFileSync(new URL('../../'+REQUIRED_TESTS_SOURCE.file,import.meta.url),'utf8');
-  if(!workflowRunsOnlyOnTrustedPushes(live))return live;
-  return parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url)))
-    .workflows[REQUIRED_TESTS_SOURCE.file].source_yaml;
-};
+import {workflowJobs,AUTOMATION_BOT} from './clued-work-admission.mjs';
+// 丁′ (Decision 3ba39ac0): the committed required-tests workflow runs on main and S pushes only, is no PR CI and is no longer
+// registered (task b89cb5ae); the compound Source REQUIRED_TESTS_SOURCE pins is its last PR-era entry, read from that catalogue.
+const requiredTestsSourceText=()=>prEraRequiredTestsEntry(REQUIRED_TESTS_SOURCE.file).source_yaml;
 const SOURCE='name: fake-fixture\non: fixture\njobs: fixture\n';
 const definition={on:{pull_request:null},jobs:{main:{'runs-on':'ubuntu-latest',steps:[{name:'Actual tests',run:'node --test'}]}}};
 const fixtureRoles=parsed=>[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
@@ -101,15 +95,15 @@ test('only the exact required-tests Source and its six complete independent role
   assert.equal(compile().execution_mode,undefined,'old alternative compiler behavior is unchanged');
 });
 // G3 changed the bytes of clued-required-tests.yml (lost-run workflow_dispatch). The compound pin, the root registry
-// entry and the three independent roles must all name the committed bytes; the compound mode admits exactly one Source,
+// entry and the three independent roles must all name the same bytes; the compound mode admits exactly one Source,
 // so replaced bytes are not kept as accepted_sources (the compiler would no longer compile them in compound mode).
-test('the compound pin, its registered entry and its three roles are the committed required-tests bytes',()=>{
+// Since 丁′ these are the last PR-era entry and roles (PR_ERA_CATALOGUE_COMMIT), not the live catalogue.
+test('the compound pin, its registered entry and its three roles are the PR-era required-tests bytes',()=>{
   const require=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url)),yaml=require('yaml');
   const file=REQUIRED_TESTS_SOURCE.file,ids=[...REQUIRED_TESTS_SOURCE.primary_ids];
   const raw=requiredTestsSourceText(),value=yaml.parse(raw);
   const blob=workflowBlob(raw),sha=createHash('sha256').update(raw).digest('hex');
-  const registry=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url)));
-  const specs=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url)));
+  const {registry,specs}=retiredCatalogue(PR_ERA_CATALOGUE_COMMIT);
   const {accepted_sources,...entry}=registry.workflows[file];
   const actual={workflow_blob:blob,source_sha256:sha,workflow_definition_sha256:roleDefinitionDigest(value),
     profile_sha256:roleDefinitionDigest({...entry,workflow_blob:blob,source_sha256:sha,source_yaml:raw}),
@@ -163,8 +157,9 @@ test('the earlier exact compound Source still decodes from its catalogue and com
     }
     assert.equal(isExactAllRequiredPrimariesProfile(old,'.github/workflows/borrowed.yml'),false);
   }
-  const current=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))).workflows[file];
-  assert.equal(current.workflow_blob,REQUIRED_TESTS_SOURCE.workflow_blob,'the live catalogue registers the current bytes');
+  assert.equal(prEraRequiredTestsEntry(file).profile.workflow_blob,REQUIRED_TESTS_SOURCE.workflow_blob,'the last PR-era catalogue registers the pinned bytes');
+  assert.equal(Object.hasOwn(parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))).workflows,file),false,
+    'a main and S push workflow is not in the live catalogue');
 });
 test('unregistered, altered, revoked, ambiguous or partial candidate sources stay unknown',()=>{
   const p=compile(),file='.github/workflows/fixture.yml';
