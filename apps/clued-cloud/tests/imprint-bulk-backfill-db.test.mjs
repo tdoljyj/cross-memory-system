@@ -49,6 +49,9 @@ test('bounded Native first batch: preview, eligibility fences, durable receipts 
       }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    // The fixtures below run without the chain's limits (PostgreSQL's default 0).
+    assert.equal((await admin.query('show statement_timeout')).rows[0].statement_timeout, '0');
+    assert.equal((await admin.query('show lock_timeout')).rows[0].lock_timeout, '0');
     assert.equal(typeof previousPreviewDefinition, 'string');
     await admin.query(previousPreviewDefinition.replace('clued_private.imprint_bulk_preview_v1(', 'clued_private.imprint_bulk_preview_baseline_test_v1('));
     await admin.query(`revoke all on function clued_private.imprint_bulk_preview_baseline_test_v1(uuid,jsonb,integer,boolean)
@@ -472,6 +475,8 @@ test('bounded Native first batch: preview, eligibility fences, durable receipts 
         const next = await previewPage({ proof: first.proof }, isolated.client);
         assert.equal(next.page.cursor, 1); assert.equal(next.page.scanned, 1);
       }
+      // Seeding is not under the 8s budget; it runs without a limit.
+      assert.equal((await admin.query('show statement_timeout')).rows[0].statement_timeout, '0');
       await admin.query(`insert into public.clued_memories
         (id,user_id,title,content,scope,record_type,status,record_schema_version,lifecycle_status,canonical_scope,
           type_fields,relations,source_refs,authority,confidence,confidence_reason,content_hash)

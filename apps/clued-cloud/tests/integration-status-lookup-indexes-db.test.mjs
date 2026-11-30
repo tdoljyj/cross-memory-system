@@ -61,6 +61,9 @@ test('Integration status: scaled latest evidence preserves results and uses bind
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    // The fixtures below run without the chain's limits (PostgreSQL's default 0).
+    assert.equal((await admin.query('show statement_timeout')).rows[0].statement_timeout, '0');
+    assert.equal((await admin.query('show lock_timeout')).rows[0].lock_timeout, '0');
     await allowRawTestBindings(admin);
     const owner = uuid();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at)
