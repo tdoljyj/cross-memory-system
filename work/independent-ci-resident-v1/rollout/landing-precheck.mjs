@@ -283,6 +283,101 @@ export async function landingPrecheck({ mode, repo = DEFAULT_REPO, only = null, 
   return result;
 }
 
+// ---- the one click (PLAN-cicd-endstate-s6-s8-20261130 §1.2, §2 steps 12-13, §8 item 4; PR-戊 4) ----
+// The Owner enables #292 and disables the scaffold ruleset, once, and the rulesets are not touched again. DESK prepares #292 while it
+// is disabled and creates the fast-forward-only ruleset; this reads both back before the Owner is asked, and the result after:
+//
+//   node rollout/landing-precheck.mjs --pre-click  [--repo <owner/name>]   GO: what the Owner enables is word for word what was agreed
+//   node rollout/landing-precheck.mjs --post-click [--repo <owner/name>]   GO: the first pull request has merged in hosted mode
+//
+// Read-only like the rest (gh GET with the repository owner's identity: bypass lists are shown to an administrator only); no node file
+// is read. Every difference is listed, not the first one. The items above (P1-P6, the save of C) are the earlier route to the same
+// switch and go with it (PR-丁).
+export const SCAFFOLD_RULESET_ID = 27843120;
+export const GITHUB_ACTIONS_APP_ID = 15368;
+export const HOSTED_ADMISSION_APP_ID = 5164952;
+export const HOSTED_ADMISSION_CHECK = 'kooyumi-admission-verified';
+// The eight required checks of the final ruleset (§1.2): the seven of GitHub Actions and the hosted admission, which is also the seal.
+export const FINAL_REQUIRED = Object.freeze([...['gitleaks', 'trivy', 'contract-placement', 'ci-suites', 'clued-cloud-tests', 'migration-verify', 'ci-suites-windows']
+  .map(context => Object.freeze({ context, integration_id: GITHUB_ACTIONS_APP_ID })), Object.freeze({ context: HOSTED_ADMISSION_CHECK, integration_id: HOSTED_ADMISSION_APP_ID })]);
+// PLAN-public-train-parallel-20261130 §1: the two train Apps write main and the staging branch: the independent CI App (the train on
+// the nodes) and the hosted admission App (the train on hosted machines).
+export const FINAL_BYPASS = Object.freeze([APP_ID, HOSTED_ADMISSION_APP_ID].map(actor_id => Object.freeze({ actor_type: 'Integration', actor_id, bypass_mode: 'always' })));
+export const STAGING_RULESET_ID = 27437951;
+const checkKey = c => `${c.context}@${c.integration_id}`;
+const actorKey = a => `${a?.actor_type ?? null}:${a?.actor_id ?? null}:${a?.bypass_mode ?? null}`;
+// What #292 as read differs from the final ruleset in: nothing when it is the final one.
+function draftDifferences(rs) {
+  if (!Array.isArray(rs?.bypass_actors)) return ['BYPASS_ACTORS_UNREADABLE'];
+  const have = requiredOf(rs).map(checkKey), want = FINAL_REQUIRED.map(checkKey);
+  const actors = rs.bypass_actors.map(actorKey), agreed = FINAL_BYPASS.map(actorKey);
+  const strict = (rs.rules ?? []).filter(r => r?.type === 'required_status_checks');
+  return [...have.filter((k, i) => !want.includes(k) || have.indexOf(k) !== i).map(k => `REQUIRED_EXTRA:${k}`), ...want.filter(k => !have.includes(k)).map(k => `REQUIRED_MISSING:${k}`),
+    ...actors.filter((k, i) => !agreed.includes(k) || actors.indexOf(k) !== i).map(k => `BYPASS_EXTRA:${k}`), ...agreed.filter(k => !actors.includes(k)).map(k => `BYPASS_MISSING:${k}`),
+    ...(strict.length === 1 && strict[0].parameters?.strict_required_status_checks_policy === true ? [] : ['STRICT_OFF']),
+    ...(rs.target === 'branch' && onDefault(rs) ? [] : ['NOT_ON_THE_DEFAULT_BRANCH'])];
+}
+async function draftItem({ gh, repo }) {
+  const rs = await gh.get(`repos/${repo}/rulesets/${MAIN_RULESET_ID}`);
+  const failed = draftDifferences(rs);
+  return { pass: failed.length === 0, ...(failed.length ? { failed } : {}), enforcement: rs?.enforcement ?? null, required: requiredOf(rs), bypassActors: rs?.bypass_actors ?? null };
+}
+// The fast-forward-only ruleset by its shape (train-landing.mjs#guardRuleset: exactly deletion and non_fast_forward), in force on the
+// default branch, and nobody on the bypass list of any such ruleset.
+async function fastForwardOnlyItem({ gh, repo }) {
+  const guards = [];
+  for (const r of (await gh.paged(`repos/${repo}/rulesets?includes_parents=true`, null)).filter(r => r?.target === 'branch' && r.id !== MAIN_RULESET_ID)) {
+    const full = await gh.get(`repos/${repo}/rulesets/${r.id}`);
+    if (onDefault(full) && full?.enforcement === 'active' && guardRuleset(ruleTypes(full))) guards.push(full);
+  }
+  guards.sort((a, b) => a.id - b.id);
+  const failed = guards.length === 0 ? ['NO_FAST_FORWARD_ONLY_RULESET'] : guards.flatMap(g => !Array.isArray(g.bypass_actors) ? [`BYPASS_ACTORS_UNREADABLE:${g.id}`]
+    : g.bypass_actors.map(a => `BYPASS_NOT_EMPTY:${g.id}:${actorKey(a)}`));
+  return { pass: failed.length === 0, ...(failed.length ? { failed } : {}), rulesets: guards.map(g => ({ id: g.id, name: g.name ?? null, bypassActors: g.bypass_actors ?? null })) };
+}
+// The staging ruleset lets exactly the two train Apps through.
+async function stagingItem({ gh, repo }) {
+  const rs = await gh.get(`repos/${repo}/rulesets/${STAGING_RULESET_ID}`);
+  if (!Array.isArray(rs?.bypass_actors)) return { pass: false, failed: ['BYPASS_ACTORS_UNREADABLE'] };
+  const actors = rs.bypass_actors.map(actorKey), agreed = FINAL_BYPASS.map(actorKey);
+  const failed = [...actors.filter((k, i) => !agreed.includes(k) || actors.indexOf(k) !== i).map(k => `BYPASS_EXTRA:${k}`), ...agreed.filter(k => !actors.includes(k)).map(k => `BYPASS_MISSING:${k}`),
+    ...(rs.enforcement === 'active' ? [] : ['STAGING_RULESET_NOT_ACTIVE'])];
+  return { pass: failed.length === 0, ...(failed.length ? { failed } : {}), bypassActors: rs.bypass_actors };
+}
+// After the click: #292 in force and still the final ruleset, the scaffold ruleset not in force (deleted counts).
+async function switchedItem({ gh, repo }) {
+  const rs = await gh.get(`repos/${repo}/rulesets/${MAIN_RULESET_ID}`);
+  let scaffold = null; try { scaffold = await gh.get(`repos/${repo}/rulesets/${SCAFFOLD_RULESET_ID}`); } catch (e) { if (!/404/.test(String(e?.message ?? e))) throw e; }
+  const failed = [...(rs?.enforcement === 'active' ? [] : ['MAIN_RULESET_NOT_ACTIVE']), ...draftDifferences(rs), ...(scaffold?.enforcement === 'active' ? ['SCAFFOLD_STILL_ACTIVE'] : [])];
+  return { pass: failed.length === 0, ...(failed.length ? { failed } : {}), mainEnforcement: rs?.enforcement ?? null, scaffoldEnforcement: scaffold?.enforcement ?? null, switchedAt: rs?.updated_at ?? null };
+}
+// The first pull request merged into main since #292 last changed (the click) whose newest hosted admission on its head, of App 5164952,
+// is a completed success. In node mode that check is the unfinished one and never green, so such a merge is a hosted-mode merge.
+async function firstHostedMergeItem({ gh, repo }) {
+  const since = Date.parse((await gh.get(`repos/${repo}/rulesets/${MAIN_RULESET_ID}`))?.updated_at ?? '');
+  if (!Number.isFinite(since)) refuse('MAIN_RULESET_CHANGE_TIME_UNREADABLE');
+  const merged = (await gh.paged(`repos/${repo}/pulls?state=closed&base=main&sort=updated&direction=desc`, null, { max: 3 }))
+    .filter(p => Date.parse(p?.merged_at ?? '') > since && typeof p?.head?.sha === 'string').sort((a, b) => Date.parse(a.merged_at) - Date.parse(b.merged_at));
+  for (const p of merged) {
+    const newest = (await gh.paged(`repos/${repo}/commits/${p.head.sha}/check-runs?check_name=${HOSTED_ADMISSION_CHECK}&filter=all`, 'check_runs'))
+      .filter(c => c?.name === HOSTED_ADMISSION_CHECK && c.head_sha === p.head.sha && Number(c.app?.id) === HOSTED_ADMISSION_APP_ID).sort((a, b) => b.id - a.id)[0];
+    if (newest?.status === 'completed' && newest.conclusion === 'success') return { pass: true, pr: p.number, head: p.head.sha, mergedAt: p.merged_at, checkRunId: newest.id };
+  }
+  return { pass: false, failed: [merged.length ? 'NO_PULL_REQUEST_MERGED_ON_A_GREEN_HOSTED_ADMISSION' : 'NO_PULL_REQUEST_MERGED_SINCE_THE_CLICK'], mergedSince: merged.map(p => p.number) };
+}
+// mode 'pre-click' | 'post-click'. Port: gh { get, paged } (GET only).
+export async function clickPrecheck({ mode, repo = DEFAULT_REPO, gh, clock = Date.now }) {
+  const items = mode === 'pre-click' ? { draft: draftItem, fastForwardOnly: fastForwardOnlyItem, staging: stagingItem }
+    : mode === 'post-click' ? { switched: switchedItem, firstHostedMerge: firstHostedMergeItem } : refuse('USAGE');
+  const result = { contract: LANDING_PRECHECK_CONTRACT, mode, repo, readAt: new Date(clock()).toISOString(), items: {} };
+  for (const [name, item] of Object.entries(items)) {
+    try { result.items[name] = await item({ gh, repo }); }
+    catch (e) { result.items[name] = { pass: false, failed: [e instanceof ItemError ? e.code : 'READ_FAILED'], detail: clip(e?.detail ?? e?.message) }; }
+  }
+  result.verdict = Object.values(result.items).every(i => i.pass === true) ? 'GO' : 'NO-GO';
+  return result;
+}
+
 // ---- the real ports ----
 const exec = promisify(execFile);
 export function ghPort({ run = (args) => exec('gh', args, { maxBuffer: 64 * 1024 * 1024, windowsHide: true }) } = {}) {
@@ -317,7 +412,13 @@ export function checkoutPort(dir = CHECKOUT) {
 
 export async function main(argv, { log = s => process.stdout.write(s + '\n') } = {}) {
   const { values } = parseArgs({ args: argv, options: { before: { type: 'boolean' }, after: { type: 'boolean' }, snapshot: { type: 'string' },
-    root: { type: 'string' }, repo: { type: 'string' }, only: { type: 'string' } } });
+    root: { type: 'string' }, repo: { type: 'string' }, only: { type: 'string' }, 'pre-click': { type: 'boolean' }, 'post-click': { type: 'boolean' } } });
+  if (values['pre-click'] || values['post-click']) {
+    if (values['pre-click'] === values['post-click'] || values.before || values.after) refuse('USAGE');
+    const r = await clickPrecheck({ mode: values['pre-click'] ? 'pre-click' : 'post-click', repo: values.repo ?? DEFAULT_REPO, gh: ghPort() });
+    log(JSON.stringify(r));
+    return r.verdict === 'GO' ? 0 : 1;
+  }
   const only = values.only ? values.only.split(',').map(s => s.trim().toUpperCase()) : null;
   // The snapshot is written by a full --before and read by --after; a subset of --before (R1) needs none.
   if (values.before === values.after || (!values.snapshot && !(values.before && only))) refuse('USAGE');
