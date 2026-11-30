@@ -2511,6 +2511,26 @@ test('clued-migrate-on-main runs on every main push, plans read-only and calls m
   assert.ok(run.ran.indexOf('Create and verify encrypted pre-migration backup') < run.ran.indexOf('Apply the named migrations'));
 });
 
+// A called workflow cannot hold more than its calling job grants: asking for more fails the run at start-up, and only
+// after the change is on main, where the caller runs. So a permission the release workflow gains must be granted here
+// in the same change (addendum §2.1 item 7).
+test('the migrate call grants at least every permission the release workflow and its jobs ask for', async () => {
+  const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8'));
+  const release = parseWorkflow(productionWorkflow);
+  const rank = { none: 0, read: 1, write: 2 };
+  const granted = caller.jobs.migrate.permissions;
+  const asked = [['workflow', release.permissions], ...Object.entries(release.jobs).map(([id, job]) => [`job ${id}`, job.permissions])]
+    .filter(([, permissions]) => permissions !== undefined);
+  assert.equal(asked[0][0], 'workflow', 'the release workflow states its permissions');
+  for (const [where, permissions] of asked) {
+    assert.equal(typeof permissions, 'object', `${where}: permissions by scope, not read-all or write-all`);
+    for (const [scope, level] of Object.entries(permissions)) {
+      assert.ok(Object.hasOwn(rank, level), `${where}: ${scope}: ${level}`);
+      assert.ok(rank[granted[scope] ?? 'none'] >= rank[level], `${where} asks ${scope}: ${level}; the call grants ${granted[scope] ?? 'none'}`);
+    }
+  }
+});
+
 // The plan step runs as written, in a copy of this application, with stand-ins for docker (production's applied
 // history, read-only) and gh (the newest clued-migrate-halt record).
 test('the plan step hands the pending list to the call; a halt, an unreadable halt store or history leaves no list', async () => {
