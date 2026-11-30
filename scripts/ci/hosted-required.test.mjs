@@ -99,7 +99,9 @@ test('只有 hosted-required.yml 的 Windows 套件步骤与定向测试的托�
   const elsewhere = readdirSync(root, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
     .map(e => path.join(e.parentPath ?? e.path, e.name))
     // 定向测试工作流（任务 d54f6375）的托管 job 跑在同一种托管机上，同样声明；它的节点池 job 不声明（targeted-remote.test.mjs）。
-    .filter(file => !['workflows/hosted-required.yml', 'workflows/clued-targeted-tests.yml'].includes(path.relative(root, file).replaceAll('\\', '/')))
+    // 重套件 Windows 工作流（任务 5f2ab233）只在 runner.environment 为 github-hosted 时取 non-elevated，节点上为空（本文件 T2）。
+    .filter(file => !['workflows/hosted-required.yml', 'workflows/clued-targeted-tests.yml', 'workflows/clued-required-tests-windows.yml']
+      .includes(path.relative(root, file).replaceAll('\\', '/')))
     .filter(file => readFileSync(file, 'utf8').includes('CLUED_CI_HOST_LACKS'))
     .map(file => path.relative(root, file).replaceAll('\\', '/'));
   assert.deepEqual(elsewhere, [], '只有托管工作流可以声明主机缺的能力');
@@ -554,4 +556,86 @@ test('Linux 的 Git 准备步骤在 runner 没配 Ubuntu 源时回落公网主�
   assertPrepared(r);
   assert.deepEqual(sourceLines(r), debLines('https://archive.ubuntu.com/ubuntu', 'https://archive.ubuntu.com/ubuntu',
     'https://security.ubuntu.com/ubuntu'));
+});
+
+// ---- 任务 5f2ab233（PLAN-main-git-pin-20261201 3.1、3.3、3.5）：丁′ 把公开仓库的 main 推送重套件落到托管机，
+// 两份重套件工作流却没有“按声明装 Git”，选择器入口核主次版本不符拒跑（运行 46533609046、46533608992）。托管机上
+// 先装声明的 Git，步骤与本工作流逐字相同（只多托管条件，节点跳过、入口核对兜底）；Windows 托管作业进程是提权管理员，
+// 声明 non-elevated；托管机不分片，作业上限同本工作流跑套件的作业。癸′ 删脚手架时本节一起删。
+const REQUIRED_WINDOWS = readFileSync(new URL('../../.github/workflows/clued-required-tests-windows.yml', import.meta.url), 'utf8');
+const HOSTED_ONLY = "        if: runner.environment == 'github-hosted'";
+const RUNS_SUITES = /(?:ci-required-selection\.mjs|"\$SELECTOR") --run/;
+// 作业的各步（以 name: 或 uses: 等键开头），YAML 别名换成锚点那一步的原文，锚点标记去掉。
+function resolvedSteps(source, block) {
+  return block.split(/\n {6}- /).slice(1).map((raw) => {
+    let step = raw;
+    const alias = /^\*([A-Za-z0-9_-]+)\s*(?:\n|$)/.exec(step);
+    if (alias) {
+      const at = source.indexOf(`\n      - &${alias[1]}\n`);
+      assert.ok(at >= 0, `别名 *${alias[1]} 没有锚点`);
+      step = source.slice(at + '\n      - '.length).split(/\n {6}- /)[0];
+    }
+    const anchor = /^&[A-Za-z0-9_-]+\n {8}/.exec(step);
+    return anchor ? step.slice(anchor[0].length) : step;
+  });
+}
+// 比较用：去掉托管条件那一行与步尾的空行、注释（下一步的说明）。
+const bareStep = (step) => {
+  const lines = step.split('\n').filter((line) => line !== HOSTED_ONLY);
+  while (lines.length && (lines.at(-1).trim() === '' || lines.at(-1).trimStart().startsWith('#'))) lines.pop();
+  return lines.join('\n');
+};
+const named = (steps, name) => steps.findIndex((s) => s.startsWith(`name: ${name}\n`));
+const hostedStep = (id, name) => {
+  const steps = resolvedSteps(text, jobs(text).get(id) ?? '');
+  return steps[named(steps, name)];
+};
+
+test('任务 5f2ab233 T1：重套件工作流每个跑套件的作业在托管机上先装声明的 Git，步骤与 hosted-required.yml 逐字一致', () => {
+  const want = {
+    linux: [hostedStep('clued-cloud-tests-shard', 'Prepare declared Git')],
+    windows: [hostedStep('ci-suites-windows-shard', 'Cache declared MinGit archive'), hostedStep('ci-suites-windows-shard', 'Prepare declared Git')],
+  };
+  for (const steps of Object.values(want)) for (const step of steps) assert.ok(step, 'hosted-required.yml 的 Git 准备步骤还在');
+  const checked = [];
+  for (const [file, source, platform] of [['clued-required-tests.yml', SELF_HOSTED, 'linux'], ['clued-required-tests-windows.yml', REQUIRED_WINDOWS, 'windows']]) {
+    for (const [id, block] of jobs(source)) {
+      const steps = resolvedSteps(source, block);
+      const run = steps.findIndex((s) => RUNS_SUITES.test(s));
+      if (run < 0) continue;
+      checked.push(`${file}/${id}`);
+      let previous = named(steps, 'Configure job temporary storage');
+      for (const step of want[platform]) {
+        const name = step.split('\n')[0].slice('name: '.length);
+        const at = named(steps, name);
+        assert.ok(previous >= 0 && at > previous && at < run, `${file}/${id}：“${name}”应在配置临时存储之后、跑套件之前（${at}）`);
+        assert.ok(steps[at].split('\n').includes(HOSTED_ONLY), `${file}/${id}：“${name}”只在托管机上跑`);
+        assert.equal(bareStep(steps[at]), bareStep(step), `${file}/${id}：“${name}”与 hosted-required.yml 不逐字一致`);
+        previous = at;
+      }
+    }
+  }
+  assert.deepEqual(checked.sort(), ['clued-required-tests-windows.yml/ci-suites-windows', 'clued-required-tests.yml/ci-suites',
+    'clued-required-tests.yml/clued-cloud-tests', 'clued-required-tests.yml/migration-verify']);
+});
+
+test('任务 5f2ab233 T2：ci-suites-windows 跑套件那一步声明 CLUED_CI_HOST_LACKS，托管机上为 non-elevated、节点上为空', () => {
+  const steps = resolvedSteps(REQUIRED_WINDOWS, jobs(REQUIRED_WINDOWS).get('ci-suites-windows') ?? '');
+  const step = steps[named(steps, 'Select and run the suites declared for Windows')] ?? '';
+  const value = /\n {10}CLUED_CI_HOST_LACKS: \$\{\{ (.+) \}\}\n/.exec(step)?.[1];
+  assert.ok(value, 'Windows 套件那一步的 env 没有按 runner.environment 声明 CLUED_CI_HOST_LACKS');
+  const lacks = (environment) => Function('runner', `return (${value});`)({ environment });
+  assert.equal(lacks('github-hosted'), 'non-elevated');
+  assert.equal(lacks('self-hosted'), '');
+});
+
+test(`任务 5f2ab233 T3：clued-required-tests.yml 跑套件的三个作业 timeout-minutes 不低于 ${SUITE_TIMEOUT_FLOOR}`, () => {
+  const checked = [];
+  for (const [id, block] of jobs(SELF_HOSTED)) {
+    if (!RUNS_SUITES.test(block)) continue;
+    const m = /^    timeout-minutes:\s*(\d+)\s*$/m.exec(block);
+    assert.ok(m && Number(m[1]) >= SUITE_TIMEOUT_FLOOR, `${id} 的 timeout-minutes 是 ${m?.[1] ?? '没有'}，低于 ${SUITE_TIMEOUT_FLOOR}`);
+    checked.push(id);
+  }
+  assert.deepEqual(checked.sort(), ['ci-suites', 'clued-cloud-tests', 'migration-verify']);
 });

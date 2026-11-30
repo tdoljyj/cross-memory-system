@@ -1826,7 +1826,9 @@
             }
           ],
           "retained_artifacts": [],
-          "persistent_action_caches": []
+          "persistent_action_caches": [
+            "${{ runner.temp }}/clued-ci-mingit.zip"
+          ]
         }
       }
     },
