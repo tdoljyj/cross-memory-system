@@ -459,7 +459,9 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
       // The guard writes its Job's peak committed bytes into the drain receipt.
       try {
         const peak = readFileSync(path.join(requestPath, 'drained'), 'utf8').trim();
-        if (/^[1-9]\d*$/.test(peak)) recordPeak(directory, suite, mode, Number(peak));
+        // A preempted or interrupted run saw only part of its peak.
+        const partial = Boolean(signal?.aborted) || existsSync(path.join(requestPath, 'preempted'));
+        if (/^[1-9]\d*$/.test(peak)) recordPeak(directory, suite, mode, Number(peak), { partial });
       } catch (error) {
         if (error.code !== 'ENOENT') console.error(`local suite ${suite}: could not record its memory peak (${probeFailure(error)})`);
       }
