@@ -10,6 +10,10 @@ $fixtureRoot = $Work
 $Work = $fixtureRoot
 
 function Assert-Test($ok, [string]$code) { if (-not $ok) { throw $code } }
+function Get-FixtureResumeOutcome([scriptblock]$run) {
+  try { $found = & $run } catch { return ('THREW ' + $_.Exception.Message) }
+  if ($null -eq $found) { 'NO_RESUME' } else { 'RESUMED ' + (Get-Key $found 'classification') }
+}
 
 if ($SharedStepsAst) {
   $tokens = $null; $errors = $null
@@ -472,9 +476,11 @@ if ($CompanionResume -or $StaleResume) {
       catch {
         $checks = $_.Exception.Data['FleetDebugResumeChecks']
         $codes = @($checks | ForEach-Object { Get-Key $_ 'code' })
-        foreach ($code in @('PLAN_SHA256','TERMINAL_PAUSE_CONFIRMED','CURRENT_GENERATION','UPGRADE_TERMINAL_OUTCOME','UPGRADE_ACTIVE')) {
+        foreach ($code in @('PLAN_SHA256','TERMINAL_PAUSE_CONFIRMED','UPGRADE_TERMINAL_OUTCOME','UPGRADE_ACTIVE')) {
           Assert-Test (@($codes | Where-Object { $_ -like ("*:" + $code) }).Count -eq 1) ('MISSING_REFUSAL_' + $code + ' ' + $_.Exception.Message)
         }
+        # The upgrade count is stale, not tampered: a third generation gives up the resume, it is no refusal of its own.
+        Assert-Test (@($codes | Where-Object { $_ -like '*:CURRENT_GENERATION' }).Count -eq 0) ('UPGRADE_COUNT_REFUSED ' + ($codes -join ','))
       }
       [IO.File]::WriteAllText($currentFile, $goodCurrent)
       [IO.File]::WriteAllText($log, $goodTerminal)
@@ -495,15 +501,12 @@ if ($CompanionResume -or $StaleResume) {
       $stopped = Get-LastJsonLine $goodTerminal
       $stopped.status = 'STOPPED'
       Save-FixtureJson $log $stopped
-      try { $null = Get-FleetDebugCompanionResume $ctx $progress $log $roundTree; throw 'STOPPED_TERMINAL_FELL_THROUGH_TO_CLEANUP' }
-      catch {
-        Assert-Test ($_.Exception.Message -ceq 'FLEET_DEBUG_REPLACEMENT_UNCONFIRMED:HISTORICAL_TERMINAL_STATUS') $_.Exception.Message
-      }
+      # A later generation over an old launch that never paused, or whose log is gone, is stale: no resume, a whole reinstall.
+      $giveUp = Get-FixtureResumeOutcome { Get-FleetDebugCompanionResume $ctx $progress $log $roundTree }
+      Assert-Test ($giveUp -ceq 'NO_RESUME') ('STOPPED_TERMINAL_NOT_GIVEN_UP ' + $giveUp)
       [IO.File]::Delete($log)
-      try { $null = Get-FleetDebugCompanionResume $ctx $progress $log $roundTree; throw 'MISSING_LAUNCH_LOG_FELL_THROUGH_TO_CLEANUP' }
-      catch {
-        Assert-Test ($_.Exception.Message -ceq 'FLEET_DEBUG_REPLACEMENT_UNCONFIRMED:HISTORICAL_LAUNCH_LOG_MISSING') $_.Exception.Message
-      }
+      $giveUp = Get-FixtureResumeOutcome { Get-FleetDebugCompanionResume $ctx $progress $log $roundTree }
+      Assert-Test ($giveUp -ceq 'NO_RESUME') ('MISSING_LAUNCH_LOG_NOT_GIVEN_UP ' + $giveUp)
       [IO.File]::WriteAllText($log, $goodTerminal)
       $hashFile = (Get-Command Sha256File -CommandType Function).ScriptBlock
       function Sha256File([string]$p) {
@@ -514,13 +517,11 @@ if ($CompanionResume -or $StaleResume) {
       catch { Assert-Test ($_.Exception.Message -ceq 'FLEET_DEBUG_REPLACEMENT_UNCONFIRMED:LIVE_READBACK_CHANGED') $_.Exception.Message }
       return
     }
-    $same = Get-FleetDebugCompanionResume $oldContext (Read-FleetProgress $journal $oldContext -RetargetReinstall) $log $roundTree
-    $stale = Get-FleetDebugCompanionResume $ctx $progress $log $roundTree
-    Assert-Test ($same.classification -ceq 'Replaced' -and $stale.classification -ceq 'Replaced' -and
-      $stale.previousReceiptSha256 -ceq $oldReceipt -and $stale.installReceiptSha256 -ceq (Sha256File $receipt) -and
-      $stale.replacementOperationId -ceq $replacement -and $stale.generation -eq 2) 'FORMAL_REPLACEMENT_NOT_CLASSIFIED'
-    try { $null = Invoke-FleetDebugCompanionResume $stale $log { throw 'OLD_SWITCH_ACTIVATED' }; throw 'STALE_SWITCH_ACCEPTED' }
-    catch { Assert-Test ($_.Exception.Message -ceq 'FLEET_DEBUG_COMPANION_RESUME_REPLACED') $_.Exception.Message }
+    # A formal upgrade since the debug launch makes its resume stale: same archive or new, the round gives the resume up
+    # and the retargeted cursor reinstalls as a whole (PLAN-cicd-endstate-s6-s8-20261130 section 11, table row 9).
+    $same = Get-FixtureResumeOutcome { Get-FleetDebugCompanionResume $oldContext (Read-FleetProgress $journal $oldContext -RetargetReinstall) $log $roundTree }
+    $stale = Get-FixtureResumeOutcome { Get-FleetDebugCompanionResume $ctx $progress $log $roundTree }
+    Assert-Test ($same -ceq 'NO_RESUME' -and $stale -ceq 'NO_RESUME') ('FORMAL_REPLACEMENT_NOT_GIVEN_UP same=' + $same + ' stale=' + $stale)
     if ($StaleResume -cin @('handoff','generate')) {
       $nodeId = 'f1000000-0000-4000-8000-000000000001'
       $binding = 'f1000000-0000-4000-8000-000000000002'
@@ -1210,8 +1211,15 @@ if ($CompanionResume -or $StaleResume) {
           } finally { [IO.File]::Delete($statusFile) }
           Assert-Test ($failures.Count -eq 0) ('G10 ' + ($failures -join ' | '))
         }
-        # G7 (second half): the journal is gone after completion: the one directory with this acceptance and a receipt is replayed.
-        [IO.File]::WriteAllText((Join-Path $targetDir 'lifecycle-receipt.json'), '{}')
+        # G7 (second half): the journal is gone after completion: the one directory with this acceptance and a receipt is
+        # replayed while that completion still holds: this install receipt in place, the server returned under its operation.
+        Save-FixtureJson (Join-Path $targetDir 'lifecycle-receipt.json') @{contract='clued.independent-ci.fleet-reinstall-completion/1'
+          status='FLEET_LIFECYCLE_COMPLETE'; mode='Reinstall'; maintenanceOperationId=$newOp; receiptSha256=(Sha256File $receipt)
+          returnReceiptId=$returned; nodeId=$nodeId; bindingId=$binding; bindingGeneration=1}
+        # The serializer refuses Split-Path's wrapped string: the server's view holds plain strings.
+        $completedProbe = { param($p) $p.maintenance = @{state='returned'; operation_id=[string]$newOp; receipt_id=$returned}
+          $p.fleetTarget.operation_id = [string]$newOp }
+        Save-FixtureProbe $completedProbe
         $decoy = Join-Path $recoveryRoot $newDrain
         [void][IO.Directory]::CreateDirectory($decoy)
         $other = @{targetFingerprint=@{acceptance_sha256=('0'*64)}}
@@ -1219,9 +1227,37 @@ if ($CompanionResume -or $StaleResume) {
         [IO.File]::WriteAllText((Join-Path $decoy 'lifecycle-receipt.json'), '{}')
         [IO.File]::Move($journal, $journal + '.away')
         try {
-          $again = Invoke-FixtureGenerate $false
-          Assert-Test ($again.approval -ceq $approvalFile -and $script:copies -eq 0 -and
-            [Convert]::ToBase64String([IO.File]::ReadAllBytes($approvalFile)) -ceq $approvalBytes) 'G7_COMPLETED_DIRECTORY_NOT_RETURNED'
+          $script:again = $null
+          $refusal = Get-FixtureRefusal { $script:again = Invoke-FixtureGenerate $false }
+          $again = $script:again
+          if (-not ((Get-Key $again 'approval') -ceq $approvalFile -and $script:copies -eq 0 -and
+              [Convert]::ToBase64String([IO.File]::ReadAllBytes($approvalFile)) -ceq $approvalBytes)) {
+            # Every input of the completion check, in the one failure.
+            $doneRead = try { ConvertTo-JsonLine (Read-FleetRecoveryEvidence (Join-Path $targetDir 'lifecycle-receipt.json') 16384).value } catch { 'unreadable ' + $_ }
+            $liveRead = try { ConvertTo-JsonLine (Read-FleetLiveProbe $fixtureConnection).maintenance } catch { 'probe ' + $_ }
+            $installed = try { Test-FleetInstalledReceipt (Sha256File $receipt) } catch { 'receipt ' + $_ }
+            throw ('G7_COMPLETED_DIRECTORY_NOT_RETURNED ' + $refusal.code + ' | ' + ($refusal.items -join ' ') + ' | done=' + $doneRead +
+              ' | live=' + $liveRead + ' | installed=' + $installed + ' | copies=' + $script:copies)
+          }
+          # The same package a second time (PLAN-cicd-endstate-s6-s8-20261130 section 11, table row 6): the node broke after that
+          # completion (its install receipt changed), so the completion is stale and a new approval is written beside it.
+          $goodReceipt = [IO.File]::ReadAllText($receipt)
+          [IO.File]::WriteAllText($receipt, $goodReceipt + ' ')
+          $refusal = Get-FixtureRefusal { $script:second = Invoke-FixtureGenerate $true }
+          $secondDir = if ($refusal.code -ceq 'ACCEPTED') { Split-Path -Parent $script:second.approval }
+          Assert-Test ($refusal.code -ceq 'ACCEPTED' -and $secondDir -and $secondDir -cne $targetDir -and
+            [IO.File]::Exists($script:second.approval) -and [IO.File]::Exists($script:second.bootstrap) -and
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($approvalFile)) -ceq $approvalBytes) (
+            'G7_STALE_COMPLETION_REPLAYED ' + $refusal.code + ' ' + $secondDir + ' | ' + ($refusal.items -join ' '))
+          [IO.File]::WriteAllText($receipt, $goodReceipt)
+          if ($secondDir) { [IO.Directory]::Delete($secondDir, $true) }
+          # The server no longer returned under that operation: stale the same way.
+          Save-FixtureProbe
+          $refusal = Get-FixtureRefusal { $script:second = Invoke-FixtureGenerate $true }
+          $secondDir = if ($refusal.code -ceq 'ACCEPTED') { Split-Path -Parent $script:second.approval }
+          Assert-Test ($refusal.code -ceq 'ACCEPTED' -and $secondDir -and $secondDir -cne $targetDir) (
+            'G7_STALE_SERVER_COMPLETION_REPLAYED ' + $refusal.code + ' ' + $secondDir + ' | ' + ($refusal.items -join ' '))
+          if ($secondDir) { [IO.Directory]::Delete($secondDir, $true) }
           $other.targetFingerprint.acceptance_sha256 = $target.acceptance_sha256
           Save-FixtureJson (Join-Path $decoy 'approval.json') $other
           $refusal = (Get-FixtureRefusal { Invoke-FixtureGenerate $false }).code
@@ -1374,9 +1410,11 @@ if ($CompanionResume -or $StaleResume) {
   Assert-ResumeFailure ($subjectCode + 'PLAN_SOURCE_SHA256') 'plan.ciSourceManifestSha256' $head '64 lowercase hex digits'
   $plan.ciSourceManifestSha256 = $source
   Save-LauncherPlan $plan $dryPlanSha
+  # Upgraded in place since this launch (current.generation 2): the resume is stale, given up, not refused.
   $current.generation = 2
   Save-FixtureJson $currentFile $current
-  Assert-ResumeFailure ($subjectCode + 'CURRENT_GENERATION') 'current.generation' 2 1
+  $giveUp = Get-FixtureResumeOutcome { Get-FleetDebugCompanionResume $ctx $progress $log $roundTree }
+  Assert-Test ($giveUp -ceq 'NO_RESUME') ('UPGRADED_RESUME_NOT_GIVEN_UP ' + $giveUp)
   $current.generation = 1
   $current.ciSourceManifestSha256 = '4' * 64
   Save-FixtureJson $currentFile $current

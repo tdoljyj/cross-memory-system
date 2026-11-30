@@ -1909,7 +1909,6 @@ function Get-FleetDebugReplacement([string]$root, $historical, [string]$oldRecei
   & $match 'UPGRADE_PLAN_FROM_GENERATION' (Get-Key $value 'fromGeneration') 1
   & $match 'RECEIPT_FROM_GENERATION' (Get-Key $upgrade 'fromGeneration') 1
   & $match 'UPGRADE_PLAN_TO_GENERATION' (Get-Key $value 'toGeneration') 2
-  & $match 'CURRENT_GENERATION' $generation 2
   & $match 'UPGRADE_PLAN_PREDECESSOR' (Get-Key (Get-Key $value 'current') 'installReceiptSha256') $oldReceipt
   & $match 'UPGRADE_PLAN_PREVIOUS_PACKAGE' (Get-Key (Get-Key $value 'current') 'packageManifestSha256') (Get-Key $historical 'packageManifestSha256')
   & $match 'UPGRADE_PLAN_PREVIOUS_SOURCE' (Get-Key (Get-Key $value 'current') 'ciSourceManifestSha256') (Get-Key $historical 'ciSourceManifestSha256')
@@ -2014,24 +2013,9 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   }
   $logContract = Get-Key $terminal 'contract'
   $logStatus = Get-Key $terminal 'status'
-  if ($archive -cnotmatch $sha256 -or $acceptance -cnotmatch $sha256 -or $logContract -cne $contract -or $logStatus -cne $paused) {
-    if (-not $laterGeneration) {
-      $current = Get-Key (Read-FleetRecoveryEvidence $pointerFile -Optional) 'value'
-      $laterGeneration = (Get-Key $current 'generation') -gt 1
-    }
-    if ($laterGeneration) {
-      $checks = [Collections.Generic.List[object]]::new()
-      Assert-FleetDebugResumeCheck ($archive -cmatch $sha256) 'HISTORICAL_LAUNCH_ARCHIVE_SHA256' 'launch.archiveSha256' $archive '64 lowercase hex digits' -Replacement -Checks $checks
-      Assert-FleetDebugResumeCheck ($acceptance -cmatch $sha256) 'HISTORICAL_LAUNCH_ACCEPTANCE_SHA256' 'launch.acceptanceSha256' $acceptance '64 lowercase hex digits' -Replacement -Checks $checks
-      Assert-FleetDebugResumeCheck $hasLog 'HISTORICAL_LAUNCH_LOG_MISSING' 'launch.log' $hasLog $true -Replacement -Checks $checks
-      if ($hasLog) {
-        Assert-FleetDebugResumeCheck ($logContract -ceq $contract) 'HISTORICAL_TERMINAL_CONTRACT' 'terminal.contract' $logContract $contract -Replacement -Checks $checks
-        Assert-FleetDebugResumeCheck ($logStatus -ceq $paused) 'HISTORICAL_TERMINAL_STATUS' 'terminal.status' $logStatus $paused -Replacement -Checks $checks
-      }
-      Stop-FleetDebugResumeChecks $checks
-    }
-    return
-  }
+  # No paused launch to resume. With a later generation over it the launch is only more stale: the resume is given up
+  # and the retargeted cursor reinstalls as a whole (PLAN-cicd-endstate-s6-s8-20261130 section 11, table row 9).
+  if ($archive -cnotmatch $sha256 -or $acceptance -cnotmatch $sha256 -or $logContract -cne $contract -or $logStatus -cne $paused) { return }
   $switchStatus = Get-Key (Get-Key $terminal 'companionHeadless') 'status'
   $prepare = Join-Path $FleetDebugRoot ('work\p-' + $archive.Substring(0,16) + '\prepare')
   Assert-FleetLocalPath $prepare
@@ -2079,8 +2063,9 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   $actual = if ([IO.File]::Exists($liveFile)) { Sha256File $liveFile }
   $current = Read-FleetConnectionJson $pointerFile
   if ($laterGeneration -and -not ((Get-Key $current 'generation') -gt 1)) {
-    Assert-FleetDebugResumeCheck $false 'CURRENT_GENERATION_CHANGED' 'current.generation' (Get-Key $current 'generation') 'later generation' -Replacement -Checks $checks
+    # The upgrade count moved again since it was read: stale, not tampered. Only the checks above refuse; the resume is given up.
     Stop-FleetDebugResumeChecks $checks
+    return
   }
   if ($actual -and $actual -cne $receiptSha -and (Get-Key $current 'generation') -ne 1) {
     foreach ($path in @($root, (Split-Path -Parent $liveFile), (Split-Path -Parent $pointerFile))) {
@@ -2094,7 +2079,8 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
     Assert-FleetDebugResumeCheck ((Sha256File $liveFile) -ceq $live.sha256 -and $pointer -and
       (Sha256File $pointerFile) -ceq (Get-Key $pointer 'sha256')) 'LIVE_READBACK_CHANGED' 'live receipt/current' 'changed' 'same protected snapshot' -Replacement -Checks $checks
     Stop-FleetDebugResumeChecks $checks
-    $replacement
+    # Replaced by a formal upgrade: the debug launch is stale. No resume; the retargeted cursor reinstalls as a whole.
+    $null = $replacement
     return
   }
   Assert-FleetDebugResumeCheck ($actual -and $actual -ceq $receiptSha) 'LIVE_RECEIPT_SHA256' 'install-receipt.json.sha256' $actual $receiptSha -Checks $checks
@@ -2104,10 +2090,14 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   $currentPackage = Get-Key $current 'packageManifestSha256'
   $currentSourceSha256 = Get-Key $current 'ciSourceManifestSha256'
   $currentReceipt = Get-Key $current 'installReceiptSha256'
-  Assert-FleetDebugResumeCheck ($generation -eq 1) 'CURRENT_GENERATION' 'current.generation' $generation 1 -Checks $checks
-  Assert-FleetDebugResumeCheck ($packageSha -ceq $currentPackage) 'CURRENT_PACKAGE_SHA256' 'current.packageManifestSha256' $currentPackage $packageSha -Checks $checks
-  Assert-FleetDebugResumeCheck ($planSourceSha256 -ceq $currentSourceSha256) 'CURRENT_SOURCE_SHA256' 'current.ciSourceManifestSha256' $currentSourceSha256 $planSourceSha256 -Checks $checks
-  Assert-FleetDebugResumeCheck ($receiptSha -ceq $currentReceipt) 'CURRENT_RECEIPT_SHA256' 'current.installReceiptSha256' $currentReceipt $receiptSha -Checks $checks
+  # Upgraded in place since this launch (another upgrade count): the pointer is another generation's and the resume is
+  # stale, given up below once the tamper checks pass. It is no refusal of its own.
+  $upgraded = $generation -ne 1
+  if (-not $upgraded) {
+    Assert-FleetDebugResumeCheck ($packageSha -ceq $currentPackage) 'CURRENT_PACKAGE_SHA256' 'current.packageManifestSha256' $currentPackage $packageSha -Checks $checks
+    Assert-FleetDebugResumeCheck ($planSourceSha256 -ceq $currentSourceSha256) 'CURRENT_SOURCE_SHA256' 'current.ciSourceManifestSha256' $currentSourceSha256 $planSourceSha256 -Checks $checks
+    Assert-FleetDebugResumeCheck ($receiptSha -ceq $currentReceipt) 'CURRENT_RECEIPT_SHA256' 'current.installReceiptSha256' $currentReceipt $receiptSha -Checks $checks
+  }
   $pauseFile = Join-Path $root 'state\PAUSED.json'
   Assert-FleetLocalPath $pauseFile
   if ([IO.File]::Exists($pauseFile)) {
@@ -2120,6 +2110,7 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
     Assert-FleetDebugResumeCheck ('COMPANION_HEADLESS_QUALIFIED' -ceq $switchStatus) 'MISSING_PAUSE_SWITCH' 'terminal.companionHeadless.status' $switchStatus 'COMPANION_HEADLESS_QUALIFIED' -Pause -Checks $checks
   }
   Stop-FleetDebugResumeChecks $checks
+  if ($upgraded) { return }
   # A retry can supply a new switch helper, but it cannot qualify new runtime
   # code by launching the old generation. Use the normal reinstall gate then.
   if ($archive -cne $context.archiveSha256) {
@@ -2139,7 +2130,6 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
 }
 
 function Invoke-FleetDebugCompanionResume($candidate, [string]$log, [scriptblock]$Switch) {
-  if ((Get-Key $candidate 'classification') -ceq 'Replaced') { throw 'FLEET_DEBUG_COMPANION_RESUME_REPLACED' }
   $terminal = $candidate.terminal
   if ((Get-Key (Get-Key $terminal 'companionHeadless') 'status') -ceq 'COMPANION_HEADLESS_QUALIFIED') { return $terminal }
   $report = & $Switch $candidate
@@ -2243,6 +2233,7 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
     if ($existing -and $existing.sha256 -ceq $bound -and
         (Get-Key (Get-Key $existing.value 'targetFingerprint') 'acceptance_sha256') -ceq $acceptSha) { return (& $made $directory) }
   }
+  $replay = $null
   if (-not $journalRecord) {
     $found = @()
     if (Get-FleetRecoveryPathItem $recovery) {
@@ -2253,7 +2244,7 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
             (Get-Key (Get-Key $other.value 'targetFingerprint') 'acceptance_sha256') -ceq $acceptSha) { $found += $item.FullName }
       }
     }
-    if ($found.Count -eq 1) { return (& $made $found[0]) }
+    if ($found.Count -eq 1) { $replay = $found[0] }
   }
   $problems = [Collections.Generic.List[string]]::new()
   $accept = try { (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($acceptFile)) }
@@ -2279,6 +2270,17 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
   # The operation before this one is the server's: what it has this node under now. Its drain receipt is carried only
   # while the server still holds the node delisted under it.
   $maintenance = Get-Key $probe 'maintenance'
+  # The completed directory is replayed only while that completion still holds: its install receipt in place and running,
+  # the server returned under its operation with its return receipt. Otherwise it is the past: the same package is
+  # reinstalled with a new approval (the server's operation is now that one, so the new approval's id differs).
+  if ($replay) {
+    $done = try { (Read-FleetRecoveryEvidence (Join-Path $replay 'lifecycle-receipt.json') 16384).value } catch { $null }
+    $doneReceipt = Get-Key $done 'receiptSha256'
+    if ($probe -and $doneReceipt -cmatch '^[a-f0-9]{64}$' -and (Get-Key $maintenance 'state') -ceq 'returned' -and
+        (Get-Key $maintenance 'operationId') -ceq (Get-Key $done 'maintenanceOperationId') -and
+        (Get-Key $maintenance 'receiptId') -ceq (Get-Key $done 'returnReceiptId') -and
+        (Test-FleetInstalledReceipt $doneReceipt)) { return (& $made $replay) }
+  }
   $previousOperation = Get-Key $live 'operation_id'
   $previousDrain = if ($previousOperation -and (Get-Key $maintenance 'state') -ceq 'delisted' -and
     (Get-Key $maintenance 'operationId') -ceq $previousOperation) { Get-Key $maintenance 'receiptId' } else { $null }
@@ -3166,11 +3168,6 @@ function Invoke-Stage {
         Set-FleetDebugLifecycleStep $context 'reinstall-route'
         $debugLauncherLog = Join-Path $journalRoot ('launcher-' + $progress.operationId + '.jsonl')
         $candidate = Get-FleetDebugCompanionResume $context $progress $debugLauncherLog $residentTree
-        if ((Get-Key $candidate 'classification') -ceq 'Replaced') {
-          $verdict = @{status='BOOTSTRAP_STAGE_FAILED'; code='FLEET_DEBUG_COMPANION_RESUME_REPLACED'; step='reinstall-route'
-            operationId=$progress.operationId; detail=$candidate}
-          return
-        }
       }
       # A result can outlive its completed journal. An exact replay can only
       # report the verified result, even if its original caller lost the reply.
