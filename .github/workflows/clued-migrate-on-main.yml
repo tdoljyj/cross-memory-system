@@ -45,8 +45,9 @@ jobs:
         timeout-minutes: 2
         uses: ./.github/actions/ci-temporary-storage
       # Read-only: the attestation login in a read-only transaction, the query the release workflow's export runs.
-      # The newest clued-migrate-halt record, if any, comes from this repository's artifacts. Anything it cannot
-      # read leaves no list: the next push plans again.
+      # The newest clued-migrate-halt record, if any, counts only when a run of this repository on main wrote it: any
+      # run, a pull request's included, can upload an artifact under that name. Anything it cannot read leaves no
+      # list: the next push plans again.
       - name: Plan the pending migrations
         id: plan
         timeout-minutes: 5
@@ -65,7 +66,7 @@ jobs:
             > "$work/history.json"
           halt=()
           run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=clued-migrate-halt&per_page=100" \
-            --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+            --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)] | sort_by(.created_at) | last | .workflow_run.id // empty')
           if [ -n "$run_id" ]; then
             [[ "$run_id" =~ ^[0-9]+$ ]]
             gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name clued-migrate-halt --dir "$work/halt"
