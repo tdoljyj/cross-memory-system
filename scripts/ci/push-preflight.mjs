@@ -16,12 +16,24 @@ import { fileURLToPath } from 'node:url';
 // 代理留下的日志/结果文件：一旦进历史，删掉也还在（11-17）。与 push.sh 的 JUNK_RE 逐字同义。
 export const JUNK_PATTERN = /\.log$|(^|\/)(outputs|gitleaks-verification|\.task-evidence|[^/]*-evidence|\.sites-runtime)\/|(^|\/)-o(\.md)?$|(^|\/)[^/]*(-o\.md|\.result\.md)$|(^|\/)(RESULT|REPORT)-[^/]*\.md$/;
 
-// 钉死的 gitleaks：版本与 Windows 可执行文件的 SHA-256（DESK 上的官方发行包）。路径可由 CLUED_GITLEAKS 改，摘要不能改。
+// 钉死的 gitleaks：版本与 Windows 可执行文件的 SHA-256（官方发行包）。位置不写死：CLUED_GITLEAKS 或 PATH，摘要不能改。
 export const GITLEAKS = {
   version: '8.30.1',
-  path: 'D:/w/tools/gitleaks-8.30.1/gitleaks.exe',
   sha256: '17157e2ee8b76fc8b1d8bee607a250e34b8a8023c8bc81822d4b5ee4d78fcb7c',
 };
+
+// gitleaks 在哪：先 CLUED_GITLEAKS（原样），再按 PATH 顺序找（Windows 上环境变量名不分大小写）。找不到为 null。
+export function gitleaksPath(env = process.env) {
+  if (env.CLUED_GITLEAKS) return env.CLUED_GITLEAKS;
+  const windows = process.platform === 'win32';
+  const key = Object.keys(env).find((name) => (windows ? name.toUpperCase() === 'PATH' : name === 'PATH'));
+  const name = windows ? 'gitleaks.exe' : 'gitleaks';
+  for (const dir of String(key ? env[key] : '').split(path.delimiter).filter(Boolean)) {
+    const candidate = path.join(dir, name);
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
 
 const RANGE = /^[0-9a-f]{40}\.\.[0-9a-f]{40}$/;
 
@@ -74,8 +86,9 @@ function writeBaseRules(root, base, dir, spawn) {
 // gitleaks 和生成忽略表的脚本都在临时规则目录里跑（gitleaks 从被扫目录读 .gitleaksignore，脚本按 --config 的目录
 // 找自己的 git 仓库），提交历史经 GIT_DIR 读被扫的仓库。pin：钉死的版本与摘要（测试替换）。
 export function scanGitleaks(root, range, { spawn = spawnSync, env = process.env, pin = GITLEAKS } = {}) {
-  const exe = env.CLUED_GITLEAKS || GITLEAKS.path;
-  if (!existsSync(exe)) return { error: `找不到钉死的 gitleaks ${pin.version}（${exe}）` };
+  const exe = gitleaksPath(env);
+  if (!exe) return { error: '找不到 gitleaks（CLUED_GITLEAKS 未设、PATH 上也没有）' };
+  if (!existsSync(exe)) return { error: `找不到 gitleaks：CLUED_GITLEAKS 指的 ${exe} 不存在` };
   const digest = createHash('sha256').update(readFileSync(exe)).digest('hex');
   if (digest !== pin.sha256) return { error: `${exe} 的 SHA-256 是 ${digest}，不是钉死的 gitleaks ${pin.version}` };
   const [base] = String(range).split('..');
