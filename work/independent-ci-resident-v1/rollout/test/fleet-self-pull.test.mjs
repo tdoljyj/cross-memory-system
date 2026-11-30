@@ -1065,7 +1065,8 @@ test('DESK 待命且仅有排队工作时能确认重装启动空闲', async t =
   for (const scenario of [
     { name: '仅排队', queue: { queueEmpty: false }, expected: true },
     { name: '本机忙碌', queue: null, expected: false },
-    { name: '已当班', queue: { queueEmpty: false }, onDuty: true, expected: false },
+    // 重装不分当班（PR-丙 G1/G4 的 Broker 启动面）：当班节点仅有排队工作也确认重装启动空闲。
+    { name: '已当班', queue: { queueEmpty: false }, onDuty: true, expected: true },
     { name: '目标变动', queue: { queueEmpty: false }, differentTarget: true, expected: false },
   ]) await t.test(scenario.name, async t => {
     const root = await tempDir(t, 'legacy-reinstall-idle');
@@ -1117,15 +1118,15 @@ test('重装维护资格和中断投递均按同一封存目标恢复', async t 
         phase: 'PREPARING', brokerId, requestedAt: now,
       }) } });
     if (scenario === 'handover') {
-      for (const [state, eligible, duty] of [['available', true, true], ['reserve', false, false],
-        ['repair', false, false], ['delisted', false, false]]) {
+      for (const [state, eligible, duty] of [['reserve', false, false], ['repair', false, false], ['delisted', false, false]]) {
         await observe(state, eligible, duty);
         await resident.tick(idle);
         assert.equal(submissions.length, 0, state);
       }
-      await observe('delisted', true);
+      // 重装不等交接：当班且有健康同伴时照样投递。
+      await observe('available', true, true);
       await resident.tick(idle);
-      assert.equal(submissions[0]?.payload.kind, 'fleet-reinstall', '释放交班后应投递重装');
+      assert.equal(submissions[0]?.payload.kind, 'fleet-reinstall', '当班节点不等交接即投递重装');
       return;
     }
     if (scenario === 'unknown') {
@@ -1145,7 +1146,7 @@ test('重装维护资格和中断投递均按同一封存目标恢复', async t 
 test('Broker 重装夹具复核启动、重建终态并回收失效交付', { skip: process.platform !== 'win32' }, async t => {
   const broker = await brokerFixture(t);
   const { residentSelfPull } = await lanes();
-  for (const scenario of ['withdrawn', 'replacement', 'binding', 'busy', 'reserve', 'consent', 'task-disabled', 'launch',
+  for (const scenario of ['withdrawn', 'replacement', 'binding', 'busy', 'reserve', 'consent', 'task-disabled', 'launch', 'on-duty',
     'renew-expired', 'renew-binding', 'spent-without-ack', 'recover', 'sweep']) {
     await t.test(scenario, async t => {
       const root = await tempDir(t, 'broker-reinstall');
@@ -1160,8 +1161,9 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
         archive_sha256: 'd'.repeat(64), acceptance_sha256: 'e'.repeat(64) };
       const pending = { contract: 'clued.independent-ci.fleet-reinstall/1', requestSha256, operationId, grantId, nodeId,
         bindingId, bindingGeneration: 1, installGeneration: 1, installReceiptSha256, sourceSha256, targetFingerprint,
-        operatorSid: 'S-1-5-21-1-2-3-3001', onDuty: false, hasPeer: true, expiresAt: new Date(now + 60_000).toISOString() };
-      const observe = { nodeId, bindingId, bindingGeneration: 1, onDuty: false, code: null, at: new Date(now).toISOString(),
+        operatorSid: 'S-1-5-21-1-2-3-3001', onDuty: scenario === 'on-duty', hasPeer: true, expiresAt: new Date(now + 60_000).toISOString() };
+      // on-duty：当班且有健康同伴的节点重装启动不等交接（重装不分当班）。
+      const observe = { nodeId, bindingId, bindingGeneration: 1, onDuty: scenario === 'on-duty', code: null, at: new Date(now).toISOString(),
         fleetTarget: { ...targetFingerprint, holder_package: { maintenance: 'delisted' }, other_sources: [],
           has_other_healthy: true, reinstall_eligible: true, reinstall_busy: false } };
       const put = async (file, value) => {
@@ -1231,6 +1233,7 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
       const expected = {
         withdrawn: 'FLEET_TARGET_CHANGED', replacement: 'FLEET_TARGET_CHANGED', binding: 'FLEET_REINSTALL_BINDING_CHANGED',
         busy: 'FLEET_WAITING_FOR_IDLE', reserve: 'FLEET_MAINTENANCE_BLOCKED', consent: 'FLEET_REINSTALL_PREVIEW_CHANGED', launch: 'OK',
+        'on-duty': 'OK',
         'task-disabled': 'FLEET_REINSTALL_TASK_READBACK_MISMATCH',
         'renew-expired': 'OK', 'renew-binding': 'FLEET_REINSTALL_BINDING_CHANGED',
       };
@@ -1254,14 +1257,14 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
         return stopped || await resident.holdingIdle();
       }, '启动前常驻保留空闲');
       assert.equal(stopped, false, 'Broker 应在收到空闲确认后复核');
-      if (scenario === 'launch' || scenario === 'renew-expired') {
+      if (['launch', 'on-duty', 'renew-expired'].includes(scenario)) {
         await until(() => read(permit).then(value => value.nonce === launchNonce, () => false), 'Broker 许可已发布');
         assert.equal(await resident.holdingIdle(), true, '发布许可仍保持空闲');
         assert.equal((await read(permit)).nonce, launchNonce);
         await put(`${claims}/${operationId}.launched.json`, { operationId, nonce: launchNonce });
       }
       assert.equal((await running).stdout.trim(), expected[scenario]);
-      if (scenario === 'launch' || scenario === 'renew-expired') assert.equal((await run('launch')).stdout.trim(), 'NO_REQUEST');
+      if (['launch', 'on-duty', 'renew-expired'].includes(scenario)) assert.equal((await run('launch')).stdout.trim(), 'NO_REQUEST');
       else if (scenario === 'renew-binding') assert.equal((await read(permit)).nonce, oldNonce);
       else await assert.rejects(fs.stat(permit), { code: 'ENOENT' });
     });
