@@ -63,8 +63,9 @@
 // The hosted copy (.github/workflows/clued-front-main-merge-hosted.yml; framework v1 §2.3, hosted scaffold report §1.4) runs this
 // same entry with CLUED_FRONT_MERGE_PHASE=scaffold. It acts only while the hosted scaffold ruleset is the one in force on main
 // (scaffoldInForce below: main requires hosted- checks pinned to GitHub Actions and the independent CI App 5368905's main ruleset
-// is not there by train-rules.mjs#sixPinned (修订 6: the scaffold's admission is pinned to 5368905 as well), so #292 is disabled and
-// the train does not land). Before that, and from the trial switch on (#292 enabled again), it changes nothing.
+// is not there by train-rules.mjs#sixPinned (修订 6 pinned the scaffold's admission to 5368905 as well; R1 pins it to the hosted
+// admission of App 5164952, PLAN-admission-deadlock-20261129), so #292 is disabled and the train does not land). Before that,
+// and from the trial switch on (#292 enabled again), it changes nothing.
 // The two copies are exclusive on that one fact (FABLE-scaffold-s5-pre §1): the self-hosted workflow (no phase) changes nothing
 // while the scaffold ruleset is in force, named or not, so exactly one of them brings fronts up in each state of the rules.
 // Until migration 6b809301 is on the nodes (Decision 85effa31) the admission does not carry the authorization to the merge
@@ -99,12 +100,22 @@ export const pendingAuthorizationLine = merged => `新 head ${merged}，待补�
 // checks not all green (the rule of the hooks' wait-pr exit 5): nothing will finish it, so it is not the front.
 export const IDLE_AFTER_MS = 15 * 60_000;
 // The admission verdict each admitter publishes, by name and App (open-qs 改法 3, gate-leak 改法 1): the independent CI's
-// kooyumi-work-admission (App 5368905, pinned by #292) and the clued-admission App's kooyumi-admission-verified (App 5164952,
-// pinned by the hosted scaffold ruleset; it never posts a check named kooyumi-work-admission: that is the job name of its
-// workflow, a GitHub Actions check). The admission that counts is every row the rules in force require, the pair exactly
+// kooyumi-work-admission (App 5368905, pinned by #292; by the hosted scaffold ruleset from 修订 6 until R1) and the clued-admission
+// App's kooyumi-admission-verified (App 5164952, clued-work-admission.yml on a GitHub-hosted runner; pinned by the hosted scaffold
+// ruleset from R1 on, PLAN-admission-deadlock-20261129: with the only node taken out the resident admits nothing, and no pull
+// request, the one that mends the node included, could merge. It never posts a check named kooyumi-work-admission: that is the job
+// name of its workflow, a GitHub Actions check). The resident goes on posting its own; it is required only where the rules say so.
+// The admission that counts is every row the rules in force require, the pair exactly
 // (#292's own kooyumi-admission-verified of App 5368905 is its merge-slot control, not an admission); with none, the first row.
 export const ADMISSIONS = Object.freeze([Object.freeze({ context: INDEPENDENT_ADMISSION_CHECK, integration_id: INDEPENDENT_ADMISSION_APP_ID }),
   Object.freeze({ context: APP_CHECK_NAME, integration_id: ADMISSION_APP_ID })]);
+// R4 (PLAN-admission-deadlock-20261129): the pull request that mends the nodes must itself be able to merge, so the required checks
+// of the merge channel may not need a resident node on duty. Of main's rules as GitHub gives them, the required checks that do:
+// one pinned to the independent CI App (only a node on duty publishes as it), and one pinned to nobody (null or -1: no publisher to
+// hold to it). Moving the admission back to the resident (stage S8) is for when two nodes are on duty, or the hosted admission
+// stays required.
+export const residentDependentChecks = rules => requiredChecks(rules)
+  .filter(check => check.integration_id === INDEPENDENT_ADMISSION_APP_ID || !(check.integration_id > 0)).map(check => check.context);
 // A list (open pull requests, branch rules) is read 100 a page, at most this many pages; one that goes on is not known in full.
 const PAGES = 10;
 const FAILED = new Set(['failure', 'cancelled', 'timed_out', 'action_required']);
@@ -239,7 +250,14 @@ async function listedInFull(fetchImpl, env, route, key, what) {
 async function headRecords({ env, fetchImpl, repository, head, required, admitters, now }) {
   const runs = await githubPaged(fetchImpl, env, `/repos/${repository}/commits/${head}/check-runs`, 'check_runs');
   const commitRoute = `/repos/${repository}/commits/${head}`;
-  const combined = await listedInFull(fetchImpl, env, `${commitRoute}/status`, 'statuses', `the statuses of ${head}`);
+  // R1 (PLAN-admission-deadlock-20261129): what the resident says on a head (its resident-queue/ statuses: queued, running, refused,
+  // deferred) is read only while the rules in force require its admission. With the hosted admission required instead, a node that is
+  // off duty or taken out leaves its last pending or refusal text there for good: read as under way or as a refusal, it would keep
+  // a front that will never finish, or keep a head from being brought, until the node came back. The hosted admission says the same
+  // verdict by itself (one evaluator), so nothing is lost.
+  const residentAdmits = admitters.some(row => row.integration_id === INDEPENDENT_ADMISSION_APP_ID);
+  const combined = (await listedInFull(fetchImpl, env, `${commitRoute}/status`, 'statuses', `the statuses of ${head}`))
+    .filter(status => residentAdmits || !String(status?.context ?? '').startsWith(RESIDENT_STATUS_CONTEXT_PREFIX));
   let statuses = combined;
   let refusal = null;
   if (combined.some(status => residentInfo(status) && (refusalLike(status) || positionHint(status)))) {
@@ -307,9 +325,9 @@ async function branchRules({ env, fetchImpl, repository, branch }) {
 }
 
 // Every required check of those rules with the App it is pinned to (integration_id null: any source).
-const requiredChecks = rules => rules.filter(rule => rule?.type === 'required_status_checks')
+function requiredChecks(rules) { return rules.filter(rule => rule?.type === 'required_status_checks')
   .flatMap(rule => rule.parameters?.required_status_checks ?? []).filter(check => check?.context)
-  .map(check => ({ context: String(check.context), integration_id: Number.isSafeInteger(check.integration_id) ? check.integration_id : null }));
+  .map(check => ({ context: String(check.context), integration_id: Number.isSafeInteger(check.integration_id) ? check.integration_id : null })); }
 
 // Whether the hosted scaffold ruleset is the one in force on the default branch (hosted scaffold report §1.1): main requires
 // hosted- checks of GitHub Actions and nothing of the independent CI App (#292 disabled). Both in force is the trial switch,
@@ -417,7 +435,8 @@ export async function chooseFront({ env, fetchImpl, now = () => Date.now() }) {
   const required = [...new Map(pinned.map(check => [`${check.context}@${check.integration_id}`, check])).values()];
   if (!required.length) throw new Error(`the rules of ${main} name no required check`);
   // The admissions that count are those the rules in force require, by name and App (#292: kooyumi-work-admission of App 5368905;
-  // the hosted scaffold: kooyumi-admission-verified of App 5164952; the trial switch: both), see ADMISSIONS.
+  // the hosted scaffold: kooyumi-admission-verified of App 5164952 from R1 on, kooyumi-work-admission of App 5368905 under 修订 6;
+  // the trial switch: both), see ADMISSIONS.
   const inForce = ADMISSIONS.filter(row => required.some(check => check.context === row.context && check.integration_id === row.integration_id));
   const admitters = inForce.length ? inForce : [ADMISSIONS[0]];
   const train = open.filter(pr => pr?.autoMergeRequest && pr.isDraft === false && pr.baseRefName === main
