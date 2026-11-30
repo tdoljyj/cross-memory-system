@@ -18,6 +18,7 @@ const PROBE_TIMEOUT_MS = 5_000;
 const WINDOWS_GUARD_TIMEOUT_MS = 30_000; // Windows service startup default.
 const REQUEST = /^clued-local-suite-v1-(\d+)-([a-f\d]+)-[a-f\d-]{36}$/;
 const TICKET = /^ticket-(\d+)-([a-z][a-z\d-]*)$/;
+const NEED = /^need-(\d+)$/;
 const GROUP = /^group-([1-9]\d{0,9})$/;
 const WINDOWS = process.platform === 'win32';
 const WORKER = fileURLToPath(new URL('./local-suite-slot-guard.mjs', import.meta.url));
@@ -25,6 +26,9 @@ const JOB_SCRIPT = fileURLToPath(new URL('./local-suite-slot-job.ps1', import.me
 const HOST_PS = ['-NoProfile', '-NonInteractive'];
 const JOB_ARGS = [...HOST_PS, '-ExecutionPolicy', 'Bypass', '-File', JOB_SCRIPT];
 export const LOCAL_INTERRUPTED_EXIT = 130;
+// queueSuite's result when its guard stopped the suite for exceeding its need
+// while host memory was short; withLocalSuiteSlot queues it again.
+const PREEMPTED = Symbol('preempted');
 
 function sharedDirectory() {
   // Independent of the checkout, suite name and user-specific temp settings.
@@ -151,8 +155,9 @@ function requestTickets(directory, requests, stale, jobsGone) {
     }
     const ticket = names.map((name) => TICKET.exec(name)).find(Boolean);
     const granted = names.includes('granted');
+    const need = names.map((name) => NEED.exec(name)).find(Boolean);
     live.push({ ...request, ticket: ticket ? Number(ticket[1]) : null, suite: ticket?.[2],
-      holding: names.includes('holding'), granted, drained: names.includes('drained') });
+      holding: names.includes('holding'), granted, drained: names.includes('drained'), need: need ? Number(need[1]) : null });
   }
   return live;
 }
@@ -193,8 +198,9 @@ async function runGuard(suite, { root, env, timeoutExit, work }, requestPath, ho
   return code ?? 1;
 }
 
-async function runWindowsGuard(suite, { root, env, timeoutExit, work, beforeStart }, requestPath, recheck, signal, guardTimeoutMs) {
-  const context = { suite, root, work, requestPath, timeoutExit, worker: WORKER, node: process.execPath };
+async function runWindowsGuard(suite, { root, env, timeoutExit, work, beforeStart }, requestPath, recheck, signal, guardTimeoutMs,
+  { suspendBytes }) {
+  const context = { suite, root, work, requestPath, timeoutExit, worker: WORKER, node: process.execPath, suspendBytes };
   const readyDeadline = performance.now() + guardTimeoutMs;
   const child = spawn('powershell.exe', JOB_ARGS, {
     windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
@@ -283,7 +289,12 @@ export async function withLocalSuiteSlot(suite, command, options = {}) {
   const restoreSignalExit = deferTestSignalExit();
   const signal = options.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
   try {
-    return await queueSuite(suite, command, { ...options, signal });
+    for (;;) {
+      const result = await queueSuite(suite, command, { ...options, signal });
+      if (result?.[PREEMPTED] === undefined) return result;
+      // It enters again only once memory is back above the resume line.
+      console.log(`LOCAL_SUITE_PREEMPTED: ${suite} exited ${result[PREEMPTED]} with host memory below the suspend line, requeued`);
+    }
   } finally {
     restoreSignalExit();
     for (const name of signals) process.off(name, cancel);
@@ -297,10 +308,16 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
     try { await delay(ms, undefined, { signal }); } catch (error) { if (!signal?.aborted) throw error; }
   };
   let shortfalls;
+  let recordPeak;
+  let need;
+  // Peaks are kept per suite and mode: a targeted run uses far less than the whole suite.
+  const mode = command.work?.files?.length ? 'targeted' : 'full';
   if (WINDOWS) {
-    const { windowsSuiteCapacity, suiteCapacityShortfalls } = await import('./local-suite-capacity.mjs');
-    capacity ??= windowsSuiteCapacity({ timeout: PROBE_TIMEOUT_MS });
+    const { windowsSuiteCapacity, suiteCapacityShortfalls, recordSuitePeak } = await import('./local-suite-capacity.mjs');
+    capacity ??= windowsSuiteCapacity({ timeout: PROBE_TIMEOUT_MS, directory });
     shortfalls = suiteCapacityShortfalls;
+    recordPeak = recordSuitePeak;
+    need = capacity.needsFor(suite, mode);
   }
   let start;
   let lastMessage;
@@ -338,6 +355,8 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
     let jobsGone = new Set();
     const ticket = 1 + Math.max(0, ...requestTickets(directory, requests, stale, jobsGone).map((request) => request.ticket ?? 0));
     writeFileSync(path.join(requestPath, `ticket-${ticket}-${suite}`), '');
+    // Published before any holding marker: later tickets deduct this need while it runs.
+    if (WINDOWS) writeFileSync(path.join(requestPath, `need-${need.physical}`), '');
     let nextProbe = 0;
     let probeReason;
     for (;;) {
@@ -385,37 +404,33 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
         + (probeReason ? `; process probe: ${probeReason}` : '');
       if (WINDOWS && ahead === 0 && !choosing) {
         // A later ticket cannot become a holder before this one is granted.
-        const reservations = live.filter((request) => request.holding && !request.drained).length;
+        const reservations = live.filter((request) => request.holding && !request.drained);
         const checkResources = async () => {
           try {
+            // Read holder usage before the sample, so growth in between is
+            // deducted twice rather than not at all.
+            const usage = reservations.length && capacity.usage
+              ? await capacity.usage(reservations.map(({ name: request }) => request), signal) : new Map();
             const sample = await capacity.sample(signal);
-            const lacks = shortfalls(capacity.needs, sample, reservations);
-            return lacks.length ? `resources: ${lacks.join(', ')}; production: idle` : null;
+            const lacks = shortfalls(need, sample, reservations.map((request) =>
+              ({ need: request.need, used: usage.get(request.name) ?? null })));
+            return lacks.length ? `resources: ${lacks.join(', ')}` : null;
           } catch (error) {
-            return `resource sample unavailable (${probeFailure(error)}); production: idle`;
+            return `resource sample unavailable (${probeFailure(error)})`;
           }
         };
-        const checkProduction = async () => {
-          const production = await capacity.production(signal);
-          return production ? `production: ${production}` : null;
-        };
-        const productionBlock = await checkProduction();
-        if (signal.aborted) return LOCAL_INTERRUPTED_EXIT;
-        let blocked = productionBlock ?? await checkResources();
+        let blocked = await checkResources();
         if (signal.aborted) return LOCAL_INTERRUPTED_EXIT;
         if (!blocked) {
           // Only the first unreserved ticket can decide. Publish the reservation
           // before a later ticket can sample and use the same headroom.
           writeFileSync(holding, '');
-          const recheck = async () => {
-            // Complete a fresh serial round after readiness, sampling the
-            // production paths last so they are closest to permission.
-            const resourceBlock = await checkResources();
-            if (signal.aborted) return null;
-            return await checkProduction() ?? resourceBlock;
-          };
-          const result = await runWindowsGuard(suite, command, requestPath, recheck, signal, guardTimeoutMs);
-          if (typeof result === 'number') return result;
+          // A fresh sample after readiness, closest to permission.
+          const result = await runWindowsGuard(suite, command, requestPath, checkResources, signal, guardTimeoutMs,
+            { suspendBytes: capacity.suspend ?? 0 });
+          if (typeof result === 'number') {
+            return !signal.aborted && existsSync(path.join(requestPath, 'preempted')) ? { [PREEMPTED]: result } : result;
+          }
           rmSync(path.join(requestPath, 'ready'), { force: true });
           rmSync(holding);
           blocked = result;
@@ -440,6 +455,15 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
     if (WINDOWS && signal.aborted) error.exitCode = LOCAL_INTERRUPTED_EXIT;
     throw error;
   } finally {
+    if (WINDOWS) {
+      // The guard writes its Job's peak committed bytes into the drain receipt.
+      try {
+        const peak = readFileSync(path.join(requestPath, 'drained'), 'utf8').trim();
+        if (/^[1-9]\d*$/.test(peak)) recordPeak(directory, suite, mode, Number(peak));
+      } catch (error) {
+        if (error.code !== 'ENOENT') console.error(`local suite ${suite}: could not record its memory peak (${probeFailure(error)})`);
+      }
+    }
     if (jobGone || !existsSync(path.join(requestPath, 'granted')) || existsSync(path.join(requestPath, 'drained'))) {
       if (WINDOWS) {
         try { await rm(requestPath, { recursive: true, force: true, maxRetries: 5 }); } catch (error) {
