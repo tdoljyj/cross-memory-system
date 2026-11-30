@@ -13,6 +13,8 @@ const migrations = `${app}/supabase/migrations`;
 const acceptDoorTest = `${app}/tests/owner-grants-fleet-accept-door-db.test.mjs`;
 const deliveryTest = `${app}/tests/fleet-delivery-release-db.test.mjs`;
 const tests = [acceptDoorTest, deliveryTest];
+const gatewayFixture = `${app}/tests/worker-gateway-caller-fixture.mjs`;
+const targetedAdmission = 'clued_ci_targeted_admission_v1(text,jsonb)';
 const sha = /^[0-9a-f]{40}$/;
 export const PREVIOUS_INTERFACE_TIMEOUT_MS = 12 * 60_000;
 
@@ -30,12 +32,12 @@ export function migrationTreeDigest(commit, root = checkout) {
   return createHash('sha256').update(raw).update(blobs).digest('hex');
 }
 
-function replaceDeliveryFixtureBlock(source, legacy, fixed) {
+function replaceDeliveryFixtureBlock(source, legacy, fixed, refused = 'FLEET_PREVIOUS_DELIVERY_FIXTURE_REFUSED') {
   const legacyParts = source.split(legacy);
   const fixedCount = source.split(fixed).length - 1;
   if (legacyParts.length === 2 && fixedCount === 0) return legacyParts.join(fixed);
   if (legacyParts.length === 1 && fixedCount === 1) return source;
-  throw new Error('FLEET_PREVIOUS_DELIVERY_FIXTURE_REFUSED');
+  throw new Error(refused);
 }
 
 // Run the prior commit's assertions against isolated PostgreSQL initialized with
@@ -65,6 +67,22 @@ export async function previousInterfaceCheck({ commit, previous, timeoutMs, root
       catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
     if (!files.length) throw new Error('FLEET_PREVIOUS_TESTS_MISSING');
+    try {
+      // 20261130153000 起新增匿名入口 clued_ci_targeted_admission_v1；旧夹具的匿名授权清单按“已安装才期望”补上这一项，其余逐项不变。
+      const fixture = path.join(tree, gatewayFixture);
+      const source = await fs.readFile(fixture, 'utf8');
+      const fleetAccept = "  const fleetAccept = (await db.query('select to_regprocedure($1) is not null present', ['public.' + FLEET_ACCEPT_STATUS_SIGNATURE])).rows[0].present;\n";
+      const anonymous = `  const anonymous = [...CI_SIGNATURES, ...(self ? [CONNECTION_SELF_SIGNATURE] : []), ...(lifecycle ? [PR_LIFECYCLE_REPORT_SIGNATURE] : []),
+    ...(fleetAccept ? [FLEET_ACCEPT_STATUS_SIGNATURE] : [])`;
+      const legacy = fleetAccept + anonymous + '].sort();\n';
+      const fixed = fleetAccept
+        + `  const targeted = (await db.query('select to_regprocedure($1) is not null present', ['public.${targetedAdmission}'])).rows[0].present;\n`
+        + anonymous + `, ...(targeted ? ['${targetedAdmission}'] : [])].sort();\n`;
+      // 当前夹具已自带这一项（常量名不同），不再改写。
+      const replayed = source.includes('TARGETED_ADMISSION_SIGNATURE') ? source
+        : replaceDeliveryFixtureBlock(source, legacy, fixed, 'FLEET_PREVIOUS_GATEWAY_FIXTURE_REFUSED');
+      if (replayed !== source) await fs.writeFile(fixture, replayed);
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
     if (files.includes(acceptDoorTest)) {
       // 历史夹具在创建后不足 1 毫秒读回时仍可能处于待确认。只修正临时回放树中这条已知的夹具 SQL。
       const fixture = path.join(tree, acceptDoorTest);
