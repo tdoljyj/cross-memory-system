@@ -1339,7 +1339,7 @@ test("runner hook (Decision d8bc893c): with its read-only App configured, the ho
 
 // The loader runs the component source from main. Versioned copies are source candidates with their own pins.
 test("the hook component is the file runners load from main; the earlier immutable sources stay for their pins", () => {
-  assert.equal(COMPONENT_VERSION, "1.0.9");
+  assert.equal(COMPONENT_VERSION, "1.0.10");
   const manifest = JSON.parse(fs.readFileSync(new URL("../../config/clued-components.json", import.meta.url), "utf8"));
   const component = manifest.components.find((c) => c.id === "hook.runner-job-started");
   assert.deepEqual([component.version, component.files, component.version_marker.file], [COMPONENT_VERSION, ["clued-runner-job-started.mjs"], "clued-runner-job-started.mjs"]);
@@ -1800,13 +1800,18 @@ test("targeted admission ③: the check is App 5368905's kooyumi-targeted-admiss
     [[targetedCheck({ conclusion: "failure" })], /conclusion is failure/],
     [[targetedCheck({ status: "in_progress", conclusion: null })], /is not completed/],
     [[targetedCheck({ started_at: early, completed_at: early })], /is not of this run's event/],
-    [[targetedCheck({ started_at: late, completed_at: late })], /is not of this run's event/],
     [[targetedCheck({ head_sha: SHA })], /no kooyumi-targeted-admission check from App 5368905/],
   ]) {
     const { result } = await targeted(targetedChecks(...checks));
     assert.equal(result.allow, false, wording.source);
     assert.match(result.reason, wording);
   }
+  // A check dated after the moment it is read is not this event's either (the hook's clock, as for the PR admission).
+  const fake = fakeFetch({ [RUN]: thisRun(), ...targetedScript(targetedChecks(targetedCheck({ started_at: late, completed_at: late }))) });
+  const dated = await decide({ env: env(targetedEnv), fetchImpl: fake.fetchImpl, sleep: async () => {}, now: () => Date.parse(RUN_CREATED) + 1_000,
+    readFile: (p) => (p === "/token" ? "ghp_read\n" : JSON.stringify({ inputs: { sha: HEAD } })) });
+  assert.equal(dated.allow, false);
+  assert.match(dated.reason, /is not of this run's event/);
   // The newest check of the App is the one judged: an older success does not stand in for a newer failure.
   assert.equal((await targeted(targetedChecks(targetedCheck({ id: 90 }), targetedCheck({ id: 95, conclusion: "failure" })))).result.allow, false);
   // Several items at once: all of them in the one refusal.
