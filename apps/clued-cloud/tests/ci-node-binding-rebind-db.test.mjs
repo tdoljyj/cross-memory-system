@@ -520,3 +520,31 @@ test('rebinding a node away from a still-valid connection revokes that connectio
     assert.deepEqual(await row(x.old.binding_id), swept);
   });
 });
+
+// Task 929cc6db: the registration credential scan must not read the two public keys. Their shape
+// (ci_jwk_v1: exactly kty/crv/x/y, 43 base64url characters, no d) already keeps secrets out, and a
+// random P-256 coordinate contains a credential prefix about once in 6,500 registrations. Each
+// coordinate below carries one spelling the old case-insensitive scan refused; the prefixes are
+// joined at run time and padded with A- so no line has a real token shape.
+const coordinate = text => (text + 'A-'.repeat(43)).slice(0, 43);
+test('registration accepts public keys whose coordinates contain credential prefixes and still refuses credential text and malformed keys', async () => {
+  const f = await schedulingFixture();
+  try {
+    const identity = { kty: 'EC', crv: 'P-256', x: coordinate('AgH' + 'o_'), y: coordinate('A-' + 'gh' + 'p_') };
+    const encryption = { kty: 'EC', crv: 'P-256', x: coordinate('gh' + 'o_'), y: coordinate('Git' + 'Hub_' + 'Pat_') };
+    const input = { ...f.registration(), identity_public_jwk: identity, encryption_public_jwk: encryption };
+    const node = f.committed(await f.native('clued_ci_node_registration_v1', input));
+    assert.notEqual(node.replayed, true);
+    const replay = f.committed(await f.native('clued_ci_node_registration_v1', input));
+    assert.equal(replay.replayed, true); assert.equal(replay.node_id, node.node_id);
+    // The Owner page lists nodes with both public keys; its own scan reads this same listing.
+    const listed = (await f.native('clued_ci_nodes_v1', { project_id: f.project })).nodes.find(x => x.node_id === node.node_id);
+    assert.deepEqual([listed.identity_public_jwk, listed.encryption_public_jwk], [identity, encryption]);
+    const refused = change => assert.rejects(() => f.native('clued_ci_node_registration_v1',
+      { ...input, ...change, idempotency_key: uuid() }), /CI_REGISTRATION_INVALID/);
+    for (const name of ['node ' + 'gh' + 'p_fixture123', 'Bearer fixture-token-123', 'postgresql://fixture:password@localhost/example'])
+      await refused({ name });
+    await refused({ identity_public_jwk: { ...identity, d: coordinate('d') } });
+    await refused({ identity_public_jwk: { ...identity, x: identity.x.slice(1) } });
+  } finally { await f.close(); }
+});
