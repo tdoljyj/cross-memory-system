@@ -61,7 +61,9 @@ test('Integration status: scaled latest evidence preserves results and uses bind
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
-    // The fixtures below run without the chain's limits (PostgreSQL's default 0).
+    // Production's migrate mode gives each file its own session; this one connection keeps the session-level set of
+    // 20260907172309 (30s/5s), so drop it before seeding: the fixtures run without the chain's limits (default 0).
+    await admin.query('reset statement_timeout; reset lock_timeout');
     assert.equal((await admin.query('show statement_timeout')).rows[0].statement_timeout, '0');
     assert.equal((await admin.query('show lock_timeout')).rows[0].lock_timeout, '0');
     await allowRawTestBindings(admin);
