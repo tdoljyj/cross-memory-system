@@ -69,7 +69,7 @@ def frozen(text, name="legacy.yml"):
 class RunnerBudgetPolicyTests(unittest.TestCase):
     def evaluate(self, texts, baseline=None, owner_hosted=None):
         return policy.evaluate_workflows(texts, {} if baseline is None else baseline,
-                                         {} if owner_hosted is None else owner_hosted, {}, {})
+                                         {} if owner_hosted is None else owner_hosted, {}, {}, {})
 
     def assert_pass(self, report):
         self.assertEqual(report["violations"], [], report["violations"])
@@ -292,18 +292,18 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
                 self.assertEqual(set(jobs), {"release"})
             debt = ({filename: policy.LEGACY_HOSTED_DEBT[filename]} if successor["kind"] == "legacy" else {})
             owner = ({filename: policy.OWNER_DECISION_HOSTED_JOBS[filename]} if successor["kind"] == "owner" else {})
-            self.assert_pass(policy.evaluate_workflows({filename: text}, debt, owner, {}, {}))
+            self.assert_pass(policy.evaluate_workflows({filename: text}, debt, owner, {}, {}, {}))
             # Full workflow identity and exact previous-map identity are both
             # mandatory. A candidate hash is never a generic hosted permit.
             changed = text.replace("    runs-on: ubuntu", "    timeout-minutes: 360\n    runs-on: ubuntu", 1)
             self.assertNotEqual(changed, text)
-            self.assertEqual(policy.evaluate_workflows({filename: changed}, debt, owner, {}, {})["status"], "FAIL")
+            self.assertEqual(policy.evaluate_workflows({filename: changed}, debt, owner, {}, {}, {})["status"], "FAIL")
             changed = text.replace("jobs:\n", "jobs:\n  extra-paid-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo extra\n", 1)
-            self.assertEqual(policy.evaluate_workflows({filename: changed}, debt, owner, {}, {})["status"], "FAIL")
+            self.assertEqual(policy.evaluate_workflows({filename: changed}, debt, owner, {}, {}, {})["status"], "FAIL")
             altered_debt, altered_owner = copy.deepcopy(debt), copy.deepcopy(owner)
             target = altered_debt if debt else altered_owner
             target[filename]["control_sha256"] = "a" * 64
-            self.assertEqual(policy.evaluate_workflows({filename: text}, altered_debt, altered_owner, {}, {})["status"], "FAIL")
+            self.assertEqual(policy.evaluate_workflows({filename: text}, altered_debt, altered_owner, {}, {}, {})["status"], "FAIL")
     def test_hosted_executors_never_carry_a_required_check_name(self):
         # Owner Decision bc6fdad1: a same-name hosted check run counts as the
         # required check even though the ruleset pins App 5368905.
@@ -551,16 +551,16 @@ class HostedScaffoldTests(unittest.TestCase):
     def test_scaffold_table_schema_fails_closed(self):
         text = PREFIX + job("check", "ubuntu-24.04").replace("  check:\n", "  check:\n    name: hosted-check\n", 1)
         exact = frozen(text)
-        self.assertEqual(policy.evaluate_workflows({"legacy.yml": text}, {}, {}, exact, {})["status"], "PASS")
+        self.assertEqual(policy.evaluate_workflows({"legacy.yml": text}, {}, {}, exact, {}, {})["status"], "PASS")
         for invalid in [[], {"legacy.yml": {"control_sha256": "0" * 64, "jobs": {}}},
                         {"legacy.yml": {**exact["legacy.yml"], "extra": True}}]:
             with self.subTest(invalid=invalid):
-                report = policy.evaluate_workflows({"legacy.yml": text}, {}, {}, invalid, {})
+                report = policy.evaluate_workflows({"legacy.yml": text}, {}, {}, invalid, {}, {})
                 self.assertTrue(any("hosted scaffold" in row["reason"] for row in report["violations"]), report)
         self.assertTrue(any("never both" in row["reason"]
-                            for row in policy.evaluate_workflows({"legacy.yml": text}, {}, exact, exact, {})["violations"]))
+                            for row in policy.evaluate_workflows({"legacy.yml": text}, {}, exact, exact, {}, {})["violations"]))
         unnamed = PREFIX + job("check", "ubuntu-24.04")
-        report = policy.evaluate_workflows({"legacy.yml": unnamed}, {}, {}, frozen(unnamed), {})
+        report = policy.evaluate_workflows({"legacy.yml": unnamed}, {}, {}, frozen(unnamed), {}, {})
         self.assertTrue(any("check name only" in row["reason"] for row in report["violations"]), report)
 
 
@@ -575,7 +575,7 @@ class Native617MigrationTests(unittest.TestCase):
             self.assertNotIn(filename, policy.LEGACY_HOSTED_DEBT)
             text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
             report = policy.evaluate_workflows({filename: text}, baseline={}, owner_hosted={}, scaffold={},
-                                                shared_groups={})
+                                                shared_groups={}, local_calls={})
             self.assertEqual(report["status"], "PASS", report)
             self.assertIn("handover-native-", text)
             self.assertIn("node scripts/ci/clued-handover-native-entry.mjs --check", text)
@@ -586,7 +586,7 @@ class Native617MigrationTests(unittest.TestCase):
             restored = text.replace("runs-on: " + route, "runs-on: ubuntu-24.04")
             self.assertNotEqual(restored, text)
             self.assertEqual(policy.evaluate_workflows({filename: restored}, baseline={},
-                                                      owner_hosted={}, scaffold={}, shared_groups={})["status"], "FAIL")
+                                                      owner_hosted={}, scaffold={}, shared_groups={}, local_calls={})["status"], "FAIL")
 
 
 class SharedConcurrencyGroupTests(unittest.TestCase):
@@ -620,23 +620,23 @@ class SharedConcurrencyGroupTests(unittest.TestCase):
             "    timeout-minutes: 3\n", "    timeout-minutes: 3\n    concurrency:\n      group: fixture\n      cancel-in-progress: false\n", 1)
         for first, second in [(PREFIX + job(), PREFIX + job()), (PREFIX + job(), job_level), (job_level, job_level)]:
             with self.subTest(first=first, second=second):
-                report = policy.evaluate_workflows({"a.yml": first, "b.yml": second}, {}, {}, {}, {})
+                report = policy.evaluate_workflows({"a.yml": first, "b.yml": second}, {}, {}, {}, {}, {})
                 self.assert_shared(report, "'fixture'")
                 self.assertEqual({row["workflow"] for row in self.shared(report)}, {"a.yml", "b.yml"})
                 self.assertTrue(all("a.yml, b.yml" in row["reason"] for row in self.shared(report)), report["violations"])
         # A group scoped by the workflow, or the same group twice in one file, is not shared between files.
         scoped = PREFIX.replace("  group: fixture\n", "  group: ${{ github.workflow }}-${{ github.ref }}\n")
-        self.assertEqual(policy.evaluate_workflows({"a.yml": scoped + job(), "b.yml": scoped + job()}, {}, {}, {}, {})["status"], "PASS")
+        self.assertEqual(policy.evaluate_workflows({"a.yml": scoped + job(), "b.yml": scoped + job()}, {}, {}, {}, {}, {})["status"], "PASS")
         twice = PREFIX + job("one") + job("two").replace(
             "    timeout-minutes: 3\n", "    timeout-minutes: 3\n    concurrency:\n      group: fixture\n      cancel-in-progress: false\n", 1)
-        self.assertEqual(policy.evaluate_workflows({"a.yml": twice}, {}, {}, {}, {})["status"], "PASS")
+        self.assertEqual(policy.evaluate_workflows({"a.yml": twice}, {}, {}, {}, {}, {})["status"], "PASS")
         ambiguous = PREFIX.replace("  group: fixture\n", "  group: >-\n    fixture\n")
-        self.assert_shared(policy.evaluate_workflows({"a.yml": ambiguous + job()}, {}, {}, {}, {}), "ambiguous concurrency group")
+        self.assert_shared(policy.evaluate_workflows({"a.yml": ambiguous + job()}, {}, {}, {}, {}, {}), "ambiguous concurrency group")
 
     def test_group_names_differing_only_in_case_are_one_group(self):
         # GitHub compares concurrency group names case-insensitively.
         upper = PREFIX.replace("  group: fixture\n", "  group: FIXTURE\n") + job()
-        report = policy.evaluate_workflows({"a.yml": PREFIX + job(), "b.yml": upper}, {}, {}, {}, {})
+        report = policy.evaluate_workflows({"a.yml": PREFIX + job(), "b.yml": upper}, {}, {}, {}, {}, {})
         self.assert_shared(report, "'fixture' is shared by a.yml, b.yml")
         self.assertEqual({row["workflow"] for row in self.shared(report)}, {"a.yml", "b.yml"})
         # The exemption compares the same way: a fourth file in another case is one more, a row in another case still holds.
@@ -686,7 +686,7 @@ class SharedConcurrencyGroupTests(unittest.TestCase):
                         {"g": {"workflows": ("a.yml", "b.yml"), "note": "n"},
                          "G": {"workflows": ("c.yml", "d.yml"), "note": "n"}}]:
             with self.subTest(invalid=invalid):
-                report = policy.evaluate_workflows({"a.yml": text}, {}, {}, {}, invalid)
+                report = policy.evaluate_workflows({"a.yml": text}, {}, {}, {}, invalid, {})
                 self.assert_shared(report, "invalid shared concurrency group exemption")
 
 

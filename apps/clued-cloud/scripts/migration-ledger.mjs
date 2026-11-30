@@ -436,6 +436,49 @@ export function evaluateLedger({ ledger, history, migrations, historyOnly, histo
   };
 }
 
+// Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.2): the files clued-migrate-on-main.yml hands to
+// migrate mode. The release gate's own judgement decides: any evaluateLedger error stops the plan, and the list is
+// its pending files minus those production already holds under the same short name and text (missingRows: applied
+// through migrate mode, not in the ledger yet). The version production records is the apply time, so the short name
+// and the text decide, never the order of the files.
+export const MIGRATE_HALT_CONTRACT = 'clued.migrate-halt.v1';
+
+export function planMigrations({ ledger, history, migrations, historyOnly, historicalThrough }) {
+  const report = evaluateLedger({ ledger, history, migrations, historyOnly, historicalThrough });
+  if (report.errors.length) return { errors: report.errors, migrations: [] };
+  const applied = new Set(report.missingRows.map((row) => row.source));
+  return { errors: [], migrations: report.pending.filter((filename) => !applied.has(`migrations/${filename}`)) };
+}
+
+// A halt record is written by the release workflow when a file's SQL failed (not for a missing grant). It holds the
+// list only while that file is first and its text is the one that failed: a fix changes the text and lets go.
+const isHaltRecord = (halt) => Boolean(halt) && typeof halt === 'object' && halt.contract === MIGRATE_HALT_CONTRACT &&
+  typeof halt.file === 'string' && MIGRATABLE_FILENAME.test(halt.file) &&
+  typeof halt.md5 === 'string' && /^[0-9a-f]{32}$/.test(halt.md5);
+
+export function haltProblem(halt, list, migrations) {
+  if (!isHaltRecord(halt) || list[0] !== halt.file) return null;
+  const text = migrations[halt.file];
+  return typeof text === 'string' && md5(text) === halt.md5 ? `migrate_halted:${halt.file}:${halt.md5}` : null;
+}
+
+async function readHalt(args) {
+  const index = args.indexOf('--halt');
+  if (index < 0) return null;
+  let halt = null;
+  try {
+    halt = JSON.parse(await readFile(args[index + 1], 'utf8'));
+  } catch {
+    halt = undefined;
+  }
+  // A record this workflow never writes cannot hold the list, or one bad upload would hold it for good.
+  if (!isHaltRecord(halt)) {
+    process.stderr.write('migrate_halt_record_unreadable: ignored\n');
+    return null;
+  }
+  return halt;
+}
+
 // Rebuild rows from production history. Rows the migration files carry are
 // mapped by content, preferring the file whose short name is the row's name;
 // the others need their statements and are written to history-only/ (an
@@ -625,6 +668,22 @@ export async function main(argv = process.argv.slice(2), paths = defaultPaths) {
       `${report.warnings.length ? ` (${report.warnings.length} row(s) to add)` : ''}\n`);
     return 0;
   }
+  if (command === 'plan') {
+    const ledger = await readLedger(paths.ledger);
+    const checkout = await readCheckout(paths);
+    const halt = await readHalt(args);
+    const result = planMigrations({ ledger, history: await readHistory(args), ...checkout });
+    const errors = [...result.errors];
+    const halted = errors.length ? null : haltProblem(halt, result.migrations, checkout.migrations);
+    if (halted) errors.push(halted);
+    for (const error of errors) process.stderr.write(`${error}\n`);
+    if (errors.length) {
+      process.stderr.write(`migrate_plan_refused:${errors.length}\n`);
+      return 1;
+    }
+    process.stdout.write(`${result.migrations.join(',')}\n`);
+    return 0;
+  }
   if (command === 'export') {
     const outIndex = args.indexOf('--out');
     const out = outIndex >= 0 ? resolve(args[outIndex + 1]) : paths.ledger;
@@ -659,7 +718,7 @@ export async function main(argv = process.argv.slice(2), paths = defaultPaths) {
       `${Object.keys(newHistoryOnly).length} new history-only file(s)\n`);
     return 0;
   }
-  process.stderr.write('usage: node scripts/migration-ledger.mjs <verify|compare|export> [--history rows.json | --database-url URL] [--out PATH]\n');
+  process.stderr.write('usage: node scripts/migration-ledger.mjs <verify|compare|plan|export> [--history rows.json | --database-url URL] [--halt migrate-halt.json] [--out PATH]\n');
   return 2;
 }
 

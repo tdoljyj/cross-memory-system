@@ -82,6 +82,23 @@ on:
           the G6 attestation is written, so the Workers roll back through the real path
         type: boolean
         default: false
+  # Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.3): clued-migrate-on-main.yml calls migrate mode with the list it
+  # planned. A call passes only these inputs, every other inputs.<name> reads as ''; the other secrets are the
+  # clued-release environment's, which this job declares.
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+      migrations:
+        type: string
+        default: ''
+      fleet_release_run:
+        type: string
+        default: ''
+    secrets:
+      CLUED_PRODUCTION_BACKUP_KEY:
+        required: true
 
 permissions:
   contents: read
@@ -95,10 +112,12 @@ concurrency:
 
 jobs:
   release:
+    # A dispatch needs the Owner as actor and trigger. A call carries its caller's event: push and schedule come only
+    # from clued-migrate-on-main.yml on main, and only migrate mode is admitted for them.
     if: >-
       github.ref == 'refs/heads/main' &&
-      github.actor == github.repository_owner &&
-      github.triggering_actor == github.repository_owner
+      ((github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) ||
+      ((github.event_name == 'push' || github.event_name == 'schedule') && inputs.mode == 'migrate'))
     runs-on: ubuntu-24.04
     # deploy and release: at least every step plus the rollback (each has its
     # own timeout-minutes; tests/production-release-gate.test.mjs checks the sum).
@@ -429,7 +448,8 @@ jobs:
       # OwnerCredential §6.1: each named file from this commit is applied in its
       # own transaction together with its schema_migrations row (statements =
       # the file's exact text), then md5(statements) is checked against the file.
-      # A file whose name is already recorded is refused, never re-applied.
+      # A file whose short name is already recorded with the same text is passed over (two runs planned the same list,
+      # or a re-run); with other text it is refused, never re-applied (Task 7ed7aa16).
       # The file reaches the server as COPY data on psql's standard input, which
       # psql never reads as meta-commands (\! would run a shell next to the
       # credential, re-review N6), and which has no size limit (a psql -c
@@ -482,8 +502,6 @@ jobs:
             file="supabase/migrations/$name"
             test -f "$file" || { echo "::error::$file is not in this commit"; exit 1; }
             short="${name#*_}"; short="${short%.sql}"
-            recorded=$(psql -tA -c "select count(*) from supabase_migrations.schema_migrations where name='$short'")
-            [ "$recorded" = "0" ] || { echo "::error::$short is already recorded in production; not re-applied"; exit 1; }
             # COPY reads one line per row: the file must end with a newline and hold
             # no carriage return, no \x01 or \x02 (the CSV delimiter and quote) and
             # no line that is only \. (the end of COPY data).
@@ -494,6 +512,12 @@ jobs:
             fi
             expected=$(md5sum "$file" | cut -d' ' -f1)
             [[ "$expected" =~ ^[0-9a-f]{32}$ ]] || { echo "::error::no md5 for $name"; exit 1; }
+            recorded=$(psql -tA -c "select coalesce(string_agg(md5(array_to_string(statements,'')), ',' order by version), '') from supabase_migrations.schema_migrations where name='$short'")
+            if [ "$recorded" = "$expected" ]; then
+              echo "$short is already applied (md5 $expected); passed over"
+              continue
+            fi
+            [ -z "$recorded" ] || { echo "::error::$short is recorded in production with other text (md5 $recorded); not re-applied"; exit 1; }
             # consume: the door exists; the first file consumes before it runs.
             # install: no door yet; only the pinned install migration, which must
             # bring the door and consume through it. probe: every later file.
@@ -505,7 +529,8 @@ jobs:
               exit 1
             fi
             version=$(date -u +%Y%m%d%H%M%S)
-            if ! answer=$({ printf '%s\n' "$door_input"; cat -- "$file"; } | psql -q -tA -v VERBOSITY=terse \
+            status=0
+            answer=$({ printf '%s\n' "$door_input"; cat -- "$file"; } | psql -q -tA -v VERBOSITY=terse \
               -c "create temp table migration_lines(n bigserial primary key, line text)" \
               -c "copy migration_lines(line) from stdin with (format csv, delimiter e'\x01', quote e'\x02')" \
               -c "create temp table door_answer(answer jsonb)" \
@@ -542,8 +567,17 @@ jobs:
             insert into supabase_migrations.schema_migrations(version, name, statements) values ('$version', '$short', array[s]);
           end \$apply\$;
           commit;" \
-              -c "select answer::text from door_answer" 2>"$err"); then
+              -c "select answer::text from door_answer" 2>"$err") || status=$?
+            if [ "$status" != 0 ]; then
               cat -- "$err" >&2
+              # The file's SQL failed (psql 1 with a server ERROR; not a missing grant, a door input or a lost
+              # connection): migrate on main holds this file until its text changes (Task 7ed7aa16, §1.4).
+              if [ "$status" = 1 ] && grep -q 'ERROR: ' "$err" &&
+                ! grep -Eq 'release_grant_not_consumed|account_not_available|release_door_input_invalid|permission denied for function release_door_v1' "$err"; then
+                node -e 'process.stdout.write(JSON.stringify({contract:"clued.migrate-halt.v1",file:process.argv[1],md5:process.argv[2],source_commit:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID})+"\n")' "$name" "$expected" \
+                  > "$evidence_dir/migrate-halt.json"
+                echo "::error title=迁移判停::$name 的 SQL 执行失败（md5 $expected）。main 上的自动迁移在这个文件的正文改变之前不再尝试它。"
+              fi
               if [ "$first" = yes ] && grep -q 'release_grant_not_consumed' "$err"; then
                 # Rolled back: no grant used, nothing changed. Leave the pending request and its link.
                 grant input --mode migrate --request-only | door_call 2>"$err" | grant report --mode migrate --error-file "$err" || true
@@ -899,6 +933,17 @@ jobs:
       # no workflow does. Both steps continue on error: the export never fails a
       # release; a missed one is caught up by the next.
       # Its own artifact, apart from the release evidence and the encrypted backup.
+      # The halt record under one fixed name: clued-migrate-on-main.yml reads the newest before it plans (Task 7ed7aa16).
+      - name: Record the migration halt
+        if: ${{ always() && inputs.mode == 'migrate' && steps.apply_migrations.outcome == 'failure' }}
+        timeout-minutes: 2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: clued-migrate-halt
+          path: apps/clued-cloud/.sites-runtime/release-evidence/migrate-halt.json
+          if-no-files-found: ignore
+          retention-days: 30
+          overwrite: true
       - name: Export the applied production history
         if: ${{ (inputs.mode != 'fleet-accept' || (inputs.fleet_operation != 'project' && inputs.fleet_operation != 'confirm')) && (inputs.mode != 'preflight' || inputs.fleet_release_run == '') }}
         timeout-minutes: 3
