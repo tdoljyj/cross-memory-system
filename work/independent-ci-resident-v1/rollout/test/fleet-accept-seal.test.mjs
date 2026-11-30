@@ -489,42 +489,140 @@ test('前置件不全时第 3 步开头即拒，不先下镜像', async t => {
   assert.deepEqual(error.detail.failures.map(f => f.asset), ['gh.bin']);
 });
 
-test('正式 publish 和旧 prepare 在新建目录、候选通过本地校验后才接入一次迁移对账', async t => {
+// Step 5 holds what it uploaded to GitHub's own digest of the stored bytes (gh 2.97.0 `release view --json assets`): the image, the tar and the
+// tar.gz are not downloaded back; an asset GitHub reports no digest for is downloaded as before; a digest that is not the upload's is refused.
+test('第 5 步读回按 GitHub 服务端摘要核对：镜像、tar、tar.gz 零下载；摘要不符即拒；不报摘要时回落下载', async t => {
+  for (const scenario of ['digest', 'no-digest', 'image', 'tar.gz']) await t.test(scenario, async t => {
+    const { w, run } = await publishWorld(t);
+    const tag = w.source.release_tag;
+    const big = [path.basename(w.image), `${tag}.tar`, transportAssetNames(w.source.version, 'gzip').payload];
+    const changed = { image: big[0], 'tar.gz': big[2] }[scenario];
+    await fs.writeFile(w.state, JSON.stringify({ calls: [], assets: [], ...(scenario === 'no-digest' ? {}
+      : { digests: true, ...(changed ? { digestOf: { [changed]: `sha256:${'0'.repeat(64)}` } } : {}) }) }));
+    const result = await run({}, 'prepare').then(r => r, e => e);
+    const downloaded = (await w.calls()).filter(c => c.args[0] === 'release' && c.args[1] === 'download' && c.args[2] === tag)
+      .map(c => c.args[c.args.indexOf('--pattern') + 1]);
+    if (changed) {
+      assert.equal(result?.code, 'PUBLISH_RELEASE_ASSET_CHANGED', JSON.stringify(result));
+      assert.equal(result.detail, changed);
+      await assert.rejects(fs.access(w.requestFile), { code: 'ENOENT' });
+      return;
+    }
+    assert.equal(result.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN', JSON.stringify(result));
+    for (const name of big) {
+      if (scenario === 'digest') assert.ok(!downloaded.includes(name), `${name} 不再整份下回：${JSON.stringify(downloaded)}`);
+      else assert.ok(downloaded.includes(name), `${name} 无摘要时回落下载：${JSON.stringify(downloaded)}`);
+    }
+  });
+});
+
+// A1 (PLAN-release-chain-gen35-gaps-20261130 a): the production reconcile needs only the exact main commit, so it starts as soon as that is
+// checked and runs beside the build and steps 0-3; step 4 joins it before its first write, the reconcile still runs once.
+const turnsUntil = async ok => { for (let i = 0; i < 200 && !ok(); i++) await new Promise(resolve => setImmediate(resolve)); };
+const releaseMigration = { file: '20261127120100_fleet_pending_delivery_v1.sql', version: '20261127120100',
+  name: 'fleet_pending_delivery_v1', digest: 'a'.repeat(64), requires: [], probe: 'pendingDelivery' };
+const migrationPlan = [releaseMigration];
+const migrated = { base: true, applied: [{ version: releaseMigration.version, name: releaseMigration.name, digest: releaseMigration.digest }],
+  interfaces: { pendingDelivery: true } };
+const unmigrated = { base: true, applied: [], interfaces: { pendingDelivery: false } };
+const migrationFailed = () => Object.assign(new Error('FLEET_MIGRATION_RUN_FAILED'), { code: 'FLEET_MIGRATION_RUN_FAILED' });
+
+test('正式 publish 和旧 prepare 核过精确 main 即起迁移对账，与构建、本地暂存并行，第 4 步写入前汇合且只接一次', async t => {
   for (const command of ['publish', 'prepare']) await t.test(command, async t => {
     const { w, run, phases, approve } = await publishWorld(t);
     const dir = path.join(w.d, 'new', 'build');
     await assert.rejects(fs.access(dir), { code: 'ENOENT' });
-    const migration = { file: '20261127120100_fleet_pending_delivery_v1.sql', version: '20261127120100',
-      name: 'fleet_pending_delivery_v1', digest: 'a'.repeat(64), requires: [], probe: 'pendingDelivery' };
-    const plan = [migration];
-    const complete = { base: true, applied: [{ version: migration.version, name: migration.name, digest: migration.digest }],
-      interfaces: { pendingDelivery: true } };
+    let built;
+    const buildEnded = new Promise(resolve => { built = resolve; });
     const release = {
       admit: async () => {},
-      requirements: async () => plan,
+      requirements: async () => migrationPlan,
       read: async requirements => {
         phases.push('reconcile');
-        assert.deepEqual(requirements, plan);
-        assert.ok((await fs.readdir(dir)).includes(`${w.source.release_tag}.tar`));
-        assert.equal(w.s.sourceDrafts.length, 1, '本地候选应已验证');
+        assert.deepEqual(requirements, migrationPlan);
+        await assert.rejects(fs.access(dir), { code: 'ENOENT' }, '对账起跑时构建还没落盘');
+        assert.equal(w.s.sourceDrafts.length, 0, '对账不等本地候选校验');
+        await buildEnded;
         assert.deepEqual(await w.assets(), []);
-        return { runId: '401', recorded: true, snapshot: command === 'publish' ? { base: true, applied: [], interfaces: { pendingDelivery: false } } : complete };
+        return { runId: '401', recorded: true, snapshot: command === 'publish' ? unmigrated : migrated };
       },
       migrate: async (missing, requirements) => {
         assert.equal(command, 'publish');
-        assert.deepEqual(missing, [migration.file]);
-        assert.deepEqual(requirements, plan);
-        return { runId: '402', snapshot: complete };
+        assert.deepEqual(missing, [releaseMigration.file]);
+        assert.deepEqual(requirements, migrationPlan);
+        return { runId: '402', snapshot: migrated };
       },
     };
-    const result = await run({ admitRelease: undefined, release, onPending: approve,
-      buildUniversal: ({ out }) => fs.cp(w.build, out, { recursive: true }) }, command, dir);
+    const buildUniversal = async ({ out }) => {
+      phases.push('build');
+      await turnsUntil(() => phases.includes('reconcile'));
+      await fs.cp(w.build, out, { recursive: true });
+      phases.push('built');
+      built();
+    };
+    const result = await run({ admitRelease: undefined, release, onPending: approve, buildUniversal }, command, dir);
     assert.equal(result.status, command === 'publish' ? 'FLEET_ACCEPTANCE_SEALED' : 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
-    assert.deepEqual(phases.slice(0, 2), ['reconcile', 'preflight']);
+    assert.deepEqual(phases.slice(0, 4), ['reconcile', 'build', 'built', 'preflight'], '对账在构建前起跑，构建期间一直在途');
     assert.equal(phases.filter(phase => phase === 'reconcile').length, 1);
     assert.deepEqual(result.migrationAdmission, { status: 'PASS', repository: fixtureKit().record.repository, commit: w.source.commit,
-      requirementsSha256: requirementsDigest(plan), readRunId: '401', migrationRunId: command === 'publish' ? '402' : null,
-      interfaceRunId: '401', dispatched: command === 'publish' ? [migration.file] : [] });
+      requirementsSha256: requirementsDigest(migrationPlan), readRunId: '401', migrationRunId: command === 'publish' ? '402' : null,
+      interfaceRunId: '401', dispatched: command === 'publish' ? [releaseMigration.file] : [] });
+  });
+});
+
+test('与构建并行的迁移失败时，零 tag、零 Release、零索引写入', async t => {
+  const { w, run, phases, deps } = await publishWorld(t);
+  const dir = path.join(w.d, 'new', 'build');
+  const index = await fs.readFile(w.index);
+  const claims = [];
+  const generationTags = { ...deps.generationTags, create: async claim => { claims.push(claim); return deps.generationTags.create(claim); } };
+  const release = { admit: async () => {}, requirements: async () => migrationPlan,
+    read: async () => ({ runId: '401', recorded: true, snapshot: unmigrated }),
+    migrate: async () => { phases.push('migrate'); throw migrationFailed(); } };
+  const buildUniversal = async ({ out }) => {
+    await turnsUntil(() => phases.includes('migrate'));
+    await fs.cp(w.build, out, { recursive: true });
+  };
+  await assert.rejects(run({ admitRelease: undefined, release, buildUniversal, generationTags }, 'publish', dir), { code: 'FLEET_MIGRATION_RUN_FAILED' });
+  assert.deepEqual(claims, []);
+  assert.deepEqual(await w.assets(), []);
+  assert.ok(!(await w.calls()).some(({ args }) => args[0] === 'release' && ['create', 'upload'].includes(args[1])));
+  assert.deepEqual(await fs.readFile(w.index), index);
+  assert.ok(!phases.includes('preflight'));
+});
+
+test('本地暂存失败而迁移在跑时，等迁移落定再一次报全两边', async t => {
+  for (const migration of ['failed', 'passed']) await t.test(migration, async t => {
+    const { w, run, phases } = await publishWorld(t);
+    let localFailed;
+    const failedLocally = new Promise(resolve => { localFailed = resolve; });
+    const release = { admit: async () => {}, requirements: async () => migrationPlan,
+      read: async () => ({ runId: '401', recorded: true, snapshot: unmigrated }),
+      migrate: async () => {
+        phases.push('migrate');
+        await failedLocally;
+        phases.push('migration settled');
+        if (migration === 'failed') throw migrationFailed();
+        return { runId: '402', snapshot: migrated };
+      } };
+    const checkCandidateBytes = async () => {
+      await turnsUntil(() => phases.includes('migrate'));
+      phases.push('local failed');
+      localFailed();
+      throw Object.assign(new Error('PREPARE_CANDIDATE_BYTES_REFUSED'), { code: 'PREPARE_CANDIDATE_BYTES_REFUSED', detail: { asset: 'gh.bin' } });
+    };
+    const error = await run({ admitRelease: undefined, release, checkCandidateBytes }, 'publish').then(() => null, e => e);
+    phases.push('reported');
+    assert.deepEqual(phases.filter(p => ['migrate', 'local failed', 'migration settled', 'reported'].includes(p)),
+      ['migrate', 'local failed', 'migration settled', 'reported'], '迁移落定后才报错');
+    if (migration === 'failed') {
+      assert.equal(error?.code, 'FLEET_PREPARE_AND_RELEASE_FAILED', JSON.stringify(error?.detail));
+      assert.deepEqual(error.detail, { prepare: { code: 'PREPARE_CANDIDATE_BYTES_REFUSED', detail: { asset: 'gh.bin' } },
+        release: { code: 'FLEET_MIGRATION_RUN_FAILED' } });
+    } else {
+      assert.equal(error?.code, 'PREPARE_CANDIDATE_BYTES_REFUSED');
+    }
+    assert.deepEqual(await w.assets(), []);
   });
 });
 
