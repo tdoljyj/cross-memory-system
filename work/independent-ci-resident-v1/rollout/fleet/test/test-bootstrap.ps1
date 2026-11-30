@@ -1538,6 +1538,16 @@ Case 'assets:role image from the shared store' {
       Yes ($out -cnotcontains $imageName -and $wire.probes.Count -eq 0 -and -not [IO.File]::Exists($placed)) ('store:no-fetch-in-' + $lane)
       $delivery = $null; $DebugRound = $false; $approval = $null
     }
+    # G6 (PR-丙 重装不分代): the image only in the shared store, the elevated -StaleReinstall entry: taken by its digest as the
+    # window takes it, into the elevated lanes' cache, before the entry copies -From into its assets.
+    $FleetDebugRoot = Join-Path $storeTest 'debug'
+    function New-FleetDebugDirectory([string]$path) { [void][IO.Directory]::CreateDirectory($path) }
+    $StaleReinstall = $true; $wire.probes = @(); $wire.gets = @()
+    try { $out = Add-StoredRoleImages $listed $without $acceptance } finally { $StaleReinstall = $false }
+    $staleCached = Join-Path $FleetDebugRoot ('work\prereq\' + $digest + '\' + $imageName)
+    Yes ($out -ccontains $imageName -and [IO.File]::Exists($placed) -and (Sha256File $placed) -ceq $digest -and
+      [IO.File]::Exists($staleCached) -and $wire.gets.Count -eq 1 -and $wire.gets[0] -ceq $url) ('store:G6-stale-reinstall-fetches ' + ($wire.gets -join ','))
+    [IO.File]::Delete($placed)
     # No repository in the acceptance file: nothing to fetch from.
     [IO.File]::WriteAllText($acceptance, '{}'); $wire.probes = @()
     $out = Add-StoredRoleImages $listed $without $acceptance

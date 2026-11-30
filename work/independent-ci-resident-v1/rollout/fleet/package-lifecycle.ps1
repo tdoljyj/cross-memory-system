@@ -316,7 +316,7 @@ function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [s
 
 # The node and its fleet target as the server holds them at this moment: the connection's own self read, then the
 # maintenance status for the binding it names. Nothing is taken from the Broker's cached projection; a status without
-# the target or the duty is refused, not filled in.
+# the target is refused, not filled in.
 function Read-FleetLiveProbe($connection) {
   $self = Invoke-FleetNodeRpc $connection 'clued_ci_connection_self_v1' @{scope=$connection.scope}
   $registered = Get-Key $self 'node'
@@ -328,11 +328,10 @@ function Read-FleetLiveProbe($connection) {
   # The reply is the serializer's Dictionary[string,object] (Hashtable in tests): its keys are asked with ContainsKey.
   if ($reply -isnot [Collections.IDictionary] -or (Get-Key $reply 'status') -cne 'ok' -or (Get-Key $reply 'node_id') -cne $read.node_id -or
       (Get-Key $reply 'binding_generation') -ne $read.binding_generation) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
-  if (-not $reply.ContainsKey('fleet_target') -or -not $reply.ContainsKey('on_duty') -or $reply['on_duty'] -isnot [bool]) {
-    throw 'FLEET_MAINTENANCE_STATUS_INCOMPLETE'
-  }
+  if (-not $reply.ContainsKey('fleet_target')) { throw 'FLEET_MAINTENANCE_STATUS_INCOMPLETE' }
   @{ nodeId = $read.node_id; bindingId = (Get-Key $self 'binding_id'); bindingGeneration = $read.binding_generation
-    onDuty = $reply['on_duty']; expiresAt = (Get-Key $self 'connection_expires_at'); fleetTarget = $reply['fleet_target'] }
+    expiresAt = (Get-Key $self 'connection_expires_at'); fleetTarget = $reply['fleet_target']
+    maintenance = @{ state = (Get-Key $reply 'state'); operationId = (Get-Key $reply 'operation_id'); receiptId = (Get-Key $reply 'receipt_id') } }
 }
 
 function Get-FleetPreservedConnection($Context, [string]$carry, [string]$nodeExe, [string]$tool) {
