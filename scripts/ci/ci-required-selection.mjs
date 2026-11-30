@@ -40,7 +40,8 @@
 //     server's quarantine list (withQuarantine; an unreadable list is empty) and writes each flaky or quarantined test
 //     failure to $RUNNER_TEMP/clued-flaky-record (FLAKY_RECORD_DIR).
 //   node scripts/ci/ci-required-selection.mjs --run <suite> [--root <checkout>]
-//     runs one suite's commands (SUITE_COMMANDS) in the checkout at --root.
+//     runs one suite's commands (SUITE_COMMANDS) in the checkout at --root. In a CI job (on S) it reads the quarantine
+//     list and writes the record as --run-selected does (jobStart).
 //   node scripts/ci/ci-required-selection.mjs --write-known <suite> [--keep] [--root <checkout>]
 //     regenerates that suite's ci-known-failures.json entries from a real run
 //     (--keep also keeps the entries already listed).
@@ -479,7 +480,8 @@ export function readKnownFailures(file = KNOWN_FAILURES_PATH) {
 // the train reads after a run on S and records on the server (clued_private.ci_flaky_record_v1). The quarantine list is the
 // server's (20261130160000_ci_flaky_quarantine_v1.sql): a test on it still runs and is recorded, and its failure (the same
 // suite, file, names and failure fingerprint) does not fail its command. The job reads the list once at its start through the
-// anonymous read QUARANTINE_RPC (withQuarantine) and hands it to every suite of the job (lanes, the candidate pass) in the file
+// anonymous read QUARANTINE_RPC (withQuarantine, from jobStart: both CI entries, --run and --run-selected) and hands it to
+// every suite of the job (lanes, the candidate pass) in the file
 // QUARANTINE_FILE_VARIABLE names. An aid that fails only does nothing: a list that cannot be read is an empty list, said in one
 // plain log line, and a record that cannot be written is left out.
 export const FLAKY_RECORD_DIR = 'clued-flaky-record';
@@ -2926,7 +2928,7 @@ async function main(argv, env = process.env) {
   if (runIndex >= 0) {
     const rootIndex = argv.indexOf('--root');
     const root = rootIndex >= 0 ? path.resolve(argv[rootIndex + 1]) : ROOT;
-    return runSuiteWithCandidate(target, { root, env, shard });
+    return runSuiteWithCandidate(target, { root, env: await jobStart(env), shard });
   }
   const index = selectedIndex >= 0 ? selectedIndex : argv.indexOf('--check');
   const check = index >= 0 ? argv[index + 1] : undefined;
@@ -2951,10 +2953,16 @@ async function main(argv, env = process.env) {
   const summary = (text) => { if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, text); };
   summary(`### ${check}\n\n${selection.reason}.\n\nSuites (${platform}): ${selection.suites.map((id) => `\`${id}\``).join(', ') || 'none (not affected)'}\n`);
   if (selectedIndex < 0) return error ? 1 : 0;
-  // The job's start: the quarantine list, once, for every suite this step runs (withQuarantine).
-  const jobEnv = env.GITHUB_ACTIONS === 'true' && selection.suites.length > 0 ? await withQuarantine(env) : env;
+  const jobEnv = selection.suites.length > 0 ? await jobStart(env) : env;
   const status = await runSelected(selection.suites, { root, env: jobEnv, summary, check, platform, ...(shard ? { shard } : {}) });
   return status !== 0 ? status : error ? 1 : 0;
+}
+
+// A CI job's start, for both entries the workflows call (--run on S, --run-selected on the hosted and Windows jobs): the
+// quarantine list, once, for every suite the step runs (withQuarantine). A candidate pass has the file its trusted entry
+// wrote (runCandidateSuite) and does not read it again; outside Actions there is no list.
+async function jobStart(env) {
+  return env.GITHUB_ACTIONS === 'true' && env[CANDIDATE_PASS] !== '1' ? withQuarantine(env) : env;
 }
 
 // The entry runs main without a top-level await (task 0d2fb345). A module main loads that imports this one (check-tests-

@@ -6,10 +6,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as selection from './ci-required-selection.mjs';
 import { executeSuite } from './ci-required-selection.mjs';
 import { failureFingerprint } from './ci-test-failures-reporter.mjs';
@@ -557,3 +558,62 @@ test('quarantine ③: with the list unreachable the suite runs as without one; t
   const held = run(root, base, { hostEnv: { [LIST_VARIABLE]: file } });
   assert.equal(held.status, 0, held.out);
 });
+
+// The two CI entries the workflows call each read the list at the job's start (review R2): --run is what
+// clued-required-tests.yml runs on S (clued-cloud, the source suites, production-schema), --run-selected what the hosted and
+// Windows workflows run. Each case runs a copy of this entry the way a workflow does (in Actions, the suite's test failing
+// every time); only the network is replaced, by a preload that answers the list's RPC at the address the copy's own public
+// configuration names.
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ENTRY_LIST_URL = 'https://quarantine.example.test';
+function entryCheckout(t) {
+  const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'ci-quarantine-entry-')));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10 }));
+  const put = (file, text) => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  };
+  mkdirSync(path.join(root, 'scripts/ci'), { recursive: true });
+  for (const name of [...selection.SELECTOR_IMPORTS, 'ci-test-failures-reporter.mjs']) {
+    copyFileSync(path.join(HERE, name), path.join(root, 'scripts/ci', name));
+  }
+  // --run names the suite; --run-selected ci-suites selects only it here.
+  put('scripts/ci/ci-required-selection.mjs', `${readFileSync(path.join(HERE, 'ci-required-selection.mjs'), 'utf8')}
+SUITES['ci-suites'] = { 'retrigger-counter': SUITES['ci-suites']['retrigger-counter'] };\n`);
+  put('scripts/ci/ci-known-failures.json', '{}\n');
+  put('config/ci-toolchain.json', readFileSync(path.join(HERE, '..', '..', 'config', 'ci-toolchain.json'), 'utf8'));
+  put('apps/clued-cloud/app/supabase-public-config.ts', `    return { url: "${ENTRY_LIST_URL}", key: "sb_publishable_fixture" };\n`);
+  put('scripts/ci/retrigger-counter.test.mjs', "import test from 'node:test';\ntest('always', () => { throw new Error('always failed'); });\n");
+  const temp = path.join(root, '.runner-temp');
+  mkdirSync(temp);
+  put('.network/answer-list.mjs', `const entries = JSON.parse(process.env.FIXTURE_QUARANTINE_ENTRIES);
+globalThis.fetch = async (url) => {
+  if (String(url) !== ${JSON.stringify(`${ENTRY_LIST_URL}/rest/v1/rpc/clued_ci_flaky_quarantine_v1`)}) throw new TypeError('fetch failed: ' + url);
+  return new Response(JSON.stringify({ entries }), { status: 200 });
+};\n`);
+  const env = { ...process.env, GITHUB_ACTIONS: 'true', CI_BASE_SHA: 'f'.repeat(40), RUNNER_TEMP: temp };
+  for (const name of ['NODE_TEST_CONTEXT', 'NODE_OPTIONS', 'GITHUB_EVENT_PATH', 'GITHUB_EVENT_NAME', 'GITHUB_REF', 'GITHUB_OUTPUT',
+    'GITHUB_STEP_SUMMARY', 'CI_SELECTED_LANES', LIST_VARIABLE, 'CLUED_CI_CANDIDATE_PASS']) delete env[name];
+  return (args, entries) => {
+    rmSync(path.join(temp, RECORD_DIR), { recursive: true, force: true });
+    const ran = spawnSync(process.execPath, ['--import', pathToFileURL(path.join(root, '.network/answer-list.mjs')).href,
+      path.join(root, 'scripts/ci/ci-required-selection.mjs'), ...args, '--root', root],
+      { cwd: root, env: { ...env, FIXTURE_QUARANTINE_ENTRIES: JSON.stringify(entries) }, encoding: 'utf8' });
+    return { status: ran.status, out: `${ran.stdout}${ran.stderr}`, records: recordLines(temp) };
+  };
+}
+
+for (const args of [['--run', 'retrigger-counter'], ['--run-selected', 'ci-suites']]) {
+  test(`quarantine ① through the real entry ${args[0]}: a listed test that fails every time passes the job with a warning and is recorded`, (t) => {
+    const entry = entryCheckout(t);
+    const file = 'scripts/ci/retrigger-counter.test.mjs';
+    const off = entry(args, []);
+    assert.equal(off.status, 1, `off the list it blocks:\n${off.out}`);
+    const held = entry(args, [listed('always', { file, suite: 'retrigger-counter' })]);
+    assert.match(held.out, /^隔离名单 1 条$/m, `the entry reads the list at the job's start:\n${held.out}`);
+    assert.equal(held.status, 0, held.out);
+    assert.ok(held.out.includes(`::warning title=retrigger-counter quarantined::${file} :: always fingerprint=${fingerprintOf('always')}`), held.out);
+    assert.deepEqual(held.records.map(({ kind, suite: id, file: name, path: names }) => [kind, id, name, names]),
+      [['quarantined', 'retrigger-counter', file, ['always']]]);
+  });
+}
