@@ -506,6 +506,8 @@ class HostedScaffoldTests(unittest.TestCase):
         for filename in policy.HOSTED_SCAFFOLD_JOBS:
             _, jobs, _ = policy.split_workflow(texts[filename])
             for job_id, block in jobs.items():
+                if job_id in policy.LOCAL_CALL_JOBS.get(filename, {}).get("jobs", {}):
+                    continue  # Task 7ed7aa16: a local call runs nothing itself (LocalCallJobTests).
                 self.assertEqual(policy.classify_route(filename, job_id, policy.job_fields(block))[0], "hosted", (filename, job_id))
                 names |= policy.job_check_names(job_id, policy.job_fields(block))
         self.assertEqual(names, {"hosted-ci-suites", "hosted-ci-suites-shard-{0}", "hosted-clued-cloud-tests", "hosted-clued-cloud-tests-shard-{0}",
