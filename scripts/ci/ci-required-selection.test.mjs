@@ -19,6 +19,7 @@ import {
 } from './ci-required-selection.mjs';
 import * as selection from './ci-required-selection.mjs';
 import reporterStream, { failureFingerprint, normalizeFailure } from './ci-test-failures-reporter.mjs';
+import { until } from './test-clock-guard.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 import { executorEntryAllowed } from './clued-merge-executor.mjs';
@@ -1088,19 +1089,8 @@ for (const scenario of ['measured', 'unreadable']) {
     });
 }
 
-// Polls without blocking the event loop and gives up at a deadline, so a fixture that never reaches its state fails
-// instead of waiting on itself.
-async function within(ms, condition) {
-  const deadline = performance.now() + ms;
-  while (!condition()) {
-    if (performance.now() >= deadline) return false;
-    await delay(50);
-  }
-  return true;
-}
-
 // A suite worker that commits the given bytes, records its start and holds until the release file appears (or a
-// deadline, so no worker outlives its test).
+// bounded number of short waits, so no worker outlives its test).
 function holdingWorker(directory, bytes) {
   const release = path.join(directory, 'release');
   writeFileSync(path.join(directory, 'worker.mjs'), `import { existsSync, writeFileSync } from 'node:fs';
@@ -1109,8 +1099,7 @@ function holdingWorker(directory, bytes) {
       const held = Buffer.alloc(${bytes}, 1);
       writeFileSync(path.join(${JSON.stringify(directory)}, 'started-' + process.pid), '');
       const pause = new Int32Array(new SharedArrayBuffer(4));
-      const end = Date.now() + 60_000;
-      while (!existsSync(${JSON.stringify(release)}) && Date.now() < end) Atomics.wait(pause, 0, 0, 20);
+      for (let waits = 0; waits < 3000 && !existsSync(${JSON.stringify(release)}); waits++) Atomics.wait(pause, 0, 0, 20);
       return held[0] === 1 ? 0 : 1;
     }
   `);
@@ -1126,16 +1115,16 @@ test('Windows suite capacity reads the committed bytes of a live holder Job and 
     const worker = holdingWorker(directory, 256 * 1024 ** 2);
     const { windowsSuiteCapacity } = await import('./local-suite-capacity.mjs?job-usage');
     const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
-    const capacity = { ...windowsSuiteCapacity({ timeout: 30_000, directory }),
+    const capacity = { ...windowsSuiteCapacity({ directory }),
       sample: () => ({ physical: 64 * 1024 ** 3, commit: 64 * 1024 ** 3, cpu: 32 }) };
     let settled = false;
     const result = withLocalSuiteSlot('job-usage', command, { directory, capacity }).finally(() => { settled = true; });
     try {
-      assert.ok(await within(60_000, () => worker.starts() === 1 || settled), 'the worker never started');
+      await until(() => worker.starts() === 1 || settled, 'the worker starts or the suite ends');
       assert.equal(settled, false, 'the suite ended before its worker started');
       const [holder] = tickets();
       const unknown = `clued-local-suite-v1-1-1-${randomUUID()}`;
-      const usage = await capacity.usage([holder, unknown], new AbortController().signal);
+      const usage = await until(capacity.usage([holder, unknown], new AbortController().signal), 'the holder Job usage probe');
       assert.ok(usage.get(holder) >= 256 * 1024 ** 2, `holder Job committed ${usage.get(holder)} bytes`);
       assert.equal(usage.has(unknown), false);
     } finally {
@@ -1158,7 +1147,7 @@ test('Windows queue holds three targeted requests at once when their measured pe
     const keep = 10 * 1024 ** 3;
     const { windowsSuiteCapacity } = await import('./local-suite-capacity.mjs?three-holders');
     const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
-    const capacity = { ...windowsSuiteCapacity({ timeout: 30_000, directory }),
+    const capacity = { ...windowsSuiteCapacity({ directory }),
       sample: () => ({ physical: 19.4e9 - keep, commit: 35e9 - keep, cpu: 17.8 }),
       usage: (names) => new Map(names.map((name) => [name, 0.4e9])) };
     const targeted = { ...command, work: { ...command.work, files: ['scripts/ci/production-schema.test.mjs'] } };
@@ -1168,12 +1157,10 @@ test('Windows queue holds three targeted requests at once when their measured pe
       .finally(() => { settled++; }));
     let held;
     try {
-      held = await within(60_000, () => worker.starts() === 3 || settled > 0);
+      held = await until(() => worker.starts() === 3 || settled > 0, 'three workers start or a request ends');
     } finally {
       worker.release();
-      const timer = setTimeout(() => stop.abort(), 60_000);
-      await Promise.allSettled(runs);
-      clearTimeout(timer);
+      await until(Promise.allSettled(runs).then(() => true), 'the three requests end').finally(() => stop.abort());
     }
     assert.ok(held && settled === 3, `${worker.starts()} of 3 requests held the slot together`);
     assert.deepEqual(await Promise.all(runs), [0, 0, 0]);
@@ -1247,12 +1234,10 @@ test('Windows suite within its measured need stops with the preempt exit when ho
     const preempted = () => lines.some((line) => /^LOCAL_SUITE_PREEMPTED: memline exited 3 /.test(line));
     let requeued;
     try {
-      requeued = await within(30_000, () => preempted() || settled);
+      requeued = await until(() => preempted() || settled, 'the preempt exit or the end of the run');
     } finally {
       worker.release();
-      const timer = setTimeout(() => stop.abort(), 60_000);
-      await result.catch(() => {});
-      clearTimeout(timer);
+      await until(result.then(() => true, () => true), 'the run ends').finally(() => stop.abort());
     }
     assert.ok(requeued && preempted(), `no preempt exit below the suspend line:\n${lines.join('\n')}`);
     assert.equal(await result, 0);
@@ -1284,12 +1269,11 @@ test('Windows suite stopped below the suspend line keeps its larger complete pea
     let afterPreempt;
     try {
       // The requeued worker holds until release, so this reads what the stopped run left.
-      if (await within(30_000, () => preempted() || settled)) afterPreempt = readFileSync(peakPath, 'utf8');
+      await until(() => preempted() || settled, 'the preempt exit or the end of the run');
+      afterPreempt = readFileSync(peakPath, 'utf8');
     } finally {
       worker.release();
-      const timer = setTimeout(() => stop.abort(), 60_000);
-      await result.catch(() => {});
-      clearTimeout(timer);
+      await until(result.then(() => true, () => true), 'the run ends').finally(() => stop.abort());
     }
     assert.ok(preempted(), `no preempt exit below the suspend line:\n${lines.join('\n')}`);
     assert.equal(afterPreempt, String(1024 ** 3), 'a stopped run saw only part of its peak and must not lower the record');

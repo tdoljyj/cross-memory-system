@@ -927,8 +927,8 @@ internal static class FleetPull {
             Renewal.Require(Renewal.Str(target,field)==Renewal.Str(fingerprint,field),"FLEET_TARGET_CHANGED");
         object eligible, peers;
         Renewal.Require(target.TryGetValue("reinstall_eligible",out eligible) && Equals(eligible,true),"FLEET_MAINTENANCE_BLOCKED");
-        Renewal.Require(target.TryGetValue("has_other_healthy",out peers) && peers is bool &&
-            (!live.OnDuty || Equals(peers,false)),"FLEET_WAITING_FOR_HANDOVER");
+        // 重装不看现装与当班：目标已接受、服务端准许即可；节点手上的活随租约到期由别的节点接走。
+        Renewal.Require(target.TryGetValue("has_other_healthy",out peers) && peers is bool,"FLEET_WAITING_FOR_HANDOVER");
     }
 
     static void CheckDeliveryAcl(string dir) {

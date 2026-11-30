@@ -1401,6 +1401,11 @@ function Get-PrereqCacheRoot {
   $root
 }
 
+# A role image's place in a prerequisite cache root. The cache directory is already named by the digest, so the image in it
+# goes by a short fixed name: under its listed name (role-image-<64 hex>) one path carried two 64-hex names, which a deep root
+# (a runner's temp directory) pushed past MAX_PATH.
+function Get-RoleImageCacheFile([string]$root, [string]$digest) { Join-Path (Join-Path $root $digest) 'image.tar.gz' }
+
 # A pinned prerequisite is fetched once into <cache>\<sha256> and taken from there in every later run of the lane; the run's
 # own directory gets a hard link to it (elevated lanes) or a copy held to the pin (the window).
 function Get-InstallPrereq($item, [string]$dest) {
@@ -1462,11 +1467,12 @@ function Get-ImageStoreLength([string]$url, [scriptblock]$waitBeforeRetry = { pa
 }
 # The window's first install: a role image the first-install sums list but the -From directory lacks is taken by its digest from
 # the shared store into the prerequisite cache, then copied into -From under its listed name (held to the pin), so the asset set
-# and every later step see the directory they always did. Not in a delivery, a debug round or an approved lane (their assets are
-# handed over complete). The store having none (404) leaves the directory as it was. Returns the names now present.
+# and every later step see the directory they always did. The elevated -StaleReinstall entry takes them the same way (into the
+# elevated lanes' cache), before it copies -From into its assets. Not in a delivery, a debug round or an approved lane (their
+# assets are handed over complete). The store having none (404) leaves the directory as it was. Returns the names now present.
 function Add-StoredRoleImages($firstSums, [string[]]$present, [string]$acceptanceFile) {
   $out = @($present)
-  if ($null -eq $firstSums -or $delivery -or (Test-BootstrapElevatedLane)) { return , $out }
+  if ($null -eq $firstSums -or $delivery -or $DebugRound -or $approval) { return , $out }
   # A listed image already in -From counts only when its bytes are the pinned ones: a copy cut short is taken again, not refused.
   $missing = @(@($firstSums.Keys) | Where-Object { $_ -cmatch '^role-image-[0-9a-f]{64}\.tar\.gz$' -and ($out -cnotcontains $_ -or
     -not [IO.File]::Exists((Join-Path $script:From $_)) -or (Sha256File (Join-Path $script:From $_)) -cne [string]$firstSums[$_]) })
@@ -1479,11 +1485,9 @@ function Add-StoredRoleImages($firstSums, [string[]]$present, [string]$acceptanc
   foreach ($name in $missing) {
     $digest = [string]$firstSums[$name]
     if ($digest -cnotmatch '^[0-9a-f]{64}$') { continue }
-    # The cache directory is already named by the digest, so the image in it goes by a short fixed name: under its listed name
-    # (role-image-<64 hex>) one path carried two 64-hex names, which a deep root (a runner's temp directory) pushed past MAX_PATH.
-    $cache = Join-Path (Get-PrereqCacheRoot) $digest
-    $cacheName = 'image.tar.gz'
-    $cached = Join-Path $cache $cacheName
+    $cached = Get-RoleImageCacheFile (Get-PrereqCacheRoot) $digest
+    $cache = Split-Path -Parent $cached
+    $cacheName = Split-Path -Leaf $cached
     if (-not ([IO.File]::Exists($cached) -and (Sha256File $cached) -ceq $digest)) {
       $url = Get-ImageStoreUrl $repository $digest
       $bytes = Get-ImageStoreLength $url
@@ -1861,110 +1865,6 @@ function Assert-FleetHistoricalDebugTerminal([string]$prepare, $terminal, $check
   & $match 'HISTORICAL_PAUSE_REQUEST' (Get-Key (Get-Key $pauseDocument 'source') 'requestSha256') (Get-Key $priorPause 'requestSha256')
 }
 
-function Get-FleetDebugReplacement([string]$root, $historical, [string]$oldReceipt, $live, $pointer, $checks) {
-  $current = Get-Key $pointer 'value'
-  $receipt = $live.value
-  $upgrade = Get-Key $receipt 'upgrade'
-  $operation = Get-Key $current 'opId'
-  $generation = Get-Key $current 'generation'
-  $node = Get-Key $historical 'node'
-  $journalContract = 'clued.independent-ci.resident-upgrade-journal/1'
-  $uuid = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
-  $match = {
-    param($name, $actual, $expected)
-    Assert-FleetDebugResumeCheck ($null -ne $expected -and $actual -ceq $expected) $name $name $actual $expected -Replacement -Checks $checks
-  }
-  & $match 'CURRENT_CONTRACT' (Get-Key $current 'contract') 'clued.independent-ci.resident-generation/1'
-  & $match 'RECEIPT_CONTRACT' (Get-Key $receipt 'contract') 'clued.independent-ci.resident-install-receipt/6'
-  & $match 'RECEIPT_WRITER' (Get-Key $receipt 'writtenBy') 'CluedCIUpgrader'
-  & $match 'RECEIPT_PREDECESSOR' (Get-Key $receipt 'inheritedFrom') $oldReceipt
-  & $match 'CURRENT_RECEIPT_SHA256' (Get-Key $current 'installReceiptSha256') $live.sha256
-  & $match 'RECEIPT_NODE' (Get-Key (Get-Key $receipt 'node') 'nodeName') $node
-  foreach ($field in @('generation','packageManifestSha256','residentManifestSha256','ciSourceManifestSha256')) {
-    & $match ('RECEIPT_' + $field.ToUpperInvariant()) (Get-Key $receipt $field) (Get-Key $current $field)
-  }
-  foreach ($field in @('generation','manifestSha256','ciSourceManifestSha256')) {
-    & $match ('LINUX_RECEIPT_' + $field.ToUpperInvariant()) (Get-Key (Get-Key $receipt 'linux') $field) (Get-Key (Get-Key $current 'linux') $field)
-  }
-  Assert-FleetUpgradeQuiescent $root $checks
-  if ($operation -cnotmatch $uuid) {
-    Assert-FleetDebugResumeCheck $false 'REPLACEMENT_OPERATION_ID' 'current.opId' $operation 'upgrade UUID' -Replacement -Checks $checks
-    return
-  }
-  $op = Join-Path $root ('upgrade\ops\' + $operation)
-  Assert-FleetLocalPath $op
-  if ([IO.Directory]::Exists($op)) { Assert-FleetDeliveryTrust $op }
-  $request = Read-FleetRecoveryEvidence (Join-Path $op '000-request.json') -Optional
-  $plan = Read-FleetRecoveryEvidence (Join-Path $op '010-accept.plan.json') 4MB -Optional
-  $value = Get-Key $plan 'value'
-  $inputData = Get-Key $request 'value'
-  $grant = Get-Key $value 'acceptanceDecisionRef'
-  & $match 'UPGRADE_PLAN_CONTRACT' (Get-Key $value 'contract') 'clued.independent-ci.resident-upgrade-plan/1'
-  & $match 'UPGRADE_REQUEST_CONTRACT' (Get-Key $inputData 'contract') 'clued.independent-ci.resident-upgrade-request/1'
-  & $match 'UPGRADE_PLAN_OPERATION' (Get-Key $value 'opId') $operation
-  & $match 'UPGRADE_REQUEST_ID' (Get-Key $inputData 'requestId') $operation
-  & $match 'RECEIPT_OPERATION_ID' (Get-Key $upgrade 'opId') $operation
-  & $match 'RECEIPT_REQUEST_ID' (Get-Key $upgrade 'requestId') $operation
-  & $match 'UPGRADE_REQUEST_SHA256' (Get-Key $value 'requestSha256') (Get-Key $request 'sha256')
-  & $match 'UPGRADE_PLAN_NODE' (Get-Key $value 'node') $node
-  & $match 'UPGRADE_REQUEST_NODE' (Get-Key $inputData 'node') $node
-  & $match 'UPGRADE_PLAN_FROM_GENERATION' (Get-Key $value 'fromGeneration') 1
-  & $match 'RECEIPT_FROM_GENERATION' (Get-Key $upgrade 'fromGeneration') 1
-  & $match 'UPGRADE_PLAN_TO_GENERATION' (Get-Key $value 'toGeneration') 2
-  & $match 'CURRENT_GENERATION' $generation 2
-  & $match 'UPGRADE_PLAN_PREDECESSOR' (Get-Key (Get-Key $value 'current') 'installReceiptSha256') $oldReceipt
-  & $match 'UPGRADE_PLAN_PREVIOUS_PACKAGE' (Get-Key (Get-Key $value 'current') 'packageManifestSha256') (Get-Key $historical 'packageManifestSha256')
-  & $match 'UPGRADE_PLAN_PREVIOUS_SOURCE' (Get-Key (Get-Key $value 'current') 'ciSourceManifestSha256') (Get-Key $historical 'ciSourceManifestSha256')
-  & $match 'UPGRADE_PLAN_TARGET_PACKAGE' (Get-Key $value 'packageManifestSha256') (Get-Key $current 'packageManifestSha256')
-  & $match 'UPGRADE_REQUEST_TARGET_PACKAGE' (Get-Key $inputData 'packageManifestSha256') (Get-Key $current 'packageManifestSha256')
-  & $match 'UPGRADE_PLAN_TARGET_SOURCE' (Get-Key (Get-Key $value 'target') 'ciSourceManifestSha256') (Get-Key $current 'ciSourceManifestSha256')
-  & $match 'UPGRADE_PLAN_TARGET_RESIDENT' (Get-Key (Get-Key $value 'target') 'residentManifestSha256') (Get-Key $current 'residentManifestSha256')
-  & $match 'UPGRADE_PLAN_TARGET_LINUX' (Get-Key (Get-Key (Get-Key $value 'target') 'linux') 'manifestSha256') (Get-Key (Get-Key $current 'linux') 'manifestSha256')
-  & $match 'UPGRADE_REQUEST_ACCEPTANCE' (Get-Key $inputData 'acceptanceDecisionRef') $grant
-  & $match 'RECEIPT_ACCEPTANCE' (Get-Key $upgrade 'decisionRef') $grant
-  $seal = Read-FleetRecoveryEvidence (Join-Path $root 'record\acceptance.json') -Optional
-  & $match 'LIVE_ACCEPTANCE_SHA256' (Get-Key $receipt 'acceptanceSha256') (Get-Key $seal 'sha256')
-  & $match 'LIVE_ACCEPTANCE_GRANT' (Get-Key (Get-Key $seal 'value') 'ownerDecisionRef') $grant
-  $manifest = Read-FleetRecoveryEvidence (Join-Path $root 'config\resident-installed-manifest.json') 4MB -Optional
-  & $match 'LIVE_RESIDENT_MANIFEST' (Get-Key $manifest 'sha256') (Get-Key $current 'residentManifestSha256')
-  $terminal = Get-Key (Read-FleetRecoveryEvidence (Join-Path $op '900-terminal.json') -Optional) 'value'
-  & $match 'UPGRADE_TERMINAL_CONTRACT' (Get-Key $terminal 'contract') $journalContract
-  & $match 'UPGRADE_TERMINAL_OPERATION' (Get-Key $terminal 'opId') $operation
-  & $match 'UPGRADE_TERMINAL_SEQUENCE' (Get-Key $terminal 'seq') 900
-  & $match 'UPGRADE_TERMINAL_OUTCOME' (Get-Key $terminal 'outcome') 'SUCCEEDED'
-  & $match 'UPGRADE_TERMINAL_GENERATION' (Get-Key $terminal 'generation') $generation
-  & $match 'UPGRADE_TERMINAL_GRANT' (Get-Key $terminal 'grantId') (Get-Key $upgrade 'grantId')
-  $result = @{}
-  foreach ($step in @('010-accept','085-switch-windows','100-verify','110-resume')) {
-    $result[$step] = Get-Key (Read-FleetRecoveryEvidence (Join-Path $op ($step + '.result.json')) -Optional) 'value'
-    $record = $result[$step]
-    $label = $step.Substring(4).Replace('-','_').ToUpperInvariant()
-    & $match ('UPGRADE_' + $label + '_CONTRACT') (Get-Key $record 'contract') $journalContract
-    & $match ('UPGRADE_' + $label + '_OPERATION') (Get-Key $record 'opId') $operation
-    & $match ('UPGRADE_' + $label + '_STEP') (Get-Key $record 'step') $step.Substring(4)
-    & $match ('UPGRADE_' + $label + '_SEQUENCE') (Get-Key $record 'seq') ([int]$step.Substring(0,3))
-    & $match ('UPGRADE_' + $label + '_RESULT') (Get-Key $record 'ok') $true
-  }
-  $accepted = Get-Key $result['010-accept'] 'after'
-  & $match 'UPGRADE_PLAN_SHA256' (Get-Key (Get-Key $accepted 'plan') 'sha256') (Get-Key $plan 'sha256')
-  $switched = Get-Key $result['085-switch-windows'] 'after'
-  & $match 'UPGRADE_SWITCH_CURRENT' (Get-Key (Get-Key $switched 'current') 'sha256') (Get-Key $pointer 'sha256')
-  & $match 'UPGRADE_SWITCH_RECEIPT' (Get-Key (Get-Key $switched 'live:install\install-receipt.json') 'sha256') $live.sha256
-  & $match 'UPGRADE_VERIFY_GENERATION' (Get-Key (Get-Key $result['100-verify'] 'detail') 'generation') $generation
-  & $match 'UPGRADE_RESUME_RELEASE' (Get-Key (Get-Key $result['110-resume'] 'detail') 'pausedBy') 'upgrade'
-  $paused = Join-Path $root 'state\PAUSED.json'
-  Assert-FleetLocalPath $paused
-  & $match 'LIVE_PAUSE_ABSENT' ($null -eq (Get-FleetPathItem $paused)) $true
-  $commit = Get-Key (Get-Key (Get-Key $value 'target') 'linux') 'sourceCommit'
-  $linuxMatches = $commit -cmatch '^[a-f0-9]{40}$' -and
-    (Test-FleetInstalledLinuxGeneration $root $current $commit (Get-Key $current 'ciSourceManifestSha256') -Generation 2)
-  & $match 'LIVE_LINUX_GENERATION' $linuxMatches $true
-  if ($checks.Count -gt 0) { return }
-  @{ classification='Replaced'; previousReceiptSha256=$oldReceipt; installReceiptSha256=$live.sha256
-    currentSha256=(Get-Key $pointer 'sha256'); replacementOperationId=$operation; generation=$generation; grantId=$grant
-    archiveSha256=$historical.archive_sha256; sourceSha256=$current.ciSourceManifestSha256; nodeName=$node }
-}
-
 function Test-FleetDebugResidentCodeMatch([string]$root, [string]$residentTree) {
   $receipt = Read-FleetInstallReceipt (Join-Path $root 'install\install-receipt.json')
   $generation = Get-Key $receipt 'residentManifestSha256'
@@ -2016,24 +1916,9 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   }
   $logContract = Get-Key $terminal 'contract'
   $logStatus = Get-Key $terminal 'status'
-  if ($archive -cnotmatch $sha256 -or $acceptance -cnotmatch $sha256 -or $logContract -cne $contract -or $logStatus -cne $paused) {
-    if (-not $laterGeneration) {
-      $current = Get-Key (Read-FleetRecoveryEvidence $pointerFile -Optional) 'value'
-      $laterGeneration = (Get-Key $current 'generation') -gt 1
-    }
-    if ($laterGeneration) {
-      $checks = [Collections.Generic.List[object]]::new()
-      Assert-FleetDebugResumeCheck ($archive -cmatch $sha256) 'HISTORICAL_LAUNCH_ARCHIVE_SHA256' 'launch.archiveSha256' $archive '64 lowercase hex digits' -Replacement -Checks $checks
-      Assert-FleetDebugResumeCheck ($acceptance -cmatch $sha256) 'HISTORICAL_LAUNCH_ACCEPTANCE_SHA256' 'launch.acceptanceSha256' $acceptance '64 lowercase hex digits' -Replacement -Checks $checks
-      Assert-FleetDebugResumeCheck $hasLog 'HISTORICAL_LAUNCH_LOG_MISSING' 'launch.log' $hasLog $true -Replacement -Checks $checks
-      if ($hasLog) {
-        Assert-FleetDebugResumeCheck ($logContract -ceq $contract) 'HISTORICAL_TERMINAL_CONTRACT' 'terminal.contract' $logContract $contract -Replacement -Checks $checks
-        Assert-FleetDebugResumeCheck ($logStatus -ceq $paused) 'HISTORICAL_TERMINAL_STATUS' 'terminal.status' $logStatus $paused -Replacement -Checks $checks
-      }
-      Stop-FleetDebugResumeChecks $checks
-    }
-    return
-  }
+  # No paused launch to resume. With a later generation over it the launch is only more stale: the resume is given up
+  # and the retargeted cursor reinstalls as a whole (PLAN-cicd-endstate-s6-s8-20261130 section 11, table row 9).
+  if ($archive -cnotmatch $sha256 -or $acceptance -cnotmatch $sha256 -or $logContract -cne $contract -or $logStatus -cne $paused) { return }
   $switchStatus = Get-Key (Get-Key $terminal 'companionHeadless') 'status'
   $prepare = Join-Path $FleetDebugRoot ('work\p-' + $archive.Substring(0,16) + '\prepare')
   Assert-FleetLocalPath $prepare
@@ -2081,8 +1966,9 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   $actual = if ([IO.File]::Exists($liveFile)) { Sha256File $liveFile }
   $current = Read-FleetConnectionJson $pointerFile
   if ($laterGeneration -and -not ((Get-Key $current 'generation') -gt 1)) {
-    Assert-FleetDebugResumeCheck $false 'CURRENT_GENERATION_CHANGED' 'current.generation' (Get-Key $current 'generation') 'later generation' -Replacement -Checks $checks
+    # The upgrade count moved again since it was read: stale, not tampered. Only the checks above refuse; the resume is given up.
     Stop-FleetDebugResumeChecks $checks
+    return
   }
   if ($actual -and $actual -cne $receiptSha -and (Get-Key $current 'generation') -ne 1) {
     foreach ($path in @($root, (Split-Path -Parent $liveFile), (Split-Path -Parent $pointerFile))) {
@@ -2092,11 +1978,12 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
     Assert-FleetHistoricalDebugTerminal $prepare $terminal $checks
     $live = Read-FleetRecoveryEvidence $liveFile 1MB
     $pointer = Read-FleetRecoveryEvidence $pointerFile -Optional
-    $replacement = Get-FleetDebugReplacement $root $plan $receiptSha $live $pointer $checks
+    # Upgraded in place since the launch, once or many times: which chain of upgrades led here is not asked. Any of them
+    # makes the launch stale, and a stale resume is given up, never refused (PLAN-cicd-endstate-s6-s8-20261130 section 11).
     Assert-FleetDebugResumeCheck ((Sha256File $liveFile) -ceq $live.sha256 -and $pointer -and
       (Sha256File $pointerFile) -ceq (Get-Key $pointer 'sha256')) 'LIVE_READBACK_CHANGED' 'live receipt/current' 'changed' 'same protected snapshot' -Replacement -Checks $checks
     Stop-FleetDebugResumeChecks $checks
-    $replacement
+    # Replaced by a formal upgrade: the debug launch is stale. No resume; the retargeted cursor reinstalls as a whole.
     return
   }
   Assert-FleetDebugResumeCheck ($actual -and $actual -ceq $receiptSha) 'LIVE_RECEIPT_SHA256' 'install-receipt.json.sha256' $actual $receiptSha -Checks $checks
@@ -2106,10 +1993,14 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   $currentPackage = Get-Key $current 'packageManifestSha256'
   $currentSourceSha256 = Get-Key $current 'ciSourceManifestSha256'
   $currentReceipt = Get-Key $current 'installReceiptSha256'
-  Assert-FleetDebugResumeCheck ($generation -eq 1) 'CURRENT_GENERATION' 'current.generation' $generation 1 -Checks $checks
-  Assert-FleetDebugResumeCheck ($packageSha -ceq $currentPackage) 'CURRENT_PACKAGE_SHA256' 'current.packageManifestSha256' $currentPackage $packageSha -Checks $checks
-  Assert-FleetDebugResumeCheck ($planSourceSha256 -ceq $currentSourceSha256) 'CURRENT_SOURCE_SHA256' 'current.ciSourceManifestSha256' $currentSourceSha256 $planSourceSha256 -Checks $checks
-  Assert-FleetDebugResumeCheck ($receiptSha -ceq $currentReceipt) 'CURRENT_RECEIPT_SHA256' 'current.installReceiptSha256' $currentReceipt $receiptSha -Checks $checks
+  # Upgraded in place since this launch (another upgrade count): the pointer is another generation's and the resume is
+  # stale, given up below once the tamper checks pass. It is no refusal of its own.
+  $upgraded = $generation -ne 1
+  if (-not $upgraded) {
+    Assert-FleetDebugResumeCheck ($packageSha -ceq $currentPackage) 'CURRENT_PACKAGE_SHA256' 'current.packageManifestSha256' $currentPackage $packageSha -Checks $checks
+    Assert-FleetDebugResumeCheck ($planSourceSha256 -ceq $currentSourceSha256) 'CURRENT_SOURCE_SHA256' 'current.ciSourceManifestSha256' $currentSourceSha256 $planSourceSha256 -Checks $checks
+    Assert-FleetDebugResumeCheck ($receiptSha -ceq $currentReceipt) 'CURRENT_RECEIPT_SHA256' 'current.installReceiptSha256' $currentReceipt $receiptSha -Checks $checks
+  }
   $pauseFile = Join-Path $root 'state\PAUSED.json'
   Assert-FleetLocalPath $pauseFile
   if ([IO.File]::Exists($pauseFile)) {
@@ -2122,6 +2013,7 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
     Assert-FleetDebugResumeCheck ('COMPANION_HEADLESS_QUALIFIED' -ceq $switchStatus) 'MISSING_PAUSE_SWITCH' 'terminal.companionHeadless.status' $switchStatus 'COMPANION_HEADLESS_QUALIFIED' -Pause -Checks $checks
   }
   Stop-FleetDebugResumeChecks $checks
+  if ($upgraded) { return }
   # A retry can supply a new switch helper, but it cannot qualify new runtime
   # code by launching the old generation. Use the normal reinstall gate then.
   if ($archive -cne $context.archiveSha256) {
@@ -2141,7 +2033,6 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
 }
 
 function Invoke-FleetDebugCompanionResume($candidate, [string]$log, [scriptblock]$Switch) {
-  if ((Get-Key $candidate 'classification') -ceq 'Replaced') { throw 'FLEET_DEBUG_COMPANION_RESUME_REPLACED' }
   $terminal = $candidate.terminal
   if ((Get-Key (Get-Key $terminal 'companionHeadless') 'status') -ceq 'COMPANION_HEADLESS_QUALIFIED') { return $terminal }
   $report = & $Switch $candidate
@@ -2168,11 +2059,15 @@ function Read-FleetStaleReinstallApproval([string]$path, [string]$operator) {
       (Get-Key $approval 'maintenanceOperationId') -cne (Split-Path -Leaf $directory) -or
       (Get-Key $approval 'bindingGeneration') -isnot [int] -or $approval.bindingGeneration -lt 1 -or
       (Get-Key $approval 'zeroNodeConsent') -isnot [bool]) { throw 'FLEET_STALE_REINSTALL_APPROVAL_REFUSED' }
-  foreach ($field in @('nodeId','bindingId','replacementOperationId','previousGrantId','previousOperationId','previousDrainReceiptId','maintenanceOperationId')) {
+  # Nothing of the installed package is in it: a reinstall removes whatever is there. The operation before it is the
+  # server's, when there is one.
+  foreach ($field in @('nodeId','bindingId','maintenanceOperationId')) {
     if ((Get-Key $approval $field) -cnotmatch $uuid) { throw ('FLEET_STALE_REINSTALL_APPROVAL_REFUSED:' + $field) }
   }
-  foreach ($field in @('debugBaseSha256','replacedReceiptSha256','replacementCurrentSha256','replacementReceiptSha256','replacementSourceSha256',
-      'sourceSha256','bootstrapSha256','sumsSha256','firstInstallSumsSha256')) {
+  foreach ($field in @('previousOperationId','previousDrainReceiptId')) {
+    if ($null -ne (Get-Key $approval $field) -and (Get-Key $approval $field) -cnotmatch $uuid) { throw ('FLEET_STALE_REINSTALL_APPROVAL_REFUSED:' + $field) }
+  }
+  foreach ($field in @('sourceSha256','bootstrapSha256','sumsSha256','firstInstallSumsSha256')) {
     if ((Get-Key $approval $field) -cnotmatch '^[a-f0-9]{64}$') { throw ('FLEET_STALE_REINSTALL_APPROVAL_REFUSED:' + $field) }
   }
   $fingerprint = Get-Key $approval 'targetFingerprint'
@@ -2182,8 +2077,8 @@ function Read-FleetStaleReinstallApproval([string]$path, [string]$operator) {
   if ((Get-Key $fingerprint 'grant_id') -cnotmatch $uuid -or (Get-Key $fingerprint 'receipt_id') -cnotmatch $uuid -or
       (Get-Key $fingerprint 'version') -cnotmatch '^g[0-9]{6}$' -or
       (Get-Key $fingerprint 'repository') -cnotmatch '^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$' -or
-      -not (Get-Key $fingerprint 'accepted_at') -or $approval.previousGrantId -ceq $fingerprint.grant_id -or
-      $approval.maintenanceOperationId -ceq $approval.previousOperationId) { throw 'FLEET_STALE_REINSTALL_APPROVAL_REFUSED' }
+      -not (Get-Key $fingerprint 'accepted_at') -or
+      $approval.maintenanceOperationId -ceq (Get-Key $approval 'previousOperationId')) { throw 'FLEET_STALE_REINSTALL_APPROVAL_REFUSED' }
   $record
 }
 
@@ -2197,12 +2092,14 @@ function Assert-FleetStaleReinstallArguments([bool]$admin, [bool]$debugRound) {
 }
 
 # The new maintenance operation of a stale reinstall, the name of its recovery directory: an RFC 9562 version 8 UUID from
-# the journal, the operation it follows and the target Grant, so that the same command lands in the same directory.
-function Get-FleetStaleReinstallOperationId([string]$journalId, [string]$previousOperationId, [string]$grantId) {
+# the journal, the registration, the server's operation it follows and the target Grant, so that the same command
+# lands in the same directory. What is empty (no journal, no operation) takes part as empty.
+function Get-FleetStaleReinstallOperationId([string]$journalId, [string]$nodeId, [string]$bindingId, $bindingGeneration,
+    [string]$previousOperationId, [string]$grantId) {
   $digest = [Security.Cryptography.SHA256]::Create()
   try {
-    $bytes = $digest.ComputeHash([Text.Encoding]::UTF8.GetBytes(
-      (@('clued.independent-ci.stale-reinstall-approval/1', $journalId, $previousOperationId, $grantId) -join '|')))
+    $bytes = $digest.ComputeHash([Text.Encoding]::UTF8.GetBytes((@('clued.independent-ci.stale-reinstall-approval/1', $journalId,
+      $nodeId, $bindingId, [string]$bindingGeneration, $previousOperationId, $grantId) -join '|')))
   } finally { $digest.Dispose() }
   $bytes[6] = ($bytes[6] -band 0x0f) -bor 0x80
   $bytes[8] = ($bytes[8] -band 0x3f) -bor 0x80
@@ -2211,12 +2108,15 @@ function Get-FleetStaleReinstallOperationId([string]$journalId, [string]$previou
 }
 
 # -StaleReinstall: recovery\<operation>\approval.json and assets\ for the formal lane (-StaleReinstallApproval), which
-# reads and checks them as before. This only copies: the fields from the node as it is now, the assets from -From
-# ($listed: every sums-listed name with the hash the caller has checked). The decisions stay in the formal lane.
-#   a journal that names an approval: that directory as it is, nothing written;
-#   a debug journal that names none: every field and the two live checks first, all that differs in one refusal
-#   (Data['FleetStaleReinstallPreflight']) before anything is written; then the directory, the assets, the approval;
-#   no journal: the one completed directory for this acceptance, for the formal lane to replay.
+# reads and checks them. A reinstall removes whatever is installed and installs the target package, so nothing of the
+# installed package (its generation, classification, Grant, source, upgrade count, journal kind) is read: only the
+# target (accepted, the package in -From), this node and registration, the consent. ($listed: every sums-listed name
+# with the hash the caller has checked.)
+#   the directory the journal names, for this same package: returned as it is, nothing written;
+#   no journal: the one completed directory for this package, for the formal lane to replay;
+#   otherwise (no journal, a journal of any other kind, one bound to another package or to an approval that is gone):
+#   the fields and the live check first, all that differs in one refusal (Data['FleetStaleReinstallPreflight']) before
+#   anything is written; then the directory, the assets, the approval.
 function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [string]$operator, [bool]$zeroNodeConsent, $listed,
     [string]$nodeExe, [string]$tool) {
   $uuid = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
@@ -2225,9 +2125,19 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
   $recovery = Join-Path $FleetDebugRoot 'recovery'
   $made = { param($directory) $held = Join-Path $directory 'assets'
     @{ approval = (Join-Path $directory 'approval.json'); assets = $held; bootstrap = (Join-Path $held "$tag.bootstrap.ps1") } }
+  $acceptSha = try { Sha256File $acceptFile } catch { $null }
   $journalRecord = Read-FleetRecoveryEvidence (Join-Path $FleetResources.journalRoot 'operation.json') 4096 -Optional
+  $journal = Get-Key $journalRecord 'value'
+  $bound = Get-Key $journal 'recoveryApprovalSha256'
+  $journalOperation = try { Get-FleetProgressMaintenanceId $journal } catch { $null }
+  if ($bound -and $journalOperation -cmatch $uuid) {
+    $directory = Join-Path $recovery $journalOperation
+    $existing = try { Read-FleetRecoveryEvidence (Join-Path $directory 'approval.json') 16384 -Optional } catch { $null }
+    if ($existing -and $existing.sha256 -ceq $bound -and
+        (Get-Key (Get-Key $existing.value 'targetFingerprint') 'acceptance_sha256') -ceq $acceptSha) { return (& $made $directory) }
+  }
+  $replay = $null
   if (-not $journalRecord) {
-    $acceptSha = Sha256File $acceptFile
     $found = @()
     if (Get-FleetRecoveryPathItem $recovery) {
       foreach ($item in @(Get-ChildItem -LiteralPath $recovery -Directory -Force -ErrorAction Stop | Where-Object { $_.Name -cmatch $uuid })) {
@@ -2237,31 +2147,13 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
             (Get-Key (Get-Key $other.value 'targetFingerprint') 'acceptance_sha256') -ceq $acceptSha) { $found += $item.FullName }
       }
     }
-    if ($found.Count -ne 1) { throw 'FLEET_STALE_REINSTALL_JOURNAL_UNAVAILABLE' }
-    return (& $made $found[0])
+    if ($found.Count -eq 1) { $replay = $found[0] }
   }
-  $journal = $journalRecord.value
-  $bound = Get-Key $journal 'recoveryApprovalSha256'
-  $previousOperation = try { Get-FleetProgressMaintenanceId $journal } catch { $null }
-  if ($bound) {
-    if ($previousOperation -cnotmatch $uuid) { throw 'FLEET_STALE_REINSTALL_APPROVAL_REQUIRED' }
-    $directory = Join-Path $recovery $previousOperation
-    $existing = Read-FleetRecoveryEvidence (Join-Path $directory 'approval.json') 16384 -Optional
-    if (-not $existing -or $existing.sha256 -cne $bound) { throw 'FLEET_STALE_REINSTALL_APPROVAL_REQUIRED' }
-    return (& $made $directory)
-  }
-  if (-not (Get-Key $journal 'debugBaseSha256')) { throw 'FLEET_STALE_REINSTALL_JOURNAL_REFUSED' }
   $problems = [Collections.Generic.List[string]]::new()
-  $root = Join-Path $FleetResources.ciRoot 'resident'
-  $evidence = @{}
-  foreach ($source in @(@{name='current'; file='upgrade\current.json'; limit=262144},
-      @{name='receipt'; file='install\install-receipt.json'; limit=1MB})) {
-    $evidence[$source.name] = try { Read-FleetRecoveryEvidence (Join-Path $root $source.file) $source.limit } catch { $problems.Add($source.name + ':unreadable'); $null }
-  }
   $accept = try { (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($acceptFile)) }
     catch { $problems.Add('acceptance:unreadable'); $null }
   $hashes = @{}
-  foreach ($name in @($acceptFile, (Join-Path $from 'SHA256SUMS'), (Join-Path $from "$tag.first-install.SHA256SUMS"), $bootstrap)) {
+  foreach ($name in @((Join-Path $from 'SHA256SUMS'), (Join-Path $from "$tag.first-install.SHA256SUMS"), $bootstrap)) {
     $hashes[$name] = try { Sha256File $name } catch { $null }
   }
   # The node and its target are read from the server once, through the node's own connection, and judged as read.
@@ -2273,33 +2165,46 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
     $code = [string]$_.Exception.Message
     $problems.Add('live:' + $(if ($code -cmatch '^[A-Z][A-Z0-9_]+$') { $code } else { 'unreadable' })); $null
   }
-  $current = Get-Key $evidence.current 'value'
   $live = Get-Key $probe 'fleetTarget'
   $target = [ordered]@{}
   foreach ($field in @('repository','version','grant_id','receipt_id','accepted_at','request_sha256','archive_sha256','acceptance_sha256')) {
     $target[$field] = Get-Key $live $field
   }
+  # The operation before this one is the server's: what it has this node under now. Its drain receipt is carried only
+  # while the server still holds the node delisted under it.
+  $maintenance = Get-Key $probe 'maintenance'
+  # The completed directory is replayed only while that completion still holds: its install receipt in place and running,
+  # the server returned under its operation with its return receipt. Otherwise it is the past: the same package is
+  # reinstalled with a new approval (the server's operation is now that one, so the new approval's id differs).
+  if ($replay) {
+    $done = try { (Read-FleetRecoveryEvidence (Join-Path $replay 'lifecycle-receipt.json') 16384).value } catch { $null }
+    $doneReceipt = Get-Key $done 'receiptSha256'
+    if ($probe -and $doneReceipt -cmatch '^[a-f0-9]{64}$' -and (Get-Key $maintenance 'state') -ceq 'returned' -and
+        (Get-Key $maintenance 'operationId') -ceq (Get-Key $done 'maintenanceOperationId') -and
+        (Get-Key $maintenance 'receiptId') -ceq (Get-Key $done 'returnReceiptId') -and
+        (Test-FleetInstalledReceipt $doneReceipt)) { return (& $made $replay) }
+  }
+  $previousOperation = Get-Key $live 'operation_id'
+  $previousDrain = if ($previousOperation -and (Get-Key $maintenance 'state') -ceq 'delisted' -and
+    (Get-Key $maintenance 'operationId') -ceq $previousOperation) { Get-Key $maintenance 'receiptId' } else { $null }
+  $journalId = Get-Key $journal 'operationId'
   $approval = [ordered]@{ contract = 'clued.independent-ci.stale-reinstall-approval/1'; operatorSid = $operator
-    journalId = Get-Key $journal 'operationId'; maintenanceOperationId = $null; zeroNodeConsent = $zeroNodeConsent
+    journalId = $journalId; maintenanceOperationId = $null; zeroNodeConsent = $zeroNodeConsent
     nodeId = Get-Key $probe 'nodeId'; bindingId = Get-Key $probe 'bindingId'; bindingGeneration = Get-Key $probe 'bindingGeneration'
-    debugBaseSha256 = Get-Key $journal 'debugBaseSha256'; previousGrantId = Get-Key $journal 'debugGrantId'
-    previousOperationId = $previousOperation; previousDrainReceiptId = Get-Key $journal 'drainReceiptId'
-    replacementOperationId = Get-Key $current 'opId'; replacementSourceSha256 = Get-Key $current 'ciSourceManifestSha256'
-    replacementCurrentSha256 = Get-Key $evidence.current 'sha256'; replacementReceiptSha256 = Get-Key $evidence.receipt 'sha256'
-    replacedReceiptSha256 = Get-Key (Get-Key $evidence.receipt 'value') 'inheritedFrom'
+    previousOperationId = $previousOperation; previousDrainReceiptId = $previousDrain
     sourceSha256 = Get-Key $accept 'ciSourceManifestSha256'; bootstrapSha256 = Get-Key $listed "$tag.bootstrap.ps1"
     sumsSha256 = $hashes[(Join-Path $from 'SHA256SUMS')]; firstInstallSumsSha256 = $hashes[(Join-Path $from "$tag.first-install.SHA256SUMS")]
     targetFingerprint = $target }
-  if ($approval.journalId -cnotmatch '^[0-9a-f]{32}$') { $problems.Add('journalId') }
+  if ($journalRecord -and $journalId -cnotmatch '^[0-9a-f]{32}$') { $problems.Add('journalId') }
   if ($approval.bindingGeneration -isnot [int] -or $approval.bindingGeneration -lt 1) { $problems.Add('bindingGeneration') }
-  foreach ($field in @('nodeId','bindingId','replacementOperationId','previousGrantId','previousOperationId','previousDrainReceiptId')) {
-    if ($approval[$field] -cnotmatch $uuid) { $problems.Add($field) }
+  foreach ($field in @('nodeId','bindingId')) { if ($approval[$field] -cnotmatch $uuid) { $problems.Add($field) } }
+  foreach ($field in @('previousOperationId','previousDrainReceiptId')) {
+    if ($null -ne $approval[$field] -and $approval[$field] -cnotmatch $uuid) { $problems.Add($field) }
   }
-  foreach ($field in @('debugBaseSha256','replacedReceiptSha256','replacementCurrentSha256','replacementReceiptSha256','replacementSourceSha256',
-      'sourceSha256','bootstrapSha256','sumsSha256','firstInstallSumsSha256')) {
+  foreach ($field in @('sourceSha256','bootstrapSha256','sumsSha256','firstInstallSumsSha256')) {
     if ($approval[$field] -cnotmatch '^[a-f0-9]{64}$') { $problems.Add($field) }
   }
-  # The journal's binding is the one the server reports, and the target the server reports is the package in -From.
+  # A binding the journal records is the one the server reports, and the target the server reports is the package in -From.
   $same = [ordered]@{
     'journal.bindingId' = @((Get-Key $journal 'bindingId'), $approval.bindingId)
     'journal.bindingGeneration' = @((Get-Key $journal 'bindingGeneration'), $approval.bindingGeneration)
@@ -2307,25 +2212,18 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
     'fleetTarget.repository' = @($target.repository, (Get-Key $accept 'repository'))
     'fleetTarget.grant_id' = @($target.grant_id, (Get-Key $accept 'cluedDecision'))
     'fleetTarget.archive_sha256' = @($target.archive_sha256, (Get-Key $listed "$tag.tar"))
-    'fleetTarget.acceptance_sha256' = @($target.acceptance_sha256, $hashes[$acceptFile])
+    'fleetTarget.acceptance_sha256' = @($target.acceptance_sha256, $acceptSha)
     'bootstrap' = @($(if ($bootstrap -ieq (Join-Path $from "$tag.bootstrap.ps1")) { $hashes[$bootstrap] }), $approval.bootstrapSha256)
   }
-  foreach ($name in $same.Keys) { if ($null -eq $same[$name][0] -or $same[$name][0] -cne $same[$name][1]) { $problems.Add($name) } }
-  foreach ($field in @('receipt_id','accepted_at','request_sha256')) { if (-not $target[$field]) { $problems.Add('fleetTarget.' + $field) } }
-  if ($approval.previousGrantId -and $approval.previousGrantId -ceq $target.grant_id) { $problems.Add('previousGrantId:target') }
-  $approval.maintenanceOperationId = Get-FleetStaleReinstallOperationId $approval.journalId $approval.previousOperationId $target.grant_id
-  # The formal lane's own two checks of the node as it is now, here against the fields just copied.
-  if ($evidence.current -and $evidence.receipt) {
-    try { Assert-FleetStaleReinstallSource $root $approval } catch {
-      $checks = @($_.Exception.Data['FleetDebugResumeChecks'] | ForEach-Object { Get-Key $_ 'code' } | Where-Object { $_ })
-      $code = [string]$_.Exception.Message
-      if ($checks.Count) { $problems.AddRange([string[]]$checks) }
-      elseif ($code -cmatch '^[A-Z][A-Z0-9_]+(?::[A-Za-z0-9_.,:-]*)?$') { $problems.Add($code) }
-      else { $problems.Add('source:unreadable') }
-    }
+  foreach ($name in $same.Keys) {
+    if ($name -clike 'journal.*' -and $null -eq $same[$name][0]) { continue }
+    if ($null -eq $same[$name][0] -or $same[$name][0] -cne $same[$name][1]) { $problems.Add($name) }
   }
+  foreach ($field in @('receipt_id','accepted_at','request_sha256')) { if (-not $target[$field]) { $problems.Add('fleetTarget.' + $field) } }
+  $approval.maintenanceOperationId = Get-FleetStaleReinstallOperationId $journalId $approval.nodeId $approval.bindingId $approval.bindingGeneration $previousOperation $target.grant_id
+  if (-not $journalRecord) { $approval.journalId = $approval.maintenanceOperationId.Replace('-', '') }
   if ($probe) {
-    try { $null = Assert-FleetStaleReinstallProbe $probe $approval $approval.previousOperationId } catch {
+    try { $null = Assert-FleetStaleReinstallProbe $probe $approval $previousOperation } catch {
       $code = [string]$_.Exception.Message
       $problems.Add($(if ($code -cmatch '^[A-Z][A-Z0-9_]+(?::[A-Za-z0-9_.,:-]*)?$') { $code } else { 'probe:unreadable' }))
     }
@@ -2352,7 +2250,7 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
     }
     $null = Copy-ToWork $file.FullName $assets $sha
   }
-  # Not named by the journal yet: the same directory, the snapshot as the node is now.
+  # Not named by the journal yet: the same directory, the approval as the server is now.
   Write-FleetJournalJson (Join-Path $directory 'approval.json') $approval
   & $made $directory
 }
@@ -2385,29 +2283,61 @@ function Assert-FleetStaleReinstallBinding($approval, $context) {
       $context.acceptanceSha256 -cne $approval.targetFingerprint.acceptance_sha256) { throw 'FLEET_STALE_REINSTALL_SUBJECT_CHANGED' }
 }
 
-function New-FleetStaleReinstallProgress($context, $previous, $record, $replacement) {
+# The journal as it lies, whatever lane, mode, package or generation wrote it: only that it is this machine's and this
+# operator's. A reinstall that takes it over keeps its operation (the connection carried under it) and nothing else.
+function Read-FleetStaleReinstallJournal([string]$file, $context) {
+  $record = Read-FleetRecoveryEvidence $file 4096 -Optional
+  if (-not $record) { return }
+  $value = $record.value
+  if ((Get-Key $value 'contract') -cne 'clued.fleet.lifecycle-progress/1' -or (Get-Key $value 'operationId') -cnotmatch '^[0-9a-f]{32}$') {
+    throw 'FLEET_PROGRESS_REFUSED'
+  }
+  foreach ($key in @('machine','operatorSid')) {
+    if ((Get-Key $value $key) -cne $context[$key]) { throw ('FLEET_PROGRESS_DIFFERS:' + $key) }
+  }
+  $value
+}
+
+# The journal names this approval: the formal lane resumes it.
+function Test-FleetStaleReinstallBound($journal, $record) {
+  [bool]($journal -and (Get-Key $journal 'recoveryApprovalSha256') -ceq $record.sha256 -and
+    $journal.operationId -ceq $record.value.journalId -and (Get-FleetProgressMaintenanceId $journal) -ceq $record.value.maintenanceOperationId)
+}
+
+# A new cursor for this approval in place of whatever was there ($previous: the journal, or nothing). Only this node and
+# registration are checked against it; the server's operation before this one is carried when the server has the node
+# delisted under it.
+function New-FleetStaleReinstallProgress($context, $previous, $record) {
   $approval = $record.value
   Assert-FleetStaleReinstallBinding $approval $context
-  if ($previous.operationId -cne $approval.journalId -or (Get-Key $previous 'debugBaseSha256') -cne $approval.debugBaseSha256 -or
-      (Get-Key $previous 'debugGrantId') -cne $approval.previousGrantId -or
-      (Get-FleetProgressMaintenanceId $previous) -cne $approval.previousOperationId -or
-      (Get-Key $previous 'drainReceiptId') -cne $approval.previousDrainReceiptId -or
-      (Get-Key $previous 'bindingId') -cne $approval.bindingId -or (Get-Key $previous 'bindingGeneration') -ne $approval.bindingGeneration -or
-      (Get-Key $replacement 'classification') -cne 'Replaced' -or $replacement.grantId -cne $approval.previousGrantId -or
-      $replacement.replacementOperationId -cne $approval.replacementOperationId -or
-      $replacement.previousReceiptSha256 -cne $approval.replacedReceiptSha256 -or
-      $replacement.currentSha256 -cne $approval.replacementCurrentSha256 -or
-      $replacement.sourceSha256 -cne $approval.replacementSourceSha256 -or
-      $replacement.installReceiptSha256 -cne $approval.replacementReceiptSha256) { throw 'FLEET_STALE_REINSTALL_PREDECESSOR_CHANGED' }
+  if (($previous -and $previous.operationId -cne $approval.journalId) -or
+      ((Get-Key $previous 'bindingId') -and $previous.bindingId -cne $approval.bindingId) -or
+      ((Get-Key $previous 'bindingGeneration') -and $previous.bindingGeneration -ne $approval.bindingGeneration)) {
+    throw 'FLEET_STALE_REINSTALL_PREDECESSOR_CHANGED'
+  }
   $next = New-FleetProgress $context 'Reinstall'
-  $next.operationId = $previous.operationId
+  $next.operationId = $approval.journalId
   $next.maintenanceOperationId = $approval.maintenanceOperationId
   $next.bindingId = $approval.bindingId
   $next.bindingGeneration = $approval.bindingGeneration
   $next.recoveryApprovalSha256 = $record.sha256
-  $next.previousOperationId = $approval.previousOperationId
-  $next.previousDrainReceiptId = $approval.previousDrainReceiptId
+  if ((Get-Key $approval 'previousOperationId') -and (Get-Key $approval 'previousDrainReceiptId')) {
+    $next.previousOperationId = $approval.previousOperationId
+    $next.previousDrainReceiptId = $approval.previousDrainReceiptId
+  }
   $next
+}
+
+# Where the formal stale lane starts: the journal its approval wrote ($progress, read by Read-FleetProgress) is resumed
+# while that is still its own work (before or in cleanup, finished, or past cleanup with nothing or this package
+# installed). Anything else, no journal, a journal of any other kind ($journal), or a resume overtaken by what is
+# installed now, is taken over with a new cursor for this approval: a whole reinstall, not a refusal.
+function Get-FleetStaleReinstallStart($context, $record, $progress, $journal, [string]$residentRoot) {
+  Assert-FleetStaleReinstallBinding $record.value $context
+  if ($progress -and ($progress.step -cin @('intent','cleanup','complete') -or (Test-FleetStaleReinstallRetrySource $residentRoot $context))) {
+    return @{ progress = $progress; takeover = $false }
+  }
+  @{ progress = (New-FleetStaleReinstallProgress $context $journal $record); takeover = $true }
 }
 
 # The live probe's clock, its one reading (a test gives its fixture time here instead of the machine's).
@@ -2423,23 +2353,19 @@ function Get-FleetStaleReinstallProbe($connection, $approval, [string]$expectedO
 
 function Assert-FleetStaleReinstallProbe($probe, $approval, [string]$expectedOperation) {
   $target = Get-Key $probe 'fleetTarget'
-  $holder = Get-Key $target 'holder_package'
   $now = Get-FleetStaleReinstallNow
   $expires = [DateTimeOffset]::MinValue
-  # Every item that refuses is named, not only the first.
+  # Every item that refuses is named, not only the first. This node, this registration, a target the server lets it
+  # reinstall to now; nothing of the package installed (holder_package) or of duty is read.
+  $expected = @($approval.maintenanceOperationId, $(if ($expectedOperation) { $expectedOperation } else { $null }))
   $items = [ordered]@{
     'nodeId' = (Get-Key $probe 'nodeId') -cne $approval.nodeId
     'bindingId' = (Get-Key $probe 'bindingId') -cne $approval.bindingId
     'bindingGeneration' = (Get-Key $probe 'bindingGeneration') -ne $approval.bindingGeneration
-    'onDuty' = (Get-Key $probe 'onDuty') -cne $false
     'expiresAt' = -not [DateTimeOffset]::TryParse((Get-Key $probe 'expiresAt'), [ref]$expires) -or $expires -le $now
     'reinstall_eligible' = (Get-Key $target 'reinstall_eligible') -cne $true
     'reinstall_busy' = (Get-Key $target 'reinstall_busy') -cne $false
-    'holder_package.maintenance' = (Get-Key $holder 'maintenance') -cne 'delisted'
-    'holder_package.grantId' = (Get-Key $holder 'grantId') -cne $approval.previousGrantId
-    'holder_package.classification' = (Get-Key $holder 'classification') -cne 'previous'
-    'holder_package.source' = (Get-Key $holder 'source') -cne $approval.replacementSourceSha256
-    'operation_id' = (Get-Key $target 'operation_id') -cnotin @($expectedOperation,$approval.maintenanceOperationId)
+    'operation_id' = (Get-Key $target 'operation_id') -cnotin $expected
     'has_other_healthy' = (Get-Key $target 'has_other_healthy') -isnot [bool]
   }
   $refused = @($items.Keys | Where-Object { $items[$_] })
@@ -2499,23 +2425,23 @@ function Assert-FleetStaleReinstallSource([string]$root, $approval) {
       (Get-Key $current.value 'opId') -cne $approval.replacementOperationId) { throw 'FLEET_STALE_REINSTALL_SOURCE_CHANGED' }
 }
 
-function Assert-FleetStaleReinstallRetrySource([string]$root, $context) {
+# A resume past cleanup finds nothing installed, or this package (as installed, whatever its upgrade count). Anything
+# else means the resume is stale: the caller takes it over as a whole reinstall instead of refusing.
+function Test-FleetStaleReinstallRetrySource([string]$root, $context) {
   $current = Read-FleetRecoveryEvidence (Join-Path $root 'upgrade\current.json') -Optional
   $receipt = Read-FleetRecoveryEvidence (Join-Path $root 'install\install-receipt.json') 1MB -Optional
-  if (-not ($current -or $receipt)) { return }
+  if (-not ($current -or $receipt)) { return $true }
   $package = Get-Key (Get-Key $receipt 'value') 'installedPackage'
-  if (-not $receipt -or ($current -and ((Get-Key $current.value 'generation') -ne 1 -or
-        (Get-Key $current.value 'installReceiptSha256') -cne $receipt.sha256)) -or
+  -not (-not $receipt -or ($current -and (Get-Key $current.value 'installReceiptSha256') -cne $receipt.sha256) -or
       (Get-Key $package 'archiveSha256') -cne $context.archiveSha256 -or
       (Get-Key $package 'ciSourceManifestSha256') -cne $context.sourceSha256 -or
-      (Get-Key $package 'version') -cne $context.version -or (Get-Key $package 'commit') -cne $context.commit) {
-    throw 'FLEET_STALE_REINSTALL_SOURCE_CHANGED'
-  }
+      (Get-Key $package 'version') -cne $context.version -or (Get-Key $package 'commit') -cne $context.commit)
 }
 
 function Assert-FleetStaleReinstallUpgraderStopped {
+  # No upgrader service at all (an older generation, or one half removed) is stopped.
   $upgrader = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIUpgrader' })
-  if ($upgrader.Count -ne 1 -or $upgrader[0].State -cne 'Stopped' -or $upgrader[0].ProcessId -ne 0) {
+  if ($upgrader.Count -gt 1 -or ($upgrader.Count -eq 1 -and ($upgrader[0].State -cne 'Stopped' -or $upgrader[0].ProcessId -ne 0))) {
     throw 'FLEET_STALE_REINSTALL_UPGRADER_BUSY'
   }
   $prefix = Join-Path $FleetResources.ciRoot 'resident\upgrader\'
@@ -2549,7 +2475,7 @@ function Assert-FleetStaleReinstallResidentIdle([string]$root) {
 # src\service-main.mjs) is left running.
 function Test-FleetStaleReinstallResidentStopped {
   $resident = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIResident' })
-  if ($resident.Count -ne 1 -or $resident[0].State -cne 'Stopped' -or $resident[0].ProcessId -ne 0) { return $false }
+  if ($resident.Count -gt 1 -or ($resident.Count -eq 1 -and ($resident[0].State -cne 'Stopped' -or $resident[0].ProcessId -ne 0))) { return $false }
   $tree = Join-Path $FleetResources.ciRoot 'resident\resident\'
   $node = Join-Path $FleetResources.ciRoot 'resident\runtime\node.exe'
   foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction Stop)) {
@@ -2564,18 +2490,17 @@ function Assert-FleetStaleReinstallResidentStopped {
   if (-not (Test-FleetStaleReinstallResidentStopped)) { throw 'FLEET_STALE_REINSTALL_RESIDENT_RESTARTED' }
 }
 
-# The stale reinstall host step's fence around the old resident and the upgrader, entered after the entry check.
+# The stale reinstall host step's fence around the old resident and the upgrader, entered after the entry check. What
+# is installed, of whatever generation, is not read: the old resident is stopped through the SCM, never asked, and a
+# batch it held is not waited for (its lease runs out and another node takes the work). Services that are not there
+# (an older generation, a half-removed node) are stopped already.
 function Enter-FleetStaleReinstallFence([string]$residentRoot, $approval, $context, $recoveryFence) {
-  Assert-FleetStaleReinstallSource $residentRoot $approval
   $target = Get-FleetStaleReinstallProbe $context.nodeConnection $approval $approval.previousOperationId
   if (-not $target.has_other_healthy -and -not $approval.zeroNodeConsent) { throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' }
-  # The old resident is stopped through the SCM, never asked: an older generation's idle answer is not
-  # this package's to rely on. Its own status, read before and after, shows no batch.
-  Assert-FleetStaleReinstallResidentIdle $residentRoot
   $resident = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIResident' })
-  if ($resident.Count -ne 1 -or $resident[0].State -cnotin @('Running','Stopped')) { throw 'FLEET_STALE_REINSTALL_RESIDENT_BUSY' }
-  Assert-FleetServiceOwnership $resident[0]
-  if ($resident[0].State -ceq 'Running') {
+  if ($resident.Count -gt 1 -or ($resident.Count -eq 1 -and $resident[0].State -cnotin @('Running','Stopped'))) { throw 'FLEET_STALE_REINSTALL_RESIDENT_BUSY' }
+  if ($resident.Count) { Assert-FleetServiceOwnership $resident[0] }
+  if ($resident.Count -and $resident[0].State -ceq 'Running') {
     $recoveryFence.residentStoppedByUs = $true
     Stop-Service -Name $resident[0].Name -ErrorAction Stop
   }
@@ -2586,28 +2511,26 @@ function Enter-FleetStaleReinstallFence([string]$residentRoot, $approval, $conte
     if ((Get-FleetStaleReinstallNow) -gt $until) { throw 'FLEET_STALE_REINSTALL_RESIDENT_NOT_STOPPED' }
     Wait-FleetStaleReinstallClock 2
   }
-  Assert-FleetStaleReinstallResidentIdle $residentRoot
-  Assert-FleetStaleReinstallSource $residentRoot $approval
   $upgrader = @(Get-FleetServices | Where-Object { $_.Name -ceq 'CluedCIUpgrader' })
-  if ($upgrader.Count -ne 1 -or $upgrader[0].State -cnotin @('Running','Stopped')) { throw 'FLEET_STALE_REINSTALL_UPGRADER_BUSY' }
-  Assert-FleetServiceOwnership $upgrader[0]
-  # The installed upgrader has no lifecycle mutex. Stop its confirmed idle SCM
-  # writer gracefully now that the old resident is stopped.
-  if ($upgrader[0].State -ceq 'Running') {
+  if ($upgrader.Count -gt 1 -or ($upgrader.Count -eq 1 -and $upgrader[0].State -cnotin @('Running','Stopped'))) { throw 'FLEET_STALE_REINSTALL_UPGRADER_BUSY' }
+  if ($upgrader.Count) { Assert-FleetServiceOwnership $upgrader[0] }
+  # The installed upgrader has no lifecycle mutex. Stop its SCM writer gracefully now that the old resident is stopped.
+  if ($upgrader.Count -and $upgrader[0].State -ceq 'Running') {
     $recoveryFence.stoppedByUs = $true
     Stop-Service -Name $upgrader[0].Name -ErrorAction Stop
   }
   Assert-FleetStaleReinstallUpgraderStopped
-  Assert-FleetStaleReinstallSource $residentRoot $approval
   $null = Get-FleetStaleReinstallProbe $context.nodeConnection $approval $approval.previousOperationId
-  $context.recoveryCarrierReceiptSha256 = $approval.replacementReceiptSha256
+  # The carriers are kept as the receipt installed at this moment names them (none when nothing is installed).
+  $liveReceipt = Read-FleetRecoveryEvidence (Join-Path $residentRoot 'install\install-receipt.json') 1MB -Optional
+  $context.recoveryCarrierReceiptSha256 = Get-Key $liveReceipt 'sha256'
   $context.verifyRemovalSubject = {
     param($ctx)
     Assert-FleetStaleReinstallResidentStopped
     Assert-FleetStaleReinstallUpgraderStopped
-    Assert-FleetStaleReinstallSource $residentRoot $approval
     $null = Get-FleetStaleReinstallProbe $context.nodeConnection $approval $approval.previousOperationId
-    if ($ctx.maintenance.operationId -cne $ctx.operationId -or $ctx.drainProgress.drainReceiptId -ceq $approval.previousDrainReceiptId) {
+    if ($ctx.maintenance.operationId -cne $ctx.operationId -or
+        ($approval.previousDrainReceiptId -and $ctx.drainProgress.drainReceiptId -ceq $approval.previousDrainReceiptId)) {
       throw 'FLEET_STALE_REINSTALL_DRAIN_CHANGED'
     }
     $gate = Invoke-FleetMaintenance -Phase 'before-remove' -Context $ctx
@@ -2622,7 +2545,6 @@ function Exit-FleetStaleReinstallFence([string]$residentRoot, $approval, $recove
   # The upgrader first: its start checks an empty inbox and no PAUSED, which a resident started before it could change.
   if ($recoveryFence.stoppedByUs -and -not $recoveryFence.cleanupOwned) {
     try {
-      Assert-FleetStaleReinstallSource $residentRoot $approval
       Assert-FleetStaleReinstallUpgraderStopped
       Start-Service -Name 'CluedCIUpgrader' -ErrorAction Stop
     } catch { $unconfirmed.Add('FLEET_STALE_REINSTALL_UPGRADER_RESTART_UNCONFIRMED') }
@@ -3100,6 +3022,7 @@ function Invoke-Stage {
       $journalRoot = $FleetResources.journalRoot
       $progressFile = Join-Path $journalRoot 'operation.json'
       $progress = $null
+      $staleJournal = $null
       Assert-FleetLocalPath $journalRoot
       $entryScript = Join-Path $residentTree 'windows\fleet-reinstall-interactive.ps1'
       $manualInstall = -not ($delivery -or $DebugBase -or $Reset -or $recoveryRecord) -and $Action -ceq 'Install'
@@ -3112,8 +3035,14 @@ function Invoke-Stage {
       }
       if ($null -ne (Get-FleetPathItem $journalRoot)) {
         Assert-FleetJournalRoot $journalRoot
-        $progress = if ($recoveryRecord) { Read-FleetProgress $progressFile $context -PreviousDebugBase $approval.debugBaseSha256 }
-          else { Read-FleetProgress $progressFile $context -ArchiveStaleFresh -RetargetReinstall -ReadPreviousCompletedReinstall:($hasTargetPreview -or $delivery) }
+        # The stale lane resumes only a journal its own approval wrote; any other journal, of whatever lane, mode,
+        # package or generation, is the predecessor its reinstall takes over below.
+        if ($recoveryRecord) {
+          $staleJournal = Read-FleetStaleReinstallJournal $progressFile $context
+          $progress = if (Test-FleetStaleReinstallBound $staleJournal $recoveryRecord) { Read-FleetProgress $progressFile $context } else { $null }
+        } else {
+          $progress = Read-FleetProgress $progressFile $context -ArchiveStaleFresh -RetargetReinstall -ReadPreviousCompletedReinstall:($hasTargetPreview -or $delivery)
+        }
         if ($null -eq $progress) {
           if ([IO.Directory]::Exists($journalRoot) -and @(Get-ChildItem -LiteralPath $journalRoot -Force -ErrorAction Stop).Count -eq 0) {
             [IO.Directory]::Delete($journalRoot)
@@ -3122,9 +3051,8 @@ function Invoke-Stage {
       }
       if ($recoveryRecord) {
         $context.recoveryResult = Join-Path (Split-Path -Parent $StaleReinstallApproval) 'lifecycle-receipt.json'
-        if (-not $progress) {
-          Assert-FleetLocalPath $context.recoveryResult
-          if (-not [IO.File]::Exists($context.recoveryResult)) { throw 'FLEET_STALE_REINSTALL_JOURNAL_UNAVAILABLE' }
+        Assert-FleetLocalPath $context.recoveryResult
+        if (-not $progress -and -not $staleJournal -and [IO.File]::Exists($context.recoveryResult)) {
           $kitRecord = Get-Key (Read-FleetRecoveryEvidence $protected.kit 16MB).value 'record'
           $tool = Join-Path $residentTree 'tools\secret-fingerprint.mjs'
           $context.nodeConnection = Connect-FleetMaintenance $kitRecord $null $protected.node $tool
@@ -3135,16 +3063,14 @@ function Invoke-Stage {
           return
         }
       }
-      if (-not $recoveryRecord -and (Get-Key $progress 'recoveryApprovalSha256')) { throw 'FLEET_STALE_REINSTALL_APPROVAL_REQUIRED' }
+      # An unfinished stale reinstall is finished by its own lane; a finished one is the past any lane installs over.
+      if (-not $recoveryRecord -and (Get-Key $progress 'recoveryApprovalSha256') -and $progress.step -cne 'complete') {
+        throw 'FLEET_STALE_REINSTALL_APPROVAL_REQUIRED'
+      }
       if ($DebugBase -and $progress) {
         Set-FleetDebugLifecycleStep $context 'reinstall-route'
         $debugLauncherLog = Join-Path $journalRoot ('launcher-' + $progress.operationId + '.jsonl')
         $candidate = Get-FleetDebugCompanionResume $context $progress $debugLauncherLog $residentTree
-        if ((Get-Key $candidate 'classification') -ceq 'Replaced') {
-          $verdict = @{status='BOOTSTRAP_STAGE_FAILED'; code='FLEET_DEBUG_COMPANION_RESUME_REPLACED'; step='reinstall-route'
-            operationId=$progress.operationId; detail=$candidate}
-          return
-        }
       }
       # A result can outlive its completed journal. An exact replay can only
       # report the verified result, even if its original caller lost the reply.
@@ -3228,8 +3154,9 @@ function Invoke-Stage {
         $kitRecord = Get-Key ($kitJson.DeserializeObject([IO.File]::ReadAllText($protected.kit))) 'record'
         $fingerprintTool = Join-Path $residentTree 'tools\secret-fingerprint.mjs'
         $carriedSite = $null
-        if ($progress) {
-          $priorCarry = Get-FleetCarryDirectory $progress
+        $carrySubject = if ($progress) { $progress } else { $staleJournal }
+        if ($carrySubject) {
+          $priorCarry = Get-FleetCarryDirectory $carrySubject
           if ($null -ne (Get-FleetPathItem $priorCarry)) {
             Assert-FleetJournalRoot $priorCarry
             $carriedSite = Get-Key (Read-FleetConnectionJson (Join-Path $priorCarry 'metadata.json')) 'rpcSite'
@@ -3240,54 +3167,35 @@ function Invoke-Stage {
         $context.bindingGeneration = $context.nodeConnection.generation
         Set-FleetDebugLifecycleStep $context 'reinstall-route'
         if ($recoveryRecord) {
-          Assert-FleetStaleReinstallBinding $approval $context
-          $isPrior = [bool](Get-Key $progress 'debugBaseSha256')
-          if ($isPrior) {
-            $historicalLog = Join-Path $journalRoot ('launcher-' + $progress.operationId + '.jsonl')
-            $replacement = Get-FleetDebugCompanionResume $context $progress $historicalLog $residentTree
-            $next = New-FleetStaleReinstallProgress $context $progress $recoveryRecord $replacement
-          } elseif ((Get-Key $progress 'recoveryApprovalSha256') -cne $recoveryRecord.sha256 -or
-              $progress.operationId -cne $approval.journalId -or
-              (Get-FleetProgressMaintenanceId $progress) -cne $approval.maintenanceOperationId) {
-            throw 'FLEET_STALE_REINSTALL_JOURNAL_CHANGED'
-          }
+          $residentRoot = Join-Path $FleetResources.ciRoot 'resident'
+          $start = Get-FleetStaleReinstallStart $context $recoveryRecord $progress $staleJournal $residentRoot
+          $progress = $start.progress
           $context.reinstallOperation = $approval.maintenanceOperationId
-          $context.reinstallResume = -not $isPrior
+          $context.reinstallResume = -not $start.takeover
           $context.zeroNodeConsent = $approval.zeroNodeConsent
           $context.previewReceipt = $context.grantId + '.' + $context.acceptanceSha256
-          $residentRoot = Join-Path $FleetResources.ciRoot 'resident'
-          $oldReceiptFile = Join-Path $residentRoot 'install\install-receipt.json'
-          Assert-FleetLocalPath $oldReceiptFile
-          $needsFence = $isPrior -or ((Get-FleetPathItem $oldReceiptFile) -and
-            (Sha256File $oldReceiptFile) -ceq $approval.replacementReceiptSha256)
-          if ($needsFence) {
+          if ($progress.step -cin @('intent','cleanup')) {
+            # The delivery entry an installed package registered is checked when it can be read; what an older
+            # generation never wrote, or a half-removed node lost, is no reason to refuse removing it.
             $entryEvidence = Get-FleetReinstallEntryEvidence
-            if (-not $entryEvidence -or (Get-Key $entryEvidence 'problem') -or $entryEvidence.operatorSid -cne $context.operatorSid) {
-              throw 'FLEET_REINSTALL_ENTRY_CHECK_FAILED'
+            if ($entryEvidence -and -not (Get-Key $entryEvidence 'problem')) {
+              if ($entryEvidence.operatorSid -cne $context.operatorSid) { throw 'FLEET_REINSTALL_ENTRY_CHECK_FAILED' }
+              . $entryScript
+              Assert-FleetReinstallEntry $entryEvidence.operatorSid $entryEvidence.entrySha256
             }
-            . $entryScript
-            Assert-FleetReinstallEntry $entryEvidence.operatorSid $entryEvidence.entrySha256
             Enter-FleetStaleReinstallFence $residentRoot $approval $context $recoveryFence
-          } elseif ($progress.step -ceq 'intent') { throw 'FLEET_STALE_REINSTALL_SOURCE_CHANGED' }
-          else { Assert-FleetStaleReinstallRetrySource $residentRoot $context }
-          if ($isPrior) {
+          }
+          if ($start.takeover -and $staleJournal) {
+            # The predecessor's record, kept beside the approval when it can be; nothing decides on it.
             $evidenceDir = Split-Path -Parent $StaleReinstallApproval
-            foreach ($pair in @(@{from=$historicalLog;name='previous-launch.jsonl'}, @{from=$progressFile;name='previous-operation.json'})) {
-              $saved = Join-Path $evidenceDir $pair.name
-              Assert-FleetLocalPath $saved
-              if ([IO.File]::Exists($saved)) {
-                Assert-FleetDeliveryTrust $saved
-                if ((Sha256File $saved) -cne (Sha256File $pair.from)) { throw 'FLEET_STALE_REINSTALL_HISTORY_CHANGED' }
-              } else {
-                $pending = $saved + '.pending'
-                Assert-FleetLocalPath $pending
-                [IO.File]::Copy($pair.from, $pending, $true)
-                if ((Sha256File $pending) -cne (Sha256File $pair.from)) { throw 'FLEET_STALE_REINSTALL_HISTORY_CHANGED' }
-                [IO.File]::Move($pending, $saved)
-              }
+            foreach ($pair in @(@{from=(Join-Path $journalRoot ('launcher-' + $staleJournal.operationId + '.jsonl')); name='previous-launch.jsonl'},
+                @{from=$progressFile; name='previous-operation.json'})) {
+              try {
+                $saved = Join-Path $evidenceDir $pair.name
+                Assert-FleetLocalPath $saved
+                if ([IO.File]::Exists($pair.from) -and -not [IO.File]::Exists($saved)) { [IO.File]::Copy($pair.from, $saved, $false) }
+              } catch { }
             }
-            Write-FleetJournalJson (Join-Path $evidenceDir 'replacement.json') $replacement
-            $progress = $next
           }
         }
         if ($DebugBase -and $candidate) {

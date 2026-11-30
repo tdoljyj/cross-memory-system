@@ -53,7 +53,6 @@ Unified Record 的最低逻辑字段：
 ### Task
 
 - 状态机：`backlog → ready → in_progress → done`，并允许进入 `blocked` 或 `cancelled`；非法跳转由写服务拒绝。
-- “每个项目一个 Now”是默认查询/展示规则，不做数据库硬唯一约束，以免阻断批量迁移与恢复。
 - 任务完成与相关 State 前移必须在同一事务中成功或回滚。
 
 ### Decision

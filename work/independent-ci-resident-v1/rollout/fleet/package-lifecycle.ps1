@@ -316,7 +316,7 @@ function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [s
 
 # The node and its fleet target as the server holds them at this moment: the connection's own self read, then the
 # maintenance status for the binding it names. Nothing is taken from the Broker's cached projection; a status without
-# the target or the duty is refused, not filled in.
+# the target is refused, not filled in.
 function Read-FleetLiveProbe($connection) {
   $self = Invoke-FleetNodeRpc $connection 'clued_ci_connection_self_v1' @{scope=$connection.scope}
   $registered = Get-Key $self 'node'
@@ -328,11 +328,10 @@ function Read-FleetLiveProbe($connection) {
   # The reply is the serializer's Dictionary[string,object] (Hashtable in tests): its keys are asked with ContainsKey.
   if ($reply -isnot [Collections.IDictionary] -or (Get-Key $reply 'status') -cne 'ok' -or (Get-Key $reply 'node_id') -cne $read.node_id -or
       (Get-Key $reply 'binding_generation') -ne $read.binding_generation) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
-  if (-not $reply.ContainsKey('fleet_target') -or -not $reply.ContainsKey('on_duty') -or $reply['on_duty'] -isnot [bool]) {
-    throw 'FLEET_MAINTENANCE_STATUS_INCOMPLETE'
-  }
+  if (-not $reply.ContainsKey('fleet_target')) { throw 'FLEET_MAINTENANCE_STATUS_INCOMPLETE' }
   @{ nodeId = $read.node_id; bindingId = (Get-Key $self 'binding_id'); bindingGeneration = $read.binding_generation
-    onDuty = $reply['on_duty']; expiresAt = (Get-Key $self 'connection_expires_at'); fleetTarget = $reply['fleet_target'] }
+    expiresAt = (Get-Key $self 'connection_expires_at'); fleetTarget = $reply['fleet_target']
+    maintenance = @{ state = (Get-Key $reply 'state'); operationId = (Get-Key $reply 'operation_id'); receiptId = (Get-Key $reply 'receipt_id') } }
 }
 
 function Get-FleetPreservedConnection($Context, [string]$carry, [string]$nodeExe, [string]$tool) {
@@ -1764,11 +1763,18 @@ function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh,
   if ($value.contract -cne 'clued.fleet.lifecycle-progress/1' -or $value.operationId -cnotmatch '^[0-9a-f]{32}$' -or
       $value.mode -cnotin @('Fresh','Reinstall','Rollback','Retire') -or
       $value.step -cnotin @('intent','cleanup','install','launcher','verify','return','complete')) { throw 'FLEET_PROGRESS_REFUSED' }
-  foreach ($key in @('machine','operatorSid','action')) {
-    if ($value[$key] -cne $context[$key]) { throw ('FLEET_PROGRESS_DIFFERS:' + $key) }
-  }
   $fromDebug = Get-Key $value 'debugBaseSha256'
   $toDebug = $context['debugBaseSha256']
+  # A formal reinstall takes over what another package or operation left here, of any lane or mode: a debug round's,
+  # a rollback's or a retirement's journal is the past, kept only for its local cursor (PLAN-cicd-endstate-s6-s8-20261130
+  # section 11). The Broker's delivery always does so under its own operation.
+  $takeOver = $RetargetReinstall -and $context.action -ceq 'Install' -and -not $toDebug -and
+    $value.archiveSha256 -cmatch '^[0-9a-f]{64}$' -and $value.acceptanceSha256 -cmatch '^[0-9a-f]{64}$'
+  foreach ($key in @('machine','operatorSid','action')) {
+    if ($value[$key] -ceq $context[$key]) { continue }
+    if ($key -ceq 'action' -and $takeOver -and $value.action -cin @('Rollback','Retire')) { return New-FleetRetargetedReinstallProgress $context $value }
+    throw ('FLEET_PROGRESS_DIFFERS:' + $key)
+  }
   if ($PreviousDebugBase -and $fromDebug) {
     if ($fromDebug -cne $PreviousDebugBase -or $toDebug -or $value.mode -cne 'Reinstall') { throw 'FLEET_DEBUG_BASE_CHANGED' }
     return $value
@@ -1778,6 +1784,7 @@ function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh,
     if (-not $RetargetReinstall -and $fromDebug -cne $toDebug) { throw 'FLEET_PROGRESS_DIFFERS:debugBaseSha256' }
     if ($RetargetReinstall -and ($fromDebug -cne $toDebug -or $value.archiveSha256 -cne $context.archiveSha256 -or
         $value.acceptanceSha256 -cne $context.acceptanceSha256)) {
+      if ($takeOver -and ($value.mode -cne 'Reinstall' -or $context['reinstallOperation'])) { return New-FleetRetargetedReinstallProgress $context $value }
       if ($value.mode -cne 'Reinstall' -or ($toDebug -and -not $fromDebug -and
           ($value.archiveSha256 -cne $context.debugBaseArchiveSha256 -or $value.acceptanceSha256 -cne $toDebug))) {
         throw 'FLEET_DEBUG_PREVIOUS_OPERATION_REFUSED'
@@ -1826,9 +1833,8 @@ function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh,
       [IO.Directory]::Move($root, $archive)
       return $null
     }
-    if ($RetargetReinstall -and $context.action -ceq 'Install' -and $value.mode -ceq 'Reinstall' -and
-        $value.archiveSha256 -cmatch '^[0-9a-f]{64}$' -and $value.acceptanceSha256 -cmatch '^[0-9a-f]{64}$') {
-      if ($value.step -ceq 'complete') {
+    if ($takeOver) {
+      if ($value.mode -ceq 'Reinstall' -and $value.step -ceq 'complete') {
         if ($ReadPreviousCompletedReinstall) { return $value }
         throw 'FLEET_REINSTALL_FINISH_PREVIOUS_TARGET'
       }

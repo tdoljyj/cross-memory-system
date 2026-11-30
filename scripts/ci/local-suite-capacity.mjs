@@ -68,9 +68,18 @@ export function suiteNeeds(suite, mode, directory) {
   return peak === null ? fallback : { memory: Math.ceil(peak * (1 + PEAK_MARGIN)), peak };
 }
 
-// Keeps only the last peak. A failure leaves the need at its previous value.
-export function recordSuitePeak(directory, suite, mode, bytes) {
+// Keeps the last peak of a run that ended on its own. A preempted or interrupted
+// run saw only part of its peak, so it may raise the record but never lower it.
+// A failure leaves the need at its previous value.
+export function recordSuitePeak(directory, suite, mode, bytes, { partial = false } = {}) {
   const file = peakFile(directory, suite, mode);
+  if (partial) {
+    let previous = null;
+    try { previous = readPeak(file); } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (previous !== null && previous >= bytes) return;
+  }
   mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}-${randomUUID()}.tmp`;
   writeFileSync(temp, String(bytes));
@@ -146,11 +155,17 @@ export function suiteCapacityShortfalls(need, sample, holders) {
   // need, one without a published need (legacy ticket) the 8 GiB fallback.
   // Live suites take no CPU here: their load is in the idle sample already and
   // they run below normal priority, so oversubscription only slows them.
+  // With no live holder the memory need is capped at the 8 GiB default: a
+  // record above what the host can give (a leak, or a suite near the whole
+  // host) would otherwise keep this suite, and every suite that takes the
+  // largest record, out for good. Its run rewrites the record, and the suspend
+  // line still stops it if the host runs short.
+  const wanted = (key) => key === 'cpu' || holders.length > 0 ? need[key] : Math.min(need[key], DEFAULT_SUITE_BYTES);
   const labels = { physical: 'physical memory', commit: 'commit headroom', cpu: 'CPU' };
   const reserved = (key) => key === 'cpu' ? 0 : holders.reduce((sum, holder) => {
     const own = Number.isFinite(holder.need) ? holder.need : DEFAULT_SUITE_BYTES;
     return sum + (Number.isFinite(holder.used) ? Math.max(0, own - holder.used) : own);
   }, 0);
-  return Object.keys(labels).filter((key) => !Number.isFinite(sample[key]) || sample[key] - reserved(key) < need[key])
+  return Object.keys(labels).filter((key) => !Number.isFinite(sample[key]) || sample[key] - reserved(key) < wanted(key))
     .map((key) => labels[key]);
 }

@@ -376,11 +376,11 @@ export function residentSelfPull({ root, repository, clock = Date.now,
         await update(projected.phase, projected);
         return;
       }
-      const ineligible = maintenance === 'reserve' || maintenance === 'repair' || (onDuty && target.has_other_healthy) ||
-        target.reinstall_eligible !== true;
+      // 重装不等交接：当班与否都照样提交，节点手上的活随租约到期由别的节点接走。
+      const ineligible = maintenance === 'reserve' || maintenance === 'repair' || target.reinstall_eligible !== true;
       if (ineligible && !info.brokerId) {
         const phase = maintenance === 'repair' ? 'REPAIR' :
-          maintenance === 'reserve' || onDuty && target.has_other_healthy ? 'WAITING_FOR_HANDOVER' : 'WAITING_FOR_MAINTENANCE';
+          maintenance === 'reserve' ? 'WAITING_FOR_HANDOVER' : 'WAITING_FOR_MAINTENANCE';
         await update(phase);
         return;
       }
@@ -388,7 +388,7 @@ export function residentSelfPull({ root, repository, clock = Date.now,
         await update(projected.phase, projected);
         return;
       }
-      const canSubmit = async () => !ineligible && idle && (!onDuty || idle.queueEmpty) && !stopped &&
+      const canSubmit = async () => !ineligible && idle && !stopped &&
         !MOVING.has((await read(at('upgrade', 'status.json')))?.op?.state) && !(await paused());
       const deliver = async id => {
         try { await submit(id, { kind: 'fleet-reinstall', grantId: target.grant_id, refusalId: info.refusalId }); }
@@ -545,8 +545,8 @@ export function residentSelfPull({ root, repository, clock = Date.now,
       const latest = await observe();
       const op = (await read(at('upgrade', 'status.json')))?.op;
       const target = latest?.fleetTarget;
-      // 待命节点本机空闲时，队列仍可能有车队待办。Broker 在持有空闲保留时重验目标、当班和服务端活动。
-      const standbyReinstall = launch !== null && latest?.onDuty === false && target.reinstall_eligible === true &&
+      // 重装启动时队列仍可能有车队待办，当班与否都一样（活随租约到期由别的节点接走）。Broker 在持有空闲保留时重验目标和服务端活动。
+      const standbyReinstall = launch !== null && target?.reinstall_eligible === true &&
         matchesFleetTarget(ping.targetFingerprint, target);
       const queueIdle = canStart?.queueEmpty === true || (canStart?.queueEmpty === false && standbyReinstall);
       const confirmed = queueIdle && !MOVING.has(op?.state) && !(await paused()) && !stopped &&
