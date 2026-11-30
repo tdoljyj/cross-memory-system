@@ -1416,11 +1416,100 @@ function Get-InstallPrereq($item, [string]$dest) {
   $file
 }
 
-# After the prerequisite step: only the digests the current manifest names stay in the lane's cache. A directory that
-# cannot be removed now is skipped (the next run tries again): this clean-up never stops the install.
-function Remove-UnlistedPrereqCache($m) {
+# The shared Release that keeps each role image once, named by its compressed digest (rollout/fleet/delivery-assets.mjs:
+# IMAGE_STORE_TAG and storeAssetName; rollout/fleet/test/entry-docs.test.mjs holds the two equal).
+$ImageStoreTag = 'fleet-role-images'
+function Get-ImageStoreUrl([string]$repository, [string]$sha256) {
+  'https://github.com/' + $repository + '/releases/download/' + $ImageStoreTag + '/sha256-' + $sha256 + '.tar.gz'
+}
+# The stored file's length (only to resume its download: its bytes are held to the digest), or $null when the store has none (404).
+function Get-ImageStoreLength([string]$url, [scriptblock]$waitBeforeRetry = { param($milliseconds) Start-Sleep -Milliseconds $milliseconds }) {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  $reason = 'none'
+  for ($attempt = 1; $attempt -le 5; $attempt++) {
+    $request = [Net.WebRequest]::Create($url)
+    $request.UserAgent = 'fleet-node-bootstrap'
+    $request.MaximumAutomaticRedirections = 5
+    $response = $null
+    try {
+      try {
+        $pending = $request.GetResponseAsync()
+        if (-not $pending.Wait(30000)) { $reason = 'timeout' }
+        else {
+          $response = $pending.Result
+          if ($response.ContentLength -gt 0) { return [long]$response.ContentLength }
+          $reason = 'NO_LENGTH'
+        }
+      } catch {
+        $failure = $_.Exception
+        while ($failure -is [Management.Automation.MethodInvocationException] -or $failure -is [AggregateException]) { $failure = $failure.InnerException }
+        if ($failure -isnot [Net.WebException]) { throw }
+        $response = $failure.Response
+        $status = if ($null -ne $response) { [int]$response.StatusCode } else { 0 }
+        if ($status -eq 404) { return $null }
+        if ($status -ne 0 -and $status -ne 429 -and ($status -lt 500 -or $status -ge 600)) {
+          Stop-Bootstrap 'assets' 'ROLE_IMAGE_STORE_REFUSED' ([ordered]@{ url = $url; reason = "HTTP_$status" })
+        }
+        $reason = if ($status) { "HTTP_$status" } else { [string]$failure.Status }
+      }
+    } finally {
+      $request.Abort()
+      if ($null -ne $response) { $response.Close() }
+    }
+    if ($attempt -lt 5) { & $waitBeforeRetry ([int](1000 * [Math]::Pow(2, $attempt - 1))) }
+  }
+  Stop-Bootstrap 'assets' 'ROLE_IMAGE_STORE_RETRY_EXHAUSTED' ([ordered]@{ url = $url; attempts = 5; reason = $reason })
+}
+# The window's first install: a role image the first-install sums list but the -From directory lacks is taken by its digest from
+# the shared store into the prerequisite cache, then copied into -From under its listed name (held to the pin), so the asset set
+# and every later step see the directory they always did. Not in a delivery, a debug round or an approved lane (their assets are
+# handed over complete). The store having none (404) leaves the directory as it was. Returns the names now present.
+function Add-StoredRoleImages($firstSums, [string[]]$present, [string]$acceptanceFile) {
+  $out = @($present)
+  if ($null -eq $firstSums -or $delivery -or (Test-BootstrapElevatedLane)) { return , $out }
+  # A listed image already in -From counts only when its bytes are the pinned ones: a copy cut short is taken again, not refused.
+  $missing = @(@($firstSums.Keys) | Where-Object { $_ -cmatch '^role-image-[0-9a-f]{64}\.tar\.gz$' -and ($out -cnotcontains $_ -or
+    -not [IO.File]::Exists((Join-Path $script:From $_)) -or (Sha256File (Join-Path $script:From $_)) -cne [string]$firstSums[$_]) })
+  if (-not $missing.Count) { return , $out }
+  $repository = $null
+  if ([IO.File]::Exists($acceptanceFile)) {
+    try { $repository = [string](Get-Key ((New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($acceptanceFile))) 'repository') } catch { }
+  }
+  if ($repository -cnotmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { return , $out }
+  foreach ($name in $missing) {
+    $digest = [string]$firstSums[$name]
+    if ($digest -cnotmatch '^[0-9a-f]{64}$') { continue }
+    $cache = Join-Path (Get-PrereqCacheRoot) $digest
+    $cached = Join-Path $cache $name
+    if (-not ([IO.File]::Exists($cached) -and (Sha256File $cached) -ceq $digest)) {
+      $url = Get-ImageStoreUrl $repository $digest
+      $bytes = Get-ImageStoreLength $url
+      if ($null -eq $bytes) { continue }
+      [void][IO.Directory]::CreateDirectory($cache)
+      $cached = Get-Prereq @{ fileName = $name; sha256 = $digest; bytes = $bytes; url = $url } $cache
+    }
+    # As Get-Prereq: copy under a temporary name, check the digest, then move into place, so a killed copy never sits under the name.
+    $placed = Join-Path $script:From $name
+    $part = $placed + '.part'
+    try {
+      if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) }
+      [IO.File]::Copy($cached, $part, $true)
+      if ((Sha256File $part) -cne $digest) { throw ('LOCAL_COPY_NOT_THE_PINNED:' + $name) }
+      if ([IO.File]::Exists($placed)) { [IO.File]::Delete($placed) }
+      [IO.File]::Move($part, $placed)
+    }
+    catch { Stop-Bootstrap 'assets' 'ROLE_IMAGE_FROM_NOT_WRITABLE' ([ordered]@{ name = $name; reason = [string]$_.Exception.Message; hint = 'copy the assets to a folder on a local disk and run again' }) }
+    finally { if ([IO.File]::Exists($part)) { [IO.File]::Delete($part) } }
+    if ($out -cnotcontains $name) { $out += $name }
+  }
+  , $out
+}
+# After the prerequisite step: only the digests the current manifest names stay in the lane's cache, and $keep (the version's role
+# images, which Add-StoredRoleImages takes into it). A directory that cannot be removed now is skipped (the next run tries again):
+# this clean-up never stops the install.
+function Remove-UnlistedPrereqCache($m, [string[]]$keep = @()) {
   $root = Get-PrereqCacheRoot
-  $listed = @(@($m['items']) + @($m['debs']) | Where-Object { $_ } | ForEach-Object { [string]$_['sha256'] })
+  $listed = @(@($m['items']) + @($m['debs']) | Where-Object { $_ } | ForEach-Object { [string]$_['sha256'] }) + @($keep)
   foreach ($dir in @(Get-ChildItem -LiteralPath $root -Directory -Force -ErrorAction Stop)) {
     if ($dir.Name -cmatch '^[0-9a-f]{64}$' -and $dir.Name -cnotin $listed) {
       try { [IO.Directory]::Delete($dir.FullName, $true) } catch { }
@@ -3556,6 +3645,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   if ([IO.File]::Exists($prereqFile)) {
     try { $pm = $js.DeserializeObject([IO.File]::ReadAllText($prereqFile)); $prereqNamesInDir = @(@(Get-Key $pm 'items') + @(Get-Key $pm 'debs') | Where-Object { $null -ne $_ } | ForEach-Object { [string](Get-Key $_ 'fileName') }) } catch { $prereqNamesInDir = @() }
   }
+  $present = Add-StoredRoleImages $firstSums $present (Join-Path $script:From "$t.acceptance.json")
   if ($DebugRound) {
     if ($version -cnotmatch '^debug-[a-f0-9]{12}$' -or $present -cnotcontains 'debug-base.json' -or $present -cnotcontains "$t.debug.json" -or
         $present -ccontains "$t.acceptance.json") { Stop-Bootstrap 'assets' 'FLEET_DEBUG_INPUT_REFUSED' $null }
@@ -3669,7 +3759,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   foreach ($i in @($m['items'] | Where-Object { $_['name'] -cne 'node' })) { $null = Get-InstallPrereq $i $pre }
   $debDir = Join-Path $pre 'debs'; [void][IO.Directory]::CreateDirectory($debDir)
   foreach ($d in @($m['debs'])) { $null = Get-InstallPrereq $d $debDir }
-  Remove-UnlistedPrereqCache $m
+  Remove-UnlistedPrereqCache $m @(if ($null -ne $firstSums) { @($firstSums.Keys) | Where-Object { $_ -cmatch '^role-image-[0-9a-f]{64}\.tar\.gz$' } | ForEach-Object { [string]$firstSums[$_] } })
   $checkArgs = @($install, 'first-install-check', '--artifact', $tar, '--artifact-sha', $archiveSha, '--acceptance', $acceptance, '--from', $script:From)
   if ($DebugRound) { $script:FleetDebugStep = 'first-install-check' }
   if ($DebugRound) { $checkArgs += '--debug' }
