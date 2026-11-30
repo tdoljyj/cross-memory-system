@@ -404,6 +404,7 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
       assert.equal(snapshot.interfaces.deliveryPeerRecipients, true);
       assert.equal(snapshot.interfaces.sealedSourceRule, true);
       assert.equal(snapshot.interfaces.legacyReinstallRoute, true);
+      assert.equal(snapshot.interfaces.maintenanceStatusLiveTarget, true);
       assert.deepEqual(missingMigrations(plan, snapshot), []);
     });
     await t.test('发布端拒绝被替换的请求、tar、kit 和 Source', async () => {
@@ -777,6 +778,18 @@ test('旧 Grant 摘牌的 legacy 节点可走当前封存包的 Broker 重装', 
       await admin.query('update clued_private.fleet_maintenance_v1 set owner_repair_required=true where node_id=$1', [primary]);
       assert.equal(await eligible(), false);
       assert.equal((await probe()).fleet_update.reinstall_eligible, false);
+    });
+    // R6 (f39cdbc7): the reinstall check reads the fleet target and duty from the server on the spot, not from the Broker cache.
+    await t.test('status 回包当场带 fleet_target（同 fleet_update）与 on_duty（同续期当班判定）', async () => {
+      const node = await dbValue(admin, 'select to_jsonb(n) v from clued_private.ci_nodes_v1 n where node_id=$1', [primary]);
+      const status = await dbValue(admin, 'select clued_private.fleet_maintenance_request_v1($1,null,$2) v', [owner,
+        { action: 'status', scope: 'global', node_id: primary, binding_generation: node.binding_generation }]);
+      assert.equal(status.status, 'ok');
+      assert.ok(Object.hasOwn(status, 'fleet_target'), 'status 回包缺 fleet_target');
+      assert.deepEqual(status.fleet_target, (await probe()).fleet_update);
+      assert.equal(typeof status.on_duty, 'boolean', 'status 回包缺 on_duty');
+      assert.equal(status.on_duty, await dbValue(admin, `select exists(select 1 from clued_private.ci_duty_holder_v1($1,$2) h
+        where h.node_id=$3 and h.binding_id=$4) v`, [owner, node.project_id, primary, node.binding_id]));
     });
   } finally { await db.close(); }
 });

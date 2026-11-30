@@ -122,6 +122,14 @@ const probes = {
     and exists (select 1 from pg_proc p
       where p.oid = to_regprocedure('public.clued_ci_connection_renew_v1(jsonb)')
         and ${bodyContains('case when exists(select 1 from clued_private.fleet_seals_v1(u))\n          then clued_private.fleet_probe_targets_v1(u,n.node_id)')})`,
+  // The status reply carries the fleet target and the duty the renewal reports, both read on the spot.
+  maintenanceStatusLiveTarget: `${procedure('ci_node_on_duty_v1(uuid,uuid,uuid,uuid)', 'boolean', "p.provolatile = 's'")}
+    and ${procedure('fleet_maintenance_request_v1(uuid,uuid,jsonb)', 'jsonb',
+    `${bodyContains("'fleet_target',clued_private.fleet_probe_targets_v1(u,n.node_id)->'fleet_update'")}
+      and ${bodyContains("'on_duty',clued_private.ci_node_on_duty_v1(u,n.project_id,n.node_id,n.binding_id)")}`)}
+    and exists (select 1 from pg_proc p
+      where p.oid = to_regprocedure('public.clued_ci_connection_renew_v1(jsonb)')
+        and ${bodyContains('clued_private.ci_node_on_duty_v1(u,p,n.node_id,old.id)')})`,
 };
 
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {
