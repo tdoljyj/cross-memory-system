@@ -17,6 +17,14 @@
 //   ② two ticks at once: one acts; the other, finding the batch held with a write intent not yet settled, only reads and exits;
 //   ③ the tick on the current main throws twice: the third tick runs the train code of main as it was at the last landing
 //     (scripts/ci/clued-train-rescue.mjs; before: no such step).
+// Review fixes (REVIEW-s6v3-ji-yi-20261201), each red before its fix:
+//   B2 the rescue tick lands an unrelated PR first: the next rescue still runs the newest code whose tick passed (the head of the
+//     last successful run), so the PR that repairs the train lands (before: the executor's newest push to main, its own landing);
+//   M1 a port inside K/ throws a TypeError: the tick's conclusion is a failure, so the run is red and the rescue runs (before: K/
+//     turned it into a decision and the entry exited 0);
+//   M2 the broken code reserved a batch and then threw: the rescue tick, running other code, takes the batch over and lands the
+//     repairing PR (the server keys a batch by its own configured source, not by the tick's digest; before: the tick keyed it by
+//     its own digest and could never take any batch).
 // The last case holds the workflow's structure (environment, default-branch checkout, a concurrency group that never cancels,
 // the trigger set, the rescue steps), as the other workflow structure tests do: a regular expression over the file's text.
 import test from 'node:test';
@@ -38,6 +46,7 @@ import { createGitHubChecksPort } from '../src/github.mjs';
 import { runTrain, sharedBatchEffects, sharedTrainRuntime } from '../src/independent-control-checks-v2/train-maintenance.mjs';
 import { createSharedTrainPorts } from '../src/independent-control-checks-v2/train-shared-ports.mjs';
 import { createProductionControlPublisherV2 } from '../src/independent-control-checks-v2/publisher.mjs';
+import * as hostedEntry from '../../../../scripts/ci/clued-train-hosted.mjs';
 import { HOSTED_EXECUTOR_APP_ID, HOSTED_TRAIN_ACTION, HOSTED_TRAIN_RPC, HOSTED_TRAIN_LANDING, HOSTED_TRAIN_TRIGGERS, hostedTrainSource, hostedTrainTick,
   openHostedTransport } from '../../../../scripts/ci/clued-train-hosted.mjs';
 
@@ -64,7 +73,10 @@ const rulesFor = app => Object.freeze([
   { type: 'non_fast_forward', rulesetId: FF_RS, parameters: null }, { type: 'deletion', rulesetId: FF_RS, parameters: null },
 ]);
 
-function world({ app = APP, members = MEMBERS } = {}) {
+// serverSource: the source the server keys batches by. For a node it is the node's own (the server refuses any other); for the tick
+// it is the server's configured (sealed) source whatever code the tick runs (M/20261130150000 exempts the executor from the source
+// check, keeps the configured source on every batch row and echoes the tick's own digest on the probe).
+function world({ app = APP, members = MEMBERS, serverSource = SOURCE } = {}) {
   const RULES = rulesFor(app);
   const refs = { main: T, staging: sha('old staging'), generation: G0 };
   const commits = new Map([[T, { sha: T, tree: sha('tree T'), parents: [sha('root')] }]]);
@@ -158,9 +170,9 @@ function world({ app = APP, members = MEMBERS } = {}) {
   // server does, a reserve while a batch is open and an acquire while it is held are refused (ci_head_lease_held).
   const state = { batch: null, held: false };
   const leaseHeld = () => ({ status: 'rejected', error_code: 'ci_head_lease_held', reason: 'ci_head_lease_held', batchId: state.batch.batchId });
-  const batchKey = (baseSha, members) => trainBatchKey({ ...SCOPE, baseSha, members, sourceSha256: SOURCE, policyVersion: POLICY });
+  const batchKey = (baseSha, members) => trainBatchKey({ ...SCOPE, baseSha, members, sourceSha256: serverSource, policyVersion: POLICY });
   const make = (baseSha, members, parentBatchId = null) => ({ batchId: batchKey(baseSha, members), baseSha, members, parentBatchId,
-    generation: 1, expiresAt: iso(Date.now() + 90_000), state: 'forming', sourceSha256: SOURCE, policyVersion: POLICY });
+    generation: 1, expiresAt: iso(Date.now() + 90_000), state: 'forming', sourceSha256: serverSource, policyVersion: POLICY });
   const runsDigest = runs => digest(runs.map(run => ({ ...Object.fromEntries(TRAIN_REQUIRED_RUN_FIELDS.map(f => [f, run[f]])),
     runId: run.runId, attempt: run.attempt })).sort((a, b) => Buffer.compare(Buffer.from(a.checkName), Buffer.from(b.checkName))));
   const view = () => structuredClone({ ...state.batch, ...(state.batch.requiredRuns?.length ? { requiredRunsSha256: runsDigest(state.batch.requiredRuns) } : {}) });
@@ -173,7 +185,7 @@ function world({ app = APP, members = MEMBERS } = {}) {
     const b = state.batch;
     switch (action) {
       case 'role_probe': return { status: 'ok', protocol_version: 2, on_duty: true, stop_scope: 'none', node_id: NODE, binding_generation: 1,
-        source_manifest_sha256: SOURCE, atomic_landing_qualification_ref: QUALIFICATION, tenant_id: TENANT, project_id: PROJECT };
+        source_manifest_sha256: payload.source_manifest_sha256, atomic_landing_qualification_ref: QUALIFICATION, tenant_id: TENANT, project_id: PROJECT };
       case 'work_pending': return { status: 'ok', policy_version: POLICY, batch_max: 3, active_batch: b !== null, active_batch_id: b?.batchId ?? null,
         work: b && !state.held ? [{ action: 'batch_acquire', batchId: b.batchId, state: b.state, member_count: b.members.length }] : [],
         queue: b ? [] : members.map((m, i) => ({ ...m, position: i + 1, sequence: i })) };
@@ -185,7 +197,8 @@ function world({ app = APP, members = MEMBERS } = {}) {
         return view();
       case 'batch_acquire':
         assert.equal(payload.batchId, b.batchId);
-        if (state.held) return leaseHeld();
+        // A held lease runs out at its expiry (90 seconds), as the server's does.
+        if (state.held && Date.parse(b.expiresAt) > Date.now()) return leaseHeld();
         Object.assign(b, { generation: b.generation + 1, expiresAt: iso(Date.now() + 90_000) });
         state.held = true;
         return view();
@@ -236,8 +249,8 @@ function world({ app = APP, members = MEMBERS } = {}) {
   return { refs, effects, log, server, github, landing, finish, commits, get batch() { return state.batch; } };
 }
 
-const trainJob = () => makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: REPO, runId: 'a'.repeat(16) + '-' + 'b'.repeat(12), mode: 'on',
-  onSince: iso(Date.now() - 60_000), sweep: 'off', sourceManifestSha256: SOURCE, createdAt: iso(Date.now()) });
+const trainJob = (source = SOURCE) => makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: REPO, runId: 'a'.repeat(16) + '-' + 'b'.repeat(12), mode: 'on',
+  onSince: iso(Date.now() - 60_000), sweep: 'off', sourceManifestSha256: source, createdAt: iso(Date.now()) });
 const clock = () => Date.now();
 
 // The node entry: stage 10 as train-maintenance.mjs#main assembles it (the resident's protected transport, its full admission for each
@@ -270,18 +283,18 @@ async function nodeTick(w) {
 }
 
 // The hosted entry: its transport over the Clued RPC (one action of clued_work_verify_v1), then one tick.
-async function hostedTick(w, rpcCalls, { strictLog = true } = {}) {
+async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, landing = w.landing, github = w.github, full = false } = {}) {
   const rpc = async (name, input) => {
     rpcCalls.push([name, input.action]);
     assert.equal(input.repository_id, REPOSITORY_ID);
     return w.server(input.command);
   };
   const before = w.log.length;
-  const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: SOURCE });
+  const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: source });
   if (strictLog) assert.deepEqual(w.log.splice(before), ['role_probe']);
   // No executor App passed: the entry's own default, the executor App (main() passes the App of the key it holds).
-  const result = await hostedTrainTick({ transport, github: w.github, landing: w.landing, job: trainJob(), layerOfPaths: () => 'code', clock });
-  return { stage10: result.stage10, stage8: result.stage8 };
+  const result = await hostedTrainTick({ transport, github, landing, job: trainJob(source), layerOfPaths: () => 'code', clock });
+  return full ? result : { stage10: result.stage10, stage8: result.stage8 };
 }
 
 async function bothEntries(t, drive) {
@@ -389,35 +402,31 @@ test('己′ ② 两拍同时起：只一拍动手；另一拍读到批被持有
   assert.equal(w.refs.staging, w.effects.staging[0]);
 });
 
+// GitHub's runs of clued-train-hosted.yml as the rescue reads them: newest first, filtered by status (completed, or success, which is a
+// conclusion GitHub filters by), per_page honoured. The Activity API is not served: the rescue no longer reads it.
+function runsApi(history) {
+  return async (url, init) => {
+    assert.equal(init.headers.authorization, 'Bearer run-token');
+    const u = new URL(url);
+    if (u.pathname !== `/repos/${REPO}/actions/workflows/clued-train-hosted.yml/runs`) return assert.fail(`unexpected request ${url}`);
+    assert.equal(u.searchParams.get('branch'), 'main');
+    const status = u.searchParams.get('status');
+    const list = history.filter(r => (status === 'success' ? r.conclusion === 'success' : r.status === status))
+      .slice(0, Number(u.searchParams.get('per_page') ?? 30));
+    return new Response(JSON.stringify({ total_count: list.length, workflow_runs: list }), { status: 200 });
+  };
+}
+
 test('己′ ③ 列车自救：main 上的一拍入口抛错两次，第三拍用上次落地时 main 提交上的列车代码跑通', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const { rescueRef, RESCUE_AFTER_FAILURES } = await import('../../../../scripts/ci/clued-train-rescue.mjs');
   assert.equal(RESCUE_AFTER_FAILURES, 2);
   const w = world({ app: EXECUTOR });
-  const LANDED = sha('main when the train last landed'), S1 = sha('S landed then'), BROKEN = sha('main with a broken train');
-  // The train code of each main commit: the current main's entry throws; main as it was when the executor last landed runs the tick.
+  const LANDED = sha('main when the train last ran'), BROKEN = sha('main with a broken train');
+  // The train code of each main commit: the current main's entry throws; main as it was when the tick last passed runs the tick.
   const codeAt = new Map([[BROKEN, async () => { throw new Error('broken train'); }], [LANDED, () => hostedTick(w, [])]]);
-  // GitHub: the completed runs of this workflow (newest first) and the pushes to main (newest first): the executor App's landing
-  // LANDED -> S1, then a push by someone else S1 -> BROKEN.
-  const history = [{ id: 9000, run_number: 100, head_branch: 'main', status: 'completed', conclusion: 'success' }];
-  const pushes = [
-    { activity_type: 'push', ref: 'refs/heads/main', before: S1, after: BROKEN, actor: { login: 'tdoljyj', type: 'User' } },
-    { activity_type: 'push', ref: 'refs/heads/main', before: LANDED, after: S1, actor: { login: 'clued-admission[bot]', type: 'Bot' } },
-  ];
-  const fetchImpl = async (url, init) => {
-    assert.equal(init.headers.authorization, 'Bearer run-token');
-    const u = new URL(url);
-    if (u.pathname === `/repos/${REPO}/actions/workflows/clued-train-hosted.yml/runs`) {
-      assert.equal(u.searchParams.get('branch'), 'main');
-      assert.equal(u.searchParams.get('status'), 'completed');
-      return new Response(JSON.stringify({ total_count: history.length, workflow_runs: history }), { status: 200 });
-    }
-    if (u.pathname === `/repos/${REPO}/activity`) {
-      assert.deepEqual([u.searchParams.get('ref'), u.searchParams.get('activity_type')], ['refs/heads/main', 'push']);
-      return new Response(JSON.stringify(pushes), { status: 200 });
-    }
-    return assert.fail(`unexpected request ${url}`);
-  };
+  const history = [{ id: 9000, run_number: 100, head_branch: 'main', head_sha: LANDED, status: 'completed', conclusion: 'success' }];
+  const fetchImpl = runsApi(history);
   const ticks = [];
   for (let n = 1; n <= 3; n++) {
     const runId = 9000 + n;
@@ -428,7 +437,7 @@ test('己′ ③ 列车自救：main 上的一拍入口抛错两次，第三拍�
       if (decision.ref) rescued = await codeAt.get(decision.ref)();
     }
     // The run's conclusion is the tick on main's: it stays red while main's train code is broken, rescued or not.
-    history.unshift({ id: runId, run_number: 100 + n, head_branch: 'main', status: 'completed', conclusion: failed ? 'failure' : 'success' });
+    history.unshift({ id: runId, run_number: 100 + n, head_branch: 'main', head_sha: BROKEN, status: 'completed', conclusion: failed ? 'failure' : 'success' });
     ticks.push({ decision, rescued });
   }
   assert.deepEqual(ticks.map(x => x.decision), [{ ref: null, reason: 'not_consecutive' }, { ref: null, reason: 'not_consecutive' },
@@ -436,13 +445,118 @@ test('己′ ③ 列车自救：main 上的一拍入口抛错两次，第三拍�
   assert.deepEqual(ticks.map(x => x.rescued), [null, null, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }]);
   assert.deepEqual(w.effects.batches, [[41, 42]]);
   assert.equal(w.effects.staging.length, 1);
-  // An auxiliary step: a read that fails does nothing; no landing by the executor, or the last landing's main being this main, neither.
+  // An auxiliary step: a read that fails does nothing; no successful run, or the last successful run's head being this main, neither.
   assert.deepEqual(await rescueRef({ fetchImpl: async () => { throw new Error('offline'); }, repository: REPO, token: 'run-token', runId: 9100,
     headSha: BROKEN }), { ref: null, reason: 'read_failed' });
-  pushes.pop();
-  assert.deepEqual(await rescueRef({ fetchImpl, repository: REPO, token: 'run-token', runId: 9100, headSha: BROKEN }), { ref: null, reason: 'no_landing' });
-  pushes.push({ activity_type: 'push', ref: 'refs/heads/main', before: BROKEN, after: S1, actor: { login: 'clued-admission[bot]', type: 'Bot' } });
-  assert.deepEqual(await rescueRef({ fetchImpl, repository: REPO, token: 'run-token', runId: 9100, headSha: BROKEN }), { ref: null, reason: 'same_code' });
+  const failures = history.filter(r => r.conclusion === 'failure');
+  assert.deepEqual(await rescueRef({ fetchImpl: runsApi(failures), repository: REPO, token: 'run-token', runId: 9100, headSha: BROKEN }),
+    { ref: null, reason: 'no_success' });
+  assert.deepEqual(await rescueRef({ fetchImpl, repository: REPO, token: 'run-token', runId: 9100, headSha: LANDED }), { ref: null, reason: 'same_code' });
+});
+
+test('返修 B2 自救拍先落地无关 PR A：下一拍仍选最近一次跑绿的代码，修复列车的 PR F 随后落地', async () => {
+  const { rescueRef } = await import('../../../../scripts/ci/clued-train-rescue.mjs');
+  const GOOD = sha('main G: the train runs');
+  // main's commits and whether the train code on each runs; the executor lands each PR by pushing main (Activity API: a push).
+  const runs = new Map([[GOOD, true]]);
+  let main = GOOD;
+  const pushes = [];
+  const land = (pr, ok) => {
+    const next = sha(`main after ${pr} on ${main}`);
+    pushes.unshift({ activity_type: 'push', ref: 'refs/heads/main', before: main, after: next, actor: { login: 'clued-admission[bot]', type: 'Bot' } });
+    runs.set(next, ok);
+    main = next;
+  };
+  // B breaks the train; A (unrelated) and then F (which repairs the train) wait in the queue, A first.
+  land('B', false);
+  const queue = ['A', 'F'];
+  // A tick runs the train code at ref: broken code fails; working code lands the queue's first PR (main keeps B until F lands).
+  const tickWith = ref => { if (!runs.get(ref)) return false; const pr = queue.shift(); if (pr) land(pr, pr === 'F'); return true; };
+  const history = [{ id: 9000, run_number: 100, head_branch: 'main', head_sha: GOOD, status: 'completed', conclusion: 'success' }];
+  const runsAndActivity = async (url, init) => {
+    const u = new URL(url);
+    if (u.pathname === `/repos/${REPO}/activity`) return new Response(JSON.stringify(pushes), { status: 200 });
+    return runsApi(history)(url, init);
+  };
+  const decisions = [];
+  for (let n = 1; n <= 6 && !(queue.length === 0 && runs.get(main)); n++) {
+    const head = main, runId = 9000 + n;
+    const ok = tickWith(head);
+    let decision = null;
+    if (!ok) {
+      decision = await rescueRef({ fetchImpl: runsAndActivity, repository: REPO, token: 'run-token', runId, headSha: head });
+      if (decision.ref) tickWith(decision.ref);
+    }
+    history.unshift({ id: runId, run_number: 100 + n, head_branch: 'main', head_sha: head, status: 'completed', conclusion: ok ? 'success' : 'failure' });
+    decisions.push(decision);
+  }
+  // Runs 1, 2: not yet two failures in a row. Run 3: rescue with G, which lands A (main still has B). Run 4: rescue with G again,
+  // not with the main before A's landing (which has B), and F lands. Run 5: main's own tick passes.
+  assert.deepEqual(decisions, [{ ref: null, reason: 'not_consecutive' }, { ref: null, reason: 'not_consecutive' },
+    { ref: GOOD, reason: 'rescue' }, { ref: GOOD, reason: 'rescue' }, null]);
+  assert.deepEqual(queue, []);
+  assert.equal(runs.get(main), true);
+  assert.equal(history[0].conclusion, 'success');
+});
+
+test('返修 M1 K/ 内部端口抛 TypeError：这一拍判失败（运行红、入口非零），自救选出最近跑绿的代码并跑通', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { rescueRef } = await import('../../../../scripts/ci/clued-train-rescue.mjs');
+  assert.equal(typeof hostedEntry.hostedTickFailure, 'function', 'the entry judges a tick by its conclusion');
+  const failure = hostedEntry.hostedTickFailure;
+  // Conclusions of a working train: nothing to do, a batch running, a batch landed, the landing waiting for S's checks.
+  for (const result of [{ stage10: 'NO_FRONT', stage8: null }, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null },
+    { stage10: 'OPEN_FRONT_BATCH', stage8: 'SETTLED' }, { stage10: 'OPEN_FRONT_BATCH', stage8: 'BLOCKED', reason: 'TRAIN_LANDING_CHECKS_PENDING' }])
+    assert.equal(failure(result), null, JSON.stringify(result));
+  // Conclusions of a broken one.
+  for (const result of [{ stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null }, { stage10: 'TRAIN_STRICT_OFF', stage8: null },
+    { stage10: 'OPEN_FRONT_BATCH', stage8: 'UNCERTAIN', reason: 'x' }, { stage10: 'OPEN_FRONT_BATCH', stage8: 'BLOCKED', reason: 'TRAIN_LANDING_RULES_MISSING' }])
+    assert.ok(failure(result), JSON.stringify(result));
+
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  const GOOD = sha('main whose tick passed'), BROKEN = sha('main whose K/ throws');
+  // The broken code: a port K/ calls while composing throws a TypeError (a programming error in the train code).
+  const broken = { ...w.landing, async prepareBatchTmp() { throw new TypeError("Cannot read properties of undefined (reading 'sha')"); } };
+  const history = [{ id: 9000, run_number: 100, head_branch: 'main', head_sha: GOOD, status: 'completed', conclusion: 'success' }];
+  const decisions = [];
+  let rescued = null;
+  for (let n = 1; n <= 3; n++) {
+    const result = await hostedTick(w, [], { strictLog: false, landing: broken, full: true });
+    const failed = failure(result);
+    assert.equal(failed, 'TRAIN_SOURCE_UNREADABLE');
+    const decision = await rescueRef({ fetchImpl: runsApi(history), repository: REPO, token: 'run-token', runId: 9000 + n, headSha: BROKEN });
+    if (decision.ref === GOOD) rescued = await hostedTick(w, [], { strictLog: false, full: true });
+    history.unshift({ id: 9000 + n, run_number: 100 + n, head_branch: 'main', head_sha: BROKEN, status: 'completed', conclusion: failed ? 'failure' : 'success' });
+    decisions.push(decision);
+  }
+  assert.deepEqual(decisions, [{ ref: null, reason: 'not_consecutive' }, { ref: null, reason: 'not_consecutive' }, { ref: GOOD, reason: 'rescue' }]);
+  assert.equal(failure(rescued), null);
+  assert.equal(rescued.stage10, 'TRAIN_FRONT_BATCH_RUNNING');
+  assert.equal(w.effects.staging.length, 1);
+});
+
+test('返修 M2 坏代码 reserve 后抛错：自救拍（另一份代码）在有限拍内接过这个批，修复 PR 落地', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const SEAL = 'e'.repeat(64), BAD = 'b'.repeat(64), GOOD = 'a'.repeat(64);
+  // The server keys batches by its configured source (SEAL); the broken tick and the rescue tick each run other code (BAD, GOOD).
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], serverSource: SEAL });
+  const broken = { ...w.landing, async prepareBatchTmp() { throw new TypeError('broken train'); } };
+  const bad = await hostedTick(w, [], { strictLog: false, source: BAD, landing: broken });
+  assert.equal(bad.stage8, null);
+  assert.deepEqual(w.effects.batches, [[41]]);
+  const results = [];
+  for (let n = 0; n < 4 && w.effects.main.length === 0; n++) {
+    // The next tick may come after the broken tick's lease ran out.
+    t.mock.timers.tick(91_000);
+    const result = await hostedTick(w, [], { strictLog: false, source: GOOD });
+    results.push(result);
+    if (w.effects.staging.length && w.refs.staging === w.effects.staging.at(-1)) w.finish(w.refs.staging, 'green');
+  }
+  // The rescue tick takes the batch the broken code reserved (no second batch), composes and stages S, and lands it once green.
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.equal(w.effects.staging.length, 1);
+  assert.deepEqual(w.effects.main, w.effects.staging);
+  assert.deepEqual(results, [{ stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }, { stage10: 'OPEN_FRONT_BATCH', stage8: 'SETTLED' }]);
 });
 
 test('托管列车入口：落地设置固定为推送、链式成批，源码摘要覆盖入口与 K/', () => {
