@@ -334,6 +334,14 @@ test('必红5：四项只在树不同的第二父上绿时拒绝', async t => {
   await w.noRelease();
 });
 
+test('必红7：单成员同树，S 自身最新为失败时，第二父合入前的绿不能放行', async t => {
+  const w = await fixture(t, { applied: files, rules: finalRules, train: { sameTree: true, s: [[FOUR[0], 'failure', 300]],
+    second: fourGreen.map(([name, conclusion, id]) => [name, conclusion, id, beforeLanding]) } });
+  await assert.rejects(w.prepare(), { code: 'FLEET_RELEASE_CHECKS_NOT_GREEN',
+    detail: { commit: w.commit, evidence: [w.commit, 'd'.repeat(40)], blocked: [`15368/${FOUR[0]}`] } });
+  await w.noRelease();
+});
+
 test('必红6：发布准入不读 PR，源码不含 /pulls、merge_commit_sha 与 MERGED_PR', () => {
   const source = readFileSync(new URL('../fleet/release-admission.mjs', import.meta.url), 'utf8');
   for (const word of ['/pulls', 'merge_commit_sha', 'MERGED_PR']) assert.ok(!source.includes(word), word);

@@ -89,13 +89,15 @@ export async function admitFleetRelease({ api, repository, commit }) {
   }
   const names = await requiredActionsChecks(api, base);
 
-  // Each required check is green when its newest candidate on some evidence commit is a completed success; every one that is not is listed.
+  // Per required check, the first evidence commit with a candidate decides (the commit itself first): its newest must be a completed
+  // success, so a newer queued or red one on the commit itself is never outvoted by an older green on the second parent. Every check
+  // that is not green is listed.
   const blocked = [];
   for (const name of names) {
     let green = false;
     for (const { sha: at, until } of evidence) {
       const row = await newestCheck(api, base, at, name, until);
-      green ||= row?.status === 'completed' && row.conclusion === 'success';
+      if (row) { green = row.status === 'completed' && row.conclusion === 'success'; break; }
     }
     if (!green) blocked.push(`${ACTIONS_APP_ID}/${name}`);
   }
