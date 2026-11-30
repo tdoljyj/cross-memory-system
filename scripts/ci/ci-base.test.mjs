@@ -208,7 +208,10 @@ test('lost-run dispatch: every suite step of a workflow that can be dispatched g
       checked++;
     }
   }
-  assert.ok(checked >= 3, `dispatchable suite steps checked: ${checked}`);
+  // 丁′ (Decision 3ba39ac0) removed the lost-run dispatch of the required-test workflows; if a dispatchable consumer comes
+  // back, its suite steps are checked here again.
+  const dispatchable = consumerJobs().filter((j) => j.events.includes('workflow_dispatch')).length;
+  assert.ok(dispatchable === 0 || checked >= 3, `dispatchable suite steps checked: ${checked}`);
   assert.deepEqual(problems, []);
 });
 

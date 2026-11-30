@@ -8,6 +8,7 @@ import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
+import {workflowRunsOnlyOnTrustedPushes} from './clued-work-admission.mjs';
 import {scannerMatches,assertRegistryScannerClean,REGISTRY_FILES,MAX_LINE_CHARS} from './clued-registry-scan-guard.mjs';
 import {decodeWorkflowProfiles,encodeWorkflowProfiles,parseWorkflowProfiles,serializeWorkflowProfiles,
   registeredWorkflowSource,rolesForSource,roleDefinitionDigest,workflowBlob,
@@ -47,8 +48,10 @@ test('all original sources and complete successors roundtrip without losing byte
   // Resident ADR 0032 step 2: the Windows side of the required tests is a later, additive Source with one primary.
   // The current Source exports the trusted base from the local candidate object store (Task 04f9b91b).
   const WINDOWS='.github/workflows/clued-required-tests-windows.yml';
-  const WINDOWS_BLOB=workflowBlob(fs.readFileSync(new URL('../../'+WINDOWS,import.meta.url),'utf8'));
-  assert.equal(original.workflows[WINDOWS].workflow_blob,WINDOWS_BLOB);assert.deepEqual(original.workflows[WINDOWS].primary_ids,['ci-suites-windows']);
+  const WINDOWS_TEXT=fs.readFileSync(new URL('../../'+WINDOWS,import.meta.url),'utf8');
+  // 丁′ (Decision 3ba39ac0): a Windows workflow that only main and S pushes start is no PR CI; its Source stays the last one.
+  const WINDOWS_BLOB=original.workflows[WINDOWS].workflow_blob;
+  if(!workflowRunsOnlyOnTrustedPushes(WINDOWS_TEXT))assert.equal(WINDOWS_BLOB,workflowBlob(WINDOWS_TEXT));assert.deepEqual(original.workflows[WINDOWS].primary_ids,['ci-suites-windows']);
   assert.equal(Object.hasOwn(original.workflows[WINDOWS],'execution_mode'),false);delete original.workflows[WINDOWS];
   const G4='.github/workflows/clued-g4-database.yml',G4_BLOB='d7876890a4df616fddae675c4d66737a70eb7045';
   assert.equal(original.workflows[G4].accepted_sources.filter(source=>source.workflow_blob===G4_BLOB).length,1);

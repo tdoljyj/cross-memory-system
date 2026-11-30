@@ -47,7 +47,16 @@ import {compileRegisteredWorkflow,selectRegisteredProfiles,roleDefinitionDigest,
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
-import {workflowJobs,AUTOMATION_BOT} from './clued-work-admission.mjs';
+import {workflowJobs,AUTOMATION_BOT,workflowRunsOnlyOnTrustedPushes} from './clued-work-admission.mjs';
+// 丁′ (Decision 3ba39ac0): once the committed required-tests workflow runs on main and S pushes only, it is no PR CI and
+// not counted (clued-merge-slot-ci.mjs ciWorkflows); the registered compound Source stays the last PR-run bytes, read
+// from the catalogue. Until then it is the committed bytes.
+const requiredTestsSourceText=()=>{
+  const live=fs.readFileSync(new URL('../../'+REQUIRED_TESTS_SOURCE.file,import.meta.url),'utf8');
+  if(!workflowRunsOnlyOnTrustedPushes(live))return live;
+  return parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url)))
+    .workflows[REQUIRED_TESTS_SOURCE.file].source_yaml;
+};
 const SOURCE='name: fake-fixture\non: fixture\njobs: fixture\n';
 const definition={on:{pull_request:null},jobs:{main:{'runs-on':'ubuntu-latest',steps:[{name:'Actual tests',run:'node --test'}]}}};
 const fixtureRoles=parsed=>[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
@@ -70,7 +79,7 @@ test('unsupported triggers, routes, reuse, matrix and empty execution never regi
 
 test('only the exact required-tests Source and its six complete independent roles compile compound mode',()=>{
   const require=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url)),yaml=require('yaml');
-  const raw=fs.readFileSync(new URL('../../'+REQUIRED_TESTS_SOURCE.file,import.meta.url),'utf8'),value=yaml.parse(raw);
+  const raw=requiredTestsSourceText(),value=yaml.parse(raw);
   const primary_ids=[...REQUIRED_TESTS_SOURCE.primary_ids],roles=primary_ids.map(job_id=>({job_id,
     definition_sha256:roleDefinitionDigest(value.jobs[job_id]),definition:value.jobs[job_id]}));
   const options={primary_ids,parseYaml:yaml.parse,accepted_roles:roles},compiled=compileRegisteredWorkflow(raw,options);
@@ -97,7 +106,7 @@ test('only the exact required-tests Source and its six complete independent role
 test('the compound pin, its registered entry and its three roles are the committed required-tests bytes',()=>{
   const require=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url)),yaml=require('yaml');
   const file=REQUIRED_TESTS_SOURCE.file,ids=[...REQUIRED_TESTS_SOURCE.primary_ids];
-  const raw=fs.readFileSync(new URL('../../'+file,import.meta.url),'utf8'),value=yaml.parse(raw);
+  const raw=requiredTestsSourceText(),value=yaml.parse(raw);
   const blob=workflowBlob(raw),sha=createHash('sha256').update(raw).digest('hex');
   const registry=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url)));
   const specs=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url)));

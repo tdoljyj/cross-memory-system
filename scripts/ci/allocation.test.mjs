@@ -73,6 +73,26 @@ test('丁′④place：私有且没有在线合格节点 runner → 托管标签
   assert.equal(placeOutputs({ event: 'pull_request', ref: 'refs/pull/9/merge', actor: 'o', visibility: 'public' }).run, false);
 });
 
+test('丁′②重套件两份工作流：没有 pull_request、workflow_dispatch 触发，没有 admission-gate；只由 main 与 clued-train/staging 推送触发，首个作业 place 在托管 slim', async () => {
+  const { workflowJobs, workflowTriggers } = await import('./clued-work-admission.mjs');
+  for (const file of ['clued-required-tests.yml', 'clued-required-tests-windows.yml']) {
+    const text = readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8').replace(/\r\n/g, '\n');
+    const triggers = workflowTriggers(text);
+    assert.doesNotMatch(triggers, /pull_request|workflow_dispatch|schedule|workflow_run/, `${file}：开一个 PR，它的 head 上不跑重套件`);
+    assert.equal(triggers, 'on:\n  push:\n    branches: [main, clued-train/staging]', file);
+    const jobs = workflowJobs(text);
+    assert.ok(!jobs.some((job) => job.name === 'admission-gate'), `${file}：不再有等节点准入的门作业`);
+    assert.equal(jobs[0].name, 'place', `${file}：首个作业是 place`);
+    assert.ok(jobs[0].lines.includes('    runs-on: ubuntu-slim'), `${file}：place 在托管 slim`);
+    for (const job of jobs.slice(1)) {
+      assert.ok(job.lines.includes('    needs: place'), `${file}/${job.name} needs place`);
+      const runsOn = job.lines.find((line) => line.startsWith('    runs-on:'));
+      assert.match(runsOn, /^    runs-on: \$\{\{ fromJSON\(needs\.place\.outputs\.(linux|linux_docker|windows)\) \}\}$/, `${file}/${job.name}`);
+      assert.ok(job.lines.includes("    if: needs.place.outputs.run == 'true'"), `${file}/${job.name}：只在 place 判定该跑时跑`);
+    }
+  }
+});
+
 const LABELS = ['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312'];
 const runner = (name, site, extra = {}) => ({ name, status: 'online', busy: false,
   labels: [...LABELS, `site-${site}`].map((label) => ({ name: label })), ...extra });

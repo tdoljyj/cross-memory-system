@@ -1581,18 +1581,15 @@ for (const file of ['apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json'
   });
 }
 
-test('G3 required-tests exposes pr/head dispatch and keeps all three self-hosted checks gated on that head', async () => {
+// 丁′ (PLAN-cicd-endstate-v3-20261130 2.2): the G3 lost-run dispatch and the admission gate are gone with the PR run; the
+// required jobs run only on main and S pushes, where place routes them (allocation.test.mjs ②).
+test('丁′ required-tests has no lost-run dispatch, no PR trigger and no gate; its heavy jobs follow place', () => {
   const text = readFileSync(path.join(ROOT, '.github/workflows/clued-required-tests.yml'), 'utf8');
-  const { gateFindings } = await import('./clued-work-admission.mjs');
-  assert.deepEqual(gateFindings(text, text), [], 'registered gate and every heavy-job condition remain enforced');
-  assert.match(text, /^  workflow_dispatch:\n    inputs:\n      pr:/m);
-  assert.match(text, /^      head:\n/m);
+  assert.match(text, /\non:\n  push:\n    branches: \[main, clued-train\/staging\]\n\n/);
+  assert.doesNotMatch(text, /\n  (?:workflow_dispatch|pull_request|pull_request_target):|\n  admission-gate:\n/);
   for (const name of ['clued-cloud-tests', 'ci-suites', 'migration-verify']) {
     const job = text.slice(text.indexOf(`\n  ${name}:\n`) + 1).split(/\n  [a-z][a-z-]+:\n/)[0];
-    assert.match(job, /github.event_name == 'workflow_dispatch'/);
-    assert.match(job, /needs.admission-gate.outputs.admitted == 'true'/);
-    assert.match(job, /runs-on: \[self-hosted, Linux/);
-    assert.match(job, /github.event.repository.default_branch/);
+    assert.match(job, /\n    needs: place\n    if: needs\.place\.outputs\.run == 'true'\n    runs-on: \$\{\{ fromJSON\(needs\.place\.outputs\.linux\) \}\}\n/);
   }
 });
 
@@ -2149,7 +2146,10 @@ function workflowJobs(text) {
     // runs-on is a self-hosted label list ([self-hosted, Windows, ...]) or one GitHub-hosted image label (windows-2025,
     // ubuntu-24.04): a hosted Windows image is a Windows job too, so it is held to the Windows suites only.
     const runsOn = /\n {4}runs-on: (.+)/.exec(`\n${job}`)?.[1].trim() ?? '';
-    const labels = (/^\[([^\]]+)\]/.exec(runsOn)?.[1] ?? runsOn).split(',').map((label) => label.trim())
+    // 丁′: a route from place is one group of the placement table; its node labels say the platform.
+    const placed = /^\$\{\{ fromJSON\(needs\.place\.outputs\.([a-z_]+)\) \}\}$/.exec(runsOn)?.[1];
+    const labels = (placed ? [...REQUIRED_RUNS_ON[placed].node] : (/^\[([^\]]+)\]/.exec(runsOn)?.[1] ?? runsOn).split(','))
+      .map((label) => label.trim())
       .map((label) => (/^windows-/i.test(label) ? 'Windows' : label));
     const steps = job.split(/\n {6}- /).slice(1).map((step) => {
       const run = /(?:^|\n) {8}run: \|\n((?: {10}.*\n?| *\n)+)/.exec(step)?.[1].replace(/^ {10}/gm, '').trimEnd()
@@ -3191,11 +3191,13 @@ test('a platform step runs every selected suite, names each result, fails when a
 // The job is read from the workflow GitHub runs (.github/workflows): before step 2 of ADR 0032 there was no such
 // workflow, so nothing published ci-suites-windows and this test could not find the job.
 const WINDOWS_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-required-tests-windows.yml');
+import { REQUIRED_RUNS_ON } from './allocation.mjs';
 function windowsJob() {
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
   const job = text.slice(text.indexOf('\n  ci-suites-windows:\n') + 1);
   const published = /&& '([a-z-]+)' \|\| '[a-z-]+-skipped' \}\}\n/.exec(job)[1];
-  const labels = /\n {4}runs-on: \[([^\]]+)\]\n/.exec(job)[1].split(',').map((label) => label.trim());
+  assert.match(job, /\n {4}runs-on: \$\{\{ fromJSON\(needs\.place\.outputs\.windows\) \}\}\n/);
+  const labels = [...REQUIRED_RUNS_ON.windows.node];
   const [, check, root] = /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected (\S+) --root (\S+)\n {10}\$status = \$LASTEXITCODE\n/.exec(job);
   return { published, platform: labels.includes('Windows') ? 'win32' : 'linux', check, root };
 }
@@ -3264,49 +3266,57 @@ test('a change that breaks only on Windows fails ci-suites-windows and passes th
   assert.deepEqual(fixedLines, ['- `powershell-count`: passed\n']);
 });
 
-// The Windows job is the selection's own entry point and nothing else, on a self-hosted Windows runner, behind the
-// same gate job as clued-required-tests.yml, and its name is the check's name only when it runs.
-test('the Windows job of the workflow selects and runs with the trusted selection on a self-hosted Windows runner', () => {
+// The Windows job is the selection's own entry point and nothing else, behind the same place job as
+// clued-required-tests.yml (丁′), and its name is the check's name only when it runs. On a node runner nothing is
+// downloaded; on a hosted machine (place chose it) Node 24 and Python 3.12 are set up first, and only there.
+test('the Windows job of the workflow selects and runs with the trusted selection where place routes it', () => {
   const live = readFileSync(path.join(ROOT, '.github', 'workflows', 'clued-required-tests.yml'), 'utf8');
   assert.ok(!existsSync(path.join(ROOT, 'work', 'ci-required-tests-v1', 'clued-required-tests-windows.candidate.yml')), 'one copy: the workflow');
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
   const between = (source, from, to) => source.slice(source.indexOf(from), source.indexOf(to));
-  assert.equal(between(text, '  admission-gate:\n', '  # One step selects'), between(live, '  admission-gate:\n', '  clued-cloud-tests:\n'),
-    'the registered gate job is that of clued-required-tests.yml, byte for byte; only Linux has lost-run dispatch');
+  assert.equal(between(text, '  place:\n', '\n\n  # One step selects'), between(live, '  place:\n', '\n\n  clued-cloud-tests:\n'),
+    'the place job is that of clued-required-tests.yml, byte for byte');
   const job = text.slice(text.indexOf('  ci-suites-windows:\n'));
-  assert.match(job, /&& 'ci-suites-windows' \|\| 'ci-suites-windows-skipped' \}\}\n {4}needs: admission-gate\n/);
-  const labels = /\n {4}runs-on: \[([^\]]+)\]\n/.exec(job)[1].split(',').map((label) => label.trim());
+  assert.match(job, /&& 'ci-suites-windows' \|\| 'ci-suites-windows-skipped' \}\}\n {4}needs: place\n/);
+  const labels = [...REQUIRED_RUNS_ON.windows.node];
   for (const label of ['self-hosted', 'Windows', 'trust-internal', 'cap-node24', 'cap-python312']) assert.ok(labels.includes(label), label);
-  assert.ok(!labels.includes('Linux') && !/ubuntu|windows-latest/.test(job), 'no Linux route and no GitHub-hosted runner');
+  assert.ok(!labels.includes('Linux'), 'no Linux route');
+  assert.equal(REQUIRED_RUNS_ON.windows.hosted, 'windows-2025');
   assert.match(job, /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected ci-suites --root candidate\n {10}\$status = \$LASTEXITCODE\n[\s\S]*? {10}exit \$status\n/);
   // Resolve the base, export its trusted files locally, and run the selection's own entry point.
   assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}run: /g)].map((m) => m[1]),
     ['Resolve push baseline before loading trusted commands', 'Export the trusted base (selection and commands)',
       'Select and run the suites declared for Windows', 'Confirm merge train test failure'], 'only the trusted selection flow runs');
   assert.match(job, /failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n\s+github\.event_name == 'push' && github\.ref == 'refs\/heads\/clued-train\/staging'/);
-  assert.doesNotMatch(job, /continue-on-error|setup-node|npm /);
+  assert.doesNotMatch(job, /continue-on-error|npm /);
+  const setups = [...job.matchAll(/\n {6}- name: (Set up [^\n]+)\n {8}if: ([^\n]+)\n {8}uses: (actions\/setup-(?:node|python)@)/g)];
+  assert.deepEqual(setups.map((m) => [m[2], m[3]]), [["runner.environment == 'github-hosted'", 'actions/setup-node@'],
+    ["runner.environment == 'github-hosted'", 'actions/setup-python@']], 'set up only on a hosted machine');
+  assert.equal([...job.matchAll(/actions\/setup-/g)].length, 2);
 });
 
 // D6 N1: ci-suites-windows is a required check on main, and the train lands only when every required check
 // succeeded on S. The Windows workflow therefore runs on the train App's push to clued-train/staging under its
 // own name, exactly as clued-required-tests.yml does (ADR 0018 §8; ADR 0032 "counted the same way").
-test('bors staging, Windows side: the train App push to clued-train/staging publishes ci-suites-windows', () => {
+test('bors staging, Windows side: the train App push to clued-train/staging publishes ci-suites-windows', async () => {
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
-  assert.match(text, /\n {2}push:\n {4}branches: \[main, clued-train\/staging\]\n/);
+  assert.match(text, /\non:\n {2}push:\n {4}branches: \[main, clued-train\/staging\]\n\n/);
   assert.match(text, /group:.*github\.ref == 'refs\/heads\/clued-train\/staging' && github\.sha/);
-  assert.match(text, /cancel-in-progress: \$\{\{ github.event_name == 'pull_request' \}\}/);
+  assert.match(text, /\n  cancel-in-progress: false\n/);
   const job = text.slice(text.indexOf('\n  ci-suites-windows:\n') + 1);
-  const expr = field => job.match(new RegExp(`^    ${field}: >-\\n([\\s\\S]*?)(?=^    [a-z])`, 'm'))[1]
-    .trim().replace(/^\$\{\{\s*|\s*\}\}$/g, '').replaceAll('needs.admission-gate', "needs['admission-gate']");
-  const evaluate = (field, change = {}, admitted = 'true') => Function('github', 'needs', `return (${expr(field)});`)(
-    { event_name: 'push', ref: 'refs/heads/clued-train/staging', actor: 'clued-ci-checks-turing-20261018[bot]',
-      repository: 'o/r', repository_owner: 'o', event: { pull_request: { base: {}, head: { repo: {} } } }, ...change },
-    { 'admission-gate': { outputs: { admitted } } });
-  for (const [change, admitted, allowed] of [[{}, 'true', true], [{ actor: 'owner' }, 'true', false],
-    [{ ref: 'refs/heads/clued-train/staging.tmp' }, 'true', false], [{ event_name: 'schedule' }, 'true', false],
-    [{}, 'false', false], [{ ref: 'refs/heads/main' }, 'true', true], [{ ref: 'refs/heads/main', actor: 'o' }, 'true', true]]) {
-    assert.equal(Boolean(evaluate('if', change, admitted)), allowed, JSON.stringify([change, admitted]));
-    assert.equal(evaluate('name', change, admitted), allowed ? 'ci-suites-windows' : 'ci-suites-windows-skipped');
+  const field = (name) => job.match(new RegExp(`^    ${name}: (.*)$`, 'm'))[1].replace(/^\$\{\{\s*|\s*\}\}$/g, '');
+  const evaluate = (name, run) => Function('needs', `return (${field(name)});`)({ place: { outputs: { run } } });
+  for (const run of ['true', 'false']) {
+    assert.equal(Boolean(evaluate('if', run)), run === 'true');
+    assert.equal(evaluate('name', run), run === 'true' ? 'ci-suites-windows' : 'ci-suites-windows-skipped');
+  }
+  // place decides run: main pushes, and S pushed by a train login (TRAIN_LOGINS); nothing else.
+  const { eligible } = await import('./clued-place.mjs');
+  for (const [change, allowed] of [[{}, true], [{ actor: 'clued-admission[bot]' }, true], [{ actor: 'owner' }, false],
+    [{ ref: 'refs/heads/clued-train/staging.tmp' }, false], [{ event: 'schedule' }, false],
+    [{ ref: 'refs/heads/main' }, true], [{ ref: 'refs/heads/main', actor: 'o' }, true]]) {
+    assert.equal(eligible({ event: 'push', ref: 'refs/heads/clued-train/staging', actor: 'clued-ci-checks-turing-20261018[bot]', ...change }),
+      allowed, JSON.stringify(change));
   }
 });
 
