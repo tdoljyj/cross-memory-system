@@ -72,8 +72,8 @@ test('publisher compiler: dispatch-only, exact one-shot route, Owner/main gate a
 });
 
 // Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.4): the fleet release may also be called by
-// clued-migrate-on-main.yml; a push or schedule call is admitted for migrate only, a dispatch still needs the Owner.
-const MIGRATE_ON_MAIN_CONDITION="github.ref == 'refs/heads/main' && ((github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || ((github.event_name == 'push' || github.event_name == 'schedule') && inputs.mode == 'migrate'))";
+// clued-migrate-on-main.yml; a push call is admitted for migrate only, a dispatch still needs the Owner.
+const MIGRATE_ON_MAIN_CONDITION="github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || (github.event_name == 'push' && inputs.mode == 'migrate'))";
 test('publisher compiler: the fleet release is dispatched by the Owner or called for migrate on main, nothing else',()=>{
   const p=source('fleet_replay_successor'),original=p.workflow_definition;
   assert.deepEqual(Object.keys(original.on).sort(),['workflow_call','workflow_dispatch']);
@@ -89,7 +89,8 @@ test('publisher compiler: the fleet release is dispatched by the Owner or called
     v=>v.on.workflow_call.inputs.mode.default='migrate',v=>v.on.workflow_call.secrets.CLUED_MIGRATION_DATABASE_URL={required:true},
     v=>v.jobs.release.if=without(MIGRATE_ON_MAIN_CONDITION," && inputs.mode == 'migrate'"),
     v=>v.jobs.release.if=without(MIGRATE_ON_MAIN_CONDITION,"github.ref == 'refs/heads/main' && "),
-    v=>v.jobs.release.if=MIGRATE_ON_MAIN_CONDITION.replace("github.event_name == 'schedule'","github.event_name == 'pull_request'"),
+    v=>v.jobs.release.if=MIGRATE_ON_MAIN_CONDITION.replace("github.event_name == 'push'","github.event_name == 'schedule'"),
+    v=>v.jobs.release.if=without(MIGRATE_ON_MAIN_CONDITION,"github.event_name == 'workflow_dispatch' && "),
     v=>v.jobs.release.if=MIGRATE_ON_MAIN_CONDITION.replace("inputs.mode == 'migrate'","inputs.mode != ''")]) {
     const v=structuredClone(original);mutate(v);
     assert.throws(()=>compile(v),/unregistered publisher Source/);

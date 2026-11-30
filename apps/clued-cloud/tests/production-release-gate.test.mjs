@@ -2404,20 +2404,24 @@ const releaseJobRuns = (github, inputs) => evaluateCondition(releaseJobCondition
 const releaseGroupFor = (mode) => evaluateExpression(/\nconcurrency:\r?\n  group: \$\{\{ (.+) \}\}\r?\n/.exec(productionWorkflow)[1],
   { inputs: { mode, fleet_release_run: '' }, failed: false, outcomes: {} });
 
-test('the release job admits a push or schedule call only for migrate on main; a dispatch still needs the Owner as actor and trigger', () => {
-  assert.equal(releaseJobCondition(), "github.ref == 'refs/heads/main' && ((github.actor == github.repository_owner && " +
-    "github.triggering_actor == github.repository_owner) || ((github.event_name == 'push' || github.event_name == 'schedule') && inputs.mode == 'migrate'))");
-  // The four cases of the plan.
+test('the release job admits a push call only for migrate on main; a dispatch still needs the Owner as actor and trigger', () => {
+  assert.equal(releaseJobCondition(), "github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && " +
+    "github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || " +
+    "(github.event_name == 'push' && inputs.mode == 'migrate'))");
   assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { mode: 'migrate', migrations: MIGRATION }), true, 'push + migrate');
+  // No caller carries a schedule event any more (addendum §1.1), so the condition has no way in for one.
   assert.equal(releaseJobRuns({ event_name: 'schedule', actor: 'github-actions[bot]', triggering_actor: 'github-actions[bot]' },
-    { mode: 'migrate', migrations: MIGRATION }), true, 'schedule + migrate');
+    { mode: 'migrate', migrations: MIGRATION }), false, 'schedule + migrate');
+  assert.equal(releaseJobRuns({ event_name: 'schedule' }, { mode: 'migrate', migrations: MIGRATION }), false, 'schedule + migrate as the Owner');
   assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { mode: 'deploy' }), false, 'push + deploy');
   assert.equal(releaseJobRuns({ actor: 'someone-else', triggering_actor: 'someone-else' }, { mode: 'migrate', migrations: MIGRATION }), false,
     'a dispatch by anyone but the Owner');
-  // Every other mode stays out of a push or schedule call.
+  // Every other mode stays out of a push or schedule call, whoever pushed: the Owner rule belongs to a dispatch only,
+  // so the Owner's own push to main does not open deploy or release through the call.
   for (const event_name of ['push', 'schedule']) {
     for (const mode of RELEASE_MODES.filter((m) => m !== 'migrate')) {
       assert.equal(releaseJobRuns({ event_name, ...BOT }, { mode }), false, `${event_name} + ${mode}`);
+      assert.equal(releaseJobRuns({ event_name, actor: OWNER_LOGIN, triggering_actor: OWNER_LOGIN }, { mode }), false, `${event_name} by the Owner + ${mode}`);
     }
   }
   // The Owner's dispatch is unchanged; a re-run by someone else, another branch or another event is not admitted.
@@ -2482,10 +2486,8 @@ test('clued-migrate-on-main runs on every main push, plans read-only and calls m
   const runs = (migrations) => evaluateCondition(expressionOf(migrate.if), { failed: false, outcomes: {}, needs: { plan: { outputs: { migrations } } } });
   assert.equal(runs(''), false, 'an empty list calls nothing');
   assert.equal(runs(MIGRATION), true);
-  // What the call runs: migrate mode, admitted by the push or schedule branch of the job condition, backup first.
-  for (const event_name of ['push', 'schedule']) {
-    assert.equal(releaseJobRuns({ event_name, ...BOT }, { ...migrate.with, migrations: MIGRATION }), true, event_name);
-  }
+  // What the call runs: migrate mode, admitted by the push branch of the job condition, backup first.
+  assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { ...migrate.with, migrations: MIGRATION }), true);
   const run = simulateRelease({ mode: 'migrate', migrations: MIGRATION });
   assert.equal(run.conclusion, 'success');
   assert.ok(run.ran.indexOf('Create and verify encrypted pre-migration backup') < run.ran.indexOf('Apply the named migrations'));
