@@ -41,6 +41,8 @@ export const EXIT_MARKER = 'clued-targeted-exit';
 export const POLL_MS = 10_000;
 const FIND_RUN_TRIES = 30;
 const FIND_RUN_MS = 2_000;
+// 派发窗口：推上快照到放弃找运行最长这么久（找运行的总时长）；没有运行、比它还旧的引用算没人要了。
+export const DISPATCH_WINDOW_MS = FIND_RUN_TRIES * FIND_RUN_MS;
 const SHA = /^[0-9a-f]{40}$/;
 
 const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(-300);
@@ -235,22 +237,41 @@ export class RemoteRun {
   }
 }
 
-async function cleanupStale({ gh, git }) {
+const parsed = (read) => {
+  if (read.status !== 0) return null;
+  try { return JSON.parse(read.stdout); } catch { return null; }
+};
+const snapshotOf = (run) => /(?:^|[^0-9a-f])([0-9a-f]{40})(?![0-9a-f])/.exec(String(run.display_title ?? ''))?.[1] ?? null;
+
+// 清旧（顺手，出错不做）：
+// - 引用：有运行且运行都已结束的删；没有运行、推上来已超过一个派发窗口的也删（推它的入口早已放弃找运行，或中途退出）；
+//   刚推的、运行没结束的、读不到推送时间的不动。推送时间取仓库活动里这条引用的 branch_creation。
+// - 运行：引用已经没了、还没结束的撤（派发后找不到运行时，入口放弃之后才冒出来的那种）。
+// 先读运行再读引用：读引用时已有的运行，它的引用一定已经推上去了（先推后派），不会被误当成“引用已没了”。
+export async function cleanupStale({ gh, git, now = Date.now }) {
+  const runs = parsed(await gh(['api', `repos/${REPOSITORY}/actions/workflows/${WORKFLOW}/runs?per_page=100`]))?.workflow_runs;
+  if (!Array.isArray(runs)) return;
   const listed = await git(['ls-remote', REPOSITORY_URL, `${REF_PREFIX}*`]);
   if (listed.status !== 0) return;
   const refs = listed.stdout.split(/\r?\n/).map((line) => line.split('\t'))
     .filter(([sha, ref]) => SHA.test(sha ?? '') && ref === `${REF_PREFIX}${sha}`).map(([sha, ref]) => ({ sha, ref }));
-  if (refs.length === 0) return;
-  const read = await gh(['api', `repos/${REPOSITORY}/actions/workflows/${WORKFLOW}/runs?per_page=100`]);
-  if (read.status !== 0) return;
-  let runs;
-  try { runs = JSON.parse(read.stdout).workflow_runs ?? []; } catch { return; }
-  // 只删“有运行、且它的运行都已结束”的：刚推上去还没派出的别人的 ref 不动。
-  const stale = refs.filter(({ sha }) => {
-    const mine = runs.filter((run) => String(run.display_title ?? '').includes(sha));
-    return mine.length > 0 && mine.every((run) => run.status === 'completed');
-  });
-  if (stale.length) await git(['push', REPOSITORY_URL, '--delete', ...stale.map(({ ref }) => ref)]);
+  const stale = [];
+  for (const { sha, ref } of refs) {
+    const mine = runs.filter((run) => snapshotOf(run) === sha);
+    if (mine.length > 0) {
+      if (mine.every((run) => run.status === 'completed')) stale.push(ref);
+      continue;
+    }
+    const activity = parsed(await gh(['api', `repos/${REPOSITORY}/activity?ref=${ref}&activity_type=branch_creation&per_page=1`]));
+    const pushedAt = Date.parse(Array.isArray(activity) ? activity[0]?.timestamp : undefined);
+    if (Number.isFinite(pushedAt) && now() - pushedAt > DISPATCH_WINDOW_MS) stale.push(ref);
+  }
+  if (stale.length) await git(['push', REPOSITORY_URL, '--delete', ...stale]);
+  const live = new Set(refs.map(({ sha }) => sha));
+  for (const run of runs) {
+    const sha = snapshotOf(run);
+    if (sha && run.status !== 'completed' && !live.has(sha)) await gh(['run', 'cancel', String(run.id), '-R', REPOSITORY]);
+  }
 }
 
 // 发起节点第一次被挡时调用：向 allocation.mjs 要去向，只派一处。返回派出去的那个运行；
@@ -321,6 +342,12 @@ export async function startRemote({ root, suite, files, base, env = process.env,
   }
   if (remote.id === null) {
     await remote.deleteRef();
+    // GitHub 建运行有延迟，可能放弃找之后才出现：删掉引用后再看一眼，带这次 nonce 的撤掉；
+    // 再晚才冒出来的，由下一次 cleanupStale 按“引用已没了、还没结束”撤。
+    const late = parsed(await gh(['api', `repos/${REPOSITORY}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&per_page=20`]));
+    for (const each of late?.workflow_runs ?? []) {
+      if (String(each.display_title ?? '').includes(nonce)) await gh(['run', 'cancel', String(each.id), '-R', REPOSITORY]);
+    }
     return skip(`派发后找不到带 ${nonce} 的运行`);
   }
   log(`run-files 发起节点没批下，已派一处（GitHub 托管机 windows-2025）：${remote.url}，快照 ${snap.sha}，基准 ${base}`);
