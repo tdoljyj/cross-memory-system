@@ -13,6 +13,8 @@ const migrations = `${app}/supabase/migrations`;
 const acceptDoorTest = `${app}/tests/owner-grants-fleet-accept-door-db.test.mjs`;
 const deliveryTest = `${app}/tests/fleet-delivery-release-db.test.mjs`;
 const tests = [acceptDoorTest, deliveryTest];
+// 描述候选库全局状态（如匿名可调函数的闭世界清单）的共用夹具：回放树取候选提交的，与迁移同源；上一代调用方测试原样不动。
+export const SHARED_FIXTURES = [`${app}/tests/worker-gateway-caller-fixture.mjs`];
 const sha = /^[0-9a-f]{40}$/;
 export const PREVIOUS_INTERFACE_TIMEOUT_MS = 12 * 60_000;
 
@@ -30,6 +32,17 @@ export function migrationTreeDigest(commit, root = checkout) {
   return createHash('sha256').update(raw).update(blobs).digest('hex');
 }
 
+// 顶层导出名；夹具只用 export const/function/class 与 export { } 两种写法。
+export function exportNames(source) {
+  const names = new Set();
+  for (const m of source.matchAll(/^export\s+(?:async\s+)?(?:function\s*\*?|const|let|var|class)\s*([A-Za-z_$][\w$]*)/gm)) names.add(m[1]);
+  if (/^export\s+default\b/m.test(source)) names.add('default');
+  for (const m of source.matchAll(/^export\s*\{([^}]*)\}/gm)) {
+    for (const part of m[1].split(',')) { const name = part.trim().split(/\s+as\s+/).pop(); if (name) names.add(name); }
+  }
+  return names;
+}
+
 function replaceDeliveryFixtureBlock(source, legacy, fixed) {
   const legacyParts = source.split(legacy);
   const fixedCount = source.split(fixed).length - 1;
@@ -39,7 +52,7 @@ function replaceDeliveryFixtureBlock(source, legacy, fixed) {
 }
 
 // Run the prior commit's assertions against isolated PostgreSQL initialized with
-// the candidate commit's migrations. Repair known fixtures only in the replay tree.
+// the candidate commit's migrations and shared fixtures. Repair known caller-test fixtures only in the replay tree.
 export async function previousInterfaceCheck({ commit, previous, timeoutMs, root = checkout, testReader }) {
   if (!sha.test(commit) || !sha.test(previous.commit) || commit === previous.commit) throw new Error('FLEET_PREVIOUS_TEST_SUBJECT_REFUSED');
   const stage = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-previous-interfaces-'));
@@ -59,6 +72,21 @@ export async function previousInterfaceCheck({ commit, previous, timeoutMs, root
     await exec('git', ['update-ref', 'refs/remotes/origin/main', commit], stagedOptions);
     // 仅替换工作树中的迁移，连同候选提交删除的文件一起处理。索引仍供上一代演练读取其源文件清单。
     await exec('git', ['restore', `--source=${commit}`, '--worktree', '--', migrations], stagedOptions);
+    // 共用夹具同样取候选的，仅工作树。候选须保留上一代的全部导出名，否则上一代测试读不了：缺的一次报全。
+    const shared = [];
+    const missing = [];
+    for (const file of SHARED_FIXTURES) {
+      let before;
+      try { before = await fs.readFile(path.join(tree, file), 'utf8'); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; continue; }
+      const listed = (await exec('git', ['ls-tree', '--name-only', commit, '--', file], stagedOptions)).stdout.trim();
+      const after = listed ? (await exec('git', ['show', `${commit}:${file}`], stagedOptions)).stdout : '';
+      const have = exportNames(after);
+      for (const name of exportNames(before)) if (!have.has(name)) missing.push(`${file}:${name}`);
+      shared.push(file);
+    }
+    if (missing.length) throw new Error(`FLEET_PREVIOUS_SHARED_FIXTURE_EXPORT_MISSING ${missing.join(', ')}`);
+    if (shared.length) await exec('git', ['restore', `--source=${commit}`, '--worktree', '--', ...shared], stagedOptions);
     const files = [];
     for (const file of tests) {
       try { if ((await fs.lstat(path.join(tree, file))).isFile()) files.push(file); }
