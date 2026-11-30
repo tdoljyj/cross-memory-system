@@ -127,8 +127,8 @@ export function trainHeadWorkKey({ tenantId, projectId, repositoryId, targetBran
 }
 
 export function trainBatchKey({ tenantId, projectId, repositoryId, targetBranch, baseSha, members, sourceSha256, policyVersion }) {
-  if (!Array.isArray(members) || members.length < 1 || members.length > 4 || new Set(members.map(member => member.pr)).size !== members.length)
-    throw new TypeError('列车批成员必须为 1–4 个不同 PR');
+  if (!Array.isArray(members) || members.length < 1 || members.length > 5 || new Set(members.map(member => member.pr)).size !== members.length)
+    throw new TypeError('列车批成员必须为 1–5 个不同 PR');
   return key('batch', [tenantId, projectId, repositoryId, targetBranch, baseSha,
     members.map(({ pr, headSha, claimId, fence, epoch }) => [pr, headSha, claimId, fence, epoch]), sourceSha256, policyVersion]);
 }

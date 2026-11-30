@@ -36,9 +36,12 @@
 //     (the ci-suites-windows job; resident ADR 0032). With --shard, only the
 //     i-th of n parts of that plan (parseShard); only in a CI job. Without it,
 //     a CI job on a machine with 8 or more cores runs the plan in lanes: the
-//     n parts --shard would make, at once in the one job (laneCount, runSelected).
+//     n parts --shard would make, at once in the one job (laneCount, runSelected). In a CI job it first reads the
+//     server's quarantine list (withQuarantine; an unreadable list is empty) and writes each flaky or quarantined test
+//     failure to $RUNNER_TEMP/clued-flaky-record (FLAKY_RECORD_DIR).
 //   node scripts/ci/ci-required-selection.mjs --run <suite> [--root <checkout>]
-//     runs one suite's commands (SUITE_COMMANDS) in the checkout at --root.
+//     runs one suite's commands (SUITE_COMMANDS) in the checkout at --root. In a CI job (on S) it reads the quarantine
+//     list and writes the record as --run-selected does (jobStart).
 //   node scripts/ci/ci-required-selection.mjs --write-known <suite> [--keep] [--root <checkout>]
 //     regenerates that suite's ci-known-failures.json entries from a real run
 //     (--keep also keeps the entries already listed).
@@ -47,10 +50,11 @@
 //     logs: each key's median, leaving out values under 3 seconds. When
 //     hosted-required.yml goes (S8), --shard goes; the table and the packing
 //     stay for the lanes (FABLE-ci-duration-node-side-20261124, 做法 2).
-//   node scripts/ci/ci-required-selection.mjs --run-prepush --root <tree>
+//   node scripts/ci/ci-required-selection.mjs --run-prepush --root <tree> [--base <commit>]
 //     runs PREPUSH_COMMANDS (a few static checks, seconds) in <tree>: the push entry's check of the tree a push would
 //     merge into main. Exit 0 all passed, 1 a command failed (named with its failed tests), 3 one could not run.
-//     No suite slot, no application dependencies (runPrepush).
+//     --base is what {base} expands to (the push entry gives the remote main tip); without it a command that compares
+//     with the base does not run. No suite slot, no application dependencies (runPrepush).
 // The suite run modes (--run, --run-selected, --write-known, --run-files) wait for a machine-wide suite slot outside GitHub Actions.
 import { spawn as spawnAsync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -107,7 +111,8 @@ const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test
   'apps/clued-cloud/tests/work-claims-pr-end-release-db.test.mjs',
   'apps/clued-cloud/tests/merge-train-rollout-db.test.mjs',
   'apps/clued-cloud/tests/merge-train-handover-db.test.mjs',
-  'apps/clued-cloud/tests/merge-train-landing-db.test.mjs'];
+  'apps/clued-cloud/tests/merge-train-landing-db.test.mjs',
+  'apps/clued-cloud/tests/train-executor-db.test.mjs', 'apps/clued-cloud/tests/ci-flaky-quarantine-db.test.mjs'];
 // The database tests clued-connection-authorization.yml ran (authorization, context v2, projection refresh, work
 // claims, Information Flow, records, MTPE, invitations, migration chain, Resource Center authority, end-to-end
 // authorization, DatasetSplit grants); nothing ran them once it was disabled
@@ -337,6 +342,12 @@ export function appDependencyGap(root, needs, env = process.env) {
 const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 const RESIDENT = 'work/independent-ci-resident-v1';
 const SOURCE_V2 = 'work/actions-hosted-migration/independent-ci-v1';
+// The real-clock debt list only shrinks against the base, and the static rules hold (Task 11092b8b;
+// PLAN-main-red-ci-base-sha-20261124 §4). One object, in the clued-cloud suite, in PREPUSH_COMMANDS and after a --run-files
+// run (withClockScan): it takes no test file, so --run-files never kept it, and a change went red only once pushed
+// (Task 77e88395, PLAN-targeted-balanced-allocation-20261130 §15). The whole tree is scanned: a helper a named test
+// imports and a test file nobody named count too.
+export const CLOCK_SCAN_COMMAND = { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] };
 export const SUITE_COMMANDS = {
   'retrigger-counter': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/retrigger-counter.test.mjs'] }],
   'compute-panel': [{ cwd: '.', argv: [PYTHON, '-I', '-B', 'tests/test_compute_panel.py'] }],
@@ -411,9 +422,8 @@ export const SUITE_COMMANDS = {
     // the job's base from here (Task 700f2b68; PLAN-main-red-real-repo-20261124 §4.3). Last, so the units before it keep their
     // shard numbers; one command, run whole, so one shard runs it.
     { cwd: '.', argv: ['node', 'scripts/ci/check-tests-covered.mjs', '--base', '{base}'] },
-    // The real-clock debt list only shrinks against the same base, and the static rules hold (Task 11092b8b;
-    // PLAN-main-red-ci-base-sha-20261124 §4): after the coverage check, so the units before it keep their shard numbers.
-    { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] },
+    // The real-clock scan (CLOCK_SCAN_COMMAND): after the coverage check, so the units before it keep their shard numbers.
+    CLOCK_SCAN_COMMAND,
   ],
   'production-schema': [
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
@@ -437,6 +447,8 @@ export const SUITE_COMMANDS = {
 export const PREPUSH_COMMANDS = [
   { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] },
   ...SUITE_COMMANDS['runner-budget-policy'],
+  // Red a whole CI round twice on 11-30 (Task 77e88395): seconds, git and the standard library; its {base} is --base.
+  CLOCK_SCAN_COMMAND,
 ];
 export const PREPUSH_TIMEOUT_MS = 120_000;
 // Exit codes of --run-prepush: 0 all passed, 1 a command failed (the push entry refuses), PREPUSH_ERROR_EXIT a command timed
@@ -471,6 +483,98 @@ export function readKnownFailures(file = KNOWN_FAILURES_PATH) {
     }
   }
   return data;
+}
+
+// Flaky record and quarantine (S6 v3 庚′, Task 53bab9eb; PLAN-cicd-endstate-v3-20261130 §2.2, limits §3). A test that failed
+// and passed when its command ran again in full (passesAgain) and a quarantined test that failed are each written, with
+// knownKey's fingerprint and the warning the job showed, as one JSON line to FLAKY_RECORD_DIR under RUNNER_TEMP: the artifact
+// the train reads after a run on S and records on the server (clued_private.ci_flaky_record_v1). The quarantine list is the
+// server's (20261130160000_ci_flaky_quarantine_v1.sql): a test on it still runs and is recorded, and its failure (the same
+// suite, file, names and failure fingerprint) does not fail its command. The job reads the list once at its start through the
+// anonymous read QUARANTINE_RPC (withQuarantine, from jobStart: both CI entries, --run and --run-selected) and hands it to
+// every suite of the job (lanes, the candidate pass) in the file
+// QUARANTINE_FILE_VARIABLE names. An aid that fails only does nothing: a list that cannot be read is an empty list, said in one
+// plain log line, and a record that cannot be written is left out.
+export const FLAKY_RECORD_DIR = 'clued-flaky-record';
+export const QUARANTINE_RPC = 'clued_ci_flaky_quarantine_v1';
+export const QUARANTINE_FILE_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
+// The repository's public Supabase address and publishable key, from this file's own (trusted base) checkout, the way
+// clued-work-admission.mjs resolvePublicSupabaseConfig reads its default; never the environment or the candidate.
+export const QUARANTINE_CONFIG_PATH = path.join(HERE, '..', '..', 'apps', 'clued-cloud', 'app', 'supabase-public-config.ts');
+// The time this file already gives a read of GitHub at a job's start (behindMain).
+const QUARANTINE_READ_TIMEOUT_MS = 20_000;
+const RECORD_FILE = `${randomUUID()}.jsonl`;
+const quarantineEntry = (entry) => entry !== null && typeof entry === 'object' && /^[a-z0-9][a-z0-9-]*$/.test(entry.suite ?? '')
+  && typeof entry.file === 'string' && entry.file !== '' && Array.isArray(entry.path) && entry.path.length > 0
+  && entry.path.every((name) => typeof name === 'string') && /^[0-9a-f]{16}$/.test(entry.fingerprint ?? '');
+
+// The list as the server answers it: { entries, problem } where problem is null or why the list is empty.
+export async function readQuarantine({ configFile = QUARANTINE_CONFIG_PATH, fetchImpl = fetch, readFile = readFileSync,
+  timeoutMs = QUARANTINE_READ_TIMEOUT_MS } = {}) {
+  try {
+    let text;
+    try { text = readFile(configFile, 'utf8'); } catch { return { entries: [], problem: `no public configuration (${configFile})` }; }
+    const config = /return \{ url: "(https:\/\/[^"]+)", key: "(sb_publishable_[A-Za-z0-9_-]+)" \};/.exec(text);
+    if (!config) return { entries: [], problem: `no recognizable public configuration in ${configFile}` };
+    const key = config[2];
+    const response = await fetchImpl(`${config[1].replace(/\/$/, '')}/rest/v1/rpc/${QUARANTINE_RPC}`, {
+      method: 'POST', body: '{}', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+      headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json' },
+    });
+    const body = await response.text();
+    if (response.status !== 200) return { entries: [], problem: `HTTP ${response.status} ${body.slice(0, 200)}` };
+    const answer = JSON.parse(body);
+    if (answer === null || typeof answer !== 'object' || !Array.isArray(answer.entries)) return { entries: [], problem: 'the answer has no entries' };
+    return { entries: answer.entries.filter(quarantineEntry)
+      .map(({ suite, file, path: names, fingerprint, origin }) => ({ suite, file, path: names, fingerprint, origin })), problem: null };
+  } catch (error) {
+    return { entries: [], problem: `${error?.name ?? 'Error'}: ${error?.cause?.code ?? error?.message ?? error}` };
+  }
+}
+
+// At a job's start: the list in a file of the job's temporary directory, named in the environment the suites get.
+export async function withQuarantine(env, { read = readQuarantine, log = console.log } = {}) {
+  let entries = [];
+  try {
+    const answer = await read();
+    entries = answer.entries;
+    log(answer.problem ? `隔离名单取不到，按空名单跑：${answer.problem}` : `隔离名单 ${entries.length} 条`);
+    const file = path.join(env.RUNNER_TEMP || os.tmpdir(), `clued-quarantine-${randomUUID()}.json`);
+    writeFileSync(file, JSON.stringify(entries));
+    return { ...env, [QUARANTINE_FILE_VARIABLE]: file };
+  } catch (error) {
+    log(`隔离名单取不到，按空名单跑：${error?.message ?? error}`);
+    const rest = { ...env };
+    delete rest[QUARANTINE_FILE_VARIABLE];
+    return rest;
+  }
+}
+
+// The list the job's start wrote; none, or one that cannot be read, is empty.
+export function readQuarantineFile(env = process.env) {
+  const file = env[QUARANTINE_FILE_VARIABLE];
+  if (!file) return [];
+  try {
+    const entries = JSON.parse(readFileSync(file, 'utf8'));
+    return Array.isArray(entries) ? entries.filter(quarantineEntry) : [];
+  } catch {
+    return [];
+  }
+}
+
+// One line per test to the record (the artifact); kind 'flaky' (failed, then passed when its command ran again) or
+// 'quarantined' (failed while on the list).
+function recordTests(id, kind, events, warningOf, { env, log }) {
+  if (!env.RUNNER_TEMP || events.length === 0) return;
+  try {
+    const dir = path.join(env.RUNNER_TEMP, FLAKY_RECORD_DIR);
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(path.join(dir, RECORD_FILE), events.map((event) => `${JSON.stringify({ v: 1, kind, suite: id, file: event.file,
+      path: event.path, fingerprint: event.fingerprint, sha: env.GITHUB_SHA ?? null, run_id: env.GITHUB_RUN_ID ?? null,
+      run_attempt: env.GITHUB_RUN_ATTEMPT ?? null, warning: warningOf(event) })}\n`).join(''));
+  } catch (error) {
+    log(`${id}: the flaky record was not written (${error?.message ?? error})`);
+  }
 }
 
 export function unitTestFiles(cwd, spawn = spawnSync, env = process.env) {
@@ -1227,8 +1331,9 @@ async function whereFilesRun(files, root) {
 // (expandArgv, testEnv, resolveCommand). Unlike --run it is not a suite run: it does not go through --run-files, does not
 // link or install an application's dependencies (linkSuiteDependencies) and does not wait for a machine-wide suite slot:
 // the commands take seconds together, and the slots keep heavy suites from crowding the node's production CI. Every
-// command runs, each with a PREPUSH_TIMEOUT_MS timeout; a red one is named with the tests that failed.
-export function runPrepush(root, { env = process.env, spawn = spawnSync, log = console.log, platform = process.platform,
+// command runs, each with a PREPUSH_TIMEOUT_MS timeout; a red one is named with the tests that failed. base is what {base}
+// expands to: without it such a command cannot be expanded and does not run (never a red).
+export function runPrepush(root, { base, env = process.env, spawn = spawnSync, log = console.log, platform = process.platform,
   commands = PREPUSH_COMMANDS, timeoutMs = PREPUSH_TIMEOUT_MS, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '') } = {}) {
   // One verdict at the end: a red command is a clear red even when a later one timed out, did not start, could not be
   // expanded or threw (the push entry refuses only on exit 1 with a "prepush 红：" line); no red but a command that did
@@ -1241,7 +1346,7 @@ export function runPrepush(root, { env = process.env, spawn = spawnSync, log = c
     try {
       let argv;
       try {
-        argv = expandArgv(command.argv, { cwd, root, hosted: false });
+        argv = expandArgv(command.argv, { cwd, root, base, hosted: false });
       } catch (error) {
         throw new Error(`cannot be expanded: ${error.message}`);
       }
@@ -1299,7 +1404,7 @@ export function runPrepush(root, { env = process.env, spawn = spawnSync, log = c
     for (const name of tests) log(`  失败的测试：${name}`);
   }
   for (const line of notRun) log(`  另有没跑成的：${line}`);
-  log(`复现：node scripts/ci/ci-required-selection.mjs --run-prepush --root ${root}`);
+  log(`复现：node scripts/ci/ci-required-selection.mjs --run-prepush --root ${root}${base ? ` --base ${base}` : ''}`);
   return 1;
 }
 
@@ -1501,6 +1606,35 @@ async function runTargetedFiles(id, { root, env, files, onlyNamed, runtimeReader
   return status;
 }
 
+// --run-files, then the real-clock scan (CLOCK_SCAN_COMMAND) on the whole tree, run as --run-prepush runs it (Task 77e88395,
+// PLAN-targeted-balanced-allocation-20261130 §15). Its base is the run's: read before the tests start, as the targeted run
+// reads its own. Exit code: a run that is not 0 keeps its code; a green run with a red scan is 1. Interrupted, no base, or a
+// scan that does not run (a tree without the scan) leaves the run's code and says so. Outside the suite slot: seconds.
+const pinnedBase = async (root) => (await import('./check-tests-covered.mjs')).namedTargetInputs(root, []).base;
+function scanClock(root, base, log) {
+  const script = CLOCK_SCAN_COMMAND.argv[1];
+  if (!existsSync(path.join(root, CLOCK_SCAN_COMMAND.cwd, script))) {
+    log(`run-files 时钟扫描没跑成：树里没有 ${script}`);
+    return null;
+  }
+  log(`run-files 时钟扫描（推送前检查的同一条命令，全树对基准 ${base}）：`);
+  return runPrepush(root, { base, commands: [CLOCK_SCAN_COMMAND], log });
+}
+export async function withClockScan(root, run, { log = console.log, pinBase = pinnedBase, scan = scanClock } = {}) {
+  let base = null;
+  try {
+    base = await pinBase(root);
+  } catch (error) {
+    log(`run-files 时钟扫描未跑：读不到基准（${error.message}），退出码只看测试`);
+  }
+  const status = await run();
+  if (base === null || status === LOCAL_INTERRUPTED_EXIT) return status;
+  const scanned = scan(root, base, log);
+  if (scanned === 1) return status === 0 ? 1 : status;
+  if (scanned !== 0) log('run-files 时钟扫描没跑成，退出码只看测试');
+  return status;
+}
+
 const CANDIDATE_PASS = 'CLUED_CI_CANDIDATE_PASS';
 
 function runCandidateSuite(id, { root, env = process.env, log = console.log, shard = null }) {
@@ -1515,7 +1649,7 @@ function runCandidateSuite(id, { root, env = process.env, log = console.log, sha
   const argv = [real(candidate), '--run', id, '--root', root];
   if (shard) argv.push('--shard', `${shard.index}/${shard.total}`);
   const childEnv = { ...testEnv(env), GITHUB_ACTIONS: env.GITHUB_ACTIONS, RUNNER_TEMP: env.RUNNER_TEMP,
-    [HOST_LACKS_VARIABLE]: env[HOST_LACKS_VARIABLE], [CANDIDATE_PASS]: '1' };
+    [HOST_LACKS_VARIABLE]: env[HOST_LACKS_VARIABLE], [QUARANTINE_FILE_VARIABLE]: env[QUARANTINE_FILE_VARIABLE], [CANDIDATE_PASS]: '1' };
   const logFile = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-candidate-${randomUUID()}.log`);
   log(`${id}: 可信入口已通过，开始用候选入口再跑一遍`);
   // A regular file captures both streams in order without waiting on pipes held by a descendant.
@@ -2008,7 +2142,7 @@ function rerunRefusal({ status, signal, report, failures, elapsed, maxElapsed, r
 // Runs the failed command once more, whole; true when that run passes as the command does and passes every test that
 // failed. Logs why not otherwise.
 function passesAgain(id, { command, argv, failures, report, status, signal, elapsed, root, cwd, env, spawn, platform, list, log, filePool,
-  readReportFile, maxElapsed, minTimeout, terminalFailure }) {
+  readReportFile, maxElapsed, minTimeout, terminalFailure, quarantined = () => false }) {
   const refusal = rerunRefusal({ status, signal, report, failures, elapsed, maxElapsed, root, base: env.CI_BASE_SHA, env });
   if (refusal) {
     log(`${id}: not run again in full: ${refusal}`);
@@ -2047,15 +2181,16 @@ function passesAgain(id, { command, argv, failures, report, status, signal, elap
   if (clockUses > 0) problems.add(`${clockUses} real-clock use${clockUses === 1 ? '' : 's'} in test code`);
   if (result.error) problems.add(result.error.message);
   if (again.corrupt || !again.summary) problems.add('the test report has no summary of the run');
-  let unexpected = failed;
+  // A quarantined test may fail this run too: it does not fail the command.
+  let unexpected = failed.filter((event) => !quarantined(event));
   if (command.known) {
     const verdict = knownFailureVerdict({ status: result.signal ? 128 : result.status, report: again, known: list });
-    unexpected = verdict.unexpected;
+    unexpected = verdict.unexpected.filter((event) => !quarantined(event));
     for (const problem of verdict.problems) problems.add(problem);
-    for (const event of verdict.unexpected) problems.add(`${testAt(event)} failed`);
+    for (const event of unexpected) problems.add(`${testAt(event)} failed`);
   } else if (result.status !== 0) {
-    problems.add(`the test runner exited ${result.status ?? result.signal}`);
-    for (const event of failed) problems.add(`${testAt(event)} failed`);
+    if (!(result.status === 1 && failed.length > 0 && unexpected.length === 0)) problems.add(`the test runner exited ${result.status ?? result.signal}`);
+    for (const event of unexpected) problems.add(`${testAt(event)} failed`);
   }
   // A skipped test did not pass: it did not run.
   const passed = new Set(again.events.filter((event) => event.type === 'pass' && !event.skip).map(testAt));
@@ -2119,8 +2254,16 @@ function trainFailureStatus(status, terminal, env) {
   return status && status !== TRAIN_TERMINAL_EXIT ? status : 1;
 }
 
+function reportQuarantined(id, failures, { env, log }) {
+  const warning = (event) => `::warning title=${id} quarantined::${testAt(event)} fingerprint=${event.fingerprint}`;
+  for (const event of failures) log(warning(event));
+  recordTests(id, 'quarantined', failures, warning, { env, log });
+}
+
 function reportFlaky(id, failures, { env, log }) {
-  for (const event of failures) log(`::warning title=${id} flaky::${testAt(event)} fingerprint=${event.fingerprint}`);
+  const warning = (event) => `::warning title=${id} flaky::${testAt(event)} fingerprint=${event.fingerprint}`;
+  for (const event of failures) log(warning(event));
+  recordTests(id, 'flaky', failures, warning, { env, log });
   log(`${id}: ${failures.length} test(s) failed once and passed when the command ran again in full (flaky): the command passes`);
   try {
     if (env.GITHUB_STEP_SUMMARY) {
@@ -2174,7 +2317,9 @@ export function executeSuite(id, options) {
 function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteCommand, log = console.log, platform = process.platform,
   captureKnown = false, keep = false, files = null, known = null, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : ''),
   rerunMaxElapsedMs = RERUN_MAX_ELAPSED_MS, rerunMinTimeoutMs = RERUN_MIN_TIMEOUT_MS, shard = null, shardSecondsFile = SHARD_SECONDS_PATH,
-  commandTimeoutMs = COMMAND_TIMEOUT_MS } = {}) {
+  commandTimeoutMs = COMMAND_TIMEOUT_MS, quarantine = null } = {}) {
+  const held = new Set((quarantine ?? readQuarantineFile(env)).filter((entry) => entry.suite === id).map(knownKey));
+  const quarantined = (event) => held.has(knownKey(event));
   if (trainStaging(env)) {
     const launch = spawn;
     spawn = (command, args, options) => spawnWithStagingOutput(launch, [command, ...args], options, env, log);
@@ -2353,7 +2498,7 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
       try {
         return passesAgain(id, { command, argv: plain, failures, report: ran, status, signal: result.signal, elapsed, root, cwd, env,
           spawn, platform, list, log, filePool, readReportFile, maxElapsed: rerunMaxElapsedMs, minTimeout: rerunMinTimeoutMs,
-          terminalFailure: () => { terminal = true; } });
+          terminalFailure: () => { terminal = true; }, quarantined });
       } catch (error) {
         log(`${id}: not run again in full: ${error?.message ?? error}`);
         return false;
@@ -2370,17 +2515,20 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
       for (const entry of verdict.expected) log(`::warning title=${id} known failure::${label(entry)}`);
       for (const entry of verdict.fixed) log(`::warning title=${id} known failure now passes::${label(entry)}; remove it from ci-known-failures.json`);
       for (const entry of verdict.missing) log(`::warning title=${id} known failure no longer runs::${label(entry)}; remove it from ci-known-failures.json`);
+      reportQuarantined(id, ran.events.filter((event) => event.type === 'fail' && quarantined(event)), { env, log });
+      const unexpected = verdict.unexpected.filter((event) => !quarantined(event));
+      if (!verdict.ok && verdict.problems.length === 0 && unexpected.length === 0) continue;
       if (!verdict.ok && verdict.problems.length === 0
-          && again(verdict.unexpected, { report: ran, status, list })) {
-        reportFlaky(id, verdict.unexpected, { env, log });
+          && again(unexpected, { report: ran, status, list })) {
+        reportFlaky(id, unexpected, { env, log });
         continue;
       }
-      for (const entry of verdict.unexpected) {
+      for (const entry of unexpected) {
         log(`::error title=${id} new failure::${label(entry)} (${entry.failure_type ?? 'failure'}, fingerprint ${entry.fingerprint})`);
       }
       for (const problem of verdict.problems) log(`::error title=${id}::${problem}`);
       if (!verdict.ok) {
-        log(`${id}: ${verdict.unexpected.length} failure(s) not on the known-failure list${verdict.problems.length ? `; ${verdict.problems.join('; ')}` : ''}`);
+        log(`${id}: ${unexpected.length} failure(s) not on the known-failure list${verdict.problems.length ? `; ${verdict.problems.join('; ')}` : ''}`);
         if (terminal) reportTrainTestFailure(id, env, log);
         return trainFailureStatus(status, terminal, env);
       }
@@ -2396,8 +2544,15 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
         }
         dropReport();
         const failures = ran ? ran.events.filter((event) => event.type === 'fail') : [];
-        if (ran && again(failures, { report: ran, status: result.status })) {
-          reportFlaky(id, failures, { env, log });
+        const listedFailures = failures.filter(quarantined);
+        const unexpected = failures.filter((event) => !quarantined(event));
+        reportQuarantined(id, listedFailures, { env, log });
+        // Only quarantined tests failed, in a run that finished as a test failure: the command passes.
+        if (ran && listedFailures.length > 0 && unexpected.length === 0 && result.status === 1 && !result.signal && ran.summary && !ran.corrupt) {
+          continue;
+        }
+        if (ran && again(unexpected, { report: ran, status: result.status })) {
+          reportFlaky(id, unexpected, { env, log });
           continue;
         }
       }
@@ -2701,7 +2856,7 @@ export function writeShardSeconds(logs, { file = SHARD_SECONDS_PATH, log = conso
   return 0;
 }
 
-const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|clued-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> | --write-shard-seconds <log> [<log>...]';
+const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|clued-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> [--base <commit>] | --write-shard-seconds <log> [<log>...]';
 export const LOCAL_TIMEOUT_EXIT = 75;
 const LOCAL_INTERRUPTED_EXIT = 130;
 
@@ -2795,8 +2950,14 @@ async function main(argv, env = process.env) {
       console.error(`run-prepush: needs the tree to check: --run-prepush --root <tree>\n${USAGE}`);
       return 2;
     }
+    const baseIndex = argv.indexOf('--base');
+    const base = baseIndex >= 0 ? argv[baseIndex + 1] : undefined;
+    if (baseIndex >= 0 && (!base || base.startsWith('--'))) {
+      console.error(`run-prepush: --base takes the commit the tree is compared with: --base <commit>\n${USAGE}`);
+      return 2;
+    }
     try {
-      return runPrepush(path.resolve(tree), { env });
+      return runPrepush(path.resolve(tree), { env, base });
     } catch (error) { // an exception is "did not run" (PREPUSH_ERROR_EXIT), never the red exit 1 the push entry refuses on
       console.error(`run-prepush: did not run: ${error.message}`);
       return PREPUSH_ERROR_EXIT;
@@ -2832,7 +2993,7 @@ async function main(argv, env = process.env) {
       console.error('run-files: --runtime-reader <读取者测试绝对路径> 须和 --only-named 一起使用，且只可传入一次');
       return 2;
     }
-    return runTargetedFiles(id, { root, env, files: named, onlyNamed, runtimeReader });
+    return withClockScan(root, () => runTargetedFiles(id, { root, env, files: named, onlyNamed, runtimeReader }));
   }
   const writeIndex = argv.indexOf('--write-known');
   if (writeIndex >= 0) {
@@ -2859,7 +3020,7 @@ async function main(argv, env = process.env) {
   if (runIndex >= 0) {
     const rootIndex = argv.indexOf('--root');
     const root = rootIndex >= 0 ? path.resolve(argv[rootIndex + 1]) : ROOT;
-    return runSuiteWithCandidate(target, { root, env, shard });
+    return runSuiteWithCandidate(target, { root, env: await jobStart(env), shard });
   }
   const index = selectedIndex >= 0 ? selectedIndex : argv.indexOf('--check');
   const check = index >= 0 ? argv[index + 1] : undefined;
@@ -2884,8 +3045,16 @@ async function main(argv, env = process.env) {
   const summary = (text) => { if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, text); };
   summary(`### ${check}\n\n${selection.reason}.\n\nSuites (${platform}): ${selection.suites.map((id) => `\`${id}\``).join(', ') || 'none (not affected)'}\n`);
   if (selectedIndex < 0) return error ? 1 : 0;
-  const status = await runSelected(selection.suites, { root, env, summary, check, platform, ...(shard ? { shard } : {}) });
+  const jobEnv = selection.suites.length > 0 ? await jobStart(env) : env;
+  const status = await runSelected(selection.suites, { root, env: jobEnv, summary, check, platform, ...(shard ? { shard } : {}) });
   return status !== 0 ? status : error ? 1 : 0;
+}
+
+// A CI job's start, for both entries the workflows call (--run on S, --run-selected on the hosted and Windows jobs): the
+// quarantine list, once, for every suite the step runs (withQuarantine). A candidate pass has the file its trusted entry
+// wrote (runCandidateSuite) and does not read it again; outside Actions there is no list.
+async function jobStart(env) {
+  return env.GITHUB_ACTIONS === 'true' && env[CANDIDATE_PASS] !== '1' ? withQuarantine(env) : env;
 }
 
 // The entry runs main without a top-level await (task 0d2fb345). A module main loads that imports this one (check-tests-
