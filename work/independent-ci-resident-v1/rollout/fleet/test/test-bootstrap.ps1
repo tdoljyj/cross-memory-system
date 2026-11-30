@@ -1463,6 +1463,93 @@ $rel2 = [ordered]@{}; foreach ($k in @($release.Keys)) { $rel2[$k] = $release[$k
 $c = Test-AssetSet $all $rel2 $null $v $true @()
 Yes ($c -ccontains "RELEASE_SUMS_NAMES_FIRST_INSTALL_ASSET:role-image-$img.tar.gz") 'assets:release-sums-never-names-an-image'
 
+# ---- C3: a role image the first-install sums list but the delivery directory lacks is taken, by its digest, from the shared store
+#      (fleet-role-images) into the prerequisite cache and copied into -From under its listed name; the asset set then sees what it
+#      always did. Wrong bytes are refused and leave nothing; a store without it (404) leaves the directory as it was; a delivery, a
+#      debug round and an approved lane never fetch; the step's cache clean-up keeps the version's image digests.
+Case 'assets:role image from the shared store' {
+  foreach ($name in @('Add-StoredRoleImages', 'Get-ImageStoreUrl', 'Get-Prereq', 'Get-PrereqCacheRoot', 'Test-BootstrapElevatedLane', 'Remove-UnlistedPrereqCache')) {
+    if (-not $functions.ContainsKey($name)) { throw ('missing:' + $name) }
+    . ([scriptblock]::Create($functions[$name]))
+  }
+  $tagAssignment = $ast.Find({ param($a) $a -is [Management.Automation.Language.AssignmentStatementAst] -and $a.Left.Extent.Text -ceq '$ImageStoreTag' }, $true)
+  if (-not $tagAssignment) { throw 'missing:$ImageStoreTag' }
+  . ([scriptblock]::Create($tagAssignment.Extent.Text))
+  $storeTest = Join-Path $env:TEMP ('clued-image-store-' + [Guid]::NewGuid().ToString('N'))
+  $WorkParent = Join-Path $storeTest 'bootstrap'
+  $keptFrom = Get-Variable -Name From -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+  $script:From = Join-Path $storeTest 'from'
+  [void][IO.Directory]::CreateDirectory($script:From)
+  $Stage = ''; $StaleReinstall = $false; $DebugRound = $false; $approval = $null; $delivery = $null
+  $imageBytes = [Text.Encoding]::ASCII.GetBytes('role image kept once in the shared store')
+  $hasher = [Security.Cryptography.SHA256]::Create()
+  $digest = -join ($hasher.ComputeHash($imageBytes) | ForEach-Object { $_.ToString('x2') })
+  $hasher.Dispose()
+  $imageName = 'role-image-' + ('e' * 64) + '.tar.gz'
+  $listed = [ordered]@{ "$t.first-install-kit.json" = $h2; $imageName = $digest }
+  $without = @($reinstall + @("$t.first-install-kit.json", "$t.first-install.SHA256SUMS"))
+  $acceptance = Join-Path $script:From "$t.acceptance.json"
+  [IO.File]::WriteAllText($acceptance, '{"repository":"tdoljyj/cross-memory-system","version":"' + $v + '"}')
+  $wire = @{ probes = @(); gets = @(); status = 200; body = $imageBytes }
+  function Get-ImageStoreLength([string]$url) { $wire.probes += $url; if ($wire.status -eq 404) { $null } else { [long]$wire.body.Length } }
+  function Receive-Prereq($item, [string]$partial) { $wire.gets += [string]$item['url']; [IO.File]::WriteAllBytes($partial, $wire.body); @{ state = 'complete' } }
+  function Stop-Bootstrap($step, $code, $detail) { throw $code }
+  $placed = Join-Path $script:From $imageName
+  $cached = Join-Path $WorkParent ('prereq\' + $digest + '\' + $imageName)
+  $url = 'https://github.com/tdoljyj/cross-memory-system/releases/download/fleet-role-images/sha256-' + $digest + '.tar.gz'
+  try {
+    $out = Add-StoredRoleImages $listed $without $acceptance
+    Yes ($out -ccontains $imageName -and (Test-AssetSet $out $release $listed $v $true @()).Count -eq 0) ('store:image-joins-the-asset-set ' + ($out -join ','))
+    Yes ([IO.File]::Exists($placed) -and (Sha256File $placed) -ceq $digest) 'store:image-placed-under-its-listed-name'
+    Yes ([IO.File]::Exists($cached) -and (Sha256File $cached) -ceq $digest) 'store:image-kept-in-the-prerequisite-cache'
+    Yes ($wire.probes.Count -eq 1 -and $wire.probes[0] -ceq $url -and $wire.gets.Count -eq 1 -and $wire.gets[0] -ceq $url) ('store:fetched-by-digest ' + ($wire.gets -join ','))
+    # The next run takes the cached copy without the network.
+    [IO.File]::Delete($placed); $wire.probes = @(); $wire.gets = @()
+    $out = Add-StoredRoleImages $listed $without $acceptance
+    Yes ($out -ccontains $imageName -and [IO.File]::Exists($placed) -and $wire.probes.Count -eq 0 -and $wire.gets.Count -eq 0) 'store:cache-hit-needs-no-network'
+    # An image already in the directory is not fetched.
+    $wire.probes = @()
+    $out = Add-StoredRoleImages $listed ($without + $imageName) $acceptance
+    Yes (@($out | Where-Object { $_ -ceq $imageName }).Count -eq 1 -and $wire.probes.Count -eq 0) 'store:present-image-untouched'
+    # The store has none (404): the directory stays as it was and the asset set refuses as before.
+    [IO.File]::Delete($placed); [IO.File]::Delete($cached); $wire.status = 404
+    $out = Add-StoredRoleImages $listed $without $acceptance
+    $c = Test-AssetSet $out $release $listed $v $true @()
+    Yes ($out -cnotcontains $imageName -and $c.Count -eq 1 -and $c[0] -ceq "ASSET_LISTED_NOT_PRESENT:$imageName" -and $wire.gets.Count -eq 0) ('store:absent-as-before ' + ($c -join ','))
+    # Wrong bytes of the same length: refused, nothing placed or cached.
+    $other = [byte[]]$imageBytes.Clone(); $other[0] = $other[0] -bxor 1
+    $wire.status = 200; $wire.body = $other
+    Throws { Add-StoredRoleImages $listed $without $acceptance } 'PREREQ_HASH_MISMATCH' 'store:wrong-bytes-refused'
+    Yes (-not [IO.File]::Exists($placed) -and -not [IO.File]::Exists($cached) -and -not [IO.File]::Exists($cached + '.part')) 'store:wrong-bytes-leave-nothing'
+    # A delivery, a debug round, an approved lane: no fetch.
+    $wire.body = $imageBytes
+    foreach ($lane in @('delivery', 'debug', 'approval')) {
+      $wire.probes = @()
+      if ($lane -ceq 'delivery') { $delivery = @{ fixture = $true } } elseif ($lane -ceq 'debug') { $DebugRound = $true } else { $approval = @{ contract = 'fixture' } }
+      $out = Add-StoredRoleImages $listed $without $acceptance
+      Yes ($out -cnotcontains $imageName -and $wire.probes.Count -eq 0 -and -not [IO.File]::Exists($placed)) ('store:no-fetch-in-' + $lane)
+      $delivery = $null; $DebugRound = $false; $approval = $null
+    }
+    # No repository in the acceptance file: nothing to fetch from.
+    [IO.File]::WriteAllText($acceptance, '{}'); $wire.probes = @()
+    $out = Add-StoredRoleImages $listed $without $acceptance
+    Yes ($out -cnotcontains $imageName -and $wire.probes.Count -eq 0) 'store:no-repository-no-fetch'
+    # N5: the clean-up after the prerequisite step keeps the version's image digests.
+    $root = Join-Path $WorkParent 'prereq'
+    $kept = Join-Path $root $digest
+    $unlisted = Join-Path $root ('0' * 64)
+    foreach ($dir in @($kept, $unlisted)) { [void][IO.Directory]::CreateDirectory($dir) }
+    Remove-UnlistedPrereqCache @{ items = @(); debs = @() } @($digest)
+    Yes ([IO.Directory]::Exists($kept) -and -not [IO.Directory]::Exists($unlisted)) 'store:cache-clean-up-keeps-listed-images'
+    $boot = $functions['Invoke-Bootstrap']
+    Yes ($boot -match '(?s)Add-StoredRoleImages \$firstSums \$present.*Test-AssetSet \$present \$sums \$firstSums \$version \$false') 'store:the-bootstrap-fetches-before-the-asset-set'
+    Yes ($boot -match 'Remove-UnlistedPrereqCache \$m @\(') 'store:the-bootstrap-keeps-image-digests'
+  } finally {
+    $script:From = $keptFrom
+    try { [IO.Directory]::Delete($storeTest, $true) } catch { }
+  }
+}
+
 # ---- the prerequisite manifest: the committed one pins what the drill VM proved (WSL MSI, rootfs, the 16 docker .debs and the five
 #      python3.12 .debs whose /usr/bin/python3.12 is the fleet's pin) and refuses the rest until
 #      the coordinator pins it (M6, M7)
