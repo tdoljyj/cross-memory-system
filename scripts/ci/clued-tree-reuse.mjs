@@ -18,6 +18,8 @@
 //   *_listing_incomplete, latest_attempt_changed, request_budget, unexpected_error@<step>: the evidence may exist
 //   but was not read; look into it when it shows up.
 // <step> is the read in progress, one of STEPS.
+// The gate never asks evaluateStagingRun (at the end): the place job of the heavy workflows does, on a main push, and
+// prints its code; that judgement has its own closed vocabulary, STAGING_REASONS.
 
 export const SHA = /^[a-f0-9]{40}$/;
 export const MAX_BYTES = 64 * 1024;
@@ -295,5 +297,91 @@ export async function evaluatePush(env, fetchImpl = fetch, { reportProof = null,
     // and nothing else: an error that is not a refusal gives only the step it happened at.
     if (error instanceof ProofRefusal && REASONS.includes(String(error.code).split('@')[0])) return fallback(error.code);
     return fallback(`unexpected_error@${step}`);
+  }
+}
+
+// C2 (任务 a4980576, PLAN-s6v3-ding-followup-20261130 第 3 节): the train lands S by fast-forwarding main to the very
+// commit it tested on a staging ref, so the main push of S needs no second heavy run when S's latest push run of this
+// workflow on clued-train/staging or clued-train/staging-hosted was pushed by a bot of TRAIN_LOGINS, passed, and has
+// every required name of TARGETS[workflow].jobs exactly once and passed, and no "-skipped" copy of one (a run whose
+// place said no also ends in success, and it tested nothing). Other jobs (place, shards) are not read. A merge commit
+// never ran on a staging ref, so its main push runs. Asked by scripts/ci/clued-place.mjs on a main push only; any read
+// that fails or any record that does not fit answers run_heavy: true with a code of STAGING_REASONS, never an error text.
+const STAGING_BRANCHES = Object.freeze(['clued-train/staging', 'clued-train/staging-hosted']);
+// Reads: this workflow's push runs of S (all branches: the staging ref is checked on the run), then the latest
+// staging run's job list.
+export const STAGING_STEPS = Object.freeze(['staging_runs', 'staging_jobs']);
+export const STAGING_REASONS = Object.freeze([
+  'push_context_not_eligible', 'staging_run_listing_incomplete', 'staging_run_missing', 'staging_run_identity',
+  'staging_run_actor', 'staging_run_in_flight', 'staging_run_not_passed', 'staging_job_listing_incomplete',
+  'staging_required_job_skipped', 'staging_required_jobs_not_passed',
+  // reading: each carries "@<step>" (a step of STAGING_STEPS), a failed request also ":<HTTP status>"
+  'github_request_failed', 'github_request_threw', 'unexpected_error',
+]);
+class StagingRefusal extends Error {
+  constructor(code) { super(code); this.name = 'StagingRefusal'; this.code = code; }
+}
+const requireStaging = (condition, reason) => { if (!condition) throw new StagingRefusal(reason); };
+const stagingRefused = (reason) => ({ run_heavy: true, reason, current_sha_pass: false });
+// A push to main of a table workflow decided by job names, in this owner's repository, by the owner or a train bot.
+const stagingContext = (env) => env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main' &&
+  [env.GITHUB_REPOSITORY_OWNER, ...TRAIN_LOGINS].includes(env.GITHUB_ACTOR) && SHA.test(env.GITHUB_SHA ?? '') &&
+  Object.hasOwn(TARGETS, env.REUSE_WORKFLOW ?? '') && TARGETS[env.REUSE_WORKFLOW].proof === 'ancestry' &&
+  /^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? '') &&
+  env.GITHUB_REPOSITORY.split('/')[0] === env.GITHUB_REPOSITORY_OWNER && Boolean(env.GITHUB_TOKEN);
+
+export async function evaluateStagingRun(env, fetchImpl = fetch) {
+  if (!stagingContext(env)) return stagingRefused('push_context_not_eligible');
+  let step = STAGING_STEPS[0];
+  // The same read rules as evaluatePush: one bounded request each, a failure names the step, never the error text.
+  const get = async (name, suffix) => {
+    step = name;
+    let response;
+    try {
+      response = await fetchImpl(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}${suffix}`, { headers: {
+        accept: 'application/vnd.github+json', authorization: `Bearer ${env.GITHUB_TOKEN}`,
+        'x-github-api-version': '2022-11-28',
+      }, signal: AbortSignal.timeout(10_000) });
+    } catch {
+      throw new StagingRefusal(`github_request_threw@${name}`);
+    }
+    if (!response.ok) throw new StagingRefusal(`github_request_failed@${name}:${Number.isSafeInteger(response.status) ? response.status : 0}`);
+    const body = await response.json();
+    if (body === null || typeof body !== 'object') throw new TypeError('reply shape');
+    return body;
+  };
+  try {
+    const sha = env.GITHUB_SHA;
+    const workflow = env.REUSE_WORKFLOW;
+    const repository = env.GITHUB_REPOSITORY;
+    const runs = await get('staging_runs', `/actions/workflows/${workflow}/runs?event=push&head_sha=${sha}&per_page=100`);
+    requireStaging(Number.isSafeInteger(runs.total_count) && runs.total_count < 100 && Array.isArray(runs.workflow_runs) &&
+      runs.workflow_runs.length === runs.total_count, 'staging_run_listing_incomplete');
+    const staged = runs.workflow_runs.filter((run) => STAGING_BRANCHES.includes(run?.head_branch));
+    requireStaging(staged.length > 0, 'staging_run_missing');
+    // The latest run, not an earlier green one before a failed or unfinished retry.
+    const run = [...staged].sort((a, b) => b.run_number - a.run_number)[0];
+    requireStaging(run.event === 'push' && run.head_sha === sha && run.path === `.github/workflows/${workflow}` &&
+      run.repository?.full_name === repository && run.head_repository?.full_name === repository &&
+      Number.isSafeInteger(run.id) && Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0, 'staging_run_identity');
+    requireStaging(TRAIN_LOGINS.includes(run.actor?.login) && run.actor.type === 'Bot', 'staging_run_actor');
+    requireStaging(run.status === 'completed', 'staging_run_in_flight');
+    requireStaging(run.conclusion === 'success', 'staging_run_not_passed');
+    const jobs = await get('staging_jobs', `/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
+    requireStaging(Number.isSafeInteger(jobs.total_count) && jobs.total_count < 100 && Array.isArray(jobs.jobs) &&
+      jobs.jobs.length === jobs.total_count, 'staging_job_listing_incomplete');
+    const ofRun = jobs.jobs.filter((job) => job?.run_id === run.id && typeof job.name === 'string');
+    const required = TARGETS[workflow].jobs;
+    // A job place skipped is listed under its unevaluated name expression, which holds "<name>-skipped" (run 46404988656).
+    requireStaging(!ofRun.some((job) => required.some((name) => job.name.includes(`${name}-skipped`))), 'staging_required_job_skipped');
+    requireStaging(required.every((name) => {
+      const named = ofRun.filter((job) => job.name === name);
+      return named.length === 1 && named[0].status === 'completed' && named[0].conclusion === 'success';
+    }), 'staging_required_jobs_not_passed');
+    return { run_heavy: false, reason: 'staging_run_passed', source_sha: sha, source_run_id: run.id,
+      source_attempt: run.run_attempt, source_branch: run.head_branch, current_sha_pass: false, qualification: 'STAGING_RUN_SAME_SHA' };
+  } catch (error) {
+    if (error instanceof StagingRefusal && STAGING_REASONS.includes(String(error.code).split('@')[0])) return stagingRefused(error.code);
+    return stagingRefused(`unexpected_error@${step}`);
   }
 }
