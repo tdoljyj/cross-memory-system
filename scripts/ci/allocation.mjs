@@ -1,40 +1,59 @@
-// 算力分配（任务 0365176c，规划 PLAN-targeted-balanced-allocation-20261130 第 2 节）。算力只有两类：节点机（每台有自建
-// runner 和自己的剩余内存、CPU）与 GitHub 托管机。哪类需求落在哪类机器上只在这一张表里，状态由调用方读来、从参数传入：
-// 这个模块只查表，不读环境、文件、网络，也不认识任何一台机器的名字。
+// 算力分配（任务 0365176c，规划 PLAN-targeted-balanced-allocation-20261130 第 2 节；丁′，PLAN-cicd-endstate-v3-20261130 1.4）。
+// 算力只有一个池子：节点机（每台有自建 runner 和自己的剩余内存、CPU）与 GitHub 托管机。哪类作业落在哪类机器上只在这一张
+// 表里，只跟仓库可见性走；状态由调用方读来、从参数传入：这个模块只查表，不读环境、文件、网络，也不认识任何一台机器的名字。
 //
-// 状态的唯一来源（规划第 2 节状态表）：mode 是服务端单值；visibility 是仓库对象的 .visibility，读不到按公开；
-// hostedQueued 是“此刻有没有托管作业在排”（hostedJobsQueued）；hostedRefused 是“托管作业没被接走就结束”（neverPickedUp）。
+// 状态的唯一来源：visibility 是仓库对象的 .visibility，读不到按公开；nodeRunnersOnline 是“有没有在线、标签合格的节点
+// runner”（onlineRunnerFor）；hostedQueued 是“此刻有没有托管作业在排”（hostedJobsQueued）；hostedRefused 是“托管作业没被
+// 接走就结束”（neverPickedUp）。发布（生产）作业照旧，不在表里。
 
-export const MODES = Object.freeze(['direct', 'hosted-train', 'node-train']);
 export const HOSTED = 'hosted';
 export const NODE = 'node';
+// 五类作业：准入、列车一拍、上车门轻三项、S 上重套件、定向测试。
+export const JOBS = Object.freeze(['admission', 'trainBeat', 'boarding', 'required', 'targeted']);
 
-// 挡合入的七项跟着模式走，托管够不够用都不逐作业溢出；托管准入永远在托管机；列车一拍只在托管列车态；
-// 节点影子七项在节点还没接手时跑（节点列车态下节点跑的就是正式的）。
-const REQUIRED = { direct: HOSTED, 'hosted-train': HOSTED, 'node-train': NODE };
-const TRAIN_BEAT = { direct: null, 'hosted-train': HOSTED, 'node-train': null };
-const SHADOW = { direct: NODE, 'hosted-train': NODE, 'node-train': null };
+const isPublic = (visibility) => visibility === 'public' || visibility === undefined || visibility === null || visibility === '';
 
 // 定向测试先用发起节点的剩余内存和 CPU；发起节点没批下才溢出，并且只溢出一处，去向只跟可见性走：
-// 公开 → 托管机（有托管作业在排或托管未接时不溢出，七项先于定向测试）；不是公开 → 别的节点上空闲的 runner。
+// 公开 → 托管机（有托管作业在排或托管未接时不溢出，列车作业先于定向测试）；不是公开 → 别的节点上空闲的 runner。
 export function targetedOverflow({ visibility, hostedQueued = false, hostedRefused = false } = {}) {
-  const isPublic = visibility === 'public' || visibility === undefined || visibility === null || visibility === '';
-  if (!isPublic) return { overflow: NODE, reason: null };
+  if (!isPublic(visibility)) return { overflow: NODE, reason: null };
   if (hostedRefused) return { overflow: null, reason: '托管未接（作业没被机器接走就结束）' };
   if (hostedQueued) return { overflow: null, reason: '托管机有作业在排队，不挤占必需检查' };
   return { overflow: HOSTED, reason: null };
 }
 
-export function placement({ mode, visibility, hostedQueued = false, hostedRefused = false } = {}) {
-  if (!MODES.includes(mode)) throw new Error(`placement: unknown mode ${mode}; one of ${MODES.join(', ')}`);
+// 准入、列车一拍永远在托管机；上车门轻三项与 S 上重套件公开在托管机、私有在节点 runner；私有而没有任何在线合格的节点
+// runner 时，只有重套件落托管机兜底（列车不能停在没有机器会接的作业上）。
+export function placement({ visibility, nodeRunnersOnline = true, hostedQueued = false, hostedRefused = false } = {}) {
+  const open = isPublic(visibility);
   return {
-    required: REQUIRED[mode],
     admission: HOSTED,
-    trainBeat: TRAIN_BEAT[mode],
-    shadow: SHADOW[mode],
-    // 三态下同一格。
+    trainBeat: HOSTED,
+    boarding: open ? HOSTED : NODE,
+    required: open || !nodeRunnersOnline ? HOSTED : NODE,
     targeted: targetedOverflow({ visibility, hostedQueued, hostedRefused }),
   };
+}
+
+// S 上重套件的 runs-on，各组一份：托管机标签（与 hosted-required.yml 的分片同机型）与节点 runner 标签组。
+export const REQUIRED_RUNS_ON = Object.freeze({
+  linux: Object.freeze({ [HOSTED]: 'ubuntu-24.04',
+    [NODE]: Object.freeze(['self-hosted', 'Linux', 'X64', 'clued', 'pool-general', 'trust-internal']) }),
+  linux_docker: Object.freeze({ [HOSTED]: 'ubuntu-24.04',
+    [NODE]: Object.freeze(['self-hosted', 'Linux', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-docker-linux']) }),
+  windows: Object.freeze({ [HOSTED]: 'windows-2025',
+    [NODE]: Object.freeze(['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312']) }),
+});
+
+// 每组标签各自判定。runners 是 GET /actions/runners 的对象数组；null 或缺省表示读不到，照表落节点（没有证据说节点都不在，
+// 不凭猜测花私有托管额度）。
+export function requiredRunsOn({ visibility, runners } = {}) {
+  const result = {};
+  for (const [group, labels] of Object.entries(REQUIRED_RUNS_ON)) {
+    const nodeRunnersOnline = !Array.isArray(runners) || onlineRunnerFor(runners, labels[NODE]);
+    result[group] = labels[placement({ visibility, nodeRunnersOnline }).required];
+  }
+  return result;
 }
 
 const labelsOf = (item) => (item?.labels ?? []).map((label) => String(label?.name ?? label).toLowerCase());
@@ -55,6 +74,12 @@ export function neverPickedUp(job) {
 export function jobsQueuedFor(jobs, runnerLabels) {
   const has = new Set((runnerLabels ?? []).map((label) => String(label).toLowerCase()));
   return (jobs ?? []).filter((job) => isQueued(job) && labelsOf(job).length > 0 && labelsOf(job).every((label) => has.has(label)));
+}
+
+// 有没有在线、身上带着这组全部标签的 runner（忙也算：作业排着等它）。
+export function onlineRunnerFor(runners, labels) {
+  const wanted = (labels ?? []).map((label) => String(label).toLowerCase());
+  return (runners ?? []).some((each) => each?.status === 'online' && wanted.every((label) => labelsOf(each).includes(label)));
 }
 
 // 选机（规划 12.3）：在线、空闲、标签含作业那一组、不属于发起节点；没有能落到它上面的作业在排；
