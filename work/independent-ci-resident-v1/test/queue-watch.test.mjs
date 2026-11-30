@@ -202,11 +202,16 @@ test('a watch that leaves no confirmed fact HALTs like any role probe (the swap 
   assert.equal((await lost.exec.tick()).failureCode, 'ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED');
 });
 
-test('a probe without a watch that names a watched head is no fact (HALT): only a watch may say so', async t => {
+// Task 2edb6c2c: it ended with both cleanup proofs and an outcome that ran and published nothing, so it is an uncertain answer, not a HALT.
+test('a probe without a watch that names a watched head is no role fact (uncertain): only a watch may say so', async t => {
   const f = await fx(t);
   f.engine.runRoleProbe = async () => { f.engine.probes.push(null); return probeResult(WATCHED); };
   f.exec.roleProbe.markUrgent();
-  assert.equal((await f.exec.roleProbeMaintenance()).failureCode, 'ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED');
+  const mode = f.exec.nodeMode();
+  assert.equal(await f.exec.roleProbeMaintenance(), null);
+  assert.equal(await f.ledger.halted(), null);
+  assert.deepEqual((await receiptBodies(f, 'role-probe-result')).at(-1).fact, UNCERTAIN);
+  assert.equal(f.exec.nodeMode(), mode);
 });
 
 test('no watch on a STANDBY node, under PAUSE, for a try due within 30 s, past park.maxMs, or past the daily cap', async t => {

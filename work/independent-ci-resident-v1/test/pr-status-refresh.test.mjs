@@ -445,6 +445,6 @@ test('review round 26: under HALT the ">1 hour" notice names the row\'s own hold
     queue: { generation: 'a'.repeat(12), live: 1, depth: 100, parkingFull: false, hold: 'COMPANION_NOT_READY' } });
   board.setPending(q.view(time, { etaBatchMs: 22 * MIN }));
   const st = parseStatus(Buffer.from(JSON.stringify(board.snapshot())));
-  assert.match(describe({ pull: { pr: 997, headSha: H(7), eligible: true, hint: null, behindBy: 0 }, status: st, now: time }).description, /^执行器已停机/);
+  assert.match(describe({ pull: { pr: 997, headSha: H(7), eligible: true, hint: null, behindBy: 0 }, status: st, now: time }).description, /^常驻执行器停机/);
   assert.deepEqual(events({ status: st, now: time }).filter(e => e.key.startsWith('wait:')).map(e => e.key), [`wait:997:${H(7)}:QUEUED`]);
 });

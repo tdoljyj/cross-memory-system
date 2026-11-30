@@ -188,7 +188,7 @@ test('review round 4: Native reached but naming no lease end forgets the stored 
 test('review round 5: a batch at A says HALT or PAUSE like any queue row, not "运行中"', () => {
   const now = T0;
   const at = extra => describe({ pull, now, status: boardStatus(b => { b.setPending([{ pr: 7, headSha: H(7), baseSha: MAIN, state: 'RUNNING', reason: 'PARKED_A' }]); b.update(extra); }, now) });
-  assert.deepEqual(at({ halt: { code: 'ROLE_PROBE_INTERRUPTED', at: new Date(T0).toISOString() } }), { state: 'error', description: '执行器已停机（ROLE_PROBE_INTERRUPTED），等 Owner 复位' });
+  assert.deepEqual(at({ halt: { code: 'ROLE_PROBE_INTERRUPTED', at: new Date(T0).toISOString() } }), { state: 'pending', description: '常驻执行器停机（ROLE_PROBE_INTERRUPTED），不影响合入' });
   assert.deepEqual(at({ paused: true }), { state: 'pending', description: '执行器已暂停，等 Owner 恢复' });
 });
 
