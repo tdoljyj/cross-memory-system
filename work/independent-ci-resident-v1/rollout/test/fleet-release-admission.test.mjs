@@ -23,6 +23,7 @@ const files = [
   '20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql',
   '20261128120000_fleet_reinstall_eligibility_v1.sql',
   '20261129172000_fleet_legacy_reinstall_route_v1.sql',
+  '20261130090000_fleet_maintenance_status_live_target_v1.sql',
 ];
 const workflowPath = '.github/workflows/clued-cloud-production-release.yml';
 const root = new URL('../../../../', import.meta.url);
