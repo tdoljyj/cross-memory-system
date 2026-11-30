@@ -302,6 +302,32 @@ test('用例 5：gitleaks 的规则和忽略表从基准取：被扫的提交和
   assert.ok(!existsSync(seen.gitleaks.cwd), '临时规则目录用完即删');
 });
 
+test('用例 5：gitleaks 从 CLUED_GITLEAKS 或 PATH 找，不写死某台机器上的路径；找不到 → 记“核不了”（入口打“未溢出”），不抛', async (t) => {
+  const { gitleaksPath, preflight } = await preflightModule();
+  const source = readFileSync(path.join(ROOT, 'scripts/ci/push-preflight.mjs'), 'utf8');
+  assert.doesNotMatch(source, /[A-Za-z]:[\\/]w[\\/]tools/, '不写死某台机器上的路径');
+  const tools = mkdtempSync(path.join(os.tmpdir(), 'targeted-gitleaks-path-'));
+  const empty = mkdtempSync(path.join(os.tmpdir(), 'targeted-gitleaks-empty-'));
+  t.after(() => { rmSync(tools, { recursive: true, force: true }); rmSync(empty, { recursive: true, force: true }); });
+  const exe = path.join(tools, process.platform === 'win32' ? 'gitleaks.exe' : 'gitleaks');
+  writeFileSync(exe, 'x');
+  const explicit = path.join(tools, 'pinned', 'gitleaks.exe');
+  assert.equal(gitleaksPath({ CLUED_GITLEAKS: explicit, PATH: tools }), explicit, '显式指定的优先');
+  assert.equal(gitleaksPath({ PATH: [empty, tools].join(path.delimiter) }), exe, '按 PATH 顺序找');
+  if (process.platform === 'win32') assert.equal(gitleaksPath({ Path: tools }), exe, 'Windows 的环境变量名不分大小写');
+  assert.equal(gitleaksPath({ PATH: empty }), null, '找不到为 null');
+  assert.equal(gitleaksPath({}), null);
+  const dir = repository(t);
+  const base = git(dir, 'rev-parse', 'HEAD');
+  writeFileSync(path.join(dir, 'c.txt'), 'c\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'c');
+  const result = preflight(dir, `${base}..${git(dir, 'rev-parse', 'HEAD')}`, { env: { PATH: empty } });
+  assert.deepEqual(result.refused, []);
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0], /找不到 gitleaks/);
+});
+
 test('用例 5（真 gitleaks，CLUED_GITLEAKS 指着钉死版本时跑）：被扫的提交和工作树改规则、加忽略表都盖不住它带进来的密钥', async (t) => {
   const { scanGitleaks } = await preflightModule();
   if (!process.env.CLUED_GITLEAKS || !existsSync(process.env.CLUED_GITLEAKS)) {
