@@ -7,6 +7,12 @@ export const NODE_ENTRY = Object.freeze(Object.fromEntries(
 export const sumsText = pairs => [...pairs].sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
   .map(([name, hash]) => `${hash}  ${name}\n`).join('');
 export const deliveryAssetManifestName = version => `fleet-node-${version}.candidate.SHA256SUMS`;
+// Role images are kept once, by the compressed file's digest, in one shared Release. bootstrap.ps1 holds the same two literals.
+export const IMAGE_STORE_TAG = 'fleet-role-images';
+export function storeAssetName(digest) {
+  check(HEX64.test(digest ?? ''), 'FLEET_IMAGE_STORE_NAME_REFUSED');
+  return `sha256-${digest}.tar.gz`;
+}
 
 export function localImagesOf(kit) {
   const local = Array.isArray(kit?.images?.local) ? kit.images.local : null;
