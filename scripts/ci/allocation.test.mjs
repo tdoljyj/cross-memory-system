@@ -195,6 +195,31 @@ test('C2⑥ 合并提交（不在任何暂存引用上跑过）→ run=true；�
   assert.deepEqual([other.run, other.reason, other.calls.length], ['true', 'push_context_not_eligible', 0], '表外的工作流不判');
 });
 
+test('C2 原因码封闭：暂存判定里写出的每个码都在 STAGING_REASONS，词表里每个码都有用例照着它断言', async (t) => {
+  const { STAGING_REASONS, STAGING_STEPS } = await import('./clued-tree-reuse.mjs');
+  assert.ok(Object.isFrozen(STAGING_REASONS) && new Set(STAGING_REASONS).size === STAGING_REASONS.length);
+  const text = readFileSync(path.join(ROOT, 'scripts/ci/clued-tree-reuse.mjs'), 'utf8');
+  const section = text.slice(text.indexOf('const STAGING_BRANCHES'));
+  const literal = [...section.matchAll(/\brequireStaging\((?:(?!requireStaging\()[\s\S])*?'([a-z_]+)'\);/g)].map((m) => m[1]);
+  assert.equal(literal.length, [...section.matchAll(/\brequireStaging\(/g)].length, '每处 requireStaging 都写字面码');
+  const written = new Set([...literal, ...[...section.matchAll(/stagingRefused\('([a-z_]+)'\)/g)].map((m) => m[1]),
+    ...[...section.matchAll(/`([a-z_]+)@\$\{/g)].map((m) => m[1])]);
+  for (const code of written) assert.ok(STAGING_REASONS.includes(code), `${code} 在 STAGING_REASONS 里`);
+  for (const code of STAGING_REASONS) assert.ok(written.has(code), `${code} 还有地方写出`);
+  // 上面几条用例没覆盖到的码在这里各断言一次。
+  const cases = [
+    [{ stagingRun: (run) => ({ ...run, path: '.github/workflows/other.yml' }) }, 'staging_run_identity'],
+    [{ routes: { jobs: () => reply(200, { total_count: 9, jobs: [] }) } }, 'staging_job_listing_incomplete'],
+    [{ routes: { runs: () => reply(200, null) } }, `unexpected_error@${STAGING_STEPS[0]}`],
+  ];
+  for (const [github, reason] of cases) {
+    const got = await runPlace(t, LINUX_WF, github);
+    assert.deepEqual([got.run, got.reason], ['true', reason], reason);
+  }
+  const testText = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+  for (const code of STAGING_REASONS) assert.match(testText, new RegExp(`['\`]${code}[@']`), `${code} 有用例断言`);
+});
+
 const LABELS = ['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312'];
 const runner = (name, site, extra = {}) => ({ name, status: 'online', busy: false,
   labels: [...LABELS, `site-${site}`].map((label) => ({ name: label })), ...extra });
