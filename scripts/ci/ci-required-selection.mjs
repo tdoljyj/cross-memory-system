@@ -1732,16 +1732,17 @@ const isNodeTest = (argv) => argv[0] === 'node' && argv.includes('--test');
 // command that hangs fails with its name, not at the job's limit (90 minutes for hosted and node Windows jobs, 30 for
 // migration-verify) with none. executeSuite starts the first run of every command (node --test, the run-tests wrapper, any
 // other) with COMMAND_TIMEOUT_MS and ends it with SIGKILL. A command marked perFile (resident-node, selection) runs as one
-// command per file, each with its own limit; for a file with the trusted reporter the limit is the time its report shows no
-// test beginning or ending (when it runs out, a report that grew since the last look starts the same limit again), so a
-// file is never ended for its length, only for a hang (task f2f76533). Node times each test (--test-timeout) but never a
+// command per file, each with its own limit; for a file with the trusted reporter the limit counts from the report's last
+// line (a test beginning or ending), so a file is never ended for its length, only for a hang, one limit after its last
+// progress (task f2f76533). Node times each test (--test-timeout) but never a
 // test file (its FileTest has no timeout). For a node
 // --test command with the trusted reporter, the entry names each file and test that began and did not end:
 // the reporter writes Node's test:dequeue and test:complete, which reach it as they happen (not in report order), and the
 // parent sends both for each file itself, so a file that hangs is named even when its process sent nothing
 // (unfinishedTests). 25 minutes: 1.5 times the longest step of a passing job (987 s), above the one command of the 11-23
-// slow window (1287 s), and still named before migration-verify's 30 minutes for a command that starts early in the job. It
-// catches a hang; it is not a speed gate.
+// slow window (1287 s), and a hang is named 25 minutes after the command starts or, in a perFile command, after the file's
+// last test began or ended: before the job's own limit when that comes early in the job (migration-verify 30 minutes,
+// ci-suites 45). It catches a hang; it is not a speed gate.
 export const COMMAND_TIMEOUT_MS = 25 * 60_000;
 const UNFINISHED_SHOWN = 20;
 const limitText = (ms) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} 分钟` : `${ms / 1000} 秒`);
@@ -1956,22 +1957,23 @@ async function runResidentPool(input) {
         const output = path.join(dir, index + '.log');
         const fileLimit = new AbortController();
         const signal = AbortSignal.any([fileLimit.signal, deadline.signal]);
-        // With a report (the trusted reporter writes as each test begins and ends) the limit is the time it shows no
-        // progress: when it runs out, a report that grew since the last look starts the same limit again.
+        // With a report (the trusted reporter writes as each test begins and ends) the limit counts from its last write:
+        // when it runs out and the report was written since, it waits out the rest of the limit from that write.
         const report = options.includes('--test-reporter-destination={file-report}') ? path.join(dir, index + '.jsonl') : null;
-        let seen = 0;
-        const progressed = () => {
-          if (!report) return false;
-          let size = 0;
-          try { size = statSync(report).size; } catch { /* not written yet */ }
-          if (size <= seen) return false;
-          seen = size;
-          return true;
+        const sinceProgress = () => {
+          if (!report) return Infinity;
+          try {
+            const { size, mtimeMs } = statSync(report);
+            return size > 0 ? Math.max(0, Date.now() - mtimeMs) : Infinity;
+          } catch {
+            return Infinity; // not written yet
+          }
         };
         let timer;
         const expireFile = () => {
           if (signal.aborted) return;
-          if (progressed()) timer = setTimeout(expireFile, timeout);
+          const idle = sinceProgress();
+          if (idle < timeout) timer = setTimeout(expireFile, timeout - idle);
           else fileLimit.abort({ code: 'ETIMEDOUT', message: 'timed out after ' + limitText(timeout) });
         };
         const started = () => {
