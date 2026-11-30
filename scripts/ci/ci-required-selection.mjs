@@ -237,6 +237,7 @@ export const SUITES = {
       'scripts/ci/local-verify.mjs', 'scripts/ci/local-verify.test.mjs', 'scripts/ci/local-verify-concurrency.test.mjs',
       'scripts/ci/check-tests-covered.mjs', 'scripts/ci/ci-known-failures.json', 'scripts/ci/ci-shard-seconds.json',
       '.github/workflows/clued-required-tests-windows.yml', 'apps/clued-cloud/tests/**',
+      'scripts/ci/targeted-remote.test.mjs',
       'apps/clued-cloud/scripts/select-tests.mjs', 'apps/clued-cloud/scripts/run-tests.mjs'],
   },
   // The application suite reads files from across the repository (workflow,
@@ -392,7 +393,8 @@ export const SUITE_COMMANDS = {
     'scripts/ci/ci-required-selection-budget.test.mjs',
     'scripts/ci/ci-required-selection-toolchain.test.mjs',
     'scripts/ci/local-verify.test.mjs',
-    'scripts/ci/local-verify-concurrency.test.mjs'] }],
+    'scripts/ci/local-verify-concurrency.test.mjs',
+    'scripts/ci/targeted-remote.test.mjs'] }],
   'clued-cloud': [
     { cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'lint'] },
     { cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'ledger:verify'] },

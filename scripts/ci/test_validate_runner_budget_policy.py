@@ -498,19 +498,22 @@ class HostedScaffoldTests(unittest.TestCase):
         texts = self.real()
         report = policy.evaluate_workflows(texts)
         self.assertEqual(report["status"], "PASS", report["violations"])
-        self.assertEqual(report["hosted_scaffold_jobs"], 14)
-        self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"hosted-required.yml", "clued-front-main-merge-hosted.yml"})
+        self.assertEqual(report["hosted_scaffold_jobs"], 15)
+        self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"hosted-required.yml", "clued-front-main-merge-hosted.yml",
+                                                              "clued-targeted-tests.yml"})
         names = set()
         for filename in policy.HOSTED_SCAFFOLD_JOBS:
             _, jobs, _ = policy.split_workflow(texts[filename])
-            for job_id, block in jobs.items():
+            # clued-targeted-tests.yml also has its node-pool job (self-hosted, no entry): only the pinned jobs are hosted.
+            for job_id in policy.HOSTED_SCAFFOLD_JOBS[filename]["jobs"]:
+                block = jobs[job_id]
                 self.assertEqual(policy.classify_route(filename, job_id, policy.job_fields(block))[0], "hosted", (filename, job_id))
                 names |= policy.job_check_names(job_id, policy.job_fields(block))
         self.assertEqual(names, {"hosted-ci-suites", "hosted-ci-suites-shard-{0}", "hosted-clued-cloud-tests", "hosted-clued-cloud-tests-shard-{0}",
                                  "hosted-migration-verify", "hosted-migration-verify-shard-{0}",
                                  "hosted-ci-suites-windows", "hosted-ci-suites-windows-shard-{0}",
                                  "hosted-ci-suites-windows-duration", "hosted-gitleaks", "hosted-trivy", "hosted-contract-placement",
-                                 "hosted-scaffold-phase", "hosted-clued-front-main-merge"})
+                                 "hosted-scaffold-phase", "hosted-clued-front-main-merge", "hosted-targeted-tests"})
         self.assertFalse(names & policy.REQUIRED_CHECK_NAMES)
 
     def test_changed_renamed_moved_or_removed_scaffold_fails(self):

@@ -94,11 +94,12 @@ test('选择套件的 --check 参数与自托管一致', () => {
 // 主机缺什么只由托管工作流自己声明（FABLE-hosted-windows-suites §2.3、§2.4）：唯一入口读 CLUED_CI_HOST_LACKS，
 // 不跑带 [needs:<能力>] 的用例。节点工作流若也设了它，节点上这些用例会悄悄不跑，所以 .github 下别处出现即红；
 // 托管的 Windows 套件步骤只声明 non-elevated（作业进程是提权管理员，日志已证实）。S8 删托管工作流时本条一起删。
-test('只有 hosted-required.yml 的 Windows 套件步骤声明 CLUED_CI_HOST_LACKS: non-elevated，.github 下别处出现即红', () => {
+test('只有 hosted-required.yml 的 Windows 套件步骤与定向测试的托管 job 声明 CLUED_CI_HOST_LACKS: non-elevated，.github 下别处出现即红', () => {
   const root = fileURLToPath(new URL('../../.github/', import.meta.url));
   const elsewhere = readdirSync(root, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
     .map(e => path.join(e.parentPath ?? e.path, e.name))
-    .filter(file => path.relative(root, file).replaceAll('\\', '/') !== 'workflows/hosted-required.yml')
+    // 定向测试工作流（任务 d54f6375）的托管 job 跑在同一种托管机上，同样声明；它的节点池 job 不声明（targeted-remote.test.mjs）。
+    .filter(file => !['workflows/hosted-required.yml', 'workflows/clued-targeted-tests.yml'].includes(path.relative(root, file).replaceAll('\\', '/')))
     .filter(file => readFileSync(file, 'utf8').includes('CLUED_CI_HOST_LACKS'))
     .map(file => path.relative(root, file).replaceAll('\\', '/'));
   assert.deepEqual(elsewhere, [], '只有托管工作流可以声明主机缺的能力');
