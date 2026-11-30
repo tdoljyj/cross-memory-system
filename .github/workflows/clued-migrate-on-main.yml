@@ -1,16 +1,14 @@
 name: Clued migrate on main
 
 # Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1): a migration that lands on main is applied to production without
-# anyone dispatching migrate mode. Every push to main, and every hour for the runs no push makes up for, plan reads
-# production's applied history read-only and lists what the release gate's own ledger judgement leaves pending; a
-# non-empty list calls the release workflow's migrate mode, which backs up first and consumes the release door's grant
-# as a dispatch does. A file whose SQL failed halts the list until its text changes (clued-migrate-halt).
+# anyone dispatching migrate mode. On every push to main, plan reads production's applied history read-only and lists
+# what the release gate's own ledger judgement leaves pending; a non-empty list calls the release workflow's migrate
+# mode, which backs up first and consumes the release door's grant as a dispatch does. A file whose SQL failed halts
+# the list until its text changes (clued-migrate-halt). A push to main is the only trigger (addendum §1.1): admission
+# exempts exactly that from its gate, and the next landing makes up for a run that was lost.
 on:
   push:
     branches: [main]
-  schedule:
-    - cron: '23 * * * *'
-  workflow_dispatch:
 
 permissions: {}
 
@@ -48,7 +46,7 @@ jobs:
         uses: ./.github/actions/ci-temporary-storage
       # Read-only: the attestation login in a read-only transaction, the query the release workflow's export runs.
       # The newest clued-migrate-halt record, if any, comes from this repository's artifacts. Anything it cannot
-      # read leaves no list: the next push or hour plans again.
+      # read leaves no list: the next push plans again.
       - name: Plan the pending migrations
         id: plan
         timeout-minutes: 5
