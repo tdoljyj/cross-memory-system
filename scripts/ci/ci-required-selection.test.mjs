@@ -144,6 +144,7 @@ function slotFixture(t) {
           holdMs: Number(process.env.SLOT_FIXTURE_HOLD), probeMs: 200, signal: stop.signal,
           capacity: {
             needs: { physical: 1, commit: 1, cpu: 1 },
+            needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }),
             sample: () => JSON.parse(process.env.SLOT_FIXTURE_ROOM),
             production: () => {
               if (++productionCalls === 2 && process.env.SLOT_FIXTURE_PRODUCTION_ON_READY === '1') writeFileSync(busyFile, '');
@@ -1020,6 +1021,7 @@ test('Windows pregrant checks fresh resource headroom after the guard is ready',
     let samples = 0;
     const capacity = {
       needs: { physical: 1, commit: 1, cpu: 1 },
+      needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }),
       production: () => null,
       sample: () => {
         if (++samples === 3) stop.abort();
@@ -1037,18 +1039,49 @@ test('Windows pregrant checks fresh resource headroom after the guard is ready',
 
 test('Windows suite capacity deducts only the unused part of each live holder reservation', async () => {
   // DESK-W-591 (11-30): 10 GiB host keep and a targeted holder whose Job had committed 0.4 GB. The sample already
-  // contains that 0.4 GB, so only the rest of the holder's 8 GiB reservation may still be taken from the headroom:
-  // a second suite needs 2 x 8 GiB - 0.4 GB of usable headroom, not 2 x 8 GiB.
+  // contains that 0.4 GB, so only the rest of the holder's own need may still be taken from the headroom.
   const { suiteCapacityShortfalls } = await import('./local-suite-capacity.mjs');
   const gib = 1024 ** 3;
-  const needs = { physical: 8 * gib, commit: 8 * gib, cpu: 2 };
+  const need = { physical: 8 * gib, commit: 8 * gib, cpu: 2 };
   const sample = { physical: 27.7e9 - 10 * gib, commit: 28.7e9 - 10 * gib, cpu: 20 };
-  assert.deepEqual(suiteCapacityShortfalls(needs, sample, [0.4e9]), [], 'the second suite fits next to the measured holder');
-  assert.deepEqual(suiteCapacityShortfalls(needs, sample, [null]), ['physical memory'],
+  const holder = (used, own = 8 * gib) => ({ need: own, used });
+  assert.deepEqual(suiteCapacityShortfalls(need, sample, [holder(0.4e9)]), [], 'the second suite fits next to the measured holder');
+  assert.deepEqual(suiteCapacityShortfalls(need, sample, [holder(null)]), ['physical memory'],
     'an unreadable holder Job keeps its full reservation');
-  assert.deepEqual(suiteCapacityShortfalls(needs, { ...sample, physical: 8 * gib }, [9 * gib]), [],
+  assert.deepEqual(suiteCapacityShortfalls(need, sample, [{ need: null, used: null }]), ['physical memory'],
+    'a holder without a published need (legacy ticket) keeps the 8 GiB default');
+  assert.deepEqual(suiteCapacityShortfalls(need, { ...sample, physical: 8 * gib }, [holder(9 * gib)]), [],
     'a holder above its reservation is already inside the sample and is not deducted again');
-  assert.deepEqual(suiteCapacityShortfalls(needs, { ...sample, cpu: 3 }, [0.4e9]), ['CPU'], 'CPU keeps the full reservation');
+  assert.deepEqual(suiteCapacityShortfalls(need, { ...sample, cpu: 2 }, [holder(0.4e9), holder(0.4e9)]), [],
+    'live suites take no extra CPU: their load is already in the idle sample and they run below normal priority');
+  assert.deepEqual(suiteCapacityShortfalls(need, { ...sample, cpu: 1.9 }, []), ['CPU'], 'the new suite still needs its own cores');
+});
+
+test('Windows suite need is the last measured Job peak of the same suite and mode plus 15%', async (t) => {
+  // DESK-W-591 (11-30 15:48): 19.4 GB available, 35 GB commit headroom, 17.8 idle cores after the host keep.
+  const { suiteNeeds, suiteCapacityShortfalls } = await import('./local-suite-capacity.mjs');
+  {
+    const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-suite-peaks-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const gib = 1024 ** 3;
+    const keep = 10 * gib;
+    const sample = { physical: 19.4e9 - keep, commit: 35e9 - keep, cpu: 17.8 };
+    const peaks = path.join(directory, 'clued-local-suite-peak-v1');
+    mkdirSync(peaks);
+    writeFileSync(path.join(peaks, 'targeted-production-schema'), '1000000000');
+    const small = suiteNeeds('production-schema', 'targeted', directory).memory;
+    assert.equal(small, Math.ceil(1.15e9));
+    const need = (memory) => ({ physical: memory, commit: memory, cpu: 2 });
+    const h1 = { need: small, used: 0.4e9 };
+    assert.deepEqual(suiteCapacityShortfalls(need(small), sample, [h1]), [], 'a second targeted run fits');
+    assert.deepEqual(suiteCapacityShortfalls(need(small), sample, [h1, h1]), [], 'a third targeted run fits');
+    writeFileSync(path.join(peaks, 'targeted-production-schema'), '9000000000');
+    const large = suiteNeeds('production-schema', 'targeted', directory).memory;
+    assert.equal(large, Math.ceil(9e9 * 1.15));
+    assert.ok(suiteCapacityShortfalls(need(large), sample, [{ need: large, used: 0.4e9 }]).includes('physical memory'));
+    assert.equal(suiteNeeds('production-schema', 'full', directory).memory, 8 * gib, 'no peak of this mode keeps 8 GiB');
+    assert.equal(suiteNeeds('production-schema', 'targeted', path.join(directory, 'missing')).memory, 8 * gib);
+  }
 });
 
 for (const scenario of ['measured', 'unreadable', 'production']) {
@@ -1057,13 +1090,14 @@ for (const scenario of ['measured', 'unreadable', 'production']) {
       const { directory, command, started } = pregrantFixture(t);
       const holder = `clued-local-suite-v1-${process.pid}-123456789-${randomUUID()}`;
       mkdirSync(path.join(directory, holder));
-      for (const marker of ['ticket-1-holder', 'holding', 'granted']) writeFileSync(path.join(directory, holder, marker), '');
+      for (const marker of ['ticket-1-holder', 'need-8', 'holding', 'granted']) writeFileSync(path.join(directory, holder, marker), '');
       const stop = new AbortController();
       let samples = 0;
       let productions = 0;
       const asked = [];
       const capacity = {
         needs: { physical: 8, commit: 8, cpu: 1 },
+        needsFor: () => ({ physical: 8, commit: 8, cpu: 1 }),
         production: () => {
           if (scenario !== 'production') return null;
           if (++productions === 3) stop.abort();
@@ -1092,31 +1126,51 @@ for (const scenario of ['measured', 'unreadable', 'production']) {
     });
 }
 
-test('Windows suite capacity reads the committed bytes of a live holder Job and nothing for an unknown one',
+// Polls without blocking the event loop and gives up at a deadline, so a fixture that never reaches its state fails
+// instead of waiting on itself.
+async function within(ms, condition) {
+  const deadline = performance.now() + ms;
+  while (!condition()) {
+    if (performance.now() >= deadline) return false;
+    await delay(50);
+  }
+  return true;
+}
+
+// A suite worker that commits the given bytes, records its start and holds until the release file appears (or a
+// deadline, so no worker outlives its test).
+function holdingWorker(directory, bytes) {
+  const release = path.join(directory, 'release');
+  writeFileSync(path.join(directory, 'worker.mjs'), `import { existsSync, writeFileSync } from 'node:fs';
+    import path from 'node:path';
+    export function executeSuite() {
+      const held = Buffer.alloc(${bytes}, 1);
+      writeFileSync(path.join(${JSON.stringify(directory)}, 'started-' + process.pid), '');
+      const pause = new Int32Array(new SharedArrayBuffer(4));
+      const end = Date.now() + 60_000;
+      while (!existsSync(${JSON.stringify(release)}) && Date.now() < end) Atomics.wait(pause, 0, 0, 20);
+      return held[0] === 1 ? 0 : 1;
+    }
+  `);
+  return {
+    starts: () => readdirSync(directory).filter((name) => name.startsWith('started-')).length,
+    release: () => writeFileSync(release, ''),
+  };
+}
+
+test('Windows suite capacity reads the committed bytes of a live holder Job and records its peak for the next need',
   { skip: process.platform !== 'win32' }, async (t) => {
-    const { directory, command, started, tickets } = pregrantFixture(t);
-    const release = path.join(directory, 'release');
-    writeFileSync(path.join(directory, 'worker.mjs'), `import { existsSync, writeFileSync } from 'node:fs';
-      export function executeSuite() {
-        const held = Buffer.alloc(256 * 1024 ** 2, 1);
-        writeFileSync(${JSON.stringify(started)}, '');
-        const pause = new Int32Array(new SharedArrayBuffer(4));
-        const end = Date.now() + 60_000;
-        while (!existsSync(${JSON.stringify(release)}) && Date.now() < end) Atomics.wait(pause, 0, 0, 20);
-        return held[0] === 1 ? 0 : 1;
-      }
-    `);
+    const { directory, command, tickets } = pregrantFixture(t);
+    const worker = holdingWorker(directory, 256 * 1024 ** 2);
     const { windowsSuiteCapacity } = await import('./local-suite-capacity.mjs?job-usage');
     const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
-    const capacity = { ...windowsSuiteCapacity({ timeout: 30_000 }), production: () => null,
-      sample: () => ({ physical: 1, commit: 1, cpu: 1 }), needs: { physical: 1, commit: 1, cpu: 1 } };
+    const capacity = { ...windowsSuiteCapacity({ timeout: 30_000, directory }), production: () => null,
+      sample: () => ({ physical: 64 * 1024 ** 3, commit: 64 * 1024 ** 3, cpu: 32 }) };
     let settled = false;
     const result = withLocalSuiteSlot('job-usage', command, { directory, capacity }).finally(() => { settled = true; });
     try {
-      while (!existsSync(started)) {
-        assert.equal(settled, false, 'the suite ended before its worker started');
-        await delay(20);
-      }
+      assert.ok(await within(60_000, () => worker.starts() === 1 || settled), 'the worker never started');
+      assert.equal(settled, false, 'the suite ended before its worker started');
       const [holder] = tickets();
       const unknown = `clued-local-suite-v1-1-1-${randomUUID()}`;
       const usage = await capacity.usage([holder, unknown], new AbortController().signal);
@@ -1124,10 +1178,83 @@ test('Windows suite capacity reads the committed bytes of a live holder Job and 
       assert.equal(usage.has(unknown), false);
     } finally {
       // The fixture directory, release file included, goes when the test ends.
-      writeFileSync(release, '');
+      worker.release();
       await result.catch(() => {});
     }
     assert.equal(await result, 0);
+    const peak = Number(readFileSync(path.join(directory, 'clued-local-suite-peak-v1', 'full-job-usage'), 'utf8'));
+    assert.ok(peak >= 256 * 1024 ** 2, `recorded peak ${peak}`);
+  });
+
+test('Windows queue holds three targeted requests at once when their measured peaks fit',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const { directory, command } = pregrantFixture(t);
+    const worker = holdingWorker(directory, 16 * 1024 ** 2);
+    const peaks = path.join(directory, 'clued-local-suite-peak-v1');
+    mkdirSync(peaks);
+    writeFileSync(path.join(peaks, 'targeted-production-schema'), '1000000000');
+    const keep = 10 * 1024 ** 3;
+    const { windowsSuiteCapacity } = await import('./local-suite-capacity.mjs?three-holders');
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    const capacity = { ...windowsSuiteCapacity({ timeout: 30_000, directory }), production: () => null,
+      sample: () => ({ physical: 19.4e9 - keep, commit: 35e9 - keep, cpu: 17.8 }),
+      usage: (names) => new Map(names.map((name) => [name, 0.4e9])) };
+    const targeted = { ...command, work: { ...command.work, files: ['scripts/ci/production-schema.test.mjs'] } };
+    const stop = new AbortController();
+    let settled = 0;
+    const runs = [1, 2, 3].map(() => withLocalSuiteSlot('production-schema', targeted, { directory, capacity, probeMs: 50, signal: stop.signal })
+      .finally(() => { settled++; }));
+    let held;
+    try {
+      held = await within(60_000, () => worker.starts() === 3 || settled > 0);
+    } finally {
+      worker.release();
+      const timer = setTimeout(() => stop.abort(), 60_000);
+      await Promise.allSettled(runs);
+      clearTimeout(timer);
+    }
+    assert.ok(held && settled === 3, `${worker.starts()} of 3 requests held the slot together`);
+    assert.deepEqual(await Promise.all(runs), [0, 0, 0]);
+  });
+
+test('Windows suite above its measured need stops when host memory is short and requeues by itself',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const { directory, command } = pregrantFixture(t);
+    const worker = holdingWorker(directory, 128 * 1024 ** 2);
+    const lines = [];
+    const log = console.log;
+    t.mock.method(console, 'log', (...args) => { lines.push(args.join(' ')); log(...args); });
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    let guards = 0;
+    const capacity = {
+      needs: { physical: 64 * 1024 ** 2, commit: 64 * 1024 ** 2, cpu: 1 },
+      needsFor: () => ({ physical: 64 * 1024 ** 2, commit: 64 * 1024 ** 2, cpu: 1 }),
+      // The first guard sees the host below its suspend line; the requeued one does not.
+      get suspend() { return ++guards === 1 ? Number.MAX_SAFE_INTEGER : 0; },
+      production: () => null,
+      sample: () => ({ physical: 64 * 1024 ** 3, commit: 64 * 1024 ** 3, cpu: 32 }),
+    };
+    const stop = new AbortController();
+    let settled = false;
+    const result = withLocalSuiteSlot('preempt', command, { directory, capacity, probeMs: 50, signal: stop.signal })
+      .finally(() => { settled = true; });
+    const preempted = () => lines.some((line) => /LOCAL_SUITE_PREEMPTED: preempt exceeded its measured need, requeued/.test(line));
+    let requeued;
+    try {
+      // The first guard may stop its worker at any point after the worker passes 64 MiB, so wait for the requeue line,
+      // not for a start count; the requeued worker then finds the release file and finishes.
+      requeued = await within(60_000, () => preempted() || settled);
+    } finally {
+      worker.release();
+      const timer = setTimeout(() => stop.abort(), 60_000);
+      await result.catch(() => {});
+      clearTimeout(timer);
+    }
+    assert.ok(requeued && preempted(), lines.join('\n'));
+    assert.equal(await result, 0);
+    assert.equal(guards, 2, 'one guard was stopped, the requeued one ran to the end');
+    const peak = Number(readFileSync(path.join(directory, 'clued-local-suite-peak-v1', 'full-preempt'), 'utf8'));
+    assert.ok(peak >= 128 * 1024 ** 2, `recorded peak ${peak}`);
   });
 
 for (const phase of ['ready', 'drain']) {
@@ -1159,7 +1286,7 @@ for (const phase of ['ready', 'drain']) {
       const markers = watch(directory);
       const result = withLocalSuiteSlot(`stalled-${phase}`, command, {
         directory, signal: stop.signal, guardTimeoutMs: 1_000,
-        capacity: { needs: { physical: 1, commit: 1, cpu: 1 }, production: () => null, sample: () => ({ physical: 1, commit: 1, cpu: 1 }) },
+        capacity: { needs: { physical: 1, commit: 1, cpu: 1 }, needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }), production: () => null, sample: () => ({ physical: 1, commit: 1, cpu: 1 }) },
       }).then((code) => ({ code }), (error) => ({ error }));
       try {
         if (phase === 'drain') {
@@ -1203,7 +1330,7 @@ test('Windows compact hosts with at most eight logical CPUs can start the first 
     for (logical of [8, 1, 2, 3, 4, 5, 6, 7]) {
       const capacity = windowsSuiteCapacity({});
       const sample = await capacity.sample(new AbortController().signal);
-      assert.deepEqual(suiteCapacityShortfalls(capacity.needs, sample, []), [], `${logical} logical CPUs at 90% idle`);
+      assert.deepEqual(suiteCapacityShortfalls(capacity.needsFor('compact-cpu', 'full'), sample, []), [], `${logical} logical CPUs at 90% idle`);
     }
     logical = 8;
     const { directory, command, started } = pregrantFixture(t);
@@ -1221,7 +1348,9 @@ test('Windows suite capacity reserves each resource and cancellation drains the 
     const holder = start('owner', { tree: true, consoleCancel: true });
     await waitForSlotFixture(holder, holder.descendant);
     const waiter = start('waiter', { resources: { commit: 1, cpu: 1 }, consoleCancel: true });
-    await waitForSlotFixture(waiter, () => /commit headroom, CPU/.test(waiter.output()));
+    // The holder's CPU is already in the idle sample; only memory is reserved for it.
+    await waitForSlotFixture(waiter, () => /resources: /.test(waiter.output()));
+    assert.match(waiter.output(), /resources: commit headroom; production/);
     assert.ok(!waiter.ready());
     waiter.cancel();
     assert.deepEqual(await waiter.done, [130, null]);
