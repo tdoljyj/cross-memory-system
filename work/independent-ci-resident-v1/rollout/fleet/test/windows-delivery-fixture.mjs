@@ -11,7 +11,7 @@ import { acceptanceBytes } from '../../../src/fleet-acceptance.mjs';
 import { firstInstallCheck, PLAN_CONTRACT, prepareInstall, readArchive, readKit, sourceHashOf } from '../install.mjs';
 import { acceptanceOf, allocatePackageGeneration, readBuild, stageNodeEntry } from '../publish.mjs';
 import { deliveryAssetManifestName, NODE_ENTRY, sumsText } from '../delivery-assets.mjs';
-import { assertWindowsPreflight, checkCandidateBytes, checkCandidatePrerequisites, WINDOWS_PREFLIGHT_CONTRACT } from '../candidate-preflight.mjs';
+import { checkCandidateBytes, checkCandidatePrerequisites } from '../candidate-preflight.mjs';
 import { buildUniversal } from '../universal.mjs';
 import { extractTar } from '../tar.mjs';
 import { fingerprintAppKey } from '../../../tools/secret-fingerprint.mjs';
@@ -400,27 +400,6 @@ export async function checkPreservedPreflight(t) {
   assert.equal(acl.result.exit, 1);
   const previous = { archiveSha256: historicalAcceptance.archive_sha256,
     acceptanceSha256: await fileSha(path.join(kitDir, acceptanceName)), grantId: historicalAcceptance.cluedDecision };
-  const { result, pins, byteSubject, manifestSha, firstInstallSumsSha } = await readSubject(candidate, acceptance, 'candidate', previous);
+  const { result } = await readSubject(candidate, acceptance, 'candidate', previous);
   assertPreservedBoundary(result);
-  const evidence = {
-    contract: WINDOWS_PREFLIGHT_CONTRACT, ciTest: 'rollout/test/fleet-delivery-windows.test.mjs',
-    runId, status: result.status, boundary: result.boundary, version, commit,
-    archiveSha256: acceptance.archive_sha256, sourceSha256: acceptance.ciSourceManifestSha256, kitSha256: pins.kitSha256, controllerNodeSha256: pins.controllerNodeSha256,
-    toolchainNodeSha256: pins.toolchainNodeSha256, registrarSha256: pins.registrarSha256, prereqManifestSha256: manifestSha,
-    firstInstallSumsSha256: firstInstallSumsSha,
-  };
-  if (byteSubject) {
-    assertWindowsPreflight(evidence, byteSubject);
-    const digests = Object.keys(byteSubject).filter(field => field.endsWith('Sha256'));
-    for (const [index, field] of digests.entries()) {
-      const wrong = byteSubject[digests[(index + 1) % digests.length]];
-      assert.notEqual(wrong, byteSubject[field]);
-      assert.throws(() => assertWindowsPreflight({ ...evidence, [field]: wrong }, byteSubject),
-        error => error.code === 'PREPARE_WINDOWS_PREFLIGHT_SUBJECT_CHANGED' && error.detail.field === field);
-    }
-    assert.throws(() => assertWindowsPreflight({ ...evidence, commit: historicalAcceptance.commit }, byteSubject),
-      { code: 'PREPARE_WINDOWS_PREFLIGHT_SUBJECT_CHANGED' });
-    assert.throws(() => assertWindowsPreflight({ ...evidence, boundary: null }, byteSubject), { code: 'PREPARE_WINDOWS_PREFLIGHT_REFUSED' });
-  }
-  t.diagnostic('FLEET_WINDOWS_PREFLIGHT ' + JSON.stringify(evidence));
 }

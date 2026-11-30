@@ -220,17 +220,6 @@ export async function checkCandidatePrerequisites(manifest, directory, pins, { a
   }
 }
 
-export const WINDOWS_PREFLIGHT_CONTRACT = 'clued.independent-ci.fleet-windows-preflight/1';
-
-export function assertWindowsPreflight(evidence, expected) {
-  check(evidence?.contract === WINDOWS_PREFLIGHT_CONTRACT && evidence.status === 'PRESERVED_CONNECTION_CARRIERS_VERIFIED' &&
-    evidence.boundary === 'BEFORE_FLEET_CLEANUP' && evidence.ciTest === 'rollout/test/fleet-delivery-windows.test.mjs',
-  'PREPARE_WINDOWS_PREFLIGHT_REFUSED');
-  for (const [field, value] of Object.entries(expected)) {
-    check(evidence[field] === value, 'PREPARE_WINDOWS_PREFLIGHT_SUBJECT_CHANGED', { field });
-  }
-}
-
 export async function checkCandidateBytes({ assets, request, acceptance, directory, now }) {
   const tag = 'fleet-node-' + request.version;
   const kitName = tag + '.first-install-kit.json';
