@@ -112,7 +112,7 @@ const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test
   'apps/clued-cloud/tests/merge-train-rollout-db.test.mjs',
   'apps/clued-cloud/tests/merge-train-handover-db.test.mjs',
   'apps/clued-cloud/tests/merge-train-landing-db.test.mjs',
-  'apps/clued-cloud/tests/ci-flaky-quarantine-db.test.mjs'];
+  'apps/clued-cloud/tests/train-executor-db.test.mjs', 'apps/clued-cloud/tests/ci-flaky-quarantine-db.test.mjs'];
 // The database tests clued-connection-authorization.yml ran (authorization, context v2, projection refresh, work
 // claims, Information Flow, records, MTPE, invitations, migration chain, Resource Center authority, end-to-end
 // authorization, DatasetSplit grants); nothing ran them once it was disabled
