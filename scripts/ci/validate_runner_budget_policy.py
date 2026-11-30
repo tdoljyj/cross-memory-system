@@ -417,6 +417,22 @@ HOSTED_SCAFFOLD_JOBS = {
     }
 }
 
+# Owner Decision 3ba39ac0 (PLAN-cicd-endstate-v3-20261130 §1.2, §3): long-term hosted, not scaffold. The merge train's one
+# tick (clued-train-hosted.yml, check name clued-train-hosted) is the end state's hosted job: it runs on a hosted
+# ubuntu-slim so the train runs whether or not any node is on duty, and stage S8 keeps it. Pinned exactly like the tables
+# above (workflow controls and job bytes) and on LONG_TERM_HOSTED_RUNNER only; any change, another label, one more job or
+# a removed job fails.
+LONG_TERM_HOSTED_SOURCE = "3ba39ac0"
+LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
+LONG_TERM_HOSTED_JOBS = {
+    "clued-train-hosted.yml": {
+        "control_sha256": "46b4251eadf5eafdfede7de5a94b0f6c4370e376e5b2dcc82fa23bf40d0caff5",
+        "jobs": {
+            "tick": "b0c4d63150b04150fbe3f724acba98b3754734aa0e0265c6c9c068a7a2162061"
+        }
+    }
+}
+
 # Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.1): a job that calls a workflow of this repository runs nothing of
 # its own; what runs is the called workflow's jobs, routed and pinned in that file. Such a call is admitted only as an
 # exact row: the whole workflow controls, the job block and its local target; the target must be in the tree. A changed
@@ -796,8 +812,10 @@ def local_call_findings(local_calls: object) -> list[str]:
 
 def evaluate_workflows(texts: dict[str, str], baseline: object = None,
                        owner_hosted: object = None, scaffold: object = None,
-                       shared_groups: object = None, local_calls: object = None) -> dict[str, object]:
+                       shared_groups: object = None, long_term: object = None,
+                       local_calls: object = None) -> dict[str, object]:
     scaffold = HOSTED_SCAFFOLD_JOBS if scaffold is None else scaffold
+    long_term = LONG_TERM_HOSTED_JOBS if long_term is None else long_term
     local_calls = LOCAL_CALL_JOBS if local_calls is None else local_calls
     shared_groups = SHARED_CONCURRENCY_GROUPS if shared_groups is None else shared_groups
     baseline = LEGACY_HOSTED_DEBT if baseline is None else baseline
@@ -825,6 +843,15 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
         reject("<embedded-hosted-scaffold>", error)
     if scaffold_errors:
         scaffold = {}
+    long_term_errors = [error.replace("Owner-decision hosted", "long-term hosted")
+                        for error in owner_decision_findings(long_term, baseline)]
+    for file in (long_term if isinstance(long_term, dict) else {}):
+        if file in owner_hosted or file in scaffold:
+            long_term_errors.append("a workflow is either long-term hosted, Owner-decision hosted or hosted scaffold, never both")
+    for error in long_term_errors:
+        reject("<embedded-long-term-hosted>", error)
+    if long_term_errors:
+        long_term = {}
     shared_errors = shared_group_findings(shared_groups)
     for error in shared_errors:
         reject("<embedded-shared-concurrency>", error)
@@ -841,6 +868,7 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
     observed = set()
     observed_owner = set()
     observed_scaffold = set()
+    observed_long_term = set()
     observed_calls = set()
     observed_place = set()
     for filename, text in sorted(texts.items()):
@@ -853,6 +881,7 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
         entry = baseline.get(filename)
         owner_entry = owner_hosted.get(filename)
         scaffold_entry = scaffold.get(filename)
+        long_term_entry = long_term.get(filename)
         call_entry = local_calls.get(filename)
         successor = EXACT_SOURCE_CANDIDATE_SUCCESSORS.get(filename)
         if successor and source_hash(text) == successor["workflow_sha256"]:
@@ -930,6 +959,16 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
                     if not names or any(not name.startswith(HOSTED_SCAFFOLD_PREFIX) for name in names):
                         reject(filename, "hosted scaffold job must carry a " + HOSTED_SCAFFOLD_PREFIX +
                                " check name only (Owner Decision " + HOSTED_SCAFFOLD_SOURCE + ")", job_id)
+            long_term_hash =long_term_entry["jobs"].get(job_id) if long_term_entry else None
+            if long_term_hash:
+                observed_long_term.add((filename, job_id))
+                if kind != "hosted" or scalar(fields[job_id].get("runs-on", "")) != LONG_TERM_HOSTED_RUNNER:
+                    reject(filename, "long-term hosted job must run on " + LONG_TERM_HOSTED_RUNNER +
+                           " (Owner Decision " + LONG_TERM_HOSTED_SOURCE + ")", job_id)
+                if source_hash(control) != long_term_entry["control_sha256"]:
+                    reject(filename, "long-term hosted workflow controls changed", job_id)
+                if source_hash(block) != long_term_hash:
+                    reject(filename, "long-term hosted job changed", job_id)
             call_hash = call_entry["jobs"].get(job_id) if call_entry else None
             if call_hash:
                 observed_calls.add((filename, job_id))
@@ -950,7 +989,7 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
             elif kind in {"placed", "place", "local-call"}:
                 pass
             elif kind != "self-hosted":
-                if not legacy_hash and not owner_hash and not scaffold_hash and not place_hash:
+                if not legacy_hash and not owner_hash and not scaffold_hash and not place_hash and not long_term_hash:
                     reject(filename, "new GitHub-hosted execution is prohibited; use literal self-hosted routing", job_id)
             else:
                 if "trust-internal" not in labels:
@@ -963,7 +1002,7 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
             routes.append({"job": job_id, "kind": kind, "runs_on": fields[job_id].get("runs-on"),
                            "job_sha256": source_hash(block), "legacy_migration_debt": bool(legacy_hash),
                            "owner_decision_hosted": bool(owner_hash), "hosted_scaffold": bool(scaffold_hash),
-                           "local_call": kind == "local-call"})
+                           "long_term_hosted": bool(long_term_hash), "local_call": kind == "local-call"})
         records.append({
             "workflow": filename, "jobs": routes, "control_sha256": source_hash(control),
             "runs_on": [row["runs_on"] for row in routes],
@@ -988,6 +1027,10 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
         for job_id in entry["jobs"]:
             if (filename, job_id) not in observed_scaffold:
                 reject(filename, "removed hosted scaffold job must be deleted; stale permits are prohibited", job_id)
+    for filename, entry in long_term.items():
+        for job_id in entry["jobs"]:
+            if (filename, job_id) not in observed_long_term:
+                reject(filename, "removed long-term hosted job must be deleted; stale permits are prohibited", job_id)
     for filename, entry in local_calls.items():
         for job_id in entry["jobs"]:
             if (filename, job_id) not in observed_calls:
@@ -1017,6 +1060,8 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
             "owner_decision_hosted_jobs": sum(len(entry["jobs"]) for entry in owner_hosted.values()),
             "hosted_scaffold_source": HOSTED_SCAFFOLD_SOURCE,
             "hosted_scaffold_jobs": sum(len(entry["jobs"]) for entry in scaffold.values()),
+            "long_term_hosted_source": LONG_TERM_HOSTED_SOURCE,
+            "long_term_hosted_jobs": sum(len(entry["jobs"]) for entry in long_term.values()),
             "single_pool_source": SINGLE_POOL_SOURCE,
             "single_pool_place_jobs": len(SINGLE_POOL_PLACEMENT),
             "historical_hosted_only_notes": HOSTED_ONLY_ALLOWLIST,
