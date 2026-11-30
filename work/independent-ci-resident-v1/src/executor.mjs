@@ -2333,17 +2333,25 @@ export class ResidentExecutor {
       }
       // Only a watch can name its PR as the slot holder; a probe without one that says so is no fact.
       if (fact?.code === ROLE_PROBE_CODES.watchedHead && !watch) fact = null;
-      // The probe's child ran past its window and the helper killed it (STAGE_CHILD_TIMEOUT, FIXED_CHILD_TIMEOUT) with the tree proven
-      // zero and the original runner read back stopped: nothing runs and nothing was published, only the role is unknown. That is an
-      // uncertain answer (DESIGN §29.2, §56.2), never a HALT (TURING 2026-11-15 08:13Z). Any other ending without a fact HALTs as before.
-      if (!deferred && !fact && r?.code === 'STAGE_CHILD_TIMEOUT' && r.proof?.windowsTreeZero === true && r.proof?.serviceOriginalStopped === true) {
+      // An ending without a role fact is judged by its proofs, not by its code (DESIGN §29.2, §56.2; task 2edb6c2c). The tree proven
+      // zero, the original runner read back stopped, and an outcome that is absent or ran and published nothing: nothing runs and nothing
+      // went out, only the role is unknown. That is an uncertain answer, never a HALT (TURING 2026-11-15 08:13Z STAGE_CHILD_TIMEOUT; DESK
+      // 2026-11-30 11:28Z STAGE_OUTCOME_MISSING, the child refused its CI connection record). BROKER_BUSY is never one: another swap holds
+      // the broker, which this probe's proofs do not cover (roleProbeRecover). Any other ending without a fact HALTs as before: a cleanup
+      // not proven, an outcome that ran or may have published something, an engine that threw (no proof at all). The result receipt
+      // keeps which ending it was, in codes only.
+      const code = v => typeof v === 'string' && CODE.test(v) ? v : null;
+      let ending = null;
+      if (!deferred && !fact && r && r.code !== 'BROKER_BUSY' && r.proof?.windowsTreeZero === true && r.proof?.serviceOriginalStopped === true
+        && (r.outcome == null || (r.outcome.sideEffects === 0 && r.outcome.mayHavePublished === false))) {
         fact = Object.freeze({ result: 'uncertain', code: ROLE_PROBE_CODES.uncertain });
+        ending = { failureCode: code(r.code), outcomeReason: code(r.outcome?.reason) };
       }
       const watchedHead = !!watch && fact?.code === ROLE_PROBE_CODES.watchedHead;
       // The HALT says how the probe ended, in codes and booleans only (no holder, no credential data): what the engine threw, whether it
       // answered ok, the two cleanup proofs, the outcome's status and reason, and whether the answer carried a role fact at all.
       if (!deferred && !fact) {
-        const code = v => typeof v === 'string' && CODE.test(v) ? v : null, proof = r?.proof, outcome = r?.outcome;
+        const proof = r?.proof, outcome = r?.outcome;
         await this.haltWith('ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED', { intentSeq: intent.seq, failureCode: r?.code ?? null, engineError,
           ok: r ? r.ok === true : null,
           proof: proof && typeof proof === 'object' ? { windowsTreeZero: proof.windowsTreeZero === true, serviceOriginalStopped: proof.serviceOriginalStopped === true } : null,
@@ -2361,7 +2369,7 @@ export class ResidentExecutor {
       // round 4 NIT 8); held only after the result is recorded and observed. uncertain changes nothing.
       if (fact?.result === 'not-held') await this.setNodeMode('STANDBY', 'probe-not-held');
       await this.receipt('role-probe-result', { intentSeq: intent.seq, deferred, ok: !!fact, fact, state: this.roleProbe.snapshot(),
-        ...(watch ? { watch: { pr: watch.pr, head: watchedHead } } : {}) });
+        ...(ending ? { ending } : {}), ...(watch ? { watch: { pr: watch.pr, head: watchedHead } } : {}) });
       // Generation 10: only a definite answer (held, not-held) shows that Native could be reached; an uncertain fact is also what a probe
       // whose own reads failed returns (merge-slot-native.mjs), so it counts as a failed probe, like no fact at all.
       // Every answered probe tells the breaker whether Native was reached, a watch too: an uncertain watch breaks a run of good probes
