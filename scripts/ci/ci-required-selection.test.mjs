@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import childProcess, { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, watch, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -1034,6 +1035,101 @@ test('Windows pregrant checks fresh resource headroom after the guard is ready',
     assert.equal(result, 130);
   });
 
+test('Windows suite capacity deducts only the unused part of each live holder reservation', async () => {
+  // DESK-W-591 (11-30): 10 GiB host keep and a targeted holder whose Job had committed 0.4 GB. The sample already
+  // contains that 0.4 GB, so only the rest of the holder's 8 GiB reservation may still be taken from the headroom:
+  // a second suite needs 2 x 8 GiB - 0.4 GB of usable headroom, not 2 x 8 GiB.
+  const { suiteCapacityShortfalls } = await import('./local-suite-capacity.mjs');
+  const gib = 1024 ** 3;
+  const needs = { physical: 8 * gib, commit: 8 * gib, cpu: 2 };
+  const sample = { physical: 27.7e9 - 10 * gib, commit: 28.7e9 - 10 * gib, cpu: 20 };
+  assert.deepEqual(suiteCapacityShortfalls(needs, sample, [0.4e9]), [], 'the second suite fits next to the measured holder');
+  assert.deepEqual(suiteCapacityShortfalls(needs, sample, [null]), ['physical memory'],
+    'an unreadable holder Job keeps its full reservation');
+  assert.deepEqual(suiteCapacityShortfalls(needs, { ...sample, physical: 8 * gib }, [9 * gib]), [],
+    'a holder above its reservation is already inside the sample and is not deducted again');
+  assert.deepEqual(suiteCapacityShortfalls(needs, { ...sample, cpu: 3 }, [0.4e9]), ['CPU'], 'CPU keeps the full reservation');
+});
+
+for (const scenario of ['measured', 'unreadable', 'production']) {
+  test(`Windows queue admits next to a live holder only by its measured Job usage (${scenario})`,
+    { skip: process.platform !== 'win32' }, async (t) => {
+      const { directory, command, started } = pregrantFixture(t);
+      const holder = `clued-local-suite-v1-${process.pid}-123456789-${randomUUID()}`;
+      mkdirSync(path.join(directory, holder));
+      for (const marker of ['ticket-1-holder', 'holding', 'granted']) writeFileSync(path.join(directory, holder, marker), '');
+      const stop = new AbortController();
+      let samples = 0;
+      let productions = 0;
+      const asked = [];
+      const capacity = {
+        needs: { physical: 8, commit: 8, cpu: 1 },
+        production: () => {
+          if (scenario !== 'production') return null;
+          if (++productions === 3) stop.abort();
+          return 'Windows Runner.Worker is running';
+        },
+        usage: (names) => {
+          asked.push(...names);
+          return new Map(names.map((name) => [name, scenario === 'unreadable' ? null : 7]));
+        },
+        sample: () => {
+          if (++samples === 3) stop.abort();
+          return { physical: 9, commit: 9, cpu: 10 };
+        },
+      };
+      const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+      const result = await withLocalSuiteSlot(`holder-${scenario}`, command, { directory, capacity, probeMs: 50, signal: stop.signal });
+      if (scenario === 'measured') {
+        assert.equal(result, 0);
+        assert.ok(existsSync(started), 'the holder had used 7 of its 8 units, so 9 units of headroom fit one more suite');
+        assert.ok(asked.length > 0 && asked.every((name) => name === holder), `usage asked for ${asked}`);
+      } else {
+        assert.equal(result, 130);
+        assert.equal(existsSync(started), false, `the suite started despite the ${scenario} holder`);
+        if (scenario === 'production') assert.equal(samples, 0, 'production keeps priority before resources');
+      }
+    });
+}
+
+test('Windows suite capacity reads the committed bytes of a live holder Job and nothing for an unknown one',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const { directory, command, started, tickets } = pregrantFixture(t);
+    const release = path.join(directory, 'release');
+    writeFileSync(path.join(directory, 'worker.mjs'), `import { existsSync, writeFileSync } from 'node:fs';
+      export function executeSuite() {
+        const held = Buffer.alloc(256 * 1024 ** 2, 1);
+        writeFileSync(${JSON.stringify(started)}, '');
+        const pause = new Int32Array(new SharedArrayBuffer(4));
+        const end = Date.now() + 60_000;
+        while (!existsSync(${JSON.stringify(release)}) && Date.now() < end) Atomics.wait(pause, 0, 0, 20);
+        return held[0] === 1 ? 0 : 1;
+      }
+    `);
+    const { windowsSuiteCapacity } = await import('./local-suite-capacity.mjs?job-usage');
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    const capacity = { ...windowsSuiteCapacity({ timeout: 30_000 }), production: () => null,
+      sample: () => ({ physical: 1, commit: 1, cpu: 1 }), needs: { physical: 1, commit: 1, cpu: 1 } };
+    let settled = false;
+    const result = withLocalSuiteSlot('job-usage', command, { directory, capacity }).finally(() => { settled = true; });
+    try {
+      while (!existsSync(started)) {
+        assert.equal(settled, false, 'the suite ended before its worker started');
+        await delay(20);
+      }
+      const [holder] = tickets();
+      const unknown = `clued-local-suite-v1-1-1-${randomUUID()}`;
+      const usage = await capacity.usage([holder, unknown], new AbortController().signal);
+      assert.ok(usage.get(holder) >= 256 * 1024 ** 2, `holder Job committed ${usage.get(holder)} bytes`);
+      assert.equal(usage.has(unknown), false);
+    } finally {
+      // The fixture directory, release file included, goes when the test ends.
+      writeFileSync(release, '');
+      await result.catch(() => {});
+    }
+    assert.equal(await result, 0);
+  });
+
 for (const phase of ['ready', 'drain']) {
   test(`Windows suite reports incomplete and reclaims a ticket when its guard stalls at ${phase}`,
     { skip: process.platform !== 'win32' }, async (t) => {
@@ -1107,7 +1203,7 @@ test('Windows compact hosts with at most eight logical CPUs can start the first 
     for (logical of [8, 1, 2, 3, 4, 5, 6, 7]) {
       const capacity = windowsSuiteCapacity({});
       const sample = await capacity.sample(new AbortController().signal);
-      assert.deepEqual(suiteCapacityShortfalls(capacity.needs, sample, 0), [], `${logical} logical CPUs at 90% idle`);
+      assert.deepEqual(suiteCapacityShortfalls(capacity.needs, sample, []), [], `${logical} logical CPUs at 90% idle`);
     }
     logical = 8;
     const { directory, command, started } = pregrantFixture(t);

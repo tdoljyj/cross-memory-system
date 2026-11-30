@@ -385,11 +385,14 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
         + (probeReason ? `; process probe: ${probeReason}` : '');
       if (WINDOWS && ahead === 0 && !choosing) {
         // A later ticket cannot become a holder before this one is granted.
-        const reservations = live.filter((request) => request.holding && !request.drained).length;
+        const reservations = live.filter((request) => request.holding && !request.drained).map(({ name: request }) => request);
         const checkResources = async () => {
           try {
+            // Read holder usage before the sample, so growth in between is
+            // deducted twice rather than not at all.
+            const usage = reservations.length && capacity.usage ? await capacity.usage(reservations, signal) : new Map();
             const sample = await capacity.sample(signal);
-            const lacks = shortfalls(capacity.needs, sample, reservations);
+            const lacks = shortfalls(capacity.needs, sample, reservations.map((request) => usage.get(request) ?? null));
             return lacks.length ? `resources: ${lacks.join(', ')}; production: idle` : null;
           } catch (error) {
             return `resource sample unavailable (${probeFailure(error)}); production: idle`;

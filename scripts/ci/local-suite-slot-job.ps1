@@ -1,4 +1,4 @@
-param([switch]$Probe, [switch]$ResidentFiles, [string]$Directory, [string]$Node, [string]$Worker)
+param([switch]$Probe, [switch]$Usage, [switch]$ResidentFiles, [string]$Directory, [string]$Node, [string]$Worker)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
@@ -15,6 +15,7 @@ using System.Threading.Tasks;
 public static class LocalSuiteJob {
     private const int BasicAccounting = 1;
     private const int ExtendedLimits = 9;
+    private const int MemoryUsage = 28;
     private const uint KillOnClose = 0x2000;
     private const uint JobQuery = 0x0004;
     private const int FileNotFound = 2;
@@ -74,6 +75,11 @@ public static class LocalSuiteJob {
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryUsageInfo {
+        public ulong JobMemory, PeakJobMemoryUsed;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct Accounting {
         public long UserTime, KernelTime, PeriodUserTime, PeriodKernelTime;
         public uint PageFaults, TotalProcesses, ActiveProcesses, TerminatedProcesses;
@@ -87,6 +93,8 @@ public static class LocalSuiteJob {
     private static extern bool SetInformationJobObject(IntPtr job, int kind, ref Limits limits, int size);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool QueryInformationJobObject(IntPtr job, int kind, out Accounting accounting, int size, IntPtr returned);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool QueryInformationJobObject(IntPtr job, int kind, out MemoryUsageInfo usage, int size, IntPtr returned);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool TerminateJobObject(IntPtr job, uint exitCode);
     [DllImport("kernel32.dll")]
@@ -124,6 +132,24 @@ public static class LocalSuiteJob {
         }
         CloseHandle(job);
         return "live";
+    }
+
+    // Committed bytes of every process in the suite Job, the same quantity the
+    // host commit counter already includes.
+    public static string Usage(string request) {
+        IntPtr job = OpenJobObject(JobQuery, false, JobName(request));
+        if (job == IntPtr.Zero) {
+            int error = Marshal.GetLastWin32Error();
+            return error == FileNotFound ? "gone" : "unknown-" + error;
+        }
+        try {
+            MemoryUsageInfo info;
+            if (!QueryInformationJobObject(job, MemoryUsage, out info, Marshal.SizeOf(typeof(MemoryUsageInfo)), IntPtr.Zero))
+                return "unknown-" + Marshal.GetLastWin32Error();
+            return info.JobMemory.ToString();
+        } finally {
+            CloseHandle(job);
+        }
     }
 
     private static uint Active(IntPtr job) {
@@ -327,6 +353,13 @@ public static class LocalSuiteJob {
 if ($Probe) {
     foreach ($request in (ConvertFrom-Json $env:CLUED_LOCAL_SUITE_JOB_PROBE)) {
         "$request $([LocalSuiteJob]::Probe($request))"
+    }
+    exit 0
+}
+
+if ($Usage) {
+    foreach ($request in (ConvertFrom-Json $env:CLUED_LOCAL_SUITE_JOB_PROBE)) {
+        "$request $([LocalSuiteJob]::Usage($request))"
     }
     exit 0
 }

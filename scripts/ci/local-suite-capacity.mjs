@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 // Run-level estimates used by local-verify.
@@ -23,6 +24,7 @@ export function cpuTimeDeltas(before, after) {
 const exec = promisify(execFile);
 const GIB = 1024 ** 3;
 const profiles = new URL('./self-hosted/node-profiles.json', import.meta.url);
+const jobScript = fileURLToPath(new URL('./local-suite-slot-job.ps1', import.meta.url));
 const ps = (command, signal, timeout) => exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand',
   Buffer.from(command, 'utf16le').toString('base64')],
   { windowsHide: true, signal, timeout });
@@ -97,6 +99,21 @@ export function windowsSuiteCapacity({ timeout }) {
         () => 'Windows Runner.Worker status is unavailable');
       return [windows, linux, resident].filter(Boolean).join('; ') || null;
     },
+    async usage(requests, signal) {
+      // Committed bytes per holder Job. Any holder without a reading keeps its
+      // full reservation, so a failed probe only withholds the refinement.
+      try {
+        const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+          '-File', jobScript, '-Usage'], { windowsHide: true, signal, timeout,
+          env: { ...process.env, CLUED_LOCAL_SUITE_JOB_PROBE: JSON.stringify(requests) } });
+        return new Map(String(stdout).trim().split(/\r?\n/).map((line) => line.trim().split(' '))
+          .filter(([request, bytes]) => requests.includes(request) && /^\d+$/.test(bytes ?? ''))
+          .map(([request, bytes]) => [request, Number(bytes)]));
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        return new Map();
+      }
+    },
     async sample(signal) {
       const before = os.cpus();
       await delay(CPU_SAMPLE_MS, undefined, { signal });
@@ -114,10 +131,16 @@ export function windowsSuiteCapacity({ timeout }) {
   };
 }
 
+// holders: committed bytes of each live holder's Job, or null when unknown.
 export function suiteCapacityShortfalls(needs, sample, holders) {
-  // No reliable per-tree attribution is available in this sample. Keep the
-  // full reservation for each holder, including legacy tickets, until drain.
+  // The sample already contains what each holder has committed, so only the
+  // part of its reservation it has not used yet is taken from the headroom.
+  // A holder without a reading (legacy ticket, Job not ready, denied probe)
+  // keeps its full reservation until drain. CPU keeps the full reservation:
+  // the idle sample is a 500 ms instant, not the holder's sustained load.
   const labels = { physical: 'physical memory', commit: 'commit headroom', cpu: 'CPU' };
-  return Object.keys(labels).filter((key) => !Number.isFinite(sample[key]) || sample[key] - holders * needs[key] < needs[key])
+  const reserved = (key) => holders.reduce((sum, used) => sum + (key !== 'cpu' && Number.isFinite(used)
+    ? Math.max(0, needs[key] - used) : needs[key]), 0);
+  return Object.keys(labels).filter((key) => !Number.isFinite(sample[key]) || sample[key] - reserved(key) < needs[key])
     .map((key) => labels[key]);
 }
