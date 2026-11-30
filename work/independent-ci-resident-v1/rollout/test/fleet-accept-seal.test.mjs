@@ -232,7 +232,7 @@ test('prepare 发布可复验的运输资产，续跑保持正式 tar、清单�
 });
 
 const fixtureKit = () => ({ record: { repository: 'tdoljyj/cross-memory-system', scope: 'project:11111111-1111-4111-8111-111111111111' } });
-const prepareFixtures = { readKit: fixtureKit, verifyDeliveryTree: () => {}, checkCandidateBytes: () => {}, verifyWindowsPreflight: () => {}, admitRelease: async subject => ({ ...subject, status: 'PASS' }) };
+const prepareFixtures = { readKit: fixtureKit, verifyDeliveryTree: () => {}, checkCandidateBytes: () => {}, admitRelease: async subject => ({ ...subject, status: 'PASS' }) };
 
 function gen27Tags(w) {
   return { ...w.deps.generationTags, list: async () => ['fleet-node-g000025', 'fleet-node-g000026', ...await w.deps.generationTags.list()] };
@@ -1445,6 +1445,31 @@ test('返修 7：真实 seal 场景由 resident-node 定向入口收录', () => 
   const file = path.relative(root, fileURLToPath(import.meta.url));
   const plan = planFiles('resident-node', { root, files: [file] });
   assert.equal(plan.steps.length, 1);
+});
+
+// 任务 41a278a2：--windows-preflight 要求的节点标签与 FLEET_WINDOWS_PREFLIGHT 日志在 CI 里不会出现，整段删除；
+// 候选字节由 checkCandidateBytes、CI 离线预检与 release-admission 兜住。
+test('prepare 不再接受 --windows-preflight：以 USAGE 拒绝，不进入准备', async () => {
+  const dir = path.join(os.tmpdir(), 'publish-precheck-absent', 'build');
+  const out = path.join(os.tmpdir(), 'publish-precheck-absent', 'out');
+  const calls = [];
+  const prepareCommit = async options => { calls.push(options); return { ok: true }; };
+  await assert.rejects(publishModule.main(['prepare', '--commit', 'a'.repeat(40), '--dir', dir, '--out', out, '--windows-preflight', '123'], { prepareCommit }),
+    { code: 'USAGE' });
+  assert.deepEqual(calls, []);
+});
+
+test('publish 不再接受 --windows-preflight：以 USAGE 拒绝，先于主体校验', async () => {
+  const dir = path.join(os.tmpdir(), 'publish-precheck-absent', 'build');
+  const out = path.join(os.tmpdir(), 'publish-precheck-absent', 'out');
+  await assert.rejects(publishModule.main(['publish', '--commit', 'x', '--dir', dir, '--out', out, '--windows-preflight', '123']), { code: 'USAGE' });
+});
+
+test('发布与候选预检源码不再假定重套件跑在节点上、不读 FLEET_WINDOWS_PREFLIGHT', async () => {
+  for (const name of ['../fleet/publish.mjs', '../fleet/candidate-preflight.mjs']) {
+    const text = await fs.readFile(new URL(name, import.meta.url), 'utf8');
+    for (const needle of ['self-hosted', 'pool-general', 'job.labels', 'FLEET_WINDOWS_PREFLIGHT']) assert.ok(!text.includes(needle), name + ' 仍含 ' + needle);
+  }
 });
 
 test('返修 2b：open 前置校验超过预算时不派发', async t => {

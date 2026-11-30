@@ -17,7 +17,7 @@
 import fs from 'node:fs/promises';
 import { digest } from '../proof.mjs';
 import path from 'node:path';
-import { sixPinned, readMainRules } from './train-rules.mjs';
+import { sixPinned, finalMainPinned, readMainRules } from './train-rules.mjs';
 import { TRAIN_BATCH_MEMBER_FIELDS, TRAIN_FAILURE, TRAIN_LANDING_INTENT_FIELDS, TRAIN_REQUIRED_RUN_FIELDS } from '../merge-train-v2-contract.mjs';
 
 export const LANDING_MODES = Object.freeze(['github-merge', 'push']);
@@ -205,8 +205,9 @@ export function landingRoute({ rules, rulesets, appId }) {
   if (byId.size > MAX_RULESETS) return rulesUnreadable;
   const pinned = (list, context, app) => checksOf(list).some(c => c.context === context && c.integration_id === app);
   // The main ruleset: the one whose six required checks are pinned by the same rule stages 8 and 10 read (train-rules.mjs#sixPinned; R3 open
-  // item 2: the scans may be pinned to GitHub Actions, and push then waits for them on S as external checks, externalRequiredChecks).
-  const mains = [...byId].filter(([, list]) => sixPinned(checksOf(list), appId));
+  // item 2: the scans may be pinned to GitHub Actions, and push then waits for them on S as external checks, externalRequiredChecks), or,
+  // in the final rules (己′＋乙′, v3 §1.3), the one that pins the seal to the executor App and carries none of the six (finalMainPinned).
+  const mains = [...byId].filter(([, list]) => sixPinned(checksOf(list), appId) || finalMainPinned(checksOf(list), appId));
   if (mains.length !== 1) return { ...rulesUnreadable, missing: ['main_ruleset_unidentified'] };
   const [mainId, mainRules] = mains[0];
   const canOf = id => {
@@ -393,32 +394,44 @@ const requiredLists = rules => Array.isArray(rules) ? rules.filter(r => r.type =
 const pinnedList = rule => Array.isArray(rule.parameters?.required_status_checks)
   && rule.parameters.required_status_checks.every(c => typeof c?.context === 'string' && c.context && positive(c.integration_id));
 
+// appId: the executor App (乙′: the caller passes it in; the node entry this App, the train tick the hosted admission App). The seal is
+// kooyumi-train-landed pinned to it in one strict ruleset; every ruleset that is not the guard lets it alone bypass, always; the guard
+// (fast-forward only, no deletion) lets nobody bypass. -> { ok, missing }: every rule that does not fit is named at once, every ruleset's
+// bypass is read (landingRoute's vocabulary, validLandingMissing: the stage-8 outcome's missing items). Rules that cannot be read as a
+// whole (no pinned required lists, too many, a rule without its ruleset): ['rules_unreadable'] at once, no bypass is read.
 export async function trainV2RulesValid({ rules, appId, readBypass }) {
+  const unreadable = { ok: false, missing: ['rules_unreadable'] };
   const lists = requiredLists(rules);
-  if (!lists.length || rules.length >= 100 || !lists.every(pinnedList)) return false;
-  const seals = lists.flatMap(rule => rule.parameters.required_status_checks.filter(c => c.context === TRAIN_ONLY_CHECK)
-    .map(check => ({ rule, check })));
-  if (!seals.length || seals.some(({ check }) => check.integration_id !== appId)
-    || new Set(seals.map(({ rule }) => rule.rulesetId)).size !== 1
-    || !seals.some(({ rule }) => rule.parameters.strict_required_status_checks_policy === true)) return false;
+  if (!lists.length || rules.length >= 100 || !lists.every(pinnedList)) return unreadable;
   const byId = new Map();
   for (const rule of rules) {
-    if (!positive(rule.rulesetId) || typeof rule.type !== 'string') return false;
+    if (!positive(rule.rulesetId) || typeof rule.type !== 'string') return unreadable;
     const group = byId.get(rule.rulesetId) ?? [];
     group.push(rule.type);
     byId.set(rule.rulesetId, group);
   }
-  if (byId.size > MAX_RULESETS) return false;
+  if (byId.size > MAX_RULESETS) return unreadable;
+  const missing = [];
+  const seals = lists.flatMap(rule => rule.parameters.required_status_checks.filter(c => c.context === TRAIN_ONLY_CHECK)
+    .map(check => ({ rule, check })));
+  if (!seals.length) missing.push('train_landed_check_missing');
+  else {
+    if (seals.some(({ check }) => check.integration_id !== appId)) missing.push('train_landed_check_app_wrong');
+    if (new Set(seals.map(({ rule }) => rule.rulesetId)).size !== 1) missing.push('train_landed_check_in_several_rulesets');
+    if (!seals.some(({ rule }) => rule.parameters.strict_required_status_checks_policy === true)) missing.push('train_landed_ruleset_not_strict');
+  }
   let hasGuard = false;
   for (const [id, types] of byId) {
+    const guard = guardRuleset(types);
+    hasGuard ||= guard;
     const actors = await readBypass(id);
-    if (!Array.isArray(actors)) return false;
-    if (guardRuleset(types)) {
-      if (actors.length !== 0) return false;
-      hasGuard = true;
-    } else if (actors.length !== 1 || actors[0]?.actor_id !== appId || actors[0]?.actor_type !== 'Integration' || actors[0]?.bypass_mode !== 'always') return false;
+    if (!Array.isArray(actors)) missing.push(`ruleset_bypass_unreadable:${id}`);
+    else if (guard && actors.length !== 0) missing.push(`independent_ruleset_bypassed:${id}`);
+    else if (!guard && (actors.length !== 1 || actors[0]?.actor_id !== appId || actors[0]?.actor_type !== 'Integration'
+      || actors[0]?.bypass_mode !== 'always')) missing.push(`ruleset_bypass_not_executor_only:${id}`);
   }
-  return hasGuard;
+  if (!hasGuard) missing.push('independent_ruleset_missing');
+  return { ok: missing.length === 0, missing: missing.slice(0, 16) };
 }
 
 // ---- composing a batch (ADR 0018 §3) ----
