@@ -6,10 +6,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import * as selection from './ci-required-selection.mjs';
 import { executeSuite } from './ci-required-selection.mjs';
 import { failureFingerprint } from './ci-test-failures-reporter.mjs';
 
@@ -426,4 +427,133 @@ test('clock: the same test on the debt list passes', (t) => {
   assert.equal(status, 0, out);
   assert.equal(calls.length, 1, out);
   assert.doesNotMatch(out, /real-clock use/);
+});
+
+// Flaky record and quarantine (S6 v3 庚′; PLAN-cicd-endstate-v3-20261130 §2.2, limits §3). The job writes each test that
+// failed and then passed when its command ran again (and each quarantined test that failed) to the record directory under
+// RUNNER_TEMP, the artifact the train reads; the quarantine list the server keeps (an anonymous read at the job's start) lets
+// a listed test fail without failing its command: it still runs and is recorded. A list that cannot be read is an empty list.
+const RECORD_DIR = 'clued-flaky-record';
+const LIST_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
+const recordLines = (root) => {
+  const dir = path.join(root, RECORD_DIR);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((name) => name.endsWith('.jsonl')).sort()
+    .flatMap((name) => readFileSync(path.join(dir, name), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)));
+};
+const fingerprintOf = (name) => failureFingerprint({ failureType: 'testCodeFailure', cause: new Error(`${name} failed`) });
+const listed = (name, { file = FLAKY, suite: on = SUITE, fingerprint = fingerprintOf(name) } = {}) =>
+  ({ suite: on, file, path: [name], fingerprint, origin: 'auto' });
+
+test('quarantine ①: a test that ran again green writes its fingerprint and warning to the record', (t) => {
+  const { root, base } = checkout(t, suite({ 'flaky one': [1] }));
+  const { status, lines, out } = run(root, base, { hostEnv: { GITHUB_SHA: 'c'.repeat(40), GITHUB_RUN_ID: '777', GITHUB_RUN_ATTEMPT: '1' } });
+  assert.equal(status, 0, out);
+  assert.equal(selection.FLAKY_RECORD_DIR, RECORD_DIR);
+  const warning = lines.find((line) => line.startsWith(`::warning title=${SUITE} flaky::`));
+  assert.ok(warning, out);
+  const records = recordLines(root);
+  assert.equal(records.length, 1, JSON.stringify(records));
+  assert.deepEqual(records[0], { v: 1, kind: 'flaky', suite: SUITE, file: FLAKY, path: ['flaky one'],
+    fingerprint: fingerprintOf('flaky one'), sha: 'c'.repeat(40), run_id: '777', run_attempt: '1', warning });
+});
+
+test('quarantine ①: a listed test that fails every time passes its command with a warning, is not run again and is recorded', (t) => {
+  const { root, base, runsOf } = checkout(t, suite({ 'always': true }));
+  const red = run(root, base);
+  assert.equal(red.status, 1, `off the list it blocks:\n${red.out}`);
+  rmSync(path.join(root, RECORD_DIR), { recursive: true, force: true });
+  const { status, lines, calls, out } = run(root, base, { quarantine: [listed('always')] });
+  assert.equal(status, 0, out);
+  assert.equal(calls.length, 1, `a listed failure alone is not run again:\n${out}`);
+  assert.equal(runsOf(FLAKY), 3);
+  assert.ok(lines.some((line) => line === `::warning title=${SUITE} quarantined::${FLAKY} :: always fingerprint=${fingerprintOf('always')}`), out);
+  assert.doesNotMatch(out, /::error/);
+  assert.deepEqual(recordLines(root).map(({ kind, path: names }) => [kind, names]), [['quarantined', ['always']]]);
+});
+
+test('quarantine ①: a listed failure beside a flaky one: the command runs again, the listed one may still fail', (t) => {
+  const { root, base } = checkout(t, suite({ 'always': true, 'flaky one': [1] }));
+  const { status, lines, calls, out } = run(root, base, { quarantine: [listed('always')] });
+  assert.equal(status, 0, out);
+  assert.equal(calls.length, 2, out);
+  assert.ok(lines.some((line) => line.startsWith(`::warning title=${SUITE} flaky::${FLAKY} :: flaky one`)), out);
+  assert.deepEqual(recordLines(root).map(({ kind, path: names }) => [kind, names[0]]).sort(),
+    [['flaky', 'flaky one'], ['quarantined', 'always']]);
+});
+
+test('quarantine ②: an entry for another suite, file or failure fingerprint does not hold the failure', (t) => {
+  const { root, base } = checkout(t, suite({ 'always': true }));
+  for (const entry of [listed('always', { suite: 'admission-self-tests' }), listed('always', { file: STEADY }),
+    listed('always', { fingerprint: '0123456789abcdef' })]) {
+    const { status, out } = run(root, base, { quarantine: [entry] });
+    assert.equal(status, 1, `${JSON.stringify(entry)}\n${out}`);
+    assert.doesNotMatch(out, /quarantined::/);
+  }
+});
+
+test('quarantine ④: a known-failure command with an empty list passes a failure the quarantine holds (the list file deleted)', (t) => {
+  const [first, ...rest] = ADMISSION_FILES;
+  const files = Object.fromEntries(rest.map((file) => [file, "import test from 'node:test';\ntest('fine', () => {});\n"]));
+  files[first] = testFile({ 'known broken': true });
+  files['scripts/ci/ci-required-selection.mjs'] = 'export const SUITE_COMMANDS = {};\n';
+  const { root, base } = checkout(t, files);
+  const entry = listed('known broken', { file: first, suite: 'admission-self-tests' });
+  const before = run(root, base, { suite: 'admission-self-tests', known: { 'admission-self-tests': [{ ...entry, reason: 'listed' }] } });
+  assert.equal(before.status, 0, before.out);
+  const without = run(root, base, { suite: 'admission-self-tests', known: {} });
+  assert.equal(without.status, 1, without.out);
+  const held = run(root, base, { suite: 'admission-self-tests', known: {}, quarantine: [entry] });
+  assert.equal(held.status, 0, held.out);
+  assert.equal(held.calls.length, 1, held.out);
+  assert.ok(held.lines.some((line) => line.startsWith(`::warning title=admission-self-tests quarantined::${first} :: known broken`)), held.out);
+});
+
+test('quarantine ③: the list read: an unreachable or undeployed read is an empty list, never an error', async (t) => {
+  const { readQuarantine, readQuarantineFile, withQuarantine } = selection;
+  assert.equal(typeof readQuarantine, 'function', 'the job reads the list');
+  const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'ci-quarantine-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const configFile = path.join(dir, 'supabase-public-config.ts');
+  writeFileSync(configFile, '    return { url: "https://db.example.test", key: "sb_publishable_testkey" };\n');
+  const entry = listed('always');
+  const seen = [];
+  const answer = (status, body) => async (url, init) => { seen.push({ url, init }); return new Response(JSON.stringify(body), { status }); };
+  const ok = await readQuarantine({ configFile, fetchImpl: answer(200, { entries: [entry, { suite: 'x' }] }) });
+  assert.equal(ok.problem, null);
+  assert.deepEqual(ok.entries, [entry], 'a malformed entry is left out');
+  assert.equal(seen[0].url, 'https://db.example.test/rest/v1/rpc/clued_ci_flaky_quarantine_v1');
+  assert.equal(seen[0].init.method, 'POST');
+  assert.equal(seen[0].init.headers.apikey, 'sb_publishable_testkey');
+  for (const fetchImpl of [async () => { throw new TypeError('fetch failed'); }, answer(404, { code: 'PGRST202', message: 'not found' }),
+    answer(500, {}), answer(200, ['not', 'an', 'object'])]) {
+    const empty = await readQuarantine({ configFile, fetchImpl });
+    assert.deepEqual(empty.entries, []);
+    assert.match(empty.problem, /\S/);
+  }
+  const missing = await readQuarantine({ configFile: path.join(dir, 'absent.ts'), fetchImpl: answer(200, { entries: [entry] }) });
+  assert.deepEqual(missing.entries, []);
+
+  // At the job's start: the list goes to a file the suites (lanes, the candidate pass) read; unreachable is an empty file.
+  const logged = [];
+  const env = await withQuarantine({ RUNNER_TEMP: dir }, { log: (line) => logged.push(String(line)),
+    read: () => readQuarantine({ configFile, fetchImpl: async () => { throw new TypeError('fetch failed'); } }) });
+  assert.deepEqual(JSON.parse(readFileSync(env[LIST_VARIABLE], 'utf8')), []);
+  assert.ok(logged.every((line) => !line.startsWith('::error') && !line.startsWith('::warning')), logged.join('\n'));
+  const held = await withQuarantine({ RUNNER_TEMP: dir }, { log: () => {}, read: async () => ({ entries: [entry], problem: null }) });
+  assert.deepEqual(readQuarantineFile(held), [entry]);
+  assert.deepEqual(readQuarantineFile({ [LIST_VARIABLE]: path.join(dir, 'absent.json') }), []);
+  writeFileSync(path.join(dir, 'garbage.json'), '{');
+  assert.deepEqual(readQuarantineFile({ [LIST_VARIABLE]: path.join(dir, 'garbage.json') }), []);
+});
+
+test('quarantine ③: with the list unreachable the suite runs as without one; the file the job start wrote is read', (t) => {
+  const { root, base } = checkout(t, suite({ 'always': true }));
+  const { status, out } = run(root, base, { hostEnv: { [LIST_VARIABLE]: path.join(root, 'no-such-list.json') } });
+  assert.equal(status, 1, out);
+  assert.doesNotMatch(out, /quarantine/i);
+  const file = path.join(root, 'list.json');
+  writeFileSync(file, JSON.stringify([listed('always')]));
+  const held = run(root, base, { hostEnv: { [LIST_VARIABLE]: file } });
+  assert.equal(held.status, 0, held.out);
 });
