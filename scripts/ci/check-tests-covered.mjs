@@ -150,13 +150,19 @@ const targetGit = (root, args, options) => execFileSync('git', ['--no-optional-l
   env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_NO_REPLACE_OBJECTS: '1' }, ...options,
 });
 
-function targetInputs(root) {
+// A run reads origin/main once, at its start; the base computed then is pinned for the run (CI_BASE_SHA). The recheck
+// passes that base, so a later fetch of the shared origin/main is not an input change.
+function targetInputs(root, pinnedBase = null) {
   const head = targetGit(root, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
-  const main = targetGit(root, ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}']).trim();
-  const bases = targetGit(root, ['merge-base', '--all', head, main]).trim().split(/\s+/);
-  if (bases.length !== 1 || !bases[0]) throw new Error('HEAD 和 origin/main 没有唯一共同祖先');
+  let main = null;
+  let base = pinnedBase;
+  if (base === null) {
+    main = targetGit(root, ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}']).trim();
+    const bases = targetGit(root, ['merge-base', '--all', head, main]).trim().split(/\s+/);
+    if (bases.length !== 1 || !bases[0]) throw new Error('HEAD 和 origin/main 没有唯一共同祖先');
+    base = bases[0];
+  }
   if (targetGit(root, ['ls-files', '--unmerged', '-z'])) throw new Error('Git 索引有未合并条目');
-  const base = bases[0];
   const untracked = splitPaths(targetGit(root, ['ls-files', '--others', '--exclude-standard', '-z']));
   const changed = splitPaths(targetGit(root, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-only', '-z', base, '--']));
   const seeds = [...new Set([...changed, ...untracked])].sort();
@@ -643,11 +649,11 @@ function dependencyGraph(state, old, work, entries) {
   return { readers, opaque };
 }
 
-const sameInputs = (a, b) => a.head === b.head && a.main === b.main && a.base === b.base &&
+const sameInputs = (a, b) => a.head === b.head &&
   JSON.stringify(a.seeds) === JSON.stringify(b.seeds) && a.files.size === b.files.size && [...a.files].every((file) => b.files.has(file));
 
 function checkInputs(root, initial, cache) {
-  if (!sameInputs(initial, targetInputs(root))) throw new Error('Git 基准或改动清单发生变化');
+  if (!sameInputs(initial, targetInputs(root, initial.base))) throw new Error('Git 基准或改动清单发生变化');
   const { read } = worktreeReader(root);
   for (const [file, before] of cache) {
     const now = read(file);
