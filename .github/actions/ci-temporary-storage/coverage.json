@@ -1986,22 +1986,6 @@
           "persistent_action_caches": [
             "${{ runner.temp }}/clued-ci-mingit.zip"
           ]
-        },
-        "nodes": {
-          "mode": "job-temp",
-          "purpose": "targeted run of an agent's named files on the Windows node pool (task d54f6375; no PR, no required check)",
-          "action": "./candidate/.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "candidate",
-              "ref": "${{ inputs.sha }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
         }
       }
     }

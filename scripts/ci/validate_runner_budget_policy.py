@@ -395,8 +395,9 @@ HOSTED_SCAFFOLD_JOBS = {
         # Task d54f6375 (PLAN-agent-tests-all-machines-20261130 §1): an agent's named files on the same hosted
         # windows-2025 as hosted-required's Windows shards. Task 0365176c (PLAN-targeted-balanced-allocation-20261130
         # §3.6): one dispatch runs one job, by its target input (was control 937e5b1a…, hosted 7417e9a7…, when both
-        # jobs raced). Dispatch only, no PR, no ruleset names it; its node job is self-hosted and needs no entry.
-        "control_sha256": "c9192f0147161cffd7beaf87338b3784416c2761fa32318959b7a149ba82ead7",
+        # jobs raced; then c9192f01…, with a node job that skipped the targeted-test admission and was removed until
+        # plan steps 8 and 9). Dispatch only, no PR, no ruleset names it.
+        "control_sha256": "b76f27612e89dca65e573c3b6fe271ba6817e402a44937c7f01d79284e9f07ac",
         "jobs": {
             "hosted": "43d25ed1b1955ed0957a2aecf2bd518a598129bd94457b723ee09ed39ff3a879"
         }
@@ -462,10 +463,7 @@ REQUIRED_CHECK_NAMES = frozenset({
 # No new dynamic selector or entire expression-based route is admitted.
 EXISTING_SELF_HOSTED_MATRIX_ROUTES = {
     "clued-ci-runner-heartbeat.yml/windows-route": "[self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, \"${{ matrix.site_label }}\"]",
-    "clued-ci-runner-heartbeat.yml/linux-route": "[self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, \"${{ matrix.route_label }}\"]",
-    # Task 0365176c (PLAN-targeted-balanced-allocation-20261130 section 3.6): the targeted node job keeps the literal
-    # production labels and adds the one label the entry read from the idle runner it chose; no hosted fallback.
-    "clued-targeted-tests.yml/nodes": "[self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-node24, cap-python312, '${{ inputs.label }}']"
+    "clued-ci-runner-heartbeat.yml/linux-route": "[self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, \"${{ matrix.route_label }}\"]"
 }
 STATE_CHANGE_RUNNER = (
     "$" + "{{ inputs.reason == 'state_change' && 'ubuntu-latest' || 'ubuntu-slim' }}"

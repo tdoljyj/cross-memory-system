@@ -3,15 +3,15 @@ run-name: clued-targeted-tests ${{ inputs.suite }} ${{ inputs.sha }} ${{ inputs.
 
 # Targeted tests, one place at a time (task 0365176c, PLAN-targeted-balanced-allocation-20261130 sections 3.2, 3.6, 12).
 # The one entry (scripts/ci/ci-required-selection.mjs, with its run-files mode and --only-named) queues on the node it was
-# started on. Only when that node cannot admit it at once does the entry ask scripts/ci/allocation.mjs where to overflow,
-# push a snapshot of the working tree to refs/heads/clued-test/<sha> and dispatch this workflow from main once, for one
-# target: "hosted" (the repository is public and no hosted job is queued) runs the hosted job, "node" (the repository is
-# private) runs the node job on the idle runner the entry chose, by the label that runner carries and the originating
-# node's runners do not. The other job is skipped. The entry withdraws the run (gh run cancel) when the originating node
-# admits the ticket first, or when other jobs queue for the same machines.
+# started on. Only when that node cannot admit it at once does the entry ask scripts/ci/allocation.mjs where to overflow;
+# when the answer is "hosted" (the repository is public and no hosted job is queued) it pushes a snapshot of the working
+# tree to refs/heads/clued-test/<sha> and dispatches this workflow from main once. The entry withdraws the run (gh run
+# cancel) when the originating node admits the ticket first, or when hosted jobs queue before this one starts.
+# There is no node job: the runner hook admits any workflow_dispatch on main, so a self-hosted job here would run any
+# commit on a node without the targeted-test admission. It comes back with that admission (plan steps 8 and 9).
 #
-# A targeted result, never a suite verdict: no pull request, no ruleset names these jobs, no other workflow is triggered by
-# them (every push trigger filters main or clued-train/staging; targeted-remote.test.mjs). No secret, no environment,
+# A targeted result, never a suite verdict: no pull request, no ruleset names this job, no other workflow is triggered by
+# it (every push trigger filters main or clued-train/staging; targeted-remote.test.mjs). No secret, no environment,
 # read-only token, persist-credentials off. The job runs the snapshot's own entry, the same command as on the node.
 on:
   workflow_dispatch:
@@ -37,14 +37,9 @@ on:
         required: true
         type: string
       target:
-        description: The one place this dispatch runs on, hosted or node (scripts/ci/allocation.mjs)
+        description: The one place this dispatch runs on (scripts/ci/allocation.mjs); hosted is the only job
         required: true
         type: string
-      label:
-        description: For target node, the label of the chosen runner that the originating node's runners do not carry
-        required: false
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -141,59 +136,6 @@ jobs:
           # This runner's job process is an elevated administrator (hosted-required.yml): the entry sends no file with a
           # [needs: mark here, and a missed one is skipped visibly.
           CLUED_CI_HOST_LACKS: non-elevated
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ($env:SHA -notmatch '^[0-9a-f]{40}$' -or $env:BASE -notmatch '^[0-9a-f]{40}$') { throw 'sha and base must be 40-hex commits' }
-          if ($env:SUITE -notmatch '^[a-z][a-z0-9-]*$') { throw "not a suite name: $env:SUITE" }
-          $files = @($env:FILES -split ' ' | Where-Object { $_ })
-          if ($files.Length -eq 0) { throw 'no named files' }
-          foreach ($file in $files) {
-            if ($file -notmatch '^[A-Za-z0-9_][A-Za-z0-9_./-]*$' -or $file -match '(^|/)\.\.(/|$)') { throw "not a repository path: $file" }
-          }
-          $head = (git rev-parse HEAD).Trim()
-          if ($head -ne $env:SHA) { throw "checked out $head, not $env:SHA" }
-          git update-ref refs/remotes/origin/main $env:BASE
-          if ($LASTEXITCODE -ne 0) { throw "base $env:BASE is not in the checkout" }
-          Write-Output 'clued-targeted-begin'
-          & node scripts/ci/ci-required-selection.mjs --run-files $env:SUITE @files --only-named
-          $code = $LASTEXITCODE
-          Write-Output "clued-targeted-exit $code"
-          exit $code
-
-  nodes:
-    name: targeted-tests-nodes
-    if: inputs.target == 'node'
-    # The production ci-suites-windows labels (clued-required-tests-windows.yml): the runner brings Node 24 and Python 3.12.
-    # The last label is the one the entry read from the chosen runner: it routes the job to that node.
-    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-node24, cap-python312, '${{ inputs.label }}']
-    timeout-minutes: 90
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - name: Check out the snapshot
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ inputs.sha }}
-          path: candidate
-      - name: Configure job temporary storage
-        uses: ./candidate/.github/actions/ci-temporary-storage
-      - name: Run the named files
-        shell: powershell
-        working-directory: candidate
-        env:
-          SHA: ${{ inputs.sha }}
-          BASE: ${{ inputs.base }}
-          SUITE: ${{ inputs.suite }}
-          FILES: ${{ inputs.files }}
-          PYTHONDONTWRITEBYTECODE: "1"
-          CLUED_UNDER_TEST: "1"
-          # On the node the entry enters through that node's own admission and leaves at once when it has no room; while it
-          # runs it reads, with this read-only token, whether other jobs queue for the same labels, and stops for them.
-          CLUED_CI_TARGETED_REMOTE: node
-          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:SHA -notmatch '^[0-9a-f]{40}$' -or $env:BASE -notmatch '^[0-9a-f]{40}$') { throw 'sha and base must be 40-hex commits' }

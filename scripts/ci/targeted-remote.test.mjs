@@ -542,7 +542,7 @@ test('用例 5：推前检查不过（gitleaks 有发现）就不推、不派，
   assert.deepEqual(dispatch.slice(1, 7), ['workflow', 'run', WORKFLOW, '-R', REPO, '--ref']);
   assert.equal(dispatch[7], 'main', '从 main 派发');
   assert.equal(field(dispatch, 'target'), 'hosted');
-  assert.equal(field(dispatch, 'label'), '', '托管作业不带节点标签');
+  assert.equal(field(dispatch, 'label'), undefined, '工作流没有 label 输入：不传（多传的输入 GitHub 拒派）');
   assert.ok(!passed.calls.some(([, , target = '']) => String(target).includes('actions/runners')), '公开时不读节点 runner');
 });
 

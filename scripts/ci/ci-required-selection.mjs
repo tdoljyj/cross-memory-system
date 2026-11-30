@@ -2749,7 +2749,7 @@ async function main(argv, env = process.env) {
     console.log('--run-files <套件> <文件...> --only-named 仅执行点名文件，不扩展影响范围。');
     console.log('回放助手用 --only-named --runtime-reader <读取者测试绝对路径> 核对实际点名路径的登记。');
     console.log('各组轮流使用本机套件槽。基准或覆盖范围无法确定时退出 2，GitHub Actions 也拒绝此入口（定向测试工作流的 --only-named 除外）。输出为定向结果。');
-    console.log('--only-named 先在发起节点排队，当场批下就在这里跑；被挡且点名文件不含 [needs: 时溢出一处（clued-targeted-tests.yml）：仓库公开去 GitHub 托管机，私有去别的节点的空闲 runner。');
+    console.log('--only-named 先在发起节点排队，当场批下就在这里跑；被挡且点名文件不含 [needs: 时溢出一处（clued-targeted-tests.yml）：仓库公开去 GitHub 托管机；私有要等定向测试准入到位，暂不溢出。');
     return 0;
   }
   const secondsIndex = argv.indexOf('--write-shard-seconds');

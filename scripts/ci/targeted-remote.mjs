@@ -4,24 +4,23 @@
 // 先后：入口先在发起节点（跑入口的这台）排队。当场批下就在发起节点跑，这里什么都不做：不打快照、不推送、不跑推前检查。
 // 第一次被挡（排队函数的 onBlocked）才向 allocation.mjs 要溢出去向，并且只派一处：
 //   公开且托管机没有作业在排 → GitHub 托管机；
-//   私有且别的节点有空闲 runner、没有能落到它上面的作业在排 → 那个 runner（凭定向测试准入）。
+//   私有 → 别的节点的空闲 runner，但要凭定向测试准入（规划第 8、9 步）；准入到位之前一律未溢出，工作流里也没有节点作业
+//   （runner 钩子对 main 上的 workflow_dispatch 直接放行，节点作业会把任意提交不经准入跑到节点上）。
 // 有去向才打快照、过推前检查（与推送入口同一套规则）、推 refs/heads/clued-test/<sha>、派一次 clued-targeted-tests.yml。
-// 发起节点的票据一直排着：它先批下就撤远端；托管作业先开跑就撤票据（开跑的托管作业不杀）；节点作业在跑时票据照旧排着。
+// 发起节点的票据一直排着：它先批下就撤远端；托管作业先开跑就撤票据（开跑的托管作业不杀）。
 //
-// 让出（七项先于定向测试，GitHub 不分优先级也不能抢占，所以由入口撤）：托管作业还没开跑时出现托管排队即撤；
-// 节点作业无论开没开跑，有别的作业排到目标 runner 的标签上即撤，此时还有别的节点的空闲 runner 就改派一次。
-// 发起入口已经不在时，节点作业里的入口用同一判定自停（runOnTargetNode）；它在目标节点当场批不下就退出，不占着 runner 等。
+// 让出（七项先于定向测试，GitHub 不分优先级也不能抢占，所以由入口撤）：托管作业还没开跑时出现托管排队即撤。
+// 节点那一路（runWithOverflow 跟随节点运行、让出后至多改派一次、远端以 130 退出算让出；runOnTargetNode 作业内自停）
+// 留给第 8、9 步接上。
 //
-// 这里不认识任何机器：发起节点自己的 runner 从节点登记按主机名读，目标 runner 和定向用的标签从 runner 对象上现读。
-// 辅助功能：任何一条前置不满足，打一行“未溢出：原因；只等发起节点”，出错只能“不做”。
+// 这里不认识任何机器。辅助功能：任何一条前置不满足，打一行“未溢出：原因；只等发起节点”，出错只能“不做”。
 import { spawn as spawnChild, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
-import { HOSTED, NODE, hostedJobsQueued, jobsQueuedFor, neverPickedUp, spillRunner, targetedOverflow } from './allocation.mjs';
+import { HOSTED, NODE, hostedJobsQueued, jobsQueuedFor, neverPickedUp, targetedOverflow } from './allocation.mjs';
 import { HOST_CAPABILITIES, hostLacksSwitches } from './ci-required-selection.mjs';
 import { preflight as pushPreflight } from './push-preflight.mjs';
 
@@ -33,8 +32,6 @@ export const REF_PREFIX = 'refs/heads/clued-test/';
 // 只有 clued-targeted-tests.yml 设它，值是作业的去向（hosted 或 node；targeted-remote.test.mjs）：
 // GITHUB_ACTIONS 下 --run-files 只在它是这两个值之一时放行。
 export const REMOTE_VARIABLE = 'CLUED_CI_TARGETED_REMOTE';
-// 工作流节点作业 runs-on 的那一组（生产 ci-suites-windows 的标签；targeted-remote.test.mjs 对着工作流核）。
-export const NODE_JOB_LABELS = Object.freeze(['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312']);
 // 工作流运行步骤打的两行（ASCII：PowerShell 5.1 的管道编码不吞它们）。
 export const BEGIN_MARKER = 'clued-targeted-begin';
 export const EXIT_MARKER = 'clued-targeted-exit';
@@ -43,7 +40,6 @@ export const POLL_MS = 10_000;
 const FIND_RUN_TRIES = 30;
 const FIND_RUN_MS = 2_000;
 const SHA = /^[0-9a-f]{40}$/;
-const PROFILES = fileURLToPath(new URL('./self-hosted/node-profiles.json', import.meta.url));
 
 const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(-300);
 
@@ -133,10 +129,6 @@ export function ownRunnersOf(hostname, profiles) {
   return [host.windows_runner, host.linux_runner, ...(host.additional_linux_runners ?? [])].filter(Boolean).map((each) => each.name);
 }
 
-function registeredRunners() {
-  try { return ownRunnersOf(os.hostname(), JSON.parse(readFileSync(PROFILES, 'utf8'))); } catch { return []; }
-}
-
 // “被接走、没有排队”的读法：排队中和进行中的运行（进行中的运行也会有还在排的作业）各自的作业里状态为 queued 的。
 // 定向测试工作流自己的运行不算：七项、准入、列车一拍先于定向测试，定向测试之间不互相让。读不全返回 null（不当成“没有”）。
 // api(route) 返回解析好的对象，读不到返回 null。
@@ -183,7 +175,8 @@ export function jobQueueReader({ token, env = process.env, request = globalThis.
   return () => queuedOntoThisJob({ api, runId: env.GITHUB_RUN_ID, runnerName: env.RUNNER_NAME });
 }
 
-class RemoteRun {
+// 派出去的那一处。节点那一路的测试直接构造它（入口在第 8、9 步之前不派节点）。
+export class RemoteRun {
   constructor({ id, url, sha, base, target, gh, git, log, mustYield }) {
     Object.assign(this, { id, url, sha, base, target, gh, git, log, mustYield });
     this.finished = false;
@@ -256,12 +249,10 @@ async function cleanupStale({ gh, git }) {
 
 // 发起节点第一次被挡时调用：向 allocation.mjs 要去向，只派一处。返回派出去的那个运行；
 // 不满足前置就打一行原因、返回 null（只等发起节点）。
-// ownRunnerNames：发起节点自己的 runner 名，默认按主机名从节点登记读。
-// admission(sha)：为已推上去的快照申请定向测试准入，返回 { granted, reason }。规划第 8、9 步（服务端签发、常驻收件箱）
-// 到位之前没有默认实现：私有时打一行原因、只等发起节点，快照一字节都不推。
+// 私有仓库的去向是别的节点的 runner，要凭定向测试准入（规划第 8、9 步：服务端签发、常驻收件箱）；到位之前一律未溢出，
+// 不读 runner、不打快照、不推，工作流里也没有节点作业。
 export async function startRemote({ root, suite, files, base, env = process.env, log = console.log, run = runCommand,
-  preflight = pushPreflight, snapshot = snapshotCommit, nonce = randomUUID(), sleep = delay,
-  ownRunnerNames = registeredRunners(), admission = null } = {}) {
+  preflight = pushPreflight, snapshot = snapshotCommit, nonce = randomUUID(), sleep = delay } = {}) {
   const skip = (reason) => {
     log(`run-files 未溢出：${reason}；只等发起节点`);
     return null;
@@ -289,14 +280,7 @@ export async function startRemote({ root, suite, files, base, env = process.env,
   const hostedWaiting = hostedJobsQueued(queued).length;
   const { overflow, reason } = targetedOverflow({ visibility, hostedQueued: hostedWaiting > 0 });
   if (!overflow) return skip(hostedWaiting ? `托管机有 ${hostedWaiting} 个作业在排队，不挤占必需检查` : reason);
-  let target = null;
-  if (overflow === NODE) {
-    const listed = await api(`repos/${REPOSITORY}/actions/runners?per_page=100`);
-    if (!listed) return skip('读不出节点 runner（要有管理权限的令牌）');
-    target = spillRunner({ runners: listed.runners ?? [], ownRunnerNames, jobLabels: NODE_JOB_LABELS, queuedJobs: queued });
-    if (!target.runner) return skip(target.reason);
-    if (!admission) return skip('定向测试准入还没到位（服务端签发与常驻收件箱未上线），节点 runner 暂不可派');
-  }
+  if (overflow === NODE) return skip('私有仓库溢出到别的节点 runner 要等定向测试准入（规划第 8、9 步）到位，暂不派');
   try { await cleanupStale({ gh, git }); } catch { /* 清旧 ref 是顺手，出错不做 */ }
   let snap;
   try { snap = snapshot(root, { env }); } catch (error) { return skip(`打快照失败（${oneLine(error.message)}）`); }
@@ -307,26 +291,13 @@ export async function startRemote({ root, suite, files, base, env = process.env,
   const mustYield = async () => {
     const now = await queuedJobsElsewhere(api);
     if (!now) return null; // 读不到不撤：一次读失败不当成“七项来了”
-    if (overflow === HOSTED) {
-      const count = hostedJobsQueued(now).length;
-      return count ? `托管机有 ${count} 个作业在排队` : null;
-    }
-    const count = jobsQueuedFor(now, target.labels).length;
-    return count ? `${count} 个作业排到 ${target.runner.name} 的标签上` : null;
+    const count = hostedJobsQueued(now).length;
+    return count ? `托管机有 ${count} 个作业在排队` : null;
   };
   const remote = new RemoteRun({ id: null, url: null, sha: snap.sha, base, target: overflow, gh, git, log, mustYield });
-  if (target) {
-    // 准入只发给已在本仓库、正被 clued-test/<sha> 指着的快照，所以先推再申请。
-    let answer;
-    try { answer = await admission(snap.sha); } catch (error) { answer = { granted: false, reason: error.message }; }
-    if (!answer?.granted) {
-      await remote.deleteRef();
-      return skip(`没拿到定向测试准入（${oneLine(answer?.reason) || '没有说明'}）`);
-    }
-  }
   const dispatched = await gh(['workflow', 'run', WORKFLOW, '-R', REPOSITORY, '--ref', 'main',
     '-f', `sha=${snap.sha}`, '-f', `base=${base}`, '-f', `suite=${suite}`, '-f', `files=${files.join(' ')}`, '-f', `nonce=${nonce}`,
-    '-f', `target=${overflow}`, '-f', `label=${target?.label ?? ''}`]);
+    '-f', `target=${overflow}`]);
   if (dispatched.status !== 0) {
     await remote.deleteRef();
     return skip(`派发 ${WORKFLOW} 失败（${oneLine(dispatched.stderr)}）`);
@@ -343,8 +314,7 @@ export async function startRemote({ root, suite, files, base, env = process.env,
     await remote.deleteRef();
     return skip(`派发后找不到带 ${nonce} 的运行`);
   }
-  const where = target ? `节点 runner ${target.runner.name}，标签 ${target.label}` : 'GitHub 托管机 windows-2025';
-  log(`run-files 发起节点没批下，已派一处（${where}）：${remote.url}，快照 ${snap.sha}，基准 ${base}`);
+  log(`run-files 发起节点没批下，已派一处（GitHub 托管机 windows-2025）：${remote.url}，快照 ${snap.sha}，基准 ${base}`);
   return remote;
 }
 

@@ -58,14 +58,24 @@ export function jobsQueuedFor(jobs, runnerLabels) {
 }
 
 // 选机（规划 12.3）：在线、空闲、标签含作业那一组、不属于发起节点；没有能落到它上面的作业在排；
-// 并且带着一个发起节点的 runner 都不带的标签（派发时追加到 runs-on，把作业定向到它）。
+// 定向用的标签只认它所在主机在节点登记里的 site-<site>（与心跳工作流的 site_label、ci_health.py 同一来源），
+// 不从 runner 身上挑：没登记、身上没带这个标签、或与发起节点同站点（标签分不开两台）的都不当目标。
 // runners：GET /actions/runners 的对象；ownRunnerNames：发起节点自己的 runner 名（调用方从节点登记读）；
-// queuedJobs：别的工作流此刻排着的作业。返回 { runner, label, labels } 或 { runner: null, reason }。
-export function spillRunner({ runners, ownRunnerNames, jobLabels, queuedJobs } = {}) {
+// queuedJobs：别的工作流此刻排着的作业；profiles：节点登记（node-profiles.json 的对象）。
+// 返回 { runner, label, labels } 或 { runner: null, reason }。
+const runnersOfHost = (host) => [host.windows_runner, host.linux_runner, ...(host.additional_linux_runners ?? [])].filter(Boolean);
+function registeredHost(profiles, name) {
+  const wanted = String(name).toLowerCase();
+  return (profiles?.hosts ?? []).find((host) => host.state !== 'retired'
+    && runnersOfHost(host).some((each) => String(each.name).toLowerCase() === wanted)) ?? null;
+}
+
+export function spillRunner({ runners, ownRunnerNames, jobLabels, queuedJobs, profiles } = {}) {
   const own = new Set((ownRunnerNames ?? []).map((name) => String(name).toLowerCase()));
   const wanted = (jobLabels ?? []).map((label) => String(label).toLowerCase());
   const mine = (runners ?? []).filter((each) => own.has(String(each.name).toLowerCase()));
   const ownLabels = new Set(mine.flatMap(labelsOf));
+  const ownSites = new Set([...own].map((name) => registeredHost(profiles, name)?.site).filter(Boolean));
   const idle = (runners ?? []).filter((each) => !own.has(String(each.name).toLowerCase()) && each.status === 'online' && each.busy === false
     && wanted.every((label) => labelsOf(each).includes(label)));
   if (idle.length === 0) return { runner: null, reason: '没有别的节点的空闲 runner' };
@@ -77,9 +87,18 @@ export function spillRunner({ runners, ownRunnerNames, jobLabels, queuedJobs } =
       reasons.push(`${each.name} 上有 ${waiting.length} 个作业在排`);
       continue;
     }
-    const label = names.filter((name) => !ownLabels.has(name.toLowerCase()) && !wanted.includes(name.toLowerCase())).sort()[0];
-    if (!label) {
-      reasons.push(`${each.name} 没有能把它和发起节点的 runner 分开的标签`);
+    const host = registeredHost(profiles, each.name);
+    if (!host?.site) {
+      reasons.push(`${each.name} 不在节点登记里，不知道它的站点`);
+      continue;
+    }
+    const label = `site-${host.site}`;
+    if (!names.some((name) => name.toLowerCase() === label.toLowerCase())) {
+      reasons.push(`${each.name} 没带登记站点的标签 ${label}`);
+      continue;
+    }
+    if (ownLabels.has(label.toLowerCase()) || ownSites.has(host.site)) {
+      reasons.push(`${each.name} 与发起节点同站点，标签 ${label} 分不开两台`);
       continue;
     }
     return { runner: each, label, labels: names };
