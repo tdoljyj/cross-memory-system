@@ -3354,11 +3354,11 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
       outcome.verdict = "TREE_ALREADY_TESTED";
       outcome.head_sha = env.GITHUB_SHA;
       outcome.tree_reuse = reused;
-      // C2: verified by main's required checks on a commit of this tree (the push itself or the merged head).
+      // C2: this very commit passed this workflow on clued-train/staging, in a run the train App triggered.
       outcome.reasons = [reused.source_sha
-        ? `main push ${env.GITHUB_SHA}: tree ${reused.tested_tree} already verified on ${reused.source_sha}: every required `
-          + `check of main's rules passed there (${reused.required_checks.join(', ')}); the skipped heavy jobs do not `
-          + `qualify this main commit; "Re-run all jobs" runs them`
+        ? `main push ${env.GITHUB_SHA}: this very commit already passed ${workflowFileOf(env)} in run ${reused.source_run_id} `
+          + `attempt ${reused.source_attempt} on clued-train/staging, triggered by the train App; the skipped heavy jobs `
+          + `do not qualify this main commit; "Re-run all jobs" runs them`
         : `main push ${env.GITHUB_SHA}: tree ${reused.tested_tree} already passed ${workflowFileOf(env)} `
           + `in run ${reused.source_run_id} attempt ${reused.source_attempt} of PR #${reused.source_pr}; `
           + `prior PR evidence only, the skipped heavy jobs do not qualify this main commit; "Re-run all jobs" runs them`];
@@ -3379,7 +3379,7 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
       return outcome;
     }
     if (reused) outcome.notices.push(`main push tree reuse: ${reused.reason}; the heavy jobs run`);
-    if (reused && reused.checks_reason) outcome.notices.push(`main push required checks by tree: ${reused.checks_reason}; the heavy jobs run`);
+    if (reused && reused.staging_reason) outcome.notices.push(`main push staging run: ${reused.staging_reason}; the heavy jobs run`);
   }
   if (!PR_EVENTS.has(eventName)) {
     outcome.admitted = true;
@@ -3635,8 +3635,9 @@ function workflowFileOf(env) {
 // Rule 41ab823a by tree (FABLE-main-push-tree-reuse §2.2): the first attempt of a main push of a required-test
 // workflow in the reuse table (proof "ancestry") reuses the merged PR head's passing run of the same tree.
 // scripts/ci/clued-tree-reuse.mjs decides (no repository imports); it reads only GitHub's own records with this job's token and
-// returns run_heavy=true on anything it cannot prove. Null: not a subject, nothing was read. C2: failing that, the same
-// tree with every check of main's rules passed on the pushed commit or the merged head (source_sha) is reused too.
+// returns run_heavy=true on anything it cannot prove. Null: not a subject, nothing was read. C2: failing that (and not
+// because the head's run was refused by its gate or undecided), the pushed commit's own passing run on
+// clued-train/staging, triggered by the train App (source_sha), is reused too.
 async function mainPushTreeReuse({ env, fetchImpl, sleep }) {
   const workflow = workflowFileOf(env);
   let reuse;
@@ -3654,8 +3655,15 @@ async function stagingRepairGate({ env, fetchImpl, outcome, attempt }) {
   const repository = env.GITHUB_REPOSITORY;
   const head = env.GITHUB_SHA;
   const runId = env.GITHUB_RUN_ID;
+  // The train App's login has one home, clued-tree-reuse.mjs (loaded as mainPushTreeReuse loads it).
+  let trainLogin;
+  try {
+    ({ TRAIN_LOGIN: trainLogin } = await import("./clued-tree-reuse.mjs"));
+  } catch (error) {
+    return refuse(`the train App identity could not be loaded (${error instanceof Error ? error.message : String(error)})`);
+  }
   if (!/^[a-f0-9]{40}$/.test(head ?? "") || !/^[0-9]{1,20}$/.test(runId ?? "")
-    || !env.GITHUB_TOKEN || env.GITHUB_ACTOR !== "clued-ci-checks-turing-20261018[bot]")
+    || !env.GITHUB_TOKEN || typeof trainLogin !== "string" || env.GITHUB_ACTOR !== trainLogin)
     return refuse("the S, run ID, token or train App actor is missing or invalid");
   let self;
   try {

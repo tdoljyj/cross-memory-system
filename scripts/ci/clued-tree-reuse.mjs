@@ -18,9 +18,9 @@
 //   *_listing_incomplete, latest_attempt_changed, request_budget, unexpected_error@<step>: the evidence may exist
 //   but was not read; look into it when it shows up.
 // <step> is the read in progress, one of STEPS.
-// When that reuse proves nothing (and is not pr_run_in_flight), C2 decides the same push by main's required checks on
-// the commit or its same-tree second parent (evaluateRequiredChecks, at the end); if it refuses too, the gate also
-// prints "main push required checks by tree: <code>; the heavy jobs run" with its own code (checks_reason).
+// When that reuse proves nothing and the head's run was not seen in flight, refused by its gate or undecided, C2 decides
+// the same push by the pushed commit's own run on clued-train/staging (evaluateStagingRun, at the end); if it refuses
+// too, the gate also prints "main push staging run: <code>; the heavy jobs run" with its own code (staging_reason).
 
 export const SHA = /^[a-f0-9]{40}$/;
 export const MAX_BYTES = 64 * 1024;
@@ -67,14 +67,14 @@ export const REASONS = Object.freeze([
   'archive_shape', 'archive_local_entry', 'archive_unpacked_size', 'heavy_job_missing', 'heavy_steps_not_passed',
   'tested_tree_identity', 'tested_isolation_identity', 'artifact_listing_incomplete', 'artifact_identity', 'artifact_digest',
   'report_context', 'report_checkout', 'report_run', 'report_dirty_paths', 'report_isolation_diff',
-  // C2, by main's required checks (evaluateRequiredChecks)
-  'rules_listing_incomplete', 'main_not_fast_forward_only', 'required_checks_unlisted', 'check_listing_incomplete',
-  'required_checks_not_passed',
+  // C2, by the pushed commit's run on clued-train/staging (evaluateStagingRun)
+  'staging_run_listing_incomplete', 'staging_run_missing', 'staging_run_identity', 'staging_run_actor', 'staging_run_not_passed',
 ]);
 // The reads, in the reuse branch's order; "report" is every read of the tested-tree artifact proof. The in-flight
 // branch (甲2) reads compare before jobs, and jobs up to 1 + TREE_RUN_POLLS times.
-// C2 reads merge, rules, checks (the commit's), then source, compare and checks (the second parent's).
-export const STEPS = Object.freeze(['merge', 'pulls', 'pr', 'source', 'runs', 'jobs', 'runs_again', 'compare', 'report', 'rules', 'checks']);
+// C2 reads staging_runs, then staging_jobs.
+export const STEPS = Object.freeze(['merge', 'pulls', 'pr', 'source', 'runs', 'jobs', 'runs_again', 'compare', 'report',
+  'staging_runs', 'staging_jobs']);
 // 甲2: a head run whose gate is still deciding is read again this often, at most this many more times (60 s in all).
 export const TREE_RUN_POLL_INTERVAL_MS = 10_000;
 export const TREE_RUN_POLLS = 6;
@@ -132,6 +132,17 @@ function validateAncestry({ merge, compare }) {
     compare.base_commit?.sha === base && compare.merge_base_commit?.sha === base, 'base_not_ancestor');
 }
 
+// The gate and each listed job of an 'ancestry' workflow passed exactly once in this run; any other job (a "-skipped"
+// copy, a job the table does not know) means the run is not the evidence this table describes.
+function requireListedJobsPassed({ workflow, run, jobs }) {
+  requireProof(Number.isSafeInteger(jobs?.total_count) && jobs.total_count < 100 &&
+    jobs.jobs?.length === jobs.total_count, 'job_listing_incomplete');
+  const expected = [GATE_JOB, ...TARGETS[workflow].jobs];
+  requireProof(jobs.jobs.length === expected.length && expected.every((name) =>
+    jobs.jobs.filter((job) => job.name === name && job.run_id === run.id && job.status === 'completed' &&
+      job.conclusion === 'success').length === 1), 'required_jobs_not_passed');
+}
+
 // No artifact: main's old tip (the merge's first parent) must be an ancestor of the head. main only moves
 // forward (non_fast_forward rule), so the base of every earlier PR test merge was one too, and that merge's
 // tree was the head's tree. Each listed job and the gate passed exactly once; any other job (a "-skipped"
@@ -145,10 +156,7 @@ export function validateAncestryEvidence({ repository, owner, sha, workflow, mer
   // such name proof, so clued-push-reuse.mjs passes nothing and keeps the owner only.
   validateMergedRun({ repository, owner, sha, workflow, merge, pr, sourceCommit, run, jobs, runActorAllowed: ancestryActor(owner) });
   validateAncestry({ merge, compare });
-  const expected = [GATE_JOB, ...target.jobs];
-  requireProof(jobs.jobs.length === expected.length && expected.every((name) =>
-    jobs.jobs.filter((job) => job.name === name && job.run_id === run.id && job.status === 'completed' &&
-      job.conclusion === 'success').length === 1), 'required_jobs_not_passed');
+  requireListedJobsPassed({ workflow, run, jobs });
   return { run_heavy: false, reason: 'prior_pr_tested_identical_tree', source_run_id: run.id,
     source_attempt: run.run_attempt, source_pr: pr.number, tested_tree: merge.commit.tree.sha,
     current_sha_pass: false, qualification: 'PR_EVIDENCE_ONLY' };
@@ -241,15 +249,17 @@ function refusalOf(error, step) {
 // run_heavy=false only on proof; any unavailable, stale or unqualified evidence costs a real run, never a fake PASS.
 // `reportProof` (clued-push-reuse.mjs) completes a 'tree-report' target; without it such a target always runs.
 // `sleep` is the pause between reads of an in-flight run's job list (the gate passes its own).
-// For an 'ancestry' target the head's run of this workflow is read first (unchanged); when it proves nothing and is not
-// the tree's run in flight, C2 (evaluateRequiredChecks below) decides by main's required checks, and its own code, when
-// it refuses too, comes back as checks_reason beside the first one.
+// For an 'ancestry' target the head's run of this workflow is read first (unchanged). C2 (evaluateStagingRun below) is
+// asked only when that proves nothing and the head's run was not seen in flight, refused by its gate or undecided (then
+// this push is the tree's one real run, PLAN-targeted-balanced-allocation-20261130 §6 step 12); its own code, when it
+// refuses too, comes back as staging_reason beside the first one.
+const NOT_FOR_C2 = Object.freeze(['pr_run_in_flight', 'pr_run_gate_undecided', 'pr_run_not_admitted']);
 export async function evaluatePush(env, fetchImpl = fetch, options = {}) {
   const byRun = await evaluatePushByRun(env, fetchImpl, options);
-  if (byRun.run_heavy === false || byRun.reason === 'pr_run_in_flight' || env.GITHUB_EVENT_NAME !== 'push' ||
+  if (byRun.run_heavy === false || NOT_FOR_C2.includes(byRun.reason) || env.GITHUB_EVENT_NAME !== 'push' ||
     TARGETS[env.REUSE_WORKFLOW]?.proof !== 'ancestry') return byRun;
-  const byChecks = await evaluateRequiredChecks(env, fetchImpl);
-  return byChecks.run_heavy === false ? byChecks : { ...byRun, checks_reason: byChecks.reason };
+  const byStaging = await evaluateStagingRun(env, fetchImpl);
+  return byStaging.run_heavy === false ? byStaging : { ...byRun, staging_reason: byStaging.reason };
 }
 
 async function evaluatePushByRun(env, fetchImpl, { reportProof = null,
@@ -321,78 +331,47 @@ async function evaluatePushByRun(env, fetchImpl, { reportProof = null,
   }
 }
 
-// C2 (FABLE-cicd-framework-v1 §2.5 item 2, PLAN-cicd-endstate-s6-s8 step 11): same tree, every required check passed,
-// one real run. A main push runs no heavy job when its tree already passed every check main's rules require, on
-// - the pushed commit itself: push landing fast-forwards main to S, which its clued-train/staging run checked; or
-// - the merge's second parent of the same tree (github-merge; the PR kept up to date with main), main's old tip an
-//   ancestor of it, so each PR test merge had this tree.
-// The required list is GitHub's own rules for main, read at the push (rules/branches/main: every active ruleset's
-// required_status_checks), never a copy. A check counts by its name and, when the rule names one, its App; per check the
-// latest run that was not skipped (a skipped run tested nothing; the head's later copies are its PR's closed event)
-// must be completed and successful. main must be fast-forward only, which the ancestry argument needs.
-const TRAIN_LOGIN = 'clued-ci-checks-turing-20261018[bot]';
-// Reads: the commit, the rules, up to 3 pages of check runs of each candidate, the second parent and the compare.
-const CHECKS_REQUEST_BUDGET = 10;
-const CHECK_PAGE = 100;
+// C2 (FABLE-cicd-framework-v1 §2.5 item 2; PLAN-targeted-balanced-allocation-20261130 §6 step 12): push landing
+// fast-forwards main to S, the very commit the train tested on clued-train/staging. Only that commit counts: the main push
+// of S runs no heavy job when S's latest push run of this workflow on clued-train/staging was triggered by the train App
+// and passed, with the gate and every listed job passed exactly once under its real name (a run whose gate skipped the
+// heavy jobs also ends in success, and it tested nothing). A github-merge commit never ran on staging, so its main push
+// runs; when the merged head's node run was skipped by its gate, that push is the tree's one real run (the shadow seven).
+export const TRAIN_LOGIN = 'clued-ci-checks-turing-20261018[bot]';
+const STAGING_BRANCH = 'clued-train/staging';
+// Reads: S's staging runs of this workflow, then the latest one's job list.
+const STAGING_REQUEST_BUDGET = 2;
 
-export function requiredChecksOf(rules) {
-  requireProof(Array.isArray(rules) && rules.length < 100, 'rules_listing_incomplete');
-  requireProof(rules.some((rule) => rule?.type === 'non_fast_forward'), 'main_not_fast_forward_only');
-  const required = rules.filter((rule) => rule?.type === 'required_status_checks')
-    .flatMap((rule) => (Array.isArray(rule.parameters?.required_status_checks) ? rule.parameters.required_status_checks : [null]));
-  requireProof(required.length > 0 && required.every((check) => typeof check?.context === 'string' && check.context !== '' &&
-    (check.integration_id == null || Number.isSafeInteger(check.integration_id))), 'required_checks_unlisted');
-  return required;
+// The latest run, not an earlier green one before a failed or unfinished retry: S's push run of this workflow on
+// clued-train/staging in this repository, triggered by the train App, completed and successful.
+export function validateStagingRun({ repository, sha, workflow, runs }) {
+  requireProof(Number.isSafeInteger(runs?.total_count) && runs.total_count < 100 &&
+    runs.workflow_runs?.length === runs.total_count, 'staging_run_listing_incomplete');
+  requireProof(runs.total_count > 0, 'staging_run_missing');
+  const run = [...runs.workflow_runs].sort((a, b) => b.run_number - a.run_number)[0];
+  requireProof(run?.event === 'push' && run.head_branch === STAGING_BRANCH && run.head_sha === sha &&
+    run.path === `.github/workflows/${workflow}` && run.repository?.full_name === repository &&
+    run.head_repository?.full_name === repository && Number.isSafeInteger(run.id) &&
+    Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0, 'staging_run_identity');
+  requireProof(run.actor?.login === TRAIN_LOGIN && run.actor.type === 'Bot', 'staging_run_actor');
+  requireProof(run.status === 'completed' && run.conclusion === 'success', 'staging_run_not_passed');
+  return run;
 }
 
-export function validateRequiredChecks({ required, sha, listing }) {
-  requireProof(Number.isSafeInteger(listing?.total_count) && Array.isArray(listing.check_runs) &&
-    listing.check_runs.length === listing.total_count, 'check_listing_incomplete');
-  const passed = ({ context, integration_id: app }) => {
-    const latest = listing.check_runs.filter((run) => run?.name === context && run.head_sha === sha &&
-      (app == null || run.app?.id === app) && run.conclusion !== 'skipped').sort((a, b) => b.id - a.id)[0];
-    return latest?.status === 'completed' && latest.conclusion === 'success';
-  };
-  requireProof(required.every(passed), 'required_checks_not_passed');
-}
-
-export async function evaluateRequiredChecks(env, fetchImpl = fetch) {
+export async function evaluateStagingRun(env, fetchImpl = fetch) {
   if (!pushContextEligible(env, [env.GITHUB_REPOSITORY_OWNER, EXECUTOR_LOGIN, TRAIN_LOGIN]) ||
     TARGETS[env.REUSE_WORKFLOW].proof !== 'ancestry') return fallback('push_context_not_eligible');
-  const reader = githubReader(env, fetchImpl, CHECKS_REQUEST_BUDGET);
-  const { get } = reader;
-  const checksOf = async (sha) => {
-    const first = await get('checks', `/commits/${sha}/check-runs?filter=all&per_page=${CHECK_PAGE}&page=1`);
-    const runs = Array.isArray(first.check_runs) ? [...first.check_runs] : [];
-    for (let page = 2; page <= Math.ceil(first.total_count / CHECK_PAGE) && runs.length < first.total_count; page += 1) {
-      const next = await get('checks', `/commits/${sha}/check-runs?filter=all&per_page=${CHECK_PAGE}&page=${page}`);
-      if (!Array.isArray(next.check_runs) || next.check_runs.length === 0) break;
-      runs.push(...next.check_runs);
-    }
-    return { total_count: first.total_count, check_runs: runs };
-  };
+  const reader = githubReader(env, fetchImpl, STAGING_REQUEST_BUDGET);
   try {
     const sha = env.GITHUB_SHA;
-    const commit = await get('merge', `/commits/${sha}`);
-    requireProof(commit.sha === sha && SHA.test(commit.commit?.tree?.sha) && Array.isArray(commit.parents), 'merge_identity');
-    const tree = commit.commit.tree.sha;
-    const required = requiredChecksOf(await get('rules', '/rules/branches/main?per_page=100'));
-    const verified = (source) => ({ run_heavy: false, reason: 'required_checks_passed_on_same_tree', source_sha: source,
-      tested_tree: tree, required_checks: required.map((check) => check.context), current_sha_pass: false,
-      qualification: 'REQUIRED_CHECKS_SAME_TREE' });
-    try {
-      validateRequiredChecks({ required, sha, listing: await checksOf(sha) });
-      return verified(sha);
-    } catch (error) {
-      // Not on the commit itself: a merge may have them on its second parent of the same tree. A failed read stops here.
-      if (!(error instanceof ProofRefusal) || commit.parents.length !== 2 || String(error.code).includes('@')) throw error;
-    }
-    const [base, twin] = commit.parents.map((parent) => parent?.sha);
-    const source = await get('source', `/commits/${twin}`);
-    requireProof(SHA.test(twin) && source.sha === twin && source.commit?.tree?.sha === tree, 'merged_tree_differs');
-    validateAncestry({ merge: commit, compare: await get('compare', `/compare/${base}...${twin}`) });
-    validateRequiredChecks({ required, sha: twin, listing: await checksOf(twin) });
-    return verified(twin);
+    const workflow = env.REUSE_WORKFLOW;
+    const runs = await reader.get('staging_runs',
+      `/actions/workflows/${workflow}/runs?branch=${STAGING_BRANCH}&event=push&head_sha=${sha}&per_page=100`);
+    const run = validateStagingRun({ repository: env.GITHUB_REPOSITORY, sha, workflow, runs });
+    const jobs = await reader.get('staging_jobs', `/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
+    requireListedJobsPassed({ workflow, run, jobs });
+    return { run_heavy: false, reason: 'staging_run_passed', source_sha: sha, source_run_id: run.id,
+      source_attempt: run.run_attempt, current_sha_pass: false, qualification: 'STAGING_RUN_SAME_SHA' };
   } catch (error) {
     return refusalOf(error, reader.step);
   }
