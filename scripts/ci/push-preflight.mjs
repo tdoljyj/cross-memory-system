@@ -8,7 +8,7 @@
 // 退出 0：全部通过；1：拒推（原因逐条打印，一次报全）；2：核不了（git 或 gitleaks 跑不成），同样不推。
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,18 +51,50 @@ export function gitleaksArgs(range, ignorePath) {
   return args;
 }
 
-function scanGitleaks(root, range, { spawn, env }) {
+// 规则与忽略表只认基准上的那一份：被扫的提交或工作树改了它们，不能借此放过自己带进来的密钥。
+// .gitleaks.toml 必须有；其余没有就不用。
+const BASE_RULES = ['.gitleaks.toml', '.gitleaksignore', 'scripts/ci/reviewed_gitleaks.py', 'scripts/ci/reviewed_gitleaks_historical.py'];
+
+// 把基准上的规则文件按原路径写进 dir（git show <基准>:<路径>，原样字节）。返回写出的路径集合。
+function writeBaseRules(root, base, dir, spawn) {
+  const written = new Set();
+  for (const name of BASE_RULES) {
+    const exists = spawn('git', ['cat-file', '-e', `${base}:${name}`], { cwd: root, windowsHide: true });
+    if (exists.status !== 0) continue;
+    const shown = spawn('git', ['show', `${base}:${name}`], { cwd: root, windowsHide: true, maxBuffer: Infinity });
+    if (shown.status !== 0) throw new Error(`git show ${base}:${name} 退出 ${shown.status ?? shown.error?.message}`);
+    const target = path.join(dir, ...name.split('/'));
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, shown.stdout);
+    written.add(name);
+  }
+  return written;
+}
+
+// gitleaks 和生成忽略表的脚本都在临时规则目录里跑（gitleaks 从被扫目录读 .gitleaksignore，脚本按 --config 的目录
+// 找自己的 git 仓库），提交历史经 GIT_DIR 读被扫的仓库。pin：钉死的版本与摘要（测试替换）。
+export function scanGitleaks(root, range, { spawn = spawnSync, env = process.env, pin = GITLEAKS } = {}) {
   const exe = env.CLUED_GITLEAKS || GITLEAKS.path;
-  if (!existsSync(exe)) return { error: `找不到钉死的 gitleaks ${GITLEAKS.version}（${exe}）` };
+  if (!existsSync(exe)) return { error: `找不到钉死的 gitleaks ${pin.version}（${exe}）` };
   const digest = createHash('sha256').update(readFileSync(exe)).digest('hex');
-  if (digest !== GITLEAKS.sha256) return { error: `${exe} 的 SHA-256 是 ${digest}，不是钉死的 gitleaks ${GITLEAKS.version}` };
+  if (digest !== pin.sha256) return { error: `${exe} 的 SHA-256 是 ${digest}，不是钉死的 gitleaks ${pin.version}` };
+  const [base] = String(range).split('..');
   const ignore = path.join(os.tmpdir(), `push-preflight-${randomUUID()}.ignore`);
+  const rules = mkdtempSync(path.join(os.tmpdir(), 'push-preflight-rules-'));
   try {
-    if (existsSync(path.join(root, 'scripts/ci/reviewed_gitleaks.py'))) {
+    let written;
+    let gitDir;
+    try {
+      written = writeBaseRules(root, base, rules, spawn);
+      gitDir = path.resolve(root, git(root, ['rev-parse', '--absolute-git-dir'], spawn).trim());
+    } catch (error) { return { error: `取不出基准的 gitleaks 规则：${error.message}` }; }
+    if (!written.has('.gitleaks.toml')) return { error: `基准 ${base} 上没有 .gitleaks.toml` };
+    const scanEnv = { ...env, GIT_DIR: gitDir };
+    if (written.has('scripts/ci/reviewed_gitleaks.py')) {
       spawn(process.platform === 'win32' ? 'python' : 'python3', ['-I', '-S', 'scripts/ci/reviewed_gitleaks.py', '--config', '.gitleaks.toml', '--output', ignore],
-        { cwd: root, encoding: 'utf8', windowsHide: true });
+        { cwd: rules, env: scanEnv, encoding: 'utf8', windowsHide: true });
     }
-    const run = spawn(exe, gitleaksArgs(range, existsSync(ignore) ? ignore : null), { cwd: root, encoding: 'utf8', windowsHide: true });
+    const run = spawn(exe, gitleaksArgs(range, existsSync(ignore) ? ignore : null), { cwd: rules, env: scanEnv, encoding: 'utf8', windowsHide: true });
     const output = `${run.stdout ?? ''}${run.stderr ?? ''}`;
     if (run.status === 1) return { finding: output.slice(-1500) };
     if (run.status !== 0) return { error: `gitleaks 没能跑完（退出 ${run.status ?? run.error?.message}）：${output.slice(-500)}` };
@@ -70,6 +102,7 @@ function scanGitleaks(root, range, { spawn, env }) {
     return {};
   } finally {
     rmSync(ignore, { force: true });
+    rmSync(rules, { recursive: true, force: true });
   }
 }
 
