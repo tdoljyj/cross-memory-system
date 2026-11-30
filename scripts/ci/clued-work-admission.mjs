@@ -2871,8 +2871,9 @@ export const EITHER_GATE_SOURCE = "either-admission";
 //        node_admission "leased" | "issued": a node is admitting this head. ask_again_at: ask again then (Clued counts the lease
 //        cycles in which nobody claimed this head's node admission by being asked, and turns the mode back itself).
 //        rejudge: the in-flight heads this generation has not judged yet; rejudged: the heads of it that are done.
-// Without a project scope or a repository id nothing is asked, and an answer that carries no admission_mode (a service from before
-// the interface, a refusal) is no mode: hosted as before the mode existed. A 5xx, or an admission_mode that is not one, is unread.
+// Fail closed (review of a2040e3ae): only an answer with status ok and a mode is a mode. A refusal, a service that does not know the
+// action, any 4xx or 5xx, a value that is no mode, a lost connection: unread, and the hosted admission is not posted. The order is
+// kept outside this file: PR-甲 is in force before the workflow hands ADMISSION_SCOPE to the step that posts (PR-戊 2).
 export const ADMISSION_MODE_ACTION = "admission_mode";
 // PLAN-public-train-parallel-20261130 §1: the third mode, the train on hosted machines (the repository is public). A head the
 // hosted admission admits gets the same unfinished check as in node mode, its mode line ending in " admitted"; the gate takes that
@@ -4099,16 +4100,20 @@ export function repositoryVisibility(env) {
   }
 }
 
-// Whom the mode is asked about: the project (the scope of the claim of this pull request, or the one the repository names for runs
-// with no pull request), the repository, and, for the admission of one head, the head and the claim the node admission would be
-// for. null when the project or the repository is not known (nothing is asked).
-const PROJECT_SCOPE = /^project:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+// Whom the mode is asked about: the scope of the claim of this pull request (global when it has none; Clued tells the mode by the
+// repository id), the repository, and, for the admission of one head, the head and the claim the node admission would be for.
+// null only when the workflow does not hand a scope to this step at all (ADMISSION_SCOPE undefined: before PR-戊 2 the mode is not
+// part of the run). Throws when the scope is no scope or the repository id is missing: nobody to ask about is unread as well.
+const MODE_SCOPE = /^(global|project:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 const CLAIM_UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const POSITIVE = /^[1-9][0-9]{0,14}$/;
+const modeUnread = (why) => new Error(`the admission mode could not be read (${VERIFY_RPC} ${ADMISSION_MODE_ACTION}: ${why}); nothing is posted`);
 export function admissionModeSubject(env, { headSha = null, prNumber = null } = {}) {
+  if (env.ADMISSION_SCOPE === undefined) return null;
   const word = (value) => String(value ?? "").trim();
-  const scope = [env.ADMISSION_SCOPE, env.CLUED_ADMISSION_MODE_SCOPE].map((value) => word(value).toLowerCase()).find((value) => PROJECT_SCOPE.test(value));
-  if (!scope || !POSITIVE.test(word(env.GITHUB_REPOSITORY_ID))) return null;
+  const scope = word(env.ADMISSION_SCOPE).toLowerCase() || "global";
+  if (!MODE_SCOPE.test(scope)) throw modeUnread("ADMISSION_SCOPE is neither global nor project:<id>");
+  if (!POSITIVE.test(word(env.GITHUB_REPOSITORY_ID))) throw modeUnread("GITHUB_REPOSITORY_ID is missing");
   const subject = { scope, repository_id: Number(word(env.GITHUB_REPOSITORY_ID)) };
   if (/^[0-9a-f]{40}$/.test(word(headSha)) && /^[1-9][0-9]{0,9}$/.test(word(prNumber))) {
     subject.pr = Number(word(prNumber));
@@ -4119,18 +4124,19 @@ export function admissionModeSubject(env, { headSha = null, prNumber = null } = 
   return subject;
 }
 
-// PLAN-cicd-endstate-s6-s8-20261130 §4.2, PR-戊 2: the admission mode as Clued holds it now (see ADMISSION_MODE_ACTION), or null when
-// there is none to read (hosted as before, no line on the check). rejudged: the listed heads that are done. Throws when unread.
+// PLAN-cicd-endstate-s6-s8-20261130 §4.2, PR-戊 2: the admission mode as Clued holds it now (see ADMISSION_MODE_ACTION). null only for
+// a null subject (admissionModeSubject). rejudged: the listed heads that are done. Throws whenever the answer is not a mode.
 export async function readAdmissionMode({ env, fetchImpl, workspace = env.GITHUB_WORKSPACE, subject, now = () => Date.now(), rejudged = [] }) {
   if (!subject) return null;
   const visibility = repositoryVisibility(env);
   const reply = await cluedRpc(fetchImpl, env, workspace, VERIFY_RPC, { action: ADMISSION_MODE_ACTION, ...subject,
     ...(rejudged.length ? { rejudged } : {}), ...(visibility ? { visibility } : {}) });
   const body = reply.body;
-  const unread = (why) => new Error(`the admission mode could not be read (${VERIFY_RPC} ${ADMISSION_MODE_ACTION}: ${why}); nothing is posted`);
-  if (reply.status !== 200 && !(reply.status >= 400 && reply.status < 500)) throw unread(reply.detail);
-  if (reply.status !== 200 || !body || typeof body !== "object" || !("admission_mode" in body)) return null;
-  if (body.status !== "ok" || !ADMISSION_MODES.includes(body.admission_mode) || !Number.isSafeInteger(body.mode_generation) || body.mode_generation < 0) throw unread("not a mode");
+  if (reply.status !== 200) throw modeUnread(reply.detail || `HTTP ${reply.status}`);
+  if (!body || typeof body !== "object" || body.status !== "ok" || !ADMISSION_MODES.includes(body.admission_mode)
+    || !Number.isSafeInteger(body.mode_generation) || body.mode_generation < 0) {
+    throw modeUnread(body && typeof body === "object" && body.status === "rejected" ? `rejected: ${String(body.error_code ?? "no error code").slice(0, 80)}` : "not a mode");
+  }
   const rejudge = (Array.isArray(body.rejudge) ? body.rejudge : [])
     .filter((entry) => entry && Number.isSafeInteger(entry.pr) && entry.pr > 0 && /^[0-9a-f]{40}$/.test(String(entry.head_sha ?? "")))
     .map((entry) => ({ pr_number: entry.pr, head_sha: entry.head_sha }));
@@ -4238,9 +4244,9 @@ export async function appCheck({ env, fetchImpl, now = () => Date.now(), observa
   // Merge Admission v0.1 §10: the title names the mode, "ADMITTED [normal · code · reruns 0]".
   const mode = (env.ADMISSION_MODE ?? "").replace(/[\r\n[\]]/g, " ").trim();
   // PR-戊 2: the admission mode first. Unread, nothing is posted (in node mode a green check here would open the PR page's merge).
-  const subject = admissionModeSubject(env, { headSha, prNumber: env.ADMISSION_PR_NUMBER });
-  let admissionMode, unread = null;
+  let admissionMode, unread = null, subject = null;
   try {
+    subject = admissionModeSubject(env, { headSha, prNumber: env.ADMISSION_PR_NUMBER });
     admissionMode = await readAdmissionMode({ env, fetchImpl, now, subject });
   } catch (error) {
     unread = { posted: false, error: error instanceof Error ? error.message : String(error) };

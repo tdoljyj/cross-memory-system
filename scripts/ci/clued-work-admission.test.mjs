@@ -5599,13 +5599,15 @@ test("S9: every read of the admission mode reports the visibility of the reposit
   const subject = admissionModule.admissionModeSubject({ ADMISSION_SCOPE: MODE_SCOPE.toUpperCase().replace("PROJECT", "project"), GITHUB_REPOSITORY_ID: "4242",
     ADMISSION_CLAIM_ID: claim, ADMISSION_CLAIM_FENCE: "3", ADMISSION_EXECUTION_EPOCH: "7" }, { headSha: HEAD, prNumber: "452" });
   assert.deepEqual(subject, { scope: MODE_SCOPE, repository_id: 4242, pr: 452, head_sha: HEAD, claim_id: claim, claim_fence: 3, execution_epoch: 7 });
-  assert.deepEqual(admissionModule.admissionModeSubject({ ADMISSION_SCOPE: "global", CLUED_ADMISSION_MODE_SCOPE: MODE_SCOPE, GITHUB_REPOSITORY_ID: "4242" }), { scope: MODE_SCOPE, repository_id: 4242 });
-  assert.equal(admissionModule.admissionModeSubject({ ADMISSION_SCOPE: "global", GITHUB_REPOSITORY_ID: "4242" }), null);
-  assert.equal(admissionModule.admissionModeSubject({ ADMISSION_SCOPE: MODE_SCOPE }), null);
-  // Nobody to ask about: nothing is asked, hosted as before.
+  // No claim, or a claim of the global scope: global. There is no other scope to fall back on.
+  for (const scope of ["global", "", "  "]) assert.deepEqual(admissionModule.admissionModeSubject({ ADMISSION_SCOPE: scope, CLUED_ADMISSION_MODE_SCOPE: MODE_SCOPE, GITHUB_REPOSITORY_ID: "4242" }), { scope: "global", repository_id: 4242 });
+  assert.throws(() => admissionModule.admissionModeSubject({ ADMISSION_SCOPE: "somewhere", GITHUB_REPOSITORY_ID: "4242" }), /admission mode/);
+  assert.throws(() => admissionModule.admissionModeSubject({ ADMISSION_SCOPE: MODE_SCOPE }), /admission mode/);
+  // Not handed a scope at all (the workflow before PR-戊 2): the step does not ask.
+  assert.equal(admissionModule.admissionModeSubject({ GITHUB_REPOSITORY_ID: "4242" }), null);
   assert.equal(await admissionModule.readAdmissionMode({ env: asked, workspace: dir, subject: null, fetchImpl }), null);
   assert.deepEqual(sent, []);
-  assert.equal(await admissionModule.readAdmissionMode({ env: asked, workspace: dir, subject: { scope: MODE_SCOPE, repository_id: 4242 }, fetchImpl }), null);
+  await assert.rejects(() => admissionModule.readAdmissionMode({ env: asked, workspace: dir, subject: { scope: MODE_SCOPE, repository_id: 4242 }, fetchImpl }), /admission mode/);
   assert.deepEqual(sent, [{ action: "admission_mode", scope: MODE_SCOPE, repository_id: 4242, visibility: "private" }]);
   assert.match(urls[0], /\/rest\/v1\/rpc\/clued_work_verify_v1$/);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -5646,34 +5648,42 @@ test("N6 hosted admission in hosted train mode: admitted is the unfinished check
   assert.match(refused.output.summary, /^admission-mode: hosted_train generation=6 node-shadow=none$/m);
 });
 
-test("N6 hosted admission in hosted mode: the real conclusion, with the mode on it; an undeployed mode interface is hosted mode", async () => {
+test("N6 hosted admission in hosted mode: the real conclusion, with the mode on it; any answer that is not a mode posts nothing", async () => {
   let world = modeWorld({ mode: modeReply({ node_expected: true }) });
   await world.run();
   assert.deepEqual(world.admissions().map((c) => [c.status, c.conclusion]), [["completed", "success"]]);
   assert.match(world.admissions()[0].output.summary, /^admission-mode: hosted generation=5 node-shadow=expected$/m);
-  // An answer with no admission_mode (a service from before the interface, a refusal), or no project to ask about: hosted as before.
-  for (const none of [{ status: 404, body: { code: "PGRST202", message: "Could not find the function" } }, { status: 400, body: { code: "22023" } },
-    { body: { status: "rejected", error_code: "admission_binding_required" } }, { body: { status: "ok", verdict: "verified" } }]) {
-    world = modeWorld({ mode: none });
-    const result = await world.run();
-    assert.deepEqual(world.admissions().map((c) => [c.status, c.conclusion]), [["completed", "success"]]);
-    assert.deepEqual([result.admission_mode, modeCalls(world).length], [null, 1]);
-    assert.doesNotMatch(world.admissions()[0].output.summary, /admission-mode:/);
-  }
-  world = modeWorld({ mode: modeReply({ mode: "node" }) });
-  const unasked = await world.run({ ADMISSION_SCOPE: "global" });
-  assert.deepEqual([world.admissions().map((c) => c.conclusion), unasked.admission_mode, modeCalls(world)], [["success"], null, []]);
+  // No claim: the scope is global, and the mode is asked all the same (Clued tells the mode by the repository id).
+  world = modeWorld({ mode: modeReply() });
+  await world.run({ ADMISSION_SCOPE: "" });
+  assert.deepEqual([world.admissions().map((c) => c.conclusion), modeCalls(world)], [["success"], [{ action: "admission_mode", scope: "global", repository_id: 4242, pr: 452, head_sha: HEAD }]]);
   // Protocol 2 not in use: hosted, generation 0.
   world = modeWorld({ mode: { body: { status: "ok", admission_mode: "hosted", mode_generation: 0, rejudge: [] } } });
   await world.run();
   assert.match(world.admissions()[0].output.summary, /^admission-mode: hosted generation=0 node-shadow=none$/m);
-  // Any other answer is not a mode: no hosted admission is posted, and the step fails (the required check stays missing).
-  for (const broken of [{ status: 500, body: {} }, { body: { status: "ok", admission_mode: "both", mode_generation: 5 } }, { body: { status: "ok", admission_mode: "node", mode_generation: -1 } }]) {
-    world = modeWorld({ mode: broken });
+  // Review of a2040e3ae (fail closed): only an answer that carries a mode posts the hosted admission. A refusal, a service that does
+  // not know the action, any 4xx or 5xx, a value that is no mode: nothing is posted and the step fails (the required check stays missing).
+  for (const none of [{ status: 404, body: { code: "PGRST202", message: "Could not find the function" } }, { status: 400, body: { code: "22023" } },
+    { status: 400, body: { message: "work_claim_reference_required" } }, { body: { status: "rejected", error_code: "admission_binding_required" } },
+    { body: { status: "ok", verdict: "verified" } }, { status: 500, body: {} }, { status: 503, body: {} },
+    { body: { status: "ok", admission_mode: "both", mode_generation: 5 } }, { body: { status: "ok", admission_mode: "node", mode_generation: -1 } },
+    { body: { status: "rejected", admission_mode: "hosted", mode_generation: 5 } }]) {
+    world = modeWorld({ mode: none });
     const failed = await world.run();
-    assert.deepEqual([failed.posted, world.posted.filter((check) => check.name === APP_CHECK_NAME).length], [false, 0]);
+    assert.deepEqual([failed.posted, world.admissions().length, modeCalls(world).length], [false, 0, 1], JSON.stringify(none));
     assert.match(failed.error, /admission mode/);
   }
+  // A scope that is neither global nor a project, or no repository id: nobody to ask about, nothing is posted either.
+  for (const extra of [{ ADMISSION_SCOPE: "somewhere" }, { GITHUB_REPOSITORY_ID: "" }]) {
+    world = modeWorld({ mode: modeReply() });
+    const failed = await world.run(extra);
+    assert.deepEqual([failed.posted, world.admissions().length, modeCalls(world).length], [false, 0, 0], JSON.stringify(extra));
+    assert.match(failed.error, /admission mode/);
+  }
+  // The workflow does not hand the scope to this step yet (before PR-戊 2 wires ADMISSION_SCOPE): the mode is not part of the run.
+  world = modeWorld({ mode: modeReply({ mode: "node" }) });
+  const unwired = await world.run({ ADMISSION_SCOPE: undefined });
+  assert.deepEqual([world.admissions().map((c) => c.conclusion), unwired.admission_mode, modeCalls(world)], [["success"], null, []]);
 });
 
 test("N6 hosted admission: the lease cycles nobody claimed are counted by asking again; when the mode turns back the real conclusion follows", async () => {
