@@ -36,6 +36,8 @@ export const PR_MERGED_EVENT_SIGNATURE = 'clued_work_pr_merged_event_v1(jsonb)';
 export const PR_LIFECYCLE_REPORT_SIGNATURE = 'clued_work_pr_lifecycle_report_v1(text,jsonb)';
 // Whether a universal node package is accepted (20261125100000): one anon reader, no token, read only.
 export const FLEET_ACCEPT_STATUS_SIGNATURE = 'clued_fleet_accept_status_v1(text)';
+// 定向测试准入（PLAN-targeted-balanced-allocation-20261130 §12.1）：节点连接的匿名入口。
+export const TARGETED_ADMISSION_SIGNATURE = 'clued_ci_targeted_admission_v1(text,jsonb)';
 export const RENEW_SIGNATURES = ['clued_ci_connection_renew_trust_v1(uuid,uuid,text,text)', 'clued_ci_connection_renew_v1(jsonb)'];
 
 export async function findGatewayCloseoutMigration(cloudRoot=cloud) {
@@ -84,6 +86,7 @@ export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ['public.' + CONNECTION_SELF_SIGNATURE, 'anon'],
   ['public.' + PR_LIFECYCLE_REPORT_SIGNATURE, 'anon'],
   ['public.' + FLEET_ACCEPT_STATUS_SIGNATURE, 'anon'],
+  ['public.' + TARGETED_ADMISSION_SIGNATURE, 'anon'],
 ];
 // Replays the sealed closeout SQL unchanged. Where a successor is installed,
 // its own privilege is set aside for the replay and put back afterwards (same
@@ -121,8 +124,9 @@ export async function assertGatewayCloseoutBoundary(db) {
   const self = (await db.query('select to_regprocedure($1) is not null present', ['public.' + CONNECTION_SELF_SIGNATURE])).rows[0].present;
   const lifecycle = (await db.query('select to_regprocedure($1) is not null present', ['public.' + PR_LIFECYCLE_REPORT_SIGNATURE])).rows[0].present;
   const fleetAccept = (await db.query('select to_regprocedure($1) is not null present', ['public.' + FLEET_ACCEPT_STATUS_SIGNATURE])).rows[0].present;
+  const targeted = (await db.query('select to_regprocedure($1) is not null present', ['public.' + TARGETED_ADMISSION_SIGNATURE])).rows[0].present;
   const anonymous = [...CI_SIGNATURES, ...(self ? [CONNECTION_SELF_SIGNATURE] : []), ...(lifecycle ? [PR_LIFECYCLE_REPORT_SIGNATURE] : []),
-    ...(fleetAccept ? [FLEET_ACCEPT_STATUS_SIGNATURE] : [])].sort();
+    ...(fleetAccept ? [FLEET_ACCEPT_STATUS_SIGNATURE] : []), ...(targeted ? [TARGETED_ADMISSION_SIGNATURE] : [])].sort();
   assert.deepEqual(await signatures('anon',true), anonymous, '匿名角色的函数授权必须与该迁移阶段逐项一致');
 }
 

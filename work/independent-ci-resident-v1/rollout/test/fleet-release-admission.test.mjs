@@ -10,22 +10,8 @@ import { fleetReleaseWorkflow } from '../fleet/release-migration-workflow.mjs';
 import { missingMigrations, readProduction, releaseRequirements, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
 import { prepWorld } from '../fleet/test/publish-fixtures.mjs';
 
-const files = [
-  '20261126174100_merge_train_control_v2.sql',
-  '20261126175000_ci_train_landing_receipts_v2.sql',
-  '20261127120000_fleet_delivery_seal_v1.sql',
-  '20261127120100_fleet_pending_delivery_v1.sql',
-  '20261127120200_fleet_delivery_recipients_v1.sql',
-  '20261127120210_fleet_delivery_peer_recipients_v1.sql',
-  '20261127123000_fleet_previous_interface_gate_v1.sql',
-  '20261127210000_fleet_sealed_source_rule_v1.sql',
-  '20261127223938_fleet_reinstall_window_partial_ready_v1.sql',
-  '20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql',
-  '20261128120000_fleet_reinstall_eligibility_v1.sql',
-  '20261129172000_fleet_legacy_reinstall_route_v1.sql',
-  '20261130090000_fleet_maintenance_status_live_target_v1.sql',
-  '20261130100000_fleet_previous_interface_record_v1.sql',
-];
+// The migration list comes from the manifest itself, so a new migration needs no edit here.
+const files = JSON.parse(readFileSync(new URL('../fleet/release-migrations.json', import.meta.url), 'utf8')).map(row => row.file);
 const recordMigration = '20261130100000_fleet_previous_interface_record_v1.sql';
 const INTERFACES_LABEL = 'CLUED_FLEET_PREVIOUS_INTERFACES_V1';
 const workflowPath = '.github/workflows/clued-cloud-production-release.yml';
