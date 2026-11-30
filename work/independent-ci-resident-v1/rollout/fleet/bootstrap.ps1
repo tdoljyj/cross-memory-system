@@ -1401,6 +1401,11 @@ function Get-PrereqCacheRoot {
   $root
 }
 
+# A role image's place in a prerequisite cache root. The cache directory is already named by the digest, so the image in it
+# goes by a short fixed name: under its listed name (role-image-<64 hex>) one path carried two 64-hex names, which a deep root
+# (a runner's temp directory) pushed past MAX_PATH.
+function Get-RoleImageCacheFile([string]$root, [string]$digest) { Join-Path (Join-Path $root $digest) 'image.tar.gz' }
+
 # A pinned prerequisite is fetched once into <cache>\<sha256> and taken from there in every later run of the lane; the run's
 # own directory gets a hard link to it (elevated lanes) or a copy held to the pin (the window).
 function Get-InstallPrereq($item, [string]$dest) {
@@ -1480,11 +1485,9 @@ function Add-StoredRoleImages($firstSums, [string[]]$present, [string]$acceptanc
   foreach ($name in $missing) {
     $digest = [string]$firstSums[$name]
     if ($digest -cnotmatch '^[0-9a-f]{64}$') { continue }
-    # The cache directory is already named by the digest, so the image in it goes by a short fixed name: under its listed name
-    # (role-image-<64 hex>) one path carried two 64-hex names, which a deep root (a runner's temp directory) pushed past MAX_PATH.
-    $cache = Join-Path (Get-PrereqCacheRoot) $digest
-    $cacheName = 'image.tar.gz'
-    $cached = Join-Path $cache $cacheName
+    $cached = Get-RoleImageCacheFile (Get-PrereqCacheRoot) $digest
+    $cache = Split-Path -Parent $cached
+    $cacheName = Split-Path -Leaf $cached
     if (-not ([IO.File]::Exists($cached) -and (Sha256File $cached) -ceq $digest)) {
       $url = Get-ImageStoreUrl $repository $digest
       $bytes = Get-ImageStoreLength $url

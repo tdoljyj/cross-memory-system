@@ -1527,7 +1527,7 @@ Yes ($c -ccontains "RELEASE_SUMS_NAMES_FIRST_INSTALL_ASSET:role-image-$img.tar.g
 #      always did. Wrong bytes are refused and leave nothing; a store without it (404) leaves the directory as it was; a delivery, a
 #      debug round and an approved lane never fetch; the step's cache clean-up keeps the version's image digests.
 Case 'assets:role image from the shared store' {
-  foreach ($name in @('Add-StoredRoleImages', 'Get-ImageStoreUrl', 'Get-Prereq', 'Get-PrereqCacheRoot', 'Test-BootstrapElevatedLane', 'Remove-UnlistedPrereqCache')) {
+  foreach ($name in @('Add-StoredRoleImages', 'Get-RoleImageCacheFile', 'Get-ImageStoreUrl', 'Get-Prereq', 'Get-PrereqCacheRoot', 'Test-BootstrapElevatedLane', 'Remove-UnlistedPrereqCache')) {
     if (-not $functions.ContainsKey($name)) { throw ('missing:' + $name) }
     . ([scriptblock]::Create($functions[$name]))
   }
@@ -1557,7 +1557,8 @@ Case 'assets:role image from the shared store' {
   function Receive-Prereq($item, [string]$partial) { $wire.gets += [string]$item['url']; $wire.paths += $partial; [IO.File]::WriteAllBytes($partial, $wire.body); @{ state = 'complete' } }
   function Stop-Bootstrap($step, $code, $detail) { throw $code }
   $placed = Join-Path $script:From $imageName
-  $cached = Join-Path $WorkParent ('prereq\' + $digest + '\image.tar.gz')
+  # The cache paths come from the bootstrap's own function, never a file name written here.
+  $cached = Get-RoleImageCacheFile (Join-Path $WorkParent 'prereq') $digest
   $url = 'https://github.com/tdoljyj/cross-memory-system/releases/download/fleet-role-images/sha256-' + $digest + '.tar.gz'
   try {
     $out = Add-StoredRoleImages $listed $without $acceptance
@@ -1608,7 +1609,7 @@ Case 'assets:role image from the shared store' {
     function New-FleetDebugDirectory([string]$path) { [void][IO.Directory]::CreateDirectory($path) }
     $StaleReinstall = $true; $wire.probes = @(); $wire.gets = @()
     try { $out = Add-StoredRoleImages $listed $without $acceptance } finally { $StaleReinstall = $false }
-    $staleCached = Join-Path $FleetDebugRoot ('work\prereq\' + $digest + '\' + $imageName)
+    $staleCached = Get-RoleImageCacheFile (Join-Path $FleetDebugRoot 'work\prereq') $digest
     Yes ($out -ccontains $imageName -and [IO.File]::Exists($placed) -and (Sha256File $placed) -ceq $digest -and
       [IO.File]::Exists($staleCached) -and $wire.gets.Count -eq 1 -and $wire.gets[0] -ceq $url) ('store:G6-stale-reinstall-fetches ' + ($wire.gets -join ','))
     [IO.File]::Delete($placed)
