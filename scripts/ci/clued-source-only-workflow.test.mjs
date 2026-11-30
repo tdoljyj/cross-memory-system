@@ -208,6 +208,22 @@ test('all pending active-map boundaries are checked before a fixed disabled look
   }
 });
 
+// R9 reads each registered file's blob from the main tree (merge-admission-r9-runtime-inputs.mjs execution_workflow_blobs) and
+// refuses the whole frame when one is not a registered Source (merge-admission-natural-frame.mjs CURRENT_EXECUTION_SOURCE_NOT_REGISTERED).
+// So every registered workflow's committed bytes must be identified with exactly its primary roles; all misses are reported at once.
+test('every registered workflow file is identified at its committed bytes with roles equal to its primary ids',()=>{
+  const world=load(),reader=createCatalogueSourceReader(world),misses=[];
+  for(const file of Object.keys(world.registry.workflows)){
+    const url=new URL('../../'+file,import.meta.url);
+    if(!fs.existsSync(url)){misses.push(file+': missing from the tree');continue;}
+    const r=reader({file,blob:workflowBlob(fs.readFileSync(url,'utf8'))});
+    if(!r.source_identified){misses.push(file+': not a registered Source');continue;}
+    const roles=r.roles.map(role=>role.job_id).sort(),ids=[...r.profile.primary_ids].sort();
+    if(JSON.stringify(roles)!==JSON.stringify(ids))misses.push(file+': roles '+roles.join(',')+' != primary_ids '+ids.join(','));
+  }
+  assert.deepEqual(misses,[]);
+});
+
 test('one request reader retains every registered profile while repeated lookups reuse private descriptors',()=>{
   const world=load(),reader=createCatalogueSourceReader(world);
   for(const [file,row] of Object.entries(world.registry.workflows))for(const profile of [row,...(row.accepted_sources??[])]){

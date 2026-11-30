@@ -12,14 +12,15 @@ name: clued-required-tests-windows
 # (#1092 was the mirror case: green on Windows, broken on Linux). A suite of
 # one platform only is not selected on the other; nothing selected is a pass.
 #
-# It is a workflow of its own so that clued-required-tests.yml, whose exact
-# bytes are a registered compound Source, stays as it is, and so that this side
-# can be disabled alone. The gate job is the same job, byte for byte.
+# It is a workflow of its own so that this side can be disabled alone. Its
+# first job, place, is the same job as in clued-required-tests.yml (丁′,
+# PLAN-cicd-endstate-v3-20261130 1.4、2.2): main pushes and the train's S only,
+# no PR run; runs-on by repository visibility (and clued-train/staging-hosted).
 #
 # The job carries its required name only when it runs, as in
-# clued-required-tests.yml: an untrusted actor, a pull request the gate did not
-# admit, or a failed gate gives ci-suites-windows-skipped, so the required check
-# stays missing (fail closed). Never rerun failed or single jobs.
+# clued-required-tests.yml: a push place did not accept gives
+# ci-suites-windows-skipped, so the required check stays missing (fail closed).
+# Never rerun failed or single jobs.
 #
 # The train App's push to clued-train/staging runs it too (ADR 0018 §8, D6 N1),
 # exactly as clued-required-tests.yml: ci-suites-windows is required on main, so
@@ -27,81 +28,60 @@ name: clued-required-tests-windows
 # of S's member chain on main (S^1 for one member), resolved before any
 # trusted command loads.
 on:
-  pull_request:
   push:
-    branches: [main, clued-train/staging]
+    branches: [main, clued-train/staging, clued-train/staging-hosted]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/clued-train/staging' && github.sha) || github.ref }}
+  group: ${{ github.workflow }}-${{ (startsWith(github.ref, 'refs/heads/clued-train/') && github.sha) || github.ref }}
   # Staging has one group per S, so later batches cannot replace queued CI.
   # Main pushes never cancel a running main run.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
-  # Work Claim Admission v0.1 §4.6 L0b: admit on the independent CI's own App
-  # 5368905 kooyumi-work-admission check for this exact head, polled for at
-  # most 10 minutes (Owner Decision 22b0e0ed); base-branch code, no PR code,
-  # no Clued token. Its exact bytes are registered in GATE_JOB_SHA256
-  # (scripts/ci/clued-work-admission.mjs) before this workflow can be admitted.
-  admission-gate:
-    name: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
-    timeout-minutes: 15
+  # 丁′ 单池放置（PLAN-cicd-endstate-v3-20261130 1.4、2.2；PLAN-s6v3-ding-followup-20261130 第 2 条）：首个作业
+  # 公开时在托管 slim、私有时在节点 Linux 池（列车一拍判定没有在线节点、把 S 推到 clued-train/staging-hosted 时在托管
+  # slim），用 main 上的 scripts/ci/clued-place.mjs 判定这次推送该不该跑（main 推送，或列车登录名单里的 bot 推 S），并按
+  # 仓库可见性与引用给出各组 runs-on：公开或 staging-hosted → 托管机；其余私有 → 节点 runner。place 不读 runner 列表。
+  # 不再有 PR 运行，也不再有等节点准入的门作业：PR head 的准入是托管准入，S 由 runner 钩子逐成员核准入。
+  place:
+    name: place
+    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/clued-train/staging-hosted') && 'ubuntu-slim' || fromJSON('["self-hosted","Linux","X64","clued","pool-general","trust-internal"]') }}
+    timeout-minutes: 5
     permissions:
-      actions: read
-      checks: read
       contents: read
-      pull-requests: read
+      actions: read
     outputs:
-      admitted: ${{ steps.gate.outputs.admitted }}
-      enforced: ${{ steps.gate.outputs.enforced }}
-      verdict: ${{ steps.gate.outputs.verdict }}
-      automation_self_hosted: ${{ steps.gate.outputs.automation_self_hosted }}
+      run: ${{ steps.place.outputs.run }}
+      linux: ${{ steps.place.outputs.linux }}
+      linux_docker: ${{ steps.place.outputs.linux_docker }}
+      windows: ${{ steps.place.outputs.windows }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          ref: ${{ github.event.repository.default_branch }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.19.0
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
-      # Owner Decision 22b0e0ed: admit on the independent CI's own App 5368905 kooyumi-work-admission
-      # check for this exact head, polled for at most 10 minutes; never on another App's check.
-      - id: gate
+      - id: place
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          CLUED_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission
-          CLUED_ADMISSION_GATE_WAIT_SECONDS: "600"
-        run: node scripts/ci/clued-work-admission.mjs --mode gate
+        run: node scripts/ci/clued-place.mjs
 
-  # One step selects and runs, on the runner's own Node 24 and Python 3.12
+  # One step selects and runs, on a node runner's own Node 24 and Python 3.12
   # (cap-node24, cap-python312; nothing is downloaded), after the push baseline
-  # (git, and the runner hook's chain walk read from main).
+  # (git, and the runner hook's chain walk read from main). On a hosted machine
+  # (place chose it) the same two versions are set up first.
   ci-suites-windows:
-    name: >-
-      ${{ needs.admission-gate.outputs.admitted == 'true' &&
-          ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-           (github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' &&
-            github.actor == 'clued-ci-checks-turing-20261018[bot]') ||
-           (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' &&
-            github.event.pull_request.head.repo.full_name == github.repository &&
-            (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true')))
-          && 'ci-suites-windows' || 'ci-suites-windows-skipped' }}
-    needs: admission-gate
-    if: >-
-      needs.admission-gate.outputs.admitted == 'true' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' &&
-        github.actor == 'clued-ci-checks-turing-20261018[bot]') ||
-       (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true')))
-    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-node24, cap-python312]
+    name: ${{ needs.place.outputs.run == 'true' && 'ci-suites-windows' || 'ci-suites-windows-skipped' }}
+    needs: place
+    if: needs.place.outputs.run == 'true'
+    runs-on: ${{ fromJSON(needs.place.outputs.windows) }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -113,6 +93,16 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           path: candidate
+      - name: Set up Node 24 on a hosted machine
+        if: runner.environment == 'github-hosted'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+      - name: Set up Python 3.12 on a hosted machine
+        if: runner.environment == 'github-hosted'
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
       - name: Resolve push baseline before loading trusted commands
         id: train-base
         working-directory: candidate

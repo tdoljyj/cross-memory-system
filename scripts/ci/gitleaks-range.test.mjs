@@ -215,30 +215,30 @@ const yaml = createRequire(path.join(ROOT, 'apps', 'clued-cloud', 'package.json'
 const workflow = () => yaml.parse(readFileSync(WORKFLOW, 'utf8'));
 const SCANS = ['gitleaks', 'trivy', 'contract-placement'];
 const TESTS = ['clued-cloud-tests', 'ci-suites', 'migration-verify'];
-const POOL = ['self-hosted', 'Linux', 'X64', 'clued', 'pool-general', 'trust-internal'];
 const step = (job, name) => {
   const found = job.steps.find((s) => s.name === name);
   assert.ok(found, `step ${name}`);
   return found;
 };
 
-test('the three scans are jobs of the required workflow beside the tests: each needs only the gate, nothing needs them', () => {
+test('the three scans are jobs of the required workflow beside the tests: each needs only place, nothing needs them', () => {
   const { jobs } = workflow();
   const reference = jobs['clued-cloud-tests'];
   for (const id of SCANS) {
     const job = jobs[id];
     assert.ok(job, `job ${id}`);
-    assert.equal(job.needs, 'admission-gate', id);
+    assert.equal(job.needs, 'place', id);
     assert.equal(job.if, reference.if, `${id} runs under the test jobs' condition`);
     assert.equal(job.name, reference.name.replace(/'clued-cloud-tests(-skipped)?'/g, `'${id}$1'`), id);
     assert.equal(job.concurrency, undefined, `${id} has no concurrency group of its own`);
-    assert.deepEqual(job['runs-on'], id === 'contract-placement' ? POOL : [...POOL, 'cap-docker-linux'], id);
+    // 丁′: the route is place's answer; contract-placement runs where the tests run, the other two on Docker-capable machines.
+    assert.equal(job['runs-on'], `\${{ fromJSON(needs.place.outputs.${id === 'contract-placement' ? 'linux' : 'linux_docker'}) }}`, id);
     assert.ok(job['timeout-minutes'] <= 25, id);
   }
   for (const [id, job] of Object.entries(jobs)) {
     const needs = [job.needs ?? []].flat();
     assert.ok(!needs.some((n) => SCANS.includes(n)), `${id} does not wait for a scan`);
-    if (TESTS.includes(id)) assert.deepEqual(needs, ['admission-gate'], id);
+    if (TESTS.includes(id)) assert.deepEqual(needs, ['place'], id);
   }
 });
 

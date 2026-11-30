@@ -1654,7 +1654,7 @@
     },
     "clued-required-tests.yml": {
       "jobs": {
-        "admission-gate": {
+        "place": {
           "mode": "job-temp",
           "purpose": "application or repository control",
           "action": "./.github/actions/ci-temporary-storage",
@@ -1663,7 +1663,7 @@
               "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
               "if": "true",
               "path": "",
-              "ref": "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
+              "ref": "${{ github.event.repository.default_branch }}",
               "repository": null
             }
           ],
@@ -1770,7 +1770,7 @@
     },
     "clued-required-tests-windows.yml": {
       "jobs": {
-        "admission-gate": {
+        "place": {
           "mode": "job-temp",
           "purpose": "application or repository control",
           "action": "./.github/actions/ci-temporary-storage",
@@ -1779,7 +1779,7 @@
               "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
               "if": "true",
               "path": "",
-              "ref": "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
+              "ref": "${{ github.event.repository.default_branch }}",
               "repository": null
             }
           ],

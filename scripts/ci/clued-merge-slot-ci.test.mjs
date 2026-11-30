@@ -352,8 +352,12 @@ test("PR CI enumeration retains registered ordinary Sources and excludes only ex
     return false;
   });
   const profiles=parseWorkflowProfiles(fs.readFileSync(path.join(ROOT,'scripts/ci/clued-gated-proof-profiles.json'))),
-    specs=JSON.parse(fs.readFileSync(path.join(ROOT,'scripts/ci/clued-gated-proof-role-specs.json'))),
-    ordinary=fs.readdirSync(dir).filter(name=>{
+    specs=JSON.parse(fs.readFileSync(path.join(ROOT,'scripts/ci/clued-gated-proof-role-specs.json')));
+  // The gated-proof catalogue is the set of workflows a PR head must have run: R9 and gated proof both require one registered
+  // Source per counted PR CI workflow. 丁′ (Decision 3ba39ac0) moved the required-test workflows to main and S pushes only,
+  // so they left both sets together (task b89cb5ae).
+  assert.deepEqual([...WORKFLOWS.keys()].sort(),Object.keys(profiles.workflows).sort());
+  const ordinary=fs.readdirSync(dir).filter(name=>{
       const file='.github/workflows/'+name;if(!Object.hasOwn(profiles.workflows,file)||gated.includes(name))return false;
       const selected=registeredWorkflowSource(profiles,file,gitBlobSha(fs.readFileSync(path.join(ROOT,file))));
       assert.equal(selected.passed,true,file);assert.equal(selected.profile.gated,false);
@@ -383,7 +387,8 @@ test("the workflow is triggered by every CI workflow's completion, runs default-
   // list with the Source change that re-enables it. The dispatch-only front merge workflow is also
   // counted after acquiring a gate, but is not a PR CI completion trigger.
   const NOT_YET_A_TRIGGER = ["clued-required-tests-windows", "clued-front-main-merge"];
-  assert.ok(WORKFLOWS.has(".github/workflows/clued-required-tests-windows.yml"));
+  // 丁′ (Decision 3ba39ac0): the required-test workflows have no PR run, so they are not counted.
+  assert.ok(!WORKFLOWS.has(".github/workflows/clued-required-tests-windows.yml"));
   for (const name of NOT_YET_A_TRIGGER) assert.ok(!names.includes(name), name);
   const expected = [...[...WORKFLOWS.keys()].map((p) => nameOf(path.basename(p))), nameOf("clued-work-admission.yml")]
     .filter((name) => !NOT_YET_A_TRIGGER.includes(name));
@@ -391,7 +396,9 @@ test("the workflow is triggered by every CI workflow's completion, runs default-
   // the Source itself changes or is deleted. Exactly these names are extra, nothing else.
   const DELETED = ["clued-cloud-quality", "clued-components", "runner-budget-policy",
     ...["company-linux-01", "company-linux-02", "company-linux-03", "company-linux-04", "company-win-01", "home-win-01"]
-      .map((id) => `Clued handover hook qualification / ${id}`), "Clued connection authorization candidate"];
+      .map((id) => `Clued handover hook qualification / ${id}`), "Clued connection authorization candidate",
+    // 丁′: no longer PR CI (main and S pushes only); the name stays in the frozen list until the Source changes.
+    "clued-required-tests"];
   for (const name of DELETED) assert.ok(names.includes(name) && !expected.includes(name), name);
   assert.deepEqual(names.filter((name) => !DELETED.includes(name)).sort(), [...new Set(expected)].sort());
   assert.match(text, /types: \[completed\]/);
