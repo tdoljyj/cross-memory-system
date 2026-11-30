@@ -18,9 +18,6 @@
 //   *_listing_incomplete, latest_attempt_changed, request_budget, unexpected_error@<step>: the evidence may exist
 //   but was not read; look into it when it shows up.
 // <step> is the read in progress, one of STEPS.
-// When that reuse proves nothing and the head's run was not seen in flight, refused by its gate or undecided, C2 decides
-// the same push by the pushed commit's own run on clued-train/staging (evaluateStagingRun, at the end); if it refuses
-// too, the gate also prints "main push staging run: <code>; the heavy jobs run" with its own code (staging_reason).
 
 export const SHA = /^[a-f0-9]{40}$/;
 export const MAX_BYTES = 64 * 1024;
@@ -48,6 +45,10 @@ const GATE_JOB = 'admission-gate';
 // Existing repository executor identity, observed on PR #688. This permits
 // proof lookup only; it does not move a bot onto the trusted runner route.
 const EXECUTOR_LOGIN = 'clued-admission[bot]';
+// 列车登录名单，唯一出处：谁推到 clued-train/staging 的 S 算列车的。App 5368905 的 bot（节点开的列车，删净时去掉）与执行者
+// App 5164952 的 bot（托管机上的列车一拍，PLAN-cicd-endstate-v3-20261130 1.2）。读它的：重套件工作流的 place 作业
+// （scripts/ci/clued-place.mjs）；runner 钩子单独安装、留副本，测试逐字比对（clued-runner-job-started.test.mjs）。
+export const TRAIN_LOGINS = Object.freeze(['clued-ci-checks-turing-20261018[bot]', EXECUTOR_LOGIN]);
 const executorMerged = (actor) => actor?.login === EXECUTOR_LOGIN && actor.id === 337003645 && actor.type === 'Bot';
 // Who may have triggered the PR run. The caller decides; without a caller's word only the owner counts.
 const ownerTriggered = (owner) => (actor) => actor?.login === owner;
@@ -67,14 +68,10 @@ export const REASONS = Object.freeze([
   'archive_shape', 'archive_local_entry', 'archive_unpacked_size', 'heavy_job_missing', 'heavy_steps_not_passed',
   'tested_tree_identity', 'tested_isolation_identity', 'artifact_listing_incomplete', 'artifact_identity', 'artifact_digest',
   'report_context', 'report_checkout', 'report_run', 'report_dirty_paths', 'report_isolation_diff',
-  // C2, by the pushed commit's run on clued-train/staging (evaluateStagingRun)
-  'staging_run_listing_incomplete', 'staging_run_missing', 'staging_run_identity', 'staging_run_actor', 'staging_run_not_passed',
 ]);
 // The reads, in the reuse branch's order; "report" is every read of the tested-tree artifact proof. The in-flight
 // branch (甲2) reads compare before jobs, and jobs up to 1 + TREE_RUN_POLLS times.
-// C2 reads staging_runs, then staging_jobs.
-export const STEPS = Object.freeze(['merge', 'pulls', 'pr', 'source', 'runs', 'jobs', 'runs_again', 'compare', 'report',
-  'staging_runs', 'staging_jobs']);
+export const STEPS = Object.freeze(['merge', 'pulls', 'pr', 'source', 'runs', 'jobs', 'runs_again', 'compare', 'report']);
 // 甲2: a head run whose gate is still deciding is read again this often, at most this many more times (60 s in all).
 export const TREE_RUN_POLL_INTERVAL_MS = 10_000;
 export const TREE_RUN_POLLS = 6;
@@ -132,17 +129,6 @@ function validateAncestry({ merge, compare }) {
     compare.base_commit?.sha === base && compare.merge_base_commit?.sha === base, 'base_not_ancestor');
 }
 
-// The gate and each listed job of an 'ancestry' workflow passed exactly once in this run; any other job (a "-skipped"
-// copy, a job the table does not know) means the run is not the evidence this table describes.
-function requireListedJobsPassed({ workflow, run, jobs }) {
-  requireProof(Number.isSafeInteger(jobs?.total_count) && jobs.total_count < 100 &&
-    jobs.jobs?.length === jobs.total_count, 'job_listing_incomplete');
-  const expected = [GATE_JOB, ...TARGETS[workflow].jobs];
-  requireProof(jobs.jobs.length === expected.length && expected.every((name) =>
-    jobs.jobs.filter((job) => job.name === name && job.run_id === run.id && job.status === 'completed' &&
-      job.conclusion === 'success').length === 1), 'required_jobs_not_passed');
-}
-
 // No artifact: main's old tip (the merge's first parent) must be an ancestor of the head. main only moves
 // forward (non_fast_forward rule), so the base of every earlier PR test merge was one too, and that merge's
 // tree was the head's tree. Each listed job and the gate passed exactly once; any other job (a "-skipped"
@@ -156,7 +142,10 @@ export function validateAncestryEvidence({ repository, owner, sha, workflow, mer
   // such name proof, so clued-push-reuse.mjs passes nothing and keeps the owner only.
   validateMergedRun({ repository, owner, sha, workflow, merge, pr, sourceCommit, run, jobs, runActorAllowed: ancestryActor(owner) });
   validateAncestry({ merge, compare });
-  requireListedJobsPassed({ workflow, run, jobs });
+  const expected = [GATE_JOB, ...target.jobs];
+  requireProof(jobs.jobs.length === expected.length && expected.every((name) =>
+    jobs.jobs.filter((job) => job.name === name && job.run_id === run.id && job.status === 'completed' &&
+      job.conclusion === 'success').length === 1), 'required_jobs_not_passed');
   return { run_heavy: false, reason: 'prior_pr_tested_identical_tree', source_run_id: run.id,
     source_attempt: run.run_attempt, source_pr: pr.number, tested_tree: merge.commit.tree.sha,
     current_sha_pass: false, qualification: 'PR_EVIDENCE_ONLY' };
@@ -207,20 +196,28 @@ async function limitedBody(response) {
   return Buffer.concat(chunks);
 }
 
-// A first-attempt push to main of a table workflow in this owner's repository, by one of `actors`, with a token.
-const pushContextEligible = (env, actors) => env.GITHUB_REF === 'refs/heads/main' && actors.includes(env.GITHUB_ACTOR) &&
-  SHA.test(env.GITHUB_SHA) && Object.hasOwn(TARGETS, env.REUSE_WORKFLOW ?? '') &&
-  /^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? '') &&
-  env.GITHUB_REPOSITORY.split('/')[0] === env.GITHUB_REPOSITORY_OWNER && Boolean(env.GITHUB_TOKEN);
-
-// GitHub reads for one judgement: each read names its step, at most `budget` reads, a failed or thrown read is a
-// refusal naming the step (and the HTTP status), never the error text.
-function githubReader(env, fetchImpl, budget) {
+// run_heavy=false only on proof; any unavailable, stale or unqualified evidence costs a real run, never a fake PASS.
+// `reportProof` (clued-push-reuse.mjs) completes a 'tree-report' target; without it such a target always runs.
+// `sleep` is the pause between reads of an in-flight run's job list (the gate passes its own).
+export async function evaluatePush(env, fetchImpl = fetch, { reportProof = null,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+  if (env.GITHUB_EVENT_NAME !== 'push') return fallback('pr_and_dispatch_always_run');
+  if (env.GITHUB_REF !== 'refs/heads/main' ||
+    ![env.GITHUB_REPOSITORY_OWNER, EXECUTOR_LOGIN].includes(env.GITHUB_ACTOR) ||
+    !SHA.test(env.GITHUB_SHA) || !Object.hasOwn(TARGETS, env.REUSE_WORKFLOW ?? '') ||
+    !/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? '') ||
+    env.GITHUB_REPOSITORY.split('/')[0] !== env.GITHUB_REPOSITORY_OWNER || !env.GITHUB_TOKEN) {
+    return fallback('push_context_not_eligible');
+  }
+  const target = TARGETS[env.REUSE_WORKFLOW];
+  if (target.proof === 'tree-report' && typeof reportProof !== 'function') return fallback('tree_report_proof_unavailable');
   const base = `https://api.github.com/repos/${env.GITHUB_REPOSITORY}`;
-  const reader = { budget, requests: 0, step: STEPS[0] };
-  reader.get = async (name, suffix, binary = false) => {
-    reader.step = name;
-    requireProof(++reader.requests <= reader.budget, 'request_budget');
+  let requests = 0;
+  let budget = REQUEST_BUDGET;
+  let step = STEPS[0];
+  const get = async (name, suffix, binary = false) => {
+    step = name;
+    requireProof(++requests <= budget, 'request_budget');
     let response;
     try {
       response = await fetchImpl(base + suffix, { headers: {
@@ -237,39 +234,6 @@ function githubReader(env, fetchImpl, budget) {
     if (body === null || typeof body !== 'object') throw new TypeError('reply shape');
     return body;
   };
-  return reader;
-}
-// Unavailable, stale or unqualified proof costs a real run, never a fake PASS; the reason is a code of REASONS
-// and nothing else: an error that is not a refusal gives only the step it happened at.
-function refusalOf(error, step) {
-  if (error instanceof ProofRefusal && REASONS.includes(String(error.code).split('@')[0])) return fallback(error.code);
-  return fallback(`unexpected_error@${step}`);
-}
-
-// run_heavy=false only on proof; any unavailable, stale or unqualified evidence costs a real run, never a fake PASS.
-// `reportProof` (clued-push-reuse.mjs) completes a 'tree-report' target; without it such a target always runs.
-// `sleep` is the pause between reads of an in-flight run's job list (the gate passes its own).
-// For an 'ancestry' target the head's run of this workflow is read first (unchanged). C2 (evaluateStagingRun below) is
-// asked only when that proves nothing and the head's run was not seen in flight, refused by its gate or undecided (then
-// this push is the tree's one real run, PLAN-targeted-balanced-allocation-20261130 §6 step 12); its own code, when it
-// refuses too, comes back as staging_reason beside the first one.
-const NOT_FOR_C2 = Object.freeze(['pr_run_in_flight', 'pr_run_gate_undecided', 'pr_run_not_admitted']);
-export async function evaluatePush(env, fetchImpl = fetch, options = {}) {
-  const byRun = await evaluatePushByRun(env, fetchImpl, options);
-  if (byRun.run_heavy === false || NOT_FOR_C2.includes(byRun.reason) || env.GITHUB_EVENT_NAME !== 'push' ||
-    TARGETS[env.REUSE_WORKFLOW]?.proof !== 'ancestry') return byRun;
-  const byStaging = await evaluateStagingRun(env, fetchImpl);
-  return byStaging.run_heavy === false ? byStaging : { ...byRun, staging_reason: byStaging.reason };
-}
-
-async function evaluatePushByRun(env, fetchImpl, { reportProof = null,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
-  if (env.GITHUB_EVENT_NAME !== 'push') return fallback('pr_and_dispatch_always_run');
-  if (!pushContextEligible(env, [env.GITHUB_REPOSITORY_OWNER, EXECUTOR_LOGIN])) return fallback('push_context_not_eligible');
-  const target = TARGETS[env.REUSE_WORKFLOW];
-  if (target.proof === 'tree-report' && typeof reportProof !== 'function') return fallback('tree_report_proof_unavailable');
-  const reader = githubReader(env, fetchImpl, REQUEST_BUDGET);
-  const { get } = reader;
   try {
     const sha = env.GITHUB_SHA;
     const merge = await get('merge', `/commits/${sha}`);
@@ -289,7 +253,7 @@ async function evaluatePushByRun(env, fetchImpl, { reportProof = null,
     // 甲2: an unfinished latest run of a gate-decided workflow is this tree's one real run once its gate is seen to
     // have admitted it. Identity, tree, actor and ancestry first; then its job list, read again while the gate decides.
     if (target.proof === 'ancestry' && run.status !== 'completed') {
-      reader.budget = IN_FLIGHT_REQUEST_BUDGET;
+      budget = IN_FLIGHT_REQUEST_BUDGET;
       const compare = await get('compare', `/compare/${merge.parents?.[0]?.sha}...${pr.head.sha}`);
       const evidence = { repository: env.GITHUB_REPOSITORY, owner: env.GITHUB_REPOSITORY_OWNER,
         sha, workflow: env.REUSE_WORKFLOW, merge, pr, sourceCommit, run, compare };
@@ -324,55 +288,12 @@ async function evaluatePushByRun(env, fetchImpl, { reportProof = null,
       const compare = await get('compare', `/compare/${merge.parents?.[0]?.sha}...${pr.head.sha}`);
       return validateAncestryEvidence({ ...evidence, compare });
     }
-    reader.step = 'report';
+    step = 'report';
     return await reportProof({ env, get: (suffix, binary) => get('report', suffix, binary), evidence, latestUnchanged });
   } catch (error) {
-    return refusalOf(error, reader.step);
-  }
-}
-
-// C2 (FABLE-cicd-framework-v1 §2.5 item 2; PLAN-targeted-balanced-allocation-20261130 §6 step 12): push landing
-// fast-forwards main to S, the very commit the train tested on clued-train/staging. Only that commit counts: the main push
-// of S runs no heavy job when S's latest push run of this workflow on clued-train/staging was triggered by the train App
-// and passed, with the gate and every listed job passed exactly once under its real name (a run whose gate skipped the
-// heavy jobs also ends in success, and it tested nothing). A github-merge commit never ran on staging, so its main push
-// runs; when the merged head's node run was skipped by its gate, that push is the tree's one real run (the shadow seven).
-export const TRAIN_LOGIN = 'clued-ci-checks-turing-20261018[bot]';
-const STAGING_BRANCH = 'clued-train/staging';
-// Reads: S's staging runs of this workflow, then the latest one's job list.
-const STAGING_REQUEST_BUDGET = 2;
-
-// The latest run, not an earlier green one before a failed or unfinished retry: S's push run of this workflow on
-// clued-train/staging in this repository, triggered by the train App, completed and successful.
-export function validateStagingRun({ repository, sha, workflow, runs }) {
-  requireProof(Number.isSafeInteger(runs?.total_count) && runs.total_count < 100 &&
-    runs.workflow_runs?.length === runs.total_count, 'staging_run_listing_incomplete');
-  requireProof(runs.total_count > 0, 'staging_run_missing');
-  const run = [...runs.workflow_runs].sort((a, b) => b.run_number - a.run_number)[0];
-  requireProof(run?.event === 'push' && run.head_branch === STAGING_BRANCH && run.head_sha === sha &&
-    run.path === `.github/workflows/${workflow}` && run.repository?.full_name === repository &&
-    run.head_repository?.full_name === repository && Number.isSafeInteger(run.id) &&
-    Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0, 'staging_run_identity');
-  requireProof([TRAIN_LOGIN, EXECUTOR_LOGIN].includes(run.actor?.login) && run.actor.type === 'Bot', 'staging_run_actor');
-  requireProof(run.status === 'completed' && run.conclusion === 'success', 'staging_run_not_passed');
-  return run;
-}
-
-export async function evaluateStagingRun(env, fetchImpl = fetch) {
-  if (!pushContextEligible(env, [env.GITHUB_REPOSITORY_OWNER, EXECUTOR_LOGIN, TRAIN_LOGIN]) ||
-    TARGETS[env.REUSE_WORKFLOW].proof !== 'ancestry') return fallback('push_context_not_eligible');
-  const reader = githubReader(env, fetchImpl, STAGING_REQUEST_BUDGET);
-  try {
-    const sha = env.GITHUB_SHA;
-    const workflow = env.REUSE_WORKFLOW;
-    const runs = await reader.get('staging_runs',
-      `/actions/workflows/${workflow}/runs?branch=${STAGING_BRANCH}&event=push&head_sha=${sha}&per_page=100`);
-    const run = validateStagingRun({ repository: env.GITHUB_REPOSITORY, sha, workflow, runs });
-    const jobs = await reader.get('staging_jobs', `/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
-    requireListedJobsPassed({ workflow, run, jobs });
-    return { run_heavy: false, reason: 'staging_run_passed', source_sha: sha, source_run_id: run.id,
-      source_attempt: run.run_attempt, current_sha_pass: false, qualification: 'STAGING_RUN_SAME_SHA' };
-  } catch (error) {
-    return refusalOf(error, reader.step);
+    // Unavailable, stale or unqualified proof costs a real run, never a fake PASS; the reason is a code of REASONS
+    // and nothing else: an error that is not a refusal gives only the step it happened at.
+    if (error instanceof ProofRefusal && REASONS.includes(String(error.code).split('@')[0])) return fallback(error.code);
+    return fallback(`unexpected_error@${step}`);
   }
 }

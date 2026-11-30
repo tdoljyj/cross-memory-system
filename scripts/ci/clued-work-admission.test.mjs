@@ -1859,6 +1859,30 @@ test("gate guard: new workflows with self-hosted jobs need the gate; new hosted 
   assert.deepEqual(gateFindings(comment, null), []);
 });
 
+// 丁′（PLAN-cicd-endstate-v3-20261130 2.2）：重套件工作流删掉 pull_request 触发和门作业，只由 main 与 clued-train/staging 的推送
+// 启动。base 有门、head 去门的这一改动要过 main 上的准入；修前报 admission_gate_missing。其他触发或分支照旧要门。
+test("丁′ gate guard: a workflow only main and clued-train/staging(-hosted) pushes start needs no admission gate", () => {
+  const gated = fs.readFileSync(new URL("../../.github/workflows/design-refs.yml", import.meta.url), "utf8");
+  assert.equal(workflowIsGated(gated), true, "the base has the gate");
+  const pushOnly = "name: x\non:\n  push:\n    branches: [main, clued-train/staging]\njobs:\n  place:\n    runs-on: ubuntu-slim\n"
+    + "    steps:\n      - run: node place.mjs\n  heavy:\n    needs: place\n    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n"
+    + "    steps:\n      - run: npm test\n  node:\n    runs-on: [self-hosted, Linux, X64]\n    steps:\n      - run: npm test\n";
+  assert.deepEqual(gateFindings(pushOnly, gated), []);
+  assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", "[main]"), gated), []);
+  // 提交 C（PLAN-s6v3-ding-followup-20261130 第 2 条）：列车一拍把私有且没有节点时的 S 推到 clued-train/staging-hosted，
+  // 同受暂存规则集保护；它与 clued-train/staging 一样不是 PR 运行。
+  assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", "[main, clued-train/staging, clued-train/staging-hosted]"), gated), []);
+  for (const other of ["[main, feature]", "[main, main]", "['**']", "[]", "[main, clued-train/staging-other]", "[main, clued-train/**]"]) {
+    assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", other), gated), ["admission_gate_missing"], other);
+  }
+  for (const triggers of ["on:\n  pull_request:\n  push:\n    branches: [main, clued-train/staging]\n",
+    "on:\n  push:\n    branches: [main, clued-train/staging]\n  workflow_dispatch:\n", "on: push\n",
+    "on:\n  push:\n    branches: [main, clued-train/staging]\n    tags: ['*']\n"]) {
+    assert.deepEqual(gateFindings(pushOnly.replace("on:\n  push:\n    branches: [main, clued-train/staging]\n", triggers), gated),
+      ["admission_gate_missing"], triggers);
+  }
+});
+
 test("gate guard: the exact state_change expression stays hosted without weakening other expressions", () => {
   const hosted = "name: x\non: pull_request\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n";
   const expression = "${{ inputs.reason == 'state_change' && 'ubuntu-latest' || 'ubuntu-slim' }}";
@@ -4186,9 +4210,8 @@ test('trusted admission catalogue reader permits only the profile through 2 MiB 
 test('historical G4 gate-only cutover uses the registered Native gate without changing its execution routes', async () => {
   const file = '.github/workflows/clued-g4-database.yml';
   const text = g4GateSource;
-  const required = fs.readFileSync(new URL('../../.github/workflows/clued-required-tests.yml', import.meta.url), 'utf8');
+  // 丁′ (Decision 3ba39ac0): clued-required-tests.yml has no gate any more; the G4 gate is held by its digest alone.
   const gateJob = value => admissionModule.workflowJobs(value).find(job => job.name === 'admission-gate');
-  assert.equal(gateJob(text).lines.join('\n'), gateJob(required).lines.join('\n').replace(CANCEL_ONLY_GATE_IF, ''));
   assert.equal(admissionModule.sha256Hex(gateJob(text).lines.join('\n')),
     '9c582144f424d1bc9ef7d3b048d3b7771c7b639ef5544bc04a8a80515c52b2f2');
   const profiles = parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json', import.meta.url)));
@@ -4631,182 +4654,6 @@ test('R1: the gate step of #1202 main push exits 0 with admitted=false, so the h
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C2 (FABLE-cicd-framework-v1 §2.5 item 2; PLAN-targeted-balanced-allocation-20261130 §6 step 12): push landing
-// fast-forwards main to S, the very commit the train tested on clued-train/staging. Only that commit counts: the main push
-// of S runs no heavy job when S's latest push run of this workflow on clued-train/staging was triggered by the train App
-// and passed, the gate and every listed job once under its real name. Nothing else is read for it: not main's rules, not
-// check runs, not a second parent.
-// #1430's real replies (scripts/ci/fixtures/main-push-tree-reuse-1430.json): a github-merge whose head's clued-required-tests
-// runs passed with every heavy job refused by the gate. Its merge commit never ran on staging, so main push 5ec8db1b3 is
-// the tree's one real run on the nodes (the shadow seven) and runs.
-const TREE_REUSE_1430 = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/ci/fixtures/main-push-tree-reuse-1430.json'), 'utf8'));
-const TRAIN_PUSHER = 'clued-ci-checks-turing-20261018[bot]';
-const stagingNotice = (code) => `main push staging run: ${code}; the heavy jobs run`;
-const stagingNotices = (outcome) => outcome.notices.filter((notice) => notice.startsWith('main push staging run:'));
-const stagingRunsRoute = (repository, workflow, sha) =>
-  `https://api.github.com/repos/${repository}/actions/workflows/${workflow}/runs?branch=clued-train/staging&event=push&head_sha=${sha}&per_page=100`;
-// Reads C2 must not make: main's rules, any check-run listing.
-const rulesOrChecksRead = (ctx) => ctx.calls.filter((url) => url.includes('/rules/') || url.includes('/check-runs'));
-// #1430 as recorded, main's rules and every check run of the merge and of the head included (every required check of
-// the rules passed on the head, so a judgement by them would skip this push); the staging listing for its merge commit
-// is GitHub's empty reply (no staging run has that sha).
-function case1430(workflow, mutate = () => {}) {
-  return treeReuseCase(workflow, (c) => {
-    const api = `https://api.github.com/repos/${c.f.repository}`;
-    c.routes[`${api}/rules/branches/main?per_page=100`] = () => c.f.rules;
-    for (const sha of Object.keys(c.f.check_runs)) {
-      c.routes[`${api}/commits/${sha}/check-runs?filter=all&per_page=100&page=1`] = () => c.f.check_runs[sha];
-    }
-    c.routes[stagingRunsRoute(c.f.repository, workflow, c.f.merge.sha)] = () => ({ total_count: 0, workflow_runs: [] });
-    mutate(c);
-  }, TREE_REUSE_1430, { scans: false });
-}
-// Push landing, constructed: no train has landed yet and clued-train/staging has no run at all (read 2026-11-30:
-// total_count 0). main fast-forwarded by the train's App to S, a commit of #1430's tree on top of main 5ec8db1b3. S's
-// staging run is #1430's recorded main push run of the same workflow with the staging branch, S, the train App,
-// attempt 1 and a pass; its job list is the gate and every listed job under its real name, each passed.
-const S = 'c2' + '5'.repeat(38);
-const STAGING_RUN_ID = 46500000001;
-function landedCase(workflow, mutate = () => {}) {
-  return treeReuseCase(workflow, (c) => {
-    const api = `https://api.github.com/repos/${c.f.repository}`;
-    c.env.GITHUB_SHA = S;
-    c.env.GITHUB_ACTOR = TRAIN_PUSHER;
-    c.event = { ref: c.env.GITHUB_REF, after: S };
-    const train = { login: TRAIN_PUSHER, id: 240000001, type: 'Bot' };
-    c.stagingRun = { ...structuredClone(c.w.push_run), id: STAGING_RUN_ID, run_number: 1500, run_attempt: 1,
-      head_branch: 'clued-train/staging', head_sha: S, status: 'completed', conclusion: 'success',
-      actor: { ...train }, triggering_actor: { ...train } };
-    c.staging = { total_count: 1, workflow_runs: [c.stagingRun] };
-    const names = ['admission-gate', ...(workflow === 'clued-required-tests.yml'
-      ? ['clued-cloud-tests', 'ci-suites', 'migration-verify', 'gitleaks', 'trivy', 'contract-placement'] : ['ci-suites-windows'])];
-    c.stagingJobs = { total_count: names.length, jobs: names.map((name, i) => ({ id: 1361000000 + i, run_id: STAGING_RUN_ID,
-      run_attempt: 1, name, status: 'completed', conclusion: 'success' })) };
-    c.stagingRunsRoute = stagingRunsRoute(c.f.repository, workflow, S);
-    c.stagingJobsRoute = `${api}/actions/runs/${STAGING_RUN_ID}/attempts/1/jobs?per_page=100`;
-    c.routes[c.stagingRunsRoute] = () => c.staging;
-    c.routes[c.stagingJobsRoute] = () => c.stagingJobs;
-    mutate(c);
-  }, TREE_REUSE_1430, { scans: false });
-}
-
-test('C2 fixture: #1430 merged a head of the same tree whose required-test runs refused every heavy job', () => {
-  const f = TREE_REUSE_1430;
-  assert.equal(f.merge.commit.tree.sha, f.source.commit.tree.sha);
-  assert.equal(f.merge.commit.tree.sha, '593a593396528361d578be6514c6339510cd31f3');
-  assert.equal(f.merge.parents[1].sha, f.pr.head.sha);
-  for (const w of Object.values(f.workflows)) {
-    assert.equal(w.runs.workflow_runs[0].conclusion, 'success');
-    assert.ok(w.jobs.jobs.filter((job) => job.name !== 'admission-gate').every((job) => job.conclusion === 'skipped'));
-    assert.equal(w.push_run.head_sha, f.merge.sha);
-  }
-});
-
-for (const [label, workflow] of [['C2 Linux', 'clued-required-tests.yml'], ['C2w Windows', 'clued-required-tests-windows.yml']]) {
-  test(`${label}: #1430's main push runs - the head's node run was skipped by its gate and the merge commit never ran on staging`, async () => {
-    const ctx = case1430(workflow);
-    const outcome = await treeReuseGate(ctx);
-    assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
-    assert.equal(outcome.tree_reuse, undefined);
-    assert.deepEqual(reuseNotices(outcome), [reuseNotice('required_jobs_not_passed')]);
-    assert.deepEqual(stagingNotices(outcome), [stagingNotice('staging_run_missing')]);
-    assert.deepEqual(rulesOrChecksRead(ctx), []);
-    // No second parent: the merged head is read once, by the reuse by run, and never for C2.
-    assert.equal(ctx.calls.filter((url) => url.endsWith(`/commits/${TREE_REUSE_1430.pr.head.sha}`)).length, 1);
-  });
-
-  test(`${label}: push landing - the executor App (clued-admission[bot]) triggered both the staging run of S and the main push: not run again`, async () => {
-    const executor = { login: 'clued-admission[bot]', id: 337003645, type: 'Bot' };
-    const ctx = landedCase(workflow, (c) => { c.env.GITHUB_ACTOR = executor.login;
-      c.stagingRun.actor = { ...executor }; c.stagingRun.triggering_actor = { ...executor }; });
-    const outcome = await treeReuseGate(ctx);
-    assert.deepEqual([outcome.admitted, outcome.verdict], [false, 'TREE_ALREADY_TESTED'], JSON.stringify(outcome));
-    assert.equal(outcome.tree_reuse.source_run_id, STAGING_RUN_ID);
-    assert.deepEqual(ctx.calls.slice(-2), [ctx.stagingRunsRoute, ctx.stagingJobsRoute]);
-  });
-
-  test(`${label}: push landing - main fast-forwarded to S, whose staging run by the train App passed, is not run again`, async () => {
-    const ctx = landedCase(workflow);
-    const outcome = await treeReuseGate(ctx);
-    assert.deepEqual([outcome.admitted, outcome.verdict], [false, 'TREE_ALREADY_TESTED'], JSON.stringify(outcome));
-    assert.equal(outcome.tree_reuse.source_sha, S);
-    assert.equal(outcome.tree_reuse.source_run_id, STAGING_RUN_ID);
-    assert.equal(outcome.tree_reuse.current_sha_pass, false);
-    const why = outcome.reasons.join(' ');
-    assert.ok(why.includes(`main push ${S}: this very commit already passed ${workflow} in run ${STAGING_RUN_ID} attempt 1 on clued-train/staging`), why);
-    assert.match(why, /train App/);
-    assert.deepEqual(rulesOrChecksRead(ctx), []);
-    assert.deepEqual(ctx.calls.slice(-2), [ctx.stagingRunsRoute, ctx.stagingJobsRoute]);
-  });
-}
-
-test('C2: the gate step of #1430 main push exits 0 with admitted=true, so the heavy jobs run', async () => {
-  const ctx = case1430('clued-required-tests.yml');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tree-reuse-'));
-  try {
-    const eventPath = path.join(dir, 'event.json');
-    fs.writeFileSync(eventPath, JSON.stringify(ctx.event));
-    const code = await mainWith(['--mode', 'gate'], { ...ctx.env, GITHUB_EVENT_PATH: eventPath,
-      GITHUB_OUTPUT: path.join(dir, 'out'), GITHUB_STEP_SUMMARY: path.join(dir, 'summary') }, ctx.fetchImpl);
-    assert.equal(code, 0);
-    const out = fs.readFileSync(path.join(dir, 'out'), 'utf8');
-    assert.match(out, /^admitted=true$/m);
-    assert.doesNotMatch(out, /^verdict=TREE_ALREADY_TESTED$/m);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('C2: the gate step of a push landing of S exits 0 with admitted=false, so the heavy jobs are skipped', async () => {
-  const ctx = landedCase('clued-required-tests.yml');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tree-reuse-'));
-  try {
-    const eventPath = path.join(dir, 'event.json');
-    fs.writeFileSync(eventPath, JSON.stringify(ctx.event));
-    const code = await mainWith(['--mode', 'gate'], { ...ctx.env, GITHUB_EVENT_PATH: eventPath,
-      GITHUB_OUTPUT: path.join(dir, 'out'), GITHUB_STEP_SUMMARY: path.join(dir, 'summary') }, ctx.fetchImpl);
-    assert.equal(code, 0);
-    const out = fs.readFileSync(path.join(dir, 'out'), 'utf8');
-    assert.match(out, /^admitted=false$/m);
-    assert.match(out, /^verdict=TREE_ALREADY_TESTED$/m);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-// Guards: each runs the heavy jobs of the push of S, the staging notice naming exactly this code.
-const newerStagingRun = (c, change) => { const run = { ...structuredClone(c.stagingRun), id: STAGING_RUN_ID + 1, run_number: 1501, ...change };
-  c.staging.workflow_runs.push(run); c.staging.total_count += 1; };
-const STAGING_STILL_RUNS = [
-  ['S never ran on clued-train/staging', (c) => { c.staging = { total_count: 0, workflow_runs: [] }; }, 'staging_run_missing'],
-  ['S\'s staging run failed (a required job failed)', (c) => { c.stagingRun.conclusion = 'failure'; c.stagingJobs.jobs[1].conclusion = 'failure'; }, 'staging_run_not_passed'],
-  ['S\'s staging run is still running', (c) => { Object.assign(c.stagingRun, { status: 'in_progress', conclusion: null }); }, 'staging_run_not_passed'],
-  ['S\'s staging run was cancelled', (c) => { c.stagingRun.conclusion = 'cancelled'; }, 'staging_run_not_passed'],
-  ['a newer staging run of S failed after the pass', (c) => newerStagingRun(c, { conclusion: 'failure' }), 'staging_run_not_passed'],
-  ['a newer staging run of S is still running after the pass', (c) => newerStagingRun(c, { status: 'queued', conclusion: null }), 'staging_run_not_passed'],
-  ['S\'s staging run was not triggered by the train App', (c) => { c.stagingRun.actor = { login: 'tdoljyj', id: 52366662, type: 'User' }; }, 'staging_run_actor'],
-  ['S\'s staging run was triggered by another App', (c) => { c.stagingRun.actor = { login: 'github-actions[bot]', id: 41898282, type: 'Bot' }; }, 'staging_run_actor'],
-  ['the passing run is on another branch', (c) => { c.stagingRun.head_branch = 'main'; }, 'staging_run_identity'],
-  ['the passing run is of another commit', (c) => { c.stagingRun.head_sha = 'e'.repeat(40); }, 'staging_run_identity'],
-  ['the passing run is of another workflow', (c) => { c.stagingRun.path = '.github/workflows/hosted-required.yml'; }, 'staging_run_identity'],
-  ['the passing run is not a push run', (c) => { c.stagingRun.event = 'workflow_dispatch'; }, 'staging_run_identity'],
-  ['S\'s staging run passed with the heavy jobs skipped by its gate', (c) => { for (const job of c.stagingJobs.jobs.slice(1)) {
-    job.name = `${job.name}-skipped`; job.conclusion = 'skipped'; } }, 'required_jobs_not_passed'],
-  ['a listed job is missing from S\'s staging run', (c) => { c.stagingJobs.jobs.pop(); c.stagingJobs.total_count -= 1; }, 'required_jobs_not_passed'],
-  ['S\'s staging job list is incomplete', (c) => { c.stagingJobs.total_count += 1; }, 'job_listing_incomplete'],
-  ['S\'s staging run listing is incomplete', (c) => { c.staging.total_count += 1; }, 'staging_run_listing_incomplete'],
-  ['S\'s staging runs cannot be read', (c) => { c.routes[c.stagingRunsRoute] = { status: 403 }; }, 'github_request_failed@staging_runs:403'],
-  ['S\'s staging job list cannot be read', (c) => { c.routes[c.stagingJobsRoute] = new Error('offline'); }, 'github_request_threw@staging_jobs'],
-  ['the pusher is someone else', (c) => { c.env.GITHUB_ACTOR = 'someone'; }, 'push_context_not_eligible'],
-];
-for (const [label, mutate, code] of STAGING_STILL_RUNS) {
-  for (const workflow of ['clued-required-tests.yml', 'clued-required-tests-windows.yml']) {
-    test(`C2 guard (${workflow}): ${label} -> the heavy jobs run, reason ${code}`, async () => {
-      const ctx = landedCase(workflow, mutate);
-      const outcome = await treeReuseGate(ctx);
-      assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
-      assert.deepEqual(stagingNotices(outcome), [stagingNotice(code)]);
-      assert.deepEqual(rulesOrChecksRead(ctx), []);
-    });
-  }
-}
-
 // 甲2 (FABLE-same-tree-main-push-redesign-20261123 §3): during the scaffold the merge can land while the head's
 // same-tree PR run is still going (its gate waits for the admission, its heavy jobs start after the merge). The main
 // push runs no heavy job only when it sees that run's gate admitted: the gate job passed and every required job is
@@ -5143,7 +4990,12 @@ test('R2: a workflow with a PR trigger and a main push trigger is in the reuse t
     return pushHitsMain && (names.includes('pull_request') || names.includes('pull_request_target'));
   });
   // The reading finds every workflow of the table, so it is not blind.
-  for (const workflow of Object.keys(TARGETS)) assert.ok(both.includes(workflow), `${workflow} has both triggers`);
+  // 丁′ (Decision 3ba39ac0): the required-test workflows run on main and clued-train/staging pushes only, no PR trigger.
+  const pushOnly = (file) => {
+    const { names, pushHitsMain } = workflowTriggers(fs.readFileSync(path.join(dir, file), 'utf8'));
+    return names.join() === 'push' && pushHitsMain;
+  };
+  for (const workflow of Object.keys(TARGETS)) assert.ok(both.includes(workflow) || pushOnly(workflow), `${workflow} has both triggers, or main pushes only`);
   const outside = both.filter((file) => !Object.hasOwn(TARGETS, file));
   // The only exemption is the gate's own word that the file's bytes are frozen (changing it takes a registered
   // successor on trusted main first): its bootstrap ordinary Sources and its placement Source. No file name here.
@@ -5197,7 +5049,7 @@ test('T2: every required job of every gate-decided workflow of the reuse table i
   for (const workflow of ancestry) {
     const target = TARGETS[workflow];
     const text = fs.readFileSync(path.join(ROOT, '.github/workflows', workflow), 'utf8');
-    const jobs = workflowJobs(text).map((job) => job.name).filter((name) => name !== 'admission-gate');
+    const jobs = workflowJobs(text).map((job) => job.name).filter((name) => name !== 'admission-gate' && name !== 'place');
     assert.deepEqual([...target.jobs].sort(), [...jobs].sort(), `${workflow}: jobs and table agree`);
     // The required name is the job id, or <id>-skipped when the job does not run.
     for (const job of jobs) assert.ok(text.includes(`&& '${job}' || '${job}-skipped'`), `${workflow}: ${job} carries its required name`);
@@ -5328,25 +5180,6 @@ for (const [code, ask] of DIRECT_REASONS) {
   });
 }
 
-// C2 is not asked when the merged head's node run was refused by its gate or its gate never decided: that main push is the
-// tree's one real run on the nodes (the shadow seven, PLAN-targeted-balanced-allocation-20261130 §6 step 12), so nothing
-// of C2 is read and only the reuse notice is given.
-for (const workflow of WORKFLOWS) {
-  for (const [label, mutate, code] of [
-    ['the gate waited, then refused', (c) => { inFlight1239(c); const recorded = c.w.jobs; let reads = 0;
-      c.routes[c.jobsRoute] = () => (++reads === 1 ? gateWaitingJobs(c) : recorded); }, 'pr_run_not_admitted'],
-    ['the gate never decided', (c) => { inFlight1239(c); c.routes[c.jobsRoute] = () => gateWaitingJobs(c); }, 'pr_run_gate_undecided'],
-  ]) {
-    test(`C2 not asked (${workflow}): the merged head's node run - ${label} -> the main push runs once, ${code}, no C2 read`, async () => {
-      const ctx = treeReuseCase(workflow, mutate, TREE_REUSE_1239);
-      const outcome = await treeReuseGate(ctx);
-      assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
-      assert.deepEqual(outcome.notices.filter((notice) => notice.startsWith('main push ')), [reuseNotice(code)]);
-      assert.deepEqual(ctx.calls.filter((url) => url.includes('clued-train') || url.includes('/rules/') || url.includes('/check-runs')), []);
-    });
-  }
-}
-
 test('R3c: the reason vocabulary is closed - every code is in REASONS, and every code of clued-tree-reuse.mjs has a guard', async () => {
   const reuse = await import('./clued-tree-reuse.mjs');
   assert.ok(Array.isArray(reuse.REASONS) && Object.isFrozen(reuse.REASONS), 'REASONS is a frozen array');
@@ -5366,7 +5199,6 @@ test('R3c: the reason vocabulary is closed - every code is in REASONS, and every
   for (const code of reuse.REASONS) assert.ok(own.includes(code) || report.includes(code), `${code} is still produced`);
   const guarded = new Set([...STILL_RUNS.map((row) => row[2]), ...DIRECT_REASONS.map((row) => row[0].split('@')[0]), IN_FLIGHT_REASON,
     ...IN_FLIGHT_GUARDS.map((row) => row[2].split('@')[0]), 'pr_run_gate_undecided', 'pr_run_not_admitted',
-    ...STAGING_STILL_RUNS.map((row) => row[2].split('@')[0]),
     'github_request_failed', 'github_request_threw', 'unexpected_error']);
   for (const code of own) assert.ok(guarded.has(code), `${code} has a guard that expects it`);
   for (const family of ['github_request_failed', 'github_request_threw', 'unexpected_error']) assert.ok(own.includes(family), family);
@@ -5626,6 +5458,8 @@ test("N5 gate job on a hosted machine: exactly these bytes are registered before
   for (const file of ["clued-required-tests.yml", "clued-required-tests-windows.yml"]) {
     let text = fs.readFileSync(path.join(ROOT, ".github/workflows", file), "utf8").replace(/\r\n/g, "\n");
     const gateOf = (source) => workflowJobs(source).find((job) => job.name === "admission-gate").lines.join("\n");
+    // 丁′ (Decision 3ba39ac0): the required-test workflows lost their gate; nothing to derive.
+    if (!workflowJobs(text).some((job) => job.name === "admission-gate")) { assert.ok(GATE_JOB_SHA256.has(EITHER_ADMISSION_GATE_DIGEST)); continue; }
     // Once the workflow carries the hosted gate (the pull request after this one) there is nothing to derive.
     if (sha256Hex(gateOf(text)) === EITHER_ADMISSION_GATE_DIGEST) continue;
     const base = text;

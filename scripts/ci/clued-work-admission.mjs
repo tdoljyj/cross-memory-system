@@ -1410,6 +1410,10 @@ export function gateFindings(headText, baseText, { registeredPublisherTransition
     }
     return findings;
   }
+  // 丁′ (PLAN-cicd-endstate-v3-20261130 1.4, 2.2): a workflow that only a push to main or to the train's staging branch
+  // starts never runs a PR head, so it needs no admission gate: main is merged code, and the runner hook admits S on the
+  // train login and every member's admission. Any other trigger or branch keeps the gate.
+  if (triggersArePushToTrustedBranches(workflowTriggers(headText))) return [];
   const gate = jobs.find((job) => job.name === GATE_JOB);
   if (!gate) return ["admission_gate_missing"];
   const findings = [];
@@ -1745,6 +1749,19 @@ export function workflowTriggers(text) {
     if (lines[i].trim()) block.push(lines[i].trimEnd());
   }
   return block.join("\n");
+}
+
+const TRUSTED_PUSH_BRANCHES = new Set(["main", "clued-train/staging", "clued-train/staging-hosted"]);
+// 丁′ (Decision 3ba39ac0): the trigger block is exactly a push to main and/or the train's staging refs (clued-train/staging,
+// and clued-train/staging-hosted, where the train beat pushes S when no node runner is online: PLAN-s6v3-ding-followup-20261130
+// 第 2 条); such a workflow never runs on a pull request. Any other spelling reads as "not only these pushes".
+export const workflowRunsOnlyOnTrustedPushes = (text) => triggersArePushToTrustedBranches(workflowTriggers(text));
+function triggersArePushToTrustedBranches(triggers) {
+  const lines = triggers.split("\n");
+  if (lines.length !== 3 || lines[0] !== "on:" || lines[1] !== "  push:") return false;
+  const list = /^    branches: \[([a-z0-9/_-]+(?:, [a-z0-9/_-]+)*)\]$/.exec(lines[2]);
+  const branches = list ? list[1].split(", ") : [];
+  return branches.length > 0 && new Set(branches).size === branches.length && branches.every((branch) => TRUSTED_PUSH_BRANCHES.has(branch));
 }
 
 const PR_ONLY_TRIGGERS = /^(on|true)\s*:\s*(\[\s*)?(pull_request|workflow_dispatch)(\s*,\s*(pull_request|workflow_dispatch))*(\s*\])?\s*$/;
@@ -3354,14 +3371,9 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
       outcome.verdict = "TREE_ALREADY_TESTED";
       outcome.head_sha = env.GITHUB_SHA;
       outcome.tree_reuse = reused;
-      // C2: this very commit passed this workflow on clued-train/staging, in a run the train App triggered.
-      outcome.reasons = [reused.source_sha
-        ? `main push ${env.GITHUB_SHA}: this very commit already passed ${workflowFileOf(env)} in run ${reused.source_run_id} `
-          + `attempt ${reused.source_attempt} on clued-train/staging, triggered by the train App; the skipped heavy jobs `
-          + `do not qualify this main commit; "Re-run all jobs" runs them`
-        : `main push ${env.GITHUB_SHA}: tree ${reused.tested_tree} already passed ${workflowFileOf(env)} `
-          + `in run ${reused.source_run_id} attempt ${reused.source_attempt} of PR #${reused.source_pr}; `
-          + `prior PR evidence only, the skipped heavy jobs do not qualify this main commit; "Re-run all jobs" runs them`];
+      outcome.reasons = [`main push ${env.GITHUB_SHA}: tree ${reused.tested_tree} already passed ${workflowFileOf(env)} `
+        + `in run ${reused.source_run_id} attempt ${reused.source_attempt} of PR #${reused.source_pr}; `
+        + `prior PR evidence only, the skipped heavy jobs do not qualify this main commit; "Re-run all jobs" runs them`];
       return outcome;
     }
     // 甲2 (FABLE-same-tree-main-push-redesign-20261123 §3): the merged head's run of this very tree is still going
@@ -3379,7 +3391,6 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
       return outcome;
     }
     if (reused) outcome.notices.push(`main push tree reuse: ${reused.reason}; the heavy jobs run`);
-    if (reused && reused.staging_reason) outcome.notices.push(`main push staging run: ${reused.staging_reason}; the heavy jobs run`);
   }
   if (!PR_EVENTS.has(eventName)) {
     outcome.admitted = true;
@@ -3635,9 +3646,7 @@ function workflowFileOf(env) {
 // Rule 41ab823a by tree (FABLE-main-push-tree-reuse §2.2): the first attempt of a main push of a required-test
 // workflow in the reuse table (proof "ancestry") reuses the merged PR head's passing run of the same tree.
 // scripts/ci/clued-tree-reuse.mjs decides (no repository imports); it reads only GitHub's own records with this job's token and
-// returns run_heavy=true on anything it cannot prove. Null: not a subject, nothing was read. C2: failing that (and not
-// because the head's run was refused by its gate or undecided), the pushed commit's own passing run on
-// clued-train/staging, triggered by the train App (source_sha), is reused too.
+// returns run_heavy=true on anything it cannot prove. Null: not a subject, nothing was read.
 async function mainPushTreeReuse({ env, fetchImpl, sleep }) {
   const workflow = workflowFileOf(env);
   let reuse;
@@ -3655,15 +3664,8 @@ async function stagingRepairGate({ env, fetchImpl, outcome, attempt }) {
   const repository = env.GITHUB_REPOSITORY;
   const head = env.GITHUB_SHA;
   const runId = env.GITHUB_RUN_ID;
-  // The train App's login has one home, clued-tree-reuse.mjs (loaded as mainPushTreeReuse loads it).
-  let trainLogin;
-  try {
-    ({ TRAIN_LOGIN: trainLogin } = await import("./clued-tree-reuse.mjs"));
-  } catch (error) {
-    return refuse(`the train App identity could not be loaded (${error instanceof Error ? error.message : String(error)})`);
-  }
   if (!/^[a-f0-9]{40}$/.test(head ?? "") || !/^[0-9]{1,20}$/.test(runId ?? "")
-    || !env.GITHUB_TOKEN || typeof trainLogin !== "string" || env.GITHUB_ACTOR !== trainLogin)
+    || !env.GITHUB_TOKEN || env.GITHUB_ACTOR !== "clued-ci-checks-turing-20261018[bot]")
     return refuse("the S, run ID, token or train App actor is missing or invalid");
   let self;
   try {

@@ -108,6 +108,18 @@
       "class": "state",
       "reason": "当前指针、水位、心跳或计数：每个键一行，原地更新"
     },
+    "clued_private.ci_flaky_events_v1": {
+      "class": "ledger",
+      "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
+    },
+    "clued_private.ci_flaky_quarantine_v1": {
+      "class": "state",
+      "reason": "每条记录或每个实体一行的派生状态，原地更新，随实体数有界"
+    },
+    "clued_private.ci_flaky_runs_v1": {
+      "class": "ledger",
+      "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
+    },
     "clued_private.ci_green_ledger_v1": {
       "class": "pending",
       "owner": "规划：CI 运行痕迹封顶，与 ci_jobs_v1 同批定",
@@ -211,6 +223,10 @@
       "class": "ledger",
       "reason": "辅助工作流精确对象的发送与核对账本，保留效果键和回执以防历史事件重放导致重复派发"
     },
+    "clued_private.ci_train_batch_limit_v1": {
+      "class": "state",
+      "reason": "每个列车目标一行批上限，原地更新，行数随目标数有界"
+    },
     "clued_private.ci_train_batches_v2": {
       "class": "ledger",
       "reason": "保留封存成员、暂存、二分与结清记录，供重放请求和跨节点恢复核对"
@@ -222,6 +238,10 @@
     "clued_private.ci_train_check_effects_v2": {
       "class": "ledger",
       "reason": "保留普通检查的原票据、精确外部身份及撤回回执，防止重复发布或撤回错检查"
+    },
+    "clued_private.ci_train_executor_v1": {
+      "class": "state",
+      "reason": "每个项目一行，记托管执行者在节点表里占的那一行，原地更新，行数随项目数有界"
     },
     "clued_private.ci_train_front_v1": {
       "class": "state",

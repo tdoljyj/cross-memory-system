@@ -27,7 +27,7 @@ const env = (overrides = {}) => ({
 const prEvent = (base = "main", headRepo = { full_name: "o/r" }) => JSON.stringify({ pull_request: { number: 9,
   base: { ref: base, repo: { full_name: "o/r" } }, head: { sha: HEAD, ...(headRepo === "absent" ? {} : { repo: headRepo }) } } });
 
-test('bors staging: only the required-tests workflow pushed by App 5368905 may be considered off main', async () => {
+test('bors staging: only the required-tests workflows pushed by a train login (TRAIN_LOGINS) may be considered off main', async () => {
   const staging = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging',
     GITHUB_ACTOR: 'clued-ci-checks-turing-20261018[bot]',
     GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/clued-required-tests.yml@refs/heads/clued-train/staging' };
@@ -35,7 +35,7 @@ test('bors staging: only the required-tests workflow pushed by App 5368905 may b
     fetchImpl: async () => { throw Error('staging admission must not need a credential or network read'); },
     readFile: () => { throw Error('staging admission must not read credentials'); } });
   for (const changed of [
-    { GITHUB_ACTOR: 'o' }, { GITHUB_ACTOR: 'clued-admission[bot]' }, { GITHUB_ACTOR: '' },
+    { GITHUB_ACTOR: 'o' }, { GITHUB_ACTOR: 'other[bot]' }, { GITHUB_ACTOR: '' },
     { GITHUB_REF: 'refs/heads/clued-train/staging.tmp' }, { GITHUB_REF: 'refs/heads/feature' },
     { GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/other.yml@refs/heads/clued-train/staging' },
     { GITHUB_EVENT_NAME: 'schedule' }, { GITHUB_REPOSITORY: 'other/repo' },
@@ -1739,6 +1739,65 @@ test("提交 D: the hook and the gate word the resident's text alike (two copies
   for (const statuses of [[residentStatus(46, FIELD_RESIDENT), residentStatus(45, "旧"), residentStatus(47, "另一节点", "resident-queue/desk (info only)")],
     [residentStatus(48, "第一行\r\n第二行"), residentStatus(49, "x".repeat(400))], [], [residentStatus(50, FIELD_RESIDENT, "ci/other")], "x", null])
     assert.equal(hookModule.residentSaying(statuses), gateModule.residentSaying(statuses), JSON.stringify(statuses));
+});
+
+// 丁′③（PLAN-cicd-endstate-v3-20261130 2.2）：列车执行者只剩托管机上的“列车一拍”，身份是执行者 App 5164952；重套件工作流不再有
+// PR 运行，成员的准入就是托管准入 kooyumi-admission-verified@5164952。私有时 S 上的重套件落节点 runner，钩子要认这两样。
+// 修前：钩子只认 App 5368905 的 bot 推的 S，成员只认它的 kooyumi-work-admission 加本工作流的 PR 运行。
+const EXECUTOR_BOT = 'clued-admission[bot]';
+const HOSTED_ADMISSION = `${API}/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified`;
+const hostedCheck = (overrides = {}) => ({ id: 90, name: 'kooyumi-admission-verified', app: { id: 5164952, slug: 'clued-admission' },
+  head_sha: HEAD, status: 'completed', conclusion: 'success', started_at: RUN_CREATED, completed_at: RUN_CREATED,
+  external_id: 'pr:9:run:777', ...overrides });
+const executorStaging = (workflow = 'clued-required-tests.yml', ...checks) => {
+  const script = stagingScript();
+  script[RUN].body.actor = { login: EXECUTOR_BOT };
+  script[RUN].body.path = `.github/workflows/${workflow}`;
+  // 重套件没有 PR 触发：成员 head 上没有本工作流的 PR 运行，也没有节点准入。
+  script[`${API}/actions/workflows/${workflow}/runs?head_sha=${HEAD}&event=pull_request`] = { body: { total_count: 0, workflow_runs: [] } };
+  script[NATIVE] = { body: { total_count: 0, check_runs: [] } };
+  script[HOSTED_ADMISSION] = { body: { total_count: checks.length, check_runs: checks } };
+  return [script, { GITHUB_ACTOR: EXECUTOR_BOT, GITHUB_JOB: 'ci-suites',
+    GITHUB_WORKFLOW_REF: `o/r/.github/workflows/${workflow}@refs/heads/clued-train/staging` }];
+};
+
+test('丁′③私有夹具：执行者 bot 推到 clued-train/staging 的 S、成员凭 kooyumi-admission-verified@5164952 → 钩子放行', async () => {
+  for (const workflow of ['clued-required-tests.yml', 'clued-required-tests-windows.yml']) {
+    const { result } = await stagingRun(...executorStaging(workflow, hostedCheck()));
+    assert.equal(result.allow, true, `${workflow}: ${result.reason}`);
+    assert.deepEqual(result.execution_targets.map((target) => target.pr_ref), ['o/r#9']);
+  }
+  // 同名检查换了 App、绑到别的 PR、别的 head、红了、没结束、比 PR 早，或更新的一条是红的：都不算准入。
+  for (const change of [{ app: { id: 5368905, slug: 'kooyumi' } }, { app: { id: 15368 } }, { external_id: 'pr:10:run:777' },
+    { external_id: 'unbound' }, { head_sha: SHA }, { conclusion: 'failure' }, { status: 'in_progress', conclusion: null },
+    { name: 'kooyumi-work-admission' }, { started_at: '2020-01-01T00:00:00Z', completed_at: '2020-01-01T00:00:00Z' }]) {
+    const { result } = await stagingRun(...executorStaging('clued-required-tests.yml', hostedCheck(change)));
+    assert.equal(result.allow, false, JSON.stringify(change));
+  }
+  const newerRed = await stagingRun(...executorStaging('clued-required-tests.yml', hostedCheck(), hostedCheck({ id: 91, conclusion: 'failure' })));
+  assert.equal(newerRed.result.allow, false, '同一 PR 更新的一条托管准入是红的');
+  // 名单外的 bot 推的 S 仍不认。
+  const [script, overrides] = executorStaging('clued-required-tests.yml', hostedCheck());
+  script[RUN].body.actor = { login: 'other[bot]' };
+  assert.equal((await stagingRun(script, { ...overrides, GITHUB_ACTOR: 'other[bot]' })).result.allow, false);
+});
+
+test('丁′③列车登录名单只有一个出处：钩子单独安装，留的副本与 scripts/ci/clued-tree-reuse.mjs 的 TRAIN_LOGINS 逐字相同', async () => {
+  const { TRAIN_LOGINS } = await import('../ci/clued-tree-reuse.mjs');
+  const { TRAIN_LOGINS: hookCopy } = await import('./clued-runner-job-started.mjs');
+  assert.deepEqual([...hookCopy], [...TRAIN_LOGINS]);
+  assert.ok(TRAIN_LOGINS.includes(EXECUTOR_BOT), '执行者 App 5164952 的 bot 在名单里');
+  const source = fs.readFileSync(fileURLToPath(new URL('./clued-runner-job-started.mjs', import.meta.url)), 'utf8');
+  assert.doesNotMatch(source, /STAGING_ACTOR/, '钩子里不再另写一个暂存推送者');
+});
+
+test('丁′③PR 路由：改了工作流的 PR head 凭 kooyumi-admission-verified@5164952 也算准入', async () => {
+  const script = { ...nativeScript(), [HOSTED_ADMISSION]: { body: { total_count: 1, check_runs: [hostedCheck()] } } };
+  const { result } = await run({}, script);
+  assert.equal(result.allow, true, result.reason);
+  assert.match(result.reason, /hosted admission 90: succeeded/);
+  const red = { ...nativeScript(), [HOSTED_ADMISSION]: { body: { total_count: 1, check_runs: [hostedCheck({ external_id: 'pr:10:run:777' })] } } };
+  assert.equal((await run({}, red)).result.allow, false);
 });
 
 // Targeted-test admission (PLAN-targeted-balanced-allocation-20261130 §12.1, Decision d4d78dc5; V7's second kind of
