@@ -108,6 +108,18 @@
       "class": "state",
       "reason": "当前指针、水位、心跳或计数：每个键一行，原地更新"
     },
+    "clued_private.ci_flaky_events_v1": {
+      "class": "ledger",
+      "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
+    },
+    "clued_private.ci_flaky_quarantine_v1": {
+      "class": "state",
+      "reason": "每条记录或每个实体一行的派生状态，原地更新，随实体数有界"
+    },
+    "clued_private.ci_flaky_runs_v1": {
+      "class": "ledger",
+      "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
+    },
     "clued_private.ci_green_ledger_v1": {
       "class": "pending",
       "owner": "规划：CI 运行痕迹封顶，与 ci_jobs_v1 同批定",
