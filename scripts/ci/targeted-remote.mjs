@@ -281,7 +281,7 @@ export async function startRemote({ root, suite, files, base, env = process.env,
   const visibility = seen.status === 0 ? String(seen.stdout).trim() : undefined;
   // 工作流不在默认分支上（合入之前）或已停用：派不出去，也就不推快照。
   const workflow = await gh(['api', `repos/${REPOSITORY}/actions/workflows/${WORKFLOW}`, '--jq', '.state']);
-  if (workflow.status !== 0 && /HTTP 404|Not Found/i.test(workflow.stderr)) return skip(`${WORKFLOW} 不在默认分支上`);
+  if (workflow.status !== 0 && /HTTP 404/.test(workflow.stderr)) return skip(`${WORKFLOW} 不在默认分支上`);
   if (workflow.status !== 0) return skip(`gh 不可用（${oneLine(workflow.stderr) || `退出 ${workflow.status}`}）`);
   if (String(workflow.stdout).trim() !== 'active') return skip(`${WORKFLOW} 未启用（${oneLine(workflow.stdout)}）`);
   const queued = await queuedJobsElsewhere(api);
