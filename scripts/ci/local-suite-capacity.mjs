@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -32,18 +32,40 @@ const GIB = 1024 ** 3;
 const DEFAULT_SUITE_BYTES = SUITE_NEEDS.memGiB * GIB;
 const peakFile = (directory, suite, mode) => path.join(directory, PEAK_DIRECTORY, `${mode}-${suite}`);
 
-// mode: 'full' or 'targeted'. The memory a suite of this mode needs is its last
-// recorded Job peak plus the margin, or the 8 GiB fallback without one.
-export function suiteNeeds(suite, mode, directory) {
-  if (!directory) return { memory: DEFAULT_SUITE_BYTES, peak: null };
-  let text;
-  try { text = readFileSync(peakFile(directory, suite, mode), 'utf8').trim(); } catch (error) {
-    if (error.code !== 'ENOENT') console.error(`local suite ${suite}: memory peak unreadable, needs 8 GiB (${error.code ?? error.message})`);
-    return { memory: DEFAULT_SUITE_BYTES, peak: null };
-  }
+function readPeak(file) {
+  const text = readFileSync(file, 'utf8').trim();
   const peak = /^\d+$/.test(text) ? Number(text) : NaN;
-  if (!(Number.isSafeInteger(peak) && peak > 0)) return { memory: DEFAULT_SUITE_BYTES, peak: null };
-  return { memory: Math.ceil(peak * (1 + PEAK_MARGIN)), peak };
+  return Number.isSafeInteger(peak) && peak > 0 ? peak : null;
+}
+
+// mode: 'full' or 'targeted'. The memory a suite of this mode needs is its last
+// recorded Job peak plus the margin. A suite without its own record takes the
+// largest peak recorded for any suite, and only an empty record falls back to
+// 8 GiB: at rollout every suite lacks history, and one finished run is enough.
+export function suiteNeeds(suite, mode, directory) {
+  const fallback = { memory: DEFAULT_SUITE_BYTES, peak: null };
+  if (!directory) return fallback;
+  const warn = (error) => console.error(`local suite ${suite}: memory peaks unreadable (${error.code ?? error.message})`);
+  let peak = null;
+  try { peak = readPeak(peakFile(directory, suite, mode)); } catch (error) {
+    if (error.code !== 'ENOENT') warn(error);
+  }
+  if (peak === null) {
+    const recorded = path.join(directory, PEAK_DIRECTORY);
+    let names = [];
+    try { names = readdirSync(recorded).filter((name) => !name.endsWith('.tmp')); } catch (error) {
+      if (error.code !== 'ENOENT') warn(error);
+    }
+    for (const name of names) {
+      try {
+        const other = readPeak(path.join(recorded, name));
+        if (other !== null && (peak === null || other > peak)) peak = other;
+      } catch (error) {
+        if (error.code !== 'ENOENT') warn(error);
+      }
+    }
+  }
+  return peak === null ? fallback : { memory: Math.ceil(peak * (1 + PEAK_MARGIN)), peak };
 }
 
 // Keeps only the last peak. A failure leaves the need at its previous value.

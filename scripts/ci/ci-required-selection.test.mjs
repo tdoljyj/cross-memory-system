@@ -1050,7 +1050,7 @@ test('Windows suite capacity deducts only the unused part of each live holder re
     'a holder without a published need (legacy ticket) keeps the 8 GiB default');
   assert.deepEqual(suiteCapacityShortfalls(need, { ...sample, physical: 8 * gib }, [holder(9 * gib)]), [],
     'a holder above its reservation is already inside the sample and is not deducted again');
-  assert.deepEqual(suiteCapacityShortfalls(need, { ...sample, cpu: 2 }, [holder(0.4e9), holder(0.4e9)]), [],
+  assert.deepEqual(suiteCapacityShortfalls(need, { physical: 64 * gib, commit: 64 * gib, cpu: 2 }, [holder(0.4e9), holder(0.4e9)]), [],
     'live suites take no extra CPU: their load is already in the idle sample and they run below normal priority');
   assert.deepEqual(suiteCapacityShortfalls(need, { ...sample, cpu: 1.9 }, []), ['CPU'], 'the new suite still needs its own cores');
 });
@@ -1077,9 +1077,43 @@ test('Windows suite need is the last measured Job peak of the same suite and mod
     const large = suiteNeeds('production-schema', 'targeted', directory).memory;
     assert.equal(large, Math.ceil(9e9 * 1.15));
     assert.ok(suiteCapacityShortfalls(need(large), sample, [{ need: large, used: 0.4e9 }]).includes('physical memory'));
-    assert.equal(suiteNeeds('production-schema', 'full', directory).memory, 8 * gib, 'no peak of this mode keeps 8 GiB');
+    assert.equal(suiteNeeds('production-schema', 'full', directory).memory, Math.ceil(9e9 * 1.15),
+      'without its own peak a suite takes the largest recorded peak');
     assert.equal(suiteNeeds('production-schema', 'targeted', path.join(directory, 'missing')).memory, 8 * gib);
   }
+});
+
+test('Windows suite that never ran takes the largest recorded peak, and 8 GiB only while no peak is recorded', async (t) => {
+  // At rollout every suite lacks its own history. One recorded peak of another suite (0.5 GB) is enough to let a new
+  // suite in next to a first-round holder that still reserves 8 GiB: 13.8 GB usable, the holder has used 0.4 GB.
+  const { suiteNeeds, suiteCapacityShortfalls } = await import('./local-suite-capacity.mjs');
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-suite-peaks-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const gib = 1024 ** 3;
+  const peaks = path.join(directory, 'clued-local-suite-peak-v1');
+  mkdirSync(peaks);
+  assert.equal(suiteNeeds('never-ran', 'targeted', directory).memory, 8 * gib, 'an empty peak directory keeps 8 GiB');
+  writeFileSync(path.join(peaks, 'targeted-other-suite'), '500000000');
+  writeFileSync(path.join(peaks, 'full-other-suite.1-x.tmp'), '90000000000');
+  const memory = suiteNeeds('never-ran', 'targeted', directory).memory;
+  assert.equal(memory, Math.ceil(0.5e9 * 1.15), 'an unfinished temporary record is not a peak');
+  const sample = { physical: 13.8e9, commit: 24e9, cpu: 17.8 };
+  assert.deepEqual(suiteCapacityShortfalls({ physical: memory, commit: memory, cpu: 2 }, sample, [{ need: 8 * gib, used: 0.4e9 }]), []);
+});
+
+test('Windows suite records its Job peak after a red run too', { skip: process.platform !== 'win32' }, async (t) => {
+  const { directory, command } = pregrantFixture(t);
+  writeFileSync(path.join(directory, 'worker.mjs'), `export function executeSuite() {
+    const held = Buffer.alloc(${64 * 1024 ** 2}, 1);
+    return held[0] === 1 ? 1 : 0;
+  }
+`);
+  const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+  const capacity = { needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }), production: () => null,
+    sample: () => ({ physical: 1, commit: 1, cpu: 1 }) };
+  assert.equal(await withLocalSuiteSlot('red-run', command, { directory, capacity }), 1);
+  const peak = Number(readFileSync(path.join(directory, 'clued-local-suite-peak-v1', 'full-red-run'), 'utf8'));
+  assert.ok(peak >= 64 * 1024 ** 2, `recorded peak ${peak}`);
 });
 
 for (const scenario of ['measured', 'unreadable', 'production']) {
