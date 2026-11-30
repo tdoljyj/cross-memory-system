@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as admission from './clued-work-admission.mjs';
 import { ADMISSION_APP_ID, APP_CHECK_NAME, INDEPENDENT_ADMISSION_APP_ID, INDEPENDENT_ADMISSION_CHECK, MAIN_MERGE_CHECK, OWNER_REVIEW_RPC, evaluate, gate, mainMergeExternalId, parseMainMergeExternalId, resolvePublicSupabaseConfig } from './clued-work-admission.mjs';
-import { GITHUB_ACTIONS_APP_ID, main as frontMergeMain, pendingAuthorizationLine, renderSummary, runFrontMainMerge } from './clued-front-main-merge.mjs';
+import { GITHUB_ACTIONS_APP_ID, main as frontMergeMain, pendingAuthorizationLine, renderSummary, residentDependentChecks, runFrontMainMerge } from './clued-front-main-merge.mjs';
 import { ciWorkflows } from './clued-merge-slot-ci.mjs';
 import { NON_PR_CONTROL_FILES, NON_PR_CONTROL_SOURCE_PATH, classifyNonPrControlWorkflowSource, parseNonPrControlCatalogue } from './clued-non-pr-control-source.mjs';
 import { recognizeCatalogueWorkflow } from './clued-source-only-workflow.mjs';
@@ -2256,4 +2256,129 @@ test('§3.3: the hosted copy runs when hosted-required completes; never on a pul
   assert.doesNotMatch(on, /pull_request/);
   assert.match(on, /\n  schedule:\n    - cron: /, 'the schedule stays, for idle, naming and a lost event');
   assert.match(text, /\n    if: needs\.scaffold-phase\.outputs\.in_force == 'true' && github\.ref == 'refs\/heads\/main'\n/);
+});
+
+// R1 (PLAN-admission-deadlock-20261129; task 2ca37bb4). On 11-29 the only node was taken out for maintenance: a node that is not ACTIVE
+// defers every batch (resident executor.mjs#nodeGate), so kooyumi-work-admission of App 5368905, the scaffold ruleset's eighth
+// required check since 修订 6, was never posted again, and no pull request could merge, the one mending the node included. The eighth
+// check becomes the hosted admission (kooyumi-admission-verified of App 5164952, clued-work-admission.yml on a GitHub-hosted runner,
+// the same evaluator the resident runs). The fixture is GitHub's reply of 11-25 with that one entry changed.
+const FIXTURES = 'work/actions-hosted-migration/independent-ci-v1/test/fixtures';
+const R1_RULES = JSON.parse(fs.readFileSync(path.join(ROOT, FIXTURES, 'main-rules-scaffold-r1-20261129.json'), 'utf8'));
+const R6_RULES = JSON.parse(fs.readFileSync(path.join(ROOT, FIXTURES, 'main-rules-scaffold-20261125.json'), 'utf8'));
+const requiredOf = rules => rules.find(rule => rule.type === 'required_status_checks').parameters.required_status_checks;
+function r1Train(rules = R1_RULES) { const w = train(); w.pins = {}; w.required = requiredOf(rules); return w; }
+// What a node leaves on a head when it stops working on it: its last page status, pending, never rewritten.
+const residentLeft = (w, head, description, at) => w.heads.get(head).statuses.push({ context: 'resident-queue/turing (info only)', state: 'pending',
+  description, ...residentStatusAt(at) });
+const stateIn = (r, pr) => r.train.members.find(m => m.pr === pr).state;
+const HOSTED_ORDER_1125 = ['hosted-ci-suites', 'hosted-ci-suites-windows', 'hosted-clued-cloud-tests', 'hosted-migration-verify', 'hosted-gitleaks',
+  'hosted-trivy', 'hosted-contract-placement'];
+
+test('R1: the rules after the change are the scaffold ruleset with the eighth check the hosted admission, nothing else moved', () => {
+  assert.deepEqual(requiredOf(R1_RULES), [...HOSTED_ORDER_1125.map(context => ({ context, integration_id: GITHUB_ACTIONS_APP_ID })),
+    { context: APP_CHECK_NAME, integration_id: ADMISSION_APP_ID }]);
+  assert.deepEqual(requiredOf(R6_RULES).slice(0, 7), requiredOf(R1_RULES).slice(0, 7));
+  assert.deepEqual(R1_RULES.filter(rule => rule.type !== 'required_status_checks'), R6_RULES.filter(rule => rule.type !== 'required_status_checks'));
+});
+
+test('R1: the resident deferred and its admission missing or failed, the hosted admission green: the head is the front, and after its merge the next is brought', async () => {
+  for (const residentCheck of [null, 'failure']) {
+    const w = r1Train();
+    assert.equal((await phaseOutput(w)).output, 'in_force=true\n');
+    const front = sha(0x1419);
+    w.open(1419, { head: front, contains: T, at: w.now - 5 * MIN, auto: '2026-11-29T00:00:00Z', parents: [BASE, T] });
+    hostedGreen(w)(front); w.check(front, APP_CHECK_NAME, 'success', ADMISSION_APP_ID);
+    if (residentCheck) w.check(front, INDEPENDENT_ADMISSION_CHECK, residentCheck, INDEPENDENT_ADMISSION_APP_ID);
+    residentLeft(w, front, '当班：排队中', w.now - 5 * MIN);
+    w.open(1420, { head: sha(0x1420), auto: '2026-11-29T01:00:00Z' });
+    // The self-hosted copy changes nothing under these rules; the hosted copy reads the front as green and waits for GitHub's merge.
+    const self = await w.run();
+    assert.equal(self.result, 'none', JSON.stringify(self)); assert.match(self.reason, /脚手架规则集在用，由托管副本带车头/);
+    let r = await w.run({}, SCAFFOLD);
+    assert.equal(r.result, 'none', JSON.stringify(r)); assert.match(r.reason, /#1419 contains main and is under way/);
+    assert.equal(stateIn(r, 1419), 'front', statesOf(r)); assert.deepEqual(w.brought(), []);
+    w.now += 45 * MIN;   // green stays the front however long GitHub takes: never idle, never red
+    r = await w.run({}, SCAFFOLD);
+    assert.equal(stateIn(r, 1419), 'front', statesOf(r)); assert.deepEqual(w.brought(), []);
+    w.merged(1419);
+    r = await w.run({}, SCAFFOLD);
+    assert.equal(r.result, 'merged', JSON.stringify(r)); assert.equal(r.pr, 1420); assert.deepEqual(w.brought(), [1420]);
+  }
+});
+
+function sceneLeftPending(rules) {
+  const w = r1Train(rules);
+  const stuck = sha(0x1409), old = { started_at: iso(w.now - 39 * MIN) };
+  w.open(1409, { head: stuck, contains: T, at: w.now - 40 * MIN, auto: '2026-11-29T00:00:00Z', parents: [BASE, T] });
+  // One hosted required check never ran on it and nothing is queued or running: nothing will finish this head.
+  for (const name of HOSTED.filter(name => name !== 'hosted-trivy')) w.check(stuck, name, 'success', GITHUB_ACTIONS_APP_ID, old);
+  w.check(stuck, APP_CHECK_NAME, 'success', ADMISSION_APP_ID, old);
+  residentLeft(w, stuck, '当班：排队中', w.now - 39 * MIN);
+  w.open(1417, { head: sha(0x1417), auto: '2026-11-29T01:00:00Z' });
+  return w;
+}
+
+test('R1 (修前必红): with the hosted admission required, what the resident left pending on a head is not under way: the head is idle and the next is brought', async () => {
+  const w = sceneLeftPending(R1_RULES);
+  const r = await w.run({}, SCAFFOLD);
+  assert.match(stateIn(r, 1409), /^idle(?:; stalled: posted)?$/, statesOf(r));   // idle, and named on its pull request as stalled
+  assert.equal(r.result, 'merged', JSON.stringify({ result: r.result, reason: r.reason })); assert.equal(r.pr, 1417); assert.deepEqual(w.brought(), [1417]);
+  // While the rules require the resident's own admission (修订 6) its pending status is under way as before.
+  const before = sceneLeftPending(R6_RULES);
+  const kept = await before.run({}, SCAFFOLD);
+  assert.equal(kept.result, 'none', JSON.stringify(kept)); assert.equal(stateIn(kept, 1409), 'front', statesOf(kept));
+});
+
+function sceneLeftRefusal(rules) {
+  const w = r1Train(rules);
+  const head = sha(0x1418);
+  w.open(1418, { head, auto: '2026-11-29T00:00:00Z' });
+  // The node's refusal of three hours ago, no node on duty since to confirm or replace it; the hosted admission has not judged this
+  // head (the workflow was enabled after its last push).
+  residentLeft(w, head, REFUSED_TEXT, w.now - 180 * MIN);
+  return w;
+}
+
+test('R1 (修前必红): with the hosted admission required, a refusal the resident left behind does not keep a head from being brought', async () => {
+  const w = sceneLeftRefusal(R1_RULES);
+  const r = await w.run({}, SCAFFOLD);
+  assert.equal(r.result, 'merged', JSON.stringify({ result: r.result, reason: r.reason, states: statesOf(r) })); assert.equal(r.pr, 1418);
+  assert.ok(!w.calls.some(c => /\/statuses(?:\?|$)/.test(c.route)), 'the status history is not read for the resident');
+  // While the rules require the resident's own admission it is held as before, until a node on duty says more.
+  const before = sceneLeftRefusal(R6_RULES);
+  const kept = await before.run({}, SCAFFOLD);
+  assert.equal(kept.result, 'none', JSON.stringify(kept)); assert.match(stateIn(kept, 1418), /准入拒绝状态待核实/, statesOf(kept)); assert.deepEqual(before.brought(), []);
+});
+
+// R4 (the same plan): the required checks of the merge channel never need a resident node on duty, so the pull request that mends
+// the nodes can merge whatever state they are in.
+test('R4: no required check of the merge channel needs a self-hosted resident node on duty', () => {
+  assert.deepEqual(residentDependentChecks(R1_RULES), []);
+  // The rules of 11-25 to 11-29 fail this: their admission is published only by a node on duty (the deadlock of 11-29).
+  assert.deepEqual(residentDependentChecks(R6_RULES), [INDEPENDENT_ADMISSION_CHECK]);
+  // A required check pinned to nobody has no publisher to hold to it.
+  assert.deepEqual(residentDependentChecks([{ type: 'required_status_checks', parameters: { required_status_checks: [{ context: 'x' }, { context: 'y', integration_id: -1 }] } }]), ['x', 'y']);
+  // Each required check has its publisher on GitHub-hosted runners: a job of hosted-required.yml under that very name, or the
+  // hosted admission, posted as the clued-admission App by clued-work-admission.yml on pull_request_target.
+  const read = file => fs.readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8');
+  const hosted = read('hosted-required.yml'), admissionFlow = read('clued-work-admission.yml');
+  for (const [file, text] of [['hosted-required.yml', hosted], ['clued-work-admission.yml', admissionFlow], ['clued-front-main-merge-hosted.yml', read('clued-front-main-merge-hosted.yml')]]) {
+    const runners = [...text.matchAll(/^ +runs-on: *(.+)$/gm)].map(m => m[1].trim());
+    assert.ok(runners.length > 0, file);
+    for (const runner of runners) assert.match(runner, /^(?:ubuntu-(?:slim|latest|[0-9]{2}\.[0-9]{2})|windows-[0-9]{4})$/, `${file}: runs-on ${runner}`);
+  }
+  const jobNames = new Set([...hosted.matchAll(/^    name: (hosted-[a-z0-9-]+)$/gm)].map(m => m[1]));
+  for (const { context, integration_id } of requiredOf(R1_RULES)) {
+    if (integration_id === GITHUB_ACTIONS_APP_ID) assert.ok(jobNames.has(context), `hosted-required.yml has no job named ${context}`);
+    else assert.deepEqual([context, integration_id], [APP_CHECK_NAME, ADMISSION_APP_ID]);
+  }
+  assert.match(admissionFlow, /\non:\n  pull_request_target:\n/);
+  assert.match(admissionFlow, /\n        run: node scripts\/ci\/clued-work-admission\.mjs --mode app-check\n/);
+  // Its self-test runs on a depth-1 checkout of main: a test file that asks Git for history fails there and nothing is admitted
+  // (run 46269137520, 11-29).
+  const selfTest = /\n +node --test ((?:[A-Za-z0-9_.\/-]+\.test\.mjs ?)+)\n/.exec(admissionFlow)?.[1].trim().split(' ');
+  assert.ok(selfTest?.length > 0, 'the self-test step names its files');
+  assert.doesNotMatch(admissionFlow, /fetch-depth/);
+  for (const file of selfTest) assert.doesNotMatch(fs.readFileSync(path.join(ROOT, file), 'utf8'), /(?:spawnSync|execFileSync|execSync)\(\s*["'`]git\b/, `${file} runs git`);
 });

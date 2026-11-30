@@ -329,27 +329,31 @@ const evaluateIn = (options) => {
   return evaluate({ workspace: ROOT, ...options, fetchImpl });
 };
 
-// PR #1383 was main's tip, verified by ls-remote and Git object lookup.
-// Keep the test independent of the checked-out registry and of the network.
+// PR #1383 was main's tip (816b2ed9), the first with the train v2 control sources; the catalogue installed then was c28b21dc's.
+// The hosted admission workflow runs this file as its self-test on a depth-1 checkout of main (clued-work-admission.yml), where
+// neither commit exists: `git show <commit>:<registry>` exits 128 there (run 46269137520, 2026-11-29: every pull request NOT
+// ADMITTED). So the test reads no Git history and no network: main's registry is the checked-out file, and the installed catalogue
+// is that file less what #1383 added (the train_v2_ sources and their roles), which is c28b21dc's registry field for field.
 const CONTROL_REPO = "tdoljyj/cross-memory-system";
 const CONTROL_MAIN = "816b2ed9b2f78ba8439d64d348054e05f027cee8";
-const CONTROL_INSTALLED = "c28b21dc0f02dff5b3fb4f2c83e2545ac06bb98e";
 const CONTROL_REGISTRY = "scripts/ci/clued-control-workflow-sources.json";
-const CONTROL_BLOB = "b89de3d30a0856dda4571550ccbdc7e2c42e7bde";
 const CONTROL_TREE = "e1dfaf024a1afb4983ec07f70a611b0c44f2eb4d";
 const CONTROL_SCRIPTS = "e95b80bb3bcdb1e4071e7b6d9ded52943f8fc9d2";
 const CONTROL_CI = "4264f567c704b73f148c77e454b36fbbc6269759";
 
-function gitControlBytes(commit) {
-  const result = spawnSync("git", ["show", `${commit}:${CONTROL_REGISTRY}`], { cwd: ROOT });
-  assert.equal(result.status, 0, result.stderr?.toString());
-  return result.stdout;
+function controlRegistries() {
+  const bytes = fs.readFileSync(path.join(ROOT, CONTROL_REGISTRY));
+  const older = JSON.parse(bytes);
+  for (const [file, workflow] of Object.entries(older.workflows)) {
+    for (const source of workflow.sources.filter(source => source.source_kind.startsWith("train_v2_"))) delete older.roles[file]?.[source.workflow_blob];
+    workflow.sources = workflow.sources.filter(source => !source.source_kind.startsWith("train_v2_"));
+  }
+  return { bytes, installed: Buffer.from(JSON.stringify(older)) };
 }
 
 test("admission accepts the exact controls preregistered on main even if absent from the installed catalogue", async t => {
-  const bytes = gitControlBytes(CONTROL_MAIN);
-  assert.equal(workflowBlob(bytes.toString("utf8")), CONTROL_BLOB);
-  const installed = gitControlBytes(CONTROL_INSTALLED);
+  const { bytes, installed } = controlRegistries();
+  const CONTROL_BLOB = workflowBlob(bytes.toString("utf8"));
   const registry = JSON.parse(bytes), oldRegistry = JSON.parse(installed);
   const files = [".github/workflows/clued-merge-executor.yml", ".github/workflows/clued-merge-slot-ci.yml"];
   const api = `https://api.test/repos/${CONTROL_REPO}`;
