@@ -143,7 +143,6 @@ function slotFixture(t) {
           directory: \${JSON.stringify(process.env.SLOT_FIXTURE_QUEUE)}, waitMs: Number(process.env.SLOT_FIXTURE_WAIT),
           holdMs: Number(process.env.SLOT_FIXTURE_HOLD), probeMs: 200, signal: stop.signal,
           capacity: {
-            needs: { physical: 1, commit: 1, cpu: 1 },
             needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }),
             sample: () => JSON.parse(process.env.SLOT_FIXTURE_ROOM),
             production: () => {
@@ -1020,7 +1019,6 @@ test('Windows pregrant checks fresh resource headroom after the guard is ready',
     const stop = new AbortController();
     let samples = 0;
     const capacity = {
-      needs: { physical: 1, commit: 1, cpu: 1 },
       needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }),
       production: () => null,
       sample: () => {
@@ -1096,7 +1094,6 @@ for (const scenario of ['measured', 'unreadable', 'production']) {
       let productions = 0;
       const asked = [];
       const capacity = {
-        needs: { physical: 8, commit: 8, cpu: 1 },
         needsFor: () => ({ physical: 8, commit: 8, cpu: 1 }),
         production: () => {
           if (scenario !== 'production') return null;
@@ -1227,7 +1224,6 @@ test('Windows suite above its measured need stops when host memory is short and 
     const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
     let guards = 0;
     const capacity = {
-      needs: { physical: 64 * 1024 ** 2, commit: 64 * 1024 ** 2, cpu: 1 },
       needsFor: () => ({ physical: 64 * 1024 ** 2, commit: 64 * 1024 ** 2, cpu: 1 }),
       // The first guard sees the host below its suspend line; the requeued one does not.
       get suspend() { return ++guards === 1 ? Number.MAX_SAFE_INTEGER : 0; },
@@ -1286,7 +1282,7 @@ for (const phase of ['ready', 'drain']) {
       const markers = watch(directory);
       const result = withLocalSuiteSlot(`stalled-${phase}`, command, {
         directory, signal: stop.signal, guardTimeoutMs: 1_000,
-        capacity: { needs: { physical: 1, commit: 1, cpu: 1 }, needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }), production: () => null, sample: () => ({ physical: 1, commit: 1, cpu: 1 }) },
+        capacity: { needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }), production: () => null, sample: () => ({ physical: 1, commit: 1, cpu: 1 }) },
       }).then((code) => ({ code }), (error) => ({ error }));
       try {
         if (phase === 'drain') {
