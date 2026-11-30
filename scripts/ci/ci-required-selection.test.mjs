@@ -167,7 +167,7 @@ function slotFixture(t) {
   });
   function start(name, {
     waitMs = 25_000, holdMs = 35_000, ci, tree = false, probeErrors = 0, probeAfter = 0, suite = 'retrigger-counter', mode = '--run', body = null, named = null, extraFiles = {},
-    extraEnv = {}, startupDelayMs = 0, prepare, onlyNamed = false, runtimeReader, room = 2, resources = {}, denyJobProbe = false, consoleCancel = false,
+    extraEnv = {}, startupDelayMs = 0, prepare, onlyNamed = false, runtimeReader, room = 2, resources = {}, denyJobProbe = false, consoleCancel = false, fail = false,
   } = {}) {
     const root = path.join(dir, name);
     const scripts = path.join(root, 'scripts', 'ci');
@@ -193,7 +193,8 @@ function slotFixture(t) {
         if (launched.error || launched.status !== 0) throw new Error('cannot launch fixture descendant');
       }
       writeFileSync('ready', '');
-      const poll = setInterval(() => { if (existsSync('release')) clearInterval(poll); }, 20);
+      // fail: the released probe ends red, so the exit code shows the test result.
+      const poll = setInterval(() => { if (existsSync('release')) { clearInterval(poll); if (${fail}) process.exitCode = 1; } }, 20);
       setTimeout(() => { clearInterval(poll); process.exitCode = 1; }, 35_000).unref();
     `;
     writeFileSync(path.join(scripts, 'retrigger-counter.test.mjs'), body ?? probe);
@@ -3706,6 +3707,46 @@ test('run-files 9: the named test file decides the exit code in a real run', asy
   const green = start('green', { mode: '--run-files', body: 'process.exitCode = 0;\n' });
   assert.deepEqual(await green.done, [0, null]);
   assert.match(green.output(), /不是套件结论/);
+});
+
+// The base is the commit read when the run starts (CI_BASE_SHA: plan.base). Another worktree's fetch moves the shared
+// refs/remotes/origin/main while the tests run; that is not an input of this run and must not turn a result into exit 2.
+const fixtureCommitIdentity = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid'];
+const advanceOriginMain = (root) => {
+  const next = fixtureGit(root, ...fixtureCommitIdentity, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'fetched main');
+  fixtureGit(root, 'update-ref', 'refs/remotes/origin/main', next);
+};
+
+for (const onlyNamed of [false, true]) {
+  test(`run-files 9a${onlyNamed ? ' --only-named' : ''}: origin/main fetched forward during the run keeps the test result`,
+    { skip: onlyNamed && process.platform !== 'win32' }, async (t) => {
+      const start = slotFixture(t);
+      for (const [name, fail, code] of [['main-moved-green', false, 0], ['main-moved-red', true, 1]]) {
+        const run = start(name + (onlyNamed ? '-only' : ''), { mode: '--run-files', onlyNamed, fail });
+        await waitForSlotFixture(run, run.ready);
+        advanceOriginMain(run.root);
+        run.release();
+        assert.deepEqual(await run.done, [code, null], run.output());
+        assert.doesNotMatch(run.output(), /输入已变/);
+      }
+    });
+}
+
+test('run-files 9b: HEAD moved, named bytes changed or a file added during the run still exits 2', async (t) => {
+  const start = slotFixture(t);
+  const changes = {
+    'head-moved': (root) => fixtureGit(root, ...fixtureCommitIdentity, 'commit', '--quiet', '--no-gpg-sign', '--allow-empty', '-m', 'moved'),
+    'bytes-changed': (root) => fixtureWrite(root, 'scripts/ci/retrigger-counter.test.mjs', '// changed\n'),
+    'file-added': (root) => fixtureWrite(root, 'scripts/ci/added-during-run.txt', 'new\n'),
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const run = start(name, { mode: '--run-files' });
+    await waitForSlotFixture(run, run.ready);
+    change(run.root);
+    run.release();
+    assert.deepEqual(await run.done, [2, null], name + '\n' + run.output());
+    assert.match(run.output(), /输入已变，请重算/, name);
+  }
 });
 
 test('run-files 10: only the named file of a multi-file suite reaches the worker and runs', async (t) => {
