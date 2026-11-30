@@ -3461,6 +3461,51 @@ test('run-files 9: the named test file decides the exit code in a real run', asy
   assert.match(green.output(), /不是套件结论/);
 });
 
+// The base is the commit read when the run starts (CI_BASE_SHA: plan.base). Another worktree's fetch moves the shared
+// refs/remotes/origin/main while the tests run; that is not an input of this run and must not turn a result into exit 2.
+const fixtureCommitIdentity = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid'];
+const advanceOriginMain = (root) => {
+  const next = fixtureGit(root, ...fixtureCommitIdentity, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'fetched main');
+  fixtureGit(root, 'update-ref', 'refs/remotes/origin/main', next);
+};
+
+for (const onlyNamed of [false, true]) {
+  test(`run-files 9a${onlyNamed ? ' --only-named' : ''}: origin/main fetched forward during the run keeps the test result`,
+    { skip: onlyNamed && process.platform !== 'win32' }, async (t) => {
+      const start = slotFixture(t);
+      for (const [name, body, code] of [['main-moved-green', null, 0], ['main-moved-red', 'red', 1]]) {
+        const run = start(name + (onlyNamed ? '-only' : ''), { mode: '--run-files', onlyNamed, body: body && `
+          import { existsSync, writeFileSync } from 'node:fs';
+          writeFileSync('ready', '');
+          await new Promise((resolve) => { const poll = setInterval(() => { if (existsSync('release')) { clearInterval(poll); resolve(); } }, 20); });
+          throw new Error('fails on its own');
+        ` });
+        await waitForSlotFixture(run, run.ready);
+        advanceOriginMain(run.root);
+        run.release();
+        assert.deepEqual(await run.done, [code, null], run.output());
+        assert.doesNotMatch(run.output(), /输入已变/);
+      }
+    });
+}
+
+test('run-files 9b: HEAD moved, named bytes changed or a file added during the run still exits 2', async (t) => {
+  const start = slotFixture(t);
+  const changes = {
+    'head-moved': (root) => fixtureGit(root, ...fixtureCommitIdentity, 'commit', '--quiet', '--no-gpg-sign', '--allow-empty', '-m', 'moved'),
+    'bytes-changed': (root) => fixtureWrite(root, 'scripts/ci/retrigger-counter.test.mjs', '// changed\n'),
+    'file-added': (root) => fixtureWrite(root, 'scripts/ci/added-during-run.txt', 'new\n'),
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const run = start(name, { mode: '--run-files' });
+    await waitForSlotFixture(run, run.ready);
+    change(run.root);
+    run.release();
+    assert.deepEqual(await run.done, [2, null], name + '\n' + run.output());
+    assert.match(run.output(), /输入已变，请重算/, name);
+  }
+});
+
 test('run-files 10: only the named file of a multi-file suite reaches the worker and runs', async (t) => {
   const start = slotFixture(t);
   const marker = (name) => `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(name)}, '');
