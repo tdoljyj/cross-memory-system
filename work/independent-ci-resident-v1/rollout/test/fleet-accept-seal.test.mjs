@@ -14,7 +14,7 @@ import * as publishModule from '../fleet/publish.mjs';
 import { transportAssetNames } from '../fleet/fetch.mjs';
 import { previousInterfaceCheck } from '../fleet/previous-interface-check.mjs';
 import { requirementsDigest } from '../fleet/release-migrations.mjs';
-import { GRANT, GRANT_RECEIPT, REPO, TAG, fakeTime, prepWorld, resourceOf, sealedNothing, sha, timed, uploadsOf, world } from '../fleet/test/publish-fixtures.mjs';
+import { GRANT, GRANT_RECEIPT, IMAGE, PREREQ_PINS, REPO, TAG, fakeTime, fillPrereqCache, prepWorld, resourceOf, sealedNothing, sha, timed, uploadsOf, world } from '../fleet/test/publish-fixtures.mjs';
 
 test('prepare 的角色镜像上传耗时 11 分钟，单次完成', async t => {
   const w = await prepWorld(t, { spawnGh: false });
@@ -322,9 +322,9 @@ async function publishWorld(t, overrides = {}) {
       return { status: 'sealed', ...details };
     }, ...overrides };
   w.door.status = 'none';
-  const run = (extra = {}, command = 'publish', directory = w.build) => publishModule.main([
+  const run = (extra = {}, command = 'publish', directory = w.build, args = []) => publishModule.main([
     command, '--commit', w.source.commit, '--dir', directory, '--out', w.out, '--image', w.image, '--index', w.index,
-    ...(command === 'publish' ? ['--wait', '1'] : []),
+    ...(command === 'publish' ? ['--wait', '1'] : []), ...args,
   ], { ...deps, ...extra });
   return { w, time, phases, confirms, links, approve, deps, run, advanceMain: () => { mainStatus = 'behind'; } };
 }
@@ -365,42 +365,264 @@ test('发布机没有已装节点时，从已封存 Release 复用精确 kit 和
   assert.deepEqual(request.fleetRefs, priorRequest.fleetRefs);
 });
 
-test('正式 publish 和旧 prepare 在新建目录、候选通过本地校验后才接入一次迁移对账', async t => {
+// prepare's byte check as far as the prerequisites go: every pinned file readable where prepare says it is, of its pinned bytes (the real
+// check also reads archive members and node.exe pins, which these few-byte fixture files do not have; candidate-preflight.mjs)
+const prereqBytesAt = async ({ assets, directory }) => {
+  const manifest = JSON.parse(await fs.readFile(assets.find(a => a.name.endsWith('.prereq-manifest.json')).file, 'utf8'));
+  for (const [item, kind] of [...manifest.items.map(i => [i, i.kind]), ...manifest.debs.map(d => [d, 'deb'])]) {
+    const file = typeof directory === 'function' ? directory(item, kind) : path.join(directory, ...(kind === 'deb' ? ['debs'] : []), item.fileName);
+    const bytes = await fs.readFile(file).catch(() => null);
+    if (!bytes) throw Object.assign(new Error('PREPARE_PREREQ_UNREADABLE'), { code: 'PREPARE_PREREQ_UNREADABLE', detail: { field: item.name ?? item.package, asset: item.fileName } });
+    assert.equal(sha(bytes), item.sha256, item.fileName);
+  }
+};
+const filesUnder = async root => (await fs.readdir(root, { recursive: true, withFileTypes: true }).catch(() => []))
+  .filter(entry => entry.isFile()).map(entry => path.relative(root, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/')).sort();
+const cachedPins = (except = []) => PREREQ_PINS.filter(p => !except.includes(p.fileName)).map(p => `${p.sha256}/${p.fileName}`).sort();
+
+test('前置件按清单摘要从本机缓存取：不带 --prereq-directory、构建目录下也没有 prereq 时照样通过', async t => {
+  const { w, run } = await publishWorld(t);
+  await assert.rejects(fs.access(path.join(w.build, 'prereq')), { code: 'ENOENT' });
+  assert.equal((await run({ checkCandidateBytes: prereqBytesAt }, 'prepare')).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+});
+
+test('缓存为空时按钉住的 URL 下载、验过摘要才落缓存；字节不符即拒，缓存不留该文件', async t => {
+  for (const fault of [null, 'gh.bin']) await t.test(fault ?? '钉值字节', async t => {
+    const { w, run } = await publishWorld(t);
+    const prereqCacheRoot = path.join(w.d, 'empty-cache');
+    const fetched = [];
+    const downloadPrereq = async (url, file) => {
+      const pin = PREREQ_PINS.find(p => p.url === url);
+      fetched.push(pin.fileName);
+      const body = Buffer.from(pin.body);
+      if (pin.fileName === fault) body[0] ^= 1;
+      await fs.writeFile(file, body);
+    };
+    const result = run({ checkCandidateBytes: prereqBytesAt, prereqCacheRoot, downloadPrereq }, 'prepare');
+    if (!fault) {
+      assert.equal((await result).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+      assert.deepEqual(fetched.sort(), PREREQ_PINS.map(p => p.fileName).sort());
+      assert.deepEqual(await filesUnder(prereqCacheRoot), cachedPins());
+      return;
+    }
+    await assert.rejects(result, e => e.code === 'PREPARE_PREREQ_SHA256_CHANGED' && JSON.stringify(e.detail).includes(fault));
+    assert.deepEqual(await filesUnder(prereqCacheRoot), cachedPins([fault]), '错字节不进缓存，也不留临时名');
+    await assert.rejects(fs.access(w.requestFile), { code: 'ENOENT' });
+  });
+});
+
+test('前置件缺两项时一次报全两项', async t => {
+  const { w, run } = await publishWorld(t);
+  const prereqCacheRoot = path.join(w.d, 'partial-cache');
+  const missing = ['python.bin', 'fixture-deb_1.0_amd64.deb'];
+  await fillPrereqCache(prereqCacheRoot, missing);
+  const error = await run({ checkCandidateBytes: prereqBytesAt, prereqCacheRoot }, 'prepare').then(() => null, e => e);
+  assert.equal(error?.code, 'PREPARE_PREREQ_UNREADABLE');
+  for (const name of missing) assert.ok(JSON.stringify(error.detail).includes(name), name);
+});
+
+test('--prereq-directory 只是可选来源：按摘要认领进缓存，不用再下载', async t => {
+  const { w, run } = await publishWorld(t);
+  const prereqCacheRoot = path.join(w.d, 'empty-cache');
+  const given = path.join(w.d, 'given-prereq');
+  await fs.mkdir(path.join(given, 'debs'), { recursive: true });
+  for (const p of PREREQ_PINS) await fs.writeFile(path.join(given, ...(p.package ? ['debs'] : []), p.fileName), p.body);
+  assert.equal((await run({ checkCandidateBytes: prereqBytesAt, prereqCacheRoot }, 'prepare', w.build, ['--prereq-directory', given])).status,
+    'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.deepEqual(await filesUnder(prereqCacheRoot), cachedPins());
+});
+
+// A publisher machine without an installed node: the candidate (g000028) takes its kit and image pins from the sealed g000027.
+async function templateWorld(t) {
+  const prior = await publishWorld(t);
+  assert.equal((await prior.run({ onPending: prior.approve })).status, 'FLEET_ACCEPTANCE_SEALED');
+  const w = await prepWorld(t, { version: 'g000028', released: false, spawnGh: false });
+  const priorTag = prior.w.source.release_tag;
+  const row = (await fs.readFile(prior.w.index, 'utf8')).split(/\r?\n/).find(line => line.startsWith('| g000027 |'));
+  assert.ok(row);
+  await fs.appendFile(w.index, row + '\n');
+  const time = fakeTime(new Date(prior.time.now + 60_000).toISOString());
+  const tags = w.deps.generationTags;
+  const generationTags = { ...tags, list: async () => ['fleet-node-g000025', 'fleet-node-g000026', 'fleet-node-g000027', ...await tags.list()] };
+  const imageDownloads = [];
+  const ghCommand = args => {
+    if (args[1]?.includes('/compare/main...')) return { status: 0, stdout: JSON.stringify({ status: 'identical' }) };
+    if (args[0] === 'release' && args[2] === priorTag) {
+      if (args[1] === 'download' && args.some(a => a.startsWith('role-image-'))) imageDownloads.push(args);
+      return prior.w.gh(args);
+    }
+    return w.gh(args);
+  };
+  const { kitOf, fleetMaterial, ...rest } = w.deps;
+  const deps = { ...rest, ...prepareFixtures, readStatus: prior.w.deps.readStatus, clock: time.clock, sleep: time.sleep, generationTags,
+    fleetWorkflow: (operation, candidate, details) => stagedProjection(operation, candidate, details, time) };
+  const body = await fs.readFile(prior.w.image);
+  const prep = (over = {}) => w.prep({ images: [], root: path.join(w.d, 'no-resident'), ghCommand, now: time.now, deps: { ...deps, ...over } });
+  return { w, prep, imageDownloads, body, cached: path.join(w.deps.prereqCacheRoot, sha(body), `role-image-${IMAGE}.tar.gz`) };
+}
+
+test('第 3 步先按上一封存代清单的摘要从本机缓存取镜像：命中零下载，缓存坏一字节回落下载并覆盖', async t => {
+  const hit = await templateWorld(t);
+  await fs.mkdir(path.dirname(hit.cached), { recursive: true });
+  await fs.writeFile(hit.cached, hit.body);
+  const result = await hit.prep();
+  assert.equal(result.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.equal(result.templateVersion, 'g000027');
+  assert.deepEqual(result.images, [IMAGE]);
+  assert.equal(hit.imageDownloads.length, 0, '缓存命中不再从上一代 Release 下载镜像');
+  const bad = await templateWorld(t);
+  const broken = Buffer.from(bad.body);
+  broken[0] ^= 1;
+  await fs.mkdir(path.dirname(bad.cached), { recursive: true });
+  await fs.writeFile(bad.cached, broken);
+  assert.equal((await bad.prep()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.equal(bad.imageDownloads.length, 1);
+  assert.deepEqual(await fs.readFile(bad.cached), bad.body, '下载后按摘要覆盖缓存，下一代直接命中');
+});
+
+test('前置件不全时第 3 步开头即拒，不先下镜像', async t => {
+  const x = await templateWorld(t);
+  await fs.rm(path.join(x.w.deps.prereqCacheRoot, PREREQ_PINS.find(p => p.fileName === 'gh.bin').sha256), { recursive: true });
+  const error = await x.prep({ checkCandidateBytes: prereqBytesAt }).then(() => null, e => e);
+  assert.equal(x.imageDownloads.length, 0, '前置件检查排在取镜像之前');
+  assert.equal(error?.code, 'PREPARE_PREREQ_UNREADABLE');
+  assert.deepEqual(error.detail.failures.map(f => f.asset), ['gh.bin']);
+});
+
+// Step 5 holds what it uploaded to GitHub's own digest of the stored bytes (gh 2.97.0 `release view --json assets`): the image, the tar and the
+// tar.gz are not downloaded back; an asset GitHub reports no digest for is downloaded as before; a digest that is not the upload's is refused.
+test('第 5 步读回按 GitHub 服务端摘要核对：镜像、tar、tar.gz 零下载；摘要不符即拒；不报摘要时回落下载', async t => {
+  for (const scenario of ['digest', 'no-digest', 'image', 'tar.gz']) await t.test(scenario, async t => {
+    const { w, run } = await publishWorld(t);
+    const tag = w.source.release_tag;
+    const big = [path.basename(w.image), `${tag}.tar`, transportAssetNames(w.source.version, 'gzip').payload];
+    const changed = { image: big[0], 'tar.gz': big[2] }[scenario];
+    await fs.writeFile(w.state, JSON.stringify({ calls: [], assets: [], ...(scenario === 'no-digest' ? {}
+      : { digests: true, ...(changed ? { digestOf: { [changed]: `sha256:${'0'.repeat(64)}` } } : {}) }) }));
+    const result = await run({}, 'prepare').then(r => r, e => e);
+    const downloaded = (await w.calls()).filter(c => c.args[0] === 'release' && c.args[1] === 'download' && c.args[2] === tag)
+      .map(c => c.args[c.args.indexOf('--pattern') + 1]);
+    if (changed) {
+      assert.equal(result?.code, 'PUBLISH_RELEASE_ASSET_CHANGED', JSON.stringify(result));
+      assert.equal(result.detail, changed);
+      await assert.rejects(fs.access(w.requestFile), { code: 'ENOENT' });
+      return;
+    }
+    assert.equal(result.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN', JSON.stringify(result));
+    for (const name of big) {
+      if (scenario === 'digest') assert.ok(!downloaded.includes(name), `${name} 不再整份下回：${JSON.stringify(downloaded)}`);
+      else assert.ok(downloaded.includes(name), `${name} 无摘要时回落下载：${JSON.stringify(downloaded)}`);
+    }
+  });
+});
+
+// A1 (PLAN-release-chain-gen35-gaps-20261130 a): the production reconcile needs only the exact main commit, so it starts as soon as that is
+// checked and runs beside the build and steps 0-3; step 4 joins it before its first write, the reconcile still runs once.
+const turnsUntil = async ok => { for (let i = 0; i < 200 && !ok(); i++) await new Promise(resolve => setImmediate(resolve)); };
+const releaseMigration = { file: '20261127120100_fleet_pending_delivery_v1.sql', version: '20261127120100',
+  name: 'fleet_pending_delivery_v1', digest: 'a'.repeat(64), requires: [], probe: 'pendingDelivery' };
+const migrationPlan = [releaseMigration];
+const migrated = { base: true, applied: [{ version: releaseMigration.version, name: releaseMigration.name, digest: releaseMigration.digest }],
+  interfaces: { pendingDelivery: true } };
+const unmigrated = { base: true, applied: [], interfaces: { pendingDelivery: false } };
+const migrationFailed = () => Object.assign(new Error('FLEET_MIGRATION_RUN_FAILED'), { code: 'FLEET_MIGRATION_RUN_FAILED' });
+
+test('正式 publish 和旧 prepare 核过精确 main 即起迁移对账，与构建、本地暂存并行，第 4 步写入前汇合且只接一次', async t => {
   for (const command of ['publish', 'prepare']) await t.test(command, async t => {
     const { w, run, phases, approve } = await publishWorld(t);
     const dir = path.join(w.d, 'new', 'build');
     await assert.rejects(fs.access(dir), { code: 'ENOENT' });
-    const migration = { file: '20261127120100_fleet_pending_delivery_v1.sql', version: '20261127120100',
-      name: 'fleet_pending_delivery_v1', digest: 'a'.repeat(64), requires: [], probe: 'pendingDelivery' };
-    const plan = [migration];
-    const complete = { base: true, applied: [{ version: migration.version, name: migration.name, digest: migration.digest }],
-      interfaces: { pendingDelivery: true } };
+    let built;
+    const buildEnded = new Promise(resolve => { built = resolve; });
     const release = {
       admit: async () => {},
-      requirements: async () => plan,
+      requirements: async () => migrationPlan,
       read: async requirements => {
         phases.push('reconcile');
-        assert.deepEqual(requirements, plan);
-        assert.ok((await fs.readdir(dir)).includes(`${w.source.release_tag}.tar`));
-        assert.equal(w.s.sourceDrafts.length, 1, '本地候选应已验证');
+        assert.deepEqual(requirements, migrationPlan);
+        await assert.rejects(fs.access(dir), { code: 'ENOENT' }, '对账起跑时构建还没落盘');
+        assert.equal(w.s.sourceDrafts.length, 0, '对账不等本地候选校验');
+        await buildEnded;
         assert.deepEqual(await w.assets(), []);
-        return { runId: '401', recorded: true, snapshot: command === 'publish' ? { base: true, applied: [], interfaces: { pendingDelivery: false } } : complete };
+        return { runId: '401', recorded: true, snapshot: command === 'publish' ? unmigrated : migrated };
       },
       migrate: async (missing, requirements) => {
         assert.equal(command, 'publish');
-        assert.deepEqual(missing, [migration.file]);
-        assert.deepEqual(requirements, plan);
-        return { runId: '402', snapshot: complete };
+        assert.deepEqual(missing, [releaseMigration.file]);
+        assert.deepEqual(requirements, migrationPlan);
+        return { runId: '402', snapshot: migrated };
       },
     };
-    const result = await run({ admitRelease: undefined, release, onPending: approve,
-      buildUniversal: ({ out }) => fs.cp(w.build, out, { recursive: true }) }, command, dir);
+    const buildUniversal = async ({ out }) => {
+      phases.push('build');
+      await turnsUntil(() => phases.includes('reconcile'));
+      await fs.cp(w.build, out, { recursive: true });
+      phases.push('built');
+      built();
+    };
+    const result = await run({ admitRelease: undefined, release, onPending: approve, buildUniversal }, command, dir);
     assert.equal(result.status, command === 'publish' ? 'FLEET_ACCEPTANCE_SEALED' : 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
-    assert.deepEqual(phases.slice(0, 2), ['reconcile', 'preflight']);
+    assert.deepEqual(phases.slice(0, 4), ['reconcile', 'build', 'built', 'preflight'], '对账在构建前起跑，构建期间一直在途');
     assert.equal(phases.filter(phase => phase === 'reconcile').length, 1);
     assert.deepEqual(result.migrationAdmission, { status: 'PASS', repository: fixtureKit().record.repository, commit: w.source.commit,
-      requirementsSha256: requirementsDigest(plan), readRunId: '401', migrationRunId: command === 'publish' ? '402' : null,
-      interfaceRunId: '401', dispatched: command === 'publish' ? [migration.file] : [] });
+      requirementsSha256: requirementsDigest(migrationPlan), readRunId: '401', migrationRunId: command === 'publish' ? '402' : null,
+      interfaceRunId: '401', dispatched: command === 'publish' ? [releaseMigration.file] : [] });
+  });
+});
+
+test('与构建并行的迁移失败时，零 tag、零 Release、零索引写入', async t => {
+  const { w, run, phases, deps } = await publishWorld(t);
+  const dir = path.join(w.d, 'new', 'build');
+  const index = await fs.readFile(w.index);
+  const claims = [];
+  const generationTags = { ...deps.generationTags, create: async claim => { claims.push(claim); return deps.generationTags.create(claim); } };
+  const release = { admit: async () => {}, requirements: async () => migrationPlan,
+    read: async () => ({ runId: '401', recorded: true, snapshot: unmigrated }),
+    migrate: async () => { phases.push('migrate'); throw migrationFailed(); } };
+  const buildUniversal = async ({ out }) => {
+    await turnsUntil(() => phases.includes('migrate'));
+    await fs.cp(w.build, out, { recursive: true });
+  };
+  await assert.rejects(run({ admitRelease: undefined, release, buildUniversal, generationTags }, 'publish', dir), { code: 'FLEET_MIGRATION_RUN_FAILED' });
+  assert.deepEqual(claims, []);
+  assert.deepEqual(await w.assets(), []);
+  assert.ok(!(await w.calls()).some(({ args }) => args[0] === 'release' && ['create', 'upload'].includes(args[1])));
+  assert.deepEqual(await fs.readFile(w.index), index);
+  assert.ok(!phases.includes('preflight'));
+});
+
+test('本地暂存失败而迁移在跑时，等迁移落定再一次报全两边', async t => {
+  for (const migration of ['failed', 'passed']) await t.test(migration, async t => {
+    const { w, run, phases } = await publishWorld(t);
+    let localFailed;
+    const failedLocally = new Promise(resolve => { localFailed = resolve; });
+    const release = { admit: async () => {}, requirements: async () => migrationPlan,
+      read: async () => ({ runId: '401', recorded: true, snapshot: unmigrated }),
+      migrate: async () => {
+        phases.push('migrate');
+        await failedLocally;
+        phases.push('migration settled');
+        if (migration === 'failed') throw migrationFailed();
+        return { runId: '402', snapshot: migrated };
+      } };
+    const checkCandidateBytes = async () => {
+      await turnsUntil(() => phases.includes('migrate'));
+      phases.push('local failed');
+      localFailed();
+      throw Object.assign(new Error('PREPARE_CANDIDATE_BYTES_REFUSED'), { code: 'PREPARE_CANDIDATE_BYTES_REFUSED', detail: { asset: 'gh.bin' } });
+    };
+    const error = await run({ admitRelease: undefined, release, checkCandidateBytes }, 'publish').then(() => null, e => e);
+    phases.push('reported');
+    assert.deepEqual(phases.filter(p => ['migrate', 'local failed', 'migration settled', 'reported'].includes(p)),
+      ['migrate', 'local failed', 'migration settled', 'reported'], '迁移落定后才报错');
+    if (migration === 'failed') {
+      assert.equal(error?.code, 'FLEET_PREPARE_AND_RELEASE_FAILED', JSON.stringify(error?.detail));
+      assert.deepEqual(error.detail, { prepare: { code: 'PREPARE_CANDIDATE_BYTES_REFUSED', detail: { asset: 'gh.bin' } },
+        release: { code: 'FLEET_MIGRATION_RUN_FAILED' } });
+    } else {
+      assert.equal(error?.code, 'PREPARE_CANDIDATE_BYTES_REFUSED');
+    }
+    assert.deepEqual(await w.assets(), []);
   });
 });
 
@@ -1469,4 +1691,15 @@ test('发布工作流只接收本次主线调度的加密登记回包', async ()
   assert.deepEqual(await read('project', candidate, null, options), result);
   tamper = true;
   await assert.rejects(read('project', candidate, null, options));
+});
+
+// One prerequisite cache per machine: publish fetches into the directory the bootstrap's window lane keeps (Get-PrereqCacheRoot), so either
+// one's fetch serves the other; the elevated lanes' admin-only cache is not it.
+test('发布端前置件缓存根与 bootstrap 普通窗口通道的缓存根是同一个目录', async () => {
+  const { PREREQ_CACHE_ROOT } = await import('../fleet/candidate-preflight.mjs');
+  const text = await fs.readFile(new URL('../fleet/bootstrap.ps1', import.meta.url), 'utf8');
+  const parent = /^\$WorkParent = '([^']+)'\r?$/m.exec(text)?.[1];
+  assert.ok(parent);
+  assert.match(text, /\} else \{\r?\n\s+\$root = Join-Path \$WorkParent 'prereq'\r?\n/);
+  assert.equal(PREREQ_CACHE_ROOT, path.win32.join(parent, 'prereq'));
 });
