@@ -245,7 +245,7 @@ public sealed class SwapBroker : ServiceBase
         return new Dictionary<string,object>{{"contract",RenewResponse},{"requestId",id},{"kind",kind},{"code","RENEW_INTERRUPTED"}};
     }
     void ObserveConnection(string kind) {
-        string code=null;Renewal.Connection result=null;
+        string code=null, deliveryCode=null;Renewal.Connection result=null;
         Dictionary<string,object> delivery=null;
         try {
             var config=LoadConfig();
@@ -258,7 +258,7 @@ public sealed class SwapBroker : ServiceBase
                     result=gateway.Run(store,null,standbyConfirmation);
                 else result=gateway.Probe(Renewal.Digest(Renewal.Token(store.Read("token"))));
                 if(kind=="ci") {
-                    try { delivery=ObserveFleetDelivery(config,gateway,store,result); } catch { /* Unknown delivery evidence. */ }
+                    try { delivery=ObserveFleetDelivery(config,gateway,store,result,out deliveryCode); } catch { /* Unknown delivery evidence. */ }
                 }
             }
         } catch(BrokerRefusal refusal) {code=refusal.Code;}catch {code="RENEW_UNAVAILABLE";}
@@ -266,7 +266,7 @@ public sealed class SwapBroker : ServiceBase
             at=Renewal.Stamp(DateTime.UtcNow),code=code,nodeId=result==null?null:result.Node,
             bindingId=result==null?null:result.Binding,bindingGeneration=result==null?0:result.Generation,expiresAt=result==null?null:Renewal.Stamp(result.Expires),
             renewalWindowOpensAt=result==null?null:result.WindowStamp,onDuty=kind=="ci" && result!=null && result.OnDuty,
-            fleetTarget=kind=="ci" && result!=null ? result.FleetTarget : null, delivery=delivery
+            fleetTarget=kind=="ci" && result!=null ? result.FleetTarget : null, delivery=delivery, deliveryCode=deliveryCode
         });
             WritePublicRecord(Path.Combine(root,"broker","renew-"+kind+".json"),json);
             if(kind=="ci") FleetPull.ProjectReinstallProbe(json);
@@ -279,7 +279,8 @@ public sealed class SwapBroker : ServiceBase
     // Only bounded booleans and hashes leave the Broker. The protected CI
     // record, token, ACLs and process identities stay on this host.
     Dictionary<string,object> ObserveFleetDelivery(BrokerConfig config, RenewalGateway gateway,
-      RenewalFiles store, Renewal.Connection live) {
+      RenewalFiles store, Renewal.Connection live, out string deliveryCode) {
+      deliveryCode=null;
       if (live == null || live.Expires <= DateTime.UtcNow || store.Read("intent") != null) return null;
       var token = Renewal.Token(store.Read("token"));
       string record = store.Read("record");
@@ -314,7 +315,7 @@ public sealed class SwapBroker : ServiceBase
         {"supervisorSourceSha256",supervisor ? Renewal.Str(receipt,"companionSupervisorSourceSha256") : null},
         {"acl",true},{"connectionCarry",true},
         {"operations",fleetPullRequestId!=null ? (object)false : upgrade},
-        {"processClearance",InspectFleetLocks(config.Node.OwnerSid,resident,receiptSha)}
+        {"processClearance",InspectFleetLocks(config.Node.OwnerSid,resident,receiptSha,out deliveryCode)}
       };
     }
     bool? ReadFleetUpgradeState() {
@@ -333,16 +334,35 @@ public sealed class SwapBroker : ServiceBase
         }
       } catch { return null; }
     }
-    bool? InspectFleetLocks(string ownerSid,string resident,string receiptSha) {
+    internal static Dictionary<string,object> FleetManifestEntry(string manifest,string relative) {
+      return Renewal.List(Renewal.Object(manifest),"files").Cast<Dictionary<string,object>>()
+        .Single(row=>Renewal.Str(row,"path")==relative);
+    }
+    internal static bool? EvaluateFleetLockOutput(string output,out string code) {
+      code="LOCKS_OUTPUT_REFUSED";
+      try {
+        var readback=Renewal.Object(output);
+        if (Renewal.Str(readback,"status")!="OBSERVED" ||
+            Renewal.Str(readback,"contract")!="clued.independent-ci.rehearsal-file-locks/1" ||
+            Renewal.Str(readback,"coverage")!="installed-public-binaries-only" ||
+            !object.Equals(readback["secretsEnumerated"],false) || Renewal.Number(readback,"fileCount")<1) return null;
+        var external=Renewal.List(readback,"external");
+        var unknown=Renewal.List(readback,"unknownProcesses");
+        if (external==null || unknown==null) return null;
+        if (external.Count!=0) { code="LOCKS_EXTERNAL"; return false; }
+        if (unknown.Count!=0) { code="LOCKS_UNKNOWN_PROCESS"; return false; }
+        code=null;
+        return true;
+      } catch { return null; }
+    }
+    bool? InspectFleetLocks(string ownerSid,string resident,string receiptSha,out string code) {
       try {
         string manifest=RenewalFiles.ReadProtected(Path.Combine(root,@"config\resident-installed-manifest.json"),262144,false,null,false);
-        if (Renewal.Digest(manifest)!=resident) return null;
-        var files=Renewal.Object(manifest)["files"] as object[];
-        const string rel="windows/fleet-file-locks.ps1";
-        var entry=files.Cast<Dictionary<string,object>>().Single(row=>Renewal.Str(row,"path")==rel);
+        if (Renewal.Digest(manifest)!=resident) { code="LOCKS_MANIFEST_CHANGED"; return null; }
+        var entry=FleetManifestEntry(manifest,"windows/fleet-file-locks.ps1");
         var script=Path.Combine(root,"resident",resident,@"windows\fleet-file-locks.ps1");
         var raw=RenewalFiles.ReadProtected(script,262144,false,null,false);
-        if (Renewal.Digest(raw)!=Renewal.Str(entry,"sha256")) return null;
+        if (Renewal.Digest(raw)!=Renewal.Str(entry,"sha256")) { code="LOCKS_SCRIPT_CHANGED"; return null; }
         var psi=new System.Diagnostics.ProcessStartInfo(@"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
           "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+script+"\" -Root \""+root+
           "\" -ExpectedInstallReceiptSha256 "+receiptSha+" -CompanionSid "+ownerSid);
@@ -351,19 +371,14 @@ public sealed class SwapBroker : ServiceBase
         using (var child=System.Diagnostics.Process.Start(psi)) {
           var output=child.StandardOutput.ReadToEndAsync();
           var error=child.StandardError.ReadToEndAsync();
-          if (!child.WaitForExit(30000)) { child.Kill(); return null; }
-          if (child.ExitCode!=0 || !output.Wait(1000) || !error.Wait(1000) || output.Result.Length>262144) return null;
-          var readback=Renewal.Object(output.Result);
-          if (Renewal.Str(readback,"status")!="OBSERVED" ||
-              Renewal.Str(readback,"contract")!="clued.independent-ci.rehearsal-file-locks/1" ||
-              Renewal.Str(readback,"coverage")!="installed-public-binaries-only" ||
-              !object.Equals(readback["secretsEnumerated"],false) || Renewal.Number(readback,"fileCount")<1) return null;
-          var external=readback["external"] as object[];
-          var unknown=readback["unknownProcesses"] as object[];
-          if (external==null || unknown==null) return null;
-          return external.Length==0 && unknown.Length==0;
+          if (!child.WaitForExit(30000)) { child.Kill(); code="LOCKS_TIMEOUT"; return null; }
+          if (child.ExitCode!=0) { code="LOCKS_EXIT_NONZERO"; return null; }
+          if (!output.Wait(1000) || !error.Wait(1000) || output.Result.Length>262144) {
+            code="LOCKS_OUTPUT_REFUSED"; return null;
+          }
+          return EvaluateFleetLockOutput(output.Result,out code);
         }
-      } catch { return null; }
+      } catch { code="LOCKS_FAILED"; return null; }
     }
 
     int renewalBusy;
@@ -965,11 +980,14 @@ internal static class FleetPull {
         Renewal.Require(NodeProfileV2.Hash(resident),"FLEET_GENERATION_CHANGED");
         var raw=RenewalFiles.ReadProtected(Path.Combine(root,"config","resident-installed-manifest.json"),262144,false,null,false);
         Renewal.Require(Renewal.Digest(raw)==resident,"FLEET_GENERATION_CHANGED");
-        var files=Renewal.Object(raw)["files"] as object[];
-        var entry=files.OfType<Dictionary<string,object>>().Single(row=>Renewal.Str(row,"path")==relative);
+        // JavaScriptSerializer can return ArrayList for the installed manifest.
+        // The same IList reader is used to pin the Broker's file-lock probe.
+        var entry=SwapBroker.FleetManifestEntry(raw,relative);
+        string scriptHash=Renewal.Str(entry,"sha256");
+        Renewal.Require(NodeProfileV2.Hash(scriptHash),"FLEET_REINSTALL_ENTRY_CHANGED");
         var script=Path.Combine(root,"resident",resident,relative.Replace('/','\\'));
         var scriptBytes=RenewalFiles.ReadProtected(script,262144,false,null,false);
-        Renewal.Require(Renewal.Digest(scriptBytes)==Renewal.Str(entry,"sha256"),"FLEET_GENERATION_CHANGED");
+        Renewal.Require(Renewal.Digest(scriptBytes)==scriptHash,"FLEET_GENERATION_CHANGED");
         var psi=new ProcessStartInfo(@"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
             "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+script+
             "\" -VerifyInstalledEntry -ExpectedOperatorSid "+operatorSid+" -ExpectedEntrySha256 "+expected);
@@ -1448,6 +1466,9 @@ internal static class Renewal
     }
     internal static string Str(Dictionary<string,object> d, string k) {
         object v; return d != null && d.TryGetValue(k,out v) ? v as string : null;
+    }
+    internal static System.Collections.IList List(Dictionary<string,object> d,string k) {
+        object v; return d.TryGetValue(k,out v) ? v as System.Collections.IList : null;
     }
     internal static long Number(Dictionary<string,object> d,string k) {
         object n; if(d==null || !d.TryGetValue(k,out n) || !(n is int || n is long)) return -1;

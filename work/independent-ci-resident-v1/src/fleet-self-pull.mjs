@@ -49,7 +49,11 @@ export function observationOf(value, repository, now) {
     || typeof value.onDuty !== 'boolean' || !saneTarget(target, repository)
     || Date.parse(target.accepted_at) > now || !Array.isArray(target.other_sources) || target.other_sources.length > 2
     || target.other_sources.some(source => source !== null && !HEX64.test(source))) return null;
-  return { at: value.at, code: null, onDuty: value.onDuty, fleetTarget: target };
+  // Keep the broker object intact: the heartbeat hashes the whole observation.
+  const delivery = value.delivery;
+  return { at: value.at, code: null, onDuty: value.onDuty, fleetTarget: target,
+    delivery: delivery && typeof delivery === 'object' && !Array.isArray(delivery) ? delivery : null,
+    deliveryCode: typeof value.deliveryCode === 'string' ? value.deliveryCode : null };
 }
 
 export function acceptanceFromTarget(target, bytes) {

@@ -94,7 +94,14 @@ export async function previousInterfaceCheck({ commit, previous, timeoutMs, root
       const install = "      if ($step -ceq 'install') { $v.installed = @{sourceSha256=$v.sourceSha256";
       const fixed = replaceDeliveryFixtureBlock(isolated, install + '} }',
         install + "; receiptSha256=${quote(sha('new Windows receipt'))}} }");
-      if (fixed !== source) await fs.writeFile(fixture, fixed);
+      // 20261129172000 起状态里的重装资格只是提示，占用由实际摘牌入口复核；旧断言按占用即无资格写成。
+      const occupied = "      assert.equal((await reserve()).reinstall_eligible, false, '已被重装操作占用的摘牌不再分发新许可');\n";
+      const hinted = "      assert.equal((await reserve()).reinstall_eligible, true, '重装资格提示仍由实际摘牌入口复核');\n";
+      let hintRoute = true;
+      try { await fs.access(path.join(tree, migrations, '20261129172000_fleet_legacy_reinstall_route_v1.sql')); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; hintRoute = false; }
+      const replayed = hintRoute && fixed.includes(occupied) ? replaceDeliveryFixtureBlock(fixed, occupied, hinted) : fixed;
+      if (replayed !== source) await fs.writeFile(fixture, replayed);
     }
     const { stdout } = await exec(process.execPath, [path.join(root, 'scripts/ci/ci-required-selection.mjs'),
       '--root', tree, '--run-files', 'production-schema', ...files, '--only-named',

@@ -138,6 +138,8 @@ test('重装准备按伴随账户记录检查外部 VHDX 目录', { skip: proces
 });
 
 for (const [name, mode] of [
+  ['交付证据 T5a：正式与调试重装共用回岗步骤和失败收口', '-SharedReturn'],
+  ['交付证据 T5b：步骤表 AST 只按生命周期模式选择步骤', '-SharedStepsAst'],
   ['伴随账户专用 WSL 清理无需 S4U，并校验磁盘和注销续跑', '-CompanionCleanup'],
   ['已完成清理的调试轮补删旧 VHDX 目录并拒绝共享路径和未知内容', '-CleanupCompleteResume'],
   ['调试清单仅在本轮显式同意时允许零节点摘牌，已经确认的同一次排空可续跑', '-ZeroNodeConsentRound'],
@@ -153,6 +155,20 @@ for (const [name, mode] of [
     const dir = await tempDir(t, 'debug-diag-');
     const fixture = fileURLToPath(new URL('../fleet/test/test-debug-install.ps1', import.meta.url));
     const run = spawnSync(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fixture, '-Work', dir, mode], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+  });
+}
+
+for (const [mode, name] of [
+  ['classify', '正式升级使旧伴随续跑过时，同归档和新归档都退回重装入口'],
+  ['refuse', '伴随续跑拒绝篡改并报告所有可验证的字段差异'],
+  ['handoff', '受保护的正式后继重装交接沿用本地进度并独立排空'],
+  ['generate', '过时重装生成入口：预检一次报全，生成的批准文件与资产走完未改的正式路径，绑定后原样复用'],
+]) {
+  test(name, { skip: process.platform !== 'win32' }, async t => {
+    const dir = await tempDir(t, 'debug-stale-');
+    const fixture = fileURLToPath(new URL('../fleet/test/test-debug-install.ps1', import.meta.url));
+    const run = spawnSync(ps, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fixture, '-Work', dir, '-StaleResume', mode], { encoding: 'utf8' });
     assert.equal(run.status, 0, run.stdout + run.stderr);
   });
 }
