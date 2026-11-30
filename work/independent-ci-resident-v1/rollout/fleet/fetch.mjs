@@ -202,10 +202,12 @@ export const sha256File = (file, signal) => new Promise((resolve, reject) => {
 
 // The companion's anonymous lane. GitHub's direct asset links don't require a release listing or a credential.
 // Resolve redirects anew on every try so a partial download never depends on a cached, expired signed URL.
-export async function fetchFleetReleaseAsset({ repository, version, name, file, maxBytes, deadline,
+// tag: another Release of the same repository (the caller names it; this file stays import-free); by default the version's own.
+export async function fetchFleetReleaseAsset({ repository, version, name, file, maxBytes, deadline, tag = `fleet-node-${version}`,
   releaseBase = 'https://github.com', now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
-  check(REPO.test(repository) && VERSION.test(version) && /^[A-Za-z0-9._+-]+$/.test(name), 'FETCH_ASSET_REFUSED');
-  const release = new URL(`/${repository}/releases/download/fleet-node-${encodeURIComponent(version)}/${encodeURIComponent(name)}`, releaseBase);
+  check(REPO.test(repository) && VERSION.test(version) && /^[A-Za-z0-9._+-]+$/.test(name) && /^[A-Za-z0-9._+-]+$/.test(tag),
+    'FETCH_ASSET_REFUSED');
+  const release = new URL(`/${repository}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`, releaseBase);
   const part = `${file}.part`;
   for (let attempt = 0; ; attempt++) {
     const remaining = deadline - now();

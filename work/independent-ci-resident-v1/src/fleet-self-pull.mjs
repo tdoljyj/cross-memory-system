@@ -11,7 +11,7 @@ import { refuseUnderTest } from './production-root-guard.mjs';
 import { readBounded } from './store.mjs';
 import { packageGenerationOf } from './selfcheck.mjs';
 import { fetchFleetReleaseAsset, previousTransportVersion, restoreTransport, sha256File, TRANSPORT } from '../rollout/fleet/fetch.mjs';
-import { deliveryAssetManifestName, deliveryDigests, NODE_ENTRY } from '../rollout/fleet/delivery-assets.mjs';
+import { deliveryAssetManifestName, deliveryDigests, IMAGE_STORE_TAG, NODE_ENTRY, storeAssetName } from '../rollout/fleet/delivery-assets.mjs';
 import { readTar } from '../rollout/fleet/tar.mjs';
 
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,88}$/;
@@ -112,7 +112,7 @@ export async function verifyReinstallAssets({ target, requestBytes, dir, supply 
   return { request, digests };
 }
 
-async function downloadReinstall(root, target, dir, fetch, clock) {
+async function downloadReinstall(root, target, dir, fetch, fetchStored, clock) {
   const state = path.join(dir, 'reinstall.json');
   const saved = await read(state);
   if (matchesFleetTarget(saved?.targetFingerprint, target) && (saved.ready || saved.terminal || clock() < saved.retryAt)) return;
@@ -126,7 +126,11 @@ async function downloadReinstall(root, target, dir, fetch, clock) {
       const cached = path.join(dir, name);
       const file = [files.tar, files.acceptance, 'SHA256SUMS'].includes(name) ? cached : path.join(destination, name);
       if (await sha256File(file).catch(() => null) !== hash) {
-        check(name !== files.tar && name !== files.acceptance && await fetch(name, limit, file), 'FLEET_REINSTALL_ASSET_MISSING');
+        // A role image is kept once by its digest in the shared store; only when the store has none (404) is the version's Release read.
+        // Wrong bytes from either are refused: the name is the digest, so no other source is tried.
+        const fetched = name !== files.tar && name !== files.acceptance && (name.startsWith('role-image-')
+          && await fetchStored(storeAssetName(hash), limit, file) || await fetch(name, limit, file));
+        check(fetched, 'FLEET_REINSTALL_ASSET_MISSING');
         check(await sha256File(file) === hash, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');
       }
       return name.endsWith('.candidate.SHA256SUMS') || name.endsWith('.first-install-kit.json')
@@ -184,11 +188,13 @@ export function companionSelfPull({ root, repository, clock = Date.now, download
     const deadline = clock() + LIMIT;
     const fetch = (name, maxBytes = SMALL, file = path.join(dir, name), stop = deadline) =>
       download({ repository, version: target.version, name, file, maxBytes, deadline: stop });
+    const fetchStored = (name, maxBytes, file) =>
+      download({ repository, version: target.version, tag: IMAGE_STORE_TAG, name, file, maxBytes, deadline });
     try {
       if (matchesFleetTarget(done, target)) {
         const ledger = await read(path.join(root, 'state', 'fleet-pull.json'));
         if (ledger?.phase === 'NEEDS_REINSTALL' && ledger.reinstall && matchesFleetTarget(ledger.targetFingerprint, target))
-          await downloadReinstall(root, target, dir, fetch, clock);
+          await downloadReinstall(root, target, dir, fetch, fetchStored, clock);
         return;
       }
       await fs.mkdir(dir, { recursive: true });

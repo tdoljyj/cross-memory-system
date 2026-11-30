@@ -140,15 +140,18 @@ async function release(t, fleet, repo, commit, version) {
   const tag = `fleet-node-${version}`;
   const assets = new Map([[`${tag}.tar`, await fs.readFile(built.tar)], [`${tag}.acceptance-request.json`, requestBytes],
     ['SHA256SUMS', Buffer.from(`${target.archive_sha256}  ${tag}.tar\n`)]]);
+  // The shared image store: role images kept once by digest, beside the version's own Release.
+  const store = new Map();
   const server = http.createServer((req, res) => {
-    const prefix = `/${repository}/releases/download/${tag}/`;
-    const bytes = req.url?.startsWith(prefix) && assets.get(decodeURIComponent(req.url.slice(prefix.length)));
+    const [map, prefix] = req.url?.startsWith(`/${repository}/releases/download/fleet-role-images/`)
+      ? [store, `/${repository}/releases/download/fleet-role-images/`] : [assets, `/${repository}/releases/download/${tag}/`];
+    const bytes = req.url?.startsWith(prefix) && map.get(decodeURIComponent(req.url.slice(prefix.length)));
     if (!bytes || req.headers.authorization) { res.writeHead(404).end(); return; }
     res.writeHead(200, { 'content-length': bytes.length }).end(bytes);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
-  return { target, request, assets, tag, tar: built.tar, url: `http://127.0.0.1:${server.address().port}` };
+  return { target, request, assets, store, tag, tar: built.tar, url: `http://127.0.0.1:${server.address().port}` };
 }
 
 function sealReinstallAssets(release) {
@@ -952,6 +955,32 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   });
 
   const image = [...candidate.assets.keys()].find(name => name.startsWith('role-image-'));
+  const imageBytes = candidate.assets.get(image);
+  const stored = `sha256-${sha(imageBytes)}.tar.gz`;
+  await t.test('镜像只在共享件里：按摘要取到 reinstall 下原名，交付照常发布', async () => {
+    candidate.assets.delete(image);
+    candidate.store.set(stored, imageBytes);
+    try {
+      const shared = await start('y');
+      assert.equal(shared.lane.answers[1]?.status, 'FLEET_REINSTALL_PUBLISHED', JSON.stringify(shared.lane.answers));
+      const staged = path.join(byTarget(shared.node.root, target), 'reinstall', image);
+      assert.equal(await sha256File(staged), sha(imageBytes));
+      assert.equal((await fs.lstat(staged)).isFile(), true);
+      const sharedPending = await read(path.join(shared.deliveryRoot, 'pending.json'));
+      const delivered = path.join(shared.deliveryRoot, sharedPending.requestSha256, sharedPending.operationId, 'assets', image);
+      assert.deepEqual(await fs.readFile(delivered), imageBytes);
+    } finally { candidate.store.clear(); candidate.assets.set(image, imageBytes); }
+  });
+  await t.test('共享件字节不对即拒，不退回该版 Release', async () => {
+    candidate.store.set(stored, Buffer.from('tampered'));
+    try {
+      const wrong = await start('z');
+      assert.equal((await wrong.lane.state()).reinstall.code, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');
+      assert.equal(wrong.lane.answers.length, 1);
+      assert.deepEqual((await fs.readdir(wrong.deliveryRoot)).sort(), ['interactive.ps1', 'task.fixture.json']);
+    } finally { candidate.store.clear(); }
+  });
+
   candidate.assets.set(image, Buffer.from('tampered'));
   const changed = await start('t');
   assert.equal((await changed.lane.state()).reinstall.code, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');

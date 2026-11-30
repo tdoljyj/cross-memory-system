@@ -1,8 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { setTimeout as sleepFor } from 'node:timers/promises';
 import { check, HEX64, sha256 } from '../../src/canonical.mjs';
 import { checkDeliveryAssets, deliveryAssetManifestName, deliveryDigests, NODE_ENTRY, sumsText } from './delivery-assets.mjs';
 import { firstInstallCheck, readArchive, readKit } from './install.mjs';
@@ -84,7 +87,80 @@ function inspect(kind, location, target, code, detail) {
   return JSON.parse(output.stdout);
 }
 
-export async function checkCandidatePrerequisites(manifest, directory, pins, { all = true } = {}) {
+// The bootstrap's window-lane cache (bootstrap.ps1 Get-PrereqCacheRoot): <root>\<sha256>\<file name>, kept across runs. Publish fetches
+// into the same directory, so a machine fetches a pinned file once, whichever of the two needs it first. The elevated lanes' cache is
+// admin-only (the hard-link source of elevated installs) and stays theirs: publish never elevates.
+export const PREREQ_CACHE_ROOT = 'C:\\ProgramData\\CluedBootstrap\\prereq';
+export const cachedPrereqFile = root => item => path.join(root, item.sha256, item.fileName);
+// bootstrap.ps1 Get-Prereq: five attempts, 1, 2, 4 and 8 seconds apart
+const FETCH_ATTEMPTS = 5;
+
+// One file by its sha256 (and its length, when pinned) at <root>\<sha256>\<name>: the file already there when it is those bytes (other
+// bytes there are removed), else a copy of `local` when that is those bytes, else what `download` writes. A copy or a download goes to a
+// temporary name beside the target and takes the target's name only once measured to be the pin (bootstrap.ps1 Get-Prereq).
+// { file } or { problem: 'unreadable' | 'size' | 'sha256' }; an error of `download` is thrown as it is.
+export async function takeByDigest({ root, sha256: digest, bytes = null, name, local = null, download = null }) {
+  const target = path.join(root, digest, name), partial = target + '.part';
+  const fits = async file => {
+    const found = file && await measure(file).catch(() => null);
+    return !!found && (bytes === null || found.bytes === bytes) && found.sha256 === digest;
+  };
+  if (await fits(target)) return { file: target };
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  await fs.rm(target, { force: true });
+  try {
+    await fs.rm(partial, { force: true });
+    if (await fits(local)) await fs.copyFile(local, partial);
+    else if (download) await download(partial);
+    else return { problem: 'unreadable' };
+    const got = await measure(partial).catch(() => null);
+    if (!got) return { problem: 'unreadable' };
+    if (bytes !== null && got.bytes !== bytes) return { problem: 'size' };
+    if (got.sha256 !== digest) return { problem: 'sha256' };
+    await fs.rename(partial, target);
+    return { file: target };
+  } finally {
+    await fs.rm(partial, { force: true });
+  }
+}
+
+async function downloadPinned(url, file) {
+  const response = await fetch(url, { redirect: 'follow' });
+  if (!response.ok || !response.body) {
+    throw Object.assign(new Error('HTTP ' + response.status), { code: 'PREPARE_PREREQ_DOWNLOAD_REFUSED',
+      retry: response.status >= 500 || response.status === 408 || response.status === 429 });
+  }
+  await pipeline(Readable.fromWeb(response.body), createWriteStream(file));
+}
+
+// Every file the manifest pins, taken into the cache by its sha256 ahead of any slower step: from the cache, from `from` (a directory laid
+// out as bootstrap's -From, debs under debs\) or from its pinned URL. Every file that cannot be had is reported at once. The function
+// checkCandidatePrerequisites then locates them with.
+export async function fetchCandidatePrerequisites(manifest, { root = PREREQ_CACHE_ROOT, from = null, download = downloadPinned, sleep = sleepFor } = {}) {
+  const failures = [];
+  for (const { item, kind, key } of prereqFiles(manifest)) {
+    const fetchPinned = async partial => {
+      for (let attempt = 1; ; attempt++) {
+        try { return await download(item.url, partial); } catch (error) {
+          if (attempt >= FETCH_ATTEMPTS || error?.retry === false) throw error;
+          await sleep(1000 * 2 ** (attempt - 1));
+        }
+      }
+    };
+    const got = await takeByDigest({ root, sha256: item.sha256, bytes: item.bytes, name: item.fileName,
+      local: from && path.join(from, ...(kind === 'deb' ? ['debs'] : []), item.fileName), download: fetchPinned })
+      .catch(error => ({ problem: 'unreadable', reason: error?.code ?? error?.message ?? String(error) }));
+    if (got.problem) {
+      failures.push({ code: { unreadable: 'PREPARE_PREREQ_UNREADABLE', size: 'PREPARE_PREREQ_SIZE_CHANGED', sha256: 'PREPARE_PREREQ_SHA256_CHANGED' }[got.problem],
+        field: key, asset: item.fileName, ...(got.reason ? { reason: got.reason } : {}) });
+    }
+  }
+  check(failures.length === 0, failures[0]?.code, { failures });
+  return cachedPrereqFile(root);
+}
+
+// The manifest's files, each checked to be pinned: { item, kind, key } in manifest order, the items before the debs.
+function prereqFiles(manifest) {
   const items = manifest?.items, debs = manifest?.debs;
   check(manifest?.contract === 'clued.independent-ci.fleet-node-prereq-manifest/1' && Array.isArray(items) &&
     items.length === Object.keys(kinds).length && Array.isArray(debs) && debs.length > 0, 'PREPARE_PREREQ_MANIFEST_REFUSED');
@@ -105,13 +181,23 @@ export async function checkCandidatePrerequisites(manifest, directory, pins, { a
     packages.add(name);
     filesToCheck.push({ item, kind: 'deb', key: name });
   }
-  for (const { item, kind, key } of filesToCheck) {
+  for (const { item, key } of filesToCheck) {
     const asset = item.fileName;
     check(typeof asset === 'string' && fileName.test(asset) && !files.has(asset.toLowerCase()) && HEX64.test(item.sha256 ?? '') && positive(item.bytes),
       'PREPARE_PREREQ_PIN_REFUSED', { field: key, asset });
     files.add(asset.toLowerCase());
+  }
+  return filesToCheck;
+}
+
+// `directory`: a directory laid out as bootstrap's -From (debs under debs\), or the function placing each file (cachedPrereqFile, as
+// fetchCandidatePrerequisites returns it).
+export async function checkCandidatePrerequisites(manifest, directory, pins, { all = true } = {}) {
+  const locate = typeof directory === 'function' ? directory : (item, kind) => path.join(directory, ...(kind === 'deb' ? ['debs'] : []), item.fileName);
+  for (const { item, kind, key } of prereqFiles(manifest)) {
+    const asset = item.fileName;
     if (!all && key !== 'node' && key !== 'linux-node') continue;
-    const location = path.join(directory, ...(kind === 'deb' ? ['debs'] : []), asset);
+    const location = locate(item, kind);
     const found = await measure(location).catch(() => null);
     check(found, 'PREPARE_PREREQ_UNREADABLE', { field: key, asset });
     check(found.bytes === item.bytes, 'PREPARE_PREREQ_SIZE_CHANGED', { field: key, asset });
