@@ -302,7 +302,7 @@ export async function withLocalSuiteSlot(suite, command, options = {}) {
 }
 
 async function queueSuite(suite, command, { directory = sharedDirectory(), waitMs = WAIT_MS, holdMs = HOLD_MS,
-  probeMs = PROBE_MS, guardTimeoutMs = WINDOWS_GUARD_TIMEOUT_MS, capacity, signal } = {}) {
+  probeMs = PROBE_MS, guardTimeoutMs = WINDOWS_GUARD_TIMEOUT_MS, capacity, signal, onBlocked } = {}) {
   const deadline = WINDOWS ? Infinity : performance.now() + waitMs;
   const wait = async (ms) => {
     try { await delay(ms, undefined, { signal }); } catch (error) { if (!signal?.aborted) throw error; }
@@ -436,11 +436,13 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
           blocked = result;
         }
         announce(`${message}; ${blocked}`);
+        onBlocked?.(`${message}; ${blocked}`);
         await wait(probeMs);
         continue;
       }
       if (remaining <= 0) return waitTimeout(suite, waitMs, message, command.timeoutExit);
       announce(message);
+      onBlocked?.(message);
       await wait(Math.min(POLL_MS, remaining));
     }
   } catch (error) {
