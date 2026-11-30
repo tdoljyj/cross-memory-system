@@ -14,7 +14,7 @@ import * as publishModule from '../fleet/publish.mjs';
 import { transportAssetNames } from '../fleet/fetch.mjs';
 import { previousInterfaceCheck } from '../fleet/previous-interface-check.mjs';
 import { requirementsDigest } from '../fleet/release-migrations.mjs';
-import { GRANT, GRANT_RECEIPT, REPO, TAG, fakeTime, prepWorld, resourceOf, sealedNothing, sha, timed, uploadsOf, world } from '../fleet/test/publish-fixtures.mjs';
+import { GRANT, GRANT_RECEIPT, IMAGE, PREREQ_PINS, REPO, TAG, fakeTime, fillPrereqCache, prepWorld, resourceOf, sealedNothing, sha, timed, uploadsOf, world } from '../fleet/test/publish-fixtures.mjs';
 
 test('prepare 的角色镜像上传耗时 11 分钟，单次完成', async t => {
   const w = await prepWorld(t, { spawnGh: false });
@@ -322,9 +322,9 @@ async function publishWorld(t, overrides = {}) {
       return { status: 'sealed', ...details };
     }, ...overrides };
   w.door.status = 'none';
-  const run = (extra = {}, command = 'publish', directory = w.build) => publishModule.main([
+  const run = (extra = {}, command = 'publish', directory = w.build, args = []) => publishModule.main([
     command, '--commit', w.source.commit, '--dir', directory, '--out', w.out, '--image', w.image, '--index', w.index,
-    ...(command === 'publish' ? ['--wait', '1'] : []),
+    ...(command === 'publish' ? ['--wait', '1'] : []), ...args,
   ], { ...deps, ...extra });
   return { w, time, phases, confirms, links, approve, deps, run, advanceMain: () => { mainStatus = 'behind'; } };
 }
@@ -363,6 +363,130 @@ test('发布机没有已装节点时，从已封存 Release 复用精确 kit 和
   assert.equal(result.templateVersion, 'g000025');
   assert.equal(request.firstInstallKitSha256, priorRequest.firstInstallKitSha256);
   assert.deepEqual(request.fleetRefs, priorRequest.fleetRefs);
+});
+
+// prepare's byte check as far as the prerequisites go: every pinned file readable where prepare says it is, of its pinned bytes (the real
+// check also reads archive members and node.exe pins, which these few-byte fixture files do not have; candidate-preflight.mjs)
+const prereqBytesAt = async ({ assets, directory }) => {
+  const manifest = JSON.parse(await fs.readFile(assets.find(a => a.name.endsWith('.prereq-manifest.json')).file, 'utf8'));
+  for (const [item, kind] of [...manifest.items.map(i => [i, i.kind]), ...manifest.debs.map(d => [d, 'deb'])]) {
+    const file = typeof directory === 'function' ? directory(item, kind) : path.join(directory, ...(kind === 'deb' ? ['debs'] : []), item.fileName);
+    const bytes = await fs.readFile(file).catch(() => null);
+    if (!bytes) throw Object.assign(new Error('PREPARE_PREREQ_UNREADABLE'), { code: 'PREPARE_PREREQ_UNREADABLE', detail: { field: item.name ?? item.package, asset: item.fileName } });
+    assert.equal(sha(bytes), item.sha256, item.fileName);
+  }
+};
+const filesUnder = async root => (await fs.readdir(root, { recursive: true, withFileTypes: true }).catch(() => []))
+  .filter(entry => entry.isFile()).map(entry => path.relative(root, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/')).sort();
+const cachedPins = (except = []) => PREREQ_PINS.filter(p => !except.includes(p.fileName)).map(p => `${p.sha256}/${p.fileName}`).sort();
+
+test('前置件按清单摘要从本机缓存取：不带 --prereq-directory、构建目录下也没有 prereq 时照样通过', async t => {
+  const { w, run } = await publishWorld(t);
+  await assert.rejects(fs.access(path.join(w.build, 'prereq')), { code: 'ENOENT' });
+  assert.equal((await run({ checkCandidateBytes: prereqBytesAt }, 'prepare')).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+});
+
+test('缓存为空时按钉住的 URL 下载、验过摘要才落缓存；字节不符即拒，缓存不留该文件', async t => {
+  for (const fault of [null, 'gh.bin']) await t.test(fault ?? '钉值字节', async t => {
+    const { w, run } = await publishWorld(t);
+    const prereqCacheRoot = path.join(w.d, 'empty-cache');
+    const fetched = [];
+    const downloadPrereq = async (url, file) => {
+      const pin = PREREQ_PINS.find(p => p.url === url);
+      fetched.push(pin.fileName);
+      const body = Buffer.from(pin.body);
+      if (pin.fileName === fault) body[0] ^= 1;
+      await fs.writeFile(file, body);
+    };
+    const result = run({ checkCandidateBytes: prereqBytesAt, prereqCacheRoot, downloadPrereq }, 'prepare');
+    if (!fault) {
+      assert.equal((await result).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+      assert.deepEqual(fetched.sort(), PREREQ_PINS.map(p => p.fileName).sort());
+      assert.deepEqual(await filesUnder(prereqCacheRoot), cachedPins());
+      return;
+    }
+    await assert.rejects(result, e => e.code === 'PREPARE_PREREQ_SHA256_CHANGED' && JSON.stringify(e.detail).includes(fault));
+    assert.deepEqual(await filesUnder(prereqCacheRoot), cachedPins([fault]), '错字节不进缓存，也不留临时名');
+    await assert.rejects(fs.access(w.requestFile), { code: 'ENOENT' });
+  });
+});
+
+test('前置件缺两项时一次报全两项', async t => {
+  const { w, run } = await publishWorld(t);
+  const prereqCacheRoot = path.join(w.d, 'partial-cache');
+  const missing = ['python.bin', 'fixture-deb_1.0_amd64.deb'];
+  await fillPrereqCache(prereqCacheRoot, missing);
+  const error = await run({ checkCandidateBytes: prereqBytesAt, prereqCacheRoot }, 'prepare').then(() => null, e => e);
+  assert.equal(error?.code, 'PREPARE_PREREQ_UNREADABLE');
+  for (const name of missing) assert.ok(JSON.stringify(error.detail).includes(name), name);
+});
+
+test('--prereq-directory 只是可选来源：按摘要认领进缓存，不用再下载', async t => {
+  const { w, run } = await publishWorld(t);
+  const prereqCacheRoot = path.join(w.d, 'empty-cache');
+  const given = path.join(w.d, 'given-prereq');
+  await fs.mkdir(path.join(given, 'debs'), { recursive: true });
+  for (const p of PREREQ_PINS) await fs.writeFile(path.join(given, ...(p.package ? ['debs'] : []), p.fileName), p.body);
+  assert.equal((await run({ checkCandidateBytes: prereqBytesAt, prereqCacheRoot }, 'prepare', w.build, ['--prereq-directory', given])).status,
+    'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.deepEqual(await filesUnder(prereqCacheRoot), cachedPins());
+});
+
+// A publisher machine without an installed node: the candidate (g000028) takes its kit and image pins from the sealed g000027.
+async function templateWorld(t) {
+  const prior = await publishWorld(t);
+  assert.equal((await prior.run({ onPending: prior.approve })).status, 'FLEET_ACCEPTANCE_SEALED');
+  const w = await prepWorld(t, { version: 'g000028', released: false, spawnGh: false });
+  const priorTag = prior.w.source.release_tag;
+  const row = (await fs.readFile(prior.w.index, 'utf8')).split(/\r?\n/).find(line => line.startsWith('| g000027 |'));
+  assert.ok(row);
+  await fs.appendFile(w.index, row + '\n');
+  const time = fakeTime(new Date(prior.time.now + 60_000).toISOString());
+  const tags = w.deps.generationTags;
+  const generationTags = { ...tags, list: async () => ['fleet-node-g000025', 'fleet-node-g000026', 'fleet-node-g000027', ...await tags.list()] };
+  const imageDownloads = [];
+  const ghCommand = args => {
+    if (args[1]?.includes('/compare/main...')) return { status: 0, stdout: JSON.stringify({ status: 'identical' }) };
+    if (args[0] === 'release' && args[2] === priorTag) {
+      if (args[1] === 'download' && args.some(a => a.startsWith('role-image-'))) imageDownloads.push(args);
+      return prior.w.gh(args);
+    }
+    return w.gh(args);
+  };
+  const { kitOf, fleetMaterial, ...rest } = w.deps;
+  const deps = { ...rest, ...prepareFixtures, readStatus: prior.w.deps.readStatus, clock: time.clock, sleep: time.sleep, generationTags,
+    fleetWorkflow: (operation, candidate, details) => stagedProjection(operation, candidate, details, time) };
+  const body = await fs.readFile(prior.w.image);
+  const prep = (over = {}) => w.prep({ images: [], root: path.join(w.d, 'no-resident'), ghCommand, now: time.now, deps: { ...deps, ...over } });
+  return { w, prep, imageDownloads, body, cached: path.join(w.deps.prereqCacheRoot, sha(body), `role-image-${IMAGE}.tar.gz`) };
+}
+
+test('第 3 步先按上一封存代清单的摘要从本机缓存取镜像：命中零下载，缓存坏一字节回落下载并覆盖', async t => {
+  const hit = await templateWorld(t);
+  await fs.mkdir(path.dirname(hit.cached), { recursive: true });
+  await fs.writeFile(hit.cached, hit.body);
+  const result = await hit.prep();
+  assert.equal(result.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.equal(result.templateVersion, 'g000027');
+  assert.deepEqual(result.images, [IMAGE]);
+  assert.equal(hit.imageDownloads.length, 0, '缓存命中不再从上一代 Release 下载镜像');
+  const bad = await templateWorld(t);
+  const broken = Buffer.from(bad.body);
+  broken[0] ^= 1;
+  await fs.mkdir(path.dirname(bad.cached), { recursive: true });
+  await fs.writeFile(bad.cached, broken);
+  assert.equal((await bad.prep()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.equal(bad.imageDownloads.length, 1);
+  assert.deepEqual(await fs.readFile(bad.cached), bad.body, '下载后按摘要覆盖缓存，下一代直接命中');
+});
+
+test('前置件不全时第 3 步开头即拒，不先下镜像', async t => {
+  const x = await templateWorld(t);
+  await fs.rm(path.join(x.w.deps.prereqCacheRoot, PREREQ_PINS.find(p => p.fileName === 'gh.bin').sha256), { recursive: true });
+  const error = await x.prep({ checkCandidateBytes: prereqBytesAt }).then(() => null, e => e);
+  assert.equal(x.imageDownloads.length, 0, '前置件检查排在取镜像之前');
+  assert.equal(error?.code, 'PREPARE_PREREQ_UNREADABLE');
+  assert.deepEqual(error.detail.failures.map(f => f.asset), ['gh.bin']);
 });
 
 test('正式 publish 和旧 prepare 在新建目录、候选通过本地校验后才接入一次迁移对账', async t => {
@@ -1529,4 +1653,15 @@ test('发布工作流只接收本次主线调度的加密登记回包', async ()
   assert.deepEqual(await read('project', candidate, null, options), result);
   tamper = true;
   await assert.rejects(read('project', candidate, null, options));
+});
+
+// One prerequisite cache per machine: publish fetches into the directory the bootstrap's window lane keeps (Get-PrereqCacheRoot), so either
+// one's fetch serves the other; the elevated lanes' admin-only cache is not it.
+test('发布端前置件缓存根与 bootstrap 普通窗口通道的缓存根是同一个目录', async () => {
+  const { PREREQ_CACHE_ROOT } = await import('../fleet/candidate-preflight.mjs');
+  const text = await fs.readFile(new URL('../fleet/bootstrap.ps1', import.meta.url), 'utf8');
+  const parent = /^\$WorkParent = '([^']+)'\r?$/m.exec(text)?.[1];
+  assert.ok(parent);
+  assert.match(text, /\} else \{\r?\n\s+\$root = Join-Path \$WorkParent 'prereq'\r?\n/);
+  assert.equal(PREREQ_CACHE_ROOT, path.win32.join(parent, 'prereq'));
 });

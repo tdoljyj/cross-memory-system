@@ -101,7 +101,7 @@ import { parseArgs } from 'node:util';
 import { setTimeout as sleepFor } from 'node:timers/promises';
 import os from 'node:os';
 import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, statusReader } from './accept-door.mjs';
-import { assertWindowsPreflight, checkCandidateBytes } from './candidate-preflight.mjs';
+import { assertWindowsPreflight, checkCandidateBytes, fetchCandidatePrerequisites, PREREQ_CACHE_ROOT, takeByDigest } from './candidate-preflight.mjs';
 import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, sumsText } from './delivery-assets.mjs';
 import { deliveryBound, deliverySubject, fleetDeliveryPreflight } from './delivery-preflight.mjs';
 import { deliveryProjectionReaders, verifyDeliveryTree } from './delivery-reader.mjs';
@@ -958,7 +958,7 @@ function checkWindowsPreflightRun(ghCommand, repo, runId, subject) {
 // The first half of an acceptance (see the head of this file). `deps` is for tests only (the kit and the record material of a fixture node, a
 // stand-in for the archive's source-hash); the command line cannot reach it.
 export async function prepare({ version, dir, out, images = [], transportBase = null, repo = DEFAULT_REPO, index = DEFAULT_INDEX, root = DEFAULT_ROOT, ghCommand = ['gh'],
-  now = Date.now(), prereqDirectory = path.join(dir, 'prereq'), windowsPreflight, deps = {} }, beforePublish) {
+  now = Date.now(), prereqDirectory = null, windowsPreflight, deps = {} }, beforePublish) {
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(VERSION.test(version ?? ''), 'PUBLISH_VERSION_REFUSED');
   const build = await readBuild(dir);
@@ -1059,7 +1059,17 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     // steps 3, 4 and 5 each print one line of when they started and ended, on stderr (Fable ruling 0e418483, node-install batch 3.3 B: what
     // prepare's 8-9 minutes are made of is not known yet)
     let lapAt = Date.now(); const lap = n => { const t = Date.now(); console.error(JSON.stringify({ prepareStep: n, startedAt: new Date(lapAt).toISOString(), endedAt: new Date(t).toISOString(), seconds: (t - lapAt) / 1000 })); lapAt = t; };
-    // 3. every local role image: given, else the previous Release's
+    // 3. the prerequisites by their pinned sha256 first (cheap, and every one missing is reported at once before any image is fetched), then
+    //    every local role image: given, else by the sealed template's pin from this machine's cache (fetched from its Release when missing),
+    //    else the previous Release's. One content-addressed cache holds both (candidate-preflight.mjs PREREQ_CACHE_ROOT).
+    const cacheRoot = deps.prereqCacheRoot ?? PREREQ_CACHE_ROOT;
+    let prereqAt = null;
+    if (guarded) {
+      let prereqManifest = null;
+      try { prereqManifest = JSON.parse(await fs.readFile(entry.find(a => a.name === `${tag}.prereq-manifest.json`).file, 'utf8')); } catch { prereqManifest = null; }
+      prereqAt = await fetchCandidatePrerequisites(prereqManifest, { root: cacheRoot, from: prereqDirectory,
+        ...(deps.downloadPrereq ? { download: deps.downloadPrereq } : {}), sleep: deps.sleep ?? sleepFor });
+    }
     const given = new Map();
     for (const f of images) { const mm = ROLE_IMAGE.exec(path.basename(f)); check(mm, 'FIRST_INSTALL_IMAGE_FILE_NAME_REFUSED', path.basename(f)); given.set(mm[1], f); }
     const ids = localImagesOf(kit);
@@ -1072,8 +1082,19 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
       const pin = template?.imageDigests.get(name);
       let f = held ? path.join(durable, name) : given.get(id);
       if (!f && template && HEX64.test(pin ?? '')) {
-        f = await downloadAsset(ghCommand, repo, template.tag, name, prevStage);
-        check(await fileSha(f) === pin, 'PREPARE_PREVIOUS_IMAGE_NOT_ITS_SUMS', { asset: name, from: template.tag });
+        const fromRelease = async partial => {
+          const file = await downloadAsset(ghCommand, repo, template.tag, name, prevStage);
+          await fs.rename(file, partial).catch(async error => { if (error?.code !== 'EXDEV') throw error; await fs.copyFile(file, partial); });
+        };
+        // the cache only saves the download: a cache this machine cannot write leaves the image downloaded into the stage, as before
+        const taken = await takeByDigest({ root: cacheRoot, sha256: pin, name, download: fromRelease })
+          .catch(error => { if (!error?.syscall) throw error; return null; });
+        check(!taken?.problem, 'PREPARE_PREVIOUS_IMAGE_NOT_ITS_SUMS', { asset: name, from: template.tag });
+        f = taken?.file;
+        if (!f) {
+          f = await downloadAsset(ghCommand, repo, template.tag, name, prevStage);
+          check(await fileSha(f) === pin, 'PREPARE_PREVIOUS_IMAGE_NOT_ITS_SUMS', { asset: name, from: template.tag });
+        }
       }
       if (!f && !template) f = await previousImage({ ghCommand, repo, index, version, id, stage: prevStage });
       check(f, 'PREPARE_IMAGE_MISSING', { id, asset: `role-image-${id}.tar.gz`, note: 'give it with --image; the previous Release has none of that id' });
@@ -1124,7 +1145,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
       await checkStagedFiles(transportAssets, transportDigests);
       const subject = await (deps.checkCandidateBytes ?? checkCandidateBytes)({
         assets: [...releaseAssets, ...stagedCandidate.materialAssets], request,
-        acceptance: acceptanceOf(request, DRILL_RESERVED), directory: prereqDirectory, now,
+        acceptance: acceptanceOf(request, DRILL_RESERVED), directory: prereqAt, now,
       });
       if (deps.verifyWindowsPreflight) await deps.verifyWindowsPreflight(subject);
       else if (windowsPreflight !== undefined) checkWindowsPreflightRun(ghCommand, repo, windowsPreflight, subject);
