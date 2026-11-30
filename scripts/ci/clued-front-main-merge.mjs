@@ -305,6 +305,8 @@ async function headRecords({ env, fetchImpl, repository, head, required, admitte
   const times = [...runs.map(run => run.completed_at ?? run.started_at), ...activity.map(status => status.updated_at ?? status.created_at)]
     .map(t => Date.parse(t ?? '')).filter(Number.isFinite);
   return { failed, green, scaffoldReady, unfinished, refused, unverifiedRefusal, missing, lastActivity: times.length ? Math.max(...times) : 0, brought: by(MAIN_MERGE_CHECK, ADMISSION_APP_ID),
+    // PR-戊 3: the newest hosted admission on this head is a completed success (the unfinished node-mode check over an older green is not).
+    hostedAdmissionGreen: isGreen({ context: APP_CHECK_NAME, integration_id: ADMISSION_APP_ID }),
     admitted: admitters.every(({ context, integration_id }) => by(context, integration_id)) };
 }
 
@@ -338,24 +340,36 @@ export async function scaffoldInForce({ env, fetchImpl }) {
   if (!main) throw new Error('the default branch could not be read');
   const checks = requiredChecks(await branchRules({ env, fetchImpl, repository, branch: main }));
   const hosted = checks.filter(check => check.context.startsWith(HOSTED_CHECK_PREFIX) && check.integration_id === GITHUB_ACTIONS_APP_ID);
-  if (!hosted.length) return { inForce: false, reason: `${main} requires no hosted- check of GitHub Actions: the hosted scaffold ruleset is not in force` };
+  // PR-戊 3: sealed is read off the same rules (finalRules below), so the two copies need no second read.
+  if (!hosted.length) return { inForce: false, sealed: finalRules(checks), reason: `${main} requires no hosted- check of GitHub Actions: the hosted scaffold ruleset is not in force` };
   // 修订 6 (Decision c8c4d565): the scaffold ruleset pins its admission to App 5368905 too, so "some check of that App" is no sign
   // of #292. #292 is in force when the main ruleset is, by the one rule that names it (train-rules.mjs#sixPinned, stages 8 and 10).
   if (sixPinned(checks, INDEPENDENT_ADMISSION_APP_ID)) return { inForce: false, reason: `${main} has the independent CI App ${INDEPENDENT_ADMISSION_APP_ID}'s main ruleset (#292 in force, train-rules.mjs#sixPinned): the train brings its front up` };
   return { inForce: true, reason: `${main} requires ${hosted.length} hosted- check(s) of GitHub Actions and none of the independent CI: the hosted scaffold ruleset is in force` };
 }
 
+// PLAN-cicd-endstate-s6-s8-20261130 §1.2, PR-戊 3: the final rules of main, one ruleset for good: the hosted admission
+// (kooyumi-admission-verified of App 5164952) is required, which is also the seal, and no hosted- name is (the scaffold ruleset
+// is off). Hosted mode: GitHub's auto-merge writes main and the hosted copy keeps the pull requests up with main. Node mode: the
+// train writes main, the hosted admission of every head is the unfinished "由列车落地" check, and nobody is brought up.
+const finalRules = checks => checks.some(check => check.context === APP_CHECK_NAME && check.integration_id === ADMISSION_APP_ID)
+  && !checks.some(check => check.context.startsWith(HOSTED_CHECK_PREFIX) && check.integration_id === GITHUB_ACTIONS_APP_ID);
+
 // Which copy acts, read again at the start of every run: null to go on, or what it changes (nothing) and why. The hosted copy
 // (phase scaffold) acts only while the scaffold ruleset is in force; the self-hosted workflow (no phase) only while it is not.
+// Under the final rules (the seal is required) the self-hosted copy changes nothing and the hosted copy acts (chooseFront then
+// brings only a head whose hosted admission is green).
 async function phaseGate(env, fetchImpl) {
   const phase = env.CLUED_FRONT_MERGE_PHASE ?? '';
   if (phase !== '' && phase !== SCAFFOLD_PHASE) return { result: 'refused', reason: `unknown CLUED_FRONT_MERGE_PHASE ${JSON.stringify(phase).slice(0, 40)}: nothing is changed` };
-  let inForce, reason;
+  let inForce, reason, sealed;
   try {
-    ({ inForce, reason } = await scaffoldInForce({ env, fetchImpl }));
+    ({ inForce, reason, sealed } = await scaffoldInForce({ env, fetchImpl }));
   } catch (error) {
     return { result: 'skipped', reason: `the rules in force could not be read (${error instanceof Error ? error.message : String(error)}); nothing is changed, the next run looks again` };
   }
+  if (sealed) return phase === SCAFFOLD_PHASE ? null
+    : { result: 'none', reason: `规则含封口项 ${APP_CHECK_NAME}@${ADMISSION_APP_ID}（终版规则集在用）：托管模式由托管副本带车头，节点模式由列车落地，自托管副本不动` };
   if (phase === SCAFFOLD_PHASE) return inForce ? null : { result: 'none', reason };
   return inForce ? { result: 'none', reason: `脚手架规则集在用，由托管副本带车头 (${reason})` } : null;
 }
@@ -461,6 +475,8 @@ export async function chooseFront({ env, fetchImpl, now = () => Date.now() }) {
     if (!idle) front ??= member;
   }
   const candidates = [], last = [];
+  // PR-戊 3: under the final rules the hosted copy brings only a head whose hosted admission is green.
+  const greenOnly = env.CLUED_FRONT_MERGE_PHASE === SCAFFOLD_PHASE && finalRules(required);
   // In scaffold, consider earlier heads even when a later head contains main and has CI under way.
   const eligible = !front ? train : env.CLUED_FRONT_MERGE_PHASE === SCAFFOLD_PHASE ? train.slice(0, train.indexOf(front)) : [];
   for (const member of eligible.filter(member => member.behind > 0)) {
@@ -470,6 +486,10 @@ export async function chooseFront({ env, fetchImpl, now = () => Date.now() }) {
     const verdict = behindVerdict(member, records, admitters);
     member.state = unread ? `${verdict.state}; 连带次数未读到 (${unread}): not brought again this run` : verdict.state;
     if (!verdict.candidate) continue;
+    if (greenOnly && !records.hostedAdmissionGreen) {
+      member.state += '; 托管准入未绿：不带（节点模式由列车落地）';
+      continue;
+    }
     if (front && !records.scaffoldReady) {
       member.state += '; waiting for hosted checks or the current front';
       continue;
