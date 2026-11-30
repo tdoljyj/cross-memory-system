@@ -21,7 +21,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { HOSTED, NODE, hostedJobsQueued, jobsQueuedFor, neverPickedUp, targetedOverflow } from './allocation.mjs';
-import { HOST_CAPABILITIES, hostLacksSwitches } from './ci-required-selection.mjs';
+import { HOST_CAPABILITIES, hostLacksSwitches, suitePlatforms } from './ci-required-selection.mjs';
+import { NEEDS_APP_DEPENDENCIES } from './local-verify.mjs';
 import { preflight as pushPreflight } from './push-preflight.mjs';
 
 export const REPOSITORY = 'tdoljyj/cross-memory-system';
@@ -257,6 +258,9 @@ export async function startRemote({ root, suite, files, base, env = process.env,
     log(`run-files 未溢出：${reason}；只等发起节点`);
     return null;
   };
+  // 远端是 Windows，入口在那里也不装应用依赖（远端跳过 linkSuiteDependencies）：平台不含 win32 或要应用依赖的套件派出去必红。
+  if (!suitePlatforms(suite).includes('win32')) return skip(`套件 ${suite} 不在 Windows 上跑（平台 ${suitePlatforms(suite).join(', ')}），远端是 Windows`);
+  if (NEEDS_APP_DEPENDENCIES.has(suite)) return skip(`套件 ${suite} 要装应用依赖，远端不装`);
   const marked = needsMarked(root, files);
   if (marked.length) return skip(`点名文件带 [needs: 标记（${marked.join(', ')}），缺能力的用例只在发起节点跑`);
   if (!SHA.test(String(base))) return skip(`基准不是 40 位提交号（${base}）`);
