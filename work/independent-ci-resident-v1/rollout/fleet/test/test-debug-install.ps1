@@ -476,26 +476,29 @@ if ($CompanionResume -or $StaleResume) {
       catch {
         $checks = $_.Exception.Data['FleetDebugResumeChecks']
         $codes = @($checks | ForEach-Object { Get-Key $_ 'code' })
-        foreach ($code in @('PLAN_SHA256','TERMINAL_PAUSE_CONFIRMED','UPGRADE_TERMINAL_OUTCOME','UPGRADE_ACTIVE')) {
+        foreach ($code in @('PLAN_SHA256','TERMINAL_PAUSE_CONFIRMED')) {
           Assert-Test (@($codes | Where-Object { $_ -like ("*:" + $code) }).Count -eq 1) ('MISSING_REFUSAL_' + $code + ' ' + $_.Exception.Message)
         }
-        # The upgrade count is stale, not tampered: a third generation gives up the resume, it is no refusal of its own.
-        Assert-Test (@($codes | Where-Object { $_ -like '*:CURRENT_GENERATION' }).Count -eq 0) ('UPGRADE_COUNT_REFUSED ' + ($codes -join ','))
+        # The upgrade count is stale, not tampered: a third generation gives up the resume, it is no refusal of its own,
+        # and neither is the chain of upgrades since the launch (one or several, finished or not).
+        Assert-Test (@($codes | Where-Object { $_ -like '*:CURRENT_GENERATION' -or $_ -clike 'FLEET_DEBUG_REPLACEMENT_UNCONFIRMED:*' }).Count -eq 0) (
+          'UPGRADE_COUNT_REFUSED ' + ($codes -join ','))
       }
-      [IO.File]::WriteAllText($currentFile, $goodCurrent)
       [IO.File]::WriteAllText($log, $goodTerminal)
       [IO.File]::WriteAllText($terminalFile, $goodUpgrade)
+      # Upgraded twice or more since the launch (DESK runs the 33rd package, upgraded many times): the one-step chain the
+      # resume knew does not lead to this generation. Stale: no resume, a whole reinstall.
+      Save-FixtureJson $currentFile $current
+      $giveUp = Get-FixtureResumeOutcome { Get-FleetDebugCompanionResume $ctx $progress $log $roundTree }
+      Assert-Test ($giveUp -ceq 'NO_RESUME') ('UPGRADED_TWICE_NOT_GIVEN_UP ' + $giveUp)
+      [IO.File]::WriteAllText($currentFile, $goodCurrent)
       $facts.sourceCommit = '1' * 40
       Save-FixtureJson $factsFile $facts
       $newReceipt.inheritedFrom = '1' * 64
       Save-FixtureJson $receipt $newReceipt
-      try { $null = Get-FleetDebugCompanionResume $ctx $progress $log $roundTree; throw 'BAD_PREDECESSOR_ACCEPTED' }
-      catch {
-        $codes = @($_.Exception.Data['FleetDebugResumeChecks'] | ForEach-Object { Get-Key $_ 'code' })
-        foreach ($code in @('RECEIPT_PREDECESSOR','CURRENT_RECEIPT_SHA256','UPGRADE_SWITCH_RECEIPT','LIVE_LINUX_GENERATION')) {
-          Assert-Test ($codes -ccontains ('FLEET_DEBUG_REPLACEMENT_UNCONFIRMED:' + $code)) ('MISSING_REFUSAL_' + $code)
-        }
-      }
+      # A chain that does not lead back to the launch's receipt is another line of upgrades: stale the same way.
+      $giveUp = Get-FixtureResumeOutcome { Get-FleetDebugCompanionResume $ctx $progress $log $roundTree }
+      Assert-Test ($giveUp -ceq 'NO_RESUME') ('OTHER_UPGRADE_CHAIN_NOT_GIVEN_UP ' + $giveUp)
       [IO.File]::WriteAllText($receipt, $goodReceipt)
       [IO.File]::WriteAllText($factsFile, $goodFacts)
       $stopped = Get-LastJsonLine $goodTerminal

@@ -1859,109 +1859,6 @@ function Assert-FleetHistoricalDebugTerminal([string]$prepare, $terminal, $check
   & $match 'HISTORICAL_PAUSE_REQUEST' (Get-Key (Get-Key $pauseDocument 'source') 'requestSha256') (Get-Key $priorPause 'requestSha256')
 }
 
-function Get-FleetDebugReplacement([string]$root, $historical, [string]$oldReceipt, $live, $pointer, $checks) {
-  $current = Get-Key $pointer 'value'
-  $receipt = $live.value
-  $upgrade = Get-Key $receipt 'upgrade'
-  $operation = Get-Key $current 'opId'
-  $generation = Get-Key $current 'generation'
-  $node = Get-Key $historical 'node'
-  $journalContract = 'clued.independent-ci.resident-upgrade-journal/1'
-  $uuid = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
-  $match = {
-    param($name, $actual, $expected)
-    Assert-FleetDebugResumeCheck ($null -ne $expected -and $actual -ceq $expected) $name $name $actual $expected -Replacement -Checks $checks
-  }
-  & $match 'CURRENT_CONTRACT' (Get-Key $current 'contract') 'clued.independent-ci.resident-generation/1'
-  & $match 'RECEIPT_CONTRACT' (Get-Key $receipt 'contract') 'clued.independent-ci.resident-install-receipt/6'
-  & $match 'RECEIPT_WRITER' (Get-Key $receipt 'writtenBy') 'CluedCIUpgrader'
-  & $match 'RECEIPT_PREDECESSOR' (Get-Key $receipt 'inheritedFrom') $oldReceipt
-  & $match 'CURRENT_RECEIPT_SHA256' (Get-Key $current 'installReceiptSha256') $live.sha256
-  & $match 'RECEIPT_NODE' (Get-Key (Get-Key $receipt 'node') 'nodeName') $node
-  foreach ($field in @('generation','packageManifestSha256','residentManifestSha256','ciSourceManifestSha256')) {
-    & $match ('RECEIPT_' + $field.ToUpperInvariant()) (Get-Key $receipt $field) (Get-Key $current $field)
-  }
-  foreach ($field in @('generation','manifestSha256','ciSourceManifestSha256')) {
-    & $match ('LINUX_RECEIPT_' + $field.ToUpperInvariant()) (Get-Key (Get-Key $receipt 'linux') $field) (Get-Key (Get-Key $current 'linux') $field)
-  }
-  Assert-FleetUpgradeQuiescent $root $checks
-  if ($operation -cnotmatch $uuid) {
-    Assert-FleetDebugResumeCheck $false 'REPLACEMENT_OPERATION_ID' 'current.opId' $operation 'upgrade UUID' -Replacement -Checks $checks
-    return
-  }
-  $op = Join-Path $root ('upgrade\ops\' + $operation)
-  Assert-FleetLocalPath $op
-  if ([IO.Directory]::Exists($op)) { Assert-FleetDeliveryTrust $op }
-  $request = Read-FleetRecoveryEvidence (Join-Path $op '000-request.json') -Optional
-  $plan = Read-FleetRecoveryEvidence (Join-Path $op '010-accept.plan.json') 4MB -Optional
-  $value = Get-Key $plan 'value'
-  $inputData = Get-Key $request 'value'
-  $grant = Get-Key $value 'acceptanceDecisionRef'
-  & $match 'UPGRADE_PLAN_CONTRACT' (Get-Key $value 'contract') 'clued.independent-ci.resident-upgrade-plan/1'
-  & $match 'UPGRADE_REQUEST_CONTRACT' (Get-Key $inputData 'contract') 'clued.independent-ci.resident-upgrade-request/1'
-  & $match 'UPGRADE_PLAN_OPERATION' (Get-Key $value 'opId') $operation
-  & $match 'UPGRADE_REQUEST_ID' (Get-Key $inputData 'requestId') $operation
-  & $match 'RECEIPT_OPERATION_ID' (Get-Key $upgrade 'opId') $operation
-  & $match 'RECEIPT_REQUEST_ID' (Get-Key $upgrade 'requestId') $operation
-  & $match 'UPGRADE_REQUEST_SHA256' (Get-Key $value 'requestSha256') (Get-Key $request 'sha256')
-  & $match 'UPGRADE_PLAN_NODE' (Get-Key $value 'node') $node
-  & $match 'UPGRADE_REQUEST_NODE' (Get-Key $inputData 'node') $node
-  & $match 'UPGRADE_PLAN_FROM_GENERATION' (Get-Key $value 'fromGeneration') 1
-  & $match 'RECEIPT_FROM_GENERATION' (Get-Key $upgrade 'fromGeneration') 1
-  & $match 'UPGRADE_PLAN_TO_GENERATION' (Get-Key $value 'toGeneration') 2
-  & $match 'UPGRADE_PLAN_PREDECESSOR' (Get-Key (Get-Key $value 'current') 'installReceiptSha256') $oldReceipt
-  & $match 'UPGRADE_PLAN_PREVIOUS_PACKAGE' (Get-Key (Get-Key $value 'current') 'packageManifestSha256') (Get-Key $historical 'packageManifestSha256')
-  & $match 'UPGRADE_PLAN_PREVIOUS_SOURCE' (Get-Key (Get-Key $value 'current') 'ciSourceManifestSha256') (Get-Key $historical 'ciSourceManifestSha256')
-  & $match 'UPGRADE_PLAN_TARGET_PACKAGE' (Get-Key $value 'packageManifestSha256') (Get-Key $current 'packageManifestSha256')
-  & $match 'UPGRADE_REQUEST_TARGET_PACKAGE' (Get-Key $inputData 'packageManifestSha256') (Get-Key $current 'packageManifestSha256')
-  & $match 'UPGRADE_PLAN_TARGET_SOURCE' (Get-Key (Get-Key $value 'target') 'ciSourceManifestSha256') (Get-Key $current 'ciSourceManifestSha256')
-  & $match 'UPGRADE_PLAN_TARGET_RESIDENT' (Get-Key (Get-Key $value 'target') 'residentManifestSha256') (Get-Key $current 'residentManifestSha256')
-  & $match 'UPGRADE_PLAN_TARGET_LINUX' (Get-Key (Get-Key (Get-Key $value 'target') 'linux') 'manifestSha256') (Get-Key (Get-Key $current 'linux') 'manifestSha256')
-  & $match 'UPGRADE_REQUEST_ACCEPTANCE' (Get-Key $inputData 'acceptanceDecisionRef') $grant
-  & $match 'RECEIPT_ACCEPTANCE' (Get-Key $upgrade 'decisionRef') $grant
-  $seal = Read-FleetRecoveryEvidence (Join-Path $root 'record\acceptance.json') -Optional
-  & $match 'LIVE_ACCEPTANCE_SHA256' (Get-Key $receipt 'acceptanceSha256') (Get-Key $seal 'sha256')
-  & $match 'LIVE_ACCEPTANCE_GRANT' (Get-Key (Get-Key $seal 'value') 'ownerDecisionRef') $grant
-  $manifest = Read-FleetRecoveryEvidence (Join-Path $root 'config\resident-installed-manifest.json') 4MB -Optional
-  & $match 'LIVE_RESIDENT_MANIFEST' (Get-Key $manifest 'sha256') (Get-Key $current 'residentManifestSha256')
-  $terminal = Get-Key (Read-FleetRecoveryEvidence (Join-Path $op '900-terminal.json') -Optional) 'value'
-  & $match 'UPGRADE_TERMINAL_CONTRACT' (Get-Key $terminal 'contract') $journalContract
-  & $match 'UPGRADE_TERMINAL_OPERATION' (Get-Key $terminal 'opId') $operation
-  & $match 'UPGRADE_TERMINAL_SEQUENCE' (Get-Key $terminal 'seq') 900
-  & $match 'UPGRADE_TERMINAL_OUTCOME' (Get-Key $terminal 'outcome') 'SUCCEEDED'
-  & $match 'UPGRADE_TERMINAL_GENERATION' (Get-Key $terminal 'generation') $generation
-  & $match 'UPGRADE_TERMINAL_GRANT' (Get-Key $terminal 'grantId') (Get-Key $upgrade 'grantId')
-  $result = @{}
-  foreach ($step in @('010-accept','085-switch-windows','100-verify','110-resume')) {
-    $result[$step] = Get-Key (Read-FleetRecoveryEvidence (Join-Path $op ($step + '.result.json')) -Optional) 'value'
-    $record = $result[$step]
-    $label = $step.Substring(4).Replace('-','_').ToUpperInvariant()
-    & $match ('UPGRADE_' + $label + '_CONTRACT') (Get-Key $record 'contract') $journalContract
-    & $match ('UPGRADE_' + $label + '_OPERATION') (Get-Key $record 'opId') $operation
-    & $match ('UPGRADE_' + $label + '_STEP') (Get-Key $record 'step') $step.Substring(4)
-    & $match ('UPGRADE_' + $label + '_SEQUENCE') (Get-Key $record 'seq') ([int]$step.Substring(0,3))
-    & $match ('UPGRADE_' + $label + '_RESULT') (Get-Key $record 'ok') $true
-  }
-  $accepted = Get-Key $result['010-accept'] 'after'
-  & $match 'UPGRADE_PLAN_SHA256' (Get-Key (Get-Key $accepted 'plan') 'sha256') (Get-Key $plan 'sha256')
-  $switched = Get-Key $result['085-switch-windows'] 'after'
-  & $match 'UPGRADE_SWITCH_CURRENT' (Get-Key (Get-Key $switched 'current') 'sha256') (Get-Key $pointer 'sha256')
-  & $match 'UPGRADE_SWITCH_RECEIPT' (Get-Key (Get-Key $switched 'live:install\install-receipt.json') 'sha256') $live.sha256
-  & $match 'UPGRADE_VERIFY_GENERATION' (Get-Key (Get-Key $result['100-verify'] 'detail') 'generation') $generation
-  & $match 'UPGRADE_RESUME_RELEASE' (Get-Key (Get-Key $result['110-resume'] 'detail') 'pausedBy') 'upgrade'
-  $paused = Join-Path $root 'state\PAUSED.json'
-  Assert-FleetLocalPath $paused
-  & $match 'LIVE_PAUSE_ABSENT' ($null -eq (Get-FleetPathItem $paused)) $true
-  $commit = Get-Key (Get-Key (Get-Key $value 'target') 'linux') 'sourceCommit'
-  $linuxMatches = $commit -cmatch '^[a-f0-9]{40}$' -and
-    (Test-FleetInstalledLinuxGeneration $root $current $commit (Get-Key $current 'ciSourceManifestSha256') -Generation 2)
-  & $match 'LIVE_LINUX_GENERATION' $linuxMatches $true
-  if ($checks.Count -gt 0) { return }
-  @{ classification='Replaced'; previousReceiptSha256=$oldReceipt; installReceiptSha256=$live.sha256
-    currentSha256=(Get-Key $pointer 'sha256'); replacementOperationId=$operation; generation=$generation; grantId=$grant
-    archiveSha256=$historical.archive_sha256; sourceSha256=$current.ciSourceManifestSha256; nodeName=$node }
-}
-
 function Test-FleetDebugResidentCodeMatch([string]$root, [string]$residentTree) {
   $receipt = Read-FleetInstallReceipt (Join-Path $root 'install\install-receipt.json')
   $generation = Get-Key $receipt 'residentManifestSha256'
@@ -2075,12 +1972,12 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
     Assert-FleetHistoricalDebugTerminal $prepare $terminal $checks
     $live = Read-FleetRecoveryEvidence $liveFile 1MB
     $pointer = Read-FleetRecoveryEvidence $pointerFile -Optional
-    $replacement = Get-FleetDebugReplacement $root $plan $receiptSha $live $pointer $checks
+    # Upgraded in place since the launch, once or many times: which chain of upgrades led here is not asked. Any of them
+    # makes the launch stale, and a stale resume is given up, never refused (PLAN-cicd-endstate-s6-s8-20261130 section 11).
     Assert-FleetDebugResumeCheck ((Sha256File $liveFile) -ceq $live.sha256 -and $pointer -and
       (Sha256File $pointerFile) -ceq (Get-Key $pointer 'sha256')) 'LIVE_READBACK_CHANGED' 'live receipt/current' 'changed' 'same protected snapshot' -Replacement -Checks $checks
     Stop-FleetDebugResumeChecks $checks
     # Replaced by a formal upgrade: the debug launch is stale. No resume; the retargeted cursor reinstalls as a whole.
-    $null = $replacement
     return
   }
   Assert-FleetDebugResumeCheck ($actual -and $actual -ceq $receiptSha) 'LIVE_RECEIPT_SHA256' 'install-receipt.json.sha256' $actual $receiptSha -Checks $checks
