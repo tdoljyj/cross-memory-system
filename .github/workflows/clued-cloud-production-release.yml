@@ -105,13 +105,12 @@ permissions:
   checks: read
   pull-requests: read
 
-# Fleet delivery has its own group so it does not queue behind a Worker release.
-concurrency:
-  group: ${{ inputs.mode == 'fleet-accept' && 'clued-cloud-fleet-accept' || (inputs.mode == 'preflight' && inputs.fleet_release_run != '') && 'clued-cloud-fleet-migration-read' || 'clued-cloud-production-release' }}
-  cancel-in-progress: false
-
 jobs:
   release:
+    # Fleet delivery has its own group so it does not queue behind a Worker release.
+    concurrency:
+      group: ${{ inputs.mode == 'fleet-accept' && 'clued-cloud-fleet-accept' || (inputs.mode == 'preflight' && inputs.fleet_release_run != '') && 'clued-cloud-fleet-migration-read' || 'clued-cloud-production-release' }}
+      cancel-in-progress: false
     # A dispatch needs the Owner as actor and trigger. A call carries its caller's event: push comes only from
     # clued-migrate-on-main.yml on main, and only migrate mode is admitted for it, whoever pushed.
     if: >-

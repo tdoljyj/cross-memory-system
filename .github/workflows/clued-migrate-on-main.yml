@@ -12,7 +12,7 @@ on:
 
 permissions: {}
 
-# One plan at a time; the call queues in the release workflow's own group behind any release or migration.
+# One plan at a time; the called release job queues in its own group behind any release or migration.
 concurrency:
   group: clued-migrate-on-main
   cancel-in-progress: false
