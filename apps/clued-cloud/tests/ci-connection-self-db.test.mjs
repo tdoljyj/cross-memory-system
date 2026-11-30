@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import sample from './fixtures/ci-connection-self-v1.json' with { type: 'json' };
-import { digest, schedulingFixture, uuid } from './ci-scheduling-stage1-fixture.mjs';
+import { digest, schedulingFixture, sha, uuid } from './ci-scheduling-stage1-fixture.mjs';
 
 const responseKeys = ['binding_id', 'connection_expires_at', 'contract', 'node', 'status'];
 const nodeKeys = ['binding_generation', 'identity_fingerprint', 'name', 'node_id', 'rebind_receipt_id', 'state'];
@@ -149,5 +149,168 @@ test('CI 连接自查使用完整迁移链和匿名 RPC', { timeout: 900000 }, a
     assert.deepEqual(exported, expiry.original ? sample : { ...sample, connection_expires_at: expiry.v });
     if (expiry.original) t.diagnostic('数据库返回的完整 JSON 与 N1 共用样例相等');
     assert.deepEqual(await snapshot(), original);
+  });
+});
+
+// 定向测试准入（PLAN-targeted-balanced-allocation-20261130 §12.1，Decision d4d78dc5）。
+// 发起资格只从节点登记读：连接有效、节点已批准、未吊销未退役。不要求在班。
+test('定向测试准入按节点登记签发：完整迁移链和匿名 RPC', async t => {
+  const f = await schedulingFixture();
+  t.after(() => f.close());
+  const caller = await f.connect('anon');
+  const scope = 'project:' + f.project;
+  const repositoryId = 12345, repository = 'fixture/repository-12345';
+  f.committed(await f.pool(f.project, repositoryId));
+  const head = label => sha('targeted-' + label);
+  const request = (label, extra = {}) => ({ scope, repository_id: repositoryId, repository, head_sha: head(label), visibility: 'private', ...extra });
+  const ask = async (hash, input) => (await caller.query(
+    'select public.clued_ci_targeted_admission_v1($1,$2) v', [hash, JSON.stringify(input)])).rows[0].v;
+  const issue = async label => {
+    const preview = await f.native('clued_headless_binding_confirmation_issue_v1', { label, days: 30,
+      selected: [{ resource_kind: 'scope', resource_id: scope, environment: 'canonical', actions: ['read'] }] });
+    assert.equal(preview.status, 'issued');
+    return f.committed(await f.native('clued_headless_binding_issue_v1', {
+      confirmation_token: preview.confirmation_token, view_digest: preview.view_digest }));
+  };
+  // 一台节点＝一条连接登记一次；approve=false 留在 pending。
+  const node = async (name, { approve = true } = {}) => {
+    const connection = await issue(name);
+    const registered = f.committed(await f.native('clued_ci_node_registration_v1', {
+      ...f.registration(), name, binding_id: connection.binding_id }));
+    if (approve) await f.approve(registered.node_id);
+    return { id: registered.node_id, hash: digest(connection.token), binding: connection.binding_id };
+  };
+  const rows = async () => (await f.admin.query(
+    'select to_jsonb(r) v from clued_private.ci_targeted_admissions_v1 r order by issued_at, admission_id')).rows.map(row => row.v);
+  const refused = (answer, reasons) => assert.deepEqual(answer,
+    { status: 'refused', contract: 'clued.ci.targeted-admission/1', reasons });
+
+  const first = await node('第一台节点');
+
+  await t.test('1 已批准的登记节点：签发，记一行（节点、提交号、时间），返回准入号', async () => {
+    const answer = await ask(first.hash, request('first'));
+    assert.deepEqual(Object.keys(answer).sort(), ['admission_id', 'contract', 'external_id', 'head_sha', 'issued_at', 'node_id',
+      'ref', 'repository', 'repository_id', 'status']);
+    assert.match(answer.admission_id, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    assert.deepEqual({ ...answer, admission_id: null, issued_at: null }, { status: 'issued', contract: 'clued.ci.targeted-admission/1',
+      admission_id: null, external_id: 'independent-ci:targeted-admission:v1:' + answer.admission_id, node_id: first.id,
+      repository, repository_id: repositoryId, head_sha: head('first'), ref: 'refs/heads/clued-test/' + head('first'), issued_at: null });
+    const recorded = await rows();
+    assert.equal(recorded.length, 1);
+    assert.deepEqual({ admission: recorded[0].admission_id, node: recorded[0].node_id, binding: recorded[0].binding_id,
+      user: recorded[0].user_id, project: recorded[0].project_id, repo: recorded[0].repository_id, name: recorded[0].repository_name,
+      head: recorded[0].head_sha },
+    { admission: answer.admission_id, node: first.id, binding: first.binding, user: f.user, project: f.project, repo: repositoryId,
+      name: repository, head: head('first') });
+    assert.equal(Date.parse(recorded[0].issued_at), Date.parse(answer.issued_at));
+  });
+
+  await t.test('2 未登记的连接：不认识的令牌 42501；有效连接但没挂节点，不发', async () => {
+    await assert.rejects(() => ask(digest(uuid()), request('stranger')), { code: '42501' });
+    const unbound = await issue('没有节点的连接');
+    refused(await ask(digest(unbound.token), request('unbound')), ['node_not_registered']);
+    assert.equal((await rows()).length, 1);
+  });
+
+  await t.test('3 登记了但没批准、已吊销、已退役：不发', async () => {
+    const pending = await node('待批准节点', { approve: false });
+    refused(await ask(pending.hash, request('pending')), ['node_not_approved']);
+    const gone = await node('被吊销节点');
+    assert.equal((await ask(gone.hash, request('before-revoke'))).status, 'issued');
+    await f.admin.query("update clued_private.ci_nodes_v1 set state='revoked' where node_id=$1", [gone.id]);
+    refused(await ask(gone.hash, request('revoked')), ['node_revoked']);
+    const left = await node('已退役节点');
+    await f.admin.query("update clued_private.ci_nodes_v1 set state='retired' where node_id=$1", [left.id]);
+    refused(await ask(left.hash, request('retired')), ['node_retired']);
+    assert.equal((await rows()).length, 2);
+  });
+
+  await t.test('4 连接到期被清扫（身份绑定失效）：42501', async () => {
+    const expiring = await node('连接到期节点');
+    assert.equal((await ask(expiring.hash, request('before-expiry'))).status, 'issued');
+    await f.admin.query("update clued_private.authorizations_v12 set expires_at=clock_timestamp()-interval '1 second' where binding_id=$1", [expiring.binding]);
+    await f.admin.query('select clued_private.binding_expiry_sweep_v1()');
+    await assert.rejects(() => ask(expiring.hash, request('expired')), { code: '42501' });
+    assert.equal((await rows()).length, 3);
+  });
+
+  await t.test('5 摘牌、排空、没有心跳、没有 ci-admission 角色的登记节点：照发（不要求在班）', async () => {
+    const off = await node('摘牌节点');
+    await f.admin.query("update clued_private.ci_nodes_v1 set state='draining' where node_id=$1", [off.id]);
+    await f.admin.query(`insert into clued_private.fleet_maintenance_v1(node_id,user_id,binding_generation,operation_id,state,method)
+      select node_id,user_id,binding_generation,$2,'delisted','in_place' from clued_private.ci_nodes_v1 where node_id=$1`, [off.id, uuid()]);
+    assert.equal((await f.admin.query('select count(*)::int n from clued_private.ci_node_liveness_v1 where node_id=$1', [off.id])).rows[0].n, 0);
+    assert.equal((await f.admin.query('select count(*)::int n from clued_private.binding_roles_v1 where binding_id=$1 and revoked_at is null',
+      [off.binding])).rows[0].n, 0);
+    const answer = await ask(off.hash, request('delisted'));
+    assert.equal(answer.status, 'issued', JSON.stringify(answer));
+    assert.equal(answer.node_id, off.id);
+  });
+
+  await t.test('6 可见性不是私有、仓库没登记：不发；几项不符一次报全', async () => {
+    for (const visibility of ['public', 'internal']) {
+      refused(await ask(first.hash, request('public', { visibility })), ['repository_not_private']);
+    }
+    refused(await ask(first.hash, request('other-repo', { repository_id: 999 })), ['repository_not_registered']);
+    refused(await ask(first.hash, request('renamed', { repository: 'fixture/another' })), ['repository_not_registered']);
+    const pending = await node('又一台待批准节点', { approve: false });
+    refused(await ask(pending.hash, request('all', { visibility: 'public', repository_id: 999 })),
+      ['node_not_approved', 'repository_not_registered', 'repository_not_private']);
+  });
+
+  await t.test('7 往登记表加一台新节点，不改代码：发', async () => {
+    const before = (await rows()).length;
+    const added = await node('后来登记的节点-' + uuid().slice(0, 8));
+    const answer = await ask(added.hash, request('added'));
+    assert.equal(answer.status, 'issued', JSON.stringify(answer));
+    assert.equal(answer.node_id, added.id);
+    assert.equal((await rows()).length, before + 1);
+    // 同一提交再申请一次是另一张准入：钩子按时间窗只认本次事件的那张。
+    const again = await ask(added.hash, request('added'));
+    assert.equal(again.status, 'issued');
+    assert.notEqual(again.admission_id, answer.admission_id);
+  });
+
+  await t.test('8 签发与拒发都不建认领、不进列车队列、不碰别的表', async () => {
+    const tables = (await f.admin.query(`select format('%I.%I', n.nspname, c.relname) name from pg_class c
+      join pg_namespace n on n.oid=c.relnamespace where c.relkind='r' and n.nspname in ('public','clued_private')
+        and c.relname<>'ci_targeted_admissions_v1' order by 1`)).rows.map(row => row.name);
+    for (const required of ['clued_private.work_claims_v1', 'clued_private.ci_train_work_v2', 'clued_private.ci_train_batches_v2',
+      'clued_private.ci_jobs_v1', 'clued_private.work_claim_head_authorizations_v1', 'public.clued_audit_receipts']) {
+      assert.ok(tables.includes(required), required);
+    }
+    const snapshot = async () => {
+      const state = {};
+      for (const table of tables) state[table] = (await f.admin.query(`select md5(coalesce(string_agg(r::text, ',' order by r::text), '')) v from ${table} r`)).rows[0].v;
+      return state;
+    };
+    const before = await snapshot(), issued = (await rows()).length;
+    assert.equal((await ask(first.hash, request('quiet'))).status, 'issued');
+    refused(await ask(first.hash, request('quiet-public', { visibility: 'public' })), ['repository_not_private']);
+    assert.deepEqual(await snapshot(), before);
+    assert.equal((await rows()).length, issued + 1);
+  });
+
+  await t.test('9 输入多一项、少一项、形状不对：22023；另一个项目的作用域不发', async () => {
+    const good = request('input');
+    for (const input of [{ ...good, node_id: first.id }, { ...good, head_sha: 'main' }, { ...good, head_sha: head('input').slice(1) },
+      { ...good, repository_id: '12345' }, { ...good, repository: 'no-slash' }, { ...good, visibility: 'secret' }, { ...good, scope: 'global' },
+      Object.fromEntries(Object.entries(good).filter(([key]) => key !== 'visibility')), {}, null, []]) {
+      await assert.rejects(() => ask(first.hash, input), { code: '22023' }, JSON.stringify(input));
+    }
+    await assert.rejects(() => ask(first.hash, { ...good, scope: 'project:' + f.otherProject }), { code: '42501' });
+  });
+
+  await t.test('10 只有匿名入口可调；签发函数和准入表不对任何角色开放', async () => {
+    const roles = ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'];
+    for (const role of roles) {
+      const acl = (await f.admin.query(`select
+        has_function_privilege($1,'public.clued_ci_targeted_admission_v1(text,jsonb)','EXECUTE') entry,
+        has_function_privilege($1,'clued_private.ci_targeted_admission_issue_v1(public.clued_agent_bindings,jsonb)','EXECUTE') issue,
+        has_table_privilege($1,'clued_private.ci_targeted_admissions_v1','SELECT,INSERT,UPDATE,DELETE') rows`, [role])).rows[0];
+      assert.deepEqual(acl, { entry: role === 'anon', issue: false, rows: false }, role);
+    }
+    assert.equal((await f.admin.query(`select relrowsecurity v from pg_class
+      where oid='clued_private.ci_targeted_admissions_v1'::regclass`)).rows[0].v, true);
   });
 });
