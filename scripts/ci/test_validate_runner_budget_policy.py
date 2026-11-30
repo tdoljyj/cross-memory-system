@@ -690,5 +690,91 @@ class SharedConcurrencyGroupTests(unittest.TestCase):
                 self.assert_shared(report, "invalid shared concurrency group exemption")
 
 
+
+# Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.1): a job that calls a workflow of this repository runs nothing of its
+# own; what runs is the called workflow's jobs, routed and pinned in that file. Such a call is admitted only as an exact
+# row of LOCAL_CALL_JOBS (whole workflow controls, the job block and its local target), and a stale row fails.
+CALLER = """name: caller
+on:
+  push:
+    branches: [main]
+permissions: {}
+concurrency:
+  group: caller
+  cancel-in-progress: false
+jobs:
+  migrate:
+    uses: ./.github/workflows/called.yml
+    with:
+      mode: migrate
+    permissions:
+      contents: read
+"""
+CALLED = PREFIX.replace("name: fixture", "name: called") + job()
+
+
+def local_call(text=CALLER, name="caller.yml", target="./.github/workflows/called.yml"):
+    control, jobs, _ = policy.split_workflow(text)
+    return {name: {"control_sha256": policy.source_hash(control),
+                   "jobs": {"migrate": policy.source_hash(jobs["migrate"])}, "calls": {"migrate": target}}}
+
+
+class LocalCallJobTests(unittest.TestCase):
+    def evaluate(self, texts, local_calls):
+        return policy.evaluate_workflows(texts, {}, {}, {}, {}, local_calls)
+
+    def assert_rejected(self, report, reason):
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(any(reason in row["reason"] for row in report["violations"]), report["violations"])
+
+    def test_an_exact_local_call_passes_and_runs_nothing_of_its_own(self):
+        report = self.evaluate({"caller.yml": CALLER, "called.yml": CALLED}, local_call())
+        self.assertEqual(report["violations"], [])
+        caller = next(row for row in report["workflows"] if row["workflow"] == "caller.yml")
+        self.assertEqual([(row["job"], row["kind"], row["local_call"]) for row in caller["jobs"]], [("migrate", "local-call", True)])
+        self.assertFalse(caller["hosted"])
+        self.assertFalse(caller["self_hosted"])
+
+    def test_an_unregistered_or_changed_call_fails(self):
+        texts = {"caller.yml": CALLER, "called.yml": CALLED}
+        self.assert_rejected(self.evaluate(texts, {}), "reusable")
+        for changed, reason in [
+            (CALLER.replace("mode: migrate", "mode: deploy"), "local call job changed"),
+            (CALLER.replace("    branches: [main]\n", "    branches: [main]\n  schedule:\n    - cron: '0 * * * *'\n"),
+             "local call workflow controls changed"),
+            (CALLER.replace("./.github/workflows/called.yml", "./.github/workflows/other.yml"), "local call job changed"),
+        ]:
+            with self.subTest(reason=reason):
+                self.assert_rejected(self.evaluate({**texts, "caller.yml": changed}, local_call()), reason)
+        # The registered target must be the job's own, a workflow file of this repository that exists here.
+        self.assert_rejected(self.evaluate(texts, local_call(target="./.github/workflows/other.yml")), "local call target")
+        self.assert_rejected(self.evaluate({"caller.yml": CALLER}, local_call()), "local call target")
+        remote = CALLER.replace("./.github/workflows/called.yml", "octo/repo/.github/workflows/called.yml@v1")
+        self.assert_rejected(self.evaluate({"caller.yml": remote, "called.yml": CALLED},
+                                           local_call(remote, target="octo/repo/.github/workflows/called.yml@v1")),
+                             "invalid local call")
+
+    def test_a_stale_or_malformed_row_fails(self):
+        self.assert_rejected(self.evaluate({"called.yml": CALLED}, local_call()), "removed local call job must be deleted")
+        exact = local_call()
+        for invalid in [[], {"caller.yml": {**exact["caller.yml"], "extra": True}},
+                        {"caller.yml": {**exact["caller.yml"], "calls": {}}},
+                        {"caller.yml": {**exact["caller.yml"], "calls": {"other": "./.github/workflows/called.yml"}}},
+                        {"caller.yml": {**exact["caller.yml"], "jobs": {}}}]:
+            with self.subTest(invalid=invalid):
+                self.assert_rejected(self.evaluate({"caller.yml": CALLER, "called.yml": CALLED}, invalid), "invalid local call")
+
+    def test_the_real_tree_registers_exactly_migrate_on_main(self):
+        self.assertEqual(set(policy.LOCAL_CALL_JOBS), {"clued-migrate-on-main.yml"})
+        self.assertEqual(policy.LOCAL_CALL_JOBS["clued-migrate-on-main.yml"]["calls"],
+                         {"migrate": "./.github/workflows/clued-cloud-production-release.yml"})
+        texts = {p.name: p.read_text(encoding="utf-8") for p in policy.WORKFLOW_DIR.glob("*.yml")}
+        report = policy.evaluate_workflows(texts)
+        self.assertEqual(report["violations"], [])
+        caller = next(row for row in report["workflows"] if row["workflow"] == "clued-migrate-on-main.yml")
+        self.assertEqual({row["job"]: (row["kind"], row["hosted_scaffold"], row["local_call"]) for row in caller["jobs"]},
+                         {"plan": ("hosted", True, False), "migrate": ("local-call", False, True)})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -153,7 +153,9 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         const ledger = () => value('select count(*)::int from supabase_migrations.schema_migrations');
         const doorExists = () => value("select to_regprocedure('clued_private.release_door_v1(jsonb)') is not null");
         const receipts = () => value('select count(*)::int from clued_private.release_door_fixture_receipts');
-        return { db, write, migrate, deploy, value, ledger, doorExists, receipts, summary };
+        const halt = () => fs.readFile(path.join(checkout, 'apps/clued-cloud/.sites-runtime/release-evidence/migrate-halt.json'), 'utf8')
+          .then(JSON.parse, () => null);
+        return { db, write, migrate, deploy, value, ledger, doorExists, receipts, summary, halt };
       }
       const resource = (file) => `repo:${REPOSITORY}/${SHA}/apps/clued-cloud/supabase/migrations/${file}`;
 
@@ -259,10 +261,55 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         assert.equal(await c.ledger(), 2);
         assert.equal(await c.receipts(), 1);
         assert.deepEqual((await c.value('select input from clued_private.release_door_fixture_receipts')).resources, files.map(resource));
-        // A file already recorded is refused before any door call.
+        // A file already recorded with the same text is passed over before any door call (migrate on main, 7ed7aa16).
         const again = c.migrate([files[0]]);
-        assert.notEqual(again.status, 0);
-        assert.equal(await c.receipts(), 1);
+        assert.equal(again.status, 0, again.out);
+        assert.match(again.out, /already applied/);
+        assert.deepEqual([await c.ledger(), await c.receipts()], [2, 1]);
+      });
+
+      // Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.3): the plan and the apply both go by short
+      // name and text, so a list that names an applied file passes over it; the same name with other text is refused;
+      // a file whose SQL fails leaves a halt record, which a missing grant does not.
+      await t.test('migrate on main: an applied file is passed over, the next consumes for the whole list, a failing SQL leaves the halt', async () => {
+        let c = await fresh({ door: true });
+        const files = ['20990106000000_on_main_a.sql', '20990106000001_on_main_b.sql'];
+        await c.write(files[0], 'create table on_main_a(x int);\n');
+        let r = c.migrate([files[0]]);
+        assert.equal(r.status, 0, r.out);
+        await c.write(files[1], 'create table on_main_b(x int);\n');
+        r = c.migrate(files);
+        assert.equal(r.status, 0, r.out);
+        assert.deepEqual([await c.ledger(), await c.receipts()], [2, 2]);
+        // The second file is the first applied: it consumes, inside its own transaction, the grant for the whole list.
+        assert.deepEqual((await c.value('select input from clued_private.release_door_fixture_receipts order by n desc limit 1')).resources,
+          files.map(resource));
+        assert.equal(await c.halt(), null);
+
+        // The same short name with other text: refused before any door call; nothing changes and no halt is left.
+        const other = '20990106000002_on_main_a.sql';
+        await c.write(other, 'create table on_main_a_again(x int);\n');
+        r = c.migrate([other]);
+        assert.notEqual(r.status, 0, r.out);
+        assert.match(r.out, /recorded in production with other text/);
+        assert.deepEqual([await c.ledger(), await c.receipts(), await c.halt()], [2, 2, null]);
+
+        // A file whose SQL fails: rolled back, and the halt names it with its md5, this commit and this run.
+        const broken = '20990106000003_on_main_broken.sql', brokenText = 'select * from no_such_on_main_table;\n';
+        const good = '20990106000004_on_main_good.sql';
+        await c.write(broken, brokenText);
+        await c.write(good, 'create table on_main_good(x int);\n');
+        r = c.migrate([good, broken]);
+        assert.notEqual(r.status, 0, r.out);
+        assert.equal(await c.ledger(), 3, 'the good file committed; the broken one rolled back');
+        assert.deepEqual(await c.halt(), { contract: 'clued.migrate-halt.v1', file: broken, md5: md5(brokenText), source_commit: SHA, run_id: '4242' });
+
+        // No grant: the run fails without a halt, so a later grant goes through on the next run.
+        c = await fresh({ door: true, autoApprove: false });
+        await c.write(good, 'create table on_main_good(x int);\n');
+        r = c.migrate([good]);
+        assert.notEqual(r.status, 0, r.out);
+        assert.deepEqual([await c.ledger(), await c.halt()], [0, null]);
       });
 
       await t.test('12: deploy consumes through the database login role and fails when the door does not exist', async () => {
