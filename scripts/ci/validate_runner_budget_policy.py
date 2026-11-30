@@ -462,7 +462,10 @@ REQUIRED_CHECK_NAMES = frozenset({
 # No new dynamic selector or entire expression-based route is admitted.
 EXISTING_SELF_HOSTED_MATRIX_ROUTES = {
     "clued-ci-runner-heartbeat.yml/windows-route": "[self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, \"${{ matrix.site_label }}\"]",
-    "clued-ci-runner-heartbeat.yml/linux-route": "[self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, \"${{ matrix.route_label }}\"]"
+    "clued-ci-runner-heartbeat.yml/linux-route": "[self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, \"${{ matrix.route_label }}\"]",
+    # Task 0365176c (PLAN-targeted-balanced-allocation-20261130 section 3.6): the targeted node job keeps the literal
+    # production labels and adds the one label the entry read from the idle runner it chose; no hosted fallback.
+    "clued-targeted-tests.yml/nodes": "[self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-node24, cap-python312, '${{ inputs.label }}']"
 }
 STATE_CHANGE_RUNNER = (
     "$" + "{{ inputs.reason == 'state_change' && 'ubuntu-latest' || 'ubuntu-slim' }}"
