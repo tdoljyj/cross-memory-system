@@ -3,7 +3,8 @@
 // 这里用替身 gh、git 走同一流程，快照与推前检查用真 git 仓库。
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -242,6 +243,86 @@ test('用例 5：推前检查与 push.sh 同一套规则：代理日志拒推、
   assert.ok(!['scripts/x.mjs', 'docs/logbook.md'].some((name) => JUNK_PATTERN.test(name)));
   const pushSh = readFileSync(path.join(ROOT, 'scripts/ci/push-preflight.mjs'), 'utf8');
   assert.match(pushSh, /push\.sh/, '规则写明与 push.sh 共用');
+});
+
+// 规则文件：基准上一份，被扫的提交与工作树各改一份。
+const RULE_FILES = ['.gitleaks.toml', '.gitleaksignore', 'scripts/ci/reviewed_gitleaks.py', 'scripts/ci/reviewed_gitleaks_historical.py'];
+function putFile(dir, name, text) {
+  mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+  writeFileSync(path.join(dir, name), text);
+}
+
+test('用例 5：gitleaks 的规则和忽略表从基准取：被扫的提交和工作树改了 .gitleaks.toml、.gitleaksignore、reviewed_gitleaks*.py 都不算数', async (t) => {
+  const { scanGitleaks } = await preflightModule();
+  const dir = repository(t);
+  for (const name of RULE_FILES) putFile(dir, name, `# base ${name}\n`);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'rules');
+  const base = git(dir, 'rev-parse', 'HEAD');
+  for (const name of RULE_FILES) putFile(dir, name, `# tampered in the scanned commit ${name}\n`);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'tamper');
+  const sha = git(dir, 'rev-parse', 'HEAD');
+  for (const name of RULE_FILES) putFile(dir, name, `# tampered in the working tree ${name}\n`);
+  const tools = mkdtempSync(path.join(os.tmpdir(), 'targeted-fake-gitleaks-'));
+  t.after(() => rmSync(tools, { recursive: true, force: true }));
+  const fake = path.join(tools, 'gitleaks.exe');
+  writeFileSync(fake, 'not really gitleaks');
+  const pin = { version: 'test', sha256: createHash('sha256').update('not really gitleaks').digest('hex') };
+  const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : null);
+  const seen = {};
+  const spawn = (command, args, options = {}) => {
+    const at = (flag) => args[args.indexOf(flag) + 1];
+    const cwd = options.cwd ?? process.cwd();
+    if (command === fake) {
+      seen.gitleaks = { args, cwd, gitDir: options.env?.GIT_DIR, config: read(path.resolve(cwd, at('--config'))),
+        sourceIgnore: read(path.resolve(cwd, args[1], '.gitleaksignore')) };
+      return { status: 0, stdout: '', stderr: '' };
+    }
+    if (/^python3?$/.test(command)) {
+      const script = path.resolve(cwd, args.find((arg) => arg.endsWith('reviewed_gitleaks.py')));
+      seen.python = { script: read(script), historical: read(path.join(path.dirname(script), 'reviewed_gitleaks_historical.py')),
+        config: read(path.resolve(cwd, at('--config'))), gitDir: options.env?.GIT_DIR };
+      writeFileSync(at('--output'), 'fingerprint\n');
+      return { status: 0, stdout: '', stderr: '' };
+    }
+    return spawnSync(command, args, options);
+  };
+  const result = scanGitleaks(dir, `${base}..${sha}`, { spawn, env: { ...process.env, CLUED_GITLEAKS: fake }, pin });
+  assert.deepEqual(result, {});
+  assert.ok(seen.gitleaks && seen.python, '两样都跑了');
+  assert.equal(seen.gitleaks.config, '# base .gitleaks.toml\n', 'gitleaks 的规则是基准的');
+  assert.equal(seen.gitleaks.sourceIgnore, '# base .gitleaksignore\n', 'gitleaks 自己从被扫目录读的 .gitleaksignore 也是基准的');
+  assert.ok(seen.gitleaks.args.includes(`--log-opts=--remerge-diff ${base}..${sha}`), '扫的仍是这一段提交');
+  assert.ok(seen.gitleaks.args.includes('--gitleaks-ignore-path'), '审过的指纹照常带上');
+  assert.deepEqual([seen.python.script, seen.python.historical, seen.python.config],
+    ['# base scripts/ci/reviewed_gitleaks.py\n', '# base scripts/ci/reviewed_gitleaks_historical.py\n', '# base .gitleaks.toml\n'], '生成忽略表的脚本和它读的规则都是基准的');
+  const gitDir = path.resolve(git(dir, 'rev-parse', '--absolute-git-dir'));
+  assert.deepEqual([path.resolve(seen.gitleaks.gitDir), path.resolve(seen.python.gitDir)], [gitDir, gitDir], '提交历史照旧读被扫的仓库');
+  assert.ok(!existsSync(seen.gitleaks.cwd), '临时规则目录用完即删');
+});
+
+test('用例 5（真 gitleaks，CLUED_GITLEAKS 指着钉死版本时跑）：被扫的提交和工作树改规则、加忽略表都盖不住它带进来的密钥', async (t) => {
+  const { scanGitleaks } = await preflightModule();
+  if (!process.env.CLUED_GITLEAKS || !existsSync(process.env.CLUED_GITLEAKS)) {
+    t.skip('没设 CLUED_GITLEAKS');
+    return;
+  }
+  const dir = repository(t);
+  putFile(dir, '.gitleaks.toml', '[extend]\nuseDefault = true\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'rules');
+  const base = git(dir, 'rev-parse', 'HEAD');
+  // 拼出来的假 AWS 键，源码里不留整串。
+  putFile(dir, 'leak.txt', `aws_access_key_id = "${'AKIA'}${'QWERTYUIOPASDFGH'}"\n`);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'leak');
+  const sha = git(dir, 'rev-parse', 'HEAD');
+  putFile(dir, '.gitleaksignore', `${sha}:leak.txt:aws-access-token:1\n`);
+  putFile(dir, '.gitleaks.toml', "[allowlist]\npaths = ['''.*''']\n");
+  const result = scanGitleaks(dir, `${base}..${sha}`);
+  assert.equal(result.error, undefined, result.error);
+  assert.ok(result.finding !== undefined, '基准的规则扫出了这个密钥');
 });
 
 const SNAP = 'd'.repeat(40);
