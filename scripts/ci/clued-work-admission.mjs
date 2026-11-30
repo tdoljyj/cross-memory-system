@@ -3354,9 +3354,14 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
       outcome.verdict = "TREE_ALREADY_TESTED";
       outcome.head_sha = env.GITHUB_SHA;
       outcome.tree_reuse = reused;
-      outcome.reasons = [`main push ${env.GITHUB_SHA}: tree ${reused.tested_tree} already passed ${workflowFileOf(env)} `
-        + `in run ${reused.source_run_id} attempt ${reused.source_attempt} of PR #${reused.source_pr}; `
-        + `prior PR evidence only, the skipped heavy jobs do not qualify this main commit; "Re-run all jobs" runs them`];
+      // C2: verified by main's required checks on a commit of this tree (the push itself or the merged head).
+      outcome.reasons = [reused.source_sha
+        ? `main push ${env.GITHUB_SHA}: tree ${reused.tested_tree} already verified on ${reused.source_sha}: every required `
+          + `check of main's rules passed there (${reused.required_checks.join(', ')}); the skipped heavy jobs do not `
+          + `qualify this main commit; "Re-run all jobs" runs them`
+        : `main push ${env.GITHUB_SHA}: tree ${reused.tested_tree} already passed ${workflowFileOf(env)} `
+          + `in run ${reused.source_run_id} attempt ${reused.source_attempt} of PR #${reused.source_pr}; `
+          + `prior PR evidence only, the skipped heavy jobs do not qualify this main commit; "Re-run all jobs" runs them`];
       return outcome;
     }
     // 甲2 (FABLE-same-tree-main-push-redesign-20261123 §3): the merged head's run of this very tree is still going
@@ -3374,6 +3379,7 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
       return outcome;
     }
     if (reused) outcome.notices.push(`main push tree reuse: ${reused.reason}; the heavy jobs run`);
+    if (reused && reused.checks_reason) outcome.notices.push(`main push required checks by tree: ${reused.checks_reason}; the heavy jobs run`);
   }
   if (!PR_EVENTS.has(eventName)) {
     outcome.admitted = true;
@@ -3629,7 +3635,8 @@ function workflowFileOf(env) {
 // Rule 41ab823a by tree (FABLE-main-push-tree-reuse §2.2): the first attempt of a main push of a required-test
 // workflow in the reuse table (proof "ancestry") reuses the merged PR head's passing run of the same tree.
 // scripts/ci/clued-tree-reuse.mjs decides (no repository imports); it reads only GitHub's own records with this job's token and
-// returns run_heavy=true on anything it cannot prove. Null: not a subject, nothing was read.
+// returns run_heavy=true on anything it cannot prove. Null: not a subject, nothing was read. C2: failing that, the same
+// tree with every check of main's rules passed on the pushed commit or the merged head (source_sha) is reused too.
 async function mainPushTreeReuse({ env, fetchImpl, sleep }) {
   const workflow = workflowFileOf(env);
   let reuse;

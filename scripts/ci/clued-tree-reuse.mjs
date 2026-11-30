@@ -18,6 +18,9 @@
 //   *_listing_incomplete, latest_attempt_changed, request_budget, unexpected_error@<step>: the evidence may exist
 //   but was not read; look into it when it shows up.
 // <step> is the read in progress, one of STEPS.
+// When that reuse proves nothing (and is not pr_run_in_flight), C2 decides the same push by main's required checks on
+// the commit or its same-tree second parent (evaluateRequiredChecks, at the end); if it refuses too, the gate also
+// prints "main push required checks by tree: <code>; the heavy jobs run" with its own code (checks_reason).
 
 export const SHA = /^[a-f0-9]{40}$/;
 export const MAX_BYTES = 64 * 1024;
@@ -64,10 +67,14 @@ export const REASONS = Object.freeze([
   'archive_shape', 'archive_local_entry', 'archive_unpacked_size', 'heavy_job_missing', 'heavy_steps_not_passed',
   'tested_tree_identity', 'tested_isolation_identity', 'artifact_listing_incomplete', 'artifact_identity', 'artifact_digest',
   'report_context', 'report_checkout', 'report_run', 'report_dirty_paths', 'report_isolation_diff',
+  // C2, by main's required checks (evaluateRequiredChecks)
+  'rules_listing_incomplete', 'main_not_fast_forward_only', 'required_checks_unlisted', 'check_listing_incomplete',
+  'required_checks_not_passed',
 ]);
 // The reads, in the reuse branch's order; "report" is every read of the tested-tree artifact proof. The in-flight
 // branch (甲2) reads compare before jobs, and jobs up to 1 + TREE_RUN_POLLS times.
-export const STEPS = Object.freeze(['merge', 'pulls', 'pr', 'source', 'runs', 'jobs', 'runs_again', 'compare', 'report']);
+// C2 reads merge, rules, checks (the commit's), then source, compare and checks (the second parent's).
+export const STEPS = Object.freeze(['merge', 'pulls', 'pr', 'source', 'runs', 'jobs', 'runs_again', 'compare', 'report', 'rules', 'checks']);
 // 甲2: a head run whose gate is still deciding is read again this often, at most this many more times (60 s in all).
 export const TREE_RUN_POLL_INTERVAL_MS = 10_000;
 export const TREE_RUN_POLLS = 6;
@@ -192,28 +199,20 @@ async function limitedBody(response) {
   return Buffer.concat(chunks);
 }
 
-// run_heavy=false only on proof; any unavailable, stale or unqualified evidence costs a real run, never a fake PASS.
-// `reportProof` (clued-push-reuse.mjs) completes a 'tree-report' target; without it such a target always runs.
-// `sleep` is the pause between reads of an in-flight run's job list (the gate passes its own).
-export async function evaluatePush(env, fetchImpl = fetch, { reportProof = null,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
-  if (env.GITHUB_EVENT_NAME !== 'push') return fallback('pr_and_dispatch_always_run');
-  if (env.GITHUB_REF !== 'refs/heads/main' ||
-    ![env.GITHUB_REPOSITORY_OWNER, EXECUTOR_LOGIN].includes(env.GITHUB_ACTOR) ||
-    !SHA.test(env.GITHUB_SHA) || !Object.hasOwn(TARGETS, env.REUSE_WORKFLOW ?? '') ||
-    !/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? '') ||
-    env.GITHUB_REPOSITORY.split('/')[0] !== env.GITHUB_REPOSITORY_OWNER || !env.GITHUB_TOKEN) {
-    return fallback('push_context_not_eligible');
-  }
-  const target = TARGETS[env.REUSE_WORKFLOW];
-  if (target.proof === 'tree-report' && typeof reportProof !== 'function') return fallback('tree_report_proof_unavailable');
+// A first-attempt push to main of a table workflow in this owner's repository, by one of `actors`, with a token.
+const pushContextEligible = (env, actors) => env.GITHUB_REF === 'refs/heads/main' && actors.includes(env.GITHUB_ACTOR) &&
+  SHA.test(env.GITHUB_SHA) && Object.hasOwn(TARGETS, env.REUSE_WORKFLOW ?? '') &&
+  /^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? '') &&
+  env.GITHUB_REPOSITORY.split('/')[0] === env.GITHUB_REPOSITORY_OWNER && Boolean(env.GITHUB_TOKEN);
+
+// GitHub reads for one judgement: each read names its step, at most `budget` reads, a failed or thrown read is a
+// refusal naming the step (and the HTTP status), never the error text.
+function githubReader(env, fetchImpl, budget) {
   const base = `https://api.github.com/repos/${env.GITHUB_REPOSITORY}`;
-  let requests = 0;
-  let budget = REQUEST_BUDGET;
-  let step = STEPS[0];
-  const get = async (name, suffix, binary = false) => {
-    step = name;
-    requireProof(++requests <= budget, 'request_budget');
+  const reader = { budget, requests: 0, step: STEPS[0] };
+  reader.get = async (name, suffix, binary = false) => {
+    reader.step = name;
+    requireProof(++reader.requests <= reader.budget, 'request_budget');
     let response;
     try {
       response = await fetchImpl(base + suffix, { headers: {
@@ -230,6 +229,37 @@ export async function evaluatePush(env, fetchImpl = fetch, { reportProof = null,
     if (body === null || typeof body !== 'object') throw new TypeError('reply shape');
     return body;
   };
+  return reader;
+}
+// Unavailable, stale or unqualified proof costs a real run, never a fake PASS; the reason is a code of REASONS
+// and nothing else: an error that is not a refusal gives only the step it happened at.
+function refusalOf(error, step) {
+  if (error instanceof ProofRefusal && REASONS.includes(String(error.code).split('@')[0])) return fallback(error.code);
+  return fallback(`unexpected_error@${step}`);
+}
+
+// run_heavy=false only on proof; any unavailable, stale or unqualified evidence costs a real run, never a fake PASS.
+// `reportProof` (clued-push-reuse.mjs) completes a 'tree-report' target; without it such a target always runs.
+// `sleep` is the pause between reads of an in-flight run's job list (the gate passes its own).
+// For an 'ancestry' target the head's run of this workflow is read first (unchanged); when it proves nothing and is not
+// the tree's run in flight, C2 (evaluateRequiredChecks below) decides by main's required checks, and its own code, when
+// it refuses too, comes back as checks_reason beside the first one.
+export async function evaluatePush(env, fetchImpl = fetch, options = {}) {
+  const byRun = await evaluatePushByRun(env, fetchImpl, options);
+  if (byRun.run_heavy === false || byRun.reason === 'pr_run_in_flight' || env.GITHUB_EVENT_NAME !== 'push' ||
+    TARGETS[env.REUSE_WORKFLOW]?.proof !== 'ancestry') return byRun;
+  const byChecks = await evaluateRequiredChecks(env, fetchImpl);
+  return byChecks.run_heavy === false ? byChecks : { ...byRun, checks_reason: byChecks.reason };
+}
+
+async function evaluatePushByRun(env, fetchImpl, { reportProof = null,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+  if (env.GITHUB_EVENT_NAME !== 'push') return fallback('pr_and_dispatch_always_run');
+  if (!pushContextEligible(env, [env.GITHUB_REPOSITORY_OWNER, EXECUTOR_LOGIN])) return fallback('push_context_not_eligible');
+  const target = TARGETS[env.REUSE_WORKFLOW];
+  if (target.proof === 'tree-report' && typeof reportProof !== 'function') return fallback('tree_report_proof_unavailable');
+  const reader = githubReader(env, fetchImpl, REQUEST_BUDGET);
+  const { get } = reader;
   try {
     const sha = env.GITHUB_SHA;
     const merge = await get('merge', `/commits/${sha}`);
@@ -249,7 +279,7 @@ export async function evaluatePush(env, fetchImpl = fetch, { reportProof = null,
     // 甲2: an unfinished latest run of a gate-decided workflow is this tree's one real run once its gate is seen to
     // have admitted it. Identity, tree, actor and ancestry first; then its job list, read again while the gate decides.
     if (target.proof === 'ancestry' && run.status !== 'completed') {
-      budget = IN_FLIGHT_REQUEST_BUDGET;
+      reader.budget = IN_FLIGHT_REQUEST_BUDGET;
       const compare = await get('compare', `/compare/${merge.parents?.[0]?.sha}...${pr.head.sha}`);
       const evidence = { repository: env.GITHUB_REPOSITORY, owner: env.GITHUB_REPOSITORY_OWNER,
         sha, workflow: env.REUSE_WORKFLOW, merge, pr, sourceCommit, run, compare };
@@ -284,12 +314,86 @@ export async function evaluatePush(env, fetchImpl = fetch, { reportProof = null,
       const compare = await get('compare', `/compare/${merge.parents?.[0]?.sha}...${pr.head.sha}`);
       return validateAncestryEvidence({ ...evidence, compare });
     }
-    step = 'report';
+    reader.step = 'report';
     return await reportProof({ env, get: (suffix, binary) => get('report', suffix, binary), evidence, latestUnchanged });
   } catch (error) {
-    // Unavailable, stale or unqualified proof costs a real run, never a fake PASS; the reason is a code of REASONS
-    // and nothing else: an error that is not a refusal gives only the step it happened at.
-    if (error instanceof ProofRefusal && REASONS.includes(String(error.code).split('@')[0])) return fallback(error.code);
-    return fallback(`unexpected_error@${step}`);
+    return refusalOf(error, reader.step);
+  }
+}
+
+// C2 (FABLE-cicd-framework-v1 §2.5 item 2, PLAN-cicd-endstate-s6-s8 step 11): same tree, every required check passed,
+// one real run. A main push runs no heavy job when its tree already passed every check main's rules require, on
+// - the pushed commit itself: push landing fast-forwards main to S, which its clued-train/staging run checked; or
+// - the merge's second parent of the same tree (github-merge; the PR kept up to date with main), main's old tip an
+//   ancestor of it, so each PR test merge had this tree.
+// The required list is GitHub's own rules for main, read at the push (rules/branches/main: every active ruleset's
+// required_status_checks), never a copy. A check counts by its name and, when the rule names one, its App; per check the
+// latest run that was not skipped (a skipped run tested nothing; the head's later copies are its PR's closed event)
+// must be completed and successful. main must be fast-forward only, which the ancestry argument needs.
+const TRAIN_LOGIN = 'clued-ci-checks-turing-20261018[bot]';
+// Reads: the commit, the rules, up to 3 pages of check runs of each candidate, the second parent and the compare.
+const CHECKS_REQUEST_BUDGET = 10;
+const CHECK_PAGE = 100;
+
+export function requiredChecksOf(rules) {
+  requireProof(Array.isArray(rules) && rules.length < 100, 'rules_listing_incomplete');
+  requireProof(rules.some((rule) => rule?.type === 'non_fast_forward'), 'main_not_fast_forward_only');
+  const required = rules.filter((rule) => rule?.type === 'required_status_checks')
+    .flatMap((rule) => (Array.isArray(rule.parameters?.required_status_checks) ? rule.parameters.required_status_checks : [null]));
+  requireProof(required.length > 0 && required.every((check) => typeof check?.context === 'string' && check.context !== '' &&
+    (check.integration_id == null || Number.isSafeInteger(check.integration_id))), 'required_checks_unlisted');
+  return required;
+}
+
+export function validateRequiredChecks({ required, sha, listing }) {
+  requireProof(Number.isSafeInteger(listing?.total_count) && Array.isArray(listing.check_runs) &&
+    listing.check_runs.length === listing.total_count, 'check_listing_incomplete');
+  const passed = ({ context, integration_id: app }) => {
+    const latest = listing.check_runs.filter((run) => run?.name === context && run.head_sha === sha &&
+      (app == null || run.app?.id === app) && run.conclusion !== 'skipped').sort((a, b) => b.id - a.id)[0];
+    return latest?.status === 'completed' && latest.conclusion === 'success';
+  };
+  requireProof(required.every(passed), 'required_checks_not_passed');
+}
+
+export async function evaluateRequiredChecks(env, fetchImpl = fetch) {
+  if (!pushContextEligible(env, [env.GITHUB_REPOSITORY_OWNER, EXECUTOR_LOGIN, TRAIN_LOGIN]) ||
+    TARGETS[env.REUSE_WORKFLOW].proof !== 'ancestry') return fallback('push_context_not_eligible');
+  const reader = githubReader(env, fetchImpl, CHECKS_REQUEST_BUDGET);
+  const { get } = reader;
+  const checksOf = async (sha) => {
+    const first = await get('checks', `/commits/${sha}/check-runs?filter=all&per_page=${CHECK_PAGE}&page=1`);
+    const runs = Array.isArray(first.check_runs) ? [...first.check_runs] : [];
+    for (let page = 2; page <= Math.ceil(first.total_count / CHECK_PAGE) && runs.length < first.total_count; page += 1) {
+      const next = await get('checks', `/commits/${sha}/check-runs?filter=all&per_page=${CHECK_PAGE}&page=${page}`);
+      if (!Array.isArray(next.check_runs) || next.check_runs.length === 0) break;
+      runs.push(...next.check_runs);
+    }
+    return { total_count: first.total_count, check_runs: runs };
+  };
+  try {
+    const sha = env.GITHUB_SHA;
+    const commit = await get('merge', `/commits/${sha}`);
+    requireProof(commit.sha === sha && SHA.test(commit.commit?.tree?.sha) && Array.isArray(commit.parents), 'merge_identity');
+    const tree = commit.commit.tree.sha;
+    const required = requiredChecksOf(await get('rules', '/rules/branches/main?per_page=100'));
+    const verified = (source) => ({ run_heavy: false, reason: 'required_checks_passed_on_same_tree', source_sha: source,
+      tested_tree: tree, required_checks: required.map((check) => check.context), current_sha_pass: false,
+      qualification: 'REQUIRED_CHECKS_SAME_TREE' });
+    try {
+      validateRequiredChecks({ required, sha, listing: await checksOf(sha) });
+      return verified(sha);
+    } catch (error) {
+      // Not on the commit itself: a merge may have them on its second parent of the same tree. A failed read stops here.
+      if (!(error instanceof ProofRefusal) || commit.parents.length !== 2 || String(error.code).includes('@')) throw error;
+    }
+    const [base, twin] = commit.parents.map((parent) => parent?.sha);
+    const source = await get('source', `/commits/${twin}`);
+    requireProof(SHA.test(twin) && source.sha === twin && source.commit?.tree?.sha === tree, 'merged_tree_differs');
+    validateAncestry({ merge: commit, compare: await get('compare', `/compare/${base}...${twin}`) });
+    validateRequiredChecks({ required, sha: twin, listing: await checksOf(twin) });
+    return verified(twin);
+  } catch (error) {
+    return refusalOf(error, reader.step);
   }
 }
