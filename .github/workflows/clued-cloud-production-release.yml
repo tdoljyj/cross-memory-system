@@ -546,7 +546,15 @@ jobs:
               insert into door_answer values (answer);
               if answer->>'consumed' is distinct from 'true' then raise exception 'release_grant_not_consumed'; end if;
             end if;
-            execute s;
+            -- A failure of the file itself carries migration_sql_failed, the mark migrate on main halts on. A
+            -- transient server condition (deadlock or serialization, resources, cancel or shutdown, connection,
+            -- lock timeout) is no fault of the file and passes as it is: the next run may succeed.
+            begin
+              execute s;
+            exception when others then
+              if sqlstate like '40%' or sqlstate like '53%' or sqlstate like '57%' or sqlstate like '08%' or sqlstate = '55P03' then raise; end if;
+              raise exception 'migration_sql_failed: %', sqlerrm using errcode = sqlstate;
+            end;
             if '$order' = 'install' then
               if to_regprocedure('clued_private.release_door_v1(jsonb)') is null then raise exception 'release_door_not_installed'; end if;
               answer := clued_private.release_door_v1(door_input);
@@ -559,26 +567,32 @@ jobs:
             if to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()') is not null then
               perform clued_private.storage_conflict_require_scheduler_v1();
             end if;
-            -- The door must still work before this file can commit.
-            if to_regprocedure('clued_private.release_door_v1(jsonb)') is null then raise exception 'release_door_probe_failed'; end if;
-            if clued_private.release_door_v1(jsonb_build_object('probe', true))->>'status' is distinct from 'ok' then
-              raise exception 'release_door_probe_failed';
-            end if;
+            -- The door must still work before this file can commit. It answered before this file ran, so whatever
+            -- it says now, in its own words too, is the doing of this file: all of it carries release_door_probe_failed.
+            begin
+              if to_regprocedure('clued_private.release_door_v1(jsonb)') is null then raise exception 'release_door_probe_failed'; end if;
+              if clued_private.release_door_v1(jsonb_build_object('probe', true))->>'status' is distinct from 'ok' then
+                raise exception 'release_door_probe_failed';
+              end if;
+            exception when others then
+              if sqlerrm = 'release_door_probe_failed' then raise; end if;
+              raise exception 'release_door_probe_failed: %', sqlerrm using errcode = sqlstate;
+            end;
             insert into supabase_migrations.schema_migrations(version, name, statements) values ('$version', '$short', array[s]);
           end \$apply\$;
           commit;" \
               -c "select answer::text from door_answer" 2>"$err") || status=$?
             if [ "$status" != 0 ]; then
               cat -- "$err" >&2
-              # The file's SQL failed (psql 1 with a server ERROR; not a missing grant, a door input or a lost
-              # connection): migrate on main holds this file until its text changes (Task 7ed7aa16, §1.4).
-              if [ "$status" = 1 ] && grep -q 'ERROR: ' "$err" &&
-                ! grep -Eq 'release_grant_not_consumed|account_not_available|release_door_input_invalid|permission denied for function release_door_v1' "$err"; then
+              # The file's own SQL failed, or the door did not answer after it ran: migrate on main holds this file
+              # until its text changes (Task 7ed7aa16, addendum §1.2). Only these two marks halt; a missing grant, the
+              # door's configuration, a transient server condition or a lost connection do not.
+              if [ "$status" = 1 ] && grep -Eq 'ERROR: +(migration_sql_failed|release_door_probe_failed)' "$err"; then
                 node -e 'process.stdout.write(JSON.stringify({contract:"clued.migrate-halt.v1",file:process.argv[1],md5:process.argv[2],source_commit:process.env.GITHUB_SHA,run_id:process.env.GITHUB_RUN_ID})+"\n")' "$name" "$expected" \
                   > "$evidence_dir/migrate-halt.json"
                 echo "::error title=迁移判停::$name 的 SQL 执行失败（md5 $expected）。main 上的自动迁移在这个文件的正文改变之前不再尝试它。"
               fi
-              if [ "$first" = yes ] && grep -q 'release_grant_not_consumed' "$err"; then
+              if [ "$first" = yes ] && grep -Eq 'ERROR: +release_grant_not_consumed' "$err"; then
                 # Rolled back: no grant used, nothing changed. Leave the pending request and its link.
                 grant input --mode migrate --request-only | door_call 2>"$err" | grant report --mode migrate --error-file "$err" || true
               else
