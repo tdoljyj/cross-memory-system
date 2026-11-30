@@ -395,7 +395,7 @@ HOSTED_SCAFFOLD_JOBS = {
         # Task d54f6375 (PLAN-agent-tests-all-machines-20261130 §1): an agent's named files on the same hosted
         # windows-2025 as hosted-required's Windows shards, raced against the local slot and the node pool. Dispatch only,
         # no PR, no ruleset names it; its node-pool job is self-hosted and needs no entry.
-        "control_sha256": "19a86afaa271a1b17a3ab230f0587daf1d2646643dae908465176dd76eeb86d1",
+        "control_sha256": "937e5b1a055712c89ed0d487f3439f5ccef31e81a8dbcabf0fc53ad02f3d31ad",
         "jobs": {
             "hosted": "7417e9a70482c2f5568edece583b605038068f9a1944e0be3d499e9a8b2a6e6f"
         }

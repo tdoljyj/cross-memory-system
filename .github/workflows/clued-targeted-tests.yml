@@ -2,7 +2,7 @@ name: clued-targeted-tests
 run-name: clued-targeted-tests ${{ inputs.suite }} ${{ inputs.sha }} ${{ inputs.nonce }}
 
 # Targeted tests on every machine (task d54f6375, PLAN-agent-tests-all-machines-20261130 §1; DESK 11-30: the node pool
-# too). The one entry (scripts/ci/ci-required-selection.mjs --run-files <suite> <file...> --only-named) pushes a snapshot
+# too). The one entry (scripts/ci/ci-required-selection.mjs, with --run-files <suite> <file...> --only-named) pushes a snapshot
 # of the agent's working tree to refs/heads/clued-test/<sha> and dispatches this workflow from main once, while it also
 # queues for the local suite slot. One dispatch starts two jobs: GitHub's hosted windows-2025 and the Windows node pool
 # with the production ci-suites-windows labels (no node name, no labels of its own: every registered, online, idle node
