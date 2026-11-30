@@ -41,7 +41,7 @@ import { RULES_UNREADABLE_REPORT_AFTER_MS, RulesShapeError, readMainRequiredChec
 export { RULES_UNREADABLE_REPORT_AFTER_MS };
 import { FRONT_CHECKS_DECISIONS, MAIN_REWRITTEN_TEXT, withTrainLine } from './train.mjs';
 import { CAPACITY_ALERT_TEXT } from './host-capacity.mjs';
-import { DUTY_REFRESH_MS, NODE_NAME, NodeDuty, REFRESH_MAX_POSTS, freshMemory, nodeContext, pruneMemory, standbyContext, validMemory } from './node-duty.mjs';
+import { DUTY_REFRESH_MS, NODE_NAME, NodeDuty, REFRESH_MAX_POSTS, freshMemory, haltNoteText, nodeContext, pruneMemory, standbyContext, validMemory } from './node-duty.mjs';
 
 // Every node writes its own context (node-duty.mjs#nodeContext); there is no default node (Task 9cac75be A3).
 export const MAX_POSTS_PER_PASS = 20;
@@ -401,12 +401,12 @@ export function describe({ pull, status, now, staleMs = STATUS_STALE_MS }) {
   // it waits for the hosted signals, with the renewal reminder (its whole run is still ahead).
   // Under HALT or PAUSE it says that, like a row of the queue (review round 5, MINOR 1).
   if (row && row.state === 'RUNNING' && row.deferred === 'PARKED_A') {
-    if (status.halt) return { state: 'error', description: clip(`执行器已停机（${status.halt.code}），等 Owner 复位`) };
+    if (status.halt) return haltNoteText(status.halt.code);
     if (status.paused) return { state: 'pending', description: '执行器已暂停，等 Owner 恢复' };
     return { state: 'pending', description: clip('运行中：等待托管信号' + leaseText(row, now, { running: true, since: now })) };
   }
   if (row && LIVE.has(row.state)) {
-    if (status.halt) return { state: 'error', description: clip(`执行器已停机（${status.halt.code}），等 Owner 复位`) };
+    if (status.halt) return haltNoteText(status.halt.code);
     if (status.paused) return { state: 'pending', description: '执行器已暂停，等 Owner 恢复' };
     if (!status.backfill.complete) return { state: 'pending', description: '执行器启动中：回填已执行记录', weak: true };
     const code = row.deferred ?? '?';
@@ -541,7 +541,7 @@ export function describe({ pull, status, now, staleMs = STATUS_STALE_MS }) {
       return { state: 'pending', description: clip(`流程停在（${row.deferred}）：等待恢复，不用推新提交`) };
     return { state: 'failure', description: clip(`此提交不再运行（${row.deferred ?? '?'}）：请推新提交`) };
   }
-  if (status.halt) return { state: 'error', description: clip(`执行器已停机（${status.halt.code}），等 Owner 复位`) };
+  if (status.halt) return haltNoteText(status.halt.code);
   if (status.paused) return { state: 'pending', description: '执行器已暂停，等 Owner 恢复' };
   if (!status.backfill.complete) return { state: 'pending', description: '执行器启动中：回填已执行记录', weak: true };
   return { state: 'pending', description: '已提议，等待执行器读取', weak: true };

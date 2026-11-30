@@ -5,8 +5,9 @@
 // GitHub read-back (C4) are what keep two nodes from publishing, never this.
 //
 // Each node writes its own commit status, context `resident-queue/<node> (info only)`, and only on the commits it queued
-// or ran (its status.json current, pending and recent); while HALTed, the node on duty also writes the HALT text (no duty word) on
-// every other eligible open PR head (want). The description starts with a fixed word:
+// or ran (its status.json current, pending and recent); a HALT is written on no other head (task 2edb6c2c: merging does not go
+// through the resident executor; the 11-23 HALT text on every eligible open PR head is taken back, extra() ends what it left).
+// The description starts with a fixed word:
 //   - 当班 (on duty): the node is ACTIVE, its status is fresh (STATUS_STALE_MS), the executor is neither STOPPED nor
 //     STARTING, there is no HALT, PAUSE, intake pause (C6) or open breaker, and the commit is queued or running;
 //   - 双活停机 (dual-active stop): the node holds the dual-active lock (below); it blocks a take-over like 当班;
@@ -192,6 +193,11 @@ export const STANDBY_DONE_TEXT = Object.freeze({ state: 'success', description: 
 // What ends a HALT row (want(): kind 'halted') once the reset is seen: a result row, no duty word, none of the words the panel reads
 // as progress, HALT or stall (compute_panel.py#resident_latest, #resident_stall).
 export const HALT_CLEARED_TEXT = Object.freeze({ state: 'success', description: '执行器已复位', kind: 'reset' });
+// Task 2edb6c2c (PLAN-resident-halt-20261201 §3.2): what a HALT says on a PR head (pr-status.mjs#describe). Merging goes through the
+// hosted admission and checks, not the resident executor: the HALT does not affect the merge, so the row is pending, never an error,
+// and asks no one for a re-arm (the Owner's own notification still says it). OLD_HALT_TEXT: what an older package wrote instead.
+export const haltNoteText = code => ({ state: 'pending', description: clip(`常驻执行器停机（${code}），不影响合入`) });
+const OLD_HALT_TEXT = /^执行器已停机（[A-Z][A-Z0-9_]{1,79}）[，,]等 Owner 复位$/u;
 
 // The read helpers' argv (fixed; every variable part matched first).
 export function statusesArgv(ghExe, repo, headSha) {
@@ -489,11 +495,8 @@ export class NodeDuty {
       return base ? { state: base.state, description: `${WORD.ON}：${base.description}`, kind: 'duty', ...(base.weak ? { weak: true } : {}) } : null;
     }
     if (ownAny(status, pull) && base && !base.weak) return { ...base, kind: 'result' };
-    // Field defect 2026-11-23: a HALT is executor-wide, so the node says it on every eligible open PR head, also one it never queued
-    // (the PRs that ended the HALT are merged; without this the open ones carried nothing and the panel read the node as idle). The
-    // text is pr-status.mjs#describe's own (执行器已停机（码），等 Owner 复位): no duty word, so no other node reads it as on duty, it
-    // is owed no 已交班 and is not refreshed. A stale status is not a HALT known now: nothing, as before.
-    if (status.halt && now - status.writtenAt <= this.staleMs && base?.state === 'error') return { ...base, kind: 'halted' };
+    // Task 2edb6c2c: no HALT text on a head this node did not queue (the 11-23 branch marked every open PR red with 等 Owner 复位,
+    // from a node never on duty; merging does not wait for the resident executor).
     return null;
   }
 
@@ -502,6 +505,7 @@ export class NodeDuty {
   //   - 已交班 on every head owed one (prepare), until it is written;
   //   - after the companion started: an open head whose 当班 or 双活停机 of the last DUTY_WINDOW_MS was not described again
   //     gets 停摆（NODE_RESTARTED） (NIT 4); the reporter ends the restart once those are written (m4);
+  //   - while HALTed: a HALT row an older package left (OLD_HALT_TEXT) is rewritten once with haltNoteText (task 2edb6c2c);
   //   - after a reset: the HALT rows this node left end as HALT_CLEARED_TEXT (status: this pass's status.json, or null);
   //   - ADR 0028: a reminder this node left pending under its standbyContext before ends as success (STANDBY_DONE_TEXT, standbyDone: the
   //     head); a head no longer open is forgotten.
@@ -536,6 +540,15 @@ export class NodeDuty {
     // 已交班 above) is rewritten once as HALT_CLEARED_TEXT. A node still on duty never describes a PR it did not queue, and a STANDBY
     // describes none, so without this the error row stayed until the PR closed: the panel read the node as HALTed and the PR as
     // stalled. A stale or unreadable status is no reset known now: nothing.
+    // Task 2edb6c2c: while the HALT lasts, a head whose latest row of this node is still an older package's HALT error (等 Owner 复位)
+    // gets the new text once, kind halted as before: it is never rewritten again (no longer the old text) and ends after the reset below.
+    if (status?.halt && now - status.writtenAt <= this.staleMs) {
+      const want = { ...haltNoteText(status.halt.code), kind: 'halted' };
+      for (const [headSha, last] of Object.entries(posted)) {
+        if (last?.context === own && last.kind === 'halted' && OLD_HALT_TEXT.test(last.description ?? '') && open.has(headSha) && !described.has(headSha)
+          && !Object.hasOwn(m.handover, headSha)) out.push({ headSha, context: own, want });
+      }
+    }
     if (status && !status.halt && now - status.writtenAt <= this.staleMs) {
       for (const [headSha, last] of Object.entries(posted)) {
         if (last?.context === own && last.kind === 'halted' && open.has(headSha) && !described.has(headSha) && !Object.hasOwn(m.handover, headSha)) out.push({ headSha, context: own, want: HALT_CLEARED_TEXT });
