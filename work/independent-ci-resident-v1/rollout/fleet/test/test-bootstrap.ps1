@@ -916,9 +916,17 @@ Case 'self-pull: the Owner entry binds the pending decision and claims the opera
     Write-FleetReinstallClaim $operation 'PENDING_UAC' '' -Create
     $again = try { Write-FleetReinstallClaim $operation 'PENDING_UAC' '' -Create; $true } catch { $false }
     Yes (-not $again) 'self-pull:duplicate-interactive-claim-refused'
+    # R5: the Broker's probe.json is not the delivery's subject: eleven minutes old, or another seal, or gone, the pending
+    # delivery is what is returned; the protected stage rechecks the server as it is then.
+    $probe.at = $fixtureNow.AddMinutes(-11).ToString('o')
+    Put-DeliveryFixture (Join-Path $FleetDeliveryRoot 'probe.json') $probe
+    Yes ((Get-FleetReinstallDelivery $operator $operation).operationId -ceq $operation) 'self-pull:broker-probe-age-is-no-refusal'
     $probe.fleetTarget.archive_sha256 = 'e'*64
     Put-DeliveryFixture (Join-Path $FleetDeliveryRoot 'probe.json') $probe
-    Throws { Get-FleetReinstallDelivery $operator $operation } 'FLEET_TARGET_CHANGED' 'self-pull:changed-seal-before-uac-refused'
+    Yes ((Get-FleetReinstallDelivery $operator $operation).operationId -ceq $operation) 'self-pull:broker-probe-target-is-no-refusal'
+    [IO.File]::Delete((Join-Path $FleetDeliveryRoot 'probe.json'))
+    Yes ((Get-FleetReinstallDelivery $operator $operation).operationId -ceq $operation) 'self-pull:no-broker-probe-needed'
+    $probe.at = $fixtureNow.ToString('o')
     $probe.fleetTarget.archive_sha256 = $fp.archive_sha256
     $probe.fleetTarget.holder_package.maintenance = 'delisted'
     $probe.fleetTarget.reinstall_eligible = $true
@@ -1820,6 +1828,82 @@ if (-not $CheckPreservedConnection) { exit 7 }
     Yes ((Test-PrereqManifest $m (Get-NeededPrereqs $false) $false).Count -eq 0) 'm6:reinstall-ignores-first-install-pins'
     Yes ((Test-PrereqManifest $m) -ccontains 'PREREQ_NOT_PINNED:wsl') 'm6:first-install-still-refuses'
     Yes ($main -match '(?s)Get-NeededPrereqs \$false.*Get-InstallPrereq \$nodeItem.*Get-BootstrapUpgradeRoute.*return.*Get-NeededPrereqs \$true.*\$debDir') 'm6:the-bootstrap-fetches-by-need'
+  }
+
+  # R8/R9 (f39cdbc7 D, E): every lane fetches a pinned prerequisite once, into its lane's cache root under its sha256, and takes
+  # it from there in each later run; a cached file that is not the pin is fetched again, never used; after the step only the
+  # manifest's digests stay. A download has no total deadline.
+  Case 'prereq:the cache spans runs in every lane' {
+    foreach ($name in @('Get-Prereq', 'Get-InstallPrereq', 'Test-BootstrapElevatedLane', 'Get-PrereqCacheRoot', 'Remove-UnlistedPrereqCache')) {
+      if ($functions.ContainsKey($name)) { . ([scriptblock]::Create($functions[$name])) }
+    }
+    $cacheTest = Join-Path $tmp 'prereq-cache'
+    $FleetDebugRoot = Join-Path $cacheTest 'debug'
+    $WorkParent = Join-Path $cacheTest 'bootstrap'
+    $keptFrom = Get-Variable -Name From -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    $keptPreflight = Get-Variable -Name ReinstallPreflight -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    $script:From = Join-Path $cacheTest 'from'
+    [void][IO.Directory]::CreateDirectory($script:From)
+    $script:ReinstallPreflight = $null
+    $Stage = ''; $StaleReinstall = $false; $DebugRound = $false
+    $pinned = [Text.Encoding]::ASCII.GetBytes('pinned prerequisite bytes')
+    $digest = [Security.Cryptography.SHA256]::Create()
+    $sha = -join ($digest.ComputeHash($pinned) | ForEach-Object { $_.ToString('x2') })
+    $digest.Dispose()
+    $item = @{ name = 'git'; fileName = 'fixture.zip'; url = 'http://127.0.0.1:9/fixture.zip'; sha256 = $sha; bytes = $pinned.Length }
+    $script:downloads = 0
+    function Receive-Prereq($item, [string]$partial) { $script:downloads++; [IO.File]::WriteAllBytes($partial, $pinned); @{ state = 'complete' } }
+    function New-FleetDebugDirectory([string]$path) { [void][IO.Directory]::CreateDirectory($path) }
+    function Stop-Bootstrap($step, $code, $detail) { throw $code }
+    try {
+      foreach ($lane in @(@{ name = 'formal'; approval = @{ contract = 'fixture' }; root = (Join-Path $FleetDebugRoot 'work\prereq') },
+          @{ name = 'window'; approval = $null; root = (Join-Path $WorkParent 'prereq') })) {
+        $approval = $lane.approval
+        $script:downloads = 0
+        $fetch = { param($run)
+          $dest = Join-Path $cacheTest ($lane.name + '-run' + $run + '\prereq')
+          [void][IO.Directory]::CreateDirectory($dest)
+          Get-InstallPrereq $item $dest
+        }
+        $files = @(foreach ($run in 1..2) { & $fetch $run })
+        Yes ($script:downloads -eq 1) ('prereq:' + $lane.name + '-second-run-fetched-again (downloads ' + $script:downloads + ')')
+        Yes (@($files | Where-Object { [IO.File]::Exists($_) -and (Sha256File $_) -ceq $sha }).Count -eq 2) ('prereq:' + $lane.name + '-each-run-has-the-file')
+        $cached = Join-Path $lane.root ($sha + '\fixture.zip')
+        Yes ([IO.File]::Exists($cached)) ('prereq:' + $lane.name + '-cache-root ' + $lane.root)
+        if (-not [IO.File]::Exists($cached)) { continue }
+        # R9: another length, then the same length with other bytes: fetched again and replaced, never handed on.
+        $other = [byte[]]$pinned.Clone(); $other[0] = $other[0] -bxor 1
+        foreach ($wrong in @(([Text.Encoding]::ASCII.GetBytes('not the pin')), $other)) {
+          $before = $script:downloads
+          [IO.File]::Delete($cached)
+          [IO.File]::WriteAllBytes($cached, $wrong)
+          $file = & $fetch ('wrong' + $before)
+          Yes ($script:downloads -eq $before + 1 -and (Sha256File $file) -ceq $sha -and (Sha256File $cached) -ceq $sha) (
+            'prereq:' + $lane.name + '-changed-cache-used-or-kept ' + $wrong.Length)
+        }
+      }
+      $approval = @{ contract = 'fixture' }
+      $root = Join-Path $FleetDebugRoot 'work\prereq'
+      $unlisted = Join-Path $root ('0' * 64)
+      $foreign = Join-Path $root 'not-a-digest'
+      foreach ($dir in @($unlisted, $foreign)) { [void][IO.Directory]::CreateDirectory($dir) }
+      [IO.File]::WriteAllText((Join-Path $unlisted 'old.zip'), 'an earlier manifest')
+      Remove-UnlistedPrereqCache @{ items = @($item); debs = @() }
+      Yes (-not [IO.Directory]::Exists($unlisted) -and [IO.File]::Exists((Join-Path $root ($sha + '\fixture.zip'))) -and
+        [IO.Directory]::Exists($foreign)) 'prereq:unlisted-digests-removed-after-the-step'
+      # A digest directory that cannot be removed (a file in it held open) is skipped: the others go, the install goes on.
+      $held = Join-Path $root ('1' * 64)
+      $other = Join-Path $root ('2' * 64)
+      foreach ($dir in @($held, $other)) { [void][IO.Directory]::CreateDirectory($dir); [IO.File]::WriteAllText((Join-Path $dir 'old.zip'), 'old') }
+      $lock = [IO.File]::Open((Join-Path $held 'old.zip'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+      try {
+        $went = try { Remove-UnlistedPrereqCache @{ items = @($item); debs = @() }; 'on' } catch { 'threw: ' + $_.Exception.Message }
+      } finally { $lock.Dispose() }
+      Yes ($went -ceq 'on' -and -not [IO.Directory]::Exists($other) -and [IO.File]::Exists((Join-Path $root ($sha + '\fixture.zip')))) (
+        'prereq:a-failed-prune-stops-the-install ' + $went)
+      Yes ($main -match '(?s)Get-InstallPrereq \$d \$debDir.*Remove-UnlistedPrereqCache \$m') 'prereq:the-bootstrap-prunes-after-the-step'
+      Yes ($functions['Get-Prereq'] -notmatch '\.Elapsed|limitMs' -and $functions['Receive-Prereq'] -notmatch 'limitMs') 'prereq:no-total-download-deadline'
+    } finally { $script:From = $keptFrom; $script:ReinstallPreflight = $keptPreflight }
   }
 
   # The one JSON writer (Fable ruling 11-19 renew-key section 4.4a; the same defect as first-install-host.ps1, drill 3bc571a6 A1): under

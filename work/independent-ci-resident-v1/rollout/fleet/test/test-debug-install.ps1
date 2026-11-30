@@ -566,7 +566,8 @@ if ($CompanionResume -or $StaleResume) {
         [void][IO.Directory]::CreateDirectory($from)
         $tag = 'fleet-node-g000034'
         $mainNames = @("$tag.tar","$tag.bootstrap.ps1","$tag.release.json","$tag.prereq-manifest.json")
-        foreach ($name in ($mainNames + @("$tag.first-install-kit.json"))) { [IO.File]::WriteAllText((Join-Path $from $name), ('fixture ' + $name)) }
+        foreach ($name in $mainNames) { [IO.File]::WriteAllText((Join-Path $from $name), ('fixture ' + $name)) }
+        [IO.File]::WriteAllText((Join-Path $from "$tag.first-install-kit.json"), '{"record":{"scope":"global"}}')
         $fromAccept = Join-Path $from "$tag.acceptance.json"
         Save-FixtureJson $fromAccept @{repository='fixture/repo';version='g000034';commit=('7'*40);cluedDecision=$nextGrant;
           archive_sha256=(Sha256File (Join-Path $from "$tag.tar"));ciSourceManifestSha256=('3'*64)}
@@ -579,26 +580,66 @@ if ($CompanionResume -or $StaleResume) {
         $fromFiles = @(Get-ChildItem -LiteralPath $from -File -Force).Count
         $probeFile = Join-Path $root 'broker\renew-ci.json'
         $recoveryRoot = Join-Path $FleetDebugRoot 'recovery'
-        # The Broker's projection as a healthy sole node shows it; $change edits one copy before it is written.
-        # The probe is judged at the fixture's time, not the machine's.
+        # The server's view as a healthy sole node shows it (connection self and fleet_maintenance status, read when asked);
+        # $change edits one copy. The Broker's cached file beside it is the view from before the package was sealed, half an
+        # hour old, unless -CacheAgrees: it is never what decides. The probe is judged at the fixture's time, not the machine's.
         $fixtureNow = [DateTimeOffset]::Parse('2026-11-29T14:30:00Z')
         function Get-FleetStaleReinstallNow { $fixtureNow }
-        function Save-FixtureProbe([scriptblock]$change = {}) {
-          $now = $fixtureNow
-          $probe = @{at=$now.AddSeconds(-5).ToString('o'); expiresAt=$now.AddMinutes(10).ToString('o'); code=$null; onDuty=$false
+        function New-FixtureView {
+          @{at=$fixtureNow.AddSeconds(-5).ToString('o'); expiresAt=$fixtureNow.AddMinutes(10).ToString('o'); code=$null; onDuty=$false
             nodeId=$nodeId; bindingId=$binding; bindingGeneration=1
             fleetTarget=@{repository='fixture/repo'; version='g000034'; grant_id=$nextGrant; receipt_id=$returned
               accepted_at='2026-11-29T14:00:00Z'; request_sha256=('2'*64); archive_sha256=$listed["$tag.tar"]
               acceptance_sha256=(Sha256File $fromAccept); reinstall_eligible=$true; reinstall_busy=$false; has_other_healthy=$false
               operation_id=$previousOp
               holder_package=@{maintenance='delisted'; grantId=$sealedGrant; classification='previous'; source=$newSource}}}
-          & $change $probe $now
-          Save-FixtureJson $probeFile $probe
+        }
+        function Save-FixtureProbe([scriptblock]$change = {}, [switch]$CacheAgrees) {
+          $view = New-FixtureView
+          & $change $view $fixtureNow
+          $script:live = $view
+          $cache = New-FixtureView
+          if (-not $CacheAgrees) {
+            $cache.at = $fixtureNow.AddMinutes(-30).ToString('o')
+            $cache.fleetTarget.version = 'g000033'; $cache.fleetTarget.grant_id = $sealedGrant
+            $cache.fleetTarget.archive_sha256 = '5'*64; $cache.fleetTarget.acceptance_sha256 = '6'*64
+            $cache.fleetTarget.holder_package.classification = 'current'
+          }
+          Save-FixtureJson $probeFile $cache
+        }
+        $script:live = $null
+        $script:liveDrop = @()
+        $script:connectFailure = $null
+        $fixtureConnection = @{scope='global'; nodeId=$nodeId; bindingId=$binding; generation=1}
+        function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [string]$tool) {
+          Assert-Test ((Get-Key $kitRecord 'scope') -ceq 'global' -and $null -eq $carriedSite -and $nodeExe -ceq 'fixture-node.exe' -and
+            $tool -ceq 'fixture-tool.mjs') 'LIVE_CONNECT_INPUTS'
+          if ($script:connectFailure) { throw $script:connectFailure }
+          $fixtureConnection
+        }
+        # Both replies reach the reader as the real RPC's JavaScriptSerializer gives them, not as hashtables.
+        $replyJson = New-Object Web.Script.Serialization.JavaScriptSerializer
+        function Invoke-FleetNodeRpc($connection, $rpc, $data) {
+          $view = $script:live
+          Assert-Test ($connection.nodeId -ceq $nodeId -and $connection.scope -ceq 'global') 'LIVE_READ_CONNECTION'
+          if ($rpc -ceq 'clued_ci_connection_self_v1') {
+            Assert-Test ($data.scope -ceq 'global' -and $data.Count -eq 1) 'LIVE_SELF_INPUT'
+            return $replyJson.DeserializeObject($replyJson.Serialize(@{status='ok'; contract='clued.ci.connection-self/1'
+              binding_id=$view.bindingId; connection_expires_at=$view.expiresAt
+              node=@{node_id=$view.nodeId; binding_generation=$view.bindingGeneration; state='active'}}))
+          }
+          Assert-Test ($rpc -ceq 'clued_work_verify_v1' -and $data.action -ceq 'fleet_maintenance' -and $data.command -ceq 'status' -and
+            $data.scope -ceq 'global' -and $data.node_id -ceq $view.nodeId -and $data.binding_generation -eq $view.bindingGeneration) 'LIVE_READ_NOT_STATUS'
+          $reply = @{status='ok'; node_id=$data.node_id; binding_generation=$data.binding_generation; grant_id=$nextGrant
+            has_other_healthy=$view.fleetTarget.has_other_healthy; install_ready=$false; state='delisted'; operation_id=$previousOp
+            receipt_id=$previousDrain; fleet_target=$view.fleetTarget; on_duty=$view.onDuty}
+          foreach ($key in $script:liveDrop) { [void]$reply.Remove($key) }
+          $replyJson.DeserializeObject($replyJson.Serialize($reply))
         }
         function Invoke-FixtureGenerate([bool]$consent) {
           $kept = $FleetResources.journalRoot
           $FleetResources.journalRoot = $Work
-          try { New-FleetStaleReinstallApproval $from (Join-Path $from "$tag.bootstrap.ps1") $sid $consent $listed }
+          try { New-FleetStaleReinstallApproval $from (Join-Path $from "$tag.bootstrap.ps1") $sid $consent $listed 'fixture-node.exe' 'fixture-tool.mjs' }
           finally { $FleetResources.journalRoot = $kept }
         }
         function Get-FixtureRefusal([scriptblock]$run) {
@@ -627,15 +668,32 @@ if ($CompanionResume -or $StaleResume) {
         $probeApproval = @{nodeId=$nodeId; bindingId=$binding; bindingGeneration=1; previousGrantId=$sealedGrant; replacementSourceSha256=$newSource
           maintenanceOperationId=$newOp; targetFingerprint=@{repository='fixture/repo'; version='g000034'; grant_id=$nextGrant; receipt_id=$returned
             accepted_at='2026-11-29T14:00:00Z'; request_sha256=('2'*64); archive_sha256=$listed["$tag.tar"]; acceptance_sha256=(Sha256File $fromAccept)}}
+        $probeOf = { Get-FleetStaleReinstallProbe $fixtureConnection $probeApproval $previousOp }
+        # R1: the Broker's file half an hour old with the old target, or no file at all: the server as it is now decides.
         Save-FixtureProbe
-        Assert-Test ((Get-FleetStaleReinstallProbe $root $probeApproval $previousOp).has_other_healthy -ceq $false) 'G9_GOOD_PROBE_REFUSED'
+        Assert-Test ((& $probeOf).has_other_healthy -ceq $false) ('G9_GOOD_PROBE_REFUSED ' + (Get-FixtureRefusal $probeOf).code)
+        [IO.File]::Delete($probeFile)
+        Assert-Test ((& $probeOf).version -ceq 'g000034') ('R1_PROBE_NEEDS_THE_CACHE ' + (Get-FixtureRefusal $probeOf).code)
+        # R2: a fresh cache that agrees does not pass what the server refuses.
+        Save-FixtureProbe { param($p) $p.fleetTarget.holder_package.grantId = $nextGrant } -CacheAgrees
+        $refusal = (Get-FixtureRefusal $probeOf).code
+        Assert-Test ($refusal -ceq 'FLEET_STALE_REINSTALL_LIVE_PROBE_REFUSED:holder_package.grantId') ('R2_CACHE_DECIDED ' + $refusal)
+        Save-FixtureProbe { param($p) $p.fleetTarget.version = 'g000035' } -CacheAgrees
+        $refusal = (Get-FixtureRefusal $probeOf).code
+        Assert-Test ($refusal -ceq 'FLEET_STALE_REINSTALL_TARGET_CHANGED:version') ('R2_CACHE_DECIDED_TARGET ' + $refusal)
+        # R7: a status reply without the target or the duty (a server before the migration) is refused, never read from the cache.
+        foreach ($key in @('fleet_target','on_duty')) {
+          Save-FixtureProbe -CacheAgrees
+          $script:liveDrop = @($key)
+          $refusal = (Get-FixtureRefusal $probeOf).code
+          $script:liveDrop = @()
+          Assert-Test ($refusal -ceq 'FLEET_MAINTENANCE_STATUS_INCOMPLETE') ('R7_INCOMPLETE_STATUS ' + $key + ' ' + $refusal)
+        }
         $broken = [ordered]@{
-          'code' = { param($p) $p.code = 'RENEW_FAILED' }
           'nodeId' = { param($p) $p.nodeId = $newDrain }
           'bindingId' = { param($p) $p.bindingId = $newDrain }
           'bindingGeneration' = { param($p) $p.bindingGeneration = 2 }
           'onDuty' = { param($p) $p.onDuty = $true }
-          'at' = { param($p, $now) $p.at = $now.AddMinutes(-6).ToString('o') }
           'expiresAt' = { param($p, $now) $p.expiresAt = $now.AddSeconds(-1).ToString('o') }
           'reinstall_eligible' = { param($p) $p.fleetTarget.reinstall_eligible = $false }
           'reinstall_busy' = { param($p) $p.fleetTarget.reinstall_busy = $true }
@@ -648,15 +706,23 @@ if ($CompanionResume -or $StaleResume) {
         }
         foreach ($item in $broken.Keys) {
           Save-FixtureProbe $broken[$item]
-          $refusal = (Get-FixtureRefusal { Get-FleetStaleReinstallProbe $root $probeApproval $previousOp }).code
+          $refusal = (Get-FixtureRefusal $probeOf).code
           Assert-Test ($refusal -ceq ('FLEET_STALE_REINSTALL_LIVE_PROBE_REFUSED:' + $item)) ('G9_PROBE_ITEM ' + $item + ' ' + $refusal)
         }
-        Save-FixtureProbe { param($p, $now) $p.at = $now.AddMinutes(-6).ToString('o'); $p.onDuty = $true; $p.fleetTarget.reinstall_busy = $true }
-        $refusal = (Get-FixtureRefusal { Get-FleetStaleReinstallProbe $root $probeApproval $previousOp }).code
-        Assert-Test ($refusal -ceq 'FLEET_STALE_REINSTALL_LIVE_PROBE_REFUSED:onDuty,at,reinstall_busy') ('G9_PROBE_ITEMS_TOGETHER ' + $refusal)
+        Save-FixtureProbe { param($p, $now) $p.onDuty = $true; $p.fleetTarget.reinstall_busy = $true }
+        $refusal = (Get-FixtureRefusal $probeOf).code
+        Assert-Test ($refusal -ceq 'FLEET_STALE_REINSTALL_LIVE_PROBE_REFUSED:onDuty,reinstall_busy') ('G9_PROBE_ITEMS_TOGETHER ' + $refusal)
         Save-FixtureProbe { param($p) $p.fleetTarget.version = 'g000035' }
-        $refusal = (Get-FixtureRefusal { Get-FleetStaleReinstallProbe $root $probeApproval $previousOp }).code
+        $refusal = (Get-FixtureRefusal $probeOf).code
         Assert-Test ($refusal -ceq 'FLEET_STALE_REINSTALL_TARGET_CHANGED:version') ('G9_TARGET_CODE_CHANGED ' + $refusal)
+        # The formal lane's three rechecks read the server through the stage's own connection, not a directory. They sit in
+        # the fence the stage enters with that connection.
+        $stageText = (Get-Command Invoke-Stage -CommandType Function).ScriptBlock.ToString()
+        Assert-Test ($stageText -cmatch 'Enter-FleetStaleReinstallFence \$residentRoot \$approval \$context \$recoveryFence') 'G9_STAGE_SKIPS_THE_FENCE'
+        $stageCalls = @([regex]::Matches($stageText + (Get-Command Enter-FleetStaleReinstallFence -CommandType Function).ScriptBlock.ToString(),
+          'Get-FleetStaleReinstallProbe (\S+) ') | ForEach-Object { $_.Groups[1].Value })
+        Assert-Test ($stageCalls.Count -eq 3 -and @($stageCalls | Where-Object { $_ -cne '$context.nodeConnection' }).Count -eq 0) (
+          'G9_STAGE_PROBE_NOT_LIVE ' + ($stageCalls -join ','))
         # G7 (first half): no journal and nothing to replay.
         Save-FixtureProbe
         [IO.File]::Move($journal, $journal + '.away')
@@ -667,14 +733,27 @@ if ($CompanionResume -or $StaleResume) {
         $refusal = Get-FixtureRefusal { Invoke-FixtureGenerate $false }
         Assert-Test ($refusal.code -ceq 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' -and
           -not [IO.Directory]::Exists($recoveryRoot)) ('G1_SOLE_NODE_WITHOUT_CONSENT ' + $refusal.code)
-        # G2: a probe six minutes old, another archive and no consent are listed in one refusal.
-        Save-FixtureProbe { param($p, $now) $p.at = $now.AddMinutes(-6).ToString('o'); $p.fleetTarget.archive_sha256 = '0'*64 }
+        # G2 (R4): the server's target another archive and version than the package, and no consent, are listed in one refusal;
+        # the cache's age is no item.
+        Save-FixtureProbe { param($p) $p.fleetTarget.archive_sha256 = '0'*64; $p.fleetTarget.version = 'g000035' }
         $refusal = Get-FixtureRefusal { Invoke-FixtureGenerate $false }
         Assert-Test ($refusal.code -ceq 'FLEET_STALE_REINSTALL_PREFLIGHT_REFUSED' -and -not [IO.Directory]::Exists($recoveryRoot)) ('G2_PREFLIGHT_CODE ' + $refusal.code)
-        foreach ($item in @('FLEET_STALE_REINSTALL_LIVE_PROBE_REFUSED:at','fleetTarget.archive_sha256','FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT')) {
+        foreach ($item in @('fleetTarget.archive_sha256','fleetTarget.version','FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT')) {
           Assert-Test ($refusal.items -ccontains $item) ('G2_PREFLIGHT_ITEM_MISSING ' + $item + ' | ' + ($refusal.items -join ' '))
         }
-        # G3: with consent the generated approval and assets pass the unchanged formal path below.
+        Assert-Test ($refusal.items.Count -eq 3) ('G2_PREFLIGHT_EXTRA_ITEMS ' + ($refusal.items -join ' '))
+        # R4: no connection, or a status without the target: one item live:<code> among the others, nothing written.
+        foreach ($case in @(@{fail='FLEET_MAINTENANCE_CONNECTION_REFUSED'; drop=@()}, @{fail=$null; drop=@('fleet_target')})) {
+          Save-FixtureProbe -CacheAgrees
+          $script:connectFailure = $case.fail; $script:liveDrop = $case.drop
+          $refusal = Get-FixtureRefusal { Invoke-FixtureGenerate $true }
+          $script:connectFailure = $null; $script:liveDrop = @()
+          $code = $(if ($case.fail) { $case.fail } else { 'FLEET_MAINTENANCE_STATUS_INCOMPLETE' })
+          Assert-Test ($refusal.code -ceq 'FLEET_STALE_REINSTALL_PREFLIGHT_REFUSED' -and $refusal.items -ccontains ('live:' + $code) -and
+            -not [IO.Directory]::Exists($recoveryRoot)) ('R4_LIVE_FAILURE_NOT_LISTED ' + $refusal.code + ' | ' + ($refusal.items -join ' '))
+        }
+        # G3 (R3): the Broker's file still the old target and half an hour old; the server the sealed package: the approval is
+        # written, its fields copied from the server. With consent it and the assets pass the unchanged formal path below.
         Save-FixtureProbe
         $copyTool = (Get-Command Copy-ToWork -CommandType Function).ScriptBlock
         $script:copies = 0
@@ -688,6 +767,11 @@ if ($CompanionResume -or $StaleResume) {
           $newOp -ceq (Get-FleetStaleReinstallOperationId $operation $previousOp $nextGrant) -and $made.approval -ceq $approvalFile -and
           $made.assets -ceq $assets -and $made.bootstrap -ceq (Join-Path $assets "$tag.bootstrap.ps1") -and
           $script:copies -eq $fromFiles -and @(Get-ChildItem -LiteralPath $assets -File -Force).Count -eq $fromFiles) 'G3_GENERATED_LAYOUT'
+        $written = (Read-FleetRecoveryEvidence $approvalFile 16384).value
+        $served = $script:live.fleetTarget
+        Assert-Test ($written.nodeId -ceq $nodeId -and $written.bindingId -ceq $binding -and $written.bindingGeneration -eq 1 -and
+          @(foreach ($field in @('repository','version','grant_id','receipt_id','accepted_at','request_sha256','archive_sha256','acceptance_sha256')) {
+            if ($written.targetFingerprint[$field] -cne $served[$field]) { $field } }).Count -eq 0) 'R3_FINGERPRINT_NOT_FROM_THE_SERVER'
         # G4: not bound yet: the same command lands in the same directory, copies nothing again and refreshes the snapshot.
         $goodCurrent = [IO.File]::ReadAllText($currentFile)
         $script:copies = 0
@@ -863,6 +947,145 @@ if ($CompanionResume -or $StaleResume) {
         Assert-Test ($refusal -ceq 'FLEET_STALE_REINSTALL_SOURCE_CHANGED') ('G6_CHANGED_CURRENT ' + $refusal)
         [IO.File]::WriteAllText($currentFile, $goodCurrent)
         Assert-FleetStaleReinstallSource $root $approval
+        # G10: the host step's fence stops the old resident through the SCM itself and asks nothing of it. A generation-33
+        # resident answers the idle handshake with idle:false (its queue is never empty); it is beside every case, unused.
+        & {
+          Save-FixtureProbe
+          $statusFile = Join-Path $root 'state\status.json'
+          $brokerResponses = Join-Path $root 'broker\responses'
+          $brokerRequests = Join-Path $root 'broker\requests'
+          foreach ($dir in @($brokerResponses, $brokerRequests)) { [void][IO.Directory]::CreateDirectory($dir) }
+          $notice = Join-Path $brokerResponses 'reinstall-idle.json'
+          $tree = Join-Path $root ('resident\' + ('4' * 40))
+          $runtimeNode = Join-Path $root 'runtime\node.exe'
+          $executorLine = '"' + $runtimeNode + '" "' + (Join-Path $tree 'src\service-main.mjs') + '"'
+          $fenceContext = @{nodeConnection=$fixtureConnection}
+          $script:fence = $null
+          function Reset-FixtureFence([string]$resident = 'Running', [string]$current = 'null', [int]$lingers = 0, [string]$currentAfterStop = 'null',
+              [switch]$Decoy) {
+            foreach ($dir in @($brokerResponses, $brokerRequests)) {
+              foreach ($file in @(Get-ChildItem -LiteralPath $dir -File -Force)) { [IO.File]::Delete($file.FullName) }
+            }
+            $script:fence = @{services=[ordered]@{CluedCIResident=$resident; CluedCISwapBroker='Running'; CluedCIUpgrader='Running'}
+              executor=($resident -ceq 'Running'); lingers=$lingers; lingered=0; currentAfterStop=$currentAfterStop; sleeps=0; slept=0; writers=0; decoy=$Decoy.IsPresent
+              executorAtUpgraderStop=$null; stops=[Collections.Generic.List[string]]::new(); starts=[Collections.Generic.List[string]]::new()}
+            [IO.File]::WriteAllText($statusFile, '{"executor":{"state":"DEFERRED"},"current":' + $current + '}')
+            @{hold=$null; stoppedByUs=$false; residentStoppedByUs=$false; cleanupOwned=$false}
+          }
+          function Get-FleetServices {
+            foreach ($name in $script:fence.services.Keys) {
+              $state = $script:fence.services[$name]
+              @{Name=$name; State=$state; ProcessId=$(if ($state -ceq 'Stopped') { 0 } else { 42 })
+                PathName=('"' + (Join-Path $tree ('windows\' + $name + '.exe')) + '" --service')}
+            }
+          }
+          function Get-CimInstance {
+            if ($script:fence.executor -and $script:fence.services.CluedCIResident -ceq 'Stopped') {
+              # The SCM reports Stopped before the executor's node child has left.
+              if ($script:fence.lingers -gt 0) { $script:fence.lingers--; $script:fence.lingered++ } else { $script:fence.executor = $false }
+            }
+            @{ProcessId=7; ExecutablePath='C:\Windows\explorer.exe'; CommandLine='C:\Windows\explorer.exe'}
+            if ($script:fence.executor) { @{ProcessId=4242; ExecutablePath=$runtimeNode; CommandLine=$executorLine} }
+            # Another node naming the same file (an editor's, say) is not the executor.
+            if ($script:fence.decoy) { @{ProcessId=4343; ExecutablePath='C:\Program Files\nodejs\node.exe'; CommandLine=$executorLine} }
+          }
+          function Stop-Service([string]$Name, $ErrorAction) {
+            $script:fence.stops.Add($Name)
+            $script:fence.services[$Name] = 'Stopped'
+            if ($Name -ceq 'CluedCIResident') {
+              if ($script:fence.lingers -eq 0) { $script:fence.executor = $false }
+              [IO.File]::WriteAllText($statusFile, '{"executor":{"state":"STOPPED"},"current":' + $script:fence.currentAfterStop + '}')
+            } elseif ($Name -ceq 'CluedCIUpgrader') { $script:fence.executorAtUpgraderStop = $script:fence.executor }
+          }
+          function Start-Service([string]$Name, $ErrorAction) {
+            $script:fence.starts.Add($Name)
+            $script:fence.services[$Name] = 'Running'
+            if ($Name -ceq 'CluedCIResident') { $script:fence.executor = $true }
+          }
+          # The fence's wait moves the fixture's clock instead of waiting; a wait with no end is stopped here.
+          function Wait-FleetStaleReinstallClock([int]$seconds) {
+            $script:fence.sleeps++
+            $script:fence.slept += $seconds
+            if ($script:fence.sleeps -gt 1000) { throw 'FIXTURE_WAIT_UNBOUNDED' }
+          }
+          function Get-FleetStaleReinstallNow { $fixtureNow.AddSeconds($script:fence.slept) }
+          # As the real reader: a carrier not there yet reads as nothing.
+          function Read-FleetConnectionJson([string]$file) {
+            if ([IO.File]::Exists($file)) { (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($file)) }
+          }
+          function Stop-FleetWindowsWriters { $script:fence.writers++ }
+          # Generation 33's confirmIdle (canStart={queueEmpty:false}): the moment the idle notice is written beside its
+          # challenge, the resident answers that challenge idle:false. Answered in step, so nothing here waits on a clock.
+          $writeJournal = (Get-Command Write-FleetJournalJson -CommandType Function).ScriptBlock
+          function Write-FleetJournalJson([string]$file, $value) {
+            & $writeJournal $file $value
+            if ($file -ceq $notice) {
+              $js = New-Object Web.Script.Serialization.JavaScriptSerializer
+              $asked = $js.DeserializeObject([IO.File]::ReadAllText((Join-Path $brokerResponses ($value.requestId + '.idle'))))
+              [IO.File]::WriteAllText((Join-Path $brokerRequests ($value.requestId + '.idle')), $js.Serialize(@{requestId=$asked['requestId']
+                nonce=$asked['nonce']; expiresAt=$asked['expiresAt']; idle=$false}))
+            }
+          }
+          $failures = [Collections.Generic.List[string]]::new()
+          $check = { param($ok, [string]$code) if (-not $ok) { $failures.Add($code) } }
+          try {
+            # R1: a running resident with no batch: stopped before the upgrader, and the handshake is never written.
+            $recoveryFence = Reset-FixtureFence
+            $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
+            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'CluedCIResident,CluedCIUpgrader' -and
+              -not [IO.File]::Exists($notice) -and $recoveryFence.residentStoppedByUs -eq $true) ('R1_FENCE ' + $code + ' stops=' + ($script:fence.stops -join ','))
+            $verdict = @{}
+            Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
+            # The upgrader starts first: a resident started before it could fill the inbox the upgrader's start checks empty.
+            & $check (($script:fence.starts -join ',') -ceq 'CluedCIUpgrader,CluedCIResident' -and -not $verdict.ContainsKey('recoveryFenceRelease')) (
+              'R1_RESTORE starts=' + ($script:fence.starts -join ','))
+            # R2: a batch before the stop: refused, nothing stopped.
+            $recoveryFence = Reset-FixtureFence -current '{"pr":1419}'
+            $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
+            & $check ($code -ceq 'FLEET_STALE_REINSTALL_RESIDENT_BUSY' -and $script:fence.stops.Count -eq 0) ('R2_BUSY_BEFORE_STOP ' + $code + ' stops=' + ($script:fence.stops -join ','))
+            # R3: the frozen status after the stop still names a batch: refused, and the release starts the resident again.
+            $recoveryFence = Reset-FixtureFence -currentAfterStop '{"pr":1419}'
+            $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
+            $verdict = @{}
+            Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
+            & $check ($code -ceq 'FLEET_STALE_REINSTALL_RESIDENT_BUSY' -and ($script:fence.stops -join ',') -ceq 'CluedCIResident' -and
+              ($script:fence.starts -join ',') -ceq 'CluedCIResident' -and -not $verdict.ContainsKey('recoveryFenceRelease')) (
+              'R3_BUSY_AFTER_STOP ' + $code + ' stops=' + ($script:fence.stops -join ',') + ' starts=' + ($script:fence.starts -join ','))
+            # R4: the SCM says Stopped while the executor's process stays for three reads: the fence waits it out first.
+            $recoveryFence = Reset-FixtureFence -lingers 3
+            $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
+            & $check ($code -ceq 'ACCEPTED' -and $script:fence.lingered -eq 3 -and $script:fence.sleeps -ge 1 -and
+              $script:fence.executorAtUpgraderStop -eq $false) ('R4_LINGERING_EXECUTOR ' + $code + ' lingered=' + $script:fence.lingered +
+              ' atUpgraderStop=' + $script:fence.executorAtUpgraderStop)
+            # R5: the resident is started again before removal: cleanup refuses before it stops the writers.
+            $recoveryFence = Reset-FixtureFence
+            $residentRoot = $root
+            $code = (Get-FixtureRefusal {
+              Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence
+              $script:fence.services.CluedCIResident = 'Running'; $script:fence.executor = $true
+              Invoke-FleetCleanup $fenceContext }).code
+            & $check ($code -ceq 'FLEET_STALE_REINSTALL_RESIDENT_RESTARTED' -and $script:fence.writers -eq 0) ('R5_RESTARTED_RESIDENT ' + $code + ' writers=' + $script:fence.writers)
+            # R7: the executor never leaves: after 600 seconds the fence refuses, and the release starts the resident again.
+            $recoveryFence = Reset-FixtureFence -lingers 100000
+            $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
+            $verdict = @{}
+            Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
+            & $check ($code -ceq 'FLEET_STALE_REINSTALL_RESIDENT_NOT_STOPPED' -and $script:fence.slept -ge 600 -and
+              ($script:fence.stops -join ',') -ceq 'CluedCIResident' -and ($script:fence.starts -join ',') -ceq 'CluedCIResident') (
+              'R7_EXECUTOR_NEVER_LEFT ' + $code + ' slept=' + $script:fence.slept + ' stops=' + ($script:fence.stops -join ',') +
+              ' starts=' + ($script:fence.starts -join ','))
+            # R6: a resident already stopped with no batch passes; it is neither stopped nor started by the fence. Another
+            # node naming the executor's file is not taken for it.
+            $recoveryFence = Reset-FixtureFence -resident 'Stopped' -Decoy
+            $code = (Get-FixtureRefusal { Enter-FleetStaleReinstallFence $root $approval $fenceContext $recoveryFence }).code
+            $verdict = @{}
+            Exit-FleetStaleReinstallFence $root $approval $recoveryFence $verdict
+            & $check ($code -ceq 'ACCEPTED' -and ($script:fence.stops -join ',') -ceq 'CluedCIUpgrader' -and
+              ($script:fence.starts -join ',') -ceq 'CluedCIUpgrader' -and -not $recoveryFence.residentStoppedByUs) (
+              'R6_ALREADY_STOPPED ' + $code + ' stops=' + ($script:fence.stops -join ',') + ' starts=' + ($script:fence.starts -join ','))
+          } finally { [IO.File]::Delete($statusFile) }
+          Assert-Test ($failures.Count -eq 0) ('G10 ' + ($failures -join ' | '))
+        }
         # G7 (second half): the journal is gone after completion: the one directory with this acceptance and a receipt is replayed.
         [IO.File]::WriteAllText((Join-Path $targetDir 'lifecycle-receipt.json'), '{}')
         $decoy = Join-Path $recoveryRoot $newDrain
