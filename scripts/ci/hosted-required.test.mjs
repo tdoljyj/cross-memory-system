@@ -561,7 +561,8 @@ test('Linux 的 Git 准备步骤在 runner 没配 Ubuntu 源时回落公网主�
 // ---- 任务 5f2ab233（PLAN-main-git-pin-20261201 3.1、3.3、3.5）：丁′ 把公开仓库的 main 推送重套件落到托管机，
 // 两份重套件工作流却没有“按声明装 Git”，选择器入口核主次版本不符拒跑（运行 46533609046、46533608992）。托管机上
 // 先装声明的 Git，步骤与本工作流逐字相同（只多托管条件，节点跳过、入口核对兜底）；Windows 托管作业进程是提权管理员，
-// 声明 non-elevated；托管机不分片，作业上限同本工作流跑套件的作业。癸′ 删脚手架时本节一起删。
+// 声明 non-elevated。作业上限不在此调：准入门不许无门控工作流调高节点可达作业的 timeout-minutes
+// （clued-work-admission.mjs self_hosted_timeout_raised_ungated）。癸′ 删脚手架时本节一起删。
 const REQUIRED_WINDOWS = readFileSync(new URL('../../.github/workflows/clued-required-tests-windows.yml', import.meta.url), 'utf8');
 const HOSTED_ONLY = "        if: runner.environment == 'github-hosted'";
 const RUNS_SUITES = /(?:ci-required-selection\.mjs|"\$SELECTOR") --run/;
@@ -627,15 +628,4 @@ test('任务 5f2ab233 T2：ci-suites-windows 跑套件那一步声明 CLUED_CI_H
   const lacks = (environment) => Function('runner', `return (${value});`)({ environment });
   assert.equal(lacks('github-hosted'), 'non-elevated');
   assert.equal(lacks('self-hosted'), '');
-});
-
-test(`任务 5f2ab233 T3：clued-required-tests.yml 跑套件的三个作业 timeout-minutes 不低于 ${SUITE_TIMEOUT_FLOOR}`, () => {
-  const checked = [];
-  for (const [id, block] of jobs(SELF_HOSTED)) {
-    if (!RUNS_SUITES.test(block)) continue;
-    const m = /^    timeout-minutes:\s*(\d+)\s*$/m.exec(block);
-    assert.ok(m && Number(m[1]) >= SUITE_TIMEOUT_FLOOR, `${id} 的 timeout-minutes 是 ${m?.[1] ?? '没有'}，低于 ${SUITE_TIMEOUT_FLOOR}`);
-    checked.push(id);
-  }
-  assert.deepEqual(checked.sort(), ['ci-suites', 'clued-cloud-tests', 'migration-verify']);
 });
