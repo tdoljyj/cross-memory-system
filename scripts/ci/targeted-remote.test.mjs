@@ -1,5 +1,5 @@
-// 定向测试派到所有机器（任务 d54f6375，规划 PLAN-agent-tests-all-machines-20261130“修前必红用例”2–7，DESK 11-30 追加：
-// 同一次派发含托管作业和节点池作业，节点池标签与生产作业一致）。第 1 条（真实占槽、真 GitHub）由验收真跑；
+// 定向测试按现场空闲分配、一次只派一处（任务 0365176c，规划 PLAN-targeted-balanced-allocation-20261130 第 3.6 节、
+// 第 6 节第 3 步①③④⑤⑥⑦⑧；②与选机的纯函数在 allocation.test.mjs）。真实占满、真 GitHub 由第 4 步验收真跑；
 // 这里用替身 gh、git 走同一流程，快照与推前检查用真 git 仓库。
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -92,22 +92,25 @@ const stepBlock = (job, name) => {
   return at < 0 ? null : job.slice(at).split(/\n {6}- /)[0];
 };
 
-test('用例 3：工作流只有 workflow_dispatch，同一次派发含托管作业和节点池作业，节点池标签与生产 ci-suites-windows 一致', () => {
+test('用例 3：工作流只有 workflow_dispatch；托管、节点两个作业各带 if，一次派发只跑 target 指的那一个；节点作业在生产标签组后追加 label', () => {
   const text = readWorkflow(WORKFLOW);
   const on = topBlock(text, 'on');
   assert.deepEqual(childKeys(on, 2), ['workflow_dispatch'], '只有 workflow_dispatch');
-  assert.deepEqual(childKeys(subBlock(on, 'inputs'), 6), ['sha', 'base', 'suite', 'files', 'nonce']);
+  assert.deepEqual(childKeys(subBlock(on, 'inputs'), 6), ['sha', 'base', 'suite', 'files', 'nonce', 'target', 'label']);
   assert.match(text, /^run-name: .*\$\{\{ inputs\.nonce \}\}/m, 'run-name 带 nonce，入口靠它找回运行');
   const all = jobs(text);
   const hosted = [...all].filter(([, block]) => runsOn(block) === 'windows-2025');
   const nodes = [...all].filter(([, block]) => labels(runsOn(block)).includes('self-hosted'));
   assert.equal(hosted.length, 1, '一个 GitHub 托管 windows-2025 作业');
-  assert.equal(nodes.length, 1, '一个节点池作业');
+  assert.equal(nodes.length, 1, '一个节点作业');
   assert.equal(all.size, 2, '只有这两类作业');
-  const production = runsOn(jobs(readWorkflow('clued-required-tests-windows.yml')).get('ci-suites-windows'));
-  assert.deepEqual(labels(runsOn(nodes[0][1])), labels(production), '节点池作业与生产 ci-suites-windows 用同一组标签');
-  for (const label of ['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal']) assert.ok(labels(production).includes(label), label);
-  assert.ok(!labels(runsOn(nodes[0][1])).some((label) => /^(site|runner)-/.test(label)), '不写节点名、不加专用标签');
+  assert.match(hosted[0][1], /^    if: inputs\.target == 'hosted'$/m, '托管作业只在 target=hosted 时跑');
+  assert.match(nodes[0][1], /^    if: inputs\.target == 'node'$/m, '节点作业只在 target=node 时跑');
+  const production = labels(runsOn(jobs(readWorkflow('clued-required-tests-windows.yml')).get('ci-suites-windows')));
+  for (const label of ['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal']) assert.ok(production.includes(label), label);
+  assert.deepEqual(labels(runsOn(nodes[0][1])), [...production, "'${{ inputs.label }}'"], '生产 ci-suites-windows 那一组标签，后面追加入口选中的 runner 的标签');
+  assert.ok(!labels(runsOn(nodes[0][1])).some((label) => /^(site|runner)-/.test(label)), '不写节点名、不写死站点标签');
+  assert.doesNotMatch(text, /started first|steps\.claim|firstStarted/, '一次只派一处，工作流里没有“谁先开跑”那一步');
 });
 
 test('用例 3：push 触发都有分支过滤且不匹配 clued-test/**；workflow_run 名单不含新工作流；作业名不与必需 context 重名', () => {
@@ -138,40 +141,40 @@ test('用例 3：push 触发都有分支过滤且不匹配 clued-test/**；workf
   }
 });
 
-test('用例 2：全仓库只有 clued-targeted-tests.yml 的两个运行步骤设 CLUED_CI_TARGETED_REMOTE；两个作业先判谁先开跑，判法逐字相同', () => {
+test('用例 2：全仓库只有 clued-targeted-tests.yml 的两个运行步骤设 CLUED_CI_TARGETED_REMOTE，值就是作业的去向；只有节点作业的运行步骤拿只读令牌', () => {
   const root = path.join(ROOT, '.github');
   const setters = readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
     .map((entry) => path.join(entry.parentPath ?? entry.path, entry.name))
     .filter((file) => readFileSync(file, 'utf8').includes('CLUED_CI_TARGETED_REMOTE'))
     .map((file) => path.relative(root, file).replaceAll('\\', '/'));
-  assert.deepEqual(setters, [`workflows/${WORKFLOW}`]);
-  const text = readWorkflow(WORKFLOW);
-  const claims = [];
-  for (const [id, block] of jobs(text)) {
+  assert.deepEqual(setters, ['workflows/' + WORKFLOW]);
+  const all = jobs(readWorkflow(WORKFLOW));
+  for (const [id, value] of [['hosted', 'hosted'], ['nodes', 'node']]) {
+    const block = all.get(id);
     const step = stepBlock(block, 'Run the named files');
-    assert.ok(step, `${id}: 有运行步骤`);
-    assert.match(step, /\n {10}CLUED_CI_TARGETED_REMOTE: "1"\n/, `${id}: 变量设在运行步骤的 env 里`);
-    assert.equal(block.split('CLUED_CI_TARGETED_REMOTE').length, 2, `${id}: 只设一处`);
-    const claim = stepBlock(block, 'Run only if this job started first');
-    assert.ok(claim && block.indexOf(claim) < block.indexOf('actions/checkout'), `${id}: 先判谁先开跑，再检出`);
-    claims.push(claim);
+    assert.ok(step, id + ': 有运行步骤');
+    assert.ok(step.includes('\n          CLUED_CI_TARGETED_REMOTE: ' + value + '\n'), id + ': 变量设在运行步骤的 env 里，值 ' + value);
+    assert.equal(block.split('CLUED_CI_TARGETED_REMOTE').length, 2, id + ': 只设一处');
+    // 节点作业里的入口要读“有没有别的作业排到同一组标签”（规划 12.2 末条）：只读令牌只给这一步。
+    assert.equal(step.includes('GH_TOKEN: $' + '{{ github.token }}'), id === 'nodes', id + ': 令牌');
+    assert.equal(block.split('github.token').length, id === 'nodes' ? 2 : 1, id + ': 令牌只出现在运行步骤');
   }
-  assert.equal(claims[0], claims[1], '两个作业的判法逐字相同');
 });
 
-test('用例 2：GITHUB_ACTIONS 下 --run-files 只在 CLUED_CI_TARGETED_REMOTE=1 且 --only-named 时放行，且只跑点名文件', (t) => {
+test('用例 2：GITHUB_ACTIONS 下 --run-files 只在 CLUED_CI_TARGETED_REMOTE 是 hosted 或 node 且 --only-named 时放行，且只跑点名文件', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'targeted-actions-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const env = { ...process.env, GITHUB_ACTIONS: 'true', RUNNER_TEMP: temp };
-  for (const name of ['NODE_TEST_CONTEXT', 'CLUED_CI_TARGETED_REMOTE', 'CLUED_CI_HOST_LACKS', 'GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT']) delete env[name];
+  for (const name of ['NODE_TEST_CONTEXT', 'CLUED_CI_TARGETED_REMOTE', 'CLUED_CI_HOST_LACKS', 'GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT', 'GH_TOKEN']) delete env[name];
   const run = (args, extra = {}) => spawnSync(process.execPath, ['scripts/ci/ci-required-selection.mjs', '--run-files', 'powershell-count',
     'scripts/ci/check-powershell-count.test.mjs', ...args], { cwd: ROOT, encoding: 'utf8', env: { ...env, ...extra } });
   const refused = run(['--only-named']);
   assert.equal(refused.status, 2);
   assert.match(refused.stdout + refused.stderr, /GITHUB_ACTIONS/);
-  const widened = run([], { CLUED_CI_TARGETED_REMOTE: '1' });
+  assert.equal(run(['--only-named'], { CLUED_CI_TARGETED_REMOTE: 'anywhere' }).status, 2, '不认识的去向不放行');
+  const widened = run([], { CLUED_CI_TARGETED_REMOTE: 'hosted' });
   assert.equal(widened.status, 2, '托管作业只跑点名文件，不扩展影响范围');
-  const named = run(['--only-named'], { CLUED_CI_TARGETED_REMOTE: '1' });
+  const named = run(['--only-named'], { CLUED_CI_TARGETED_REMOTE: 'hosted' });
   const output = named.stdout + named.stderr;
   assert.equal(named.status, 0, output);
   assert.match(output, /::group::powershell-count: \(\.\) node .*check-powershell-count\.test\.mjs/);
@@ -253,29 +256,66 @@ test('用例 5：推前检查与 push.sh 同一套规则：代理日志拒推、
 
 const SNAP = 'd'.repeat(40);
 const BASE = 'e'.repeat(40);
+const REPO = 'tdoljyj/cross-memory-system';
+const OTHER_WORKFLOW = '.github/workflows/clued-required-tests-windows.yml';
+// 节点作业那一组标签：与工作流、生产 ci-suites-windows 一致（用例 3 守着）。夹具里的节点一律是假名。
+const NODE_LABELS = ['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312'];
+const runner = (name, site, extra = {}) => ({ name, status: 'online', busy: false,
+  labels: [...NODE_LABELS, `site-${site}`].map((label) => ({ name: label })), ...extra });
+const ALPHA = runner('rn-alpha-win', 'alpha');
+const BETA = runner('rn-beta-win', 'beta');
+const GAMMA = runner('rn-gamma-win', 'gamma');
+const waitingJob = (labels) => ({ id: 901, status: 'queued', runner_name: '', labels });
+const QUEUED_HOSTED = { id: 5, name: 'hosted-targeted-tests', status: 'queued', runner_name: '', labels: ['windows-2025'] };
+const SKIPPED_NODES = { id: 6, name: 'targeted-tests-nodes', status: 'completed', conclusion: 'skipped', runner_name: null, steps: [] };
 
-function fakeGitHub({ workflow = { status: 0, stdout: 'active\n', stderr: '' }, queued = { status: 0, stdout: '0\n' }, jobs = [[{ id: 1, status: 'queued', runner_name: '' }]], logs = '', dispatch = 0 } = {}) {
+// waiting：别的工作流此刻排着的作业，数组或 (state) => 数组；jobs / laterJobs：第一次、第二次派出的运行各轮的作业。
+function fakeGitHub({ visibility = 'public', workflow = { status: 0, stdout: 'active\n', stderr: '' }, runners = [], waiting = [],
+  jobs = [[QUEUED_HOSTED, SKIPPED_NODES]], laterJobs = [[]], logs = '', dispatch = 0 } = {}) {
   const calls = [];
-  let polled = 0;
+  const state = { dispatched: 0, cancelled: [], polls: new Map() };
   const ok = (stdout) => ({ status: 0, stdout, stderr: '' });
+  const now = () => (typeof waiting === 'function' ? waiting(state) : waiting);
   const run = async (command, args) => {
     calls.push([command, ...args]);
     if (command === 'git') return ok('');
     const [verb, target = ''] = args;
+    if (verb === 'api' && target === `repos/${REPO}`) return typeof visibility === 'string' ? ok(`${visibility}\n`) : visibility;
     if (verb === 'api' && target.endsWith(`actions/workflows/${WORKFLOW}`)) return workflow;
-    if (verb === 'api' && target.includes('status=queued')) return queued;
+    if (verb === 'api' && target.includes('actions/runners')) return ok(JSON.stringify({ runners }));
+    if (verb === 'api' && target.includes('actions/runs?status=queued')) {
+      return ok(JSON.stringify({ workflow_runs: now().length ? [{ id: 900, path: OTHER_WORKFLOW }] : [] }));
+    }
+    // 自己派出的运行也在 in_progress 里：定向测试工作流的运行不算“别的作业在排”，也不该去读它的作业。
+    if (verb === 'api' && target.includes('actions/runs?status=in_progress')) {
+      return ok(JSON.stringify({ workflow_runs: state.dispatched ? [{ id: 76 + state.dispatched, path: `.github/workflows/${WORKFLOW}` }] : [] }));
+    }
+    if (verb === 'api' && target.endsWith('/runs/900/jobs?per_page=100')) return ok(JSON.stringify({ jobs: now() }));
     if (verb === 'api' && target.includes(`workflows/${WORKFLOW}/runs?event=workflow_dispatch`)) {
-      return ok(JSON.stringify({ workflow_runs: [{ id: 77, html_url: 'https://github.test/runs/77', display_title: `clued-targeted-tests s ${SNAP} NONCE` }] }));
+      return ok(JSON.stringify({ workflow_runs: [{ id: 76 + state.dispatched, html_url: `https://github.test/runs/${76 + state.dispatched}`,
+        display_title: `clued-targeted-tests s ${SNAP} NONCE` }] }));
     }
     if (verb === 'api' && target.includes(`workflows/${WORKFLOW}/runs`)) return ok(JSON.stringify({ workflow_runs: [] }));
-    if (verb === 'api' && target.endsWith('/runs/77/jobs?per_page=100')) return ok(JSON.stringify({ jobs: jobs[Math.min(polled++, jobs.length - 1)] }));
+    const own = /\/runs\/(\d+)\/jobs\?per_page=100$/.exec(target);
+    if (verb === 'api' && own) {
+      const id = Number(own[1]);
+      const rounds = id === 77 ? jobs : laterJobs;
+      const polled = state.polls.get(id) ?? 0;
+      state.polls.set(id, polled + 1);
+      return ok(JSON.stringify({ jobs: rounds[Math.min(polled, rounds.length - 1)] }));
+    }
     if (verb === 'api' && target.endsWith('/logs')) return ok(logs);
-    if (verb === 'api' && /actions\/jobs\/\d+$/.test(target)) return ok(JSON.stringify({ status: 'completed', conclusion: 'failure' }));
-    if (verb === 'workflow') return { status: dispatch, stdout: '', stderr: dispatch ? 'HTTP 404: workflow not found' : '' };
-    if (verb === 'run') return ok('');
+    if (verb === 'workflow') {
+      if (!dispatch) state.dispatched += 1;
+      return { status: dispatch, stdout: '', stderr: dispatch ? 'HTTP 404: workflow not found' : '' };
+    }
+    if (verb === 'run' && args[1] === 'cancel') {
+      state.cancelled.push(Number(args[2]));
+      return ok('');
+    }
     return { status: 1, stdout: '', stderr: `unexpected ${args.join(' ')}` };
   };
-  return { calls, run };
+  return { calls, run, state };
 }
 
 function namedFile(t, text = "test('x', () => {});\n") {
@@ -285,62 +325,146 @@ function namedFile(t, text = "test('x', () => {});\n") {
   return dir;
 }
 
-async function start(t, github, { text, preflight = () => ({ refused: [], errors: [] }) } = {}) {
-  const { startRemote } = await remote();
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+async function until(predicate, what) {
+  for (let turn = 0; turn < 5000; turn++) {
+    if (predicate()) return;
+    await tick();
+  }
+  assert.fail(`没等到：${what}`);
+}
+const GRANT = async () => ({ granted: true });
+
+// 派发所需的全部参数；seen 记快照与推前检查各被调了几次。own 是发起节点自己的 runner 名（真实入口从节点登记读）。
+function remoteOptions(t, github, { text, preflight = () => ({ refused: [], errors: [] }), admission, own = ['rn-alpha-win'] } = {}) {
   const lines = [];
-  const handle = await startRemote({ root: namedFile(t, text), suite: 'selection', files: ['x.test.mjs'], base: BASE, env: {},
-    log: (line) => lines.push(line), run: github.run, preflight, snapshot: () => ({ sha: SNAP }), nonce: 'NONCE', pollMs: 1,
-    sleep: () => new Promise((resolve) => setImmediate(resolve)) });
-  return { handle, lines };
+  const seen = { snapshot: 0, preflight: 0 };
+  const options = { root: namedFile(t, text), suite: 'selection', files: ['x.test.mjs'], base: BASE, env: {}, log: (line) => lines.push(line),
+    run: github.run, nonce: 'NONCE', pollMs: 1, sleep: tick, ownRunnerNames: own, ...(admission ? { admission } : {}),
+    preflight: (...args) => { seen.preflight += 1; return preflight(...args); },
+    snapshot: () => { seen.snapshot += 1; return { sha: SNAP }; } };
+  return { options, lines, seen };
 }
 
-const pushes = (calls) => calls.filter(([command, verb]) => command === 'git' && verb === 'push');
+async function start(t, github, extra) {
+  const { startRemote } = await remote();
+  const { options, lines, seen } = remoteOptions(t, github, extra);
+  return { handle: await startRemote(options), lines, seen };
+}
 
-test('用例 5：推前检查不过（gitleaks 有发现）就不推、不派，说明原因只走本机；推送只用一种 refspec', async (t) => {
+// 整条路：发起节点的票据（runLocal 替身）＋第一次被挡时才派的远端。
+async function overflow(t, github, runLocal, extra) {
+  const { startRemote, runWithOverflow } = await remote();
+  const { options, lines, seen } = remoteOptions(t, github, extra);
+  const status = await runWithOverflow({ runLocal, start: () => startRemote(options), log: options.log, pollMs: 1, sleep: tick });
+  return { status, lines, seen };
+}
+
+// 发起节点的票据替身：先报一次“被挡”，等 when 成立后批下（走 claim），被撤就返回 130。
+const blockedUntil = (when, { exit = 0, record = {} } = {}) => (signal, { onBlocked, claim }) => new Promise((resolve, reject) => {
+  signal.addEventListener('abort', () => { record.aborted = true; resolve(130); }, { once: true });
+  onBlocked('queue position 1; holders: none; resources: physical memory');
+  until(when, '发起节点批下的条件').then(async () => {
+    if (signal.aborted) return;
+    await claim();
+    record.claimed = true;
+    if (!signal.aborted) { record.ran = true; resolve(exit); }
+  }, reject);
+});
+const never = () => false;
+
+const pushes = (calls) => calls.filter(([command, verb]) => command === 'git' && verb === 'push');
+const dispatches = (calls) => calls.filter(([command, verb, sub]) => command === 'gh' && verb === 'workflow' && sub === 'run');
+const field = (call, name) => call.find((arg) => String(arg).startsWith(`${name}=`))?.slice(name.length + 1);
+const refDeletes = (calls) => pushes(calls).filter((call) => call.join(' ') === `git push https://github.com/${REPO}.git --delete refs/heads/clued-test/${SNAP}`);
+const cancelled = (calls, id) => calls.some((call) => call.join(' ') === `gh run cancel ${id} -R ${REPO}`);
+const cleanedUp = (calls, id = 77) => cancelled(calls, id) && refDeletes(calls).length > 0;
+
+test('①发起节点当场批下：git、gh 一次都没被调用，不打快照，推前检查也没被调用', async (t) => {
+  const github = fakeGitHub();
+  let ran = false;
+  const { status, lines, seen } = await overflow(t, github, async (signal, { claim }) => {
+    await claim();
+    ran = !signal.aborted;
+    return 0;
+  });
+  assert.equal(status, 0);
+  assert.ok(ran, '在发起节点跑了');
+  assert.deepEqual(github.calls, [], '没有任何 git、gh 调用');
+  assert.deepEqual(seen, { snapshot: 0, preflight: 0 });
+  assert.deepEqual(lines, [], '没被挡就不打溢出的任何一行');
+});
+
+test('①入口接法：入口不直接派远端，把 onBlocked 交给发起节点的排队函数，第一次被挡才问去向', () => {
+  const entry = readFileSync(path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), 'utf8');
+  assert.doesNotMatch(entry, /startRemote\(\{ root, suite: id/, '入口不在排队之前派远端');
+  assert.match(entry, /runWithOverflow\(/);
+  assert.match(entry, /withLocalSuiteSlot\(id, \{[\s\S]{0,400}?onBlocked/, 'onBlocked 随选项传给 withLocalSuiteSlot');
+});
+
+// 名额修复那一侧（local-suite-slots.mjs，另一个代理在返修，本任务不改它）：queueSuite 在现有 announce 处调 onBlocked。
+// 它没接上之前这条是 todo：不挡套件，接上即转绿；接上之前真实入口不会溢出，只等发起节点。
+test('①对接点：queueSuite 第一次被挡时调用 options.onBlocked', { todo: '等名额修复分支在 announce 处加 onBlocked 回调（规划 3.6）' }, () => {
+  assert.match(readFileSync(path.join(ROOT, 'scripts/ci/local-suite-slots.mjs'), 'utf8'), /onBlocked\?\.\(/);
+});
+
+test('用例 5：推前检查不过（gitleaks 有发现）就不推、不派，说明原因只等发起节点；推送只用一种 refspec；公开只派托管作业', async (t) => {
   const refused = fakeGitHub();
   const { handle, lines } = await start(t, refused, { preflight: () => ({ refused: ['gitleaks 有发现：generic-api-key'], errors: [] }) });
   assert.equal(handle, null);
   assert.deepEqual(pushes(refused.calls), []);
-  assert.ok(!refused.calls.some(([, verb]) => verb === 'workflow'));
-  assert.match(lines.join('\n'), /托管未用：推送前检查未过（gitleaks 有发现/);
+  assert.deepEqual(dispatches(refused.calls), []);
+  assert.match(lines.join('\n'), /未溢出：推送前检查未过（gitleaks 有发现.*只等发起节点/);
   const passed = fakeGitHub();
   const started = await start(t, passed);
   assert.ok(started.handle);
-  assert.match(started.lines.join('\n'), new RegExp(`GitHub 托管机 windows-2025 与节点池：https://github\\.test/runs/77，快照 ${SNAP}，基准 ${BASE}`));
-  assert.deepEqual(pushes(passed.calls), [['git', 'push', 'https://github.com/tdoljyj/cross-memory-system.git', `${SNAP}:refs/heads/clued-test/${SNAP}`]]);
-  const dispatch = passed.calls.find(([, verb]) => verb === 'workflow');
-  assert.deepEqual(dispatch.slice(1, 7), ['workflow', 'run', WORKFLOW, '-R', 'tdoljyj/cross-memory-system', '--ref']);
+  assert.match(started.lines.join('\n'), new RegExp(`已派一处（GitHub 托管机 windows-2025）：https://github\\.test/runs/77，快照 ${SNAP}，基准 ${BASE}`));
+  assert.deepEqual(pushes(passed.calls), [['git', 'push', `https://github.com/${REPO}.git`, `${SNAP}:refs/heads/clued-test/${SNAP}`]]);
+  const [dispatch, ...more] = dispatches(passed.calls);
+  assert.deepEqual(more, [], '一次只派一处');
+  assert.deepEqual(dispatch.slice(1, 7), ['workflow', 'run', WORKFLOW, '-R', REPO, '--ref']);
   assert.equal(dispatch[7], 'main', '从 main 派发');
+  assert.equal(field(dispatch, 'target'), 'hosted');
+  assert.equal(field(dispatch, 'label'), '', '托管作业不带节点标签');
+  assert.ok(!passed.calls.some(([, , target = '']) => String(target).includes('actions/runners')), '公开时不读节点 runner');
 });
 
-test('用例 6：点名文件含 [needs: 不派托管；仓库有排队运行不派；gh 不可用降级本机并说明原因；派发失败删掉已推的 ref', async (t) => {
+test('用例 6：点名文件含 [needs: 不溢出；托管有作业排队不派；gh 不可用只等发起节点并说明原因；派发失败删掉已推的 ref', async (t) => {
   const marked = fakeGitHub();
   const needs = await start(t, marked, { text: `test('a [${'needs'}:non-elevated]', () => {});\n` });
   assert.equal(needs.handle, null);
   assert.deepEqual(marked.calls, [], '静态读文件就定了，不调 gh');
-  assert.match(needs.lines.join('\n'), /托管未用：点名文件带 \[needs: 标记/);
+  assert.match(needs.lines.join('\n'), /未溢出：点名文件带 \[needs: 标记/);
   const mention = fakeGitHub();
   const mentioned = await start(t, mention, { text: "// 不跑带 [needs:<能力>] 的用例\ntest('a', () => {});\n" });
   assert.ok(mentioned.handle, '只在注释里讲到标记的文件照常派');
-  const busy = fakeGitHub({ queued: { status: 0, stdout: '2\n' } });
+  const busy = fakeGitHub({ waiting: [waitingJob(['ubuntu-24.04']), waitingJob(['windows-2025'])] });
   const queued = await start(t, busy);
   assert.equal(queued.handle, null);
   assert.deepEqual(pushes(busy.calls), []);
-  assert.match(queued.lines.join('\n'), /托管未用：仓库有 2 个排队中的运行/);
+  assert.match(queued.lines.join('\n'), /未溢出：托管机有 2 个作业在排队/);
+  // 自托管的作业在排不挡托管溢出：作业级判断，不是“仓库有排队运行”。
+  const nodeBusy = fakeGitHub({ waiting: [waitingJob(NODE_LABELS)] });
+  assert.ok((await start(t, nodeBusy)).handle, '排着的只有自托管作业，照常派托管');
   const offline = fakeGitHub({ workflow: { status: 1, stdout: '', stderr: 'gh: command not found' } });
   const gh = await start(t, offline);
   assert.equal(gh.handle, null);
-  assert.match(gh.lines.join('\n'), /托管未用：gh 不可用（gh: command not found）；只走本机/);
+  assert.match(gh.lines.join('\n'), /未溢出：gh 不可用（gh: command not found）；只等发起节点/);
   // 合入之前工作流不在 main 上：派不出去，快照一字节都不推。
   const absent = fakeGitHub({ workflow: { status: 1, stdout: '', stderr: 'HTTP 404: Not Found' } });
   const beforeMerge = await start(t, absent);
   assert.equal(beforeMerge.handle, null);
   assert.deepEqual(pushes(absent.calls), []);
-  assert.match(beforeMerge.lines.join('\n'), /托管未用：clued-targeted-tests\.yml 不在默认分支上/);
+  assert.match(beforeMerge.lines.join('\n'), /未溢出：clued-targeted-tests\.yml 不在默认分支上/);
   const missing = fakeGitHub({ dispatch: 1 });
   const notDispatched = await start(t, missing);
   assert.equal(notDispatched.handle, null);
   assert.deepEqual(pushes(missing.calls).map((call) => call[3]), [`${SNAP}:refs/heads/clued-test/${SNAP}`, '--delete']);
+  // 可见性读不到按公开。
+  const unreadable = fakeGitHub({ visibility: { status: 1, stdout: '', stderr: 'HTTP 502' } });
+  const assumed = await start(t, unreadable);
+  assert.equal(field(dispatches(unreadable.calls)[0], 'target'), 'hosted');
+  assert.ok(assumed.handle);
 });
 
 const HOSTED_JOB = { id: 5, name: 'hosted-targeted-tests', status: 'in_progress', runner_name: 'GitHub Actions 3',
@@ -351,37 +475,220 @@ const REMOTE_LOG = ['2026-11-30T01:00:01.0000000Z ##[group]Run $ErrorActionPrefe
   '2026-11-30T01:00:03.0000000Z not ok 1 - fails on purpose',
   '2026-11-30T01:00:03.5000000Z   失败的测试：fails on purpose',
   '2026-11-30T01:00:04.0000000Z clued-targeted-exit 1', '2026-11-30T01:00:05.0000000Z Cleaning up orphan processes'].join('\n');
-const cleanedUp = (calls) => calls.some((call) => call.join(' ') === 'gh run cancel 77 -R tdoljyj/cross-memory-system')
-  && pushes(calls).some((call) => call.join(' ') === `git push https://github.com/tdoljyj/cross-memory-system.git --delete refs/heads/clued-test/${SNAP}`);
 
-test('用例 7：本机先拿到槽位就取消远端运行、删 ref，远端不再跟', async (t) => {
-  const github = fakeGitHub();
-  const { handle, lines } = await start(t, github);
-  let ranLocally = false;
-  const status = await handle.race(async (signal, claim) => {
-    await claim();
-    ranLocally = !signal.aborted;
-    return ranLocally ? 0 : 130;
-  });
-  assert.equal(status, 0);
-  assert.ok(ranLocally);
-  assert.ok(cleanedUp(github.calls));
-  assert.ok(!github.calls.some(([, , target = '']) => target.endsWith('/logs')), '不取远端日志');
-  assert.match(lines.join('\n'), /本机先拿到槽位，撤掉远端运行/);
+test('③公开且托管无排队：派一个托管作业；它没被接走就结束（额度用尽）→ 只等发起节点、退出码取发起节点结果、ref 已删', async (t) => {
+  const refusedJob = { ...QUEUED_HOSTED, status: 'completed', conclusion: 'failure', runner_name: null, steps: [] };
+  const github = fakeGitHub({ jobs: [[QUEUED_HOSTED, SKIPPED_NODES], [refusedJob, SKIPPED_NODES]] });
+  const record = {};
+  const { status, lines, seen } = await overflow(t, github, blockedUntil(() => refDeletes(github.calls).length > 0, { exit: 1, record }));
+  assert.equal(status, 1, '退出码取发起节点结果');
+  assert.ok(record.ran && !record.aborted, '发起节点的票据没被撤，批下后在发起节点跑');
+  const sent = dispatches(github.calls);
+  assert.equal(sent.length, 1, '只派一次、一处');
+  assert.equal(field(sent[0], 'target'), 'hosted');
+  assert.deepEqual(seen, { snapshot: 1, preflight: 1 });
+  assert.match(lines.join('\n'), /托管未接（作业没被机器接走就结束）；只等发起节点/);
+  assert.equal(refDeletes(github.calls).length, 1, 'ref 已删，且只删一次');
+  assert.ok(!github.calls.some(([, , target = '']) => String(target).endsWith('/logs')), '不取远端日志');
 });
 
-test('用例 7：远端先开跑就撤本机票据，按本机格式打印远端失败列表，退出码取日志末行，收尾取消运行、删 ref', async (t) => {
+test('④托管作业还没开跑时出现托管排队 → 运行被取消、ref 已删，发起节点的票据照旧排着，不再派', async (t) => {
+  // 派之前没有排队；派出后第二轮起有一个托管作业在排（七项来了）。
+  const github = fakeGitHub({ waiting: (state) => ((state.polls.get(77) ?? 0) >= 2 ? [waitingJob(['ubuntu-24.04'])] : []) });
+  const record = {};
+  let localStateAtCancel = null;
+  const { status, lines } = await overflow(t, github, blockedUntil(() => {
+    if (github.state.cancelled.length && localStateAtCancel === null) localStateAtCancel = { ...record };
+    return refDeletes(github.calls).length > 0;
+  }, { record }));
+  assert.equal(status, 0);
+  assert.deepEqual(github.state.cancelled, [77], '运行被取消');
+  assert.deepEqual(localStateAtCancel, {}, '取消那一刻发起节点的票据既没被撤也还没批下');
+  assert.match(lines.join('\n'), /撤回远端运行：托管机有 1 个作业在排队.*只等发起节点/);
+  assert.equal(dispatches(github.calls).length, 1, '托管撤回后不再派');
+  assert.ok(record.ran);
+});
+
+test('④托管作业已经开跑后再出现托管排队：不杀，跑完取它的结果', async (t) => {
+  const github = fakeGitHub({ waiting: (state) => ((state.polls.get(77) ?? 0) >= 1 ? [waitingJob(['ubuntu-24.04'])] : []),
+    jobs: [[{ ...HOSTED_JOB }, SKIPPED_NODES], [{ ...HOSTED_JOB }, SKIPPED_NODES], [{ ...HOSTED_JOB, status: 'completed', conclusion: 'failure' }, SKIPPED_NODES]], logs: REMOTE_LOG });
+  const record = {};
+  const { status } = await overflow(t, github, blockedUntil(never, { record }));
+  assert.equal(status, 1);
+  assert.ok(record.aborted, '托管先开跑，发起节点的票据撤掉');
+  assert.ok(cleanedUp(github.calls), '收尾照常取消运行、删 ref');
+});
+
+test('⑤私有：别的节点有一个空闲 runner、没有作业在排 → 派一个节点作业，label 取自那个 runner 自己；换发起节点结果对称；绝不派托管', async (t) => {
+  for (const [own, target, label] of [[['rn-alpha-win'], 'rn-beta-win', 'site-beta'], [['rn-beta-win'], 'rn-alpha-win', 'site-alpha']]) {
+    const github = fakeGitHub({ visibility: 'private', runners: [ALPHA, BETA], jobs: [[]] });
+    const asked = [];
+    const { handle, lines } = await start(t, github, { own, admission: async (sha) => { asked.push(sha); return { granted: true }; } });
+    assert.ok(handle, own[0]);
+    const sent = dispatches(github.calls);
+    assert.equal(sent.length, 1, '只派一处');
+    assert.equal(field(sent[0], 'target'), 'node');
+    assert.equal(field(sent[0], 'label'), label);
+    assert.deepEqual(asked, [SNAP], '准入只为这一个快照申请一次');
+    const pushedAt = github.calls.indexOf(pushes(github.calls)[0]);
+    assert.ok(pushedAt >= 0 && pushedAt < github.calls.indexOf(sent[0]), '先推快照（准入只发给已在仓库里的 clued-test 引用），再派');
+    assert.match(lines.join('\n'), new RegExp(`已派一处（节点 runner ${target}，标签 ${label}）`));
+  }
+});
+
+test('⑤私有：只有发起节点自己的 runner 空闲 → 不派；有能落到目标 runner 的作业在排 → 不派；都不推快照、不申请准入', async (t) => {
+  const asked = [];
+  const admission = async (sha) => { asked.push(sha); return { granted: true }; };
+  const onlyOwn = fakeGitHub({ visibility: 'private', runners: [ALPHA, { ...BETA, busy: true }] });
+  const first = await start(t, onlyOwn, { admission });
+  assert.equal(first.handle, null);
+  assert.match(first.lines.join('\n'), /未溢出：没有别的节点.*只等发起节点/);
+  const waiting = fakeGitHub({ visibility: 'private', runners: [ALPHA, BETA], waiting: [waitingJob(NODE_LABELS)] });
+  const second = await start(t, waiting, { admission });
+  assert.equal(second.handle, null);
+  assert.match(second.lines.join('\n'), /未溢出：.*在排.*只等发起节点/);
+  for (const github of [onlyOwn, waiting]) {
+    assert.deepEqual(pushes(github.calls), []);
+    assert.deepEqual(dispatches(github.calls), []);
+  }
+  assert.deepEqual(asked, []);
+  assert.deepEqual({ ...first.seen, ...second.seen }, { snapshot: 0, preflight: 0 });
+});
+
+test('⑤私有：定向测试准入（规划第 8、9 步）没到位 → 打一行原因、只等发起节点，不推快照；准入被拒 → 删掉已推的 ref、不派', async (t) => {
+  const pending = fakeGitHub({ visibility: 'private', runners: [ALPHA, BETA] });
+  const { handle, lines, seen } = await start(t, pending);
+  assert.equal(handle, null);
+  assert.match(lines.join('\n'), /未溢出：定向测试准入还没到位.*只等发起节点/);
+  assert.deepEqual(pushes(pending.calls), []);
+  assert.deepEqual(seen, { snapshot: 0, preflight: 0 });
+  const denied = fakeGitHub({ visibility: 'private', runners: [ALPHA, BETA] });
+  const refused = await start(t, denied, { admission: async () => ({ granted: false, reason: '本节点未登记' }) });
+  assert.equal(refused.handle, null);
+  assert.match(refused.lines.join('\n'), /未溢出：没拿到定向测试准入（本节点未登记）/);
+  assert.deepEqual(pushes(denied.calls).map((call) => call[3]), [`${SNAP}:refs/heads/clued-test/${SNAP}`, '--delete']);
+  assert.deepEqual(dispatches(denied.calls), []);
+});
+
+const NODE_JOB = { id: 8, name: 'targeted-tests-nodes', status: 'in_progress', runner_name: 'rn-beta-win',
+  started_at: '2026-11-30T01:00:00Z', labels: [...NODE_LABELS, 'site-beta'], html_url: 'https://github.test/job/8' };
+const SKIPPED_HOSTED = { id: 5, name: 'hosted-targeted-tests', status: 'completed', conclusion: 'skipped', runner_name: null, steps: [] };
+
+test('⑥节点作业在跑时有非定向测试作业排到同一组标签 → gh run cancel、发起节点的票据还在排、有别的空闲 runner 时改派一次', async (t) => {
+  const toBeta = waitingJob([...NODE_LABELS, 'site-beta']);
+  const toGamma = waitingJob([...NODE_LABELS, 'site-gamma']);
+  // 第一处（beta）跑到第二轮时七项排到 beta 的标签上；改派到 gamma 后第二轮七项又排到 gamma 的标签上（beta 那边此时已空）。
+  const waiting = (state) => {
+    if (state.dispatched === 1) return (state.polls.get(77) ?? 0) >= 2 ? [toBeta] : [];
+    return (state.polls.get(78) ?? 0) >= 2 ? [toGamma] : [];
+  };
+  const github = fakeGitHub({ visibility: 'private', runners: [ALPHA, BETA, GAMMA], waiting,
+    jobs: [[SKIPPED_HOSTED, { ...NODE_JOB }]], laterJobs: [[SKIPPED_HOSTED, { ...NODE_JOB, id: 9, status: 'queued', runner_name: '', labels: [...NODE_LABELS, 'site-gamma'] }]] });
+  const record = {};
+  const atCancel = [];
+  const { status, lines } = await overflow(t, github, blockedUntil(() => {
+    while (atCancel.length < github.state.cancelled.length) atCancel.push({ ...record });
+    return github.state.cancelled.length === 2 && refDeletes(github.calls).length === 2;
+  }, { record }), { admission: GRANT });
+  assert.equal(status, 0);
+  assert.deepEqual(github.state.cancelled, [77, 78], '在跑的和还没开跑的节点作业都撤');
+  assert.deepEqual(atCancel, [{}, {}], '两次撤回时发起节点的票据都还在排（没被撤、没批下）');
+  const sent = dispatches(github.calls);
+  assert.deepEqual(sent.map((call) => [field(call, 'target'), field(call, 'label')]), [['node', 'site-beta'], ['node', 'site-gamma']],
+    '撤回后改派到另一台空闲的，且只改派一次（第二次撤回时 beta 又空了也不再派）');
+  const text = lines.join('\n');
+  assert.match(text, /run-files 在 rn-beta-win（节点 runner）开跑/);
+  assert.match(text, /撤回远端运行：1 个作业排到 rn-beta-win 的标签上/);
+  assert.match(text, /撤回远端运行：1 个作业排到 rn-gamma-win 的标签上.*只等发起节点/);
+  assert.ok(record.ran, '最后在发起节点批下并跑完');
+});
+
+test('⑥节点作业先跑完：按发起节点的格式打印它的失败列表，退出码取日志末行，撤掉发起节点的票据，收尾删 ref', async (t) => {
+  const github = fakeGitHub({ visibility: 'private', runners: [ALPHA, BETA], logs: REMOTE_LOG,
+    jobs: [[SKIPPED_HOSTED, { ...NODE_JOB }], [SKIPPED_HOSTED, { ...NODE_JOB, status: 'completed', conclusion: 'failure' }]] });
+  const record = {};
+  const { status, lines } = await overflow(t, github, blockedUntil(never, { record }), { admission: GRANT });
+  assert.equal(status, 1);
+  assert.ok(record.aborted && !record.ran);
+  assert.match(lines.join('\n'), /\nnot ok 1 - fails on purpose\n {2}失败的测试：fails on purpose\n/);
+  assert.match(lines.join('\n'), /远端（rn-beta-win）退出 1 —— 定向结果，不是套件结论/);
+  assert.ok(cleanedUp(github.calls));
+});
+
+test('⑦节点作业里入口当场批不下 → 立即退出并报“目标节点没余量”，不占着 runner 等', async () => {
+  const { runOnTargetNode } = await remote();
+  const lines = [];
+  let reads = 0;
+  let aborted = false;
+  const status = await runOnTargetNode({ log: (line) => lines.push(line), pollMs: 1, sleep: tick, queued: async () => { reads += 1; return null; },
+    runLocal: (signal, { onBlocked }) => new Promise((resolve) => {
+      signal.addEventListener('abort', () => { aborted = true; resolve(130); }, { once: true });
+      onBlocked('queue position 1; holders: none; resources: physical memory');
+    }) });
+  assert.ok(aborted, '票据当场撤掉');
+  assert.notEqual(status, 0);
+  assert.match(lines.join('\n'), /目标节点没余量（queue position 1; holders: none; resources: physical memory）/);
+});
+
+test('⑧发起入口已退出、七项排到同一组标签 → 作业内用同一判定自停', async () => {
+  const { runOnTargetNode, queuedOntoThisJob } = await remote();
+  const lines = [];
+  let reads = 0;
+  let aborted = false;
+  const status = await runOnTargetNode({ log: (line) => lines.push(line), pollMs: 1, sleep: tick,
+    queued: async () => (++reads >= 3 ? '1 个作业排到同一组标签' : null),
+    runLocal: (signal) => new Promise((resolve) => signal.addEventListener('abort', () => { aborted = true; resolve(130); }, { once: true })) });
+  assert.ok(aborted, '在跑的测试被停掉');
+  assert.equal(reads, 3, '每轮判一次，命中即停');
+  assert.notEqual(status, 0);
+  assert.match(lines.join('\n'), /自停：1 个作业排到同一组标签/);
+
+  // 作业内的读法：自己的标签取自本次运行里落在本 runner 上的那个作业；别的工作流排着、所要标签全在其中的才算。
+  const own = [...NODE_LABELS, 'site-beta'];
+  const api = (waiting) => async (route) => {
+    if (route === `repos/${REPO}/actions/runs/77/jobs?per_page=100`) return { jobs: [SKIPPED_HOSTED, { ...NODE_JOB, labels: own }] };
+    if (route.includes('actions/runs?status=queued')) return { workflow_runs: [{ id: 900, path: OTHER_WORKFLOW }, { id: 78, path: `.github/workflows/${WORKFLOW}` }] };
+    if (route.includes('actions/runs?status=in_progress')) return { workflow_runs: [{ id: 77, path: `.github/workflows/${WORKFLOW}` }] };
+    if (route === `repos/${REPO}/actions/runs/900/jobs?per_page=100`) return { jobs: waiting };
+    throw new Error(`不该读 ${route}`);
+  };
+  const read = (waiting) => queuedOntoThisJob({ api: api(waiting), runId: '77', runnerName: 'rn-beta-win' });
+  assert.match(await read([waitingJob(NODE_LABELS)]), /1 个作业排到同一组标签/);
+  assert.equal(await read([waitingJob([...NODE_LABELS, 'site-alpha'])]), null, '指到别的节点的不算');
+  assert.equal(await read([]), null);
+  assert.equal(await queuedOntoThisJob({ api: async () => null, runId: '77', runnerName: 'rn-beta-win' }), null, '读不到不自停');
+});
+
+test('用例 7：发起节点先批下就取消远端运行、删 ref，远端不再跟', async (t) => {
+  const github = fakeGitHub();
+  const record = {};
+  const { status, lines } = await overflow(t, github, blockedUntil(() => dispatches(github.calls).length === 1 && (github.state.polls.get(77) ?? 0) >= 1, { record }));
+  assert.equal(status, 0);
+  assert.ok(record.ran);
+  assert.ok(cleanedUp(github.calls));
+  assert.equal(refDeletes(github.calls).length, 1);
+  assert.ok(!github.calls.some(([, , target = '']) => String(target).endsWith('/logs')), '不取远端日志');
+  assert.match(lines.join('\n'), /发起节点先批下，撤掉远端运行/);
+});
+
+test('用例 7：发起节点在派发途中批下：派完即撤，不留运行、不留 ref', async (t) => {
+  const github = fakeGitHub();
+  const record = {};
+  // 推送一发出（运行还没找回）发起节点就批下。
+  const { status } = await overflow(t, github, blockedUntil(() => pushes(github.calls).length === 1, { record }));
+  assert.equal(status, 0);
+  assert.ok(record.ran);
+  assert.ok(cleanedUp(github.calls));
+});
+
+test('用例 7：托管先开跑就撤发起节点的票据，按发起节点的格式打印远端失败列表，退出码取日志末行，收尾取消运行、删 ref', async (t) => {
   for (const claimFirst of [false, true]) {
-    const github = fakeGitHub({ jobs: [[{ ...HOSTED_JOB }, { id: 6, status: 'queued', runner_name: '' }]], logs: REMOTE_LOG });
-    const { handle, lines } = await start(t, github);
-    let aborted = false;
-    const status = await handle.race((signal, claim) => new Promise((resolve) => {
-      const stop = () => { aborted = true; resolve(130); };
-      signal.addEventListener('abort', stop, { once: true });
-      if (claimFirst) claim().then(() => { if (!signal.aborted) resolve(0); });
-    }));
+    const github = fakeGitHub({ jobs: [[{ ...HOSTED_JOB }, SKIPPED_NODES], [{ ...HOSTED_JOB, status: 'completed', conclusion: 'failure' }, SKIPPED_NODES]], logs: REMOTE_LOG });
+    const record = {};
+    // claimFirst：运行刚找回、入口还没轮询到它开跑，发起节点就批下 —— 批下那一刻复查，远端已开跑则远端赢。
+    const { status, lines } = await overflow(t, github, blockedUntil(claimFirst ? () => dispatches(github.calls).length === 1 : never, { record }));
     assert.equal(status, 1, `claimFirst=${claimFirst}`);
-    assert.ok(aborted, '本机票据撤掉了');
+    assert.ok(record.aborted && !record.ran, '发起节点的票据撤掉了');
     const text = lines.join('\n');
     assert.match(text, /run-files 在 GitHub Actions 3（GitHub 托管机 windows-2025）开跑：https:\/\/github\.test\/job\/5/);
     assert.match(text, /\nnot ok 1 - fails on purpose\n {2}失败的测试：fails on purpose\n/);
@@ -394,9 +701,20 @@ test('用例 7：远端先开跑就撤本机票据，按本机格式打印远端
 test('用例 7：谁先开跑的判法与读不到退出码', async () => {
   const { firstStarted, remoteResult } = await remote();
   assert.equal(firstStarted([{ id: 1, status: 'queued', runner_name: '', started_at: '2026-11-30T00:00:00Z' }]), null, '排队的不算开跑');
+  assert.equal(firstStarted([SKIPPED_NODES]), null, '跳过的作业没有 runner，不算开跑');
   const a = { id: 9, status: 'in_progress', runner_name: 'a', started_at: '2026-11-30T00:00:05Z' };
   const b = { id: 3, status: 'in_progress', runner_name: 'b', started_at: '2026-11-30T00:00:05Z' };
   const c = { id: 1, status: 'completed', runner_name: 'c', started_at: '2026-11-30T00:00:09Z' };
   assert.equal(firstStarted([a, c, b]).id, 3, '同一秒按作业号');
   assert.deepEqual(remoteResult('2026-11-30T01:00:00Z ##[error]checkout failed'), { lines: ['##[error]checkout failed'], status: null });
+});
+
+test('发起节点自己的 runner 从节点登记读：按主机名找到那台节点的全部 runner 名，没登记的主机为空', async () => {
+  const { ownRunnersOf } = await remote();
+  const profiles = { hosts: [
+    { hostname: 'Host-A', state: 'active', windows_runner: { name: 'rn-alpha-win' }, linux_runner: { name: 'rn-alpha-linux' }, additional_linux_runners: [{ name: 'rn-alpha-linux-2' }] },
+    { hostname: 'host-b', state: 'active', windows_runner: { name: 'rn-beta-win' } }] };
+  assert.deepEqual(ownRunnersOf('host-a', profiles), ['rn-alpha-win', 'rn-alpha-linux', 'rn-alpha-linux-2'], '主机名不分大小写');
+  assert.deepEqual(ownRunnersOf('HOST-B', profiles), ['rn-beta-win']);
+  assert.deepEqual(ownRunnersOf('elsewhere', profiles), []);
 });
