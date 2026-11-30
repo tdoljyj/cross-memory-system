@@ -109,3 +109,15 @@ test('the README\'s delivery directory: its one command takes every asset bootst
   assert.ok(!patterns.some(p => glob(p).test(`${t}.acceptance-request.json`)), 'the acceptance request is not fetched into the delivery directory');
   assert.match(commands[0], /^gh release download fleet-node-<version> /);
 });
+// C3: bootstrap.ps1 is fetched on its own and cannot import delivery-assets.mjs; its shared image store (the tag and the asset name
+// made from a digest) is held to the module's two exports here.
+test('bootstrap.ps1 names the shared role-image store as delivery-assets.mjs does', async () => {
+  const assets = await import('../delivery-assets.mjs');
+  assert.equal(typeof assets.storeAssetName, 'function', 'delivery-assets.mjs exports storeAssetName');
+  const boot = fs.readFileSync(path.join(FLEET, 'bootstrap.ps1'), 'utf8');
+  assert.equal(/^\$ImageStoreTag = '([^']+)'$/m.exec(boot)?.[1], assets.IMAGE_STORE_TAG);
+  const url = /function Get-ImageStoreUrl\(\[string\]\$repository, \[string\]\$sha256\) \{\s*'https:\/\/github\.com\/' \+ \$repository \+ '\/releases\/download\/' \+ \$ImageStoreTag \+ '\/([^']*)' \+ \$sha256 \+ '([^']*)'\s*\}/.exec(boot);
+  const digest = 'c'.repeat(64);
+  assert.ok(url, 'bootstrap.ps1 makes the store address in Get-ImageStoreUrl');
+  assert.equal(`${url[1]}${digest}${url[2]}`, assets.storeAssetName(digest));
+});
