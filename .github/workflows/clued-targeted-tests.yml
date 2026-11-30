@@ -1,18 +1,18 @@
 name: clued-targeted-tests
 run-name: clued-targeted-tests ${{ inputs.suite }} ${{ inputs.sha }} ${{ inputs.nonce }}
 
-# Targeted tests on every machine (task d54f6375, PLAN-agent-tests-all-machines-20261130 §1; DESK 11-30: the node pool
-# too). The one entry (scripts/ci/ci-required-selection.mjs, with --run-files <suite> <file...> --only-named) pushes a snapshot
-# of the agent's working tree to refs/heads/clued-test/<sha> and dispatches this workflow from main once, while it also
-# queues for the local suite slot. One dispatch starts two jobs: GitHub's hosted windows-2025 and the Windows node pool
-# with the production ci-suites-windows labels (no node name, no labels of its own: every registered, online, idle node
-# takes part). Whichever of the local slot and the two jobs starts first runs the files; the entry withdraws the others
-# (its ticket, or gh run cancel). Each job's first step applies the entry's rule to itself (targeted-remote.mjs
-# firstStarted) and runs nothing when another job of this run started first.
+# Targeted tests, one place at a time (task 0365176c, PLAN-targeted-balanced-allocation-20261130 sections 3.2, 3.6, 12).
+# The one entry (scripts/ci/ci-required-selection.mjs, with its run-files mode and --only-named) queues on the node it was
+# started on. Only when that node cannot admit it at once does the entry ask scripts/ci/allocation.mjs where to overflow,
+# push a snapshot of the working tree to refs/heads/clued-test/<sha> and dispatch this workflow from main once, for one
+# target: "hosted" (the repository is public and no hosted job is queued) runs the hosted job, "node" (the repository is
+# private) runs the node job on the idle runner the entry chose, by the label that runner carries and the originating
+# node's runners do not. The other job is skipped. The entry withdraws the run (gh run cancel) when the originating node
+# admits the ticket first, or when other jobs queue for the same machines.
 #
 # A targeted result, never a suite verdict: no pull request, no ruleset names these jobs, no other workflow is triggered by
 # them (every push trigger filters main or clued-train/staging; targeted-remote.test.mjs). No secret, no environment,
-# read-only token, persist-credentials off. The job runs the snapshot's own entry, the same command as on the machine.
+# read-only token, persist-credentials off. The job runs the snapshot's own entry, the same command as on the node.
 on:
   workflow_dispatch:
     inputs:
@@ -36,6 +36,15 @@ on:
         description: The entry finds its run by this value in the run name
         required: true
         type: string
+      target:
+        description: The one place this dispatch runs on, hosted or node (scripts/ci/allocation.mjs)
+        required: true
+        type: string
+      label:
+        description: For target node, the label of the chosen runner that the originating node's runners do not carry
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -43,61 +52,34 @@ permissions:
 jobs:
   hosted:
     name: hosted-targeted-tests
+    if: inputs.target == 'hosted'
     runs-on: windows-2025
     timeout-minutes: 90
     permissions:
-      actions: read
       contents: read
     steps:
-      - name: Run only if this job started first
-        id: claim
-        shell: powershell
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          TMPDIR: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
-          TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
-        run: |
-          $ErrorActionPreference = 'Stop'
-          # The entry's rule (scripts/ci/targeted-remote.mjs firstStarted): a job that has a runner and is in progress or
-          # completed has started; the earliest started_at runs, the lower job id on a tie.
-          $headers = @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = 'application/vnd.github+json' }
-          $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/jobs?per_page=100"
-          $started = @((Invoke-RestMethod -Headers $headers -Uri $uri).jobs | Where-Object { $_.runner_name -and ($_.status -eq 'in_progress' -or $_.status -eq 'completed') })
-          $first = $started | Sort-Object @{ Expression = { $at = $_.started_at; if ($at -is [datetime]) { $at.ToUniversalTime().ToString('o') } else { [string]$at } } }, @{ Expression = { [long]$_.id } } | Select-Object -First 1
-          $won = (-not $first) -or ($first.runner_name -eq $env:RUNNER_NAME)
-          Write-Output "first started: $($first.runner_name); this job: $env:RUNNER_NAME; runs the files: $won"
-          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8 -Value "won=$($won.ToString().ToLowerInvariant())"
       - name: Check out the snapshot
-        if: steps.claim.outputs.won == 'true'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
           fetch-depth: 0
           ref: ${{ inputs.sha }}
           path: candidate
-      - if: steps.claim.outputs.won == 'true'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.19.0
-      - if: steps.claim.outputs.won == 'true'
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
       - name: Configure job temporary storage
-        if: steps.claim.outputs.won == 'true'
         uses: ./candidate/.github/actions/ci-temporary-storage
       # Git, the MinGit archive and the PowerShell analysis cache as hosted-required.yml's Windows suite shards.
       - name: Cache declared MinGit archive
-        if: steps.claim.outputs.won == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/clued-ci-mingit.zip
           key: clued-ci-mingit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('candidate/config/ci-toolchain.json') }}
       - name: Prepare declared Git
-        if: steps.claim.outputs.won == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -131,7 +113,6 @@ jobs:
             throw "工具准备失败：$($_.Exception.Message)"
           }
       - name: Warm the default PowerShell module analysis cache
-        if: steps.claim.outputs.won == 'true'
         shell: powershell
         continue-on-error: true
         timeout-minutes: 2
@@ -147,7 +128,6 @@ jobs:
           } catch { Write-Output "::notice title=PowerShell analysis cache not warmed::$($_.Exception.Message)" }
           exit 0
       - name: Run the named files
-        if: steps.claim.outputs.won == 'true'
         shell: powershell
         working-directory: candidate
         env:
@@ -157,7 +137,7 @@ jobs:
           FILES: ${{ inputs.files }}
           PYTHONDONTWRITEBYTECODE: "1"
           CLUED_UNDER_TEST: "1"
-          CLUED_CI_TARGETED_REMOTE: "1"
+          CLUED_CI_TARGETED_REMOTE: hosted
           # This runner's job process is an elevated administrator (hosted-required.yml): the entry sends no file with a
           # [needs: mark here, and a missed one is skipped visibly.
           CLUED_CI_HOST_LACKS: non-elevated
@@ -182,36 +162,16 @@ jobs:
 
   nodes:
     name: targeted-tests-nodes
+    if: inputs.target == 'node'
     # The production ci-suites-windows labels (clued-required-tests-windows.yml): the runner brings Node 24 and Python 3.12.
-    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-node24, cap-python312]
+    # The last label is the one the entry read from the chosen runner: it routes the job to that node.
+    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-node24, cap-python312, '${{ inputs.label }}']
     timeout-minutes: 90
     permissions:
       actions: read
       contents: read
     steps:
-      - name: Run only if this job started first
-        id: claim
-        shell: powershell
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          TMPDIR: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
-          TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
-        run: |
-          $ErrorActionPreference = 'Stop'
-          # The entry's rule (scripts/ci/targeted-remote.mjs firstStarted): a job that has a runner and is in progress or
-          # completed has started; the earliest started_at runs, the lower job id on a tie.
-          $headers = @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = 'application/vnd.github+json' }
-          $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/jobs?per_page=100"
-          $started = @((Invoke-RestMethod -Headers $headers -Uri $uri).jobs | Where-Object { $_.runner_name -and ($_.status -eq 'in_progress' -or $_.status -eq 'completed') })
-          $first = $started | Sort-Object @{ Expression = { $at = $_.started_at; if ($at -is [datetime]) { $at.ToUniversalTime().ToString('o') } else { [string]$at } } }, @{ Expression = { [long]$_.id } } | Select-Object -First 1
-          $won = (-not $first) -or ($first.runner_name -eq $env:RUNNER_NAME)
-          Write-Output "first started: $($first.runner_name); this job: $env:RUNNER_NAME; runs the files: $won"
-          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8 -Value "won=$($won.ToString().ToLowerInvariant())"
       - name: Check out the snapshot
-        if: steps.claim.outputs.won == 'true'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
@@ -219,10 +179,8 @@ jobs:
           ref: ${{ inputs.sha }}
           path: candidate
       - name: Configure job temporary storage
-        if: steps.claim.outputs.won == 'true'
         uses: ./candidate/.github/actions/ci-temporary-storage
       - name: Run the named files
-        if: steps.claim.outputs.won == 'true'
         shell: powershell
         working-directory: candidate
         env:
@@ -232,7 +190,10 @@ jobs:
           FILES: ${{ inputs.files }}
           PYTHONDONTWRITEBYTECODE: "1"
           CLUED_UNDER_TEST: "1"
-          CLUED_CI_TARGETED_REMOTE: "1"
+          # On the node the entry enters through that node's own admission and leaves at once when it has no room; while it
+          # runs it reads, with this read-only token, whether other jobs queue for the same labels, and stops for them.
+          CLUED_CI_TARGETED_REMOTE: node
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:SHA -notmatch '^[0-9a-f]{40}$' -or $env:BASE -notmatch '^[0-9a-f]{40}$') { throw 'sha and base must be 40-hex commits' }

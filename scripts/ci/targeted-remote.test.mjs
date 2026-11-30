@@ -113,6 +113,12 @@ test('用例 3：工作流只有 workflow_dispatch；托管、节点两个作业
   assert.doesNotMatch(text, /started first|steps\.claim|firstStarted/, '一次只派一处，工作流里没有“谁先开跑”那一步');
 });
 
+test('用例 3：入口选机用的那一组标签就是工作流节点作业 runs-on 里写死的那一组', async () => {
+  const { NODE_JOB_LABELS } = await remote();
+  const nodes = [...jobs(readWorkflow(WORKFLOW))].map(([, block]) => labels(runsOn(block))).find((each) => each.includes('self-hosted'));
+  assert.deepEqual([...NODE_JOB_LABELS], nodes.slice(0, -1));
+});
+
 test('用例 3：push 触发都有分支过滤且不匹配 clued-test/**；workflow_run 名单不含新工作流；作业名不与必需 context 重名', () => {
   const text = readWorkflow(WORKFLOW);
   const name = /^name: (.+)$/m.exec(text)?.[1].trim();
@@ -336,8 +342,7 @@ async function until(predicate, what) {
 const GRANT = async () => ({ granted: true });
 
 // 派发所需的全部参数；seen 记快照与推前检查各被调了几次。own 是发起节点自己的 runner 名（真实入口从节点登记读）。
-function remoteOptions(t, github, { text, preflight = () => ({ refused: [], errors: [] }), admission, own = ['rn-alpha-win'] } = {}) {
-  const lines = [];
+function remoteOptions(t, github, { text, preflight = () => ({ refused: [], errors: [] }), admission, own = ['rn-alpha-win'], lines = [] } = {}) {
   const seen = { snapshot: 0, preflight: 0 };
   const options = { root: namedFile(t, text), suite: 'selection', files: ['x.test.mjs'], base: BASE, env: {}, log: (line) => lines.push(line),
     run: github.run, nonce: 'NONCE', pollMs: 1, sleep: tick, ownRunnerNames: own, ...(admission ? { admission } : {}),
@@ -397,8 +402,8 @@ test('①发起节点当场批下：git、gh 一次都没被调用，不打快�
 
 test('①入口接法：入口不直接派远端，把 onBlocked 交给发起节点的排队函数，第一次被挡才问去向', () => {
   const entry = readFileSync(path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), 'utf8');
-  assert.doesNotMatch(entry, /startRemote\(\{ root, suite: id/, '入口不在排队之前派远端');
-  assert.match(entry, /runWithOverflow\(/);
+  assert.equal(entry.split('startRemote(').length, 2, '入口里只有一处派远端');
+  assert.match(entry, /runWithOverflow\(\{ log,\s+start: \(\) => startRemote\(/, '而且是交给 runWithOverflow 的 start：被挡了才调，不在排队之前派');
   assert.match(entry, /withLocalSuiteSlot\(id, \{[\s\S]{0,400}?onBlocked/, 'onBlocked 随选项传给 withLocalSuiteSlot');
 });
 
@@ -686,7 +691,8 @@ test('用例 7：托管先开跑就撤发起节点的票据，按发起节点的
     const github = fakeGitHub({ jobs: [[{ ...HOSTED_JOB }, SKIPPED_NODES], [{ ...HOSTED_JOB, status: 'completed', conclusion: 'failure' }, SKIPPED_NODES]], logs: REMOTE_LOG });
     const record = {};
     // claimFirst：运行刚找回、入口还没轮询到它开跑，发起节点就批下 —— 批下那一刻复查，远端已开跑则远端赢。
-    const { status, lines } = await overflow(t, github, blockedUntil(claimFirst ? () => dispatches(github.calls).length === 1 : never, { record }));
+    const lines = [];
+    const { status } = await overflow(t, github, blockedUntil(claimFirst ? () => lines.some((line) => line.includes('已派一处')) : never, { record }), { lines });
     assert.equal(status, 1, `claimFirst=${claimFirst}`);
     assert.ok(record.aborted && !record.ran, '发起节点的票据撤掉了');
     const text = lines.join('\n');

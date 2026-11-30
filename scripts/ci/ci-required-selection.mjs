@@ -1304,7 +1304,7 @@ export function runPrepush(root, { env = process.env, spawn = spawnSync, log = c
 }
 
 export async function runSuite(id, { root, env = process.env, log = console.log, captureKnown = false, keep = false, files = null, shard = null,
-  targetedTiming = false, beforeStart, signal } = {}) {
+  targetedTiming = false, beforeStart, signal, onBlocked } = {}) {
   // A suite this file does not have may be one the candidate adds (requiredCommands reads it); not in this file's own checkout.
   if (!Object.hasOwn(SUITE_COMMANDS, id) && (files || captureKnown || !candidateSelectorOf(root, fileURLToPath(import.meta.url), id))) {
     throw new Error(`unknown suite: ${id}`);
@@ -1326,8 +1326,12 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
   if (captureKnown && !SUITE_COMMANDS[id].some((command) => command.known)) {
     throw new Error(`suite ${id} has no known-failure command`);
   }
-  // The targeted workflow's job runs only the named files: they go down as they do to the local slot's worker.
-  if (env.GITHUB_ACTIONS === 'true') return executeSuite(id, { root, env, log, captureKnown, keep, ...(shard ? { shard } : {}), ...(files ? { files } : {}) });
+  // The targeted workflow's job runs only the named files: they go down as they do to the local slot's worker. Its node
+  // job enters through that node's own admission (the slot below), like any targeted run started on that node.
+  const onTargetNode = Boolean(files) && targetedOnNode(env);
+  if (env.GITHUB_ACTIONS === 'true' && !onTargetNode) {
+    return executeSuite(id, { root, env, log, captureKnown, keep, ...(shard ? { shard } : {}), ...(files ? { files } : {}) });
+  }
   // The local suite slot runs the suite whole: a shard of it would pass having run a part.
   if (shard) {
     log(`${id}: --shard runs only in a CI job (GITHUB_ACTIONS=true); run locally with --run or --run-files`);
@@ -1337,7 +1341,7 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
   // local-verify's store first, outside the slot (R2 review 11-21: a targeted database test failed on its first import).
   // Loaded only for a checkout that has the application and lacks its dependencies: every other run keeps its startup.
   const app = path.join(root, 'apps', 'clued-cloud');
-  if (existsSync(path.join(app, 'package.json')) && !existsSync(path.join(app, 'node_modules'))) {
+  if (!onTargetNode && existsSync(path.join(app, 'package.json')) && !existsSync(path.join(app, 'node_modules'))) {
     const { linkSuiteDependencies } = await import('./local-verify.mjs');
     linkSuiteDependencies(id, root, { env, log });
   }
@@ -1351,7 +1355,8 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
     return await withLocalSuiteSlot(id, {
       root, env: workerEnv, timeoutExit: LOCAL_TIMEOUT_EXIT, beforeStart,
       work: { selectorUrl: import.meta.url, captureKnown, keep, files },
-    }, signal ? { signal } : undefined);
+      // onBlocked: called when the ticket cannot be admitted at once (the overflow of a targeted run starts there).
+    }, { ...(signal ? { signal } : {}), ...(onBlocked ? { onBlocked } : {}) });
   } catch (error) {
     if (process.platform !== 'win32') throw error;
     log(`${id}: suite did not complete: ${error.message}`);
@@ -1360,9 +1365,11 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
 }
 
 // A targeted run is never a suite verdict, so a CI job refuses --run-files, except the targeted workflow's job
-// (clued-targeted-tests.yml, the one setter of CLUED_CI_TARGETED_REMOTE: targeted-remote.test.mjs), which runs only the named files.
+// (clued-targeted-tests.yml, the one setter of CLUED_CI_TARGETED_REMOTE: targeted-remote.test.mjs), which runs only the named
+// files. The value is where the job runs (scripts/ci/allocation.mjs): hosted or node.
 const TARGETED_REMOTE_VARIABLE = 'CLUED_CI_TARGETED_REMOTE';
-const targetedRefusedInActions = (env) => env.GITHUB_ACTIONS === 'true' && env[TARGETED_REMOTE_VARIABLE] !== '1';
+const targetedRefusedInActions = (env) => env.GITHUB_ACTIONS === 'true' && !['hosted', 'node'].includes(env[TARGETED_REMOTE_VARIABLE]);
+const targetedOnNode = (env) => env.GITHUB_ACTIONS === 'true' && env[TARGETED_REMOTE_VARIABLE] === 'node' && process.platform === 'win32';
 const TARGETED_ACTIONS_REFUSAL = 'run-files: refused under GITHUB_ACTIONS; a targeted run is never a suite verdict, use --run';
 
 function verifyTargetedInputs(plan) {
@@ -1397,18 +1404,30 @@ async function runTargetedFiles(id, { root, env, files, onlyNamed, runtimeReader
       const inputs = namedTargetInputs(root, named);
       const verify = () => verifyTargetedInputs(inputs);
       const local = { ...options, env: { ...env, CI_BASE_SHA: inputs.base } };
-      // Outside a CI job the same snapshot also goes to GitHub's hosted machine and the node pool (targeted-remote.mjs):
-      // whichever starts first runs it, the others are withdrawn. Not usable: one line why, and the local slot alone.
+      if (targetedOnNode(env)) {
+        // The workflow's node job: no room on this node at once means leaving, not holding the runner; while it runs it
+        // stops for other jobs queued for the same labels. The job's read-only token stays out of the tests' environment.
+        const { runOnTargetNode, jobQueueReader } = await import('./targeted-remote.mjs');
+        const { GH_TOKEN: token, ...rest } = local.env;
+        const status = await runOnTargetNode({ log, queued: jobQueueReader({ token, env }),
+          runLocal: (signal, { onBlocked }) => runSuite(id, { ...local, env: rest, signal, onBlocked, beforeStart: verify }) });
+        if (status !== LOCAL_INTERRUPTED_EXIT) verify();
+        return status;
+      }
+      // Outside a CI job the ticket queues on this node first. Admitted at once, it runs here and nothing else happens.
+      // Only when it is blocked does the run overflow, to one place (targeted-remote.mjs asks allocation.mjs where):
+      // not usable means one line why, and this node's ticket alone.
       // An entry a test started (its process already carried the test marker) never sends anything to GitHub.
-      const remote = env.GITHUB_ACTIONS === 'true' || STARTED_UNDER_TEST ? null
-        : await (await import('./targeted-remote.mjs')).startRemote({ root, suite: id, files: [...named], base: inputs.base, env, log });
-      if (remote) {
+      if (env.GITHUB_ACTIONS !== 'true' && !STARTED_UNDER_TEST) {
+        const { startRemote, runWithOverflow } = await import('./targeted-remote.mjs');
         let ranHere = false;
-        const status = await remote.race((signal, claim) => runSuite(id, { ...local, signal, beforeStart: async () => {
-          verify();
-          await claim();
-          ranHere = !signal.aborted;
-        } }));
+        const status = await runWithOverflow({ log,
+          start: () => startRemote({ root, suite: id, files: [...named], base: inputs.base, env, log }),
+          runLocal: (signal, { onBlocked, claim }) => runSuite(id, { ...local, signal, onBlocked, beforeStart: async () => {
+            verify();
+            await claim();
+            ranHere = !signal.aborted;
+          } }) });
         if (ranHere && status !== LOCAL_INTERRUPTED_EXIT) verify();
         return status;
       }
@@ -2730,7 +2749,7 @@ async function main(argv, env = process.env) {
     console.log('--run-files <套件> <文件...> --only-named 仅执行点名文件，不扩展影响范围。');
     console.log('回放助手用 --only-named --runtime-reader <读取者测试绝对路径> 核对实际点名路径的登记。');
     console.log('各组轮流使用本机套件槽。基准或覆盖范围无法确定时退出 2，GitHub Actions 也拒绝此入口（定向测试工作流的 --only-named 除外）。输出为定向结果。');
-    console.log('--only-named 且点名文件不含 [needs: 时，同一快照也派到 GitHub 托管机与节点池（clued-targeted-tests.yml），本机槽位与两边谁先开跑用谁。');
+    console.log('--only-named 先在发起节点排队，当场批下就在这里跑；被挡且点名文件不含 [needs: 时溢出一处（clued-targeted-tests.yml）：仓库公开去 GitHub 托管机，私有去别的节点的空闲 runner。');
     return 0;
   }
   const secondsIndex = argv.indexOf('--write-shard-seconds');
