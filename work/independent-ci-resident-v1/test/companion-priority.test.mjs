@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { until } from '../../../scripts/ci/test-clock-guard.mjs';
 import { sha256 } from '../src/canonical.mjs';
-import { HEARTBEAT_TOKEN_DIR, HEARTBEAT_TOKEN_FILE } from '../src/companion-heartbeat.mjs';
+import { CompanionHeartbeat, HEARTBEAT_RETRY_MS, HEARTBEAT_TOKEN_DIR, HEARTBEAT_TOKEN_FILE } from '../src/companion-heartbeat.mjs';
 import { Mailbox } from '../src/mailbox.mjs';
 import { JOB_HOST_EXE, Runner } from '../src/runner.mjs';
 import { HEAD, tempRoot } from './helpers.mjs';
@@ -23,6 +23,9 @@ const batchId = '1'.repeat(16) + '-' + '2'.repeat(12);
 const pull = { number: 42, state: 'open', headSha: HEAD };
 const priorityCode = 'COMPANION_PRIORITY_NOT_NORMAL';
 const receivedAt = '2026-11-28T00:00:00.000Z';
+const fixtureStartedAt = Date.parse(receivedAt);
+const startupDelayMs = 45_000;
+const prWindowMs = 90_000;
 
 async function compileHost(root) {
   const framework = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319';
@@ -73,19 +76,50 @@ async function put(file, value) {
   await fs.writeFile(file, value);
 }
 
+function controlCloudHeartbeat() {
+  let now = 0;
+  const timers = new Set();
+  const start = CompanionHeartbeat.prototype.start;
+  CompanionHeartbeat.prototype.start = function () {
+    return start.call(this, {
+      monotonic: () => now,
+      schedule(callback, delay) {
+        const timer = { at: now + delay, callback };
+        timers.add(timer);
+        return timer;
+      },
+      cancel: timer => timers.delete(timer),
+    });
+  };
+  return () => {
+    now += HEARTBEAT_RETRY_MS;
+    const due = [...timers].filter(timer => timer.at <= now).sort((a, b) => a.at - b.at);
+    for (const timer of due) {
+      if (timers.delete(timer)) timer.callback();
+    }
+  };
+}
+
 async function runFixture(root, mode, host) {
+  const degraded = mode === 'denied' || mode === 'mismatch';
+  let now = fixtureStartedAt;
+  const clock = () => now;
+  if (degraded) Date.now = clock;
   const { setPriority, getPriority } = os;
-  setPriority(0, belowNormal);
-  assert.equal(getPriority(0), belowNormal, '夹具从 BelowNormal 启动');
+  const inheritedPriority = degraded ? getPriority(0) : undefined;
+  if (!degraded) {
+    setPriority(0, belowNormal);
+    assert.equal(getPriority(0), belowNormal, '夹具从 BelowNormal 启动');
+  }
   const calls = [];
   os.setPriority = (pid, priority) => {
     calls.push(['set', pid, priority]);
     if (mode === 'denied') throw new Error('夹具模拟系统拒绝');
-    if (mode !== 'mismatch') setPriority(pid, priority);
+    if (!degraded) setPriority(pid, priority);
   };
   os.getPriority = pid => {
     calls.push(['get', pid]);
-    return getPriority(pid);
+    return mode === 'mismatch' ? belowNormal : getPriority(pid);
   };
   // Windows 路径和原生环境保持真实，仅模拟入口的平台分支。
   if (mode === 'non-windows') Object.defineProperty(process, 'platform', { value: 'linux' });
@@ -114,11 +148,18 @@ async function runFixture(root, mode, host) {
   const requestArgs = ['--root', root, '--config-sha256', sha256(bytes)];
   const originalRun = Runner.prototype.run;
   const startup = {};
+  const published = Promise.withResolvers();
+  const prTimeouts = [];
   const stop = new Error('夹具已观察启动探针');
   Runner.prototype.run = async function (argv, options) {
     if (argv[0] === JOB_HOST_PROBE[0]) {
       assert.deepEqual(argv, JOB_HOST_PROBE);
       startup.node = getPriority(0);
+      if (degraded) {
+        // 模拟入口耗时。请求发布成功后才放行探针。
+        now += startupDelayMs;
+        published.resolve(await mailbox.send('pr-head', { batchId, pr: pull.number }, prWindowMs));
+      }
       if (!host) return { code: 0 };
       this.spawnImpl = (...args) => {
         const child = spawn(...args);
@@ -133,6 +174,7 @@ async function runFixture(root, mode, host) {
     }
     if (mode === 'live' || mode === 'non-windows' || mode === 'profile-case' || mode === 'profile-other') throw stop;
     if (argv[0] === cfg.ghExe && argv[4] === `repos/${cfg.repo}/pulls/${pull.number}`) {
+      prTimeouts.push(options.timeoutMs);
       return { code: 0, stdout: JSON.stringify({ number: pull.number, state: pull.state, merged: false, head: pull.headSha }) };
     }
     if (argv[0].endsWith('\\sc.exe')) return { code: 0, stdout: 'STATE : 4 RUNNING' };
@@ -156,15 +198,29 @@ async function runFixture(root, mode, host) {
     supabaseUrl: 'https://priorityfixture.supabase.co', publishableKey: 'sb_publishable_fixture',
   }));
   await put(path.join(root, HEARTBEAT_TOKEN_DIR, HEARTBEAT_TOKEN_FILE), 'clued_hbt_' + 'x'.repeat(43));
-  const mailbox = await Mailbox.open(path.join(root, 'mailbox'));
-  const request = await mailbox.send('pr-head', { batchId, pr: pull.number }, 90_000);
+  const mailbox = await Mailbox.open(path.join(root, 'mailbox'), clock);
+  const tickCloudHeartbeat = controlCloudHeartbeat();
   const local = path.join(profileDir, 'AppData', 'Local', 'CluedIndependentCI');
+  const readCloudDiagnostics = async () => {
+    try {
+      return JSON.parse(await fs.readFile(path.join(local, 'companion-heartbeat.json'), 'utf8')).diagnostics;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  };
   const result = await Promise.race([main(requestArgs), (async () => {
+    const request = await published.promise;
     const reply = await until(() => mailbox.poll(request), 'pr-head 应答');
+    assert.equal(reply.code, null, `pr-head 应答（PR Runner 调用 ${prTimeouts.length} 次）`);
+    assert.deepEqual(reply.pull, pull);
     const beat = await until(() => mailbox.heartbeat(), '本机邮箱心跳');
+    await until(async () => {
+      const samples = (await readCloudDiagnostics())?.samples;
+      return samples?.installation?.code === 'COMPLETED' && samples?.token?.code === 'COMPLETED';
+    }, '云端心跳安装记录和令牌采样');
+    tickCloudHeartbeat();
     const ack = await until(async () => {
-      const text = await fs.readFile(path.join(local, 'companion-heartbeat.json'), 'utf8').catch(() => '{}');
-      return JSON.parse(text).diagnostics?.lastServerAckAt;
+      return (await readCloudDiagnostics())?.lastServerAckAt;
     }, '模拟云端心跳回执');
     const logDir = path.join(local, 'companion-log');
     const names = await fs.readdir(logDir).catch(error => {
@@ -172,7 +228,8 @@ async function runFixture(root, mode, host) {
       throw error;
     });
     const logs = await Promise.all(names.map(name => fs.readFile(path.join(logDir, name), 'utf8')));
-    return { calls, reply: reply.pull, replyCode: reply.code, beat, ack, receivedAt,
+    return { ...startup, calls, inheritedPriority, priority: getPriority(0), prTimeouts,
+      createdAt: request.createdAt, deadline: request.deadline, beat, ack,
       diagnostics: logs.join('').split('\n').filter(Boolean).map(line => JSON.parse(line)) };
   })()]);
   return result;
@@ -210,10 +267,12 @@ if (process.argv[2] === '--priority-fixture') {
   for (const [mode, label] of [['denied', '设置被拒绝'], ['mismatch', '读回不符']]) {
     test(`${label}时只写一条固定诊断，邮箱及两类心跳继续`, { skip: !windows }, async t => {
       const result = await startFixture(t, mode);
-      assert.equal(result.replyCode, null);
-      assert.deepEqual(result.reply, pull);
+      assert.deepEqual([result.node, result.priority], [result.inheritedPriority, result.inheritedPriority]);
+      assert.equal(Date.parse(result.createdAt), fixtureStartedAt + startupDelayMs);
+      assert.equal(Date.parse(result.deadline) - Date.parse(result.createdAt), prWindowMs);
+      assert.deepEqual(result.prTimeouts, [30_000]);
       assert.ok(Number.isSafeInteger(result.beat.at));
-      assert.equal(result.ack, result.receivedAt);
+      assert.equal(result.ack, receivedAt);
       const entry = result.diagnostics.find(record => record.code === priorityCode);
       assert.ok(Number.isFinite(Date.parse(entry?.at)));
       assert.deepEqual(result.diagnostics, [{ at: entry.at, kind: 'companion-priority', code: priorityCode }]);
