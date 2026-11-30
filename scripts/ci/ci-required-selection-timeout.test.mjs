@@ -193,6 +193,81 @@ const expire = setTimeout(() => server.close(), 20_000);`,
   }
 });
 
+// The selection suite runs through the same file pool, and a file's limit is the time its report shows no test beginning or
+// ending (task f2f76533, PLAN-selection-timeout-20261201 §4): healthy files never add up to one limit, a file whose tests
+// keep ending is never ended for its length, and a hung file is still named.
+const HOLD = 'hold.mjs';
+const holdImport = (file) => {
+  const relative = path.posix.relative(path.posix.dirname(file), HOLD);
+  return relative.startsWith('.') ? relative : `./${relative}`;
+};
+const holdFile = { [HOLD]: 'export const wait = () => new Promise((resolve) => setTimeout(resolve, 900));\n' };
+const selectionFiles = () => SUITE_COMMANDS.selection[0].argv.slice(2).filter((arg) => arg.endsWith('.test.mjs'));
+// The fixture checkout has scripts/ci, so it needs its own selector; this one adds no command to the trusted list.
+const noCandidate = { 'scripts/ci/ci-required-selection.mjs': 'export const SUITE_COMMANDS = {};\n' };
+
+test('selection: a single slot finishes healthy files whose total time exceeds one command limit', (t) => {
+  const files = selectionFiles();
+  assert.ok(files.length > 3, 'the selection command lists its test files');
+  const root = fixture(t, { ...noCandidate, ...holdFile, ...Object.fromEntries(files.map((file) => [file,
+    `import { wait } from '${holdImport(file)}';\nawait wait();\n${quick(file)}`])) });
+  const { status, text } = guarded(root, 'selection', 2500, ONE_LANE);
+  assert.equal(status, 0, text);
+  for (const file of files) assert.match(text, new RegExp(`✔ ${file.replaceAll('.', '\\.')}`));
+});
+
+test('resident-node: a file whose tests keep ending is not ended when its total time exceeds the limit', (t) => {
+  const tests = [1, 2, 3, 4].map((n) => `test('step ${n}', () => wait());\n`).join('');
+  const root = residentFixture(t, { 'test/long.test.mjs': `import test from 'node:test';\nimport { wait } from '../hold.mjs';\n${tests}`,
+    'rollout/test/quick.test.mjs': quick('another file') }, { 'hold.mjs': holdFile[HOLD] });
+  const { status, text } = guarded(root, 'resident-node', 2500, ONE_LANE);
+  assert.equal(status, 0, text);
+  for (const n of [1, 2, 3, 4]) assert.match(text, new RegExp(`✔ step ${n}`));
+  assert.doesNotMatch(text, /超过 .*被终止/);
+});
+
+// The limit counts from the report's last line, not from the last look at it: a file that hangs after a test ended is ended
+// one limit after that, never two (review MAJOR-1: two limits outlast the 45-minute ci-suites job, unnamed). A fixture
+// helper writes a marker 1.4 limits after the hang begins; a file ended within one limit of its last progress never writes it.
+test('resident-node: a file that hangs after a test ended is ended one limit after its last progress', (t) => {
+  const limit = 5000;
+  const root = residentFixture(t, {
+    'test/quick.test.mjs': quick('earlier file'),
+    'rollout/test/hang.test.mjs': `import test from 'node:test';
+import net from 'node:net';
+import { markLate } from '../../late.mjs';
+test('first done', () => {});
+test('hangs after progress', async () => { net.createServer().listen(0); markLate(); await new Promise(() => {}); });
+`,
+  }, {
+    // Work done by the fixture, not a wait in the test's orchestration.
+    'late.mjs': `import { writeFileSync } from 'node:fs';
+export const markLate = () => setTimeout(() => writeFileSync('late-marker', ''), ${limit * 1.4});
+`,
+  });
+  const { status, text } = guarded(root, 'resident-node', limit, ONE_LANE);
+  assert.equal(status, 1, text);
+  assert.match(text, /::error::resident-node: rollout\/test\/hang\.test\.mjs 超过 5 秒被终止/);
+  assert.match(text, /::error title=resident-node 开始了没结束::.*hang\.test\.mjs :: hangs after progress/);
+  assert.ok(!existsSync(path.join(root, RESIDENT, 'late-marker')), `the file ran more than 1.4 limits past its last progress:\n${text}`);
+});
+
+test('selection: a stuck file times out by name and the files after it still run', (t) => {
+  const files = selectionFiles();
+  const stuck = files[1];
+  const root = fixture(t, { ...noCandidate, ...Object.fromEntries(files.map((file) => [file, file === stuck
+    // An open server keeps the file alive without a timer; the entry's limit ends it.
+    ? "import test from 'node:test';\nimport net from 'node:net';\n"
+      + "test('never settles', async () => { net.createServer().listen(0); await new Promise(() => {}); });\n"
+    : quick(file)])) });
+  const { status, text } = guarded(root, 'selection', 5000, ONE_LANE);
+  assert.equal(status, 1, text);
+  const name = stuck.replaceAll('.', '\\.');
+  assert.match(text, new RegExp(`::error::selection: ${name} 超过 5 秒被终止`));
+  assert.match(text, new RegExp(`::error title=selection 开始了没结束::${name} :: never settles`));
+  for (const file of files.filter((file) => file !== stuck)) assert.match(text, new RegExp(`✔ ${file.replaceAll('.', '\\.')}`));
+});
+
 test('resident-node: a normal assertion failure still fails the suite', (t) => {
   const root = residentFixture(t, {
     'test/a.test.mjs': quick('healthy file'),
