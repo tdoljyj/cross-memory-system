@@ -1,7 +1,8 @@
 // 算力分配（任务 0365176c，规划 PLAN-targeted-balanced-allocation-20261130 第 2 节、第 6 节第 3 步②⑤）：
 // placement 只查表；作业级判断与选机都是纯函数，夹具里的节点一律用假名，源码里不许出现任何登记节点的名字。
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -71,6 +72,127 @@ test('丁′④place：私有且没有在线合格节点 runner → 托管标签
   assert.equal(outputs({ visibility: 'public', actor: 'someone' }).run, false);
   assert.equal(placeOutputs({ event: 'push', ref: 'refs/heads/main', actor: 'someone', visibility: 'public' }).run, true);
   assert.equal(placeOutputs({ event: 'pull_request', ref: 'refs/pull/9/merge', actor: 'o', visibility: 'public' }).run, false);
+});
+
+// C2（任务 a4980576，PLAN-s6v3-ding-followup-20261130 第 3 节）：main 推送时 place 按同一提交在暂存引用上的运行判 run。
+// 夹具是丁′ 形状的作业表（place 加各必需名字），GitHub 回复由下面的假 fetch 按 URL 给出，分支过滤照 GitHub 的语义执行。
+const STAGING_FIXTURE = JSON.parse(readFileSync(path.join(ROOT, 'scripts/ci/fixtures/place-staging-run-ding.json'), 'utf8'));
+const TRAIN_BOT = { login: 'clued-ci-checks-turing-20261018[bot]', type: 'Bot' };
+const reply = (status, body) => ({ ok: status === 200, status, json: async () => body });
+// stagingRun 改暂存那次运行（返回 null 即它不存在），jobs 改它的作业表；routes 可按读哪一步换回复。
+function stagingGithub(workflow, { stagingRun = (run) => run, jobs = (list) => list, routes = {} } = {}) {
+  const fixture = STAGING_FIXTURE;
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    const u = new URL(url);
+    const base = `/repos/${fixture.repository}`;
+    if (u.pathname === `${base}/actions/workflows/${workflow}/runs`) {
+      if (routes.runs) return routes.runs();
+      let runs = fixture.workflows[workflow].runs.workflow_runs
+        .map((run) => (run.head_branch === 'main' ? run : stagingRun(structuredClone(run)))).filter(Boolean);
+      for (const [key, field] of [['branch', 'head_branch'], ['event', 'event'], ['head_sha', 'head_sha']]) {
+        if (u.searchParams.has(key)) runs = runs.filter((run) => run[field] === u.searchParams.get(key));
+      }
+      return reply(200, { total_count: runs.length, workflow_runs: runs });
+    }
+    if (/^\/repos\/[^/]+\/[^/]+\/actions\/runs\/\d+\/attempts\/\d+\/jobs$/.test(u.pathname)) {
+      if (routes.jobs) return routes.jobs();
+      return reply(200, jobs(structuredClone(fixture.workflows[workflow].jobs)));
+    }
+    return reply(404, {});
+  };
+  return { fetchImpl, calls };
+}
+// 跑 place 的入口：事件文件、输出文件都是真文件，日志从 console.log 收；返回输出的 run 与日志里的原因码。
+async function runPlace(t, workflow, { ref = 'refs/heads/main', actor = 'clued-admission[bot]', ...github } = {}) {
+  const { main } = await import('./clued-place.mjs');
+  const dir = mkdtempSync(path.join(tmpdir(), 'c2-place-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const eventPath = path.join(dir, 'event.json');
+  const outputPath = path.join(dir, 'output');
+  writeFileSync(eventPath, JSON.stringify({ repository: { visibility: 'public', default_branch: 'main' } }));
+  writeFileSync(outputPath, '');
+  const logs = [];
+  t.mock.method(console, 'log', (...args) => { logs.push(args.join(' ')); });
+  const { fetchImpl, calls } = stagingGithub(workflow, github);
+  const repository = STAGING_FIXTURE.repository;
+  await main({ GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: outputPath, GITHUB_EVENT_NAME: 'push', GITHUB_REF: ref, GITHUB_ACTOR: actor,
+    GITHUB_SHA: STAGING_FIXTURE.sha, GITHUB_REPOSITORY: repository, GITHUB_REPOSITORY_OWNER: repository.split('/')[0],
+    GITHUB_TOKEN: 'fixture-token', GITHUB_WORKFLOW_REF: `${repository}/.github/workflows/${workflow}@${ref}` }, fetchImpl);
+  t.mock.restoreAll();
+  const run = /^run=(.*)$/m.exec(readFileSync(outputPath, 'utf8'))?.[1];
+  const reason = logs.map((line) => /按暂存运行判定：(\S+)/.exec(line)?.[1]).find(Boolean) ?? null;
+  return { run, reason, calls };
+}
+const LINUX_WF = 'clued-required-tests.yml';
+const WINDOWS_WF = 'clued-required-tests-windows.yml';
+
+test('C2①②⑤ main 推送：同一提交在暂存引用上由列车名单里的 bot 跑过且必需名字都成功 → place 输出 run=false', async (t) => {
+  for (const workflow of [LINUX_WF, WINDOWS_WF]) {
+    const executor = await runPlace(t, workflow);
+    assert.deepEqual([executor.run, executor.reason], ['false', 'staging_run_passed'], `①执行者 bot：${workflow}`);
+    assert.ok(executor.calls.every((url) => !/[?&]branch=/.test(url)), '查运行列表不带分支过滤');
+    const train = await runPlace(t, workflow, { stagingRun: (run) => ({ ...run, actor: TRAIN_BOT, triggering_actor: TRAIN_BOT }) });
+    assert.deepEqual([train.run, train.reason], ['false', 'staging_run_passed'], `②列车 App 5368905 的 bot：${workflow}`);
+    const hosted = await runPlace(t, workflow, { stagingRun: (run) => ({ ...run, head_branch: 'clued-train/staging-hosted' }) });
+    assert.deepEqual([hosted.run, hosted.reason], ['false', 'staging_run_passed'], `⑤clued-train/staging-hosted 同样算：${workflow}`);
+  }
+  // place 与以后的分片等其余作业不看，只看必需名字。
+  const extra = await runPlace(t, WINDOWS_WF, { jobs: (list) => ({ total_count: list.total_count + 1,
+    jobs: [...list.jobs, { ...list.jobs[1], id: 1, name: 'ci-suites-windows-shard-2', conclusion: 'skipped' }] }) });
+  assert.deepEqual([extra.run, extra.reason], ['false', 'staging_run_passed']);
+});
+
+test('C2③ 暂存运行有一个必需名字被跳过、失败、运行没结束或触发者不在名单 → run=true，原因码各不相同', async (t) => {
+  const job = (list, name, change) => ({ ...list, jobs: list.jobs.map((j) => (j.name === name ? { ...j, ...change } : j)) });
+  const cases = {
+    // 被 place 跳过的作业，GitHub 记下的名字是没求值的整段表达式（真实记录见运行 46404988656），也可能就是 -skipped 名字。
+    skippedExpression: { jobs: (list) => job(list, 'trivy', { name: "needs.place.outputs.run == 'true' && 'trivy' || 'trivy-skipped'", conclusion: 'skipped' }) },
+    skippedName: { jobs: (list) => job(list, 'trivy', { name: 'trivy-skipped', conclusion: 'skipped' }) },
+    failed: { stagingRun: (run) => ({ ...run, conclusion: 'failure' }), jobs: (list) => job(list, 'trivy', { conclusion: 'failure' }) },
+    inFlight: { stagingRun: (run) => ({ ...run, status: 'in_progress', conclusion: null }), jobs: (list) => job(list, 'trivy', { status: 'in_progress', conclusion: null }) },
+    actorNotListed: { stagingRun: (run) => ({ ...run, actor: { id: 41898282, login: 'github-actions[bot]', type: 'Bot' } }) },
+    actorNotBot: { stagingRun: (run) => ({ ...run, actor: { ...run.actor, type: 'User' } }) },
+    jobMissing: { jobs: (list) => ({ total_count: list.total_count - 1, jobs: list.jobs.filter((j) => j.name !== 'trivy') }) },
+  };
+  const want = { skippedExpression: 'staging_required_job_skipped', skippedName: 'staging_required_job_skipped', failed: 'staging_run_not_passed',
+    inFlight: 'staging_run_in_flight', actorNotListed: 'staging_run_actor', actorNotBot: 'staging_run_actor', jobMissing: 'staging_required_jobs_not_passed' };
+  for (const [name, github] of Object.entries(cases)) {
+    const got = await runPlace(t, LINUX_WF, github);
+    assert.deepEqual([got.run, got.reason], ['true', want[name]], name);
+  }
+  assert.equal(new Set(Object.values(want)).size, 5, '跳过、失败、没结束、触发者、缺名字各一个原因码');
+  // 推 main 的不是仓库主人或列车名单里的 bot：不读，照跑。
+  const stranger = await runPlace(t, LINUX_WF, { actor: 'someone' });
+  assert.deepEqual([stranger.run, stranger.reason, stranger.calls.length], ['true', 'push_context_not_eligible', 0]);
+});
+
+test('C2④ 读运行列表超时、403 或读作业表失败 → run=true，place 照常写输出、不抛', async (t) => {
+  const cases = {
+    timeout: [{ routes: { runs: () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); } } }, 'github_request_threw@staging_runs'],
+    forbidden: [{ routes: { runs: () => reply(403, { message: 'Resource not accessible by integration' }) } }, 'github_request_failed@staging_runs:403'],
+    jobsForbidden: [{ routes: { jobs: () => reply(403, {}) } }, 'github_request_failed@staging_jobs:403'],
+    garbled: [{ routes: { runs: () => reply(200, { total_count: 'x' }) } }, 'staging_run_listing_incomplete'],
+  };
+  for (const [name, [github, reason]] of Object.entries(cases)) {
+    const got = await runPlace(t, WINDOWS_WF, github);
+    assert.deepEqual([got.run, got.reason], ['true', reason], name);
+  }
+});
+
+test('C2⑥ 合并提交（不在任何暂存引用上跑过）→ run=true；暂存推送本身不读、照名单判', async (t) => {
+  for (const workflow of [LINUX_WF, WINDOWS_WF]) {
+    const merged = await runPlace(t, workflow, { stagingRun: () => null });
+    assert.deepEqual([merged.run, merged.reason], ['true', 'staging_run_missing'], workflow);
+  }
+  // 推到 main 以外的分支上的同一提交（比如 PR 分支）不算。
+  const elsewhere = await runPlace(t, LINUX_WF, { stagingRun: (run) => ({ ...run, head_branch: 'claude/some-pr' }) });
+  assert.deepEqual([elsewhere.run, elsewhere.reason], ['true', 'staging_run_missing']);
+  const staging = await runPlace(t, LINUX_WF, { ref: 'refs/heads/clued-train/staging' });
+  assert.deepEqual([staging.run, staging.reason, staging.calls.length], ['true', null, 0], '暂存推送不调复用判定');
+  const other = await runPlace(t, 'clued-targeted-tests.yml');
+  assert.deepEqual([other.run, other.reason, other.calls.length], ['true', 'push_context_not_eligible', 0], '表外的工作流不判');
 });
 
 const LABELS = ['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312'];
