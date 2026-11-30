@@ -2566,6 +2566,34 @@ test('the plan step hands the pending list to the call; a halt, an unreadable ha
   }
 });
 
+// The halt record is read by artifact name, and any workflow run in the repository (a pull request's included) can
+// upload under that name. Only a record written by a run of this repository on main counts: the filter the plan step
+// hands to gh runs here as written, through jq. Hosted Linux always has jq; elsewhere the case runs when jq is there.
+const JQ_PRESENT = spawnSync('jq', ['--version'], { encoding: 'utf8' }).status === 0;
+test('the plan step reads the halt record only from an unexpired artifact of a main run of this repository',
+  { skip: process.platform !== 'linux' && !JQ_PRESENT }, async () => {
+    const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8'));
+    const script = caller.jobs.plan.steps.find((step) => step.id === 'plan').run;
+    const filter = /--jq '([^']+)'/.exec(script)?.[1];
+    assert.ok(filter, 'the jq filter of the plan step');
+    const artifact = (id, created_at, run, expired = false) => ({ id: id * 10, name: 'clued-migrate-halt', expired, created_at,
+      workflow_run: { id, repository_id: 1001, head_repository_id: 1001, head_branch: 'main', head_sha: 'a'.repeat(40), ...run } });
+    const select = (artifacts) => {
+      const result = spawnSync('jq', ['-r', filter], { input: JSON.stringify({ total_count: artifacts.length, artifacts }), encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    const onMain = artifact(101, '2026-12-01T01:00:00Z', {});
+    const onBranch = artifact(102, '2026-12-01T02:00:00Z', { head_branch: 'claude/some-branch' });
+    const fromFork = artifact(103, '2026-12-01T03:00:00Z', { head_repository_id: 2002 });
+    const expired = artifact(104, '2026-12-01T04:00:00Z', {}, true);
+    // Newer records from a branch, from another repository's head and an expired one do not displace the main record.
+    assert.equal(select([expired, fromFork, onBranch, onMain]), '101');
+    assert.equal(select([onMain, artifact(105, '2026-12-01T05:00:00Z', {})]), '105', 'the newest main record');
+    assert.equal(select([onBranch, fromFork, expired]), '', 'no record of a main run: no halt');
+    assert.equal(select([]), '');
+  });
+
 test('a migration whose SQL fails leaves the halt record as clued-migrate-halt for the next plan', () => {
   const apply = releaseSteps.find((s) => s.name === 'Apply the named migrations');
   assert.match(apply.text, /migrate-halt\.json/);
