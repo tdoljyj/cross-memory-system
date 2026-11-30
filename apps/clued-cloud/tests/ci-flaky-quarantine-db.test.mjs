@@ -10,7 +10,7 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { GATEWAY_ROLE, FLAKY_QUARANTINE_SIGNATURE, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';
 
-// Flaky tests on the server (migration 20261130153000_ci_flaky_quarantine_v1, Task 53bab9eb, plan
+// Flaky tests on the server (migration 20261130160000_ci_flaky_quarantine_v1, Task 53bab9eb, plan
 // PLAN-cicd-endstate-v3-20261130 section 2.2 庚′): the train records each run's "red, then green on the run
 // again" fingerprints; one fingerprint on 3 different days, the last within 3 days, enters the quarantine
 // list and opens a Clued defect; 3 days without a failure releases it and closes the defect. Jobs read the
@@ -18,7 +18,7 @@ import { GATEWAY_ROLE, FLAKY_QUARANTINE_SIGNATURE, assertGatewayCloseoutBoundary
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(root, '..', '..');
-const MIGRATION = '20261130153000_ci_flaky_quarantine_v1.sql';
+const MIGRATION = '20261130160000_ci_flaky_quarantine_v1.sql';
 const REPO = 'tdoljyj/cross-memory-system';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');

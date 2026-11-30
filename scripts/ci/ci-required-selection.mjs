@@ -477,7 +477,7 @@ export function readKnownFailures(file = KNOWN_FAILURES_PATH) {
 // and passed when its command ran again in full (passesAgain) and a quarantined test that failed are each written, with
 // knownKey's fingerprint and the warning the job showed, as one JSON line to FLAKY_RECORD_DIR under RUNNER_TEMP: the artifact
 // the train reads after a run on S and records on the server (clued_private.ci_flaky_record_v1). The quarantine list is the
-// server's (20261130153000_ci_flaky_quarantine_v1.sql): a test on it still runs and is recorded, and its failure (the same
+// server's (20261130160000_ci_flaky_quarantine_v1.sql): a test on it still runs and is recorded, and its failure (the same
 // suite, file, names and failure fingerprint) does not fail its command. The job reads the list once at its start through the
 // anonymous read QUARANTINE_RPC (withQuarantine) and hands it to every suite of the job (lanes, the candidate pass) in the file
 // QUARANTINE_FILE_VARIABLE names. An aid that fails only does nothing: a list that cannot be read is an empty list, said in one

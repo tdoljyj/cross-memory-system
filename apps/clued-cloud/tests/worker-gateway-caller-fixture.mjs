@@ -36,7 +36,7 @@ export const PR_MERGED_EVENT_SIGNATURE = 'clued_work_pr_merged_event_v1(jsonb)';
 export const PR_LIFECYCLE_REPORT_SIGNATURE = 'clued_work_pr_lifecycle_report_v1(text,jsonb)';
 // Whether a universal node package is accepted (20261125100000): one anon reader, no token, read only.
 export const FLEET_ACCEPT_STATUS_SIGNATURE = 'clued_fleet_accept_status_v1(text)';
-// The CI flaky quarantine list (20261130153000): one anon reader, no token, read only.
+// The CI flaky quarantine list (20261130160000): one anon reader, no token, read only.
 export const FLAKY_QUARANTINE_SIGNATURE = 'clued_ci_flaky_quarantine_v1()';
 export const RENEW_SIGNATURES = ['clued_ci_connection_renew_trust_v1(uuid,uuid,text,text)', 'clued_ci_connection_renew_v1(jsonb)'];
 
@@ -74,7 +74,7 @@ export async function snapshotCallerCatalog(db) {
 // doors (20261106090000), the Worker due query (20261118090000), the anon
 // connection-self reader (20261118100000), the PR merge event (20261118213000) and the anon PR lifecycle report
 // (20261119140000), the anon fleet acceptance reader (20261125100000) and the anon CI flaky quarantine
-// reader (20261130153000). These are exactly those
+// reader (20261130160000). These are exactly those
 // privileges; a later successor that adds one names it here.
 export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ...RENEW_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
