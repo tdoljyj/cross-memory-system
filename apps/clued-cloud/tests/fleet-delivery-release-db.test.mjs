@@ -917,8 +917,8 @@ test('封存前同源兜底，封存后正常交班只给当前包，旧包能�
       const reinstall = await maintenance(db.anon, primary, request(89), sha('fixture-primary'));
       assert.equal(reinstall.operation_id, id(89));
       assert.equal((await reserve()).reinstall_eligible, true, '重装资格提示仍由实际摘牌入口复核');
-      await assert.rejects(maintenance(db.anon, primary, request(90), sha('fixture-primary')),
-        /fleet_maintenance_operation_conflict/, '同一目标不允许另一个操作抢占已有摘牌');
+      // 重装不分代：已为同一目标摘牌的节点换一个操作再摘牌不算冲突（同代重装也是删干净再装）。
+      assert.equal((await maintenance(db.anon, primary, request(90), sha('fixture-primary'))).operation_id, id(90));
     } finally { await db.anon.query('rollback'); }
     await admin.query(`update clued_private.ci_node_liveness_v1 set reported_state='HALTED',readable_state='HALTED',readable_at=last_heartbeat_at,
       halted_since=now()-interval '6 minutes' where node_id=$1`, [standby]);
@@ -1707,6 +1707,125 @@ test('4 阶段四上一封存包取得真实列车租约', async t => {
     await upkeep();
     assert.equal(await dbValue(admin,'select generation::int v from clued_private.ci_train_lease_v1 where user_id=$1',[user]), 2);
   });
+});
+
+test('甲′：摘牌期探测答不合格、同目标可再摘牌、回岗不授常驻节点、已接受封版的节点自动取得资格', async t => {
+  const d = await sharedTrainFixture(t);
+  const f = d.db, { admin, user, project } = f;
+  const node = await d.addNode('v2 重装节点');
+  await d.enableV2();
+  await installReleaseDoor(f);
+  await seedSealedPackage(f, 26, installedSource);
+  const current = await seedSealedPackage(f, 27, d.source, { commit: d.sha('source') });
+  const beat = async (receipt = 'fresh receipt') => {
+    const at = (await dbValue(admin, 'select clock_timestamp() v')).toISOString();
+    const reply = await d.legacy(node, { action: 'ci_node_heartbeat', state: 'NORMAL', mode: 'STANDBY', probe: 'not-held',
+      service_running: true, snapshot_age_seconds: 0, ci_source_manifest_sha256: d.source,
+      fleet_delivery: { ...testDelivery(node.id, d.source, 27, at), installReceiptSha256: sha(receipt) },
+      fleet_runtime: { idle: true, selfcheckAt: at } });
+    assert.equal(reply.status, 'ok', JSON.stringify(reply));
+  };
+  const request = (action, operation) => dbValue(admin, 'select clued_private.fleet_maintenance_request_v1($1,$2,$3) v',
+    [user, node.binding, { action, node_id: node.id, binding_generation: 1, grant_id: current.grantId,
+      method: 'reinstall', operation_id: operation, sole_node_agreed: true }]);
+  const seen = async () => { const reply = await d.command(node, 'role_probe'); return [reply.on_duty, reply.stop_scope]; };
+  const nodeRow = () => d.one(admin, `select state,qualification_status,qualification_source,publisher_approved,hardening_observed,
+    eligible_until>clock_timestamp() eligible from clued_private.ci_nodes_v1 where node_id=$1`, [node.id]);
+  const roles = () => dbValue(admin, `select count(*)::int v from clued_private.binding_roles_v1
+    where user_id=$1 and binding_id=$2 and purpose='resident-node'`, [user, node.binding]);
+  await beat('receipt before reinstall');
+  assert.deepEqual(await seen(), [true, 'none']);
+  assert.equal(await roles(), 0);
+
+  await t.test('T5 摘牌期探测答不合格', async () => {
+    await request('delist', id(721));
+    assert.deepEqual(await seen(), [false, 'node'], '摘牌期节点仍自称合格，重装后回不了岗');
+  });
+  await t.test('G5 已为同一目标摘牌的节点，换一个操作再摘牌不算冲突', async () => {
+    const again = await request('delist', id(722));
+    assert.equal(again.operation_id, id(722), JSON.stringify(again));
+  });
+  // 生产现场：节点登记还是待批准、资格未验证、没有资格期限。
+  await admin.query(`update clued_private.ci_nodes_v1 set state='pending',qualification_status='unverified',qualification_verified_at=null,
+    qualification_expires_at=null,eligible_until=null,publisher_approved=false,hardening_observed=false,qualification_source=$2
+    where node_id=$1`, [node.id, d.sha('source before the accepted seal')]);
+  await t.test('T6 重装验证通过后回岗，不再授“常驻节点”', async () => {
+    await request('verify_started', id(722));
+    await admin.query("update clued_private.fleet_maintenance_v1 set verify_started_at=clock_timestamp()-interval '1 second' where node_id=$1", [node.id]);
+    await beat();
+    await admin.query('select clued_private.fleet_maintenance_tick_v1($1)', [user]);
+    assert.equal((await request('status', id(722))).state, 'returned');
+    assert.equal(await roles(), 0, '装回来又被标成当班');
+    assert.equal(await dbValue(admin, 'select clued_private.ci_node_on_duty_v1($1,$2,$3,$4) v', [user, project, node.id, node.binding]), false);
+  });
+  await t.test('资格不靠旧资格行：在已接受封版上回岗的节点自动转为已批准，照常上报即合格', async () => {
+    await beat();
+    const approved = await nodeRow();
+    assert.deepEqual([approved.state, approved.qualification_source, approved.publisher_approved, approved.qualification_status],
+      ['active', d.sha('source'), true, 'unverified'], JSON.stringify(approved));
+    const facts = await d.one(admin, `select n.identity_fingerprint,n.encryption_fingerprint,n.profile_sha256,l.list_version::int,l.list_sha256
+      from clued_private.ci_nodes_v1 n,clued_private.ci_node_list_current_v1(n.user_id,n.project_id) l where n.node_id=$1`, [node.id]);
+    const payload = { schema: 'clued.ci-node-qualification/1', report: { schema: 'clued.ci-node-qualification-report/1',
+      tool: { name: 'fixture', version: '1' }, generated_at: (await dbValue(admin, 'select clock_timestamp() v')).toISOString(),
+      host: { os: 'windows', tpm_present: false }, keys: { identity_fingerprint: facts.identity_fingerprint,
+        encryption_fingerprint: facts.encryption_fingerprint, identity_key_origin: 'software', encryption_key_origin: 'software' },
+      source: { commit: d.sha('source'), manifest_sha256: null }, profile_sha256: facts.profile_sha256 },
+    node_list_version: facts.list_version, node_list_sha256: facts.list_sha256, hardening_observed: true };
+    const qualified = await dbValue(admin, 'select clued_private.ci_node_qualify_v1($1,$2,$3,$4,$5) v',
+      [user, project, node.id, payload, sha(JSON.stringify(payload))]);
+    assert.equal(qualified.status, 'qualified', JSON.stringify(qualified));
+    const ready = await nodeRow();
+    assert.deepEqual([ready.qualification_status, ready.hardening_observed, ready.eligible], ['verified', true, true]);
+    assert.deepEqual(await seen(), [true, 'none'], '回岗并取得资格后下一次探测即转合格');
+  });
+});
+
+test('甲′：首装节点没有维护往返，在已接受封版上自检通过的心跳即转为已批准', async t => {
+  const d = await sharedTrainFixture(t);
+  const f = d.db, { admin, user } = f;
+  const node = await d.addNode('v2 首装节点');
+  await d.enableV2();
+  await installReleaseDoor(f);
+  await seedSealedPackage(f, 26, installedSource);
+  await seedSealedPackage(f, 27, d.source, { commit: d.sha('source') });
+  // 首装现场：登记待批准、资格未验证、从没摘过牌。
+  await admin.query(`update clued_private.ci_nodes_v1 set state='pending',qualification_status='unverified',qualification_verified_at=null,
+    qualification_expires_at=null,eligible_until=null,publisher_approved=false,hardening_observed=false,qualification_source=$2
+    where node_id=$1`, [node.id, d.sha('source before the accepted seal')]);
+  assert.equal(await dbValue(admin, 'select count(*)::int v from clued_private.fleet_maintenance_v1 where user_id=$1', [user]), 0);
+  const at = (await dbValue(admin, 'select clock_timestamp() v')).toISOString();
+  const reply = await d.legacy(node, { action: 'ci_node_heartbeat', state: 'NORMAL', mode: 'STANDBY', probe: 'not-held',
+    service_running: true, snapshot_age_seconds: 0, ci_source_manifest_sha256: d.source,
+    fleet_delivery: { ...testDelivery(node.id, d.source, 27, at), installReceiptSha256: sha('first install receipt') },
+    fleet_runtime: { idle: true, selfcheckAt: at } });
+  assert.equal(reply.status, 'ok', JSON.stringify(reply));
+  const row = await d.one(admin, 'select state,qualification_source,publisher_approved from clued_private.ci_nodes_v1 where node_id=$1', [node.id]);
+  assert.deepEqual([row.state, row.qualification_source, row.publisher_approved], ['active', d.sha('source'), true], JSON.stringify(row));
+});
+
+test('甲′ ③：托管执行者占的那一行不进舰队收件人，也不算真节点的同伴', async t => {
+  const d = await sharedTrainFixture(t);
+  const f = d.db, { admin, user } = f;
+  const node = await d.addNode('v2 真节点');
+  await d.enableV2();
+  await installReleaseDoor(f);
+  await seedSealedPackage(f, 26, installedSource);
+  await seedSealedPackage(f, 27, d.source, { commit: d.sha('source') });
+  const candidate = { version: 'g000028', repository: repo, scope: 'global', commit: sha('commit g000028').slice(0, 40),
+    sourceSha256: d.source, archiveSha256: sha('g000028'), requestSha256: sha('requestg000028'), kitSha256: sha('kit') };
+  const registry = async () => (await dbValue(admin, 'select clued_private.fleet_delivery_registry_v1($1) v', [candidate])).nodes;
+  // 交付预检只把 recipientExclusion 为空的登记当收件人（delivery-preflight.mjs）；同伴名单按同一个视图取。
+  const seen = async () => ({
+    recipients: (await registry()).filter(item => item.recipientExclusion === null).map(item => item.id),
+    others: (await dbValue(admin, 'select clued_private.fleet_node_target_v1($1,$2) v', [user, node.id]))?.other_sources,
+  });
+  const before = await seen();
+  assert.deepEqual(before, { recipients: [node.id], others: [] }, JSON.stringify(before));
+  const hx = await d.hostedExecutor();
+  assert.equal(hx.probe.status, 'ok', JSON.stringify(hx.probe));
+  assert.deepEqual(await seen(), before, '托管执行者那一行被当成了舰队收件人或真节点的同伴');
+  const row = (await registry()).find(item => item.id === hx.id);
+  assert.equal(row.recipientExclusion, 'FLEET_RECIPIENT_INACTIVE', JSON.stringify(row));
 });
 
 test('舰队故障交班与安装恢复', async t => {

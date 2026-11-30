@@ -283,6 +283,20 @@ test('片 3：按 Native 队序立即封存落后 main 的三个已授权成员'
   assert.equal(e.W.refs.has('heads/clued-train/staging.tmp'), false);
 });
 
+test('丙′：服务端批上限 5 时一拍组 5 成员批；上限 4 而队里只有 2 个时当拍组 2 成员批，不等人凑批', async t => {
+  const CHAIN5 = Object.freeze({ landing: 'push', batchMax: 5, batchChain: true, unreadable: false });
+  const five = await sharedTrain(t, { queue: [930, 931, 932, 933, 934], batchMax: 5 });
+  five.trainLanding = CHAIN5;
+  await stage10(five);
+  assert.deepEqual(five.shared.batch?.members.map(m => m.pr), [930, 931, 932, 933, 934], '上限 5：五个可上车成员一批');
+  assert.equal(five.shared.batch.state, 'waiting_checks');
+  const two = await sharedTrain(t, { queue: [940, 941], batchMax: 4 });
+  two.trainLanding = CHAIN5;
+  await stage10(two);
+  assert.deepEqual(two.shared.batch?.members.map(m => m.pr), [940, 941], '组批取 min(上限, 可上车数)，当拍就开');
+  assert.equal(two.shared.batch.state, 'waiting_checks');
+});
+
 test('片 3：组合红由另一台继续同一前缀，基础设施失败不拆批', async t => {
   const e = await sharedTrain(t);
   await stage10(e);
@@ -386,11 +400,12 @@ test('片 3：成员关闭、换 H 或发生真实合并冲突时不封存受影
   });
 });
 
-async function sharedTrain(t, { appScans = SCANS } = {}) {
+// queue: Native 队序；batchMax: 服务端 work_pending 答的批上限（丙′：1..5 自适应）。
+async function sharedTrain(t, { appScans = SCANS, queue = [920, 922, 921], batchMax = 3 } = {}) {
   const bad = set => set.has('920') && set.has('922');
-  const e = await world(t, { prs: [920, 921, 922], behind: 2, bad, appScans });
-  e.W.pulls.get(922).autoMerge = false;
-  const members = [920, 922, 921].map(pr => ({ pr, headSha: e.head(pr), claimId: claimOf(pr), fence: 3, epoch: 1 }));
+  const e = await world(t, { prs: [...queue].sort((a, b) => a - b), behind: 2, bad, appScans });
+  if (e.W.pulls.has(922)) e.W.pulls.get(922).autoMerge = false;
+  const members = queue.map(pr => ({ pr, headSha: e.head(pr), claimId: claimOf(pr), fence: 3, epoch: 1 }));
   const s = e.shared = { batch: null, owner: null, staged: [], splits: [], rejected: [], outcome: 'pending', bad,
     effects: multiDutyGitHub({ now: e.clock }) };
   const scope = { tenantId: claimOf(20), projectId: claimOf(21), repositoryId: 1, targetBranch: 'main' };
@@ -413,7 +428,7 @@ async function sharedTrain(t, { appScans = SCANS } = {}) {
   s.controller = node => ({ protocolVersion: 2, scope,
     async command({ action, ...p }) {
       switch (action) {
-        case 'work_pending': return { status: 'ok', policy_version: 'test-policy', batch_max: 3,
+        case 'work_pending': return { status: 'ok', policy_version: 'test-policy', batch_max: batchMax,
           work: s.batch && (!s.owner || Date.parse(s.batch.expiresAt) <= e.now)
             ? [{ action: 'batch_acquire', batchId: s.batch.batchId, state: s.batch.state,
             member_count: s.batch.members.length }] : [], active_batch: s.batch !== null, queue: members.map((member, i) => ({ ...member, position: i + 1, sequence: i })) };

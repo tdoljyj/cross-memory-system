@@ -2050,7 +2050,8 @@ test('a migration selects the production-schema check; ordinary documentation se
   assert.deepEqual(selectSuites('migration-verify', [replay], 'linux').suites, ['production-schema']);
   assert.deepEqual(selectSuites('migration-verify', [replay], 'win32').suites, []);
   for (const file of ['ci-connection-self-db.test.mjs', 'fixtures/ci-connection-self-v1.json',
-    'merge-train-rollout-db.test.mjs', 'merge-train-handover-db.test.mjs', 'merge-train-landing-db.test.mjs']) {
+    'merge-train-rollout-db.test.mjs', 'merge-train-handover-db.test.mjs', 'merge-train-landing-db.test.mjs',
+    'train-executor-db.test.mjs']) {
     assert.deepEqual(selectSuites('migration-verify', ['apps/clued-cloud/tests/' + file]).suites, ['production-schema']);
   }
   const scanStart = SUITE_COMMANDS['production-schema'].find(({ argv }) => argv[1] === '--test' && argv.includes('{db-concurrency}'));
@@ -2063,7 +2064,8 @@ test('a migration selects the production-schema check; ordinary documentation se
     'tests/ci-connection-self-db.test.mjs', 'tests/binding-role-single-reader-db.test.mjs',
     'tests/integration-runtime-derivation-db.test.mjs', 'tests/db-security-hygiene-db.test.mjs',
     'tests/storage-runtime-authority-db.test.mjs', 'tests/work-claims-pr-end-release-db.test.mjs',
-    'tests/merge-train-rollout-db.test.mjs', 'tests/merge-train-handover-db.test.mjs', 'tests/merge-train-landing-db.test.mjs']);
+    'tests/merge-train-rollout-db.test.mjs', 'tests/merge-train-handover-db.test.mjs', 'tests/merge-train-landing-db.test.mjs',
+    'tests/train-executor-db.test.mjs']);
   const docs = selectSuites('migration-verify', ['docs/README.md']);
   assert.deepEqual(docs.suites, []);
   assert.match(docs.reason, /no file this check covers changed/);

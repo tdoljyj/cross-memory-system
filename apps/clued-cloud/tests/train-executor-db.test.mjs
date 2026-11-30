@@ -1,0 +1,389 @@
+// 甲′ 服务端执行者入口与丙′ 批上限自适应的服务端事实（规划 PLAN-cicd-endstate-v3-20261130 第 2.2 节）。
+// 全部走真实签名网关与真实托管入口（clued_work_verify_v1 的 hosted_train_command），库为隔离库。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { drill, probe, landReadyBatch, batchOf } from './merge-train-rollout-db.test.mjs';
+import { limits } from './ci-scheduling-stage1-fixture.mjs';
+import { workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
+
+const leaseOf = ({ work_key, generation, lease_version }) => ({ work_key, generation, lease_version });
+const membersOf = (...items) => items.map(item => ({ pr: item.pr, headSha: item.head_sha, claimId: item.claim_id,
+  fence: item.claim_fence, epoch: item.execution_epoch }));
+
+// 托管准入的服务端判定，照托管门的真实次序：先把 PR 认到任务上，再问“这个提交能不能进 main”。
+async function hostedVerify(d, item) {
+  const hosted = { tokenHash: d.db.token };
+  const pr = { pr_ref: `${d.repository}#${item.pr}`, head_sha: item.head_sha, base_sha: d.sha('base'), target_branch: 'main' };
+  await d.legacy(hosted, { action: 'resolve_pr_claim', ...pr, read_only: false });
+  return d.legacy(hosted, { claim_id: item.claim_id, ...pr });
+}
+
+// 夹具主认领上授权一个 PR 头（只组批不落地时够用：落地会把认领结清）。
+async function subject(d, pr) {
+  const value = d.head(pr);
+  await d.authorize(value);
+  return value;
+}
+
+// 要落地的成员各用自己的任务与认领：落地后 claim_adopt 结清的是该成员自己的认领。
+async function claimed(d, pr) {
+  const { gateway, token, committed } = d.db;
+  const task = committed(await workerGatewayRpc(gateway, 'clued_record_mutate', token, { operation: 'create', record_type: 'task',
+    record_schema_version: 1, lifecycle_status: 'active', scope: d.scope, idempotency_key: d.uuid(), authority: 'observed',
+    confidence_reason: 'synthetic train executor fixture', source_refs: [], source_unavailable_reason: 'fixture',
+    mutation: { title: `Train executor fixture ${pr}`, content: 'Synthetic database fixture only.',
+      type_fields: { execution_bucket: 'next' }, relations: {} } })).target_refs[0].id;
+  const result = committed(await workerGatewayRpc(gateway, 'clued_work_claim_v1', token, { scope: d.scope, idempotency_key: d.uuid(),
+    task_id: task, write_set: [`work/train-executor-fixture/${pr}/**`], holder_session_ref: `train-executor-fixture-${pr}` }));
+  const { execution_epoch: epoch } = await d.one(d.admin, 'select execution_epoch from clued_private.work_claims_v1 where claim_id=$1',
+    [result.claim.claim_id]);
+  const item = { pr, head_sha: d.sha(`s7-head-${pr}`), claim_id: result.claim.claim_id, claim_fence: Number(result.claim.fence),
+    execution_epoch: Number(epoch) };
+  committed(await workerGatewayRpc(gateway, 'clued_work_renew_v1', token, { scope: d.scope, action: 'authorize_head',
+    claim_id: item.claim_id, fence: item.claim_fence, lease_version: result.claim.lease_version,
+    ...(result.lease_key ? { lease_key: result.lease_key } : {}), repository: d.repository, head_sha: item.head_sha,
+    target_branch: 'main', pr_number: pr, idempotency_key: d.uuid() }));
+  const admitted = await hostedVerify(d, item);
+  assert.deepEqual([admitted.verdict, admitted.train_queue], ['ADMITTED', 'queued'], JSON.stringify(admitted));
+  return item;
+}
+
+async function setup(t, { nodes = 1, landingRef = true, activateExecution = true } = {}) {
+  const d = await drill(t, { activateExecution });
+  const fleet = [];
+  for (let i = 0; i < nodes; i++) fleet.push(await d.addNode(`executor-node-${i}`));
+  await d.enableV2({ landingRef });
+  await d.hostedConnection();
+  const joins = async () => (await d.admin.query(`select pr::int,head_sha,state from clued_private.ci_train_work_v2
+    where project_id=$1 and action='merge_queue_join' order by pr`, [d.project])).rows;
+  const setLimit = value => d.admin.query(`insert into clued_private.ci_train_batch_limit_v1 as l
+    (user_id,project_id,repository_id,target_branch,batch_max) values($1,$2,$3,'main',$4)
+    on conflict (user_id,project_id,repository_id,target_branch) do update set batch_max=excluded.batch_max`,
+  [d.user, d.project, d.repositoryId, value]);
+  // 节点准入领了没发成：判定已出，租约到期，没有结清的检查。
+  async function abandon(node, item) {
+    const acquired = await d.command(node, 'head_acquire', item);
+    assert.equal(acquired.status, 'leased', JSON.stringify(acquired));
+    const admitted = await d.command(node, 'verify_head', { ...leaseOf(acquired), base_sha: d.sha('base'), changed_paths: d.paths });
+    assert.equal(admitted.verdict, 'ADMITTED', JSON.stringify(admitted));
+    await d.admin.query(`update clued_private.ci_train_work_v2 set expires_at=clock_timestamp()-interval '1 millisecond'
+      where work_key=$1`, [acquired.work_key]);
+  }
+  return { d, nodes: fleet, joins, setLimit, abandon };
+}
+
+// ①
+test('甲′ ①：托管执行者入口只收用途为“其他”的 ci-admission 托管连接，别的连接拒且换不走托管行', async t => {
+  const { d } = await setup(t);
+  const hx = await d.hostedExecutor();
+  assert.equal(hx.probe.status, 'ok', JSON.stringify(hx.probe));
+  const bound = () => d.one(d.admin, 'select binding_id,binding_generation::int from clued_private.ci_nodes_v1 where node_id=$1', [hx.id]);
+  const before = await bound();
+  assert.equal(before.binding_id, d.db.binding);
+  // 另一条 ci-admission 在效的连接，用途不是“其他”（节点的连接就是这样）。
+  const tokenHash = d.digest('resident-node purpose connection');
+  const { id: binding } = await d.one(d.admin, `insert into public.clued_agent_bindings
+    (user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    values($1,'synthetic','resident purpose connection',$2,array['context:read'],array['*']) returning id`, [d.user, tokenHash]);
+  await d.admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
+    select user_id,$2,role,clock_timestamp(),granted_receipt_id,clock_timestamp(),'resident-node'
+    from clued_private.binding_roles_v1 where binding_id=$1 and role='ci-admission' and revoked_at is null`, [d.db.binding, binding]);
+  const resident = { hosted: true, tokenHash, source: hx.source };
+  const failures = [];
+  for (const purpose of ['resident-node', 'unspecified']) {
+    await d.admin.query(`update clued_private.binding_roles_v1 set purpose=$2 where binding_id=$1 and role='ci-admission'`, [binding, purpose]);
+    for (const action of ['role_probe', 'work_pending']) {
+      const reply = await d.command(resident, action);
+      if (reply.status !== 'rejected' || reply.error_code !== 'admission_binding_required')
+        failures.push(`${purpose} ${action} ${JSON.stringify(reply)}`);
+    }
+    const after = await bound();
+    if (after.binding_id !== before.binding_id || after.binding_generation !== before.binding_generation)
+      failures.push(`${purpose} 用途的连接把托管行换绑到了自己名下 ${JSON.stringify(after)}`);
+    await d.admin.query('update clued_private.ci_nodes_v1 set binding_id=$2,binding_generation=$3 where node_id=$1',
+      [hx.id, before.binding_id, before.binding_generation]);
+  }
+  assert.deepEqual(failures, []);
+  // 用途为“其他”的托管连接照收。
+  assert.equal((await d.command(hx, 'role_probe')).status, 'ok');
+});
+
+// ②
+test('甲′ ②：托管执行者能把队首成员退回（queue_action_acquire、merge_slot_return、work_release），后一个成员照常组批', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const first = await subject(d, 1787), second = await subject(d, 1788);
+  for (const item of [first, second]) assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const queued = async () => (await d.command(hx, 'work_pending')).queue.map(item => item.pr);
+  assert.deepEqual(await queued(), [1787, 1788]);
+  // 队首 PR 不可合：列车运行时的 returnMember 依次发这三条。
+  const grant = await d.command(hx, 'queue_action_acquire', { ...first, purpose: 'merge_slot_return' });
+  assert.equal(grant.status, 'leased', JSON.stringify(grant));
+  const returned = await d.command(hx, 'merge_slot_return', { ...leaseOf(grant), evidence_digest: d.digest('PR_NOT_MERGEABLE') });
+  assert.notEqual(returned.status, 'rejected', JSON.stringify(returned));
+  const released = await d.command(hx, 'work_release', leaseOf(grant));
+  assert.ok(released.status !== 'rejected' || released.error_code === 'ci_work_lease_stale', JSON.stringify(released));
+  assert.deepEqual(await queued(), [1788], '队首没退出去，托管列车卡在它身上');
+  assert.deepEqual((await s.joins()).map(item => [item.pr, item.state]), [[1787, 'released'], [1788, 'completed']]);
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(second) });
+  assert.deepEqual([batch.state, batch.members?.map(item => item.pr)], ['forming', [1788]], JSON.stringify(batch));
+});
+
+// ④
+test('甲′ ④：模式单值、翻转、停靠计数、重判单、影子一致性、节点在班原因表与函数都不存在；执行者与批上限两张表在', async t => {
+  const d = await drill(t);
+  const { rows } = await d.admin.query(`
+    select 'table '||c.relname found from pg_class c join pg_namespace s on s.oid=c.relnamespace
+      where s.nspname in ('clued_private','public') and c.relkind in ('r','v','m','p')
+        and (c.relname like 'ci_admission_mode%' or c.relname like 'ci_admission_rejudge%' or c.relname like 'ci_admission_node_duty%')
+    union all
+    select 'function '||p.proname from pg_proc p join pg_namespace s on s.oid=p.pronamespace
+      where s.nspname in ('clued_private','public') and (p.proname like 'ci_admission_mode%' or p.proname like '%admission_flip%'
+        or p.proname like 'ci_admission_rejudge%' or p.proname like 'ci_admission_agreement%' or p.proname like 'ci_admission_node_duty%'
+        or p.proname in ('ci_admission_landed_v1','ci_admission_advance_v1','ci_admission_issued_v1','ci_admission_inquiry_v1',
+          'ci_admission_void_batches_v1','ci_admission_is_hosted_v1','ci_admission_cfg_v1'))
+    union all
+    select 'column '||a.attrelid::regclass||'.'||a.attname from pg_attribute a
+      where a.attname in ('parked_streak','agreement_reported_at','agree_heads','unclaimed','unissued_heads') and not a.attisdropped
+        and a.attrelid in (select c.oid from pg_class c join pg_namespace s on s.oid=c.relnamespace where s.nspname='clued_private')
+    order by 1`);
+  assert.deepEqual(rows.map(row => row.found), [], '模式、翻转、计数类的表、函数或列仍在');
+  const present = await d.one(d.admin, `select to_regclass('clued_private.ci_train_executor_v1') is not null executor,
+    to_regclass('clued_private.ci_train_batch_limit_v1') is not null batch_limit`);
+  assert.deepEqual(present, { executor: true, batch_limit: true });
+});
+
+// ⑤
+test('甲′ ⑤：批上限 5 时一个批登记 5 个成员成功，6 个被拒', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const items = [];
+  for (const pr of [1783, 1784, 1785, 1786, 1787, 1788]) {
+    const item = await subject(d, pr);
+    assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+    items.push(item);
+  }
+  await s.setLimit(5);
+  assert.equal((await d.command(hx, 'work_pending')).batch_max, 5);
+  const five = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(...items.slice(0, 5)) });
+  assert.deepEqual([five.state, five.members?.length], ['forming', 5], JSON.stringify(five));
+  assert.equal((await d.command(hx, 'batch_cleanup', batchOf(five))).state, 'invalidated');
+  const six = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(...items) })
+    .catch(error => ({ thrown: error.message }));
+  assert.notEqual(six.state, 'forming', JSON.stringify(six));
+  assert.match(JSON.stringify(six), /CI_COMMAND_INVALID|ci_command_invalid|22023/i, JSON.stringify(six));
+  assert.equal((await d.one(d.admin, `select count(*)::int n from clued_private.ci_train_batches_v2
+    where project_id=$1 and jsonb_array_length(members)>5`, [d.project])).n, 0);
+});
+
+// 丙′
+test('丙′：连续整批落地 5 批上限 1、2、3、4、5、5；随后顶层批真红 → 2，再红 → 1，再红 → 1', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const limit = async () => (await d.command(hx, 'work_pending')).batch_max;
+  const seen = [await limit()];
+  let base = d.sha('base'), pr = 1800;
+  for (let round = 0; round < 5; round++) {
+    const item = await claimed(d, pr++);
+    const staged = await d.stage(hx, item, { baseSha: base });
+    assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
+    const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+    await landReadyBatch(d, hx, acquired, staged);
+    base = staged.testSha;
+    seen.push(await limit());
+  }
+  assert.deepEqual(seen, [1, 2, 3, 4, 5, 5], '整批落地 +1、封顶 5');
+  assert.equal(d.github.totals().mainUpdates, 5);
+
+  // 真红：必需运行终态失败，按批的证据发拆半（≥2 成员）或单成员清理（TRAIN_LANDING_CHECK_FAILED）。
+  const red = async (items, { baseSha }) => {
+    const staged = await d.stage(hx, items, { baseSha });
+    const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+    assert.ok(acquired.requiredRunsSha256, JSON.stringify(acquired));
+    const run = staged.runs[0];
+    const terminal = { testSha: run.testSha, checkName: run.checkName, platform: run.platform, policyVersion: run.policyVersion,
+      runId: run.runId, attempt: run.attempt, appId: run.appId, checkRunId: run.checkRunId };
+    const evidence = { ...batchOf(acquired), testSha: staged.testSha, evidence_digest: d.digest(`red ${staged.testSha}`),
+      requiredRunsSha256: acquired.requiredRunsSha256, terminal };
+    if (items.length > 1) {
+      const split = await d.command(hx, 'batch_bisect', evidence);
+      assert.equal(split.state, 'forming', JSON.stringify(split));
+      // 拆出的前缀子批不是顶层批：清掉它不动上限，也给下一批让出目标。
+      const child = await d.one(d.admin, 'select batch_id,generation::int from clued_private.ci_train_batches_v2 where parent_batch_id=$1',
+        [staged.batchId]);
+      const cleaned = await d.command(hx, 'batch_cleanup', { batchId: child.batch_id, generation: child.generation });
+      assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+    } else {
+      const cleaned = await d.command(hx, 'batch_cleanup', { ...evidence, reason: 'TRAIN_LANDING_CHECK_FAILED',
+        observedBaseSha: baseSha, hard_cap_minutes: 90 });
+      assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+    }
+  };
+  const queue = [];
+  for (let i = 0; i < 5; i++) queue.push(await claimed(d, pr++));
+  await red(queue, { baseSha: base });
+  assert.equal(await limit(), 2, '5 真红减半向下取整');
+  await red(queue.slice(0, 2), { baseSha: base });
+  assert.equal(await limit(), 1, '2 真红减半');
+  await red(queue.slice(0, 1), { baseSha: d.sha('moved base after two reds') });
+  assert.equal(await limit(), 1, '最低 1');
+  assert.equal(d.github.totals().mainUpdates, 5, '真红的批没写 main');
+  const receipts = await d.one(d.admin, `select count(*)::int n from public.clued_audit_receipts where operation='ci_train_batch_limit'`);
+  assert.equal(receipts.n, 6, '每次上限变动各一张回执（+1 四次，减半两次；封顶与最低不变不出回执）');
+});
+
+test('丙′：队里只有 2 个而上限 4，批为 2 个成员，当拍就开、不等人凑批', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const items = [await subject(d, 1790), await subject(d, 1791)];
+  for (const item of items) assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  await s.setLimit(4);
+  const pending = await d.command(hx, 'work_pending');
+  assert.deepEqual([pending.batch_max, pending.queue.map(item => item.pr)], [4, [1790, 1791]], JSON.stringify(pending));
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(...items) });
+  assert.deepEqual([batch.state, batch.members?.length], ['forming', 2], JSON.stringify(batch));
+});
+
+test('丙′：批上限行只经批命令事务内的批行锁更新；配置里的 batch_max 不再决定批上限', async t => {
+  const s = await setup(t), { d } = s, [a] = s.nodes;
+  await d.admin.query(`update clued_private.ci_quota_counters_v1 set policy=jsonb_set(policy,'{merge_train_v2,batch_max}','5')
+    where project_id=$1 and row_kind='pool_policy'`, [d.project]);
+  assert.equal((await d.command(a, 'work_pending')).batch_max, 1, '配置写 5 也只从批上限行读，没有行即 1');
+  const { body } = await d.one(d.admin, `select pg_get_functiondef('clued_private.ci_train_batch_limited_v1(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)'::regprocedure) body`);
+  assert.match(body, /for update/, '批行锁先于上限行');
+  const grants = await d.one(d.admin, `select count(*)::int n from information_schema.role_table_grants
+    where table_schema='clued_private' and table_name='ci_train_batch_limit_v1' and grantee in ('anon','authenticated','service_role','clued_worker_gateway')`);
+  assert.equal(grants.n, 0);
+});
+
+test('H1：一个合格节点都没有、执行开关未启用，托管执行者从入队到批落地全程走通，落地后批上限升到 2', async t => {
+  const { d } = await setup(t, { nodes: 0, activateExecution: false });
+  const policy = () => d.one(d.admin, 'select activated_at is not null active from clued_private.work_claim_execution_policy_v1');
+  assert.equal((await policy()).active, false);
+  assert.equal((await d.one(d.admin, `select count(*)::int n from clued_private.ci_nodes_v1 x where x.project_id=$1
+    and clued_private.ci_node_ready_v1(x)`, [d.project])).n, 0, '本例要的是零个合格节点');
+  const hx = await d.hostedExecutor();
+  assert.deepEqual([hx.probe.status, hx.probe.on_duty, hx.probe.stop_scope, hx.probe.atomic_landing_qualification_ref !== null],
+    ['ok', true, 'none', true], JSON.stringify(hx.probe));
+  assert.equal((await policy()).active, true, '零节点时执行开关没人启用');
+  assert.equal((await d.one(d.admin, 'select node_id from clued_private.ci_train_executor_v1 where project_id=$1', [d.project])).node_id, hx.id);
+  assert.equal((await d.one(d.admin, 'select clued_private.ci_node_ready_v1(x) ready from clued_private.ci_nodes_v1 x where node_id=$1',
+    [hx.id])).ready, false, '托管执行者占的那一行永远不是合格节点');
+  const item = await claimed(d, 1788);
+  const staged = await d.stage(hx, item);
+  assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+  await landReadyBatch(d, hx, acquired, staged);
+  assert.equal(d.github.totals().mainUpdates, 1);
+  assert.equal((await d.command(hx, 'work_pending')).batch_max, 2);
+});
+
+test('H3：托管执行者到岗后，判准入通过的同一次调用恰入一条队；再判不增；不通过不入；到岗前不入', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const direct = await subject(d, 1787);
+  const before = await hostedVerify(d, direct);
+  assert.deepEqual([before.verdict, before.train_queue], ['ADMITTED', 'not_queued'], '没有执行者时不入队');
+  assert.deepEqual(await s.joins(), []);
+  await d.hostedExecutor();
+  const item = await subject(d, 1788);
+  const first = await hostedVerify(d, item);
+  assert.deepEqual([first.verdict, first.train_queue], ['ADMITTED', 'queued'], JSON.stringify(first));
+  assert.deepEqual(await s.joins(), [{ pr: 1788, head_sha: item.head_sha, state: 'completed' }]);
+  const again = await hostedVerify(d, item);
+  assert.deepEqual([again.train_queue, again.work_key], ['queued', first.work_key]);
+  assert.equal((await s.joins()).length, 1, '同一提交再判多入了一条');
+  const stranger = d.head(1790);
+  const refused = await hostedVerify(d, stranger).catch(error => ({ verdict: `error ${error.message}` }));
+  assert.notEqual(refused.verdict, 'ADMITTED', JSON.stringify(refused));
+  assert.equal((await s.joins()).length, 1);
+});
+
+test('H6：托管执行者的接口约定：探测答复字段齐并回显列车源码摘要；待办不下发节点的活与持有者包', async t => {
+  const s = await setup(t), { d } = s, [a] = s.nodes;
+  const hx = await d.hostedExecutor(), p = hx.probe;
+  const executor = await d.one(d.admin, 'select node_id from clued_private.ci_train_executor_v1 where project_id=$1', [d.project]);
+  assert.deepEqual([p.status, p.protocol_version, p.node_id, p.tenant_id, p.project_id, p.on_duty, p.stop_scope,
+    p.source_manifest_sha256, p.binding_generation >= 1, /^[0-9a-f-]{36}$/.test(p.atomic_landing_qualification_ref)],
+  ['ok', 2, executor.node_id, d.user, d.project, true, 'none', hx.source, true, true], JSON.stringify(p));
+  const item = await subject(d, 1788);
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  // 节点准入领了没发成，留下一条到期的判定活：它是节点的活，不派给托管执行者。
+  await s.abandon(a, await subject(d, 1789));
+  const pending = await d.command(hx, 'work_pending');
+  assert.equal(pending.status, 'ok', JSON.stringify(pending));
+  assert.equal(Object.hasOwn(pending, 'holder_package'), false);
+  assert.deepEqual(pending.work.filter(entry => entry.action !== 'batch_acquire'), []);
+  assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.headSha]), [[1788, item.head_sha]], JSON.stringify(pending.queue));
+});
+
+test('H7：成员准入在 batch_reserve 与 landing_prepare 时由服务端复核：授权没了的成员组不了批、落不了地', async t => {
+  const { d } = await setup(t);
+  const hx = await d.hostedExecutor();
+  const gone = await subject(d, 1787), kept = await subject(d, 1788);
+  for (const item of [gone, kept]) assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const revoke = item => d.admin.query(`update clued_private.work_claim_head_authorizations_v1 set revoked_at=clock_timestamp()
+    where claim_id=$1 and head_sha=$2`, [item.claim_id, item.head_sha]);
+  assert.equal((await revoke(gone)).rowCount, 1);
+  const refused = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(gone) });
+  assert.notEqual(refused.state, 'forming', JSON.stringify(refused));
+  const staged = await d.stage(hx, kept);
+  assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+  assert.equal((await revoke(kept)).rowCount, 1);
+  await assert.rejects(landReadyBatch(d, hx, acquired, staged));
+  assert.equal(d.github.totals().mainUpdates, 0);
+});
+
+test('T1：池策略写入 merge_train_v2 后再做一次池 apply，路由键仍在', async t => {
+  const d = await drill(t);
+  await d.enableV2();
+  const view = await d.db.native('clued_ci_nodes_v1', { project_id: d.project });
+  const issue = await d.db.native('clued_ci_pool_confirmation_issue_v1', { project_id: d.project, base_version: view.pool.version,
+    repository: { id: d.repositoryId, name: d.repository }, limits: limits(50), accepted_ref: 'fixture-pool-reapply' });
+  assert.equal(issue.status, 'issued', JSON.stringify(issue));
+  d.db.committed(await d.db.native('clued_ci_pool_apply_v1', { confirmation_token: issue.confirmation_token, view_digest: issue.view_digest }));
+  const { policy, routed } = await d.one(d.admin, `select policy,clued_private.ci_train_route_v2(user_id,'project:'||project_id) routed
+    from clued_private.ci_quota_counters_v1 where project_id=$1 and row_kind='pool_policy'`, [d.project]);
+  assert.equal(policy.merge_train_v2?.policy_version, 'slice-7-drill', '池 apply 之后路由键被抹掉，协议 2 静默回到旧路');
+  assert.equal(routed, true);
+});
+
+test('T2：路由开启后，用途为“其他”的托管连接仍能追平 main', async t => {
+  const d = await drill(t);
+  const item = d.head();
+  await d.authorize(item);
+  await d.enableV2();
+  const carry = () => d.legacy({ tokenHash: d.db.token }, { action: 'carry_main_merge', pr_ref: `${d.repository}#${item.pr}`,
+    from_head_sha: item.head_sha, head_sha: d.sha('main merged into H'), main_sha: d.sha('main tip'), target_branch: 'main' });
+  assert.equal((await carry()).error_code, 'ci_work_lease_stale', '“常驻节点”用途的连接仍只认协议 2 的调用');
+  await d.hostedConnection();
+  const carried = await carry();
+  assert.equal(carried.status, 'committed', JSON.stringify(carried));
+  assert.equal(carried.head_sha, d.sha('main merged into H'));
+});
+
+test('节点执行开关不等人手置位：路由开启后第一台合格节点的命令到达即自动启用', async t => {
+  const d = await drill(t, { activateExecution: false });
+  const policy = () => d.one(d.admin, 'select activated_at is not null active,qualification_commit from clued_private.work_claim_execution_policy_v1');
+  const node = await d.addNode('first-qualified-node');
+  await d.enableV2();
+  assert.deepEqual(await policy(), { active: false, qualification_commit: null }, '生产现场：未启用、无资格提交');
+  const seen = await probe(d, node);
+  assert.deepEqual([seen.on_duty, seen.stop_scope, seen.execution_start_error], [true, 'none', null], JSON.stringify(seen));
+  assert.deepEqual(await policy(), { active: true, qualification_commit: d.sha('source') });
+  const item = d.head();
+  await d.authorize(item);
+  const { effect, check } = await d.openCheck(node, item);
+  await d.finishCheck(node, effect, await d.postCheck(node, check));
+});
+
+test('/status 的资格段带服务端登记的 profile_sha256 与 verified_at，节点据此判断要不要补报资格', async t => {
+  const { d, nodes: [a] } = await setup(t);
+  const facts = await d.one(d.admin, `select profile_sha256,floor(extract(epoch from qualification_verified_at)*1000)::float8 verified_at
+    from clued_private.ci_nodes_v1 where node_id=$1`, [a.id]);
+  assert.match(facts.profile_sha256, /^[0-9a-f]{64}$/);
+  assert.ok(facts.verified_at > 0, JSON.stringify(facts));
+  const { value: status } = await d.one(d.transport, 'select public.clued_ci_node_trust_v1($1,$2) value', [a.tokenHash, a.id]);
+  assert.deepEqual([status.qualification.profile_sha256, status.qualification.verified_at], [facts.profile_sha256, facts.verified_at],
+    JSON.stringify(status.qualification));
+});
