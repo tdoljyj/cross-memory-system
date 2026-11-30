@@ -465,14 +465,15 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # Task 7ed7aa16：main 上的自动迁移以 workflow_call 调 migrate，同 md5 已应用即跳过，SQL 失败留判停记录
  # （was 359628b3… / 2726af89… / 4437d3fb…）。返修（PLAN-migrate-on-merge-addendum-20261201 §2.1）：放行条件只留
  # Owner 的 workflow_dispatch 与 push 调用的 migrate，判停只认两个正面前缀，并发组挪到 release 作业级
- # （was c3e4d7fb… / beb096e9… / 9014b376…）。
+ # （was c3e4d7fb… / beb096e9… / 9014b376…）。PLAN-migrate-assert-halt-20261201 §2.1：ASSERT 失败与延迟约束
+ # 失败同样判停（was 38f02eb5… / 控制段不变 / 92a8235d…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': '38f02eb5b526e511d4ab9ce5f4332ede2efb1b41a8a95ff2fe7c483938a45496',
+                                       'workflow_sha256': '607f24f1cbbbdd89e1adef777af58fedc3031627e43701bc87b6dafbd0995937',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': 'efd5a834aca33eb52ddf1b717491addf79ca65dbd5655168db97e5636ac8f41b',
-                                                     'jobs': {'release': '92a8235d4e0c88ed636e87f7036f7ab813390a6eb81012072463f49c628a50c9'}}}}
+                                                     'jobs': {'release': '57ffb1d8998a6311edbdf7a78fe104fa8efa5ae10485bf69586ab8b3548a9073'}}}}
 
 # The preceding clued-merge-slot-ci.yml pin recorded the home-linux-01 retirement
 # (Owner Decision 2907d858). That change removed the one "Clued handover hook
