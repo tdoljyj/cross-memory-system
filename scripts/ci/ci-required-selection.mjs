@@ -47,10 +47,11 @@
 //     logs: each key's median, leaving out values under 3 seconds. When
 //     hosted-required.yml goes (S8), --shard goes; the table and the packing
 //     stay for the lanes (FABLE-ci-duration-node-side-20261124, 做法 2).
-//   node scripts/ci/ci-required-selection.mjs --run-prepush --root <tree>
+//   node scripts/ci/ci-required-selection.mjs --run-prepush --root <tree> [--base <commit>]
 //     runs PREPUSH_COMMANDS (a few static checks, seconds) in <tree>: the push entry's check of the tree a push would
 //     merge into main. Exit 0 all passed, 1 a command failed (named with its failed tests), 3 one could not run.
-//     No suite slot, no application dependencies (runPrepush).
+//     --base is what {base} expands to (the push entry gives the remote main tip); without it a command that compares
+//     with the base does not run. No suite slot, no application dependencies (runPrepush).
 // The suite run modes (--run, --run-selected, --write-known, --run-files) wait for a machine-wide suite slot outside GitHub Actions.
 import { spawn as spawnAsync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -336,6 +337,12 @@ export function appDependencyGap(root, needs, env = process.env) {
 const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 const RESIDENT = 'work/independent-ci-resident-v1';
 const SOURCE_V2 = 'work/actions-hosted-migration/independent-ci-v1';
+// The real-clock debt list only shrinks against the base, and the static rules hold (Task 11092b8b;
+// PLAN-main-red-ci-base-sha-20261124 §4). One object, in the clued-cloud suite, in PREPUSH_COMMANDS and after a --run-files
+// run (withClockScan): it takes no test file, so --run-files never kept it, and a change went red only once pushed
+// (Task 77e88395, PLAN-targeted-balanced-allocation-20261130 §15). The whole tree is scanned: a helper a named test
+// imports and a test file nobody named count too.
+export const CLOCK_SCAN_COMMAND = { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] };
 export const SUITE_COMMANDS = {
   'retrigger-counter': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/retrigger-counter.test.mjs'] }],
   'compute-panel': [{ cwd: '.', argv: [PYTHON, '-I', '-B', 'tests/test_compute_panel.py'] }],
@@ -408,9 +415,8 @@ export const SUITE_COMMANDS = {
     // the job's base from here (Task 700f2b68; PLAN-main-red-real-repo-20261124 §4.3). Last, so the units before it keep their
     // shard numbers; one command, run whole, so one shard runs it.
     { cwd: '.', argv: ['node', 'scripts/ci/check-tests-covered.mjs', '--base', '{base}'] },
-    // The real-clock debt list only shrinks against the same base, and the static rules hold (Task 11092b8b;
-    // PLAN-main-red-ci-base-sha-20261124 §4): after the coverage check, so the units before it keep their shard numbers.
-    { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] },
+    // The real-clock scan (CLOCK_SCAN_COMMAND): after the coverage check, so the units before it keep their shard numbers.
+    CLOCK_SCAN_COMMAND,
   ],
   'production-schema': [
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
@@ -434,6 +440,8 @@ export const SUITE_COMMANDS = {
 export const PREPUSH_COMMANDS = [
   { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] },
   ...SUITE_COMMANDS['runner-budget-policy'],
+  // Red a whole CI round twice on 11-30 (Task 77e88395): seconds, git and the standard library; its {base} is --base.
+  CLOCK_SCAN_COMMAND,
 ];
 export const PREPUSH_TIMEOUT_MS = 120_000;
 // Exit codes of --run-prepush: 0 all passed, 1 a command failed (the push entry refuses), PREPUSH_ERROR_EXIT a command timed
@@ -1222,8 +1230,9 @@ async function whereFilesRun(files, root) {
 // (expandArgv, testEnv, resolveCommand). Unlike --run it is not a suite run: it does not go through --run-files, does not
 // link or install an application's dependencies (linkSuiteDependencies) and does not wait for a machine-wide suite slot:
 // the commands take seconds together, and the slots keep heavy suites from crowding the node's production CI. Every
-// command runs, each with a PREPUSH_TIMEOUT_MS timeout; a red one is named with the tests that failed.
-export function runPrepush(root, { env = process.env, spawn = spawnSync, log = console.log, platform = process.platform,
+// command runs, each with a PREPUSH_TIMEOUT_MS timeout; a red one is named with the tests that failed. base is what {base}
+// expands to: without it such a command cannot be expanded and does not run (never a red).
+export function runPrepush(root, { base, env = process.env, spawn = spawnSync, log = console.log, platform = process.platform,
   commands = PREPUSH_COMMANDS, timeoutMs = PREPUSH_TIMEOUT_MS, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '') } = {}) {
   // One verdict at the end: a red command is a clear red even when a later one timed out, did not start, could not be
   // expanded or threw (the push entry refuses only on exit 1 with a "prepush 红：" line); no red but a command that did
@@ -1236,7 +1245,7 @@ export function runPrepush(root, { env = process.env, spawn = spawnSync, log = c
     try {
       let argv;
       try {
-        argv = expandArgv(command.argv, { cwd, root, hosted: false });
+        argv = expandArgv(command.argv, { cwd, root, base, hosted: false });
       } catch (error) {
         throw new Error(`cannot be expanded: ${error.message}`);
       }
@@ -1294,7 +1303,7 @@ export function runPrepush(root, { env = process.env, spawn = spawnSync, log = c
     for (const name of tests) log(`  失败的测试：${name}`);
   }
   for (const line of notRun) log(`  另有没跑成的：${line}`);
-  log(`复现：node scripts/ci/ci-required-selection.mjs --run-prepush --root ${root}`);
+  log(`复现：node scripts/ci/ci-required-selection.mjs --run-prepush --root ${root}${base ? ` --base ${base}` : ''}`);
   return 1;
 }
 
@@ -1451,6 +1460,35 @@ async function runTargetedFiles(id, { root, env, files, onlyNamed, runtimeReader
   }
   log('run-files ' + id + ': ' + named.size + ' 个点名文件，新增 ' + additions + '，待其他平台套件 ' + plan.deferred.length +
     '，退出 ' + status + ' —— 定向结果，不是套件结论');
+  return status;
+}
+
+// --run-files, then the real-clock scan (CLOCK_SCAN_COMMAND) on the whole tree, run as --run-prepush runs it (Task 77e88395,
+// PLAN-targeted-balanced-allocation-20261130 §15). Its base is the run's: read before the tests start, as the targeted run
+// reads its own. Exit code: a run that is not 0 keeps its code; a green run with a red scan is 1. Interrupted, no base, or a
+// scan that does not run (a tree without the scan) leaves the run's code and says so. Outside the suite slot: seconds.
+const pinnedBase = async (root) => (await import('./check-tests-covered.mjs')).namedTargetInputs(root, []).base;
+function scanClock(root, base, log) {
+  const script = CLOCK_SCAN_COMMAND.argv[1];
+  if (!existsSync(path.join(root, CLOCK_SCAN_COMMAND.cwd, script))) {
+    log(`run-files 时钟扫描没跑成：树里没有 ${script}`);
+    return null;
+  }
+  log(`run-files 时钟扫描（推送前检查的同一条命令，全树对基准 ${base}）：`);
+  return runPrepush(root, { base, commands: [CLOCK_SCAN_COMMAND], log });
+}
+export async function withClockScan(root, run, { log = console.log, pinBase = pinnedBase, scan = scanClock } = {}) {
+  let base = null;
+  try {
+    base = await pinBase(root);
+  } catch (error) {
+    log(`run-files 时钟扫描未跑：读不到基准（${error.message}），退出码只看测试`);
+  }
+  const status = await run();
+  if (base === null || status === LOCAL_INTERRUPTED_EXIT) return status;
+  const scanned = scan(root, base, log);
+  if (scanned === 1) return status === 0 ? 1 : status;
+  if (scanned !== 0) log('run-files 时钟扫描没跑成，退出码只看测试');
   return status;
 }
 
@@ -2654,7 +2692,7 @@ export function writeShardSeconds(logs, { file = SHARD_SECONDS_PATH, log = conso
   return 0;
 }
 
-const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|clued-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> | --write-shard-seconds <log> [<log>...]';
+const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|clued-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> [--base <commit>] | --write-shard-seconds <log> [<log>...]';
 export const LOCAL_TIMEOUT_EXIT = 75;
 const LOCAL_INTERRUPTED_EXIT = 130;
 
@@ -2747,8 +2785,14 @@ async function main(argv, env = process.env) {
       console.error(`run-prepush: needs the tree to check: --run-prepush --root <tree>\n${USAGE}`);
       return 2;
     }
+    const baseIndex = argv.indexOf('--base');
+    const base = baseIndex >= 0 ? argv[baseIndex + 1] : undefined;
+    if (baseIndex >= 0 && (!base || base.startsWith('--'))) {
+      console.error(`run-prepush: --base takes the commit the tree is compared with: --base <commit>\n${USAGE}`);
+      return 2;
+    }
     try {
-      return runPrepush(path.resolve(tree), { env });
+      return runPrepush(path.resolve(tree), { env, base });
     } catch (error) { // an exception is "did not run" (PREPUSH_ERROR_EXIT), never the red exit 1 the push entry refuses on
       console.error(`run-prepush: did not run: ${error.message}`);
       return PREPUSH_ERROR_EXIT;
@@ -2784,7 +2828,7 @@ async function main(argv, env = process.env) {
       console.error('run-files: --runtime-reader <读取者测试绝对路径> 须和 --only-named 一起使用，且只可传入一次');
       return 2;
     }
-    return runTargetedFiles(id, { root, env, files: named, onlyNamed, runtimeReader });
+    return withClockScan(root, () => runTargetedFiles(id, { root, env, files: named, onlyNamed, runtimeReader }));
   }
   const writeIndex = argv.indexOf('--write-known');
   if (writeIndex >= 0) {
