@@ -1,0 +1,24 @@
+{
+  "schema": "clued.agent-contract-task-create-placement-successor/1",
+  "source_version": 67,
+  "target_version": 68,
+  "source_document_normalized_sha256": "5ad2f6a557d48c778887ff096d2b249042d8545ecd20d293bd18c8862565e2ba",
+  "target_document_normalized_sha256": "3e6d324bb899382d4e09f836fa4b7a1b3617f9a9a7266b5b1805923d9af67598",
+  "edits": [
+    {
+      "id": "version",
+      "before": "Contract version: 67",
+      "after": "Contract version: 68"
+    },
+    {
+      "id": "capture-row",
+      "before": "| New work the Owner wants tracked: a bug, a follow-up | `task` create with `execution_bucket` | `user_explicit` |",
+      "after": "| New work the Owner wants tracked: a bug, a follow-up | `task` create | `user_explicit` |"
+    },
+    {
+      "id": "create-rule",
+      "before": "2. `create` requires `mutation.title`, `mutation.content`, the type field in `mutation.type_fields` (`rationale`, `state_kind`, `execution_bucket`, `fact_kind` or `note_kind`), `source_refs` (`[]` when there are no Evidence IDs) and `source_unavailable_reason` (a truthful string, or `null`). Create active, without `base_version`. Never invent Evidence IDs.",
+      "after": "2. `create` requires `mutation.title`, `mutation.content`, `source_refs` (`[]` when there are no Evidence IDs) and `source_unavailable_reason` (a truthful string, or `null`). Decisions, states, profile facts and notes require their key in `mutation.type_fields` (`rationale`, `state_kind`, `fact_kind` or `note_kind`, respectively). Create active, without `base_version`. Never invent Evidence IDs. For ordinary Task creation, omit `execution_bucket` to use `next`. Request `now` to use the one active Task slot per account in Global or per effective project. If that slot is occupied, the new Task goes to `next`. Explicit `next`, `blocked` and `later` are used as sent. The committed Receipt returns `applied_execution_bucket` and adds `placement_reason: now_occupied` when it places the Task in `next` after a `now` request. A replay returns the original placement. Changing, restoring or moving an existing Task and confirming a native candidate promotion still enforce the requested placement."
+    }
+  ]
+}

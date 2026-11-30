@@ -4,8 +4,8 @@ export const CLUED_COMPONENTS_SCHEMA = "clued.components/1";
 export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "product": "1.6",
   "skill.clued": "1.0.25",
-  "agent-contract": "67",
-  "mcp.server": "0.9.19",
+  "agent-contract": "68",
+  "mcp.server": "0.9.20",
   "hook.runner-job-started": "1.0.9",
   "hook.runner-loader": "1.0.0",
   "hook.capture-guard": "1.0.4",
@@ -40,4 +40,4 @@ export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "script.archive-retention": "1.0.11",
   "script.merge-reconciliation": "1.0.39"
 };
-export const MCP_SERVER_VERSION = "0.9.19";
+export const MCP_SERVER_VERSION = "0.9.20";

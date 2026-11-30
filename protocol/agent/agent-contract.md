@@ -1,6 +1,6 @@
 # BeamingFace Agent Contract
 
-Contract version: 67
+Contract version: 68
 
 This file is the single normative source for how any Agent, on any Host, uses BeamingFace. The BeamingFace service serves it at `/clued-agent.md`; the `clued` Skill, repository `AGENTS.md` files and the MCP server instructions point here instead of restating it. Host- or repository-specific procedures may add steps; they never relax this contract. A working Binding or scope is required for every protected call but is never, by itself, a reason to read or write.
 
@@ -47,7 +47,7 @@ When a material outcome happens in work you are doing for the user, write it to 
 | The Owner states a standing preference or rule | `decision` with `type_fields.constraint: true`, or `profile_fact` | `user_explicit` |
 | Tracked work finishes: PR merged, migration or deployment applied, task done | Close the Task: `operation: close`, `lifecycle_status: completed`, `mutation.closure_summary` citing PR, commit or receipt. A close or restore carries only `closure_summary` and `closed_reason` in `mutation`, and no `source_refs`, `source_unavailable_reason`, `observed_at` or `confidence` | `observed` |
 | Tracked work changes state: blocked, unblocked, a named milestone reached | `update` the active Task | `observed` |
-| New work the Owner wants tracked: a bug, a follow-up | `task` create with `execution_bucket` | `user_explicit` |
+| New work the Owner wants tracked: a bug, a follow-up | `task` create | `user_explicit` |
 | A follow-up on a record that is already completed, cancelled or archived | `note` create (`note_kind: log`) with `relations: {"follows": ["<record id>"]}`. Terminal records are read-only; `restore` only when the work itself reopens, with Owner confirmation | per its main claim |
 | A recorded fact turns out wrong | `update` the active record, or supersede the decision. Never delete history | per the correction's source |
 
@@ -56,7 +56,7 @@ Not material: drafts, exploration, options the Owner has not chosen, narration o
 Rules for every capture:
 
 1. Authority is the source of the record's main claim. The Owner's own words in this conversation are `user_explicit`; send `user_confirmed: true`, because those words are the confirmation, and do not ask again. Facts you verified from a system (merge API, CI, database) are `observed`; cite the source in `confidence_reason`. Your own judgement is `inferred` with a `confidence`. Never change authority to get a write accepted.
-2. `create` requires `mutation.title`, `mutation.content`, the type field in `mutation.type_fields` (`rationale`, `state_kind`, `execution_bucket`, `fact_kind` or `note_kind`), `source_refs` (`[]` when there are no Evidence IDs) and `source_unavailable_reason` (a truthful string, or `null`). Create active, without `base_version`. Never invent Evidence IDs.
+2. `create` requires `mutation.title`, `mutation.content`, `source_refs` (`[]` when there are no Evidence IDs) and `source_unavailable_reason` (a truthful string, or `null`). Decisions, states, profile facts and notes require their key in `mutation.type_fields` (`rationale`, `state_kind`, `fact_kind` or `note_kind`, respectively). Create active, without `base_version`. Never invent Evidence IDs. For ordinary Task creation, omit `execution_bucket` to use `next`. Request `now` to use the one active Task slot per account in Global or per effective project. If that slot is occupied, the new Task goes to `next`. Explicit `next`, `blocked` and `later` are used as sent. The committed Receipt returns `applied_execution_bucket` and adds `placement_reason: now_occupied` when it places the Task in `next` after a `now` request. A replay returns the original placement. Changing, restoring or moving an existing Task and confirming a native candidate promotion still enforce the requested placement.
 3. Mutations of an existing record pass that record's `version` as `base_version`. Every operation on an existing record merges the top-level keys you send in `mutation.type_fields` and `mutation.relations` into the stored ones: omitted keys are kept, a key sent as `null` is removed, and nested values are replaced whole. Send `field_mode: "replace"` only when you mean to replace the object you send wholesale; an object you omit is kept either way. `relations.supersedes` changes only through `clued_decision_supersede`.
 4. Use a stable idempotency key built from the originating session, the subject and the outcome, for example `<origin-session>:<subject-id>:<outcome>`. Retries of the same outcome reuse it, including after an uncertain result such as a timeout, so the original operation is recovered rather than duplicated. A corrected request uses a new key.
 5. In the reply, name what you wrote in one line (record ID and Receipt). If a write fails, say that it failed and why; never describe the outcome as recorded, and never call a local file or Markdown note a saved BeamingFace record.

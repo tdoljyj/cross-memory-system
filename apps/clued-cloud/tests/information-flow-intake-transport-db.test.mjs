@@ -51,7 +51,7 @@ test('vendored M0-C security fixtures are byte-identical to the frozen parent', 
 });
 
 test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OAuth dispatch, grants',
-  { timeout: 240000 }, async () => {
+  { timeout: 240000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-if-s2-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
@@ -403,6 +403,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     [userId, sha256(rawBinding)])).rows[0].id;
     const sessions = new Map([['account-jwt', '{}'], ['delegated-jwt', '{"client_id":"delegated-oauth"}']]);
     const external = [];
+    const recordWrites = [];
     let dropNextResponse = false;
     const previousFetch = globalThis.fetch;
     globalThis.fetch = async (input, init = {}) => {
@@ -419,6 +420,9 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       const keys = Object.keys(body);
       if (!claims && token !== gatewayToken) {
         return Response.json({ code: 'PGRST301', message: 'invalid JWT' }, { status: 401 });
+      }
+      if (rpc === 'clued_record_mutate' || rpc === 'clued_user_record_mutate') {
+        recordWrites.push({ rpc, input: body.p_input });
       }
       const client = claims ? human : gateway;
       if (claims) {
@@ -595,6 +599,52 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       assert.match(JSON.stringify(delegated.body), /direct_human_session_required/);
       assert.equal(await submissions(), count);
       assert.deepEqual(await snapshot(), baseline);
+
+      const taskInput = (typeFields) => {
+        const id = uuid();
+        return {
+          operation: 'create', id, record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
+          scope: 'global', idempotency_key: `task-placement-${id}`, authority: 'observed',
+          confidence_reason: 'Task placement fixture', source_refs: [], source_unavailable_reason: 'Synthetic fixture',
+          mutation: { title: 'Task placement', content: 'Task placement fixture', relations: {},
+            ...(typeFields === undefined ? {} : { type_fields: typeFields }) },
+        };
+      };
+      const storedTask = async (id) => (await admin.query(
+        "select type_fields->>'execution_bucket' bucket from public.clued_memories where user_id=$1 and id=$2",
+        [userId, id])).rows[0];
+      for (const [entry, rpc, send] of [
+        ['MCP', 'clued_record_mutate', (input) => call('clued_record_mutate', input)],
+        ['Owner REST', 'clued_user_record_mutate', (input) => post('/v1/records', input)],
+      ]) {
+        for (const [label, typeFields] of [['execution_bucket', {}], ['type_fields', undefined]]) {
+          await t.test(`${entry} defaults omitted ${label} to next in the write core`, async () => {
+            const input = taskInput(typeFields);
+            const before = recordWrites.length;
+            const result = await send(input);
+            assert.deepEqual(recordWrites.slice(before), [{ rpc, input }], JSON.stringify(result.body));
+            assert.equal(result.status, 200, JSON.stringify(result.body));
+            assert.equal(result.body.status, 'committed');
+            assert.equal(result.body.applied_execution_bucket, 'next');
+            assert.deepEqual(await storedTask(input.id), { bucket: 'next' });
+          });
+        }
+        await t.test(`${entry} preserves explicit later and blocked and rejects invalid buckets`, async () => {
+          for (const bucket of ['later', 'blocked']) {
+            const input = taskInput({ execution_bucket: bucket });
+            const result = await send(input);
+            assert.equal(result.body.status, 'committed', JSON.stringify(result.body));
+            assert.deepEqual(await storedTask(input.id), { bucket });
+          }
+          for (const bucket of [null, 'invalid']) {
+            const input = taskInput({ execution_bucket: bucket });
+            const result = await send(input);
+            assert.equal(result.body.status, 'rejected', JSON.stringify(result.body));
+            assert.equal(result.body.error_code, 'invalid_task_execution_bucket');
+            assert.equal(await storedTask(input.id), undefined);
+          }
+        });
+      }
     } finally {
       globalThis.fetch = previousFetch;
       await human.query("select set_config('request.jwt.claims','{}',false)");
