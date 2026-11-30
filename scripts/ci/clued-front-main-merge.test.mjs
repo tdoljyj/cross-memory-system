@@ -920,6 +920,8 @@ test('Q1: 树复用的 ancestry 工作流不触发 closed', () => {
     const source = requiredWorkflow(file).replace(/\s+#.*$/gm, '');
     const triggers = /^on:\n(?:[ \t].*\n|\n)*/m.exec(source)?.[0] ?? '';
     const pullRequest = /^  ['"]?pull_request['"]?:[^\n]*(?:\n {4}[^\n]*)*/m.exec(triggers);
+    // 丁′ (Decision 3ba39ac0): only main and clued-train/staging pushes start it; no PR run, so no closed run.
+    if (!pullRequest && admission.workflowRunsOnlyOnTrustedPushes(requiredWorkflow(file))) return false;
     assert.ok(pullRequest, `${file} 必须在 on 下声明 pull_request`);
     const types = /(?:^ {4}|[{,][ \t]*)['"]?types['"]?:\s*(\[[^\]]*\]|(?:-[^\n]+(?:\n[ \t]+-[^\n]+)*))/m.exec(pullRequest[0])?.[1];
     return /(?:^|[\s[,'"])closed(?=$|[\s\],'"])/.test(types ?? '');
@@ -927,21 +929,16 @@ test('Q1: 树复用的 ancestry 工作流不触发 closed', () => {
   assert.deepEqual(closedWorkflows, [], '树复用按 run_number 取该 head 最新的 PR 运行；closed 运行建在合入之后，会被当成最新运行，甲2 的让位就走不到');
 });
 
-test('Q2: 框架门没有作业级 if，并发组和 PR 取消条件符合约定', () => {
+// 丁′ (Decision 3ba39ac0): the required-test workflows have no gate and no PR run; one group per S, never cancelled.
+// 提交 C (PLAN-s6v3-ding-followup-20261130 第 2 条): both staging refs (clued-train/staging, clued-train/staging-hosted) group per S.
+test('Q2: 重套件工作流没有门，并发组按 S 提交分（两个暂存引用）、main 按分支分，不取消', () => {
   const sources = frameworkRequiredWorkflows.map(requiredWorkflow);
-  const group = "(github.ref == 'refs/heads/clued-train/staging' && github.sha) || github.ref }}";
-  assert.deepEqual(sources.map(source => concurrencyLine(source, 'group')), [
-    '  group: ${{ github.workflow }}-${{ github.event.pull_request.number || inputs.pr || ' + group,
-    '  group: ${{ github.workflow }}-${{ github.event.pull_request.number || ' + group,
-  ]);
-  assert.deepEqual(sources.map(source => {
-    const gateJob = admission.workflowJobs(source).find(job => job.name === 'admission-gate');
-    assert.ok(gateJob, '框架工作流必须有 admission-gate');
-    return {
-      gateHasIf: gateJob.lines.some(line => /^    ['"]?if['"]?:/.test(line)),
-      cancel: concurrencyLine(source, 'cancel-in-progress'),
-    };
-  }), frameworkRequiredWorkflows.map(() => ({ gateHasIf: false, cancel: cancelOnPr })));
+  const group = "  group: ${{ github.workflow }}-${{ (startsWith(github.ref, 'refs/heads/clued-train/') && github.sha) || github.ref }}";
+  assert.deepEqual(sources.map(source => ({
+    group: concurrencyLine(source, 'group'),
+    cancel: concurrencyLine(source, 'cancel-in-progress'),
+    gate: admission.workflowJobs(source).some(job => job.name === 'admission-gate'),
+  })), frameworkRequiredWorkflows.map(() => ({ group, cancel: '  cancel-in-progress: false', gate: false })));
 });
 
 test('R3: hosted-required still cancels PR runs and skips all jobs on close', () => {

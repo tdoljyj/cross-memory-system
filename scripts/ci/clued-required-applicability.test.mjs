@@ -3,13 +3,16 @@ import test from 'node:test';
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import {SUITES,selectSuites} from './ci-required-selection.mjs';
-import {parseWorkflowProfiles,workflowBlob,REQUIRED_TESTS_SOURCE} from './clued-workflow-profile.mjs';
+import {workflowBlob,REQUIRED_TESTS_SOURCE} from './clued-workflow-profile.mjs';
+import {prEraRequiredTestsEntry} from './fixtures/retired-gated-proof-catalogue.mjs';
 import {qualifiedCI,qualifyPrimary} from './clued-gated-proof.mjs';
 import {COMPONENT_VERSION,readRequiredApplicability,inspectRequiredApplicability,REQUIRED_SELECTOR_SOURCE} from './clued-required-applicability.mjs';
 
 const H='a'.repeat(40),B='b'.repeat(40),M='c'.repeat(40),repository='o/r',prNumber=17,runId=777,runAttempt=2;
 assert.match(COMPONENT_VERSION,/^\d+\.\d+\.\d+$/);
-const profile=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))).workflows[REQUIRED_TESTS_SOURCE.file];
+// 丁′ (Decision 3ba39ac0): the required-tests workflow has no PR run and no live catalogue entry (task b89cb5ae); the compound
+// Source this qualifier reads is its last PR-era entry.
+const profile=prEraRequiredTestsEntry(REQUIRED_TESTS_SOURCE.file).profile;
 const selector=fs.readFileSync(new URL('./ci-required-selection.mjs',import.meta.url));
 test('the selector identity comes from the sibling file bytes',()=>{
   const source=fs.readFileSync(new URL('./clued-required-applicability.mjs',import.meta.url),'utf8');

@@ -431,6 +431,28 @@ LOCAL_CALL_JOBS = {
     },
 }
 
+# Decision 3ba39ac0 (PLAN-cicd-endstate-v3-20261130 1.4, 2.2, 丁′): single-pool placement. The two required-test
+# workflows run on pushes to main and the train's staging refs only; their first job, place, answers, from
+# scripts/ci/allocation.mjs on main, where every other job runs: hosted for a public repository, the node runners for a
+# private one, hosted on clued-train/staging-hosted (the train beat's "no node runner online" ref). place itself runs
+# on exactly SINGLE_POOL_PLACE_RUNS_ON (PLAN-s6v3-ding-followup-20261130 第 2 条): the hosted slim machine for a public
+# repository or that ref, the node Linux pool otherwise, so a private repository spends no hosted minute on it. The
+# place job is also pinned by its bytes like the tables above; every other job of these files may take its runs-on from
+# place and nothing else
+# (exactly SINGLE_POOL_ROUTE, needs: place, if: place said run). No other workflow may route by expression. A file
+# of the table that no longer has its place job fails.
+SINGLE_POOL_SOURCE = "3ba39ac0"
+SINGLE_POOL_PLACE_JOB = "place"
+SINGLE_POOL_ROUTE = re.compile(r"^\$\{\{ fromJSON\(needs\.place\.outputs\.(?:linux|linux_docker|windows)\) \}\}$")
+SINGLE_POOL_CONDITION = "needs.place.outputs.run == 'true'"
+SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public' || github.ref == "
+                             "'refs/heads/clued-train/staging-hosted') && 'ubuntu-slim' || "
+                             "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}")
+SINGLE_POOL_PLACEMENT = {
+    "clued-required-tests.yml": "aa6fb90e13e9518d946c94ddc95f7fce41127d2132ca1696032e59861a03b7d3",
+    "clued-required-tests-windows.yml": "7689a7296ca3a2c9b98617a2dac0869082bd935e09c6686a16891e7b6724b326",
+}
+
 # Exact local Source-candidate successors only. The original 42 debt rows,
 # six Owner jobs and their historical hashes above remain byte-for-byte intact.
 # Matching both the entire workflow and exact predecessor map never activates
@@ -820,6 +842,7 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
     observed_owner = set()
     observed_scaffold = set()
     observed_calls = set()
+    observed_place = set()
     for filename, text in sorted(texts.items()):
         try:
             control, jobs, top = split_workflow(text)
@@ -853,6 +876,21 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
         routes = []
         for job_id, block in jobs.items():
             kind, labels = classify_route(filename, job_id, fields[job_id])
+            place_hash = SINGLE_POOL_PLACEMENT.get(filename) if job_id == SINGLE_POOL_PLACE_JOB else None
+            if place_hash:
+                observed_place.add(filename)
+                if "uses" in fields[job_id] or fields[job_id].get("runs-on", "").strip() != SINGLE_POOL_PLACE_RUNS_ON:
+                    reject(filename, "Decision " + SINGLE_POOL_SOURCE + " place job must route by repository visibility "
+                           "exactly as SINGLE_POOL_PLACE_RUNS_ON", job_id)
+                else:
+                    kind = "place"
+                if source_hash(block) != place_hash:
+                    reject(filename, "Decision " + SINGLE_POOL_SOURCE + " place job changed", job_id)
+            elif (filename in SINGLE_POOL_PLACEMENT and kind == "unknown" and "uses" not in fields[job_id]
+                    and SINGLE_POOL_ROUTE.fullmatch(fields[job_id].get("runs-on", "").strip())
+                    and scalar(fields[job_id].get("needs", "")) == SINGLE_POOL_PLACE_JOB
+                    and scalar(fields[job_id].get("if", "")) == SINGLE_POOL_CONDITION):
+                kind = "placed"
             legacy_hash = entry["jobs"].get(job_id) if entry else None
             if legacy_hash:
                 observed.add((filename, job_id))
@@ -909,10 +947,10 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
                         reject(filename, "local call target is not the job's own workflow file in this tree", job_id)
             if kind == "unknown":
                 reject(filename, "unknown, dynamic, reusable or mixed runner route is prohibited", job_id)
-            elif kind == "local-call":
+            elif kind in {"placed", "place", "local-call"}:
                 pass
             elif kind != "self-hosted":
-                if not legacy_hash and not owner_hash and not scaffold_hash:
+                if not legacy_hash and not owner_hash and not scaffold_hash and not place_hash:
                     reject(filename, "new GitHub-hosted execution is prohibited; use literal self-hosted routing", job_id)
             else:
                 if "trust-internal" not in labels:
@@ -931,6 +969,7 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
             "runs_on": [row["runs_on"] for row in routes],
             "hosted": any(row["kind"] in {"hosted", "legacy-hosted-dynamic"} for row in routes),
             "self_hosted": any(row["kind"] == "self-hosted" for row in routes),
+            "placed": any(row["kind"] == "placed" for row in routes),
             "historical_hosted_only_note": HOSTED_ONLY_ALLOWLIST.get(filename),
             "hosted_only_allowlisted": False,
             "pr_triggered": pr_triggered, "has_concurrency": bool(concurrency),
@@ -953,6 +992,11 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
         for job_id in entry["jobs"]:
             if (filename, job_id) not in observed_calls:
                 reject(filename, "removed local call job must be deleted; stale permits are prohibited", job_id)
+    for filename in SINGLE_POOL_PLACEMENT:
+        # A pinned file without its place job: its other jobs must not keep routing by place's outputs.
+        if filename in texts and filename not in observed_place:
+            reject(filename, "removed Decision " + SINGLE_POOL_SOURCE + " place job must be deleted; stale permits are prohibited",
+                   SINGLE_POOL_PLACE_JOB)
     for group, files in sorted(files_by_group.items()):
         if len(files) > 1 and group not in exempt_groups:
             for filename in sorted(files):
@@ -973,6 +1017,8 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
             "owner_decision_hosted_jobs": sum(len(entry["jobs"]) for entry in owner_hosted.values()),
             "hosted_scaffold_source": HOSTED_SCAFFOLD_SOURCE,
             "hosted_scaffold_jobs": sum(len(entry["jobs"]) for entry in scaffold.values()),
+            "single_pool_source": SINGLE_POOL_SOURCE,
+            "single_pool_place_jobs": len(SINGLE_POOL_PLACEMENT),
             "historical_hosted_only_notes": HOSTED_ONLY_ALLOWLIST,
             "concurrency_exemptions": CONCURRENCY_EXEMPTIONS,
             "shared_concurrency_groups": shared_groups,
