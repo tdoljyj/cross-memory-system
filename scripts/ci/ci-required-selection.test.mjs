@@ -1320,6 +1320,8 @@ test('Windows suite within its measured need stops with the preempt exit when ho
       needsFor: () => ({ physical: 8 * 1024 ** 3, commit: 8 * 1024 ** 3, cpu: 1 }),
       // The first guard sees the host below its suspend line; the requeued one does not.
       get suspend() { return ++guards === 1 ? Number.MAX_SAFE_INTEGER : 0; },
+      // No production job, so only the memory line can matter.
+      production: () => null,
       sample: () => ({ physical: 64 * 1024 ** 3, commit: 64 * 1024 ** 3, cpu: 32 }),
     };
     const stop = new AbortController();
