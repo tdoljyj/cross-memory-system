@@ -191,7 +191,7 @@ node R/rollout/fleet/publish.mjs prepare --commit <main 的 40 位 SHA> --dir <�
 
 正式发布使用规定的候选测试与发布准入结果。`seal --drill-receipt` 可附历史候选的合格演练回执，核对的是同一候选的 tar、Source 和 kit 摘要。使用演练保留值生成的接受文件不能成为正式 Release 资产。
 
-`prepare` 可选带 `--windows-preflight <run-id>` 核对指定的 Windows CI 结果。准备候选时始终核对候选字节和前置工具钉值。
+准备候选时始终核对候选字节和前置工具钉值。
 
 ### 4.3 接受：seal 开请求、Owner 在确认页批准、seal 封存
 

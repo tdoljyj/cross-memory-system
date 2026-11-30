@@ -102,7 +102,7 @@ import { parseArgs } from 'node:util';
 import { setTimeout as sleepFor } from 'node:timers/promises';
 import os from 'node:os';
 import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, statusReader } from './accept-door.mjs';
-import { assertWindowsPreflight, checkCandidateBytes, fetchCandidatePrerequisites, PREREQ_CACHE_ROOT, takeByDigest } from './candidate-preflight.mjs';
+import { checkCandidateBytes, fetchCandidatePrerequisites, PREREQ_CACHE_ROOT, takeByDigest } from './candidate-preflight.mjs';
 import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, sumsText } from './delivery-assets.mjs';
 import { deliverySubject } from './delivery-preflight.mjs';
 import { verifyDeliveryTree } from './delivery-reader.mjs';
@@ -969,39 +969,10 @@ async function readTransportBase({ file, version, tags, ghCommand, repo, stage }
   return { version: previous, bytes, sha256: pin.archive_sha256 };
 }
 
-// Read the exact successful Windows job, including the candidate asset tuple
-// emitted by its test. A local JSON file or a green check on another head
-// cannot authorize this release.
-function checkWindowsPreflightRun(ghCommand, repo, runId, subject) {
-  check(OPEN_RUN_ID.test(runId ?? ''), 'PREPARE_WINDOWS_PREFLIGHT_RUN_REQUIRED');
-  const api = (resource, query = '') => {
-    const reply = gh(ghCommand, ['api', 'repos/' + repo + '/actions/' + resource + query], 60_000);
-    check(reply.status === 0, 'PREPARE_WINDOWS_PREFLIGHT_UNREADABLE', { runId, resource });
-    return reply.stdout;
-  };
-  const run = JSON.parse(api('runs/' + runId));
-  check(String(run.id) === runId && run.head_sha === subject.commit && run.head_repository?.full_name === repo &&
-    run.path === '.github/workflows/clued-required-tests-windows.yml' && run.status === 'completed' &&
-    run.conclusion === 'success' && Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0,
-  'PREPARE_WINDOWS_PREFLIGHT_RUN_REFUSED', { runId, commit: subject.commit });
-  const attempt = 'runs/' + runId + '/attempts/' + run.run_attempt;
-  const { jobs } = JSON.parse(api(attempt + '/jobs', '?per_page=100'));
-  const winners = jobs?.filter(job => job.name === 'ci-suites-windows' && String(job.run_id) === runId && job.head_sha === subject.commit &&
-    job.status === 'completed' && job.conclusion === 'success' &&
-    ['self-hosted', 'windows', 'x64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312']
-      .every(label => job.labels?.some(value => value.toLowerCase() === label)));
-  check(winners?.length === 1 && Number.isSafeInteger(winners[0].id),
-    'PREPARE_WINDOWS_PREFLIGHT_JOB_REFUSED', { runId });
-  const records = api('jobs/' + winners[0].id + '/logs').split(/\r?\n/)
-    .map(line => /FLEET_WINDOWS_PREFLIGHT (\{.*\})\s*$/.exec(line)?.[1]).filter(Boolean);
-  check(records.length === 1, 'PREPARE_WINDOWS_PREFLIGHT_RECORD_REFUSED', { runId });
-  assertWindowsPreflight(JSON.parse(records[0]), { ...subject, runId });
-}
-
 // The first half of an acceptance (see the head of this file). `deps` is for tests only (the kit and the record material of a fixture node, a
 // stand-in for the archive's source-hash); the command line cannot reach it.
 export async function prepare({ version, dir, out, images = [], transportBase = null, repo = DEFAULT_REPO, index = DEFAULT_INDEX, root = DEFAULT_ROOT, ghCommand = ['gh'],
-  now = Date.now(), prereqDirectory = null, windowsPreflight, deps = {} }, beforePublish) {
+  now = Date.now(), prereqDirectory = null, deps = {} }, beforePublish) {
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(VERSION.test(version ?? ''), 'PUBLISH_VERSION_REFUSED');
   const build = await readBuild(dir);
@@ -1186,12 +1157,10 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
       checkDeliveryKit(kitBytes, candidate, deps.readKit);
       await checkStagedFiles([...releaseAssets, ...stagedCandidate.materialAssets], stagedCandidate.digests);
       await checkStagedFiles(transportAssets, transportDigests);
-      const subject = await (deps.checkCandidateBytes ?? checkCandidateBytes)({
+      await (deps.checkCandidateBytes ?? checkCandidateBytes)({
         assets: [...releaseAssets, ...stagedCandidate.materialAssets], request,
         acceptance: acceptanceOf(request, DRILL_RESERVED), directory: prereqAt, now,
       });
-      if (deps.verifyWindowsPreflight) await deps.verifyWindowsPreflight(subject);
-      else if (windowsPreflight !== undefined) checkWindowsPreflightRun(ghCommand, repo, windowsPreflight, subject);
     }
     lap(3);
     // 4. The formal entry's production reconcile (started by prepareCommit beside the build and steps 0-3) is joined before any tag, Release
@@ -1657,7 +1626,7 @@ export const exitCodeOf = r => (['FLEET_ACCEPTANCE_REJECTED', 'FLEET_ACCEPTANCE_
 
 // A completed prepare can resume against its tag, Release and acceptance door
 // even when main has advanced. A new prepare still needs exact-main admission.
-export async function publishCommit({ commit, dir, out, images, transportBase, prereqDirectory, windowsPreflight, repo = DEFAULT_REPO, index, wait = WAIT_MAX_MINUTES,
+export async function publishCommit({ commit, dir, out, images, transportBase, prereqDirectory, repo =DEFAULT_REPO, index, wait = WAIT_MAX_MINUTES,
   ghCommand = ['gh'], onPending, deps = {} }) {
   check(REPO.test(repo ?? '') && HEX40.test(commit ?? ''), 'PUBLISH_SUBJECT_REFUSED');
   check(Number.isInteger(wait) && wait >= 1 && wait <= WAIT_MAX_MINUTES, 'USAGE', { wait });
@@ -1676,7 +1645,7 @@ export async function publishCommit({ commit, dir, out, images, transportBase, p
     }
   }
   const clock = deps.clock ?? Date.now;
-  prepared ??= await prepareCommit({ commit, dir, out, images, transportBase, prereqDirectory, windowsPreflight, repo, index, ghCommand, deps, now: clock(), requireDelivery: true });
+  prepared ??= await prepareCommit({ commit, dir, out, images, transportBase, prereqDirectory, repo, index, ghCommand, deps, now: clock(), requireDelivery: true });
   const sealed = await seal({ request: prepared.request, expectedRequestSha256: prepared.requestSha256, repo, index, ghCommand,
     wait, onPending, deps, now: clock() });
   return { ...sealed, request: prepared.request, requestSha256: prepared.requestSha256,
@@ -1746,7 +1715,7 @@ export async function main(argv, deps = {}) {
     parsed = parseArgs({ args: rest, allowPositionals: true, options: { dir: { type: 'string' }, repo: { type: 'string' }, index: { type: 'string' },
       commit: { type: 'string' }, image: { type: 'string', multiple: true }, out: { type: 'string' }, request: { type: 'string' },
       'drill-receipt': { type: 'string' }, 'transport-base': { type: 'string' },
-      'prereq-directory': { type: 'string' }, 'windows-preflight': { type: 'string' }, wait: { type: 'string' } } });
+      'prereq-directory': { type: 'string' }, wait:{ type: 'string' } } });
   } catch { fail('USAGE'); }   // an option no command has (the old entry's --base, --kit, --acceptance; seal's old --decision, --receipt, --accepted-at
   //                              and --decision-record: the acceptance is the Owner's fleet.accept Grant, PLAN-accept-auto-seal-20261125 2.2)
   // the release command is gone (prepare makes the Release): `release`, with or without options, ends in USAGE below like any unknown command
@@ -1758,15 +1727,14 @@ export async function main(argv, deps = {}) {
     return values.wait === undefined ? undefined : Number(values.wait);
   };
   if (sub === 'prepare' || sub === 'publish') {
-    only('commit', 'dir', 'out', 'image', 'transport-base', 'prereq-directory', 'windows-preflight', 'repo', 'index', ...(sub === 'publish' ? ['wait'] : []));
+    only('commit', 'dir', 'out', 'image', 'transport-base', 'prereq-directory', 'repo', 'index', ...(sub === 'publish' ? ['wait'] : []));
     check(values.commit && values.dir && values.out, 'USAGE');
     const transportBase = values['transport-base'] ? path.resolve(values['transport-base']) : undefined;
     const prereqDirectory = values['prereq-directory'] && path.resolve(values['prereq-directory']);
-    const windowsPreflight = values['windows-preflight'];
     if (sub === 'publish') return publishCommit({ commit: values.commit, dir: path.resolve(values.dir), out: path.resolve(values.out),
-      images: values.image ?? [], transportBase, prereqDirectory, windowsPreflight, repo: values.repo, index: values.index, wait: wait(), ghCommand: deps.ghCommand, onPending: deps.onPending, deps });
+      images: values.image ?? [], transportBase, prereqDirectory, repo: values.repo, index: values.index, wait: wait(), ghCommand: deps.ghCommand, onPending: deps.onPending, deps });
     return (deps.prepareCommit ?? prepareCommit)({ commit: values.commit, dir: path.resolve(values.dir), out: path.resolve(values.out), images: values.image ?? [],
-      transportBase, prereqDirectory, windowsPreflight, repo: values.repo, index: values.index, ghCommand: deps.ghCommand, deps });
+      transportBase, prereqDirectory, repo: values.repo, index: values.index, ghCommand: deps.ghCommand, deps });
   }
   if (sub === 'seal') {
     only('request', 'drill-receipt', 'wait', 'repo', 'index');
