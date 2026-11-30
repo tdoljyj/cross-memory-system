@@ -545,7 +545,8 @@ test('seal refuses a request whose Source is well formed but not the Release tar
   const original = await fs.readFile(w.requestFile), request = JSON.parse(original.toString('utf8'));
   const before = await fs.readFile(w.index), n = (await uploadsOf(w)).length;
   const cases = [
-    [{ ciSourceManifestSha256: 'c'.repeat(64) }, 'ACCEPTANCE_SOURCE_NOT_THE_RELEASES'],
+    // Source 改由 open 运行重算：seal 不下载 tar，与 Release 上的请求不同即报 SEAL_REQUEST_NOT_ON_RELEASE（不同字段见下）
+    [{ ciSourceManifestSha256: 'c'.repeat(64) }, 'SEAL_REQUEST_NOT_ON_RELEASE'],
     [{ firstInstallKitSha256: 'f'.repeat(64) }, 'ACCEPTANCE_KIT_NOT_THE_ATTACHED'],
     [{ archive_sha256: 'f'.repeat(64) }, 'ACCEPTANCE_NOT_THIS_RELEASE'],
     [{ commit: 'b2'.repeat(20) }, 'ACCEPTANCE_NOT_THIS_RELEASE'],
@@ -558,6 +559,13 @@ test('seal refuses a request whose Source is well formed but not the Release tar
     await fs.writeFile(w.requestFile, JSON.stringify({ ...request, ...over }));
     await assert.rejects(w.sealIt(), { code }, code);
   }
+  // every field that differs from the Release's request is named at once, not only the first
+  await fs.writeFile(w.requestFile, JSON.stringify({ ...request, ciSourceManifestSha256: 'c'.repeat(64) }));
+  await assert.rejects(w.sealIt(), e => {
+    assert.equal(e.code, 'SEAL_REQUEST_NOT_ON_RELEASE', e.message);
+    assert.deepEqual(e.detail.fields, ['ciSourceManifestSha256']);
+    return true;
+  });
   // the index row and the request agree on another commit, the Release's release.json does not
   await fs.writeFile(w.requestFile, JSON.stringify({ ...request, commit: 'b2'.repeat(20) }));
   const text = await fs.readFile(w.index, 'utf8');
@@ -1232,7 +1240,8 @@ test('seal refuses before the door is read or a request opened: fleetRefs naming
     [withRefs({ ownerAuthorizationRef: DRILL_RESERVED.receipt }), 'ACCEPTANCE_IS_THE_DRILLS_STAND_IN'],
     [withRefs({ sourceAcceptanceRef: '00000000-0000-4000-8000-000000000001' }), 'SEAL_REQUEST_REFUSED'],
     [withRefs({ formalRoles: { gitleaks: {} } }), 'SEAL_REQUEST_REFUSED'],
-    [JSON.stringify({ ...request, ciSourceManifestSha256: 'c'.repeat(64) }), 'ACCEPTANCE_SOURCE_NOT_THE_RELEASES'],
+    // Source 改由 open 运行重算：seal 传 tar:false，请求与 Release 资产不同即报 SEAL_REQUEST_NOT_ON_RELEASE
+    [JSON.stringify({ ...request, ciSourceManifestSha256: 'c'.repeat(64) }), 'SEAL_REQUEST_NOT_ON_RELEASE'],
   ]) {
     await fs.writeFile(w.requestFile, text);
     await assert.rejects(w.sealDoor(), { code }, text.slice(0, 80));
@@ -1243,10 +1252,11 @@ test('seal refuses before the door is read or a request opened: fleetRefs naming
   await assert.rejects(w.sealDoor({ drillReceipt: receipt }), { code: 'SEAL_DRILL_RECEIPT_NOT_PASS' });
   // the request the workflow reads is the Release's asset: missing there, or other bytes, is refused before anything is opened
   await w.setState(st => { st.assets = st.assets.filter(a => a.name !== REQUEST_ASSET); });
-  await assert.rejects(w.sealDoor(), { code: 'SEAL_REQUEST_NOT_ON_RELEASE' });
+  await assert.rejects(w.sealDoor(), e => { assert.equal(e.code, 'SEAL_REQUEST_NOT_ON_RELEASE'); assert.equal(e.detail.fields, null); return true; });
+  // other bytes, the same fields: no field differs, the bytes still refuse
   const otherBytes = Buffer.from(requestBytes.toString('utf8').replace(/\n$/, '\r\n'));
   await w.setState(st => { st.assets.push({ name: REQUEST_ASSET, size: otherBytes.length, sha256: sha(otherBytes), b64: otherBytes.toString('base64') }); });
-  await assert.rejects(w.sealDoor(), { code: 'SEAL_REQUEST_NOT_ON_RELEASE' });
+  await assert.rejects(w.sealDoor(), e => { assert.equal(e.code, 'SEAL_REQUEST_NOT_ON_RELEASE'); assert.deepEqual(e.detail.fields, []); return true; });
   await w.setState(st => { st.compare = 'ahead'; });
   await assert.rejects(w.sealDoor(), { code: 'SEAL_COMMIT_NOT_ON_MAIN' });
   assert.deepEqual(w.door.reads, [], 'the door was never read');

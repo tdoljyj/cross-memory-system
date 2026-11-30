@@ -104,8 +104,8 @@ jobs:
     # own timeout-minutes; tests/production-release-gate.test.mjs checks the sum).
     # Every other mode keeps 45: the migrate steps have no step timeout, and a
     # stalled migration must not hold the concurrency group longer than before.
-    # Fleet confirmation includes replay setup, the replay, and all shared steps.
-    timeout-minutes: ${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 165 || (inputs.mode == 'fleet-accept' && inputs.fleet_operation == 'confirm') && 50 || inputs.mode == 'fleet-accept' && 10 || 45 }}
+    # The fleet release preflight replays the previous package within the 45.
+    timeout-minutes: ${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 165 || inputs.mode == 'fleet-accept' && 10 || 45 }}
     # OwnerCredential §6.1: CLUED_MIGRATION_DATABASE_URL lives in this
     # environment (Owner setting: deployment branches main only). Its database
     # login is also the release identity: only it may call the release door.
@@ -202,27 +202,6 @@ jobs:
             exit 1
           fi
           echo "Release mode: $RELEASE_MODE"
-      - name: Set up Python for interface replay
-        if: ${{ inputs.mode == 'fleet-accept' && inputs.fleet_operation == 'confirm' }}
-        timeout-minutes: 3
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: "3.12"
-      - name: Install isolated replay dependencies
-        if: ${{ inputs.mode == 'fleet-accept' && inputs.fleet_operation == 'confirm' }}
-        timeout-minutes: 6
-        working-directory: .
-        run: node scripts/ci/ci-deps.mjs install apps/clued-cloud
-      - name: Replay the previous sealed package interfaces
-        id: replay
-        if: ${{ inputs.mode == 'fleet-accept' && inputs.fleet_operation == 'confirm' }}
-        timeout-minutes: 15
-        working-directory: .
-        env:
-          NODE_OPTIONS: ''
-          FLEET_VERSION: ${{ inputs.fleet_version }}
-          FLEET_REQUEST_SHA256: ${{ inputs.fleet_request_sha256 }}
-        run: node scripts/ci/clued-fleet-accept.mjs previous-interfaces
       - name: Admit the exact fleet release commit
         if: ${{ inputs.fleet_release_run != '' }}
         timeout-minutes: 3
@@ -230,6 +209,41 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_RELEASE_SHA: ${{ inputs.expected_release_sha }}
         run: node ../../work/independent-ci-resident-v1/rollout/fleet/release-admission.mjs
+      # The prepare-triggered preflight run replays the previous sealed
+      # package's tests against this commit's migrations before anything is
+      # migrated, without credentials, and records the result for the seal
+      # transaction. A failed replay fails the run, so no migration follows.
+      - name: Set up Python for interface replay
+        if: ${{ inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
+        timeout-minutes: 3
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Install isolated replay dependencies
+        if: ${{ inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
+        timeout-minutes: 6
+        working-directory: .
+        run: node scripts/ci/ci-deps.mjs install apps/clued-cloud
+      - name: Replay the previous sealed package interfaces
+        id: replay
+        if: ${{ inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
+        timeout-minutes: 15
+        working-directory: .
+        env:
+          NODE_OPTIONS: ''
+        run: node scripts/ci/clued-fleet-accept.mjs previous-interfaces
+      - name: Record the previous package interface replay
+        if: ${{ inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
+        timeout-minutes: 3
+        working-directory: .
+        env:
+          NODE_OPTIONS: ''
+          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
+          FLEET_INTERFACE_RESULT: ${{ steps.replay.outputs.evidence }}
+        run: |
+          set -euo pipefail
+          database_url=$(node -e 'let url; try { url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL) } catch { console.error("::error::CLUED_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
+          CLUED_FLEET_DATABASE_URL="$database_url" node scripts/ci/clued-fleet-accept.mjs record-interfaces
       - name: Read the fleet migration prerequisites
         if: ${{ inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
         timeout-minutes: 3
@@ -563,8 +577,8 @@ jobs:
       # use the original request door. Newer packages can also read a private
       # projection or confirm the attached acceptance file. The Owner approves
       # through the confirmation page. Both steps use repository code only.
-      # For confirm, the delivery command checks the replay against the checked
-      # release assets, current predecessor and committed migrations before sealing.
+      # For confirm, the seal transaction finds the replay the preflight run
+      # recorded for this commit, its migrations and the current predecessor.
       - name: Check the published acceptance request
         if: ${{ inputs.mode == 'fleet-accept' }}
         timeout-minutes: 4
@@ -587,7 +601,6 @@ jobs:
           NODE_OPTIONS: ''
           CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
           CLUED_CONFIRM_ORIGIN: https://kooyumi.pixelgrav.com
-          FLEET_INTERFACE_RESULT: ${{ steps.replay.outputs.evidence }}
         run: |
           set -euo pipefail
           database_url=$(node -e 'let url; try { url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL) } catch { console.error("::error::CLUED_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')

@@ -17,7 +17,7 @@ export const PUBLISHER_PROBE_LABELS=Object.freeze(['self-hosted','Windows','X64'
 export const PUBLISHER_PROBE_CONDITION=`needs.admission-gate.outputs.admitted == 'true' && (${PUBLISHER_OWNER_CONDITION} && inputs.mode == 'host-principal-probe')`;
 export const PUBLISHER_QUALIFY_CONDITION=`needs.admission-gate.outputs.admitted == 'true' && (${PUBLISHER_OWNER_CONDITION} && (inputs.mode == 'success' || inputs.mode == 'failure' || inputs.mode == 'cancel'))`;
 const FLEET_REPLAY_KIND='fleet_replay_successor';
-const FLEET_RELEASE_TIMEOUT="${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 165 || (inputs.mode == 'fleet-accept' && inputs.fleet_operation == 'confirm') && 50 || inputs.mode == 'fleet-accept' && 10 || 45 }}";
+const FLEET_RELEASE_TIMEOUT="${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 165 || inputs.mode == 'fleet-accept' && 10 || 45 }}";
 const hash=text=>createHash('sha256').update(text).digest('hex');
 const sha=/^[a-f0-9]{40}$/,digest=/^[a-f0-9]{64}$/;
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);

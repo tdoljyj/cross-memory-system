@@ -164,9 +164,7 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
   // no case reaches the network: a prerequisite the cache lacks is a download that fails
   const downloadPrereq = async url => { throw Object.assign(new Error(`the fixture has no network: ${url}`), { code: 'TEST_NO_NETWORK' }); };
   const deps = { prereqCacheRoot, downloadPrereq, kitOf, readKit: () => ({}), fleetMaterial: async () => ({ formalRoles, installed: { ...carried, ciSourceManifestSha256: templateSource } }),
-    sourceHash: async args => { s.sourceDrafts.push(args); return { ciSourceManifestSha256: s.sourceOf }; }, readStatus,
-    previousInterfaceSubject: async () => ({ commit: '9'.repeat(40), acceptanceSha256: '7'.repeat(64) }),
-    previousInterfaces: async ({ commit, previous }) => ({ status: 'PASS', commit, previousCommit: previous.commit, files: ['prior.test.mjs'] }) };
+    sourceHash: async args => { s.sourceDrafts.push(args); return { ciSourceManifestSha256: s.sourceOf }; }, readStatus };
   if (version !== VERSION) {
     const tags = new Map(['fleet-node-2026.11.26-5444c2ac', 'fleet-node-g000023', 'fleet-node-g000024'].map(name => [name, null]));
     deps.generationTags = { list: async () => [...tags.keys()], read: async name => tags.get(name),

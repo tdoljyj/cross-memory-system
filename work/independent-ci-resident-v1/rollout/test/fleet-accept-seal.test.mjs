@@ -508,7 +508,7 @@ test('正式 publish 和旧 prepare 在新建目录、候选通过本地校验�
         assert.ok((await fs.readdir(dir)).includes(`${w.source.release_tag}.tar`));
         assert.equal(w.s.sourceDrafts.length, 1, '本地候选应已验证');
         assert.deepEqual(await w.assets(), []);
-        return { runId: '401', snapshot: command === 'publish' ? { base: true, applied: [], interfaces: { pendingDelivery: false } } : complete };
+        return { runId: '401', recorded: true, snapshot: command === 'publish' ? { base: true, applied: [], interfaces: { pendingDelivery: false } } : complete };
       },
       migrate: async (missing, requirements) => {
         assert.equal(command, 'publish');
@@ -524,7 +524,7 @@ test('正式 publish 和旧 prepare 在新建目录、候选通过本地校验�
     assert.equal(phases.filter(phase => phase === 'reconcile').length, 1);
     assert.deepEqual(result.migrationAdmission, { status: 'PASS', repository: fixtureKit().record.repository, commit: w.source.commit,
       requirementsSha256: requirementsDigest(plan), readRunId: '401', migrationRunId: command === 'publish' ? '402' : null,
-      dispatched: command === 'publish' ? [migration.file] : [] });
+      interfaceRunId: '401', dispatched: command === 'publish' ? [migration.file] : [] });
   });
 });
 
@@ -552,12 +552,24 @@ test('开单后 main 前进，重启沿原 Grant、Receipt 和请求摘要续封
   assert.deepEqual((await w.calls()).slice(before).filter(c => c.args.slice(0, 2).join(' ') === 'release create'), []);
 });
 
-test('上一包接口回放失败时，确认链接尚未开启', async t => {
-  const { w, run, links } = await publishWorld(t);
-  await assert.rejects(run({ previousInterfaces: async () => ({ status: 'FAIL' }) }),
-    { code: 'FLEET_PREVIOUS_INTERFACES_REFUSED' });
-  assert.deepEqual(await w.opens(), []);
-  assert.deepEqual(links, []);
+test('seal 减负：开单到封存不下载 tar 与角色镜像，不在本机回放上一包，也不起 project 工作流', async t => {
+  const { w, run, phases, approve, confirms } = await publishWorld(t, {
+    previousInterfaceSubject: async () => assert.fail('seal 不得读上一包封存来回放'),
+    previousInterfaces: async () => assert.fail('seal 不得在本机回放上一包接口'),
+  });
+  assert.equal((await run({}, 'prepare')).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  const before = (await w.calls()).length, prepared = phases.length;
+  const opened = await run();
+  assert.equal(opened.status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+  approve();
+  const sealed = await run();
+  assert.equal(sealed.status, 'FLEET_ACCEPTANCE_SEALED');
+  assert.equal(confirms.length, 1);
+  assert.deepEqual(phases.slice(prepared), ['confirm']);
+  const downloads = (await w.calls()).slice(before).filter(c => c.args[0] === 'release' && c.args[1] === 'download')
+    .map(c => c.args[c.args.indexOf('--pattern') + 1]);
+  assert.ok(downloads.length > 0);
+  assert.deepEqual(downloads.filter(name => name.endsWith('.tar') || name.startsWith('role-image-')), []);
 });
 
 const replayLifecycleSource = "    . ${quote(path.join(ps, 'package-lifecycle.ps1'))}\n";
@@ -652,42 +664,6 @@ test('上一包交付夹具的注入位置不匹配时拒绝回放', async t => 
   await assert.rejects(run, { message: 'FLEET_PREVIOUS_DELIVERY_FIXTURE_REFUSED' });
 });
 
-test('封存续跑复核开单所用的前包证据摘要，拒绝漂移', async t => {
-  const { w, run, approve, confirms } = await publishWorld(t);
-  let replays = 0, acceptanceSha256 = '7'.repeat(64);
-  const previousInterfaceSubject = async () => ({ commit: '9'.repeat(40), acceptanceSha256 });
-  const previousInterfaces = async ({ commit, previous }) => {
-    replays++;
-    return { status: 'PASS', commit, previousCommit: previous.commit, files: ['prior.test.mjs'] };
-  };
-  const args = { previousInterfaceSubject, previousInterfaces };
-  const opened = await run(args);
-  assert.equal(opened.status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
-  assert.match(opened.previousInterfacesSha256, /^[a-f0-9]{64}$/);
-  approve();
-  const index = await fs.readFile(w.index);
-  const uploads = (await uploadsOf(w)).length;
-  const durable = path.join(w.out, '.fleet-node-g000027.candidate');
-  const evidence = path.join(durable, `previous-interfaces-${opened.requestSha256}-${opened.previousInterfacesSha256}.json`);
-  const bytes = await fs.readFile(evidence);
-  await fs.appendFile(evidence, ' ');
-  await assert.rejects(run(args), { code: 'FLEET_PREVIOUS_INTERFACES_REFUSED' });
-  const replaced = evidence.replace(opened.previousInterfacesSha256, sha(await fs.readFile(evidence)));
-  await fs.rename(evidence, replaced);
-  await assert.rejects(run(args), { code: 'FLEET_PREVIOUS_INTERFACES_REFUSED' });
-  await fs.rename(replaced, evidence);
-  await fs.writeFile(evidence, bytes);
-  acceptanceSha256 = '8'.repeat(64);
-  await assert.rejects(run(args), { code: 'FLEET_PREVIOUS_INTERFACES_REFUSED' });
-  assert.deepEqual(confirms, []);
-  await sealedNothing(w, index, uploads);
-  acceptanceSha256 = '7'.repeat(64);
-  const sealed = await run(args);
-  assert.equal(sealed.status, 'FLEET_ACCEPTANCE_SEALED');
-  assert.equal(sealed.previousInterfacesSha256, opened.previousInterfacesSha256);
-  assert.equal(replays, 1);
-});
-
 test('已受理的开单运行终局失败且门为 none，才按准确运行编号重试', async t => {
   const { w, run } = await publishWorld(t);
   w.door.openTo = 'none';
@@ -764,50 +740,65 @@ test('确认超时后只读回精确运行和封存，已知终局失败才允�
   assert.equal(sealed.acceptanceSha256, w.door.sealedDigest);
 });
 
-test('展示确认链接后的镜像、节点入口漂移在发布端和受信确认入口均阻止封存', async t => {
-  for (const boundary of ['publisher', 'confirm']) await t.test(boundary, async t => {
+test('受信确认入口只核 GitHub 资产 digest：大资产不下载即通过，digest 为空回落下载，digest 不符即拒', async t => {
+  for (const scenario of ['clean', 'no-digest', 'image', 'bootstrap']) await t.test(scenario, async t => {
     const { w, time, run, approve, confirms, links, deps } = await publishWorld(t);
-    const changed = boundary === 'publisher' ? path.basename(w.image) : `${w.source.release_tag}.bootstrap.ps1`;
+    const changed = { image: path.basename(w.image), bootstrap: `${w.source.release_tag}.bootstrap.ps1` }[scenario];
     const replace = () => w.setState(state => {
       const asset = state.assets.find(asset => asset.name === changed);
       const bytes = Buffer.from(asset.b64, 'base64');
       bytes[0] ^= 1;
       Object.assign(asset, { b64: bytes.toString('base64'), sha256: sha(bytes) });
     });
-    if (boundary === 'confirm') {
-      const opened = await run();
-      assert.equal(opened.status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
-      approve();
-    }
+    const opened = await run();
+    assert.equal(opened.status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+    approve();
     let workflowRefusal;
+    const big = [], small = [];
     const fleetWorkflow = async (operation, candidate, details) => {
       if (operation !== 'confirm') return deps.fleetWorkflow(operation, candidate, details);
-      await replace();
+      if (changed) await replace();
       const { main } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
       const { generateKeyPairSync } = await import('node:crypto');
       const { publicKey } = generateKeyPairSync('x25519');
+      const tag = `fleet-node-${candidate.version}`;
+      let written = 0;
       const exit = await main(['input'], { GITHUB_REPOSITORY: candidate.repository, FLEET_VERSION: candidate.version,
         FLEET_REQUEST_SHA256: candidate.requestSha256, FLEET_OPERATION: 'confirm', FLEET_ACCEPTANCE_SHA256: details.acceptanceSha256,
         FLEET_DELIVERY_KEY: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') },
-      { write: () => assert.fail('漂移资产不得进入封存 SQL'), error: message => { workflowRefusal = message; } },
-      { isAncestor: () => true, isPinned: () => true, fetchImpl: async url => {
-        const asset = (await w.assets()).find(asset => asset.name === url.split('/').at(-1));
+      { write: () => { written++; }, error: message => { workflowRefusal = message; } },
+      { isAncestor: () => true, isPinned: () => true, readKit: () => fixtureKit(), fetchImpl: async url => {
+        const assets = await w.assets();
+        if (url === `https://api.github.com/repos/${candidate.repository}/releases/tags/${tag}`) {
+          return Response.json({ tag_name: tag, assets: assets.map(asset => ({ name: asset.name, size: asset.size,
+            digest: scenario === 'no-digest' && !asset.name.endsWith('.tar') && !asset.name.startsWith('role-image-') ? null
+              : `sha256:${asset.sha256}` })) });
+        }
+        const name = decodeURIComponent(url.split('/').at(-1));
+        if (name.endsWith('.tar') || name.startsWith('role-image-')) {
+          big.push(name);
+          throw new Error(`confirm must not download ${name}`);
+        }
+        small.push(name);
+        const asset = assets.find(asset => asset.name === name);
         return asset ? new Response(Buffer.from(asset.b64, 'base64')) : new Response(null, { status: 404 });
       } });
-      assert.equal(exit, 1);
-      throw Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'), { workflowCompleted: true });
+      assert.deepEqual(big, []);
+      if (exit !== 0) throw Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'), { workflowCompleted: true });
+      assert.equal(written, 1);
+      return deps.fleetWorkflow(operation, candidate, details);
     };
-    const sleep = async ms => {
-      await time.sleep(ms);
-      if (boundary === 'publisher' && links.length && w.door.status === 'pending') {
-        await replace();
-        approve();
-      }
-    };
-    await assert.rejects(run({ fleetWorkflow, sleep }), { code: boundary === 'publisher' ? 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED' : 'FLEET_DELIVERY_SEAL_NOT_CONFIRMED' });
+    if (!changed) {
+      const sealed = await run({ fleetWorkflow }).catch(error => assert.fail(workflowRefusal ?? error.message));
+      assert.equal(sealed.status, 'FLEET_ACCEPTANCE_SEALED', workflowRefusal);
+      assert.equal(confirms.length, 1);
+      if (scenario === 'no-digest') assert.ok(small.includes(`${w.source.release_tag}.bootstrap.ps1`), JSON.stringify(small));
+      else assert.ok(!small.includes(`${w.source.release_tag}.bootstrap.ps1`), JSON.stringify(small));
+      return;
+    }
+    await assert.rejects(run({ fleetWorkflow }), { code: 'FLEET_DELIVERY_SEAL_NOT_CONFIRMED' });
     assert.equal(links.length, 1);
-    if (boundary === 'confirm') assert.match(workflowRefusal, /FLEET_DELIVERY_RELEASE_ASSET_CHANGED/);
-    else assert.ok(!(await w.assets()).some(a => a.name.endsWith('.acceptance.json')));
+    assert.match(workflowRefusal, /FLEET_DELIVERY_RELEASE_ASSET_CHANGED/);
     assert.deepEqual(confirms, []);
     assert.equal(w.door.sealedDigest, undefined);
     assert.ok(!(await fs.readFile(w.index, 'utf8')).includes(GRANT));
@@ -854,26 +845,19 @@ test('出包前拒绝过期登记及被替换的暂存资产，零正式写入',
   });
 });
 
-test('一次发布自动开单和续封，登记 CAS 拒绝并发变化，失效节点只退出收件集', async t => {
-  for (const scenario of ['reply', 'restart', 'open-unknown', 'drift', 'excluded']) await t.test(scenario, async t => {
+test('一次发布自动开单和续封，封存前不再自起 project 工作流', async t => {
+  for (const scenario of ['reply', 'restart', 'open-unknown']) await t.test(scenario, async t => {
     const w = await prepWorld(t, { version: 'g000027', released: false, spawnGh: false });
     await fs.writeFile(w.state, JSON.stringify({ calls: [], assets: [], compare: 'identical', workflowLostReply: true }));
     const time = fakeTime('2026-11-27T01:00:00Z');
     w.door.status = 'none';
     if (scenario === 'open-unknown') w.door.openTo = 'none';
-    let drift = scenario === 'drift';
     const phases = [], links = [], confirms = [];
     const fleetWorkflow = async (operation, candidate, details) => {
       phases.push(operation);
       if (operation === 'preflight') {
         assert.deepEqual(await w.assets(), []);
         return stagedProjection(operation, candidate, details, time);
-      }
-      const at = new Date(time.now).toISOString();
-      if (operation === 'project') {
-        const accepted = w.door.status === 'accepted';
-        const view = fleetProjection(candidate, at, scenario === 'excluded' && accepted ? 'revoked' : null);
-        return { first: view, last: drift && accepted ? fleetProjection(candidate, at, 'revoked') : view };
       }
       assert.equal(operation, 'confirm');
       assert.deepEqual([details.grantId, details.receiptId], [GRANT, GRANT_RECEIPT]);
@@ -908,26 +892,9 @@ test('一次发布自动开单和续封，登记 CAS 拒绝并发变化，失效
       await assert.rejects(run(), { code: 'FLEET_DELIVERY_SEAL_NOT_CONFIRMED' });
       assert.ok(!(await fs.readFile(w.index, 'utf8')).includes(GRANT));
     }
-    if (drift) {
-      await assert.rejects(run(), { code: 'FLEET_DELIVERY_PREFLIGHT_REFUSED' });
-      assert.equal(confirms.length, 0);
-      assert.ok(!(await w.assets()).some(a => a.name.endsWith('.acceptance.json')));
-      const { observationOf } = await import('../../src/fleet-self-pull.mjs');
-      assert.equal(observationOf({ at: new Date(time.now).toISOString(), code: null, onDuty: false,
-        fleetTarget: { repository: fixtureKit().record.repository, version: 'g000027', archive_sha256: w.source.archive_sha256,
-          request_sha256: sha(await fs.readFile(w.requestFile)), grant_id: GRANT, receipt_id: GRANT_RECEIPT,
-          accepted_at: w.door.acceptedAt, other_sources: [] } }, fixtureKit().record.repository, time.now), null);
-      drift = false;
-    }
     const sealed = await run();
     assert.equal(sealed.status, 'FLEET_ACCEPTANCE_SEALED');
     assert.equal(sealed.grantId, GRANT);
-    if (scenario === 'excluded') {
-      assert.deepEqual(sealed.deliveryPreflight.beforeOpen.excludedNodes, []);
-      assert.deepEqual(sealed.deliveryPreflight.beforeAttach.nodes.map(row => row.node), ['DESK']);
-      assert.deepEqual(sealed.deliveryPreflight.beforeAttach.excludedNodes.map(({ node, reason }) => [node, reason]),
-        [['TURING', 'FLEET_RECIPIENT_BINDING_NOT_LIVE']]);
-    }
     assert.equal(sealed.receiptId, GRANT_RECEIPT);
     assert.equal(sealed.acceptanceSha256, confirms[0].acceptanceSha256);
     assert.equal(sha(await fs.readFile(sealed.acceptance)), sealed.acceptanceSha256);
@@ -935,8 +902,7 @@ test('一次发布自动开单和续封，登记 CAS 拒绝并发变化，失效
     assert.deepEqual(links.map(link => link.confirmUrl), [w.door.confirmUrl]);
     assert.equal((await w.opens()).length, 1);
     assert.equal(phases[0], 'admit');
-    assert.deepEqual(phases.filter(phase => phase !== 'admit').slice(0, 3), ['preflight', 'project', 'project']);
-    assert.equal(phases.filter(phase => phase === 'preflight').length, 1);
+    assert.deepEqual(phases.filter(phase => phase !== 'admit'), ['preflight', 'confirm']);
     assert.equal(confirms.length, 1);
     assert.ok((await fs.readFile(w.index, 'utf8')).includes(GRANT));
     assert.equal((await w.calls()).filter(c => c.args[0] === 'release' && c.args[1] === 'create').length, 1);
@@ -1024,7 +990,7 @@ test('第 27 代统一发布的运输附件经回读验证，部分上传后续�
     requirements: async () => [],
     read: async () => {
       reconciliation.push('read');
-      return { runId: '81', snapshot: { base: true, applied: [], interfaces: {} } };
+      return { runId: '81', recorded: true, snapshot: { base: true, applied: [], interfaces: {} } };
     },
   };
   const projections = [];
@@ -1149,7 +1115,7 @@ test('两台待定节点在心跳中断、代次混合时使用同一 Grant 封�
   assert.equal((await w.opens()).length, 1);
   assert.equal((await uploadsOf(w)).length, uploaded + 1);
   assert.equal(confirmations.length, 1);
-  assert.equal(readCount, 2);
+  assert.equal(readCount, 0, '封存前不再自起 project 工作流');
   assert.deepEqual(upgrades, []);
 });
 
@@ -1290,7 +1256,7 @@ test('accept.mjs run on the real seal: a request the workflow never opens is ROL
 
 // PLAN-accept-align-open-20261125 2.1 item 3 and 2.4 (red before: each look of run was a whole seal, which downloaded the Release's tar
 // again): the Owner not answering for the whole wait is one seal, one download, no workflow run; then the default wait (a day) likewise
-test('accept.mjs run on the real seal: the Owner does not answer for the whole wait: one download of the tar, no workflow run, ROLLOUT_WAITING_OWNER with the link', async t => {
+test('accept.mjs run on the real seal: the Owner does not answer for the whole wait: no download of the tar, no workflow run, ROLLOUT_WAITING_OWNER with the link', async t => {
   const { w, time, run, acceptExit } = await acceptWorld(t);
   w.door.status = 'pending';
   const tarsOf = calls => calls.filter(c => c.args[0] === 'release' && c.args[1] === 'download' && c.args[c.args.indexOf('--pattern') + 1] === `${TAG}.tar`).length;
@@ -1298,7 +1264,7 @@ test('accept.mjs run on the real seal: the Owner does not answer for the whole w
     const before = (await w.calls()).length, start = time.now;
     const r = await run(...extra);
     const calls = (await w.calls()).slice(before);
-    assert.deepEqual([r.status, tarsOf(calls), calls.filter(c => c.args[0] === 'workflow').length], ['ROLLOUT_WAITING_OWNER', 1, 0],
+    assert.deepEqual([r.status, tarsOf(calls), calls.filter(c => c.args[0] === 'workflow').length], ['ROLLOUT_WAITING_OWNER', 0, 0],
       `${minutes} minutes: ${JSON.stringify({ status: r.status, code: r.code ?? null, tars: tarsOf(calls) })}`);
     assert.equal(r.confirmUrl, w.door.confirmUrl);
     assert.equal(time.now - start, minutes * 60_000, `${minutes} minutes waited`);
@@ -1322,13 +1288,14 @@ test('返修 2b：open 前置校验超过预算时不派发', async t => {
     now: time.clock,
     sealOptions: { index: w.index, ghCommand: [process.execPath, w.fake], deps: {
       ...w.deps, clock: time.clock, sleep: time.sleep,
-      sourceHash: async args => {
+      // seal no longer recomputes the Source before opening; the door read is the pre-check left to run over.
+      readStatus: async (...args) => {
         await time.sleep(6 * 60_000);
-        return w.deps.sourceHash(args);
+        return w.deps.readStatus(...args);
       },
     } },
   });
-  assert.deepEqual([(await w.opens()).length, result.code, time.now - start], [0, 'FLEET_ACCEPTANCE_DEADLINE', 6 * 60_000], JSON.stringify(result));
+  assert.deepEqual([(await w.opens()).length, result.code, time.now - start], [0, 'FLEET_ACCEPTANCE_UNREADABLE', 6 * 60_000], JSON.stringify(result));
 });
 
 test('返修 2c：GitHub 校验子进程受绝对终点约束', async t => {
@@ -1412,7 +1379,7 @@ test('返修 3：连续非暂态读错', async t => {
   const calls = (await w.calls()).slice(before);
   const workflows = calls.filter(c => c.args[0] === 'workflow').length;
   const tars = calls.filter(c => c.args[1] === 'download' && c.args[c.args.indexOf('--pattern') + 1] === TAG + '.tar').length;
-  assert.deepEqual([workflows, tars, r.code], [1, 1, 'ACCEPT_DOOR_REFUSED'], JSON.stringify({ workflows, tars, status: r.status, code: r.code }));
+  assert.deepEqual([workflows, tars, r.code], [1, 0, 'ACCEPT_DOOR_REFUSED'], JSON.stringify({ workflows, tars, status: r.status, code: r.code }));
 });
 
 test('返修 3b：派发响应丢失后只读门，沿用本次已校验的包', async t => {
@@ -1492,33 +1459,6 @@ test('返修 4：冷目录封存后本机升级只下载一次 tar', async t => 
   assert.equal(r.status, 'ROLLOUT_DONE', JSON.stringify(r));
   const sealTar = (await w.calls()).slice(before).filter(c => c.args[1] === 'download' && c.args[c.args.indexOf('--pattern') + 1] === TAG + '.tar').length;
   assert.equal(sealTar + upgradeTar, 1, JSON.stringify({ sealTar, upgradeTar }));
-});
-test('登记缺口在开接受门之前阻断，零派发', async t => {
-  const w = await prepWorld(t);
-  await w.prep();
-  w.door.status = 'none';
-  const before = await fs.readFile(w.index), n = (await uploadsOf(w)).length;
-  const time = fakeTime('2026-11-25T01:00:00Z');
-  await assert.rejects(timed(w, time, { deps: { ...w.deps, readFleetRegistry: async () => ({ complete: false, nodes: [] }), clock: time.clock, sleep: time.sleep } }),
-    { code: 'FLEET_DELIVERY_PREFLIGHT_REFUSED' });
-  assert.equal((await w.opens()).length, 0);
-  await sealedNothing(w, before, n);
-});
-
-test('批准后登记快照不完整时阻断挂接受文件', async t => {
-  const w = await prepWorld(t);
-  await w.prep();
-  Object.assign(w.door, { status: 'accepted', grant: GRANT, receipt: GRANT_RECEIPT, acceptedAt: '2026-11-25T01:00:00Z' });
-  const time = fakeTime('2026-11-25T01:00:01Z');
-  const before = await fs.readFile(w.index), n = (await uploadsOf(w)).length;
-  let reads = 0;
-  const row = legacyNode('22222222-2222-4222-8222-222222222222', 'TURING', 'STANDBY', new Date(time.now).toISOString());
-  const readFleetRegistry = async candidate => ({ complete: ++reads < 3, repository: candidate.repository,
-    scope: candidate.scope, observedAt: new Date(time.now).toISOString(), nodes: [row] });
-  await assert.rejects(timed(w, time, { deps: { ...w.deps, readFleetRegistry, clock: time.clock, sleep: time.sleep } }),
-    { code: 'FLEET_DELIVERY_PREFLIGHT_REFUSED' });
-  assert.equal(reads, 3);
-  await sealedNothing(w, before, n);
 });
 test('完整的空登记集可以封存，退役和撤销节点不收件', async () => {
   const { fleetDeliveryPreflight } = await import('../fleet/delivery-preflight.mjs');

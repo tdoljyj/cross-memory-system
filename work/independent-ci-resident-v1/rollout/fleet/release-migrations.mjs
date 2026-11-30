@@ -104,6 +104,15 @@ const probes = {
     bodyContains("'reinstall_busy',clued_private.fleet_node_busy_v1(node)"))}
     and ${procedure('fleet_maintenance_request_v1(uuid,uuid,jsonb)', 'jsonb',
     bodyContains("'reinstall_eligible',clued_private.fleet_reinstall_eligible_v1(m,target)"))}`,
+  // Replay evidence is recorded by the preflight run and read back by key in the seal transaction.
+  previousInterfaceRecord: `${relation('fleet_previous_interface_evidence_v1', { user_id: 'uuid', repository: 'text', candidate_commit: 'text',
+    migrations_sha256: 'text', previous_acceptance_sha256: 'text', evidence: 'jsonb', run_id: 'text', workflow_commit: 'text',
+    checked_at: 'timestamptz' })}
+    and ${procedure('fleet_previous_interface_record_v1(jsonb)', 'jsonb', `p.provolatile = 'v' and ${callerCanExecute}`)}
+    and (case when to_regtype('clued_private.fleet_accepted_v1') is not null then
+      ${procedure('fleet_require_previous_interface_v1(jsonb,clued_private.fleet_accepted_v1)', 'jsonb', `p.provolatile = 's'
+      and ${bodyContains("select e.evidence into proof from clued_private.fleet_previous_interface_evidence_v1 e")}
+      and ${bodyContains("and e.previous_acceptance_sha256=prior.acceptance_sha256;")}`)} else false end)`,
   // The removed legacy early return leaves the maintenance lookup immediately after BEGIN.
   legacyReinstallRoute: `${procedure('fleet_probe_targets_v1(uuid,uuid)', 'jsonb',
     bodyContains('begin\n\n  select x.* into m from clued_private.fleet_maintenance_v1'))}
@@ -172,6 +181,7 @@ export function missingMigrations(requirements, snapshot) {
 
 export const requirementsDigest = requirements => sha256(JSON.stringify(requirements));
 export const SNAPSHOT_LABEL = 'CLUED_FLEET_MIGRATIONS_V1';
+export const INTERFACES_LABEL = 'CLUED_FLEET_PREVIOUS_INTERFACES_V1';
 
 export function readbackSql(requirements) {
   const quote = values => values.map(value => `'${value}'`).join(',');

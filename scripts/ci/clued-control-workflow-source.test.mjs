@@ -169,7 +169,7 @@ test('the fleet confirmation release workflow matches its exact registered Sourc
   const file='.github/workflows/clued-cloud-production-release.yml';
   const publisher=JSON.parse(fs.readFileSync(new URL('scripts/ci/clued-production-publisher-sources.json',root),'utf8'));
   const registered=publisher.workflows[file].sources.find(source=>source.source_kind==='fleet_replay_successor');
-  assert.equal(registered.workflow_blob,'ded440e635e678030ab8a1dae024983092143c17');
+  assert.equal(registered.workflow_blob,'5c693db36f734727a47c01ad102ed33b266097b6');
   assert.equal(workflowBlob(fs.readFileSync(new URL(file,root))),registered.workflow_blob);
 });
 
