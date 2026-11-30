@@ -628,7 +628,9 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
     const target = String(url);
     if (init.method === "POST" && target.endsWith("/check-runs")) posts.push(JSON.parse(init.body));
     let body, status = 200;
-    if (target.includes("/rest/v1/rpc/clued_work_verify_v1")) {
+    // PR-戊 2: Clued has no admission mode interface here (hosted mode as before).
+    if (target.endsWith("/rest/v1/rpc/clued_admission_mode_v1")) { body = { code: "PGRST202", message: "not deployed" }; status = 404; }
+    else if (target.includes("/rest/v1/rpc/clued_work_verify_v1")) {
       const input = JSON.parse(init.body).p_input;
       if (input.action === 'resolve_pr_claim') body = bindingReply(input, {
         claim_id: CLAIM, task_id: '00000000-0000-4000-8000-000000000901', context_key: 'global',
@@ -644,7 +646,7 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
     else if (target.endsWith("/access_tokens")) { body = { token: "ghs_app" }; status = 201; }
     else if (init.method === "POST" && target.endsWith("/check-runs")) { body = { id: posts.length }; status = 201; }
     else throw new Error(`Unexpected publication fixture request: ${target}`);
-    return { ok: true, status, json: async () => body, text: async () => JSON.stringify(body), headers: { get: () => null } };
+    return { ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body), headers: { get: () => null } };
   };
   const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
   const pem = privateKey.export({ type: "pkcs8", format: "pem" });
