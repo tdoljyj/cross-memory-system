@@ -1029,6 +1029,14 @@ test("reverify workflow: slim migration is admitted and retains the longer hoste
   assert.match(workflow, /cron: "17 \* \* \* \*"/, "hourly revocation re-check stays in place");
 });
 
+// Task 7ed7aa16: the migration caller has no admission gate job, so it is admitted only while a push to main is its
+// one trigger. Any other trigger (a schedule, a dispatch) brings admission_gate_missing back.
+test("clued-migrate-on-main is admitted without a gate: only a push to main starts it", () => {
+  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-migrate-on-main.yml"), "utf8");
+  assert.deepEqual(gateFindings(workflow, null), []);
+  assert.equal(admissionModule.workflowRunsOnlyOnTrustedPushes(workflow), true);
+});
+
 test("reverify (re-review 8): without the App key it reads nothing and fails", async () => {
   const { fetchImpl, calls } = reverifyScript([freshPull()], () => []);
   const result = await reverify({ env: env(), fetchImpl, workspace: ROOT });
@@ -2881,8 +2889,9 @@ test("owner review: the workflows on main that hold an environment are exactly t
   // MergeAdmission §12.1 (Owner Decision 00b71629): the usage report reads the measurement App's key from clued-admission.
   // DESIGN §80: the train front's main merge reads the clued-admission App key (update-branch and its attestation check);
   // its hosted copy for the scaffold (framework v1 §2.3) the same key in the same environment.
+  // Task 7ed7aa16: the migrate-on-main plan reads production applied history read-only in clued-release.
   assert.deepEqual(holders, ["clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-currentness-post-deploy-attestation.yml",
-    "clued-front-main-merge-hosted.yml", "clued-front-main-merge.yml", "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-executor.yml", "clued-merge-reconcile.yml", "clued-merge-slot-ci.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-work-admission-dispatch.yml",
+    "clued-front-main-merge-hosted.yml", "clued-front-main-merge.yml", "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-executor.yml", "clued-merge-reconcile.yml", "clued-merge-slot-ci.yml", "clued-migrate-on-main.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-work-admission-dispatch.yml",
     "clued-work-admission-reverify.yml", "clued-work-admission.yml"]);
 });
 

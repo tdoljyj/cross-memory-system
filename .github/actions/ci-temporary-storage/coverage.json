@@ -358,6 +358,7 @@
           ],
           "retained_artifacts": [
             "apps/clued-cloud/.sites-runtime/release-evidence/production-preflight.json\napps/clued-cloud/.sites-runtime/release-evidence/currentness-attestation.json\napps/clued-cloud/.sites-runtime/release-evidence/served-agent-contract.json\napps/clued-cloud/.sites-runtime/release-evidence/pdf-extractor.json\napps/clued-cloud/.sites-runtime/release-evidence/connect-build.json\napps/clued-cloud/.sites-runtime/release-evidence/connect-postflight.json\napps/clued-cloud/.sites-runtime/release-evidence/production-postflight.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-rollback.json\napps/clued-cloud/.sites-runtime/release-evidence/clued-production-pre-migration.dump.enc\napps/clued-cloud/.sites-runtime/release-evidence/production-backup-manifest.json\napps/clued-cloud/.sites-runtime/release-evidence/production-migrations.json\napps/clued-cloud/.sites-runtime/storage-client-source/registration.json\n",
+            "apps/clued-cloud/.sites-runtime/release-evidence/migrate-halt.json",
             "apps/clued-cloud/.sites-runtime/production-applied/production-applied.json"
           ],
           "persistent_action_caches": []
@@ -572,6 +573,31 @@
             ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json"
           ],
           "persistent_action_caches": []
+        }
+      }
+    },
+    "clued-migrate-on-main.yml": {
+      "jobs": {
+        "plan": {
+          "mode": "job-temp",
+          "purpose": "Task 7ed7aa16: reads production applied migration history read-only and lists the pending ones; retains nothing",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "migrate": {
+          "mode": "local-call",
+          "purpose": "Task 7ed7aa16: only calls the production release workflow in migrate mode; that file is classified under its own name",
+          "calls": "./.github/workflows/clued-cloud-production-release.yml"
         }
       }
     },
