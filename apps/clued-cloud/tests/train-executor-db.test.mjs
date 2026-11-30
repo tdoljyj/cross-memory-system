@@ -82,6 +82,7 @@ test('甲′ ①：托管执行者入口只收用途为“其他”的 ci-admiss
   assert.equal(before.binding_id, d.db.binding);
   // 另一条 ci-admission 在效的连接，用途不是“其他”（节点的连接就是这样）。
   const tokenHash = d.digest('resident-node purpose connection');
+  // raw-binding-grants: drill (merge-train-rollout-db) builds on schedulingFixture, which calls allowRawTestBindings(admin) after applying the migrations.
   const { id: binding } = await d.one(d.admin, `insert into public.clued_agent_bindings
     (user_id,vendor,agent_name,token_hash,scopes,context_keys)
     values($1,'synthetic','resident purpose connection',$2,array['context:read'],array['*']) returning id`, [d.user, tokenHash]);
