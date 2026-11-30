@@ -929,8 +929,10 @@ test('deploy and migrate consume an Owner Grant before they change production', 
   // probe, ledger. A file that breaks the door, or a missing grant, rolls back.
   const order = ["if md5(s) is distinct from '$expected' then raise exception",
     "if '$order' = 'consume' then", 'answer := clued_private.release_door_v1(door_input);', 'execute s;',
+    "raise exception 'migration_sql_failed: %', sqlerrm using errcode = sqlstate;",
     "if '$order' = 'install' then", "to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()')",
     "perform clued_private.storage_conflict_require_scheduler_v1();", "raise exception 'release_door_probe_failed'",
+    "raise exception 'release_door_probe_failed: %', sqlerrm using errcode = sqlstate;",
     'insert into supabase_migrations.schema_migrations', 'commit;'];
   const at = order.map((text) => apply.indexOf(text));
   assert.ok(at.every((value, index) => value >= 0 && (index === 0 || value > at[index - 1])), JSON.stringify(at));
@@ -2598,7 +2600,15 @@ test('a migration whose SQL fails leaves the halt record as clued-migrate-halt f
   const apply = releaseSteps.find((s) => s.name === 'Apply the named migrations');
   assert.match(apply.text, /migrate-halt\.json/);
   assert.match(apply.text, /clued\.migrate-halt\.v1/);
-  const upload = releaseSteps.find((s) => s.name === 'Record the migration halt');
+  // The halt goes by two positive marks (addendum §1.2): the file's own SQL failed, or the door did not answer after
+  // it ran. No list of the errors that are not the file's: an error nobody listed must not halt.
+  assert.match(apply.text, /\n +if \[ "\$status" = 1 \] && grep -Eq 'ERROR: \+\(migration_sql_failed\|release_door_probe_failed\)' "\$err"; then\r?\n/);
+  assert.doesNotMatch(apply.text, /account_not_available|release_door_input_invalid|permission denied for function release_door_v1/);
+  // A transient server condition while the file runs is not the file's fault: it passes without the mark.
+  assert.match(apply.text, /exception when others then\r?\n +if sqlstate like '40%' or sqlstate like '53%' or sqlstate like '57%' or sqlstate like '08%' or sqlstate = '55P03' then raise; end if;\r?\n +raise exception 'migration_sql_failed: %', sqlerrm using errcode = sqlstate;\r?\n/);
+  // A missing grant is the door's own answer at the start of the line, never the same words raised by a file.
+  assert.match(apply.text, /\n +if \[ "\$first" = yes \] && grep -Eq 'ERROR: \+release_grant_not_consumed' "\$err"; then\r?\n/);
+  const upload =releaseSteps.find((s) => s.name === 'Record the migration halt');
   assert.ok(upload, 'the halt upload step');
   assert.equal(upload.condition, "always() && inputs.mode == 'migrate' && steps.apply_migrations.outcome == 'failure'");
   assert.match(upload.text, /\n {10}name: clued-migrate-halt\r?\n/);
