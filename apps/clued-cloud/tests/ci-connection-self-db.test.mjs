@@ -217,10 +217,11 @@ test('定向测试准入按节点登记签发：完整迁移链和匿名 RPC', a
     refused(await ask(pending.hash, request('pending')), ['node_not_approved']);
     const gone = await node('被吊销节点');
     assert.equal((await ask(gone.hash, request('before-revoke'))).status, 'issued');
-    await f.admin.query("update clued_private.ci_nodes_v1 set state='revoked',revoked_at=clock_timestamp() where node_id=$1", [gone.id]);
+    await f.admin.query("update clued_private.ci_nodes_v1 set state='revoked' where node_id=$1", [gone.id]);
     refused(await ask(gone.hash, request('revoked')), ['node_revoked']);
-    await f.admin.query("update clued_private.ci_nodes_v1 set state='retired',revoked_at=null where node_id=$1", [gone.id]);
-    refused(await ask(gone.hash, request('retired')), ['node_retired']);
+    const left = await node('已退役节点');
+    await f.admin.query("update clued_private.ci_nodes_v1 set state='retired' where node_id=$1", [left.id]);
+    refused(await ask(left.hash, request('retired')), ['node_retired']);
     assert.equal((await rows()).length, 2);
   });
 
