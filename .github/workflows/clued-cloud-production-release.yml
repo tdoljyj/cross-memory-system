@@ -112,12 +112,12 @@ concurrency:
 
 jobs:
   release:
-    # A dispatch needs the Owner as actor and trigger. A call carries its caller's event: push and schedule come only
-    # from clued-migrate-on-main.yml on main, and only migrate mode is admitted for them.
+    # A dispatch needs the Owner as actor and trigger. A call carries its caller's event: push comes only from
+    # clued-migrate-on-main.yml on main, and only migrate mode is admitted for it, whoever pushed.
     if: >-
       github.ref == 'refs/heads/main' &&
-      ((github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) ||
-      ((github.event_name == 'push' || github.event_name == 'schedule') && inputs.mode == 'migrate'))
+      ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) ||
+      (github.event_name == 'push' && inputs.mode == 'migrate'))
     runs-on: ubuntu-24.04
     # deploy and release: at least every step plus the rollback (each has its
     # own timeout-minutes; tests/production-release-gate.test.mjs checks the sum).
