@@ -1029,6 +1029,14 @@ test("reverify workflow: slim migration is admitted and retains the longer hoste
   assert.match(workflow, /cron: "17 \* \* \* \*"/, "hourly revocation re-check stays in place");
 });
 
+// Task 7ed7aa16: the migration caller has no admission gate job, so it is admitted only while a push to main is its
+// one trigger. Any other trigger (a schedule, a dispatch) brings admission_gate_missing back.
+test("clued-migrate-on-main is admitted without a gate: only a push to main starts it", () => {
+  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-migrate-on-main.yml"), "utf8");
+  assert.deepEqual(gateFindings(workflow, null), []);
+  assert.equal(admissionModule.workflowRunsOnlyOnTrustedPushes(workflow), true);
+});
+
 test("reverify (re-review 8): without the App key it reads nothing and fails", async () => {
   const { fetchImpl, calls } = reverifyScript([freshPull()], () => []);
   const result = await reverify({ env: env(), fetchImpl, workspace: ROOT });

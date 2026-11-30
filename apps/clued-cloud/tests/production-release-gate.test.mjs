@@ -2446,15 +2446,13 @@ test('the release workflow is called only with mode, migrations and the fleet ru
   assert.equal(releaseGroupFor('migrate'), 'clued-cloud-production-release');
 });
 
-test('clued-migrate-on-main runs on every main push and every hour, plans read-only and calls migrate only with a non-empty list', async () => {
+test('clued-migrate-on-main runs on every main push, plans read-only and calls migrate only with a non-empty list', async () => {
   const text = await readFile(MIGRATE_ON_MAIN, 'utf8');
   const caller = parseWorkflow(text);
-  assert.deepEqual(Object.keys(caller.on).sort(), ['push', 'schedule', 'workflow_dispatch']);
-  // No paths filter: every landing re-plans, so a run lost to a transient failure is made up by the next one.
+  // A push to main is the only trigger (admission exempts exactly that from its gate). No paths filter: every landing
+  // re-plans, so a run lost to a transient failure is made up by the next one.
+  assert.deepEqual(Object.keys(caller.on), ['push']);
   assert.deepEqual(caller.on.push, { branches: ['main'] });
-  assert.equal(caller.on.schedule.length, 1);
-  assert.match(caller.on.schedule[0].cron, /^\d{1,2} \* \* \* \*$/);
-  assert.ok(caller.on.workflow_dispatch == null || Object.keys(caller.on.workflow_dispatch).length === 0, 'dispatch takes no input');
   assert.deepEqual(caller.permissions, {});
   assert.deepEqual(caller.concurrency, { group: 'clued-migrate-on-main', 'cancel-in-progress': false });
   for (const mode of RELEASE_MODES) assert.notEqual(releaseGroupFor(mode), caller.concurrency.group, mode);
