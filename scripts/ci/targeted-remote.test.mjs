@@ -328,10 +328,11 @@ test('用例 5：gitleaks 从 CLUED_GITLEAKS 或 PATH 找，不写死某台机�
   assert.match(result.errors[0], /找不到 gitleaks/);
 });
 
-test('用例 5（真 gitleaks，CLUED_GITLEAKS 指着钉死版本时跑）：被扫的提交和工作树改规则、加忽略表都盖不住它带进来的密钥', async (t) => {
-  const { scanGitleaks } = await preflightModule();
-  if (!process.env.CLUED_GITLEAKS || !existsSync(process.env.CLUED_GITLEAKS)) {
-    t.skip('没设 CLUED_GITLEAKS');
+test('用例 5（真 gitleaks，PATH 或 CLUED_GITLEAKS 上有钉死版本时跑）：被扫的提交和工作树改规则、加忽略表都盖不住它带进来的密钥', async (t) => {
+  const { scanGitleaks, gitleaksPath, GITLEAKS } = await preflightModule();
+  const exe = gitleaksPath(process.env);
+  if (!exe || createHash('sha256').update(readFileSync(exe)).digest('hex') !== GITLEAKS.sha256) {
+    t.skip('这台机器上找不到钉死版本的 gitleaks');
     return;
   }
   const dir = repository(t);
