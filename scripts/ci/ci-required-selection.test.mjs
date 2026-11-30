@@ -4599,8 +4599,15 @@ test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget
   }
   assert.deepEqual(PREPUSH_COMMANDS[0], { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] });
   const budget = SUITE_COMMANDS['runner-budget-policy'];
-  assert.equal(PREPUSH_COMMANDS.length, 1 + budget.length);
+  assert.equal(PREPUSH_COMMANDS.length, 2 + budget.length);
   budget.forEach((command, index) => assert.equal(PREPUSH_COMMANDS[1 + index], command, 'the same object, not a copy'));
+  // Task 77e88395: the real-clock scan, last; the clued-cloud suite's own object, written in one place.
+  const scan = selection.CLOCK_SCAN_COMMAND;
+  assert.deepEqual(scan, { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] });
+  assert.equal(PREPUSH_COMMANDS.at(-1), scan, 'the same object, not a copy');
+  const inSuite = SUITE_COMMANDS['clued-cloud'].filter((command) => command.argv.includes('scripts/ci/test-clock-scan.mjs'));
+  assert.equal(inSuite.length, 1);
+  assert.equal(inSuite[0], scan, 'the suite holds the same object');
 });
 
 test('runPrepush: 0 when all pass; 1 naming the failed tests of a red command; 3 for a timeout; no slot, no dependencies', (t) => {
@@ -4683,4 +4690,131 @@ test('runPrepush: an earlier red stays 1 when a later command times out, does no
   const throwOnly = run([second], thrower);
   assert.equal(throwOnly.status, selection.PREPUSH_ERROR_EXIT, throwOnly.text);
   assert.doesNotMatch(throwOnly.text, /prepush 红：/);
+});
+
+// Task 77e88395 (PLAN-targeted-balanced-allocation-20261130 §15): the real-clock scan ran only as the clued-cloud suite's last
+// command. --run-files keeps only the commands that take a named file and --run-prepush did not list it, so a change that
+// grew a listed file's real-clock uses passed every local run and went red only once pushed (twice on 11-30). One command
+// object: --run-prepush runs it against --base, --run-files runs it after the named tests against the run's pinned base.
+const CLOCK_FILES = Object.fromEntries(['test-clock-scan.mjs', 'test-clock-imports.mjs']
+  .map((file) => [`scripts/ci/${file}`, readFileSync(path.join(ROOT, 'scripts/ci', file), 'utf8')]));
+// One real-clock use in a test file's text, spelled so that this file's own count does not move.
+const clockUse = (name) => `const ${name} = set${'Interval'}(() => {}, 1000); clear${'Interval'}(${name});\n`;
+const CLOCK_GREW = /prepush 红：\(\.\) node scripts\/ci\/test-clock-scan\.mjs --check --base [0-9a-f]{40} 退出 1/;
+
+function clockTree(t, { grow }) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-clock-scan-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [file, text] of Object.entries(CLOCK_FILES)) fixtureWrite(root, file, text);
+  fixtureWrite(root, 'config/test-clock-debt.txt', 'scripts/ci/clocky.test.mjs\n');
+  fixtureWrite(root, 'scripts/ci/clocky.test.mjs', clockUse('first'));
+  fixtureGit(root, 'init', '--quiet');
+  fixtureGit(root, 'add', '--all');
+  fixtureGit(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '--no-gpg-sign', '-m', 'baseline');
+  const base = fixtureGit(root, 'rev-parse', 'HEAD');
+  if (grow) fixtureWrite(root, 'scripts/ci/clocky.test.mjs', clockUse('first') + clockUse('second'));
+  return { root, base };
+}
+
+// The real command line. Its other commands need the whole repository: the loader answers them as passed without running
+// them, so the exit code is the scan's (and, on a selector without the scan, what an old tree's selector gives).
+function prepushCli(t, root, extra) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-cli-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const loader = path.join(dir, 'loader.mjs');
+  writeFileSync(loader, `import childProcess from 'node:child_process';
+    import { syncBuiltinESMExports } from 'node:module';
+    const original = childProcess.spawnSync;
+    childProcess.spawnSync = (file, args = [], options) => args.some((arg) => /main-entry-realpath|runner_budget_policy/.test(String(arg)))
+      ? { status: 0, signal: null, pid: 0, output: [], stdout: Buffer.from(''), stderr: Buffer.from('') } : original(file, args, options);
+    syncBuiltinESMExports();
+  `);
+  const env = { ...process.env, CLUED_TEST_IDENTITY_DIR: dir };
+  delete env.GITHUB_ACTIONS;
+  delete env.NODE_TEST_CONTEXT;
+  const result = spawnSync(process.execPath, ['--import', pathToFileURL(loader).href, path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'),
+    '--run-prepush', '--root', root, ...extra], { encoding: 'utf8', env });
+  return { status: result.status, text: `${result.stdout}${result.stderr}` };
+}
+
+test('77e88395 prepush: a listed file whose real-clock uses grew against --base is a red 1; no --base leaves the scan not run, never 1', (t) => {
+  const grown = clockTree(t, { grow: true });
+  const red = prepushCli(t, grown.root, ['--base', grown.base]);
+  assert.equal(red.status, 1, red.text);
+  assert.match(red.text, CLOCK_GREW);
+  assert.ok(red.text.includes(`test-clock-scan.mjs --check --base ${grown.base} 退出 1`), red.text);
+  assert.match(red.text, /scripts\/ci\/clocky\.test\.mjs: real-clock uses grew from 1 to 2/);
+  assert.ok(red.text.includes(`--run-prepush --root ${grown.root} --base ${grown.base}`), `the command that reproduces it: ${red.text}`);
+
+  const noBase = prepushCli(t, grown.root, []);
+  assert.equal(noBase.status, selection.PREPUSH_ERROR_EXIT, noBase.text);
+  assert.match(noBase.text, /test-clock-scan\.mjs[^\n]*did not run/);
+  assert.doesNotMatch(noBase.text, /prepush 红：/);
+
+  const clean = clockTree(t, { grow: false });
+  const green = prepushCli(t, clean.root, ['--base', clean.base]);
+  assert.equal(green.status, 0, green.text);
+
+  const bare = prepushCli(t, clean.root, ['--base']);
+  assert.equal(bare.status, 2, bare.text);
+  assert.match(bare.text, /--base <commit>/);
+});
+
+test('77e88395 withClockScan: the base is pinned before the run; a red scan makes a green run 1, a red run keeps its code', async () => {
+  const base = 'b'.repeat(40);
+  const once = async (ran, scanned, { pin = async () => base } = {}) => {
+    const events = [];
+    const status = await selection.withClockScan('TREE', async () => { events.push('run'); return ran; }, {
+      log: (line) => events.push(`log ${line}`),
+      pinBase: async (root) => { events.push(`pin ${root}`); return pin(root); },
+      scan: (root, at) => { events.push(`scan ${root} ${at}`); return scanned; },
+    });
+    return { status, events, text: events.join('\n') };
+  };
+  for (const [ran, scanned, expected] of [[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 1], [2, 1, 2], [selection.LOCAL_TIMEOUT_EXIT, 1, selection.LOCAL_TIMEOUT_EXIT]]) {
+    const result = await once(ran, scanned);
+    assert.equal(result.status, expected, `${ran}/${scanned}: ${result.text}`);
+    assert.deepEqual(result.events.slice(0, 2), ['pin TREE', 'run'], 'the base is read before the tests start');
+    assert.ok(result.events.includes(`scan TREE ${base}`), result.text);
+  }
+  for (const notRun of [selection.PREPUSH_ERROR_EXIT, null]) {
+    const result = await once(0, notRun);
+    assert.equal(result.status, 0, result.text);
+    assert.match(result.text, /时钟扫描[^\n]*没跑成/);
+  }
+  const interrupted = await once(130, 1);
+  assert.equal(interrupted.status, 130);
+  assert.ok(!interrupted.events.some((event) => event.startsWith('scan')), interrupted.text);
+  const noBase = await once(0, 1, { pin: async () => { throw new Error('HEAD 和 origin/main 没有唯一共同祖先'); } });
+  assert.equal(noBase.status, 0, noBase.text);
+  assert.ok(!noBase.events.some((event) => event.startsWith('scan')), noBase.text);
+  assert.match(noBase.text, /时钟扫描未跑[^\n]*没有唯一共同祖先/);
+});
+
+test('77e88395 run-files: the named tests pass but a listed file gained a real-clock use → exit 1 with the scan line', async (t) => {
+  const start = slotFixture(t);
+  const grown = (root) => {
+    fixtureBase(root);
+    fixtureWrite(root, TARGET_RETRIGGER, clockUse('first') + clockUse('second'));
+  };
+  for (const onlyNamed of [false, true]) {
+    const run = start(`clock-grew-${onlyNamed}`, { mode: '--run-files', body: clockUse('first'), extraFiles: CLOCK_FILES, prepare: grown, onlyNamed });
+    assert.deepEqual(await run.done, [1, null], run.output());
+    assert.match(run.output(), CLOCK_GREW);
+    assert.match(run.output(), /retrigger-counter\.test\.mjs: real-clock uses grew from 1 to 2/);
+  }
+});
+
+test('77e88395 run-files: a clean scan leaves the tests\' exit code; a red test with a red scan prints both', async (t) => {
+  const start = slotFixture(t);
+  const clean = start('clock-clean', { mode: '--run-files', body: clockUse('first'), extraFiles: CLOCK_FILES });
+  assert.deepEqual(await clean.done, [0, null], clean.output());
+  assert.match(clean.output(), /prepush: 全部通过（1 条）/);
+  const both = start('clock-both', { mode: '--run-files', body: clockUse('first'), extraFiles: CLOCK_FILES, prepare: (root) => {
+    fixtureBase(root);
+    fixtureWrite(root, TARGET_RETRIGGER, `${clockUse('first')}${clockUse('second')}throw new Error('the named test fails');\n`);
+  } });
+  assert.deepEqual(await both.done, [1, null], both.output());
+  assert.match(both.output(), /the named test fails/);
+  assert.match(both.output(), CLOCK_GREW);
 });
