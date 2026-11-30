@@ -2,6 +2,7 @@ import { stopCluster, startCluster, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_F
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -122,7 +123,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         '[ "$#" -ge 2 ] && [ "$2" = psql ] || { echo "docker stand-in: only postgres:17-alpine psql" >&2; exit 97; }\n' +
         `shift 2\nexec node "${psqlFixture}" "$@"\n`, { mode: 0o755 });
 
-      let databases = 0;
+      let databases = 0, scripts = 0;
       // One database and one checkout per case: migrations under
       // apps/clued-cloud/supabase/migrations, the grant script under scripts/ci.
       async function fresh({ door = false, autoApprove = true } = {}) {
@@ -145,7 +146,10 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         const write = (file, text) => fs.writeFile(path.join(migrations, file), text);
         const run = (stepName, cwd, env) => {
           const base = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(path|node_options|github_.*|clued_.*|release_.*|migrations)$/i.test(key)));
-          const result = spawnSync('bash', ['-c', stepScript(stepName)], { cwd, encoding: 'utf8', env: { ...base,
+          // From a file, not -c: on Windows a command line ends at 8191 characters and the step is longer than that.
+          const script = path.join(checkout, `step-${++scripts}.sh`);
+          writeFileSync(script, stepScript(stepName));
+          const result = spawnSync('bash', [script.split(path.sep).join('/')], { cwd, encoding: 'utf8', env: { ...base,
             PATH: `${bin}${path.delimiter}${process.env.PATH ?? process.env.Path ?? ''}`,
             CLUED_MIGRATION_DATABASE_URL: `postgresql://postgres:${password}@127.0.0.1:${server.options.port}/${name}`,
             CLUED_CONFIRM_ORIGIN: 'https://kooyumi.pixelgrav.com', GITHUB_REPOSITORY: REPOSITORY, GITHUB_SHA: SHA,
