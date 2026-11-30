@@ -290,6 +290,10 @@ test('丙′：服务端批上限 5 时一拍组 5 成员批；上限 4 而队�
   await stage10(five);
   assert.deepEqual(five.shared.batch?.members.map(m => m.pr), [930, 931, 932, 933, 934], '上限 5：五个可上车成员一批');
   assert.equal(five.shared.batch.state, 'waiting_checks');
+  five.shared.outcome = 'ready';
+  const readyBeat = await stage10(five);
+  assert.equal(readyBeat.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify(readyBeat.facts));
+  assert.equal(readyBeat.facts.openFrontBatch.members.length, 5, '5 成员批到 ready 那一拍事实校验照样放行');
   const two = await sharedTrain(t, { queue: [940, 941], batchMax: 4 });
   two.trainLanding = CHAIN5;
   await stage10(two);
@@ -745,7 +749,7 @@ test('ADR 0019 train facts: openFrontBatch members must describe the batch (fron
   assert.ok(openFrontBatchOf(b)?.members?.length === 2);
   const bads = [b.members.slice(0, 1), [...b.members].reverse(), [b.members[0], b.members[0]], [b.members[0], { ...b.members[1], pr: b.members[0].pr }],
     [b.members[0], { ...b.members[1], headSha: b.testSha }], [b.members[0], { ...b.members[1], claimId: 'x' }], [b.members[0], { pr: 941, headSha: 'z'.repeat(40) }],
-    [...b.members, ...[1, 2, 3].map(n => ({ pr: 950 + n, headSha: h(`x${n}`) }))], 'members'];
+    [...b.members, ...[1, 2, 3, 4].map(n => ({ pr: 950 + n, headSha: h(`x${n}`) }))], 'members'];
   for (const members of bads) {
     assert.throws(() => validateTrainFacts({ ...f, openFrontBatch: { ...b, members } }), /invalid_train_facts/, JSON.stringify(members));
     assert.equal(openFrontBatchOf({ ...b, members }), null, JSON.stringify(members));
