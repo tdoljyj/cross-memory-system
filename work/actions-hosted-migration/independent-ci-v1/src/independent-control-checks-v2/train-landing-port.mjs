@@ -27,8 +27,13 @@ function jwt(appId, key, now) {
   return `${input}.${createSign('RSA-SHA256').update(input).sign(key).toString('base64url')}`;
 }
 
-export function createLandingPort({ repository, repositoryId, appId, installationId, privateKeyProvider, fetchImpl = globalThis.fetch, clock = Date.now, timeoutMs = 15_000 } = {}) {
-  if (!REPO.test(repository ?? '') || ![repositoryId, appId, installationId].every(positive) || FORBIDDEN_APPS.includes(appId)
+// The hosted train entry (scripts/ci/clued-train-hosted.mjs) lands as the hosted admission App, and only it, and only when it says so.
+const HOSTED_EXECUTOR_APP = 5164952;
+
+export function createLandingPort({ repository, repositoryId, appId, installationId, privateKeyProvider, fetchImpl = globalThis.fetch, clock = Date.now, timeoutMs = 15_000,
+  hostedExecutor = false } = {}) {
+  if (!REPO.test(repository ?? '') || ![repositoryId, appId, installationId].every(positive) || typeof hostedExecutor !== 'boolean'
+    || (hostedExecutor ? appId !== HOSTED_EXECUTOR_APP : FORBIDDEN_APPS.includes(appId))
     || typeof privateKeyProvider !== 'function' || typeof fetchImpl !== 'function' || typeof clock !== 'function') fail('invalid_landing_configuration');
   const root = `https://api.github.com/repos/${repository}`;
   let token = null;

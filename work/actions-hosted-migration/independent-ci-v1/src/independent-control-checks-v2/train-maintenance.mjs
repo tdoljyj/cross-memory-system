@@ -402,7 +402,9 @@ async function observeRequiredRuns(batch, github, write) {
   return result?.batchId === batch.batchId && result.generation === batch.generation && result.testSha === testSha ? result : batch;
 }
 
-function sharedTrainRuntime({ transport, batchEffects, admission, github, job, live }) {
+// The shared train's ports over one transport, the same for every executor: a node's resident (main below) and the hosted
+// train entry (scripts/ci/clued-train-hosted.mjs) call it; only the transport, the App the ports act as and verifyMember differ.
+export function sharedTrainRuntime({ transport, batchEffects, admission, github, job, live }) {
   if (transport == null) return transport;
   const command = payload => transport.command({ ...payload, scope: transport.scope.contextKey, repository: job.repo });
   const write = async (action, payload) => {
@@ -1913,6 +1915,27 @@ async function renewFrontSlot({ job, native, sweepStore, holder, front, wouldDo,
   return t.touched === true ? 'TOUCHED' : 'NOT_TOUCHED';
 }
 
+// Stage 10's batch effects over the shared ports (flat: createSharedTrainPorts): stage S, reconcile, and read S's required checks.
+export function sharedBatchEffects({ flat, landing, github }) {
+  return {
+    stageBatch: flat.stageBatch,
+    reconcileBatch: flat.reconcileBatch,
+    async inspectBatch(batch) {
+      if (!landing || !await flat.atomicLandingQualified()) return { state: 'pending' };
+      const refs = await landing.readTrainRefs();
+      if (refs.mainSha !== batch.baseSha || refs.stagingSha !== batch.testSha
+        || refs.generationRefOid !== batch.stagingObservation?.generationRefOid) return { state: 'pending' };
+      const { rules } = await readMainRules(github, APP_ID);
+      const inventory = await github.readChecks(batch.testSha);
+      const verdict = await exactTrainChecksDecision({ rules, inventory, batch, github });
+      if (verdict.reason === null) return { state: 'ready' };
+      if (verdict.reason === TRAIN_LANDING_CHECK_FAILED) return { state: 'failed', testSha: batch.testSha,
+        policyVersion: batch.policyVersion, terminal: verdict.evidence, evidenceDigest: digest(verdict.evidence) };
+      return { state: 'pending' };
+    },
+  };
+}
+
 // After runTrain (review R2 M5): once a write happened, a later failure (the held record's lease, the shadow-store write) ends
 // UNCERTAIN with the true count, which writeOutcome turns into mayHavePublished true; never a clean BLOCKED with zero. With
 // no write a failure is thrown as before (runEntry: BLOCKED). Retention never fails the run.
@@ -1966,23 +1989,8 @@ export async function main(argv = process.argv.slice(2), output = process.stdout
       evaluatePr: (candidate, packet, options) => ports.admission.evaluatePr(candidate, packet, { ...options,
         admissionCommand: input => flat.readAdmission(candidate, input) }),
     } : ports.admission;
-    const batchEffects = scopedTransport && (trainBatchEffects?.({ github: ports.github, landing, transport: scopedTransport, job, live }) ?? (flat && {
-      stageBatch: flat.stageBatch,
-      reconcileBatch: flat.reconcileBatch,
-      async inspectBatch(batch) {
-        if (!landing || !await flat.atomicLandingQualified()) return { state: 'pending' };
-        const refs = await landing.readTrainRefs();
-        if (refs.mainSha !== batch.baseSha || refs.stagingSha !== batch.testSha
-          || refs.generationRefOid !== batch.stagingObservation?.generationRefOid) return { state: 'pending' };
-        const { rules } = await readMainRules(ports.github, APP_ID);
-        const inventory = await ports.github.readChecks(batch.testSha);
-        const verdict = await exactTrainChecksDecision({ rules, inventory, batch, github: ports.github });
-        if (verdict.reason === null) return { state: 'ready' };
-        if (verdict.reason === TRAIN_LANDING_CHECK_FAILED) return { state: 'failed', testSha: batch.testSha,
-          policyVersion: batch.policyVersion, terminal: verdict.evidence, evidenceDigest: digest(verdict.evidence) };
-        return { state: 'pending' };
-      },
-    }));
+    const batchEffects = scopedTransport && (trainBatchEffects?.({ github: ports.github, landing, transport: scopedTransport, job, live })
+      ?? (flat && sharedBatchEffects({ flat, landing, github: ports.github })));
     const trainV2 = scopedTransport?.scope && train.trainV2?.protocolVersion === TRAIN_PROTOCOL_VERSION ? sharedTrainRuntime({ transport: scopedTransport, batchEffects, admission: sharedAdmission,
       github: ports.github, job, live }) : train.trainV2;
     return settleTrain({
