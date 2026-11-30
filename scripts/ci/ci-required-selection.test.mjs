@@ -1287,6 +1287,60 @@ test('Windows suite above its measured need stops when host memory is short and 
     assert.ok(peak >= 128 * 1024 ** 2, `recorded peak ${peak}`);
   });
 
+test('Windows queue admits a suite while Runner.Worker runs if memory is above the resume line',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const { directory, command, started } = pregrantFixture(t);
+    const stop = new AbortController();
+    let productions = 0;
+    const capacity = {
+      needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }),
+      production: () => {
+        if (++productions === 3) stop.abort();
+        return 'Windows Runner.Worker is running';
+      },
+      sample: () => ({ physical: 64 * 1024 ** 3, commit: 64 * 1024 ** 3, cpu: 32 }),
+    };
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    const result = await withLocalSuiteSlot('memline-admit', command, { directory, capacity, probeMs: 50, signal: stop.signal });
+    assert.equal(result, 0, 'a running production job alone does not hold back a suite');
+    assert.ok(existsSync(started));
+  });
+
+test('Windows suite within its measured need stops with the preempt exit when host memory falls below the suspend line, and requeues once',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const { directory, command } = pregrantFixture(t);
+    const worker = holdingWorker(directory, 16 * 1024 ** 2);
+    const lines = [];
+    const log = console.log;
+    t.mock.method(console, 'log', (...args) => { lines.push(args.join(' ')); log(...args); });
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    let guards = 0;
+    const capacity = {
+      // Far above what the worker commits, so only the host line can stop it.
+      needsFor: () => ({ physical: 8 * 1024 ** 3, commit: 8 * 1024 ** 3, cpu: 1 }),
+      // The first guard sees the host below its suspend line; the requeued one does not.
+      get suspend() { return ++guards === 1 ? Number.MAX_SAFE_INTEGER : 0; },
+      sample: () => ({ physical: 64 * 1024 ** 3, commit: 64 * 1024 ** 3, cpu: 32 }),
+    };
+    const stop = new AbortController();
+    let settled = false;
+    const result = withLocalSuiteSlot('memline', command, { directory, capacity, probeMs: 50, signal: stop.signal })
+      .finally(() => { settled = true; });
+    const preempted = () => lines.some((line) => /^LOCAL_SUITE_PREEMPTED: memline exited 3 /.test(line));
+    let requeued;
+    try {
+      requeued = await within(30_000, () => preempted() || settled);
+    } finally {
+      worker.release();
+      const timer = setTimeout(() => stop.abort(), 60_000);
+      await result.catch(() => {});
+      clearTimeout(timer);
+    }
+    assert.ok(requeued && preempted(), `no preempt exit below the suspend line:\n${lines.join('\n')}`);
+    assert.equal(await result, 0);
+    assert.equal(guards, 2, 'one guard was stopped, the requeued one ran to the end');
+  });
+
 for (const phase of ['ready', 'drain']) {
   test(`Windows suite reports incomplete and reclaims a ticket when its guard stalls at ${phase}`,
     { skip: process.platform !== 'win32' }, async (t) => {
