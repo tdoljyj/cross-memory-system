@@ -389,7 +389,7 @@ $tool = "<res>\tools\rearm-tool.mjs"
 | `ROLE_ALREADY_PUBLISHED_ON_HEAD` | 同一 head 的角色已经在别处发布过，看 `detail` |
 | `COMPANION_HEARTBEAT_LOST`、`LINUX_WORKER_ENDED_WITHOUT_RECORD` | 泵或 worker 失联，又不满足自动收尾条件 |
 | `RESIDENT_SOURCE_DRIFT` | 已装字节被改。先按安装清单恢复文件，再复位 |
-| `ROLE_PROBE_INTERRUPTED`、`ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED` | 角色探测出问题。后者常见原因是 controller 账户缺"作为服务登录"权限。探测子进程超时但进程树清零、原 runner 已恢复时不 HALT，记为 `ROLE_PROBE_UNCERTAIN` 退避重探 |
+| `ROLE_PROBE_INTERRUPTED`、`ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED` | 角色探测出问题。后者常见原因是 controller 账户缺"作为服务登录"权限。按证明判（任务 2edb6c2c）：进程树清零、原 runner 已恢复，且 outcome 不存在或零副作用、未发布时不 HALT（子进程超时、读 CI 连接记录被拒等），记为 `ROLE_PROBE_UNCERTAIN` 退避重探，结果回执 `ending` 记下码；只有证明不成立、`BROKER_BUSY`、可能已发布或有副作用、引擎抛错才 HALT。HALT 时没排过队的头不写停机；排过队、正在排的头仍写“停摆（码）：执行器已停机，等 Owner 复位”（error；停在 A 段的写“执行器已停机（码），等 Owner 复位”，同为 error）；旧包写在未排队头上的“执行器已停机（码），等 Owner 复位”在 HALT 期间改写一次为“常驻执行器停机（码），不影响合入” |
 | `TRAIN_STAGE_INTERRUPTED` | 第 10 段被打断 |
 | `EXECUTOR_RESTARTED_WITH_OPEN_BATCH` | 重启时有未终结的批次，且不能证明安全：同一次开机里执行器崩溃、发布段已开始、或两端 15 分钟内没静止（DESIGN §71）。能证明的会自动以 `EXECUTOR_RESTARTED_UNPUBLISHED` 干净关闭并重跑一次，不 HALT |
 
