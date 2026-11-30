@@ -451,13 +451,13 @@ export function planMigrations({ ledger, history, migrations, historyOnly, histo
 }
 
 // A halt record is written by the release workflow when a file's SQL failed (not for a missing grant). It holds the
-// list only while that file is first and its text is the one that failed: a fix changes the text and lets go.
+// list while that file is anywhere in it and its text is the one that failed: a fix changes the text and lets go.
 const isHaltRecord = (halt) => Boolean(halt) && typeof halt === 'object' && halt.contract === MIGRATE_HALT_CONTRACT &&
   typeof halt.file === 'string' && MIGRATABLE_FILENAME.test(halt.file) &&
   typeof halt.md5 === 'string' && /^[0-9a-f]{32}$/.test(halt.md5);
 
 export function haltProblem(halt, list, migrations) {
-  if (!isHaltRecord(halt) || list[0] !== halt.file) return null;
+  if (!isHaltRecord(halt) || !list.includes(halt.file)) return null;
   const text = migrations[halt.file];
   return typeof text === 'string' && md5(text) === halt.md5 ? `migrate_halted:${halt.file}:${halt.md5}` : null;
 }
