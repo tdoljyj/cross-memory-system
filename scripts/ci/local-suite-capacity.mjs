@@ -84,57 +84,10 @@ const jobScript = fileURLToPath(new URL('./local-suite-slot-job.ps1', import.met
 const ps = (command, signal, timeout) => exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand',
   Buffer.from(command, 'utf16le').toString('base64')],
   { windowsHide: true, signal, timeout });
-const wsl = (args, signal, timeout) => exec('wsl.exe', args, { windowsHide: true, signal, timeout, encoding: 'buffer' });
-
-function residentStatus(file, required) {
-  try {
-    const status = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
-    const age = Date.now() - Date.parse(status?.writtenAt);
-    if (!(age >= 0 && age <= RESIDENT_STALE_MS) || !Object.hasOwn(status, 'current')) return 'resident CI status is stale or invalid';
-    if (status.current === null || status.current?.phase === 'relay-wait') return null;
-    return typeof status.current?.phase === 'string' ? 'resident CI is running a local batch' : 'resident CI status is invalid';
-  } catch (error) {
-    return error.code === 'ENOENT' && !required ? null : 'resident CI status is unavailable';
-  }
-}
-
-async function linuxStatus(distros, residentDistro, signal, timeout) {
-  if (!distros.size && !residentDistro) return null;
-  try {
-    const list = async (options) => {
-      const { stdout } = await wsl(['--list', ...options, '--quiet'], signal, timeout);
-      const text = stdout.toString(stdout.includes(0) ? 'utf16le' : 'utf8').replace(/^\uFEFF/, '');
-      return new Set(text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
-    };
-    const registered = await list([]);
-    const running = await list(['--running']);
-    const hidden = [...distros].find((distro) => !registered.has(distro));
-    // The service's distro may belong to a different Windows account. Its
-    // resident status page is the signal for that path when WSL cannot list it.
-    const configured = [...new Set([...distros, residentDistro])].filter((distro) => running.has(distro));
-    const results = [];
-    for (const distro of configured) {
-      try {
-        await wsl(['-d', distro, '--exec', 'pgrep', '-x', 'Runner.Worker'], signal, timeout);
-        results.push(`${distro} Runner.Worker is running`);
-      } catch (error) {
-        if (error.code === 1 && error.stderr?.length === 0 && error.stdout?.length === 0) continue;
-        results.push(`${distro} Runner.Worker status is unavailable`);
-      }
-    }
-    if (hidden) results.push(`${hidden} registration is not visible`);
-    return results.join('; ') || null;
-  } catch {
-    return 'production WSL status is unavailable';
-  }
-}
 
 export function windowsSuiteCapacity({ timeout, directory }) {
   const { hosts, capacity_profiles: capacities } = JSON.parse(readFileSync(profiles, 'utf8'));
   const host = hosts.find(({ hostname, state }) => hostname.toLowerCase() === os.hostname().toLowerCase() && state !== 'retired');
-  const residentDistro = host?.governance?.resident_distro;
-  const distros = new Set([host?.linux_runner, ...(host?.additional_linux_runners ?? [])]
-    .filter((runner) => runner?.distro && runner.state !== 'retired').map(({ distro }) => distro));
   const logical = os.availableParallelism();
   const hostCores = host ? HOST_KEEPS.cores : 0;
   // Scale the two reservations together with room for ordinary CPU activity,
@@ -147,19 +100,11 @@ export function windowsSuiteCapacity({ timeout, directory }) {
       const { memory } = suiteNeeds(suite, mode, directory);
       return { physical: memory, commit: memory, cpu: SUITE_NEEDS.cores * cpuScale };
     },
-    // A running suite above its need stops when the host falls below the line
-    // at which the same profile suspends production WSL.
+    // Production yields by memory, not by presence: a suite enters above the
+    // resume line (keepMem in the sample) and every running suite stops and
+    // requeues when the host falls below the line at which the same profile
+    // suspends production WSL.
     suspend: host ? capacities[host.capacity_profile].suspend_free_memory_gb * GIB : 0,
-    async production(signal) {
-      // Finish the slower WSL checks before sampling the Windows worker.
-      const linux = await linuxStatus(distros, residentDistro, signal, timeout);
-      const resident = residentStatus(RESIDENT_STATUS_WINDOWS, Boolean(residentDistro));
-      const windows = await ps("[Diagnostics.Process]::GetProcessesByName('Runner.Worker').Length", signal, timeout)
-        .then(({ stdout }) => /^0\s*$/.test(stdout) ? null : /^\d+\s*$/.test(stdout)
-          ? 'Windows Runner.Worker is running' : 'Windows Runner.Worker status is unavailable',
-        () => 'Windows Runner.Worker status is unavailable');
-      return [windows, linux, resident].filter(Boolean).join('; ') || null;
-    },
     async usage(requests, signal) {
       // Committed bytes per holder Job. Any holder without a reading keeps its
       // full reservation, so a failed probe only withholds the refinement.

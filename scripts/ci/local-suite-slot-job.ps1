@@ -167,12 +167,10 @@ public static class LocalSuiteJob {
         return QueryInformationJobObject(job, MemoryUsage, out info, Marshal.SizeOf(typeof(MemoryUsageInfo)), IntPtr.Zero);
     }
 
-    // Stop only a suite above its own need, and only while the host is below
-    // the line at which this profile suspends production (physical or commit).
-    private static bool OverNeedWhileHostShort(IntPtr job, long needBytes, long suspendBytes) {
-        if (needBytes <= 0 || suspendBytes <= 0) return false;
-        MemoryUsageInfo usage;
-        if (!MemoryOf(job, out usage) || usage.JobMemory <= (ulong)needBytes) return false;
+    // Every suite steps aside while the host is below the line at which this
+    // profile suspends production (physical or commit), whatever its own need.
+    private static bool HostBelowSuspendLine(long suspendBytes) {
+        if (suspendBytes <= 0) return false;
         var host = new MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(MemoryStatus)) };
         if (!GlobalMemoryStatusEx(ref host)) return false;
         return host.AvailPhys < (ulong)suspendBytes || host.AvailPageFile < (ulong)suspendBytes;
@@ -330,7 +328,7 @@ public static class LocalSuiteJob {
         }
     }
 
-    public static int Run(string requestPath, string node, string worker, long needBytes, long suspendBytes) {
+    public static int Run(string requestPath, string node, string worker, long suspendBytes) {
         IntPtr job = CreateJobObject(IntPtr.Zero, JobName(Path.GetFileName(requestPath)));
         int createError = Marshal.GetLastWin32Error();
         if (job == IntPtr.Zero) throw new Win32Exception(createError);
@@ -358,7 +356,7 @@ public static class LocalSuiteJob {
                         break;
                     }
                     if (wait != WaitTimeout) throw new Win32Exception();
-                    if (OverNeedWhileHostShort(job, needBytes, suspendBytes)) {
+                    if (HostBelowSuspendLine(suspendBytes)) {
                         preempted = true;
                         status = PreemptedExit;
                         break;
@@ -406,4 +404,4 @@ if ($ResidentFiles) {
 }
 
 $guard = ConvertFrom-Json $env:CLUED_LOCAL_SUITE_GUARD
-exit [LocalSuiteJob]::Run($guard.requestPath, $guard.node, $guard.worker, [long]$guard.needBytes, [long]$guard.suspendBytes)
+exit [LocalSuiteJob]::Run($guard.requestPath, $guard.node, $guard.worker, [long]$guard.suspendBytes)

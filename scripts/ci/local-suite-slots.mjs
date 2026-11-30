@@ -199,8 +199,8 @@ async function runGuard(suite, { root, env, timeoutExit, work }, requestPath, ho
 }
 
 async function runWindowsGuard(suite, { root, env, timeoutExit, work, beforeStart }, requestPath, recheck, signal, guardTimeoutMs,
-  { needBytes, suspendBytes }) {
-  const context = { suite, root, work, requestPath, timeoutExit, worker: WORKER, node: process.execPath, needBytes, suspendBytes };
+  { suspendBytes }) {
+  const context = { suite, root, work, requestPath, timeoutExit, worker: WORKER, node: process.execPath, suspendBytes };
   const readyDeadline = performance.now() + guardTimeoutMs;
   const child = spawn('powershell.exe', JOB_ARGS, {
     windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
@@ -291,9 +291,9 @@ export async function withLocalSuiteSlot(suite, command, options = {}) {
   try {
     for (;;) {
       const result = await queueSuite(suite, command, { ...options, signal });
-      if (result !== PREEMPTED) return result;
-      // Its new, larger peak is recorded: the next grant waits for that much headroom.
-      console.log(`LOCAL_SUITE_PREEMPTED: ${suite} exceeded its measured need, requeued`);
+      if (result?.[PREEMPTED] === undefined) return result;
+      // It enters again only once memory is back above the resume line.
+      console.log(`LOCAL_SUITE_PREEMPTED: ${suite} exited ${result[PREEMPTED]} with host memory below the suspend line, requeued`);
     }
   } finally {
     restoreSignalExit();
@@ -414,34 +414,22 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
             const sample = await capacity.sample(signal);
             const lacks = shortfalls(need, sample, reservations.map((request) =>
               ({ need: request.need, used: usage.get(request.name) ?? null })));
-            return lacks.length ? `resources: ${lacks.join(', ')}; production: idle` : null;
+            return lacks.length ? `resources: ${lacks.join(', ')}` : null;
           } catch (error) {
-            return `resource sample unavailable (${probeFailure(error)}); production: idle`;
+            return `resource sample unavailable (${probeFailure(error)})`;
           }
         };
-        const checkProduction = async () => {
-          const production = await capacity.production(signal);
-          return production ? `production: ${production}` : null;
-        };
-        const productionBlock = await checkProduction();
-        if (signal.aborted) return LOCAL_INTERRUPTED_EXIT;
-        let blocked = productionBlock ?? await checkResources();
+        let blocked = await checkResources();
         if (signal.aborted) return LOCAL_INTERRUPTED_EXIT;
         if (!blocked) {
           // Only the first unreserved ticket can decide. Publish the reservation
           // before a later ticket can sample and use the same headroom.
           writeFileSync(holding, '');
-          const recheck = async () => {
-            // Complete a fresh serial round after readiness, sampling the
-            // production paths last so they are closest to permission.
-            const resourceBlock = await checkResources();
-            if (signal.aborted) return null;
-            return await checkProduction() ?? resourceBlock;
-          };
-          const result = await runWindowsGuard(suite, command, requestPath, recheck, signal, guardTimeoutMs,
-            { needBytes: need.physical, suspendBytes: capacity.suspend ?? 0 });
+          // A fresh sample after readiness, closest to permission.
+          const result = await runWindowsGuard(suite, command, requestPath, checkResources, signal, guardTimeoutMs,
+            { suspendBytes: capacity.suspend ?? 0 });
           if (typeof result === 'number') {
-            return !signal.aborted && existsSync(path.join(requestPath, 'preempted')) ? PREEMPTED : result;
+            return !signal.aborted && existsSync(path.join(requestPath, 'preempted')) ? { [PREEMPTED]: result } : result;
           }
           rmSync(path.join(requestPath, 'ready'), { force: true });
           rmSync(holding);
