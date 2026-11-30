@@ -75,8 +75,12 @@ async function put(file, value) {
 
 async function runFixture(root, mode, host) {
   const { setPriority, getPriority } = os;
-  setPriority(0, belowNormal);
-  assert.equal(getPriority(0), belowNormal, '夹具从 BelowNormal 启动');
+  // denied/mismatch 只验证诊断与邮箱，不真降自身，避免满载时夹具被饿而超出 pr-head 期限。
+  const keepsNormal = mode === 'denied' || mode === 'mismatch';
+  // 本机槽位常以 BelowNormal 启动测试进程，故显式取 Normal，使结果不随启动环境变化。
+  const start = keepsNormal ? normal : belowNormal;
+  setPriority(0, start);
+  assert.equal(getPriority(0), start, '夹具启动优先级');
   const calls = [];
   os.setPriority = (pid, priority) => {
     calls.push(['set', pid, priority]);
@@ -85,6 +89,7 @@ async function runFixture(root, mode, host) {
   };
   os.getPriority = pid => {
     calls.push(['get', pid]);
+    if (mode === 'mismatch' && pid === 0) return belowNormal;
     return getPriority(pid);
   };
   // Windows 路径和原生环境保持真实，仅模拟入口的平台分支。
@@ -157,9 +162,12 @@ async function runFixture(root, mode, host) {
   }));
   await put(path.join(root, HEARTBEAT_TOKEN_DIR, HEARTBEAT_TOKEN_FILE), 'clued_hbt_' + 'x'.repeat(43));
   const mailbox = await Mailbox.open(path.join(root, 'mailbox'));
+  // 与生产一致：伴随心跳新鲜后才发请求，启动耗时不计入 pr-head 期限。
+  const running = main(requestArgs);
+  const ready = await Promise.race([running, until(() => mailbox.heartbeat(), '伴随就绪心跳')]);
   const request = await mailbox.send('pr-head', { batchId, pr: pull.number }, 90_000);
   const local = path.join(profileDir, 'AppData', 'Local', 'CluedIndependentCI');
-  const result = await Promise.race([main(requestArgs), (async () => {
+  const result = await Promise.race([running, (async () => {
     const reply = await until(() => mailbox.poll(request), 'pr-head 应答');
     const beat = await until(() => mailbox.heartbeat(), '本机邮箱心跳');
     const ack = await until(async () => {
@@ -172,7 +180,8 @@ async function runFixture(root, mode, host) {
       throw error;
     });
     const logs = await Promise.all(names.map(name => fs.readFile(path.join(logDir, name), 'utf8')));
-    return { calls, reply: reply.pull, replyCode: reply.code, beat, ack, receivedAt,
+    return { calls, fixturePriority: getPriority(0), readyAt: ready.at, requestCreatedAt: request.createdAt,
+      reply: reply.pull, replyCode: reply.code, beat, ack, receivedAt,
       diagnostics: logs.join('').split('\n').filter(Boolean).map(line => JSON.parse(line)) };
   })()]);
   return result;
@@ -210,6 +219,8 @@ if (process.argv[2] === '--priority-fixture') {
   for (const [mode, label] of [['denied', '设置被拒绝'], ['mismatch', '读回不符']]) {
     test(`${label}时只写一条固定诊断，邮箱及两类心跳继续`, { skip: !windows }, async t => {
       const result = await startFixture(t, mode);
+      assert.equal(result.fixturePriority, normal, '夹具自身不降优先级');
+      assert.ok(Date.parse(result.requestCreatedAt) >= result.readyAt, '请求在伴随就绪后才发出');
       assert.equal(result.replyCode, null);
       assert.deepEqual(result.reply, pull);
       assert.ok(Number.isSafeInteger(result.beat.at));
