@@ -301,8 +301,12 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
 
     const max = Math.min(effectiveBatchMax(trainLanding), pending.batch_max);
     const policyVersion = pending.policy_version;
-    const batchKey = (baseSha, members) => trainBatchKey({ ...scope, baseSha, members,
-      sourceSha256: job.sourceManifestSha256, policyVersion });
+    // A batch's key holds the source the server keyed it by: for a node its own (the server refuses any other); for the train tick
+    // (train.sharedBatchSource) the server's configured source, the same whatever code the tick runs, so any code takes over any open
+    // batch (the rescue tick takes the batch the broken code left).
+    const sourceOf = batch => (train.sharedBatchSource === true && HASH.test(batch?.sourceSha256 ?? '') ? batch.sourceSha256 : job.sourceManifestSha256);
+    const batchKey = (baseSha, members, batch) => trainBatchKey({ ...scope, baseSha, members,
+      sourceSha256: sourceOf(batch), policyVersion });
     const reconcile = pending.work.find(item => item.reconcile === true && item.action !== 'batch_acquire');
     if (reconcile && typeof train.resumeHead === 'function') { fx.n++; await train.resumeHead(reconcile); return waiting(); }
     const dueBatch = pending.work.find(item => item.action === 'batch_acquire');
@@ -352,7 +356,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     }
     if (!ready.length || (await github.readBranchHead('main')).sha !== mainSha) return waiting();
     const batch = await command('batch_reserve', { baseSha: mainSha, members: ready });
-    if (batch?.batchId === batchKey(mainSha, ready) && batch?.state === 'forming')
+    if (batch?.batchId === batchKey(mainSha, ready, batch) && batch?.state === 'forming')
       await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion: pending.policy_version, clock, live, fx });
     return waiting();
   } catch {
@@ -470,7 +474,7 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
   const members = sharedTrainMembers(batch.members);
   const alive = () => { live(); return Date.parse(batch.expiresAt) > clock(); };
   if (!members || !SHA.test(batch.baseSha ?? '') || !Number.isSafeInteger(batch.generation) || batch.generation < 1
-    || batch.batchId !== batchKey(batch.baseSha, members) || !alive()) return false;
+    || batch.batchId !== batchKey(batch.baseSha, members, batch) || !alive()) return false;
   const handle = batchHandle(batch);
   const cleanup = (reason, member) => command('batch_cleanup', { ...handle, reason, observedBaseSha: mainSha,
     ...(member ? { blockedMember: member } : {}) });
@@ -515,7 +519,7 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         const prefix = await command('batch_bisect', { ...handle, testSha: batch.testSha, evidence_digest: result.evidenceDigest, ...runEvidence });
         const expected = members.slice(0, Math.ceil(members.length / 2));
         if (prefix?.state === 'forming' && prefix.parentBatchId === batch.batchId
-          && prefix.batchId === batchKey(batch.baseSha, expected) && digest(prefix.members) === digest(expected))
+          && prefix.batchId === batchKey(batch.baseSha, expected, batch) && digest(prefix.members) === digest(expected))
           await processSharedBatch({ batch: prefix, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready });
       } else {
         await command('batch_cleanup', { ...handle, reason: 'TRAIN_LANDING_CHECK_FAILED', observedBaseSha: mainSha,

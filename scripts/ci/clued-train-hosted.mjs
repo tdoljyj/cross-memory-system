@@ -4,8 +4,10 @@
 // exits; the next event (admission done, the boarding gate done, the required tests on S done, main moved, the hourly reverify)
 // runs the next tick. It runs whether or not any node is on duty: no node is on its path. Two ticks never act together: the
 // workflow runs one at a time, and the server keeps one open batch per target and refuses a second (ci_head_lease_held).
-// When the tick on main fails twice in a row, the workflow runs main as it was at the executor's last landing
-// (scripts/ci/clued-train-rescue.mjs): a PR that broke the train cannot keep the PR that repairs it from landing.
+// The tick fails (exit 1) whenever its conclusion is not one of a working train (hostedTickFailure), K/'s caught errors included,
+// so the run is red. When the tick on main has failed twice in a row and fails again, the workflow runs the newest code whose tick
+// passed (scripts/ci/clued-train-rescue.mjs): a PR that broke the train cannot keep the PR that repairs it from landing. Any code takes
+// over any open batch: the server keys batches by its own configured source, not by the code the tick runs (sharedBatchSource).
 //
 // It runs the node train's own code (K/ = work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2):
 // stage 10 is runTrain over sharedTrainRuntime and sharedBatchEffects (train-maintenance.mjs), stage 8 the production control
@@ -94,8 +96,10 @@ export async function openHostedTransport({ rpc, repository, repositoryId, sourc
     || !UUID.test(probe.project_id ?? '') || !UUID.test(probe.atomic_landing_qualification_ref ?? ''))
     fail(probe?.status === 'ok' ? 'hosted_train_probe_invalid' : `hosted_train_refused:${String(probe?.reason ?? probe?.status ?? 'none').slice(0, 80)}`);
   const scope = { contextKey: `project:${probe.project_id}`, tenantId: probe.tenant_id, projectId: probe.project_id, repositoryId, targetBranch: 'main' };
-  const config = Object.freeze({ repository, repositoryId, scope: scope.contextKey, sourceManifestSha256, mergeTrainProtocolVersion: TRAIN_PROTOCOL_VERSION,
-    mergeTrainNode: Object.freeze({ atomicLandingQualificationRef: probe.atomic_landing_qualification_ref }) });
+  // sharedBatchSource: the server keys the executor's batches by its configured source (M/20261130150000 exempts the executor from
+  // the source check and echoes the digest it sent), so K/ takes a batch's source from the batch, not from this code's digest.
+  const config = Object.freeze({ repository, repositoryId, scope: scope.contextKey, sourceManifestSha256, sharedBatchSource: true,
+    mergeTrainProtocolVersion: TRAIN_PROTOCOL_VERSION, mergeTrainNode: Object.freeze({ atomicLandingQualificationRef: probe.atomic_landing_qualification_ref }) });
   const port = protectedTrainPort({ config }, { nodeId: probe.node_id, bindingGeneration: probe.binding_generation, scope, command }, live);
   if (typeof port?.command !== 'function') fail('hosted_train_probe_invalid');
   return Object.freeze({ ...port, config });
@@ -128,7 +132,7 @@ export async function hostedTrainTick({ transport, github, landing, job, layerOf
   // The executor App: K/ reads main's rules and the rulesets' bypass as this App and lands as it (乙′: executorAppId).
   const executor = { executorAppId };
   const flat = createSharedTrainPorts({ transport, config, github, landing, clock, ...executor });
-  const batchEffects = { ...sharedBatchEffects({ flat, landing, github, executorAppId }),
+  const batchEffects = { ...sharedBatchEffects({ flat, landing, github, executorAppId }), sharedBatchSource: config.sharedBatchSource === true,
     verifyMember: input => hostedVerifyMember({ github, layerOfPaths, repository: config.repository, ...input }) };
   const trainV2 = sharedTrainRuntime({ transport, batchEffects, admission: HOSTED_ADMISSION, github, job, live });
   const stage10 = await runTrain({ job, github, native: {}, landing, trainV2, admission: HOSTED_ADMISSION, live, assertLive: live, clock,
@@ -146,6 +150,18 @@ export async function hostedTrainTick({ transport, github, landing, job, layerOf
     return { stage10: stage10.facts.decision, stage8: stage8.status, reason: stage8.reason ?? null,
       ...(Array.isArray(stage8.missing) ? { missing: stage8.missing } : {}), facts: stage10.facts };
   } finally { await shared.release().catch(() => {}); }
+}
+
+// The conclusions of a working train: nothing to do, a batch formed, composed, staged or waiting, a front batch landed, or its landing
+// waiting for S's checks or finding main moved under it (the next tick takes it from there). Anything else (K/'s caught errors,
+// unreadable rules, a refusal, an uncertain landing) is a failure: -> its reason, or null.
+const HOSTED_TICK_WORKING = Object.freeze(['NO_FRONT', 'TRAIN_FRONT_BATCH_RUNNING', 'OPEN_FRONT_BATCH']);
+const HOSTED_LANDING_WAITING = Object.freeze(['TRAIN_LANDING_CHECKS_PENDING', 'RESIDENT_BASE_MOVED']);
+export function hostedTickFailure(result) {
+  if (!HOSTED_TICK_WORKING.includes(result?.stage10)) return String(result?.stage10 ?? 'hosted_tick_without_conclusion');
+  if (result.stage8 === null || result.stage8 === undefined || result.stage8 === 'SETTLED') return null;
+  if (result.stage8 === 'BLOCKED' && HOSTED_LANDING_WAITING.includes(result.reason)) return null;
+  return `${result.stage8}:${result.reason ?? 'none'}`;
 }
 
 // GITHUB_RUN_ID and attempt as a train run id (16-12 hex).
@@ -192,8 +208,14 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
 
 if (import.meta.main) {
   // The tick is the train's only executor: the server refusing it (no hosted connection, the train not configured) is a failure
-  // like any other, never a quiet exit.
-  main().catch(error => {
+  // like any other, never a quiet exit; so is a conclusion that is not a working train's.
+  main().then(result => {
+    const failure = hostedTickFailure(result);
+    if (failure) {
+      console.error(`clued-train-hosted: ${failure}`);
+      process.exitCode = 1;
+    }
+  }, error => {
     console.error(`clued-train-hosted: ${String(error?.code ?? error?.message ?? error)}`);
     process.exitCode = 1;
   });

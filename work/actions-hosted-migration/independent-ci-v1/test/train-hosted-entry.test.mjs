@@ -479,7 +479,7 @@ test('返修 B2 自救拍先落地无关 PR A：下一拍仍选最近一次跑�
     return runsApi(history)(url, init);
   };
   const decisions = [];
-  for (let n = 1; n <= 6 && !(queue.length === 0 && runs.get(main)); n++) {
+  for (let n = 1; n <= 6; n++) {
     const head = main, runId = 9000 + n;
     const ok = tickWith(head);
     let decision = null;
@@ -489,6 +489,7 @@ test('返修 B2 自救拍先落地无关 PR A：下一拍仍选最近一次跑�
     }
     history.unshift({ id: runId, run_number: 100 + n, head_branch: 'main', head_sha: head, status: 'completed', conclusion: ok ? 'success' : 'failure' });
     decisions.push(decision);
+    if (ok) break;
   }
   // Runs 1, 2: not yet two failures in a row. Run 3: rescue with G, which lands A (main still has B). Run 4: rescue with G again,
   // not with the main before A's landing (which has B), and F lands. Run 5: main's own tick passes.
@@ -513,7 +514,8 @@ test('返修 M1 K/ 内部端口抛 TypeError：这一拍判失败（运行红、
     { stage10: 'OPEN_FRONT_BATCH', stage8: 'UNCERTAIN', reason: 'x' }, { stage10: 'OPEN_FRONT_BATCH', stage8: 'BLOCKED', reason: 'TRAIN_LANDING_RULES_MISSING' }])
     assert.ok(failure(result), JSON.stringify(result));
 
-  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  // Two members: the batch is composed through the landing port's temporary branch (a single member is its own merge commit).
+  const w = world({ app: EXECUTOR });
   const GOOD = sha('main whose tick passed'), BROKEN = sha('main whose K/ throws');
   // The broken code: a port K/ calls while composing throws a TypeError (a programming error in the train code).
   const broken = { ...w.landing, async prepareBatchTmp() { throw new TypeError("Cannot read properties of undefined (reading 'sha')"); } };
@@ -539,11 +541,11 @@ test('返修 M2 坏代码 reserve 后抛错：自救拍（另一份代码）在�
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const SEAL = 'e'.repeat(64), BAD = 'b'.repeat(64), GOOD = 'a'.repeat(64);
   // The server keys batches by its configured source (SEAL); the broken tick and the rescue tick each run other code (BAD, GOOD).
-  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], serverSource: SEAL });
+  const w = world({ app: EXECUTOR, serverSource: SEAL });
   const broken = { ...w.landing, async prepareBatchTmp() { throw new TypeError('broken train'); } };
   const bad = await hostedTick(w, [], { strictLog: false, source: BAD, landing: broken });
-  assert.equal(bad.stage8, null);
-  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.deepEqual(bad, { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null });
+  assert.deepEqual(w.effects.batches, [[41, 42]]);
   const results = [];
   for (let n = 0; n < 4 && w.effects.main.length === 0; n++) {
     // The next tick may come after the broken tick's lease ran out.
@@ -553,7 +555,7 @@ test('返修 M2 坏代码 reserve 后抛错：自救拍（另一份代码）在�
     if (w.effects.staging.length && w.refs.staging === w.effects.staging.at(-1)) w.finish(w.refs.staging, 'green');
   }
   // The rescue tick takes the batch the broken code reserved (no second batch), composes and stages S, and lands it once green.
-  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.deepEqual(w.effects.batches, [[41, 42]]);
   assert.equal(w.effects.staging.length, 1);
   assert.deepEqual(w.effects.main, w.effects.staging);
   assert.deepEqual(results, [{ stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }, { stage10: 'OPEN_FRONT_BATCH', stage8: 'SETTLED' }]);
