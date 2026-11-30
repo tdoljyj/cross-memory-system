@@ -1479,14 +1479,17 @@ function Add-StoredRoleImages($firstSums, [string[]]$present, [string]$acceptanc
   foreach ($name in $missing) {
     $digest = [string]$firstSums[$name]
     if ($digest -cnotmatch '^[0-9a-f]{64}$') { continue }
+    # The cache directory is already named by the digest, so the image in it goes by a short fixed name: under its listed name
+    # (role-image-<64 hex>) one path carried two 64-hex names, which a deep root (a runner's temp directory) pushed past MAX_PATH.
     $cache = Join-Path (Get-PrereqCacheRoot) $digest
-    $cached = Join-Path $cache $name
+    $cacheName = 'image.tar.gz'
+    $cached = Join-Path $cache $cacheName
     if (-not ([IO.File]::Exists($cached) -and (Sha256File $cached) -ceq $digest)) {
       $url = Get-ImageStoreUrl $repository $digest
       $bytes = Get-ImageStoreLength $url
       if ($null -eq $bytes) { continue }
       [void][IO.Directory]::CreateDirectory($cache)
-      $cached = Get-Prereq @{ fileName = $name; sha256 = $digest; bytes = $bytes; url = $url } $cache
+      $cached = Get-Prereq @{ fileName = $cacheName; sha256 = $digest; bytes = $bytes; url = $url } $cache
     }
     # As Get-Prereq: copy under a temporary name, check the digest, then move into place, so a killed copy never sits under the name.
     $placed = Join-Path $script:From $name
