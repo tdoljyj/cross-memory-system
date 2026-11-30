@@ -474,6 +474,21 @@ test('用例 6：点名文件含 [needs: 不溢出；托管有作业排队不派
   assert.ok(assumed.handle);
 });
 
+test('用例 6：远端是 Windows 且不装应用依赖：套件的平台不含 win32、或要应用依赖 → 不溢出、不调 gh，只等发起节点', async (t) => {
+  const { SUITE_PLATFORMS } = await import('./ci-required-selection.mjs');
+  const linuxOnly = Object.keys(SUITE_PLATFORMS).filter((id) => !SUITE_PLATFORMS[id].platforms.includes('win32'));
+  for (const suite of ['clued-cloud', 'production-schema', 'mechanical-outputs']) assert.ok(linuxOnly.includes(suite), suite);
+  for (const suite of linuxOnly) {
+    const github = fakeGitHub();
+    const { handle, lines, seen } = await start(t, github, { suite });
+    assert.equal(handle, null, suite);
+    assert.deepEqual(github.calls, [], `${suite}：静态就定了，不调 gh`);
+    assert.deepEqual(seen, { snapshot: 0, preflight: 0 });
+    assert.match(lines.join('\n'), new RegExp(`未溢出：套件 ${suite} .*只等发起节点`), suite);
+  }
+  assert.ok((await start(t, fakeGitHub(), { suite: 'selection' })).handle, '两个平台都跑、不要应用依赖的套件照常派');
+});
+
 const HOSTED_JOB = { id: 5, name: 'hosted-targeted-tests', status: 'in_progress', runner_name: 'GitHub Actions 3',
   started_at: '2026-11-30T01:00:00Z', labels: ['windows-2025'], html_url: 'https://github.test/job/5' };
 const REMOTE_LOG = ['2026-11-30T01:00:01.0000000Z ##[group]Run $ErrorActionPreference = \'Stop\'',
