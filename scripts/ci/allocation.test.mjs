@@ -84,25 +84,30 @@ test('作业级判断：托管排队只数托管作业；没被接走就结束�
   assert.deepEqual(jobsQueuedFor([{ status: 'in_progress', runner_name: 'x', labels: LABELS }], own), [], '已被接走的不算排队');
 });
 
-test('⑤选机：只选别的节点上空闲的 runner，标签取它自己带、发起节点都不带的那个；换发起节点结果对称', async () => {
+// 节点登记（node-profiles.json 的形状）：站点标签 site-<site> 与心跳工作流的 site_label、ci_health.py 取自这同一来源。
+const host = (name, site, extra = {}) => ({ hostname: `host-${name}`, site, state: 'active', windows_runner: { name: `rn-${name}-win` }, ...extra });
+const PROFILES = { hosts: [host('alpha', 'alpha'), host('beta', 'beta'), host('gamma', 'gamma')] };
+
+test('⑤选机：只选别的节点上空闲的 runner，标签只认它所在主机在节点登记里的 site-<site>；换发起节点结果对称', async () => {
   const { spillRunner } = await allocation();
   const alpha = runner('rn-alpha-win', 'alpha');
   const beta = runner('rn-beta-win', 'beta');
-  const pick = (options) => spillRunner({ runners: [alpha, beta], jobLabels: LABELS, queuedJobs: [], ...options });
+  const pick = (options) => spillRunner({ runners: [alpha, beta], jobLabels: LABELS, queuedJobs: [], profiles: PROFILES, ...options });
   const fromAlpha = pick({ ownRunnerNames: ['rn-alpha-win'] });
   assert.deepEqual({ runner: fromAlpha.runner?.name, label: fromAlpha.label }, { runner: 'rn-beta-win', label: 'site-beta' });
   const fromBeta = pick({ ownRunnerNames: ['rn-beta-win'] });
   assert.deepEqual({ runner: fromBeta.runner?.name, label: fromBeta.label }, { runner: 'rn-alpha-win', label: 'site-alpha' }, '对称');
   assert.deepEqual(fromAlpha.labels, [...LABELS, 'site-beta'], '带回目标 runner 的全部标签，供让出判定用');
 
-  const onlyOwn = spillRunner({ runners: [alpha], ownRunnerNames: ['rn-alpha-win'], jobLabels: LABELS, queuedJobs: [] });
+  const spill = (runners, options = {}) => spillRunner({ runners, ownRunnerNames: ['rn-alpha-win'], jobLabels: LABELS, queuedJobs: [], profiles: PROFILES, ...options });
+  const onlyOwn = spill([alpha]);
   assert.equal(onlyOwn.runner, null, '只有发起节点自己的 runner 空闲：不派');
   assert.match(onlyOwn.reason, /没有别的节点/);
   for (const [why, other] of [['忙', { busy: true }], ['离线', { status: 'offline' }]]) {
-    assert.equal(spillRunner({ runners: [alpha, runner('rn-beta-win', 'beta', other)], ownRunnerNames: ['rn-alpha-win'], jobLabels: LABELS, queuedJobs: [] }).runner, null, why);
+    assert.equal(spill([alpha, runner('rn-beta-win', 'beta', other)]).runner, null, why);
   }
   const linux = { name: 'rn-beta-linux', status: 'online', busy: false, labels: ['self-hosted', 'Linux', 'X64', 'clued', 'site-beta'].map((name) => ({ name })) };
-  assert.equal(spillRunner({ runners: [alpha, linux], ownRunnerNames: ['rn-alpha-win'], jobLabels: LABELS, queuedJobs: [] }).runner, null, '标签不含作业那一组的不是目标');
+  assert.equal(spill([alpha, linux]).runner, null, '标签不含作业那一组的不是目标');
 
   const waiting = pick({ ownRunnerNames: ['rn-alpha-win'], queuedJobs: [queued(LABELS)] });
   assert.equal(waiting.runner, null, '有能落到目标 runner 的作业在排：不派');
@@ -110,13 +115,33 @@ test('⑤选机：只选别的节点上空闲的 runner，标签取它自己带�
   const elsewhere = pick({ ownRunnerNames: ['rn-alpha-win'], queuedJobs: [queued([...LABELS, 'site-alpha'])] });
   assert.equal(elsewhere.runner?.name, 'rn-beta-win', '只能落到发起节点自己 runner 上的排队作业不挡');
 
-  const twin = spillRunner({ runners: [alpha, { ...beta, labels: alpha.labels }], ownRunnerNames: ['rn-alpha-win'], jobLabels: LABELS, queuedJobs: [] });
-  assert.equal(twin.runner, null, '没有一个标签能把它和发起节点的 runner 分开：不当溢出目标');
+  // 标签只认登记的站点：runner 身上别的标签（哪怕排序在前、发起节点都不带）一律不用。
+  const extra = runner('rn-beta-win', 'beta', { labels: [...LABELS, 'a-extra', 'site-beta'].map((name) => ({ name })) });
+  assert.deepEqual(spill([alpha, extra]).label, 'site-beta', '不取“排序第一个、发起节点不带的标签”');
+  const unregistered = spill([alpha, runner('rn-delta-win', 'delta')]);
+  assert.equal(unregistered.runner, null, '节点登记里没有这个 runner：不知道它在哪个站点，不派');
+  assert.match(unregistered.reason, /登记/);
+  const unlabelled = spill([alpha, runner('rn-beta-win', 'beta', { labels: [...LABELS, 'a-extra'].map((name) => ({ name })) })]);
+  assert.equal(unlabelled.runner, null, '登记在 beta 站点、身上却没带 site-beta：按标签派不到它');
+  assert.match(unlabelled.reason, /site-beta/);
+  const sameSite = spill([alpha, beta], { profiles: { hosts: [...PROFILES.hosts, host('beta2', 'alpha')] }, ownRunnerNames: ['rn-alpha-win'] });
+  assert.equal(sameSite.runner?.name, 'rn-beta-win', '别的站点照常');
+  const twin = spill([alpha, runner('rn-beta2-win', 'alpha')], { profiles: { hosts: [...PROFILES.hosts, host('beta2', 'alpha')] } });
+  assert.equal(twin.runner, null, '与发起节点同站点：site 标签分不开两台，不当溢出目标');
   assert.match(twin.reason, /标签/);
 
   const gamma = runner('rn-gamma-win', 'gamma');
-  const third = spillRunner({ runners: [alpha, runner('rn-beta-win', 'beta', { busy: true }), gamma], ownRunnerNames: ['rn-alpha-win'], jobLabels: LABELS, queuedJobs: [] });
-  assert.deepEqual({ runner: third.runner?.name, label: third.label }, { runner: 'rn-gamma-win', label: 'site-gamma' }, '新登记的节点不改代码就纳入');
+  const third = spill([alpha, runner('rn-beta-win', 'beta', { busy: true }), gamma]);
+  assert.deepEqual({ runner: third.runner?.name, label: third.label }, { runner: 'rn-gamma-win', label: 'site-gamma' }, '登记表里加一行就纳入，不改代码');
+});
+
+test('⑤站点标签与心跳工作流同源：真实节点登记里每台在役主机的 Windows runner 在心跳矩阵里配的 site_label 就是 site-<site>', () => {
+  const profiles = JSON.parse(readFileSync(path.join(ROOT, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8'));
+  const heartbeat = readFileSync(path.join(ROOT, '.github/workflows/clued-ci-runner-heartbeat.yml'), 'utf8').replace(/\r\n/g, '\n');
+  const pairs = new Map([...heartbeat.matchAll(/- runner_name: (\S+)\n\s+site_label: (\S+)/g)].map((match) => [match[1], match[2]]));
+  const active = profiles.hosts.filter((each) => each.state === 'active' && each.windows_runner);
+  assert.ok(active.length > 0);
+  for (const each of active) assert.equal(pairs.get(each.windows_runner.name), `site-${each.site}`, each.windows_runner.name);
 });
 
 test('⑤源码里没有机器名：分配、派发、工作流都不出现任何登记节点的主机名、站点标签、runner 名', () => {

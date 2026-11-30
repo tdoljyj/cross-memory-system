@@ -504,9 +504,7 @@ class HostedScaffoldTests(unittest.TestCase):
         names = set()
         for filename in policy.HOSTED_SCAFFOLD_JOBS:
             _, jobs, _ = policy.split_workflow(texts[filename])
-            # clued-targeted-tests.yml also has its node-pool job (self-hosted, no entry): only the pinned jobs are hosted.
-            for job_id in policy.HOSTED_SCAFFOLD_JOBS[filename]["jobs"]:
-                block = jobs[job_id]
+            for job_id, block in jobs.items():
                 self.assertEqual(policy.classify_route(filename, job_id, policy.job_fields(block))[0], "hosted", (filename, job_id))
                 names |= policy.job_check_names(job_id, policy.job_fields(block))
         self.assertEqual(names, {"hosted-ci-suites", "hosted-ci-suites-shard-{0}", "hosted-clued-cloud-tests", "hosted-clued-cloud-tests-shard-{0}",
@@ -515,6 +513,14 @@ class HostedScaffoldTests(unittest.TestCase):
                                  "hosted-ci-suites-windows-duration", "hosted-gitleaks", "hosted-trivy", "hosted-contract-placement",
                                  "hosted-scaffold-phase", "hosted-clued-front-main-merge", "hosted-targeted-tests"})
         self.assertFalse(names & policy.REQUIRED_CHECK_NAMES)
+
+    def test_targeted_tests_have_no_self_hosted_route(self):
+        # Task 0365176c review: the runner hook admits any workflow_dispatch on main, so a self-hosted targeted job would
+        # run any commit on a node without admission (framework V7). It comes back with its own admission (plan steps 8, 9).
+        self.assertEqual(set(policy.EXISTING_SELF_HOSTED_MATRIX_ROUTES),
+                         {"clued-ci-runner-heartbeat.yml/windows-route", "clued-ci-runner-heartbeat.yml/linux-route"})
+        _, jobs, _ = policy.split_workflow(self.real()["clued-targeted-tests.yml"])
+        self.assertEqual(set(jobs), {"hosted"})
 
     def test_changed_renamed_moved_or_removed_scaffold_fails(self):
         texts = self.real()
