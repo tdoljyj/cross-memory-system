@@ -52,7 +52,7 @@ export function readFlakyZip(bytes) {
   return texts;
 }
 
-const validEvent = e => (e.kind === 'flaky' || e.kind === 'quarantined') && typeof e.suite === 'string' && SUITE.test(e.suite)
+const validEvent = e => (e.kind === 'flaky' || e.kind === 'quarantined' || e.kind === 'failed') && typeof e.suite === 'string' && SUITE.test(e.suite)
   && typeof e.file === 'string' && e.file !== '' && Array.isArray(e.path) && e.path.length > 0
   && e.path.every(part => typeof part === 'string') && typeof e.fingerprint === 'string' && FINGERPRINT.test(e.fingerprint);
 
@@ -108,14 +108,23 @@ export async function recordTrainFlaky({ actions, rpc, repository, log }) {
         const body = await getJson(`/actions/runs/${item.run.id}/attempts/${item.attempt}`);
         const at = body?.run_started_at;
         if (typeof at !== 'string' || !Number.isFinite(Date.parse(at))) skip('attempt_started_unreadable');
-        dated.push({ ...item, at });
+        dated.push({ ...item, at, conclusion: body?.conclusion ?? null });
       } catch { counts.skipped++; }
     }
     dated.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     const listings = new Map();
     for (const item of dated) {
       let events;
-      try { events = await attemptEvents(item, listings); } catch { counts.skipped++; continue; }
+      try {
+        const current = await attemptEvents(item, listings);
+        // 第 2 次起的尝试结论为 success 时，把上一尝试工件里最终失败的测试（kind=failed）并入本 source，记为 flaky；
+        // 其它情况下 failed 行丢掉，第 1 次尝试的 source 照旧只含 flaky、quarantined。
+        const previous = item.attempt >= 2 && item.conclusion === 'success'
+          ? (await attemptEvents({ run: item.run, attempt: item.attempt - 1 }, listings)).filter(event => event.kind === 'failed')
+            .map(event => ({ ...event, kind: 'flaky' }))
+          : [];
+        events = [...previous, ...current.filter(event => event.kind !== 'failed')];
+      } catch { counts.skipped++; continue; }
       const result = await rpc(VERIFY_RPC, { action: FLAKY_RECORD_ACTION, source: item.source, at: item.at, events });
       if (result?.status === 'recorded') counts.recorded++;
       else if (result?.status === 'replayed') counts.replayed++;

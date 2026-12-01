@@ -2284,6 +2284,12 @@ function reportQuarantined(id, failures, { env, log }) {
   recordTests(id, 'quarantined', failures, warning, { env, log });
 }
 
+// PR-B ④（PLAN-ji2-gaps-20261201 §4）：作业最终失败的测试也写进同一工件，kind=failed；重试转绿的那一拍读上一尝试的 failed 行记 flaky。
+function reportFailed(id, failures, { env, log }) {
+  const warning = (event) => `::error title=${id} failed::${testAt(event)} fingerprint=${event.fingerprint}`;
+  recordTests(id, 'failed', failures, warning, { env, log });
+}
+
 function reportFlaky(id, failures, { env, log }) {
   const warning = (event) => `::warning title=${id} flaky::${testAt(event)} fingerprint=${event.fingerprint}`;
   for (const event of failures) log(warning(event));
@@ -2553,6 +2559,7 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
       for (const problem of verdict.problems) log(`::error title=${id}::${problem}`);
       if (!verdict.ok) {
         log(`${id}: ${unexpected.length} failure(s) not on the known-failure list${verdict.problems.length ? `; ${verdict.problems.join('; ')}` : ''}`);
+        reportFailed(id, unexpected, { env, log });
         if (terminal) reportTrainTestFailure(id, env, log);
         return trainFailureStatus(status, terminal, env);
       }
@@ -2579,6 +2586,7 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
           reportFlaky(id, unexpected, { env, log });
           continue;
         }
+        reportFailed(id, unexpected, { env, log });
       }
       if (terminal) reportTrainTestFailure(id, env, log);
       return trainFailureStatus(result.status, terminal, env);

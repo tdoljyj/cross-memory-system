@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admission.mjs';
 import { recordTrainFlaky } from './clued-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, layerOf, readPolicy } from './merge-admission-policy.mjs';
+import { queuedJobsElsewhere } from './allocation.mjs';
 import { BOARDING_COMMENT_MARKER, createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
 import { protectedTrainPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/resident-v2/entry-runtime.mjs';
@@ -192,7 +193,7 @@ const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admis
 // boarding: the policy's boarding list (merge-admission-policy.mjs, BOARDING_DEFAULT until the policy file names one); comments: the
 // port that writes the boarding comment (null: no comment, the gate decides the same).
 export async function hostedTrainTick({ transport, github, landing, job, layerOfPaths, executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT,
-  comments = null, clock = Date.now, live = () => {} }) {
+  comments = null, clock = Date.now, live = () => {}, jobsQueued = async () => 0 }) {
   const config = transport?.config;
   if (typeof transport?.command !== 'function' || !config || typeof layerOfPaths !== 'function'
     || !(Number.isSafeInteger(executorAppId) && executorAppId > 0) || !Array.isArray(boarding) || boarding.length === 0)
@@ -202,12 +203,13 @@ export async function hostedTrainTick({ transport, github, landing, job, layerOf
   const flat = createSharedTrainPorts({ transport, config, github, landing, clock, ...executor });
   const note = async (pr, body) => { try { await comments?.upsertBoardingComment({ pr, body }); } catch {} };
   const batchEffects = { ...sharedBatchEffects({ flat, landing, github, executorAppId }), sharedBatchSource: config.sharedBatchSource === true,
+    jobsQueued,
     verifyMember: input => hostedVerifyMember({ github, layerOfPaths, repository: config.repository, ...input }),
     boardMember: input => hostedBoardMember({ github, comments, boarding, executorAppId, ...input }),
     noteProtectedChanged: ({ member, files }) => note(member.pr, [BOARDING_COMMENT_MARKER,
       `合成时退回（head ${member.headSha.slice(0, 12)}）：受保护文件在 main 上已被改过，合成的 S 中与本 PR head 不同：`,
       ...files.map(file => `- ${file}`), '', '请合入 main 后推新提交重新入队。'].join('\n')) };
-  const trainV2 = sharedTrainRuntime({ transport, batchEffects, admission: HOSTED_ADMISSION, github, job, live });
+  const trainV2 = sharedTrainRuntime({ transport, batchEffects, admission: HOSTED_ADMISSION, github, job, live, executorAppId });
   const stage10 = await runTrain({ job, github, native: {}, landing, trainV2, admission: HOSTED_ADMISSION, live, assertLive: live, clock,
     trainLanding: HOSTED_TRAIN_LANDING, ...executor });
   const front = stage10.facts.openFrontBatch;
@@ -254,6 +256,16 @@ export function hostedTickFailure(result) {
   return `${result.stage8}:${result.reason ?? 'none'}`;
 }
 
+// PR-B（PLAN-ji2-gaps-20261201 §4）：一拍先给 S 上跑完的运行记不稳账，再走列车 tick；记账失败只多一行日志，不拦一拍。
+export async function hostedBeat({ actions, rpc, repository, log = console.log, transport, openTransport = null, github, landing, job, layerOfPaths,
+  executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT, comments = null, clock = Date.now, live = () => {},
+  jobsQueued = async () => 0 }) {
+  try { await recordTrainFlaky({ actions, rpc, repository, log }); }
+  catch (e) { log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
+  const t = transport ?? (typeof openTransport === 'function' ? await openTransport() : null);
+  return hostedTrainTick({ transport: t, github, landing, job, layerOfPaths, executorAppId, boarding, comments, clock, live, jobsQueued });
+}
+
 // GITHUB_RUN_ID and attempt as a train run id (16-12 hex).
 export function hostedRunId(env) {
   if (!/^[0-9]{1,20}$/.test(env.GITHUB_RUN_ID ?? '') || !/^[0-9]{1,6}$/.test(env.GITHUB_RUN_ATTEMPT ?? '1')) fail('hosted_train_run_id_missing');
@@ -285,6 +297,11 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
   return Object.freeze({
     async getJson(route) { return (await request(route)).json(); },
     async download(route) { return Buffer.from(await (await request(route, { redirect: 'follow' })).arrayBuffer()); },
+    async post(route) {
+      if (!route.startsWith('/') || route.includes('..')) fail('invalid_actions_route');
+      const response = await fetchImpl(`${root}${route}`, { method: 'POST', headers });
+      return response;
+    },
   });
 }
 
@@ -296,7 +313,8 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
   const installationId = await installationOf(fetchImpl, repository, appJwt(appId, key, Math.floor(clock() / 1000)));
   const app = { repository, repositoryId, appId, installationId, privateKeyProvider: async () => key, fetchImpl, clock, hostedExecutor: true };
   const actions = actionsPort({ token: env.GITHUB_TOKEN, repository, fetchImpl });
-  const github = createGitHubChecksPort({ ...app, actionsRequest: actions.getJson });
+  const github = createGitHubChecksPort({ ...app, actionsRequest: actions.getJson, actionsPost: actions.post,
+    trainActorLogin: 'clued-admission[bot]' });
   const landing = createLandingPort(app);
   const rpc = async (name, input) => {
     const reply = await cluedRpc(fetchImpl, env, workspace, name, input);
@@ -304,10 +322,7 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
     return reply.body;
   };
   // 庚′ 尾段：先给 S 上跑完的运行记不稳账；放在打开托管通道之前，服务端拒列车时也照记。辅助功能出错只能“不做”：只多一行日志。
-  try { await recordTrainFlaky({ actions, rpc, repository, log: console.log }); }
-  catch (e) { console.log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   const source = hostedTrainSource(workspace);
-  const transport = await openHostedTransport({ rpc, repository, repositoryId, sourceManifestSha256: source });
   const { policy, errors } = readPolicy(workspace);
   const readable = Boolean(policy) && !errors?.length;
   // An unreadable policy reads every change as protected (the stricter layer), as the admission does; its boarding list is then the
@@ -316,10 +331,17 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
   const boarding = readable && Array.isArray(policy.boarding) ? policy.boarding : BOARDING_DEFAULT;
   // The boarding comment: the same App with pull_requests: write, in its own port (the reading port keeps read).
   const comments = createGitHubChecksPort({ ...app, includeCommentWrite: true });
+  const api = async route => { try { return await actions.getJson(`/${route}`); } catch { return null; } };
+  const jobsQueued = async () => {
+    const jobs = await queuedJobsElsewhere(api, { repository, exceptPaths: ['.github/workflows/clued-train-hosted.yml',
+      '.github/workflows/clued-targeted-tests.yml'] });
+    return jobs === null ? null : jobs.length;
+  };
   const now = clock();
   const job = makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: repository, runId: hostedRunId(env), mode: 'on', onSince: iso(now),
     sweep: 'off', sourceManifestSha256: source, createdAt: iso(now) });
-  const result = await hostedTrainTick({ transport, github, landing, job, layerOfPaths, executorAppId: appId, boarding, comments, clock });
+  const result = await hostedBeat({ actions, rpc, repository, openTransport: () => openHostedTransport({ rpc, repository, repositoryId,
+    sourceManifestSha256: source }), github, landing, job, layerOfPaths, executorAppId: appId, boarding, comments, clock, jobsQueued });
   console.log(JSON.stringify({ stage10: result.stage10, stage8: result.stage8, reason: result.reason ?? null, missing: result.missing ?? null, source }));
   return result;
 }

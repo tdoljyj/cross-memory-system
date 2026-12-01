@@ -107,27 +107,72 @@ $r$        and d.source_manifest_sha256=source and d.policy_version=cfg->>'polic
         and d.state not in ('completed','invalidated')),'[]'::jsonb),
       'queue',coalesce(($r$);
 
--- 待办里的 batch_acquire 带上父批号与“是否前半”，供列车先取前半；recovery_actor_id 交给列车发重跑登记。
+-- 待办里的 batch_acquire 带上父批号与“是否前半”，供列车先取前半。是否前半按“本批首成员 PR 号 = 父批首成员 PR 号”判：
+-- 改基换了批号后，原来按 bisection.prefixBatchId 的判法会失效。
 select pg_temp.bisect_patch('clued_private.ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)',
 $a$        select jsonb_build_object('action','batch_acquire','batchId',d.batch_id,'state',d.state,
           'member_count',jsonb_array_length(d.members)),$a$,
 $r$        select jsonb_build_object('action','batch_acquire','batchId',d.batch_id,'state',d.state,
           'member_count',jsonb_array_length(d.members),
           'parentBatchId',d.parent_batch_id,
-          'isPrefix',coalesce((select p.bisection->>'prefixBatchId'=d.batch_id from clued_private.ci_train_batches_v2 p where p.batch_id=d.parent_batch_id),false)),$r$);
+          'isPrefix',coalesce((select p.members->0->>'pr' is not distinct from d.members->0->>'pr'
+            from clued_private.ci_train_batches_v2 p where p.batch_id=d.parent_batch_id),false)),$r$);
 
+-- 生产配置行只有四键：托管执行者的运行登记身份在命令入口派生，配置里有就用配置里的，没有就用常量。
+-- staging_actor_id=clued-admission[bot]、recovery_actor_id=github-actions[bot]、admission_mode=normal。
 select pg_temp.bisect_patch('clued_private.ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)',
-$a$      'batch_max',coalesce((cfg->>'batch_max')::integer,1),$a$,
-$r$      'batch_max',coalesce((cfg->>'batch_max')::integer,1),
-      'recovery_actor_id',cfg->>'recovery_actor_id',$r$);
+$a$  if hosted then
+    cfg:=cfg||jsonb_build_object('atomic_landing_qualification_ref',coalesce(cfg->>'atomic_landing_qualification_ref',
+      (select x.receipt_id::text from clued_private.ci_train_executor_v1 x where x.node_id=n.node_id)));
+  end if;$a$,
+$r$  if hosted then
+    cfg:=jsonb_build_object('staging_actor_id',337003645,'recovery_actor_id',41898282,'admission_mode','normal')
+      ||cfg||jsonb_build_object('atomic_landing_qualification_ref',coalesce(cfg->>'atomic_landing_qualification_ref',
+      (select x.receipt_id::text from clued_private.ci_train_executor_v1 x where x.node_id=n.node_id)));
+  end if;$r$);
 
--- 两个子批未结时，新顶层批的 batch_reserve 只看未结顶层批，不再被仍开着的子批挡住。
+-- 子批因 base 已不是当前 main 被清（RESIDENT_BASE_MOVED）时，同一事务插入后继子批：同成员、同父批、base 换成当前 main，
+-- forming；答复带 successor 视图。顶层批照旧只作废回队列。
 select pg_temp.bisect_patch('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
-$a$    select * into batch from clued_private.ci_train_batches_v2 d where d.user_id=n.user_id and d.project_id=n.project_id
-      and d.repository_id=repo_id and d.target_branch=dest and d.state not in ('completed','invalidated') for update;$a$,
-$r$    select * into batch from clued_private.ci_train_batches_v2 d where d.user_id=n.user_id and d.project_id=n.project_id
-      and d.repository_id=repo_id and d.target_branch=dest and d.parent_batch_id is null
-      and d.state not in ('completed','invalidated') for update;$r$);
+$a$    r:=clued_private.ci_receipt_v1(n.user_id,n.project_id,'ci_train_batch_cleanup',k,
+      jsonb_build_object('generation',batch.generation,'state',batch.state,'reason',reason,'testSha',batch.test_sha,
+        'blockedMember',payload->'blockedMember','evidence_digest',payload->>'evidence_digest'));
+    update clued_private.ci_train_batches_v2 set state='invalidated',expires_at=t,receipt_id=r
+      where batch_id=k returning * into batch;$a$,
+$r$    r:=clued_private.ci_receipt_v1(n.user_id,n.project_id,'ci_train_batch_cleanup',k,
+      jsonb_build_object('generation',batch.generation,'state',batch.state,'reason',reason,'testSha',batch.test_sha,
+        'blockedMember',payload->'blockedMember','evidence_digest',payload->>'evidence_digest'));
+    update clued_private.ci_train_batches_v2 set state='invalidated',expires_at=t,receipt_id=r
+      where batch_id=k returning * into batch;
+    if reason='RESIDENT_BASE_MOVED' and batch.parent_batch_id is not null then
+      candidate:=batch;
+      candidate.base_sha:=payload->>'observedBaseSha';
+      candidate.batch_id:=clued_private.ci_train_batch_key_v2(candidate);
+      candidate.state:='forming';
+      candidate.test_sha:=null;
+      candidate.tree_sha:=null;
+      candidate.steps:=null;
+      candidate.staging_state:=null;
+      candidate.staging_intent:=null;
+      candidate.staging_observation:=null;
+      candidate.checks_policy_version:=null;
+      candidate.checks_started_at:=null;
+      candidate.bisection:=null;
+      candidate.adoption_receipts:=null;
+      candidate.expires_at:=least(t+interval '90 seconds',expiry,n.qualification_expires_at,n.eligible_until);
+      candidate.receipt_id:=r;
+      insert into clued_private.ci_train_batches_v2(batch_id,user_id,project_id,repository_id,target_branch,base_sha,
+        source_manifest_sha256,policy_version,members,state,node_id,binding_id,binding_generation,key_version,expires_at,
+        parent_batch_id,receipt_id)
+      values(candidate.batch_id,candidate.user_id,candidate.project_id,candidate.repository_id,candidate.target_branch,
+        candidate.base_sha,candidate.source_manifest_sha256,candidate.policy_version,candidate.members,'forming',candidate.node_id,
+        candidate.binding_id,candidate.binding_generation,candidate.key_version,candidate.expires_at,candidate.parent_batch_id,
+        candidate.receipt_id);
+      return clued_private.ci_train_batch_view_v2(candidate)
+        ||jsonb_build_object('successor',clued_private.ci_train_batch_view_v2(candidate));
+    end if;$r$);
+
+-- 有未结子批时，新顶层批的 batch_reserve 回到旧口径：任何未结批都挡（ci_head_lease_held），队列里的 PR 不会插到嫌疑成员前面。
 
 select pg_temp.bisect_patch('clued_private.ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)',
 $a$    select jsonb_agg(todo order by urgency,due,stable_key) from ($a$,

@@ -72,7 +72,8 @@ export const BOARDING_COMMENT_MARKER = '<!-- clued-boarding -->';
 export function createGitHubChecksPort({ repository, repositoryId, appId, installationId,
   privateKeyProvider, fetchImpl = globalThis.fetch, clock = Date.now, maxPages = 10,
   forbiddenAppIds = [5365273, 5164952], includeModeRead = false, includeActionsRead = false, retryWindowMs = 4_000, sleep = wait, budgetObserver = null, budgetObservedAtFetch = false,
-  stagedScanJournal = null, batchRoute = null, hostedExecutor = false, includeCommentWrite = false, actionsRequest = null } = {}) {
+  stagedScanJournal = null, batchRoute = null, hostedExecutor = false, includeCommentWrite = false, actionsRequest = null, actionsPost = null,
+  trainActorLogin = 'clued-ci-checks-turing-20261018[bot]' } = {}) {
   // The hosted train entry (scripts/ci/clued-train-hosted.mjs) acts as the hosted admission App, and only it, and only when it says so.
   const hosted = hostedExecutor === true;
   // 戊′ (PLAN-cicd-endstate-v3-20261130 §2.2): the hosted executor's own port for its one boarding comment per pull request
@@ -83,7 +84,9 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     || (!hosted && forbiddenAppIds.includes(appId)) || typeof privateKeyProvider !== 'function'
     || typeof fetchImpl !== 'function' || !positive(maxPages) || maxPages > 100
     || typeof includeModeRead !== 'boolean' || typeof includeActionsRead !== 'boolean'
-    || (actionsRequest !== null && typeof actionsRequest !== 'function') || typeof clock !== 'function' || typeof sleep !== 'function'
+    || (actionsRequest !== null && typeof actionsRequest !== 'function')
+    || (actionsPost !== null && typeof actionsPost !== 'function')
+    || typeof trainActorLogin !== 'string' || !trainActorLogin || typeof clock !== 'function' || typeof sleep !== 'function'
     || !Number.isSafeInteger(retryWindowMs) || retryWindowMs < 0 || retryWindowMs > 10_000 || typeof budgetObservedAtFetch !== 'boolean'
     || (budgetObservedAtFetch && budgetObserver === null)
     || (budgetObserver !== null && !['begin', 'observe', 'observeBody', 'seed', 'snapshot'].every(k => typeof budgetObserver?.[k] === 'function'))) fail('invalid_checks_configuration');
@@ -472,18 +475,18 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       const list = await actionsRead('/actions/workflows/' + workflow.split('/').at(-1) + '/runs?' + query);
       if (list?.total_count !== 1 || list.workflow_runs?.length !== 1) fail('train_run_unconfirmed');
       const run = list.workflow_runs[0];
-      if (run.head_sha !== testSha || run.path !== workflow || !positive(run.id) || run.run_attempt !== 1
+      if (run.head_sha !== testSha || run.path !== workflow || !positive(run.id) || ![1, 2, 3].includes(run.run_attempt)
         || run.event !== 'push' || run.head_branch !== 'clued-train/staging') fail('train_run_unconfirmed');
       return run.id;
     },
     async readTrainRun({ runId, attempt, testSha, workflow }) {
-      if (!positive(runId) || !positive(attempt) || !sha.test(testSha) || !TRAIN_WORKFLOWS.has(workflow))
+      if (!positive(runId) || !positive(attempt) || attempt > 3 || !sha.test(testSha) || !TRAIN_WORKFLOWS.has(workflow))
         fail('invalid_train_run');
       const route = '/actions/runs/' + runId;
       const current = await actionsRead(route);
       if (current?.id !== runId || current.run_attempt !== attempt || current.head_sha !== testSha
         || current.event !== 'push' || current.head_branch !== 'clued-train/staging' || current.path !== workflow
-        || current.actor?.login !== 'clued-ci-checks-turing-20261018[bot]') fail('train_run_unconfirmed');
+        || current.actor?.login !== trainActorLogin) fail('train_run_unconfirmed');
       const body = await actionsRead(route + '/attempts/' + attempt + '/jobs?per_page=100');
       if (!Array.isArray(body?.jobs) || body.total_count !== body.jobs.length || body.jobs.length >= 100)
         fail('train_jobs_unconfirmed');
@@ -500,7 +503,8 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       if (latest?.run_attempt !== attempt || latest.id !== runId || latest.head_sha !== testSha
         || latest.actor?.id !== current.actor?.id || latest.triggering_actor?.id !== current.triggering_actor?.id)
         fail('train_run_unconfirmed');
-      return { jobs, actorId: current.actor?.id, triggeringActorId: current.triggering_actor?.id };
+      return { jobs, actorId: current.actor?.id, triggeringActorId: current.triggering_actor?.id,
+        status: current.status, runAttempt: current.run_attempt };
     },
     async sameTrainWorkflow({ workflow, baseSha, testSha }) {
       if (!TRAIN_WORKFLOWS.has(workflow) || !sha.test(baseSha) || !sha.test(testSha)) fail('invalid_train_workflow');
@@ -513,8 +517,14 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     // recovery attempt in required_run_recovery_*. The endpoint answers 201/202 without a JSON body.
     async rerunTrainRun({ runId }) {
       if (!positive(runId)) fail('invalid_train_run');
-      try { await scoped(`/actions/runs/${runId}/rerun-failed-jobs`, 'POST', {}, {}); return true; }
-      catch (error) { if (error?.code === 'github_response_invalid') return true; throw error; }
+      const route = `/actions/runs/${runId}/rerun-failed-jobs`;
+      if (actionsPost === null) {
+        try { await scoped(route, 'POST', {}, {}); return true; }
+        catch (error) { if (error?.code === 'github_response_invalid') return true; throw error; }
+      }
+      const response = await actionsPost(route);
+      if (response?.status === 201 || response?.status === 202) return true;
+      fail(`github_http_${response?.status ?? 'unconfirmed'}`);
     },
     // 戊′ boarding gate (PLAN-cicd-endstate-v3-20261130 §2.2): the latest pull_request run of each named workflow file on a head and
     // that run's jobs, or null when the workflow has no such run. A run of the named file is GitHub Actions' own, so every job of it is
