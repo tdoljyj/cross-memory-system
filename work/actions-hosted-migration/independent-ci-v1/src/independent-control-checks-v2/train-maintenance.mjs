@@ -328,7 +328,8 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       const batch = await command('batch_acquire', { batchId: dueBatch.batchId });
       if (!(batch?.batchId === dueBatch.batchId && batch?.generation > 0)) continue;
       const progressed = await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command,
-        policyVersion: pending.policy_version, clock, live, fx, isPrefix: dueBatch.isPrefix === true, ready: batch => {
+        // 让行只对二分出来的第二半：没有父批的顶层批（含断在推暂存前、被下一拍重取的）不让行（12-01 #1464 卡死）。
+        policyVersion: pending.policy_version, clock, live, fx, isPrefix: !dueBatch.parentBatchId || dueBatch.isPrefix === true, ready: batch => {
           const [front] = batch.members;
           openFrontBatch = { pr: front.pr, headSha: front.headSha, claimId: front.claimId, baseSha: batch.baseSha,
             testSha: batch.testSha, testTree: batch.treeSha, since: isoOf(clock()), attempt: 1,
