@@ -52,14 +52,26 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
     try { const text = await response.text(); parsed = text ? JSON.parse(text) : null; } catch { parsed = null; }
     return { status: response.status, body: parsed, notSent: false };
   }
-  async function credential() {
-    if (token && Date.parse(token.expires_at) > clock() + 60_000) return token.token;
+  async function mintToken() {
     let appJwt;
     try { appJwt = jwt(appId, await privateKeyProvider(), clock()); } catch { fail('github_credential_unavailable'); }
     const app = await send('https://api.github.com/app', 'GET', appJwt);
     if (app.status !== 200 || app.body?.id !== appId) fail('unexpected_app_identity');
     const minted = await send(`https://api.github.com/app/installations/${installationId}/access_tokens`, 'POST', appJwt,
       { repository_ids: [repositoryId], permissions: LANDING_PERMISSIONS });
+    if (minted.status === 422) {
+      // 422: the App asked for a permission this installation does not have. Read the installation once with the
+      // same JWT and name every landing permission it lacks, so one red tick says what the Owner has to grant.
+      const installation = await send(`https://api.github.com/app/installations/${installationId}`, 'GET', appJwt);
+      const granted = installation.status === 200 ? installation.body?.permissions ?? {} : {};
+      const missing = Object.keys(LANDING_PERMISSIONS).filter(name => !Object.hasOwn(granted, name));
+      if (installation.status === 200 && missing.length > 0) fail(`installation_permission_missing:${missing.join(',')}`);
+    }
+    return minted;
+  }
+  async function credential() {
+    if (token && Date.parse(token.expires_at) > clock() + 60_000) return token.token;
+    const minted = await mintToken();
     const p = minted.body?.permissions, allowed = { ...LANDING_PERMISSIONS, metadata: 'read' };
     if (minted.status !== 201 || typeof minted.body?.token !== 'string' || !Number.isFinite(Date.parse(minted.body.expires_at))
       || Date.parse(minted.body.expires_at) <= clock() || Date.parse(minted.body.expires_at) > clock() + 3_660_000
@@ -102,6 +114,11 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
   }
   return Object.freeze({
     appId,
+    // PR-A（5.1）：只铸一次落地令牌、不用它。待命时调用，铸不出即这一拍失败并点名缺的权限。
+    async probe() {
+      await credential();
+      return { ok: true };
+    },
     async readTrainRefs() {
       requireV2();
       const bearer = await credential();

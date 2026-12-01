@@ -519,7 +519,7 @@ test('N11 pre-click: GO when the draft of #292 is the final ruleset and the fast
   const w = clickWorld();
   const r = await w.run('pre-click');
   assert.equal(r.verdict, 'GO', JSON.stringify(r));
-  assert.deepEqual(Object.keys(r.items), ['draft', 'fastForwardOnly', 'staging']);
+  assert.deepEqual(Object.keys(r.items), ['draft', 'fastForwardOnly', 'staging', 'trainTickGreen', 'trainTickAfterPush']);
   assert.deepEqual(FINAL_REQUIRED.map(c => `${c.context}@${c.integration_id}`), ['ci-suites@15368',
     'clued-cloud-tests@15368', 'migration-verify@15368', 'ci-suites-windows@15368', 'kooyumi-train-landed@5164952']);
 });

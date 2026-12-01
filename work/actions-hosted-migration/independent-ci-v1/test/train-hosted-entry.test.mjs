@@ -755,8 +755,9 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   assert.doesNotMatch(text, /pull_request|schedule:|workflow_dispatch/);
   // One tick at a time; a running one is never cancelled.
   assert.match(text, /^concurrency:\n {2}group: clued-train-hosted\n {2}cancel-in-progress: false$/m);
-  // actions: read for the rescue step's read of this workflow's own runs.
-  assert.match(text, /^permissions:\n {2}contents: read\n {2}actions: read$/m);
+  // actions: write for the tick's own GITHUB_TOKEN; the rescue step also reads this workflow's own runs with it.
+  assert.match(text, /^permissions:\n {2}contents: read\n {2}actions: write$/m);
+  assert.equal((text.match(/^ {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}$/gm) ?? []).length, 2);
   // The environment's keys only for main; the default branch is checked out, and for the rescue main as it was at the executor's last
   // landing (a commit of main's own history), both without credentials.
   assert.match(text, /^ {4}environment: clued-admission$/m);
@@ -822,7 +823,8 @@ function tickWorld({ fault = null } = {}) {
     return json({ message: `unexpected ${url}` }, 500);
   };
   const env = { GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_ID: String(REPOSITORY_ID), GITHUB_WORKSPACE: ROOT, GITHUB_RUN_ID: '123',
-    GITHUB_RUN_ATTEMPT: '1', CLUED_ADMISSION_APP_ID: String(EXECUTOR), CLUED_ADMISSION_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    GITHUB_RUN_ATTEMPT: '1', GITHUB_TOKEN: 'run-token', CLUED_ADMISSION_APP_ID: String(EXECUTOR),
+    CLUED_ADMISSION_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }),
     CLUED_CONTEXT_READ_TOKEN: 'context-token', CLUED_SUPABASE_URL: 'https://clued.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' };
   return { order, run: () => hostedEntry.main({ env, fetchImpl, clock: () => NOW }) };
 }
@@ -929,12 +931,16 @@ function hostedMainWorld({ mint422OnActions = false } = {}) {
       if (route === '/app') return json({ id: EXECUTOR });
       if (route === '/app/installations/7') return json({ id: 7, permissions: { checks: 'write', contents: 'read', pull_requests: 'read', metadata: 'read' } });
       if (route === '/app/installations/7/access_tokens') {
-        if (mint422OnActions && String(init.body).includes('actions')) return json({ message: 'unprocessable' }, 422);
+        const body = JSON.parse(init.body);
+        if (mint422OnActions && body?.permissions?.actions) return json({ message: 'unprocessable' }, 422);
+        if (body?.permissions?.contents === 'write') return json({ token: 'installation-token', expires_at: iso(NOW + 3_600_000),
+          permissions: { contents: 'write', workflows: 'write', metadata: 'read' },
+          repositories: [{ id: REPOSITORY_ID, full_name: REPO }] }, 201);
         return json(tokenReply);
       }
       if (route === '/installation/repositories') return json({ total_count: 1, repositories: [{ id: REPOSITORY_ID, full_name: REPO }] });
       if (/^\/repos\/[^/]+\/[^/]+\/actions\/workflows\/[^/]+\/runs$/.test(route)) return json({ total_count: 0, workflow_runs: [] });
-      if (route === `/repos/${REPO}/rules/branches/main`) return json(SCAFFOLD_RULES);
+      if (route === `/repos/${REPO}/rules/branches/main`) return json(SCAFFOLD_RULES.map(({ rulesetId, ...rule }) => ({ ...rule, ruleset_id: rulesetId })));
       if (route === `/repos/${REPO}/rulesets/${SCAFFOLD_RS}`) return json({ id: SCAFFOLD_RS, current_user_can_bypass: 'never' });
     }
     return json({ message: `unexpected ${url}` }, 500);
