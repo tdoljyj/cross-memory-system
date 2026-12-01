@@ -1224,6 +1224,71 @@ test('landing port: a contents-write token of exactly this repository; main only
   for (const appId of [5164952, 5365273]) assert.throws(() => createLandingPort({ repository: REPO, repositoryId: 11, appId, installationId: 22, privateKeyProvider: async () => pem, fetchImpl }), /invalid_landing_configuration/);
 });
 
+const HOSTED_EXECUTOR = 5164952;
+const TRAIN_NOW = Date.parse('2026-12-01T00:00:00.000Z');
+const TRAIN_UPDATE_REFS = 'mutation TrainUpdateRefs($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }';
+
+test('landing port: the hosted train executor (hostedExecutor, App 5164952) stages and lands; its updateRefs is the v2 shape', async () => {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const calls = [];
+  const reply = (status, body) => ({ status, text: async () => JSON.stringify(body) });
+  const fetchImpl = async (url, o) => {
+    calls.push([o.method, url.replace('https://api.github.com', ''), o.body ? JSON.parse(o.body) : null]);
+    if (url.endsWith('/app')) return reply(200, { id: HOSTED_EXECUTOR });
+    if (url.includes('/access_tokens')) return reply(201, { token: 't', expires_at: new Date(TRAIN_NOW + 3_000_000).toISOString(),
+      permissions: { ...LANDING_PERMISSIONS, metadata: 'read' }, repositories: [{ id: 11, full_name: REPO, node_id: 'R_fixture' }] });
+    if (url.endsWith('/graphql')) return reply(200, { data: { updateRefs: { clientMutationId: JSON.parse(o.body).variables.input.clientMutationId } } });
+    throw Error(`unexpected request: ${url}`);
+  };
+  const port = createLandingPort({ repository: REPO, repositoryId: 11, appId: HOSTED_EXECUTOR, installationId: 22,
+    privateKeyProvider: async () => pem, fetchImpl, clock: () => TRAIN_NOW, hostedExecutor: true });
+  assert.deepEqual(await port.stageIntent({ testSha: S2, stagingBeforeOid: T, generationRefOid: G, stagedRefOid: STAGED, effectId: 'a'.repeat(64) }),
+    { acknowledged: true });
+  assert.deepEqual(calls.at(-1), ['POST', '/graphql', {
+    query: TRAIN_UPDATE_REFS,
+    variables: { input: { repositoryId: 'R_fixture', clientMutationId: 'a'.repeat(64),
+      refUpdates: [{ name: `refs/${L.STAGING_REF}`, beforeOid: T, afterOid: S2, force: true },
+        { name: `refs/${L.GENERATION_REF}`, beforeOid: G, afterOid: STAGED, force: false }] } } }]);
+  assert.deepEqual(await port.landIntent({ baseSha: T, testSha: S3, generationRefOid: G, landedRefOid: DONE, effectId: 'b'.repeat(64) }),
+    { acknowledged: true });
+  assert.deepEqual(calls.at(-1), ['POST', '/graphql', {
+    query: TRAIN_UPDATE_REFS,
+    variables: { input: { repositoryId: 'R_fixture', clientMutationId: 'b'.repeat(64),
+      refUpdates: [{ name: `refs/${L.MAIN_REF}`, beforeOid: T, afterOid: S3, force: false },
+        { name: `refs/${L.GENERATION_REF}`, beforeOid: G, afterOid: DONE, force: false }] } } }]);
+  assert.deepEqual(await port.prepareBatchTmp({ batchId: 'e'.repeat(64), generation: 1, baseSha: T }), { acknowledged: true });
+  assert.deepEqual(calls.at(-1)[2].variables.input,
+    { repositoryId: 'R_fixture', clientMutationId: 'e'.repeat(64),
+      refUpdates: [{ name: `refs/heads/clued-train/tmp/${'e'.repeat(64)}/1`, beforeOid: L.ABSENT_OID, afterOid: T, force: false }] });
+});
+
+test('landing port: the two identities are refused in the other mode; a non-train App is refused by requireV2 before anything is sent', async () => {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const calls = [];
+  const reply = (status, body) => ({ status, text: async () => JSON.stringify(body) });
+  const fetchImpl = async (url, o) => {
+    calls.push([o.method, url.replace('https://api.github.com', ''), o.body ? JSON.parse(o.body) : null]);
+    if (url.endsWith('/app')) return reply(200, { id: 1234567 });
+    if (url.includes('/access_tokens')) return reply(201, { token: 't', expires_at: new Date(TRAIN_NOW + 3_000_000).toISOString(),
+      permissions: { ...LANDING_PERMISSIONS, metadata: 'read' }, repositories: [{ id: 11, full_name: REPO, node_id: 'R_fixture' }] });
+    if (url.endsWith('/graphql')) return reply(200, { data: { updateRefs: { clientMutationId: JSON.parse(o.body).variables.input.clientMutationId } } });
+    throw Error(`unexpected request: ${url}`);
+  };
+  const make = (appId, hostedExecutor) => createLandingPort({ repository: REPO, repositoryId: 11, appId, installationId: 22,
+    privateKeyProvider: async () => pem, fetchImpl, clock: () => TRAIN_NOW, hostedExecutor });
+  // 与构造函数口径一致：非托管端口不收托管准入 App，托管端口只收它自己
+  assert.throws(() => make(HOSTED_EXECUTOR, false), /invalid_landing_configuration/);
+  assert.throws(() => make(APP, true), /invalid_landing_configuration/);
+  // 过了构造的其它 App 仍被 requireV2 拒，且在发出之前
+  const other = make(1234567, false);
+  const n = calls.length;
+  await assert.rejects(other.stageIntent({ testSha: S2, stagingBeforeOid: T, generationRefOid: G, stagedRefOid: STAGED, effectId: 'c'.repeat(64) }), /LANDING_REF_REFUSED/);
+  await assert.rejects(other.landIntent({ baseSha: T, testSha: S3, generationRefOid: G, landedRefOid: DONE, effectId: 'd'.repeat(64) }), /LANDING_REF_REFUSED/);
+  assert.equal(calls.length, n, 'refused before anything was sent');
+});
+
 test('landing records: exact batch records (the front first), the landing state (newest; a newer torn one is unreadable)', async t => {
   const store = await TrainSweepStore.open(path.join(await tempDir(t), 'sweep'));
   const runId = '0123456789abcdef-0123456789ab', claimId = '11111111-2222-4333-8444-555555555555';
