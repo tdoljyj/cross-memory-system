@@ -3,6 +3,7 @@
 -- 只做局部改动（drop/create index、create function、对旧函数体做锚点替换），不整体替换旧迁移。
 
 -- 顶层批（没有父批）每个目标仍最多一个未结；子批每个父批最多两个未结（两半的首成员号不同，用首成员号区分）。
+-- clued-release: breaking 同名索引 ci_train_batches_v2_open_target 在本迁移内立即重建（只把唯一约束收窄到顶层批）；旧 Worker 代码不按名引用它，也没有针对它的 on conflict，删建之间同一事务，旧 Worker 看不到空档
 drop index if exists clued_private.ci_train_batches_v2_open_target;
 create unique index ci_train_batches_v2_open_target
   on clued_private.ci_train_batches_v2(user_id,project_id,repository_id,target_branch)
