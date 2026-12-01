@@ -1037,6 +1037,24 @@ test("clued-migrate-on-main is admitted without a gate: only a push to main star
   assert.equal(admissionModule.workflowRunsOnlyOnTrustedPushes(workflow), true);
 });
 
+// d9fdbdba：已存在、无门、只由推送 main 触发的工作流改动时也免门；修前 uses 调用作业被当成没有超时的自托管作业，
+// 报 self_hosted_timeout_raised_ungated:migrate，导致改这个文件的 PR 都被拒。
+test("丁′ gate guard: an existing ungated push-only workflow stays admitted when it changes", () => {
+  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-migrate-on-main.yml"), "utf8").replace(/\r\n/g, "\n");
+  // 1) 修前红：文件不改，也就是 base 等于 head
+  assert.deepEqual(gateFindings(workflow, workflow), []);
+  // 2) 修前红：照 #1455 改 migrate 作业的 if（修复 PR 基于 main，main 版的 if 是 `needs.plan.outputs.migrations != ''`）
+  const changed = workflow.replace("    if: needs.plan.outputs.migrations != ''",
+    "    if: github.ref == 'refs/heads/main' && needs.plan.outputs.migrations != ''");
+  assert.notEqual(changed, workflow, "the head really changes the migrate job");
+  assert.deepEqual(gateFindings(changed, workflow), []);
+  // 3) 修前修后都红（守住口子）：head 多一个触发就不再豁免
+  for (const extra of ["  pull_request:\n", "  workflow_dispatch:\n"]) {
+    const widened = workflow.replace("on:\n  push:\n    branches: [main]\n", `on:\n  push:\n    branches: [main]\n${extra}`);
+    assert.deepEqual(gateFindings(widened, workflow), ["self_hosted_timeout_raised_ungated:migrate"], extra);
+  }
+});
+
 test("reverify (re-review 8): without the App key it reads nothing and fails", async () => {
   const { fetchImpl, calls } = reverifyScript([freshPull()], () => []);
   const result = await reverify({ env: env(), fetchImpl, workspace: ROOT });
