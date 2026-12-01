@@ -976,7 +976,14 @@ test('production deploy and attestation secrets are read only by main-only clued
       if (!secret.test(job)) continue;
       const id = job.match(/^ {2}([A-Za-z0-9_-]+):/)[1];
       users.push(`${name}:${id}`);
-      assert.match(job, /^ {4}environment: clued-release$/m, `${name}:${id} declares the clued-release environment`);
+      const called = job.match(/^ {4}uses: (\.\/\.github\/workflows\/[A-Za-z0-9_-]+\.ya?ml)$/m)?.[1];
+      if (called) {
+        // A calling job cannot declare environment (GitHub rejects the keyword); the workflow it calls
+        // carries the job that does. That job must already be in this list.
+        assert.ok(users.includes(`${path.basename(called)}:release`), `${name}:${id} calls a workflow whose job declares clued-release`);
+      } else {
+        assert.match(job, /^ {4}environment: clued-release$/m, `${name}:${id} declares the clued-release environment`);
+      }
       assert.match(job, /github\.ref == 'refs\/heads\/main'/, `${name}:${id} runs on main only`);
     }
   }
@@ -985,6 +992,7 @@ test('production deploy and attestation secrets are read only by main-only clued
     'clued-currentness-post-deploy-attestation.yml:verify-and-attest',
     'clued-integration-runtime-config.yml:configure',
     'clued-migrate-on-main.yml:plan',
+    'clued-migrate-on-main.yml:migrate',
     'clued-storage-executor-window.yml:open-window',
     'clued-storage-executor-window.yml:open',
     'clued-storage-executor-window.yml:close',
@@ -2462,10 +2470,40 @@ test('the release workflow is called only with mode, migrations and the fleet ru
     migrations: { type: 'string', default: '' },
     fleet_release_run: { type: 'string', default: '' },
   });
-  // The other secrets live in the clued-release environment the called job declares; this one is a repository secret.
-  assert.deepEqual(call.secrets, { CLUED_PRODUCTION_BACKUP_KEY: { required: true } });
+  // Environment secrets must still be passed by name; the called job declares the environment and receives their values.
+  assert.deepEqual(call.secrets, {
+    CLUED_PRODUCTION_BACKUP_KEY: { required: true },
+    CLUED_ATTESTATION_DATABASE_URL_V2: { required: true },
+    CLUED_MIGRATION_DATABASE_URL: { required: true },
+  });
   // The group is the release job's own, so a called run queues behind any release or migration in flight.
   assert.equal(releaseGroupFor('migrate'), 'clued-cloud-production-release');
+});
+
+test('a called migrate run is passed, by name, every secret its steps can read', async () => {
+  const release = parseWorkflow(productionWorkflow);
+  const dir = new URL('../../../.github/workflows/', import.meta.url);
+  // The repository has exactly one local caller; a new one must name its credentials here first.
+  const calls = [];
+  for (const name of (await readdir(dir)).filter((n) => /\.ya?ml$/.test(n)).sort()) {
+    const jobs = parseWorkflow(await readFile(new URL(name, dir), 'utf8')).jobs ?? {};
+    for (const [id, job] of Object.entries(jobs)) if (typeof job.uses === 'string' && job.uses.startsWith('./')) calls.push(`${name}:${id}`);
+  }
+  assert.deepEqual(calls, ['clued-migrate-on-main.yml:migrate']);
+  const call = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8')).jobs.migrate;
+  // The success path, plus every step that still runs after an earlier step fails.
+  const read = new Set();
+  for (const failAt of [null, ...releaseSteps.map((step) => step.name)]) {
+    for (const step of simulateRelease({ ...call.with, migrations: MIGRATION }, failAt).steps) {
+      for (const [, secret] of step.text.matchAll(/secrets\.(\w+)/g)) read.add(secret);
+    }
+  }
+  const needed = [...read].sort();
+  assert.deepEqual(needed, ['CLUED_ATTESTATION_DATABASE_URL_V2', 'CLUED_MIGRATION_DATABASE_URL', 'CLUED_PRODUCTION_BACKUP_KEY']);
+  assert.deepEqual(Object.keys(release.on.workflow_call.secrets).sort(), needed);
+  for (const name of needed) assert.deepEqual(release.on.workflow_call.secrets[name], { required: true }, name);
+  assert.deepEqual(Object.keys(call.secrets).sort(), needed);
+  for (const name of needed) assert.equal(call.secrets[name], '${{ secrets.' + name + ' }}', name);
 });
 
 test('clued-migrate-on-main runs on every main push, plans read-only and calls migrate only with a non-empty list', async () => {
@@ -2496,12 +2534,16 @@ test('clued-migrate-on-main runs on every main push, plans read-only and calls m
 
   const migrate = caller.jobs.migrate;
   assert.equal(migrate.needs, 'plan');
-  assert.equal(expressionOf(migrate.if), "needs.plan.outputs.migrations != ''");
+  assert.equal(expressionOf(migrate.if), "github.ref == 'refs/heads/main' && needs.plan.outputs.migrations != ''");
   assert.equal(migrate.uses, './.github/workflows/clued-cloud-production-release.yml');
   assert.deepEqual(migrate.with, { mode: 'migrate', migrations: '${{ needs.plan.outputs.migrations }}' });
-  assert.deepEqual(migrate.secrets, { CLUED_PRODUCTION_BACKUP_KEY: '${{ secrets.CLUED_PRODUCTION_BACKUP_KEY }}' });
+  assert.deepEqual(migrate.secrets, {
+    CLUED_PRODUCTION_BACKUP_KEY: '${{ secrets.CLUED_PRODUCTION_BACKUP_KEY }}',
+    CLUED_ATTESTATION_DATABASE_URL_V2: '${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}',
+    CLUED_MIGRATION_DATABASE_URL: '${{ secrets.CLUED_MIGRATION_DATABASE_URL }}',
+  });
   assert.deepEqual(migrate.permissions, { contents: 'read', checks: 'read', 'pull-requests': 'read' });
-  const runs = (migrations) => evaluateCondition(expressionOf(migrate.if), { failed: false, outcomes: {}, needs: { plan: { outputs: { migrations } } } });
+  const runs = (migrations) => evaluateCondition(expressionOf(migrate.if), { failed: false, outcomes: {}, github: { ref: MAIN }, needs: { plan: { outputs: { migrations } } } });
   assert.equal(runs(''), false, 'an empty list calls nothing');
   assert.equal(runs(MIGRATION), true);
   // What the call runs: migrate mode, admitted by the push branch of the job condition, backup first.

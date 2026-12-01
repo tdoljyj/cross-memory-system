@@ -19,10 +19,11 @@ export const PUBLISHER_QUALIFY_CONDITION=`needs.admission-gate.outputs.admitted 
 const FLEET_REPLAY_KIND='fleet_replay_successor';
 // Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.3): the fleet release is also called by clued-migrate-on-main.yml.
 // The Owner rule belongs to a dispatch; a push call is admitted for migrate only (addendum §1.1: push is the caller's
-// one trigger). The call passes exactly these inputs and the backup key; push is never this workflow's own trigger.
+// one trigger). The call passes exactly these inputs and, by name, every migrate credential; push is never this workflow's own trigger.
 export const PUBLISHER_MIGRATE_ON_MAIN_CONDITION="github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || (github.event_name == 'push' && inputs.mode == 'migrate'))";
 const FLEET_CALL=Object.freeze({inputs:{mode:{type:'string',required:true},migrations:{type:'string',default:''},
-  fleet_release_run:{type:'string',default:''}},secrets:{CLUED_PRODUCTION_BACKUP_KEY:{required:true}}});
+  fleet_release_run:{type:'string',default:''}},secrets:{CLUED_PRODUCTION_BACKUP_KEY:{required:true},
+  CLUED_ATTESTATION_DATABASE_URL_V2:{required:true},CLUED_MIGRATION_DATABASE_URL:{required:true}}});
 const FLEET_RELEASE_TIMEOUT="${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 165 || inputs.mode == 'fleet-accept' && 10 || 45 }}";
 const hash=text=>createHash('sha256').update(text).digest('hex');
 const sha=/^[a-f0-9]{40}$/,digest=/^[a-f0-9]{64}$/;

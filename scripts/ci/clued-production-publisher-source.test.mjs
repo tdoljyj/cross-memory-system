@@ -78,7 +78,8 @@ test('publisher compiler: the fleet release is dispatched by the Owner or called
   const p=source('fleet_replay_successor'),original=p.workflow_definition;
   assert.deepEqual(Object.keys(original.on).sort(),['workflow_call','workflow_dispatch']);
   assert.deepEqual(original.on.workflow_call,{inputs:{mode:{type:'string',required:true},migrations:{type:'string',default:''},
-    fleet_release_run:{type:'string',default:''}},secrets:{CLUED_PRODUCTION_BACKUP_KEY:{required:true}}});
+    fleet_release_run:{type:'string',default:''}},secrets:{CLUED_PRODUCTION_BACKUP_KEY:{required:true},
+    CLUED_ATTESTATION_DATABASE_URL_V2:{required:true},CLUED_MIGRATION_DATABASE_URL:{required:true}}});
   assert.equal(String(original.jobs.release.if).replace(/\s+/g,' ').trim(),MIGRATE_ON_MAIN_CONDITION);
   const compile=v=>compilePublisherSource(file,p.source_yaml,{parseYaml:()=>v,source_kind:'fleet_replay_successor',
     accepted_roles:Object.keys(v.jobs).sort().map(job_id=>({job_id,definition_sha256:roleDefinitionDigest(v.jobs[job_id])}))});
@@ -86,7 +87,8 @@ test('publisher compiler: the fleet release is dispatched by the Owner or called
   const without=(x,text)=>x.replace(text,'');
   for(const mutate of [v=>v.on.push={branches:['main']},v=>v.on.schedule=[{cron:'0 * * * *'}],v=>v.on.pull_request={},
     v=>delete v.on.workflow_dispatch,v=>v.on.workflow_call.inputs.expected_release_sha={type:'string',default:''},
-    v=>v.on.workflow_call.inputs.mode.default='migrate',v=>v.on.workflow_call.secrets.CLUED_MIGRATION_DATABASE_URL={required:true},
+    v=>v.on.workflow_call.inputs.mode.default='migrate',v=>v.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2={required:true},
+    v=>delete v.on.workflow_call.secrets.CLUED_MIGRATION_DATABASE_URL,
     v=>v.jobs.release.if=without(MIGRATE_ON_MAIN_CONDITION," && inputs.mode == 'migrate'"),
     v=>v.jobs.release.if=without(MIGRATE_ON_MAIN_CONDITION,"github.ref == 'refs/heads/main' && "),
     v=>v.jobs.release.if=MIGRATE_ON_MAIN_CONDITION.replace("github.event_name == 'push'","github.event_name == 'schedule'"),

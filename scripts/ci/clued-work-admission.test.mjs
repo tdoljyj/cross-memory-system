@@ -1044,10 +1044,13 @@ test("丁′ gate guard: an existing ungated push-only workflow stays admitted w
   // 1) 修前红：文件不改，也就是 base 等于 head
   assert.deepEqual(gateFindings(workflow, workflow), []);
   // 2) 修前红：照 #1455 改 migrate 作业的 if（修复 PR 基于 main，main 版的 if 是 `needs.plan.outputs.migrations != ''`）
-  const changed = workflow.replace("    if: needs.plan.outputs.migrations != ''",
-    "    if: github.ref == 'refs/heads/main' && needs.plan.outputs.migrations != ''");
-  assert.notEqual(changed, workflow, "the head really changes the migrate job");
-  assert.deepEqual(gateFindings(changed, workflow), []);
+  // 工作树里可能已是 #1455 改后的版本：先还原出 main 版当 base，再照 #1455 改出 head
+  const mainIf = "    if: needs.plan.outputs.migrations != ''";
+  const fixedIf = "    if: github.ref == 'refs/heads/main' && needs.plan.outputs.migrations != ''";
+  const base = workflow.replace(fixedIf, mainIf);
+  const changed = base.replace(mainIf, fixedIf);
+  assert.notEqual(changed, base, "the head really changes the migrate job");
+  assert.deepEqual(gateFindings(changed, base), []);
   // 3) 修前修后都红（守住口子）：head 多一个触发就不再豁免
   for (const extra of ["  pull_request:\n", "  workflow_dispatch:\n"]) {
     const widened = workflow.replace("on:\n  push:\n    branches: [main]\n", `on:\n  push:\n    branches: [main]\n${extra}`);
