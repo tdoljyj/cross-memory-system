@@ -600,3 +600,82 @@ test('post-click releaseAdmission: NO-GO listing what is not green when one of t
   assert.equal(r.items.switched.pass, true);
   assert.equal(r.items.firstHostedMerge.pass, true);
 });
+
+// ---- S6v3 壬′ must-red (PLAN-cicd-endstate-v3 §1.3, §2.2): the final ruleset is the five heavy checks plus the seal ----
+const LIGHT_THREE = ['gitleaks', 'trivy', 'contract-placement'];
+const FINAL_DRAFT = [
+  { context: 'ci-suites', integration_id: GHA },
+  { context: 'clued-cloud-tests', integration_id: GHA },
+  { context: 'migration-verify', integration_id: GHA },
+  { context: 'ci-suites-windows', integration_id: GHA },
+  { context: 'kooyumi-train-landed', integration_id: HOSTED_APP },
+];
+const MAIN_BYPASS = () => [{ actor_id: HOSTED_APP, actor_type: 'Integration', bypass_mode: 'always' }];
+const setFinalDraft = (w) => {
+  w.required().required_status_checks = FINAL_DRAFT.map((c) => ({ ...c }));
+  w.rulesets.get(MAIN_RULESET_ID).bypass_actors = MAIN_BYPASS();
+};
+
+test('S6v3 ①: 草稿含轻三项（或 kooyumi-admission-verified）→ --pre-click 报 REQUIRED_EXTRA', async () => {
+  const w = clickWorld(); setFinalDraft(w);
+  w.required().required_status_checks.push(...LIGHT_THREE.map((context) => ({ context, integration_id: GHA })));
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO', JSON.stringify(r));
+  for (const context of LIGHT_THREE) assert.ok(r.items.draft.failed.includes(`REQUIRED_EXTRA:${context}@${GHA}`), JSON.stringify(r.items.draft));
+  const v = clickWorld(); setFinalDraft(v);
+  v.required().required_status_checks.push({ context: 'kooyumi-admission-verified', integration_id: HOSTED_APP });
+  const s = await v.run('pre-click');
+  assert.ok(s.items.draft.failed.includes(`REQUIRED_EXTRA:kooyumi-admission-verified@${HOSTED_APP}`), JSON.stringify(s.items.draft));
+});
+
+test('S6v3 ②: #292 旁路含 5368905 → BYPASS_EXTRA', async () => {
+  const w = clickWorld(); setFinalDraft(w);
+  w.rulesets.get(MAIN_RULESET_ID).bypass_actors = [{ actor_id: HOSTED_APP, actor_type: 'Integration', bypass_mode: 'always' },
+    { actor_id: APP, actor_type: 'Integration', bypass_mode: 'always' }];
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO', JSON.stringify(r));
+  assert.ok(r.items.draft.failed.includes(`BYPASS_EXTRA:Integration:${APP}:always`), JSON.stringify(r.items.draft));
+});
+
+test('S6v3 ③: 缺“只许快进”规则集 → 对应项不过', async () => {
+  const w = clickWorld(); setFinalDraft(w); w.rulesets.delete(FF);
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO', JSON.stringify(r));
+  assert.deepEqual(r.items.fastForwardOnly.failed, ['NO_FAST_FORWARD_ONLY_RULESET']);
+});
+
+test('S6v3 ④: 三处同时不符 → 一次运行里三条都报出', async () => {
+  const w = clickWorld(); setFinalDraft(w);
+  w.required().required_status_checks.push(...LIGHT_THREE.map((context) => ({ context, integration_id: GHA })));
+  w.rulesets.get(MAIN_RULESET_ID).bypass_actors = [{ actor_id: HOSTED_APP, actor_type: 'Integration', bypass_mode: 'always' },
+    { actor_id: APP, actor_type: 'Integration', bypass_mode: 'always' }];
+  w.rulesets.delete(FF);
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO', JSON.stringify(r));
+  for (const context of LIGHT_THREE) assert.ok(r.items.draft.failed.includes(`REQUIRED_EXTRA:${context}@${GHA}`), JSON.stringify(r.items.draft));
+  assert.ok(r.items.draft.failed.includes(`BYPASS_EXTRA:Integration:${APP}:always`), JSON.stringify(r.items.draft));
+  assert.ok(r.items.fastForwardOnly.failed.includes('NO_FAST_FORWARD_ONLY_RULESET'), JSON.stringify(r.items.fastForwardOnly));
+});
+
+test('S6v3 ⑤: 暂存规则集旁路缺 5164952 → 报出；只含 5164952、或 5164952 与 5368905 并列 → 都通过', async () => {
+  const withStaging = (actors) => { const w = clickWorld(); setFinalDraft(w); w.rulesets.get(STAGING_ID).bypass_actors = actors; return w; };
+  let w = withStaging([{ actor_id: APP, actor_type: 'Integration', bypass_mode: 'always' }]);
+  let r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO', JSON.stringify(r));
+  assert.ok(r.items.staging.failed.includes(`BYPASS_MISSING:Integration:${HOSTED_APP}:always`), JSON.stringify(r.items.staging));
+  w = withStaging([{ actor_id: HOSTED_APP, actor_type: 'Integration', bypass_mode: 'always' }]);
+  r = await w.run('pre-click');
+  assert.equal(r.items.staging.pass, true, JSON.stringify(r.items.staging));
+  assert.equal(r.verdict, 'GO', JSON.stringify(r));
+  w = withStaging([{ actor_id: HOSTED_APP, actor_type: 'Integration', bypass_mode: 'always' }, { actor_id: APP, actor_type: 'Integration', bypass_mode: 'always' }]);
+  r = await w.run('pre-click');
+  assert.equal(r.items.staging.pass, true, JSON.stringify(r.items.staging));
+  assert.equal(r.verdict, 'GO', JSON.stringify(r));
+});
+
+test('S6v3 ⑥: 全部是终版 → GO', async () => {
+  const w = clickWorld(); setFinalDraft(w);
+  w.rulesets.get(STAGING_ID).bypass_actors = [{ actor_id: HOSTED_APP, actor_type: 'Integration', bypass_mode: 'always' }];
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'GO', JSON.stringify(r));
+});
