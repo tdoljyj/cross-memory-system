@@ -1364,6 +1364,11 @@ export function gateFindings(headText, baseText, { registeredPublisherTransition
     return [];
   }
   if(registeredActorTransition===true&&actorSourceTransition(ACTOR_WORKFLOW,headText).passed)return [];
+  // 丁′ (PLAN-cicd-endstate-v3-20261130 1.4, 2.2): a workflow that only a push to main or to the train's staging branch
+  // starts never runs a PR head, so it needs no admission gate. 丁′ 豁免对新增、有门、无门三种 base 一律适用：main is
+  // merged code, and the runner hook admits S on the train login and every member's admission. Any other trigger or
+  // branch keeps the gate (or, for an existing ungated workflow, its short checks).
+  if (triggersArePushToTrustedBranches(workflowTriggers(headText))) return [];
   const jobs = workflowJobs(headText);
   const selfHosted = jobs.some((job) => !jobIsHosted(job));
   const required = baseText === null ? selfHosted : workflowIsGated(baseText) ||
@@ -1410,10 +1415,6 @@ export function gateFindings(headText, baseText, { registeredPublisherTransition
     }
     return findings;
   }
-  // 丁′ (PLAN-cicd-endstate-v3-20261130 1.4, 2.2): a workflow that only a push to main or to the train's staging branch
-  // starts never runs a PR head, so it needs no admission gate: main is merged code, and the runner hook admits S on the
-  // train login and every member's admission. Any other trigger or branch keeps the gate.
-  if (triggersArePushToTrustedBranches(workflowTriggers(headText))) return [];
   const gate = jobs.find((job) => job.name === GATE_JOB);
   if (!gate) return ["admission_gate_missing"];
   const findings = [];
