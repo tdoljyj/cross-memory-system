@@ -1770,7 +1770,11 @@
           ],
           "retained_artifacts": [],
           "persistent_action_caches": []
-        },
+        }
+      }
+    },
+    "clued-boarding.yml": {
+      "jobs": {
         "gitleaks": {
           "mode": "job-temp",
           "purpose": "application or repository control",
@@ -1782,6 +1786,13 @@
               "path": "candidate",
               "ref": null,
               "repository": null
+            },
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "trusted",
+              "ref": "${{ steps.train-base.outputs.sha || github.event.pull_request.base.sha || github.sha }}",
+              "repository": null
             }
           ],
           "retained_artifacts": [],
@@ -1790,12 +1801,12 @@
         "trivy": {
           "mode": "job-temp",
           "purpose": "application or repository control",
-          "action": "./trusted/.github/actions/ci-temporary-storage",
+          "action": "./.github/actions/ci-temporary-storage",
           "checkout_sources": [
             {
               "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
               "if": "true",
-              "path": "candidate",
+              "path": "",
               "ref": null,
               "repository": null
             }
@@ -1806,12 +1817,12 @@
         "contract-placement": {
           "mode": "job-temp",
           "purpose": "application or repository control",
-          "action": "./trusted/.github/actions/ci-temporary-storage",
+          "action": "./.github/actions/ci-temporary-storage",
           "checkout_sources": [
             {
               "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
               "if": "true",
-              "path": "candidate",
+              "path": "",
               "ref": null,
               "repository": null
             }

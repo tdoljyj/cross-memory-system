@@ -422,13 +422,26 @@ HOSTED_SCAFFOLD_JOBS = {
 # ubuntu-slim so the train runs whether or not any node is on duty, and stage S8 keeps it. Pinned exactly like the tables
 # above (workflow controls and job bytes) and on LONG_TERM_HOSTED_RUNNER only; any change, another label, one more job or
 # a removed job fails.
+# 戊′ (§1.3 二甲, §2.2): the boarding gate's light checks (clued-boarding.yml: gitleaks, trivy, contract-placement on each
+# pull request's head) run on hosted machines for a public repository; gitleaks and trivy run Docker, which ubuntu-slim does
+# not have, so that file's jobs run on LONG_TERM_HOSTED_RUNNERS' label, the same as hosted-required.yml's light jobs.
 LONG_TERM_HOSTED_SOURCE = "3ba39ac0"
 LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
+LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04"}
 LONG_TERM_HOSTED_JOBS = {
     "clued-train-hosted.yml": {
-        "control_sha256": "46b4251eadf5eafdfede7de5a94b0f6c4370e376e5b2dcc82fa23bf40d0caff5",
+        # 戊′: clued-boarding is one of the tick's triggers (was 46b4251e…).
+        "control_sha256": "b62d54bcaef592d52b568e93a8df453837904ee75cfab45c7d6164657446620f",
         "jobs": {
             "tick": "b0c4d63150b04150fbe3f724acba98b3754734aa0e0265c6c9c068a7a2162061"
+        }
+    },
+    "clued-boarding.yml": {
+        "control_sha256": "9cae55bb78b25edcf5b016e0cff6c9563b9c8458ad35648cab86985039ffd312",
+        "jobs": {
+            "gitleaks": "500793777df0ebdcd22e47346f930219c106e8908e82dc7cb474a5e84bad20cf",
+            "trivy": "8de51f1fde5e4e64593ce9287f355226cd7d2a9eed0a431a1c44c0a3176ac955",
+            "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee"
         }
     }
 }
@@ -962,8 +975,9 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
             long_term_hash =long_term_entry["jobs"].get(job_id) if long_term_entry else None
             if long_term_hash:
                 observed_long_term.add((filename, job_id))
-                if kind != "hosted" or scalar(fields[job_id].get("runs-on", "")) != LONG_TERM_HOSTED_RUNNER:
-                    reject(filename, "long-term hosted job must run on " + LONG_TERM_HOSTED_RUNNER +
+                runner = LONG_TERM_HOSTED_RUNNERS.get(filename, LONG_TERM_HOSTED_RUNNER)
+                if kind != "hosted" or scalar(fields[job_id].get("runs-on", "")) != runner:
+                    reject(filename, "long-term hosted job must run on " + runner +
                            " (Owner Decision " + LONG_TERM_HOSTED_SOURCE + ")", job_id)
                 if source_hash(control) != long_term_entry["control_sha256"]:
                     reject(filename, "long-term hosted workflow controls changed", job_id)

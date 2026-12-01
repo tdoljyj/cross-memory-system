@@ -25,6 +25,15 @@
 //   M2 the broken code reserved a batch and then threw: the rescue tick, running other code, takes the batch over and lands the
 //     repairing PR (the server keys a batch by its own configured source, not by the tick's digest; before: the tick keyed it by
 //     its own digest and could never take any batch).
+// 戊′ (PLAN-cicd-endstate-v3-20261130 §2.2 上车门, §6 卡点一): the tick composes a member only past the boarding gate: admission
+// green, each boarding-list check green on that head from the named workflow and App, the PR open and not a draft. Unmet items are
+// listed together in one comment, updated in place. Six cases, each red before 戊′:
+//   ① gitleaks red, admission green -> not composed, the comment says "gitleaks 未通过";
+//   ② two checks missing -> both listed at once;
+//   ③ a same-named check from another App or another workflow -> not accepted;
+//   ④ a draft is not composed; once ready, the next tick composes it;
+//   ⑤ a protected-path PR whose head lacks main's tip -> admitted and composed (up_to_date moved from admission to composition);
+//   ⑥ main changed the same protected file -> sent back at composition, the comment names the file.
 // The last case holds the workflow's structure (environment, default-branch checkout, a concurrency group that never cancels,
 // the trigger set, the rescue steps), as the other workflow structure tests do: a regular expression over the file's text.
 import test from 'node:test';
@@ -297,10 +306,10 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       default: assert.fail(`unexpected action ${action}`);
     }
   }
-  // The boarding comment port (the executor App's one comment per PR, edited in place): pr -> { body, writes }.
-  const commentPort = { async upsertBoardingComment({ pr, body }) {
+  // The boarding comment port (the executor App's one comment per PR, edited in place; create: false only edits one): pr -> { body, writes }.
+  const commentPort = { async upsertBoardingComment({ pr, body, create = true }) {
     const current = comments.get(pr);
-    if (current?.body === body) return { changed: false };
+    if (current?.body === body || !current && !create) return { changed: false };
     comments.set(pr, { body, writes: (current?.writes ?? 0) + 1 });
     return { changed: true };
   } };

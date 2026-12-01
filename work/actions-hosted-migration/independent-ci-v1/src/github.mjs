@@ -62,16 +62,22 @@ function jwt(appId, key, now) {
 
 // The hosted admission App: refused by default; the hosted train's executor when hostedExecutor is true.
 export const HOSTED_EXECUTOR_APP_ID = 5164952;
+// 戊′: the first line of the executor's boarding comment on a pull request.
+export const BOARDING_COMMENT_MARKER = '<!-- clued-boarding -->';
 
-// This port cannot merge, write contents, change rules or dispatch a workflow.
+// This port cannot merge, write contents, change rules or dispatch a workflow; only the hosted executor's comment port
+// (includeCommentWrite) writes a pull request comment, its boarding comment.
 // The private-key provider belongs to the protected control-service principal;
 // it is never passed to worker processes, manifests, PRs or loggers.
 export function createGitHubChecksPort({ repository, repositoryId, appId, installationId,
   privateKeyProvider, fetchImpl = globalThis.fetch, clock = Date.now, maxPages = 10,
   forbiddenAppIds = [5365273, 5164952], includeModeRead = false, includeActionsRead = false, retryWindowMs = 4_000, sleep = wait, budgetObserver = null, budgetObservedAtFetch = false,
-  stagedScanJournal = null, batchRoute = null, hostedExecutor = false } = {}) {
+  stagedScanJournal = null, batchRoute = null, hostedExecutor = false, includeCommentWrite = false } = {}) {
   // The hosted train entry (scripts/ci/clued-train-hosted.mjs) acts as the hosted admission App, and only it, and only when it says so.
   const hosted = hostedExecutor === true;
+  // 戊′ (PLAN-cicd-endstate-v3-20261130 §2.2): the hosted executor's own port for its one boarding comment per pull request
+  // (pull_requests: write); no other port of this module writes a comment.
+  if (typeof includeCommentWrite !== 'boolean' || (includeCommentWrite && !hosted)) fail('invalid_checks_configuration');
   if (!repoPattern.test(repository ?? '') || ![repositoryId, appId, installationId].every(positive) || typeof hostedExecutor !== 'boolean'
     || (hosted ? appId !== HOSTED_EXECUTOR_APP_ID : [5365273, 5164952].includes(appId)) || !Array.isArray(forbiddenAppIds)
     || (!hosted && forbiddenAppIds.includes(appId)) || typeof privateKeyProvider !== 'function'
@@ -191,7 +197,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     catch { fail('github_credential_unavailable'); }
     const app = await request('https://api.github.com/app', 'GET', appJwt, undefined, { until });
     if (app.id !== appId) fail('unexpected_app_identity');
-    const requested = { checks: 'write', contents: 'read', pull_requests: 'read',
+    const requested = { checks: 'write', contents: 'read', pull_requests: includeCommentWrite ? 'write' : 'read',
       ...(includeActionsRead ? { actions: 'read' } : {}),
       ...(includeModeRead ? { actions_variables: 'read', environments: 'read' } : {}) };
     // Minting changes no repository state; a token whose reply was lost is never
@@ -483,6 +489,60 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       const [base, test] = await Promise.all([read(baseSha), read(testSha)]);
       return base?.path === workflow && test?.path === workflow && base.type === 'file' && test.type === 'file'
         && sha.test(base.sha ?? '') && test.sha === base.sha;
+    },
+    // 戊′ boarding gate (PLAN-cicd-endstate-v3-20261130 §2.2): the latest pull_request run of each named workflow file on a head and
+    // that run's jobs, or null when the workflow has no such run. A run of the named file is GitHub Actions' own, so every job of it is
+    // App 15368's: a check of the same name from another App or another workflow is never among them.
+    async readHeadWorkflowJobs({ headSha, workflows }) {
+      if (!includeActionsRead) fail('actions_read_not_configured');
+      if (!sha.test(headSha ?? '') || !Array.isArray(workflows) || workflows.length === 0
+        || workflows.some(file => typeof file !== 'string' || !/^\.github\/workflows\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$/.test(file)))
+        fail('invalid_head_workflows');
+      const runs = {};
+      for (const workflow of new Set(workflows)) {
+        const query = new URLSearchParams({ head_sha: headSha, event: 'pull_request', per_page: '100' });
+        const list = await scoped(`/actions/workflows/${workflow.split('/').at(-1)}/runs?${query}`);
+        if (!Number.isSafeInteger(list?.total_count) || !Array.isArray(list.workflow_runs)
+          || list.workflow_runs.length !== Math.min(list.total_count, 100)) fail('head_workflow_runs_unconfirmed');
+        const latest = list.workflow_runs.filter(run => run?.head_sha === headSha && run.path === workflow && run.event === 'pull_request'
+          && positive(run.id) && positive(run.run_number) && positive(run.run_attempt)).sort((a, b) => b.run_number - a.run_number)[0];
+        if (!latest) { runs[workflow] = null; continue; }
+        const body = await scoped(`/actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs?per_page=100`);
+        if (!Array.isArray(body?.jobs) || body.total_count !== body.jobs.length) fail('head_workflow_jobs_unconfirmed');
+        runs[workflow] = { event: latest.event, runNumber: latest.run_number, jobs: body.jobs
+          .filter(job => job?.run_id === latest.id && typeof job.name === 'string')
+          .map(job => ({ name: job.name, status: job.status, conclusion: job.conclusion ?? null })) };
+      }
+      return { complete: true, runs };
+    },
+    // 戊′ (§6 卡点一): a file's blob at a commit ("<type>:<sha>"), or null when the commit has no such file; the train compares a
+    // protected file's blob at the member's head with S's.
+    async readFileBlob(file, ref) {
+      if (!safePath(file) || !sha.test(ref ?? '')) fail('invalid_file_read');
+      let body;
+      try { body = await scoped(`/contents/${file.split('/').map(encodeURIComponent).join('/')}?ref=${ref}`); }
+      catch (error) { if (error?.code === 'github_http_404') return null; throw error; }
+      if (Array.isArray(body) || body?.path !== file || !['file', 'symlink', 'submodule'].includes(body.type) || !sha.test(body.sha ?? ''))
+        fail('invalid_file_reply');
+      return `${body.type}:${body.sha}`;
+    },
+    // 戊′: the executor App's one boarding comment on a pull request (the first line is the marker), edited in place; unchanged text
+    // is not written again; create: false only edits an existing one (the "passed" note goes to a PR the gate once held, no other).
+    async upsertBoardingComment({ pr, body, create = true }) {
+      if (!includeCommentWrite) fail('comment_write_not_configured');
+      if (!positive(pr) || typeof body !== 'string' || !body.startsWith(BOARDING_COMMENT_MARKER)) fail('invalid_boarding_comment');
+      let mine = null;
+      for (let page = 1; page <= maxPages; page++) {
+        const rows = await scoped(`/issues/${pr}/comments?per_page=100&page=${page}`);
+        if (!Array.isArray(rows) || rows.length > 100) fail('invalid_comments_reply');
+        mine = rows.find(c => positive(c?.id) && c.performed_via_github_app?.id === appId && typeof c.body === 'string'
+          && c.body.startsWith(BOARDING_COMMENT_MARKER)) ?? mine;
+        if (rows.length < 100) break;
+      }
+      if (mine?.body === body || !mine && create !== true) return { changed: false, id: mine?.id ?? null };
+      const written = mine ? await scoped(`/issues/comments/${mine.id}`, 'PATCH', { body }) : await scoped(`/issues/${pr}/comments`, 'POST', { body });
+      if (!positive(written?.id)) fail('boarding_comment_unconfirmed');
+      return { changed: true, id: written.id };
     },
     async readCheckAnnotations(checkRunId) {
       if (!positive(checkRunId)) fail('invalid_check_run');

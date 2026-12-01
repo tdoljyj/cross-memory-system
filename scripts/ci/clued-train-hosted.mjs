@@ -18,16 +18,19 @@
 //   - the executor: the hosted admission App's installation tokens (its key is in the clued-admission environment), not this App; K/
 //     reads main's rules and the rulesets' bypass as the App passed in (乙′: executorAppId);
 //   - verifyMember while composing: the server admitted and queued each member (the hosted admission asks it), so the entry only
-//     reads the member's paths for its layer; the server re-checks every member at batch_reserve and landing_prepare.
+//     reads the member's paths for its layer; the server re-checks every member at batch_reserve and landing_prepare;
+//   - the boarding gate (戊′, v3 §2.2): a member boards a new batch only when its head carries the hosted admission's success, every
+//     light check of the policy's boarding list (by workflow, job and App) is green on it, and the PR is open and not a draft; the
+//     unmet conditions, all of them, go into one comment on the PR, edited in place (hostedBoardMember).
 // No installation record, stage file or local state directory: everything a node keeps there is either fixed below
 // (HOSTED_TRAIN_LANDING) or kept by the server (the batch, its intents, the queue).
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admission.mjs';
-import { layerOf, readPolicy } from './merge-admission-policy.mjs';
-import { createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
+import { APP_CHECK_NAME, appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admission.mjs';
+import { ACTIONS_APP_ID, BOARDING_DEFAULT, layerOf, readPolicy } from './merge-admission-policy.mjs';
+import { BOARDING_COMMENT_MARKER, createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
 import { protectedTrainPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/resident-v2/entry-runtime.mjs';
 import { makeTrainRun, TRAIN_RUN_SHADOW_DEFAULTS } from '../../work/actions-hosted-migration/independent-ci-v1/src/resident-v2/train-run.mjs';
@@ -42,9 +45,9 @@ export const HOSTED_TRAIN_RPC = VERIFY_RPC;
 export const HOSTED_TRAIN_ACTION = 'hosted_train_command';
 // The hosted admission App: the train's executor (v3 §1.3: the seal is pinned to it and it alone bypasses main's rules).
 export const HOSTED_EXECUTOR_APP_ID = 5164952;
-// The workflow_run triggers of clued-train-hosted.yml (by workflow name); main's push is the sixth trigger. The boarding gate is the
-// scaffold hosted-required while it runs the light checks (v3 §1.3, the cutover); 戊′ adds clued-boarding next to it.
-export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['kooyumi-work-admission', 'hosted-required', 'clued-required-tests',
+// The workflow_run triggers of clued-train-hosted.yml (by workflow name); main's push is the seventh trigger. The boarding gate's light
+// checks run in clued-boarding (戊′) and, while the cutover lasts, in the scaffold hosted-required too (v3 §1.3, §4.2).
+export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['kooyumi-work-admission', 'clued-boarding', 'hosted-required', 'clued-required-tests',
   'clued-required-tests-windows', 'clued-work-admission-reverify']);
 // A node reads this from its stage file train-landing.json; the hosted train has one: push, chained batches up to the limit.
 export const HOSTED_TRAIN_LANDING = Object.freeze({ landing: 'push', batchMax: BATCH_MAX_LIMIT, batchChain: true, unreadable: false });
@@ -105,35 +108,104 @@ export async function openHostedTransport({ rpc, repository, repositoryId, sourc
   return Object.freeze({ ...port, config });
 }
 
-// verifyMember while composing (sharedTrainRuntime): the member's own paths decide its layer; a protected change must already
-// contain main (as a node requires). Admission itself (claim, Grant) was decided by the server when it queued the member.
-export async function hostedVerifyMember({ github, layerOfPaths, repository, member, pull, baseSha }) {
+// verifyMember while composing (sharedTrainRuntime): the member's own paths decide its layer. A protected change need not contain
+// main's tip (戊′, v3 §6 卡点一): its protected paths go back to K/, which, once S is composed, sends the member back when one of them
+// is in S otherwise than in its head (main changed the same file). Admission itself (claim, Grant) was decided by the server when it
+// queued the member.
+export async function hostedVerifyMember({ github, layerOfPaths, repository, member, pull }) {
   if (!SHA.test(pull?.base?.sha ?? '')) return { ready: false };
   let packet;
   try { packet = await github.readChangedPaths({ repo: repository, pr: member.pr, headSha: member.headSha, baseSha: pull.base.sha }); }
   catch { return { ready: false }; }
   if (packet?.complete !== true || packet.headSha !== member.headSha || !Array.isArray(packet.paths)) return { ready: false };
   const protectedLayer = layerOfPaths(packet.paths) === 'protected';
-  if (protectedLayer && baseSha !== member.headSha) {
-    const comparison = await github.readCompare(baseSha, member.headSha);
-    if (comparison?.status !== 'ahead' || comparison.behindBy !== 0) return { reason: 'FRONT_NEEDS_MAIN_MERGE' };
+  return { ready: true, protectedLayer, protectedPaths: protectedLayer ? packet.paths.filter(file => layerOfPaths([file]) === 'protected') : [] };
+}
+
+// The boarding gate's verdict on one head (戊′, v3 §2.2), every unmet condition at once: -> { lines, failed }. lines are the unmet
+// conditions (none: the head boards); failed is true when one of them is a finished red verdict (the front goes back; a head still
+// waiting for a check, or a draft, stays queued).
+//   - admission: the newest kooyumi-admission-verified check run on the head by the executor App, success;
+//   - each light check of the boarding list (entries grouped by check: one green source suffices, the cutover lists the scaffold's
+//     job too): in the newest pull_request run of the entry's workflow on the head, the job of the entry's name, success. A job of a
+//     workflow run is GitHub Actions' (App 15368): an entry naming another App is never met here. A same-named check of another
+//     workflow or another App is not read at all;
+//   - the PR open and not a draft.
+export function boardingVerdict({ boarding, runs, checks, pull, executorAppId }) {
+  const lines = [];
+  let failed = false;
+  const admission = (checks ?? []).filter(c => c?.name === APP_CHECK_NAME && c.app?.id === executorAppId && c.head_sha === pull?.head?.sha)
+    .sort((a, b) => b.id - a.id)[0];
+  if (!admission) lines.push(`准入（${APP_CHECK_NAME}）缺失`);
+  else if (admission.status !== 'completed') lines.push(`准入（${APP_CHECK_NAME}）未完成`);
+  else if (admission.conclusion !== 'success') { lines.push(`准入（${APP_CHECK_NAME}）未通过`); failed = true; }
+  const byCheck = new Map();
+  for (const entry of boarding) byCheck.set(entry.check, [...byCheck.get(entry.check) ?? [], entry]);
+  for (const [check, entries] of byCheck) {
+    const jobs = entries.map(entry => {
+      const run = runs?.[entry.workflow];
+      if (entry.app !== ACTIONS_APP_ID || run?.event !== 'pull_request' || !Array.isArray(run.jobs)) return null;
+      return run.jobs.find(job => job?.name === entry.job) ?? null;
+    }).filter(Boolean);
+    if (jobs.some(job => job.status === 'completed' && job.conclusion === 'success')) continue;
+    if (jobs.some(job => job.status !== 'completed')) lines.push(`${check} 未完成`);
+    else if (jobs.length) { lines.push(`${check} 未通过`); failed = true; }
+    else lines.push(`${check} 缺失`);
   }
-  return { ready: true, protectedLayer };
+  if (pull?.state !== 'open') lines.push('PR 未开着');
+  else if (pull.draft !== false) lines.push('PR 是草稿');
+  return { lines, failed };
+}
+
+// The comment's body: the marker first (the port finds its own comment by it), then the head and the unmet conditions.
+const boardingBody = (headSha, lines, failed) => [BOARDING_COMMENT_MARKER,
+  `上车门未过（head ${headSha.slice(0, 12)}），以下各项满足后下一拍进批：`, ...lines.map(line => `- ${line}`),
+  ...(failed ? ['', '有未通过项：本 PR 已退出队列，修好后推新提交重新入队。'] : [])].join('\n');
+
+// train.boardMember (K/ train-maintenance.mjs#observeSharedMember, boarding): the gate on one queued member. An unreadable head waits
+// ({ ready: false }); the comment is help, never a gate: a failed write is ignored. -> { ready: true } | { ready: false } |
+// { reason: 'BOARDING_CHECK_FAILED' } (a finished red verdict: the front goes back to the queue's owner).
+export async function hostedBoardMember({ github, comments, boarding, executorAppId, member, pull }) {
+  let runs, checks;
+  try {
+    const workflows = [...new Set(boarding.map(entry => entry.workflow))];
+    const [jobs, read] = await Promise.all([github.readHeadWorkflowJobs({ headSha: member.headSha, workflows }), github.readChecks(member.headSha)]);
+    if (jobs?.complete !== true || read?.complete !== true) return { ready: false };
+    ({ runs } = jobs);
+    ({ checks } = read);
+  } catch { return { ready: false }; }
+  const { lines, failed } = boardingVerdict({ boarding, runs, checks, pull, executorAppId });
+  const note = async body => { try { await comments?.upsertBoardingComment({ pr: member.pr, body, create: lines.length > 0 }); } catch {} };
+  if (!lines.length) {
+    await note(`${BOARDING_COMMENT_MARKER}\n上车门已过（head ${member.headSha.slice(0, 12)}）。`);
+    return { ready: true };
+  }
+  await note(boardingBody(member.headSha, lines, failed));
+  return failed ? { reason: 'BOARDING_CHECK_FAILED' } : { ready: false };
 }
 
 // The hosted executor joins no first queue itself: the server queues a member when the hosted admission passes.
 const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admission_is_the_servers'); } });
 
 // One tick: stage 10, then, for a front batch whose S is green, stage 8 (land main), as a node runs them.
-export async function hostedTrainTick({ transport, github, landing, job, layerOfPaths, executorAppId = HOSTED_EXECUTOR_APP_ID, clock = Date.now, live = () => {} }) {
+// boarding: the policy's boarding list (merge-admission-policy.mjs, BOARDING_DEFAULT until the policy file names one); comments: the
+// port that writes the boarding comment (null: no comment, the gate decides the same).
+export async function hostedTrainTick({ transport, github, landing, job, layerOfPaths, executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT,
+  comments = null, clock = Date.now, live = () => {} }) {
   const config = transport?.config;
   if (typeof transport?.command !== 'function' || !config || typeof layerOfPaths !== 'function'
-    || !(Number.isSafeInteger(executorAppId) && executorAppId > 0)) fail('hosted_train_configuration_refused');
+    || !(Number.isSafeInteger(executorAppId) && executorAppId > 0) || !Array.isArray(boarding) || boarding.length === 0)
+    fail('hosted_train_configuration_refused');
   // The executor App: K/ reads main's rules and the rulesets' bypass as this App and lands as it (乙′: executorAppId).
   const executor = { executorAppId };
   const flat = createSharedTrainPorts({ transport, config, github, landing, clock, ...executor });
+  const note = async (pr, body) => { try { await comments?.upsertBoardingComment({ pr, body }); } catch {} };
   const batchEffects = { ...sharedBatchEffects({ flat, landing, github, executorAppId }), sharedBatchSource: config.sharedBatchSource === true,
-    verifyMember: input => hostedVerifyMember({ github, layerOfPaths, repository: config.repository, ...input }) };
+    verifyMember: input => hostedVerifyMember({ github, layerOfPaths, repository: config.repository, ...input }),
+    boardMember: input => hostedBoardMember({ github, comments, boarding, executorAppId, ...input }),
+    noteProtectedChanged: ({ member, files }) => note(member.pr, [BOARDING_COMMENT_MARKER,
+      `合成时退回（head ${member.headSha.slice(0, 12)}）：受保护文件在 main 上已被改过，合成的 S 中与本 PR head 不同：`,
+      ...files.map(file => `- ${file}`), '', '请合入 main 后推新提交重新入队。'].join('\n')) };
   const trainV2 = sharedTrainRuntime({ transport, batchEffects, admission: HOSTED_ADMISSION, github, job, live });
   const stage10 = await runTrain({ job, github, native: {}, landing, trainV2, admission: HOSTED_ADMISSION, live, assertLive: live, clock,
     trainLanding: HOSTED_TRAIN_LANDING, ...executor });
@@ -196,12 +268,17 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
   const source = hostedTrainSource(workspace);
   const transport = await openHostedTransport({ rpc, repository, repositoryId, sourceManifestSha256: source });
   const { policy, errors } = readPolicy(workspace);
-  // An unreadable policy reads every change as protected (the stricter layer), as the admission does.
-  const layerOfPaths = paths => (policy && !errors?.length ? layerOf(paths, policy) : 'protected');
+  const readable = Boolean(policy) && !errors?.length;
+  // An unreadable policy reads every change as protected (the stricter layer), as the admission does; its boarding list is then the
+  // default one.
+  const layerOfPaths = paths => (readable ? layerOf(paths, policy) : 'protected');
+  const boarding = readable && Array.isArray(policy.boarding) ? policy.boarding : BOARDING_DEFAULT;
+  // The boarding comment: the same App with pull_requests: write, in its own port (the reading port keeps read).
+  const comments = createGitHubChecksPort({ ...app, includeCommentWrite: true });
   const now = clock();
   const job = makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: repository, runId: hostedRunId(env), mode: 'on', onSince: iso(now),
     sweep: 'off', sourceManifestSha256: source, createdAt: iso(now) });
-  const result = await hostedTrainTick({ transport, github, landing, job, layerOfPaths, executorAppId: appId, clock });
+  const result = await hostedTrainTick({ transport, github, landing, job, layerOfPaths, executorAppId: appId, boarding, comments, clock });
   console.log(JSON.stringify({ stage10: result.stage10, stage8: result.stage8, reason: result.reason ?? null, missing: result.missing ?? null, source }));
   return result;
 }

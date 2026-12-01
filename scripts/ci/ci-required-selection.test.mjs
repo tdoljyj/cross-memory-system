@@ -1602,9 +1602,10 @@ const requiredWorkflowJobs = (ids = ['clued-cloud-tests', 'ci-suites', 'migratio
     .replaceAll('\r\n', '\n').matchAll(/^  ([a-z][a-z-]+):\n((?:.*\n)*?)(?=^  [a-z][a-z-]+:\n|(?![\s\S]))/gm)]
     .filter(([, id]) => ids.includes(id)));
 
-test('all seven trusted exports use the same three directories and cover their runtime files', () => {
-  const jobs = requiredWorkflowJobs(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'gitleaks', 'trivy', 'contract-placement', 'ci-suites-windows']);
-  assert.equal(jobs.length, 7);
+// 戊′: gitleaks, trivy and contract-placement moved to clued-boarding.yml (hosted, on the PR head), leaving four.
+test('all four trusted exports use the same three directories and cover their runtime files', () => {
+  const jobs = requiredWorkflowJobs(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'ci-suites-windows']);
+  assert.equal(jobs.length, 4);
   for (const [, id, job] of jobs) {
     const trusted = /\n      - name: Export the trusted base[^\n]*\n([\s\S]*?)(?=\n      - )/.exec(job);
     assert.ok(trusted, `${id}: trusted export step`);
@@ -1653,7 +1654,7 @@ test('every Linux required job with train-base checks the candidate out with ful
   const text = readFileSync(path.join(ROOT, '.github/workflows/clued-required-tests.yml'), 'utf8').replaceAll('\r\n', '\n');
   const jobs = [...text.matchAll(/^  ([a-z][a-z-]+):\n((?:.*\n)*?)(?=^  [a-z][a-z-]+:\n|(?![\s\S]))/gm)]
     .filter(([, , job]) => job.includes('        id: train-base\n'));
-  assert.deepEqual(jobs.map(([, id]) => id), ['clued-cloud-tests', 'ci-suites', 'migration-verify', 'gitleaks', 'trivy', 'contract-placement']);
+  assert.deepEqual(jobs.map(([, id]) => id), ['clued-cloud-tests', 'ci-suites', 'migration-verify']);
   const depthFor = (value, eventName, ref) => {
     const expression = /^\$\{\{ (.+) \}\}$/.exec(value);
     if (!expression) return value;
@@ -3362,8 +3363,10 @@ test('bors staging, Windows side: T is resolved on main before the trusted selec
 // it does on the runner: its own script, its own shell, a real Git checkout whose origin/main is T and holds this
 // change's scripts/ci/ci-base.mjs and runner hook (the step loads both from main).
 const LINUX_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-required-tests.yml');
+// 戊′: gitleaks and contract-placement are clued-boarding.yml's (on the PR head); its trivy resolves no base.
+const BOARDING_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-boarding.yml');
 const BASELINE_JOBS = [[LINUX_WORKFLOW, 'clued-cloud-tests'], [LINUX_WORKFLOW, 'ci-suites'], [LINUX_WORKFLOW, 'migration-verify'],
-  [LINUX_WORKFLOW, 'gitleaks'], [LINUX_WORKFLOW, 'trivy'], [LINUX_WORKFLOW, 'contract-placement'],
+  [BOARDING_WORKFLOW, 'gitleaks'], [BOARDING_WORKFLOW, 'contract-placement'],
   [WINDOWS_WORKFLOW, 'ci-suites-windows']];
 function baselineStep(file, id) {
   const text = readFileSync(file, 'utf8');

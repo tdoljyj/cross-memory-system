@@ -138,6 +138,8 @@ test('fixed retirement snapshot authenticates historical objects while the indep
     const historicalPins={
       'scripts/ci/clued-work-admission.mjs':['b6d65b5987aed5442ddb89087950c2c4369644f2','543c1ca9ea4d56cd4c517e9e45ab054bc2ee75795c1140b30161ead3744d5db5'],
       'scripts/ci/clued-merge-slot-ci.mjs':['b26a73bc6e05c4917d236a15e62b5ff01955f7b0','b0bd6da8c83353e74bd82ac8df471ee1f6ee16a2182888a8e5c702f43f5aa235'],
+      // 戊′ (PLAN-cicd-endstate-v3-20261130 §2.2) adds the boarding list to the policy loader.
+      'scripts/ci/merge-admission-policy.mjs':['a3f6830e0087474d3e36222d12975deb7830c4d3','b3bf3ddb82dd22b61bb1f2e3ca7c10f10b6b4acd8dfbd528ae0e2f557c27c5d3'],
       'scripts/ci/merge-admission-source-producer.mjs':['2f428d400de4dbf0a9feca2bd27269c0dd353033','67667bf45a008c6580f29a2d90466e8fc96c54c75806d8422a2fc47d985c62a7'],
       'scripts/ci/clued-gated-proof-profiles.json':['05650ffd3d4f5c9d8c1cde6aab1668838eaddbd4','0aca06a052b94a0d319595b3b476331eabb1e14ec500d0ae8764a8ef075f4a72'],
       'scripts/ci/clued-gated-proof-role-specs.json':['28a2750730f1d9c9d22759d67acdf7c35985cb5b','c4b86e501a8c4bf1d19b1d34e6e013d528ae69b304a8ebdc2a2693952e194591'],

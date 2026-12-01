@@ -2463,17 +2463,16 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
     outcome.verdict = "REJECTED";
     outcome.reasons.push(...gateFindingsOfPr);
   }
-  // Merge Admission v0.1 §5.1 up_to_date and owner_grant (WorkClaimAdmission
-  // §4.6, re-review 10): the protected layer's, and every layer's in frozen.
+  // Merge Admission v0.1 §5.1 owner_grant (WorkClaimAdmission §4.6, re-review
+  // 10): the protected layer's, and every layer's in frozen. up_to_date is not
+  // judged here any more (PLAN-cicd-endstate-v3-20261130 §6 卡点一, 戊′): a
+  // protected head need not contain main's tip; the train, composing S, sends
+  // a member back when a protected file it changed is in S otherwise than in
+  // the head its Grant approved (K/ train-maintenance.mjs).
   const reviewFindings = ownerFindings.length ? ownerFindings : [`state_frozen:${layer}`];
   // Review MINOR-1: in frozen every head needs its own grant (§4.2), the
   // protected layer's too, so no approval is carried over.
   const frozen = mode.state === "frozen";
-  const listedFindings = `${reviewFindings.slice(0, 10).map(plainFinding).join(", ")}${reviewFindings.length > 10 ? `, and ${reviewFindings.length - 10} more` : ""}`;
-  if (rules.up_to_date === "check_and_strict" && !tipCompare.upToDate && outcome.verdict === "ADMITTED") {
-    outcome.verdict = "REJECTED";
-    outcome.reasons.push(`protected_change_not_up_to_date:${tipCompare.tip} (merge ${pr.base.ref} into the branch first; ${listedFindings}${frozen ? "; merge admission is frozen, so the new head needs its own Owner Grant" : ""})`);
-  }
   if (rules.owner_grant === "required" && outcome.verdict === "ADMITTED") {
     await ownerReview(fetchImpl, env, repository, pr, workspace, reviewFindings, outcome, tipCompare,
       { protectedPaths, carryOver: !frozen, frozenLayer: frozen && layer !== "protected" ? layer : null });
@@ -2764,11 +2763,7 @@ async function reverifyCore({ env, fetchImpl, workspace, now = () => Date.now(),
       const posted = await postAppCheck({
         env, fetchImpl, now, headSha: pr.head.sha, success: false, title: verdict, prNumber: pr.number,
         summary: `The re-verification no longer admits #${pr.number}: ${outcome.reasons.join("; ") || "no reason given"}. `
-          + (outcome.reasons.some((reason) => reason.startsWith("protected_change_not_up_to_date:"))
-            ? (outcome.admission_mode && outcome.admission_mode.state === "frozen"
-              ? `Merge ${pr.base.ref} into the branch and push; merge admission is frozen, so the new head needs its own Owner Grant.`
-              : `Merge ${pr.base.ref} into the branch and push; the approval carries over when the merge leaves the protected changes as they were, otherwise the new head needs its own Owner Grant.`)
-            : "Push a commit or edit the pull request once it is admitted again."),
+          + "Push a commit or edit the pull request once it is admitted again.",
       });
       if (!posted.posted) throw new Error(`not admitted (${outcome.verdict}) and no failing check could be posted: ${posted.error ?? posted.reason}`);
       result.blocked.push({ pr: pr.number, check_run_id: posted.check_run_id, verdict: outcome.verdict, reasons: outcome.reasons });

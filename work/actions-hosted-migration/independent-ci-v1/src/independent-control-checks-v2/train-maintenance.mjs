@@ -36,7 +36,10 @@
 // main with this install's Native Task binding and App 5368905's kooyumi-work-admission success on their head, by PR number, up to the
 // effective batch size), S = GitHub's test merge for one member or the cumulative merge on clued-train/staging.tmp for several,
 // clued-train/staging pointed at S (the CI trigger) and a landing-batch record. A strict head that does not contain main's tip is no
-// longer FRONT_NEEDS_MAIN_MERGE there (the train lands merge(T, H) itself); a protected-layer one still is.
+// longer FRONT_NEEDS_MAIN_MERGE there (the train lands merge(T, H) itself); a protected-layer one still is on a node. On the hosted
+// train (戊′, PLAN-cicd-endstate-v3-20261130 §2.2, §6 卡点一) a member boards only past the boarding gate (train.boardMember: the
+// hosted admission and the light checks green on its head, the PR open and not a draft) and a protected-layer one need not contain
+// main either: once S is composed, each protected file it changed must be in S as in its head, or it goes back naming the files.
 // Three ways (ADR 0018 §2 L2 item 7, Fable 2026-11-20): 'push' installed means "can push". Each run reads main's rules and each ruleset's
 // bypass (train-landing.mjs#landingRoute); only route push takes (c)'s push behaviour (a head behind main, several members). Otherwise
 // the front batch opens as the current path needs it (the head contains main, one PR a batch), and is still composed here: S on
@@ -345,7 +348,9 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       const [member] = sharedTrainMembers([row]) ?? [];
       if (!member || ready.some(m => m.pr === member.pr || m.headSha === member.headSha)) break;
       if (row.solo === true && ready.length) break;
-      const observation = await observeSharedMember({ member, job, github, train, baseSha: mainSha });
+      const observation = await observeSharedMember({ member, job, github, train, baseSha: mainSha, boarding: true });
+      // A rider that has not boarded ends the batch where it stands (the members before it board); a front that failed it goes back.
+      if (observation.boarding && ready.length) break;
       if (observation.reason) {
         if (typeof train.returnMember === 'function') { fx.n++; await train.returnMember({ member, baseSha: mainSha, reason: observation.reason }); }
         return waiting();
@@ -458,16 +463,35 @@ export function sharedTrainRuntime({ transport, batchEffects, admission, github,
   };
 }
 
-async function observeSharedMember({ member, job, github, train, baseSha }) {
+// boarding (戊′, PLAN-cicd-endstate-v3-20261130 §2.2): while the train picks the members of a new batch, a runtime with a boarding
+// gate (train.boardMember: the hosted entry's) judges each open head first, a draft included, so that its one comment lists every
+// unmet condition at once; a head that has not boarded is not composed. { boarding: true } marks the gate's own refusal.
+async function observeSharedMember({ member, job, github, train, baseSha, boarding = false }) {
   const pull = await github.readPullRequest(member.pr);
   if (pull?.number !== member.pr) return { ready: false };
   if (pull.state === 'closed' || pull.state === 'open' && SHA.test(pull.head?.sha ?? '') && pull.head.sha !== member.headSha)
     return { reason: 'PR_NOT_OPEN_OR_CHANGED' };
+  if (boarding && typeof train.boardMember === 'function' && pull.state === 'open') {
+    const gate = await train.boardMember({ member, pull });
+    if (gate?.ready !== true) return { ready: false, boarding: true, ...(gate?.reason ? { reason: gate.reason } : {}) };
+  }
   if (!eligibleBindingPull(pull, job.repo) || pull.base?.repo?.full_name !== job.repo || pull.merged !== false) return { ready: false };
   if (pull.mergeable === false) return { reason: 'FRONT_NEEDS_MAIN_MERGE' };
   const decision = await train.verifyMember?.({ member, pull, baseSha });
-  return decision?.ready === true ? { ready: true, protectedLayer: decision.protectedLayer, testMergeSha: pull.merge_commit_sha }
+  return decision?.ready === true ? { ready: true, protectedLayer: decision.protectedLayer, testMergeSha: pull.merge_commit_sha,
+    ...(Array.isArray(decision.protectedPaths) ? { protectedPaths: decision.protectedPaths } : {}) }
     : { ready: false, reason: decision?.reason };
+}
+
+// 戊′ (§6 卡点一): a protected member need not contain main's tip; the train composes it and then checks that every protected file it
+// changed is in S exactly as in its head (the Grant approved that head's content). -> the files that differ.
+async function protectedFilesChanged({ github, member, paths, testSha }) {
+  const differ = [];
+  for (const file of paths) {
+    const [atHead, atTest] = await Promise.all([github.readFileBlob(file, member.headSha), github.readFileBlob(file, testSha)]);
+    if (atHead !== atTest) differ.push(file);
+  }
+  return differ;
 }
 
 async function processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready }) {
@@ -491,6 +515,7 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
     }
     if (batch.baseSha !== mainSha) { await cleanup('RESIDENT_BASE_MOVED'); return true; }
     let testMergeSha;
+    const protectedOf = [];
     for (const member of members) {
       const observation = await observeSharedMember({ member, job, github, train, baseSha: mainSha });
       if (observation.reason) {
@@ -499,6 +524,7 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       }
       if (!observation.ready) return false;
       testMergeSha = observation.testMergeSha;
+      if (observation.protectedPaths?.length) protectedOf.push({ member, paths: observation.protectedPaths });
     }
     if (!alive()) return false;
     if (batch.state === 'waiting_checks') {
@@ -535,6 +561,15 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         return true;
       }
       if (!built || !alive() || (await github.readBranchHead('main')).sha !== mainSha) return false;
+      // 戊′ (§6 卡点一): a protected file changed on main since the member's base is in S otherwise than in the head its Grant
+      // approved: that member goes back with the files named; the others stay queued for the next batch.
+      for (const { member, paths } of protectedOf) {
+        const files = await protectedFilesChanged({ github, member, paths, testSha: built.testSha });
+        if (!files.length) continue;
+        if (typeof train.noteProtectedChanged === 'function') await train.noteProtectedChanged({ member, files }).catch(() => {});
+        await cleanup('FRONT_NEEDS_MAIN_MERGE', member);
+        return true;
+      }
       for (const member of members) {
         const observed = await github.readPullRequest(member.pr);
         if (!eligibleBindingPull(observed, job.repo) || observed.number !== member.pr || observed.head.sha !== member.headSha) return false;

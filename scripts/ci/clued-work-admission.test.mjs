@@ -2971,7 +2971,7 @@ test("gate guard (re-review 7, n2): a # without whitespace before it is part of 
   assert.equal(jobTimeout(job("timeout-minutes: 20")), 20);
 });
 
-test("evaluate (re-review 10, MAJOR-1/2): protected paths are also read against the base tip, and such a pull request must contain it", async () => {
+test("evaluate (re-review 10, MAJOR-1/2; 戊′): protected paths are also read against the base tip; such a pull request need not contain it, the Owner is asked", async () => {
   const DOOR = `POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`;
   const pending = { body: { status: "ok", admitted: false, owner_request: { request_id: "r1", status: "pending", confirm_path: "/confirm/r1" } } };
   const TIP_COMPARE = `GET https://api.test/repos/o/r/compare/${TIP}...${HEAD}`;
@@ -2984,11 +2984,12 @@ test("evaluate (re-review 10, MAJOR-1/2): protected paths are also read against 
   const asked = (calls) => calls.some((c) => c.url.endsWith(OWNER_REVIEW_RPC));
   // The pull request's own files touch nothing protected; against the current
   // tip (main moved), the head would revert the admission script.
+  // 戊′ (PLAN-cicd-endstate-v3 §6 卡点一): it is not refused for being behind; the Owner is asked about that exact head, and the train
+  // checks the protected files at composition.
   let { outcome, calls } = await run({ body: { status: "diverged", files: [{ filename: "scripts/ci/clued-work-admission.mjs" }] } });
-  assert.equal(outcome.verdict, "REJECTED");
   assert.deepEqual(outcome.owner_review_findings, ["protected_path:scripts/ci/clued-work-admission.mjs"]);
-  assert.match(outcome.reasons[0], new RegExp(`^protected_change_not_up_to_date:${TIP} \\(merge main into the branch first`));
-  assert.ok(!asked(calls), "a stale head is refused before the Owner is asked");
+  assert.match(outcome.reasons[0], /^owner_review_required/);
+  assert.ok(asked(calls));
   // Up to date with the tip: the Owner is asked about that exact head.
   ({ outcome, calls } = await run({ body: { status: "ahead", files: [{ filename: "scripts/ci/clued-work-admission.mjs" }] } }));
   assert.match(outcome.reasons[0], /^owner_review_required/);
@@ -3002,11 +3003,11 @@ test("evaluate (re-review 10, MAJOR-1/2): protected paths are also read against 
   ({ outcome } = await run({ body: { status: "ahead" } }));
   assert.match(outcome.owner_review_findings.at(-1), /^protected_path_unknown:/);
   // Merge Admission step 6: the retired CLUED_OWNER_REVIEW_ENFORCE unset
-  // changes nothing; the stale head is refused before the Owner is asked.
+  // changes nothing; the stale head is not admitted until the Owner approves it.
   ({ outcome, calls } = await run({ body: { status: "diverged", files: [{ filename: ".github/workflows/x.yml" }] } }, { CLUED_OWNER_REVIEW_ENFORCE: "" }));
-  assert.deepEqual([outcome.admitted, outcome.verdict], [false, "REJECTED"]);
-  assert.match(outcome.reasons[0], new RegExp(`^protected_change_not_up_to_date:${TIP}`));
-  assert.ok(!asked(calls));
+  assert.equal(outcome.admitted, false);
+  assert.match(outcome.reasons[0], /^owner_review_required/);
+  assert.ok(asked(calls));
 });
 
 test("戊′ ⑤ (PLAN-cicd-endstate-v3 §6 卡点一): a protected head that does not contain main's tip is admitted on its Grant; the train checks its protected files at composition", async () => {
@@ -3085,10 +3086,12 @@ test("reverify (re-review 9, MINOR-4): an unavailable Owner review door leaves t
 
 test("evaluate (re-review 11, NIT): refusal reasons carry only plain path characters", async () => {
   const TIP_COMPARE = `GET https://api.test/repos/o/r/compare/${TIP}...${HEAD}`;
+  const DOOR = `POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`;
   const { fetchImpl } = fakeFetch({ [FILES]: { body: [{ filename: ".github/workflows/ok <b>approve</b>.yml" }] },
-    [TIP_COMPARE]: { body: { status: "diverged", files: [] } }, [COMPARE]: { body: { status: "ahead" } }, [VERIFY]: { body: admittedPayload } });
+    [TIP_COMPARE]: { body: { status: "diverged", files: [] } }, [COMPARE]: { body: { status: "ahead" } }, [VERIFY]: { body: admittedPayload },
+    [DOOR]: { body: { status: "ok", admitted: false, owner_request: { request_id: "r1", status: "pending", confirm_path: "/confirm/r1" } } } });
   const outcome = await evaluateIn({ env: env(), event: withClaim(), eventName: "pull_request", fetchImpl });
-  assert.match(outcome.reasons[0], /^protected_change_not_up_to_date:/);
+  assert.match(outcome.reasons[0], /^owner_review_required/);
   assert.ok(!outcome.reasons[0].includes("<b>"), outcome.reasons[0]);
 });
 
@@ -4729,7 +4732,7 @@ for (const workflow of WORKFLOWS) {
     assert.ok(ctx.w.jobs.jobs.slice(1).every((job) => job.conclusion === 'skipped' && job.name.endsWith("-skipped'")), 'the recorded list is a refusal');
     // As many jobs as an admitted list (the gate and every required job), so only the names can refuse it.
     const { TARGETS } = await import('./clued-tree-reuse.mjs');
-    assert.equal(ctx.w.jobs.jobs.length, 1 + TARGETS[workflow].jobs.length, 'the refusal lists the gate and every required job');
+    assert.equal(ctx.w.jobs.jobs.length, 1 + (TARGETS[workflow].prRunJobs ?? TARGETS[workflow].jobs).length, 'the refusal lists the gate and every required job');
     const outcome = await treeReuseGate(ctx);
     assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
     assert.deepEqual(reuseNotices(outcome), [reuseNotice('pr_run_not_admitted')]);
@@ -4786,7 +4789,7 @@ for (const workflow of WORKFLOWS) {
     const ctx = treeReuseCase(workflow, (c) => { inFlight1239(c); const recorded = c.w.jobs;
       c.routes[c.jobsRoute] = () => (++reads === 1 ? gatePassedAloneJobs(c) : recorded); }, TREE_REUSE_1239);
     const { TARGETS } = await import('./clued-tree-reuse.mjs');
-    assert.equal(ctx.w.jobs.jobs.length, 1 + TARGETS[workflow].jobs.length, 'the refusal lists the gate and every required job');
+    assert.equal(ctx.w.jobs.jobs.length, 1 + (TARGETS[workflow].prRunJobs ?? TARGETS[workflow].jobs).length, 'the refusal lists the gate and every required job');
     const outcome = await treeReuseGate(ctx);
     assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
     assert.deepEqual(reuseNotices(outcome), [reuseNotice('pr_run_not_admitted')]);
