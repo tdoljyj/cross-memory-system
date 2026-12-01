@@ -73,5 +73,10 @@
     "file": "20261130153000_ci_targeted_admission_v1.sql",
     "requires": [],
     "probe": "targetedAdmission"
+  },
+  {
+    "file": "20261201170000_train_parallel_bisect_v1.sql",
+    "requires": ["20261126174100_merge_train_control_v2.sql"],
+    "probe": "trainParallelBisect"
   }
 ]
