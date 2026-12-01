@@ -141,18 +141,6 @@
       "reason": "1 处 work_claim_pr_binding_input_invalid（夹具仍用旧的 PR 绑定入参）"
     },
     {
-      "path": "apps/clued-cloud/tests/work-claims-handover-activation-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "1 处 work_claim_pr_binding_input_invalid（夹具仍用旧的 PR 绑定入参）"
-    },
-    {
-      "path": "apps/clued-cloud/tests/work-claims-handover-execution-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "1 处 work_claim_pr_binding_input_invalid（夹具仍用旧的 PR 绑定入参）"
-    },
-    {
       "path": "apps/clued-cloud/tests/work-claims-pr-task-binding-db.test.mjs",
       "kind": "stale-or-suspect",
       "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",

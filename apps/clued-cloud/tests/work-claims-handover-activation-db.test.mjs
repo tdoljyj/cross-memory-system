@@ -62,11 +62,26 @@ test('qualified activation drains legacy execution, preserves private holder and
     const ci=server.getPgClient();clients.push(ci);await ci.connect();await ci.query('set role anon');
     const command=async input=>(await ci.query('select public.clued_work_verify_v1($1::text,$2::jsonb) v',
       [ciToken,{scope:'global',...input}])).rows[0].v;
-    const admit=async (c,pr,head)=>command({claim_id:c.claim_id,pr_ref:pr,head_sha:head,target_branch:'main',changed_paths:['fixture/file']});
+    // 现行 PR 绑定入参（20261108161615/20261122090000，与在套件的 work-claims-pr-end-release-db admitted() 同型）：
+    // holder 的 authorize_head 以 pr_number 命名 PR（关系 unknown），CI 的写 resolve_pr_claim 看到精确 head 授权后
+    // 把关系激活为 active，verify 带 head+base+target_branch 才按 active 关系准入。
+    const admit=async (c,pr,head)=>{
+      const bound=await command({action:'resolve_pr_claim',pr_ref:pr,head_sha:head,base_sha:'b'.repeat(40),target_branch:'main'});
+      assert.equal(bound.binding_status,'bound',JSON.stringify(bound));
+      return command({claim_id:c.claim_id,pr_ref:pr,head_sha:head,base_sha:'b'.repeat(40),target_branch:'main',changed_paths:['fixture/file']});
+    };
+    const authorizeHead=(c,key,pr,head)=>call('clued_work_renew_v1',{action:'authorize_head',scope:'global',claim_id:c.claim_id,
+      fence:c.fence,lease_version:c.lease_version,lease_key:key,repository:'owner/repository',
+      head_sha:head,target_branch:'main',pr_number:Number(pr.split('#')[1]),idempotency_key:uuid()});
+    assert.equal((await authorizeHead(moved.claim,moved.lease_key,'owner/repository#7','a'.repeat(40))).status,'committed');
     assert.equal((await admit(moved.claim,'owner/repository#7','a'.repeat(40))).verdict,'ADMITTED');
+    // 手工释放一个仍服务着开着 PR 的认领走硬截止例外（与在套件的 work-claims-ci-metering-db releaseHeld 同一机制）。
+    await admin.query(`update clued_private.work_claims_v1 set hard_deadline_at=clock_timestamp()+interval '1 hour',
+      expires_at=clock_timestamp()+interval '1 hour' where claim_id=$1`,[moved.claim.claim_id]);
     assert.equal((await call('clued_work_release_v1',{scope:'global',claim_id:moved.claim.claim_id,fence:moved.claim.fence,
       lease_key:moved.lease_key,outcome:'completed',evidence_ref:'receipt:'+receipt})).status,'committed');
     const next=await claim(task,'fixture/**');assert.equal(next.status,'committed');assert.equal(next.claim.lease_key_required,false);
+    assert.equal((await authorizeHead(next.claim,next.lease_key,'owner/repository#8','b'.repeat(40))).status,'committed');
     assert.equal((await admit(next.claim,'owner/repository#8','b'.repeat(40))).verdict,'ADMITTED');
     const unrelated=await claim(await createTask('ordinary unrelated'),'ordinary/**');assert.equal(unrelated.status,'committed');
     const dispatchStart=await claim(await createTask('guarded dispatch'),'dispatch/**');assert.equal(dispatchStart.status,'committed');
@@ -127,6 +142,8 @@ test('qualified activation drains legacy execution, preserves private holder and
     const collected=(await native.query('select public.clued_work_claim_handover_v1($1::jsonb) v',
       [{action:'collect',delivery_id:realHandover.result.delivery_id}])).rows[0].v;
     assert.equal(collected.status,'committed');assert.ok(collected.lease_key);
+    await admin.query(`update clued_private.work_claims_v1 set hard_deadline_at=clock_timestamp()+interval '1 hour',
+      expires_at=clock_timestamp()+interval '1 hour' where claim_id=$1`,[collected.claim.claim_id]);
     assert.equal((await call('clued_work_release_v1',{scope:'global',claim_id:collected.claim.claim_id,
       fence:collected.claim.fence,lease_key:collected.lease_key,outcome:'completed',evidence_ref:'receipt:'+collected.receipt_id})).status,'committed');
     const future=await claim(task,'fixture/**');assert.equal(future.status,'committed');assert.equal(future.claim.lease_key_required,true);
