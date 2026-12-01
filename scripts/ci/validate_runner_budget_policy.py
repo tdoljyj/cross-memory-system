@@ -430,10 +430,10 @@ LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
 LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04"}
 LONG_TERM_HOSTED_JOBS = {
     "clued-train-hosted.yml": {
-        # 戊′: clued-boarding is one of the tick's triggers (was 46b4251e…).
-        "control_sha256": "b62d54bcaef592d52b568e93a8df453837904ee75cfab45c7d6164657446620f",
+        # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
+        "control_sha256": "f07b150fcc96ac7ad6517dc88acab1cbc650a5cd360f210748a2a6919fe69d6e",
         "jobs": {
-            "tick": "b0c4d63150b04150fbe3f724acba98b3754734aa0e0265c6c9c068a7a2162061"
+            "tick": "3d34b02f5ae0bd92ba70d5f726cab9252e3a005d583601331b6904bb227e0fa2"
         }
     },
     "clued-boarding.yml": {

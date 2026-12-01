@@ -364,9 +364,12 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     if (batch?.batchId === batchKey(mainSha, ready, batch) && batch?.state === 'forming')
       await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion: pending.policy_version, clock, live, fx });
     return waiting();
-  } catch {
+  } catch (error) {
     // 每次写入都绑定稳定的 Native 对象。回复丢失后，下轮先签名读回。
-    return facts('TRAIN_SOURCE_UNREADABLE');
+    const out = facts('TRAIN_SOURCE_UNREADABLE');
+    const reason = typeof error?.code === 'string' ? error.code
+      : typeof error?.message === 'string' ? error.message : 'TRAIN_SOURCE_UNREADABLE';
+    return { ...out, facts: { ...out.facts, reason } };
   }
 }
 

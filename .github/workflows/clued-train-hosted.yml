@@ -25,7 +25,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 concurrency:
   group: clued-train-hosted
@@ -55,6 +55,7 @@ jobs:
           CLUED_CONTEXT_READ_TOKEN: ${{ secrets.CLUED_ADMISSION_CLUED_TOKEN }}
           CLUED_ADMISSION_APP_ID: ${{ secrets.CLUED_ADMISSION_APP_ID }}
           CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.CLUED_ADMISSION_APP_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/clued-train-hosted.mjs
       - name: Find the train code of the last landing
         id: rescue

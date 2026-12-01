@@ -211,7 +211,15 @@ export async function hostedTrainTick({ transport, github, landing, job, layerOf
   const stage10 = await runTrain({ job, github, native: {}, landing, trainV2, admission: HOSTED_ADMISSION, live, assertLive: live, clock,
     trainLanding: HOSTED_TRAIN_LANDING, ...executor });
   const front = stage10.facts.openFrontBatch;
-  if (stage10.facts.decision !== 'OPEN_FRONT_BATCH' || !front) return { stage10: stage10.facts.decision, stage8: null, facts: stage10.facts };
+  if (stage10.facts.decision !== 'OPEN_FRONT_BATCH' || !front) {
+    const result = { stage10: stage10.facts.decision, stage8: null, facts: stage10.facts,
+      ...(stage10.facts.reason ? { reason: stage10.facts.reason } : {}) };
+    if (hostedStandby(result) && typeof landing?.probe === 'function') {
+      // 待命期间试铸落地令牌，只铸不用；铸不出这一拍红，原因同取令牌 422 的格式。
+      try { await landing.probe(); } catch (e) { result.reason = String(e?.code ?? e?.message ?? e); }
+    }
+    return result;
+  }
   const jobs = batchJobsV2({ repo: config.repository, pr: front.pr, headSha: front.headSha, baseSha: front.baseSha, testSha: front.testSha,
     sourceManifestSha256: config.sourceManifestSha256, createdAt: iso(clock()), attempt: front.attempt });
   const shared = createSharedTrainPorts({ transport, config, github, landing, clock, ...executor });
@@ -234,10 +242,12 @@ export async function hostedTrainTick({ transport, github, landing, job, layerOf
 // lacking something) and a TRAIN_SOURCE_UNREADABLE without these landing facts stay failures.
 const HOSTED_TICK_WORKING = Object.freeze(['NO_FRONT', 'TRAIN_FRONT_BATCH_RUNNING', 'OPEN_FRONT_BATCH']);
 const HOSTED_LANDING_WAITING = Object.freeze(['TRAIN_LANDING_CHECKS_PENDING', 'RESIDENT_BASE_MOVED']);
+// 待命：脚手架规则集下 park 且恰缺 main_ruleset_unidentified（PLAN-train-not-configured-20261201 §2.2）。
+export const hostedStandby = result => result?.stage10 === 'TRAIN_SOURCE_UNREADABLE' && result?.facts?.landing?.route === 'park'
+  && Array.isArray(result.facts.landing.missing) && result.facts.landing.missing.length === 1
+  && result.facts.landing.missing[0] === 'main_ruleset_unidentified';
 export function hostedTickFailure(result) {
-  const parked = result?.facts?.landing;
-  if (result?.stage10 === 'TRAIN_SOURCE_UNREADABLE' && parked?.route === 'park' && Array.isArray(parked.missing)
-    && parked.missing.length === 1 && parked.missing[0] === 'main_ruleset_unidentified') return null;
+  if (hostedStandby(result)) return typeof result.reason === 'string' ? result.reason : null;
   if (!HOSTED_TICK_WORKING.includes(result?.stage10)) return String(result?.stage10 ?? 'hosted_tick_without_conclusion');
   if (result.stage8 === null || result.stage8 === undefined || result.stage8 === 'SETTLED') return null;
   if (result.stage8 === 'BLOCKED' && HOSTED_LANDING_WAITING.includes(result.reason)) return null;
@@ -259,14 +269,34 @@ async function installationOf(fetchImpl, repository, jwt) {
   return body.id;
 }
 
+// PR-A（PLAN-ji2-gaps-20261201 §5.1）：Actions 相关的读写用工作流自带令牌（GITHUB_TOKEN），不再向执行者 App 申请 actions。
+export function actionsPort({ token, repository, fetchImpl = globalThis.fetch }) {
+  if (typeof token !== 'string' || !token || !REPO.test(repository ?? '') || typeof fetchImpl !== 'function')
+    fail('actions_port_configuration_refused');
+  const root = `https://api.github.com/repos/${repository}`;
+  const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json',
+    'x-github-api-version': '2022-11-28', 'user-agent': 'clued-train-hosted' };
+  const request = async (route, options = {}) => {
+    if (!route.startsWith('/') || route.includes('..')) fail('invalid_actions_route');
+    const response = await fetchImpl(`${root}${route}`, { ...options, headers });
+    if (response.status !== 200) throw Object.assign(new Error(`actions_github_${response.status}`), { status: response.status });
+    return response;
+  };
+  return Object.freeze({
+    async getJson(route) { return (await request(route)).json(); },
+    async download(route) { return Buffer.from(await (await request(route, { redirect: 'follow' })).arrayBuffer()); },
+  });
+}
+
 export async function main({ env = process.env, fetchImpl = globalThis.fetch, clock = Date.now } = {}) {
   const repository = env.GITHUB_REPOSITORY, repositoryId = Number(env.GITHUB_REPOSITORY_ID), workspace = env.GITHUB_WORKSPACE;
   const appId = Number(env.CLUED_ADMISSION_APP_ID), key = env.CLUED_ADMISSION_APP_PRIVATE_KEY;
   if (!REPO.test(repository ?? '') || !(Number.isSafeInteger(repositoryId) && repositoryId > 0) || !workspace
-    || appId !== HOSTED_EXECUTOR_APP_ID || !key || !env.CLUED_CONTEXT_READ_TOKEN) fail('hosted_train_environment_incomplete');
+    || appId !== HOSTED_EXECUTOR_APP_ID || !key || !env.CLUED_CONTEXT_READ_TOKEN || !env.GITHUB_TOKEN) fail('hosted_train_environment_incomplete');
   const installationId = await installationOf(fetchImpl, repository, appJwt(appId, key, Math.floor(clock() / 1000)));
   const app = { repository, repositoryId, appId, installationId, privateKeyProvider: async () => key, fetchImpl, clock, hostedExecutor: true };
-  const github = createGitHubChecksPort({ ...app, includeActionsRead: true });
+  const actions = actionsPort({ token: env.GITHUB_TOKEN, repository, fetchImpl });
+  const github = createGitHubChecksPort({ ...app, actionsRequest: actions.getJson });
   const landing = createLandingPort(app);
   const rpc = async (name, input) => {
     const reply = await cluedRpc(fetchImpl, env, workspace, name, input);
@@ -274,7 +304,7 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
     return reply.body;
   };
   // 庚′ 尾段：先给 S 上跑完的运行记不稳账；放在打开托管通道之前，服务端拒列车时也照记。辅助功能出错只能“不做”：只多一行日志。
-  try { await recordTrainFlaky({ github, fetchImpl, rpc, repository, log: console.log }); }
+  try { await recordTrainFlaky({ actions, rpc, repository, log: console.log }); }
   catch (e) { console.log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   const source = hostedTrainSource(workspace);
   const transport = await openHostedTransport({ rpc, repository, repositoryId, sourceManifestSha256: source });

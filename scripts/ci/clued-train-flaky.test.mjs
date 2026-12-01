@@ -62,7 +62,7 @@ function harness(world, { pending = null, failRuns = false } = {}) {
   const fetchImpl = async (url, init = {}) => {
     const u = new URL(url);
     requests.push(u.pathname + u.search);
-    assert.equal(init.headers?.authorization, 'Bearer installation-token');
+    assert.equal(init.headers?.authorization, 'Bearer run-token');
     const route = u.pathname.slice(`/repos/${REPO}`.length);
     let m;
     if ((m = /^\/actions\/workflows\/([^/]+)\/runs$/.exec(route))) {
@@ -96,8 +96,17 @@ function harness(world, { pending = null, failRuns = false } = {}) {
     }
     throw new Error(`unexpected action ${input.action}`);
   };
-  const github = { getInstallationToken: async () => 'installation-token' };
-  return { requests, rpcCalls, logs, args: { github, fetchImpl, rpc, repository: REPO, log: text => logs.push(String(text)) },
+  const root = `https://api.github.com/repos/${REPO}`;
+  const call = async (route, options = {}) => {
+    const response = await fetchImpl(`${root}${route}`, { ...options, headers: { authorization: 'Bearer run-token' } });
+    if (response.status !== 200) throw Object.assign(new Error(`actions_github_${response.status}`), { status: response.status });
+    return response;
+  };
+  const actions = {
+    getJson: async route => (await call(route)).json(),
+    download: async route => Buffer.from(await (await call(route, { redirect: 'follow' })).arrayBuffer()),
+  };
+  return { requests, rpcCalls, logs, args: { actions, rpc, repository: REPO, log: text => logs.push(String(text)) },
     records: () => rpcCalls.filter(call => call.action === 'ci_flaky_record'),
     last: () => JSON.parse(logs.at(-1)) };
 }

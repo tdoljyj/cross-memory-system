@@ -73,16 +73,9 @@ export function flakyEvents(texts, run, attempt) {
   return events;
 }
 
-export async function recordTrainFlaky({ github, fetchImpl, rpc, repository, log }) {
-  const token = await github.getInstallationToken();
-  const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json',
-    'x-github-api-version': '2022-11-28', 'user-agent': 'clued-independent-ci' };
-  const root = `${API}/repos/${repository}`;
-  const getJson = async route => {
-    const response = await fetchImpl(`${root}${route}`, { headers });
-    if (response.status !== 200) throw Object.assign(new Error(`flaky_github_${response.status}`), { status: response.status });
-    return response.json();
-  };
+export async function recordTrainFlaky({ actions, rpc, repository, log }) {
+  if (typeof actions?.getJson !== 'function' || typeof actions?.download !== 'function') throw new Error('flaky_actions_port_missing');
+  const getJson = route => actions.getJson(route);
 
   // 1. 两份重套件工作流在 S 上 push 触发、已结束的运行（第一页、默认条数）；每个运行的第 1..run_attempt 次尝试各一个 source。
   const query = new URLSearchParams({ branch: STAGING_BRANCH, event: 'push', status: 'completed' });
@@ -142,9 +135,9 @@ export async function recordTrainFlaky({ github, fetchImpl, rpc, repository, log
     const events = [];
     for (const item of selected) {
       if (item.expired !== false || !DIGEST.test(item.digest ?? '') || !Number.isSafeInteger(item.id)) skip('artifact_unusable');
-      const response = await fetchImpl(`${root}/actions/artifacts/${item.id}/zip`, { headers, redirect: 'follow' });
-      if (response.status !== 200) skip('artifact_download');
-      const bytes = Buffer.from(await response.arrayBuffer());
+      let bytes;
+      try { bytes = await actions.download(`/actions/artifacts/${item.id}/zip`); }
+      catch { skip('artifact_download'); }
       if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== item.digest) skip('artifact_digest');
       events.push(...flakyEvents(readFlakyZip(bytes), run, attempt));
     }

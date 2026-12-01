@@ -38,6 +38,8 @@ function github({ faults = {}, checks = [], observe = () => {} } = {}) {
     if (fault instanceof Error) throw fault;
     if (fault) return fault;
     if (key === 'GET /app') return reply({ id: APP_ID });
+    if (key === `GET /app/installations/${INSTALLATION_ID}`) return reply({ id: INSTALLATION_ID,
+      permissions: { checks: 'write', contents: 'read', pull_requests: 'read', metadata: 'read' } });
     if (key === `POST /app/installations/${INSTALLATION_ID}/access_tokens`) return reply(tokenReply(state.now));
     if (key === 'GET /installation/repositories') return reply({ total_count: 1, repositories: [{ id: REPO_ID, full_name: REPO }] });
     if (key === `GET /repos/${REPO}/pulls/7`) return reply(pr);
@@ -169,6 +171,12 @@ test('the installation token exchange repeats after a transport failure', async 
   const fake = github({ faults: { [mintKey]: [reset] } });
   assert.equal(await fake.port().getInstallationToken(), 'installation-token');
   assert.equal(fake.calls[mintKey], 2);
+});
+
+test('a 422 on the installation-token mint names the permissions the installation lacks', async () => {
+  const mintKey = `POST /app/installations/${INSTALLATION_ID}/access_tokens`;
+  const fake = github({ faults: { [mintKey]: [reply({ message: 'unprocessable' }, 422)] } });
+  await assert.rejects(fake.port({ includeActionsRead: true }).getInstallationToken(), { code: 'installation_permission_missing:actions' });
 });
 
 test('a check whose POST reply was lost is read back by external_id and never posted twice', async () => {

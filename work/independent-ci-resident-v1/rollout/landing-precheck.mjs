@@ -352,6 +352,38 @@ async function stagingItem({ gh, repo }) {
     ...(rs.enforcement === 'active' ? [] : ['STAGING_RULESET_NOT_ACTIVE'])];
   return { pass: failed.length === 0, ...(failed.length ? { failed } : {}), bypassActors: rs.bypass_actors };
 }
+// PR-A ⑤（PLAN-ji2-gaps-20261201 §5.1）：点击前还要看运行面——main 上最近一次 clued-train-hosted 必须成功，
+// 且晚于 main 当前提交的推送时间（用提交的 committer 时间作代理，读取是 gh GET，只读）。
+const HOSTED_TRAIN_WORKFLOW = 'clued-train-hosted.yml';
+async function trainTickRun({ gh, repo }) {
+  const list = await gh.get(`repos/${repo}/actions/workflows/${HOSTED_TRAIN_WORKFLOW}/runs?branch=main&per_page=1`);
+  const run = Array.isArray(list?.workflow_runs) ? list.workflow_runs[0] : null;
+  if (!run) return { run: null };
+  return { run };
+}
+async function trainTickGreen({ gh, repo }) {
+  const { run } = await trainTickRun({ gh, repo });
+  if (!run) return { pass: false, failed: ['TRAIN_TICK_RUN_UNREADABLE'], run: null };
+  const failed = run.conclusion === 'success' ? [] : [`TRAIN_TICK_${String(run.conclusion ?? 'null').toUpperCase()}`];
+  return { pass: failed.length === 0, ...(failed.length ? { failed } : {}), runId: run.id ?? null,
+    conclusion: run.conclusion ?? null, runStartedAt: run.run_started_at ?? null };
+}
+async function trainTickAfterPush({ gh, repo }) {
+  const { run } = await trainTickRun({ gh, repo });
+  const ref = await gh.get(`repos/${repo}/git/ref/heads/main`);
+  const mainSha = ref?.object?.sha ?? null;
+  const commit = /^[0-9a-f]{40}$/.test(mainSha ?? '') ? await gh.get(`repos/${repo}/commits/${mainSha}`) : null;
+  const pushedAt = Date.parse(commit?.commit?.committer?.date ?? '');
+  const startedAt = Date.parse(run?.run_started_at ?? run?.created_at ?? '');
+  const failed = [];
+  if (!Number.isFinite(pushedAt)) failed.push('MAIN_PUSH_TIME_UNREADABLE');
+  else if (!Number.isFinite(startedAt)) failed.push('TRAIN_TICK_TIME_UNREADABLE');
+  else if (startedAt < pushedAt) failed.push('TRAIN_TICK_NOT_AFTER_MAIN_PUSH');
+  return { pass: failed.length === 0, ...(failed.length ? { failed } : {}), runId: run?.id ?? null, mainSha,
+    pushedAt: Number.isFinite(pushedAt) ? new Date(pushedAt).toISOString() : null,
+    runStartedAt: Number.isFinite(startedAt) ? new Date(startedAt).toISOString() : null };
+}
+
 // After the click: #292 in force and still the final ruleset, the scaffold ruleset not in force (deleted counts).
 async function switchedItem({ gh, repo }) {
   const rs = await gh.get(`repos/${repo}/rulesets/${MAIN_RULESET_ID}`);
@@ -387,7 +419,8 @@ async function releaseAdmissionItem({ gh, repo }) {
 }
 // mode 'pre-click' | 'post-click'. Port: gh { get, paged } (GET only).
 export async function clickPrecheck({ mode, repo = DEFAULT_REPO, gh, clock = Date.now }) {
-  const items = mode === 'pre-click' ? { draft: draftItem, fastForwardOnly: fastForwardOnlyItem, staging: stagingItem }
+  const items = mode === 'pre-click' ? { draft: draftItem, fastForwardOnly: fastForwardOnlyItem, staging: stagingItem,
+    trainTickGreen, trainTickAfterPush }
     : mode === 'post-click' ? { switched: switchedItem, firstHostedMerge: firstHostedMergeItem, releaseAdmission: releaseAdmissionItem } : refuse('USAGE');
   const result = { contract: LANDING_PRECHECK_CONTRACT, mode, repo, readAt: new Date(clock()).toISOString(), items: {} };
   for (const [name, item] of Object.entries(items)) {
