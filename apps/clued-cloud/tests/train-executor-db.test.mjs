@@ -209,11 +209,15 @@ test('丙′：连续整批落地 5 批上限 1、2、3、4、5、5；随后顶�
     if (items.length > 1) {
       const split = await d.command(hx, 'batch_bisect', evidence);
       assert.equal(split.state, 'forming', JSON.stringify(split));
-      // 拆出的前缀子批不是顶层批：清掉它不动上限，也给下一批让出目标。
-      const child = await d.one(d.admin, 'select batch_id,generation::int from clued_private.ci_train_batches_v2 where parent_batch_id=$1',
-        [staged.batchId]);
-      const cleaned = await d.command(hx, 'batch_cleanup', { batchId: child.batch_id, generation: child.generation });
-      assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+      assert.equal(split.sibling?.state, 'forming', JSON.stringify(split));
+      // 并行二分拆出前后两半两个子批：都不是顶层批，清掉它们不动上限，也给下一批让出目标。
+      const children = (await d.admin.query('select batch_id,generation::int from clued_private.ci_train_batches_v2 where parent_batch_id=$1 order by batch_id',
+        [staged.batchId])).rows;
+      assert.equal(children.length, 2, JSON.stringify(children));
+      for (const child of children) {
+        const cleaned = await d.command(hx, 'batch_cleanup', { batchId: child.batch_id, generation: child.generation });
+        assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+      }
     } else {
       const cleaned = await d.command(hx, 'batch_cleanup', { ...evidence, reason: 'TRAIN_LANDING_CHECK_FAILED',
         observedBaseSha: baseSha, hard_cap_minutes: 90 });
