@@ -278,6 +278,15 @@ jobs:
           ${{ failure() && steps.test_verdict.outputs.terminal == 'true' &&
               github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
         run: echo "Trusted selector confirmed a terminal test failure"
+      - name: Keep the flaky record
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: clued-flaky-record-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/clued-flaky-record
+          if-no-files-found: ignore
+          retention-days: 7
 
   ci-suites:
     name: ${{ needs.place.outputs.run == 'true' && 'ci-suites' || 'ci-suites-skipped' }}
@@ -403,6 +412,15 @@ jobs:
           ${{ failure() && steps.test_verdict.outputs.terminal == 'true' &&
               github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
         run: echo "Trusted selector confirmed a terminal test failure"
+      - name: Keep the flaky record
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: clued-flaky-record-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/clued-flaky-record
+          if-no-files-found: ignore
+          retention-days: 7
 
   migration-verify:
     name: ${{ needs.place.outputs.run == 'true' && 'migration-verify' || 'migration-verify-skipped' }}
@@ -519,3 +537,12 @@ jobs:
       - name: Not affected
         if: steps.select.outputs.run_production_schema != 'true'
         run: echo "No migration, ledger, snapshot or drift-check file changed; nothing to verify." >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the flaky record
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: clued-flaky-record-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/clued-flaky-record
+          if-no-files-found: ignore
+          retention-days: 7

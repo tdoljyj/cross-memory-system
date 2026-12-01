@@ -29,6 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admission.mjs';
+import { recordTrainFlaky } from './clued-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, layerOf, readPolicy } from './merge-admission-policy.mjs';
 import { BOARDING_COMMENT_MARKER, createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
@@ -227,9 +228,16 @@ export async function hostedTrainTick({ transport, github, landing, job, layerOf
 // The conclusions of a working train: nothing to do, a batch formed, composed, staged or waiting, a front batch landed, or its landing
 // waiting for S's checks or finding main moved under it (the next tick takes it from there). Anything else (K/'s caught errors,
 // unreadable rules, a refusal, an uncertain landing) is a failure: -> its reason, or null.
+// Standing by is not a failure (PLAN-train-not-configured-20261201 §2.2): while main's rules are the scaffold ruleset alone, no ruleset
+// carries the seal, so K/ parks before it forms anything (TRAIN_SOURCE_UNREADABLE with landing.route park and landing.missing exactly
+// main_ruleset_unidentified: train-landing.mjs#landingRoute). The train waits for the final rules; any other park (the final rules
+// lacking something) and a TRAIN_SOURCE_UNREADABLE without these landing facts stay failures.
 const HOSTED_TICK_WORKING = Object.freeze(['NO_FRONT', 'TRAIN_FRONT_BATCH_RUNNING', 'OPEN_FRONT_BATCH']);
 const HOSTED_LANDING_WAITING = Object.freeze(['TRAIN_LANDING_CHECKS_PENDING', 'RESIDENT_BASE_MOVED']);
 export function hostedTickFailure(result) {
+  const parked = result?.facts?.landing;
+  if (result?.stage10 === 'TRAIN_SOURCE_UNREADABLE' && parked?.route === 'park' && Array.isArray(parked.missing)
+    && parked.missing.length === 1 && parked.missing[0] === 'main_ruleset_unidentified') return null;
   if (!HOSTED_TICK_WORKING.includes(result?.stage10)) return String(result?.stage10 ?? 'hosted_tick_without_conclusion');
   if (result.stage8 === null || result.stage8 === undefined || result.stage8 === 'SETTLED') return null;
   if (result.stage8 === 'BLOCKED' && HOSTED_LANDING_WAITING.includes(result.reason)) return null;
@@ -265,6 +273,9 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
     if (reply.status !== 200) fail(`hosted_train_rpc_${reply.status}`);
     return reply.body;
   };
+  // 庚′ 尾段：先给 S 上跑完的运行记不稳账；放在打开托管通道之前，服务端拒列车时也照记。辅助功能出错只能“不做”：只多一行日志。
+  try { await recordTrainFlaky({ github, fetchImpl, rpc, repository, log: console.log }); }
+  catch (e) { console.log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   const source = hostedTrainSource(workspace);
   const transport = await openHostedTransport({ rpc, repository, repositoryId, sourceManifestSha256: source });
   const { policy, errors } = readPolicy(workspace);
@@ -291,7 +302,7 @@ if (import.meta.main) {
     if (failure) {
       console.error(`clued-train-hosted: ${failure}`);
       process.exitCode = 1;
-    }
+    } else if (result.stage10 === 'TRAIN_SOURCE_UNREADABLE') console.log('clued-train-hosted: train_standby:main_ruleset_unidentified');
   }, error => {
     console.error(`clued-train-hosted: ${String(error?.code ?? error?.message ?? error)}`);
     process.exitCode = 1;

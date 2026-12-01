@@ -2277,6 +2277,37 @@ test('the required primaries have no conditional step that a run can skip, excep
   assert.equal([...workflow.matchAll(confirmation)].length, 3);
 });
 
+// 庚′ 尾段 H (PLAN-s6v3-geng-tail-20261201 §3): each job that runs the selection keeps the job's flaky record (FLAKY_RECORD_DIR)
+// as its last step, for the train tick to record (scripts/ci/clued-train-flaky.mjs): kept after a red run, never failing the job,
+// nothing uploaded when nothing was written, named per job and attempt, 7 days.
+test('H every job that runs the selection keeps its flaky record as its last step', () => {
+  const step = [
+    '      - name: Keep the flaky record',
+    '        if: ${{ !cancelled() }}',
+    '        continue-on-error: true',
+    '        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2',
+    '        with:',
+    '          name: clued-flaky-record-${{ github.job }}-${{ github.run_attempt }}',
+    `          path: \${{ runner.temp }}/${selection.FLAKY_RECORD_DIR}`,
+    '          if-no-files-found: ignore',
+    '          retention-days: 7',
+  ].join('\n');
+  const expected = { 'clued-required-tests.yml': ['clued-cloud-tests', 'ci-suites', 'migration-verify'],
+    'clued-required-tests-windows.yml': ['ci-suites-windows'] };
+  for (const [file, names] of Object.entries(expected)) {
+    const text = readFileSync(path.join(ROOT, '.github', 'workflows', file), 'utf8');
+    for (const name of names) {
+      const start = text.indexOf(`\n  ${name}:\n`);
+      assert.ok(start >= 0, `${file} ${name}`);
+      const rest = text.slice(start + 1);
+      const next = rest.slice(1).search(/\n(?:  [a-z][a-z0-9-]*:\n|  #)/);
+      const job = (next < 0 ? rest : rest.slice(0, next + 1)).replace(/\s+$/, '');
+      assert.ok(job.endsWith(`\n${step}`), `${file} ${name}: the last step keeps the flaky record`);
+    }
+    assert.equal(text.split('- name: Keep the flaky record\n').length - 1, names.length, `${file}: only these jobs`);
+  }
+});
+
 test('a missing application dependency fails when the job provided them and is skipped, saying why, when it did not', () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'app-deps-'));
   try {
@@ -3301,10 +3332,10 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
       'Prepare declared Git', 'Warm the default PowerShell module analysis cache',
       'Select and run the suites declared for Windows', 'Confirm merge train test failure'], 'only the trusted selection flow runs');
   assert.match(job, /failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n\s+github\.event_name == 'push' && github\.ref == 'refs\/heads\/clued-train\/staging'/);
-  // Only the auxiliary cache warm-up may fail without failing the job.
+  // Only the auxiliary steps may fail without failing the job: the cache warm-up and keeping the flaky record (庚′ 尾段).
   assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}continue-on-error: true\n/g)].map((m) => m[1]),
-    ['Warm the default PowerShell module analysis cache']);
-  assert.equal(job.split('continue-on-error').length, 2, 'continue-on-error only once');
+    ['Warm the default PowerShell module analysis cache', 'Keep the flaky record']);
+  assert.equal(job.split('continue-on-error').length, 3, 'continue-on-error only on those two steps');
   assert.doesNotMatch(job, /npm /);
   const setups = [...job.matchAll(/\n {6}- name: (Set up [^\n]+)\n {8}if: ([^\n]+)\n {8}uses: (actions\/setup-(?:node|python)@)/g)];
   assert.deepEqual(setups.map((m) => [m[2], m[3]]), [["runner.environment == 'github-hosted'", 'actions/setup-node@'],

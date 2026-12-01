@@ -40,7 +40,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { admittedFacts } from './resident-v2-fixtures.mjs';
 import { digest } from '../src/proof.mjs';
@@ -782,4 +782,125 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   assert.match(text, /- name: The tick on main failed\n {8}if: steps\.tick\.outcome == 'failure'\n {8}run: exit 1\n/);
   // Both ticks hold the same three secrets; no other step does.
   assert.equal((text.match(/secrets\.CLUED_ADMISSION_APP_KEY/g) ?? []).length, 2);
+});
+
+// 庚′ 尾段（PLAN-s6v3-geng-tail-20261201 §2、§5 G1、G2）：main() 在打开托管通道之前给 S 上跑完的运行记账；记账出任何错只多一行
+// {flaky:'skipped'} 日志，一拍的结论不变。一个离线世界：执行者 App 的安装令牌、S 上一个已结束的运行（无工件）、一个答复
+// ci_flaky_pending／ci_flaky_record 并对探测答 ci_train_v2_not_configured（现场一拍全红的原因）的服务端。
+function tickWorld({ fault = null } = {}) {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const order = [];
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const sRun = { id: 900, run_attempt: 1, head_sha: sha('S 900'), head_branch: 'clued-train/staging', event: 'push', status: 'completed',
+    path: TRAIN_STAGING_WORKFLOWS.linux };
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    if (u.origin === 'https://clued.example' && u.pathname === '/rest/v1/rpc/clued_work_verify_v1') {
+      const input = JSON.parse(init.body).p_input;
+      const action = input.action === HOSTED_TRAIN_ACTION ? input.command.action : input.action;
+      order.push(action);
+      if (action === 'ci_flaky_pending') return json({ status: 'ok', pending: input.sources });
+      if (action === 'ci_flaky_record') return fault === 'record' ? json({ message: 'boom' }, 500) : json({ status: 'recorded', source: input.source });
+      if (action === 'role_probe') return json({ status: 'rejected', error_code: 'ci_train_v2_not_configured', reason: 'ci_train_v2_not_configured' });
+    }
+    if (u.origin === 'https://api.github.com') {
+      const route = u.pathname;
+      if (route === `/repos/${REPO}/installation`) return json({ id: 7 });
+      if (route === '/app') return json({ id: EXECUTOR });
+      if (route === '/app/installations/7/access_tokens') return json({ token: 'installation-token', expires_at: iso(NOW + 3_600_000),
+        permissions: { checks: 'write', contents: 'read', pull_requests: 'read', actions: 'read', metadata: 'read' } });
+      if (route === '/installation/repositories') return json({ total_count: 1, repositories: [{ id: REPOSITORY_ID, full_name: REPO }] });
+      if (/^\/repos\/[^/]+\/[^/]+\/actions\/workflows\/[^/]+\/runs$/.test(route)) {
+        order.push('list runs');
+        if (fault === 'github') return json({ message: 'Server Error' }, 502);
+        const runs = route.includes('windows') ? [] : [sRun];
+        return json({ total_count: runs.length, workflow_runs: runs });
+      }
+      if (route === `/repos/${REPO}/actions/runs/900/attempts/1`) return json({ id: 900, run_attempt: 1, run_started_at: iso(NOW - 600_000) });
+      if (route === `/repos/${REPO}/actions/runs/900/artifacts`) return json({ total_count: 0, artifacts: [] });
+    }
+    return json({ message: `unexpected ${url}` }, 500);
+  };
+  const env = { GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_ID: String(REPOSITORY_ID), GITHUB_WORKSPACE: ROOT, GITHUB_RUN_ID: '123',
+    GITHUB_RUN_ATTEMPT: '1', CLUED_ADMISSION_APP_ID: String(EXECUTOR), CLUED_ADMISSION_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    CLUED_CONTEXT_READ_TOKEN: 'context-token', CLUED_SUPABASE_URL: 'https://clued.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' };
+  return { order, run: () => hostedEntry.main({ env, fetchImpl, clock: () => NOW }) };
+}
+const logLines = t => {
+  const lines = [];
+  t.mock.method(console, 'log', (...args) => { lines.push(args.join(' ')); });
+  return () => lines.map(text => { try { return JSON.parse(text); } catch { return text; } });
+};
+
+test('G1 一拍入口：服务端拒列车（ci_train_v2_not_configured）之前先给 S 上的运行记账，一拍的结论不变', async t => {
+  const logs = logLines(t), w = tickWorld();
+  await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
+  assert.deepEqual(w.order, ['list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe']);
+  assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
+});
+
+test('G2 一拍入口：记账的 RPC 500 或 GitHub 列运行失败，只多一行 flaky skipped，一拍照常往下走', async t => {
+  for (const fault of ['record', 'github']) {
+    const logs = logLines(t), w = tickWorld({ fault });
+    await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/, fault);
+    assert.equal(w.order.at(-1), 'role_probe', `${fault}: ${w.order.join(',')}`);
+    const flaky = logs().filter(line => line?.flaky);
+    assert.equal(flaky.length, 1, `${fault}: ${JSON.stringify(flaky)}`);
+    assert.equal(flaky[0].flaky, 'skipped', fault);
+    assert.match(flaky[0].reason, fault === 'record' ? /hosted_train_rpc_500/ : /502/, fault);
+    t.mock.restoreAll();
+  }
+});
+
+// PLAN-train-not-configured-20261201 §2.2, T4: in the scaffold phase main's only rules are the scaffold ruleset (27843120 as it is on
+// 2026-12-01: strict, seven hosted-* pinned to GitHub Actions and kooyumi-admission-verified pinned to the executor App, nobody
+// bypassing). No ruleset carries the seal, so K/ parks before it forms anything (landing.route park, missing exactly
+// main_ruleset_unidentified). That is the train standing by until the Owner enables the final rules, not a broken train: the tick does
+// not fail and says so in one line. Any other park (the final rules without the executor App's bypass) and a
+// TRAIN_SOURCE_UNREADABLE with no landing facts stay failures. Before the fix every scaffold tick is red.
+const SCAFFOLD_RS = 27843120;
+const SCAFFOLD_RULES = Object.freeze([
+  { type: 'deletion', rulesetId: SCAFFOLD_RS, parameters: null }, { type: 'non_fast_forward', rulesetId: SCAFFOLD_RS, parameters: null },
+  { type: 'required_status_checks', rulesetId: SCAFFOLD_RS, parameters: { strict_required_status_checks_policy: true, required_status_checks: [
+    ...['hosted-clued-cloud-tests', 'hosted-ci-suites', 'hosted-migration-verify', 'hosted-ci-suites-windows', 'hosted-gitleaks', 'hosted-trivy',
+      'hosted-contract-placement'].map(context => ({ context, integration_id: ACTIONS })),
+    { context: 'kooyumi-admission-verified', integration_id: EXECUTOR }] } },
+]);
+
+test('T4 脚手架规则集下的一拍：park 且恰缺 main_ruleset_unidentified 判待命、不失败、有待命日志；其他 park 与无 landing 的不可读照样失败', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const failure = hostedEntry.hostedTickFailure;
+  const scaffold = world({ app: EXECUTOR });
+  const github = { ...scaffold.github, readBranchRules: async branch => ({ complete: true, branch, rules: structuredClone(SCAFFOLD_RULES) }),
+    readRuleset: async id => ({ id, currentUserCanBypass: 'never' }), readRuleBypass: async () => [] };
+  const standby = await hostedTick(scaffold, [], { github, full: true });
+  assert.equal(standby.stage10, 'TRAIN_SOURCE_UNREADABLE');
+  assert.equal(standby.stage8, null);
+  assert.deepEqual([standby.facts.landing?.route, standby.facts.landing?.missing], ['park', ['main_ruleset_unidentified']]);
+  // Parked before anything is formed: the queue is read, nothing is reserved, composed or pushed.
+  assert.deepEqual(scaffold.log, ['work_pending']);
+  assert.deepEqual(scaffold.effects, { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [] });
+  assert.equal(failure(standby), null, '脚手架规则集下的待命被判成失败，每一拍都红');
+  // The entry's closing block says so in one line (the same structure check the workflow test above uses: the file's text).
+  const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
+  assert.match(entry.slice(entry.indexOf('if (import.meta.main)')), /console\.log\(['`]clued-train-hosted: train_standby:main_ruleset_unidentified['`]\)/);
+
+  // The final rules, the executor App not bypassing the main ruleset: parked for another reason, a failure before and after.
+  const final = world({ app: EXECUTOR });
+  const noBypass = { ...final.github, readRuleset: async id => ({ id, currentUserCanBypass: 'never' }), readRuleBypass: async () => [] };
+  const parked = await hostedTick(final, [], { github: noBypass, full: true });
+  assert.equal(parked.stage10, 'TRAIN_SOURCE_UNREADABLE');
+  assert.equal(parked.facts.landing?.route, 'park');
+  assert.deepEqual(parked.facts.landing.missing, ['main_app_cannot_bypass']);
+  assert.equal(failure(parked), 'TRAIN_SOURCE_UNREADABLE');
+  // The same reason next to another one, another route, a landing with no list, no landing at all, a later stage: all failures.
+  for (const result of [
+    { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null, facts: { landing: { route: 'park', missing: ['main_ruleset_unidentified', 'train_landed_check_missing'] } } },
+    { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null, facts: { landing: { route: 'park', missing: ['rules_unreadable'] } } },
+    { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null, facts: { landing: { route: 'park', missing: [] } } },
+    { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null, facts: { landing: { route: 'park' } } },
+    { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null, facts: { landing: { route: 'push', missing: ['main_ruleset_unidentified'] } } },
+    { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null, facts: {} }, { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null },
+    { stage10: 'TRAIN_STRICT_OFF', stage8: null, facts: { landing: { route: 'park', missing: ['main_ruleset_unidentified'] } } },
+  ]) assert.ok(failure(result), JSON.stringify(result));
 });
