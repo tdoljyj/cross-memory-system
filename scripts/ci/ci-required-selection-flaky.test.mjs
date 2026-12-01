@@ -617,3 +617,15 @@ for (const args of [['--run', 'retrigger-counter'], ['--run-selected', 'ci-suite
       [['quarantined', 'retrigger-counter', file, ['always']]]);
   });
 }
+
+test('PR-B ④ recordTests：作业最终失败的测试也写一行 kind=failed（同一工件、同一格式）', (t) => {
+  const { root, base } = checkout(t, suite({ 'always': true }));
+  const { status, out } = run(root, base);
+  assert.equal(status, 1, out);
+  const records = recordLines(root);
+  assert.equal(records.length, 1, JSON.stringify(records));
+  assert.equal(records[0].kind, 'failed');
+  assert.deepEqual([records[0].suite, records[0].file, records[0].path], [SUITE, FLAKY, ['always']]);
+  assert.equal(records[0].fingerprint, fingerprintOf('always'));
+  assert.match(records[0].warning, /failed/);
+});

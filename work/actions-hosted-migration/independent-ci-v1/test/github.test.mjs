@@ -486,3 +486,52 @@ test('a 5xx to a POST that is a read (the installation-token mint) is sent again
   assert.equal((await fake.port().readPullRequest(7)).number, 7);
   assert.equal(fake.calls[mintKey], 2);
 });
+
+// PR-B (PLAN-ji2-gaps-20261201 §1): the train reads S runs as the executor App the caller passed, supports retried attempts
+// and returns the run's status/attempt/triggering actor for the recovery row. Before the fix these are train_run_unconfirmed.
+const TRAIN_WORKFLOW = '.github/workflows/clued-required-tests.yml';
+function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, stagingAttempt = 1 } = {}) {
+  const calls = [];
+  const actionsRequest = async (route) => {
+    calls.push(route);
+    const parsed = new URL(route, 'https://api.github.com');
+    if (parsed.pathname === '/actions/runs/11') {
+      return { id: 11, run_attempt: runAttempt, head_sha: HEAD, event: 'push', head_branch: 'clued-train/staging',
+        path: TRAIN_WORKFLOW, status: 'completed', actor: { login: actorLogin ?? 'clued-ci-checks-turing-20261018[bot]', id: 337003645 },
+        triggering_actor: { id: runAttempt >= 2 ? 41898282 : 337003645 } };
+    }
+    if (parsed.pathname === '/actions/runs/11/attempts/2/jobs') {
+      return { total_count: 1, jobs: [{ run_id: 11, run_attempt: 2, head_sha: HEAD, name: 'ci-suites',
+        check_run_url: `https://api.github.com/repos/${REPO}/check-runs/71`, status: 'completed', conclusion: 'success', steps: [] }] };
+    }
+    if (parsed.pathname === '/actions/workflows/clued-required-tests.yml/runs') {
+      return { total_count: 1, workflow_runs: [{ id: 11, run_attempt: stagingAttempt, head_sha: HEAD, path: TRAIN_WORKFLOW,
+        event: 'push', head_branch: 'clued-train/staging' }] };
+    }
+    throw new Error(`unexpected actions route ${route}`);
+  };
+  const port = createGitHubChecksPort({ repository: REPO, repositoryId: REPO_ID, appId: APP_ID, installationId: INSTALLATION_ID,
+    privateKeyProvider: async () => privateKey, fetchImpl: async () => assert.fail('no App request expected'), actionsRequest,
+    ...(trainActorLogin ? { trainActorLogin } : {}) });
+  return { port, calls };
+}
+
+test('readTrainRun accepts the hosted executor actor, attempt 2, and returns status/attempt/triggering actor', async () => {
+  const { port } = actionsTrainPort({ actorLogin: 'clued-admission[bot]', trainActorLogin: 'clued-admission[bot]' });
+  const run = await port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW });
+  assert.equal(run.runAttempt, 2);
+  assert.equal(run.status, 'completed');
+  assert.equal(run.triggeringActorId, 41898282);
+  assert.equal(run.jobs.length, 1);
+});
+
+test('readTrainRun still refuses an S run whose actor is not the caller the port was built for', async () => {
+  const { port } = actionsTrainPort({ actorLogin: 'clued-admission[bot]' });
+  await assert.rejects(port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW }),
+    { code: 'train_run_unconfirmed' });
+});
+
+test('readTrainStagingRun accepts a retried run attempt', async () => {
+  const { port } = actionsTrainPort({ stagingAttempt: 2 });
+  assert.equal(await port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11);
+});

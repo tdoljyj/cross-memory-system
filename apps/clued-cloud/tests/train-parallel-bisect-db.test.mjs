@@ -87,7 +87,7 @@ test('己″ 服务端：同一父批两个子批可同时未结；work_pending 
   assert.equal(byId.get(split.batchId)?.parentBatchId, split.parentBatchId, JSON.stringify(due));
   assert.equal(byId.get(split.batchId)?.isPrefix, true, JSON.stringify(due));
   assert.equal(byId.get(split.sibling.batchId)?.isPrefix, false, JSON.stringify(due));
-  assert.ok(Object.hasOwn(pending, 'recovery_actor_id'), JSON.stringify(pending));
+  assert.equal(Object.hasOwn(pending, 'recovery_actor_id'), false, JSON.stringify(pending));
 });
 
 test('己″ 服务端：并行二分函数不对任何 API 角色开放，且批目标索引放开为同一父批两个未结子批', async t => {
@@ -124,4 +124,31 @@ test('己″ 服务端：批视图带出 checksStartedAt；未定作废（TRAIN_
     where user_id=$1 and project_id=$2 and repository_id=$3 and target_branch=$4`,
   [d.user, d.project, d.repositoryId, 'main']);
   assert.equal(limit, 5, '未定作废不是红，不减批上限');
+});
+
+test('己″ PR-B：子批 RESIDENT_BASE_MOVED 建后继（base 换当前 main），同父批未结子批仍不超过两个；有未结子批时 batch_reserve 被拒', async t => {
+  const { d, hx, items } = await setup(t, [1831, 1832, 1833, 1834]);
+  const split = await redBatch(d, hx, items);
+  assert.equal(split.state, 'forming', JSON.stringify(split));
+  // 有未结子批时，新顶层批的 batch_reserve 回到旧口径：任何未结批都挡（ci_head_lease_held）。
+  const refused = await d.command(hx, 'batch_reserve', { baseSha: d.sha('new top base'), members: membersOf(items[0]) })
+    .catch(error => ({ error_code: String(error?.message ?? error).includes('CI_NODE_CAPACITY_UNAVAILABLE') ? 'CI_NODE_CAPACITY_UNAVAILABLE' : String(error?.message ?? error) }));
+  assert.equal(refused.error_code, 'ci_head_lease_held', JSON.stringify(refused));
+  await d.admin.query(`update clued_private.ci_train_batches_v2 set expires_at=clock_timestamp()-interval '1 second'
+    where parent_batch_id=$1`, [split.parentBatchId]);
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: split.batchId });
+  const movedMain = d.sha('moved main after prefix landed');
+  const cleanup = await d.command(hx, 'batch_cleanup', { ...batchOf(acquired), reason: 'RESIDENT_BASE_MOVED',
+    observedBaseSha: movedMain });
+  assert.equal(cleanup.state, 'forming', JSON.stringify(cleanup));
+  assert.equal(cleanup.baseSha, movedMain, JSON.stringify(cleanup));
+  assert.equal(cleanup.successor?.state, 'forming', JSON.stringify(cleanup));
+  assert.equal(cleanup.successor?.baseSha, movedMain, JSON.stringify(cleanup));
+  assert.equal(cleanup.successor?.parentBatchId, split.parentBatchId, JSON.stringify(cleanup));
+  assert.deepEqual(cleanup.successor?.members.map(m => m.pr), [1831, 1832], JSON.stringify(cleanup));
+  const open = (await d.admin.query(`select batch_id,parent_batch_id,base_sha,state from clued_private.ci_train_batches_v2
+    where project_id=$1 and state not in ('completed','invalidated') order by batch_id`, [d.project])).rows;
+  assert.equal(open.length, 2, JSON.stringify(open));
+  assert.ok(open.some(row => row.batch_id === cleanup.successor.batchId && row.base_sha === movedMain && row.parent_batch_id === split.parentBatchId),
+    JSON.stringify(open));
 });

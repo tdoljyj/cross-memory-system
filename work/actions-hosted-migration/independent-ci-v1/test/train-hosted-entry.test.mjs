@@ -41,6 +41,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, generateKeyPairSync } from 'node:crypto';
+import { deflateRawSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { admittedFacts } from './resident-v2-fixtures.mjs';
 import { digest } from '../src/proof.mjs';
@@ -69,6 +70,23 @@ const NODE = '00000000-0000-4000-8000-0000000000a3', QUALIFICATION = '00000000-0
 const SCOPE = Object.freeze({ contextKey: 'project:' + PROJECT, tenantId: TENANT, projectId: PROJECT, repositoryId: REPOSITORY_ID, targetBranch: 'main' });
 const iso = ms => new Date(ms).toISOString();
 const sha = text => createHash('sha1').update(text).digest('hex');
+const flakyZip = entries => {
+  const locals = [], dirs = [];
+  let offset = 0;
+  for (const [name, text] of entries) {
+    const raw = Buffer.from(text), payload = deflateRawSync(raw), filename = Buffer.from(name);
+    const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50); local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(payload.length, 18); local.writeUInt32LE(raw.length, 22); local.writeUInt16LE(filename.length, 26);
+    const dir = Buffer.alloc(46); dir.writeUInt32LE(0x02014b50); dir.writeUInt16LE(8, 10);
+    dir.writeUInt32LE(payload.length, 20); dir.writeUInt32LE(raw.length, 24); dir.writeUInt16LE(filename.length, 28); dir.writeUInt32LE(offset, 42);
+    locals.push(local, filename, payload); dirs.push(dir, filename);
+    offset += 30 + filename.length + payload.length;
+  }
+  const directory = Buffer.concat(dirs);
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+};
 const T = sha('main T'), G0 = sha('generation 0');
 const MEMBERS = Object.freeze([41, 42].map((pr, i) => Object.freeze({ pr, headSha: sha('head ' + pr),
   claimId: `0000000${i + 1}-2222-4333-8444-555555555555`, fence: 3, epoch: 1 })));
@@ -103,16 +121,21 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     commits.set(s, { sha: s, tree: sha('tree ' + s), parents: [base, head] });
     return s;
   };
-  const effects = { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [], flaky: 0 };
+  const effects = { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [], flaky: 0, reruns: 0, kicked: [] };
+  const stagedMembers = [];
+  const recordedFlaky = new Set();
   const log = [];
-  const checks = new Map(), runOf = new Map(), temporary = new Map();
+  const checks = new Map(), runOf = new Map(), temporary = new Map(), runAttempts = new Map();
   let nextCheck = 500, nextRun = 0, markers = 0;
+  let queuedJobs = 0;
 
   // GitHub Actions starts the required runs on clued-train/staging: the four project checks start in progress, one Actions run per
   // platform. Nothing of the seal's App is on S (nobody ever publishes the seal).
   function startRuns(testSha) {
     nextRun++;
     const runIds = { linux: 1000 + nextRun, windows: 2000 + nextRun };
+    runAttempts.set(runIds.linux, 1);
+    runAttempts.set(runIds.windows, 1);
     const list = [...ACTIONS_CHECKS.map(([name, platform]) => {
         const check = { id: ++nextCheck, name, head_sha: testSha, app: { id: ACTIONS }, status: 'in_progress', conclusion: null, platform };
         runOf.set(check.id, runIds[platform]);
@@ -169,9 +192,15 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       return runOf.get(checks.get(testSha).find(c => c.platform === platform).id);
     },
     async readTrainRun({ runId, attempt, testSha }) {
-      assert.equal(attempt, 1);
-      return { actorId: 99, triggeringActorId: 99, jobs: checks.get(testSha).filter(c => runOf.get(c.id) === runId)
-        .map(c => ({ name: c.name, checkRunId: c.id, status: c.status, conclusion: c.conclusion, steps: c.steps ?? [] })) };
+      assert.equal(runAttempts.get(runId), attempt, `run ${runId} attempt`);
+      return { actorId: 337003645, triggeringActorId: attempt >= 2 ? 41898282 : 337003645, status: 'completed', runAttempt: attempt,
+        jobs: checks.get(testSha).filter(c => runOf.get(c.id) === runId)
+          .map(c => ({ name: c.name, checkRunId: c.id, status: c.status, conclusion: c.conclusion, steps: c.steps ?? [] })) };
+    },
+    async rerunTrainRun({ runId }) {
+      runAttempts.set(runId, 2);
+      effects.reruns++;
+      return true;
     },
     sameTrainWorkflow: async () => true,
     async readCheckAnnotations(id) {
@@ -196,10 +225,11 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       assert.deepEqual([refs.main, refs.staging, refs.generation], [intent.baseSha, intent.stagingBeforeOid, intent.generationRefOid]);
       Object.assign(refs, { staging: intent.testSha, generation: intent.stagedRefOid });
       effects.staging.push(intent.testSha);
+      stagedMembers.push(intent.members.map(m => m.pr));
       startRuns(intent.testSha);
     },
     async landIntent(intent) {
-      assert.deepEqual([refs.main, refs.staging, refs.generation], [intent.baseSha, intent.testSha, intent.generationRefOid]);
+      assert.deepEqual([refs.main, refs.generation], [intent.baseSha, intent.generationRefOid]);
       Object.assign(refs, { main: intent.testSha, generation: intent.landedRefOid });
       effects.main.push(intent.testSha);
     },
@@ -208,21 +238,29 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   // The server's side of the batch protocol (M/ ci_train_batch_command_v2), one batch at a time; replies as the RPC returns them. As the
   // server does, a reserve while a batch is open and an acquire while it is held are refused (ci_head_lease_held).
   const state = { batch: null, held: false, sibling: null, heldSibling: false };
-  const leaseHeld = () => ({ status: 'rejected', error_code: 'ci_head_lease_held', reason: 'ci_head_lease_held', batchId: state.batch.batchId });
+  const leaseHeld = () => ({ status: 'rejected', error_code: 'ci_head_lease_held', reason: 'ci_head_lease_held',
+    batchId: state.batch?.batchId ?? state.sibling?.batchId });
   const batchKey = (baseSha, members) => trainBatchKey({ ...SCOPE, baseSha, members, sourceSha256: serverSource, policyVersion: POLICY });
   const make = (baseSha, members, parentBatchId = null, isPrefix = false) => ({ batchId: batchKey(baseSha, members), baseSha, members,
     parentBatchId, isPrefix, generation: 1, expiresAt: iso(Date.now() + 90_000), state: 'forming', sourceSha256: serverSource, policyVersion: POLICY });
   const runsDigest = runs => digest(runs.map(run => ({ ...Object.fromEntries(TRAIN_REQUIRED_RUN_FIELDS.map(f => [f, run[f]])),
     runId: run.runId, attempt: run.attempt })).sort((a, b) => Buffer.compare(Buffer.from(a.checkName), Buffer.from(b.checkName))));
-  const viewOf = batch => structuredClone({ ...batch, ...(batch?.requiredRuns?.length ? { requiredRunsSha256: runsDigest(batch.requiredRuns) } : {}) });
+  const viewOf = batch => structuredClone({ ...batch, ...(batch?.requiredRuns?.length ? { requiredRunsSha256: runsDigest(batch.requiredRuns) } : {}),
+    ...(batch?.requiredRunRecovery?.length ? { requiredRunRecovery: batch.requiredRunRecovery } : {}) });
   const view = () => viewOf(state.batch);
   const same = p => p.batchId === state.batch?.batchId && p.generation === state.batch.generation;
+  const findBatch = p => (state.batch?.batchId === p?.batchId ? state.batch : state.sibling?.batchId === p?.batchId ? state.sibling : null);
+  const sameBatch = p => { const b = findBatch(p); return b !== null && p.generation === b.generation; };
+  const clearBatch = p => {
+    if (state.batch?.batchId === p?.batchId) state.batch = null;
+    else if (state.sibling?.batchId === p?.batchId) state.sibling = null;
+  };
   async function server(payload) {
     const { action } = payload;
     log.push(action);
     assert.equal(payload.protocol_version, 2);
     if (action !== 'role_probe') assert.equal(payload.scope, SCOPE.contextKey, action);
-    const b = state.batch;
+    const b = findBatch(payload);
     switch (action) {
       case 'role_probe': return { status: 'ok', protocol_version: 2, on_duty: true, stop_scope: 'none', node_id: NODE, binding_generation: 1,
         source_manifest_sha256: payload.source_manifest_sha256, atomic_landing_qualification_ref: QUALIFICATION, tenant_id: TENANT, project_id: PROJECT };
@@ -250,39 +288,68 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       case 'work_release': return { status: 'ok' };
       case 'ci_flaky_record': effects.flaky++; return { status: 'recorded', source: payload.source };
       case 'batch_reserve':
-        if (b !== null) return leaseHeld();
+        if (state.batch !== null || state.sibling !== null) return leaseHeld();
         state.batch = make(payload.baseSha, payload.members);
         state.held = true;
         effects.batches.push(payload.members.map(m => m.pr));
         return view();
       case 'batch_acquire':
+        assert.ok(b, payload.batchId);
         assert.equal(payload.batchId, b.batchId);
         // A held lease runs out at its expiry (90 seconds), as the server's does.
-        if (state.held && Date.parse(b.expiresAt) > Date.now()) return leaseHeld();
+        if (b === state.batch && state.held && Date.parse(b.expiresAt) > Date.now()) return leaseHeld();
+        if (b === state.sibling && state.heldSibling && Date.parse(b.expiresAt) > Date.now()) return leaseHeld();
         Object.assign(b, { generation: b.generation + 1, expiresAt: iso(Date.now() + 90_000) });
-        state.held = true;
+        if (b === state.batch) state.held = true; else state.heldSibling = true;
+        return viewOf(b);
+      case 'batch_release':
+        if (!sameBatch(payload)) return view();
+        if (findBatch(payload) === state.batch) state.held = false; else state.heldSibling = false;
         return view();
-      case 'batch_release': if (same(payload)) state.held = false; return view();
-      case 'batch_read': return view();
+      case 'batch_read': return b ? viewOf(b) : view();
       case 'batch_seal':
-        assert.ok(same(payload));
+        assert.ok(sameBatch(payload));
         Object.assign(b, { state: 'sealed', testSha: payload.testSha, treeSha: payload.treeSha, steps: payload.steps, checksPolicyVersion: payload.checksPolicyVersion });
-        return view();
+        return viewOf(b);
       case 'staging_prepare':
-        assert.ok(same(payload));
+        assert.ok(sameBatch(payload));
         Object.assign(b, { stagingState: 'reserved', stagingIntent: { batchId: b.batchId, generation: b.generation, baseSha: b.baseSha, testSha: b.testSha,
           generationRefOid: payload.generationRefOid, members: b.members, expiresAt: b.expiresAt, successorRefOid: payload.successorRefOid,
           stagingBeforeOid: payload.stagingBeforeOid } });
-        return view();
-      case 'staging_send': assert.ok(same(payload)); b.stagingState = 'sent'; return view();
+        return viewOf(b);
+      case 'staging_send': assert.ok(sameBatch(payload)); b.stagingState = 'sent'; return viewOf(b);
       case 'staging_publish':
-        assert.ok(same(payload));
+        assert.ok(sameBatch(payload));
         Object.assign(b, { stagingState: 'settled', state: 'waiting_checks', stagingObservation: payload.observation, requiredRuns: [], requiredRunRecovery: [] });
-        return view();
-      case 'required_run_register': assert.ok(same(payload)); b.requiredRuns.push(payload.run); return { status: 'ok' };
+        return viewOf(b);
+      case 'required_run_register': assert.ok(sameBatch(payload)); b.requiredRuns.push(payload.run); return { status: 'committed' };
+      case 'required_run_recovery_reserve':
+        assert.ok(sameBatch(payload));
+        b.requiredRunRecovery.push({ runId: payload.runId, attempt: payload.attempt, actorId: payload.actorId, state: 'reserved' });
+        return { status: 'committed', state: 'reserved' };
+      case 'required_run_recovery_send': {
+        assert.ok(sameBatch(payload));
+        const repair = b.requiredRunRecovery.find(r => r.runId === payload.runId && r.attempt === payload.attempt);
+        assert.ok(repair, 'recovery row');
+        repair.state = 'sent';
+        return { status: 'committed', state: 'sent', send_authorized: true };
+      }
+      case 'required_run_recovery_observe': {
+        assert.ok(sameBatch(payload));
+        const repair = b.requiredRunRecovery.find(r => r.runId === payload.runId && r.attempt === payload.attempt);
+        assert.ok(repair, 'recovery row');
+        for (const run of b.requiredRuns) if (run.runId === payload.runId) {
+          run.attempt = payload.attempt;
+          const job = payload.jobs.find(j => j.checkName === run.checkName);
+          if (job) run.checkRunId = job.checkRunId;
+        }
+        repair.state = 'settled';
+        return { status: 'committed', state: 'settled' };
+      }
       case 'batch_bisect': {
-        assert.ok(same(payload));
+        assert.ok(sameBatch(payload));
         effects.bisects++;
+        clearBatch(payload);
         state.batch = make(b.baseSha, b.members.slice(0, Math.ceil(b.members.length / 2)), b.batchId, true);
         state.held = true;
         effects.batches.push(state.batch.members.map(m => m.pr));
@@ -290,21 +357,32 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
           state.sibling = make(b.baseSha, b.members.slice(Math.ceil(b.members.length / 2)), b.batchId, false);
           state.heldSibling = false;
           effects.batches.push(state.sibling.members.map(m => m.pr));
-          return { ...view(), sibling: viewOf(state.sibling) };
+          return { ...viewOf(state.batch), sibling: viewOf(state.sibling) };
         }
-        return view();
+        return viewOf(state.batch);
       }
       case 'batch_cleanup': {
+        assert.ok(sameBatch(payload), payload.batchId);
         // As the server: FRONT_NEEDS_MAIN_MERGE and OWNER_REVIEW_REQUIRED return the blocked member (merge_slot_return); the others stay queued.
         effects.cleanups.push([payload.reason, payload.blockedMember?.pr ?? null]);
+        if (payload.reason === 'TRAIN_LANDING_CHECK_FAILED' && b.members.length === 1) effects.kicked.push(b.members[0].pr);
         if (['FRONT_NEEDS_MAIN_MERGE', 'OWNER_REVIEW_REQUIRED'].includes(payload.reason)) {
           const at = queued.findIndex(m => m.pr === payload.blockedMember?.pr);
           if (at >= 0) { effects.returned.push(queued[at].pr); queued.splice(at, 1); }
         }
-        state.batch = null; state.held = false; return { state: 'invalidated' };
+        if (payload.reason === 'RESIDENT_BASE_MOVED' && b.parentBatchId) {
+          const successor = make(payload.observedBaseSha, b.members, b.parentBatchId, b.isPrefix);
+          clearBatch(payload);
+          if (state.batch === null) { state.batch = successor; state.held = false; }
+          else { state.sibling = successor; state.heldSibling = false; }
+          effects.batches.push(successor.members.map(m => m.pr));
+          return { ...viewOf(successor), successor: viewOf(successor) };
+        }
+        clearBatch(payload);
+        return { state: 'invalidated' };
       }
       case 'landing_prepare': {
-        assert.ok(same(payload));
+        assert.ok(sameBatch(payload));
         assert.equal(payload.requiredRunsSha256, runsDigest(b.requiredRuns));
         const effect_key = trainEffectKey({ ...SCOPE, action: 'landing_send', subject: [b.batchId, b.generation, payload.generationRefOid, b.baseSha, b.testSha] });
         const intent = { batchId: b.batchId, generation: b.generation, baseSha: b.baseSha, testSha: b.testSha, generationRefOid: payload.generationRefOid,
@@ -312,7 +390,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
         b.landingIntent = { state: 'reserved', effect_key, intent, successorRefOid: payload.successorRefOid };
         return structuredClone(b.landingIntent);
       }
-      case 'landing_send': assert.ok(same(payload)); b.landingIntent.state = 'sent'; return { state: 'sent', effect_key: b.landingIntent.effect_key };
+      case 'landing_send': assert.ok(sameBatch(payload)); b.landingIntent.state = 'sent'; return { state: 'sent', effect_key: b.landingIntent.effect_key };
       case 'landing_reconcile':
         assert.equal(payload.effect_key, b.landingIntent.effect_key);
         Object.assign(b, { state: 'landed', landingIntent: { ...b.landingIntent, state: 'settled' } });
@@ -327,8 +405,44 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     comments.set(pr, { body, writes: (current?.writes ?? 0) + 1 });
     return { changed: true };
   } };
-  return { refs, effects, log, server, github, landing, finish, commits, boarding, drafts, comments, commentPort, queued,
-    get batch() { return state.batch; } };
+  const flakyActions = {
+    async getJson(route) {
+      const runId = 1001;
+      const attempt = effects.reruns > 0 ? 2 : 1;
+      const failLine = JSON.stringify({ v: 1, kind: 'failed', suite: 'ci-suites', file: 'scripts/ci/flaky-fixture.test.mjs',
+        path: ['a flaky case'], fingerprint: '0123456789abcdef', sha: refs.staging, run_id: String(runId), run_attempt: '1',
+        warning: 'failed' });
+      const bytes = flakyZip([['failed.jsonl', `${failLine}\n`]]);
+      const digestOf = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+      if (/^\/actions\/workflows\/[^/]+\/runs\?/.test(route)) {
+        const runs = /clued-required-tests-windows/.test(route) ? [] : [{ id: runId, run_attempt: attempt, head_sha: refs.staging,
+          head_branch: 'clued-train/staging', event: 'push', status: 'completed', conclusion: attempt >= 2 ? 'success' : 'failure',
+          path: TRAIN_STAGING_WORKFLOWS.linux }];
+        return { total_count: runs.length, workflow_runs: runs };
+      }
+      if (/^\/actions\/runs\/1001\/attempts\/\d+$/.test(route)) {
+        const n = Number(route.match(/attempts\/(\d+)$/)[1]);
+        return { id: runId, run_attempt: n, run_started_at: iso(NOW - (n === 1 ? 600_000 : 60_000)), conclusion: n >= 2 ? 'success' : 'failure' };
+      }
+      if (/^\/actions\/runs\/1001\/artifacts/.test(route)) {
+        const artifacts = [{ id: 7001, name: 'clued-flaky-record-ci-suites-1', size_in_bytes: bytes.length, expired: false, digest: digestOf(bytes) }];
+        return { total_count: artifacts.length, artifacts };
+      }
+      return { total_count: 0, workflow_runs: [], artifacts: [] };
+    },
+    async download(route) {
+      const failLine = JSON.stringify({ v: 1, kind: 'failed', suite: 'ci-suites', file: 'scripts/ci/flaky-fixture.test.mjs',
+        path: ['a flaky case'], fingerprint: '0123456789abcdef', sha: refs.staging, run_id: '1001', run_attempt: '1',
+        warning: 'failed' });
+      return flakyZip([['failed.jsonl', `${failLine}\n`]]);
+    },
+  };
+  return { refs, effects, log, server, github, landing, finish, commits, boarding, drafts, comments, commentPort, queued, stagedMembers,
+    recordedFlaky, flakyActions,
+    get queuedJobs() { return queuedJobs; }, set queuedJobs(v) { queuedJobs = v; },
+    jobsQueued: async () => queuedJobs,
+    get batch() { return state.batch; }, get sibling() { return state.sibling; },
+    openBatchCount: () => [state.batch, state.sibling].filter(x => x !== null).length };
 }
 
 const trainJob = (source = SOURCE) => makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: REPO, runId: 'a'.repeat(16) + '-' + 'b'.repeat(12), mode: 'on',
@@ -366,17 +480,28 @@ async function nodeTick(w) {
 
 // The hosted entry: its transport over the Clued RPC (one action of clued_work_verify_v1), then one tick.
 async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, landing = w.landing, github = w.github, full = false,
-  layerOfPaths = () => 'code' } = {}) {
-  const rpc = async (name, input) => {
+  layerOfPaths = () => 'code', recordFlaky = true } = {}) {
+  const trainRpc = async (name, input) => {
     rpcCalls.push([name, input.action]);
     assert.equal(input.repository_id, REPOSITORY_ID);
     return w.server(input.command);
   };
+  const rpc = recordFlaky ? async (name, input) => {
+    if (input.action === 'ci_flaky_pending') return { status: 'ok', pending: input.sources.filter(s => !w.recordedFlaky.has(s)) };
+    if (input.action === 'ci_flaky_record') {
+      if (input.events.length > 0) w.effects.flaky += input.events.length;
+      w.recordedFlaky.add(input.source);
+      return { status: 'recorded', source: input.source };
+    }
+    return trainRpc(name, input);
+  } : trainRpc;
   const before = w.log.length;
   const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: source });
   if (strictLog) assert.deepEqual(w.log.splice(before), ['role_probe']);
-  // No executor App passed: the entry's own default, the executor App (main() passes the App of the key it holds).
-  const result = await hostedTrainTick({ transport, github, landing, job: trainJob(source), layerOfPaths, comments: w.commentPort, clock });
+  const args = { transport, github, landing, job: trainJob(source), layerOfPaths, comments: w.commentPort, clock, executorAppId: EXECUTOR,
+    jobsQueued: w.jobsQueued };
+  const tick = hostedEntry.hostedBeat ?? (async params => params.transport && hostedTrainTick(params));
+  const result = await tick({ ...args, actions: w.flakyActions, rpc, repository: REPO, log: () => {} });
   return full ? result : { stage10: result.stage10, stage8: result.stage8 };
 }
 
@@ -418,13 +543,16 @@ test('H7 托管入口与节点入口：S 上必需检查全绿，main 恰更新�
   assert.ok(run.log.includes('landing_send'));
 });
 
-test('H7 托管入口与节点入口：S 上一项红发二分，main 不动', async t => {
+test('H7 托管入口与节点入口：S 上一项红先重试一次，仍红再发二分，main 不动', async t => {
   const run = await bothEntries(t, async (w, tick) => {
     const first = await tick();
     w.finish(w.refs.staging, 'red');
-    return [first, await tick()];
+    const retry = await tick();
+    w.finish(w.refs.staging, 'red');
+    return [first, retry, await tick()];
   });
-  assert.deepEqual(run.results.map(r => r.stage10), ['TRAIN_FRONT_BATCH_RUNNING', 'TRAIN_FRONT_BATCH_RUNNING']);
+  assert.deepEqual(run.results.map(r => r.stage10), ['TRAIN_FRONT_BATCH_RUNNING', 'TRAIN_FRONT_BATCH_RUNNING', 'TRAIN_FRONT_BATCH_RUNNING']);
+  assert.equal(run.effects.reruns, 1);
   assert.equal(run.effects.bisects, 1);
   assert.deepEqual(run.effects.batches, [[41, 42], [41]]);
   assert.deepEqual(run.effects.main, []);
@@ -435,35 +563,45 @@ test('H7 托管入口与节点入口：S 上一项红发二分，main 不动', a
 // 己″ (PLAN-cicd-endstate-v3-20261130 §2.2) 修前必红：批级重试＋并行二分。四个场景的断言照设计原文，不另加约束。
 const FOUR = Object.freeze([41, 42, 43, 44].map((pr, i) => Object.freeze({ pr, headSha: sha('head ' + pr),
   claimId: `0000000${i + 1}-2222-4333-8444-555555555555`, fence: 3, epoch: 1 })));
-async function driveTicks(w, tick, verdictFor, maxTicks = 14) {
+async function driveTicks(w, tick, verdictFor, maxTicks = 24) {
   const done = new Set();
   const results = [];
   for (let n = 0; n < maxTicks; n++) {
-    const before = w.effects.staging.length;
+    const beforeStaging = w.effects.staging.length;
+    const beforeReruns = w.effects.reruns;
     results.push(await tick());
     const current = w.effects.staging.at(-1);
-    if (w.effects.staging.length > before && current && !done.has(current)) {
+    if (w.effects.staging.length > beforeStaging && current && !done.has(current)) {
       done.add(current);
+      w.finish(current, verdictFor(current, w));
+    } else if (w.effects.reruns > beforeReruns && current) {
       w.finish(current, verdictFor(current, w));
     }
   }
   return results;
 }
 
-test('己″ ① 4 成员批、第 3 个坏：整批 1 轮＋重试 1 轮＋两半并行 1 轮＋后半再拆 1 轮，前半两个第一轮二分后即落地', async t => {
+test('己″ ① 4 成员批、第 3 个坏：暂存 5 次、重跑 3 次、main 落地 [1,2] 与 [4]、#3 被踢出', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: FOUR, parallel: true });
-  await driveTicks(w, () => hostedTick(w, []), () => 'red');
-  assert.equal(w.effects.staging.length, 4, JSON.stringify(w.effects.staging));
+  const bad = s => w.stagedMembers[w.effects.staging.indexOf(s)].includes(43) ? 'red' : 'green';
+  await driveTicks(w, () => hostedTick(w, []), bad);
+  assert.equal(w.effects.staging.length, 5, JSON.stringify(w.effects.staging));
+  assert.equal(w.effects.reruns, 3, JSON.stringify(w.effects.reruns));
   assert.equal(w.effects.main.length, 2, JSON.stringify(w.effects.main));
+  assert.deepEqual(w.effects.kicked, [43], JSON.stringify(w.effects.kicked));
+  assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
 });
 
-test('己″ ② 整批第一遍红、重试绿：全部落地、记一条 flaky、不二分、批上限 +1', async t => {
+test('己″ ② 整批第一遍红、重试绿：全部落地、记一条 flaky、重跑 1 次、不二分', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0], MEMBERS[1]] });
   await hostedTick(w, []);
   w.finish(w.refs.staging, 'red');
   await hostedTick(w, []);
+  w.finish(w.refs.staging, 'green');
+  await hostedTick(w, []);
+  assert.equal(w.effects.reruns, 1, '重跑 1 次');
   assert.equal(w.effects.bisects, 0, '重试绿后不应二分');
   assert.deepEqual(w.effects.main, w.effects.staging, '全部落地');
   assert.equal(w.effects.flaky, 1, '记一条 flaky');
@@ -476,6 +614,7 @@ test('己″ ③ 两半都绿：前半落地、后半在新 main 上重新合成
   await driveTicks(w, () => hostedTick(w, []), (s, w) => { greens.push(s); return 'green'; });
   assert.equal(greens.length >= 3, true, JSON.stringify(w.effects.staging));
   assert.equal(w.effects.main.length >= 1, true, JSON.stringify(w.effects.main));
+  assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
 });
 
 test('己″ ④ 夹具里有排队中的作业：第二半不推，直到队列空', async t => {
@@ -486,12 +625,43 @@ test('己″ ④ 夹具里有排队中的作业：第二半不推，直到队列
   assert.equal(w.effects.staging.length, 1, '整批先推');
   w.finish(w.refs.staging, 'red');
   await hostedTick(w, []);
+  w.finish(w.refs.staging, 'red');
+  await hostedTick(w, []);
   assert.equal(w.effects.staging.length, 2, '前半已推');
   await hostedTick(w, []);
   assert.equal(w.effects.staging.length, 2, '有排队中的作业时第二半不推');
   w.queuedJobs = 0;
   await hostedTick(w, []);
   assert.equal(w.effects.staging.length, 3, '队列空后第二半才推');
+});
+
+test('己″ PR-B 前绿后红：前半落地、后半拆两半，#3 被踢出、#4 改基后落地', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: FOUR, parallel: true });
+  const bad = s => w.stagedMembers[w.effects.staging.indexOf(s)].includes(43) ? 'red' : 'green';
+  await driveTicks(w, () => hostedTick(w, []), bad);
+  assert.equal(w.effects.main.length, 2, JSON.stringify(w.effects.main));
+  assert.deepEqual(w.effects.kicked, [43], JSON.stringify(w.effects.kicked));
+  assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
+});
+
+test('己″ PR-B 前红后绿：后半落地，前半拆两半后按改基收尾', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: FOUR, parallel: true });
+  const bad = s => w.stagedMembers[w.effects.staging.indexOf(s)].includes(41) ? 'red' : 'green';
+  await driveTicks(w, () => hostedTick(w, []), bad);
+  assert.equal(w.effects.main.length, 1, JSON.stringify(w.effects.main));
+  assert.deepEqual(w.effects.kicked, [41], JSON.stringify(w.effects.kicked));
+  assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
+});
+
+test('己″ PR-B 两半都红：各自拆到单成员后踢出，main 不动', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: FOUR, parallel: true });
+  await driveTicks(w, () => hostedTick(w, []), () => 'red');
+  assert.equal(w.effects.main.length, 0, JSON.stringify(w.effects.main));
+  assert.deepEqual(w.effects.kicked, [41, 42, 43, 44], JSON.stringify(w.effects.kicked));
+  assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
 });
 
 test('己′ ① 唯一执行者：没有节点在班、心跳全停，终版规则下已过上车门的 PR 被合成，S 绿后 main 由执行者 App 快进', async t => {
@@ -957,7 +1127,7 @@ test('T4 脚手架规则集下的一拍：park 且恰缺 main_ruleset_unidentifi
   assert.deepEqual([standby.facts.landing?.route, standby.facts.landing?.missing], ['park', ['main_ruleset_unidentified']]);
   // Parked before anything is formed: the queue is read, nothing is reserved, composed or pushed.
   assert.deepEqual(scaffold.log, ['work_pending']);
-  assert.deepEqual(scaffold.effects, { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [], flaky: 0 });
+  assert.deepEqual(scaffold.effects, { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [], flaky: 0, reruns: 0, kicked: [] });
   assert.equal(failure(standby), null, '脚手架规则集下的待命被判成失败，每一拍都红');
   // The entry's closing block says so in one line (the same structure check the workflow test above uses: the file's text).
   const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
