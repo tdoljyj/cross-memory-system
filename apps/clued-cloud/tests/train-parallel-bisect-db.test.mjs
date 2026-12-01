@@ -1,4 +1,4 @@
-// 己″ 服务端并行二分（迁移 20261201150000）的事实：batch_bisect 一次拆出前后两半两个子批；放开 ci_train_batches_v2_open_target
+// 己″ 服务端并行二分（迁移 20261201170000）的事实：batch_bisect 一次拆出前后两半两个子批；放开 ci_train_batches_v2_open_target
 // 为“同一父批最多两个未结子批”；work_pending 带回 active_batch_ids、父批号、是否前半与 recovery_actor_id。
 import test from 'node:test';
 import assert from 'node:assert/strict';
