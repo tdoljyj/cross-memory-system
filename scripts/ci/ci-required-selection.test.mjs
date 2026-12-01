@@ -2153,7 +2153,12 @@ function workflowJobs(text) {
     const labels = (placed ? [...REQUIRED_RUNS_ON[placed].node] : (/^\[([^\]]+)\]/.exec(runsOn)?.[1] ?? runsOn).split(','))
       .map((label) => label.trim())
       .map((label) => (/^windows-/i.test(label) ? 'Windows' : label));
-    const steps = job.split(/\n {6}- /).slice(1).map((step) => {
+    // A step may be a YAML alias of an anchored step (&prepare-linux-git, task 5f2ab233): it is read as that step.
+    const steps = job.split(/\n {6}- /).slice(1).map((raw) => {
+      const alias = /^\*([A-Za-z0-9_-]+)\s*(?:\n|$)/.exec(raw)?.[1];
+      const at = alias ? text.indexOf(`\n      - &${alias}\n`) : -1;
+      assert.ok(!alias || at >= 0, `alias *${alias} has no anchor`);
+      const step = (alias ? text.slice(at + '\n      - '.length).split(/\n {6}- /)[0] : raw).replace(/^&[A-Za-z0-9_-]+\n {8}/, '');
       const run = /(?:^|\n) {8}run: \|\n((?: {10}.*\n?| *\n)+)/.exec(step)?.[1].replace(/^ {10}/gm, '').trimEnd()
         ?? /(?:^|\n) {8}run: (.+)/.exec(step)?.[1];
       return { text: step, name: /^name: (.+)/.exec(step)?.[1] ?? null, id: /(?:^|\n) {8}id: (\S+)/.exec(step)?.[1] ?? null,
@@ -2252,11 +2257,14 @@ test('the required primaries have no conditional step that a run can skip, excep
   assert.deepEqual(Object.keys(SUITES['migration-verify']), ['production-schema'],
     'the migration-verify job names its suite in the workflow and runs no other: add a new suite to ci-suites');
   const verdict = 'Confirm merge train test failure';
+  // Task 5f2ab233: the declared Git is prepared on a hosted machine only (a node runner has it; the selection's entry
+  // checks it on both). Since 丁′ the execution proof registers neither required-test workflow (task b89cb5ae).
+  const git = { 'Prepare declared Git': "runner.environment == 'github-hosted'" };
   const expected = {
-    'clued-cloud-tests': { 'Install from lockfile': "steps.select.outputs.run_clued_cloud == 'true'",
+    'clued-cloud-tests': { ...git, 'Install from lockfile': "steps.select.outputs.run_clued_cloud == 'true'",
       'Lint, ledger, typecheck, build and unit tests': "steps.select.outputs.run_clued_cloud == 'true'", [verdict]: '>-' },
-    'ci-suites': { [verdict]: '>-' },
-    'migration-verify': { 'Install from lockfile': "steps.select.outputs.run_production_schema == 'true'",
+    'ci-suites': { ...git, [verdict]: '>-' },
+    'migration-verify': { ...git, 'Install from lockfile': "steps.select.outputs.run_production_schema == 'true'",
       'Verify migrations on the production schema': "steps.select.outputs.run_production_schema == 'true'",
       'Not affected': "steps.select.outputs.run_production_schema != 'true'", [verdict]: '>-' },
   };
@@ -3285,12 +3293,18 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
   assert.ok(!labels.includes('Linux'), 'no Linux route');
   assert.equal(REQUIRED_RUNS_ON.windows.hosted, 'windows-2025');
   assert.match(job, /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected ci-suites --root candidate\n {10}\$status = \$LASTEXITCODE\n[\s\S]*? {10}exit \$status\n/);
-  // Resolve the base, export its trusted files locally, and run the selection's own entry point.
+  // Resolve the base, export its trusted files locally, on a hosted machine prepare the declared Git and warm the
+  // analysis cache as hosted-required.yml does (task 5f2ab233), and run the selection's own entry point.
   assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}run: /g)].map((m) => m[1]),
     ['Resolve push baseline before loading trusted commands', 'Export the trusted base (selection and commands)',
+      'Prepare declared Git', 'Warm the default PowerShell module analysis cache',
       'Select and run the suites declared for Windows', 'Confirm merge train test failure'], 'only the trusted selection flow runs');
   assert.match(job, /failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n\s+github\.event_name == 'push' && github\.ref == 'refs\/heads\/clued-train\/staging'/);
-  assert.doesNotMatch(job, /continue-on-error|npm /);
+  // Only the auxiliary cache warm-up may fail without failing the job.
+  assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}continue-on-error: true\n/g)].map((m) => m[1]),
+    ['Warm the default PowerShell module analysis cache']);
+  assert.equal(job.split('continue-on-error').length, 2, 'continue-on-error only once');
+  assert.doesNotMatch(job, /npm /);
   const setups = [...job.matchAll(/\n {6}- name: (Set up [^\n]+)\n {8}if: ([^\n]+)\n {8}uses: (actions\/setup-(?:node|python)@)/g)];
   assert.deepEqual(setups.map((m) => [m[2], m[3]]), [["runner.environment == 'github-hosted'", 'actions/setup-node@'],
     ["runner.environment == 'github-hosted'", 'actions/setup-python@']], 'set up only on a hosted machine');

@@ -146,6 +146,73 @@ jobs:
           git -C candidate archive "$base" -- scripts/ci config .github | tar -xf - -C trusted
       - name: Configure job temporary storage
         uses: ./trusted/.github/actions/ci-temporary-storage
+      # Task 5f2ab233: on a hosted machine (place chose it) the selection's entry refuses any Git but the declared one, so
+      # the next three steps are those of hosted-required.yml, step for step (hosted-required.test.mjs); a node skips them.
+      # Cache only the vendor archive, and verify the declared digest on hits and misses alike.
+      - name: Cache declared MinGit archive
+        if: runner.environment == 'github-hosted'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/clued-ci-mingit.zip
+          key: clued-ci-mingit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('trusted/config/ci-toolchain.json') || hashFiles('candidate/config/ci-toolchain.json') }}
+      - name: Prepare declared Git
+        if: runner.environment == 'github-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            $policyPath = 'trusted/config/ci-toolchain.json'
+            if (!(Test-Path -LiteralPath $policyPath)) { $policyPath = 'candidate/config/ci-toolchain.json' }
+            $policy = (Get-Content -Raw -Encoding UTF8 -LiteralPath $policyPath | ConvertFrom-Json).windows
+            if ($policy.git -cnotmatch '^\d+\.\d+\.\d+$' -or $policy.mingitRevision -notmatch '^[1-9]\d*$' -or
+                $policy.mingitSha256 -notmatch '^[0-9a-f]{64}$') {
+              throw 'config/ci-toolchain.json 的 Git 或 MinGit 声明无效'
+            }
+            $version = $policy.git
+            $release = "$version.windows.$($policy.mingitRevision)"
+            $archive = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit.zip'
+            if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
+              $url = "https://github.com/git-for-windows/git/releases/download/v$release/MinGit-$version.$($policy.mingitRevision)-64-bit.zip"
+              & curl.exe --fail --location --silent --show-error --retry 2 --output $archive $url
+              if ($LASTEXITCODE -ne 0) { throw "MinGit 下载退出 $LASTEXITCODE" }
+            }
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $policy.mingitSha256) {
+              throw 'MinGit SHA-256 与声明不符'
+            }
+            $install = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit'
+            Expand-Archive -LiteralPath $archive -DestinationPath $install
+            $bin = Join-Path $install 'cmd'
+            $actual = & (Join-Path $bin 'git.exe') --version
+            if ($LASTEXITCODE -ne 0 -or $actual -cne "git version $release") {
+              throw "声明 git version $release，安装得到 $actual"
+            }
+            Write-Output $actual
+            Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8 -Value $bin
+          } catch {
+            throw "工具准备失败：$($_.Exception.Message)"
+          }
+      # The image warms Windows PowerShell's module analysis cache only at the machine-level PSModuleAnalysisCachePath. A
+      # PowerShell a test starts with its own minimal environment (the service's three variables) does not get that variable
+      # and uses the default cache under LocalApplicationData, which is cold: 45-56 s per process re-analysing the image's
+      # modules (task 3435f8bf block 1; whether the job is fast is judged by hosted-ci-suites-windows-duration). Copy the
+      # warmed file there. Auxiliary: when the file is missing or the copy fails it says so and does nothing
+      # (hosted-required.test.mjs).
+      - name: Warm the default PowerShell module analysis cache
+        if: runner.environment == 'github-hosted'
+        shell: powershell
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = [Environment]::GetEnvironmentVariable('PSModuleAnalysisCachePath', 'Machine')
+          $target = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Microsoft\Windows\PowerShell\ModuleAnalysisCache'
+          try {
+            if (-not $source -or -not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "no warmed cache at the machine-level PSModuleAnalysisCachePath ($source)" }
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+            Copy-Item -LiteralPath $source -Destination $target -Force
+            Write-Output "warmed $target from $source ($((Get-Item -LiteralPath $target).Length) bytes)"
+          } catch { Write-Output "::notice title=PowerShell analysis cache not warmed::$($_.Exception.Message)" }
+          exit 0
       - name: Select and run the suites declared for Windows
         id: test_verdict
         shell: powershell
@@ -155,6 +222,9 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
           # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
           CLUED_UNDER_TEST: "1"
+          # A hosted job process is an elevated administrator: the tests marked [needs:non-elevated] run on the nodes only
+          # (ci-required-selection.mjs HOST_CAPABILITIES). Empty on a node runner, which runs them all.
+          CLUED_CI_HOST_LACKS: ${{ runner.environment == 'github-hosted' && 'non-elevated' || '' }}
         run: |
           $ErrorActionPreference = 'Stop'
           & node trusted/scripts/ci/ci-required-selection.mjs --run-selected ci-suites --root candidate
