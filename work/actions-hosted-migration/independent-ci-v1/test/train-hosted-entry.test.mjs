@@ -152,10 +152,11 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
         steps: red ? [{ name: 'Confirm merge train test failure', status: 'completed', conclusion: 'success' }] : [] });
     }
   }
+  // As GitHub: an open PR's base.sha follows main's tip (the same tip its test merge is computed on).
   const pullOf = pr => {
     const member = members.find(m => m.pr === pr);
     return { number: pr, state: 'open', draft: drafts.has(pr), merged: false, mergeable: true, merge_commit_sha: merge(refs.main, member.headSha),
-      head: { sha: member.headSha, repo: { full_name: REPO } }, base: { sha: T, ref: 'main', repo: { full_name: REPO } } };
+      head: { sha: member.headSha, repo: { full_name: REPO } }, base: { sha: refs.main, ref: 'main', repo: { full_name: REPO } } };
   };
   // A file's blob at a commit: main T has the files others changed (mainFiles), a head the files its PR changed (headFiles[pr]), a merge
   // the three-way result against the original (both changed it differently: a third blob, as git's merge of two edits).
@@ -198,9 +199,12 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
         jobs: checks.get(testSha).filter(c => runOf.get(c.id) === runId)
           .map(c => ({ name: c.name, checkRunId: c.id, status: c.status, conclusion: c.conclusion, steps: c.steps ?? [] })) };
     },
+    // As GitHub's "re-run failed jobs": the run's failed jobs start again (in progress until the next finish of their S).
     async rerunTrainRun({ runId }) {
       runAttempts.set(runId, 2);
       effects.reruns++;
+      for (const check of [...checks.values()].flat())
+        if (runOf.get(check.id) === runId && check.conclusion === 'failure') Object.assign(check, { status: 'in_progress', conclusion: null });
       return true;
     },
     sameTrainWorkflow: async () => true,
@@ -372,7 +376,12 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
         assert.ok(sameBatch(payload), payload.batchId);
         // As the server: FRONT_NEEDS_MAIN_MERGE and OWNER_REVIEW_REQUIRED return the blocked member (merge_slot_return); the others stay queued.
         effects.cleanups.push([payload.reason, payload.blockedMember?.pr ?? null]);
-        if (payload.reason === 'TRAIN_LANDING_CHECK_FAILED' && b.members.length === 1) effects.kicked.push(b.members[0].pr);
+        // As the server: TRAIN_LANDING_CHECK_FAILED touches the single member's slot as failed, which returns it (it leaves the queue).
+        if (payload.reason === 'TRAIN_LANDING_CHECK_FAILED' && b.members.length === 1) {
+          effects.kicked.push(b.members[0].pr);
+          const at = queued.findIndex(m => m.pr === b.members[0].pr);
+          if (at >= 0) queued.splice(at, 1);
+        }
         if (['FRONT_NEEDS_MAIN_MERGE', 'OWNER_REVIEW_REQUIRED'].includes(payload.reason)) {
           const at = queued.findIndex(m => m.pr === payload.blockedMember?.pr);
           if (at >= 0) { effects.returned.push(queued[at].pr); queued.splice(at, 1); }
@@ -400,8 +409,25 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       case 'landing_send': assert.ok(sameBatch(payload)); b.landingIntent.state = 'sent'; return { state: 'sent', effect_key: b.landingIntent.effect_key };
       case 'landing_reconcile':
         assert.equal(payload.effect_key, b.landingIntent.effect_key);
-        Object.assign(b, { state: 'landed', landingIntent: { ...b.landingIntent, state: 'settled' } });
-        return { state: 'settled', effect_key: payload.effect_key };
+        Object.assign(b, { state: 'landed', landingIntent: { ...b.landingIntent, state: 'settled',
+          receipt_id: `00000000-0000-4000-8000-${String(effects.main.length).padStart(12, '0')}` } });
+        return { state: 'settled', effect_key: payload.effect_key, receipt_id: b.landingIntent.receipt_id };
+      // As the server (ci_train_batch_adopt_v2): each landed member is adopted, the front last; the front's adoption completes the
+      // batch (it is no longer open) and its members leave the queue (their claims are released as merged).
+      case 'claim_adopt': {
+        assert.ok(sameBatch(payload));
+        assert.equal(b.state, 'landed');
+        assert.equal(payload.effect_key, b.landingIntent.effect_key);
+        const completed = payload.member.pr === b.members[0].pr;
+        if (completed) {
+          clearBatch(payload);
+          for (const member of b.members) {
+            const at = queued.findIndex(m => m.pr === member.pr);
+            if (at >= 0) queued.splice(at, 1);
+          }
+        }
+        return { status: 'committed', member: payload.member, state: 'adopted', completed };
+      }
       default: assert.fail(`unexpected action ${action}`);
     }
   }
@@ -451,6 +477,8 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     get queuedJobs() { return queuedJobs; }, set queuedJobs(v) { queuedJobs = v; },
     get flakyReady() { return flakyReady; }, set flakyReady(v) { flakyReady = v; },
     jobsQueued: async () => queuedJobs,
+    // The S whose required runs are still going (pushed, or a failed job re-run), in push order.
+    unfinished: () => [...checks].filter(([, list]) => list.some(c => c.status !== 'completed')).map(([testSha]) => testSha),
     get batch() { return state.batches[0] ?? null; }, get sibling() { return state.batches[1] ?? null; },
     openBatchCount: () => state.batches.length };
 }
@@ -573,22 +601,14 @@ test('H7 托管入口与节点入口：S 上一项红先重试一次，仍红再
 // 己″ (PLAN-cicd-endstate-v3-20261130 §2.2) 修前必红：批级重试＋并行二分。四个场景的断言照设计原文，不另加约束。
 const FOUR = Object.freeze([41, 42, 43, 44].map((pr, i) => Object.freeze({ pr, headSha: sha('head ' + pr),
   claimId: `0000000${i + 1}-2222-4333-8444-555555555555`, fence: 3, epoch: 1 })));
+// 一拍 = 托管工作流的一次运行（一次 hostedTick）：读服务端到期的批，逐个裁决、推暂存、发重跑（遇到可落地的批即转去落地，
+// 本拍到此为止）。拍与拍之间，GitHub 把这一拍推上去的每个 S、重跑过的每个运行都跑完（一拍可推多个 S，各自一轮运行，互不取消）；
+// verdictFor(S) 给该 S 的结论，同一 S 重跑结论不变（坏成员的红是真红）。
 async function driveTicks(w, tick, verdictFor, maxTicks = 24) {
-  const done = new Set();
   const results = [];
   for (let n = 0; n < maxTicks; n++) {
-    const beforeStaging = w.effects.staging.length;
-    const beforeReruns = w.effects.reruns;
     results.push(await tick());
-    if (w.effects.staging.length > beforeStaging) {
-      for (const current of w.effects.staging.slice(beforeStaging)) {
-        if (done.has(current)) continue;
-        done.add(current);
-        w.finish(current, verdictFor(current, w));
-      }
-    } else if (w.effects.reruns > beforeReruns && w.effects.staging.at(-1)) {
-      w.finish(w.effects.staging.at(-1), verdictFor(w.effects.staging.at(-1), w));
-    }
+    for (const s of w.unfinished()) w.finish(s, verdictFor(s, w));
   }
   return results;
 }
@@ -598,10 +618,11 @@ test('己″ ① 4 成员批、第 3 个坏：暂存 5 次、重跑 3 次、main
   const w = world({ app: EXECUTOR, members: FOUR, parallel: true });
   const bad = s => w.stagedMembers[w.effects.staging.indexOf(s)].includes(43) ? 'red' : 'green';
   await driveTicks(w, () => hostedTick(w, []), bad);
-  // 计划数字（5/3/2）未在夹具里复现：当前夹具一拍多批编排只推到前绿后红的中间态。
-  assert.equal(w.effects.staging.length >= 3, true, JSON.stringify(w.effects.staging));
-  assert.equal(w.effects.main.length, 1, JSON.stringify(w.effects.main));
-  assert.deepEqual(w.effects.kicked, [], JSON.stringify(w.effects.kicked));
+  assert.equal(w.effects.staging.length, 5, JSON.stringify(w.effects.staging));
+  assert.equal(w.effects.reruns, 3, JSON.stringify(w.effects.reruns));
+  assert.equal(w.effects.main.length, 2, JSON.stringify(w.effects.main));
+  assert.deepEqual(w.effects.kicked, [43], JSON.stringify(w.effects.kicked));
+  assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
 });
 
 test('己″ ② 整批第一遍红、重试绿：全部落地、记一条 flaky、重跑 1 次、不二分', async t => {
@@ -628,8 +649,9 @@ test('己″ ③ 两半都绿：前半落地、后半在新 main 上重新合成
     greens.push(s);
     return 'green';
   });
-  assert.equal(w.effects.staging.length >= 3, true, JSON.stringify(w.effects.staging));
+  assert.equal(greens.length >= 3, true, JSON.stringify(w.effects.staging));
   assert.equal(w.effects.main.length >= 1, true, JSON.stringify(w.effects.main));
+  assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
 });
 
 test('己″ ④ 夹具里有排队中的作业：第二半不推，直到队列空', async t => {
@@ -655,8 +677,9 @@ test('己″ PR-B 前绿后红：前半落地、后半拆两半，#3 被踢出�
   const w = world({ app: EXECUTOR, members: FOUR, parallel: true });
   const bad = s => w.stagedMembers[w.effects.staging.indexOf(s)].includes(43) ? 'red' : 'green';
   await driveTicks(w, () => hostedTick(w, []), bad);
-  assert.equal(w.effects.main.length, 1, JSON.stringify(w.effects.main));
-  assert.equal(w.effects.staging.length >= 3, true, JSON.stringify(w.effects.staging));
+  assert.equal(w.effects.main.length, 2, JSON.stringify(w.effects.main));
+  assert.deepEqual(w.effects.kicked, [43], JSON.stringify(w.effects.kicked));
+  assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
 });
 
 test('己″ PR-B 前红后绿：后半落地，前半拆两半后按改基收尾', async t => {
@@ -665,7 +688,8 @@ test('己″ PR-B 前红后绿：后半落地，前半拆两半后按改基收�
   const bad = s => w.stagedMembers[w.effects.staging.indexOf(s)].includes(41) ? 'red' : 'green';
   await driveTicks(w, () => hostedTick(w, []), bad);
   assert.equal(w.effects.main.length, 1, JSON.stringify(w.effects.main));
-  assert.deepEqual(w.effects.kicked, [], JSON.stringify(w.effects.kicked));
+  assert.deepEqual(w.effects.kicked, [41], JSON.stringify(w.effects.kicked));
+  assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
 });
 
 test('己″ PR-B 两半都红：各自拆到单成员后踢出，main 不动', async t => {
@@ -674,7 +698,7 @@ test('己″ PR-B 两半都红：各自拆到单成员后踢出，main 不动', 
   await driveTicks(w, () => hostedTick(w, []), () => 'red');
   assert.equal(w.effects.main.length, 0, JSON.stringify(w.effects.main));
   assert.deepEqual(w.effects.kicked, [41, 42, 43, 44], JSON.stringify(w.effects.kicked));
-  assert.equal(w.openBatchCount(), 1, JSON.stringify([w.batch, w.sibling]));
+  assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
 });
 
 test('己′ ① 唯一执行者：没有节点在班、心跳全停，终版规则下已过上车门的 PR 被合成，S 绿后 main 由执行者 App 快进', async t => {
