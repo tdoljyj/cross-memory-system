@@ -342,7 +342,7 @@ jobs:
     # hosted-migration-verify-shard-<n>, which no ruleset names: the required hosted-migration-verify is the summary job below.
     name: ${{ format('hosted-migration-verify-shard-{0}', matrix.shard) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:

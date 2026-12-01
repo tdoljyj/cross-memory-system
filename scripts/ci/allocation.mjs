@@ -57,6 +57,25 @@ export function requiredRunsOn({ visibility, hosted = false } = {}) {
 const labelsOf = (item) => (item?.labels ?? []).map((label) => String(label?.name ?? label).toLowerCase());
 const isQueued = (job) => job?.status === 'queued';
 
+// “被接走、没有排队”的读法：排队中和进行中的运行（进行中的运行也会有还在排的作业）各自的作业里状态为 queued 的。
+// exceptPaths 里的工作流自己的运行不算。读不全返回 null（不当成“没有”）。api(route) 返回解析好的对象，读不到返回 null。
+export async function queuedJobsElsewhere(api, { repository, exceptPaths = [] }) {
+  if (typeof repository !== 'string' || !repository || !Array.isArray(exceptPaths)) return null;
+  const runs = [];
+  for (const status of ['queued', 'in_progress']) {
+    const listed = await api(`repos/${repository}/actions/runs?status=${status}&per_page=100`);
+    if (!listed) return null;
+    runs.push(...(listed.workflow_runs ?? []));
+  }
+  const jobs = [];
+  for (const id of new Set(runs.filter((run) => !exceptPaths.includes(run.path)).map((run) => run.id))) {
+    const read = await api(`repos/${repository}/actions/runs/${id}/jobs?per_page=100`);
+    if (!read) return null;
+    jobs.push(...(read.jobs ?? []).filter((job) => job.status === 'queued'));
+  }
+  return jobs;
+}
+
 // 托管并发读不到数字，读现象：有没有“标签不含 self-hosted、状态 queued”的作业。
 export function hostedJobsQueued(jobs) {
   return (jobs ?? []).filter((job) => isQueued(job) && !labelsOf(job).includes('self-hosted'));

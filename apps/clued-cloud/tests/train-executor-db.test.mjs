@@ -226,11 +226,15 @@ test('丙′：连续整批落地 5 批上限 1、2、3、4、5、5；随后顶�
     if (items.length > 1) {
       const split = await d.command(hx, 'batch_bisect', evidence);
       assert.equal(split.state, 'forming', JSON.stringify(split));
-      // 拆出的前缀子批不是顶层批：清掉它不动上限，也给下一批让出目标。
-      const child = await d.one(d.admin, 'select batch_id,generation::int from clued_private.ci_train_batches_v2 where parent_batch_id=$1',
-        [staged.batchId]);
-      const cleaned = await d.command(hx, 'batch_cleanup', { batchId: child.batch_id, generation: child.generation });
-      assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+      assert.equal(split.sibling?.state, 'forming', JSON.stringify(split));
+      // 并行二分拆出前后两半两个子批：都不是顶层批，清掉它们不动上限，也给下一批让出目标。
+      const children = (await d.admin.query('select batch_id,generation::int from clued_private.ci_train_batches_v2 where parent_batch_id=$1 order by batch_id',
+        [staged.batchId])).rows;
+      assert.equal(children.length, 2, JSON.stringify(children));
+      for (const child of children) {
+        const cleaned = await d.command(hx, 'batch_cleanup', { batchId: child.batch_id, generation: child.generation });
+        assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+      }
     } else {
       const cleaned = await d.command(hx, 'batch_cleanup', { ...evidence, reason: 'TRAIN_LANDING_CHECK_FAILED',
         observedBaseSha: baseSha, hard_cap_minutes: 90 });
@@ -706,4 +710,94 @@ test('自建 T3：池策略 mode 为 prepared 时节点的协议 2 命令仍被�
   const hx = await d.hostedExecutor();
   assert.equal(hx.probe.status, 'ok', JSON.stringify(hx.probe));
   assert.equal((await d.command(hx, 'work_pending')).status, 'ok');
+});
+
+// PR-B ①（PLAN-ji2-gaps-20261201 §1）：生产形状的自建配置里 merge_train_v2 只有四键，staging_actor_id／recovery_actor_id／
+// admission_mode 在托管执行者这一侧派生，不再写在配置行里。修前 required_run_register 第一步就被拒（ci_effect_unknown）。
+async function productionClaimed(t, p, pr) {
+  const { gateway, token, committed } = p.db;
+  const task = committed(await workerGatewayRpc(gateway, 'clued_record_mutate', token, { operation: 'create', record_type: 'task',
+    record_schema_version: 1, lifecycle_status: 'active', scope: p.scope, idempotency_key: newId(), authority: 'observed',
+    confidence_reason: 'synthetic production-shape train fixture', source_refs: [], source_unavailable_reason: 'fixture',
+    mutation: { title: `Production-shape train fixture ${pr}`, content: 'Synthetic database fixture only.',
+      type_fields: { execution_bucket: 'next' }, relations: {} } })).target_refs[0].id;
+  const claimResult = committed(await workerGatewayRpc(gateway, 'clued_work_claim_v1', token, { scope: p.scope, idempotency_key: newId(),
+    task_id: task, write_set: [`work/production-train-fixture/${pr}/**`], holder_session_ref: `production-train-fixture-${pr}` }));
+  const item = { pr, head_sha: sha1(`production-head-${pr}`), claim_id: claimResult.claim.claim_id,
+    claim_fence: Number(claimResult.claim.fence), execution_epoch: 0 };
+  const { execution_epoch } = await p.one('select execution_epoch from clued_private.work_claims_v1 where claim_id=$1',
+    [item.claim_id]);
+  item.execution_epoch = Number(execution_epoch);
+  committed(await workerGatewayRpc(gateway, 'clued_work_renew_v1', token, { scope: p.scope, action: 'authorize_head',
+    claim_id: item.claim_id, fence: item.claim_fence, lease_version: claimResult.claim.lease_version,
+    ...(claimResult.lease_key ? { lease_key: claimResult.lease_key } : {}), repository: LIVE_REPOSITORY, head_sha: item.head_sha,
+    target_branch: 'main', pr_number: pr, idempotency_key: newId() }));
+  const anon = await p.db.connect('anon');
+  const legacy = async input => (await anon.query('select public.clued_work_verify_v1($1,$2) value',
+    [p.db.token, { scope: p.scope, ...input }])).rows[0].value;
+  const base = { pr_ref: `${LIVE_REPOSITORY}#${pr}`, head_sha: item.head_sha, base_sha: sha1('base'), target_branch: 'main' };
+  await legacy({ action: 'resolve_pr_claim', ...base, read_only: false });
+  const admitted = await legacy({ claim_id: item.claim_id, ...base });
+  assert.equal(admitted.train_queue, 'queued', JSON.stringify(admitted));
+  return { item, anon, legacy };
+}
+
+async function productionStage(p, item, { policyVersion = 'merge-train-v2/1' } = {}) {
+  const call = (action, fields = {}) => p.command(action, { fields: { scope: p.scope, ...fields } });
+  const baseSha = sha1('base');
+  const member = { pr: item.pr, headSha: item.head_sha, claimId: item.claim_id, fence: item.claim_fence,
+    epoch: item.execution_epoch };
+  const batch = await call('batch_reserve', { baseSha, members: [member] });
+  assert.equal(batch.state, 'forming', JSON.stringify(batch));
+  const testSha = sha1(`production test ${item.pr}`);
+  const handle = { batchId: batch.batchId, generation: batch.generation };
+  const sealed = await call('batch_seal', { ...handle, testSha, treeSha: sha1('tree'),
+    steps: [{ sha: testSha, firstParent: baseSha, secondParent: item.head_sha }], checksPolicyVersion: policyVersion });
+  assert.equal(sealed.state, 'sealed', JSON.stringify(sealed));
+  const generationRefOid = sha1('production generation');
+  assert.equal((await call('staging_prepare', { ...handle, generationRefOid })).stagingState, 'reserved');
+  assert.equal((await call('staging_send', handle)).stagingState, 'sent');
+  const published = await call('staging_publish', { ...handle, observation: { testSha, generationRefOid,
+    evidence_digest: sha256(`production staging ${testSha}`) } });
+  assert.equal(published.state, 'waiting_checks', JSON.stringify(published));
+  const acquired = await call('batch_acquire', { batchId: batch.batchId });
+  return { call, batchId: batch.batchId, testSha, policyVersion, generationRefOid, handle, acquired,
+    runs: ['linux', 'windows'].map((platform, i) => ({ testSha, platform, policyVersion, runId: 910 + i,
+      checkName: `fixture-${platform}`, checkRunId: 1910 + i, appId: 15368, actorId: 337003645, attempt: 1, event: 'push',
+      ref: 'refs/heads/clued-train/staging',
+      workflow: platform === 'linux' ? '.github/workflows/clued-required-tests.yml' : '.github/workflows/clued-required-tests-windows.yml' })) };
+}
+
+test('PR-B ①a 生产形状自建配置：托管执行者按派生 staging_actor_id 登记两平台运行，落地准备成功，配置行仍只有四键', async t => {
+  const p = await production(t);
+  assert.equal((await p.command('role_probe')).status, 'ok');
+  const { item } = await productionClaimed(t, p, 1788);
+  const staged = await productionStage(p, item);
+  const handle = { batchId: staged.batchId, generation: staged.acquired.generation };
+  for (const run of staged.runs) {
+    const result = await staged.call('required_run_register', { ...handle, run });
+    assert.equal(result.status, 'committed', JSON.stringify(result));
+  }
+  const read = await staged.call('batch_read', { batchId: staged.batchId });
+  const landing = await staged.call('landing_prepare', { ...handle, generationRefOid: staged.generationRefOid,
+    successorRefOid: sha1('landed'), evidence_digest: sha256('green evidence'), requiredRunsSha256: read.requiredRunsSha256 });
+  assert.equal(landing.state, 'reserved', JSON.stringify(landing));
+  const config = await p.one(`select policy->'merge_train_v2' cfg from clued_private.ci_quota_counters_v1
+    where project_id=$1 and row_kind='pool_policy'`, [p.db.project]);
+  assert.deepEqual(Object.keys(config.cfg).sort(), ['policy_version', 'source_commit', 'source_manifest_sha256', 'stop_scope'],
+    JSON.stringify(config.cfg));
+});
+
+test('PR-B ①b 生产形状自建配置：托管执行者按派生 recovery_actor_id／admission_mode 登记重跑', async t => {
+  const p = await production(t);
+  assert.equal((await p.command('role_probe')).status, 'ok');
+  const { item } = await productionClaimed(t, p, 1789);
+  const staged = await productionStage(p, item);
+  const handle = { batchId: staged.batchId, generation: staged.acquired.generation };
+  const [run] = staged.runs;
+  assert.equal((await staged.call('required_run_register', { ...handle, run })).status, 'committed');
+  const recovery = await staged.call('required_run_recovery_reserve', { ...handle, runId: run.runId, attempt: 2,
+    actorId: 41898282, testSha: staged.testSha });
+  assert.equal(recovery.status, 'committed', JSON.stringify(recovery));
+  assert.equal(recovery.state, 'reserved', JSON.stringify(recovery));
 });

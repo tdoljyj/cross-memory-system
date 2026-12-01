@@ -72,7 +72,8 @@ function harness(world, { pending = null, failRuns = false } = {}) {
     }
     if ((m = /^\/actions\/runs\/(\d+)\/attempts\/(\d+)$/.exec(route))) {
       const started = world.attempts[`${m[1]}:${m[2]}`];
-      return started ? json({ id: Number(m[1]), run_attempt: Number(m[2]), run_started_at: started }) : json({}, 404);
+      const conclusion = world.attemptConclusions?.[`${m[1]}:${m[2]}`] ?? null;
+      return started ? json({ id: Number(m[1]), run_attempt: Number(m[2]), run_started_at: started, conclusion }) : json({}, 404);
     }
     if ((m = /^\/actions\/runs\/(\d+)\/artifacts$/.exec(route))) {
       const artifacts = world.artifacts[m[1]] ?? [];
@@ -216,4 +217,37 @@ test('J 守护：两份必需检查工作流加上传步骤，准入门 gateFind
     const base = head.replace(/\n {6}- name: Keep the flaky record\n(?: {8}.*\n)+/g, '\n');
     assert.deepEqual(gateFindings(head, base), [], file);
   }
+});
+
+// PR-B ④（PLAN-ji2-gaps-20261201 §4）：第 2 次尝试结论成功时，把第 1 次尝试工件里的 failed 行按 flaky 并入该 source；
+// 仍失败时 failed 行丢掉。修前 source run:42:2 没有事件。
+test('F7 第 2 次尝试成功：上一尝试的 failed 行并入为 flaky；第 2 次仍失败则不带', async () => {
+  const { recordTrainFlaky } = await load();
+  const r = run(47, 2, LINUX, { conclusion: 'success' });
+  const failedLine = (attempt) => jsonl([line(r, attempt, event(1, { kind: 'failed' }))]);
+  const a1 = zip([['failed.jsonl', failedLine(1)]]);
+  const a2 = zip([['failed.jsonl', failedLine(2)]]);
+  const ok = harness({
+    runs: { [LINUX]: [r], [WINDOWS]: [] },
+    attempts: { '47:1': at(1), '47:2': at(2) },
+    attemptConclusions: { '47:1': 'failure', '47:2': 'success' },
+    artifacts: { 47: [artifact(901, 'clued-flaky-record-ci-suites-1', a1)] },
+    archives: { 901: a1 },
+  });
+  await recordTrainFlaky(ok.args);
+  assert.deepEqual(ok.records(), [
+    { action: 'ci_flaky_record', source: 'run:47:1', at: at(1), events: [] },
+    { action: 'ci_flaky_record', source: 'run:47:2', at: at(2), events: [event(1, { kind: 'flaky' })] },
+  ]);
+
+  const bad = harness({
+    runs: { [LINUX]: [r], [WINDOWS]: [] },
+    attempts: { '47:1': at(1), '47:2': at(2) },
+    attemptConclusions: { '47:1': 'failure', '47:2': 'failure' },
+    artifacts: { 47: [artifact(902, 'clued-flaky-record-ci-suites-1', a1), artifact(903, 'clued-flaky-record-ci-suites-2', a2)] },
+    archives: { 902: a1, 903: a2 },
+  });
+  await recordTrainFlaky(bad.args);
+  assert.deepEqual(bad.records().map(({ source, events }) => [source, events]),
+    [['run:47:1', []], ['run:47:2', []]]);
 });

@@ -20,7 +20,7 @@ import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { HOSTED, NODE, hostedJobsQueued, jobsQueuedFor, neverPickedUp, targetedOverflow } from './allocation.mjs';
+import { HOSTED, NODE, hostedJobsQueued, jobsQueuedFor, neverPickedUp, queuedJobsElsewhere as queuedJobsElsewhereAllocated, targetedOverflow } from './allocation.mjs';
 import { HOST_CAPABILITIES, hostLacksSwitches, suitePlatforms } from './ci-required-selection.mjs';
 import { LOCAL_INTERRUPTED_EXIT } from './local-suite-slots.mjs';
 import { NEEDS_APP_DEPENDENCIES } from './local-verify.mjs';
@@ -135,21 +135,8 @@ export function ownRunnersOf(hostname, profiles) {
 
 // “被接走、没有排队”的读法：排队中和进行中的运行（进行中的运行也会有还在排的作业）各自的作业里状态为 queued 的。
 // 定向测试工作流自己的运行不算：七项、准入、列车一拍先于定向测试，定向测试之间不互相让。读不全返回 null（不当成“没有”）。
-// api(route) 返回解析好的对象，读不到返回 null。
 export async function queuedJobsElsewhere(api) {
-  const runs = [];
-  for (const status of ['queued', 'in_progress']) {
-    const listed = await api(`repos/${REPOSITORY}/actions/runs?status=${status}&per_page=100`);
-    if (!listed) return null;
-    runs.push(...(listed.workflow_runs ?? []));
-  }
-  const jobs = [];
-  for (const id of new Set(runs.filter((run) => run.path !== WORKFLOW_PATH).map((run) => run.id))) {
-    const read = await api(`repos/${REPOSITORY}/actions/runs/${id}/jobs?per_page=100`);
-    if (!read) return null;
-    jobs.push(...(read.jobs ?? []).filter((job) => job.status === 'queued'));
-  }
-  return jobs;
+  return queuedJobsElsewhereAllocated(api, { repository: REPOSITORY, exceptPaths: [WORKFLOW_PATH] });
 }
 
 // 节点作业里的自查（规划 12.2 末条）：自己的标签取本次运行里落在本 runner 上的那个作业所要的那一组；

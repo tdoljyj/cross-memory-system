@@ -116,18 +116,19 @@ test('只有 hosted-required.yml 的 Windows 套件步骤与定向测试的托�
 
 // 任务 3435f8bf：作业级上限只兜底挂死，不当速度门。修可信侧的 PR 跑的是 main 的可信侧（选择、命令、test-env），
 // 自己的修复用不上，改动又喂所有套件，于是“最慢的环境跑最多套件”；45 分钟贴着实测 44–45 分钟，修慢的 PR 被慢卡死。
-// 跑套件的托管作业上限不低于 90（约实测最长正常耗时 2 倍）。migration-verify 的分片只跑 production-schema 一个套件，自有 30 分钟预算，不在此列。
+// 跑套件的托管作业上限不低于 90（约实测最长正常耗时 2 倍）。migration-verify 的分片也在此列：改了可信入口的 PR 同一片要
+// 先可信入口、再候选入口跑两遍（#1461 运行 46612595717：shard-3 两遍约 14＋13 分钟，撞 30 分钟被取消）。
 const SUITE_TIMEOUT_FLOOR = 90;
 test(`跑 ci-required-selection --run/--run-selected 套件的托管作业 timeout-minutes 不低于 ${SUITE_TIMEOUT_FLOOR}`, () => {
   const checked = [];
   for (const [id, block] of jobs(text)) {
-    if (id === 'migration-verify-shard' || !/ci-required-selection\.mjs --run(?:-selected)? /.test(block)) continue;
+    if (!/ci-required-selection\.mjs --run(?:-selected)? /.test(block)) continue;
     const m = /^    timeout-minutes:\s*(\d+)\s*$/m.exec(block);
     assert.ok(m, `${id} 没有作业级 timeout-minutes`);
     assert.ok(Number(m[1]) >= SUITE_TIMEOUT_FLOOR, `${id} 的 timeout-minutes 是 ${m[1]}，低于 ${SUITE_TIMEOUT_FLOOR}`);
     checked.push(id);
   }
-  assert.deepEqual(checked.sort(), ['ci-suites-shard', 'ci-suites-windows-shard', 'clued-cloud-tests-shard']);
+  assert.deepEqual(checked.sort(), ['ci-suites-shard', 'ci-suites-windows-shard', 'clued-cloud-tests-shard', 'migration-verify-shard']);
 });
 
 // 任务 3435f8bf 块 1：托管 Windows 作业在跑套件前把镜像预热好的模块分析缓存复制到默认位置（快不快由非必需的

@@ -112,7 +112,8 @@ const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test
   'apps/clued-cloud/tests/merge-train-rollout-db.test.mjs',
   'apps/clued-cloud/tests/merge-train-handover-db.test.mjs',
   'apps/clued-cloud/tests/merge-train-landing-db.test.mjs',
-  'apps/clued-cloud/tests/train-executor-db.test.mjs', 'apps/clued-cloud/tests/ci-flaky-quarantine-db.test.mjs'];
+  'apps/clued-cloud/tests/train-executor-db.test.mjs', 'apps/clued-cloud/tests/ci-flaky-quarantine-db.test.mjs',
+  'apps/clued-cloud/tests/train-parallel-bisect-db.test.mjs'];
 // The database tests clued-connection-authorization.yml ran (authorization, context v2, projection refresh, work
 // claims, Information Flow, records, MTPE, invitations, migration chain, Resource Center authority, end-to-end
 // authorization, DatasetSplit grants); nothing ran them once it was disabled
@@ -1741,7 +1742,7 @@ const isNodeTest = (argv) => argv[0] === 'node' && argv.includes('--test');
 // parent sends both for each file itself, so a file that hangs is named even when its process sent nothing
 // (unfinishedTests). 25 minutes: 1.5 times the longest step of a passing job (987 s), above the one command of the 11-23
 // slow window (1287 s), and a hang is named 25 minutes after the command starts or, in a perFile command, after the file's
-// last test began or ended: before the job's own limit when that comes early in the job (migration-verify 30 minutes,
+// last test began or ended: before the job's own limit when that comes early in the job (migration-verify 90 minutes,
 // ci-suites 45). It catches a hang; it is not a speed gate.
 export const COMMAND_TIMEOUT_MS = 25 * 60_000;
 const UNFINISHED_SHOWN = 20;
@@ -2283,6 +2284,12 @@ function reportQuarantined(id, failures, { env, log }) {
   recordTests(id, 'quarantined', failures, warning, { env, log });
 }
 
+// PR-B ④（PLAN-ji2-gaps-20261201 §4）：作业最终失败的测试也写进同一工件，kind=failed；重试转绿的那一拍读上一尝试的 failed 行记 flaky。
+function reportFailed(id, failures, { env, log }) {
+  const warning = (event) => `::error title=${id} failed::${testAt(event)} fingerprint=${event.fingerprint}`;
+  recordTests(id, 'failed', failures, warning, { env, log });
+}
+
 function reportFlaky(id, failures, { env, log }) {
   const warning = (event) => `::warning title=${id} flaky::${testAt(event)} fingerprint=${event.fingerprint}`;
   for (const event of failures) log(warning(event));
@@ -2552,6 +2559,7 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
       for (const problem of verdict.problems) log(`::error title=${id}::${problem}`);
       if (!verdict.ok) {
         log(`${id}: ${unexpected.length} failure(s) not on the known-failure list${verdict.problems.length ? `; ${verdict.problems.join('; ')}` : ''}`);
+        reportFailed(id, unexpected, { env, log });
         if (terminal) reportTrainTestFailure(id, env, log);
         return trainFailureStatus(status, terminal, env);
       }
@@ -2578,6 +2586,7 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
           reportFlaky(id, unexpected, { env, log });
           continue;
         }
+        reportFailed(id, unexpected, { env, log });
       }
       if (terminal) reportTrainTestFailure(id, env, log);
       return trainFailureStatus(result.status, terminal, env);
