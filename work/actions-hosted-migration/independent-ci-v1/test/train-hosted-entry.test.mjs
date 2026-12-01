@@ -1300,3 +1300,19 @@ test('PR-A ② 待命时试铸落地令牌：铸不出则这一拍失败且原�
   const result = await hostedTick(scaffold, [], { github, landing, full: true });
   assert.equal(failure(result), 'installation_permission_missing:contents,workflows');
 });
+
+test('庚″ 列车读排队作业走工作流令牌的 actionsPort：路由不重复 repos/<仓库> 前缀，读得出数（12-01 每拍让行卡死）', async () => {
+  const urls = [];
+  const fetchImpl = async url => {
+    urls.push(url);
+    const ok = /^https:\/\/api\.github\.com\/repos\/o\/r\/actions\/runs(\?|\/)/.test(url);
+    const body = url.includes('/jobs') ? { jobs: [{ status: 'queued' }, { status: 'in_progress' }] }
+      : url.includes('status=in_progress') ? { workflow_runs: [{ id: 7, path: '.github/workflows/hosted-required.yml' },
+        { id: 8, path: '.github/workflows/clued-train-hosted.yml' }] } : { workflow_runs: [] };
+    return { status: ok ? 200 : 404, json: async () => body };
+  };
+  const actions = hostedEntry.actionsPort({ token: 't', repository: 'o/r', fetchImpl });
+  assert.equal(typeof hostedEntry.trainJobsQueued, 'function');
+  assert.equal(await hostedEntry.trainJobsQueued({ actions, repository: 'o/r' }), 1);
+  assert.ok(urls.length === 3 && urls.every(url => !url.includes('/repos/o/r/repos/')), urls.join('\n'));
+});

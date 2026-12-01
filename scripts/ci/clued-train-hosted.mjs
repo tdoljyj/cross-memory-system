@@ -307,6 +307,19 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
   });
 }
 
+// 列车推暂存前读排队作业。actionsPort 的根已是 repos/<仓库>，queuedJobsElsewhere 给的路由带全路径，这里去掉前缀再请求；
+// 原先原样拼接成 repos/<仓库>/repos/<仓库>/…，次次 404 读成 null，顶层批每拍让行（12-01 #1464/#1465 卡死）。
+export async function trainJobsQueued({ actions, repository }) {
+  const prefix = `repos/${repository}/`;
+  const api = async route => {
+    if (!route.startsWith(prefix)) return null;
+    try { return await actions.getJson(`/${route.slice(prefix.length)}`); } catch { return null; }
+  };
+  const jobs = await queuedJobsElsewhere(api, { repository, exceptPaths: ['.github/workflows/clued-train-hosted.yml',
+    '.github/workflows/clued-targeted-tests.yml'] });
+  return jobs === null ? null : jobs.length;
+}
+
 export async function main({ env = process.env, fetchImpl = globalThis.fetch, clock = Date.now } = {}) {
   const repository = env.GITHUB_REPOSITORY, repositoryId = Number(env.GITHUB_REPOSITORY_ID), workspace = env.GITHUB_WORKSPACE;
   const appId = Number(env.CLUED_ADMISSION_APP_ID), key = env.CLUED_ADMISSION_APP_PRIVATE_KEY;
@@ -333,12 +346,7 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
   const boarding = readable && Array.isArray(policy.boarding) ? policy.boarding : BOARDING_DEFAULT;
   // The boarding comment: the same App with pull_requests: write, in its own port (the reading port keeps read).
   const comments = createGitHubChecksPort({ ...app, includeCommentWrite: true });
-  const api = async route => { try { return await actions.getJson(`/${route}`); } catch { return null; } };
-  const jobsQueued = async () => {
-    const jobs = await queuedJobsElsewhere(api, { repository, exceptPaths: ['.github/workflows/clued-train-hosted.yml',
-      '.github/workflows/clued-targeted-tests.yml'] });
-    return jobs === null ? null : jobs.length;
-  };
+  const jobsQueued = () => trainJobsQueued({ actions, repository });
   const now = clock();
   const job = makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: repository, runId: hostedRunId(env), mode: 'on', onSince: iso(now),
     sweep: 'off', sourceManifestSha256: source, createdAt: iso(now) });
