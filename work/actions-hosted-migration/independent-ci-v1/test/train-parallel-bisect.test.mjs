@@ -36,7 +36,7 @@ test('己″ ①：成员按序拆前后两半；并行二分的服务端回执�
   assert.equal(parallelBisectResult({ split: { ...prefix, sibling: wrongSibling }, members, baseSha, batch, batchKey }), null);
 });
 
-test('己″ ②：只有仍在第一次尝试、还没有恢复行的红运行才重跑；重跑按 reserve→rerun→send 登记', async () => {
+test('己″ ②：只有仍在第一次尝试、还没有恢复行的红运行才重跑；重跑后按 rerun→reserve→send 登记', async () => {
   const terminal = { runId: 811, attempt: 1, checkName: 'ci-suites', platform: 'linux' };
   const runs = [{ runId: 811, attempt: 1, checkName: 'ci-suites', platform: 'linux', testSha: sha('S'), policyVersion: POLICY }];
   assert.deepEqual(requiredRunForRetry({ requiredRuns: runs, requiredRunRecovery: [], terminal }).runId, 811);
@@ -45,15 +45,27 @@ test('己″ ②：只有仍在第一次尝试、还没有恢复行的红运行�
   assert.equal(requiredRunForRetry({ requiredRuns: [{ ...runs[0], attempt: 2 }], requiredRunRecovery: [], terminal: { ...terminal, attempt: 2 } }), null,
     '第二次尝试仍红直接二分，不再重跑');
 
+  // 现行契约：先确认第一次尝试已结束，重跑后读第二次尝试的触发者，再按 reserve→send 登记（崩在中间由下一拍的未确认分支补齐）。
   const order = [];
   const handle = { batchId: 'a'.repeat(64), generation: 1 };
   const batch = { testSha: sha('S') };
-  const github = { async rerunTrainRun({ runId }) { order.push(`rerun:${runId}`); } };
+  let rerun = false;
+  const github = {
+    async readTrainRun({ runId, attempt, testSha }) {
+      order.push(`read:${runId}:${attempt}`);
+      assert.equal(testSha, batch.testSha);
+      return rerun ? { runAttempt: 2, status: 'queued', triggeringActorId: 5164952 }
+        : { runAttempt: 1, status: 'completed', triggeringActorId: 1 };
+    },
+    async rerunTrainRun({ runId }) { order.push(`rerun:${runId}`); rerun = true; },
+  };
   const command = async (action, payload) => { order.push(`${action}:${payload.runId}:${payload.attempt}:${payload.actorId}`); return { status: 'committed' }; };
-  await recoverRequiredRun({ command, github, handle, batch, run: runs[0], recoveryActorId: 5164952 });
+  await recoverRequiredRun({ command, github, handle, batch, run: runs[0] });
   assert.deepEqual(order, [
-    'required_run_recovery_reserve:811:2:5164952',
+    'read:811:1',
     'rerun:811',
+    'read:811:2',
+    'required_run_recovery_reserve:811:2:5164952',
     'required_run_recovery_send:811:2:5164952',
   ]);
 });
