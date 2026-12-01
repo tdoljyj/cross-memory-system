@@ -490,6 +490,13 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       return base?.path === workflow && test?.path === workflow && base.type === 'file' && test.type === 'file'
         && sha.test(base.sha ?? '') && test.sha === base.sha;
     },
+    // 己″ (PLAN-cicd-endstate-v3-20261130 §2.2): GitHub's own "re-run failed jobs" of one Actions run, before the train registers the
+    // recovery attempt in required_run_recovery_*. The endpoint answers 201/202 without a JSON body.
+    async rerunTrainRun({ runId }) {
+      if (!positive(runId)) fail('invalid_train_run');
+      try { await scoped(`/actions/runs/${runId}/rerun-failed-jobs`, 'POST', {}, {}); return true; }
+      catch (error) { if (error?.code === 'github_response_invalid') return true; throw error; }
+    },
     // 戊′ boarding gate (PLAN-cicd-endstate-v3-20261130 §2.2): the latest pull_request run of each named workflow file on a head and
     // that run's jobs, or null when the workflow has no such run. A run of the named file is GitHub Actions' own, so every job of it is
     // App 15368's: a check of the same name from another App or another workflow is never among them.

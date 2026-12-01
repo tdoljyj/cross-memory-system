@@ -61,9 +61,17 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
   async function stagedBatch(expected) {
     if (!await authorized()) return null;
     const pending = await call('work_pending');
-    if (pending.status !== 'ok' || !HASH.test(pending.active_batch_id ?? '')) return null;
-    const batch = await call('batch_read', { batchId: pending.active_batch_id });
-    return exact(batch, expected) && batch.state === 'waiting_checks' && batch.stagingState === 'settled' ? batch : null;
+    if (pending.status !== 'ok') return null;
+    // 己″ 并行二分: 一个目标上最多可同时有两个未结子批，逐个读回，按本批登记的 S 找到自己的那一批。没有 active_batch_ids 的旧服务端
+    // 只有一个未结批，退回 active_batch_id。
+    const ids = Array.isArray(pending.active_batch_ids) ? pending.active_batch_ids
+      : HASH.test(pending.active_batch_id ?? '') ? [pending.active_batch_id] : [];
+    for (const batchId of ids) {
+      if (!HASH.test(batchId ?? '')) continue;
+      const batch = await call('batch_read', { batchId });
+      if (exact(batch, expected) && batch.state === 'waiting_checks' && batch.stagingState === 'settled') return batch;
+    }
+    return null;
   }
   function landingIntent(result) {
     return { ...result.intent, effectId: result.effect_key, slotId: trainLandingSlotKey(scope), landedRefOid: result.successorRefOid };
@@ -146,7 +154,8 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
     async prepareLanding({ batch, evidence }) {
       if (batch !== active || !await authorized()) return null;
       const refs = await landing.readTrainRefs();
-      if (refs.mainSha !== batch.baseSha || refs.stagingSha !== batch.testSha || refs.generationRefOid !== batch.generationRefOid) return null;
+      // 己″ 用例⑤: 落地看 main 与本批登记的 S，不再要求 staging 当前尖端仍是本批的 S。
+      if (refs.mainSha !== batch.baseSha) return null;
       const effectId = trainEffectKey({ ...scope, action: 'landing_send',
         subject: [batch.batchId, batch.generation, refs.generationRefOid, batch.baseSha, batch.testSha] });
       const successorRefOid = await marker(batch, refs.generationRefOid, effectId, 'land');

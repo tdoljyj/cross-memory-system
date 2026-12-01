@@ -828,8 +828,7 @@ function engine({ github, journal, admission, assertLive, record, authority, bat
             // Native consumes the exact batch/generation/S once and derives
             // the prefix. Replaying the read never authorizes a main write.
             const refs = await landing.readTrainRefs();
-            check(refs.mainSha === batch.baseSha && refs.stagingSha === batch.testSha
-              && refs.generationRefOid === batch.generationRefOid, TRAIN_BATCH_CHANGED);
+            check(refs.mainSha === batch.baseSha, TRAIN_BATCH_CHANGED);
             assertLive();
             await trainV2.bisectBatch({ batch, terminal: verdict.evidence, evidenceDigest: digest(verdict.evidence),
               requiredRunsSha256: digest(verdict.runs) });

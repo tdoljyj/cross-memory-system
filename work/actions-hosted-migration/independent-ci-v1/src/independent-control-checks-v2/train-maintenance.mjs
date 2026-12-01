@@ -318,8 +318,10 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       && dueBatch.member_count > 0 && dueBatch.member_count <= receiveMax) {
       const batch = await command('batch_acquire', { batchId: dueBatch.batchId });
       if (batch?.batchId === dueBatch.batchId && batch?.generation > 0) {
+        const recoveryActorId = Number.isSafeInteger(Number(pending.recovery_actor_id)) && Number(pending.recovery_actor_id) > 0
+          ? Number(pending.recovery_actor_id) : null;
         const progressed = await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command,
-          policyVersion: pending.policy_version, clock, live, fx, ready: batch => {
+          policyVersion: pending.policy_version, clock, live, fx, recoveryActorId, ready: batch => {
             const [front] = batch.members;
             openFrontBatch = { pr: front.pr, headSha: front.headSha, claimId: front.claimId, baseSha: batch.baseSha,
               testSha: batch.testSha, testTree: batch.treeSha, since: isoOf(clock()), attempt: 1,
@@ -361,8 +363,12 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     }
     if (!ready.length || (await github.readBranchHead('main')).sha !== mainSha) return waiting();
     const batch = await command('batch_reserve', { baseSha: mainSha, members: ready });
-    if (batch?.batchId === batchKey(mainSha, ready, batch) && batch?.state === 'forming')
-      await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion: pending.policy_version, clock, live, fx });
+    if (batch?.batchId === batchKey(mainSha, ready, batch) && batch?.state === 'forming') {
+      const recoveryActorId = Number.isSafeInteger(Number(pending.recovery_actor_id)) && Number(pending.recovery_actor_id) > 0
+        ? Number(pending.recovery_actor_id) : null;
+      await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion: pending.policy_version,
+        clock, live, fx, recoveryActorId });
+    }
     return waiting();
   } catch {
     // 每次写入都绑定稳定的 Native 对象。回复丢失后，下轮先签名读回。
@@ -494,7 +500,47 @@ async function protectedFilesChanged({ github, member, paths, testSha }) {
   return differ;
 }
 
-async function processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready }) {
+// 己″ (PLAN-cicd-endstate-v3-20261130 §2.2): a failed batch is split into its first and second halves, in member order. The server's
+// batch_bisect already creates both child rows; this pure split gives the client the same two member lists to verify them.
+export const parallelBisectMembers = members => {
+  const size = Math.ceil(members.length / 2);
+  return { prefix: members.slice(0, size), suffix: members.slice(size) };
+};
+
+// The failed required run that is still on its first attempt and has no recovery row yet: the one the train re-runs once (己″ ②).
+export function requiredRunForRetry({ requiredRuns, requiredRunRecovery, terminal }) {
+  const run = (requiredRuns ?? []).find(candidate => candidate.runId === terminal?.runId && candidate.attempt === terminal?.attempt
+    && candidate.checkName === terminal?.checkName && candidate.platform === terminal?.platform);
+  if (!run || run.attempt !== 1) return null;
+  if ((requiredRunRecovery ?? []).some(repair => repair.runId === run.runId && repair.attempt === run.attempt + 1)) return null;
+  return run;
+}
+
+// Verifies the server's parallel batch_bisect reply against the local member split (己″ ①): the prefix view is the first half and the
+// sibling the second half, both children of the batch that just failed.
+export function parallelBisectResult({ split, members, baseSha, batch, batchKey }) {
+  const { prefix, suffix } = parallelBisectMembers(members);
+  if (split?.state !== 'forming' || split.parentBatchId !== batch.batchId
+    || split.batchId !== batchKey(baseSha, prefix, batch) || digest(split.members) !== digest(prefix)
+    || split.sibling?.state !== 'forming' || split.sibling.parentBatchId !== batch.batchId
+    || split.sibling.batchId !== batchKey(baseSha, suffix, batch) || digest(split.sibling.members) !== digest(suffix)) return null;
+  return { prefix: split, suffix: split.sibling };
+}
+
+// 己″ 批级重试: register the one authorized re-run of a failed required run and ask GitHub to re-run its failed jobs. The server records
+// the recovery row (reserve), the train re-runs the run, then the row is marked sent; observeRequiredRuns settles it when the new attempt's
+// checks are readable.
+export async function recoverRequiredRun({ command, github, handle, batch, run, recoveryActorId }) {
+  const attempt = run.attempt + 1;
+  await command('required_run_recovery_reserve', { ...handle, runId: run.runId, attempt, actorId: recoveryActorId,
+    testSha: batch.testSha });
+  await github.rerunTrainRun({ runId: run.runId });
+  return command('required_run_recovery_send', { ...handle, runId: run.runId, attempt, actorId: recoveryActorId,
+    testSha: batch.testSha });
+}
+
+async function processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready,
+  recoveryActorId = null }) {
   const members = sharedTrainMembers(batch.members);
   const alive = () => { live(); return Date.parse(batch.expiresAt) > clock(); };
   if (!members || !SHA.test(batch.baseSha ?? '') || !Number.isSafeInteger(batch.generation) || batch.generation < 1
@@ -541,12 +587,23 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         ? { requiredRunsSha256: observed.requiredRunsSha256, terminal: result?.terminal } : {};
       if (result?.state !== 'failed' || result.testSha !== batch.testSha || result.policyVersion !== policyVersion || !HASH.test(result.evidenceDigest ?? '')
         || (await github.readBranchHead('main')).sha !== batch.baseSha || !alive()) return result?.state === 'landed';
+
+      // 己″ 批级重试: first re-run the failed run once and register the recovery; only a batch that is still red after the retry is split.
+      const terminalRun = requiredRunForRetry({ requiredRuns: observed.requiredRuns,
+        requiredRunRecovery: observed.requiredRunRecovery, terminal: result.terminal });
+      if (terminalRun && Number.isSafeInteger(recoveryActorId) && recoveryActorId > 0) {
+        await recoverRequiredRun({ command, github, handle, batch, run: terminalRun, recoveryActorId });
+        return true;
+      }
+
       if (members.length > 1) {
-        const prefix = await command('batch_bisect', { ...handle, testSha: batch.testSha, evidence_digest: result.evidenceDigest, ...runEvidence });
-        const expected = members.slice(0, Math.ceil(members.length / 2));
-        if (prefix?.state === 'forming' && prefix.parentBatchId === batch.batchId
-          && prefix.batchId === batchKey(batch.baseSha, expected, batch) && digest(prefix.members) === digest(expected))
-          await processSharedBatch({ batch: prefix, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready });
+        const split = await command('batch_bisect', { ...handle, testSha: batch.testSha, evidence_digest: result.evidenceDigest, ...runEvidence });
+        const parallel = parallelBisectResult({ split, members, baseSha: batch.baseSha, batch, batchKey });
+        if (parallel) {
+          // 前半这一拍合成并推暂存；后半留在服务端 forming，下一拍经 work_pending 取（第二半的开批无排队判定在 runSharedTrain）。
+          await processSharedBatch({ batch: parallel.prefix, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready,
+            recoveryActorId });
+        }
       } else {
         await command('batch_cleanup', { ...handle, reason: 'TRAIN_LANDING_CHECK_FAILED', observedBaseSha: mainSha,
           testSha: batch.testSha, evidence_digest: result.evidenceDigest, hard_cap_minutes: job.slotHardCapMinutes, ...runEvidence });
@@ -1966,8 +2023,9 @@ export function sharedBatchEffects({ flat, landing, github, executorAppId = APP_
     async inspectBatch(batch) {
       if (!landing || !await flat.atomicLandingQualified()) return { state: 'pending' };
       const refs = await landing.readTrainRefs();
-      if (refs.mainSha !== batch.baseSha || refs.stagingSha !== batch.testSha
-        || refs.generationRefOid !== batch.stagingObservation?.generationRefOid) return { state: 'pending' };
+      // 己″ 用例⑤: S 是本批登记的提交，不再要求 clued-train/staging 当前尖端恰好是本批的 S（第二半推上去后第一半的结果仍被认）。
+      if (refs.mainSha !== batch.baseSha || !SHA.test(batch.testSha ?? '')
+        || !SHA.test(batch.stagingObservation?.generationRefOid ?? '')) return { state: 'pending' };
       const { rules } = await readMainRules(github, executorAppId);
       const inventory = await github.readChecks(batch.testSha);
       const verdict = await exactTrainChecksDecision({ rules, inventory, batch, github });
