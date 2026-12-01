@@ -109,6 +109,8 @@ const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test
   'apps/clued-cloud/tests/db-security-hygiene-db.test.mjs',
   'apps/clued-cloud/tests/storage-runtime-authority-db.test.mjs',
   'apps/clued-cloud/tests/work-claims-pr-end-release-db.test.mjs',
+  'apps/clued-cloud/tests/work-claims-handover-activation-db.test.mjs',
+  'apps/clued-cloud/tests/work-claims-handover-execution-db.test.mjs',
   'apps/clued-cloud/tests/merge-train-rollout-db.test.mjs',
   'apps/clued-cloud/tests/merge-train-handover-db.test.mjs',
   'apps/clued-cloud/tests/merge-train-landing-db.test.mjs',
