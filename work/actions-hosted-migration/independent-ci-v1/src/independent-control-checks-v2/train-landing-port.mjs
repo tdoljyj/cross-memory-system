@@ -88,7 +88,7 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
     return `heads/clued-train/tmp/${batchId}/${generation}`;
   };
   function requireV2() {
-    if (appId !== 5368905) fail('LANDING_REF_REFUSED');
+    if (hostedExecutor ? appId !== HOSTED_EXECUTOR_APP : appId !== 5368905) fail('LANDING_REF_REFUSED');
   }
   async function atomic(effectId, refUpdates) {
     requireV2();
