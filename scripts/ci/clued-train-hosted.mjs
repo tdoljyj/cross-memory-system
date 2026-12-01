@@ -26,6 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admission.mjs';
+import { recordTrainFlaky } from './clued-train-flaky.mjs';
 import { layerOf, readPolicy } from './merge-admission-policy.mjs';
 import { createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
@@ -200,6 +201,9 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
     if (reply.status !== 200) fail(`hosted_train_rpc_${reply.status}`);
     return reply.body;
   };
+  // 庚′ 尾段：先给 S 上跑完的运行记不稳账；放在打开托管通道之前，服务端拒列车时也照记。辅助功能出错只能“不做”：只多一行日志。
+  try { await recordTrainFlaky({ github, fetchImpl, rpc, repository, log: console.log }); }
+  catch (e) { console.log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   const source = hostedTrainSource(workspace);
   const transport = await openHostedTransport({ rpc, repository, repositoryId, sourceManifestSha256: source });
   const { policy, errors } = readPolicy(workspace);

@@ -1,0 +1,153 @@
+// 庚′ 尾段（PLAN-s6v3-geng-tail-20261201 §2）：列车一拍给暂存分支 S 上跑完的重套件运行记账。
+// 必需检查的四个作业把选择器写下的不稳记录（ci-required-selection.mjs recordTests，每进程一个 <uuid>.jsonl）上传成工件
+// clued-flaky-record-<job>-<attempt>；这里按运行尝试（source run:<id>:<n>）问服务端哪些还没记，逐个读工件、交 ci_flaky_record。
+// 服务端只在同一 source 上记一次（replayed），所以一拍重来、两拍交叠都不会重复计数。
+// 某个尝试的工件读不全（过期、下载失败、摘要不符、包读不了）就不记它、留给下一拍：不能把丢掉的事件当“无事件”记下。
+// 列运行失败、服务端答复不对就抛：调用方（clued-train-hosted.mjs main）只记一行 {flaky:'skipped'}，一拍照常往下走。
+import { createHash } from 'node:crypto';
+import { inflateRawSync } from 'node:zlib';
+import { VERIFY_RPC } from './clued-work-admission.mjs';
+import { STAGING_REF, TRAIN_STAGING_WORKFLOWS } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
+
+export const FLAKY_ARTIFACT_PREFIX = 'clued-flaky-record-';
+export const FLAKY_PENDING_ACTION = 'ci_flaky_pending';
+export const FLAKY_RECORD_ACTION = 'ci_flaky_record';
+const STAGING_BRANCH = STAGING_REF.replace(/^heads\//, '');
+const API = 'https://api.github.com';
+const SHA = /^[0-9a-f]{40}$/;
+const DIGEST = /^sha256:[0-9a-f]{64}$/;
+// 与服务端 ci_flaky_record_v1 的事件校验一致：不合格的行在这里丢掉，不让一行坏数据拖垮整次记账。
+const SUITE = /^[a-z0-9][a-z0-9-]*$/;
+const FINGERPRINT = /^[0-9a-f]{16}$/;
+
+class Skip extends Error {}
+const skip = reason => { throw new Skip(reason); };
+
+// 工件 zip 只在内存里解：可有多个条目，只认存储（0）与 deflate（8）；完整性由工件摘要保证。
+export function readFlakyZip(bytes) {
+  const buf = Buffer.from(bytes);
+  if (buf.length < 22) skip('archive_size');
+  let end = buf.length - 22;
+  while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--;
+  if (end < 0) skip('archive_directory');
+  const count = buf.readUInt16LE(end + 10);
+  let pos = buf.readUInt32LE(end + 16);
+  const texts = [];
+  for (let i = 0; i < count; i++) {
+    if (pos + 46 > end || buf.readUInt32LE(pos) !== 0x02014b50) skip('archive_entry');
+    const flags = buf.readUInt16LE(pos + 8), method = buf.readUInt16LE(pos + 10);
+    const packed = buf.readUInt32LE(pos + 20), unpacked = buf.readUInt32LE(pos + 24);
+    const nameSize = buf.readUInt16LE(pos + 28), extra = buf.readUInt16LE(pos + 30), comment = buf.readUInt16LE(pos + 32);
+    const local = buf.readUInt32LE(pos + 42);
+    if ((flags & 1) !== 0 || ![0, 8].includes(method) || local + 30 > buf.length || buf.readUInt32LE(local) !== 0x04034b50)
+      skip('archive_shape');
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    if (start + packed > buf.length) skip('archive_local_entry');
+    const data = buf.subarray(start, start + packed);
+    const raw = method === 0 ? data : inflateRawSync(data);
+    if (raw.length !== unpacked) skip('archive_unpacked_size');
+    if (!buf.subarray(pos + 46, pos + 46 + nameSize).toString().endsWith('/')) texts.push(raw.toString('utf8'));
+    pos += 46 + nameSize + extra + comment;
+  }
+  return texts;
+}
+
+const validEvent = e => (e.kind === 'flaky' || e.kind === 'quarantined') && typeof e.suite === 'string' && SUITE.test(e.suite)
+  && typeof e.file === 'string' && e.file !== '' && Array.isArray(e.path) && e.path.length > 0
+  && e.path.every(part => typeof part === 'string') && typeof e.fingerprint === 'string' && FINGERPRINT.test(e.fingerprint);
+
+// 一个尝试的事件：逐行 v:1，且 run_id、run_attempt、sha 分别是该运行、该尝试、该运行的 head_sha；其余行丢掉。
+export function flakyEvents(texts, run, attempt) {
+  const events = [];
+  for (const text of texts) {
+    for (const lineText of text.split('\n')) {
+      if (!lineText.trim()) continue;
+      let row;
+      try { row = JSON.parse(lineText); } catch { continue; }
+      if (row === null || typeof row !== 'object' || row.v !== 1 || row.run_id !== String(run.id)
+        || row.run_attempt !== String(attempt) || row.sha !== run.head_sha) continue;
+      const event = { kind: row.kind, suite: row.suite, file: row.file, path: row.path, fingerprint: row.fingerprint };
+      if (validEvent(event)) events.push(event);
+    }
+  }
+  return events;
+}
+
+export async function recordTrainFlaky({ github, fetchImpl, rpc, repository, log }) {
+  const token = await github.getInstallationToken();
+  const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json',
+    'x-github-api-version': '2022-11-28', 'user-agent': 'clued-independent-ci' };
+  const root = `${API}/repos/${repository}`;
+  const getJson = async route => {
+    const response = await fetchImpl(`${root}${route}`, { headers });
+    if (response.status !== 200) throw Object.assign(new Error(`flaky_github_${response.status}`), { status: response.status });
+    return response.json();
+  };
+
+  // 1. 两份重套件工作流在 S 上 push 触发、已结束的运行（第一页、默认条数）；每个运行的第 1..run_attempt 次尝试各一个 source。
+  const query = new URLSearchParams({ branch: STAGING_BRANCH, event: 'push', status: 'completed' });
+  const attempts = [];
+  for (const workflow of [TRAIN_STAGING_WORKFLOWS.linux, TRAIN_STAGING_WORKFLOWS.windows]) {
+    const file = workflow.slice(workflow.lastIndexOf('/') + 1);
+    const body = await getJson(`/actions/workflows/${file}/runs?${query}`);
+    if (!Array.isArray(body?.workflow_runs)) throw new Error('flaky_github_runs_unreadable');
+    for (const run of body.workflow_runs) {
+      if (run?.path !== workflow || run.head_branch !== STAGING_BRANCH || run.event !== 'push' || run.status !== 'completed'
+        || !(Number.isSafeInteger(run.id) && run.id > 0) || !(Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0)
+        || !SHA.test(run.head_sha ?? '')) continue;
+      for (let n = 1; n <= run.run_attempt; n++) attempts.push({ run, attempt: n, source: `run:${run.id}:${n}` });
+    }
+  }
+  const counts = { pending: 0, recorded: 0, replayed: 0, skipped: 0 };
+  if (attempts.length) {
+    // 2. 问服务端哪些还没记。
+    const reply = await rpc(VERIFY_RPC, { action: FLAKY_PENDING_ACTION, sources: attempts.map(a => a.source) });
+    if (reply?.status !== 'ok' || !Array.isArray(reply.pending))
+      throw new Error(`flaky_pending_${reply?.error_code ?? reply?.status ?? 'unreadable'}`);
+    const pending = new Set(reply.pending);
+    const todo = attempts.filter(a => pending.has(a.source));
+    counts.pending = todo.length;
+
+    // 3. 尝试开始时间作 at，按它升序逐个记。
+    const dated = [];
+    for (const item of todo) {
+      try {
+        const body = await getJson(`/actions/runs/${item.run.id}/attempts/${item.attempt}`);
+        const at = body?.run_started_at;
+        if (typeof at !== 'string' || !Number.isFinite(Date.parse(at))) skip('attempt_started_unreadable');
+        dated.push({ ...item, at });
+      } catch { counts.skipped++; }
+    }
+    dated.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    const listings = new Map();
+    for (const item of dated) {
+      let events;
+      try { events = await attemptEvents(item, listings); } catch { counts.skipped++; continue; }
+      const result = await rpc(VERIFY_RPC, { action: FLAKY_RECORD_ACTION, source: item.source, at: item.at, events });
+      if (result?.status === 'recorded') counts.recorded++;
+      else if (result?.status === 'replayed') counts.replayed++;
+      else throw new Error(`flaky_record_${result?.error_code ?? result?.status ?? 'unreadable'}`);
+    }
+  }
+  log(JSON.stringify({ flaky: counts }));
+  return counts;
+
+  // 该尝试的 flaky 工件逐个下载、核摘要、读出事件；没有这类工件即无事件。
+  async function attemptEvents({ run, attempt }, listings) {
+    if (!listings.has(run.id)) listings.set(run.id, getJson(`/actions/runs/${run.id}/artifacts?per_page=100`));
+    const listing = await listings.get(run.id);
+    if (!Array.isArray(listing?.artifacts) || listing.artifacts.length !== listing.total_count) skip('artifact_listing_incomplete');
+    const selected = listing.artifacts.filter(item => typeof item?.name === 'string' && item.name.startsWith(FLAKY_ARTIFACT_PREFIX)
+      && item.name.endsWith(`-${attempt}`) && item.name.length > FLAKY_ARTIFACT_PREFIX.length + `-${attempt}`.length);
+    const events = [];
+    for (const item of selected) {
+      if (item.expired !== false || !DIGEST.test(item.digest ?? '') || !Number.isSafeInteger(item.id)) skip('artifact_unusable');
+      const response = await fetchImpl(`${root}/actions/artifacts/${item.id}/zip`, { headers, redirect: 'follow' });
+      if (response.status !== 200) skip('artifact_download');
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== item.digest) skip('artifact_digest');
+      events.push(...flakyEvents(readFlakyZip(bytes), run, attempt));
+    }
+    return events;
+  }
+}
