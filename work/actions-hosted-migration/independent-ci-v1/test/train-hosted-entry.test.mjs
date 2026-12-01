@@ -628,3 +628,56 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   // Both ticks hold the same three secrets; no other step does.
   assert.equal((text.match(/secrets\.CLUED_ADMISSION_APP_KEY/g) ?? []).length, 2);
 });
+
+// PLAN-train-not-configured-20261201 §2.2, T4: in the scaffold phase main's only rules are the scaffold ruleset (27843120 as it is on
+// 2026-12-01: strict, seven hosted-* pinned to GitHub Actions and kooyumi-admission-verified pinned to the executor App, nobody
+// bypassing). No ruleset carries the seal, so K/ parks before it forms anything (landing.route park, missing exactly
+// main_ruleset_unidentified). That is the train standing by until the Owner enables the final rules, not a broken train: the tick does
+// not fail and says so in one line. Any other park (the final rules without the executor App's bypass) and a
+// TRAIN_SOURCE_UNREADABLE with no landing facts stay failures. Before the fix every scaffold tick is red.
+const SCAFFOLD_RS = 27843120;
+const SCAFFOLD_RULES = Object.freeze([
+  { type: 'deletion', rulesetId: SCAFFOLD_RS, parameters: null }, { type: 'non_fast_forward', rulesetId: SCAFFOLD_RS, parameters: null },
+  { type: 'required_status_checks', rulesetId: SCAFFOLD_RS, parameters: { strict_required_status_checks_policy: true, required_status_checks: [
+    ...['hosted-clued-cloud-tests', 'hosted-ci-suites', 'hosted-migration-verify', 'hosted-ci-suites-windows', 'hosted-gitleaks', 'hosted-trivy',
+      'hosted-contract-placement'].map(context => ({ context, integration_id: ACTIONS })),
+    { context: 'kooyumi-admission-verified', integration_id: EXECUTOR }] } },
+]);
+
+test('T4 脚手架规则集下的一拍：park 且恰缺 main_ruleset_unidentified 判待命、不失败、有待命日志；其他 park 与无 landing 的不可读照样失败', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const failure = hostedEntry.hostedTickFailure;
+  const scaffold = world({ app: EXECUTOR });
+  const github = { ...scaffold.github, readBranchRules: async branch => ({ complete: true, branch, rules: structuredClone(SCAFFOLD_RULES) }),
+    readRuleset: async id => ({ id, currentUserCanBypass: 'never' }), readRuleBypass: async () => [] };
+  const standby = await hostedTick(scaffold, [], { github, full: true });
+  assert.equal(standby.stage10, 'TRAIN_SOURCE_UNREADABLE');
+  assert.equal(standby.stage8, null);
+  assert.deepEqual([standby.facts.landing?.route, standby.facts.landing?.missing], ['park', ['main_ruleset_unidentified']]);
+  // Parked before anything is formed: the queue is read, nothing is reserved, composed or pushed.
+  assert.deepEqual(scaffold.log, ['work_pending']);
+  assert.deepEqual(scaffold.effects, { batches: [], staging: [], main: [], bisects: 0 });
+  assert.equal(failure(standby), null, '脚手架规则集下的待命被判成失败，每一拍都红');
+  // The entry's closing block says so in one line (the same structure check the workflow test above uses: the file's text).
+  const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
+  assert.match(entry.slice(entry.indexOf('if (import.meta.main)')), /console\.log\(['`]clued-train-hosted: train_standby:main_ruleset_unidentified['`]\)/);
+
+  // The final rules, the executor App not bypassing the main ruleset: parked for another reason, a failure before and after.
+  const final = world({ app: EXECUTOR });
+  const noBypass = { ...final.github, readRuleset: async id => ({ id, currentUserCanBypass: 'never' }), readRuleBypass: async () => [] };
+  const parked = await hostedTick(final, [], { github: noBypass, full: true });
+  assert.equal(parked.stage10, 'TRAIN_SOURCE_UNREADABLE');
+  assert.equal(parked.facts.landing?.route, 'park');
+  assert.deepEqual(parked.facts.landing.missing, ['main_app_cannot_bypass']);
+  assert.equal(failure(parked), 'TRAIN_SOURCE_UNREADABLE');
+  // The same reason next to another one, another route, a landing with no list, no landing at all, a later stage: all failures.
+  for (const result of [
+    { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null, facts: { landing: { route: 'park', missing: ['main_ruleset_unidentified', 'train_landed_check_missing'] } } },
+    { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null, facts: { landing: { route: 'park', missing: ['rules_unreadable'] } } },
+    { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null, facts: { landing: { route: 'park', missing: [] } } },
+    { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null, facts: { landing: { route: 'park' } } },
+    { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null, facts: { landing: { route: 'push', missing: ['main_ruleset_unidentified'] } } },
+    { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null, facts: {} }, { stage10: 'TRAIN_SOURCE_UNREADABLE', stage8: null },
+    { stage10: 'TRAIN_STRICT_OFF', stage8: null, facts: { landing: { route: 'park', missing: ['main_ruleset_unidentified'] } } },
+  ]) assert.ok(failure(result), JSON.stringify(result));
+});

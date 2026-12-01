@@ -388,3 +388,173 @@ test('/status 的资格段带服务端登记的 profile_sha256 与 verified_at�
   assert.deepEqual([status.qualification.profile_sha256, status.qualification.verified_at], [facts.profile_sha256, facts.verified_at],
     JSON.stringify(status.qualification));
 });
+
+// 托管执行者首次到达自建配置（PLAN-train-not-configured-20261201 第 2.1、2.4 节，迁移 20261201130000）。
+// 夹具照 2026-12-01 生产现场的形状：池表整表空（没有池策略、没有仓库登记）、执行者表空、执行开关未启用；
+// 托管连接（ci-admission、用途“其他”）的 context_keys 是 ['global','project:<P>']；账号的 PR 绑定里有该仓库；有一份现行封版。
+// 修前：服务端对执行者一律答 ci_train_v2_not_configured（全库没有入口能写出它要的配置）。
+import { schedulingFixture, digest as sha256, sha as sha1, uuid as newId } from './ci-scheduling-stage1-fixture.mjs';
+
+const LIVE_REPOSITORY = 'tdoljyj/cross-memory-system', LIVE_REPOSITORY_ID = 1334673495;
+async function production(t, { projects = 1, bound = true, sealed = true } = {}) {
+  const db = await schedulingFixture();
+  t.after(db.close);
+  const { admin, user, binding } = db;
+  const one = async (sql, args = []) => (await admin.query(sql, args)).rows[0];
+  const keys = count => admin.query('update public.clued_agent_bindings set context_keys=$2 where id=$1',
+    [binding, ['global', ...[db.project, db.project2].slice(0, count).map(id => `project:${id}`)]]);
+  const purpose = value => admin.query(`update clued_private.binding_roles_v1 set purpose=$2
+    where binding_id=$1 and role='ci-admission' and revoked_at is null`, [binding, value]);
+  const bind = () => admin.query(`insert into clued_private.work_claim_pr_task_bindings_v1(user_id,repo_id,pr_number,task_id,status)
+    values($1,$2,1,$3,'active')`, [user, LIVE_REPOSITORY, db.task]);
+  const unbind = () => admin.query('delete from clued_private.work_claim_pr_task_bindings_v1 where user_id=$1', [user]);
+  const source = { manifest: sha256('sealed train source'), commit: sha1('sealed train commit') };
+  // 现行封版：已接受、已封存、带源码摘要与提交的一包，仓库是发布登记的那一个。接受与封存各有自己的门和测试，
+  // 这里只要结果行：外键指向的批准与回执不造，写入时关掉外键触发器。
+  async function seal() {
+    const grant = newId();
+    await admin.query('set session_replication_role=replica');
+    try {
+      await admin.query(`insert into clued_private.owner_grants_v1(id,user_id,grantee_binding_id,action,resources,expires_at,
+          auto_approve_id,receipt_id,granted_session_id)
+        values($1,$2,$3,'fixture.seal',array['fixture'],clock_timestamp()+interval '1 day',$4,$5,'fixture')`,
+      [grant, user, binding, newId(), newId()]);
+      await admin.query(`insert into clued_private.fleet_accepted_v1(user_id,repository,version,archive_sha256,request_sha256,grant_id,
+          receipt_id,binding_id,accepted_at,sealed_at,acceptance_sha256,source_sha256,source_commit)
+        values($1,$2,'g000026',$3,$4,$5,$6,$7,clock_timestamp(),clock_timestamp(),$8,$9,$10)`,
+      [user, LIVE_REPOSITORY, sha256('archive'), sha256('request'), grant, newId(), binding, sha256('acceptance'), source.manifest, source.commit]);
+      await admin.query(`insert into clued_private.release_identity_v1(user_id,repository,anchor_binding_id,receipt_id)
+        values($1,$2,$3,$4)`, [user, LIVE_REPOSITORY, binding, newId()]);
+    } finally { await admin.query('set session_replication_role=origin'); }
+    assert.deepEqual((await admin.query('select classification,source,source_commit from clued_private.fleet_seals_v1($1)', [user])).rows,
+      [{ classification: 'current', source: source.manifest, source_commit: source.commit }]);
+  }
+  await keys(projects);
+  await purpose('other');
+  if (bound) await bind();
+  if (sealed) await seal();
+  const anon = await db.connect('anon');
+  // 与托管入口（scripts/ci/clued-train-hosted.mjs）发的同形：外层不带 scope；探测之后的命令由受保护端口钉上 scope。
+  const command = async (action, { repository = LIVE_REPOSITORY, repositoryId = LIVE_REPOSITORY_ID, fields = {} } = {}) =>
+    (await anon.query('select public.clued_work_verify_v1($1,$2) value', [db.token, { action: 'hosted_train_command',
+      repository_id: repositoryId, repository, command: { protocol_version: 2, action, repository, repository_id: repositoryId,
+        target_branch: 'main', source_manifest_sha256: sha256('hosted train source'), ...fields } }])).rows[0].value;
+  const written = async () => one(`select
+    (select count(*)::int from clued_private.ci_quota_counters_v1) pool,
+    (select count(*)::int from clued_private.ci_train_executor_v1) executor,
+    (select count(*)::int from clued_private.ci_nodes_v1) nodes,
+    (select count(*)::int from public.clued_audit_receipts where operation in ('ci_repository_register','ci_train_executor_registered')) receipts,
+    clued_private.work_claim_execution_enabled_v1() enabled`);
+  assert.deepEqual(await written(), { pool: 0, executor: 0, nodes: 0, receipts: 0, enabled: false }, '夹具不是生产现场的形状');
+  return { db, one, keys, purpose, bind, unbind, seal, source, command, written, scope: `project:${db.project}` };
+}
+
+test('自建 T1：生产形状下托管执行者首次到达，服务端自建仓库登记、池策略与路由键，探测答 ok', async t => {
+  const p = await production(t), { db } = p;
+  const probe = await p.command('role_probe');
+  assert.equal(probe.status, 'ok', JSON.stringify(probe));
+  assert.deepEqual([probe.protocol_version, probe.tenant_id, probe.project_id, /^[0-9a-f-]{36}$/.test(probe.node_id ?? ''),
+    /^[0-9a-f-]{36}$/.test(probe.atomic_landing_qualification_ref ?? '')], [2, db.user, db.project, true, true], JSON.stringify(probe));
+  const { rows: registrations } = await db.admin.query(`select user_id,project_id,repository_id::float8 repository_id,repository_name,
+    accepted_ref,receipt_id from clued_private.ci_quota_counters_v1 where row_kind='repo_registration'`);
+  assert.equal(registrations.length, 1, JSON.stringify(registrations));
+  const [registration] = registrations;
+  assert.deepEqual([registration.user_id, registration.project_id, registration.repository_id, registration.repository_name,
+    registration.accepted_ref], [db.user, db.project, LIVE_REPOSITORY_ID, LIVE_REPOSITORY, `hosted-executor:${db.binding}`]);
+  const receipt = await p.one('select user_id,context_key,operation,object_id from public.clued_audit_receipts where id=$1',
+    [registration.receipt_id]);
+  assert.deepEqual(receipt, { user_id: db.user, context_key: p.scope, operation: 'ci_repository_register', object_id: String(LIVE_REPOSITORY_ID) });
+  const { rows: pools } = await db.admin.query(`select project_id,policy,clued_private.ci_train_route_v2(user_id,'project:'||project_id) routed
+    from clued_private.ci_quota_counters_v1 where row_kind='pool_policy'`);
+  assert.equal(pools.length, 1, JSON.stringify(pools));
+  assert.deepEqual([pools[0].project_id, pools[0].routed, pools[0].policy.mode], [db.project, true, 'prepared']);
+  assert.deepEqual(pools[0].policy.merge_train_v2, { source_manifest_sha256: p.source.manifest, source_commit: p.source.commit,
+    policy_version: 'merge-train-v2/1', stop_scope: 'none' });
+  assert.deepEqual(await p.one('select user_id,project_id,node_id from clued_private.ci_train_executor_v1'),
+    { user_id: db.user, project_id: db.project, node_id: probe.node_id });
+  // 再到一次：不再写任何配置，答复同一个执行者。
+  const before = await p.written();
+  const again = await p.command('role_probe');
+  assert.deepEqual([again.status, again.node_id, again.project_id], ['ok', probe.node_id, db.project], JSON.stringify(again));
+  assert.deepEqual(await p.written(), before);
+  assert.deepEqual([before.pool, before.executor, before.nodes, before.receipts], [2, 1, 1, 2]);
+});
+
+test('自建 T2：自建之后发 work_pending 答 ok、批上限 1，执行开关由服务端自己启用（池策略 mode 仍是 prepared）', async t => {
+  const p = await production(t);
+  assert.equal((await p.command('role_probe')).status, 'ok');
+  const pending = await p.command('work_pending', { fields: { scope: p.scope } });
+  assert.deepEqual([pending.status, pending.batch_max, pending.active_batch, pending.queue, pending.work],
+    ['ok', 1, false, [], []], JSON.stringify(pending));
+  assert.equal(Object.hasOwn(pending, 'holder_package'), false);
+  assert.equal((await p.written()).enabled, true, '执行开关没有随第一条协议 2 命令启用');
+  assert.equal((await p.one(`select policy->>'mode' mode from clued_private.ci_quota_counters_v1 where row_kind='pool_policy'`)).mode, 'prepared');
+});
+
+test('自建 T3：前置不满足一次列全、什么都不写；非托管连接不自建；同仓库号换名不新增登记', async t => {
+  const p = await production(t, { projects: 0, bound: false, sealed: false }), { db } = p;
+  const empty = { pool: 0, executor: 0, nodes: 0, receipts: 0, enabled: false };
+  const failures = [];
+  const refused = async (label, missing) => {
+    const reply = await p.command('role_probe').catch(error => ({ thrown: error.message }));
+    const wrote = await p.written();
+    try {
+      assert.deepEqual([reply.status, reply.error_code, reply.missing, reply.reason],
+        ['rejected', 'ci_train_v2_not_configured', missing, `ci_train_v2_not_configured:${missing.join(',')}`]);
+      assert.deepEqual(wrote, empty);
+    } catch { failures.push(`${label}: ${JSON.stringify(reply)} ${JSON.stringify(wrote)}`); }
+  };
+  await refused('三项都不满足（项目 0 个）', ['project_count', 'repo_unbound', 'no_current_seal']);
+  await p.keys(2);
+  await refused('三项都不满足（项目 2 个）', ['project_count', 'repo_unbound', 'no_current_seal']);
+  await p.keys(1);
+  await refused('仓库不在绑定、无现行封版', ['repo_unbound', 'no_current_seal']);
+  await p.bind();
+  await refused('无现行封版', ['no_current_seal']);
+  await p.seal();
+  await p.unbind();
+  await refused('仓库不在绑定', ['repo_unbound']);
+  await p.bind();
+  await p.keys(0);
+  await refused('项目 0 个', ['project_count']);
+  await p.keys(2);
+  await refused('项目 2 个', ['project_count']);
+  await p.keys(1);
+  await db.admin.query('update public.clued_projects set dismissed_at=clock_timestamp() where id=$1', [db.project]);
+  await refused('项目已撤下', ['project_unavailable']);
+  await db.admin.query('update public.clued_projects set dismissed_at=null where id=$1', [db.project]);
+  assert.deepEqual(failures, []);
+
+  // 前置全满足，但连接不是托管连接（用途不是“其他”）：照旧拒，不自建。
+  for (const purpose of ['resident-node', 'unspecified']) {
+    await p.purpose(purpose);
+    const reply = await p.command('role_probe');
+    assert.deepEqual([reply.status, reply.error_code], ['rejected', 'admission_binding_required'], `${purpose} ${JSON.stringify(reply)}`);
+    assert.deepEqual(await p.written(), empty, `${purpose} 用途的连接触发了自建`);
+  }
+  await p.purpose('other');
+  const probe = await p.command('role_probe');
+  assert.equal(probe.status, 'ok', JSON.stringify(probe));
+  const built = await p.written();
+  // 同一个仓库号换了名字再来：拒，登记行不可改、也不插第二行。
+  const renamed = await p.command('role_probe', { repository: 'tdoljyj/renamed-repository' });
+  assert.deepEqual([renamed.status, renamed.error_code], ['rejected', 'ci_train_v2_not_configured'], JSON.stringify(renamed));
+  assert.deepEqual(await p.written(), built);
+  assert.deepEqual((await db.admin.query(`select repository_name from clued_private.ci_quota_counters_v1
+    where row_kind='repo_registration'`)).rows, [{ repository_name: LIVE_REPOSITORY }]);
+});
+
+test('自建 T3：池策略 mode 为 prepared 时节点的协议 2 命令仍被拒，托管执行者不受 mode 限制', async t => {
+  const d = await drill(t);
+  const node = await d.addNode('prepared-mode-node');
+  await d.enableV2();
+  assert.equal((await probe(d, node)).on_duty, true);
+  await d.admin.query(`update clued_private.ci_quota_counters_v1 set policy=policy||'{"mode":"prepared"}'::jsonb
+    where project_id=$1 and row_kind='pool_policy'`, [d.project]);
+  const refused = await d.command(node, 'role_probe').catch(error => ({ thrown: error.message }));
+  assert.notEqual(refused.status, 'ok', JSON.stringify(refused));
+  assert.match(JSON.stringify(refused), /CI_TRAIN_V2_NOT_CONFIGURED/i);
+  const hx = await d.hostedExecutor();
+  assert.equal(hx.probe.status, 'ok', JSON.stringify(hx.probe));
+  assert.equal((await d.command(hx, 'work_pending')).status, 'ok');
+});
