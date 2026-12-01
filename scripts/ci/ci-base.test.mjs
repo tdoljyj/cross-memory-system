@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolveCiBase, writeCiBase } from './ci-base.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const WORKFLOWS = ['clued-required-tests.yml', 'clued-required-tests-windows.yml', 'hosted-required.yml'];
+const WORKFLOWS = ['clued-required-tests.yml', 'clued-required-tests-windows.yml', 'hosted-required.yml', 'clued-boarding.yml'];
 const workflowText = (file) => readFileSync(path.join(ROOT, '.github', 'workflows', file), 'utf8').replaceAll('\r\n', '\n');
 
 // ---- reading the workflows as text (no YAML dependency: this runs before any install) ----
@@ -242,7 +242,7 @@ test('every job that resolves a base does it with the one ci-base.mjs step, befo
       }
     }
   }
-  assert.equal(jobs, 13, 'six Linux, one Windows, six hosted');
+  assert.equal(jobs, 12, 'three Linux, one Windows, six hosted, two boarding (gitleaks, contract-placement)');
   assert.equal(bodies.size, 1, `one loader text:\n${[...bodies].join('\n---\n')}`);
   for (const { file, id, steps } of consumerJobs()) assert.ok(steps.some((s) => s.id === 'train-base'), `${file} ${id} runs suites without train-base`);
 });

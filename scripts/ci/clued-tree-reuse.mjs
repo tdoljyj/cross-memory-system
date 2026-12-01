@@ -40,7 +40,11 @@ export const TARGETS = Object.freeze({
     job: 'Information Flow E2E over the local Worker and Supabase stack',
     steps: ['Run the Information Flow E2E harness', 'Recompute normalized evidence digests'],
   },
-  'clued-required-tests.yml': { proof: 'ancestry', jobs: Object.freeze(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'gitleaks', 'trivy', 'contract-placement']) },
+  // 戊′ (PLAN-cicd-endstate-v3-20261130 §1.3): the light checks run on the PR head (clued-boarding.yml), not on S or main, so
+  // jobs (what a run of S has) leaves them out. prRunJobs: the jobs a PR run of this workflow had (the PR-run proofs below); 丁′
+  // ended PR runs of it, so only recorded runs have them, and the list goes with those proofs when they are deleted.
+  'clued-required-tests.yml': { proof: 'ancestry', jobs: Object.freeze(['clued-cloud-tests', 'ci-suites', 'migration-verify']),
+    prRunJobs: Object.freeze(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'gitleaks', 'trivy', 'contract-placement']) },
   'clued-required-tests-windows.yml': { proof: 'ancestry', jobs: Object.freeze(['ci-suites-windows']) },
 });
 const GATE_JOB = 'admission-gate';
@@ -144,7 +148,7 @@ export function validateAncestryEvidence({ repository, owner, sha, workflow, mer
   // such name proof, so clued-push-reuse.mjs passes nothing and keeps the owner only.
   validateMergedRun({ repository, owner, sha, workflow, merge, pr, sourceCommit, run, jobs, runActorAllowed: ancestryActor(owner) });
   validateAncestry({ merge, compare });
-  const expected = [GATE_JOB, ...target.jobs];
+  const expected = [GATE_JOB, ...target.prRunJobs ?? target.jobs];
   requireProof(jobs.jobs.length === expected.length && expected.every((name) =>
     jobs.jobs.filter((job) => job.name === name && job.run_id === run.id && job.status === 'completed' &&
       job.conclusion === 'success').length === 1), 'required_jobs_not_passed');
@@ -179,7 +183,7 @@ export function validateInFlightEvidence({ repository, owner, sha, workflow, mer
   const gates = ofRun(GATE_JOB);
   requireProof(!(jobs.jobs.length === 1 && gates.length === 1 &&
     (gates[0].status !== 'completed' || gates[0].conclusion === 'success')), 'pr_run_gate_undecided');
-  const required = TARGETS[workflow].jobs;
+  const required = TARGETS[workflow].prRunJobs ?? TARGETS[workflow].jobs;
   requireProof(gates.length === 1 && gates[0].status === 'completed' && gates[0].conclusion === 'success' &&
     jobs.jobs.length === 1 + required.length && required.every((name) => ofRun(name).length === 1 &&
       [null, 'success'].includes(ofRun(name)[0].conclusion)), 'pr_run_not_admitted');

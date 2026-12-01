@@ -1,6 +1,7 @@
 // FABLE-cicd-simplify-20261122 3.1 (R1): the required gitleaks job and scripts/ci/gitleaks-range.sh. A secret written
 // while resolving a merge conflict is a finding (--remerge-diff); an octopus merge is refused; a scan that did not finish
-// (gitleaks 8.30.1 prints ERR and still exits 0) fails; the three scans run beside the tests, not after them.
+// (gitleaks 8.30.1 prints ERR and still exits 0) fails. 戊′: the job is clued-boarding.yml's (a light check of the boarding
+// gate, on the pull request's head), no longer clued-required-tests.yml's.
 //
 // A stub gitleaks (git log -p over the same log options, ERR and exit 0 when git fails, as 8.30.1 does) runs everywhere;
 // the pinned 8.30.1 binary runs too where it is installed (GITLEAKS, or the Windows hosts' D:/w/tools copy).
@@ -15,7 +16,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'gitleaks-range.sh');
-const WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-required-tests.yml');
+const WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-boarding.yml');
+const REQUIRED = path.join(ROOT, '.github', 'workflows', 'clued-required-tests.yml');
 const fwd = (p) => p.replace(/\\/g, '/');
 const NODE = fwd(process.execPath);
 // Matched by the repository's generic-api-key rule (FABLE-gitleaks-merge-commit-20261122, measured); assembled at
@@ -221,23 +223,23 @@ const step = (job, name) => {
   return found;
 };
 
-test('the three scans are jobs of the required workflow beside the tests: each needs only place, nothing needs them', () => {
-  const { jobs } = workflow();
-  const reference = jobs['clued-cloud-tests'];
+// 戊′ (PLAN-cicd-endstate-v3-20261130 §2.2): the three scans are the boarding gate's light checks, jobs of clued-boarding.yml on the
+// pull request's head; the required workflow on S runs the tests only.
+test('the three scans are the boarding workflow\'s own jobs, each alone; the required workflow has none of them', () => {
+  const boarding = workflow();
+  assert.deepEqual(Object.keys(boarding.jobs).sort(), [...SCANS].sort());
+  assert.deepEqual(boarding.on.pull_request.types, ['opened', 'synchronize', 'reopened']);
   for (const id of SCANS) {
-    const job = jobs[id];
-    assert.ok(job, `job ${id}`);
-    assert.equal(job.needs, 'place', id);
-    assert.equal(job.if, reference.if, `${id} runs under the test jobs' condition`);
-    assert.equal(job.name, reference.name.replace(/'clued-cloud-tests(-skipped)?'/g, `'${id}$1'`), id);
-    assert.equal(job.concurrency, undefined, `${id} has no concurrency group of its own`);
-    // 丁′: the route is place's answer; contract-placement runs where the tests run, the other two on Docker-capable machines.
-    assert.equal(job['runs-on'], `\${{ fromJSON(needs.place.outputs.${id === 'contract-placement' ? 'linux' : 'linux_docker'}) }}`, id);
+    const job = boarding.jobs[id];
+    assert.equal(job.needs, undefined, `${id} waits for nothing`);
+    assert.equal(job.name, id);
+    assert.equal(job['runs-on'], 'ubuntu-24.04', id);
     assert.ok(job['timeout-minutes'] <= 25, id);
   }
+  const { jobs } = yaml.parse(readFileSync(REQUIRED, 'utf8'));
+  for (const id of SCANS) assert.equal(jobs[id], undefined, `${id} is not a job of clued-required-tests.yml`);
   for (const [id, job] of Object.entries(jobs)) {
     const needs = [job.needs ?? []].flat();
-    assert.ok(!needs.some((n) => SCANS.includes(n)), `${id} does not wait for a scan`);
     if (TESTS.includes(id)) assert.deepEqual(needs, ['place'], id);
   }
 });
@@ -247,8 +249,9 @@ test('the gitleaks job runs the trusted range script over the change, from a fre
   const job = jobs.gitleaks;
   const checkout = step(job, 'Check out the candidate');
   assert.equal(checkout.with['fetch-depth'], 0);
-  const trusted = step(job, 'Export the trusted base (scanner script and configuration)');
-  assert.equal(trusted.env.TRUSTED_REF, step(jobs['clued-cloud-tests'], 'Export the trusted base (selection and commands)').env.TRUSTED_REF);
+  const trusted = step(job, 'Check out the trusted base (scanner script and configuration)');
+  assert.equal(trusted.with.ref, '${{ steps.train-base.outputs.sha || github.event.pull_request.base.sha || github.sha }}');
+  assert.equal(trusted.with.path, 'trusted');
   const scan = step(job, 'Scan the changed range with Gitleaks 8.30.1').run;
   assert.match(scan, /bash trusted\/scripts\/ci\/gitleaks-range\.sh "\$scan\/repo" "\$BASE" "\$HEAD" -- \\\n/);
   assert.match(scan, /--network=none/);
@@ -311,12 +314,14 @@ process.exit(r.status);
 function runJob(resolution) {
   const job = workflow().jobs.gitleaks;
   const w = pullRequestWorkspace(resolution);
-  const trusted = step(job, 'Export the trusted base (scanner script and configuration)');
-  let r = bashStep(trusted.run, { cwd: w.ws, env: { ...w.env, ...trusted.env, TRUSTED_REF: w.c.base } });
+  // actions/checkout of the trusted base into trusted/: a clone of the base commit.
+  const trustedDir = path.join(w.ws, 'trusted');
+  git(TMP, 'clone', '-q', '--no-local', w.c.dir, trustedDir);
+  git(trustedDir, 'checkout', '-q', '--detach', w.c.base);
+  let r = bashStep(step(job, 'Record the trusted base commit').run, { cwd: trustedDir, env: w.env });
   assert.equal(r.code, 0, r.out);
   const trustedSha = readFileSync(w.output, 'utf8').trim();
   assert.equal(trustedSha, `sha=${w.c.base}`);
-  assert.equal(existsSync(path.join(w.ws, 'trusted', '.gitleaks.toml')), false);
   writeFileSync(w.output, '');
   const rangeStep = step(job, 'Resolve the changed range');
   assert.deepEqual(Object.keys(rangeStep.env).sort(), ['EVENT_NAME', 'PR_BASE', 'PR_HEAD', 'PUSH_BASE']);

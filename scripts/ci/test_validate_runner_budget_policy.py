@@ -581,9 +581,14 @@ class LongTermHostedTests(unittest.TestCase):
         report = policy.evaluate_workflows(self.real())
         self.assertEqual(report["status"], "PASS", report["violations"])
         self.assertEqual(policy.LONG_TERM_HOSTED_SOURCE, "3ba39ac0")
+        # 戊′: and the boarding gate's three light checks, on the docker-capable hosted label.
         self.assertEqual({(file, job) for file, entry in policy.LONG_TERM_HOSTED_JOBS.items() for job in entry["jobs"]},
-                         {(self.FILE, "tick")})
-        self.assertEqual(report["long_term_hosted_jobs"], 1)
+                         {(self.FILE, "tick"), ("clued-boarding.yml", "gitleaks"), ("clued-boarding.yml", "trivy"),
+                          ("clued-boarding.yml", "contract-placement")})
+        self.assertEqual(report["long_term_hosted_jobs"], 4)
+        self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS, {"clued-boarding.yml": "ubuntu-24.04"})
+        for row in next(w for w in report["workflows"] if w["workflow"] == "clued-boarding.yml")["jobs"]:
+            self.assertEqual((row["runs_on"], row["long_term_hosted"]), ("ubuntu-24.04", True), row)
         self.assertNotIn(self.FILE, policy.OWNER_DECISION_HOSTED_JOBS)
         self.assertNotIn(self.FILE, policy.HOSTED_SCAFFOLD_JOBS)
         tick = next(row for workflow in report["workflows"] if workflow["workflow"] == self.FILE for row in workflow["jobs"])
@@ -864,9 +869,9 @@ class SinglePoolPlacementTests(unittest.TestCase):
         for file in ["clued-required-tests.yml", "clued-required-tests-windows.yml"]:
             self.assertEqual(kinds[(file, "place")], "place", file)
             self.assertIn(place_route, texts[file], file)
+        # 戊′: gitleaks, trivy and contract-placement left for clued-boarding.yml (long-term hosted, on the PR head).
         self.assertEqual({job for (file, job), kind in kinds.items() if kind == "placed"},
-                         {"clued-cloud-tests", "ci-suites", "migration-verify", "gitleaks", "trivy", "contract-placement",
-                          "ci-suites-windows"})
+                         {"clued-cloud-tests", "ci-suites", "migration-verify", "ci-suites-windows"})
         linux = texts["clued-required-tests.yml"]
         route = "    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n"
         self.assertIn(route, linux)

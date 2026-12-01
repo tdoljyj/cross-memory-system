@@ -251,6 +251,8 @@ test('块 4：时长作业非必需，不在影子比对的七项里，只读 ac
 // 旧定义抄自已停用 gitleaks.yml 的全历史扫描，断言“现场 main 尖端 == 事件负载 base.sha”。负载 base.sha 是 PR 记录上的
 // 快照：reopened、手工重跑、运行期间 main 前进都会让它和现场 main 不等，红与 PR 无关。新定义只扫 base..head，不取现场 main。
 const SELF_HOSTED = readFileSync(new URL('../../.github/workflows/clued-required-tests.yml', import.meta.url), 'utf8');
+// 戊′：R1 gitleaks 作业已从 clued-required-tests.yml 挪到上车门工作流 clued-boarding.yml，逐字比对的对象随之换过去。
+const BOARDING = readFileSync(new URL('../../.github/workflows/clued-boarding.yml', import.meta.url), 'utf8');
 const R1_STEPS = ['Resolve the changed range', 'Copy the changed history into a fresh Git directory', 'Scan the changed range with Gitleaks 8.30.1'];
 
 // 作业文本里的一步：env（键 → 原值）与 run（去掉 10 格缩进的块文本）。纯文本，不引 YAML 依赖。
@@ -281,9 +283,9 @@ function stepOf(block, name) {
 const trustedRef = block => block.split(/\n {6}- /).map(s => /\n {10}ref: ([^\n]+)\n(?: {10}[^\n]*\n)*? {10}path: trusted(?:\n|$)/.exec(s))
   .find(Boolean)?.[1];
 
-test('hosted-gitleaks 的三步与自托管 R1 gitleaks 作业逐字一致，受信检出 ref 与其他托管作业相同', () => {
+test('hosted-gitleaks 的三步与上车门 clued-boarding 的 R1 gitleaks 作业逐字一致，受信检出 ref 与其他托管作业相同', () => {
   const hosted = jobs(text).get('gitleaks');
-  const r1 = jobs(SELF_HOSTED).get('gitleaks');
+  const r1 = jobs(BOARDING).get('gitleaks');
   assert.ok(hosted && r1, '两边都要有 gitleaks 作业');
   for (const name of R1_STEPS) {
     const a = stepOf(hosted, name);

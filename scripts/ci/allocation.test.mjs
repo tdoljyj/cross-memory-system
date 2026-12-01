@@ -203,13 +203,13 @@ test('C2③ 暂存运行有一个必需名字被跳过、失败、运行没结�
   const job = (list, name, change) => ({ ...list, jobs: list.jobs.map((j) => (j.name === name ? { ...j, ...change } : j)) });
   const cases = {
     // 被 place 跳过的作业，GitHub 记下的名字是没求值的整段表达式（真实记录见运行 46404988656），也可能就是 -skipped 名字。
-    skippedExpression: { jobs: (list) => job(list, 'trivy', { name: "needs.place.outputs.run == 'true' && 'trivy' || 'trivy-skipped'", conclusion: 'skipped' }) },
-    skippedName: { jobs: (list) => job(list, 'trivy', { name: 'trivy-skipped', conclusion: 'skipped' }) },
-    failed: { stagingRun: (run) => ({ ...run, conclusion: 'failure' }), jobs: (list) => job(list, 'trivy', { conclusion: 'failure' }) },
-    inFlight: { stagingRun: (run) => ({ ...run, status: 'in_progress', conclusion: null }), jobs: (list) => job(list, 'trivy', { status: 'in_progress', conclusion: null }) },
+    skippedExpression: { jobs: (list) => job(list, 'migration-verify', { name: "needs.place.outputs.run == 'true' && 'migration-verify' || 'migration-verify-skipped'", conclusion: 'skipped' }) },
+    skippedName: { jobs: (list) => job(list, 'migration-verify', { name: 'migration-verify-skipped', conclusion: 'skipped' }) },
+    failed: { stagingRun: (run) => ({ ...run, conclusion: 'failure' }), jobs: (list) => job(list, 'migration-verify', { conclusion: 'failure' }) },
+    inFlight: { stagingRun: (run) => ({ ...run, status: 'in_progress', conclusion: null }), jobs: (list) => job(list, 'migration-verify', { status: 'in_progress', conclusion: null }) },
     actorNotListed: { stagingRun: (run) => ({ ...run, actor: { id: 41898282, login: 'github-actions[bot]', type: 'Bot' } }) },
     actorNotBot: { stagingRun: (run) => ({ ...run, actor: { ...run.actor, type: 'User' } }) },
-    jobMissing: { jobs: (list) => ({ total_count: list.total_count - 1, jobs: list.jobs.filter((j) => j.name !== 'trivy') }) },
+    jobMissing: { jobs: (list) => ({ total_count: list.total_count - 1, jobs: list.jobs.filter((j) => j.name !== 'migration-verify') }) },
   };
   const want = { skippedExpression: 'staging_required_job_skipped', skippedName: 'staging_required_job_skipped', failed: 'staging_run_not_passed',
     inFlight: 'staging_run_in_flight', actorNotListed: 'staging_run_actor', actorNotBot: 'staging_run_actor', jobMissing: 'staging_required_jobs_not_passed' };

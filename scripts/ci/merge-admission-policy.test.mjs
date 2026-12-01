@@ -15,6 +15,7 @@ import { test } from "node:test";
 
 import {
   BASELINE,
+  BOARDING_DEFAULT,
   CORE_PROTECTED_PATHS,
   effectiveProtectedPaths,
   effectiveRules,
@@ -232,6 +233,22 @@ test("I3: a state value that is not exactly one of the three, a missing, unreada
   // Left out: the hard cap is 120. A byte order mark is not an error (review NIT-1).
   assert.equal(loadPolicy(mutate((d) => { delete d.merge_slot_hard_cap_minutes; })).policy.merge_slot_hard_cap_minutes, 120);
   assert.deepEqual(loadPolicy(`\uFEFF${COMPATIBILITY_POLICY_TEXT}`).errors, []);
+  // \u620A\u2032: the boarding list. Left out: the default (clued-boarding.yml's three light jobs and, in the cutover, the scaffold's); a
+  // list given replaces it; a malformed one fails the file.
+  assert.deepEqual(loadPolicy(mutate((d) => { delete d.boarding; })).policy.boarding, BOARDING_DEFAULT);
+  assert.deepEqual(BOARDING_DEFAULT.map((e) => `${e.check}@${e.workflow}#${e.job}/${e.app}`), [
+    "gitleaks@.github/workflows/clued-boarding.yml#gitleaks/15368", "trivy@.github/workflows/clued-boarding.yml#trivy/15368",
+    "contract-placement@.github/workflows/clued-boarding.yml#contract-placement/15368",
+    "gitleaks@.github/workflows/hosted-required.yml#hosted-gitleaks/15368", "trivy@.github/workflows/hosted-required.yml#hosted-trivy/15368",
+    "contract-placement@.github/workflows/hosted-required.yml#hosted-contract-placement/15368"]);
+  const own = [{ check: "gitleaks", workflow: ".github/workflows/clued-boarding.yml", job: "gitleaks", app: 15368 }];
+  assert.deepEqual(loadPolicy(mutate((d) => { d.boarding = own; })).policy.boarding, own);
+  for (const [name, value] of [["empty", []], ["not a list", {}], ["an unknown key", [{ ...own[0], extra: 1 }]],
+    ["a workflow elsewhere", [{ ...own[0], workflow: "scripts/x.yml" }]], ["no App", [{ ...own[0], app: 0 }]], ["no job", [{ ...own[0], job: "" }]]]) {
+    const loaded = loadPolicy(mutate((d) => { d.boarding = value; }));
+    assert.equal(loaded.policy, null, name);
+    assert.match(loaded.errors.join("\n"), /policy\.boarding/, name);
+  }
   const missing = resolveMode({ env: {}, workspace: "/w", readFile: () => { throw Object.assign(new Error("gone"), { code: "ENOENT" }); } });
   assert.deepEqual([missing.state, missing.errors], ["frozen", [`${POLICY_PATH} cannot be read: ENOENT`]]);
   assert.match(resolveMode({ env: {}, workspace: undefined }).errors[0], /GITHUB_WORKSPACE is not set/);
@@ -366,7 +383,8 @@ const COMPAT_EXPECTED = {
   write_set_not_covering: all(R("paths_outside_write_set")),
   no_grant: byLayer(R("owner_review_required"), "A+", R("owner_review_required")),
   grant_carried: byLayer("A+", "A+", R("owner_review_required")),
-  not_up_to_date: byLayer(R("protected_change_not_up_to_date"), "A+", R("protected_change_not_up_to_date")),
+  // 戊′ (PLAN-cicd-endstate-v3 §6 卡点一): a head behind main's tip is not refused for it; the train checks protected files at composition.
+  not_up_to_date: all("A+"),
   slot_not_held: all("A-"),
   auto_merge_on: byLayer("A+", "A+", "A-"),
 };
@@ -390,7 +408,7 @@ const LOOSEST_EXPECTED = {
   write_set_not_covering: looseEverywhere(R("paths_outside_write_set")),
   no_grant: looseEverywhere(R("owner_review_required")),
   grant_carried: looseEverywhere("A+", R("owner_review_required")),
-  not_up_to_date: looseEverywhere(R("protected_change_not_up_to_date")),
+  not_up_to_date: all("A+"),
   slot_not_held: looseEverywhere("A-"),
   auto_merge_on: looseEverywhere("A+", "A-"),
 };
@@ -502,9 +520,10 @@ test("frozen: every head needs its own Owner Grant, never carried over, and auto
   const frozenCarried = await judge({ state: "frozen", layer: "protected", scenario: "grant_carried" });
   assert.equal(frozenCarried.calls.filter((call) => call.url === `${API}/repos/o/r/commits/${HEAD}`).length, 0, "no carry-over walk in frozen");
   assert.match(frozenCarried.outcome.reasons[0], /^owner_review_required \(protected_path:scripts\/ci\/tool\.mjs\)/);
-  // Review NIT-4: a frozen head that does not contain the tip says a new grant is needed.
+  // 戊′: a frozen head that does not contain the tip is judged on its own Grant (no merge of main asked for).
   const behind = await judge({ state: "frozen", layer: "docs", scenario: "not_up_to_date" });
-  assert.match(behind.outcome.reasons[0], /\(merge main into the branch first; state_frozen:docs; merge admission is frozen, so the new head needs its own Owner Grant\)$/);
+  assert.equal(behind.cell, "A+");
+  assert.ok(behind.outcome.notices.some((notice) => notice.startsWith("owner_review_granted:g-1 (state_frozen:docs)")));
   const auto = await judge({ state: "frozen", layer: "docs", scenario: "auto_merge_on" });
   assert.deepEqual([auto.outcome.admitted, auto.outcome.merge_slot.state], [true, "auto_merge_forbidden"]);
   const check = mergeSlotCheck({ admitted: true, state: "auto_merge_forbidden" });

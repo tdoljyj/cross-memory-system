@@ -25,6 +25,15 @@
 //   M2 the broken code reserved a batch and then threw: the rescue tick, running other code, takes the batch over and lands the
 //     repairing PR (the server keys a batch by its own configured source, not by the tick's digest; before: the tick keyed it by
 //     its own digest and could never take any batch).
+// 戊′ (PLAN-cicd-endstate-v3-20261130 §2.2 上车门, §6 卡点一): the tick composes a member only past the boarding gate: admission
+// green, each boarding-list check green on that head from the named workflow and App, the PR open and not a draft. Unmet items are
+// listed together in one comment, updated in place. Six cases, each red before 戊′:
+//   ① gitleaks red, admission green -> not composed, the comment says "gitleaks 未通过";
+//   ② two checks missing -> both listed at once;
+//   ③ a same-named check from another App or another workflow -> not accepted;
+//   ④ a draft is not composed; once ready, the next tick composes it;
+//   ⑤ a protected-path PR whose head lacks main's tip -> admitted and composed (up_to_date moved from admission to composition);
+//   ⑥ main changed the same protected file -> sent back at composition, the comment names the file.
 // The last case holds the workflow's structure (environment, default-branch checkout, a concurrency group that never cancels,
 // the trigger set, the rescue steps), as the other workflow structure tests do: a regular expression over the file's text.
 import test from 'node:test';
@@ -76,8 +85,17 @@ const rulesFor = app => Object.freeze([
 // serverSource: the source the server keys batches by. For a node it is the node's own (the server refuses any other); for the tick
 // it is the server's configured (sealed) source whatever code the tick runs (M/20261130150000 exempts the executor from the source
 // check, keeps the configured source on every batch row and echoes the tick's own digest on the probe).
-function world({ app = APP, members = MEMBERS, serverSource = SOURCE } = {}) {
+// 戊′ (v3 §2.2): every member head starts past the boarding gate (the hosted admission's check of the executor App green and the three
+// light checks green in clued-boarding.yml); a case changes a head's boarding runs, its draft flag, its paths, main's files.
+const BOARDING_WF = '.github/workflows/clued-boarding.yml', SCAFFOLD_WF = '.github/workflows/hosted-required.yml';
+const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contract-placement'].map(name => ({ name: prefix + name,
+  status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
+const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber, jobs: lightJobs('', verdicts) });
+function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {} } = {}) {
   const RULES = rulesFor(app);
+  const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
+    head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
+  const drafts = new Set(), comments = new Map(), queued = [...members];
   const refs = { main: T, staging: sha('old staging'), generation: G0 };
   const commits = new Map([[T, { sha: T, tree: sha('tree T'), parents: [sha('root')] }]]);
   const merge = (base, head) => {
@@ -85,7 +103,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE } = {}) {
     commits.set(s, { sha: s, tree: sha('tree ' + s), parents: [base, head] });
     return s;
   };
-  const effects = { batches: [], staging: [], main: [], bisects: 0 };
+  const effects = { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [] };
   const log = [];
   const checks = new Map(), runOf = new Map(), temporary = new Map();
   let nextCheck = 500, nextRun = 0, markers = 0;
@@ -112,8 +130,20 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE } = {}) {
   }
   const pullOf = pr => {
     const member = members.find(m => m.pr === pr);
-    return { number: pr, state: 'open', draft: false, merged: false, mergeable: true, merge_commit_sha: merge(refs.main, member.headSha),
+    return { number: pr, state: 'open', draft: drafts.has(pr), merged: false, mergeable: true, merge_commit_sha: merge(refs.main, member.headSha),
       head: { sha: member.headSha, repo: { full_name: REPO } }, base: { sha: T, ref: 'main', repo: { full_name: REPO } } };
+  };
+  // A file's blob at a commit: main T has the files others changed (mainFiles), a head the files its PR changed (headFiles[pr]), a merge
+  // the three-way result against the original (both changed it differently: a third blob, as git's merge of two edits).
+  const original = file => 'orig:' + file;
+  const blobAt = (ref, file) => {
+    if (ref === T) return mainFiles[file] ?? original(file);
+    const member = members.find(m => m.headSha === ref);
+    if (member) return headFiles[member.pr]?.[file] ?? original(file);
+    const commit = commits.get(ref);
+    if (!commit || commit.parents.length !== 2) return original(file);
+    const [b, h] = commit.parents.map(parent => blobAt(parent, file));
+    return b === original(file) ? h : h === original(file) || h === b ? b : `merged:${b}+${h}`;
   };
   const github = {
     readBranchRules: async branch => ({ complete: true, branch, rules: structuredClone(RULES) }),
@@ -121,10 +151,19 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE } = {}) {
     readRuleBypass: async id => (id === FF_RS ? [] : [{ actor_id: app, actor_type: 'Integration', bypass_mode: 'always' }]),
     readBranchHead: async name => { assert.equal(name, 'main'); return { sha: refs.main }; },
     readPullRequest: async pr => pullOf(pr),
-    readChangedPaths: async job => ({ complete: true, pr: job.pr, headSha: job.headSha, baseSha: job.baseSha, paths: [`apps/clued-cloud/lib/pr-${job.pr}.ts`] }),
-    readCompare: async (baseSha, headSha) => ({ baseSha, headSha, mergeBaseSha: baseSha, status: 'ahead', behindBy: 0 }),
+    readChangedPaths: async job => ({ complete: true, pr: job.pr, headSha: job.headSha, baseSha: job.baseSha, paths: paths[job.pr] ?? [`apps/clued-cloud/lib/pr-${job.pr}.ts`] }),
+    readCompare: async (baseSha, headSha) => (members.some(m => m.headSha === headSha && behind.includes(m.pr))
+      ? { baseSha, headSha, mergeBaseSha: sha('older main'), status: 'diverged', behindBy: 1 }
+      : { baseSha, headSha, mergeBaseSha: baseSha, status: 'ahead', behindBy: 0 }),
+    // The latest run of each named workflow on the head (GitHub Actions' runs, so every job is App 15368's), or null.
+    async readHeadWorkflowJobs({ headSha, workflows }) {
+      const runs = boarding.get(headSha)?.runs ?? [];
+      return { complete: true, runs: Object.fromEntries(workflows.map(file => [file, structuredClone(runs.filter(r => r.path === file)
+        .sort((a, b) => b.runNumber - a.runNumber)[0] ?? null)])) };
+    },
+    readFileBlob: async (file, ref) => blobAt(ref, file),
     async readGitCommit(s) { const c = commits.get(s); if (!c) throw Object.assign(new Error('404'), { code: 'github_http_404' }); return structuredClone(c); },
-    readChecks: async s => ({ complete: true, checks: structuredClone(checks.get(s) ?? []).map(({ platform, ...c }) => c) }),
+    readChecks: async s => ({ complete: true, checks: structuredClone([...checks.get(s) ?? [], ...boarding.get(s)?.checks ?? []]).map(({ platform, ...c }) => c) }),
     async readTrainStagingRun({ testSha, workflow }) {
       const platform = Object.keys(TRAIN_STAGING_WORKFLOWS).find(p => TRAIN_STAGING_WORKFLOWS[p] === workflow);
       return runOf.get(checks.get(testSha).find(c => c.platform === platform).id);
@@ -188,7 +227,20 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE } = {}) {
         source_manifest_sha256: payload.source_manifest_sha256, atomic_landing_qualification_ref: QUALIFICATION, tenant_id: TENANT, project_id: PROJECT };
       case 'work_pending': return { status: 'ok', policy_version: POLICY, batch_max: 3, active_batch: b !== null, active_batch_id: b?.batchId ?? null,
         work: b && !state.held ? [{ action: 'batch_acquire', batchId: b.batchId, state: b.state, member_count: b.members.length }] : [],
-        queue: b ? [] : members.map((m, i) => ({ ...m, position: i + 1, sequence: i })) };
+        queue: b ? [] : queued.map((m, i) => ({ ...m, position: i + 1, sequence: members.indexOf(m) })) };
+      // A member returned to its author (merge_slot_return) leaves the queue; the hosted admission queues its next head again.
+      case 'queue_action_acquire': {
+        const member = queued.find(m => m.pr === payload.pr && m.headSha === payload.head_sha);
+        return member ? { status: 'leased', work_key: createHash('sha256').update('return ' + member.pr).digest('hex'), generation: 1, lease_version: 1 }
+          : { status: 'rejected', reason: 'not_queued' };
+      }
+      case 'merge_slot_return': {
+        const at = queued.findIndex(m => createHash('sha256').update('return ' + m.pr).digest('hex') === payload.work_key);
+        effects.returned.push(queued[at].pr);
+        queued.splice(at, 1);
+        return { status: 'ok' };
+      }
+      case 'work_release': return { status: 'ok' };
       case 'batch_reserve':
         if (b !== null) return leaseHeld();
         state.batch = make(payload.baseSha, payload.members);
@@ -228,7 +280,15 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE } = {}) {
         effects.batches.push(state.batch.members.map(m => m.pr));
         return view();
       }
-      case 'batch_cleanup': state.batch = null; state.held = false; return { state: 'invalidated' };
+      case 'batch_cleanup': {
+        // As the server: FRONT_NEEDS_MAIN_MERGE and OWNER_REVIEW_REQUIRED return the blocked member (merge_slot_return); the others stay queued.
+        effects.cleanups.push([payload.reason, payload.blockedMember?.pr ?? null]);
+        if (['FRONT_NEEDS_MAIN_MERGE', 'OWNER_REVIEW_REQUIRED'].includes(payload.reason)) {
+          const at = queued.findIndex(m => m.pr === payload.blockedMember?.pr);
+          if (at >= 0) { effects.returned.push(queued[at].pr); queued.splice(at, 1); }
+        }
+        state.batch = null; state.held = false; return { state: 'invalidated' };
+      }
       case 'landing_prepare': {
         assert.ok(same(payload));
         assert.equal(payload.requiredRunsSha256, runsDigest(b.requiredRuns));
@@ -246,7 +306,15 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE } = {}) {
       default: assert.fail(`unexpected action ${action}`);
     }
   }
-  return { refs, effects, log, server, github, landing, finish, commits, get batch() { return state.batch; } };
+  // The boarding comment port (the executor App's one comment per PR, edited in place; create: false only edits one): pr -> { body, writes }.
+  const commentPort = { async upsertBoardingComment({ pr, body, create = true }) {
+    const current = comments.get(pr);
+    if (current?.body === body || !current && !create) return { changed: false };
+    comments.set(pr, { body, writes: (current?.writes ?? 0) + 1 });
+    return { changed: true };
+  } };
+  return { refs, effects, log, server, github, landing, finish, commits, boarding, drafts, comments, commentPort, queued,
+    get batch() { return state.batch; } };
 }
 
 const trainJob = (source = SOURCE) => makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: REPO, runId: 'a'.repeat(16) + '-' + 'b'.repeat(12), mode: 'on',
@@ -283,7 +351,8 @@ async function nodeTick(w) {
 }
 
 // The hosted entry: its transport over the Clued RPC (one action of clued_work_verify_v1), then one tick.
-async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, landing = w.landing, github = w.github, full = false } = {}) {
+async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, landing = w.landing, github = w.github, full = false,
+  layerOfPaths = () => 'code' } = {}) {
   const rpc = async (name, input) => {
     rpcCalls.push([name, input.action]);
     assert.equal(input.repository_id, REPOSITORY_ID);
@@ -293,7 +362,7 @@ async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, land
   const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: source });
   if (strictLog) assert.deepEqual(w.log.splice(before), ['role_probe']);
   // No executor App passed: the entry's own default, the executor App (main() passes the App of the key it holds).
-  const result = await hostedTrainTick({ transport, github, landing, job: trainJob(source), layerOfPaths: () => 'code', clock });
+  const result = await hostedTrainTick({ transport, github, landing, job: trainJob(source), layerOfPaths, comments: w.commentPort, clock });
   return full ? result : { stage10: result.stage10, stage8: result.stage8 };
 }
 
@@ -561,6 +630,91 @@ test('返修 M2 坏代码 reserve 后抛错：自救拍（另一份代码）在�
   assert.deepEqual(results, [{ stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }, { stage10: 'OPEN_FRONT_BATCH', stage8: 'SETTLED' }]);
 });
 
+// 戊′ 上车门 (v3 §2.2, §6 卡点一): six cases, each red before 戊′.
+const PROTECTED_FILE = 'scripts/ci/x.mjs';
+const layerByPath = paths => (paths.some(p => p.startsWith('scripts/ci/')) ? 'protected' : 'code');
+
+test('戊′ ① head 上 gitleaks 红、准入绿：不进批，PR 上列出“gitleaks 未通过”；过渡期认脚手架 hosted-required 的同名作业', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  // #41 passed the light checks in the scaffold workflow only (v3 §4.2: a head green there before the cutover boards as it is).
+  w.boarding.get(MEMBERS[0].headSha).runs = [{ path: SCAFFOLD_WF, event: 'pull_request', runNumber: 3, jobs: lightJobs('hosted-') }];
+  w.boarding.get(MEMBERS[1].headSha).runs = [boardingRun({ gitleaks: 'failure' })];
+  assert.deepEqual(await hostedTick(w, []), { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.equal(w.effects.staging.length, 1);
+  assert.match(w.comments.get(42)?.body ?? '', /gitleaks 未通过/);
+  assert.doesNotMatch(w.comments.get(42).body, /trivy|contract-placement|准入/);
+  assert.equal(w.comments.has(41), false, 'a member past the gate gets no comment');
+});
+
+test('戊′ ② 同时缺两项：两项一次列全在同一条评论里，队首退回', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'failure', trivy: 'failure' })];
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, []);
+  assert.deepEqual(w.effects.returned, [41]);
+  const { body, writes } = w.comments.get(41) ?? {};
+  assert.match(body ?? '', /gitleaks 未通过/);
+  assert.match(body, /trivy 未通过/);
+  assert.doesNotMatch(body, /contract-placement/);
+  assert.equal(writes, 1);
+});
+
+test('戊′ ③ 同名检查由别的 App 或别的工作流发出：不认', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  const head = w.boarding.get(MEMBERS[0].headSha);
+  head.runs = [{ ...boardingRun(), jobs: boardingRun().jobs.filter(j => j.name !== 'gitleaks') },
+    { path: '.github/workflows/impostor.yml', event: 'pull_request', runNumber: 9, jobs: [{ name: 'gitleaks', status: 'completed', conclusion: 'success' }] }];
+  head.checks.push({ id: 77, name: 'gitleaks', head_sha: MEMBERS[0].headSha, app: { id: 999 }, status: 'completed', conclusion: 'success' });
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, []);
+  assert.match(w.comments.get(41)?.body ?? '', /gitleaks/);
+  assert.doesNotMatch(w.comments.get(41).body, /trivy|contract-placement/);
+});
+
+test('戊′ ④ 草稿 PR 不进批，转为就绪后下一拍进批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  w.drafts.add(41);
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, []);
+  assert.match(w.comments.get(41)?.body ?? '', /草稿/);
+  w.drafts.delete(41);
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.equal(w.effects.staging.length, 1);
+  assert.doesNotMatch(w.comments.get(41).body, /草稿/, 'the same comment, edited in place, no longer lists the draft');
+  assert.equal(w.comments.get(41).writes, 2);
+});
+
+test('戊′ ⑤ 受保护路径 PR、head 不含 main 尖端：进批（合成的 S 含 main 尖端）', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], paths: { 41: [PROTECTED_FILE] }, behind: [41],
+    headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } } });
+  assert.deepEqual(await hostedTick(w, [], { layerOfPaths: layerByPath }), { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.deepEqual(w.effects.returned, []);
+  assert.equal(w.effects.staging.length, 1);
+});
+
+test('戊′ ⑥ 同一 PR、main 上同一个受保护文件已被别人改过：合成时退回并写明是哪个文件，同批其他成员下一拍照常进批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[1], MEMBERS[0]], paths: { 41: [PROTECTED_FILE] }, behind: [41],
+    headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
+  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  assert.deepEqual(w.effects.batches, [[42, 41]]);
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]]);
+  assert.deepEqual(w.effects.returned, [41]);
+  assert.equal(w.effects.staging.length, 0);
+  assert.match(w.comments.get(41)?.body ?? '', new RegExp(PROTECTED_FILE.replaceAll('.', '\\.')));
+  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  assert.deepEqual(w.effects.batches, [[42, 41], [42]]);
+  assert.equal(w.effects.staging.length, 1);
+});
+
 test('托管列车入口：落地设置固定为推送、链式成批，源码摘要覆盖入口与 K/', () => {
   assert.deepEqual(HOSTED_TRAIN_LANDING, { landing: 'push', batchMax: BATCH_MAX_LIMIT, batchChain: true, unreadable: false });
   const source = hostedTrainSource(ROOT);
@@ -595,8 +749,9 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   const names = fs.readdirSync(path.join(ROOT, '.github/workflows')).filter(f => f.endsWith('.yml'))
     .map(f => fs.readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8').match(/^name: (.+)$/m)?.[1]);
   for (const name of listed) assert.ok(names.includes(name), `${name} is no workflow's name`);
-  assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['clued-required-tests', 'clued-required-tests-windows', 'clued-work-admission-reverify', 'hosted-required',
-    'kooyumi-work-admission']);
+  // 戊′: the boarding gate clued-boarding; the scaffold hosted-required stays a trigger while it runs the light checks (v3 §4.2).
+  assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows', 'clued-work-admission-reverify',
+    'hosted-required', 'kooyumi-work-admission']);
   assert.doesNotMatch(text, /pull_request|schedule:|workflow_dispatch/);
   // One tick at a time; a running one is never cancelled.
   assert.match(text, /^concurrency:\n {2}group: clued-train-hosted\n {2}cancel-in-progress: false$/m);
@@ -724,7 +879,7 @@ test('T4 脚手架规则集下的一拍：park 且恰缺 main_ruleset_unidentifi
   assert.deepEqual([standby.facts.landing?.route, standby.facts.landing?.missing], ['park', ['main_ruleset_unidentified']]);
   // Parked before anything is formed: the queue is read, nothing is reserved, composed or pushed.
   assert.deepEqual(scaffold.log, ['work_pending']);
-  assert.deepEqual(scaffold.effects, { batches: [], staging: [], main: [], bisects: 0 });
+  assert.deepEqual(scaffold.effects, { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [] });
   assert.equal(failure(standby), null, '脚手架规则集下的待命被判成失败，每一拍都红');
   // The entry's closing block says so in one line (the same structure check the workflow test above uses: the file's text).
   const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
