@@ -83,8 +83,9 @@ on:
         type: boolean
         default: false
   # Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.3): clued-migrate-on-main.yml calls migrate mode with the list it
-  # planned. A call passes only these inputs, every other inputs.<name> reads as ''; the other secrets are the
-  # clued-release environment's, which this job declares.
+  # planned. A call passes only these inputs, every other inputs.<name> reads as ''; environment secrets must still be
+  # passed by name (https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow).
+  # The called job declares the environment and receives the environment's value for each name the caller passes.
   workflow_call:
     inputs:
       mode:
@@ -98,6 +99,10 @@ on:
         default: ''
     secrets:
       CLUED_PRODUCTION_BACKUP_KEY:
+        required: true
+      CLUED_ATTESTATION_DATABASE_URL_V2:
+        required: true
+      CLUED_MIGRATION_DATABASE_URL:
         required: true
 
 permissions:

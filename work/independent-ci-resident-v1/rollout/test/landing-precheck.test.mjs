@@ -485,6 +485,9 @@ function clickWorld() {
   w.branchRules = [{ type: 'required_status_checks', ruleset_id: MAIN_RULESET_ID, parameters: { required_status_checks: [...FOUR.map(context => ({ context, integration_id: GHA })),
     { context: 'kooyumi-train-landed', integration_id: APP }] } }];
   w.checks.set(S, FOUR.map((name, i) => ({ id: 100 + i, name, head_sha: S, app: { id: GHA }, started_at: iso(NOW - 300_000), status: 'completed', conclusion: 'success' })));
+  // PR-A ⑤（5.1）：main 上最近一次 clued-train-hosted 运行，默认成功且晚于 main 当前提交的提交时间。
+  w.trainRuns = { workflow_runs: [{ id: 700, run_attempt: 1, conclusion: 'success', run_started_at: iso(NOW - 30_000),
+    status: 'completed', head_branch: 'main', path: '.github/workflows/clued-train-hosted.yml' }] };
   const base = `repos/${RELEASE_REPO}/`;
   const answer = raw => {
     const r = raw.replace(/[?&]per_page=100&page=\d+$/, '');
@@ -496,6 +499,7 @@ function clickWorld() {
     if ((m = /^rulesets\/(\d+)$/.exec(rest))) { if (!w.rulesets.has(Number(m[1]))) throw new Error('HTTP 404'); return structuredClone(w.rulesets.get(Number(m[1]))); }
     if (rest === 'pulls?state=closed&base=main&sort=updated&direction=desc') return w.pulls;
     if (rest === 'git/ref/heads/main') return { ref: 'refs/heads/main', object: { type: 'commit', sha: w.tip } };
+    if (rest === 'actions/workflows/clued-train-hosted.yml/runs?branch=main&per_page=1') return structuredClone(w.trainRuns);
     if (rest === 'rules/branches/main') return structuredClone(w.branchRules);
     if ((m = /^commits\/([0-9a-f]{40})$/.exec(rest)) && w.commits.has(m[1])) return structuredClone(w.commits.get(m[1]));
     if ((m = /^commits\/([0-9a-f]{40})\/check-runs\?(.*)$/.exec(rest))) {
@@ -515,9 +519,17 @@ test('N11 pre-click: GO when the draft of #292 is the final ruleset and the fast
   const w = clickWorld();
   const r = await w.run('pre-click');
   assert.equal(r.verdict, 'GO', JSON.stringify(r));
-  assert.deepEqual(Object.keys(r.items), ['draft', 'fastForwardOnly', 'staging']);
+  assert.deepEqual(Object.keys(r.items), ['draft', 'fastForwardOnly', 'staging', 'trainTickGreen', 'trainTickAfterPush']);
   assert.deepEqual(FINAL_REQUIRED.map(c => `${c.context}@${c.integration_id}`), ['ci-suites@15368',
     'clued-cloud-tests@15368', 'migration-verify@15368', 'ci-suites-windows@15368', 'kooyumi-train-landed@5164952']);
+});
+
+test('PR-A ④ pre-click: main 上最近一次 clued-train-hosted 红 → NO-GO 且列出该项', async () => {
+  const w = clickWorld();
+  w.trainRuns.workflow_runs[0].conclusion = 'failure';
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO', JSON.stringify(r));
+  assert.ok(r.items.trainTickGreen?.failed?.includes('TRAIN_TICK_FAILURE'), JSON.stringify(r.items.trainTickGreen));
 });
 
 test('N11 pre-click: one check too many, one too few, one more on the bypass list and a bypass on the fast-forward-only ruleset are all listed at once', async () => {

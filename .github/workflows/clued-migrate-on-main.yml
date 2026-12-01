@@ -79,7 +79,7 @@ jobs:
 
   migrate:
     needs: plan
-    if: needs.plan.outputs.migrations != ''
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.migrations != ''
     permissions:
       contents: read
       checks: read
@@ -90,3 +90,5 @@ jobs:
       migrations: ${{ needs.plan.outputs.migrations }}
     secrets:
       CLUED_PRODUCTION_BACKUP_KEY: ${{ secrets.CLUED_PRODUCTION_BACKUP_KEY }}
+      CLUED_ATTESTATION_DATABASE_URL_V2: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+      CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}

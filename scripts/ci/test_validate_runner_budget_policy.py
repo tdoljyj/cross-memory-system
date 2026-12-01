@@ -613,7 +613,7 @@ class LongTermHostedTests(unittest.TestCase):
         self.assertEqual(extra["status"], "FAIL")
         self.assertIn({"workflow": self.FILE, "job": "extra",
                        "reason": "new GitHub-hosted execution is prohibited; use literal self-hosted routing"}, extra["violations"])
-        controls = text.replace("  actions: read\n", "  actions: write\n", 1)
+        controls = text.replace("  actions: write\n", "  actions: read\n", 1)
         self.assertNotEqual(controls, text)
         report = policy.evaluate_workflows({**texts, self.FILE: controls})
         self.assertTrue(any("long-term hosted workflow controls changed" in row["reason"] for row in report["violations"]), report)

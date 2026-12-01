@@ -72,7 +72,7 @@ export const BOARDING_COMMENT_MARKER = '<!-- clued-boarding -->';
 export function createGitHubChecksPort({ repository, repositoryId, appId, installationId,
   privateKeyProvider, fetchImpl = globalThis.fetch, clock = Date.now, maxPages = 10,
   forbiddenAppIds = [5365273, 5164952], includeModeRead = false, includeActionsRead = false, retryWindowMs = 4_000, sleep = wait, budgetObserver = null, budgetObservedAtFetch = false,
-  stagedScanJournal = null, batchRoute = null, hostedExecutor = false, includeCommentWrite = false } = {}) {
+  stagedScanJournal = null, batchRoute = null, hostedExecutor = false, includeCommentWrite = false, actionsRequest = null } = {}) {
   // The hosted train entry (scripts/ci/clued-train-hosted.mjs) acts as the hosted admission App, and only it, and only when it says so.
   const hosted = hostedExecutor === true;
   // 戊′ (PLAN-cicd-endstate-v3-20261130 §2.2): the hosted executor's own port for its one boarding comment per pull request
@@ -82,7 +82,8 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     || (hosted ? appId !== HOSTED_EXECUTOR_APP_ID : [5365273, 5164952].includes(appId)) || !Array.isArray(forbiddenAppIds)
     || (!hosted && forbiddenAppIds.includes(appId)) || typeof privateKeyProvider !== 'function'
     || typeof fetchImpl !== 'function' || !positive(maxPages) || maxPages > 100
-    || typeof includeModeRead !== 'boolean' || typeof includeActionsRead !== 'boolean' || typeof clock !== 'function' || typeof sleep !== 'function'
+    || typeof includeModeRead !== 'boolean' || typeof includeActionsRead !== 'boolean'
+    || (actionsRequest !== null && typeof actionsRequest !== 'function') || typeof clock !== 'function' || typeof sleep !== 'function'
     || !Number.isSafeInteger(retryWindowMs) || retryWindowMs < 0 || retryWindowMs > 10_000 || typeof budgetObservedAtFetch !== 'boolean'
     || (budgetObservedAtFetch && budgetObserver === null)
     || (budgetObserver !== null && !['begin', 'observe', 'observeBody', 'seed', 'snapshot'].every(k => typeof budgetObserver?.[k] === 'function'))) fail('invalid_checks_configuration');
@@ -202,8 +203,23 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       ...(includeModeRead ? { actions_variables: 'read', environments: 'read' } : {}) };
     // Minting changes no repository state; a token whose reply was lost is never
     // seen or used and expires by itself, so this exchange repeats like a read.
-    const minted = await request(`https://api.github.com/app/installations/${installationId}/access_tokens`, 'POST', appJwt,
-      { repository_ids: [repositoryId], permissions: requested }, { repeatable: true, until });
+    let minted;
+    try {
+      minted = await request(`https://api.github.com/app/installations/${installationId}/access_tokens`, 'POST', appJwt,
+        { repository_ids: [repositoryId], permissions: requested }, { repeatable: true, until });
+    } catch (error) {
+      if (error?.code !== 'github_http_422') throw error;
+      // 422: this App asked for a permission this installation does not have. Read the installation once with the
+      // same JWT and name every requested permission it lacks, so one red tick says what the Owner has to grant.
+      let installation;
+      try {
+        installation = await request(`https://api.github.com/app/installations/${installationId}`, 'GET', appJwt, undefined, { until, noRetry: true });
+      } catch { throw error; }
+      const granted = installation?.permissions ?? {};
+      const missing = Object.keys(requested).filter(name => !Object.hasOwn(granted, name));
+      if (missing.length === 0) throw error;
+      fail(`installation_permission_missing:${missing.join(',')}`);
+    }
     const permissions = minted.permissions;
     const allowed = { ...requested, metadata: 'read' };
     if (!minted.token || !Number.isFinite(Date.parse(minted.expires_at))
@@ -220,6 +236,9 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     if (!route.startsWith('/') || route.includes('..')) fail('invalid_github_route');
     return request(`${root}${route}`, method, await credential(options?.until ?? null), body, options);
   }
+  // Actions reads may use the workflow's own GITHUB_TOKEN (actionsRequest) instead of this App's installation token:
+  // the hosted train tick passes the token the workflow job holds, so it never asks the App for actions permissions.
+  const actionsRead = (route, options) => (actionsRequest === null ? scoped(route, 'GET', undefined, options) : actionsRequest(route));
   const nonPendingScans = new Set();
   async function stagedScanRecord(key, id) {
     const record = await stagedScanJournal.read(key);
@@ -450,7 +469,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     async readTrainStagingRun({ testSha, workflow }) {
       if (!sha.test(testSha) || !TRAIN_WORKFLOWS.has(workflow)) fail('invalid_train_run');
       const query = new URLSearchParams({ head_sha: testSha, event: 'push', branch: 'clued-train/staging', per_page: '2' });
-      const list = await scoped('/actions/workflows/' + workflow.split('/').at(-1) + '/runs?' + query);
+      const list = await actionsRead('/actions/workflows/' + workflow.split('/').at(-1) + '/runs?' + query);
       if (list?.total_count !== 1 || list.workflow_runs?.length !== 1) fail('train_run_unconfirmed');
       const run = list.workflow_runs[0];
       if (run.head_sha !== testSha || run.path !== workflow || !positive(run.id) || run.run_attempt !== 1
@@ -461,11 +480,11 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       if (!positive(runId) || !positive(attempt) || !sha.test(testSha) || !TRAIN_WORKFLOWS.has(workflow))
         fail('invalid_train_run');
       const route = '/actions/runs/' + runId;
-      const current = await scoped(route);
+      const current = await actionsRead(route);
       if (current?.id !== runId || current.run_attempt !== attempt || current.head_sha !== testSha
         || current.event !== 'push' || current.head_branch !== 'clued-train/staging' || current.path !== workflow
         || current.actor?.login !== 'clued-ci-checks-turing-20261018[bot]') fail('train_run_unconfirmed');
-      const body = await scoped(route + '/attempts/' + attempt + '/jobs?per_page=100');
+      const body = await actionsRead(route + '/attempts/' + attempt + '/jobs?per_page=100');
       if (!Array.isArray(body?.jobs) || body.total_count !== body.jobs.length || body.jobs.length >= 100)
         fail('train_jobs_unconfirmed');
       const checkPrefix = root + '/check-runs/';
@@ -477,7 +496,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
         return { checkRunId, name: job.name, status: job.status, conclusion: job.conclusion, steps: Array.isArray(job.steps) ? job.steps : [] };
       });
       if (new Set(jobs.map(job => job.checkRunId)).size !== jobs.length) fail('train_jobs_unconfirmed');
-      const latest = await scoped(route);
+      const latest = await actionsRead(route);
       if (latest?.run_attempt !== attempt || latest.id !== runId || latest.head_sha !== testSha
         || latest.actor?.id !== current.actor?.id || latest.triggering_actor?.id !== current.triggering_actor?.id)
         fail('train_run_unconfirmed');
@@ -501,20 +520,20 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     // that run's jobs, or null when the workflow has no such run. A run of the named file is GitHub Actions' own, so every job of it is
     // App 15368's: a check of the same name from another App or another workflow is never among them.
     async readHeadWorkflowJobs({ headSha, workflows }) {
-      if (!includeActionsRead) fail('actions_read_not_configured');
+      if (!includeActionsRead && actionsRequest === null) fail('actions_read_not_configured');
       if (!sha.test(headSha ?? '') || !Array.isArray(workflows) || workflows.length === 0
         || workflows.some(file => typeof file !== 'string' || !/^\.github\/workflows\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$/.test(file)))
         fail('invalid_head_workflows');
       const runs = {};
       for (const workflow of new Set(workflows)) {
         const query = new URLSearchParams({ head_sha: headSha, event: 'pull_request', per_page: '100' });
-        const list = await scoped(`/actions/workflows/${workflow.split('/').at(-1)}/runs?${query}`);
+        const list = await actionsRead(`/actions/workflows/${workflow.split('/').at(-1)}/runs?${query}`);
         if (!Number.isSafeInteger(list?.total_count) || !Array.isArray(list.workflow_runs)
           || list.workflow_runs.length !== Math.min(list.total_count, 100)) fail('head_workflow_runs_unconfirmed');
         const latest = list.workflow_runs.filter(run => run?.head_sha === headSha && run.path === workflow && run.event === 'pull_request'
           && positive(run.id) && positive(run.run_number) && positive(run.run_attempt)).sort((a, b) => b.run_number - a.run_number)[0];
         if (!latest) { runs[workflow] = null; continue; }
-        const body = await scoped(`/actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs?per_page=100`);
+        const body = await actionsRead(`/actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs?per_page=100`);
         if (!Array.isArray(body?.jobs) || body.total_count !== body.jobs.length) fail('head_workflow_jobs_unconfirmed');
         runs[workflow] = { event: latest.event, runNumber: latest.run_number, jobs: body.jobs
           .filter(job => job?.run_id === latest.id && typeof job.name === 'string')
