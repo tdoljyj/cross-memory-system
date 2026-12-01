@@ -99,6 +99,9 @@ const CLEANUP_BEFORE_MS = 240_000;
 // No revocation is started after this, and no second read-back or cleanup step after the next (review R2 minor 5).
 export const REVOKE_WRITE_BEFORE_MS = 200_000;
 export const STAGE_WORK_BEFORE_MS = 250_000;
+// 己″ (PLAN-cicd-endstate-v3-20261130 §3): a batch's checks that have no conclusion after this long are invalidated as undetermined
+// (TRAIN_CHECK_UNDETERMINED), not as a red; the limit is GitHub merge queue's default check_response_timeout_minutes.
+export const TRAIN_CHECK_UNDETERMINED_AFTER_MS = 60 * 60_000;
 const SHA = /^[0-9a-f]{40}$/;
 const EPOCH = '1970-01-01T00:00:00.000Z';
 const fail = code => { throw Object.assign(new Error(code), { code }); };
@@ -581,6 +584,11 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       const result = await train.inspectBatch(observed);
       if (result?.state === 'ready' && alive() && (await github.readBranchHead('main')).sha === batch.baseSha) {
         ready?.(batch);
+        return true;
+      }
+      const checkStarted = Date.parse(observed.checksStartedAt ?? '');
+      if (result?.state !== 'ready' && Number.isFinite(checkStarted) && clock() - checkStarted > TRAIN_CHECK_UNDETERMINED_AFTER_MS) {
+        await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED', observedBaseSha: mainSha });
         return true;
       }
       const runEvidence = typeof train.observeRequiredRuns === 'function'

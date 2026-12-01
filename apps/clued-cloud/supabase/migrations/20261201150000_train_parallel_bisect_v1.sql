@@ -135,3 +135,46 @@ $r$    select jsonb_agg(todo order by urgency,case when todo->>'isPrefix'='true'
 
 revoke all on function clued_private.ci_train_batch_bisect_parallel_v1(clued_private.ci_nodes_v1,clued_private.ci_train_batches_v2,bigint,text,text,timestamptz,timestamptz,text,jsonb)
   from public,anon,authenticated,service_role,clued_worker_gateway;
+
+-- 己″ 检查 60 分钟无结论 → 未定作废：批进入 waiting_checks 的时刻记在 checks_started_at，视图带出；列车超过时限用
+-- TRAIN_CHECK_UNDETERMINED 作废（不算红、不减批上限：ci_train_batch_limited_v1 只对 TRAIN_LANDING_CHECK_FAILED 与 batch_bisect 减）。
+alter table clued_private.ci_train_batches_v2 add column if not exists checks_started_at timestamptz;
+
+select pg_temp.bisect_patch('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
+$a$    update clued_private.ci_train_batches_v2 set state='waiting_checks',staging_state='settled',staging_observation=observation,
+      expires_at=t,receipt_id=r where batch_id=k returning * into batch;$a$,
+$r$    update clued_private.ci_train_batches_v2 set state='waiting_checks',staging_state='settled',staging_observation=observation,
+      checks_started_at=t,expires_at=t,receipt_id=r where batch_id=k returning * into batch;$r$);
+
+select pg_temp.bisect_patch('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
+$a$        or expiry is not null and coalesce(reason,'') not in ('PR_NOT_OPEN_OR_CHANGED','FRONT_NEEDS_MAIN_MERGE','OWNER_REVIEW_REQUIRED',
+          'RESIDENT_BASE_MOVED','TRAIN_LANDING_CHECK_FAILED'))$a$,
+$r$        or expiry is not null and coalesce(reason,'') not in ('PR_NOT_OPEN_OR_CHANGED','FRONT_NEEDS_MAIN_MERGE','OWNER_REVIEW_REQUIRED',
+          'RESIDENT_BASE_MOVED','TRAIN_LANDING_CHECK_FAILED','TRAIN_CHECK_UNDETERMINED'))$r$);
+
+create or replace function clued_private.ci_train_batch_view_v2(batch clued_private.ci_train_batches_v2) returns jsonb
+language sql stable set search_path='' as $$
+  select jsonb_build_object('batchId',batch.batch_id,'generation',batch.generation,'baseSha',batch.base_sha,
+    'testSha',batch.test_sha,'treeSha',batch.tree_sha,'members',batch.members,'steps',batch.steps,
+    'sourceSha256',batch.source_manifest_sha256,'policyVersion',batch.policy_version,
+    'checksPolicyVersion',batch.checks_policy_version,'parentBatchId',batch.parent_batch_id,'state',batch.state,
+    'checksStartedAt',batch.checks_started_at,
+    'adoptionReceipts',batch.adoption_receipts,'bisection',batch.bisection-'input',
+    'requiredRuns',clued_private.ci_train_required_runs_view_v2(batch),
+    'requiredRunsSha256',clued_private.ci_train_runs_sha_v2(batch),
+    'requiredRunRecovery',coalesce((select jsonb_agg(jsonb_build_object(
+      'runId',r.run_id,'attempt',r.attempt,'actorId',r.actor_id,'state',r.state,'receipt_id',r.receipt_id)
+      order by r.run_id,r.attempt) from clued_private.ci_train_required_recovery_v2 r
+      where r.batch_id=batch.batch_id and r.state<>'settled'),'[]'::jsonb),
+    'stagingState',batch.staging_state,'stagingIntent',batch.staging_intent,
+    'stagingObservation',batch.staging_observation,'expiresAt',batch.expires_at,'receipt_id',batch.receipt_id,
+    'landingState',(select d.state from clued_private.ci_train_landing_v2 d
+      where d.batch_id=batch.batch_id and d.state in ('reserved','sent','unknown','settled')
+      order by d.generation desc limit 1),
+    'landingIntent',(
+      select jsonb_build_object('effect_key',l.effect_key,'state',l.state,'intent',l.intent,
+        'successorRefOid',l.successor_ref_oid,'observation',l.observation,'receipt_id',l.receipt_id)
+      from clued_private.ci_train_landing_v2 l where l.batch_id=batch.batch_id
+      order by l.generation desc limit 1
+    ))
+$$;
