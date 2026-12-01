@@ -26,6 +26,23 @@ async function subject(d, pr) {
 }
 
 // 要落地的成员各用自己的任务与认领：落地后 claim_adopt 结清的是该成员自己的认领。
+// 一个没有 PR 绑定、没有头授权/准入行的认领：给激活用例自建“老认领”形状用。
+async function claimUnbound(d, pr) {
+  const { gateway, token, committed } = d.db;
+  const task = committed(await workerGatewayRpc(gateway, 'clued_record_mutate', token, { operation: 'create', record_type: 'task',
+    record_schema_version: 1, lifecycle_status: 'active', scope: d.scope, idempotency_key: d.uuid(), authority: 'observed',
+    confidence_reason: 'synthetic train executor activation fixture', source_refs: [], source_unavailable_reason: 'fixture',
+    mutation: { title: `Train executor activation fixture ${pr}`, content: 'Synthetic database fixture only.',
+      type_fields: { execution_bucket: 'next' }, relations: {} } })).target_refs[0].id;
+  const result = committed(await workerGatewayRpc(gateway, 'clued_work_claim_v1', token, { scope: d.scope, idempotency_key: d.uuid(),
+    task_id: task, write_set: [`work/train-executor-activation/${pr}/**`], holder_session_ref: `train-executor-activation-${pr}` }));
+  const { execution_epoch: epoch } = await d.one(d.admin, 'select execution_epoch from clued_private.work_claims_v1 where claim_id=$1',
+    [result.claim.claim_id]);
+  return { task, result, claim_id: result.claim.claim_id, fence: Number(result.claim.fence),
+    lease_version: Number(result.claim.lease_version), lease_key: result.lease_key, receipt_id: result.receipt_id,
+    execution_epoch: Number(epoch) };
+}
+
 async function claimed(d, pr) {
   const { gateway, token, committed } = d.db;
   const task = committed(await workerGatewayRpc(gateway, 'clued_record_mutate', token, { operation: 'create', record_type: 'task',
@@ -380,6 +397,57 @@ test('节点执行开关不等人手置位：路由开启后第一台合格节�
   await d.authorize(item);
   const { effect, check } = await d.openCheck(node, item);
   await d.finishCheck(node, effect, await d.postCheck(node, check));
+});
+
+test('执行开关自动启用不被已终结的老认领挡住：终结认领不写撤销待办', async t => {
+  const d = await drill(t, { activateExecution: false });
+  const node = await d.addNode('terminal-claim-node');
+  await d.enableV2();
+  const claim = await claimUnbound(d, 1901);
+  const release = d.db.committed(await workerGatewayRpc(d.db.gateway, 'clued_work_release_v1', d.db.token, {
+    scope: d.scope, claim_id: claim.claim_id, fence: claim.fence,
+    ...(claim.lease_key ? { lease_key: claim.lease_key } : {}),
+    outcome: 'completed', evidence_ref: 'receipt:' + claim.receipt_id,
+  }));
+  assert.equal(release.claim.status, 'RELEASED', JSON.stringify(release));
+  await d.admin.query(`update clued_private.work_claims_v1 set lease_key_required=true,
+    admitted_heads=array[$2::text] where claim_id=$1`, [claim.claim_id, 'c'.repeat(40)]);
+  const seen = await probe(d, node);
+  assert.deepEqual([seen.on_duty, seen.stop_scope, seen.execution_start_error], [true, 'none', null], JSON.stringify(seen));
+  assert.equal((await d.one(d.admin, 'select activated_at is not null active from clued_private.work_claim_execution_policy_v1')).active, true);
+  assert.deepEqual(await d.one(d.admin, `select lease_key_required, execution_handover_pending,
+    (select count(*)::int from clued_private.work_claim_revocation_outbox_v1 o where o.claim_id=$1) outbox,
+    (select completed_at is not null from clued_private.work_claim_activation_drains_v1 x where x.claim_id=$1) drain_done
+    from clued_private.work_claims_v1 where claim_id=$1`, [claim.claim_id]),
+    { lease_key_required: true, execution_handover_pending: false, outbox: 0, drain_done: true });
+});
+
+test('活认领的未映射目标照旧拒开启；已映射的活认领照旧进排空', async t => {
+  const d = await drill(t, { activateExecution: false });
+  const node = await d.addNode('active-unmapped-node');
+  await d.enableV2();
+  const claim = await claimUnbound(d, 1902);
+  const head = 'd'.repeat(40);
+  await d.admin.query(`update clued_private.work_claims_v1 set lease_key_required=true,
+    admitted_heads=array[$2::text] where claim_id=$1`, [claim.claim_id, head]);
+  let seen = await probe(d, node);
+  assert.deepEqual([seen.on_duty, seen.stop_scope, seen.execution_start_error],
+    [false, 'fleet', 'work_claim_activation_legacy_target_unmapped'], JSON.stringify(seen));
+  assert.equal((await d.one(d.admin, 'select activated_at is not null active from clued_private.work_claim_execution_policy_v1')).active, false);
+  d.db.committed(await workerGatewayRpc(d.db.gateway, 'clued_work_renew_v1', d.db.token, {
+    scope: d.scope, action: 'authorize_head', claim_id: claim.claim_id, fence: claim.fence,
+    lease_version: claim.lease_version, ...(claim.lease_key ? { lease_key: claim.lease_key } : {}),
+    repository: d.repository, head_sha: head, target_branch: 'main', pr_number: 1902, idempotency_key: d.uuid(),
+  }));
+  seen = await probe(d, node);
+  assert.deepEqual([seen.on_duty, seen.stop_scope, seen.execution_start_error], [true, 'none', null], JSON.stringify(seen));
+  assert.equal((await d.one(d.admin, 'select activated_at is not null active from clued_private.work_claim_execution_policy_v1')).active, true);
+  const state = await d.one(d.admin, `select lease_key_required, execution_handover_pending,
+    (select count(*)::int from clued_private.work_claim_revocation_outbox_v1 o where o.claim_id=$1) outbox
+    from clued_private.work_claims_v1 where claim_id=$1`, [claim.claim_id]);
+  assert.equal(state.lease_key_required, true);
+  assert.equal(state.execution_handover_pending, true);
+  assert.ok(state.outbox > 0, JSON.stringify(state));
 });
 
 test('/status 的资格段带服务端登记的 profile_sha256 与 verified_at，节点据此判断要不要补报资格', async t => {

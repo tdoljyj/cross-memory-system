@@ -100,6 +100,8 @@ export async function openHostedTransport({ rpc, repository, repositoryId, sourc
     || !Number.isSafeInteger(probe.binding_generation) || probe.binding_generation < 1 || !UUID.test(probe.tenant_id ?? '')
     || !UUID.test(probe.project_id ?? '') || !UUID.test(probe.atomic_landing_qualification_ref ?? ''))
     fail(probe?.status === 'ok' ? 'hosted_train_probe_invalid' : `hosted_train_refused:${String(probe?.reason ?? probe?.status ?? 'none').slice(0, 80)}`);
+  if (typeof probe.execution_start_error === 'string' && probe.execution_start_error !== '')
+    fail(`hosted_train_execution_not_started:${String(probe.execution_start_error).slice(0, 160)}`);
   const scope = { contextKey: `project:${probe.project_id}`, tenantId: probe.tenant_id, projectId: probe.project_id, repositoryId, targetBranch: 'main' };
   // sharedBatchSource: the server keys the executor's batches by its configured source (M/20261130150000 exempts the executor from
   // the source check and echoes the digest it sent), so K/ takes a batch's source from the batch, not from this code's digest.
