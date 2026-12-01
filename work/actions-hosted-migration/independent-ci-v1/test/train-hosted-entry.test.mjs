@@ -366,6 +366,30 @@ async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, land
   return full ? result : { stage10: result.stage10, stage8: result.stage8 };
 }
 
+test('PR-D ① probe 答 ok 但 execution_start_error 非空：openHostedTransport 拒绝且点名该原因', async () => {
+  const rpc = async (name, input) => {
+    assert.equal(name, HOSTED_TRAIN_RPC);
+    assert.equal(input.command.action, 'role_probe');
+    return { status: 'ok', protocol_version: 2, node_id: NODE, binding_generation: 1, tenant_id: TENANT, project_id: PROJECT,
+      atomic_landing_qualification_ref: QUALIFICATION, execution_start_error: 'work_claim_activation_legacy_target_unmapped' };
+  };
+  await assert.rejects(
+    openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: SOURCE }),
+    error => error?.code === 'hosted_train_execution_not_started:work_claim_activation_legacy_target_unmapped');
+});
+
+test('PR-D ② probe 答 ok 且 execution_start_error 为 null：照旧打开', async () => {
+  const rpc = async (name, input) => {
+    assert.equal(name, HOSTED_TRAIN_RPC);
+    assert.equal(input.command.action, 'role_probe');
+    return { status: 'ok', protocol_version: 2, node_id: NODE, binding_generation: 1, tenant_id: TENANT, project_id: PROJECT,
+      atomic_landing_qualification_ref: QUALIFICATION, execution_start_error: null };
+  };
+  const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: SOURCE });
+  assert.equal(typeof transport.command, 'function');
+  assert.equal(transport.config.repository, REPO);
+});
+
 async function bothEntries(t, drive) {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const rpcCalls = [];
