@@ -44,6 +44,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { FLEET_HEARTBEAT_WINDOW_MS, fleetSourceCheck, parseTrainLast, parseTrainNodes } from '../src/train.mjs';
 import { externalChecksDecision, externalRequiredChecks, guardRuleset, runsOfRequired } from '../../actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
+import { admitFleetRelease } from './fleet/release-admission.mjs';
 
 export const LANDING_PRECHECK_CONTRACT = 'clued.independent-ci.landing-precheck/1';
 export const SNAPSHOT_CONTRACT = 'clued.independent-ci.landing-precheck-snapshot/1';
@@ -288,7 +289,8 @@ export async function landingPrecheck({ mode, repo = DEFAULT_REPO, only = null, 
 // is disabled and creates the fast-forward-only ruleset; this reads both back before the Owner is asked, and the result after:
 //
 //   node rollout/landing-precheck.mjs --pre-click  [--repo <owner/name>]   GO: what the Owner enables is word for word what was agreed
-//   node rollout/landing-precheck.mjs --post-click [--repo <owner/name>]   GO: the first pull request has merged in hosted mode
+//   node rollout/landing-precheck.mjs --post-click [--repo <owner/name>]   GO: the first pull request has merged in hosted mode,
+//                                                                          and main's tip passes the fleet release admission
 //
 // Read-only like the rest (gh GET with the repository owner's identity: bypass lists are shown to an administrator only); no node file
 // is read. Every difference is listed, not the first one. The items above (P1-P6, the save of C) are the earlier route to the same
@@ -365,10 +367,22 @@ async function firstHostedMergeItem({ gh, repo }) {
   }
   return { pass: false, failed: [merged.length ? 'NO_PULL_REQUEST_MERGED_ON_A_GREEN_HOSTED_ADMISSION' : 'NO_PULL_REQUEST_MERGED_SINCE_THE_CLICK'], mergedSince: merged.map(p => p.number) };
 }
+// Task b4fc5159: the fleet release admission (fleet/release-admission.mjs, the one every release step calls) of main's current tip, read
+// through this gh port (GETs only). Not admitted: the refusal and, when checks are not green, every one that is not.
+async function releaseAdmissionItem({ gh, repo }) {
+  const commit = (await gh.get(`repos/${repo}/git/ref/heads/main`))?.object?.sha ?? null;
+  try {
+    return { pass: true, ...(await admitFleetRelease({ api: route => gh.get(route), repository: repo, commit })) };
+  } catch (e) {
+    if (!/^FLEET_RELEASE_/.test(String(e?.code ?? ''))) throw e;
+    return { pass: false, failed: [e.code], commit,
+      ...(Array.isArray(e.detail?.blocked) ? { evidence: e.detail.evidence, blocked: e.detail.blocked } : { detail: e.detail ?? null }) };
+  }
+}
 // mode 'pre-click' | 'post-click'. Port: gh { get, paged } (GET only).
 export async function clickPrecheck({ mode, repo = DEFAULT_REPO, gh, clock = Date.now }) {
   const items = mode === 'pre-click' ? { draft: draftItem, fastForwardOnly: fastForwardOnlyItem, staging: stagingItem }
-    : mode === 'post-click' ? { switched: switchedItem, firstHostedMerge: firstHostedMergeItem } : refuse('USAGE');
+    : mode === 'post-click' ? { switched: switchedItem, firstHostedMerge: firstHostedMergeItem, releaseAdmission: releaseAdmissionItem } : refuse('USAGE');
   const result = { contract: LANDING_PRECHECK_CONTRACT, mode, repo, readAt: new Date(clock()).toISOString(), items: {} };
   for (const [name, item] of Object.entries(items)) {
     try { result.items[name] = await item({ gh, repo }); }
