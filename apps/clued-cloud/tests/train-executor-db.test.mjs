@@ -388,3 +388,84 @@ test('/status 的资格段带服务端登记的 profile_sha256 与 verified_at�
   assert.deepEqual([status.qualification.profile_sha256, status.qualification.verified_at], [facts.profile_sha256, facts.verified_at],
     JSON.stringify(status.qualification));
 });
+
+// 庚′ 尾段（PLAN-s6v3-geng-tail-20261201 §1、§5）：一拍经托管连接、clued_work_verify_v1 的两个新 action 给 S 上的运行记账，
+// 判定次序照托管执行者入口（ci-admission、未撤销、用途“其他”），但不看列车路由：路由未配置时照记。
+const FLAKY_EVENT = Object.freeze({ kind: 'flaky', suite: 'ci-suites', file: 'scripts/ci/flaky-fixture.test.mjs',
+  path: ['a flaky case'], fingerprint: '0123456789abcdef' });
+const FLAKY_EXECUTOR = 'clued_private.ci_flaky_executor_v1(text,jsonb)';
+// 托管连接（夹具主连接）调用；入口抛错也作答复看，修前的红就是它。
+const flakyCall = (d, input) => d.legacy({ tokenHash: d.db.token }, input).catch(error => ({ error: String(error?.message ?? error) }));
+const flakyRecord = (source, at, events = [FLAKY_EVENT]) => ({ action: 'ci_flaky_record', source, at, events });
+// 尝试开始时间取库的时钟（days 天前）。
+const flakyAt = async (d, days = 0) => (await d.one(d.admin,
+  `select to_json(clock_timestamp()-make_interval(days=>$1))#>>'{}' v`, [days])).v;
+async function flakyRows(d) {
+  const runs = (await d.admin.query('select source from clued_private.ci_flaky_runs_v1 order by source')).rows.map(row => row.source);
+  const { n } = await d.one(d.admin, 'select count(*)::int n from clued_private.ci_flaky_events_v1');
+  return { runs, events: n };
+}
+
+// A、C
+test('庚′ A＋C：托管连接经 clued_work_verify_v1 记一次运行：首次 recorded、同 source 再记 replayed；pending 只回还没记的 source', async t => {
+  const { d } = await setup(t);
+  const input = flakyRecord('run:42:1', await flakyAt(d));
+  const first = await flakyCall(d, input);
+  assert.equal(first?.status, 'recorded', JSON.stringify(first));
+  assert.deepEqual(await flakyRows(d), { runs: ['run:42:1'], events: 1 });
+  const again = await flakyCall(d, input);
+  assert.equal(again?.status, 'replayed', JSON.stringify(again));
+  assert.deepEqual(await flakyRows(d), { runs: ['run:42:1'], events: 1 });
+  const pending = await flakyCall(d, { action: 'ci_flaky_pending', sources: ['run:42:1', 'run:43:1'] });
+  assert.deepEqual(pending?.pending, ['run:43:1'], JSON.stringify(pending));
+});
+
+// B、D
+test('庚′ B＋D：用途为常驻节点或未指明的连接记账、问 pending 均拒（admission_binding_required）且不写；新函数不对任何 API 角色开放', async t => {
+  const { d } = await setup(t);
+  const failures = [];
+  for (const purpose of ['resident-node', 'unspecified']) {
+    await d.admin.query(`update clued_private.binding_roles_v1 set purpose=$2 where binding_id=$1 and role='ci-admission'
+      and revoked_at is null`, [d.db.binding, purpose]);
+    for (const input of [flakyRecord('run:42:1', await flakyAt(d)), { action: 'ci_flaky_pending', sources: ['run:42:1'] }]) {
+      const reply = await flakyCall(d, input);
+      if (reply?.status !== 'rejected' || reply.error_code !== 'admission_binding_required')
+        failures.push(`${purpose} ${input.action} ${JSON.stringify(reply)}`);
+    }
+  }
+  assert.deepEqual(failures, []);
+  assert.deepEqual(await flakyRows(d), { runs: [], events: 0 });
+  const { present } = await d.one(d.admin, 'select to_regprocedure($1) is not null present', [FLAKY_EXECUTOR]);
+  assert.equal(present, true, `${FLAKY_EXECUTOR} 不存在`);
+  for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+    const { f } = await d.one(d.admin, `select has_function_privilege($1,$2,'EXECUTE') f`, [role, FLAKY_EXECUTOR]);
+    assert.equal(f, false, `${role} 能执行 ${FLAKY_EXECUTOR}`);
+    const client = await d.db.connect(role);
+    await assert.rejects(() => client.query('select clued_private.ci_flaky_executor_v1($1,$2)',
+      [d.db.token, { action: 'ci_flaky_pending', sources: ['run:42:1'] }]), /permission denied/, role);
+  }
+});
+
+// E
+test('庚′ E：托管连接按 3 个不同北京日各记同一指纹的失败，该指纹进匿名可读的隔离名单', async t => {
+  const { d } = await setup(t);
+  for (const days of [2, 1, 0]) {
+    const reply = await flakyCall(d, flakyRecord(`run:${50 + days}:1`, await flakyAt(d, days)));
+    assert.equal(reply?.status, 'recorded', JSON.stringify(reply));
+  }
+  const { value } = await d.one(d.anon, 'select public.clued_ci_flaky_quarantine_v1() value');
+  const listed = value.entries.filter(entry => entry.suite === FLAKY_EVENT.suite && entry.file === FLAKY_EVENT.file
+    && entry.fingerprint === FLAKY_EVENT.fingerprint && JSON.stringify(entry.path) === JSON.stringify(FLAKY_EVENT.path));
+  assert.deepEqual(listed.map(entry => entry.origin), ['auto'], JSON.stringify(value.entries.slice(-3)));
+});
+
+// E′
+test('庚′ E′：列车路由未配置（托管执行者入口答 ci_train_v2_not_configured）时，记账照常 recorded', async t => {
+  const d = await drill(t);
+  await d.hostedConnection();
+  const probe = await d.command({ hosted: true, tokenHash: d.db.token, source: d.digest('hosted train source') }, 'role_probe');
+  assert.equal(probe?.error_code, 'ci_train_v2_not_configured', JSON.stringify(probe));
+  const reply = await flakyCall(d, flakyRecord('run:42:1', await flakyAt(d)));
+  assert.equal(reply?.status, 'recorded', JSON.stringify(reply));
+  assert.deepEqual(await flakyRows(d), { runs: ['run:42:1'], events: 1 });
+});

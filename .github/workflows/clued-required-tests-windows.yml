@@ -237,3 +237,12 @@ jobs:
               github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
         shell: powershell
         run: Write-Output "Trusted selector confirmed a terminal test failure"
+      - name: Keep the flaky record
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: clued-flaky-record-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/clued-flaky-record
+          if-no-files-found: ignore
+          retention-days: 7
