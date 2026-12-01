@@ -3009,6 +3009,19 @@ test("evaluate (re-review 10, MAJOR-1/2): protected paths are also read against 
   assert.ok(!asked(calls));
 });
 
+test("戊′ ⑤ (PLAN-cicd-endstate-v3 §6 卡点一): a protected head that does not contain main's tip is admitted on its Grant; the train checks its protected files at composition", async () => {
+  const DOOR = `POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`;
+  const TIP_COMPARE = `GET https://api.test/repos/o/r/compare/${TIP}...${HEAD}`;
+  const own = [{ filename: "scripts/ci/clued-work-admission.mjs" }];
+  const { fetchImpl, calls } = fakeFetch({ [FILES]: { body: own }, [TIP_COMPARE]: { body: { status: "diverged", files: own } },
+    [COMPARE]: { body: { status: "ahead" } }, [VERIFY]: { body: admittedPayload },
+    [DOOR]: { body: { status: "ok", admitted: true, grant: { grant_id: "g1" } } } });
+  const outcome = await evaluateIn({ env: env(), event: withClaim(), eventName: "pull_request", fetchImpl });
+  assert.ok(!outcome.reasons.some((reason) => reason.startsWith("protected_change_not_up_to_date")), JSON.stringify(outcome.reasons));
+  assert.equal(outcome.verdict, "ADMITTED", JSON.stringify(outcome.reasons));
+  assert.ok(calls.some((c) => c.url.endsWith(OWNER_REVIEW_RPC)), "the Owner is asked about that exact head");
+});
+
 test("owner review (re-review 10, MINOR-1): the note's path names are plain and only the first ten are listed", async () => {
   const DOOR = `POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`;
   const many = { body: [{ filename: ".github/workflows/safe <b>docs</b> only — approve.yml" },
