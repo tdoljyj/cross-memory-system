@@ -1742,7 +1742,7 @@ const isNodeTest = (argv) => argv[0] === 'node' && argv.includes('--test');
 // parent sends both for each file itself, so a file that hangs is named even when its process sent nothing
 // (unfinishedTests). 25 minutes: 1.5 times the longest step of a passing job (987 s), above the one command of the 11-23
 // slow window (1287 s), and a hang is named 25 minutes after the command starts or, in a perFile command, after the file's
-// last test began or ended: before the job's own limit when that comes early in the job (migration-verify 30 minutes,
+// last test began or ended: before the job's own limit when that comes early in the job (migration-verify 90 minutes,
 // ci-suites 45). It catches a hang; it is not a speed gate.
 export const COMMAND_TIMEOUT_MS = 25 * 60_000;
 const UNFINISHED_SHOWN = 20;
