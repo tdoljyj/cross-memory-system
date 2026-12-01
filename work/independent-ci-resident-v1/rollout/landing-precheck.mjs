@@ -299,15 +299,19 @@ export const SCAFFOLD_RULESET_ID = 27843120;
 export const GITHUB_ACTIONS_APP_ID = 15368;
 export const HOSTED_ADMISSION_APP_ID = 5164952;
 export const HOSTED_ADMISSION_CHECK = 'kooyumi-admission-verified';
-// The eight required checks of the final ruleset (§1.2): the seven of GitHub Actions and the hosted admission, which is also the seal.
-export const FINAL_REQUIRED = Object.freeze([...['gitleaks', 'trivy', 'contract-placement', 'ci-suites', 'clued-cloud-tests', 'migration-verify', 'ci-suites-windows']
-  .map(context => Object.freeze({ context, integration_id: GITHUB_ACTIONS_APP_ID })), Object.freeze({ context: HOSTED_ADMISSION_CHECK, integration_id: HOSTED_ADMISSION_APP_ID })]);
-// PLAN-public-train-parallel-20261130 §1: the two train Apps write main and the staging branch: the independent CI App (the train on
-// the nodes) and the hosted admission App (the train on hosted machines).
-export const FINAL_BYPASS = Object.freeze([APP_ID, HOSTED_ADMISSION_APP_ID].map(actor_id => Object.freeze({ actor_type: 'Integration', actor_id, bypass_mode: 'always' })));
+// The five required checks of the final #292 (PLAN-cicd-endstate-v3 §1.3): the four heavy suites of GitHub Actions and the seal
+// kooyumi-train-landed of the hosted admission App, which nobody posts, so the PR page merge button is never clickable. The light
+// three (gitleaks, trivy, contract-placement) and kooyumi-admission-verified are not required here.
+export const FINAL_REQUIRED = Object.freeze([...['ci-suites', 'clued-cloud-tests', 'migration-verify', 'ci-suites-windows']
+  .map(context => Object.freeze({ context, integration_id: GITHUB_ACTIONS_APP_ID })), Object.freeze({ context: TRAIN_LANDED, integration_id: HOSTED_ADMISSION_APP_ID })]);
+// PLAN-cicd-endstate-v3 §1.3: only the hosted admission App writes main; the independent CI App (5368905) is the staging-branch
+// transition actor and is not on #292's bypass list.
+export const FINAL_BYPASS = Object.freeze([Object.freeze({ actor_type: 'Integration', actor_id: HOSTED_ADMISSION_APP_ID, bypass_mode: 'always' })]);
 export const STAGING_RULESET_ID = 27437951;
 const checkKey = c => `${c.context}@${c.integration_id}`;
 const actorKey = a => `${a?.actor_type ?? null}:${a?.actor_id ?? null}:${a?.bypass_mode ?? null}`;
+const STAGING_REQUIRED_ACTOR = actorKey({ actor_type: 'Integration', actor_id: HOSTED_ADMISSION_APP_ID, bypass_mode: 'always' });
+const STAGING_TRANSITION_ACTOR = actorKey({ actor_type: 'Integration', actor_id: APP_ID, bypass_mode: 'always' });
 // What #292 as read differs from the final ruleset in: nothing when it is the final one.
 function draftDifferences(rs) {
   if (!Array.isArray(rs?.bypass_actors)) return ['BYPASS_ACTORS_UNREADABLE'];
@@ -337,12 +341,14 @@ async function fastForwardOnlyItem({ gh, repo }) {
     : g.bypass_actors.map(a => `BYPASS_NOT_EMPTY:${g.id}:${actorKey(a)}`));
   return { pass: failed.length === 0, ...(failed.length ? { failed } : {}), rulesets: guards.map(g => ({ id: g.id, name: g.name ?? null, bypassActors: g.bypass_actors ?? null })) };
 }
-// The staging ruleset lets exactly the two train Apps through.
+// The staging ruleset lets the hosted admission App through; during the switch the independent CI App may stay alongside it
+// (PLAN-cicd-endstate-v3 §1.3), and anything else on the bypass list is a NO-GO.
 async function stagingItem({ gh, repo }) {
   const rs = await gh.get(`repos/${repo}/rulesets/${STAGING_RULESET_ID}`);
   if (!Array.isArray(rs?.bypass_actors)) return { pass: false, failed: ['BYPASS_ACTORS_UNREADABLE'] };
-  const actors = rs.bypass_actors.map(actorKey), agreed = FINAL_BYPASS.map(actorKey);
-  const failed = [...actors.filter((k, i) => !agreed.includes(k) || actors.indexOf(k) !== i).map(k => `BYPASS_EXTRA:${k}`), ...agreed.filter(k => !actors.includes(k)).map(k => `BYPASS_MISSING:${k}`),
+  const actors = rs.bypass_actors.map(actorKey);
+  const failed = [...actors.filter(k => k !== STAGING_REQUIRED_ACTOR && k !== STAGING_TRANSITION_ACTOR).map(k => `BYPASS_EXTRA:${k}`),
+    ...(actors.includes(STAGING_REQUIRED_ACTOR) ? [] : [`BYPASS_MISSING:${STAGING_REQUIRED_ACTOR}`]),
     ...(rs.enforcement === 'active' ? [] : ['STAGING_RULESET_NOT_ACTIVE'])];
   return { pass: failed.length === 0, ...(failed.length ? { failed } : {}), bypassActors: rs.bypass_actors };
 }

@@ -465,7 +465,7 @@ const TRAIN_APPS = () => [APP, HOSTED_APP].map(actor_id => ({ actor_id, actor_ty
 function clickWorld() {
   const final = [...FINAL_REQUIRED.map(c => ({ ...c }))];
   const main = { id: MAIN_RULESET_ID, name: 'main write policy', target: 'branch', enforcement: 'disabled', updated_at: iso(NOW - 3_600_000),
-    conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } }, bypass_actors: TRAIN_APPS(),
+    conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } }, bypass_actors: MAIN_BYPASS(),
     rules: [{ type: 'deletion' }, { type: 'pull_request', parameters: { allowed_merge_methods: ['merge'] } },
       { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true, required_status_checks: final } }] };
   const staging = { id: STAGING_ID, name: 'staging', target: 'branch', enforcement: 'active',
@@ -516,34 +516,34 @@ test('N11 pre-click: GO when the draft of #292 is the final ruleset and the fast
   const r = await w.run('pre-click');
   assert.equal(r.verdict, 'GO', JSON.stringify(r));
   assert.deepEqual(Object.keys(r.items), ['draft', 'fastForwardOnly', 'staging']);
-  assert.deepEqual(FINAL_REQUIRED.map(c => `${c.context}@${c.integration_id}`), ['gitleaks@15368', 'trivy@15368', 'contract-placement@15368', 'ci-suites@15368',
-    'clued-cloud-tests@15368', 'migration-verify@15368', 'ci-suites-windows@15368', 'kooyumi-admission-verified@5164952']);
+  assert.deepEqual(FINAL_REQUIRED.map(c => `${c.context}@${c.integration_id}`), ['ci-suites@15368',
+    'clued-cloud-tests@15368', 'migration-verify@15368', 'ci-suites-windows@15368', 'kooyumi-train-landed@5164952']);
 });
 
 test('N11 pre-click: one check too many, one too few, one more on the bypass list and a bypass on the fast-forward-only ruleset are all listed at once', async () => {
   const w = clickWorld();
   const p = w.required();
   p.required_status_checks.push({ context: 'kooyumi-merge-slot', integration_id: APP });
-  p.required_status_checks.splice(p.required_status_checks.findIndex(c => c.context === 'trivy'), 1);
+  p.required_status_checks.splice(p.required_status_checks.findIndex(c => c.context === 'migration-verify'), 1);
   w.rulesets.get(MAIN_RULESET_ID).bypass_actors.push({ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' });
   w.rulesets.get(FF).bypass_actors.push({ actor_id: 1, actor_type: 'OrganizationAdmin', bypass_mode: 'always' });
   const r = await w.run('pre-click');
   assert.equal(r.verdict, 'NO-GO');
-  assert.deepEqual(r.items.draft.failed, ['REQUIRED_EXTRA:kooyumi-merge-slot@5368905', 'REQUIRED_MISSING:trivy@15368', 'BYPASS_EXTRA:RepositoryRole:5:always']);
+  assert.deepEqual(r.items.draft.failed, ['REQUIRED_EXTRA:kooyumi-merge-slot@5368905', 'REQUIRED_MISSING:migration-verify@15368', 'BYPASS_EXTRA:RepositoryRole:5:always']);
   assert.deepEqual(r.items.fastForwardOnly.failed, [`BYPASS_NOT_EMPTY:${FF}:OrganizationAdmin:1:always`]);
   // The rest of the draft word for word as well: strict off, the App missing from the bypass list, a check pinned to another App.
   const v = clickWorld();
   v.required().strict_required_status_checks_policy = false;
   v.rulesets.get(MAIN_RULESET_ID).bypass_actors = [];
-  v.required().required_status_checks.find(c => c.context === 'kooyumi-admission-verified').integration_id = APP;
+  v.required().required_status_checks.find(c => c.context === 'kooyumi-train-landed').integration_id = APP;
   v.rulesets.delete(FF);
   const s = await v.run('pre-click');
-  assert.deepEqual(s.items.draft.failed, ['REQUIRED_EXTRA:kooyumi-admission-verified@5368905', 'REQUIRED_MISSING:kooyumi-admission-verified@5164952',
-    'BYPASS_MISSING:Integration:5368905:always', 'BYPASS_MISSING:Integration:5164952:always', 'STRICT_OFF']);
+  assert.deepEqual(s.items.draft.failed, ['REQUIRED_EXTRA:kooyumi-train-landed@5368905', 'REQUIRED_MISSING:kooyumi-train-landed@5164952',
+    'BYPASS_MISSING:Integration:5164952:always', 'STRICT_OFF']);
   assert.deepEqual(s.items.fastForwardOnly.failed, ['NO_FAST_FORWARD_ONLY_RULESET']);
 });
 
-test('N11 pre-click (public train): both train Apps on the bypass list of #292 and of the staging ruleset, nobody else', async () => {
+test('N11 pre-click (public train): #292 bypass has only 5164952, the staging ruleset lets the two train Apps through, nobody else', async () => {
   const w = clickWorld();
   assert.equal((await w.run('pre-click')).items.staging.pass, true);
   w.rulesets.get(MAIN_RULESET_ID).bypass_actors.pop();
