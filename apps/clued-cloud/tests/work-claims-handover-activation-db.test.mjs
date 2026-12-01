@@ -94,8 +94,8 @@ test('qualified activation drains legacy execution, preserves private holder and
     // Only the isolated fixture's database owner calls this. Production needs
     // a separately approved exact migration bound to real consumer evidence.
     assert.equal((await admin.query('select clued_private.work_claim_execution_activate_v1($1) v',['f'.repeat(40)])).rows[0].v.status,'activated');
-    assert.ok((await command({action:'revocations_list'})).revocations.some(row=>row.head_sha==='d'.repeat(40)),
-      'historical metered head without a modern admission must be explicitly revoked');
+    assert.ok(!(await command({action:'revocations_list'})).revocations.some(row=>row.head_sha==='d'.repeat(40)),
+      'historical metered head on a released claim is not drained again');
     assert.ok((await command({action:'revocations_list'})).revocations.some(row=>row.head_sha==='e'.repeat(40)
       && row.pr_ref===null && row.workflow==='clued-g4-database.yml'),'unbound dispatch uses its actual target');
     assert.deepEqual((await admin.query(`select claim_id,fence,lease_version,lease_key_hash,bound_pr,admitted_heads,renewals,
