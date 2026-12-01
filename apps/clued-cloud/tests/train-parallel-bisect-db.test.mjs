@@ -110,3 +110,18 @@ test('己″ 服务端：并行二分函数不对任何 API 角色开放，且�
   assert.match(openTarget.indexdef, /parent_batch_id IS NULL/);
   assert.match(openChild.indexdef, /\(\(\(members -> 0\) ->> 'pr'::text\)\)/);
 });
+
+test('己″ 服务端：批视图带出 checksStartedAt；未定作废（TRAIN_CHECK_UNDETERMINED）可清、不减批上限', async t => {
+  const { d, hx, items } = await setup(t, [1811, 1812]);
+  const staged = await d.stage(hx, items);
+  assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
+  assert.ok(Number.isFinite(Date.parse(staged.checksStartedAt ?? '')), JSON.stringify(staged));
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+  const cleanup = await d.command(hx, 'batch_cleanup', { ...batchOf(acquired), reason: 'TRAIN_CHECK_UNDETERMINED',
+    observedBaseSha: staged.baseSha, testSha: staged.testSha });
+  assert.equal(cleanup.state, 'invalidated', JSON.stringify(cleanup));
+  const { batch_max: limit } = await d.one(d.admin, `select batch_max from clued_private.ci_train_batch_limit_v1
+    where user_id=$1 and project_id=$2 and repository_id=$3 and target_branch=$4`,
+  [d.user, d.project, d.repositoryId, 'main']);
+  assert.equal(limit, 5, '未定作废不是红，不减批上限');
+});
