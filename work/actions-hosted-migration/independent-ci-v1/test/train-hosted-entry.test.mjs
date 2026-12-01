@@ -696,6 +696,28 @@ test('己″ ④ 夹具里有排队中的作业：第二半不推，直到队列
   assert.equal(w.effects.staging.length, 3, '队列空后第二半才推');
 });
 
+// 12-01 #1464：封批那一拍在推暂存前断了（托管 RPC 500），留下没有父批的 sealed 批；之后每拍经 batch_acquire 重取它，服务端给的
+// isPrefix 是 false，被“第二半子批让行”的排队闸拦下，只要别处有排队作业就静默跳过，批一直推不出去。让行只对二分出来的第二半。
+test('己″ ⑤ 顶层批封批后那一拍断在推暂存前：下一拍重取它，有排队中的作业也照推暂存', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  const server = w.server;
+  let crash = true;
+  w.server = async payload => {
+    if (crash && payload.action === 'staging_prepare') { crash = false; throw new Error('hosted_train_rpc_500'); }
+    return server(payload);
+  };
+  await hostedTick(w, [], { strictLog: false }).catch(() => {});
+  assert.equal(w.batch?.state, 'sealed');
+  assert.equal(w.batch?.parentBatchId ?? null, null);
+  assert.equal(w.effects.staging.length, 0);
+  w.queuedJobs = 1;
+  t.mock.timers.tick(91_000);
+  await hostedTick(w, [], { strictLog: false });
+  assert.equal(w.effects.staging.length, 1, '重取的顶层批不给排队让行');
+  assert.equal(w.refs.staging, w.effects.staging[0]);
+});
+
 test('己″ PR-B 前绿后红：前半落地、后半拆两半，#3 被踢出、#4 改基后落地', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: FOUR, parallel: true });
