@@ -374,7 +374,8 @@ HOSTED_SCAFFOLD_JOBS = {
             "clued-cloud-tests": "3433a114f199e01f5090c8451590800bfa787fba8f7ce9058023a5da4c1f189c",
             "ci-suites-shard": "9ff902d7744f0fdca55773813fe9231496704c2c688617ca94941b0de453a603",
             "ci-suites": "d399983081dfaae15c60fb914459b36527232bdf05afe446bd86ee28d913d55a",
-            "migration-verify-shard": "d64f0ca4e276880dc3ccfb5f0f045c98ad7bf7d1fabde65dc64b40c45d9fda96",
+            # Task daccd632：迁移验证分片上限 30→90（改可信入口的 PR 同片跑两遍；was d64f0ca4…）。
+            "migration-verify-shard": "536c0f904cba5adfa118d2b58bdee90c05e64e14b36733559614d20f201500e6",
             "migration-verify": "904c4acb48620fc80956c1d6b12af3da6e3affd75ddef7678cfa95d9d2ad848a",
             "ci-suites-windows-shard": "75ebbe40b2d3a0c5a3fa2a1a72b49a3928abe320726e135d39db4584b61411f6",
             "ci-suites-windows": "631d2d443a0c9720a84e33338a2a02c08bf73cb6542a0ecdca7843b566e33c1f",
