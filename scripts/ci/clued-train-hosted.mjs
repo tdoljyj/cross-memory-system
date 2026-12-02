@@ -165,20 +165,20 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
 // The comment's body: the marker first (the port finds its own comment by it), then the head and the unmet conditions.
 const boardingBody = (headSha, lines, failed) => [BOARDING_COMMENT_MARKER,
   `上车门未过（head ${headSha.slice(0, 12)}），以下各项满足后下一拍进批：`, ...lines.map(line => `- ${line}`),
-  ...(failed ? ['', '有未通过项：本 PR 已退出队列，修好后推新提交重新入队。'] : [])].join('\n');
+  ...(failed ? ['', '有未通过项：仍在队里；修好推新提交即可；同一 head 上的检查重跑转绿后，下一拍自动上车。'] : [])].join('\n');
 
 // train.boardMember (K/ train-maintenance.mjs#observeSharedMember, boarding): the gate on one queued member. An unreadable head waits
-// ({ ready: false }); the comment is help, never a gate: a failed write is ignored. -> { ready: true } | { ready: false } |
-// { reason: 'BOARDING_CHECK_FAILED' } (a finished red verdict: the front goes back to the queue's owner).
+// ({ ready: false, boarding: true }); the comment is help, never a gate: a failed write is ignored. -> { ready: true } |
+// { ready: false, boarding: true } (E2: a finished red verdict or a still-waiting one — the member stays in the queue, skipped this tick).
 export async function hostedBoardMember({ github, comments, boarding, executorAppId, member, pull }) {
   let runs, checks;
   try {
     const workflows = [...new Set(boarding.map(entry => entry.workflow))];
     const [jobs, read] = await Promise.all([github.readHeadWorkflowJobs({ headSha: member.headSha, workflows }), github.readChecks(member.headSha)]);
-    if (jobs?.complete !== true || read?.complete !== true) return { ready: false };
+    if (jobs?.complete !== true || read?.complete !== true) return { ready: false, boarding: true };
     ({ runs } = jobs);
     ({ checks } = read);
-  } catch { return { ready: false }; }
+  } catch { return { ready: false, boarding: true }; }
   const { lines, failed } = boardingVerdict({ boarding, runs, checks, pull, executorAppId });
   const note = async body => { try { await comments?.upsertBoardingComment({ pr: member.pr, body, create: lines.length > 0 }); } catch {} };
   if (!lines.length) {
@@ -186,7 +186,7 @@ export async function hostedBoardMember({ github, comments, boarding, executorAp
     return { ready: true };
   }
   await note(boardingBody(member.headSha, lines, failed));
-  return failed ? { reason: 'BOARDING_CHECK_FAILED' } : { ready: false };
+  return { ready: false, boarding: true };
 }
 
 // The hosted executor joins no first queue itself: the server queues a member when the hosted admission passes.
@@ -263,16 +263,31 @@ export function hostedTickFailure(result) {
 }
 
 // PR-B（PLAN-ji2-gaps-20261201 §4）：一拍先给 S 上跑完的运行记不稳账，再走列车 tick；记账失败只多一行日志，不拦一拍。
+// T1 (PLAN-pr-to-merge-latency-20261202 §2 T1): every tick re-runs the admission of an open PR whose admission check failed with
+// train_not_queued (hostedRequeue), not only a scheduled one. T3 (§2 T3): a scheduled tick that pushed the train (staging_send,
+// landing_send) means the event that should have fired is missing: one schedule_progress log line, kept as a defect record.
+const TRAIN_PROGRESS_ACTIONS = Object.freeze(['staging_send', 'landing_send']);
 export async function hostedBeat({ actions, rpc, repository, log = console.log, transport, openTransport = null, github, landing, job, layerOfPaths,
   executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT, comments = null, clock = Date.now, live = () => {},
-  jobsQueued = async () => 0 }) {
+  jobsQueued = async () => 0, event = null }) {
   try { await recordTrainFlaky({ actions, rpc, repository, log }); }
   catch (e) { log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   const t = transport ?? (typeof openTransport === 'function' ? await openTransport() : null);
-  return hostedTrainTick({ transport: t, github, landing, job, layerOfPaths, executorAppId, boarding, comments, clock, live, jobsQueued });
+  const progressed = [];
+  const watched = t && typeof t.command === 'function' ? { ...t, command: async payload => {
+    try { return await t.command(payload); }
+    finally { if (TRAIN_PROGRESS_ACTIONS.includes(payload?.action)) progressed.push(payload.action); }
+  } } : t;
+  try {
+    return await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, comments, clock, live, jobsQueued });
+  } finally {
+    await hostedRequeue({ actions, log });
+    if (event === 'schedule' && progressed.length)
+      log(JSON.stringify({ schedule_progress: '本该触发的事件缺了', actions: [...new Set(progressed)] }));
+  }
 }
 
-// C6: a scheduled tick re-runs the admission run of an open PR whose admission check failed with train_not_queued (same head, at most 3
+// C6 (T1): every tick re-runs the admission run of an open PR whose admission check failed with train_not_queued (same head, at most 3
 // attempts). An aid only: any failure is one log line.
 export async function hostedRequeue({ actions, log = console.log }) {
   try {
@@ -374,8 +389,8 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
   const job = makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: repository, runId: hostedRunId(env), mode: 'on', onSince: iso(now),
     sweep: 'off', sourceManifestSha256: source, createdAt: iso(now) });
   const result = await hostedBeat({ actions, rpc, repository, openTransport: () => openHostedTransport({ rpc, repository, repositoryId,
-    sourceManifestSha256: source }), github, landing, job, layerOfPaths, executorAppId: appId, boarding, comments, clock, jobsQueued });
-  if (env.GITHUB_EVENT_NAME === 'schedule') await hostedRequeue({ actions, log: console.log });
+    sourceManifestSha256: source }), github, landing, job, layerOfPaths, executorAppId: appId, boarding, comments, clock, jobsQueued,
+    event: env.GITHUB_EVENT_NAME ?? null });
   console.log(JSON.stringify({ stage10: result.stage10, stage8: result.stage8, reason: result.reason ?? null, missing: result.missing ?? null, source }));
   return result;
 }

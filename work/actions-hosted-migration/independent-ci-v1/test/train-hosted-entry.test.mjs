@@ -57,8 +57,8 @@ import { runTrain, sharedBatchEffects, sharedTrainRuntime } from '../src/indepen
 import { createSharedTrainPorts } from '../src/independent-control-checks-v2/train-shared-ports.mjs';
 import { createProductionControlPublisherV2 } from '../src/independent-control-checks-v2/publisher.mjs';
 import * as hostedEntry from '../../../../scripts/ci/clued-train-hosted.mjs';
-import { HOSTED_EXECUTOR_APP_ID, HOSTED_TRAIN_ACTION, HOSTED_TRAIN_RPC, HOSTED_TRAIN_LANDING, HOSTED_TRAIN_TRIGGERS, hostedTrainSource, hostedTrainTick,
-  openHostedTransport } from '../../../../scripts/ci/clued-train-hosted.mjs';
+import { HOSTED_EXECUTOR_APP_ID, HOSTED_TRAIN_ACTION, HOSTED_TRAIN_RPC, HOSTED_TRAIN_LANDING, HOSTED_TRAIN_TRIGGERS, hostedBoardMember,
+  hostedTrainSource, hostedTrainTick, openHostedTransport } from '../../../../scripts/ci/clued-train-hosted.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const REPO = 'tdoljyj/cross-memory-system', REPOSITORY_ID = 1334673495;
@@ -601,7 +601,7 @@ async function nodeTick(w) {
 
 // The hosted entry: its transport over the Clued RPC (one action of clued_work_verify_v1), then one tick.
 async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, landing = w.landing, github = w.github, full = false,
-  layerOfPaths = () => 'code', recordFlaky = true } = {}) {
+  layerOfPaths = () => 'code', recordFlaky = true, actions = null, event = null, log = () => {} } = {}) {
   const trainRpc = async (name, input) => {
     rpcCalls.push([name, input.action]);
     assert.equal(input.repository_id, REPOSITORY_ID);
@@ -622,7 +622,7 @@ async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, land
   const args = { transport, github, landing, job: trainJob(source), layerOfPaths, comments: w.commentPort, clock, executorAppId: EXECUTOR,
     jobsQueued: w.jobsQueued };
   const tick = hostedEntry.hostedBeat ?? (async params => params.transport && hostedTrainTick(params));
-  const result = await tick({ ...args, actions: w.flakyActions, rpc, repository: REPO, log: () => {} });
+  const result = await tick({ ...args, actions: actions ?? w.flakyActions, rpc, repository: REPO, log, event });
   return full ? result : { stage10: result.stage10, stage8: result.stage8 };
 }
 
@@ -1060,17 +1060,19 @@ test('戊′ ① head 上 gitleaks 红、准入绿：不进批，PR 上列出“
   assert.equal(w.comments.has(41), false, 'a member past the gate gets no comment');
 });
 
-test('戊′ ② 同时缺两项：两项一次列全在同一条评论里，队首退回', async t => {
+test('戊′ ② 同时缺两项：两项一次列全在同一条评论里，队首留在队里（E2：不退队）', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
   w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'failure', trivy: 'failure' })];
   await hostedTick(w, []);
   assert.deepEqual(w.effects.batches, []);
-  assert.deepEqual(w.effects.returned, [41]);
+  assert.deepEqual(w.effects.returned, [], 'E2：不调用 returnMember');
   const { body, writes } = w.comments.get(41) ?? {};
   assert.match(body ?? '', /gitleaks 未通过/);
   assert.match(body, /trivy 未通过/);
   assert.doesNotMatch(body, /contract-placement/);
+  assert.match(body, /仍在队里/);
+  assert.doesNotMatch(body, /已退出队列/);
   assert.equal(writes, 1);
 });
 
@@ -1577,9 +1579,10 @@ test('C6 定时拍补入队：run_attempt=1 对该准入运行发一次 rerun；
   assert.deepEqual(broken.posts, []);
 });
 
-test('C6 补入队只在 schedule 的定时拍上调用（非 schedule 的拍不发）', () => {
+test('C6/T1 补入队每一拍都执行：入口不再用 GITHUB_EVENT_NAME 判断（修前：只在 schedule 的定时拍上调用）', () => {
   const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
-  assert.match(entry, /^.*GITHUB_EVENT_NAME === 'schedule'.*hostedRequeue\(/m);
+  assert.doesNotMatch(entry, /GITHUB_EVENT_NAME === 'schedule'[^;]*hostedRequeue/);
+  assert.match(entry, /await hostedRequeue\(\{ actions, log \}\)/);
 });
 
 // S8 第 3 条（PLAN-train-queue-chain-20261202 §5 S8#3）：work_pending 的 held 放进 facts，并对每个 held 的 PR 调一次 note，
@@ -1675,4 +1678,84 @@ test('S6 列车每拍给队列成员与在批成员续租 120 分钟；任一步
   assert.deepEqual(refused.effects.batches, [MEMBERS.map(m => m.pr)], '续租被拒：这一拍照常成批');
   assert.deepEqual(refused.extended, []);
   assert.ok(refused.log.includes('work_release'), '被拒也释放');
+});
+
+// E2（PLAN-pr-to-merge-latency-20261202 §2 E2）：上车门红或还在等的成员留在队里、跳过本批，本拍不中止、不退队。
+// 修前红：红的队首会 returnMember 退队并 return waiting()，等待中的队首会 break，都组不成 [B]。
+test('E2 ① 队首上车门红：跳过不退队，本拍组成 [B]，A 仍在队里，未调用 returnMember', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'failure' })];
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, [[42]], '只组已上车的 B');
+  assert.deepEqual(w.effects.returned, [], '不调用 returnMember');
+  assert.ok(w.queued.some(m => m.pr === 41), 'A 仍在队里');
+  assert.equal(w.effects.staging.length, 1);
+});
+
+test('E2 ② 队首上车门还在等：跳过本批，本拍组成 [B]', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'pending' })];
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, [[42]]);
+  assert.deepEqual(w.effects.returned, []);
+  assert.ok(w.queued.some(m => m.pr === 41), 'A 仍在队里');
+});
+
+// E2 ③（修前红：遇红返回 { reason: 'BOARDING_CHECK_FAILED' } 且评论写“已退出队列”）。
+test('E2 ③ hostedBoardMember 遇红返回 ready:false 不退队，评论没有“已退出队列”', async () => {
+  const head = sha('gate red head');
+  const boardingList = [{ check: 'gitleaks', workflow: BOARDING_WF, job: 'gitleaks', app: ACTIONS }];
+  const github = {
+    readHeadWorkflowJobs: async () => ({ complete: true, runs: { [BOARDING_WF]: boardingRun({ gitleaks: 'failure' }) } }),
+    readChecks: async () => ({ complete: true, checks: [{ id: 91, name: 'kooyumi-admission-verified', head_sha: head,
+      app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }),
+  };
+  const bodies = [];
+  const comments = { upsertBoardingComment: async ({ body }) => { bodies.push(body); return { changed: true }; } };
+  const gate = await hostedBoardMember({ github, comments, boarding: boardingList, executorAppId: EXECUTOR,
+    member: { pr: 41, headSha: head }, pull: { number: 41, state: 'open', draft: false, head: { sha: head } } });
+  assert.equal(gate.ready, false);
+  assert.equal(gate.reason, undefined, '不再用 BOARDING_CHECK_FAILED 退队');
+  assert.equal(bodies.length, 1);
+  assert.match(bodies[0], /gitleaks 未通过/);
+  assert.match(bodies[0], /仍在队里/);
+  assert.doesNotMatch(bodies[0], /已退出队列/);
+});
+
+// T1（PLAN-pr-to-merge-latency-20261202 §2 T1）：hostedRequeue 每一拍都执行，不再只在定时拍执行。
+// 修前红：只有定时拍补入队，非 schedule 的拍 posts 为空。
+test('T1 workflow_run 触发的一拍（非定时）也对 train_not_queued 发起准入重跑', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  const HEAD = sha('requeue head');
+  const posts = [];
+  const actions = {
+    async getJson(route) {
+      if (route === '/pulls?state=open&per_page=100') return [{ number: 7, draft: false, head: { sha: HEAD } }];
+      if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&per_page=100`)
+        return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion: 'failure', output: { summary: 'train_not_queued:executor_missing' } }] };
+      if (route === `/actions/workflows/clued-work-admission.yml/runs?head_sha=${HEAD}&per_page=1`)
+        return { workflow_runs: [{ id: 555, status: 'completed', run_attempt: 1 }] };
+      return { total_count: 0, workflow_runs: [], artifacts: [] };
+    },
+    async post(route) { posts.push(route); return {}; },
+  };
+  await hostedTick(w, [], { actions, event: 'workflow_run' });
+  assert.deepEqual(posts, ['/actions/runs/555/rerun']);
+});
+
+// T3（PLAN-pr-to-merge-latency-20261202 §2 T3）：定时拍推进了列车（合成或落地）说明本该触发的事件缺了，记一条 schedule_progress。
+// 修前红：没有任何 schedule_progress 记录。
+test('T3 定时拍推了暂存：留下 schedule_progress 记录“本该触发的事件缺了”', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  const logs = [];
+  await hostedTick(w, [], { event: 'schedule', log: line => logs.push(line) });
+  assert.equal(w.effects.staging.length, 1, '定时拍推进了列车（推暂存）');
+  const note = logs.map(line => { try { return JSON.parse(line); } catch { return null; } })
+    .find(entry => entry && typeof entry.schedule_progress === 'string');
+  assert.ok(note, `没有 schedule_progress 记录：${JSON.stringify(logs)}`);
+  assert.match(note.schedule_progress, /本该触发的事件缺了/);
 });

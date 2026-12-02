@@ -147,6 +147,9 @@ export async function runTrain(ports) {
   catch (e) { if (fx.n > 0) throw Object.assign(e instanceof Error ? e : new Error(String(e)), { sideEffects: fx.n }); throw e; }
 }
 
+// The kinds of pending work one tick may walk (activate, compose, stage, reconcile, adopt): T2's step cap per tick.
+const MAINTENANCE_STEPS_MAX = 5;
+
 async function runSharedLandingMaintenance({ job, github, landing, trainLanding, trainV2: native, clock = Date.now, assertLive = () => {} }, fx, startedAt) {
   const facts = (onDuty, decision, actions = NO_ACTIONS) => ({ facts: trainFacts({ mode: job.mode, at: isoOf(startedAt),
     onDuty, decision, actions, holders: [], mainSha: null, rules: null, front: null, revoke: [], ledger: null }), sideEffects: fx.n });
@@ -154,46 +157,56 @@ async function runSharedLandingMaintenance({ job, github, landing, trainLanding,
   if (job.mode !== 'on' || job.sweep === 'gate' || trainLanding?.landing !== 'push' || trainLanding.unreadable || !landing)
     return facts(false, 'NOT_ON_DUTY');
 
-  const work = await native.readMaintenance({ runId: job.runId });
-  if (work?.kind === 'idle') return facts(true, 'NO_FRONT');
-  const { batch } = work ?? {};
-  if (!validTrainMembers(batch?.members) || batch.scope?.repositoryId !== native.repositoryId || batch.scope?.targetBranch !== 'main'
-    || batch.sourceSha256 !== job.sourceManifestSha256 || trainBatchKey({ ...batch.scope, baseSha: batch.baseSha, members: batch.members,
-      sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion }) !== batch.batchId)
-    fail(TRAIN_FAILURE.LEASE_STALE.resident);
   const counted = { ...landing };
   for (const method of ['createGenerationMarker', 'activateGeneration', 'invalidateGeneration', 'prepareBatchTmp', 'mergeIntoBatchTmp', 'stageIntent']) {
     counted[method] = async value => { assertLive(); fx.n++; return landing[method](value); };
   }
-  const ports = { batch, github, landing: counted, native, clock };
-  switch (work.kind) {
-    case 'activate':
-      if (await native.atomicLandingQualified({ repository: job.repo, appId: APP_ID }) !== true) fail(TRAIN_FAILURE.LEASE_STALE.resident);
-      await activateTrainGeneration({ ...ports, prepared: work.activation });
-      break;
-    case 'compose':
-      await composeTrainV2Batch(ports);
-      break;
-    case 'stage':
-      await stageTrainV2Batch(ports);
-      break;
-    case 'reconcile':
-      if (!matchesLandingBatch(work.intent, batch)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
-      await reconcileTrainV2Landing({ ...ports, work });
-      break;
-    case 'adopt': {
-      const { receipt } = work;
-      if (!receipt?.receiptId || !matchesLandingBatch(receipt.intent, batch)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
-      const result = await adoptTrainReceipt({ receipt, native: { adoptMember: async member => {
-        assertLive();
-        fx.n++;
-        return native.adoptMember(member);
-      } }, readRefs: () => landing.readTrainRefs(), contains: (test, main) => trainMainContains(github, test, main),
-      readPull: pr => github.readPullRequest(pr) });
-      return facts(true, result.complete ? 'FRONT_ADOPTED' : 'TRAIN_FRONT_NOT_PROVEN',
-        { ...NO_ACTIONS, adopted: result.complete });
+  // T2 (PLAN-pr-to-merge-latency-20261202 §2 T2): one tick walks the whole to-do: after each step it reads the pending work again
+  // and stops only at idle (or at adopt, which ends the batch and returns). The step count is capped by the kinds of to-do (5:
+  // activate, compose, stage, reconcile, adopt).
+  // A step that left the same to-do on the same batch made no progress (e.g. staging runs still running): stop, the next tick retries.
+  let previous = null;
+  for (let steps = 0; steps < MAINTENANCE_STEPS_MAX; steps++) {
+    const work = await native.readMaintenance({ runId: job.runId });
+    if (work?.kind === 'idle') return facts(true, 'NO_FRONT');
+    const { batch } = work ?? {};
+    const signature = `${work?.kind}|${batch?.batchId}`;
+    if (signature === previous) break;
+    previous = signature;
+    if (!validTrainMembers(batch?.members) || batch.scope?.repositoryId !== native.repositoryId || batch.scope?.targetBranch !== 'main'
+      || batch.sourceSha256 !== job.sourceManifestSha256 || trainBatchKey({ ...batch.scope, baseSha: batch.baseSha, members: batch.members,
+        sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion }) !== batch.batchId)
+      fail(TRAIN_FAILURE.LEASE_STALE.resident);
+    const ports = { batch, github, landing: counted, native, clock };
+    switch (work.kind) {
+      case 'activate':
+        if (await native.atomicLandingQualified({ repository: job.repo, appId: APP_ID }) !== true) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+        await activateTrainGeneration({ ...ports, prepared: work.activation });
+        break;
+      case 'compose':
+        await composeTrainV2Batch(ports);
+        break;
+      case 'stage':
+        await stageTrainV2Batch(ports);
+        break;
+      case 'reconcile':
+        if (!matchesLandingBatch(work.intent, batch)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+        await reconcileTrainV2Landing({ ...ports, work });
+        break;
+      case 'adopt': {
+        const { receipt } = work;
+        if (!receipt?.receiptId || !matchesLandingBatch(receipt.intent, batch)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+        const result = await adoptTrainReceipt({ receipt, native: { adoptMember: async member => {
+          assertLive();
+          fx.n++;
+          return native.adoptMember(member);
+        } }, readRefs: () => landing.readTrainRefs(), contains: (test, main) => trainMainContains(github, test, main),
+        readPull: pr => github.readPullRequest(pr) });
+        return facts(true, result.complete ? 'FRONT_ADOPTED' : 'TRAIN_FRONT_NOT_PROVEN',
+          { ...NO_ACTIONS, adopted: result.complete });
+      }
+      default: fail(TRAIN_FAILURE.LEASE_STALE.resident);
     }
-    default: fail(TRAIN_FAILURE.LEASE_STALE.resident);
   }
   return facts(true, 'TRAIN_FRONT_BATCH_RUNNING');
 }
@@ -375,8 +388,9 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       if (!member || ready.some(m => m.pr === member.pr || m.headSha === member.headSha)) break;
       if (row.solo === true && ready.length) break;
       const observation = await observeSharedMember({ member, job, github, train, baseSha: mainSha, boarding: true });
-      // A rider that has not boarded ends the batch where it stands (the members before it board); a front that failed it goes back.
-      if (observation.boarding && ready.length) break;
+      // E2 (PLAN-pr-to-merge-latency-20261202 §2): a member still waiting at the gate, or judged red on it, stays in the queue and
+      // is skipped this tick: not in this batch, never returned, the batch keeps forming behind it.
+      if (observation.boarding) continue;
       if (observation.reason) {
         if (typeof train.returnMember === 'function') { fx.n++; await train.returnMember({ member, baseSha: mainSha, reason: observation.reason }); }
         return waiting();
