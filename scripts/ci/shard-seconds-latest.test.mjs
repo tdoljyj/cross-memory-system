@@ -221,3 +221,59 @@ test('命令行：有表写 shard_seconds=<单行 JSON> 并打印 运行/键/摘
   assert.equal(readFileSync(output, 'utf8'), 'shard_seconds=\n', 'an empty value falls back to the repository table');
   assert.match(without.stdout, /^shard-seconds-latest: 没有 GITHUB_TOKEN/m);
 });
+
+// The jobs and steps of one workflow, read as text (no YAML parser, no new dependency): a job starts at a two-space key, a
+// step at a six-space list item.
+const workflowJobs = (text) => {
+  const jobs = new Map();
+  let id = null;
+  const lines = [];
+  for (const line of text.split('\n')) {
+    const key = /^ {2}([a-z][a-z0-9-]*):\s*$/.exec(line);
+    if (key) {
+      if (id) jobs.set(id, lines.join('\n'));
+      id = key[1];
+      lines.length = 0;
+    }
+    if (id) lines.push(line);
+  }
+  if (id) jobs.set(id, lines.join('\n'));
+  return jobs;
+};
+const stepsOf = (job) => job.split(/\n {6}- /).slice(1);
+
+// Block G2 (task 1c677eab): both sharded required-test workflows compute the shard seconds table once, in the place job,
+// publish it as a place output and hand it to the step that runs --run-selected in every shard job. Before the wiring these
+// assertions hold in neither file.
+test('两份必需检查工作流：place 一步算出 shard_seconds 并由 outputs 传出，每个跑 --run-selected 的步骤都取 needs.place 的表', () => {
+  const cases = [
+    ['.github/workflows/clued-required-tests.yml', 'clued-required-tests.yml',
+      ['clued-cloud-tests', 'ci-suites', 'migration-verify']],
+    ['.github/workflows/clued-required-tests-windows.yml', 'clued-required-tests-windows.yml', ['ci-suites-windows']],
+  ];
+  for (const [file, workflow, sharded] of cases) {
+    const text = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+    const jobs = workflowJobs(text);
+    const place = jobs.get('place');
+    assert.ok(place, `${file}: the place job`);
+    // One auxiliary step that computes the table, may fail without failing the job, and reads this workflow's own runs.
+    const compute = stepsOf(place).find((step) => /(?:^|\n) *id: shard_seconds\n/.test(step));
+    assert.ok(compute, `${file}: place has a step with id: shard_seconds`);
+    assert.match(compute, /\n {8}continue-on-error: true\n/, `${file}: the auxiliary step never fails the job`);
+    assert.ok(compute.includes(`CLUED_SHARD_WORKFLOW: ${workflow}`), `${file}: it reads ${workflow} runs`);
+    // The table is published once, as a place output every shard job takes from needs.place.
+    assert.ok(place.includes('\n      shard_seconds: ${{ steps.shard_seconds.outputs.shard_seconds }}\n'),
+      `${file}: place.outputs has shard_seconds`);
+    // Not one --run-selected step may be left out.
+    const wired = [];
+    for (const [id, job] of jobs) {
+      for (const step of stepsOf(job)) {
+        if (!/--run-selected /.test(step)) continue;
+        wired.push(id);
+        assert.ok(step.includes('\n          CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}\n'),
+          `${file}/${id}: the --run-selected step takes the table place computed`);
+      }
+    }
+    assert.deepEqual([...new Set(wired)].sort(), [...sharded].sort(), `${file}: every shard job is wired, and nothing else`);
+  }
+});

@@ -64,6 +64,7 @@ jobs:
       linux: ${{ steps.place.outputs.linux }}
       linux_docker: ${{ steps.place.outputs.linux_docker }}
       windows: ${{ steps.place.outputs.windows }}
+      shard_seconds: ${{ steps.shard_seconds.outputs.shard_seconds }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -78,6 +79,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/clued-place.mjs
+      - id: shard_seconds
+        # 块 G（PLAN-train-v3-converged-20261202 第 1 节第 2 条）：各分片按 main 最近一次全绿运行的实测时长装箱；辅助步骤，出错只是不做。
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CLUED_SHARD_WORKFLOW: clued-required-tests.yml
+        run: |
+          if [ -f scripts/ci/shard-seconds-latest.mjs ]; then node scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
 
   clued-cloud-tests:
     name: ${{ format('clued-cloud-tests-shard-{0}', matrix.shard) }}
@@ -275,6 +285,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
           CLUED_UNDER_TEST: "1"
+          CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           status=0
           node "$SELECTOR" --run-selected clued-cloud-tests --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
@@ -408,6 +419,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
           # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
           CLUED_UNDER_TEST: "1"
+          CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           status=0
           node "$SELECTOR" --run-selected ci-suites --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
@@ -535,6 +547,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
           CLUED_UNDER_TEST: "1"
+          CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           status=0
           node "$SELECTOR" --run-selected migration-verify --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
