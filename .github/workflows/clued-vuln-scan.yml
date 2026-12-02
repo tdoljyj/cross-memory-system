@@ -1,0 +1,162 @@
+name: clued-vuln-scan
+
+# main 依赖漏洞的每日登记（PLAN-pr-to-merge-latency-20261202 §2 E1，修订 13）：上车门 clued-boarding 的 trivy 作业只判
+# 一个 PR 新引入的漏洞（scripts/ci/trivy-new-findings.mjs），main 原有的漏洞不再拦住每个 PR。这里每天对 main 全树
+# 扫一次（另可手动触发）：有 HIGH/CRITICAL 时作业红，并用 gh issue 开或更新一个标题固定的 issue
+# （“main 依赖漏洞（clued-vuln-scan）”），把这批已知漏洞登记在案。扫描容器、DB 与 checks bundle 的准备与
+# clued-boarding 的 trivy 作业逐字一致；只有判定与登记是这里自己的。
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: main-vuln-scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Configure job temporary storage
+        uses: ./.github/actions/ci-temporary-storage
+      - name: Refuse symlinks, submodules and other non-regular tree entries
+        run: |
+          set -eu
+          git ls-tree -r -z --full-tree HEAD > "$RUNNER_TEMP/clued-trivy-tree"
+          if tr '\0' '\n' < "$RUNNER_TEMP/clued-trivy-tree" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then
+            echo "::error title=clued-vuln-scan::the tree has a symlink, submodule or other non-regular entry"
+            exit 1
+          fi
+          git ls-files -z > "$RUNNER_TEMP/clued-trivy-paths"
+          if grep -qzE '[\\:[:cntrl:]]|.{4096,}' "$RUNNER_TEMP/clued-trivy-paths"; then
+            echo "::error title=clued-vuln-scan::a path has a backslash, colon or control character, or is too long"
+            exit 1
+          fi
+          if grep -qziE '\.(jar|war|ear|par)$' "$RUNNER_TEMP/clued-trivy-paths"; then
+            echo "::error title=clued-vuln-scan::a Java archive needs the Java DB the local role does not prepare"
+            exit 1
+          fi
+          test "$(tr -cd '\0' < "$RUNNER_TEMP/clued-trivy-paths" | wc -c)" -le 100000
+      - name: Snapshot the tree for the scanners
+        run: |
+          set -eu
+          snap="$RUNNER_TEMP/clued-trivy-snapshot"
+          mkdir "$snap"
+          git ls-files -z | tar --null --no-recursion -T - -cf - | tar -xf - -C "$snap"
+          chmod -R a+rX "$snap"
+      - name: Prepare the vulnerability DB and the pinned checks bundle
+        timeout-minutes: 10
+        env:
+          TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9
+          CHECKS_DIGEST: sha256:b0e12d009b01dcc8ca2ebbc199b9caf3922491978d21c17b61c1d7f6dc75220b
+        run: |
+          set -eu
+          docker pull --quiet "$TRIVY_IMAGE" > /dev/null
+          cache_run() {
+            docker run --rm --pull=never --network=host --ipc=private --cgroupns=private --user=65532:65532 --read-only \
+              --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \
+              --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \
+              --env=TMPDIR=/scratch --env=GODEBUG=http2client=0 \
+              --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 "$@"
+          }
+          read_back() {
+            docker run --rm --pull=never --network=none --user=65532:65532 --read-only --cap-drop=ALL \
+              --security-opt=no-new-privileges:true --mount "type=bind,src=$1,dst=/cache,readonly" --entrypoint "$2" "$TRIVY_IMAGE" "$3"
+          }
+          db=""
+          n=0
+          for repository in ghcr.io/aquasecurity/trivy-db:2 mirror.gcr.io/aquasec/trivy-db:2; do
+            for attempt in 1 2; do
+              n=$((n + 1)); stage="$RUNNER_TEMP/clued-trivy-db-$n"
+              mkdir -m 0777 "$stage"
+              if cache_run --mount "type=bind,src=$stage,dst=/cache,bind-propagation=rprivate" --workdir=/scratch \
+                --entrypoint /usr/local/bin/trivy "$TRIVY_IMAGE" \
+                fs --download-db-only --timeout 5m --cache-dir /cache --db-repository "$repository"; then
+                db="$stage"; break 2
+              fi
+            done
+          done
+          test -n "$db"
+          read_back "$db" /bin/cat /cache/db/metadata.json | python3 -I -B -c 'import json,sys,time; m=json.load(sys.stdin); now=time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()); u, n = m["UpdatedAt"], m["NextUpdate"]; sys.exit(0 if m.get("Version") == 2 and u.endswith("Z") and n.endswith("Z") and u[:19] <= now < n[:19] else 1)'
+          checks="$RUNNER_TEMP/clued-trivy-checks"; empty="$RUNNER_TEMP/clued-trivy-empty"
+          mkdir -m 0777 "$checks"
+          mkdir "$empty"
+          cache_run --mount "type=bind,src=$checks,dst=/cache,bind-propagation=rprivate" \
+            --mount "type=bind,src=$empty,dst=/empty,readonly,bind-propagation=rprivate" --workdir=/scratch \
+            --entrypoint /usr/local/bin/trivy "$TRIVY_IMAGE" \
+            fs --cache-dir /cache --checks-bundle-repository "ghcr.io/aquasecurity/trivy-checks@$CHECKS_DIGEST" \
+            --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 /empty
+          read_back "$checks" /bin/cat /cache/policy/metadata.json | python3 -I -B -c 'import json,sys; m=json.load(sys.stdin); sys.exit(0 if m.get("Digest") == sys.argv[1] and m.get("MajorVersion") == 2 and m.get("CustomBuild") is not True else 1)' "$CHECKS_DIGEST"
+          read_back "$checks" /bin/ls -R /cache/policy/content | grep -q '\.rego$'
+          echo "CLUED_TRIVY_DB=$db/db" >> "$GITHUB_ENV"
+          echo "CLUED_TRIVY_POLICY=$checks/policy" >> "$GITHUB_ENV"
+      - name: Vulnerabilities (HIGH/CRITICAL) and the fixed issue body
+        id: vulns
+        timeout-minutes: 5
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/clued-vuln-scan-findings.json"
+          docker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \
+            --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \
+            --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \
+            --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \
+            --mount "type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
+            --mount "type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
+            --workdir=/scratch --entrypoint /usr/local/bin/trivy \
+            ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \
+            fs --skip-db-update --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --format json \
+            --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo > "$out"
+          body="$RUNNER_TEMP/clued-vuln-scan-issue.md"
+          python3 -I -B - "$out" "$body" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import sys
+          report = json.load(open(sys.argv[1]))
+          rows = sorted(
+              (t.get("Target") or "?", v.get("PkgName") or "?", v.get("VulnerabilityID") or "?",
+               v.get("Severity") or "?", v.get("Title") or "")
+              for t in (report.get("Results") or [])
+              for v in (t.get("Vulnerabilities") or []))
+          with open(sys.argv[2], "w", encoding="utf-8") as out:
+              out.write("main 依赖漏洞（clued-vuln-scan）：main 当前的 HIGH/CRITICAL 依赖漏洞登记。\n\n")
+              out.write("%s\n\n" % sys.argv[3])
+              for target, pkg, vid, severity, title in rows:
+                  out.write("- `%s` `%s` %s (%s): %s\n" % (target, pkg, vid, severity, title))
+          with open(sys.argv[4], "a", encoding="utf-8") as output:
+              output.write("red=%s\n" % ("true" if rows else "false"))
+          PY
+      - name: Open or update the fixed issue
+        if: steps.vulns.outputs.red == 'true'
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          title='main 依赖漏洞（clued-vuln-scan）'
+          body="$RUNNER_TEMP/clued-vuln-scan-issue.md"
+          number=$(gh issue list --state open --limit 200 --json number,title \
+            --jq '.[] | select(.title == "main 依赖漏洞（clued-vuln-scan）") | .number' | head -n 1 || true)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file "$body"
+          else
+            gh issue create --title "$title" --body-file "$body"
+          fi
+      - name: Fail on HIGH/CRITICAL findings
+        env:
+          RED: ${{ steps.vulns.outputs.red }}
+        run: |
+          set -eu
+          test "$RED" = false

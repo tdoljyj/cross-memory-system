@@ -362,8 +362,8 @@ HOSTED_SCAFFOLD_SOURCE = "61b65d61"
 HOSTED_SCAFFOLD_PREFIX = "hosted-"
 HOSTED_SCAFFOLD_JOBS = {
     "hosted-required.yml": {
-        # Task 788c2598：说明协议 v2 的 staging push 跳过托管作业（was 2f80faac…）。
-        "control_sha256": "6aef517687464cb885a6eb1a49fdecf22e9bc542bea60a93d815e47a24919d86",
+        # 缺陷 216：去掉 clued-train/staging push 触发（was 6aef5176…）。
+        "control_sha256": "63de856457af38c0b0f141a2e29259e5c97ff32316c3b55d8a2df11616f9cc3f",
         "jobs": {
             # Task 788c2598：12 个作业都在协议 v2 的 staging push 上跳过（was a854461e…, d4e57974…,
             # 333a1966…, e94c5620…, 93216a63…, 24e2cf81…, 3a212b51…, 4e9fc891…, ddc24fc7…,
@@ -428,7 +428,7 @@ HOSTED_SCAFFOLD_JOBS = {
 # not have, so that file's jobs run on LONG_TERM_HOSTED_RUNNERS' label, the same as hosted-required.yml's light jobs.
 LONG_TERM_HOSTED_SOURCE = "3ba39ac0"
 LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
-LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04"}
+LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04"}
 LONG_TERM_HOSTED_JOBS = {
     "clued-train-hosted.yml": {
         # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
@@ -439,11 +439,21 @@ LONG_TERM_HOSTED_JOBS = {
         }
     },
     "clued-boarding.yml": {
-        "control_sha256": "9cae55bb78b25edcf5b016e0cff6c9563b9c8458ad35648cab86985039ffd312",
+        # E1（PLAN-pr-to-merge-latency-20261202 §2）: the trivy job scans the PR's base and head and judges only the new
+        # HIGH/CRITICAL findings (was control 9cae55bb…, trivy 8de51f1f…; gitleaks and contract-placement keep their bytes).
+        "control_sha256": "baaac23d2686b95c726369f325cc1221db0096a9413176772209fa384c51a787",
         "jobs": {
             "gitleaks": "500793777df0ebdcd22e47346f930219c106e8908e82dc7cb474a5e84bad20cf",
-            "trivy": "8de51f1fde5e4e64593ce9287f355226cd7d2a9eed0a431a1c44c0a3176ac955",
+            "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee"
+        }
+    },
+    # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
+    # vulnerabilities (schedule + dispatch, the fixed-title issue "main 依赖漏洞（clued-vuln-scan）").
+    "clued-vuln-scan.yml": {
+        "control_sha256": "af59ecb4f8d137cdf752ae62fa20e5024462fd3e560e9e3107eef3955dca8e86",
+        "jobs": {
+            "scan": "5e7f7f963038aae4719ec4200574a74a7be40aeb6ddc4502acea2f6844043ddf"
         }
     }
 }
@@ -476,6 +486,10 @@ SINGLE_POOL_SOURCE = "3ba39ac0"
 SINGLE_POOL_PLACE_JOB = "place"
 SINGLE_POOL_ROUTE = re.compile(r"^\$\{\{ fromJSON\(needs\.place\.outputs\.(?:linux|linux_docker|windows)\) \}\}$")
 SINGLE_POOL_CONDITION = "needs.place.outputs.run == 'true'"
+# Defect 216: each placed job is a matrix of shards; the required name is carried by <job>-verdict, which waits for place
+# and that one job, runs whenever place said run, and takes the Linux route place chose.
+SINGLE_POOL_VERDICT_CONDITION = "always() && needs.place.outputs.run == 'true'"
+SINGLE_POOL_VERDICT_NEEDS = re.compile(r"^\[place, ([a-z0-9-]+)\]$")
 SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public' || github.ref == "
                              "'refs/heads/clued-train/staging-hosted') && 'ubuntu-slim' || "
                              "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}")
@@ -936,6 +950,12 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
                     and scalar(fields[job_id].get("needs", "")) == SINGLE_POOL_PLACE_JOB
                     and scalar(fields[job_id].get("if", "")) == SINGLE_POOL_CONDITION):
                 kind = "placed"
+            elif (filename in SINGLE_POOL_PLACEMENT and kind == "unknown" and "uses" not in fields[job_id]
+                    and SINGLE_POOL_ROUTE.fullmatch(fields[job_id].get("runs-on", "").strip())
+                    and scalar(fields[job_id].get("if", "")) == SINGLE_POOL_VERDICT_CONDITION
+                    and (verdict := SINGLE_POOL_VERDICT_NEEDS.fullmatch(scalar(fields[job_id].get("needs", ""))))
+                    and job_id == verdict[1] + "-verdict" and verdict[1] in fields):
+                kind = "placed-verdict"
             legacy_hash = entry["jobs"].get(job_id) if entry else None
             if legacy_hash:
                 observed.add((filename, job_id))
@@ -1003,7 +1023,7 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
                         reject(filename, "local call target is not the job's own workflow file in this tree", job_id)
             if kind == "unknown":
                 reject(filename, "unknown, dynamic, reusable or mixed runner route is prohibited", job_id)
-            elif kind in {"placed", "place", "local-call"}:
+            elif kind in {"placed", "placed-verdict", "place", "local-call"}:
                 pass
             elif kind != "self-hosted":
                 if not legacy_hash and not owner_hash and not scaffold_hash and not place_hash and not long_term_hash:
