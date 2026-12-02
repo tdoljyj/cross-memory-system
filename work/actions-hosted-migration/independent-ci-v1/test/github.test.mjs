@@ -535,3 +535,20 @@ test('readTrainStagingRun accepts a retried run attempt', async () => {
   const { port } = actionsTrainPort({ stagingAttempt: 2 });
   assert.equal(await port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11);
 });
+
+// 辛③ 名单隐藏那一支（readRuleBypass）：GitHub 只给能编辑规则集的调用者看 bypass 名单，隐藏时 current_user_can_bypass
+// 就是全部答案；名单存在时原样返回；超过一页（>100 条）拒绝，从不猜测。修前红：第一条断言处抛 invalid_ruleset_reply
+// （旧写法要求 body.bypass_actors 必须是数组，名单隐藏直接判坏回复）。
+test('readRuleBypass: 名单隐藏时回答 current_user_can_bypass，名单原样返回，超过一页拒绝', async () => {
+  const RS = 321, key = `GET /repos/${REPO}/rulesets/${RS}`;
+  const actor = { actor_id: APP_ID, actor_type: 'Integration', bypass_mode: 'always' };
+  const fake = github({ faults: { [key]: [
+    reply({ id: RS, current_user_can_bypass: 'always' }),
+    reply({ id: RS, current_user_can_bypass: 'always', bypass_actors: [actor] }),
+    reply({ id: RS, bypass_actors: Array.from({ length: 101 }, () => actor) }),
+  ] } });
+  const port = fake.port();
+  assert.deepEqual(await port.readRuleBypass(RS), { hidden: true, can: 'always' });
+  assert.deepEqual(await port.readRuleBypass(RS), [actor]);
+  await assert.rejects(port.readRuleBypass(RS), { code: 'invalid_ruleset_reply' });
+});

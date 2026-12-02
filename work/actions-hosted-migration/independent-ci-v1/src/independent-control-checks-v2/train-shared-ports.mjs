@@ -60,6 +60,12 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
             { code: `TRAIN_STAGING_UNCONFIRMED:${result.unconfirmed}` });
       }
     }
+    // F: 发出那一拍之后（批的 stagingState 已是 sent/unknown），每拍读回仍证明没生效也要抛，否则只红一拍、
+    // 之后每拍都绿、批永远卡住。读回已生效或读不全时保持原行为。
+    if (result.state === 'unknown' && ['sent', 'unknown'].includes(batch.stagingState)
+      && result.refs?.mainSha === batch.baseSha && result.refs?.generationRefOid === original.generationRefOid
+      && result.refs?.stagingSha === original.stagingBeforeOid)
+      throw Object.assign(new Error('TRAIN_STAGING_UNCONFIRMED:not_applied'), { code: 'TRAIN_STAGING_UNCONFIRMED:not_applied' });
     if (result.state === 'staged') {
       await call('staging_publish', { ...handle(batch), observation: { testSha: batch.testSha,
         generationRefOid: result.generationRefOid, evidence_digest: digest(result) } });

@@ -1418,6 +1418,21 @@ test('辛④ updateRefs 被拒：这一拍失败且 reason 以 TRAIN_STAGING_UNC
   assert.equal(w.refs.generation, ABSENT_OID, '代次引用未动');
 });
 
+// 辛④′ (返修独审 F)：推暂存失败只红一拍是不够的——下一拍起批的 stagingState 已是 sent（或服务端转成 unknown），
+// settleStage 的外层 if 要求 'reserved'，什么都不抛、这一拍判绿，批永远卡住。读回仍证明没生效（main、代次、暂存
+// 三处都还是原值）时，每一拍都要抛 TRAIN_STAGING_UNCONFIRMED:not_applied。修前红：第二拍 hostedTickFailure 为
+// null，结论是 TRAIN_FRONT_BATCH_RUNNING。
+test('辛④′ updateRefs 被拒后每拍都失败：三拍 hostedTickFailure 都非空，第二、三拍 reason 以 TRAIN_STAGING_UNCONFIRMED 开头', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, refuseUpdateRefs: true });
+  const results = [];
+  for (let i = 0; i < 3; i++) results.push(await hostedTick(w, [], { full: true }));
+  for (const result of results) assert.notEqual(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
+  for (const result of results.slice(1)) assert.match(String(result.reason), /^TRAIN_STAGING_UNCONFIRMED/);
+  assert.equal(w.refs.staging, ABSENT_OID, '暂存引用未动');
+  assert.equal(w.refs.generation, ABSENT_OID, '代次引用未动');
+});
+
 // 辛⑤ (PLAN-train-generation-ref-20261202 §3 E、§3.1 E)：单成员批推过 S 后被清理（如 60 分钟未出结论）、同一头重新成批：
 // S 已在暂存上，stageBatch 不再因此返回，照常 prepare（stagingBeforeOid 记为 S），send 时端口只发代次那一条更新。
 // 断言照设计原文：新批进入 waiting_checks；updateRefs 只含代次一条。修前红：新批永远停在 sealed。
