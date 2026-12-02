@@ -63,7 +63,6 @@ test('E-a 夹具 work_pending 的队列只回前 10 个排队成员', async () =
 // E-b 漂移场景端到端（块 E 要做 2/3）：默认 29 个到达、种子 7、纯虚拟时钟。每次退回都有评论，判据全过。
 test('E-b 漂移场景：退回都有评论、judge 全过', async () => {
   const s = await rehearse({ scenario: 'drift', seed: 7, scale: 0 });
-  console.log('E-b drift 汇总 ' + JSON.stringify(s));
   assert.ok(s.returned > 0, JSON.stringify(s));
   assert.equal(s.withComment, s.returned, JSON.stringify(s));
   assert.equal(judge(s).ok, true, JSON.stringify(judge(s)) + ' ' + JSON.stringify(s));
@@ -72,7 +71,6 @@ test('E-b 漂移场景：退回都有评论、judge 全过', async () => {
 // E-c 丢拍场景端到端：dead 窗口连丢 35 分钟 + 事件丢 1/281，仍全部落地、最长无声不超 35 分钟。
 test('E-c 丢拍场景：全部落地、最长无声不超 35 分钟、judge 全过', async () => {
   const s = await rehearse({ scenario: 'loss', seed: 7, scale: 0 });
-  console.log('E-c loss 汇总 ' + JSON.stringify(s));
   assert.equal(s.notLanded, 0, JSON.stringify(s));
   assert.ok(s.idleMaxMin <= 35, JSON.stringify(s));
   assert.equal(judge(s).ok, true, JSON.stringify(judge(s)) + ' ' + JSON.stringify(s));

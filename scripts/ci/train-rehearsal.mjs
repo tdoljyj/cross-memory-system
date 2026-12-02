@@ -58,10 +58,15 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
     const tri = (lo, p50, p90, max) => { const u = rnd(); return u < .5 ? lo + (p50 - lo) * u / .5 : u < .9 ? p50 + (p90 - p50) * (u - .5) / .4 : p90 + (max - p90) * (u - .9) / .1; };
     // real 与 event 同样带同拍循环；截止唤醒只在 event 排（收敛版不要它）。
     const SMART = mode === 'event' || mode === 'real', WAKES = mode === 'event', TIMER = mode === 'cron' || mode === 'self5';
-    // 暂存整套单作业的耗时分布（§5.1）：现行代码 = 整套单作业，不是分片后的。
-    const model = (name) => ({ 'ci-suites': () => tri(18, 20.6, 24, 26.6), 'clued-cloud-tests': () => tri(9, 9.5, 9.9, 10),
-      'migration-verify': () => tri(20, 22.4, 24, 26), 'ci-suites-windows': () => tri(40, 49, 51, 57) })[name]();
-    const P_HANG = 7 / 11, P_FLAKY = 0.03, P_BAD = 0.03, HANG_AT = 30.3;
+    // 暂存作业的耗时分布：base 是 §5.1 的整套单作业（分片前，卡死 7/11）；drift/loss 是分片＋按时长装箱后
+    // （块 0 12-02 23:16 落地、块 G 已落地；规划附录 C 的 PACK=1 分布，卡死 0.02），块 E 的判据按这个口径定。
+    const PACKED = scenario !== 'base';
+    const model = (name) => (PACKED
+      ? { 'ci-suites': () => tri(7.4, 8.8, 10.6, 17), 'clued-cloud-tests': () => tri(5.5, 6.5, 7.3, 8.6),
+        'migration-verify': () => tri(8.8, 10.4, 12.5, 20), 'ci-suites-windows': () => tri(7.4, 8.7, 10.5, 19) }
+      : { 'ci-suites': () => tri(18, 20.6, 24, 26.6), 'clued-cloud-tests': () => tri(9, 9.5, 9.9, 10),
+        'migration-verify': () => tri(20, 22.4, 24, 26), 'ci-suites-windows': () => tri(40, 49, 51, 57) })[name]();
+    const P_HANG = PACKED ? 0.02 : 7 / 11, P_FLAKY = 0.03, P_BAD = 0.03, HANG_AT = 30.3;
     const members = [];
     // 漂移要的两个夹具入参：paths[pr] 是 PR 改的文件，headFiles[pr][file] 是该 PR head 上的 blob。
     const paths = {}, headFiles = {};
