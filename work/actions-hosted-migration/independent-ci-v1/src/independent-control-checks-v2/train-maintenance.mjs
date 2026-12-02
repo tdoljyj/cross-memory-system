@@ -547,6 +547,25 @@ export const parallelBisectMembers = members => {
 };
 
 // The failed required run that is still on its first attempt and has no recovery row yet: the one the train re-runs once (己″ ②).
+// 已发出、还没 settled 的恢复（sent/unknown）对应的那一次 attempt 仍在排队或在跑 → true（不作废）。那一次 attempt 已结束，
+// 或运行已不是它（被别的 attempt 取代、对不上）→ false（可作废）。读不到（网络等）按在跑，下一拍再看。
+async function recoveryRunInFlight({ github, batch }) {
+  if (typeof github?.readTrainRun !== 'function') return false;
+  for (const repair of batch.requiredRunRecovery ?? []) {
+    if (!['sent', 'unknown'].includes(repair.state)) continue;
+    const old = (batch.requiredRuns ?? []).find(row => row.runId === repair.runId);
+    if (!old || !Object.hasOwn(TRAIN_STAGING_WORKFLOWS, old.platform)) continue;
+    try {
+      const run = await github.readTrainRun({ runId: repair.runId, attempt: repair.attempt, testSha: batch.testSha,
+        workflow: TRAIN_STAGING_WORKFLOWS[old.platform] });
+      if (RUN_IN_FLIGHT.includes(run?.status)) return true;
+    } catch (error) {
+      if (!['train_run_unconfirmed', 'train_jobs_unconfirmed', 'train_job_unconfirmed', 'invalid_train_run'].includes(error?.code)) return true;
+    }
+  }
+  return false;
+}
+
 export function requiredRunForRetry({ requiredRuns, requiredRunRecovery, terminal }) {
   const run = (requiredRuns ?? []).find(candidate => candidate.runId === terminal?.runId && candidate.attempt === terminal?.attempt
     && candidate.checkName === terminal?.checkName && candidate.platform === terminal?.platform);
@@ -658,16 +677,14 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       // 记录若永远到不了 settled（重跑那次运行被取消、作业没跑起来，observeRequiredRuns 结不了它），它既把裁决一律判成
       // TRAIN_LANDING_CHECKS_PENDING（train-landing.mjs:334）又挡在本判定之前，批就永远停在 waiting_checks。恢复要有出口：
       // 60 分钟没进展且没有运行在跑或排队，照“未定”作废（成员留队，下一拍按原次序重组）。
-      if (result?.state !== 'ready' && result?.inFlight !== true && Number.isFinite(checkStarted)
-        && clock() - checkStarted > TRAIN_CHECK_UNDETERMINED_AFTER_MS) {
+      // 红的裁决不在此作废：先按设计重跑一次，仍红再拆/踢（下面 failed 分支）。刚发出的重跑（新一次 attempt 还在排队或在跑、
+      // 作业尚未出现在 S 的检查里）也算在跑，不作废（独审 570c38dc 第 1 点）。
+      if (result?.state !== 'ready' && result?.state !== 'failed' && result?.inFlight !== true && Number.isFinite(checkStarted)
+        && clock() - checkStarted > TRAIN_CHECK_UNDETERMINED_AFTER_MS && !await recoveryRunInFlight({ github, batch: observed })) {
         await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED', observedBaseSha: mainSha });
         return true;
       }
       if (observed.requiredRunRecovery?.length) return false;
-      // 没有“无声停住”（PLAN-cicd-endstate-v3-20261130 第 285 行）：运行都已结束而没有结论、又读不出未定时钟（checksStartedAt
-      // 缺失）时，作废那一拍永远来不了；这一拍既没前进也不属于等待 → 记 reason，入口判红（不报绿）。
-      if (result?.state !== 'ready' && result?.state !== 'failed' && result?.inFlight !== true && !Number.isFinite(checkStarted))
-        fx.stall = 'TRAIN_CHECK_UNDETERMINED_CLOCK_MISSING';
       const runEvidence = typeof train.observeRequiredRuns === 'function'
         ? { requiredRunsSha256: observed.requiredRunsSha256, terminal: result?.terminal } : {};
       const baseMoved = batch.baseSha !== mainSha;
@@ -699,6 +716,11 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         await cleanup('RESIDENT_BASE_MOVED');
         return true;
       }
+      // 没有“无声停住”（PLAN-cicd-endstate-v3-20261130 第 285 行）：这一拍最终没前进，且裁决读出“运行都已结束而没有结论”
+      // （inspectBatch 的 pending 带 inFlight === false），又读不出未定时钟（checksStartedAt 缺失），作废那一拍永远来不了
+      // → 记 reason，入口判红。其余 pending（落地资格未就绪、暂存观察未齐）属于等待，不判红（独审 570c38dc 第 2 点）。
+      if (result?.state === 'pending' && result.inFlight === false && !Number.isFinite(checkStarted))
+        fx.stall = 'TRAIN_CHECK_UNDETERMINED_CLOCK_MISSING';
       return false;
     }
     let sealed = batch;
