@@ -939,3 +939,44 @@ test('S4 T5（壬）：FRONT_NEEDS_MAIN_MERGE 退回成员，批作废、该成�
   const pending = await d.command(hx, 'work_pending');
   assert.deepEqual(pending.queue, [], JSON.stringify(pending.queue));
 });
+
+// S5 用例（PLAN-train-queue-chain-20261202 第 4 节 T6、T17；第 5 节 S5）：落地后收尾不许拒。
+// landReadyBatch 内部发 claim_adopt；这里用只覆盖 command 的派生夹具，在第一次 claim_adopt 前动手脚并记下答复。
+async function landWithAdoptHook(d, hx, item, tamper) {
+  const staged = await d.stage(hx, item);
+  assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+  const adopts = [];
+  let tampered = false;
+  const hooked = Object.create(d);
+  hooked.command = async (node, action, payload) => {
+    if (action === 'claim_adopt' && !tampered) { tampered = true; await tamper(); }
+    const answer = await d.command(node, action, payload);
+    if (action === 'claim_adopt') adopts.push(answer);
+    return answer;
+  };
+  await landReadyBatch(hooked, hx, acquired, staged);
+  return adopts;
+}
+
+test('S5 T6（辛）：落地后认领已被别的路径结清（RELEASED、证据 sha 不同），claim_adopt 答 committed、claim_gone、completed', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1787);
+  const adopts = await landWithAdoptHook(d, hx, item, () => d.admin.query(`update clued_private.work_claims_v1
+    set status='RELEASED',released_outcome='completed',released_evidence_ref=$2 where claim_id=$1`,
+    [item.claim_id, `${d.repository}#1787@${d.sha('other merge')}`]));
+  assert.deepEqual([adopts[0].status, adopts[0].state, adopts[0].completed], ['committed', 'claim_gone', true], JSON.stringify(adopts[0]));
+  assert.equal((await d.command(hx, 'work_pending')).active_batch, false);
+});
+
+test('S5 T17（辛 :577）：认领仍 ACTIVE 但原生收尾答不 ok，claim_adopt 答 committed、claim_gone、completed', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1787);
+  // 夹具里造不出第二条当前认领而不触发 claim_changed 分支，直接让本库的原生收尾函数答设计里的拒绝。
+  const adopts = await landWithAdoptHook(d, hx, item, () => d.admin.query(`create or replace function public.clued_work_claim_adopt_v1(p_token_hash text,p_input jsonb)
+    returns jsonb language sql as $$ select jsonb_build_object('status','rejected','error_code','pr_task_current_claim_ambiguous') $$`));
+  assert.deepEqual([adopts[0].status, adopts[0].state, adopts[0].completed], ['committed', 'claim_gone', true], JSON.stringify(adopts[0]));
+  assert.equal((await d.command(hx, 'work_pending')).active_batch, false);
+});

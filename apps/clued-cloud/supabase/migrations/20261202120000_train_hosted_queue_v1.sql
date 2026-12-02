@@ -18,6 +18,17 @@ begin
   execute body;
 end $$;
 
+-- 两处必须同时改才语法成立的替换（例如开一层 if 和关它）。
+create function pg_temp.queue_patch_pair(sig text, a1 text, r1 text, a2 text, r2 text) returns void
+language plpgsql as $$
+declare body text:=pg_get_functiondef(sig::regprocedure);
+begin
+  if (length(body)-length(replace(body,a1,'')))<>length(a1) or (length(body)-length(replace(body,a2,'')))<>length(a2) then
+    raise exception 'train_hosted_queue_patch_anchor_mismatch: % / %',sig,left(a1,80); end if;
+  body:=replace(replace(body,a1,r1),a2,r2);
+  execute body;
+end $$;
+
 -- 队列来源：托管＝待办行队列（第 1 行 head，其余 waiting）；非托管＝原生队列条目原样。
 -- hosted 由调用方显式传入，函数里不自己判。
 create or replace function clued_private.ci_train_queue_entries_v1(
@@ -129,5 +140,30 @@ $r$    if reason in ('FRONT_NEEDS_MAIN_MERGE','OWNER_REVIEW_REQUIRED','TRAIN_LAN
 select pg_temp.queue_patch('clued_private.ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)',
 $a$    if verification->>'status'='ok' then$a$,
 $r$    if verification->>'status'='ok' or hosted and op='merge_slot_return' then$r$);
+
+-- S5 落地后收尾不拒：落地是事实，收尾只是记账。认领已不在、已被别的路径结清、读不到授权 head、原生收尾答不 ok，
+-- 一律记 adoption_state=claim_gone 并让批走到 completed（节点路也走这个函数，落地后收尾不拒对两条路都对）。
+select pg_temp.queue_patch('clued_private.ci_train_batch_adopt_v2(clued_private.ci_nodes_v1,text,text,clued_private.ci_train_batches_v2,jsonb)',
+$a$  elsif current_head is null then
+    return clued_private.ci_train_reject_v2('ci_work_lease_stale');$a$,
+$r$  elsif current_head is null then
+    adoption_state:='claim_gone';$r$);
+select pg_temp.queue_patch('clued_private.ci_train_batch_adopt_v2(clued_private.ci_nodes_v1,text,text,clued_private.ci_train_batches_v2,jsonb)',
+$a$    if answer->>'status' is distinct from 'ok' or answer->>'reason'='admission_binding_required' then return answer; end if;$a$,
+$r$    if answer->>'reason'='admission_binding_required' then return answer; end if;
+    if answer->>'status' is distinct from 'ok' then adoption_state:='claim_gone'; end if;$r$);
+select pg_temp.queue_patch_pair('clued_private.ci_train_batch_adopt_v2(clued_private.ci_nodes_v1,text,text,clued_private.ci_train_batches_v2,jsonb)',
+$a$  if c.claim_id is null then return clued_private.ci_train_reject_v2('ci_work_lease_stale'); end if;
+  select a.head_sha into current_head$a$,
+$r$  if c.claim_id is null then adoption_state:='claim_gone'; end if;
+  if c.claim_id is not null then
+  select a.head_sha into current_head$r$,
+$a$    or c.released_evidence_ref is distinct from target_pr||'@'||member_merge_sha then
+    return clued_private.ci_train_reject_v2('ci_work_lease_stale');
+  end if;$a$,
+$r$    or c.released_evidence_ref is distinct from target_pr||'@'||member_merge_sha then
+    adoption_state:='claim_gone';
+  end if;
+  end if;$r$);
 revoke all on function clued_private.ci_train_queue_entries_v1(boolean,uuid,uuid,bigint,text,text)
   from public,anon,authenticated,service_role,clued_worker_gateway;
