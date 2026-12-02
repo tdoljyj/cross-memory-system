@@ -782,7 +782,7 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         const files = await protectedFilesChanged({ github, member, paths, testSha: built.testSha });
         if (!files.length) continue;
         if (typeof train.noteProtectedChanged === 'function') await train.noteProtectedChanged({ member, files }).catch(() => {});
-        await cleanup('FRONT_NEEDS_MAIN_MERGE', member);
+        await cleanup('FRONT_NEEDS_MAIN_MERGE', member, { changedFiles: files.slice(0, 50) });
         return true;
       }
       for (const member of members) {
