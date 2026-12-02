@@ -260,7 +260,10 @@ test('两份必需检查工作流：place 一步算出 shard_seconds 并由 outp
     const compute = stepsOf(place).find((step) => /(?:^|\n) *id: shard_seconds\n/.test(step));
     assert.ok(compute, `${file}: place has a step with id: shard_seconds`);
     assert.match(compute, /\n {8}continue-on-error: true\n/, `${file}: the auxiliary step never fails the job`);
-    assert.ok(compute.includes(`CLUED_SHARD_WORKFLOW: ${workflow}`), `${file}: it reads ${workflow} runs`);
+    // The workflow file comes from GITHUB_WORKFLOW_REF (owner/repo/.github/workflows/<file>@<ref>), so both place jobs stay
+    // byte for byte the same (ci-required-selection.test.mjs) and each still reads its own runs, here ${workflow}.
+    assert.ok(!compute.includes('CLUED_SHARD_WORKFLOW:'), `${file}: no literal workflow name in place`);
+    assert.ok(compute.includes('wf="${GITHUB_WORKFLOW_REF%@*}"; export CLUED_SHARD_WORKFLOW="${wf##*/}"\n'), `${file}: it reads ${workflow} runs`);
     // The table is published once, as a place output every shard job takes from needs.place.
     assert.ok(place.includes('\n      shard_seconds: ${{ steps.shard_seconds.outputs.shard_seconds }}\n'),
       `${file}: place.outputs has shard_seconds`);
