@@ -362,7 +362,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
             parentBatchId: x.parentBatchId ?? null, isPrefix: x.isPrefix === true }));
         return { status: 'ok', policy_version: POLICY, batch_max: BATCH_MAX_LIMIT, active_batch: open.length > 0,
           active_batch_id: open[0]?.batchId ?? null, active_batch_ids: open.map(x => x.batchId),
-          work: openWork, queue: open.length ? [] : queued.map((m, i) => ({ ...m, position: i + 1, sequence: members.indexOf(m) })),
+          work: openWork, queue: open.length ? [] : queued.slice(0, 10).map((m, i) => ({ ...m, position: i + 1, sequence: members.indexOf(m) })),
           ...(heldPrs.length ? { held: heldPrs } : {}) };
       }
       // A member returned to its author (merge_slot_return) leaves the queue; the hosted admission queues its next head again.
