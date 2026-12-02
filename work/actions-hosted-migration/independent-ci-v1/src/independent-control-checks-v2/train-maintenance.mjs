@@ -764,6 +764,9 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
     if (batch.state === 'forming') {
       const built = await formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx });
       if (built?.conflict) {
+        // 块 C1（规划第 1 节第 5 条）：合成冲突这条退回路也写退回评论（built.conflict 是成员对象，formSharedChain 的
+        // `{ conflict: member }`）；评论失败由入口记进拍输出（commentFailures），不在这加 catch。
+        if (typeof train.noteMergeConflict === 'function') await train.noteMergeConflict({ member: built.conflict });
         await cleanup('FRONT_NEEDS_MAIN_MERGE', built.conflict);
         return true;
       }
