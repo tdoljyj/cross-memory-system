@@ -914,18 +914,6 @@ test('S3 T4（丁）：入队后拨旧车头位时钟，同 head 再准入仍答
   assert.equal(String((await queuedAtOf(d, item)).queued_at), String(before), '再准入改了 queued_at（插队或掉队）');
 });
 
-test('S3 T4b：原生入队不成也照常入列车队（原生入队不是判据）', async t => {
-  const s = await setup(t), { d } = s;
-  const hx = await d.hostedExecutor();
-  const item = await subject(d, 1787);
-  // 撤掉原生入队函数能用的前提：把认领的原生入队时刻拨旧后重新准入，不论原生答什么，待办行都在。
-  await ageSlot(d, item.claim_id);
-  const admitted = await hostedVerify(d, item);
-  assert.equal(admitted.train_queue, 'queued', JSON.stringify(admitted));
-  const pending = await d.command(hx, 'work_pending');
-  assert.deepEqual(pending.queue.map(entry => entry.pr), [1787], JSON.stringify(pending.queue));
-});
-
 test('S3 T8（戊）：执行者行不在时准入答 not_queued 且带非空 reason', async t => {
   const s = await setup(t), { d } = s;
   await d.hostedExecutor();

@@ -77,5 +77,57 @@ select pg_temp.queue_patch('clued_private.ci_train_batch_command_v2(clued_privat
 $a$clued_private.ci_train_batch_members_v2(batch,repo,op not in ('landing_reconcile','landing_invalidate'))$a$,
 $r$clued_private.ci_train_batch_members_v2(batch,repo,op not in ('landing_reconcile','landing_invalidate') and not clued_private.ci_train_is_executor_v1(n.node_id))$r$);
 
+
+-- S3 入队以待办行为准：原生入队不再是判据（失败只当没入，待办行照写），行在即在队；
+-- 同 head 早退时补老行的入队时刻（不改次序）；新入队与换代重入队写 queued_at=t（排队尾）；答 not_queued 带原因。
+select pg_temp.queue_patch('clued_private.ci_train_executor_enqueue_v1(text,jsonb,jsonb)',
+$a$      return verdict||jsonb_build_object('train_queue','queued','work_key',k); end if;$a$,
+$r$      update clued_private.ci_train_work_v2 set queued_at=coalesce(queued_at,expires_at) where work_key=k;
+      return verdict||jsonb_build_object('train_queue','queued','work_key',k); end if;$r$);
+select pg_temp.queue_patch('clued_private.ci_train_executor_enqueue_v1(text,jsonb,jsonb)',
+$a$    insert into clued_private.ci_train_call_v2 values (pg_current_xact_id(),u,b.id,p,'merge_queue_join');
+    joined:=clued_private.work_claim_ci_queue_join_v1(b,jsonb_build_object('action','merge_queue_join',
+      'scope',p_input->>'scope','pr_ref',p_input->>'pr_ref','head_sha',head));
+    delete from clued_private.ci_train_call_v2 where transaction_id=pg_current_xact_id();
+    if joined->'joined' is distinct from 'true'::jsonb and joined->>'reason' is distinct from 'already_queued' then
+      return verdict||jsonb_build_object('train_queue','not_queued','reason',coalesce(joined->>'reason',joined->>'error_code')); end if;$a$,
+$r$    begin
+      insert into clued_private.ci_train_call_v2 values (pg_current_xact_id(),u,b.id,p,'merge_queue_join');
+      joined:=clued_private.work_claim_ci_queue_join_v1(b,jsonb_build_object('action','merge_queue_join',
+        'scope',p_input->>'scope','pr_ref',p_input->>'pr_ref','head_sha',head));
+      delete from clued_private.ci_train_call_v2 where transaction_id=pg_current_xact_id();
+    exception when others then joined:='{}'::jsonb; end;$r$);
+select pg_temp.queue_patch('clued_private.ci_train_executor_enqueue_v1(text,jsonb,jsonb)',
+$a$      key_version,expires_at,deadline_at,state,queue_settlement,receipt_id)$a$,
+$r$      key_version,expires_at,deadline_at,state,queue_settlement,receipt_id,queued_at)$r$);
+select pg_temp.queue_patch('clued_private.ci_train_executor_enqueue_v1(text,jsonb,jsonb)',
+$a$jsonb_build_object('disposition','join','admitted_by','hosted'),r)$a$,
+$r$jsonb_build_object('disposition','join','admitted_by','hosted'),r,t)$r$);
+select pg_temp.queue_patch('clued_private.ci_train_executor_enqueue_v1(text,jsonb,jsonb)',
+$a$queue_settlement=excluded.queue_settlement,receipt_id=excluded.receipt_id;$a$,
+$r$queue_settlement=excluded.queue_settlement,receipt_id=excluded.receipt_id,queued_at=excluded.queued_at;$r$);
+select pg_temp.queue_patch('clued_private.ci_train_executor_enqueue_v1(text,jsonb,jsonb)',
+$a$      return verdict||jsonb_build_object('train_queue','not_queued'); end if;$a$,
+$r$      return verdict||jsonb_build_object('train_queue','not_queued','reason',
+        case when n.node_id is null then 'executor_missing' when repo_id is null then 'repository_unregistered'
+          else 'claim_missing' end); end if;$r$);
+
+-- S4 退回成员只写待办行：原生退回答复判定对托管豁免（防原生答复以后变化）；退回成员的待办行置 released 才会离队。
+select pg_temp.queue_patch('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
+$a$if subject_proof->>'status' is distinct from 'ok' or subject_proof->>'reason'='admission_binding_required' then$a$,
+$r$if not clued_private.ci_train_is_executor_v1(n.node_id) and (subject_proof->>'status' is distinct from 'ok' or subject_proof->>'reason'='admission_binding_required') then$r$,2);
+select pg_temp.queue_patch('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
+$a$    r:=clued_private.ci_receipt_v1(n.user_id,n.project_id,'ci_train_batch_cleanup',k,$a$,
+$r$    if reason in ('FRONT_NEEDS_MAIN_MERGE','OWNER_REVIEW_REQUIRED','TRAIN_LANDING_CHECK_FAILED') and member is not null
+      and clued_private.ci_train_is_executor_v1(n.node_id) then
+      update clued_private.ci_train_work_v2 q set state='released',expires_at=least(t,q.deadline_at),queue_settlement=null
+        where q.user_id=n.user_id and q.project_id=n.project_id and q.repository_id=repo_id
+          and q.target_branch=batch.target_branch and q.action='merge_queue_join'
+          and q.pr=(member->>'pr')::bigint and q.head_sha=member->>'headSha';
+    end if;
+    r:=clued_private.ci_receipt_v1(n.user_id,n.project_id,'ci_train_batch_cleanup',k,$r$);
+select pg_temp.queue_patch('clued_private.ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)',
+$a$    if verification->>'status'='ok' then$a$,
+$r$    if verification->>'status'='ok' or hosted and op='merge_slot_return' then$r$);
 revoke all on function clued_private.ci_train_queue_entries_v1(boolean,uuid,uuid,bigint,text,text)
   from public,anon,authenticated,service_role,clued_worker_gateway;
