@@ -894,3 +894,60 @@ test('S2 T14（丙）：第一个的原生条目为 out（不动它的待办行�
   assert.deepEqual([batch.state, batch.members?.map(member => member.pr)], ['forming', [1787, 1788]],
     JSON.stringify(batch));
 });
+
+// S3/S4 用例（PLAN-train-queue-chain-20261202 第 4 节 T4、T8、T5；第 5 节 S3、S4）。
+const queuedAtOf = (d, item) => d.one(d.admin, `select queued_at from clued_private.ci_train_work_v2
+  where claim_id=$1 and pr=$2 and action='merge_queue_join'`, [item.claim_id, item.pr]);
+
+test('S3 T4（丁）：入队后拨旧车头位时钟，同 head 再准入仍答 queued、队列含该成员、queued_at 不变', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await subject(d, 1787);
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const before = (await queuedAtOf(d, item)).queued_at;
+  assert.ok(before, '入队时没写 queued_at');
+  await ageSlot(d, item.claim_id);
+  const again = await hostedVerify(d, item);
+  assert.equal(again.train_queue, 'queued', JSON.stringify(again));
+  const pending = await d.command(hx, 'work_pending');
+  assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.position]), [[1787, 1]], JSON.stringify(pending.queue));
+  assert.equal(String((await queuedAtOf(d, item)).queued_at), String(before), '再准入改了 queued_at（插队或掉队）');
+});
+
+test('S3 T4b：原生入队不成也照常入列车队（原生入队不是判据）', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await subject(d, 1787);
+  // 撤掉原生入队函数能用的前提：把认领的原生入队时刻拨旧后重新准入，不论原生答什么，待办行都在。
+  await ageSlot(d, item.claim_id);
+  const admitted = await hostedVerify(d, item);
+  assert.equal(admitted.train_queue, 'queued', JSON.stringify(admitted));
+  const pending = await d.command(hx, 'work_pending');
+  assert.deepEqual(pending.queue.map(entry => entry.pr), [1787], JSON.stringify(pending.queue));
+});
+
+test('S3 T8（戊）：执行者行不在时准入答 not_queued 且带非空 reason', async t => {
+  const s = await setup(t), { d } = s;
+  await d.hostedExecutor();
+  const item = await subject(d, 1787);
+  await d.admin.query('delete from clued_private.ci_train_executor_v1');
+  const admitted = await hostedVerify(d, item);
+  assert.equal(admitted.train_queue, 'not_queued', JSON.stringify(admitted));
+  assert.ok(typeof admitted.reason === 'string' && admitted.reason.length > 0, '缺 reason：' + JSON.stringify(admitted));
+});
+
+test('S4 T5（壬）：FRONT_NEEDS_MAIN_MERGE 退回成员，批作废、该成员待办行 released、队列不含它', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await subject(d, 1787);
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.equal(batch.state, 'forming', JSON.stringify(batch));
+  await ageSlot(d, item.claim_id);
+  const cleaned = await d.command(hx, 'batch_cleanup', { batchId: batch.batchId, generation: batch.generation,
+    reason: 'FRONT_NEEDS_MAIN_MERGE', observedBaseSha: d.sha('base'), blockedMember: membersOf(item)[0] });
+  assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+  assert.deepEqual((await s.joins()).map(entry => [entry.pr, entry.state]), [[1787, 'released']]);
+  const pending = await d.command(hx, 'work_pending');
+  assert.deepEqual(pending.queue, [], JSON.stringify(pending.queue));
+});
