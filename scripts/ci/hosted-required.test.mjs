@@ -29,10 +29,13 @@ const STAGING_GATE = " && (github.event_name != 'push' || vars.CLUED_MERGE_TRAIN
 test('只在进 main 的 PR 上跑；暂存 push 由 clued-required-tests* 分片跑（缺陷 216），这里不再跑', () => {
   assert.match(text, /pull_request:\n    types: \[opened, synchronize, reopened, closed\]\n    branches: \[main\]/);
   assert.doesNotMatch(text, /^  push:/m);
-  const always = new Set(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'ci-suites-windows', 'ci-suites-windows-duration']);
+  // 块 D（任务 1c677eab）：PR head 上只跑轻三项，重套件 9 个作业的守卫改写成 false（作业留到块 F 一并删除）；
+  // 轻三项 gitleaks、trivy、contract-placement 的原守卫不动（上车门 BOARDING_DEFAULT 引用的就是它们的 hosted- 名）。
+  const heavy = new Set(['clued-cloud-tests-shard', 'clued-cloud-tests', 'ci-suites-shard', 'ci-suites', 'migration-verify-shard',
+    'migration-verify', 'ci-suites-windows-shard', 'ci-suites-windows', 'ci-suites-windows-duration']);
   for (const [id, block] of jobs(text)) {
     const guard = /^    if: (.+)$/m.exec(block)?.[1];
-    assert.equal(guard, (always.has(id) ? 'always() && ' : '') + "github.event.action != 'closed'" + STAGING_GATE, id);
+    assert.equal(guard, heavy.has(id) ? 'false' : "github.event.action != 'closed'" + STAGING_GATE, id);
   }
 });
 
@@ -165,7 +168,7 @@ test('Windows 分片由 PowerShell 运行并传回选择器退出码', () => {
 const summaryJob = (name, needs, step) => [
   `    name: ${name}`,
   `    needs: ${needs}`,
-  "    if: always() && github.event.action != 'closed'" + STAGING_GATE,
+  '    if: false',
   '    runs-on: ubuntu-24.04',
   '    timeout-minutes: 5',
   '    permissions: {}',
@@ -239,7 +242,7 @@ test('块 4：时长作业非必需，不在影子比对的七项里，只读 ac
   const block = jobs(text).get('ci-suites-windows-duration') ?? '';
   assert.match(block, /^    name: hosted-ci-suites-windows-duration$/m);
   assert.match(block, /^    needs: ci-suites-windows-shard$/m);
-  assert.ok(block.split('\n').includes("    if: always() && github.event.action != 'closed'" + STAGING_GATE));
+  assert.ok(block.split('\n').includes('    if: false'));
   assert.match(block, /\n    permissions:\n      actions: read\n      contents: read\n    steps:\n/);
   assert.match(block, /\n {8}run: node candidate\/scripts\/ci\/hosted-windows-duration\.mjs(?:\n|$)/);
   const { PAIRS } = await import('./shadow-compare.mjs');
@@ -631,4 +634,21 @@ test('任务 5f2ab233 T2：ci-suites-windows 跑套件那一步声明 CLUED_CI_H
   const lacks = (environment) => Function('runner', `return (${value});`)({ environment });
   assert.equal(lacks('github-hosted'), 'non-elevated');
   assert.equal(lacks('self-hosted'), '');
+});
+
+// ---- 块 D（任务 1c677eab）：PR head 上不再跑重套件，只留轻三项 ----
+// 必需检查（ci-suites、ci-suites-windows、clued-cloud-tests、migration-verify、kooyumi-train-landed）全部由暂存批 S 上的
+// clued-required-tests*.yml 产出，PR head 上的 hosted-* 重套件没有任何规则集要（“hosted scaffold (main)”已停用），白跑。
+// 上车门 BOARDING_DEFAULT（scripts/ci/merge-admission-policy.mjs）只引用轻三项的 hosted- 名，所以只关这 9 个作业；
+// 它们的结构（分片、汇总、Git 准备步骤）由上面各条钉住，本块只关不删，留到块 F 一并删除。
+const HEAVY_JOBS = ['clued-cloud-tests-shard', 'clued-cloud-tests', 'ci-suites-shard', 'ci-suites', 'migration-verify-shard',
+  'migration-verify', 'ci-suites-windows-shard', 'ci-suites-windows', 'ci-suites-windows-duration'];
+const LIGHT_JOBS = ['gitleaks', 'trivy', 'contract-placement'];
+test('D-a：重套件 9 个作业的 if 行恰为 if: false，轻三项仍是原守卫，作业集合正好 12 个', () => {
+  const all = jobs(text);
+  assert.deepEqual([...all.keys()].sort(), [...HEAVY_JOBS, ...LIGHT_JOBS].sort());
+  for (const id of HEAVY_JOBS) assert.equal(/^    if:[^\n]*/m.exec(all.get(id))?.[0], '    if: false', id);
+  for (const id of LIGHT_JOBS) {
+    assert.equal(/^    if:[^\n]*/m.exec(all.get(id))?.[0], "    if: github.event.action != 'closed'" + STAGING_GATE, id);
+  }
 });
