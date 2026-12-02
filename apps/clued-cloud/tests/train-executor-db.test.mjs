@@ -1038,3 +1038,39 @@ test('S7 T15b（待查并入）：换版时还有旧版本的 forming 批，下�
   const again = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
   assert.equal(again.state, 'forming', JSON.stringify(again));
 });
+
+// S8/C3 用例（PLAN-train-queue-chain-20261202 第 4 节 T16；第 5 节 S8 第 1、2 条、C3 第 4 条）。
+const setHardDeadline = (d, item, minutes) => d.admin.query(`update clued_private.work_claims_v1
+  set expires_at=clock_timestamp()+interval '60 minutes',hard_deadline_at=clock_timestamp()+($2||' minutes')::interval
+  where claim_id=$1`, [item.claim_id, String(minutes)]);
+
+test('S8 T16（寅）：硬期限不足 120 分钟的成员不在队列、在 held 里且不能成批；超过 120 分钟回到队列', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1787);
+  await setHardDeadline(d, item, 100);
+  const short = await d.command(hx, 'work_pending');
+  assert.deepEqual(short.queue, [], JSON.stringify(short.queue));
+  assert.deepEqual(short.held?.map(entry => [entry.pr, entry.headSha, typeof entry.hardDeadlineAt]),
+    [[1787, item.head_sha, 'string']], JSON.stringify(short.held));
+  const refused = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.equal(refused.status, 'rejected', JSON.stringify(refused));
+  await setHardDeadline(d, item, 130);
+  const back = await d.command(hx, 'work_pending');
+  assert.deepEqual(back.queue.map(entry => [entry.pr, entry.position]), [[1787, 1]], JSON.stringify(back.queue));
+  assert.deepEqual(back.held, [], JSON.stringify(back.held));
+});
+
+test('C3 第 4 条：batch_cleanup 以 TRAIN_CHAIN_MISMATCH 作废等检查的批，成员仍在 work_pending.queue 且待办行不动', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1787);
+  const staged = await d.stage(hx, item);
+  assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+  const cleaned = await d.command(hx, 'batch_cleanup', { ...batchOf(acquired), reason: 'TRAIN_CHAIN_MISMATCH' });
+  assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+  const pending = await d.command(hx, 'work_pending');
+  assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.position]), [[1787, 1]], JSON.stringify(pending.queue));
+  assert.deepEqual((await s.joins()).map(entry => [entry.pr, entry.state]), [[1787, 'completed']]);
+});

@@ -212,5 +212,22 @@ $r$    if hosted then
                 'fence',q.claim_fence,'epoch',q.execution_epoch)));
     end if;
     return projection||jsonb_build_object('status','ok','policy_version',cfg->>'policy_version',$r$);
+
+-- S8 2：work_pending 另给 held 清单（托管入队、认领存活、硬期限不足 120 分钟、列车不开批的成员），列车据此在 PR 上提示重新认领。
+select pg_temp.queue_patch('clued_private.ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)',
+$a$'queue',coalesce(($a$,
+$r$'held',case when hosted then coalesce((select jsonb_agg(jsonb_build_object('pr',q.pr,'headSha',q.head_sha,
+        'hardDeadlineAt',c.hard_deadline_at) order by q.pr)
+        from clued_private.ci_train_work_v2 q join clued_private.work_claims_v1 c on c.user_id=q.user_id and c.claim_id=q.claim_id
+        where q.user_id=n.user_id and q.project_id=n.project_id and q.repository_id=repo_id and q.target_branch=branch
+          and q.action='merge_queue_join' and q.state='completed' and q.queue_settlement->>'admitted_by'='hosted'
+          and c.status='ACTIVE' and c.expires_at>clock_timestamp()
+          and c.hard_deadline_at<=clock_timestamp()+interval '120 minutes'),'[]'::jsonb) else '[]'::jsonb end,
+      'queue',coalesce(($r$);
+
+-- C3 4：batch_cleanup 的原因白名单加入 TRAIN_CHAIN_MISMATCH（与 RESIDENT_BASE_MOVED 同样处理：不带 blockedMember、不退回成员）。
+select pg_temp.queue_patch('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
+$a$'RESIDENT_BASE_MOVED','TRAIN_LANDING_CHECK_FAILED','TRAIN_CHECK_UNDETERMINED'))$a$,
+$r$'RESIDENT_BASE_MOVED','TRAIN_LANDING_CHECK_FAILED','TRAIN_CHECK_UNDETERMINED','TRAIN_CHAIN_MISMATCH'))$r$);
 revoke all on function clued_private.ci_train_queue_entries_v1(boolean,uuid,uuid,bigint,text,text)
   from public,anon,authenticated,service_role,clued_worker_gateway;
