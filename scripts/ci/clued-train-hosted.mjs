@@ -174,8 +174,11 @@ export async function hostedBoardMember({ github, comments, boarding, executorAp
   let runs, checks;
   try {
     const workflows = [...new Set(boarding.map(entry => entry.workflow))];
-    const [jobs, read] = await Promise.all([github.readHeadWorkflowJobs({ headSha: member.headSha, workflows }), github.readChecks(member.headSha)]);
-    if (jobs?.complete !== true || read?.complete !== true) return { ready: false, boarding: true };
+    // 块 H：先读检查运行，再按它们找运行（带条件的运行列表会滞后，github.mjs#readHeadWorkflowJobs）。
+    const read = await github.readChecks(member.headSha);
+    if (read?.complete !== true) return { ready: false, boarding: true };
+    const jobs = await github.readHeadWorkflowJobs({ headSha: member.headSha, workflows, checks: read.checks });
+    if (jobs?.complete !== true) return { ready: false, boarding: true };
     ({ runs } = jobs);
     ({ checks } = read);
   } catch { return { ready: false, boarding: true }; }

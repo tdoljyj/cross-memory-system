@@ -531,17 +531,17 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     // that run's jobs, or null when the workflow has no such run. A run of the named file is GitHub Actions' own, so every job of it is
     // App 15368's: a check of the same name from another App or another workflow is never among them.
     // 带条件的运行列表会滞后（12-03 #1475 实测 30 分钟查不到同一 head 的运行），检查运行是同一 head 的直接读，两路取并集。
-    async readHeadWorkflowJobs({ headSha, workflows }) {
+    // checks: the caller's own read of the head's check runs (readChecks, this App's token); no extra request is made here, so the
+    // workflow token the hosted tick passes as actionsRequest needs no checks permission.
+    async readHeadWorkflowJobs({ headSha, workflows, checks = [] }) {
       if (!includeActionsRead && actionsRequest === null) fail('actions_read_not_configured');
       if (!sha.test(headSha ?? '') || !Array.isArray(workflows) || workflows.length === 0
         || workflows.some(file => typeof file !== 'string' || !/^\.github\/workflows\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$/.test(file)))
         fail('invalid_head_workflows');
-      // The head's own check runs are read once per call: the filtered run list below lags (12-03 #1475: still empty 30 minutes
+      // The head's own check runs (passed in): the filtered run list below lags (12-03 #1475: still empty 30 minutes
       // after the head's run had finished), while a check run of that head names its run in details_url right away.
-      const headChecks = await actionsRead(`/commits/${headSha}/check-runs?app_id=${ACTIONS_APP_ID}&per_page=100`);
-      if (!Number.isSafeInteger(headChecks?.total_count) || !Array.isArray(headChecks.check_runs)
-        || headChecks.total_count > 100) fail('head_check_runs_unconfirmed');
-      const checkRunIds = [...new Set(headChecks.check_runs
+      if (!Array.isArray(checks)) fail('invalid_head_workflows');
+      const checkRunIds = [...new Set(checks.filter(check => check?.app?.id === ACTIONS_APP_ID && check.head_sha === headSha)
         .map(check => /\/actions\/runs\/(\d+)\/job\/\d+$/.exec(check?.details_url ?? '')).filter(match => match !== null)
         .map(match => Number(match[1])))];
       const runReads = new Map();
