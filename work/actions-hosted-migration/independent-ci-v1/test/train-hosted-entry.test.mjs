@@ -752,14 +752,15 @@ async function driveTicks(w, tick, verdictFor, maxTicks = 24) {
 }
 
 // 同拍循环（块 C1）后“作废改基即同拍重组”“落地后同拍组下一批”，红的裁决仍先于 base 移没移（train-maintenance.mjs:707）：
-// [3,4] 那一轮的红因此也走完一次重跑，暂存 5→7 次、重跑 3→5 次（每轮都是“红先重跑一次、仍红才二分/踢出”）。
-test('己″ ① 4 成员批、第 3 个坏：暂存 7 次、重跑 5 次、main 落地 [1,2] 与 [4]、#3 被踢出', async t => {
+// [3,4] 那一轮的红因此多走一轮重跑，暂存 5→6 次、重跑 3→4 次（每轮都是“红先重跑一次、仍红才二分/踢出”；发出重跑后本拍即停，
+// 不算推进，见 clued-train-hosted.mjs HOSTED_TICK_PROGRESS_ACTIONS）。
+test('己″ ① 4 成员批、第 3 个坏：暂存 6 次、重跑 4 次、main 落地 [1,2] 与 [4]、#3 被踢出', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: FOUR, parallel: true });
   const bad = s => w.stagedMembers[w.effects.staging.indexOf(s)].includes(43) ? 'red' : 'green';
   await driveTicks(w, () => hostedTick(w, []), bad);
-  assert.equal(w.effects.staging.length, 7, JSON.stringify(w.effects.staging));
-  assert.equal(w.effects.reruns, 5, JSON.stringify(w.effects.reruns));
+  assert.equal(w.effects.staging.length, 6, JSON.stringify(w.effects.staging));
+  assert.equal(w.effects.reruns, 4, JSON.stringify(w.effects.reruns));
   assert.equal(w.effects.main.length, 2, JSON.stringify(w.effects.main));
   assert.deepEqual(w.effects.kicked, [43], JSON.stringify(w.effects.kicked));
   assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));

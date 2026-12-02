@@ -289,10 +289,12 @@ const TRAIN_PROGRESS_ACTIONS = Object.freeze(['staging_send', 'landing_send']);
 // 同拍循环（规划第 1 节第 1 条）：每拍在同一次运行里循环到无事可做，上限 8 步。本步有推进类动作或落地（stage8 SETTLED）
 // 才走下一步；没有进展、hostedTickFailure 非空、或到 8 步就停。batch_release、batch_acquire、queue_acquire、
 // queue_action_acquire、claim_lease_extend、work_release 与读类不算进展：续租每步都发（train-maintenance.mjs#keepMember 的
-// queue_action_acquire/claim_lease_extend/work_release 三连），算了每拍都会转满 8 步。
+// queue_action_acquire/claim_lease_extend/work_release 三连），算了每拍都会转满 8 步。required_run_recovery_send 也不算：
+// 重跑刚发出，本拍对这批已无事可做；再走一步会在 GitHub 显示第 2 次尝试之前读检查，把旧的那次 cancelled 当成“重跑也无结论”
+// 当拍作废（块 B 的 waiting_checks 新段）。
 export const HOSTED_TICK_MAX_STEPS = 8;
 export const HOSTED_TICK_PROGRESS_ACTIONS = Object.freeze(['batch_reserve', 'batch_seal', 'batch_cleanup', 'batch_bisect',
-  'required_run_recovery_send', 'staging_send', 'landing_send']);
+  'staging_send', 'landing_send']);
 export async function hostedBeat({ actions, rpc, repository, log = console.log, transport, openTransport = null, github, landing, job, layerOfPaths,
   executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT, comments = null, clock = Date.now, live = () => {},
   jobsQueued = async () => 0, event = null }) {
