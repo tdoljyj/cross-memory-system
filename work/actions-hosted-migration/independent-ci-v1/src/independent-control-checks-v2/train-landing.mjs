@@ -425,7 +425,14 @@ export async function trainV2RulesValid({ rules, appId, readBypass }) {
     const guard = guardRuleset(types);
     hasGuard ||= guard;
     const actors = await readBypass(id);
-    if (!Array.isArray(actors)) missing.push(`ruleset_bypass_unreadable:${id}`);
+    if (actors?.hidden === true) {
+      // The list is hidden (GitHub shows it only to a caller who may edit the ruleset): the caller's own bypass state
+      // is all that can be read. The guard lets nobody bypass ('never'); every other ruleset lets the executor alone,
+      // always ('always').
+      if (guard ? actors.can !== 'never' : actors.can !== 'always')
+        missing.push(`${guard ? 'independent_ruleset_bypassed' : 'ruleset_bypass_not_executor_only'}:${id}`);
+    }
+    else if (!Array.isArray(actors)) missing.push(`ruleset_bypass_unreadable:${id}`);
     else if (guard && actors.length !== 0) missing.push(`independent_ruleset_bypassed:${id}`);
     else if (!guard && (actors.length !== 1 || actors[0]?.actor_id !== appId || actors[0]?.actor_type !== 'Integration'
       || actors[0]?.bypass_mode !== 'always')) missing.push(`ruleset_bypass_not_executor_only:${id}`);

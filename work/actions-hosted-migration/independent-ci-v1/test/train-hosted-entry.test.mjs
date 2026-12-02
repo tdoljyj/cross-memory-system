@@ -109,7 +109,8 @@ const BOARDING_WF = '.github/workflows/clued-boarding.yml', SCAFFOLD_WF = '.gith
 const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contract-placement'].map(name => ({ name: prefix + name,
   status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
 const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber, jobs: lightJobs('', verdicts) });
-function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false, fresh = false, refuseUpdateRefs = false } = {}) {
+function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false, fresh = false, refuseUpdateRefs = false,
+  memberBaseSha = null, hiddenBypass = null } = {}) {
   const RULES = rulesFor(app);
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
@@ -157,7 +158,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   const pullOf = pr => {
     const member = members.find(m => m.pr === pr);
     return { number: pr, state: 'open', draft: drafts.has(pr), merged: false, mergeable: true, merge_commit_sha: merge(refs.main, member.headSha),
-      head: { sha: member.headSha, repo: { full_name: REPO } }, base: { sha: refs.main, ref: 'main', repo: { full_name: REPO } } };
+      head: { sha: member.headSha, repo: { full_name: REPO } }, base: { sha: memberBaseSha ?? refs.main, ref: 'main', repo: { full_name: REPO } } };
   };
   // A file's blob at a commit: main T has the files others changed (mainFiles), a head the files its PR changed (headFiles[pr]), a merge
   // the three-way result against the original (both changed it differently: a third blob, as git's merge of two edits).
@@ -174,7 +175,8 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   const github = {
     readBranchRules: async branch => ({ complete: true, branch, rules: structuredClone(RULES) }),
     readRuleset: async id => ({ id, currentUserCanBypass: id === MAIN_RS ? 'always' : 'never' }),
-    readRuleBypass: async id => (id === FF_RS ? [] : [{ actor_id: app, actor_type: 'Integration', bypass_mode: 'always' }]),
+    readRuleBypass: async id => (hiddenBypass ? { hidden: true, can: id === FF_RS ? hiddenBypass.guard : hiddenBypass.other }
+      : id === FF_RS ? [] : [{ actor_id: app, actor_type: 'Integration', bypass_mode: 'always' }]),
     readBranchHead: async name => { assert.equal(name, 'main'); return { sha: refs.main }; },
     readPullRequest: async pr => pullOf(pr),
     readChangedPaths: async job => ({ complete: true, pr: job.pr, headSha: job.headSha, baseSha: job.baseSha, paths: paths[job.pr] ?? [`apps/clued-cloud/lib/pr-${job.pr}.ts`] }),
@@ -1448,5 +1450,47 @@ test('辛⑥ 落地准备时代次引用不存在：TRAIN_GENERATION_ABSENT_AT_L
   const result = await hostedTick(w, [], { full: true });
   assert.equal(result.reason, 'TRAIN_GENERATION_ABSENT_AT_LANDING');
   assert.ok(!w.log.includes('landing_prepare'), '服务端没收到 landing_prepare');
+  assert.equal(w.refs.main, T, 'main 未动');
+});
+
+// 辛②：成员 PR 的 base.sha 是在旧 main 上开 PR 时留下的旧提交（base.sha 只在 PR 头更新时才刷新），批的合成链已逐步核到 base。
+// 断言照设计原文：能落地、main 前进到 S、结论不是 BLOCKED:TRAIN_BATCH_CHANGED。修前红：误判 TRAIN_BATCH_CHANGED。
+test('辛② 成员 PR 的 base.sha 是旧提交：照常落地，main 前进到 S，不是 BLOCKED:TRAIN_BATCH_CHANGED', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], memberBaseSha: sha('an older main') });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.finish(S, 'green');
+  const result = await hostedTick(w, [], { full: true });
+  assert.notEqual(hostedEntry.hostedTickFailure(result), 'BLOCKED:TRAIN_BATCH_CHANGED', JSON.stringify(result));
+  assert.deepEqual([result.stage10, result.stage8], ['OPEN_FRONT_BATCH', 'SETTLED']);
+  assert.equal(w.refs.main, S, 'main 前进到 S');
+});
+
+// 辛③：GitHub 只给能编辑规则集的调用者返回 bypass 名单，名单拿不到时回答 current_user_can_bypass。③a 名单隐藏但
+// guard 为 'never'、其余为 'always'（只有执行者 App 能绕过、永远不绕过）：照常落地。
+// 修前红：missing 里含 ruleset_bypass_unreadable（真实端口则 fail('invalid_ruleset_reply')）。
+test('辛③a bypass 名单隐藏（guard never、其余 always）：照常落地', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], hiddenBypass: { guard: 'never', other: 'always' } });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.finish(S, 'green');
+  const result = await hostedTick(w, [], { full: true });
+  assert.deepEqual([result.stage10, result.stage8], ['OPEN_FRONT_BATCH', 'SETTLED'], JSON.stringify(result.missing ?? null));
+  assert.equal(w.refs.main, S, 'main 前进到 S');
+});
+
+// 辛③b 名单隐藏但 guard 为 'always'（有人能绕过快进保护）：BLOCKED:TRAIN_LANDING_RULES_MISSING，missing 点名
+// independent_ruleset_bypassed:<guard 规则集>。
+test('辛③b bypass 名单隐藏（guard always）：BLOCKED:TRAIN_LANDING_RULES_MISSING，missing 含 independent_ruleset_bypassed', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], hiddenBypass: { guard: 'always', other: 'always' } });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.finish(S, 'green');
+  const result = await hostedTick(w, [], { full: true });
+  assert.equal(hostedEntry.hostedTickFailure(result), 'BLOCKED:TRAIN_LANDING_RULES_MISSING', JSON.stringify(result));
+  assert.ok(result.missing.includes(`independent_ruleset_bypassed:${FF_RS}`), JSON.stringify(result.missing));
   assert.equal(w.refs.main, T, 'main 未动');
 });
