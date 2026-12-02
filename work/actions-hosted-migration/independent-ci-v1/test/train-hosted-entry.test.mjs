@@ -50,7 +50,7 @@ import { makeTrainRun, TRAIN_RUN_SHADOW_DEFAULTS } from '../src/resident-v2/trai
 import { protectedTrainPort } from '../src/resident-v2/entry-runtime.mjs';
 import { TRAIN_REQUIRED_RUN_FIELDS, trainBatchKey, trainEffectKey } from '../src/merge-train-v2-contract.mjs';
 import { TRAIN_ONLY_CHECK } from '../src/independent-control-checks-v2/train-rules.mjs';
-import { BATCH_MAX_LIMIT, TRAIN_STAGING_WORKFLOWS } from '../src/independent-control-checks-v2/train-landing.mjs';
+import { ABSENT_OID, BATCH_MAX_LIMIT, TRAIN_STAGING_WORKFLOWS } from '../src/independent-control-checks-v2/train-landing.mjs';
 import { createLandingPort } from '../src/independent-control-checks-v2/train-landing-port.mjs';
 import { createGitHubChecksPort } from '../src/github.mjs';
 import { runTrain, sharedBatchEffects, sharedTrainRuntime } from '../src/independent-control-checks-v2/train-maintenance.mjs';
@@ -109,12 +109,14 @@ const BOARDING_WF = '.github/workflows/clued-boarding.yml', SCAFFOLD_WF = '.gith
 const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contract-placement'].map(name => ({ name: prefix + name,
   status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
 const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber, jobs: lightJobs('', verdicts) });
-function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false } = {}) {
+function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false, fresh = false, refuseUpdateRefs = false,
+  memberBaseSha = null, hiddenBypass = null } = {}) {
   const RULES = rulesFor(app);
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
   const drafts = new Set(), comments = new Map(), queued = [...members];
-  const refs = { main: T, staging: sha('old staging'), generation: G0 };
+  // 辛① fresh：真实起点——main = T，暂存与代次引用都不存在（全零 = 引用不存在）。
+  const refs = fresh ? { main: T, staging: ABSENT_OID, generation: ABSENT_OID } : { main: T, staging: sha('old staging'), generation: G0 };
   const commits = new Map([[T, { sha: T, tree: sha('tree T'), parents: [sha('root')] }]]);
   const merge = (base, head) => {
     const s = sha('merge ' + base + ' ' + head);
@@ -156,7 +158,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   const pullOf = pr => {
     const member = members.find(m => m.pr === pr);
     return { number: pr, state: 'open', draft: drafts.has(pr), merged: false, mergeable: true, merge_commit_sha: merge(refs.main, member.headSha),
-      head: { sha: member.headSha, repo: { full_name: REPO } }, base: { sha: refs.main, ref: 'main', repo: { full_name: REPO } } };
+      head: { sha: member.headSha, repo: { full_name: REPO } }, base: { sha: memberBaseSha ?? refs.main, ref: 'main', repo: { full_name: REPO } } };
   };
   // A file's blob at a commit: main T has the files others changed (mainFiles), a head the files its PR changed (headFiles[pr]), a merge
   // the three-way result against the original (both changed it differently: a third blob, as git's merge of two edits).
@@ -173,7 +175,8 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   const github = {
     readBranchRules: async branch => ({ complete: true, branch, rules: structuredClone(RULES) }),
     readRuleset: async id => ({ id, currentUserCanBypass: id === MAIN_RS ? 'always' : 'never' }),
-    readRuleBypass: async id => (id === FF_RS ? [] : [{ actor_id: app, actor_type: 'Integration', bypass_mode: 'always' }]),
+    readRuleBypass: async id => (hiddenBypass ? { hidden: true, can: id === FF_RS ? hiddenBypass.guard : hiddenBypass.other }
+      : id === FF_RS ? [] : [{ actor_id: app, actor_type: 'Integration', bypass_mode: 'always' }]),
     readBranchHead: async name => { assert.equal(name, 'main'); return { sha: refs.main }; },
     readPullRequest: async pr => pullOf(pr),
     readChangedPaths: async job => ({ complete: true, pr: job.pr, headSha: job.headSha, baseSha: job.baseSha, paths: paths[job.pr] ?? [`apps/clued-cloud/lib/pr-${job.pr}.ts`] }),
@@ -239,6 +242,56 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       effects.main.push(intent.testSha);
     },
   };
+  // 辛① fresh：landing 用真实的 createLandingPort，外面套一个假 GitHub（/app、取令牌、GraphQL 读引用、GraphQL updateRefs、
+  // POST git/commits）。假 updateRefs 按真实语义：原值全零 = 该引用必须不存在；任一条不符则全部不生效。
+  const refUpdates = [];
+  const NODE_ID = 'R_test_repo_node';
+  const landingKey = fresh ? generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey : null;
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const refOf = name => name === 'refs/heads/main' ? 'main' : name === 'refs/heads/clued-train/staging' ? 'staging'
+    : name === 'refs/heads/clued-train/generation' ? 'generation' : null;
+  const landingFetch = async (url, init = {}) => {
+    const u = new URL(url);
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (u.pathname === '/app') return json({ id: app });
+    if (u.pathname === '/app/installations/7/access_tokens') return json({ token: 'landing-token', expires_at: iso(Date.now() + 3_600_000),
+      permissions: { contents: 'write', workflows: 'write', metadata: 'read' },
+      repositories: [{ id: REPOSITORY_ID, full_name: REPO, node_id: NODE_ID }] }, 201);
+    if (u.pathname === '/graphql' && String(body?.query).startsWith('query')) return json({ data: { repository: { id: NODE_ID,
+      main: { target: { oid: refs.main } },
+      generation: refs.generation === ABSENT_OID ? null : { target: { oid: refs.generation } },
+      staging: refs.staging === ABSENT_OID ? null : { target: { oid: refs.staging } } } } });
+    if (u.pathname === '/graphql' && String(body?.query).startsWith('mutation')) {
+      const { input } = body.variables;
+      const updates = input.refUpdates.map(r => ({ ...r }));
+      refUpdates.push(updates);
+      // 辛④：GitHub 拒绝这次 updateRefs（回答错误、引用不动），让端口把首条错误类型带回来。
+      if (refuseUpdateRefs) return json({ errors: [{ type: 'FORBIDDEN', message: 'ref update refused' }] });
+      const current = r => { const key = refOf(r.name); return key === null ? ABSENT_OID : refs[key]; };
+      if (!updates.every(r => (r.beforeOid === ABSENT_OID ? current(r) === ABSENT_OID : current(r) === r.beforeOid)))
+        return json({ errors: [{ type: 'FORBIDDEN', message: 'ref update refused' }] });
+      for (const r of updates) {
+        const key = refOf(r.name);
+        if (key === 'staging') {
+          refs.staging = r.afterOid;
+          effects.staging.push(r.afterOid);
+          stagedMembers.push(members.map(m => m.pr));
+          startRuns(r.afterOid);
+        } else if (key === 'generation') refs.generation = r.afterOid;
+        else if (key === 'main') { refs.main = r.afterOid; effects.main.push(r.afterOid); }
+      }
+      return json({ data: { updateRefs: { clientMutationId: input.clientMutationId } } });
+    }
+    if (u.pathname === `/repos/${REPO}/git/commits` && init.method === 'POST') {
+      const s = sha('marker ' + ++markers + ' ' + body.message);
+      commits.set(s, { sha: s, tree: body.tree, parents: [...body.parents], message: body.message, author: body.author });
+      return json({ sha: s, tree: { sha: body.tree }, parents: body.parents.map(p => ({ sha: p })) }, 201);
+    }
+    return assert.fail(`landing fake: unexpected request ${init.method ?? 'GET'} ${url}`);
+  };
+  const landingPort = fresh ? createLandingPort({ repository: REPO, repositoryId: REPOSITORY_ID, appId: app, installationId: 7,
+    privateKeyProvider: async () => landingKey.export({ type: 'pkcs8', format: 'pem' }), fetchImpl: landingFetch,
+    hostedExecutor: app === EXECUTOR }) : landing;
 
   // The server's side of the batch protocol (M/ ci_train_batch_command_v2), one batch at a time; replies as the RPC returns them. As the
   // server does, a reserve while a batch is open and an acquire while it is held are refused (ci_head_lease_held).
@@ -472,7 +525,8 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       return flakyZip([['failed.jsonl', `${failLine}\n`]]);
     },
   };
-  return { refs, effects, log, server, github, landing, finish, commits, boarding, drafts, comments, commentPort, queued, stagedMembers,
+  return { refs, effects, log, server, github, landing: landingPort, refUpdates, finish, commits, boarding, drafts, comments, commentPort,
+    queued, stagedMembers,
     recordedFlaky, flakyActions,
     get queuedJobs() { return queuedJobs; }, set queuedJobs(v) { queuedJobs = v; },
     get flakyReady() { return flakyReady; }, set flakyReady(v) { flakyReady = v; },
@@ -1315,4 +1369,143 @@ test('庚″ 列车读排队作业走工作流令牌的 actionsPort：路由不�
   assert.equal(typeof hostedEntry.trainJobsQueued, 'function');
   assert.equal(await hostedEntry.trainJobsQueued({ actions, repository: 'o/r' }), 1);
   assert.ok(urls.length === 3 && urls.every(url => !url.includes('/repos/o/r/repos/')), urls.join('\n'));
+});
+
+// 辛① (PLAN-train-generation-ref-20261202 §2.1、§4)：全新仓库起步——main = T，暂存与代次引用都不存在。首拍推暂存时用同一次
+// updateRefs 原子建出两条引用，代次链从 stage 标记起头（父 = 批的 base）。修前红：暂存仍不存在，拍结论却是成功。
+test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S 绿后下一拍 main = S、代次链到 land 标记', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true });
+  const first = await hostedTick(w, []);
+  assert.deepEqual(first, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
+  // 第一拍后：暂存 = S；代次 = stage 标记，其父 = T（标记沿用 marker() 规则：消息 clued-train/2 stage <effectId>、日期 1970-01-01）。
+  const S = w.refs.staging;
+  assert.notEqual(S, ABSENT_OID, '第一拍后暂存引用应已建立');
+  assert.deepEqual(w.effects.staging, [S]);
+  const stageMarker = w.refs.generation;
+  assert.notEqual(stageMarker, ABSENT_OID, '第一拍后代次引用应已建立');
+  const stageCommit = w.commits.get(stageMarker);
+  assert.deepEqual(stageCommit.parents, [T]);
+  assert.match(stageCommit.message, /^clued-train\/2 stage [0-9a-f]{64}$/);
+  assert.equal(stageCommit.author.date, '1970-01-01T00:00:00Z');
+  // updateRefs 恰好一次、恰两条、原值都是全零（= 两条引用都必须不存在）。
+  assert.equal(w.refUpdates.length, 1, JSON.stringify(w.refUpdates));
+  assert.equal(w.refUpdates[0].length, 2);
+  assert.ok(w.refUpdates[0].every(u => u.beforeOid === ABSENT_OID), JSON.stringify(w.refUpdates[0]));
+  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(),
+    ['refs/heads/clued-train/generation', 'refs/heads/clued-train/staging']);
+  // S 绿后的下一拍：main = S；代次 = land 标记，其父 = stage 标记。
+  w.finish(S, 'green');
+  const second = await hostedTick(w, []);
+  assert.deepEqual(second, { stage10: 'OPEN_FRONT_BATCH', stage8: 'SETTLED' });
+  assert.equal(w.refs.main, S);
+  const landMarker = w.refs.generation;
+  assert.notEqual(landMarker, stageMarker);
+  assert.deepEqual(w.commits.get(landMarker).parents, [stageMarker]);
+  assert.match(w.commits.get(landMarker).message, /^clued-train\/2 land [0-9a-f]{64}$/);
+});
+
+// 辛④ (PLAN-train-generation-ref-20261202 §3 F、§5)：updateRefs 被 GitHub 拒绝（发出后读回未生效）不再无声：这一拍抛
+// TRAIN_STAGING_UNCONFIRMED:<GitHub 首条错误类型>，由 runSharedTrain 的 catch（train-maintenance.mjs:382-388）记进
+// facts.reason，hostedTickFailure 判这一拍失败；引用未动。修前红：settleStage 什么也不做，拍结论 TRAIN_FRONT_BATCH_RUNNING。
+test('辛④ updateRefs 被拒：这一拍失败且 reason 以 TRAIN_STAGING_UNCONFIRMED 开头，引用未动', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, refuseUpdateRefs: true });
+  const result = await hostedTick(w, [], { full: true });
+  assert.notEqual(hostedEntry.hostedTickFailure(result), null, '这一拍应当失败');
+  assert.match(String(result.reason), /^TRAIN_STAGING_UNCONFIRMED/);
+  assert.equal(w.refs.staging, ABSENT_OID, '暂存引用未动');
+  assert.equal(w.refs.generation, ABSENT_OID, '代次引用未动');
+});
+
+// 辛④′ (返修独审 F)：推暂存失败只红一拍是不够的——下一拍起批的 stagingState 已是 sent（或服务端转成 unknown），
+// settleStage 的外层 if 要求 'reserved'，什么都不抛、这一拍判绿，批永远卡住。读回仍证明没生效（main、代次、暂存
+// 三处都还是原值）时，每一拍都要抛 TRAIN_STAGING_UNCONFIRMED:not_applied。修前红：第二拍 hostedTickFailure 为
+// null，结论是 TRAIN_FRONT_BATCH_RUNNING。
+test('辛④′ updateRefs 被拒后每拍都失败：三拍 hostedTickFailure 都非空，第二、三拍 reason 以 TRAIN_STAGING_UNCONFIRMED 开头', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, refuseUpdateRefs: true });
+  const results = [];
+  for (let i = 0; i < 3; i++) results.push(await hostedTick(w, [], { full: true }));
+  for (const result of results) assert.notEqual(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
+  for (const result of results.slice(1)) assert.match(String(result.reason), /^TRAIN_STAGING_UNCONFIRMED/);
+  assert.equal(w.refs.staging, ABSENT_OID, '暂存引用未动');
+  assert.equal(w.refs.generation, ABSENT_OID, '代次引用未动');
+});
+
+// 辛⑤ (PLAN-train-generation-ref-20261202 §3 E、§3.1 E)：单成员批推过 S 后被清理（如 60 分钟未出结论）、同一头重新成批：
+// S 已在暂存上，stageBatch 不再因此返回，照常 prepare（stagingBeforeOid 记为 S），send 时端口只发代次那一条更新。
+// 断言照设计原文：新批进入 waiting_checks；updateRefs 只含代次一条。修前红：新批永远停在 sealed。
+test('辛⑤ 推过 S 后被清理、同一头重新成批：只推进代次，新批进入 waiting_checks', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  assert.equal(w.batch?.state, 'waiting_checks');
+  // 被清理（60 分钟未出结论那条路的 TRAIN_CHECK_UNDETERMINED；夹具没有 checksStartedAt，直接以同一原因清批）。
+  const b = w.batch;
+  await w.server({ action: 'batch_cleanup', reason: 'TRAIN_CHECK_UNDETERMINED', observedBaseSha: T,
+    batchId: b.batchId, generation: b.generation, scope: SCOPE.contextKey, protocol_version: 2 });
+  await hostedTick(w, []);
+  assert.equal(w.refs.staging, S, '暂存不动');
+  assert.equal(w.batch?.state, 'waiting_checks', '新批进入 waiting_checks');
+  assert.equal(w.refUpdates.length, 2, JSON.stringify(w.refUpdates));
+  assert.deepEqual(w.refUpdates[1].map(u => u.name), ['refs/heads/clued-train/generation'], 'updateRefs 只含代次一条');
+});
+
+// 辛⑥ (PLAN-train-generation-ref-20261202 §2.2、§4)：落地准备时读到代次引用不存在：在向服务端写任何东西之前抛
+// TRAIN_GENERATION_ABSENT_AT_LANDING，不留带全零代次的半截落地意图（服务端没收到 landing_prepare）。
+test('辛⑥ 落地准备时代次引用不存在：TRAIN_GENERATION_ABSENT_AT_LANDING，服务端没收到 landing_prepare', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.refs.generation = ABSENT_OID; // 引用被删
+  w.finish(S, 'green');
+  const result = await hostedTick(w, [], { full: true });
+  assert.equal(result.reason, 'TRAIN_GENERATION_ABSENT_AT_LANDING');
+  assert.ok(!w.log.includes('landing_prepare'), '服务端没收到 landing_prepare');
+  assert.equal(w.refs.main, T, 'main 未动');
+});
+
+// 辛②：成员 PR 的 base.sha 是在旧 main 上开 PR 时留下的旧提交（base.sha 只在 PR 头更新时才刷新），批的合成链已逐步核到 base。
+// 断言照设计原文：能落地、main 前进到 S、结论不是 BLOCKED:TRAIN_BATCH_CHANGED。修前红：误判 TRAIN_BATCH_CHANGED。
+test('辛② 成员 PR 的 base.sha 是旧提交：照常落地，main 前进到 S，不是 BLOCKED:TRAIN_BATCH_CHANGED', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], memberBaseSha: sha('an older main') });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.finish(S, 'green');
+  const result = await hostedTick(w, [], { full: true });
+  assert.notEqual(hostedEntry.hostedTickFailure(result), 'BLOCKED:TRAIN_BATCH_CHANGED', JSON.stringify(result));
+  assert.deepEqual([result.stage10, result.stage8], ['OPEN_FRONT_BATCH', 'SETTLED']);
+  assert.equal(w.refs.main, S, 'main 前进到 S');
+});
+
+// 辛③：GitHub 只给能编辑规则集的调用者返回 bypass 名单，名单拿不到时回答 current_user_can_bypass。③a 名单隐藏但
+// guard 为 'never'、其余为 'always'（只有执行者 App 能绕过、永远不绕过）：照常落地。
+// 修前红：missing 里含 ruleset_bypass_unreadable（真实端口则 fail('invalid_ruleset_reply')）。
+test('辛③a bypass 名单隐藏（guard never、其余 always）：照常落地', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], hiddenBypass: { guard: 'never', other: 'always' } });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.finish(S, 'green');
+  const result = await hostedTick(w, [], { full: true });
+  assert.deepEqual([result.stage10, result.stage8], ['OPEN_FRONT_BATCH', 'SETTLED'], JSON.stringify(result.missing ?? null));
+  assert.equal(w.refs.main, S, 'main 前进到 S');
+});
+
+// 辛③b 名单隐藏但 guard 为 'always'（有人能绕过快进保护）：BLOCKED:TRAIN_LANDING_RULES_MISSING，missing 点名
+// independent_ruleset_bypassed:<guard 规则集>。
+test('辛③b bypass 名单隐藏（guard always）：BLOCKED:TRAIN_LANDING_RULES_MISSING，missing 含 independent_ruleset_bypassed', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], hiddenBypass: { guard: 'always', other: 'always' } });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.finish(S, 'green');
+  const result = await hostedTick(w, [], { full: true });
+  assert.equal(hostedEntry.hostedTickFailure(result), 'BLOCKED:TRAIN_LANDING_RULES_MISSING', JSON.stringify(result));
+  assert.ok(result.missing.includes(`independent_ruleset_bypassed:${FF_RS}`), JSON.stringify(result.missing));
+  assert.equal(w.refs.main, T, 'main 未动');
 });

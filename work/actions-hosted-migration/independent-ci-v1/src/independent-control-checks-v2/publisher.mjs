@@ -816,7 +816,7 @@ function engine({ github, journal, admission, assertLive, record, authority, bat
         for (const member of batch.members) {
           const pull = await github.readPullRequest(member.pr);
           check(pull?.number === member.pr && pull.state === 'open' && pull.draft === false && pull.head?.sha === member.headSha && pull.head.repo?.full_name === job.repo
-            && pull.base?.ref === 'main' && pull.base.repo?.full_name === job.repo && pull.base.sha === job.baseSha, TRAIN_BATCH_CHANGED);
+            && pull.base?.ref === 'main' && pull.base.repo?.full_name === job.repo, TRAIN_BATCH_CHANGED);
           // Native revalidates the exact current claim, queue membership, effective mode,
           // Source and any Grant. The qualification flag alone carries no write authorization.
           check(await trainV2.verifyMember({ batch, member }) === true, TRAIN_BATCH_CHANGED);

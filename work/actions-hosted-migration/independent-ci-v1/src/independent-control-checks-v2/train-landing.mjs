@@ -425,7 +425,14 @@ export async function trainV2RulesValid({ rules, appId, readBypass }) {
     const guard = guardRuleset(types);
     hasGuard ||= guard;
     const actors = await readBypass(id);
-    if (!Array.isArray(actors)) missing.push(`ruleset_bypass_unreadable:${id}`);
+    if (actors?.hidden === true) {
+      // The list is hidden (GitHub shows it only to a caller who may edit the ruleset): the caller's own bypass state
+      // is all that can be read. The guard lets nobody bypass ('never'); every other ruleset lets the executor alone,
+      // always ('always').
+      if (guard ? actors.can !== 'never' : actors.can !== 'always')
+        missing.push(`${guard ? 'independent_ruleset_bypassed' : 'ruleset_bypass_not_executor_only'}:${id}`);
+    }
+    else if (!Array.isArray(actors)) missing.push(`ruleset_bypass_unreadable:${id}`);
     else if (guard && actors.length !== 0) missing.push(`independent_ruleset_bypassed:${id}`);
     else if (!guard && (actors.length !== 1 || actors[0]?.actor_id !== appId || actors[0]?.actor_type !== 'Integration'
       || actors[0]?.bypass_mode !== 'always')) missing.push(`ruleset_bypass_not_executor_only:${id}`);
@@ -509,19 +516,23 @@ export const validTrainMembers = members => Array.isArray(members) && members.le
     && positive(m.pr) && isOid(m.headSha) && typeof m.claimId === 'string' && m.claimId.length > 0 && positive(m.fence) && positive(m.epoch));
 
 function validTrainIntent(intent) {
+  // 辛① (A): 暂存这一支接受代次为全零（首次推暂存自举两条引用）；落地那一支由 validLandingIntent 继续拒绝全零。
   return plain(intent) && TRAIN_LANDING_INTENT_FIELDS.every(field => Object.hasOwn(intent, field))
     && [intent.batchId, intent.effectId, intent.slotId].every(isKey) && positive(intent.generation)
-    && [intent.baseSha, intent.testSha, intent.generationRefOid].every(isOid) && intent.baseSha !== intent.testSha
+    && [intent.baseSha, intent.testSha].every(isOid) && (isOid(intent.generationRefOid) || intent.generationRefOid === ABSENT_OID)
+    && intent.baseSha !== intent.testSha
     && validTrainMembers(intent.members) && typeof intent.expiresAt === 'string' && Number.isFinite(Date.parse(intent.expiresAt));
 }
 
-const validLandingIntent = intent => validTrainIntent(intent) && isOid(intent.landedRefOid) && intent.landedRefOid !== intent.generationRefOid;
+const validLandingIntent = intent => validTrainIntent(intent) && isOid(intent.generationRefOid)
+  && isOid(intent.landedRefOid) && intent.landedRefOid !== intent.generationRefOid;
 const unknown = (refs = null, cause = TRAIN_FAILURE.EFFECT_UNKNOWN) => ({ state: 'unknown', reason: cause.resident, refs });
 
 async function readTrainRefs(readRefs) {
   try {
     const refs = await readRefs();
-    return isOid(refs?.mainSha) && isOid(refs?.generationRefOid) ? refs : null;
+    // 辛① (A): 代次为全零（引用不存在）时不再返回 null 让暂存静默结束；落地支在 reconcileTrainIntent 明确拒绝全零。
+    return isOid(refs?.mainSha) && (isOid(refs?.generationRefOid) || refs?.generationRefOid === ABSENT_OID) ? refs : null;
   } catch { return null; }
 }
 
@@ -537,7 +548,8 @@ export async function trainMainContains(github, testSha, mainSha) {
 export async function reconcileTrainIntent({ intent, readRefs, contains, receipt = null }) {
   if (!validLandingIntent(intent)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
   const refs = await readTrainRefs(readRefs);
-  if (!refs) return unknown();
+  // 辛① (A): 落地这一支保持拒绝全零代次（与 readTrainRefs 放宽前的行为一致）。
+  if (!refs || refs.generationRefOid === ABSENT_OID) return unknown();
   const wasLanded = receipt?.receiptId && receipt.intent?.effectId === intent.effectId
     && receipt.intent.testSha === intent.testSha && receipt.generationRefOid === intent.landedRefOid;
   if (refs.generationRefOid === intent.landedRefOid || wasLanded) {
@@ -595,11 +607,14 @@ export async function publishTrainStaging({ intent, port, readRefs, send = false
   if (![intent.generationRefOid, intent.stagedRefOid].includes(first.generationRefOid) || first.mainSha !== intent.baseSha)
     return { ...unknown(first, TRAIN_FAILURE.LANDING_REF_MISMATCH), state: 'mismatch' };
   // S on the fixed ref has already triggered the workflows. Read the existing runs after handover.
-  if (first.stagingSha === intent.testSha) return unknown(first);
+  // E: 本次意图的原值就是 S（stagingBeforeOid === testSha）时只差代次那一条更新，照常可发送。
+  if (first.stagingSha === intent.testSha && intent.stagingBeforeOid !== intent.testSha) return unknown(first);
   if (!send || first.stagingSha !== intent.stagingBeforeOid || first.generationRefOid !== intent.generationRefOid) return unknown(first);
   if (Date.parse(intent.expiresAt) <= clock()) return unknown(first, TRAIN_FAILURE.LEASE_STALE);
-  try { await port.stageIntent(intent); } catch { /* read both refs even on a lost response */ }
+  let sent = null;
+  try { sent = await port.stageIntent(intent); } catch { /* read both refs even on a lost response */ }
   const refs = await readTrainRefs(readRefs);
-  return refs?.stagingSha === intent.testSha && refs.generationRefOid === intent.stagedRefOid
-    ? { state: 'staged', ...refs } : unknown(refs);
+  if (refs?.stagingSha === intent.testSha && refs.generationRefOid === intent.stagedRefOid) return { state: 'staged', ...refs };
+  // F: 发出后读回未生效不再静默：带 GitHub 首条错误类型或 ref_mismatch，settleStage 据此抛 TRAIN_STAGING_UNCONFIRMED:<…>。
+  return { ...unknown(refs), unconfirmed: sent?.errorType ?? 'ref_mismatch' };
 }

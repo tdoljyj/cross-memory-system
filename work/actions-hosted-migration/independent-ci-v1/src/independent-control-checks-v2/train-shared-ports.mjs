@@ -38,7 +38,9 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
 
   async function settleStage(batch) {
     const original = batch.stagingIntent;
-    if (!original || !SHA.test(original.successorRefOid ?? '') || !SHA.test(original.stagingBeforeOid ?? '')) return;
+    // F: 暂存意图残缺不再是静默返回：抛带码错误，由 runSharedTrain 的 catch 记进 facts.reason，这一拍失败。
+    if (!original || !SHA.test(original.successorRefOid ?? '') || !SHA.test(original.stagingBeforeOid ?? ''))
+      throw Object.assign(new Error('TRAIN_STAGING_INTENT_INVALID'), { code: 'TRAIN_STAGING_INTENT_INVALID' });
     const effectId = trainEffectKey({ ...scope, action: 'staging_publish',
       subject: [batch.batchId, original.generation, original.generationRefOid, batch.baseSha, batch.testSha] });
     const intent = { ...original, effectId, slotId: trainLandingSlotKey(scope), stagedRefOid: original.successorRefOid };
@@ -46,11 +48,24 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
     let result = await publishTrainStaging({ intent, port: landing, readRefs, clock });
     if (result.state === 'unknown' && batch.stagingState === 'reserved' && batch.generation === original.generation
       && result.refs?.mainSha === batch.baseSha && result.refs?.generationRefOid === original.generationRefOid
-      && result.refs?.stagingSha === original.stagingBeforeOid && result.refs.stagingSha !== batch.testSha) {
+      && result.refs?.stagingSha === original.stagingBeforeOid
+      // E: 原值就是 S 时只差代次那一条更新，照常发；否则 S 已在暂存上就不重发暂存。
+      && (result.refs.stagingSha !== batch.testSha || original.stagingBeforeOid === batch.testSha)) {
       const sent = await call('staging_send', handle(batch));
-      if (sent.stagingState === 'sent')
+      if (sent.stagingState === 'sent') {
         result = await publishTrainStaging({ intent, port: landing, readRefs, send: true, clock });
+        // F: 发出后读回未生效：抛 TRAIN_STAGING_UNCONFIRMED:<GitHub 首条错误类型或 ref_mismatch>。
+        if (result.unconfirmed)
+          throw Object.assign(new Error(`TRAIN_STAGING_UNCONFIRMED:${result.unconfirmed}`),
+            { code: `TRAIN_STAGING_UNCONFIRMED:${result.unconfirmed}` });
+      }
     }
+    // F: 发出那一拍之后（批的 stagingState 已是 sent/unknown），每拍读回仍证明没生效也要抛，否则只红一拍、
+    // 之后每拍都绿、批永远卡住。读回已生效或读不全时保持原行为。
+    if (result.state === 'unknown' && ['sent', 'unknown'].includes(batch.stagingState)
+      && result.refs?.mainSha === batch.baseSha && result.refs?.generationRefOid === original.generationRefOid
+      && result.refs?.stagingSha === original.stagingBeforeOid)
+      throw Object.assign(new Error('TRAIN_STAGING_UNCONFIRMED:not_applied'), { code: 'TRAIN_STAGING_UNCONFIRMED:not_applied' });
     if (result.state === 'staged') {
       await call('staging_publish', { ...handle(batch), observation: { testSha: batch.testSha,
         generationRefOid: result.generationRefOid, evidence_digest: digest(result) } });
@@ -96,12 +111,18 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
       return call('head_admission_read', { work_key, base_sha: input.base_sha ?? job.baseSha, changed_paths: input.changed_paths });
     },
     async stageBatch(batch) {
-      if (!landing || !await authorized()) return;
+      // F: 未取得落地资格不再是静默返回：抛带码错误（推暂存是主路径，不做就是停摆）。
+      if (!landing || !await authorized())
+        throw Object.assign(new Error('TRAIN_STAGING_NOT_QUALIFIED'), { code: 'TRAIN_STAGING_NOT_QUALIFIED' });
       if (!batch.stagingState || batch.stagingState === 'reserved' && batch.stagingIntent?.generation !== batch.generation) {
         const refs = await landing.readTrainRefs();
-        if (refs.mainSha !== batch.baseSha || refs.stagingSha === batch.testSha || refs.generationRefOid === ABSENT_OID) return;
+        // 唯一保留的安静返回：main 已不是批的 base（下一拍由 processSharedBatch 的改基/回队列处理）。
+        if (refs.mainSha !== batch.baseSha) return;
+        // E: refs.stagingSha === batch.testSha（S 已在暂存上）不再返回：照常 prepare（stagingBeforeOid 记为 S），
+        // send 时端口只发代次那一条更新（train-landing-port.mjs stageIntent），只推进代次。
         const effectId = trainEffectKey({ ...scope, action: 'staging_publish',
           subject: [batch.batchId, batch.generation, refs.generationRefOid, batch.baseSha, batch.testSha] });
+        // 辛① (A): 代次为全零（引用不存在）时 marker() 以批的 base 为父建 stage 标记，随暂存同一次原子更新建出两条引用。
         const successorRefOid = await marker(batch, refs.generationRefOid, effectId, 'stage');
         batch = await call('staging_prepare', { ...handle(batch), generationRefOid: refs.generationRefOid,
           stagingBeforeOid: refs.stagingSha, successorRefOid });
@@ -154,6 +175,9 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
     async prepareLanding({ batch, evidence }) {
       if (batch !== active || !await authorized()) return null;
       const refs = await landing.readTrainRefs();
+      // 辛① (A): 落地准备读到代次为全零（引用不存在）：在向服务端写任何东西之前抛错点名，不留下带全零代次的半截落地意图。
+      if (refs.generationRefOid === ABSENT_OID) throw Object.assign(new Error('TRAIN_GENERATION_ABSENT_AT_LANDING'),
+        { code: 'TRAIN_GENERATION_ABSENT_AT_LANDING' });
       // 己″ 用例⑤: 落地看 main 与本批登记的 S，不再要求 staging 当前尖端仍是本批的 S。
       if (refs.mainSha !== batch.baseSha) return null;
       const effectId = trainEffectKey({ ...scope, action: 'landing_send',

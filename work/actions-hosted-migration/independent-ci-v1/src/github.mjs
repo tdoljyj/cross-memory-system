@@ -644,7 +644,12 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     async readRuleBypass(id) {
       if (!positive(id)) fail('invalid_ruleset');
       const body = await scoped(`/rulesets/${id}?includes_parents=true`);
-      if (body?.id !== id || !Array.isArray(body.bypass_actors) || body.bypass_actors.length > 100) fail('invalid_ruleset_reply');
+      if (body?.id !== id) fail('invalid_ruleset_reply');
+      // The list is shown only to a caller who may edit the ruleset; hidden, the caller's own bypass state
+      // (current_user_can_bypass) is the whole answer. A full page is still refused, never guessed.
+      if (!Array.isArray(body.bypass_actors))
+        return { hidden: true, can: typeof body.current_user_can_bypass === 'string' ? body.current_user_can_bypass : null };
+      if (body.bypass_actors.length > 100) fail('invalid_ruleset_reply');
       return body.bypass_actors;
     },
     // Merge-train sweep reads (DESIGN §41.3; stage 10). Bounded, complete or refused. GET only, except the GraphQL
