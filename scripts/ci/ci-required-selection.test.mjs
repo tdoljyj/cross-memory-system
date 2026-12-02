@@ -2288,7 +2288,7 @@ test('H every job that runs the selection keeps its flaky record as its last ste
     '        continue-on-error: true',
     '        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2',
     '        with:',
-    '          name: clued-flaky-record-${{ github.job }}-${{ github.run_attempt }}',
+    '          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}',
     `          path: \${{ runner.temp }}/${selection.FLAKY_RECORD_DIR}`,
     '          if-no-files-found: ignore',
     '          retention-days: 7',
@@ -3241,7 +3241,7 @@ function windowsJob() {
   const published = /&& '([a-z-]+)' \|\| '[a-z-]+-skipped' \}\}\n/.exec(job)[1];
   assert.match(job, /\n {4}runs-on: \$\{\{ fromJSON\(needs\.place\.outputs\.windows\) \}\}\n/);
   const labels = [...REQUIRED_RUNS_ON.windows.node];
-  const [, check, root] = /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected (\S+) --root (\S+)\n {10}\$status = \$LASTEXITCODE\n/.exec(job);
+  const [, check, root] = /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected (\S+) --root (\S+)(?: \$\{\{ [^\n]* \}\})?\n {10}\$status = \$LASTEXITCODE\n/.exec(job);
   return { published, platform: labels.includes('Windows') ? 'win32' : 'linux', check, root };
 }
 
@@ -3319,13 +3319,14 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
   const between = (source, from, to) => source.slice(source.indexOf(from), source.indexOf(to));
   assert.equal(between(text, '  place:\n', '\n\n  # One step selects'), between(live, '  place:\n', '\n\n  clued-cloud-tests:\n'),
     'the place job is that of clued-required-tests.yml, byte for byte');
-  const job = text.slice(text.indexOf('  ci-suites-windows:\n'));
-  assert.match(job, /&& 'ci-suites-windows' \|\| 'ci-suites-windows-skipped' \}\}\n {4}needs: place\n/);
+  const job = text.slice(text.indexOf('  ci-suites-windows:\n'), text.indexOf('\n  # The required check ci-suites-windows'));
+  assert.match(job, /\n {4}name: \$\{\{ format\('ci-suites-windows-shard-\{0\}', matrix\.shard\) \}\}\n {4}needs: place\n/);
   const labels = [...REQUIRED_RUNS_ON.windows.node];
   for (const label of ['self-hosted', 'Windows', 'trust-internal', 'cap-node24', 'cap-python312']) assert.ok(labels.includes(label), label);
   assert.ok(!labels.includes('Linux'), 'no Linux route');
   assert.equal(REQUIRED_RUNS_ON.windows.hosted, 'windows-2025');
-  assert.match(job, /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected ci-suites --root candidate\n {10}\$status = \$LASTEXITCODE\n[\s\S]*? {10}exit \$status\n/);
+  assert.match(job, /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected ci-suites --root candidate \$\{\{ strategy\.job-total > 1 && format\('--shard \{0\}\/\{1\}', matrix\.shard, strategy\.job-total\) \|\| '' \}\}\n {10}\$status = \$LASTEXITCODE\n[\s\S]*? {10}exit \$status\n/);
+  assert.match(job, /"terminal_\$\{\{ matrix\.shard \}\}=\$\(\$status -eq 86\)"/);
   // Resolve the base, export its trusted files locally, on a hosted machine prepare the declared Git and warm the
   // analysis cache as hosted-required.yml does (task 5f2ab233), and run the selection's own entry point.
   assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}run: /g)].map((m) => m[1]),
@@ -3352,9 +3353,9 @@ test('bors staging, Windows side: the train App push to clued-train/staging publ
   assert.match(text, /\non:\n {2}push:\n {4}branches: \[main, clued-train\/staging, clued-train\/staging-hosted\]\n\n/);
   assert.match(text, /group:.*startsWith\(github\.ref, 'refs\/heads\/clued-train\/'\) && github\.sha/);
   assert.match(text, /\n  cancel-in-progress: false\n/);
-  const job = text.slice(text.indexOf('\n  ci-suites-windows:\n') + 1);
+  const job = text.slice(text.indexOf('\n  ci-suites-windows-verdict:\n') + 1);
   const field = (name) => job.match(new RegExp(`^    ${name}: (.*)$`, 'm'))[1].replace(/^\$\{\{\s*|\s*\}\}$/g, '');
-  const evaluate = (name, run) => Function('needs', `return (${field(name)});`)({ place: { outputs: { run } } });
+  const evaluate = (name, run) => Function('needs', 'always', `return (${field(name)});`)({ place: { outputs: { run } } }, () => true);
   for (const run of ['true', 'false']) {
     assert.equal(Boolean(evaluate('if', run)), run === 'true');
     assert.equal(evaluate('name', run), run === 'true' ? 'ci-suites-windows' : 'ci-suites-windows-skipped');
