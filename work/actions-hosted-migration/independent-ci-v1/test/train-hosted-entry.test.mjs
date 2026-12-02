@@ -50,7 +50,7 @@ import { makeTrainRun, TRAIN_RUN_SHADOW_DEFAULTS } from '../src/resident-v2/trai
 import { protectedTrainPort } from '../src/resident-v2/entry-runtime.mjs';
 import { TRAIN_REQUIRED_RUN_FIELDS, trainBatchKey, trainEffectKey } from '../src/merge-train-v2-contract.mjs';
 import { TRAIN_ONLY_CHECK } from '../src/independent-control-checks-v2/train-rules.mjs';
-import { BATCH_MAX_LIMIT, TRAIN_STAGING_WORKFLOWS } from '../src/independent-control-checks-v2/train-landing.mjs';
+import { ABSENT_OID, BATCH_MAX_LIMIT, TRAIN_STAGING_WORKFLOWS } from '../src/independent-control-checks-v2/train-landing.mjs';
 import { createLandingPort } from '../src/independent-control-checks-v2/train-landing-port.mjs';
 import { createGitHubChecksPort } from '../src/github.mjs';
 import { runTrain, sharedBatchEffects, sharedTrainRuntime } from '../src/independent-control-checks-v2/train-maintenance.mjs';
@@ -109,12 +109,13 @@ const BOARDING_WF = '.github/workflows/clued-boarding.yml', SCAFFOLD_WF = '.gith
 const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contract-placement'].map(name => ({ name: prefix + name,
   status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
 const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber, jobs: lightJobs('', verdicts) });
-function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false } = {}) {
+function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false, fresh = false } = {}) {
   const RULES = rulesFor(app);
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
   const drafts = new Set(), comments = new Map(), queued = [...members];
-  const refs = { main: T, staging: sha('old staging'), generation: G0 };
+  // 辛① fresh：真实起点——main = T，暂存与代次引用都不存在（全零 = 引用不存在）。
+  const refs = fresh ? { main: T, staging: ABSENT_OID, generation: ABSENT_OID } : { main: T, staging: sha('old staging'), generation: G0 };
   const commits = new Map([[T, { sha: T, tree: sha('tree T'), parents: [sha('root')] }]]);
   const merge = (base, head) => {
     const s = sha('merge ' + base + ' ' + head);
@@ -239,6 +240,54 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       effects.main.push(intent.testSha);
     },
   };
+  // 辛① fresh：landing 用真实的 createLandingPort，外面套一个假 GitHub（/app、取令牌、GraphQL 读引用、GraphQL updateRefs、
+  // POST git/commits）。假 updateRefs 按真实语义：原值全零 = 该引用必须不存在；任一条不符则全部不生效。
+  const refUpdates = [];
+  const NODE_ID = 'R_test_repo_node';
+  const landingKey = fresh ? generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey : null;
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const refOf = name => name === 'refs/heads/main' ? 'main' : name === 'refs/heads/clued-train/staging' ? 'staging'
+    : name === 'refs/heads/clued-train/generation' ? 'generation' : null;
+  const landingFetch = async (url, init = {}) => {
+    const u = new URL(url);
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (u.pathname === '/app') return json({ id: app });
+    if (u.pathname === '/app/installations/7/access_tokens') return json({ token: 'landing-token', expires_at: iso(Date.now() + 3_600_000),
+      permissions: { contents: 'write', workflows: 'write', metadata: 'read' },
+      repositories: [{ id: REPOSITORY_ID, full_name: REPO, node_id: NODE_ID }] }, 201);
+    if (u.pathname === '/graphql' && String(body?.query).startsWith('query')) return json({ data: { repository: { id: NODE_ID,
+      main: { target: { oid: refs.main } },
+      generation: refs.generation === ABSENT_OID ? null : { target: { oid: refs.generation } },
+      staging: refs.staging === ABSENT_OID ? null : { target: { oid: refs.staging } } } } });
+    if (u.pathname === '/graphql' && String(body?.query).startsWith('mutation')) {
+      const { input } = body.variables;
+      const updates = input.refUpdates.map(r => ({ ...r }));
+      refUpdates.push(updates);
+      const current = r => { const key = refOf(r.name); return key === null ? ABSENT_OID : refs[key]; };
+      if (!updates.every(r => (r.beforeOid === ABSENT_OID ? current(r) === ABSENT_OID : current(r) === r.beforeOid)))
+        return json({ errors: [{ type: 'FORBIDDEN', message: 'ref update refused' }] });
+      for (const r of updates) {
+        const key = refOf(r.name);
+        if (key === 'staging') {
+          refs.staging = r.afterOid;
+          effects.staging.push(r.afterOid);
+          stagedMembers.push(members.map(m => m.pr));
+          startRuns(r.afterOid);
+        } else if (key === 'generation') refs.generation = r.afterOid;
+        else if (key === 'main') { refs.main = r.afterOid; effects.main.push(r.afterOid); }
+      }
+      return json({ data: { updateRefs: { clientMutationId: input.clientMutationId } } });
+    }
+    if (u.pathname === `/repos/${REPO}/git/commits` && init.method === 'POST') {
+      const s = sha('marker ' + ++markers + ' ' + body.message);
+      commits.set(s, { sha: s, tree: body.tree, parents: [...body.parents], message: body.message, author: body.author });
+      return json({ sha: s, tree: { sha: body.tree }, parents: body.parents.map(p => ({ sha: p })) }, 201);
+    }
+    return assert.fail(`landing fake: unexpected request ${init.method ?? 'GET'} ${url}`);
+  };
+  const landingPort = fresh ? createLandingPort({ repository: REPO, repositoryId: REPOSITORY_ID, appId: app, installationId: 7,
+    privateKeyProvider: async () => landingKey.export({ type: 'pkcs8', format: 'pem' }), fetchImpl: landingFetch,
+    hostedExecutor: app === EXECUTOR }) : landing;
 
   // The server's side of the batch protocol (M/ ci_train_batch_command_v2), one batch at a time; replies as the RPC returns them. As the
   // server does, a reserve while a batch is open and an acquire while it is held are refused (ci_head_lease_held).
@@ -472,7 +521,8 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       return flakyZip([['failed.jsonl', `${failLine}\n`]]);
     },
   };
-  return { refs, effects, log, server, github, landing, finish, commits, boarding, drafts, comments, commentPort, queued, stagedMembers,
+  return { refs, effects, log, server, github, landing: landingPort, refUpdates, finish, commits, boarding, drafts, comments, commentPort,
+    queued, stagedMembers,
     recordedFlaky, flakyActions,
     get queuedJobs() { return queuedJobs; }, set queuedJobs(v) { queuedJobs = v; },
     get flakyReady() { return flakyReady; }, set flakyReady(v) { flakyReady = v; },
@@ -1315,4 +1365,38 @@ test('庚″ 列车读排队作业走工作流令牌的 actionsPort：路由不�
   assert.equal(typeof hostedEntry.trainJobsQueued, 'function');
   assert.equal(await hostedEntry.trainJobsQueued({ actions, repository: 'o/r' }), 1);
   assert.ok(urls.length === 3 && urls.every(url => !url.includes('/repos/o/r/repos/')), urls.join('\n'));
+});
+
+// 辛① (PLAN-train-generation-ref-20261202 §2.1、§4)：全新仓库起步——main = T，暂存与代次引用都不存在。首拍推暂存时用同一次
+// updateRefs 原子建出两条引用，代次链从 stage 标记起头（父 = 批的 base）。修前红：暂存仍不存在，拍结论却是成功。
+test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S 绿后下一拍 main = S、代次链到 land 标记', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true });
+  const first = await hostedTick(w, []);
+  assert.deepEqual(first, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
+  // 第一拍后：暂存 = S；代次 = stage 标记，其父 = T（标记沿用 marker() 规则：消息 clued-train/2 stage <effectId>、日期 1970-01-01）。
+  const S = w.refs.staging;
+  assert.notEqual(S, ABSENT_OID, '第一拍后暂存引用应已建立');
+  assert.deepEqual(w.effects.staging, [S]);
+  const stageMarker = w.refs.generation;
+  assert.notEqual(stageMarker, ABSENT_OID, '第一拍后代次引用应已建立');
+  const stageCommit = w.commits.get(stageMarker);
+  assert.deepEqual(stageCommit.parents, [T]);
+  assert.match(stageCommit.message, /^clued-train\/2 stage [0-9a-f]{64}$/);
+  assert.equal(stageCommit.author.date, '1970-01-01T00:00:00Z');
+  // updateRefs 恰好一次、恰两条、原值都是全零（= 两条引用都必须不存在）。
+  assert.equal(w.refUpdates.length, 1, JSON.stringify(w.refUpdates));
+  assert.equal(w.refUpdates[0].length, 2);
+  assert.ok(w.refUpdates[0].every(u => u.beforeOid === ABSENT_OID), JSON.stringify(w.refUpdates[0]));
+  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(),
+    ['refs/heads/clued-train/generation', 'refs/heads/clued-train/staging']);
+  // S 绿后的下一拍：main = S；代次 = land 标记，其父 = stage 标记。
+  w.finish(S, 'green');
+  const second = await hostedTick(w, []);
+  assert.deepEqual(second, { stage10: 'OPEN_FRONT_BATCH', stage8: 'SETTLED' });
+  assert.equal(w.refs.main, S);
+  const landMarker = w.refs.generation;
+  assert.notEqual(landMarker, stageMarker);
+  assert.deepEqual(w.commits.get(landMarker).parents, [stageMarker]);
+  assert.match(w.commits.get(landMarker).message, /^clued-train\/2 land [0-9a-f]{64}$/);
 });

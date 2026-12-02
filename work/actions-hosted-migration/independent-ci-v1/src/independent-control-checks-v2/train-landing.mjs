@@ -509,19 +509,23 @@ export const validTrainMembers = members => Array.isArray(members) && members.le
     && positive(m.pr) && isOid(m.headSha) && typeof m.claimId === 'string' && m.claimId.length > 0 && positive(m.fence) && positive(m.epoch));
 
 function validTrainIntent(intent) {
+  // 辛① (A): 暂存这一支接受代次为全零（首次推暂存自举两条引用）；落地那一支由 validLandingIntent 继续拒绝全零。
   return plain(intent) && TRAIN_LANDING_INTENT_FIELDS.every(field => Object.hasOwn(intent, field))
     && [intent.batchId, intent.effectId, intent.slotId].every(isKey) && positive(intent.generation)
-    && [intent.baseSha, intent.testSha, intent.generationRefOid].every(isOid) && intent.baseSha !== intent.testSha
+    && [intent.baseSha, intent.testSha].every(isOid) && (isOid(intent.generationRefOid) || intent.generationRefOid === ABSENT_OID)
+    && intent.baseSha !== intent.testSha
     && validTrainMembers(intent.members) && typeof intent.expiresAt === 'string' && Number.isFinite(Date.parse(intent.expiresAt));
 }
 
-const validLandingIntent = intent => validTrainIntent(intent) && isOid(intent.landedRefOid) && intent.landedRefOid !== intent.generationRefOid;
+const validLandingIntent = intent => validTrainIntent(intent) && isOid(intent.generationRefOid)
+  && isOid(intent.landedRefOid) && intent.landedRefOid !== intent.generationRefOid;
 const unknown = (refs = null, cause = TRAIN_FAILURE.EFFECT_UNKNOWN) => ({ state: 'unknown', reason: cause.resident, refs });
 
 async function readTrainRefs(readRefs) {
   try {
     const refs = await readRefs();
-    return isOid(refs?.mainSha) && isOid(refs?.generationRefOid) ? refs : null;
+    // 辛① (A): 代次为全零（引用不存在）时不再返回 null 让暂存静默结束；落地支在 reconcileTrainIntent 明确拒绝全零。
+    return isOid(refs?.mainSha) && (isOid(refs?.generationRefOid) || refs?.generationRefOid === ABSENT_OID) ? refs : null;
   } catch { return null; }
 }
 
@@ -537,7 +541,8 @@ export async function trainMainContains(github, testSha, mainSha) {
 export async function reconcileTrainIntent({ intent, readRefs, contains, receipt = null }) {
   if (!validLandingIntent(intent)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
   const refs = await readTrainRefs(readRefs);
-  if (!refs) return unknown();
+  // 辛① (A): 落地这一支保持拒绝全零代次（与 readTrainRefs 放宽前的行为一致）。
+  if (!refs || refs.generationRefOid === ABSENT_OID) return unknown();
   const wasLanded = receipt?.receiptId && receipt.intent?.effectId === intent.effectId
     && receipt.intent.testSha === intent.testSha && receipt.generationRefOid === intent.landedRefOid;
   if (refs.generationRefOid === intent.landedRefOid || wasLanded) {

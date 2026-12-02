@@ -99,7 +99,8 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
       if (!landing || !await authorized()) return;
       if (!batch.stagingState || batch.stagingState === 'reserved' && batch.stagingIntent?.generation !== batch.generation) {
         const refs = await landing.readTrainRefs();
-        if (refs.mainSha !== batch.baseSha || refs.stagingSha === batch.testSha || refs.generationRefOid === ABSENT_OID) return;
+        // 辛① (A): 代次为全零（引用不存在）不再静默返回：marker() 以批的 base 为父建 stage 标记，随暂存同一次原子更新建出两条引用。
+        if (refs.mainSha !== batch.baseSha || refs.stagingSha === batch.testSha) return;
         const effectId = trainEffectKey({ ...scope, action: 'staging_publish',
           subject: [batch.batchId, batch.generation, refs.generationRefOid, batch.baseSha, batch.testSha] });
         const successorRefOid = await marker(batch, refs.generationRefOid, effectId, 'stage');
@@ -154,6 +155,9 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
     async prepareLanding({ batch, evidence }) {
       if (batch !== active || !await authorized()) return null;
       const refs = await landing.readTrainRefs();
+      // 辛① (A): 落地准备读到代次为全零（引用不存在）：在向服务端写任何东西之前抛错点名，不留下带全零代次的半截落地意图。
+      if (refs.generationRefOid === ABSENT_OID) throw Object.assign(new Error('TRAIN_GENERATION_ABSENT_AT_LANDING'),
+        { code: 'TRAIN_GENERATION_ABSENT_AT_LANDING' });
       // 己″ 用例⑤: 落地看 main 与本批登记的 S，不再要求 staging 当前尖端仍是本批的 S。
       if (refs.mainSha !== batch.baseSha) return null;
       const effectId = trainEffectKey({ ...scope, action: 'landing_send',

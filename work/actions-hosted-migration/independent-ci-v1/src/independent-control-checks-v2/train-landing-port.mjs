@@ -166,7 +166,8 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
       return atomic(effectId, [update(MAIN_REF, baseSha, testSha), update(GENERATION_REF, generationRefOid, landedRefOid)]);
     },
     async stageIntent({ testSha, stagingBeforeOid, generationRefOid, stagedRefOid, effectId }) {
-      if (!oid(generationRefOid)) fail('LANDING_REF_REFUSED');
+      // 辛① (A): 代次原值允许全零（引用不存在）——首次推暂存以同一次原子更新建出 staging 与 generation 两条引用。
+      if (!oid(generationRefOid) && generationRefOid !== ABSENT_OID) fail('LANDING_REF_REFUSED');
       return atomic(effectId, [update(STAGING_REF, stagingBeforeOid, testSha, true), update(GENERATION_REF, generationRefOid, stagedRefOid)]);
     },
     async prepareBatchTmp({ batchId, generation, baseSha }) {
