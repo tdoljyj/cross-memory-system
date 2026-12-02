@@ -128,7 +128,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   const recordedFlaky = new Set();
   const log = [];
   const checks = new Map(), runOf = new Map(), temporary = new Map(), runAttempts = new Map();
-  let nextCheck = 500, nextRun = 0, markers = 0;
+  let nextCheck = 500, nextRun = 0, markers = 0, writes = 0;
   let queuedJobs = 0;
   let flakyReady = false;
 
@@ -330,6 +330,11 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   async function server(payload) {
     const { action } = payload;
     log.push(action);
+    // 写命令计数（生效的写；lease、读命令、被拒的 claim_adopt 不计）：T11 按设计断言自救拍“world 记的写命令数不变”。
+    if (['batch_reserve', 'batch_seal', 'staging_prepare', 'staging_send', 'staging_publish', 'batch_cleanup', 'batch_bisect',
+      'landing_prepare', 'landing_send', 'landing_reconcile', 'merge_slot_return', 'required_run_register',
+      'required_run_recovery_reserve', 'required_run_recovery_send', 'required_run_recovery_observe'].includes(action)
+      || action === 'claim_adopt' && !adoptRefused) writes++;
     assert.equal(payload.protocol_version, 2);
     if (action !== 'role_probe') assert.equal(payload.scope, SCOPE.contextKey, action);
     const b = findBatch(payload);
@@ -551,6 +556,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   return { refs, effects, log, server, github, landing: landingPort, refUpdates, finish, commits, boarding, drafts, comments, commentPort,
     queued, stagedMembers, extended, checks,
     recordedFlaky, flakyActions,
+    get writes() { return writes; },
     get queuedJobs() { return queuedJobs; }, set queuedJobs(v) { queuedJobs = v; },
     get flakyReady() { return flakyReady; }, set flakyReady(v) { flakyReady = v; },
     jobsQueued: async () => queuedJobs,
@@ -1612,12 +1618,12 @@ test('C3 claim_adopt 被拒：该拍 hostedTickFailure 非空且含 TRAIN_BATCH_
   for (let i = 0; i < 3 && hostedEntry.hostedTickFailure(result) === null; i++) result = await hostedTick(w, [], { full: true });
   assert.notEqual(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
   assert.match(JSON.stringify(result), /TRAIN_BATCH_STALLED/);
-  const writes = () => JSON.stringify([w.effects.staging, w.effects.main, w.effects.cleanups, w.effects.returned, w.refs]);
-  const before = writes();
+  // 设计原文“world 记的写命令数不变”：用 world 的写命令计数断言，自救拍不产生任何生效的写。
+  const before = w.writes;
   const rescue = await hostedTick(w, [], { full: true });
   assert.notEqual(hostedEntry.hostedTickFailure(rescue), null);
   assert.match(JSON.stringify(rescue), /TRAIN_BATCH_STALLED/);
-  assert.equal(writes(), before, '没有别的写');
+  assert.equal(w.writes, before, 'world 记的写命令数不变（自救拍不产生别的写）');
 });
 
 // C3 (T18)：sealed 批的步骤提交被换成树不同的提交（链不符）：发 batch_cleanup TRAIN_CHAIN_MISMATCH，成员留队并重新成批。修前红：无声 false。
