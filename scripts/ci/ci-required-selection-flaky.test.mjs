@@ -47,7 +47,9 @@ function testFile(tests, { header = '' } = {}) {
 function checkout(t, files, { changed = {} } = {}) {
   const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'ci-flaky-')));
   // A test process a killed runner left may hold the directory for a moment.
-  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10 }));
+  // On Windows it can outlive the retries (P kills its runner: EPERM, main c3d1d714e run 46623968630); a temp
+  // directory that cannot be removed yet is not the test's result, so it is left to the temp area, not thrown.
+  t.after(() => { try { rmSync(root, { recursive: true, force: true, maxRetries: 10 }); } catch {} });
   const write = (entries) => {
     for (const [file, text] of Object.entries(entries)) {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
