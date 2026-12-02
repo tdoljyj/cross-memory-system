@@ -64,6 +64,9 @@ function jwt(appId, key, now) {
 export const HOSTED_EXECUTOR_APP_ID = 5164952;
 // 戊′: the first line of the executor's boarding comment on a pull request.
 export const BOARDING_COMMENT_MARKER = '<!-- clued-boarding -->';
+// 块 C1（PLAN-train-v3-converged-20261202 第 1 节第 5 条）：两条退回路（受保护文件漂移、合成冲突）的退回评论用自己的标记，
+// 与上车门评论各占一条，不被同一 head 的上车门评论覆盖。
+export const RELEASE_COMMENT_MARKER = '<!-- clued-train-release -->';
 
 // This port cannot merge, write contents, change rules or dispatch a workflow; only the hosted executor's comment port
 // (includeCommentWrite) writes a pull request comment, its boarding comment.
@@ -562,17 +565,19 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
         fail('invalid_file_reply');
       return `${body.type}:${body.sha}`;
     },
-    // 戊′: the executor App's one boarding comment on a pull request (the first line is the marker), edited in place; unchanged text
+    // 戊′: the executor App's one comment per marker on a pull request (the first line is the marker), edited in place; unchanged text
     // is not written again; create: false only edits an existing one (the "passed" note goes to a PR the gate once held, no other).
-    async upsertBoardingComment({ pr, body, create = true }) {
+    // marker: the comment family to find and validate against (default: the boarding one; the release notes pass their own).
+    async upsertBoardingComment({ pr, body, create = true, marker = BOARDING_COMMENT_MARKER }) {
       if (!includeCommentWrite) fail('comment_write_not_configured');
-      if (!positive(pr) || typeof body !== 'string' || !body.startsWith(BOARDING_COMMENT_MARKER)) fail('invalid_boarding_comment');
+      if (!positive(pr) || typeof marker !== 'string' || !marker || typeof body !== 'string' || !body.startsWith(marker))
+        fail('invalid_boarding_comment');
       let mine = null;
       for (let page = 1; page <= maxPages; page++) {
         const rows = await scoped(`/issues/${pr}/comments?per_page=100&page=${page}`);
         if (!Array.isArray(rows) || rows.length > 100) fail('invalid_comments_reply');
         mine = rows.find(c => positive(c?.id) && c.performed_via_github_app?.id === appId && typeof c.body === 'string'
-          && c.body.startsWith(BOARDING_COMMENT_MARKER)) ?? mine;
+          && c.body.startsWith(marker)) ?? mine;
         if (rows.length < 100) break;
       }
       if (mine?.body === body || !mine && create !== true) return { changed: false, id: mine?.id ?? null };

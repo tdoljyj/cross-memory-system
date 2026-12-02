@@ -552,3 +552,30 @@ test('readRuleBypass: 名单隐藏时回答 current_user_can_bypass，名单原�
   assert.deepEqual(await port.readRuleBypass(RS), [actor]);
   await assert.rejects(port.readRuleBypass(RS), { code: 'invalid_ruleset_reply' });
 });
+
+// 块 C1（PLAN-train-v3-converged-20261202 第 1 节第 5 条）：upsertBoardingComment 的 marker 参数按给定标记校验正文、
+// 并按同一标记找“本 App 的那条”来覆盖；退回评论（RELEASE_COMMENT_MARKER）与上车门评论因此各占一条。
+// 修前红：RELEASE_COMMENT_MARKER 未导出（undefined）；不认 marker 参数（抛 invalid_boarding_comment）。
+import * as githubSrc from '../src/github.mjs';
+
+test('upsertBoardingComment: 传 marker 时按新标记校验正文、按新标记查找本 App 的那条；不传仍是上车门标记', async () => {
+  const BOARD = '<!-- clued-boarding -->', RELEASE = '<!-- clued-train-release -->', HOSTED = 5164952;
+  assert.equal(githubSrc.BOARDING_COMMENT_MARKER, BOARD);
+  assert.equal(githubSrc.RELEASE_COMMENT_MARKER, RELEASE);
+  const comment = (id, body) => ({ id, performed_via_github_app: { id: HOSTED }, body });
+  const replies = () => github({ faults: {
+    'GET /app': [reply({ id: HOSTED })],
+    [`POST /app/installations/${INSTALLATION_ID}/access_tokens`]: [reply({ token: 'installation-token',
+      expires_at: new Date(Date.parse('2026-10-20T00:00:00Z') + 3_600_000).toISOString(),
+      permissions: { checks: 'write', contents: 'read', pull_requests: 'write', metadata: 'read' } })],
+    [`GET /repos/${REPO}/issues/7/comments`]: [reply([comment(501, `${BOARD}\nboarding`), comment(502, `${RELEASE}\nrelease`)])],
+    [`PATCH /repos/${REPO}/issues/comments/502`]: [reply({ id: 502 })],
+    [`PATCH /repos/${REPO}/issues/comments/501`]: [reply({ id: 501 })],
+  } });
+  const port = replies().port({ appId: HOSTED, hostedExecutor: true, includeCommentWrite: true });
+  assert.deepEqual(await port.upsertBoardingComment({ pr: 7, body: `${RELEASE}\nnew`, marker: RELEASE }), { changed: true, id: 502 });
+  await assert.rejects(port.upsertBoardingComment({ pr: 7, body: `${BOARD}\nwrong family`, marker: RELEASE }),
+    { code: 'invalid_boarding_comment' });
+  const again = replies().port({ appId: HOSTED, hostedExecutor: true, includeCommentWrite: true });
+  assert.deepEqual(await again.upsertBoardingComment({ pr: 7, body: `${BOARD}\nedit` }), { changed: true, id: 501 });
+});
