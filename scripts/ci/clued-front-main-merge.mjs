@@ -77,7 +77,7 @@ import { ADMISSION_APP_ID, APP_CHECK_NAME, INDEPENDENT_ADMISSION_APP_ID, INDEPEN
   appJwt, githubJson, githubPaged, heldPartOf, mainMergeExternalId } from './clued-work-admission.mjs';
 import { appRequest } from './clued-managed-auto-merge.mjs';
 import { resolveMode } from './merge-admission-policy.mjs';
-import { sixPinned } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-rules.mjs';
+import { sixPinned, TRAIN_ONLY_CHECK } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-rules.mjs';
 import { DUTY_WINDOW_MS, dutyNow, parseDutyStatus } from '../../work/independent-ci-resident-v1/src/node-duty.mjs';
 import { WATCHDOG_STALE_TEXT } from '../../work/independent-ci-resident-v1/src/pr-status.mjs';
 import { WOULD_DO, trainPageLine } from '../../work/independent-ci-resident-v1/src/train.mjs';
@@ -339,6 +339,11 @@ export async function scaffoldInForce({ env, fetchImpl }) {
   const main = (await githubJson(fetchImpl, env, `/repos/${repository}`))?.default_branch;
   if (!main) throw new Error('the default branch could not be read');
   const checks = requiredChecks(await branchRules({ env, fetchImpl, repository, branch: main }));
+  // 任务 6d9717f3 (PLAN-train-generation-ref-20261202 §3 表14、§3.1 D): the train's own landing check in the required checks, whatever
+  // App it is pinned to (#292 on 12-02 pins kooyumi-train-landed to App 5164952), says the train writes main itself. Bringing a front
+  // up would move a member's head while its batch waits for checks and void the batch: neither copy acts (trainLanded to phaseGate).
+  if (checks.some(check => check.context === TRAIN_ONLY_CHECK))
+    return { inForce: false, sealed: finalRules(checks), trainLanded: true, reason: '列车自己落地，不带车头' };
   const hosted = checks.filter(check => check.context.startsWith(HOSTED_CHECK_PREFIX) && check.integration_id === GITHUB_ACTIONS_APP_ID);
   // PR-戊 3: sealed is read off the same rules (finalRules below), so the two copies need no second read.
   if (!hosted.length) return { inForce: false, sealed: finalRules(checks), reason: `${main} requires no hosted- check of GitHub Actions: the hosted scaffold ruleset is not in force` };
@@ -358,16 +363,18 @@ const finalRules = checks => checks.some(check => check.context === APP_CHECK_NA
 // Which copy acts, read again at the start of every run: null to go on, or what it changes (nothing) and why. The hosted copy
 // (phase scaffold) acts only while the scaffold ruleset is in force; the self-hosted workflow (no phase) only while it is not.
 // Under the final rules (the seal is required) the self-hosted copy changes nothing and the hosted copy acts (chooseFront then
-// brings only a head whose hosted admission is green).
+// brings only a head whose hosted admission is green). While the train lands main itself (trainLanded: kooyumi-train-landed in the
+// required checks) neither copy brings a front up: the train brings no front up and a merged-in front would void its batch.
 async function phaseGate(env, fetchImpl) {
   const phase = env.CLUED_FRONT_MERGE_PHASE ?? '';
   if (phase !== '' && phase !== SCAFFOLD_PHASE) return { result: 'refused', reason: `unknown CLUED_FRONT_MERGE_PHASE ${JSON.stringify(phase).slice(0, 40)}: nothing is changed` };
-  let inForce, reason, sealed;
+  let inForce, reason, sealed, trainLanded;
   try {
-    ({ inForce, reason, sealed } = await scaffoldInForce({ env, fetchImpl }));
+    ({ inForce, reason, sealed, trainLanded } = await scaffoldInForce({ env, fetchImpl }));
   } catch (error) {
     return { result: 'skipped', reason: `the rules in force could not be read (${error instanceof Error ? error.message : String(error)}); nothing is changed, the next run looks again` };
   }
+  if (trainLanded) return { result: 'none', reason };
   if (sealed) return phase === SCAFFOLD_PHASE ? null
     : { result: 'none', reason: `规则含封口项 ${APP_CHECK_NAME}@${ADMISSION_APP_ID}（终版规则集在用）：托管模式由托管副本带车头，节点模式由列车落地，自托管副本不动` };
   if (phase === SCAFFOLD_PHASE) return inForce ? null : { result: 'none', reason };

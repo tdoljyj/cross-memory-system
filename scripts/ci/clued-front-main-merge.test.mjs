@@ -2408,3 +2408,25 @@ test('N10: under the final rules the self-hosted copy changes nothing; the hoste
   r = await scaffold.run({}, SCAFFOLD);
   assert.equal(r.result, 'merged', JSON.stringify(r)); assert.deepEqual(scaffold.brought(), [1156]);
 });
+
+// 任务 6d9717f3 (PLAN-train-generation-ref-20261202 §3 表14、§3.1 D): main's required checks are the four project checks pinned
+// to GitHub Actions plus the train's own landing check kooyumi-train-landed (#292 on 12-02: pinned to App 5164952; any pin says
+// the same). The train writes main itself: a front merged up to main would move a member's head while its batch waits for checks
+// and void the batch. Neither copy brings a front up, named or not (under the train no copy needs to, framework Z1).
+const TRAIN_RULES_1202 = pin => [...['ci-suites', 'clued-cloud-tests', 'migration-verify', 'ci-suites-windows']
+  .map(context => ({ context, integration_id: GITHUB_ACTIONS_APP_ID })), { context: 'kooyumi-train-landed', integration_id: pin }];
+
+test('D: with kooyumi-train-landed required (whatever App it is pinned to) both copies do nothing: the train lands itself, no update-branch', async () => {
+  for (const pin of [ADMISSION_APP_ID, INDEPENDENT_ADMISSION_APP_ID, null]) {
+    for (const [copy, extra] of [['self-hosted', {}], ['hosted', SCAFFOLD]]) {
+      for (const input of [{}, { pr: '1156', head: sha(0x1156) }]) {
+        const w = scene0823(); w.pins = {}; w.required = TRAIN_RULES_1202(pin);
+        const r = await w.run(input, extra);
+        assert.equal(r.result, 'none', `${pin} ${copy}: ${JSON.stringify(r)}`);
+        assert.match(r.reason, /列车自己落地，不带车头/);
+        assert.deepEqual(w.brought(), [], `${pin} ${copy}: no update-branch`);
+        assert.equal(w.calls.filter(c => c.method === 'PUT').length, 0, `${pin} ${copy}: nothing is written`);
+      }
+    }
+  }
+});
