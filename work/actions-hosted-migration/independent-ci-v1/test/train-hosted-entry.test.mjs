@@ -110,7 +110,7 @@ const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contrac
   status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
 const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber, jobs: lightJobs('', verdicts) });
 function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false, fresh = false, refuseUpdateRefs = false,
-  memberBaseSha = null, hiddenBypass = null } = {}) {
+  memberBaseSha = null, hiddenBypass = null, staleMerge = false, adoptRefused = false } = {}) {
   const RULES = rulesFor(app);
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
@@ -157,7 +157,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   // As GitHub: an open PR's base.sha follows main's tip (the same tip its test merge is computed on).
   const pullOf = pr => {
     const member = members.find(m => m.pr === pr);
-    return { number: pr, state: 'open', draft: drafts.has(pr), merged: false, mergeable: true, merge_commit_sha: merge(refs.main, member.headSha),
+    return { number: pr, state: 'open', draft: drafts.has(pr), merged: false, mergeable: true, merge_commit_sha: merge(staleMerge ? sha('older main') : refs.main, member.headSha),
       head: { sha: member.headSha, repo: { full_name: REPO } }, base: { sha: memberBaseSha ?? refs.main, ref: 'main', repo: { full_name: REPO } } };
   };
   // A file's blob at a commit: main T has the files others changed (mainFiles), a head the files its PR changed (headFiles[pr]), a merge
@@ -244,7 +244,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   };
   // 辛① fresh：landing 用真实的 createLandingPort，外面套一个假 GitHub（/app、取令牌、GraphQL 读引用、GraphQL updateRefs、
   // POST git/commits）。假 updateRefs 按真实语义：原值全零 = 该引用必须不存在；任一条不符则全部不生效。
-  const refUpdates = [];
+  const refUpdates = [], tmpTips = new Map();
   const NODE_ID = 'R_test_repo_node';
   const landingKey = fresh ? generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey : null;
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -264,6 +264,11 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     if (u.pathname === '/graphql' && String(body?.query).startsWith('mutation')) {
       const { input } = body.variables;
       const updates = input.refUpdates.map(r => ({ ...r }));
+      // A batch temp branch is created (prepareBatchTmp) on its own, outside the staging/generation updates the cases look at.
+      if (updates.every(r => r.name.startsWith('refs/heads/clued-train/tmp/'))) {
+        for (const r of updates) tmpTips.set(r.name, r.afterOid);
+        return json({ data: { updateRefs: { clientMutationId: input.clientMutationId } } });
+      }
       refUpdates.push(updates);
       // 辛④：GitHub 拒绝这次 updateRefs（回答错误、引用不动），让端口把首条错误类型带回来。
       if (refuseUpdateRefs) return json({ errors: [{ type: 'FORBIDDEN', message: 'ref update refused' }] });
@@ -279,8 +284,15 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
           startRuns(r.afterOid);
         } else if (key === 'generation') refs.generation = r.afterOid;
         else if (key === 'main') { refs.main = r.afterOid; effects.main.push(r.afterOid); }
+        else tmpTips.set(r.name, r.afterOid);
       }
       return json({ data: { updateRefs: { clientMutationId: input.clientMutationId } } });
+    }
+    // As GitHub's merge API on a batch temp branch: the branch tip advances to a merge of (tip, head).
+    if (u.pathname === `/repos/${REPO}/merges` && init.method === 'POST') {
+      const at = 'refs/heads/' + body.base, s = merge(tmpTips.get(at), body.head);
+      tmpTips.set(at, s);
+      return json({ sha: s }, 201);
     }
     if (u.pathname === `/repos/${REPO}/git/commits` && init.method === 'POST') {
       const s = sha('marker ' + ++markers + ' ' + body.message);
@@ -439,6 +451,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
           const at = queued.findIndex(m => m.pr === payload.blockedMember?.pr);
           if (at >= 0) { effects.returned.push(queued[at].pr); queued.splice(at, 1); }
         }
+        // As the server will (TRAIN_CHAIN_MISMATCH like RESIDENT_BASE_MOVED): the batch is voided, the members stay queued (nobody returned).
         if (payload.reason === 'RESIDENT_BASE_MOVED' && b.parentBatchId) {
           const successor = make(payload.observedBaseSha, b.members, b.parentBatchId, b.isPrefix);
           clearBatch(payload);
@@ -471,6 +484,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
         assert.ok(sameBatch(payload));
         assert.equal(b.state, 'landed');
         assert.equal(payload.effect_key, b.landingIntent.effect_key);
+        if (adoptRefused) return { status: 'rejected', error_code: 'ci_adopt_refused' };
         const completed = payload.member.pr === b.members[0].pr;
         if (completed) {
           clearBatch(payload);
@@ -1508,4 +1522,49 @@ test('辛③b bypass 名单隐藏（guard always）：BLOCKED:TRAIN_LANDING_RULE
   assert.equal(hostedEntry.hostedTickFailure(result), 'BLOCKED:TRAIN_LANDING_RULES_MISSING', JSON.stringify(result));
   assert.ok(result.missing.includes(`independent_ruleset_bypassed:${FF_RS}`), JSON.stringify(result.missing));
   assert.equal(w.refs.main, T, 'main 未动');
+});
+
+// C2 (T9)：单成员批也自己合成 S：PR 的 merge_commit_sha 第一父是旧基线时，S 的第一父仍是批的 baseSha。修前红：停在 forming。
+test('C2 单成员批自己合成 S：merge_commit_sha 的第一父是旧基线，一拍后批已封，S 的第一父是批的 baseSha', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], staleMerge: true });
+  await hostedTick(w, []);
+  assert.notEqual(w.batch?.state, 'forming', '批不停在 forming');
+  assert.equal(w.batch?.steps?.length, 1);
+  assert.equal(w.batch.steps[0].firstParent, w.batch.baseSha);
+  assert.equal(w.commits.get(w.batch.testSha).parents[0], w.batch.baseSha);
+});
+
+// C3 (T11)：批在 landed，claim_adopt 答 rejected：这一拍判红且原因含 TRAIN_BATCH_STALLED；自救拍得同一原因、不产生别的写。
+test('C3 claim_adopt 被拒：该拍 hostedTickFailure 非空且含 TRAIN_BATCH_STALLED；再跑一拍同因、无新增写', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], adoptRefused: true });
+  await hostedTick(w, []);
+  w.finish(w.refs.staging, 'green');
+  let result = await hostedTick(w, [], { full: true });
+  for (let i = 0; i < 3 && hostedEntry.hostedTickFailure(result) === null; i++) result = await hostedTick(w, [], { full: true });
+  assert.notEqual(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
+  assert.match(JSON.stringify(result), /TRAIN_BATCH_STALLED/);
+  const writes = () => JSON.stringify([w.effects.staging, w.effects.main, w.effects.cleanups, w.effects.returned, w.refs]);
+  const before = writes();
+  const rescue = await hostedTick(w, [], { full: true });
+  assert.notEqual(hostedEntry.hostedTickFailure(rescue), null);
+  assert.match(JSON.stringify(rescue), /TRAIN_BATCH_STALLED/);
+  assert.equal(writes(), before, '没有别的写');
+});
+
+// C3 (T18)：sealed 批的步骤提交被换成树不同的提交（链不符）：发 batch_cleanup TRAIN_CHAIN_MISMATCH，成员留队并重新成批。修前红：无声 false。
+test('C3 链不符：发 batch_cleanup TRAIN_CHAIN_MISMATCH，成员仍在队里并重新成批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  await hostedTick(w, []);
+  const first = w.batch;
+  Object.assign(first, { state: 'sealed', stagingState: undefined });
+  w.commits.set(first.steps[0].sha, { ...w.commits.get(first.steps[0].sha), tree: sha('another tree') });
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHAIN_MISMATCH', null]]);
+  assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr]);
+  await hostedTick(w, []);
+  assert.equal(w.effects.batches.length, 2, '重新成批');
+  assert.ok(w.batch, '新批在');
 });

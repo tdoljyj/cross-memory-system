@@ -591,7 +591,11 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
     if (batch.state !== 'forming') {
       const chain = await readBatchChain({ readGitCommit: sha => github.readGitCommit(sha), baseSha: batch.baseSha,
         heads: members.map(m => m.headSha), testSha: batch.testSha, steps: batch.steps?.map(step => step.sha) ?? [] });
-      if (!chain.ok || chain.tree !== batch.treeSha || batch.checksPolicyVersion !== policyVersion || !alive()) return false;
+      if (!alive()) return false;
+      if (!chain.ok || chain.tree !== batch.treeSha || batch.checksPolicyVersion !== policyVersion) {
+        await cleanup('TRAIN_CHAIN_MISMATCH');
+        return true;
+      }
     }
     // 即使基线或成员 head 已变，仍先核对在途写和落地回执。
     if (batch.state === 'landed' || batch.landingState || ['sent', 'unknown'].includes(batch.stagingState)) {
@@ -667,7 +671,12 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         await cleanup('FRONT_NEEDS_MAIN_MERGE', built.conflict);
         return true;
       }
-      if (!built || !alive() || (await github.readBranchHead('main')).sha !== mainSha) return false;
+      if (!alive()) return false;
+      if (built && (await github.readBranchHead('main')).sha !== mainSha) return false;
+      if (!built) {
+        await cleanup('TRAIN_CHAIN_MISMATCH');
+        return true;
+      }
       // 戊′ (§6 卡点一): a protected file changed on main since the member's base is in S otherwise than in the head its Grant
       // approved: that member goes back with the files named; the others stay queued for the next batch.
       for (const { member, paths } of protectedOf) {
@@ -679,13 +688,19 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       }
       for (const member of members) {
         const observed = await github.readPullRequest(member.pr);
-        if (!eligibleBindingPull(observed, job.repo) || observed.number !== member.pr || observed.head.sha !== member.headSha) return false;
+        if (!eligibleBindingPull(observed, job.repo) || observed.number !== member.pr || observed.head.sha !== member.headSha) {
+          await cleanup('PR_NOT_OPEN_OR_CHANGED', member);
+          return true;
+        }
       }
       if (!alive()) return false;
       sealed = await command('batch_seal', { ...handle, ...built, checksPolicyVersion: policyVersion });
       if (sealed?.batchId !== batch.batchId || sealed.generation !== batch.generation || sealed.testSha !== built.testSha
         || sealed.treeSha !== built.treeSha || digest(sealed.steps) !== digest(built.steps)
-        || digest(sealed.members) !== digest(members) || sealed.checksPolicyVersion !== policyVersion) return false;
+        || digest(sealed.members) !== digest(members) || sealed.checksPolicyVersion !== policyVersion) {
+        await cleanup('TRAIN_CHAIN_MISMATCH');
+        return true;
+      }
     }
     if (sealed.state === 'sealed' && typeof train.stageBatch === 'function'
       && (await github.readBranchHead('main')).sha === mainSha && alive()) {
@@ -706,23 +721,18 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
 
 async function formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx }) {
   const shas = [];
-  if (members.length === 1) {
-    if (!SHA.test(testMergeSha ?? '')) return null;
-    shas.push(testMergeSha);
-  } else {
-    if (typeof landing?.prepareBatchTmp !== 'function' || typeof landing.mergeIntoBatchTmp !== 'function') return null;
+  if (typeof landing?.prepareBatchTmp !== 'function' || typeof landing.mergeIntoBatchTmp !== 'function') return null;
+  fx.n++;
+  const temporary = await landing.prepareBatchTmp({ ...batchHandle(batch), baseSha: batch.baseSha });
+  if (temporary?.acknowledged !== true) return null;
+  for (const member of members) {
+    if (!alive()) return null;
     fx.n++;
-    const temporary = await landing.prepareBatchTmp({ ...batchHandle(batch), baseSha: batch.baseSha });
-    if (temporary?.acknowledged !== true) return null;
-    for (const member of members) {
-      if (!alive()) return null;
-      fx.n++;
-      const merged = await landing.mergeIntoBatchTmp({ ...batchHandle(batch), headSha: member.headSha,
-        message: `Merge train batch: #${member.pr} (${member.headSha.slice(0, 12)})` });
-      if (merged?.status === 409) return { conflict: member };
-      if (merged?.status !== 201 || !SHA.test(merged.sha ?? '')) return null;
-      shas.push(merged.sha);
-    }
+    const merged = await landing.mergeIntoBatchTmp({ ...batchHandle(batch), headSha: member.headSha,
+      message: `Merge train batch: #${member.pr} (${member.headSha.slice(0, 12)})` });
+    if (merged?.status === 409) return { conflict: member };
+    if (merged?.status !== 201 || !SHA.test(merged.sha ?? '')) return null;
+    shas.push(merged.sha);
   }
   const testSha = shas.at(-1);
   const chain = await readBatchChain({ readGitCommit: sha => github.readGitCommit(sha), baseSha: batch.baseSha,
