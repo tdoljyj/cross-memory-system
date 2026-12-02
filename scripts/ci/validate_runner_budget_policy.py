@@ -363,23 +363,25 @@ HOSTED_SCAFFOLD_PREFIX = "hosted-"
 HOSTED_SCAFFOLD_JOBS = {
     "hosted-required.yml": {
         # 缺陷 216：去掉 clued-train/staging push 触发（was 6aef5176…）。
-        "control_sha256": "63de856457af38c0b0f141a2e29259e5c97ff32316c3b55d8a2df11616f9cc3f",
+        # 块 D（任务 1c677eab）：重套件 9 个作业 if: false、文件头加块 D 说明（was 63de8564…；9 个作业 was a063413d…、3433a114…、
+        # 9ff902d7…、d3999830…、536c0f90…、904c4acb…、75ebbe40…、631d2d44…、d0581774…，按下列顺序）。
+        "control_sha256": "caf247d1803d1abc3e6890dd7a10b32ad190ddac18e2352617dfaf1e69651a46",
         "jobs": {
             # Task 788c2598：12 个作业都在协议 v2 的 staging push 上跳过（was a854461e…, d4e57974…,
             # 333a1966…, e94c5620…, 93216a63…, 24e2cf81…, 3a212b51…, 4e9fc891…, ddc24fc7…,
             # 5f197a5d…, 1626d64a…, 86692591…，按下列顺序）。
             # Task 9037d5d5：Prepare declared Git 的各 Ubuntu 套件改从 runner 自己的 apt 源读（was 0c680d8c…；该步的锚点在此作业，
             # 其余作业经 *prepare-linux-git 别名引用，字节不变）。
-            "clued-cloud-tests-shard": "a063413d40119eb96496a3f660f2e23c9febb750162e255b310b7056944c161d",
-            "clued-cloud-tests": "3433a114f199e01f5090c8451590800bfa787fba8f7ce9058023a5da4c1f189c",
-            "ci-suites-shard": "9ff902d7744f0fdca55773813fe9231496704c2c688617ca94941b0de453a603",
-            "ci-suites": "d399983081dfaae15c60fb914459b36527232bdf05afe446bd86ee28d913d55a",
+            "clued-cloud-tests-shard": "86cf9cce22286e678640fd5cde027903da86fb63086d06918d512cd7f03236b1",
+            "clued-cloud-tests": "d7580cb6defaee9937aae779c2a5bcf06899502de415ef74ba76dd18f7c336ea",
+            "ci-suites-shard": "cee5ae74072f8c576a42e71b7d937bb2c724a8318935c14e730cc4deccd1bfd1",
+            "ci-suites": "afe3d317d37e26a5cd58b24632de054a30700f5c3515d1d48bda345fc4fb7c5e",
             # Task daccd632：迁移验证分片上限 30→90（改可信入口的 PR 同片跑两遍；was d64f0ca4…）。
-            "migration-verify-shard": "536c0f904cba5adfa118d2b58bdee90c05e64e14b36733559614d20f201500e6",
-            "migration-verify": "904c4acb48620fc80956c1d6b12af3da6e3affd75ddef7678cfa95d9d2ad848a",
-            "ci-suites-windows-shard": "75ebbe40b2d3a0c5a3fa2a1a72b49a3928abe320726e135d39db4584b61411f6",
-            "ci-suites-windows": "631d2d443a0c9720a84e33338a2a02c08bf73cb6542a0ecdca7843b566e33c1f",
-            "ci-suites-windows-duration": "d0581774f88dedf3c980a10377fdaccf1ab8ec39a5d1fa0a72a9250c08c3a2e1",
+            "migration-verify-shard": "6ea19138287a575104206e43f03a33988a4a7f4246b039a63404af11e683ff4e",
+            "migration-verify": "d6e7de8b0b074d82275d575ae76ec30c370ed27a79f4e6793f099bdb5b7c722d",
+            "ci-suites-windows-shard": "415c5431ecb0eaa1664b76b60a341581fcc752abcea727352762d9f205c096bf",
+            "ci-suites-windows": "5392cf90fd65a857e262df79f9aff7be59ec9f505423fc9a43047bfa6b688d4d",
+            "ci-suites-windows-duration": "6f387c8508b21889e264b50447dca589056bb109d280d3332ef3f1a4f9434540",
             "gitleaks": "4aec37f332fbbd15309c91abf88dcf4b96d84105d3e694724865f38cda5912c9",
             "trivy": "f62038d822d80a59d8a4f12aca7abd3882e494ecc2adbe248228e02062bf5c9d",
             "contract-placement": "e1bed7f2f549b4ba1c9bf8a425f9510bac4303cbbf3c6d577b44078ada69f1c1"

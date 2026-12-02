@@ -164,7 +164,7 @@ test('Windows 分片由 PowerShell 运行并传回选择器退出码', () => {
 });
 
 // 必需检查 hosted-ci-suites-windows 是汇总作业：一个判断，别的都没有（裁定“块 4 汇总作业的要求”）。逐字钉住整个作业：
-// 汇总作业在普通事件上用 always() 检查分片结果。关闭事件只取消旧运行，汇总作业也跳过。
+// 块 D 起汇总作业 if: false（PR 上不跑重套件，块 F 连作业一起删）。
 const summaryJob = (name, needs, step) => [
   `    name: ${name}`,
   `    needs: ${needs}`,
