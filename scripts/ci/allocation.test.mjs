@@ -1,7 +1,7 @@
 // 算力分配（任务 0365176c，规划 PLAN-targeted-balanced-allocation-20261130 第 2 节、第 6 节第 3 步②⑤）：
 // placement 只查表；作业级判断与选机都是纯函数，夹具里的节点一律用假名，源码里不许出现任何登记节点的名字。
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -121,11 +121,57 @@ test('丁′②重套件两份工作流：没有 pull_request、workflow_dispatc
     assert.deepEqual(permissions.slice(0, permissions.findIndex((line) => !line.startsWith('      '))),
       ['      contents: read', '      actions: read'], `${file}：place 能读 Actions 运行`);
     for (const job of jobs.slice(1)) {
-      assert.ok(job.lines.includes('    needs: place'), `${file}/${job.name} needs place`);
       const runsOn = job.lines.find((line) => line.startsWith('    runs-on:'));
+      const verdict = /^(.+)-verdict$/.exec(job.name);
+      if (verdict) {
+        // 缺陷 216：汇总作业等 place 和它那一个重作业，place 说跑就跑（分片红了也要出结论），走 place 选的 Linux 路。
+        assert.ok(job.lines.includes(`    needs: [place, ${verdict[1]}]`), `${file}/${job.name} needs place and ${verdict[1]}`);
+        assert.ok(jobs.some((other) => other.name === verdict[1]), `${file}/${job.name}：${verdict[1]} 在同一文件`);
+        assert.ok(job.lines.includes("    if: always() && needs.place.outputs.run == 'true'"), `${file}/${job.name}`);
+        assert.equal(runsOn, '    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}', `${file}/${job.name}`);
+        continue;
+      }
+      assert.ok(job.lines.includes('    needs: place'), `${file}/${job.name} needs place`);
       assert.match(runsOn, /^    runs-on: \$\{\{ fromJSON\(needs\.place\.outputs\.(linux|linux_docker|windows)\) \}\}$/, `${file}/${job.name}`);
       assert.ok(job.lines.includes("    if: needs.place.outputs.run == 'true'"), `${file}/${job.name}：只在 place 判定该跑时跑`);
     }
+  }
+});
+
+// 缺陷 216：暂存 push 上每棵树只跑一套必需测试：触发块写了 clued-train/staging 的只许是这两份工作流（hosted-required 再加回来即红），
+// 四个必需名都由同文件里的 <id>-verdict 汇总作业产出，每一片的终态都接到汇总作业。
+test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总作业产出一次', async () => {
+  const { workflowJobs } = await import('./clued-work-admission.mjs');
+  const dir = path.join(ROOT, '.github/workflows');
+  const onStaging = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).filter((f) => {
+    const text = readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g, '\n');
+    const on = /^on:\n([\s\S]*?)(?=^\S)/m.exec(text)?.[1] ?? '';
+    return /^  push:\n(?:    .*\n)*?    branches: .*clued-train\/staging\b/m.test(on);
+  }).sort();
+  assert.deepEqual(onStaging, ['clued-required-tests-windows.yml', 'clued-required-tests.yml']);
+  const expected = { 'clued-required-tests.yml': { 'clued-cloud-tests': '[1,2]', 'ci-suites': '[1,2,3,4]', 'migration-verify': '[1,2,3,4]' },
+    'clued-required-tests-windows.yml': { 'ci-suites-windows': '[1,2,3,4,5,6,7]' } };
+  for (const [file, heavy] of Object.entries(expected)) {
+    const text = readFileSync(path.join(dir, file), 'utf8').replace(/\r\n/g, '\n');
+    const blocks = new Map(workflowJobs(text).map((job) => [job.name, job.lines.join('\n') + '\n']));
+    const route = file.includes('windows') ? 'windows' : 'linux';
+    for (const [id, shards] of Object.entries(heavy)) {
+      const job = blocks.get(id), verdict = blocks.get(`${id}-verdict`);
+      assert.ok(job && verdict, `${file} ${id}`);
+      assert.ok(job.includes(`    name: \${{ format('${id}-shard-{0}', matrix.shard) }}\n`), id);
+      assert.ok(job.includes(`        shard: \${{ fromJSON(startsWith(needs.place.outputs.${route}, '[') && '[1]' || '${shards}') }}\n`), id);
+      assert.ok(job.includes("    needs: place\n    if: needs.place.outputs.run == 'true'\n"), id);
+      for (const n of JSON.parse(shards)) assert.ok(job.includes(`      terminal_${n}: \${{ steps.test_verdict.outputs.terminal_${n} }}\n`), `${id} ${n}`);
+      assert.ok(job.includes('"terminal_${{ matrix.shard }}=') || job.includes('echo "terminal_${{ matrix.shard }}=$terminal"'), `${id}：每片写自己的终态`);
+      assert.ok(verdict.includes(`    name: \${{ needs.place.outputs.run == 'true' && '${id}' || '${id}-skipped' }}\n`
+        + `    needs: [place, ${id}]\n    if: always() && needs.place.outputs.run == 'true'\n`
+        + '    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n'), id);
+      assert.ok(verdict.includes(`          RESULT: \${{ needs.${id}.result }}\n          TERMINAL: \${{ contains(needs.${id}.outputs.*, 'true') }}\n`), id);
+      assert.ok(verdict.includes(`echo "::error title=Merge train test failure::${id} $GITHUB_SHA"`), id);
+      assert.equal(verdict.split('      - name: Confirm merge train test failure\n').length - 1, 1, id);
+    }
+    // 除 place、重作业、汇总作业外没有别的作业（必需名不会从别处再出一次）。
+    assert.deepEqual([...blocks.keys()].sort(), ['place', ...Object.keys(heavy), ...Object.keys(heavy).map((id) => `${id}-verdict`)].sort(), file);
   }
 });
 
