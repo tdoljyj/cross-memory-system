@@ -169,6 +169,6 @@ async function main(argv) {
   });
   console.log(JSON.stringify({ matrix: { include }, mode: plan.mode, reasons: plan.reasons, graphMs: plan.graphMs }));
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   main(process.argv.slice(2)).catch((e) => { console.error(e.stack || String(e)); process.exit(1); });
 }
