@@ -581,18 +581,38 @@ class LongTermHostedTests(unittest.TestCase):
         report = policy.evaluate_workflows(self.real())
         self.assertEqual(report["status"], "PASS", report["violations"])
         self.assertEqual(policy.LONG_TERM_HOSTED_SOURCE, "3ba39ac0")
-        # 戊′: and the boarding gate's three light checks, on the docker-capable hosted label.
+        # 戊′: and the boarding gate's three light checks, on the docker-capable hosted label. E1 (PLAN-pr-to-merge-latency-
+        # 20261202 §2): and the daily clued-vuln-scan registration of main's known dependency vulnerabilities.
         self.assertEqual({(file, job) for file, entry in policy.LONG_TERM_HOSTED_JOBS.items() for job in entry["jobs"]},
                          {(self.FILE, "tick"), ("clued-boarding.yml", "gitleaks"), ("clued-boarding.yml", "trivy"),
-                          ("clued-boarding.yml", "contract-placement")})
-        self.assertEqual(report["long_term_hosted_jobs"], 4)
-        self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS, {"clued-boarding.yml": "ubuntu-24.04"})
+                          ("clued-boarding.yml", "contract-placement"), ("clued-vuln-scan.yml", "scan")})
+        self.assertEqual(report["long_term_hosted_jobs"], 5)
+        self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS,
+                         {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04"})
         for row in next(w for w in report["workflows"] if w["workflow"] == "clued-boarding.yml")["jobs"]:
+            self.assertEqual((row["runs_on"], row["long_term_hosted"]), ("ubuntu-24.04", True), row)
+        for row in next(w for w in report["workflows"] if w["workflow"] == "clued-vuln-scan.yml")["jobs"]:
             self.assertEqual((row["runs_on"], row["long_term_hosted"]), ("ubuntu-24.04", True), row)
         self.assertNotIn(self.FILE, policy.OWNER_DECISION_HOSTED_JOBS)
         self.assertNotIn(self.FILE, policy.HOSTED_SCAFFOLD_JOBS)
         tick = next(row for workflow in report["workflows"] if workflow["workflow"] == self.FILE for row in workflow["jobs"])
         self.assertEqual((tick["job"], tick["runs_on"], tick["long_term_hosted"]), ("tick", "ubuntu-slim", True))
+
+    def test_long_term_pins_follow_the_workflow_bytes(self):
+        # The pins name the exact reviewed bytes of every long-term hosted workflow (controls and each job); compared here
+        # so a mismatch names both values instead of only "job changed".
+        mismatches = []
+        for file, entry in policy.LONG_TERM_HOSTED_JOBS.items():
+            text = (policy.WORKFLOW_DIR / file).read_text(encoding="utf-8")
+            control, jobs, _ = policy.split_workflow(text)
+            if entry["control_sha256"] != policy.source_hash(control):
+                mismatches.append(f"{file} controls: pinned {entry['control_sha256']} actual {policy.source_hash(control)}")
+            if set(entry["jobs"]) != set(jobs):
+                mismatches.append(f"{file}: pinned jobs {sorted(entry['jobs'])} actual {sorted(jobs)}")
+            for job_id, digest in entry["jobs"].items():
+                if job_id in jobs and digest != policy.source_hash(jobs[job_id]):
+                    mismatches.append(f"{file} {job_id}: pinned {digest} actual {policy.source_hash(jobs[job_id])}")
+        self.assertEqual(mismatches, [], "\n" + "\n".join(mismatches))
 
     def test_tick_on_another_hosted_label_fails(self):
         texts = self.real()
@@ -872,6 +892,9 @@ class SinglePoolPlacementTests(unittest.TestCase):
         # 戊′: gitleaks, trivy and contract-placement left for clued-boarding.yml (long-term hosted, on the PR head).
         self.assertEqual({job for (file, job), kind in kinds.items() if kind == "placed"},
                          {"clued-cloud-tests", "ci-suites", "migration-verify", "ci-suites-windows"})
+        # 缺陷 216：四个必需名由 <job>-verdict 汇总作业产出。
+        self.assertEqual({job for (file, job), kind in kinds.items() if kind == "placed-verdict"},
+                         {"clued-cloud-tests-verdict", "ci-suites-verdict", "migration-verify-verdict", "ci-suites-windows-verdict"})
         linux = texts["clued-required-tests.yml"]
         route = "    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n"
         self.assertIn(route, linux)
@@ -887,6 +910,16 @@ class SinglePoolPlacementTests(unittest.TestCase):
             self.assertNotEqual(changed, linux, reason)
             with self.subTest(reason=reason, at=changed.index("  place") if "  place:" in changed else -1):
                 self.assert_rejected(policy.evaluate_workflows({**texts, "clued-required-tests.yml": changed}), reason)
+        # 缺陷 216：汇总作业形状不对（等错作业、去掉 always()、改名）就是动态路由，被拒。
+        verdict_needs = "    needs: [place, ci-suites]\n"
+        verdict_if = "    if: always() && needs.place.outputs.run == 'true'\n"
+        for old, new in [(verdict_needs, "    needs: [place, migration-verify]\n"),
+                         (verdict_if, "    if: needs.place.outputs.run == 'true'\n"),
+                         ("  ci-suites-verdict:\n", "  ci-suites-summary:\n")]:
+            self.assertIn(old, linux, old)
+            with self.subTest(verdict=old):
+                self.assert_rejected(policy.evaluate_workflows({**texts, "clued-required-tests.yml": linux.replace(old, new, 1)}),
+                                     "unknown, dynamic")
         # A placed route without needs: place, or without place's run condition, is a dynamic route.
         for old, new in [("    needs: place\n", "    needs: [place]\n"),
                          ("    if: needs.place.outputs.run == 'true'\n", "    if: always()\n")]:

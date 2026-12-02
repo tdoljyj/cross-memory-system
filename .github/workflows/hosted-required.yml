@@ -21,16 +21,15 @@ name: hosted-required
 #   permission and the relay identity of the hosted executors (independent-CI
 #   relay only), and everything that measures the nodes themselves.
 #
-# Triggers: every pull request into main (what the scaffold ruleset requires) and
-# the train's clued-train/staging push (trial stage, both rulesets on). At protocol 2
-# cutover a staging push starts no hosted jobs. No push to main: a merge would run everything again on the same tree (the R2 rule of
-# clued-work-admission.test.mjs); a main commit is not judged by these checks.
+# Triggers: every pull request into main (what the scaffold ruleset requires), nothing else. A clued-train/staging push
+# is judged by clued-required-tests.yml and clued-required-tests-windows.yml, which shard the same suites on hosted
+# machines themselves (defect 216: running both sets on staging ran every suite twice). No push to main: a merge would
+# run everything again on the same tree (the R2 rule of clued-work-admission.test.mjs); a main commit is not judged by
+# these checks.
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
     branches: [main]
-  push:
-    branches: [clued-train/staging]
 
 permissions:
   contents: read
