@@ -241,12 +241,13 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
   validateTrainRun(job);
   const scope = train?.scope;
   let onDuty = false, mainSha = null, rules = null, route = null, appScans = null, openFrontBatch = null;
-  let holderPackage, fleetNodes = null, nodesDropped = 0, sourceStop = null;
+  let holderPackage, fleetNodes = null, nodesDropped = 0, sourceStop = null, held = [];
   const facts = (decision, recheck = true) => ({
     facts: validateTrainFacts({ ...trainFacts({ mode: job.mode, at: isoOf(startedAt), onDuty, holders: [],
       mainSha, rules, appScans, landing: route, front: null, revoke: [], ledger: null, openFrontBatch,
       nodes: fleetNodes, holderPackage, nodesDropped,
       ...(job.mode !== 'shadow' ? { decision } : {}) }),
+      ...(held.length ? { held } : {}),
       sharedWork: sharedTrainSchedule(clock(), recheck) }),
     sideEffects: fx.n,
   });
@@ -275,6 +276,8 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       || !Number.isSafeInteger(pending.batch_max) || pending.batch_max < 1 || pending.batch_max > BATCH_MAX_LIMIT
       || typeof pending.policy_version !== 'string' || !pending.policy_version)
       fail('TRAIN_SOURCE_UNREADABLE');
+    held = Array.isArray(pending.held) ? pending.held.slice(0, 20).filter(h => Number.isSafeInteger(h?.pr))
+      .map(h => ({ pr: h.pr, headSha: h.headSha ?? null, hardDeadlineAt: h.hardDeadlineAt ?? null })) : [];
     if (Object.hasOwn(pending, 'holder_package')) {
       holderPackage = pending.holder_package;
       if (!Array.isArray(pending.fleet_nodes)) fail('TRAIN_SOURCE_UNREADABLE');

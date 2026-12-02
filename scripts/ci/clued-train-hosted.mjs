@@ -47,10 +47,10 @@ export const HOSTED_TRAIN_RPC = VERIFY_RPC;
 export const HOSTED_TRAIN_ACTION = 'hosted_train_command';
 // The hosted admission App: the train's executor (v3 §1.3: the seal is pinned to it and it alone bypasses main's rules).
 export const HOSTED_EXECUTOR_APP_ID = 5164952;
-// The workflow_run triggers of clued-train-hosted.yml (by workflow name); main's push is the seventh trigger. The boarding gate's light
+// The workflow_run triggers of clued-train-hosted.yml (by workflow name); main's push and a ten-minute schedule are the other two triggers. The boarding gate's light
 // checks run in clued-boarding (戊′) and, while the cutover lasts, in the scaffold hosted-required too (v3 §1.3, §4.2).
 export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['kooyumi-work-admission', 'clued-boarding', 'hosted-required', 'clued-required-tests',
-  'clued-required-tests-windows', 'clued-work-admission-reverify']);
+  'clued-required-tests-windows']);
 // A node reads this from its stage file train-landing.json; the hosted train has one: push, chained batches up to the limit.
 export const HOSTED_TRAIN_LANDING = Object.freeze({ landing: 'push', batchMax: BATCH_MAX_LIMIT, batchChain: true, unreadable: false });
 // Stage 8 checks once and exits (a node's STAGE8_CHECK_MS is its own bound for the same single look).
@@ -64,6 +64,7 @@ const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const SHA = /^[0-9a-f]{40}$/;
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const iso = ms => new Date(ms).toISOString();
+const bj = s => new Date(Date.parse(s) + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
 
 // The train source this entry runs: the digest of every file under K/'s source tree and of this entry, by repository path; the
 // server echoes it on the probe.
@@ -214,6 +215,9 @@ export async function hostedTrainTick({ transport, github, landing, job, layerOf
   const trainV2 = sharedTrainRuntime({ transport, batchEffects, admission: HOSTED_ADMISSION, github, job, live, executorAppId });
   const stage10 = await runTrain({ job, github, native: {}, landing, trainV2, admission: HOSTED_ADMISSION, live, assertLive: live, clock,
     trainLanding: HOSTED_TRAIN_LANDING, ...executor });
+  for (const h of Array.isArray(stage10.facts?.held) ? stage10.facts.held : [])
+    await note(h.pr, `${BOARDING_COMMENT_MARKER}
+认领将在 ${bj(h.hardDeadlineAt)} 到硬期限（不足 120 分钟），列车不开批。请重新认领并授权本提交后重新准入。`);
   const front = stage10.facts.openFrontBatch;
   if (stage10.facts.decision !== 'OPEN_FRONT_BATCH' || !front) {
     const result = { stage10: stage10.facts.decision, stage8: null, facts: stage10.facts,
@@ -266,6 +270,25 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   catch (e) { log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   const t = transport ?? (typeof openTransport === 'function' ? await openTransport() : null);
   return hostedTrainTick({ transport: t, github, landing, job, layerOfPaths, executorAppId, boarding, comments, clock, live, jobsQueued });
+}
+
+// C6: a scheduled tick re-runs the admission run of an open PR whose admission check failed with train_not_queued (same head, at most 3
+// attempts). An aid only: any failure is one log line.
+export async function hostedRequeue({ actions, log = console.log }) {
+  try {
+    const prs = await actions.getJson('/pulls?state=open&per_page=100');
+    for (const p of (Array.isArray(prs) ? prs : []).filter(x => !x.draft)) {
+      const pr = p.number;
+      try {
+        const sha = p.head.sha;
+        const runs = (await actions.getJson(`/commits/${sha}/check-runs?check_name=${APP_CHECK_NAME}&per_page=100`)).check_runs ?? [];
+        const latest = runs.filter(r => r.app?.id === HOSTED_EXECUTOR_APP_ID).sort((a, b) => b.id - a.id)[0];
+        if (latest?.conclusion !== 'failure' || !`${latest.output?.summary ?? ''}${latest.output?.text ?? ''}`.includes('train_not_queued')) continue;
+        const run = ((await actions.getJson(`/actions/workflows/clued-work-admission.yml/runs?head_sha=${sha}&per_page=1`)).workflow_runs ?? [])[0];
+        if (run?.status === 'completed' && run.run_attempt < 3) await actions.post(`/actions/runs/${run.id}/rerun`);
+      } catch (e) { log(JSON.stringify({ requeue: 'skipped', pr, reason: String(e?.message ?? e) })); }
+    }
+  } catch (e) { log(JSON.stringify({ requeue: 'skipped', reason: String(e?.message ?? e) })); }
 }
 
 // GITHUB_RUN_ID and attempt as a train run id (16-12 hex).
@@ -352,6 +375,7 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
     sweep: 'off', sourceManifestSha256: source, createdAt: iso(now) });
   const result = await hostedBeat({ actions, rpc, repository, openTransport: () => openHostedTransport({ rpc, repository, repositoryId,
     sourceManifestSha256: source }), github, landing, job, layerOfPaths, executorAppId: appId, boarding, comments, clock, jobsQueued });
+  if (env.GITHUB_EVENT_NAME === 'schedule') await hostedRequeue({ actions, log: console.log });
   console.log(JSON.stringify({ stage10: result.stage10, stage8: result.stage8, reason: result.reason ?? null, missing: result.missing ?? null, source }));
   return result;
 }
