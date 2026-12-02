@@ -130,6 +130,8 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   };
   const effects = { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [], flaky: 0, reruns: 0, kicked: [] };
   const stagedMembers = [], extended = [];
+  // C2-c 用：每次 batch_cleanup 的完整入参（新加的记录，既有字段不动）。
+  const cleanupPayloads = [];
   const recordedFlaky = new Set();
   const log = [];
   const checks = new Map(), runOf = new Map(), temporary = new Map(), runAttempts = new Map();
@@ -466,6 +468,8 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
         assert.ok(sameBatch(payload), payload.batchId);
         // As the server: FRONT_NEEDS_MAIN_MERGE and OWNER_REVIEW_REQUIRED return the blocked member (merge_slot_return); the others stay queued.
         effects.cleanups.push([payload.reason, payload.blockedMember?.pr ?? null]);
+        // C2-c 用：记下每次 batch_cleanup 的完整入参。
+        cleanupPayloads.push({ ...payload });
         // As the server: TRAIN_LANDING_CHECK_FAILED touches the single member's slot as failed, which returns it (it leaves the queue).
         if (payload.reason === 'TRAIN_LANDING_CHECK_FAILED' && b.members.length === 1) {
           effects.kicked.push(b.members[0].pr);
@@ -569,7 +573,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     },
   };
   return { refs, effects, log, server, github, landing: landingPort, refUpdates, finish, commits, boarding, drafts, comments, threads, commentPort,
-    queued, stagedMembers, extended, checks,
+    queued, stagedMembers, extended, checks, cleanupPayloads,
     recordedFlaky, flakyActions,
     get writes() { return writes; },
     get queuedJobs() { return queuedJobs; }, set queuedJobs(v) { queuedJobs = v; },
@@ -2038,6 +2042,19 @@ test('C1-e 评论写失败：退回照样发生、commentFailures 非空、hoste
   assert.ok(result.commentFailures.every(failure => typeof failure.reason === 'string' && failure.reason),
     JSON.stringify(result.commentFailures));
   assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
+});
+
+// C2-c 待办行留痕（块 C2，PLAN-train-v3-converged-20261202 第 1 节第 5 条第一小点）：受保护文件漂移退回时，
+// batch_cleanup 的入参带 changedFiles（漂移的受保护文件名），服务端据此写进待办行的 release_note。修前红：入参里没有 changedFiles。
+test('C2-c 受保护文件漂移退回：batch_cleanup 入参带 changedFiles（漂移文件名）', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], paths: { 41: [PROTECTED_FILE] },
+    headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
+  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]], JSON.stringify(w.effects));
+  const cleanup = w.cleanupPayloads.find(payload => payload.reason === 'FRONT_NEEDS_MAIN_MERGE');
+  assert.ok(cleanup, JSON.stringify(w.cleanupPayloads));
+  assert.deepEqual(cleanup.changedFiles, [PROTECTED_FILE], JSON.stringify(cleanup));
 });
 
 
