@@ -801,3 +801,96 @@ test('PR-B ①b 生产形状自建配置：托管执行者按派生 recovery_act
   assert.equal(recovery.status, 'committed', JSON.stringify(recovery));
   assert.equal(recovery.state, 'reserved', JSON.stringify(recovery));
 });
+
+// S1/S2 用例（PLAN-train-queue-chain-20261202 第 4 节 T1、T2、T3、T14；第 5 节 S1、S2）：
+// 托管列车的队列只看待办行，原生车头位时钟不在托管路上。拨旧认领时钟使原生条目变死条目——
+// 时钟定义 20261009080000:60-70：until=greatest(merge_slot_at,p_start)+45 分钟且 p_start≥merge_queued_at，
+// 只拨 merge_slot_at 不足以 lapsed，两个都拨（与既有用例的拨旧写法一致）。
+const ageSlot = (d, claim_id) => d.admin.query(`update clued_private.work_claims_v1
+  set merge_slot_at=clock_timestamp()-interval '3 hours',merge_queued_at=clock_timestamp()-interval '3 hours'
+  where claim_id=$1`, [claim_id]);
+const nativeEntries = async d => (await d.one(d.admin,
+  'select clued_private.work_claim_merge_queue_current_v1($1,$2) v', [d.user, `merge:${d.repository}:main`])).v.entries;
+const deadFirst = entries => ['lapsed', 'out'].includes(entries[0]?.state);
+
+test('S2 T1（甲）：成员成批后把认领的入队/车头时钟拨旧，batch_seal 不被拒', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await subject(d, 1787);
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.equal(batch.state, 'forming', JSON.stringify(batch));
+  await ageSlot(d, item.claim_id);
+  assert.ok(deadFirst(await nativeEntries(d)), '前提：原生条目已是死条目（lapsed/out）');
+  const testSha = d.sha('sealed chain');
+  const sealed = await d.command(hx, 'batch_seal', { batchId: batch.batchId, generation: batch.generation,
+    testSha, treeSha: d.sha('tree'), steps: [{ sha: testSha, firstParent: d.sha('base'), secondParent: item.head_sha }],
+    checksPolicyVersion: batch.policyVersion });
+  assert.equal(sealed.state, 'sealed', 'batch_seal 被拒：' + JSON.stringify(sealed));
+});
+
+test('S2 T2（乙）：RESIDENT_BASE_MOVED 作废顶层批后成员留队 position=1，再成批得 forming', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await subject(d, 1787);
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.equal(batch.state, 'forming', JSON.stringify(batch));
+  await ageSlot(d, item.claim_id);
+  const testSha = d.sha('sealed chain');
+  const sealed = await d.command(hx, 'batch_seal', { batchId: batch.batchId, generation: batch.generation,
+    testSha, treeSha: d.sha('tree'), steps: [{ sha: testSha, firstParent: d.sha('base'), secondParent: item.head_sha }],
+    checksPolicyVersion: batch.policyVersion });
+  assert.equal(sealed.state, 'sealed', 'T1 的封批这一步过不去：' + JSON.stringify(sealed));
+  const cleaned = await d.command(hx, 'batch_cleanup', { batchId: batch.batchId, generation: batch.generation,
+    reason: 'RESIDENT_BASE_MOVED', observedBaseSha: d.sha('main moved') });
+  assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+  const pending = await d.command(hx, 'work_pending');
+  assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.position]), [[1787, 1]],
+    '批作废后成员没回队或名次不对：' + JSON.stringify(pending.queue));
+  const again = await d.command(hx, 'batch_reserve', { baseSha: d.sha('main moved'), members: membersOf(item) });
+  assert.equal(again.state, 'forming', '再成批不成：' + JSON.stringify(again));
+});
+
+test('S2 T3（丙）：死条目占号时队列只剩第二个且 position=1，batch_reserve 以它成批', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  // 各自独立认领（夹具主认领是共享的：两个成员共用一条认领只会有一个原生条目）。
+  const first = await claimed(d, 1787), second = await claimed(d, 1788);
+  await ageSlot(d, first.claim_id);
+  await d.admin.query(`update clued_private.work_claim_head_authorizations_v1 set revoked_at=clock_timestamp()
+    where claim_id=$1 and head_sha=$2`, [first.claim_id, first.head_sha]);
+  const entries = await nativeEntries(d);
+  assert.ok(entries.length === 2 && deadFirst(entries),
+    '前提：第一个的原生条目是死条目且仍占号：' + JSON.stringify(entries));
+  const pending = await d.command(hx, 'work_pending');
+  assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.position]), [[1788, 1]],
+    '死条目占号，第二个不是第 1 名：' + JSON.stringify(pending.queue));
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(second) });
+  assert.equal(batch.state, 'forming', JSON.stringify(batch));
+});
+
+test('S2 T14（丙）：第一个的原生条目为 out（不动它的待办行与认领），两成员照常成批', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  // 各自独立认领（夹具主认领是共享的：两个成员共用一条认领只会有一个原生条目）。
+  const first = await claimed(d, 1787), second = await claimed(d, 1788);
+  // 直接写原生队列的离队记录把它记成 out：v1 认 left 标记行、v2 认 departed 行，两处都写（不动待办行与认领）。
+  await d.admin.query(`insert into clued_private.work_claim_merge_queue_v1
+      (user_id,merge_ref,head_left_at,left_queued_at,left_claim_id)
+    select user_id,'merge:'||$2||':main',merge_queued_at,merge_queued_at,$1
+      from clued_private.work_claims_v1 where claim_id=$1`, [first.claim_id, d.repository]);
+  await d.admin.query(`insert into clued_private.work_claim_merge_departed_v1
+      (user_id,merge_ref,claim_id,queued_at,left_at)
+    select user_id,lower('merge:'||$2||':main'),claim_id,merge_queued_at,clock_timestamp()
+      from clued_private.work_claims_v1 where claim_id=$1`, [first.claim_id, d.repository]);
+  const entries = await nativeEntries(d);
+  assert.equal(entries[0]?.claim_id, first.claim_id, '前提：原生条目形状不对：' + JSON.stringify(entries));
+  assert.equal(entries[0]?.state, 'out', '前提：第一个的原生条目是 out：' + JSON.stringify(entries));
+  assert.ok(entries[1]?.claim_id === second.claim_id && ['head', 'waiting'].includes(entries[1]?.state),
+    '前提：第二个的原生条目在后面：' + JSON.stringify(entries));
+  await s.setLimit(2);
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(first, second) });
+  assert.deepEqual([batch.state, batch.members?.map(member => member.pr)], ['forming', [1787, 1788]],
+    JSON.stringify(batch));
+});

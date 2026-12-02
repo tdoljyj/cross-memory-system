@@ -1,0 +1,81 @@
+-- 托管列车的队列只有一处（PLAN-train-queue-chain-20261202 §3.1 方案 W）。
+-- 队列 = ci_train_work_v2 里托管入队、认领存活、head 授权未变、硬期限还够长、不在已落地批里的待办行，
+-- 按 (queued_at, pr) 排；原生车头位时钟不再是托管路的判据。节点路（原生队列）一行不动。
+-- 可重入：列 add column if not exists，函数 create or replace，替换器遇锚点次数不符即抛。
+
+-- S1 入队时刻列（托管入队行的 expires_at 就是入队时刻，M/20261130150000:230）。
+alter table clued_private.ci_train_work_v2 add column if not exists queued_at timestamptz;
+update clued_private.ci_train_work_v2 set queued_at=expires_at where action='merge_queue_join' and queued_at is null;
+
+-- 本迁移自己用的锚点替换器（pg_temp 的旧名随会话走，不依赖前一份迁移是否同会话）。
+create function pg_temp.queue_patch(sig text, anchor text, replacement text, times integer default 1) returns void
+language plpgsql as $$
+declare body text:=pg_get_functiondef(sig::regprocedure);
+begin
+  if (length(body)-length(replace(body,anchor,'')))<>length(anchor)*times then
+    raise exception 'train_hosted_queue_patch_anchor_mismatch: % / %',sig,left(anchor,80); end if;
+  body:=replace(body,anchor,replacement);
+  execute body;
+end $$;
+
+-- 队列来源：托管＝待办行队列（第 1 行 head，其余 waiting）；非托管＝原生队列条目原样。
+-- hosted 由调用方显式传入，函数里不自己判。
+create or replace function clued_private.ci_train_queue_entries_v1(
+  hosted boolean,u uuid,p uuid,repo_id bigint,repo text,branch text) returns jsonb
+language plpgsql volatile set search_path='' as $$
+begin
+  if not hosted then
+    return clued_private.work_claim_merge_queue_current_v1(u,'merge:'||repo||':'||branch)->'entries';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('work_key',r.work_key,'claim_id',r.claim_id,
+      'state',case when r.n=1 then 'head' else 'waiting' end) order by r.n)
+    from (
+      select q.work_key,q.claim_id,row_number() over (order by coalesce(q.queued_at,q.expires_at),q.pr) n
+      from clued_private.ci_train_work_v2 q
+      join clued_private.work_claims_v1 c on c.user_id=q.user_id and c.claim_id=q.claim_id
+      where q.user_id=u and q.project_id=p and q.repository_id=repo_id and q.target_branch=branch
+        and q.action='merge_queue_join' and q.state='completed'
+        and q.queue_settlement->>'admitted_by'='hosted'
+        and q.queue_settlement->>'disposition' is distinct from 'discard'
+        and c.status='ACTIVE' and c.expires_at>clock_timestamp()
+        and c.hard_deadline_at>clock_timestamp()+interval '120 minutes'
+        and clued_private.ci_train_head_claim_v2(q,repo) is not null
+        and not exists(select 1 from clued_private.ci_train_batches_v2 b
+          where b.user_id=q.user_id and b.project_id=q.project_id and b.repository_id=q.repository_id
+            and b.target_branch=q.target_branch and b.state in ('landed','completed')
+            and b.members @> jsonb_build_array(jsonb_build_object('pr',q.pr,'headSha',q.head_sha,
+              'claimId',q.claim_id,'fence',q.claim_fence,'epoch',q.execution_epoch)))
+    ) r),'[]'::jsonb);
+end $$;
+
+-- S2 0：batch_reserve 的候选批带上节点号，成员核对里才认得出托管执行者（不带则 batch.node_id 为空，又走回原生名次）。
+select pg_temp.queue_patch('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
+$a$candidate.user_id:=n.user_id; candidate.project_id:=n.project_id; candidate.repository_id:=repo_id;$a$,
+$r$candidate.node_id:=n.node_id; candidate.user_id:=n.user_id; candidate.project_id:=n.project_id; candidate.repository_id:=repo_id;$r$);
+
+-- S2 1：成员核对的队列来源与名次查找（托管条目带 work_key 就按它对；原生条目没有这个键，照旧只按认领）。
+select pg_temp.queue_patch('clued_private.ci_train_batch_members_v2(clued_private.ci_train_batches_v2,text,boolean)',
+$a$clued_private.work_claim_merge_queue_current_v1(batch.user_id,'merge:'||repo||':'||batch.target_branch)->'entries'$a$,
+$r$clued_private.ci_train_queue_entries_v1(clued_private.ci_train_is_executor_v1(batch.node_id),batch.user_id,batch.project_id,batch.repository_id,repo,batch.target_branch)$r$);
+select pg_temp.queue_patch('clued_private.ci_train_batch_members_v2(clued_private.ci_train_batches_v2,text,boolean)',
+$a$where e->>'claim_id'=member->>'claimId' and e->>'state' in ('head','waiting');$a$,
+$r$where e->>'claim_id'=member->>'claimId' and coalesce(e->>'work_key',w.work_key)=w.work_key and e->>'state' in ('head','waiting');$r$);
+
+-- S2 2：work_pending 的队列子查询。
+select pg_temp.queue_patch('clued_private.ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)',
+$a$clued_private.work_claim_merge_queue_current_v1(n.user_id,'merge:'||repo||':'||branch)->'entries')
+            with ordinality as native(entry,rank)$a$,
+$r$clued_private.ci_train_queue_entries_v1(hosted,n.user_id,n.project_id,repo_id,repo,branch))
+            with ordinality as native(entry,rank)$r$);
+select pg_temp.queue_patch('clued_private.ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)',
+$a$join clued_private.ci_train_work_v2 q on q.claim_id::text=entry->>'claim_id'$a$,
+$r$join clued_private.ci_train_work_v2 q on q.claim_id::text=entry->>'claim_id' and q.work_key=coalesce(entry->>'work_key',q.work_key)$r$);
+
+-- S2 3：批命令里的成员复核，托管执行者不再要求名次（名次只在 batch_reserve 核）。
+select pg_temp.queue_patch('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
+$a$clued_private.ci_train_batch_members_v2(batch,repo,op not in ('landing_reconcile','landing_invalidate'))$a$,
+$r$clued_private.ci_train_batch_members_v2(batch,repo,op not in ('landing_reconcile','landing_invalidate') and not clued_private.ci_train_is_executor_v1(n.node_id))$r$);
+
+revoke all on function clued_private.ci_train_queue_entries_v1(boolean,uuid,uuid,bigint,text,text)
+  from public,anon,authenticated,service_role,clued_worker_gateway;
