@@ -110,7 +110,7 @@ const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contrac
   status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
 const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber, jobs: lightJobs('', verdicts) });
 function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false, fresh = false, refuseUpdateRefs = false,
-  memberBaseSha = null, hiddenBypass = null, staleMerge = false, adoptRefused = false } = {}) {
+  memberBaseSha = null, hiddenBypass = null, staleMerge = false, adoptRefused = false, extendRefused = false } = {}) {
   const RULES = rulesFor(app);
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
@@ -124,7 +124,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     return s;
   };
   const effects = { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [], flaky: 0, reruns: 0, kicked: [] };
-  const stagedMembers = [];
+  const stagedMembers = [], extended = [];
   const recordedFlaky = new Set();
   const log = [];
   const checks = new Map(), runOf = new Map(), temporary = new Map(), runAttempts = new Map();
@@ -351,6 +351,14 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
         return member ? { status: 'leased', work_key: createHash('sha256').update('return ' + member.pr).digest('hex'), generation: 1, lease_version: 1 }
           : { status: 'rejected', reason: 'not_queued' };
       }
+      // C5/S6: the train renews the lease of the first queued and the open batch's members (queue_action_acquire purpose claim_lease_extend,
+      // claim_lease_extend, work_release); each step may be refused without ending the tick.
+      case 'claim_lease_extend': {
+        if (extendRefused) return { status: 'rejected', error_code: 'ci_work_lease_stale' };
+        const at = queued.findIndex(m => createHash('sha256').update('return ' + m.pr).digest('hex') === payload.work_key);
+        extended.push([queued[at].pr, payload.minutes]);
+        return { status: 'ok' };
+      }
       case 'merge_slot_return': {
         const at = queued.findIndex(m => createHash('sha256').update('return ' + m.pr).digest('hex') === payload.work_key);
         effects.returned.push(queued[at].pr);
@@ -540,7 +548,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     },
   };
   return { refs, effects, log, server, github, landing: landingPort, refUpdates, finish, commits, boarding, drafts, comments, commentPort,
-    queued, stagedMembers,
+    queued, stagedMembers, extended, checks,
     recordedFlaky, flakyActions,
     get queuedJobs() { return queuedJobs; }, set queuedJobs(v) { queuedJobs = v; },
     get flakyReady() { return flakyReady; }, set flakyReady(v) { flakyReady = v; },
@@ -1567,4 +1575,39 @@ test('C3 链不符：发 batch_cleanup TRAIN_CHAIN_MISMATCH，成员仍在队里
   await hostedTick(w, []);
   assert.equal(w.effects.batches.length, 2, '重新成批');
   assert.ok(w.batch, '新批在');
+});
+
+// C5 (T13)：60 分钟后四项里仍有一项在跑：不判“未定”、不发 batch_cleanup；都没有运行：照旧作废。
+test('C5 等检查超过 60 分钟：仍有一项运行在跑不作废，没有任何运行才发 TRAIN_CHECK_UNDETERMINED', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.batch.checksStartedAt = iso(NOW - 61 * 60_000);
+  const list = w.checks.get(S).filter(c => c.app.id === ACTIONS);
+  assert.ok(list.length >= 2, 'four required checks');
+  for (const check of list.slice(1)) Object.assign(check, { status: 'completed', conclusion: 'success' });
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups, [], '还在跑：不作废');
+  assert.equal(w.batch?.state, 'waiting_checks');
+  w.checks.set(S, []);
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], '没有任何运行：作废');
+});
+
+// S6 (T7 的列车侧)：一拍里对 queue 前 10 项与未结批成员依次发 queue_action_acquire(claim_lease_extend)、claim_lease_extend(120)、work_release。
+test('S6 列车每拍给队列成员与在批成员续租 120 分钟；任一步被拒不影响这一拍', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: MEMBERS });
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, [MEMBERS.map(m => m.pr)], '批照常成');
+  assert.ok(w.extended.length > 0 && w.extended.every(([, minutes]) => minutes === 120), JSON.stringify(w.extended));
+  assert.deepEqual([...new Set(w.extended.map(([pr]) => pr))].sort(), MEMBERS.map(m => m.pr).sort());
+  const at = w.log.indexOf('claim_lease_extend');
+  assert.ok(at > 0 && w.log[at + 1] === 'work_release' && w.log[at - 1] === 'queue_action_acquire', JSON.stringify(w.log));
+  const refused = world({ app: EXECUTOR, members: MEMBERS, extendRefused: true });
+  await hostedTick(refused, []);
+  assert.deepEqual(refused.effects.batches, [MEMBERS.map(m => m.pr)], '续租被拒：这一拍照常成批');
+  assert.deepEqual(refused.extended, []);
+  assert.ok(refused.log.includes('work_release'), '被拒也释放');
 });
