@@ -600,11 +600,14 @@ export async function publishTrainStaging({ intent, port, readRefs, send = false
   if (![intent.generationRefOid, intent.stagedRefOid].includes(first.generationRefOid) || first.mainSha !== intent.baseSha)
     return { ...unknown(first, TRAIN_FAILURE.LANDING_REF_MISMATCH), state: 'mismatch' };
   // S on the fixed ref has already triggered the workflows. Read the existing runs after handover.
-  if (first.stagingSha === intent.testSha) return unknown(first);
+  // E: 本次意图的原值就是 S（stagingBeforeOid === testSha）时只差代次那一条更新，照常可发送。
+  if (first.stagingSha === intent.testSha && intent.stagingBeforeOid !== intent.testSha) return unknown(first);
   if (!send || first.stagingSha !== intent.stagingBeforeOid || first.generationRefOid !== intent.generationRefOid) return unknown(first);
   if (Date.parse(intent.expiresAt) <= clock()) return unknown(first, TRAIN_FAILURE.LEASE_STALE);
-  try { await port.stageIntent(intent); } catch { /* read both refs even on a lost response */ }
+  let sent = null;
+  try { sent = await port.stageIntent(intent); } catch { /* read both refs even on a lost response */ }
   const refs = await readTrainRefs(readRefs);
-  return refs?.stagingSha === intent.testSha && refs.generationRefOid === intent.stagedRefOid
-    ? { state: 'staged', ...refs } : unknown(refs);
+  if (refs?.stagingSha === intent.testSha && refs.generationRefOid === intent.stagedRefOid) return { state: 'staged', ...refs };
+  // F: 发出后读回未生效不再静默：带 GitHub 首条错误类型或 ref_mismatch，settleStage 据此抛 TRAIN_STAGING_UNCONFIRMED:<…>。
+  return { ...unknown(refs), unconfirmed: sent?.errorType ?? 'ref_mismatch' };
 }

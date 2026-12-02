@@ -109,7 +109,7 @@ const BOARDING_WF = '.github/workflows/clued-boarding.yml', SCAFFOLD_WF = '.gith
 const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contract-placement'].map(name => ({ name: prefix + name,
   status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
 const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber, jobs: lightJobs('', verdicts) });
-function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false, fresh = false } = {}) {
+function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false, fresh = false, refuseUpdateRefs = false } = {}) {
   const RULES = rulesFor(app);
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
@@ -263,6 +263,8 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       const { input } = body.variables;
       const updates = input.refUpdates.map(r => ({ ...r }));
       refUpdates.push(updates);
+      // 辛④：GitHub 拒绝这次 updateRefs（回答错误、引用不动），让端口把首条错误类型带回来。
+      if (refuseUpdateRefs) return json({ errors: [{ type: 'FORBIDDEN', message: 'ref update refused' }] });
       const current = r => { const key = refOf(r.name); return key === null ? ABSENT_OID : refs[key]; };
       if (!updates.every(r => (r.beforeOid === ABSENT_OID ? current(r) === ABSENT_OID : current(r) === r.beforeOid)))
         return json({ errors: [{ type: 'FORBIDDEN', message: 'ref update refused' }] });
@@ -1399,4 +1401,52 @@ test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S
   assert.notEqual(landMarker, stageMarker);
   assert.deepEqual(w.commits.get(landMarker).parents, [stageMarker]);
   assert.match(w.commits.get(landMarker).message, /^clued-train\/2 land [0-9a-f]{64}$/);
+});
+
+// 辛④ (PLAN-train-generation-ref-20261202 §3 F、§5)：updateRefs 被 GitHub 拒绝（发出后读回未生效）不再无声：这一拍抛
+// TRAIN_STAGING_UNCONFIRMED:<GitHub 首条错误类型>，由 runSharedTrain 的 catch（train-maintenance.mjs:382-388）记进
+// facts.reason，hostedTickFailure 判这一拍失败；引用未动。修前红：settleStage 什么也不做，拍结论 TRAIN_FRONT_BATCH_RUNNING。
+test('辛④ updateRefs 被拒：这一拍失败且 reason 以 TRAIN_STAGING_UNCONFIRMED 开头，引用未动', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, refuseUpdateRefs: true });
+  const result = await hostedTick(w, [], { full: true });
+  assert.notEqual(hostedEntry.hostedTickFailure(result), null, '这一拍应当失败');
+  assert.match(String(result.reason), /^TRAIN_STAGING_UNCONFIRMED/);
+  assert.equal(w.refs.staging, ABSENT_OID, '暂存引用未动');
+  assert.equal(w.refs.generation, ABSENT_OID, '代次引用未动');
+});
+
+// 辛⑤ (PLAN-train-generation-ref-20261202 §3 E、§3.1 E)：单成员批推过 S 后被清理（如 60 分钟未出结论）、同一头重新成批：
+// S 已在暂存上，stageBatch 不再因此返回，照常 prepare（stagingBeforeOid 记为 S），send 时端口只发代次那一条更新。
+// 断言照设计原文：新批进入 waiting_checks；updateRefs 只含代次一条。修前红：新批永远停在 sealed。
+test('辛⑤ 推过 S 后被清理、同一头重新成批：只推进代次，新批进入 waiting_checks', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  assert.equal(w.batch?.state, 'waiting_checks');
+  // 被清理（60 分钟未出结论那条路的 TRAIN_CHECK_UNDETERMINED；夹具没有 checksStartedAt，直接以同一原因清批）。
+  const b = w.batch;
+  await w.server({ action: 'batch_cleanup', reason: 'TRAIN_CHECK_UNDETERMINED', observedBaseSha: T,
+    batchId: b.batchId, generation: b.generation, scope: SCOPE.contextKey, protocol_version: 2 });
+  await hostedTick(w, []);
+  assert.equal(w.refs.staging, S, '暂存不动');
+  assert.equal(w.batch?.state, 'waiting_checks', '新批进入 waiting_checks');
+  assert.equal(w.refUpdates.length, 2, JSON.stringify(w.refUpdates));
+  assert.deepEqual(w.refUpdates[1].map(u => u.name), ['refs/heads/clued-train/generation'], 'updateRefs 只含代次一条');
+});
+
+// 辛⑥ (PLAN-train-generation-ref-20261202 §2.2、§4)：落地准备时读到代次引用不存在：在向服务端写任何东西之前抛
+// TRAIN_GENERATION_ABSENT_AT_LANDING，不留带全零代次的半截落地意图（服务端没收到 landing_prepare）。
+test('辛⑥ 落地准备时代次引用不存在：TRAIN_GENERATION_ABSENT_AT_LANDING，服务端没收到 landing_prepare', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.refs.generation = ABSENT_OID; // 引用被删
+  w.finish(S, 'green');
+  const result = await hostedTick(w, [], { full: true });
+  assert.equal(result.reason, 'TRAIN_GENERATION_ABSENT_AT_LANDING');
+  assert.ok(!w.log.includes('landing_prepare'), '服务端没收到 landing_prepare');
+  assert.equal(w.refs.main, T, 'main 未动');
 });

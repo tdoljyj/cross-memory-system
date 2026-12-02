@@ -102,7 +102,10 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
       query: 'mutation TrainUpdateRefs($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }',
       variables: { input: { repositoryId, clientMutationId: effectId, refUpdates } },
     });
-    return { acknowledged: r.status === 200 && !r.body?.errors && r.body?.data?.updateRefs?.clientMutationId === effectId };
+    // F: 把 GraphQL 首条错误的类型带回来，不再只回 acknowledged 布尔；调用方（publishTrainStaging）取用。
+    const firstError = Array.isArray(r.body?.errors) ? r.body.errors[0] : null;
+    return { acknowledged: r.status === 200 && !r.body?.errors && r.body?.data?.updateRefs?.clientMutationId === effectId,
+      ...(typeof firstError?.type === 'string' ? { errorType: firstError.type } : {}) };
   }
   async function mergeInto(ref, head, message) {
     if (!oid(head) || typeof message !== 'string' || message.length > 1000) fail('LANDING_REF_REFUSED');
@@ -168,7 +171,10 @@ export function createLandingPort({ repository, repositoryId, appId, installatio
     async stageIntent({ testSha, stagingBeforeOid, generationRefOid, stagedRefOid, effectId }) {
       // 辛① (A): 代次原值允许全零（引用不存在）——首次推暂存以同一次原子更新建出 staging 与 generation 两条引用。
       if (!oid(generationRefOid) && generationRefOid !== ABSENT_OID) fail('LANDING_REF_REFUSED');
-      return atomic(effectId, [update(STAGING_REF, stagingBeforeOid, testSha, true), update(GENERATION_REF, generationRefOid, stagedRefOid)]);
+      // E: S 已在暂存上（stagingBeforeOid === testSha）时只发代次那一条更新，不发空转的暂存更新。
+      return atomic(effectId, stagingBeforeOid === testSha
+        ? [update(GENERATION_REF, generationRefOid, stagedRefOid)]
+        : [update(STAGING_REF, stagingBeforeOid, testSha, true), update(GENERATION_REF, generationRefOid, stagedRefOid)]);
     },
     async prepareBatchTmp({ batchId, generation, baseSha }) {
       return atomic(batchId, [update(tmpRef(batchId, generation), ABSENT_OID, baseSha)]);
