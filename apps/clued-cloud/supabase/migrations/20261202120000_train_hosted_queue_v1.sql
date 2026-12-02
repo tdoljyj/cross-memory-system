@@ -165,5 +165,52 @@ $r$    or c.released_evidence_ref is distinct from target_pr||'@'||member_merge_
     adoption_state:='claim_gone';
   end if;
   end if;$r$);
+
+-- S6 1：托管执行者入口白名单放行 claim_lease_extend（ci_train_command_v2 里的分支是现成的）。
+select pg_temp.queue_patch('clued_private.ci_train_executor_command_v1(text,jsonb)',
+$a$'queue_action_acquire','merge_slot_return','work_release')$a$,
+$r$'queue_action_acquire','merge_slot_return','claim_lease_extend','work_release')$r$);
+
+-- S7 3：换版时旧版本、尚在组装/等检查且没有在途落地与暂存的未结批，由服务端作废（回执原因 TRAIN_POLICY_CHANGED）；
+-- 成员待办行不动，下一拍在新版本下重新成批。
+create or replace function clued_private.ci_train_policy_invalidate_v1(
+  n clued_private.ci_nodes_v1,repo_id bigint,branch text,source text,policy text) returns void
+language plpgsql volatile set search_path='' as $$
+declare b clued_private.ci_train_batches_v2; r uuid; t timestamptz:=clock_timestamp();
+begin
+  for b in select * from clued_private.ci_train_batches_v2 d
+    where d.user_id=n.user_id and d.project_id=n.project_id and d.repository_id=repo_id and d.target_branch=branch
+      and d.state in ('forming','sealed','waiting_checks')
+      and (d.source_manifest_sha256,d.policy_version) is distinct from (source,policy)
+      and coalesce(d.staging_state,'') not in ('sent','unknown')
+      and not exists(select 1 from clued_private.ci_train_landing_v2 l
+        where l.batch_id=d.batch_id and l.state in ('reserved','sent','unknown','settled'))
+    for update
+  loop
+    r:=clued_private.ci_receipt_v1(n.user_id,n.project_id,'ci_train_batch_cleanup',b.batch_id,
+      jsonb_build_object('generation',b.generation,'state',b.state,'reason','TRAIN_POLICY_CHANGED','testSha',b.test_sha));
+    update clued_private.ci_train_batches_v2 set state='invalidated',expires_at=t,receipt_id=r where batch_id=b.batch_id;
+  end loop;
+end $$;
+revoke all on function clued_private.ci_train_policy_invalidate_v1(clued_private.ci_nodes_v1,bigint,text,text,text)
+  from public,anon,authenticated,service_role,clued_worker_gateway;
+
+-- S7 1：每拍 work_pending 把“托管入队、completed、不在未结批里”的待办行盖成现行 source/policy 版本（托管路上准入是服务端判的，
+-- 与列车代码版本无关）；批行自己记着成批时的版本，批命令照旧按批行核。
+select pg_temp.queue_patch('clued_private.ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)',
+$a$    return projection||jsonb_build_object('status','ok','policy_version',cfg->>'policy_version',$a$,
+$r$    if hosted then
+      perform clued_private.ci_train_policy_invalidate_v1(n,repo_id,branch,source,cfg->>'policy_version');
+      update clued_private.ci_train_work_v2 q set source_manifest_sha256=source,policy_version=cfg->>'policy_version'
+        where q.user_id=n.user_id and q.project_id=n.project_id and q.repository_id=repo_id and q.target_branch=branch
+          and q.action='merge_queue_join' and q.state='completed' and q.queue_settlement->>'admitted_by'='hosted'
+          and (q.source_manifest_sha256,q.policy_version) is distinct from (source,cfg->>'policy_version')
+          and not exists(select 1 from clued_private.ci_train_batches_v2 ub
+            where ub.user_id=q.user_id and ub.project_id=q.project_id and ub.repository_id=q.repository_id
+              and ub.target_branch=q.target_branch and ub.state not in ('completed','invalidated')
+              and ub.members @> jsonb_build_array(jsonb_build_object('pr',q.pr,'headSha',q.head_sha,'claimId',q.claim_id,
+                'fence',q.claim_fence,'epoch',q.execution_epoch)));
+    end if;
+    return projection||jsonb_build_object('status','ok','policy_version',cfg->>'policy_version',$r$);
 revoke all on function clued_private.ci_train_queue_entries_v1(boolean,uuid,uuid,bigint,text,text)
   from public,anon,authenticated,service_role,clued_worker_gateway;

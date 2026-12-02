@@ -980,3 +980,61 @@ test('S5 T17（辛 :577）：认领仍 ACTIVE 但原生收尾答不 ok，claim_a
   assert.deepEqual([adopts[0].status, adopts[0].state, adopts[0].completed], ['committed', 'claim_gone', true], JSON.stringify(adopts[0]));
   assert.equal((await d.command(hx, 'work_pending')).active_batch, false);
 });
+
+// S6/S7 用例（PLAN-train-queue-chain-20261202 第 4 节 T7、T15；第 5 节 S6 第 1、4 条、S7）。
+const bumpPolicy = (d, version) => d.admin.query(`update clued_private.ci_quota_counters_v1
+  set policy=jsonb_set(policy,'{merge_train_v2,policy_version}',to_jsonb($2::text))
+  where project_id=$1 and row_kind='pool_policy'`, [d.project, version]);
+
+test('S6 T7（癸）：托管执行者续租三连（queue_action_acquire、claim_lease_extend、work_release）都不被拒，认领续到约 120 分钟后', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1787);
+  await d.admin.query(`update clued_private.work_claims_v1 set expires_at=clock_timestamp()+interval '10 minutes'
+    where claim_id=$1`, [item.claim_id]);
+  const receipts = () => d.one(d.admin, `select count(*)::int n from public.clued_audit_receipts
+    where operation='work_claim_lease_extend_by_ci' and object_id=$1`, [item.claim_id]);
+  const before = (await receipts()).n;
+  const grant = await d.command(hx, 'queue_action_acquire', { ...item, purpose: 'claim_lease_extend' });
+  assert.equal(grant.status, 'leased', JSON.stringify(grant));
+  const extended = await d.command(hx, 'claim_lease_extend', { ...leaseOf(grant), minutes: 120 });
+  assert.notEqual(extended.status, 'rejected', JSON.stringify(extended));
+  const released = await d.command(hx, 'work_release', leaseOf(grant));
+  // 续租成功时服务端已把这条待办置 released（同甲′ ②），随后的 work_release 答 ci_work_lease_stale 是正常的。
+  assert.ok(released.status !== 'rejected' || released.error_code === 'ci_work_lease_stale', JSON.stringify(released));
+  const row = await d.one(d.admin, `select expires_at>=clock_timestamp()+interval '100 minutes' long_enough,
+    expires_at<=hard_deadline_at within_hard from clued_private.work_claims_v1 where claim_id=$1`, [item.claim_id]);
+  assert.deepEqual([row.long_enough, row.within_hard], [true, true], JSON.stringify(row));
+  assert.equal((await receipts()).n, before + 1);
+});
+
+test('S7 T15（必须改 7）：换策略版本后成员仍在队里 position=1、待办行盖成新版本，能成批', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await subject(d, 1787);
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  await bumpPolicy(d, 'merge-train-v2/2');
+  const pending = await d.command(hx, 'work_pending');
+  assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.position]), [[1787, 1]], JSON.stringify(pending.queue));
+  const row = await d.one(d.admin, `select policy_version from clued_private.ci_train_work_v2
+    where claim_id=$1 and action='merge_queue_join'`, [item.claim_id]);
+  assert.equal(row.policy_version, 'merge-train-v2/2');
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.equal(batch.state, 'forming', JSON.stringify(batch));
+});
+
+test('S7 T15b（待查并入）：换版时还有旧版本的 forming 批，下一拍该批被作废、成员留队并在新版本下重新成批', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await subject(d, 1787);
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const old = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.equal(old.state, 'forming', JSON.stringify(old));
+  await bumpPolicy(d, 'merge-train-v2/2');
+  const pending = await d.command(hx, 'work_pending');
+  const state = await d.one(d.admin, 'select state from clued_private.ci_train_batches_v2 where batch_id=$1', [old.batchId]);
+  assert.equal(state.state, 'invalidated', '旧版本批没被作废：' + JSON.stringify(pending));
+  assert.deepEqual(pending.queue.map(entry => entry.pr), [1787], JSON.stringify(pending.queue));
+  const again = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.equal(again.state, 'forming', JSON.stringify(again));
+});
