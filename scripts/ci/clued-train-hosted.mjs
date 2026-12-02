@@ -257,7 +257,11 @@ export const hostedStandby = result => result?.stage10 === 'TRAIN_SOURCE_UNREADA
 export function hostedTickFailure(result) {
   if (hostedStandby(result)) return typeof result.reason === 'string' ? result.reason : null;
   if (!HOSTED_TICK_WORKING.includes(result?.stage10)) return String(result?.stage10 ?? 'hosted_tick_without_conclusion');
-  if (result.stage8 === null || result.stage8 === undefined || result.stage8 === 'SETTLED') return null;
+  if (result.stage8 === 'SETTLED') return null;
+  if (result.stage8 === null || result.stage8 === undefined)
+    // 没有“无声停住”（PLAN 第 285 行）：这一拍没能前进又不属于等待时 facts 带着 reason（如
+    // TRAIN_CHECK_UNDETERMINED_CLOCK_MISSING），照旧报绿就是“列车拍照报绿”（12-02 #1469）。
+    return typeof result?.reason === 'string' && result.reason ? result.reason : null;
   if (result.stage8 === 'BLOCKED' && HOSTED_LANDING_WAITING.includes(result.reason)) return null;
   return `${result.stage8}:${result.reason ?? 'none'}`;
 }
