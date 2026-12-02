@@ -432,7 +432,8 @@ LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04"}
 LONG_TERM_HOSTED_JOBS = {
     "clued-train-hosted.yml": {
         # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
-        "control_sha256": "f07b150fcc96ac7ad6517dc88acab1cbc650a5cd360f210748a2a6919fe69d6e",
+        # C1（PLAN-train-queue-chain-20261202）: schedule every ten minutes, reverify trigger dropped (was f07b150f…).
+        "control_sha256": "0406e00f4b3d2db6e58858c3abf08accd9f700f1ad0c68eff3021e87f67f9bd2",
         "jobs": {
             "tick": "3d34b02f5ae0bd92ba70d5f726cab9252e3a005d583601331b6904bb227e0fa2"
         }
