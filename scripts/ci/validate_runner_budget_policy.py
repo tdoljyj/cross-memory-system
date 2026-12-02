@@ -362,8 +362,8 @@ HOSTED_SCAFFOLD_SOURCE = "61b65d61"
 HOSTED_SCAFFOLD_PREFIX = "hosted-"
 HOSTED_SCAFFOLD_JOBS = {
     "hosted-required.yml": {
-        # Task 788c2598：说明协议 v2 的 staging push 跳过托管作业（was 2f80faac…）。
-        "control_sha256": "6aef517687464cb885a6eb1a49fdecf22e9bc542bea60a93d815e47a24919d86",
+        # 缺陷 216：去掉 clued-train/staging push 触发（was 6aef5176…）。
+        "control_sha256": "63de856457af38c0b0f141a2e29259e5c97ff32316c3b55d8a2df11616f9cc3f",
         "jobs": {
             # Task 788c2598：12 个作业都在协议 v2 的 staging push 上跳过（was a854461e…, d4e57974…,
             # 333a1966…, e94c5620…, 93216a63…, 24e2cf81…, 3a212b51…, 4e9fc891…, ddc24fc7…,
