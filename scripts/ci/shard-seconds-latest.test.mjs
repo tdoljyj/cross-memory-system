@@ -1,0 +1,223 @@
+// Block G1 (task 1c677eab): the shard seconds of one run come from the latest all-green staging run of the sharded required
+// tests, not from a hand-made table. These tests use a fake fetchImpl (no network): the runs list, the jobs of one run, the
+// job logs, the table writeShardSeconds reads out of them and the merge over the checked-in table. An aid that fails only
+// does nothing: every failure here must give { table: null } and never throw.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { packShards, readShardSeconds, SHARD_SECONDS_PATH, shardSecondsFileFromEnv } from './ci-required-selection.mjs';
+import { latestShardSeconds } from './shard-seconds-latest.mjs';
+
+const log = () => {};
+
+// One fake response: ok by status, and both readers, as the callers use either.
+const response = ({ status = 200, json, body } = {}) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => (json !== undefined ? json : JSON.parse(body ?? '')),
+  text: async () => (body !== undefined ? body : JSON.stringify(json ?? '')),
+});
+
+// [url fragment, response]. The first fragment the URL contains wins; an unknown URL is a test error, not a 404.
+const fetchOf = (routes) => {
+  const calls = [];
+  return {
+    calls,
+    fetchImpl: async (url) => {
+      const asked = String(url);
+      calls.push(asked);
+      const hit = routes.find(([needle]) => asked.includes(needle));
+      if (!hit) throw new Error(`unexpected request: ${asked}`);
+      return hit[1];
+    },
+  };
+};
+
+const ask = (fetchImpl, baseTable) => latestShardSeconds({
+  repo: 'clued/clued', workflow: 'clued-required-tests.yml', token: 'secret-token', fetchImpl, baseTable, log,
+});
+
+const RUNS = '/actions/workflows/clued-required-tests.yml/runs?branch=clued-train/staging&event=push&status=success&per_page=10';
+
+test('最近一次全绿运行：分片作业有 failure 的那条跳过，取下一条；日志算出的键覆盖仓库表，其余键留下', async () => {
+  const routes = [
+    [RUNS, response({ json: { workflow_runs: [
+      { id: 200, created_at: '2026-12-02T10:00:00Z' },
+      { id: 100, created_at: '2026-12-01T10:00:00Z' },
+    ] } })],
+    ['/actions/runs/200/jobs', response({ json: { jobs: [
+      { id: 31, name: 'migration-verify-shard-1-of-4', conclusion: 'success' },
+      { id: 32, name: 'migration-verify-shard-2-of-4', conclusion: 'failure' },
+    ] } })],
+    ['/actions/runs/100/jobs', response({ json: { jobs: [
+      { id: 21, name: 'clued-cloud-tests-shard-1-of-2', conclusion: 'success' },
+      { id: 22, name: 'clued-cloud-tests-shard-2-of-2', conclusion: 'success' },
+    ] } })],
+    ['/actions/jobs/21/logs', response({ body: '2026-12-01T10:01:00.0000000Z clued-cloud-tests: file-seconds '
+      + '{"apps/clued-cloud/tests/a.test.mjs":30,"apps/clued-cloud/tests/b.test.mjs":12} metronome null\n' })],
+    ['/actions/jobs/22/logs', response({ body: '2026-12-01T10:02:00.0000000Z clued-cloud-tests: whole-seconds '
+      + '{"clued-cloud (apps/clued-cloud) node scripts/run-tests.mjs --test {unit-concurrency} {unit-tests}":45}\n' })],
+  ];
+  const { fetchImpl, calls } = fetchOf(routes);
+  const base = { 'apps/clued-cloud/tests/a.test.mjs': 3, 'scripts/ci/kept.test.mjs': 30 };
+  const { table, reason } = await ask(fetchImpl, base);
+  assert.ok(table, reason);
+  assert.match(reason, /100/, 'taken run 100 (run 200 has a failed shard job)');
+  assert.equal(table['apps/clued-cloud/tests/a.test.mjs'], 30, 'the measured value wins over the repository table');
+  assert.equal(table['apps/clued-cloud/tests/b.test.mjs'], 12);
+  assert.equal(table['clued-cloud (apps/clued-cloud) node scripts/run-tests.mjs --test {unit-concurrency} {unit-tests}'], 45);
+  assert.equal(table['scripts/ci/kept.test.mjs'], 30, 'the repository table keeps its other keys');
+  assert.ok(!calls.some((url) => url.includes('/actions/jobs/31/logs')), 'no log of the run with a failed shard job');
+});
+
+test('装箱均衡：偏斜时长装 4 片，最长片等于最大单元（900 秒独占一片），各片并集等于全集且互不相交', () => {
+  const weights = { 't/huge.test.mjs': 900, 't/a.test.mjs': 300, 't/b.test.mjs': 220, 't/c.test.mjs': 180, 't/d.test.mjs': 150,
+    't/e.test.mjs': 120, 't/f.test.mjs': 90, 't/g.test.mjs': 60, 't/h.test.mjs': 30 };
+  const units = packedUnits(weights, 4);
+  const loads = shardLoads(units, 4, weights);
+  const sum = Object.values(weights).reduce((a, b) => a + b, 0);
+  const heaviest = Math.max(...Object.values(weights));
+  assert.equal(Math.max(...loads), heaviest, `shards ${loads}: a unit never splits, so the heaviest unit is the floor`);
+  assert.ok(Math.max(...loads) <= Math.max(1.15 * (sum / 4), heaviest), `shards ${loads}, mean ${sum / 4}`);
+  assertEveryUnitOnce(units, Object.keys(weights));
+});
+
+test('装箱均衡：能均衡的偏斜时长装 4 片，最长片不超平均的 1.15 倍', () => {
+  const weights = { 't/a.test.mjs': 300, 't/b.test.mjs': 220, 't/c.test.mjs': 180, 't/d.test.mjs': 150,
+    't/e.test.mjs': 120, 't/f.test.mjs': 90, 't/g.test.mjs': 60, 't/h.test.mjs': 30 };
+  const units = packedUnits(weights, 4);
+  const loads = shardLoads(units, 4, weights);
+  const sum = Object.values(weights).reduce((a, b) => a + b, 0);
+  assert.ok(Math.max(...loads) <= 1.15 * (sum / 4), `shards ${loads}, mean ${sum / 4}`);
+  assertEveryUnitOnce(units, Object.keys(weights));
+});
+
+test('失败只是不做：fetch 抛错、HTTP 500、没有运行、日志里没有时长行，都是 table 为 null 且不抛', async () => {
+  const cases = [
+    ['fetch 抛错', [[RUNS, () => { throw new Error('network down'); }]]],
+    ['HTTP 500', [[RUNS, response({ status: 500, json: { message: 'boom' } })]]],
+    ['没有运行', [[RUNS, response({ json: { workflow_runs: [] } })]]],
+    ['日志里没有时长行', [
+      [RUNS, response({ json: { workflow_runs: [{ id: 100, created_at: '2026-12-01T10:00:00Z' }] } })],
+      ['/actions/runs/100/jobs', response({ json: { jobs: [{ id: 21, name: 'ci-suites-shard-1-of-4', conclusion: 'success' }] } })],
+      ['/actions/jobs/21/logs', response({ body: '2026-12-01T10:01:00.0000000Z ci-suites: shard 1/4; 按秒数分片，表 0 条（e3b0c44298fc）\n' })],
+    ]],
+  ];
+  for (const [name, routes] of cases) {
+    const { fetchImpl } = fetchOf(routes);
+    const { table, reason } = await ask(fetchImpl, { 'scripts/ci/kept.test.mjs': 30 });
+    assert.equal(table, null, name);
+    assert.ok(typeof reason === 'string' && reason.length > 0, `${name}: one line of reason`);
+  }
+  // A run whose shard jobs are not all green is not taken either: ten of those, and nothing is measured.
+  const { fetchImpl } = fetchOf([[RUNS, response({ json: { workflow_runs: [{ id: 100, created_at: '2026-12-01T10:00:00Z' }] } })],
+    ['/actions/runs/100/jobs', response({ json: { jobs: [{ id: 21, name: 'ci-suites-shard-1-of-4', conclusion: 'cancelled' }] } })]]);
+  assert.equal((await ask(fetchImpl, {})).table, null);
+});
+
+test('没 token 时不请求、不抛，只返回原因', async () => {
+  const { fetchImpl, calls } = fetchOf([[RUNS, response({ json: { workflow_runs: [] } })]]);
+  const { table, reason } = await latestShardSeconds({ repo: 'clued/clued', workflow: 'clued-required-tests.yml', token: '',
+    fetchImpl, baseTable: {}, log });
+  assert.equal(table, null);
+  assert.ok(reason.length > 0);
+  assert.deepEqual(calls, [], 'nothing asked');
+});
+
+test('env 覆盖：CLUED_SHARD_SECONDS_JSON 合格就写成临时表并用它，不合格或为空回退仓库表（打印原因，不失败），未设照旧不发声', (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-env-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const lines = [];
+  const logged = (line) => lines.push(line);
+  const good = '{"apps/clued-cloud/tests/a.test.mjs":40,"w/b.test.mjs":7}';
+  const file = shardSecondsFileFromEnv({ CLUED_SHARD_SECONDS_JSON: good }, temp, logged);
+  assert.notEqual(file, SHARD_SECONDS_PATH, 'the measured table is used');
+  assert.ok(file.startsWith(temp), `written under the temporary directory: ${file}`);
+  assert.deepEqual([...readShardSeconds(file).table], [['apps/clued-cloud/tests/a.test.mjs', 40], ['w/b.test.mjs', 7]]);
+  for (const value of ['{"a":-1}', '{"t/a.test.mjs":3.5}', '{"t/a.test.mjs":"9"}', '{"/t/a.test.mjs":9}', '{"t\\\\a.test.mjs":9}',
+    'not json', '[1]', '{}']) {
+    const before = lines.length;
+    assert.equal(shardSecondsFileFromEnv({ CLUED_SHARD_SECONDS_JSON: value }, temp, logged), SHARD_SECONDS_PATH, String(value));
+    assert.ok(lines.length > before, `${String(value)}: says why`);
+  }
+  for (const value of ['', '   ', undefined]) {
+    const before = lines.length;
+    assert.equal(shardSecondsFileFromEnv({ CLUED_SHARD_SECONDS_JSON: value }, temp, logged), SHARD_SECONDS_PATH, String(value));
+    assert.equal(lines.length, before, `${String(value)}: nothing handed over, nothing to explain`);
+  }
+});
+
+// One command whose operands are its units, packed as --shard packs them (packShards reads the same table).
+const packedUnits = (weights, total) => {
+  const files = Object.keys(weights);
+  const argv = ['node', '--test', '--test-concurrency=2', ...files];
+  const [step] = packShards([{ id: 'fixture', command: { cwd: '.', argv }, argv }], { total, seconds: new Map(Object.entries(weights)) });
+  return step.units;
+};
+
+const shardLoads = (units, total, weights) => {
+  const loads = new Array(total).fill(0);
+  for (const unit of units) loads[unit.shard - 1] += weights[unit.key] ?? 1;
+  return loads;
+};
+
+const assertEveryUnitOnce = (units, files) => {
+  assert.deepEqual(units.map((unit) => unit.key).sort(), [...files].sort(), 'every unit exactly once');
+  for (const unit of units) assert.ok(unit.shard >= 1 && unit.shard <= 4, `${unit.key} in shard ${unit.shard}`);
+};
+
+// The checked-in table is only the base of the merge: the run's own table never rewrites it.
+test('仓库表只作合并的底：算完表后 scripts/ci/ci-shard-seconds.json 原样不动', async () => {
+  const before = readFileSync(SHARD_SECONDS_PATH, 'utf8');
+  const { fetchImpl } = fetchOf([
+    [RUNS, response({ json: { workflow_runs: [{ id: 100, created_at: '2026-12-01T10:00:00Z' }] } })],
+    ['/actions/runs/100/jobs', response({ json: { jobs: [{ id: 21, name: 'ci-suites-shard-1-of-4', conclusion: 'success' }] } })],
+    ['/actions/jobs/21/logs', response({ body: 'ci-suites: file-seconds {"apps/clued-cloud/tests/a.test.mjs":30} metronome null\n' })],
+  ]);
+  const { table, reason } = await latestShardSeconds({ repo: 'clued/clued', workflow: 'clued-required-tests.yml', token: 't',
+    fetchImpl, baseTable: JSON.parse(before), log });
+  assert.ok(table, reason);
+  assert.equal(readFileSync(SHARD_SECONDS_PATH, 'utf8'), before, 'the repository table is not written');
+});
+
+// The command line the place job runs (block G2): one line of JSON for GITHUB_OUTPUT and one line of its own, exit 0 with or
+// without a table. The fake fetch is a hook module in the temporary directory (--import), so the entry point really runs.
+test('命令行：有表写 shard_seconds=<单行 JSON> 并打印 运行/键/摘要，无表写空值并打印原因，两种都退出 0', (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-cli-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const routes = [
+    [RUNS, 200, JSON.stringify({ workflow_runs: [{ id: 100, created_at: '2026-12-01T10:00:00Z' }] })],
+    ['/actions/runs/100/jobs', 200, JSON.stringify({ jobs: [{ id: 21, name: 'ci-suites-shard-1-of-4', conclusion: 'success' }] })],
+    ['/actions/jobs/21/logs', 200, 'ci-suites: file-seconds {"apps/clued-cloud/tests/a.test.mjs":30} metronome null\n'],
+  ];
+  const hook = path.join(temp, 'fake-fetch.mjs');
+  writeFileSync(hook, `globalThis.fetch = async (url) => {
+  const routes = ${JSON.stringify(routes)};
+  const hit = routes.find(([needle]) => String(url).includes(needle));
+  if (!hit) throw new Error('unexpected request: ' + String(url));
+  const [, status, body] = hit;
+  return { ok: status >= 200 && status < 300, status, json: async () => JSON.parse(body), text: async () => body };
+};
+`);
+  const script = fileURLToPath(new URL('./shard-seconds-latest.mjs', import.meta.url));
+  const output = path.join(temp, 'output.txt');
+  writeFileSync(output, '');
+  const env = { ...process.env, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'clued/clued',
+    CLUED_SHARD_WORKFLOW: 'clued-required-tests.yml', GITHUB_TOKEN: 'secret-token' };
+  const run = spawnSync(process.execPath, ['--import', pathToFileURL(hook).href, script], { env, encoding: 'utf8' });
+  assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+  const expected = { ...JSON.parse(readFileSync(SHARD_SECONDS_PATH, 'utf8')), 'apps/clued-cloud/tests/a.test.mjs': 30 };
+  assert.equal(readFileSync(output, 'utf8'), `shard_seconds=${JSON.stringify(expected)}\n`, 'one line of JSON over the repository table');
+  assert.match(run.stdout, /^shard-seconds-latest: 运行 100，\d+ 个键（摘要 [0-9a-f]{12}）$/m);
+  // No token: no request, an empty value and the reason, still exit 0.
+  writeFileSync(output, '');
+  const without = spawnSync(process.execPath, ['--import', pathToFileURL(hook).href, script],
+    { env: { ...env, GITHUB_TOKEN: '' }, encoding: 'utf8' });
+  assert.equal(without.status, 0, `${without.stdout}${without.stderr}`);
+  assert.equal(readFileSync(output, 'utf8'), 'shard_seconds=\n', 'an empty value falls back to the repository table');
+  assert.match(without.stdout, /^shard-seconds-latest: 没有 GITHUB_TOKEN/m);
+});

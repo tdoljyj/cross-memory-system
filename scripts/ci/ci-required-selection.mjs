@@ -1041,6 +1041,37 @@ export function readShardSeconds(file = SHARD_SECONDS_PATH) {
   return { table: new Map(entries), problem: null };
 }
 
+// The shard seconds of one run (block G1, task 1c677eab): a workflow hands over the table the latest green staging run
+// measured, as CLUED_SHARD_SECONDS_JSON, and every shard of that run packs by the same bytes. Valid by readShardSeconds'
+// rules (a whole object of legal keys and positive whole seconds) and non-empty, it is written to a file under the temporary
+// directory and used as the shard seconds; unusable or empty it falls back to the checked-in table and says why on one line,
+// and not set at all it is the checked-in table as before, with nothing to explain. An aid that fails only does nothing
+// (FABLE-hosted-win-shard-balance §1.3): this never stops a shard, and the table means exactly what the checked-in one means
+// (readShardSeconds reads it back).
+export function shardSecondsFileFromEnv(env = process.env, tmpdir = os.tmpdir(), log = console.log) {
+  const fallback = (reason) => {
+    log(`shard seconds: ${reason}; 用仓库表 ${path.basename(SHARD_SECONDS_PATH)}`);
+    return SHARD_SECONDS_PATH;
+  };
+  const json = env.CLUED_SHARD_SECONDS_JSON;
+  if (typeof json !== 'string' || json.trim() === '') return SHARD_SECONDS_PATH;
+  let data;
+  try {
+    data = JSON.parse(json);
+  } catch (error) {
+    return fallback(`CLUED_SHARD_SECONDS_JSON 不是 JSON（${error?.message ?? error}）`);
+  }
+  const entries = data && typeof data === 'object' && !Array.isArray(data) ? Object.entries(data) : null;
+  if (!entries || entries.length === 0) return fallback('CLUED_SHARD_SECONDS_JSON 是空表');
+  if (!entries.every(([key, value]) => validShardKey(key) && Number.isSafeInteger(value) && value > 0)) {
+    return fallback('CLUED_SHARD_SECONDS_JSON 不是 {"<file or command key>": whole seconds}');
+  }
+  const file = path.join(mkdtempSync(path.join(tmpdir, 'clued-shard-seconds-env-')), 'ci-shard-seconds.json');
+  writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
+  log(`shard seconds: CLUED_SHARD_SECONDS_JSON 的 ${entries.length} 个键写入 ${path.basename(file)}`);
+  return file;
+}
+
 function shardFiles(command, argv) {
   const testAt = argv.indexOf('--test');
   const unittestAt = argv.findIndex((arg, i) => arg === 'unittest' && argv[i - 1] === '-m');
@@ -3080,7 +3111,12 @@ async function main(argv, env = process.env) {
   summary(`### ${check}\n\n${selection.reason}.\n\nSuites (${platform}): ${selection.suites.map((id) => `\`${id}\``).join(', ') || 'none (not affected)'}\n`);
   if (selectedIndex < 0) return error ? 1 : 0;
   const jobEnv = selection.suites.length > 0 ? await jobStart(env) : env;
-  const status = await runSelected(selection.suites, { root, env: jobEnv, summary, check, platform, ...(shard ? { shard } : {}) });
+  // The seconds this run packs by (block G1): CLUED_SHARD_SECONDS_JSON, the table the latest green staging run measured, as a
+  // file every shard of this run reads the same way; unusable or empty it is the checked-in table and says why, and not set it
+  // is the checked-in table as before. A shard always runs (FABLE-hosted-win-shard-balance §1.3).
+  const shardSecondsFile = shardSecondsFileFromEnv(env);
+  const status = await runSelected(selection.suites, { root, env: jobEnv, summary, check, platform, shardSecondsFile,
+    ...(shard ? { shard } : {}) });
   return status !== 0 ? status : error ? 1 : 0;
 }
 
