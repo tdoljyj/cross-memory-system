@@ -1875,6 +1875,12 @@
           "persistent_action_caches": [
             "${{ runner.temp }}/clued-ci-mingit.zip"
           ]
+        },
+        "ci-suites-windows-verdict": {
+          "mode": "step-env",
+          "purpose": "summary of the Windows suite shards (one result comparison; no checkout, no repository code)",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
         }
       }
     },
