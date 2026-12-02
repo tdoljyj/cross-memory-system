@@ -148,7 +148,8 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
         if (pull?.number !== member.pr || pull.head?.sha !== member.headSha) return;
         const result = await call('claim_adopt', { ...handle(batch), effect_key: intent.effectId, member,
           evidence_digest: digest({ member, mainSha, headSha: pull.head.sha, receipt_id: record.receipt_id }) });
-        if (result.status !== 'committed') return;
+        if (result.status !== 'committed') throw Object.assign(new Error('TRAIN_BATCH_STALLED'), { code: 'TRAIN_BATCH_STALLED',
+          reason: 'claim_adopt:' + (result?.error_code ?? result?.reason ?? 'refused') });
       }
     },
     async confirmFront(expected) { return (await stagedBatch(expected)) !== null; },

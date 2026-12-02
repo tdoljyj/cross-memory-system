@@ -110,7 +110,7 @@ const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contrac
   status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
 const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber, jobs: lightJobs('', verdicts) });
 function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false, fresh = false, refuseUpdateRefs = false,
-  memberBaseSha = null, hiddenBypass = null } = {}) {
+  memberBaseSha = null, hiddenBypass = null, held: heldPrs = [], staleMerge = false, adoptRefused = false, extendRefused = false } = {}) {
   const RULES = rulesFor(app);
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
@@ -124,11 +124,11 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     return s;
   };
   const effects = { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [], flaky: 0, reruns: 0, kicked: [] };
-  const stagedMembers = [];
+  const stagedMembers = [], extended = [];
   const recordedFlaky = new Set();
   const log = [];
   const checks = new Map(), runOf = new Map(), temporary = new Map(), runAttempts = new Map();
-  let nextCheck = 500, nextRun = 0, markers = 0;
+  let nextCheck = 500, nextRun = 0, markers = 0, writes = 0;
   let queuedJobs = 0;
   let flakyReady = false;
 
@@ -157,7 +157,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   // As GitHub: an open PR's base.sha follows main's tip (the same tip its test merge is computed on).
   const pullOf = pr => {
     const member = members.find(m => m.pr === pr);
-    return { number: pr, state: 'open', draft: drafts.has(pr), merged: false, mergeable: true, merge_commit_sha: merge(refs.main, member.headSha),
+    return { number: pr, state: 'open', draft: drafts.has(pr), merged: false, mergeable: true, merge_commit_sha: merge(staleMerge ? sha('older main') : refs.main, member.headSha),
       head: { sha: member.headSha, repo: { full_name: REPO } }, base: { sha: memberBaseSha ?? refs.main, ref: 'main', repo: { full_name: REPO } } };
   };
   // A file's blob at a commit: main T has the files others changed (mainFiles), a head the files its PR changed (headFiles[pr]), a merge
@@ -244,7 +244,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   };
   // 辛① fresh：landing 用真实的 createLandingPort，外面套一个假 GitHub（/app、取令牌、GraphQL 读引用、GraphQL updateRefs、
   // POST git/commits）。假 updateRefs 按真实语义：原值全零 = 该引用必须不存在；任一条不符则全部不生效。
-  const refUpdates = [];
+  const refUpdates = [], tmpTips = new Map();
   const NODE_ID = 'R_test_repo_node';
   const landingKey = fresh ? generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey : null;
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -264,6 +264,11 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     if (u.pathname === '/graphql' && String(body?.query).startsWith('mutation')) {
       const { input } = body.variables;
       const updates = input.refUpdates.map(r => ({ ...r }));
+      // A batch temp branch is created (prepareBatchTmp) on its own, outside the staging/generation updates the cases look at.
+      if (updates.every(r => r.name.startsWith('refs/heads/clued-train/tmp/'))) {
+        for (const r of updates) tmpTips.set(r.name, r.afterOid);
+        return json({ data: { updateRefs: { clientMutationId: input.clientMutationId } } });
+      }
       refUpdates.push(updates);
       // 辛④：GitHub 拒绝这次 updateRefs（回答错误、引用不动），让端口把首条错误类型带回来。
       if (refuseUpdateRefs) return json({ errors: [{ type: 'FORBIDDEN', message: 'ref update refused' }] });
@@ -279,8 +284,15 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
           startRuns(r.afterOid);
         } else if (key === 'generation') refs.generation = r.afterOid;
         else if (key === 'main') { refs.main = r.afterOid; effects.main.push(r.afterOid); }
+        else tmpTips.set(r.name, r.afterOid);
       }
       return json({ data: { updateRefs: { clientMutationId: input.clientMutationId } } });
+    }
+    // As GitHub's merge API on a batch temp branch: the branch tip advances to a merge of (tip, head).
+    if (u.pathname === `/repos/${REPO}/merges` && init.method === 'POST') {
+      const at = 'refs/heads/' + body.base, s = merge(tmpTips.get(at), body.head);
+      tmpTips.set(at, s);
+      return json({ sha: s }, 201);
     }
     if (u.pathname === `/repos/${REPO}/git/commits` && init.method === 'POST') {
       const s = sha('marker ' + ++markers + ' ' + body.message);
@@ -318,6 +330,11 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   async function server(payload) {
     const { action } = payload;
     log.push(action);
+    // 写命令计数（生效的写；lease、读命令、被拒的 claim_adopt 不计）：T11 按设计断言自救拍“world 记的写命令数不变”。
+    if (['batch_reserve', 'batch_seal', 'staging_prepare', 'staging_send', 'staging_publish', 'batch_cleanup', 'batch_bisect',
+      'landing_prepare', 'landing_send', 'landing_reconcile', 'merge_slot_return', 'required_run_register',
+      'required_run_recovery_reserve', 'required_run_recovery_send', 'required_run_recovery_observe'].includes(action)
+      || action === 'claim_adopt' && !adoptRefused) writes++;
     assert.equal(payload.protocol_version, 2);
     if (action !== 'role_probe') assert.equal(payload.scope, SCOPE.contextKey, action);
     const b = findBatch(payload);
@@ -331,13 +348,22 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
             parentBatchId: x.parentBatchId ?? null, isPrefix: x.isPrefix === true }));
         return { status: 'ok', policy_version: POLICY, batch_max: BATCH_MAX_LIMIT, active_batch: open.length > 0,
           active_batch_id: open[0]?.batchId ?? null, active_batch_ids: open.map(x => x.batchId),
-          work: openWork, queue: open.length ? [] : queued.map((m, i) => ({ ...m, position: i + 1, sequence: members.indexOf(m) })) };
+          work: openWork, queue: open.length ? [] : queued.map((m, i) => ({ ...m, position: i + 1, sequence: members.indexOf(m) })),
+          ...(heldPrs.length ? { held: heldPrs } : {}) };
       }
       // A member returned to its author (merge_slot_return) leaves the queue; the hosted admission queues its next head again.
       case 'queue_action_acquire': {
         const member = queued.find(m => m.pr === payload.pr && m.headSha === payload.head_sha);
         return member ? { status: 'leased', work_key: createHash('sha256').update('return ' + member.pr).digest('hex'), generation: 1, lease_version: 1 }
           : { status: 'rejected', reason: 'not_queued' };
+      }
+      // C5/S6: the train renews the lease of the first queued and the open batch's members (queue_action_acquire purpose claim_lease_extend,
+      // claim_lease_extend, work_release); each step may be refused without ending the tick.
+      case 'claim_lease_extend': {
+        if (extendRefused) return { status: 'rejected', error_code: 'ci_work_lease_stale' };
+        const at = queued.findIndex(m => createHash('sha256').update('return ' + m.pr).digest('hex') === payload.work_key);
+        extended.push([queued[at].pr, payload.minutes]);
+        return { status: 'ok' };
       }
       case 'merge_slot_return': {
         const at = queued.findIndex(m => createHash('sha256').update('return ' + m.pr).digest('hex') === payload.work_key);
@@ -439,6 +465,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
           const at = queued.findIndex(m => m.pr === payload.blockedMember?.pr);
           if (at >= 0) { effects.returned.push(queued[at].pr); queued.splice(at, 1); }
         }
+        // As the server will (TRAIN_CHAIN_MISMATCH like RESIDENT_BASE_MOVED): the batch is voided, the members stay queued (nobody returned).
         if (payload.reason === 'RESIDENT_BASE_MOVED' && b.parentBatchId) {
           const successor = make(payload.observedBaseSha, b.members, b.parentBatchId, b.isPrefix);
           clearBatch(payload);
@@ -471,6 +498,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
         assert.ok(sameBatch(payload));
         assert.equal(b.state, 'landed');
         assert.equal(payload.effect_key, b.landingIntent.effect_key);
+        if (adoptRefused) return { status: 'rejected', error_code: 'ci_adopt_refused' };
         const completed = payload.member.pr === b.members[0].pr;
         if (completed) {
           clearBatch(payload);
@@ -526,8 +554,9 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     },
   };
   return { refs, effects, log, server, github, landing: landingPort, refUpdates, finish, commits, boarding, drafts, comments, commentPort,
-    queued, stagedMembers,
+    queued, stagedMembers, extended, checks,
     recordedFlaky, flakyActions,
+    get writes() { return writes; },
     get queuedJobs() { return queuedJobs; }, set queuedJobs(v) { queuedJobs = v; },
     get flakyReady() { return flakyReady; }, set flakyReady(v) { flakyReady = v; },
     jobsQueued: async () => queuedJobs,
@@ -1122,9 +1151,10 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   const text = fs.readFileSync(path.join(ROOT, '.github/workflows/clued-train-hosted.yml'), 'utf8');
   assert.match(text, /^name: clued-train-hosted$/m);
   // Triggers: the hosted admission, the boarding gate (in the cutover, the scaffold that runs the light checks: v3 §1.3), the two
-  // required-test workflows (on S), main moving, and the reverify run (hourly).
+  // required-test workflows (on S), main moving, and a tick every ten minutes.
   const on = text.match(/^on:\n((?: {2}.*\n|\n)+)/m)?.[1] ?? '';
-  assert.deepEqual([...on.matchAll(/^ {2}([a-z_]+):/gm)].map(m => m[1]).sort(), ['push', 'workflow_run']);
+  assert.deepEqual([...on.matchAll(/^ {2}([a-z_]+):/gm)].map(m => m[1]).sort(), ['push', 'schedule', 'workflow_run']);
+  assert.match(on, /^ {2}schedule:\n {4}- cron: "\*\/10 \* \* \* \*"$/m);
   assert.match(on, /^ {2}push:\n {4}branches: \[main\]$/m);
   assert.match(on, /^ {2}workflow_run:\n {4}workflows: \[([^\]]+)\]\n {4}types: \[completed\]$/m);
   const listed = on.match(/workflows: \[([^\]]+)\]/)[1].split(',').map(s => s.trim());
@@ -1133,9 +1163,9 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
     .map(f => fs.readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8').match(/^name: (.+)$/m)?.[1]);
   for (const name of listed) assert.ok(names.includes(name), `${name} is no workflow's name`);
   // 戊′: the boarding gate clued-boarding; the scaffold hosted-required stays a trigger while it runs the light checks (v3 §4.2).
-  assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows', 'clued-work-admission-reverify',
+  assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows',
     'hosted-required', 'kooyumi-work-admission']);
-  assert.doesNotMatch(text, /pull_request|schedule:|workflow_dispatch/);
+  assert.doesNotMatch(text, /pull_request|workflow_dispatch/);
   // One tick at a time; a running one is never cancelled.
   assert.match(text, /^concurrency:\n {2}group: clued-train-hosted\n {2}cancel-in-progress: false$/m);
   // actions: write for the tick's own GITHUB_TOKEN; the rescue step also reads this workflow's own runs with it.
@@ -1508,4 +1538,141 @@ test('辛③b bypass 名单隐藏（guard always）：BLOCKED:TRAIN_LANDING_RULE
   assert.equal(hostedEntry.hostedTickFailure(result), 'BLOCKED:TRAIN_LANDING_RULES_MISSING', JSON.stringify(result));
   assert.ok(result.missing.includes(`independent_ruleset_bypassed:${FF_RS}`), JSON.stringify(result.missing));
   assert.equal(w.refs.main, T, 'main 未动');
+});
+
+// C6（PLAN-train-queue-chain-20261202 §5 C6）：定时拍补入队——准入检查因 train_not_queued 而红的开着的 PR，由定时拍重跑它的准入
+// 运行（同一 head，最多 3 次）；reverify 已停用，没有别的重试来源。补入队是辅助：任何一步出错只写一行日志，绝不抛。
+// 修前红：hostedRequeue 不存在（TypeError: hostedEntry.hostedRequeue is not a function）。
+const requeueActions = ({ attempt = 1, summary = 'train_not_queued:executor_missing', conclusion = 'failure', draft = false,
+  failGet = false } = {}) => {
+  const HEAD = sha('requeue head');
+  const posts = [];
+  const actions = {
+    async getJson(route) {
+      if (failGet) throw new Error('boom');
+      if (route === '/pulls?state=open&per_page=100') return [{ number: 7, draft, head: { sha: HEAD } }];
+      if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&per_page=100`)
+        return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion, output: { summary } }] };
+      if (route === `/actions/workflows/clued-work-admission.yml/runs?head_sha=${HEAD}&per_page=1`)
+        return { workflow_runs: [{ id: 555, status: 'completed', run_attempt: attempt }] };
+      return assert.fail(`unexpected route ${route}`);
+    },
+    async post(route) { posts.push(route); return {}; },
+  };
+  return { actions, posts };
+};
+
+test('C6 定时拍补入队：run_attempt=1 对该准入运行发一次 rerun；run_attempt=3 或摘要不含 train_not_queued 不发', async () => {
+  const one = requeueActions({ attempt: 1 });
+  await hostedEntry.hostedRequeue({ actions: one.actions, log: () => {} });
+  assert.deepEqual(one.posts, ['/actions/runs/555/rerun']);
+  const three = requeueActions({ attempt: 3 });
+  await hostedEntry.hostedRequeue({ actions: three.actions, log: () => {} });
+  assert.deepEqual(three.posts, []);
+  const quiet = requeueActions({ summary: 'admitted' });
+  await hostedEntry.hostedRequeue({ actions: quiet.actions, log: () => {} });
+  assert.deepEqual(quiet.posts, []);
+  const broken = requeueActions({ failGet: true });
+  await hostedEntry.hostedRequeue({ actions: broken.actions, log: () => {} });
+  assert.deepEqual(broken.posts, []);
+});
+
+test('C6 补入队只在 schedule 的定时拍上调用（非 schedule 的拍不发）', () => {
+  const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
+  assert.match(entry, /^.*GITHUB_EVENT_NAME === 'schedule'.*hostedRequeue\(/m);
+});
+
+// S8 第 3 条（PLAN-train-queue-chain-20261202 §5 S8#3）：work_pending 的 held 放进 facts，并对每个 held 的 PR 调一次 note，
+// 正文写明“认领将在 <北京时间> 到硬期限”。修前红：facts 里没有 held（assert.deepEqual 实得 undefined），PR 上也没有留言。
+test('S8 held 写进 facts 并在 PR 上留言：认领将在北京时间到硬期限，列车不开批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const head = sha('held head');
+  const w = world({ held: [{ pr: 7, headSha: head, hardDeadlineAt: '2026-12-02T15:06:44Z' }] });
+  const result = await hostedTick(w, [], { full: true });
+  assert.deepEqual(result.facts.held, [{ pr: 7, headSha: head, hardDeadlineAt: '2026-12-02T15:06:44Z' }]);
+  const comment = w.comments.get(7);
+  assert.ok(comment, 'PR 7 上有留言');
+  assert.match(comment.body, /到硬期限/);
+  assert.match(comment.body, /2026-12-02 23:06/);
+  assert.equal(comment.writes, 1, '对该 PR 只留言一次');
+});
+
+// C2 (T9)：单成员批也自己合成 S：PR 的 merge_commit_sha 第一父是旧基线时，S 的第一父仍是批的 baseSha。修前红：停在 forming。
+test('C2 单成员批自己合成 S：merge_commit_sha 的第一父是旧基线，一拍后批已封，S 的第一父是批的 baseSha', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], staleMerge: true });
+  await hostedTick(w, []);
+  assert.notEqual(w.batch?.state, 'forming', '批不停在 forming');
+  assert.equal(w.batch?.steps?.length, 1);
+  assert.equal(w.batch.steps[0].firstParent, w.batch.baseSha);
+  assert.equal(w.commits.get(w.batch.testSha).parents[0], w.batch.baseSha);
+});
+
+// C3 (T11)：批在 landed，claim_adopt 答 rejected：这一拍判红且原因含 TRAIN_BATCH_STALLED；自救拍得同一原因、不产生别的写。
+test('C3 claim_adopt 被拒：该拍 hostedTickFailure 非空且含 TRAIN_BATCH_STALLED；再跑一拍同因、无新增写', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], adoptRefused: true });
+  await hostedTick(w, []);
+  w.finish(w.refs.staging, 'green');
+  let result = await hostedTick(w, [], { full: true });
+  for (let i = 0; i < 3 && hostedEntry.hostedTickFailure(result) === null; i++) result = await hostedTick(w, [], { full: true });
+  assert.notEqual(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
+  assert.match(JSON.stringify(result), /TRAIN_BATCH_STALLED/);
+  // 设计原文“world 记的写命令数不变”：用 world 的写命令计数断言，自救拍不产生任何生效的写。
+  const before = w.writes;
+  const rescue = await hostedTick(w, [], { full: true });
+  assert.notEqual(hostedEntry.hostedTickFailure(rescue), null);
+  assert.match(JSON.stringify(rescue), /TRAIN_BATCH_STALLED/);
+  assert.equal(w.writes, before, 'world 记的写命令数不变（自救拍不产生别的写）');
+});
+
+// C3 (T18)：sealed 批的步骤提交被换成树不同的提交（链不符）：发 batch_cleanup TRAIN_CHAIN_MISMATCH，成员留队并重新成批。修前红：无声 false。
+test('C3 链不符：发 batch_cleanup TRAIN_CHAIN_MISMATCH，成员仍在队里并重新成批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  await hostedTick(w, []);
+  const first = w.batch;
+  Object.assign(first, { state: 'sealed', stagingState: undefined });
+  w.commits.set(first.steps[0].sha, { ...w.commits.get(first.steps[0].sha), tree: sha('another tree') });
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHAIN_MISMATCH', null]]);
+  assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr]);
+  await hostedTick(w, []);
+  assert.equal(w.effects.batches.length, 2, '重新成批');
+  assert.ok(w.batch, '新批在');
+});
+
+// C5 (T13)：60 分钟后四项里仍有一项在跑：不判“未定”、不发 batch_cleanup；都没有运行：照旧作废。
+test('C5 等检查超过 60 分钟：仍有一项运行在跑不作废，没有任何运行才发 TRAIN_CHECK_UNDETERMINED', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.batch.checksStartedAt = iso(NOW - 61 * 60_000);
+  const list = w.checks.get(S).filter(c => c.app.id === ACTIONS);
+  assert.ok(list.length >= 2, 'four required checks');
+  for (const check of list.slice(1)) Object.assign(check, { status: 'completed', conclusion: 'success' });
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups, [], '还在跑：不作废');
+  assert.equal(w.batch?.state, 'waiting_checks');
+  w.checks.set(S, []);
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], '没有任何运行：作废');
+});
+
+// S6 (T7 的列车侧)：一拍里对 queue 前 10 项与未结批成员依次发 queue_action_acquire(claim_lease_extend)、claim_lease_extend(120)、work_release。
+test('S6 列车每拍给队列成员与在批成员续租 120 分钟；任一步被拒不影响这一拍', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: MEMBERS });
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, [MEMBERS.map(m => m.pr)], '批照常成');
+  assert.ok(w.extended.length > 0 && w.extended.every(([, minutes]) => minutes === 120), JSON.stringify(w.extended));
+  assert.deepEqual([...new Set(w.extended.map(([pr]) => pr))].sort(), MEMBERS.map(m => m.pr).sort());
+  const at = w.log.indexOf('claim_lease_extend');
+  assert.ok(at > 0 && w.log[at + 1] === 'work_release' && w.log[at - 1] === 'queue_action_acquire', JSON.stringify(w.log));
+  const refused = world({ app: EXECUTOR, members: MEMBERS, extendRefused: true });
+  await hostedTick(refused, []);
+  assert.deepEqual(refused.effects.batches, [MEMBERS.map(m => m.pr)], '续租被拒：这一拍照常成批');
+  assert.deepEqual(refused.extended, []);
+  assert.ok(refused.log.includes('work_release'), '被拒也释放');
 });

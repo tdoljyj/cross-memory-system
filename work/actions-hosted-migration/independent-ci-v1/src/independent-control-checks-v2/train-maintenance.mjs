@@ -101,6 +101,8 @@ export const REVOKE_WRITE_BEFORE_MS = 200_000;
 export const STAGE_WORK_BEFORE_MS = 250_000;
 // 己″ (PLAN-cicd-endstate-v3-20261130 §3): a batch's checks that have no conclusion after this long are invalidated as undetermined
 // (TRAIN_CHECK_UNDETERMINED), not as a red; the limit is GitHub merge queue's default check_response_timeout_minutes.
+// GitHub 工作流运行／检查运行未结束的全部状态。
+const RUN_IN_FLIGHT = Object.freeze(['queued', 'in_progress', 'waiting', 'requested', 'pending']);
 export const TRAIN_CHECK_UNDETERMINED_AFTER_MS = 60 * 60_000;
 export const GITHUB_ACTIONS_BOT_ID = 41898282;
 const SHA = /^[0-9a-f]{40}$/;
@@ -241,12 +243,13 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
   validateTrainRun(job);
   const scope = train?.scope;
   let onDuty = false, mainSha = null, rules = null, route = null, appScans = null, openFrontBatch = null;
-  let holderPackage, fleetNodes = null, nodesDropped = 0, sourceStop = null;
+  let holderPackage, fleetNodes = null, nodesDropped = 0, sourceStop = null, held = [];
   const facts = (decision, recheck = true) => ({
     facts: validateTrainFacts({ ...trainFacts({ mode: job.mode, at: isoOf(startedAt), onDuty, holders: [],
       mainSha, rules, appScans, landing: route, front: null, revoke: [], ledger: null, openFrontBatch,
       nodes: fleetNodes, holderPackage, nodesDropped,
       ...(job.mode !== 'shadow' ? { decision } : {}) }),
+      ...(held.length ? { held } : {}),
       sharedWork: sharedTrainSchedule(clock(), recheck) }),
     sideEffects: fx.n,
   });
@@ -275,6 +278,8 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       || !Number.isSafeInteger(pending.batch_max) || pending.batch_max < 1 || pending.batch_max > BATCH_MAX_LIMIT
       || typeof pending.policy_version !== 'string' || !pending.policy_version)
       fail('TRAIN_SOURCE_UNREADABLE');
+    held = Array.isArray(pending.held) ? pending.held.slice(0, 20).filter(h => Number.isSafeInteger(h?.pr))
+      .map(h => ({ pr: h.pr, headSha: h.headSha ?? null, hardDeadlineAt: h.hardDeadlineAt ?? null })) : [];
     if (Object.hasOwn(pending, 'holder_package')) {
       holderPackage = pending.holder_package;
       if (!Array.isArray(pending.fleet_nodes)) fail('TRAIN_SOURCE_UNREADABLE');
@@ -305,6 +310,13 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       return pending.more_work === true ? waiting() : idle();
     mainSha = (await github.readBranchHead('main')).sha;
     if (!SHA.test(mainSha ?? '')) { mainSha = null; return facts('TRAIN_SOURCE_UNREADABLE'); }
+    // S6：给队列前 10 项续租（在批成员在下面取到批之后续）。
+    if (typeof train.keepMember === 'function') {
+      for (const row of pending.queue.slice(0, 10)) {
+        const [member] = sharedTrainMembers([row]) ?? [];
+        if (member) await train.keepMember(member);
+      }
+    }
 
     const max = Math.min(effectiveBatchMax(trainLanding), pending.batch_max);
     const policyVersion = pending.policy_version;
@@ -327,6 +339,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       seenBatches.add(dueBatch.batchId);
       const batch = await command('batch_acquire', { batchId: dueBatch.batchId });
       if (!(batch?.batchId === dueBatch.batchId && batch?.generation > 0)) continue;
+      if (typeof train.keepMember === 'function') for (const member of sharedTrainMembers(batch.members) ?? []) await train.keepMember(member);
       const progressed = await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command,
         // 让行只对二分出来的第二半：没有父批的顶层批（含断在推暂存前、被下一拍重取的）不让行（12-01 #1464 卡死）。
         policyVersion: pending.policy_version, clock, live, fx, isPrefix: !dueBatch.parentBatchId || dueBatch.isPrefix === true, ready: batch => {
@@ -471,6 +484,16 @@ export function sharedTrainRuntime({ transport, batchEffects, admission, github,
       }
       return { ready: true, protectedLayer: facts.mode.layer === 'protected' };
     },
+    // 续租是辅助：任何一步不成只返回，不挡这一拍。
+    async keepMember(member) {
+      try {
+        const grant = await write('queue_action_acquire', { ...queueSubject(member), purpose: 'claim_lease_extend' });
+        if (grant?.status !== 'leased' || !HASH.test(grant.work_key ?? '')) return;
+        const lease = workHandle(grant);
+        try { await write('claim_lease_extend', { ...lease, minutes: 120 }); }
+        finally { await write('work_release', lease); }
+      } catch { /* 出错只能不做 */ }
+    },
     async returnMember({ member, baseSha, reason }) {
       const grant = await write('queue_action_acquire', { ...queueSubject(member), purpose: 'merge_slot_return' });
       if (grant?.status !== 'leased' || !HASH.test(grant.work_key ?? '')) return;
@@ -591,7 +614,11 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
     if (batch.state !== 'forming') {
       const chain = await readBatchChain({ readGitCommit: sha => github.readGitCommit(sha), baseSha: batch.baseSha,
         heads: members.map(m => m.headSha), testSha: batch.testSha, steps: batch.steps?.map(step => step.sha) ?? [] });
-      if (!chain.ok || chain.tree !== batch.treeSha || batch.checksPolicyVersion !== policyVersion || !alive()) return false;
+      if (!alive()) return false;
+      if (!chain.ok || chain.tree !== batch.treeSha || batch.checksPolicyVersion !== policyVersion) {
+        await cleanup('TRAIN_CHAIN_MISMATCH');
+        return true;
+      }
     }
     // 即使基线或成员 head 已变，仍先核对在途写和落地回执。
     if (batch.state === 'landed' || batch.landingState || ['sent', 'unknown'].includes(batch.stagingState)) {
@@ -623,7 +650,9 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       if (observed.requiredRunRecovery?.length) return false;
       const result = await train.inspectBatch(observed);
       const checkStarted = Date.parse(observed.checksStartedAt ?? '');
-      if (result?.state !== 'ready' && Number.isFinite(checkStarted) && clock() - checkStarted > TRAIN_CHECK_UNDETERMINED_AFTER_MS) {
+      // 60 分钟后仍“没有任何运行，或运行都已结束而没有结论”才是未定；还在跑的不设列车侧时限（由工作流自己的作业超时结束它）。
+      if (result?.state !== 'ready' && result?.inFlight !== true && Number.isFinite(checkStarted)
+        && clock() - checkStarted > TRAIN_CHECK_UNDETERMINED_AFTER_MS) {
         await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED', observedBaseSha: mainSha });
         return true;
       }
@@ -667,7 +696,12 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         await cleanup('FRONT_NEEDS_MAIN_MERGE', built.conflict);
         return true;
       }
-      if (!built || !alive() || (await github.readBranchHead('main')).sha !== mainSha) return false;
+      if (!alive()) return false;
+      if ((await github.readBranchHead('main')).sha !== mainSha) return false;
+      if (!built) {
+        await cleanup('TRAIN_CHAIN_MISMATCH');
+        return true;
+      }
       // 戊′ (§6 卡点一): a protected file changed on main since the member's base is in S otherwise than in the head its Grant
       // approved: that member goes back with the files named; the others stay queued for the next batch.
       for (const { member, paths } of protectedOf) {
@@ -679,13 +713,19 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       }
       for (const member of members) {
         const observed = await github.readPullRequest(member.pr);
-        if (!eligibleBindingPull(observed, job.repo) || observed.number !== member.pr || observed.head.sha !== member.headSha) return false;
+        if (!eligibleBindingPull(observed, job.repo) || observed.number !== member.pr || observed.head.sha !== member.headSha) {
+          await cleanup('PR_NOT_OPEN_OR_CHANGED', member);
+          return true;
+        }
       }
       if (!alive()) return false;
       sealed = await command('batch_seal', { ...handle, ...built, checksPolicyVersion: policyVersion });
       if (sealed?.batchId !== batch.batchId || sealed.generation !== batch.generation || sealed.testSha !== built.testSha
         || sealed.treeSha !== built.treeSha || digest(sealed.steps) !== digest(built.steps)
-        || digest(sealed.members) !== digest(members) || sealed.checksPolicyVersion !== policyVersion) return false;
+        || digest(sealed.members) !== digest(members) || sealed.checksPolicyVersion !== policyVersion) {
+        await cleanup('TRAIN_CHAIN_MISMATCH');
+        return true;
+      }
     }
     if (sealed.state === 'sealed' && typeof train.stageBatch === 'function'
       && (await github.readBranchHead('main')).sha === mainSha && alive()) {
@@ -706,23 +746,18 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
 
 async function formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx }) {
   const shas = [];
-  if (members.length === 1) {
-    if (!SHA.test(testMergeSha ?? '')) return null;
-    shas.push(testMergeSha);
-  } else {
-    if (typeof landing?.prepareBatchTmp !== 'function' || typeof landing.mergeIntoBatchTmp !== 'function') return null;
+  if (typeof landing?.prepareBatchTmp !== 'function' || typeof landing.mergeIntoBatchTmp !== 'function') return null;
+  fx.n++;
+  const temporary = await landing.prepareBatchTmp({ ...batchHandle(batch), baseSha: batch.baseSha });
+  if (temporary?.acknowledged !== true) return null;
+  for (const member of members) {
+    if (!alive()) return null;
     fx.n++;
-    const temporary = await landing.prepareBatchTmp({ ...batchHandle(batch), baseSha: batch.baseSha });
-    if (temporary?.acknowledged !== true) return null;
-    for (const member of members) {
-      if (!alive()) return null;
-      fx.n++;
-      const merged = await landing.mergeIntoBatchTmp({ ...batchHandle(batch), headSha: member.headSha,
-        message: `Merge train batch: #${member.pr} (${member.headSha.slice(0, 12)})` });
-      if (merged?.status === 409) return { conflict: member };
-      if (merged?.status !== 201 || !SHA.test(merged.sha ?? '')) return null;
-      shas.push(merged.sha);
-    }
+    const merged = await landing.mergeIntoBatchTmp({ ...batchHandle(batch), headSha: member.headSha,
+      message: `Merge train batch: #${member.pr} (${member.headSha.slice(0, 12)})` });
+    if (merged?.status === 409) return { conflict: member };
+    if (merged?.status !== 201 || !SHA.test(merged.sha ?? '')) return null;
+    shas.push(merged.sha);
   }
   const testSha = shas.at(-1);
   const chain = await readBatchChain({ readGitCommit: sha => github.readGitCommit(sha), baseSha: batch.baseSha,
@@ -2085,9 +2120,13 @@ export function sharedBatchEffects({ flat, landing, github, executorAppId = APP_
       const inventory = await github.readChecks(batch.testSha);
       const verdict = await exactTrainChecksDecision({ rules, inventory, batch, github });
       if (verdict.reason === null) return { state: 'ready' };
+      const inFlight = rules.filter(rule => rule.type === 'required_status_checks')
+        .flatMap(rule => rule.parameters?.required_status_checks ?? [])
+        .some(c => runsOfRequired(inventory.checks ?? [], { context: c.context, pin: c.integration_id }, batch.testSha)
+          .some(check => RUN_IN_FLIGHT.includes(check.status)));
       if (verdict.reason === TRAIN_LANDING_CHECK_FAILED) return { state: 'failed', testSha: batch.testSha,
         policyVersion: batch.policyVersion, terminal: verdict.evidence, evidenceDigest: digest(verdict.evidence) };
-      return { state: 'pending' };
+      return { state: 'pending', inFlight };
     },
   };
 }

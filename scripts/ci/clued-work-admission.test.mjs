@@ -603,6 +603,27 @@ test("full Native verification cannot substitute the projected Task or claim gen
   }
 });
 
+// C4（方案 W，T12）：托管列车的准入答复带 train_queue。ADMITTED 但没进托管
+// 队列（train_queue=not_queued）时结论是 REJECTED，原因原样含 train_not_queued
+// 这个词——C6 的定时拍凭它找要重跑的准入运行。
+test("C4/T12: ADMITTED with train_queue=not_queued is REJECTED and the summary says train_not_queued", async () => {
+  // 对照：进了队的照旧准入。
+  let { fetchImpl } = fakeFetch({ [FILES]: files, [COMPARE]: { body: { status: "ahead" } },
+    [VERIFY]: { body: { ...admittedPayload, train_queue: 'queued', work_key: 'w1' } } });
+  const queued = await evaluateIn({ env: env(), event: withClaim(), eventName: "pull_request", fetchImpl });
+  assert.deepEqual([queued.admitted, queued.verdict], [true, "ADMITTED"], JSON.stringify(queued.reasons));
+
+  for (const [reason, expected] of [['claim_missing', 'train_not_queued:claim_missing'], [undefined, 'train_not_queued:unknown']]) {
+    const payload = { ...admittedPayload, train_queue: 'not_queued', ...(reason ? { reason } : {}) };
+    ({ fetchImpl } = fakeFetch({ [FILES]: files, [COMPARE]: { body: { status: "ahead" } }, [VERIFY]: { body: payload } }));
+    const outcome = await evaluateIn({ env: env(), event: withClaim(), eventName: "pull_request", fetchImpl });
+    assert.equal(outcome.verdict, "REJECTED", JSON.stringify(outcome.reasons));
+    assert.equal(outcome.admitted, false);
+    assert.ok(outcome.reasons.includes(expected), JSON.stringify(outcome.reasons));
+    assert.match(renderSummary(outcome), /train_not_queued/);
+  }
+});
+
 test("enforced: REJECTED with paths outside the write set is not admitted and lists them", async () => {
   const payload = { ...admittedPayload, verdict: "REJECTED", reasons: ["paths_outside_write_set"], paths_outside_write_set: ["docs/new.md"] };
   const { fetchImpl, calls } = fakeFetch({ [FILES]: files, [VERIFY]: { body: payload } });

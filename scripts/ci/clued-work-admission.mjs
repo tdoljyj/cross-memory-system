@@ -2410,6 +2410,13 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
           outcome.verdict = 'REJECTED';
           outcome.reasons.push('pr_task_binding_changed');
         }
+        // C4（方案 W）：托管列车的入队结果是准入判据之一——verify 答 ADMITTED
+        // 但 train_queue=not_queued 就判 REJECTED，原因原样含 train_not_queued
+        // 这个词（C6 的定时拍凭它找要重跑的准入运行）。
+        if (verified.payload.train_queue === 'not_queued') {
+          outcome.verdict = 'REJECTED';
+          outcome.reasons.push('train_not_queued:' + (verified.payload.reason ?? 'unknown'));
+        }
       }
       const outside = verified.payload.paths_outside_write_set;
       if (Array.isArray(outside) && outside.length) outcome.paths_outside_write_set = outside;
