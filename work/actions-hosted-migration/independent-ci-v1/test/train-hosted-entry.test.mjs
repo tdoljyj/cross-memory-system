@@ -110,7 +110,12 @@ const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contrac
   status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
 const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber, jobs: lightJobs('', verdicts) });
 function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false, fresh = false, refuseUpdateRefs = false,
-  memberBaseSha = null, hiddenBypass = null, held: heldPrs = [], staleMerge = false, adoptRefused = false, extendRefused = false } = {}) {
+  memberBaseSha = null, hiddenBypass = null, held: heldPrs = [], staleMerge = false, adoptRefused = false, extendRefused = false,
+  // 本例（12-02 #1469）真实形状的一角：重跑失败作业那一次（attempt 2）被取消，作业没跑起来、无可观察的作业记录，
+  // required_run_recovery 那行因此永远到不了 settled（observeRequiredRuns 只在作业齐了才 observe）。
+  retryCancelled = false,
+  // retryQueued：重跑失败作业那一次（attempt 2）刚发出、还在排队，新作业尚未出现在 S 的检查里（旧的失败检查原样留着）。
+  retryQueued = false } = {}) {
   const RULES = rulesFor(app);
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
@@ -198,16 +203,22 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     },
     async readTrainRun({ runId, attempt, testSha }) {
       assert.equal(runAttempts.get(runId), attempt, `run ${runId} attempt`);
-      return { actorId: 337003645, triggeringActorId: attempt >= 2 ? 41898282 : 337003645, status: 'completed', runAttempt: attempt,
-        jobs: checks.get(testSha).filter(c => runOf.get(c.id) === runId)
+      return { actorId: 337003645, triggeringActorId: attempt >= 2 ? 41898282 : 337003645,
+        status: retryQueued && attempt >= 2 ? 'queued' : 'completed', runAttempt: attempt,
+        // 重跑那次被取消：attempt 2 上没有任何作业记录可观察（GitHub 记为 cancelled, unrun）。
+        jobs: (retryCancelled || retryQueued) && attempt >= 2 ? [] : checks.get(testSha).filter(c => runOf.get(c.id) === runId)
           .map(c => ({ name: c.name, checkRunId: c.id, status: c.status, conclusion: c.conclusion, steps: c.steps ?? [] })) };
     },
     // As GitHub's "re-run failed jobs": the run's failed jobs start again (in progress until the next finish of their S).
+    // retryCancelled：那一次重跑随即被取消，失败作业的检查停在 completed/cancelled，不再在跑。
     async rerunTrainRun({ runId }) {
       runAttempts.set(runId, 2);
       effects.reruns++;
+      if (retryQueued) return true;
       for (const check of [...checks.values()].flat())
-        if (runOf.get(check.id) === runId && check.conclusion === 'failure') Object.assign(check, { status: 'in_progress', conclusion: null });
+        if (runOf.get(check.id) === runId && check.conclusion === 'failure') Object.assign(check, retryCancelled
+          ? { status: 'completed', conclusion: 'cancelled', completed_at: iso(NOW - 20 * 60_000) }
+          : { status: 'in_progress', conclusion: null });
       return true;
     },
     sameTrainWorkflow: async () => true,
@@ -1661,6 +1672,110 @@ test('C5 等检查超过 60 分钟：仍有一项运行在跑不作废，没有�
   w.checks.set(S, []);
   await hostedTick(w, []);
   assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], '没有任何运行：作废');
+});
+
+// C7（任务 570c38dc；第 7 环、己″ 4：PLAN-cicd-endstate-v3-20261130 第 120、298 行）：S 上的一项必需检查停在
+// completed/cancelled（运行都已结束而没有结论），没有在跑或排队的运行，checksStartedAt 已过 60 分钟 → 按“未定”
+// 作废批（TRAIN_CHECK_UNDETERMINED）、成员留队。修前红：批不作废（cleanups 为空），成员跟着批一起消失。
+test('C7 未定作废：一项必需检查 completed/cancelled、无在跑或排队的运行、超 60 分钟 → TRAIN_CHECK_UNDETERMINED，成员留队', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.batch.checksStartedAt = iso(NOW - 61 * 60_000);
+  for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
+    conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 30 * 60_000) });
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], JSON.stringify(w.log));
+  assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
+});
+
+// C7′ 本例真实形状（12-02 #1469）：一项红先重跑一次，那一次重跑随即被取消（迁移核对 shard 退出 75、运行被取消），
+// required_run_recovery 里留下永远到不了 settled 的一行；运行都已结束而没有结论，超 60 分钟照样要按“未定”作废。
+// 修前红：train-maintenance.mjs 的 `if (observed.requiredRunRecovery?.length) return false;` 挡在 60 分钟判定之前，
+// 批既不作废也不判裁决（train-landing.mjs:334 同一条记录把裁决都判成 TRAIN_LANDING_CHECKS_PENDING），main 永不前进。
+test('C7′ 恢复记录不到 settled：重跑被取消、运行都已结束、超 60 分钟 → TRAIN_CHECK_UNDETERMINED，成员留队', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], retryCancelled: true });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.finish(S, 'red');
+  await hostedTick(w, []);
+  assert.equal(w.effects.reruns, 1, '先按设计重跑一次');
+  w.batch.checksStartedAt = iso(NOW - 61 * 60_000);
+  assert.ok(w.batch.requiredRunRecovery?.length, '恢复记录在（到不了 settled）');
+  for (const check of w.checks.get(S)) assert.equal(check.status, 'completed', check.name);
+  const tick = await hostedTick(w, [], { full: true });
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], JSON.stringify(tick));
+  assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
+});
+
+// C7″（PLAN-cicd-endstate-v3-20261130 第 285 行“没有无声停住”）：运行都已结束而没有结论，但未定时钟读不出来
+// （checksStartedAt 缺失），作废那一拍永远来不了 —— 这一拍既没前进也不属于等待，不许报绿。
+// 修前红：hostedTickFailure 对 stage8 === null 一律返回 null（绿）。
+test('C7″ 运行都已结束而没有结论、未定时钟缺失：这一拍报红（TRAIN_CHECK_UNDETERMINED_CLOCK_MISSING），不报绿', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  assert.equal(w.batch.checksStartedAt, undefined, '夹具不写 checksStartedAt（等同服务端这一列缺失）');
+  for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
+    conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 30 * 60_000) });
+  const tick = await hostedTick(w, [], { full: true });
+  assert.deepEqual(w.effects.cleanups, [], '读不出时钟就不能作废');
+  assert.equal(hostedEntry.hostedTickFailure(tick), 'TRAIN_CHECK_UNDETERMINED_CLOCK_MISSING', JSON.stringify(tick));
+  assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
+});
+
+// C7‴（独审 570c38dc 第 1 点）：重跑一次刚发出，新一次 attempt 还在排队、作业尚未出现在 S 的检查里（检查都 completed、
+// inFlight 为 false），恢复记录停在 sent。这是“还在排队”，不是未定：超 60 分钟也不作废。
+// 修前红：作废判定只看 S 上的检查，不看恢复那一次运行本身，照发 TRAIN_CHECK_UNDETERMINED。
+test('C7‴ 重跑刚发出、新 attempt 还在排队：超 60 分钟不作废', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], retryQueued: true });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.finish(S, 'red');
+  await hostedTick(w, []);
+  assert.equal(w.effects.reruns, 1, '先按设计重跑一次');
+  assert.ok(w.batch.requiredRunRecovery?.length, '恢复记录在');
+  w.batch.checksStartedAt = iso(NOW - 61 * 60_000);
+  for (const check of w.checks.get(S)) assert.equal(check.status, 'completed', check.name);
+  const tick = await hostedTick(w, [], { full: true });
+  assert.deepEqual(w.effects.cleanups, [], JSON.stringify(tick));
+  assert.equal(w.batch?.state, 'waiting_checks');
+  assert.equal(hostedEntry.hostedTickFailure(tick), null, '排队属于等待，不报红');
+});
+
+// C8（独审 570c38dc 第 1 点附带）：S 上一项红、尚未重跑，checksStartedAt 已过 60 分钟：照设计先重跑一次，不按“未定”作废。
+// 修前红：60 分钟作废判定不排除 failed，红的裁决被当未定作废，重跑/二分都没机会。
+test('C8 红的裁决超 60 分钟：先重跑一次，不按未定作废', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.finish(S, 'red');
+  w.batch.checksStartedAt = iso(NOW - 61 * 60_000);
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups, [], JSON.stringify(w.log));
+  assert.equal(w.effects.reruns, 1, '先重跑一次');
+});
+
+// C7⁗（独审 570c38dc 第 2 点）：运行都已结束而没有结论、时钟缺失，但这一拍 main 已前进：批按 RESIDENT_BASE_MOVED 回队列，
+// 这一拍有前进，不报红。修前红：停住标记在裁决后立刻记下，后面前进了照样带着 reason 判红。
+test('C7⁗ 时钟缺失但这一拍 base 已移、批回队列：有前进，不报红', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
+    conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 30 * 60_000) });
+  const moved = sha('main moved');
+  w.commits.set(moved, { sha: moved, tree: sha('tree moved'), parents: [w.refs.main] });
+  w.refs.main = moved;
+  const tick = await hostedTick(w, [], { full: true });
+  assert.deepEqual(w.effects.cleanups, [['RESIDENT_BASE_MOVED', null]], JSON.stringify(tick));
+  assert.equal(hostedEntry.hostedTickFailure(tick), null, JSON.stringify(tick));
 });
 
 // S6 (T7 的列车侧)：一拍里对 queue 前 10 项与未结批成员依次发 queue_action_acquire(claim_lease_extend)、claim_lease_extend(120)、work_release。
