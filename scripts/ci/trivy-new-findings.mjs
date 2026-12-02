@@ -15,7 +15,6 @@
 // 多出的 HIGH/CRITICAL 发现（按 Target、VulnerabilityID、PkgName 去重、排序）。base 里已有的同一键（不论严重度）
 // 不算新增：main 原有的漏洞不判红。
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 
 const SEVERITIES = new Set(['HIGH', 'CRITICAL']);
 
@@ -115,4 +114,4 @@ function main(argv) {
   process.exit(0);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
+if (import.meta.main) main(process.argv.slice(2));
