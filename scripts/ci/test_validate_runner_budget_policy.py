@@ -872,6 +872,9 @@ class SinglePoolPlacementTests(unittest.TestCase):
         # 戊′: gitleaks, trivy and contract-placement left for clued-boarding.yml (long-term hosted, on the PR head).
         self.assertEqual({job for (file, job), kind in kinds.items() if kind == "placed"},
                          {"clued-cloud-tests", "ci-suites", "migration-verify", "ci-suites-windows"})
+        # 缺陷 216：四个必需名由 <job>-verdict 汇总作业产出。
+        self.assertEqual({job for (file, job), kind in kinds.items() if kind == "placed-verdict"},
+                         {"clued-cloud-tests-verdict", "ci-suites-verdict", "migration-verify-verdict", "ci-suites-windows-verdict"})
         linux = texts["clued-required-tests.yml"]
         route = "    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n"
         self.assertIn(route, linux)
@@ -887,6 +890,16 @@ class SinglePoolPlacementTests(unittest.TestCase):
             self.assertNotEqual(changed, linux, reason)
             with self.subTest(reason=reason, at=changed.index("  place") if "  place:" in changed else -1):
                 self.assert_rejected(policy.evaluate_workflows({**texts, "clued-required-tests.yml": changed}), reason)
+        # 缺陷 216：汇总作业形状不对（等错作业、去掉 always()、改名）就是动态路由，被拒。
+        verdict_needs = "    needs: [place, ci-suites]\n"
+        verdict_if = "    if: always() && needs.place.outputs.run == 'true'\n"
+        for old, new in [(verdict_needs, "    needs: [place, migration-verify]\n"),
+                         (verdict_if, "    if: needs.place.outputs.run == 'true'\n"),
+                         ("  ci-suites-verdict:\n", "  ci-suites-summary:\n")]:
+            self.assertIn(old, linux, old)
+            with self.subTest(verdict=old):
+                self.assert_rejected(policy.evaluate_workflows({**texts, "clued-required-tests.yml": linux.replace(old, new, 1)}),
+                                     "unknown, dynamic")
         # A placed route without needs: place, or without place's run condition, is a dynamic route.
         for old, new in [("    needs: place\n", "    needs: [place]\n"),
                          ("    if: needs.place.outputs.run == 'true'\n", "    if: always()\n")]:
