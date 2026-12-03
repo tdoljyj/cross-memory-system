@@ -190,20 +190,30 @@ const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admis
 // gate（块 V1）：每判完一个成员的上车门回调一次 { pr, headSha, lines }（lines 空即已过），拍末写列车状态检查用；缺省不回调。
 // bringUp（块 A，PLAN-train-drift-automerge-20261203 §2；框架修订 17）：({ pr, headSha }) -> clued-train-bring-up.mjs#trainBringUp 的结论。
 // 合成后受保护文件漂移退回（batch_cleanup FRONT_NEEDS_MAIN_MERGE 带被挡成员与漂移文件 changedFiles，服务端接受）的同一步，runTrain
-// 之后对该成员调一次：用执行者 App 把 main 合进 PR 并发 kooyumi-main-merge 证明，之后准入、授权沿用、入队走现有链路。合成冲突退回
-// （不带 changedFiles）与叠批块 1 的合成前预判退回（merge_slot_return，经 noteReturn）不带起。带起不成（422、403、合并提交核不过）
+// 之后对该成员调一次：用执行者 App 把 main 合进 PR 并发 kooyumi-main-merge 证明，之后准入、授权沿用、入队走现有链路。叠批块 1 的
+// 合成前漂移预判退回（noteReturn 带非空受保护文件清单，随后 merge_slot_return 被服务端接受；用 queue_action_acquire purpose
+// merge_slot_return 回的 work_key 对回成员）前提相同（测试合并提交的父恰为 [当前 main, head]），同样带起（块 A 独审返修 1）。
+// 合成冲突退回（不带 changedFiles）与其他合成前退回不带起。带起不成（422、403、合并提交核不过）
 // 只把原因随本步结论带出（bringUps），拍末写进退回成员 head 上的 kooyumi-train-status（块 C 后不写 PR 评论），这一拍不红、不重试，
 // 成员保持退回。缺省（null）不带起。
 export async function hostedTrainTick({ transport: given, github, landing, job, layerOfPaths, executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT,
   clock = Date.now, live = () => {}, gate = null, noteReturn = null, bringUp = null }) {
   const config = given?.config;
-  const drifted = new Map();
+  const drifted = new Map(), noted = new Map(), returning = new Map();
   const transport = typeof bringUp === 'function' && typeof given?.command === 'function' ? { ...given, command: async payload => {
     const reply = await given.command(payload);
+    const accepted = reply && typeof reply === 'object' && reply.status !== 'rejected';
     const member = payload?.blockedMember;
     if (payload?.action === 'batch_cleanup' && payload.reason === 'FRONT_NEEDS_MAIN_MERGE' && member
-      && Array.isArray(payload.changedFiles) && payload.changedFiles.length > 0
-      && reply && typeof reply === 'object' && reply.status !== 'rejected') drifted.set(`${member.pr}@${member.headSha}`, member);
+      && Array.isArray(payload.changedFiles) && payload.changedFiles.length > 0 && accepted) drifted.set(`${member.pr}@${member.headSha}`, member);
+    // 叠批块 1 的预判退回：租约的 work_key 对回成员（同 observeTrainReply），merge_slot_return 被接受且 noteReturn 记过漂移文件才带起。
+    const result = accepted && reply.result && typeof reply.result === 'object' ? reply.result : reply;
+    if (accepted && payload?.action === 'queue_action_acquire' && payload.purpose === 'merge_slot_return' && result?.status === 'leased'
+      && typeof result.work_key === 'string') returning.set(result.work_key, `${payload.pr}@${payload.head_sha}`);
+    if (accepted && payload?.action === 'merge_slot_return' && returning.has(payload.work_key) && result?.status !== 'rejected') {
+      const key = returning.get(payload.work_key);
+      if (noted.has(key)) drifted.set(key, noted.get(key));
+    }
     return reply;
   } } : given;
   if (typeof transport?.command !== 'function' || !config || typeof layerOfPaths !== 'function'
@@ -224,7 +234,12 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
       return verdict;
     },
     // 叠批块 1：漂移预判退回（K/ train-maintenance.mjs#checkQueueBehindBatch）的受保护文件清单；只记，拍末对账用。
-    noteReturn: input => { if (typeof noteReturn === 'function') noteReturn(input); } };
+    noteReturn: input => {
+      const member = input?.member;
+      if (Number.isSafeInteger(member?.pr) && SHA.test(member?.headSha ?? '') && Array.isArray(input.changedFiles) && input.changedFiles.length > 0)
+        noted.set(`${member.pr}@${member.headSha}`, { pr: member.pr, headSha: member.headSha });
+      if (typeof noteReturn === 'function') noteReturn(input);
+    } };
   const trainV2 = sharedTrainRuntime({ transport, batchEffects, admission: HOSTED_ADMISSION, github, job, live, executorAppId });
   // 块 A：本步漂移退回成功的成员，各带起一次；结论随本步结论带出（bringUps），拍末写进该成员 head 上的 kooyumi-train-status。
   // 放在 finally：退回已被服务端接受，runTrain 之后再抛错（这一拍照旧抛出、照旧红）也先带起，结论挂在抛出的错误上（bringUps），不留给人手。
@@ -320,7 +335,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   let stepActions = [];
   // 块 V1：本拍看到的批视图（按 batchId，取最后一次）与结清事件（退队/回队、对分），拍末对账写列车状态检查用。只记，不改任何请求或回复。
   const observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [],
-    returnFiles: new Map() };
+    returnFiles: new Map(), bringUps: new Map() };
   const remember = view => {
     if (typeof view?.batchId === 'string' && Array.isArray(view.members)) observed.views.set(view.batchId, structuredClone(view));
   };
@@ -352,6 +367,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
       // 块 A：带起结论跨步合并，并挂到本拍记下的同一成员的退回事件上，拍末写进它 head 上的 kooyumi-train-status（下一步）。
       for (const b of Array.isArray(result.bringUps) ? result.bringUps : []) {
         bringUps.push(b);
+        observed.bringUps.set(`${b.pr}@${b.headSha}`, b);
         for (const e of observed.events) if (e?.kind === 'cleanup' && e.reason === 'FRONT_NEEDS_MAIN_MERGE' && e.blocked?.pr === b.pr
           && e.blocked?.headSha === b.headSha) e.bringUp = b;
       }
@@ -448,12 +464,19 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
     const events = [...observed.events, ...observed.landed];
     // 返修 R1：合成前退回的成员，读一次 PR：还开着且 head 没变，是 FRONT_NEEDS_MAIN_MERGE 退回（托管路径合成前退回只有这一种带
     // head 的原因），按被挡成员退队写；已关或 head 已换（PR_NOT_OPEN_OR_CHANGED）不往旧 head 补写。读不出也不写，只记一条。
+    // 块 A 独审返修 1：本拍带起过的成员（叠批块 1 预判退回）head 已换成带起出的新 head（merged），或 update-branch 已受理而新 head
+    // 未确认（unconfirmed，GitHub 随后才推上去）时，仍往旧 head 写 released，带上带起结论。
     for (const member of observed.returned ?? []) {
       try {
+        const key = `${member.pr}@${member.headSha}`;
+        const bringUp = observed.bringUps?.get(key) ?? null;
         const pull = await github.readPullRequest(member.pr);
-        if (pull?.state === 'open' && pull.head?.sha === member.headSha)
+        const head = pull?.head?.sha;
+        const ours = head === member.headSha || bringUp?.result === 'merged' && head === bringUp.mergedHeadSha
+          || bringUp?.result === 'unconfirmed';
+        if (pull?.state === 'open' && ours)
           events.push({ kind: 'cleanup', reason: 'FRONT_NEEDS_MAIN_MERGE', batch: { batchId: null, members: [member] }, blocked: member,
-            files: observed.returnFiles?.get(`${member.pr}@${member.headSha}`) ?? [] });
+            files: observed.returnFiles?.get(key) ?? [], ...(bringUp ? { bringUp } : {}) });
       } catch (e) { failed(member.pr, e); }
     }
     const queue = Array.isArray(pending.queue) ? pending.queue : [];

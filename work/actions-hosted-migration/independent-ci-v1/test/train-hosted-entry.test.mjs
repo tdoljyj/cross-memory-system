@@ -2107,7 +2107,7 @@ test('项 A 一次 runSharedTrain 内前批结清后，同一次调用发出 bat
 // 修前：入口不认 bringUp 端口，漂移退回后没有任何 update-branch 调用，下一步仍是“合入 main 后推新提交”，后者停在 released。
 // 并入块 C（不写 PR 评论）之后：带起结论不写评论，写在退回成员旧 head 上的 kooyumi-train-status（下一步，releaseNote 读它的 summary）；
 // 原来对退回评论的断言逐条改成对这条检查的同等断言，另加“不写 PR 评论”。带起的触发点改挂在合成后漂移退回的 batch_cleanup
-// （FRONT_NEEDS_MAIN_MERGE 带被挡成员与 changedFiles）上；合成冲突退回、叠批块 1 的合成前预判退回不带起。
+// （FRONT_NEEDS_MAIN_MERGE 带被挡成员与 changedFiles）上，叠批块 1 的合成前漂移预判退回同样带起（A⑧）；合成冲突退回不带起。
 const driftWorld = (extra = {}) => world({ app: EXECUTOR, members: [MEMBERS[0]], paths: { 41: [PROTECTED_FILE] },
   headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' }, ...extra });
 const driftTick = (w, extra = {}) => hostedTick(w, [], { layerOfPaths: layerByPath, bringUp: w.bringUp, full: true, ...V1(w), ...extra });
@@ -2300,4 +2300,37 @@ test('A⑦ 漂移退回被接受后 runTrain 抛错：仍带起一次、发证�
   assert.deepEqual(w.bringUps.checks.map(c => [c.name, c.head_sha, c.external_id]),
     [['kooyumi-main-merge', merged, `main-merge:1:${m.pr}:${m.headSha}:${T}`]]);
   assert.deepEqual(thrown.bringUps, [{ pr: m.pr, headSha: m.headSha, result: 'merged', mergedHeadSha: merged }], JSON.stringify(thrown.bringUps));
+});
+
+// 块 A 独审返修 1：漂移退回有两条路。有批在跑时（叠批块 1），队里的受保护成员先被预判（checkQueueBehindBatch：测试合并提交的
+// 父恰为 [当前 main, head]、受保护文件与 head 不同），走 merge_slot_return 退回，到不了合成后的 batch_cleanup；前提与戊′ 相同，
+// 同样带起。修前红：预判退回不带起，没有 update-branch，旧 head 上停在“合入 main 后推新提交”；对账见 PR head 已换也不往旧 head 写。
+test('A⑧ 有批在跑时块 1 预判退回（受保护文件漂移）：同一拍 update-branch、新 head 上发证明，旧 head 的下一步写“已自动把 main 合入”', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR, queueDuringBatch: true, paths: { [b.pr]: [PROTECTED_FILE] }, behind: [b.pr],
+    headFiles: { [b.pr]: { [PROTECTED_FILE]: 'blob h42' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
+  w.queued.splice(1);
+  await driftTick(w);
+  assert.deepEqual(w.effects.batches, [[a.pr]]);
+  assert.equal(w.batch.state, 'waiting_checks');
+  w.queued.push(b);
+  const result = await driftTick(w);
+  assert.deepEqual(w.effects.returned, [b.pr], JSON.stringify(w.effects));
+  assert.deepEqual(w.effects.cleanups, [], '走的是块 1 预判退回（merge_slot_return），不是合成后的 batch_cleanup');
+  assert.deepEqual(w.effects.batches, [[a.pr]], '批 1 不受影响');
+  assert.equal(w.batch.state, 'waiting_checks');
+  assert.deepEqual(w.bringUps.puts, [{ pr: b.pr, expected_head_sha: b.headSha }], '预判退回的同一拍发一次 update-branch');
+  const merged = w.headOf(b.pr);
+  assert.notEqual(merged, b.headSha);
+  assert.deepEqual(w.commits.get(merged).parents, [b.headSha, T]);
+  assert.deepEqual(w.bringUps.checks.map(c => [c.name, c.head_sha, c.status, c.conclusion, c.external_id, c.app.id]),
+    [['kooyumi-main-merge', merged, 'completed', 'success', `main-merge:1:${b.pr}:${b.headSha}:${T}`, EXECUTOR]]);
+  assert.deepEqual(result.bringUps, [{ pr: b.pr, headSha: b.headSha, result: 'merged', mergedHeadSha: merged }], JSON.stringify(result.bringUps));
+  assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
+  const note = releaseNote(w, b.pr);
+  assert.match(note, new RegExp(`已自动把 main 合入本 PR：新 head ${merged.slice(0, 12)}`));
+  assert.match(note, new RegExp(PROTECTED_FILE.replaceAll('.', '\\.')));
+  assert.doesNotMatch(note, /合入 main 后推新提交/);
+  assert.deepEqual([...w.threads.keys()], [], '块 C：不写 PR 评论');
 });
