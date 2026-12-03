@@ -135,21 +135,70 @@ export async function recordTrainFlaky({ actions, rpc, repository, log }) {
   return counts;
 
   // 该尝试的 flaky 工件逐个下载、核摘要、读出事件；没有这类工件即无事件。
-  async function attemptEvents({ run, attempt }, listings) {
-    if (!listings.has(run.id)) listings.set(run.id, getJson(`/actions/runs/${run.id}/artifacts?per_page=100`));
-    const listing = await listings.get(run.id);
-    if (!Array.isArray(listing?.artifacts) || listing.artifacts.length !== listing.total_count) skip('artifact_listing_incomplete');
-    const selected = listing.artifacts.filter(item => typeof item?.name === 'string' && item.name.startsWith(FLAKY_ARTIFACT_PREFIX)
-      && item.name.endsWith(`-${attempt}`) && item.name.length > FLAKY_ARTIFACT_PREFIX.length + `-${attempt}`.length);
-    const events = [];
-    for (const item of selected) {
-      if (item.expired !== false || !DIGEST.test(item.digest ?? '') || !Number.isSafeInteger(item.id)) skip('artifact_unusable');
-      let bytes;
-      try { bytes = await actions.download(`/actions/artifacts/${item.id}/zip`); }
-      catch { skip('artifact_download'); }
-      if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== item.digest) skip('artifact_digest');
-      events.push(...flakyEvents(readFlakyZip(bytes), run, attempt));
-    }
-    return events;
+  function attemptEvents(item, listings) { return attemptEventsOf(actions, item, listings); }
+}
+
+// 该尝试的 flaky 工件逐个下载、核摘要、读出事件；没有这类工件即无事件。
+async function attemptEventsOf(actions, { run, attempt }, listings, budget = null) {
+  const getJson = route => actions.getJson(route);
+  if (!listings.has(run.id)) listings.set(run.id, getJson(`/actions/runs/${run.id}/artifacts?per_page=100`));
+  const listing = await listings.get(run.id);
+  if (!Array.isArray(listing?.artifacts) || listing.artifacts.length !== listing.total_count) skip('artifact_listing_incomplete');
+  const selected = listing.artifacts.filter(item => typeof item?.name === 'string' && item.name.startsWith(FLAKY_ARTIFACT_PREFIX)
+    && item.name.endsWith(`-${attempt}`) && item.name.length > FLAKY_ARTIFACT_PREFIX.length + `-${attempt}`.length);
+  if (budget) { if (selected.length > budget.left) throw budget; budget.left -= selected.length; }
+  const events = [];
+  for (const item of selected) {
+    if (item.expired !== false || !DIGEST.test(item.digest ?? '') || !Number.isSafeInteger(item.id)) skip('artifact_unusable');
+    let bytes;
+    try { bytes = await actions.download(`/actions/artifacts/${item.id}/zip`); }
+    catch { skip('artifact_download'); }
+    if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== item.digest) skip('artifact_digest');
+    events.push(...flakyEvents(readFlakyZip(bytes), run, attempt));
   }
+  return events;
+}
+
+// K10 / A2 逃逸计数（PLAN-pr-to-merge-latency-20261202 §2 A2）：对分最后定位到单个红成员，而这个成员 head 上的 affected-tests 是绿的，
+// 记一条 affected_escape（PR、失败用例、改动文件）。affected 只认 'success'（调用方从已读过的上车门检查结果取，不新增 GitHub 读取）；
+// 读不到、不是绿、PR 或 head 不合格都返回 null——辅助功能出错只“不做”，不抛、不挡合入。
+// failed：S 上该成员红的用例（flakyEvents 里 kind=failed 的行，或同形状的 { suite, file, path }）；files：成员的改动文件。
+export function affectedEscape({ affected, pr, headSha, failed, files } = {}) {
+  try {
+    if (affected !== 'success' || !Number.isSafeInteger(pr) || pr < 1 || !SHA.test(headSha ?? '')) return null;
+    const cases = (Array.isArray(failed) ? failed : []).filter(c => c && typeof c.file === 'string' && c.file !== '' && Array.isArray(c.path))
+      .slice(0, 50).map(c => ({ ...(typeof c.suite === 'string' ? { suite: c.suite } : {}), file: c.file, path: c.path.map(String) }));
+    const changed = (Array.isArray(files) ? files : []).filter(f => typeof f === 'string' && f !== '').slice(0, 200);
+    return { kind: 'affected_escape', pr, headSha, failed: cases, files: changed };
+  } catch { return null; }
+}
+
+// 一行日志（与 { flaky: counts } 同一处记）；每条逃逸之后登记缺陷、补依赖边由人按这一行做。
+export function logAffectedEscape(log, record) {
+  try { if (record) log(JSON.stringify({ affected_escape: record })); } catch { /* 只是记录 */ }
+}
+
+// K10 接线：S（testSha）上跑完的重套件运行里 kind=failed 的用例（recordTrainFlaky 同一份工件读法：同样的运行列表、摘要核验）。
+// 读不全就抛（调用方把它当“拿不到”→ 空数组），不猜。
+// 下载工件最多 FAILED_CASES_MAX_ARTIFACTS 个；超过就放弃取用例（failed 允许为空），不去下更多。
+const FAILED_CASES_MAX_ARTIFACTS = 10;
+export async function failedCasesAt({ actions, testSha }) {
+  if (!SHA.test(testSha ?? '') || typeof actions?.getJson !== 'function' || typeof actions?.download !== 'function') return [];
+  const query = new URLSearchParams({ branch: STAGING_BRANCH, event: 'push', status: 'completed' });
+  const listings = new Map(), cases = new Map(), budget = { left: FAILED_CASES_MAX_ARTIFACTS };
+  try {
+  for (const workflow of [TRAIN_STAGING_WORKFLOWS.linux, TRAIN_STAGING_WORKFLOWS.windows]) {
+    const body = await actions.getJson(`/actions/workflows/${workflow.slice(workflow.lastIndexOf('/') + 1)}/runs?${query}`);
+    if (!Array.isArray(body?.workflow_runs)) throw new Error('flaky_github_runs_unreadable');
+    for (const run of body.workflow_runs) {
+      if (run?.path !== workflow || run.head_sha !== testSha || run.head_branch !== STAGING_BRANCH || run.event !== 'push'
+        || !(Number.isSafeInteger(run.id) && run.id > 0) || !(Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0)) continue;
+      for (let n = 1; n <= run.run_attempt; n++) {
+        for (const e of (await attemptEventsOf(actions, { run, attempt: n }, listings, budget)).filter(event => event.kind === 'failed'))
+          cases.set(`${e.suite} ${e.file} ${e.path.join(' ')}`, { suite: e.suite, file: e.file, path: e.path });
+      }
+    }
+  }
+  } catch (error) { if (error === budget) return []; throw error; }
+  return [...cases.values()];
 }
