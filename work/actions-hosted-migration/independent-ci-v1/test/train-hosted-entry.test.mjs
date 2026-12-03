@@ -1639,6 +1639,58 @@ test('E2 ② 队首上车门还在等：跳过本批，本拍组成 [B]', async 
   assert.ok(w.queued.some(m => m.pr === 41), 'A 仍在队里');
 });
 
+// 队首名次（任务 92483ad3，PLAN-train-head-rank-stall-20261203 §3.4、§4.4）：替身的 batch_reserve 与服务端
+// clued_private.ci_train_batch_members_v2（M/20261204010000_train_batch_skip_rank_v1.sql 改后）同规则：每个成员在队、名次严格递增才收，
+// 不要求从第 1 名起；乱序或不在队回 ci_work_lease_stale。真库同规则见 apps/clued-cloud/tests/train-executor-db.test.mjs“名次”用例。
+// 修前红：替身只看有无未结批，乱序与不在队的成员照样成批。
+test('名次 ① 替身自测：batch_reserve 乱序或成员不在队被拒；跳过队首、名次递增的照收', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  const reserve = members => w.server({ protocol_version: 2, scope: SCOPE.contextKey, action: 'batch_reserve', baseSha: w.refs.main,
+    members });
+  const stranger = { pr: 43, headSha: sha('head 43'), claimId: '00000003-2222-4333-8444-555555555555', fence: 3, epoch: 1 };
+  const refused = [await reserve([MEMBERS[1], MEMBERS[0]]), await reserve([stranger]), await reserve([MEMBERS[1], stranger])];
+  assert.deepEqual(refused.map(r => [r.status, r.error_code]), Array(3).fill(['rejected', 'ci_work_lease_stale']), JSON.stringify(refused));
+  assert.deepEqual(w.effects.batches, []);
+  const skipped = await reserve([MEMBERS[1]]);
+  assert.deepEqual([skipped.state, skipped.members?.map(m => m.pr)], ['forming', [42]], JSON.stringify(skipped));
+});
+
+// 修前红（§3.1、§3.2、§4.2）：被拒的 batch_reserve 记作进展，一拍转满 8 步；回复不是 forming 时只回 waiting()，不带原因，拍报绿。
+test('名次 ② batch_reserve 被拒：本拍只走 1 步，带 TRAIN_BATCH_RESERVE_REJECTED 原因，拍判红', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  const server = w.server;
+  w.server = async payload => payload.action === 'batch_reserve'
+    ? { status: 'rejected', error_code: 'ci_work_lease_stale', reason: 'ci_work_lease_stale' } : server(payload);
+  const result = await hostedTick(w, [], { full: true });
+  assert.equal(result.steps.length, 1, JSON.stringify(result.steps));
+  assert.ok(result.steps[0].actions.includes('batch_reserve'), JSON.stringify(result.steps));
+  assert.deepEqual(result.steps[0].rejected, ['batch_reserve'], '步记录照旧、标出被拒');
+  assert.equal(result.reason, 'TRAIN_BATCH_RESERVE_REJECTED:ci_work_lease_stale', JSON.stringify(result));
+  assert.equal(hostedEntry.hostedTickFailure(result), 'TRAIN_BATCH_RESERVE_REJECTED:ci_work_lease_stale');
+  assert.deepEqual(w.effects.batches, []);
+});
+
+// 修前红（§3.3）：过了门却没进批的成员（这里 batch_reserve 被拒），上一条 boarding_wait 一直不刷新——入口只传 lines 非空的门结论，
+// 状态计划对“只在队、上一条 boarding_wait”的成员一律跳过。
+test('名次 ③ 上一拍等上车门、本拍过门但没进批：kooyumi-train-status 从 boarding_wait 刷成 queued；仍在等的不改', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  for (const m of MEMBERS) w.boarding.get(m.headSha).runs = [boardingRun({ gitleaks: 'pending' })];
+  await hostedTick(w, [], { status: w.statusPort });
+  assert.deepEqual(MEMBERS.map(m => w.statusOf(m.pr, m.headSha)?.json.state), ['boarding_wait', 'boarding_wait']);
+  w.boarding.get(MEMBERS[1].headSha).runs = [boardingRun()];
+  const server = w.server;
+  w.server = async payload => payload.action === 'batch_reserve'
+    ? { status: 'rejected', error_code: 'ci_work_lease_stale', reason: 'ci_work_lease_stale' } : server(payload);
+  await hostedTick(w, [], { status: w.statusPort });
+  assert.deepEqual(w.effects.batches, []);
+  assert.equal(w.statusOf(41, MEMBERS[0].headSha)?.json.state, 'boarding_wait', '41 仍在等门');
+  const passed = w.statusOf(42, MEMBERS[1].headSha);
+  assert.deepEqual([passed?.json.state, passed?.json.position], ['queued', 2], JSON.stringify(passed?.json));
+});
+
 // E2 ③（修前红：遇红返回 { reason: 'BOARDING_CHECK_FAILED' }）。块 C：缺项随结论带回（lines），不写评论。
 test('E2 ③ hostedBoardMember 遇红返回 ready:false 不退队，缺项随 lines 带回', async () => {
   const head = sha('gate red head');
