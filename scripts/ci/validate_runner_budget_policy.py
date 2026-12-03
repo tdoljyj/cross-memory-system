@@ -37,18 +37,6 @@ HOSTED_ONLY_ALLOWLIST = {
     "clued-work-admission.yml": (
         "Work Claim Admission L0a: an unfiltered required check that makes one Clued call per pull request and must not wait on self-hosted capacity; it runs base-branch code only (pull_request_target), installs no application dependencies and executes no PR code."
     ),
-    "clued-work-admission-dispatch.yml": (
-        "Work Claim Admission hand-dispatch check: verifies a claim before a heavy workflow is dispatched; default-branch code only, one Clued call, no application dependency install, no pull request trigger."
-    ),
-    "clued-work-admission-reverify.yml": (
-        "Work Claim Admission hourly re-verification: re-runs a passing admission check whose claim expired or moved; default-branch code only, no application dependency install, no pull request trigger."
-    ),
-    "clued-merge-slot-ci.yml": (
-        "Merge Admission step 3: reports the CI state of the pull requests holding a merge slot to Clued when a pull request's CI run completes, then executes the merge queue head in the same trusted job; default-branch code only, seconds of work, no application dependency install, no pull request trigger."
-    ),
-    "clued-merge-executor.yml": (
-        "Merge Admission step 5: the independent workflow reports CI before bringing the default branch into the merge queue head and turning on auto-merge or merging it as the clued-admission App, on main push and by hand; the slot report invokes the same executor script inline under the shared job lock; default-branch code only, seconds of work, no application dependency install, no pull request trigger."
-    ),
     "contract-placement.yml": (
         "Owner Decision 6a66d2fd: unfiltered required placement and actual public-bootstrap budget check on ubuntu-latest; no secrets or application dependency tree, no self-hosted PR execution, five-minute timeout."
     ),
@@ -72,13 +60,6 @@ CONCURRENCY_EXEMPTIONS = {
 # exact row here: the files using the group must equal the row's set, so adding, removing or renaming one fails until
 # the row changes in the same change, and a row cannot outlive its files.
 SHARED_CONCURRENCY_GROUPS = {
-    "clued-merge-executor": {
-        "workflows": ("clued-merge-executor.yml", "clued-merge-reconcile.yml", "clued-merge-slot-ci.yml"),
-        "note": (
-            "Merge queue mutual-exclusion lock. clued-merge-executor and clued-merge-slot-ci are disabled; to be deleted "
-            "per CI/CD framework line 93 (slot-ci) and Q2/G2 (executor), and this row with them."
-        ),
-    },
 }
 WORKFLOW_SCOPED_GROUP = re.compile(r"\$\{\{\s*github\.workflow\s*\}\}")
 WORKFLOW_FILE = re.compile(r"[A-Za-z0-9_.-]+\.ya?ml")
@@ -112,9 +93,10 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "clued-ci-usage-report.yml": {
-        "control_sha256": "ed91c4fd6557a88bb954c6ad4eaf3976260e9123c2b9db941ca2f0356280f687",
+        # Task f44b11aa: the operation input and the R9 steps are gone; narrowing only (was ed91c4fd… / 6ac8b9c3…).
+        "control_sha256": "dc9dc527a9ab5cd1d6d188d14fc6eb04b3f21b121d825c6f53becbd79f0796f0",
         "jobs": {
-            "report": "6ac8b9c3992c74fa06e8bb3ba1f01206dec58d79e3d8d8b86875961b0ed3fe64"
+            "report": "65fbc39886537a7566b6a64c16d4fa1fb06dded95fbff0094a7964d2535121a0"
         }
     },
     "clued-cloud-node22-install.yml": {
@@ -167,18 +149,6 @@ LEGACY_HOSTED_DEBT = {
             "configure": "e3e3db055cdff88f387a25a8d582657062a3a87c88dc3e201ac6507b10962e4f"
         }
     },
-    "clued-merge-executor.yml": {
-        "control_sha256": "ef6ffaeae06adbf1447fe0a74ec7e1673fc23086cdeee48cc8190a3bc9c23448",
-        "jobs": {
-            "execute": "ac99c44e211fb38f6843ea3d1fa345721843dcb34cfecfd1d3c3a709ba0988d8"
-        }
-    },
-    "clued-merge-slot-ci.yml": {
-        "control_sha256": "500da29fb3c1fbe9df2be795e84f92908249a8ee057bef709e17e5aa7c5e341f",
-        "jobs": {
-            "report": "13d032eddeef15d56c9b98d7e74cc09325e6b40fbbe190820bd9aa86a2f41089"
-        }
-    },
     "clued-release-tags.yml": {
         "control_sha256": "9b7e2644922cb6ae03d647fdc39b22a80c266a5d3e52856798085539448b5f6c",
         "jobs": {
@@ -199,27 +169,16 @@ LEGACY_HOSTED_DEBT = {
             "configure": "3eae19b64efda785730509f28bcdd5752a16721f8d2b5eedeb38fa50d3a7375a"
         }
     },
-    "clued-work-admission-dispatch.yml": {
-        "control_sha256": "98f3b847549d76ff13d9d0db3ddad80dffb14f8a307b66f7ee06b87788780850",
-        "jobs": {
-            "admit": "fc0a420fe04b4df0e0fdf17101b5b0ef07e0d439f5fbed0500bf6fca73590388"
-        }
-    },
-    "clued-work-admission-reverify.yml": {
-        "control_sha256": "82d8df5d5125990053d96d3a652f882dc8ede64571401c115ceb2b4604a72513",
-        "jobs": {
-            "reverify": "6a903142743c660342678c05237cdeef7861690e6420165e71d389113e1c5be7"
-        }
-    },
     "clued-work-admission.yml": {
         # K4 (PLAN-pr-to-merge-latency-20261202 §2 D): concurrency moved to the
         # jobs, the admission job skips a rename-only `edited`, and the self-test
         # step is gone (S's admission-self-tests suite carries it).
         # Task f44b11aa: the admission job no longer passes the merge-slot state (#1493 stopped posting
-        # kooyumi-merge-slot; was e64e90e4…).
-        "control_sha256": "8d7ea37671938e08612e09ded4a2355ee48f4b6661933fb7cd51721521705367",
+        # kooyumi-merge-slot; was e64e90e4…). R9 drop: the admission export and natural-source steps are gone
+        # (was 8d7ea376… / 5f8c484a…).
+        "control_sha256": "73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f",
         "jobs": {
-            "clued-work-admission": "5f8c484a5132db07caf5ea827d89cada619ac3766456a202b99a03a0851d1d5a",
+            "clued-work-admission": "250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392",
             "clued-work-adopt": "6d1f54b7c07d2bf2bff55f1fb46caa611a8dac88691abab373837c0259465dd3"
         }
     },
@@ -433,14 +392,17 @@ LONG_TERM_HOSTED_JOBS = {
         # CI_BASE_SHA), the plan's origin/main ref and conditional --root hand-off, and the PowerShell plan unpack
         # (was affected-plan 1eef55d9…, affected-part 20b0f518…, affected-part-windows 8dfd0b0e…; control, gitleaks,
         # trivy, contract-placement and affected-tests keep their bytes).
+        # 整跑分片（PLAN-affected-whole-suite-timeout-20261203 §二 7、§三）: affected-part and affected-part-windows drop their
+        # job timeout-minutes (GitHub's default) and pass a whole-suite entry's shard to --run <suite> --shard i/n
+        # (was affected-part 9181c9d5…, affected-part-windows 3e3d143a…; control and the other jobs keep their bytes).
         "control_sha256": "baaac23d2686b95c726369f325cc1221db0096a9413176772209fa384c51a787",
         "jobs": {
             "gitleaks": "500793777df0ebdcd22e47346f930219c106e8908e82dc7cb474a5e84bad20cf",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee",
             "affected-plan": "25dc6d44d9d6c65bafd011997904c277e7239e1e8c27d8970171d970acdbcee9",
-            "affected-part": "9181c9d53989a8aaba3dc8abe7476b028f4e539dcb79c402a4961e6cf9b48ed4",
-            "affected-part-windows": "3e3d143ad8c51639c5a4f2c66c907a3fd025427e07695b42f1dcabbdf9078d9b",
+            "affected-part": "5120b5cc04296f920e373cf2737d0ebbe7f5dfcefb8ab8031707a3384ac93bca",
+            "affected-part-windows": "fba3fbfc59dc208941f5a0d66d24cf6fc4a6803583c04aa474c644c22096e8c9",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
     },
@@ -507,22 +469,6 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
                   'successor': {'control_sha256': 'f5b93595feb30ef1f9bf436fce82a08e07e0559ea706bc6af60f26c01483f301',
                                 'jobs': {'admission-gate': '52b78b693b432e996505e18a415bb66bc937f0cd04ae69abf336c868d38591d2',
                                          'gitleaks-trusted-self-hosted': 'ae8cea670f38536ff6f5ef5b5be17cd990b49702a0e18f00fae36b9d3598285a'}}},
- # Task 788c2598：协议 v2 的 execute 只接收 main 首次 push 或 Owner 首次手动派发（was 585a0c85… / ac99c44e…）。
- 'clued-merge-executor.yml': {'kind': 'legacy',
-                              'source_commit': '54ceda3566e7c0634c29d5ae8fd486184e953780',
-                              'workflow_sha256': '2e5b98789514fd58e3697e1b47e574d45f454dad984555fee4c5884e28f99759',
-                              'predecessor': {'control_sha256': 'ef6ffaeae06adbf1447fe0a74ec7e1673fc23086cdeee48cc8190a3bc9c23448',
-                                              'jobs': {'execute': 'ac99c44e211fb38f6843ea3d1fa345721843dcb34cfecfd1d3c3a709ba0988d8'}},
-                              'successor': {'control_sha256': 'ef6ffaeae06adbf1447fe0a74ec7e1673fc23086cdeee48cc8190a3bc9c23448',
-                                            'jobs': {'execute': '11892263ce6cea80b2f0a276e8b1c90d912668ed7a221056bd3cdb980c55216b'}}},
- # Task 788c2598：协议 v2 的 report 只接收 main 首次 PR 完成事件或 Owner 首次手动派发（was f8ae06eb… / 9c7974ec… / 13d032ed…）。
- 'clued-merge-slot-ci.yml': {'kind': 'legacy',
-                             'source_commit': '54ceda3566e7c0634c29d5ae8fd486184e953780',
-                             'workflow_sha256': '9bd7d356f834736141f3978d1059775b946eaedc680cd814349f348d38f58376',
-                             'predecessor': {'control_sha256': '500da29fb3c1fbe9df2be795e84f92908249a8ee057bef709e17e5aa7c5e341f',
-                                             'jobs': {'report': '13d032eddeef15d56c9b98d7e74cc09325e6b40fbbe190820bd9aa86a2f41089'}},
-                             'successor': {'control_sha256': '6002ab6e9058f16a2a216be0f10076e2f0c740e8817478d7454f322ae9345a0c',
-                                            'jobs': {'report': '4c829014acf6eb4d0e7f829d37e630036e07869cc68f2122f7ce58191e60f0ca'}}},
  # Task 788c2598：从 d7da5f592 接续。兼容回放是 release 作业内的一步。
  # Task 2ca37bb4：回放移到发布预检运行的迁移读取前并落表，确认不再回放、不再延长时限。
  # Task 7ed7aa16：main 上的自动迁移以 workflow_call 调 migrate，同 md5 已应用即跳过，SQL 失败留判停记录
@@ -538,11 +484,6 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': '96526ee26337b9971b707dab9fb0c5f0210806820b71bcbd5ae944e4e3c9f609',
                                                      'jobs': {'release': '57ffb1d8998a6311edbdf7a78fe104fa8efa5ae10485bf69586ab8b3548a9073'}}}}
-
-# The preceding clued-merge-slot-ci.yml pin recorded the home-linux-01 retirement
-# (Owner Decision 2907d858). That change removed the one "Clued handover hook
-# qualification / home-linux-01" workflow_run signal from workflow 670c8e3b...
-# (control efbfbb17...), keeping the report job at 13d032ed....
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a

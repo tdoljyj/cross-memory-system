@@ -32,7 +32,6 @@
     "scripts/ci/clued-scan-start.mjs",
     "scripts/ci/clued-work-admission.mjs",
     "scripts/ci/clued-work-claim-handover.mjs",
-    "scripts/ci/merge-admission-clock-bootstrap.mjs",
     "scripts/ci/merge-admission-source-producer.mjs",
     "scripts/ci/npm-cache-observation.mjs",
     "scripts/ci/public-mcp-supabase-isolation.mjs",

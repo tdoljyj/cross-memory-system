@@ -26,7 +26,10 @@ function fixture(t){
 
 test('successor Source retains the entire historical A and pins both complete runtime roots without admitting old C',t=>{
  const f=fixture(t),files=executionPaths(f.root,f.head);
- for(const old of Object.keys(historical.files))assert.ok(files.includes(old),old);
+ // Block D1 retirement: the two retired train-v2/R9-era workflow entries left the
+ // successor lists; every historical A member still present in the repository must
+ // remain retained (existing files are never relaxed).
+ for(const old of Object.keys(historical.files))if(fs.existsSync(path.join(repositoryRoot,old)))assert.ok(files.includes(old),old);
  for(const prefix of RUNTIME_SOURCE_ROOTS){assert.ok(files.includes(prefix+'src/runtime.mjs'));assert.ok(files.includes(prefix+'windows/runtime.cs'));}
  assert.equal(files.includes('config/clued-handover-external-acceptance.json'),false);
  assert.equal(candidateCheck(f.root).status,'CANDIDATE_SOURCE_ONLY');
@@ -53,5 +56,9 @@ test('immutable subject enumeration uses Git blobs rather than mixed or dirty wo
  f.write(file,"import '../../../apps/not-in-git.mjs';\r\n");
  assert.deepEqual(executionPaths(f.root,f.head),before);
  assert.throws(()=>candidateCheck(f.root),/DIRTY_EXECUTABLE/);
+});
+
+test('候选源清单只点名仓库里存在的文件',()=>{
+ for(const f of new Set([...REQUIRED_FILES,...EXECUTION_FLOOR]))assert.ok(fs.existsSync(path.join(repositoryRoot,f)),f);
 });
 

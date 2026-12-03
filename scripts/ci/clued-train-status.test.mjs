@@ -46,6 +46,15 @@ test('上车门未过：boarding_wait 缺项一次列全；只在队里、本拍
   assert.match(held.json.next, /重新认领并授权本提交，再重跑准入/);
 });
 
+// 任务 92483ad3（PLAN-train-head-rank-stall-20261203 §3.3、§4.3）。修前红：只在队、上一条 boarding_wait 的成员一律被跳过，
+// 本拍判过门且已过门（lines 为空）的也不刷新，状态停在旧的 boarding_wait。
+test('上一条 boarding_wait、本拍判过门且已过门：刷成 queued；本拍没判门的仍不改写', () => {
+  const previous = { [`${A.pr}@${A.headSha}`]: { state: 'boarding_wait' }, [`${B.pr}@${B.headSha}`]: { state: 'boarding_wait' } };
+  const out = plan({ queue: [{ ...A, position: 1 }, { ...B, position: 2 }], gates: [{ ...B, lines: [] }], previous });
+  assert.deepEqual(out.map(entry => [entry.pr, entry.state, entry.status]), [[B.pr, 'queued', 'queued']], JSON.stringify(out));
+  assert.equal(JSON.parse(out[0].text).position, 2);
+});
+
 test('在批：in_batch 指向 S 的运行；重跑登记了：retrying；运行都结束而列车没动：unjudged', () => {
   const batch = { batchId: BATCH, members: [A], baseSha: BASE, testSha: S, state: 'waiting_checks', stagingState: 'settled',
     parentBatchId: null, requiredRuns: runs, requiredRunRecovery: [] };
