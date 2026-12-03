@@ -289,12 +289,10 @@ test('V2 R1：真红退队后重新入队、再经 merge_slot_return 退回，se
   const hx = await d.hostedExecutor();
   const item = await claimed(d, 1870);
   await redSolo(d, hx, item);
-  // 重新入队：照抄 ci_train_executor_enqueue_v1 的 on conflict 更新（generation 加一、state 回 completed、不清 release_note）。
-  // 不走 hostedVerify：同 head 退回后再入队现在撞 ci_train_work_v2 的 expires_at<=deadline_at（upsert 改 expires_at=t、不改
-  // deadline_at），答 not_queued——那是另一处缺陷，见 RESULT-v2.md 返修节。
-  await d.admin.query(`update clued_private.ci_train_work_v2 set generation=generation+1,state='completed',expires_at=deadline_at,
-      queue_settlement=jsonb_build_object('disposition','join','admitted_by','hosted'),queued_at=clock_timestamp()
-    where project_id=$1 and pr=$2 and action='merge_queue_join'`, [d.project, item.pr]);
+  // 同一 head 重新入队（ci_train_executor_enqueue_v1 的 on conflict：generation 加一、state 回 completed、不清 release_note）。
+  // 修前（R1′）：upsert 改 expires_at=t 而 deadline_at 仍是首次入队时刻，撞 expires_at<=deadline_at，答 not_queued。
+  const requeued = await hostedVerify(d, item);
+  assert.equal(requeued.train_queue, 'queued', JSON.stringify(requeued));
   assert.deepEqual((await d.command(hx, 'work_pending')).queue.map(entry => entry.pr), [item.pr], '重新入队后在队里');
   assert.deepEqual((await s.joins()).filter(row => row.pr === item.pr).map(row => row.state), ['completed']);
   const grant = await d.command(hx, 'queue_action_acquire', { ...item, purpose: 'merge_slot_return' });
