@@ -3087,3 +3087,80 @@ test('叠批块 2 ⑤：相交留队的 PR 不会一直被挡：前一个的单�
   assert.deepEqual(w.effects.batches, [[41], [42]]);
   assert.deepEqual(w.effects.returned, []);
 });
+
+import { boardingRun as trainBoardingRun } from './train-world.mjs';
+
+// 叠批块 1（PLAN-train-overlap-batch-20261203 §3，乙′）：有批在跑时也逐个核队里的成员（上车门、PR 状态、受保护文件漂移），但不组批
+// （不调 batch_reserve）。漂移预判用 PR 的测试合并提交（merge_commit_sha），先核它的第一父等于当前 main，不等就不预判。
+// 场景：批 1（#41）已推暂存、等检查；#42 此后入队。world 的 queueDuringBatch 同服务端：有未结批时 work_pending 照样带回队列。
+async function batchOneRunning(t, options = {}) {
+  t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
+  const w = trainWorld({ app: TRAIN_EXECUTOR, queueDuringBatch: true, ...options });
+  w.queued.splice(1);
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer });
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.equal(w.batch.state, 'waiting_checks');
+  w.queued.push(TRAIN_MEMBERS[1]);
+  const before = w.log.length;
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer, strictLog: false });
+  const actions = w.log.slice(before);
+  // 批 1 不受影响：还是那一批、还在等检查，没有清理，没有新批。
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.equal(w.batch.state, 'waiting_checks');
+  assert.deepEqual(w.effects.cleanups, []);
+  assert.equal(w.effects.staging.length, 1);
+  assert.equal(actions.includes('batch_reserve'), false, '有批在跑时不调 batch_reserve');
+  return { w, actions };
+}
+
+test('叠批块 1 ①：批 1 等检查中，队里受保护 PR 落后 main 且同一文件已被改 -> 当拍退回“请合 main”并写明文件，批 1 不受影响', async t => {
+  const { w } = await batchOneRunning(t, { paths: { 42: [PROTECTED_X] }, behind: [42],
+    headFiles: { 42: { [PROTECTED_X]: 'blob h42' } }, mainFiles: { [PROTECTED_X]: 'blob changed on main' } });
+  assert.deepEqual(w.effects.returned, [42]);
+  assert.deepEqual(w.queued.map(m => m.pr), [41]);
+  const body = w.comments.get(42)?.body ?? '';
+  assert.match(body, /scripts\/ci\/x\.mjs/);
+  assert.match(body, /请合入 main/);
+});
+
+test('叠批块 1 ②：批 1 等检查中，队里 PR 上车门不过 -> 当拍在 PR 上写明缺哪项（留队，同 E2），批 1 不受影响', async t => {
+  const { w } = await batchOneRunning(t);
+  assert.equal(w.comments.has(42), false, '门过的成员没有留言');
+  w.boarding.get(TRAIN_MEMBERS[1].headSha).runs = [trainBoardingRun({ gitleaks: 'failure' })];
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer, strictLog: false });
+  assert.match(w.comments.get(42)?.body ?? '', /gitleaks 未通过/);
+  assert.deepEqual(w.effects.returned, []);
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.equal(w.batch.state, 'waiting_checks');
+});
+
+test('叠批块 1 ②b：批 1 等检查中，队里 PR 已关闭或换了 head -> 当拍退回，批 1 不受影响', async t => {
+  const { w } = await batchOneRunning(t);
+  const read = w.github.readPullRequest;
+  w.github.readPullRequest = async pr => (pr === 42 ? { ...await read(pr), state: 'closed' } : read(pr));
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer, strictLog: false });
+  assert.deepEqual(w.effects.returned, [42]);
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.equal(w.batch.state, 'waiting_checks');
+  assert.deepEqual(w.effects.cleanups, []);
+});
+
+test('叠批块 1 ③：批 1 等检查中，队里 PR 一切正常 -> 留队，不调 batch_reserve，不退回、不留言；批成员自己不被当队员核', async t => {
+  const { w } = await batchOneRunning(t, { paths: { 42: [PROTECTED_X] }, headFiles: { 42: { [PROTECTED_X]: 'blob h42' } } });
+  assert.deepEqual(w.effects.returned, []);
+  assert.deepEqual(w.queued.map(m => m.pr), [41, 42]);
+  assert.equal(w.comments.size, 0);
+  // 批 1 落地后下一拍 #42 照常成批。
+  w.finish(w.refs.staging, 'green');
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer, strictLog: false });
+  assert.equal(w.effects.main.length, 1);
+});
+
+test('叠批块 1 ④：测试合并提交的第一父不是当前 main -> 不预判，留队', async t => {
+  // 旧 main 上那个文件被改过（按旧的测试合并提交看是“漂移”），当前 main 上没有：只有核过第一父才不会误退。
+  const { w } = await batchOneRunning(t, { paths: { 42: [PROTECTED_X] }, staleMergeOf: [42],
+    headFiles: { 42: { [PROTECTED_X]: 'blob h42' } }, olderMainFiles: { [PROTECTED_X]: 'blob on older main' } });
+  assert.deepEqual(w.effects.returned, []);
+  assert.deepEqual(w.queued.map(m => m.pr), [41, 42]);
+  assert.equal(w.comments.has(42), false);
+});

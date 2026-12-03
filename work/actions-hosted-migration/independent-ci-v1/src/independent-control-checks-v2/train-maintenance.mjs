@@ -381,6 +381,10 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       if (pending.policy_version !== policyVersion || pending.batch_max < max) return waiting();
     }
     if (holderPackage?.drainNewBatch === true) return waiting();
+    // 叠批块 1（PLAN-train-overlap-batch-20261203 §3，乙′）：有批在跑也核队里的成员，只是不组批。这是提前量，不是放行判定：
+    // 出错只能不做，不让这一拍变红（批照常由上面的循环推进）。
+    if (pending.active_batch && pending.queue.length)
+      await checkQueueBehindBatch({ pending, command, job, github, train, mainSha, fx }).catch(() => {});
     if (pending.active_batch || !pending.queue.length)
       return pending.active_batch || pending.work.length || pending.more_work === true ? waiting() : idle();
     if (typeof train.stageBatch !== 'function' || typeof train.inspectBatch !== 'function') return facts('TRAIN_SOURCE_UNREADABLE');
@@ -582,6 +586,45 @@ async function protectedFilesChanged({ github, member, paths, testSha }) {
     if (atHead !== atTest) differ.push(file);
   }
   return differ;
+}
+
+// 叠批块 1（乙′）：有批在跑时，对队里不在任何未结批里的成员做与组批时同一套核对（observeSharedMember，上车门在内），
+// 但不调 batch_reserve：
+//   - 上车门不过：门自己在 PR 上写明缺哪项，成员留队（同 E2）；
+//   - PR 已关闭、换了 head、与 main 冲突：当拍退回（同组批时）；
+//   - 受保护文件漂移预判：PR 的测试合并提交（merge_commit_sha）正是 merge(当前 main, head) 时——先核它的第一父等于当前 main、
+//     第二父等于成员 head，不等就不预判——其中某个受保护文件与 head 不同，等到合成也必然退回，当拍就退回并写明文件。
+// 未结批的成员从 batch_read 取；任何一个批读不出成员就整段不做（分不清谁在批里时不动任何人）。
+async function checkQueueBehindBatch({ pending, command, job, github, train, mainSha, fx }) {
+  if (typeof train.returnMember !== 'function') return;
+  const batchIds = Array.isArray(pending.active_batch_ids) ? pending.active_batch_ids : [pending.active_batch_id];
+  if (!batchIds.length || !batchIds.every(id => HASH.test(id ?? ''))) return;
+  const riding = new Set();
+  for (const batchId of batchIds) {
+    const batch = await command('batch_read', { batchId });
+    const members = batch?.batchId === batchId ? sharedTrainMembers(batch.members) : null;
+    if (!members) return;
+    for (const member of members) riding.add(member.pr);
+  }
+  const ordered = [...pending.queue].sort((a, b) => a.position - b.position || a.sequence - b.sequence);
+  for (const row of ordered) {
+    const [member] = sharedTrainMembers([row]) ?? [];
+    if (!member || riding.has(member.pr)) continue;
+    const observation = await observeSharedMember({ member, job, github, train, baseSha: mainSha, boarding: true });
+    if (observation.boarding) continue;
+    let reason = observation.reason ?? null;
+    if (!reason && observation.ready && observation.protectedPaths?.length && SHA.test(observation.testMergeSha ?? '')) {
+      const testMerge = await github.readGitCommit(observation.testMergeSha);
+      if (testMerge?.parents?.length === 2 && testMerge.parents[0] === mainSha && testMerge.parents[1] === member.headSha) {
+        const files = await protectedFilesChanged({ github, member, paths: observation.protectedPaths, testSha: observation.testMergeSha });
+        if (files.length) {
+          if (typeof train.noteProtectedChanged === 'function') await train.noteProtectedChanged({ member, files }).catch(() => {});
+          reason = 'FRONT_NEEDS_MAIN_MERGE';
+        }
+      }
+    }
+    if (reason) { fx.n++; await train.returnMember({ member, baseSha: mainSha, reason }); }
+  }
 }
 
 // 己″ (PLAN-cicd-endstate-v3-20261130 §2.2): a failed batch is split into its first and second halves, in member order. The server's
