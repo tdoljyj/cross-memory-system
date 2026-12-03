@@ -355,10 +355,8 @@ OWNER_DECISION_HOSTED_JOBS = {
 # scaffold job can carry starts with "hosted-", so none can stand in for a
 # check of the independent CI. The hosted copy of the front-merge-main workflow
 # (clued-front-main-merge-hosted.yml) belongs to the same scaffold under the same
-# rule: its two jobs carry hosted- names. The required suite checks each summarize a
-# matrix: seven Windows suite shards, four Linux suite shards, four migration shards
-# and two application shards (task 3435f8bf). Windows also reports duration. A matrix job's name is a
-# format() whose literal starts with "hosted-", the one quoted branch job_check_names reads. Temporary: at the switch back (stage S8) the
+# rule: its two jobs carry hosted- names. Since block F (task 1c677eab) hosted-required.yml keeps only the three light
+# scans; the heavy suites run once on the staging batch S. Temporary: at the switch back (stage S8) the
 # workflows and these entries are deleted in one change; a stale entry fails. The targeted-test workflow
 # (clued-targeted-tests.yml, task d54f6375) runs one hosted- job on the same hosted machine for the same period.
 HOSTED_SCAFFOLD_SOURCE = "61b65d61"
@@ -366,28 +364,14 @@ HOSTED_SCAFFOLD_PREFIX = "hosted-"
 HOSTED_SCAFFOLD_JOBS = {
     "hosted-required.yml": {
         # 缺陷 216：去掉 clued-train/staging push 触发（was 6aef5176…）。
-        # 块 D（任务 1c677eab）：重套件 9 个作业 if: false、文件头加块 D 说明（was 63de8564…；9 个作业 was a063413d…、3433a114…、
-        # 9ff902d7…、d3999830…、536c0f90…、904c4acb…、75ebbe40…、631d2d44…、d0581774…，按下列顺序）。
-        "control_sha256": "caf247d1803d1abc3e6890dd7a10b32ad190ddac18e2352617dfaf1e69651a46",
+        # 块 D（任务 1c677eab）：重套件 9 个作业 if: false（was 63de8564…）。
+        # 块 F（任务 1c677eab，PLAN-train-v3-20261202 §8）：删去重套件 9 个作业与轻三项按协议版本跳过暂存推送的守卫，文件头改写
+        # （was caf247d1…；轻三项 was 4aec37f3…、f62038d8…、e1bed7f2…，按下列顺序）。
+        "control_sha256": "ddc374fc5c6578a6d6e153c888e4480cef9d4bbd38b86d9e7dcd6d5f56dd42a2",
         "jobs": {
-            # Task 788c2598：12 个作业都在协议 v2 的 staging push 上跳过（was a854461e…, d4e57974…,
-            # 333a1966…, e94c5620…, 93216a63…, 24e2cf81…, 3a212b51…, 4e9fc891…, ddc24fc7…,
-            # 5f197a5d…, 1626d64a…, 86692591…，按下列顺序）。
-            # Task 9037d5d5：Prepare declared Git 的各 Ubuntu 套件改从 runner 自己的 apt 源读（was 0c680d8c…；该步的锚点在此作业，
-            # 其余作业经 *prepare-linux-git 别名引用，字节不变）。
-            "clued-cloud-tests-shard": "86cf9cce22286e678640fd5cde027903da86fb63086d06918d512cd7f03236b1",
-            "clued-cloud-tests": "d7580cb6defaee9937aae779c2a5bcf06899502de415ef74ba76dd18f7c336ea",
-            "ci-suites-shard": "cee5ae74072f8c576a42e71b7d937bb2c724a8318935c14e730cc4deccd1bfd1",
-            "ci-suites": "afe3d317d37e26a5cd58b24632de054a30700f5c3515d1d48bda345fc4fb7c5e",
-            # Task daccd632：迁移验证分片上限 30→90（改可信入口的 PR 同片跑两遍；was d64f0ca4…）。
-            "migration-verify-shard": "6ea19138287a575104206e43f03a33988a4a7f4246b039a63404af11e683ff4e",
-            "migration-verify": "d6e7de8b0b074d82275d575ae76ec30c370ed27a79f4e6793f099bdb5b7c722d",
-            "ci-suites-windows-shard": "415c5431ecb0eaa1664b76b60a341581fcc752abcea727352762d9f205c096bf",
-            "ci-suites-windows": "5392cf90fd65a857e262df79f9aff7be59ec9f505423fc9a43047bfa6b688d4d",
-            "ci-suites-windows-duration": "6f387c8508b21889e264b50447dca589056bb109d280d3332ef3f1a4f9434540",
-            "gitleaks": "4aec37f332fbbd15309c91abf88dcf4b96d84105d3e694724865f38cda5912c9",
-            "trivy": "f62038d822d80a59d8a4f12aca7abd3882e494ecc2adbe248228e02062bf5c9d",
-            "contract-placement": "e1bed7f2f549b4ba1c9bf8a425f9510bac4303cbbf3c6d577b44078ada69f1c1"
+            "gitleaks": "5f197a5db5c018f27fcde2038da4e9d09e0d9595280d7de4ba25060eb1a347f1",
+            "trivy": "1626d64a8d44f76845c97fcd57d5b57b536f18f953df50aa1a25e81881971094",
+            "contract-placement": "86692591154cc7ce58b9318e5e5ca722f0be8dce26fd03a589e8957af937b98a"
         }
     },
     "clued-front-main-merge-hosted.yml": {

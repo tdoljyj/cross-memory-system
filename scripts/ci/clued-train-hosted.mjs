@@ -31,7 +31,6 @@ import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admission.mjs';
 import { recordTrainFlaky } from './clued-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, layerOf, readPolicy } from './merge-admission-policy.mjs';
-import { queuedJobsElsewhere } from './allocation.mjs';
 import { BOARDING_COMMENT_MARKER, RELEASE_COMMENT_MARKER, createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
 import { protectedTrainPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/resident-v2/entry-runtime.mjs';
@@ -199,7 +198,7 @@ const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admis
 // boarding: the policy's boarding list (merge-admission-policy.mjs, BOARDING_DEFAULT until the policy file names one); comments: the
 // port that writes the boarding comment (null: no comment, the gate decides the same).
 export async function hostedTrainTick({ transport, github, landing, job, layerOfPaths, executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT,
-  comments = null, clock = Date.now, live = () => {}, jobsQueued = async () => 0 }) {
+  comments = null, clock = Date.now, live = () => {} }) {
   const config = transport?.config;
   if (typeof transport?.command !== 'function' || !config || typeof layerOfPaths !== 'function'
     || !(Number.isSafeInteger(executorAppId) && executorAppId > 0) || !Array.isArray(boarding) || boarding.length === 0)
@@ -218,7 +217,6 @@ export async function hostedTrainTick({ transport, github, landing, job, layerOf
         catch (e) { noteFailure(input?.pr ?? null, e); throw e; }
       } } : comments;
   const batchEffects = { ...sharedBatchEffects({ flat, landing, github, executorAppId }), sharedBatchSource: config.sharedBatchSource === true,
-    jobsQueued,
     verifyMember: input => hostedVerifyMember({ github, layerOfPaths, repository: config.repository, ...input }),
     boardMember: input => hostedBoardMember({ github, comments: gateComments, boarding, executorAppId, ...input }),
     // 两条退回路都写退回评论，用独立标记（RELEASE_COMMENT_MARKER），不被上车门评论覆盖。
@@ -300,7 +298,7 @@ export const HOSTED_TICK_PROGRESS_ACTIONS = Object.freeze(['batch_reserve', 'bat
   'staging_send', 'landing_send']);
 export async function hostedBeat({ actions, rpc, repository, log = console.log, transport, openTransport = null, github, landing, job, layerOfPaths,
   executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT, comments = null, clock = Date.now, live = () => {},
-  jobsQueued = async () => 0, event = null }) {
+  event = null }) {
   try { await recordTrainFlaky({ actions, rpc, repository, log }); }
   catch (e) { log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   // 循环前打开 transport 一次、各步共用；每步的本步动作记在 stepActions，全拍合并后的动作判 schedule_progress。
@@ -318,7 +316,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
     let result = null;
     for (let step = 0; step < HOSTED_TICK_MAX_STEPS; step++) {
       stepActions = [];
-      result = await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, comments, clock, live, jobsQueued });
+      result = await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, comments, clock, live });
       steps.push({ stage10: result.stage10, stage8: result.stage8 ?? null, reason: result.reason ?? null, actions: [...stepActions] });
       if (Array.isArray(result.commentFailures)) commentFailures.push(...result.commentFailures);
       const advanced = stepActions.some(action => HOSTED_TICK_PROGRESS_ACTIONS.includes(action)) || result.stage8 === 'SETTLED';
@@ -394,19 +392,6 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
   });
 }
 
-// 列车推暂存前读排队作业。actionsPort 的根已是 repos/<仓库>，queuedJobsElsewhere 给的路由带全路径，这里去掉前缀再请求；
-// 原先原样拼接成 repos/<仓库>/repos/<仓库>/…，次次 404 读成 null，顶层批每拍让行（12-01 #1464/#1465 卡死）。
-export async function trainJobsQueued({ actions, repository }) {
-  const prefix = `repos/${repository}/`;
-  const api = async route => {
-    if (!route.startsWith(prefix)) return null;
-    try { return await actions.getJson(`/${route.slice(prefix.length)}`); } catch { return null; }
-  };
-  const jobs = await queuedJobsElsewhere(api, { repository, exceptPaths: ['.github/workflows/clued-train-hosted.yml',
-    '.github/workflows/clued-targeted-tests.yml'] });
-  return jobs === null ? null : jobs.length;
-}
-
 export async function main({ env = process.env, fetchImpl = globalThis.fetch, clock = Date.now } = {}) {
   const repository = env.GITHUB_REPOSITORY, repositoryId = Number(env.GITHUB_REPOSITORY_ID), workspace = env.GITHUB_WORKSPACE;
   const appId = Number(env.CLUED_ADMISSION_APP_ID), key = env.CLUED_ADMISSION_APP_PRIVATE_KEY;
@@ -433,12 +418,11 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
   const boarding = readable && Array.isArray(policy.boarding) ? policy.boarding : BOARDING_DEFAULT;
   // The boarding comment: the same App with pull_requests: write, in its own port (the reading port keeps read).
   const comments = createGitHubChecksPort({ ...app, includeCommentWrite: true });
-  const jobsQueued = () => trainJobsQueued({ actions, repository });
   const now = clock();
   const job = makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: repository, runId: hostedRunId(env), mode: 'on', onSince: iso(now),
     sweep: 'off', sourceManifestSha256: source, createdAt: iso(now) });
   const result = await hostedBeat({ actions, rpc, repository, openTransport: () => openHostedTransport({ rpc, repository, repositoryId,
-    sourceManifestSha256: source }), github, landing, job, layerOfPaths, executorAppId: appId, boarding, comments, clock, jobsQueued,
+    sourceManifestSha256: source }), github, landing, job, layerOfPaths, executorAppId: appId, boarding, comments, clock,
     event: env.GITHUB_EVENT_NAME ?? null });
   // 拍输出（规划第 1 节第 6 条）：steps 是本拍做了什么，其余是本拍走到哪、在等什么；评论写失败一并列出。
   console.log(JSON.stringify({ stage10: result.stage10, stage8: result.stage8, reason: result.reason ?? null, missing: result.missing ?? null,

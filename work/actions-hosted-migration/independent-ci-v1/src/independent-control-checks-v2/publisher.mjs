@@ -714,7 +714,7 @@ function engine({ github, journal, admission, assertLive, record, authority, bat
       }
       // Push lands S: its required checks must pass on S itself, even when H has the same tree.
       const outside = externalChecksDecision({ rules: reply.rules, inventory: await github.readChecks(job.testSha),
-        commitSha: job.testSha, appId: APP_ID, now: clock() });
+        commitSha: job.testSha, appId: APP_ID });
       if (outside) return blocked(outside);
       mainNow = (await github.readBranchHead('main'))?.sha;
       if (mainNow !== job.baseSha && mainNow !== job.testSha) return blocked('RESIDENT_BASE_MOVED');

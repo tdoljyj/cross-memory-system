@@ -273,11 +273,10 @@ export function validRehearsal(r) {
 
 // ---- required checks App 5368905 does not produce, on S (ADR 0018 §2 L2 item 5) ----
 const INCONCLUSIVE_CHECKS = new Set(['cancelled', 'timed_out', 'stale', 'startup_failure']);
-const CHECK_FAILURE_GRACE_MS = 5 * 60_000;
 
 // rules: main's live rules; inventory: { complete, checks } of S itself, even when H has the same tree.
 // Every required context pinned to another App (or to none) must have, as its newest check
-// run by id of the pinned App, a completed success. N9: unusable verdicts park; a fresh failure gives the repair lane time to act.
+// run by id of the pinned App, a completed success. N9: unusable verdicts park; a failure fails at once (块 F: no grace).
 // Contexts pinned to appId are the train's own (on H) and are not looked at here.
 // The required checks push waits for on S (also the landing precheck's P1 list, review A/B 11-21): every required context of the live
 // rules not pinned to appId, each { context, pin } (pin: the App whose runs count, null = any App's), in rule order.
@@ -291,22 +290,18 @@ export function externalRequiredChecks({ rules, appId }) {
 // The runs of one such check on commitSha: its name, that commit, and the pinned App's (any App's when not pinned).
 export const runsOfRequired = (checks, { context, pin }, commitSha) =>
   checks.filter(k => plain(k) && k.name === context && k.head_sha === commitSha && (pin === null || k.app?.id === pin));
-export function externalChecksDecision({ rules, inventory, commitSha, appId, now = Date.now() }) {
+export function externalChecksDecision({ rules, inventory, commitSha, appId }) {
   if (!Array.isArray(rules) || inventory?.complete !== true || !Array.isArray(inventory.checks)) return TRAIN_LANDING_CHECKS_PENDING;
-  return checksDecision(externalRequiredChecks({ rules, appId }), inventory.checks, commitSha, now);
+  return checksDecision(externalRequiredChecks({ rules, appId }), inventory.checks, commitSha);
 }
 
-function checksDecision(required, checks, commitSha, now) {
+function checksDecision(required, checks, commitSha) {
   let pending = false;
   for (const c of required) {
     const runs = runsOfRequired(checks, c, commitSha);
     const newest = runs.reduce((a, k) => (!a || k.id > a.id ? k : a), null);
     if (!newest || newest.status !== 'completed') { pending = true; continue; }
-    if (INCONCLUSIVE_CHECKS.has(newest.conclusion)
-      || (newest.conclusion === 'failure' && now - Date.parse(newest.completed_at) < CHECK_FAILURE_GRACE_MS)) {
-      pending = true;
-      continue;
-    }
+    if (INCONCLUSIVE_CHECKS.has(newest.conclusion)) { pending = true; continue; }
     if (newest.conclusion !== 'success') return TRAIN_LANDING_CHECK_FAILED;
   }
   return pending ? TRAIN_LANDING_CHECKS_PENDING : null;
@@ -322,8 +317,25 @@ const workflowForRun = run => run.checkName.startsWith('hosted-')
   ? '.github/workflows/hosted-required.yml' : TRAIN_STAGING_WORKFLOWS[run.platform];
 const TRAIN_TERMINAL_STEP = 'Confirm merge train test failure';
 
+// 块 B′（PLAN-train-f-leftovers-20261203 B）：pending 一律带形状，上游据此当拍处理，不再有“说不清在等什么”的 pending：
+//   { reason: PENDING, inFlight: true }   S 上有 Actions 检查（含分片）或别的 App 的必需检查还在排队或在跑（等）；
+//   { reason: PENDING, inFlight: false, unsettled, inconclusive? }
+//                                          都已结束而没有结论：unsettled 是终态非 success 或证据对不上的那些（登记的运行，上游重跑一次
+//                                          或作废），inconclusive 是其中 cancelled/timed_out/stale/startup_failure 且原生作业对得上的；
+//   { reason: PENDING, waiting: code }     观察未齐（TRAIN_CHECKS_WAITING，等）：checks_unreadable（S 的检查清单读不全）、
+//                                          run_unreadable / evidence_unreadable（读原生运行、注解时网络等出错）、
+//                                          runs_missing（有必需名在 S 上没有登记的运行或没有检查，且 S 上没有任何 Actions 检查在跑：
+//                                          运行始终没创建，上游 60 分钟兜底）；
+//   { reason: PENDING, mismatch: true }    登记的运行或 S 与批对不上（服务端保证一致，出现即这批的记录坏了，列车按链不符作废）；
+//   { reason: PENDING, rulesUnusable: true } main 的规则里除列车封签外没有必需检查（不是这批的事，列车出声判红）；
+//   { reason: TRAIN_LANDING_RULES_MISSING }  必需检查读不出该认哪个 App 的（同上）。
+// 第 8 段（publisher.mjs）只读 reason：mismatch、rulesUnusable 两种对它仍是 TRAIN_LANDING_CHECKS_PENDING，原因词表不变。
+export const TRAIN_CHECKS_WAITING = Object.freeze(['checks_unreadable', 'run_unreadable', 'evidence_unreadable', 'runs_missing']);
+// 读原生运行时这些错误码说明“登记的那次尝试已读不成登记的样子”（被别的尝试取代、作业列不全、形状不对）：算对不上，不算读失败。
+const RUN_NOT_AS_REGISTERED = Object.freeze(['train_run_unconfirmed', 'train_jobs_unconfirmed', 'train_job_unconfirmed', 'invalid_train_run']);
+
 export async function exactTrainChecksDecision({ rules, inventory, batch, github, now = Date.now() }) {
-  const wait = { reason: TRAIN_LANDING_CHECKS_PENDING };
+  const pendingWith = shape => ({ reason: TRAIN_LANDING_CHECKS_PENDING, ...shape });
   const lists = Array.isArray(rules) ? rules.filter(r => r.type === 'required_status_checks') : [];
   if (!lists.length || lists.some(r => !Array.isArray(r.parameters?.required_status_checks)
     || r.parameters.required_status_checks.some(c => typeof c?.context !== 'string' || !c.context || !positive(c.integration_id))))
@@ -331,68 +343,94 @@ export async function exactTrainChecksDecision({ rules, inventory, batch, github
   const required = [...new Map(lists.flatMap(r => r.parameters.required_status_checks)
     .filter(c => c.context !== TRAIN_ONLY_CHECK)
     .map(c => [JSON.stringify([c.context, c.integration_id]), { context: c.context, pin: c.integration_id }])).values()];
-  if (!required.length || batch?.requiredRunRecovery?.length || !SHA.test(batch?.testSha ?? '') || inventory?.complete !== true || !Array.isArray(inventory.checks)
+  if (!required.length) return pendingWith({ rulesUnusable: true });
+  if (!SHA.test(batch?.testSha ?? '')) return pendingWith({ mismatch: true });
+  if (inventory?.complete !== true || !Array.isArray(inventory.checks)
     || inventory.checks.some(c => !positive(c?.id)) || new Set(inventory.checks.map(c => c.id)).size !== inventory.checks.length)
-    return wait;
+    return pendingWith({ waiting: 'checks_unreadable' });
+  const latestOf = c => runsOfRequired(inventory.checks, c, batch.testSha).reduce((a, check) => (!a || check.id > a.id ? check : a), null);
+  // 在跑看 S 上 Actions App 的全部检查（返修 R1）：四个必需名是汇总作业、needs 分片，分片跑完才建检查，整个分片阶段 S 上只有
+  // *-shard-N 在跑——那是在跑，不是运行没创建。别的 App 钉住的必需名照旧看它自己的最新检查。
+  const inFlight = inventory.checks.some(c => c.head_sha === batch.testSha && c.app?.id === ACTIONS_APP_ID && c.status !== 'completed')
+    || required.some(c => { const latest = latestOf(c); return latest !== null && latest.status !== 'completed'; });
+  // 重跑记录未结（sent/unknown）：裁决等它结；只报是否还有检查在跑，重跑那一次本身在不在跑由上游读（recoveryRunInFlight）。
+  if (batch?.requiredRunRecovery?.length) return pendingWith({ inFlight });
 
   const registered = new Map();
+  let missing = false;
   if (required.some(c => c.pin === ACTIONS_APP_ID)) {
-    if (!Array.isArray(batch.requiredRuns)) return wait;
+    if (!Array.isArray(batch.requiredRuns)) return pendingWith(inFlight ? { inFlight } : { waiting: 'runs_missing' });
     for (const run of batch.requiredRuns) {
       if (!plain(run) || TRAIN_REQUIRED_RUN_FIELDS.some(key => !Object.hasOwn(run, key)) || run.testSha !== batch.testSha
         || run.policyVersion !== batch.policyVersion || !Object.hasOwn(TRAIN_STAGING_WORKFLOWS, run.platform)
         || typeof run.checkName !== 'string' || !run.checkName || !positive(run.runId) || !positive(run.attempt)
-        || registered.has(run.checkName)) return wait;
+        || registered.has(run.checkName)) return pendingWith({ mismatch: true });
       registered.set(run.checkName, { ...Object.fromEntries(TRAIN_REQUIRED_RUN_FIELDS.map(field => [field, run[field]])),
         runId: run.runId, attempt: run.attempt });
     }
-    if (required.some(c => c.pin === ACTIONS_APP_ID && !registered.has(c.context))) return wait;
+    missing = required.some(c => c.pin === ACTIONS_APP_ID && !registered.has(c.context));
   }
 
   const runs = [...registered.values()].sort((a, b) => Buffer.compare(Buffer.from(a.checkName), Buffer.from(b.checkName)));
   const observations = new Map();
-  // 块 B：已结束而没有结论（cancelled/timed_out/stale/startup_failure）、原生作业对得上的项，收进 inconclusive 交上游当拍处理。
-  const inconclusive = [];
-  let pending = false;
+  const inconclusive = [], unsettled = [];
+  let unreadable = null;
   for (const c of required) {
-    const latest = runsOfRequired(inventory.checks, c, batch.testSha).reduce((a, check) => (!a || check.id > a.id ? check : a), null);
-    if (latest?.status !== 'completed') { pending = true; continue; }
+    const latest = latestOf(c);
+    if (latest === null) { missing = true; continue; }
+    if (latest.status !== 'completed') continue;
     if (c.pin !== ACTIONS_APP_ID) {
-      pending ||= latest.conclusion !== 'success';
+      // 别的 App 的必需检查：终态非 success 列车读不出也重跑不了，记一笔“已结束而没有结论”（unsettled 不收它：没有登记的运行）。
+      if (latest.conclusion !== 'success') unsettled.push({ context: c.context, appId: c.pin, checkRunId: latest.id, external: true });
       continue;
     }
     const binding = registered.get(c.context);
+    if (!binding) continue;
+    const term = { ...binding, appId: c.pin, checkRunId: latest.id };
     const workflow = workflowForRun(binding);
     const key = workflow + ':' + binding.runId + ':' + binding.attempt;
     if (!observations.has(key)) {
-      const observed = await Promise.resolve().then(() => github.readTrainRun({ ...binding, workflow })).catch(() => null);
+      const observed = await Promise.resolve().then(() => github.readTrainRun({ ...binding, workflow }))
+        .then(run => ({ run }), error => ({ error: error?.code ?? null }));
       observations.set(key, observed);
     }
     const native = observations.get(key);
-    const jobs = Array.isArray(native?.jobs) ? native.jobs : [];
+    if (native.error !== undefined && !RUN_NOT_AS_REGISTERED.includes(native.error)) { unreadable ??= 'run_unreadable'; continue; }
+    const jobs = Array.isArray(native.run?.jobs) ? native.run.jobs : [];
     const matches = jobs.filter(job => job.checkRunId === latest.id && job.name === c.context
       && job.status === 'completed' && job.conclusion === latest.conclusion);
-    if (matches.length !== 1) { pending = true; continue; }
+    // 原生作业对不上：S 上这条检查证实不了任何结论（块 B′ ②）。
+    if (matches.length !== 1) { unsettled.push(term); continue; }
     if (latest.conclusion === 'success') continue;
-
-    pending = true;
     if (INCONCLUSIVE_CHECKS.has(latest.conclusion)) {
-      inconclusive.push({ ...binding, appId: c.pin, checkRunId: latest.id });
+      inconclusive.push(term);
+      unsettled.push(term);
       continue;
     }
+    // failure 没有终结步骤（或别的终态结论）：证实不了是测试红（块 B′ ①）。
     const steps = Array.isArray(matches[0].steps) ? matches[0].steps.filter(step => step?.name === TRAIN_TERMINAL_STEP) : [];
-    if (latest.conclusion !== 'failure' || steps.length !== 1 || steps[0].status !== 'completed' || steps[0].conclusion !== 'success') continue;
+    if (latest.conclusion !== 'failure' || steps.length !== 1 || steps[0].status !== 'completed' || steps[0].conclusion !== 'success') {
+      unsettled.push(term);
+      continue;
+    }
     try {
-      if (await github.sameTrainWorkflow({ workflow, baseSha: batch.baseSha, testSha: batch.testSha }) !== true) continue;
+      if (await github.sameTrainWorkflow({ workflow, baseSha: batch.baseSha, testSha: batch.testSha }) !== true) { unsettled.push(term); continue; }
       const notes = await github.readCheckAnnotations(latest.id);
       const marker = new RegExp('^[a-z0-9-]+ ' + batch.testSha + '$');
       if (Array.isArray(notes) && notes.some(note => note?.annotation_level === 'failure'
         && note.title === 'Merge train test failure' && marker.test(note.message ?? ''))) {
-        return { reason: TRAIN_LANDING_CHECK_FAILED, runs, evidence: { ...binding, appId: c.pin, checkRunId: latest.id } };
+        return { reason: TRAIN_LANDING_CHECK_FAILED, runs, evidence: term };
       }
-    } catch { /* a provider read cannot prove a terminal failure */ }
+      unsettled.push(term);
+    } catch { unreadable ??= 'evidence_unreadable'; /* a provider read cannot prove a terminal failure */ }
   }
-  return pending ? (inconclusive.length ? { ...wait, inconclusive } : wait) : { reason: null, runs };
+  // R4：终结红在循环里一遇到就返回 FAILED，排在下面在跑、读不出、运行未齐这几种返回之前（别的运行还在跑也当拍踢/拆）。
+  if (inFlight) return pendingWith({ inFlight: true });
+  if (unreadable) return pendingWith({ waiting: unreadable });
+  if (missing) return pendingWith({ waiting: 'runs_missing' });
+  if (unsettled.length) return pendingWith({ inFlight: false, unsettled: unsettled.filter(term => !term.external),
+    ...(inconclusive.length ? { inconclusive } : {}) });
+  return { reason: null, runs };
 }
 
 const requiredLists = rules => Array.isArray(rules) ? rules.filter(r => r.type === 'required_status_checks') : [];
