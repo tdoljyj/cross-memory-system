@@ -613,15 +613,21 @@ async function checkQueueBehindBatch({ pending, command, job, github, train, mai
     if (!member || riding.has(member.pr)) continue;
     const observation = await observeSharedMember({ member, job, github, train, baseSha: mainSha, boarding: true });
     if (observation.boarding) continue;
-    let reason = observation.reason ?? null;
+    let reason = observation.reason ?? null, changedFiles = [];
     if (!reason && observation.ready && observation.protectedPaths?.length && SHA.test(observation.testMergeSha ?? '')) {
       const testMerge = await github.readGitCommit(observation.testMergeSha);
       if (testMerge?.parents?.length === 2 && testMerge.parents[0] === mainSha && testMerge.parents[1] === member.headSha) {
         const files = await protectedFilesChanged({ github, member, paths: observation.protectedPaths, testSha: observation.testMergeSha });
-        if (files.length) reason = 'FRONT_NEEDS_MAIN_MERGE';
+        if (files.length) { reason = 'FRONT_NEEDS_MAIN_MERGE'; changedFiles = files; }
       }
     }
-    if (reason) { fx.n++; await train.returnMember({ member, baseSha: mainSha, reason }); }
+    if (!reason) continue;
+    // merge_slot_return 的请求只带摘要（服务端入参白名单不收文件名），文件清单走运行时自己的本地端口（托管入口的 noteReturn，
+    // 拍末对账写进 kooyumi-train-status 的 released）；没有这个端口或它出错都只是不带文件名，不挡退回。
+    if (changedFiles.length && typeof train.noteReturn === 'function')
+      try { train.noteReturn({ member, reason, changedFiles: changedFiles.slice(0, 50) }); } catch { /* 只是显示 */ }
+    fx.n++;
+    await train.returnMember({ member, baseSha: mainSha, reason });
   }
 }
 

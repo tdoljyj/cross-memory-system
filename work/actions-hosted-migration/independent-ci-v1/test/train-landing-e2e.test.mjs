@@ -2829,6 +2829,8 @@ test('叠批块 1 ①：批 1 等检查中，队里受保护 PR 落后 main 且�
   const check = w.statusOf(42, TRAIN_MEMBERS[1].headSha);
   assert.deepEqual([check?.status, check?.conclusion, check?.json.state, check?.json.reason],
     ['completed', 'failure', 'released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(check));
+  // 修前红：漂移预判退回走 merge_slot_return（请求里只有摘要），文件清单到不了拍末对账，next 里没有文件名。
+  assert.ok(check.json.next.includes(PROTECTED_X), `next 列出 main 上被改过的受保护文件：${check.json.next}`);
   assert.equal(w.statusOf(41, TRAIN_MEMBERS[0].headSha)?.json.state === 'released', false, '批 1 的成员没有被写成退回');
 });
 

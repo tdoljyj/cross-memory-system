@@ -1692,7 +1692,7 @@ test('T3 定时拍推了暂存：留下 schedule_progress 记录“本该触发�
 // 块 C1（PLAN-train-v3-converged-20261202 第 1 节第 1、5、6 条）：一拍内循环到无事可做；退回评论用独立标记，不被上车门评论覆盖；
 // 评论写失败进拍输出（commentFailures），不让这一拍变红。修前红：steps / commentFailures 不存在，退回评论与上车评论同标记互相覆盖。
 
-// C1-a 同拍重组：单成员批（受保护层只组一个）一项终结红 → 当拍踢出（R4：不再批级重跑）；同一拍里为队里的下一 PR 组出新批。
+// C1-a 同拍重组：单成员批（两个 PR 改同一受保护文件，只组一个）一项终结红 → 当拍踢出（R4：不再批级重跑）；同一拍里为队里的下一 PR 组出新批。
 test('C1-a 一拍内循环：确认红踢出单成员批后，同一拍为队里下一 PR 组出新批', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0], MEMBERS[1]], paths: { 41: [PROTECTED_FILE], 42: [PROTECTED_FILE] } });

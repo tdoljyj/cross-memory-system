@@ -188,7 +188,7 @@ const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admis
 // boarding: the policy's boarding list (merge-admission-policy.mjs, BOARDING_DEFAULT until the policy file names one).
 // gate（块 V1）：每判完一个成员的上车门回调一次 { pr, headSha, lines }（lines 空即已过），拍末写列车状态检查用；缺省不回调。
 export async function hostedTrainTick({ transport, github, landing, job, layerOfPaths, executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT,
-  clock = Date.now, live = () => {}, gate = null }) {
+  clock = Date.now, live = () => {}, gate = null, noteReturn = null }) {
   const config = transport?.config;
   if (typeof transport?.command !== 'function' || !config || typeof layerOfPaths !== 'function'
     || !(Number.isSafeInteger(executorAppId) && executorAppId > 0) || !Array.isArray(boarding) || boarding.length === 0)
@@ -206,7 +206,9 @@ export async function hostedTrainTick({ transport, github, landing, job, layerOf
         try { gate({ pr: input.member.pr, headSha: input.member.headSha, lines: [...verdict.lines] }); } catch { /* 只是显示 */ }
       }
       return verdict;
-    } };
+    },
+    // 叠批块 1：漂移预判退回（K/ train-maintenance.mjs#checkQueueBehindBatch）的受保护文件清单；只记，拍末对账用。
+    noteReturn: input => { if (typeof noteReturn === 'function') noteReturn(input); } };
   const trainV2 = sharedTrainRuntime({ transport, batchEffects, admission: HOSTED_ADMISSION, github, job, live, executorAppId });
   const stage10 = await runTrain({ job, github, native: {}, landing, trainV2, admission: HOSTED_ADMISSION, live, assertLive: live, clock,
     trainLanding: HOSTED_TRAIN_LANDING, ...executor });
@@ -282,7 +284,8 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   const progressed = [], steps = [];
   let stepActions = [];
   // 块 V1：本拍看到的批视图（按 batchId，取最后一次）与结清事件（退队/回队、对分），拍末对账写列车状态检查用。只记，不改任何请求或回复。
-  const observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [] };
+  const observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [],
+    returnFiles: new Map() };
   const remember = view => {
     if (typeof view?.batchId === 'string' && Array.isArray(view.members)) observed.views.set(view.batchId, structuredClone(view));
   };
@@ -298,12 +301,14 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
     }
   } } : t;
   const gate = ({ pr, headSha, lines }) => observed.gates.set(`${pr}@${headSha}`, { pr, headSha, lines });
+  const noteReturn = ({ member, changedFiles }) => observed.returnFiles.set(`${member.pr}@${member.headSha}`,
+    Array.isArray(changedFiles) ? changedFiles.filter(file => typeof file === 'string') : []);
   try {
     let result = null;
     for (let step = 0; step < HOSTED_TICK_MAX_STEPS; step++) {
       stepActions = [];
       result = await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, clock, live,
-        gate });
+        gate, noteReturn });
       steps.push({ stage10: result.stage10, stage8: result.stage8 ?? null, reason: result.reason ?? null, actions: [...stepActions] });
       for (const h of Array.isArray(result.facts?.held) ? result.facts.held : []) observed.held.set(`${h.pr}@${h.headSha}`, h);
       const front = result.facts?.openFrontBatch;
@@ -402,7 +407,8 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
       try {
         const pull = await github.readPullRequest(member.pr);
         if (pull?.state === 'open' && pull.head?.sha === member.headSha)
-          events.push({ kind: 'cleanup', reason: 'FRONT_NEEDS_MAIN_MERGE', batch: { batchId: null, members: [member] }, blocked: member, files: [] });
+          events.push({ kind: 'cleanup', reason: 'FRONT_NEEDS_MAIN_MERGE', batch: { batchId: null, members: [member] }, blocked: member,
+            files: observed.returnFiles?.get(`${member.pr}@${member.headSha}`) ?? [] });
       } catch (e) { failed(member.pr, e); }
     }
     const evidence = {};
