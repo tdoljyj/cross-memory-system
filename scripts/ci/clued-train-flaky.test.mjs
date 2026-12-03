@@ -251,3 +251,48 @@ test('F7 第 2 次尝试成功：上一尝试的 failed 行并入为 flaky；第
   assert.deepEqual(bad.records().map(({ source, events }) => [source, events]),
     [['run:47:1', []], ['run:47:2', []]]);
 });
+
+// ---- K10 / A2 逃逸计数：affectedEscape 只在 affected-tests 绿且成员合格时给出记录，其余一律 null、不抛 ----
+const AHEAD = 'a'.repeat(40);
+const AFAILED = [{ kind: 'failed', suite: 'ci-suites', file: 'apps/x/a.test.mjs', path: ['suite', 'case'], fingerprint: '0123456789abcdef' }];
+
+test('A2 ① affected-tests 绿、单成员红：记 PR、失败用例、改动文件', async () => {
+  const { affectedEscape } = await load();
+  assert.deepEqual(affectedEscape({ affected: 'success', pr: 7, headSha: AHEAD, failed: AFAILED, files: ['apps/x/a.mjs'] }),
+    { kind: 'affected_escape', pr: 7, headSha: AHEAD, failed: [{ suite: 'ci-suites', file: 'apps/x/a.test.mjs', path: ['suite', 'case'] }], files: ['apps/x/a.mjs'] });
+});
+
+test('A2 ② affected 不是绿（红、未完成、缺失、读不到）：不记', async () => {
+  const { affectedEscape } = await load();
+  for (const affected of ['failure', 'pending', 'missing', null, undefined, 'SUCCESS'])
+    assert.equal(affectedEscape({ affected, pr: 7, headSha: AHEAD, failed: AFAILED, files: [] }), null, String(affected));
+});
+
+test('A2 ③ 输入残缺不抛：返回 null 或空清单', async () => {
+  const { affectedEscape } = await load();
+  assert.equal(affectedEscape({ affected: 'success', pr: 0, headSha: AHEAD }), null);
+  assert.equal(affectedEscape({ affected: 'success', pr: 7, headSha: 'x' }), null);
+  assert.equal(affectedEscape(undefined), null);
+  assert.deepEqual(affectedEscape({ affected: 'success', pr: 7, headSha: AHEAD, failed: [null, 3], files: [1] }).failed, []);
+});
+
+test('A2 ④ logAffectedEscape 一行 JSON；null 不写；log 抛错不外抛', async () => {
+  const { affectedEscape, logAffectedEscape } = await load();
+  const lines = [];
+  logAffectedEscape(l => lines.push(l), affectedEscape({ affected: 'success', pr: 7, headSha: AHEAD }));
+  logAffectedEscape(l => lines.push(l), null);
+  assert.equal(lines.length, 1);
+  assert.equal(JSON.parse(lines[0]).affected_escape.pr, 7);
+  assert.doesNotThrow(() => logAffectedEscape(() => { throw new Error('x'); }, { pr: 1 }));
+});
+
+test('A2 ⑤ 列车端口 noteEscape：照传成员；缺端口或端口抛错只“不做”', async () => {
+  const { noteAffectedEscape } = await import('../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-maintenance.mjs');
+  const seen = [];
+  const info = { member: { pr: 7, headSha: AHEAD }, testSha: 'b'.repeat(40), evidenceDigest: `sha256:${'c'.repeat(64)}` };
+  assert.equal(await noteAffectedEscape({ noteEscape: async i => { seen.push(i); } }, info), true);
+  assert.deepEqual(seen, [info]);
+  assert.equal(await noteAffectedEscape({}, info), false);
+  assert.equal(await noteAffectedEscape({ noteEscape: () => { throw new Error('boom'); } }, info), false);
+  assert.equal(await noteAffectedEscape({ noteEscape: async () => { throw new Error('boom'); } }, info), false);
+});

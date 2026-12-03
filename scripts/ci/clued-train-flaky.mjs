@@ -153,3 +153,22 @@ export async function recordTrainFlaky({ actions, rpc, repository, log }) {
     return events;
   }
 }
+
+// K10 / A2 逃逸计数（PLAN-pr-to-merge-latency-20261202 §2 A2）：对分最后定位到单个红成员，而这个成员 head 上的 affected-tests 是绿的，
+// 记一条 affected_escape（PR、失败用例、改动文件）。affected 只认 'success'（调用方从已读过的上车门检查结果取，不新增 GitHub 读取）；
+// 读不到、不是绿、PR 或 head 不合格都返回 null——辅助功能出错只“不做”，不抛、不挡合入。
+// failed：S 上该成员红的用例（flakyEvents 里 kind=failed 的行，或同形状的 { suite, file, path }）；files：成员的改动文件。
+export function affectedEscape({ affected, pr, headSha, failed, files } = {}) {
+  try {
+    if (affected !== 'success' || !Number.isSafeInteger(pr) || pr < 1 || !SHA.test(headSha ?? '')) return null;
+    const cases = (Array.isArray(failed) ? failed : []).filter(c => c && typeof c.file === 'string' && c.file !== '' && Array.isArray(c.path))
+      .slice(0, 50).map(c => ({ ...(typeof c.suite === 'string' ? { suite: c.suite } : {}), file: c.file, path: c.path.map(String) }));
+    const changed = (Array.isArray(files) ? files : []).filter(f => typeof f === 'string' && f !== '').slice(0, 200);
+    return { kind: 'affected_escape', pr, headSha, failed: cases, files: changed };
+  } catch { return null; }
+}
+
+// 一行日志（与 { flaky: counts } 同一处记）；每条逃逸之后登记缺陷、补依赖边由人按这一行做。
+export function logAffectedEscape(log, record) {
+  try { if (record) log(JSON.stringify({ affected_escape: record })); } catch { /* 只是记录 */ }
+}
