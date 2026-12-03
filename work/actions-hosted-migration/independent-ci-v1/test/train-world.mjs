@@ -120,7 +120,12 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   // rerunLag（V0，12-03 #1482 的形状）：重跑 POST 成功后 GitHub 还没切到第 2 次尝试，紧接着读第 2 次尝试抛一次 train_run_unconfirmed。
   rerunLag = false,
   // runsNeverCreated（块 B′，PLAN-train-f-leftovers-20261203 B）：推了暂存而 GitHub 始终没有为 S 建出必需运行（S 上没有任何检查）。
-  runsNeverCreated = false } = {}) {
+  runsNeverCreated = false,
+  // shardsOnly（块 B′ 返修 R1，生产形状）：四个必需名都是汇总作业，needs 分片，分片跑完才建检查（clued-required-tests.yml、
+  // clued-required-tests-windows.yml）。分片阶段 S 上只有 Actions App 的 *-shard-1 在跑，还没有任何必需名的检查。
+  shardsOnly = false,
+  // attempt2ReadFails（返修 R3）：读第 2 次（及以后）尝试一律抛读错误（github_http_502，网络等），不是“对不上”。
+  attempt2ReadFails = false } = {}) {
   const RULES = rulesFor(app);
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
@@ -153,7 +158,8 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     runAttempts.set(runIds.linux, 1);
     runAttempts.set(runIds.windows, 1);
     const list = [...ACTIONS_CHECKS.map(([name, platform]) => {
-        const check = { id: ++nextCheck, name, head_sha: testSha, app: { id: ACTIONS }, status: 'in_progress', conclusion: null, platform };
+        const check = { id: ++nextCheck, name: shardsOnly ? `${name}-shard-1` : name, head_sha: testSha, app: { id: ACTIONS },
+          status: 'in_progress', conclusion: null, platform };
         runOf.set(check.id, runIds[platform]);
         return check;
       })];
@@ -212,6 +218,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     // 同真实端口（src/github.mjs readTrainRun）：要读的尝试不是运行当前的尝试即抛 train_run_unconfirmed。
     async readTrainRun({ runId, attempt, testSha }) {
       if (lagging && attempt >= 2) { lagging = false; throw Object.assign(new Error('train_run_unconfirmed'), { code: 'train_run_unconfirmed' }); }
+      if (attempt2ReadFails && attempt >= 2) throw Object.assign(new Error('github_http_502'), { code: 'github_http_502' });
       if (runAttempts.get(runId) !== attempt) throw Object.assign(new Error('train_run_unconfirmed'), { code: 'train_run_unconfirmed' });
       return { actorId: 337003645, triggeringActorId: attempt >= 2 ? 41898282 : 337003645,
         status: retryQueued && attempt >= 2 ? 'queued' : 'completed', runAttempt: attempt,

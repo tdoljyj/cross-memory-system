@@ -461,7 +461,8 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
     // V0（PLAN-train-verdict-on-pr-20261203 §1.3，12-03 #1482）：登记的第 1 次尝试已不是当前尝试而服务端没有重跑记录——重跑发出了、
     // 当拍没读到新尝试、没登记上。当前尝试是 github-actions[bot] 触发的第 2 次即补登记，同拍接着观察它；否则裁决永远读成 pending。
     if (unconfirmed && prior.length) {
-      adopted = await adoptLandedRerun({ write, github, handle, batch, run: prior[0] }) !== null || adopted;
+      const reply = await adoptLandedRerun({ write, github, handle, batch, run: prior[0] });
+      adopted = reply !== null && reply !== 'waiting' || adopted;
       continue;
     }
     if (!Number.isSafeInteger(observed?.actorId) || observed.actorId < 1) continue;
@@ -624,10 +625,13 @@ export function parallelBisectResult({ split, members, baseSha, batch, batchKey 
 // A re-run of the failed jobs that landed while the server has no recovery row for it (the reply was unclear, or the new attempt
 // could not be read yet when it was sent): the registered attempt is no longer current and the next one was triggered by
 // github-actions[bot] (the workflow's own token, ours). Reserve+send its recovery row -> the send reply; any other shape -> null.
+// 返修 R3：读第 2 次尝试出错（网络等）只是这一拍没读到 → 'waiting'，下一拍再读；只有读到了而它不是 bot 触发的那一次 → null（作废）。
 async function adoptLandedRerun({ write, github, handle, batch, run }) {
   const attempt = run.attempt + 1;
-  const retried = await github.readTrainRun({ runId: run.runId, attempt, testSha: batch.testSha,
-    workflow: TRAIN_STAGING_WORKFLOWS[run.platform] }).catch(() => null);
+  let retried;
+  try {
+    retried = await github.readTrainRun({ runId: run.runId, attempt, testSha: batch.testSha, workflow: TRAIN_STAGING_WORKFLOWS[run.platform] });
+  } catch { return 'waiting'; }
   if (retried?.runAttempt !== attempt || retried.triggeringActorId !== GITHUB_ACTIONS_BOT_ID) return null;
   const row = { ...handle, runId: run.runId, attempt, actorId: GITHUB_ACTIONS_BOT_ID, testSha: batch.testSha };
   await write('required_run_recovery_reserve', row);

@@ -318,13 +318,14 @@ const workflowForRun = run => run.checkName.startsWith('hosted-')
 const TRAIN_TERMINAL_STEP = 'Confirm merge train test failure';
 
 // 块 B′（PLAN-train-f-leftovers-20261203 B）：pending 一律带形状，上游据此当拍处理，不再有“说不清在等什么”的 pending：
-//   { reason: PENDING, inFlight: true }   有必需检查还在排队或在跑（等）；
+//   { reason: PENDING, inFlight: true }   S 上有 Actions 检查（含分片）或别的 App 的必需检查还在排队或在跑（等）；
 //   { reason: PENDING, inFlight: false, unsettled, inconclusive? }
 //                                          都已结束而没有结论：unsettled 是终态非 success 或证据对不上的那些（登记的运行，上游重跑一次
 //                                          或作废），inconclusive 是其中 cancelled/timed_out/stale/startup_failure 且原生作业对得上的；
 //   { reason: PENDING, waiting: code }     观察未齐（TRAIN_CHECKS_WAITING，等）：checks_unreadable（S 的检查清单读不全）、
 //                                          run_unreadable / evidence_unreadable（读原生运行、注解时网络等出错）、
-//                                          runs_missing（有必需名在 S 上没有登记的运行或没有检查：运行始终没创建，上游 60 分钟兜底）；
+//                                          runs_missing（有必需名在 S 上没有登记的运行或没有检查，且 S 上没有任何 Actions 检查在跑：
+//                                          运行始终没创建，上游 60 分钟兜底）；
 //   { reason: PENDING, mismatch: true }    登记的运行或 S 与批对不上（服务端保证一致，出现即这批的记录坏了，列车按链不符作废）；
 //   { reason: PENDING, rulesUnusable: true } main 的规则里除列车封签外没有必需检查（不是这批的事，列车出声判红）；
 //   { reason: TRAIN_LANDING_RULES_MISSING }  必需检查读不出该认哪个 App 的（同上）。
@@ -348,7 +349,10 @@ export async function exactTrainChecksDecision({ rules, inventory, batch, github
     || inventory.checks.some(c => !positive(c?.id)) || new Set(inventory.checks.map(c => c.id)).size !== inventory.checks.length)
     return pendingWith({ waiting: 'checks_unreadable' });
   const latestOf = c => runsOfRequired(inventory.checks, c, batch.testSha).reduce((a, check) => (!a || check.id > a.id ? check : a), null);
-  const inFlight = required.some(c => { const latest = latestOf(c); return latest !== null && latest.status !== 'completed'; });
+  // 在跑看 S 上 Actions App 的全部检查（返修 R1）：四个必需名是汇总作业、needs 分片，分片跑完才建检查，整个分片阶段 S 上只有
+  // *-shard-N 在跑——那是在跑，不是运行没创建。别的 App 钉住的必需名照旧看它自己的最新检查。
+  const inFlight = inventory.checks.some(c => c.head_sha === batch.testSha && c.app?.id === ACTIONS_APP_ID && c.status !== 'completed')
+    || required.some(c => { const latest = latestOf(c); return latest !== null && latest.status !== 'completed'; });
   // 重跑记录未结（sent/unknown）：裁决等它结；只报是否还有检查在跑，重跑那一次本身在不在跑由上游读（recoveryRunInFlight）。
   if (batch?.requiredRunRecovery?.length) return pendingWith({ inFlight });
 

@@ -1375,6 +1375,71 @@ test('B′ 保持绿：仍有运行在跑、10 分钟：不重跑、不作废、
   assert.equal(hostedEntry.hostedTickFailure(tick), null, JSON.stringify(tick));
 });
 
+// 块 B′ 返修 R1（独审）：生产上四个必需名都是汇总作业、needs 分片，分片跑完才建检查。整个分片阶段 S 上只有 Actions App 的
+// *-shard-N 在跑、没有任何必需名的检查：这是“在跑”，不是“运行没创建”，过 60 分钟也不作废、不报红。
+// 修前红：inFlight 只看必需名，判成 inFlight=false + runs_missing，61 分钟按 TRAIN_CHECK_UNDETERMINED 作废。
+test('B′ R1 分片阶段 S 上只有分片在跑、超 60 分钟：不作废、不报红、批仍在等检查', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], shardsOnly: true });
+  await hostedTick(w, []);
+  assert.equal(w.batch?.state, 'waiting_checks');
+  assert.ok(w.checks.get(w.refs.staging).every(c => c.app.id === ACTIONS && c.status === 'in_progress' && /-shard-1$/.test(c.name)));
+  w.batch.checksStartedAt = iso(NOW - 61 * 60_000);
+  const tick = await hostedTick(w, [], { full: true });
+  assert.deepEqual(w.effects.cleanups, [], JSON.stringify(tick));
+  assert.equal(hostedEntry.hostedTickFailure(tick), null, JSON.stringify(tick));
+  assert.equal(w.batch?.state, 'waiting_checks');
+});
+
+// R1 的 C5 形状：Linux 三个汇总检查已绿，Windows 的必需名还没建出来、只有它的分片在跑，超 60 分钟：不作废、不重跑、不报红。
+test('B′ R1 一个平台已出汇总、另一平台只有分片在跑、超 60 分钟：不作废、不重跑', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.batch.checksStartedAt = iso(NOW - 61 * 60_000);
+  for (const check of w.checks.get(S)) {
+    if (check.platform === 'windows') Object.assign(check, { name: 'ci-suites-windows-shard-1', status: 'in_progress', conclusion: null });
+    else Object.assign(check, { status: 'completed', conclusion: 'success', completed_at: iso(NOW - 60_000) });
+  }
+  const tick = await hostedTick(w, [], { full: true });
+  assert.deepEqual(w.effects.cleanups, [], JSON.stringify(tick));
+  assert.equal(w.effects.reruns, 0);
+  assert.equal(hostedEntry.hostedTickFailure(tick), null, JSON.stringify(tick));
+  assert.equal(w.batch?.state, 'waiting_checks');
+});
+
+// R1 的 C7″ 形状：分片在跑、未定时钟缺失：属于在跑，不判 TRAIN_CHECK_UNDETERMINED_CLOCK_MISSING。修前红：判成 runs_missing 而报红。
+test('B′ R1 分片在跑、未定时钟缺失：不报红', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], shardsOnly: true });
+  await hostedTick(w, []);
+  assert.equal(w.batch.checksStartedAt, undefined);
+  const tick = await hostedTick(w, [], { full: true });
+  assert.deepEqual(w.effects.cleanups, []);
+  assert.equal(hostedEntry.hostedTickFailure(tick), null, JSON.stringify(tick));
+});
+
+// 块 B′ 返修 R3（独审）：登记的第 1 次尝试已不是当前尝试（重跑已落地、服务端没记录），补登记时读第 2 次尝试出读错误（网络等）：
+// 读出错只是“这一拍没读到”，按等待处理，不作废；只有读到了、且触发者不是 github-actions[bot] 才作废。
+// 修前红：adoptLandedRerun 的 .catch(() => null) 把读失败变成 'undetermined'，当拍 TRAIN_CHECK_UNDETERMINED。
+test('B′ R3 补登记时读第 2 次尝试出读错误：这一拍不作废', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], retryCancelled: true, attempt2ReadFails: true });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.batch.checksStartedAt = iso(NOW - 10 * 60_000);
+  for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
+    conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 60_000) });
+  const runId = await w.github.readTrainStagingRun({ testSha: S, workflow: TRAIN_STAGING_WORKFLOWS.linux });
+  await w.github.rerunTrainRun({ runId });
+  assert.equal(w.effects.reruns, 1, '重跑已在 GitHub 上落地（服务端没有记录）');
+  const tick = await hostedTick(w, [], { full: true });
+  assert.deepEqual(w.effects.cleanups, [], JSON.stringify(tick));
+  assert.equal(w.effects.reruns, 1, '不再发重跑');
+  assert.equal(w.batch?.state, 'waiting_checks');
+});
+
 // S6 (T7 的列车侧)：一拍里对 queue 前 10 项与未结批成员依次发 queue_action_acquire(claim_lease_extend)、claim_lease_extend(120)、work_release。
 test('S6 列车每拍给队列成员与在批成员续租 120 分钟；任一步被拒不影响这一拍', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
