@@ -365,24 +365,26 @@ HOSTED_SCAFFOLD_SOURCE = "61b65d61"
 HOSTED_SCAFFOLD_PREFIX = "hosted-"
 HOSTED_SCAFFOLD_JOBS = {
     "hosted-required.yml": {
-        # Task 788c2598：说明协议 v2 的 staging push 跳过托管作业（was 2f80faac…）。
-        "control_sha256": "6aef517687464cb885a6eb1a49fdecf22e9bc542bea60a93d815e47a24919d86",
+        # 缺陷 216：去掉 clued-train/staging push 触发（was 6aef5176…）。
+        # 块 D（任务 1c677eab）：重套件 9 个作业 if: false、文件头加块 D 说明（was 63de8564…；9 个作业 was a063413d…、3433a114…、
+        # 9ff902d7…、d3999830…、536c0f90…、904c4acb…、75ebbe40…、631d2d44…、d0581774…，按下列顺序）。
+        "control_sha256": "caf247d1803d1abc3e6890dd7a10b32ad190ddac18e2352617dfaf1e69651a46",
         "jobs": {
             # Task 788c2598：12 个作业都在协议 v2 的 staging push 上跳过（was a854461e…, d4e57974…,
             # 333a1966…, e94c5620…, 93216a63…, 24e2cf81…, 3a212b51…, 4e9fc891…, ddc24fc7…,
             # 5f197a5d…, 1626d64a…, 86692591…，按下列顺序）。
             # Task 9037d5d5：Prepare declared Git 的各 Ubuntu 套件改从 runner 自己的 apt 源读（was 0c680d8c…；该步的锚点在此作业，
             # 其余作业经 *prepare-linux-git 别名引用，字节不变）。
-            "clued-cloud-tests-shard": "a063413d40119eb96496a3f660f2e23c9febb750162e255b310b7056944c161d",
-            "clued-cloud-tests": "3433a114f199e01f5090c8451590800bfa787fba8f7ce9058023a5da4c1f189c",
-            "ci-suites-shard": "9ff902d7744f0fdca55773813fe9231496704c2c688617ca94941b0de453a603",
-            "ci-suites": "d399983081dfaae15c60fb914459b36527232bdf05afe446bd86ee28d913d55a",
+            "clued-cloud-tests-shard": "86cf9cce22286e678640fd5cde027903da86fb63086d06918d512cd7f03236b1",
+            "clued-cloud-tests": "d7580cb6defaee9937aae779c2a5bcf06899502de415ef74ba76dd18f7c336ea",
+            "ci-suites-shard": "cee5ae74072f8c576a42e71b7d937bb2c724a8318935c14e730cc4deccd1bfd1",
+            "ci-suites": "afe3d317d37e26a5cd58b24632de054a30700f5c3515d1d48bda345fc4fb7c5e",
             # Task daccd632：迁移验证分片上限 30→90（改可信入口的 PR 同片跑两遍；was d64f0ca4…）。
-            "migration-verify-shard": "536c0f904cba5adfa118d2b58bdee90c05e64e14b36733559614d20f201500e6",
-            "migration-verify": "904c4acb48620fc80956c1d6b12af3da6e3affd75ddef7678cfa95d9d2ad848a",
-            "ci-suites-windows-shard": "75ebbe40b2d3a0c5a3fa2a1a72b49a3928abe320726e135d39db4584b61411f6",
-            "ci-suites-windows": "631d2d443a0c9720a84e33338a2a02c08bf73cb6542a0ecdca7843b566e33c1f",
-            "ci-suites-windows-duration": "d0581774f88dedf3c980a10377fdaccf1ab8ec39a5d1fa0a72a9250c08c3a2e1",
+            "migration-verify-shard": "6ea19138287a575104206e43f03a33988a4a7f4246b039a63404af11e683ff4e",
+            "migration-verify": "d6e7de8b0b074d82275d575ae76ec30c370ed27a79f4e6793f099bdb5b7c722d",
+            "ci-suites-windows-shard": "415c5431ecb0eaa1664b76b60a341581fcc752abcea727352762d9f205c096bf",
+            "ci-suites-windows": "5392cf90fd65a857e262df79f9aff7be59ec9f505423fc9a43047bfa6b688d4d",
+            "ci-suites-windows-duration": "6f387c8508b21889e264b50447dca589056bb109d280d3332ef3f1a4f9434540",
             "gitleaks": "4aec37f332fbbd15309c91abf88dcf4b96d84105d3e694724865f38cda5912c9",
             "trivy": "f62038d822d80a59d8a4f12aca7abd3882e494ecc2adbe248228e02062bf5c9d",
             "contract-placement": "e1bed7f2f549b4ba1c9bf8a425f9510bac4303cbbf3c6d577b44078ada69f1c1"
@@ -431,7 +433,7 @@ HOSTED_SCAFFOLD_JOBS = {
 # not have, so that file's jobs run on LONG_TERM_HOSTED_RUNNERS' label, the same as hosted-required.yml's light jobs.
 LONG_TERM_HOSTED_SOURCE = "3ba39ac0"
 LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
-LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04"}
+LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04"}
 LONG_TERM_HOSTED_JOBS = {
     "clued-train-hosted.yml": {
         # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
@@ -442,11 +444,21 @@ LONG_TERM_HOSTED_JOBS = {
         }
     },
     "clued-boarding.yml": {
-        "control_sha256": "9cae55bb78b25edcf5b016e0cff6c9563b9c8458ad35648cab86985039ffd312",
+        # E1（PLAN-pr-to-merge-latency-20261202 §2）: the trivy job scans the PR's base and head and judges only the new
+        # HIGH/CRITICAL findings (was control 9cae55bb…, trivy 8de51f1f…; gitleaks and contract-placement keep their bytes).
+        "control_sha256": "baaac23d2686b95c726369f325cc1221db0096a9413176772209fa384c51a787",
         "jobs": {
             "gitleaks": "500793777df0ebdcd22e47346f930219c106e8908e82dc7cb474a5e84bad20cf",
-            "trivy": "8de51f1fde5e4e64593ce9287f355226cd7d2a9eed0a431a1c44c0a3176ac955",
+            "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee"
+        }
+    },
+    # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
+    # vulnerabilities (schedule + dispatch, the fixed-title issue "main 依赖漏洞（clued-vuln-scan）").
+    "clued-vuln-scan.yml": {
+        "control_sha256": "af59ecb4f8d137cdf752ae62fa20e5024462fd3e560e9e3107eef3955dca8e86",
+        "jobs": {
+            "scan": "5e7f7f963038aae4719ec4200574a74a7be40aeb6ddc4502acea2f6844043ddf"
         }
     }
 }
@@ -479,12 +491,16 @@ SINGLE_POOL_SOURCE = "3ba39ac0"
 SINGLE_POOL_PLACE_JOB = "place"
 SINGLE_POOL_ROUTE = re.compile(r"^\$\{\{ fromJSON\(needs\.place\.outputs\.(?:linux|linux_docker|windows)\) \}\}$")
 SINGLE_POOL_CONDITION = "needs.place.outputs.run == 'true'"
+# Defect 216: each placed job is a matrix of shards; the required name is carried by <job>-verdict, which waits for place
+# and that one job, runs whenever place said run, and takes the Linux route place chose.
+SINGLE_POOL_VERDICT_CONDITION = "always() && needs.place.outputs.run == 'true'"
+SINGLE_POOL_VERDICT_NEEDS = re.compile(r"^\[place, ([a-z0-9-]+)\]$")
 SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public' || github.ref == "
                              "'refs/heads/clued-train/staging-hosted') && 'ubuntu-slim' || "
                              "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}")
 SINGLE_POOL_PLACEMENT = {
-    "clued-required-tests.yml": "aa6fb90e13e9518d946c94ddc95f7fce41127d2132ca1696032e59861a03b7d3",
-    "clued-required-tests-windows.yml": "7689a7296ca3a2c9b98617a2dac0869082bd935e09c6686a16891e7b6724b326",
+    "clued-required-tests.yml": "8358c0eca08676aa1ec085c4513896762c886ef8055486f182348fe55b47ce3f",
+    "clued-required-tests-windows.yml": "5bf601a17c36d5e0d4914567d25a1db727fa4ba52fbf1e6d913a4ba199b508c3",
 }
 
 # Exact local Source-candidate successors only. The original 42 debt rows,
@@ -939,6 +955,12 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
                     and scalar(fields[job_id].get("needs", "")) == SINGLE_POOL_PLACE_JOB
                     and scalar(fields[job_id].get("if", "")) == SINGLE_POOL_CONDITION):
                 kind = "placed"
+            elif (filename in SINGLE_POOL_PLACEMENT and kind == "unknown" and "uses" not in fields[job_id]
+                    and SINGLE_POOL_ROUTE.fullmatch(fields[job_id].get("runs-on", "").strip())
+                    and scalar(fields[job_id].get("if", "")) == SINGLE_POOL_VERDICT_CONDITION
+                    and (verdict := SINGLE_POOL_VERDICT_NEEDS.fullmatch(scalar(fields[job_id].get("needs", ""))))
+                    and job_id == verdict[1] + "-verdict" and verdict[1] in fields):
+                kind = "placed-verdict"
             legacy_hash = entry["jobs"].get(job_id) if entry else None
             if legacy_hash:
                 observed.add((filename, job_id))
@@ -1006,7 +1028,7 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
                         reject(filename, "local call target is not the job's own workflow file in this tree", job_id)
             if kind == "unknown":
                 reject(filename, "unknown, dynamic, reusable or mixed runner route is prohibited", job_id)
-            elif kind in {"placed", "place", "local-call"}:
+            elif kind in {"placed", "placed-verdict", "place", "local-call"}:
                 pass
             elif kind != "self-hosted":
                 if not legacy_hash and not owner_hash and not scaffold_hash and not place_hash and not long_term_hash:

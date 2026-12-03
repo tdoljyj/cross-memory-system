@@ -5,8 +5,12 @@ name: clued-boarding
 # only when these jobs are green on its head (the boarding list in scripts/ci/merge-admission-policy.mjs names them by workflow file,
 # job and App); they are not a ruleset's required checks and do not run on the composed S (clued-required-tests.yml runs the tests
 # there). Their finishing is a trigger of clued-train-hosted.yml.
-# - The steps are hosted-required.yml's hosted-gitleaks, hosted-trivy and hosted-contract-placement jobs, byte for byte; while that
-#   scaffold runs, the boarding list accepts its jobs too (v3 §4.2, the cutover).
+# - The gitleaks and contract-placement steps are hosted-required.yml's hosted-gitleaks and hosted-contract-placement jobs,
+#   byte for byte (hosted-required.test.mjs); while that scaffold runs, the boarding list accepts its jobs too (v3 §4.2,
+#   the cutover). The trivy job keeps hosted-trivy's tree checks, DB preparation, Secrets and Misconfiguration, but its
+#   vulnerability verdict is only what this pull request adds to its base (scripts/ci/trivy-new-findings.mjs, taken from
+#   the base commit): the vulnerabilities already on main are registered daily by clued-vuln-scan.yml (PLAN-pr-to-merge-
+#   latency-20261202 §2 E1, 修订 13), never re-red on every pull request.
 # - Hosted machines are thrown away after each job: no admission gate, no secret, no environment, no id-token, read-only token,
 #   persist-credentials off. Pinned as long-term hosted jobs (scripts/ci/validate_runner_budget_policy.py, Decision 3ba39ac0:
 #   light checks on hosted machines for a public repository); a private repository's node-runner route is a later change.
@@ -161,6 +165,9 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          # Full history: the base and head trees below come from the fetched Git objects, whatever the checkout
+          # materialized (the run's commit is GitHub's merge of the two).
+          fetch-depth: 0
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
       - name: Refuse symlinks, submodules and other non-regular tree entries
@@ -181,13 +188,22 @@ jobs:
             exit 1
           fi
           test "$(tr -cd '\0' < "$RUNNER_TEMP/clued-trivy-paths" | wc -c)" -le 100000
-      - name: Snapshot the tree for the scanners
+      - name: Snapshot the base and head trees for the scanners
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -eu
-          snap="$RUNNER_TEMP/clued-trivy-snapshot"
-          mkdir "$snap"
-          git ls-files -z | tar --null --no-recursion -T - -cf - | tar -xf - -C "$snap"
-          chmod -R a+rX "$snap"
+          # The change is this pull request's head against its base (the run's commit is GitHub's merge of the two): both
+          # trees are the fetched Git objects' own, never what the checkout materialized.
+          for sha in "$BASE" "$HEAD_SHA"; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ && ! "$sha" =~ ^0+$ ]] || { echo "::error title=trivy::not a commit id: '$sha'"; exit 1; }
+          done
+          base="$RUNNER_TEMP/clued-trivy-base"; snap="$RUNNER_TEMP/clued-trivy-snapshot"
+          mkdir "$base" "$snap"
+          git archive "$BASE" | tar -xf - -C "$base"
+          git archive "$HEAD_SHA" | tar -xf - -C "$snap"
+          chmod -R a+rX "$base" "$snap"
       - name: Prepare the vulnerability DB and the pinned checks bundle
         timeout-minutes: 10
         env:
@@ -234,21 +250,52 @@ jobs:
           read_back "$checks" /bin/ls -R /cache/policy/content | grep -q '\.rego$'
           echo "CLUED_TRIVY_DB=$db/db" >> "$GITHUB_ENV"
           echo "CLUED_TRIVY_POLICY=$checks/policy" >> "$GITHUB_ENV"
-      - name: Vulnerabilities (HIGH/CRITICAL)
-        timeout-minutes: 5
+      # The vulnerability verdict is this pull request's new findings only (PLAN-pr-to-merge-latency-20261202 §2 E1): both
+      # trees are scanned for the judge's json, and no scan decides the job (no --exit-code 1 on the whole tree).
+      - name: Scan the base and head trees for vulnerabilities (HIGH/CRITICAL, JSON)
+        id: vuln-scans
+        timeout-minutes: 10
         run: |
           set -eu
-          docker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \
-            --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \
-            --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \
-            --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \
-            --mount "type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate" \
-            --mount "type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
-            --mount "type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
-            --workdir=/scratch --entrypoint /usr/local/bin/trivy \
-            ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \
-            fs --skip-db-update --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
-            --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo
+          scan() {
+            docker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \
+              --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \
+              --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \
+              --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \
+              --mount "type=bind,src=$1,dst=/repo,readonly,bind-propagation=rprivate" \
+              --mount "type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate" \
+              --mount "type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate" \
+              --workdir=/scratch --entrypoint /usr/local/bin/trivy \
+              ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \
+              fs --skip-db-update --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --format json \
+              --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo
+          }
+          if scan "$RUNNER_TEMP/clued-trivy-base" > "$RUNNER_TEMP/clued-trivy-base.json"; then
+            echo "base_failed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=trivy::the base scan failed; the judge falls back to the whole-tree verdict"
+            echo "base_failed=true" >> "$GITHUB_OUTPUT"
+          fi
+          scan "$RUNNER_TEMP/clued-trivy-snapshot" > "$RUNNER_TEMP/clued-trivy-head.json"
+      - name: Judge the new vulnerabilities (HIGH/CRITICAL)
+        timeout-minutes: 5
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_FAILED: ${{ steps.vuln-scans.outputs.base_failed }}
+        run: |
+          set -eu
+          # The judge is trusted code: the base commit's own copy (the candidate copy only while the base has none: the
+          # change that adds it), the same transition scripts/ci/ci-base.mjs takes.
+          script="$RUNNER_TEMP/clued-trivy-new-findings.mjs"
+          if git cat-file -e "$BASE:scripts/ci/trivy-new-findings.mjs" 2> /dev/null; then
+            GIT_NO_LAZY_FETCH=1 git show "$BASE:scripts/ci/trivy-new-findings.mjs" > "$script"
+          else
+            echo "::warning title=trivy::the base has no scripts/ci/trivy-new-findings.mjs yet; the candidate copy judges"
+            cp scripts/ci/trivy-new-findings.mjs "$script"
+          fi
+          args=(--base "$RUNNER_TEMP/clued-trivy-base.json" --head "$RUNNER_TEMP/clued-trivy-head.json")
+          if [ "$BASE_FAILED" = true ]; then args+=(--base-failed); fi
+          node "$script" "${args[@]}"
       - name: Secrets
         timeout-minutes: 5
         run: |
