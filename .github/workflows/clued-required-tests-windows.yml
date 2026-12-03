@@ -94,8 +94,10 @@ jobs:
     runs-on: ${{ fromJSON(needs.place.outputs.windows) }}
     timeout-minutes: 90
     # place 的答案是托管机型（JSON 字符串）就分 7 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片。
+    # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上取 GitHub 的默认值（一片红，同一矩阵其余分片取消），失败组的汇总作业
+    # 随即出结论；main 推送与 staging-hosted 不 fail-fast，保留完整报告。
     strategy:
-      fail-fast: false
+      fail-fast: ${{ github.ref == 'refs/heads/clued-train/staging' }}
       matrix:
         shard: ${{ fromJSON(startsWith(needs.place.outputs.windows, '[') && '[1]' || '[1,2,3,4,5,6,7]') }}
     outputs:
@@ -281,7 +283,9 @@ jobs:
     if: always() && needs.place.outputs.run == 'true'
     runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
     timeout-minutes: 5
-    permissions: {}
+    # actions: write 只为最后一步派发列车的一拍；这个作业不检出、不跑候选代码（分片作业跑候选代码，没有这个权限）。
+    permissions:
+      actions: write
     steps:
       - name: Every shard succeeded
         id: test_verdict
@@ -310,3 +314,20 @@ jobs:
           PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
           WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
         run: echo "A shard's trusted selector confirmed a terminal test failure"
+      # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
+      # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
+      - name: Wake the merge train
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          curl --fail --silent --show-error --request POST \
+            --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+            --header "X-GitHub-Api-Version: 2022-11-28" --data '{"ref":"main"}' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/clued-train-hosted.yml/dispatches"
