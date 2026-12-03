@@ -150,55 +150,41 @@ test('missing or mutated trusted Source/FullRole/closure/authority cannot classi
   for(const edit of edits){const r=load(),raw=sourceOf(r).source_yaml;edit(r);assert.equal(transition(r,raw).passed,false);}
 });
 
-const headFetch=(raw,registry=load())=>{
-  const bytes=Buffer.from(JSON.stringify(registry)),blob=workflowBlob(bytes);
-  const [tree,scripts,ci]=['1','2','3'].map(c=>c.repeat(40));
-  const directory=(sha,path,child)=>({sha,truncated:false,tree:[{path,type:'tree',mode:'040000',sha:child}]});
-  const routes={
-    '/git/ref/heads/main':{ref:'refs/heads/main',object:{type:'commit',sha:BASE}},
-    [`/git/commits/${BASE}`]:{sha:BASE,tree:{sha:tree}},
-    [`/git/trees/${tree}`]:directory(tree,'scripts',scripts),
-    [`/git/trees/${scripts}`]:directory(scripts,'ci',ci),
-    [`/git/trees/${ci}`]:{sha:ci,truncated:false,tree:[{
-      path:'clued-control-workflow-sources.json',type:'blob',mode:'100644',sha:blob,size:bytes.length,
-    }]},
-    [`/git/blobs/${blob}`]:{sha:blob,size:bytes.length,encoding:'base64',content:bytes.toString('base64')},
-  };
-  return async url=>{
+// Framework revision 15 (Decision 7bfed3c9): admission keeps no control workflow byte registry. A control workflow is a
+// protected path whose bytes the Owner Grant on the exact head covers, so workflowFindings reads only the workflow itself,
+// never main's Git objects, and judges the reconcile Source like any other new workflow.
+const headFetch=raw=>{
+  const reads=[];
+  const fetchImpl=async url=>{
     const actual=new URL(url);
     const prefix=`/repos/${REPO}`;
     assert.equal(actual.origin,'https://api.github.com');
     assert.ok(actual.pathname.startsWith(prefix+'/'));
     const route=actual.pathname.slice(prefix.length);
-    if(Object.hasOwn(routes,route))return Response.json(routes[route]);
+    reads.push(route);
     assert.equal(route,`/contents/${FILE}`);
     assert.equal(actual.searchParams.get('ref'),HEAD);
     return Response.json({content:Buffer.from(raw).toString('base64')});
   };
+  return {fetchImpl,reads};
 };
 
-test('actual workflowFindings admits the exact registered added pair while retaining normal Owner gates',async()=>{
+test('actual workflowFindings judges the registered added pair as an ordinary new workflow, reading no registry',async()=>{
   const s=sourceOf(load());
   assert.deepEqual(gateFindings(s.source_yaml,null),['admission_gate_missing']);
-  const result=await workflowFindings(headFetch(s.source_yaml),{GITHUB_WORKSPACE:'untrusted-candidate-catalogue'},REPO,[change],HEAD,BASE);
-  assert.deepEqual(result.gate,[]);assert.ok(result.owner.length>0,'privileged environment still needs ordinary Owner review');
+  const {fetchImpl,reads}=headFetch(s.source_yaml);
+  const result=await workflowFindings(fetchImpl,{GITHUB_WORKSPACE:'untrusted-candidate-catalogue'},REPO,[change],HEAD,BASE);
+  assert.deepEqual(result.gate,[`workflow_gate:${FILE}:admission_gate_missing`]);
+  assert.ok(result.owner.length>0,'privileged environment still needs ordinary Owner review');
+  assert.deepEqual(reads,[`/contents/${FILE}`]);
 });
 
-test('actual workflowFindings refuses an old trusted catalogue rather than trusting PR data',async()=>{
-  const r=load(),raw=sourceOf(r).source_yaml;delete r.workflows[FILE];delete r.roles[FILE];
-  const result=await workflowFindings(headFetch(raw,r),{GITHUB_WORKSPACE:'candidate-catalogue',REGISTERED_CONTROL_ADDITION:'true'},REPO,[change],HEAD,BASE);
-  assert.ok(result.gate.includes(`workflow_gate:${FILE}:control_Source_not_registered`));
-  assert.ok(result.gate.includes(`workflow_gate:${FILE}:admission_gate_missing`));
-});
-
-test('actual workflowFindings does not excuse mutated Source bytes or a copied workflow name',async()=>{
+test('actual workflowFindings neither excuses nor names a registry for mutated Source bytes or a copied workflow name',async()=>{
   const raw=sourceOf(load()).source_yaml;
-  const changed=await workflowFindings(headFetch(raw+'\n'),{},REPO,[change],HEAD,BASE);
-  assert.ok(changed.gate.includes(`workflow_gate:${FILE}:control_Source_not_registered`));
-  assert.ok(changed.gate.includes(`workflow_gate:${FILE}:admission_gate_missing`));
+  const changed=await workflowFindings(headFetch(raw+'\n').fetchImpl,{},REPO,[change],HEAD,BASE);
+  assert.deepEqual(changed.gate,[`workflow_gate:${FILE}:admission_gate_missing`]);
   const other='.github/workflows/not-registered.yml';
   const copied=await workflowFindings(async()=>new Response(JSON.stringify({content:Buffer.from(raw).toString('base64')}),{status:200}),{},REPO,
     [{filename:other,status:'added'}],HEAD,BASE);
-  assert.ok(copied.gate.includes(`workflow_gate:${other}:admission_gate_missing`));
-  assert.ok(gateFindings(raw+'\n',null,{registeredControlTransition:true,registeredControlAddition:true}).length>0);
+  assert.deepEqual(copied.gate,[`workflow_gate:${other}:admission_gate_missing`]);
 });
