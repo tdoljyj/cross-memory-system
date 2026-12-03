@@ -68,6 +68,10 @@ export const BOARDING_COMMENT_MARKER = '<!-- clued-boarding -->';
 // 块 C1（PLAN-train-v3-converged-20261202 第 1 节第 5 条）：两条退回路（受保护文件漂移、合成冲突）的退回评论用自己的标记，
 // 与上车门评论各占一条，不被同一 head 的上车门评论覆盖。
 export const RELEASE_COMMENT_MARKER = '<!-- clued-train-release -->';
+// 块 V1（任务 ab7ceb75 规划 §2.1）：列车执行者在每个成员 PR head 上维护的一条检查；external_id 带 PR 号与 head（同一提交挂在两个 PR
+// 上时各认各的）。
+export const TRAIN_STATUS_CHECK_NAME = 'kooyumi-train-status';
+export const trainStatusExternalId = (pr, headSha) => `clued-train:v1:pr:${pr}:head:${headSha}`;
 
 // This port cannot merge, write contents, change rules or dispatch a workflow; only the hosted executor's comment port
 // (includeCommentWrite) writes a pull request comment, its boarding comment.
@@ -242,6 +246,36 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
   async function scoped(route, method = 'GET', body, options) {
     if (!route.startsWith('/') || route.includes('..')) fail('invalid_github_route');
     return request(`${root}${route}`, method, await credential(options?.until ?? null), body, options);
+  }
+  // 块 V1（规划 §2.1、§2.4）：本 App 在 head 上、名为 kooyumi-train-status、external_id 属于这个 PR 的检查里 id 最大的一条，或 null。
+  async function readTrainStatus({ pr, headSha }) {
+    if (!hosted) fail('train_status_not_configured');
+    if (!positive(pr) || !sha.test(headSha ?? '')) fail('invalid_train_status');
+    const externalId = trainStatusExternalId(pr, headSha);
+    const mine = (await inventory(headSha, null, TRAIN_STATUS_CHECK_NAME, true)).checks.filter(check => check.external_id === externalId)
+      .sort((a, b) => b.id - a.id)[0];
+    return mine ? { id: mine.id, status: mine.status, conclusion: mine.conclusion ?? null, title: mine.output?.title ?? null,
+      summary: mine.output?.summary ?? null, text: mine.output?.text ?? null, detailsUrl: mine.details_url ?? null } : null;
+  }
+  // 写法（§2.1）：最新一条未完成就 PATCH 它；已完成（同一 head 重新入队，状态变了）或没有就 POST 新的一条。current：调用方已读的
+  // readTrainStatus 结果（省一次读）；缺省时先读。写失败照抛，不重发（下一拍对账自然补上）。
+  async function upsertTrainStatus({ pr, headSha, status, conclusion = null, title, summary, text, detailsUrl = null, current }) {
+    if (!hosted) fail('train_status_not_configured');
+    const text1 = value => typeof value === 'string' && value.length > 0 && value.length <= 65_535;
+    if (!positive(pr) || !sha.test(headSha ?? '') || !['queued', 'in_progress', 'completed'].includes(status)
+      || (status === 'completed' ? !['success', 'failure'].includes(conclusion) : conclusion !== null)
+      || !text1(title) || title.length > 255 || !text1(summary) || !text1(text)
+      || !(detailsUrl === null || (typeof detailsUrl === 'string' && detailsUrl.startsWith('https://github.com/'))))
+      fail('invalid_train_status');
+    const latest = current === undefined ? await readTrainStatus({ pr, headSha }) : current;
+    const body = { name: TRAIN_STATUS_CHECK_NAME, external_id: trainStatusExternalId(pr, headSha), status,
+      ...(status === 'completed' ? { conclusion, completed_at: new Date(clock()).toISOString() } : {}),
+      ...(detailsUrl ? { details_url: detailsUrl } : {}), output: { title, summary, text } };
+    const patch = latest && positive(latest.id) && latest.status !== 'completed';
+    const written = patch ? await scoped(`/check-runs/${latest.id}`, 'PATCH', body, { noRetry: true })
+      : await scoped('/check-runs', 'POST', { ...body, head_sha: headSha }, { noRetry: true });
+    if (!positive(written?.id)) fail('train_status_unconfirmed');
+    return { changed: true, id: written.id, method: patch ? 'PATCH' : 'POST' };
   }
   // Actions reads may use the workflow's own GITHUB_TOKEN (actionsRequest) instead of this App's installation token:
   // the hosted train tick passes the token the workflow job holds, so it never asks the App for actions permissions.
@@ -607,6 +641,8 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       if (!positive(written?.id)) fail('boarding_comment_unconfirmed');
       return { changed: true, id: written.id };
     },
+    readTrainStatus,
+    upsertTrainStatus,
     async readCheckAnnotations(checkRunId) {
       if (!positive(checkRunId)) fail('invalid_check_run');
       const annotations = [];
