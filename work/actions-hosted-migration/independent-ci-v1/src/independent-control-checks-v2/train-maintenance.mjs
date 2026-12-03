@@ -68,7 +68,8 @@ import { layerOf, loadPolicy } from '../../../../../scripts/ci/merge-admission-p
 import { resolvePRTaskBinding } from '../../../../../scripts/ci/clued-pr-task-binding.mjs';
 import { BATCH_MAX_LIMIT, STAGING_REF, STAGING_TMP_REF, effectiveBatchMax, pickMembers, bisectAfter, readBatchChain, readStageTrainLandingFact, readLandingRoute,
   invalidateTrainIntent, publishTrainStaging, reconcileTrainIntent, trainMainContains, validTrainMembers, fixTrainMarker, sharedTrainMembers,
-  TRAIN_STAGING_WORKFLOWS, runsOfRequired, ABSENT_OID, exactTrainChecksDecision, TRAIN_LANDING_CHECK_FAILED } from './train-landing.mjs';
+  TRAIN_STAGING_WORKFLOWS, runsOfRequired, ABSENT_OID, exactTrainChecksDecision, TRAIN_LANDING_CHECK_FAILED, TRAIN_LANDING_RULES_MISSING,
+  TRAIN_CHECKS_WAITING } from './train-landing.mjs';
 import { createSharedTrainPorts } from './train-shared-ports.mjs';
 import { createLandingPort } from './train-landing-port.mjs';
 import { TRAIN_FAILURE, TRAIN_PROTOCOL_VERSION, trainBatchKey, trainEffectKey, trainHeadWorkKey, trainLandingSlotKey } from '../merge-train-v2-contract.mjs';
@@ -99,10 +100,11 @@ const CLEANUP_BEFORE_MS = 240_000;
 // No revocation is started after this, and no second read-back or cleanup step after the next (review R2 minor 5).
 export const REVOKE_WRITE_BEFORE_MS = 200_000;
 export const STAGE_WORK_BEFORE_MS = 250_000;
-// 己″ (PLAN-cicd-endstate-v3-20261130 §3): a batch's checks that have no conclusion after this long are invalidated as undetermined
-// (TRAIN_CHECK_UNDETERMINED), not as a red; the limit is GitHub merge queue's default check_response_timeout_minutes.
 // GitHub 工作流运行／检查运行未结束的全部状态。
 const RUN_IN_FLIGHT = Object.freeze(['queued', 'in_progress', 'waiting', 'requested', 'pending']);
+// 块 B′（PLAN-train-f-leftovers-20261203 B）：只用于一种情形——推了暂存而 S 上有必需名始终没有运行（运行没创建，裁决的 waiting
+// 'runs_missing'）：这么久仍没有就按“未定”作废（TRAIN_CHECK_UNDETERMINED，成员留队）。取 GitHub merge queue 的默认
+// check_response_timeout_minutes。运行都已结束而没有结论的不等它：当拍重跑一次或作废（processSharedBatch）。
 export const TRAIN_CHECK_UNDETERMINED_AFTER_MS = 60 * 60_000;
 export const GITHUB_ACTIONS_BOT_ID = 41898282;
 const SHA = /^[0-9a-f]{40}$/;
@@ -550,6 +552,10 @@ async function observeSharedMember({ member, job, github, train, baseSha, boardi
     const gate = await train.boardMember({ member, pull });
     if (gate?.ready !== true) return { ready: false, boarding: true, ...(gate?.reason ? { reason: gate.reason } : {}) };
   }
+  // 块 B′ ③：已在批里的成员（非上车）转回草稿或改了目标分支：这批里它落不了地，带原因作废（PR_NOT_OPEN_OR_CHANGED，成员留队；
+  // 草稿在上车门被跳过）。修前它只得 ready:false，批永远停在 waiting_checks。读不全的形状仍按未就绪等下一拍。
+  if (!boarding && pull.state === 'open' && (pull.draft === true || typeof pull.base?.ref === 'string' && pull.base.ref !== 'main'))
+    return { reason: 'PR_NOT_OPEN_OR_CHANGED' };
   if (!eligibleBindingPull(pull, job.repo) || pull.base?.repo?.full_name !== job.repo || pull.merged !== false) return { ready: false };
   if (pull.mergeable === false) return { reason: 'FRONT_NEEDS_MAIN_MERGE' };
   const decision = await train.verifyMember?.({ member, pull, baseSha });
@@ -668,6 +674,17 @@ export async function recoverRequiredRun({ command, github, handle, batch, run }
     testSha: batch.testSha });
 }
 
+// 块 B′：inspectBatch 的结果必须读得出是哪一种。pending 只有两种合法形状——带布尔 inFlight（在跑 / 都已结束而没有结论），或带
+// 等待原因码（观察未齐，TRAIN_CHECKS_WAITING）；void 带作废原因。别的形状读不出该等还是该处理，不许当等待静默放过：抛错，这一拍判红。
+const INSPECTION_VOID_REASONS = Object.freeze(['TRAIN_CHAIN_MISMATCH']);
+function inspection(result) {
+  if (result?.state === 'ready' || result?.state === 'failed') return result;
+  if (result?.state === 'void' && INSPECTION_VOID_REASONS.includes(result.reason)) return result;
+  if (result?.state === 'pending' && (typeof result.inFlight === 'boolean' || TRAIN_CHECKS_WAITING.includes(result.waiting))
+    && (result.unsettled === undefined || Array.isArray(result.unsettled))) return result;
+  fail('TRAIN_CHECK_PENDING_UNSHAPED');
+}
+
 async function processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready }) {
   const members = sharedTrainMembers(batch.members);
   const alive = () => { live(); return Date.parse(batch.expiresAt) > clock(); };
@@ -713,40 +730,37 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       if (batch.stagingState !== 'settled' || typeof train.inspectBatch !== 'function') return false;
       fx.n++;
       const observed = typeof train.observeRequiredRuns === 'function' ? await train.observeRequiredRuns(batch) : batch;
-      const result = await train.inspectBatch(observed);
+      const result = inspection(await train.inspectBatch(observed));
       const checkStarted = Date.parse(observed.checksStartedAt ?? '');
-      // 块 B（PLAN-train-v3-converged-20261202 §1.3、§1.4）：运行都已结束而没有结论，不再等满 60 分钟——有原生作业证据的那项
-      // （inspectBatch 的 inconclusive）当拍重跑一次；再无结论（已有恢复记录：已经重跑过而那一次也结束了仍没有结论，12-02 #1469
-      // 的形状）立即按“未定”作废，成员留队，与 60 分钟那条同一个 batch_cleanup。下面 60 分钟那条现在只兜“S 上一个必需检查都没有”
-      // （运行始终没创建）的情形。base 已移的批照下面 RESIDENT_BASE_MOVED 改基/回队，不为旧 S 重跑（白花 runner 分钟）；
-      // 已重跑过仍无结论的（恢复记录在）不看 base，立即作废。
-      if (result?.state === 'pending' && result.inFlight === false && !await recoveryRunInFlight({ github, batch: observed })) {
-        const inconclusive = result.inconclusive?.length ? result.inconclusive : [];
+      // 裁决读出这批的记录与批对不上（登记的运行坏了、S 读不成 S）：带原因作废，成员留队，下一拍按原次序重组。
+      if (result.state === 'void') {
+        await cleanup(result.reason);
+        return true;
+      }
+      // 块 B′（PLAN-train-f-leftovers-20261203 B）：运行都已结束（inFlight === false）、没有结论、没有在跑的重跑，一条规则当拍处理：
+      // 还没重跑过 → 重跑一个终态非 success 的必需运行一次（inspectBatch 的 unsettled：cancelled/timed_out 等、无终结步骤的 failure、
+      // 原生作业对不上，都在里面）；已重跑过（恢复记录在：那一次也结束了仍没有结论，12-02 #1469 的形状）或无可重跑（都已不在第 1 次
+      // 尝试、只有别的 App 的检查、GitHub 拒绝重跑、登记的尝试已被不是我们发起的尝试取代）→ 立即按“未定”作废，成员留队。
+      // base 已移而未重跑过的照下面 RESIDENT_BASE_MOVED 改基/回队，不为旧 S 重跑（白花 runner 分钟）。
+      if (result.state === 'pending' && result.inFlight === false && !await recoveryRunInFlight({ github, batch: observed })) {
         const retried = observed.requiredRunRecovery?.length > 0;
-        if (inconclusive.length || retried) {
-          if (retried || batch.baseSha === mainSha) {
-            if (!retried) {
-              const rerun = requiredRunForRetry({ requiredRuns: observed.requiredRuns,
-                requiredRunRecovery: observed.requiredRunRecovery, terminal: inconclusive[0] });
-              if (rerun) {
-                const retry = await recoverRequiredRun({ command, github, handle, batch, run: rerun });
-                if (retry !== 'refused') return true;
-              }
-            }
-            await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED', observedBaseSha: mainSha });
+        if (retried || batch.baseSha === mainSha) {
+          if (!retried) for (const terminal of result.unsettled ?? []) {
+            const rerun = requiredRunForRetry({ requiredRuns: observed.requiredRuns,
+              requiredRunRecovery: observed.requiredRunRecovery, terminal });
+            if (!rerun) continue;
+            const retry = await recoverRequiredRun({ command, github, handle, batch, run: rerun });
+            if (retry === 'refused' || retry === 'undetermined') break;
             return true;
           }
+          await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED', observedBaseSha: mainSha });
+          return true;
         }
       }
-      // 60 分钟后仍“没有任何运行，或运行都已结束而没有结论”才是未定；还在跑的不设列车侧时限（由工作流自己的作业超时结束它）。
-      // 作废只看运行本身，恢复记录（requiredRunRecovery）不是“在跑”的运行（任务 570c38dc，12-02 #1469 卡死）：重跑一次留下的
-      // 记录若永远到不了 settled（重跑那次运行被取消、作业没跑起来，observeRequiredRuns 结不了它），它既把裁决一律判成
-      // TRAIN_LANDING_CHECKS_PENDING（train-landing.mjs:334）又挡在本判定之前，批就永远停在 waiting_checks。恢复要有出口：
-      // 60 分钟没进展且没有运行在跑或排队，照“未定”作废（成员留队，下一拍按原次序重组）。
-      // 红的裁决不在此作废：先按设计重跑一次，仍红再拆/踢（下面 failed 分支）。刚发出的重跑（新一次 attempt 还在排队或在跑、
-      // 作业尚未出现在 S 的检查里）也算在跑，不作废（独审 570c38dc 第 1 点）。
-      if (result?.state !== 'ready' && result?.state !== 'failed' && result?.inFlight !== true && Number.isFinite(checkStarted)
-        && clock() - checkStarted > TRAIN_CHECK_UNDETERMINED_AFTER_MS && !await recoveryRunInFlight({ github, batch: observed })) {
+      // 60 分钟只留给“S 上有必需名一直没有运行”（运行始终没创建：waiting 'runs_missing'）。还在跑的不设列车侧时限（由工作流自己的
+      // 作业超时结束它）；红的裁决不在此作废（下面 failed 分支先重跑一次，仍红再拆/踢）。
+      if (result.state === 'pending' && result.waiting === 'runs_missing' && Number.isFinite(checkStarted)
+        && clock() - checkStarted > TRAIN_CHECK_UNDETERMINED_AFTER_MS) {
         await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED', observedBaseSha: mainSha });
         return true;
       }
@@ -782,10 +796,9 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         await cleanup('RESIDENT_BASE_MOVED');
         return true;
       }
-      // 没有“无声停住”（PLAN-cicd-endstate-v3-20261130 第 285 行）：这一拍最终没前进，且裁决读出“运行都已结束而没有结论”
-      // （inspectBatch 的 pending 带 inFlight === false），又读不出未定时钟（checksStartedAt 缺失），作废那一拍永远来不了
-      // → 记 reason，入口判红。其余 pending（落地资格未就绪、暂存观察未齐）属于等待，不判红（独审 570c38dc 第 2 点）。
-      if (result?.state === 'pending' && result.inFlight === false && !Number.isFinite(checkStarted))
+      // 没有“无声停住”（PLAN-cicd-endstate-v3-20261130 第 285 行）：这一拍最终没前进，S 上有必需名一直没有运行（只有 60 分钟那条能
+      // 结它），又读不出未定时钟（checksStartedAt 缺失），作废那一拍永远来不了 → 记 reason，入口判红。在跑与观察未齐属于等待，不判红。
+      if (result.state === 'pending' && result.waiting === 'runs_missing' && !Number.isFinite(checkStarted))
         fx.stall = 'TRAIN_CHECK_UNDETERMINED_CLOCK_MISSING';
       return false;
     }
@@ -2208,23 +2221,30 @@ export function sharedBatchEffects({ flat, landing, github, executorAppId = APP_
   return {
     stageBatch: flat.stageBatch,
     reconcileBatch: flat.reconcileBatch,
+    // 块 B′（PLAN-train-f-leftovers-20261203 B）：每种不是 ready/failed 的结果都带出“为什么”：
+    //   落地资格读不到（没有落地端口、本执行者不在班/停摆/源码或资格不符）：不是这批的事，换批也落不了地 → 抛带码错误，这一拍判红
+    //     （与 stageBatch 的 TRAIN_STAGING_NOT_QUALIFIED 同一判定）；main 规则读不出该认哪个 App 的检查同样抛 TRAIN_LANDING_RULES_MISSING。
+    //   这批的记录读不成这批（S 或暂存观察缺、登记的运行与批对不上）→ void TRAIN_CHAIN_MISMATCH，作废后重组。
+    //   其余 pending 带 inFlight 或等待原因码（exactTrainChecksDecision）。成员 head 已变、PR 已关或转回草稿在读裁决之前
+    //   由 observeSharedMember 带原因作废（PR_NOT_OPEN_OR_CHANGED）。
     async inspectBatch(batch) {
-      if (!landing || !await flat.atomicLandingQualified()) return { state: 'pending' };
-      const refs = await landing.readTrainRefs();
+      if (!landing) fail('TRAIN_LANDING_PORT_MISSING');
+      if (!await flat.atomicLandingQualified()) fail('TRAIN_LANDING_NOT_QUALIFIED');
       // 己″ PR-B §3: the checks verdict is read even when main has moved under the batch; red evidence on the old base still holds.
       // Only the ready (landing) path requires main to still equal the batch base (processSharedBatch checks it).
-      if (!SHA.test(batch.testSha ?? '') || !SHA.test(batch.stagingObservation?.generationRefOid ?? '')) return { state: 'pending' };
+      if (!SHA.test(batch.testSha ?? '') || !SHA.test(batch.stagingObservation?.generationRefOid ?? ''))
+        return { state: 'void', reason: 'TRAIN_CHAIN_MISMATCH' };
       const { rules } = await readMainRules(github, executorAppId);
       const inventory = await github.readChecks(batch.testSha);
       const verdict = await exactTrainChecksDecision({ rules, inventory, batch, github });
       if (verdict.reason === null) return { state: 'ready' };
-      const inFlight = rules.filter(rule => rule.type === 'required_status_checks')
-        .flatMap(rule => rule.parameters?.required_status_checks ?? [])
-        .some(c => runsOfRequired(inventory.checks ?? [], { context: c.context, pin: c.integration_id }, batch.testSha)
-          .some(check => RUN_IN_FLIGHT.includes(check.status)));
       if (verdict.reason === TRAIN_LANDING_CHECK_FAILED) return { state: 'failed', testSha: batch.testSha,
         policyVersion: batch.policyVersion, terminal: verdict.evidence, evidenceDigest: digest(verdict.evidence) };
-      return { state: 'pending', inFlight, ...(verdict.inconclusive ? { inconclusive: verdict.inconclusive } : {}) };
+      if (verdict.reason === TRAIN_LANDING_RULES_MISSING || verdict.rulesUnusable === true) fail(TRAIN_LANDING_RULES_MISSING);
+      if (verdict.mismatch === true) return { state: 'void', reason: 'TRAIN_CHAIN_MISMATCH' };
+      const { inFlight, waiting, unsettled, inconclusive } = verdict;
+      return { state: 'pending', ...(typeof inFlight === 'boolean' ? { inFlight } : { waiting }),
+        ...(unsettled ? { unsettled } : {}), ...(inconclusive ? { inconclusive } : {}) };
     },
   };
 }
