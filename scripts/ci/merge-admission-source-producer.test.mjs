@@ -226,7 +226,8 @@ test('actual App posting failures are preserved as failures and projected withou
   const result=await appCheck({env:{...env,ADMISSION_HEAD_SHA:head,ADMISSION_PR_NUMBER:'727',ADMISSION_OUTCOME:'failure',
     CLUED_ADMISSION_APP_ID:'5164952',CLUED_ADMISSION_APP_PRIVATE_KEY:key},observation_recorder:r,
     fetchImpl:async()=>{throw Error('SECRET provider exception');}});
-  assert.equal(result.posted,false);assert.equal(events.filter(e=>e.kind==='app_check').length,2);
+  // 块 C 起准入不再发 kooyumi-merge-slot，只剩 clued-admission-verified 这一条。
+  assert.equal(result.posted,false);assert.equal(events.filter(e=>e.kind==='app_check').length,1);
   assert.ok(events.every(e=>e.payload.posting_state==='post_failed'));assert.ok(!JSON.stringify(events).includes('SECRET'));
 });
 test('actual publication begin/finish evidence survives the recorder and binds Native suffix; revoked or mismatched epochs never qualify',async()=>{
