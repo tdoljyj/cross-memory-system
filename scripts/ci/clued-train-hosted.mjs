@@ -319,7 +319,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   const progressed = [], steps = [], commentFailures = [];
   let stepActions = [];
   // 块 V1：本拍看到的批视图（按 batchId，取最后一次）与结清事件（退队/回队、对分），拍末对账写列车状态检查用。只记，不改任何请求或回复。
-  const observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [] };
+  const observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [] };
   const remember = view => {
     if (typeof view?.batchId === 'string' && Array.isArray(view.members)) observed.views.set(view.batchId, structuredClone(view));
   };
@@ -364,9 +364,16 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
 
 // 块 V1：一条服务端回复里看到的批视图与结清事件。batch_cleanup 记清掉的那一批（取它清之前的视图）、原因、被挡成员与受保护文件；
 // batch_bisect 记被拆的父批。被拒的回复不算。
+// 返修 R1：合成前退回（K/ train.returnMember：queue_action_acquire purpose merge_slot_return 取得租约，再 merge_slot_return）记成
+// returned 事件（成员）；原因码不在请求里（只有摘要），拍末读 PR 定夺（reconcileTrainStatus）。
 function observeTrainReply(observed, payload, reply, before, remember) {
   if (!reply || typeof reply !== 'object' || reply.status === 'rejected') return;
   const action = payload?.action;
+  const result = reply.result && typeof reply.result === 'object' ? reply.result : reply;
+  if (action === 'queue_action_acquire' && payload.purpose === 'merge_slot_return' && result.status === 'leased'
+    && typeof result.work_key === 'string') observed.returning.set(result.work_key, { pr: payload.pr, headSha: payload.head_sha });
+  if (action === 'merge_slot_return' && observed.returning.has(payload.work_key) && result.status !== 'rejected')
+    observed.returned.push(observed.returning.get(payload.work_key));
   if (action === 'batch_cleanup') {
     observed.events.push({ kind: 'cleanup', reason: payload.reason ?? null, batch: before ?? { batchId: payload.batchId, members: [] },
       blocked: payload.blockedMember ?? null, files: Array.isArray(payload.changedFiles) ? [...payload.changedFiles] : [] });
@@ -414,7 +421,7 @@ async function trainEvidence({ github, repository, batch }) {
 // work_pending 的 settled 带回近 24 小时结清的成员（M/20261203150000）；本拍没见到、head 上最新一条也还不是该终态的，按它重放
 // 当拍的结清事件算出同一条内容补写。已是该终态的只读不写。
 export async function reconcileTrainStatus({ transport, github, status, repository, runUrl = null, clock = Date.now, reason = null,
-  observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [] } }) {
+  observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [] } }) {
   const failures = [];
   const failed = (pr, e) => failures.push({ pr, reason: String(e?.code ?? e?.message ?? e) });
   try {
@@ -430,6 +437,15 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
       if (view?.batchId === batchId && Array.isArray(view.members)) batches.push(view);
     }
     const events = [...observed.events, ...observed.landed];
+    // 返修 R1：合成前退回的成员，读一次 PR：还开着且 head 没变，是 FRONT_NEEDS_MAIN_MERGE 退回（托管路径合成前退回只有这一种带
+    // head 的原因），按被挡成员退队写；已关或 head 已换（PR_NOT_OPEN_OR_CHANGED）不往旧 head 补写。读不出也不写，只记一条。
+    for (const member of observed.returned ?? []) {
+      try {
+        const pull = await github.readPullRequest(member.pr);
+        if (pull?.state === 'open' && pull.head?.sha === member.headSha)
+          events.push({ kind: 'cleanup', reason: 'FRONT_NEEDS_MAIN_MERGE', batch: { batchId: null, members: [member] }, blocked: member, files: [] });
+      } catch (e) { failed(member.pr, e); }
+    }
     const queue = Array.isArray(pending.queue) ? pending.queue : [];
     const held = [...observed.held.values()];
     const gates = [...observed.gates.values()].filter(g => g.lines.length > 0);

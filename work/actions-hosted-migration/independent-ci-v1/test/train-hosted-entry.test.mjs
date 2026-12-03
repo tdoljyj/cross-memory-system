@@ -1706,3 +1706,46 @@ test('V2 ③ 合成冲突退回那一拍写检查失败：下一拍 head 上出�
   await hostedTick(w, [], V1(w));
   assert.deepEqual(statusContent(w.statusOf(m.pr, m.headSha)), expected);
 });
+
+// 返修 R1（V1 独立审查）：合成前就被退回的成员（托管路径 pull.mergeable === false -> train.returnMember 走 queue_action_acquire
+// purpose merge_slot_return + merge_slot_return，K/ train-maintenance.mjs#observeSharedMember）。拍末读一次 PR：还开着、head 没变就是
+// released / FRONT_NEEDS_MAIN_MERGE；已关或 head 已换（PR_NOT_OPEN_OR_CHANGED）不写。修前：head 上停在 queued（或一条都没有）。
+test('V1 返修 R1 合成前退回（mergeable false）：head 上 released / FRONT_NEEDS_MAIN_MERGE；PR 已关的不写', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR });
+  const read = w.github.readPullRequest;
+  w.github.readPullRequest = async pr => ({ ...await read(pr), ...(pr === a.pr ? { mergeable: false } : {}) });
+  await hostedTick(w, [], V1(w));
+  assert.ok(w.effects.returned.includes(a.pr), JSON.stringify(w.effects));
+  const check = w.statusOf(a.pr, a.headSha);
+  assert.deepEqual([check?.status, check?.conclusion, check?.json.state, check?.json.reason],
+    ['completed', 'failure', 'released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(check));
+  assert.match(check.json.next, /合入 main 后推新提交/);
+
+  const closed = world({ app: EXECUTOR });
+  const readClosed = closed.github.readPullRequest;
+  closed.github.readPullRequest = async pr => ({ ...await readClosed(pr), ...(pr === a.pr ? { state: 'closed' } : {}) });
+  await hostedTick(closed, [], V1(closed));
+  assert.ok(closed.effects.returned.includes(a.pr), JSON.stringify(closed.effects));
+  assert.equal(closed.statusOf(a.pr, a.headSha), null, JSON.stringify(closed.statusOf(a.pr, a.headSha)));
+  assert.notEqual(closed.statusOf(b.pr, b.headSha)?.json.state, 'released');
+});
+
+// 返修 R2（V1 独立审查，§2.1“不同才写”）：不在批的状态 details_url 指向本拍运行，而生产上每拍的运行号不同；比较时不看这条链接，
+// 内容没变就不重写。修前：每拍都 PATCH（夹具固定 RUN_URL 时看不出）。
+test('V1 返修 R2 等上车门的成员：每拍 runUrl 不同，内容没变就不重写', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [a] });
+  w.boarding.get(a.headSha).runs = [boardingRun({ gitleaks: 'failure', trivy: 'pending' })];
+  const beat = n => ({ status: w.statusPort, runUrl: `https://github.com/${REPO}/actions/runs/${800 + n}/attempts/1` });
+  await hostedTick(w, [], beat(1));
+  const first = w.statusOf(a.pr, a.headSha);
+  assert.equal(first?.json.state, 'boarding_wait', JSON.stringify(first));
+  const writes = w.statusPort.writes;
+  await hostedTick(w, [], beat(2));
+  await hostedTick(w, [], beat(3));
+  assert.equal(w.statusPort.writes, writes, '只差本拍运行链接：不重写');
+  assert.equal(w.statusOf(a.pr, a.headSha).details_url, `https://github.com/${REPO}/actions/runs/801/attempts/1`);
+});

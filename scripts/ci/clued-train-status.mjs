@@ -101,7 +101,9 @@ function render({ repository, at, runUrl }, entry) {
   const next = nextOf({ state, reason, files, held });
   const failedRun = runs.find(run => run.failedJobs.length);
   const inBatch = ['in_batch', 'retrying', 'bisecting', 'unjudged'].includes(state);
-  const detailsUrl = failedRun ? failedRun.url ?? failedRun.failedJobs[0].url : inBatch && runs[0]?.url ? runs[0].url : runUrl ?? null;
+  const ownUrl = failedRun ? failedRun.url ?? failedRun.failedJobs[0].url : inBatch && runs[0]?.url ? runs[0].url : null;
+  // 返修 R2：没有自己的运行可指时链接指向本拍运行（每拍不同），detailsFromRun 标出来，比较时不看它（sameTrainStatus）。
+  const detailsUrl = ownUrl ?? runUrl ?? null, detailsFromRun = ownUrl === null;
   const json = { v: 1, pr: member.pr, head: member.headSha, state, reason, position, batchId: batch?.batchId ?? null,
     parentBatchId: entry.parentBatchId ?? batch?.parentBatchId ?? null, baseSha: batch?.baseSha ?? null, testSha,
     members: membersOf(batch).map(m => m.pr), runs, failures, next, at };
@@ -111,7 +113,7 @@ function render({ repository, at, runUrl }, entry) {
     '**失败用例**', ...(failures.length ? failures.map(f => `- ${f}`) : ['（无）']), '', `**下一步**：${next}`].join('\n');
   const [status, conclusion] = TRAIN_STATUS_STATES[state];
   return { pr: member.pr, headSha: member.headSha, state, reason, status, conclusion, title, summary, text: JSON.stringify(json),
-    detailsUrl, json };
+    detailsUrl, detailsFromRun, json };
 }
 
 // 一个未结批里成员的状态（§2.2）：重跑已登记 → retrying；S 的检查都已结束（有不绿的）而批还开着 → unjudged；子批 → bisecting；
@@ -205,7 +207,8 @@ export function trainStatusPlan({ repository, at, runUrl = null, queue = [], hel
   return out.sort((a, b) => a.pr - b.pr);
 }
 
-// 现有那条（端口读回的 { status, conclusion, title, summary, text, detailsUrl }）与要写的是否相同：text 里的 at 不算。
+// 现有那条（端口读回的 { status, conclusion, title, summary, text, detailsUrl }）与要写的是否相同：text 里的 at 不算；要写的链接只是
+// 本拍运行（detailsFromRun，返修 R2：生产上每拍运行号不同）时链接也不算，否则在队成员每拍都被重写（§2.1 不同才写）。
 export function sameTrainStatus(current, desired) {
   if (!current || !desired) return false;
   const bare = text => {
@@ -213,5 +216,6 @@ export function sameTrainStatus(current, desired) {
   };
   const a = bare(current.text), b = bare(desired.text);
   return a !== null && a === b && current.status === desired.status && (current.conclusion ?? null) === (desired.conclusion ?? null)
-    && current.title === desired.title && current.summary === desired.summary && (current.detailsUrl ?? null) === (desired.detailsUrl ?? null);
+    && current.title === desired.title && current.summary === desired.summary
+    && (desired.detailsFromRun === true || (current.detailsUrl ?? null) === (desired.detailsUrl ?? null));
 }
