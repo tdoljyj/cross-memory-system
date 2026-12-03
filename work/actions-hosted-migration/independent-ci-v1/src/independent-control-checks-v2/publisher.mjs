@@ -940,9 +940,8 @@ function engine({ github, journal, admission, assertLive, record, authority, bat
       route = await readLandingRoute({ github, appId: APP_ID });
       try { record('native_train_landing_route', { jobId: jobs[1].id, route: route.route, missing: route.missing }); } catch { /* a log only */ }
       if (route.route === 'push') return landOne(jobs[1], head.train, lease);
-      if (route.route !== 'github-merge') return { status: 'BLOCKED', reason: TRAIN_LANDING_RULES_MISSING, missing: route.missing, sideEffects: 0, productionAuthorized: false, ...lease };
-      // a merge-slot green on H would name a tree H was not tested as
-      if ((head.train?.batch?.members?.length ?? 1) > 1) return { status: 'BLOCKED', reason: TRAIN_BATCH_WITHOUT_PUSH, sideEffects: 0, productionAuthorized: false, ...lease };
+      // 块 C: the github-merge route is gone; every other answer parks
+      return { status: 'BLOCKED', reason: TRAIN_LANDING_RULES_MISSING, missing: route.missing, sideEffects: 0, productionAuthorized: false, ...lease };
     }
     // C4: both halves are read back before either is published (nothing written yet: a refusal is a clean BLOCKED). A half
     // with an unsettled journal entry (a write that may have happened) skips this and keeps its path (reconciliation).
