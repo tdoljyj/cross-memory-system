@@ -380,3 +380,541 @@ jobs:
         env:
           CANDIDATE: ${{ github.sha }}
         run: python3 -I -B scripts/ci/check_contract_placement.py --base "$CI_BASE_SHA" --head "$CANDIDATE" --minimum-service-version 0.4.5 --rendered-responses "$RUNNER_TEMP/contract-responses.json"
+
+  affected-plan:
+    # K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): the affected tests of a pull request's head. affected-plan (the
+    # trusted base's own script) splits the changed files' tests into parts; each part runs its named files as targeted
+    # results and its whole-suite entries as suite runs; affected-tests is the one verdict. No job here takes a token, a
+    # secret, an environment or an id-token (read-only contents permission only), and every action keeps this file's
+    # pinned sha. This note lives inside the job: a comment between jobs belongs to the previous job's pinned bytes.
+    name: affected-plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      linux: ${{ steps.plan.outputs.linux }}
+      windows: ${{ steps.plan.outputs.windows }}
+      linux_plan: ${{ steps.plan.outputs.linux_plan }}
+      windows_plan: ${{ steps.plan.outputs.windows_plan }}
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+      - name: Check out the trusted base (selection and commands)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+      - name: Configure job temporary storage
+        uses: ./trusted/.github/actions/ci-temporary-storage
+      - name: Plan the affected tests
+        id: plan
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          for sha in "$BASE" "$HEAD"; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ && ! "$sha" =~ ^0+$ ]] || { echo "::error title=affected-plan::not a commit id: '$sha'"; exit 1; }
+          done
+          git -C candidate diff --name-only "$BASE...$HEAD" > "$RUNNER_TEMP/files.txt"
+          # REVIEW-k7b-20261203 8: the plan's root is the candidate tree, so the candidate's origin/main is the base it
+          # compares against (the trusted checkout has no origin/main and no diff of its own).
+          git -C candidate update-ref refs/remotes/origin/main "$BASE"
+          # Both plans come from the trusted base's own copy; a non-zero exit fails this step (never an empty verdict).
+          # --root candidate only when the trusted copy itself takes --root (the candidate copy adds it in this change;
+          # before it lands the trusted copy has none and walks its own fallback).
+          root_args=()
+          if grep -q -- "'--root'" trusted/scripts/ci/affected-plan.mjs; then root_args+=(--root candidate); fi
+          node trusted/scripts/ci/affected-plan.mjs --platform linux "${root_args[@]}" --files-from "$RUNNER_TEMP/files.txt" > "$RUNNER_TEMP/plan-linux.json"
+          node trusted/scripts/ci/affected-plan.mjs --platform win32 "${root_args[@]}" --files-from "$RUNNER_TEMP/files.txt" > "$RUNNER_TEMP/plan-windows.json"
+          export PLAN_LINUX_JSON="$RUNNER_TEMP/plan-linux.json" PLAN_WINDOWS_JSON="$RUNNER_TEMP/plan-windows.json"
+          node -e '
+            const fs = require("node:fs");
+            const emit = (name, file) => {
+              const plan = JSON.parse(fs.readFileSync(file, "utf8"));
+              const include = plan && plan.matrix && plan.matrix.include;
+              if (!Array.isArray(include)) throw new Error(name + ": matrix.include is not an array");
+              for (const entry of include) {
+                if (!Number.isInteger(entry.part) || entry.part < 1) throw new Error(name + ": bad part: " + JSON.stringify(entry));
+                if (typeof entry.suite !== "string" || !/^[a-z][a-z0-9-]*$/.test(entry.suite)) throw new Error(name + ": bad suite: " + JSON.stringify(entry));
+                if (entry.files !== "*" && !(Array.isArray(entry.files) && entry.files.length > 0
+                    && entry.files.every((file) => typeof file === "string"))) {
+                  throw new Error(name + ": bad files: " + JSON.stringify(entry));
+                }
+              }
+              const parts = [...new Set(include.map((entry) => entry.part))].sort((a, b) => a - b);
+              fs.appendFileSync(process.env.GITHUB_OUTPUT,
+                name + "=" + JSON.stringify(parts) + "\n" + name + "_plan=" + JSON.stringify(include) + "\n");
+              return plan;
+            };
+            const linux = emit("linux", process.env.PLAN_LINUX_JSON);
+            const windows = emit("windows", process.env.PLAN_WINDOWS_JSON);
+            const lines = ["### affected-plan", "", "mode (linux): " + linux.mode + "; mode (win32): " + windows.mode, ""];
+            for (const plan of [linux, windows]) for (const reason of plan.reasons || []) lines.push("- " + reason.file + ": " + reason.why);
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '
+
+  affected-part:
+    name: ${{ format('affected-part-{0}', matrix.part) }}
+    needs: affected-plan
+    if: needs.affected-plan.outputs.linux != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.affected-plan.outputs.linux) }}
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          path: candidate
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+          cache: npm
+          cache-dependency-path: candidate/apps/clued-cloud/package-lock.json
+      # REVIEW-k7b-20261203 4: the base is resolved by the one ci-base.mjs rule (this file's gitleaks job's step), never
+      # set by a step's env; later steps read CI_BASE_SHA from GITHUB_ENV.
+      - name: Resolve push baseline before loading trusted commands
+        id: train-base
+        working-directory: candidate
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        shell: bash
+        run: |
+          set -euo pipefail
+          # CI_BASE_SHA and the staging trusted ref, for every event, from the one rule in scripts/ci/ci-base.mjs read from main
+          # (the candidate copy only while main has none: the change that adds it). Later steps read CI_BASE_SHA from GITHUB_ENV.
+          node --input-type=module -e "
+            const { execFileSync } = await import('node:child_process');
+            const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+            const onMain = git('ls-tree', '--name-only', 'origin/main', 'scripts/ci/ci-base.mjs').trim() !== '';
+            if (!onMain) console.log('::warning title=CI base::main has no scripts/ci/ci-base.mjs yet; the candidate copy resolves the base');
+            const source = onMain ? git('show', 'origin/main:scripts/ci/ci-base.mjs') : (await import('node:fs')).readFileSync('scripts/ci/ci-base.mjs', 'utf8');
+            const { writeCiBase } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+            process.exitCode = await writeCiBase();"
+      - name: Configure job temporary storage
+        uses: ./candidate/.github/actions/ci-temporary-storage
+      # REVIEW-k7b-20261203 2: clued-required-tests.yml's &prepare-linux-git step for step (task 5f2ab233: on a hosted
+      # machine the selection's entry refuses any Git but the declared one); there is no trusted checkout here, so the
+      # policy path is the candidate's own config/ci-toolchain.json.
+      - name: Prepare declared Git
+        if: runner.environment == 'github-hosted'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'echo "::error title=工具准备失败::Git 准备步骤在第 $LINENO 行失败"' ERR
+          policy=candidate/config/ci-toolchain.json
+          version=$(node -e 'const git = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).linux?.git;
+            if (typeof git !== "string" || !/^\d+\.\d+\.\d+$/.test(git)) throw new Error("invalid Git version");
+            console.log(git)' "$policy")
+
+          # Use the signed Noble repositories and extract the package in the job directory, without changing system Git.
+          tool=$(mktemp -d "$RUNNER_TEMP/clued-ci-git.XXXXXX")
+          cd "$tool"
+          mkdir -p lists/partial bin
+          export APT_CONFIG="$tool/apt.conf"
+          cat >"$APT_CONFIG" <<EOF
+          Dir::Etc::Parts "-";
+          Dir::Etc::Main "-";
+          Dir::Etc::sourcelist "$tool/sources.list";
+          Dir::Etc::sourceparts "-";
+          Dir::State::lists "$tool/lists";
+          Dir::State::status "/dev/null";
+          Dir::Cache::pkgcache "";
+          Dir::Cache::srcpkgcache "";
+          Acquire::Languages "none";
+          Acquire::Retries "2";
+          EOF
+          keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+          # Each suite from the runner's own apt sources: hosted runners name a nearby mirror there, and the public archive
+          # reached directly timed out on every Linux shard (run 46426199994). The public archive only when the runner names none.
+          repository() {
+            local suite=$1 fallback=$2 uri='' file files=()
+            for file in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
+              if [[ -r "$file" ]]; then files+=("$file"); fi
+            done
+            if (( ${#files[@]} )); then
+              uri=$(awk -v suite="$suite" '
+                function has(list, word,   n, i, w) { n = split(list, w); for (i = 1; i <= n; i++) if (w[i] == word) return 1; return 0 }
+                function stanza(   u) {
+                  split(f["uris"], u)
+                  if (has(f["types"], "deb") && tolower(f["enabled"]) !~ /no/ && has(f["suites"], suite) && has(f["components"], "main") && u[1] != "") {
+                    print u[1]; found = 1; exit
+                  }
+                  split("", f); field = ""
+                }
+                FNR == 1 { stanza() }
+                FILENAME ~ /\.sources$/ {
+                  if ($0 ~ /^#/) next
+                  if ($0 ~ /^[ \t]*$/) { stanza(); next }
+                  if ($0 ~ /^[ \t]/) value = $0
+                  else { field = tolower($0); sub(/:.*/, "", field); value = $0; sub(/^[^:]*:/, "", value) }
+                  f[field] = f[field] " " value
+                  next
+                }
+                {
+                  line = $0; sub(/#.*/, "", line)
+                  if ((a = index(line, "[")) && (b = index(line, "]")) > a) line = substr(line, 1, a - 1) " " substr(line, b + 1)
+                  n = split(line, w)
+                  if (w[1] == "deb" && w[3] == suite) for (i = 4; i <= n; i++) if (w[i] == "main") { print w[2]; found = 1; exit }
+                }
+                END { if (!found) stanza() }' "${files[@]}")
+            fi
+            printf '%s\n' "${uri:-$fallback}"
+          }
+          cat >sources.list <<EOF
+          deb [signed-by=$keyring] $(repository noble https://archive.ubuntu.com/ubuntu) noble main
+          deb [signed-by=$keyring] $(repository noble-updates https://archive.ubuntu.com/ubuntu) noble-updates main
+          deb [signed-by=$keyring] $(repository noble-security https://security.ubuntu.com/ubuntu) noble-security main
+          EOF
+          apt-get update -o APT::Update::Error-Mode=any
+          package=$(LC_ALL=C apt-cache policy git | awk '$1 == "Candidate:" { print $2 }')
+          if [[ "${package#*:}" != "$version"-* ]]; then
+            echo "::error title=工具准备失败::Noble 的 Git 包与声明 $version 不符（${package:-无候选包}）"
+            exit 1
+          fi
+          apt-get download "git=$package"
+          dpkg-deb --extract git_*.deb package
+          # Keep helpers and templates with the binary even when a suite filters its environment.
+          cat >bin/git <<'EOF'
+          #!/bin/sh
+          package=$(CDPATH= cd -- "$(dirname -- "$0")/../package" && pwd) || exit 1
+          export GIT_EXEC_PATH="$package/usr/lib/git-core"
+          export GIT_TEMPLATE_DIR="$package/usr/share/git-core/templates"
+          exec "$package/usr/bin/git" "$@"
+          EOF
+          chmod +x bin/git
+          actual=$(bin/git --version)
+          [[ "$actual" == "git version $version" ]]
+          echo "$actual"
+          printf '%s\n' "$tool/bin" >> "$GITHUB_PATH"
+      # clued-required-tests.yml ci-suites' dependency steps, adapted: this job exports no trusted base, so the
+      # candidate's own SUITE_APP_DEPENDENCIES table names the applications, and this part's own suites decide (the
+      # step takes no token); the install entry is the same ci-deps.mjs (offline from the runner's store, preparing it
+      # is the one networked step). REVIEW-k7b-20261203 2: a hosted machine brings its own git, but the selection's entry
+      # refuses any Git but the declared one, so Prepare declared Git above installs it step for step.
+      - name: Select the application dependencies the affected suites need
+        id: select
+        shell: bash
+        working-directory: candidate
+        env:
+          PLAN: ${{ needs.affected-plan.outputs.linux_plan }}
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          export PLAN_JSON="$PLAN" PART_JSON="$PART"
+          node --input-type=module -e '
+            const { appDependencies } = await import(process.cwd() + "/scripts/ci/ci-required-selection.mjs");
+            const part = Number(process.env.PART_JSON);
+            const plan = JSON.parse(process.env.PLAN_JSON).filter((entry) => Number(entry.part) === part);
+            const suites = plan.map((entry) => entry.suite);
+            console.log("app_deps=" + JSON.stringify(appDependencies(suites)));
+            console.log("clued_cloud=" + (suites.includes("clued-cloud") || suites.includes("production-schema") ? "true" : "false"));
+          ' >> "$GITHUB_OUTPUT"
+      - name: Install the application dependencies the affected suites need
+        shell: bash
+        working-directory: candidate
+        env:
+          APP_DEPS: ${{ steps.select.outputs.app_deps }}
+        run: |
+          set -euo pipefail
+          apps=$(node -e 'for (const a of JSON.parse(process.env.APP_DEPS || "[]")) console.log(a)')
+          if [ -z "$apps" ]; then
+            echo "No selected suite needs application dependencies; nothing installed."
+            exit 0
+          fi
+          for app in $apps; do
+            node scripts/ci/ci-deps.mjs install "$app"
+          done
+          echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
+      # REVIEW-k7b-20261203 3: clued-required-tests.yml clued-cloud-tests' "Install from lockfile". The clued-cloud and
+      # production-schema suites run the application's own tests and need its lockfile install and the embedded
+      # PostgreSQL binary; SUITE_APP_DEPENDENCIES covers pinned-registries only.
+      - name: Install from lockfile
+        if: steps.select.outputs.clued_cloud == 'true'
+        shell: bash
+        working-directory: candidate/apps/clued-cloud
+        env:
+          npm_config_logs_dir: ${{ runner.temp }}/clued-npm-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        run: |
+          timeout --signal=TERM --kill-after=15s 8m npm ci --ignore-scripts --cache "$HOME/.npm" --prefer-offline --fetch-retries=2 --fetch-timeout=30000
+          timeout --signal=TERM --kill-after=15s 2m npm rebuild @embedded-postgres/linux-x64
+      - name: Run the affected files
+        shell: bash
+        working-directory: candidate
+        env:
+          PLAN: ${{ needs.affected-plan.outputs.linux_plan }}
+          PART: ${{ matrix.part }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PYTHONDONTWRITEBYTECODE: "1"
+          CLUED_UNDER_TEST: "1"
+          CLUED_CI_TARGETED_REMOTE: hosted
+        run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && ! "$BASE" =~ ^0+$ ]] || { echo "::error title=affected-part::not a commit id: '$BASE'"; exit 1; }
+          git update-ref refs/remotes/origin/main "$BASE"
+          export PLAN_JSON="$PLAN" PART_JSON="$PART"
+          entries="$(node -e '
+            const plan = JSON.parse(process.env.PLAN_JSON);
+            const part = Number(process.env.PART_JSON);
+            const rows = [];
+            for (const entry of plan) {
+              if (Number(entry.part) !== part) continue;
+              if (typeof entry.suite !== "string" || !/^[a-z][a-z0-9-]*$/.test(entry.suite)) throw new Error("not a suite name: " + JSON.stringify(entry.suite));
+              if (entry.files === "*") { rows.push(entry.suite + "\t"); continue; }
+              const files = Array.isArray(entry.files) ? entry.files : [];
+              if (files.length === 0) throw new Error("plan entry has no files: " + JSON.stringify(entry));
+              for (const file of files) {
+                if (typeof file !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9_./-]*$/.test(file) || /(^|\/)\.\.(\/|$)/.test(file)) {
+                  throw new Error("not a repository path: " + JSON.stringify(file));
+                }
+              }
+              rows.push(entry.suite + "\t" + files.join(" "));
+            }
+            console.log(rows.join("\n"));
+          ')"
+          if [ -z "$entries" ]; then
+            echo "::error title=affected-part::the plan has no entries for part $PART"
+            exit 1
+          fi
+          status=0
+          while IFS=$'\t' read -r suite files; do
+            echo "clued-affected-begin $suite"
+            code=0
+            if [ -z "$files" ]; then
+              # A "*" entry is a whole suite: --run <suite> is the suite run entry (--run-selected takes a required
+              # check id and refuses a suite id with usage; the plan carries suite ids). </dev/null: a child that reads
+              # stdin must not swallow the remaining entries of this loop (REVIEW-k7b-20261203 7).
+              node scripts/ci/ci-required-selection.mjs --run "$suite" --root . </dev/null || code=$?
+            else
+              node scripts/ci/ci-required-selection.mjs --run-files "$suite" $files --only-named </dev/null || code=$?
+            fi
+            echo "clued-affected-exit $suite $code"
+            [ "$code" -eq 0 ] || status=$code
+          done <<< "$entries"
+          exit "$status"
+
+  affected-part-windows:
+    name: ${{ format('affected-part-windows-{0}', matrix.part) }}
+    needs: affected-plan
+    if: needs.affected-plan.outputs.windows != '[]'
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.affected-plan.outputs.windows) }}
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          path: candidate
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      # REVIEW-k7b-20261203 4: the base is resolved by the one ci-base.mjs rule (clued-required-tests-windows.yml's
+      # PowerShell step), never set by a step's env; later steps read CI_BASE_SHA from GITHUB_ENV.
+      - name: Resolve push baseline before loading trusted commands
+        id: train-base
+        working-directory: candidate
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # CI_BASE_SHA and the staging trusted ref, for every event, from the one rule in scripts/ci/ci-base.mjs read from main
+          # (the candidate copy only while main has none: the change that adds it). Later steps read CI_BASE_SHA from GITHUB_ENV.
+          node --input-type=module -e "
+            const { execFileSync } = await import('node:child_process');
+            const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+            const onMain = git('ls-tree', '--name-only', 'origin/main', 'scripts/ci/ci-base.mjs').trim() !== '';
+            if (!onMain) console.log('::warning title=CI base::main has no scripts/ci/ci-base.mjs yet; the candidate copy resolves the base');
+            const source = onMain ? git('show', 'origin/main:scripts/ci/ci-base.mjs') : (await import('node:fs')).readFileSync('scripts/ci/ci-base.mjs', 'utf8');
+            const { writeCiBase } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+            process.exitCode = await writeCiBase();"
+          exit $LASTEXITCODE
+      - name: Configure job temporary storage
+        uses: ./candidate/.github/actions/ci-temporary-storage
+      # Git, the MinGit archive and the PowerShell analysis cache as clued-targeted-tests.yml's hosted job.
+      - name: Cache declared MinGit archive
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/clued-ci-mingit.zip
+          key: clued-ci-mingit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('candidate/config/ci-toolchain.json') }}
+      - name: Prepare declared Git
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            $policy = (Get-Content -Raw -Encoding UTF8 -LiteralPath 'candidate/config/ci-toolchain.json' | ConvertFrom-Json).windows
+            if ($policy.git -cnotmatch '^\d+\.\d+\.\d+$' -or $policy.mingitRevision -notmatch '^[1-9]\d*$' -or
+                $policy.mingitSha256 -notmatch '^[0-9a-f]{64}$') {
+              throw 'config/ci-toolchain.json 的 Git 或 MinGit 声明无效'
+            }
+            $version = $policy.git
+            $release = "$version.windows.$($policy.mingitRevision)"
+            $archive = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit.zip'
+            if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
+              $url = "https://github.com/git-for-windows/git/releases/download/v$release/MinGit-$version.$($policy.mingitRevision)-64-bit.zip"
+              & curl.exe --fail --location --silent --show-error --retry 2 --output $archive $url
+              if ($LASTEXITCODE -ne 0) { throw "MinGit 下载退出 $LASTEXITCODE" }
+            }
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $policy.mingitSha256) {
+              throw 'MinGit SHA-256 与声明不符'
+            }
+            $install = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit'
+            Expand-Archive -LiteralPath $archive -DestinationPath $install
+            $bin = Join-Path $install 'cmd'
+            $actual = & (Join-Path $bin 'git.exe') --version
+            if ($LASTEXITCODE -ne 0 -or $actual -cne "git version $release") {
+              throw "声明 git version $release，安装得到 $actual"
+            }
+            Write-Output $actual
+            Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8 -Value $bin
+          } catch {
+            throw "工具准备失败：$($_.Exception.Message)"
+          }
+      - name: Warm the default PowerShell module analysis cache
+        shell: powershell
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = [Environment]::GetEnvironmentVariable('PSModuleAnalysisCachePath', 'Machine')
+          $target = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Microsoft\Windows\PowerShell\ModuleAnalysisCache'
+          try {
+            if (-not $source -or -not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "no warmed cache at the machine-level PSModuleAnalysisCachePath ($source)" }
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+            Copy-Item -LiteralPath $source -Destination $target -Force
+            Write-Output "warmed $target from $source ($((Get-Item -LiteralPath $target).Length) bytes)"
+          } catch { Write-Output "::notice title=PowerShell analysis cache not warmed::$($_.Exception.Message)" }
+          exit 0
+      - name: Run the affected files
+        shell: powershell
+        working-directory: candidate
+        env:
+          PLAN: ${{ needs.affected-plan.outputs.windows_plan }}
+          PART: ${{ matrix.part }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PYTHONDONTWRITEBYTECODE: "1"
+          CLUED_UNDER_TEST: "1"
+          CLUED_CI_TARGETED_REMOTE: hosted
+          # This runner's job process is an elevated administrator (clued-targeted-tests.yml): the entry sends no file
+          # with a [needs: mark here, and a missed one is skipped visibly.
+          CLUED_CI_HOST_LACKS: non-elevated
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:BASE -notmatch '^[0-9a-f]{40}$' -or $env:BASE -match '^0+$') { throw "base must be a 40-hex commit" }
+          git update-ref refs/remotes/origin/main $env:BASE
+          if ($LASTEXITCODE -ne 0) { throw "base $env:BASE is not in the checkout" }
+          # @((...)): Windows PowerShell 5.1 turns a multi-entry ConvertFrom-Json result into Object[] and @() alone
+          # counts it (REVIEW-k7b-20261203 6).
+          $plan = @(($env:PLAN | ConvertFrom-Json))
+          $entries = @()
+          foreach ($entry in $plan) {
+            if ([int]$entry.part -ne [int]$env:PART) { continue }
+            if ($entry.suite -notmatch '^[a-z][a-z0-9-]*$') { throw "not a suite name: $($entry.suite)" }
+            if ($entry.files -is [string] -and $entry.files -eq '*') {
+              $entries += @{ suite = $entry.suite; files = $null }
+            } else {
+              $files = @($entry.files | Where-Object { $_ })
+              if ($files.Length -eq 0) { throw "plan entry has no files: $($entry.suite)" }
+              foreach ($file in $files) {
+                if ($file -notmatch '^[A-Za-z0-9_][A-Za-z0-9_./-]*$' -or $file -match '(^|/)\.\.(/|$)') { throw "not a repository path: $file" }
+              }
+              $entries += @{ suite = $entry.suite; files = $files }
+            }
+          }
+          if ($entries.Length -eq 0) { throw "the plan has no entries for part $env:PART" }
+          $status = 0
+          foreach ($row in $entries) {
+            $suite = $row.suite
+            Write-Output "clued-affected-begin $suite"
+            $code = 0
+            if ($null -eq $row.files) {
+              # A "*" entry is a whole suite: --run <suite> is the suite run entry (see the Linux part job).
+              & node scripts/ci/ci-required-selection.mjs --run $suite --root .
+              $code = $LASTEXITCODE
+            } else {
+              $files = $row.files
+              & node scripts/ci/ci-required-selection.mjs --run-files $suite @files --only-named
+              $code = $LASTEXITCODE
+            }
+            Write-Output "clued-affected-exit $suite $code"
+            if ($code -ne 0 -and $status -eq 0) { $status = $code }
+          }
+          exit $status
+
+  affected-tests:
+    name: affected-tests
+    needs: [affected-plan, affected-part, affected-part-windows]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Confirm affected test failure
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+          PLAN: ${{ needs.affected-plan.result }}
+          LINUX: ${{ needs.affected-part.result }}
+          WINDOWS: ${{ needs.affected-part-windows.result }}
+        run: |
+          set -euo pipefail
+          status=0
+          if [ "$PLAN" != success ]; then
+            echo "::error title=affected-tests::affected-plan is $PLAN, not success"
+            status=1
+          fi
+          # A group is green only as success or as skipped (skipped is only the plan's empty list: the part jobs'
+          # if condition); anything else names the group that is not green.
+          for pair in "Linux:$LINUX" "Windows:$WINDOWS"; do
+            group=${pair%%:*}
+            result=${pair#*:}
+            case "$result" in
+              success|skipped) ;;
+              *) echo "::error title=affected-tests::$group affected tests are not green ($result)"; status=1 ;;
+            esac
+          done
+          if [ "$status" -eq 0 ] && [ "$LINUX" = skipped ] && [ "$WINDOWS" = skipped ]; then
+            echo "无受影响测试" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
