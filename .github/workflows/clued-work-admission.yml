@@ -132,15 +132,7 @@ jobs:
           # Merge Admission v0.1 §10: the mode the head was judged in, shown
           # in the check's title ("ADMITTED [normal · code · reruns 0]").
           ADMISSION_MODE: ${{ steps.admit.outputs.admission_mode }}
-          # Owner Decision 2ea795e4: the kooyumi-merge-slot check on the same
-          # head. A head that contains the base branch's tip passes it only
-          # while its claim holds the merge slot; an empty state fails it.
-          ADMISSION_MERGE_SLOT: ${{ steps.admit.outputs.merge_slot }}
-          ADMISSION_MERGE_SLOT_REF: ${{ steps.admit.outputs.merge_slot_ref }}
-          ADMISSION_MERGE_SLOT_UNTIL: ${{ steps.admit.outputs.merge_slot_until }}
-          ADMISSION_MERGE_SLOT_TIP: ${{ steps.admit.outputs.merge_slot_tip }}
           ADMISSION_CLAIM_ID: ${{ steps.admit.outputs.claim_id }}
-          ADMISSION_BASE_REF: ${{ github.event.pull_request.base.ref }}
           CLUED_CONTEXT_READ_TOKEN: ${{ secrets.CLUED_ADMISSION_CLUED_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
           CLUED_ADMISSION_APP_ID: ${{ secrets.CLUED_ADMISSION_APP_ID }}
