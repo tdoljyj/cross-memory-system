@@ -57,585 +57,10 @@ import { runTrain, sharedBatchEffects, sharedTrainRuntime } from '../src/indepen
 import { createSharedTrainPorts } from '../src/independent-control-checks-v2/train-shared-ports.mjs';
 import { createProductionControlPublisherV2 } from '../src/independent-control-checks-v2/publisher.mjs';
 import * as hostedEntry from '../../../../scripts/ci/clued-train-hosted.mjs';
-import { HOSTED_EXECUTOR_APP_ID, HOSTED_TRAIN_ACTION, HOSTED_TRAIN_RPC, HOSTED_TRAIN_LANDING, HOSTED_TRAIN_TRIGGERS, hostedTrainSource, hostedTrainTick,
-  openHostedTransport } from '../../../../scripts/ci/clued-train-hosted.mjs';
+import { HOSTED_EXECUTOR_APP_ID, HOSTED_TRAIN_ACTION, HOSTED_TRAIN_RPC, HOSTED_TRAIN_LANDING, HOSTED_TRAIN_TRIGGERS, hostedBoardMember,
+  hostedTrainSource, hostedTrainTick, openHostedTransport } from '../../../../scripts/ci/clued-train-hosted.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
-const REPO = 'tdoljyj/cross-memory-system', REPOSITORY_ID = 1334673495;
-const APP = 5368905, ACTIONS = 15368, MAIN_RS = 24182890, FF_RS = 27500001, EXECUTOR = 5164952;
-const NOW = Date.parse('2026-11-30T04:00:00.000Z');
-const SOURCE = 'c'.repeat(64), POLICY = 'policy-1';
-const TENANT = '00000000-0000-4000-8000-0000000000a1', PROJECT = '00000000-0000-4000-8000-0000000000a2';
-const NODE = '00000000-0000-4000-8000-0000000000a3', QUALIFICATION = '00000000-0000-4000-8000-0000000000a4';
-const SCOPE = Object.freeze({ contextKey: 'project:' + PROJECT, tenantId: TENANT, projectId: PROJECT, repositoryId: REPOSITORY_ID, targetBranch: 'main' });
-const iso = ms => new Date(ms).toISOString();
-const sha = text => createHash('sha1').update(text).digest('hex');
-const flakyZip = entries => {
-  const locals = [], dirs = [];
-  let offset = 0;
-  for (const [name, text] of entries) {
-    const raw = Buffer.from(text), payload = deflateRawSync(raw), filename = Buffer.from(name);
-    const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50); local.writeUInt16LE(8, 8);
-    local.writeUInt32LE(payload.length, 18); local.writeUInt32LE(raw.length, 22); local.writeUInt16LE(filename.length, 26);
-    const dir = Buffer.alloc(46); dir.writeUInt32LE(0x02014b50); dir.writeUInt16LE(8, 10);
-    dir.writeUInt32LE(payload.length, 20); dir.writeUInt32LE(raw.length, 24); dir.writeUInt16LE(filename.length, 28); dir.writeUInt32LE(offset, 42);
-    locals.push(local, filename, payload); dirs.push(dir, filename);
-    offset += 30 + filename.length + payload.length;
-  }
-  const directory = Buffer.concat(dirs);
-  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
-  end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, directory, end]);
-};
-const T = sha('main T'), G0 = sha('generation 0');
-const MEMBERS = Object.freeze([41, 42].map((pr, i) => Object.freeze({ pr, headSha: sha('head ' + pr),
-  claimId: `0000000${i + 1}-2222-4333-8444-555555555555`, fence: 3, epoch: 1 })));
-const ACTIONS_CHECKS = Object.freeze([['ci-suites', 'linux'], ['clued-cloud-tests', 'linux'], ['migration-verify', 'linux'], ['ci-suites-windows', 'windows']]);
-// main's final rules as the GitHub port gives them (v3 §1.3): the four project checks pinned to Actions and the seal
-// kooyumi-train-landed pinned to the executor App, strict, the executor App alone bypassing it; the guard ruleset (fast-forward only,
-// no deletion, nobody bypasses) next to it. The App is the entry's own: the node App for the node entry, the executor App for the tick.
-const rulesFor = app => Object.freeze([
-  { type: 'required_status_checks', rulesetId: MAIN_RS, parameters: { strict_required_status_checks_policy: true, required_status_checks: [
-    ...ACTIONS_CHECKS.map(([context]) => ({ context, integration_id: ACTIONS })), { context: TRAIN_ONLY_CHECK, integration_id: app }] } },
-  { type: 'non_fast_forward', rulesetId: FF_RS, parameters: null }, { type: 'deletion', rulesetId: FF_RS, parameters: null },
-]);
-
-// serverSource: the source the server keys batches by. For a node it is the node's own (the server refuses any other); for the tick
-// it is the server's configured (sealed) source whatever code the tick runs (M/20261130150000 exempts the executor from the source
-// check, keeps the configured source on every batch row and echoes the tick's own digest on the probe).
-// 戊′ (v3 §2.2): every member head starts past the boarding gate (the hosted admission's check of the executor App green and the three
-// light checks green in clued-boarding.yml); a case changes a head's boarding runs, its draft flag, its paths, main's files.
-const BOARDING_WF = '.github/workflows/clued-boarding.yml', SCAFFOLD_WF = '.github/workflows/hosted-required.yml';
-const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contract-placement'].map(name => ({ name: prefix + name,
-  status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
-const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber, jobs: lightJobs('', verdicts) });
-function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false, fresh = false, refuseUpdateRefs = false,
-  memberBaseSha = null, hiddenBypass = null, held: heldPrs = [], staleMerge = false, adoptRefused = false, extendRefused = false,
-  // 本例（12-02 #1469）真实形状的一角：重跑失败作业那一次（attempt 2）被取消，作业没跑起来、无可观察的作业记录，
-  // required_run_recovery 那行因此永远到不了 settled（observeRequiredRuns 只在作业齐了才 observe）。
-  retryCancelled = false,
-  // retryQueued：重跑失败作业那一次（attempt 2）刚发出、还在排队，新作业尚未出现在 S 的检查里（旧的失败检查原样留着）。
-  retryQueued = false } = {}) {
-  const RULES = rulesFor(app);
-  const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
-    head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
-  const drafts = new Set(), comments = new Map(), queued = [...members];
-  // 辛① fresh：真实起点——main = T，暂存与代次引用都不存在（全零 = 引用不存在）。
-  const refs = fresh ? { main: T, staging: ABSENT_OID, generation: ABSENT_OID } : { main: T, staging: sha('old staging'), generation: G0 };
-  const commits = new Map([[T, { sha: T, tree: sha('tree T'), parents: [sha('root')] }]]);
-  const merge = (base, head) => {
-    const s = sha('merge ' + base + ' ' + head);
-    commits.set(s, { sha: s, tree: sha('tree ' + s), parents: [base, head] });
-    return s;
-  };
-  const effects = { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [], flaky: 0, reruns: 0, kicked: [] };
-  const stagedMembers = [], extended = [];
-  const recordedFlaky = new Set();
-  const log = [];
-  const checks = new Map(), runOf = new Map(), temporary = new Map(), runAttempts = new Map();
-  let nextCheck = 500, nextRun = 0, markers = 0, writes = 0;
-  let queuedJobs = 0;
-  let flakyReady = false;
-
-  // GitHub Actions starts the required runs on clued-train/staging: the four project checks start in progress, one Actions run per
-  // platform. Nothing of the seal's App is on S (nobody ever publishes the seal).
-  function startRuns(testSha) {
-    nextRun++;
-    const runIds = { linux: 1000 + nextRun, windows: 2000 + nextRun };
-    runAttempts.set(runIds.linux, 1);
-    runAttempts.set(runIds.windows, 1);
-    const list = [...ACTIONS_CHECKS.map(([name, platform]) => {
-        const check = { id: ++nextCheck, name, head_sha: testSha, app: { id: ACTIONS }, status: 'in_progress', conclusion: null, platform };
-        runOf.set(check.id, runIds[platform]);
-        return check;
-      })];
-    checks.set(testSha, list);
-    return runIds;
-  }
-  function finish(testSha, verdict) {
-    for (const check of checks.get(testSha).filter(c => c.app.id === ACTIONS)) {
-      const red = verdict === 'red' && check.name === 'ci-suites';
-      Object.assign(check, { status: 'completed', conclusion: red ? 'failure' : 'success', completed_at: iso(NOW - 6 * 60_000),
-        steps: red ? [{ name: 'Confirm merge train test failure', status: 'completed', conclusion: 'success' }] : [] });
-    }
-  }
-  // As GitHub: an open PR's base.sha follows main's tip (the same tip its test merge is computed on).
-  const pullOf = pr => {
-    const member = members.find(m => m.pr === pr);
-    return { number: pr, state: 'open', draft: drafts.has(pr), merged: false, mergeable: true, merge_commit_sha: merge(staleMerge ? sha('older main') : refs.main, member.headSha),
-      head: { sha: member.headSha, repo: { full_name: REPO } }, base: { sha: memberBaseSha ?? refs.main, ref: 'main', repo: { full_name: REPO } } };
-  };
-  // A file's blob at a commit: main T has the files others changed (mainFiles), a head the files its PR changed (headFiles[pr]), a merge
-  // the three-way result against the original (both changed it differently: a third blob, as git's merge of two edits).
-  const original = file => 'orig:' + file;
-  const blobAt = (ref, file) => {
-    if (ref === T) return mainFiles[file] ?? original(file);
-    const member = members.find(m => m.headSha === ref);
-    if (member) return headFiles[member.pr]?.[file] ?? original(file);
-    const commit = commits.get(ref);
-    if (!commit || commit.parents.length !== 2) return original(file);
-    const [b, h] = commit.parents.map(parent => blobAt(parent, file));
-    return b === original(file) ? h : h === original(file) || h === b ? b : `merged:${b}+${h}`;
-  };
-  const github = {
-    readBranchRules: async branch => ({ complete: true, branch, rules: structuredClone(RULES) }),
-    readRuleset: async id => ({ id, currentUserCanBypass: id === MAIN_RS ? 'always' : 'never' }),
-    readRuleBypass: async id => (hiddenBypass ? { hidden: true, can: id === FF_RS ? hiddenBypass.guard : hiddenBypass.other }
-      : id === FF_RS ? [] : [{ actor_id: app, actor_type: 'Integration', bypass_mode: 'always' }]),
-    readBranchHead: async name => { assert.equal(name, 'main'); return { sha: refs.main }; },
-    readPullRequest: async pr => pullOf(pr),
-    readChangedPaths: async job => ({ complete: true, pr: job.pr, headSha: job.headSha, baseSha: job.baseSha, paths: paths[job.pr] ?? [`apps/clued-cloud/lib/pr-${job.pr}.ts`] }),
-    readCompare: async (baseSha, headSha) => (members.some(m => m.headSha === headSha && behind.includes(m.pr))
-      ? { baseSha, headSha, mergeBaseSha: sha('older main'), status: 'diverged', behindBy: 1 }
-      : { baseSha, headSha, mergeBaseSha: baseSha, status: 'ahead', behindBy: 0 }),
-    // The latest run of each named workflow on the head (GitHub Actions' runs, so every job is App 15368's), or null.
-    async readHeadWorkflowJobs({ headSha, workflows }) {
-      const runs = boarding.get(headSha)?.runs ?? [];
-      return { complete: true, runs: Object.fromEntries(workflows.map(file => [file, structuredClone(runs.filter(r => r.path === file)
-        .sort((a, b) => b.runNumber - a.runNumber)[0] ?? null)])) };
-    },
-    readFileBlob: async (file, ref) => blobAt(ref, file),
-    async readGitCommit(s) { const c = commits.get(s); if (!c) throw Object.assign(new Error('404'), { code: 'github_http_404' }); return structuredClone(c); },
-    readChecks: async s => ({ complete: true, checks: structuredClone([...checks.get(s) ?? [], ...boarding.get(s)?.checks ?? []]).map(({ platform, ...c }) => c) }),
-    async readTrainStagingRun({ testSha, workflow }) {
-      const platform = Object.keys(TRAIN_STAGING_WORKFLOWS).find(p => TRAIN_STAGING_WORKFLOWS[p] === workflow);
-      return runOf.get(checks.get(testSha).find(c => c.platform === platform).id);
-    },
-    async readTrainRun({ runId, attempt, testSha }) {
-      assert.equal(runAttempts.get(runId), attempt, `run ${runId} attempt`);
-      return { actorId: 337003645, triggeringActorId: attempt >= 2 ? 41898282 : 337003645,
-        status: retryQueued && attempt >= 2 ? 'queued' : 'completed', runAttempt: attempt,
-        // 重跑那次被取消：attempt 2 上没有任何作业记录可观察（GitHub 记为 cancelled, unrun）。
-        jobs: (retryCancelled || retryQueued) && attempt >= 2 ? [] : checks.get(testSha).filter(c => runOf.get(c.id) === runId)
-          .map(c => ({ name: c.name, checkRunId: c.id, status: c.status, conclusion: c.conclusion, steps: c.steps ?? [] })) };
-    },
-    // As GitHub's "re-run failed jobs": the run's failed jobs start again (in progress until the next finish of their S).
-    // retryCancelled：那一次重跑随即被取消，失败作业的检查停在 completed/cancelled，不再在跑。
-    async rerunTrainRun({ runId }) {
-      runAttempts.set(runId, 2);
-      effects.reruns++;
-      if (retryQueued) return true;
-      for (const check of [...checks.values()].flat())
-        if (runOf.get(check.id) === runId && check.conclusion === 'failure') Object.assign(check, retryCancelled
-          ? { status: 'completed', conclusion: 'cancelled', completed_at: iso(NOW - 20 * 60_000) }
-          : { status: 'in_progress', conclusion: null });
-      return true;
-    },
-    sameTrainWorkflow: async () => true,
-    async readCheckAnnotations(id) {
-      const check = [...checks.values()].flat().find(c => c.id === id);
-      return [{ annotation_level: 'failure', title: 'Merge train test failure', message: `${check.name} ${check.head_sha}` }];
-    },
-  };
-  const landing = {
-    readTrainRefs: async () => ({ mainSha: refs.main, stagingSha: refs.staging, generationRefOid: refs.generation }),
-    async createGenerationMarker({ parentOid, treeOid, effectId, transition }) {
-      const s = sha(`marker ${++markers} ${effectId} ${transition}`);
-      commits.set(s, { sha: s, tree: treeOid, parents: [parentOid] });
-      return s;
-    },
-    async prepareBatchTmp({ batchId, generation, baseSha }) { temporary.set(batchId + ':' + generation, baseSha); return { acknowledged: true }; },
-    async mergeIntoBatchTmp({ batchId, generation, headSha }) {
-      const at = batchId + ':' + generation, s = merge(temporary.get(at), headSha);
-      temporary.set(at, s);
-      return { status: 201, sha: s };
-    },
-    async stageIntent(intent) {
-      assert.deepEqual([refs.main, refs.staging, refs.generation], [intent.baseSha, intent.stagingBeforeOid, intent.generationRefOid]);
-      Object.assign(refs, { staging: intent.testSha, generation: intent.stagedRefOid });
-      effects.staging.push(intent.testSha);
-      stagedMembers.push(intent.members.map(m => m.pr));
-      startRuns(intent.testSha);
-    },
-    async landIntent(intent) {
-      assert.deepEqual([refs.main, refs.generation], [intent.baseSha, intent.generationRefOid]);
-      Object.assign(refs, { main: intent.testSha, generation: intent.landedRefOid });
-      effects.main.push(intent.testSha);
-    },
-  };
-  // 辛① fresh：landing 用真实的 createLandingPort，外面套一个假 GitHub（/app、取令牌、GraphQL 读引用、GraphQL updateRefs、
-  // POST git/commits）。假 updateRefs 按真实语义：原值全零 = 该引用必须不存在；任一条不符则全部不生效。
-  const refUpdates = [], tmpTips = new Map();
-  const NODE_ID = 'R_test_repo_node';
-  const landingKey = fresh ? generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey : null;
-  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-  const refOf = name => name === 'refs/heads/main' ? 'main' : name === 'refs/heads/clued-train/staging' ? 'staging'
-    : name === 'refs/heads/clued-train/generation' ? 'generation' : null;
-  const landingFetch = async (url, init = {}) => {
-    const u = new URL(url);
-    const body = init.body ? JSON.parse(init.body) : null;
-    if (u.pathname === '/app') return json({ id: app });
-    if (u.pathname === '/app/installations/7/access_tokens') return json({ token: 'landing-token', expires_at: iso(Date.now() + 3_600_000),
-      permissions: { contents: 'write', workflows: 'write', metadata: 'read' },
-      repositories: [{ id: REPOSITORY_ID, full_name: REPO, node_id: NODE_ID }] }, 201);
-    if (u.pathname === '/graphql' && String(body?.query).startsWith('query')) return json({ data: { repository: { id: NODE_ID,
-      main: { target: { oid: refs.main } },
-      generation: refs.generation === ABSENT_OID ? null : { target: { oid: refs.generation } },
-      staging: refs.staging === ABSENT_OID ? null : { target: { oid: refs.staging } } } } });
-    if (u.pathname === '/graphql' && String(body?.query).startsWith('mutation')) {
-      const { input } = body.variables;
-      const updates = input.refUpdates.map(r => ({ ...r }));
-      // A batch temp branch is created (prepareBatchTmp) on its own, outside the staging/generation updates the cases look at.
-      if (updates.every(r => r.name.startsWith('refs/heads/clued-train/tmp/'))) {
-        for (const r of updates) tmpTips.set(r.name, r.afterOid);
-        return json({ data: { updateRefs: { clientMutationId: input.clientMutationId } } });
-      }
-      refUpdates.push(updates);
-      // 辛④：GitHub 拒绝这次 updateRefs（回答错误、引用不动），让端口把首条错误类型带回来。
-      if (refuseUpdateRefs) return json({ errors: [{ type: 'FORBIDDEN', message: 'ref update refused' }] });
-      const current = r => { const key = refOf(r.name); return key === null ? ABSENT_OID : refs[key]; };
-      if (!updates.every(r => (r.beforeOid === ABSENT_OID ? current(r) === ABSENT_OID : current(r) === r.beforeOid)))
-        return json({ errors: [{ type: 'FORBIDDEN', message: 'ref update refused' }] });
-      for (const r of updates) {
-        const key = refOf(r.name);
-        if (key === 'staging') {
-          refs.staging = r.afterOid;
-          effects.staging.push(r.afterOid);
-          stagedMembers.push(members.map(m => m.pr));
-          startRuns(r.afterOid);
-        } else if (key === 'generation') refs.generation = r.afterOid;
-        else if (key === 'main') { refs.main = r.afterOid; effects.main.push(r.afterOid); }
-        else tmpTips.set(r.name, r.afterOid);
-      }
-      return json({ data: { updateRefs: { clientMutationId: input.clientMutationId } } });
-    }
-    // As GitHub's merge API on a batch temp branch: the branch tip advances to a merge of (tip, head).
-    if (u.pathname === `/repos/${REPO}/merges` && init.method === 'POST') {
-      const at = 'refs/heads/' + body.base, s = merge(tmpTips.get(at), body.head);
-      tmpTips.set(at, s);
-      return json({ sha: s }, 201);
-    }
-    if (u.pathname === `/repos/${REPO}/git/commits` && init.method === 'POST') {
-      const s = sha('marker ' + ++markers + ' ' + body.message);
-      commits.set(s, { sha: s, tree: body.tree, parents: [...body.parents], message: body.message, author: body.author });
-      return json({ sha: s, tree: { sha: body.tree }, parents: body.parents.map(p => ({ sha: p })) }, 201);
-    }
-    return assert.fail(`landing fake: unexpected request ${init.method ?? 'GET'} ${url}`);
-  };
-  const landingPort = fresh ? createLandingPort({ repository: REPO, repositoryId: REPOSITORY_ID, appId: app, installationId: 7,
-    privateKeyProvider: async () => landingKey.export({ type: 'pkcs8', format: 'pem' }), fetchImpl: landingFetch,
-    hostedExecutor: app === EXECUTOR }) : landing;
-
-  // The server's side of the batch protocol (M/ ci_train_batch_command_v2), one batch at a time; replies as the RPC returns them. As the
-  // server does, a reserve while a batch is open and an acquire while it is held are refused (ci_head_lease_held).
-  const state = { batches: [], held: new Set() };
-  const leaseHeld = () => ({ status: 'rejected', error_code: 'ci_head_lease_held', reason: 'ci_head_lease_held',
-    batchId: state.batches[0]?.batchId ?? null });
-  const batchKey = (baseSha, members) => trainBatchKey({ ...SCOPE, baseSha, members, sourceSha256: serverSource, policyVersion: POLICY });
-  const make = (baseSha, members, parentBatchId = null, isPrefix = false) => ({ batchId: batchKey(baseSha, members), baseSha, members,
-    parentBatchId, isPrefix, generation: 1, expiresAt: iso(Date.now() + 90_000), state: 'forming', sourceSha256: serverSource, policyVersion: POLICY });
-  const runsDigest = runs => digest(runs.map(run => ({ ...Object.fromEntries(TRAIN_REQUIRED_RUN_FIELDS.map(f => [f, run[f]])),
-    runId: run.runId, attempt: run.attempt })).sort((a, b) => Buffer.compare(Buffer.from(a.checkName), Buffer.from(b.checkName))));
-  const viewOf = batch => structuredClone({ ...batch, ...(batch?.requiredRuns?.length ? { requiredRunsSha256: runsDigest(batch.requiredRuns) } : {}),
-    ...(batch?.requiredRunRecovery?.length
-      ? { requiredRunRecovery: batch.requiredRunRecovery.filter(r => r.state !== 'settled') } : {}) });
-  const view = () => viewOf(state.batches[0] ?? {});
-  const findBatch = p => state.batches.find(b => b.batchId === p?.batchId) ?? null;
-  const sameBatch = p => { const b = findBatch(p); return b !== null && p.generation === b.generation; };
-  const isHeld = b => state.held.has(b.batchId);
-  const hold = (b, value) => value ? state.held.add(b.batchId) : state.held.delete(b.batchId);
-  const clearBatch = p => {
-    state.batches = state.batches.filter(b => b.batchId !== p?.batchId);
-    state.held.delete(p?.batchId);
-  };
-  async function server(payload) {
-    const { action } = payload;
-    log.push(action);
-    // 写命令计数（生效的写；lease、读命令、被拒的 claim_adopt 不计）：T11 按设计断言自救拍“world 记的写命令数不变”。
-    if (['batch_reserve', 'batch_seal', 'staging_prepare', 'staging_send', 'staging_publish', 'batch_cleanup', 'batch_bisect',
-      'landing_prepare', 'landing_send', 'landing_reconcile', 'merge_slot_return', 'required_run_register',
-      'required_run_recovery_reserve', 'required_run_recovery_send', 'required_run_recovery_observe'].includes(action)
-      || action === 'claim_adopt' && !adoptRefused) writes++;
-    assert.equal(payload.protocol_version, 2);
-    if (action !== 'role_probe') assert.equal(payload.scope, SCOPE.contextKey, action);
-    const b = findBatch(payload);
-    switch (action) {
-      case 'role_probe': return { status: 'ok', protocol_version: 2, on_duty: true, stop_scope: 'none', node_id: NODE, binding_generation: 1,
-        source_manifest_sha256: payload.source_manifest_sha256, atomic_landing_qualification_ref: QUALIFICATION, tenant_id: TENANT, project_id: PROJECT };
-      case 'work_pending': {
-        const open = state.batches;
-        const openWork = open.filter(x => !isHeld(x))
-          .map(x => ({ action: 'batch_acquire', batchId: x.batchId, state: x.state, member_count: x.members.length,
-            parentBatchId: x.parentBatchId ?? null, isPrefix: x.isPrefix === true }));
-        return { status: 'ok', policy_version: POLICY, batch_max: BATCH_MAX_LIMIT, active_batch: open.length > 0,
-          active_batch_id: open[0]?.batchId ?? null, active_batch_ids: open.map(x => x.batchId),
-          work: openWork, queue: open.length ? [] : queued.map((m, i) => ({ ...m, position: i + 1, sequence: members.indexOf(m) })),
-          ...(heldPrs.length ? { held: heldPrs } : {}) };
-      }
-      // A member returned to its author (merge_slot_return) leaves the queue; the hosted admission queues its next head again.
-      case 'queue_action_acquire': {
-        const member = queued.find(m => m.pr === payload.pr && m.headSha === payload.head_sha);
-        return member ? { status: 'leased', work_key: createHash('sha256').update('return ' + member.pr).digest('hex'), generation: 1, lease_version: 1 }
-          : { status: 'rejected', reason: 'not_queued' };
-      }
-      // C5/S6: the train renews the lease of the first queued and the open batch's members (queue_action_acquire purpose claim_lease_extend,
-      // claim_lease_extend, work_release); each step may be refused without ending the tick.
-      case 'claim_lease_extend': {
-        if (extendRefused) return { status: 'rejected', error_code: 'ci_work_lease_stale' };
-        const at = queued.findIndex(m => createHash('sha256').update('return ' + m.pr).digest('hex') === payload.work_key);
-        extended.push([queued[at].pr, payload.minutes]);
-        return { status: 'ok' };
-      }
-      case 'merge_slot_return': {
-        const at = queued.findIndex(m => createHash('sha256').update('return ' + m.pr).digest('hex') === payload.work_key);
-        effects.returned.push(queued[at].pr);
-        queued.splice(at, 1);
-        return { status: 'ok' };
-      }
-      case 'work_release': return { status: 'ok' };
-      case 'ci_flaky_record': effects.flaky++; return { status: 'recorded', source: payload.source };
-      case 'batch_reserve': {
-        if (state.batches.length) return leaseHeld();
-        const created = make(payload.baseSha, payload.members);
-        state.batches.push(created);
-        hold(created, true);
-        effects.batches.push(payload.members.map(m => m.pr));
-        return viewOf(created);
-      }
-      case 'batch_acquire':
-        assert.ok(b, payload.batchId);
-        assert.equal(payload.batchId, b.batchId);
-        // A held lease runs out at its expiry (90 seconds), as the server's does.
-        if (isHeld(b) && Date.parse(b.expiresAt) > Date.now()) return leaseHeld();
-        Object.assign(b, { generation: b.generation + 1, expiresAt: iso(Date.now() + 90_000) });
-        hold(b, true);
-        return viewOf(b);
-      case 'batch_release':
-        if (!sameBatch(payload)) return view();
-        hold(findBatch(payload), false);
-        return view();
-      case 'batch_read': return b ? viewOf(b) : view();
-      case 'batch_seal':
-        assert.ok(sameBatch(payload));
-        Object.assign(b, { state: 'sealed', testSha: payload.testSha, treeSha: payload.treeSha, steps: payload.steps, checksPolicyVersion: payload.checksPolicyVersion });
-        return viewOf(b);
-      case 'staging_prepare':
-        assert.ok(sameBatch(payload));
-        Object.assign(b, { stagingState: 'reserved', stagingIntent: { batchId: b.batchId, generation: b.generation, baseSha: b.baseSha, testSha: b.testSha,
-          generationRefOid: payload.generationRefOid, members: b.members, expiresAt: b.expiresAt, successorRefOid: payload.successorRefOid,
-          stagingBeforeOid: payload.stagingBeforeOid } });
-        return viewOf(b);
-      case 'staging_send': assert.ok(sameBatch(payload)); b.stagingState = 'sent'; return viewOf(b);
-      case 'staging_publish':
-        assert.ok(sameBatch(payload));
-        Object.assign(b, { stagingState: 'settled', state: 'waiting_checks', stagingObservation: payload.observation, requiredRuns: [], requiredRunRecovery: [] });
-        return viewOf(b);
-      case 'required_run_register': assert.ok(sameBatch(payload)); b.requiredRuns.push(payload.run); return { status: 'committed' };
-      case 'required_run_recovery_reserve':
-        assert.ok(sameBatch(payload));
-        b.requiredRunRecovery.push({ runId: payload.runId, attempt: payload.attempt, actorId: payload.actorId, state: 'reserved' });
-        return { status: 'committed', state: 'reserved' };
-      case 'required_run_recovery_send': {
-        assert.ok(sameBatch(payload));
-        const repair = b.requiredRunRecovery.find(r => r.runId === payload.runId && r.attempt === payload.attempt);
-        assert.ok(repair, 'recovery row');
-        repair.state = 'sent';
-        return { status: 'committed', state: 'sent', send_authorized: true };
-      }
-      case 'required_run_recovery_observe': {
-        assert.ok(sameBatch(payload));
-        const repair = b.requiredRunRecovery.find(r => r.runId === payload.runId && r.attempt === payload.attempt);
-        assert.ok(repair, 'recovery row');
-        for (const run of b.requiredRuns) if (run.runId === payload.runId) {
-          run.attempt = payload.attempt;
-          const job = payload.jobs.find(j => j.checkName === run.checkName);
-          if (job) run.checkRunId = job.checkRunId;
-        }
-        repair.state = 'settled';
-        return { status: 'committed', state: 'settled' };
-      }
-      case 'batch_bisect': {
-        assert.ok(sameBatch(payload));
-        effects.bisects++;
-        const prefix = make(b.baseSha, b.members.slice(0, Math.ceil(b.members.length / 2)), b.batchId, true);
-        clearBatch(payload);
-        state.batches.push(prefix);
-        hold(prefix, false);
-        effects.batches.push(prefix.members.map(m => m.pr));
-        let reply = viewOf(prefix);
-        if (parallel && b.members.length > 1) {
-          const sibling = make(b.baseSha, b.members.slice(Math.ceil(b.members.length / 2)), b.batchId, false);
-          state.batches.push(sibling);
-          hold(sibling, false);
-          effects.batches.push(sibling.members.map(m => m.pr));
-          reply = { ...reply, sibling: viewOf(sibling) };
-        }
-        return reply;
-      }
-      case 'batch_cleanup': {
-        assert.ok(sameBatch(payload), payload.batchId);
-        // As the server: FRONT_NEEDS_MAIN_MERGE and OWNER_REVIEW_REQUIRED return the blocked member (merge_slot_return); the others stay queued.
-        effects.cleanups.push([payload.reason, payload.blockedMember?.pr ?? null]);
-        // As the server: TRAIN_LANDING_CHECK_FAILED touches the single member's slot as failed, which returns it (it leaves the queue).
-        if (payload.reason === 'TRAIN_LANDING_CHECK_FAILED' && b.members.length === 1) {
-          effects.kicked.push(b.members[0].pr);
-          const at = queued.findIndex(m => m.pr === b.members[0].pr);
-          if (at >= 0) queued.splice(at, 1);
-        }
-        if (['FRONT_NEEDS_MAIN_MERGE', 'OWNER_REVIEW_REQUIRED'].includes(payload.reason)) {
-          const at = queued.findIndex(m => m.pr === payload.blockedMember?.pr);
-          if (at >= 0) { effects.returned.push(queued[at].pr); queued.splice(at, 1); }
-        }
-        // As the server will (TRAIN_CHAIN_MISMATCH like RESIDENT_BASE_MOVED): the batch is voided, the members stay queued (nobody returned).
-        if (payload.reason === 'RESIDENT_BASE_MOVED' && b.parentBatchId) {
-          const successor = make(payload.observedBaseSha, b.members, b.parentBatchId, b.isPrefix);
-          clearBatch(payload);
-          state.batches.push(successor);
-          hold(successor, false);
-          effects.batches.push(successor.members.map(m => m.pr));
-          return { ...viewOf(successor), successor: viewOf(successor) };
-        }
-        clearBatch(payload);
-        return { state: 'invalidated' };
-      }
-      case 'landing_prepare': {
-        assert.ok(sameBatch(payload));
-        assert.equal(payload.requiredRunsSha256, runsDigest(b.requiredRuns));
-        const effect_key = trainEffectKey({ ...SCOPE, action: 'landing_send', subject: [b.batchId, b.generation, payload.generationRefOid, b.baseSha, b.testSha] });
-        const intent = { batchId: b.batchId, generation: b.generation, baseSha: b.baseSha, testSha: b.testSha, generationRefOid: payload.generationRefOid,
-          members: b.members, expiresAt: b.expiresAt };
-        b.landingIntent = { state: 'reserved', effect_key, intent, successorRefOid: payload.successorRefOid };
-        return structuredClone(b.landingIntent);
-      }
-      case 'landing_send': assert.ok(sameBatch(payload)); b.landingIntent.state = 'sent'; return { state: 'sent', effect_key: b.landingIntent.effect_key };
-      case 'landing_reconcile':
-        assert.equal(payload.effect_key, b.landingIntent.effect_key);
-        Object.assign(b, { state: 'landed', landingIntent: { ...b.landingIntent, state: 'settled',
-          receipt_id: `00000000-0000-4000-8000-${String(effects.main.length).padStart(12, '0')}` } });
-        return { state: 'settled', effect_key: payload.effect_key, receipt_id: b.landingIntent.receipt_id };
-      // As the server (ci_train_batch_adopt_v2): each landed member is adopted, the front last; the front's adoption completes the
-      // batch (it is no longer open) and its members leave the queue (their claims are released as merged).
-      case 'claim_adopt': {
-        assert.ok(sameBatch(payload));
-        assert.equal(b.state, 'landed');
-        assert.equal(payload.effect_key, b.landingIntent.effect_key);
-        if (adoptRefused) return { status: 'rejected', error_code: 'ci_adopt_refused' };
-        const completed = payload.member.pr === b.members[0].pr;
-        if (completed) {
-          clearBatch(payload);
-          for (const member of b.members) {
-            const at = queued.findIndex(m => m.pr === member.pr);
-            if (at >= 0) queued.splice(at, 1);
-          }
-        }
-        return { status: 'committed', member: payload.member, state: 'adopted', completed };
-      }
-      default: assert.fail(`unexpected action ${action}`);
-    }
-  }
-  // The boarding comment port (the executor App's one comment per PR, edited in place; create: false only edits one): pr -> { body, writes }.
-  const commentPort = { async upsertBoardingComment({ pr, body, create = true }) {
-    const current = comments.get(pr);
-    if (current?.body === body || !current && !create) return { changed: false };
-    comments.set(pr, { body, writes: (current?.writes ?? 0) + 1 });
-    return { changed: true };
-  } };
-  const flakyActions = {
-    async getJson(route) {
-      const runId = 1001;
-      const attempt = effects.reruns > 0 ? 2 : 1;
-      const success = flakyReady && attempt >= 2;
-      const failLine = JSON.stringify({ v: 1, kind: 'failed', suite: 'ci-suites', file: 'scripts/ci/flaky-fixture.test.mjs',
-        path: ['a flaky case'], fingerprint: '0123456789abcdef', sha: refs.staging, run_id: String(runId), run_attempt: '1',
-        warning: 'failed' });
-      const bytes = flakyZip([['failed.jsonl', `${failLine}\n`]]);
-      const digestOf = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-      if (/^\/actions\/workflows\/[^/]+\/runs\?/.test(route)) {
-        const runs = /clued-required-tests-windows/.test(route) ? [] : [{ id: runId, run_attempt: attempt, head_sha: refs.staging,
-          head_branch: 'clued-train/staging', event: 'push', status: 'completed', conclusion: success ? 'success' : 'failure',
-          path: TRAIN_STAGING_WORKFLOWS.linux }];
-        return { total_count: runs.length, workflow_runs: runs };
-      }
-      if (/^\/actions\/runs\/1001\/attempts\/\d+$/.test(route)) {
-        const n = Number(route.match(/attempts\/(\d+)$/)[1]);
-        return { id: runId, run_attempt: n, run_started_at: iso(NOW - (n === 1 ? 600_000 : 60_000)),
-          conclusion: n >= 2 ? (success ? 'success' : 'failure') : 'failure' };
-      }
-      if (/^\/actions\/runs\/1001\/artifacts/.test(route)) {
-        const artifacts = flakyReady ? [{ id: 7001, name: 'clued-flaky-record-ci-suites-1', size_in_bytes: bytes.length, expired: false, digest: digestOf(bytes) }] : [];
-        return { total_count: artifacts.length, artifacts };
-      }
-      return { total_count: 0, workflow_runs: [], artifacts: [] };
-    },
-    async download(route) {
-      const failLine = JSON.stringify({ v: 1, kind: 'failed', suite: 'ci-suites', file: 'scripts/ci/flaky-fixture.test.mjs',
-        path: ['a flaky case'], fingerprint: '0123456789abcdef', sha: refs.staging, run_id: '1001', run_attempt: '1',
-        warning: 'failed' });
-      return flakyZip([['failed.jsonl', `${failLine}\n`]]);
-    },
-  };
-  return { refs, effects, log, server, github, landing: landingPort, refUpdates, finish, commits, boarding, drafts, comments, commentPort,
-    queued, stagedMembers, extended, checks,
-    recordedFlaky, flakyActions,
-    get writes() { return writes; },
-    get queuedJobs() { return queuedJobs; }, set queuedJobs(v) { queuedJobs = v; },
-    get flakyReady() { return flakyReady; }, set flakyReady(v) { flakyReady = v; },
-    jobsQueued: async () => queuedJobs,
-    // The S whose required runs are still going (pushed, or a failed job re-run), in push order.
-    unfinished: () => [...checks].filter(([, list]) => list.some(c => c.status !== 'completed')).map(([testSha]) => testSha),
-    get batch() { return state.batches[0] ?? null; }, get sibling() { return state.batches[1] ?? null; },
-    openBatchCount: () => state.batches.length };
-}
-
-const trainJob = (source = SOURCE) => makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: REPO, runId: 'a'.repeat(16) + '-' + 'b'.repeat(12), mode: 'on',
-  onSince: iso(Date.now() - 60_000), sweep: 'off', sourceManifestSha256: source, createdAt: iso(Date.now()) });
-const clock = () => Date.now();
-
-// The node entry: stage 10 as train-maintenance.mjs#main assembles it (the resident's protected transport, its full admission for each
-// member, the shared batch effects), then, for an opened front batch, stage 8 as startup.mjs assembles it.
-async function nodeTick(w) {
-  const record = { config: { repository: REPO, repositoryId: REPOSITORY_ID, scope: SCOPE.contextKey, sourceManifestSha256: SOURCE,
-    mergeTrainProtocolVersion: 2, mergeTrainNode: { atomicLandingQualificationRef: QUALIFICATION } } };
-  const transport = protectedTrainPort(record, { nodeId: NODE, bindingGeneration: 1, scope: SCOPE, command: w.server }, () => {});
-  const admission = { async evaluatePr(candidate, packet, { batchClaim }) {
-    return admittedFacts(candidate, { ...batchClaim, expiresAt: iso(Date.now() + 3_600_000) }, packet,
-      { observedAt: Date.now(), slotUntil: Date.now() + 600_000, batchClaim });
-  } };
-  const job = trainJob();
-  const flat = createSharedTrainPorts({ transport, config: record.config, github: w.github, landing: w.landing, clock });
-  const trainV2 = sharedTrainRuntime({ transport, batchEffects: sharedBatchEffects({ flat, landing: w.landing, github: w.github }),
-    admission, github: w.github, job, live() {} });
-  const stage10 = await runTrain({ job, github: w.github, native: {}, landing: w.landing, trainV2, admission, live() {}, assertLive() {}, clock,
-    trainLanding: { landing: 'push', batchMax: 4, batchChain: true, unreadable: false } });
-  const front = stage10.facts.openFrontBatch;
-  if (stage10.facts.decision !== 'OPEN_FRONT_BATCH') return { stage10: stage10.facts.decision, stage8: null };
-  const jobs = batchJobsV2({ repo: REPO, pr: front.pr, headSha: front.headSha, baseSha: front.baseSha, testSha: front.testSha,
-    sourceManifestSha256: SOURCE, createdAt: iso(Date.now()), attempt: front.attempt });
-  const shared = createSharedTrainPorts({ transport, config: record.config, github: w.github, landing: w.landing, clock });
-  const publisher = createProductionControlPublisherV2({ github: w.github, journal: {}, admission: {}, assertLive() {}, record() {}, authority: {},
-    batchClaim: null, trainMode: 'on', trainV2: shared, trainLanding: { landing: 'push' }, landing: w.landing, clock });
-  try {
-    const stage8 = await publisher.publishPair([jobs['control-admission'], jobs['control-merge-slot']], { waitUntil: Date.now() + 90_000 });
-    return { stage10: stage10.facts.decision, stage8: stage8.status };
-  } finally { await shared.release(); }
-}
-
-// The hosted entry: its transport over the Clued RPC (one action of clued_work_verify_v1), then one tick.
-async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, landing = w.landing, github = w.github, full = false,
-  layerOfPaths = () => 'code', recordFlaky = true } = {}) {
-  const trainRpc = async (name, input) => {
-    rpcCalls.push([name, input.action]);
-    assert.equal(input.repository_id, REPOSITORY_ID);
-    return w.server(input.command);
-  };
-  const rpc = recordFlaky ? async (name, input) => {
-    if (input.action === 'ci_flaky_pending') return { status: 'ok', pending: input.sources.filter(s => !w.recordedFlaky.has(s)) };
-    if (input.action === 'ci_flaky_record') {
-      if (input.events.length > 0) w.effects.flaky += input.events.length;
-      w.recordedFlaky.add(input.source);
-      return { status: 'recorded', source: input.source };
-    }
-    return trainRpc(name, input);
-  } : trainRpc;
-  const before = w.log.length;
-  const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: source });
-  if (strictLog) assert.deepEqual(w.log.splice(before), ['role_probe']);
-  const args = { transport, github, landing, job: trainJob(source), layerOfPaths, comments: w.commentPort, clock, executorAppId: EXECUTOR,
-    jobsQueued: w.jobsQueued };
-  const tick = hostedEntry.hostedBeat ?? (async params => params.transport && hostedTrainTick(params));
-  const result = await tick({ ...args, actions: w.flakyActions, rpc, repository: REPO, log: () => {} });
-  return full ? result : { stage10: result.stage10, stage8: result.stage8 };
-}
+import { ROOT, REPO, REPOSITORY_ID, APP, ACTIONS, MAIN_RS, FF_RS, EXECUTOR, NOW, SOURCE, POLICY, TENANT, PROJECT, NODE, QUALIFICATION, SCOPE, iso, sha, flakyZip, T, G0, MEMBERS, ACTIONS_CHECKS, rulesFor, BOARDING_WF, SCAFFOLD_WF, lightJobs, boardingRun, world, trainJob, clock, nodeTick, hostedTick, nodeBeat } from './train-world.mjs';
 
 test('PR-D ① probe 答 ok 但 execution_start_error 非空：openHostedTransport 拒绝且点名该原因', async () => {
   const rpc = async (name, input) => {
@@ -665,7 +90,7 @@ async function bothEntries(t, drive) {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const rpcCalls = [];
   const runs = {};
-  for (const [name, tick, app] of [['node', nodeTick, APP], ['hosted', w => hostedTick(w, rpcCalls), EXECUTOR]]) {
+  for (const [name, tick, app] of [['node', nodeBeat, APP], ['hosted', w => hostedTick(w, rpcCalls), EXECUTOR]]) {
     const w = world({ app, parallel: true });
     runs[name] = { results: await drive(w, () => tick(w)), effects: w.effects, log: w.log.slice(), refs: { ...w.refs } };
   }
@@ -691,7 +116,9 @@ test('H7 托管入口与节点入口：S 上必需检查全绿，main 恰更新�
     w.finish(w.refs.staging, 'green');
     return [first, await tick()];
   });
-  assert.deepEqual(run.results.map(r => [r.stage10, r.stage8]), [['TRAIN_FRONT_BATCH_RUNNING', null], ['OPEN_FRONT_BATCH', 'SETTLED']]);
+  // 同拍循环（块 C1）后一拍走多步：这一拍第一步落地（stage8 SETTLED，见 log 的 landing_send 与 effects.main），
+  // 第二步收尾认领、无事可做，返回的是最后一步的结论（规划第 1 节第 6 条：主字段是“在等什么”，每步做了什么在 steps）。
+  assert.deepEqual(run.results.map(r => [r.stage10, r.stage8]), [['TRAIN_FRONT_BATCH_RUNNING', null], ['TRAIN_FRONT_BATCH_RUNNING', null]]);
   assert.deepEqual(run.effects.batches, [[41, 42]]);
   assert.equal(run.effects.staging.length, 1);
   assert.deepEqual(run.effects.main, run.effects.staging);
@@ -731,13 +158,16 @@ async function driveTicks(w, tick, verdictFor, maxTicks = 24) {
   return results;
 }
 
-test('己″ ① 4 成员批、第 3 个坏：暂存 5 次、重跑 3 次、main 落地 [1,2] 与 [4]、#3 被踢出', async t => {
+// 同拍循环（块 C1）后“作废改基即同拍重组”“落地后同拍组下一批”，红的裁决仍先于 base 移没移（train-maintenance.mjs:707）：
+// [3,4] 那一轮的红因此多走一轮重跑，暂存 5→6 次、重跑 3→4 次（每轮都是“红先重跑一次、仍红才二分/踢出”；发出重跑后本拍即停，
+// 不算推进，见 clued-train-hosted.mjs HOSTED_TICK_PROGRESS_ACTIONS）。
+test('己″ ① 4 成员批、第 3 个坏：暂存 6 次、重跑 4 次、main 落地 [1,2] 与 [4]、#3 被踢出', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: FOUR, parallel: true });
   const bad = s => w.stagedMembers[w.effects.staging.indexOf(s)].includes(43) ? 'red' : 'green';
   await driveTicks(w, () => hostedTick(w, []), bad);
-  assert.equal(w.effects.staging.length, 5, JSON.stringify(w.effects.staging));
-  assert.equal(w.effects.reruns, 3, JSON.stringify(w.effects.reruns));
+  assert.equal(w.effects.staging.length, 6, JSON.stringify(w.effects.staging));
+  assert.equal(w.effects.reruns, 4, JSON.stringify(w.effects.reruns));
   assert.equal(w.effects.main.length, 2, JSON.stringify(w.effects.main));
   assert.deepEqual(w.effects.kicked, [43], JSON.stringify(w.effects.kicked));
   assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
@@ -852,7 +282,8 @@ test('己′ ① 唯一执行者：没有节点在班、心跳全停，终版规
   assert.equal(w.effects.staging.length, 1);
   w.finish(w.refs.staging, 'green');
   const second = await hostedTick(w, []);
-  assert.deepEqual(second, { stage10: 'OPEN_FRONT_BATCH', stage8: 'SETTLED' });
+  // 同拍循环后这一拍第一步落地（SETTLED）、第二步收尾认领后无事可做，返回的是最后一步的结论；落地证据是下面的 effects.main。
+  assert.deepEqual(second, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
   assert.deepEqual(w.effects.main, w.effects.staging);
   assert.equal(w.refs.main, w.effects.staging[0]);
   assert.ok(w.log.includes('landing_send') && w.log.includes('landing_reconcile'));
@@ -1050,7 +481,8 @@ test('返修 M2 坏代码 reserve 后抛错：自救拍（另一份代码）在�
   assert.deepEqual(w.effects.batches, [[41, 42]]);
   assert.equal(w.effects.staging.length, 1);
   assert.deepEqual(w.effects.main, w.effects.staging);
-  assert.deepEqual(results, [{ stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }, { stage10: 'OPEN_FRONT_BATCH', stage8: 'SETTLED' }]);
+  // 同拍循环后落地那拍的第一步是 SETTLED、第二步收尾后无事可做，返回最后一步的结论（落地证据是上面的 effects.main）。
+  assert.deepEqual(results, [{ stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }]);
 });
 
 // 戊′ 上车门 (v3 §2.2, §6 卡点一): six cases, each red before 戊′.
@@ -1071,17 +503,19 @@ test('戊′ ① head 上 gitleaks 红、准入绿：不进批，PR 上列出“
   assert.equal(w.comments.has(41), false, 'a member past the gate gets no comment');
 });
 
-test('戊′ ② 同时缺两项：两项一次列全在同一条评论里，队首退回', async t => {
+test('戊′ ② 同时缺两项：两项一次列全在同一条评论里，队首留在队里（E2：不退队）', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
   w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'failure', trivy: 'failure' })];
   await hostedTick(w, []);
   assert.deepEqual(w.effects.batches, []);
-  assert.deepEqual(w.effects.returned, [41]);
+  assert.deepEqual(w.effects.returned, [], 'E2：不调用 returnMember');
   const { body, writes } = w.comments.get(41) ?? {};
   assert.match(body ?? '', /gitleaks 未通过/);
   assert.match(body, /trivy 未通过/);
   assert.doesNotMatch(body, /contract-placement/);
+  assert.match(body, /仍在队里/);
+  assert.doesNotMatch(body, /已退出队列/);
   assert.equal(writes, 1);
 });
 
@@ -1123,18 +557,19 @@ test('戊′ ⑤ 受保护路径 PR、head 不含 main 尖端：进批（合成�
   assert.equal(w.effects.staging.length, 1);
 });
 
-test('戊′ ⑥ 同一 PR、main 上同一个受保护文件已被别人改过：合成时退回并写明是哪个文件，同批其他成员下一拍照常进批', async t => {
+test('戊′ ⑥ 同一 PR、main 上同一个受保护文件已被别人改过：合成时退回并写明是哪个文件，同批其他成员同一拍内即进批', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[1], MEMBERS[0]], paths: { 41: [PROTECTED_FILE] }, behind: [41],
     headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
   await hostedTick(w, [], { layerOfPaths: layerByPath });
-  assert.deepEqual(w.effects.batches, [[42, 41]]);
   assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]]);
   assert.deepEqual(w.effects.returned, [41]);
-  assert.equal(w.effects.staging.length, 0);
   assert.match(w.comments.get(41)?.body ?? '', new RegExp(PROTECTED_FILE.replaceAll('.', '\\.')));
-  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  // 同拍循环（块 C1）：退回后不等下一拍，同一拍里就为留下的 #42 组出新批并推了暂存（原断言是“下一拍”才组）。
   assert.deepEqual(w.effects.batches, [[42, 41], [42]]);
+  assert.equal(w.effects.staging.length, 1);
+  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  assert.deepEqual(w.effects.batches, [[42, 41], [42]], '下一拍不再多组批');
   assert.equal(w.effects.staging.length, 1);
 });
 
@@ -1438,7 +873,8 @@ test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S
   // S 绿后的下一拍：main = S；代次 = land 标记，其父 = stage 标记。
   w.finish(S, 'green');
   const second = await hostedTick(w, []);
-  assert.deepEqual(second, { stage10: 'OPEN_FRONT_BATCH', stage8: 'SETTLED' });
+  // 同拍循环（块 C1）：这一拍第一步落地（SETTLED）、第二步收尾认领后无事可做，返回最后一步的结论；main = S 是下面的证据。
+  assert.deepEqual(second, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
   assert.equal(w.refs.main, S);
   const landMarker = w.refs.generation;
   assert.notEqual(landMarker, stageMarker);
@@ -1519,7 +955,9 @@ test('辛② 成员 PR 的 base.sha 是旧提交：照常落地，main 前进到
   w.finish(S, 'green');
   const result = await hostedTick(w, [], { full: true });
   assert.notEqual(hostedEntry.hostedTickFailure(result), 'BLOCKED:TRAIN_BATCH_CHANGED', JSON.stringify(result));
-  assert.deepEqual([result.stage10, result.stage8], ['OPEN_FRONT_BATCH', 'SETTLED']);
+  // 同拍循环（块 C1）：落地在这一拍第一步（SETTLED），返回值是最后一步的结论；main 前进到 S 是下面的证据。
+  assert.equal(result.steps[0].stage8, 'SETTLED', JSON.stringify(result.steps));
+  assert.deepEqual([result.stage10, result.stage8], ['TRAIN_FRONT_BATCH_RUNNING', null]);
   assert.equal(w.refs.main, S, 'main 前进到 S');
 });
 
@@ -1533,7 +971,9 @@ test('辛③a bypass 名单隐藏（guard never、其余 always）：照常落�
   const S = w.refs.staging;
   w.finish(S, 'green');
   const result = await hostedTick(w, [], { full: true });
-  assert.deepEqual([result.stage10, result.stage8], ['OPEN_FRONT_BATCH', 'SETTLED'], JSON.stringify(result.missing ?? null));
+  // 同拍循环（块 C1）：落地在这一拍第一步（SETTLED），返回值是最后一步的结论。
+  assert.equal(result.steps[0].stage8, 'SETTLED', JSON.stringify(result.steps));
+  assert.deepEqual([result.stage10, result.stage8], ['TRAIN_FRONT_BATCH_RUNNING', null], JSON.stringify(result.missing ?? null));
   assert.equal(w.refs.main, S, 'main 前进到 S');
 });
 
@@ -1588,9 +1028,10 @@ test('C6 定时拍补入队：run_attempt=1 对该准入运行发一次 rerun；
   assert.deepEqual(broken.posts, []);
 });
 
-test('C6 补入队只在 schedule 的定时拍上调用（非 schedule 的拍不发）', () => {
+test('C6/T1 补入队每一拍都执行：入口不再用 GITHUB_EVENT_NAME 判断（修前：只在 schedule 的定时拍上调用）', () => {
   const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
-  assert.match(entry, /^.*GITHUB_EVENT_NAME === 'schedule'.*hostedRequeue\(/m);
+  assert.doesNotMatch(entry, /GITHUB_EVENT_NAME === 'schedule'[^;]*hostedRequeue/);
+  assert.match(entry, /await hostedRequeue\(\{ actions, log \}\)/);
 });
 
 // S8 第 3 条（PLAN-train-queue-chain-20261202 §5 S8#3）：work_pending 的 held 放进 facts，并对每个 held 的 PR 调一次 note，
@@ -1671,19 +1112,72 @@ test('C5 等检查超过 60 分钟：仍有一项运行在跑不作废，没有�
   assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], '没有任何运行：作废');
 });
 
-// C7（任务 570c38dc；第 7 环、己″ 4：PLAN-cicd-endstate-v3-20261130 第 120、298 行）：S 上的一项必需检查停在
-// completed/cancelled（运行都已结束而没有结论），没有在跑或排队的运行，checksStartedAt 已过 60 分钟 → 按“未定”
-// 作废批（TRAIN_CHECK_UNDETERMINED）、成员留队。修前红：批不作废（cleanups 为空），成员跟着批一起消失。
-test('C7 未定作废：一项必需检查 completed/cancelled、无在跑或排队的运行、超 60 分钟 → TRAIN_CHECK_UNDETERMINED，成员留队', async t => {
+// B1（块 B，PLAN-train-v3-converged-20261202 §1.3）：一项必需检查 completed/cancelled、其余 success、运行都已结束而没有结论：
+// 不等满 60 分钟，当拍只重跑该项一次（GitHub 的 rerun-failed-jobs 也重跑 cancelled 的作业）。修前红：只把 pending 放着等 60 分钟，
+// reruns 为 0。
+test('B1 未定只重跑该项一次：一项 completed/cancelled、其余 success、只过 5 分钟 → 重跑一次，不作废', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.batch.checksStartedAt = iso(NOW - 5 * 60_000);
+  for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
+    conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 30 * 60_000) });
+  await hostedTick(w, []);
+  assert.equal(w.effects.reruns, 1, '只重跑该项一次');
+  assert.deepEqual(w.effects.cleanups, [], '不作废');
+  assert.equal(w.batch?.state, 'waiting_checks', '批仍在等检查');
+});
+
+// B2（块 B，§8 块 B“再 cancelled：作废并同拍重组”）：那一次重跑也随即被取消（12-02 #1469 的形状），恢复记录到不了 settled：
+// 下一拍立即作废（TRAIN_CHECK_UNDETERMINED）、成员留队，不再等满 60 分钟。修前红：不作废（cleanups 为空）。
+test('B2 重跑那次也无结论：下一拍立即作废（TRAIN_CHECK_UNDETERMINED），成员留队', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], retryCancelled: true });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.batch.checksStartedAt = iso(NOW - 5 * 60_000);
+  for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
+    conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 30 * 60_000) });
+  await hostedTick(w, []);
+  assert.equal(w.effects.reruns, 1, '第一拍重跑该项一次');
+  assert.deepEqual(w.effects.cleanups, [], '第一拍不作废');
+  w.batch.checksStartedAt = iso(NOW - 10 * 60_000);
+  const tick = await hostedTick(w, [], { full: true });
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], JSON.stringify(tick));
+  assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
+});
+
+// B3（块 B，§1.4“删掉红后 5 分钟宽限”）：一项 failure 且终结步骤成功、注解对得上，completed_at 只过去 1 分钟：当拍就重跑一次，
+// 不在 5 分钟宽限里干等。修前红：宽限内不动（reruns 为 0）。
+test('B3 红没有 5 分钟宽限：终结步骤成功的 failure、completed_at 只过 1 分钟 → 当拍重跑一次', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.finish(S, 'red');
+  for (const check of w.checks.get(S)) if (check.conclusion === 'failure') check.completed_at = iso(NOW - 60_000);
+  await hostedTick(w, []);
+  assert.equal(w.effects.reruns, 1, '当拍已发重跑');
+  assert.deepEqual(w.effects.cleanups, [], '不作废、不二分');
+});
+
+// C7（任务 570c38dc；第 7 环、己″ 4：PLAN-cicd-endstate-v3-20261130 第 120、298 行）：S 上的一项必需检查停在
+// completed/cancelled（运行都已结束而没有结论），没有在跑或排队的运行，checksStartedAt 已过 60 分钟 → 块 B 下第一拍先重跑
+// 该项一次，重跑那次也结束而没有结论才按“未定”作废批（TRAIN_CHECK_UNDETERMINED）、成员留队。修前红：第一拍就作废。
+test('C7 未定作废：一项必需检查 completed/cancelled、超 60 分钟 → 第一拍先重跑该项一次，重跑那次也无结论才作废、成员留队', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], retryCancelled: true });
   await hostedTick(w, []);
   const S = w.refs.staging;
   w.batch.checksStartedAt = iso(NOW - 61 * 60_000);
   for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
     conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 30 * 60_000) });
   await hostedTick(w, []);
-  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], JSON.stringify(w.log));
+  assert.equal(w.effects.reruns, 1, '块 B：第一拍先重跑该项一次');
+  assert.deepEqual(w.effects.cleanups, [], '第一拍不作废');
+  const tick = await hostedTick(w, [], { full: true });
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], JSON.stringify(tick));
   assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
 });
 
@@ -1718,8 +1212,13 @@ test('C7″ 运行都已结束而没有结论、未定时钟缺失：这一拍�
   assert.equal(w.batch.checksStartedAt, undefined, '夹具不写 checksStartedAt（等同服务端这一列缺失）');
   for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
     conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 30 * 60_000) });
+  // 块 B 下“已结束无结论、原生作业对得上”的那项当拍就重跑一次（B1），这一拍有前进、不再是停住（夹具 readTrainRun 的作业记录与
+  // S 的检查同源，对得上）。剩下对不上的：把那条检查的 id 换成不在 runOf 里的（等同服务端上检查与作业记录对不上），inconclusive
+  // 证据为空、也没有恢复记录，无事可做；又读不出未定时钟 → 这一拍既没前进也不属于等待，必须报红。
+  for (const check of w.checks.get(S)) if (check.name === 'migration-verify') check.id = 424242;
   const tick = await hostedTick(w, [], { full: true });
   assert.deepEqual(w.effects.cleanups, [], '读不出时钟就不能作废');
+  assert.equal(w.effects.reruns, 0, '原生作业对不上就不重跑');
   assert.equal(hostedEntry.hostedTickFailure(tick), 'TRAIN_CHECK_UNDETERMINED_CLOCK_MISSING', JSON.stringify(tick));
   assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
 });
@@ -1791,3 +1290,174 @@ test('S6 列车每拍给队列成员与在批成员续租 120 分钟；任一步
   assert.deepEqual(refused.extended, []);
   assert.ok(refused.log.includes('work_release'), '被拒也释放');
 });
+
+// E2（PLAN-pr-to-merge-latency-20261202 §2 E2）：上车门红或还在等的成员留在队里、跳过本批，本拍不中止、不退队。
+// 修前红：红的队首会 returnMember 退队并 return waiting()，等待中的队首会 break，都组不成 [B]。
+test('E2 ① 队首上车门红：跳过不退队，本拍组成 [B]，A 仍在队里，未调用 returnMember', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'failure' })];
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, [[42]], '只组已上车的 B');
+  assert.deepEqual(w.effects.returned, [], '不调用 returnMember');
+  assert.ok(w.queued.some(m => m.pr === 41), 'A 仍在队里');
+  assert.equal(w.effects.staging.length, 1);
+});
+
+test('E2 ② 队首上车门还在等：跳过本批，本拍组成 [B]', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'pending' })];
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, [[42]]);
+  assert.deepEqual(w.effects.returned, []);
+  assert.ok(w.queued.some(m => m.pr === 41), 'A 仍在队里');
+});
+
+// E2 ③（修前红：遇红返回 { reason: 'BOARDING_CHECK_FAILED' } 且评论写“已退出队列”）。
+test('E2 ③ hostedBoardMember 遇红返回 ready:false 不退队，评论没有“已退出队列”', async () => {
+  const head = sha('gate red head');
+  const boardingList = [{ check: 'gitleaks', workflow: BOARDING_WF, job: 'gitleaks', app: ACTIONS }];
+  const github = {
+    readHeadWorkflowJobs: async () => ({ complete: true, runs: { [BOARDING_WF]: boardingRun({ gitleaks: 'failure' }) } }),
+    readChecks: async () => ({ complete: true, checks: [{ id: 91, name: 'kooyumi-admission-verified', head_sha: head,
+      app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }),
+  };
+  const bodies = [];
+  const comments = { upsertBoardingComment: async ({ body }) => { bodies.push(body); return { changed: true }; } };
+  const gate = await hostedBoardMember({ github, comments, boarding: boardingList, executorAppId: EXECUTOR,
+    member: { pr: 41, headSha: head }, pull: { number: 41, state: 'open', draft: false, head: { sha: head } } });
+  assert.equal(gate.ready, false);
+  assert.equal(gate.reason, undefined, '不再用 BOARDING_CHECK_FAILED 退队');
+  assert.equal(bodies.length, 1);
+  assert.match(bodies[0], /gitleaks 未通过/);
+  assert.match(bodies[0], /仍在队里/);
+  assert.doesNotMatch(bodies[0], /已退出队列/);
+});
+
+// T1（PLAN-pr-to-merge-latency-20261202 §2 T1）：hostedRequeue 每一拍都执行，不再只在定时拍执行。
+// 修前红：只有定时拍补入队，非 schedule 的拍 posts 为空。
+test('T1 workflow_run 触发的一拍（非定时）也对 train_not_queued 发起准入重跑', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  const HEAD = sha('requeue head');
+  const posts = [];
+  const actions = {
+    async getJson(route) {
+      if (route === '/pulls?state=open&per_page=100') return [{ number: 7, draft: false, head: { sha: HEAD } }];
+      if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&per_page=100`)
+        return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion: 'failure', output: { summary: 'train_not_queued:executor_missing' } }] };
+      if (route === `/actions/workflows/clued-work-admission.yml/runs?head_sha=${HEAD}&per_page=1`)
+        return { workflow_runs: [{ id: 555, status: 'completed', run_attempt: 1 }] };
+      return { total_count: 0, workflow_runs: [], artifacts: [] };
+    },
+    async post(route) { posts.push(route); return {}; },
+  };
+  await hostedTick(w, [], { actions, event: 'workflow_run' });
+  assert.deepEqual(posts, ['/actions/runs/555/rerun']);
+});
+
+// T3（PLAN-pr-to-merge-latency-20261202 §2 T3）：定时拍推进了列车（合成或落地）说明本该触发的事件缺了，记一条 schedule_progress。
+// 修前红：没有任何 schedule_progress 记录。
+test('T3 定时拍推了暂存：留下 schedule_progress 记录“本该触发的事件缺了”', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  const logs = [];
+  await hostedTick(w, [], { event: 'schedule', log: line => logs.push(line) });
+  assert.equal(w.effects.staging.length, 1, '定时拍推进了列车（推暂存）');
+  const note = logs.map(line => { try { return JSON.parse(line); } catch { return null; } })
+    .find(entry => entry && typeof entry.schedule_progress === 'string');
+  assert.ok(note, `没有 schedule_progress 记录：${JSON.stringify(logs)}`);
+  assert.match(note.schedule_progress, /本该触发的事件缺了/);
+});
+
+// 块 C1（PLAN-train-v3-converged-20261202 第 1 节第 1、5、6 条）：一拍内循环到无事可做；退回评论用独立标记，不被上车门评论覆盖；
+// 评论写失败进拍输出（commentFailures），不让这一拍变红。修前红：steps / commentFailures 不存在，退回评论与上车评论同标记互相覆盖。
+const RELEASE_MARKER = '<!-- clued-train-release -->';
+const BOARDING_MARKER = '<!-- clued-boarding -->';
+
+// C1-a 同拍重组：单成员批（受保护层只组一个）一项红且已重跑过、确认红 → 踢出；同一拍里为队里的下一 PR 组出新批。
+test('C1-a 一拍内循环：确认红踢出单成员批后，同一拍为队里下一 PR 组出新批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0], MEMBERS[1]], paths: { 41: [PROTECTED_FILE] } });
+  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  assert.deepEqual(w.effects.batches, [[41]], JSON.stringify(w.effects.batches));
+  w.finish(w.refs.staging, 'red');
+  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  assert.equal(w.effects.reruns, 1, '先按设计重跑一次');
+  w.finish(w.refs.staging, 'red');
+  const before = w.effects.batches.length;
+  const result = await hostedTick(w, [], { layerOfPaths: layerByPath, full: true });
+  assert.deepEqual(w.effects.kicked, [41], JSON.stringify(w.effects));
+  assert.equal(w.effects.batches.length, before + 1, JSON.stringify(w.effects.batches));
+  assert.deepEqual(w.effects.batches.at(-1), [42], JSON.stringify(w.effects.batches));
+  assert.ok(result.steps.length >= 2, JSON.stringify(result.steps));
+});
+
+// C1-b 不空转：队里没有 PR，一拍只走 1 步。
+test('C1-b 一拍内循环：队里没有 PR 时只走 1 步', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [] });
+  const result = await hostedTick(w, [], { full: true });
+  assert.equal(result.stage10, 'NO_FRONT', JSON.stringify(result));
+  assert.equal(result.steps.length, 1, JSON.stringify(result.steps));
+});
+
+// C1-c 退回评论用独立标记：退回后同一 PR 再触发上车门评论，两条各一条并存。
+test('C1-c 退回评论不被上车门评论覆盖：两种标记各一条并存', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], paths: { 41: [PROTECTED_FILE] },
+    headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
+  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]], JSON.stringify(w.effects));
+  // 同一 PR 再入队、上车门不通过：上车门评论（旧标记）写在同一条 PR 上。
+  w.queued.push(MEMBERS[0]);
+  w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'failure' })];
+  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  const markers = [...w.threads.keys()].filter(key => key.startsWith('41|')).map(key => key.slice(3));
+  assert.equal(markers.length, 2, JSON.stringify([...w.threads.keys()]));
+  assert.ok(markers.includes(RELEASE_MARKER), JSON.stringify(markers));
+  assert.ok(markers.includes(BOARDING_MARKER), JSON.stringify(markers));
+});
+
+// C1-d 合成冲突也写退回评论（新标记、写明合并冲突）。
+test('C1-d 合成冲突：写退回评论（新标记），写明“合并冲突”', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  w.landing.mergeIntoBatchTmp = async () => ({ status: 409 });
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]], JSON.stringify(w.effects));
+  const release = [...w.threads.values()].map(thread => thread.body).find(body => body.startsWith(RELEASE_MARKER));
+  assert.ok(release, JSON.stringify([...w.threads.values()]));
+  assert.match(release, /合并冲突/);
+  assert.match(release, new RegExp(`head ${MEMBERS[0].headSha.slice(0, 12)}`));
+});
+
+// C1-e 评论写失败进拍输出：退回照样发生，commentFailures 非空，这一拍不判红。
+test('C1-e 评论写失败：退回照样发生、commentFailures 非空、hostedTickFailure 仍为空', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], paths: { 41: [PROTECTED_FILE] },
+    headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
+  w.commentPort.upsertBoardingComment = async () => { throw Object.assign(new Error('github_http_500'), { code: 'github_http_500' }); };
+  const result = await hostedTick(w, [], { layerOfPaths: layerByPath, full: true });
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]], JSON.stringify(w.effects));
+  assert.ok(Array.isArray(result.commentFailures) && result.commentFailures.length > 0, JSON.stringify(result));
+  assert.ok(result.commentFailures.every(failure => typeof failure.reason === 'string' && failure.reason),
+    JSON.stringify(result.commentFailures));
+  assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
+});
+
+// C2-c 待办行留痕（块 C2，PLAN-train-v3-converged-20261202 第 1 节第 5 条第一小点）：受保护文件漂移退回时，
+// batch_cleanup 的入参带 changedFiles（漂移的受保护文件名），服务端据此写进待办行的 release_note。修前红：入参里没有 changedFiles。
+test('C2-c 受保护文件漂移退回：batch_cleanup 入参带 changedFiles（漂移文件名）', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], paths: { 41: [PROTECTED_FILE] },
+    headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
+  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]], JSON.stringify(w.effects));
+  const cleanup = w.cleanupPayloads.find(payload => payload.reason === 'FRONT_NEEDS_MAIN_MERGE');
+  assert.ok(cleanup, JSON.stringify(w.cleanupPayloads));
+  assert.deepEqual(cleanup.changedFiles, [PROTECTED_FILE], JSON.stringify(cleanup));
+});
+
+

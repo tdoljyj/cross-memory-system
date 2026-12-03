@@ -21,16 +21,19 @@ name: hosted-required
 #   permission and the relay identity of the hosted executors (independent-CI
 #   relay only), and everything that measures the nodes themselves.
 #
-# Triggers: every pull request into main (what the scaffold ruleset requires) and
-# the train's clued-train/staging push (trial stage, both rulesets on). At protocol 2
-# cutover a staging push starts no hosted jobs. No push to main: a merge would run everything again on the same tree (the R2 rule of
-# clued-work-admission.test.mjs); a main commit is not judged by these checks.
+# Triggers: every pull request into main (what the scaffold ruleset requires), nothing else. A clued-train/staging push
+# is judged by clued-required-tests.yml and clued-required-tests-windows.yml, which shard the same suites on hosted
+# machines themselves (defect 216: running both sets on staging ran every suite twice). No push to main: a merge would
+# run everything again on the same tree (the R2 rule of clued-work-admission.test.mjs); a main commit is not judged by
+# these checks.
+#
+# Block D (task 1c677eab): a pull request runs only the three light checks the boarding gate wants (gitleaks, trivy,
+# contract-placement); the heavy suites run once on the staging batch S in clued-required-tests*.yml. The nine heavy
+# jobs below never run (if: false) and are deleted in block F together with the tests that pin their shape.
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
     branches: [main]
-  push:
-    branches: [clued-train/staging]
 
 permissions:
   contents: read
@@ -41,7 +44,7 @@ concurrency:
 
 jobs:
   clued-cloud-tests-shard:
-    if: github.event.action != 'closed' && (github.event_name != 'push' || vars.CLUED_MERGE_TRAIN_PROTOCOL_VERSION != '2')
+    if: false
     name: ${{ format('hosted-clued-cloud-tests-shard-{0}', matrix.shard) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -214,7 +217,7 @@ jobs:
   clued-cloud-tests:
     name: hosted-clued-cloud-tests
     needs: clued-cloud-tests-shard
-    if: always() && github.event.action != 'closed' && (github.event_name != 'push' || vars.CLUED_MERGE_TRAIN_PROTOCOL_VERSION != '2')
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -232,7 +235,7 @@ jobs:
           test "$RESULT" = success
 
   ci-suites-shard:
-    if: github.event.action != 'closed' && (github.event_name != 'push' || vars.CLUED_MERGE_TRAIN_PROTOCOL_VERSION != '2')
+    if: false
     # In shards (task 3435f8bf 件甲, PLAN-ci-p90-next-20261125 §3.1, the shape of FABLE-ci-duration-target-20261124 §2.5):
     # each shard runs the i-th of n parts of the same --run-selected plan (ci-required-selection.mjs --shard, from the
     # trusted base). The number of shards is written in the matrix list only. A shard's check name is
@@ -317,7 +320,7 @@ jobs:
   ci-suites:
     name: hosted-ci-suites
     needs: ci-suites-shard
-    if: always() && github.event.action != 'closed' && (github.event_name != 'push' || vars.CLUED_MERGE_TRAIN_PROTOCOL_VERSION != '2')
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -335,7 +338,7 @@ jobs:
           test "$RESULT" = success
 
   migration-verify-shard:
-    if: github.event.action != 'closed' && (github.event_name != 'push' || vars.CLUED_MERGE_TRAIN_PROTOCOL_VERSION != '2')
+    if: false
     # In shards (task 3435f8bf 件甲, PLAN-ci-p90-next-20261125 §3.1, the shape of FABLE-ci-duration-target-20261124 §2.5):
     # each shard runs the i-th of n parts of the same --run-selected plan (ci-required-selection.mjs --shard, from the
     # trusted base). The number of shards is written in the matrix list only. A shard's check name is
@@ -415,7 +418,7 @@ jobs:
   migration-verify:
     name: hosted-migration-verify
     needs: migration-verify-shard
-    if: always() && github.event.action != 'closed' && (github.event_name != 'push' || vars.CLUED_MERGE_TRAIN_PROTOCOL_VERSION != '2')
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -433,7 +436,7 @@ jobs:
           test "$RESULT" = success
 
   ci-suites-windows-shard:
-    if: github.event.action != 'closed' && (github.event_name != 'push' || vars.CLUED_MERGE_TRAIN_PROTOCOL_VERSION != '2')
+    if: false
     # The Windows suites in shards (task 3435f8bf block 4, PLAN-hosted-windows-speed-20261123 §3.2): one 4-core machine ran
     # them in 23-26 minutes; each shard runs the i-th of n parts of the same --run-selected plan (ci-required-selection.mjs
     # --shard, run from the trusted base like the rest). The number of shards is written in the matrix list only. A shard's
@@ -576,7 +579,7 @@ jobs:
   ci-suites-windows:
     name: hosted-ci-suites-windows
     needs: ci-suites-windows-shard
-    if: always() && github.event.action != 'closed' && (github.event_name != 'push' || vars.CLUED_MERGE_TRAIN_PROTOCOL_VERSION != '2')
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -600,7 +603,7 @@ jobs:
   ci-suites-windows-duration:
     name: hosted-ci-suites-windows-duration
     needs: ci-suites-windows-shard
-    if: always() && github.event.action != 'closed' && (github.event_name != 'push' || vars.CLUED_MERGE_TRAIN_PROTOCOL_VERSION != '2')
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
