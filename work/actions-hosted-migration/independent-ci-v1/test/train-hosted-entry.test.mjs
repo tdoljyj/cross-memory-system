@@ -1222,6 +1222,43 @@ test('C8 红的裁决超 60 分钟：先重跑一次，不按未定作废', asyn
   assert.equal(w.effects.reruns, 1, '先重跑一次');
 });
 
+// V0（PLAN-train-verdict-on-pr-20261203 §1.3、§4 V0，12-03 #1482）：重跑 POST 成功，紧接着读第 2 次尝试时 GitHub 还没切过去，
+// 抛一次 train_run_unconfirmed。修前红：这一拍红（抛在登记重跑之前），服务端没有重跑记录；此后登记的第 1 次尝试已不是当前尝试，
+// 裁决一律读成 pending，第 2 次尝试红了也不对分、不退队，只能等 60 分钟按“未定”作废。
+// 修后：这一拍按“等待”收住、不红；下一拍认出当前尝试是 github-actions[bot] 触发的重跑而服务端没有记录，补登记；第 2 次尝试红后
+// 同一拍即退队（单成员）或对分（两成员），不等 60 分钟。
+async function rerunLagCase(t, members) {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members, rerunLag: true });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.finish(S, 'red');
+  const sent = await hostedTick(w, [], { full: true });
+  assert.equal(w.effects.reruns, 1, '重跑已发出');
+  assert.equal(hostedEntry.hostedTickFailure(sent), null, JSON.stringify(sent));
+  await hostedTick(w, []);
+  const repairs = (w.batch?.requiredRunRecovery ?? []).filter(r => r.attempt === 2);
+  assert.equal(repairs.length, 1, '下一拍有重跑记录：' + JSON.stringify(w.batch?.requiredRunRecovery));
+  assert.ok(w.log.includes('required_run_recovery_send'), JSON.stringify(w.log));
+  w.finish(S, 'red');
+  const after = await hostedTick(w, [], { full: true });
+  assert.equal(hostedEntry.hostedTickFailure(after), null, JSON.stringify(after));
+  assert.equal(w.effects.reruns, 1, '不再重跑');
+  return w;
+}
+
+test('V0 ① 重跑发出后读不到第 2 次尝试（单成员）：这一拍不红，下一拍补登记，第 2 次尝试红后同拍退队', async t => {
+  const w = await rerunLagCase(t, [MEMBERS[0]]);
+  assert.deepEqual(w.effects.kicked, [41], JSON.stringify(w.effects));
+  assert.deepEqual(w.effects.cleanups.map(([reason]) => reason), ['TRAIN_LANDING_CHECK_FAILED'], JSON.stringify(w.effects.cleanups));
+});
+
+test('V0 ② 重跑发出后读不到第 2 次尝试（两成员）：这一拍不红，下一拍补登记，第 2 次尝试红后同拍对分', async t => {
+  const w = await rerunLagCase(t, [MEMBERS[0], MEMBERS[1]]);
+  assert.equal(w.effects.bisects, 1, JSON.stringify(w.effects));
+  assert.deepEqual(w.effects.cleanups, [], JSON.stringify(w.effects.cleanups));
+});
+
 // C7⁗（独审 570c38dc 第 2 点）：运行都已结束而没有结论、时钟缺失，但这一拍 main 已前进：批按 RESIDENT_BASE_MOVED 回队列，
 // 这一拍有前进，不报红。修前红：停住标记在裁决后立刻记下，后面前进了照样带着 reason 判红。
 test('C7⁗ 时钟缺失但这一拍 base 已移、批回队列：有前进，不报红', async t => {
