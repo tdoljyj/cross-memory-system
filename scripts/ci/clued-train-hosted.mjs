@@ -30,7 +30,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, MAIN_MERGE_CHECK, appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admission.mjs';
 import { trainBringUp } from './clued-train-bring-up.mjs';
-import { recordTrainFlaky } from './clued-train-flaky.mjs';
+import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './clued-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, layerOf, readPolicy } from './merge-admission-policy.mjs';
 import { sameTrainStatus, trainStatusPlan } from './clued-train-status.mjs';
 import { createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
@@ -183,6 +183,9 @@ export async function hostedBoardMember({ github, boarding, executorAppId, membe
 }
 
 // The hosted executor joins no first queue itself: the server queues a member when the hosted admission passes.
+// K10 noteEscape 的总时限（毫秒）。
+export const ESCAPE_NOTE_TIMEOUT_MS = 30_000;
+
 const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admission_is_the_servers'); } });
 
 // One tick: stage 10, then, for a front batch whose S is green, stage 8 (land main), as a node runs them.
@@ -197,7 +200,7 @@ const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admis
 // 只把原因随本步结论带出（bringUps），拍末写进退回成员 head 上的 kooyumi-train-status（块 C 后不写 PR 评论），这一拍不红、不重试，
 // 成员保持退回。缺省（null）不带起。
 export async function hostedTrainTick({ transport: given, github, landing, job, layerOfPaths, executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT,
-  clock = Date.now, live = () => {}, gate = null, noteReturn = null, bringUp = null }) {
+  clock = Date.now, live = () => {}, gate = null, noteReturn = null, bringUp = null, log = null, flakyActions = null }) {
   const config = given?.config;
   const drifted = new Map(), noted = new Map(), returning = new Map();
   const transport = typeof bringUp === 'function' && typeof given?.command === 'function' ? { ...given, command: async payload => {
@@ -222,6 +225,31 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
   // The executor App: K/ reads main's rules and the rulesets' bypass as this App and lands as it (乙′: executorAppId).
   const executor = { executorAppId };
   const flat = createSharedTrainPorts({ transport, config, github, landing, clock, ...executor });
+  const noteEscapeOnce = async ({ member, testSha, stopped }) => {
+    try {
+      const entry = boarding.find(e => e?.job === 'affected-tests' && e.app === ACTIONS_APP_ID);
+      if (!entry) return;
+      const read = await github.readChecks(member.headSha);
+      if (read?.complete !== true) return;
+      const jobs = await github.readHeadWorkflowJobs({ headSha: member.headSha, workflows: [entry.workflow], checks: read.checks });
+      if (jobs?.complete !== true) return;
+      const run = jobs.runs?.[entry.workflow];
+      const job = run?.event === 'pull_request' && Array.isArray(run.jobs) ? run.jobs.find(j => j?.name === entry.job) : null;
+      const affected = job?.status === 'completed' ? job.conclusion : null;
+      if (affected !== 'success' || stopped()) return;
+      let failed = [], files = [];
+      try { failed = await failedCasesAt({ actions: flakyActions, testSha }); } catch { failed = []; }
+      try {
+        const pull = await github.readPullRequest(member.pr);
+        if (SHA.test(pull?.base?.sha ?? '')) {
+          const packet = await github.readChangedPaths({ repo: config.repository, pr: member.pr, headSha: member.headSha, baseSha: pull.base.sha });
+          if (packet?.complete === true && packet.headSha === member.headSha && Array.isArray(packet.paths)) files = packet.paths;
+        }
+      } catch { files = []; }
+      if (stopped()) return;
+      logAffectedEscape(log, affectedEscape({ affected, pr: member.pr, headSha: member.headSha, failed, files }));
+    } catch { /* 只是记录 */ }
+  };
   // 块 C（PLAN-train-f-leftovers-20261203 项 C）：上车门、退回（受保护文件漂移、合成冲突）、认领到期都不再写 PR 评论，只由拍末对账
   // 写进 head 上的 kooyumi-train-status（boarding_wait / released）。
   const batchEffects = { ...sharedBatchEffects({ flat, landing, github, executorAppId }), sharedBatchSource: config.sharedBatchSource === true,
@@ -232,6 +260,15 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
         try { gate({ pr: input.member.pr, headSha: input.member.headSha, lines: [...verdict.lines] }); } catch { /* 只是显示 */ }
       }
       return verdict;
+    },
+    // K10 / A2（PLAN-pr-to-merge-latency-20261202 §2）：单成员终结红踢出之后，若该成员 head 上 affected-tests 是绿的，记一行 affected_escape。
+    // 只是记录：任何一步出错都只“不做”，不抛、不让本拍变红、不挡合入。
+    // 总时限 ESCAPE_NOTE_TIMEOUT_MS（30 秒）：超时按“不做”返回，定时器 unref 且收尾必清。
+    noteEscape: async ({ member, testSha }) => {
+      if (typeof log !== 'function') return;
+      let timer, done = false;
+      const limit = new Promise(resolve => { timer = setTimeout(resolve, ESCAPE_NOTE_TIMEOUT_MS); timer.unref?.(); });
+      try { await Promise.race([noteEscapeOnce({ member, testSha, stopped: () => done }), limit]); } catch { /* 只是记录 */ } finally { done = true; clearTimeout(timer); }
     },
     // 叠批块 1：漂移预判退回（K/ train-maintenance.mjs#checkQueueBehindBatch）的受保护文件清单；只记，拍末对账用。
     noteReturn: input => {
@@ -366,7 +403,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
       stepActions = [];
       stepRejected = [];
       result = await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, clock, live,
-        gate, noteReturn, bringUp });
+        gate, noteReturn, bringUp, log, flakyActions: actions });
       steps.push({ stage10: result.stage10, stage8: result.stage8 ?? null, reason: result.reason ?? null, actions: [...stepActions],
         ...(stepRejected.length ? { rejected: [...stepRejected] } : {}) });
       for (const h of Array.isArray(result.facts?.held) ? result.facts.held : []) observed.held.set(`${h.pr}@${h.headSha}`, h);
