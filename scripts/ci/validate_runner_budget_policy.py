@@ -215,9 +215,11 @@ LEGACY_HOSTED_DEBT = {
         # K4 (PLAN-pr-to-merge-latency-20261202 §2 D): concurrency moved to the
         # jobs, the admission job skips a rename-only `edited`, and the self-test
         # step is gone (S's admission-self-tests suite carries it).
+        # Task f44b11aa: the admission job no longer passes the merge-slot state (#1493 stopped posting
+        # kooyumi-merge-slot; was e64e90e4…).
         "control_sha256": "8d7ea37671938e08612e09ded4a2355ee48f4b6661933fb7cd51721521705367",
         "jobs": {
-            "clued-work-admission": "e64e90e4e0aa08e66851ea2dd85bd933a195ed2f0a54ed158089dffc91140538",
+            "clued-work-admission": "5f8c484a5132db07caf5ea827d89cada619ac3766456a202b99a03a0851d1d5a",
             "clued-work-adopt": "6d1f54b7c07d2bf2bff55f1fb46caa611a8dac88691abab373837c0259465dd3"
         }
     },
@@ -353,9 +355,7 @@ OWNER_DECISION_HOSTED_JOBS = {
 # (hosted-required.yml), which the scaffold ruleset requires. Pinned exactly like
 # the tables above (workflow controls and every job's bytes); every check name a
 # scaffold job can carry starts with "hosted-", so none can stand in for a
-# check of the independent CI. The hosted copy of the front-merge-main workflow
-# (clued-front-main-merge-hosted.yml) belongs to the same scaffold under the same
-# rule: its two jobs carry hosted- names. Since block F (task 1c677eab) hosted-required.yml keeps only the three light
+# check of the independent CI. Since block F (task 1c677eab) hosted-required.yml keeps only the three light
 # scans; the heavy suites run once on the staging batch S. Temporary: at the switch back (stage S8) the
 # workflows and these entries are deleted in one change; a stale entry fails. The targeted-test workflow
 # (clued-targeted-tests.yml, task d54f6375) runs one hosted- job on the same hosted machine for the same period.
@@ -372,15 +372,6 @@ HOSTED_SCAFFOLD_JOBS = {
             "gitleaks": "5f197a5db5c018f27fcde2038da4e9d09e0d9595280d7de4ba25060eb1a347f1",
             "trivy": "1626d64a8d44f76845c97fcd57d5b57b536f18f953df50aa1a25e81881971094",
             "contract-placement": "86692591154cc7ce58b9318e5e5ca722f0be8dce26fd03a589e8957af937b98a"
-        }
-    },
-    "clued-front-main-merge-hosted.yml": {
-        # Task 3576b29c: on: workflow_run of hosted-required (completed) as well (was 5f732deb…; PLAN-train-held-deadlock §3.3).
-        "control_sha256": "32f928fb5cfc4a7bd399013d44f8ccc5ea298810f1b8ef76d4b1f2f2fc09e14a",
-        "jobs": {
-            "scaffold-phase": "973b475909436bd551f30f1cfc8d64d06178c340d89f4ceeb98725169edac16c",
-            # Task 2fb32dc7: its own concurrency group clued-front-main-merge-hosted (was fcaa51b2…, the shared group).
-            "merge-main": "71d1b3ec9125e118e5d0aa1f3d3a6a05c6461ffd2e8694a3386886673a34ad2b"
         }
     },
     "clued-migrate-on-main.yml": {
