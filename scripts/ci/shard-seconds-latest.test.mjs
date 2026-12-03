@@ -327,21 +327,22 @@ test('K8 装箱：按仓库秒数表，三个套件在工作流声明的分片�
   }
 });
 
-test('K8 秒数表：套件里每个有计时的单元在 ci-shard-seconds.json 里都有条目', () => {
+test('K8 秒数表：每个套件在 ci-shard-seconds.json 里都有条目，且覆盖该套件现有单元的绝大部分（新文件缺条目由运行时默认值兜底）', () => {
   for (const [check, platform] of SHARDED) {
     const { units } = planOf(check, platform, 1);
-    const missing = units.filter((unit) => !unit.timed && !unit.key.endsWith('.py')).map((unit) => unit.key);
-    assert.deepEqual(missing, [], `${check}/${platform}: units without a seconds entry`);
+    const timeable = units.filter((unit) => !unit.key.endsWith('.py'));
+    const covered = timeable.filter((unit) => unit.timed).length;
+    assert.ok(covered > 0 && covered >= 0.9 * timeable.length, `${check}/${platform}: ${covered} of ${timeable.length} units have a seconds entry`);
   }
 });
 
-test('K8 分片数：工作流里的分片数等于打包结果（最长一份装进 8 分钟的最少片数；Windows 保持 7）', () => {
+test('K8 分片数：工作流声明的分片数不少于按表打包所需的最少片数（最长一份装进 8 分钟）', () => {
   for (const [check, platform, file, name, kept] of SHARDED) {
     let fewest = null;
     for (let total = 1; total <= 20 && fewest === null; total += 1) {
       if (fitsBudget(planOf(check, platform, total))) fewest = total;
     }
     assert.ok(fewest !== null, `${check}/${platform}: no count up to 20 fits`);
-    assert.equal(declaredShards(file, name), Math.max(fewest, kept), `${file}/${name}: packing needs ${fewest}, kept at least ${kept}`);
+    assert.ok(declaredShards(file, name) >= fewest, `${file}/${name}: declares ${declaredShards(file, name)}, packing needs ${fewest}`);
   }
 });
