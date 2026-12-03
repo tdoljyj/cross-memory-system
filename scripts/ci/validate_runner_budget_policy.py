@@ -212,10 +212,13 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "clued-work-admission.yml": {
-        "control_sha256": "9bf3b9cf078d23ce146d270a358420115aaa07c6168687a4a46b396c5e61e0b6",
+        # K4 (PLAN-pr-to-merge-latency-20261202 §2 D): concurrency moved to the
+        # jobs, the admission job skips a rename-only `edited`, and the self-test
+        # step is gone (S's admission-self-tests suite carries it).
+        "control_sha256": "8d7ea37671938e08612e09ded4a2355ee48f4b6661933fb7cd51721521705367",
         "jobs": {
-            "clued-work-admission": "b795f016292cfa7196a479757fa11b2f612ca78d26e07542a7aa335e3559308a",
-            "clued-work-adopt": "f1858367bf28b2ffb092c8fdfd83c138a0b8a374eb194ad349b439f0c125df5f"
+            "clued-work-admission": "e64e90e4e0aa08e66851ea2dd85bd933a195ed2f0a54ed158089dffc91140538",
+            "clued-work-adopt": "6d1f54b7c07d2bf2bff55f1fb46caa611a8dac88691abab373837c0259465dd3"
         }
     },
     "design-refs.yml": {
