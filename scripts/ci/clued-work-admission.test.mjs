@@ -2280,7 +2280,7 @@ test("adopt: the admission workflow runs it for a closed pull request into the d
   const admit = text.slice(text.indexOf("  clued-work-admission:"), text.indexOf("  clued-work-adopt:"));
   assert.match(admit, /^ {4}if: >-\n {6}github\.event\.action != 'closed' &&\n/m);
   // The line may carry the K4 `&&` that joins the edited filter after it.
-  assert.match(admit, new RegExp(`^ {6}${intoDefault.replaceAll(".", "\\.")} &&?$`, "m"), "admission runs only for pull requests into the default branch");
+  assert.match(admit, new RegExp(`^ {6}${intoDefault.replaceAll(".", "\\.")}(?: &&)?$`, "m"), "admission runs only for pull requests into the default branch");
   const job = text.slice(text.indexOf("  clued-work-adopt:"));
   // Owner Decision 2ea795e4: a close without a merge returns the merge slot.
   assert.match(job, /^ {4}if: >-\n {6}github\.event\.action == 'closed' &&\n/m);

@@ -345,7 +345,10 @@ export async function hostedRequeue({ actions, log = console.log }) {
         const runs = (await actions.getJson(`/commits/${sha}/check-runs?check_name=${APP_CHECK_NAME}&per_page=100`)).check_runs ?? [];
         const latest = runs.filter(r => r.app?.id === HOSTED_EXECUTOR_APP_ID).sort((a, b) => b.id - a.id)[0];
         if (latest?.conclusion !== 'failure' || !`${latest.output?.summary ?? ''}${latest.output?.text ?? ''}`.includes('train_not_queued')) continue;
-        const run = ((await actions.getJson(`/actions/workflows/clued-work-admission.yml/runs?head_sha=${sha}&per_page=1`)).workflow_runs ?? [])[0];
+        // K4: editing the title/body yields skipped admission runs; re-running one replays the skip, so take the newest non-skipped run
+        // (as clued-work-admission.mjs does when it reads its own runs).
+        const run = ((await actions.getJson(`/actions/workflows/clued-work-admission.yml/runs?head_sha=${sha}&per_page=20`)).workflow_runs ?? [])
+          .filter(r => r?.conclusion !== 'skipped').sort((a, b) => b.id - a.id)[0];
         if (run?.status === 'completed' && run.run_attempt < 3) await actions.post(`/actions/runs/${run.id}/rerun`);
       } catch (e) { log(JSON.stringify({ requeue: 'skipped', pr, reason: String(e?.message ?? e) })); }
     }
