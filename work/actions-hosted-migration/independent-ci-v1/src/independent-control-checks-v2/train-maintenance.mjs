@@ -147,6 +147,9 @@ export async function runTrain(ports) {
   catch (e) { if (fx.n > 0) throw Object.assign(e instanceof Error ? e : new Error(String(e)), { sideEffects: fx.n }); throw e; }
 }
 
+// The kinds of pending work one tick may walk (activate, compose, stage, reconcile, adopt): T2's step cap per tick.
+const MAINTENANCE_STEPS_MAX = 5;
+
 async function runSharedLandingMaintenance({ job, github, landing, trainLanding, trainV2: native, clock = Date.now, assertLive = () => {} }, fx, startedAt) {
   const facts = (onDuty, decision, actions = NO_ACTIONS) => ({ facts: trainFacts({ mode: job.mode, at: isoOf(startedAt),
     onDuty, decision, actions, holders: [], mainSha: null, rules: null, front: null, revoke: [], ledger: null }), sideEffects: fx.n });
@@ -154,46 +157,56 @@ async function runSharedLandingMaintenance({ job, github, landing, trainLanding,
   if (job.mode !== 'on' || job.sweep === 'gate' || trainLanding?.landing !== 'push' || trainLanding.unreadable || !landing)
     return facts(false, 'NOT_ON_DUTY');
 
-  const work = await native.readMaintenance({ runId: job.runId });
-  if (work?.kind === 'idle') return facts(true, 'NO_FRONT');
-  const { batch } = work ?? {};
-  if (!validTrainMembers(batch?.members) || batch.scope?.repositoryId !== native.repositoryId || batch.scope?.targetBranch !== 'main'
-    || batch.sourceSha256 !== job.sourceManifestSha256 || trainBatchKey({ ...batch.scope, baseSha: batch.baseSha, members: batch.members,
-      sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion }) !== batch.batchId)
-    fail(TRAIN_FAILURE.LEASE_STALE.resident);
   const counted = { ...landing };
   for (const method of ['createGenerationMarker', 'activateGeneration', 'invalidateGeneration', 'prepareBatchTmp', 'mergeIntoBatchTmp', 'stageIntent']) {
     counted[method] = async value => { assertLive(); fx.n++; return landing[method](value); };
   }
-  const ports = { batch, github, landing: counted, native, clock };
-  switch (work.kind) {
-    case 'activate':
-      if (await native.atomicLandingQualified({ repository: job.repo, appId: APP_ID }) !== true) fail(TRAIN_FAILURE.LEASE_STALE.resident);
-      await activateTrainGeneration({ ...ports, prepared: work.activation });
-      break;
-    case 'compose':
-      await composeTrainV2Batch(ports);
-      break;
-    case 'stage':
-      await stageTrainV2Batch(ports);
-      break;
-    case 'reconcile':
-      if (!matchesLandingBatch(work.intent, batch)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
-      await reconcileTrainV2Landing({ ...ports, work });
-      break;
-    case 'adopt': {
-      const { receipt } = work;
-      if (!receipt?.receiptId || !matchesLandingBatch(receipt.intent, batch)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
-      const result = await adoptTrainReceipt({ receipt, native: { adoptMember: async member => {
-        assertLive();
-        fx.n++;
-        return native.adoptMember(member);
-      } }, readRefs: () => landing.readTrainRefs(), contains: (test, main) => trainMainContains(github, test, main),
-      readPull: pr => github.readPullRequest(pr) });
-      return facts(true, result.complete ? 'FRONT_ADOPTED' : 'TRAIN_FRONT_NOT_PROVEN',
-        { ...NO_ACTIONS, adopted: result.complete });
+  // T2 (PLAN-pr-to-merge-latency-20261202 §2 T2): one tick walks the whole to-do: after each step it reads the pending work again
+  // and stops only at idle (or at adopt, which ends the batch and returns). The step count is capped by the kinds of to-do (5:
+  // activate, compose, stage, reconcile, adopt).
+  // A step that left the same to-do on the same batch made no progress (e.g. staging runs still running): stop, the next tick retries.
+  let previous = null;
+  for (let steps = 0; steps < MAINTENANCE_STEPS_MAX; steps++) {
+    const work = await native.readMaintenance({ runId: job.runId });
+    if (work?.kind === 'idle') return facts(true, 'NO_FRONT');
+    const { batch } = work ?? {};
+    const signature = `${work?.kind}|${batch?.batchId}`;
+    if (signature === previous) break;
+    previous = signature;
+    if (!validTrainMembers(batch?.members) || batch.scope?.repositoryId !== native.repositoryId || batch.scope?.targetBranch !== 'main'
+      || batch.sourceSha256 !== job.sourceManifestSha256 || trainBatchKey({ ...batch.scope, baseSha: batch.baseSha, members: batch.members,
+        sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion }) !== batch.batchId)
+      fail(TRAIN_FAILURE.LEASE_STALE.resident);
+    const ports = { batch, github, landing: counted, native, clock };
+    switch (work.kind) {
+      case 'activate':
+        if (await native.atomicLandingQualified({ repository: job.repo, appId: APP_ID }) !== true) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+        await activateTrainGeneration({ ...ports, prepared: work.activation });
+        break;
+      case 'compose':
+        await composeTrainV2Batch(ports);
+        break;
+      case 'stage':
+        await stageTrainV2Batch(ports);
+        break;
+      case 'reconcile':
+        if (!matchesLandingBatch(work.intent, batch)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+        await reconcileTrainV2Landing({ ...ports, work });
+        break;
+      case 'adopt': {
+        const { receipt } = work;
+        if (!receipt?.receiptId || !matchesLandingBatch(receipt.intent, batch)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+        const result = await adoptTrainReceipt({ receipt, native: { adoptMember: async member => {
+          assertLive();
+          fx.n++;
+          return native.adoptMember(member);
+        } }, readRefs: () => landing.readTrainRefs(), contains: (test, main) => trainMainContains(github, test, main),
+        readPull: pr => github.readPullRequest(pr) });
+        return facts(true, result.complete ? 'FRONT_ADOPTED' : 'TRAIN_FRONT_NOT_PROVEN',
+          { ...NO_ACTIONS, adopted: result.complete });
+      }
+      default: fail(TRAIN_FAILURE.LEASE_STALE.resident);
     }
-    default: fail(TRAIN_FAILURE.LEASE_STALE.resident);
   }
   return facts(true, 'TRAIN_FRONT_BATCH_RUNNING');
 }
@@ -379,8 +392,9 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       if (!member || ready.some(m => m.pr === member.pr || m.headSha === member.headSha)) break;
       if (row.solo === true && ready.length) break;
       const observation = await observeSharedMember({ member, job, github, train, baseSha: mainSha, boarding: true });
-      // A rider that has not boarded ends the batch where it stands (the members before it board); a front that failed it goes back.
-      if (observation.boarding && ready.length) break;
+      // E2 (PLAN-pr-to-merge-latency-20261202 §2): a member still waiting at the gate, or judged red on it, stays in the queue and
+      // is skipped this tick: not in this batch, never returned, the batch keeps forming behind it.
+      if (observation.boarding) continue;
       if (observation.reason) {
         if (typeof train.returnMember === 'function') { fx.n++; await train.returnMember({ member, baseSha: mainSha, reason: observation.reason }); }
         return waiting();
@@ -672,6 +686,29 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       const observed = typeof train.observeRequiredRuns === 'function' ? await train.observeRequiredRuns(batch) : batch;
       const result = await train.inspectBatch(observed);
       const checkStarted = Date.parse(observed.checksStartedAt ?? '');
+      // 块 B（PLAN-train-v3-converged-20261202 §1.3、§1.4）：运行都已结束而没有结论，不再等满 60 分钟——有原生作业证据的那项
+      // （inspectBatch 的 inconclusive）当拍重跑一次；再无结论（已有恢复记录：已经重跑过而那一次也结束了仍没有结论，12-02 #1469
+      // 的形状）立即按“未定”作废，成员留队，与 60 分钟那条同一个 batch_cleanup。下面 60 分钟那条现在只兜“S 上一个必需检查都没有”
+      // （运行始终没创建）的情形。base 已移的批照下面 RESIDENT_BASE_MOVED 改基/回队，不为旧 S 重跑（白花 runner 分钟）；
+      // 已重跑过仍无结论的（恢复记录在）不看 base，立即作废。
+      if (result?.state === 'pending' && result.inFlight === false && !await recoveryRunInFlight({ github, batch: observed })) {
+        const inconclusive = result.inconclusive?.length ? result.inconclusive : [];
+        const retried = observed.requiredRunRecovery?.length > 0;
+        if (inconclusive.length || retried) {
+          if (retried || batch.baseSha === mainSha) {
+            if (!retried) {
+              const rerun = requiredRunForRetry({ requiredRuns: observed.requiredRuns,
+                requiredRunRecovery: observed.requiredRunRecovery, terminal: inconclusive[0] });
+              if (rerun) {
+                const retry = await recoverRequiredRun({ command, github, handle, batch, run: rerun });
+                if (retry !== 'refused') return true;
+              }
+            }
+            await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED', observedBaseSha: mainSha });
+            return true;
+          }
+        }
+      }
       // 60 分钟后仍“没有任何运行，或运行都已结束而没有结论”才是未定；还在跑的不设列车侧时限（由工作流自己的作业超时结束它）。
       // 作废只看运行本身，恢复记录（requiredRunRecovery）不是“在跑”的运行（任务 570c38dc，12-02 #1469 卡死）：重跑一次留下的
       // 记录若永远到不了 settled（重跑那次运行被取消、作业没跑起来，observeRequiredRuns 结不了它），它既把裁决一律判成
@@ -727,6 +764,9 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
     if (batch.state === 'forming') {
       const built = await formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx });
       if (built?.conflict) {
+        // 块 C1（规划第 1 节第 5 条）：合成冲突这条退回路也写退回评论（built.conflict 是成员对象，formSharedChain 的
+        // `{ conflict: member }`）；评论失败由入口记进拍输出（commentFailures），不在这加 catch。
+        if (typeof train.noteMergeConflict === 'function') await train.noteMergeConflict({ member: built.conflict });
         await cleanup('FRONT_NEEDS_MAIN_MERGE', built.conflict);
         return true;
       }
@@ -742,7 +782,7 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         const files = await protectedFilesChanged({ github, member, paths, testSha: built.testSha });
         if (!files.length) continue;
         if (typeof train.noteProtectedChanged === 'function') await train.noteProtectedChanged({ member, files }).catch(() => {});
-        await cleanup('FRONT_NEEDS_MAIN_MERGE', member);
+        await cleanup('FRONT_NEEDS_MAIN_MERGE', member, { changedFiles: files.slice(0, 50) });
         return true;
       }
       for (const member of members) {
@@ -2160,7 +2200,7 @@ export function sharedBatchEffects({ flat, landing, github, executorAppId = APP_
           .some(check => RUN_IN_FLIGHT.includes(check.status)));
       if (verdict.reason === TRAIN_LANDING_CHECK_FAILED) return { state: 'failed', testSha: batch.testSha,
         policyVersion: batch.policyVersion, terminal: verdict.evidence, evidenceDigest: digest(verdict.evidence) };
-      return { state: 'pending', inFlight };
+      return { state: 'pending', inFlight, ...(verdict.inconclusive ? { inconclusive: verdict.inconclusive } : {}) };
     },
   };
 }

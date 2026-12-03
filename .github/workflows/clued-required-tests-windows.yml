@@ -58,6 +58,7 @@ jobs:
       linux: ${{ steps.place.outputs.linux }}
       linux_docker: ${{ steps.place.outputs.linux_docker }}
       windows: ${{ steps.place.outputs.windows }}
+      shard_seconds: ${{ steps.shard_seconds.outputs.shard_seconds }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -72,17 +73,39 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/clued-place.mjs
+      - id: shard_seconds
+        # 块 G（PLAN-train-v3-converged-20261202 第 1 节第 2 条）：各分片按 main 最近一次全绿运行的实测时长装箱；辅助步骤，出错只是不做。
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          wf="${GITHUB_WORKFLOW_REF%@*}"; export CLUED_SHARD_WORKFLOW="${wf##*/}"
+          if [ -f scripts/ci/shard-seconds-latest.mjs ]; then node scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
 
   # One step selects and runs, on a node runner's own Node 24 and Python 3.12
   # (cap-node24, cap-python312; nothing is downloaded), after the push baseline
   # (git, and the runner hook's chain walk read from main). On a hosted machine
   # (place chose it) the same two versions are set up first.
   ci-suites-windows:
-    name: ${{ needs.place.outputs.run == 'true' && 'ci-suites-windows' || 'ci-suites-windows-skipped' }}
+    name: ${{ format('ci-suites-windows-shard-{0}', matrix.shard) }}
     needs: place
     if: needs.place.outputs.run == 'true'
     runs-on: ${{ fromJSON(needs.place.outputs.windows) }}
     timeout-minutes: 90
+    # place 的答案是托管机型（JSON 字符串）就分 7 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片。
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(startsWith(needs.place.outputs.windows, '[') && '[1]' || '[1,2,3,4,5,6,7]') }}
+    outputs:
+      terminal_1: ${{ steps.test_verdict.outputs.terminal_1 }}
+      terminal_2: ${{ steps.test_verdict.outputs.terminal_2 }}
+      terminal_3: ${{ steps.test_verdict.outputs.terminal_3 }}
+      terminal_4: ${{ steps.test_verdict.outputs.terminal_4 }}
+      terminal_5: ${{ steps.test_verdict.outputs.terminal_5 }}
+      terminal_6: ${{ steps.test_verdict.outputs.terminal_6 }}
+      terminal_7: ${{ steps.test_verdict.outputs.terminal_7 }}
     permissions:
       contents: read
       pull-requests: read
@@ -225,11 +248,13 @@ jobs:
           # A hosted job process is an elevated administrator: the tests marked [needs:non-elevated] run on the nodes only
           # (ci-required-selection.mjs HOST_CAPABILITIES). Empty on a node runner, which runs them all.
           CLUED_CI_HOST_LACKS: ${{ runner.environment == 'github-hosted' && 'non-elevated' || '' }}
+          CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
         run: |
           $ErrorActionPreference = 'Stop'
-          & node trusted/scripts/ci/ci-required-selection.mjs --run-selected ci-suites --root candidate
+          & node trusted/scripts/ci/ci-required-selection.mjs --run-selected ci-suites --root candidate ${{ strategy.job-total > 1 && format('--shard {0}/{1}', matrix.shard, strategy.job-total) || '' }}
           $status = $LASTEXITCODE
           "terminal=$($status -eq 86)".ToLowerInvariant() | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "terminal_${{ matrix.shard }}=$($status -eq 86)".ToLowerInvariant() | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           exit $status
       - name: Confirm merge train test failure
         if: >-
@@ -242,7 +267,46 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: clued-flaky-record-${{ github.job }}-${{ github.run_attempt }}
+          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/clued-flaky-record
           if-no-files-found: ignore
           retention-days: 7
+
+  # The required check ci-suites-windows: green only when every shard succeeded. A terminal failure in any shard is the
+  # check's terminal failure: this job repeats the confirm step and the annotation, because train landing reads them from
+  # the check run that carries the required name.
+  ci-suites-windows-verdict:
+    name: ${{ needs.place.outputs.run == 'true' && 'ci-suites-windows' || 'ci-suites-windows-skipped' }}
+    needs: [place, ci-suites-windows]
+    if: always() && needs.place.outputs.run == 'true'
+    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every shard succeeded
+        id: test_verdict
+        env:
+          RESULT: ${{ needs.ci-suites-windows.result }}
+          TERMINAL: ${{ contains(needs.ci-suites-windows.outputs.*, 'true') }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          echo "ci-suites-windows shards: $RESULT; terminal: $TERMINAL"
+          if [ "$RESULT" = success ]; then exit 0; fi
+          echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/clued-train/staging ]; then
+            echo "::error title=Merge train test failure::ci-suites-windows $GITHUB_SHA"
+          fi
+          exit 1
+      - name: Confirm merge train test failure
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: echo "A shard's trusted selector confirmed a terminal test failure"

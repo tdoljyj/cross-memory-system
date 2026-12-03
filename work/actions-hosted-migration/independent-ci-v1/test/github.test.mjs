@@ -552,3 +552,100 @@ test('readRuleBypass: 名单隐藏时回答 current_user_can_bypass，名单原�
   assert.deepEqual(await port.readRuleBypass(RS), [actor]);
   await assert.rejects(port.readRuleBypass(RS), { code: 'invalid_ruleset_reply' });
 });
+
+// 块 C1（PLAN-train-v3-converged-20261202 第 1 节第 5 条）：upsertBoardingComment 的 marker 参数按给定标记校验正文、
+// 并按同一标记找“本 App 的那条”来覆盖；退回评论（RELEASE_COMMENT_MARKER）与上车门评论因此各占一条。
+// 修前红：RELEASE_COMMENT_MARKER 未导出（undefined）；不认 marker 参数（抛 invalid_boarding_comment）。
+import * as githubSrc from '../src/github.mjs';
+
+test('upsertBoardingComment: 传 marker 时按新标记校验正文、按新标记查找本 App 的那条；不传仍是上车门标记', async () => {
+  const BOARD = '<!-- clued-boarding -->', RELEASE = '<!-- clued-train-release -->', HOSTED = 5164952;
+  assert.equal(githubSrc.BOARDING_COMMENT_MARKER, BOARD);
+  assert.equal(githubSrc.RELEASE_COMMENT_MARKER, RELEASE);
+  const comment = (id, body) => ({ id, performed_via_github_app: { id: HOSTED }, body });
+  const replies = () => github({ faults: {
+    'GET /app': [reply({ id: HOSTED })],
+    [`POST /app/installations/${INSTALLATION_ID}/access_tokens`]: [reply({ token: 'installation-token',
+      expires_at: new Date(Date.parse('2026-10-20T00:00:00Z') + 3_600_000).toISOString(),
+      permissions: { checks: 'write', contents: 'read', pull_requests: 'write', metadata: 'read' } })],
+    [`GET /repos/${REPO}/issues/7/comments`]: [reply([comment(501, `${BOARD}\nboarding`), comment(502, `${RELEASE}\nrelease`)])],
+    [`PATCH /repos/${REPO}/issues/comments/502`]: [reply({ id: 502 })],
+    [`PATCH /repos/${REPO}/issues/comments/501`]: [reply({ id: 501 })],
+  } });
+  const port = replies().port({ appId: HOSTED, hostedExecutor: true, includeCommentWrite: true });
+  assert.deepEqual(await port.upsertBoardingComment({ pr: 7, body: `${RELEASE}\nnew`, marker: RELEASE }), { changed: true, id: 502 });
+  await assert.rejects(port.upsertBoardingComment({ pr: 7, body: `${BOARD}\nwrong family`, marker: RELEASE }),
+    { code: 'invalid_boarding_comment' });
+  const again = replies().port({ appId: HOSTED, hostedExecutor: true, includeCommentWrite: true });
+  assert.deepEqual(await again.upsertBoardingComment({ pr: 7, body: `${BOARD}\nedit` }), { changed: true, id: 501 });
+});
+
+// 块 H（任务 1c677eab，12-03 #1475 现场缺陷）：带条件的运行列表会滞后（同一 head 的 clued-boarding 运行 30 分钟后
+// 仍 total_count 0），而 `GET /commits/<sha>/check-runs` 立刻就有它的作业。readHeadWorkflowJobs 因此在带条件列表之外
+// 从该 head 的检查运行取运行号，两路取并集。
+const BOARDING_WORKFLOW = '.github/workflows/clued-boarding.yml';
+const runRow = (id, runNumber, extra = {}) => ({ id, run_number: runNumber, run_attempt: 1, head_sha: HEAD,
+  event: 'pull_request', path: BOARDING_WORKFLOW, ...extra });
+const jobRow = (runId, name, conclusion) => ({ run_id: runId, name, status: 'completed', conclusion });
+// 照上面 actionsTrainPort 的构造法：Actions 读全部走 actionsRequest 假实现，App 的请求一个都不该有。
+function headJobsPort({ listRuns = [], runs = {}, jobs = {} } = {}) {
+  const calls = [];
+  const actionsRequest = async (route) => {
+    calls.push(route);
+    const parsed = new URL(route, 'https://api.github.com');
+    if (parsed.pathname === '/actions/workflows/clued-boarding.yml/runs') return { total_count: listRuns.length, workflow_runs: listRuns };
+    const one = parsed.pathname.match(/^\/actions\/runs\/(\d+)$/);
+    if (one && Object.hasOwn(runs, one[1])) {
+      const answer = runs[one[1]];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    }
+    const attempt = parsed.pathname.match(/^\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs$/);
+    if (attempt && Object.hasOwn(jobs, attempt[1])) return jobs[attempt[1]];
+    throw new Error(`unexpected actions route ${route}`);
+  };
+  const port = createGitHubChecksPort({ repository: REPO, repositoryId: REPO_ID, appId: APP_ID, installationId: INSTALLATION_ID,
+    privateKeyProvider: async () => privateKey, fetchImpl: async () => assert.fail('no App request expected'), actionsRequest });
+  return { port, calls };
+}
+
+test('H-a 带条件列表空转滞后时，从该 head 的检查运行找到运行号，作业照常读到（修前红：runs[workflow] 为 null）', async () => {
+  const { port, calls } = headJobsPort({
+    listRuns: [],
+    runs: { 7: runRow(7, 3) },
+    jobs: { 7: { total_count: 1, jobs: [jobRow(7, 'gitleaks', 'success')] } },
+  });
+  const checks = [{ app: { id: 15368 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/7/job/71` },
+    { app: { id: 99 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/8/job/81` }];
+  const result = await port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW], checks });
+  assert.ok(result.runs[BOARDING_WORKFLOW], '运行是通过它的检查运行找到的');
+  assert.equal(result.runs[BOARDING_WORKFLOW].runNumber, 3);
+  assert.deepEqual(result.runs[BOARDING_WORKFLOW].jobs, [{ name: 'gitleaks', status: 'completed', conclusion: 'success' }]);
+  assert.equal(calls.filter(route => route.includes('check-runs') || route === '/actions/runs/8').length, 0,
+    '检查运行由调用方传入，不另读；别的 App 的检查运行不算');
+});
+
+test('H-b 两路都有时取 run_number 大的；别的工作流的运行不收', async () => {
+  const { port } = headJobsPort({
+    listRuns: [runRow(5, 2)],
+    runs: { 9: runRow(9, 5), 11: runRow(11, 9, { path: '.github/workflows/clued-required-tests.yml' }) },
+    jobs: { 5: { total_count: 1, jobs: [jobRow(5, 'gitleaks', 'failure')] },
+      9: { total_count: 1, jobs: [jobRow(9, 'gitleaks', 'success')] } },
+  });
+  const checks = [{ app: { id: 15368 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/9/job/72` },
+    { app: { id: 15368 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/11/job/73` }];
+  const result = await port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW], checks });
+  assert.equal(result.runs[BOARDING_WORKFLOW].runNumber, 5, '取两路里 run_number 大的那个');
+  assert.deepEqual(result.runs[BOARDING_WORKFLOW].jobs, [{ name: 'gitleaks', status: 'completed', conclusion: 'success' }]);
+});
+
+test('H-c 单个运行 404 就跳过，结果与只有列表时相同', async () => {
+  const listOnly = { listRuns: [runRow(5, 2)], runs: { 5: runRow(5, 2) },
+    jobs: { 5: { total_count: 1, jobs: [jobRow(5, 'gitleaks', 'success')] } } };
+  const gone = { ...listOnly,
+    runs: { 5: runRow(5, 2), 9: Object.assign(new Error('github_http_404'), { code: 'github_http_404' }) } };
+  const a = await headJobsPort(listOnly).port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW] });
+  const b = await headJobsPort(gone).port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW],
+    checks: [{ app: { id: 15368 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/9/job/72` }] });
+  assert.deepEqual(b, a, '404 的运行被跳过，答案与只有列表时一致');
+});
