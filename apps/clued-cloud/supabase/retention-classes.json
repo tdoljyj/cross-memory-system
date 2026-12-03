@@ -267,6 +267,10 @@
       "class": "ledger",
       "reason": "按已暂存提交、检查名、平台和策略保留原运行与尝试，供跨节点核验"
     },
+    "clued_private.ci_train_undetermined_v1": {
+      "class": "state",
+      "reason": "无结论记账：每个成员（PR、head）至多一行，第一次无结论时记下，落地或踢出时删除；换 head 即另一行，随用户删除级联清除"
+    },
     "clued_private.ci_train_work_v2": {
       "class": "ledger",
       "reason": "每个精确 head 和动作保留一行，已结清工作键及回执用于跨节点重放去重"
