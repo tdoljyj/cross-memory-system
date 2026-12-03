@@ -446,14 +446,14 @@ SINGLE_POOL_ROUTE = re.compile(r"^\$\{\{ fromJSON\(needs\.place\.outputs\.(?:lin
 SINGLE_POOL_CONDITION = "needs.place.outputs.run == 'true'"
 # Defect 216: each placed job is a matrix of shards; the required name is carried by <job>-verdict, which waits for place
 # and that one job, runs whenever place said run, and takes the Linux route place chose.
-SINGLE_POOL_VERDICT_CONDITION = "always() && needs.place.outputs.run == 'true'"
+SINGLE_POOL_VERDICT_CONDITION = "always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')"
 SINGLE_POOL_VERDICT_NEEDS = re.compile(r"^\[place, ([a-z0-9-]+)\]$")
 SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public' || github.ref == "
                              "'refs/heads/clued-train/staging-hosted') && 'ubuntu-slim' || "
                              "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}")
 SINGLE_POOL_PLACEMENT = {
-    "clued-required-tests.yml": "8358c0eca08676aa1ec085c4513896762c886ef8055486f182348fe55b47ce3f",
-    "clued-required-tests-windows.yml": "5bf601a17c36d5e0d4914567d25a1db727fa4ba52fbf1e6d913a4ba199b508c3",
+    "clued-required-tests.yml": "397b1b8363f197bc3161255922b542b5a309f11a3579461daaebb8f440e4d11a",
+    "clued-required-tests-windows.yml": "7fa2728c5fb9218419205ea09f30ae11d929a06e20567d0b84dab2cc21685062",
 }
 
 # Exact local Source-candidate successors only. The original 42 debt rows,
