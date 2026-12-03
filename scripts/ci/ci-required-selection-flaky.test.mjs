@@ -77,7 +77,8 @@ function checkout(t, files, { changed = {} } = {}) {
 function run(root, base, { hostEnv = {}, spawn: spawnFixture = spawnSync, ...options } = {}) {
   const lines = [];
   const calls = [];
-  const env = { ...process.env, ...hostEnv, RUNNER_TEMP: root, ...(base === undefined ? {} : { CI_BASE_SHA: base }) };
+  // A run's own record: without GITHUB_RUN_ID nothing is written (f44b11aa), so the fixture is a run of its own.
+  const env = { ...process.env, GITHUB_RUN_ID: '1', ...hostEnv, RUNNER_TEMP: root, ...(base === undefined ? {} : { CI_BASE_SHA: base }) };
   delete env.NODE_TEST_CONTEXT;
   delete env.GITHUB_STEP_SUMMARY;
   if (base === undefined) delete env.CI_BASE_SHA;
@@ -593,7 +594,7 @@ globalThis.fetch = async (url) => {
   if (String(url) !== ${JSON.stringify(`${ENTRY_LIST_URL}/rest/v1/rpc/clued_ci_flaky_quarantine_v1`)}) throw new TypeError('fetch failed: ' + url);
   return new Response(JSON.stringify({ entries }), { status: 200 });
 };\n`);
-  const env = { ...process.env, GITHUB_ACTIONS: 'true', CI_BASE_SHA: 'f'.repeat(40), RUNNER_TEMP: temp };
+  const env = { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '1', CI_BASE_SHA: 'f'.repeat(40), RUNNER_TEMP: temp };
   for (const name of ['NODE_TEST_CONTEXT', 'NODE_OPTIONS', 'GITHUB_EVENT_PATH', 'GITHUB_EVENT_NAME', 'GITHUB_REF', 'GITHUB_OUTPUT',
     'GITHUB_STEP_SUMMARY', 'CI_SELECTED_LANES', LIST_VARIABLE, 'CLUED_CI_CANDIDATE_PASS']) delete env[name];
   return (args, entries) => {
