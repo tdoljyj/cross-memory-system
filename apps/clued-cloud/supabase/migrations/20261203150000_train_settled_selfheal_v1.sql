@@ -5,7 +5,6 @@
 --   退队留痕 release_note 补上批号、S 与失败运行证据（入参 terminal：runId、attempt、checkName、checkRunId 等）。
 -- D：批上限固定 5。ci_train_command_v2 里配置的 batch_max 改为常量 5（work_pending 仍答 batch_max=5），批命令直接走
 --   ci_train_batch_command_v2；删 ci_train_batch_limit_v1 表与 limited/step/read 三个函数。
--- R1′：托管入队的 on conflict 换代时 deadline_at 照首次插入重置为 t，同一 head 退回后能重新入队。
 -- 手法同前几份迁移：按锚点局部替换函数体（pg_get_functiondef 出的就是 create or replace），锚点次数不符即抛。
 
 create function pg_temp.settled_patch(sig text, anchor text, replacement text, times integer default 1) returns void
@@ -102,14 +101,5 @@ select pg_temp.settled_patch('clued_private.ci_train_command_v2(clued_private.ci
 $a$'held',case when hosted then coalesce(($a$,
 $r$'settled',coalesce(settled_rows,'[]'::jsonb),
       'held',case when hosted then coalesce(($r$);
-
--- R1′：同一 head 退回后可重新入队。托管入队（ci_train_executor_enqueue_v1）的 on conflict 只改 expires_at=t、不动 deadline_at，
---   deadline_at 仍是首次入队时刻，撞 ci_train_work_v2 的 check (expires_at<=deadline_at)，异常被函数兜住、答 not_queued，
---   退队的 PR 只能推新 head 才回得来。deadline_at 是这一代租约的期限：首次插入取 t（与 expires_at 同），节点路的 acquire
---   换代时也写 deadline_at=excluded.deadline_at；硬期限另在认领上（hard_deadline_at），不读它。这里照首次插入，换代即重置。
---   锚点是 M/20261130150000 那句 on conflict 的换代段，次数 1。
-select pg_temp.settled_patch('clued_private.ci_train_executor_enqueue_v1(text,jsonb,jsonb)',
-$a$generation=clued_private.ci_train_work_v2.generation+1,expires_at=t,state='completed',$a$,
-$r$generation=clued_private.ci_train_work_v2.generation+1,expires_at=t,deadline_at=excluded.deadline_at,state='completed',$r$);
 
 drop function pg_temp.settled_patch(text,text,text,integer);
