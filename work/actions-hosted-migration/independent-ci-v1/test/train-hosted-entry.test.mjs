@@ -1676,7 +1676,7 @@ const BOARDING_MARKER = '<!-- clued-boarding -->';
 // C1-a 同拍重组：单成员批（受保护层只组一个）一项终结红 → 当拍踢出（R4：不再批级重跑）；同一拍里为队里的下一 PR 组出新批。
 test('C1-a 一拍内循环：确认红踢出单成员批后，同一拍为队里下一 PR 组出新批', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const w = world({ app: EXECUTOR, members: [MEMBERS[0], MEMBERS[1]], paths: { 41: [PROTECTED_FILE] } });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0], MEMBERS[1]], paths: { 41: [PROTECTED_FILE], 42: [PROTECTED_FILE] } });
   await hostedTick(w, [], { layerOfPaths: layerByPath });
   assert.deepEqual(w.effects.batches, [[41]], JSON.stringify(w.effects.batches));
   w.finish(w.refs.staging, 'red');
