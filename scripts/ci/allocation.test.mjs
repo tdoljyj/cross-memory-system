@@ -84,7 +84,7 @@ test('提交C①place：私有 staging → 三组节点标签且不读网络；s
   } finally {
     globalThis.fetch = realFetch;
   }
-  assert.equal(fetched, 0, 'place 不再联网读 runner 列表');
+  assert.equal(fetched, 0, 'place 不再联网读 runner 列表（这里没有 GITHUB_SHA，复用判定不读）');
   const written = Object.fromEntries(readFileSync(outputPath, 'utf8').trim().split('\n').map((line) => {
     const at = line.indexOf('=');
     return [line.slice(0, at), line.slice(at + 1)];
@@ -127,7 +127,7 @@ test('丁′②重套件两份工作流：没有 pull_request、workflow_dispatc
         // 缺陷 216：汇总作业等 place 和它那一个重作业，place 说跑就跑（分片红了也要出结论），走 place 选的 Linux 路。
         assert.ok(job.lines.includes(`    needs: [place, ${verdict[1]}]`), `${file}/${job.name} needs place and ${verdict[1]}`);
         assert.ok(jobs.some((other) => other.name === verdict[1]), `${file}/${job.name}：${verdict[1]} 在同一文件`);
-        assert.ok(job.lines.includes("    if: always() && needs.place.outputs.run == 'true'"), `${file}/${job.name}`);
+        assert.ok(job.lines.includes("    if: always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')"), `${file}/${job.name}`);
         assert.equal(runsOn, '    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}', `${file}/${job.name}`);
         continue;
       }
@@ -163,10 +163,10 @@ test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总�
       assert.ok(job.includes("    needs: place\n    if: needs.place.outputs.run == 'true'\n"), id);
       for (const n of JSON.parse(shards)) assert.ok(job.includes(`      terminal_${n}: \${{ steps.test_verdict.outputs.terminal_${n} }}\n`), `${id} ${n}`);
       assert.ok(job.includes('"terminal_${{ matrix.shard }}=') || job.includes('echo "terminal_${{ matrix.shard }}=$terminal"'), `${id}：每片写自己的终态`);
-      assert.ok(verdict.includes(`    name: \${{ needs.place.outputs.run == 'true' && '${id}' || '${id}-skipped' }}\n`
-        + `    needs: [place, ${id}]\n    if: always() && needs.place.outputs.run == 'true'\n`
+      assert.ok(verdict.includes(`    name: \${{ (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true') && '${id}' || '${id}-skipped' }}\n`
+        + `    needs: [place, ${id}]\n    if: always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')\n`
         + '    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n'), id);
-      assert.ok(verdict.includes(`          RESULT: \${{ needs.${id}.result }}\n          TERMINAL: \${{ contains(needs.${id}.outputs.*, 'true') }}\n`), id);
+      assert.ok(verdict.includes(`          RESULT: \${{ needs.${id}.result }}\n          REUSE: \${{ needs.place.outputs.reuse }}\n          REUSE_SOURCE: \${{ needs.place.outputs.reuse_source }}\n          TERMINAL: \${{ contains(needs.${id}.outputs.*, 'true') }}\n`), id);
       assert.ok(verdict.includes(`echo "::error title=Merge train test failure::${id} $GITHUB_SHA"`), id);
       assert.equal(verdict.split('      - name: Confirm merge train test failure\n').length - 1, 1, id);
     }
@@ -247,6 +247,7 @@ function stagingGithub(workflow, { stagingRun = (run) => run, jobs = (list) => l
       }
       return reply(200, { total_count: runs.length, workflow_runs: runs });
     }
+    if (/^\/repos\/[^/]+\/[^/]+\/commits\/[0-9a-f]{40}$/.test(u.pathname) && routes.commit) return routes.commit();
     if (/^\/repos\/[^/]+\/[^/]+\/actions\/runs\/\d+\/attempts\/\d+\/jobs$/.test(u.pathname)) {
       if (routes.jobs) return routes.jobs();
       return reply(200, jobs(structuredClone(fixture.workflows[workflow].jobs)));
@@ -341,7 +342,8 @@ test('C2⑥ 合并提交（不在任何暂存引用上跑过）→ run=true；�
   const elsewhere = await runPlace(t, LINUX_WF, { stagingRun: (run) => ({ ...run, head_branch: 'claude/some-pr' }) });
   assert.deepEqual([elsewhere.run, elsewhere.reason], ['true', 'staging_run_missing']);
   const staging = await runPlace(t, LINUX_WF, { ref: 'refs/heads/clued-train/staging' });
-  assert.deepEqual([staging.run, staging.reason, staging.calls.length], ['true', null, 0], '暂存推送不调复用判定');
+  // K9：暂存推送也问同树复用；这里读不到暂存提交（假 fetch 回 404），照跑，原因码在 STAGING_REASONS 内。
+  assert.deepEqual([staging.run, staging.reason, staging.calls.length], ['true', 'github_request_failed@staging_commit:404', 1]);
   const other = await runPlace(t, 'clued-targeted-tests.yml');
   assert.deepEqual([other.run, other.reason, other.calls.length], ['true', 'push_context_not_eligible', 0], '表外的工作流不判');
 });
@@ -360,6 +362,8 @@ test('C2 原因码封闭：暂存判定里写出的每个码都在 STAGING_REASO
   // 上面几条用例没覆盖到的码在这里各断言一次。
   const cases = [
     [{ stagingRun: (run) => ({ ...run, path: '.github/workflows/other.yml' }) }, 'staging_run_identity'],
+    // K9：暂存推送读到的提交没有树 → 照跑（树的复用另见 clued-tree-reuse.test.mjs）。
+    [{ ref: 'refs/heads/clued-train/staging', routes: { commit: () => reply(200, {}) } }, 'staging_tree_unreadable'],
     [{ routes: { jobs: () => reply(200, { total_count: 9, jobs: [] }) } }, 'staging_job_listing_incomplete'],
     [{ routes: { runs: () => reply(200, null) } }, `unexpected_error@${STAGING_STEPS[0]}`],
   ];
