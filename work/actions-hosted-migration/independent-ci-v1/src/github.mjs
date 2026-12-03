@@ -63,30 +63,22 @@ function jwt(appId, key, now) {
 
 // The hosted admission App: refused by default; the hosted train's executor when hostedExecutor is true.
 export const HOSTED_EXECUTOR_APP_ID = 5164952;
-// 戊′: the first line of the executor's boarding comment on a pull request.
-export const BOARDING_COMMENT_MARKER = '<!-- clued-boarding -->';
-// 块 C1（PLAN-train-v3-converged-20261202 第 1 节第 5 条）：两条退回路（受保护文件漂移、合成冲突）的退回评论用自己的标记，
-// 与上车门评论各占一条，不被同一 head 的上车门评论覆盖。
-export const RELEASE_COMMENT_MARKER = '<!-- clued-train-release -->';
 // 块 V1（任务 ab7ceb75 规划 §2.1）：列车执行者在每个成员 PR head 上维护的一条检查；external_id 带 PR 号与 head（同一提交挂在两个 PR
 // 上时各认各的）。
 export const TRAIN_STATUS_CHECK_NAME = 'kooyumi-train-status';
 export const trainStatusExternalId = (pr, headSha) => `clued-train:v1:pr:${pr}:head:${headSha}`;
 
-// This port cannot merge, write contents, change rules or dispatch a workflow; only the hosted executor's comment port
-// (includeCommentWrite) writes a pull request comment, its boarding comment.
+// This port cannot merge, write contents, change rules, dispatch a workflow or write a pull request comment (块 C: the hosted
+// executor's comment port is gone; the train's word to the author is the head's kooyumi-train-status).
 // The private-key provider belongs to the protected control-service principal;
 // it is never passed to worker processes, manifests, PRs or loggers.
 export function createGitHubChecksPort({ repository, repositoryId, appId, installationId,
   privateKeyProvider, fetchImpl = globalThis.fetch, clock = Date.now, maxPages = 10,
   forbiddenAppIds = [5365273, 5164952], includeModeRead = false, includeActionsRead = false, retryWindowMs = 4_000, sleep = wait, budgetObserver = null, budgetObservedAtFetch = false,
-  stagedScanJournal = null, batchRoute = null, hostedExecutor = false, includeCommentWrite = false, actionsRequest = null, actionsPost = null,
+  stagedScanJournal = null, batchRoute = null, hostedExecutor = false, actionsRequest = null, actionsPost = null,
   trainActorLogin = 'clued-ci-checks-turing-20261018[bot]' } = {}) {
   // The hosted train entry (scripts/ci/clued-train-hosted.mjs) acts as the hosted admission App, and only it, and only when it says so.
   const hosted = hostedExecutor === true;
-  // 戊′ (PLAN-cicd-endstate-v3-20261130 §2.2): the hosted executor's own port for its one boarding comment per pull request
-  // (pull_requests: write); no other port of this module writes a comment.
-  if (typeof includeCommentWrite !== 'boolean' || (includeCommentWrite && !hosted)) fail('invalid_checks_configuration');
   if (!repoPattern.test(repository ?? '') || ![repositoryId, appId, installationId].every(positive) || typeof hostedExecutor !== 'boolean'
     || (hosted ? appId !== HOSTED_EXECUTOR_APP_ID : [5365273, 5164952].includes(appId)) || !Array.isArray(forbiddenAppIds)
     || (!hosted && forbiddenAppIds.includes(appId)) || typeof privateKeyProvider !== 'function'
@@ -209,7 +201,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     catch { fail('github_credential_unavailable'); }
     const app = await request('https://api.github.com/app', 'GET', appJwt, undefined, { until });
     if (app.id !== appId) fail('unexpected_app_identity');
-    const requested = { checks: 'write', contents: 'read', pull_requests: includeCommentWrite ? 'write' : 'read',
+    const requested = { checks: 'write', contents: 'read', pull_requests: 'read',
       ...(includeActionsRead ? { actions: 'read' } : {}),
       ...(includeModeRead ? { actions_variables: 'read', environments: 'read' } : {}) };
     // Minting changes no repository state; a token whose reply was lost is never
@@ -620,26 +612,6 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       if (Array.isArray(body) || body?.path !== file || !['file', 'symlink', 'submodule'].includes(body.type) || !sha.test(body.sha ?? ''))
         fail('invalid_file_reply');
       return `${body.type}:${body.sha}`;
-    },
-    // 戊′: the executor App's one comment per marker on a pull request (the first line is the marker), edited in place; unchanged text
-    // is not written again; create: false only edits an existing one (the "passed" note goes to a PR the gate once held, no other).
-    // marker: the comment family to find and validate against (default: the boarding one; the release notes pass their own).
-    async upsertBoardingComment({ pr, body, create = true, marker = BOARDING_COMMENT_MARKER }) {
-      if (!includeCommentWrite) fail('comment_write_not_configured');
-      if (!positive(pr) || typeof marker !== 'string' || !marker || typeof body !== 'string' || !body.startsWith(marker))
-        fail('invalid_boarding_comment');
-      let mine = null;
-      for (let page = 1; page <= maxPages; page++) {
-        const rows = await scoped(`/issues/${pr}/comments?per_page=100&page=${page}`);
-        if (!Array.isArray(rows) || rows.length > 100) fail('invalid_comments_reply');
-        mine = rows.find(c => positive(c?.id) && c.performed_via_github_app?.id === appId && typeof c.body === 'string'
-          && c.body.startsWith(marker)) ?? mine;
-        if (rows.length < 100) break;
-      }
-      if (mine?.body === body || !mine && create !== true) return { changed: false, id: mine?.id ?? null };
-      const written = mine ? await scoped(`/issues/comments/${mine.id}`, 'PATCH', { body }) : await scoped(`/issues/${pr}/comments`, 'POST', { body });
-      if (!positive(written?.id)) fail('boarding_comment_unconfirmed');
-      return { changed: true, id: written.id };
     },
     readTrainStatus,
     upsertTrainStatus,

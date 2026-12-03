@@ -469,7 +469,7 @@ test('返修 M2 坏代码 reserve 后抛错：自救拍（另一份代码）在�
 const PROTECTED_FILE = 'scripts/ci/x.mjs';
 const layerByPath = paths => (paths.some(p => p.startsWith('scripts/ci/')) ? 'protected' : 'code');
 
-test('戊′ ① head 上 gitleaks 红、准入绿：不进批，PR 上列出“gitleaks 未通过”；过渡期认脚手架 hosted-required 的同名作业', async t => {
+test('戊′ ① head 上 gitleaks 红、准入绿：不进批（块 C：不写 PR 评论）；过渡期认脚手架 hosted-required 的同名作业', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR });
   // #41 passed the light checks in the scaffold workflow only (v3 §4.2: a head green there before the cutover boards as it is).
@@ -478,25 +478,23 @@ test('戊′ ① head 上 gitleaks 红、准入绿：不进批，PR 上列出“
   assert.deepEqual(await hostedTick(w, []), { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
   assert.deepEqual(w.effects.batches, [[41]]);
   assert.equal(w.effects.staging.length, 1);
-  assert.match(w.comments.get(42)?.body ?? '', /gitleaks 未通过/);
-  assert.doesNotMatch(w.comments.get(42).body, /trivy|contract-placement|准入/);
-  assert.equal(w.comments.has(41), false, 'a member past the gate gets no comment');
+  assert.deepEqual([...w.comments.keys()], [], '块 C：上车门不写 PR 评论');
 });
 
-test('戊′ ② 同时缺两项：两项一次列全在同一条评论里，队首留在队里（E2：不退队）', async t => {
+// 块 C（修前必红）：上车门缺项只写进 head 上的 kooyumi-train-status（boarding_wait），不写 PR 评论。
+test('戊′ ② 同时缺两项：两项一次列全在 kooyumi-train-status 里、不写评论，队首留在队里（E2：不退队）', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
   w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'failure', trivy: 'failure' })];
-  await hostedTick(w, []);
+  await hostedTick(w, [], { status: w.statusPort });
   assert.deepEqual(w.effects.batches, []);
   assert.deepEqual(w.effects.returned, [], 'E2：不调用 returnMember');
-  const { body, writes } = w.comments.get(41) ?? {};
-  assert.match(body ?? '', /gitleaks 未通过/);
-  assert.match(body, /trivy 未通过/);
-  assert.doesNotMatch(body, /contract-placement/);
-  assert.match(body, /仍在队里/);
-  assert.doesNotMatch(body, /已退出队列/);
-  assert.equal(writes, 1);
+  const gate = w.statusOf(41, MEMBERS[0].headSha);
+  assert.deepEqual([gate?.status, gate?.json.state], ['queued', 'boarding_wait'], JSON.stringify(gate));
+  assert.match(gate.output.title, /gitleaks 未通过/);
+  assert.match(gate.output.title, /trivy 未通过/);
+  assert.doesNotMatch(gate.output.title, /contract-placement/);
+  assert.deepEqual([...w.comments.keys()], [], '块 C：不写 PR 评论');
 });
 
 test('戊′ ③ 同名检查由别的 App 或别的工作流发出：不认', async t => {
@@ -506,25 +504,27 @@ test('戊′ ③ 同名检查由别的 App 或别的工作流发出：不认', a
   head.runs = [{ ...boardingRun(), jobs: boardingRun().jobs.filter(j => j.name !== 'gitleaks') },
     { path: '.github/workflows/impostor.yml', event: 'pull_request', runNumber: 9, jobs: [{ name: 'gitleaks', status: 'completed', conclusion: 'success' }] }];
   head.checks.push({ id: 77, name: 'gitleaks', head_sha: MEMBERS[0].headSha, app: { id: 999 }, status: 'completed', conclusion: 'success' });
-  await hostedTick(w, []);
+  await hostedTick(w, [], { status: w.statusPort });
   assert.deepEqual(w.effects.batches, []);
-  assert.match(w.comments.get(41)?.body ?? '', /gitleaks/);
-  assert.doesNotMatch(w.comments.get(41).body, /trivy|contract-placement/);
+  const gate = w.statusOf(41, MEMBERS[0].headSha);
+  assert.match(gate?.output.title ?? '', /gitleaks/, JSON.stringify(gate));
+  assert.doesNotMatch(gate.output.title, /trivy|contract-placement/);
+  assert.deepEqual([...w.comments.keys()], [], '块 C：不写 PR 评论');
 });
 
 test('戊′ ④ 草稿 PR 不进批，转为就绪后下一拍进批', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
   w.drafts.add(41);
-  await hostedTick(w, []);
+  await hostedTick(w, [], { status: w.statusPort });
   assert.deepEqual(w.effects.batches, []);
-  assert.match(w.comments.get(41)?.body ?? '', /草稿/);
+  assert.match(w.statusOf(41, MEMBERS[0].headSha)?.output.title ?? '', /草稿/, JSON.stringify(w.statusOf(41, MEMBERS[0].headSha)));
   w.drafts.delete(41);
-  await hostedTick(w, []);
+  await hostedTick(w, [], { status: w.statusPort });
   assert.deepEqual(w.effects.batches, [[41]]);
   assert.equal(w.effects.staging.length, 1);
-  assert.doesNotMatch(w.comments.get(41).body, /草稿/, 'the same comment, edited in place, no longer lists the draft');
-  assert.equal(w.comments.get(41).writes, 2);
+  assert.equal(w.statusOf(41, MEMBERS[0].headSha)?.json.state, 'in_batch', 'the same head, no longer waiting on the draft');
+  assert.deepEqual([...w.comments.keys()], [], '块 C：不写 PR 评论');
 });
 
 test('戊′ ⑤ 受保护路径 PR、head 不含 main 尖端：进批（合成的 S 含 main 尖端）', async t => {
@@ -537,14 +537,19 @@ test('戊′ ⑤ 受保护路径 PR、head 不含 main 尖端：进批（合成�
   assert.equal(w.effects.staging.length, 1);
 });
 
-test('戊′ ⑥ 同一 PR、main 上同一个受保护文件已被别人改过：合成时退回并写明是哪个文件，同批其他成员同一拍内即进批', async t => {
+// 块 C（修前必红）：退回只写 head 上的 kooyumi-train-status（released，写明文件），不写 PR 评论。
+test('戊′ ⑥ 同一 PR、main 上同一个受保护文件已被别人改过：合成时退回、kooyumi-train-status 写明是哪个文件、不写评论，同批其他成员同一拍内即进批', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[1], MEMBERS[0]], paths: { 41: [PROTECTED_FILE] }, behind: [41],
     headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
-  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  await hostedTick(w, [], { layerOfPaths: layerByPath, status: w.statusPort });
   assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]]);
   assert.deepEqual(w.effects.returned, [41]);
-  assert.match(w.comments.get(41)?.body ?? '', new RegExp(PROTECTED_FILE.replaceAll('.', '\\.')));
+  const check = w.statusOf(41, MEMBERS[0].headSha);
+  assert.deepEqual([check?.status, check?.conclusion, check?.json.state, check?.json.reason],
+    ['completed', 'failure', 'released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(check));
+  assert.match(check.json.next, new RegExp(PROTECTED_FILE.replaceAll('.', '\\.')));
+  assert.deepEqual([...w.comments.keys()], [], '块 C：退回不写 PR 评论');
   // 同拍循环（块 C1）：退回后不等下一拍，同一拍里就为留下的 #42 组出新批并推了暂存（原断言是“下一拍”才组）。
   assert.deepEqual(w.effects.batches, [[42, 41], [42]]);
   assert.equal(w.effects.staging.length, 1);
@@ -1018,19 +1023,19 @@ test('C6/T1 补入队每一拍都执行：入口不再用 GITHUB_EVENT_NAME 判�
   assert.match(entry, /await hostedRequeue\(\{ actions, log \}\)/);
 });
 
-// S8 第 3 条（PLAN-train-queue-chain-20261202 §5 S8#3）：work_pending 的 held 放进 facts，并对每个 held 的 PR 调一次 note，
-// 正文写明“认领将在 <北京时间> 到硬期限”。修前红：facts 里没有 held（assert.deepEqual 实得 undefined），PR 上也没有留言。
-test('S8 held 写进 facts 并在 PR 上留言：认领将在北京时间到硬期限，列车不开批', async t => {
+// S8 第 3 条（PLAN-train-queue-chain-20261202 §5 S8#3）：work_pending 的 held 放进 facts。块 C（修前必红）：认领到期不在 PR 上
+// 留言，只写 head 上的 kooyumi-train-status（boarding_wait，写明“认领将在 <北京时间> 到硬期限”）。
+test('S8 held 写进 facts；认领到期只写 kooyumi-train-status（北京时间硬期限），不在 PR 上留言', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const head = sha('held head');
   const w = world({ held: [{ pr: 7, headSha: head, hardDeadlineAt: '2026-12-02T15:06:44Z' }] });
-  const result = await hostedTick(w, [], { full: true });
+  const result = await hostedTick(w, [], { full: true, status: w.statusPort });
   assert.deepEqual(result.facts.held, [{ pr: 7, headSha: head, hardDeadlineAt: '2026-12-02T15:06:44Z' }]);
-  const comment = w.comments.get(7);
-  assert.ok(comment, 'PR 7 上有留言');
-  assert.match(comment.body, /到硬期限/);
-  assert.match(comment.body, /2026-12-02 23:06/);
-  assert.equal(comment.writes, 1, '对该 PR 只留言一次');
+  const check = w.statusOf(7, head);
+  assert.equal(check?.json.state, 'boarding_wait', JSON.stringify(check));
+  assert.match(check.output.title, /到硬期限/);
+  assert.match(check.output.title, /2026-12-02 23:06/);
+  assert.deepEqual([...w.comments.keys()], [], '块 C：认领到期不写 PR 评论');
 });
 
 // C2 (T9)：单成员批也自己合成 S：PR 的 merge_commit_sha 第一父是旧基线时，S 的第一父仍是批的 baseSha。修前红：停在 forming。
@@ -1611,8 +1616,8 @@ test('E2 ② 队首上车门还在等：跳过本批，本拍组成 [B]', async 
   assert.ok(w.queued.some(m => m.pr === 41), 'A 仍在队里');
 });
 
-// E2 ③（修前红：遇红返回 { reason: 'BOARDING_CHECK_FAILED' } 且评论写“已退出队列”）。
-test('E2 ③ hostedBoardMember 遇红返回 ready:false 不退队，评论没有“已退出队列”', async () => {
+// E2 ③（修前红：遇红返回 { reason: 'BOARDING_CHECK_FAILED' }）。块 C：缺项随结论带回（lines），不写评论。
+test('E2 ③ hostedBoardMember 遇红返回 ready:false 不退队，缺项随 lines 带回', async () => {
   const head = sha('gate red head');
   const boardingList = [{ check: 'gitleaks', workflow: BOARDING_WF, job: 'gitleaks', app: ACTIONS }];
   const github = {
@@ -1620,16 +1625,11 @@ test('E2 ③ hostedBoardMember 遇红返回 ready:false 不退队，评论没有
     readChecks: async () => ({ complete: true, checks: [{ id: 91, name: 'kooyumi-admission-verified', head_sha: head,
       app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }),
   };
-  const bodies = [];
-  const comments = { upsertBoardingComment: async ({ body }) => { bodies.push(body); return { changed: true }; } };
-  const gate = await hostedBoardMember({ github, comments, boarding: boardingList, executorAppId: EXECUTOR,
+  const gate = await hostedBoardMember({ github, boarding: boardingList, executorAppId: EXECUTOR,
     member: { pr: 41, headSha: head }, pull: { number: 41, state: 'open', draft: false, head: { sha: head } } });
   assert.equal(gate.ready, false);
   assert.equal(gate.reason, undefined, '不再用 BOARDING_CHECK_FAILED 退队');
-  assert.equal(bodies.length, 1);
-  assert.match(bodies[0], /gitleaks 未通过/);
-  assert.match(bodies[0], /仍在队里/);
-  assert.doesNotMatch(bodies[0], /已退出队列/);
+  assert.ok(gate.lines.some(line => /gitleaks 未通过/.test(line)), JSON.stringify(gate));
 });
 
 // T1（PLAN-pr-to-merge-latency-20261202 §2 T1）：hostedRequeue 每一拍都执行，不再只在定时拍执行。
@@ -1670,8 +1670,6 @@ test('T3 定时拍推了暂存：留下 schedule_progress 记录“本该触发�
 
 // 块 C1（PLAN-train-v3-converged-20261202 第 1 节第 1、5、6 条）：一拍内循环到无事可做；退回评论用独立标记，不被上车门评论覆盖；
 // 评论写失败进拍输出（commentFailures），不让这一拍变红。修前红：steps / commentFailures 不存在，退回评论与上车评论同标记互相覆盖。
-const RELEASE_MARKER = '<!-- clued-train-release -->';
-const BOARDING_MARKER = '<!-- clued-boarding -->';
 
 // C1-a 同拍重组：单成员批（受保护层只组一个）一项终结红 → 当拍踢出（R4：不再批级重跑）；同一拍里为队里的下一 PR 组出新批。
 test('C1-a 一拍内循环：确认红踢出单成员批后，同一拍为队里下一 PR 组出新批', async t => {
@@ -1698,48 +1696,30 @@ test('C1-b 一拍内循环：队里没有 PR 时只走 1 步', async t => {
   assert.equal(result.steps.length, 1, JSON.stringify(result.steps));
 });
 
-// C1-c 退回评论用独立标记：退回后同一 PR 再触发上车门评论，两条各一条并存。
-test('C1-c 退回评论不被上车门评论覆盖：两种标记各一条并存', async t => {
+// 块 C（PLAN-train-f-leftovers-20261203 项 C，修前必红）：两条退回路（受保护文件漂移、合成冲突）不再写退回评论，只写 head 上的
+// kooyumi-train-status（released / FRONT_NEEDS_MAIN_MERGE）；拍输出不再有 commentFailures。
+test('块 C 受保护文件漂移退回：只写 kooyumi-train-status（released），不写评论', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], paths: { 41: [PROTECTED_FILE] },
     headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
-  await hostedTick(w, [], { layerOfPaths: layerByPath });
+  const result = await hostedTick(w, [], { layerOfPaths: layerByPath, full: true, status: w.statusPort });
   assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]], JSON.stringify(w.effects));
-  // 同一 PR 再入队、上车门不通过：上车门评论（旧标记）写在同一条 PR 上。
-  w.queued.push(MEMBERS[0]);
-  w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'failure' })];
-  await hostedTick(w, [], { layerOfPaths: layerByPath });
-  const markers = [...w.threads.keys()].filter(key => key.startsWith('41|')).map(key => key.slice(3));
-  assert.equal(markers.length, 2, JSON.stringify([...w.threads.keys()]));
-  assert.ok(markers.includes(RELEASE_MARKER), JSON.stringify(markers));
-  assert.ok(markers.includes(BOARDING_MARKER), JSON.stringify(markers));
+  const check = w.statusOf(41, MEMBERS[0].headSha);
+  assert.deepEqual([check?.json.state, check?.json.reason], ['released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(check));
+  assert.deepEqual([...w.threads.keys()], [], '块 C：退回不写 PR 评论');
+  assert.equal(result.commentFailures, undefined, JSON.stringify(result.commentFailures));
 });
 
-// C1-d 合成冲突也写退回评论（新标记、写明合并冲突）。
-test('C1-d 合成冲突：写退回评论（新标记），写明“合并冲突”', async t => {
+test('块 C 合成冲突退回：只写 kooyumi-train-status（released），不写评论', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
   w.landing.mergeIntoBatchTmp = async () => ({ status: 409 });
-  await hostedTick(w, []);
+  const result = await hostedTick(w, [], { full: true, status: w.statusPort });
   assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]], JSON.stringify(w.effects));
-  const release = [...w.threads.values()].map(thread => thread.body).find(body => body.startsWith(RELEASE_MARKER));
-  assert.ok(release, JSON.stringify([...w.threads.values()]));
-  assert.match(release, /合并冲突/);
-  assert.match(release, new RegExp(`head ${MEMBERS[0].headSha.slice(0, 12)}`));
-});
-
-// C1-e 评论写失败进拍输出：退回照样发生，commentFailures 非空，这一拍不判红。
-test('C1-e 评论写失败：退回照样发生、commentFailures 非空、hostedTickFailure 仍为空', async t => {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], paths: { 41: [PROTECTED_FILE] },
-    headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
-  w.commentPort.upsertBoardingComment = async () => { throw Object.assign(new Error('github_http_500'), { code: 'github_http_500' }); };
-  const result = await hostedTick(w, [], { layerOfPaths: layerByPath, full: true });
-  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 41]], JSON.stringify(w.effects));
-  assert.ok(Array.isArray(result.commentFailures) && result.commentFailures.length > 0, JSON.stringify(result));
-  assert.ok(result.commentFailures.every(failure => typeof failure.reason === 'string' && failure.reason),
-    JSON.stringify(result.commentFailures));
-  assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
+  const check = w.statusOf(41, MEMBERS[0].headSha);
+  assert.deepEqual([check?.json.state, check?.json.reason], ['released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(check));
+  assert.deepEqual([...w.threads.keys()], [], '块 C：冲突不写 PR 评论');
+  assert.equal(result.commentFailures, undefined, JSON.stringify(result.commentFailures));
 });
 
 // C2-c 待办行留痕（块 C2，PLAN-train-v3-converged-20261202 第 1 节第 5 条第一小点）：受保护文件漂移退回时，
@@ -1932,7 +1912,7 @@ test('V1 ⑤ 写检查抛错：拍结论不变、statusFailures 恰一条，下�
   assert.equal(w.statusPort.writes, writes);
 });
 
-test('V1 ⑥ 合成冲突退回：退回评论带自己的标记写得出去（commentFailures 为空），head 上 released 且写明下一步', async t => {
+test('V1 ⑥ 合成冲突退回：不写评论（块 C），head 上 released 且写明下一步', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const [m] = MEMBERS;
   const w = world({ app: EXECUTOR, members: [m] });
@@ -1940,7 +1920,7 @@ test('V1 ⑥ 合成冲突退回：退回评论带自己的标记写得出去（c
   const result = await hostedTick(w, [], { ...V1(w), full: true });
   assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', m.pr]], JSON.stringify(w.effects));
   assert.equal(result.commentFailures, undefined, JSON.stringify(result.commentFailures));
-  assert.ok([...w.threads.keys()].includes(`${m.pr}|${RELEASE_MARKER}`), JSON.stringify([...w.threads.keys()]));
+  assert.deepEqual([...w.threads.keys()], [], '块 C：不写 PR 评论');
   const check = w.statusOf(m.pr, m.headSha);
   assert.deepEqual([check?.status, check?.conclusion, check?.json.state, check?.json.reason],
     ['completed', 'failure', 'released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(check));
