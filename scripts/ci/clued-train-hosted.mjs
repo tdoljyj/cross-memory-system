@@ -442,9 +442,21 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
   return failures;
 }
 
-// C6 (T1): every tick re-runs the admission run of an open PR whose admission check failed with train_not_queued (same head, at most 3
-// attempts). An aid only: any failure is one log line.
-export async function hostedRequeue({ actions, log = console.log }) {
+// C6 (T1): every tick re-runs the admission run of an open PR whose admission check failed with train_not_queued (same head). Attempts 1-2
+// are re-run at once (a self-triggering loop is capped there); from the 3rd attempt on, the re-run waits an exponential backoff after the
+// last attempt finished: 10 minutes (the cron */10 period), doubling, capped at 60 minutes (the hourly recheck pace), so a head stuck
+// on a server-side cause is woken within an hour once the server is fixed, with at most one admission run per hour. An aid only: any
+// failure is one log line.
+export const REQUEUE_IMMEDIATE_ATTEMPTS = 3, REQUEUE_BACKOFF_MIN_MS = 10 * 60_000, REQUEUE_BACKOFF_MAX_MS = 60 * 60_000;
+export function requeueDue(run, now) {
+  if (run?.status !== 'completed' || !Number.isInteger(run.run_attempt)) return false;
+  if (run.run_attempt < REQUEUE_IMMEDIATE_ATTEMPTS) return true;
+  const finished = Date.parse(run.updated_at);
+  if (!Number.isFinite(finished)) return false;
+  const wait = Math.min(REQUEUE_BACKOFF_MAX_MS, REQUEUE_BACKOFF_MIN_MS * 2 ** Math.min(run.run_attempt - REQUEUE_IMMEDIATE_ATTEMPTS, 20));
+  return now - finished >= wait;
+}
+export async function hostedRequeue({ actions, log = console.log, clock = Date.now }) {
   try {
     const prs = await actions.getJson('/pulls?state=open&per_page=100');
     for (const p of (Array.isArray(prs) ? prs : []).filter(x => !x.draft)) {
@@ -458,7 +470,9 @@ export async function hostedRequeue({ actions, log = console.log }) {
         // (as clued-work-admission.mjs does when it reads its own runs).
         const run = ((await actions.getJson(`/actions/workflows/clued-work-admission.yml/runs?head_sha=${sha}&per_page=20`)).workflow_runs ?? [])
           .filter(r => r?.conclusion !== 'skipped').sort((a, b) => b.id - a.id)[0];
-        if (run?.status === 'completed' && run.run_attempt < 3) await actions.post(`/actions/runs/${run.id}/rerun`);
+        if (!requeueDue(run, clock())) continue;
+        const response = await actions.post(`/actions/runs/${run.id}/rerun`);
+        if (response?.status !== undefined && response.status !== 201) log(JSON.stringify({ requeue: 'skipped', pr, reason: `rerun_${response.status}` }));
       } catch (e) { log(JSON.stringify({ requeue: 'skipped', pr, reason: String(e?.message ?? e) })); }
     }
   } catch (e) { log(JSON.stringify({ requeue: 'skipped', reason: String(e?.message ?? e) })); }
