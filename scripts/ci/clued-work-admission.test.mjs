@@ -1445,7 +1445,7 @@ const NEWLY_GATED_FILES = ["contract-placement.yml", "gitleaks.yml", "trivy.yml"
 // These consumers use the independently registered Linux Native gate; their
 // current gates are covered separately from the historical permission/bootstrap templates.
 // The required-test workflows share a Linux gate. Their cancel-only close event adds one exact guard.
-const INDEPENDENT_LINUX_GATE_FILES = ["clued-required-tests.yml", "clued-required-tests-windows.yml", "clued-g4-database.yml", "clued-front-main-merge.yml"];
+const INDEPENDENT_LINUX_GATE_FILES = ["clued-required-tests.yml", "clued-required-tests-windows.yml", "clued-g4-database.yml"];
 const CANCEL_ONLY_GATE_FILES = ["clued-required-tests.yml", "clued-required-tests-windows.yml"];
 const CANCEL_ONLY_GATE_IF = "    if: github.event.action != 'closed'\n";
 const LEGACY_TEMPLATE_FILES = GATED_FILES.filter((name) => !NEWLY_GATED_FILES.includes(name) && !INDEPENDENT_LINUX_GATE_FILES.includes(name));
@@ -2977,11 +2977,10 @@ test("owner review: the workflows on main that hold an environment are exactly t
     assert.deepEqual(ownerReviewFindings(text, text).filter((f) => f !== "environment_workflow_changed"), [], file);
   }
   // MergeAdmission §12.1 (Owner Decision 00b71629): the usage report reads the measurement App's key from clued-admission.
-  // DESIGN §80: the train front's main merge reads the clued-admission App key (update-branch and its attestation check);
-  // its hosted copy for the scaffold (framework v1 §2.3) the same key in the same environment; the hosted train (PR-己) too.
+  // The hosted train (PR-己) reads the clued-admission App key; task f44b11aa deleted the front main merge workflows.
   // Task 7ed7aa16: the migrate-on-main plan reads production applied history read-only in clued-release.
   assert.deepEqual(holders, ["clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-currentness-post-deploy-attestation.yml",
-    "clued-front-main-merge-hosted.yml", "clued-front-main-merge.yml", "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-executor.yml", "clued-merge-reconcile.yml", "clued-merge-slot-ci.yml", "clued-migrate-on-main.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-train-hosted.yml", "clued-work-admission-dispatch.yml",
+    "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-executor.yml", "clued-merge-reconcile.yml", "clued-merge-slot-ci.yml", "clued-migrate-on-main.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-train-hosted.yml", "clued-work-admission-dispatch.yml",
     "clued-work-admission-reverify.yml", "clued-work-admission.yml"]);
 });
 
@@ -3271,17 +3270,12 @@ test("merge slot: the app-check step posts the admission check only, never kooyu
   }
 });
 
-test("merge slot: the admission workflow hands the slot state to the app-check step", () => {
+test("merge slot: the admission workflow hands no slot state to the app-check step", () => {
+  // #1493 stopped posting kooyumi-merge-slot; task f44b11aa removed the slot environment it no longer reads.
   const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-work-admission.yml"), "utf8");
   const step = text.slice(text.indexOf("- name: Post the result as the clued-admission App"), text.indexOf("--mode app-check"));
-  for (const line of ["ADMISSION_MERGE_SLOT: ${{ steps.admit.outputs.merge_slot }}",
-    "ADMISSION_MERGE_SLOT_REF: ${{ steps.admit.outputs.merge_slot_ref }}",
-    "ADMISSION_MERGE_SLOT_UNTIL: ${{ steps.admit.outputs.merge_slot_until }}",
-    "ADMISSION_MERGE_SLOT_TIP: ${{ steps.admit.outputs.merge_slot_tip }}",
-    "ADMISSION_CLAIM_ID: ${{ steps.admit.outputs.claim_id }}",
-    "ADMISSION_BASE_REF: ${{ github.event.pull_request.base.ref }}"]) {
-    assert.ok(step.includes(line), line);
-  }
+  assert.doesNotMatch(text, /ADMISSION_MERGE_SLOT|ADMISSION_BASE_REF|kooyumi-merge-slot/);
+  assert.ok(step.includes("ADMISSION_CLAIM_ID: ${{ steps.admit.outputs.claim_id }}"));
 });
 
 test("merge slot: main --mode required writes the slot state for the app-check step", async () => {
