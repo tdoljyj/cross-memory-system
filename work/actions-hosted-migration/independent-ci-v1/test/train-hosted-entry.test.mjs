@@ -579,7 +579,9 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   // Triggers: the hosted admission, the boarding gate (in the cutover, the scaffold that runs the light checks: v3 §1.3), the two
   // required-test workflows (on S), main moving, and a tick every ten minutes.
   const on = text.match(/^on:\n((?: {2}.*\n|\n)+)/m)?.[1] ?? '';
-  assert.deepEqual([...on.matchAll(/^ {2}([a-z_]+):/gm)].map(m => m[1]).sort(), ['push', 'schedule', 'workflow_run']);
+  // F2（PLAN-train-fail-fast-20261203 第 3 节）：workflow_dispatch 没有输入；暂存批上终结红的汇总作业用它叫醒一拍。
+  assert.deepEqual([...on.matchAll(/^ {2}([a-z_]+):/gm)].map(m => m[1]).sort(), ['push', 'schedule', 'workflow_dispatch', 'workflow_run']);
+  assert.match(on, /^ {2}workflow_dispatch:\n(?! {4})/m, '派发不带输入：一拍做什么不由派发者说');
   assert.match(on, /^ {2}schedule:\n {4}- cron: "\*\/10 \* \* \* \*"$/m);
   assert.match(on, /^ {2}push:\n {4}branches: \[main\]$/m);
   assert.match(on, /^ {2}workflow_run:\n {4}workflows: \[([^\]]+)\]\n {4}types: \[completed\]$/m);
@@ -591,7 +593,9 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   // 戊′: the boarding gate clued-boarding; the scaffold hosted-required stays a trigger while it runs the light checks (v3 §4.2).
   assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows',
     'hosted-required', 'kooyumi-work-admission']);
-  assert.doesNotMatch(text, /pull_request|workflow_dispatch/);
+  assert.doesNotMatch(text, /pull_request|inputs\./);
+  // 派发可以指向任何分支：拍只在 main 上跑，代码只从默认分支来。
+  assert.match(text, /^ {2}tick:\n {4}name: clued-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);
   // One tick at a time; a running one is never cancelled.
   assert.match(text, /^concurrency:\n {2}group: clued-train-hosted\n {2}cancel-in-progress: false$/m);
   // actions: write for the tick's own GITHUB_TOKEN; the rescue step also reads this workflow's own runs with it.
@@ -1460,8 +1464,7 @@ test('B′ R3 补登记时读第 2 次尝试出读错误：这一拍不作废', 
 });
 
 // R4（PLAN-train-fail-fast-20261203 第 3、5 节）：作业内已整条再跑确认过的测试真红（终结步骤成功、注解对得上），不再做批级重跑，
-// 当拍处理：单成员踢出（TRAIN_LANDING_CHECK_FAILED）、多成员二分，不看运行结束没有。过渡期平台守卫：两个平台都已登记才发命令
-// （服务端 ci_train_run_evidence_v2 要求两个平台），否则等待、不判红。
+// 当拍处理：单成员踢出（TRAIN_LANDING_CHECK_FAILED）、多成员二分，不看运行结束没有。
 const terminalRed = (w, S, { others = 'in_progress' } = {}) => {
   for (const check of w.checks.get(S)) {
     if (check.name === 'ci-suites') Object.assign(check, { status: 'completed', conclusion: 'failure', completed_at: iso(NOW - 60_000),
@@ -1511,24 +1514,42 @@ test('R4 ③ 两成员：终结红、运行仍在跑 → 同一拍 batch_bisect�
   assert.equal(hostedEntry.hostedTickFailure(tick), null, JSON.stringify(tick));
 });
 
-test('R4 ④ 终结红但 Windows 还没登记：不发命令、不重跑、这一拍不判红', async t => {
+// F2（PLAN-train-fail-fast-20261203 第 3、5 节）：平台守卫已删。服务端失败证据（ci_train_failure_evidence_v1）不再要求两个平台都已
+// 登记，所以终结红出在一个平台、另一个平台只有分片在跑（必需名还没建出来、登记不上）时，也是当拍踢出或对分。
+// 修前红：守卫见登记的平台不足两个就等待，这一拍什么命令都不发。
+const windowsShardsOnly = (w, S) => {
+  w.batch.requiredRuns = w.batch.requiredRuns.filter(r => r.platform === 'linux');
+  for (const check of w.checks.get(S)) if (check.platform === 'windows')
+    Object.assign(check, { name: 'ci-suites-windows-shard-1', status: 'in_progress', conclusion: null });
+};
+
+test('F2 ① 单成员：终结红、Windows 还没登记（只有分片在跑）→ 同一拍 TRAIN_LANDING_CHECK_FAILED，不重跑', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], runStatusFromJobs: true });
   await hostedTick(w, []);
   const S = w.refs.staging;
   w.batch.checksStartedAt = iso(NOW - 10 * 60_000);
-  w.batch.requiredRuns = w.batch.requiredRuns.filter(r => r.platform === 'linux');
-  terminalRed(w, S, { others: 'success' });
-  // Windows 的必需名还没建出来（只有它的分片在跑），所以这一拍也登记不上。
-  for (const check of w.checks.get(S)) if (check.platform === 'windows')
-    Object.assign(check, { name: 'ci-suites-windows-shard-1', status: 'in_progress', conclusion: null });
-  const before = w.log.length;
+  terminalRed(w, S);
+  windowsShardsOnly(w, S);
   const tick = await hostedTick(w, [], { full: true });
-  const sent = w.log.slice(before).filter(a => ['batch_cleanup', 'batch_bisect', 'required_run_recovery_reserve', 'required_run_recovery_send'].includes(a));
-  assert.deepEqual(sent, [], JSON.stringify(w.log.slice(before)));
-  assert.equal(w.effects.reruns, 0);
+  assert.equal(w.effects.reruns, 0, '不做批级重跑');
+  assert.deepEqual(w.effects.cleanups[0], ['TRAIN_LANDING_CHECK_FAILED', null], JSON.stringify(tick));
+  assert.deepEqual(w.effects.kicked, [MEMBERS[0].pr]);
   assert.equal(hostedEntry.hostedTickFailure(tick), null, JSON.stringify(tick));
-  assert.equal(w.batch?.state, 'waiting_checks');
+});
+
+test('F2 ② 两成员：终结红、Windows 还没登记（只有分片在跑）→ 同一拍 batch_bisect，不重跑', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0], MEMBERS[1]], runStatusFromJobs: true });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.batch.checksStartedAt = iso(NOW - 10 * 60_000);
+  terminalRed(w, S);
+  windowsShardsOnly(w, S);
+  const tick = await hostedTick(w, [], { full: true });
+  assert.equal(w.effects.reruns, 0, '不做批级重跑');
+  assert.equal(w.effects.bisects, 1, JSON.stringify(tick));
+  assert.equal(hostedEntry.hostedTickFailure(tick), null, JSON.stringify(tick));
 });
 
 test('R4 保持绿：运行在跑、没有任何红 → 不清理、不重跑', async t => {
@@ -1756,3 +1777,248 @@ test('C2-c 受保护文件漂移退回：batch_cleanup 入参带 changedFiles（
 });
 
 
+// 块 V1（任务 ab7ceb75，D:/w/tmp/PLAN-train-verdict-on-pr-20261203.md §2、§4 V1 行）：列车执行者每拍末按服务端状态对账，在每个成员
+// 的 PR head 上维护一条检查 kooyumi-train-status（App 5164952）。六条修前必红：
+//   ① 单成员批重跑后仍红：head 上 completed/failure，带失败作业链接和作者下一步；
+//   ② 两成员批红：两个 head 都是 bisecting（带父批的失败作业）；之后好的 landed、坏的 released；
+//   ③ 未定作废：requeued；
+//   ④ 运行都结束而裁决 pending：unjudged（#1482 的形状）；
+// 对齐块 B 的 R4（PLAN-train-fail-fast-20261203 §3 R4）：终结红（作业内已整条再跑确认）不再做批级重跑，当拍踢出或对分；批级重跑只
+// 留给无结论的红（B′：failure 无终结步骤、cancelled 等）。故 ① 的“重跑”由无结论的红引出（再红才踢，另有 ①′ 终结红当拍踢出），
+// ②③ 终结红当拍对分；④ 取 B′ 下仍会停住的形状：重跑已在 GitHub 落地、服务端没记录、读第 2 次尝试出错（B′ R3）。
+//   ⑤ 写检查抛错：拍结论不变，statusFailures 有一条，下一拍补上；
+//   ⑥ 夹具评论端口按真实端口校验标记后，退回评论用例先红（C1-c、C1-d 与下面 ⑥）。
+// 修前：入口不认 status 端口，head 上一条检查都没有；退回评论不传标记，被真实端口（及照它校验的夹具）拒掉。
+const RUN_URL = `https://github.com/${REPO}/actions/runs/777/attempts/1`;
+const V1 = w => ({ status: w.statusPort, runUrl: RUN_URL });
+const failedJobsOf = check => (check?.json?.runs ?? []).flatMap(run => run.failedJobs ?? []);
+
+test('V1 ① 单成员批重跑后仍红：head 上 completed/failure，带失败作业链接与作者下一步', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] });
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'in_batch', JSON.stringify(w.statusOf(m.pr, m.headSha)));
+  // 第一次是无结论的红（failure 无终结步骤）：B′ 当拍重跑一次。
+  w.finish(w.refs.staging, 'unsettled');
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.effects.reruns, 1, '无结论的红先重跑一次');
+  assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'retrying', JSON.stringify(w.statusOf(m.pr, m.headSha)));
+  w.finish(w.refs.staging, 'red');
+  await hostedTick(w, [], V1(w));
+  assert.deepEqual(w.effects.kicked, [m.pr]);
+  const check = w.statusOf(m.pr, m.headSha);
+  assert.equal(check?.name, 'kooyumi-train-status');
+  assert.equal(check.external_id, `clued-train:v1:pr:${m.pr}:head:${m.headSha}`);
+  assert.deepEqual([check.status, check.conclusion], ['completed', 'failure'], JSON.stringify(check));
+  assert.equal(check.json.state, 'released');
+  assert.equal(check.json.reason, 'TRAIN_LANDING_CHECK_FAILED');
+  assert.equal(check.json.v, 1);
+  assert.equal(check.json.pr, m.pr);
+  assert.equal(check.json.head, m.headSha);
+  const failed = failedJobsOf(check);
+  assert.ok(failed.some(job => job.name === 'ci-suites' && /^https:\/\/github\.com\//.test(job.url)), JSON.stringify(check.json));
+  const run = check.json.runs.find(r => (r.failedJobs ?? []).length);
+  assert.equal(run.url, `https://github.com/${REPO}/actions/runs/1001/attempts/2`, JSON.stringify(run));
+  assert.equal(check.details_url, run.url);
+  assert.match(check.output.summary, /ci-suites/);
+  assert.ok(check.output.summary.includes(failed[0].url), check.output.summary);
+  assert.match(check.json.next, /修好后推新提交/);
+  assert.ok(check.output.summary.includes(check.json.next), check.output.summary);
+});
+
+// R4：终结红（作业内已整条再跑确认）不做批级重跑，同一拍踢出；head 上 released，链接指第 1 次尝试的失败作业。
+test('V1 ①′ 单成员批终结红：不重跑、同一拍 released，带失败作业链接与作者下一步', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] });
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'in_batch', JSON.stringify(w.statusOf(m.pr, m.headSha)));
+  w.finish(w.refs.staging, 'red');
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.effects.reruns, 0, '终结红不做批级重跑');
+  assert.deepEqual(w.effects.kicked, [m.pr]);
+  const check = w.statusOf(m.pr, m.headSha);
+  assert.deepEqual([check?.status, check?.conclusion, check?.json.state], ['completed', 'failure', 'released'], JSON.stringify(check));
+  assert.equal(check.json.reason, 'TRAIN_LANDING_CHECK_FAILED');
+  const failed = failedJobsOf(check);
+  assert.ok(failed.some(job => job.name === 'ci-suites' && /^https:\/\/github\.com\//.test(job.url)), JSON.stringify(check.json));
+  const run = check.json.runs.find(r => (r.failedJobs ?? []).length);
+  assert.equal(run.url, `https://github.com/${REPO}/actions/runs/1001/attempts/1`, JSON.stringify(run));
+  assert.equal(check.details_url, run.url);
+  assert.ok(check.output.summary.includes(failed[0].url), check.output.summary);
+  assert.match(check.json.next, /修好后推新提交/);
+  assert.ok(check.output.summary.includes(check.json.next), check.output.summary);
+});
+
+test('V1 ② 两成员批红：两个 head 都是 bisecting（带父批失败作业）；之后好的 landed、坏的 released', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: MEMBERS, parallel: true });
+  await hostedTick(w, [], V1(w));
+  for (const m of MEMBERS) assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'in_batch');
+  // R4：终结红同一拍对分，不做批级重跑。
+  w.finish(w.refs.staging, 'red');
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.effects.reruns, 0, '终结红不做批级重跑');
+  assert.equal(w.effects.bisects, 1);
+  for (const m of MEMBERS) {
+    const check = w.statusOf(m.pr, m.headSha);
+    assert.equal(check?.json.state, 'bisecting', JSON.stringify(check));
+    assert.equal(check.status, 'in_progress');
+    assert.ok(failedJobsOf(check).some(job => job.name === 'ci-suites'), JSON.stringify(check.json));
+    assert.ok(typeof check.json.parentBatchId === 'string' && check.json.parentBatchId, JSON.stringify(check.json));
+  }
+  assert.match(w.statusOf(a.pr, a.headSha).output.title, /前半/);
+  assert.match(w.statusOf(b.pr, b.headSha).output.title, /后半/);
+  const bad = s => w.stagedMembers[w.effects.staging.indexOf(s)].includes(b.pr) ? 'red' : 'green';
+  for (let n = 0; n < 12 && !(w.effects.kicked.includes(b.pr) && w.effects.main.length); n++) {
+    for (const s of w.unfinished()) w.finish(s, bad(s));
+    await hostedTick(w, [], V1(w));
+  }
+  assert.deepEqual(w.effects.kicked, [b.pr], JSON.stringify(w.effects));
+  const good = w.statusOf(a.pr, a.headSha), kicked = w.statusOf(b.pr, b.headSha);
+  assert.deepEqual([good.status, good.conclusion, good.json.state], ['completed', 'success', 'landed'], JSON.stringify(good));
+  assert.match(good.output.title, new RegExp(w.effects.main[0].slice(0, 12)));
+  assert.deepEqual([kicked.status, kicked.conclusion, kicked.json.state], ['completed', 'failure', 'released'], JSON.stringify(kicked));
+  assert.equal(kicked.json.reason, 'TRAIN_LANDING_CHECK_FAILED');
+});
+
+test('V1 ③ 未定作废（对分后前半无运行、后半还在跑）：前半成员 requeued，后半仍 bisecting', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: MEMBERS, parallel: true });
+  await hostedTick(w, [], V1(w));
+  w.finish(w.refs.staging, 'red');
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.effects.bisects, 1);
+  assert.deepEqual([w.batch?.members.map(m => m.pr), w.sibling?.members.map(m => m.pr)], [[a.pr], [b.pr]]);
+  // 两半都已推暂存、检查在跑；这一拍只登记运行。
+  await hostedTick(w, [], V1(w));
+  const prefix = w.batch;
+  assert.equal(prefix.state, 'waiting_checks');
+  prefix.checksStartedAt = iso(NOW - 61 * 60_000);
+  w.checks.set(prefix.testSha, []);
+  await hostedTick(w, [], V1(w));
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], JSON.stringify(w.effects));
+  const requeued = w.statusOf(a.pr, a.headSha);
+  assert.deepEqual([requeued?.status, requeued?.conclusion, requeued?.json.state], ['queued', null, 'requeued'], JSON.stringify(requeued));
+  assert.equal(requeued.json.reason, 'TRAIN_CHECK_UNDETERMINED');
+  assert.match(requeued.output.title, /已回队：TRAIN_CHECK_UNDETERMINED/);
+  assert.match(requeued.json.next, /无需动作/);
+  assert.equal(w.statusOf(b.pr, b.headSha)?.json.state, 'bisecting');
+});
+
+test('V1 ④ 运行都结束而裁决 pending（#1482 的形状）：unjudged', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m], retryCancelled: true, attempt2ReadFails: true });
+  await hostedTick(w, [], V1(w));
+  const S = w.refs.staging;
+  w.batch.checksStartedAt = iso(NOW - 5 * 60_000);
+  for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
+    conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 3 * 60_000) });
+  // #1482 的形状（同 B′ R3）：重跑已在 GitHub 上落地而服务端没有记录，补登记时读第 2 次尝试出错——列车这一拍不重跑、不作废，
+  // S 的检查都已结束而批停在 waiting_checks。
+  const runId = await w.github.readTrainStagingRun({ testSha: S, workflow: TRAIN_STAGING_WORKFLOWS.linux });
+  await w.github.rerunTrainRun({ runId });
+  assert.equal(w.effects.reruns, 1, '重跑已在 GitHub 上落地（服务端没有记录）');
+  const tick = await hostedTick(w, [], { ...V1(w), full: true });
+  assert.deepEqual([w.effects.reruns, w.effects.cleanups, w.batch?.state], [1, [], 'waiting_checks'], JSON.stringify(tick));
+  const check = w.statusOf(m.pr, m.headSha);
+  assert.deepEqual([check?.status, check?.json.state], ['in_progress', 'unjudged'], JSON.stringify(check));
+  assert.match(check.output.title, /S 的检查已结束，列车未出裁决/);
+  assert.equal(check.json.testSha, S);
+  assert.ok(failedJobsOf(check).some(job => job.name === 'migration-verify'), JSON.stringify(check.json));
+});
+
+test('V1 ⑤ 写检查抛错：拍结论不变、statusFailures 恰一条，下一拍补上', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] }), twin = world({ app: EXECUTOR, members: [m] });
+  w.statusPort.failWrites = 1;
+  const failed = await hostedTick(w, [], { ...V1(w), full: true });
+  const plain = await hostedTick(twin, [], { full: true });
+  assert.deepEqual([failed.stage10, failed.stage8, failed.reason ?? null], [plain.stage10, plain.stage8, plain.reason ?? null]);
+  assert.equal(hostedEntry.hostedTickFailure(failed), hostedEntry.hostedTickFailure(plain));
+  assert.deepEqual(w.effects, twin.effects);
+  assert.deepEqual(failed.statusFailures, [{ pr: m.pr, reason: 'github_http_500' }], JSON.stringify(failed));
+  assert.equal(w.statusOf(m.pr, m.headSha), null);
+  const next = await hostedTick(w, [], { ...V1(w), full: true });
+  assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'in_batch');
+  assert.equal(next.statusFailures, undefined, JSON.stringify(next.statusFailures));
+  // 内容没变的下一拍不再写。
+  const writes = w.statusPort.writes;
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.statusPort.writes, writes);
+});
+
+test('V1 ⑥ 合成冲突退回：退回评论带自己的标记写得出去（commentFailures 为空），head 上 released 且写明下一步', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] });
+  w.landing.mergeIntoBatchTmp = async () => ({ status: 409 });
+  const result = await hostedTick(w, [], { ...V1(w), full: true });
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', m.pr]], JSON.stringify(w.effects));
+  assert.equal(result.commentFailures, undefined, JSON.stringify(result.commentFailures));
+  assert.ok([...w.threads.keys()].includes(`${m.pr}|${RELEASE_MARKER}`), JSON.stringify([...w.threads.keys()]));
+  const check = w.statusOf(m.pr, m.headSha);
+  assert.deepEqual([check?.status, check?.conclusion, check?.json.state, check?.json.reason],
+    ['completed', 'failure', 'released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(check));
+  assert.match(check.json.next, /合入 main 后推新提交/);
+});
+
+test('V1 上车门未过：队首 boarding_wait 一次列全缺项，另一成员 in_batch', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR });
+  w.boarding.get(a.headSha).runs = [boardingRun({ gitleaks: 'failure', trivy: 'pending' })];
+  await hostedTick(w, [], V1(w));
+  const gate = w.statusOf(a.pr, a.headSha);
+  assert.deepEqual([gate?.status, gate?.json.state], ['queued', 'boarding_wait'], JSON.stringify(gate));
+  assert.match(gate.output.title, /等上车门：缺 .*gitleaks 未通过.*trivy 未完成/);
+  assert.equal(w.statusOf(b.pr, b.headSha)?.json.state, 'in_batch');
+});
+
+// 返修 R1（V1 独立审查）：合成前就被退回的成员（托管路径 pull.mergeable === false -> train.returnMember 走 queue_action_acquire
+// purpose merge_slot_return + merge_slot_return，K/ train-maintenance.mjs#observeSharedMember）。拍末读一次 PR：还开着、head 没变就是
+// released / FRONT_NEEDS_MAIN_MERGE；已关或 head 已换（PR_NOT_OPEN_OR_CHANGED）不写。修前：head 上停在 queued（或一条都没有）。
+test('V1 返修 R1 合成前退回（mergeable false）：head 上 released / FRONT_NEEDS_MAIN_MERGE；PR 已关的不写', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR });
+  const read = w.github.readPullRequest;
+  w.github.readPullRequest = async pr => ({ ...await read(pr), ...(pr === a.pr ? { mergeable: false } : {}) });
+  await hostedTick(w, [], V1(w));
+  assert.ok(w.effects.returned.includes(a.pr), JSON.stringify(w.effects));
+  const check = w.statusOf(a.pr, a.headSha);
+  assert.deepEqual([check?.status, check?.conclusion, check?.json.state, check?.json.reason],
+    ['completed', 'failure', 'released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(check));
+  assert.match(check.json.next, /合入 main 后推新提交/);
+
+  const closed = world({ app: EXECUTOR });
+  const readClosed = closed.github.readPullRequest;
+  closed.github.readPullRequest = async pr => ({ ...await readClosed(pr), ...(pr === a.pr ? { state: 'closed' } : {}) });
+  await hostedTick(closed, [], V1(closed));
+  assert.ok(closed.effects.returned.includes(a.pr), JSON.stringify(closed.effects));
+  assert.equal(closed.statusOf(a.pr, a.headSha), null, JSON.stringify(closed.statusOf(a.pr, a.headSha)));
+  assert.notEqual(closed.statusOf(b.pr, b.headSha)?.json.state, 'released');
+});
+
+// 返修 R2（V1 独立审查，§2.1“不同才写”）：不在批的状态 details_url 指向本拍运行，而生产上每拍的运行号不同；比较时不看这条链接，
+// 内容没变就不重写。修前：每拍都 PATCH（夹具固定 RUN_URL 时看不出）。
+test('V1 返修 R2 等上车门的成员：每拍 runUrl 不同，内容没变就不重写', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [a] });
+  w.boarding.get(a.headSha).runs = [boardingRun({ gitleaks: 'failure', trivy: 'pending' })];
+  const beat = n => ({ status: w.statusPort, runUrl: `https://github.com/${REPO}/actions/runs/${800 + n}/attempts/1` });
+  await hostedTick(w, [], beat(1));
+  const first = w.statusOf(a.pr, a.headSha);
+  assert.equal(first?.json.state, 'boarding_wait', JSON.stringify(first));
+  const writes = w.statusPort.writes;
+  await hostedTick(w, [], beat(2));
+  await hostedTick(w, [], beat(3));
+  assert.equal(w.statusPort.writes, writes, '只差本拍运行链接：不重写');
+  assert.equal(w.statusOf(a.pr, a.headSha).details_url, `https://github.com/${REPO}/actions/runs/801/attempts/1`);
+});

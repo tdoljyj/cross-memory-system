@@ -53,7 +53,7 @@ import { TRAIN_REQUIRED_RUN_FIELDS, trainBatchKey, trainEffectKey } from '../src
 import { TRAIN_ONLY_CHECK } from '../src/independent-control-checks-v2/train-rules.mjs';
 import { ABSENT_OID, BATCH_MAX_LIMIT, TRAIN_STAGING_WORKFLOWS } from '../src/independent-control-checks-v2/train-landing.mjs';
 import { createLandingPort } from '../src/independent-control-checks-v2/train-landing-port.mjs';
-import { createGitHubChecksPort } from '../src/github.mjs';
+import { BOARDING_COMMENT_MARKER, createGitHubChecksPort } from '../src/github.mjs';
 import { runTrain, sharedBatchEffects, sharedTrainRuntime } from '../src/independent-control-checks-v2/train-maintenance.mjs';
 import { createSharedTrainPorts } from '../src/independent-control-checks-v2/train-shared-ports.mjs';
 import { createProductionControlPublisherV2 } from '../src/independent-control-checks-v2/publisher.mjs';
@@ -554,7 +554,11 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   }
   // The boarding comment port (the executor App's one comment per PR, edited in place; create: false only edits one): pr -> { body, writes }.
   // GitHub keeps one comment per marker (the port finds its own comment by its marker), so threads keys them by pr + marker.
-  const commentPort = { async upsertBoardingComment({ pr, body, create = true }) {
+  // 块 V1 ⑥（任务 ab7ceb75 规划 §1.2）：按真实端口（github.mjs#upsertBoardingComment）校验标记：marker 缺省为上车门标记，
+  // 正文不以它开头即抛 invalid_boarding_comment。原先不看 marker，退回评论没传标记也能“写出去”。
+  const commentPort = { async upsertBoardingComment({ pr, body, create = true, marker = BOARDING_COMMENT_MARKER }) {
+    if (!Number.isSafeInteger(pr) || pr < 1 || typeof marker !== 'string' || !marker || typeof body !== 'string' || !body.startsWith(marker))
+      throw Object.assign(new Error('invalid_boarding_comment'), { code: 'invalid_boarding_comment' });
     const current = comments.get(pr);
     if (current?.body === body || !current && !create) return { changed: false };
     comments.set(pr, { body, writes: (current?.writes ?? 0) + 1 });
@@ -563,6 +567,42 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     threads.set(key, { body, writes: (thread?.writes ?? 0) + 1 });
     return { changed: true };
   } };
+  // 块 V1（任务 ab7ceb75 规划 §2.1）：列车状态检查 kooyumi-train-status 的端口，照真实端口（github.mjs#readTrainStatus、
+  // #upsertTrainStatus）：每个 head 上按 external_id（PR 号＋head）认本 PR 的那几条，读最新（id 最大）一条；最新一条未完成即
+  // PATCH 它，已完成或没有就 POST 新的一条。failWrites > 0：下一次写抛 github_http_500（每抛一次减一）。
+  const statusChecks = new Map();
+  let nextStatusId = 9000;
+  const statusExternalId = (pr, headSha) => `clued-train:v1:pr:${pr}:head:${headSha}`;
+  const statusPort = {
+    failWrites: 0, writes: 0,
+    async readTrainStatus({ pr, headSha }) {
+      const mine = (statusChecks.get(headSha) ?? []).filter(c => c.external_id === statusExternalId(pr, headSha)).sort((a, b) => b.id - a.id)[0];
+      return mine ? structuredClone({ id: mine.id, status: mine.status, conclusion: mine.conclusion, title: mine.output.title,
+        summary: mine.output.summary, text: mine.output.text, detailsUrl: mine.details_url ?? null }) : null;
+    },
+    async upsertTrainStatus({ pr, headSha, status, conclusion = null, title, summary, text, detailsUrl = null, current }) {
+      if (statusPort.failWrites > 0) {
+        statusPort.failWrites--;
+        throw Object.assign(new Error('github_http_500'), { code: 'github_http_500' });
+      }
+      const latest = current === undefined ? await statusPort.readTrainStatus({ pr, headSha }) : current;
+      const fields = { status, conclusion: status === 'completed' ? conclusion : null, details_url: detailsUrl, output: { title, summary, text } };
+      statusPort.writes++;
+      if (latest && latest.status !== 'completed') {
+        Object.assign(statusChecks.get(headSha).find(c => c.id === latest.id), fields);
+        return { changed: true, id: latest.id, method: 'PATCH' };
+      }
+      const created = { id: ++nextStatusId, name: 'kooyumi-train-status', head_sha: headSha, app: { id: EXECUTOR },
+        external_id: statusExternalId(pr, headSha), ...fields };
+      statusChecks.set(headSha, [...statusChecks.get(headSha) ?? [], created]);
+      return { changed: true, id: created.id, method: 'POST' };
+    },
+  };
+  // 读这个 head 上本 PR 的最新一条，text 解析成 json；没有则 null。
+  const statusOf = (pr, headSha) => {
+    const mine = (statusChecks.get(headSha) ?? []).filter(c => c.external_id === statusExternalId(pr, headSha)).sort((a, b) => b.id - a.id)[0];
+    return mine ? { ...structuredClone(mine), json: JSON.parse(mine.output.text) } : null;
+  };
   const flakyActions = {
     async getJson(route) {
       const runId = 1001;
@@ -598,7 +638,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     },
   };
   return { refs, effects, log, server, github, landing: landingPort, refUpdates, finish, commits, boarding, drafts, comments, threads, commentPort,
-    queued, stagedMembers, extended, checks, cleanupPayloads,
+    statusPort, statusChecks, statusOf, queued, stagedMembers, extended, checks, cleanupPayloads,
     recordedFlaky, flakyActions,
     get writes() { return writes; },
     get flakyReady() { return flakyReady; }, set flakyReady(v) { flakyReady = v; },
@@ -665,7 +705,7 @@ async function nodeBeat(w) {
 
 // The hosted entry: its transport over the Clued RPC (one action of clued_work_verify_v1), then one tick.
 async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, landing = w.landing, github = w.github, full = false,
-  layerOfPaths = () => 'code', recordFlaky = true, actions = null, event = null, log = () => {} } = {}) {
+  layerOfPaths = () => 'code', recordFlaky = true, actions = null, event = null, log = () => {}, status = null, runUrl = null } = {}) {
   const trainRpc = async (name, input) => {
     rpcCalls.push([name, input.action]);
     assert.equal(input.repository_id, REPOSITORY_ID);
@@ -685,7 +725,9 @@ async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, land
   if (strictLog) assert.deepEqual(w.log.splice(before), ['role_probe']);
   const args = { transport, github, landing, job: trainJob(source), layerOfPaths, comments: w.commentPort, clock, executorAppId: EXECUTOR };
   const tick = hostedEntry.hostedBeat ?? (async params => params.transport && hostedTrainTick(params));
-  const result = await tick({ ...args, actions: actions ?? w.flakyActions, rpc, repository: REPO, log, event });
+  // 块 V1：status（列车状态检查端口）缺省不传，拍末不对账（节点入口没有这一步，bothEntries 比的是同一拍语义）；用例按需传 w.statusPort。
+  const result = await tick({ ...args, actions: actions ?? w.flakyActions, rpc, repository: REPO, log, event,
+    ...(status ? { status, runUrl } : {}) });
   return full ? result : { stage10: result.stage10, stage8: result.stage8 };
 }
 

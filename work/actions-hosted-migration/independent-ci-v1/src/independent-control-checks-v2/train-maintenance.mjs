@@ -814,7 +814,7 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       }
       // 60 分钟只留给“S 上有必需名一直没有运行”（运行始终没创建：waiting 'runs_missing'）。还在跑的不设列车侧时限（由工作流自己的
       // 作业超时结束它）；终结红的裁决不在此作废（下面 failed 分支当拍拆/踢）。
-      // 未结的重跑记录在时一律等（含终结红）：服务端 ci_train_run_evidence_v2 不收有未结恢复记录的批的拆/踢证据。
+      // 未结的重跑记录在时一律等（含终结红）：服务端 ci_train_failure_evidence_v1 不收有未结恢复记录的批的拆/踢证据。
       if (result.state === 'pending' && result.waiting === 'runs_missing' && Number.isFinite(checkStarted)
         && clock() - checkStarted > TRAIN_CHECK_UNDETERMINED_AFTER_MS) {
         await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED', observedBaseSha: mainSha });
@@ -828,10 +828,8 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         && HASH.test(result.evidenceDigest ?? '') && alive()) {
         // 红的裁决先于 base 移没移：失败证据在旧 base 上依然成立。R4（PLAN-train-fail-fast-20261203 第 3 节）：终结红是作业内已整条
         // 再跑确认过的测试真红，不再做批级重跑，当拍处理——单成员踢出、多成员二分，不管运行有没有结束。
-        // 平台守卫（过渡，F2 删）：带运行证据时（observeRequiredRuns 在）服务端 ci_train_run_evidence_v2 要两个平台都已登记，
-        // 不足两个时等待，不判红、不发命令。
-        if (typeof train.observeRequiredRuns === 'function'
-          && new Set((observed.requiredRuns ?? []).map(run => run.platform)).size < 2) return false;
+        // F2：也不管另一个平台登记了没有（暂存批分片 fail-fast，失败组的汇总作业先出结论、另一平台还只有分片在跑）：
+        // 服务端失败证据 ci_train_failure_evidence_v1 不要求两个平台都已登记，只有落地要求。
         if (members.length > 1) {
           const split = await command('batch_bisect', { ...handle, testSha: batch.testSha, evidence_digest: result.evidenceDigest, ...runEvidence });
           const parallel = parallelBisectResult({ split, members, baseSha: batch.baseSha, batch, batchKey });
