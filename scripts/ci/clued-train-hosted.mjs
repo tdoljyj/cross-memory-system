@@ -410,6 +410,9 @@ async function trainEvidence({ github, repository, batch }) {
 // 块 V1（规划 §2）：拍末对账。读服务端此刻的队列与未结批，加上本拍看到的结清事件和上车门结论，算出每个成员该有的那条
 // kooyumi-train-status（clued-train-status.mjs#trainStatusPlan），与 head 上现有的最新一条不同才写。从不抛：每个读写失败记一条
 // { pr, reason } 返回（pr 为 null 表示整拍读不出服务端状态）。
+// 块 V2（规划 §2.7，任务 bd07572d）：结清（退队、落地）那一拍写失败时成员已离队离批，下一拍的队列与未结批里都没有它。服务端
+// work_pending 的 settled 带回近 24 小时结清的成员（M/20261203150000）；本拍没见到、head 上最新一条也还不是该终态的，按它重放
+// 当拍的结清事件算出同一条内容补写。已是该终态的只读不写。
 export async function reconcileTrainStatus({ transport, github, status, repository, runUrl = null, clock = Date.now, reason = null,
   observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [] } }) {
   const failures = [];
@@ -427,21 +430,18 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
       if (view?.batchId === batchId && Array.isArray(view.members)) batches.push(view);
     }
     const events = [...observed.events, ...observed.landed];
-    const evidence = {};
-    const wanted = [...batches.filter(b => b.state === 'waiting_checks'), ...events.flatMap(e => e.kind === 'bisected' ? [e.batch]
-      : e.kind === 'cleanup' && e.reason === 'TRAIN_LANDING_CHECK_FAILED' ? [e.batch] : [])];
-    for (const batch of wanted) {
-      if (!/^[0-9a-f]{40}$/.test(batch?.testSha ?? '') || Object.hasOwn(evidence, batch.testSha)) continue;
-      try { evidence[batch.testSha] = await trainEvidence({ github, repository, batch }); }
-      catch { evidence[batch.testSha] = null; }
-    }
     const queue = Array.isArray(pending.queue) ? pending.queue : [];
     const held = [...observed.held.values()];
     const gates = [...observed.gates.values()].filter(g => g.lines.length > 0);
+    const keyOf = row => `${row.pr}@${row.headSha}`;
     const candidates = new Map();
-    const add = row => { if (Number.isSafeInteger(row?.pr) && /^[0-9a-f]{40}$/.test(row?.headSha ?? '')) candidates.set(`${row.pr}@${row.headSha}`, row); };
+    const add = row => { if (Number.isSafeInteger(row?.pr) && /^[0-9a-f]{40}$/.test(row?.headSha ?? '')) candidates.set(keyOf(row), row); };
     [...queue, ...held, ...gates, ...batches.flatMap(b => b.members), ...events.flatMap(e => [...(e.members ?? []), ...(e.batch?.members ?? [])])]
       .forEach(add);
+    // 块 V2：本拍已见到的成员按本拍算；settled 只补其余的。
+    const settled = (Array.isArray(pending.settled) ? pending.settled : []).filter(row => ['released', 'landed'].includes(row?.state)
+      && Number.isSafeInteger(row.pr) && /^[0-9a-f]{40}$/.test(row.headSha ?? '') && !candidates.has(keyOf(row)));
+    settled.forEach(add);
     const current = {}, previous = {};
     for (const [key, { pr, headSha }] of candidates) {
       try {
@@ -449,8 +449,22 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
         if (current[key]?.text) try { previous[key] = JSON.parse(current[key].text); } catch { /* 读不懂当没有 */ }
       } catch (e) { current[key] = undefined; failed(pr, e); }
     }
-    const plan = trainStatusPlan({ repository, at: new Date(clock()).toISOString(), runUrl, queue, held, gates, batches, events, evidence,
-      previous, reason });
+    const healing = settled.filter(row => current[keyOf(row)] !== undefined && previous[keyOf(row)]?.state !== row.state);
+    const healEvents = healing.map(settledEvent);
+    const evidence = {};
+    const wanted = [...batches.filter(b => b.state === 'waiting_checks'), ...[...events, ...healEvents].flatMap(e => e.kind === 'bisected' ? [e.batch]
+      : e.kind === 'cleanup' && e.reason === 'TRAIN_LANDING_CHECK_FAILED' ? [e.batch] : [])];
+    for (const batch of wanted) {
+      if (!/^[0-9a-f]{40}$/.test(batch?.testSha ?? '') || Object.hasOwn(evidence, batch.testSha)) continue;
+      try { evidence[batch.testSha] = await trainEvidence({ github, repository, batch }); }
+      catch { evidence[batch.testSha] = null; }
+    }
+    const at = new Date(clock()).toISOString();
+    const plan = trainStatusPlan({ repository, at, runUrl, queue, held, gates, batches, events, evidence, previous, reason });
+    // 补写的成员单独算一遍（只取它们自己那一条：重放的退回事件不改同批其他成员的状态）。
+    const healKeys = new Set(healing.map(keyOf));
+    if (healKeys.size) plan.push(...trainStatusPlan({ repository, at, runUrl, events: healEvents, evidence, previous })
+      .filter(entry => healKeys.has(keyOf(entry))));
     for (const entry of plan) {
       const key = `${entry.pr}@${entry.headSha}`;
       if (!Object.hasOwn(current, key) || current[key] === undefined) continue;
@@ -462,6 +476,16 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
     }
   } catch (e) { failed(null, e); }
   return failures;
+}
+
+// 块 V2：settled 的一行还原成当拍的结清事件（observeTrainReply 记的同一形状）。落地：成员与落地的 S；退队：退回原因、那一批的视图
+// （服务端精简视图；旧留痕没有批号时只含本成员）、被挡成员（真红退队没有被挡成员）与受保护文件。
+function settledEvent(row) {
+  const member = { pr: row.pr, headSha: row.headSha };
+  if (row.state === 'landed') return { kind: 'landed', members: [member], mainSha: row.mainSha ?? null };
+  const batch = row.batch && typeof row.batch === 'object' && Array.isArray(row.batch.members) ? row.batch : { batchId: null, members: [member] };
+  return { kind: 'cleanup', reason: row.reason ?? null, batch, blocked: row.reason === 'TRAIN_LANDING_CHECK_FAILED' ? null : member,
+    files: Array.isArray(row.files) ? row.files.filter(file => typeof file === 'string') : [] };
 }
 
 // C6 (T1): every tick re-runs the admission run of an open PR whose admission check failed with train_not_queued (same head, at most 3

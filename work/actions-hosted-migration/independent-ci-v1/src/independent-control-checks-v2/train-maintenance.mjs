@@ -367,7 +367,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       if (openFrontBatch) return facts('OPEN_FRONT_BATCH');
       progressedAny ||= progressed === true;
       const refreshed = await pendingWork();
-      if (refreshed.policy_version !== policyVersion || refreshed.batch_max < max) return waiting();
+      if (refreshed.policy_version !== policyVersion) return waiting();
       dueBatches.push(...refreshed.work.filter(item => item.action === 'batch_acquire' && !seenBatches.has(item.batchId)));
     }
     if (progressedAny) return waiting();
@@ -376,7 +376,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       await evaluateSharedQueue({ item: firstQueue, job, github, admission, train, command, live, clock });
       if (pending.active_batch) return waiting();
       pending = await pendingWork();
-      if (pending.policy_version !== policyVersion || pending.batch_max < max) return waiting();
+      if (pending.policy_version !== policyVersion) return waiting();
     }
     if (holderPackage?.drainNewBatch === true) return waiting();
     if (pending.active_batch || !pending.queue.length)

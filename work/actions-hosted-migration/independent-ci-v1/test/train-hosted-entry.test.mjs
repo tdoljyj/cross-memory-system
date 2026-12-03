@@ -1637,3 +1637,72 @@ test('V1 上车门未过：队首 boarding_wait 一次列全缺项，另一成�
   assert.match(gate.output.title, /等上车门：缺 .*gitleaks 未通过.*trivy 未完成/);
   assert.equal(w.statusOf(b.pr, b.headSha)?.json.state, 'in_batch');
 });
+
+// 块 V2（任务 bd07572d，D:/w/tmp/PLAN-train-verdict-on-pr-20261203.md §2.7、§4 V2 行）：自愈。成员结清（退队、落地）那一拍写检查失败，
+// 成员已离队离批，下一拍的队列与未结批里都没有它；服务端 work_pending 带回近 24 小时结清的成员（settled），拍末据此补写。
+// 修前必红：下一拍 head 上没有 released/landed，仍停在上一条（retrying/in_batch）或没有。
+// 判据：补写的内容与当拍应写的一致（同一世界不出错的孪生拍写出的那一条；text 里的 at 不算）。
+const statusContent = check => {
+  if (!check) return null;
+  const { at, ...json } = check.json;
+  return { status: check.status, conclusion: check.conclusion ?? null, details_url: check.details_url ?? null, title: check.output.title,
+    summary: check.output.summary, json };
+};
+
+test('V2 ① 退队那一拍写检查失败：下一拍 head 上出现 released，内容与当拍应写的一致；再下一拍不再写', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] }), twin = world({ app: EXECUTOR, members: [m] });
+  for (const x of [w, twin]) await hostedTick(x, [], V1(x));
+  for (const x of [w, twin]) { x.finish(x.refs.staging, 'red'); await hostedTick(x, [], V1(x)); }
+  for (const x of [w, twin]) x.finish(x.refs.staging, 'red');
+  w.statusPort.failWrites = 1;
+  const failed = await hostedTick(w, [], { ...V1(w), full: true });
+  await hostedTick(twin, [], V1(twin));
+  assert.deepEqual([w.effects.kicked, twin.effects.kicked], [[m.pr], [m.pr]]);
+  assert.deepEqual(failed.statusFailures, [{ pr: m.pr, reason: 'github_http_500' }], JSON.stringify(failed.statusFailures));
+  assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'retrying', '退队那一拍没写成，head 上还是上一条');
+  const expected = statusContent(twin.statusOf(m.pr, m.headSha));
+  assert.equal(expected?.json.state, 'released', JSON.stringify(expected));
+  const next = await hostedTick(w, [], { ...V1(w), full: true });
+  assert.equal(next.statusFailures, undefined, JSON.stringify(next.statusFailures));
+  assert.deepEqual(statusContent(w.statusOf(m.pr, m.headSha)), expected);
+  const writes = w.statusPort.writes;
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.statusPort.writes, writes, '已是 released 的不再写');
+});
+
+test('V2 ② 落地那一拍写检查失败：下一拍 head 上出现 landed，内容与当拍应写的一致', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] }), twin = world({ app: EXECUTOR, members: [m] });
+  for (const x of [w, twin]) await hostedTick(x, [], V1(x));
+  for (const x of [w, twin]) x.finish(x.refs.staging, 'green');
+  w.statusPort.failWrites = 1;
+  const failed = await hostedTick(w, [], { ...V1(w), full: true });
+  await hostedTick(twin, [], V1(twin));
+  assert.deepEqual([w.effects.main.length, twin.effects.main.length], [1, 1]);
+  assert.deepEqual(failed.statusFailures, [{ pr: m.pr, reason: 'github_http_500' }], JSON.stringify(failed.statusFailures));
+  assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'in_batch');
+  const expected = statusContent(twin.statusOf(m.pr, m.headSha));
+  assert.equal(expected?.json.state, 'landed', JSON.stringify(expected));
+  await hostedTick(w, [], V1(w));
+  assert.deepEqual(statusContent(w.statusOf(m.pr, m.headSha)), expected);
+});
+
+test('V2 ③ 合成冲突退回那一拍写检查失败：下一拍 head 上出现 released（FRONT_NEEDS_MAIN_MERGE），内容与当拍应写的一致', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] }), twin = world({ app: EXECUTOR, members: [m] });
+  for (const x of [w, twin]) x.landing.mergeIntoBatchTmp = async () => ({ status: 409 });
+  w.statusPort.failWrites = 1;
+  const failed = await hostedTick(w, [], { ...V1(w), full: true });
+  await hostedTick(twin, [], V1(twin));
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', m.pr]], JSON.stringify(w.effects));
+  assert.deepEqual(failed.statusFailures, [{ pr: m.pr, reason: 'github_http_500' }], JSON.stringify(failed.statusFailures));
+  assert.equal(w.statusOf(m.pr, m.headSha), null);
+  const expected = statusContent(twin.statusOf(m.pr, m.headSha));
+  assert.deepEqual([expected?.json.state, expected?.json.reason], ['released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(expected));
+  await hostedTick(w, [], V1(w));
+  assert.deepEqual(statusContent(w.statusOf(m.pr, m.headSha)), expected);
+});

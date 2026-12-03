@@ -135,6 +135,13 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   const stagedMembers = [], extended = [];
   // C2-c 用：每次 batch_cleanup 的完整入参（新加的记录，既有字段不动）。
   const cleanupPayloads = [];
+  // 块 V2（任务 bd07572d）：服务端 work_pending 的 settled（M/20261203150000）——近 24 小时结清的成员：退队（批清理退回，带原因、
+  // 受保护文件与那一批的精简视图）与随批落地（mainSha 是该批的 S）。
+  const settled = [];
+  const settledBatch = batch => structuredClone({ batchId: batch.batchId, baseSha: batch.baseSha, testSha: batch.testSha ?? null,
+    parentBatchId: batch.parentBatchId ?? null, members: batch.members, requiredRuns: batch.requiredRuns ?? [] });
+  const settleReleased = (member, reason, batch, files = []) => settled.push({ pr: member.pr, headSha: member.headSha, state: 'released',
+    reason, files: [...files], at: iso(Date.now()), batch: settledBatch(batch) });
   const recordedFlaky = new Set();
   const log = [];
   const checks = new Map(), runOf = new Map(), temporary = new Map(), runAttempts = new Map();
@@ -368,7 +375,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
         return { status: 'ok', policy_version: POLICY, batch_max: BATCH_MAX_LIMIT, active_batch: open.length > 0,
           active_batch_id: open[0]?.batchId ?? null, active_batch_ids: open.map(x => x.batchId),
           work: openWork, queue: open.length ? [] : queued.slice(0, 10).map((m, i) => ({ ...m, position: i + 1, sequence: members.indexOf(m) })),
-          ...(heldPrs.length ? { held: heldPrs } : {}) };
+          ...(heldPrs.length ? { held: heldPrs } : {}), ...(settled.length ? { settled: structuredClone(settled) } : {}) };
       }
       // A member returned to its author (merge_slot_return) leaves the queue; the hosted admission queues its next head again.
       case 'queue_action_acquire': {
@@ -479,12 +486,15 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
         // As the server: TRAIN_LANDING_CHECK_FAILED touches the single member's slot as failed, which returns it (it leaves the queue).
         if (payload.reason === 'TRAIN_LANDING_CHECK_FAILED' && b.members.length === 1) {
           effects.kicked.push(b.members[0].pr);
+          settleReleased(b.members[0], payload.reason, b);
           const at = queued.findIndex(m => m.pr === b.members[0].pr);
           if (at >= 0) queued.splice(at, 1);
         }
         if (['FRONT_NEEDS_MAIN_MERGE', 'OWNER_REVIEW_REQUIRED'].includes(payload.reason)) {
           const at = queued.findIndex(m => m.pr === payload.blockedMember?.pr);
           if (at >= 0) { effects.returned.push(queued[at].pr); queued.splice(at, 1); }
+          if (payload.blockedMember) settleReleased(payload.blockedMember, payload.reason, b,
+            Array.isArray(payload.changedFiles) ? payload.changedFiles : []);
         }
         // As the server will (TRAIN_CHAIN_MISMATCH like RESIDENT_BASE_MOVED): the batch is voided, the members stay queued (nobody returned).
         if (payload.reason === 'RESIDENT_BASE_MOVED' && b.parentBatchId) {
@@ -523,6 +533,8 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
         const completed = payload.member.pr === b.members[0].pr;
         if (completed) {
           clearBatch(payload);
+          for (const member of b.members) settled.push({ pr: member.pr, headSha: member.headSha, state: 'landed', mainSha: b.testSha,
+            at: iso(Date.now()), batchId: b.batchId });
           for (const member of b.members) {
             const at = queued.findIndex(m => m.pr === member.pr);
             if (at >= 0) queued.splice(at, 1);
@@ -619,7 +631,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     },
   };
   return { refs, effects, log, server, github, landing: landingPort, refUpdates, finish, commits, boarding, drafts, comments, threads, commentPort,
-    statusPort, statusChecks, statusOf, queued, stagedMembers, extended, checks, cleanupPayloads,
+    statusPort, statusChecks, statusOf, settled, queued, stagedMembers, extended, checks, cleanupPayloads,
     recordedFlaky, flakyActions,
     get writes() { return writes; },
     get flakyReady() { return flakyReady; }, set flakyReady(v) { flakyReady = v; },

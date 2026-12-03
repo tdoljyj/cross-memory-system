@@ -30,10 +30,6 @@ async function setup(t, prs) {
   await d.enableV2();
   await d.hostedConnection();
   const hx = await d.hostedExecutor();
-  await d.admin.query(`insert into clued_private.ci_train_batch_limit_v1 as l
-    (user_id,project_id,repository_id,target_branch,batch_max) values($1,$2,$3,'main',5)
-    on conflict (user_id,project_id,repository_id,target_branch) do update set batch_max=excluded.batch_max`,
-  [d.user, d.project, d.repositoryId]);
   const items = [];
   for (const pr of prs) items.push(await subject(d, pr));
   return { d, hx, items };
@@ -111,7 +107,7 @@ test('己″ 服务端：并行二分函数不对任何 API 角色开放，且�
   assert.match(openChild.indexdef, /\(\(\(members -> 0\) ->> 'pr'::text\)\)/);
 });
 
-test('己″ 服务端：批视图带出 checksStartedAt；未定作废（TRAIN_CHECK_UNDETERMINED）可清、不减批上限', async t => {
+test('己″ 服务端：批视图带出 checksStartedAt；未定作废（TRAIN_CHECK_UNDETERMINED）可清、批上限仍为 5', async t => {
   const { d, hx, items } = await setup(t, [1811, 1812]);
   const staged = await d.stage(hx, items);
   assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
@@ -120,10 +116,7 @@ test('己″ 服务端：批视图带出 checksStartedAt；未定作废（TRAIN_
   const cleanup = await d.command(hx, 'batch_cleanup', { ...batchOf(acquired), reason: 'TRAIN_CHECK_UNDETERMINED',
     observedBaseSha: staged.baseSha, testSha: staged.testSha });
   assert.equal(cleanup.state, 'invalidated', JSON.stringify(cleanup));
-  const { batch_max: limit } = await d.one(d.admin, `select batch_max from clued_private.ci_train_batch_limit_v1
-    where user_id=$1 and project_id=$2 and repository_id=$3 and target_branch=$4`,
-  [d.user, d.project, d.repositoryId, 'main']);
-  assert.equal(limit, 5, '未定作废不是红，不减批上限');
+  assert.equal((await d.command(hx, 'work_pending')).batch_max, 5, '批上限固定 5（PLAN-train-f-leftovers-20261203 D 项）');
 });
 
 test('己″ PR-B：子批 RESIDENT_BASE_MOVED 建后继（base 换当前 main），同父批未结子批仍不超过两个；有未结子批时 batch_reserve 被拒', async t => {
