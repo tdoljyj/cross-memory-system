@@ -1,0 +1,217 @@
+// 块 V1（任务 ab7ceb75，D:/w/tmp/PLAN-train-verdict-on-pr-20261203.md §2）：列车状态检查 kooyumi-train-status 的内容。
+// 纯函数：服务端状态（本拍末读到的队列与未结批）＋本拍里看到的结清事件（落地、退队、回队、对分）＋S 上检查的证据 → 每个成员
+// 该挂在其 PR head 上的那一条检查（status / conclusion / title / summary / text）。读写都在入口（clued-train-hosted.mjs
+// #reconcileTrainStatus），这里不碰网络。它是结论的显示，不是门：不进规则集，不进上车门（§2.5）。
+import { TRAIN_STAGING_WORKFLOWS } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
+
+export const TRAIN_STATUS_CHECK = 'kooyumi-train-status';
+// 九个状态（§2.2）：状态 → [GitHub 检查的 status, conclusion]。
+export const TRAIN_STATUS_STATES = Object.freeze({
+  queued: Object.freeze(['queued', null]),
+  boarding_wait: Object.freeze(['queued', null]),
+  in_batch: Object.freeze(['in_progress', null]),
+  retrying: Object.freeze(['in_progress', null]),
+  bisecting: Object.freeze(['in_progress', null]),
+  unjudged: Object.freeze(['in_progress', null]),
+  requeued: Object.freeze(['queued', null]),
+  landed: Object.freeze(['completed', 'success']),
+  released: Object.freeze(['completed', 'failure']),
+});
+// 运行都结束、列车却没出裁决而本拍又没带原因码时的原因码。
+export const TRAIN_VERDICT_PENDING = 'TRAIN_VERDICT_PENDING';
+// 被挡的成员退队的原因（服务端 merge_slot_return 它，其余成员留队）；PR_NOT_OPEN_OR_CHANGED：head 已换或 PR 已关，不往旧 head 补写（§2.4）。
+const BLOCKED_RELEASES = Object.freeze(['FRONT_NEEDS_MAIN_MERGE', 'OWNER_REVIEW_REQUIRED']);
+const HEAD_GONE = 'PR_NOT_OPEN_OR_CHANGED';
+const FAILURES_MAX = 20;
+
+const SHA = /^[0-9a-f]{40}$/;
+const positive = value => Number.isSafeInteger(value) && value > 0;
+const short = value => (typeof value === 'string' ? value.slice(0, 12) : '');
+const bj = s => new Date(Date.parse(s) + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
+const keyOf = ({ pr, headSha }) => `${pr}@${headSha}`;
+const memberOf = row => {
+  const headSha = row?.headSha ?? row?.head_sha;
+  return positive(row?.pr) && SHA.test(headSha ?? '') ? { pr: row.pr, headSha } : null;
+};
+const membersOf = batch => (Array.isArray(batch?.members) ? batch.members.map(memberOf).filter(Boolean) : []);
+
+// 作者下一步（§2.3）。
+const NEXT_RELEASED = Object.freeze({
+  TRAIN_LANDING_CHECK_FAILED: '本 PR 单独成批、重跑一次后仍红。修好后推新提交，新 head 自动重新准入入队。认为是不稳用例：在本 head 上重跑准入工作流即可重新入队。',
+  FRONT_NEEDS_MAIN_MERGE: '与 main 或同批前序成员冲突（或受保护文件在 main 上被改过）。合入 main 后推新提交。',
+  OWNER_REVIEW_REQUIRED: '受保护层改动缺 Grant。门开出确认链接后由 Owner 确认，再重跑准入。',
+});
+const NEXT_HELD = '重新认领并授权本提交，再重跑准入。';
+const NEXT_BOARDING = '以上各项满足后下一拍自动上车。有未通过项：修好推新提交，或在本 head 上把该检查重跑转绿。';
+const NEXT_NONE = '无需动作，列车自动推进。';
+const NEXT_REQUEUED = '无需动作，列车下一拍重组。';
+function nextOf({ state, reason, files = [], held = false }) {
+  if (state === 'released') {
+    const base = NEXT_RELEASED[reason] ?? '已离开列车队列。修好后推新提交，新 head 自动重新准入入队。';
+    return files.length ? `${base}（main 上被改过的受保护文件：${files.join('、')}）` : base;
+  }
+  if (state === 'boarding_wait') return held ? NEXT_HELD : NEXT_BOARDING;
+  if (state === 'requeued') return NEXT_REQUEUED;
+  return NEXT_NONE;
+}
+
+// S 的运行与失败作业（§2.2 runs）：按批登记的必需运行（requiredRuns）分组，每个运行取最新一次尝试；evidence.failed 是 S 上红的那几条
+// 检查（入口读出）。对不上任何已登记运行的失败作业单列一组（runId 为空）。
+function runsOf({ repository, batch, evidence }) {
+  const failed = Array.isArray(evidence?.failed) ? evidence.failed : [];
+  const byRun = new Map();
+  for (const row of Array.isArray(batch?.requiredRuns) ? batch.requiredRuns : []) {
+    if (!positive(row?.runId) || !positive(row?.attempt)) continue;
+    const run = byRun.get(row.runId) ?? { platform: row.platform, attempt: row.attempt, checks: new Set() };
+    run.attempt = Math.max(run.attempt, row.attempt);
+    run.checks.add(row.checkName);
+    byRun.set(row.runId, run);
+  }
+  const job = ({ name, url }) => ({ name, url });
+  const runs = [...byRun].sort(([a], [b]) => a - b).map(([runId, run]) => ({ workflow: TRAIN_STAGING_WORKFLOWS[run.platform] ?? null, runId,
+    attempt: run.attempt, url: `https://github.com/${repository}/actions/runs/${runId}/attempts/${run.attempt}`,
+    failedJobs: failed.filter(j => run.checks.has(j.name)).map(job) }));
+  const orphan = failed.filter(j => !runs.some(run => run.failedJobs.some(f => f.name === j.name)));
+  if (orphan.length) runs.push({ workflow: null, runId: null, attempt: null, url: null, failedJobs: orphan.map(job) });
+  return runs;
+}
+const failuresOf = evidence => (Array.isArray(evidence?.failures) ? evidence.failures.slice(0, FAILURES_MAX) : []);
+const hasFailedJobs = runs => runs.some(run => run.failedJobs.length > 0);
+
+// 一个成员的检查内容。entry: { member, state, reason, position, batch, parentBatchId, mainSha, lines, files, held, runs, failures }.
+function render({ repository, at, runUrl }, entry) {
+  const { member, state, reason = null, position = null, batch = null, lines = [], files = [], held = false } = entry;
+  const runs = entry.runs ?? [], failures = entry.failures ?? [];
+  const testSha = SHA.test(batch?.testSha ?? '') ? batch.testSha : null;
+  let title;
+  switch (state) {
+    case 'queued': title = `排队第 ${position ?? '?'} 位，等组批`; break;
+    case 'boarding_wait': title = `等上车门：缺 ${lines.join('、')}`; break;
+    case 'in_batch': title = !testSha ? '在批：合成中' : entry.green ? `在批：S=${short(testSha)}，必需检查已绿，等落地`
+      : `在批：S=${short(testSha)}，必需检查在跑`; break;
+    case 'retrying': title = '批红，重跑一次中'; break;
+    case 'bisecting': title = `批红，对分中：本 PR 在${batch?.isPrefix === true ? '前' : '后'}半（${membersOf(batch).map(m => `#${m.pr}`).join(' ')}）`; break;
+    case 'unjudged': title = `S 的检查已结束，列车未出裁决（${reason}）`; break;
+    case 'requeued': title = `已回队：${reason}，下一拍重组`; break;
+    case 'landed': title = `已随批落地 main ${short(entry.mainSha)}`; break;
+    case 'released': title = `已退队：${reason}`; break;
+    default: throw new Error(`train_status_state_unknown:${state}`);
+  }
+  title = title.slice(0, 200);
+  const next = nextOf({ state, reason, files, held });
+  const failedRun = runs.find(run => run.failedJobs.length);
+  const inBatch = ['in_batch', 'retrying', 'bisecting', 'unjudged'].includes(state);
+  const detailsUrl = failedRun ? failedRun.url ?? failedRun.failedJobs[0].url : inBatch && runs[0]?.url ? runs[0].url : runUrl ?? null;
+  const json = { v: 1, pr: member.pr, head: member.headSha, state, reason, position, batchId: batch?.batchId ?? null,
+    parentBatchId: entry.parentBatchId ?? batch?.parentBatchId ?? null, baseSha: batch?.baseSha ?? null, testSha,
+    members: membersOf(batch).map(m => m.pr), runs, failures, next, at };
+  const jobLines = runs.flatMap(run => run.failedJobs.map(j => `- [${j.name}](${j.url})${run.runId ? `（运行 ${run.runId} 第 ${run.attempt} 次）` : ''}`));
+  const now = [title, ...lines.map(line => `- ${line}`), ...(files.length ? ['受保护文件：', ...files.map(file => `- ${file}`)] : [])];
+  const summary = [`**现在**：${now[0]}`, ...now.slice(1), '', '**失败作业**', ...(jobLines.length ? jobLines : ['（无）']), '',
+    '**失败用例**', ...(failures.length ? failures.map(f => `- ${f}`) : ['（无）']), '', `**下一步**：${next}`].join('\n');
+  const [status, conclusion] = TRAIN_STATUS_STATES[state];
+  return { pr: member.pr, headSha: member.headSha, state, reason, status, conclusion, title, summary, text: JSON.stringify(json),
+    detailsUrl, json };
+}
+
+// 一个未结批里成员的状态（§2.2）：重跑已登记 → retrying；S 的检查都已结束（有不绿的）而批还开着 → unjudged；子批 → bisecting；
+// 其余 in_batch。对分的失败作业取父批的（本拍对分时读出的，或上一条检查里沿用的）。
+function batchEntry({ repository, batch, evidence, parents, reason }) {
+  const own = SHA.test(batch.testSha ?? '') ? evidence[batch.testSha] : null;
+  const recovering = (Array.isArray(batch.requiredRunRecovery) ? batch.requiredRunRecovery : []).some(r => r?.state !== 'settled');
+  const waiting = batch.state === 'waiting_checks';
+  const runs = runsOf({ repository, batch, evidence: own });
+  const parentBatchId = typeof batch.parentBatchId === 'string' && batch.parentBatchId ? batch.parentBatchId : null;
+  if (waiting && recovering) return { state: 'retrying', batch, runs, failures: failuresOf(own), carry: prev => prev?.state === 'retrying'
+    && prev.batchId === batch.batchId };
+  if (waiting && own?.finished === true && own.green !== true)
+    return { state: 'unjudged', batch, runs, failures: failuresOf(own), reason: reason ?? TRAIN_VERDICT_PENDING };
+  if (parentBatchId) {
+    const parent = parents.get(parentBatchId);
+    const parentEvidence = SHA.test(parent?.testSha ?? '') ? evidence[parent.testSha] : null;
+    return { state: 'bisecting', batch, parentBatchId, runs: parent ? runsOf({ repository, batch: parent, evidence: parentEvidence }) : [],
+      failures: failuresOf(parentEvidence), carry: prev => prev?.state === 'bisecting' && prev.parentBatchId === parentBatchId };
+  }
+  return { state: 'in_batch', batch, runs, failures: [], green: waiting && own?.green === true };
+}
+
+// 本拍末每个成员该有的检查。输入（都可缺省）：
+//   queue: [{ pr, headSha, position }]（work_pending 的队列）；held: [{ pr, headSha, hardDeadlineAt }]（认领将到硬期限）；
+//   gates: [{ pr, headSha, lines }]（本拍判过的上车门，lines 是未满足项）；batches: 本拍末读到的未结批（batch_read 的视图）；
+//   events: 本拍里的结清 [{ kind: 'landed', members, mainSha } | { kind: 'cleanup', reason, batch, blocked, files } | { kind: 'bisected', batch }]；
+//   evidence: { [testSha]: { finished, green, failed: [{ name, url }], failures: [string] } }（入口读 S 的检查得出）；
+//   previous: { ['pr@head']: 上一条检查 text 解析出的 JSON }；reason: 本拍的原因码（unjudged 用）。
+// 优先级：本拍末仍在批 > 本拍落地 > 本拍退队 > 上车门未过 > 本拍回队 > 在队。只在队里、本拍没判门、上一条是 boarding_wait 的不改写
+// （门只在组新批时判，开着批的拍不判）。-> [render(...)]，按 PR 号排序。
+export function trainStatusPlan({ repository, at, runUrl = null, queue = [], held = [], gates = [], batches = [], events = [], evidence = {},
+  previous = {}, reason = null }) {
+  const context = { repository, at, runUrl };
+  const entries = new Map();
+  const put = (member, entry, rank) => {
+    if (!member) return;
+    const key = keyOf(member), current = entries.get(key);
+    if (current && current.rank > rank) return;
+    entries.set(key, { member, rank, ...entry });
+  };
+  for (const row of queue) put(memberOf(row), { state: 'queued', position: Number.isSafeInteger(row?.position) ? row.position : null, queueOnly: true }, 0);
+  for (const event of events) {
+    if (event?.kind !== 'cleanup') continue;
+    const blocked = memberOf(event.blocked);
+    for (const member of membersOf(event.batch)) {
+      if (blocked && keyOf(blocked) === keyOf(member)) continue;
+      if (event.reason === 'TRAIN_LANDING_CHECK_FAILED') continue;
+      put(member, { state: 'requeued', reason: event.reason, batch: event.batch }, 1);
+    }
+  }
+  for (const row of held) {
+    const member = memberOf(row);
+    if (member) put(member, { state: 'boarding_wait', held: true,
+      lines: [`认领将在 ${Number.isFinite(Date.parse(row.hardDeadlineAt ?? '')) ? bj(row.hardDeadlineAt) : '?'} 到硬期限（不足 120 分钟），列车不开批`] }, 2);
+  }
+  for (const gate of gates) {
+    const member = memberOf(gate);
+    if (member && Array.isArray(gate.lines) && gate.lines.length) put(member, { state: 'boarding_wait', lines: [...gate.lines] }, 2);
+  }
+  for (const event of events) {
+    if (event?.kind !== 'cleanup') continue;
+    const blocked = memberOf(event.blocked);
+    if (event.reason === 'TRAIN_LANDING_CHECK_FAILED') {
+      const own = SHA.test(event.batch?.testSha ?? '') ? evidence[event.batch.testSha] : null;
+      for (const member of membersOf(event.batch)) put(member, { state: 'released', reason: event.reason, batch: event.batch,
+        runs: runsOf({ repository, batch: event.batch, evidence: own }), failures: failuresOf(own) }, 3);
+    } else if (blocked && event.reason !== HEAD_GONE && BLOCKED_RELEASES.includes(event.reason)) {
+      put(blocked, { state: 'released', reason: event.reason, batch: event.batch,
+        files: Array.isArray(event.files) ? event.files.filter(f => typeof f === 'string') : [] }, 3);
+    }
+  }
+  for (const event of events) if (event?.kind === 'landed')
+    for (const member of (event.members ?? []).map(memberOf).filter(Boolean)) put(member, { state: 'landed', mainSha: event.mainSha }, 4);
+  const parents = new Map(events.filter(e => e?.kind === 'bisected' && typeof e.batch?.batchId === 'string').map(e => [e.batch.batchId, e.batch]));
+  for (const batch of batches) {
+    const entry = batchEntry({ repository, batch, evidence, parents, reason });
+    for (const member of membersOf(batch)) put(member, entry, 5);
+  }
+  const out = [];
+  for (const [key, entry] of entries) {
+    const prev = previous[key] ?? null;
+    if (entry.queueOnly && prev?.state === 'boarding_wait') continue;
+    let { runs, failures } = entry;
+    if (typeof entry.carry === 'function' && entry.carry(prev) && !hasFailedJobs(runs ?? []) && Array.isArray(prev.runs)) {
+      runs = prev.runs;
+      failures = Array.isArray(prev.failures) ? prev.failures : [];
+    }
+    out.push(render(context, { ...entry, runs, failures }));
+  }
+  return out.sort((a, b) => a.pr - b.pr);
+}
+
+// 现有那条（端口读回的 { status, conclusion, title, summary, text, detailsUrl }）与要写的是否相同：text 里的 at 不算。
+export function sameTrainStatus(current, desired) {
+  if (!current || !desired) return false;
+  const bare = text => {
+    try { const { at, ...rest } = JSON.parse(text); return JSON.stringify(rest); } catch { return null; }
+  };
+  const a = bare(current.text), b = bare(desired.text);
+  return a !== null && a === b && current.status === desired.status && (current.conclusion ?? null) === (desired.conclusion ?? null)
+    && current.title === desired.title && current.summary === desired.summary && (current.detailsUrl ?? null) === (desired.detailsUrl ?? null);
+}
