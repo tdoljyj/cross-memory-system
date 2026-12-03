@@ -210,7 +210,7 @@ function oldGraphInputs(root, { base, seeds }) {
     if (type === 'blob') ids.set(entry.slice(tab + 1), id);
   }
   const requested = [...new Set(seeds.filter((file) => ids.has(file) &&
-    (GRAPH_SOURCE.test(file) || /(?:^|\/)package\.json$/.test(file) || file === R9_REGISTRY))
+    (GRAPH_SOURCE.test(file) || /(?:^|\/)package\.json$/.test(file)))
     .map((file) => ids.get(file)))];
   const texts = new Map();
   if (requested.length) {
@@ -377,16 +377,11 @@ const FLEET_POWERSHELL_CALLS = [
     via: { file: FLEET + '/test/windows-delivery-fixture.mjs',
       call: /const psScript = fileURLToPath\(new URL\('\.\/test-preserved-preflight\.ps1', import\.meta\.url\)\);[\s\S]*?run\('powershell\.exe', \[[^\]]*'-File', psScript\b/ } },
 ];
-const R9_REGISTRY = 'scripts/ci/merge-admission-r9-source.json';
-const R9_READER = 'scripts/ci/merge-admission-r9-reregister.mjs';
 // Runtime paths produced by path composition, directory enumeration or
 // a subprocess call. Each edge points from an input to its actual reader.
 const RUNTIME_READERS = new Map([
   ['config/node-governance-standard.json', [GOVERNANCE_TEST, RESIDENT + '/test/test_linux_tool.py']],
   [FLEET + '/test/fixtures/clued-decision-mutate-3bc571a6.json', [FLEET + '/test/publish-fixtures.mjs']],
-  [R9_REGISTRY, [R9_READER]],
-  ['scripts/ci/clued-gated-proof-profiles.json', [R9_READER]],
-  ['scripts/ci/clued-gated-proof-role-specs.json', [R9_READER]],
   ['scripts/ci/ci-shard-seconds.json', ['scripts/ci/ci-required-selection.mjs', 'scripts/ci/local-verify.mjs']],
   ['scripts/ci/ci-required-selection.mjs', ['scripts/ci/local-suite-slot-guard.mjs', 'scripts/ci/local-verify.mjs']],
   [FLEET + '/bootstrap.ps1', [FLEET + '/test/test-bootstrap.ps1']],
@@ -405,8 +400,7 @@ for (const [reader, inputs] of [
   [APP_TESTS + 'storage-zip-packaging.test.mjs', ['tests/test_storage_zip.py']],
   ['scripts/ci/ci-required-selection.test.mjs', ['scripts/ci/main-entry-realpath.test.mjs',
     ...['local-dev-tools', 'storage-semantic-recovery-db', 'integration-runtime-derivation-db'].map((name) => APP_TESTS + name + '.test.mjs')]],
-  ['scripts/ci/merge-admission-r9-checkout-tree.test.mjs', ['scripts/ci/merge-admission-r9-collector.test.mjs']],
-  ['scripts/ci/clued-control-workflow-reconcile-source.test.mjs', ['clued-pr-task-binding', 'clued-pr-write-set', 'merge-admission-r9-collector']
+  ['scripts/ci/clued-control-workflow-reconcile-source.test.mjs', ['clued-pr-task-binding', 'clued-pr-write-set']
     .map((name) => 'scripts/ci/' + name + '.test.mjs')],
   [QUALIFICATION + '/docker-engineering-observation/test_observation.py', [QUALIFICATION + '/linux-docker-driver/test_candidate.py']],
   ...['test_attempt_scope_fix.py', 'test_commit_identity_fix.py'].map((file) =>
@@ -616,13 +610,6 @@ function dependencyGraph(state, old, work, entries) {
     const atBase = old.ids.has(file) ? old.text(file, current?.text ?? null) : null;
     if (!current && atBase === null) continue;
     for (const input of fixedInputs.get(file) ?? []) add(input, file, cwd);
-    if (file === R9_READER) {
-      const registry = state.files.has(R9_REGISTRY) ? work.read(R9_REGISTRY)?.text ?? null : null;
-      const oldRegistry = old.ids.has(R9_REGISTRY) ? old.text(R9_REGISTRY, registry) : null;
-      for (const input of new Set([...r9PinnedInputs(registry), ...r9PinnedInputs(oldRegistry)])) {
-        add(path.posix.normalize(input), file, cwd);
-      }
-    }
     if (!GRAPH_SOURCE.test(file)) continue;
     const trees = [
       [current?.text ?? null, lookupCurrent, (file) => work.read(file)?.text ?? null],

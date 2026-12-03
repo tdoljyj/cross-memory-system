@@ -9,7 +9,6 @@
 //   node scripts/ci/check-pinned-registries.mjs [--base <main commit>] [--root <checkout>] [--only <id>]...
 //
 // Registries covered (id: registry -> regeneration):
-//   r9         scripts/ci/merge-admission-r9-source.json      merge-admission-r9-reregister.mjs --write
 //   reconcile  scripts/ci/clued-merge-reconcile-source.json   fixed workflow and Role (manual review)
 //   control-source-pins  pure component-version changes in the initial control Source; all other historical pins stay fixed
 //   components config/clued-components.json                   scripts/clued_components.py (bump; no stored digest)
@@ -25,9 +24,8 @@
 // handover-external acceptance (Owner-signed), existing-release-v3-host/source-freeze.json (a frozen, versioned package),
 // .github/actions/ci-temporary-storage/check-workflows.mjs (hashes written by hand after review).
 //
-// --base is the main commit the change is measured against (r9 rotates its history
-// from it, components compares versions with it). Default: CI_BASE_SHA, then
-// CLUED_R9_BASE, then the newest main ref HEAD contains.
+// --base is the main commit the change is measured against (components compares versions with it).
+// Default: CI_BASE_SHA, then the newest main ref HEAD contains.
 //
 // Exit 0: every registry is up to date. Exit 1: at least one is stale (all are
 // listed with remediation). Exit 2: a registry could not be checked
@@ -44,29 +42,24 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(HERE, '../..');
 const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 
-export const R9_FIX = 'node scripts/ci/merge-admission-r9-reregister.mjs --write --base <main commit>';
 export const COMPONENTS_FIX = `${PYTHON} scripts/ci/component-version-integration.py --root <clean-candidate> --base <main commit> --expect-head <candidate commit> --write`;
 
 const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 const gitOk = (root, args) => { try { execFileSync('git', args, { cwd: root, stdio: 'ignore' }); return true; } catch { return false; } };
 
-// Explicit value, CI_BASE_SHA, CLUED_R9_BASE, else the newest main commit HEAD contains.
+// Refs that normally hold main; used to notice a --base that is behind what the branch already merged.
+export function defaultMainRefs(root) {
+  try { return git(root, ['for-each-ref', '--format=%(refname)', 'refs/heads/main', 'refs/remotes/*/main', 'refs/local-verify/github/main']).split('\n').filter(Boolean); }
+  catch { return []; }
+}
+
+// Explicit value, CI_BASE_SHA, else the newest main commit HEAD contains.
 export function resolveBase(root, explicit, env = process.env, knownMainRefs = () => []) {
-  for (const value of [explicit, env.CI_BASE_SHA, env.CLUED_R9_BASE]) if (value && !/^0+$/.test(value)) return value;
+  for (const value of [explicit, env.CI_BASE_SHA]) if (value && !/^0+$/.test(value)) return value;
   const bases = new Set();
   for (const ref of knownMainRefs(root)) { try { bases.add(git(root, ['merge-base', 'HEAD', ref])); } catch { /* no shared history */ } }
   const list = [...bases];
   return list.find((a) => list.every((b) => gitOk(root, ['merge-base', '--is-ancestor', b, a]))) ?? null;
-}
-
-async function checkR9(root, base) {
-  const fix = R9_FIX.replace('<main commit>', base ?? '<main commit>');
-  const reregister = await import(pathToFileURL(path.join(root, 'scripts/ci/merge-admission-r9-reregister.mjs')).href);
-  if (!base) return { id: 'r9', status: 'unchecked', reason: 'no base: pass --base <main commit> (fetch main first)', fix };
-  let p;
-  try { p = reregister.plan(root, { base }); } catch (error) { return { id: 'r9', status: 'unchecked', reason: error.message, fix }; }
-  if (p.upToDate) return { id: 'r9', status: 'ok' };
-  return { id: 'r9', status: 'stale', registry: reregister.R9_REGISTRY_PATH, details: p.result.changes, fix };
 }
 
 // The generator may be checking its uncommitted outputs. Only the controller
@@ -144,15 +137,13 @@ async function checkControlPins(root, base) {
   }
 }
 
-export const CHECK_IDS = ['r9', 'reconcile', 'components', ...GENERATED.map((g) => g.id), 'mechanical-policy', 'control-source-pins'];
+export const CHECK_IDS = ['reconcile', 'components', ...GENERATED.map((g) => g.id), 'mechanical-policy', 'control-source-pins'];
 
 export async function checkAll({ root = DEFAULT_ROOT, base = null, only = [], env = process.env, knownMainRefs } = {}) {
-  let refs = knownMainRefs;
-  if (!refs) refs = (await import(pathToFileURL(path.join(root, 'scripts/ci/merge-admission-r9-reregister.mjs')).href)).knownMainRefs;
+  const refs = knownMainRefs ?? defaultMainRefs;
   const resolved = resolveBase(root, base, env, refs);
   const want = (id) => only.length === 0 || only.includes(id);
   const results = [];
-  if (want('r9')) results.push(await checkR9(root, resolved));
   if (want('reconcile')) results.push(await checkReconcile(root));
   if (want('components')) results.push(checkComponents(root, resolved));
   for (const g of GENERATED) if (want(g.id)) results.push(checkGenerated(root, g, env));
@@ -174,7 +165,6 @@ export function render({ base, results }) {
   if (stale.length > 0) {
     out.push('fix sequence:');
     let n = 1;
-    if (stale.some((r) => r.id === 'r9')) out.push(`  ${n++}. ${R9_FIX.replace('<main commit>', base ?? '<main commit>')}`);
     if (stale.some((r) => r.id === 'control-source-pins')) out.push(`  ${n++}. ${CONTROL_SOURCE_FIX.replace('<main commit>', base ?? '<main commit>')}`);
     if (stale.some((r) => r.id === 'components')) out.push(`  ${n++}. ${COMPONENTS_FIX.replace('<main commit>', base ?? '<main commit>')}   (commit generated outputs before testing the final candidate)`);
     for (const g of GENERATED) if (stale.some((r) => r.id === g.id)) out.push(`  ${n++}. ${g.fix.replace(CLOUD_DEPS_HINT, '')}`);

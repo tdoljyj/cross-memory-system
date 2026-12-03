@@ -36,9 +36,10 @@
 //     n parts --shard would make, at once in the one job (laneCount, runSelected). In a CI job it first reads the
 //     server's quarantine list (withQuarantine; an unreadable list is empty) and writes each flaky or quarantined test
 //     failure to $RUNNER_TEMP/clued-flaky-record (FLAKY_RECORD_DIR).
-//   node scripts/ci/ci-required-selection.mjs --run <suite> [--root <checkout>]
+//   node scripts/ci/ci-required-selection.mjs --run <suite> [--root <checkout>] [--shard <i>/<n>]
 //     runs one suite's commands (SUITE_COMMANDS) in the checkout at --root. In a CI job (on S) it reads the quarantine
-//     list and writes the record as --run-selected does (jobStart).
+//     list and writes the record as --run-selected does (jobStart). With --shard, only the i-th of n parts of that
+//     suite's own plan (planSuiteShards); only in a CI job (the boarding gate's whole-suite entries, affected-plan.mjs).
 //   node scripts/ci/ci-required-selection.mjs --write-known <suite> [--keep] [--root <checkout>]
 //     regenerates that suite's ci-known-failures.json entries from a real run
 //     (--keep also keeps the entries already listed).
@@ -71,7 +72,7 @@ import { clockGuardEnv, recordVerdict } from './test-clock-scan.mjs';
 const RESIDENT_AND_SOURCE = ['work/independent-ci-resident-v1/**', 'work/actions-hosted-migration/independent-ci-v1/**',
   'scripts/ci/**', 'scripts/runner/**', 'config/merge-admission-policy.json', '.gitleaks.toml'];
 
-// Select the registry checks for the R9 inputs, the reconcile source closure and
+// Select the registry checks for the reconcile source closure and
 // the component manifest. Generated outputs also select on their generators and inputs.
 // check-pinned-registries.test.mjs checks that every pinned file matches.
 export const PINNED_REGISTRY_PATHS = ['scripts/ci/**', 'scripts/runner/**', '.github/workflows/**', '.github/actions/ci-temporary-storage/**',
@@ -1324,6 +1325,25 @@ export function planShards(check, { root, env = process.env, platform = hostPlat
   const trusted = selectSuites(check, null, platform).suites;
   const added = candidateSuites(check, root, { platform, env }).map(({ id }) => id);
   return planSuiteShards([...trusted, ...added], { root, env, total, seconds, log });
+}
+
+// The seconds each of `total` shards of one suite would take: the suite's own shard plan (planSuiteShards, the plan
+// --run <suite> --shard i/n runs), each unit by the table, an untimed one by `untimed`. units counts the units (`every`
+// commands, which run on each shard, are none). Throws for an unknown suite or a list naming a file the checkout lacks
+// (PLAN-affected-whole-suite-timeout-20261203 §二 1: affected-plan.mjs weighs and splits whole-suite entries by it).
+export function suiteShardSeconds(id, { root, env = process.env, total = 1, seconds = new Map(), untimed = 1, log = () => {} } = {}) {
+  const steps = planSuiteShards([id], { root, env, total, seconds, log }).get(id);
+  const missing = steps.find((step) => step.missing);
+  if (missing) throw new ListedFilesMissing(id, missing.missing);
+  const loads = new Array(total).fill(0);
+  let units = 0;
+  for (const step of steps) {
+    for (const unit of step.units) {
+      loads[unit.shard - 1] += unit.timed ? unit.weight : untimed;
+      units += 1;
+    }
+  }
+  return { loads, units };
 }
 
 function shardTiming(file) {
@@ -2969,7 +2989,7 @@ export function writeShardSeconds(logs, { file = SHARD_SECONDS_PATH, log = conso
   return 0;
 }
 
-const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|clued-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> [--base <commit>] | --write-shard-seconds <log> [<log>...]';
+const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|clued-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] [--shard <i>/<n>] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> [--base <commit>] | --write-shard-seconds <log> [<log>...]';
 export const LOCAL_TIMEOUT_EXIT = 75;
 const LOCAL_INTERRUPTED_EXIT = 130;
 
@@ -3047,8 +3067,8 @@ async function main(argv, env = process.env) {
       console.error(`${error.message}\n${USAGE}`);
       return 2;
     }
-    if (!argv.includes('--run-selected') && !(argv.includes('--run') && env[CANDIDATE_PASS] === '1')) {
-      console.error(`--shard goes with --run-selected only\n${USAGE}`);
+    if (!argv.includes('--run-selected') && !argv.includes('--run')) {
+      console.error(`--shard goes with --run-selected or --run only\n${USAGE}`);
       return 2;
     }
     if (env.GITHUB_ACTIONS !== 'true') {
