@@ -31,7 +31,6 @@ import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admission.mjs';
 import { recordTrainFlaky } from './clued-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, layerOf, readPolicy } from './merge-admission-policy.mjs';
-import { queuedJobsElsewhere } from './allocation.mjs';
 import { sameTrainStatus, trainStatusPlan } from './clued-train-status.mjs';
 import { BOARDING_COMMENT_MARKER, RELEASE_COMMENT_MARKER, createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
@@ -202,7 +201,7 @@ const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admis
 // port that writes the boarding comment (null: no comment, the gate decides the same).
 // gate（块 V1）：每判完一个成员的上车门回调一次 { pr, headSha, lines }（lines 空即已过），拍末写列车状态检查用；缺省不回调。
 export async function hostedTrainTick({ transport, github, landing, job, layerOfPaths, executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT,
-  comments = null, clock = Date.now, live = () => {}, jobsQueued = async () => 0, gate = null }) {
+  comments = null, clock = Date.now, live = () => {}, gate = null }) {
   const config = transport?.config;
   if (typeof transport?.command !== 'function' || !config || typeof layerOfPaths !== 'function'
     || !(Number.isSafeInteger(executorAppId) && executorAppId > 0) || !Array.isArray(boarding) || boarding.length === 0)
@@ -225,7 +224,6 @@ export async function hostedTrainTick({ transport, github, landing, job, layerOf
         catch (e) { noteFailure(input?.pr ?? null, e); throw e; }
       } } : comments;
   const batchEffects = { ...sharedBatchEffects({ flat, landing, github, executorAppId }), sharedBatchSource: config.sharedBatchSource === true,
-    jobsQueued,
     verifyMember: input => hostedVerifyMember({ github, layerOfPaths, repository: config.repository, ...input }),
     boardMember: async input => {
       const verdict = await hostedBoardMember({ github, comments: gateComments, boarding, executorAppId, ...input });
@@ -313,7 +311,7 @@ export const HOSTED_TICK_PROGRESS_ACTIONS = Object.freeze(['batch_reserve', 'bat
   'staging_send', 'landing_send']);
 export async function hostedBeat({ actions, rpc, repository, log = console.log, transport, openTransport = null, github, landing, job, layerOfPaths,
   executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT, comments = null, clock = Date.now, live = () => {},
-  jobsQueued = async () => 0, event = null, status = null, runUrl = null }) {
+  event = null, status = null, runUrl = null }) {
   try { await recordTrainFlaky({ actions, rpc, repository, log }); }
   catch (e) { log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   // 循环前打开 transport 一次、各步共用；每步的本步动作记在 stepActions，全拍合并后的动作判 schedule_progress。
@@ -341,7 +339,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
     let result = null;
     for (let step = 0; step < HOSTED_TICK_MAX_STEPS; step++) {
       stepActions = [];
-      result = await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, comments, clock, live, jobsQueued,
+      result = await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, comments, clock, live,
         gate });
       steps.push({ stage10: result.stage10, stage8: result.stage8 ?? null, reason: result.reason ?? null, actions: [...stepActions] });
       for (const h of Array.isArray(result.facts?.held) ? result.facts.held : []) observed.held.set(`${h.pr}@${h.headSha}`, h);
@@ -540,19 +538,6 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
   });
 }
 
-// 列车推暂存前读排队作业。actionsPort 的根已是 repos/<仓库>，queuedJobsElsewhere 给的路由带全路径，这里去掉前缀再请求；
-// 原先原样拼接成 repos/<仓库>/repos/<仓库>/…，次次 404 读成 null，顶层批每拍让行（12-01 #1464/#1465 卡死）。
-export async function trainJobsQueued({ actions, repository }) {
-  const prefix = `repos/${repository}/`;
-  const api = async route => {
-    if (!route.startsWith(prefix)) return null;
-    try { return await actions.getJson(`/${route.slice(prefix.length)}`); } catch { return null; }
-  };
-  const jobs = await queuedJobsElsewhere(api, { repository, exceptPaths: ['.github/workflows/clued-train-hosted.yml',
-    '.github/workflows/clued-targeted-tests.yml'] });
-  return jobs === null ? null : jobs.length;
-}
-
 export async function main({ env = process.env, fetchImpl = globalThis.fetch, clock = Date.now } = {}) {
   const repository = env.GITHUB_REPOSITORY, repositoryId = Number(env.GITHUB_REPOSITORY_ID), workspace = env.GITHUB_WORKSPACE;
   const appId = Number(env.CLUED_ADMISSION_APP_ID), key = env.CLUED_ADMISSION_APP_PRIVATE_KEY;
@@ -579,12 +564,11 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
   const boarding = readable && Array.isArray(policy.boarding) ? policy.boarding : BOARDING_DEFAULT;
   // The boarding comment: the same App with pull_requests: write, in its own port (the reading port keeps read).
   const comments = createGitHubChecksPort({ ...app, includeCommentWrite: true });
-  const jobsQueued = () => trainJobsQueued({ actions, repository });
   const now = clock();
   const job = makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: repository, runId: hostedRunId(env), mode: 'on', onSince: iso(now),
     sweep: 'off', sourceManifestSha256: source, createdAt: iso(now) });
   const result = await hostedBeat({ actions, rpc, repository, openTransport: () => openHostedTransport({ rpc, repository, repositoryId,
-    sourceManifestSha256: source }), github, landing, job, layerOfPaths, executorAppId: appId, boarding, comments, clock, jobsQueued,
+    sourceManifestSha256: source }), github, landing, job, layerOfPaths, executorAppId: appId, boarding, comments, clock,
     event: env.GITHUB_EVENT_NAME ?? null,
     // 块 V1：列车状态检查由执行者 App 写（hosted 端口本就带 checks: write）；不在批时 details_url 指向本拍这次运行。
     status: github, runUrl: /^[0-9]{1,20}$/.test(env.GITHUB_RUN_ID ?? '')

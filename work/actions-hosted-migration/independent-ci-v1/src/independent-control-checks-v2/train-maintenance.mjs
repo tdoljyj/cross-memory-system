@@ -358,8 +358,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       if (!(batch?.batchId === dueBatch.batchId && batch?.generation > 0)) continue;
       if (typeof train.keepMember === 'function') for (const member of sharedTrainMembers(batch.members) ?? []) await train.keepMember(member);
       const progressed = await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command,
-        // 让行只对二分出来的第二半：没有父批的顶层批（含断在推暂存前、被下一拍重取的）不让行（12-01 #1464 卡死）。
-        policyVersion: pending.policy_version, clock, live, fx, isPrefix: !dueBatch.parentBatchId || dueBatch.isPrefix === true, ready: batch => {
+        policyVersion: pending.policy_version, clock, live, fx, ready: batch => {
           const [front] = batch.members;
           openFrontBatch = { pr: front.pr, headSha: front.headSha, claimId: front.claimId, baseSha: batch.baseSha,
             testSha: batch.testSha, testTree: batch.treeSha, since: isoOf(clock()), attempt: 1,
@@ -407,7 +406,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     const batch = await command('batch_reserve', { baseSha: mainSha, members: ready });
     if (batch?.batchId === batchKey(mainSha, ready, batch) && batch?.state === 'forming') {
       await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion: pending.policy_version,
-        clock, live, fx, isPrefix: true });
+        clock, live, fx });
     }
     return waiting();
   } catch (error) {
@@ -434,23 +433,35 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
     return required.has(job.name) && runsOfRequired(checks, { context: job.name, pin: ACTIONS_APP_ID }, testSha)
       .some(check => check.id === job.checkRunId);
   }
-  for (const repair of batch.requiredRunRecovery) {
-    if (!['sent', 'unknown'].includes(repair.state)) continue;
-    const old = batch.requiredRuns.filter(row => row.runId === repair.runId && row.attempt === repair.attempt - 1);
-    if (!old.length || !Object.hasOwn(TRAIN_STAGING_WORKFLOWS, old[0].platform)) continue;
-    const observed = await github.readTrainRun({ ...repair, testSha, workflow: TRAIN_STAGING_WORKFLOWS[old[0].platform] }).catch(() => null);
-    if (observed?.triggeringActorId !== repair.actorId) continue;
-    const jobs = observed.jobs.filter(job => observedJob(job) && old.some(row => row.checkName === job.name));
-    if (jobs.length !== old.length) continue;
-    await write('required_run_recovery_observe', { ...handle, runId: repair.runId, attempt: repair.attempt, actorId: repair.actorId, testSha,
-      jobs: jobs.map(job => ({ checkName: job.name, checkRunId: job.checkRunId })) });
-  }
+  const settle = async view => {
+    for (const repair of view.requiredRunRecovery ?? []) {
+      if (!['sent', 'unknown'].includes(repair.state)) continue;
+      const old = (view.requiredRuns ?? []).filter(row => row.runId === repair.runId && row.attempt === repair.attempt - 1);
+      if (!old.length || !Object.hasOwn(TRAIN_STAGING_WORKFLOWS, old[0].platform)) continue;
+      const observed = await github.readTrainRun({ ...repair, testSha, workflow: TRAIN_STAGING_WORKFLOWS[old[0].platform] }).catch(() => null);
+      if (observed?.triggeringActorId !== repair.actorId) continue;
+      const jobs = observed.jobs.filter(job => observedJob(job) && old.some(row => row.checkName === job.name));
+      if (jobs.length !== old.length) continue;
+      await write('required_run_recovery_observe', { ...handle, runId: repair.runId, attempt: repair.attempt, actorId: repair.actorId, testSha,
+        jobs: jobs.map(job => ({ checkName: job.name, checkRunId: job.checkRunId })) });
+    }
+  };
+  await settle(batch);
+  let adopted = false;
   for (const [platform, workflow] of Object.entries(TRAIN_STAGING_WORKFLOWS)) {
     const prior = batch.requiredRuns.filter(run => run.platform === platform);
     if (prior.some(run => run.attempt !== 1) || batch.requiredRunRecovery.some(repair => prior.some(run => run.runId === repair.runId))) continue;
     const runId = prior[0]?.runId ?? await github.readTrainStagingRun({ testSha, workflow }).catch(() => null);
     if (!Number.isSafeInteger(runId) || runId < 1) continue;
-    const observed = await github.readTrainRun({ runId, attempt: 1, testSha, workflow }).catch(() => null);
+    let unconfirmed = false;
+    const observed = await github.readTrainRun({ runId, attempt: 1, testSha, workflow })
+      .catch(error => { unconfirmed = error?.code === 'train_run_unconfirmed'; return null; });
+    // V0（PLAN-train-verdict-on-pr-20261203 §1.3，12-03 #1482）：登记的第 1 次尝试已不是当前尝试而服务端没有重跑记录——重跑发出了、
+    // 当拍没读到新尝试、没登记上。当前尝试是 github-actions[bot] 触发的第 2 次即补登记，同拍接着观察它；否则裁决永远读成 pending。
+    if (unconfirmed && prior.length) {
+      adopted = await adoptLandedRerun({ write, github, handle, batch, run: prior[0] }) !== null || adopted;
+      continue;
+    }
     if (!Number.isSafeInteger(observed?.actorId) || observed.actorId < 1) continue;
     for (const job of observed.jobs.filter(observedJob)) {
       if (prior.some(run => run.checkName === job.name)) continue;
@@ -459,8 +470,13 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
         checkName: job.name, checkRunId: job.checkRunId, appId: ACTIONS_APP_ID } });
     }
   }
+  const current = view => view?.batchId === batch.batchId && view.generation === batch.generation && view.testSha === testSha;
+  if (adopted) {
+    const view = await write('batch_read', { batchId: batch.batchId });
+    if (current(view)) await settle(view);
+  }
   const result = await write('batch_read', { batchId: batch.batchId });
-  return result?.batchId === batch.batchId && result.generation === batch.generation && result.testSha === testSha ? result : batch;
+  return current(result) ? result : batch;
 }
 
 // The shared train's ports over one transport, the same for every executor: a node's resident (main below) and the hosted
@@ -599,6 +615,19 @@ export function parallelBisectResult({ split, members, baseSha, batch, batchKey 
   return { prefix: split, suffix: split.sibling };
 }
 
+// A re-run of the failed jobs that landed while the server has no recovery row for it (the reply was unclear, or the new attempt
+// could not be read yet when it was sent): the registered attempt is no longer current and the next one was triggered by
+// github-actions[bot] (the workflow's own token, ours). Reserve+send its recovery row -> the send reply; any other shape -> null.
+async function adoptLandedRerun({ write, github, handle, batch, run }) {
+  const attempt = run.attempt + 1;
+  const retried = await github.readTrainRun({ runId: run.runId, attempt, testSha: batch.testSha,
+    workflow: TRAIN_STAGING_WORKFLOWS[run.platform] }).catch(() => null);
+  if (retried?.runAttempt !== attempt || retried.triggeringActorId !== GITHUB_ACTIONS_BOT_ID) return null;
+  const row = { ...handle, runId: run.runId, attempt, actorId: GITHUB_ACTIONS_BOT_ID, testSha: batch.testSha };
+  await write('required_run_recovery_reserve', row);
+  return write('required_run_recovery_send', row);
+}
+
 // 己″ 批级重试 (PLAN-ji2-gaps-20261201 §1): read the failed run's current attempt, re-run its failed jobs once via the workflow's
 // Actions token, then reserve+send the recovery row with the re-run's triggering actor (github-actions[bot]). A 4xx refusal that left
 // the run on attempt 1 means "no retry this batch": the caller bisects or kicks it out. Anything unclear is thrown and read again next tick.
@@ -612,14 +641,7 @@ export async function recoverRequiredRun({ command, github, handle, batch, run }
   } catch (error) {
     if (error?.code !== 'train_run_unconfirmed') throw error;
     // The original attempt is no longer current: the previous tick's rerun landed despite the unclear reply. Complete it if it was ours.
-    const retried = await read(attempt).catch(() => null);
-    if (retried?.runAttempt === attempt && retried.triggeringActorId === GITHUB_ACTIONS_BOT_ID) {
-      await command('required_run_recovery_reserve', { ...handle, runId: run.runId, attempt, actorId: GITHUB_ACTIONS_BOT_ID,
-        testSha: batch.testSha });
-      return command('required_run_recovery_send', { ...handle, runId: run.runId, attempt, actorId: GITHUB_ACTIONS_BOT_ID,
-        testSha: batch.testSha });
-    }
-    return 'undetermined';
+    return await adoptLandedRerun({ write: command, github, handle, batch, run }) ?? 'undetermined';
   }
   if (observed?.runAttempt !== run.attempt || observed?.status !== 'completed') return 'waiting';
   try {
@@ -630,7 +652,15 @@ export async function recoverRequiredRun({ command, github, handle, batch, run }
     if (still?.runAttempt === run.attempt) return 'refused';
     throw error;
   }
-  const retried = await read(attempt);
+  let retried;
+  try {
+    retried = await read(attempt);
+  } catch (error) {
+    // V0（12-03 #1482）：重跑已发出，GitHub 还没切到新一次尝试（或它的作业还列不全）。这一拍按“等待”收住，不抛；
+    // 下一拍 observeRequiredRuns 见登记的尝试已不是当前尝试，补登记（adoptLandedRerun）。
+    if (['train_run_unconfirmed', 'train_jobs_unconfirmed'].includes(error?.code)) return 'waiting';
+    throw error;
+  }
   if (retried?.runAttempt !== attempt || !Number.isSafeInteger(retried.triggeringActorId) || retried.triggeringActorId < 1) return 'waiting';
   await command('required_run_recovery_reserve', { ...handle, runId: run.runId, attempt, actorId: retried.triggeringActorId,
     testSha: batch.testSha });
@@ -638,8 +668,7 @@ export async function recoverRequiredRun({ command, github, handle, batch, run }
     testSha: batch.testSha });
 }
 
-async function processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready,
-  isPrefix = true }) {
+async function processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready }) {
   const members = sharedTrainMembers(batch.members);
   const alive = () => { live(); return Date.parse(batch.expiresAt) > clock(); };
   if (!members || !SHA.test(batch.baseSha ?? '') || !Number.isSafeInteger(batch.generation) || batch.generation < 1
@@ -803,11 +832,6 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
     }
     if (sealed.state === 'sealed' && typeof train.stageBatch === 'function'
       && (await github.readBranchHead('main')).sha === mainSha && alive()) {
-      // 第二半子批推暂存前看一次排队：前半刚推出、作业还没出现在队列里的那一瞬不算排队，可以同拍推；已经排上就留给下一拍。
-      if (isPrefix === false && typeof train.jobsQueued === 'function') {
-        const queued = await train.jobsQueued();
-        if (queued === null || queued > 0) return true;
-      }
       fx.n++;
       await train.stageBatch(sealed);
     }

@@ -116,7 +116,9 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   // required_run_recovery 那行因此永远到不了 settled（observeRequiredRuns 只在作业齐了才 observe）。
   retryCancelled = false,
   // retryQueued：重跑失败作业那一次（attempt 2）刚发出、还在排队，新作业尚未出现在 S 的检查里（旧的失败检查原样留着）。
-  retryQueued = false } = {}) {
+  retryQueued = false,
+  // rerunLag（V0，12-03 #1482 的形状）：重跑 POST 成功后 GitHub 还没切到第 2 次尝试，紧接着读第 2 次尝试抛一次 train_run_unconfirmed。
+  rerunLag = false } = {}) {
   const RULES = rulesFor(app);
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
@@ -137,8 +139,8 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   const log = [];
   const checks = new Map(), runOf = new Map(), temporary = new Map(), runAttempts = new Map();
   let nextCheck = 500, nextRun = 0, markers = 0, writes = 0;
-  let queuedJobs = 0;
   let flakyReady = false;
+  let lagging = false;
 
   // GitHub Actions starts the required runs on clued-train/staging: the four project checks start in progress, one Actions run per
   // platform. Nothing of the seal's App is on S (nobody ever publishes the seal).
@@ -204,8 +206,10 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       const platform = Object.keys(TRAIN_STAGING_WORKFLOWS).find(p => TRAIN_STAGING_WORKFLOWS[p] === workflow);
       return runOf.get(checks.get(testSha).find(c => c.platform === platform).id);
     },
+    // 同真实端口（src/github.mjs readTrainRun）：要读的尝试不是运行当前的尝试即抛 train_run_unconfirmed。
     async readTrainRun({ runId, attempt, testSha }) {
-      assert.equal(runAttempts.get(runId), attempt, `run ${runId} attempt`);
+      if (lagging && attempt >= 2) { lagging = false; throw Object.assign(new Error('train_run_unconfirmed'), { code: 'train_run_unconfirmed' }); }
+      if (runAttempts.get(runId) !== attempt) throw Object.assign(new Error('train_run_unconfirmed'), { code: 'train_run_unconfirmed' });
       return { actorId: 337003645, triggeringActorId: attempt >= 2 ? 41898282 : 337003645,
         status: retryQueued && attempt >= 2 ? 'queued' : 'completed', runAttempt: attempt,
         // 重跑那次被取消：attempt 2 上没有任何作业记录可观察（GitHub 记为 cancelled, unrun）。
@@ -217,6 +221,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     async rerunTrainRun({ runId }) {
       runAttempts.set(runId, 2);
       effects.reruns++;
+      if (rerunLag) lagging = true;
       if (retryQueued) return true;
       for (const check of [...checks.values()].flat())
         if (runOf.get(check.id) === runId && ['failure', 'cancelled', 'timed_out'].includes(check.conclusion)) Object.assign(check, retryCancelled
@@ -617,9 +622,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     statusPort, statusChecks, statusOf, queued, stagedMembers, extended, checks, cleanupPayloads,
     recordedFlaky, flakyActions,
     get writes() { return writes; },
-    get queuedJobs() { return queuedJobs; }, set queuedJobs(v) { queuedJobs = v; },
     get flakyReady() { return flakyReady; }, set flakyReady(v) { flakyReady = v; },
-    jobsQueued: async () => queuedJobs,
     // The S whose required runs are still going (pushed, or a failed job re-run), in push order.
     unfinished: () => [...checks].filter(([, list]) => list.some(c => c.status !== 'completed')).map(([testSha]) => testSha),
     get batch() { return state.batches[0] ?? null; }, get sibling() { return state.batches[1] ?? null; },
@@ -693,8 +696,7 @@ async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, land
   const before = w.log.length;
   const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: source });
   if (strictLog) assert.deepEqual(w.log.splice(before), ['role_probe']);
-  const args = { transport, github, landing, job: trainJob(source), layerOfPaths, comments: w.commentPort, clock, executorAppId: EXECUTOR,
-    jobsQueued: w.jobsQueued };
+  const args = { transport, github, landing, job: trainJob(source), layerOfPaths, comments: w.commentPort, clock, executorAppId: EXECUTOR };
   const tick = hostedEntry.hostedBeat ?? (async params => params.transport && hostedTrainTick(params));
   // 块 V1：status（列车状态检查端口）缺省不传，拍末不对账（节点入口没有这一步，bothEntries 比的是同一拍语义）；用例按需传 w.statusPort。
   const result = await tick({ ...args, actions: actions ?? w.flakyActions, rpc, repository: REPO, log, event,

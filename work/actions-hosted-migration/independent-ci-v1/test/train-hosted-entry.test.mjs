@@ -202,27 +202,9 @@ test('己″ ③ 两半都绿：前半落地、后半在新 main 上重新合成
   assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
 });
 
-test('己″ ④ 夹具里有排队中的作业：第二半不推，直到队列空', async t => {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const w = world({ app: EXECUTOR, members: FOUR, parallel: true });
-  w.queuedJobs = 1;
-  await hostedTick(w, []);
-  assert.equal(w.effects.staging.length, 1, '整批先推');
-  w.finish(w.refs.staging, 'red');
-  await hostedTick(w, []);
-  w.finish(w.refs.staging, 'red');
-  await hostedTick(w, []);
-  assert.equal(w.effects.staging.length, 2, '前半已推');
-  await hostedTick(w, []);
-  assert.equal(w.effects.staging.length, 2, '有排队中的作业时第二半不推');
-  w.queuedJobs = 0;
-  await hostedTick(w, []);
-  assert.equal(w.effects.staging.length, 3, '队列空后第二半才推');
-});
-
-// 12-01 #1464：封批那一拍在推暂存前断了（托管 RPC 500），留下没有父批的 sealed 批；之后每拍经 batch_acquire 重取它，服务端给的
-// isPrefix 是 false，被“第二半子批让行”的排队闸拦下，只要别处有排队作业就静默跳过，批一直推不出去。让行只对二分出来的第二半。
-test('己″ ⑤ 顶层批封批后那一拍断在推暂存前：下一拍重取它，有排队中的作业也照推暂存', async t => {
+// 12-01 #1464：封批那一拍在推暂存前断了（托管 RPC 500），留下没有父批的 sealed 批；之后每拍经 batch_acquire 重取它，必须照推暂存。
+// 块 F（任务 1c677eab）起推暂存前不再看排队作业（“第二半子批让行”已删）。
+test('己″ ⑤ 顶层批封批后那一拍断在推暂存前：下一拍重取它照推暂存', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR });
   const server = w.server;
@@ -235,10 +217,9 @@ test('己″ ⑤ 顶层批封批后那一拍断在推暂存前：下一拍重取
   assert.equal(w.batch?.state, 'sealed');
   assert.equal(w.batch?.parentBatchId ?? null, null);
   assert.equal(w.effects.staging.length, 0);
-  w.queuedJobs = 1;
   t.mock.timers.tick(91_000);
   await hostedTick(w, [], { strictLog: false });
-  assert.equal(w.effects.staging.length, 1, '重取的顶层批不给排队让行');
+  assert.equal(w.effects.staging.length, 1, '重取的顶层批照推暂存');
   assert.equal(w.refs.staging, w.effects.staging[0]);
 });
 
@@ -831,22 +812,6 @@ test('PR-A ② 待命时试铸落地令牌：铸不出则这一拍失败且原�
   assert.equal(failure(result), 'installation_permission_missing:contents,workflows');
 });
 
-test('庚″ 列车读排队作业走工作流令牌的 actionsPort：路由不重复 repos/<仓库> 前缀，读得出数（12-01 每拍让行卡死）', async () => {
-  const urls = [];
-  const fetchImpl = async url => {
-    urls.push(url);
-    const ok = /^https:\/\/api\.github\.com\/repos\/o\/r\/actions\/runs(\?|\/)/.test(url);
-    const body = url.includes('/jobs') ? { jobs: [{ status: 'queued' }, { status: 'in_progress' }] }
-      : url.includes('status=in_progress') ? { workflow_runs: [{ id: 7, path: '.github/workflows/hosted-required.yml' },
-        { id: 8, path: '.github/workflows/clued-train-hosted.yml' }] } : { workflow_runs: [] };
-    return { status: ok ? 200 : 404, json: async () => body };
-  };
-  const actions = hostedEntry.actionsPort({ token: 't', repository: 'o/r', fetchImpl });
-  assert.equal(typeof hostedEntry.trainJobsQueued, 'function');
-  assert.equal(await hostedEntry.trainJobsQueued({ actions, repository: 'o/r' }), 1);
-  assert.ok(urls.length === 3 && urls.every(url => !url.includes('/repos/o/r/repos/')), urls.join('\n'));
-});
-
 // 辛① (PLAN-train-generation-ref-20261202 §2.1、§4)：全新仓库起步——main = T，暂存与代次引用都不存在。首拍推暂存时用同一次
 // updateRefs 原子建出两条引用，代次链从 stage 标记起头（父 = 批的 base）。修前红：暂存仍不存在，拍结论却是成功。
 test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S 绿后下一拍 main = S、代次链到 land 标记', async t => {
@@ -1255,6 +1220,43 @@ test('C8 红的裁决超 60 分钟：先重跑一次，不按未定作废', asyn
   await hostedTick(w, []);
   assert.deepEqual(w.effects.cleanups, [], JSON.stringify(w.log));
   assert.equal(w.effects.reruns, 1, '先重跑一次');
+});
+
+// V0（PLAN-train-verdict-on-pr-20261203 §1.3、§4 V0，12-03 #1482）：重跑 POST 成功，紧接着读第 2 次尝试时 GitHub 还没切过去，
+// 抛一次 train_run_unconfirmed。修前红：这一拍红（抛在登记重跑之前），服务端没有重跑记录；此后登记的第 1 次尝试已不是当前尝试，
+// 裁决一律读成 pending，第 2 次尝试红了也不对分、不退队，只能等 60 分钟按“未定”作废。
+// 修后：这一拍按“等待”收住、不红；下一拍认出当前尝试是 github-actions[bot] 触发的重跑而服务端没有记录，补登记；第 2 次尝试红后
+// 同一拍即退队（单成员）或对分（两成员），不等 60 分钟。
+async function rerunLagCase(t, members) {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members, rerunLag: true });
+  await hostedTick(w, []);
+  const S = w.refs.staging;
+  w.finish(S, 'red');
+  const sent = await hostedTick(w, [], { full: true });
+  assert.equal(w.effects.reruns, 1, '重跑已发出');
+  assert.equal(hostedEntry.hostedTickFailure(sent), null, JSON.stringify(sent));
+  await hostedTick(w, []);
+  const repairs = (w.batch?.requiredRunRecovery ?? []).filter(r => r.attempt === 2);
+  assert.equal(repairs.length, 1, '下一拍有重跑记录：' + JSON.stringify(w.batch?.requiredRunRecovery));
+  assert.ok(w.log.includes('required_run_recovery_send'), JSON.stringify(w.log));
+  w.finish(S, 'red');
+  const after = await hostedTick(w, [], { full: true });
+  assert.equal(hostedEntry.hostedTickFailure(after), null, JSON.stringify(after));
+  assert.equal(w.effects.reruns, 1, '不再重跑');
+  return w;
+}
+
+test('V0 ① 重跑发出后读不到第 2 次尝试（单成员）：这一拍不红，下一拍补登记，第 2 次尝试红后同拍退队', async t => {
+  const w = await rerunLagCase(t, [MEMBERS[0]]);
+  assert.deepEqual(w.effects.kicked, [41], JSON.stringify(w.effects));
+  assert.deepEqual(w.effects.cleanups.map(([reason]) => reason), ['TRAIN_LANDING_CHECK_FAILED'], JSON.stringify(w.effects.cleanups));
+});
+
+test('V0 ② 重跑发出后读不到第 2 次尝试（两成员）：这一拍不红，下一拍补登记，第 2 次尝试红后同拍对分', async t => {
+  const w = await rerunLagCase(t, [MEMBERS[0], MEMBERS[1]]);
+  assert.equal(w.effects.bisects, 1, JSON.stringify(w.effects));
+  assert.deepEqual(w.effects.cleanups, [], JSON.stringify(w.effects.cleanups));
 });
 
 // C7⁗（独审 570c38dc 第 2 点）：运行都已结束而没有结论、时钟缺失，但这一拍 main 已前进：批按 RESIDENT_BASE_MOVED 回队列，
