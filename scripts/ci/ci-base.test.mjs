@@ -206,7 +206,7 @@ test('every job that resolves a base does it with the one ci-base.mjs step, befo
       }
     }
   }
-  assert.equal(jobs, 8, 'three Linux, one Windows, two hosted (gitleaks, contract-placement; block F removed the hosted suite jobs), two boarding (gitleaks, contract-placement)');
+  assert.equal(jobs, 10, 'three Linux, one Windows, two hosted (gitleaks, contract-placement; block F removed the hosted suite jobs), four boarding (gitleaks, contract-placement, affected-part, affected-part-windows)');
   assert.equal(bodies.size, 1, `one loader text:\n${[...bodies].join('\n---\n')}`);
   for (const { file, id, steps } of consumerJobs()) assert.ok(steps.some((s) => s.id === 'train-base'), `${file} ${id} runs suites without train-base`);
 });

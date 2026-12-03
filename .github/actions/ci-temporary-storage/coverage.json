@@ -1628,6 +1628,71 @@
           ],
           "retained_artifacts": [],
           "persistent_action_caches": []
+        },
+        "affected-plan": {
+          "mode": "job-temp",
+          "purpose": "application or repository control",
+          "action": "./trusted/.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "candidate",
+              "ref": "${{ github.event.pull_request.head.sha }}",
+              "repository": null
+            },
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "trusted",
+              "ref": "${{ github.event.pull_request.base.sha }}",
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "affected-part": {
+          "mode": "job-temp",
+          "purpose": "application or repository control",
+          "action": "./candidate/.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "candidate",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "affected-part-windows": {
+          "mode": "job-temp",
+          "purpose": "application or repository control",
+          "action": "./candidate/.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "candidate",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": [
+            "${{ runner.temp }}/clued-ci-mingit.zip"
+          ]
+        },
+        "affected-tests": {
+          "mode": "step-env",
+          "purpose": "application or repository control",
+          "action": null,
+          "checkout_sources": [],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
         }
       }
     },

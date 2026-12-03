@@ -579,15 +579,24 @@ class LongTermHostedTests(unittest.TestCase):
         self.assertEqual(report["status"], "PASS", report["violations"])
         self.assertEqual(policy.LONG_TERM_HOSTED_SOURCE, "3ba39ac0")
         # 戊′: and the boarding gate's three light checks, on the docker-capable hosted label. E1 (PLAN-pr-to-merge-latency-
-        # 20261202 §2): and the daily clued-vuln-scan registration of main's known dependency vulnerabilities.
+        # 20261202 §2): and the daily clued-vuln-scan registration of main's known dependency vulnerabilities. K7b (§2 A1):
+        # and the affected tests' four boarding jobs, their Windows group pinned to windows-2025.
         self.assertEqual({(file, job) for file, entry in policy.LONG_TERM_HOSTED_JOBS.items() for job in entry["jobs"]},
                          {(self.FILE, "tick"), ("clued-boarding.yml", "gitleaks"), ("clued-boarding.yml", "trivy"),
-                          ("clued-boarding.yml", "contract-placement"), ("clued-vuln-scan.yml", "scan")})
-        self.assertEqual(report["long_term_hosted_jobs"], 5)
+                          ("clued-boarding.yml", "contract-placement"), ("clued-boarding.yml", "affected-plan"),
+                          ("clued-boarding.yml", "affected-part"), ("clued-boarding.yml", "affected-part-windows"),
+                          ("clued-boarding.yml", "affected-tests"), ("clued-vuln-scan.yml", "scan")})
+        self.assertEqual(report["long_term_hosted_jobs"], 9)
         self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS,
                          {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04"})
-        for row in next(w for w in report["workflows"] if w["workflow"] == "clued-boarding.yml")["jobs"]:
-            self.assertEqual((row["runs_on"], row["long_term_hosted"]), ("ubuntu-24.04", True), row)
+        self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS,
+                         {("clued-boarding.yml", "affected-part-windows"): "windows-2025"})
+        self.assertEqual({(row["job"], row["runs_on"], row["long_term_hosted"])
+                          for row in next(w for w in report["workflows"] if w["workflow"] == "clued-boarding.yml")["jobs"]},
+                         {("gitleaks", "ubuntu-24.04", True), ("trivy", "ubuntu-24.04", True),
+                          ("contract-placement", "ubuntu-24.04", True), ("affected-plan", "ubuntu-24.04", True),
+                          ("affected-part", "ubuntu-24.04", True), ("affected-part-windows", "windows-2025", True),
+                          ("affected-tests", "ubuntu-24.04", True)})
         for row in next(w for w in report["workflows"] if w["workflow"] == "clued-vuln-scan.yml")["jobs"]:
             self.assertEqual((row["runs_on"], row["long_term_hosted"]), ("ubuntu-24.04", True), row)
         self.assertNotIn(self.FILE, policy.OWNER_DECISION_HOSTED_JOBS)
@@ -622,6 +631,30 @@ class LongTermHostedTests(unittest.TestCase):
                 reasons = [row["reason"] for row in report["violations"] if row["workflow"] == self.FILE]
                 self.assertTrue(any("must run on ubuntu-slim" in reason for reason in reasons), reasons)
                 self.assertTrue(any("long-term hosted job changed" in reason for reason in reasons), reasons)
+
+    def test_boarding_affected_jobs_are_pinned_to_their_runners(self):
+        # K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): the affected tests' Windows group is pinned to windows-2025
+        # (LONG_TERM_HOSTED_JOB_RUNNERS) and every other affected boarding job to the file's hosted label; swapping
+        # either label is rejected with the pinned runner named.
+        texts = self.real()
+        text = texts["clued-boarding.yml"]
+        windows = text.replace("    runs-on: windows-2025\n", "    runs-on: ubuntu-24.04\n", 1)
+        self.assertNotEqual(windows, text)
+        report = policy.evaluate_workflows({**texts, "clued-boarding.yml": windows})
+        self.assertEqual(report["status"], "FAIL")
+        reasons = [row["reason"] for row in report["violations"] if row.get("job") == "affected-part-windows"]
+        self.assertTrue(any("long-term hosted job must run on windows-2025" in reason for reason in reasons), reasons)
+        for job_id in ["affected-plan", "affected-part", "affected-tests"]:
+            with self.subTest(job=job_id):
+                at = text.index("  " + job_id + ":\n")
+                run_at = text.index("    runs-on: ubuntu-24.04\n", at)
+                changed = (text[:run_at] + "    runs-on: windows-2025\n"
+                           + text[run_at + len("    runs-on: ubuntu-24.04\n"):])
+                self.assertNotEqual(changed, text)
+                report = policy.evaluate_workflows({**texts, "clued-boarding.yml": changed})
+                self.assertEqual(report["status"], "FAIL")
+                reasons = [row["reason"] for row in report["violations"] if row.get("job") == job_id]
+                self.assertTrue(any("long-term hosted job must run on ubuntu-24.04" in reason for reason in reasons), reasons)
 
     def test_an_unregistered_hosted_job_or_changed_controls_fail(self):
         texts = self.real()
