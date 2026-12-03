@@ -70,7 +70,7 @@ if(process.env.CLUED_QUALIFICATION_RUNTIME_CHILD!=='1') {
     }};`},bundle:true,platform:'node',format:'esm',write:false});stop();
   let outbound=0;
   const runtime=new Miniflare({host:'127.0.0.1',port:0,cf:false,telemetry:{enabled:false},workers:[{
-    config:{name:'qualification-runtime-fixture',type:'worker',compatibilityDate:'2026-08-23',compatibilityFlags:['nodejs_compat'],
+    config:{name:'qualification-runtime-fixture',compatibilityDate:'2026-08-23',compatibilityFlags:['nodejs_compat'],
       manifest:{mainModule:'worker.js',modules:{'worker.js':{type:'esm',contents:outputFiles[0].text}}}},
     dev:{outboundService:{type:'fetcher',handler:async request=>{
       outbound++;
