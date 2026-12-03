@@ -33,15 +33,17 @@ drop function clued_private.ci_train_batch_limit_step_v1(clued_private.ci_train_
 drop function clued_private.ci_train_batch_limit_read_v1(uuid,uuid,bigint,text);
 drop table clued_private.ci_train_batch_limit_v1;
 
--- V2 1：退队留痕补批号、S 与失败运行证据。锚点是 M/20261203090000 写入的那句 release_note 的后半，次数 1。
+-- V2 1：退队留痕补批号、S、失败运行证据与待办行代次（generation：重新入队会加一，settled 只认本代写的留痕）。
+--   锚点是 M/20261203090000 写入的那句 release_note 的后半，次数 1。
 select pg_temp.settled_patch('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
 $a$'files',case when jsonb_typeof(payload->'changedFiles')='array' then payload->'changedFiles' else '[]'::jsonb end,'at',t)$a$,
 $r$'files',case when jsonb_typeof(payload->'changedFiles')='array' then payload->'changedFiles' else '[]'::jsonb end,'at',t,
-          'batchId',k,'testSha',batch.test_sha,
+          'batchId',k,'testSha',batch.test_sha,'generation',q.generation,
           'terminal',case when jsonb_typeof(payload->'terminal')='object' then payload->'terminal' end)$r$);
 
 -- V2 2：近 24 小时结清的成员。
---   released：托管入队、已退回、带 release_note（批清理退回的那三种原因才写它）的待办行；带原因、受保护文件、留痕原文，
+--   released：托管入队、已退回、带本代 release_note（批清理退回的那三种原因才写它；留痕的 generation 须等于待办行现在的
+--     generation——重新入队后又经别的路退回时旧留痕不算，没有 generation 的旧留痕也不算）的待办行；带原因、受保护文件、留痕原文，
 --     以及留痕里那一批的精简视图（列车渲染检查用到的几项：批号、base、S、父批、成员、登记的必需运行）。
 --   landed：随批落地（落地对账已结清）的成员；mainSha 是该批的 S（推送落地即 main 指向 S）。
 --   按时刻、PR 号排序；时刻取退回时刻或落地对账回执时刻。
@@ -60,7 +62,7 @@ language sql volatile set search_path='' as $$
     from clued_private.ci_train_work_v2 q
     where q.user_id=u and q.project_id=p and q.repository_id=repo_id and q.target_branch=branch
       and q.action='merge_queue_join' and q.state='released' and jsonb_typeof(q.release_note)='object'
-      and jsonb_typeof(q.release_note->'at')='string'
+      and jsonb_typeof(q.release_note->'at')='string' and q.release_note->>'generation'=q.generation::text
       and (q.release_note->>'at')::timestamptz>clock_timestamp()-interval '24 hours'
     union all
     select jsonb_build_object('pr',(m.member_value->>'pr')::bigint,'headSha',m.member_value->>'headSha','state','landed',
@@ -77,10 +79,27 @@ $$;
 revoke all on function clued_private.ci_train_settled_v1(uuid,uuid,bigint,text)
   from public,anon,authenticated,service_role,clued_worker_gateway;
 
--- V2 3：work_pending 对托管执行者答 settled（节点答空数组）。锚点是 M/20261202120000 S8 2 插入的 held 段开头，次数 1。
+-- V2 3：work_pending 对托管执行者答 settled（节点答空数组）。settled 是辅助对账，出错只能“不做”：子块兜住任何异常答空数组，
+--   不让整拍 work_pending 失败。
+--   锚点一：M/20261130150000 声明 hosted 的那行，次数 1；锚点二：M/20261202120000 S7 1 留下的 work_pending 返回句开头，次数 1；
+--   锚点三：M/20261202120000 S8 2 插入的 held 段开头，次数 1。
+select pg_temp.settled_patch('clued_private.ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)',
+$a$  hosted boolean:=clued_private.ci_train_is_executor_v1(n.node_id);$a$,
+$r$  hosted boolean:=clued_private.ci_train_is_executor_v1(n.node_id);
+  settled_rows jsonb:='[]'::jsonb;$r$);
+select pg_temp.settled_patch('clued_private.ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)',
+$a$    return projection||jsonb_build_object('status','ok','policy_version',cfg->>'policy_version',$a$,
+$r$    if hosted then
+      begin
+        settled_rows:=clued_private.ci_train_settled_v1(n.user_id,n.project_id,repo_id,branch);
+      exception when others then
+        settled_rows:='[]'::jsonb;
+      end;
+    end if;
+    return projection||jsonb_build_object('status','ok','policy_version',cfg->>'policy_version',$r$);
 select pg_temp.settled_patch('clued_private.ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)',
 $a$'held',case when hosted then coalesce(($a$,
-$r$'settled',case when hosted then clued_private.ci_train_settled_v1(n.user_id,n.project_id,repo_id,branch) else '[]'::jsonb end,
+$r$'settled',coalesce(settled_rows,'[]'::jsonb),
       'held',case when hosted then coalesce(($r$);
 
 drop function pg_temp.settled_patch(text,text,text,integer);

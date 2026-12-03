@@ -282,6 +282,41 @@ test('V2：随批落地的成员在 work_pending.settled 里为 landed，mainSha
   assert.deepEqual(fromNode.settled ?? [], [], JSON.stringify(fromNode.settled));
 });
 
+// V2 返修 R1：settled 只认本代退队写的留痕。修前：真红退队后重新入队、再经 merge_slot_return 退回（不写留痕），
+// settled 仍带回旧留痕的 TRAIN_LANDING_CHECK_FAILED，列车会在 PR 上补写错误的“已退队”。
+test('V2 R1：真红退队后重新入队、再经 merge_slot_return 退回，settled 不带旧留痕的 TRAIN_LANDING_CHECK_FAILED', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1870);
+  await redSolo(d, hx, item);
+  // 重新入队：照抄 ci_train_executor_enqueue_v1 的 on conflict 更新（generation 加一、state 回 completed、不清 release_note）。
+  // 不走 hostedVerify：同 head 退回后再入队现在撞 ci_train_work_v2 的 expires_at<=deadline_at（upsert 改 expires_at=t、不改
+  // deadline_at），答 not_queued——那是另一处缺陷，见 RESULT-v2.md 返修节。
+  await d.admin.query(`update clued_private.ci_train_work_v2 set generation=generation+1,state='completed',expires_at=deadline_at,
+      queue_settlement=jsonb_build_object('disposition','join','admitted_by','hosted'),queued_at=clock_timestamp()
+    where project_id=$1 and pr=$2 and action='merge_queue_join'`, [d.project, item.pr]);
+  assert.deepEqual((await d.command(hx, 'work_pending')).queue.map(entry => entry.pr), [item.pr], '重新入队后在队里');
+  assert.deepEqual((await s.joins()).filter(row => row.pr === item.pr).map(row => row.state), ['completed']);
+  const grant = await d.command(hx, 'queue_action_acquire', { ...item, purpose: 'merge_slot_return' });
+  assert.equal(grant.status, 'leased', JSON.stringify(grant));
+  const returned = await d.command(hx, 'merge_slot_return', { ...leaseOf(grant), evidence_digest: d.digest('PR_NOT_MERGEABLE') });
+  assert.notEqual(returned.status, 'rejected', JSON.stringify(returned));
+  assert.deepEqual((await s.joins()).filter(row => row.pr === item.pr).map(row => row.state), ['released']);
+  const settled = (await d.command(hx, 'work_pending')).settled ?? [];
+  assert.deepEqual(settled.filter(row => row.pr === item.pr && row.reason === 'TRAIN_LANDING_CHECK_FAILED'), [],
+    JSON.stringify(settled));
+});
+
+// V2 返修 R1b：settled 是辅助对账，出错只能“不做”。修前：ci_train_settled_v1 一抛错整个 work_pending 失败。
+test('V2 R1b：ci_train_settled_v1 抛错时 work_pending 仍答 ok，settled 为空数组', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  await d.admin.query(`create or replace function clued_private.ci_train_settled_v1(u uuid,p uuid,repo_id bigint,branch text)
+    returns jsonb language plpgsql set search_path='' as $$ begin raise exception 'settled_probe_failure'; end $$`);
+  const pending = await d.command(hx, 'work_pending').catch(error => ({ thrown: error.message }));
+  assert.deepEqual([pending.status, pending.settled], ['ok', []], JSON.stringify(pending));
+});
+
 test('丙′：队里只有 2 个而上限 5，批为 2 个成员，当拍就开、不等人凑批', async t => {
   const s = await setup(t, { nodes: 0 }), { d } = s;
   const hx = await d.hostedExecutor();
