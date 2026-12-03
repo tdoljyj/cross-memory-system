@@ -388,6 +388,8 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     if (ordered[0]?.position !== 1 || !ordered.every(row => Number.isSafeInteger(row.position) && row.position > 0
       && Number.isSafeInteger(row.sequence) && row.sequence >= 0)) return waiting();
     const ready = [];
+    // 叠批块 2（PLAN-train-overlap-batch-20261203 §3，丙）：本批已收成员改的受保护文件。
+    const takenProtected = new Set();
     for (const row of ordered.slice(0, max)) {
       const [member] = sharedTrainMembers([row]) ?? [];
       if (!member || ready.some(m => m.pr === member.pr || m.headSha === member.headSha)) break;
@@ -401,8 +403,14 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
         return waiting();
       }
       if (!observation.ready) break;
+      // 丙：受保护层成员不再一进批就截断。观察结果带受保护路径数组时（托管路线），与本批已收成员的受保护路径不相交就继续收；
+      // 相交的留队、不退回（跳过它，后面的照收）。合成后的逐文件核对（processSharedBatch 的 protectedFilesChanged）照旧兜底。
+      // 不带路径数组的（节点路线）照旧：受保护成员进批即截断。
+      const protectedPaths = Array.isArray(observation.protectedPaths) ? observation.protectedPaths : null;
+      if (protectedPaths?.some(file => takenProtected.has(file))) continue;
       ready.push(member);
-      if (row.solo === true || observation.protectedLayer === true) break;
+      for (const file of protectedPaths ?? []) takenProtected.add(file);
+      if (row.solo === true || observation.protectedLayer === true && protectedPaths === null) break;
     }
     if (!ready.length || (await github.readBranchHead('main')).sha !== mainSha) return waiting();
     const batch = await command('batch_reserve', { baseSha: mainSha, members: ready });

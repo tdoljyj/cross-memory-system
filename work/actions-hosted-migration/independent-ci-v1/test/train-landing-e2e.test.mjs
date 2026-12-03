@@ -3005,3 +3005,85 @@ test('parked-front N2: the front alone fails transiently at stage 1 in attempt 1
   assert.ok(decisions.slice(second[0] + 1).includes('TRAIN_FRONT_ATTEMPTS_USED'), diag);
   assert.ok(!decisions.slice(second[0] + 1).includes('TRAIN_FRONT_BATCH_RUNNING'), `running after the reopen: ${diag}`);
 });
+
+// 叠批块 2（PLAN-train-overlap-batch-20261203 §3，丙）：受保护层成员不再一进批就截断。托管路线（观察结果带受保护路径数组）同批内
+// 受保护路径不相交就继续收，相交的留队、不退回；节点路线（不带路径数组）照旧截断。合成后的逐文件核对兜底不变。
+// 这几条在托管入口与节点入口共用的离线世界（train-world.mjs）上跑真实的一拍。
+import { world as trainWorld, hostedTick as trainHostedTick, nodeTick as trainNodeTick, MEMBERS as TRAIN_MEMBERS, EXECUTOR as TRAIN_EXECUTOR,
+  NOW as TRAIN_NOW } from './train-world.mjs';
+const PROTECTED_X = 'scripts/ci/x.mjs', PROTECTED_Y = 'scripts/ci/y.mjs';
+const trainLayer = paths => (paths.some(p => p.startsWith('scripts/ci/')) ? 'protected' : 'code');
+
+test('叠批块 2 ①：两个受保护 PR 路径不相交 -> 一拍成 2 成员批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
+  const w = trainWorld({ app: TRAIN_EXECUTOR, paths: { 41: [PROTECTED_X], 42: [PROTECTED_Y, 'apps/clued-cloud/lib/pr-42.ts'] },
+    headFiles: { 41: { [PROTECTED_X]: 'blob h41' }, 42: { [PROTECTED_Y]: 'blob h42' } } });
+  assert.deepEqual(await trainHostedTick(w, [], { layerOfPaths: trainLayer }), { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
+  assert.deepEqual(w.effects.batches, [[41, 42]]);
+  assert.deepEqual(w.stagedMembers, [[41, 42]]);
+  assert.deepEqual(w.effects.returned, []);
+  assert.deepEqual(w.effects.cleanups, []);
+});
+
+test('叠批块 2 ②：两个受保护 PR 改同一受保护文件 -> 批里只有第一个，第二个留队不退回', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
+  const w = trainWorld({ app: TRAIN_EXECUTOR, paths: { 41: [PROTECTED_X], 42: [PROTECTED_Y, PROTECTED_X] },
+    headFiles: { 41: { [PROTECTED_X]: 'blob h41' }, 42: { [PROTECTED_X]: 'blob h42', [PROTECTED_Y]: 'blob h42 y' } } });
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer });
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.deepEqual(w.stagedMembers, [[41]]);
+  assert.deepEqual(w.effects.returned, [], '相交的成员不退回');
+  assert.deepEqual(w.effects.cleanups, []);
+  assert.deepEqual(w.queued.map(m => m.pr), [41, 42], '第二个留在队里');
+  assert.equal(w.comments.has(42), false);
+});
+
+test('叠批块 2 ②b：相交的留队，排在它后面、路径不相交的受保护 PR 照样进同一批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
+  const third = Object.freeze({ ...TRAIN_MEMBERS[1], pr: 43, headSha: createHash('sha1').update('head 43').digest('hex'),
+    claimId: '00000003-2222-4333-8444-555555555555' });
+  const w = trainWorld({ app: TRAIN_EXECUTOR, members: [...TRAIN_MEMBERS, third],
+    paths: { 41: [PROTECTED_X], 42: [PROTECTED_X], 43: [PROTECTED_Y] },
+    headFiles: { 41: { [PROTECTED_X]: 'blob h41' }, 42: { [PROTECTED_X]: 'blob h42' }, 43: { [PROTECTED_Y]: 'blob h43' } } });
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer });
+  assert.deepEqual(w.effects.batches, [[41, 43]]);
+  assert.deepEqual(w.effects.returned, []);
+  assert.deepEqual(w.queued.map(m => m.pr), [41, 42, 43]);
+});
+
+test('叠批块 2 ③：2 成员批合成后某成员的受保护文件与其 head 不同 -> 照旧清理并退回该成员，写明文件；另一个留队重组', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
+  const w = trainWorld({ app: TRAIN_EXECUTOR, paths: { 41: [PROTECTED_X], 42: [PROTECTED_Y] }, behind: [42],
+    headFiles: { 41: { [PROTECTED_X]: 'blob h41' }, 42: { [PROTECTED_Y]: 'blob h42' } }, mainFiles: { [PROTECTED_Y]: 'blob changed on main' } });
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer });
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 42]]);
+  assert.deepEqual(w.effects.returned, [42]);
+  assert.deepEqual(w.cleanupPayloads[0].changedFiles, [PROTECTED_Y]);
+  assert.match(w.comments.get(42)?.body ?? '', /scripts\/ci\/y\.mjs/);
+  assert.deepEqual(w.effects.batches, [[41, 42], [41]]);
+  assert.deepEqual(w.stagedMembers, [[41]], '漂移的 S 没有推上暂存');
+});
+
+test('叠批块 2 ④：节点路线（观察结果不带受保护路径）行为不变，受保护成员进批即截断', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
+  const w = trainWorld({ paths: { 41: [PROTECTED_X], 42: [PROTECTED_Y] } });
+  await trainNodeTick(w, { protectedPrs: [41, 42] });
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.deepEqual(w.effects.returned, []);
+  // 对照：同一世界里两个都不是受保护层时，节点路线一拍成 2 成员批（证明上面的 1 成员批是截断造成的）。
+  const plain = trainWorld();
+  await trainNodeTick(plain);
+  assert.deepEqual(plain.effects.batches, [[41, 42]]);
+});
+
+test('叠批块 2 ⑤：相交留队的 PR 不会一直被挡：前一个的单成员批确认红踢出后，同一拍就为它组出新批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
+  const w = trainWorld({ app: TRAIN_EXECUTOR, paths: { 41: [PROTECTED_X], 42: [PROTECTED_X] } });
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer });
+  assert.deepEqual(w.effects.batches, [[41]]);
+  w.finish(w.refs.staging, 'red');
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer });
+  assert.deepEqual(w.effects.kicked, [41]);
+  assert.deepEqual(w.effects.batches, [[41], [42]]);
+  assert.deepEqual(w.effects.returned, []);
+});
