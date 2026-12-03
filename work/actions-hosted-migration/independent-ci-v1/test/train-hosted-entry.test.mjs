@@ -117,8 +117,8 @@ test('H7 托管入口与节点入口：S 上必需检查全绿，main 恰更新�
     return [first, await tick()];
   });
   // 同拍循环（块 C1）后一拍走多步：这一拍第一步落地（stage8 SETTLED，见 log 的 landing_send 与 effects.main），
-  // 第二步收尾认领、无事可做，返回的是最后一步的结论（规划第 1 节第 6 条：主字段是“在等什么”，每步做了什么在 steps）。
-  assert.deepEqual(run.results.map(r => [r.stage10, r.stage8]), [['TRAIN_FRONT_BATCH_RUNNING', null], ['TRAIN_FRONT_BATCH_RUNNING', null]]);
+  // 第二步收尾认领、无事可做，返回的是最后一步的结论；项 A 后最后一步按重读的待办走，队已空即 NO_FRONT（规划第 1 节第 6 条：主字段是“在等什么”，每步做了什么在 steps）。
+  assert.deepEqual(run.results.map(r => [r.stage10, r.stage8]), [['TRAIN_FRONT_BATCH_RUNNING', null], ['NO_FRONT', null]]);
   assert.deepEqual(run.effects.batches, [[41, 42]]);
   assert.equal(run.effects.staging.length, 1);
   assert.deepEqual(run.effects.main, run.effects.staging);
@@ -262,8 +262,8 @@ test('己′ ① 唯一执行者：没有节点在班、心跳全停，终版规
   assert.equal(w.effects.staging.length, 1);
   w.finish(w.refs.staging, 'green');
   const second = await hostedTick(w, []);
-  // 同拍循环后这一拍第一步落地（SETTLED）、第二步收尾认领后无事可做，返回的是最后一步的结论；落地证据是下面的 effects.main。
-  assert.deepEqual(second, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
+  // 同拍循环后这一拍第一步落地（SETTLED）、第二步收尾认领后无事可做，返回的是最后一步的结论（项 A 后队已空即 NO_FRONT）；落地证据是下面的 effects.main。
+  assert.deepEqual(second, { stage10: 'NO_FRONT', stage8: null });
   assert.deepEqual(w.effects.main, w.effects.staging);
   assert.equal(w.refs.main, w.effects.staging[0]);
   assert.ok(w.log.includes('landing_send') && w.log.includes('landing_reconcile'));
@@ -461,8 +461,8 @@ test('返修 M2 坏代码 reserve 后抛错：自救拍（另一份代码）在�
   assert.deepEqual(w.effects.batches, [[41, 42]]);
   assert.equal(w.effects.staging.length, 1);
   assert.deepEqual(w.effects.main, w.effects.staging);
-  // 同拍循环后落地那拍的第一步是 SETTLED、第二步收尾后无事可做，返回最后一步的结论（落地证据是上面的 effects.main）。
-  assert.deepEqual(results, [{ stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }]);
+  // 同拍循环后落地那拍的第一步是 SETTLED、第二步收尾后无事可做，返回最后一步的结论（项 A 后队已空即 NO_FRONT；落地证据是上面的 effects.main）。
+  assert.deepEqual(results, [{ stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null }, { stage10: 'NO_FRONT', stage8: null }]);
 });
 
 // 戊′ 上车门 (v3 §2.2, §6 卡点一): six cases, each red before 戊′.
@@ -841,8 +841,8 @@ test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S
   // S 绿后的下一拍：main = S；代次 = land 标记，其父 = stage 标记。
   w.finish(S, 'green');
   const second = await hostedTick(w, []);
-  // 同拍循环（块 C1）：这一拍第一步落地（SETTLED）、第二步收尾认领后无事可做，返回最后一步的结论；main = S 是下面的证据。
-  assert.deepEqual(second, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
+  // 同拍循环（块 C1）：这一拍第一步落地（SETTLED）、第二步收尾认领后无事可做，返回最后一步的结论（项 A 后队已空即 NO_FRONT）；main = S 是下面的证据。
+  assert.deepEqual(second, { stage10: 'NO_FRONT', stage8: null });
   assert.equal(w.refs.main, S);
   const landMarker = w.refs.generation;
   assert.notEqual(landMarker, stageMarker);
@@ -923,9 +923,9 @@ test('辛② 成员 PR 的 base.sha 是旧提交：照常落地，main 前进到
   w.finish(S, 'green');
   const result = await hostedTick(w, [], { full: true });
   assert.notEqual(hostedEntry.hostedTickFailure(result), 'BLOCKED:TRAIN_BATCH_CHANGED', JSON.stringify(result));
-  // 同拍循环（块 C1）：落地在这一拍第一步（SETTLED），返回值是最后一步的结论；main 前进到 S 是下面的证据。
+  // 同拍循环（块 C1）：落地在这一拍第一步（SETTLED），返回值是最后一步的结论（项 A 后队已空即 NO_FRONT）；main 前进到 S 是下面的证据。
   assert.equal(result.steps[0].stage8, 'SETTLED', JSON.stringify(result.steps));
-  assert.deepEqual([result.stage10, result.stage8], ['TRAIN_FRONT_BATCH_RUNNING', null]);
+  assert.deepEqual([result.stage10, result.stage8], ['NO_FRONT', null]);
   assert.equal(w.refs.main, S, 'main 前进到 S');
 });
 
@@ -939,9 +939,9 @@ test('辛③a bypass 名单隐藏（guard never、其余 always）：照常落�
   const S = w.refs.staging;
   w.finish(S, 'green');
   const result = await hostedTick(w, [], { full: true });
-  // 同拍循环（块 C1）：落地在这一拍第一步（SETTLED），返回值是最后一步的结论。
+  // 同拍循环（块 C1）：落地在这一拍第一步（SETTLED），返回值是最后一步的结论（项 A 后队已空即 NO_FRONT）。
   assert.equal(result.steps[0].stage8, 'SETTLED', JSON.stringify(result.steps));
-  assert.deepEqual([result.stage10, result.stage8], ['TRAIN_FRONT_BATCH_RUNNING', null], JSON.stringify(result.missing ?? null));
+  assert.deepEqual([result.stage10, result.stage8], ['NO_FRONT', null], JSON.stringify(result.missing ?? null));
   assert.equal(w.refs.main, S, 'main 前进到 S');
 });
 
@@ -2021,4 +2021,23 @@ test('V1 返修 R2 等上车门的成员：每拍 runUrl 不同，内容没变�
   await hostedTick(w, [], beat(3));
   assert.equal(w.statusPort.writes, writes, '只差本拍运行链接：不重写');
   assert.equal(w.statusOf(a.pr, a.headSha).details_url, `https://github.com/${REPO}/actions/runs/801/attempts/1`);
+});
+
+// 项 A（PLAN-train-f-leftovers-20261203）：批循环后改读最后一次 work_pending（refreshed），删 progressedAny。
+// 修前红：前批在这一步收尾结清（claim_adopt 完成）后，runSharedTrain 按 progressedAny 返回等待；claim_adopt 不算推进，同拍循环
+// 就此停下，排队的成员要等下一个事件才组批。
+test('项 A 一次 runSharedTrain 内前批结清后，同一次调用发出 batch_reserve', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [...MEMBERS] });
+  const late = w.queued.splice(1, 1)[0];
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, [[41]]);
+  w.queued.push(late);
+  w.finish(w.refs.staging, 'green');
+  const beat = await hostedTick(w, [], { full: true });
+  const adopt = beat.steps.find(step => step.actions.includes('claim_adopt'));
+  assert.ok(adopt, JSON.stringify(beat.steps));
+  assert.ok(adopt.actions.includes('batch_reserve'), JSON.stringify(beat.steps));
+  assert.equal(w.effects.main.length, 1);
+  assert.deepEqual(w.effects.batches, [[41], [42]]);
 });

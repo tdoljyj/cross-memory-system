@@ -350,7 +350,6 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     const dueBatches = pending.work.filter(item => item.action === 'batch_acquire');
     const receiveMax = trainLanding.batchChain === true ? BATCH_MAX_LIMIT : 1;
     const seenBatches = new Set();
-    let progressedAny = false;
     while (dueBatches.length) {
       const dueBatch = dueBatches.shift();
       if (!HASH.test(dueBatch.batchId ?? '') || !Number.isSafeInteger(dueBatch.member_count)
@@ -359,7 +358,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       const batch = await command('batch_acquire', { batchId: dueBatch.batchId });
       if (!(batch?.batchId === dueBatch.batchId && batch?.generation > 0)) continue;
       if (typeof train.keepMember === 'function') for (const member of sharedTrainMembers(batch.members) ?? []) await train.keepMember(member);
-      const progressed = await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command,
+      await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command,
         policyVersion: pending.policy_version, clock, live, fx, ready: batch => {
           const [front] = batch.members;
           openFrontBatch = { pr: front.pr, headSha: front.headSha, claimId: front.claimId, baseSha: batch.baseSha,
@@ -367,12 +366,14 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
             ...(batch.members.length > 1 ? { members: batch.members.map(({ pr, headSha }) => ({ pr, headSha })) } : {}) };
         } });
       if (openFrontBatch) return facts('OPEN_FRONT_BATCH');
-      progressedAny ||= progressed === true;
       const refreshed = await pendingWork();
       if (refreshed.policy_version !== policyVersion || refreshed.batch_max < max) return waiting();
+      // 项 A（PLAN-train-f-leftovers-20261203）：循环后按最后一次读到的待办走，不再凡有进展就收手。前批在这一步结清（落地收尾、
+      // 作废、踢出）时 active_batch 已为假，同一次调用接着组下一批；批仍未结（发起重跑、重跑读不到、推暂存前 main 已动）时
+      // active_batch 仍为真，照旧等待。
+      pending = refreshed;
       dueBatches.push(...refreshed.work.filter(item => item.action === 'batch_acquire' && !seenBatches.has(item.batchId)));
     }
-    if (progressedAny) return waiting();
     const firstQueue = pending.work.find(item => item.action === 'merge_queue_join');
     if (firstQueue) {
       await evaluateSharedQueue({ item: firstQueue, job, github, admission, train, command, live, clock });

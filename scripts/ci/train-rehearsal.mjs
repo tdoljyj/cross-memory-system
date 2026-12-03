@@ -16,11 +16,13 @@
 //     --trace n   只打印前 n 条每拍决定（附录 B 的 notable 过滤：有动作的拍与 cron/wake 拍）
 //     --json      只输出一行 JSON 汇总（判据不过的条目写到 stderr）
 //   输出：每拍决定表（时刻、触发来源、拍的返回 code、本拍动作、队、批）与一行 JSON 汇总（附录 B 的全部字段，另加
-//   §6.4 叠批触发条件要的 mergesPerDay 与 waitingPrevBatchShare）；判据不过打印哪几条没过并 process.exitCode = 1。
+//   §6.4 叠批触发条件要的 mergesPerDay 与 waitingPrevBatchShare，V3 的 statusMissing/statusMissingPrs、redReruns 与
+//   unjudgedMaxMin）；判据不过打印哪几条没过并 process.exitCode = 1。
+//   每拍都带列车状态检查端口（夹具的 statusPort，生产的拍末对账 reconcileTrainStatus 照样跑），终态读成员 head 上的那一条。
 //
 //   import { rehearse, judge } from './train-rehearsal.mjs';
 //     await rehearse(options)  跑一场演练，返回汇总对象（options 同命令行，另可给 onRow(row) 收每拍决定）
-//     judge(summary)           纯函数：{ ok, failed: [没过的判据名] }（notLanded、noProgress3、p90、mainStall）
+//     judge(summary)           纯函数：{ ok, failed: [没过的判据名] }（notLanded、noProgress3、p90、mainStall、trainStatus、redRerun 等）
 //
 // 假服务端只支持一个顶层批（叠批只在 parallel 的二分里出现一个 sibling），叠批的收益仍只在蒙特卡洛里评估（§5.3）。
 import { boardingRun, EXECUTOR, hostedTick, iso, sha, world } from '../../work/actions-hosted-migration/independent-ci-v1/test/train-world.mjs';
@@ -74,7 +76,7 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
     const bad = new Set(), arrivedAt = new Map(), landedAt = new Map(), kickedAt = new Map();
     // 漂移链：origin[重推 PR] = 原 PR；driftOf[漂移 PR] = 它改了谁的文件；returnedAt/commentsOk 记退回与退回评论。
     const origin = new Map(), driftOf = new Map(), returnedAt = new Map(), authorDue = new Set();
-    let commentsOk = 0, lostEv = 0, driftOwed = 0;
+    let commentsOk = 0, lostEv = 0, redReruns = 0;
     // 事件表：arrive / check / wake / tick，按虚拟时刻取最早。
     const Q = [];
     const push = (t, kind, data = {}) => { Q.push({ t: Math.round(t), kind, ...data }); Q.sort((a, b) => a.t - b.t); };
@@ -132,9 +134,14 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
     // 重跑失败作业（只剩无结论的那些会被重跑，如卡死判 cancelled）：那一次 attempt 的失败/取消检查重新在跑，按模型再排一次完成
     // （卡死的按 P_HANG 重掷）。
     const origRerun = w.github.rerunTrainRun, origReadRun = w.github.readTrainRun;
+    // redReruns（V3；PLAN-train-fail-fast-20261203 第 4 节）：被重跑的作业里有终结红（带终结步骤的 failure）就记一次——红应当拍
+    // 踢出或对分，不做批级重跑。
+    const terminalRed = (c) => c.conclusion === 'failure' && (c.steps ?? []).some((s) => s.name === 'Confirm merge train test failure');
     w.github.rerunTrainRun = async (a) => {
       const before = [...w.checks.values()].flat().filter((c) => ['failure', 'cancelled', 'timed_out'].includes(c.conclusion)).map((c) => c.id);
+      const red = [...w.checks.values()].flat().filter(terminalRed).map((c) => c.id);
       const r = await origRerun(a);
+      if ([...w.checks.values()].flat().some((c) => red.includes(c.id) && c.status === 'in_progress')) redReruns++;
       for (const [testSha, list] of w.checks) for (const c of list) if (before.includes(c.id) && c.status === 'in_progress') {
         const d = model(c.name);
         runnerMin += d;
@@ -163,7 +170,7 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
       const rpc = [];
       const c0 = w.effects.cleanups.length, m0 = w.effects.main.length, s0 = w.effects.staging.length, b0 = w.effects.bisects, r0 = w.effects.reruns;
       let res;
-      try { res = await hostedTick(w, rpc, { full: true, strictLog: false, ...(DRIFT ? { layerOfPaths: layerByPath } : {}) }); }
+      try { res = await hostedTick(w, rpc, { full: true, strictLog: false, status: w.statusPort, ...(DRIFT ? { layerOfPaths: layerByPath } : {}) }); }
       catch (e) { res = { stage10: 'THROW', reason: String(e?.message ?? e).slice(0, 200) }; }
       for (const b of [w.batch, w.sibling]) if (b && !b.checksStartedAt && b.state === 'waiting_checks') b.checksStartedAt = iso(vnow);
       const what = [w.effects.main.length > m0 ? '落地' : '', w.effects.bisects > b0 ? '二分' : '', w.effects.reruns > r0 ? '重跑失败作业' : '',
@@ -193,6 +200,21 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
     const work = () => w.queued.length > 0 || w.openBatchCount() > 0;
     const inFlight = () => [...w.checks.values()].flat().some((c) => c.status !== 'completed');
     let prevT = START, tChecks = 0, tIdleWork = 0, queueMs = 0, waitingMs = 0, idleCur = 0, idleMax = 0;
+    // 最长无结论时间（V3）：一个在等检查的 S，从可出结论（必需检查都已结束，或已有一项终结红）到列车动手（落地、踢出、对分、
+    // 作废，或发起重跑使检查重新在跑）的最长间隔。每个事件处理完记一次；跑完仍没动手的算到最后时刻。
+    const unjudgedSince = new Map();
+    let unjudgedMax = 0;
+    const closeUnjudged = (s) => { unjudgedMax = Math.max(unjudgedMax, vnow - unjudgedSince.get(s)); unjudgedSince.delete(s); };
+    const trackUnjudged = () => {
+      const open = new Set([w.batch, w.sibling].filter((b) => b?.state === 'waiting_checks' && b.testSha).map((b) => b.testSha));
+      for (const s of open) {
+        const list = w.checks.get(s) ?? [];
+        const due = list.length > 0 && (list.every((c) => c.status === 'completed') || list.some(terminalRed));
+        if (due && !unjudgedSince.has(s)) unjudgedSince.set(s, vnow);
+        else if (!due && unjudgedSince.has(s)) closeUnjudged(s);
+      }
+      for (const s of [...unjudgedSince.keys()]) if (!open.has(s)) closeUnjudged(s);
+    };
     while (Q.length) {
       const ev = Q.shift();
       if (ev.t > START + HORIZON) break;
@@ -228,15 +250,15 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
         } else {
           arrivedAt.set(pr, vnow);
           if (rnd() < P_BAD) bad.add(pr);
-          // 漂移到达（附录 C）：队首未落地的 PR 改一个 scripts/ci/ 文件，本 PR 改同一个文件的不同 blob，构成真实漂移。
-          // 抽中漂移而前面没有未落地的 PR（队空）时欠着，记到下一个前面有 PR 的到达上：漂移率按到达算，不随列车快慢漏掉
-          // （R4 去掉批级重跑后队更浅，固定种子下抽中的漂移常落在队空时，场景就没漂移可演）。
+          // 漂移到达（附录 C；项 A，PLAN-train-f-leftovers-20261203）：漂移目标是前面第一个未落地的 PR；前面没有（队空）就取最近
+          // 一个已落地的 PR——它改的文件已在 main 上。目标改一个 scripts/ci/ 文件，本 PR 改同一个文件的不同 blob，构成真实漂移。
+          // 漂移率按到达算，不随列车快慢漏掉（R4 去掉批级重跑后队更浅，只认未落地目标时固定种子下抽中的漂移常落在队空时）。
           if (DRIFT) {
-            const ahead = w.queued.filter((x) => !landedAt.has(x.pr));
-            if (rnd() < DRIFT) driftOwed++;
-            if (driftOwed > 0 && ahead.length) {
-              driftOwed--;
-              const a = ahead[0].pr, f = 'scripts/ci/f' + pr + '.mjs';
+            const ahead = w.queued.find((x) => !landedAt.has(x.pr));
+            const lastLanded = [...landedAt].reduce((p, c) => (p && p[1] > c[1] ? p : c), null);
+            const a = ahead?.pr ?? lastLanded?.[0];
+            if (rnd() < DRIFT && a !== undefined) {
+              const f = 'scripts/ci/f' + pr + '.mjs';
               headFiles[a] = { ...(headFiles[a] ?? {}), [f]: 'blob a' + a };
               headFiles[pr] = { [f]: 'blob b' + pr };
               paths[pr] = [f];
@@ -274,8 +296,10 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
         if (mode === 'self5' && work()) wantTick(vnow + 4 * MIN, 'self-5min');
         if (WAKES && work()) { const at = Math.round(inFlight() ? vnow + 31 * MIN : vnow + 5 * MIN); wakeAt = at; push(at, 'wake', {}); }
       }
+      trackUnjudged();
       if (landedAt.size + kickedAt.size === arr.length && !work()) break;
     }
+    for (const s of [...unjudgedSince.keys()]) closeUnjudged(s);
     // main 最长停滞：有 PR 在等期间，两次落地之间（或等到跑完）的最大间隔（§5.2 的口径）。
     const lands = [...new Set(landedAt.values())].sort((a, b) => a - b);
     let ms = 0;
@@ -284,6 +308,15 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
       const next = lands.find((t) => t > a) ?? vnow;
       ms = Math.max(ms, next - Math.max(a, prevLand));
     }
+    // V3（PLAN-train-verdict-on-pr-20261203 §4）：每个成员的终态在它的 head 上都有一条对应的 kooyumi-train-status（取最新一条）：
+    // 落地 completed/success、landed；踢出与退回 completed/failure、released。
+    const terminals = [...[...landedAt.keys()].map((pr) => [pr, 'landed', 'success']),
+      ...[...kickedAt.keys()].map((pr) => [pr, 'released', 'failure']), ...[...returnedAt.keys()].map((pr) => [pr, 'released', 'failure'])];
+    const statusMissingPrs = terminals.filter(([pr, state, conclusion]) => {
+      const m = members.find((x) => x.pr === pr);
+      const st = m ? w.statusOf(pr, m.headSha) : null;
+      return !(st?.status === 'completed' && st.conclusion === conclusion && st.json?.state === state);
+    }).map(([pr]) => pr);
     // 落地时间按原始 PR 算（附录 C 的 fin）：重推链落地即算原 PR 落地；漂移 PR 的延迟进 driftLat。
     const fin = (pr) => { for (const [r, o] of origin) if (o === pr && landedAt.has(r)) return landedAt.get(r); return landedAt.get(pr); };
     const done = [], driftLat = [];
@@ -314,6 +347,8 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
       workNothingRunning: Math.round(tIdleWork / MIN), noProgress3: stalls.length,
       mergesPerDay: Math.round((done.length / virtualDays) * 100) / 100,
       waitingPrevBatchShare: queueMs > 0 ? Math.round((waitingMs / queueMs) * 10000) / 10000 : 0,
+      statusMissing: statusMissingPrs.length, statusMissingPrs: statusMissingPrs.slice(0, 10), redReruns,
+      unjudgedMaxMin: Math.round(unjudgedMax / MIN),
     };
   } finally {
     Date.now = realNow;
@@ -324,6 +359,9 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
 //   base ：全部落地或按规则踢出、零次无声停住、P90 不超过 30 分、main 最长停滞不超过 75 分（P90 为 null 算不过）。
 //   drift：notLanded；每次退回都有评论且至少退回一次（driftComment）；漂移 PR 的 P90 不超过 80 分（driftP90）。
 //   loss ：notLanded；最长无声不超过 35 分（silence）。
+//   三个场景都判（V3）：每个终态成员都有对应的列车状态检查（trainStatus，statusMissing 为 0）；红不做批级重跑、当拍踢出或对分
+//   （redRerun，redReruns 为 0；PLAN-train-fail-fast-20261203 第 4 节改 converged 的“红：重跑失败作业一次”）。缺字段算不过。
+//   最长无结论时间（unjudgedMaxMin）只输出，不设门槛。
 export function judge(summary) {
   const scenario = SCENARIOS.includes(summary?.scenario) ? summary.scenario : 'base';
   const failed = [];
@@ -338,6 +376,8 @@ export function judge(summary) {
     if (!(Number.isFinite(summary.p90) && summary.p90 <= 30)) failed.push('p90');
     if (!(Number.isFinite(summary.mainStall) && summary.mainStall <= 75)) failed.push('mainStall');
   }
+  if (summary.statusMissing !== 0) failed.push('trainStatus');
+  if (summary.redReruns !== 0) failed.push('redRerun');
   return { ok: failed.length === 0, failed };
 }
 
