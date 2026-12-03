@@ -42,10 +42,14 @@ const NEXT_RELEASED = Object.freeze({
   OWNER_REVIEW_REQUIRED: '受保护层改动缺 Grant。门开出确认链接后由 Owner 确认，再重跑准入。',
 });
 // 块 A（PLAN-train-drift-automerge-20261203 §2）：合成后受保护文件漂移退回由列车同一拍带起（update-branch＋kooyumi-main-merge 证明）；
-// 块 C 之后结论不写 PR 评论，写在这里（退回成员旧 head 的下一步）。合成冲突与合成前预判退回不带起，照上面的通用下一步。
+// 块 C 之后结论不写 PR 评论，写在这里（退回成员旧 head 的下一步）。叠批块 1 的合成前漂移预判退回同样带起；合成冲突不带起，照上面的
+// 通用下一步。块 A 独审返修 4：unconfirmed（update-branch 已答 202，只是 60 秒内没读到新 head）时 main 已在合入，新 head 上没有证明，
+// 持有者要做的是对新 head 授权，不是自己再合 main。
 const nextBroughtUp = bringUp => bringUp.result === 'merged' && SHA.test(bringUp.mergedHeadSha ?? '')
   ? `列车已自动把 main 合入本 PR：新 head ${short(bringUp.mergedHeadSha)}。授权沿用、准入与入队自动进行，无需动作。`
-  : `自动合入 main 未成：${String(bringUp.reason ?? bringUp.result ?? 'error').slice(0, 400)}。请合入 main 后推新提交重新入队。`;
+  : bringUp.result === 'unconfirmed'
+    ? 'GitHub 已受理合入 main（update-branch），正在合入；新 head 出现后上面没有合入证明，对新 head 授权即可重新入队。'
+    : `自动合入 main 未成：${String(bringUp.reason ?? bringUp.result ?? 'error').slice(0, 400)}。请合入 main 后推新提交重新入队。`;
 const NEXT_HELD = '重新认领并授权本提交，再重跑准入。';
 const NEXT_BOARDING = '以上各项满足后下一拍自动上车。有未通过项：修好推新提交，或在本 head 上把该检查重跑转绿。';
 const NEXT_NONE = '无需动作，列车自动推进。';
