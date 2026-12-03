@@ -75,7 +75,7 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
     // 漂移链：origin[重推 PR] = 原 PR；driftOf[漂移 PR] = 它改了谁的文件；returnedAt/commentsOk 记退回与退回评论。
     const origin = new Map(), driftOf = new Map(), returnedAt = new Map(), authorDue = new Set();
     let commentsOk = 0, lostEv = 0;
-    // 事件表：arrive / check / grace / wake / tick，按虚拟时刻取最早。
+    // 事件表：arrive / check / wake / tick，按虚拟时刻取最早。
     const Q = [];
     const push = (t, kind, data = {}) => { Q.push({ t: Math.round(t), kind, ...data }); Q.sort((a, b) => a.t - b.t); };
     arr.forEach((m, i) => push(START + m * MIN, 'arrive', { pr: 1000 + i }));
@@ -120,10 +120,9 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
         steps: red ? [{ name: 'Confirm merge train test failure', status: 'completed', conclusion: 'success' }] : [] });
       c._flaky = ev.concl === 'flaky';
       const sameRun = w.checks.get(ev.sha).filter((x) => (x.platform === 'windows') === (c.platform === 'windows'));
-      // 一个平台的运行全结束：workflow_run 事件触发一拍；红的再给 5 分钟宽限（宽限是模块内常量，靠事件模拟）。
+      // 一个平台的运行全结束：workflow_run 事件触发一拍（块 F 起红没有宽限，当拍处理）。
       if (sameRun.every((x) => x.status === 'completed')) {
         wantTick(vnow + 5000, 'workflow_run:' + (c.platform === 'windows' ? 'windows' : 'linux'));
-        if (red) push(vnow + 5 * MIN + 1000, 'grace', {});
       }
     };
     // 重跑失败作业：那一次 attempt 的失败/取消检查重新在跑，按模型再排一次完成（flaky 的这次跑绿；卡死的按 P_HANG 重掷）。
@@ -243,7 +242,6 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
         wantTick(vnow + 5000, 'workflow_run:admission');
         wantTick(vnow + 13 * MIN, 'workflow_run:hosted-required(PR)');
       } else if (ev.kind === 'check') finishCheck(ev);
-      else if (ev.kind === 'grace') { if (SMART) wantTick(vnow, 'wake:grace'); }
       else if (ev.kind === 'wake') { if (wakeAt === ev.t) wantTick(vnow, 'wake:deadline'); }
       else if (ev.kind === 'tick') {
         tickPlanned = tickPlanned.filter((x) => x !== ev.t);

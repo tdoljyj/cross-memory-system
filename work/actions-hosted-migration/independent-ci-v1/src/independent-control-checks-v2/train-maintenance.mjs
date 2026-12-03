@@ -358,8 +358,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       if (!(batch?.batchId === dueBatch.batchId && batch?.generation > 0)) continue;
       if (typeof train.keepMember === 'function') for (const member of sharedTrainMembers(batch.members) ?? []) await train.keepMember(member);
       const progressed = await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command,
-        // 让行只对二分出来的第二半：没有父批的顶层批（含断在推暂存前、被下一拍重取的）不让行（12-01 #1464 卡死）。
-        policyVersion: pending.policy_version, clock, live, fx, isPrefix: !dueBatch.parentBatchId || dueBatch.isPrefix === true, ready: batch => {
+        policyVersion: pending.policy_version, clock, live, fx, ready: batch => {
           const [front] = batch.members;
           openFrontBatch = { pr: front.pr, headSha: front.headSha, claimId: front.claimId, baseSha: batch.baseSha,
             testSha: batch.testSha, testTree: batch.treeSha, since: isoOf(clock()), attempt: 1,
@@ -407,7 +406,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     const batch = await command('batch_reserve', { baseSha: mainSha, members: ready });
     if (batch?.batchId === batchKey(mainSha, ready, batch) && batch?.state === 'forming') {
       await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion: pending.policy_version,
-        clock, live, fx, isPrefix: true });
+        clock, live, fx });
     }
     return waiting();
   } catch (error) {
@@ -638,8 +637,7 @@ export async function recoverRequiredRun({ command, github, handle, batch, run }
     testSha: batch.testSha });
 }
 
-async function processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready,
-  isPrefix = true }) {
+async function processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready }) {
   const members = sharedTrainMembers(batch.members);
   const alive = () => { live(); return Date.parse(batch.expiresAt) > clock(); };
   if (!members || !SHA.test(batch.baseSha ?? '') || !Number.isSafeInteger(batch.generation) || batch.generation < 1
@@ -803,11 +801,6 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
     }
     if (sealed.state === 'sealed' && typeof train.stageBatch === 'function'
       && (await github.readBranchHead('main')).sha === mainSha && alive()) {
-      // 第二半子批推暂存前看一次排队：前半刚推出、作业还没出现在队列里的那一瞬不算排队，可以同拍推；已经排上就留给下一拍。
-      if (isPrefix === false && typeof train.jobsQueued === 'function') {
-        const queued = await train.jobsQueued();
-        if (queued === null || queued > 0) return true;
-      }
       fx.n++;
       await train.stageBatch(sealed);
     }

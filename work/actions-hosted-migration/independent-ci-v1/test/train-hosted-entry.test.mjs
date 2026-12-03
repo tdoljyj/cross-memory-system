@@ -202,27 +202,9 @@ test('己″ ③ 两半都绿：前半落地、后半在新 main 上重新合成
   assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
 });
 
-test('己″ ④ 夹具里有排队中的作业：第二半不推，直到队列空', async t => {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const w = world({ app: EXECUTOR, members: FOUR, parallel: true });
-  w.queuedJobs = 1;
-  await hostedTick(w, []);
-  assert.equal(w.effects.staging.length, 1, '整批先推');
-  w.finish(w.refs.staging, 'red');
-  await hostedTick(w, []);
-  w.finish(w.refs.staging, 'red');
-  await hostedTick(w, []);
-  assert.equal(w.effects.staging.length, 2, '前半已推');
-  await hostedTick(w, []);
-  assert.equal(w.effects.staging.length, 2, '有排队中的作业时第二半不推');
-  w.queuedJobs = 0;
-  await hostedTick(w, []);
-  assert.equal(w.effects.staging.length, 3, '队列空后第二半才推');
-});
-
-// 12-01 #1464：封批那一拍在推暂存前断了（托管 RPC 500），留下没有父批的 sealed 批；之后每拍经 batch_acquire 重取它，服务端给的
-// isPrefix 是 false，被“第二半子批让行”的排队闸拦下，只要别处有排队作业就静默跳过，批一直推不出去。让行只对二分出来的第二半。
-test('己″ ⑤ 顶层批封批后那一拍断在推暂存前：下一拍重取它，有排队中的作业也照推暂存', async t => {
+// 12-01 #1464：封批那一拍在推暂存前断了（托管 RPC 500），留下没有父批的 sealed 批；之后每拍经 batch_acquire 重取它，必须照推暂存。
+// 块 F（任务 1c677eab）起推暂存前不再看排队作业（“第二半子批让行”已删）。
+test('己″ ⑤ 顶层批封批后那一拍断在推暂存前：下一拍重取它照推暂存', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR });
   const server = w.server;
@@ -235,10 +217,9 @@ test('己″ ⑤ 顶层批封批后那一拍断在推暂存前：下一拍重取
   assert.equal(w.batch?.state, 'sealed');
   assert.equal(w.batch?.parentBatchId ?? null, null);
   assert.equal(w.effects.staging.length, 0);
-  w.queuedJobs = 1;
   t.mock.timers.tick(91_000);
   await hostedTick(w, [], { strictLog: false });
-  assert.equal(w.effects.staging.length, 1, '重取的顶层批不给排队让行');
+  assert.equal(w.effects.staging.length, 1, '重取的顶层批照推暂存');
   assert.equal(w.refs.staging, w.effects.staging[0]);
 });
 
@@ -829,22 +810,6 @@ test('PR-A ② 待命时试铸落地令牌：铸不出则这一拍失败且原�
     { code: 'installation_permission_missing:contents,workflows' }); } };
   const result = await hostedTick(scaffold, [], { github, landing, full: true });
   assert.equal(failure(result), 'installation_permission_missing:contents,workflows');
-});
-
-test('庚″ 列车读排队作业走工作流令牌的 actionsPort：路由不重复 repos/<仓库> 前缀，读得出数（12-01 每拍让行卡死）', async () => {
-  const urls = [];
-  const fetchImpl = async url => {
-    urls.push(url);
-    const ok = /^https:\/\/api\.github\.com\/repos\/o\/r\/actions\/runs(\?|\/)/.test(url);
-    const body = url.includes('/jobs') ? { jobs: [{ status: 'queued' }, { status: 'in_progress' }] }
-      : url.includes('status=in_progress') ? { workflow_runs: [{ id: 7, path: '.github/workflows/hosted-required.yml' },
-        { id: 8, path: '.github/workflows/clued-train-hosted.yml' }] } : { workflow_runs: [] };
-    return { status: ok ? 200 : 404, json: async () => body };
-  };
-  const actions = hostedEntry.actionsPort({ token: 't', repository: 'o/r', fetchImpl });
-  assert.equal(typeof hostedEntry.trainJobsQueued, 'function');
-  assert.equal(await hostedEntry.trainJobsQueued({ actions, repository: 'o/r' }), 1);
-  assert.ok(urls.length === 3 && urls.every(url => !url.includes('/repos/o/r/repos/')), urls.join('\n'));
 });
 
 // 辛① (PLAN-train-generation-ref-20261202 §2.1、§4)：全新仓库起步——main = T，暂存与代次引用都不存在。首拍推暂存时用同一次
