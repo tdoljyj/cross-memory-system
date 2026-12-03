@@ -499,10 +499,10 @@ class HostedScaffoldTests(unittest.TestCase):
         report = policy.evaluate_workflows(texts)
         self.assertEqual(report["status"], "PASS", report["violations"])
         # Task 7ed7aa16: the migrate-on-main plan job is the sixteenth. Block F (task 1c677eab): hosted-required.yml's nine heavy
-        # suite jobs are gone, seven left.
-        self.assertEqual(report["hosted_scaffold_jobs"], 7)
-        self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"hosted-required.yml", "clued-front-main-merge-hosted.yml",
-                                                              "clued-targeted-tests.yml", "clued-migrate-on-main.yml"})
+        # suite jobs are gone, seven left. Task f44b11aa: clued-front-main-merge-hosted.yml's two jobs are deleted, five left.
+        self.assertEqual(report["hosted_scaffold_jobs"], 5)
+        self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"hosted-required.yml", "clued-targeted-tests.yml",
+                                                              "clued-migrate-on-main.yml"})
         names = set()
         for filename in policy.HOSTED_SCAFFOLD_JOBS:
             _, jobs, _ = policy.split_workflow(texts[filename])
@@ -512,8 +512,7 @@ class HostedScaffoldTests(unittest.TestCase):
                 self.assertEqual(policy.classify_route(filename, job_id, policy.job_fields(block))[0], "hosted", (filename, job_id))
                 names |= policy.job_check_names(job_id, policy.job_fields(block))
         self.assertEqual(names, {"hosted-gitleaks", "hosted-trivy", "hosted-contract-placement",
-                                 "hosted-scaffold-phase", "hosted-clued-front-main-merge", "hosted-targeted-tests",
-                                 "hosted-migrate-plan"})
+                                 "hosted-targeted-tests", "hosted-migrate-plan"})
         self.assertFalse(names & policy.REQUIRED_CHECK_NAMES)
 
     def test_targeted_tests_have_no_self_hosted_route(self):
@@ -540,11 +539,6 @@ class HostedScaffoldTests(unittest.TestCase):
                 report = policy.evaluate_workflows({**texts, "hosted-required.yml": changed})
                 self.assertEqual(report["status"], "FAIL")
                 self.assertTrue(any(reason in row["reason"] for row in report["violations"]), report["violations"])
-        front = texts["clued-front-main-merge-hosted.yml"]
-        renamed = front.replace("    name: hosted-scaffold-phase\n", "    name: scaffold-phase\n", 1)
-        self.assertNotEqual(renamed, front)
-        report = policy.evaluate_workflows({**texts, "clued-front-main-merge-hosted.yml": renamed})
-        self.assertTrue(any("check name only" in row["reason"] for row in report["violations"]), report["violations"])
         removed = {name: body for name, body in texts.items() if name != "hosted-required.yml"}
         report = policy.evaluate_workflows(removed)
         self.assertTrue(any("removed hosted scaffold job must be deleted" in row["reason"] for row in report["violations"]))

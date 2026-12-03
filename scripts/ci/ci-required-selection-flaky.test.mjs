@@ -20,7 +20,7 @@ const DIR = 'work/actions-hosted-migration/independent-ci-v1/test';
 const ADMISSION_FILES = ['scripts/ci/clued-work-admission.test.mjs', 'scripts/ci/merge-admission-policy.test.mjs',
   'scripts/ci/merge-admission-policy-file.test.mjs', 'scripts/ci/clued-release-grant.test.mjs', 'scripts/ci/clued-release-door.test.mjs',
   'scripts/runner/clued-runner-job-started.test.mjs', 'scripts/runner/clued-runner-hook-loader.test.mjs', 'scripts/runner/install-hook-loader.test.mjs',
-  'scripts/ci/clued-merge-slot-ci.test.mjs', 'scripts/ci/clued-front-main-merge.test.mjs'];
+  'scripts/ci/clued-merge-slot-ci.test.mjs'];
 
 const git = (root, ...args) => {
   const result = spawnSync('git', ['-c', 'user.name=Clued Test', '-c', 'user.email=clued-test@example.invalid', '-c', 'core.autocrlf=false',

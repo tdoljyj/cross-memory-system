@@ -113,6 +113,9 @@ test('five original workflow blocks preserve exact accepted successors and added
       ["# the event. Only a fresh PR completion or a fresh Owner dispatch may\n# enter the job that holds write credentials. A pull request\n", "# the event. The job's condition uses the event only to skip runs of push and\n# schedule events, which are never a pull request's head. A pull request\n"],
     ],
     'clued-work-admission.yml': [
+      // Task f44b11aa: #1493 stopped posting kooyumi-merge-slot, so the app-check step no longer receives the slot state.
+      ["          ADMISSION_MODE: ${{ steps.admit.outputs.admission_mode }}\n          ADMISSION_CLAIM_ID: ${{ steps.admit.outputs.claim_id }}\n",
+       "          ADMISSION_MODE: ${{ steps.admit.outputs.admission_mode }}\n          # Owner Decision 2ea795e4: the kooyumi-merge-slot check on the same\n          # head. A head that contains the base branch's tip passes it only\n          # while its claim holds the merge slot; an empty state fails it.\n          ADMISSION_MERGE_SLOT: ${{ steps.admit.outputs.merge_slot }}\n          ADMISSION_MERGE_SLOT_REF: ${{ steps.admit.outputs.merge_slot_ref }}\n          ADMISSION_MERGE_SLOT_UNTIL: ${{ steps.admit.outputs.merge_slot_until }}\n          ADMISSION_MERGE_SLOT_TIP: ${{ steps.admit.outputs.merge_slot_tip }}\n          ADMISSION_CLAIM_ID: ${{ steps.admit.outputs.claim_id }}\n          ADMISSION_BASE_REF: ${{ github.event.pull_request.base.ref }}\n"],
       // K4 dedupe (task 638cd484, PLAN-pr-to-merge-latency-20261202 s2 D): exact current blocks and the exact
       // pre-K4 text each replaced. Per-job concurrency keeps the unchanged group expression.
       ["# the check only when the pull request's base changed (K4 dedupe): the\n# admission reads neither the title nor the body, so a rename or body edit is\n# skipped; the hourly\n", "# the check when the PR body (and so the trailer) changes; the hourly\n"],
