@@ -4129,12 +4129,21 @@ test('--shard takes i/n with 1 <= i <= n, splits --run-selected only and runs on
   const cli = (...args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), ...args],
     { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '' } });
   for (const [args, message] of [[['--run-selected', 'ci-suites', '--shard', '3/2'], /--shard takes i\/n/],
-    [['--run', 'retrigger-counter', '--shard', '1/2'], /--shard goes with --run-selected only/],
+    [['--run', 'retrigger-counter', '--shard', '1/2'], /--shard runs only in a CI job/],
     [['--run-selected', 'ci-suites', '--shard', '1/2'], /--shard runs only in a CI job/]]) {
     const result = cli(...args);
     assert.equal(result.status, 2, `${args.join(' ')}: ${result.stdout}${result.stderr}`);
     assert.match(result.stderr, message);
   }
+  // PLAN-affected-whole-suite-timeout-20261203 §二 2：上车门的整跑项用 --run <suite> --shard i/n 拆开跑。CI 作业里它过了 --shard 的
+  // 入口检查，停在后面的基线检查（这里不给 CI_BASE_SHA），不再报 --shard 只配 --run-selected。
+  const ciEnv = { ...process.env, GITHUB_ACTIONS: 'true' };
+  delete ciEnv.CI_BASE_SHA;
+  const inCi = spawnSync(process.execPath, [path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), '--run', 'retrigger-counter', '--shard', '1/2'],
+    { encoding: 'utf8', env: ciEnv });
+  assert.equal(inCi.status, 2, `${inCi.stdout}${inCi.stderr}`);
+  assert.doesNotMatch(inCi.stdout + inCi.stderr, /goes with --run-selected only/);
+  assert.match(inCi.stdout, /CI_BASE_SHA/);
 });
 
 // Review of f574bab16 (REVIEW-hosted-speed-b3-20261124). Each shard selects on its own: one whose list of changed files
