@@ -163,7 +163,7 @@ import {createStorageGoogleMetadataBatch} from './worker/storage-google-metadata
 export default {async fetch(){try {const api=createStorageGoogleMetadataBatch({access_token:'synthetic-batch-access',signal:AbortSignal.timeout(20000)});return Response.json(await api.getFiles(['a','b']));}catch{return Response.json({denied:true});}}};`},bundle:true,platform:"node",format:"esm",write:false});
   let redirect=false,calls=0;
   const runtime=new Miniflare({host:"127.0.0.1",port:0,cf:false,telemetry:{enabled:false},workers:[{
-    config:{name:"batch-runtime-fixture",type:"worker",compatibilityDate:"2026-08-23",compatibilityFlags:["nodejs_compat","global_fetch_strictly_public"],manifest:{mainModule:"worker.js",modules:{"worker.js":{type:"esm",contents:outputFiles[0].text}}}},
+    config:{name:"batch-runtime-fixture",compatibilityDate:"2026-08-23",compatibilityFlags:["nodejs_compat","global_fetch_strictly_public"],manifest:{mainModule:"worker.js",modules:{"worker.js":{type:"esm",contents:outputFiles[0].text}}}},
     dev:{outboundService:{type:"fetcher",handler:async request=>{
       calls++;assert.equal(request.url,"https://www.googleapis.com/batch/drive/v3");assert.equal(request.method,"POST");
       assert.equal(request.headers.get("authorization"),"Bearer synthetic-batch-access");
