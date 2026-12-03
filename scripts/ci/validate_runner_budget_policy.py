@@ -406,9 +406,13 @@ HOSTED_SCAFFOLD_JOBS = {
 # 戊′ (§1.3 二甲, §2.2): the boarding gate's light checks (clued-boarding.yml: gitleaks, trivy, contract-placement on each
 # pull request's head) run on hosted machines for a public repository; gitleaks and trivy run Docker, which ubuntu-slim does
 # not have, so that file's jobs run on LONG_TERM_HOSTED_RUNNERS' label, the same as hosted-required.yml's light jobs.
+# K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): the affected tests' Windows group (clued-boarding.yml) runs on windows-2025.
 LONG_TERM_HOSTED_SOURCE = "3ba39ac0"
 LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
 LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04"}
+# K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): one job of a long-term hosted workflow on another hosted label: the
+# affected tests' Windows group is windows-2025. A job this table does not name stays on LONG_TERM_HOSTED_RUNNERS.
+LONG_TERM_HOSTED_JOB_RUNNERS = {("clued-boarding.yml", "affected-part-windows"): "windows-2025"}
 LONG_TERM_HOSTED_JOBS = {
     "clued-train-hosted.yml": {
         # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
@@ -422,11 +426,22 @@ LONG_TERM_HOSTED_JOBS = {
     "clued-boarding.yml": {
         # E1（PLAN-pr-to-merge-latency-20261202 §2）: the trivy job scans the PR's base and head and judges only the new
         # HIGH/CRITICAL findings (was control 9cae55bb…, trivy 8de51f1f…; gitleaks and contract-placement keep their bytes).
+        # K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）: the affected tests' four boarding jobs join the pin
+        # (control unchanged; gitleaks, trivy and contract-placement keep their bytes).
+        # K7b 返修（REVIEW-k7b-20261203 必须改 1–8）: three affected jobs take the fixes — the npm cache path, the
+        # declared Git step and the clued-cloud lockfile install, the train-base steps (a step no longer sets
+        # CI_BASE_SHA), the plan's origin/main ref and conditional --root hand-off, and the PowerShell plan unpack
+        # (was affected-plan 1eef55d9…, affected-part 20b0f518…, affected-part-windows 8dfd0b0e…; control, gitleaks,
+        # trivy, contract-placement and affected-tests keep their bytes).
         "control_sha256": "baaac23d2686b95c726369f325cc1221db0096a9413176772209fa384c51a787",
         "jobs": {
             "gitleaks": "500793777df0ebdcd22e47346f930219c106e8908e82dc7cb474a5e84bad20cf",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
-            "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee"
+            "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee",
+            "affected-plan": "25dc6d44d9d6c65bafd011997904c277e7239e1e8c27d8970171d970acdbcee9",
+            "affected-part": "9181c9d53989a8aaba3dc8abe7476b028f4e539dcb79c402a4961e6cf9b48ed4",
+            "affected-part-windows": "3e3d143ad8c51639c5a4f2c66c907a3fd025427e07695b42f1dcabbdf9078d9b",
+            "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
     },
     # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
@@ -979,7 +994,9 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
             long_term_hash =long_term_entry["jobs"].get(job_id) if long_term_entry else None
             if long_term_hash:
                 observed_long_term.add((filename, job_id))
-                runner = LONG_TERM_HOSTED_RUNNERS.get(filename, LONG_TERM_HOSTED_RUNNER)
+                runner = LONG_TERM_HOSTED_JOB_RUNNERS.get((filename, job_id))
+                if runner is None:
+                    runner = LONG_TERM_HOSTED_RUNNERS.get(filename, LONG_TERM_HOSTED_RUNNER)
                 if kind != "hosted" or scalar(fields[job_id].get("runs-on", "")) != runner:
                     reject(filename, "long-term hosted job must run on " + runner +
                            " (Owner Decision " + LONG_TERM_HOSTED_SOURCE + ")", job_id)

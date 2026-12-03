@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { affectedPlan, hitsSelectAll, suitesFor, pack } from './affected-plan.mjs';
+// parseArgs 经命名空间取：它在修前不导出，这样修前只红新用例，不拖垮同文件的老用例。
+import * as affectedPlanModule from './affected-plan.mjs';
 import { selectSuites as realSelectSuites } from './ci-required-selection.mjs';
 
 const SRC = 'apps/clued-cloud/src/a.mjs';
@@ -166,4 +168,24 @@ test('CLI：--files-from 输出 mode=all 的一行 JSON', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// --root：指定被计划的候选工作树（工作流里可信副本对候选树出计划）。
+// 修前必红：parseArgs 未导出，也没有 --root 分支。
+test('parseArgs：--root 解析为绝对路径，--platform 仍生效', () => {
+  const options = affectedPlanModule.parseArgs(['--root', 'x', '--platform', 'win32']);
+  assert.equal(options.root, path.resolve('x'));
+  assert.equal(options.platform, 'win32');
+});
+
+// 不带 --root 时 root 为 null，main 再退回脚本所在的仓库根。
+test('parseArgs：不带 --root 时 root 为 null', () => {
+  const options = affectedPlanModule.parseArgs(['--platform', 'linux']);
+  assert.equal(options.root, null);
+  assert.equal(options.platform, 'linux');
+});
+
+// 回归：加了 --root 分支之后，未知参数仍抛“未知参数”。
+test('parseArgs：未知参数仍抛“未知参数”', () => {
+  assert.throws(() => affectedPlanModule.parseArgs(['--bogus']), /未知参数/);
 });

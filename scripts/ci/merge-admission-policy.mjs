@@ -181,14 +181,17 @@ function checkPaths(value, where, errors, { negation, catchAll }) {
 
 // The boarding gate (PLAN-cicd-endstate-v3-20261130 §1.3, §2.2 戊′): the light checks a member's head must carry before the train
 // composes it, one entry per (check, workflow file, job name, App). Entries of one check are alternatives: any one passed passes it.
-// The checks run on the pull request's head, never on S, so main's ruleset does not list them. In the cutover (§4.2) each check is
-// listed twice: in clued-boarding.yml and, under its scaffold name, in hosted-required.yml, so a head already green there boards as
-// it is. The policy file may set `boarding` (a new key is a two-step change, policyFileFindings); absent, this list applies.
+// The checks run on the pull request's head, never on S, so main's ruleset does not list them. clued-boarding.yml carries four
+// light jobs (K7b adds the fourth, affected-tests, PLAN-pr-to-merge-latency-20261202 §2 A1). In the cutover (§4.2) the three
+// scaffold checks are each listed twice: in clued-boarding.yml and, under their scaffold name, in hosted-required.yml, so a head
+// already green there boards as it is; affected-tests has no hosted twin. The policy file may set `boarding` (a new key is a
+// two-step change, policyFileFindings); absent, this list applies.
 export const ACTIONS_APP_ID = 15368;
 export const BOARDING_DEFAULT = Object.freeze([
   ["gitleaks", ".github/workflows/clued-boarding.yml", "gitleaks"],
   ["trivy", ".github/workflows/clued-boarding.yml", "trivy"],
   ["contract-placement", ".github/workflows/clued-boarding.yml", "contract-placement"],
+  ["affected-tests", ".github/workflows/clued-boarding.yml", "affected-tests"],
   ["gitleaks", ".github/workflows/hosted-required.yml", "hosted-gitleaks"],
   ["trivy", ".github/workflows/hosted-required.yml", "hosted-trivy"],
   ["contract-placement", ".github/workflows/hosted-required.yml", "hosted-contract-placement"],

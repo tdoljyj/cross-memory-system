@@ -74,7 +74,9 @@ test('只有重套件 Windows 工作流与定向测试的托管 job 声明 CLUED
     .map(e => path.join(e.parentPath ?? e.path, e.name))
     // 定向测试工作流（任务 d54f6375）的托管 job 跑在同一种托管机上，同样声明；它的节点池 job 不声明（targeted-remote.test.mjs）。
     // 重套件 Windows 工作流（任务 5f2ab233）只在 runner.environment 为 github-hosted 时取 non-elevated，节点上为空（本文件 T2）。
-    .filter(file => !['workflows/clued-targeted-tests.yml', 'workflows/clued-required-tests-windows.yml']
+    // 上车门工作流（K7b，REVIEW-k7b-20261203 必须改 5）的 affected-part-windows 跑在托管 Windows（windows-2025）上，同样声明。
+    .filter(file => !['workflows/clued-targeted-tests.yml', 'workflows/clued-required-tests-windows.yml',
+      'workflows/clued-boarding.yml']
       .includes(path.relative(root, file).replaceAll('\\', '/')))
     .filter(file => readFileSync(file, 'utf8').includes('CLUED_CI_HOST_LACKS'))
     .map(file => path.relative(root, file).replaceAll('\\', '/'));
