@@ -116,9 +116,13 @@ jobs:
           # Application tests read pinned historical workflow/role snapshots.
           fetch-depth: 0
           path: candidate
+      # K8: on a hosted machine (place answered a machine type, not a node label group) the ~/.npm that npm ci and ci-deps.mjs read
+      # starts empty, so the Actions cache keyed by the lockfile fills it; a node keeps its own persistent store, never restored over.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.19.0
+          cache: ${{ !startsWith(needs.place.outputs.linux, '[') && 'npm' || '' }}
+          cache-dependency-path: candidate/apps/clued-cloud/package-lock.json
       - name: Resolve push baseline before loading trusted commands
         id: train-base
         working-directory: candidate
@@ -269,7 +273,7 @@ jobs:
           fi
           echo "selector=$selector" >> "$GITHUB_OUTPUT"
           node "$selector" --check clued-cloud-tests
-      # The runner's persistent ~/.npm serves the lockfile (no Actions cache).
+      # The runner's persistent ~/.npm serves the lockfile (on a hosted machine setup-node's cache: npm fills it, K8).
       - name: Install from lockfile
         if: steps.select.outputs.run_clued_cloud == 'true'
         working-directory: candidate/apps/clued-cloud
@@ -317,18 +321,20 @@ jobs:
     if: needs.place.outputs.run == 'true'
     runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
     timeout-minutes: 45
-    # place 的答案是托管机型（JSON 字符串）就分 4 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片（--shard 1/1 即整套）。
+    # place 的答案是托管机型（JSON 字符串）就分 6 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片（--shard 1/1 即整套）。
     # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上取 GitHub 的默认值（一片红，同一矩阵其余分片取消），失败组的汇总作业
     # 随即出结论；main 推送与 staging-hosted 不 fail-fast，保留完整报告。
     strategy:
       fail-fast: ${{ github.ref == 'refs/heads/clued-train/staging' }}
       matrix:
-        shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2,3,4]') }}
+        shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2,3,4,5,6]') }}
     outputs:
       terminal_1: ${{ steps.test_verdict.outputs.terminal_1 }}
       terminal_2: ${{ steps.test_verdict.outputs.terminal_2 }}
       terminal_3: ${{ steps.test_verdict.outputs.terminal_3 }}
       terminal_4: ${{ steps.test_verdict.outputs.terminal_4 }}
+      terminal_5: ${{ steps.test_verdict.outputs.terminal_5 }}
+      terminal_6: ${{ steps.test_verdict.outputs.terminal_6 }}
     permissions:
       contents: read
       pull-requests: read
@@ -339,9 +345,13 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           path: candidate
+      # K8: on a hosted machine (place answered a machine type, not a node label group) the ~/.npm that npm ci and ci-deps.mjs read
+      # starts empty, so the Actions cache keyed by the lockfile fills it; a node keeps its own persistent store, never restored over.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.19.0
+          cache: ${{ !startsWith(needs.place.outputs.linux, '[') && 'npm' || '' }}
+          cache-dependency-path: candidate/apps/clued-cloud/package-lock.json
       - name: Resolve push baseline before loading trusted commands
         id: train-base
         working-directory: candidate
@@ -453,18 +463,20 @@ jobs:
     if: needs.place.outputs.run == 'true'
     runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
     timeout-minutes: 30
-    # place 的答案是托管机型（JSON 字符串）就分 4 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片（--shard 1/1 即整套）。
+    # place 的答案是托管机型（JSON 字符串）就分 6 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片（--shard 1/1 即整套）。
     # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上取 GitHub 的默认值（一片红，同一矩阵其余分片取消），失败组的汇总作业
     # 随即出结论；main 推送与 staging-hosted 不 fail-fast，保留完整报告。
     strategy:
       fail-fast: ${{ github.ref == 'refs/heads/clued-train/staging' }}
       matrix:
-        shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2,3,4]') }}
+        shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2,3,4,5,6]') }}
     outputs:
       terminal_1: ${{ steps.test_verdict.outputs.terminal_1 }}
       terminal_2: ${{ steps.test_verdict.outputs.terminal_2 }}
       terminal_3: ${{ steps.test_verdict.outputs.terminal_3 }}
       terminal_4: ${{ steps.test_verdict.outputs.terminal_4 }}
+      terminal_5: ${{ steps.test_verdict.outputs.terminal_5 }}
+      terminal_6: ${{ steps.test_verdict.outputs.terminal_6 }}
     permissions:
       contents: read
       pull-requests: read
@@ -475,9 +487,13 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           path: candidate
+      # K8: on a hosted machine (place answered a machine type, not a node label group) the ~/.npm that npm ci and ci-deps.mjs read
+      # starts empty, so the Actions cache keyed by the lockfile fills it; a node keeps its own persistent store, never restored over.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.19.0
+          cache: ${{ !startsWith(needs.place.outputs.linux, '[') && 'npm' || '' }}
+          cache-dependency-path: candidate/apps/clued-cloud/package-lock.json
       - name: Resolve push baseline before loading trusted commands
         id: train-base
         working-directory: candidate
@@ -533,7 +549,7 @@ jobs:
           fi
           echo "selector=$selector" >> "$GITHUB_OUTPUT"
           node "$selector" --check migration-verify
-      # The runner's persistent ~/.npm serves the lockfile (no Actions cache).
+      # The runner's persistent ~/.npm serves the lockfile (on a hosted machine setup-node's cache: npm fills it, K8).
       # Install scripts stay off except the embedded PostgreSQL binary
       # package's own, which links its bundled libraries.
       - name: Install from lockfile
