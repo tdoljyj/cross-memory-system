@@ -2,7 +2,8 @@
 // 为“同一父批最多两个未结子批”；work_pending 带回 active_batch_ids、父批号、是否前半与 recovery_actor_id。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drill, batchOf } from './merge-train-rollout-db.test.mjs';
+import { readFile } from 'node:fs/promises';
+import { drill, batchOf, landReadyBatch } from './merge-train-rollout-db.test.mjs';
 
 const leaseOf = ({ work_key, generation, lease_version }) => ({ work_key, generation, lease_version });
 const membersOf = (...items) => items.map(item => ({ pr: item.pr, headSha: item.head_sha, claimId: item.claim_id,
@@ -45,6 +46,35 @@ async function redBatch(d, hx, items, { baseSha = d.sha('base') } = {}) {
   return d.command(hx, 'batch_bisect', { ...batchOf(acquired), testSha: staged.testSha,
     evidence_digest: d.digest(`red ${staged.testSha}`), requiredRunsSha256: acquired.requiredRunsSha256, terminal });
 }
+
+// 块 B（PLAN-train-missing-file-undetermined-20261203 §3）：同一（PR, head）的无结论记账与第二次收敛。
+// 成批后以 TRAIN_CHECK_UNDETERMINED 作废即记一笔；批号含 base，重批须换 base 才是新批。
+async function stageRound(d, hx, items, label, { runs = true } = {}) {
+  const baseSha = d.sha(`base of ${label}`);
+  const staged = await d.stage(hx, items, { baseSha });
+  assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
+  if (!runs) await d.admin.query('delete from clued_private.ci_train_required_runs_v2 where batch_id=$1', [staged.batchId]);
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+  return { ...acquired, staged, baseSha, testSha: staged.testSha, requiredRunsSha256: acquired.requiredRunsSha256 };
+}
+
+async function cleanupUndetermined(d, hx, handle) {
+  return d.command(hx, 'batch_cleanup', { ...batchOf(handle), reason: 'TRAIN_CHECK_UNDETERMINED',
+    observedBaseSha: handle.baseSha, testSha: handle.testSha });
+}
+
+async function cleanupRepeated(d, hx, handle) {
+  return d.command(hx, 'batch_cleanup', { ...batchOf(handle), reason: 'TRAIN_CHECK_UNDETERMINED_REPEATED',
+    observedBaseSha: handle.baseSha, testSha: handle.testSha, hard_cap_minutes: 90 });
+}
+
+async function bisectUndetermined(d, hx, handle) {
+  return d.command(hx, 'batch_bisect', { ...batchOf(handle), testSha: handle.testSha,
+    evidence_digest: d.digest(`undetermined ${handle.testSha}`), requiredRunsSha256: handle.requiredRunsSha256,
+    undetermined: true });
+}
+
+const caught = promise => promise.then(value => value, error => ({ error_code: String(error?.message ?? error) }));
 
 test('己″ 服务端：4 成员批一次拆出前后两半两个子批，父批作废、两半都指向父批', async t => {
   const { d, hx, items } = await setup(t, [1781, 1782, 1783, 1784]);
@@ -144,4 +174,120 @@ test('己″ PR-B：子批 RESIDENT_BASE_MOVED 建后继（base 换当前 main�
   assert.equal(open.length, 2, JSON.stringify(open));
   assert.ok(open.some(row => row.batch_id === cleanup.successor.batchId && row.base_sha === movedMain && row.parent_batch_id === split.parentBatchId),
     JSON.stringify(open));
+});
+
+// 修前必红 ①：TRAIN_CHECK_UNDETERMINED 作废后，同一（PR, head）重批的批视图 priorUndetermined 为真；换 head 为假。
+test('B①：无结论作废按（PR, head）记一笔：同 head 重批视图 priorUndetermined 为真，换 head 为假', async t => {
+  const { d, hx, items } = await setup(t, [1881]);
+  const first = await stageRound(d, hx, items, 'b1 first round');
+  assert.equal((await cleanupUndetermined(d, hx, first)).state, 'invalidated');
+  const again = await stageRound(d, hx, items, 'b1 same head again');
+  assert.equal(again.priorUndetermined, true, JSON.stringify(again));
+  assert.equal((await d.command(hx, 'batch_cleanup', { ...batchOf(again), reason: 'TRAIN_CHAIN_MISMATCH' })).state, 'invalidated');
+  // 换 head 是新的一笔账（同 PR、另一个 head）。
+  const other = { ...items[0], head_sha: d.sha('s7-head-1881-second') };
+  await d.authorize(other);
+  assert.equal((await hostedVerify(d, other)).train_queue, 'queued');
+  const fresh = await stageRound(d, hx, [other], 'b1 fresh head');
+  assert.equal(fresh.priorUndetermined, false, JSON.stringify(fresh));
+});
+
+// 修前必红 ②：有这一笔时普通 TRAIN_CHECK_UNDETERMINED 被拒；没有这一笔时 …_REPEATED 与无结论二分被拒。
+test('B②：priorUndetermined 为真拒收普通 TRAIN_CHECK_UNDETERMINED；为假拒收无结论二分', async t => {
+  const { d, hx, items } = await setup(t, [1891, 1892]);
+  // 为假：无结论二分被拒（此时还没有这一笔）。
+  const first = await stageRound(d, hx, items, 'b2 without prior');
+  assert.equal(first.priorUndetermined, false, JSON.stringify(first));
+  const bisect = await caught(bisectUndetermined(d, hx, first));
+  assert.deepEqual([bisect.status, bisect.error_code], ['rejected', 'ci_effect_unknown'], JSON.stringify(bisect));
+  assert.equal((await d.command(hx, 'batch_cleanup', { ...batchOf(first), reason: 'TRAIN_CHAIN_MISMATCH' })).state, 'invalidated');
+  // 第一次无结论记一笔；为真后普通 TRAIN_CHECK_UNDETERMINED 被拒。
+  const second = await stageRound(d, hx, items, 'b2 first undetermined');
+  assert.equal((await cleanupUndetermined(d, hx, second)).state, 'invalidated');
+  const again = await stageRound(d, hx, items, 'b2 same members');
+  assert.equal(again.priorUndetermined, true, JSON.stringify(again));
+  const refused = await cleanupUndetermined(d, hx, again);
+  assert.deepEqual([refused.status, refused.error_code], ['rejected', 'ci_effect_unknown'], JSON.stringify(refused));
+});
+
+// 修前必红 ③：为真时多成员无结论二分成功，出两个子批，子批视图仍为真（无结论二分不需要终结证据）。
+test('B③：为真时多成员无结论二分出两个子批，子批视图仍为真', async t => {
+  const { d, hx, items } = await setup(t, [1901, 1902, 1903, 1904]);
+  const first = await stageRound(d, hx, items, 'b3 first round', { runs: false });
+  assert.deepEqual((await d.command(hx, 'batch_read', { batchId: first.batchId })).requiredRuns, [], 'runs_missing 形状：无已登记运行');
+  assert.equal((await cleanupUndetermined(d, hx, first)).state, 'invalidated');
+  const again = await stageRound(d, hx, items, 'b3 same members', { runs: false });
+  assert.equal(again.priorUndetermined, true, JSON.stringify(again));
+  // 返修 ② 顺手：两条拒绝用例——undetermined:false 且不带 terminal 被拒；undetermined 非布尔被拒。
+  const falseFlag = await caught(d.command(hx, 'batch_bisect', { ...batchOf(again), testSha: again.testSha,
+    evidence_digest: d.digest(`undetermined false ${again.testSha}`), requiredRunsSha256: again.requiredRunsSha256,
+    undetermined: false }));
+  assert.deepEqual([falseFlag.status, falseFlag.error_code], ['rejected', 'ci_effect_unknown'], JSON.stringify(falseFlag));
+  const nonBoolean = await caught(d.command(hx, 'batch_bisect', { ...batchOf(again), testSha: again.testSha,
+    evidence_digest: d.digest(`undetermined nonboolean ${again.testSha}`), requiredRunsSha256: again.requiredRunsSha256,
+    undetermined: 'yes' }));
+  assert.deepEqual([nonBoolean.status, nonBoolean.error_code], ['rejected', 'ci_effect_unknown'], JSON.stringify(nonBoolean));
+  const split = await bisectUndetermined(d, hx, again);
+  assert.equal(split.state, 'forming', JSON.stringify(split));
+  assert.deepEqual(split.members.map(m => m.pr), [1901, 1902], JSON.stringify(split));
+  assert.equal(split.sibling?.state, 'forming', JSON.stringify(split));
+  assert.deepEqual(split.sibling.members.map(m => m.pr), [1903, 1904], JSON.stringify(split));
+  assert.equal(split.priorUndetermined, true, JSON.stringify(split));
+  assert.equal(split.sibling?.priorUndetermined, true, JSON.stringify(split));
+});
+
+// 修前必红 ④：为真时单成员 …_REPEATED 成功（runs_missing 形状同样走通）：成员出队、并发槽记 failed、留痕带新原因。
+test('B④：单成员 TRAIN_CHECK_UNDETERMINED_REPEATED 成功：成员出队、并发槽记 failed', async t => {
+  const { d, hx, items } = await setup(t, [1911]);
+  const first = await stageRound(d, hx, items, 'b4 first round', { runs: false });
+  // 为假时 …_REPEATED 被拒（修前红：原因不在白名单，答 ci_effect_unknown）。
+  const early = await caught(cleanupRepeated(d, hx, first));
+  assert.deepEqual([early.status, early.error_code], ['rejected', 'ci_work_lease_stale'], JSON.stringify(early));
+  assert.equal((await cleanupUndetermined(d, hx, first)).state, 'invalidated');
+  const again = await stageRound(d, hx, items, 'b4 same member', { runs: false });
+  assert.equal(again.priorUndetermined, true, JSON.stringify(again));
+  const kicked = await cleanupRepeated(d, hx, again);
+  assert.equal(kicked.state, 'invalidated', JSON.stringify(kicked));
+  assert.deepEqual((await d.command(hx, 'work_pending')).queue, [], '成员出队');
+  const { joins } = { joins: (await d.admin.query(`select pr::int,state from clued_private.ci_train_work_v2
+    where project_id=$1 and action='merge_queue_join' order by pr`, [d.project])).rows };
+  assert.deepEqual(joins.map(row => [row.pr, row.state]), [[1911, 'released']], JSON.stringify(joins));
+  const slot = await d.one(d.admin, `select metadata from public.clued_audit_receipts
+    where operation='work_claim_merge_slot_return' and metadata->>'why'='ci_failed' order by created_at desc limit 1`);
+  assert.equal(slot?.metadata?.ref?.head_sha, items[0].head_sha, `并发槽未记 failed ${JSON.stringify(slot)}`);
+  const settled = ((await d.command(hx, 'work_pending')).settled ?? []).filter(row => row.pr === 1911);
+  assert.equal(settled[0]?.reason, 'TRAIN_CHECK_UNDETERMINED_REPEATED', JSON.stringify(settled));
+  // 返修 ②：清账路径断言——踢出删掉那一笔：同一 head 重新入队、重批，新批视图 priorUndetermined 为假。
+  await hostedVerify(d, items[0]);
+  const requeued = await stageRound(d, hx, items, 'b4 requeued after kick', { runs: false });
+  assert.equal(requeued.priorUndetermined, false, JSON.stringify(requeued));
+});
+
+// 返修 ②：清账路径断言——成员随批落地（landing_reconcile 置 landed）后那一笔失效：账行被删、账表行数为 0。
+test('B⑤：落地批走 landing_reconcile 后，该批成员的无结论账行被删（账表行数 0）', async t => {
+  const { d, hx, items } = await setup(t, [1941]);
+  const rows = async () => (await d.one(d.admin,
+    `select count(*)::int n from clued_private.ci_train_undetermined_v1 where project_id=$1`, [d.project])).n;
+  const first = await stageRound(d, hx, items, 'b5 first round');
+  assert.equal((await cleanupUndetermined(d, hx, first)).state, 'invalidated');
+  assert.equal(await rows(), 1, 'TRAIN_CHECK_UNDETERMINED 作废记一笔');
+  const landing = await stageRound(d, hx, items, 'b5 landing round');
+  assert.equal(landing.priorUndetermined, true, JSON.stringify(landing));
+  await landReadyBatch(d, hx, landing, landing.staged);
+  assert.equal(await rows(), 0, 'landing_reconcile 后该批成员的无结论账行未删');
+});
+
+// 返修 ①：迁移可重入——替换器“已替换过”只看替换文本（替换文本恰出现 times 次即跳过，不看锚点在不在）。
+// 同一把库把迁移再执行一次，两个被替换函数的函数体必须不变。修前红：批视图、记账块、清账块三处替换文本
+// 本身含锚点原文，重跑会再替换一次（重复 priorUndetermined、重复记账块、重复清账块）。
+test('B⑥：迁移重入——同一库再执行一次迁移，ci_train_batch_view_v2 与 ci_train_batch_command_v2 函数体不变', async t => {
+  const d = await drill(t);
+  const migration = await readFile(new URL('../supabase/migrations/20261203200000_train_undetermined_cap_v1.sql',
+    import.meta.url), 'utf8');
+  const bodies = async () => d.one(d.admin, `select
+    pg_get_functiondef('clued_private.ci_train_batch_view_v2(clued_private.ci_train_batches_v2)'::regprocedure) view_body,
+    pg_get_functiondef('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)'::regprocedure) command_body`);
+  const before = await bodies();
+  await d.admin.query(migration);
+  assert.deepEqual(await bodies(), before, '重入后函数体必须不变');
 });
