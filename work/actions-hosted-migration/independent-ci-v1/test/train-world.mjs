@@ -53,7 +53,7 @@ import { TRAIN_REQUIRED_RUN_FIELDS, trainBatchKey, trainEffectKey } from '../src
 import { TRAIN_ONLY_CHECK } from '../src/independent-control-checks-v2/train-rules.mjs';
 import { ABSENT_OID, BATCH_MAX_LIMIT, TRAIN_STAGING_WORKFLOWS } from '../src/independent-control-checks-v2/train-landing.mjs';
 import { createLandingPort } from '../src/independent-control-checks-v2/train-landing-port.mjs';
-import { BOARDING_COMMENT_MARKER, createGitHubChecksPort } from '../src/github.mjs';
+import { createGitHubChecksPort } from '../src/github.mjs';
 import { runTrain, sharedBatchEffects, sharedTrainRuntime } from '../src/independent-control-checks-v2/train-maintenance.mjs';
 import { createSharedTrainPorts } from '../src/independent-control-checks-v2/train-shared-ports.mjs';
 import { createProductionControlPublisherV2 } from '../src/independent-control-checks-v2/publisher.mjs';
@@ -127,7 +127,11 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   // attempt2ReadFails（返修 R3）：读第 2 次（及以后）尝试一律抛读错误（github_http_502，网络等），不是“对不上”。
   attempt2ReadFails = false,
   // runStatusFromJobs（R4）：运行的 status 按它的作业算——有作业没 completed 就是 in_progress（同 GitHub），不再一律 completed。
-  runStatusFromJobs = false } = {}) {
+  runStatusFromJobs = false,
+  // 叠批块 1（PLAN-train-overlap-batch-20261203 §3）。queueDuringBatch：有未结批时 work_pending 照样带回队列（同服务端：
+  // M/20261202120000 ci_train_queue_entries_v1 只剔除已落地/已完成批的成员，在跑批的成员也在队列里）。
+  // staleMergeOf：这些 PR 的测试合并提交还是按旧 main 算的（第一父不是当前 main）；olderMainFiles：那个旧 main 上的文件。
+  queueDuringBatch = false, staleMergeOf = [], olderMainFiles = {} } = {}) {
   const RULES = rulesFor(app);
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
@@ -186,7 +190,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   // As GitHub: an open PR's base.sha follows main's tip (the same tip its test merge is computed on).
   const pullOf = pr => {
     const member = members.find(m => m.pr === pr);
-    return { number: pr, state: 'open', draft: drafts.has(pr), merged: false, mergeable: true, merge_commit_sha: merge(staleMerge ? sha('older main') : refs.main, member.headSha),
+    return { number: pr, state: 'open', draft: drafts.has(pr), merged: false, mergeable: true, merge_commit_sha: merge(staleMerge || staleMergeOf.includes(pr) ? sha('older main') : refs.main, member.headSha),
       head: { sha: member.headSha, repo: { full_name: REPO } }, base: { sha: memberBaseSha ?? refs.main, ref: 'main', repo: { full_name: REPO } } };
   };
   // A file's blob at a commit: main T has the files others changed (mainFiles), a head the files its PR changed (headFiles[pr]), a merge
@@ -194,6 +198,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   const original = file => 'orig:' + file;
   const blobAt = (ref, file) => {
     if (ref === T) return mainFiles[file] ?? original(file);
+    if (ref === sha('older main')) return olderMainFiles[file] ?? original(file);
     const member = members.find(m => m.headSha === ref);
     if (member) return headFiles[member.pr]?.[file] ?? original(file);
     const commit = commits.get(ref);
@@ -388,7 +393,7 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
             parentBatchId: x.parentBatchId ?? null, isPrefix: x.isPrefix === true }));
         return { status: 'ok', policy_version: POLICY, batch_max: BATCH_MAX_LIMIT, active_batch: open.length > 0,
           active_batch_id: open[0]?.batchId ?? null, active_batch_ids: open.map(x => x.batchId),
-          work: openWork, queue: open.length ? [] : queued.slice(0, 10).map((m, i) => ({ ...m, position: i + 1, sequence: members.indexOf(m) })),
+          work: openWork, queue: open.length && !queueDuringBatch ? [] : queued.slice(0, 10).map((m, i) => ({ ...m, position: i + 1, sequence: members.indexOf(m) })),
           ...(heldPrs.length ? { held: heldPrs } : {}), ...(settled.length ? { settled: structuredClone(settled) } : {}) };
       }
       // A member returned to its author (merge_slot_return) leaves the queue; the hosted admission queues its next head again.
@@ -563,13 +568,13 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   // GitHub keeps one comment per marker (the port finds its own comment by its marker), so threads keys them by pr + marker.
   // 块 V1 ⑥（任务 ab7ceb75 规划 §1.2）：按真实端口（github.mjs#upsertBoardingComment）校验标记：marker 缺省为上车门标记，
   // 正文不以它开头即抛 invalid_boarding_comment。原先不看 marker，退回评论没传标记也能“写出去”。
-  const commentPort = { async upsertBoardingComment({ pr, body, create = true, marker = BOARDING_COMMENT_MARKER }) {
-    if (!Number.isSafeInteger(pr) || pr < 1 || typeof marker !== 'string' || !marker || typeof body !== 'string' || !body.startsWith(marker))
-      throw Object.assign(new Error('invalid_boarding_comment'), { code: 'invalid_boarding_comment' });
+  // 块 C（PLAN-train-f-leftovers-20261203 项 C）：入口不再写 PR 评论（上车门、退回、认领到期都只写 kooyumi-train-status）；
+  // 这个端口仍交给入口，只把任何一次调用记下来，用例断言 comments 始终为空。
+  const commentPort = { async upsertBoardingComment({ pr, body, create = true }) {
     const current = comments.get(pr);
     if (current?.body === body || !current && !create) return { changed: false };
     comments.set(pr, { body, writes: (current?.writes ?? 0) + 1 });
-    const key = `${pr}|${body.split('\n')[0]}`;
+    const key = `${pr}|${String(body).split('\n')[0]}`;
     const thread = threads.get(key);
     threads.set(key, { body, writes: (thread?.writes ?? 0) + 1 });
     return { changed: true };
@@ -662,13 +667,18 @@ const clock = () => Date.now();
 // The node entry: stage 10 as train-maintenance.mjs#main assembles it (the resident's protected transport, its full admission for each
 // member, the shared batch effects), then, for an opened front batch, stage 8 as startup.mjs assembles it.
 // inspect（块 B′ ④）：把共享批效果的 inspectBatch 换成用例给的那个（读 S 裁决的形状由用例定）；facts：连同 stage 10 的 facts 一起返回。
-async function nodeTick(w, { inspect = null, facts = false } = {}) {
+// protectedPrs（叠批块 2 用例 4）：这些 PR 的完整准入答受保护层、带 Grant（节点路线的 verifyMember 只给 protectedLayer，不带路径数组）。
+async function nodeTick(w, { inspect = null, facts = false, protectedPrs = [] } = {}) {
   const record = { config: { repository: REPO, repositoryId: REPOSITORY_ID, scope: SCOPE.contextKey, sourceManifestSha256: SOURCE,
     mergeTrainProtocolVersion: 2, mergeTrainNode: { atomicLandingQualificationRef: QUALIFICATION } } };
   const transport = protectedTrainPort(record, { nodeId: NODE, bindingGeneration: 1, scope: SCOPE, command: w.server }, () => {});
   const admission = { async evaluatePr(candidate, packet, { batchClaim }) {
-    return admittedFacts(candidate, { ...batchClaim, expiresAt: iso(Date.now() + 3_600_000) }, packet,
+    const admitted = admittedFacts(candidate, { ...batchClaim, expiresAt: iso(Date.now() + 3_600_000) }, packet,
       { observedAt: Date.now(), slotUntil: Date.now() + 600_000, batchClaim });
+    if (!protectedPrs.includes(candidate.pr)) return admitted;
+    const { observationSha256, ...rest } = admitted;
+    const facts = { ...rest, mode: { ...rest.mode, layer: 'protected' }, ownerReview: { grantId: '00000000-0000-4000-8000-00000000' + String(candidate.pr).padStart(4, '0') } };
+    return { ...facts, observationSha256: digest(facts) };
   } };
   const job = trainJob();
   const flat = createSharedTrainPorts({ transport, config: record.config, github: w.github, landing: w.landing, clock });

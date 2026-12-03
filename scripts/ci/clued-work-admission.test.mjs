@@ -960,7 +960,7 @@ test("reverify: a pull request whose green App check outlived its claim gets a f
   }
 });
 
-test("reverify reason=state_change (Merge Admission step 3): every open pull request is judged again and gets both checks", async () => {
+test("reverify reason=state_change (Merge Admission step 3): every open pull request is judged again and gets the admission check only", async () => {
   const sha = (c) => c.repeat(40);
   const other = "1f3d9c6a-1b2e-4c5d-8e7f-9a0b1c2d3e4f";
   const pulls = [
@@ -977,14 +977,14 @@ test("reverify reason=state_change (Merge Admission step 3): every open pull req
   assert.equal(result.reason, "state_change");
   assert.deepEqual(result.rejudged.map((r) => [r.pr, r.verdict, r.admitted]), [[452, "REJECTED", false], [453, "ADMITTED", true]]);
   const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs"));
+  // 块 C（PLAN-train-f-leftovers-20261203 项 C）：准入不再发 kooyumi-merge-slot，只发准入检查。
   assert.deepEqual(posts.map((c) => [c.body.name, c.body.head_sha, c.body.conclusion, c.body.external_id]), [
-    [APP_CHECK_NAME, sha("d"), "failure", "pr:452:run:9001"], [MERGE_SLOT_CHECK_NAME, sha("d"), "failure", "pr:452:run:9001"],
-    [APP_CHECK_NAME, sha("e"), "success", "pr:453:run:9001"], [MERGE_SLOT_CHECK_NAME, sha("e"), posts[3].body.conclusion, "pr:453:run:9001"]]);
+    [APP_CHECK_NAME, sha("d"), "failure", "pr:452:run:9001"],
+    [APP_CHECK_NAME, sha("e"), "success", "pr:453:run:9001"]]);
   assert.match(posts[0].body.output.title, /^RE-VERIFIED \(state change\): REJECTED \[normal · code · reruns \d\]$/);
-  assert.match(posts[1].body.output.title, /^RE-VERIFIED \(state change\): Not admitted$/);
-  assert.match(posts[2].body.output.title, /^RE-VERIFIED \(state change\): ADMITTED \[normal · code · reruns \d\]$/);
+  assert.match(posts[1].body.output.title, /^RE-VERIFIED \(state change\): ADMITTED \[normal · code · reruns \d\]$/);
   // The gate reads the mode back from a state-change title.
-  assert.equal(parseModeLabel(posts[2].body.output.title).state, "normal");
+  assert.equal(parseModeLabel(posts[1].body.output.title).state, "normal");
   assert.ok(!calls.some((c) => c.url.includes("/pulls/455") || c.url.includes("/pulls/457")), "drafts and other bases are skipped");
   assert.match(renderReverifySummary(result), /State change: open PRs judged again: 2 · errors: 0\n- #452: REJECTED \(check 5005\)/);
 
@@ -993,7 +993,7 @@ test("reverify reason=state_change (Merge Admission step 3): every open pull req
   const green = reverifyScript([freshPull({ number: 453, head: { sha: sha("e") }, body: `x\n\nClued-Work-Claim: ${other}` })], () => [], {}, { 'o/r#453': other });
   const again = await reverify({ env: env({ ...appEnv, CLUED_WORK_ADMISSION_ENFORCE: "" }), fetchImpl: green.fetchImpl, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(again.rejudged.map((r) => [r.pr, r.admitted]), [[453, true]]);
-  assert.deepEqual(green.calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => c.body.conclusion), ["success", "success"]);
+  assert.deepEqual(green.calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => c.body.conclusion), ["success"]);
   // Any other reason is the hourly run (here without the App key: an error).
   const hourly = await reverify({ env: env({ CLUED_REVERIFY_REASON: "scheduled" }), fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT });
   assert.deepEqual([hourly.reason, hourly.rejudged, hourly.errors.length], ["scheduled", [], 1]);
@@ -3246,7 +3246,9 @@ test("merge slot: evaluate reports it without changing admission, so the heavy g
   }
 });
 
-test("merge slot: the app-check step posts kooyumi-merge-slot after the admission check, on the same head", async () => {
+// 块 C（PLAN-train-f-leftovers-20261203 项 C）：推送落地下准入不再发 kooyumi-merge-slot（github-merge 路线已删）。app-check 只发
+// 准入检查，槽位状态无论什么都不再发第二条检查。修前红：每轮多发一条 kooyumi-merge-slot。
+test("merge slot: the app-check step posts the admission check only, never kooyumi-merge-slot", async () => {
   const pem = appKeyPem();
   const appEnv = (extra) => env({ GITHUB_RUN_ID: "77",
     CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD, ADMISSION_PR_NUMBER: "452",
@@ -3257,26 +3259,16 @@ test("merge slot: the app-check step posts kooyumi-merge-slot after the admissio
     "POST https://api.test/app/installations/99/access_tokens": { status: 201, body: { token: "ghs_app" } },
     "POST https://api.test/repos/o/r/check-runs": (call) => ({ status: 201, body: { id: call.body.name === APP_CHECK_NAME ? 5 : 6 } }),
   });
-  for (const [outcome, slot, admission, conclusion] of [["success", "held", "success", "success"], ["success", "missing", "success", "failure"],
-    ["success", "not_needed", "success", "success"], ["failure", "held", "failure", "failure"], ["success", "", "success", "failure"]]) {
+  for (const [outcome, slot, admission] of [["success", "held", "success"], ["success", "missing", "success"],
+    ["success", "not_needed", "success"], ["failure", "held", "failure"], ["success", "", "success"]]) {
     const { fetchImpl, calls } = script();
     const result = await appCheck({ env: appEnv({ ADMISSION_OUTCOME: outcome, ADMISSION_MERGE_SLOT: slot, ADMISSION_MERGE_SLOT_UNTIL: "2026-10-06T10:45:00Z" }),
       fetchImpl, now: () => 1_800_000_000_000 });
     const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs"));
     assert.deepEqual(posts.map((c) => [c.body.name, c.body.head_sha, c.body.conclusion, c.body.external_id]),
-      [[APP_CHECK_NAME, HEAD, admission, "pr:452:run:77"], [MERGE_SLOT_CHECK_NAME, HEAD, conclusion, "pr:452:run:77"]], `${outcome}/${slot}`);
-    assert.deepEqual([result.posted, result.check_run_id, result.merge_slot.posted, result.merge_slot.check_run_id], [true, 5, true, 6]);
+      [[APP_CHECK_NAME, HEAD, admission, "pr:452:run:77"]], `${outcome}/${slot}`);
+    assert.deepEqual([result.posted, result.check_run_id, Object.hasOwn(result, "merge_slot")], [true, 5, false]);
   }
-  // A failure to post the merge slot check fails the step.
-  let posted = 0;
-  const flaky = fakeFetch({
-    [FILES]:files,[PULL]:{body:freshPull({head:{sha:HEAD}})},[VERIFY]:{body:{...admittedPayload,publication_required:false}},
-    "GET https://api.test/repos/o/r/installation": { body: { id: 99 } },
-    "POST https://api.test/app/installations/99/access_tokens": { status: 201, body: { token: "ghs_app" } },
-    "POST https://api.test/repos/o/r/check-runs": () => (posted++ === 0 ? { status: 201, body: { id: 5 } } : { status: 502, body: {} }),
-  });
-  const code = await main(["--mode", "app-check"], appEnv({ ADMISSION_OUTCOME: "success", ADMISSION_MERGE_SLOT: "held" }), flaky.fetchImpl);
-  assert.equal(code, 1);
 });
 
 test("merge slot: the admission workflow hands the slot state to the app-check step", () => {
@@ -3310,7 +3302,8 @@ test("merge slot: main --mode required writes the slot state for the app-check s
   assert.ok(lines.includes("merge_slot_until=2026-10-06T10:45:00Z"));
 });
 
-test("merge slot: re-verification fails a green kooyumi-merge-slot check whose slot lapsed", async () => {
+// 块 C：复验也不再发 kooyumi-merge-slot。槽位过期、准入仍过：什么都不发；只按准入检查选人。修前红：#460 被发一条失败的 kooyumi-merge-slot。
+test("merge slot: re-verification posts no kooyumi-merge-slot check, whatever the slot", async () => {
   const sha = (c) => c.repeat(40);
   const other = "1f3d9c6a-1b2e-4c5d-8e7f-9a0b1c2d3e4f";
   const pulls = [
@@ -3333,14 +3326,10 @@ test("merge slot: re-verification fails a green kooyumi-merge-slot check whose s
   const result = await reverify({ env: env({ CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: appKeyPem() }),
     fetchImpl, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(result.errors, []);
-  assert.deepEqual(result.checked.map((c) => [c.pr, c.verdict, c.merge_slot]),
-    [[460, "ADMITTED", "missing"], [461, "ADMITTED", "missing"], [462, "ADMITTED", "not_needed"]]);
-  assert.deepEqual(result.blocked.map((b) => [b.pr, b.check]), [[460, MERGE_SLOT_CHECK_NAME]]);
-  const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs"));
-  assert.deepEqual(posts.map((c) => [c.body.name, c.body.head_sha, c.body.conclusion, c.body.external_id]),
-    [[MERGE_SLOT_CHECK_NAME, sha("1"), "failure", "pr:460:run:9001"]]);
-  assert.match(posts[0].body.output.title, /^RE-VERIFIED: Merge slot not held$/);
-  assert.match(renderReverifySummary(result), /#460: failing kooyumi-merge-slot 5005 posted, Merge slot not held: merge:o\/r:main/);
+  assert.deepEqual(result.checked.map((c) => [c.pr, c.verdict]), [[460, "ADMITTED"], [461, "ADMITTED"], [462, "ADMITTED"]]);
+  assert.deepEqual(result.blocked, []);
+  assert.deepEqual(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")), []);
+  assert.ok(!calls.some((c) => c.url.includes(`check_name=${MERGE_SLOT_CHECK_NAME}`)), "the slot check is not even read");
 });
 
 test("merge slot: a pull request closed without a merge is not reported here; a merge reports what it returned", async () => {
@@ -3357,7 +3346,7 @@ test("merge slot: a pull request closed without a merge is not reported here; a 
   assert.deepEqual([r.adopted, r.reason, r.error, r.merge_slot_returned], [false, "no_copy_for_pr", null, [CLAIM]]);
 });
 
-test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a transient door or a failed post does not stop re-verification", async () => {
+test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a transient door does not stop re-verification", async () => {
   // Merge Admission step 6: with CLUED_WORK_ADMISSION_ENFORCE unset the slot
   // is checked as always (it was reported as not_checked before).
   const { fetchImpl } = fakeFetch({ [FILES]: files, [COMPARE]: { body: { status: "ahead", files: [] } },
@@ -3369,18 +3358,17 @@ test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a tr
   const sha = (c) => c.repeat(40);
   const both = (head, pr) => [appCheckOn(head, 1, "success", `pr:${pr}:run:1`),
     appCheckRun({ id: 2, name: MERGE_SLOT_CHECK_NAME, head_sha: head, conclusion: "success", external_id: `pr:${pr}:run:1` })];
-  // #470: its claim is no longer current and the slot check cannot be posted; the admission check is still failed.
+  // #470: its claim is no longer current: the admission check is failed, and only it (块 C: no kooyumi-merge-slot is posted).
   let posts = 0;
   let { fetchImpl: f1, calls } = reverifyScript([freshPull({ number: 470, head: { sha: sha("4") } })], (head) => both(head, 470), {
-    "POST https://api.test/repos/o/r/check-runs": (call) => (call.body.name === MERGE_SLOT_CHECK_NAME ? { status: 502, body: {} } : { status: 201, body: { id: 7000 + posts++ } }),
+    "POST https://api.test/repos/o/r/check-runs": () => ({ status: 201, body: { id: 7000 + posts++ } }),
   });
   let result = await reverify({ env: env({ CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: appKeyPem() }),
     fetchImpl: f1, workspace: ROOT, now: () => 1_800_000_000_000 });
-  assert.deepEqual(result.errors.map((e) => e.pr), [470]);
-  assert.match(result.errors[0].error, /kooyumi-merge-slot/);
+  assert.deepEqual(result.errors, [], JSON.stringify(result));
   assert.deepEqual(result.blocked.map((b) => [b.pr, b.check ?? APP_CHECK_NAME]), [[470, APP_CHECK_NAME]]);
   assert.deepEqual(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => [c.body.name, c.body.conclusion]),
-    [[MERGE_SLOT_CHECK_NAME, "failure"], [APP_CHECK_NAME, "failure"]]);
+    [[APP_CHECK_NAME, "failure"]]);
 
   // #471: a protected change whose Owner review door is down: neither check is touched.
   const other = "1f3d9c6a-1b2e-4c5d-8e7f-9a0b1c2d3e4f";
