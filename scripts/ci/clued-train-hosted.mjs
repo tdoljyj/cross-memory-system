@@ -524,7 +524,7 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
     }
     const evidence = {};
     const wanted = [...batches.filter(b => b.state === 'waiting_checks'), ...[...events, ...healEvents].flatMap(e => e.kind === 'bisected' ? [e.batch]
-      : e.kind === 'cleanup' && e.reason === 'TRAIN_LANDING_CHECK_FAILED' ? [e.batch] : [])];
+      : e.kind === 'cleanup' && ['TRAIN_LANDING_CHECK_FAILED', 'TRAIN_CHECK_UNDETERMINED_REPEATED'].includes(e.reason) ? [e.batch] : [])];
     for (const batch of wanted) {
       if (!/^[0-9a-f]{40}$/.test(batch?.testSha ?? '') || Object.hasOwn(evidence, batch.testSha)) continue;
       try { evidence[batch.testSha] = await trainEvidence({ github, repository, batch }); }

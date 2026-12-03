@@ -801,9 +801,29 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       // 原生作业对不上，都在里面）；已重跑过（恢复记录在：那一次也结束了仍没有结论，12-02 #1469 的形状）或无可重跑（都已不在第 1 次
       // 尝试、只有别的 App 的检查、GitHub 拒绝重跑、登记的尝试已被不是我们发起的尝试取代）→ 立即按“未定”作废，成员留队。
       // base 已移而未重跑过的照下面 RESIDENT_BASE_MOVED 改基/回队，不为旧 S 重跑（白花 runner 分钟）。
+      const runEvidence = typeof train.observeRequiredRuns === 'function'
+        ? { requiredRunsSha256: observed.requiredRunsSha256, terminal: result?.terminal } : {};
+      // 块 C（PLAN-train-missing-file-undetermined-20261203 §3 缺陷 2，服务端契约按块 B）：批视图 priorUndetermined 为真
+      // （服务端按（PR, head）记一笔“无结论”）时不进重跑循环，直接按红收敛——多成员发带无结论标记的 batch_bisect
+      // （载荷 undetermined: true），回复照终结红的 parallelBisectResult 核对；单成员发 batch_cleanup
+      // TRAIN_CHECK_UNDETERMINED_REPEATED 踢出（服务端处理同 TRAIN_LANDING_CHECK_FAILED：merge_slot_touch 记 failed）。
+      // 第二次不重跑，本批没有恢复记录（块 C 用例 1 证明），不受“未结恢复记录拒证据”影响。视图没有这个字段（旧服务端）照旧。
+      const convergeUndetermined = async () => {
+        if (members.length > 1) {
+          // 服务端 batch_bisect 照旧要 evidence_digest（块 B 只换 terminal 那条守卫）：无结论没有终结证据，摘要取本批无结论的事实。
+          const split = await command('batch_bisect', { ...handle, testSha: batch.testSha, undetermined: true,
+            evidence_digest: digest({ undetermined: true, batchId: handle.batchId ?? null, testSha: batch.testSha, members }), ...runEvidence });
+          if (!parallelBisectResult({ split, members, baseSha: batch.baseSha, batch, batchKey })) return true;
+        } else {
+          await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED_REPEATED', observedBaseSha: batch.baseSha,
+            testSha: batch.testSha, hard_cap_minutes: job.slotHardCapMinutes, ...runEvidence });
+        }
+        return true;
+      };
       if (result.state === 'pending' && result.inFlight === false && !await recoveryRunInFlight({ github, batch: observed })) {
         const retried = observed.requiredRunRecovery?.length > 0;
-        if (retried || batch.baseSha === mainSha) {
+        if (observed.priorUndetermined === true || retried || batch.baseSha === mainSha) {
+          if (observed.priorUndetermined === true) return await convergeUndetermined();
           if (!retried) for (const terminal of result.unsettled ?? []) {
             const rerun = requiredRunForRetry({ requiredRuns: observed.requiredRuns,
               requiredRunRecovery: observed.requiredRunRecovery, terminal });
@@ -821,12 +841,11 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       // 未结的重跑记录在时一律等（含终结红）：服务端 ci_train_failure_evidence_v1 不收有未结恢复记录的批的拆/踢证据。
       if (result.state === 'pending' && result.waiting === 'runs_missing' && Number.isFinite(checkStarted)
         && clock() - checkStarted > TRAIN_CHECK_UNDETERMINED_AFTER_MS) {
+        if (observed.priorUndetermined === true) return await convergeUndetermined();
         await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED', observedBaseSha: mainSha });
         return true;
       }
       if (observed.requiredRunRecovery?.length) return false;
-      const runEvidence = typeof train.observeRequiredRuns === 'function'
-        ? { requiredRunsSha256: observed.requiredRunsSha256, terminal: result?.terminal } : {};
       const baseMoved = batch.baseSha !== mainSha;
       if (result?.state === 'failed' && result.testSha === batch.testSha && result.policyVersion === policyVersion
         && HASH.test(result.evidenceDigest ?? '') && alive()) {
