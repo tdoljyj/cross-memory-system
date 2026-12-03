@@ -21,7 +21,7 @@
 //     reads the member's paths for its layer; the server re-checks every member at batch_reserve and landing_prepare;
 //   - the boarding gate (戊′, v3 §2.2): a member boards a new batch only when its head carries the hosted admission's success, every
 //     light check of the policy's boarding list (by workflow, job and App) is green on it, and the PR is open and not a draft; the
-//     unmet conditions, all of them, go into one comment on the PR, edited in place (hostedBoardMember).
+//     unmet conditions, all of them, go into the head's kooyumi-train-status (boarding_wait; 块 C: no comment on the PR).
 // No installation record, stage file or local state directory: everything a node keeps there is either fixed below
 // (HOSTED_TRAIN_LANDING) or kept by the server (the batch, its intents, the queue).
 import { createHash } from 'node:crypto';
@@ -32,7 +32,7 @@ import { APP_CHECK_NAME, appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admis
 import { recordTrainFlaky } from './clued-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, layerOf, readPolicy } from './merge-admission-policy.mjs';
 import { sameTrainStatus, trainStatusPlan } from './clued-train-status.mjs';
-import { BOARDING_COMMENT_MARKER, RELEASE_COMMENT_MARKER, createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
+import { createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
 import { protectedTrainPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/resident-v2/entry-runtime.mjs';
 import { makeTrainRun, TRAIN_RUN_SHADOW_DEFAULTS } from '../../work/actions-hosted-migration/independent-ci-v1/src/resident-v2/train-run.mjs';
@@ -64,7 +64,6 @@ const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const SHA = /^[0-9a-f]{40}$/;
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const iso = ms => new Date(ms).toISOString();
-const bj = s => new Date(Date.parse(s) + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
 
 // The train source this entry runs: the digest of every file under K/'s source tree and of this entry, by repository path; the
 // server echoes it on the probe.
@@ -162,15 +161,10 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
   return { lines, failed };
 }
 
-// The comment's body: the marker first (the port finds its own comment by it), then the head and the unmet conditions.
-const boardingBody = (headSha, lines, failed) => [BOARDING_COMMENT_MARKER,
-  `上车门未过（head ${headSha.slice(0, 12)}），以下各项满足后下一拍进批：`, ...lines.map(line => `- ${line}`),
-  ...(failed ? ['', '有未通过项：仍在队里；修好推新提交即可；同一 head 上的检查重跑转绿后，下一拍自动上车。'] : [])].join('\n');
-
 // train.boardMember (K/ train-maintenance.mjs#observeSharedMember, boarding): the gate on one queued member. An unreadable head waits
-// ({ ready: false, boarding: true }); the comment is help, never a gate: a failed write is ignored. -> { ready: true } |
+// ({ ready: false, boarding: true }); the unmet conditions go back as lines (块 C: no comment). -> { ready: true } |
 // { ready: false, boarding: true } (E2: a finished red verdict or a still-waiting one — the member stays in the queue, skipped this tick).
-export async function hostedBoardMember({ github, comments, boarding, executorAppId, member, pull }) {
+export async function hostedBoardMember({ github, boarding, executorAppId, member, pull }) {
   let runs, checks;
   try {
     const workflows = [...new Set(boarding.map(entry => entry.workflow))];
@@ -182,26 +176,19 @@ export async function hostedBoardMember({ github, comments, boarding, executorAp
     ({ runs } = jobs);
     ({ checks } = read);
   } catch { return { ready: false, boarding: true }; }
-  const { lines, failed } = boardingVerdict({ boarding, runs, checks, pull, executorAppId });
-  const note = async body => { try { await comments?.upsertBoardingComment({ pr: member.pr, body, create: lines.length > 0 }); } catch {} };
+  const { lines } = boardingVerdict({ boarding, runs, checks, pull, executorAppId });
   // lines 随结论带回（块 V1）：入口记进本拍的上车门结论，拍末写进列车状态检查（boarding_wait）；K/ 不读它。
-  if (!lines.length) {
-    await note(`${BOARDING_COMMENT_MARKER}\n上车门已过（head ${member.headSha.slice(0, 12)}）。`);
-    return { ready: true, lines };
-  }
-  await note(boardingBody(member.headSha, lines, failed));
-  return { ready: false, boarding: true, lines };
+  return lines.length ? { ready: false, boarding: true, lines } : { ready: true, lines };
 }
 
 // The hosted executor joins no first queue itself: the server queues a member when the hosted admission passes.
 const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admission_is_the_servers'); } });
 
 // One tick: stage 10, then, for a front batch whose S is green, stage 8 (land main), as a node runs them.
-// boarding: the policy's boarding list (merge-admission-policy.mjs, BOARDING_DEFAULT until the policy file names one); comments: the
-// port that writes the boarding comment (null: no comment, the gate decides the same).
+// boarding: the policy's boarding list (merge-admission-policy.mjs, BOARDING_DEFAULT until the policy file names one).
 // gate（块 V1）：每判完一个成员的上车门回调一次 { pr, headSha, lines }（lines 空即已过），拍末写列车状态检查用；缺省不回调。
 export async function hostedTrainTick({ transport, github, landing, job, layerOfPaths, executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT,
-  comments = null, clock = Date.now, live = () => {}, gate = null }) {
+  clock = Date.now, live = () => {}, gate = null, noteReturn = null }) {
   const config = transport?.config;
   if (typeof transport?.command !== 'function' || !config || typeof layerOfPaths !== 'function'
     || !(Number.isSafeInteger(executorAppId) && executorAppId > 0) || !Array.isArray(boarding) || boarding.length === 0)
@@ -209,47 +196,26 @@ export async function hostedTrainTick({ transport, github, landing, job, layerOf
   // The executor App: K/ reads main's rules and the rulesets' bypass as this App and lands as it (乙′: executorAppId).
   const executor = { executorAppId };
   const flat = createSharedTrainPorts({ transport, config, github, landing, clock, ...executor });
-  // 评论写失败进拍输出（规划第 1 节第 5 条）：不再被 catch {} 吞掉，只记账，不让这一拍抛或变红。
-  const commentFailures = [];
-  const noteFailure = (pr, e) => commentFailures.push({ pr, reason: String(e?.code ?? e?.message ?? e) });
-  // 块 V1（规划 §1.2）：退回评论以 RELEASE_COMMENT_MARKER 开头，必须把这个标记传给端口；端口按 marker 校验正文，不传就按上车门
-  // 标记校验，必抛 invalid_boarding_comment，退回原因写不出去。
-  const note = async (pr, body, marker = BOARDING_COMMENT_MARKER) => {
-    try { await comments?.upsertBoardingComment({ pr, body, marker }); } catch (e) { noteFailure(pr, e); }
-  };
-  // 上车门评论的写失败进同一本账；门本身照旧只把评论当帮助（hostedBoardMember 内仍吞掉，不动门）。
-  const gateComments = comments && typeof comments.upsertBoardingComment === 'function'
-    ? { ...comments, upsertBoardingComment: async input => {
-        try { return await comments.upsertBoardingComment(input); }
-        catch (e) { noteFailure(input?.pr ?? null, e); throw e; }
-      } } : comments;
+  // 块 C（PLAN-train-f-leftovers-20261203 项 C）：上车门、退回（受保护文件漂移、合成冲突）、认领到期都不再写 PR 评论，只由拍末对账
+  // 写进 head 上的 kooyumi-train-status（boarding_wait / released）。
   const batchEffects = { ...sharedBatchEffects({ flat, landing, github, executorAppId }), sharedBatchSource: config.sharedBatchSource === true,
     verifyMember: input => hostedVerifyMember({ github, layerOfPaths, repository: config.repository, ...input }),
     boardMember: async input => {
-      const verdict = await hostedBoardMember({ github, comments: gateComments, boarding, executorAppId, ...input });
+      const verdict = await hostedBoardMember({ github, boarding, executorAppId, ...input });
       if (typeof gate === 'function' && Array.isArray(verdict?.lines)) {
         try { gate({ pr: input.member.pr, headSha: input.member.headSha, lines: [...verdict.lines] }); } catch { /* 只是显示 */ }
       }
       return verdict;
     },
-    // 两条退回路都写退回评论，用独立标记（RELEASE_COMMENT_MARKER），不被上车门评论覆盖。
-    noteProtectedChanged: ({ member, files }) => note(member.pr, [RELEASE_COMMENT_MARKER,
-      `合成时退回（head ${member.headSha.slice(0, 12)}）：受保护文件在 main 上已被改过，合成的 S 中与本 PR head 不同：`,
-      ...files.map(file => `- ${file}`), '', '请合入 main 后推新提交重新入队。'].join('\n'), RELEASE_COMMENT_MARKER),
-    noteMergeConflict: ({ member }) => note(member.pr, [RELEASE_COMMENT_MARKER,
-      `合成时退回（head ${member.headSha.slice(0, 12)}）：与 main 或同批前序成员合并冲突。`,
-      '', '请合入 main 后推新提交重新入队。'].join('\n'), RELEASE_COMMENT_MARKER) };
+    // 叠批块 1：漂移预判退回（K/ train-maintenance.mjs#checkQueueBehindBatch）的受保护文件清单；只记，拍末对账用。
+    noteReturn: input => { if (typeof noteReturn === 'function') noteReturn(input); } };
   const trainV2 = sharedTrainRuntime({ transport, batchEffects, admission: HOSTED_ADMISSION, github, job, live, executorAppId });
   const stage10 = await runTrain({ job, github, native: {}, landing, trainV2, admission: HOSTED_ADMISSION, live, assertLive: live, clock,
     trainLanding: HOSTED_TRAIN_LANDING, ...executor });
-  for (const h of Array.isArray(stage10.facts?.held) ? stage10.facts.held : [])
-    await note(h.pr, `${BOARDING_COMMENT_MARKER}
-认领将在 ${bj(h.hardDeadlineAt)} 到硬期限（不足 120 分钟），列车不开批。请重新认领并授权本提交后重新准入。`);
   const front = stage10.facts.openFrontBatch;
   if (stage10.facts.decision !== 'OPEN_FRONT_BATCH' || !front) {
     const result = { stage10: stage10.facts.decision, stage8: null, facts: stage10.facts,
-      ...(stage10.facts.reason ? { reason: stage10.facts.reason } : {}),
-      ...(commentFailures.length ? { commentFailures } : {}) };
+      ...(stage10.facts.reason ? { reason: stage10.facts.reason } : {}) };
     if (hostedStandby(result) && typeof landing?.probe === 'function') {
       // 待命期间试铸落地令牌，只铸不用；铸不出这一拍红，原因同取令牌 422 的格式。
       try { await landing.probe(); } catch (e) { result.reason = String(e?.code ?? e?.message ?? e); }
@@ -265,8 +231,7 @@ export async function hostedTrainTick({ transport, github, landing, job, layerOf
   try {
     const stage8 = await publisher.publishPair([jobs['control-admission'], jobs['control-merge-slot']], { waitUntil: clock() + STAGE8_WINDOW_MS });
     return { stage10: stage10.facts.decision, stage8: stage8.status, reason: stage8.reason ?? null,
-      ...(Array.isArray(stage8.missing) ? { missing: stage8.missing } : {}), facts: stage10.facts,
-      ...(commentFailures.length ? { commentFailures } : {}) };
+      ...(Array.isArray(stage8.missing) ? { missing: stage8.missing } : {}), facts: stage10.facts };
   } finally { await shared.release().catch(() => {}); }
 }
 
@@ -310,16 +275,17 @@ export const HOSTED_TICK_MAX_STEPS = 8;
 export const HOSTED_TICK_PROGRESS_ACTIONS = Object.freeze(['batch_reserve', 'batch_seal', 'batch_cleanup', 'batch_bisect',
   'staging_send', 'landing_send']);
 export async function hostedBeat({ actions, rpc, repository, log = console.log, transport, openTransport = null, github, landing, job, layerOfPaths,
-  executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT, comments = null, clock = Date.now, live = () => {},
+  executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT, clock = Date.now, live = () => {},
   event = null, status = null, runUrl = null }) {
   try { await recordTrainFlaky({ actions, rpc, repository, log }); }
   catch (e) { log(JSON.stringify({ flaky: 'skipped', reason: String(e?.message ?? e) })); }
   // 循环前打开 transport 一次、各步共用；每步的本步动作记在 stepActions，全拍合并后的动作判 schedule_progress。
   const t = transport ?? (typeof openTransport === 'function' ? await openTransport() : null);
-  const progressed = [], steps = [], commentFailures = [];
+  const progressed = [], steps = [];
   let stepActions = [];
   // 块 V1：本拍看到的批视图（按 batchId，取最后一次）与结清事件（退队/回队、对分），拍末对账写列车状态检查用。只记，不改任何请求或回复。
-  const observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [] };
+  const observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [],
+    returnFiles: new Map() };
   const remember = view => {
     if (typeof view?.batchId === 'string' && Array.isArray(view.members)) observed.views.set(view.batchId, structuredClone(view));
   };
@@ -335,26 +301,27 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
     }
   } } : t;
   const gate = ({ pr, headSha, lines }) => observed.gates.set(`${pr}@${headSha}`, { pr, headSha, lines });
+  const noteReturn = ({ member, changedFiles }) => observed.returnFiles.set(`${member.pr}@${member.headSha}`,
+    Array.isArray(changedFiles) ? changedFiles.filter(file => typeof file === 'string') : []);
   try {
     let result = null;
     for (let step = 0; step < HOSTED_TICK_MAX_STEPS; step++) {
       stepActions = [];
-      result = await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, comments, clock, live,
-        gate });
+      result = await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, clock, live,
+        gate, noteReturn });
       steps.push({ stage10: result.stage10, stage8: result.stage8 ?? null, reason: result.reason ?? null, actions: [...stepActions] });
       for (const h of Array.isArray(result.facts?.held) ? result.facts.held : []) observed.held.set(`${h.pr}@${h.headSha}`, h);
       const front = result.facts?.openFrontBatch;
       if (result.stage8 === 'SETTLED' && front) observed.landed.push({ kind: 'landed', mainSha: front.testSha,
         members: Array.isArray(front.members) ? front.members : [{ pr: front.pr, headSha: front.headSha }] });
-      if (Array.isArray(result.commentFailures)) commentFailures.push(...result.commentFailures);
       const advanced = stepActions.some(action => HOSTED_TICK_PROGRESS_ACTIONS.includes(action)) || result.stage8 === 'SETTLED';
       if (!advanced || hostedTickFailure(result) !== null) break;
     }
     // 块 V1：拍末对账写列车状态检查。它是显示不是门：写失败不改本拍结论，只记进 statusFailures，下一拍对账自然补上。
     const statusFailures = status ? await reconcileTrainStatus({ transport: t, github, status, repository, runUrl, clock,
       reason: typeof result?.reason === 'string' ? result.reason : null, observed }) : [];
-    // 返回最后一步的 result（走到哪、在等什么），steps 记本拍每一步做了什么；评论写失败跨步合并。
-    return { ...result, steps, ...(commentFailures.length ? { commentFailures } : {}), ...(statusFailures.length ? { statusFailures } : {}) };
+    // 返回最后一步的 result（走到哪、在等什么），steps 记本拍每一步做了什么。
+    return { ...result, steps, ...(statusFailures.length ? { statusFailures } : {}) };
   } finally {
     await hostedRequeue({ actions, log });
     if (event === 'schedule' && progressed.length)
@@ -440,7 +407,8 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
       try {
         const pull = await github.readPullRequest(member.pr);
         if (pull?.state === 'open' && pull.head?.sha === member.headSha)
-          events.push({ kind: 'cleanup', reason: 'FRONT_NEEDS_MAIN_MERGE', batch: { batchId: null, members: [member] }, blocked: member, files: [] });
+          events.push({ kind: 'cleanup', reason: 'FRONT_NEEDS_MAIN_MERGE', batch: { batchId: null, members: [member] }, blocked: member,
+            files: observed.returnFiles?.get(`${member.pr}@${member.headSha}`) ?? [] });
       } catch (e) { failed(member.pr, e); }
     }
     const evidence = {};
@@ -579,20 +547,18 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
   // default one.
   const layerOfPaths = paths => (readable ? layerOf(paths, policy) : 'protected');
   const boarding = readable && Array.isArray(policy.boarding) ? policy.boarding : BOARDING_DEFAULT;
-  // The boarding comment: the same App with pull_requests: write, in its own port (the reading port keeps read).
-  const comments = createGitHubChecksPort({ ...app, includeCommentWrite: true });
   const now = clock();
   const job = makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: repository, runId: hostedRunId(env), mode: 'on', onSince: iso(now),
     sweep: 'off', sourceManifestSha256: source, createdAt: iso(now) });
   const result = await hostedBeat({ actions, rpc, repository, openTransport: () => openHostedTransport({ rpc, repository, repositoryId,
-    sourceManifestSha256: source }), github, landing, job, layerOfPaths, executorAppId: appId, boarding, comments, clock,
+    sourceManifestSha256: source }), github, landing, job, layerOfPaths, executorAppId: appId, boarding, clock,
     event: env.GITHUB_EVENT_NAME ?? null,
     // 块 V1：列车状态检查由执行者 App 写（hosted 端口本就带 checks: write）；不在批时 details_url 指向本拍这次运行。
     status: github, runUrl: /^[0-9]{1,20}$/.test(env.GITHUB_RUN_ID ?? '')
       ? `https://github.com/${repository}/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT ?? 1}` : null });
-  // 拍输出（规划第 1 节第 6 条）：steps 是本拍做了什么，其余是本拍走到哪、在等什么；评论写失败一并列出。
+  // 拍输出（规划第 1 节第 6 条）：steps 是本拍做了什么，其余是本拍走到哪、在等什么。
   console.log(JSON.stringify({ stage10: result.stage10, stage8: result.stage8, reason: result.reason ?? null, missing: result.missing ?? null,
-    ...(Array.isArray(result.steps) ? { steps: result.steps } : {}), ...(result.commentFailures?.length ? { commentFailures: result.commentFailures } : {}),
+    ...(Array.isArray(result.steps) ? { steps: result.steps } : {}),
     ...(result.statusFailures?.length ? { statusFailures: result.statusFailures } : {}), source }));
   return result;
 }
