@@ -41,13 +41,19 @@ const NEXT_RELEASED = Object.freeze({
   FRONT_NEEDS_MAIN_MERGE: '与 main 或同批前序成员冲突（或受保护文件在 main 上被改过）。合入 main 后推新提交。',
   OWNER_REVIEW_REQUIRED: '受保护层改动缺 Grant。门开出确认链接后由 Owner 确认，再重跑准入。',
 });
+// 块 A（PLAN-train-drift-automerge-20261203 §2）：合成后受保护文件漂移退回由列车同一拍带起（update-branch＋kooyumi-main-merge 证明）；
+// 块 C 之后结论不写 PR 评论，写在这里（退回成员旧 head 的下一步）。合成冲突与合成前预判退回不带起，照上面的通用下一步。
+const nextBroughtUp = bringUp => bringUp.result === 'merged' && SHA.test(bringUp.mergedHeadSha ?? '')
+  ? `列车已自动把 main 合入本 PR：新 head ${short(bringUp.mergedHeadSha)}。授权沿用、准入与入队自动进行，无需动作。`
+  : `自动合入 main 未成：${String(bringUp.reason ?? bringUp.result ?? 'error').slice(0, 400)}。请合入 main 后推新提交重新入队。`;
 const NEXT_HELD = '重新认领并授权本提交，再重跑准入。';
 const NEXT_BOARDING = '以上各项满足后下一拍自动上车。有未通过项：修好推新提交，或在本 head 上把该检查重跑转绿。';
 const NEXT_NONE = '无需动作，列车自动推进。';
 const NEXT_REQUEUED = '无需动作，列车下一拍重组。';
-function nextOf({ state, reason, files = [], held = false }) {
+function nextOf({ state, reason, files = [], held = false, bringUp = null }) {
   if (state === 'released') {
-    const base = NEXT_RELEASED[reason] ?? '已离开列车队列。修好后推新提交，新 head 自动重新准入入队。';
+    const base = reason === 'FRONT_NEEDS_MAIN_MERGE' && bringUp && typeof bringUp === 'object' ? nextBroughtUp(bringUp)
+      : NEXT_RELEASED[reason] ?? '已离开列车队列。修好后推新提交，新 head 自动重新准入入队。';
     return files.length ? `${base}（main 上被改过的受保护文件：${files.join('、')}）` : base;
   }
   if (state === 'boarding_wait') return held ? NEXT_HELD : NEXT_BOARDING;
@@ -80,7 +86,7 @@ const hasFailedJobs = runs => runs.some(run => run.failedJobs.length > 0);
 
 // 一个成员的检查内容。entry: { member, state, reason, position, batch, parentBatchId, mainSha, lines, files, held, runs, failures }.
 function render({ repository, at, runUrl }, entry) {
-  const { member, state, reason = null, position = null, batch = null, lines = [], files = [], held = false } = entry;
+  const { member, state, reason = null, position = null, batch = null, lines = [], files = [], held = false, bringUp = null } = entry;
   const runs = entry.runs ?? [], failures = entry.failures ?? [];
   const testSha = SHA.test(batch?.testSha ?? '') ? batch.testSha : null;
   let title;
@@ -98,7 +104,7 @@ function render({ repository, at, runUrl }, entry) {
     default: throw new Error(`train_status_state_unknown:${state}`);
   }
   title = title.slice(0, 200);
-  const next = nextOf({ state, reason, files, held });
+  const next = nextOf({ state, reason, files, held, bringUp });
   const failedRun = runs.find(run => run.failedJobs.length);
   const inBatch = ['in_batch', 'retrying', 'bisecting', 'unjudged'].includes(state);
   const ownUrl = failedRun ? failedRun.url ?? failedRun.failedJobs[0].url : inBatch && runs[0]?.url ? runs[0].url : null;
@@ -183,7 +189,8 @@ export function trainStatusPlan({ repository, at, runUrl = null, queue = [], hel
         runs: runsOf({ repository, batch: event.batch, evidence: own }), failures: failuresOf(own) }, 3);
     } else if (blocked && event.reason !== HEAD_GONE && BLOCKED_RELEASES.includes(event.reason)) {
       put(blocked, { state: 'released', reason: event.reason, batch: event.batch,
-        files: Array.isArray(event.files) ? event.files.filter(f => typeof f === 'string') : [] }, 3);
+        files: Array.isArray(event.files) ? event.files.filter(f => typeof f === 'string') : [],
+        ...(event.bringUp && typeof event.bringUp === 'object' ? { bringUp: event.bringUp } : {}) }, 3);
     }
   }
   for (const event of events) if (event?.kind === 'landed')

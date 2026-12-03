@@ -110,7 +110,7 @@ const BOARDING_WF = '.github/workflows/clued-boarding.yml', SCAFFOLD_WF = '.gith
 const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contract-placement'].map(name => ({ name: prefix + name,
   status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
 const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber, jobs: lightJobs('', verdicts) });
-function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false, fresh = false, refuseUpdateRefs = false,
+function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SOURCE, paths = {}, behind = [], mainFiles = {}, headFiles = {}, parallel = false, fresh = false, refuseUpdateRefs = false,
   memberBaseSha = null, hiddenBypass = null, held: heldPrs = [], staleMerge = false, adoptRefused = false, extendRefused = false,
   // 本例（12-02 #1469）真实形状的一角：重跑失败作业那一次（attempt 2）被取消，作业没跑起来、无可观察的作业记录，
   // required_run_recovery 那行因此永远到不了 settled（observeRequiredRuns 只在作业齐了才 observe）。
@@ -133,6 +133,11 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   // staleMergeOf：这些 PR 的测试合并提交还是按旧 main 算的（第一父不是当前 main）；olderMainFiles：那个旧 main 上的文件。
   queueDuringBatch = false, staleMergeOf = [], olderMainFiles = {} } = {}) {
   const RULES = rulesFor(app);
+  // 块 A（漂移退回后带起）：update-branch 给 PR 换出新 head，准入通过后以新 head 重新入队，所以成员表要可增。调用方给的数组照旧
+  // 原样使用（演练 train-rehearsal.mjs 靠往它里面追加成员表示新到达）；只有冻结的（缺省 MEMBERS）才换成副本。
+  const members = Object.isFrozen(initialMembers) ? [...initialMembers] : initialMembers;
+  const heads = new Map();
+  const headOf = pr => heads.get(pr) ?? members.find(m => m.pr === pr).headSha;
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
   const drafts = new Set(), comments = new Map(), threads = new Map(), queued = [...members];
@@ -190,8 +195,8 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   // As GitHub: an open PR's base.sha follows main's tip (the same tip its test merge is computed on).
   const pullOf = pr => {
     const member = members.find(m => m.pr === pr);
-    return { number: pr, state: 'open', draft: drafts.has(pr), merged: false, mergeable: true, merge_commit_sha: merge(staleMerge || staleMergeOf.includes(pr) ? sha('older main') : refs.main, member.headSha),
-      head: { sha: member.headSha, repo: { full_name: REPO } }, base: { sha: memberBaseSha ?? refs.main, ref: 'main', repo: { full_name: REPO } } };
+    return { number: pr, state: 'open', draft: drafts.has(pr), merged: false, mergeable: true, merge_commit_sha: merge(staleMerge || staleMergeOf.includes(pr) ? sha('older main') : refs.main, headOf(pr)),
+      head: { sha: headOf(pr), repo: { full_name: REPO } }, base: { sha: memberBaseSha ?? refs.main, ref: 'main', repo: { full_name: REPO } } };
   };
   // A file's blob at a commit: main T has the files others changed (mainFiles), a head the files its PR changed (headFiles[pr]), a merge
   // the three-way result against the original (both changed it differently: a third blob, as git's merge of two edits).
@@ -199,10 +204,12 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   const blobAt = (ref, file) => {
     if (ref === T) return mainFiles[file] ?? original(file);
     if (ref === sha('older main')) return olderMainFiles[file] ?? original(file);
-    const member = members.find(m => m.headSha === ref);
+    const member = members.find(m => m.headSha === ref && !commits.has(ref));
     if (member) return headFiles[member.pr]?.[file] ?? original(file);
     const commit = commits.get(ref);
     if (!commit || commit.parents.length !== 2) return original(file);
+    // 第二父已含第一父（main 已合进那个 head：update-branch 的合并提交）：合并结果就是第二父的内容，同 git。
+    if (commits.get(commit.parents[1])?.parents.includes(commit.parents[0])) return blobAt(commit.parents[1], file);
     const [b, h] = commit.parents.map(parent => blobAt(parent, file));
     return b === original(file) ? h : h === original(file) || h === b ? b : `merged:${b}+${h}`;
   };
@@ -649,7 +656,104 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       return flakyZip([['failed.jsonl', `${failLine}\n`]]);
     },
   };
-  return { refs, effects, log, server, github, landing: landingPort, refUpdates, finish, commits, boarding, drafts, comments, threads, commentPort,
+  // 块 A（PLAN-train-drift-automerge-20261203 §2）：带起用的假 GitHub（scripts/ci/clued-train-bring-up.mjs 的全部请求）、新 head 上的
+  // 准入（synchronize 触发；模型同 mainMergeSource＋carry_main_merge 一跳：head 已授权，或带执行者 App 的 kooyumi-main-merge 成功、
+  // 父恰为 [已授权 head, 证明里的 main]）与准入重跑（hostedRequeue 用的 Actions 端口）。
+  //   updateBranch.status：update-branch 的回答（202 受理；422、403 拒）；parents：合并提交的父（缺省 [旧 head, main]）；
+  //   signed：是否 GitHub 签名（web-flow、verified）；admitOnPush：新 head 出现即跑一次准入（此刻证明还没发，必失败）。
+  const updateBranch = { status: 202, parents: null, signed: true, admitOnPush: true };
+  const bringUps = { puts: [], checks: [], reruns: [] };
+  const attested = new Map(), admissionRuns = new Map();
+  const authorized = new Map(members.map(m => [m.pr, new Set([m.headSha])]));
+  let bringUpKey = null, nextAdmissionRun = 7000;
+  function admit(pr) {
+    const head = headOf(pr);
+    if (!authorized.has(pr)) authorized.set(pr, new Set([members.find(m => m.pr === pr).headSha]));
+    const allowed = authorized.get(pr);
+    const proof = (attested.get(head) ?? []).filter(c => c.app.id === EXECUTOR && c.status === 'completed' && c.conclusion === 'success')
+      .map(c => /^main-merge:1:([1-9][0-9]*):([0-9a-f]{40}):([0-9a-f]{40})$/.exec(c.external_id))
+      .find(m => m && Number(m[1]) === pr && allowed.has(m[2]) && digest(commits.get(head)?.parents) === digest([m[2], m[3]]));
+    const ok = allowed.has(head) || Boolean(proof);
+    const previous = admissionRuns.get(head);
+    admissionRuns.set(head, { id: previous?.id ?? ++nextAdmissionRun, status: 'completed', conclusion: ok ? 'success' : 'failure',
+      run_attempt: (previous?.run_attempt ?? 0) + 1 });
+    const entry = boarding.get(head) ?? { runs: [boardingRun()], checks: [] };
+    entry.checks.push({ id: ++nextCheck, name: 'kooyumi-admission-verified', head_sha: head, app: { id: EXECUTOR }, status: 'completed',
+      conclusion: ok ? 'success' : 'failure', output: { summary: ok ? 'admitted' : 'head_authorization_required', text: '' } });
+    boarding.set(head, entry);
+    if (!ok || queued.some(m => m.pr === pr && m.headSha === head)) return ok;
+    allowed.add(head);
+    const member = Object.freeze({ ...members.find(m => m.pr === pr), headSha: head });
+    members.push(member);
+    queued.push(member);
+    return ok;
+  }
+  const bringUpFetch = async (url, init = {}) => {
+    const u = new URL(url), method = init.method ?? 'GET';
+    const body = init.body ? JSON.parse(init.body) : null;
+    const pullRoute = new RegExp(`^/repos/${REPO}/pulls/([0-9]+)(/update-branch)?$`).exec(u.pathname);
+    if (u.pathname === `/repos/${REPO}/installation`) return json({ id: 7, permissions: { contents: 'write', pull_requests: 'write', checks: 'write' } });
+    if (u.pathname === '/app/installations/7/access_tokens' && method === 'POST') return json({ token: 'bring-up-token' }, 201);
+    if (pullRoute && !pullRoute[2] && method === 'GET') {
+      const pull = pullOf(Number(pullRoute[1]));
+      return json({ ...pull, base: { ...pull.base, repo: { ...pull.base.repo, default_branch: 'main' } } });
+    }
+    if (u.pathname === `/repos/${REPO}/branches/main`) return json({ commit: { sha: refs.main } });
+    if (pullRoute?.[2] && method === 'PUT') {
+      const pr = Number(pullRoute[1]), head = headOf(pr);
+      bringUps.puts.push({ pr, expected_head_sha: body?.expected_head_sha });
+      if (updateBranch.status !== 202) return json({ message: updateBranch.status === 422 ? 'merge conflict between base and head' : 'Resource not accessible by integration' }, updateBranch.status);
+      if (body?.expected_head_sha !== head) return json({ message: 'expected head sha didn’t match current head ref.' }, 422);
+      const merged = sha(`update-branch ${head} ${refs.main}`);
+      commits.set(merged, { sha: merged, tree: sha('tree ' + merged), parents: updateBranch.parents ?? [head, refs.main], signed: updateBranch.signed });
+      heads.set(pr, merged);
+      if (updateBranch.admitOnPush) admit(pr);
+      return json({ message: 'Updating pull request branch.' }, 202);
+    }
+    const commitRoute = new RegExp(`^/repos/${REPO}/commits/([0-9a-f]{40})$`).exec(u.pathname);
+    if (commitRoute && commits.has(commitRoute[1])) {
+      const c = commits.get(commitRoute[1]);
+      return json({ sha: c.sha, parents: c.parents.map(p => ({ sha: p })), committer: { login: c.signed ? 'web-flow' : 'someone' },
+        commit: { verification: { verified: c.signed === true } } });
+    }
+    if (u.pathname === `/repos/${REPO}/check-runs` && method === 'POST') {
+      const check = { id: ++nextCheck, app: { id: EXECUTOR }, name: body.name, head_sha: body.head_sha, status: body.status,
+        conclusion: body.conclusion, external_id: body.external_id, output: body.output };
+      attested.set(body.head_sha, [...attested.get(body.head_sha) ?? [], check]);
+      bringUps.checks.push(check);
+      return json(check, 201);
+    }
+    return assert.fail(`bring-up fake: unexpected request ${method} ${url}`);
+  };
+  // 入口的 bringUp 端口：真实模块跑在假 GitHub 上。动态导入：模块不存在（修前）时只有用到它的用例失败。
+  const bringUp = async ({ pr, headSha }) => {
+    const { trainBringUp } = await import('../../../../scripts/ci/clued-train-bring-up.mjs');
+    bringUpKey ??= generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' });
+    return trainBringUp({ env: { GITHUB_REPOSITORY: REPO, CLUED_ADMISSION_APP_ID: String(EXECUTOR), CLUED_ADMISSION_APP_PRIVATE_KEY: bringUpKey },
+      fetchImpl: bringUpFetch, pr, head: headSha, sleep: async () => {} });
+  };
+  // hostedRequeue 读写的 Actions 端口：开着的 PR（当前 head）、head 上按名字的检查、准入运行、重跑准入（重跑即再判一次）。
+  const prActions = {
+    async getJson(route) {
+      if (route === '/pulls?state=open&per_page=100') return [...new Set(members.map(m => m.pr))].map(pr => ({ number: pr, draft: drafts.has(pr), head: { sha: headOf(pr) } }));
+      const listed = /^\/commits\/([0-9a-f]{40})\/check-runs\?check_name=([a-z-]+)&per_page=100$/.exec(route);
+      if (listed) return { check_runs: structuredClone([...boarding.get(listed[1])?.checks ?? [], ...attested.get(listed[1]) ?? []].filter(c => c.name === listed[2])) };
+      const runs = /^\/actions\/workflows\/clued-work-admission\.yml\/runs\?head_sha=([0-9a-f]{40})&per_page=[0-9]+$/.exec(route);
+      if (runs) return { workflow_runs: admissionRuns.has(runs[1]) ? [structuredClone(admissionRuns.get(runs[1]))] : [] };
+      return flakyActions.getJson(route);
+    },
+    download: route => flakyActions.download(route),
+    async post(route) {
+      const rerun = /^\/actions\/runs\/([0-9]+)\/rerun$/.exec(route);
+      const head = rerun && [...admissionRuns].find(([, run]) => run.id === Number(rerun[1]))?.[0];
+      if (!head) return assert.fail(`actions fake: unexpected post ${route}`);
+      const pr = [...new Set(members.map(m => m.pr))].find(n => headOf(n) === head);
+      bringUps.reruns.push({ pr, head });
+      admit(pr);
+      return {};
+    },
+  };
+  return { refs, effects, log, server, github, landing: landingPort, updateBranch, bringUps, bringUp, prActions, admit, headOf, attested, admissionRuns, refUpdates, finish, commits, boarding, drafts, comments, threads, commentPort,
     statusPort, statusChecks, statusOf, settled, queued, stagedMembers, extended, checks, cleanupPayloads,
     recordedFlaky, flakyActions,
     get writes() { return writes; },
@@ -717,7 +821,8 @@ async function nodeBeat(w) {
 
 // The hosted entry: its transport over the Clued RPC (one action of clued_work_verify_v1), then one tick.
 async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, landing = w.landing, github = w.github, full = false,
-  layerOfPaths = () => 'code', recordFlaky = true, actions = null, event = null, log = () => {}, status = null, runUrl = null } = {}) {
+  layerOfPaths = () => 'code', recordFlaky = true, actions = null, event = null, log = () => {}, status = null, runUrl = null, bringUp = null,
+  clock: tickClock = clock } = {}) {
   const trainRpc = async (name, input) => {
     rpcCalls.push([name, input.action]);
     assert.equal(input.repository_id, REPOSITORY_ID);
@@ -735,11 +840,11 @@ async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, land
   const before = w.log.length;
   const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: source });
   if (strictLog) assert.deepEqual(w.log.splice(before), ['role_probe']);
-  const args = { transport, github, landing, job: trainJob(source), layerOfPaths, comments: w.commentPort, clock, executorAppId: EXECUTOR };
+  const args = { transport, github, landing, job: trainJob(source), layerOfPaths, comments: w.commentPort, clock: tickClock, executorAppId: EXECUTOR };
   const tick = hostedEntry.hostedBeat ?? (async params => params.transport && hostedTrainTick(params));
   // 块 V1：status（列车状态检查端口）缺省不传，拍末不对账（节点入口没有这一步，bothEntries 比的是同一拍语义）；用例按需传 w.statusPort。
   const result = await tick({ ...args, actions: actions ?? w.flakyActions, rpc, repository: REPO, log, event,
-    ...(status ? { status, runUrl } : {}) });
+    ...(status ? { status, runUrl } : {}), ...(bringUp ? { bringUp } : {}) });
   return full ? result : { stage10: result.stage10, stage8: result.stage8 };
 }
 
