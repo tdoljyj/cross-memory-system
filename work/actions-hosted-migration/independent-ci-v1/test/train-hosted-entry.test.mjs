@@ -1496,6 +1496,40 @@ test('R4 ① 单成员：ci-suites 终结红、Linux 运行仍在跑、两平台
   assert.equal(hostedEntry.hostedTickFailure(tick), null, JSON.stringify(tick));
 });
 
+// K10 接线（PLAN-pr-to-merge-latency-20261202 §2 A2）：真实托管拍里单成员终结红、该成员 head 上 affected-tests 是绿的 → 日志一行 affected_escape；
+// 不是绿、或读 GitHub 抛错 → 不记、本拍不红、照常踢出。
+const escapeRun = async (t, { affected = 'success', broken = false } = {}) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], runStatusFromJobs: true });
+  await hostedTick(w, []);
+  w.batch.checksStartedAt = iso(NOW - 10 * 60_000);
+  terminalRed(w, w.refs.staging);
+  w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ 'affected-tests': affected })];
+  const lines = [];
+  const github = broken ? { ...w.github, readHeadWorkflowJobs: async () => { throw new Error('github_down'); } } : w.github;
+  const tick = await hostedTick(w, [], { full: true, github, log: line => lines.push(line) });
+  assert.deepEqual(w.effects.cleanups[0], ['TRAIN_LANDING_CHECK_FAILED', null], JSON.stringify(tick));
+  assert.equal(hostedEntry.hostedTickFailure(tick), null, JSON.stringify(tick));
+  return lines.filter(line => line.includes('affected_escape'));
+};
+
+test('K10 接线 ① 单成员终结红、成员 head 上 affected-tests=success → 一行 affected_escape（含 pr、headSha、失败用例）', async t => {
+  const rows = await escapeRun(t);
+  assert.equal(rows.length, 1, JSON.stringify(rows));
+  const record = JSON.parse(rows[0]).affected_escape;
+  assert.equal(record.pr, MEMBERS[0].pr);
+  assert.equal(record.headSha, MEMBERS[0].headSha);
+  assert.ok(Array.isArray(record.failed) && Array.isArray(record.files));
+});
+
+test('K10 接线 ② affected-tests=failure → 不记', async t => {
+  assert.deepEqual(await escapeRun(t, { affected: 'failure' }), []);
+});
+
+test('K10 接线 ③ 读 GitHub 抛错 → 不记，本拍不红', async t => {
+  assert.deepEqual(await escapeRun(t, { broken: true }), []);
+});
+
 test('R4 ② 单成员：终结红、运行都已结束 → 不重跑、同一拍踢出', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], runStatusFromJobs: true });

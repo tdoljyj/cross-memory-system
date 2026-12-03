@@ -30,7 +30,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, MAIN_MERGE_CHECK, appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admission.mjs';
 import { trainBringUp } from './clued-train-bring-up.mjs';
-import { recordTrainFlaky } from './clued-train-flaky.mjs';
+import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './clued-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, layerOf, readPolicy } from './merge-admission-policy.mjs';
 import { sameTrainStatus, trainStatusPlan } from './clued-train-status.mjs';
 import { createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
@@ -197,7 +197,7 @@ const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admis
 // 只把原因随本步结论带出（bringUps），拍末写进退回成员 head 上的 kooyumi-train-status（块 C 后不写 PR 评论），这一拍不红、不重试，
 // 成员保持退回。缺省（null）不带起。
 export async function hostedTrainTick({ transport: given, github, landing, job, layerOfPaths, executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT,
-  clock = Date.now, live = () => {}, gate = null, noteReturn = null, bringUp = null }) {
+  clock = Date.now, live = () => {}, gate = null, noteReturn = null, bringUp = null, log = null, flakyActions = null }) {
   const config = given?.config;
   const drifted = new Map(), noted = new Map(), returning = new Map();
   const transport = typeof bringUp === 'function' && typeof given?.command === 'function' ? { ...given, command: async payload => {
@@ -232,6 +232,33 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
         try { gate({ pr: input.member.pr, headSha: input.member.headSha, lines: [...verdict.lines] }); } catch { /* 只是显示 */ }
       }
       return verdict;
+    },
+    // K10 / A2（PLAN-pr-to-merge-latency-20261202 §2）：单成员终结红踢出之后，若该成员 head 上 affected-tests 是绿的，记一行 affected_escape。
+    // 只是记录：任何一步出错都只“不做”，不抛、不让本拍变红、不挡合入。
+    noteEscape: async ({ member, testSha }) => {
+      if (typeof log !== 'function') return;
+      try {
+        const entry = boarding.find(e => e?.job === 'affected-tests' && e.app === ACTIONS_APP_ID);
+        if (!entry) return;
+        const read = await github.readChecks(member.headSha);
+        if (read?.complete !== true) return;
+        const jobs = await github.readHeadWorkflowJobs({ headSha: member.headSha, workflows: [entry.workflow], checks: read.checks });
+        if (jobs?.complete !== true) return;
+        const run = jobs.runs?.[entry.workflow];
+        const job = run?.event === 'pull_request' && Array.isArray(run.jobs) ? run.jobs.find(j => j?.name === entry.job) : null;
+        const affected = job?.status === 'completed' ? job.conclusion : null;
+        if (affected !== 'success') return;
+        let failed = [], files = [];
+        try { failed = await failedCasesAt({ actions: flakyActions, testSha }); } catch { failed = []; }
+        try {
+          const pull = await github.readPullRequest(member.pr);
+          if (SHA.test(pull?.base?.sha ?? '')) {
+            const packet = await github.readChangedPaths({ repo: config.repository, pr: member.pr, headSha: member.headSha, baseSha: pull.base.sha });
+            if (packet?.complete === true && packet.headSha === member.headSha && Array.isArray(packet.paths)) files = packet.paths;
+          }
+        } catch { files = []; }
+        logAffectedEscape(log, affectedEscape({ affected, pr: member.pr, headSha: member.headSha, failed, files }));
+      } catch { /* 只是记录 */ }
     },
     // 叠批块 1：漂移预判退回（K/ train-maintenance.mjs#checkQueueBehindBatch）的受保护文件清单；只记，拍末对账用。
     noteReturn: input => {
@@ -358,7 +385,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
     for (let step = 0; step < HOSTED_TICK_MAX_STEPS; step++) {
       stepActions = [];
       result = await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, clock, live,
-        gate, noteReturn, bringUp });
+        gate, noteReturn, bringUp, log, flakyActions: actions });
       steps.push({ stage10: result.stage10, stage8: result.stage8 ?? null, reason: result.reason ?? null, actions: [...stepActions] });
       for (const h of Array.isArray(result.facts?.held) ? result.facts.held : []) observed.held.set(`${h.pr}@${h.headSha}`, h);
       const front = result.facts?.openFrontBatch;
