@@ -160,18 +160,14 @@ export function sharedTrainMembers(rows) {
 // 三态选路, 补：bypass 名单读不到, 补：可绕过字段读不到时) ----
 // A package with landing 'push' can push; whether it does is read from main's live rules each time (stage 8 before it writes, stage 10
 // when it opens a front batch), by this one function:
-//   github-merge  the rules read back completely and kooyumi-train-landed is nowhere in them. The bypass state is NOT looked at: the
-//                 current path only writes the control pair and GitHub merges; the publisher never writes main there.
 //   push          kooyumi-train-landed pinned to this App in the main ruleset, and: a guard ruleset (its rules on main exactly
 //                 non_fast_forward and deletion) applies to main and this App cannot bypass it (never); this App can always bypass the
 //                 main ruleset; and this App can always bypass every other ruleset on main (task 04f9b91b, Fable s7-landing-gaps 11-22:
 //                 a push must pass every ruleset on main; a fast-forward passes a guard ruleset, any other one only by its bypass, e.g.
 //                 the hosted trial's scaffold ruleset with its pull request rule).
-//   park          the rules unreadable or read in part; or kooyumi-train-landed read with any of the push conditions not true or not
-//                 readable: TRAIN_LANDING_RULES_MISSING, nothing written. Once kooyumi-train-landed is read, never a current-path green.
-// The bypass state only matters after kooyumi-train-landed: on the current path it is still read (stage 8) and recorded in the rehearsal
-// (bypass.main / bypass.independent), never used to choose. That record is the live, App-token proof that the field is readable, a
-// prerequisite of the Owner saving C (ADR 0018 §8 item 7).
+//   park          the rules unreadable or read in part; or any of the push conditions not true or not readable, kooyumi-train-landed
+//                 not in them included (train_landed_check_missing; 块 C, PLAN-train-f-leftovers-20261203 项 C: the github-merge route is
+//                 gone, GitHub no longer merges a green head): TRAIN_LANDING_RULES_MISSING, nothing written.
 // Who else is on a bypass list is not read here: an administrator checks it when the Owner saves the rules.
 // missing names what push still lacks (or what could not be read), in a fixed order: independent ruleset, kooyumi-train-landed, main, every
 // other ruleset by id (ruleset_can_bypass_unreadable:<id> or ruleset_app_cannot_bypass:<id>).
@@ -180,7 +176,7 @@ export function sharedTrainMembers(rows) {
 // rulesets: id -> { currentUserCanBypass } (github.mjs#readRuleset: current_user_can_bypass, this caller's own bypass of that ruleset:
 // always, pull_requests_only, never or exempt; anything else is unreadable), or null when they were not read (stage 10 reads them only
 // when kooyumi-train-landed is there: not_read).
-export const LANDING_ROUTES = Object.freeze(['push', 'github-merge', 'park']);
+export const LANDING_ROUTES = Object.freeze(['push', 'park']);
 const MAX_RULESETS = 10;
 const CAN_BYPASS = Object.freeze(['always', 'pull_requests_only', 'never', 'exempt']);
 // The bypass states a record may carry: GitHub's four, unreadable (the field not there or not one of the four, or the read failed),
@@ -222,7 +218,6 @@ export function landingRoute({ rules, rulesets, appId }) {
   const independent = states.length === 0 ? 'absent' : states.includes('never') ? 'never'
     : states.find(s => s === 'unreadable' || s === 'not_read') ?? states[0];
   const bypass = { main: canOf(mainId), independent };
-  const trainLanded = checksOf(rules).some(c => c.context === TRAIN_ONLY_CHECK);
   const missing = [], unread = s => s === 'unreadable' || s === 'not_read';
   if (independent === 'absent') missing.push('independent_ruleset_missing');
   else if (unread(independent)) for (const [id, s] of fastForwardOnly) { if (unread(s)) missing.push(`ruleset_can_bypass_unreadable:${id}`); }
@@ -236,9 +231,7 @@ export function landingRoute({ rules, rulesets, appId }) {
     if (unread(s)) missing.push(`ruleset_can_bypass_unreadable:${id}`);
     else if (s !== 'always') missing.push(`ruleset_app_cannot_bypass:${id}`);
   }
-  const route = !trainLanded ? 'github-merge' : missing.length === 0 ? 'push' : 'park';
-  return { route, missing: route === 'github-merge' && rulesets === null ? missing.filter(m => !m.startsWith('ruleset_can_bypass_unreadable:')) : missing,
-    bypass };
+  return { route: missing.length === 0 ? 'push' : 'park', missing, bypass };
 }
 // The live read for landingRoute: main's rules (or the ones this run already read), then this App's bypass state of each of their
 // rulesets, one GET /rulesets/{id} each (GitHub has no read that returns both). Never throws; a read that fails is that ruleset

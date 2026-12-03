@@ -591,10 +591,10 @@ async function protectedFilesChanged({ github, member, paths, testSha }) {
 
 // 叠批块 1（乙′）：有批在跑时，对队里不在任何未结批里的成员做与组批时同一套核对（observeSharedMember，上车门在内），
 // 但不调 batch_reserve：
-//   - 上车门不过：门自己在 PR 上写明缺哪项，成员留队（同 E2）；
+//   - 上车门不过：缺哪项由入口写进 head 上的 kooyumi-train-status，成员留队（同 E2）；
 //   - PR 已关闭、换了 head、与 main 冲突：当拍退回（同组批时）；
 //   - 受保护文件漂移预判：PR 的测试合并提交（merge_commit_sha）正是 merge(当前 main, head) 时——先核它的第一父等于当前 main、
-//     第二父等于成员 head，不等就不预判——其中某个受保护文件与 head 不同，等到合成也必然退回，当拍就退回并写明文件。
+//     第二父等于成员 head，不等就不预判——其中某个受保护文件与 head 不同，等到合成也必然退回，当拍就退回（作者从 kooyumi-train-status 的 released 看到）。
 // 未结批的成员从 batch_read 取；任何一个批读不出成员就整段不做（分不清谁在批里时不动任何人）。
 async function checkQueueBehindBatch({ pending, command, job, github, train, mainSha, fx }) {
   if (typeof train.returnMember !== 'function') return;
@@ -618,10 +618,7 @@ async function checkQueueBehindBatch({ pending, command, job, github, train, mai
       const testMerge = await github.readGitCommit(observation.testMergeSha);
       if (testMerge?.parents?.length === 2 && testMerge.parents[0] === mainSha && testMerge.parents[1] === member.headSha) {
         const files = await protectedFilesChanged({ github, member, paths: observation.protectedPaths, testSha: observation.testMergeSha });
-        if (files.length) {
-          if (typeof train.noteProtectedChanged === 'function') await train.noteProtectedChanged({ member, files }).catch(() => {});
-          reason = 'FRONT_NEEDS_MAIN_MERGE';
-        }
+        if (files.length) reason = 'FRONT_NEEDS_MAIN_MERGE';
       }
     }
     if (reason) { fx.n++; await train.returnMember({ member, baseSha: mainSha, reason }); }
@@ -860,9 +857,6 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
     if (batch.state === 'forming') {
       const built = await formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx });
       if (built?.conflict) {
-        // 块 C1（规划第 1 节第 5 条）：合成冲突这条退回路也写退回评论（built.conflict 是成员对象，formSharedChain 的
-        // `{ conflict: member }`）；评论失败由入口记进拍输出（commentFailures），不在这加 catch。
-        if (typeof train.noteMergeConflict === 'function') await train.noteMergeConflict({ member: built.conflict });
         await cleanup('FRONT_NEEDS_MAIN_MERGE', built.conflict);
         return true;
       }
@@ -877,7 +871,6 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       for (const { member, paths } of protectedOf) {
         const files = await protectedFilesChanged({ github, member, paths, testSha: built.testSha });
         if (!files.length) continue;
-        if (typeof train.noteProtectedChanged === 'function') await train.noteProtectedChanged({ member, files }).catch(() => {});
         await cleanup('FRONT_NEEDS_MAIN_MERGE', member, { changedFiles: files.slice(0, 50) });
         return true;
       }

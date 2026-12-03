@@ -1001,18 +1001,26 @@ test('T5: the rules after C x the stage 8/10 rule readers: kooyumi-train-landed,
   assert.deepEqual(requiredCheckFailure(other, { complete: true, checks: [...green, on(L.TRAIN_ONLY_CHECK, 5164952, { conclusion: 'failure' })] }, H1, APP), [L.TRAIN_ONLY_CHECK]);
 });
 
-test('landingRoute: no kooyumi-train-landed -> the current path whatever the bypass state; with it push only when all of push reads back true', () => {
+// 块 C（PLAN-train-f-leftovers-20261203 项 C）：github-merge 路线已删。规则里没有 kooyumi-train-landed 不再是“GitHub 合”，而是 park，
+// missing 含 train_landed_check_missing。修前红：返回 github-merge。
+test('landingRoute (块 C): no kooyumi-train-landed -> park naming train_landed_check_missing, whatever the bypass state; with it push only when all of push reads back true', () => {
   assert.deepEqual(L.landingRoute(ruleState()), { route: 'push', missing: [], bypass: { main: 'always', independent: 'never' } });
+  assert.ok(!L.LANDING_ROUTES.includes('github-merge'), 'the route list no longer has github-merge');
   // today: main's own non_fast_forward and deletion (the ruleset the App will bypass) are not the independent ruleset
-  assert.deepEqual(route(TODAY), ['github-merge', ['independent_ruleset_missing', 'train_landed_check_missing', 'main_app_cannot_bypass'], { main: 'never', independent: 'absent' }]);
-  // H1: without kooyumi-train-landed the bypass state never stops the train: any value, unreadable or not read at all is the current path
-  for (const mainCan of ['always', 'pull_requests_only', 'exempt', null, 'sometimes'])
-    assert.equal(route({ ...TODAY, mainCan })[0], 'github-merge', String(mainCan));
+  assert.deepEqual(route(TODAY), ['park', ['independent_ruleset_missing', 'train_landed_check_missing', 'main_app_cannot_bypass'], { main: 'never', independent: 'absent' }]);
+  // without kooyumi-train-landed every bypass state parks and names it
+  for (const mainCan of ['always', 'pull_requests_only', 'exempt', null, 'sometimes']) {
+    const [r, missing] = route({ ...TODAY, mainCan });
+    assert.equal(r, 'park', String(mainCan));
+    assert.ok(missing.includes('train_landed_check_missing'), String(mainCan));
+  }
+  assert.deepEqual(route({ trainLanded: false }), ['park', ['train_landed_check_missing'], { main: 'always', independent: 'never' }],
+    'everything else of push in place: still park');
   assert.deepEqual(route(TODAY, { ...ruleState(TODAY), rulesets: new Map() }),
-    ['github-merge', ['independent_ruleset_missing', 'train_landed_check_missing', `ruleset_can_bypass_unreadable:${MAIN_RS}`], { main: 'unreadable', independent: 'absent' }]);
+    ['park', ['independent_ruleset_missing', 'train_landed_check_missing', `ruleset_can_bypass_unreadable:${MAIN_RS}`], { main: 'unreadable', independent: 'absent' }]);
   assert.deepEqual(route(TODAY, { ...ruleState(TODAY), rulesets: null }),
-    ['github-merge', ['independent_ruleset_missing', 'train_landed_check_missing'], { main: 'not_read', independent: 'absent' }], 'stage 10 before kooyumi-train-landed');
-  assert.equal(route({ trainLanded: false, mainCan: 'never', ffCan: 'always' })[0], 'github-merge');
+    ['park', ['independent_ruleset_missing', 'train_landed_check_missing', `ruleset_can_bypass_unreadable:${MAIN_RS}`], { main: 'not_read', independent: 'absent' }]);
+  assert.equal(route({ trainLanded: false, mainCan: 'never', ffCan: 'always' })[0], 'park');
   // kooyumi-train-landed read: never the current path
   const park = (o, missing, input) => assert.deepEqual(route(o, input).slice(0, 2), ['park', missing], JSON.stringify(o));
   park({ independent: false }, ['independent_ruleset_missing']);
@@ -1040,7 +1048,7 @@ test('landingRoute, fail closed: rules that cannot be read are never the current
   // the main ruleset (the one holding the six checks this App publishes) must be exactly one
   unread({ ...today, rules: today.rules.filter(r => r.type !== 'required_status_checks') }, ['main_ruleset_unidentified']);
   // the bypass lists are not read at all: a list beside the state changes nothing
-  assert.equal(L.landingRoute({ ...today, rulesets: new Map([[MAIN_RS, { id: MAIN_RS, currentUserCanBypass: 'never', bypassActors: [{ actor_id: 9, actor_type: 'Team', bypass_mode: 'always' }] }]]) }).route, 'github-merge');
+  assert.equal(L.landingRoute({ ...today, rulesets: new Map([[MAIN_RS, { id: MAIN_RS, currentUserCanBypass: 'never', bypassActors: [{ actor_id: 9, actor_type: 'Team', bypass_mode: 'always' }] }]]) }).route, 'park');
 });
 
 // Task 04f9b91b (Fable s7-landing-gaps 11-22, 改动 1): a push to main must pass every ruleset on main. A guard ruleset (its rules exactly
@@ -1062,13 +1070,11 @@ test('S7 landingRoute (must-red): the scaffold ruleset is not the guard ruleset;
   // its bypass state not readable: park, named
   assert.deepEqual(route({}, s7State({ scaffoldCan: null })).slice(0, 2), ['park', [`ruleset_can_bypass_unreadable:${SCAFFOLD_RULESET}`]]);
   assert.deepEqual(route({}, s7State({ scaffoldCan: 'sometimes' })).slice(0, 2), ['park', [`ruleset_can_bypass_unreadable:${SCAFFOLD_RULESET}`]]);
-  // S7 step 1 (#292 as today, the scaffold ruleset, no guard ruleset yet): the current path, the independent ruleset absent
+  // S7 step 1 (#292 as today, the scaffold ruleset, no guard ruleset yet): park (块 C: no current path any more), the independent ruleset absent
   const step1 = { trainLanded: false, guard: false, mainCan: 'never' };
-  assert.deepEqual(route({}, s7State(step1)), ['github-merge', ['independent_ruleset_missing', 'train_landed_check_missing', 'main_app_cannot_bypass'], { main: 'never', independent: 'absent' }]);
+  assert.deepEqual(route({}, s7State(step1)), ['park', ['independent_ruleset_missing', 'train_landed_check_missing', 'main_app_cannot_bypass'], { main: 'never', independent: 'absent' }]);
   // the guard ruleset created: push lacks exactly what the save of C adds
-  assert.deepEqual(route({}, s7State({ ...step1, guard: true })), ['github-merge', ['train_landed_check_missing', 'main_app_cannot_bypass'], { main: 'never', independent: 'never' }]);
-  // stage 10 before reading the rulesets: no unreadable item on the current path
-  assert.deepEqual(route({}, { ...s7State(step1), rulesets: null }), ['github-merge', ['independent_ruleset_missing', 'train_landed_check_missing'], { main: 'not_read', independent: 'absent' }]);
+  assert.deepEqual(route({}, s7State({ ...step1, guard: true })), ['park', ['train_landed_check_missing', 'main_app_cannot_bypass'], { main: 'never', independent: 'never' }]);
   // a fixed order: guard, kooyumi-train-landed, main, the other rulesets by id ascending
   assert.deepEqual(route({}, s7State({ ...step1, scaffoldCan: 'never', more: [[SCAFFOLD_RULESET + 5, 'never'], [SCAFFOLD_RULESET - 5, undefined]] }))[1],
     ['independent_ruleset_missing', 'train_landed_check_missing', 'main_app_cannot_bypass', `ruleset_can_bypass_unreadable:${SCAFFOLD_RULESET - 5}`, SCAF,
@@ -1102,8 +1108,8 @@ test('R3 open item 2: landingRoute finds the main ruleset by the stage 8/10 pin 
   assert.deepEqual(L.landingRoute(repin(ruleState(), ACTIONS_SCANS)), { route: 'push', missing: [], bypass: { main: 'always', independent: 'never' } });
   assert.deepEqual(L.landingRoute(repin(ruleState(), { gitleaks: ACTIONS })).route, 'push', 'one scan from Actions');
   assert.deepEqual(rulesetFacts(repin(ruleState(), ACTIONS_SCANS).rules, APP).appScans, [], 'the same rules as stages 8 and 10 read them');
-  // the other two ways are unchanged with the scans from Actions
-  assert.deepEqual(route(TODAY, repin(ruleState(TODAY), ACTIONS_SCANS)).slice(0, 2), ['github-merge', ['independent_ruleset_missing', 'train_landed_check_missing', 'main_app_cannot_bypass']]);
+  // the other answer (park) is unchanged with the scans from Actions; 块 C: today's rules park too
+  assert.deepEqual(route(TODAY, repin(ruleState(TODAY), ACTIONS_SCANS)).slice(0, 2), ['park', ['independent_ruleset_missing', 'train_landed_check_missing', 'main_app_cannot_bypass']]);
   assert.deepEqual(route({}, repin(ruleState({ mainCan: 'never' }), ACTIONS_SCANS)).slice(0, 2), ['park', ['main_app_cannot_bypass']]);
   const unidentified = (input, name) => assert.deepEqual([L.landingRoute(input).route, L.landingRoute(input).missing], ['park', ['main_ruleset_unidentified']], name);
   unidentified(repin(ruleState(), { ...ACTIONS_SCANS, 'kooyumi-work-admission': ACTIONS }), 'admission from Actions');

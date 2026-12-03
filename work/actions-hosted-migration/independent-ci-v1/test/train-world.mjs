@@ -53,7 +53,7 @@ import { TRAIN_REQUIRED_RUN_FIELDS, trainBatchKey, trainEffectKey } from '../src
 import { TRAIN_ONLY_CHECK } from '../src/independent-control-checks-v2/train-rules.mjs';
 import { ABSENT_OID, BATCH_MAX_LIMIT, TRAIN_STAGING_WORKFLOWS } from '../src/independent-control-checks-v2/train-landing.mjs';
 import { createLandingPort } from '../src/independent-control-checks-v2/train-landing-port.mjs';
-import { BOARDING_COMMENT_MARKER, createGitHubChecksPort } from '../src/github.mjs';
+import { createGitHubChecksPort } from '../src/github.mjs';
 import { runTrain, sharedBatchEffects, sharedTrainRuntime } from '../src/independent-control-checks-v2/train-maintenance.mjs';
 import { createSharedTrainPorts } from '../src/independent-control-checks-v2/train-shared-ports.mjs';
 import { createProductionControlPublisherV2 } from '../src/independent-control-checks-v2/publisher.mjs';
@@ -556,13 +556,13 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   // GitHub keeps one comment per marker (the port finds its own comment by its marker), so threads keys them by pr + marker.
   // 块 V1 ⑥（任务 ab7ceb75 规划 §1.2）：按真实端口（github.mjs#upsertBoardingComment）校验标记：marker 缺省为上车门标记，
   // 正文不以它开头即抛 invalid_boarding_comment。原先不看 marker，退回评论没传标记也能“写出去”。
-  const commentPort = { async upsertBoardingComment({ pr, body, create = true, marker = BOARDING_COMMENT_MARKER }) {
-    if (!Number.isSafeInteger(pr) || pr < 1 || typeof marker !== 'string' || !marker || typeof body !== 'string' || !body.startsWith(marker))
-      throw Object.assign(new Error('invalid_boarding_comment'), { code: 'invalid_boarding_comment' });
+  // 块 C（PLAN-train-f-leftovers-20261203 项 C）：入口不再写 PR 评论（上车门、退回、认领到期都只写 kooyumi-train-status）；
+  // 这个端口仍交给入口，只把任何一次调用记下来，用例断言 comments 始终为空。
+  const commentPort = { async upsertBoardingComment({ pr, body, create = true }) {
     const current = comments.get(pr);
     if (current?.body === body || !current && !create) return { changed: false };
     comments.set(pr, { body, writes: (current?.writes ?? 0) + 1 });
-    const key = `${pr}|${body.split('\n')[0]}`;
+    const key = `${pr}|${String(body).split('\n')[0]}`;
     const thread = threads.get(key);
     threads.set(key, { body, writes: (thread?.writes ?? 0) + 1 });
     return { changed: true };

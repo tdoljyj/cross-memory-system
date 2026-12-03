@@ -74,7 +74,8 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
     const paths = {}, headFiles = {};
     const w = world({ app: EXECUTOR, members, parallel: true, paths, headFiles });
     const bad = new Set(), arrivedAt = new Map(), landedAt = new Map(), kickedAt = new Map();
-    // 漂移链：origin[重推 PR] = 原 PR；driftOf[漂移 PR] = 它改了谁的文件；returnedAt/commentsOk 记退回与退回评论。
+    // 漂移链：origin[重推 PR] = 原 PR；driftOf[漂移 PR] = 它改了谁的文件；returnedAt/commentsOk 记退回与 head 上写明退回（块 C：
+    // 不再写评论，作者从 kooyumi-train-status 的 released 看到）。
     const origin = new Map(), driftOf = new Map(), returnedAt = new Map(), authorDue = new Set();
     let commentsOk = 0, lostEv = 0, redReruns = 0;
     // 事件表：arrive / check / wake / tick，按虚拟时刻取最早。
@@ -176,10 +177,10 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
       const what = [w.effects.main.length > m0 ? '落地' : '', w.effects.bisects > b0 ? '二分' : '', w.effects.reruns > r0 ? '重跑失败作业' : '',
         w.effects.cleanups.slice(c0).map((c) => '作废:' + c[0]).join(','), w.effects.staging.length > s0 ? '组批推暂存' : ''].filter(Boolean).join('+') || '等待';
       for (const testSha of w.effects.staging.slice(s0)) decide(testSha);
-      // 退回（附录 C）：记退回时刻，退回当刻有评论就算 withComment，drift 场景叫作者重推。
+      // 退回（附录 C）：记退回时刻，退回当刻 head 上的 kooyumi-train-status 是 released 就算 withComment，drift 场景叫作者重推。
       for (const pr of w.effects.returned.slice(returned0)) {
         returnedAt.set(pr, vnow);
-        if (w.comments.get(pr)) commentsOk++;
+        if (w.statusOf(pr, sha('head ' + pr))?.json.state === 'released') commentsOk++;
         if (DRIFT) authorBack(pr, authorLag());
       }
       returned0 = w.effects.returned.length;
@@ -357,7 +358,7 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
 
 // 判据（块 E 入口）：按 summary.scenario 判（缺省按 base），多项不符一次列全。
 //   base ：全部落地或按规则踢出、零次无声停住、P90 不超过 30 分、main 最长停滞不超过 75 分（P90 为 null 算不过）。
-//   drift：notLanded；每次退回都有评论且至少退回一次（driftComment）；漂移 PR 的 P90 不超过 80 分（driftP90）。
+//   drift：notLanded；每次退回 head 上都写明 released 且至少退回一次（driftComment）；漂移 PR 的 P90 不超过 80 分（driftP90）。
 //   loss ：notLanded；最长无声不超过 35 分（silence）。
 //   三个场景都判（V3）：每个终态成员都有对应的列车状态检查（trainStatus，statusMissing 为 0）；红不做批级重跑、当拍踢出或对分
 //   （redRerun，redReruns 为 0；PLAN-train-fail-fast-20261203 第 4 节改 converged 的“红：重跑失败作业一次”）。缺字段算不过。
