@@ -565,8 +565,9 @@ export function readQuarantineFile(env = process.env) {
 
 // One line per test to the record (the artifact); kind 'flaky' (failed, then passed when its command ran again) or
 // 'quarantined' (failed while on the list).
+// A line of no run (no GITHUB_RUN_ID) is not written: the reader (clued-train-flaky.mjs) drops it (task f44b11aa).
 function recordTests(id, kind, events, warningOf, { env, log }) {
-  if (!env.RUNNER_TEMP || events.length === 0) return;
+  if (!env.RUNNER_TEMP || !env.GITHUB_RUN_ID || events.length === 0) return;
   try {
     const dir = path.join(env.RUNNER_TEMP, FLAKY_RECORD_DIR);
     mkdirSync(dir, { recursive: true });
@@ -1181,18 +1182,68 @@ function readCandidate(candidate, root, mode, name, { base, report, env }, what)
   return JSON.parse(read.stdout);
 }
 
+// Task f44b11aa (PLAN-train-missing-file-undetermined-20261203 §2 缺陷 1): a file of the trusted list the candidate's checkout
+// lacks is decided here, before any command starts, so the serial run, the shard plan and its units all read the same list. The
+// candidate's own list no longer naming it either (a consistent removal or rename) leaves it out with a notice; a command left
+// with no file does not run. Still named there, main lacks it once the change lands: the suite fails, starting nothing, naming
+// every such file, and on the train's staging branch as a terminal failure (a missing file stays missing when run again).
+// The files are the operands filterCommand accepts, as declared: a placeholder expands to files the checkout lists, so only a
+// named file can be missing; one with a wildcard is not judged.
+export class ListedFilesMissing extends Error {
+  constructor(id, files) {
+    super(`候选清单仍列着、候选检出里却没有的文件：${files.join(', ')}（合入后 main 自己就缺，重跑不会变）；no command started`);
+    this.files = files;
+  }
+}
+const absentOperands = (command, root) => filterCommand(command, command.argv, new Set()).accepts
+  .filter((file) => !/[*?\[\]{}]/.test(file) && !existsSync(path.join(root, file)));
+// The command without the files in gone; null when none of its files is left or it runs whole (a script with its test files).
+function withoutFiles(command, gone) {
+  const kept = new Set(filterCommand(command, command.argv, new Set()).accepts.filter((file) => !gone.has(file)));
+  if (kept.size === 0) return null;
+  const [argv] = filterCommand(command, command.argv, kept).runs;
+  return argv && filterCommand(command, argv, gone).matched.length === 0 ? { ...command, argv } : null;
+}
+function trustedCommands(id, root, own, candidateList, log) {
+  const absent = own.map((command) => absentOperands(command, root));
+  if (absent.every((files) => files.length === 0)) return own;
+  const { candidate, commands } = candidateList();
+  const listed = new Set();
+  for (const command of Array.isArray(commands) ? commands : []) {
+    if (typeof command?.cwd !== 'string' || !Array.isArray(command.argv) || !command.argv.every((arg) => typeof arg === 'string')) continue;
+    const repo = (operand) => path.posix.join(command.cwd, posixPath(operand));
+    for (const file of [...filterCommand(command, command.argv, new Set()).accepts, ...operandsAfter(command.argv, 0).map(repo)]) listed.add(file);
+  }
+  // A candidate whose selector is this file lists what this file lists.
+  const still = [...new Set(absent.flat())].filter((file) => !candidate || listed.has(file)).sort();
+  if (still.length > 0) throw new ListedFilesMissing(id, still);
+  return own.flatMap((command, at) => {
+    if (absent[at].length === 0) return [command];
+    for (const file of absent[at]) log(`::notice title=${id}::${file}：候选已从清单和检出同时移除，不运行`);
+    const kept = withoutFiles(command, new Set(absent[at]));
+    if (!kept) log(`::notice title=${id}::(${command.cwd}) ${command.argv.join(' ')}：去掉这些文件后无可运行的部分，整条不跑`);
+    return kept ? [kept] : [];
+  });
+}
+
 export function* requiredCommands(id, root, { baseline = SUITE_COMMANDS[id], trusted = fileURLToPath(import.meta.url), env = process.env,
-  base = env.CI_BASE_SHA, report = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-report.json`) } = {}) {
+  base = env.CI_BASE_SHA, report = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-report.json`), log = console.log } = {}) {
   if (baseline !== undefined && !Array.isArray(baseline)) throw new Error(`unknown suite: ${id}`);
-  const own = baseline ?? [];
-  yield* own;
   const what = `the commands the candidate adds to ${id}`;
-  const candidate = candidateSelectorOf(root, trusted, what);
+  let list = null;
+  const candidateList = () => {
+    if (list) return list;
+    const candidate = candidateSelectorOf(root, trusted, what);
+    list = { candidate, commands: candidate ? readCandidate(candidate, root, 'commands', id, { base, report, env }, what) : null };
+    return list;
+  };
+  const own = trustedCommands(id, root, baseline ?? [], candidateList, log);
+  yield* own;
+  const { candidate, commands } = candidateList();
   if (!candidate) {
     if (baseline === undefined) throw new Error(`unknown suite: ${id}`);
     return;
   }
-  const commands = readCandidate(candidate, root, 'commands', id, { base, report, env }, what);
   if (commands === null && baseline === undefined) throw new Error(`unknown suite: ${id}`);
   // A new suite that runs nothing would pass having checked nothing.
   if (baseline === undefined && Array.isArray(commands) && commands.length === 0) throw new Error(`the candidate's suite ${id} has no command`);
@@ -1247,26 +1298,34 @@ export function candidateSuites(check, root, { platform = null, trusted = fileUR
   return added;
 }
 
-function planSuiteShards(ids, { root, env, total, seconds }) {
+// A suite whose list names a file its checkout lacks (ListedFilesMissing) is no unit of any shard: its plan is that one entry,
+// and every shard of it fails before starting a command (executeSuite).
+function planSuiteShards(ids, { root, env, total, seconds, log = console.log }) {
   const steps = [];
+  const missing = new Map();
   for (const id of ids) {
     const report = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-report.json`);
     const options = { root, base: env.CI_BASE_SHA, report, hosted: env.GITHUB_ACTIONS === 'true', seconds, shardSecondsFile: SHARD_SECONDS_PATH };
-    for (const command of requiredCommands(id, root, { env, report })) {
-      const argv = commandArgv(command, { ...options, cwd: path.join(root, command.cwd) });
-      steps.push({ id, command, argv });
+    try {
+      for (const command of requiredCommands(id, root, { env, report, log })) {
+        const argv = commandArgv(command, { ...options, cwd: path.join(root, command.cwd) });
+        steps.push({ id, command, argv });
+      }
+    } catch (error) {
+      if (!(error instanceof ListedFilesMissing)) throw error;
+      missing.set(id, [{ id, missing: error.files }]);
     }
   }
-  const bySuite = new Map(ids.map((id) => [id, []]));
+  const bySuite = new Map(ids.map((id) => [id, missing.get(id) ?? []]));
   for (const step of packShards(steps, { total, seconds })) bySuite.get(step.id).push(step);
   return bySuite;
 }
 
 // No selected-suites input: each job and each lane must assign the same units even when path selection differs.
-export function planShards(check, { root, env = process.env, platform = hostPlatform(), total, seconds }) {
+export function planShards(check, { root, env = process.env, platform = hostPlatform(), total, seconds, log = console.log }) {
   const trusted = selectSuites(check, null, platform).suites;
   const added = candidateSuites(check, root, { platform, env }).map(({ id }) => id);
-  return planSuiteShards([...trusted, ...added], { root, env, total, seconds });
+  return planSuiteShards([...trusted, ...added], { root, env, total, seconds, log });
 }
 
 function shardTiming(file) {
@@ -2375,7 +2434,7 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
   if (shard) {
     if (!shardPlan) {
       const { table, info } = shardTiming(shardSecondsFile);
-      const steps = planSuiteShards([id], { root, env, total: shard.total, seconds: table }).get(id);
+      const steps = planSuiteShards([id], { root, env, total: shard.total, seconds: table, log }).get(id);
       shardPlan = { steps, info };
     }
     const { problem, size, digest } = shardPlan.info;
@@ -2388,11 +2447,31 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
   const laneSwitches = shard?.lane && Number.isSafeInteger(shard.concurrency) ? [`--test-concurrency=${shard.concurrency}`] : [];
   if (skipSwitches.length > 0) log(`${id}: ${hostLacksNote(host.lacks)}`);
   const report = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-report.json`);
+  // A file the suite's list names and the checkout lacks (ListedFilesMissing): no command starts, in any shard or serially.
+  const refuseMissing = (missing) => {
+    log(`::error title=${id}::${new ListedFilesMissing(id, missing).message}`);
+    reportTrainTestFailure(id, env, log);
+    return trainFailureStatus(1, true, env);
+  };
+  const unplanned = shardPlan?.steps.find((step) => step.missing);
+  if (unplanned) return refuseMissing(unplanned.missing);
   // The trusted commands, then the candidate's additions (read once the trusted ones have run), or, for a suite only the
-  // candidate has, the candidate's commands (requiredCommands throws for a suite neither has).
-  let steps = shardPlan?.steps ?? (function* plan() {
-    for (const command of requiredCommands(id, root, { env, base: env.CI_BASE_SHA, report })) yield { command, argv: null };
-  }());
+  // candidate has, the candidate's commands (requiredCommands throws for a suite neither has). The first is taken here, so a
+  // missing file is decided before any command starts.
+  let steps = shardPlan?.steps;
+  if (!steps && !files) {
+    const commands = requiredCommands(id, root, { env, base: env.CI_BASE_SHA, report, log });
+    let first;
+    try {
+      first = commands.next();
+    } catch (error) {
+      if (!(error instanceof ListedFilesMissing)) throw error;
+      return refuseMissing(error.files);
+    }
+    steps = (function* plan() {
+      for (let next = first; !next.done; next = commands.next()) yield { command: next.value, argv: null };
+    }());
+  }
   let named = null;
   if (files) {
     try {
@@ -2703,7 +2782,7 @@ export async function runSelected(suites, { root, env = process.env, run = runSu
     try {
       const { table, info } = shardTiming(shardSecondsFile);
       const options = { root, env, total: shard?.total ?? lanes, seconds: table };
-      const plans = check ? planShards(check, { ...options, platform }) : planSuiteShards(suites, options);
+      const plans = check ? planShards(check, { ...options, platform, log }) : planSuiteShards(suites, { ...options, log });
       for (const id of suites) {
         if (!plans.has(id)) throw new Error(`suite ${id} is missing from the full shard plan`);
       }
