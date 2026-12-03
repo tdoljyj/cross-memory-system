@@ -1736,3 +1736,220 @@ test('C2-c 受保护文件漂移退回：batch_cleanup 入参带 changedFiles（
 });
 
 
+// 块 V1（任务 ab7ceb75，D:/w/tmp/PLAN-train-verdict-on-pr-20261203.md §2、§4 V1 行）：列车执行者每拍末按服务端状态对账，在每个成员
+// 的 PR head 上维护一条检查 kooyumi-train-status（App 5164952）。六条修前必红：
+//   ① 单成员批重跑后仍红：head 上 completed/failure，带失败作业链接和作者下一步；
+//   ② 两成员批红：两个 head 都是 bisecting（带父批的失败作业）；之后好的 landed、坏的 released；
+//   ③ 未定作废：requeued；
+//   ④ 运行都结束而裁决 pending：unjudged（#1482 的形状）；
+//   ⑤ 写检查抛错：拍结论不变，statusFailures 有一条，下一拍补上；
+//   ⑥ 夹具评论端口按真实端口校验标记后，退回评论用例先红（C1-c、C1-d 与下面 ⑥）。
+// 修前：入口不认 status 端口，head 上一条检查都没有；退回评论不传标记，被真实端口（及照它校验的夹具）拒掉。
+const RUN_URL = `https://github.com/${REPO}/actions/runs/777/attempts/1`;
+const V1 = w => ({ status: w.statusPort, runUrl: RUN_URL });
+const failedJobsOf = check => (check?.json?.runs ?? []).flatMap(run => run.failedJobs ?? []);
+
+test('V1 ① 单成员批重跑后仍红：head 上 completed/failure，带失败作业链接与作者下一步', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] });
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'in_batch', JSON.stringify(w.statusOf(m.pr, m.headSha)));
+  w.finish(w.refs.staging, 'red');
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.effects.reruns, 1, '先重跑一次');
+  assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'retrying', JSON.stringify(w.statusOf(m.pr, m.headSha)));
+  w.finish(w.refs.staging, 'red');
+  await hostedTick(w, [], V1(w));
+  assert.deepEqual(w.effects.kicked, [m.pr]);
+  const check = w.statusOf(m.pr, m.headSha);
+  assert.equal(check?.name, 'kooyumi-train-status');
+  assert.equal(check.external_id, `clued-train:v1:pr:${m.pr}:head:${m.headSha}`);
+  assert.deepEqual([check.status, check.conclusion], ['completed', 'failure'], JSON.stringify(check));
+  assert.equal(check.json.state, 'released');
+  assert.equal(check.json.reason, 'TRAIN_LANDING_CHECK_FAILED');
+  assert.equal(check.json.v, 1);
+  assert.equal(check.json.pr, m.pr);
+  assert.equal(check.json.head, m.headSha);
+  const failed = failedJobsOf(check);
+  assert.ok(failed.some(job => job.name === 'ci-suites' && /^https:\/\/github\.com\//.test(job.url)), JSON.stringify(check.json));
+  const run = check.json.runs.find(r => (r.failedJobs ?? []).length);
+  assert.equal(run.url, `https://github.com/${REPO}/actions/runs/1001/attempts/2`, JSON.stringify(run));
+  assert.equal(check.details_url, run.url);
+  assert.match(check.output.summary, /ci-suites/);
+  assert.ok(check.output.summary.includes(failed[0].url), check.output.summary);
+  assert.match(check.json.next, /修好后推新提交/);
+  assert.ok(check.output.summary.includes(check.json.next), check.output.summary);
+});
+
+test('V1 ② 两成员批红：两个 head 都是 bisecting（带父批失败作业）；之后好的 landed、坏的 released', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: MEMBERS, parallel: true });
+  await hostedTick(w, [], V1(w));
+  for (const m of MEMBERS) assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'in_batch');
+  w.finish(w.refs.staging, 'red');
+  await hostedTick(w, [], V1(w));
+  for (const m of MEMBERS) assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'retrying');
+  w.finish(w.refs.staging, 'red');
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.effects.bisects, 1);
+  for (const m of MEMBERS) {
+    const check = w.statusOf(m.pr, m.headSha);
+    assert.equal(check?.json.state, 'bisecting', JSON.stringify(check));
+    assert.equal(check.status, 'in_progress');
+    assert.ok(failedJobsOf(check).some(job => job.name === 'ci-suites'), JSON.stringify(check.json));
+    assert.ok(typeof check.json.parentBatchId === 'string' && check.json.parentBatchId, JSON.stringify(check.json));
+  }
+  assert.match(w.statusOf(a.pr, a.headSha).output.title, /前半/);
+  assert.match(w.statusOf(b.pr, b.headSha).output.title, /后半/);
+  const bad = s => w.stagedMembers[w.effects.staging.indexOf(s)].includes(b.pr) ? 'red' : 'green';
+  for (let n = 0; n < 12 && !(w.effects.kicked.includes(b.pr) && w.effects.main.length); n++) {
+    for (const s of w.unfinished()) w.finish(s, bad(s));
+    await hostedTick(w, [], V1(w));
+  }
+  assert.deepEqual(w.effects.kicked, [b.pr], JSON.stringify(w.effects));
+  const good = w.statusOf(a.pr, a.headSha), kicked = w.statusOf(b.pr, b.headSha);
+  assert.deepEqual([good.status, good.conclusion, good.json.state], ['completed', 'success', 'landed'], JSON.stringify(good));
+  assert.match(good.output.title, new RegExp(w.effects.main[0].slice(0, 12)));
+  assert.deepEqual([kicked.status, kicked.conclusion, kicked.json.state], ['completed', 'failure', 'released'], JSON.stringify(kicked));
+  assert.equal(kicked.json.reason, 'TRAIN_LANDING_CHECK_FAILED');
+});
+
+test('V1 ③ 未定作废（对分后前半无运行、后半还在跑）：前半成员 requeued，后半仍 bisecting', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: MEMBERS, parallel: true });
+  await hostedTick(w, [], V1(w));
+  w.finish(w.refs.staging, 'red');
+  await hostedTick(w, [], V1(w));
+  w.finish(w.refs.staging, 'red');
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.effects.bisects, 1);
+  assert.deepEqual([w.batch?.members.map(m => m.pr), w.sibling?.members.map(m => m.pr)], [[a.pr], [b.pr]]);
+  // 两半都已推暂存、检查在跑；这一拍只登记运行。
+  await hostedTick(w, [], V1(w));
+  const prefix = w.batch;
+  assert.equal(prefix.state, 'waiting_checks');
+  prefix.checksStartedAt = iso(NOW - 61 * 60_000);
+  w.checks.set(prefix.testSha, []);
+  await hostedTick(w, [], V1(w));
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], JSON.stringify(w.effects));
+  const requeued = w.statusOf(a.pr, a.headSha);
+  assert.deepEqual([requeued?.status, requeued?.conclusion, requeued?.json.state], ['queued', null, 'requeued'], JSON.stringify(requeued));
+  assert.equal(requeued.json.reason, 'TRAIN_CHECK_UNDETERMINED');
+  assert.match(requeued.output.title, /已回队：TRAIN_CHECK_UNDETERMINED/);
+  assert.match(requeued.json.next, /无需动作/);
+  assert.equal(w.statusOf(b.pr, b.headSha)?.json.state, 'bisecting');
+});
+
+test('V1 ④ 运行都结束而裁决 pending（#1482 的形状）：unjudged', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] });
+  await hostedTick(w, [], V1(w));
+  const S = w.refs.staging;
+  w.batch.checksStartedAt = iso(NOW - 5 * 60_000);
+  for (const check of w.checks.get(S)) Object.assign(check, { status: 'completed',
+    conclusion: check.name === 'migration-verify' ? 'cancelled' : 'success', completed_at: iso(NOW - 3 * 60_000) });
+  // 检查与作业记录对不上（同 C7″）：列车读不出裁决、无可重跑的证据，批停在 waiting_checks。
+  for (const check of w.checks.get(S)) if (check.name === 'migration-verify') check.id = 424242;
+  const tick = await hostedTick(w, [], { ...V1(w), full: true });
+  assert.deepEqual([w.effects.reruns, w.effects.cleanups, w.batch?.state], [0, [], 'waiting_checks'], JSON.stringify(tick));
+  const check = w.statusOf(m.pr, m.headSha);
+  assert.deepEqual([check?.status, check?.json.state], ['in_progress', 'unjudged'], JSON.stringify(check));
+  assert.match(check.output.title, /S 的检查已结束，列车未出裁决/);
+  assert.equal(check.json.testSha, S);
+  assert.ok(failedJobsOf(check).some(job => job.name === 'migration-verify'), JSON.stringify(check.json));
+});
+
+test('V1 ⑤ 写检查抛错：拍结论不变、statusFailures 恰一条，下一拍补上', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] }), twin = world({ app: EXECUTOR, members: [m] });
+  w.statusPort.failWrites = 1;
+  const failed = await hostedTick(w, [], { ...V1(w), full: true });
+  const plain = await hostedTick(twin, [], { full: true });
+  assert.deepEqual([failed.stage10, failed.stage8, failed.reason ?? null], [plain.stage10, plain.stage8, plain.reason ?? null]);
+  assert.equal(hostedEntry.hostedTickFailure(failed), hostedEntry.hostedTickFailure(plain));
+  assert.deepEqual(w.effects, twin.effects);
+  assert.deepEqual(failed.statusFailures, [{ pr: m.pr, reason: 'github_http_500' }], JSON.stringify(failed));
+  assert.equal(w.statusOf(m.pr, m.headSha), null);
+  const next = await hostedTick(w, [], { ...V1(w), full: true });
+  assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'in_batch');
+  assert.equal(next.statusFailures, undefined, JSON.stringify(next.statusFailures));
+  // 内容没变的下一拍不再写。
+  const writes = w.statusPort.writes;
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.statusPort.writes, writes);
+});
+
+test('V1 ⑥ 合成冲突退回：退回评论带自己的标记写得出去（commentFailures 为空），head 上 released 且写明下一步', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [m] });
+  w.landing.mergeIntoBatchTmp = async () => ({ status: 409 });
+  const result = await hostedTick(w, [], { ...V1(w), full: true });
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', m.pr]], JSON.stringify(w.effects));
+  assert.equal(result.commentFailures, undefined, JSON.stringify(result.commentFailures));
+  assert.ok([...w.threads.keys()].includes(`${m.pr}|${RELEASE_MARKER}`), JSON.stringify([...w.threads.keys()]));
+  const check = w.statusOf(m.pr, m.headSha);
+  assert.deepEqual([check?.status, check?.conclusion, check?.json.state, check?.json.reason],
+    ['completed', 'failure', 'released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(check));
+  assert.match(check.json.next, /合入 main 后推新提交/);
+});
+
+test('V1 上车门未过：队首 boarding_wait 一次列全缺项，另一成员 in_batch', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR });
+  w.boarding.get(a.headSha).runs = [boardingRun({ gitleaks: 'failure', trivy: 'pending' })];
+  await hostedTick(w, [], V1(w));
+  const gate = w.statusOf(a.pr, a.headSha);
+  assert.deepEqual([gate?.status, gate?.json.state], ['queued', 'boarding_wait'], JSON.stringify(gate));
+  assert.match(gate.output.title, /等上车门：缺 .*gitleaks 未通过.*trivy 未完成/);
+  assert.equal(w.statusOf(b.pr, b.headSha)?.json.state, 'in_batch');
+});
+
+// 返修 R1（V1 独立审查）：合成前就被退回的成员（托管路径 pull.mergeable === false -> train.returnMember 走 queue_action_acquire
+// purpose merge_slot_return + merge_slot_return，K/ train-maintenance.mjs#observeSharedMember）。拍末读一次 PR：还开着、head 没变就是
+// released / FRONT_NEEDS_MAIN_MERGE；已关或 head 已换（PR_NOT_OPEN_OR_CHANGED）不写。修前：head 上停在 queued（或一条都没有）。
+test('V1 返修 R1 合成前退回（mergeable false）：head 上 released / FRONT_NEEDS_MAIN_MERGE；PR 已关的不写', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR });
+  const read = w.github.readPullRequest;
+  w.github.readPullRequest = async pr => ({ ...await read(pr), ...(pr === a.pr ? { mergeable: false } : {}) });
+  await hostedTick(w, [], V1(w));
+  assert.ok(w.effects.returned.includes(a.pr), JSON.stringify(w.effects));
+  const check = w.statusOf(a.pr, a.headSha);
+  assert.deepEqual([check?.status, check?.conclusion, check?.json.state, check?.json.reason],
+    ['completed', 'failure', 'released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(check));
+  assert.match(check.json.next, /合入 main 后推新提交/);
+
+  const closed = world({ app: EXECUTOR });
+  const readClosed = closed.github.readPullRequest;
+  closed.github.readPullRequest = async pr => ({ ...await readClosed(pr), ...(pr === a.pr ? { state: 'closed' } : {}) });
+  await hostedTick(closed, [], V1(closed));
+  assert.ok(closed.effects.returned.includes(a.pr), JSON.stringify(closed.effects));
+  assert.equal(closed.statusOf(a.pr, a.headSha), null, JSON.stringify(closed.statusOf(a.pr, a.headSha)));
+  assert.notEqual(closed.statusOf(b.pr, b.headSha)?.json.state, 'released');
+});
+
+// 返修 R2（V1 独立审查，§2.1“不同才写”）：不在批的状态 details_url 指向本拍运行，而生产上每拍的运行号不同；比较时不看这条链接，
+// 内容没变就不重写。修前：每拍都 PATCH（夹具固定 RUN_URL 时看不出）。
+test('V1 返修 R2 等上车门的成员：每拍 runUrl 不同，内容没变就不重写', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [a] });
+  w.boarding.get(a.headSha).runs = [boardingRun({ gitleaks: 'failure', trivy: 'pending' })];
+  const beat = n => ({ status: w.statusPort, runUrl: `https://github.com/${REPO}/actions/runs/${800 + n}/attempts/1` });
+  await hostedTick(w, [], beat(1));
+  const first = w.statusOf(a.pr, a.headSha);
+  assert.equal(first?.json.state, 'boarding_wait', JSON.stringify(first));
+  const writes = w.statusPort.writes;
+  await hostedTick(w, [], beat(2));
+  await hostedTick(w, [], beat(3));
+  assert.equal(w.statusPort.writes, writes, '只差本拍运行链接：不重写');
+  assert.equal(w.statusOf(a.pr, a.headSha).details_url, `https://github.com/${REPO}/actions/runs/801/attempts/1`);
+});
