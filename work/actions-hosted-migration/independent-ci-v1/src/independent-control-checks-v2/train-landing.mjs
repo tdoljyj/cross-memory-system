@@ -424,6 +424,7 @@ export async function exactTrainChecksDecision({ rules, inventory, batch, github
       unsettled.push(term);
     } catch { unreadable ??= 'evidence_unreadable'; /* a provider read cannot prove a terminal failure */ }
   }
+  // R4：终结红在循环里一遇到就返回 FAILED，排在下面在跑、读不出、运行未齐这几种返回之前（别的运行还在跑也当拍踢/拆）。
   if (inFlight) return pendingWith({ inFlight: true });
   if (unreadable) return pendingWith({ waiting: unreadable });
   if (missing) return pendingWith({ waiting: 'runs_missing' });

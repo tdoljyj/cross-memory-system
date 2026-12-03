@@ -125,7 +125,9 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   // clued-required-tests-windows.yml）。分片阶段 S 上只有 Actions App 的 *-shard-1 在跑，还没有任何必需名的检查。
   shardsOnly = false,
   // attempt2ReadFails（返修 R3）：读第 2 次（及以后）尝试一律抛读错误（github_http_502，网络等），不是“对不上”。
-  attempt2ReadFails = false } = {}) {
+  attempt2ReadFails = false,
+  // runStatusFromJobs（R4）：运行的 status 按它的作业算——有作业没 completed 就是 in_progress（同 GitHub），不再一律 completed。
+  runStatusFromJobs = false } = {}) {
   const RULES = rulesFor(app);
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
@@ -166,11 +168,12 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     checks.set(testSha, list);
     return runIds;
   }
+  // verdict：'red' 终结红（ci-suites failure 带终结步骤）；'unsettled' 无结论的红（failure 没有终结步骤：作业没确认是测试红）；其余绿。
   function finish(testSha, verdict) {
     for (const check of checks.get(testSha).filter(c => c.app.id === ACTIONS)) {
-      const red = verdict === 'red' && check.name === 'ci-suites';
+      const red = (verdict === 'red' || verdict === 'unsettled') && check.name === 'ci-suites';
       Object.assign(check, { status: 'completed', conclusion: red ? 'failure' : 'success', completed_at: iso(NOW - 6 * 60_000),
-        steps: red ? [{ name: 'Confirm merge train test failure', status: 'completed', conclusion: 'success' }] : [] });
+        steps: red && verdict === 'red' ? [{ name: 'Confirm merge train test failure', status: 'completed', conclusion: 'success' }] : [] });
     }
   }
   // As GitHub: an open PR's base.sha follows main's tip (the same tip its test merge is computed on).
@@ -221,7 +224,8 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
       if (attempt2ReadFails && attempt >= 2) throw Object.assign(new Error('github_http_502'), { code: 'github_http_502' });
       if (runAttempts.get(runId) !== attempt) throw Object.assign(new Error('train_run_unconfirmed'), { code: 'train_run_unconfirmed' });
       return { actorId: 337003645, triggeringActorId: attempt >= 2 ? 41898282 : 337003645,
-        status: retryQueued && attempt >= 2 ? 'queued' : 'completed', runAttempt: attempt,
+        status: retryQueued && attempt >= 2 ? 'queued' : runStatusFromJobs
+          && checks.get(testSha).some(c => runOf.get(c.id) === runId && c.status !== 'completed') ? 'in_progress' : 'completed', runAttempt: attempt,
         // 重跑那次被取消：attempt 2 上没有任何作业记录可观察（GitHub 记为 cancelled, unrun）。
         jobs: (retryCancelled || retryQueued) && attempt >= 2 ? [] : checks.get(testSha).filter(c => runOf.get(c.id) === runId)
           .map(c => ({ name: c.name, checkRunId: c.id, status: c.status, conclusion: c.conclusion, steps: c.steps ?? [] })) };
