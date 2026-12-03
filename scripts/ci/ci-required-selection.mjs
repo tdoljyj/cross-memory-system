@@ -71,7 +71,7 @@ import { clockGuardEnv, recordVerdict } from './test-clock-scan.mjs';
 const RESIDENT_AND_SOURCE = ['work/independent-ci-resident-v1/**', 'work/actions-hosted-migration/independent-ci-v1/**',
   'scripts/ci/**', 'scripts/runner/**', 'config/merge-admission-policy.json', '.gitleaks.toml'];
 
-// Select the registry checks for the R9 inputs, the reconcile source closure and
+// Select the registry checks for the reconcile source closure and
 // the component manifest. Generated outputs also select on their generators and inputs.
 // check-pinned-registries.test.mjs checks that every pinned file matches.
 export const PINNED_REGISTRY_PATHS = ['scripts/ci/**', 'scripts/runner/**', '.github/workflows/**', '.github/actions/ci-temporary-storage/**',

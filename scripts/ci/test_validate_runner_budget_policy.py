@@ -276,14 +276,13 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
         self.assertEqual(sum(row["owner_decision_hosted"] for row in routes.values()), 6)
 
     def test_exact_candidate_successors_keep_original_debt_and_fail_unknown(self):
-        self.assertEqual(sum(len(row["jobs"]) for row in policy.LEGACY_HOSTED_DEBT.values()), 33)
+        # Task f44b11aa: the merge executor, slot report, admission dispatch and reverify workflows are deleted (was 33).
+        self.assertEqual(sum(len(row["jobs"]) for row in policy.LEGACY_HOSTED_DEBT.values()), 29)
         self.assertEqual(sum(len(row["jobs"]) for row in policy.OWNER_DECISION_HOSTED_JOBS.values()), 6)
-        self.assertEqual(policy.LEGACY_HOSTED_DEBT["clued-merge-slot-ci.yml"]["control_sha256"],
-                         "500da29fb3c1fbe9df2be795e84f92908249a8ee057bef709e17e5aa7c5e341f")
         self.assertEqual(policy.OWNER_DECISION_HOSTED_JOBS["gitleaks.yml"]["jobs"]["gitleaks-trusted-self-hosted"],
                          "b8dac89af1f63b0528c7b2209e071e4f88919f82fb33562591eaf6b50c0186ea")
         self.assertEqual(set(policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS), {
-            "gitleaks.yml", "clued-merge-executor.yml", "clued-merge-slot-ci.yml", "clued-cloud-production-release.yml",
+            "gitleaks.yml", "clued-cloud-production-release.yml",
         })
         for filename, successor in policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS.items():
             text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
@@ -683,7 +682,14 @@ class SharedConcurrencyGroupTests(unittest.TestCase):
     """Task 2fb32dc7: a literal concurrency group belongs to one workflow file. Two files sharing one hold each other back (the
     self-hosted front merge's no-op held the hosted copy for 17 minutes); the only exemption is an exact row of the table."""
 
-    EXECUTOR = ("clued-merge-executor.yml", "clued-merge-reconcile.yml", "clued-merge-slot-ci.yml")
+    TRIO = ("a.yml", "b.yml", "c.yml")
+    ROW = {"fixture": {"workflows": ("a.yml", "b.yml", "c.yml"), "note": "n"}}
+
+    def trio(self):
+        return {name: PREFIX + job() for name in self.TRIO}
+
+    def evaluate(self, texts, shared):
+        return policy.evaluate_workflows(texts, {}, {}, {}, shared, {}, {})
 
     def real(self):
         return {p.name: p.read_text(encoding="utf-8") for p in policy.WORKFLOW_DIR.glob("*.yml")}
@@ -695,11 +701,9 @@ class SharedConcurrencyGroupTests(unittest.TestCase):
         self.assertEqual(report["status"], "FAIL")
         self.assertTrue(any(reason in row["reason"] for row in self.shared(report)), report["violations"])
 
-    def test_real_tree_shares_no_literal_group_outside_the_one_exact_row(self):
-        self.assertEqual(set(policy.SHARED_CONCURRENCY_GROUPS), {"clued-merge-executor"})
-        row = policy.SHARED_CONCURRENCY_GROUPS["clued-merge-executor"]
-        self.assertEqual(set(row), {"workflows", "note"})
-        self.assertEqual(sorted(row["workflows"]), sorted(self.EXECUTOR))
+    def test_real_tree_shares_no_literal_group(self):
+        # Task f44b11aa: the merge executor and slot report are deleted; the reconcile alone holds clued-merge-executor.
+        self.assertEqual(policy.SHARED_CONCURRENCY_GROUPS, {})
         report = policy.evaluate_workflows(self.real())
         self.assertEqual(self.shared(report), [])
         self.assertEqual(report["status"], "PASS", report["violations"])
@@ -730,12 +734,11 @@ class SharedConcurrencyGroupTests(unittest.TestCase):
         self.assert_shared(report, "'fixture' is shared by a.yml, b.yml")
         self.assertEqual({row["workflow"] for row in self.shared(report)}, {"a.yml", "b.yml"})
         # The exemption compares the same way: a fourth file in another case is one more, a row in another case still holds.
-        texts = self.real()
-        fourth = PREFIX.replace("  group: fixture\n", "  group: Clued-Merge-Executor\n") + job()
-        self.assert_shared(policy.evaluate_workflows({**texts, "fourth.yml": fourth}),
-                           "shared concurrency group exemption 'clued-merge-executor'")
-        row = policy.SHARED_CONCURRENCY_GROUPS["clued-merge-executor"]
-        self.assertEqual(self.shared(policy.evaluate_workflows(texts, None, None, None, {"CLUED-MERGE-EXECUTOR": row})), [])
+        texts = self.trio()
+        self.assertEqual(self.evaluate(texts, self.ROW)["status"], "PASS")
+        fourth = PREFIX.replace("  group: fixture\n", "  group: FIXTURE\n") + job()
+        self.assert_shared(self.evaluate({**texts, "d.yml": fourth}, self.ROW), "shared concurrency group exemption 'fixture'")
+        self.assertEqual(self.shared(self.evaluate(texts, {"FIXTURE": self.ROW["fixture"]})), [])
 
     def test_a_new_pair_on_the_real_tree_fails(self):
         texts = self.real()
@@ -745,24 +748,21 @@ class SharedConcurrencyGroupTests(unittest.TestCase):
         self.assertEqual({row["workflow"] for row in self.shared(report)}, {"clued-release-tags.yml", "copied.yml"})
 
     def test_the_exemption_is_an_exact_set_one_more_one_fewer_or_another_name_fails(self):
-        texts = self.real()
-        fourth = PREFIX.replace("  group: fixture\n", "  group: clued-merge-executor\n") + job()
-        slot = texts["clued-merge-slot-ci.yml"]
-        renamed = slot.replace("      group: clued-merge-executor\n", "      group: clued-merge-executor-2\n", 1)
-        self.assertNotEqual(renamed, slot)
-        fewer = {name: body for name, body in texts.items() if name != "clued-merge-reconcile.yml"}
-        for case, changed in {"one more": {**texts, "fourth.yml": fourth}, "one fewer": fewer,
-                              "one renamed out": {**texts, "clued-merge-slot-ci.yml": renamed}}.items():
+        texts = self.trio()
+        fourth = PREFIX + job()
+        renamed = PREFIX.replace("  group: fixture\n", "  group: fixture-2\n") + job()
+        fewer = {name: body for name, body in texts.items() if name != "c.yml"}
+        for case, changed in {"one more": {**texts, "d.yml": fourth}, "one fewer": fewer,
+                              "one renamed out": {**texts, "c.yml": renamed}}.items():
             with self.subTest(case=case):
-                self.assert_shared(policy.evaluate_workflows(changed), "shared concurrency group exemption 'clued-merge-executor'")
-        # A row whose group name does not match: the row is stale and the real three are an unexempted share.
-        row = policy.SHARED_CONCURRENCY_GROUPS["clued-merge-executor"]
-        report = policy.evaluate_workflows(texts, None, None, None, {"clued-merge-executors": row})
-        self.assert_shared(report, "shared concurrency group exemption 'clued-merge-executors'")
-        self.assert_shared(report, "'clued-merge-executor' is shared by")
+                self.assert_shared(self.evaluate(changed, self.ROW), "shared concurrency group exemption 'fixture'")
+        # A row whose group name does not match: the row is stale and the three files are an unexempted share.
+        report = self.evaluate(texts, {"fixtures": self.ROW["fixture"]})
+        self.assert_shared(report, "shared concurrency group exemption 'fixtures'")
+        self.assert_shared(report, "'fixture' is shared by")
         # Without the row the three files fail by name.
-        report = policy.evaluate_workflows(texts, None, None, None, {})
-        self.assertEqual({r["workflow"] for r in self.shared(report)}, set(self.EXECUTOR))
+        report = self.evaluate(texts, {})
+        self.assertEqual({r["workflow"] for r in self.shared(report)}, set(self.TRIO))
 
     def test_exemption_table_schema_fails_closed(self):
         text = PREFIX + job()

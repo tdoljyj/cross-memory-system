@@ -22,7 +22,6 @@ import reporterStream, { failureFingerprint, normalizeFailure } from './ci-test-
 import { until } from './test-clock-guard.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-import { executorEntryAllowed } from './clued-merge-executor.mjs';
 
 const log = () => {};
 
@@ -31,49 +30,6 @@ test('列车 v2 的未签名写拒绝和单目标未结批约束由正式数据�
   for (const name of ['未签名的 Binding 无法领用或绕过首次入队闸口', '目标分支只有一个未结束批次，按作用域隔离']) {
     assert.ok(files.some(file => readFileSync(path.join(ROOT, 'apps/clued-cloud', file), 'utf8').includes(name)), name);
   }
-});
-
-test('train v2: privileged executor entry only accepts a new main push or an Owner dispatch', () => {
-  const workflow = readFileSync(path.join(ROOT, '.github/workflows/clued-merge-executor.yml'), 'utf8');
-  const job = workflow.slice(workflow.indexOf('  execute:'), workflow.indexOf('    steps:'));
-  const expression = job.match(/    if: >-\r?\n((?:      .+\r?\n)+)/)[1];
-  const allowed = Function('github', 'vars', 'return (' + expression + ')');
-  const retried = { event_name: 'push', ref: 'refs/heads/main', run_attempt: 2 };
-  assert.equal(allowed(retried, {}), true, '协议 1 的作业入口沿用原判断');
-  assert.equal(allowed(retried, { CLUED_MERGE_TRAIN_PROTOCOL_VERSION: '2' }), false);
-  assert.match(job, /github\.event_name == 'push'/);
-  assert.match(job, /github\.event_name == 'workflow_dispatch' && github\.actor == github\.repository_owner/);
-  assert.match(job, /github\.triggering_actor == github\.repository_owner/);
-});
-
-test('train v2: slot workflow admits only a fresh PR completion or fresh Owner dispatch', () => {
-  const workflow = readFileSync(path.join(ROOT, '.github/workflows/clued-merge-slot-ci.yml'), 'utf8');
-  const expression = workflow.match(/    if: >-\r?\n((?:      .*\r?\n)+)/)[1];
-  const allowed = Function('github', 'vars', 'return (' + expression + ')');
-  const base = { ref: 'refs/heads/main', run_attempt: 1, repository_owner: 'owner', actor: 'owner', triggering_actor: 'owner',
-    event: { action: 'completed', workflow_run: { event: 'pull_request', run_attempt: 1 } } };
-  const dispatch = { ...base, event_name: 'workflow_dispatch' };
-  const completion = { ...base, event_name: 'workflow_run', actor: 'contributor', triggering_actor: 'contributor' };
-  const scenarios = [
-    [{ ...dispatch, actor: 'agent', triggering_actor: 'agent' }, false],
-    [{ ...dispatch, triggering_actor: 'agent' }, false],
-    [{ ...dispatch, run_attempt: 2 }, false],
-    [{ ...completion, run_attempt: 2 }, false],
-    [{ ...completion, ref: 'refs/heads/feature' }, false],
-    [{ ...completion, event: { ...completion.event, action: 'requested' } }, false],
-    [dispatch, true], [completion, true],
-    [{ ...completion, event: { action: 'completed', workflow_run: { event: 'pull_request_target', run_attempt: 2 } } }, true],
-  ];
-  for (const [github, expected] of scenarios) {
-    assert.equal(Boolean(allowed(github, { CLUED_MERGE_TRAIN_PROTOCOL_VERSION: '2' })), expected, JSON.stringify(github));
-    assert.equal(Boolean(allowed(github, {})), true, '原 PR 完成与 dispatch 路径在协议 1 保持准入');
-    assert.equal(executorEntryAllowed({
-      GITHUB_REF: github.ref, GITHUB_RUN_ATTEMPT: String(github.run_attempt), GITHUB_REPOSITORY_OWNER: github.repository_owner,
-      GITHUB_ACTOR: github.actor, GITHUB_TRIGGERING_ACTOR: github.triggering_actor, GITHUB_EVENT_NAME: github.event_name,
-    }, { ...github.event, repository: { owner: { login: github.repository_owner } } }), expected, JSON.stringify(github));
-  }
-  assert.equal(executorEntryAllowed({ GITHUB_REF: 'refs/heads/main', GITHUB_RUN_ATTEMPT: '1', GITHUB_EVENT_NAME: 'push' }), true);
-  assert.equal(executorEntryAllowed({ GITHUB_REF: 'refs/heads/main', GITHUB_RUN_ATTEMPT: '2', GITHUB_EVENT_NAME: 'push' }), false);
 });
 
 test('U6 真时钟欠账清单和许可清单分别触发全选', () => {
@@ -646,8 +602,6 @@ test('定向规划边界', async (t) => {
   const bootstrap = TARGET_RESIDENT + '/rollout/fleet/bootstrap.ps1';
   const bootstrapTest = TARGET_FLEET + '/test-bootstrap.ps1';
   const powershell = TARGET_RESIDENT + '/test/fleet-node-powershell.test.mjs';
-  const registry = 'scripts/ci/merge-admission-r9-source.json';
-  const reregister = 'scripts/ci/merge-admission-r9-reregister.mjs';
   const governance = 'scripts/ci/self-hosted/node-governance/governance.test.mjs';
   const capacity = TARGET_RESIDENT + '/src/host-capacity.mjs';
   const resourceGate = TARGET_RESIDENT + '/test/node-resource-gate.test.mjs';
@@ -658,18 +612,16 @@ test('定向规划边界', async (t) => {
     {
       name: 'JSON 导入、new URL、固定目录读和 PowerShell 补边',
       files: {
-        [TARGET_LOCALS]: "import './merge-admission-r9-reregister.mjs';",
         [TARGET_CRON]: "import '../../fixtures/literal.json' with { type: 'json' };",
         [targetShard(2)]: "new URL('../../../fixtures/space%20中文.json', import.meta.url);",
         [targetShard(1)]: "readFileSync(path.join(import.meta.dirname, '../../../fixtures', 'fixed.json'));",
-        [reregister]: '', [registry]: '{ "admission_source": { "policy_path": "fixtures/pin.json" } }',
-        'fixtures/pin.json': '{}', 'fixtures/literal.json': '{}', 'fixtures/space 中文.json': '{}', 'fixtures/fixed.json': '{}',
+        'fixtures/literal.json': '{}', 'fixtures/space 中文.json': '{}', 'fixtures/fixed.json': '{}',
         [fleetJson]: '{}', [TARGET_PUBLISH_FIXTURE]: '', [publish]: "import './publish-fixtures.mjs';",
         [TARGET_ACCEPTANCE]: "import '../fleet/test/publish-fixtures.mjs';",
         [bootstrap]: '', [bootstrapTest]: '', [powershell]: '',
       },
       mutate(root) {
-        for (const file of [fleetJson, 'fixtures/pin.json', 'fixtures/literal.json', 'fixtures/space 中文.json', 'fixtures/fixed.json']) {
+        for (const file of [fleetJson, 'fixtures/literal.json', 'fixtures/space 中文.json', 'fixtures/fixed.json']) {
           fixtureWrite(root, file, '{"update":1}');
         }
         fixtureWrite(root, bootstrap, '# revised\n');
@@ -680,7 +632,6 @@ test('定向规划边界', async (t) => {
         assert.deepEqual(hit(TARGET_ACCEPTANCE), [fleetJson, TARGET_PUBLISH_FIXTURE, TARGET_ACCEPTANCE]);
         assert.deepEqual(hit(targetShard(3)), [fleetJson, TARGET_PUBLISH_FIXTURE, publish, targetShard(3)]);
         assert.deepEqual(hit(powershell), [bootstrap, bootstrapTest, powershell]);
-        assert.deepEqual(hit(TARGET_LOCALS), ['fixtures/pin.json', reregister, TARGET_LOCALS]);
         assert.deepEqual(hit(TARGET_CRON), ['fixtures/literal.json', TARGET_CRON]);
         assert.deepEqual(hit(targetShard(1)), ['fixtures/fixed.json', targetShard(1)]);
         assert.deepEqual(hit(targetShard(2)), ['fixtures/space 中文.json', targetShard(2)]);

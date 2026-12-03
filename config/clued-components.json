@@ -663,9 +663,7 @@
         "scripts/ci/clued-control-workflow-sources.json",
         "scripts/ci/clued-merge-slot-ci.mjs",
         "scripts/ci/clued-merge-slot-ci.test.mjs",
-        ".github/workflows/clued-merge-slot-ci.yml",
         "scripts/ci/clued-control-workflow-source.test.mjs",
-        ".github/workflows/clued-work-admission-dispatch.yml",
         "scripts/ci/clued-control-workflow-reconcile-source.test.mjs"
       ],
       "version_marker": {
