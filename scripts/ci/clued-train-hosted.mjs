@@ -583,8 +583,8 @@ export function requeueDue(run, now) {
   return now - finished >= wait;
 }
 // 块 A（PLAN-train-drift-automerge-20261203 §2）：带起出的新 head 一出现准入就跑（synchronize），那时证明还没发，授权带不过去，准入
-// 失败；之后没有别的事件会再跑它。所以 head 上最新一条准入失败、且 head 上有执行者 App 的 kooyumi-main-merge 成功时也重跑，节奏同上
-// （前 2 次即刻，第 3 次起按退避）。
+// 失败；之后没有别的事件会再跑它。所以 head 上最新一条准入失败、且 head 上有执行者 App 的 kooyumi-main-merge 成功时也重跑，退避同
+// #1493（requeueDue：前 2 次即刻，第 3 次起 10→60 分钟指数退避，之后每小时一次，直到 PR 关掉或 head 换了）。
 export async function hostedRequeue({ actions, log = console.log, clock = Date.now }) {
   try {
     const prs = await actions.getJson('/pulls?state=open&per_page=100');

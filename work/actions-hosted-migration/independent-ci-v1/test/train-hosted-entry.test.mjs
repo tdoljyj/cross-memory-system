@@ -2101,7 +2101,7 @@ test('项 A 一次 runSharedTrain 内前批结清后，同一次调用发出 bat
 //   A① 漂移退回后同一拍发 update-branch（expected_head_sha = 旧 head），新 head 上发证明（external_id main-merge:1:<pr>:<旧 head>:<main>）；
 //   A② 新 head 的父不是 [旧 head, main]，或不是 GitHub 签名：不发证明，写明原因；
 //   A③ update-branch 返回 422 或 403：拍不红，成员仍是 released，写明原因，不重试；
-//   A④ 准入先于证明失败：下一拍 hostedRequeue 重跑该 head 的准入（3 次上限照旧）；
+//   A④ 准入先于证明失败：下一拍 hostedRequeue 重跑该 head 的准入（退避同 #1493）；
 //   A⑤ 端到端：两个 PR 改同一受保护文件，先者落地、后者漂移，自动出新 head、沿用授权入队、下一批落地；
 //   A⑥ 防误伤（修前修后都绿）：合成冲突退回不调 update-branch；带起失败不影响同拍其他成员和下一批组批。
 // 修前：入口不认 bringUp 端口，漂移退回后没有任何 update-branch 调用，下一步仍是“合入 main 后推新提交”，后者停在 released。
@@ -2179,7 +2179,8 @@ test('A③ update-branch 返回 422 或 403：拍不红，成员仍是 released�
 });
 
 // 准入重跑的假 Actions 端口：一个开着的 PR，head 上最新一条准入检查失败（不是 train_not_queued），以及 head 上的 kooyumi-main-merge。
-const proofRequeue = ({ attempt = 1, proofs = [{ id: 71, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }],
+// finishedAgo：那次准入运行结束到现在的分钟数（updated_at；时钟是 NOW）。
+const proofRequeue = ({ attempt = 1, finishedAgo = 0, proofs = [{ id: 71, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }],
   admission = { conclusion: 'failure', summary: 'head_authorization_required' } } = {}) => {
   const HEAD = sha('brought up head');
   const posts = [];
@@ -2190,7 +2191,8 @@ const proofRequeue = ({ attempt = 1, proofs = [{ id: 71, app: { id: EXECUTOR }, 
         return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion: admission.conclusion, output: { summary: admission.summary } }] };
       if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-main-merge&per_page=100`)
         return { check_runs: proofs.map(proof => ({ name: 'kooyumi-main-merge', head_sha: HEAD, ...proof })) };
-      const page = requeueRunsPage(route, HEAD, [{ id: 555, status: 'completed', conclusion: 'failure', run_attempt: attempt }]);
+      const page = requeueRunsPage(route, HEAD, [{ id: 555, status: 'completed', conclusion: 'failure', run_attempt: attempt,
+        updated_at: iso(NOW - finishedAgo * 60_000) }]);
       if (page) return page;
       return assert.fail(`unexpected route ${route}`);
     },
@@ -2199,13 +2201,19 @@ const proofRequeue = ({ attempt = 1, proofs = [{ id: 71, app: { id: EXECUTOR }, 
   return { actions, posts };
 };
 
-test('A④ 准入先于证明失败：head 上有执行者 App 的 kooyumi-main-merge 成功时，hostedRequeue 重跑该 head 的准入，3 次上限照旧', async () => {
+// 节奏与 train_not_queued 相同（#1493 requeueDue）：前 2 次即刻；第 3 次起按 10→60 分钟指数退避，之后每小时一次，直到 PR 关掉或
+// head 换了（有证明而准入一直失败的 head，如 Grant 被拒、认领已失效，每小时重跑一次准入）。
+test('A④ 准入先于证明失败：head 上有执行者 App 的 kooyumi-main-merge 成功时，hostedRequeue 重跑该 head 的准入，退避同 #1493', async () => {
+  const at = { clock: () => NOW, log: () => {} };
   const one = proofRequeue();
-  await hostedEntry.hostedRequeue({ actions: one.actions, log: () => {} });
+  await hostedEntry.hostedRequeue({ actions: one.actions, ...at });
   assert.deepEqual(one.posts, ['/actions/runs/555/rerun'], '修前：只认 train_not_queued，不重跑');
-  const capped = proofRequeue({ attempt: 3 });
-  await hostedEntry.hostedRequeue({ actions: capped.actions, log: () => {} });
-  assert.deepEqual(capped.posts, [], '第 3 次尝试后不再重跑');
+  const fresh = proofRequeue({ attempt: 3, finishedAgo: 1 });
+  await hostedEntry.hostedRequeue({ actions: fresh.actions, ...at });
+  assert.deepEqual(fresh.posts, [], '第 3 次尝试刚结束（退避期内）：不重跑');
+  const waited = proofRequeue({ attempt: 3, finishedAgo: 11 });
+  await hostedEntry.hostedRequeue({ actions: waited.actions, ...at });
+  assert.deepEqual(waited.posts, ['/actions/runs/555/rerun'], '第 3 次尝试结束已超过 10 分钟：重跑一次');
   for (const proofs of [[], [{ id: 71, app: { id: ACTIONS }, status: 'completed', conclusion: 'success' }],
     [{ id: 71, app: { id: EXECUTOR }, status: 'completed', conclusion: 'failure' }]]) {
     const none = proofRequeue({ proofs });
