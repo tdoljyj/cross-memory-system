@@ -1975,7 +1975,11 @@ test('V2 ① 退队那一拍写检查失败：下一拍 head 上出现 released�
   const [m] = MEMBERS;
   const w = world({ app: EXECUTOR, members: [m] }), twin = world({ app: EXECUTOR, members: [m] });
   for (const x of [w, twin]) await hostedTick(x, [], V1(x));
-  for (const x of [w, twin]) { x.finish(x.refs.staging, 'red'); await hostedTick(x, [], V1(x)); }
+  // 对齐块 B 的 R4：终结红当拍踢出，不再先批级重跑。要让退队那一拍之前 head 上是 retrying，第一次用无结论的红（B′ 当拍重跑一次），
+  // 再终结红才踢出；写失败注入在踢出的那一拍。
+  for (const x of [w, twin]) { x.finish(x.refs.staging, 'unsettled'); await hostedTick(x, [], V1(x)); }
+  assert.deepEqual([w.effects.reruns, twin.effects.reruns, w.effects.kicked, twin.effects.kicked], [1, 1, [], []], '无结论的红先重跑一次、未踢出');
+  assert.equal(w.statusOf(m.pr, m.headSha)?.json.state, 'retrying', JSON.stringify(w.statusOf(m.pr, m.headSha)));
   for (const x of [w, twin]) x.finish(x.refs.staging, 'red');
   w.statusPort.failWrites = 1;
   const failed = await hostedTick(w, [], { ...V1(w), full: true });
