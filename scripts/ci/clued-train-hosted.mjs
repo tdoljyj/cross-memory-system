@@ -380,6 +380,11 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
     // 返回最后一步的 result（走到哪、在等什么），steps 记本拍每一步做了什么。
     // 块 A：本拍各步的带起结论跨步合并（最后一步带了 bringUps 时合并后的必非空，同名覆盖它）。
     return { ...result, steps, ...(statusFailures.length ? { statusFailures } : {}), ...(bringUps.length ? { bringUps } : {}) };
+  } catch (e) {
+    // 块 A 独审返修 2：某一步抛错时，前面各步已做的带起也挂到错误上（入口拒绝分支打印），这一拍照旧抛出。
+    if (bringUps.length && e && typeof e === 'object')
+      try { e.bringUps = [...bringUps, ...(Array.isArray(e.bringUps) ? e.bringUps : [])]; } catch { /* 只是显示 */ }
+    throw e;
   } finally {
     await hostedRequeue({ actions, log });
     if (event === 'schedule' && progressed.length)
@@ -498,8 +503,25 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
         if (current[key]?.text) try { previous[key] = JSON.parse(current[key].text); } catch { /* 读不懂当没有 */ }
       } catch (e) { current[key] = undefined; failed(pr, e); }
     }
-    const healing = settled.filter(row => current[keyOf(row)] !== undefined && previous[keyOf(row)]?.state !== row.state);
-    const healEvents = healing.map(settledEvent);
+    const stale = settled.filter(row => current[keyOf(row)] !== undefined && previous[keyOf(row)]?.state !== row.state);
+    // 块 A 独审返修 2：补写 FRONT_NEEDS_MAIN_MERGE 退队时读一次 PR。head 已换、新 head 上有执行者 App 的 kooyumi-main-merge 成功
+    // （external_id 的 from 是这个旧 head）即当拍已带起，补写带起结论；head 已换而没有证明的不往旧 head 补写（同返修 R1），
+    // 免得写出相反的“合入 main 后推新提交”。读不出也不写，只记一条，下一拍再补。
+    const healing = [], healEvents = [];
+    for (const row of stale) {
+      const event = settledEvent(row);
+      if (event.kind === 'cleanup' && row.reason === 'FRONT_NEEDS_MAIN_MERGE') {
+        try {
+          const head = (await github.readPullRequest(row.pr))?.head?.sha;
+          if (SHA.test(head ?? '') && head !== row.headSha) {
+            if (!await mainMergeProven({ github, pr: row.pr, from: row.headSha, head })) continue;
+            event.bringUp = { pr: row.pr, headSha: row.headSha, result: 'merged', mergedHeadSha: head };
+          }
+        } catch (e) { failed(row.pr, e); continue; }
+      }
+      healing.push(row);
+      healEvents.push(event);
+    }
     const evidence = {};
     const wanted = [...batches.filter(b => b.state === 'waiting_checks'), ...[...events, ...healEvents].flatMap(e => e.kind === 'bisected' ? [e.batch]
       : e.kind === 'cleanup' && e.reason === 'TRAIN_LANDING_CHECK_FAILED' ? [e.batch] : [])];
@@ -525,6 +547,15 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
     }
   } catch (e) { failed(null, e); }
   return failures;
+}
+
+// 块 A 独审返修 2：head 上有执行者 App 发的、从 from 带起出来的 kooyumi-main-merge 成功（clued-train-bring-up.mjs 的证明）。
+async function mainMergeProven({ github, pr, from, head }) {
+  const read = await github.readChecks(head);
+  if (read?.complete !== true || !Array.isArray(read.checks)) return false;
+  const id = new RegExp(`^main-merge:1:${pr}:${from}:[0-9a-f]{40}$`);
+  return read.checks.some(c => c?.name === MAIN_MERGE_CHECK && c.head_sha === head && c.app?.id === HOSTED_EXECUTOR_APP_ID
+    && c.status === 'completed' && c.conclusion === 'success' && id.test(c.external_id ?? ''));
 }
 
 // 块 V2：settled 的一行还原成当拍的结清事件（observeTrainReply 记的同一形状）。落地：成员与落地的 S；退队：退回原因、那一批的视图
@@ -673,6 +704,8 @@ if (import.meta.main) {
       process.exitCode = 1;
     } else if (result.stage10 === 'TRAIN_SOURCE_UNREADABLE') console.log('clued-train-hosted: train_standby:main_ruleset_unidentified');
   }, error => {
+    // 块 A 独审返修 2：抛错那一拍已做的带起（结论挂在错误上）也进本拍日志。
+    if (Array.isArray(error?.bringUps) && error.bringUps.length) console.log(JSON.stringify({ bringUps: error.bringUps }));
     console.error(`clued-train-hosted: ${String(error?.code ?? error?.message ?? error)}`);
     process.exitCode = 1;
   });

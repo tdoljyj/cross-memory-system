@@ -232,7 +232,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     },
     readFileBlob: async (file, ref) => blobAt(ref, file),
     async readGitCommit(s) { const c = commits.get(s); if (!c) throw Object.assign(new Error('404'), { code: 'github_http_404' }); return structuredClone(c); },
-    readChecks: async s => ({ complete: true, checks: structuredClone([...checks.get(s) ?? [], ...boarding.get(s)?.checks ?? []]).map(({ platform, ...c }) => c) }),
+    readChecks: async s => ({ complete: true, checks: structuredClone([...checks.get(s) ?? [], ...boarding.get(s)?.checks ?? [], ...attested.get(s) ?? []]).map(({ platform, ...c }) => c) }),
     async readTrainStagingRun({ testSha, workflow }) {
       const platform = Object.keys(TRAIN_STAGING_WORKFLOWS).find(p => TRAIN_STAGING_WORKFLOWS[p] === workflow);
       return runOf.get(checks.get(testSha).find(c => c.platform === platform).id);

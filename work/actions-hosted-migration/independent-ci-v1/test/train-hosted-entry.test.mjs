@@ -2275,7 +2275,8 @@ test('A⑥ 防误伤：合成冲突退回不调 update-branch；带起失败不�
 
 // 块 A 返修（独审）：漂移退回的 batch_cleanup 被服务端接受之后，runTrain 后面再抛错（下一条服务端命令、读 GitHub），带起也必须跑到：
 // 成员此时已是 released，下一拍不会再检测到漂移。修前红：带起写在 runTrain 正常返回之后，一抛就跳过（没有 update-branch、没有证明）。
-// 修后：先带起，再照常抛出，这一拍照旧红；带起结论挂在抛出的错误上（bringUps），进本拍日志（块 C 之后没有退回评论可改）。
+// 修后：先带起，再照常抛出，这一拍照旧红；带起结论挂在抛出的错误上（bringUps），入口的拒绝分支把它打进本拍日志；旧 head 上的
+// kooyumi-train-status 由下一拍按 settled 补写，补写时读证明还原带起结论（A⑨；块 C 之后没有退回评论可改）。
 test('A⑦ 漂移退回被接受后 runTrain 抛错：仍带起一次、发证明、结论随抛出的错误带出，这一拍照常抛出', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const [m] = MEMBERS;
@@ -2333,4 +2334,30 @@ test('A⑧ 有批在跑时块 1 预判退回（受保护文件漂移）：同一
   assert.match(note, new RegExp(PROTECTED_FILE.replaceAll('.', '\\.')));
   assert.doesNotMatch(note, /合入 main 后推新提交/);
   assert.deepEqual([...w.threads.keys()], [], '块 C：不写 PR 评论');
+});
+
+// 块 A 独审返修 2：漂移退回并带起的那一拍写检查失败（或 runTrain 抛错、对账整段跳过），下一拍按 settled 补写（块 V2）。补写的退回事件
+// 要还原带起结论：读一次 PR，head 已换、新 head 上有执行者 App 的 kooyumi-main-merge 成功（external_id 的 from 等于旧 head），就是
+// 已带起。修前红：settledEvent 不带带起结论，补写出来的下一步是相反的“合入 main 后推新提交”，且之后不再改。
+test('A⑨ 漂移退回并带起那一拍写检查失败：下一拍补写的下一步是“已自动把 main 合入”，内容与当拍应写的一致', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = driftWorld(), twin = driftWorld();
+  w.statusPort.failWrites = 1;
+  const failed = await driftTick(w);
+  await driftTick(twin);
+  const merged = w.headOf(m.pr);
+  assert.notEqual(merged, m.headSha);
+  assert.deepEqual([failed.bringUps, twin.headOf(m.pr)], [[{ pr: m.pr, headSha: m.headSha, result: 'merged', mergedHeadSha: merged }], merged]);
+  assert.deepEqual(failed.statusFailures, [{ pr: m.pr, reason: 'github_http_500' }], JSON.stringify(failed.statusFailures));
+  assert.equal(w.statusOf(m.pr, m.headSha), null, '退回那一拍没写成');
+  const expected = statusContent(twin.statusOf(m.pr, m.headSha));
+  assert.match(expected?.summary ?? '', new RegExp(`已自动把 main 合入本 PR：新 head ${merged.slice(0, 12)}`), JSON.stringify(expected));
+  const next = await driftTick(w);
+  assert.equal(next.statusFailures, undefined, JSON.stringify(next.statusFailures));
+  assert.doesNotMatch(releaseNote(w, m.pr), /合入 main 后推新提交/);
+  assert.deepEqual(statusContent(w.statusOf(m.pr, m.headSha)), expected);
+  const writes = w.statusPort.writes;
+  await driftTick(w);
+  assert.equal(w.statusPort.writes, writes, '已是 released 的不再写');
 });
