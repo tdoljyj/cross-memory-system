@@ -261,11 +261,14 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
       `合成时退回（head ${member.headSha.slice(0, 12)}）：与 main 或同批前序成员合并冲突。`,
       '', MERGE_MAIN_YOURSELF].join('\n'), RELEASE_COMMENT_MARKER) };
   const trainV2 = sharedTrainRuntime({ transport, batchEffects, admission: HOSTED_ADMISSION, github, job, live, executorAppId });
-  const stage10 = await runTrain({ job, github, native: {}, landing, trainV2, admission: HOSTED_ADMISSION, live, assertLive: live, clock,
-    trainLanding: HOSTED_TRAIN_LANDING, ...executor });
   // 块 A：本步漂移退回成功的成员，各带起一次；结论写回同一条退回评论，并随本步结论带出（bringUps）。
+  // 放在 finally：退回已被服务端接受，runTrain 之后再抛错（这一拍照旧抛出、照旧红）也先带起、改评论，不留给人手。
   const bringUps = [];
-  for (const { member, files } of drifted) {
+  let stage10;
+  try {
+    stage10 = await runTrain({ job, github, native: {}, landing, trainV2, admission: HOSTED_ADMISSION, live, assertLive: live, clock,
+      trainLanding: HOSTED_TRAIN_LANDING, ...executor });
+  } finally { for (const { member, files } of drifted) {
     if (!sentBack.has(memberKey(member))) continue;
     let outcome;
     try { outcome = await bringUp({ pr: member.pr, headSha: member.headSha }); }
@@ -279,7 +282,7 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
       ? `列车已自动把 main 合入本 PR：新 head ${mergedHeadSha.slice(0, 12)}${SHA.test(outcome.main_sha ?? '') ? `（main ${outcome.main_sha.slice(0, 12)}）` : ''}。`
         + '授权沿用、准入与入队自动进行，无需动作。'
       : `自动合入 main 未成：${reason}\n${MERGE_MAIN_YOURSELF}`), RELEASE_COMMENT_MARKER);
-  }
+  } }
   for (const h of Array.isArray(stage10.facts?.held) ? stage10.facts.held : [])
     await note(h.pr, `${BOARDING_COMMENT_MARKER}
 认领将在 ${bj(h.hardDeadlineAt)} 到硬期限（不足 120 分钟），列车不开批。请重新认领并授权本提交后重新准入。`);

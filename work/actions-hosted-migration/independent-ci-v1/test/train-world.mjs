@@ -799,7 +799,8 @@ async function nodeBeat(w) {
 
 // The hosted entry: its transport over the Clued RPC (one action of clued_work_verify_v1), then one tick.
 async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, landing = w.landing, github = w.github, full = false,
-  layerOfPaths = () => 'code', recordFlaky = true, actions = null, event = null, log = () => {}, status = null, runUrl = null, bringUp = null } = {}) {
+  layerOfPaths = () => 'code', recordFlaky = true, actions = null, event = null, log = () => {}, status = null, runUrl = null, bringUp = null,
+  clock: tickClock = clock } = {}) {
   const trainRpc = async (name, input) => {
     rpcCalls.push([name, input.action]);
     assert.equal(input.repository_id, REPOSITORY_ID);
@@ -817,7 +818,7 @@ async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, land
   const before = w.log.length;
   const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: source });
   if (strictLog) assert.deepEqual(w.log.splice(before), ['role_probe']);
-  const args = { transport, github, landing, job: trainJob(source), layerOfPaths, comments: w.commentPort, clock, executorAppId: EXECUTOR };
+  const args = { transport, github, landing, job: trainJob(source), layerOfPaths, comments: w.commentPort, clock: tickClock, executorAppId: EXECUTOR };
   const tick = hostedEntry.hostedBeat ?? (async params => params.transport && hostedTrainTick(params));
   // 块 V1：status（列车状态检查端口）缺省不传，拍末不对账（节点入口没有这一步，bothEntries 比的是同一拍语义）；用例按需传 w.statusPort。
   const result = await tick({ ...args, actions: actions ?? w.flakyActions, rpc, repository: REPO, log, event,

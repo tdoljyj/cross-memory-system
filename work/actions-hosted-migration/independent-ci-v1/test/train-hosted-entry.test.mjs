@@ -2168,3 +2168,31 @@ test('A⑥ 防误伤：合成冲突退回不调 update-branch；带起失败不�
   assert.equal(hostedEntry.hostedTickFailure(third), null, JSON.stringify(third));
   assert.deepEqual(w.effects.main, [w.effects.staging[0]]);
 });
+
+// 块 A 返修（独审）：漂移退回的 batch_cleanup 被服务端接受之后，runTrain 后面再抛错（下一条服务端命令、读 GitHub），带起也必须跑到：
+// 成员此时已是 released，下一拍不会再检测到漂移，而评论与状态检查早已写了“无需动作”。修前红：带起写在 runTrain 正常返回之后，
+// 一抛就跳过（没有 update-branch、没有证明、评论停在“随后自动合入”）。修后：先带起、改评论，再照常抛出，这一拍照旧红。
+test('A⑦ 漂移退回被接受后 runTrain 抛错：仍带起一次、发证明、评论改成已自动合入，这一拍照常抛出', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [m] = MEMBERS;
+  const w = driftWorld();
+  const server = w.server;
+  let accepted = false;
+  w.server = async payload => {
+    const reply = await server(payload);
+    if (payload.action === 'batch_cleanup' && payload.reason === 'FRONT_NEEDS_MAIN_MERGE') accepted = true;
+    return reply;
+  };
+  // 共享列车把退回之后的服务端命令、GitHub 读失败都收成结论（runSharedTrain 的 catch），不向外抛；能让 runTrain 在退回被接受之后
+  // 真抛出的只有它不兜的端口：这里用时钟（结论里的 sharedWork 要读它）。
+  const clock = () => { if (accepted) throw Object.assign(new Error('hosted_tick_broken_after_cleanup'), { code: 'hosted_tick_broken_after_cleanup' }); return Date.now(); };
+  await assert.rejects(driftTick(w, { clock }), /hosted_tick_broken_after_cleanup/);
+  assert.equal(accepted, true);
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', m.pr]], JSON.stringify(w.effects));
+  assert.deepEqual(w.bringUps.puts, [{ pr: m.pr, expected_head_sha: m.headSha }], '抛错的这一拍仍发一次 update-branch');
+  const merged = w.headOf(m.pr);
+  assert.notEqual(merged, m.headSha);
+  assert.deepEqual(w.bringUps.checks.map(c => [c.name, c.head_sha, c.external_id]),
+    [['kooyumi-main-merge', merged, `main-merge:1:${m.pr}:${m.headSha}:${T}`]]);
+  assert.match(releaseComment(w, m.pr), new RegExp(`已自动把 main 合入本 PR：新 head ${merged.slice(0, 12)}`));
+});
