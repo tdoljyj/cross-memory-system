@@ -73,7 +73,7 @@ const refuse = (code, detail) => { throw new ItemError(code, detail); };
 // whole check list (a list GitHub did not give whole is never all green). Condition a stays "has had a success" (it proves the check
 // can be produced on S).
 const labelOf = (c, list) => (list.filter(x => x.context === c.context).length > 1 ? `${c.context}@${c.pin ?? 'any'}` : c.context);
-export async function p1({ gh, repo, rules, now = Date.now() }) {
+export async function p1({ gh, repo, rules }) {
   const seen = new Set(), required = [];
   for (const c of externalRequiredChecks({ rules, appId: APP_ID })) { const k = `${c.context}\n${c.pin}`; if (!seen.has(k)) { seen.add(k); required.push(c); } }
   const named = required.map(c => ({ ...c, label: labelOf(c, required) })).sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
@@ -86,7 +86,7 @@ export async function p1({ gh, repo, rules, now = Date.now() }) {
   for (const s of shas) {
     const inventory = await gh.paged(`repos/${repo}/commits/${s}/check-runs?filter=all`, 'check_runs', { whole: true });
     const checks = Array.isArray(inventory?.rows) ? inventory.rows : [];
-    const decision = externalChecksDecision({ rules, inventory: { complete: inventory?.complete === true, checks }, commitSha: s, appId: APP_ID, now });
+    const decision = externalChecksDecision({ rules, inventory: { complete: inventory?.complete === true, checks }, commitSha: s, appId: APP_ID });
     const row = { testSha: s, allGreen: decision === null, ...(decision ? { decision } : {}), ...(inventory?.complete === true ? {} : { incomplete: true }), checks: {} };
     for (const c of named) {
       const mine = runsOfRequired(checks, c, s).sort((a, b) => b.id - a.id);
@@ -267,7 +267,7 @@ export async function landingPrecheck({ mode, repo = DEFAULT_REPO, only = null, 
   const rulesOnce = async () => (rules ??= await gh.paged(`repos/${repo}/rules/branches/main`, null));
   if (mode === 'after') { try { snapshot = await files.readSnapshot(); } catch { snapshot = null; } }
   if (snapshot && snapshot.contract !== SNAPSHOT_CONTRACT) snapshot = null;
-  const run = { P1: async () => p1({ gh, repo, rules: await rulesOnce(), now: clock() }), P2: () => p2({ gh, repo, files, checkout, now: clock(), mode }), P3: () => p3({ files, mode }),
+  const run = { P1: async () => p1({ gh, repo, rules: await rulesOnce() }), P2: () => p2({ gh, repo, files, checkout, now: clock(), mode }), P3: () => p3({ files, mode }),
     P4: async () => p4({ gh, repo, rules: await rulesOnce() }), P5: () => p5({ gh, repo, mode, snapshot }), P6: () => p6({ files, snapshot }) };
   for (const i of items) {
     try { result.items[i] = await run[i](); } catch (e) { result.items[i] = { pass: false, failed: [e instanceof ItemError ? e.code : 'READ_FAILED'], detail: clip(e?.detail ?? e?.message) }; }

@@ -40,7 +40,7 @@ test("native Worker OAuth encodes PKCE/form correctly, refuses redirects and nev
   let mode="success", calls=[], tokenBody;
   const scope="https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
   const runtime=new Miniflare({host:"127.0.0.1",port:0,cf:false,telemetry:{enabled:false},workers:[{
-    config:{name:"google-runtime-fixture",type:"worker",compatibilityDate:"2026-08-23",compatibilityFlags:["nodejs_compat","global_fetch_strictly_public"],
+    config:{name:"google-runtime-fixture",compatibilityDate:"2026-08-23",compatibilityFlags:["nodejs_compat","global_fetch_strictly_public"],
       manifest:{mainModule:"worker.js",modules:{"worker.js":{type:"esm",contents:outputFiles[0].text}}}},
     dev:{outboundService:{type:"fetcher",handler:async request=>{
       calls.push(request.url);
