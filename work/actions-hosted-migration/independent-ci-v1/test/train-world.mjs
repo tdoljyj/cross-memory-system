@@ -118,7 +118,16 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   // retryQueued：重跑失败作业那一次（attempt 2）刚发出、还在排队，新作业尚未出现在 S 的检查里（旧的失败检查原样留着）。
   retryQueued = false,
   // rerunLag（V0，12-03 #1482 的形状）：重跑 POST 成功后 GitHub 还没切到第 2 次尝试，紧接着读第 2 次尝试抛一次 train_run_unconfirmed。
-  rerunLag = false } = {}) {
+  rerunLag = false,
+  // runsNeverCreated（块 B′，PLAN-train-f-leftovers-20261203 B）：推了暂存而 GitHub 始终没有为 S 建出必需运行（S 上没有任何检查）。
+  runsNeverCreated = false,
+  // shardsOnly（块 B′ 返修 R1，生产形状）：四个必需名都是汇总作业，needs 分片，分片跑完才建检查（clued-required-tests.yml、
+  // clued-required-tests-windows.yml）。分片阶段 S 上只有 Actions App 的 *-shard-1 在跑，还没有任何必需名的检查。
+  shardsOnly = false,
+  // attempt2ReadFails（返修 R3）：读第 2 次（及以后）尝试一律抛读错误（github_http_502，网络等），不是“对不上”。
+  attempt2ReadFails = false,
+  // runStatusFromJobs（R4）：运行的 status 按它的作业算——有作业没 completed 就是 in_progress（同 GitHub），不再一律 completed。
+  runStatusFromJobs = false } = {}) {
   const RULES = rulesFor(app);
   const boarding = new Map(members.map(m => [m.headSha, { runs: [boardingRun()], checks: [{ id: 90 + m.pr, name: 'kooyumi-admission-verified',
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
@@ -152,23 +161,26 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
   // GitHub Actions starts the required runs on clued-train/staging: the four project checks start in progress, one Actions run per
   // platform. Nothing of the seal's App is on S (nobody ever publishes the seal).
   function startRuns(testSha) {
+    if (runsNeverCreated) { checks.set(testSha, []); return {}; }
     nextRun++;
     const runIds = { linux: 1000 + nextRun, windows: 2000 + nextRun };
     runAttempts.set(runIds.linux, 1);
     runAttempts.set(runIds.windows, 1);
     const list = [...ACTIONS_CHECKS.map(([name, platform]) => {
-        const check = { id: ++nextCheck, name, head_sha: testSha, app: { id: ACTIONS }, status: 'in_progress', conclusion: null, platform };
+        const check = { id: ++nextCheck, name: shardsOnly ? `${name}-shard-1` : name, head_sha: testSha, app: { id: ACTIONS },
+          status: 'in_progress', conclusion: null, platform };
         runOf.set(check.id, runIds[platform]);
         return check;
       })];
     checks.set(testSha, list);
     return runIds;
   }
+  // verdict：'red' 终结红（ci-suites failure 带终结步骤）；'unsettled' 无结论的红（failure 没有终结步骤：作业没确认是测试红）；其余绿。
   function finish(testSha, verdict) {
     for (const check of checks.get(testSha).filter(c => c.app.id === ACTIONS)) {
-      const red = verdict === 'red' && check.name === 'ci-suites';
+      const red = (verdict === 'red' || verdict === 'unsettled') && check.name === 'ci-suites';
       Object.assign(check, { status: 'completed', conclusion: red ? 'failure' : 'success', completed_at: iso(NOW - 6 * 60_000),
-        steps: red ? [{ name: 'Confirm merge train test failure', status: 'completed', conclusion: 'success' }] : [] });
+        steps: red && verdict === 'red' ? [{ name: 'Confirm merge train test failure', status: 'completed', conclusion: 'success' }] : [] });
     }
   }
   // As GitHub: an open PR's base.sha follows main's tip (the same tip its test merge is computed on).
@@ -216,9 +228,11 @@ function world({ app = APP, members = MEMBERS, serverSource = SOURCE, paths = {}
     // 同真实端口（src/github.mjs readTrainRun）：要读的尝试不是运行当前的尝试即抛 train_run_unconfirmed。
     async readTrainRun({ runId, attempt, testSha }) {
       if (lagging && attempt >= 2) { lagging = false; throw Object.assign(new Error('train_run_unconfirmed'), { code: 'train_run_unconfirmed' }); }
+      if (attempt2ReadFails && attempt >= 2) throw Object.assign(new Error('github_http_502'), { code: 'github_http_502' });
       if (runAttempts.get(runId) !== attempt) throw Object.assign(new Error('train_run_unconfirmed'), { code: 'train_run_unconfirmed' });
       return { actorId: 337003645, triggeringActorId: attempt >= 2 ? 41898282 : 337003645,
-        status: retryQueued && attempt >= 2 ? 'queued' : 'completed', runAttempt: attempt,
+        status: retryQueued && attempt >= 2 ? 'queued' : runStatusFromJobs
+          && checks.get(testSha).some(c => runOf.get(c.id) === runId && c.status !== 'completed') ? 'in_progress' : 'completed', runAttempt: attempt,
         // 重跑那次被取消：attempt 2 上没有任何作业记录可观察（GitHub 记为 cancelled, unrun）。
         jobs: (retryCancelled || retryQueued) && attempt >= 2 ? [] : checks.get(testSha).filter(c => runOf.get(c.id) === runId)
           .map(c => ({ name: c.name, checkRunId: c.id, status: c.status, conclusion: c.conclusion, steps: c.steps ?? [] })) };
@@ -647,7 +661,8 @@ const clock = () => Date.now();
 
 // The node entry: stage 10 as train-maintenance.mjs#main assembles it (the resident's protected transport, its full admission for each
 // member, the shared batch effects), then, for an opened front batch, stage 8 as startup.mjs assembles it.
-async function nodeTick(w) {
+// inspect（块 B′ ④）：把共享批效果的 inspectBatch 换成用例给的那个（读 S 裁决的形状由用例定）；facts：连同 stage 10 的 facts 一起返回。
+async function nodeTick(w, { inspect = null, facts = false } = {}) {
   const record = { config: { repository: REPO, repositoryId: REPOSITORY_ID, scope: SCOPE.contextKey, sourceManifestSha256: SOURCE,
     mergeTrainProtocolVersion: 2, mergeTrainNode: { atomicLandingQualificationRef: QUALIFICATION } } };
   const transport = protectedTrainPort(record, { nodeId: NODE, bindingGeneration: 1, scope: SCOPE, command: w.server }, () => {});
@@ -657,12 +672,14 @@ async function nodeTick(w) {
   } };
   const job = trainJob();
   const flat = createSharedTrainPorts({ transport, config: record.config, github: w.github, landing: w.landing, clock });
-  const trainV2 = sharedTrainRuntime({ transport, batchEffects: sharedBatchEffects({ flat, landing: w.landing, github: w.github }),
+  const effects = sharedBatchEffects({ flat, landing: w.landing, github: w.github });
+  const trainV2 = sharedTrainRuntime({ transport, batchEffects: inspect ? { ...effects, inspectBatch: inspect } : effects,
     admission, github: w.github, job, live() {} });
   const stage10 = await runTrain({ job, github: w.github, native: {}, landing: w.landing, trainV2, admission, live() {}, assertLive() {}, clock,
     trainLanding: { landing: 'push', batchMax: 4, batchChain: true, unreadable: false } });
   const front = stage10.facts.openFrontBatch;
-  if (stage10.facts.decision !== 'OPEN_FRONT_BATCH') return { stage10: stage10.facts.decision, stage8: null };
+  if (stage10.facts.decision !== 'OPEN_FRONT_BATCH')
+    return { stage10: stage10.facts.decision, stage8: null, ...(facts ? { facts: stage10.facts } : {}) };
   const jobs = batchJobsV2({ repo: REPO, pr: front.pr, headSha: front.headSha, baseSha: front.baseSha, testSha: front.testSha,
     sourceManifestSha256: SOURCE, createdAt: iso(Date.now()), attempt: front.attempt });
   const shared = createSharedTrainPorts({ transport, config: record.config, github: w.github, landing: w.landing, clock });

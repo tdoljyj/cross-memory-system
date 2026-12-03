@@ -81,7 +81,6 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { computeMechanicalPathsProven, parseMechanicalPolicy } from './component-version-integration-policy.mjs';
 import {isDeepStrictEqual} from "node:util";
-import {CONTROL_WORKFLOW_FILES,CONTROL_WORKFLOW_SOURCE_PATH,CONTROL_WORKFLOW_SOURCE_SCHEMA,MERGE_RECONCILE_CONTROL_SOURCE,registeredControlWorkflowTransition} from './clued-control-workflow-source.mjs';
 import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition} from './clued-standard-runner-actor-source.mjs';
 import {PUBLISHER_FILES,registeredPublisherTransition} from "./clued-production-publisher-source.mjs";
 import {PUBLISHER_PR_QUALIFICATION_FILES,registeredPublisherPrQualificationTransition} from "./clued-publisher-qualification-source.mjs";
@@ -1346,23 +1345,9 @@ function strategyShrinks(job, old) {
 // Findings for one workflow at the PR head; baseText is its base-branch
 // version, or null when the PR adds it. Existing ungated workflows (the
 // short checks of Owner Decision 75abfe80) stay ungated.
-export function gateFindings(headText, baseText, { registeredPublisherTransition = false, registeredPlacementTransition = false, registeredControlTransition = false, registeredControlAddition = false, registeredBootstrapOrdinaryTransition = false, registeredActorTransition = false } = {}) {
+export function gateFindings(headText, baseText, { registeredPublisherTransition = false, registeredPlacementTransition = false, registeredBootstrapOrdinaryTransition = false, registeredActorTransition = false } = {}) {
   const form = workflowFormFindings(headText);
   if (form.length) return form;
-  // Only the trusted-main exact-pair caller may set this Source classification.
-  // A controller remains ungated to avoid waiting on its own admission result.
-  if(registeredControlTransition===true){
-    if(baseText===null){
-      // Only this exact initial Source can lack a predecessor. The boolean is
-      // derived below from the trusted-main catalogue, never PR input; fixed
-      // Git bytes are checked here again rather than excusing any new job.
-      if(registeredControlAddition===true&&workflowBlob(headText)===MERGE_RECONCILE_CONTROL_SOURCE.workflow_blob&&
-        sha256Hex(headText)===MERGE_RECONCILE_CONTROL_SOURCE.source_sha256&&!workflowIsGated(headText))return [];
-      return ['controller_Source_expected_ungated'];
-    }
-    if(workflowIsGated(baseText)||workflowIsGated(headText))return ['controller_Source_expected_ungated'];
-    return [];
-  }
   if(registeredActorTransition===true&&actorSourceTransition(ACTOR_WORKFLOW,headText).passed)return [];
   // 丁′ (PLAN-cicd-endstate-v3-20261130 1.4, 2.2): a workflow that only a push to main or to the train's staging branch
   // starts never runs a PR head, so it needs no admission gate. 丁′ 豁免对新增、有门、无门三种 base 一律适用：main is
@@ -1433,65 +1418,6 @@ async function fileAt(fetchImpl, env, repository, path, ref) {
   if (!body) return null;
   if (typeof body.content !== "string") throw new Error(`${path}@${ref} has no inline content.`);
   return Buffer.from(body.content, "base64").toString("utf8");
-}
-
-const CONTROL_REPOSITORY = "tdoljyj/cross-memory-system";
-const CONTROL_MAIN_REF = "refs/heads/main";
-const CONTROL_REGISTRY_LIMIT = 512 * 1024;
-const gitSha = value => typeof value === "string" && value.length === 40 && /^[0-9a-f]{40}$/.test(value);
-
-function controlGitRead(fetchImpl, env, route) {
-  return githubJson((url, init) => fetchImpl(url, { ...init, redirect: "error" }), env,
-    `/repos/${CONTROL_REPOSITORY}/git/${route}`, { allowMissing: true });
-}
-
-async function controlMainTip(fetchImpl, env) {
-  const ref = await controlGitRead(fetchImpl, env, "ref/heads/main");
-  return ref?.ref === CONTROL_MAIN_REF && ref.object?.type === "commit" && gitSha(ref.object?.sha)
-    ? ref.object.sha : null;
-}
-
-// Resolve the protected ref once and walk only its immutable Git objects.
-// The raw tree entry distinguishes a regular blob from a symlink or submodule.
-async function readControlRegistry(fetchImpl, env, repository) {
-  if (repository !== CONTROL_REPOSITORY) return { error: "control_registry_target_mismatch" };
-  try {
-    const tip = await controlMainTip(fetchImpl, env);
-    if (!tip) return { error: "control_registry_unavailable" };
-    const commit = await controlGitRead(fetchImpl, env, `commits/${tip}`);
-    if (!commit || commit.sha !== tip || !gitSha(commit.tree?.sha)) return { error: "control_registry_invalid_commit" };
-    let oid = commit.tree.sha, size;
-    const path = CONTROL_WORKFLOW_SOURCE_PATH.split("/");
-    for (const [i, segment] of path.entries()) {
-      const tree = await controlGitRead(fetchImpl, env, `trees/${oid}`);
-      if (!tree || tree.sha !== oid || tree.truncated !== false || !Array.isArray(tree.tree)) return { error: "control_registry_invalid_tree" };
-      const entries = tree.tree.filter(entry => entry?.path === segment);
-      if (!entries.length) return { error: "control_registry_missing" };
-      const [entry] = entries, leaf = i === path.length - 1;
-      if (entries.length !== 1 || !gitSha(entry.sha) || entry.type !== (leaf ? "blob" : "tree") ||
-        entry.mode !== (leaf ? "100644" : "040000")) return { error: "control_registry_invalid_tree" };
-      oid = entry.sha;
-      if (leaf) size = entry.size;
-    }
-    if (!Number.isSafeInteger(size) || size < 1 || size > CONTROL_REGISTRY_LIMIT)
-      return { error: "control_registry_invalid_blob" };
-    const blob = await controlGitRead(fetchImpl, env, `blobs/${oid}`);
-    if (!blob) return { error: "control_registry_unavailable" };
-    if (blob.sha !== oid || blob.encoding !== "base64" || blob.size !== size || typeof blob.content !== "string" ||
-      blob.content.length > 2 * CONTROL_REGISTRY_LIMIT) return { error: "control_registry_invalid_blob" };
-    const encoded = blob.content.replace(/[\r\n]/g, "");
-    if (encoded.length !== 4 * Math.ceil(blob.size / 3)) return { error: "control_registry_invalid_blob" };
-    const bytes = Buffer.from(encoded, "base64"), text = bytes.toString("utf8");
-    if (bytes.length !== blob.size || bytes.toString("base64") !== encoded ||
-      !Buffer.from(text, "utf8").equals(bytes) || workflowBlob(text) !== oid) return { error: "control_registry_invalid_blob" };
-    let registry;
-    try { registry = JSON.parse(text); } catch { return { error: "control_registry_incompatible" }; }
-    if (registry?.schema !== CONTROL_WORKFLOW_SOURCE_SCHEMA || registry.repository !== repository ||
-      registry.default_branch !== "main") return { error: "control_registry_incompatible" };
-    return { tip, blob: oid, registry };
-  } catch {
-    return { error: "control_registry_unavailable" };
-  }
 }
 
 // The one generated-file list, as bytes of the accepted gate's own checkout
@@ -1569,10 +1495,12 @@ export function workflowBasePath(file) {
 
 // Workflow findings of a pull request: `gate` are refused outright (the gate
 // guard above), `owner` need an Owner Grant on the head commit (ownerReviewFindings).
-async function collectWorkflowFindings(fetchImpl, env, repository, files, headSha, baseSha, mainTarget = true) {
+// Framework revision 15 (Decision 7bfed3c9): a control workflow has no byte
+// registry here; it is a protected path, and the Owner Grant on the exact head
+// covers its bytes, so it is judged like any other workflow.
+async function collectWorkflowFindings(fetchImpl, env, repository, files, headSha, baseSha) {
   const gate = [];
   const owner = [];
-  let control;
   for (const file of files) {
     if (file.status === "removed" || !WORKFLOW_FILE.test(file.filename ?? "")) continue;
     const head = await fileAt(fetchImpl, env, repository, file.filename, headSha);
@@ -1589,13 +1517,6 @@ async function collectWorkflowFindings(fetchImpl, env, repository, files, headSh
     const actorSource=actorKnown&&file.filename===ACTOR_WORKFLOW&&['added','modified'].includes(file.status)&&
       (file.status==='added'||basePath===file.filename)?actorSourceTransition(file.filename,head):null;
     if(actorKnown&&!actorSource?.passed)gate.push(`workflow_gate:${file.filename}:actor_Source_FullRoles_not_registered`);
-    const controlKnown=Object.hasOwn(CONTROL_WORKFLOW_FILES,file.filename)||Object.hasOwn(CONTROL_WORKFLOW_FILES,file.previous_filename??'');
-    if (controlKnown) {
-      control ??= mainTarget ? await readControlRegistry(fetchImpl, env, repository) : { error: "control_registry_target_mismatch" };
-    }
-    const controlSource = controlKnown && control.registry
-      ? registeredControlWorkflowTransition(control.registry, file.filename, head, base, { repository, change: file }) : null;
-    if (controlKnown && !controlSource?.passed) gate.push(`workflow_gate:${file.filename}:${control.error ?? "control_Source_not_registered"}`);
     const registeredPublisherTransition = file.filename === PRODUCTION_PUBLISHER_WORKFLOW &&
       registeredPublisherGatedSuccessor(file, head, base, trustedPublisherProfiles());
     const placement=(file.filename===PLACEMENT_WORKFLOW || file.previous_filename===PLACEMENT_WORKFLOW) &&
@@ -1607,11 +1528,7 @@ async function collectWorkflowFindings(fetchImpl, env, repository, files, headSh
     const ordinaryRequired=ordinaryKnown&&(workflowIsGated(head)||base!==null&&workflowIsGated(base));
     const ordinarySource=ordinaryRequired?registeredBootstrapOrdinarySuccessor({file,headText:head,baseText:base,...trustedPlacementCatalogues()}):null;
     if(ordinaryRequired&&!ordinarySource.passed)gate.push(`workflow_gate:${file.filename}:bootstrap_ordinary_Source_not_registered`);
-    const registeredControlAddition=controlSource?.passed===true&&file.filename===MERGE_RECONCILE_CONTROL_SOURCE.file&&
-      file.status==='added'&&file.previous_filename===undefined&&base===null&&controlSource.profile.source_kind==='merge_reconcile_initial'&&
-      controlSource.profile.workflow_blob===MERGE_RECONCILE_CONTROL_SOURCE.workflow_blob&&
-      controlSource.profile.source_sha256===MERGE_RECONCILE_CONTROL_SOURCE.source_sha256;
-    for (const finding of gateFindings(head, base, { registeredActorTransition:actorSource?.passed===true, registeredControlTransition:controlSource?.passed===true, registeredControlAddition, registeredPublisherTransition,
+    for (const finding of gateFindings(head, base, { registeredActorTransition:actorSource?.passed===true, registeredPublisherTransition,
       registeredPlacementTransition:placementSource?.registeredPlacementTransition===true,
       registeredBootstrapOrdinaryTransition:ordinarySource?.registeredBootstrapOrdinaryTransition===true })) {
       gate.push(`workflow_gate:${file.filename}:${finding}`);
@@ -1626,12 +1543,11 @@ async function collectWorkflowFindings(fetchImpl, env, repository, files, headSh
     const base = await fileAt(fetchImpl, env, repository, gone, baseSha);
     if (base !== null && workflowHasEnvironment(base)) owner.push(`${gone}:environment_workflow_removed`);
   }
-  return { gate, owner, control };
+  return { gate, owner };
 }
 
 export async function workflowFindings(fetchImpl, env, repository, files, headSha, baseSha) {
-  const { gate, owner } = await collectWorkflowFindings(fetchImpl, env, repository, files, headSha, baseSha);
-  return { gate, owner };
+  return collectWorkflowFindings(fetchImpl, env, repository, files, headSha, baseSha);
 }
 
 export async function workflowGateFindings(fetchImpl, env, repository, files, headSha, baseSha) {
@@ -2035,11 +1951,10 @@ async function ownerReview(fetchImpl, env, repository, pr, workspace, findings, 
 //     re-verification) refuses it until main is merged in: a new head, a new
 //     grant.
 export const BASE_COMPARE_LIMIT = 300;
-export async function baseTipCompare(fetchImpl, env, repository, pr, expectedTip) {
+export async function baseTipCompare(fetchImpl, env, repository, pr) {
   const branch = await githubJson(fetchImpl, env, `/repos/${repository}/branches/${encodeURIComponent(pr.base.ref)}`);
   const tip = branch && branch.commit && branch.commit.sha;
   if (typeof tip !== "string" || !/^[0-9a-f]{40}$/.test(tip)) throw new Error(`the tip of ${pr.base.ref} could not be read`);
-  if (expectedTip && tip !== expectedTip) return { tip };
   if (tip === pr.head.sha) return { tip, upToDate: true, paths: [], truncated: false };
   const body = await githubJson(fetchImpl, env, `/repos/${repository}/compare/${tip}...${pr.head.sha}`);
   const files = body && Array.isArray(body.files) ? body.files : [];
@@ -2280,19 +2195,10 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
   const changed = await changedPathsOfPullRequest(fetchImpl, env, repository, pr.number);
   outcome.changed_paths = changed.paths;
   const truncated = Number.isInteger(pr.changed_files) && changed.file_count < pr.changed_files;
-  const workflowResult = await collectWorkflowFindings(fetchImpl, env, repository, changed.files, pr.head.sha, pr.base.sha,
-    pr.base.ref === "main" && pr.base.repo?.full_name === CONTROL_REPOSITORY);
+  const workflowResult = await collectWorkflowFindings(fetchImpl, env, repository, changed.files, pr.head.sha, pr.base.sha);
   const gateFindingsOfPr = [...workflowResult.gate, ...await policyFileFindings(fetchImpl, env, repository, changed.files, pr.head.sha)];
   if (gateFindingsOfPr.length) outcome.workflow_gate_findings = gateFindingsOfPr;
-  const control = workflowResult.control;
-  if (control?.error) {
-    outcome.verdict = "REJECTED";
-    outcome.reasons.push(...gateFindingsOfPr);
-    return outcome;
-  }
-  if (control) outcome.control_registry = { main_sha: control.tip, blob_sha: control.blob };
-  const tipCompare = await baseTipCompare(fetchImpl, env, repository, pr, control?.tip);
-  if (control && control.tip !== tipCompare.tip) return refuseControlMain(outcome, "control_registry_main_changed");
+  const tipCompare = await baseTipCompare(fetchImpl, env, repository, pr);
   const allPaths = [...new Set([...changed.paths, ...tipCompare.paths])].sort();
   const protectedPaths = effectiveProtectedPaths(mode.policy);
   const ownerFindings = protectedPathFindings(allPaths, protectedPaths);
@@ -2492,14 +2398,6 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
     if (!now || !now.head || now.head.sha !== pr.head.sha) {
       throw new Error(`the pull request's head moved from ${pr.head.sha} to ${now && now.head ? now.head.sha : "(unknown)"} during admission; the next run judges the new head`);
     }
-    if (control) {
-      if (now.state !== "open" || now.base?.ref !== "main" ||
-        now.base.repo?.full_name !== CONTROL_REPOSITORY || now.base.sha !== pr.base.sha)
-        return refuseControlMain(outcome, "control_registry_target_mismatch");
-      const tip = await controlMainTip(fetchImpl, env).catch(() => null);
-      if (tip !== control.tip)
-        return refuseControlMain(outcome, tip ? "control_registry_main_changed" : "control_registry_unavailable");
-    }
   }
   // Owner Decision 2ea795e4: a head that contains the base branch's tip can
   // merge, so only the claim holding the merge slot may have it.
@@ -2512,14 +2410,6 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
   else if (rules.merge_slot === "advise") outcome.merge_slot = { ...slot, observed: slot.state, state: "not_required" };
   else outcome.merge_slot = slot;
   outcome.admitted = outcome.verdict === "ADMITTED";
-  return outcome;
-}
-
-function refuseControlMain(outcome, code) {
-  const reason = `workflow_gate:${CONTROL_WORKFLOW_SOURCE_PATH}:${code}`;
-  outcome.verdict = "REJECTED";
-  outcome.reasons.push(reason);
-  (outcome.workflow_gate_findings ??= []).push(reason);
   return outcome;
 }
 
