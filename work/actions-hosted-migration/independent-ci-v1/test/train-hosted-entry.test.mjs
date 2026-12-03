@@ -958,8 +958,14 @@ test('辛③b bypass 名单隐藏（guard always）：BLOCKED:TRAIN_LANDING_RULE
 // C6（PLAN-train-queue-chain-20261202 §5 C6）：定时拍补入队——准入检查因 train_not_queued 而红的开着的 PR，由定时拍重跑它的准入
 // 运行（同一 head，最多 3 次）；reverify 已停用，没有别的重试来源。补入队是辅助：任何一步出错只写一行日志，绝不抛。
 // 修前红：hostedRequeue 不存在（TypeError: hostedEntry.hostedRequeue is not a function）。
+// 准入运行列表按 GitHub 真实行为模拟：最新在前，per_page 截断。
+const requeueRunsPage = (route, head, runs) => {
+  const prefix = `/actions/workflows/clued-work-admission.yml/runs?head_sha=${head}&per_page=`;
+  const perPage = route.startsWith(prefix) ? Number(route.slice(prefix.length)) : NaN;
+  return Number.isSafeInteger(perPage) && perPage > 0 ? { workflow_runs: runs.slice(0, perPage) } : null;
+};
 const requeueActions = ({ attempt = 1, summary = 'train_not_queued:executor_missing', conclusion = 'failure', draft = false,
-  failGet = false } = {}) => {
+  failGet = false, runs = [{ id: 555, status: 'completed', conclusion: 'failure', run_attempt: attempt }] } = {}) => {
   const HEAD = sha('requeue head');
   const posts = [];
   const actions = {
@@ -968,8 +974,8 @@ const requeueActions = ({ attempt = 1, summary = 'train_not_queued:executor_miss
       if (route === '/pulls?state=open&per_page=100') return [{ number: 7, draft, head: { sha: HEAD } }];
       if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&per_page=100`)
         return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion, output: { summary } }] };
-      if (route === `/actions/workflows/clued-work-admission.yml/runs?head_sha=${HEAD}&per_page=1`)
-        return { workflow_runs: [{ id: 555, status: 'completed', run_attempt: attempt }] };
+      const page = requeueRunsPage(route, HEAD, runs);
+      if (page) return page;
       return assert.fail(`unexpected route ${route}`);
     },
     async post(route) { posts.push(route); return {}; },
@@ -990,6 +996,20 @@ test('C6 定时拍补入队：run_attempt=1 对该准入运行发一次 rerun；
   const broken = requeueActions({ failGet: true });
   await hostedEntry.hostedRequeue({ actions: broken.actions, log: () => {} });
   assert.deepEqual(broken.posts, []);
+});
+
+// K4 返修（REVIEW-k4 第 2 点）：K4 后改标题/正文会生成 skipped 的准入运行；重排要跳过 skipped，重跑最新一条非 skipped 的运行。
+// 修前红：只取 per_page=1 的最新一条，重跑的是 skipped 的 556（按 edited 回放仍跳过，PR 永远得不到重判）。
+test('K4 补入队跳过 skipped 的准入运行：最新一条 skipped、前一条 failure，重跑那条 failure', async () => {
+  const mixed = requeueActions({ runs: [
+    { id: 556, status: 'completed', conclusion: 'skipped', run_attempt: 1 },
+    { id: 555, status: 'completed', conclusion: 'failure', run_attempt: 1 },
+  ] });
+  await hostedEntry.hostedRequeue({ actions: mixed.actions, log: () => {} });
+  assert.deepEqual(mixed.posts, ['/actions/runs/555/rerun']);
+  const onlySkipped = requeueActions({ runs: [{ id: 556, status: 'completed', conclusion: 'skipped', run_attempt: 1 }] });
+  await hostedEntry.hostedRequeue({ actions: onlySkipped.actions, log: () => {} });
+  assert.deepEqual(onlySkipped.posts, []);
 });
 
 test('C6/T1 补入队每一拍都执行：入口不再用 GITHUB_EVENT_NAME 判断（修前：只在 schedule 的定时拍上调用）', () => {
@@ -1624,8 +1644,8 @@ test('T1 workflow_run 触发的一拍（非定时）也对 train_not_queued 发�
       if (route === '/pulls?state=open&per_page=100') return [{ number: 7, draft: false, head: { sha: HEAD } }];
       if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&per_page=100`)
         return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion: 'failure', output: { summary: 'train_not_queued:executor_missing' } }] };
-      if (route === `/actions/workflows/clued-work-admission.yml/runs?head_sha=${HEAD}&per_page=1`)
-        return { workflow_runs: [{ id: 555, status: 'completed', run_attempt: 1 }] };
+      const page = requeueRunsPage(route, HEAD, [{ id: 555, status: 'completed', conclusion: 'failure', run_attempt: 1 }]);
+      if (page) return page;
       return { total_count: 0, workflow_runs: [], artifacts: [] };
     },
     async post(route) { posts.push(route); return {}; },

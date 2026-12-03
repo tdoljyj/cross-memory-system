@@ -315,6 +315,73 @@ test('V2 R1b：ci_train_settled_v1 抛错时 work_pending 仍答 ok，settled �
   assert.deepEqual([pending.status, pending.settled], ['ok', []], JSON.stringify(pending));
 });
 
+// F2（PLAN-train-fail-fast-20261203 第 1.2、3、5 节）：暂存批上分片一红，失败组的汇总作业随即出终结红；这时另一个平台的必需名
+// 还没建出来（只有分片在跑），登记不上。失败证据（ci_train_failure_evidence_v1）只看已登记运行的摘要相符、没有未结的恢复记录，
+// 不再要求两个平台都已登记；落地（landing_prepare）仍要求两个平台。
+// 只登记 Linux 一个平台的等检查批：照 merge-train-rollout-db 的 stage 走到 staging_publish，登记时只登记 Linux 那一条运行。
+async function stageLinuxOnly(d, hx, items, { baseSha = d.sha('base') } = {}) {
+  const testSha = d.sha(`f2 test of ${items.map(item => item.head_sha).join('+')}`);
+  const batch = await d.command(hx, 'batch_reserve', { baseSha, members: membersOf(...items) });
+  assert.equal(batch.state, 'forming', JSON.stringify(batch));
+  const handle = batchOf(batch);
+  const steps = [];
+  for (const [i, member] of batch.members.entries()) steps.push({ sha: i === batch.members.length - 1 ? testSha : d.sha(`f2 step ${i} of ${testSha}`),
+    firstParent: i === 0 ? baseSha : steps[i - 1].sha, secondParent: member.headSha });
+  const sealed = await d.command(hx, 'batch_seal', { ...handle, testSha, treeSha: d.sha('tree'), steps, checksPolicyVersion: batch.policyVersion });
+  assert.equal(sealed.state, 'sealed', JSON.stringify(sealed));
+  const generationRefOid = d.sha(`f2 staged marker ${testSha}`);
+  assert.equal((await d.command(hx, 'staging_prepare', { ...handle, generationRefOid })).stagingState, 'reserved');
+  assert.equal((await d.command(hx, 'staging_send', handle)).stagingState, 'sent');
+  const run = { testSha, platform: 'linux', policyVersion: batch.policyVersion, runId: 7000 + items[0].pr, checkName: 'fixture-linux',
+    checkRunId: 17000 + items[0].pr, appId: 15368, actorId: 501, attempt: 1, event: 'push', ref: 'refs/heads/clued-train/staging',
+    workflow: '.github/workflows/clued-required-tests.yml' };
+  const published = await d.command(hx, 'staging_publish', { ...handle,
+    observation: { testSha, generationRefOid, evidence_digest: d.digest(JSON.stringify([run])) } });
+  assert.equal(published.state, 'waiting_checks', JSON.stringify(published));
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: batch.batchId });
+  const registered = await d.command(hx, 'required_run_register', { ...batchOf(acquired), run });
+  assert.equal(registered.status, 'committed', JSON.stringify(registered));
+  const read = await d.command(hx, 'batch_read', { batchId: batch.batchId });
+  assert.deepEqual(read.requiredRuns.map(row => row.platform), ['linux'], JSON.stringify(read.requiredRuns));
+  const terminal = { testSha, checkName: run.checkName, platform: run.platform, policyVersion: run.policyVersion,
+    runId: run.runId, attempt: run.attempt, appId: run.appId, checkRunId: run.checkRunId };
+  return { batchId: batch.batchId, baseSha, testSha, generationRefOid, handle: batchOf(acquired),
+    evidence: { ...batchOf(acquired), testSha, evidence_digest: d.digest(`f2 red ${testSha}`),
+      requiredRunsSha256: read.requiredRunsSha256, terminal } };
+}
+
+test('F2 ①：只登记了一个平台、终结证据齐，TRAIN_LANDING_CHECK_FAILED 被接受；同一批的落地准备仍被拒（要两个平台）', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const staged = await stageLinuxOnly(d, hx, [await claimed(d, 1871)]);
+  // 保持绿：落地仍要求两个平台都已登记。
+  const landing = await d.command(hx, 'landing_prepare', { ...staged.handle, generationRefOid: staged.generationRefOid,
+    successorRefOid: d.sha(`f2 landed ${staged.testSha}`), evidence_digest: d.digest('f2 green evidence'),
+    requiredRunsSha256: staged.evidence.requiredRunsSha256 });
+  assert.deepEqual([landing.status, landing.error_code], ['rejected', 'ci_effect_unknown'], JSON.stringify(landing));
+  // 证据摘要对不上照旧拒：放宽的只是“两个平台”这一条。
+  const stale = await d.command(hx, 'batch_cleanup', { ...staged.evidence, requiredRunsSha256: d.digest('another set of runs'),
+    reason: 'TRAIN_LANDING_CHECK_FAILED', observedBaseSha: staged.baseSha, hard_cap_minutes: 90 });
+  assert.deepEqual([stale.status, stale.error_code], ['rejected', 'ci_work_lease_stale'], JSON.stringify(stale));
+  // 修前红：ci_train_run_evidence_v2 要 count(distinct platform)=2，这里答 rejected / ci_work_lease_stale。
+  const cleaned = await d.command(hx, 'batch_cleanup', { ...staged.evidence, reason: 'TRAIN_LANDING_CHECK_FAILED',
+    observedBaseSha: staged.baseSha, hard_cap_minutes: 90 });
+  assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+  assert.equal(d.github.totals().mainUpdates, 0, '真红的批没写 main');
+});
+
+test('F2 ②：只登记了一个平台、终结证据齐，两成员批的 batch_bisect 被接受并拆出两个子批', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const staged = await stageLinuxOnly(d, hx, [await claimed(d, 1872), await claimed(d, 1873)]);
+  // 修前红：ci_train_run_evidence_v2 要 count(distinct platform)=2，这里答 rejected / ci_effect_unknown。
+  const split = await d.command(hx, 'batch_bisect', staged.evidence);
+  assert.equal(split.state, 'forming', JSON.stringify(split));
+  assert.equal(split.sibling?.state, 'forming', JSON.stringify(split));
+  const children = (await d.admin.query('select batch_id from clued_private.ci_train_batches_v2 where parent_batch_id=$1', [staged.batchId])).rows;
+  assert.equal(children.length, 2, JSON.stringify(children));
+});
+
 test('丙′：队里只有 2 个而上限 5，批为 2 个成员，当拍就开、不等人凑批', async t => {
   const s = await setup(t, { nodes: 0 }), { d } = s;
   const hx = await d.hostedExecutor();
