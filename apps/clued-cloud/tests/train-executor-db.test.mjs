@@ -940,6 +940,54 @@ test('S4 T5（壬）：FRONT_NEEDS_MAIN_MERGE 退回成员，批作废、该成�
   assert.deepEqual(pending.queue, [], JSON.stringify(pending.queue));
 });
 
+// 同一 head 退队后再入队（PLAN-train-requeue-check1-20261203 第 3 节）：复用旧行、换代、期限随入队时刻重置。
+// 修前 on conflict 只写 expires_at 不写 deadline_at，旧行期限还是首次入队时刻，撞 ci_train_work_v2_check1，答 not_queued。
+const joinRowOf = (d, item) => d.one(d.admin, `select generation::int,state,claim_fence::int,
+    expires_at=deadline_at and expires_at=queued_at as same_instant,extract(epoch from queued_at)::float8 as queued_epoch
+  from clued_private.ci_train_work_v2 where claim_id=$1 and pr=$2 and action='merge_queue_join'`, [item.claim_id, item.pr]);
+
+test('重入队 ①：FRONT_NEEDS_MAIN_MERGE 退回后同 head 再准入答 queued，待办行换代、三时刻重置，回到队列并能成批', async t => {
+  const s = await setup(t), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await subject(d, 1787);
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const first = await joinRowOf(d, item);
+  assert.deepEqual([first.generation, first.state, first.same_instant], [1, 'completed', true], JSON.stringify(first));
+  const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
+  assert.equal(batch.state, 'forming', JSON.stringify(batch));
+  const cleaned = await d.command(hx, 'batch_cleanup', { batchId: batch.batchId, generation: batch.generation,
+    reason: 'FRONT_NEEDS_MAIN_MERGE', observedBaseSha: d.sha('base'), blockedMember: membersOf(item)[0] });
+  assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+  assert.deepEqual((await s.joins()).map(entry => [entry.pr, entry.state]), [[1787, 'released']]);
+  assert.deepEqual((await d.command(hx, 'work_pending')).queue, [], '前提：退回后队列不含它');
+  const again = await hostedVerify(d, item);
+  assert.deepEqual([again.verdict, again.train_queue], ['ADMITTED', 'queued'], '退回后同 head 再准入没入队：' + JSON.stringify(again));
+  const second = await joinRowOf(d, item);
+  assert.deepEqual([second.generation, second.state, second.same_instant], [2, 'completed', true], JSON.stringify(second));
+  assert.ok(second.queued_epoch > first.queued_epoch, '重入队没排到队尾：' + JSON.stringify([first, second]));
+  assert.equal((await s.joins()).length, 1, '重入队多写了一行');
+  const pending = await d.command(hx, 'work_pending');
+  assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.position]), [[1787, 1]], JSON.stringify(pending.queue));
+  // 批键由（基线、成员、源码摘要、策略版本）定：同基线同成员的批已作废，再组必答 ci_head_lease_completed；main 前进后才是新批。
+  const rebatch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('main moved'), members: membersOf(item) });
+  assert.equal(rebatch.state, 'forming', '重入队后组不了批：' + JSON.stringify(rebatch));
+});
+
+test('重入队 ②：待办行仍 completed 但记的认领 fence 是旧值，同 head 再准入答 queued，fence 回现值、换代', async t => {
+  const s = await setup(t), { d } = s;
+  await d.hostedExecutor();
+  const item = await subject(d, 1787);
+  assert.equal((await hostedVerify(d, item)).train_queue, 'queued');
+  const first = await joinRowOf(d, item);
+  await d.admin.query(`update clued_private.ci_train_work_v2 set claim_fence=claim_fence-1
+    where claim_id=$1 and pr=$2 and action='merge_queue_join'`, [item.claim_id, item.pr]);
+  const again = await hostedVerify(d, item);
+  assert.deepEqual([again.verdict, again.train_queue], ['ADMITTED', 'queued'], 'fence 变了的同 head 再准入没入队：' + JSON.stringify(again));
+  const second = await joinRowOf(d, item);
+  assert.deepEqual([second.generation, second.state, second.claim_fence, second.same_instant],
+    [first.generation + 1, 'completed', first.claim_fence, true], JSON.stringify(second));
+});
+
 // S5 用例（PLAN-train-queue-chain-20261202 第 4 节 T6、T17；第 5 节 S5）：落地后收尾不许拒。
 // landReadyBatch 内部发 claim_adopt；这里用只覆盖 command 的派生夹具，在第一次 claim_adopt 前动手脚并记下答复。
 async function landWithAdoptHook(d, hx, item, tamper) {
