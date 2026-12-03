@@ -1498,16 +1498,25 @@ test('R4 ① 单成员：ci-suites 终结红、Linux 运行仍在跑、两平台
 
 // K10 接线（PLAN-pr-to-merge-latency-20261202 §2 A2）：真实托管拍里单成员终结红、该成员 head 上 affected-tests 是绿的 → 日志一行 affected_escape；
 // 不是绿、或读 GitHub 抛错 → 不记、本拍不红、照常踢出。
-const escapeRun = async (t, { affected = 'success', broken = false } = {}) => {
-  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+const escapeRun = async (t, { affected = 'success', broken = false, hang = null, rejected = false, probe = null, timers = false } = {}) => {
+  if (!timers) t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], runStatusFromJobs: true });
   await hostedTick(w, []);
   w.batch.checksStartedAt = iso(NOW - 10 * 60_000);
   terminalRed(w, w.refs.staging);
   w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ 'affected-tests': affected })];
   const lines = [];
-  const github = broken ? { ...w.github, readHeadWorkflowJobs: async () => { throw new Error('github_down'); } } : w.github;
-  const tick = await hostedTick(w, [], { full: true, github, log: line => lines.push(line) });
+  const never = () => new Promise(() => {});
+  const github = broken ? { ...w.github, readHeadWorkflowJobs: async () => { throw new Error('github_down'); } }
+    : hang === 'jobs' ? { ...w.github, readHeadWorkflowJobs: never }
+    : probe ? { ...w.github, readHeadWorkflowJobs: async (...a) => { probe.n++; return w.github.readHeadWorkflowJobs(...a); } } : w.github;
+  // 只有踢出之后第一次读工件（noteEscape 里的 failedCasesAt）永不返回；拍里记 flaky 用的是同一个端口，其余照常。
+  let kicked = false;
+  const actions = hang === 'download' ? { getJson: route => { if (kicked) { kicked = false; return never(); } return w.flakyActions.getJson(route); }, download: route => w.flakyActions.download(route) } : null;
+  if (hang === 'download') { const server = w.server; w.server = async command => { if (command.action === 'batch_cleanup') kicked = true; return server(command); }; }
+  if (rejected) { const server = w.server; w.server = async command => command.action === 'batch_cleanup' ? { status: 'rejected', reason: 'x' } : server(command); }
+  const tick = await hostedTick(w, [], { full: true, github, ...(actions ? { actions } : {}), log: line => lines.push(line) });
+  if (rejected) return lines.filter(line => line.includes('affected_escape'));
   assert.deepEqual(w.effects.cleanups[0], ['TRAIN_LANDING_CHECK_FAILED', null], JSON.stringify(tick));
   assert.equal(hostedEntry.hostedTickFailure(tick), null, JSON.stringify(tick));
   return lines.filter(line => line.includes('affected_escape'));
@@ -1528,6 +1537,40 @@ test('K10 接线 ② affected-tests=failure → 不记', async t => {
 
 test('K10 接线 ③ 读 GitHub 抛错 → 不记，本拍不红', async t => {
   assert.deepEqual(await escapeRun(t, { broken: true }), []);
+});
+
+// 时限用假定时器走：不等真 30 秒。一直 tick 到该拍结束；修前（没有总时限）永远走不完，用例按“没结束”判红。
+const hangingEscape = async (t, hang) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
+  let result = null, failure = null;
+  escapeRun(t, { hang, timers: true }).then(rows => { result = rows; }, error => { failure = error; });
+  for (let i = 0; i < 300 && result === null && failure === null; i++) {
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(hostedEntry.ESCAPE_NOTE_TIMEOUT_MS ?? 30_000);
+  }
+  assert.equal(failure, null, String(failure?.stack ?? failure));
+  assert.notEqual(result, null, 'noteEscape 没有在总时限内结束');
+  assert.deepEqual(result, []);
+};
+
+test('K10 返修 ① noteEscape 总时限：读 head 作业永不返回 → 该拍在时限内结束、不红、没有 affected_escape', async t => {
+  await hangingEscape(t, 'jobs');
+});
+
+test('K10 返修 ② noteEscape 总时限：工件 getJson/download 永不返回 → 该拍在时限内结束、不红、没有 affected_escape', async t => {
+  await hangingEscape(t, 'download');
+});
+
+test('K10 返修 ③ batch_cleanup 回复 rejected → 不调 noteEscape（不读 head 作业、无 affected_escape）', async t => {
+  const probe = { n: 0 };
+  assert.deepEqual(await escapeRun(t, { rejected: true, probe }), []);
+  assert.equal(probe.n, 0);
+});
+
+test('K10 接线 对照：回复不是 rejected → 调了 noteEscape', async t => {
+  const probe = { n: 0 };
+  await escapeRun(t, { probe });
+  assert.ok(probe.n > 0);
 });
 
 test('R4 ② 单成员：终结红、运行都已结束 → 不重跑、同一拍踢出', async t => {

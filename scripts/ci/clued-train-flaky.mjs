@@ -139,13 +139,14 @@ export async function recordTrainFlaky({ actions, rpc, repository, log }) {
 }
 
 // 该尝试的 flaky 工件逐个下载、核摘要、读出事件；没有这类工件即无事件。
-async function attemptEventsOf(actions, { run, attempt }, listings) {
+async function attemptEventsOf(actions, { run, attempt }, listings, budget = null) {
   const getJson = route => actions.getJson(route);
   if (!listings.has(run.id)) listings.set(run.id, getJson(`/actions/runs/${run.id}/artifacts?per_page=100`));
   const listing = await listings.get(run.id);
   if (!Array.isArray(listing?.artifacts) || listing.artifacts.length !== listing.total_count) skip('artifact_listing_incomplete');
   const selected = listing.artifacts.filter(item => typeof item?.name === 'string' && item.name.startsWith(FLAKY_ARTIFACT_PREFIX)
     && item.name.endsWith(`-${attempt}`) && item.name.length > FLAKY_ARTIFACT_PREFIX.length + `-${attempt}`.length);
+  if (budget) { if (selected.length > budget.left) throw budget; budget.left -= selected.length; }
   const events = [];
   for (const item of selected) {
     if (item.expired !== false || !DIGEST.test(item.digest ?? '') || !Number.isSafeInteger(item.id)) skip('artifact_unusable');
@@ -179,10 +180,13 @@ export function logAffectedEscape(log, record) {
 
 // K10 接线：S（testSha）上跑完的重套件运行里 kind=failed 的用例（recordTrainFlaky 同一份工件读法：同样的运行列表、摘要核验）。
 // 读不全就抛（调用方把它当“拿不到”→ 空数组），不猜。
+// 下载工件最多 FAILED_CASES_MAX_ARTIFACTS 个；超过就放弃取用例（failed 允许为空），不去下更多。
+const FAILED_CASES_MAX_ARTIFACTS = 10;
 export async function failedCasesAt({ actions, testSha }) {
   if (!SHA.test(testSha ?? '') || typeof actions?.getJson !== 'function' || typeof actions?.download !== 'function') return [];
   const query = new URLSearchParams({ branch: STAGING_BRANCH, event: 'push', status: 'completed' });
-  const listings = new Map(), cases = new Map();
+  const listings = new Map(), cases = new Map(), budget = { left: FAILED_CASES_MAX_ARTIFACTS };
+  try {
   for (const workflow of [TRAIN_STAGING_WORKFLOWS.linux, TRAIN_STAGING_WORKFLOWS.windows]) {
     const body = await actions.getJson(`/actions/workflows/${workflow.slice(workflow.lastIndexOf('/') + 1)}/runs?${query}`);
     if (!Array.isArray(body?.workflow_runs)) throw new Error('flaky_github_runs_unreadable');
@@ -190,10 +194,11 @@ export async function failedCasesAt({ actions, testSha }) {
       if (run?.path !== workflow || run.head_sha !== testSha || run.head_branch !== STAGING_BRANCH || run.event !== 'push'
         || !(Number.isSafeInteger(run.id) && run.id > 0) || !(Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0)) continue;
       for (let n = 1; n <= run.run_attempt; n++) {
-        for (const e of (await attemptEventsOf(actions, { run, attempt: n }, listings)).filter(event => event.kind === 'failed'))
+        for (const e of (await attemptEventsOf(actions, { run, attempt: n }, listings, budget)).filter(event => event.kind === 'failed'))
           cases.set(`${e.suite} ${e.file} ${e.path.join(' ')}`, { suite: e.suite, file: e.file, path: e.path });
       }
     }
   }
+  } catch (error) { if (error === budget) return []; throw error; }
   return [...cases.values()];
 }

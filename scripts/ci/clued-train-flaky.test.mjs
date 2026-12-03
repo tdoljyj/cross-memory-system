@@ -296,3 +296,16 @@ test('A2 ⑤ 列车端口 noteEscape：照传成员；缺端口或端口抛错�
   assert.equal(await noteAffectedEscape({ noteEscape: () => { throw new Error('boom'); } }, info), false);
   assert.equal(await noteAffectedEscape({ noteEscape: async () => { throw new Error('boom'); } }, info), false);
 });
+
+test('A2 ⑥ failedCasesAt：工件数超过 10 个 → 放弃取用例返回 []，下载最多 10 次', async () => {
+  const { failedCasesAt } = await load();
+  const r = run(42, 1), calls = [];
+  const bytes = zip([['0f1e.jsonl', jsonl([line(r, 1, event(1, { kind: 'failed' }))])]]);
+  const artifacts = Array.from({ length: 12 }, (_, i) => artifact(700 + i, `clued-flaky-record-s${i}-1`, bytes));
+  const actions = {
+    getJson: async route => route.includes('/runs?') ? { workflow_runs: route.includes('windows') ? [] : [r] } : { total_count: artifacts.length, artifacts },
+    download: async route => { calls.push(route); return bytes; },
+  };
+  assert.deepEqual(await failedCasesAt({ actions, testSha: r.head_sha }), []);
+  assert.ok(calls.length <= 10, `下载 ${calls.length} 次`);
+});
