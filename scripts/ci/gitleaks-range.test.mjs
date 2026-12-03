@@ -217,6 +217,7 @@ const yaml = createRequire(path.join(ROOT, 'apps', 'clued-cloud', 'package.json'
 const workflow = () => yaml.parse(readFileSync(WORKFLOW, 'utf8'));
 const SCANS = ['gitleaks', 'trivy', 'contract-placement'];
 const TESTS = ['clued-cloud-tests', 'ci-suites', 'migration-verify'];
+const AFFECTED = ['affected-plan', 'affected-part', 'affected-part-windows', 'affected-tests'];
 const step = (job, name) => {
   const found = job.steps.find((s) => s.name === name);
   assert.ok(found, `step ${name}`);
@@ -227,7 +228,8 @@ const step = (job, name) => {
 // pull request's head; the required workflow on S runs the tests only.
 test('the three scans are the boarding workflow\'s own jobs, each alone; the required workflow has none of them', () => {
   const boarding = workflow();
-  assert.deepEqual(Object.keys(boarding.jobs).sort(), [...SCANS].sort());
+  // K7b: besides the three scans, the boarding workflow carries the affected-tests jobs (plan, Linux/Windows parts, verdict).
+  assert.deepEqual(Object.keys(boarding.jobs).sort(), [...SCANS, ...AFFECTED].sort());
   assert.deepEqual(boarding.on.pull_request.types, ['opened', 'synchronize', 'reopened']);
   for (const id of SCANS) {
     const job = boarding.jobs[id];
