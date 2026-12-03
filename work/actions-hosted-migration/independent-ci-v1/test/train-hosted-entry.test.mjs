@@ -2369,3 +2369,150 @@ test('A⑨ 漂移退回并带起那一拍写检查失败：下一拍补写的下
   await driftTick(w);
   assert.equal(w.statusPort.writes, writes, '已是 released 的不再写');
 });
+
+// 块 C（PLAN-train-missing-file-undetermined-20261203 §3 缺陷 2；服务端契约按块 B）：同一成员（PR+head）第二次“无结论”
+// （批视图 priorUndetermined，布尔；旧服务端无此字段时行为与现在完全相同）不再批内重跑，直接按红收敛：多成员发带无结论
+// 标记的 batch_bisect（载荷 undetermined: true），单成员发 batch_cleanup TRAIN_CHECK_UNDETERMINED_REPEATED 踢出。
+// 修前（旧客户端忽略 priorUndetermined）第二轮又重跑、又回队，无限循环。
+// 测试世界模拟块 B 的服务端（train-world.mjs 不动）：TRAIN_CHECK_UNDETERMINED 作废那一刻按（PR, head）记一笔；此后含这些
+// 成员的批视图（batch_reserve / batch_acquire / batch_read）带 priorUndetermined: true；_REPEATED 清批照块 B 的处理
+// （与 TRAIN_LANDING_CHECK_FAILED 相同）把单成员踢出队并记 released 留痕。每次清批记下清之前的恢复记录（待查项证据）。
+const undeterminedServer = w => {
+  const server = w.server, paid = new Set(), views = new Map(), cleanups = [];
+  w.server = async payload => {
+    // 块 B 服务端守卫照旧要求 batch_bisect 带 64 位十六进制 evidence_digest（无结论也不免），缺则拒。
+    if (payload?.action === 'batch_bisect' && payload.undetermined === true && !/^[0-9a-f]{64}$/.test(payload.evidence_digest ?? ''))
+      throw new Error('ci_effect_unknown: batch_bisect evidence_digest');
+    const reply = await server(payload);
+    const before = typeof payload?.batchId === 'string' ? views.get(payload.batchId) ?? null : null;
+    if (payload?.action === 'batch_cleanup') {
+      cleanups.push({ reason: payload.reason, recovery: before?.requiredRunRecovery ?? [] });
+      if (payload.reason === 'TRAIN_CHECK_UNDETERMINED')
+        for (const m of before?.members ?? []) paid.add(`${m.pr}@${m.headSha}`);
+      if (payload.reason === 'TRAIN_CHECK_UNDETERMINED_REPEATED' && before?.members?.length === 1) {
+        const [m] = before.members;
+        w.effects.kicked.push(m.pr);
+        const at = w.queued.findIndex(x => x.pr === m.pr);
+        if (at >= 0) w.queued.splice(at, 1);
+        w.settled.push({ pr: m.pr, headSha: m.headSha, state: 'released', reason: payload.reason, files: [], at: iso(Date.now()),
+          batch: { batchId: before.batchId, baseSha: before.baseSha, testSha: before.testSha ?? null, parentBatchId: before.parentBatchId ?? null,
+            members: before.members, requiredRuns: before.requiredRuns ?? [] } });
+      }
+      views.delete(payload.batchId);
+      return reply;
+    }
+    if (['batch_reserve', 'batch_acquire', 'batch_read'].includes(payload?.action)
+      && reply && typeof reply === 'object' && Array.isArray(reply.members)) {
+      views.set(reply.batchId, reply);
+      return reply.members.some(m => paid.has(`${m.pr}@${m.headSha}`)) ? { ...reply, priorUndetermined: true } : reply;
+    }
+    return reply;
+  };
+  return cleanups;
+};
+
+// 用例 1（修前必红）：同一成员、同一 base、两轮都以“failure 无确认步骤”结束。第一轮重跑 1 次后回队；第二轮零次重跑、
+// 单成员被踢出（TRAIN_CHECK_UNDETERMINED_REPEATED），队列前进到下一个 PR。修前第二轮又重跑、又回队（无限循环）。
+// 待查项（进 815 行时恢复记录可能仍是 sent/unknown）：第二轮收敛时本批恢复记录为空，第二轮不发任何恢复命令——用证据不假设。
+test('块 C ① 连续两轮无结论：第一轮重跑 1 次后回队，第二轮零次重跑、TRAIN_CHECK_UNDETERMINED_REPEATED 踢出，队列前进', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a, b] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [a, b], retryCancelled: true });
+  w.drafts.add(b.pr); // b 不上车：第一、二轮都是 a 的单成员批
+  const cleanups = undeterminedServer(w);
+  await hostedTick(w, [], V1(w));
+  const S1 = w.refs.staging;
+  w.finish(S1, 'unsettled');
+  await hostedTick(w, [], V1(w));
+  w.finish(S1, 'unsettled'); // 重跑那次也随即被取消（12-02 #1469 形状），永远无结论
+  await hostedTick(w, [], V1(w));
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], '第一轮作废回队');
+  assert.equal(w.effects.reruns, 1, '第一轮重跑 1 次');
+  assert.deepEqual(w.queued.map(m => m.pr), [a.pr, b.pr], '成员留队');
+  const recoveryRuns = w.log.filter(x => x.startsWith('required_run_recovery')).length;
+  await hostedTick(w, [], V1(w));
+  assert.equal(w.effects.staging.length, 2, '第二轮重新成批、推暂存');
+  w.finish(w.refs.staging, 'unsettled');
+  await hostedTick(w, [], V1(w));
+  assert.deepEqual(w.effects.cleanups.map(([reason]) => reason),
+    ['TRAIN_CHECK_UNDETERMINED', 'TRAIN_CHECK_UNDETERMINED_REPEATED'], JSON.stringify(w.effects.cleanups));
+  assert.equal(w.effects.reruns, 1, '第二轮零次重跑');
+  assert.deepEqual(w.effects.kicked, [a.pr], '单成员被踢出');
+  assert.deepEqual(w.queued.map(m => m.pr), [b.pr], '队列前进到下一个 PR');
+  assert.deepEqual(cleanups.at(-1).recovery, [], '待查项：第二轮收敛时本批没有恢复记录');
+  assert.equal(w.log.filter(x => x.startsWith('required_run_recovery')).length, recoveryRuns, '待查项：第二轮不发恢复命令');
+  // 状态：新原因显示为已退队、结论 failure、文案正确（块 C 文案），不冒充测试红。
+  const check = w.statusOf(a.pr, a.headSha);
+  assert.deepEqual([check?.status, check?.conclusion, check?.json.state], ['completed', 'failure', 'released'], JSON.stringify(check));
+  assert.equal(check.json.reason, 'TRAIN_CHECK_UNDETERMINED_REPEATED');
+  assert.match(check.output.title, /已退队：TRAIN_CHECK_UNDETERMINED_REPEATED/);
+  assert.match(check.json.next, /连续两批检查无结论/);
+});
+
+// 用例 2（修前必红）：5 人批里 #43 确定性无结论。第一轮整批重跑 1 次后回队；第二轮起零次重跑、逐层二分，其余 4 个落地、
+// #43 被踢出；总运行次数有上界（暂存 6 次、重跑 1 次）。修前每轮都重跑＋回队，二分与落地都到不了。
+const FIVE = Object.freeze([41, 42, 43, 44, 45].map((pr, i) => Object.freeze({ pr, headSha: sha('head ' + pr),
+  claimId: `0000000${i + 1}-2222-4333-8444-555555555555`, fence: 3, epoch: 1 })));
+test('块 C ② 5 人批 1 个确定性无结论：第二轮起逐层二分、其余 4 个落地、坏的被踢，总运行次数有上界', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: FIVE, parallel: true });
+  undeterminedServer(w);
+  await hostedTick(w, []);
+  w.finish(w.refs.staging, 'unsettled');
+  await hostedTick(w, []);
+  w.finish(w.refs.staging, 'unsettled');
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], JSON.stringify(w.effects));
+  assert.equal(w.effects.reruns, 1, '第一轮重跑 1 次');
+  const bad = s => w.stagedMembers[w.effects.staging.indexOf(s)].includes(43) ? 'unsettled' : 'green';
+  await driveTicks(w, () => hostedTick(w, []), bad);
+  assert.equal(w.effects.bisects, 2, JSON.stringify(w.effects));
+  assert.equal(w.effects.reruns, 1, '第二轮起零次重跑');
+  assert.deepEqual(w.effects.kicked, [43], JSON.stringify(w.effects.kicked));
+  assert.equal(w.effects.main.length, 2, JSON.stringify(w.effects.main));
+  assert.ok(w.effects.staging.length <= 6, '总运行次数有上界：' + JSON.stringify(w.effects.staging));
+  assert.equal(w.openBatchCount(), 0, JSON.stringify([w.batch, w.sibling]));
+});
+
+// 用例 3（防误踢的保持绿）：第一轮无结论、第二轮绿：正常落地，没有人被踢（偶发不误判）。注：修前旧代码两轮下也如此
+// （它只会在无结论那一轮回队），本例钉住“绿不触发收敛”。
+test('块 C ③ 第一轮无结论、第二轮绿：正常落地，没有人被踢（偶发不误判）', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [a], retryCancelled: true });
+  undeterminedServer(w);
+  await hostedTick(w, []);
+  w.finish(w.refs.staging, 'unsettled');
+  await hostedTick(w, []);
+  w.finish(w.refs.staging, 'unsettled');
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], JSON.stringify(w.effects));
+  await hostedTick(w, []);
+  w.finish(w.refs.staging, 'green');
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups.map(([reason]) => reason), ['TRAIN_CHECK_UNDETERMINED'], '第二轮绿不收敛');
+  assert.deepEqual(w.effects.kicked, [], '没有人被踢');
+  assert.equal(w.effects.main.length, 1, JSON.stringify(w.effects.main));
+  assert.deepEqual(w.queued.map(m => m.pr), [], '已落地出队');
+});
+
+// 用例 4（修前必红）：runs_missing（运行始终没创建）超 60 分钟连续两轮：第二轮收敛（TRAIN_CHECK_UNDETERMINED_REPEATED），
+// 不再回队。修前两轮都按 TRAIN_CHECK_UNDETERMINED 回队，无限循环。
+test('块 C ④ runs_missing 超 60 分钟连续两轮：第二轮收敛，不再回队', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [a], runsNeverCreated: true });
+  undeterminedServer(w);
+  await hostedTick(w, []);
+  w.batch.checksStartedAt = iso(NOW - 61 * 60_000);
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups, [['TRAIN_CHECK_UNDETERMINED', null]], '第一轮 60 分钟作废、回队');
+  await hostedTick(w, []);
+  w.batch.checksStartedAt = iso(NOW - 61 * 60_000);
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.cleanups.map(([reason]) => reason),
+    ['TRAIN_CHECK_UNDETERMINED', 'TRAIN_CHECK_UNDETERMINED_REPEATED'], JSON.stringify(w.effects.cleanups));
+  assert.deepEqual(w.effects.kicked, [a.pr], '第二轮收敛为踢出');
+  assert.deepEqual(w.queued.map(m => m.pr), [], '不再回队');
+  assert.equal(w.effects.reruns, 0, 'runs_missing 没有运行可重跑');
+});
