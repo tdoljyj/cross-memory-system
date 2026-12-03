@@ -12,10 +12,13 @@ const good = {
   src: { cron: 20 }, dec: { 等待: 25, 落地: 2 }, staged: 2, runnerMin: 120,
   checksRunning: 25, workNothingRunning: 2, noProgress3: 0,
   mergesPerDay: 2, waitingPrevBatchShare: 0.12,
+  statusMissing: 0, statusMissingPrs: [], redReruns: 0, unjudgedMaxMin: 1,
 };
+// 两个到达、第二个在第一个落地后到、抽中漂移的种子（项 A 用例）。
+const DRIFT_LANDED_SEED = 7;
 const APPENDIX_FIELDS = ['scen', 'seed', 'n', 'landed', 'kicked', 'notLanded', 'p50', 'p90', 'max', 'mainStall', 'ticks', 'calls',
   'src', 'dec', 'staged', 'runnerMin', 'checksRunning', 'workNothingRunning', 'noProgress3'];
-const EXTRA_FIELDS = ['mergesPerDay', 'waitingPrevBatchShare'];
+const EXTRA_FIELDS = ['mergesPerDay', 'waitingPrevBatchShare', 'statusMissing', 'statusMissingPrs', 'redReruns', 'unjudgedMaxMin'];
 
 test('judge：全部达标返回 ok', () => {
   assert.deepEqual(judge(good), { ok: true, failed: [] });
@@ -61,10 +64,16 @@ test('E-a 夹具 work_pending 的队列只回前 10 个排队成员', async () =
 });
 
 // E-b 漂移场景端到端（块 E 要做 2/3）：默认 29 个到达、种子 7、纯虚拟时钟。每次退回都有评论，判据全过。
-test('E-b 漂移场景：退回都有评论、judge 全过', async () => {
+// V3（PLAN-train-verdict-on-pr-20261203 §4）：每个成员的终态都有对应的 kooyumi-train-status，汇总给出最长无结论时间。
+// 项 A（PLAN-train-f-leftovers-20261203）：种子 7 下 returned>0、driftP90≤80。
+test('E-b 漂移场景：退回都有评论、终态都有列车状态检查、judge 全过', async () => {
   const s = await rehearse({ scenario: 'drift', seed: 7, scale: 0 });
   assert.ok(s.returned > 0, JSON.stringify(s));
+  assert.ok(Number.isFinite(s.driftP90) && s.driftP90 <= 80, JSON.stringify(s));
   assert.equal(s.withComment, s.returned, JSON.stringify(s));
+  assert.equal(s.statusMissing, 0, JSON.stringify(s.statusMissingPrs));
+  assert.equal(s.redReruns, 0, JSON.stringify(s));
+  assert.ok(Number.isFinite(s.unjudgedMaxMin) && s.unjudgedMaxMin >= 0, JSON.stringify(s));
   assert.equal(judge(s).ok, true, JSON.stringify(judge(s)) + ' ' + JSON.stringify(s));
 });
 
@@ -73,6 +82,9 @@ test('E-c 丢拍场景：全部落地、最长无声不超 35 分钟、judge 全
   const s = await rehearse({ scenario: 'loss', seed: 7, scale: 0 });
   assert.equal(s.notLanded, 0, JSON.stringify(s));
   assert.ok(s.idleMaxMin <= 35, JSON.stringify(s));
+  assert.equal(s.statusMissing, 0, JSON.stringify(s.statusMissingPrs));
+  assert.equal(s.redReruns, 0, JSON.stringify(s));
+  assert.ok(Number.isFinite(s.unjudgedMaxMin) && s.unjudgedMaxMin >= 0, JSON.stringify(s));
   assert.equal(judge(s).ok, true, JSON.stringify(judge(s)) + ' ' + JSON.stringify(s));
 });
 
@@ -84,4 +96,28 @@ test('E-d judge：drift 的 driftComment/driftP90 与 loss 的 silence', () => {
   const loss = judge({ ...good, scenario: 'loss', drift: 0, returned: 0, withComment: 0, driftP90: null, lostEv: 3, idleMaxMin: 40 });
   assert.equal(loss.ok, false);
   assert.deepEqual(loss.failed, ['silence']);
+});
+
+// V3：终态缺列车状态检查（trainStatus）与红做了批级重跑（redRerun，fail-fast 规划第 4 节：红当拍踢出或对分）各点名一条，
+// 不论场景；缺字段按不过算。
+test('V3 judge：trainStatus 与 redRerun 在三个场景都判，缺字段算不过', () => {
+  assert.deepEqual(judge({ ...good, statusMissing: 2 }).failed, ['trainStatus']);
+  assert.deepEqual(judge({ ...good, redReruns: 1 }).failed, ['redRerun']);
+  const { statusMissing: _s, redReruns: _r, ...bare } = good;
+  assert.deepEqual(judge(bare).failed, ['trainStatus', 'redRerun']);
+  const drift = { ...good, scenario: 'drift', drift: 1, returned: 1, withComment: 1, driftP90: 40, statusMissing: 1 };
+  assert.deepEqual(judge(drift).failed, ['trainStatus']);
+  const loss = { ...good, scenario: 'loss', idleMaxMin: 10, redReruns: 2 };
+  assert.deepEqual(judge(loss).failed, ['redRerun']);
+});
+
+// 项 A（PLAN-train-f-leftovers-20261203）：漂移目标是前面第一个未落地的 PR，前面没有就取最近一个已落地的 PR。
+// 修前红：前面没有未落地 PR 时这次漂移欠着，后面再没有到达就丢了，场景演不出漂移。
+test('项 A 漂移生成：前面的 PR 都已落地时，漂移落在最近一个已落地的 PR 上，照样退回、重推后落地', async () => {
+  const s = await rehearse({ scenario: 'drift', arrivals: [0, 120], seed: DRIFT_LANDED_SEED, scale: 0 });
+  assert.equal(s.drift, 1, JSON.stringify(s));
+  assert.equal(s.returned, 1, JSON.stringify(s));
+  assert.equal(s.withComment, 1, JSON.stringify(s));
+  assert.equal(s.notLanded, 0, JSON.stringify(s));
+  assert.equal(s.statusMissing, 0, JSON.stringify(s.statusMissingPrs));
 });
