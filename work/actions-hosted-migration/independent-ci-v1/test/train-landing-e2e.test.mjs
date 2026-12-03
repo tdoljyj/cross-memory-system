@@ -308,7 +308,10 @@ test('片 3：组合红由另一台继续同一前缀，基础设施失败不拆
   assert.ok([920, 922].every(pr => !e.shared.bad(e.W.content.get(e.head(pr)))), '组成红树的两个 H 各自为绿');
   assert.equal(e.shared.bad(e.W.content.get(parent.testSha)), true);
   e.shared.outcome = 'pending';
-  await stage10(e);
+  const waiting = await stage10(e);
+  // 块 B′ 返修 R2：pending 带 inFlight:true 是“在跑”，这一拍报等检查、不带 reason；不靠形状不合的抛错路径通过。
+  assert.equal(waiting.facts.decision, 'TRAIN_FRONT_BATCH_RUNNING', JSON.stringify(waiting.facts));
+  assert.equal(waiting.facts.reason, undefined, JSON.stringify(waiting.facts));
   assert.deepEqual(e.shared.splits, [], '未裁决的运行不得拆批');
   e.shared.outcome = 'failed';
   e.shared.effects.arm('batch_bisect', { loseReply: true });
@@ -461,8 +464,9 @@ async function sharedTrain(t, { appScans = SCANS, queue = [920, 922, 921], batch
       s.batch = { ...batch, state: 'waiting_checks', stagingState: 'settled' };
       return s.batch;
     },
+    // 块 B′：pending 必须带布尔 inFlight 或等待原因码（train-maintenance.mjs#inspection）；这里的 pending 是“检查在跑”。
     async inspectBatch(batch) { return { state: s.outcome, testSha: batch.testSha, policyVersion: batch.checksPolicyVersion,
-      evidenceDigest: digest(['required failure', batch.testSha]) }; },
+      evidenceDigest: digest(['required failure', batch.testSha]), ...(s.outcome === 'pending' ? { inFlight: true } : {}) }; },
   });
   e.trainV2 = s.controller('A');
   return e;
