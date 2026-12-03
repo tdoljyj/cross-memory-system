@@ -123,4 +123,14 @@ test('sameTrainStatus：标题、正文、状态、结论、链接或 JSON（at 
   assert.equal(sameTrainStatus({ ...current, status: 'in_progress' }, entry), false);
   assert.equal(sameTrainStatus({ ...current, text: current.text.replace('"position":1', '"position":2') }, entry), false);
   assert.equal(sameTrainStatus({ ...current, text: '{bad' }, entry), false);
+  // 返修 R2：不在批的状态链接指向本拍运行，每拍不同；只差这条链接不重写。在批的链接指向 S 的运行，不同即重写。
+  const nextBeat = trainStatusPlan({ repository: REPO, at: AT, runUrl: `https://github.com/${REPO}/actions/runs/10/attempts/1`,
+    queue: [{ ...A, position: 1 }] }).find(e => e.pr === A.pr);
+  assert.notEqual(nextBeat.detailsUrl, entry.detailsUrl);
+  assert.equal(sameTrainStatus(current, nextBeat), true);
+  const batch = { batchId: BATCH, members: [A], baseSha: BASE, testSha: S, state: 'waiting_checks', stagingState: 'settled',
+    parentBatchId: null, requiredRuns: runs, requiredRunRecovery: [] };
+  const running = one({ batches: [batch], evidence: { [S]: { finished: false, green: false, failed: [], failures: [] } } });
+  assert.equal(sameTrainStatus({ status: running.status, conclusion: null, title: running.title, summary: running.summary, text: running.text,
+    detailsUrl: `https://github.com/${REPO}/actions/runs/1001/attempts/1` }, running), false);
 });
