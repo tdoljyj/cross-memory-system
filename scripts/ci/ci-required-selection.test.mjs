@@ -2637,6 +2637,15 @@ function candidateSelector(t) {
   change();
   return { root, dir, change };
 }
+// The files a trusted list names, empty, in a fixture checkout: a listed file the checkout lacks fails the suite (f44b11aa).
+function withListedFiles(root, commands) {
+  for (const command of commands) {
+    for (const file of selection.filterCommand(command, command.argv, new Set()).accepts.filter((name) => !/[*?\[\]{}]/.test(name))) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      if (!existsSync(path.join(root, file))) writeFileSync(path.join(root, file), '');
+    }
+  }
+}
 
 // Gap A (FABLE r8 B2): a command a pull request adds to a suite runs in that pull request's required check.
 test('the trusted CLI runs a command added by this PR and its failure fails the suite', (t) => {
@@ -2681,6 +2690,7 @@ test('the trusted CLI runs a command added by this PR and its failure fails the 
 test('candidate commands: no known-failure allowance, nothing outside the checkout, the targeted entry takes them', (t) => {
   const { root, dir, change } = candidateSelector(t);
   const baseline = SUITE_COMMANDS['retrigger-counter'];
+  withListedFiles(root, baseline);
   const extra = { cwd: '.', argv: ['node', '--test', 'scripts/ci/retrigger-counter-extra.test.mjs'], known: 'retrigger-counter' };
   change('retrigger-counter', [...baseline, extra]);
   assert.deepEqual([...selection.requiredCommands('retrigger-counter', root)], [...baseline, { cwd: extra.cwd, argv: extra.argv, expanded: true }]);
@@ -2694,9 +2704,12 @@ test('candidate commands: no known-failure allowance, nothing outside the checko
   assert.throws(() => [...selection.requiredCommands('retrigger-counter', root)], /outside the checkout/);
   change('retrigger-counter', [{ cwd: '.', argv: [] }]);
   assert.throws(() => [...selection.requiredCommands('retrigger-counter', root)], /invalid candidate command/);
-  // A checkout without scripts/ci adds nothing.
+  // A checkout without scripts/ci adds nothing; it lists what this file lists, so a listed file it lacks fails (f44b11aa).
   rmSync(dir, { recursive: true, force: true });
-  assert.deepEqual([...selection.requiredCommands('retrigger-counter', root)], baseline);
+  assert.throws(() => [...selection.requiredCommands('retrigger-counter', root)], selection.ListedFilesMissing);
+  const kept = [{ cwd: '.', argv: ['node', '--test', 'tests/kept.test.mjs'] }];
+  withListedFiles(root, kept);
+  assert.deepEqual([...selection.requiredCommands('retrigger-counter', root, { baseline: kept })], kept);
 });
 
 // As the required check runs: the trusted selector (given) on the candidate checkout, in Actions (no local slot).
@@ -2767,6 +2780,7 @@ test('a test file added to a trusted command list runs alone after the trusted c
 test('an added test file runs without the trusted allowance, which still covers the old files; an added switch runs the whole command', (t) => {
   const { root, change } = candidateSelector(t);
   const [trusted] = SUITE_COMMANDS['admission-self-tests'];
+  withListedFiles(root, [trusted]);
   const added = 'scripts/ci/added.test.mjs';
   const old = trusted.argv[2];
   const middle = [...trusted.argv.slice(0, 4), added, ...trusted.argv.slice(4)];
@@ -2857,6 +2871,7 @@ test('L1 guard: the --test-force-exit command of production-schema and a --switc
     [['node', '--test', '--test-name-pattern=foo', 'scripts/ci/b.test.mjs']]);
   // A file added to that command still runs alone (each side expands its own {db-concurrency}, as the run sees it).
   const { root, change } = candidateSelector(t);
+  withListedFiles(root, [command]);
   const added = 'tests/added-authorization-db.test.mjs';
   const argv = [...command.argv, added];
   change('production-schema', [{ ...command, argv }]);
@@ -2938,7 +2953,7 @@ test('a run is not trusted without its summary, after a signal, or with an exit 
   assert.equal(readReport('{"type":"summary"}\nnot json\n', '').corrupt, true);
 });
 
-test('a known-failure command adds the trusted reporter, warns on known failures and fails on a new one', () => {
+test('a known-failure command adds the trusted reporter, warns on known failures and fails on a new one', (t) => {
   const entry = { file: 'scripts/ci/x.test.mjs', path: ['old a'], fingerprint: 'a'.repeat(16), reason: 'reason' };
   const known = { 'admission-self-tests': [entry] };
   const lines = [];
@@ -2947,7 +2962,9 @@ test('a known-failure command adds the trusted reporter, warns on known failures
   const report = (events) => () => events.map((event) => JSON.stringify(event)).join('\n');
   const abs = (file) => path.join(ROOT, file);
   const summary = { type: 'summary', counts: {}, success: false };
-  const env = { RUNNER_TEMP: os.tmpdir() };
+  // Its own runner temporary directory: in CI os.tmpdir() is the job's RUNNER_TEMP, whose flaky record is the job's (f44b11aa).
+  const env = { RUNNER_TEMP: mkdtempSync(path.join(os.tmpdir(), 'known-reporter-')) };
+  t.after(() => rmSync(env.RUNNER_TEMP, { recursive: true, force: true }));
   assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, known, log: (line) => lines.push(line),
     readReportFile: report([{ type: 'fail', file: abs(entry.file), path: entry.path, fingerprint: entry.fingerprint }, summary]) }), 0);
   assert.ok(seen.includes(`--test-reporter=${pathToFileURL(REPORTER_PATH).href}`));
@@ -3624,7 +3641,7 @@ test('run-files 5: validators, lint, typecheck and build are skipped; the test r
   assert.ok(!kept.args.includes('tests/production-schema-drift.test.mjs'));
 });
 
-test('run-files 6: known failures count only for the named files', () => {
+test('run-files 6: known failures count only for the named files', (t) => {
   const a = 'scripts/ci/clued-work-admission.test.mjs';
   const b = 'scripts/ci/merge-admission-policy.test.mjs';
   const entry = (file) => ({ file, path: ['old'], fingerprint: '2'.repeat(16), reason: 'r' });
@@ -3633,13 +3650,16 @@ test('run-files 6: known failures count only for the named files', () => {
   const report = (events) => () => events.map((event) => JSON.stringify(event)).join('\n');
   const abs = (file) => path.join(ROOT, file);
   const lines = [];
+  // Its own runner temporary directory, not the job's (f44b11aa).
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'run-files-6-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
   const first = spawnRecorder(0);
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: os.tmpdir() }, spawn: first.spawn, known, files: [a],
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, spawn: first.spawn, known, files: [a],
     log: (line) => lines.push(line), readReportFile: report([{ type: 'pass', file: abs(a), path: ['old'] }, summary]) }), 0);
   assert.ok(first.calls[0].args.includes(a) && !first.calls[0].args.includes(b));
   assert.ok(!lines.some((line) => line.includes(b)), 'the entry of the file that did not run is not reported');
   const second = spawnRecorder(1);
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: os.tmpdir() }, spawn: second.spawn, known, files: [a], log,
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, spawn: second.spawn, known, files: [a], log,
     readReportFile: report([{ type: 'fail', file: abs(a), path: ['new one'], fingerprint: '3'.repeat(16) }, summary]) }), 1);
 });
 
@@ -3963,11 +3983,14 @@ test('--shard: heavy files in different commands stay below the modeled shard li
   const id = 'retrigger-counter';
   const original = SUITE_COMMANDS[id];
   t.after(() => { SUITE_COMMANDS[id] = original; });
+  // Files the checkout has (a listed file it lacks fails the suite, f44b11aa); the spawn only records.
+  const [first, second, light] = ['scripts/ci/ci-required-selection-lanes.test.mjs', 'scripts/ci/ci-required-selection-timeout.test.mjs',
+    'scripts/ci/retrigger-counter.test.mjs'];
   SUITE_COMMANDS[id] = [
-    { cwd: '.', argv: ['node', '--test', 'first.test.mjs', 'light.test.mjs'] },
-    { cwd: '.', argv: ['node', '--test', 'second.test.mjs'] },
+    { cwd: '.', argv: ['node', '--test', first, light] },
+    { cwd: '.', argv: ['node', '--test', second] },
   ];
-  const weights = { 'first.test.mjs': 100, 'second.test.mjs': 100, 'light.test.mjs': 1 };
+  const weights = { [first]: 100, [second]: 100, [light]: 1 };
   const shardSecondsFile = path.join(temp, 'table.json');
   writeFileSync(shardSecondsFile, JSON.stringify(weights));
   const loads = [];
@@ -4269,6 +4292,7 @@ test('--shard: a shard that stops at a failure stops only that suite there; ever
 test('--shard: the test files and the command a pull request adds to a suite are split as the trusted ones are', async (t) => {
   const { root, change } = candidateSelector(t);
   const baseline = SUITE_COMMANDS['retrigger-counter'];
+  withListedFiles(root, baseline);
   change('retrigger-counter', [{ cwd: '.', argv: [...baseline[0].argv, 'scripts/ci/extra-a.test.mjs', 'scripts/ci/extra-b.test.mjs',
     'scripts/ci/extra-c.test.mjs'] }, { cwd: 'scripts/ci', argv: ['node', '-e', 'process.exit(0)'] }]);
   const commands = [...selection.requiredCommands('retrigger-counter', root)];
@@ -4288,6 +4312,163 @@ test('--shard: the test files and the command a pull request adds to a suite are
     }
     if (total === 1) assert.deepEqual(ran, plan);
     assert.deepEqual(shardUnits(ran).sort(), shardUnits(plan).sort(), `${total} shards`);
+  }
+});
+
+// Task f44b11aa (PLAN-train-missing-file-undetermined-20261203 §2 缺陷 1, 块 A): a file of the trusted list that the candidate's
+// checkout lacks is decided once, where the commands come from, before any command starts: in every shard and serially alike.
+// Removed from the candidate's own list too, it is left out with a notice; still listed there, the suite fails and starts nothing.
+// Real node runs the fixture's test files; the trusted list is this file's, with one fixture suite added for the test.
+const UNDET_ID = 'undet-a-fixture';
+const UNDET_FILES = ['scripts/ci/undet-a.test.mjs', 'scripts/ci/undet-b.test.mjs', 'scripts/ci/undet-c.test.mjs'];
+const UNDET_MISSING = UNDET_FILES[2];
+const UNDET_SHA = 'c'.repeat(40);
+const UNDET_STAGING = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging', GITHUB_SHA: UNDET_SHA,
+  CLUED_TRAIN_TERMINAL_EXIT: '1' };
+function undetFixture(t, { trusted = [{ cwd: '.', argv: ['node', '--test', ...UNDET_FILES] }], candidate, present }) {
+  const { root, change } = candidateSelector(t);
+  assert.equal(Object.hasOwn(SUITE_COMMANDS, UNDET_ID), false);
+  SUITE_COMMANDS[UNDET_ID] = trusted;
+  t.after(() => { delete SUITE_COMMANDS[UNDET_ID]; });
+  change(UNDET_ID, candidate);
+  for (const file of present) writeFileSync(path.join(root, file), "import test from 'node:test';\ntest('passes', () => {});\n");
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'undet-a-run-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  // The missing file alone outweighs the others: by these seconds it is a shard of its own whenever there are two or more.
+  const shardSecondsFile = path.join(temp, 'ci-shard-seconds.json');
+  writeFileSync(shardSecondsFile, JSON.stringify({ [UNDET_FILES[0]]: 1, [UNDET_FILES[1]]: 1, [UNDET_MISSING]: 100 }));
+  const own = Object.fromEntries(Object.entries(childEnv()).filter(([name]) =>
+    !/^(GITHUB_|CI_|CLUED_CI_|CLUED_TRAIN_|CLUED_SHARD_)/.test(name) && name !== 'RUNNER_TEMP'));
+  const recorder = () => {
+    const lines = [];
+    const started = [];
+    const spawn = (command, args, options) => {
+      started.push(args.filter((arg) => !arg.startsWith('--test-reporter')));
+      return spawnSync(command, args, { ...options, stdio: options.stdio === 'inherit' ? 'pipe' : options.stdio });
+    };
+    return { lines, started, spawn, log: (line) => lines.push(String(line)) };
+  };
+  const result = ({ lines, started }, status) => ({ status, started, out: lines.join('\n') });
+  // Serially, or one shard planned by executeSuite itself (the candidate entry's --run --shard).
+  const run = (shard = null, extra = {}) => {
+    const r = recorder();
+    const env = { ...own, CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp, ...extra };
+    return result(r, executeSuite(UNDET_ID, { root, env, log: r.log, spawn: r.spawn, platform: process.platform, known: {}, shardSecondsFile,
+      ...(shard ? { shard } : {}) }));
+  };
+  // One shard of a CI job: runSelected plans every suite's shards, then runs this one's part.
+  const runShard = async (shard, extra = {}) => {
+    const r = recorder();
+    const env = { ...own, CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp, ...extra };
+    const status = await runSelected([UNDET_ID], { root, env, log: r.log, summary: () => {}, shard, shardSecondsFile, platform: hostPlatform(),
+      run: (id, options) => executeSuite(id, { ...options, spawn: r.spawn, platform: process.platform, known: {} }) });
+    return result(r, status);
+  };
+  return { root, run, runShard };
+}
+const ranFile = (started, file) => started.some((argv) => argv.includes(file));
+const SHARD_TOTALS = [1, 4, 7];
+
+test('f44b11aa 1: a test file the candidate removed from its checkout and its list does not run, in any shard; a notice names it', async (t) => {
+  const fixture = undetFixture(t, { candidate: [{ cwd: '.', argv: ['node', '--test', UNDET_FILES[0], UNDET_FILES[1]] }],
+    present: UNDET_FILES.slice(0, 2) });
+  const notice = new RegExp(`::notice title=${UNDET_ID}::${UNDET_MISSING.replaceAll('.', '\\.')}`);
+  const serial = fixture.run();
+  assert.equal(serial.status, 0, serial.out);
+  assert.equal(ranFile(serial.started, UNDET_MISSING), false, serial.out);
+  assert.ok(ranFile(serial.started, UNDET_FILES[0]) && ranFile(serial.started, UNDET_FILES[1]), serial.out);
+  assert.match(serial.out, notice);
+  for (const total of SHARD_TOTALS) {
+    const ran = [];
+    for (let index = 1; index <= total; index += 1) {
+      const self = fixture.run({ index, total });
+      for (const one of [self, await fixture.runShard({ index, total })]) {
+        const where = `shard ${index}/${total}\n${one.out}`;
+        assert.equal(one.status, 0, where);
+        assert.equal(ranFile(one.started, UNDET_MISSING), false, where);
+        assert.match(one.out, notice, where);
+      }
+      ran.push(...self.started);
+    }
+    // Every file still listed runs once across the shards.
+    assert.deepEqual(UNDET_FILES.slice(0, 2).map((file) => ran.filter((argv) => argv.includes(file)).length), [1, 1], `${total} shards`);
+  }
+});
+
+test('f44b11aa 2: a test file the candidate\'s list still names but its checkout lacks fails every shard and the serial run, starting nothing', async (t) => {
+  const fixture = undetFixture(t, { candidate: [{ cwd: '.', argv: ['node', '--test', ...UNDET_FILES] }], present: UNDET_FILES.slice(0, 2) });
+  const refused = (one, where) => {
+    assert.notEqual(one.status, 0, where);
+    assert.deepEqual(one.started, [], `no command starts: ${where}`);
+    assert.match(one.out, new RegExp(`::error title=${UNDET_ID}::.*${UNDET_MISSING.replaceAll('.', '\\.')}`), where);
+  };
+  const serial = fixture.run();
+  refused(serial, `serial\n${serial.out}`);
+  for (const total of SHARD_TOTALS) {
+    for (let index = 1; index <= total; index += 1) {
+      for (const one of [fixture.run({ index, total }), await fixture.runShard({ index, total })]) refused(one, `shard ${index}/${total}\n${one.out}`);
+    }
+  }
+  // Every missing file is named at once.
+  rmSync(path.join(fixture.root, UNDET_FILES[1]));
+  const both = fixture.run();
+  refused(both, both.out);
+  assert.match(both.out, new RegExp(`${UNDET_FILES[1].replaceAll('.', '\\.')}.*${UNDET_MISSING.replaceAll('.', '\\.')}`), both.out);
+});
+
+test('f44b11aa 3: on the train\'s staging branch that missing file is a terminal test failure (86) with the train failure line', async (t) => {
+  const fixture = undetFixture(t, { candidate: [{ cwd: '.', argv: ['node', '--test', ...UNDET_FILES] }], present: UNDET_FILES.slice(0, 2) });
+  const line = `::error title=Merge train test failure::${UNDET_ID} ${UNDET_SHA}`;
+  const runs = [['serial', fixture.run(null, UNDET_STAGING)]];
+  for (const total of SHARD_TOTALS) {
+    for (let index = 1; index <= total; index += 1) {
+      runs.push([`shard ${index}/${total}`, fixture.run({ index, total }, UNDET_STAGING)],
+        [`job shard ${index}/${total}`, await fixture.runShard({ index, total }, UNDET_STAGING)]);
+    }
+  }
+  for (const [where, one] of runs) {
+    assert.equal(one.status, 86, `${where}\n${one.out}`);
+    assert.deepEqual(one.started, [], where);
+    assert.ok(one.out.split('\n').includes(line), `${where}\n${one.out}`);
+  }
+});
+
+test('f44b11aa 4: a command whose files the candidate all removed, with the command, does not start; the suite\'s other commands run', (t) => {
+  const fixture = undetFixture(t, {
+    trusted: [{ cwd: '.', argv: ['node', '--test', UNDET_FILES[0], UNDET_FILES[1]] }, { cwd: '.', argv: ['node', '--test', UNDET_MISSING] }],
+    candidate: [{ cwd: '.', argv: ['node', '--test', UNDET_FILES[0], UNDET_FILES[1]] }], present: UNDET_FILES.slice(0, 2) });
+  const serial = fixture.run();
+  assert.equal(serial.status, 0, serial.out);
+  assert.deepEqual(serial.started.map((argv) => argv.slice(-2)), [UNDET_FILES.slice(0, 2)], serial.out);
+  assert.match(serial.out, new RegExp(`::notice title=${UNDET_ID}::.*${UNDET_MISSING.replaceAll('.', '\\.')}`));
+});
+
+// The flaky record is the run's: without GITHUB_RUN_ID the reader (clued-train-flaky.mjs) drops every line, so none is written.
+test('f44b11aa 5: a failed test is recorded only with GITHUB_RUN_ID', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'undet-a-flaky-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = 'tests/undet-fails.test.mjs';
+  mkdirSync(path.join(root, 'tests'));
+  writeFileSync(path.join(root, file), "import test from 'node:test';\ntest('fails', () => { throw new Error('red'); });\n");
+  assert.equal(Object.hasOwn(SUITE_COMMANDS, UNDET_ID), false);
+  SUITE_COMMANDS[UNDET_ID] = [{ cwd: '.', argv: ['node', '--test', file] }];
+  t.after(() => { delete SUITE_COMMANDS[UNDET_ID]; });
+  const own = Object.fromEntries(Object.entries(childEnv()).filter(([name]) =>
+    !/^(GITHUB_|CI_|CLUED_CI_|CLUED_TRAIN_|CLUED_SHARD_)/.test(name) && name !== 'RUNNER_TEMP'));
+  const quiet = (command, args, options) => spawnSync(command, args, { ...options, stdio: 'pipe' });
+  for (const runId of [undefined, '123']) {
+    const temp = mkdtempSync(path.join(root, 'runner-temp-'));
+    const env = { ...own, CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp, ...(runId ? { GITHUB_RUN_ID: runId } : {}) };
+    const lines = [];
+    assert.equal(executeSuite(UNDET_ID, { root, env, log: (line) => lines.push(String(line)), spawn: quiet, platform: process.platform, known: {} }), 1,
+      lines.join('\n'));
+    const dir = path.join(temp, selection.FLAKY_RECORD_DIR);
+    if (!runId) {
+      assert.equal(existsSync(dir), false, lines.join('\n'));
+      continue;
+    }
+    const records = readdirSync(dir).flatMap((name) => readFileSync(path.join(dir, name), 'utf8').split('\n').filter(Boolean).map((text) => JSON.parse(text)));
+    assert.ok(records.length > 0 && records.every((record) => record.kind === 'failed' && record.run_id === runId), JSON.stringify(records));
   }
 });
 
