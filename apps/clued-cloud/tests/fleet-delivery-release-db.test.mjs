@@ -1915,7 +1915,7 @@ test('甲′ ③：托管执行者占的那一行不进舰队收件人，也不�
   const hx = await d.hostedExecutor();
   assert.equal(hx.probe.status, 'ok', JSON.stringify(hx.probe));
   assert.deepEqual(await seen(), before, '托管执行者那一行被当成了舰队收件人或真节点的同伴');
-  // 20261204200000 起收件人行就不含托管执行者（任务 51ef72f2）：登记快照里没有它这一行。
+  // 20261204234000 起收件人行就不含托管执行者（任务 51ef72f2）：登记快照里没有它这一行。
   assert.equal((await registry()).find(item => item.id === hx.id), undefined, '托管执行者那一行进了登记快照');
 });
 

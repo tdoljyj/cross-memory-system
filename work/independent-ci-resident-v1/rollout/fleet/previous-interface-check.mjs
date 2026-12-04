@@ -150,12 +150,12 @@ export async function previousInterfaceCheck({ commit, previous, timeoutMs, root
         "        '重装不分代：已为同一目标摘牌换一个操作再摘牌不算冲突');\n";
       const redrained = await hasMigration('20261130150000_train_executor_v1.sql') && hintedSource.includes(conflict)
         ? replaceDeliveryFixtureBlock(hintedSource, conflict, redrain) : hintedSource;
-      // 20261204200000 起收件人行不含托管执行者，登记快照里没有它这一行；第 36 代旧断言按“在登记里、排除原因为不在收件范围”写成。
+      // 20261204234000 起收件人行不含托管执行者，登记快照里没有它这一行；第 36 代旧断言按“在登记里、排除原因为不在收件范围”写成。
       const listedExecutor = "  const row = (await registry()).find(item => item.id === hx.id);\n" +
         "  assert.equal(row.recipientExclusion, 'FLEET_RECIPIENT_INACTIVE', JSON.stringify(row));\n";
-      const unlistedExecutor = "  // 20261204200000 起收件人行就不含托管执行者（任务 51ef72f2）：登记快照里没有它这一行。\n" +
+      const unlistedExecutor = "  // 20261204234000 起收件人行就不含托管执行者（任务 51ef72f2）：登记快照里没有它这一行。\n" +
         "  assert.equal((await registry()).find(item => item.id === hx.id), undefined, '托管执行者那一行进了登记快照');\n";
-      const replayed = await hasMigration('20261204200000_fleet_package_nodes_exclude_executor_v1.sql') && redrained.includes(listedExecutor)
+      const replayed = await hasMigration('20261204234000_fleet_package_nodes_exclude_executor_v1.sql') && redrained.includes(listedExecutor)
         ? replaceDeliveryFixtureBlock(redrained, listedExecutor, unlistedExecutor) : redrained;
       if (replayed !== source) await fs.writeFile(fixture, replayed);
     }
