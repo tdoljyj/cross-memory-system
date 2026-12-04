@@ -162,6 +162,7 @@ const probes = {
     and ${procedure('fleet_accept_resource_ok_v1(text)', 'boolean', bodyContains('/[A-Za-z0-9][A-Za-z0-9._+-]*/[0-9a-f]{64}/[0-9a-f]{64}$'))}
     and ${procedure('fleet_node_package_at_v1(uuid,uuid,uuid)', 'jsonb', bodyContains('clued_private.fleet_package_version_v1(l.generation::numeric)'))}
     and ${procedure('fleet_previous_interface_record_v1(jsonb)', 'jsonb', bodyContains(PREVIOUS_BY_GENERATION))}
+    and ${procedure('ci_train_fleet_v1(uuid,uuid)', 'jsonb', bodyContains("when f.generation>=1e15 then to_jsonb(f.generation::text)"))}
     and (case when to_regtype('clued_private.fleet_accepted_v1') is not null then
       ${procedure('fleet_require_previous_interface_v1(jsonb,clued_private.fleet_accepted_v1)', 'jsonb', bodyContains(PREVIOUS_BY_GENERATION))}
       and not exists (select 1 from pg_constraint c where c.conrelid = to_regclass('clued_private.fleet_accepted_v1')

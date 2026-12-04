@@ -78,3 +78,9 @@ select pg_temp.fleet_patch('clued_private.ci_node_queue_view_valid_v1(jsonb)',
   $r$when 'uint' then value_type='number' and field.value::text ~ '^(0|[1-9][0-9]*)$'
         when 'package' then (value_type='number' and field.value::text ~ '^(0|[1-9][0-9]*)$')
           or (value_type='string' and (field.value#>>'{}') ~ '^[1-9][0-9]{15,}$')$r$);
+
+-- 合并排队页的节点代号（20261205010000 的 ci_train_fleet_v1）：与心跳证据同一形态，小于 10^15 是数字，不小于 10^15 是规范十进制串，
+-- 浏览器拿到的值不丢精度（页面按 fleet_package_version_v1 同一规则拼回包名）。
+select pg_temp.fleet_patch('clued_private.ci_train_fleet_v1(uuid,uuid)',
+  $a$'generation',f.generation,$a$,
+  $r$'generation',case when f.generation>=1e15 then to_jsonb(f.generation::text) else to_jsonb(f.generation) end,$r$);

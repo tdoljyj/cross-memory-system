@@ -197,10 +197,21 @@ test('通用包代号为北京时间戳：数据库按数值读、选上一代�
       [node, sha('evidence'), JSON.stringify(generation)]);
       return one(`select clued_private.fleet_node_package_at_v1($1,$2,null)->>'version' v`, [owner, node]);
     };
+    // 合并排队页的节点代号（ci_train_fleet_v1，PR-A 读 fleet_node_package_v1）：小于 10^15 是数字，不小于 10^15 是规范十进制串，
+    // 与心跳证据同一形态，浏览器拿到的值不丢精度；拼不出包名即 null。
+    const listed = async () => (await admin.query(`select clued_private.ci_train_fleet_v1($1,null) v`, [owner])).rows[0].v
+      .find(row => row.name === 'n').generation;
     assert.equal(await shown(37), 'g000037');
+    assert.equal(await listed(), 37);
     assert.equal(await shown(20261205000900), 'g20261205000900');
+    assert.equal(await listed(), 20261205000900);
     assert.equal(await shown(100000101000000), 'g100000101000000');
+    assert.equal(await listed(), 100000101000000);
+    assert.equal(await shown('1000000101000000'), 'g1000000101000000');
+    assert.equal(await listed(), '1000000101000000');
     assert.equal(await shown(YEAR_10_90.slice(1)), YEAR_10_90);
+    assert.equal(await listed(), YEAR_10_90.slice(1));
     assert.equal(await shown(1234567), null);
+    assert.equal(await listed(), null);
   });
 });
