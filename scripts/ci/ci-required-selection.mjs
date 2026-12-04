@@ -222,6 +222,11 @@ export const SUITES = {
     'source-v2-node': [...RESIDENT_AND_SOURCE, ...TRAIN_DB_INPUTS,
       'apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json', 'apps/clued-cloud/tests/ci-connection-self-db.test.mjs'],
     'source-v2-python': RESIDENT_AND_SOURCE,
+    // The fleet node contract (task 976a131c): the package's node clients against the migrations, through the contract fixture,
+    // and the replay of the latest sealed generation's contract against this tree (the release preflight's check, in a PR).
+    'fleet-contract': [...RESIDENT_AND_SOURCE, ...TRAIN_DB_INPUTS, 'apps/clued-cloud/package-lock.json',
+      'apps/clued-cloud/tests/fleet-node-contract-fixture.mjs', 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs',
+      'apps/clued-cloud/tests/fleet-previous-contract-db.test.mjs', 'apps/clued-cloud/tests/pg-cluster-pgctl-db.test.mjs'],
     'components': ['scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/clued-components.json', 'tests/test_clued_components.py', 'tests/test_clued_version_check.py',
       'scripts/ci/component-version-integration.py', 'scripts/ci/component-version-integration.test.py',
@@ -280,10 +285,12 @@ export const SUITES = {
 // The entry's relative import closure, including the guard preloaded by the clock scanner.
 export const SELECTOR_IMPORTS = ['test-env.mjs', 'test-clock-scan.mjs', 'test-clock-guard.mjs', 'test-clock-imports.mjs', 'local-suite-slot-job.ps1'];
 
-// A change to selection, the required-check workflow or the clock guard's inputs selects every suite.
+// A change to selection, the required-check workflow or the clock guard's code selects every suite. The guard's two lists
+// (config/test-clock-debt.txt, scripts/ci/test-clock-allow.json) are not here: a line bears only on the file it names, so
+// the targeted plan selects the tests of the files a changed line names (check-tests-covered.mjs planTargetedFiles), and
+// clued-cloud, which every change selects ('**'), runs the clock scan that judges the lists (CLOCK_SCAN_COMMAND; Task 40a31cc0).
 export const SELECT_ALL = ['scripts/ci/ci-required-selection.mjs', 'scripts/ci/ci-known-failures.json', 'scripts/ci/ci-test-failures-reporter.mjs',
-  ...SELECTOR_IMPORTS.map((name) => `scripts/ci/${name}`), 'config/test-clock-debt.txt', 'scripts/ci/test-clock-allow.json',
-  '.github/workflows/clued-required-tests.yml', '.github/actions/**'];
+  ...SELECTOR_IMPORTS.map((name) => `scripts/ci/${name}`), '.github/workflows/clued-required-tests.yml', '.github/actions/**'];
 
 export const FILE_LIMIT = 3000;
 
@@ -310,6 +317,8 @@ export const SUITE_PLATFORMS = {
   // Its 10 Windows failures on main (test_resume_launcher and others) are an open defect; until they are fixed a
   // required Windows run could never be green. Remove this entry with that fix: the reinstall tools run on Windows.
   'reinstall-python': { platforms: ['linux'], reason: 'fails on Windows on main today (open defect); joins win32 with its fix' },
+  // The node clients it calls are Windows PowerShell 5.1 and .NET (package-lifecycle.ps1): only a Windows host is their target.
+  'fleet-contract': { platforms: ['win32'], reason: 'the node clients it calls run on Windows (Windows PowerShell 5.1)' },
 };
 export const hostPlatform = (platform = process.platform) => (platform === 'win32' ? 'win32' : 'linux');
 export const suitePlatforms = (id) => SUITE_PLATFORMS[id]?.platforms ?? PLATFORMS;
@@ -320,6 +329,7 @@ export const suitePlatforms = (id) => SUITE_PLATFORMS[id]?.platforms ?? PLATFORM
 // suites' processes. The selection test fails a required-tests job that can run one of these suites without that step.
 export const SUITE_APP_DEPENDENCIES = {
   'pinned-registries': 'apps/clued-cloud',
+  'fleet-contract': 'apps/clued-cloud',
 };
 export const APP_DEPS_MARKER = 'CLUED_CI_APP_DEPS';
 export const appDependencies = (suites) => [...new Set(suites.map((id) => SUITE_APP_DEPENDENCIES[id]).filter(Boolean))].sort();
@@ -431,6 +441,10 @@ export const SUITE_COMMANDS = {
     // The real-clock scan (CLOCK_SCAN_COMMAND): after the coverage check, so the units before it keep their shard numbers.
     CLOCK_SCAN_COMMAND,
   ],
+  // One command: the contract's own run, the replay of the latest sealed generation's contract, and the fixture's
+  // Windows start path (pg_ctl) they both stand on (PR-1).
+  'fleet-contract': [{ cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/fleet-node-contract-db.test.mjs',
+    'tests/fleet-previous-contract-db.test.mjs', 'tests/pg-cluster-pgctl-db.test.mjs'] }],
   'production-schema': [
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/production-schema-drift.test.mjs'] },

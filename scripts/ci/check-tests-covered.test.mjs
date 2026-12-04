@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SPECIFIER_PATTERNS } from '../../apps/clued-cloud/scripts/select-tests.mjs';
-import { coverage, isTestFile, TABLE_PATH, trackedFiles } from './check-tests-covered.mjs';
+import { coverage, isTestFile, planTargetedFiles, TABLE_PATH, trackedFiles } from './check-tests-covered.mjs';
 import { CI_SCRIPT_TEST_DIRS, IMPORT_PATTERNS, SUITES, SUITE_COMMANDS, ciScriptTests, planFiles } from './ci-required-selection.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -336,7 +336,7 @@ function cliCheckout(t) {
     assert.equal(git('commit', '-q', '-m', 'base').status, 0);
     base = git('rev-parse', 'HEAD').stdout.trim();
   };
-  return { put, add, commit, run: (at = base) => spawnSync(process.execPath,
+  return { root, git, put, add, commit, run: (at = base) => spawnSync(process.execPath,
     [path.join(ROOT, 'scripts/ci/check-tests-covered.mjs'), '--root', root, ...(at ? ['--base', at] : [])], { encoding: 'utf8' }) };
 }
 
@@ -385,4 +385,45 @@ test('the command line seals archive patterns against the base: a new test file 
   const red = run();
   assert.equal(red.status, 1, red.stdout);
   assert.match(red.stderr, /^TESTS_NOT_COVERED: 1 problem\(s\)\nold\/deeper\/brand-new\.test\.mjs: the base \([0-9a-f]{40}\) does not have it; the archive old\/\*\* is sealed/);
+});
+
+// 40a31cc0 B: a line of the real-clock debt list or the allowlist bears only on the file it names (test-clock-guard.mjs lets a
+// listed file through only for a listed test). A change to either list selects the tests of the files its added or removed
+// lines name, by their reverse import closure, not every suite.
+test('a changed line of the clock debt list or allowlist selects the reverse closure of the file it names, not every suite', (t) => {
+  const { root, git, put, commit } = cliCheckout(t);
+  const helper = 'scripts/ci/fixtures/clock-debt/helper.mjs';
+  const listed = 'scripts/ci/check-cron-budget.test.mjs';
+  const other = 'scripts/ci/retrigger-counter.test.mjs';
+  const debt = [listed, helper, other].join('\n') + '\n';
+  const allow = JSON.stringify([{ file: other, kind: 'sleep', count: 1, reason: 'fixture', ruling: 'fixture' }], null, 2) + '\n';
+  put(helper, 'export const at = 0;\n');
+  put(listed, "import './fixtures/clock-debt/helper.mjs';\n");
+  // A dynamic import that could load any file: a changed file widens its reader's suites; a list line changes no file's
+  // text, so the file it names does not.
+  put(other, 'const name = process.argv[2];' + String.fromCharCode(10) + 'if (name) await import(name);' + String.fromCharCode(10));
+  // The candidate's own selector adds no suite (candidateSuites reads it from a checkout that has scripts/ci).
+  put('scripts/ci/ci-required-selection.mjs', 'export const SUITE_COMMANDS = {};' + String.fromCharCode(10));
+  put('config/test-clock-debt.txt', debt);
+  put('scripts/ci/test-clock-allow.json', allow);
+  commit();
+  assert.equal(git('update-ref', 'refs/remotes/origin/main', 'HEAD').status, 0);
+  const plan = () => {
+    const result = planTargetedFiles(root, 'clued-cloud', new Set(), { platform: 'linux' });
+    const groups = [...result.groups, ...result.deferred];
+    return { reasons: groups.flatMap((group) => group.reasons), files: [...new Set(groups.flatMap((group) => group.files))].sort(),
+      chains: result.matches.map(({ chain }) => chain.join(' -> ')) };
+  };
+
+  put('config/test-clock-debt.txt', [listed, other].join('\n') + '\n');
+  const debtLine = plan();
+  assert.deepEqual(debtLine.reasons, []);
+  assert.deepEqual(debtLine.files, [listed]);
+  assert.ok(debtLine.chains.every((chain) => chain === helper + ' -> ' + listed), debtLine.chains.join('\n'));
+
+  put('config/test-clock-debt.txt', debt);
+  put('scripts/ci/test-clock-allow.json', '[]\n');
+  const allowLine = plan();
+  assert.deepEqual(allowLine.reasons, []);
+  assert.deepEqual(allowLine.files, [other]);
 });

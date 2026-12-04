@@ -177,7 +177,7 @@ async function runSharedLandingMaintenance({ job, github, landing, trainLanding,
     previous = signature;
     if (!validTrainMembers(batch?.members) || batch.scope?.repositoryId !== native.repositoryId || batch.scope?.targetBranch !== 'main'
       || batch.sourceSha256 !== job.sourceManifestSha256 || trainBatchKey({ ...batch.scope, baseSha: batch.baseSha, members: batch.members,
-        sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion }) !== batch.batchId)
+        sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion, round: batch.round }) !== batch.batchId)
       fail(TRAIN_FAILURE.LEASE_STALE.resident);
     const ports = { batch, github, landing: counted, native, clock };
     switch (work.kind) {
@@ -345,8 +345,9 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     // (train.sharedBatchSource) the server's configured source, the same whatever code the tick runs, so any code takes over any open
     // batch (the rescue tick takes the batch the broken code left).
     const sourceOf = batch => (train.sharedBatchSource === true && HASH.test(batch?.sourceSha256 ?? '') ? batch.sourceSha256 : job.sourceManifestSha256);
-    const batchKey = (baseSha, members, batch) => trainBatchKey({ ...scope, baseSha, members,
-      sourceSha256: sourceOf(batch), policyVersion });
+    // round 从回复的批视图读（任务 677be0ed）：视图没有该字段（旧服务端）按 1。
+    const batchKey = (baseSha, members, batch, round = batch?.round) => trainBatchKey({ ...scope, baseSha, members,
+      sourceSha256: sourceOf(batch), policyVersion, round });
     const reconcile = pending.work.find(item => item.reconcile === true && item.action !== 'batch_acquire');
     if (reconcile && typeof train.resumeHead === 'function') { fx.n++; await train.resumeHead(reconcile); return waiting(); }
     const dueBatches = pending.work.filter(item => item.action === 'batch_acquire');
@@ -680,9 +681,9 @@ export function requiredRunForRetry({ requiredRuns, requiredRunRecovery, termina
 export function parallelBisectResult({ split, members, baseSha, batch, batchKey }) {
   const { prefix, suffix } = parallelBisectMembers(members);
   if (split?.state !== 'forming' || split.parentBatchId !== batch.batchId
-    || split.batchId !== batchKey(baseSha, prefix, batch) || digest(split.members) !== digest(prefix)
+    || split.batchId !== batchKey(baseSha, prefix, batch, split.round ?? 1) || digest(split.members) !== digest(prefix)
     || split.sibling?.state !== 'forming' || split.sibling.parentBatchId !== batch.batchId
-    || split.sibling.batchId !== batchKey(baseSha, suffix, batch) || digest(split.sibling.members) !== digest(suffix)) return null;
+    || split.sibling.batchId !== batchKey(baseSha, suffix, batch, split.sibling.round ?? 1) || digest(split.sibling.members) !== digest(suffix)) return null;
   return { prefix: split, suffix: split.sibling };
 }
 
@@ -853,10 +854,15 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
           // 服务端 batch_bisect 照旧要 evidence_digest（块 B 只换 terminal 那条守卫）：无结论没有终结证据，摘要取本批无结论的事实。
           const split = await command('batch_bisect', { ...handle, testSha: batch.testSha, undetermined: true,
             evidence_digest: digest({ undetermined: true, batchId: handle.batchId ?? null, testSha: batch.testSha, members }), ...runEvidence });
-          if (!parallelBisectResult({ split, members, baseSha: batch.baseSha, batch, batchKey })) return true;
+          if (!parallelBisectResult({ split, members, baseSha: batch.baseSha, batch, batchKey })) {
+            // 任务 677be0ed：决定性命令被拒不是“已处理”，这一拍带原因判红（照组批被拒 TRAIN_BATCH_RESERVE_REJECTED）。
+            if (split?.status === 'rejected') fx.stall = `TRAIN_BISECT_REJECTED:${split.error_code ?? split.reason ?? 'unknown'}`;
+            return true;
+          }
         } else {
-          await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED_REPEATED', observedBaseSha: batch.baseSha,
+          const cleaned = await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED_REPEATED', observedBaseSha: batch.baseSha,
             testSha: batch.testSha, hard_cap_minutes: job.slotHardCapMinutes, ...runEvidence });
+          if (cleaned?.status === 'rejected') fx.stall = `TRAIN_CLEANUP_REJECTED:${cleaned.error_code ?? cleaned.reason ?? 'unknown'}`;
         }
         return true;
       };
@@ -896,11 +902,15 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         if (members.length > 1) {
           const split = await command('batch_bisect', { ...handle, testSha: batch.testSha, evidence_digest: result.evidenceDigest, ...runEvidence });
           const parallel = parallelBisectResult({ split, members, baseSha: batch.baseSha, batch, batchKey });
-          if (!parallel) return true;
+          if (!parallel) {
+            if (split?.status === 'rejected') fx.stall = `TRAIN_BISECT_REJECTED:${split.error_code ?? split.reason ?? 'unknown'}`;
+            return true;
+          }
         } else {
           const cleaned = await command('batch_cleanup', { ...handle, reason: 'TRAIN_LANDING_CHECK_FAILED', observedBaseSha: batch.baseSha,
             testSha: batch.testSha, evidence_digest: result.evidenceDigest, hard_cap_minutes: job.slotHardCapMinutes, ...runEvidence });
           if (cleaned?.status !== 'rejected') await noteAffectedEscape(train, { member: members[0], testSha: batch.testSha, evidenceDigest: result.evidenceDigest });
+          else fx.stall = `TRAIN_CLEANUP_REJECTED:${cleaned.error_code ?? cleaned.reason ?? 'unknown'}`;
         }
         return true;
       }

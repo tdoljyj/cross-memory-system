@@ -333,7 +333,8 @@ test('bootstrap prerequisite reports exhausted retries with the file name and at
   assert.equal(r.status, 1, r.out);
   assert.equal(r.stderr, '', r.out);
   const [step, verdict] = r.stdout.trim().split(/\r?\n/).map(JSON.parse);
-  assert.deepEqual(step, { name: 'prereq', result: 'failed', rejectCode: 'PREREQ_DOWNLOAD_RETRY_EXHAUSTED', detail: null });
+  assert.match(step.at, /^\d{4}-\d\d-\d\dT[\d:.]+\+00:00$/, r.out);
+  assert.deepEqual((({ at, ...rest }) => rest)(step), { name: 'prereq', result: 'failed', rejectCode: 'PREREQ_DOWNLOAD_RETRY_EXHAUSTED', detail: null });
   assert.deepEqual([verdict.status, verdict.code, verdict.detail],
     ['BOOTSTRAP_REFUSED', 'PREREQ_DOWNLOAD_RETRY_EXHAUSTED', { name: 'fixture.zip', attempts: 5, reason: 'HTTP_503' }]);
   assert.equal(r.ranges.length, verdict.detail.attempts);
@@ -399,8 +400,11 @@ test('bootstrap.ps1 and the launcher print their step lines in the host preparat
   const entry = psLines(`. ${psLiteral(BOOT)}\nOut-Step 'assets' 'ok' $null @('SHA256SUMS')\nStop-Bootstrap 'prereq' 'PREREQ_NOT_PINNED' @('PREREQ_NOT_PINNED:git')`);
   assert.equal(entry.status, 1, entry.out);
   const [okLine, failedLine, verdict] = entry.lines.map(l => JSON.parse(l));
-  assert.deepEqual(okLine, { name: 'assets', result: 'ok', rejectCode: null, detail: ['SHA256SUMS'] }, entry.out);
-  assert.deepEqual(failedLine, { name: 'prereq', result: 'failed', rejectCode: 'PREREQ_NOT_PINNED', detail: null }, entry.out);
+  // the entry's lines carry at, the UTC time they were printed, as the host preparation's and the launcher's do
+  // (PLAN-install-progress-visible-20261204 T7: two neighbouring lines give a step's duration in every stage)
+  assert.ok([okLine, failedLine].every(l => /^\d{4}-\d\d-\d\dT[\d:.]+\+00:00$/.test(l.at)), entry.out);
+  assert.deepEqual((({ at, ...rest }) => rest)(okLine), { name: 'assets', result: 'ok', rejectCode: null, detail: ['SHA256SUMS'] }, entry.out);
+  assert.deepEqual((({ at, ...rest }) => rest)(failedLine), { name: 'prereq', result: 'failed', rejectCode: 'PREREQ_NOT_PINNED', detail: null }, entry.out);
   assert.deepEqual([verdict.status, verdict.step, verdict.code], ['BOOTSTRAP_REFUSED', 'prereq', 'PREREQ_NOT_PINNED'], entry.out);
   // every step the entry can refuse also prints its ok line when it ends
   const text = fs.readFileSync(BOOT, 'utf8');
