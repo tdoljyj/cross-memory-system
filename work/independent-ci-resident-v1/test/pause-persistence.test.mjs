@@ -175,7 +175,7 @@ test('S7: the same reason again is already in force: processed, not kept, with a
   assert.equal((await receiptsOf(f, 'pause-already-in-force')).length, 1);
 });
 
-test('S8: a supersede whose replacing rename fails leaves the window and the request; the next tick supersedes', async t => {
+test('S8: the replacing rename fails (any code) with the window still in force: the request waits, the next tick supersedes', async t => {
   const f = await executorFixture(t);
   await f.ledger.pause({ reason: HOLD, requestSha256: sha256(canonicalPause(HOLD)) });
   const before = await fs.readFile(pausedFile(f));
@@ -188,13 +188,15 @@ test('S8: a supersede whose replacing rename fails leaves the window and the req
     return rename.call(fs, from, to);
   };
   try {
-    await assert.rejects(f.exec.tick(), { code: 'PAUSE_PERSISTENCE_UNCONFIRMED' });
+    assert.equal((await f.exec.tick()).state, 'PAUSED');
+    assert.equal((await f.exec.tick()).state, 'PAUSED', 'still failing: still waiting, no HALT');
   } finally {
     fs.rename = rename;
   }
   assert.deepEqual(await fs.readFile(pausedFile(f)), before, 'the window is still in force, untouched');
   assert.deepEqual(await pending(f), names, 'the request stays');
   assert.deepEqual((await fs.readdir(path.join(f.root, 'state'))).filter(n => n.startsWith('.tmp-')), [], 'no temporary file is left');
+  assert.equal(await f.ledger.halted(), null);
   assert.deepEqual(f.engine.calls, []);
 
   assert.equal((await f.exec.tick()).state, 'PAUSED');
@@ -244,4 +246,53 @@ test('S10: deferred latches are deduplicated by reason: a daily backstop rewrite
   assert.equal((await f.exec.tick()).state, 'PAUSED');
   assert.equal((await f.ledger.paused()).value.source.reason, BACKSTOP);
   assert.deepEqual(await pending(f), []);
+});
+
+// Superseding while a reader holds PAUSED.json (Windows refuses the replacing rename for a moment): the window is still the pause in
+// force, so the request waits for the next tick instead of stopping the service (PAUSE_PERSISTENCE_UNCONFIRMED is a HALT there).
+const renameFailing = (f, once) => {
+  const rename = fs.rename;
+  let failed = 0;
+  fs.rename = async (from, to) => {
+    if (path.basename(String(to)) === 'PAUSED.json' && failed === 0) { failed += 1; await once(); throw Object.assign(new Error('fixture: held open by a reader'), { code: 'EPERM' }); }
+    return rename.call(fs, from, to);
+  };
+  return { restore: () => { fs.rename = rename; }, failed: () => failed };
+};
+
+test('S8b: the replacing rename fails once (EPERM) with the window still in force: no error, the request waits, the next tick supersedes', async t => {
+  const f = await executorFixture(t);
+  await f.ledger.pause({ reason: HOLD, requestSha256: sha256(canonicalPause(HOLD)) });
+  const before = await fs.readFile(pausedFile(f));
+  await f.drop(pauseOf(OWNER_STOP), 'requests');
+  await f.drop(triggerBytes());
+  const names = await pending(f);
+  const r = renameFailing(f, async () => {});
+  let result;
+  try { result = await f.exec.tick(); } finally { r.restore(); }
+  assert.equal(r.failed(), 1);
+  assert.equal(result.state, 'PAUSED');
+  assert.deepEqual(await fs.readFile(pausedFile(f)), before, 'the window is still in force');
+  assert.deepEqual(await pending(f), names, 'the request waits');
+  assert.deepEqual((await fs.readdir(path.join(f.root, 'state'))).filter(n => n.startsWith('.tmp-')), []);
+  assert.deepEqual(f.engine.calls, []);
+
+  f.advance(1_000);
+  assert.equal((await f.exec.tick()).state, 'PAUSED');
+  assert.equal((await f.ledger.paused()).value.source.reason, OWNER_STOP);
+  assert.deepEqual(await pending(f), []);
+  assert.equal((await receiptsOf(f, 'pause-superseded')).length, 1);
+  assert.equal((await receiptsOf(f, 'pause-deferred')).length, 0);
+});
+
+test('S8c: the replacing rename fails and PAUSED.json is neither the window nor the new record: PAUSE_PERSISTENCE_UNCONFIRMED', async t => {
+  const f = await executorFixture(t);
+  await f.ledger.pause({ reason: HOLD, requestSha256: sha256(canonicalPause(HOLD)) });
+  await f.drop(pauseOf(OWNER_STOP), 'requests');
+  const names = await pending(f);
+  const r = renameFailing(f, () => fs.writeFile(pausedFile(f), '{"source":{"reason":"third"},"at":"x"}\n'));
+  try {
+    await assert.rejects(f.exec.tick(), { code: 'PAUSE_PERSISTENCE_UNCONFIRMED' });
+  } finally { r.restore(); }
+  assert.deepEqual(await pending(f), names);
 });

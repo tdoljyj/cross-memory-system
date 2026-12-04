@@ -1705,7 +1705,8 @@ export class ResidentExecutor {
     if (inForceReason === source.reason) { await this.receipt('pause-already-in-force', facts); return 'processed'; }
     if (pauseKind(source) !== 'latch') { await this.receipt('pause-not-applied', { ...facts, pausedReason: inForceReason }); return 'processed'; }
     if (pauseKind(inForce) === 'reinstall') {
-      await this.ledger.supersede(current.sha256, source);
+      // Not replaced (the rename failed with the window still in force): the request waits, superseded next tick.
+      if (!(await this.ledger.supersede(current.sha256, source)).replaced) return 'keep';
       this.reportLatch({ paused: true });
       await this.receipt('pause-superseded', { ...source, supersededReason: inForceReason, supersededSha256: current.sha256 });
       return 'processed';
