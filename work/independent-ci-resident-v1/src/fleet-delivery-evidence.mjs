@@ -9,7 +9,8 @@ const fields = ['linuxReady', 'linuxConsistent', 'acl', 'connectionCarry', 'oper
 const hashes = ['installReceiptSha256', 'windowsSourceSha256', 'linuxSourceSha256', 'brokerEvidenceSha256', 'linuxFactsSha256'];
 const optionalHashes = ['upgraderSha256', 'linuxToolSha256', 'supervisorSourceSha256', 'sourceRefsSha256'];
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const int = value => Number.isSafeInteger(value) && value >= 1 && value < 10 ** 15;
+// Wire form of a generation: a JSON number below 10^15, or a canonical decimal string for a larger one (selfcheck.generationJson).
+const int = value => (Number.isSafeInteger(value) && value >= 1 && value < 10 ** 15) || (typeof value === 'string' && /^[1-9][0-9]{15,}$/.test(value));
 export const freshDeliveryTime = (time, now) => typeof time === 'string' && time.length <= 40
   && Date.parse(time) <= now && now - Date.parse(time) <= WINDOW;
 const hex = value => typeof value === 'string' && HEX64.test(value);
