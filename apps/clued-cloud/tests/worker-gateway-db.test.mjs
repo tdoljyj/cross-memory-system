@@ -504,6 +504,17 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
       }
       await assertAuthorizationSuccessorBoundary(admin,authorizationBefore);
     });
+    // Task 0acec439 (PLAN-projection-watchdog-20261204 §3, T3): with every
+    // migration applied, the retired heartbeat RPC no longer exists, and nothing
+    // left in the gateway's grants names it.
+    await t.test('after the whole chain the gateway holds no grant on the retired heartbeat RPC',async()=>{
+      assert.deepEqual((await admin.query(`select
+          pg_catalog.to_regprocedure('public.clued_mcp_projection_refresh_heartbeat(text,jsonb)') is not null as rpc,
+          exists(select from pg_catalog.pg_proc p join lateral pg_catalog.aclexplode(p.proacl) a
+            on a.grantee='clued_worker_gateway'::regrole
+            where p.proname='clued_mcp_projection_refresh_heartbeat') as gateway_grant`)).rows[0],
+      {rpc:false,gateway_grant:false});
+    });
     await t.test('Native sources_v1 reduction rejects the observed old flat protocol, enforces CAS and preserves untargeted consent',async()=>{
       await allowTestIssuerCredentials(admin);
       const human=server.getPgClient();clients.push(human);await human.connect();

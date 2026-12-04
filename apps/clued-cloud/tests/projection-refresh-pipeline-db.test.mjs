@@ -9,6 +9,8 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { CLOSEOUT_MIGRATION, assertGatewayCloseoutBoundary, snapshotCallerCatalog, setWorkerGatewayCaller, workerGatewayRpc, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
+import { productionChain, readRepository, readSnapshot } from '../scripts/production-schema-chain.mjs';
+import { MIGRATE_MODE_SQL, PLATFORM_IMAGE_GRANTS_SQL, PLATFORM_SQL, prepareReplay } from '../scripts/production-schema-drift.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
@@ -552,6 +554,147 @@ test('watchdog status is a read-only window granted to the release gate login on
     }
     assert.equal((await admin.query(`select count(*)::int as n from clued_watchdog.projection_watchdog_events
       where notify_model and processed_at is null`)).rows[0].n, 1);
+  } finally {
+    await admin?.end().catch(() => {});
+    await stopCluster(server);
+  }
+});
+
+// Task 0acec439 (PLAN-projection-watchdog-20261204 §3, T1): production's
+// projection watchdog (history-only 20260924*: hourly cron job, tick, evaluator,
+// state and events) and the refresh heartbeat are retired by a pending
+// migration. The snapshot stays for the release gate, minus its heartbeat field.
+// This replays production's chain as the drift check does (snapshot rows, ledger
+// rows newer than it, then every pending file in migrate mode), with the cron
+// stand-in of PLATFORM_SQL.
+const RETIRE_MIGRATION = /^migrations\/\d{14}_projection_watchdog_retire_v1\.sql$/;
+const WATCHDOG_JOB = 'clued-projection-watchdog-hourly';
+const SNAPSHOT_FN = 'clued_watchdog.projection_watchdog_snapshot()';
+// The field exactly as 20260929190000_projection_watchdog_builder_served.sql wrote it.
+const HEARTBEAT_FIELD = `    'heartbeat',(select jsonb_build_object(
+      'last_started_at',b.last_started_at,'last_finished_at',b.last_finished_at,
+      'last_result',b.last_result)
+      from clued_private.projection_refresh_heartbeat b where b.id),
+`;
+
+async function productionReplay() {
+  const [repository, snapshot] = await Promise.all([readRepository(), readSnapshot()]);
+  const chain = productionChain({ applied: snapshot.applied, ...repository });
+  const errors = [...chain.errors];
+  const skipped = new Set((snapshot.replay_skip ?? []).map((entry) => entry.file));
+  const substitutions = new Map();
+  for (const entry of snapshot.replay_substitutions ?? []) {
+    substitutions.set(entry.file, [...(substitutions.get(entry.file) ?? []), entry]);
+  }
+  const prehistory = (snapshot.prehistory ?? []).map((file) =>
+    ({ file, text: repository.migrations[file.slice('migrations/'.length)] }));
+  const plain = [...prehistory, ...prepareReplay(chain.applied, { skipped, substitutions, errors }),
+    ...prepareReplay(chain.ahead, { skipped, substitutions, errors })];
+  assert.deepEqual(errors, [], 'the production chain resolves');
+  return { plain, pending: chain.pending };
+}
+
+const watchdogState = async (client) => (await client.query(`select
+    exists(select from cron.job where jobname=$1) as cron_job,
+    array(select p.oid::regprocedure::text from pg_catalog.pg_proc p
+      where p.pronamespace='clued_watchdog'::regnamespace order by 1) as functions,
+    array(select c.relname::text from pg_catalog.pg_class c
+      where c.relnamespace='clued_watchdog'::regnamespace and c.relkind in ('r','p','v','m','S') order by 1) as relations,
+    pg_catalog.to_regprocedure('public.clued_mcp_projection_refresh_heartbeat(text,jsonb)') is not null as heartbeat_rpc,
+    pg_catalog.to_regclass('clued_private.projection_refresh_heartbeat') is not null as heartbeat_table,
+    exists(select from pg_catalog.pg_roles where rolname='clued_projection_watchdog') as watchdog_role`,
+[WATCHDOG_JOB])).rows[0];
+
+const snapshotSource = async (client) => (await client.query(
+  'select prosrc from pg_catalog.pg_proc where oid=$1::regprocedure', [SNAPSHOT_FN])).rows[0].prosrc;
+
+test('production chain: the watchdog and heartbeat are retired, the snapshot stays without heartbeat', async () => {
+  const { plain, pending } = await productionReplay();
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-watchdog-retire-'));
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  });
+  let admin;
+  try {
+    await startCluster(server);
+    admin = server.getPgClient();
+    await admin.connect();
+    await admin.query(PLATFORM_SQL);
+    for (const step of plain) {
+      try { await admin.query(step.text); }
+      catch (error) { throw new Error(`Production row ${step.file}: ${error.message}`, { cause: error }); }
+    }
+    await admin.query(PLATFORM_IMAGE_GRANTS_SQL);
+    let before;
+    const observe = async () => ({ state: await watchdogState(admin), source: await snapshotSource(admin) });
+    for (const step of pending) {
+      if (RETIRE_MIGRATION.test(step.file)) before = await observe();
+      try {
+        await admin.query('begin');
+        await admin.query("select set_config('clued.migration_text', $1, true)", [step.text]);
+        await admin.query(MIGRATE_MODE_SQL);
+        await admin.query('commit');
+      } catch (error) {
+        await admin.query('rollback').catch(() => {});
+        throw new Error(`Pending migration ${step.file}: ${error.message}`, { cause: error });
+      }
+    }
+    before ??= await observe();
+
+    // The replay is production's: the watchdog runs there today.
+    assert.equal(before.state.cron_job, true, 'production schedules the watchdog');
+    for (const name of ['projection_watchdog_tick()', 'projection_watchdog_status_v1()', 'projection_watchdog_snapshot()']) {
+      assert.ok(before.state.functions.includes(`clued_watchdog.${name}`), name);
+    }
+    for (const name of ['projection_watchdog_state', 'projection_watchdog_events']) {
+      assert.ok(before.state.relations.includes(name), name);
+    }
+    assert.equal(before.state.heartbeat_rpc && before.state.heartbeat_table && before.state.watchdog_role, true);
+    assert.equal(before.source.split(HEARTBEAT_FIELD).length, 2, 'production snapshot carries the heartbeat field once');
+
+    // Everything but the snapshot is gone, and nothing schedules a retired tick.
+    assert.deepEqual(await watchdogState(admin), { cron_job: false, functions: [SNAPSHOT_FN], relations: [],
+      heartbeat_rpc: false, heartbeat_table: false, watchdog_role: false });
+    // The snapshot is production's definition with only the heartbeat field removed.
+    assert.equal(await snapshotSource(admin), before.source.replace(HEARTBEAT_FIELD, () => ''));
+    assert.deepEqual((await admin.query(`select coalesce(r.rolname,'PUBLIC') as grantee
+      from pg_catalog.pg_proc p cross join lateral pg_catalog.aclexplode(p.proacl) a
+      left join pg_catalog.pg_roles r on r.oid=a.grantee
+      where p.oid=$1::regprocedure and a.privilege_type='EXECUTE' order by 1`, [SNAPSHOT_FN])).rows.map((row) => row.grantee),
+    ['clued_release_turing', 'postgres']);
+
+    // The release login reads it: served for the tenant with an active Builder grant only.
+    await allowRawTestBindings(admin);
+    const served = uuid();
+    const unserved = uuid();
+    for (const [id, email] of [[served, 'served@example.invalid'], [unserved, 'unserved@example.invalid']]) {
+      await admin.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())', [id, email]);
+    }
+    const builderId = (await admin.query(`insert into public.clued_agent_bindings
+      (user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      values($1,'system','Projection Builder',$2,array['context:read'],array['*']) returning id`,
+    [served, hash()])).rows[0].id;
+    await admin.query(`insert into clued_private.projection_builder_grants
+      (binding_id,user_id,target_scope,projection_key,granted_by)
+      select $1,$2,'global',k,'owner-approved-test' from unnest(array['global.priority_frontier','global.__aggregate__']) k`,
+    [builderId, served]);
+    await admin.query(`insert into clued_private.projection_invalidation_heads(user_id,target_scope,projection_key,invalidation_revision)
+      select u,'global',k,1 from unnest($1::uuid[]) u, unnest(array['global.priority_frontier','global.__aggregate__']) k`,
+    [[served, unserved]]);
+    await admin.query('set role clued_release_turing');
+    let snapshot;
+    try {
+      snapshot = (await admin.query(`select ${SNAPSHOT_FN} as value`)).rows[0].value;
+    } finally {
+      await admin.query('reset role');
+    }
+    assert.deepEqual(Object.keys(snapshot).sort(), ['observed_at', 'projections']);
+    const tenant = (id) => crypto.createHash('sha256').update(id).digest('hex');
+    assert.deepEqual(snapshot.projections.map((row) => [row.tenant_key, row.projection_key, row.builder_served]).sort(),
+      [[tenant(served), 'global.__aggregate__', true], [tenant(served), 'global.priority_frontier', true],
+        [tenant(unserved), 'global.__aggregate__', false], [tenant(unserved), 'global.priority_frontier', false]].sort());
   } finally {
     await admin?.end().catch(() => {});
     await stopCluster(server);
