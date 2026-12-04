@@ -274,18 +274,18 @@ async function contractFixtureClosure(commit, options) {
 }
 
 // The previous generation's contract: the previous commit's own; a previous commit without one (generations 35 and 36, before
-// the contract existed) takes the version of the commit that first added it, which must descend from the previous commit (it is
-// immutable and not the candidate's to choose). First along the first-parent chain: on main that is the commit that merged the
-// file in (the merge train keeps a pull request's own commits; their first one may not be the version that was reviewed).
+// the contract existed) takes the version of the commit that first added it outside the previous generation's history, first
+// along the candidate's first-parent chain (it is immutable and not the candidate's to choose; a version added and removed
+// before the previous generation is never replayed). On main that is the commit that merged the file in (the merge train keeps a
+// pull request's own commits; their first one may not be the version that was reviewed); a branch forked before the previous
+// generation and merged with main since counts the same.
 // Neither: FLEET_PREVIOUS_CONTRACT_MISSING, never a silent pass.
 async function previousContract(commit, previousCommit, options) {
   const listed = (await exec('git', ['ls-tree', '--name-only', previousCommit, '--', CONTRACT_FILE], options)).stdout.trim();
   if (listed) return { from: previousCommit, source: (await exec('git', ['show', `${previousCommit}:${CONTRACT_FILE}`], options)).stdout };
-  const added = (await exec('git', ['log', '--first-parent', '--diff-filter=A', '--format=%H', '--reverse', commit, '--', CONTRACT_FILE], options))
+  const added = (await exec('git', ['log', '--first-parent', '--diff-filter=A', '--format=%H', '--reverse', `${previousCommit}..${commit}`, '--', CONTRACT_FILE], options))
     .stdout.split('\n').map(line => line.trim()).filter(Boolean)[0];
   if (!added) throw new Error('FLEET_PREVIOUS_CONTRACT_MISSING');
-  try { await exec('git', ['merge-base', '--is-ancestor', previousCommit, added], options); }
-  catch { throw new Error('FLEET_PREVIOUS_CONTRACT_MISSING'); }
   return { from: added, source: (await exec('git', ['show', `${added}:${CONTRACT_FILE}`], options)).stdout };
 }
 

@@ -2099,7 +2099,7 @@ test('assertContractShape: a database handle, the internal schema and a platform
 
 // A repository whose previous commit lacks the contract (generations 35 and 36): the contract comes from the commit that first
 // added it, a descendant of the previous commit; the candidate's later edits of the contract never reach the replay.
-async function prepareContractReplay(t, { addContract = true, contractBody } = {}) {
+async function prepareContractReplay(t, { addContract = true, contractBody, layout = 'linear' } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-contract-'));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -2137,8 +2137,33 @@ async function prepareContractReplay(t, { addContract = true, contractBody } = {
     assert.equal(await read('apps/clued-cloud/tests/contract-helper.mjs'), "export const helper = 'candidate';\\n");
     console.log('ℹ pass 1\\nℹ skipped 0');
   `);
-  const previous = commitFixture('上一代：没有契约文件');
-  if (addContract) {
+  let previous;
+  if (layout === 'branchBeforePrevious') {
+    // The branch forks before the previous generation and adds the contract; main then seals the previous generation (the
+    // tag) and is merged into the branch, the branch its first parent.
+    const base = commitFixture('分叉点');
+    const trunk = git('rev-parse', '--abbrev-ref', 'HEAD');
+    git('checkout', '-b', 'feature');
+    await write(CONTRACT, contractBody ?? contractSource('// first added\n'));
+    commitFixture('分支上契约文件首次加入');
+    git('checkout', trunk);
+    await write('mainline.txt', 'the previous generation sealed on main\n');
+    previous = commitFixture('上一代：main 上没有契约文件');
+    git('checkout', 'feature');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'merge', '--no-ff', '-m', '把 main 合入分支', trunk);
+    assert.notEqual(base, previous);
+    await write(CONTRACT, contractSource('// the candidate edits the contract\n'));
+  } else if (layout === 'removedBeforePrevious') {
+    // The contract was added and removed again before the previous generation: an old version, never the one to replay.
+    commitFixture('分叉点');
+    await write(CONTRACT, contractSource('// an old version\n'));
+    commitFixture('契约文件在上一代之前加入');
+    await fs.rm(path.join(root, CONTRACT));
+    previous = commitFixture('上一代：契约文件已删除');
+  } else {
+    previous = commitFixture('上一代：没有契约文件');
+  }
+  if (addContract && layout === 'linear') {
     await write(CONTRACT, contractBody ?? contractSource('// first added\n'));
     commitFixture('契约文件首次加入');
     await write(CONTRACT, contractSource('// the candidate edits the contract\n'));
@@ -2164,4 +2189,16 @@ test('上一代之后从未加入契约文件时报 FLEET_PREVIOUS_CONTRACT_MISS
 test('回放前按同一结构检查拒绝上一代契约里的库句柄', async t => {
   const { run } = await prepareContractReplay(t, { contractBody: contractSource("await db.query('x');\n") });
   await assert.rejects(run, { message: /^FLEET_PREVIOUS_CONTRACT_SHAPE_REFUSED\n/ });
+});
+
+test('分支在上一代之前加入契约文件、随后合入 main 时，回放分支首次加入的那一版', async t => {
+  const { run } = await prepareContractReplay(t, { layout: 'branchBeforePrevious' });
+  const replay = await run().catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
+  assert.equal(replay.status, 'PASS');
+  assert.deepEqual(replay.files, [CONTRACT]);
+});
+
+test('契约文件在上一代之前加入又删除时报 FLEET_PREVIOUS_CONTRACT_MISSING，不回放旧版本', async t => {
+  const { run } = await prepareContractReplay(t, { layout: 'removedBeforePrevious' });
+  await assert.rejects(run, { message: 'FLEET_PREVIOUS_CONTRACT_MISSING' });
 });
