@@ -975,11 +975,12 @@ test('辛④′ updateRefs 被拒后每拍都失败：三拍 hostedTickFailure �
 });
 
 // 辛⑤ (PLAN-train-generation-ref-20261202 §3 E、§3.1 E)：单成员批推过 S 后被清理（如 60 分钟未出结论）、同一头重新成批：
+// 返修（PLAN-train-hosted-fallback-rework-20261205 二、1）：同 S 只在替身里会出现（现场 S 带时间戳），本例的前提就是同 S，故用 stableMerges。
 // S 已在暂存上，stageBatch 不再因此返回，照常 prepare（stagingBeforeOid 记为 S），send 时端口只发代次那一条更新。
 // 断言照设计原文：新批进入 waiting_checks；updateRefs 只含代次一条。修前红：新批永远停在 sealed。
 test('辛⑤ 推过 S 后被清理、同一头重新成批：只推进代次，新批进入 waiting_checks', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, stableMerges: true });
   await hostedTick(w, []);
   const S = w.refs.staging;
   assert.equal(w.batch?.state, 'waiting_checks');
@@ -3175,4 +3176,54 @@ test('节点掉线②h 守卫：公开仓库、同样的排队作业 → 不读 
   assert.deepEqual(judged.sent, plain.sent);
   assert.deepEqual(judged.cleanups, plain.cleanups);
   assert.deepEqual(judged.payloads, plain.payloads);
+});
+
+// 返修（PLAN-train-hosted-fallback-rework-20261205 二、1，三 E、F）：现场每次重组 S 都是新 sha（GitHub 合并提交带时间戳），fresh 世界的
+// /merges 也一样。托管兜底引用上任何 S 的运行都被拒（作业没被接走就结束）时，一拍最多作废重组一次，之后停放到下一个定时拍；
+// TRAIN_HOSTED_REFUSED 的作废被服务端拒（如迁移还没跑完）时这一拍判红，不撤运行。
+function anyHostedRefusedActions(w) {
+  const posts = [];
+  return { posts, actions: { ...w.flakyActions, async getJson(route) {
+    const u = new URL(route, 'https://api.github.com');
+    const head = u.searchParams.get('head_sha');
+    if (u.pathname === '/actions/runs' && head && u.searchParams.get('branch') === 'clued-train/staging-hosted')
+      return { total_count: 1, workflow_runs: [{ id: 950, head_sha: head, head_branch: 'clued-train/staging-hosted', event: 'push',
+        status: 'completed', conclusion: 'failure' }] };
+    if (u.pathname === '/actions/runs/950/jobs') return { total_count: 1, jobs: [structuredClone(PLACE_NEVER_PICKED)] };
+    return w.flakyActions.getJson(route);
+  }, async post(route) {
+    if (/^\/actions\/runs\/[0-9]+\/cancel$/.test(route)) { posts.push(route); return {}; }
+    return w.flakyActions.post(route);
+  } } };
+}
+
+test('托管兜底②f 定时拍、托管引用上任何 S 都被拒：一拍只作废重组一次，之后停放 hosted_refused、一拍不红', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { reader } = fallbackReader(t, { runners: await fallbackRunners({ windows: false }) });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, runsNeverCreated: true, fleet: fallbackFleet });
+  await hostedTick(w, [], { reader });
+  const S = w.refs.stagingHosted;
+  assert.notEqual(S, ABSENT_OID, 'S 推在托管兜底引用上');
+  assert.equal(w.batch?.state, 'waiting_checks');
+  const { actions } = anyHostedRefusedActions(w);
+  const result = await hostedTick(w, [], { reader, actions, event: 'schedule', full: true });
+  assert.deepEqual(w.effects.cleanups.map(([reason]) => reason), ['TRAIN_HOSTED_REFUSED'], JSON.stringify(w.effects.cleanups));
+  assert.notEqual(w.refs.stagingHosted, S, '重组出的 S′ 是新 sha，推在托管兜底引用上');
+  assert.equal(result.facts?.park, 'hosted_refused');
+  assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result.reason ?? null));
+  assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
+});
+
+test('托管兜底②g 定时拍、TRAIN_HOSTED_REFUSED 的作废被服务端拒：一拍判红 TRAIN_CLEANUP_REJECTED:ci_effect_unknown，不撤运行', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { w, reader } = await refusedHostedBatch(t);
+  const server = w.server;
+  w.server = async payload => payload.action === 'batch_cleanup' && payload.reason === 'TRAIN_HOSTED_REFUSED'
+    ? { status: 'rejected', error_code: 'ci_effect_unknown', reason: 'ci_effect_unknown' } : server(payload);
+  const { actions, posts } = anyHostedRefusedActions(w);
+  const result = await hostedTick(w, [], { reader, actions, event: 'schedule', full: true });
+  assert.match(String(result.reason ?? ''), /^TRAIN_CLEANUP_REJECTED:ci_effect_unknown/, JSON.stringify(result.reason ?? null));
+  assert.notEqual(hostedEntry.hostedTickFailure(result), null);
+  assert.deepEqual(posts, [], '作废被拒不撤运行');
+  assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
 });

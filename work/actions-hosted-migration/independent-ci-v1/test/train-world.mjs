@@ -136,7 +136,11 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   // staleMergeOf：这些 PR 的测试合并提交还是按旧 main 算的（第一父不是当前 main）；olderMainFiles：那个旧 main 上的文件。
   queueDuringBatch = false, staleMergeOf = [], olderMainFiles = {},
   // 托管兜底（PLAN-train-hosted-fallback-20261205）：role_probe 带回的本项目节点在班状态（同服务端 probe.fleet）；缺省不带。
-  fleet = null } = {}) {
+  fleet = null,
+  // 返修（PLAN-train-hosted-fallback-rework-20261205 二、1）：fresh 世界的 /merges 同 GitHub，每建一次合并提交都是新 sha
+  // （现场提交带建出时刻的时间戳并签名，同一 (基, 头) 重组也不会得到同一个 S）。stableMerges：只给前提就是“重组得同一 S”的
+  // 用例（辛⑤）用，/merges 回到只按 (基, 头) 定 sha。
+  stableMerges = false } = {}) {
   const RULES = rulesFor(app);
   // 块 A（漂移退回后带起）：update-branch 给 PR 换出新 head，准入通过后以新 head 重新入队，所以成员表要可增。调用方给的数组照旧
   // 原样使用（演练 train-rehearsal.mjs 靠往它里面追加成员表示新到达）；只有冻结的（缺省 MEMBERS）才换成副本。
@@ -150,8 +154,8 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const refs = fresh ? { main: T, staging: ABSENT_OID, generation: ABSENT_OID, stagingHosted: ABSENT_OID }
     : { main: T, staging: sha('old staging'), generation: G0, stagingHosted: ABSENT_OID };
   const commits = new Map([[T, { sha: T, tree: sha('tree T'), parents: [sha('root')] }]]);
-  const merge = (base, head) => {
-    const s = sha('merge ' + base + ' ' + head);
+  const merge = (base, head, salt = '') => {
+    const s = sha('merge ' + base + ' ' + head + salt);
     commits.set(s, { sha: s, tree: sha('tree ' + s), parents: [base, head] });
     return s;
   };
@@ -179,7 +183,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     (key === 'stagingHosted' ? hostedPushes : effects[key]).push(testSha);
     branchOf.set(testSha, key === 'stagingHosted' ? 'clued-train/staging-hosted' : 'clued-train/staging');
   };
-  let nextCheck = 500, nextRun = 0, markers = 0, writes = 0;
+  let nextCheck = 500, nextRun = 0, markers = 0, writes = 0, mergesMade = 0;
   let flakyReady = false;
   let lagging = false;
 
@@ -364,7 +368,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     }
     // As GitHub's merge API on a batch temp branch: the branch tip advances to a merge of (tip, head).
     if (u.pathname === `/repos/${REPO}/merges` && init.method === 'POST') {
-      const at = 'refs/heads/' + body.base, s = merge(tmpTips.get(at), body.head);
+      const at = 'refs/heads/' + body.base, s = merge(tmpTips.get(at), body.head, stableMerges ? '' : ' #' + ++mergesMade);
       tmpTips.set(at, s);
       return json({ sha: s }, 201);
     }
