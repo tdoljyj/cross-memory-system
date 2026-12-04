@@ -78,5 +78,10 @@
     "file": "20261201170000_train_parallel_bisect_v1.sql",
     "requires": ["20261126174100_merge_train_control_v2.sql"],
     "probe": "trainParallelBisect"
+  },
+  {
+    "file": "20261204235000_train_batch_round_v1.sql",
+    "requires": ["20261126174100_merge_train_control_v2.sql", "20261201170000_train_parallel_bisect_v1.sql"],
+    "probe": "trainBatchRound"
   }
 ]
