@@ -44,12 +44,19 @@ test('the latest sealed generation\'s node contract replays against this tree, z
     files: [CONTRACT_FILE] }, previous.tag);
 });
 
+// Refused because the contract's call failed, not because the replay could not set up its database (task 976a131c,
+// PLAN-1517-windows-initdb-20261204: on the hosted runner initdb failed and this case passed all the same).
 test('a candidate whose migration takes a node RPC away from anon is refused', async () => {
   const previous = latestSealed();
   const breaking = commitAdding(head(), 'apps/clued-cloud/supabase/migrations/29991231000000_fleet_contract_break_fixture.sql',
     'revoke execute on function public.clued_work_verify_v1(text, jsonb) from public, anon;\n');
   await assert.rejects(previousContractCheck({ root, commit: breaking, previous: { commit: previous.commit }, timeoutMs: PREVIOUS_INTERFACE_TIMEOUT_MS }),
-    /FLEET_PREVIOUS_TESTS_FAILED/);
+    (error) => {
+      assert.match(error.message, /^FLEET_PREVIOUS_TESTS_FAILED\n/, error.message);
+      assert.match(error.message, /clued_work_verify_v1/, error.message);
+      assert.doesNotMatch(error.message, /Postgres init script failed|initdb/, error.message);
+      return true;
+    });
 });
 
 test('the contract file holds the shape the replay holds it to (assertContractShape, shared)', async () => {

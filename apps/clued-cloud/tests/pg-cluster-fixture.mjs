@@ -5,11 +5,12 @@
 // postmaster finds it taken. A port chosen before start is only free until
 // something else binds it, so a cluster is never built with one.
 // pg-cluster-source.test.mjs keeps every other file from loading the package.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import EmbeddedPostgres from 'embedded-postgres';
 import { EPHEMERAL_INITDB_FLAGS, EPHEMERAL_POSTGRES_FLAGS } from './cluster-cleanup.mjs';
 
@@ -27,10 +28,39 @@ export function newCluster(options = {}) {
     postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS, ...(options.postgresFlags ?? []), '-c', 'listen_addresses=127.0.0.1'],
   });
   if (process.platform === 'win32') {
+    server.initialise = initialiseWithUserGrant;
     server.start = startWithPgCtl;
     server.stop = stopWithPgCtl;
   }
   return server;
+}
+
+// Windows (task 976a131c, PLAN-1517-windows-initdb-20261204): initdb, elevated, runs itself again under a restricted
+// token, and a data directory the elevated node made (on the hosted runner under D:\a\_temp) may give that token no
+// right to change it: initdb then stops at `could not change permissions of directory`. Before initdb the data directory
+// is made and its user (the token's user SID, which the restricted token keeps) gets full control, inherited by what
+// initdb and the postmaster write in it. Not elevated this grants what the user already has. Windows' own whoami and
+// icacls by full path (a PATH with Git's usr/bin first finds its coreutils whoami); either failing fails initialise
+// with its output, since initdb cannot run without it. Their own timeouts apply.
+const execWindowsTool = async (name, args) => {
+  const file = path.join(process.env.SystemRoot, 'System32', name);
+  try {
+    return (await promisify(execFile)(file, args, { windowsHide: true })).stdout;
+  } catch (error) {
+    throw new Error(`${name} ${args.join(' ')} failed (${error.code ?? error.signal}): ${`${error.stdout ?? ''}${error.stderr ?? ''}`.trim()}`,
+      { cause: error });
+  }
+};
+
+async function initialiseWithUserGrant() {
+  const { databaseDir } = this.options;
+  await fs.mkdir(databaseDir, { recursive: true });
+  const identity = await execWindowsTool('whoami.exe', ['/user', '/fo', 'csv', '/nh']);
+  const sid = /"(S-1-[0-9-]+)"\s*$/.exec(identity)?.[1];
+  if (!sid) throw new Error(`whoami /user names no SID: ${identity.trim()}`);
+  await execWindowsTool('icacls.exe', [databaseDir, '/grant', `*${sid}:(OI)(CI)F`]);
+  // The library's own initdb, from the prototype: the package is named only at its import and its one construction.
+  return Object.getPrototypeOf(this).initialise.call(this);
 }
 
 // Windows (task 976a131c PR-1): PostgreSQL refuses to start with administrative permissions, and a GitHub-hosted

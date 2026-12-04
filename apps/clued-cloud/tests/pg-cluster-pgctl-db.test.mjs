@@ -7,10 +7,10 @@
 // It runs in the Windows suite fleet-contract (the one that runs the fixture on Windows); pg-cluster-source.test.mjs
 // stays a unit test that never loads the fixture.
 import assert from 'node:assert/strict';
-import { ChildProcess, spawnSync } from 'node:child_process';
+import { ChildProcess, execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -52,6 +52,36 @@ test('win32: newCluster runs the postmaster through pg_ctl, holds no postgres.ex
     assert.equal(existsSync(path.join(directory, 'postmaster.pid')), false, 'a clean shutdown removes postmaster.pid');
     const stopped = spawnSync(pgCtl, ['status', '-D', directory], { encoding: 'utf8' });
     assert.equal(stopped.status, 3, `${stopped.stdout}${stopped.stderr}`);
+  });
+
+// The data directory exists before initdb and its user cannot change its attributes there (task 976a131c,
+// PLAN-1517-windows-initdb-20261204): on the hosted runner the elevated node makes it under D:\a\_temp and initdb, which
+// runs itself again under a restricted token, failed with `could not change permissions of directory`. Here the directory
+// gives its owner read and execute only (the owner can still change its ACL), the same refusal without elevation; the
+// fixture grants the token's user full control before initdb, so the cluster starts.
+test('win32: newCluster initialises a data directory its user may not yet change',
+  { skip: process.platform !== 'win32' && 'the data directory grant is the Windows initdb path only' }, async (t) => {
+    const { pg_ctl: pgCtl } = await import('@embedded-postgres/windows-x64');
+    // Windows' own tools by full path: a PATH with Git's usr/bin first finds its coreutils whoami.
+    const system32 = path.join(process.env.SystemRoot, 'System32');
+    const icacls = path.join(system32, 'icacls.exe');
+    const sid = /"(S-1-[0-9-]+)"\s*$/.exec(execFileSync(path.join(system32, 'whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8' }))?.[1];
+    assert.ok(sid, 'whoami names the user SID');
+    const root = mkdtempSync(path.join(os.tmpdir(), 'clued-pg-ctl-'));
+    const directory = path.join(root, 'db');
+    mkdirSync(directory);
+    execFileSync(icacls, [directory, '/inheritance:r', '/grant:r', `*${sid}:(OI)(CI)RX`], { encoding: 'utf8' });
+    const server = newCluster({ databaseDir: directory, user: 'postgres', password: randomBytes(16).toString('hex'), persistent: true,
+      onLog() {}, onError() {} });
+    t.after(async () => {
+      await server.stop().catch(() => {});
+      execFileSync(icacls, [directory, '/grant', `*${sid}:(OI)(CI)F`, '/t', '/q'], { encoding: 'utf8' });
+      await removeTestDirectory(root);
+    });
+    await startCluster(server);
+    const status = spawnSync(pgCtl, ['status', '-D', directory], { encoding: 'utf8' });
+    assert.equal(status.status, 0, `${status.stdout}${status.stderr}`);
+    assert.match(status.stdout, /server is running/);
   });
 
 // A test that ends its own postmaster through the instance's process (the library exposed its child; on Windows the handle
