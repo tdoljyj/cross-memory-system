@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readTar, extractTar } from '../../../work/independent-ci-resident-v1/rollout/fleet/tar.mjs';
@@ -16,266 +12,28 @@ import { qualifyDelivery } from '../../../scripts/ci/clued-fleet-accept.mjs';
 import { acceptResourceOf, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { fleetDeliveryPreflight } from '../../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
 import { firstInstallCheck } from '../../../work/independent-ci-resident-v1/rollout/fleet/install.mjs';
-import { DEFAULT_REPO, seal } from '../../../work/independent-ci-resident-v1/rollout/fleet/publish.mjs';
+import { seal } from '../../../work/independent-ci-resident-v1/rollout/fleet/publish.mjs';
 import { missingMigrations, readbackSql, releaseRequirements, requirementsDigest, INTERFACES_LABEL, SNAPSHOT_LABEL } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
 import { RELEASE_OWNER } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-admission.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migration-workflow.mjs';
 import { sha } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/fleet-fixtures.mjs';
 import { deliveryHeartbeatFixture } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/delivery-heartbeat-fixture.mjs';
 import { fixtureId as id, releaseAssets } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/delivery-release-fixture.mjs';
-import { checkWindowsBoundary } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/windows-delivery-fixture.mjs';
 import { acceptanceFromTarget, observationOf } from '../../../work/independent-ci-resident-v1/src/fleet-self-pull.mjs';
 import { acceptanceBytes, acceptanceOf } from '../../../work/independent-ci-resident-v1/src/fleet-acceptance.mjs';
-import { EPHEMERAL_INITDB_FLAGS, EPHEMERAL_POSTGRES_FLAGS, removeTestDirectory, startCluster, stopCluster } from './cluster-cleanup.mjs';
-import { newCluster } from './pg-cluster-fixture.mjs';
+import { removeTestDirectory } from './cluster-cleanup.mjs';
 import { drill as sharedTrainFixture, landReadyBatch } from './merge-train-rollout-db.test.mjs';
-import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { schedulingFixture } from './ci-scheduling-stage1-fixture.mjs';
+import {
+  dbValue, fixtureInterfaceEvidence, installedSource, migrations, otherProject, owner, primary, project, repo, retired, revoked, scope,
+  seedPreviousSchema, seedSealedPackage, standby, testDelivery,
+} from './fleet-delivery-db-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 import { TRANSIENT_CODES } from '../../../work/independent-ci-resident-v1/src/classify.mjs';
 
-const repo = DEFAULT_REPO;
-const sealMigration = '20261127120000_fleet_delivery_seal_v1.sql';
 const sourceRuleMigration = '20261127210000_fleet_sealed_source_rule_v1.sql';
 const receiptLookupMigration = '20261128170000_audit_receipt_object_lookup_idx.sql';
 const legacyReinstallMigration = '20261129172000_fleet_legacy_reinstall_route_v1.sql';
-const migrations = new URL('../supabase/migrations/', import.meta.url);
-const owner = id(1), project = id(2), primary = id(3), standby = id(4), retired = id(5);
-const otherProject = id(7), revoked = id(8);
-const scope = `project:${project}`;
-const installedSource = sha('installed fleet Source');
-const dbValue = async (client, sql, params) => (await client.query(sql, params)).rows[0].v;
-
-async function reinstallThroughMaintenanceRpc(t, db, { node, tokenHash, grant, phase }) {
-  const self = await dbValue(db.anon, 'select public.clued_ci_connection_self_v1($1,$2) v', [tokenHash, { scope: 'global' }]);
-  assert.equal(self.node.node_id, node);
-  const work = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-installer-rpc-'));
-  t.after(() => removeTestDirectory(work));
-  const ps = fileURLToPath(new URL('../../../work/independent-ci-resident-v1/rollout/fleet/', import.meta.url));
-  const quote = value => "'" + value.replaceAll("'", "''") + "'";
-  const program = String.raw`
-    $ErrorActionPreference='Stop'
-    Add-Type -AssemblyName System.Web.Extensions
-    . ${quote(path.join(ps, 'bootstrap.ps1'))}
-    . ${quote(path.join(ps, 'package-lifecycle.ps1'))}
-    # 维护 RPC 夹具使用无残留的宿主机事实与内存中的节点连接。
-    function Get-FleetInventory { @{ complete=$true; residue=@(); unknown=@(); wsl=@() } }
-    function Get-FleetProductPaths { }
-    function Get-FleetServices { }
-    function Get-FleetFirewallRules { }
-    function Save-FleetConnectionCarriers { }
-    $ctx = @{ repository='fixture/repo'; machine='FIXTURE'; operatorSid='S-1-5-21-1-2-3-1001'; action='Install';
-      archiveSha256='a'*64; acceptanceSha256='b'*64; sourceSha256='c'*64;
-      ownerUac=$${phase?.uac === false ? 'false' : 'true'}; zeroNodeConsent=$${phase?.consent === false ? 'false' : 'true'};
-      grantId=${quote(grant)}; nodeConnection=@{scope='global';nodeId=${quote(node)};bindingId=${quote(self.binding_id)};generation=${self.node.binding_generation}} }
-    $rpc = (Get-Command Invoke-FleetMaintenance -CommandType Function).ScriptBlock
-    $send = {
-      param($inputData)
-      [Console]::WriteLine(($inputData | ConvertTo-Json -Compress))
-      $line = [Console]::ReadLine()
-      if (-not $line) { throw 'FLEET_TEST_BRIDGE_CLOSED' }
-      (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject($line)
-    }
-    $script:bridgeNow = [DateTimeOffset]::Parse('2026-11-27T00:00:00Z')
-    function Invoke-FleetMaintenance($Phase, $Context) {
-      & $rpc $Phase $Context -Send $send -Now { $script:bridgeNow } -Wait { $script:bridgeNow = $script:bridgeNow.AddMinutes(5) }
-    }
-    $preview = Invoke-FleetMaintenance 'preview' $ctx
-    Assert-FleetPreview $preview $ctx
-    if ($preview.healthyPeers -ne ${phase?.peers ?? 0}) { throw 'FLEET_TEST_HEALTHY_PEER_COUNT' }
-    $ctx.previewReceipt = $preview.previewReceipt
-    ${phase ? `
-    $ctx.operationId = ${quote(phase.operation)}
-    $gate = Invoke-FleetMaintenance 'before-remove' $ctx
-    [Console]::WriteLine((@{fixtureResult=$gate} | ConvertTo-Json -Compress))
-    exit
-    ` : ''}
-    $observed = @{}
-    $look = { param($step,$v)
-      if ($step -ceq 'return' -and $v.maintenance['restored']) { return 'complete' }
-      if ($step -ceq 'verify' -and $observed['install']) { return 'complete' }
-      if ($observed[$step]) { 'complete' } else { 'pending' }
-    }
-    $apply = { param($step,$v)
-      [Console]::WriteLine((@{effect=$step} | ConvertTo-Json -Compress))
-      $observed[$step] = $true
-      if ($step -ceq 'install') { $v.installed = @{sourceSha256=$v.sourceSha256; receiptSha256=${quote(sha('new Windows receipt'))}} }
-    }
-    $done = Invoke-FleetLifecycle $ctx 'Reinstall' ${quote(path.join(work, 'operation.json'))} $look $apply
-    [Console]::WriteLine(($done | ConvertTo-Json -Compress))
-  `;
-  const child = spawn('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(program, 'utf16le').toString('base64')],
-    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  const closed = once(child, 'close');
-  let error = '';
-  child.stderr.setEncoding('utf8').on('data', chunk => { error += chunk; });
-  child.stdin.on('error', () => {});
-  const events = [];
-  let verifyStarted = false;
-  let sawWait = false;
-  let ready = false;
-  let finished;
-  try {
-    for await (const line of createInterface({ input: child.stdout })) {
-      const input = JSON.parse(line);
-      if (phase) {
-        if (input.fixtureResult) { finished = input.fixtureResult; break; }
-        if (input.command === 'delist') assert.equal(input.sole_node_agreed, phase.peers === 0 ? true : undefined);
-        const reply = await phase.rpc(input);
-        child.stdin.write(JSON.stringify(reply) + '\n');
-        continue;
-      }
-      if (input.status === 'FLEET_LIFECYCLE_COMPLETE') { finished = input; break; }
-      if (input.effect) {
-        assert.equal(ready, true, '清理与安装前必须真实读回 install_ready');
-        events.push(input.effect);
-        continue;
-      }
-      if (input.command === 'delist') assert.equal(input.sole_node_agreed, true);
-      const reply = await dbValue(db.anon, 'select public.clued_work_verify_v1($1,$2) v', [tokenHash, input]);
-      events.push(input.command);
-      if (input.command === 'status' && reply.state === 'delisted' && !verifyStarted) {
-        if (!reply.install_ready) {
-          sawWait = true;
-          await db.admin.query("update clued_private.fleet_landing_v1 set settled_at=clock_timestamp() where node_id=$1 and settled_at is null", [node]);
-        }
-        ready = reply.install_ready;
-      }
-      if (input.command === 'verify_started') {
-        assert.deepEqual(events.filter(event => event === 'cleanup' || event === 'install'), ['cleanup', 'install']);
-        verifyStarted = true;
-        await db.admin.query("update clued_private.fleet_maintenance_v1 set verify_started_at=verify_started_at-interval '1 second' where node_id=$1", [node]);
-        const at = (await dbValue(db.admin, 'select clock_timestamp() v')).toISOString();
-        await dbValue(db.anon, 'select public.clued_work_verify_v1($1,$2) v', [tokenHash, {
-          action: 'ci_node_heartbeat', scope: 'global', state: 'NORMAL', mode: 'STANDBY', probe: 'not-held', service_running: true,
-          ci_source_manifest_sha256: installedSource, snapshot_age_seconds: 0, fleet_runtime: { idle: true, selfcheckAt: at },
-          fleet_delivery: { ...testDelivery(node, installedSource, 26, at), installReceiptSha256: sha('new Windows receipt') },
-        }]);
-        await db.admin.query('select clued_private.fleet_maintenance_tick_v1($1)', [owner]);
-      }
-      child.stdin.write(JSON.stringify(reply) + '\n');
-    }
-    child.stdin.end();
-    const [code] = await closed;
-    assert.equal(code, 0, error);
-    if (phase) {
-      assert.ok(finished, '安装器未给出本次维护准入结果');
-      return finished;
-    }
-    assert.equal(finished?.status, 'FLEET_LIFECYCLE_COMPLETE');
-    assert.equal(sawWait, true);
-    assert.equal(verifyStarted, true);
-  } finally {
-    child.stdin.end();
-    if (child.exitCode === null) child.kill();
-    await closed;
-  }
-}
-
-async function seedPreviousSchema(t) {
-  const directory = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'fleet-db-'));
-  t.after(async () => {
-    assert.ok(await removeTestDirectory(directory), `未能清理 PostgreSQL 测试目录 ${directory}`);
-  });
-  const server = newCluster({
-    databaseDir: directory, user: 'postgres', password: randomBytes(32).toString('hex'), persistent: false,
-    initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
-    onLog() {}, onError: message => process.stderr.write(`${message}\n`),
-  });
-  const clients = [];
-  // 在测试清理目录前，先关闭客户端和本轮启动的数据库。
-  async function close() {
-    await Promise.allSettled(clients.map(c => c.end()));
-    await stopCluster(server);
-  }
-  try {
-    await startCluster(server);
-    const connect = async (role) => {
-      const client = server.getPgClient();
-      clients.push(client);
-      await client.connect();
-      if (role) await client.query(`set role ${role}`);
-      return client;
-    };
-    const admin = await connect();
-    await admin.query(`
-      create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
-      create role authenticator nologin noinherit;
-      create schema auth; create schema extensions; create extension pgcrypto with schema extensions;
-      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz,deleted_at timestamptz);
-      create function auth.uid() returns uuid language sql stable as
-        $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-      create function auth.jwt() returns jsonb language sql stable as
-        $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
-      grant usage on schema auth,extensions to anon,authenticated,service_role;
-      grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;
-    `);
-    const migrate = async name => {
-      try { await admin.query(await fs.readFile(new URL(name, migrations), 'utf8')); }
-      catch (error) { throw new Error(`迁移 ${name} 失败：${error.message}`, { cause: error }); }
-    };
-    const names = (await fs.readdir(migrations)).filter(name => name.endsWith('.sql')).sort();
-    for (const name of names.filter(name => name < sealMigration)) await migrate(name);
-    await allowRawTestBindings(admin);
-    await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'fleet@example.invalid',now())", [owner]);
-    await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key)
-      values($1,$2,'Fleet','fleet',$3),($4,$2,'Other project','other project',$5)`,
-    [project, owner, scope, otherProject, `project:${otherProject}`]);
-    const bind = async (binding, name) => admin.query(`insert into public.clued_agent_bindings
-      (id,user_id,vendor,agent_name,token_hash,scopes,context_keys)
-      values($1,$2,'synthetic',$3,$4,array['context:read','context:write'],array['*'])`, [binding, owner, name, sha(name)]);
-    const role = async (binding, name) => {
-      const receipt = await dbValue(admin, `insert into public.clued_audit_receipts
-        (user_id,context_key,operation,object_type,object_id,version,metadata)
-        values($1,'global','binding_role_set','binding_role',$2,1,'{}') returning id v`, [owner, name]);
-      await admin.query(`insert into clued_private.binding_roles_v1
-        (user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,$3,now(),$4)`, [owner, binding, name, receipt]);
-    };
-    await bind(id(10), 'fixture-release');
-    await role(id(10), 'release-door');
-    await admin.query('select clued_private.release_door_install_v1($1)', [repo]);
-    const registerNode = async (node, binding, name, state, home) => {
-      await bind(binding, name);
-      if (state === 'revoked') await admin.query('update public.clued_agent_bindings set revoked_at=now() where id=$1', [binding]);
-      await admin.query(`insert into clued_private.ci_nodes_v1
-        (node_id,user_id,project_id,binding_id,name,profile,profile_sha256,identity_public_jwk,encryption_public_jwk,revoked_at,
-         identity_fingerprint,encryption_fingerprint,state,registration_digest,idempotency_key)
-        values($1,$2,$3,$4,$5,'{}',$6,'{}','{}',case when $9='revoked' then now() end,$7,$8,$9,$10,$5)`,
-      [node, owner, home, binding, name, sha('profile'), sha(node), sha(binding), state, sha(name)]);
-    };
-    for (const node of [
-      [primary, id(11), 'fixture-primary', 'pending', project],
-      [standby, id(12), 'fixture-standby', 'pending', otherProject],
-      [retired, id(13), 'fixture-retired', 'retired', project],
-      [revoked, id(16), 'fixture-revoked', 'revoked', otherProject],
-    ]) {
-      await registerNode(...node);
-    }
-    await role(id(11), 'ci-admission');
-    const heartbeat = async (node, age = '0 seconds') => admin.query(`insert into clued_private.ci_node_liveness_v1
-      (node_id,user_id,last_heartbeat_at,last_sender_binding_id,heartbeat_sequence,reported_mode,reported_state,
-       reported_service_running,reported_source_sha256)
-      select node_id,user_id,clock_timestamp()-$2::interval,binding_id,1,$3,'NORMAL',true,$4
-      from clued_private.ci_nodes_v1 where node_id=$1
-      on conflict(node_id) do update set last_heartbeat_at=excluded.last_heartbeat_at,
-        heartbeat_sequence=ci_node_liveness_v1.heartbeat_sequence+1`,
-    [node, age, node === primary ? 'ACTIVE' : 'STANDBY', installedSource]);
-    await heartbeat(primary);
-    await heartbeat(standby);
-    const anon = await connect('anon'), human = await connect('authenticated');
-    await human.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
-      [owner, JSON.stringify({ sub: owner, role: 'authenticated', session_id: id(6), aal: 'aal1',
-        amr: [{ method: 'password', timestamp: 1795000000 }] })]);
-    return { admin, anon, human, heartbeat, registerNode, connect, migrate, upgrade: async ({ from = sealMigration, before } = {}) => {
-      assert.ok(names.includes(sealMigration), `缺迁移 ${sealMigration}`);
-      for (const name of names.filter(name => name >= from && (!before || name < before))) await migrate(name);
-    }, close };
-  } catch (error) {
-    await close();
-    throw error;
-  }
-}
 
 test('真实舰队资产和迁移贯通预检、接受、封存与节点入口', async t => {
   const db = await seedPreviousSchema(t);
@@ -581,7 +339,6 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
       const checked = await firstInstallCheck({ artifactPath: w.build.tar, artifactSha256: target.archive_sha256, acceptance, from: w.out, now: sqlNow });
       assert.equal(checked.status, 'FIRST_INSTALL_INPUTS_ACCEPTED');
       assert.equal(checked.kitSha256, w.prepared.firstInstallKitSha256);
-      if (process.platform === 'win32' && node === primary) await checkWindowsBoundary(t, w, acceptance, checked, sqlNow);
     }
     await t.test('静默的 pending 同伴只在正式收件范围内阻塞当班', async () => {
       const { delivery: { candidate } } = await w.input('open');
@@ -605,52 +362,6 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
     });
   } finally { await db.close(); }
 });
-
-function testDelivery(node, source, generation, at) {
-  return { schemaVersion: 1, nodeId: node, bindingGeneration: 1, installGeneration: 2,
-    packageGeneration: generation, installReceiptSha256: sha('fresh receipt'), linuxSourceSha256: source, windowsSourceSha256: source,
-    linuxObservedAt: at, brokerObservedAt: at, brokerEvidenceSha256: sha('broker'), linuxFactsSha256: sha('linux'),
-    linuxReady: true, linuxConsistent: true, acl: true, connectionCarry: true, operations: true, processClearance: true,
-    upgraderSha256: null, linuxToolSha256: null, supervisorSourceSha256: null, sourceRefsSha256: null };
-}
-
-async function fixtureInterfaceEvidence(admin, { candidate, acceptanceSha256 }, previous) {
-  const migrationsSha256 = sha('fixture migration tree');
-  return { migrationsSha256, previousInterfaceEvidence: { contract: 'clued.fleet-previous-interface.v1', status: 'PASS',
-    candidate, previous, acceptanceSha256, migrationsSha256, workflowCommit: 'a'.repeat(40), runId: '1234',
-    checkedAt: (await dbValue(admin, 'select clock_timestamp() v')).getTime() } };
-}
-
-async function seedSealedPackage({ admin, human }, generation, sourceSha256, identity = {}, confirm) {
-  const version = 'g' + String(generation).padStart(6, '0');
-  const candidate = { version, repository: repo, scope: 'global', commit: sha('commit ' + version).slice(0, 40),
-    sourceSha256, archiveSha256: sha(version), requestSha256: sha('request' + version), kitSha256: sha('kit'), ...identity };
-  const resource = ['fleet-node:' + repo, version, candidate.archiveSha256, candidate.requestSha256].join('/');
-  const registry = () => dbValue(admin, 'select clued_private.fleet_delivery_registry_v1($1) v', [candidate]);
-  const { request_id } = await dbValue(admin, 'select clued_private.fleet_accept_door_v1($1) v',
-    [{ action: 'fleet.accept', resources: [resource], delivery: { candidate, snapshotToken: (await registry()).snapshotToken } }]);
-  const issue = await dbValue(human, 'select public.clued_owner_grant_confirmation_issue_v1($1) v', [{ request_id, choice: 'once' }]);
-  const approval = await dbValue(human, 'select public.clued_owner_grant_v1($1) v',
-    [{ confirmation_token: issue.confirmation_token, view_digest: issue.view_digest }]);
-  assert.equal(approval.status, 'committed');
-  const record = await dbValue(admin, 'select public.clued_fleet_accept_status_v1($1) v', [resource]);
-  const input = { candidate, acceptanceSha256: sha(version + 'sealed'), grantId: record.grant_id, receiptId: record.receipt_id,
-      acceptedAt: new Date(Math.floor(Date.parse(record.accepted_at) / 1000) * 1000).toISOString(),
-      snapshotToken: (await registry()).snapshotToken };
-  const sealInput = fields => dbValue(admin, 'select clued_private.fleet_delivery_seal_v1($1) v', [fields]);
-  if (confirm) return confirm(input, registry, sealInput);
-  if (!await dbValue(admin,`select to_regprocedure(
-    'clued_private.fleet_require_previous_interface_v1(jsonb,clued_private.fleet_accepted_v1)') is not null v`)) return sealInput(input);
-  const previous = await dbValue(admin, `select (select jsonb_build_object('repository',repository,'version',version,
-    'commit',source_commit,'archiveSha256',archive_sha256,'requestSha256',request_sha256,'acceptanceSha256',acceptance_sha256)
-    from clued_private.fleet_accepted_v1 where repository=$1 and sealed_at is not null order by version desc limit 1) v`, [repo]);
-  if (previous) return sealInput({ ...input, ...await fixtureInterfaceEvidence(admin, input, previous) });
-  // The first seal is historical. It predates the requirement to replay a predecessor.
-  const sealedAt = await dbValue(admin, `update clued_private.fleet_accepted_v1 set sealed_at=clock_timestamp(),
-    acceptance_sha256=$2,source_sha256=$3,source_commit=$4 where grant_id=$1 returning sealed_at v`,
-  [input.grantId, input.acceptanceSha256, sourceSha256, candidate.commit]);
-  return { status: 'sealed', grantId: input.grantId, receiptId: input.receiptId, acceptanceSha256: input.acceptanceSha256, sealedAt };
-}
 
 test('真实续期 RPC 在封存规则生效前仍给 legacy 节点返回重装目标', async t => {
   const db = await schedulingFixture();
@@ -1314,31 +1025,6 @@ test('并发摘牌、精确包验证和单机重装确认', async t => {
   } finally { await db.close(); }
 });
 
-// 接口回放要求零跳过，只有具备前提的环境才注册这两条补充用例。
-if (process.platform === 'win32') {
-  test('Windows 清洁重装用真实节点 RPC 等待排空和服务端恢复', windowsCleanReinstall);
-}
-
-async function windowsCleanReinstall(t) {
-  const db = await seedPreviousSchema(t);
-  try {
-    await db.upgrade();
-    const { admin } = db;
-    const pkg = await seedSealedPackage(db, 26, installedSource);
-    await admin.query('delete from clued_private.ci_node_liveness_v1 where node_id=$1', [standby]);
-    await admin.query(`insert into clued_private.fleet_landing_v1(user_id,node_id,effect_key,grant_id,binding_generation,base_sha,test_sha,started_at)
-      values($1,$2,$3,$4,1,$5,$6,clock_timestamp())`,
-    [owner, primary, sha('installer drain'), pkg.grantId, 'a'.repeat(40), 'b'.repeat(40)]);
-    const tokenHash = sha('fixture-primary');
-    await reinstallThroughMaintenanceRpc(t, db, { node: primary, tokenHash, grant: pkg.grantId });
-    const status = await dbValue(db.anon, 'select public.clued_work_verify_v1($1,$2) v', [tokenHash, {
-      action: 'fleet_maintenance', command: 'status', scope: 'global', node_id: primary, binding_generation: 1,
-    }]);
-    assert.equal(status.state, 'returned');
-    assert.equal(status.install_ready, false);
-  } finally { await db.close(); }
-}
-
 // CI 默认使用自建的正式格式资产。指定已下载的第 25 代原件时，运行其原版心跳、严格开批判定与落地代码。
 const previousRelease = fileURLToPath(new URL('../../../.fleet-compat-g000025/', import.meta.url));
 if (existsSync(path.join(previousRelease, 'fleet-node-g000025.tar'))) {
@@ -1907,24 +1593,12 @@ test('舰队故障交班与安装恢复', async t => {
       const operationFor = node => node === primary ? id(741) : id(742);
       const maintain = (node, command, fields) => nodeRpc(node, { action: 'fleet_maintenance', command, node_id: node,
         binding_generation: 1, grant_id: pkg.grantId, operation_id: operationFor(node), ...fields });
-      const installerGate = (node, peers, uac, consent, afterDelist) => reinstallThroughMaintenanceRpc(t, db, {
-        node, tokenHash: sha(node === primary ? 'fixture-primary' : 'fixture-standby'), grant: pkg.grantId,
-        phase: { operation: operationFor(node), peers, uac, consent, rpc: async request => {
-          const reply = await nodeRpc(node, request);
-          if (request.command === 'delist') await afterDelist?.(reply);
-          return reply;
-        } },
-      });
       const landing = { action: 'fleet_landing', repository: repo, effect_key: sha('DESK finishes its issued landing'),
         grant_id: pkg.grantId, source: installedSource, base_sha: 'a'.repeat(40), test_sha: 'b'.repeat(40) };
       assert.equal((await nodeRpc(primary, { ...landing, command: 'begin', main_sha: landing.base_sha })).authorized, true);
       const previews = await Promise.all([primary, standby].map(node => maintain(node, 'status')));
       assert.deepEqual(previews.map(result => result.has_other_healthy), [true, true]);
-      if (process.platform === 'win32') {
-        assert.equal((await installerGate(standby, 1, true, false)).drained, true);
-      } else {
-        assert.equal((await maintain(standby, 'delist', { method: 'reinstall' })).install_ready, true);
-      }
+      assert.equal((await maintain(standby, 'delist', { method: 'reinstall' })).install_ready, true);
       assert.equal((await maintain(primary, 'status')).has_other_healthy, false);
       await assert.rejects(maintain(primary, 'delist', { method: 'reinstall' }), /fleet_maintenance_last_node/);
       const finishDrain = async second => {
@@ -1935,13 +1609,7 @@ test('舰队故障交班与安装恢复', async t => {
         assert.equal((await nodeRpc(primary, { ...landing, command: 'settle', main_sha: landing.test_sha })).settled, true);
         await assert.rejects(sql('select clued_private.ci_admission_target_require_v1($1,$2) v', [owner, id(12)]), /in_maintenance/);
       };
-      if (process.platform === 'win32') {
-        assert.equal((await installerGate(primary, 0, false, true)).code, 'FLEET_MAINTENANCE_UAC_REQUIRED');
-        assert.equal((await installerGate(primary, 0, true, false)).code, 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT');
-        assert.equal((await installerGate(primary, 0, true, true, finishDrain)).drained, true);
-      } else {
-        await finishDrain(await maintain(primary, 'delist', { method: 'reinstall', sole_node_agreed: true }));
-      }
+      await finishDrain(await maintain(primary, 'delist', { method: 'reinstall', sole_node_agreed: true }));
       assert.equal((await maintain(primary, 'status')).install_ready, true);
       const receipts = kind => admin.query(`select id,object_id,metadata from public.clued_audit_receipts
         where user_id=$1 and operation=$2`, [owner, kind]).then(result => result.rows);

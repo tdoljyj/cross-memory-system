@@ -137,10 +137,13 @@ export async function previousInterfaceCheck({ commit, previous, timeoutMs, root
     function Get-FleetFirewallRules { }
     function Save-FleetConnectionCarriers { }
 `;
-      const isolated = replaceDeliveryFixtureBlock(source, lifecycle + context, lifecycle + inventory + context);
       // 原夹具只模拟 Source，生命周期收口还校验模拟安装回执。
       const install = "      if ($step -ceq 'install') { $v.installed = @{sourceSha256=$v.sourceSha256";
-      const fixed = replaceDeliveryFixtureBlock(isolated, install + '} }',
+      // 维护 RPC 夹具拆进 fleet-delivery-db-fixture.mjs 以后（2f404059），交付文件里四个片段一个都没有：没有可补的夹具，原样回放。
+      // 只要还有任何一个片段，就照旧逐块替换，锚点漂移仍然拒绝。
+      const moved = [lifecycle, context, install, inventory.split('\n')[0]].every(part => !source.includes(part));
+      const isolated = moved ? source : replaceDeliveryFixtureBlock(source, lifecycle + context, lifecycle + inventory + context);
+      const fixed = moved ? isolated : replaceDeliveryFixtureBlock(isolated, install + '} }',
         install + "; receiptSha256=${quote(sha('new Windows receipt'))}} }");
       // 20261129172000 起状态里的重装资格只是提示，占用由实际摘牌入口复核；旧断言按占用即无资格写成。
       const occupied = "      assert.equal((await reserve()).reinstall_eligible, false, '已被重装操作占用的摘牌不再分发新许可');\n";

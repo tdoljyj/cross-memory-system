@@ -18,6 +18,10 @@
 //     name the test;
 //   - a file that imports a test runner (node:test, or a Python unittest TestCase) under a name that is no test
 //     file name, when no test file imports it and no suite runs it: rename it, or list it;
+//   - a test registered for one platform only (if (process.platform === 'win32') { test(...) }, or
+//     { skip: process.platform !== 'win32' }) in a file whose suites run on other platforms only, unless platformGaps of
+//     ci-uncovered-tests.json lists it (file, line, platform, reason, Task); an entry no such registration matches
+//     (2f404059: the Windows cases of a file only a Linux suite ran never ran in CI);
 //   - growth against the base (--base, else CI_BASE_SHA, else the newest origin/main commit HEAD contains), read from
 //     git: an entry of ci-uncovered-tests.json the base does not list, once the base's table has SHRINKING_SCHEMA; an
 //     entry of ci-known-failures.json (suite, file, test path and fingerprint) the base does not list; a file an archive
@@ -43,6 +47,13 @@ export const SHRINKING_SCHEMA = 'clued.ci-uncovered-tests/2';
 export const KINDS = ['environment', 'stale-or-suspect', 'other-workflow', 'unsorted', 'archive'];
 const TASK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const NODE_SOURCE = /\.(?:mjs|js|cjs|ts)$/;
+// Registration-level platform gates (2f404059): a skip option on process.platform, or an if on it whose block opens with a
+// test registration. A branch inside a test body registers nothing and is not one. only is the comparison that admits the
+// registration: { skip: process.platform !== 'win32' } and if (process.platform === 'win32') { test(...) } run on win32 only.
+const PLATFORM_GATES = [
+  /\bskip\s*:\s*process\.platform\s*(===|!==)\s*(['"])([\w-]+)\2/g,
+  /\bif\s*\(\s*process\.platform\s*(===|!==)\s*(['"])([\w-]+)\2\s*\)\s*\{(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:t\.)?(?:test|describe|it)\s*\(/g,
+].map((pattern, index) => ({ pattern, only: index === 0 ? '!==' : '===' }));
 
 export const isTestFile = (file) => /\.test\.(?:mjs|js|cjs|ts)$/.test(file) || /(?:^|\/)test_[^/]*\.py$/.test(file) || /_test\.py$/.test(file) ||
   /(?:^|\/)test-[^/]*\.ps1$/.test(file) || /\.Tests\.ps1$/.test(file);
@@ -875,6 +886,19 @@ function growth(table, known, baseline) {
       }
     }
   }
+  // platformGaps only shrinks once the base has it: per file and platform, so a moved line is no growth.
+  if (Array.isArray(baseline.table?.platformGaps)) {
+    const count = (gaps) => gaps.reduce((counts, gap) => {
+      const key = `${gap?.path} (${gap?.platform})`;
+      return counts.set(key, (counts.get(key) ?? 0) + 1);
+    }, new Map());
+    const before = count(baseline.table.platformGaps);
+    for (const [key, n] of count(Array.isArray(table?.platformGaps) ? table.platformGaps : [])) {
+      if (n > (before.get(key) ?? 0)) {
+        problems.push(`platformGaps ${key}: ${at} lists ${before.get(key) ?? 0}, this tree ${n}; platformGaps only shrinks: run the test in a ${key.slice(key.lastIndexOf('(') + 1, -1)} suite`);
+      }
+    }
+  }
   const keyOf = (entry) => (typeof entry?.file === 'string' && Array.isArray(entry.path) ? knownKey(entry)
     : JSON.stringify([entry?.file, entry?.path, entry?.fingerprint]));
   for (const [suite, entries] of Object.entries(known ?? {})) {
@@ -902,13 +926,54 @@ const entryProblems = (entry) => {
   return problems;
 };
 
+// Each registration gated to platforms none of the suites that run its file run on: { path, line, platform, suites, runsOn }.
+function registeredPlatformGaps(runs, bySuite, source, commands, platformsOf) {
+  const known = [...new Set(Object.keys(commands).flatMap((id) => platformsOf(id)))];
+  const gaps = [];
+  for (const [file, through] of runs) {
+    if (!NODE_SOURCE.test(file)) continue;
+    const suites = [...new Set(bySuite.get(through) ?? [])];
+    const runsOn = [...new Set(suites.flatMap((id) => platformsOf(id)))];
+    const text = source(file) ?? '';
+    for (const { pattern, only } of PLATFORM_GATES) {
+      for (const match of text.matchAll(pattern)) {
+        const allowed = match[1] === only ? [match[3]] : known.filter((platform) => platform !== match[3]);
+        if (allowed.some((platform) => runsOn.includes(platform))) continue;
+        const at = match.index + match[0].indexOf('process.platform');
+        gaps.push({ path: file, line: text.slice(0, at).split(/\r?\n/).length, platform: allowed.join(','), suites, runsOn });
+      }
+    }
+  }
+  return gaps.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line));
+}
+
+// A gap runs nowhere in CI: it fails unless platformGaps lists it, and an entry that matches no gap fails.
+function platformGapProblems(gaps, table) {
+  const problems = [];
+  const keyOf = (gap) => `${gap?.path}:${gap?.line} (${gap?.platform})`;
+  const entries = Array.isArray(table?.platformGaps) ? table.platformGaps : [];
+  if (table?.platformGaps !== undefined && !Array.isArray(table.platformGaps)) problems.push(`${TABLE_PATH}: "platformGaps" must be a list of entries`);
+  const listed = new Set(entries.map(keyOf));
+  for (const gap of gaps.filter((candidate) => !listed.has(keyOf(candidate)))) {
+    problems.push(`${gap.path}:${gap.line}: registers tests on ${gap.platform} only, but the suites that run it (${gap.suites.join(', ')}) run on ${gap.runsOn.join(', ')} only: run it in a ${gap.platform} suite or list it in platformGaps of ${TABLE_PATH}`);
+  }
+  const found = new Set(gaps.map(keyOf));
+  for (const entry of entries) {
+    if (!found.has(keyOf(entry))) problems.push(`platformGaps ${keyOf(entry)}: no such platform gap; remove or correct the entry`);
+    else if (!(typeof entry.reason === 'string' && [...entry.reason.trim()].length >= 20 && typeof entry.task === 'string' && TASK_ID.test(entry.task))) {
+      problems.push(`platformGaps ${keyOf(entry)}: an entry has a reason of at least 20 characters and a Clued Task id`);
+    }
+  }
+  return problems;
+}
+
 const PULL_REQUEST_TRIGGER = /^\s*(?:-\s*)?pull_request\s*:?\s*$|^on:.*\bpull_request\b(?!_)/m;
 
 // The whole verdict; inputs are injectable so the test can add files that do not exist.
 // baseline ({ base, table, known, files }: the lists at the base and the files it tracks) defaults to readBaseline at
 // resolveBase(root, base); a baseline without files has none, so every file an archive pattern matches is new.
 export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), read = (file) => readOr(root, file),
-  table = readTable(root), known = readKnown(read), base, baseline, commands = SUITE_COMMANDS, listUnit } = {}) {
+  table = readTable(root), known = readKnown(read), base, baseline, commands = SUITE_COMMANDS, listUnit, platformsOf = suitePlatforms } = {}) {
   const trackedSet = new Set(tracked);
   const tests = tracked.filter(isTestFile);
   const { runs: bySuite, collects } = suiteFiles(root, { commands, tracked, listUnit });
@@ -993,8 +1058,10 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
   for (const file of misnamed.filter((candidate) => !exempt.has(candidate))) {
     problems.push(`${file}: imports a test runner but is not named as a test file and no test imports it: rename it (*.test.mjs, test_*.py) or list it`);
   }
+  const platformGaps = registeredPlatformGaps(runs, bySuite, source, commands, platformsOf);
+  problems.push(...platformGapProblems(platformGaps, table));
   return {
-    problems, collects, kinds,
+    problems, collects, kinds, platformGaps,
     counts: { tests: tests.length, runs: tests.filter((file) => runs.has(file)).length, exempt: tests.filter((file) => exempt.has(file)).length, misnamed: misnamed.length },
   };
 }
