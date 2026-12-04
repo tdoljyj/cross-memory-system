@@ -46,7 +46,11 @@ select pg_temp.staging_hosted_patch('clued_private.ci_train_required_run_command
 $a$or run->>'ref' is distinct from 'refs/heads/clued-train/staging'$a$,
 $r$or run->>'ref' is distinct from coalesce(batch.staging_intent->>'stagingRef','refs/heads/clued-train/staging')$r$);
 
--- 3. batch_cleanup 的原因白名单加 TRAIN_HOSTED_REFUSED（锚点为 M/20261203200000 替换后的原文）。
+-- 3. batch_cleanup 的原因白名单加 TRAIN_HOSTED_REFUSED（锚点为 M/20261203200000 替换后的原文）。新原因加在锚点之前、
+--    锚点原文整段保留：M/20261203200000 的替换器靠“它的替换文本还在”判定已替换过，改动那段文本会让它重入时
+--    锚点次数不符而抛（#1536 B⑥）。
 select pg_temp.staging_hosted_patch('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)',
 $a$'RESIDENT_BASE_MOVED','TRAIN_LANDING_CHECK_FAILED','TRAIN_CHECK_UNDETERMINED','TRAIN_CHECK_UNDETERMINED_REPEATED','TRAIN_CHAIN_MISMATCH'))$a$,
-$r$'RESIDENT_BASE_MOVED','TRAIN_LANDING_CHECK_FAILED','TRAIN_CHECK_UNDETERMINED','TRAIN_CHECK_UNDETERMINED_REPEATED','TRAIN_CHAIN_MISMATCH','TRAIN_HOSTED_REFUSED'))$r$);
+$r$'TRAIN_HOSTED_REFUSED','RESIDENT_BASE_MOVED','TRAIN_LANDING_CHECK_FAILED','TRAIN_CHECK_UNDETERMINED','TRAIN_CHECK_UNDETERMINED_REPEATED','TRAIN_CHAIN_MISMATCH'))$r$);
+
+drop function pg_temp.staging_hosted_patch(text,text,text,integer);
