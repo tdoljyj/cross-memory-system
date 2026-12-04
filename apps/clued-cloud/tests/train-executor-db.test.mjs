@@ -1521,16 +1521,16 @@ test('托管兜底 7c″：TRAIN_HOSTED_REFUSED 在重跑恢复记录为 unknown
   await refusedCleanup(d, hx, s, staged, item.pr);
 });
 
-// 规划 §3.2 第 7 条末项：作废后同成员同 base 再 batch_reserve 要成功。批键由（基线、成员、源码摘要、策略版本）定、客户端逐字核对
-// （train-maintenance.mjs batchKey），已作废的同键批在库里，所以现在必答 ci_head_lease_completed；规划第二节没有给出让它成立的做法，
-// 这里按规划原文写出、标 todo（照跑、记红、不挡套件），交规划定做法后转正。
-test('托管兜底 7d：TRAIN_HOSTED_REFUSED 作废后同成员同 base 再 batch_reserve 成功（不是 ci_head_lease_completed）',
-  { todo: '规划缺口：批键不含轮次，同 base 同成员重组被批键唯一性挡住；做法待规划' }, async t => {
-    const s = await setup(t, { nodes: 0 }), { d } = s;
-    const hx = await d.hostedExecutor();
-    const item = await claimed(d, 1907);
-    const staged = await stageRouted(d, hx, item, { stagingRef: HOSTED_STAGING_REF });
-    await refusedCleanup(d, hx, s, staged, item.pr);
-    const again = await d.command(hx, 'batch_reserve', { baseSha: staged.baseSha, members: membersOf(item) });
-    assert.equal(again.state, 'forming', JSON.stringify(again));
-  });
+// 规划 §3.2 第 7 条末项：作废后同成员同 base 再 batch_reserve 要成功。TRAIN_HOSTED_REFUSED 经 batch_cleanup 作废、没有落地记录，
+// 迁移 20261204235000_train_batch_round_v1 的找轮函数遇到这种占用者取 round+1（PLAN-train-hosted-fallback-rework-20261205 三 A）。
+test('托管兜底 7d：TRAIN_HOSTED_REFUSED 作废后同成员同 base 再 batch_reserve 成功（不是 ci_head_lease_completed）：round 2、批号不同', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1907);
+  const staged = await stageRouted(d, hx, item, { stagingRef: HOSTED_STAGING_REF });
+  await refusedCleanup(d, hx, s, staged, item.pr);
+  const again = await d.command(hx, 'batch_reserve', { baseSha: staged.baseSha, members: membersOf(item) });
+  assert.equal(again.state, 'forming', JSON.stringify(again));
+  assert.equal(again.round, 2, JSON.stringify(again));
+  assert.notEqual(again.batchId, staged.batchId, '重组的批号带 round，不同于作废的那批');
+});
