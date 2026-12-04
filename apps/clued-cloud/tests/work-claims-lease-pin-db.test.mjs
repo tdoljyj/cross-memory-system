@@ -145,6 +145,19 @@ test('a PR-authorized claim lives as long as its PR, never past the hard deadlin
       const after=await lease(r);assert.ok(after.left_s<=7200&&after.left_s>7000,JSON.stringify(after));
       committed(await release(r));
     });
+    // Task b29178b1: the refusal names the Task the PR is bound to, so the holder can claim under it at once.
+    await t.test('a PR bound to another Task is refused naming that Task',async()=>{
+      const r1=await claim(await task());committed(await authorize(r1,'7'.repeat(40),9));
+      const r2=await claim(await task());
+      const authsBefore=(await admin.query('select count(*)::int n from clued_private.work_claim_head_authorizations_v1')).rows[0].n;
+      const x=await authorize(r2,'8'.repeat(40),9);
+      assert.equal(x.status,'rejected',JSON.stringify(x));assert.equal(x.error_code,'pr_task_binding_conflict');
+      assert.equal(x.bound_task_id,r1.claim.task_id,JSON.stringify(x));assert.equal(x.bound_scope,'global');
+      assert.equal(x.pr_ref,repo+'#9');
+      assert.equal((await admin.query('select count(*)::int n from clued_private.work_claim_head_authorizations_v1')).rows[0].n,
+        authsBefore,'the refusal adds no authorization row');
+      committed(await releaseHeld(r1));committed(await release(r2));
+    });
   }finally{
     for(const c of clients.reverse())await c.end().catch(()=>{});
     const ownPid=server.process?.pid;
