@@ -216,3 +216,32 @@ test('S9: every reinstall reason install.mjs makes is a reinstall window; the up
   for (const source of [{ reason: OWNER_STOP, requestSha256: '1'.repeat(64) }, { reason: 'ruleset-backstop: X' }, 'PAUSE_RECORD_UNREADABLE', null, { reason: 7 },
     { reason: 'fleet-node-reinstall-g000036-rearm-after-verify' }]) assert.equal(pauseKind(source), 'latch', JSON.stringify(source));
 });
+
+test('S10: deferred latches are deduplicated by reason: a daily backstop rewrite never piles up, later requests are still read', async t => {
+  const { intakePauseRequest } = await import('../src/intake-pause.mjs');
+  const f = await executorFixture(t);
+  await f.ledger.pause({ reason: 'Owner stop A', requestSha256: '1'.repeat(64) });
+  const BACKSTOP = 'ruleset-backstop: STRICT_OFF_WITHOUT_TRAIN';
+  // Two at once (one tick), then one a day for more days than one read takes files (inboxMaxFiles 16).
+  await f.drop(pauseOf(BACKSTOP), 'requests');
+  await f.drop(pauseOf(BACKSTOP), 'requests');
+  for (let d = 0; d < 17; d += 1) {
+    if (d > 0) await f.drop(pauseOf(BACKSTOP), 'requests');
+    assert.equal((await f.exec.tick()).state, 'PAUSED');
+    f.advance(24 * 3_600_000);
+  }
+  assert.equal((await pending(f)).length, 1, 'one deferred request per reason');
+  assert.equal((await receiptsOf(f, 'pause-deferred')).length, 1);
+  assert.equal((await receiptsOf(f, 'pause-already-deferred')).length, 17);
+
+  const intake = await f.drop(Buffer.from(JSON.stringify(intakePauseRequest({ holder: 'owner', minutes: 30, reason: 'S10' }, f.clock))), 'requests');
+  await f.exec.tick();
+  assert.ok(!(await pending(f)).includes(intake), 'a later request is read in the same tick');
+
+  // The deferred one still takes effect once A is lifted.
+  await ownerResume(f, (await f.ledger.paused()).sha256);
+  f.advance(1_000);
+  assert.equal((await f.exec.tick()).state, 'PAUSED');
+  assert.equal((await f.ledger.paused()).value.source.reason, BACKSTOP);
+  assert.deepEqual(await pending(f), []);
+});

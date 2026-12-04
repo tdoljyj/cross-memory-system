@@ -3093,12 +3093,13 @@ Task `32d10618`（信箱原子写）与 Task `463e8148`（companion 少开 wsl.e
 | R 是窗口 | 不叠加，processed；发起方按“别人的暂停”处置 | `pause-not-applied`（带 P 的摘要与 reason） |
 | R 是闩锁，P 是重装窗口 | 顶替：P 的原字节存到 `halts\superseded-<stamp>-<nonce>.json`，`PAUSED.json` 原子替换为 R，processed | `pause-superseded`（带旧 reason、旧摘要） |
 | R 是闩锁，P 是升级器窗口或闩锁 | 延后：请求留在 `requests\`（keep），每个 tick 再读；P 一解除，同一 tick 在排程之前生效；多份按文件名先后逐个生效、逐个解除 | `pause-deferred`，每份请求每个进程只写一次 |
+| 同上，且已有同 reason 的请求在延后 | 已在排队，processed：每个 reason 最多留一份，兜底每天一次的重写不会攒满一次读取的份数（`inboxMaxFiles`），挡住 `requests\` 里后来的请求 | `pause-already-deferred`（带在排那份的摘要） |
 
 - 重装窗口用顶替：它的主人（启动器、return 步、W1、continue）都比对字节，变了就按既有错误码停手；重装会删掉 `requests\`，延后的请求会跟着丢。
 - 升级器窗口用延后：升级器冻结，verify 靠“自己的暂停”跑角色探测；原地升级不删 `requests\`。升级器照常解除自己的暂停，闩锁随即生效。
-- 顶替（`Ledger.supersede`）：当场读字节比对摘要（不符 `PAUSE_CHANGED_SINCE_REVIEW`），只建不覆盖地写归档副本，新记录在同目录临时名下写入并刷盘，一次 rename 替换。任何一步失败都抛出，请求留着（`PAUSE_PERSISTENCE_UNCONFIRMED`），下个 tick 再做。中途崩溃时 `PAUSED.json` 要么旧要么新，不会没有暂停；最多多一份归档副本。
+- 顶替（`Ledger.supersede`）：当场读字节比对摘要（不符 `PAUSE_CHANGED_SINCE_REVIEW`），只建不覆盖地写归档副本，新记录在同目录临时名下写入并刷盘，一次 rename 替换。任何一步失败都抛出，请求留着（`PAUSE_PERSISTENCE_UNCONFIRMED`），服务循环按 `RESIDENT_LOOP_EXCEPTION` 停机（HALT），待 Owner 复位后再做。替换的 rename 目前不重试（`store.mjs` 在升级器冻结副本的导入闭包里，改它会换掉升级器清单）。中途崩溃时 `PAUSED.json` 要么旧要么新，不会没有暂停；最多多一份归档副本。
 - `PAUSED.json` 格式不变（`{at, source:{reason, requestSha256}}`），所有读取方照旧只看整份摘要、reason、requestSha256。第 10 阶段的安全暂停只在未暂停的 tick 里写，不经本分流。
-- 测试：`test/pause-persistence.test.mjs` 的 S1–S9（S3 与 efe16194 的 `install-hold.mjs` 相连，待其合入后补）。
+- 测试：`test/pause-persistence.test.mjs` 的 S1–S10（S10：同 reason 的延后请求只留一份；S3 与 efe16194 的 `install-hold.mjs` 相连，待其合入后补）。
 
 ## 35. 归档保留与瘦身、trivy 缓存回收、C: 余量提醒、无心跳不量 Linux（Task `4aedda54`；Task `018da927` 子项 b、c）
 

@@ -515,8 +515,8 @@ export class ResidentExecutor {
     this.nodeStatus ??= null; // optional disk/memory guard port (nodeResourceRefresh)
     this.ownerReadFailures = new Map();
     this.intakeRequestFailures = new Map();
-    // Deferred pause requests (takePause) whose 'pause-deferred' receipt this process wrote, by request file name.
-    this.pauseDeferred = new Set();
+    // Deferred pause requests (takePause) this process keeps in requests\: file name -> { reason, requestSha256 }.
+    this.pauseDeferred = new Map();
     this.queuePrCheckedAt = new WeakMap();
     this.queuePrUnread = null;
     this.queuePrClockAt = -Infinity;
@@ -1685,7 +1685,9 @@ export class ResidentExecutor {
   //   R a latch, P a reinstall     R takes P's place, P's bytes kept in halts\ ('pause-superseded'): the reinstall's owner compares
   //                                the bytes and stops with its own code, and a reinstall deletes requests\, so R could not wait;
   //   R a latch, P the upgrader's  R waits in requests\ ('keep'; 'pause-deferred' once per request in this process) and is read
-  //   or a latch                   again every tick: it takes effect in the tick P is lifted, before any scheduling, one at a time.
+  //   or a latch                   again every tick: it takes effect in the tick P is lifted, before any scheduling, one at a time;
+  //                                one with the reason of a request already waiting is processed ('pause-already-deferred'), so
+  //                                at most one waits per reason and a daily rewrite (the ruleset backstop) never fills the read.
   // 'processed' or 'keep'. Any write or receipt that fails throws; the caller keeps the request (PAUSE_PERSISTENCE_UNCONFIRMED).
   async takePause(source, name) {
     const current = await this.ledger.paused();
@@ -1709,8 +1711,11 @@ export class ResidentExecutor {
       return 'processed';
     }
     if (!this.pauseDeferred.has(name)) {
+      // Requests are read in name order, so after a restart the oldest waiting one is met (and kept) first.
+      const waiting = [...this.pauseDeferred.values()].find(d => d.reason === source.reason);
+      if (waiting) { await this.receipt('pause-already-deferred', { ...facts, deferredRequestSha256: waiting.requestSha256 }); return 'processed'; }
       await this.receipt('pause-deferred', { ...facts, pausedReason: inForceReason });
-      this.pauseDeferred.add(name);
+      this.pauseDeferred.set(name, { reason: source.reason, requestSha256: source.requestSha256 });
     }
     return 'keep';
   }
