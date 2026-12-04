@@ -127,9 +127,11 @@ export async function hostedVerifyMember({ github, layerOfPaths, repository, mem
   return { ready: true, protectedLayer, protectedPaths: protectedLayer ? packet.paths.filter(file => layerOfPaths([file]) === 'protected') : [] };
 }
 
-// The boarding gate's verdict on one head (戊′, v3 §2.2), every unmet condition at once: -> { lines, failed }. lines are the unmet
+// The boarding gate's verdict on one head (戊′, v3 §2.2), every unmet condition at once: -> { lines, failed, red }. lines are the unmet
 // conditions (none: the head boards); failed is true when one of them is a finished red verdict (the front goes back; a head still
-// waiting for a check, or a draft, stays queued).
+// waiting for a check, or a draft, stays queued). red（caa4e357）records the finished red checks of that kind —
+// [{ check, workflow, runId, attempt, conclusion, jobs: [{ name, url }] }] — for the train-status check (boarding_failed); the admission
+// line never enters it.
 //   - admission: the newest kooyumi-admission-verified check run on the head by the executor App, success;
 //   - each light check of the boarding list (entries grouped by check: one green source suffices, the cutover lists the scaffold's
 //     job too): in the newest pull_request run of the entry's workflow on the head, the job of the entry's name, success. A job of a
@@ -138,6 +140,7 @@ export async function hostedVerifyMember({ github, layerOfPaths, repository, mem
 //   - the PR open and not a draft.
 export function boardingVerdict({ boarding, runs, checks, pull, executorAppId }) {
   const lines = [];
+  const red = [];
   let failed = false;
   const admission = (checks ?? []).filter(c => c?.name === APP_CHECK_NAME && c.app?.id === executorAppId && c.head_sha === pull?.head?.sha)
     .sort((a, b) => b.id - a.id)[0];
@@ -150,16 +153,26 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
     const jobs = entries.map(entry => {
       const run = runs?.[entry.workflow];
       if (entry.app !== ACTIONS_APP_ID || run?.event !== 'pull_request' || !Array.isArray(run.jobs)) return null;
-      return run.jobs.find(job => job?.name === entry.job) ?? null;
-    }).filter(Boolean);
-    if (jobs.some(job => job.status === 'completed' && job.conclusion === 'success')) continue;
-    if (jobs.some(job => job.status !== 'completed')) lines.push(`${check} 未完成`);
-    else if (jobs.length) { lines.push(`${check} 未通过`); failed = true; }
+      return { entry, run, job: run.jobs.find(job => job?.name === entry.job) ?? null };
+    }).filter(row => row?.job);
+    if (jobs.some(({ job }) => job.status === 'completed' && job.conclusion === 'success')) continue;
+    if (jobs.some(({ job }) => job.status !== 'completed')) lines.push(`${check} 未完成`);
+    else if (jobs.length) {
+      // T5/T7（caa4e357）：这一支是确定性红（finished red verdict），除了 lines / failed 之外把红的检查、运行与作业收进 red
+      // （{ check, workflow, runId, attempt, conclusion, jobs: [{ name, url }] }），由状态计划写成 boarding_failed 的运行段。
+      // jobs 只列 completed 非 success 的作业；准入未通过不进 red（上面那一支）。
+      const [{ entry, run, job }] = jobs;
+      lines.push(`${check} 未通过（${job.conclusion}）`);
+      failed = true;
+      red.push({ check, workflow: entry.workflow, runId: run.runId ?? null, attempt: run.runAttempt ?? null, conclusion: job.conclusion ?? null,
+        jobs: jobs.filter(({ job: row }) => row.status === 'completed' && row.conclusion !== 'success')
+          .map(({ job: row }) => ({ name: row.name, url: row.url ?? null })) });
+    }
     else lines.push(`${check} 缺失`);
   }
   if (pull?.state !== 'open') lines.push('PR 未开着');
   else if (pull.draft !== false) lines.push('PR 是草稿');
-  return { lines, failed };
+  return { lines, failed, red };
 }
 
 // train.boardMember (K/ train-maintenance.mjs#observeSharedMember, boarding): the gate on one queued member. An unreadable head waits
@@ -177,9 +190,10 @@ export async function hostedBoardMember({ github, boarding, executorAppId, membe
     ({ runs } = jobs);
     ({ checks } = read);
   } catch { return { ready: false, boarding: true }; }
-  const { lines } = boardingVerdict({ boarding, runs, checks, pull, executorAppId });
-  // lines 随结论带回（块 V1）：入口记进本拍的上车门结论，拍末写进列车状态检查（boarding_wait）；K/ 不读它。
-  return lines.length ? { ready: false, boarding: true, lines } : { ready: true, lines };
+  const { lines, red } = boardingVerdict({ boarding, runs, checks, pull, executorAppId });
+  // lines 随结论带回（块 V1）：入口记进本拍的上车门结论，拍末写进列车状态检查（boarding_wait / boarding_failed）；K/ 不读它。
+  // red（caa4e357）只在 lines 非空那一支带上；ready 那一支照旧不带。
+  return lines.length ? { ready: false, boarding: true, lines, red } : { ready: true, lines };
 }
 
 // The hosted executor joins no first queue itself: the server queues a member when the hosted admission passes.
@@ -257,7 +271,8 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
     boardMember: async input => {
       const verdict = await hostedBoardMember({ github, boarding, executorAppId, ...input });
       if (typeof gate === 'function' && Array.isArray(verdict?.lines)) {
-        try { gate({ pr: input.member.pr, headSha: input.member.headSha, lines: [...verdict.lines] }); } catch { /* 只是显示 */ }
+        try { gate({ pr: input.member.pr, headSha: input.member.headSha, lines: [...verdict.lines],
+          red: Array.isArray(verdict.red) ? verdict.red : [] }); } catch { /* 只是显示 */ }
       }
       return verdict;
     },
@@ -394,7 +409,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
       if (!rejected && TRAIN_PROGRESS_ACTIONS.includes(payload?.action)) progressed.push(payload.action);
     }
   } } : t;
-  const gate = ({ pr, headSha, lines }) => observed.gates.set(`${pr}@${headSha}`, { pr, headSha, lines });
+  const gate = ({ pr, headSha, lines, red }) => observed.gates.set(`${pr}@${headSha}`, { pr, headSha, lines, red });
   const noteReturn = ({ member, changedFiles }) => observed.returnFiles.set(`${member.pr}@${member.headSha}`,
     Array.isArray(changedFiles) ? changedFiles.filter(file => typeof file === 'string') : []);
   try {
