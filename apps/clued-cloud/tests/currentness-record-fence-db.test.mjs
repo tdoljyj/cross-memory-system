@@ -497,6 +497,20 @@ test("record list pages by keyset after authorization and currentness, and repor
     for (const invalid of [[], ["done"], "active", [1]]) {
       await assert.rejects(owner("clued_record_list", { ...historyA, lifecycle_status: invalid }), /invalid_lifecycle_status/);
     }
+    // Closed records are history. Asking the current view for them is refused, never answered with an empty list.
+    const currentA = { level: "project", project_id: projectA, record_type: "task" };
+    for (const closed of [["completed"], ["cancelled"], ["active", "completed"]]) {
+      await assert.rejects(owner("clued_record_list", { ...currentA, lifecycle_status: closed }), /lifecycle_status_requires_history/);
+      await assert.rejects(userList({ ...currentA, lifecycle_status: closed }), /lifecycle_status_requires_history/);
+    }
+    assert.equal((await owner("clued_record_list", { ...currentA, lifecycle_status: ["active"] })).page.total_count, 150);
+    // Notes are not fenced, so their current view has no history to ask for.
+    assert.deepEqual((await owner("clued_record_list", { level: "project", project_id: projectA, record_type: "note",
+      lifecycle_status: ["completed"] })).page, { next_cursor: null, total_count: 0 });
+    // A null cursor or lifecycle_status is the same as none: a caller may pass the last page's next_cursor on.
+    assert.deepEqual(await owner("clued_record_list", { ...historyA, cursor: null, lifecycle_status: null }), pages[0]);
+    assert.equal((await owner("clued_record_list", { level: "project", project_id: projectA, record_type: "log",
+      cursor: null, lifecycle_status: null })).status, "ok");
 
     // A cursor carries a position and the filter it was issued for, never a scope. The Binding below may
     // read Project A only.

@@ -8,6 +8,7 @@
 -- New input (both optional; without them every list answers as before):
 --   cursor            page.next_cursor of the previous page, opaque to the caller.
 --   lifecycle_status  array of active / completed / cancelled: keep only records in one of these.
+-- A JSON null for either is the same as leaving it out, so a caller may pass page.next_cursor on as it is.
 -- New output on every record list (not on record_type=log):
 --   page.total_count  rows the caller may read under this filter, after authorization and currentness.
 --   page.next_cursor  null on the last page.
@@ -19,6 +20,10 @@
 -- account exactly as before, and only then are the position and LIMIT applied (the property of 20260908135500).
 -- A forged position therefore moves within the rows the caller could read anyway. There is no snapshot: when
 -- records change between pages the pages may not add up to total_count, and the caller reads again.
+--
+-- A closed record is history. Without include_history the fence leaves only current state, task and decision
+-- rows, so asking that view for a status other than active is refused (lifecycle_status_requires_history)
+-- instead of answered with an empty list; history is never switched on for the caller.
 --
 -- record_type=log is not paged by this cursor (cursor_unsupported_for_type) and has no lifecycle status
 -- (lifecycle_status_unsupported_for_type); its answer is unchanged.
@@ -42,6 +47,8 @@ declare
   v_rows jsonb;
   v_include_history boolean:=coalesce((p_input->>'include_history')::boolean,false);
   v_fenced boolean;
+  v_has_cursor boolean:=coalesce(jsonb_typeof(p_input->'cursor'),'null')<>'null';
+  v_has_statuses boolean:=coalesce(jsonb_typeof(p_input->'lifecycle_status'),'null')<>'null';
   v_statuses text[];
   v_filter_digest text;
   v_cursor jsonb;
@@ -55,13 +62,13 @@ begin
   if p_user_id is null then raise exception 'account_required' using errcode='28000'; end if;
   if v_level not in ('global','project') then raise exception 'invalid_record_level' using errcode='22023'; end if;
   if v_type not in ('note','state','task','decision','archive','log') then raise exception 'invalid_record_type' using errcode='22023'; end if;
-  if v_type='log' and p_input ? 'cursor' then
+  if v_type='log' and v_has_cursor then
     raise exception 'cursor_unsupported_for_type' using errcode='22023';
   end if;
-  if v_type='log' and p_input ? 'lifecycle_status' then
+  if v_type='log' and v_has_statuses then
     raise exception 'lifecycle_status_unsupported_for_type' using errcode='22023';
   end if;
-  if p_input ? 'lifecycle_status' then
+  if v_has_statuses then
     if jsonb_typeof(p_input->'lifecycle_status')<>'array'
        or jsonb_array_length(p_input->'lifecycle_status')=0
        or exists(select 1 from jsonb_array_elements(p_input->'lifecycle_status') e
@@ -72,7 +79,7 @@ begin
     select array_agg(distinct e.value order by e.value) into v_statuses
       from jsonb_array_elements_text(p_input->'lifecycle_status') e;
   end if;
-  if p_input ? 'cursor' then
+  if v_has_cursor then
     -- base64url of {"f":filter digest,"p":priority,"u":updated_at,"i":id}; anything else is not a cursor.
     begin
       if jsonb_typeof(p_input->'cursor')<>'string' then raise exception 'invalid_cursor'; end if;
@@ -200,15 +207,18 @@ begin
     return jsonb_build_object('status','ok','level',v_level,'record_type',v_type,'project_id',v_effective_project_id,'records',v_rows);
   end if;
 
+  -- The fence decides which state, task and decision rows are current; notes, the archive view and an explicit
+  -- history read are not fenced (unchanged).
+  v_fenced:=not v_include_history and v_type not in ('note','archive');
+  if v_fenced and v_statuses<>array['active']::text[] then
+    raise exception 'lifecycle_status_requires_history' using errcode='22023';
+  end if;
   v_filter_digest:=encode(sha256(convert_to(jsonb_build_object(
     'user_id',p_user_id,'level',v_level,'project_id',v_effective_project_id,'record_type',v_type,
     'include_history',v_include_history,'lifecycle_status',v_statuses)::text,'UTF8')),'hex');
   if v_cursor is not null and v_cursor->>'f' is distinct from v_filter_digest then
     raise exception 'cursor_filter_mismatch' using errcode='22023';
   end if;
-  -- The fence decides which state, task and decision rows are current; notes, the archive view and an explicit
-  -- history read are not fenced (unchanged).
-  v_fenced:=not v_include_history and v_type not in ('note','archive');
 
   -- `readable` is the position of every row this caller may read under the filter: authorization, level, type,
   -- status and the currentness fence, with no cursor and no LIMIT. total_count counts it; the page is cut from it
