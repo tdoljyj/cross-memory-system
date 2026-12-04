@@ -2,7 +2,7 @@
 // 规则用例通过 deps 注入替身；CLI 用例起真脚本的子进程验证输出形状；时钟清单用例建一个 git 夹具走真实计划器。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -414,4 +414,45 @@ test('只改欠账清单、win32 计划器跑完无用例：mode=empty，不整�
   assert.equal(plan.mode, 'empty');
   assert.deepEqual(plan.groups, []);
   assert.deepEqual(plan.parts, []);
+});
+
+// Task 1857d234（PLAN-affected-plan-stdout-20261205）：CI 运行 47404597478 里 PR 落后 main、main 新增了套件点名的测试文件，
+// 候选检出和候选清单都没有它，选择器对它打 ::notice；打进 stdout 后，工作流把整段 stdout 当计划 JSON 解析失败。
+// 修前必红：候选树是最小 git 仓库，自带的选择器不列任何命令，于是可信清单点名的文件全都“从清单和检出同时移除”；
+// 以子进程跑真脚本，stdout 必须整段是计划 JSON，诊断（含 ::notice）只进 stderr。
+test('CLI：选择器对候选缺失文件的 ::notice 不进 stdout，stdout 整段是计划 JSON', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'affected-plan-stdout-'));
+  try {
+    const root = path.join(dir, 'candidate');
+    const run = (args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false',
+      '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    mkdirSync(path.join(root, 'scripts/ci'), { recursive: true });
+    execFileSync('git', ['init', '-q', root]);
+    writeFileSync(path.join(root, 'scripts/ci/ci-required-selection.mjs'), 'export const SUITE_COMMANDS = {};\nexport const SUITES = {};\n');
+    run(['add', '-A']);
+    run(['commit', '-q', '--no-verify', '-m', 'base']);
+    run(['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    mkdirSync(path.join(root, path.dirname(SRC)), { recursive: true });
+    writeFileSync(path.join(root, SRC), 'export const a = 1;\n');
+    run(['add', '-A']);
+    run(['commit', '-q', '--no-verify', '-m', 'change']);
+    const list = path.join(dir, 'files.txt');
+    writeFileSync(list, SRC + '\n');
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+      !/^(GITHUB_|CI_|CLUED_CI_|CLUED_TRAIN_|CLUED_SHARD_)/.test(name) && name !== 'RUNNER_TEMP'));
+    const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'affected-plan.mjs');
+    const child = spawnSync(process.execPath, [script, '--platform', 'linux', '--root', root, '--files-from', list],
+      { encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024 });
+    assert.equal(child.status, 0, child.stderr);
+    // 场景确实触发了选择器的诊断，否则本例不证明任何事。
+    assert.match(child.stdout + child.stderr, /::notice title=[^:]+::.+候选已从清单和检出同时移除/);
+    let json;
+    assert.doesNotThrow(() => { json = JSON.parse(child.stdout); }, `stdout 不是整段 JSON：\n${child.stdout.slice(0, 2000)}`);
+    assert.ok(['targeted', 'fallback'].includes(json.mode), json.mode);
+    assert.ok(json.matrix.include.length > 0);
+    assert.doesNotMatch(child.stdout, /::notice/);
+    assert.match(child.stderr, /::notice title=[^:]+::.+候选已从清单和检出同时移除/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

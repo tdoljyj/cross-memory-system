@@ -9,9 +9,10 @@
 // Cleanup is best effort and never throws: when a directory still cannot be
 // removed it logs one line, deletes whatever can be deleted so no large
 // directory is left behind, and returns false. It never kills a process: the
-// postmaster is stopped by the library, and its exit is confirmed by the exact
-// pid of the child this process started (postmaster.pid is not trusted; on
-// Windows the library's taskkill leaves a stale one behind).
+// postmaster is stopped by the instance's stop() (the library's SIGINT; on
+// Windows pg_ctl stop, see pg-cluster-fixture.mjs), and its exit is confirmed by
+// the exact pid server.process names (the library's own child; on Windows the
+// postmaster's pid, read once at start), never by re-reading postmaster.pid.
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
@@ -26,7 +27,10 @@ export const EPHEMERAL_POSTGRES_FLAGS = Object.freeze([
   '-c', 'synchronous_commit=off',
   '-c', 'full_page_writes=off',
 ]);
-export const EPHEMERAL_INITDB_FLAGS = Object.freeze(['--no-sync']);
+// UTF8 in the C locale on every machine (task 976a131c): left to itself initdb takes both from the machine, and the hosted
+// Windows runner's English_United States.1252 gave WIN1252, which cannot hold the migrations' Chinese text. The C locale
+// takes any encoding on Windows and Linux alike (PostgreSQL docs, Locale Support; --no-locale is the same as --locale=C).
+export const EPHEMERAL_INITDB_FLAGS = Object.freeze(['--no-sync', '--encoding=UTF8', '--locale=C']);
 
 export const CLEANUP_DEFAULTS = Object.freeze({
   attempts: 8, // outer attempts, each with fs.rm's own retries

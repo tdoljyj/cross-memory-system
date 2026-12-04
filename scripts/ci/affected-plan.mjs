@@ -197,6 +197,9 @@ async function main(argv) {
     ? readFileSync(filesFrom, 'utf8')
     : execFileSync('git', ['diff', '--name-only', `${base ?? 'origin/main'}...HEAD`], { cwd: root, encoding: 'utf8' });
   const files = lines.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  // stdout 只承载计划 JSON（工作流把整段 stdout 当计划解析，Task 1857d234）：计划期间下游的诊断（如选择器对候选缺失文件的
+  // ::notice，默认 console.log）一律改写 stderr。
+  console.log = console.error;
   const plan = await affectedPlan({ files, platform, root });
   const include = [];
   plan.parts.forEach((part, at) => {
@@ -204,7 +207,7 @@ async function main(argv) {
       include.push({ part: at + 1, suite: entry.suite, files: entry.files ?? '*', ...(entry.shard ? { shard: entry.shard } : {}), seconds: plan.partSeconds[at] });
     }
   });
-  console.log(JSON.stringify({ matrix: { include }, mode: plan.mode, reasons: plan.reasons, graphMs: plan.graphMs }));
+  process.stdout.write(JSON.stringify({ matrix: { include }, mode: plan.mode, reasons: plan.reasons, graphMs: plan.graphMs }) + '\n');
 }
 if (import.meta.main) {
   main(process.argv.slice(2)).catch((e) => { console.error(e.stack || String(e)); process.exit(1); });

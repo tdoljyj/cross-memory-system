@@ -2204,12 +2204,14 @@ test('every job of any workflow that can run a suite needing application depende
   const third = 'name: third\non:\n  pull_request:\njobs:\n  other:\n    runs-on: [self-hosted, Linux]\n    steps:\n'
     + '      - name: Run\n        run: node trusted/scripts/ci/ci-required-selection.mjs --run pinned-registries --root candidate\n';
   assert.deepEqual(appDependencyFindings('third.yml', third), [`third.yml other: can run pinned-registries, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`]);
-  // A job on a GitHub-hosted image label is classified by that label: windows-2025 runs only the Windows suites (none needs
-  // the application dependencies), ubuntu-24.04 runs the Linux ones and is held to the step (Task 04f9b91b).
+  // A job on a GitHub-hosted image label is classified by that label: windows-2025 runs only the Windows suites (of them
+  // only fleet-contract needs the application dependencies, task 976a131c), ubuntu-24.04 runs the Linux ones; each is held
+  // to the step for what it can run (Task 04f9b91b).
   const hosted = (label) => 'name: hosted\non:\n  pull_request:\njobs:\n  suites:\n    runs-on: ' + label + '\n    steps:\n'
     + '      - name: Run\n        run: node trusted/scripts/ci/ci-required-selection.mjs --run-selected ci-suites --root candidate\n';
-  assert.deepEqual(appDependencyFindings('hosted.yml', hosted('windows-2025')), []);
-  assert.deepEqual(appDependencyFindings('hosted.yml', hosted('[self-hosted, Windows, X64]')), []);
+  const windowsFinding = [`hosted.yml suites: can run fleet-contract, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`];
+  assert.deepEqual(appDependencyFindings('hosted.yml', hosted('windows-2025')), windowsFinding);
+  assert.deepEqual(appDependencyFindings('hosted.yml', hosted('[self-hosted, Windows, X64]')), windowsFinding);
   assert.deepEqual(appDependencyFindings('hosted.yml', hosted('ubuntu-24.04')), [`hosted.yml suites: can run pinned-registries, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`]);
   // The marker reaches the suites' processes through the environment the selection gives them.
   assert.equal(selection.testEnv({ [selection.APP_DEPS_MARKER]: '1' })[selection.APP_DEPS_MARKER], '1');
@@ -3235,10 +3237,13 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
   assert.match(job, /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected ci-suites --root candidate \$\{\{ strategy\.job-total > 1 && format\('--shard \{0\}\/\{1\}', matrix\.shard, strategy\.job-total\) \|\| '' \}\}\n {10}\$status = \$LASTEXITCODE\n[\s\S]*? {10}exit \$status\n/);
   assert.match(job, /"terminal_\$\{\{ matrix\.shard \}\}=\$\(\$status -eq 86\)"/);
   // Resolve the base, export its trusted files locally, on a hosted machine prepare the declared Git and warm the
-  // analysis cache as hosted-required.yml does (task 5f2ab233), and run the selection's own entry point.
+  // analysis cache as hosted-required.yml does (task 5f2ab233), install what the selected suites need, and run the
+  // selection's own entry point.
   assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}run: /g)].map((m) => m[1]),
     ['Resolve push baseline before loading trusted commands', 'Export the trusted base (selection and commands)',
       'Prepare declared Git', 'Warm the default PowerShell module analysis cache',
+      // Task 976a131c: the application dependencies a selected Windows suite needs (fleet-contract), as clued-required-tests.yml.
+      'Select suites', APP_DEPS_STEP,
       'Select and run the suites declared for Windows', 'Confirm merge train test failure'], 'only the trusted selection flow runs');
   assert.match(job, /failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n\s+github\.event_name == 'push' && github\.ref == 'refs\/heads\/clued-train\/staging'/);
   // Only the auxiliary steps may fail without failing the job: the cache warm-up and keeping the flaky record (庚′ 尾段).
