@@ -2197,12 +2197,14 @@ test('every job of any workflow that can run a suite needing application depende
   const third = 'name: third\non:\n  pull_request:\njobs:\n  other:\n    runs-on: [self-hosted, Linux]\n    steps:\n'
     + '      - name: Run\n        run: node trusted/scripts/ci/ci-required-selection.mjs --run pinned-registries --root candidate\n';
   assert.deepEqual(appDependencyFindings('third.yml', third), [`third.yml other: can run pinned-registries, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`]);
-  // A job on a GitHub-hosted image label is classified by that label: windows-2025 runs only the Windows suites (none needs
-  // the application dependencies), ubuntu-24.04 runs the Linux ones and is held to the step (Task 04f9b91b).
+  // A job on a GitHub-hosted image label is classified by that label: windows-2025 runs only the Windows suites (of them
+  // only fleet-contract needs the application dependencies, task 976a131c), ubuntu-24.04 runs the Linux ones; each is held
+  // to the step for what it can run (Task 04f9b91b).
   const hosted = (label) => 'name: hosted\non:\n  pull_request:\njobs:\n  suites:\n    runs-on: ' + label + '\n    steps:\n'
     + '      - name: Run\n        run: node trusted/scripts/ci/ci-required-selection.mjs --run-selected ci-suites --root candidate\n';
-  assert.deepEqual(appDependencyFindings('hosted.yml', hosted('windows-2025')), []);
-  assert.deepEqual(appDependencyFindings('hosted.yml', hosted('[self-hosted, Windows, X64]')), []);
+  const windowsFinding = [`hosted.yml suites: can run fleet-contract, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`];
+  assert.deepEqual(appDependencyFindings('hosted.yml', hosted('windows-2025')), windowsFinding);
+  assert.deepEqual(appDependencyFindings('hosted.yml', hosted('[self-hosted, Windows, X64]')), windowsFinding);
   assert.deepEqual(appDependencyFindings('hosted.yml', hosted('ubuntu-24.04')), [`hosted.yml suites: can run pinned-registries, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`]);
   // The marker reaches the suites' processes through the environment the selection gives them.
   assert.equal(selection.testEnv({ [selection.APP_DEPS_MARKER]: '1' })[selection.APP_DEPS_MARKER], '1');

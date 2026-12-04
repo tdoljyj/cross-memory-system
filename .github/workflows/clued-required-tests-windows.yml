@@ -242,7 +242,7 @@ jobs:
           exit 0
       # Task 976a131c: the fleet node contract (fleet-contract, Windows only) runs on embedded PostgreSQL and needs
       # apps/clued-cloud's dependencies (SUITE_APP_DEPENDENCIES). The same two steps as clued-required-tests.yml: the trusted
-      # selection writes app_deps, and the reviewed script installs them (ci-deps.mjs, offline from this host's npm cache;
+      # selection writes app_deps, and the reviewed script installs them (ci-deps.mjs, offline from this host's package cache;
       # it prepares the cache only when the lockfile's packages are missing) and sets the marker. A selection without
       # app_deps installs nothing. Both run every time (the execution proof requires each registered step to succeed).
       - name: Select suites
