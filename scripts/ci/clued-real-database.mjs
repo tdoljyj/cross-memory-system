@@ -12,8 +12,10 @@
 //    pgTAP files, as clued-g4-database.yml runs them (Supabase CLI 2.115.0), and the PostgreSQL 17 backup coverage test
 //    (the files named on the command line) on the same image digest.
 // 3. --cleanup, whatever failed, and the checkout's config.toml restored. On a GitHub-hosted runner (RUNNER_ENVIRONMENT
-//    exactly github-hosted, which test-env.mjs passes) neither: the machine is thrown away after the job (p90 §3.6). Any
-//    other value, or none, cleans: slower at worst, nothing left on a self-hosted node.
+//    exactly github-hosted, which test-env.mjs passes) the cleanup is skipped: the docker containers and volumes are read by
+//    nobody after this command and the machine is thrown away after the job (p90 §3.6). The checkout is not: later commands of
+//    the same job read it, so its config.toml is written back on every runner. Any other value, or none, cleans: slower at
+//    worst, nothing left on a self-hosted node.
 //
 // Nothing that did not run passes: before it exits, the run checks that all three checks said they ran, and fails when
 // one did not, whatever else passed. A failure of the host (no Docker, the image not pulled after 3 attempts, the start
@@ -224,7 +226,7 @@ export async function realDatabase({ argv = process.argv.slice(2), env = process
         infrastructure(`clued-g4-fresh-start.mjs --cleanup ${exitText(cleanup.status)}; what is left is in ${marker}`);
       }
     }
-    if (config !== null && !hosted) writeFileSync(path.join(root, CONFIG), config);
+    if (config !== null) writeFileSync(path.join(root, CONFIG), config);
     // The marker of a failed cleanup says what is left; otherwise nothing of this run stays behind.
     if (work && !keep) rmSync(work, { recursive: true, force: true });
   }
