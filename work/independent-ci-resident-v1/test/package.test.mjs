@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { PACKAGE_CONTRACT, UPGRADER_CONFIG_CONTRACT, buildPackage, importClosure, upgraderCopy } from '../tools/build-package.mjs';
 import * as packageTool from '../tools/build-package.mjs';
 import { selectSuites } from '../../../scripts/ci/ci-required-selection.mjs';
@@ -130,6 +132,102 @@ async function inputs(t) {
   await fs.writeFile(bundle, 'a git bundle stand-in');
   return { root, node, record, profile, policyInput, policyFile, companionFile, upgraderConfigFile, bundle };
 }
+
+// Eval is the child entry point, so importing a packaged entry only links and evaluates its module.
+const importGeneration = String.raw`
+  import { readdirSync, realpathSync } from 'node:fs';
+  import { registerHooks } from 'node:module';
+  import path from 'node:path';
+  import { fileURLToPath, pathToFileURL } from 'node:url';
+
+  const root = realpathSync(process.argv[1]);
+  const relative = url => path.relative(root, fileURLToPath(url));
+  function requireInside(url, parent, specifier) {
+    const rel = relative(url);
+    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+      throw new Error('PACKAGE_IMPORT_OUTSIDE_GENERATION: ' + relative(parent) + ' -> ' + specifier);
+    }
+  }
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const parent = context.parentURL;
+      if (parent?.startsWith('file:') && (specifier.startsWith('./') || specifier.startsWith('../'))) {
+        requireInside(new URL(specifier, parent), parent, specifier);
+      }
+      const resolved = nextResolve(specifier, context);
+      if (resolved.url.startsWith('file:')) requireInside(resolved.url, parent, specifier);
+      return resolved;
+    },
+    load(url, context, nextLoad) {
+      const loaded = nextLoad(url, context);
+      if (url.startsWith('file:') && loaded.format === 'module') {
+        // Include literal dynamic imports in functions that are deliberately not called here.
+        for (const [, , specifier] of String(loaded.source).matchAll(/\bimport\s*\(\s*(['"\x60])(\.{1,2}\/[^'"\x60\\]*)\1\s*[,)]/g)) {
+          requireInside(new URL(specifier, url), url, specifier);
+        }
+      }
+      return loaded;
+    },
+  });
+
+  const modules = readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() && entry.name.endsWith('.mjs'))
+    .map(entry => path.join(entry.parentPath, entry.name)).sort();
+  for (const file of modules) {
+    try {
+      await import(pathToFileURL(file).href);
+    } catch (error) {
+      throw new Error(path.relative(root, file) + ': ' + (error.code ? error.code + ': ' : '') + error.message, { cause: error });
+    }
+  }
+  console.log('Imported ' + modules.length + ' modules');
+`;
+
+async function checkGenerationImports(runtime, generation) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !['NODE_OPTIONS', 'NODE_PATH'].includes(key.toUpperCase())));
+  const { stdout } = await promisify(execFile)(runtime, ['--input-type=module', '--eval', importGeneration, generation],
+    { cwd: generation, env, windowsHide: true });
+  assert.match(stdout, /^Imported [1-9][0-9]* modules\r?\n$/);
+}
+
+test('installed generations import every module with their packaged runtime', async t => {
+  const i = await inputs(t);
+  const out = path.join(i.root, 'pkg');
+  const built = await buildPackage({ out, policyFile: i.policyFile, companionFile: i.companionFile, nodeExe: process.execPath,
+    recordDir: i.record, freshInstall: true, upgraderConfigFile: i.upgraderConfigFile });
+  const pkg = JSON.parse(await fs.readFile(path.join(out, 'package-manifest.json'), 'utf8'));
+  const installed = path.join(i.root, 'installed');
+  for (const file of pkg.files) {
+    const target = path.join(installed, ...file.target.split('\\'));
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.copyFile(path.join(out, ...file.path.split('/')), target);
+  }
+  await checkGenerationImports(path.join(installed, 'runtime', 'node.exe'), path.join(installed, 'resident', built.residentManifestSha256));
+  await checkGenerationImports(path.join(installed, 'upgrader', 'runtime', 'node.exe'), path.join(installed, 'upgrader', built.upgraderManifestSha256));
+  // The installer also runs the fingerprint helper in a scratch directory with only the tool and Node.
+  const fingerprintWork = path.join(i.root, 'fingerprint');
+  await fs.mkdir(fingerprintWork);
+  await fs.copyFile(path.join(out, 'resident', 'tools', 'secret-fingerprint.mjs'), path.join(fingerprintWork, 'secret-fingerprint.mjs'));
+  const fingerprintNode = path.join(fingerprintWork, 'node.exe');
+  await fs.copyFile(path.join(out, 'runtime', 'node.exe'), fingerprintNode);
+  await checkGenerationImports(fingerprintNode, fingerprintWork);
+});
+
+test('generation import check rejects missing modules, existing outside modules and lazy relative escapes', async t => {
+  const root = await tempRoot(t);
+  const generation = path.join(root, 'generation');
+  await fs.mkdir(generation);
+  await fs.writeFile(path.join(root, 'outside.mjs'), 'export const value = 1;\n');
+  const entry = path.join(generation, 'entry.mjs');
+  for (const [source, error] of [
+    ["import './missing.mjs';", /entry\.mjs: ERR_MODULE_NOT_FOUND/],
+    ["export { value } from '../outside.mjs';", /PACKAGE_IMPORT_OUTSIDE_GENERATION: entry\.mjs -> \.\.\/outside\.mjs/],
+    ["export const deferred = () => import('../outside.mjs');", /PACKAGE_IMPORT_OUTSIDE_GENERATION: entry\.mjs -> \.\.\/outside\.mjs/],
+  ]) {
+    await fs.writeFile(entry, source);
+    await assert.rejects(checkGenerationImports(process.execPath, generation), { stderr: error });
+  }
+});
 
 // DESIGN §41.9 step 4: the train mode is one fleet value. The generic upgrade hands each node's installed policy back to build-package
 // unchanged (rollout/fleet/install.mjs#configInputsFor), so the mode a node was first installed with stayed for good (2026-11-14:
@@ -267,10 +365,12 @@ test('package /4 for a fresh install: the upgrader copy, host source, node and c
 });
 
 // D2c 裁定 B1：续期合同的单一来源在服务端，常驻树里的同名合同会导致构建被拒。
-// 续期合同与两个自拉模块按 RESIDENT_EXTERNAL 的顺序追加，三处来源的变更均选中节点套件。
+// 外部条目按 RESIDENT_EXTERNAL 的顺序追加，各来源的变更均选中节点套件。
 test('常驻包按顺序追加外部条目，变更来源即选中节点套件，重复续期合同被拒', async t => {
   const external = [
     { path: 'windows/ci-connection-renew.contract.json', source: SERVER_CONTRACT },
+    { path: 'windows/fleet-file-locks.ps1', source: 'work/independent-ci-resident-v1/reinstall/tools/file-locks.ps1' },
+    { path: 'rollout/fleet/delivery-assets.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/delivery-assets.mjs' },
     { path: 'rollout/fleet/fetch.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/fetch.mjs' },
     { path: 'rollout/fleet/tar.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/tar.mjs' },
   ];
@@ -298,7 +398,7 @@ test('常驻包按顺序追加外部条目，变更来源即选中节点套件�
   const rows = manifest.files.filter(f => f.path === 'windows/ci-connection-renew.contract.json');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].sha256, sha256(await fs.readFile(server)), '树里的服务端文件就是包内合同');
-  assert.deepEqual(manifest.files.slice(-3), externalRows, '三条外部条目按表中顺序追加');
+  assert.deepEqual(manifest.files.slice(-external.length), externalRows, '外部条目按表中顺序追加');
   assert.match(built.residentManifestSha256, /^[0-9a-f]{64}$/);
   await fs.copyFile(server, path.join(res, 'windows', 'ci-connection-renew.contract.json'));
   await assert.rejects(build('pkg-duplicate'), { code: 'PACKAGE_RESIDENT_DUPLICATE' });

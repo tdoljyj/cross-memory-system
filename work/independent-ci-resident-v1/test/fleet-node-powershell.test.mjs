@@ -5,10 +5,17 @@
 // (ci-required-selection.mjs RESIDENT_AND_SOURCE). They need Windows (Windows PowerShell 5.1, Windows paths): on Linux this file is
 // skipped by name.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { SOURCE_PATHS, sourceFiles } from '../../actions-hosted-migration/independent-ci-v1/test/resident-v2-fixtures.mjs';
+import { firstInstallKitOf } from '../rollout/fleet/install.mjs';
+import { fleetFacts, nodeSite } from '../rollout/fleet/test/fleet-fixtures.mjs';
 import { FLEET_TESTS, POWERSHELL, RES, childEnv, skip, tail } from './fleet-node-fixtures.mjs';
 
 const psLiteral = value => `'${String(value).replaceAll("'", "''")}'`;
@@ -21,26 +28,65 @@ exit $testExit`;
   const invocation = prelude
     ? ['-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')]
     : ['-File', script, ...extra];
-  const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...invocation],
-    { cwd: RES, env: childEnv(), encoding: 'utf8', maxBuffer: 1 << 26, windowsHide: true, timeout: 900_000 });
-  assert.ifError(r.error);
-  const last = String(r.stdout ?? '').trim().split(/\r?\n/).at(-1) ?? '';
-  let verdict = null;
-  try { verdict = JSON.parse(last); } catch { verdict = null; }
-  return { status: r.status, verdict, out: `${tail(r.stdout)}\n${tail(r.stderr, 3000)}` };
+  return new Promise((resolve, reject) => {
+    execFile(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...invocation],
+      { cwd: RES, env: childEnv(), encoding: 'utf8', maxBuffer: 1 << 26, windowsHide: true, timeout: 900_000 }, (error, stdout, stderr) => {
+        if (error && typeof error.code !== 'number') { reject(error); return; }
+        let verdict = null;
+        try { verdict = JSON.parse(stdout.trim().split(/\r?\n/).at(-1)); } catch { /* reported below */ }
+        resolve({ status: error?.code ?? 0, verdict, out: `${tail(stdout)}\n${tail(stderr, 3000)}` });
+      });
+  });
 }
 
-test('rollout/fleet/test/test-bootstrap.ps1: the bootstrap\'s offline checks pass', { skip, timeout: 900_000 }, () => {
-  const r = powershellFile(path.join(FLEET_TESTS, 'test-bootstrap.ps1'));
-  assert.equal(r.status, 0, r.out);
-  assert.equal(r.verdict?.status, 'BOOTSTRAP_PURE_TESTS_PASSED', r.out);
+test('rollout/fleet/test/test-bootstrap.ps1: the bootstrap\'s offline checks pass', { skip, timeout: 900_000 }, async t => {
+  // The same producer as the release kit, with a Source closure sized like the field kit.
+  const paths = Array.from({ length: 215 }, (_, i) => `scripts/ci/fixture-source-${i}.mjs`);
+  const template = await nodeSite(t, 'a', fleetFacts(), { recordSourceFiles: sourceFiles([...SOURCE_PATHS, ...paths]) });
+  const kitFile = path.join(template.dir, 'fleet-node-g000028.first-install-kit.json');
+  const kitBytes = Buffer.from(JSON.stringify(await firstInstallKitOf({ root: template.root })));
+  assert.ok(kitBytes.length >= 200_000 && kitBytes.length <= 300_000, `kit size: ${kitBytes.length} bytes`);
+  fs.writeFileSync(kitFile, kitBytes);
+  const rpc = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const scenario = url.searchParams.get('scenario');
+    const first = url.searchParams.get('attempt') === '1';
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const input = JSON.parse(body).p_input;
+    res.setHeader('Content-Type', 'application/json');
+    if (scenario === 'persistent' || (scenario === 'recover' && first)) {
+      res.writeHead(500, { 'Proxy-Status': 'PostgREST; error=57014' });
+      res.end('{}');
+    } else if (scenario === 'body-code' && first) {
+      res.writeHead(400);
+      res.end('{"code":"57014"}');
+    } else if (scenario === 'denied') {
+      res.writeHead(401);
+      res.end('{"code":"PGRST301"}');
+    } else if (first && ['408', '429', '503'].includes(scenario)) {
+      res.writeHead(Number(scenario));
+      res.end('{}');
+    } else {
+      res.end(JSON.stringify({ status: 'ok', node_id: input.node_id, binding_generation: input.binding_generation,
+        grant_id: '73f65562-5419-4ca8-bff0-8783ebb1b0d2', has_other_healthy: true, install_ready: false }));
+    }
+  }).listen(0, '127.0.0.1');
+  t.after(() => rpc.close());
+  await once(rpc, 'listening');
+  const rpcUrl = `http://127.0.0.1:${rpc.address().port}`;
+  const r = powershellFile(path.join(FLEET_TESTS, 'test-bootstrap.ps1'), ['-ReinstallKit', kitFile, '-RpcFixtureUrl', rpcUrl]);
+  const { status, verdict, out } = await r;
+  assert.equal(status, 0, out);
+  assert.equal(verdict?.status, 'BOOTSTRAP_PURE_TESTS_PASSED', out);
+  t.diagnostic(`BOOTSTRAP_PURE_TESTS_PASSED (${verdict.checks} checks), reinstall kit ${kitBytes.length} bytes`);
 });
 
 // Model both kinds of runner without inspecting or changing the actual host. An installed service's SID and root ACE exist
 // even if sc returns no usable SID (the failure seen on company-win-01). Every attempted probe is recorded and fails the test.
 const residentSid = 'S-1-5-80-692288205-3332018704-1695520346-2980220175-3625982629';
 for (const host of ['clean', 'resident-installed', 'resident-installed-sc-unavailable']) {
-  test(`windows/test-first-install-host.ps1: offline checks ignore ${host}, none skipped`, { skip, timeout: 900_000 }, t => {
+  test(`windows/test-first-install-host.ps1: offline checks ignore ${host}, none skipped`, { skip, timeout: 900_000 }, async t => {
     const installed = host !== 'clean';
     const sddl = 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' + (installed ? `(A;;0x120080;;;${residentSid})` : '');
     const scOutput = host.endsWith('sc-unavailable') ? '[SC] OpenSCManager FAILED 5: Access is denied.'
@@ -62,7 +108,7 @@ function global:Get-Service {
   $global:HostProbeCalls.Add('Get-Service')
   ${installed ? `[pscustomobject]@{ Name = 'CluedCIResident'; Status = 'Running'; Sid = '${residentSid}' }` : ''}
 }`;
-    const r = powershellFile(path.join(RES, 'windows', 'test-first-install-host.ps1'), ['-Node', process.execPath], prelude);
+    const r = await powershellFile(path.join(RES, 'windows', 'test-first-install-host.ps1'), ['-Node', process.execPath], prelude);
     assert.equal(r.status, 0, r.out);
     assert.equal(r.verdict?.status, 'FIRST_INSTALL_HOST_PURE_TESTS_PASSED', r.out);
     assert.equal(r.verdict?.skipped, null, r.out);
@@ -91,6 +137,29 @@ function hostScriptLines(body) {
   assert.ifError(r.error);
   return { status: r.status, lines: String(r.stdout ?? '').split(/\r?\n/).filter(l => l.trim()), out: `${tail(r.stdout)}\n${tail(r.stderr, 3000)}` };
 }
+
+test('preserved credential asks for a protected file before writing any bytes', { skip }, () => {
+  const r = hostScriptLines(`
+$root = Join-Path $env:TEMP ('fleet-acl-' + [Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($root)
+try {
+  $source = Join-Path $root 'source'
+  $target = Join-Path $root 'target'
+  [IO.File]::WriteAllText($source, 'synthetic-carrier')
+  $create = {
+    param($file, $acl)
+    $sids = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object)
+    if (-not $acl.AreAccessRulesProtected -or ($sids -join ',') -cne 'S-1-5-18,S-1-5-32-544' -or
+        [IO.File]::Exists($file) -or [IO.File]::Exists($target)) { throw 'FLEET_TEST_INSECURE_CREATION' }
+    [IO.File]::Open($file, 'CreateNew', 'Write', 'None')
+  }
+  Copy-PreservedCredential $source $target $create
+  if ([IO.File]::ReadAllText($target) -cne 'synthetic-carrier') { throw 'FLEET_TEST_COPY_INCOMPLETE' }
+  '{"status":"protected-copy"}'
+} finally { [IO.Directory]::Delete($root,$true) }`);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(JSON.parse(r.lines.at(-1)).status, 'protected-copy');
+});
 
 test('windows/first-install-host.ps1 under Windows PowerShell 5.1: its lines carry cmdlet output', { skip, timeout: 900_000 }, () => {
   const steps = hostScriptLines(`
@@ -172,6 +241,159 @@ function psLines(command) {
   assert.ifError(r.error);
   return { status: r.status, lines: String(r.stdout ?? '').split(/\r?\n/).filter(l => l.trim()), out: `${tail(r.stdout)}\n${tail(r.stderr, 3000)}` };
 }
+
+// Dot-source the real prerequisite step without entering install, and substitute a loopback download server.
+const prereqBody = 'pinned prerequisite bytes';
+const prereqHash = createHash('sha256').update(prereqBody).digest('hex');
+async function downloadPrereq(serve, { sha256 = prereqHash, bytes = prereqBody.length, local = false } = {}) {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'bootstrap-prereq-'));
+  const dest = path.join(work, 'dest');
+  const waitLog = path.join(work, 'retry-waits.txt');
+  const ranges = [];
+  const server = http.createServer((req, res) => {
+    ranges.push(req.headers.range ?? null);
+    serve(ranges.length, req.headers.range, res);
+  });
+  try {
+    fs.mkdirSync(dest);
+    if (local) fs.writeFileSync(path.join(work, 'fixture.zip'), prereqBody);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const boot = path.join(RES, 'rollout', 'fleet', 'bootstrap.ps1');
+    const command = `
+$ProgressPreference = 'SilentlyContinue'
+. ${psLiteral(boot)} -From ${psLiteral(work)}
+$script:Work = ${psLiteral(work)}
+$item = @{ fileName = 'fixture.zip'; url = 'http://127.0.0.1:${server.address().port}/fixture.zip'; sha256 = '${sha256}'; bytes = ${bytes} }
+$file = Get-Prereq $item ${psLiteral(dest)} { param($ms) [IO.File]::AppendAllLines(${psLiteral(waitLog)}, [string[]]@($ms)) }
+@{ sha256 = (Sha256File $file); bytes = (Get-Item -LiteralPath $file).Length } | ConvertTo-Json -Compress`;
+    const encoded = Buffer.from(command, 'utf16le').toString('base64');
+    const result = await new Promise(resolve => {
+      execFile(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+        { cwd: RES, env: childEnv(), windowsHide: true },
+        (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr }));
+    });
+    const waits = fs.existsSync(waitLog) ? fs.readFileSync(waitLog, 'utf8').trim().split(/\r?\n/).map(Number) : [];
+    return { ...result, ranges, waits, files: fs.readdirSync(dest), out: `${result.stdout}\n${result.stderr}` };
+  } finally {
+    if (server.listening) {
+      const closed = once(server, 'close');
+      server.close();
+      server.closeAllConnections();
+      await closed;
+    }
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
+function sendPrereq(res, start, cutoff) {
+  const headers = cutoff === undefined
+    ? { 'Content-Length': prereqBody.length - start, Connection: 'close' }
+    : { 'Transfer-Encoding': 'chunked', Connection: 'close' };
+  if (start) headers['Content-Range'] = `bytes ${start}-${prereqBody.length - 1}/${prereqBody.length}`;
+  res.writeHead(start ? 206 : 200, headers);
+  if (cutoff === undefined) res.end(prereqBody.slice(start));
+  else {
+    const socket = res.socket;
+    res.write(prereqBody.slice(start, cutoff), () => socket.end());
+  }
+}
+
+test('bootstrap prerequisite resumes after two interrupted responses and verifies the completed file', { skip }, async () => {
+  const r = await downloadPrereq((attempt, range, res) => {
+    const start = Number(/^bytes=(\d+)-$/.exec(range)?.[1] ?? 0);
+    sendPrereq(res, start, attempt <= 2 ? start + 4 : undefined);
+  });
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(r.ranges, [null, 'bytes=4-', 'bytes=8-'], r.out);
+  assert.deepEqual(r.waits, [1000, 2000], r.out);
+  assert.deepEqual(JSON.parse(r.stdout), { sha256: prereqHash, bytes: prereqBody.length }, r.out);
+  assert.deepEqual(r.files, ['fixture.zip']);
+});
+
+test('bootstrap prerequisite resumes after a short close-delimited response without Content-Length', { skip }, async () => {
+  const r = await downloadPrereq((attempt, _range, res) => {
+    if (attempt === 1) {
+      res.useChunkedEncodingByDefault = false;
+      res.writeHead(200, { Connection: 'close' });
+      res.end(prereqBody.slice(0, 4));
+    } else {
+      sendPrereq(res, 4);
+    }
+  });
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(r.ranges, [null, 'bytes=4-'], r.out);
+  assert.deepEqual(r.waits, [1000], r.out);
+  assert.deepEqual(JSON.parse(r.stdout), { sha256: prereqHash, bytes: prereqBody.length }, r.out);
+  assert.deepEqual(r.files, ['fixture.zip']);
+});
+
+test('bootstrap prerequisite reports exhausted retries with the file name and attempt count', { skip }, async () => {
+  const r = await downloadPrereq((_attempt, _range, res) => res.writeHead(503).end());
+  assert.equal(r.status, 1, r.out);
+  assert.equal(r.stderr, '', r.out);
+  const [step, verdict] = r.stdout.trim().split(/\r?\n/).map(JSON.parse);
+  assert.deepEqual(step, { name: 'prereq', result: 'failed', rejectCode: 'PREREQ_DOWNLOAD_RETRY_EXHAUSTED', detail: null });
+  assert.deepEqual([verdict.status, verdict.code, verdict.detail],
+    ['BOOTSTRAP_REFUSED', 'PREREQ_DOWNLOAD_RETRY_EXHAUSTED', { name: 'fixture.zip', attempts: 5, reason: 'HTTP_503' }]);
+  assert.equal(r.ranges.length, verdict.detail.attempts);
+  assert.deepEqual(r.waits, [1000, 2000, 4000, 8000], r.out);
+  assert.deepEqual(r.files, []);
+});
+
+test('bootstrap prerequisite discards an old fragment when the server sends the full file again', { skip }, async () => {
+  const r = await downloadPrereq((attempt, _range, res) => sendPrereq(res, 0, attempt === 1 ? 4 : undefined));
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(r.ranges, [null, 'bytes=4-'], r.out);
+  assert.deepEqual(JSON.parse(r.stdout), { sha256: prereqHash, bytes: prereqBody.length }, r.out);
+  assert.deepEqual(r.files, ['fixture.zip']);
+});
+
+test('bootstrap prerequisite discards a refused range and starts the next request at zero', { skip }, async () => {
+  const r = await downloadPrereq((attempt, _range, res) => {
+    if (attempt === 2) {
+      sendPrereq(res, 3);
+    } else {
+      sendPrereq(res, 0, attempt === 1 ? 4 : undefined);
+    }
+  });
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(r.ranges, [null, 'bytes=4-', null], r.out);
+  assert.deepEqual(JSON.parse(r.stdout), { sha256: prereqHash, bytes: prereqBody.length }, r.out);
+  assert.deepEqual(r.files, ['fixture.zip']);
+});
+
+test('bootstrap prerequisite publishes a download only if both pins match', { skip }, async () => {
+  for (const pins of [{ sha256: 'a'.repeat(64) }, { bytes: prereqBody.length - 1 }]) {
+    const r = await downloadPrereq((_attempt, _range, res) => sendPrereq(res, 0), pins);
+    assert.equal(r.status, 1, r.out);
+    assert.equal(r.stderr, '', r.out);
+    const verdict = JSON.parse(r.stdout.trim().split(/\r?\n/).at(-1));
+    assert.deepEqual([verdict.status, verdict.code, verdict.detail.name, verdict.detail.bytes],
+      ['BOOTSTRAP_REFUSED', 'PREREQ_HASH_MISMATCH', 'fixture.zip', prereqBody.length]);
+    assert.deepEqual(r.ranges, [null]);
+    assert.deepEqual(r.files, []);
+  }
+});
+
+test('bootstrap prerequisite publishes a local copy only if both pins match', { skip }, async () => {
+  const serve = (_attempt, _range, res) => res.writeHead(500).end();
+  const valid = await downloadPrereq(serve, { local: true });
+  assert.equal(valid.status, 0, valid.out);
+  assert.deepEqual(valid.ranges, []);
+  assert.deepEqual(JSON.parse(valid.stdout), { sha256: prereqHash, bytes: prereqBody.length }, valid.out);
+  assert.deepEqual(valid.files, ['fixture.zip']);
+
+  const invalid = await downloadPrereq(serve, { local: true, bytes: prereqBody.length + 1 });
+  assert.equal(invalid.status, 1, invalid.out);
+  assert.equal(invalid.stderr, '', invalid.out);
+  const verdict = JSON.parse(invalid.stdout.trim().split(/\r?\n/).at(-1));
+  assert.deepEqual([verdict.status, verdict.code, verdict.detail.name, verdict.detail.bytes],
+    ['BOOTSTRAP_REFUSED', 'PREREQ_HASH_MISMATCH', 'fixture.zip', prereqBody.length]);
+  assert.deepEqual(invalid.ranges, []);
+  assert.deepEqual(invalid.files, []);
+});
+
 test('bootstrap.ps1 and the launcher print their step lines in the host preparation\'s shape', { skip, timeout: 900_000 }, () => {
   const BOOT = path.join(RES, 'rollout', 'fleet', 'bootstrap.ps1');
   const entry = psLines(`. ${psLiteral(BOOT)}\nOut-Step 'assets' 'ok' $null @('SHA256SUMS')\nStop-Bootstrap 'prereq' 'PREREQ_NOT_PINNED' @('PREREQ_NOT_PINNED:git')`);

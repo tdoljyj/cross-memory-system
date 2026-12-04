@@ -9,6 +9,29 @@ import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition} from 
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as admissionModule from './clued-work-admission.mjs';
+import { createFullAdmissionPortV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/full-admission-v2.mjs';
+import { makeJobV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
+
+test('train v2 carries only a main merge attested on the exact head and rooted at the exact main parent', async () => {
+  const repository = 'tdoljyj/cross-memory-system';
+  const [head, from, main, tip] = ['1', '2', '3', '4'].map(c => c.repeat(40));
+  const pr = 789;
+  const check = { id: 301, name: 'kooyumi-main-merge', app: { id: 5164952 }, head_sha: head,
+    status: 'completed', conclusion: 'success', external_id: admissionModule.mainMergeExternalId({ pr, from, main }) };
+  const commit = { sha: head, parents: [{ sha: from }, { sha: main }] };
+  const comparison = { status: 'ahead', base_commit: { sha: main }, merge_base_commit: { sha: main }, ahead_by: 1, behind_by: 0 };
+  const root = 'https://api.test/repos/' + repository;
+  const f = fakeFetch({
+    [`GET ${root}/commits/${head}/check-runs?check_name=kooyumi-main-merge&filter=all`]: { body: { check_runs: [check] } },
+    [`GET ${root}/commits/${head}`]: { body: commit },
+    [`GET ${root}/compare/${main}...${tip}`]: { body: comparison },
+  });
+  const source = options => admissionModule.mainMergeSource(f.fetchImpl, env(), repository, pr, head, tip, options);
+  assert.deepEqual(await source({ proof: true }), { pr, from, main, checkRunId: 301, headSha: head, tip, compare: 'ahead', parents: [from, main] });
+  comparison.merge_base_commit = { sha: from };
+  assert.equal(await source({ proof: true }), null);
+  assert.deepEqual(await source(), { pr, from, main });
+});
 
 function mechanicalGitFixture(before, after, headMode = '100644') {
   const repository = 'tdoljyj/cross-memory-system';
@@ -109,6 +132,7 @@ import {
   sha256Hex,
   workflowApplies,
   APP_CHECK_NAME,
+  repositoryVisibility,
   appCheck,
   postAppCheckCore,
   appJwt,
@@ -183,9 +207,6 @@ test("Kooyumi check contexts keep the trusted App, workflow path and technical j
   assert.match(workflow, /^name: kooyumi-work-admission$/m);
   assert.match(workflow, /^  clued-work-admission:\r?\n    name: kooyumi-work-admission$/m);
   assert.match(workflow, /environment: clued-admission/);
-  const slotWorkflow = fs.readFileSync(path.join(ROOT, ".github/workflows/clued-merge-slot-ci.yml"), "utf8");
-  assert.match(slotWorkflow, /^      - kooyumi-work-admission$/m);
-  assert.doesNotMatch(slotWorkflow, /^      - clued-work-admission$/m);
 });
 
 function event(overrides = {}) {
@@ -306,6 +327,13 @@ const evaluateIn = (options) => {
   return evaluate({ workspace: ROOT, ...options, fetchImpl });
 };
 
+// Framework revision 15 (Decision 7bfed3c9; PLAN-k4-control-registry-20261203, B1): a control workflow is a protected path, so
+// the Owner Grant bound to the exact head already covers its bytes. Admission keeps no second byte registry for control
+// workflows: it reads no Git objects of main, a moving main is judged like any other base, and the ordinary workflow
+// findings (ungated self-hosted jobs, secrets, environments needing an Owner Grant) still apply to them.
+const CONTROL_REPO = "tdoljyj/cross-memory-system";
+const CONTROL_MAIN = "816b2ed9b2f78ba8439d64d348054e05f027cee8";
+
 test("non-PR events are not admission subjects", async () => {
   const { fetchImpl, calls } = fakeFetch({});
   const outcome = await evaluateIn({ env: env(), event: null, eventName: "push", fetchImpl });
@@ -402,6 +430,27 @@ test("full Native verification cannot substitute the projected Task or claim gen
     const outcome = await evaluateIn({ env: env(), event: withClaim(), eventName: "pull_request", fetchImpl });
     assert.equal(outcome.admitted, false);
     assert.ok(outcome.reasons.includes('pr_task_binding_changed'));
+  }
+});
+
+// C4（方案 W，T12）：托管列车的准入答复带 train_queue。ADMITTED 但没进托管
+// 队列（train_queue=not_queued）时结论是 REJECTED，原因原样含 train_not_queued
+// 这个词——C6 的定时拍凭它找要重跑的准入运行。
+test("C4/T12: ADMITTED with train_queue=not_queued is REJECTED and the summary says train_not_queued", async () => {
+  // 对照：进了队的照旧准入。
+  let { fetchImpl } = fakeFetch({ [FILES]: files, [COMPARE]: { body: { status: "ahead" } },
+    [VERIFY]: { body: { ...admittedPayload, train_queue: 'queued', work_key: 'w1' } } });
+  const queued = await evaluateIn({ env: env(), event: withClaim(), eventName: "pull_request", fetchImpl });
+  assert.deepEqual([queued.admitted, queued.verdict], [true, "ADMITTED"], JSON.stringify(queued.reasons));
+
+  for (const [reason, expected] of [['claim_missing', 'train_not_queued:claim_missing'], [undefined, 'train_not_queued:unknown']]) {
+    const payload = { ...admittedPayload, train_queue: 'not_queued', ...(reason ? { reason } : {}) };
+    ({ fetchImpl } = fakeFetch({ [FILES]: files, [COMPARE]: { body: { status: "ahead" } }, [VERIFY]: { body: payload } }));
+    const outcome = await evaluateIn({ env: env(), event: withClaim(), eventName: "pull_request", fetchImpl });
+    assert.equal(outcome.verdict, "REJECTED", JSON.stringify(outcome.reasons));
+    assert.equal(outcome.admitted, false);
+    assert.ok(outcome.reasons.includes(expected), JSON.stringify(outcome.reasons));
+    assert.match(renderSummary(outcome), /train_not_queued/);
   }
 });
 
@@ -777,7 +826,7 @@ test("reverify: a pull request whose green App check outlived its claim gets a f
   }
 });
 
-test("reverify reason=state_change (Merge Admission step 3): every open pull request is judged again and gets both checks", async () => {
+test("reverify reason=state_change (Merge Admission step 3): every open pull request is judged again and gets the admission check only", async () => {
   const sha = (c) => c.repeat(40);
   const other = "1f3d9c6a-1b2e-4c5d-8e7f-9a0b1c2d3e4f";
   const pulls = [
@@ -794,14 +843,14 @@ test("reverify reason=state_change (Merge Admission step 3): every open pull req
   assert.equal(result.reason, "state_change");
   assert.deepEqual(result.rejudged.map((r) => [r.pr, r.verdict, r.admitted]), [[452, "REJECTED", false], [453, "ADMITTED", true]]);
   const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs"));
+  // 块 C（PLAN-train-f-leftovers-20261203 项 C）：准入不再发 kooyumi-merge-slot，只发准入检查。
   assert.deepEqual(posts.map((c) => [c.body.name, c.body.head_sha, c.body.conclusion, c.body.external_id]), [
-    [APP_CHECK_NAME, sha("d"), "failure", "pr:452:run:9001"], [MERGE_SLOT_CHECK_NAME, sha("d"), "failure", "pr:452:run:9001"],
-    [APP_CHECK_NAME, sha("e"), "success", "pr:453:run:9001"], [MERGE_SLOT_CHECK_NAME, sha("e"), posts[3].body.conclusion, "pr:453:run:9001"]]);
+    [APP_CHECK_NAME, sha("d"), "failure", "pr:452:run:9001"],
+    [APP_CHECK_NAME, sha("e"), "success", "pr:453:run:9001"]]);
   assert.match(posts[0].body.output.title, /^RE-VERIFIED \(state change\): REJECTED \[normal · code · reruns \d\]$/);
-  assert.match(posts[1].body.output.title, /^RE-VERIFIED \(state change\): Not admitted$/);
-  assert.match(posts[2].body.output.title, /^RE-VERIFIED \(state change\): ADMITTED \[normal · code · reruns \d\]$/);
+  assert.match(posts[1].body.output.title, /^RE-VERIFIED \(state change\): ADMITTED \[normal · code · reruns \d\]$/);
   // The gate reads the mode back from a state-change title.
-  assert.equal(parseModeLabel(posts[2].body.output.title).state, "normal");
+  assert.equal(parseModeLabel(posts[1].body.output.title).state, "normal");
   assert.ok(!calls.some((c) => c.url.includes("/pulls/455") || c.url.includes("/pulls/457")), "drafts and other bases are skipped");
   assert.match(renderReverifySummary(result), /State change: open PRs judged again: 2 · errors: 0\n- #452: REJECTED \(check 5005\)/);
 
@@ -810,25 +859,39 @@ test("reverify reason=state_change (Merge Admission step 3): every open pull req
   const green = reverifyScript([freshPull({ number: 453, head: { sha: sha("e") }, body: `x\n\nClued-Work-Claim: ${other}` })], () => [], {}, { 'o/r#453': other });
   const again = await reverify({ env: env({ ...appEnv, CLUED_WORK_ADMISSION_ENFORCE: "" }), fetchImpl: green.fetchImpl, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(again.rejudged.map((r) => [r.pr, r.admitted]), [[453, true]]);
-  assert.deepEqual(green.calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => c.body.conclusion), ["success", "success"]);
+  assert.deepEqual(green.calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => c.body.conclusion), ["success"]);
   // Any other reason is the hourly run (here without the App key: an error).
   const hourly = await reverify({ env: env({ CLUED_REVERIFY_REASON: "scheduled" }), fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT });
   assert.deepEqual([hourly.reason, hourly.rejudged, hourly.errors.length], ["scheduled", [], 1]);
-  // The workflow passes the dispatch input through.
-  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-work-admission-reverify.yml"), "utf8");
-  assert.match(workflow, /options: \[scheduled, state_change\]/);
-  assert.match(workflow, /CLUED_REVERIFY_REASON: \$\{\{ inputs\.reason \}\}/);
 });
 
-test("reverify workflow: slim migration is admitted and retains the longer hosted state-change mode", () => {
-  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-work-admission-reverify.yml"), "utf8");
-  const runner = "${{ inputs.reason == 'state_change' && 'ubuntu-latest' || 'ubuntu-slim' }}";
-  const job = workflowJobs(workflow).find((j) => j.name === "reverify");
-  assert.equal(jobIsHosted(job), true, "the deployed guard must recognize the actual workflow as hosted");
-  assert.deepEqual(gateFindings(workflow, workflow.replace(runner, "ubuntu-latest")), [], "the migration must stay compatible with the trusted main guard");
-  assert.match(workflow, /^    runs-on: \$\{\{ inputs\.reason == 'state_change' && 'ubuntu-latest' \|\| 'ubuntu-slim' \}\}$/m);
-  assert.match(workflow, /^    timeout-minutes: \$\{\{ inputs\.reason == 'state_change' && 30 \|\| 10 \}\}$/m);
-  assert.match(workflow, /cron: "17 \* \* \* \*"/, "hourly revocation re-check stays in place");
+// Task 7ed7aa16: the migration caller has no admission gate job, so it is admitted only while a push to main is its
+// one trigger. Any other trigger (a schedule, a dispatch) brings admission_gate_missing back.
+test("clued-migrate-on-main is admitted without a gate: only a push to main starts it", () => {
+  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-migrate-on-main.yml"), "utf8");
+  assert.deepEqual(gateFindings(workflow, null), []);
+  assert.equal(admissionModule.workflowRunsOnlyOnTrustedPushes(workflow), true);
+});
+
+// d9fdbdba：已存在、无门、只由推送 main 触发的工作流改动时也免门；修前 uses 调用作业被当成没有超时的自托管作业，
+// 报 self_hosted_timeout_raised_ungated:migrate，导致改这个文件的 PR 都被拒。
+test("丁′ gate guard: an existing ungated push-only workflow stays admitted when it changes", () => {
+  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-migrate-on-main.yml"), "utf8").replace(/\r\n/g, "\n");
+  // 1) 修前红：文件不改，也就是 base 等于 head
+  assert.deepEqual(gateFindings(workflow, workflow), []);
+  // 2) 修前红：照 #1455 改 migrate 作业的 if（修复 PR 基于 main，main 版的 if 是 `needs.plan.outputs.migrations != ''`）
+  // 工作树里可能已是 #1455 改后的版本：先还原出 main 版当 base，再照 #1455 改出 head
+  const mainIf = "    if: needs.plan.outputs.migrations != ''";
+  const fixedIf = "    if: github.ref == 'refs/heads/main' && needs.plan.outputs.migrations != ''";
+  const base = workflow.replace(fixedIf, mainIf);
+  const changed = base.replace(mainIf, fixedIf);
+  assert.notEqual(changed, base, "the head really changes the migrate job");
+  assert.deepEqual(gateFindings(changed, base), []);
+  // 3) 修前修后都红（守住口子）：head 多一个触发就不再豁免
+  for (const extra of ["  pull_request:\n", "  workflow_dispatch:\n"]) {
+    const widened = workflow.replace("on:\n  push:\n    branches: [main]\n", `on:\n  push:\n    branches: [main]\n${extra}`);
+    assert.deepEqual(gateFindings(widened, workflow), ["self_hosted_timeout_raised_ungated:migrate"], extra);
+  }
 });
 
 test("reverify (re-review 8): without the App key it reads nothing and fails", async () => {
@@ -1051,17 +1114,8 @@ test("workflows: only base-branch jobs in the clued-admission environment get th
     // before the rename gets no token and no App key.
     assert.doesNotMatch(text, /secrets\.(CLUED_CONTEXT_READ_TOKEN|CLUED_ADMISSION_APP_PRIVATE_KEY)\b/, file);
   }
-  // Merge Admission step 3: clued-merge-slot-ci reports CI states with the same token; step 5:
-  // clued-merge-executor reads the queue heads with it.
-  assert.deepEqual(holders.sort(), ["clued-merge-executor.yml", "clued-merge-reconcile.yml", "clued-merge-slot-ci.yml", "clued-native617-admission-dispatch.yml", "clued-work-admission-dispatch.yml", "clued-work-admission-reverify.yml", "clued-work-admission.yml"]);
-  const measurement = fs.readFileSync(path.join(dir, "clued-ci-usage-report.yml"), "utf8");
-  assert.doesNotMatch(measurement, /^ {2}pull_request(?:_target)?:/m, "the measurement credential never enters a PR workflow");
-  assert.match(measurement, /ref: \$\{\{ github\.event\.repository\.default_branch \|\| 'main' \}\}/);
-  assert.match(measurement, /environment: clued-admission/);
-  assert.doesNotMatch(measurement, /secrets\.CLUED_ADMISSION_CLUED_TOKEN/);
-  assert.match(measurement, /CLUED_CONTEXT_READ_TOKEN: \$\{\{ secrets\.CLUED_R9_CLOCK_READ_TOKEN \}\}/);
-  const clockReader = fs.readFileSync(path.join(ROOT, "scripts/ci/merge-admission-r9-runtime-inputs.mjs"), "utf8");
-  assert.ok(clockReader.indexOf("CLOCK_CREDENTIAL_IS_NOT_THE_ACCEPTED_MINIMAL_BINDING") < clockReader.indexOf("const sealed=await rpc("), "an unaccepted credential cannot reach the clock without the accepted minimal-binding fingerprint");
+  // Merge Admission step 3: the hosted train (PR-己) sends its batch commands with the same token.
+  assert.deepEqual(holders.sort(), ["clued-merge-reconcile.yml", "clued-native617-admission-dispatch.yml", "clued-train-hosted.yml", "clued-work-admission.yml"]);
   const admission = fs.readFileSync(path.join(dir, "clued-work-admission.yml"), "utf8");
   assert.doesNotMatch(admission, /^ {2}pull_request:/m, "no pull_request trigger: PR-edited copies never run");
   assert.match(admission, /^ {2}pull_request_target:$/m);
@@ -1196,14 +1250,13 @@ test("dispatch admission: verifies the claim on the default branch only, against
   assert.deepEqual([outcome.admitted, outcome.enforced, outcome.advisory], [false, true, undefined]);
 });
 
+test("workflows: the admission workflow keeps no R9 export step or natural-source path (block E acceptance)", () => {
+  const admission = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-work-admission.yml"), "utf8");
+  assert.doesNotMatch(admission, /merge-admission-source-producer\.mjs --export|clued-r9-natural-source/);
+});
+
 test("workflows: dispatch-gated workflows take admission_run_id; the admission workflow lists exactly them", () => {
   const dir = path.join(ROOT, ".github", "workflows");
-  const admit = fs.readFileSync(path.join(dir, "clued-work-admission-dispatch.yml"), "utf8");
-  const options = [...admit.matchAll(/^ {10}- (\S+\.yml)$/gm)].map((m) => m[1]);
-  assert.deepEqual(options, DISPATCH_GATED_WORKFLOWS);
-  assert.match(admit, /^run-name: admit \$\{\{ inputs\.workflow \}\} \$\{\{ inputs\.ref \}\} \$\{\{ inputs\.claim_id \}\}$/m);
-  assert.match(admit, /^ {4}if: github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)$/m);
-  assert.doesNotMatch(admit, /^ {2}pull_request/m);
   // Deleted with its checks moved to migration-verify; its name stays in this frozen list and in the disabled
   // dispatch Source until either changes. Exactly this one is missing, nothing else.
   const DELETED = ["clued-connection-authorization.yml"];
@@ -1233,7 +1286,7 @@ const NEWLY_GATED_FILES = ["contract-placement.yml", "gitleaks.yml", "trivy.yml"
 // These consumers use the independently registered Linux Native gate; their
 // current gates are covered separately from the historical permission/bootstrap templates.
 // The required-test workflows share a Linux gate. Their cancel-only close event adds one exact guard.
-const INDEPENDENT_LINUX_GATE_FILES = ["clued-required-tests.yml", "clued-required-tests-windows.yml", "clued-g4-database.yml", "clued-front-main-merge.yml"];
+const INDEPENDENT_LINUX_GATE_FILES = ["clued-required-tests.yml", "clued-required-tests-windows.yml", "clued-g4-database.yml"];
 const CANCEL_ONLY_GATE_FILES = ["clued-required-tests.yml", "clued-required-tests-windows.yml"];
 const CANCEL_ONLY_GATE_IF = "    if: github.event.action != 'closed'\n";
 const LEGACY_TEMPLATE_FILES = GATED_FILES.filter((name) => !NEWLY_GATED_FILES.includes(name) && !INDEPENDENT_LINUX_GATE_FILES.includes(name));
@@ -1280,7 +1333,12 @@ function historicalUngatedTrivy() {
 // Keep the historical one-dependency attack fixtures below in their original
 // spelling. The all-workflows test reads the actual new dependency graph;
 // clued-push-reuse.test.mjs checks the additional proof dependency itself.
-const g4 = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-g4-database.yml"), "utf8")
+// Pin the historical gate-only cutover. Deriving old attack fixtures from the
+// live actor-routing successor can leave unmatched parentheses after trimming.
+const g4GateSource = registeredWorkflowSource(
+  parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-gated-proof-profiles.json'), 'utf8')),
+  '.github/workflows/clued-g4-database.yml', 'd7876890a4df616fddae675c4d66737a70eb7045').profile.source_yaml;
+const g4 = g4GateSource
   .replace("needs: [admission-gate, push-reuse]", "needs: admission-gate")
   .replace("(!cancelled() && needs.admission-gate.result == 'success' &&\n       (github.event_name != 'push' || needs.push-reuse.result != 'success' ||\n        needs.push-reuse.outputs.run_heavy != 'false') &&\n      ((", "((")
   .replace("github.actor == github.repository_owner)))\n    name:", "github.actor == github.repository_owner))\n    name:");
@@ -1494,7 +1552,7 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   const gateOf = (text) => sha256Hex(workflowJobs(text).find((job) => job.name === "admission-gate").lines.join("\n"));
   const cancelOnly = selfHostedIndependent.replace("  admission-gate:\n", "  admission-gate:\n" + CANCEL_ONLY_GATE_IF);
   assert.deepEqual([...GATE_JOB_SHA256], [legacyDigest, prReadDigest, noEnforceDigest, TEMPORARY_GATE_DIGEST, SOURCE_PROOF_GATE_DIGEST,
-    HOSTED_SOURCE_PROOF_GATE_DIGEST, ANY_RUNNER_GATE_DIGEST, SELF_HOSTED_INDEPENDENT_GATE_DIGEST, gateOf(cancelOnly)], "only the nine exact gate versions");
+    HOSTED_SOURCE_PROOF_GATE_DIGEST, ANY_RUNNER_GATE_DIGEST, SELF_HOSTED_INDEPENDENT_GATE_DIGEST, gateOf(cancelOnly), EITHER_ADMISSION_GATE_DIGEST], "only the ten exact gate versions");
   assert.deepEqual(gateFindings(cancelOnly, selfHostedIndependent), []);
   assert.deepEqual(gateFindings(cancelOnly.replace("!= 'closed'", "== 'closed'"), selfHostedIndependent), ["admission_gate_changed"]);
   assert.equal(gateOf(selfHostedIndependent), SELF_HOSTED_INDEPENDENT_GATE_DIGEST);
@@ -1654,6 +1712,30 @@ test("gate guard: new workflows with self-hosted jobs need the gate; new hosted 
   assert.deepEqual(gateFindings(selfHosted, null), ["admission_gate_missing"]);
   const comment = hosted.replace("    steps:", "    # self-hosted was considered\n    steps:");
   assert.deepEqual(gateFindings(comment, null), []);
+});
+
+// 丁′（PLAN-cicd-endstate-v3-20261130 2.2）：重套件工作流删掉 pull_request 触发和门作业，只由 main 与 clued-train/staging 的推送
+// 启动。base 有门、head 去门的这一改动要过 main 上的准入；修前报 admission_gate_missing。其他触发或分支照旧要门。
+test("丁′ gate guard: a workflow only main and clued-train/staging(-hosted) pushes start needs no admission gate", () => {
+  const gated = fs.readFileSync(new URL("../../.github/workflows/design-refs.yml", import.meta.url), "utf8");
+  assert.equal(workflowIsGated(gated), true, "the base has the gate");
+  const pushOnly = "name: x\non:\n  push:\n    branches: [main, clued-train/staging]\njobs:\n  place:\n    runs-on: ubuntu-slim\n"
+    + "    steps:\n      - run: node place.mjs\n  heavy:\n    needs: place\n    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n"
+    + "    steps:\n      - run: npm test\n  node:\n    runs-on: [self-hosted, Linux, X64]\n    steps:\n      - run: npm test\n";
+  assert.deepEqual(gateFindings(pushOnly, gated), []);
+  assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", "[main]"), gated), []);
+  // 提交 C（PLAN-s6v3-ding-followup-20261130 第 2 条）：列车一拍把私有且没有节点时的 S 推到 clued-train/staging-hosted，
+  // 同受暂存规则集保护；它与 clued-train/staging 一样不是 PR 运行。
+  assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", "[main, clued-train/staging, clued-train/staging-hosted]"), gated), []);
+  for (const other of ["[main, feature]", "[main, main]", "['**']", "[]", "[main, clued-train/staging-other]", "[main, clued-train/**]"]) {
+    assert.deepEqual(gateFindings(pushOnly.replace("[main, clued-train/staging]", other), gated), ["admission_gate_missing"], other);
+  }
+  for (const triggers of ["on:\n  pull_request:\n  push:\n    branches: [main, clued-train/staging]\n",
+    "on:\n  push:\n    branches: [main, clued-train/staging]\n  workflow_dispatch:\n", "on: push\n",
+    "on:\n  push:\n    branches: [main, clued-train/staging]\n    tags: ['*']\n"]) {
+    assert.deepEqual(gateFindings(pushOnly.replace("on:\n  push:\n    branches: [main, clued-train/staging]\n", triggers), gated),
+      ["admission_gate_missing"], triggers);
+  }
 });
 
 test("gate guard: the exact state_change expression stays hosted without weakening other expressions", () => {
@@ -2002,7 +2084,8 @@ test("adopt: the admission workflow runs it for a closed pull request into the d
   const intoDefault = "github.event.pull_request.base.ref == github.event.repository.default_branch";
   const admit = text.slice(text.indexOf("  clued-work-admission:"), text.indexOf("  clued-work-adopt:"));
   assert.match(admit, /^ {4}if: >-\n {6}github\.event\.action != 'closed' &&\n/m);
-  assert.ok(admit.includes(`\n      ${intoDefault}\n`), "admission runs only for pull requests into the default branch");
+  // The line may carry the K4 `&&` that joins the edited filter after it.
+  assert.match(admit, new RegExp(`^ {6}${intoDefault.replaceAll(".", "\\.")}(?: &&)?$`, "m"), "admission runs only for pull requests into the default branch");
   const job = text.slice(text.indexOf("  clued-work-adopt:"));
   // Owner Decision 2ea795e4: a close without a merge returns the merge slot.
   assert.match(job, /^ {4}if: >-\n {6}github\.event\.action == 'closed' &&\n/m);
@@ -2011,6 +2094,89 @@ test("adopt: the admission workflow runs it for a closed pull request into the d
   assert.match(job, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}\n {10}persist-credentials: false/);
   assert.match(job, /--mode adopt$/m);
   assert.doesNotMatch(job, /head\.sha|head\.ref|merge_commit_sha/);
+});
+
+// --- Admission dedupe (K4, PLAN-pr-to-merge-latency-20261202 §2 D): one admission run per pull request.
+
+// The `if` expression of a job of this workflow's canonical form (a folded or
+// plain scalar, `${{ }}` optional).
+function jobIfExpression(text, jobId) {
+  const job = workflowJobs(text).find((entry) => entry.name === jobId);
+  assert.ok(job, `${jobId} is a job of the workflow`);
+  const at = job.lines.findIndex((entry) => /^    if:/.test(entry));
+  assert.ok(at >= 0, `${jobId} has an if`);
+  let expression = job.lines[at].slice("    if:".length);
+  for (let i = at + 1; i < job.lines.length && /^ {5,}\S/.test(job.lines[i]); i += 1) expression += `\n${job.lines[i]}`;
+  expression = expression.replace(/^\s*[>|][+-]?/, "").replace(/\s+/g, " ").trim();
+  const wrapped = /^\$\{\{(.*)\}\}$/.exec(expression);
+  return wrapped ? wrapped[1].trim() : expression;
+}
+
+// A small evaluator for the expression subset these job `if`s use; the
+// repository has no general GitHub-expression evaluator (gateConditionHolds
+// recognises one fixed gate condition). `&&`/`||` yield an operand, a missing
+// property is null as on the platform, and `==`/`!=` compare strings and null.
+function evaluateJobIf(expression, context) {
+  const tokens = [...expression.matchAll(/\s*(\(|\)|&&|\|\||==|!=|'(?:[^'\\]|\\.)*'|null|[A-Za-z_][A-Za-z0-9_.]*)/g)].map((match) => match[1]);
+  assert.equal(tokens.join(""), expression.replace(/\s+/g, ""), "the if is only the evaluated subset");
+  let at = 0;
+  const peek = () => tokens[at];
+  const take = () => tokens[at++];
+  const primary = () => {
+    const token = take();
+    if (token === "(") { const value = disjunction(); assert.equal(take(), ")"); return value; }
+    if (token === "null") return null;
+    if (token.startsWith("'")) return token.slice(1, -1);
+    let value = context;
+    for (const part of token.split(".")) value = value == null ? null : value[part];
+    return value === undefined ? null : value;
+  };
+  const comparison = () => {
+    const left = primary();
+    if (peek() !== "==" && peek() !== "!=") return left;
+    const operator = take(), right = primary();
+    return operator === "==" ? left === right : left !== right;
+  };
+  const conjunction = () => { let value = comparison(); while (peek() === "&&") { take(); const right = comparison(); value = value && right; } return value; };
+  const disjunction = () => { let value = conjunction(); while (peek() === "||") { take(); const right = conjunction(); value = value || right; } return value; };
+  const result = disjunction();
+  assert.equal(at, tokens.length, "the whole if is consumed");
+  return result;
+}
+
+test("admission dedupe (K4): job-level concurrency, rename-only edits skip the job, no self-test step", () => {
+  const text = fs.readFileSync(path.join(ROOT, ".github/workflows/clued-work-admission.yml"), "utf8");
+  const group = "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'closed' && 'closed' || 'open' }}";
+  // 1. No workflow-level concurrency: it cancels the in-flight run at enqueue,
+  // before any job's if can filter (PLAN §2 D), and it cancels the adopt run
+  // with it. Both jobs keep the same group expression at job level.
+  assert.doesNotMatch(text.slice(0, text.indexOf("\njobs:")), /^concurrency:/m, "concurrency moved to the jobs");
+  for (const id of ["clued-work-admission", "clued-work-adopt"]) {
+    const job = workflowJobs(text).find((entry) => entry.name === id).lines.join("\n");
+    assert.ok(job.includes("    concurrency:\n      group: " + group + "\n      cancel-in-progress: ${{ github.event.action != 'closed' }}\n"), id);
+  }
+  // 2/4. `edited` passes only when the base changed: the admission reads
+  // neither the title nor the body of the pull request.
+  const condition = jobIfExpression(text, "clued-work-admission");
+  assert.ok(condition.includes("(github.event.action != 'edited' || github.event.changes.base != null)"), condition);
+  const contextOf = (action, changes) => ({ github: { workflow: "kooyumi-work-admission", event: {
+    action, changes, pull_request: { number: 452, state: "open", head: { sha: HEAD }, base: { ref: "main", sha: BASE } },
+    repository: { default_branch: "main" } } } });
+  assert.equal(evaluateJobIf(condition, contextOf("edited", { title: { from: "a", to: "b" } })), false, "a rename-only edit is skipped");
+  assert.equal(evaluateJobIf(condition, contextOf("edited", { body: { from: "a", to: "b" } })), false, "a body-only edit is skipped");
+  assert.equal(evaluateJobIf(condition, contextOf("edited", { base: { ref: { from: "dev", to: "main" } } })), true, "a base change re-judges");
+  assert.equal(evaluateJobIf(condition, contextOf("opened", {})), true);
+  assert.equal(evaluateJobIf(condition, contextOf("synchronize", {})), true);
+  assert.equal(evaluateJobIf(condition, contextOf("auto_merge_enabled", {})), true, "frozen's auto-merge rule keeps its trigger");
+  assert.equal(evaluateJobIf(condition, contextOf("auto_merge_disabled", {})), true);
+  assert.equal(evaluateJobIf(condition, contextOf("closed", {})), false, "closed is the adopt job's");
+  assert.equal(evaluateJobIf(jobIfExpression(text, "clued-work-adopt"), contextOf("closed", {})), true);
+  // 3. The self-test step is retired: S's admission-self-tests suite runs the
+  // same tests before the code can reach the default branch.
+  assert.doesNotMatch(text, /Self-test the admission script/);
+  assert.doesNotMatch(text, /node --test /);
+  // The auto-merge triggers stay (Merge Admission v0.1 §4.2).
+  assert.match(text, /^ {4}types: \[opened, synchronize, reopened, edited, ready_for_review, closed, auto_merge_enabled, auto_merge_disabled\]$/m);
 });
 
 // --- Re-review 3 (main d0100ff4).
@@ -2570,10 +2736,6 @@ test("workflows (re-review 4, M2 and m6): renamed deploy secrets; admission side
     const text = fs.readFileSync(path.join(dir, file), "utf8");
     assert.doesNotMatch(text, /secrets\.(CLUED_CLOUDFLARE_DEPLOY_TOKEN|CLUED_ATTESTATION_DATABASE_URL)\s*\}\}/, file);
   }
-  for (const file of ["clued-work-admission-dispatch.yml", "clued-work-admission-reverify.yml"]) {
-    assert.match(fs.readFileSync(path.join(dir, file), "utf8"),
-      /ref: \$\{\{ github\.event\.repository\.default_branch \|\| 'main' \}\}/, file);
-  }
 });
 
 // --- Re-review 7, MAJOR-2: a rename from outside .github/workflows/ is a new workflow.
@@ -2652,11 +2814,11 @@ test("owner review: the workflows on main that hold an environment are exactly t
     assert.deepEqual(ownerReviewFindings(text, text).filter((f) => f !== "environment_workflow_changed"), [], file);
   }
   // MergeAdmission §12.1 (Owner Decision 00b71629): the usage report reads the measurement App's key from clued-admission.
-  // DESIGN §80: the train front's main merge reads the clued-admission App key (update-branch and its attestation check);
-  // its hosted copy for the scaffold (framework v1 §2.3) the same key in the same environment.
+  // The hosted train (PR-己) reads the clued-admission App key; task f44b11aa deleted the front main merge workflows.
+  // Task 7ed7aa16: the migrate-on-main plan reads production applied history read-only in clued-release.
   assert.deepEqual(holders, ["clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-currentness-post-deploy-attestation.yml",
-    "clued-front-main-merge-hosted.yml", "clued-front-main-merge.yml", "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-executor.yml", "clued-merge-reconcile.yml", "clued-merge-slot-ci.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-work-admission-dispatch.yml",
-    "clued-work-admission-reverify.yml", "clued-work-admission.yml"]);
+    "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-reconcile.yml", "clued-migrate-on-main.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-train-hosted.yml",
+    "clued-work-admission.yml"]);
 });
 
 test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with an Owner Grant on its head", async () => {
@@ -2735,7 +2897,7 @@ test("gate guard (re-review 7, n2): a # without whitespace before it is part of 
   assert.equal(jobTimeout(job("timeout-minutes: 20")), 20);
 });
 
-test("evaluate (re-review 10, MAJOR-1/2): protected paths are also read against the base tip, and such a pull request must contain it", async () => {
+test("evaluate (re-review 10, MAJOR-1/2; 戊′): protected paths are also read against the base tip; such a pull request need not contain it, the Owner is asked", async () => {
   const DOOR = `POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`;
   const pending = { body: { status: "ok", admitted: false, owner_request: { request_id: "r1", status: "pending", confirm_path: "/confirm/r1" } } };
   const TIP_COMPARE = `GET https://api.test/repos/o/r/compare/${TIP}...${HEAD}`;
@@ -2748,11 +2910,12 @@ test("evaluate (re-review 10, MAJOR-1/2): protected paths are also read against 
   const asked = (calls) => calls.some((c) => c.url.endsWith(OWNER_REVIEW_RPC));
   // The pull request's own files touch nothing protected; against the current
   // tip (main moved), the head would revert the admission script.
+  // 戊′ (PLAN-cicd-endstate-v3 §6 卡点一): it is not refused for being behind; the Owner is asked about that exact head, and the train
+  // checks the protected files at composition.
   let { outcome, calls } = await run({ body: { status: "diverged", files: [{ filename: "scripts/ci/clued-work-admission.mjs" }] } });
-  assert.equal(outcome.verdict, "REJECTED");
   assert.deepEqual(outcome.owner_review_findings, ["protected_path:scripts/ci/clued-work-admission.mjs"]);
-  assert.match(outcome.reasons[0], new RegExp(`^protected_change_not_up_to_date:${TIP} \\(merge main into the branch first`));
-  assert.ok(!asked(calls), "a stale head is refused before the Owner is asked");
+  assert.match(outcome.reasons[0], /^owner_review_required/);
+  assert.ok(asked(calls));
   // Up to date with the tip: the Owner is asked about that exact head.
   ({ outcome, calls } = await run({ body: { status: "ahead", files: [{ filename: "scripts/ci/clued-work-admission.mjs" }] } }));
   assert.match(outcome.reasons[0], /^owner_review_required/);
@@ -2766,11 +2929,24 @@ test("evaluate (re-review 10, MAJOR-1/2): protected paths are also read against 
   ({ outcome } = await run({ body: { status: "ahead" } }));
   assert.match(outcome.owner_review_findings.at(-1), /^protected_path_unknown:/);
   // Merge Admission step 6: the retired CLUED_OWNER_REVIEW_ENFORCE unset
-  // changes nothing; the stale head is refused before the Owner is asked.
+  // changes nothing; the stale head is not admitted until the Owner approves it.
   ({ outcome, calls } = await run({ body: { status: "diverged", files: [{ filename: ".github/workflows/x.yml" }] } }, { CLUED_OWNER_REVIEW_ENFORCE: "" }));
-  assert.deepEqual([outcome.admitted, outcome.verdict], [false, "REJECTED"]);
-  assert.match(outcome.reasons[0], new RegExp(`^protected_change_not_up_to_date:${TIP}`));
-  assert.ok(!asked(calls));
+  assert.equal(outcome.admitted, false);
+  assert.match(outcome.reasons[0], /^owner_review_required/);
+  assert.ok(asked(calls));
+});
+
+test("戊′ ⑤ (PLAN-cicd-endstate-v3 §6 卡点一): a protected head that does not contain main's tip is admitted on its Grant; the train checks its protected files at composition", async () => {
+  const DOOR = `POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`;
+  const TIP_COMPARE = `GET https://api.test/repos/o/r/compare/${TIP}...${HEAD}`;
+  const own = [{ filename: "scripts/ci/clued-work-admission.mjs" }];
+  const { fetchImpl, calls } = fakeFetch({ [FILES]: { body: own }, [TIP_COMPARE]: { body: { status: "diverged", files: own } },
+    [COMPARE]: { body: { status: "ahead" } }, [VERIFY]: { body: admittedPayload },
+    [DOOR]: { body: { status: "ok", admitted: true, grant: { grant_id: "g1" } } } });
+  const outcome = await evaluateIn({ env: env(), event: withClaim(), eventName: "pull_request", fetchImpl });
+  assert.ok(!outcome.reasons.some((reason) => reason.startsWith("protected_change_not_up_to_date")), JSON.stringify(outcome.reasons));
+  assert.equal(outcome.verdict, "ADMITTED", JSON.stringify(outcome.reasons));
+  assert.ok(calls.some((c) => c.url.endsWith(OWNER_REVIEW_RPC)), "the Owner is asked about that exact head");
 });
 
 test("owner review (re-review 10, MINOR-1): the note's path names are plain and only the first ten are listed", async () => {
@@ -2836,10 +3012,12 @@ test("reverify (re-review 9, MINOR-4): an unavailable Owner review door leaves t
 
 test("evaluate (re-review 11, NIT): refusal reasons carry only plain path characters", async () => {
   const TIP_COMPARE = `GET https://api.test/repos/o/r/compare/${TIP}...${HEAD}`;
+  const DOOR = `POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`;
   const { fetchImpl } = fakeFetch({ [FILES]: { body: [{ filename: ".github/workflows/ok <b>approve</b>.yml" }] },
-    [TIP_COMPARE]: { body: { status: "diverged", files: [] } }, [COMPARE]: { body: { status: "ahead" } }, [VERIFY]: { body: admittedPayload } });
+    [TIP_COMPARE]: { body: { status: "diverged", files: [] } }, [COMPARE]: { body: { status: "ahead" } }, [VERIFY]: { body: admittedPayload },
+    [DOOR]: { body: { status: "ok", admitted: false, owner_request: { request_id: "r1", status: "pending", confirm_path: "/confirm/r1" } } } });
   const outcome = await evaluateIn({ env: env(), event: withClaim(), eventName: "pull_request", fetchImpl });
-  assert.match(outcome.reasons[0], /^protected_change_not_up_to_date:/);
+  assert.match(outcome.reasons[0], /^owner_review_required/);
   assert.ok(!outcome.reasons[0].includes("<b>"), outcome.reasons[0]);
 });
 
@@ -2904,7 +3082,9 @@ test("merge slot: evaluate reports it without changing admission, so the heavy g
   }
 });
 
-test("merge slot: the app-check step posts kooyumi-merge-slot after the admission check, on the same head", async () => {
+// 块 C（PLAN-train-f-leftovers-20261203 项 C）：推送落地下准入不再发 kooyumi-merge-slot（github-merge 路线已删）。app-check 只发
+// 准入检查，槽位状态无论什么都不再发第二条检查。修前红：每轮多发一条 kooyumi-merge-slot。
+test("merge slot: the app-check step posts the admission check only, never kooyumi-merge-slot", async () => {
   const pem = appKeyPem();
   const appEnv = (extra) => env({ GITHUB_RUN_ID: "77",
     CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD, ADMISSION_PR_NUMBER: "452",
@@ -2915,39 +3095,24 @@ test("merge slot: the app-check step posts kooyumi-merge-slot after the admissio
     "POST https://api.test/app/installations/99/access_tokens": { status: 201, body: { token: "ghs_app" } },
     "POST https://api.test/repos/o/r/check-runs": (call) => ({ status: 201, body: { id: call.body.name === APP_CHECK_NAME ? 5 : 6 } }),
   });
-  for (const [outcome, slot, admission, conclusion] of [["success", "held", "success", "success"], ["success", "missing", "success", "failure"],
-    ["success", "not_needed", "success", "success"], ["failure", "held", "failure", "failure"], ["success", "", "success", "failure"]]) {
+  for (const [outcome, slot, admission] of [["success", "held", "success"], ["success", "missing", "success"],
+    ["success", "not_needed", "success"], ["failure", "held", "failure"], ["success", "", "success"]]) {
     const { fetchImpl, calls } = script();
     const result = await appCheck({ env: appEnv({ ADMISSION_OUTCOME: outcome, ADMISSION_MERGE_SLOT: slot, ADMISSION_MERGE_SLOT_UNTIL: "2026-10-06T10:45:00Z" }),
       fetchImpl, now: () => 1_800_000_000_000 });
     const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs"));
     assert.deepEqual(posts.map((c) => [c.body.name, c.body.head_sha, c.body.conclusion, c.body.external_id]),
-      [[APP_CHECK_NAME, HEAD, admission, "pr:452:run:77"], [MERGE_SLOT_CHECK_NAME, HEAD, conclusion, "pr:452:run:77"]], `${outcome}/${slot}`);
-    assert.deepEqual([result.posted, result.check_run_id, result.merge_slot.posted, result.merge_slot.check_run_id], [true, 5, true, 6]);
+      [[APP_CHECK_NAME, HEAD, admission, "pr:452:run:77"]], `${outcome}/${slot}`);
+    assert.deepEqual([result.posted, result.check_run_id, Object.hasOwn(result, "merge_slot")], [true, 5, false]);
   }
-  // A failure to post the merge slot check fails the step.
-  let posted = 0;
-  const flaky = fakeFetch({
-    [FILES]:files,[PULL]:{body:freshPull({head:{sha:HEAD}})},[VERIFY]:{body:{...admittedPayload,publication_required:false}},
-    "GET https://api.test/repos/o/r/installation": { body: { id: 99 } },
-    "POST https://api.test/app/installations/99/access_tokens": { status: 201, body: { token: "ghs_app" } },
-    "POST https://api.test/repos/o/r/check-runs": () => (posted++ === 0 ? { status: 201, body: { id: 5 } } : { status: 502, body: {} }),
-  });
-  const code = await main(["--mode", "app-check"], appEnv({ ADMISSION_OUTCOME: "success", ADMISSION_MERGE_SLOT: "held" }), flaky.fetchImpl);
-  assert.equal(code, 1);
 });
 
-test("merge slot: the admission workflow hands the slot state to the app-check step", () => {
+test("merge slot: the admission workflow hands no slot state to the app-check step", () => {
+  // #1493 stopped posting kooyumi-merge-slot; task f44b11aa removed the slot environment it no longer reads.
   const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-work-admission.yml"), "utf8");
   const step = text.slice(text.indexOf("- name: Post the result as the clued-admission App"), text.indexOf("--mode app-check"));
-  for (const line of ["ADMISSION_MERGE_SLOT: ${{ steps.admit.outputs.merge_slot }}",
-    "ADMISSION_MERGE_SLOT_REF: ${{ steps.admit.outputs.merge_slot_ref }}",
-    "ADMISSION_MERGE_SLOT_UNTIL: ${{ steps.admit.outputs.merge_slot_until }}",
-    "ADMISSION_MERGE_SLOT_TIP: ${{ steps.admit.outputs.merge_slot_tip }}",
-    "ADMISSION_CLAIM_ID: ${{ steps.admit.outputs.claim_id }}",
-    "ADMISSION_BASE_REF: ${{ github.event.pull_request.base.ref }}"]) {
-    assert.ok(step.includes(line), line);
-  }
+  assert.doesNotMatch(text, /ADMISSION_MERGE_SLOT|ADMISSION_BASE_REF|kooyumi-merge-slot/);
+  assert.ok(step.includes("ADMISSION_CLAIM_ID: ${{ steps.admit.outputs.claim_id }}"));
 });
 
 test("merge slot: main --mode required writes the slot state for the app-check step", async () => {
@@ -2968,7 +3133,8 @@ test("merge slot: main --mode required writes the slot state for the app-check s
   assert.ok(lines.includes("merge_slot_until=2026-10-06T10:45:00Z"));
 });
 
-test("merge slot: re-verification fails a green kooyumi-merge-slot check whose slot lapsed", async () => {
+// 块 C：复验也不再发 kooyumi-merge-slot。槽位过期、准入仍过：什么都不发；只按准入检查选人。修前红：#460 被发一条失败的 kooyumi-merge-slot。
+test("merge slot: re-verification posts no kooyumi-merge-slot check, whatever the slot", async () => {
   const sha = (c) => c.repeat(40);
   const other = "1f3d9c6a-1b2e-4c5d-8e7f-9a0b1c2d3e4f";
   const pulls = [
@@ -2991,14 +3157,10 @@ test("merge slot: re-verification fails a green kooyumi-merge-slot check whose s
   const result = await reverify({ env: env({ CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: appKeyPem() }),
     fetchImpl, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(result.errors, []);
-  assert.deepEqual(result.checked.map((c) => [c.pr, c.verdict, c.merge_slot]),
-    [[460, "ADMITTED", "missing"], [461, "ADMITTED", "missing"], [462, "ADMITTED", "not_needed"]]);
-  assert.deepEqual(result.blocked.map((b) => [b.pr, b.check]), [[460, MERGE_SLOT_CHECK_NAME]]);
-  const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs"));
-  assert.deepEqual(posts.map((c) => [c.body.name, c.body.head_sha, c.body.conclusion, c.body.external_id]),
-    [[MERGE_SLOT_CHECK_NAME, sha("1"), "failure", "pr:460:run:9001"]]);
-  assert.match(posts[0].body.output.title, /^RE-VERIFIED: Merge slot not held$/);
-  assert.match(renderReverifySummary(result), /#460: failing kooyumi-merge-slot 5005 posted, Merge slot not held: merge:o\/r:main/);
+  assert.deepEqual(result.checked.map((c) => [c.pr, c.verdict]), [[460, "ADMITTED"], [461, "ADMITTED"], [462, "ADMITTED"]]);
+  assert.deepEqual(result.blocked, []);
+  assert.deepEqual(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")), []);
+  assert.ok(!calls.some((c) => c.url.includes(`check_name=${MERGE_SLOT_CHECK_NAME}`)), "the slot check is not even read");
 });
 
 test("merge slot: a pull request closed without a merge is not reported here; a merge reports what it returned", async () => {
@@ -3015,7 +3177,7 @@ test("merge slot: a pull request closed without a merge is not reported here; a 
   assert.deepEqual([r.adopted, r.reason, r.error, r.merge_slot_returned], [false, "no_copy_for_pr", null, [CLAIM]]);
 });
 
-test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a transient door or a failed post does not stop re-verification", async () => {
+test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a transient door does not stop re-verification", async () => {
   // Merge Admission step 6: with CLUED_WORK_ADMISSION_ENFORCE unset the slot
   // is checked as always (it was reported as not_checked before).
   const { fetchImpl } = fakeFetch({ [FILES]: files, [COMPARE]: { body: { status: "ahead", files: [] } },
@@ -3027,18 +3189,17 @@ test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a tr
   const sha = (c) => c.repeat(40);
   const both = (head, pr) => [appCheckOn(head, 1, "success", `pr:${pr}:run:1`),
     appCheckRun({ id: 2, name: MERGE_SLOT_CHECK_NAME, head_sha: head, conclusion: "success", external_id: `pr:${pr}:run:1` })];
-  // #470: its claim is no longer current and the slot check cannot be posted; the admission check is still failed.
+  // #470: its claim is no longer current: the admission check is failed, and only it (块 C: no kooyumi-merge-slot is posted).
   let posts = 0;
   let { fetchImpl: f1, calls } = reverifyScript([freshPull({ number: 470, head: { sha: sha("4") } })], (head) => both(head, 470), {
-    "POST https://api.test/repos/o/r/check-runs": (call) => (call.body.name === MERGE_SLOT_CHECK_NAME ? { status: 502, body: {} } : { status: 201, body: { id: 7000 + posts++ } }),
+    "POST https://api.test/repos/o/r/check-runs": () => ({ status: 201, body: { id: 7000 + posts++ } }),
   });
   let result = await reverify({ env: env({ CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: appKeyPem() }),
     fetchImpl: f1, workspace: ROOT, now: () => 1_800_000_000_000 });
-  assert.deepEqual(result.errors.map((e) => e.pr), [470]);
-  assert.match(result.errors[0].error, /kooyumi-merge-slot/);
+  assert.deepEqual(result.errors, [], JSON.stringify(result));
   assert.deepEqual(result.blocked.map((b) => [b.pr, b.check ?? APP_CHECK_NAME]), [[470, APP_CHECK_NAME]]);
   assert.deepEqual(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => [c.body.name, c.body.conclusion]),
-    [[MERGE_SLOT_CHECK_NAME, "failure"], [APP_CHECK_NAME, "failure"]]);
+    [[APP_CHECK_NAME, "failure"]]);
 
   // #471: a protected change whose Owner review door is down: neither check is touched.
   const other = "1f3d9c6a-1b2e-4c5d-8e7f-9a0b1c2d3e4f";
@@ -3980,12 +4141,11 @@ test('trusted admission catalogue reader permits only the profile through 2 MiB 
   }
 });
 
-test('G4 uses the registered required-tests Native gate without changing any execution route', async () => {
+test('historical G4 gate-only cutover uses the registered Native gate without changing its execution routes', async () => {
   const file = '.github/workflows/clued-g4-database.yml';
-  const text = fs.readFileSync(new URL('../../' + file, import.meta.url), 'utf8');
-  const required = fs.readFileSync(new URL('../../.github/workflows/clued-required-tests.yml', import.meta.url), 'utf8');
+  const text = g4GateSource;
+  // 丁′ (Decision 3ba39ac0): clued-required-tests.yml has no gate any more; the G4 gate is held by its digest alone.
   const gateJob = value => admissionModule.workflowJobs(value).find(job => job.name === 'admission-gate');
-  assert.equal(gateJob(text).lines.join('\n'), gateJob(required).lines.join('\n').replace(CANCEL_ONLY_GATE_IF, ''));
   assert.equal(admissionModule.sha256Hex(gateJob(text).lines.join('\n')),
     '9c582144f424d1bc9ef7d3b048d3b7771c7b639ef5544bc04a8a80515c52b2f2');
   const profiles = parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json', import.meta.url)));
@@ -3998,6 +4158,23 @@ test('G4 uses the registered required-tests Native gate without changing any exe
   } });
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source],
     [true, 'ADMITTED', INDEPENDENT_GATE_SOURCE]);
+});
+
+test('live G4 actor-routing successor keeps every heavy job behind the unchanged Native gate', () => {
+  const file = '.github/workflows/clued-g4-database.yml';
+  const text = fs.readFileSync(new URL('../../' + file, import.meta.url), 'utf8');
+  const job = 'database-gate-trusted-self-hosted';
+  const region = workflowJobs(text).find(value => value.name === job).lines.join('\n');
+  assert.deepEqual(gateFindings(text, text), []);
+  assert.equal(workflowBlob(text), '9d81933776a2646bdf0ff77f6ee2621cda551ec2');
+  for (const [changed, expected] of [
+    [region.replace('needs: [admission-gate, push-reuse]', 'needs: [push-reuse]'), `job_not_gated:${job}`],
+    [region.replace("needs.admission-gate.outputs.admitted == 'true' &&", 'always() ||'), `job_condition_not_gated:${job}`],
+    [region.replace('\n    name:', ' || true\n    name:'), `job_condition_not_gated:${job}`],
+  ]) {
+    assert.notEqual(changed, region, 'the attack must actually alter the current job');
+    assert.ok(gateFindings(text.replace(region, changed), text).includes(expected), expected);
+  }
 });
 
 test('G4 all-jobs repair requires a current Native admission and every prior heavy job to have skipped', async () => {
@@ -4464,7 +4641,7 @@ for (const workflow of WORKFLOWS) {
     assert.ok(ctx.w.jobs.jobs.slice(1).every((job) => job.conclusion === 'skipped' && job.name.endsWith("-skipped'")), 'the recorded list is a refusal');
     // As many jobs as an admitted list (the gate and every required job), so only the names can refuse it.
     const { TARGETS } = await import('./clued-tree-reuse.mjs');
-    assert.equal(ctx.w.jobs.jobs.length, 1 + TARGETS[workflow].jobs.length, 'the refusal lists the gate and every required job');
+    assert.equal(ctx.w.jobs.jobs.length, 1 + (TARGETS[workflow].prRunJobs ?? TARGETS[workflow].jobs).length, 'the refusal lists the gate and every required job');
     const outcome = await treeReuseGate(ctx);
     assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
     assert.deepEqual(reuseNotices(outcome), [reuseNotice('pr_run_not_admitted')]);
@@ -4521,7 +4698,7 @@ for (const workflow of WORKFLOWS) {
     const ctx = treeReuseCase(workflow, (c) => { inFlight1239(c); const recorded = c.w.jobs;
       c.routes[c.jobsRoute] = () => (++reads === 1 ? gatePassedAloneJobs(c) : recorded); }, TREE_REUSE_1239);
     const { TARGETS } = await import('./clued-tree-reuse.mjs');
-    assert.equal(ctx.w.jobs.jobs.length, 1 + TARGETS[workflow].jobs.length, 'the refusal lists the gate and every required job');
+    assert.equal(ctx.w.jobs.jobs.length, 1 + (TARGETS[workflow].prRunJobs ?? TARGETS[workflow].jobs).length, 'the refusal lists the gate and every required job');
     const outcome = await treeReuseGate(ctx);
     assert.deepEqual([outcome.admitted, outcome.verdict], [true, 'NOT_APPLICABLE'], JSON.stringify(outcome));
     assert.deepEqual(reuseNotices(outcome), [reuseNotice('pr_run_not_admitted')]);
@@ -4747,7 +4924,12 @@ test('R2: a workflow with a PR trigger and a main push trigger is in the reuse t
     return pushHitsMain && (names.includes('pull_request') || names.includes('pull_request_target'));
   });
   // The reading finds every workflow of the table, so it is not blind.
-  for (const workflow of Object.keys(TARGETS)) assert.ok(both.includes(workflow), `${workflow} has both triggers`);
+  // 丁′ (Decision 3ba39ac0): the required-test workflows run on main and clued-train/staging pushes only, no PR trigger.
+  const pushOnly = (file) => {
+    const { names, pushHitsMain } = workflowTriggers(fs.readFileSync(path.join(dir, file), 'utf8'));
+    return names.join() === 'push' && pushHitsMain;
+  };
+  for (const workflow of Object.keys(TARGETS)) assert.ok(both.includes(workflow) || pushOnly(workflow), `${workflow} has both triggers, or main pushes only`);
   const outside = both.filter((file) => !Object.hasOwn(TARGETS, file));
   // The only exemption is the gate's own word that the file's bytes are frozen (changing it takes a registered
   // successor on trusted main first): its bootstrap ordinary Sources and its placement Source. No file name here.
@@ -4789,7 +4971,7 @@ test('R2b: every counted CI workflow is a registered Source at this head', async
     .map(([file, blob]) => `${file} (${blob})`);
   assert.deepEqual(unknown, [],
     'the bytes of these counted workflows are not a registered Source: register the new Source and its roles in ' +
-    'clued-gated-proof-profiles.json and clued-gated-proof-role-specs.json, then run merge-admission-r9-reregister.mjs --write');
+    'clued-gated-proof-profiles.json and clued-gated-proof-role-specs.json');
 });
 
 test('T2: every required job of every gate-decided workflow of the reuse table is in the table, and so is every Actions-bound required check', async () => {
@@ -4801,7 +4983,9 @@ test('T2: every required job of every gate-decided workflow of the reuse table i
   for (const workflow of ancestry) {
     const target = TARGETS[workflow];
     const text = fs.readFileSync(path.join(ROOT, '.github/workflows', workflow), 'utf8');
-    const jobs = workflowJobs(text).map((job) => job.name).filter((name) => name !== 'admission-gate');
+    const ids = workflowJobs(text).map((job) => job.name).filter((name) => name !== 'admission-gate' && name !== 'place');
+    // 缺陷 215（12-02）：分片的重作业不带必需名，由 <id>-verdict 承载；按必需名对表。
+    const jobs = ids.filter((id) => !ids.includes(`${id}-verdict`)).map((id) => id.replace(/-verdict$/, ''));
     assert.deepEqual([...target.jobs].sort(), [...jobs].sort(), `${workflow}: jobs and table agree`);
     // The required name is the job id, or <id>-skipped when the job does not run.
     for (const job of jobs) assert.ok(text.includes(`&& '${job}' || '${job}-skipped'`), `${workflow}: ${job} carries its required name`);
@@ -5203,4 +5387,310 @@ test("提交 D gate: a statuses read that fails, or no resident-queue text, leav
   assert.equal(failed.outcome.reasons.some((reason) => reason.includes("当前提交未授权")), false, JSON.stringify(failed.outcome.reasons));
   const admitted = await independentGate([nativeCheck()], { script: statusesScript(claimStatuses) });
   assert.deepEqual([admitted.outcome.admitted, admitted.outcome.reasons], [true, []]);
+});
+
+// --- PLAN-cicd-endstate-s6-s8 PR-戊: the gate reads both admissions (N5); the hosted admission reads the admission mode (N6).
+test("N5 gate job on a hosted machine: exactly these bytes are registered before the required test workflows change", () => {
+  for (const file of ["clued-required-tests.yml", "clued-required-tests-windows.yml"]) {
+    let text = fs.readFileSync(path.join(ROOT, ".github/workflows", file), "utf8").replace(/\r\n/g, "\n");
+    const gateOf = (source) => workflowJobs(source).find((job) => job.name === "admission-gate").lines.join("\n");
+    // 丁′ (Decision 3ba39ac0): the required-test workflows lost their gate; nothing to derive.
+    if (!workflowJobs(text).some((job) => job.name === "admission-gate")) { assert.ok(GATE_JOB_SHA256.has(EITHER_ADMISSION_GATE_DIGEST)); continue; }
+    // Once the workflow carries the hosted gate (the pull request after this one) there is nothing to derive.
+    if (sha256Hex(gateOf(text)) === EITHER_ADMISSION_GATE_DIGEST) continue;
+    const base = text;
+    const swap = (from, to) => { assert.equal(text.split(from).length, 2, `${file}: ${from}`); text = text.replace(from, () => to); };
+    swap("    name: admission-gate\n    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]\n", "    name: admission-gate\n    runs-on: ubuntu-slim\n");
+    swap("      automation_self_hosted: ${{ steps.gate.outputs.automation_self_hosted }}\n    steps:\n",
+      "      automation_self_hosted: ${{ steps.gate.outputs.automation_self_hosted }}\n      runner: ${{ steps.gate.outputs.runner }}\n      node_shadow: ${{ steps.gate.outputs.node_shadow }}\n    steps:\n");
+    swap("      # Owner Decision 22b0e0ed: admit on the independent CI's own App 5368905 kooyumi-work-admission\n      # check for this exact head, polled for at most 10 minutes; never on another App's check.\n",
+      "      # PLAN-cicd-endstate-s6-s8 PR-戊 1: admit on the hosted admission (App 5164952 kooyumi-admission-verified) or the node\n      # admission (App 5368905 kooyumi-work-admission) of this exact head; the outputs say where the heavy jobs run.\n");
+    swap("          CLUED_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission\n", "          CLUED_ADMISSION_GATE_SOURCE: either-admission\n");
+    assert.equal(sha256Hex(gateOf(text)), EITHER_ADMISSION_GATE_DIGEST, file);
+    assert.ok(GATE_JOB_SHA256.has(EITHER_ADMISSION_GATE_DIGEST), "registered");
+    assert.ok(!gateFindings(text, base).includes("admission_gate_changed"), file);
+    // Any other change of the gate is still not one of the registered versions.
+    assert.ok(gateFindings(text.replace("CLUED_ADMISSION_GATE_SOURCE: either-admission", "CLUED_ADMISSION_GATE_SOURCE: any"), base).includes("admission_gate_changed"));
+  }
+});
+const EITHER_ADMISSION_GATE_DIGEST = "d32a62b46e757409b06f6b855eb98023570db537629764741fc65a01cc2f27e6";
+const MODE_SCOPE = "project:00000000-0000-4000-8000-0000000000aa";
+const modeCalls = (world) => world.calls.filter((call) => call.body?.p_input?.action === "admission_mode").map((call) => call.body.p_input);
+const modeLine = (mode, generation, shadow = "none") => `admission-mode: ${mode} generation=${generation} node-shadow=${shadow}`;
+const trainCheck = (overrides = {}) => appCheckRun({ id: 2, status: "in_progress", conclusion: null,
+  output: { title: "由列车落地", summary: modeLine("node", 4, "expected") }, ...overrides });
+async function eitherGate(checks, { envOverrides = {} } = {}) {
+  const { fetchImpl, calls } = fakeFetch({ ...SELF_RUN, [CHECKS]: typeof checks === "function" ? checks : { body: { check_runs: checks } } });
+  const slept = [];
+  const outcome = await gate({ env: env({ CLUED_ADMISSION_GATE_SOURCE: admissionModule.EITHER_GATE_SOURCE, ...envOverrides }), event: independentEvent(),
+    eventName: "pull_request", fetchImpl, sleep: async (ms) => { slept.push(ms); } });
+  return { outcome, calls, slept };
+}
+const routed = (outcome) => [outcome.admitted, outcome.runner ?? null, outcome.node_shadow === true];
+
+test("N5 gate of either admission: node admission alone runs on the nodes, hosted admission alone on hosted machines, neither admits nothing", async () => {
+  assert.equal(admissionModule.EITHER_GATE_SOURCE, "either-admission");
+  // Node mode: the hosted admission is the unfinished "由列车落地" check, which is not green; the node admission decides.
+  let run = await eitherGate([trainCheck(), nativeCheck()]);
+  assert.deepEqual([...routed(run.outcome), run.outcome.verdict, run.slept], [true, "self-hosted", false, "ADMITTED", []]);
+  // Hosted mode with no node expected: the hosted admission decides at once, nothing waits for a node.
+  run = await eitherGate([appCheckRun({ output: { title: "ADMITTED", summary: modeLine("hosted", 5) } })]);
+  assert.deepEqual([...routed(run.outcome), run.outcome.verdict, run.slept], [true, "hosted", false, "ADMITTED", []]);
+  // A hosted admission from before the mode existed (no mode line) is the same.
+  run = await eitherGate([appCheckRun()]);
+  assert.deepEqual(routed(run.outcome), [true, "hosted", false]);
+  // Neither: not admitted, after the wait.
+  run = await eitherGate([], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "60" } });
+  assert.deepEqual([...routed(run.outcome), run.slept.reduce((a, b) => a + b, 0)], [false, null, false, 60_000]);
+  // "由列车落地" alone is not green, however long it stands.
+  run = await eitherGate([trainCheck()], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "60" } });
+  assert.deepEqual([...routed(run.outcome), run.outcome.verdict], [false, null, false, "ADMISSION_PENDING"]);
+  // A red hosted admission with no node expected ends at once; a red one with a green node admission runs on the nodes.
+  run = await eitherGate([appCheckRun({ conclusion: "failure", output: { title: "REJECTED", summary: modeLine("hosted", 5) } })]);
+  assert.deepEqual([...routed(run.outcome), run.slept], [false, null, false, []]);
+  run = await eitherGate([appCheckRun({ conclusion: "failure", output: { title: "REJECTED", summary: modeLine("hosted", 5, "expected") } }), nativeCheck()]);
+  assert.deepEqual(routed(run.outcome), [true, "self-hosted", false]);
+});
+
+test("N5 gate of either admission, hosted train mode: the unfinished check of an admitted head admits on hosted machines without any node", async () => {
+  const admitted = appCheckRun({ id: 2, status: "in_progress", conclusion: null,
+    output: { title: admissionModule.TRAIN_ADMITTED_TITLE, summary: `admitted.\n\n${modeLine("hosted_train", 6)} admitted` } });
+  let run = await eitherGate([admitted]);
+  assert.deepEqual([...routed(run.outcome), run.outcome.verdict, run.slept], [true, "hosted", false, "ADMITTED", []]);
+  // Unfinished without the word (a node mode check, or a train mode line that does not say admitted) is not the admission.
+  run = await eitherGate([{ ...admitted, output: { title: "由列车落地", summary: modeLine("hosted_train", 6) } }], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "60" } });
+  assert.deepEqual([...routed(run.outcome), run.outcome.verdict], [false, null, false, "ADMISSION_PENDING"]);
+  // A head the train mode does not admit has the completed failure: refused at once.
+  run = await eitherGate([appCheckRun({ conclusion: "failure", output: { title: "REJECTED", summary: modeLine("hosted_train", 6) } })]);
+  assert.deepEqual([...routed(run.outcome), run.slept], [false, null, false, []]);
+});
+
+test("N5 gate of either admission: hosted mode with a node expected waits for the node admission and asks for the node shadow", async () => {
+  const hosted = appCheckRun({ output: { title: "ADMITTED", summary: modeLine("hosted", 5, "expected") } });
+  let run = await eitherGate([hosted, nativeCheck()]);
+  assert.deepEqual([...routed(run.outcome), run.slept], [true, "hosted", true, []]);
+  // The node admission arrives on the third poll.
+  let polls = 0;
+  run = await eitherGate((call) => ({ body: { check_runs: call.url.includes("check_name=kooyumi-work-admission") && ++polls < 3 ? [hosted] : [hosted, nativeCheck()] } }));
+  assert.deepEqual([...routed(run.outcome), run.slept.length], [true, "hosted", true, 2]);
+  // It never arrives, or refuses: the hosted run is not held up for it, and there is no shadow.
+  run = await eitherGate([hosted], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "60" } });
+  assert.deepEqual(routed(run.outcome), [true, "hosted", false]);
+  run = await eitherGate([hosted, nativeCheck({ conclusion: "failure" })]);
+  assert.deepEqual([...routed(run.outcome), run.slept], [true, "hosted", false, []]);
+});
+
+test("N5 gate of either admission: the job outputs name the runner and the node shadow", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "either-gate-"));
+  const eventPath = path.join(dir, "event.json");
+  fs.writeFileSync(eventPath, JSON.stringify(independentEvent()));
+  const hosted = appCheckRun({ output: { title: "ADMITTED", summary: modeLine("hosted", 5, "expected") } });
+  const log = console.log;
+  try {
+    console.log = () => {};
+    const code = await main(["--mode", "gate"], { ...env({ CLUED_ADMISSION_GATE_SOURCE: admissionModule.EITHER_GATE_SOURCE }),
+      GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: path.join(dir, "out"), GITHUB_STEP_SUMMARY: path.join(dir, "sum") },
+      fakeFetch(checksReturn([hosted, nativeCheck()])).fetchImpl);
+    assert.equal(code, 0);
+  } finally { console.log = log; }
+  const out = fs.readFileSync(path.join(dir, "out"), "utf8");
+  assert.match(out, /^admitted=true$/m);
+  assert.match(out, /^runner=hosted$/m);
+  assert.match(out, /^node_shadow=true$/m);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// One repository as GitHub and Clued hold it for the hosted admission: checks posted are listed afterwards, the mode
+// interface answers `mode` (a function of the call count, or one reply) and records what was settled.
+function modeWorld({ mode, heads = { 452: HEAD }, checks = [] }) {
+  const world = { posted: [], settled: [], reads: 0, checks: [...checks], nextId: 100, slept: [] };
+  const pem = appKeyPem();
+  world.env = (extra = {}) => env({ GITHUB_RUN_ID: "77", ADMISSION_PR_NUMBER: "452", ADMISSION_OUTCOME: "success", ADMISSION_VERDICT: "ADMITTED",
+    ADMISSION_BASE_REF: "main", CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD,
+    ADMISSION_SCOPE: MODE_SCOPE, GITHUB_REPOSITORY_ID: "4242", ...extra });
+  const fake = fakeFetch({
+    "GET https://api.test/repos/o/r/pulls/": (call) => {
+      const number = Number(/\/pulls\/([0-9]+)/.exec(call.url)[1]);
+      return call.url.includes("/files") ? files : { body: freshPull({ number, head: { sha: heads[number], repo: { full_name: "o/r" } } }) };
+    },
+    "GET https://api.test/repos/o/r/commits/": (call) => {
+      const sha = /\/commits\/([0-9a-f]{40})\/check-runs/.exec(call.url)[1];
+      return { body: { check_runs: world.checks.filter((check) => check.head_sha === sha && call.url.includes(`check_name=${check.name}`)) } };
+    },
+    // PR-甲: the mode is asked through the verify endpoint (action admission_mode); rejudged tells the heads that are done.
+    [VERIFY]: (call) => {
+      const input = call.body.p_input;
+      if (input.action !== "admission_mode") return { body: { ...admittedPayload, publication_required: false } };
+      if (input.rejudged) { world.settled.push(...input.rejudged); return typeof mode === "function" ? mode(world.reads, input) : mode; }
+      return typeof mode === "function" ? mode(world.reads++, input) : (world.reads++, mode);
+    },
+    "GET https://api.test/repos/o/r/installation": { body: { id: 99 } },
+    "POST https://api.test/app/installations/99/access_tokens": { status: 201, body: { token: "ghs_app" } },
+    "POST https://api.test/repos/o/r/check-runs": (call) => {
+      const check = { id: world.nextId++, app: { id: ADMISSION_APP_ID }, ...call.body };
+      world.posted.push(check); world.checks.push(check);
+      return { status: 201, body: { id: check.id } };
+    },
+  });
+  world.calls = fake.calls;
+  world.fetchImpl = fake.fetchImpl;
+  world.judge = async ({ pr }) => ({ admitted: pr.number !== 462, verdict: pr.number !== 462 ? "ADMITTED" : "REJECTED", reasons: [] });
+  world.run = (extra) => appCheck({ env: world.env(extra), fetchImpl: fake.fetchImpl, now: () => 1_800_000_000_000,
+    sleep: async (ms) => { world.slept.push(ms); }, judge: world.judge });
+  world.admissions = () => world.posted.filter((check) => check.name === APP_CHECK_NAME);
+  return world;
+}
+// The answer of ci_admission_inquiry_v1, from the words of these tests: node_expected -> node_admission leased; recheck_after_seconds
+// -> ask_again_at that long after the fixed clock of the world.
+const modeReply = ({ mode = "hosted", generation = 5, node_expected = false, recheck_after_seconds = 0, rejudge = [] } = {}) => ({ body: {
+  status: "ok", admission_mode: mode, mode_generation: generation, visibility: "public", node_admission: node_expected ? "leased" : "not_applicable",
+  ...(recheck_after_seconds ? { ask_again_at: new Date(1_800_000_000_000 + recheck_after_seconds * 1000).toISOString() } : {}),
+  rejudge: rejudge.map((entry) => ({ pr: entry.pr_number, head_sha: entry.head_sha, mode_generation: generation, mode })) } });
+
+test("S9: every read of the admission mode reports the visibility of the repository from the event", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "visibility-"));
+  const file = path.join(dir, "event.json");
+  fs.writeFileSync(file, JSON.stringify({ repository: { visibility: "public", private: false } }));
+  assert.equal(repositoryVisibility({ GITHUB_EVENT_PATH: file }), "public");
+  fs.writeFileSync(file, JSON.stringify({ repository: { private: true } }));
+  assert.equal(repositoryVisibility({ GITHUB_EVENT_PATH: file }), "private");
+  assert.equal(repositoryVisibility({ GITHUB_EVENT_PATH: path.join(dir, "none.json") }), null);
+  assert.equal(repositoryVisibility({ ADMISSION_REPOSITORY_VISIBILITY: "public", GITHUB_EVENT_PATH: file }), "public");
+  const sent = [];
+  const urls = [];
+  const asked = { GITHUB_EVENT_PATH: file, CLUED_CONTEXT_READ_TOKEN: "synthetic-clued", CLUED_SUPABASE_URL: "https://supabase.test", CLUED_SUPABASE_PUBLISHABLE_KEY: "synthetic-public" };
+  const fetchImpl = async (url, init) => { urls.push(String(url)); sent.push(JSON.parse(init.body).p_input); return new Response(JSON.stringify({ code: "PGRST202" }), { status: 404 }); };
+  // Whom it is asked about: the project of the claim (or the one the repository names), the repository id, the head and the claim.
+  const claim = "10000000-0000-4000-8000-000000000021";
+  const subject = admissionModule.admissionModeSubject({ ADMISSION_SCOPE: MODE_SCOPE.toUpperCase().replace("PROJECT", "project"), GITHUB_REPOSITORY_ID: "4242",
+    ADMISSION_CLAIM_ID: claim, ADMISSION_CLAIM_FENCE: "3", ADMISSION_EXECUTION_EPOCH: "7" }, { headSha: HEAD, prNumber: "452" });
+  assert.deepEqual(subject, { scope: MODE_SCOPE, repository_id: 4242, pr: 452, head_sha: HEAD, claim_id: claim, claim_fence: 3, execution_epoch: 7 });
+  // No claim, or a claim of the global scope: global. There is no other scope to fall back on.
+  for (const scope of ["global", "", "  "]) assert.deepEqual(admissionModule.admissionModeSubject({ ADMISSION_SCOPE: scope, CLUED_ADMISSION_MODE_SCOPE: MODE_SCOPE, GITHUB_REPOSITORY_ID: "4242" }), { scope: "global", repository_id: 4242 });
+  assert.throws(() => admissionModule.admissionModeSubject({ ADMISSION_SCOPE: "somewhere", GITHUB_REPOSITORY_ID: "4242" }), /admission mode/);
+  assert.throws(() => admissionModule.admissionModeSubject({ ADMISSION_SCOPE: MODE_SCOPE }), /admission mode/);
+  // Not handed a scope at all (the workflow before PR-戊 2): the step does not ask.
+  assert.equal(admissionModule.admissionModeSubject({ GITHUB_REPOSITORY_ID: "4242" }), null);
+  assert.equal(await admissionModule.readAdmissionMode({ env: asked, workspace: dir, subject: null, fetchImpl }), null);
+  assert.deepEqual(sent, []);
+  await assert.rejects(() => admissionModule.readAdmissionMode({ env: asked, workspace: dir, subject: { scope: MODE_SCOPE, repository_id: 4242 }, fetchImpl }), /admission mode/);
+  assert.deepEqual(sent, [{ action: "admission_mode", scope: MODE_SCOPE, repository_id: 4242, visibility: "private" }]);
+  assert.match(urls[0], /\/rest\/v1\/rpc\/clued_work_verify_v1$/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("N6 hosted admission in node mode: the check is posted unfinished (由列车落地), never green, and nothing is published", async () => {
+  const world = modeWorld({ mode: modeReply({ mode: "node", generation: 4, node_expected: true }) });
+  const result = await world.run();
+  const [check] = world.admissions();
+  assert.equal(world.admissions().length, 1);
+  assert.deepEqual([check.head_sha, check.status, "conclusion" in check, check.external_id], [HEAD, "in_progress", false, "pr:452:run:77"]);
+  assert.match(check.output.title, /由列车落地/);
+  assert.match(check.output.summary, /^admission-mode: node generation=4 node-shadow=expected$/m);
+  assert.deepEqual([result.posted, result.conclusion, result.admission_mode], [true, null, { mode: "node", generation: 4 }]);
+  assert.ok(!world.calls.some((call) => call.body?.p_input?.action === "publication_begin"), "node mode publishes nothing");
+  assert.deepEqual(modeCalls(world), [{ action: "admission_mode", scope: MODE_SCOPE, repository_id: 4242, pr: 452, head_sha: HEAD }]);
+  // The gate does not take it for green (N5), and a red admission is unfinished just the same.
+  assert.equal((await eitherGate([{ ...check, external_id: "pr:452:run:77" }])).outcome.admitted, false);
+  const red = modeWorld({ mode: modeReply({ mode: "node", generation: 4 }) });
+  await red.run({ ADMISSION_OUTCOME: "failure", ADMISSION_VERDICT: "REJECTED" });
+  assert.deepEqual(red.admissions().map((c) => c.status), ["in_progress"]);
+});
+
+test("N6 hosted admission in hosted train mode: admitted is the unfinished check that says so, not admitted is the failure", async () => {
+  const world = modeWorld({ mode: modeReply({ mode: "hosted_train", generation: 6 }) });
+  const result = await world.run();
+  const [check] = world.admissions();
+  assert.equal(world.admissions().length, 1);
+  assert.deepEqual([check.status, "conclusion" in check, check.output.title], ["in_progress", false, "已准入，由列车落地"]);
+  assert.match(check.output.summary, /^admission-mode: hosted_train generation=6 node-shadow=none admitted$/m);
+  assert.deepEqual([result.posted, result.conclusion, result.admission_mode], [true, null, { mode: "hosted_train", generation: 6 }]);
+  // The gate takes exactly this check for the admission (N5).
+  assert.deepEqual(routed((await eitherGate([{ ...check, external_id: "pr:452:run:77" }])).outcome), [true, "hosted", false]);
+  const red = modeWorld({ mode: modeReply({ mode: "hosted_train", generation: 6 }) });
+  await red.run({ ADMISSION_OUTCOME: "failure", ADMISSION_VERDICT: "REJECTED" });
+  const [refused] = red.admissions();
+  assert.deepEqual([refused.status, refused.conclusion], ["completed", "failure"]);
+  assert.match(refused.output.summary, /^admission-mode: hosted_train generation=6 node-shadow=none$/m);
+});
+
+test("N6 hosted admission in hosted mode: the real conclusion, with the mode on it; any answer that is not a mode posts nothing", async () => {
+  let world = modeWorld({ mode: modeReply({ node_expected: true }) });
+  await world.run();
+  assert.deepEqual(world.admissions().map((c) => [c.status, c.conclusion]), [["completed", "success"]]);
+  assert.match(world.admissions()[0].output.summary, /^admission-mode: hosted generation=5 node-shadow=expected$/m);
+  // No claim: the scope is global, and the mode is asked all the same (Clued tells the mode by the repository id).
+  world = modeWorld({ mode: modeReply() });
+  await world.run({ ADMISSION_SCOPE: "" });
+  assert.deepEqual([world.admissions().map((c) => c.conclusion), modeCalls(world)], [["success"], [{ action: "admission_mode", scope: "global", repository_id: 4242, pr: 452, head_sha: HEAD }]]);
+  // Protocol 2 not in use: hosted, generation 0.
+  world = modeWorld({ mode: { body: { status: "ok", admission_mode: "hosted", mode_generation: 0, rejudge: [] } } });
+  await world.run();
+  assert.match(world.admissions()[0].output.summary, /^admission-mode: hosted generation=0 node-shadow=none$/m);
+  // Review of a2040e3ae (fail closed): only an answer that carries a mode posts the hosted admission. A refusal, a service that does
+  // not know the action, any 4xx or 5xx, a value that is no mode: nothing is posted and the step fails (the required check stays missing).
+  for (const none of [{ status: 404, body: { code: "PGRST202", message: "Could not find the function" } }, { status: 400, body: { code: "22023" } },
+    { status: 400, body: { message: "work_claim_reference_required" } }, { body: { status: "rejected", error_code: "admission_binding_required" } },
+    { body: { status: "ok", verdict: "verified" } }, { status: 500, body: {} }, { status: 503, body: {} },
+    { body: { status: "ok", admission_mode: "both", mode_generation: 5 } }, { body: { status: "ok", admission_mode: "node", mode_generation: -1 } },
+    { body: { status: "rejected", admission_mode: "hosted", mode_generation: 5 } }]) {
+    world = modeWorld({ mode: none });
+    const failed = await world.run();
+    assert.deepEqual([failed.posted, world.admissions().length, modeCalls(world).length], [false, 0, 1], JSON.stringify(none));
+    assert.match(failed.error, /admission mode/);
+  }
+  // A scope that is neither global nor a project, or no repository id: nobody to ask about, nothing is posted either.
+  for (const extra of [{ ADMISSION_SCOPE: "somewhere" }, { GITHUB_REPOSITORY_ID: "" }]) {
+    world = modeWorld({ mode: modeReply() });
+    const failed = await world.run(extra);
+    assert.deepEqual([failed.posted, world.admissions().length, modeCalls(world).length], [false, 0, 0], JSON.stringify(extra));
+    assert.match(failed.error, /admission mode/);
+  }
+  // The workflow does not hand the scope to this step yet (before PR-戊 2 wires ADMISSION_SCOPE): the mode is not part of the run.
+  world = modeWorld({ mode: modeReply({ mode: "node" }) });
+  const unwired = await world.run({ ADMISSION_SCOPE: undefined });
+  assert.deepEqual([world.admissions().map((c) => c.conclusion), unwired.admission_mode, modeCalls(world)], [["success"], null, []]);
+});
+
+test("N6 hosted admission: the lease cycles nobody claimed are counted by asking again; when the mode turns back the real conclusion follows", async () => {
+  // Node mode, nobody claims: the server asks to be asked again twice, then has turned back to hosted mode (generation 5)
+  // and lists this head for a new judgement.
+  const world = modeWorld({ mode: (n) => n < 2 ? modeReply({ mode: "node", generation: 4, node_expected: true, recheck_after_seconds: 90 })
+    : modeReply({ generation: 5, rejudge: [{ pr_number: 452, head_sha: HEAD }] }) });
+  await world.run();
+  assert.deepEqual(world.slept, [90_000, 90_000]);
+  assert.deepEqual(world.admissions().map((c) => [c.status, c.conclusion ?? null]), [["in_progress", null], ["completed", "success"]]);
+  assert.deepEqual(world.settled, [HEAD]);
+  assert.deepEqual(modeCalls(world).at(-1), { action: "admission_mode", scope: MODE_SCOPE, repository_id: 4242, rejudged: [HEAD] });
+});
+
+test("N6 hosted admission: a new mode generation judges each in-flight head of the list exactly once, however often it runs", async () => {
+  const heads = { 452: HEAD, 461: "1".repeat(40), 462: "2".repeat(40), 463: "3".repeat(40) };
+  const rejudge = [461, 462, 463].map((number) => ({ pr_number: number, head_sha: heads[number] }));
+  // The settlements are lost (the list comes back whole each time): the checks themselves say what was done.
+  const world = modeWorld({ mode: modeReply({ rejudge }), heads });
+  const first = await world.run();
+  const listed = (w = world) => w.admissions().filter((c) => c.head_sha !== HEAD).map((c) => [c.head_sha, c.status, c.conclusion ?? null, c.external_id]);
+  const once = [[heads[461], "completed", "success", "pr:461:run:77"], [heads[462], "completed", "failure", "pr:462:run:77"], [heads[463], "completed", "success", "pr:463:run:77"]];
+  assert.deepEqual(listed(), once);
+  for (const check of world.admissions()) assert.match(check.output.summary, /^admission-mode: hosted generation=5 node-shadow=none$/m);
+  assert.deepEqual(world.settled, rejudge.map((entry) => entry.head_sha));
+  assert.deepEqual(first.rejudged.map((entry) => [entry.pr, entry.done]), [[461, "posted"], [462, "posted"], [463, "posted"]]);
+  const second = await world.run();
+  assert.deepEqual(listed(), once, "a second run of the same generation posts nothing more on the listed heads");
+  assert.deepEqual(second.rejudged.map((entry) => entry.done), ["already", "already", "already"]);
+  assert.equal(world.settled.length, 6, "found done, each is settled again");
+  // The re-verification workflow clears the same list through the same code.
+  const third = await admissionModule.clearAdmissionRejudge({ env: world.env(), fetchImpl: world.fetchImpl, now: () => 1_800_000_000_000,
+    mode: { mode: "hosted", generation: 5, node_expected: false, rejudge }, judge: async () => { throw new Error("nothing is judged again"); } });
+  assert.deepEqual([third.map((entry) => entry.done), listed()], [["already", "already", "already"], once]);
+  // Into node mode the same list turns each listed head's green into the unfinished check, once.
+  const node = modeWorld({ mode: modeReply({ mode: "node", generation: 6, node_expected: true, rejudge }), heads,
+    checks: rejudge.map((entry, i) => appCheckRun({ id: 10 + i, head_sha: entry.head_sha, external_id: `pr:${entry.pr_number}:run:70`, output: { title: "ADMITTED", summary: modeLine("hosted", 5) } })) });
+  await node.run(); await node.run();
+  assert.deepEqual(listed(node).map((row) => row.slice(0, 2)), rejudge.map((entry) => [entry.head_sha, "in_progress"]));
+  // A listed head that is no longer its pull request's head gets nothing and is settled.
+  const moved = modeWorld({ mode: modeReply({ rejudge: [{ pr_number: 461, head_sha: "9".repeat(40) }] }), heads });
+  const stale = await moved.run();
+  assert.deepEqual([stale.rejudged.map((entry) => entry.done), moved.admissions().length, moved.settled], [["stale"], 1, ["9".repeat(40)]]);
 });

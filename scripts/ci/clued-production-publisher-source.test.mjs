@@ -71,6 +71,34 @@ test('publisher compiler: dispatch-only, exact one-shot route, Owner/main gate a
   assert.throws(()=>compilePublisherSource('toString',p.source_yaml,{parseYaml,accepted_roles:roles(p.source_yaml)}));
 });
 
+// Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.4): the fleet release may also be called by
+// clued-migrate-on-main.yml; a push call is admitted for migrate only, a dispatch still needs the Owner.
+const MIGRATE_ON_MAIN_CONDITION="github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || (github.event_name == 'push' && inputs.mode == 'migrate'))";
+test('publisher compiler: the fleet release is dispatched by the Owner or called for migrate on main, nothing else',()=>{
+  const p=source('fleet_replay_successor'),original=p.workflow_definition;
+  assert.deepEqual(Object.keys(original.on).sort(),['workflow_call','workflow_dispatch']);
+  assert.deepEqual(original.on.workflow_call,{inputs:{mode:{type:'string',required:true},migrations:{type:'string',default:''},
+    fleet_release_run:{type:'string',default:''}},secrets:{CLUED_PRODUCTION_BACKUP_KEY:{required:true},
+    CLUED_ATTESTATION_DATABASE_URL_V2:{required:true},CLUED_MIGRATION_DATABASE_URL:{required:true}}});
+  assert.equal(String(original.jobs.release.if).replace(/\s+/g,' ').trim(),MIGRATE_ON_MAIN_CONDITION);
+  const compile=v=>compilePublisherSource(file,p.source_yaml,{parseYaml:()=>v,source_kind:'fleet_replay_successor',
+    accepted_roles:Object.keys(v.jobs).sort().map(job_id=>({job_id,definition_sha256:roleDefinitionDigest(v.jobs[job_id])}))});
+  assert.equal(compile(structuredClone(original)).source_kind,'fleet_replay_successor');
+  const without=(x,text)=>x.replace(text,'');
+  for(const mutate of [v=>v.on.push={branches:['main']},v=>v.on.schedule=[{cron:'0 * * * *'}],v=>v.on.pull_request={},
+    v=>delete v.on.workflow_dispatch,v=>v.on.workflow_call.inputs.expected_release_sha={type:'string',default:''},
+    v=>v.on.workflow_call.inputs.mode.default='migrate',v=>v.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2={required:true},
+    v=>delete v.on.workflow_call.secrets.CLUED_MIGRATION_DATABASE_URL,
+    v=>v.jobs.release.if=without(MIGRATE_ON_MAIN_CONDITION," && inputs.mode == 'migrate'"),
+    v=>v.jobs.release.if=without(MIGRATE_ON_MAIN_CONDITION,"github.ref == 'refs/heads/main' && "),
+    v=>v.jobs.release.if=MIGRATE_ON_MAIN_CONDITION.replace("github.event_name == 'push'","github.event_name == 'schedule'"),
+    v=>v.jobs.release.if=without(MIGRATE_ON_MAIN_CONDITION,"github.event_name == 'workflow_dispatch' && "),
+    v=>v.jobs.release.if=MIGRATE_ON_MAIN_CONDITION.replace("inputs.mode == 'migrate'","inputs.mode != ''")]) {
+    const v=structuredClone(original);mutate(v);
+    assert.throws(()=>compile(v),/unregistered publisher Source/);
+  }
+});
+
 test('publisher compiler: a synthetic qualification source cannot acquire an environment or Secrets',()=>{
   // Synthetic code-only fixture: no canary or production runner is registered.
   const qualifyFile='.github/workflows/clued-production-publisher-qualification.yml';

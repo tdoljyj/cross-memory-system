@@ -6,10 +6,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import * as selection from './ci-required-selection.mjs';
 import { executeSuite } from './ci-required-selection.mjs';
 import { failureFingerprint } from './ci-test-failures-reporter.mjs';
 
@@ -18,7 +20,7 @@ const DIR = 'work/actions-hosted-migration/independent-ci-v1/test';
 const ADMISSION_FILES = ['scripts/ci/clued-work-admission.test.mjs', 'scripts/ci/merge-admission-policy.test.mjs',
   'scripts/ci/merge-admission-policy-file.test.mjs', 'scripts/ci/clued-release-grant.test.mjs', 'scripts/ci/clued-release-door.test.mjs',
   'scripts/runner/clued-runner-job-started.test.mjs', 'scripts/runner/clued-runner-hook-loader.test.mjs', 'scripts/runner/install-hook-loader.test.mjs',
-  'scripts/ci/clued-merge-slot-ci.test.mjs', 'scripts/ci/clued-front-main-merge.test.mjs'];
+  'scripts/ci/clued-merge-slot-ci.test.mjs'];
 
 const git = (root, ...args) => {
   const result = spawnSync('git', ['-c', 'user.name=Clued Test', '-c', 'user.email=clued-test@example.invalid', '-c', 'core.autocrlf=false',
@@ -45,7 +47,9 @@ function testFile(tests, { header = '' } = {}) {
 function checkout(t, files, { changed = {} } = {}) {
   const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'ci-flaky-')));
   // A test process a killed runner left may hold the directory for a moment.
-  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10 }));
+  // On Windows it can outlive the retries (P kills its runner: EPERM, main c3d1d714e run 46623968630); a temp
+  // directory that cannot be removed yet is not the test's result, so it is left to the temp area, not thrown.
+  t.after(() => { try { rmSync(root, { recursive: true, force: true, maxRetries: 10 }); } catch {} });
   const write = (entries) => {
     for (const [file, text] of Object.entries(entries)) {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -70,14 +74,15 @@ function checkout(t, files, { changed = {} } = {}) {
   } };
 }
 
-function run(root, base, { hostEnv = {}, ...options } = {}) {
+function run(root, base, { hostEnv = {}, spawn: spawnFixture = spawnSync, ...options } = {}) {
   const lines = [];
   const calls = [];
-  const env = { ...process.env, ...hostEnv, RUNNER_TEMP: root, ...(base === undefined ? {} : { CI_BASE_SHA: base }) };
+  // A run's own record: without GITHUB_RUN_ID nothing is written (f44b11aa), so the fixture is a run of its own.
+  const env = { ...process.env, GITHUB_RUN_ID: '1', ...hostEnv, RUNNER_TEMP: root, ...(base === undefined ? {} : { CI_BASE_SHA: base }) };
   delete env.NODE_TEST_CONTEXT;
   delete env.GITHUB_STEP_SUMMARY;
   if (base === undefined) delete env.CI_BASE_SHA;
-  const spawn = (command, args, opts) => { calls.push(args); return spawnSync(command, args, opts); };
+  const spawn = (command, args, opts) => { calls.push(args); return spawnFixture(command, args, opts); };
   const status = executeSuite(options.suite ?? SUITE, { root, env, spawn, log: (line) => lines.push(String(line)), ...options });
   return { status, lines, calls, out: lines.join('\n') };
 }
@@ -107,6 +112,61 @@ test('B: a test that fails every time stays red; the command runs again once', (
   assert.equal(runsOf(FLAKY), 2);
   assert.match(out, /整条再跑仍失败/);
   assert.doesNotMatch(out, /flaky::/);
+});
+
+test('train v2: final test failure has a verdict, while a recovered test or a timeout has none', (t) => {
+  const hostEnv = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging', GITHUB_SHA: 'a'.repeat(40) };
+  const verdict = /::error title=Merge train test failure::source-v2-node/;
+  const flaky = checkout(t, suite({ 'flaky on S': [1] }));
+  const recovered = run(flaky.root, flaky.base, { hostEnv });
+  assert.equal(recovered.status, 0, recovered.out);
+  assert.equal(recovered.calls.length, 2, recovered.out);
+  assert.doesNotMatch(recovered.out, verdict);
+
+  const stable = checkout(t, suite({ 'stable on S': true }));
+  const failed = run(stable.root, stable.base, { hostEnv });
+  assert.equal(failed.status, 1, failed.out);
+  assert.equal(failed.calls.length, 2, failed.out);
+  assert.match(failed.out, verdict);
+  const trusted = run(stable.root, stable.base, { hostEnv: { ...hostEnv, CLUED_TRAIN_TERMINAL_EXIT: '1' } });
+  assert.equal(trusted.status, 86, trusted.out);
+  const childExit = run(stable.root, stable.base, { hostEnv: { ...hostEnv, CLUED_TRAIN_TERMINAL_EXIT: '1' },
+    spawn: () => ({ status: 86 }) });
+  assert.equal(childExit.status, 1, childExit.out);
+  assert.doesNotMatch(childExit.out, verdict);
+
+  const timedOut = run(stable.root, stable.base, { hostEnv, commandTimeoutMs: 1000,
+    spawn: () => ({ status: null, signal: 'SIGKILL', error: Object.assign(new Error('子进程超时'), { code: 'ETIMEDOUT' }) }) });
+  assert.equal(timedOut.status, 1, timedOut.out);
+  assert.equal(timedOut.calls.length, 1, timedOut.out);
+  assert.match(timedOut.out, /被终止/);
+  assert.doesNotMatch(timedOut.out, verdict);
+
+  const network = checkout(t, suite({ 'network failure':
+    "test('network failure', () => { throw Object.assign(new Error('network reset'), { code: 'ECONNRESET' }); });\n" }));
+  const interrupted = run(network.root, network.base, { hostEnv });
+  assert.equal(interrupted.status, 1, interrupted.out);
+  assert.doesNotMatch(interrupted.out, verdict);
+});
+
+test('staging candidate stdout and stderr cannot execute an Actions annotation command', t => {
+  const sha = 'a'.repeat(40);
+  const fake = `::error title=Merge train test failure::source-v2-node ${sha}`;
+  const hostEnv = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging', GITHUB_SHA: sha };
+  const candidate = checkout(t, suite({ 'candidate logs': `test('candidate logs', () => {
+    console.log(${JSON.stringify(fake)});
+    console.error(${JSON.stringify(fake)});
+  });` }));
+  const observed = [];
+  const spawn = (command, args, opts) => {
+    observed.push(opts.stdio);
+    return spawnSync(command, args, opts);
+  };
+  const result = run(candidate.root, candidate.base, { hostEnv, spawn });
+  assert.equal(result.status, 0, result.out);
+  assert.ok(observed.every(stdio => Array.isArray(stdio) && stdio[1] !== 'inherit' && stdio[2] !== 'inherit'),
+    JSON.stringify(observed));
+  assert.ok(result.lines.every(line => !line.startsWith(fake)), result.out);
 });
 
 test('C: a failing test file the change edited is not run again', (t) => {
@@ -290,7 +350,8 @@ test('O: a run again that times out leaves the command red', (t) => {
   }, 100));
 });
 ` }), 'config/test-clock-debt.txt': `${FLAKY}\n` });
-  const { status, calls, out } = run(root, base, { rerunMinTimeoutMs: 0 });
+  // 给测试子进程留出启动时间，再验证它运行后仍未完成的超时。
+  const { status, calls, out } = run(root, base, { rerunMinTimeoutMs: 5_000 });
   assert.equal(status, 1, out);
   assert.equal(calls.length, 2, out);
   assert.equal(runsOf(FLAKY), 2);
@@ -370,4 +431,204 @@ test('clock: the same test on the debt list passes', (t) => {
   assert.equal(status, 0, out);
   assert.equal(calls.length, 1, out);
   assert.doesNotMatch(out, /real-clock use/);
+});
+
+// Flaky record and quarantine (S6 v3 庚′; PLAN-cicd-endstate-v3-20261130 §2.2, limits §3). The job writes each test that
+// failed and then passed when its command ran again (and each quarantined test that failed) to the record directory under
+// RUNNER_TEMP, the artifact the train reads; the quarantine list the server keeps (an anonymous read at the job's start) lets
+// a listed test fail without failing its command: it still runs and is recorded. A list that cannot be read is an empty list.
+const RECORD_DIR = 'clued-flaky-record';
+const LIST_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
+const recordLines = (root) => {
+  const dir = path.join(root, RECORD_DIR);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((name) => name.endsWith('.jsonl')).sort()
+    .flatMap((name) => readFileSync(path.join(dir, name), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)));
+};
+const fingerprintOf = (name) => failureFingerprint({ failureType: 'testCodeFailure', cause: new Error(`${name} failed`) });
+const listed = (name, { file = FLAKY, suite: on = SUITE, fingerprint = fingerprintOf(name) } = {}) =>
+  ({ suite: on, file, path: [name], fingerprint, origin: 'auto' });
+
+test('quarantine ①: a test that ran again green writes its fingerprint and warning to the record', (t) => {
+  const { root, base } = checkout(t, suite({ 'flaky one': [1] }));
+  const { status, lines, out } = run(root, base, { hostEnv: { GITHUB_SHA: 'c'.repeat(40), GITHUB_RUN_ID: '777', GITHUB_RUN_ATTEMPT: '1' } });
+  assert.equal(status, 0, out);
+  assert.equal(selection.FLAKY_RECORD_DIR, RECORD_DIR);
+  const warning = lines.find((line) => line.startsWith(`::warning title=${SUITE} flaky::`));
+  assert.ok(warning, out);
+  const records = recordLines(root);
+  assert.equal(records.length, 1, JSON.stringify(records));
+  assert.deepEqual(records[0], { v: 1, kind: 'flaky', suite: SUITE, file: FLAKY, path: ['flaky one'],
+    fingerprint: fingerprintOf('flaky one'), sha: 'c'.repeat(40), run_id: '777', run_attempt: '1', warning });
+});
+
+test('quarantine ①: a listed test that fails every time passes its command with a warning, is not run again and is recorded', (t) => {
+  const { root, base, runsOf } = checkout(t, suite({ 'always': true }));
+  const red = run(root, base);
+  assert.equal(red.status, 1, `off the list it blocks:\n${red.out}`);
+  rmSync(path.join(root, RECORD_DIR), { recursive: true, force: true });
+  const { status, lines, calls, out } = run(root, base, { quarantine: [listed('always')] });
+  assert.equal(status, 0, out);
+  assert.equal(calls.length, 1, `a listed failure alone is not run again:\n${out}`);
+  assert.equal(runsOf(FLAKY), 3);
+  assert.ok(lines.some((line) => line === `::warning title=${SUITE} quarantined::${FLAKY} :: always fingerprint=${fingerprintOf('always')}`), out);
+  assert.doesNotMatch(out, /::error/);
+  assert.deepEqual(recordLines(root).map(({ kind, path: names }) => [kind, names]), [['quarantined', ['always']]]);
+});
+
+test('quarantine ①: a listed failure beside a flaky one: the command runs again, the listed one may still fail', (t) => {
+  const { root, base } = checkout(t, suite({ 'always': true, 'flaky one': [1] }));
+  const { status, lines, calls, out } = run(root, base, { quarantine: [listed('always')] });
+  assert.equal(status, 0, out);
+  assert.equal(calls.length, 2, out);
+  assert.ok(lines.some((line) => line.startsWith(`::warning title=${SUITE} flaky::${FLAKY} :: flaky one`)), out);
+  assert.deepEqual(recordLines(root).map(({ kind, path: names }) => [kind, names[0]]).sort(),
+    [['flaky', 'flaky one'], ['quarantined', 'always']]);
+});
+
+test('quarantine ②: an entry for another suite, file or failure fingerprint does not hold the failure', (t) => {
+  const { root, base } = checkout(t, suite({ 'always': true }));
+  for (const entry of [listed('always', { suite: 'admission-self-tests' }), listed('always', { file: STEADY }),
+    listed('always', { fingerprint: '0123456789abcdef' })]) {
+    const { status, out } = run(root, base, { quarantine: [entry] });
+    assert.equal(status, 1, `${JSON.stringify(entry)}\n${out}`);
+    assert.doesNotMatch(out, /quarantined::/);
+  }
+});
+
+test('quarantine ④: a known-failure command with an empty list passes a failure the quarantine holds (the list file deleted)', (t) => {
+  const [first, ...rest] = ADMISSION_FILES;
+  const files = Object.fromEntries(rest.map((file) => [file, "import test from 'node:test';\ntest('fine', () => {});\n"]));
+  files[first] = testFile({ 'known broken': true });
+  files['scripts/ci/ci-required-selection.mjs'] = 'export const SUITE_COMMANDS = {};\n';
+  const { root, base } = checkout(t, files);
+  const entry = listed('known broken', { file: first, suite: 'admission-self-tests' });
+  const before = run(root, base, { suite: 'admission-self-tests', known: { 'admission-self-tests': [{ ...entry, reason: 'listed' }] } });
+  assert.equal(before.status, 0, before.out);
+  const without = run(root, base, { suite: 'admission-self-tests', known: {} });
+  assert.equal(without.status, 1, without.out);
+  const held = run(root, base, { suite: 'admission-self-tests', known: {}, quarantine: [entry] });
+  assert.equal(held.status, 0, held.out);
+  assert.equal(held.calls.length, 1, held.out);
+  assert.ok(held.lines.some((line) => line.startsWith(`::warning title=admission-self-tests quarantined::${first} :: known broken`)), held.out);
+});
+
+test('quarantine ③: the list read: an unreachable or undeployed read is an empty list, never an error', async (t) => {
+  const { readQuarantine, readQuarantineFile, withQuarantine } = selection;
+  assert.equal(typeof readQuarantine, 'function', 'the job reads the list');
+  const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'ci-quarantine-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const configFile = path.join(dir, 'supabase-public-config.ts');
+  writeFileSync(configFile, '    return { url: "https://db.example.test", key: "sb_publishable_testkey" };\n');
+  const entry = listed('always');
+  const seen = [];
+  const answer = (status, body) => async (url, init) => { seen.push({ url, init }); return new Response(JSON.stringify(body), { status }); };
+  const ok = await readQuarantine({ configFile, fetchImpl: answer(200, { entries: [entry, { suite: 'x' }] }) });
+  assert.equal(ok.problem, null);
+  assert.deepEqual(ok.entries, [entry], 'a malformed entry is left out');
+  assert.equal(seen[0].url, 'https://db.example.test/rest/v1/rpc/clued_ci_flaky_quarantine_v1');
+  assert.equal(seen[0].init.method, 'POST');
+  assert.equal(seen[0].init.headers.apikey, 'sb_publishable_testkey');
+  for (const fetchImpl of [async () => { throw new TypeError('fetch failed'); }, answer(404, { code: 'PGRST202', message: 'not found' }),
+    answer(500, {}), answer(200, ['not', 'an', 'object'])]) {
+    const empty = await readQuarantine({ configFile, fetchImpl });
+    assert.deepEqual(empty.entries, []);
+    assert.match(empty.problem, /\S/);
+  }
+  const missing = await readQuarantine({ configFile: path.join(dir, 'absent.ts'), fetchImpl: answer(200, { entries: [entry] }) });
+  assert.deepEqual(missing.entries, []);
+
+  // At the job's start: the list goes to a file the suites (lanes, the candidate pass) read; unreachable is an empty file.
+  const logged = [];
+  const env = await withQuarantine({ RUNNER_TEMP: dir }, { log: (line) => logged.push(String(line)),
+    read: () => readQuarantine({ configFile, fetchImpl: async () => { throw new TypeError('fetch failed'); } }) });
+  assert.deepEqual(JSON.parse(readFileSync(env[LIST_VARIABLE], 'utf8')), []);
+  assert.ok(logged.every((line) => !line.startsWith('::error') && !line.startsWith('::warning')), logged.join('\n'));
+  const held = await withQuarantine({ RUNNER_TEMP: dir }, { log: () => {}, read: async () => ({ entries: [entry], problem: null }) });
+  assert.deepEqual(readQuarantineFile(held), [entry]);
+  assert.deepEqual(readQuarantineFile({ [LIST_VARIABLE]: path.join(dir, 'absent.json') }), []);
+  writeFileSync(path.join(dir, 'garbage.json'), '{');
+  assert.deepEqual(readQuarantineFile({ [LIST_VARIABLE]: path.join(dir, 'garbage.json') }), []);
+});
+
+test('quarantine ③: with the list unreachable the suite runs as without one; the file the job start wrote is read', (t) => {
+  const { root, base } = checkout(t, suite({ 'always': true }));
+  const { status, out } = run(root, base, { hostEnv: { [LIST_VARIABLE]: path.join(root, 'no-such-list.json') } });
+  assert.equal(status, 1, out);
+  assert.doesNotMatch(out, /quarantine/i);
+  const file = path.join(root, 'list.json');
+  writeFileSync(file, JSON.stringify([listed('always')]));
+  const held = run(root, base, { hostEnv: { [LIST_VARIABLE]: file } });
+  assert.equal(held.status, 0, held.out);
+});
+
+// The two CI entries the workflows call each read the list at the job's start (review R2): --run is what
+// clued-required-tests.yml runs on S (clued-cloud, the source suites, production-schema), --run-selected what the hosted and
+// Windows workflows run. Each case runs a copy of this entry the way a workflow does (in Actions, the suite's test failing
+// every time); only the network is replaced, by a preload that answers the list's RPC at the address the copy's own public
+// configuration names.
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ENTRY_LIST_URL = 'https://quarantine.example.test';
+function entryCheckout(t) {
+  const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'ci-quarantine-entry-')));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10 }));
+  const put = (file, text) => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  };
+  mkdirSync(path.join(root, 'scripts/ci'), { recursive: true });
+  for (const name of [...selection.SELECTOR_IMPORTS, 'ci-test-failures-reporter.mjs']) {
+    copyFileSync(path.join(HERE, name), path.join(root, 'scripts/ci', name));
+  }
+  // --run names the suite; --run-selected ci-suites selects only it here.
+  put('scripts/ci/ci-required-selection.mjs', `${readFileSync(path.join(HERE, 'ci-required-selection.mjs'), 'utf8')}
+SUITES['ci-suites'] = { 'retrigger-counter': SUITES['ci-suites']['retrigger-counter'] };\n`);
+  put('scripts/ci/ci-known-failures.json', '{}\n');
+  put('config/ci-toolchain.json', readFileSync(path.join(HERE, '..', '..', 'config', 'ci-toolchain.json'), 'utf8'));
+  put('apps/clued-cloud/app/supabase-public-config.ts', `    return { url: "${ENTRY_LIST_URL}", key: "sb_publishable_fixture" };\n`);
+  put('scripts/ci/retrigger-counter.test.mjs', "import test from 'node:test';\ntest('always', () => { throw new Error('always failed'); });\n");
+  const temp = path.join(root, '.runner-temp');
+  mkdirSync(temp);
+  put('.network/answer-list.mjs', `const entries = JSON.parse(process.env.FIXTURE_QUARANTINE_ENTRIES);
+globalThis.fetch = async (url) => {
+  if (String(url) !== ${JSON.stringify(`${ENTRY_LIST_URL}/rest/v1/rpc/clued_ci_flaky_quarantine_v1`)}) throw new TypeError('fetch failed: ' + url);
+  return new Response(JSON.stringify({ entries }), { status: 200 });
+};\n`);
+  const env = { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '1', CI_BASE_SHA: 'f'.repeat(40), RUNNER_TEMP: temp };
+  for (const name of ['NODE_TEST_CONTEXT', 'NODE_OPTIONS', 'GITHUB_EVENT_PATH', 'GITHUB_EVENT_NAME', 'GITHUB_REF', 'GITHUB_OUTPUT',
+    'GITHUB_STEP_SUMMARY', 'CI_SELECTED_LANES', LIST_VARIABLE, 'CLUED_CI_CANDIDATE_PASS']) delete env[name];
+  return (args, entries) => {
+    rmSync(path.join(temp, RECORD_DIR), { recursive: true, force: true });
+    const ran = spawnSync(process.execPath, ['--import', pathToFileURL(path.join(root, '.network/answer-list.mjs')).href,
+      path.join(root, 'scripts/ci/ci-required-selection.mjs'), ...args, '--root', root],
+      { cwd: root, env: { ...env, FIXTURE_QUARANTINE_ENTRIES: JSON.stringify(entries) }, encoding: 'utf8' });
+    return { status: ran.status, out: `${ran.stdout}${ran.stderr}`, records: recordLines(temp) };
+  };
+}
+
+for (const args of [['--run', 'retrigger-counter'], ['--run-selected', 'ci-suites']]) {
+  test(`quarantine ① through the real entry ${args[0]}: a listed test that fails every time passes the job with a warning and is recorded`, (t) => {
+    const entry = entryCheckout(t);
+    const file = 'scripts/ci/retrigger-counter.test.mjs';
+    const off = entry(args, []);
+    assert.equal(off.status, 1, `off the list it blocks:\n${off.out}`);
+    const held = entry(args, [listed('always', { file, suite: 'retrigger-counter' })]);
+    assert.match(held.out, /^隔离名单 1 条$/m, `the entry reads the list at the job's start:\n${held.out}`);
+    assert.equal(held.status, 0, held.out);
+    assert.ok(held.out.includes(`::warning title=retrigger-counter quarantined::${file} :: always fingerprint=${fingerprintOf('always')}`), held.out);
+    assert.deepEqual(held.records.map(({ kind, suite: id, file: name, path: names }) => [kind, id, name, names]),
+      [['quarantined', 'retrigger-counter', file, ['always']]]);
+  });
+}
+
+test('PR-B ④ recordTests：作业最终失败的测试也写一行 kind=failed（同一工件、同一格式）', (t) => {
+  const { root, base } = checkout(t, suite({ 'always': true }));
+  const { status, out } = run(root, base);
+  assert.equal(status, 1, out);
+  const records = recordLines(root);
+  assert.equal(records.length, 1, JSON.stringify(records));
+  assert.equal(records[0].kind, 'failed');
+  assert.deepEqual([records[0].suite, records[0].file, records[0].path], [SUITE, FLAKY, ['always']]);
+  assert.equal(records[0].fingerprint, fingerprintOf('always'));
+  assert.match(records[0].warning, /failed/);
 });

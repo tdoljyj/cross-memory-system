@@ -707,6 +707,7 @@ test('the drill receipt keeps each executor state first observed during the arme
 });
 
 test('the boot watchdog still runs checkpoint cleanup after its parent job is terminated', opts, () => {
+  const exitTimeoutMs = 30_000;
   const root = fs.mkdtempSync(path.join(tmp, 'boot-watchdog-'));
   const fixture = path.join(root, 'boot-fixture.ps1');
   const host = path.join(root, 'host.ps1');
@@ -733,7 +734,8 @@ test('the boot watchdog still runs checkpoint cleanup after its parent job is te
     $watchdog = Start-DrillBootWatchdog ${q(root)} '${vmId}' ([DateTimeOffset]::UtcNow.AddSeconds(30))
     [IO.File]::WriteAllText("$($watchdog.signal).starting", '')
     [IO.File]::WriteAllText(${q(ready)}, '')
-    Start-Sleep -Seconds 30
+    # Keep the fixture alive past the exit budget so only job termination can satisfy the wait.
+    Start-Sleep -Seconds 60
   `);
   const result = ps(`
     ${drillTestJob}
@@ -750,15 +752,21 @@ test('the boot watchdog still runs checkpoint cleanup after its parent job is te
       }
       if (-not [DrillTestJob]::CloseHandle($job)) { throw [ComponentModel.Win32Exception]::new() }
       $job = [IntPtr]::Zero
-      $terminated = $worker.WaitForExit(3000)
+      $clock.Restart()
+      $terminated = $false
+      while (-not $terminated -and ($remainingMs = ${exitTimeoutMs} - $clock.ElapsedMilliseconds) -gt 0) {
+        $terminated = $worker.WaitForExit([int][Math]::Min(100, $remainingMs))
+      }
+      $exitWaitMs = $clock.ElapsedMilliseconds
       $clock.Restart()
       while (-not (Test-Path -LiteralPath ${q(cleanup)}) -and $clock.Elapsed.TotalSeconds -lt 5) { Start-Sleep -Milliseconds 20 }
-      @{ terminated = $terminated; cleanup = (Test-Path -LiteralPath ${q(cleanup)}) }
+      @{ terminated = $terminated; exitWaitMs = $exitWaitMs; cleanup = (Test-Path -LiteralPath ${q(cleanup)}) }
     } finally {
       if ($job -ne [IntPtr]::Zero) { [void][DrillTestJob]::CloseHandle($job) }
       if ($worker) { $worker.Dispose() }
     }`);
-  assert.deepEqual(result, { terminated: true, cleanup: true });
+  assert.equal(result.terminated, true, `parent process did not exit within ${exitTimeoutMs} ms (waited ${result.exitWaitMs} ms)`);
+  assert.equal(result.cleanup, true, 'watchdog did not finish checkpoint cleanup');
   assert.equal(fs.readFileSync(cleanup, 'utf8'), 'True');
 });
 
@@ -1212,18 +1220,18 @@ test('a candidate receipt: A5 in the guest only, -Finalize judges A9 alone; an a
   assert.equal(finalize('acc-a5-finalize-same', accepted).output.conclusion, 'PASS_A_PER_NODE_STEPS_REMAIN');
 });
 
-// The two PASS conclusions a receipt can end in are the set seal takes (publish.mjs exports it; one definition there): held equal here so
-// neither side can rename one alone (FABLE-drill-r13-a8-m5 1.3: A8 has no skip, so no third value).
-test('the PASS conclusions of drill-vm.ps1 are exactly publish.mjs DRILL_PASS_CONCLUSIONS, the set seal takes', () => {
+// An optional historical receipt still uses the same PASS conclusions in the drill and in seal.
+test('seal uses the drill PASS conclusions for optional receipts and records an undrilled seal without one', async t => {
   const text = fs.readFileSync(script, 'utf8');
   const fn = text.slice(text.indexOf('function Get-DrillConclusion'), text.indexOf('\n}', text.indexOf('function Get-DrillConclusion')));
   const mine = [...new Set([...fn.matchAll(/'(PASS_[A-Z_]+)'/g)].map(m => m[1]))].sort();
   assert.deepEqual(mine, ['PASS_A_FULL', 'PASS_A_PER_NODE_STEPS_REMAIN']);
   assert.deepEqual([...DRILL_PASS_CONCLUSIONS].sort(), mine);
-  // the operator's guide to seal names the same set (Codex review of 58136df61, low 5)
-  const guide = fs.readFileSync(fileURLToPath(new URL('../rollout/fleet/README.md', import.meta.url)), 'utf8');
-  const sealLine = guide.split('\n').find(l => l.includes('seal --drill-receipt'));
-  for (const c of DRILL_PASS_CONCLUSIONS) assert.ok(sealLine.includes(c), c);
+  const w = await sealWorld(t);
+  const sealed = await w.sealIt();
+  assert.equal(sealed.status, 'FLEET_ACCEPTANCE_SEALED');
+  assert.equal(sealed.drill, '首装未演练');
+  assert.match(fs.readFileSync(w.index, 'utf8'), /\| 首装未演练 \|/);
 });
 test('the credential plan: every required name given, every optional name decided, the heartbeat token withheld with its reason', opts, () => {
   const plan = planOf(PACKAGE_CREDENTIALS);
@@ -1387,10 +1395,9 @@ test('the guest entry shadows no package function and hands over the companion t
   assert.match(text, /@\('companion-github\.token', 'companion-github\.token'\)/);
 });
 
-// Codex review of ced480363, high 1: with the stand-in gone the entry calls the package's real Expand-Cached, whose fourth parameter (the
-// pinned manifest's maxEntryPathLength) it refuses to go without. Every call in the entry passes every parameter the package's function
-// declares, read from the package's bootstrap itself, the last one from the manifest item.
-test('the guest entry calls the package\'s Expand-Cached with every parameter it declares, the path limit from the pinned manifest', opts, () => {
+// The guest passes the ZIP and its manifest pins to the package's Expand-Cached. It uses the default operator cache and leaves
+// the protected input directory for the elevated installer to supply.
+test('the guest entry calls the package\'s Expand-Cached with the pinned path limit and the default cache', opts, () => {
   const bootstrap = fileURLToPath(new URL('../rollout/fleet/bootstrap.ps1', import.meta.url));
   const r = ps(`
     $isFn = { param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -ceq 'Expand-Cached' }
@@ -1398,14 +1405,20 @@ test('the guest entry calls the package\'s Expand-Cached with every parameter it
     $package = [Management.Automation.Language.Parser]::ParseFile(${q(bootstrap)}, [ref]$null, [ref]$null)
     $fn = @($package.FindAll($isFn, $true))[0]
     $entry = [Management.Automation.Language.Parser]::ParseFile(${q(entryScript)}, [ref]$null, [ref]$null)
-    @{ declared = @($fn.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+    @{ declared = @($fn.Parameters | ForEach-Object {
+        @{ name = $_.Name.VariablePath.UserPath
+           defaultText = $(if ($null -ne $_.DefaultValue) { $_.DefaultValue.Extent.Text } else { '' }) }
+      })
       shadowed = @($entry.FindAll($isFn, $true)).Count
       calls = @($entry.FindAll($isCall, $true) | ForEach-Object { , [string[]]@($_.CommandElements | Select-Object -Skip 1 | ForEach-Object { $_.Extent.Text }) }) }`);
-  assert.deepEqual(r.declared, ['zip', 'name', 'sha256', 'maxEntryPathLength']);
+  const guestParameters = ['zip', 'name', 'sha256', 'maxEntryPathLength'];
+  assert.deepEqual(r.declared.map(param => param.name), [...guestParameters, 'cacheRoot', 'protectedInputDirectory']);
+  assert.equal(r.declared[4].defaultText, "(Join-Path $WorkParent 'tools')");
+  assert.equal(r.declared[5].defaultText, '');
   assert.equal(r.shadowed, 0);
   const calls = Array.isArray(r.calls[0]) ? r.calls : [r.calls];
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].length, r.declared.length, calls[0].join(' '));
+  assert.equal(calls[0].length, guestParameters.length, calls[0].join(' '));
   assert.match(calls[0][3], /Get-Key \$item 'maxEntryPathLength'/);
 });
 

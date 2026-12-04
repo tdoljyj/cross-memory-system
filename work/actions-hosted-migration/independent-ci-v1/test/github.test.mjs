@@ -38,6 +38,8 @@ function github({ faults = {}, checks = [], observe = () => {} } = {}) {
     if (fault instanceof Error) throw fault;
     if (fault) return fault;
     if (key === 'GET /app') return reply({ id: APP_ID });
+    if (key === `GET /app/installations/${INSTALLATION_ID}`) return reply({ id: INSTALLATION_ID,
+      permissions: { checks: 'write', contents: 'read', pull_requests: 'read', metadata: 'read' } });
     if (key === `POST /app/installations/${INSTALLATION_ID}/access_tokens`) return reply(tokenReply(state.now));
     if (key === 'GET /installation/repositories') return reply({ total_count: 1, repositories: [{ id: REPO_ID, full_name: REPO }] });
     if (key === `GET /repos/${REPO}/pulls/7`) return reply(pr);
@@ -169,6 +171,12 @@ test('the installation token exchange repeats after a transport failure', async 
   const fake = github({ faults: { [mintKey]: [reset] } });
   assert.equal(await fake.port().getInstallationToken(), 'installation-token');
   assert.equal(fake.calls[mintKey], 2);
+});
+
+test('a 422 on the installation-token mint names the permissions the installation lacks', async () => {
+  const mintKey = `POST /app/installations/${INSTALLATION_ID}/access_tokens`;
+  const fake = github({ faults: { [mintKey]: [reply({ message: 'unprocessable' }, 422)] } });
+  await assert.rejects(fake.port({ includeActionsRead: true }).getInstallationToken(), { code: 'installation_permission_missing:actions' });
 });
 
 test('a check whose POST reply was lost is read back by external_id and never posted twice', async () => {
@@ -477,4 +485,203 @@ test('a 5xx to a POST that is a read (the installation-token mint) is sent again
   const fake = github({ faults: { [mintKey]: [reply({}, 502)] } });
   assert.equal((await fake.port().readPullRequest(7)).number, 7);
   assert.equal(fake.calls[mintKey], 2);
+});
+
+// PR-B (PLAN-ji2-gaps-20261201 §1): the train reads S runs as the executor App the caller passed, supports retried attempts
+// and returns the run's status/attempt/triggering actor for the recovery row. Before the fix these are train_run_unconfirmed.
+const TRAIN_WORKFLOW = '.github/workflows/clued-required-tests.yml';
+function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, stagingAttempt = 1 } = {}) {
+  const calls = [];
+  const actionsRequest = async (route) => {
+    calls.push(route);
+    const parsed = new URL(route, 'https://api.github.com');
+    if (parsed.pathname === '/actions/runs/11') {
+      return { id: 11, run_attempt: runAttempt, head_sha: HEAD, event: 'push', head_branch: 'clued-train/staging',
+        path: TRAIN_WORKFLOW, status: 'completed', actor: { login: actorLogin ?? 'clued-ci-checks-turing-20261018[bot]', id: 337003645 },
+        triggering_actor: { id: runAttempt >= 2 ? 41898282 : 337003645 } };
+    }
+    if (parsed.pathname === '/actions/runs/11/attempts/2/jobs') {
+      return { total_count: 1, jobs: [{ run_id: 11, run_attempt: 2, head_sha: HEAD, name: 'ci-suites',
+        check_run_url: `https://api.github.com/repos/${REPO}/check-runs/71`, status: 'completed', conclusion: 'success', steps: [] }] };
+    }
+    if (parsed.pathname === '/actions/workflows/clued-required-tests.yml/runs') {
+      return { total_count: 1, workflow_runs: [{ id: 11, run_attempt: stagingAttempt, head_sha: HEAD, path: TRAIN_WORKFLOW,
+        event: 'push', head_branch: 'clued-train/staging' }] };
+    }
+    throw new Error(`unexpected actions route ${route}`);
+  };
+  const port = createGitHubChecksPort({ repository: REPO, repositoryId: REPO_ID, appId: APP_ID, installationId: INSTALLATION_ID,
+    privateKeyProvider: async () => privateKey, fetchImpl: async () => assert.fail('no App request expected'), actionsRequest,
+    ...(trainActorLogin ? { trainActorLogin } : {}) });
+  return { port, calls };
+}
+
+test('readTrainRun accepts the hosted executor actor, attempt 2, and returns status/attempt/triggering actor', async () => {
+  const { port } = actionsTrainPort({ actorLogin: 'clued-admission[bot]', trainActorLogin: 'clued-admission[bot]' });
+  const run = await port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW });
+  assert.equal(run.runAttempt, 2);
+  assert.equal(run.status, 'completed');
+  assert.equal(run.triggeringActorId, 41898282);
+  assert.equal(run.jobs.length, 1);
+});
+
+test('readTrainRun still refuses an S run whose actor is not the caller the port was built for', async () => {
+  const { port } = actionsTrainPort({ actorLogin: 'clued-admission[bot]' });
+  await assert.rejects(port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW }),
+    { code: 'train_run_unconfirmed' });
+});
+
+test('readTrainStagingRun accepts a retried run attempt', async () => {
+  const { port } = actionsTrainPort({ stagingAttempt: 2 });
+  assert.equal(await port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11);
+});
+
+// 辛③ 名单隐藏那一支（readRuleBypass）：GitHub 只给能编辑规则集的调用者看 bypass 名单，隐藏时 current_user_can_bypass
+// 就是全部答案；名单存在时原样返回；超过一页（>100 条）拒绝，从不猜测。修前红：第一条断言处抛 invalid_ruleset_reply
+// （旧写法要求 body.bypass_actors 必须是数组，名单隐藏直接判坏回复）。
+test('readRuleBypass: 名单隐藏时回答 current_user_can_bypass，名单原样返回，超过一页拒绝', async () => {
+  const RS = 321, key = `GET /repos/${REPO}/rulesets/${RS}`;
+  const actor = { actor_id: APP_ID, actor_type: 'Integration', bypass_mode: 'always' };
+  const fake = github({ faults: { [key]: [
+    reply({ id: RS, current_user_can_bypass: 'always' }),
+    reply({ id: RS, current_user_can_bypass: 'always', bypass_actors: [actor] }),
+    reply({ id: RS, bypass_actors: Array.from({ length: 101 }, () => actor) }),
+  ] } });
+  const port = fake.port();
+  assert.deepEqual(await port.readRuleBypass(RS), { hidden: true, can: 'always' });
+  assert.deepEqual(await port.readRuleBypass(RS), [actor]);
+  await assert.rejects(port.readRuleBypass(RS), { code: 'invalid_ruleset_reply' });
+});
+
+// 块 C（PLAN-train-f-leftovers-20261203 项 C）：评论端口删除，本模块没有任何一个端口写 PR 评论（上车门、退回、认领到期只写
+// kooyumi-train-status）。修前红：评论标记仍导出、托管执行者端口仍有 upsertBoardingComment。
+import * as githubSrc from '../src/github.mjs';
+
+test('块 C：没有评论端口——不导出评论标记，托管执行者端口也没有 upsertBoardingComment', () => {
+  assert.equal(githubSrc.BOARDING_COMMENT_MARKER, undefined);
+  assert.equal(githubSrc.RELEASE_COMMENT_MARKER, undefined);
+  const port = github({ faults: {} }).port({ appId: 5164952, hostedExecutor: true, includeCommentWrite: true });
+  assert.equal(port.upsertBoardingComment, undefined);
+});
+
+// 块 H（任务 1c677eab，12-03 #1475 现场缺陷）：带条件的运行列表会滞后（同一 head 的 clued-boarding 运行 30 分钟后
+// 仍 total_count 0），而 `GET /commits/<sha>/check-runs` 立刻就有它的作业。readHeadWorkflowJobs 因此在带条件列表之外
+// 从该 head 的检查运行取运行号，两路取并集。
+const BOARDING_WORKFLOW = '.github/workflows/clued-boarding.yml';
+const runRow = (id, runNumber, extra = {}) => ({ id, run_number: runNumber, run_attempt: 1, head_sha: HEAD,
+  event: 'pull_request', path: BOARDING_WORKFLOW, ...extra });
+const jobRow = (runId, name, conclusion) => ({ run_id: runId, name, status: 'completed', conclusion });
+// 照上面 actionsTrainPort 的构造法：Actions 读全部走 actionsRequest 假实现，App 的请求一个都不该有。
+function headJobsPort({ listRuns = [], runs = {}, jobs = {} } = {}) {
+  const calls = [];
+  const actionsRequest = async (route) => {
+    calls.push(route);
+    const parsed = new URL(route, 'https://api.github.com');
+    if (parsed.pathname === '/actions/workflows/clued-boarding.yml/runs') return { total_count: listRuns.length, workflow_runs: listRuns };
+    const one = parsed.pathname.match(/^\/actions\/runs\/(\d+)$/);
+    if (one && Object.hasOwn(runs, one[1])) {
+      const answer = runs[one[1]];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    }
+    const attempt = parsed.pathname.match(/^\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs$/);
+    if (attempt && Object.hasOwn(jobs, attempt[1])) return jobs[attempt[1]];
+    throw new Error(`unexpected actions route ${route}`);
+  };
+  const port = createGitHubChecksPort({ repository: REPO, repositoryId: REPO_ID, appId: APP_ID, installationId: INSTALLATION_ID,
+    privateKeyProvider: async () => privateKey, fetchImpl: async () => assert.fail('no App request expected'), actionsRequest });
+  return { port, calls };
+}
+
+test('H-a 带条件列表空转滞后时，从该 head 的检查运行找到运行号，作业照常读到（修前红：runs[workflow] 为 null）', async () => {
+  const { port, calls } = headJobsPort({
+    listRuns: [],
+    runs: { 7: runRow(7, 3) },
+    jobs: { 7: { total_count: 1, jobs: [jobRow(7, 'gitleaks', 'success')] } },
+  });
+  const checks = [{ app: { id: 15368 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/7/job/71` },
+    { app: { id: 99 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/8/job/81` }];
+  const result = await port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW], checks });
+  assert.ok(result.runs[BOARDING_WORKFLOW], '运行是通过它的检查运行找到的');
+  assert.equal(result.runs[BOARDING_WORKFLOW].runNumber, 3);
+  assert.deepEqual(result.runs[BOARDING_WORKFLOW].jobs, [{ name: 'gitleaks', status: 'completed', conclusion: 'success' }]);
+  assert.equal(calls.filter(route => route.includes('check-runs') || route === '/actions/runs/8').length, 0,
+    '检查运行由调用方传入，不另读；别的 App 的检查运行不算');
+});
+
+test('H-b 两路都有时取 run_number 大的；别的工作流的运行不收', async () => {
+  const { port } = headJobsPort({
+    listRuns: [runRow(5, 2)],
+    runs: { 9: runRow(9, 5), 11: runRow(11, 9, { path: '.github/workflows/clued-required-tests.yml' }) },
+    jobs: { 5: { total_count: 1, jobs: [jobRow(5, 'gitleaks', 'failure')] },
+      9: { total_count: 1, jobs: [jobRow(9, 'gitleaks', 'success')] } },
+  });
+  const checks = [{ app: { id: 15368 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/9/job/72` },
+    { app: { id: 15368 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/11/job/73` }];
+  const result = await port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW], checks });
+  assert.equal(result.runs[BOARDING_WORKFLOW].runNumber, 5, '取两路里 run_number 大的那个');
+  assert.deepEqual(result.runs[BOARDING_WORKFLOW].jobs, [{ name: 'gitleaks', status: 'completed', conclusion: 'success' }]);
+});
+
+test('H-c 单个运行 404 就跳过，结果与只有列表时相同', async () => {
+  const listOnly = { listRuns: [runRow(5, 2)], runs: { 5: runRow(5, 2) },
+    jobs: { 5: { total_count: 1, jobs: [jobRow(5, 'gitleaks', 'success')] } } };
+  const gone = { ...listOnly,
+    runs: { 5: runRow(5, 2), 9: Object.assign(new Error('github_http_404'), { code: 'github_http_404' }) } };
+  const a = await headJobsPort(listOnly).port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW] });
+  const b = await headJobsPort(gone).port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW],
+    checks: [{ app: { id: 15368 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/9/job/72` }] });
+  assert.deepEqual(b, a, '404 的运行被跳过，答案与只有列表时一致');
+});
+
+// 块 V1（任务 ab7ceb75，PLAN-train-verdict-on-pr-20261203 §2.1）：列车状态检查 kooyumi-train-status 的端口。按 external_id（PR 号＋head）
+// 认本 PR 的那几条、读 id 最大的一条；最新一条未完成就 PATCH 它，已完成或没有就 POST 新的一条（带 head_sha）。只有托管执行者有这个端口。
+// 修前红：端口没有 readTrainStatus / upsertTrainStatus。
+test('列车状态检查端口：无则 POST、未完成则 PATCH 最新一条、已完成则 POST 新的；别的 PR 的不认；非托管拒', async () => {
+  const HOSTED = 5164952, STATUS = 'kooyumi-train-status';
+  assert.equal(githubSrc.TRAIN_STATUS_CHECK_NAME, STATUS);
+  const ext = n => githubSrc.trainStatusExternalId(n, HEAD);
+  assert.equal(ext(7), `clued-train:v1:pr:7:head:${HEAD}`);
+  const row = (id, n, status, extra = {}) => ({ id, name: STATUS, head_sha: HEAD, status, conclusion: status === 'completed' ? 'failure' : null,
+    app: { id: HOSTED }, external_id: ext(n), output: { title: `t${id}`, summary: `s${id}`, text: `{"v":1,"id":${id}}` }, ...extra });
+  const hosted = checks => {
+    const f = github({ checks, faults: { 'GET /app': [reply({ id: HOSTED })] } });
+    return { f, port: f.port({ appId: HOSTED, hostedExecutor: true }) };
+  };
+  const write = { pr: 7, headSha: HEAD, status: 'in_progress', title: '在批：合成中', summary: '**现在**：在批', text: '{"v":1}',
+    detailsUrl: `https://github.com/${REPO}/actions/runs/9/attempts/1` };
+
+  // 没有：POST，带 head_sha、名字、external_id、details_url，不带 conclusion。
+  const none = hosted([]);
+  assert.equal(await none.port.readTrainStatus({ pr: 7, headSha: HEAD }), null);
+  assert.deepEqual(await none.port.upsertTrainStatus(write), { changed: true, id: 500, method: 'POST' });
+  const posted = none.f.state.checks.at(-1);
+  assert.deepEqual([posted.name, posted.head_sha, posted.external_id, posted.status, posted.conclusion, posted.details_url, posted.output.title],
+    [STATUS, HEAD, ext(7), 'in_progress', undefined, write.detailsUrl, write.title]);
+
+  // 最新一条（id 最大）未完成：PATCH 它；别的 PR 的那条（id 更大）不认。
+  const open = hosted([row(600, 7, 'completed'), row(601, 7, 'queued'), row(700, 8, 'queued')]);
+  const current = await open.port.readTrainStatus({ pr: 7, headSha: HEAD });
+  assert.deepEqual(current, { id: 601, status: 'queued', conclusion: null, title: 't601', summary: 's601', text: '{"v":1,"id":601}', detailsUrl: null });
+  assert.deepEqual(await open.port.upsertTrainStatus({ ...write, status: 'completed', conclusion: 'failure', current }),
+    { changed: true, id: 601, method: 'PATCH' });
+  const patched = open.f.state.checks.find(check => check.id === 601);
+  assert.deepEqual([patched.status, patched.conclusion, typeof patched.completed_at], ['completed', 'failure', 'string']);
+  assert.equal(open.f.calls[`PATCH /repos/${REPO}/check-runs/601`], 1);
+  assert.equal(open.f.calls[postKey], undefined);
+
+  // 最新一条已完成（同一 head 状态又变了）：POST 新的一条，旧的不动。
+  const done = hosted([row(600, 7, 'completed')]);
+  assert.deepEqual(await done.port.upsertTrainStatus({ ...write, status: 'queued' }), { changed: true, id: 500, method: 'POST' });
+  assert.equal(done.f.state.checks.find(check => check.id === 600).status, 'completed');
+  assert.equal(done.f.calls[`PATCH /repos/${REPO}/check-runs/600`], undefined);
+
+  // 不合法的输入在发请求前拒；非托管端口没有这个能力。
+  const bad = hosted([]);
+  await assert.rejects(bad.port.upsertTrainStatus({ ...write, status: 'completed' }), { code: 'invalid_train_status' });
+  await assert.rejects(bad.port.upsertTrainStatus({ ...write, detailsUrl: 'https://example.com/x' }), { code: 'invalid_train_status' });
+  assert.equal(bad.f.calls[postKey], undefined);
+  const plain = github().port();
+  await assert.rejects(plain.readTrainStatus({ pr: 7, headSha: HEAD }), { code: 'train_status_not_configured' });
+  await assert.rejects(plain.upsertTrainStatus(write), { code: 'train_status_not_configured' });
 });

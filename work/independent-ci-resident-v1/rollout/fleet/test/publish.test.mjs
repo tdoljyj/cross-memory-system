@@ -162,6 +162,17 @@ test('attach-first-install-kit refuses a kit and images that do not name each ot
   assert.equal((await w.calls()).length, n, 'refused before gh');
 });
 
+test('repairing a partial kit upload preserves every published asset when bytes differ', async t => {
+  const w = await kitWorld(t);
+  await w.attach();
+  const original = await w.assets();
+  const count = (await releaseWrites(w)).length;
+  await fs.writeFile(w.image, 'different bytes');
+  await assert.rejects(w.attach({ resume: true }), { code: 'PUBLISH_FIRST_INSTALL_KIT_ALREADY_ATTACHED_DIFFERENT' });
+  assert.deepEqual(await w.assets(), original);
+  assert.equal((await releaseWrites(w)).length, count);
+});
+
 test('main: only prepare and seal, with their own options; release, the steps and the old entry have no command', async () => {
   for (const gone of [['attach-acceptance', '--version', '1', '--acceptance', 'a'], ['attach-first-install-kit', '--version', '1', '--kit', 'k'],
     ['acceptance-draft', '--version', '1', '--dir', 'x', '--base', 'b', '--out', 'o']]) await assert.rejects(main(gone), { code: 'USAGE' }, gone[0]);
@@ -260,7 +271,7 @@ test('prepare: no Decision, receipt or time goes in; the request the Owner revie
   const w = await prepWorld(t);
   const r = await w.prep();
   assert.equal(r.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
-  assert.equal(r.kitFrom, 'node');
+  assert.equal(r.kitFrom, 'fixture');
   const request = JSON.parse(await fs.readFile(w.requestFile, 'utf8'));
   assert.deepEqual(Object.keys(request), ['contract', 'version', 'archive_sha256', 'commit', 'repository', 'ciSourceManifestSha256', 'firstInstallKitSha256', 'fleetRefs']);
   assert.deepEqual(request.fleetRefs, { ...w.carried, formalRoles: w.formalRoles });
@@ -303,15 +314,26 @@ test('prepare: no Decision, receipt or time goes in; the request the Owner revie
   assert.equal((await uploadsOf(w)).length, n0);
 });
 
+test('prepare retries a single 502 and publishes the role image once', async t => {
+  const w = await prepWorld(t);
+  const name = path.basename(w.image);
+  process.env.FAKE_GH_FAIL_UPLOAD_NTH = '2';
+  t.after(() => { delete process.env.FAKE_GH_FAIL_UPLOAD_NTH; });
+  assert.equal((await w.prep()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  const attempts = (await uploadsOf(w)).filter(c => path.basename(c.args[3]) === name);
+  assert.equal(attempts.length, 2);
+  assert.deepEqual((await w.assets()).filter(a => a.name === name).map(a => a.sha256), [sha(await fs.readFile(w.image))]);
+});
+
 // ruling test 2 (red before: acceptance-draft refused PUBLISH_FIRST_INSTALL_KIT_ALREADY_ATTACHED_DIFFERENT)
 test('prepare again after a stop: the node would give other kit bytes, the Release\'s kit is used, the kit is uploaded once; a third run asks no node', async t => {
   const w = await prepWorld(t);
-  process.env.FAKE_GH_FAIL_UPLOAD_NTH = '2';   // the kit goes up, the role image does not (acceptance-draft.log: the network stopped it)
-  t.after(() => { delete process.env.FAKE_GH_FAIL_UPLOAD_NTH; });
+  process.env.FAKE_GH_FAIL_UPLOAD_FROM = '2';   // the kit goes up, the role image does not (acceptance-draft.log: the network stopped it)
+  t.after(() => { delete process.env.FAKE_GH_FAIL_UPLOAD_FROM; });
   await assert.rejects(w.prep(), { code: 'PUBLISH_GH_RELEASE_UPLOAD_FAILED' });
   await noRequest(w);
   assert.deepEqual((await w.assets()).filter(a => a.name.includes('first-install') || a.name.startsWith('role-image-')).map(a => a.name), [`${TAG}.first-install-kit.json`]);
-  delete process.env.FAKE_GH_FAIL_UPLOAD_NTH;
+  delete process.env.FAKE_GH_FAIL_UPLOAD_FROM;
   const reads = w.s.kitReads;
   const r = await w.prep();   // the same arguments, the same --out
   assert.equal(r.kitFrom, 'release');
@@ -330,26 +352,30 @@ test('prepare again after a stop: the node would give other kit bytes, the Relea
 });
 
 // review suggestion 1: what a resumed upload keeps is compared by content, not by size
-test('prepare again after a stop: an image or sums file of the same size but other bytes on the Release is replaced, not kept', async t => {
+test('prepare after a stop refuses same-size changed image or sums without replacing published files', async t => {
   const w = await prepWorld(t);
-  process.env.FAKE_GH_FAIL_UPLOAD_NTH = '3';   // the kit and the image go up, the sums file does not
-  t.after(() => { delete process.env.FAKE_GH_FAIL_UPLOAD_NTH; });
+  process.env.FAKE_GH_FAIL_UPLOAD_FROM = '3';   // the kit and the image go up, the sums file does not
+  t.after(() => { delete process.env.FAKE_GH_FAIL_UPLOAD_FROM; });
   await assert.rejects(w.prep(), { code: 'PUBLISH_GH_RELEASE_UPLOAD_FAILED' });
-  delete process.env.FAKE_GH_FAIL_UPLOAD_NTH;
+  delete process.env.FAKE_GH_FAIL_UPLOAD_FROM;
   const local = await fs.readFile(w.image);
   const other = Buffer.from(local); other[0] ^= 1;
   await w.setState(st => { const a = st.assets.find(x => x.name === `role-image-${IMAGE}.tar.gz`); a.b64 = other.toString('base64'); a.sha256 = sha(other); });
-  await w.prep();
+  await assert.rejects(w.prep(), { code: 'PUBLISH_FIRST_INSTALL_KIT_ALREADY_ATTACHED_DIFFERENT' });
   const img = (await w.assets()).filter(x => x.name === `role-image-${IMAGE}.tar.gz`);
-  assert.deepEqual(img.map(x => x.sha256), [sha(local)], 'the image on the Release is the one the kit names');
+  assert.deepEqual(img.map(x => x.sha256), [sha(other)]);
+  await noRequest(w);
+  await w.setState(st => { const a = st.assets.find(x => x.name === `role-image-${IMAGE}.tar.gz`); a.b64 = local.toString('base64'); a.sha256 = sha(local); });
+  await w.prep();
   // the sums file: one line changed, the same size
   const sumsName = `${TAG}.first-install.SHA256SUMS`;
   const good = (await w.assets()).find(x => x.name === sumsName).text;
   const bad = good.replace(sha(local), sha(other));
   assert.equal(bad.length, good.length);
   await w.setState(st => { const a = st.assets.find(x => x.name === sumsName); a.b64 = b64Of(bad); a.text = bad; a.sha256 = sha(Buffer.from(bad)); });
-  await w.prep();
-  assert.deepEqual((await w.assets()).filter(x => x.name === sumsName).map(x => x.text), [good]);
+  await assert.rejects(w.prep(), { code: 'PUBLISH_FIRST_INSTALL_KIT_ALREADY_ATTACHED_DIFFERENT' });
+  assert.deepEqual((await w.assets()).filter(x => x.name === sumsName).map(x => x.text), [bad]);
+  assert.equal((await w.calls()).some(c => c.args[1] === 'delete-asset'), false);
 });
 
 // review suggestion 1: a transfer error stays a transfer error (acceptance-draft.log), it is not reported as a missing image
@@ -519,7 +545,8 @@ test('seal refuses a request whose Source is well formed but not the Release tar
   const original = await fs.readFile(w.requestFile), request = JSON.parse(original.toString('utf8'));
   const before = await fs.readFile(w.index), n = (await uploadsOf(w)).length;
   const cases = [
-    [{ ciSourceManifestSha256: 'c'.repeat(64) }, 'ACCEPTANCE_SOURCE_NOT_THE_RELEASES'],
+    // Source 改由 open 运行重算：seal 不下载 tar，与 Release 上的请求不同即报 SEAL_REQUEST_NOT_ON_RELEASE（不同字段见下）
+    [{ ciSourceManifestSha256: 'c'.repeat(64) }, 'SEAL_REQUEST_NOT_ON_RELEASE'],
     [{ firstInstallKitSha256: 'f'.repeat(64) }, 'ACCEPTANCE_KIT_NOT_THE_ATTACHED'],
     [{ archive_sha256: 'f'.repeat(64) }, 'ACCEPTANCE_NOT_THIS_RELEASE'],
     [{ commit: 'b2'.repeat(20) }, 'ACCEPTANCE_NOT_THIS_RELEASE'],
@@ -532,6 +559,13 @@ test('seal refuses a request whose Source is well formed but not the Release tar
     await fs.writeFile(w.requestFile, JSON.stringify({ ...request, ...over }));
     await assert.rejects(w.sealIt(), { code }, code);
   }
+  // every field that differs from the Release's request is named at once, not only the first
+  await fs.writeFile(w.requestFile, JSON.stringify({ ...request, ciSourceManifestSha256: 'c'.repeat(64) }));
+  await assert.rejects(w.sealIt(), e => {
+    assert.equal(e.code, 'SEAL_REQUEST_NOT_ON_RELEASE', e.message);
+    assert.deepEqual(e.detail.fields, ['ciSourceManifestSha256']);
+    return true;
+  });
   // the index row and the request agree on another commit, the Release's release.json does not
   await fs.writeFile(w.requestFile, JSON.stringify({ ...request, commit: 'b2'.repeat(20) }));
   const text = await fs.readFile(w.index, 'utf8');
@@ -1206,7 +1240,8 @@ test('seal refuses before the door is read or a request opened: fleetRefs naming
     [withRefs({ ownerAuthorizationRef: DRILL_RESERVED.receipt }), 'ACCEPTANCE_IS_THE_DRILLS_STAND_IN'],
     [withRefs({ sourceAcceptanceRef: '00000000-0000-4000-8000-000000000001' }), 'SEAL_REQUEST_REFUSED'],
     [withRefs({ formalRoles: { gitleaks: {} } }), 'SEAL_REQUEST_REFUSED'],
-    [JSON.stringify({ ...request, ciSourceManifestSha256: 'c'.repeat(64) }), 'ACCEPTANCE_SOURCE_NOT_THE_RELEASES'],
+    // Source 改由 open 运行重算：seal 传 tar:false，请求与 Release 资产不同即报 SEAL_REQUEST_NOT_ON_RELEASE
+    [JSON.stringify({ ...request, ciSourceManifestSha256: 'c'.repeat(64) }), 'SEAL_REQUEST_NOT_ON_RELEASE'],
   ]) {
     await fs.writeFile(w.requestFile, text);
     await assert.rejects(w.sealDoor(), { code }, text.slice(0, 80));
@@ -1217,10 +1252,11 @@ test('seal refuses before the door is read or a request opened: fleetRefs naming
   await assert.rejects(w.sealDoor({ drillReceipt: receipt }), { code: 'SEAL_DRILL_RECEIPT_NOT_PASS' });
   // the request the workflow reads is the Release's asset: missing there, or other bytes, is refused before anything is opened
   await w.setState(st => { st.assets = st.assets.filter(a => a.name !== REQUEST_ASSET); });
-  await assert.rejects(w.sealDoor(), { code: 'SEAL_REQUEST_NOT_ON_RELEASE' });
+  await assert.rejects(w.sealDoor(), e => { assert.equal(e.code, 'SEAL_REQUEST_NOT_ON_RELEASE'); assert.equal(e.detail.fields, null); return true; });
+  // other bytes, the same fields: no field differs, the bytes still refuse
   const otherBytes = Buffer.from(requestBytes.toString('utf8').replace(/\n$/, '\r\n'));
   await w.setState(st => { st.assets.push({ name: REQUEST_ASSET, size: otherBytes.length, sha256: sha(otherBytes), b64: otherBytes.toString('base64') }); });
-  await assert.rejects(w.sealDoor(), { code: 'SEAL_REQUEST_NOT_ON_RELEASE' });
+  await assert.rejects(w.sealDoor(), e => { assert.equal(e.code, 'SEAL_REQUEST_NOT_ON_RELEASE'); assert.deepEqual(e.detail.fields, []); return true; });
   await w.setState(st => { st.compare = 'ahead'; });
   await assert.rejects(w.sealDoor(), { code: 'SEAL_COMMIT_NOT_ON_MAIN' });
   assert.deepEqual(w.door.reads, [], 'the door was never read');

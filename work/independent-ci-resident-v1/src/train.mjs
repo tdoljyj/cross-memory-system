@@ -138,12 +138,16 @@ export function trainRunMode({ enabled, active, paused = false, intakeHeld = fal
 // next run after one comes TRAIN_RECHECK_MS later, not a full maintenanceEveryMs. The daily cap, pause and halt are unchanged.
 export const TRAIN_RECHECK_MS = 2 * 60_000;
 export const TRAIN_RECHECK_DECISIONS = Object.freeze(['TRAIN_SOURCE_MISMATCH', 'TRAIN_SOURCE_UNREADABLE']);
-export function trainDue({ train, now, runs = [], busy, urgent = false, recheck = false }) {
+export function trainDue({ train, now, runs = [], busy, urgent = false, recheck = false, sharedRetryAt = null, sharedWork = false }) {
   if (!train || train.enabled === 'off' || busy) return false;
+  // 共享待办有自己的短租约和复查时间。常规维护额度仍约束旧的扫库回合。
+  const sharedDue = Number.isFinite(sharedRetryAt) && now >= sharedRetryAt;
+  if (sharedWork) return train.maintenanceMaxPerDay > 0 && (urgent === true || sharedDue);
   const recent = runs.filter(at => at > now - DAY);
   if (recent.length >= train.maintenanceMaxPerDay) return false;
   const last = recent.length ? Math.max(...recent) : null;
-  return last === null || urgent === true || now - last >= (recheck === true ? Math.min(TRAIN_RECHECK_MS, train.maintenanceEveryMs) : train.maintenanceEveryMs);
+  return last === null || urgent === true || sharedDue
+    || now - last >= (recheck === true ? Math.min(TRAIN_RECHECK_MS, train.maintenanceEveryMs) : train.maintenanceEveryMs);
 }
 // Field 2026-11-19 09:15-09:35 (#1172, FABLE-ci-10min §3.2 P1a): a bound front whose batch this run was to open but did not, where one
 // more run moves it on (an incomplete sweep, a returned slot), waited three full maintenanceEveryMs with the executor idle. Such a run's
@@ -344,8 +348,12 @@ export function trainSummary(f) {
   // DESIGN §62.4: the take-over front binding observation, kept by the executor only (a malformed one is none: no exception).
   const frontBind = f.mode === 'on' && decision === 'TRAIN_TAKEOVER_SWEEP_PENDING' && f.wouldDo === 'FRONT_NOT_BOUND' ? frontBindOf(f.frontBind, f.front) : null;
   const landing = f.mode === 'on' ? landingOf(f.landing) : null;
+  const shared = f.sharedWork;
+  const sharedWork = f.mode === 'on' && plain(shared) && shared.protocolVersion === 2
+    && (shared.retryAt === null || isoOrNull(shared.retryAt) !== null)
+    ? Object.freeze({ protocolVersion: 2, retryAt: shared.retryAt }) : null;
   return Object.freeze({ ...base, decision, sweep, actions: actionsOf(f.actions), requestPause: acting ? (f.requestPause ?? null) : null, openFrontBatch,
-    ...(frontBind ? { frontBind } : {}), ...(landing ? { landing } : {}) });
+    ...(frontBind ? { frontBind } : {}), ...(landing ? { landing } : {}), ...(sharedWork ? { sharedWork } : {}) });
 }
 
 // Task 04f9b91b (admission p90): stage 10's top-level appScans (any rule's scans pinned to this App, read also when the six are not: the
@@ -467,8 +475,12 @@ export function parseTrainLast(l) {
     wouldRevokeCount: Number.isSafeInteger(l.wouldRevokeCount) && l.wouldRevokeCount >= 0 ? l.wouldRevokeCount : 0 };
   if (!v2) return Object.freeze(base);
   const landing = landingOf(l.landing);
+  const sharedWork = l.mode === 'on' && l.sharedWork?.protocolVersion === 2
+    && (l.sharedWork.retryAt === null || isoOrNull(l.sharedWork.retryAt) !== null)
+    ? Object.freeze({ protocolVersion: 2, retryAt: l.sharedWork.retryAt }) : null;
   return Object.freeze({ ...base, decision: DECISIONS.includes(l.decision) ? l.decision : null, sweep: sweepOf(l.sweep),
-    requestPause: REQUEST_PAUSE_CODES.includes(l.requestPause) ? l.requestPause : null, ...(landing ? { landing } : {}) });
+    requestPause: REQUEST_PAUSE_CODES.includes(l.requestPause) ? l.requestPause : null, ...(landing ? { landing } : {}),
+    ...(sharedWork ? { sharedWork } : {}) });
 }
 
 // The status snapshot's `train.sweep` (DESIGN §41.7): when this node last completed a full sweep, whether that was after it
@@ -508,20 +520,21 @@ const nodeEntry = n => (plain(n) && (n.node === null || (typeof n.node === 'stri
   && (n.sourceManifestSha256 === null || HEX64.test(n.sourceManifestSha256 ?? ''))
   && (n.state === null || (typeof n.state === 'string' && n.state.length <= 40))
   && (n.lastHeartbeatAt === null || (typeof n.lastHeartbeatAt === 'string' && n.lastHeartbeatAt.length <= 40 && Number.isFinite(Date.parse(n.lastHeartbeatAt))))
-  ? Object.freeze({ node: n.node, sourceManifestSha256: n.sourceManifestSha256, state: n.state, lastHeartbeatAt: n.lastHeartbeatAt }) : null);
-function nodesOf(list, dropped, at, sourceManifestSha256) {
+  ? Object.freeze({ node: n.node, sourceManifestSha256: n.sourceManifestSha256, state: n.state, lastHeartbeatAt: n.lastHeartbeatAt,
+       ...(plain(n.package) ? { package: n.package } : {}) }) : null);
+function nodesOf(list, dropped, at, sourceManifestSha256, holderPackage) {
   if (!Array.isArray(list) || !isoOrNull(at) || !HEX64.test(sourceManifestSha256 ?? '')) return null;
   const nodes = list.slice(0, TRAIN_NODES_MAX).map(nodeEntry);
   if (nodes.includes(null)) return null;
-  return Object.freeze({ at, sourceManifestSha256, nodes: Object.freeze(nodes), dropped: (count(dropped) ?? 0) + Math.max(0, list.length - TRAIN_NODES_MAX) });
+  return Object.freeze({ at, sourceManifestSha256, ...(holderPackage !== undefined ? { holderPackage } : {}), nodes: Object.freeze(nodes), dropped: (count(dropped) ?? 0) + Math.max(0, list.length - TRAIN_NODES_MAX) });
 }
 // From stage 10's facts (any shape: null unless an on-mode facts /2 with a nodes list).
 export function trainNodesView(f, sourceManifestSha256) {
   if (!plain(f) || f.contract !== TRAIN_FACTS_CONTRACT_V2 || f.mode !== 'on') return null;
-  return nodesOf(f.nodes, f.nodesDropped, f.at, sourceManifestSha256);
+  return nodesOf(f.nodes, f.nodesDropped, f.at, sourceManifestSha256, f.holderPackage);
 }
 // The status reader's copy of train.nodes, or null.
-export function parseTrainNodes(v) { return plain(v) ? nodesOf(v.nodes, v.dropped, v.at, v.sourceManifestSha256) : null; }
+export function parseTrainNodes(v) { return plain(v) ? nodesOf(v.nodes, v.dropped, v.at, v.sourceManifestSha256, v.holderPackage) : null; }
 
 // Moved from rollout/precheck.mjs (task 0b1516c0: the upgrade precheck compares no Source across nodes any more); read by the landing
 // precheck (rollout/landing-precheck.mjs). Stage 10's §41.6 Source check (train-maintenance.mjs SOURCE_HEARTBEAT_WINDOW_MS): every node
@@ -541,6 +554,12 @@ export function fleetSourceCheck({ view, target, selfNames = [], now, onDuty = f
   const row = n => ({ node: n.node, sourceManifestSha256: n.sourceManifestSha256, lastHeartbeatAt: n.lastHeartbeatAt });
   if (!view) return { ...base, status: 'UNVERIFIED', reason: 'NODES_VIEW_ABSENT' };
   if (!(Math.abs(now - Date.parse(view.at)) <= FLEET_VIEW_FRESH_MS)) return { ...base, status: 'UNVERIFIED', reason: 'NODES_VIEW_STALE' };
+  if (Object.hasOwn(view, 'holderPackage')) {
+    if (!onDuty || view.sourceManifestSha256 !== target) return { ...base, status: 'UNVERIFIED', reason: 'HOLDER_NOT_VERIFIED' };
+    const holder = view.holderPackage;
+    if (!holder?.source || !Object.hasOwn(holder, 'refusal') || holder.refusal === 'ci_admission_target_source_unknown') return { ...base, status: 'UNVERIFIED', reason: 'HOLDER_SOURCE_UNKNOWN' };
+    return { ...base, status: holder.source === target && holder.refusal === null ? 'PASS' : 'MISMATCH', holder };
+  }
   const names = new Set(selfNames.filter(s => typeof s === 'string' && s.length > 0).map(s => s.toLowerCase()));
   const isSelf = n => typeof n.node === 'string' && names.has(n.node.toLowerCase());
   if (!view.nodes.some(isSelf)) return { ...base, status: 'UNVERIFIED', reason: 'SELF_NOT_IN_NODES_VIEW', nodes: view.nodes.map(row) };

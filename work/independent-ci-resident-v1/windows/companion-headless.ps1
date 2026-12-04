@@ -274,6 +274,16 @@ function Invoke-CompanionStopAndFallback([string]$root, [string]$ownerSid) {
   Wait-CompanionTaskNotRunning
   Invoke-CompanionFallback $root $ownerSid
 }
+function Invoke-CompanionQualificationFallback([string]$root, [string]$sid, [Collections.IDictionary]$result) {
+  try {
+    $null = Invoke-CompanionStopAndFallback $root $sid
+    $result['fellBack'] = $true
+  } catch {
+    # Keep the collected qualification evidence even if parking also fails.
+    $result['manualRecovery'] = $true
+    $result['fallbackError'] = @{type=$_.Exception.GetType().FullName; hresult=$_.Exception.HResult}
+  }
+}
 # Review M1: a cut-off switch (a restart, a closed window, an error after the password was registered) is rolled back without anyone:
 # before the marker, a SYSTEM task is registered that runs the installed companion-headless-fallback.ps1 at boot and from 16 minutes
 # after the start every 15 minutes. That script rolls back only an abandoned marker (older than 15 minutes and its switch no longer
@@ -469,39 +479,78 @@ function Get-CompanionHeadlessPreflight([string]$root, $node) {
 function Get-CompanionProcessTree([string]$root) {
   Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\CimCmdlets\CimCmdlets.psd1'
   $sup = Join-Path $root 'bin\CluedCompanionSupervisor.exe'; $node = Join-Path $root 'runtime\node.exe'
-  $all = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='CluedCompanionSupervisor.exe' OR Name='node.exe'")
+  $all = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='CluedCompanionSupervisor.exe' OR Name='node.exe'" -ErrorAction Stop)
   $sups = @($all | Where-Object { [string]::Equals([string]$_.ExecutablePath, $sup, [StringComparison]::OrdinalIgnoreCase) })
-  $children = @($all | Where-Object { [string]::Equals([string]$_.ExecutablePath, $node, [StringComparison]::OrdinalIgnoreCase) -and (@($sups | ForEach-Object { [int]$_.ProcessId }) -contains [int]$_.ParentProcessId) })
-  [ordered]@{ supervisors = $sups; children = $children }
+  $parents = @($sups | ForEach-Object { [int]$_.ProcessId })
+  $candidates = @($all | Where-Object { $_.Name -ieq 'node.exe' -and $parents -contains [int]$_.ParentProcessId })
+  $children = @($candidates | Where-Object { [string]::Equals([string]$_.ExecutablePath, $node, [StringComparison]::OrdinalIgnoreCase) })
+  [ordered]@{ supervisors = $sups; children = $children; candidates = $candidates }
 }
 function Get-ProcessTokenFacts([string]$root, [int]$processId, [string]$registrar = (Join-Path $root 'bin\CluedCompanionTaskRegistrar.exe')) {
   $out = Invoke-CompanionRegistrar $root @('token-facts', [string]$processId) $registrar
   try { $out | ConvertFrom-Json } catch { $null }
 }
-# A process as the qualification saw it (Win32_Process): its id, its parent, its session and when it started. No command line.
-function Get-CompanionProcessFacts($processes) {
+function Get-CompanionCommandMatches($process, $launch) {
+  $property = $process.PSObject.Properties['CommandLine']
+  $line = if ($null -ne $property) { [string]$property.Value } else { '' }
+  $config = [string]$launch.configSha256
+  $entry = [regex]::Escape([string]$launch.entry)
+  [ordered]@{ commandLineReadable = [bool]$line
+    configSha256Matches = $config -cmatch '^[0-9a-f]{64}\z' -and $line -cmatch ('(?:^|\s)--config-sha256\s+(?:"' + $config + '"|' + $config + ')(?=\s|$)')
+    entryMatches = [bool]$entry -and $line -imatch ('(?:^|\s)(?:"' + $entry + '"|' + $entry + ')(?=\s|$)') }
+}
+# A process as the qualification saw it. For candidates, include the match flags without the command line or executable path.
+function Get-CompanionProcessFacts($processes, $launch = $null, [int[]]$children = @()) {
   @(foreach ($p in @($processes)) {
     if ($null -eq $p) { continue }
-    [ordered]@{ pid = [int]$p.ProcessId; parentPid = [int]$p.ParentProcessId; sessionId = [int]$p.SessionId
+    $facts = [ordered]@{ pid = [int]$p.ProcessId; parentPid = [int]$p.ParentProcessId; sessionId = [int]$p.SessionId
       created = $(try { ([DateTimeOffset][DateTime]$p.CreationDate).ToUniversalTime().ToString('o') } catch { $null }) }
+    if ($null -ne $launch) {
+      $matches = Get-CompanionCommandMatches $p $launch
+      foreach ($key in $matches.Keys) { $facts[$key] = $matches[$key] }
+      $facts['imagePathMatches'] = $children -contains $facts.pid
+    }
+    $facts
   })
 }
 # One look: $null when everything holds, else the first check that does not. since: when the switch began (UTC).
 # look (optional, a dictionary): filled with the supervisors and companion children this look counted (Get-CompanionProcessFacts).
 function Test-CompanionQualifiedOnce([string]$root, [string]$ownerSid, [DateTimeOffset]$since, [string]$registrar = (Join-Path $root 'bin\CluedCompanionTaskRegistrar.exe'), [Collections.IDictionary]$look = $null) {
-  $launch = try { Get-Content -LiteralPath (Join-Path $root 'config\companion-launch.json') -Raw | ConvertFrom-Json } catch { return 'launch-file' }
-  $tree = Get-CompanionProcessTree $root
+  $launch = try { ConvertTo-CompanionOrdered (Get-Content -LiteralPath (Join-Path $root 'config\companion-launch.json') -Raw -ErrorAction Stop | ConvertFrom-Json) } catch { return 'launch-file' }
+  if (-not $launch -or $launch.configSha256 -cnotmatch '^[0-9a-f]{64}\z' -or -not $launch.entry -or -not $launch.nodeExe) { return 'launch-file' }
+  if ($null -ne $look) {
+    $nodePath = Join-Path $root 'runtime\node.exe'
+    $entryPattern = '\A' + [regex]::Escape($root) + '\\resident\\[0-9a-f]{64}\\src\\companion-main\.mjs\z'
+    $look['launch'] = [ordered]@{
+      generation = $(if ($launch['generation'] -is [int] -and $launch['generation'] -gt 0) { $launch['generation'] })
+      configSha256 = $launch.configSha256
+      entry = $(if ($launch.entry -imatch $entryPattern) { $launch.entry })
+      nodeExe = $(if ($launch.nodeExe -ieq $nodePath) { $launch.nodeExe })
+    }
+  }
+  $tree = try { Get-CompanionProcessTree $root } catch { return 'process-tree-unreadable' }
   # evidence only: a look it cannot be taken for stays empty (counted -1), never changing the verdict (review of 36a20badc S4)
-  if ($null -ne $look) { try { $look['supervisors'] = @(Get-CompanionProcessFacts $tree.supervisors); $look['children'] = @(Get-CompanionProcessFacts $tree.children) } catch { $look.Clear() } }
+  if ($null -ne $look) {
+    try {
+      $candidateProcesses = if ($tree.Contains('candidates')) { $tree['candidates'] } else { $tree.children }
+      $supervisors = @(Get-CompanionProcessFacts $tree.supervisors)
+      $candidates = @(Get-CompanionProcessFacts $candidateProcesses $launch @($tree.children | ForEach-Object { [int]$_.ProcessId }))
+      $look['supervisors'] = $supervisors
+      $look['children'] = $candidates
+    } catch { }
+  }
   if (@($tree.supervisors).Count -ne 1) { return 'supervisor-process' }
-  $child = @($tree.children | Where-Object { ([string]$_.CommandLine).Contains('--config-sha256 ' + [string]$launch.configSha256) -and ([string]$_.CommandLine).Contains([string]$launch.entry) })
+  $child = @($tree.children | Where-Object {
+    $match = Get-CompanionCommandMatches $_ $launch
+    $match.configSha256Matches -and $match.entryMatches
+  })
   if ($child.Count -ne 1) { return 'companion-process' }
   # Review B1: the heartbeat and the Linux fact must come from THIS child: written after it started (an older instance kept writing both).
-  $childStart = [DateTimeOffset]::new([DateTime]$child[0].CreationDate)
+  $childStart = try { [DateTimeOffset]::new([DateTime]$child[0].CreationDate) } catch { return 'companion-process-start-unreadable' }
   if ($childStart -lt $since) { return 'companion-process-older-than-the-switch' }
   $since = $childStart
   foreach ($p in @(@($tree.supervisors[0], (Join-Path $root 'bin\CluedCompanionSupervisor.exe')), @($child[0], [string]$launch.nodeExe))) {
-    $f = Get-ProcessTokenFacts $root ([int]$p[0].ProcessId) $registrar
+    $f = try { Get-ProcessTokenFacts $root ([int]$p[0].ProcessId) $registrar } catch { return 'token-unreadable' }
     if ($null -eq $f -or $f.code -cne 'TOKEN_FACTS') { return 'token-unreadable' }
     if ($f.userSid -cne $ownerSid) { return 'token-user' }
     if ($f.elevationType -eq 2 -or ($f.adminsPresent -and -not $f.adminsDenyOnly)) { return 'token-elevated' }
@@ -512,7 +561,8 @@ function Test-CompanionQualifiedOnce([string]$root, [string]$ownerSid, [DateTime
   if (-not ($hb -is [long] -or $hb -is [int]) -or $hb -lt $since.ToUnixTimeMilliseconds()) { return 'heartbeat' }
   # A Linux fact written since: the companion ran the root tool in WSL from session 0 (version facts, DESIGN 34; refreshed at its start).
   $facts = Join-Path $root 'upgrade\mailbox\responses\version-facts.json'
-  if (-not (Test-Path -LiteralPath $facts -PathType Leaf) -or (Get-Item -LiteralPath $facts).LastWriteTimeUtc -lt $since.UtcDateTime) { return 'linux-facts' }
+  $linuxFacts = Get-Item -LiteralPath $facts -ErrorAction SilentlyContinue
+  if ($null -eq $linuxFacts -or $linuxFacts.PSIsContainer -or $linuxFacts.LastWriteTimeUtc -lt $since.UtcDateTime) { return 'linux-facts' }
   $null
 }
 # The task as the Task Scheduler runs it (2026-11-24, drill r10: state 2, queued, for the whole 480 s, and nothing said why): its state,
@@ -542,27 +592,145 @@ function Get-CompanionMemoryFacts([scriptblock]$Query = { Get-CimInstance -Class
 # children, the task's run facts and the memory, taken before anything is stopped or rolled back. Wait-CompanionQualified leaves it in
 # $script:CompanionQualifyEvidence ($null while it runs and when the qualification held); Get-CompanionQualifyEvidence reads it.
 $script:CompanionQualifyEvidence = $null
-function New-CompanionQualifyEvidence([string]$why, [Collections.IDictionary]$look, [int[]]$counts) {
+function Get-CompanionProfileForEvidence([string]$sid) {
+  if ($sid -cnotmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+\z') { return }
+  $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $sid)
+  if ($null -eq $key) { return }
+  try {
+    $profile = $key.GetValue('ProfileImagePath')
+    if ($profile -is [string] -and $profile -imatch '^C:\\Users\\[A-Z0-9](?:[A-Z0-9._-]{0,62}[A-Z0-9])?\z') { $profile }
+  } finally { $key.Dispose() }
+}
+function ConvertTo-CompanionSupervisorTime($value) {
+  $at = [DateTimeOffset]::MinValue
+  if ($value -is [string] -and $value -cmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|\+00:00)\z' -and
+      [DateTimeOffset]::TryParse($value, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$at)) { $at }
+}
+function Get-CompanionSupervisorEvidence([string]$sid, [DateTimeOffset]$since) {
+  # This is account-writable evidence. Open one bounded file by its exact local
+  # path, without following a reparse point or reading a hard link.
+  try {
+    $profile = Get-CompanionProfileForEvidence $sid
+    if (-not $profile) { return @{status='SUPERVISOR_PROFILE_UNAVAILABLE'} }
+    $file = Join-Path $profile 'AppData\Local\CluedIndependentCI\supervisor.json'
+    if (-not [IO.File]::Exists($file)) { return @{status='SUPERVISOR_JOURNAL_UNAVAILABLE'} }
+    $handle = Open-CompanionVhdxAclEntry $file $false -ReadOnly
+    try {
+      $stream = [IO.FileStream]::new($handle, [IO.FileAccess]::Read)
+      try {
+        if ($stream.Length -lt 2 -or $stream.Length -gt 64KB) { return @{status='SUPERVISOR_JOURNAL_SIZE_REFUSED'} }
+        $reader = [IO.StreamReader]::new($stream, [Text.UTF8Encoding]::new($false, $true))
+        try { $row = ConvertTo-CompanionOrdered ($reader.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop) }
+        finally { $reader.Dispose() }
+      } finally { $stream.Dispose() }
+    } finally { $handle.Dispose() }
+    $at = ConvertTo-CompanionSupervisorTime $row['at']
+    if ($row['contract'] -cne 'clued.independent-ci.companion-supervisor/1' -or $null -eq $at) {
+      return @{status='SUPERVISOR_JOURNAL_SHAPE_REFUSED'}
+    }
+    if ($at -lt $since) { return @{status='SUPERVISOR_JOURNAL_STALE'; at=$at.ToString('o')} }
+    $refusalPattern = '^(?:SUPERVISOR|LAUNCH|CHILD)_[A-Z0-9_]{1,56}\z'
+    $result = [ordered]@{status='SUPERVISOR_JOURNAL_READ'; at=$at.ToString('o')}
+    foreach ($field in @('pid','sessionId','generation')) {
+      if ($row[$field] -is [int] -and $row[$field] -ge 0) { $result[$field] = $row[$field] }
+    }
+    if ($row['lastRefusal'] -is [string] -and $row['lastRefusal'] -cmatch $refusalPattern) { $result['lastRefusal'] = $row['lastRefusal'] }
+    $result['exits'] = @(foreach ($item in @($row['exits'] | Select-Object -Last 50)) {
+      if ($item -isnot [pscustomobject]) { continue }
+      $exit = ConvertTo-CompanionOrdered $item
+      $time = ConvertTo-CompanionSupervisorTime $exit['at']
+      if ($null -eq $time -or $time -lt $since) { continue }
+      $safe = [ordered]@{at=$time.ToString('o')}
+      foreach ($field in @('exitCode','ranSeconds','generation')) {
+        if (($exit[$field] -is [int] -or $exit[$field] -is [long]) -and $exit[$field] -ge 0 -and $exit[$field] -le [uint32]::MaxValue) { $safe[$field] = $exit[$field] }
+      }
+      if ($exit['failure'] -is [string] -and $exit['failure'] -cmatch $refusalPattern) { $safe['failure'] = $exit['failure'] }
+      $safe
+    })
+    $result
+  } catch { @{status='SUPERVISOR_JOURNAL_UNREADABLE'; type=$_.Exception.GetType().Name; hresult=$_.Exception.HResult} }
+}
+# Read-only ACL observations for the fixed startup chain. Direct ACEs are
+# evidence about the installer plan, not an effective-access calculation.
+function Get-CompanionStartupAccessFacts([string]$root, [string]$sid, $launch) {
+  $paths = [ordered]@{root=$root}
+  foreach ($rel in @('bin','bin\companion-supervisor.lock','bin\CluedCompanionJobHost.exe','config','config\companion-launch.json',
+      'config\companion.json','runtime','runtime\node.exe','resident','mailbox','mailbox\requests','mailbox\responses',
+      'upgrade','upgrade\mailbox','upgrade\mailbox\requests','upgrade\mailbox\responses')) {
+    $paths[$rel] = Join-Path $root $rel
+  }
+  if ($launch -and $launch['entry']) {
+    $src = [IO.Path]::GetDirectoryName($launch['entry'])
+    $paths['generation'] = [IO.Path]::GetDirectoryName($src)
+    $paths['src'] = $src
+    $paths['entry'] = $launch['entry']
+  }
+  $admins = @('S-1-5-18','S-1-5-32-544')
+  $writers = $admins + 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464' # SupervisorCore.TrustedSids
+  # Inspect ancestors first and skip every path through a missing or linked parent.
+  $blocked = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+  foreach ($name in $paths.Keys) {
+    $path = $paths[$name]
+    $fact = [ordered]@{name=$name}
+    try {
+      if ($blocked.Contains([IO.Path]::GetDirectoryName($path))) {
+        $fact['status'] = 'STARTUP_PARENT_UNAVAILABLE'
+      } else {
+        $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { $fact['status'] = 'STARTUP_REPARSE_POINT' }
+        else {
+          $acl = Get-Acl -LiteralPath $path -ErrorAction Stop
+          $fact['adminOwner'] = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -cin $admins
+          $fact['untrustedWriter'] = $false
+          $fact['denyAces'] = 0
+          $rights = 0
+          foreach ($ace in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+            if ($ace.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
+            if ($ace.AccessControlType -eq [Security.AccessControl.AccessControlType]::Deny) { $fact['denyAces']++; continue }
+            $mask = [int]$ace.FileSystemRights
+            if ($ace.IdentityReference.Value -ceq $sid) { $rights = $rights -bor $mask }
+            if ($ace.IdentityReference.Value -cnotin $writers -and ($mask -band 0x500D0156)) { $fact['untrustedWriter'] = $true }
+          }
+          $fact['companionReadExecuteAce'] = ($rights -band 0x1200A9) -eq 0x1200A9
+          $fact['companionModifyAce'] = ($rights -band 0x1301BF) -eq 0x1301BF
+          $fact['status'] = 'STARTUP_ACL_READ'
+        }
+      }
+    } catch {
+      $fact['status'] = if ($_.CategoryInfo.Category -eq 'ObjectNotFound') { 'STARTUP_PATH_MISSING' } else { 'STARTUP_PATH_UNREADABLE' }
+    }
+    if ($fact.status -cne 'STARTUP_ACL_READ') { [void]$blocked.Add($path) }
+    $fact
+  }
+}
+function New-CompanionQualifyEvidence([string]$why, [Collections.IDictionary]$look, $samples, $launch, [string]$root, [string]$sid, [DateTimeOffset]$since) {
   # assigned, not through $(...): a subexpression would unroll an empty list to nothing (written {}) and one item to the item itself
   $supervisors = $null; $children = $null
   if ($null -ne $look -and $look.Contains('supervisors')) { $supervisors = @($look['supervisors']) }
   if ($null -ne $look -and $look.Contains('children')) { $children = @($look['children']) }
-  [ordered]@{ why = $why; at = [DateTimeOffset]::UtcNow.ToString('o'); looks = @($counts).Count; supervisorCounts = (@($counts) -join ',')
-    supervisors = $supervisors; children = $children; task = (Get-CompanionTaskRunFacts); memory = (Get-CompanionMemoryFacts) }
+  [ordered]@{ why = $why; at = [DateTimeOffset]::UtcNow.ToString('o'); looks = $samples.Count
+    supervisorCounts = (($samples | ForEach-Object { $_.supervisorCount }) -join ',')
+    supervisors = $supervisors; children = $children; processLooks = $samples; launch = $launch
+    task = (Get-CompanionTaskRunFacts); supervisor = (Get-CompanionSupervisorEvidence $sid $since)
+    startupPaths = @(Get-CompanionStartupAccessFacts $root $sid $launch); memory = (Get-CompanionMemoryFacts) }
 }
 function Get-CompanionQualifyEvidence { if (Test-Path -LiteralPath 'variable:script:CompanionQualifyEvidence') { $script:CompanionQualifyEvidence } else { $null } }
 function Wait-CompanionQualified([string]$root, [string]$ownerSid, [DateTimeOffset]$since, [int]$seconds = $CompanionQualifySeconds, [string]$registrar = (Join-Path $root 'bin\CluedCompanionTaskRegistrar.exe')) {
   $script:CompanionQualifyEvidence = $null
   $until = [DateTime]::UtcNow.AddSeconds($seconds); $why = 'not-started'
-  $counts = New-Object 'Collections.Generic.List[int]'; $look = [ordered]@{}
+  $samples = New-Object 'Collections.Generic.List[object]'; $look = [ordered]@{}; $launch = $null
   while ([DateTime]::UtcNow -lt $until) {
     $look = [ordered]@{}
+    $at = [DateTimeOffset]::UtcNow.ToString('o')
     $why = Test-CompanionQualifiedOnce $root $ownerSid $since $registrar $look
     if ($null -eq $why) { return $null }
-    $counts.Add($(if ($look.Contains('supervisors')) { @($look['supervisors']).Count } else { -1 }))
+    if ($look.Contains('launch')) { $launch = $look['launch'] }
+    $samples.Add([ordered]@{index=$samples.Count + 1; at=$at; why=$why
+      supervisorCount=$(if ($look.Contains('supervisors')) { @($look['supervisors']).Count } else { -1 })
+      children=$look['children']})
     Start-Sleep -Seconds 10
   }
-  $script:CompanionQualifyEvidence = New-CompanionQualifyEvidence $why $look $counts.ToArray()
+  $script:CompanionQualifyEvidence = New-CompanionQualifyEvidence $why $look $samples.ToArray() $launch $root $ownerSid $since
   $why
 }
 # Ends the companion processes of this root (node children and job hosts), not the task: the supervisor starts the child again.
@@ -577,15 +745,16 @@ function Stop-CompanionTask {
   $task = try { $svc.GetFolder('\Clued').GetTask('CluedCIResidentCompanion') } catch { $null }
   if ($null -ne $task) { try { $task.Stop(0) } catch { } }
 }
-# Review MINOR 2: until the task's instance no longer counts as running (IgnoreNew would drop the next Run), at most 30 s.
-function Wait-CompanionTaskNotRunning {
+# A queued instance also makes IgnoreNew drop the next run.
+function Wait-CompanionTaskNotRunning([scriptblock]$Sleep = { Start-Sleep -Milliseconds 500 }) {
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $until = [DateTime]::UtcNow.AddSeconds(30)
-  while ([DateTime]::UtcNow -lt $until) {
+  $until = (Get-CompanionMonotonicMs) + 30000
+  do {
     $state = try { [int]$svc.GetFolder('\Clued').GetTask('CluedCIResidentCompanion').State } catch { 0 }
-    if ($state -ne 4) { return }
-    Start-Sleep -Milliseconds 500
-  }
+    if ($state -notin @(2,4)) { return }
+    & $Sleep
+  } while ((Get-CompanionMonotonicMs) -lt $until)
+  throw 'COMPANION_TASK_NOT_QUIET'
 }
 # The instance the last Run returned (its guid, state and engine), for Watch-CompanionTaskRun; reading it never fails the Run.
 # K3 (task 87d330d0, FABLE-drill-companion-k3-20261124.md): every start of the companion account's tasks ignores constraints
@@ -678,10 +847,9 @@ function Invoke-CompanionHeadless([string]$root, $node, [string]$mode) {
     $qualifyEvidence = Get-CompanionQualifyEvidence
     if ($null -ne $qualifyEvidence) { $result.qualification = $qualifyEvidence }
     $result.taskRun = $runWatch
-    $null = Invoke-CompanionStopAndFallback $root $ownerSid
+    Invoke-CompanionQualificationFallback $root $ownerSid $result
     # The interactive task runs in the Owner's session (it is there: he started this); without a session it starts at the next log-on.
-    try { Start-CompanionTask } catch { }
-    $result.fellBack = $true
+    if ($result.fellBack) { try { Start-CompanionTask } catch { } }
     $result
   } finally { Remove-CompanionBuild $build.directory }
 }
@@ -880,11 +1048,15 @@ function Invoke-CompanionVhdxAclNative([string]$name, [object[]]$arguments) {
   for ($index=0; $index -lt $arguments.Length; $index++) { $values[$index] = if ($null -eq $arguments[$index]) { $null } else { $arguments[$index].PSObject.BaseObject } }
   $native.GetMethod($name).Invoke($null,$values)
 }
-function Open-CompanionVhdxAclEntry([string]$path, [bool]$directory) {
+function Open-CompanionVhdxAclEntry([string]$path, [bool]$directory, [switch]$ReadOnly) {
   $full = [IO.Path]::GetFullPath($path)
   if ($full -cnotmatch '^[A-Z]:\\[A-Za-z0-9._\\-]+$' -or -not [string]::Equals($full,$path,[StringComparison]::OrdinalIgnoreCase)) { throw 'WSL_VHDX_ACL_PATH_REFUSED' }
   $flags = [uint32]0x00200000; if ($directory) { $flags = [uint32]0x02200000 }
-  $handle = Invoke-CompanionVhdxAclNative 'CreateFileW' @($full,[uint32]2147745792,[uint32]1,[IntPtr]::Zero,[uint32]3,$flags,[IntPtr]::Zero)
+  # The supervisor publishes by atomic replacement. Share delete for its
+  # journal only, and omit WRITE_DAC on that read-only handle.
+  $access = [uint32]2147745792; $share = [uint32]1
+  if ($ReadOnly) { $access = [uint32]2147483648; $share = [uint32]5 }
+  $handle = Invoke-CompanionVhdxAclNative 'CreateFileW' @($full,$access,$share,[IntPtr]::Zero,[uint32]3,$flags,[IntPtr]::Zero)
   if ($handle -eq [IntPtr](-1)) { throw 'WSL_VHDX_ACL_OPEN_FAILED' }
   $safe = New-Object Microsoft.Win32.SafeHandles.SafeFileHandle($handle,$true)
   $information = [Runtime.InteropServices.Marshal]::AllocHGlobal(52)
@@ -1051,6 +1223,46 @@ function Write-CompanionWslRecord([string]$root, $record) {
   if (Test-Path -LiteralPath $f) { [IO.File]::Replace($tmp, $f, [NullString]::Value) } else { [IO.File]::Move($tmp, $f) }
 }
 function Set-CompanionWslStage($record, [string]$stage) { if ($record -is [Collections.IDictionary]) { $record['stage'] = $stage } else { $record.stage = $stage } }
+function Set-CompanionWslArchiveAcl([string]$directory, [string]$archive, [string]$sid) {
+  # The operator creates and seals the archive before granting the companion
+  # write access to the leaf directory. Only the archive needs a separate ACL.
+  $null = Assert-CompanionVhdxParents (Split-Path -Parent $directory)
+  $leaf = Get-Item -LiteralPath $directory -Force -ErrorAction Stop
+  $file = Get-Item -LiteralPath $archive -Force -ErrorAction Stop
+  if (-not $leaf.PSIsContainer -or $leaf.Attributes -band [IO.FileAttributes]::ReparsePoint -or
+      $file.PSIsContainer -or $file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'WSL_ARCHIVE_PATH_REFUSED' }
+  $fileAcl = New-Object Security.AccessControl.FileSecurity
+  $fileAcl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;' + $sid + ')')
+  $file.SetAccessControl($fileAcl)
+  $dirAcl = New-Object Security.AccessControl.DirectorySecurity
+  $dirAcl.SetSecurityDescriptorSddlForm((Get-CompanionVhdxSddl $sid), [Security.AccessControl.AccessControlSections]::Access)
+  $leaf.SetAccessControl($dirAcl)
+}
+function Export-CompanionWslArchive([string]$root, $record, [string]$targetDir) {
+  $record = ConvertTo-CompanionOrdered $record
+  $created = Assert-CompanionVhdxParents $targetDir
+  if (-not $record.Contains('parentsCreated')) { $record['parentsCreated'] = @() }
+  $record['parentsCreated'] = @(@($record.parentsCreated) + @($created) | Select-Object -Unique)
+  Write-CompanionWslRecord $root $record
+  $archive = Join-Path $targetDir 'companion-wsl-transfer.tar'
+  if (Test-Path -LiteralPath $archive) {
+    $item = Get-Item -LiteralPath $archive -Force
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'WSL_ARCHIVE_PATH_REFUSED' }
+    [IO.File]::Delete($archive)
+  }
+  $client = Get-CluedMachineWslClient
+  # WSL's tar exporter reads the filesystem in the VM. Its VHD exporter
+  # opens the registered Windows disk file, which can still be attached.
+  $export = Invoke-NativeChild $client.path @('--export', [string]$record.distro, $archive)
+  if ($null -eq $export.exit -or $export.exit -ne 0) { throw 'WSL_ARCHIVE_EXPORT_FAILED' }
+  $item = Get-Item -LiteralPath $archive -Force -ErrorAction Stop
+  if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -le 0) { throw 'WSL_ARCHIVE_PATH_REFUSED' }
+  $record['archiveSha256'] = Get-CompanionFileSha256 $archive
+  $record['archiveReadyAt'] = [DateTimeOffset]::UtcNow.ToString('o')
+  $record.stage = 'archive-ready'
+  Write-CompanionWslRecord $root $record
+  $record
+}
 # The move (review r1 M4), as stages kept in install\companion-wsl.json (admin-only) so a cut-off switch resumes and a roll-back finds
 # everything: exported (the Owner's full registration key, reg.exe's own copy, in install\ and its values in the record) -> moved
 # (ext4.vhdx in targetDir, protected) -> imported (the account's import program exited $CompanionImportDoneExitCode) -> forgotten (the Owner's key removed) ->
@@ -1059,8 +1271,18 @@ function Invoke-CompanionWslMove([string]$root, [string]$distro, [string]$target
   $target = Join-Path $targetDir 'ext4.vhdx'; $partial = $target + '.partial'
   $existing = Read-CompanionWslRecord $root
   $record = if ($null -ne $existing) { $existing } else { [ordered]@{ contract = $CompanionWslContract; distro = $distro; target = $target; companionSid = $companionSid; stage = 'new'; imported = $false } }
-  if ([string]$record.target -cne $target -or [string]$record.distro -cne $distro) { throw 'WSL_RECORD_IS_ANOTHER_MOVE' }
-  if (@('moved', 'imported', 'forgotten', 'qualified') -ccontains [string]$record.stage -and (Test-Path -LiteralPath $target -PathType Leaf)) { return $record }
+  if ([string]$record.contract -cne $CompanionWslContract -or [string]$record.companionSid -cne $companionSid -or
+      [string]$record.target -ine $target -or [string]$record.distro -cne $distro) { throw 'WSL_RECORD_IS_ANOTHER_MOVE' }
+  $archiveTransfer = ConvertTo-CompanionOrdered $record
+  if ($archiveTransfer.Contains('archiveSha256') -and ($AllowVmShutdown -or $MaintenanceContextFile -or $ExpectedMaintenanceContextSha256)) {
+    throw 'WSL_ARCHIVE_MAINTENANCE_CONFLICT'
+  }
+  if ([string]$record.stage -ceq 'archive-ready') { return $record }
+  if (@('moved', 'imported', 'forgotten', 'qualified') -ccontains [string]$record.stage) {
+    if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw 'WSL_RECORDED_VHDX_MISSING' }
+    if ((Get-Item -LiteralPath $target -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'WSL_TARGET_PARENT_IS_A_LINK' }
+    return $record
+  }
   # Review r2 n4: cut after the copy was verified (stage 'copied', with its hash): the copy is finished from the record, never copied again.
   if ([string]$record.stage -ceq 'copied') {
     $want = [string]$record.copy.targetSha256
@@ -1090,6 +1312,9 @@ function Invoke-CompanionWslMove([string]$root, [string]$distro, [string]$target
   $source = if ($r) { Join-Path ([string]$r.basePath) 'ext4.vhdx' } elseif ($existing) { [string]$existing.source } else { $null }
   $plan = Get-CompanionWslMovePlan $r ([bool]($source -and (Test-Path -LiteralPath $source -PathType Leaf))) $targetDir (Test-Path -LiteralPath $target -PathType Leaf)
   if ($plan.action -ceq 'refuse') { throw $plan.code }
+  if ($plan.action -ceq 'done' -or ($plan.action -ceq 'forget' -and -not $existing -and $source -ine $target)) {
+    throw 'WSL_UNJOURNALED_TARGET_REFUSED'
+  }
   # 1. exported: before anything changes
   if ($null -ne $r -and -not ($record.PSObject.Properties.Name -ccontains 'ownerExport' -or ($record -is [Collections.IDictionary] -and $record.Contains('ownerExport')))) {
     $file = Join-Path $root ('install\companion-wsl-owner-' + ([string]$r.guid).Trim('{}') + '.reg')
@@ -1098,11 +1323,23 @@ function Invoke-CompanionWslMove([string]$root, [string]$distro, [string]$target
       source = $source; ownerRegistration = $r; ownerExport = $file; ownerDefaultDistribution = (Get-CompanionLxssDefault); at = [DateTimeOffset]::UtcNow.ToString('o') }
     Write-CompanionWslRecord $root $record
   }
+  # Fleet first-install stages Linux A/B under the operator before the switch.
+  # Bind the archive path to that exact dedicated registration. Legacy moves
+  # and separately authorized maintenance keep their recorded transfer path.
+  $firstInstallSource = Join-Path (Split-Path -Parent $root) 'wsl-first-install\CluedResident-Linux\ext4.vhdx'
+  if (-not $AllowVmShutdown -and -not $MaintenanceContextFile -and -not $ExpectedMaintenanceContextSha256 -and
+      $distro -ceq 'CluedResident-Linux' -and $plan.action -ceq 'move' -and $source -ieq $firstInstallSource) {
+    if ($record.ownerRegistration.guid -ine $r.guid -or $record.source -ine $source -or
+        $target.StartsWith((Split-Path -Parent $source) + '\', [StringComparison]::OrdinalIgnoreCase) -or
+        $source.StartsWith($targetDir + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'WSL_ARCHIVE_SOURCE_CHANGED' }
+    return Export-CompanionWslArchive $root $record $targetDir
+  }
   # 2. moved
   if ($plan.action -ceq 'move' -or $plan.action -ceq 'forget') {
     Invoke-CompanionWslTerminate $distro
-    if ($source -and (Test-Path -LiteralPath $source -PathType Leaf)) {
-      $release = Assert-CompanionWslVhdxReleased $source -AllowVmShutdown:$AllowVmShutdown -MaintenanceContextFile $MaintenanceContextFile -ExpectedMaintenanceContextSha256 $ExpectedMaintenanceContextSha256
+    $releasePath = if ($plan.action -ceq 'forget') { $target } else { $source }
+    if ($releasePath) {
+      $release = Assert-CompanionWslVhdxReleased $releasePath -AllowVmShutdown:$AllowVmShutdown -MaintenanceContextFile $MaintenanceContextFile -ExpectedMaintenanceContextSha256 $ExpectedMaintenanceContextSha256
       $record = ConvertTo-CompanionOrdered $record; $record['vhdxRelease'] = $release
       Write-CompanionWslRecord $root $record
     }
@@ -1153,7 +1390,26 @@ function ConvertTo-CompanionOrdered($o) {
 function Remove-CompanionOwnerRegistration([string]$root, $record) {
   $record = ConvertTo-CompanionOrdered $record
   $guid = if ($record.Contains('ownerRegistration') -and $null -ne $record.ownerRegistration) { [string]$record.ownerRegistration.guid } else { $null }
-  if ($guid) {
+  if ($record.Contains('archiveSha256')) {
+    $expectedSource = Join-Path (Split-Path -Parent $root) 'wsl-first-install\CluedResident-Linux\ext4.vhdx'
+    if ($record.distro -cne 'CluedResident-Linux' -or $record.source -ine $expectedSource -or
+        $guid -inotmatch '^\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}\z') { throw 'WSL_ARCHIVE_SOURCE_CHANGED' }
+    $target = Get-Item -LiteralPath ([string]$record.target) -Force -ErrorAction Stop
+    if ($target.PSIsContainer -or $target.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'WSL_ARCHIVE_PATH_REFUSED' }
+    $rows = @(Get-WslRegistrations)
+    $still = @($rows | Where-Object { $_.guid -ieq $guid -or $_.name -ieq $record.distro })
+    if ($still.Count) {
+      if ($still.Count -ne 1 -or $still[0].guid -ine $guid -or $still[0].name -cne 'CluedResident-Linux' -or
+          (Join-Path ([string]$still[0].basePath) 'ext4.vhdx') -ine [string]$record.source) { throw 'WSL_ARCHIVE_SOURCE_CHANGED' }
+      if (@($rows | Where-Object { $_.guid -ine $guid -and $_.basePath -ieq $still[0].basePath }).Count) { throw 'WSL_ARCHIVE_SOURCE_CHANGED' }
+      $client = Get-CluedMachineWslClient
+      $unregister = Invoke-NativeChild $client.path @('--unregister', [string]$record.distro) 600
+      if ($null -eq $unregister.exit -or $unregister.exit -ne 0 -or
+          @(Get-WslRegistrations | Where-Object { $_.guid -ieq $guid -or $_.name -ieq $record.distro }).Count) { throw 'WSL_ARCHIVE_SOURCE_UNREGISTER_FAILED' }
+    }
+    $archive = Join-Path (Split-Path -Parent ([string]$record.target)) 'companion-wsl-transfer.tar'
+    if (Test-Path -LiteralPath $archive -PathType Leaf) { [IO.File]::Delete($archive) }
+  } elseif ($guid) {
     $still = @(Get-WslRegistrations | Where-Object { $_.guid -ceq $guid -and $_.name -ceq [string]$record.distro })
     if ($still.Count) { Remove-CompanionLxssKey $guid }
     if ((Get-CompanionLxssDefault) -ceq $guid) { Remove-CompanionLxssDefault }
@@ -1170,6 +1426,45 @@ function Remove-CompanionOwnerRegistration([string]$root, $record) {
 $script:CompanionImportWatch = $null
 function Get-CompanionImportWatch { if (Test-Path -LiteralPath 'variable:script:CompanionImportWatch') { $script:CompanionImportWatch } else { $null } }
 # Milliseconds on the monotonic clock: a wall-clock step (a time sync) neither stops an import nor shifts its timings.
+function Read-CompanionImportDiagnostic([string]$directory, [string]$distro, [DateTimeOffset]$since, [string]$fallbackFile) {
+  foreach ($file in @($fallbackFile, (Join-Path $directory 'companion-wsl-import-result.json'))) {
+    if (-not $file) { continue }
+    $report = Read-CompanionImportDiagnosticFile $file $directory $distro $since
+    if ($null -ne $report) { return $report }
+  }
+}
+function Read-CompanionImportDiagnosticFile([string]$file, [string]$directory, [string]$distro, [DateTimeOffset]$since) {
+  try {
+    $item = Get-Item -LiteralPath $file -Force -ErrorAction Stop
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -le 0 -or $item.Length -gt 65536) { return }
+    $record = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+    $started = [DateTimeOffset]::MinValue
+    if ($record.contract -cne 'clued.independent-ci.companion-wsl-import-result/1' -or $record.distro -cne $distro -or
+        $record.vhdx -ine (Join-Path $directory 'ext4.vhdx') -or
+        -not [DateTimeOffset]::TryParse([string]$record.startedAt, [ref]$started) -or $started -lt $since) { return }
+    $phases = @('starting','diagnostic-write','decode','identity','archive-validation','client-validation','version','status','import','probe','registration','default_uid','complete')
+    $diagnostic = [ordered]@{ contract=$record.contract; started=$started.ToUniversalTime().ToString('o')
+      phase=$(if ($record.phase -cin $phases) { $record.phase }); exitCode=$record.exitCode -as [int64]
+      refusal=$(if ($record.refusal -cmatch '^WSL_MACHINE_CLIENT_[A-Z_]+$') { $record.refusal }) }
+    if ($record.file) { $diagnostic.file = @{readable=[bool]$record.file.readable; hresult=$(if ($record.file.hresult -cmatch '^0x[0-9A-F]{8}$') { $record.file.hresult })} }
+    if ($record.registration) { $diagnostic.registration = @{matches=$record.registration.matches -as [int]; basePathMatches=[bool]$record.registration.basePathMatches} }
+    foreach ($name in @('error','diagnosticError')) {
+      $property = $record.PSObject.Properties[$name]
+      if ($null -eq $property -or $null -eq $property.Value) { continue }
+      $fault = $property.Value
+      if ($fault.hresult -cmatch '^0x[0-9A-F]{8}$') {
+        $diagnostic[$name] = @{hresult=$fault.hresult; type=$(if ($fault.PSObject.Properties['type'] -and $fault.type -cmatch '^[A-Za-z][A-Za-z0-9_]{0,79}$') { $fault.type })}
+      }
+    }
+    $diagnostic.commands = @(foreach ($command in $record.commands) {
+      if ($command.phase -cin $phases) {
+        [ordered]@{ phase=$command.phase; exitCode=$command.exitCode -as [int64]; timedOut=[bool]$command.timedOut; truncated=[bool]$command.truncated }
+      }
+    })
+    $diagnostic
+  } catch { }
+}
+
 function Get-CompanionMonotonicMs { [double]([Diagnostics.Stopwatch]::GetTimestamp() * 1000.0 / [Diagnostics.Stopwatch]::Frequency) }
 # Runs the one-shot import task once and deletes it (task 87d330d0, drill r11: an instance still queued was taken for an end two seconds
 # after Run, its LastTaskResult 0 for the program's exit 0, and the task deleted under it). Started with RunEx(ignore constraints, K3).
@@ -1183,7 +1478,7 @@ function Get-CompanionMonotonicMs { [double]([Diagnostics.Stopwatch]::GetTimesta
 # that cannot read the task: stopped, 'unreadable'. A RunEx that throws: 'run-failed:0x<HRESULT>'. No task: 'not-registered'. The task is deleted on every way out. Whether the last
 # result is an import is the caller's ($CompanionImportDoneExitCode), never this function's.
 function Invoke-CompanionWslImportTask([scriptblock]$Service = { $s = New-Object -ComObject 'Schedule.Service'; $s.Connect(); $s },
-    [scriptblock]$Sleep = { Start-Sleep -Milliseconds 500 }, [scriptblock]$Now = { Get-CompanionMonotonicMs }) {
+    [scriptblock]$Sleep = { Start-Sleep -Milliseconds 500 }, [scriptblock]$Now = { Get-CompanionMonotonicMs }, [int]$RunSeconds = $CompanionImportRunSeconds) {
   $script:CompanionImportWatch = $null
   $svc = & $Service
   $folder = $svc.GetFolder('\Clued')
@@ -1238,7 +1533,7 @@ function Invoke-CompanionWslImportTask([scriptblock]$Service = { $s = New-Object
         if ($null -eq $instances -and $result -eq $CompanionImportDoneExitCode) { $endedAt = $ms; $why = 'ended' + $tail; return $result }
       }
       if ($null -eq $startedAt -and $ms -ge $CompanionImportStartSeconds * 1000L) { try { $task.Stop(0) } catch { }; $why = 'not-started' + $tail; return 'not-started' }
-      if ($ms -ge $CompanionImportRunSeconds * 1000L) { try { $task.Stop(0) } catch { }; $why = 'timeout' + $tail; return 'timeout' }
+      if ($ms -ge $RunSeconds * 1000L) { try { $task.Stop(0) } catch { }; $why = 'timeout' + $tail; return 'timeout' }
     }
   } finally {
     try {
@@ -1314,7 +1609,8 @@ function Get-CompanionRelayParentsProblem([string]$sid) {
   }
   $null
 }
-function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [string]$mode, [switch]$AllowWslVmShutdown, [string]$MaintenanceContextFile, [string]$ExpectedMaintenanceContextSha256) {
+function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [string]$mode, [switch]$AllowWslVmShutdown, [string]$MaintenanceContextFile, [string]$ExpectedMaintenanceContextSha256,
+    [scriptblock]$BuildRegistrar = { param($installRoot) New-CompanionBuild $installRoot }) {
   $sid = [string]$node.ownerSid; $distro = [string]$node.wslDistribution
   $result = [ordered]@{ mode = $mode; preflight = $null; wsl = $null; importResult = $null; importWatch = $null; registrar = $null; qualified = $false; failed = $null; fellBack = $false; task = $null }
   $maintenance = $null
@@ -1343,7 +1639,7 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
   }
   if (-not $vhdxDir) { $result.failed = 'WSL_VHDX_DIRECTORY_REQUIRED'; return $result }
   $build = $null
-  try { $build = New-CompanionBuild $root } catch { $why = [string]$_.Exception.Message; $result.failed = 'COMPANION_BUILD_FAILED:' + $(if ($why -cmatch '^COMPANION_BUILD_[A-Z_]{1,60}\z') { $why } else { 'UNEXPECTED' }) }
+  try { $build = & $BuildRegistrar $root } catch { $why = [string]$_.Exception.Message; $result.failed = 'COMPANION_BUILD_FAILED:' + $(if ($why -cmatch '^COMPANION_BUILD_[A-Z_]{1,60}\z') { $why } else { 'UNEXPECTED' }) }
   if ($null -eq $build) { return $result }
   $result.build = [ordered]@{ generation = $build.generation; registrarSourceSha256 = $build.registrar.sourceSha256; registrarSha256 = $build.registrar.sha256 }
   $script:CompanionRegistrarExe = $build.registrar.exe
@@ -1360,10 +1656,23 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
       Stop-CompanionTask
       foreach ($p in @((Get-CompanionProcessTree $root).supervisors)) { Stop-Process -Id ([int]$p.ProcessId) -Force -ErrorAction SilentlyContinue }
     }
-    Wait-CompanionTaskNotRunning
-    try { $record = Invoke-CompanionWslMove $root $distro $vhdxDir $sid -AllowVmShutdown:$AllowWslVmShutdown -MaintenanceContextFile $MaintenanceContextFile -ExpectedMaintenanceContextSha256 $ExpectedMaintenanceContextSha256; $result.wsl = $record } catch {
+    try { Wait-CompanionTaskNotRunning } catch {
+      $result.failed = 'COMPANION_TASK_NOT_QUIET'
+      if ($MaintenanceContextFile) { $result.manualRecovery = $true }
+      else { $null = Invoke-CompanionFallback $root $sid; $result.fellBack = $true }
+      return $result
+    }
+    try {
+      $record = ConvertTo-CompanionOrdered (Invoke-CompanionWslMove $root $distro $vhdxDir $sid -AllowVmShutdown:$AllowWslVmShutdown -MaintenanceContextFile $MaintenanceContextFile -ExpectedMaintenanceContextSha256 $ExpectedMaintenanceContextSha256)
+      if ($record.stage -ceq 'archive-ready') {
+        $archive = Join-Path $vhdxDir 'companion-wsl-transfer.tar'
+        Set-CompanionWslArchiveAcl $vhdxDir $archive $sid
+      }
+      $result.wsl = $record
+    } catch {
       $why = [string]$_.Exception.Message
       $result.failed = 'COMPANION_WSL_MOVE_FAILED:' + $(if ($why -cmatch '^WSL_[A-Z_]{1,60}\z') { $why } else { 'UNEXPECTED' })
+      $result.error = @{ type=$_.Exception.GetType().FullName; hresult=$_.Exception.HResult; scriptStackTrace=$_.ScriptStackTrace }
       if ($MaintenanceContextFile) { $result.manualRecovery = $true }
       else { $null = Invoke-CompanionFallback $root $sid; $result.fellBack = $true }
       return $result
@@ -1373,6 +1682,7 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
     $uid = 0L
     if ($null -ne $record.ownerRegistration -and $null -ne $record.ownerRegistration.values) { $v = $record.ownerRegistration.values; $u = if ($v -is [Collections.IDictionary]) { $v['DefaultUid'] } else { $v.DefaultUid }; if ($null -ne $u) { $uid = [int64]$u } }
     $registrarArgs = if ($needImport) { @('register-account', $root, $distro, $vhdx, [string]$uid) } else { @('register-account', $root) }
+    if ($record.stage -ceq 'archive-ready') { $registrarArgs += [string]$record.archiveSha256 }
     $reg = Invoke-CompanionRegistrar $root $registrarArgs $build.registrar.exe
     $code = try { [string]($reg | ConvertFrom-Json).code } catch { 'REGISTRAR_OUTPUT_UNREADABLE' }
     $result.registrar = if ($code -cmatch '^[A-Z][A-Z0-9_]{0,63}\z') { $code } else { 'REGISTRAR_OUTPUT_UNREADABLE' }
@@ -1385,8 +1695,10 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
       return $result
     }
     if ($needImport) {
-      $result.importResult = Invoke-CompanionWslImportTask
+      $importStarted = [DateTimeOffset]::UtcNow
+      $result.importResult = if ($record.stage -ceq 'archive-ready') { Invoke-CompanionWslImportTask -RunSeconds 1800 } else { Invoke-CompanionWslImportTask }
       $result.importWatch = Get-CompanionImportWatch
+      $result.importDiagnostic = Read-CompanionImportDiagnostic $vhdxDir $distro $importStarted (Join-Path $build.directory 'companion-wsl-import-fallback.json')
       # Only the program's own success code is an import (task 87d330d0): 0 is what an instance that never ran leaves.
       if (-not (($result.importResult -is [long] -or $result.importResult -is [int]) -and [int64]$result.importResult -eq $CompanionImportDoneExitCode)) {
         $result.failed = 'WSL_IMPORT_FAILED:' + [string]$result.importResult
@@ -1396,8 +1708,9 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
       }
       $record = ConvertTo-CompanionOrdered $record; $record.stage = 'imported'; $record.imported = $true; $record.importedAt = [DateTimeOffset]::UtcNow.ToString('o')
       Write-CompanionWslRecord $root $record
+      $result.wsl = $record
     }
-    if ([string]$record.stage -ceq 'imported') {
+    if ([string]$record.stage -ceq 'imported' -and -not $record.Contains('archiveSha256')) {
       try { $record = Remove-CompanionOwnerRegistration $root $record } catch {
         $result.failed = 'COMPANION_WSL_FORGET_FAILED'
         if ($MaintenanceContextFile) { $result.manualRecovery = $true }
@@ -1425,7 +1738,12 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
       else { $null = Invoke-CompanionStopAndFallback $root $sid; $result.fellBack = $true }
       return $result
     }
-    Wait-CompanionTaskNotRunning
+    try { Wait-CompanionTaskNotRunning } catch {
+      $result.failed = 'COMPANION_TASK_NOT_QUIET'
+      if ($MaintenanceContextFile) { $result.manualRecovery = $true }
+      else { $null = Invoke-CompanionFallback $root $sid; $result.fellBack = $true }
+      return $result
+    }
     $since = [DateTimeOffset]::UtcNow
     $runWatch = Watch-CompanionTaskRun { Start-CompanionTask }
     if ($null -ne $runWatch.runError) { $result.runError = 'COMPANION_TASK_RUN_FAILED' }
@@ -1433,6 +1751,14 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
     $result.task = Get-CompanionTaskFacts $root $sid
     if ($null -eq $why) { $why = Get-CompanionRelayParentsProblem $sid }
     if ($null -eq $why -and $result.task.mode -ceq 'password') {
+      if ($record.stage -ceq 'imported') {
+        try { $record = Remove-CompanionOwnerRegistration $root $record } catch {
+          $cause = [string]$_.Exception.Message
+          $result.failed = 'COMPANION_WSL_FORGET_FAILED' + $(if ($cause -cmatch '^WSL_ARCHIVE_[A-Z_]+\z') { ':' + $cause })
+          $null = Invoke-CompanionStopAndFallback $root $sid; $result.fellBack = $true
+          return $result
+        }
+      }
       $record = ConvertTo-CompanionOrdered $record; $record.stage = 'qualified'; $record.qualifiedAt = [DateTimeOffset]::UtcNow.ToString('o')
       Write-CompanionWslRecord $root $record
       $result.wsl = $record
@@ -1449,7 +1775,7 @@ function Invoke-CompanionAccountSwitch([string]$root, $node, [string]$vhdxDir, [
     if ($null -ne $qualifyEvidence) { $result.qualification = $qualifyEvidence }
     $result.taskRun = $runWatch
     if ($MaintenanceContextFile) { $result.manualRecovery = $true }
-    else { $null = Invoke-CompanionStopAndFallback $root $sid; $result.fellBack = $true }
+    else { Invoke-CompanionQualificationFallback $root $sid $result }
     $result
   } finally { $script:CompanionRegistrarExe = $null; Remove-CompanionBuild $build.directory }
 }

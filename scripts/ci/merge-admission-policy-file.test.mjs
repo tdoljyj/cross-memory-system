@@ -34,18 +34,18 @@ test("workflows: the admission and re-verification jobs read the state variable;
   assert.ok(admit.includes(`${STATE_VARIABLE}: \${{ vars.${STATE_VARIABLE} }}`));
   const post = admission.slice(admission.indexOf("- name: Post the result as the clued-admission App"), admission.indexOf("--mode app-check"));
   assert.ok(post.includes("ADMISSION_MODE: ${{ steps.admit.outputs.admission_mode }}"));
-  assert.ok(read("clued-work-admission-reverify.yml").includes(`${STATE_VARIABLE}: \${{ vars.${STATE_VARIABLE} }}`));
   // Step 2: a pull request that is no longer open is not judged.
   assert.match(admission, /^ {6}github\.event\.action != 'closed' &&\n {6}github\.event\.pull_request\.state == 'open' &&\n/m);
   // Step 2 (§4.2): turning auto-merge on or off re-judges the pull request.
   assert.match(admission, /^ {4}types: \[opened, synchronize, reopened, edited, ready_for_review, closed, auto_merge_enabled, auto_merge_disabled\]$/m);
-  const selfTests = (name) => read(name).split("\n").filter((line) => line.includes("node --test scripts/ci/clued-work-admission.test.mjs"));
-  // The admission job (default branch, before every admission): content-independent tests only.
-  const [admissionLine, ...more] = selfTests("clued-work-admission.yml");
-  assert.deepEqual(more, []);
-  assert.ok(admissionLine.includes("scripts/ci/merge-admission-policy.test.mjs"));
-  assert.ok(!admissionLine.includes("merge-admission-policy-file.test.mjs"), "the file's own test never runs before admission");
-  // ci-suites admission-self-tests (each pull request head): the file's test too.
+  // K4 (PLAN-pr-to-merge-latency-20261202 §2 D): the admission job self-tests
+  // no more (about 61 s per admission, the same tests twice). The S
+  // admission-self-tests suite (each pull request head) carries them all before
+  // the code can reach the default branch, the file's own test included.
+  assert.ok(!read("clued-work-admission.yml").includes("node --test"), "no self-test step before admission");
   const suite = SUITE_COMMANDS["admission-self-tests"][0].argv;
-  assert.ok(suite.includes("scripts/ci/merge-admission-policy.test.mjs") && suite.includes("scripts/ci/merge-admission-policy-file.test.mjs"));
+  for (const file of ["scripts/ci/clued-work-admission.test.mjs", "scripts/ci/merge-admission-policy.test.mjs",
+    "scripts/ci/clued-release-grant.test.mjs", "scripts/runner/clued-runner-job-started.test.mjs"])
+    assert.ok(suite.includes(file), `${file} runs in the admission-self-tests suite`);
+  assert.ok(suite.includes("scripts/ci/merge-admission-policy-file.test.mjs"));
 });

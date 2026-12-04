@@ -45,7 +45,6 @@ apps/clued-cloud/tests/ci-scan-start-batch-key-db.test.mjs
 apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs
 apps/clued-cloud/tests/ci-scheduling-stage1-db.test.mjs
 apps/clued-cloud/tests/ci-scheduling-stage1-effects-db.test.mjs
-apps/clued-cloud/tests/ci-scheduling-stage1-fixture.mjs
 apps/clued-cloud/tests/ci-scheduling-stage1-ui.test.mjs
 apps/clued-cloud/tests/ci-scheduling-stage1-worker.test.mjs
 apps/clued-cloud/tests/ci-scheduling-t2a2-db.test.mjs
@@ -256,7 +255,6 @@ apps/clued-cloud/tests/storage-legacy-create-registration-db.test.mjs
 apps/clued-cloud/tests/storage-legacy-directory-recovery-db.test.mjs
 apps/clued-cloud/tests/storage-master-control-db.test.mjs
 apps/clued-cloud/tests/storage-native-recovery.test.mjs
-apps/clued-cloud/tests/storage-owner-lifecycle-db.test.mjs
 apps/clued-cloud/tests/storage-owner-lifecycle-route.test.mjs
 apps/clued-cloud/tests/storage-owner-lifecycle-worker.test.mjs
 apps/clued-cloud/tests/storage-recovery-diagnostics.test.mjs

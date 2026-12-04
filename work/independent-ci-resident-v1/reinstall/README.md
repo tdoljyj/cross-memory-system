@@ -115,7 +115,7 @@ python -I launcher\generate.py --fleet-plan <install-plan.json> --out <launcher.
 
 **停在"节点尚未改动"时自动解除 W1 暂停（`Restore-W1Pause`）**：从进入通用包步骤到 A 启动之前（Windows 预检、令牌带入、文件锁、registrar 构建、写入探针），以及 registrar 在运行任何东西之前就拒绝了 A 的情况，停止时 launcher 通过已装常驻自己的恢复入口（`rearm-resident.ps1 -Request Resume -ExpectedPausedSha256`，服务端自己核对）解除暂停。只在 `state\PAUSED.json` 的 sha 等于钉住的本次 W1 暂停、且 reason 等于 plan 的 `reasons.w1Pause` 时才动，别的暂停绝不碰。结局的 `w1Pause` 写明 `restored` 或原因（`PAUSE_NOT_THIS_LAUNCHS_LEFT_AS_IT_IS`、`INSTALLED_RESUME_DOOR_NOT_AS_REVIEWED`、`RESUME_REQUEST_REFUSED`、`RESUME_REQUESTED_NOT_CONFIRMED_IN_TIME`）。A 启动之后的停止不解除暂停，走续行。两点限制：
 - 只有 registrar 在**改口令之前**的拒绝才算"节点未改动"（`Test-FleetRefusedBeforeAnyChange` 白名单：参数、提权、节点档案、账户、WSL 客户端、`ROOT_RUN_SCRIPT_*`、`ROOT_RUN_DIRECTORY_*`、`ROOT_RUN_PATH_REPARSE_REFUSED`、`TASK_FOLDER_MISSING`、`COMPANION_SWITCH_IN_PROGRESS`、`COMPANION_TASK_*`、`ROOT_RUN_TASK_DEFINITION_DIFFERS`）。任务被停放（`*_PARKED`）、退出码读不到、口令没设上、回读不符等一律不解除，结局写 `w1Pause.reason = NOT_LIFTED:<原因>`；写入探针同样按码区分（探针进程确实跑了、只是写入或 ACL 不过的，属于可解除）。
-- 启动器在清扫旧运行前检查当前连接记录，包校验和暂存完成后再查一次。发现记录即以 `CI_CONNECTION_REINSTALL_BASELINE_REQUIRED` 停止。普通重装首次启动可通过已安装的恢复入口解除本次 W1 暂停。重跑时若已有本轮输出或进度，或使用任一种续作，入口拒绝都保留暂停。包校验、暂存本身失败时，下一次 prepare 可识别并沿用原暂停。
+- 启动器在清扫旧运行前检查当前连接记录，包校验和暂存完成后再查一次。通用重装计划有连接观测时复验原机连接，在 Linux B 前停稳 Broker 并钉入受保护证明。发现记录而缺少沿用计划时以 `CI_CONNECTION_REINSTALL_BASELINE_REQUIRED` 停止。普通重装首次启动可通过已安装的恢复入口解除本次 W1 暂停。重跑时若已有本轮输出或进度，或使用任一种续作，入口拒绝都保留暂停。包校验、暂存本身失败时，下一次 prepare 可识别并沿用原暂停。
 
 **`--check`**：`generate.py --fleet-plan <plan> --check` 在 W1 之前做生成前的全部检查（此时 plan 的 `w1Paused` 必须为 null），不要求已暂停、不写启动器，输出 `FLEET_PLAN_CHECK_PASSED` 或拒绝原因。不带 `--check` 时要求节点已被 plan 的 W1 暂停所暂停：`PAUSED.json` 存在、sha 等于 `w1Paused.sha256`、reason 相同（否则 `OLD_RESIDENT_NOT_PAUSED`、`OLD_RESIDENT_PAUSE_NOT_THE_PLANS`、`OLD_RESIDENT_PAUSE_NOT_THE_W1_ONE`）。
 
@@ -227,9 +227,11 @@ python -I rehearse.py <本机生成的配置> --commit <40hex> --package <包目
 - 显式快照 `--linux-version-facts` 无法不经 wsl 现场复核，记 `LINUX_FACTS_LIVE_OBSERVATION_UNAVAILABLE`（`reason=COMPANION_ACCOUNT_DISTRIBUTION`）；此类节点用 companion 写的默认 facts。
 - 其余检查不变；文件占用见上文（companion 进程仍为 external）。没有这两份记录的节点行为与之前完全相同。
 
-`--fleet`（通用节点包的 prepare 使用）必须与 `--file-locks-in-launcher` 同时给（否则参数错误）：已装 Linux manifest 的字节在 Windows 侧不存在，配置里的 `linux.installedManifest` 指向的文件可以不存在，这项记为 `checks.linux.installedManifestCopy = {deferredTo: linux-phase-a, expectedSha256}`，不算 finding，由 Linux A 以 root 核对现场 manifest（外部钉值在这里只核"source-v2 条目等于新提交的文件、toolchain node 等于配置值"，形状与其余条目由 A 核）。
+通用节点包的 prepare 同时传 `--fleet` 和 `--file-locks-in-launcher`，单独传任一开关都是参数错误。通用包中配置的 `linux.installedManifest` 文件可以不存在，这项记为 `checks.linux.installedManifestCopy = {deferredTo: linux-phase-a, expectedSha256}`，不算 finding，由 Linux A 以 root 核对现场 manifest（外部钉值在这里只核"source-v2 条目等于新提交的文件、toolchain node 等于配置值"，形状与其余条目由 A 核）。
 
-`--file-locks-in-launcher`：companion 账户节点上，非提权观察到的 external 占用不再记 finding，改记 `checks.fileLocksFinding = {deferredTo: launch-elevated-file-locks, ...}`，由启动器在 UAC 内以提权身份重查（`Step-FileLocks`，有 external 即停，早于任何改动）。观察本身无效仍是 finding；模板没有该步骤时为 `LAUNCHER_HAS_NO_ELEVATED_FILE_LOCK_STEP`；没有 companion 记录的节点不受此开关影响。
+`--file-locks-in-launcher`：companion 账户节点上，非提权观察到 external 占用或 Restart Manager 调用失败时，记录 `checks.fileLocksFinding = {deferredTo: launch-elevated-file-locks, ...}`，保留观察到的进程或失败原因。启动器在 UAC 内以提权身份重查（`Step-FileLocks`，有 external 或无法取得有效观察即停，早于任何改动）。输出无效或其他探测失败仍是 finding。模板没有该步骤时为 `LAUNCHER_HAS_NO_ELEVATED_FILE_LOCK_STEP`。没有 companion 记录的节点不受此开关影响。
+
+手工 `linux/prep.py` 和非通用包的 `generate.py --final` 遇到含 `checks.fileLocksFinding.deferredTo` 的报告时，返回 `REHEARSAL_FILE_LOCKS_DEFERRED_TO_FLEET_LAUNCHER`。
 
 r7 那次三回被拒，都能被预演提前抓到，`test/test_rehearse.py` 里有对应的回归测试：
 

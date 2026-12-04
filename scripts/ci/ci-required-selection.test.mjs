@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import childProcess, { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, watch, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, watch, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import {
   FILE_LIMIT, REPORTER_PATH, SELECT_ALL, SELECTOR_IMPORTS, SUITES, SUITE_COMMANDS, changedFiles, expandArgv, globToRegExp, knownFailureVerdict, knownKey,
   knownEntriesFromReport, listPullRequestFiles, outputLines, readKnownFailures, readReport, resolveCommand, executeSuite, selectSuites,
@@ -15,9 +19,18 @@ import {
 } from './ci-required-selection.mjs';
 import * as selection from './ci-required-selection.mjs';
 import reporterStream, { failureFingerprint, normalizeFailure } from './ci-test-failures-reporter.mjs';
+import { until } from './test-clock-guard.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
 const log = () => {};
+
+test('列车 v2 的未签名写拒绝和单目标未结批约束由正式数据库套件执行', () => {
+  const files = SUITE_COMMANDS['production-schema'].flatMap(({ argv }) => argv).filter(arg => arg.endsWith('.test.mjs'));
+  for (const name of ['未签名的 Binding 无法领用或绕过首次入队闸口', '目标分支只有一个未结束批次，按作用域隔离']) {
+    assert.ok(files.some(file => readFileSync(path.join(ROOT, 'apps/clued-cloud', file), 'utf8').includes(name)), name);
+  }
+});
 
 test('U6 真时钟欠账清单和许可清单分别触发全选', () => {
   for (const file of ['config/test-clock-debt.txt', 'scripts/ci/test-clock-allow.json']) {
@@ -39,14 +52,19 @@ function slotFixture(t) {
   const changes = new EventEmitter();
   const selector = path.join(ROOT, 'scripts/ci/ci-required-selection.mjs');
   const slotModule = pathToFileURL(path.join(ROOT, 'scripts/ci/local-suite-slots.mjs')).href;
+  const plannerModule = pathToFileURL(path.join(ROOT, 'scripts/ci/check-tests-covered.mjs')).href;
   const loader = path.join(dir, 'loader.mjs');
   writeFileSync(loader, `import { registerHooks } from 'node:module';
+    import { existsSync } from 'node:fs';
     import childProcess from 'node:child_process';
     import { syncBuiltinESMExports } from 'node:module';
-    if (process.env.SLOT_FIXTURE_PROBE_ERROR) {
+    if (process.env.SLOT_FIXTURE_PROBE_ERROR || process.env.SLOT_FIXTURE_JOB_DENIED) {
       const original = childProcess.execFileSync;
       let calls = 0;
       childProcess.execFileSync = (file, args, options) => {
+        if (args.includes('-Probe') && process.env.SLOT_FIXTURE_JOB_DENIED && existsSync(process.env.SLOT_FIXTURE_JOB_DENIED)) {
+          return JSON.parse(options.env.CLUED_LOCAL_SUITE_JOB_PROBE).map((name) => name + ' unknown-5').join('\\n');
+        }
         if (file === 'powershell.exe' && args.includes('-Command') && ++calls > Number(process.env.SLOT_FIXTURE_PROBE_AFTER)
           && calls <= Number(process.env.SLOT_FIXTURE_PROBE_AFTER) + Number(process.env.SLOT_FIXTURE_PROBE_ERROR)) {
           throw Object.assign(new Error('synthetic identity probe timeout'), { code: 'ETIMEDOUT' });
@@ -61,29 +79,51 @@ function slotFixture(t) {
       });
     }
     registerHooks({ resolve(specifier, context, next) {
+      if (specifier === './check-tests-covered.mjs' && process.env.SLOT_FIXTURE_PLAN_LINUX === '1') {
+        const planner = JSON.stringify(${JSON.stringify(plannerModule)});
+        const source = 'export * from ' + planner + '; import { planTargetedFiles as plan } from ' + planner +
+          '; export const planTargetedFiles = (root, suite, named, options) => plan(root, suite, named, { ...options, platform: "linux" });';
+        return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
+      }
       if (specifier !== './local-suite-slots.mjs') return next(specifier, context);
-      const source = \`import { withLocalSuiteSlot as acquire } from \${JSON.stringify(${JSON.stringify(slotModule)})};
+      const source = \`import { existsSync, watch } from 'node:fs';
+        import { withLocalSuiteSlot as acquire } from \${JSON.stringify(${JSON.stringify(slotModule)})};
+        const shortFile = \${JSON.stringify(process.env.SLOT_FIXTURE_QUEUE + '/memory-short')};
+        const stop = new AbortController();
+        const watchCancel = watch(process.env.SLOT_FIXTURE_QUEUE, { persistent: false }, () => {
+          if (!existsSync(process.env.SLOT_FIXTURE_CANCEL)) return;
+          if (process.env.SLOT_FIXTURE_CONSOLE_CANCEL === '1') process.emit('SIGINT');
+          else stop.abort();
+        });
         export const withLocalSuiteSlot = (id, run) => acquire(id, run, {
           directory: \${JSON.stringify(process.env.SLOT_FIXTURE_QUEUE)}, waitMs: Number(process.env.SLOT_FIXTURE_WAIT),
-          holdMs: Number(process.env.SLOT_FIXTURE_HOLD), probeMs: 200,
-        });\`;
+          holdMs: Number(process.env.SLOT_FIXTURE_HOLD), probeMs: 200, signal: stop.signal,
+          capacity: {
+            needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }),
+            sample: () => existsSync(shortFile) ? { physical: 0, commit: 0, cpu: 10 } : JSON.parse(process.env.SLOT_FIXTURE_ROOM),
+          },
+        }).finally(() => watchCancel.close());\`;
       return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
     }});
   `);
   const queue = path.join(dir, 'shared-queue');
   mkdirSync(queue);
   t.after(async () => {
-    for (const child of children) child.release();
+    rmSync(path.join(queue, 'memory-short'), { force: true });
+    for (const child of children) {
+      child.release();
+      if (!child.closed) child.cancel();
+    }
     await Promise.all(children.map(({ done }) => done));
     for (const { descendant } of children) {
       const deadline = performance.now() + 5_000;
       while (pidAlive(descendant()) && performance.now() < deadline) await delay(20);
     }
-    rmSync(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 5 });
   });
-  return function start(name, {
+  function start(name, {
     waitMs = 25_000, holdMs = 35_000, ci, tree = false, probeErrors = 0, probeAfter = 0, suite = 'retrigger-counter', mode = '--run', body = null, named = null, extraFiles = {},
-    extraEnv = {}, startupDelayMs = 0,
+    extraEnv = {}, startupDelayMs = 0, prepare, onlyNamed = false, runtimeReader, room = 2, resources = {}, denyJobProbe = false, consoleCancel = false, fail = false,
   } = {}) {
     const root = path.join(dir, name);
     const scripts = path.join(root, 'scripts', 'ci');
@@ -109,7 +149,8 @@ function slotFixture(t) {
         if (launched.error || launched.status !== 0) throw new Error('cannot launch fixture descendant');
       }
       writeFileSync('ready', '');
-      const poll = setInterval(() => { if (existsSync('release')) clearInterval(poll); }, 20);
+      // fail: the released probe ends red, so the exit code shows the test result.
+      const poll = setInterval(() => { if (existsSync('release')) { clearInterval(poll); if (${fail}) process.exitCode = 1; } }, 20);
       setTimeout(() => { clearInterval(poll); process.exitCode = 1; }, 35_000).unref();
     `;
     writeFileSync(path.join(scripts, 'retrigger-counter.test.mjs'), body ?? probe);
@@ -138,7 +179,11 @@ function slotFixture(t) {
     }
     writeFileSync(path.join(scripts, 'check-pinned-registries.mjs'), 'process.exitCode = 75;\n');
     const env = { ...process.env, SLOT_FIXTURE_QUEUE: queue, SLOT_FIXTURE_WAIT: String(waitMs),
-      SLOT_FIXTURE_HOLD: String(holdMs), SLOT_FIXTURE_PROBE_ERROR: String(probeErrors || ''), SLOT_FIXTURE_PROBE_AFTER: String(probeAfter) };
+      SLOT_FIXTURE_HOLD: String(holdMs), SLOT_FIXTURE_ROOM: JSON.stringify({ physical: room, commit: 10, cpu: 10, ...resources }),
+      SLOT_FIXTURE_CANCEL: path.join(queue, name + '-cancel'),
+      SLOT_FIXTURE_CONSOLE_CANCEL: consoleCancel ? '1' : '',
+      SLOT_FIXTURE_PROBE_ERROR: String(probeErrors || ''), SLOT_FIXTURE_PROBE_AFTER: String(probeAfter) };
+    if (denyJobProbe) env.SLOT_FIXTURE_JOB_DENIED = path.join(queue, 'job-probe-denied');
     // A CI job always has a base commit (ciBaseRefusal); none of these commands compares with it.
     env.CI_BASE_SHA ||= 'f'.repeat(40);
     delete env.CI;
@@ -157,15 +202,21 @@ function slotFixture(t) {
       Object.assign(env, { SLOT_FIXTURE_EVENT: '1', GITHUB_EVENT_NAME: 'pull_request',
         GITHUB_EVENT_PATH: event, GITHUB_REPOSITORY: 'fixture/repo', GITHUB_TOKEN: 'fixture' });
     }
-    for (const [file, text] of Object.entries(extraFiles)) {
+    // Default --run-files needs the other suites' expansion inputs to build its graph.
+    const fixtureFiles = mode === '--run-files' && !onlyNamed ? { ...TARGET_EXPANSIONS, ...extraFiles } : extraFiles;
+    for (const [file, text] of Object.entries(fixtureFiles)) {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       writeFileSync(path.join(root, file), text);
     }
-    const namedFiles = mode === '--run-files' ? (named ?? ['scripts/ci/retrigger-counter.test.mjs']) : [];
+    if (prepare) prepare(root);
+    else if (mode === '--run-files') fixtureBase(root);
+    const files = typeof named === 'function' ? named(root) : named;
+    const namedFiles = mode === '--run-files' ? (files ?? ['scripts/ci/retrigger-counter.test.mjs']) : [];
     const notify = () => changes.emit('change');
     const watcher = watch(root, { persistent: false }, notify);
     const child = spawn(process.execPath, ['--import', pathToFileURL(loader).href, tool,
-      mode, target, ...namedFiles, '--root', root], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+      mode, target, ...namedFiles, '--root', root, ...(onlyNamed ? ['--only-named'] : []),
+      ...(runtimeReader ? ['--runtime-reader', path.resolve(root, runtimeReader)] : [])], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     const appendOutput = (data) => {
       output += data;
@@ -177,7 +228,7 @@ function slotFixture(t) {
     const run = { child, done, root, changes, closed: false, watchError: null,
       output: () => output, ready: () => existsSync(path.join(root, 'ready')),
       descendant: () => existsSync(path.join(root, 'descendant.pid')) ? Number(readFileSync(path.join(root, 'descendant.pid'))) : 0,
-      release: () => writeFileSync(path.join(root, 'release'), '') };
+      release: () => writeFileSync(path.join(root, 'release'), ''), cancel: () => writeFileSync(env.SLOT_FIXTURE_CANCEL, '') };
     watcher.on('error', (error) => {
       run.watchError = error;
       notify();
@@ -189,8 +240,569 @@ function slotFixture(t) {
     });
     children.push(run);
     return run;
+  }
+  // Below the resume line for every suite until switched back.
+  start.memoryShort = (short) => {
+    const file = path.join(queue, 'memory-short');
+    if (short) writeFileSync(file, '');
+    else rmSync(file, { force: true });
   };
+  start.tickets = () => readdirSync(queue).filter((name) => name.startsWith('clued-local-suite-v1-'));
+  start.legacyTicket = () => {
+    const name = `clued-local-suite-v1-${process.pid}-1-00000000-0000-0000-0000-000000000001`;
+    const dir = path.join(queue, name);
+    mkdirSync(dir);
+    for (const marker of ['ticket-1-legacy', 'holding', 'granted']) writeFileSync(path.join(dir, marker), '');
+    const deny = path.join(queue, 'job-probe-denied');
+    writeFileSync(deny, '');
+    return { name, allowProbe: () => rmSync(deny) };
+  };
+  return start;
 }
+
+function fixtureGit(root, ...args) {
+  const result = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
+function fixtureBase(root) {
+  fixtureGit(root, 'init', '--quiet');
+  fixtureWrite(root, '.git/info/exclude', 'node_modules\n/ready\n/release\n/descendant.pid\n/ran-named\n/ran-other\n');
+  fixtureGit(root, 'add', '--all');
+  fixtureGit(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '--no-gpg-sign', '-m', 'baseline');
+  fixtureGit(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+}
+
+function fixtureWrite(root, file, contents) {
+  const absolute = path.join(root, file);
+  mkdirSync(path.dirname(absolute), { recursive: true });
+  writeFileSync(absolute, contents);
+}
+
+const TARGET_RESIDENT = 'work/independent-ci-resident-v1';
+const TARGET_FLEET = `${TARGET_RESIDENT}/rollout/fleet/test`;
+const TARGET_ACCEPTANCE = `${TARGET_RESIDENT}/rollout/test/fleet-accept-seal.test.mjs`;
+const TARGET_PUBLISH_FIXTURE = `${TARGET_FLEET}/publish-fixtures.mjs`;
+const targetShard = (number) => `${TARGET_RESIDENT}/test/fleet-node-children-${number}.test.mjs`;
+
+test('共享发布夹具改成进程内模式，只点发布分片也必须执行验收子进程测试并返回失败（#1363）',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const start = slotFixture(t);
+    const fixture = `
+      import { spawnSync } from 'node:child_process';
+      export function prepWorld({ spawnGh = true } = {}) {
+        return spawnGh ? spawnSync(process.execPath, ['-e', 'process.stdout.write("comparison called")'],
+          { encoding: 'utf8' }).stdout : '';
+      }
+    `;
+    const mark = (name) => `appendFileSync(FIXTURE_MARK_PATH, '${name}\\n');`;
+    const extraFiles = {
+      [TARGET_PUBLISH_FIXTURE]: fixture,
+      [`${TARGET_FLEET}/publish.test.mjs`]: `
+        import assert from 'node:assert/strict';
+        import { appendFileSync } from 'node:fs';
+        import { prepWorld } from './publish-fixtures.mjs';
+        ${mark('publish')}
+        assert.equal(prepWorld({ spawnGh: false }), '');
+      `,
+      [TARGET_ACCEPTANCE]: `
+        import assert from 'node:assert/strict';
+        import { appendFileSync } from 'node:fs';
+        import { prepWorld } from '../fleet/test/publish-fixtures.mjs';
+        ${mark('acceptance')}
+        assert.equal(prepWorld(), 'comparison called', 'FLEET_ACCEPTANCE_DEADLINE: fake gh comparison was not called');
+      `,
+      [`${TARGET_RESIDENT}/test/unrelated.test.mjs`]: `import { appendFileSync } from 'node:fs'; ${mark('unrelated')}`,
+      [targetShard(1)]: '// green shard\n',
+      [targetShard(2)]: `
+        import assert from 'node:assert/strict';
+        import { spawnSync } from 'node:child_process';
+        import { fileURLToPath } from 'node:url';
+        const env = { ...process.env };
+        delete env.NODE_TEST_CONTEXT;
+        const child = spawnSync(process.execPath, ['--test',
+          fileURLToPath(new URL('../rollout/fleet/test/publish.test.mjs', import.meta.url))], { env, stdio: 'inherit' });
+        assert.equal(child.status, 0);
+      `,
+      [targetShard(3)]: '// green shard\n',
+      'scripts/ci/self-hosted/node-governance/fixture.test.mjs': '',
+      'work/actions-hosted-migration/independent-ci-v1/test/fixture.test.mjs': '',
+      'apps/kooyumi-connect/tests/fixture.test.mjs': '',
+      'apps/clued-cloud/tests/fixture.test.mjs': '',
+      'apps/clued-cloud/scripts/select-tests.mjs': 'console.log("tests/fixture.test.mjs");\n',
+    };
+    const markers = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-marks-'));
+    t.after(() => rmSync(markers, { recursive: true, force: true }));
+    for (const [name, changed, code] of [
+      ['bad-default', fixture.replace('spawnGh = true', 'spawnGh = false'), 1],
+      ['fixed-default', `${fixture}// keep a worktree change after fixing the default\n`, 0],
+      ['only-named', fixture, 0],
+    ]) {
+      const marks = path.join(markers, name);
+      const files = Object.fromEntries(Object.entries(extraFiles).map(([file, source]) =>
+        [file, source.replaceAll('FIXTURE_MARK_PATH', JSON.stringify(marks))]));
+      const run = start(name, { mode: '--run-files', suite: 'resident-node', named: [targetShard(2)], extraFiles: files,
+        prepare(root) {
+          fixtureBase(root);
+          fixtureWrite(root, TARGET_PUBLISH_FIXTURE, changed);
+        } });
+      const [status] = await run.done;
+      const executions = existsSync(marks) ? readFileSync(marks, 'utf8').trim().split('\n').sort() : [];
+      const expanded = name !== 'only-named';
+      assert.deepEqual({ status, executions }, { status: code, executions: expanded ? ['acceptance', 'publish'] : ['publish'] }, run.output());
+      assert.equal(run.output().includes(TARGET_PUBLISH_FIXTURE + ' -> ' + TARGET_ACCEPTANCE), expanded, run.output());
+      assert.match(run.output(), code ? /FLEET_ACCEPTANCE_DEADLINE/ : /定向结果/);
+      targetTiming(t, '#1363 ' + name, run);
+    }
+  });
+
+
+const TARGET_EXPANSIONS = {
+  'scripts/ci/self-hosted/node-governance/fixture.test.mjs': '',
+  'work/actions-hosted-migration/independent-ci-v1/test/fixture.test.mjs': '',
+  'apps/kooyumi-connect/tests/fixture.test.mjs': '',
+  'apps/clued-cloud/tests/fixture.test.mjs': '',
+  'apps/clued-cloud/scripts/select-tests.mjs': 'console.log("tests/fixture.test.mjs");\n',
+  [targetShard(1)]: '', [targetShard(2)]: '', [targetShard(3)]: '', [TARGET_ACCEPTANCE]: '',
+};
+const TARGET_SELECTOR = 'scripts/ci/ci-required-selection.mjs';
+const TARGET_RETRIGGER = 'scripts/ci/retrigger-counter.test.mjs';
+const TARGET_CRON = 'scripts/ci/check-cron-budget.test.mjs';
+const TARGET_BUDGET = 'scripts/ci/ci-required-selection-budget.test.mjs';
+const TARGET_LOCALS = 'scripts/ci/local-verify.test.mjs';
+const TARGET_DELIVERY = 'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs';
+// 每代一个文件（G3），装箱才好把它们分到不同分片。夹具按代打标：g26、g29、g33。
+const TARGET_REPLAYS = ['apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g26-db.test.mjs',
+  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g29-db.test.mjs',
+  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g33-db.test.mjs'];
+const replayMark = (file) => /(g\d+)-db\.test\.mjs$/.exec(file)[1];
+const TARGET_DB_CONTROL = 'apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs';
+const RUNTIME_READER = 'scripts/ci/runtime/reader.test.mjs';
+const RUNTIME_STEM = 'retrigger-counter';
+for (const [name, operands] of [
+  ['多段拼接', () => ['scripts/' + 'ci/' + 'retrigger-counter' + '.test.mjs']],
+  ['path.join 中拼文件名', () => [path.join('scripts/ci', RUNTIME_STEM + '.test.mjs')]],
+  ['文件名模板串', () => [`./scripts/ci/${RUNTIME_STEM}.test.mjs`]],
+  ['glob 枚举', (root) => globSync('scripts/ci/retrigger*.test.mjs', { cwd: root })],
+  ['实际 cwd 里有同名文件', (root) => {
+    const cwd = path.join(root, 'scripts/ci');
+    const operand = path.join /* 这里的注释故意较长，路径求值与调用的换行和排版无关。 */ (cwd, 'retrigger-counter.test.mjs');
+    return [path.relative(root, operand)];
+  }],
+  ['普通模块间接执行', null],
+]) {
+  test('运行时缺边：' + name, async (t) => {
+    const start = slotFixture(t);
+    const options = { mode: '--run-files', onlyNamed: true, runtimeReader: RUNTIME_READER,
+      named: operands, body: "console.log('REPLAY_OPERAND_EXECUTED');", extraFiles: {
+        [RUNTIME_READER]: '',
+        'scripts/ci/runtime/retrigger-counter.test.mjs': '',
+      } };
+    let run;
+    if (operands) run = start('runtime-edge', options);
+    else {
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'runtime-helper-'));
+      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      fixtureWrite(dir, 'helper.mjs', `export function launch(run, options) {
+        return run('runtime-edge', { ...options, named: ['scripts/ci/retrigger-counter.test.mjs'] });
+      }`);
+      const { launch } = await import(pathToFileURL(path.join(dir, 'helper.mjs')).href);
+      run = launch(start, options);
+    }
+    assert.deepEqual(await run.done, [2, null], run.output());
+    assert.ok(run.output().includes('RUNTIME_READERS 缺边：' + TARGET_RETRIGGER + ' -> ' + RUNTIME_READER), run.output());
+    assert.doesNotMatch(run.output(), /REPLAY_OPERAND_EXECUTED/);
+  });
+}
+
+const REPLAY_EXPANSIONS = {
+  ...TARGET_EXPANSIONS,
+  // The coverage gate reads the delivery test source in the full checkout;
+  // this fixture exercises just the production-schema command.
+  'apps/clued-cloud/tests/production-release-gate.test.mjs': '',
+};
+
+test('已登记的回放从源检出上报读取者，在历史检出执行同名测试', async (t) => {
+  for (const [index, replay] of TARGET_REPLAYS.entries()) {
+    const run = slotFixture(t)('registered-replay-' + index, {
+      mode: '--run-files', suite: 'production-schema', onlyNamed: true,
+      runtimeReader: path.join(ROOT, replay), named: [TARGET_DELIVERY],
+      extraFiles: { [TARGET_DELIVERY]: "console.log('REGISTERED_REPLAY_EXECUTED');" },
+    });
+    assert.deepEqual(await run.done, [0, null], run.output());
+    assert.match(run.output(), /^REGISTERED_REPLAY_EXECUTED$/m);
+  }
+});
+
+test('定向 #1400：纯点名、实际改动都补选上一代接口回放', async (t) => {
+  const start = slotFixture(t);
+  const marker = (name) => `console.log('REPLAY_FIXTURE:${name}');\n`;
+  for (const [name, named, change, fail, onlyNamed, expected] of [
+    ['纯点名回放失败', TARGET_DELIVERY, false, true, false, ['delivery', 'g26', 'g29', 'g33']],
+    ['纯点名回放通过', TARGET_DELIVERY, false, false, false, ['delivery', 'g26', 'g29', 'g33']],
+    ['实际改动补选回放', TARGET_DB_CONTROL, true, false, false, ['control', 'delivery', 'g26', 'g29', 'g33']],
+    ['仅点名避免递归', TARGET_DELIVERY, true, true, true, ['delivery']],
+  ]) {
+    await t.test(name, async () => {
+      const run = start('replay-' + (onlyNamed ? 'only' : expected[0] + '-' + fail), { mode: '--run-files',
+        suite: 'production-schema', named: [named], onlyNamed, extraEnv: { SLOT_FIXTURE_PLAN_LINUX: '1' },
+        extraFiles: {
+          ...REPLAY_EXPANSIONS,
+          [TARGET_DELIVERY]: marker('delivery'),
+          ...Object.fromEntries(TARGET_REPLAYS.map((file) => [file,
+            marker(replayMark(file)) + (fail ? "throw Error('PREVIOUS_INTERFACES_REPLAY_FAILURE');" : '')])),
+          [TARGET_DB_CONTROL]: marker('control'),
+        },
+        prepare(root) {
+          fixtureBase(root);
+          if (change) fixtureWrite(root, TARGET_DELIVERY, marker('delivery') + '// worktree change\n');
+        },
+      });
+      const status = fail && !onlyNamed ? 1 : 0;
+      assert.deepEqual(await run.done, [status, null], run.output());
+      const output = run.output();
+      assert.deepEqual([...output.matchAll(/^REPLAY_FIXTURE:(\w+)$/gm)].map((match) => match[1]).sort(), expected, output);
+      if (onlyNamed) assert.doesNotMatch(output, /因依赖带上|PREVIOUS_INTERFACES_REPLAY_FAILURE/);
+      else {
+        assert.ok(output.includes('因依赖带上') && TARGET_REPLAYS.every((replay) => output.includes(TARGET_DELIVERY + ' -> ' + replay)), output);
+        assert.match(output, new RegExp('run-files 组 production-schema.*退出 ' + status));
+        if (fail) assert.match(output, /Error: PREVIOUS_INTERFACES_REPLAY_FAILURE/);
+      }
+      t.diagnostic(name + '，定向命令退出 ' + status + '，实际执行 ' + expected.join(', '));
+    });
+  }
+});
+
+test('定向 #1400：Windows 推迟回放，入口缺失或脱离套件时拒绝规划', { skip: process.platform !== 'win32' }, async (t) => {
+  const start = slotFixture(t);
+  for (const missing of [false, true]) {
+    const run = start(missing ? 'missing' : 'deferred', { mode: '--run-files', suite: 'production-schema',
+      named: [TARGET_DELIVERY], extraFiles: {
+        ...REPLAY_EXPANSIONS,
+        [TARGET_DELIVERY]: "console.log('DELIVERY_EXECUTED');",
+        ...(missing ? {} : Object.fromEntries(TARGET_REPLAYS.map((file) => [file, "throw Error('LINUX_REPLAY_MUST_BE_DEFERRED');"]))),
+      },
+    });
+    assert.deepEqual(await run.done, [missing ? 2 : 0, null], run.output());
+    const output = run.output();
+    if (missing) {
+      assert.match(output, /退出 2.*登记读取者缺失/);
+      assert.ok(output.includes(TARGET_REPLAYS[0]), output);
+      assert.doesNotMatch(output, /DELIVERY_EXECUTED/);
+    } else {
+      assert.match(output, /因依赖带上 production-schema（待 Linux 验证）/);
+      assert.ok(TARGET_REPLAYS.every((replay) => output.includes(TARGET_DELIVERY + ' -> ' + replay)), output);
+      assert.match(output, /^DELIVERY_EXECUTED$/m);
+      assert.doesNotMatch(output, /LINUX_REPLAY_MUST_BE_DEFERRED/);
+      const { planTargetedFiles } = await import('./check-tests-covered.mjs');
+      const commands = SUITE_COMMANDS['production-schema'];
+      SUITE_COMMANDS['production-schema'] = commands.map((command) => ({
+        ...command, argv: command.argv.filter((arg) => !TARGET_REPLAYS.some((replay) => arg === replay.slice('apps/clued-cloud/'.length))),
+      }));
+      try {
+        assert.throws(() => planTargetedFiles(run.root, 'production-schema', new Set([TARGET_DELIVERY])),
+          /回放入口未编入 production-schema/);
+      } finally {
+        SUITE_COMMANDS['production-schema'] = commands;
+      }
+    }
+  }
+});
+
+function targetTiming(t, label, run) {
+  const timing = run.output().split(/\r?\n/).filter((line) => /^run-files (?:建图|组 )|^run-files \S+ (?:等槽|执行) /.test(line));
+  t.diagnostic(label + '\n' + timing.join('\n'));
+}
+
+test('定向 #1362：选择器改动补跑预算测试的同套引用者', async (t) => {
+  const { planTargetedFiles } = await import('./check-tests-covered.mjs');
+  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-1362-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const consumer = "import './ci-required-selection.mjs';\n";
+  const selector = 'export const SUITE_COMMANDS = {};\n';
+  for (const [file, source] of Object.entries({
+    ...TARGET_EXPANSIONS,
+    [TARGET_SELECTOR]: selector,
+    [TARGET_BUDGET]: consumer,
+    [TARGET_LOCALS]: consumer,
+    'scripts/ci/local-verify.mjs': '',
+    'scripts/ci/local-suite-slot-guard.mjs': '',
+  })) fixtureWrite(root, file, source);
+  fixtureBase(root);
+
+  // clued-cloud 也收录这两个测试，显式使用 Linux 规划可在所有宿主上检查相同的套件和文件。
+  const plan = () => planTargetedFiles(root, 'selection', new Set([TARGET_BUDGET]), { platform: 'linux' });
+  const before = plan();
+  assert.deepEqual(before.groups, [{ suite: 'selection', files: [TARGET_BUDGET], reasons: [] }]);
+  assert.deepEqual(before.matches, []);
+
+  fixtureWrite(root, TARGET_SELECTOR, selector + '// revised readReport shape\n');
+  const after = plan();
+  const files = [TARGET_BUDGET, TARGET_LOCALS];
+  assert.deepEqual(after.groups, [
+    { suite: 'clued-cloud', files, reasons: [] },
+    { suite: 'selection', files, reasons: [] },
+  ]);
+  assert.deepEqual(after.matches.map(({ suite, chain }) => [suite, ...chain]), [
+    ['clued-cloud', TARGET_SELECTOR, TARGET_BUDGET],
+    ['clued-cloud', TARGET_SELECTOR, TARGET_LOCALS],
+    ['selection', TARGET_SELECTOR, TARGET_LOCALS],
+  ]);
+});
+
+test('定向跨套件：两跳、环和多条路径只执行每个入口一次，第二组的失败保留', async (t) => {
+  const marksDir = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-cross-'));
+  t.after(() => rmSync(marksDir, { recursive: true, force: true }));
+  const marks = path.join(marksDir, 'ran');
+  const mark = (label) => "import { appendFileSync } from 'node:fs'; appendFileSync(" + JSON.stringify(marks) + ", '" + label + "\\n');\n";
+  const run = slotFixture(t)('two-groups', { mode: '--run-files', suite: 'cron-budget', named: [TARGET_CRON],
+    extraFiles: {
+      ...TARGET_EXPANSIONS,
+      [TARGET_CRON]: "import '../../fixtures/outer.mjs';\n" + mark('cron'),
+      [TARGET_RETRIGGER]: "import('../../fixtures/outer.mjs'); import '../../fixtures/second.mjs';\n" + mark('retrigger') + "throw Error('SECOND_SUITE_FAILURE');",
+      'fixtures/outer.mjs': "import './inner.mjs';\n",
+      'fixtures/inner.mjs': "export * from './root.mjs'; import './outer.mjs';\n",
+      'fixtures/second.mjs': "import './root.mjs';\n",
+      'fixtures/root.mjs': 'export const before = true;\n',
+    },
+    prepare(root) {
+      fixtureBase(root);
+      fixtureWrite(root, 'fixtures/root.mjs', 'export const before = false;\n');
+    } });
+  assert.deepEqual(await run.done, [1, null], run.output());
+  assert.deepEqual(readFileSync(marks, 'utf8').trim().split('\n'), ['cron', 'retrigger']);
+  assert.match(run.output(), /cron-budget.*退出 0[\s\S]+retrigger-counter.*退出 1/);
+  assert.match(run.output(), /fixtures\/root\.mjs -> fixtures\/second\.mjs -> scripts\/ci\/retrigger-counter\.test\.mjs/);
+  assert.match(run.output(), /SECOND_SUITE_FAILURE/);
+});
+
+test('定向缺边：候选独有套件的 npm run 命令实际执行', { skip: process.platform !== 'win32' }, async (t) => {
+  const run = slotFixture(t)('candidate-npm', { mode: '--run-files', body: '', extraFiles: {
+    ...TARGET_EXPANSIONS,
+    [TARGET_SELECTOR]: "export const SUITES = { 'ci-suites': { 'fixture-candidate-npm': ['fixtures/**'] } };\n" +
+      "export const SUITE_COMMANDS = { 'fixture-candidate-npm': [{ cwd: '.', argv: ['npm', 'run', 'verify-fixture'] }] };",
+    '.npmrc': 'cache=${TEMP}/npm-cache\n',
+    'package.json': JSON.stringify({ scripts: { 'verify-fixture': 'node verify-fixture.cjs' } }),
+    'verify-fixture.cjs': "if (require('./fixtures/unknown.json').updated) console.log('CANDIDATE_NPM_EXECUTED');\n",
+    'fixtures/unknown.json': '{}',
+  }, prepare(root) {
+    fixtureBase(root);
+    fixtureWrite(root, 'fixtures/unknown.json', '{"updated":true}');
+  } });
+  assert.deepEqual(await run.done, [0, null], run.output());
+  assert.match(run.output(), /^CANDIDATE_NPM_EXECUTED$/m);
+});
+
+test('定向规划边界', async (t) => {
+  const { planTargetedFiles } = await import('./check-tests-covered.mjs');
+  const fleetJson = TARGET_FLEET + '/fixtures/clued-decision-mutate-3bc571a6.json';
+  const publish = TARGET_FLEET + '/publish.test.mjs';
+  const bootstrap = TARGET_RESIDENT + '/rollout/fleet/bootstrap.ps1';
+  const bootstrapTest = TARGET_FLEET + '/test-bootstrap.ps1';
+  const powershell = TARGET_RESIDENT + '/test/fleet-node-powershell.test.mjs';
+  const governance = 'scripts/ci/self-hosted/node-governance/governance.test.mjs';
+  const capacity = TARGET_RESIDENT + '/src/host-capacity.mjs';
+  const resourceGate = TARGET_RESIDENT + '/test/node-resource-gate.test.mjs';
+  const pythonReader = TARGET_RESIDENT + '/test/test_linux_tool.py';
+  const standard = 'config/node-governance-standard.json';
+  const unknownResource = 'scripts/ci/fixtures/retrigger-counter/other.json';
+  const cases = [
+    {
+      name: 'JSON 导入、new URL、固定目录读和 PowerShell 补边',
+      files: {
+        [TARGET_CRON]: "import '../../fixtures/literal.json' with { type: 'json' };",
+        [targetShard(2)]: "new URL('../../../fixtures/space%20中文.json', import.meta.url);",
+        [targetShard(1)]: "readFileSync(path.join(import.meta.dirname, '../../../fixtures', 'fixed.json'));",
+        'fixtures/literal.json': '{}', 'fixtures/space 中文.json': '{}', 'fixtures/fixed.json': '{}',
+        [fleetJson]: '{}', [TARGET_PUBLISH_FIXTURE]: '', [publish]: "import './publish-fixtures.mjs';",
+        [TARGET_ACCEPTANCE]: "import '../fleet/test/publish-fixtures.mjs';",
+        [bootstrap]: '', [bootstrapTest]: '', [powershell]: '',
+      },
+      mutate(root) {
+        for (const file of [fleetJson, 'fixtures/literal.json', 'fixtures/space 中文.json', 'fixtures/fixed.json']) {
+          fixtureWrite(root, file, '{"update":1}');
+        }
+        fixtureWrite(root, bootstrap, '# revised\n');
+      },
+      check(root, plan) {
+        const result = plan();
+        const hit = (file) => result.matches.find((match) => match.file === file)?.chain;
+        assert.deepEqual(hit(TARGET_ACCEPTANCE), [fleetJson, TARGET_PUBLISH_FIXTURE, TARGET_ACCEPTANCE]);
+        assert.deepEqual(hit(targetShard(3)), [fleetJson, TARGET_PUBLISH_FIXTURE, publish, targetShard(3)]);
+        assert.deepEqual(hit(powershell), [bootstrap, bootstrapTest, powershell]);
+        assert.deepEqual(hit(TARGET_CRON), ['fixtures/literal.json', TARGET_CRON]);
+        assert.deepEqual(hit(targetShard(1)), ['fixtures/fixed.json', targetShard(1)]);
+        assert.deepEqual(hit(targetShard(2)), ['fixtures/space 中文.json', targetShard(2)]);
+        fixtureWrite(root, 'fixtures/space 中文.json', '{"update":2}');
+        assert.throws(result.verify, /发生变化/);
+        assert.ok(result.groups.find(({ suite }) => suite === 'powershell-count').reasons.length);
+      },
+    },
+    {
+      name: '候选独有套件沿用不能拆分的原命令',
+      files: {
+        [TARGET_SELECTOR]: "export const SUITES = { 'ci-suites': { 'fixture-candidate-only': ['fixtures/**'] } };\n" +
+          "export const SUITE_COMMANDS = { 'fixture-candidate-only': [{ cwd: '.', argv: ['node', '--test', '--test-name-pattern', 'case', 'fixtures/candidate.test.mjs'] }] };",
+        'fixtures/candidate.test.mjs': "import './helper.mjs';",
+        'fixtures/helper.mjs': 'export const version = 1;',
+      },
+      mutate(root) { fixtureWrite(root, 'fixtures/helper.mjs', 'export const version = 2;'); },
+      check(root, plan) {
+        const result = plan();
+        const candidate = result.groups.find(({ suite }) => suite === 'fixture-candidate-only');
+        assert.deepEqual(candidate.files, ['fixtures/candidate.test.mjs']);
+        assert.match(candidate.reasons.join(' '), /命令只能整条执行/);
+      },
+    },
+    {
+      name: '不能读取跨出工作树的依赖',
+      files: { 'outside/outside.mjs': 'export const before = true;' },
+      mutate(root, child) {
+        const external = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-external-'));
+        child.after(() => rmSync(external, { recursive: true, force: true }));
+        fixtureWrite(external, 'outside.mjs', '');
+        rmSync(path.join(root, 'outside'), { recursive: true });
+        symlinkSync(external, path.join(root, 'outside'), 'junction');
+      },
+      check(root, plan) { assert.throws(plan, /工作树内的文件|路径在工作树之外/); },
+    },
+    {
+      name: '改名、删除、暂存、分支提交、未跟踪及旧扩展名解析',
+      files: {
+        [TARGET_CRON]: "const gone = require('../../fixtures/old'); import '../../fixtures/中文 新.mjs'; import '../../fixtures/staged.mjs';",
+        [TARGET_LOCALS]: "import '../../fixtures/committed.mjs'; import '../../fixtures/renamed.js';",
+        'fixtures/old.js': 'module.exports = 1;\n', 'fixtures/staged.mjs': '', 'fixtures/committed.mjs': '',
+      },
+      mutate(root) {
+        fixtureWrite(root, 'fixtures/committed.mjs', 'export const committed = true;\n');
+        fixtureGit(root, 'add', 'fixtures/committed.mjs');
+        fixtureGit(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'branch change');
+        fixtureWrite(root, 'fixtures/renamed.js', readFileSync(path.join(root, 'fixtures/old.js'), 'utf8'));
+        rmSync(path.join(root, 'fixtures/old.js'));
+        fixtureWrite(root, 'fixtures/staged.mjs', 'export const staged = true;\n');
+        fixtureGit(root, 'add', 'fixtures/staged.mjs');
+        fixtureWrite(root, 'fixtures/中文 新.mjs', 'export const added = true;\n');
+      },
+      check(root, plan) {
+        const result = plan();
+        assert.notEqual(result.head, result.base);
+        assert.deepEqual(result.matches.find(({ suite }) => suite === 'cron-budget').chain, ['fixtures/old.js', TARGET_CRON]);
+        assert.deepEqual(result.matches.find(({ suite }) => suite === 'selection').chain, ['fixtures/committed.mjs', TARGET_LOCALS]);
+        fixtureWrite(root, 'fixtures/中文 新.mjs', 'export const added = false;\n');
+        assert.throws(result.verify, /中文 新\.mjs/);
+      },
+    },
+    {
+      name: '已知静态边和重叠动态路径同时生效',
+      files: {
+        [TARGET_CRON]: "import '../../fixtures/opaque/item.mjs';",
+        [TARGET_RETRIGGER]: 'const name = "item"; import(\x60../../fixtures/opaque/$' + '{name}.mjs\x60);',
+        'fixtures/opaque/item.mjs': 'export const val = 1;\n',
+      },
+      mutate(root) { fixtureWrite(root, 'fixtures/opaque/item.mjs', 'export const val = 2;\n'); },
+      check(root, plan) {
+        const result = plan();
+        assert.ok(result.groups.find(({ suite }) => suite === 'cron-budget').files.includes(TARGET_CRON));
+        assert.match(result.groups.find(({ suite }) => suite === 'retrigger-counter').reasons.join(' '), /动态加载/);
+      },
+    },
+    {
+      name: '跨目录动态导入有静态引用者时仍补齐登记边和读取者套件',
+      files: {
+        [governance]: `await import(pathToFileURL(path.join(ROOT, '${capacity}')).href);`,
+        [resourceGate]: "import '../src/host-capacity.mjs';",
+        [TARGET_CRON]: 'const moduleUrl = getModuleUrl(); await import(moduleUrl);',
+        [capacity]: 'export const capacity = 1;\n',
+      },
+      mutate(root) { fixtureWrite(root, capacity, 'export const capacity = 2;\n'); },
+      check(root, plan) {
+        const { matches, groups } = plan();
+        assert.deepEqual({
+          governance: matches.find(({ file }) => file === governance)?.chain,
+          staticReader: matches.find(({ file }) => file === resourceGate)?.chain,
+          opaque: groups.find(({ suite }) => suite === 'cron-budget')?.reasons.some((reason) => reason.includes('动态加载')),
+        }, { governance: [capacity, governance], staticReader: [capacity, resourceGate], opaque: true });
+      },
+    },
+    {
+      name: '资源静态边只覆盖所属套件，拼接读取补边且保留其他套件兜底',
+      files: {
+        [standard]: '{}', [unknownResource]: '{}',
+        [resourceGate]: `new URL('../../../${standard}', import.meta.url);`,
+        [governance]: "fs.readFileSync(path.join(ROOT, 'config', 'node-governance-standard.json'));",
+        [pythonReader]: 'STANDARD = (ROOT / "config" / "node-governance-standard.json").read_text()\n',
+        [TARGET_CRON]: `new URL('../../${unknownResource}', import.meta.url);`,
+        [TARGET_RETRIGGER]: "readFileSync(path.join(ROOT, 'scripts', 'ci', 'fixtures', 'retrigger-counter', NAME));",
+      },
+      mutate(root) {
+        for (const file of [standard, unknownResource]) fixtureWrite(root, file, '{"updated":true}');
+      },
+      check(root, plan) {
+        const { matches, groups } = plan();
+        const chain = (reader) => matches.find(({ file }) => file === reader)?.chain;
+        assert.deepEqual([chain(resourceGate), chain(governance), chain(pythonReader)],
+          [[standard, resourceGate], [standard, governance], [standard, pythonReader]]);
+        assert.match(groups.find(({ suite }) => suite === 'retrigger-counter').reasons.join(' '), /other\.json.*缺少/);
+        assert.deepEqual(groups.find(({ suite }) => suite === 'resident-node').reasons.filter((reason) => reason.includes(standard)), []);
+      },
+    },
+    {
+      name: '反引号 require 和静态导入都找到省略扩展名的 CommonJS 文件',
+      files: {
+        [TARGET_CRON]: "import '../../fixtures/reader.cjs';",
+        [TARGET_LOCALS]: "import '../../fixtures/shared.js';",
+        'fixtures/reader.cjs': 'require(`./shared`);',
+        'fixtures/shared.js': 'module.exports = 1;\n',
+      },
+      mutate(root) { fixtureWrite(root, 'fixtures/shared.js', 'module.exports = 2;\n'); },
+      check(root, plan) {
+        const { matches } = plan();
+        assert.deepEqual(matches.find(({ file }) => file === TARGET_CRON)?.chain,
+          ['fixtures/shared.js', 'fixtures/reader.cjs', TARGET_CRON]);
+        assert.deepEqual(matches.find(({ file }) => file === TARGET_LOCALS)?.chain, ['fixtures/shared.js', TARGET_LOCALS]);
+      },
+    },
+    {
+      name: '未知配置使用全仓兜底并报告其他平台',
+      files: {},
+      mutate(root) { fixtureWrite(root, 'fixtures/unknown.json', '{}'); },
+      check(root, plan) {
+        const result = plan();
+        assert.deepEqual(result.groups.map(({ suite }) => suite), ['retrigger-counter']);
+        assert.match(result.deferred.find(({ suite }) => suite === 'clued-cloud').reasons.join(' '), /全仓 \*\*/);
+      },
+    },
+    {
+      name: '说明文档与零差异保留点名',
+      files: {},
+      mutate(root) { fixtureWrite(root, 'README.md', '说明。\n'); },
+      check(root, plan) {
+        assert.deepEqual(plan().groups, [{ suite: 'retrigger-counter', files: [TARGET_RETRIGGER], reasons: [] }]);
+        rmSync(path.join(root, 'README.md'));
+        assert.deepEqual(plan().matches, []);
+      },
+    },
+    {
+      name: '本地基准引用丢失时拒绝规划',
+      files: {},
+      mutate(root) { fixtureGit(root, 'update-ref', '-d', 'refs/remotes/origin/main'); },
+      check(root, plan) { assert.throws(plan, /refs\/remotes\/origin\/main/); },
+    },
+  ];
+  for (const { name, files, mutate, check } of cases) {
+    await t.test(name, (child) => {
+      const root = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-plan-'));
+      child.after(() => rmSync(root, { recursive: true, force: true }));
+      for (const [file, source] of Object.entries({ ...TARGET_EXPANSIONS, [TARGET_SELECTOR]: 'export const SUITE_COMMANDS = {};\n',
+        [TARGET_RETRIGGER]: '', ...files })) fixtureWrite(root, file, source);
+      fixtureBase(root);
+      mutate(root, child);
+      check(root, () => planTargetedFiles(root, 'retrigger-counter', new Set([TARGET_RETRIGGER]), { platform: 'win32' }));
+    });
+  }
+});
 
 function pidAlive(pid) {
   if (!pid) return false;
@@ -236,6 +848,546 @@ test('third local --run queues and prints the position and holders until normal 
   waiting.release();
   assert.deepEqual(await waiting.done, [0, null]);
 });
+
+test('Windows suite capacity admits a third live suite when all resources suffice',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const start = slotFixture(t);
+    const holders = await fillSuiteSlots(start);
+    const third = start('third', { room: 3 });
+    await waitForSlotFixture(third, () => third.ready() || /queue position/.test(third.output()));
+    assert.ok(third.ready(), third.output());
+    assert.ok(holders.every((run) => !run.closed));
+    third.release();
+    assert.deepEqual(await third.done, [0, null]);
+  });
+
+test('Windows suite capacity holds beyond the old deadline, including descendants',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const run = slotFixture(t)('long-hold', { tree: true, holdMs: 6_000, startupDelayMs: 7_000 });
+    await waitForSlotFixture(run, run.descendant);
+    assert.ok(pidAlive(run.descendant()));
+    run.release();
+    assert.deepEqual(await run.done, [0, null]);
+  });
+
+test('Windows suite capacity waits beyond the old queue deadline for memory above the resume line',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const start = slotFixture(t);
+    start.memoryShort(true);
+    const run = start('busy', { waitMs: 5_000 });
+    await waitForSlotFixture(run, () => run.ready() || /resources: physical memory/.test(run.output()));
+    assert.equal(run.ready(), false, 'memory is below the resume line');
+    await delay(5_100);
+    assert.equal(run.closed, false, run.output());
+    assert.equal(run.ready(), false);
+    start.memoryShort(false);
+    await waitForSlotFixture(run, run.ready);
+    run.release();
+    assert.deepEqual(await run.done, [0, null]);
+  });
+
+function pregrantFixture(t, { jobStatus } = {}) {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-suite-pregrant-'));
+  const started = path.join(directory, 'started');
+  const worker = path.join(directory, 'worker.mjs');
+  writeFileSync(worker, `import { writeFileSync } from 'node:fs';
+    export function executeSuite() { writeFileSync(${JSON.stringify(started)}, ''); return 0; }
+  `);
+  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 5 }));
+  const probe = childProcess.execFileSync;
+  t.mock.method(childProcess, 'execFileSync', (file, args, options) => {
+    if (file === 'powershell.exe' && args.includes('-Command') && args.at(-1).includes(`foreach ($id in ${process.pid})`)) {
+      return `${process.pid} 123456789`;
+    }
+    if (jobStatus && file === 'powershell.exe' && args.includes('-Probe')) {
+      return JSON.parse(options.env.CLUED_LOCAL_SUITE_JOB_PROBE).map((name) => `${name} ${jobStatus}`).join('\n');
+    }
+    return probe(file, args, options);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const command = { root: directory, env: { ...process.env, NODE_OPTIONS: '' }, timeoutExit: 75,
+    work: { selectorUrl: pathToFileURL(worker).href } };
+  const tickets = () => readdirSync(directory).filter((name) => name.startsWith('clued-local-suite-v1-'));
+  return { directory, command, started, tickets };
+}
+
+test('Windows pregrant checks fresh resource headroom after the guard is ready',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const { directory, command, started } = pregrantFixture(t);
+    const stop = new AbortController();
+    let samples = 0;
+    const capacity = {
+      needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }),
+      sample: () => {
+        if (++samples === 3) stop.abort();
+        return { physical: samples === 1 ? 1 : 0, commit: 1, cpu: 1 };
+      },
+    };
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    const result = await withLocalSuiteSlot('pregrant-resources', command, {
+      directory, capacity, probeMs: 50, signal: stop.signal,
+    });
+    assert.equal(existsSync(started), false, 'the native Job started despite the drop in physical memory');
+    assert.equal(samples, 3);
+    assert.equal(result, 130);
+  });
+
+test('Windows suite capacity deducts only the unused part of each live holder reservation', async () => {
+  // DESK-W-591 (11-30): 10 GiB host keep and a targeted holder whose Job had committed 0.4 GB. The sample already
+  // contains that 0.4 GB, so only the rest of the holder's own need may still be taken from the headroom.
+  const { suiteCapacityShortfalls } = await import('./local-suite-capacity.mjs');
+  const gib = 1024 ** 3;
+  const need = { physical: 8 * gib, commit: 8 * gib, cpu: 2 };
+  const sample = { physical: 27.7e9 - 10 * gib, commit: 28.7e9 - 10 * gib, cpu: 20 };
+  const holder = (used, own = 8 * gib) => ({ need: own, used });
+  assert.deepEqual(suiteCapacityShortfalls(need, sample, [holder(0.4e9)]), [], 'the second suite fits next to the measured holder');
+  assert.deepEqual(suiteCapacityShortfalls(need, sample, [holder(null)]), ['physical memory'],
+    'an unreadable holder Job keeps its full reservation');
+  assert.deepEqual(suiteCapacityShortfalls(need, sample, [{ need: null, used: null }]), ['physical memory'],
+    'a holder without a published need (legacy ticket) keeps the 8 GiB default');
+  assert.deepEqual(suiteCapacityShortfalls(need, { ...sample, physical: 8 * gib }, [holder(9 * gib)]), [],
+    'a holder above its reservation is already inside the sample and is not deducted again');
+  assert.deepEqual(suiteCapacityShortfalls(need, { physical: 64 * gib, commit: 64 * gib, cpu: 2 }, [holder(0.4e9), holder(0.4e9)]), [],
+    'live suites take no extra CPU: their load is already in the idle sample and they run below normal priority');
+  assert.deepEqual(suiteCapacityShortfalls(need, { ...sample, cpu: 1.9 }, []), ['CPU'], 'the new suite still needs its own cores');
+});
+
+test('Windows suite need is the last measured Job peak of the same suite and mode plus 15%', async (t) => {
+  // DESK-W-591 (11-30 15:48): 19.4 GB available, 35 GB commit headroom, 17.8 idle cores after the host keep.
+  const { suiteNeeds, suiteCapacityShortfalls } = await import('./local-suite-capacity.mjs');
+  {
+    const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-suite-peaks-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const gib = 1024 ** 3;
+    const keep = 10 * gib;
+    const sample = { physical: 19.4e9 - keep, commit: 35e9 - keep, cpu: 17.8 };
+    const peaks = path.join(directory, 'clued-local-suite-peak-v1');
+    mkdirSync(peaks);
+    writeFileSync(path.join(peaks, 'targeted-production-schema'), '1000000000');
+    const small = suiteNeeds('production-schema', 'targeted', directory).memory;
+    assert.equal(small, Math.ceil(1.15e9));
+    const need = (memory) => ({ physical: memory, commit: memory, cpu: 2 });
+    const h1 = { need: small, used: 0.4e9 };
+    assert.deepEqual(suiteCapacityShortfalls(need(small), sample, [h1]), [], 'a second targeted run fits');
+    assert.deepEqual(suiteCapacityShortfalls(need(small), sample, [h1, h1]), [], 'a third targeted run fits');
+    writeFileSync(path.join(peaks, 'targeted-production-schema'), '9000000000');
+    const large = suiteNeeds('production-schema', 'targeted', directory).memory;
+    assert.equal(large, Math.ceil(9e9 * 1.15));
+    assert.ok(suiteCapacityShortfalls(need(large), sample, [{ need: large, used: 0.4e9 }]).includes('physical memory'));
+    assert.equal(suiteNeeds('production-schema', 'full', directory).memory, Math.ceil(9e9 * 1.15),
+      'without its own peak a suite takes the largest recorded peak');
+    assert.equal(suiteNeeds('production-schema', 'targeted', path.join(directory, 'missing')).memory, 8 * gib);
+  }
+});
+
+test('Windows suite that never ran takes the largest recorded peak, and 8 GiB only while no peak is recorded', async (t) => {
+  // At rollout every suite lacks its own history. One recorded peak of another suite (0.5 GB) is enough to let a new
+  // suite in next to a first-round holder that still reserves 8 GiB: 13.8 GB usable, the holder has used 0.4 GB.
+  const { suiteNeeds, suiteCapacityShortfalls } = await import('./local-suite-capacity.mjs');
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-suite-peaks-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const gib = 1024 ** 3;
+  const peaks = path.join(directory, 'clued-local-suite-peak-v1');
+  mkdirSync(peaks);
+  assert.equal(suiteNeeds('never-ran', 'targeted', directory).memory, 8 * gib, 'an empty peak directory keeps 8 GiB');
+  writeFileSync(path.join(peaks, 'targeted-other-suite'), '500000000');
+  writeFileSync(path.join(peaks, 'full-other-suite.1-x.tmp'), '90000000000');
+  const memory = suiteNeeds('never-ran', 'targeted', directory).memory;
+  assert.equal(memory, Math.ceil(0.5e9 * 1.15), 'an unfinished temporary record is not a peak');
+  const sample = { physical: 13.8e9, commit: 24e9, cpu: 17.8 };
+  assert.deepEqual(suiteCapacityShortfalls({ physical: memory, commit: memory, cpu: 2 }, sample, [{ need: 8 * gib, used: 0.4e9 }]), []);
+});
+
+test('Windows suite records its Job peak after a red run too', { skip: process.platform !== 'win32' }, async (t) => {
+  const { directory, command } = pregrantFixture(t);
+  writeFileSync(path.join(directory, 'worker.mjs'), `export function executeSuite() {
+    const held = Buffer.alloc(${64 * 1024 ** 2}, 1);
+    return held[0] === 1 ? 1 : 0;
+  }
+`);
+  const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+  const capacity = { needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }),
+    sample: () => ({ physical: 1, commit: 1, cpu: 1 }) };
+  assert.equal(await withLocalSuiteSlot('red-run', command, { directory, capacity }), 1);
+  const peak = Number(readFileSync(path.join(directory, 'clued-local-suite-peak-v1', 'full-red-run'), 'utf8'));
+  assert.ok(peak >= 64 * 1024 ** 2, `recorded peak ${peak}`);
+});
+
+for (const scenario of ['measured', 'unreadable']) {
+  test(`Windows queue admits next to a live holder only by its measured Job usage (${scenario})`,
+    { skip: process.platform !== 'win32' }, async (t) => {
+      const { directory, command, started } = pregrantFixture(t);
+      const holder = `clued-local-suite-v1-${process.pid}-123456789-${randomUUID()}`;
+      mkdirSync(path.join(directory, holder));
+      for (const marker of ['ticket-1-holder', 'need-8', 'holding', 'granted']) writeFileSync(path.join(directory, holder, marker), '');
+      const stop = new AbortController();
+      let samples = 0;
+      const asked = [];
+      const capacity = {
+        needsFor: () => ({ physical: 8, commit: 8, cpu: 1 }),
+        usage: (names) => {
+          asked.push(...names);
+          return new Map(names.map((name) => [name, scenario === 'unreadable' ? null : 7]));
+        },
+        sample: () => {
+          if (++samples === 3) stop.abort();
+          return { physical: 9, commit: 9, cpu: 10 };
+        },
+      };
+      const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+      const result = await withLocalSuiteSlot(`holder-${scenario}`, command, { directory, capacity, probeMs: 50, signal: stop.signal });
+      if (scenario === 'measured') {
+        assert.equal(result, 0);
+        assert.ok(existsSync(started), 'the holder had used 7 of its 8 units, so 9 units of headroom fit one more suite');
+        assert.ok(asked.length > 0 && asked.every((name) => name === holder), `usage asked for ${asked}`);
+      } else {
+        assert.equal(result, 130);
+        assert.equal(existsSync(started), false, `the suite started despite the ${scenario} holder`);
+      }
+    });
+}
+
+// A suite worker that commits the given bytes, records its start and holds until the release file appears (or a
+// bounded number of short waits, so no worker outlives its test).
+function holdingWorker(directory, bytes) {
+  const release = path.join(directory, 'release');
+  writeFileSync(path.join(directory, 'worker.mjs'), `import { existsSync, writeFileSync } from 'node:fs';
+    import path from 'node:path';
+    export function executeSuite() {
+      const held = Buffer.alloc(${bytes}, 1);
+      writeFileSync(path.join(${JSON.stringify(directory)}, 'started-' + process.pid), '');
+      const pause = new Int32Array(new SharedArrayBuffer(4));
+      for (let waits = 0; waits < 3000 && !existsSync(${JSON.stringify(release)}); waits++) Atomics.wait(pause, 0, 0, 20);
+      return held[0] === 1 ? 0 : 1;
+    }
+  `);
+  return {
+    starts: () => readdirSync(directory).filter((name) => name.startsWith('started-')).length,
+    release: () => writeFileSync(release, ''),
+  };
+}
+
+test('Windows suite capacity reads the committed bytes of a live holder Job and records its peak for the next need',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const { directory, command, tickets } = pregrantFixture(t);
+    const worker = holdingWorker(directory, 256 * 1024 ** 2);
+    const { windowsSuiteCapacity } = await import('./local-suite-capacity.mjs?job-usage');
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    const capacity = { ...windowsSuiteCapacity({ directory }),
+      sample: () => ({ physical: 64 * 1024 ** 3, commit: 64 * 1024 ** 3, cpu: 32 }) };
+    let settled = false;
+    const result = withLocalSuiteSlot('job-usage', command, { directory, capacity }).finally(() => { settled = true; });
+    try {
+      await until(() => worker.starts() === 1 || settled, 'the worker starts or the suite ends');
+      assert.equal(settled, false, 'the suite ended before its worker started');
+      const [holder] = tickets();
+      const unknown = `clued-local-suite-v1-1-1-${randomUUID()}`;
+      const usage = await until(capacity.usage([holder, unknown], new AbortController().signal), 'the holder Job usage probe');
+      assert.ok(usage.get(holder) >= 256 * 1024 ** 2, `holder Job committed ${usage.get(holder)} bytes`);
+      assert.equal(usage.has(unknown), false);
+    } finally {
+      // The fixture directory, release file included, goes when the test ends.
+      worker.release();
+      await result.catch(() => {});
+    }
+    assert.equal(await result, 0);
+    const peak = Number(readFileSync(path.join(directory, 'clued-local-suite-peak-v1', 'full-job-usage'), 'utf8'));
+    assert.ok(peak >= 256 * 1024 ** 2, `recorded peak ${peak}`);
+  });
+
+test('Windows queue holds three targeted requests at once when their measured peaks fit',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const { directory, command } = pregrantFixture(t);
+    const worker = holdingWorker(directory, 16 * 1024 ** 2);
+    const peaks = path.join(directory, 'clued-local-suite-peak-v1');
+    mkdirSync(peaks);
+    writeFileSync(path.join(peaks, 'targeted-production-schema'), '1000000000');
+    const keep = 10 * 1024 ** 3;
+    const { windowsSuiteCapacity } = await import('./local-suite-capacity.mjs?three-holders');
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    const capacity = { ...windowsSuiteCapacity({ directory }),
+      sample: () => ({ physical: 19.4e9 - keep, commit: 35e9 - keep, cpu: 17.8 }),
+      usage: (names) => new Map(names.map((name) => [name, 0.4e9])) };
+    const targeted = { ...command, work: { ...command.work, files: ['scripts/ci/production-schema.test.mjs'] } };
+    const stop = new AbortController();
+    let settled = 0;
+    const runs = [1, 2, 3].map(() => withLocalSuiteSlot('production-schema', targeted, { directory, capacity, probeMs: 50, signal: stop.signal })
+      .finally(() => { settled++; }));
+    let held;
+    try {
+      held = await until(() => worker.starts() === 3 || settled > 0, 'three workers start or a request ends');
+    } finally {
+      worker.release();
+      await until(Promise.allSettled(runs).then(() => true), 'the three requests end').finally(() => stop.abort());
+    }
+    assert.ok(held && settled === 3, `${worker.starts()} of 3 requests held the slot together`);
+    assert.deepEqual(await Promise.all(runs), [0, 0, 0]);
+  });
+
+test('Windows queue admits a suite while Runner.Worker runs if memory is above the resume line',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const { directory, command, started } = pregrantFixture(t);
+    const stop = new AbortController();
+    let productions = 0;
+    const capacity = {
+      needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }),
+      production: () => {
+        if (++productions === 3) stop.abort();
+        return 'Windows Runner.Worker is running';
+      },
+      sample: () => ({ physical: 64 * 1024 ** 3, commit: 64 * 1024 ** 3, cpu: 32 }),
+    };
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    const result = await withLocalSuiteSlot('memline-admit', command, { directory, capacity, probeMs: 50, signal: stop.signal });
+    assert.equal(result, 0, 'a running production job alone does not hold back a suite');
+    assert.ok(existsSync(started));
+  });
+
+test('Windows suite whose recorded peak exceeds the host still runs alone, so the record can be rewritten',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    // A leak once recorded 1e15 bytes. Turing compact-v1: 16 GB less the 2.5 GiB resume line, no holder.
+    const { directory, command, started } = pregrantFixture(t);
+    const peaks = path.join(directory, 'clued-local-suite-peak-v1');
+    mkdirSync(peaks);
+    writeFileSync(path.join(peaks, 'full-huge-peak'), '1000000000000000');
+    const { suiteNeeds } = await import('./local-suite-capacity.mjs');
+    const stop = new AbortController();
+    let samples = 0;
+    const capacity = {
+      needsFor: (suite, mode) => {
+        const { memory } = suiteNeeds(suite, mode, directory);
+        return { physical: memory, commit: memory, cpu: 1 };
+      },
+      sample: () => {
+        if (++samples === 5) stop.abort();
+        return { physical: 16e9 - 2.5 * 1024 ** 3, commit: 24e9, cpu: 8 };
+      },
+    };
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    const result = await withLocalSuiteSlot('huge-peak', command, { directory, capacity, probeMs: 50, signal: stop.signal });
+    assert.equal(result, 0, 'with no holder the need is capped at the 8 GiB default');
+    assert.ok(existsSync(started));
+  });
+
+test('Windows suite within its measured need stops with the preempt exit when host memory falls below the suspend line, and requeues once',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const { directory, command } = pregrantFixture(t);
+    const worker = holdingWorker(directory, 16 * 1024 ** 2);
+    const lines = [];
+    const log = console.log;
+    t.mock.method(console, 'log', (...args) => { lines.push(args.join(' ')); log(...args); });
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    let guards = 0;
+    const capacity = {
+      // Far above what the worker commits, so only the host line can stop it.
+      needsFor: () => ({ physical: 8 * 1024 ** 3, commit: 8 * 1024 ** 3, cpu: 1 }),
+      // The first guard sees the host below its suspend line; the requeued one does not.
+      get suspend() { return ++guards === 1 ? Number.MAX_SAFE_INTEGER : 0; },
+      sample: () => ({ physical: 64 * 1024 ** 3, commit: 64 * 1024 ** 3, cpu: 32 }),
+    };
+    const stop = new AbortController();
+    let settled = false;
+    const result = withLocalSuiteSlot('memline', command, { directory, capacity, probeMs: 50, signal: stop.signal })
+      .finally(() => { settled = true; });
+    const preempted = () => lines.some((line) => /^LOCAL_SUITE_PREEMPTED: memline exited 3 /.test(line));
+    let requeued;
+    try {
+      requeued = await until(() => preempted() || settled, 'the preempt exit or the end of the run');
+    } finally {
+      worker.release();
+      await until(result.then(() => true, () => true), 'the run ends').finally(() => stop.abort());
+    }
+    assert.ok(requeued && preempted(), `no preempt exit below the suspend line:\n${lines.join('\n')}`);
+    assert.equal(await result, 0);
+    assert.equal(guards, 2, 'one guard was stopped, the requeued one ran to the end');
+  });
+
+test('Windows suite stopped below the suspend line keeps its larger complete peak',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const { directory, command } = pregrantFixture(t);
+    const worker = holdingWorker(directory, 16 * 1024 ** 2);
+    const peakPath = path.join(directory, 'clued-local-suite-peak-v1', 'full-memline-keep');
+    mkdirSync(path.dirname(peakPath));
+    writeFileSync(peakPath, String(1024 ** 3));
+    const lines = [];
+    const log = console.log;
+    t.mock.method(console, 'log', (...args) => { lines.push(args.join(' ')); log(...args); });
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    let guards = 0;
+    const capacity = {
+      needsFor: () => ({ physical: 8 * 1024 ** 3, commit: 8 * 1024 ** 3, cpu: 1 }),
+      get suspend() { return ++guards === 1 ? Number.MAX_SAFE_INTEGER : 0; },
+      sample: () => ({ physical: 64 * 1024 ** 3, commit: 64 * 1024 ** 3, cpu: 32 }),
+    };
+    const stop = new AbortController();
+    let settled = false;
+    const result = withLocalSuiteSlot('memline-keep', command, { directory, capacity, probeMs: 50, signal: stop.signal })
+      .finally(() => { settled = true; });
+    const preempted = () => lines.some((line) => /^LOCAL_SUITE_PREEMPTED: memline-keep exited 3 /.test(line));
+    let afterPreempt;
+    try {
+      // The requeued worker holds until release, so this reads what the stopped run left.
+      await until(() => preempted() || settled, 'the preempt exit or the end of the run');
+      afterPreempt = readFileSync(peakPath, 'utf8');
+    } finally {
+      worker.release();
+      await until(result.then(() => true, () => true), 'the run ends').finally(() => stop.abort());
+    }
+    assert.ok(preempted(), `no preempt exit below the suspend line:\n${lines.join('\n')}`);
+    assert.equal(afterPreempt, String(1024 ** 3), 'a stopped run saw only part of its peak and must not lower the record');
+  });
+
+for (const phase of ['ready', 'drain']) {
+  test(`Windows suite reports incomplete and reclaims a ticket when its guard stalls at ${phase}`,
+    { skip: process.platform !== 'win32' }, async (t) => {
+      const { directory, command, tickets } = pregrantFixture(t, { jobStatus: 'gone' });
+      const permitted = path.join(directory, 'permitted');
+      const eof = path.join(directory, 'eof');
+      const originalSpawn = spawn;
+      let guard;
+      t.mock.method(childProcess, 'spawn', (file, args, options) => {
+        assert.equal(file, 'powershell.exe');
+        assert.ok(args.some((arg) => arg.endsWith('local-suite-slot-job.ps1')));
+        const mock = `const fs = require('node:fs'), path = require('node:path');
+          const ticket = JSON.parse(process.env.CLUED_LOCAL_SUITE_GUARD).requestPath;
+          if (${phase === 'drain'}) fs.writeFileSync(path.join(ticket, 'ready'), '');
+          process.stdin.on('data', () => fs.writeFileSync(${JSON.stringify(permitted)}, ''));
+          process.stdin.on('end', () => fs.writeFileSync(${JSON.stringify(eof)}, ''));
+          process.stdin.resume();
+          // Keep the stalled guard alive after the owner closes stdin.
+          fs.watch(${JSON.stringify(directory)}, () => {});`;
+        guard = originalSpawn(process.execPath, ['-e', mock], options);
+        return guard;
+      });
+      syncBuiltinESMExports();
+      t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+      const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+      const stop = new AbortController();
+      const markers = watch(directory);
+      const result = withLocalSuiteSlot(`stalled-${phase}`, command, {
+        directory, signal: stop.signal, guardTimeoutMs: 1_000,
+        capacity: { needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }), sample: () => ({ physical: 1, commit: 1, cpu: 1 }) },
+      }).then((code) => ({ code }), (error) => ({ error }));
+      try {
+        if (phase === 'drain') {
+          while (!existsSync(permitted)) {
+            const change = await Promise.race([once(markers, 'change'), result]);
+            assert.ok(Array.isArray(change), 'guard stopped before receiving permission');
+          }
+          stop.abort();
+        }
+        const outcome = await result;
+        assert.match(outcome.error?.message ?? '', new RegExp(`guard.*${phase}.*timed out`, 'i'));
+        if (phase === 'drain') assert.ok(existsSync(eof), 'guard received EOF before being terminated');
+        assert.deepEqual(tickets(), []);
+        assert.equal(pidAlive(guard.pid), false);
+      } finally {
+        markers.close();
+        stop.abort();
+        guard?.kill();
+        await result;
+      }
+    });
+}
+
+test('Windows compact hosts with at most eight logical CPUs can start the first suite under light load',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    t.mock.method(os, 'hostname', () => 'Turing');
+    let logical = 1;
+    let ticks = 0;
+    t.mock.method(os, 'availableParallelism', () => logical);
+    t.mock.method(os, 'cpus', () => {
+      ticks++;
+      return Array.from({ length: logical }, () => ({ times: { idle: ticks * 900, user: ticks * 100 } }));
+    });
+    const exec = () => assert.fail('expected a promisified capacity probe');
+    exec[promisify.custom] = async () => ({ stdout: [12, 4, 20].map((gib) => gib * 1024 ** 3).join(' ') });
+    const originalExec = childProcess.execFile;
+    childProcess.execFile = exec;
+    syncBuiltinESMExports();
+    t.after(() => { childProcess.execFile = originalExec; t.mock.restoreAll(); syncBuiltinESMExports(); });
+    const { windowsSuiteCapacity, suiteCapacityShortfalls } = await import('./local-suite-capacity.mjs?compact-cpu');
+    for (logical of [8, 1, 2, 3, 4, 5, 6, 7]) {
+      const capacity = windowsSuiteCapacity({});
+      const sample = await capacity.sample(new AbortController().signal);
+      assert.deepEqual(suiteCapacityShortfalls(capacity.needsFor('compact-cpu', 'full'), sample, []), [], `${logical} logical CPUs at 90% idle`);
+    }
+    logical = 8;
+    const { directory, command, started } = pregrantFixture(t);
+    const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+    const result = await withLocalSuiteSlot('compact-cpu', command, {
+      directory, capacity: windowsSuiteCapacity({}),
+    });
+    assert.equal(result, 0);
+    assert.ok(existsSync(started));
+  });
+
+test('Windows suite capacity reserves each resource and cancellation drains the owned Job',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const start = slotFixture(t);
+    const holder = start('owner', { tree: true, consoleCancel: true });
+    await waitForSlotFixture(holder, holder.descendant);
+    const waiter = start('waiter', { resources: { commit: 1, cpu: 1 }, consoleCancel: true });
+    // The holder's CPU is already in the idle sample; only memory is reserved for it.
+    await waitForSlotFixture(waiter, () => /resources: /.test(waiter.output()));
+    assert.match(waiter.output(), /resources: commit headroom\r?$/m);
+    assert.ok(!waiter.ready());
+    waiter.cancel();
+    assert.deepEqual(await waiter.done, [130, null]);
+    assert.equal(start.tickets().length, 1, 'cancelled waiting ticket was removed');
+    const priority = spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-Process -Id ${holder.descendant()}).PriorityClass`],
+      { encoding: 'utf8', windowsHide: true });
+    assert.equal(priority.stdout.trim(), 'BelowNormal', priority.stderr);
+    holder.cancel();
+    assert.deepEqual(await holder.done, [130, null]);
+    assert.equal(pidAlive(holder.descendant()), false);
+    assert.equal(start.tickets().length, 0, 'the held ticket was removed after drain');
+  });
+
+test('Windows suite capacity grants the last reservation to only one concurrent contender',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const start = slotFixture(t);
+    const contenders = ['one', 'two'].map((name) => start(name, { room: 1 }));
+    await waitForSlotFixture(contenders, () => contenders.some((run) => run.ready()) &&
+      contenders.some((run) => /resources: physical memory/.test(run.output())));
+    const leader = contenders.find((run) => run.ready());
+    const follower = contenders.find((run) => run !== leader);
+    assert.ok(!follower.ready());
+    leader.release();
+    assert.deepEqual(await leader.done, [0, null]);
+    await waitForSlotFixture(follower, follower.ready);
+    follower.release();
+    assert.deepEqual(await follower.done, [0, null]);
+  });
+
+test('Windows --run-files refuses changed bytes before starting a suite that was waiting',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const start = slotFixture(t);
+    start.memoryShort(true);
+    const run = start('input-changed', { mode: '--run-files' });
+    await waitForSlotFixture(run, () => /resources: physical memory/.test(run.output()));
+    fixtureWrite(run.root, 'scripts/ci/retrigger-counter.test.mjs', 'throw new Error("changed file executed");\n');
+    start.memoryShort(false);
+    assert.deepEqual(await run.done, [2, null]);
+    assert.match(run.output(), /输入已变，请重算/);
+    assert.doesNotMatch(run.output(), /changed file executed/);
+  });
+
+test('Windows suite capacity keeps a legacy reservation for a reused PID until its Job disappearance is proved',
+  { skip: process.platform !== 'win32' }, async (t) => {
+    const start = slotFixture(t);
+    const legacy = start.legacyTicket();
+    const waiting = start('waiting-for-proof', { room: 1, denyJobProbe: true });
+    await waitForSlotFixture(waiting, () => /Windows job status unknown \(error 5\)/.test(waiting.output()));
+    assert.ok(!waiting.ready());
+    assert.ok(start.tickets().includes(legacy.name));
+    legacy.allowProbe();
+    await waitForSlotFixture(waiting, waiting.ready);
+    assert.ok(!start.tickets().includes(legacy.name));
+    waiting.release();
+    assert.deepEqual(await waiting.done, [0, null]);
+  });
 
 for (const mode of ['--run-selected', '--write-known']) {
   test(`M3: local ${mode} queues until a slot is available`, async (t) => {
@@ -312,18 +1464,20 @@ test('M2: a Windows identity-probe timeout keeps a waiting suite queued until a 
     assert.deepEqual(await waiting.done, [0, null]);
   });
 
-test('M2: persistent identity-probe failure waits for the queue deadline and reports the cause',
+test('M2: persistent Windows identity-probe failure keeps waiting until cancelled',
   { skip: process.platform !== 'win32' }, async (t) => {
     const start = slotFixture(t);
     const waiting = start('waiting', { probeErrors: 1000, waitMs: 1_500 });
     await waitForSlotFixture(waiting, () => /synthetic identity probe timeout/.test(waiting.output()));
-    assert.equal(waiting.child.exitCode, null, 'the probe error must not exit before the queue deadline');
-    assert.deepEqual(await waiting.done, [75, null]);
+    await delay(1_600);
+    assert.equal(waiting.child.exitCode, null, 'the old deadline did not cancel the request');
+    waiting.cancel();
+    assert.deepEqual(await waiting.done, [130, null]);
     assert.ok(!waiting.ready());
-    assert.match(waiting.output(), /LOCAL_SUITE_SLOT_TIMEOUT.*synthetic identity probe timeout/);
   });
 
-test('L2: a held slot expires, reports the owner, and drains its descendants before admission', async (t) => {
+test('L2: a Unix held slot expires, reports the owner, and drains its descendants before admission',
+  { skip: process.platform === 'win32' }, async (t) => {
   const start = slotFixture(t);
   const holder = start('hung', { holdMs: 6_000, tree: true });
   const other = start('other');
@@ -350,7 +1504,8 @@ test('only GitHub Actions --run bypasses an occupied local queue', async (t) => 
   assert.doesNotMatch(run.output(), /queue position/);
 });
 
-test('L1: local --run times out without starting its suite and returns a dedicated exit code', async (t) => {
+test('L1: Unix local --run times out without starting its suite and returns a dedicated exit code',
+  { skip: process.platform === 'win32' }, async (t) => {
   const start = slotFixture(t);
   await fillSuiteSlots(start);
   const waiting = start('waiting', { waitMs: 5_000 });
@@ -360,11 +1515,14 @@ test('L1: local --run times out without starting its suite and returns a dedicat
   assert.match(waiting.output(), /LOCAL_SUITE_SLOT_TIMEOUT.*queue position 1/);
 });
 
-test('L1: selector help distinguishes suite failure from a local slot timeout', () => {
+test('L1: selector help distinguishes suite failure from a platform-specific interruption or timeout', () => {
   const help = spawnSync(process.execPath, ['scripts/ci/ci-required-selection.mjs', '--help'], { cwd: ROOT, encoding: 'utf8' });
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /1 .*suite fail/i);
-  assert.match(help.stdout, /75 .*local suite.*timeout/i);
+  if (process.platform === 'win32') {
+    assert.match(help.stdout, /130 .*interrupted/i);
+    assert.doesNotMatch(help.stdout, /75 .*local suite.*timeout/i);
+  } else assert.match(help.stdout, /75 .*local suite.*timeout/i);
 });
 
 test('a command that exits 75 is still a suite failure rather than a slot timeout', async (t) => {
@@ -381,18 +1539,15 @@ for (const file of ['apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json'
   });
 }
 
-test('G3 required-tests exposes pr/head dispatch and keeps all three self-hosted checks gated on that head', async () => {
+// 丁′ (PLAN-cicd-endstate-v3-20261130 2.2): the G3 lost-run dispatch and the admission gate are gone with the PR run; the
+// required jobs run only on main and S pushes, where place routes them (allocation.test.mjs ②).
+test('丁′ required-tests has no lost-run dispatch, no PR trigger and no gate; its heavy jobs follow place', () => {
   const text = readFileSync(path.join(ROOT, '.github/workflows/clued-required-tests.yml'), 'utf8');
-  const { gateFindings } = await import('./clued-work-admission.mjs');
-  assert.deepEqual(gateFindings(text, text), [], 'registered gate and every heavy-job condition remain enforced');
-  assert.match(text, /^  workflow_dispatch:\n    inputs:\n      pr:/m);
-  assert.match(text, /^      head:\n/m);
+  assert.match(text, /\non:\n  push:\n    branches: \[main, clued-train\/staging, clued-train\/staging-hosted\]\n\n/);
+  assert.doesNotMatch(text, /\n  (?:workflow_dispatch|pull_request|pull_request_target):|\n  admission-gate:\n/);
   for (const name of ['clued-cloud-tests', 'ci-suites', 'migration-verify']) {
     const job = text.slice(text.indexOf(`\n  ${name}:\n`) + 1).split(/\n  [a-z][a-z-]+:\n/)[0];
-    assert.match(job, /github.event_name == 'workflow_dispatch'/);
-    assert.match(job, /needs.admission-gate.outputs.admitted == 'true'/);
-    assert.match(job, /runs-on: \[self-hosted, Linux/);
-    assert.match(job, /github.event.repository.default_branch/);
+    assert.match(job, /\n    needs: place\n    if: needs\.place\.outputs\.run == 'true'\n    runs-on: \$\{\{ fromJSON\(needs\.place\.outputs\.linux\) \}\}\n/);
   }
 });
 
@@ -405,9 +1560,10 @@ const requiredWorkflowJobs = (ids = ['clued-cloud-tests', 'ci-suites', 'migratio
     .replaceAll('\r\n', '\n').matchAll(/^  ([a-z][a-z-]+):\n((?:.*\n)*?)(?=^  [a-z][a-z-]+:\n|(?![\s\S]))/gm)]
     .filter(([, id]) => ids.includes(id)));
 
-test('all seven trusted exports use the same three directories and cover their runtime files', () => {
-  const jobs = requiredWorkflowJobs(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'gitleaks', 'trivy', 'contract-placement', 'ci-suites-windows']);
-  assert.equal(jobs.length, 7);
+// 戊′: gitleaks, trivy and contract-placement moved to clued-boarding.yml (hosted, on the PR head), leaving four.
+test('all four trusted exports use the same three directories and cover their runtime files', () => {
+  const jobs = requiredWorkflowJobs(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'ci-suites-windows']);
+  assert.equal(jobs.length, 4);
   for (const [, id, job] of jobs) {
     const trusted = /\n      - name: Export the trusted base[^\n]*\n([\s\S]*?)(?=\n      - )/.exec(job);
     assert.ok(trusted, `${id}: trusted export step`);
@@ -456,7 +1612,7 @@ test('every Linux required job with train-base checks the candidate out with ful
   const text = readFileSync(path.join(ROOT, '.github/workflows/clued-required-tests.yml'), 'utf8').replaceAll('\r\n', '\n');
   const jobs = [...text.matchAll(/^  ([a-z][a-z-]+):\n((?:.*\n)*?)(?=^  [a-z][a-z-]+:\n|(?![\s\S]))/gm)]
     .filter(([, , job]) => job.includes('        id: train-base\n'));
-  assert.deepEqual(jobs.map(([, id]) => id), ['clued-cloud-tests', 'ci-suites', 'migration-verify', 'gitleaks', 'trivy', 'contract-placement']);
+  assert.deepEqual(jobs.map(([, id]) => id), ['clued-cloud-tests', 'ci-suites', 'migration-verify']);
   const depthFor = (value, eventName, ref) => {
     const expression = /^\$\{\{ (.+) \}\}$/.exec(value);
     if (!expression) return value;
@@ -582,13 +1738,15 @@ test('every Node suite runs when any file its tests reach through imports change
     'admission-self-tests': SUITE_COMMANDS['admission-self-tests'][0].argv.filter((arg) => arg.endsWith('.mjs'))
       .map((file) => path.join(ROOT, file)),
   };
+  const missing = [];
   for (const [id, files] of Object.entries(entries)) {
     const reached = closure(files);
     assert.ok(reached.length > files.length, id);
     for (const file of reached) {
-      assert.ok(selectSuites('ci-suites', [file]).suites.includes(id), `${id} reaches ${file}, which does not select it`);
+      if (!selectSuites('ci-suites', [file]).suites.includes(id)) missing.push(`${id} reaches ${file}, which does not select it`);
     }
   }
+  assert.deepEqual(missing, []);
   // The examples the round-2 review found.
   assert.ok(selectSuites('ci-suites', ['scripts/runner/clued-runner-job-started.mjs']).suites.includes('resident-node'));
   assert.ok(selectSuites('ci-suites', ['work/actions-hosted-migration/independent-ci-v1/src/proof.mjs']).suites.includes('admission-self-tests'));
@@ -808,6 +1966,30 @@ test('a node script command takes its script and its test file operands, nothing
 // Every database test, like every other test file, runs in a required suite or is listed in ci-uncovered-tests.json with its
 // kind, reason and Task: check-tests-covered.mjs (its test runs in clued-cloud) checks it; the database exemptions moved there.
 
+test('单独改发布、构建、节点入口或迁移文件都执行真实舰队交付检查', () => {
+  const file = 'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs';
+  assert.ok(productionSchemaFiles().includes(file), file);
+  const fleet = 'work/independent-ci-resident-v1/rollout/fleet';
+  for (const input of [file, 'scripts/ci/clued-fleet-accept.mjs', `${fleet}/publish.mjs`,
+    `${fleet}/delivery-preflight.mjs`, `${fleet}/universal.mjs`, `${fleet}/install.mjs`, `${fleet}/bootstrap.ps1`,
+    'work/independent-ci-resident-v1/src/fleet-self-pull.mjs',
+    'apps/clued-cloud/supabase/migrations/20261127120000_fleet_delivery_seal_v1.sql']) {
+    assert.deepEqual(selectSuites('migration-verify', [input], 'linux').suites, ['production-schema'], input);
+  }
+});
+
+test('单独改 bootstrap 或安装入口会执行 Windows 舰队安装前置检查', () => {
+  const resident = 'work/independent-ci-resident-v1';
+  const testFile = 'rollout/test/fleet-delivery-windows.test.mjs';
+  for (const input of ['rollout/fleet/bootstrap.ps1', 'rollout/fleet/install.mjs', 'windows/install-resident.ps1',
+    'reinstall/launcher/generate.py', testFile]) {
+    const { suites } = selectSuites('ci-suites', [`${resident}/${input}`], 'win32');
+    assert.ok(suites.includes('resident-node'), input);
+  }
+  assert.ok(SUITE_COMMANDS['resident-node'].some(({ cwd, argv }) =>
+    cwd === resident && expandArgv(argv, { cwd: path.join(ROOT, cwd) }).includes(testFile)), testFile);
+});
+
 test('a migration selects the production-schema check; ordinary documentation selects only the application check', (t) => {
   assert.deepEqual(selectSuites('migration-verify', ['apps/clued-cloud/supabase/migrations/20261101000000_x.sql']).suites,
     ['production-schema']);
@@ -820,16 +2002,30 @@ test('a migration selects the production-schema check; ordinary documentation se
     ['production-schema']);
   assert.deepEqual(selectSuites('migration-verify', ['apps/clued-cloud/tests/work-claims-pr-end-release-db.test.mjs']).suites,
     ['production-schema']);
-  for (const file of ['ci-connection-self-db.test.mjs', 'fixtures/ci-connection-self-v1.json']) {
+  for (const replay of TARGET_REPLAYS) {
+    assert.deepEqual(selectSuites('migration-verify', [replay], 'linux').suites, ['production-schema']);
+    assert.deepEqual(selectSuites('migration-verify', [replay], 'win32').suites, []);
+  }
+  for (const file of ['ci-connection-self-db.test.mjs', 'fixtures/ci-connection-self-v1.json',
+    'merge-train-rollout-db.test.mjs', 'merge-train-handover-db.test.mjs', 'merge-train-landing-db.test.mjs',
+    'train-executor-db.test.mjs', 'ci-flaky-quarantine-db.test.mjs', 'train-parallel-bisect-db.test.mjs']) {
     assert.deepEqual(selectSuites('migration-verify', ['apps/clued-cloud/tests/' + file]).suites, ['production-schema']);
   }
   const scanStart = SUITE_COMMANDS['production-schema'].find(({ argv }) => argv[1] === '--test' && argv.includes('{db-concurrency}'));
   assert.equal(scanStart.cwd, 'apps/clued-cloud');
   t.mock.method(os, 'availableParallelism', () => 16);
   assert.deepEqual(expandArgv(scanStart.argv, { cwd: scanStart.cwd }), ['node', '--test', '--test-concurrency=4',
-    'tests/ci-scan-start-native-db.test.mjs', 'tests/ci-scan-start-batch-key-db.test.mjs', 'tests/ci-node-binding-rebind-db.test.mjs',
+    'tests/ci-scan-start-native-db.test.mjs', 'tests/ci-scan-start-batch-key-db.test.mjs', 'tests/fleet-delivery-release-db.test.mjs',
+    'tests/production-schema/fleet-previous-interfaces-g26-db.test.mjs',
+    'tests/production-schema/fleet-previous-interfaces-g29-db.test.mjs',
+    'tests/production-schema/fleet-previous-interfaces-g33-db.test.mjs',
+    'tests/ci-node-binding-rebind-db.test.mjs',
     'tests/ci-connection-self-db.test.mjs', 'tests/binding-role-single-reader-db.test.mjs',
-    'tests/integration-runtime-derivation-db.test.mjs', 'tests/db-security-hygiene-db.test.mjs', 'tests/storage-runtime-authority-db.test.mjs', 'tests/work-claims-pr-end-release-db.test.mjs']);
+    'tests/integration-runtime-derivation-db.test.mjs', 'tests/db-security-hygiene-db.test.mjs',
+    'tests/storage-runtime-authority-db.test.mjs', 'tests/work-claims-pr-end-release-db.test.mjs',
+    'tests/work-claims-handover-activation-db.test.mjs', 'tests/work-claims-handover-execution-db.test.mjs',
+    'tests/merge-train-rollout-db.test.mjs', 'tests/merge-train-handover-db.test.mjs', 'tests/merge-train-landing-db.test.mjs',
+    'tests/train-executor-db.test.mjs', 'tests/ci-flaky-quarantine-db.test.mjs', 'tests/train-parallel-bisect-db.test.mjs']);
   const docs = selectSuites('migration-verify', ['docs/README.md']);
   assert.deepEqual(docs.suites, []);
   assert.match(docs.reason, /no file this check covers changed/);
@@ -915,9 +2111,17 @@ function workflowJobs(text) {
     // runs-on is a self-hosted label list ([self-hosted, Windows, ...]) or one GitHub-hosted image label (windows-2025,
     // ubuntu-24.04): a hosted Windows image is a Windows job too, so it is held to the Windows suites only.
     const runsOn = /\n {4}runs-on: (.+)/.exec(`\n${job}`)?.[1].trim() ?? '';
-    const labels = (/^\[([^\]]+)\]/.exec(runsOn)?.[1] ?? runsOn).split(',').map((label) => label.trim())
+    // 丁′: a route from place is one group of the placement table; its node labels say the platform.
+    const placed = /^\$\{\{ fromJSON\(needs\.place\.outputs\.([a-z_]+)\) \}\}$/.exec(runsOn)?.[1];
+    const labels = (placed ? [...REQUIRED_RUNS_ON[placed].node] : (/^\[([^\]]+)\]/.exec(runsOn)?.[1] ?? runsOn).split(','))
+      .map((label) => label.trim())
       .map((label) => (/^windows-/i.test(label) ? 'Windows' : label));
-    const steps = job.split(/\n {6}- /).slice(1).map((step) => {
+    // A step may be a YAML alias of an anchored step (&prepare-linux-git, task 5f2ab233): it is read as that step.
+    const steps = job.split(/\n {6}- /).slice(1).map((raw) => {
+      const alias = /^\*([A-Za-z0-9_-]+)\s*(?:\n|$)/.exec(raw)?.[1];
+      const at = alias ? text.indexOf(`\n      - &${alias}\n`) : -1;
+      assert.ok(!alias || at >= 0, `alias *${alias} has no anchor`);
+      const step = (alias ? text.slice(at + '\n      - '.length).split(/\n {6}- /)[0] : raw).replace(/^&[A-Za-z0-9_-]+\n {8}/, '');
       const run = /(?:^|\n) {8}run: \|\n((?: {10}.*\n?| *\n)+)/.exec(step)?.[1].replace(/^ {10}/gm, '').trimEnd()
         ?? /(?:^|\n) {8}run: (.+)/.exec(step)?.[1];
       return { text: step, name: /^name: (.+)/.exec(step)?.[1] ?? null, id: /(?:^|\n) {8}id: (\S+)/.exec(step)?.[1] ?? null,
@@ -1015,17 +2219,55 @@ test('the required primaries have no conditional step that a run can skip, excep
     'the clued-cloud-tests job names its suite in the workflow and runs no other: add a new suite to ci-suites');
   assert.deepEqual(Object.keys(SUITES['migration-verify']), ['production-schema'],
     'the migration-verify job names its suite in the workflow and runs no other: add a new suite to ci-suites');
+  const verdict = 'Confirm merge train test failure';
+  // Task 5f2ab233: the declared Git is prepared on a hosted machine only (a node runner has it; the selection's entry
+  // checks it on both). Since 丁′ the execution proof registers neither required-test workflow (task b89cb5ae).
+  const git = { 'Prepare declared Git': "runner.environment == 'github-hosted'" };
   const expected = {
-    'clued-cloud-tests': { 'Install from lockfile': "steps.select.outputs.run_clued_cloud == 'true'",
-      'Lint, ledger, typecheck, build and unit tests': "steps.select.outputs.run_clued_cloud == 'true'" },
-    'ci-suites': {},
-    'migration-verify': { 'Install from lockfile': "steps.select.outputs.run_production_schema == 'true'",
+    'clued-cloud-tests': { ...git, 'Install from lockfile': "steps.select.outputs.run_clued_cloud == 'true'",
+      'Lint, ledger, typecheck, build and unit tests': "steps.select.outputs.run_clued_cloud == 'true'", [verdict]: '>-' },
+    'ci-suites': { ...git, [verdict]: '>-' },
+    'migration-verify': { ...git, 'Install from lockfile': "steps.select.outputs.run_production_schema == 'true'",
       'Verify migrations on the production schema': "steps.select.outputs.run_production_schema == 'true'",
-      'Not affected': "steps.select.outputs.run_production_schema != 'true'" },
+      'Not affected': "steps.select.outputs.run_production_schema != 'true'", [verdict]: '>-' },
   };
   const actual = Object.fromEntries(Object.keys(expected).map((name) => [name, Object.fromEntries(jobs.find((job) => job.name === name)
     .steps.filter((step) => step.run !== undefined && step.condition !== null).map((step) => [step.name, step.condition]))]));
   assert.deepEqual(actual, expected);
+  const workflow = readFileSync(path.join(ROOT, file), 'utf8');
+  const confirmation = /- name: Confirm merge train test failure\n *if: >-\n *\$\{\{ failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n *github\.event_name == 'push' && github\.ref == 'refs\/heads\/clued-train\/staging' \}\}/g;
+  assert.equal([...workflow.matchAll(confirmation)].length, 3);
+});
+
+// 庚′ 尾段 H (PLAN-s6v3-geng-tail-20261201 §3): each job that runs the selection keeps the job's flaky record (FLAKY_RECORD_DIR)
+// as its last step, for the train tick to record (scripts/ci/clued-train-flaky.mjs): kept after a red run, never failing the job,
+// nothing uploaded when nothing was written, named per job and attempt, 7 days.
+test('H every job that runs the selection keeps its flaky record as its last step', () => {
+  const step = [
+    '      - name: Keep the flaky record',
+    '        if: ${{ !cancelled() }}',
+    '        continue-on-error: true',
+    '        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2',
+    '        with:',
+    '          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}',
+    `          path: \${{ runner.temp }}/${selection.FLAKY_RECORD_DIR}`,
+    '          if-no-files-found: ignore',
+    '          retention-days: 7',
+  ].join('\n');
+  const expected = { 'clued-required-tests.yml': ['clued-cloud-tests', 'ci-suites', 'migration-verify'],
+    'clued-required-tests-windows.yml': ['ci-suites-windows'] };
+  for (const [file, names] of Object.entries(expected)) {
+    const text = readFileSync(path.join(ROOT, '.github', 'workflows', file), 'utf8');
+    for (const name of names) {
+      const start = text.indexOf(`\n  ${name}:\n`);
+      assert.ok(start >= 0, `${file} ${name}`);
+      const rest = text.slice(start + 1);
+      const next = rest.slice(1).search(/\n(?:  [a-z][a-z0-9-]*:\n|  #)/);
+      const job = (next < 0 ? rest : rest.slice(0, next + 1)).replace(/\s+$/, '');
+      assert.ok(job.endsWith(`\n${step}`), `${file} ${name}: the last step keeps the flaky record`);
+    }
+    assert.equal(text.split('- name: Keep the flaky record\n').length - 1, names.length, `${file}: only these jobs`);
+  }
 });
 
 test('a missing application dependency fails when the job provided them and is skipped, saying why, when it did not', () => {
@@ -1072,108 +2314,6 @@ test('changed files are unknown without a pull request, a token or a readable li
   assert.equal(await changedFiles({ event: { pull_request: { number: 1 } }, env: {} }), null);
   assert.equal(await changedFiles({ event: { pull_request: { number: 1 } }, env, fetchImpl: async () => { throw new Error('offline'); } }), null);
   assert.deepEqual(await changedFiles({ event: { pull_request: { number: 1 } }, env, fetchImpl: async () => page(['x']) }), ['x']);
-});
-
-// Task 3435f8bf (FABLE-ci-one-round-20261124 3.1): a pull request head behind main's live tip cannot merge under strict,
-// so hosted-required selects nothing for it. The real CLI in a child process, fetch replaced by a loader: the files listing
-// selects suites, the compare answers as BEHIND_FIXTURE_COMPARE says (behind, tip or error).
-const BEHIND_HEAD = 'a'.repeat(40);
-const STALE_BASE = 'b'.repeat(40);
-const BEHIND_LINE = 'head 落后 main 3 个提交：strict 下合不进去，不跑；合入 main 后的 head 会跑';
-
-function selectAs(t, workflow, compare) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-behind-main-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const loader = path.join(dir, 'loader.mjs');
-  writeFileSync(loader, `import { appendFileSync } from 'node:fs';
-    const mode = process.env.BEHIND_FIXTURE_COMPARE;
-    globalThis.fetch = async (url) => {
-      appendFileSync(process.env.BEHIND_FIXTURE_LOG, url + '\\n');
-      if (/\\/pulls\\/1\\/files\\?/.test(url)) return { ok: true, json: async () => [{ filename: 'scripts/ci/retrigger-counter.mjs' }] };
-      if (/\\/compare\\//.test(url)) {
-        if (mode === 'error') return { ok: false, status: 500, json: async () => ({ message: 'fixture error' }) };
-        return { ok: true, json: async () => ({ status: mode === 'behind' ? 'diverged' : 'ahead', ahead_by: 2, behind_by: mode === 'behind' ? 3 : 0 }) };
-      }
-      return { ok: false, status: 404, json: async () => ({}) };
-    };
-  `);
-  const event = path.join(dir, 'event.json');
-  writeFileSync(event, JSON.stringify({ pull_request: { number: 1, head: { sha: BEHIND_HEAD }, base: { ref: 'main', sha: STALE_BASE } } }));
-  const files = Object.fromEntries(['output', 'summary', 'requests'].map((name) => [name, path.join(dir, name)]));
-  for (const file of Object.values(files)) writeFileSync(file, '');
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GITHUB_|CI$|NODE_TEST_CONTEXT$)/.test(key)));
-  Object.assign(env, { GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: event, GITHUB_REPOSITORY: 'fixture/repo', GITHUB_TOKEN: 'fixture',
-    GITHUB_WORKFLOW: workflow, GITHUB_OUTPUT: files.output, GITHUB_STEP_SUMMARY: files.summary,
-    BEHIND_FIXTURE_COMPARE: compare, BEHIND_FIXTURE_LOG: files.requests });
-  const run = spawnSync(process.execPath, ['--import', pathToFileURL(loader).href, path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'),
-    '--check', 'ci-suites'], { cwd: ROOT, env, encoding: 'utf8' });
-  const read = (file) => readFileSync(file, 'utf8');
-  return { status: run.status, stdout: run.stdout, stderr: run.stderr, output: read(files.output), summary: read(files.summary),
-    requests: read(files.requests).split('\n').filter(Boolean) };
-}
-
-// Today's selection, the reference the two "as before" cases are held to: a workflow the rule does not apply to (the
-// self-hosted side keeps selecting by files until the shadow comparison can tell such a skip from a run) never asks.
-function selectionBefore(t) {
-  const before = selectAs(t, 'clued-required-tests', 'behind');
-  assert.equal(before.status, 0, before.stderr);
-  assert.ok(!before.requests.some((url) => url.includes('/compare/')), `the self-hosted side asks for no compare: ${before.requests}`);
-  assert.match(before.output, /^suites=\["retrigger-counter",/m, 'the fixture listing selects suites');
-  return before;
-}
-
-test('hosted-required: a pull request head behind main selects nothing, says why in the log and the summary', (t) => {
-  const behind = selectAs(t, 'hosted-required', 'behind');
-  assert.equal(behind.status, 0, behind.stderr);
-  assert.ok(behind.stdout.includes(BEHIND_LINE), `the log names why nothing runs:\n${behind.stdout}`);
-  assert.ok(behind.summary.includes(BEHIND_LINE), `the job summary names why nothing runs:\n${behind.summary}`);
-  assert.match(behind.summary, /none \(not affected\)/);
-  assert.match(behind.output, /^suites=\[\]$/m);
-  assert.match(behind.output, /^app_deps=\[\]$/m);
-  assert.deepEqual(behind.output.split('\n').filter((line) => line.startsWith('run_') && !line.endsWith('=false')), [],
-    'every suite output is false, so each job takes its existing not-affected path');
-  const compare = behind.requests.filter((url) => url.includes('/compare/'));
-  assert.deepEqual(compare, [`https://api.github.com/repos/fixture/repo/compare/main...${BEHIND_HEAD}`],
-    "main's tip is read live (the branch), never the event's base.sha, which may be old");
-});
-
-test("hosted-required: a head that contains main's tip selects exactly as before", (t) => {
-  const before = selectionBefore(t);
-  const tip = selectAs(t, 'hosted-required', 'tip');
-  assert.equal(tip.status, 0, tip.stderr);
-  assert.ok(tip.requests.some((url) => url.includes('/compare/')), 'the hosted side asks');
-  for (const key of ['stdout', 'output', 'summary']) assert.equal(tip[key], before[key], key);
-});
-
-test('hosted-required: a compare that fails selects exactly as before', (t) => {
-  const before = selectionBefore(t);
-  const failed = selectAs(t, 'hosted-required', 'error');
-  assert.equal(failed.status, 0, failed.stderr);
-  assert.ok(failed.requests.some((url) => url.includes('/compare/')), 'the hosted side asks');
-  for (const key of ['stdout', 'output', 'summary']) assert.equal(failed[key], before[key], key);
-});
-
-test('behind main counts only a clear behind_by above 0 on a hosted-required pull request; anything unread runs as before', async () => {
-  const { behindMain } = selection;
-  const event = { pull_request: { number: 1, head: { sha: BEHIND_HEAD }, base: { ref: 'main', sha: STALE_BASE } } };
-  const env = { GITHUB_EVENT_NAME: 'pull_request', GITHUB_WORKFLOW: 'hosted-required', GITHUB_REPOSITORY: 'o/r', GITHUB_TOKEN: 't' };
-  const answer = (body) => async () => ({ ok: true, json: async () => body });
-  assert.equal(await behindMain({ event, env, fetchImpl: answer({ behind_by: 4 }) }), 4);
-  for (const [why, body] of [['not behind', { behind_by: 0 }], ['no behind_by', {}], ['a string', { behind_by: '4' }],
-    ['negative', { behind_by: -1 }], ['a fraction', { behind_by: 1.5 }], ['not an object', null]]) {
-    assert.equal(await behindMain({ event, env, fetchImpl: answer(body) }), null, why);
-  }
-  assert.equal(await behindMain({ event, env, fetchImpl: async () => ({ ok: false, status: 404 }) }), null, 'an error status');
-  assert.equal(await behindMain({ event, env, fetchImpl: async () => { throw new Error('timeout'); } }), null, 'a throw (timeout, offline)');
-  assert.equal(await behindMain({ event, env, fetchImpl: async () => ({ ok: true, json: async () => { throw new Error('not json'); } }) }), null);
-  const never = async () => { throw new Error('must not ask'); };
-  assert.equal(await behindMain({ event, env: { ...env, GITHUB_EVENT_NAME: 'push' }, fetchImpl: never }), null, 'a push runs as before');
-  assert.equal(await behindMain({ event, env: { ...env, GITHUB_WORKFLOW: 'clued-required-tests' }, fetchImpl: never }), null, 'only hosted-required');
-  assert.equal(await behindMain({ event, env: { ...env, GITHUB_TOKEN: '' }, fetchImpl: never }), null, 'no token');
-  assert.equal(await behindMain({ event: { pull_request: { ...event.pull_request, head: { sha: 'HEAD' } } }, env, fetchImpl: never }), null,
-    'a head that is not a commit id');
-  assert.equal(await behindMain({ event: { pull_request: { ...event.pull_request, base: { sha: STALE_BASE } } }, env, fetchImpl: never }), null,
-    'no base branch');
 });
 
 test('expansions refuse empty test lists and a missing or all-zero base commit', () => {
@@ -1448,6 +2588,15 @@ function candidateSelector(t) {
   change();
   return { root, dir, change };
 }
+// The files a trusted list names, empty, in a fixture checkout: a listed file the checkout lacks fails the suite (f44b11aa).
+function withListedFiles(root, commands) {
+  for (const command of commands) {
+    for (const file of selection.filterCommand(command, command.argv, new Set()).accepts.filter((name) => !/[*?\[\]{}]/.test(name))) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      if (!existsSync(path.join(root, file))) writeFileSync(path.join(root, file), '');
+    }
+  }
+}
 
 // Gap A (FABLE r8 B2): a command a pull request adds to a suite runs in that pull request's required check.
 test('the trusted CLI runs a command added by this PR and its failure fails the suite', (t) => {
@@ -1492,6 +2641,7 @@ test('the trusted CLI runs a command added by this PR and its failure fails the 
 test('candidate commands: no known-failure allowance, nothing outside the checkout, the targeted entry takes them', (t) => {
   const { root, dir, change } = candidateSelector(t);
   const baseline = SUITE_COMMANDS['retrigger-counter'];
+  withListedFiles(root, baseline);
   const extra = { cwd: '.', argv: ['node', '--test', 'scripts/ci/retrigger-counter-extra.test.mjs'], known: 'retrigger-counter' };
   change('retrigger-counter', [...baseline, extra]);
   assert.deepEqual([...selection.requiredCommands('retrigger-counter', root)], [...baseline, { cwd: extra.cwd, argv: extra.argv, expanded: true }]);
@@ -1505,9 +2655,12 @@ test('candidate commands: no known-failure allowance, nothing outside the checko
   assert.throws(() => [...selection.requiredCommands('retrigger-counter', root)], /outside the checkout/);
   change('retrigger-counter', [{ cwd: '.', argv: [] }]);
   assert.throws(() => [...selection.requiredCommands('retrigger-counter', root)], /invalid candidate command/);
-  // A checkout without scripts/ci adds nothing.
+  // A checkout without scripts/ci adds nothing; it lists what this file lists, so a listed file it lacks fails (f44b11aa).
   rmSync(dir, { recursive: true, force: true });
-  assert.deepEqual([...selection.requiredCommands('retrigger-counter', root)], baseline);
+  assert.throws(() => [...selection.requiredCommands('retrigger-counter', root)], selection.ListedFilesMissing);
+  const kept = [{ cwd: '.', argv: ['node', '--test', 'tests/kept.test.mjs'] }];
+  withListedFiles(root, kept);
+  assert.deepEqual([...selection.requiredCommands('retrigger-counter', root, { baseline: kept })], kept);
 });
 
 // As the required check runs: the trusted selector (given) on the candidate checkout, in Actions (no local slot).
@@ -1578,6 +2731,7 @@ test('a test file added to a trusted command list runs alone after the trusted c
 test('an added test file runs without the trusted allowance, which still covers the old files; an added switch runs the whole command', (t) => {
   const { root, change } = candidateSelector(t);
   const [trusted] = SUITE_COMMANDS['admission-self-tests'];
+  withListedFiles(root, [trusted]);
   const added = 'scripts/ci/added.test.mjs';
   const old = trusted.argv[2];
   const middle = [...trusted.argv.slice(0, 4), added, ...trusted.argv.slice(4)];
@@ -1668,6 +2822,7 @@ test('L1 guard: the --test-force-exit command of production-schema and a --switc
     [['node', '--test', '--test-name-pattern=foo', 'scripts/ci/b.test.mjs']]);
   // A file added to that command still runs alone (each side expands its own {db-concurrency}, as the run sees it).
   const { root, change } = candidateSelector(t);
+  withListedFiles(root, [command]);
   const added = 'tests/added-authorization-db.test.mjs';
   const argv = [...command.argv, added];
   change('production-schema', [{ ...command, argv }]);
@@ -1749,7 +2904,7 @@ test('a run is not trusted without its summary, after a signal, or with an exit 
   assert.equal(readReport('{"type":"summary"}\nnot json\n', '').corrupt, true);
 });
 
-test('a known-failure command adds the trusted reporter, warns on known failures and fails on a new one', () => {
+test('a known-failure command adds the trusted reporter, warns on known failures and fails on a new one', (t) => {
   const entry = { file: 'scripts/ci/x.test.mjs', path: ['old a'], fingerprint: 'a'.repeat(16), reason: 'reason' };
   const known = { 'admission-self-tests': [entry] };
   const lines = [];
@@ -1758,7 +2913,9 @@ test('a known-failure command adds the trusted reporter, warns on known failures
   const report = (events) => () => events.map((event) => JSON.stringify(event)).join('\n');
   const abs = (file) => path.join(ROOT, file);
   const summary = { type: 'summary', counts: {}, success: false };
-  const env = { RUNNER_TEMP: os.tmpdir() };
+  // Its own runner temporary directory: in CI os.tmpdir() is the job's RUNNER_TEMP, whose flaky record is the job's (f44b11aa).
+  const env = { RUNNER_TEMP: mkdtempSync(path.join(os.tmpdir(), 'known-reporter-')) };
+  t.after(() => rmSync(env.RUNNER_TEMP, { recursive: true, force: true }));
   assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, known, log: (line) => lines.push(line),
     readReportFile: report([{ type: 'fail', file: abs(entry.file), path: entry.path, fingerprint: entry.fingerprint }, summary]) }), 0);
   assert.ok(seen.includes(`--test-reporter=${pathToFileURL(REPORTER_PATH).href}`));
@@ -1953,12 +3110,14 @@ test('a platform step runs every selected suite, names each result, fails when a
 // The job is read from the workflow GitHub runs (.github/workflows): before step 2 of ADR 0032 there was no such
 // workflow, so nothing published ci-suites-windows and this test could not find the job.
 const WINDOWS_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-required-tests-windows.yml');
+import { REQUIRED_RUNS_ON } from './allocation.mjs';
 function windowsJob() {
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
   const job = text.slice(text.indexOf('\n  ci-suites-windows:\n') + 1);
   const published = /&& '([a-z-]+)' \|\| '[a-z-]+-skipped' \}\}\n/.exec(job)[1];
-  const labels = /\n {4}runs-on: \[([^\]]+)\]\n/.exec(job)[1].split(',').map((label) => label.trim());
-  const [, check, root] = /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected (\S+) --root (\S+)\n {10}exit \$LASTEXITCODE\n/.exec(job);
+  assert.match(job, /\n {4}runs-on: \$\{\{ fromJSON\(needs\.place\.outputs\.windows\) \}\}\n/);
+  const labels = [...REQUIRED_RUNS_ON.windows.node];
+  const [, check, root] = /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected (\S+) --root (\S+)(?: \$\{\{ [^\n]* \}\})?\n {10}\$status = \$LASTEXITCODE\n/.exec(job);
   return { published, platform: labels.includes('Windows') ? 'win32' : 'linux', check, root };
 }
 
@@ -2026,48 +3185,65 @@ test('a change that breaks only on Windows fails ci-suites-windows and passes th
   assert.deepEqual(fixedLines, ['- `powershell-count`: passed\n']);
 });
 
-// The Windows job is the selection's own entry point and nothing else, on a self-hosted Windows runner, behind the
-// same gate job as clued-required-tests.yml, and its name is the check's name only when it runs.
-test('the Windows job of the workflow selects and runs with the trusted selection on a self-hosted Windows runner', () => {
+// The Windows job is the selection's own entry point and nothing else, behind the same place job as
+// clued-required-tests.yml (丁′), and its name is the check's name only when it runs. On a node runner nothing is
+// downloaded; on a hosted machine (place chose it) Node 24 and Python 3.12 are set up first, and only there.
+test('the Windows job of the workflow selects and runs with the trusted selection where place routes it', () => {
   const live = readFileSync(path.join(ROOT, '.github', 'workflows', 'clued-required-tests.yml'), 'utf8');
   assert.ok(!existsSync(path.join(ROOT, 'work', 'ci-required-tests-v1', 'clued-required-tests-windows.candidate.yml')), 'one copy: the workflow');
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
   const between = (source, from, to) => source.slice(source.indexOf(from), source.indexOf(to));
-  assert.equal(between(text, '  admission-gate:\n', '  # One step selects'), between(live, '  admission-gate:\n', '  clued-cloud-tests:\n'),
-    'the registered gate job is that of clued-required-tests.yml, byte for byte; only Linux has lost-run dispatch');
-  const job = text.slice(text.indexOf('  ci-suites-windows:\n'));
-  assert.match(job, /&& 'ci-suites-windows' \|\| 'ci-suites-windows-skipped' \}\}\n {4}needs: admission-gate\n/);
-  const labels = /\n {4}runs-on: \[([^\]]+)\]\n/.exec(job)[1].split(',').map((label) => label.trim());
+  assert.equal(between(text, '  place:\n', '\n\n  # One step selects'), between(live, '  place:\n', '\n\n  clued-cloud-tests:\n'),
+    'the place job is that of clued-required-tests.yml, byte for byte');
+  const job = text.slice(text.indexOf('  ci-suites-windows:\n'), text.indexOf('\n  # The required check ci-suites-windows'));
+  assert.match(job, /\n {4}name: \$\{\{ format\('ci-suites-windows-shard-\{0\}', matrix\.shard\) \}\}\n {4}needs: place\n/);
+  const labels = [...REQUIRED_RUNS_ON.windows.node];
   for (const label of ['self-hosted', 'Windows', 'trust-internal', 'cap-node24', 'cap-python312']) assert.ok(labels.includes(label), label);
-  assert.ok(!labels.includes('Linux') && !/ubuntu|windows-latest/.test(job), 'no Linux route and no GitHub-hosted runner');
-  assert.match(job, /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected ci-suites --root candidate\n {10}exit \$LASTEXITCODE\n/);
-  // Resolve the base, export its trusted files locally, and run the selection's own entry point.
+  assert.ok(!labels.includes('Linux'), 'no Linux route');
+  assert.equal(REQUIRED_RUNS_ON.windows.hosted, 'windows-2025');
+  assert.match(job, /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected ci-suites --root candidate \$\{\{ strategy\.job-total > 1 && format\('--shard \{0\}\/\{1\}', matrix\.shard, strategy\.job-total\) \|\| '' \}\}\n {10}\$status = \$LASTEXITCODE\n[\s\S]*? {10}exit \$status\n/);
+  assert.match(job, /"terminal_\$\{\{ matrix\.shard \}\}=\$\(\$status -eq 86\)"/);
+  // Resolve the base, export its trusted files locally, on a hosted machine prepare the declared Git and warm the
+  // analysis cache as hosted-required.yml does (task 5f2ab233), and run the selection's own entry point.
   assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}run: /g)].map((m) => m[1]),
     ['Resolve push baseline before loading trusted commands', 'Export the trusted base (selection and commands)',
-      'Select and run the suites declared for Windows'], 'only the trusted selection flow runs');
-  assert.doesNotMatch(job, /continue-on-error|setup-node|npm /);
+      'Prepare declared Git', 'Warm the default PowerShell module analysis cache',
+      'Select and run the suites declared for Windows', 'Confirm merge train test failure'], 'only the trusted selection flow runs');
+  assert.match(job, /failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n\s+github\.event_name == 'push' && github\.ref == 'refs\/heads\/clued-train\/staging'/);
+  // Only the auxiliary steps may fail without failing the job: the cache warm-up and keeping the flaky record (庚′ 尾段).
+  assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}continue-on-error: true\n/g)].map((m) => m[1]),
+    ['Warm the default PowerShell module analysis cache', 'Keep the flaky record']);
+  assert.equal(job.split('continue-on-error').length, 3, 'continue-on-error only on those two steps');
+  assert.doesNotMatch(job, /npm /);
+  const setups = [...job.matchAll(/\n {6}- name: (Set up [^\n]+)\n {8}if: ([^\n]+)\n {8}uses: (actions\/setup-(?:node|python)@)/g)];
+  assert.deepEqual(setups.map((m) => [m[2], m[3]]), [["runner.environment == 'github-hosted'", 'actions/setup-node@'],
+    ["runner.environment == 'github-hosted'", 'actions/setup-python@']], 'set up only on a hosted machine');
+  assert.equal([...job.matchAll(/actions\/setup-/g)].length, 2);
 });
 
 // D6 N1: ci-suites-windows is a required check on main, and the train lands only when every required check
 // succeeded on S. The Windows workflow therefore runs on the train App's push to clued-train/staging under its
 // own name, exactly as clued-required-tests.yml does (ADR 0018 §8; ADR 0032 "counted the same way").
-test('bors staging, Windows side: the train App push to clued-train/staging publishes ci-suites-windows', () => {
+test('bors staging, Windows side: the train App push to clued-train/staging publishes ci-suites-windows', async () => {
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
-  assert.match(text, /\n {2}push:\n {4}branches: \[main, clued-train\/staging\]\n/);
-  assert.match(text, /group:.*github\.ref == 'refs\/heads\/clued-train\/staging' && github\.sha/);
-  assert.match(text, /cancel-in-progress: \$\{\{ github.event_name == 'pull_request' \}\}/);
-  const job = text.slice(text.indexOf('\n  ci-suites-windows:\n') + 1);
-  const expr = field => job.match(new RegExp(`^    ${field}: >-\\n([\\s\\S]*?)(?=^    [a-z])`, 'm'))[1]
-    .trim().replace(/^\$\{\{\s*|\s*\}\}$/g, '').replaceAll('needs.admission-gate', "needs['admission-gate']");
-  const evaluate = (field, change = {}, admitted = 'true') => Function('github', 'needs', `return (${expr(field)});`)(
-    { event_name: 'push', ref: 'refs/heads/clued-train/staging', actor: 'clued-ci-checks-turing-20261018[bot]',
-      repository: 'o/r', repository_owner: 'o', event: { pull_request: { base: {}, head: { repo: {} } } }, ...change },
-    { 'admission-gate': { outputs: { admitted } } });
-  for (const [change, admitted, allowed] of [[{}, 'true', true], [{ actor: 'owner' }, 'true', false],
-    [{ ref: 'refs/heads/clued-train/staging.tmp' }, 'true', false], [{ event_name: 'schedule' }, 'true', false],
-    [{}, 'false', false], [{ ref: 'refs/heads/main' }, 'true', true], [{ ref: 'refs/heads/main', actor: 'o' }, 'true', true]]) {
-    assert.equal(Boolean(evaluate('if', change, admitted)), allowed, JSON.stringify([change, admitted]));
-    assert.equal(evaluate('name', change, admitted), allowed ? 'ci-suites-windows' : 'ci-suites-windows-skipped');
+  assert.match(text, /\non:\n {2}push:\n {4}branches: \[main, clued-train\/staging, clued-train\/staging-hosted\]\n\n/);
+  assert.match(text, /group:.*startsWith\(github\.ref, 'refs\/heads\/clued-train\/'\) && github\.sha/);
+  assert.match(text, /\n  cancel-in-progress: false\n/);
+  const job = text.slice(text.indexOf('\n  ci-suites-windows-verdict:\n') + 1);
+  const field = (name) => job.match(new RegExp(`^    ${name}: (.*)$`, 'm'))[1].replace(/^\$\{\{\s*|\s*\}\}$/g, '');
+  const evaluate = (name, run) => Function('needs', 'always', `return (${field(name)});`)({ place: { outputs: { run } } }, () => true);
+  for (const run of ['true', 'false']) {
+    assert.equal(Boolean(evaluate('if', run)), run === 'true');
+    assert.equal(evaluate('name', run), run === 'true' ? 'ci-suites-windows' : 'ci-suites-windows-skipped');
+  }
+  // place decides run: main pushes, and S pushed by a train login (TRAIN_LOGINS); nothing else.
+  const { eligible } = await import('./clued-place.mjs');
+  for (const [change, allowed] of [[{}, true], [{ actor: 'clued-admission[bot]' }, true], [{ actor: 'owner' }, false],
+    [{ ref: 'refs/heads/clued-train/staging.tmp' }, false], [{ event: 'schedule' }, false],
+    [{ ref: 'refs/heads/clued-train/staging-hosted' }, true], [{ ref: 'refs/heads/clued-train/staging-hosted', actor: 'owner' }, false],
+    [{ ref: 'refs/heads/main' }, true], [{ ref: 'refs/heads/main', actor: 'o' }, true]]) {
+    assert.equal(eligible({ event: 'push', ref: 'refs/heads/clued-train/staging', actor: 'clued-ci-checks-turing-20261018[bot]', ...change }),
+      allowed, JSON.stringify(change));
   }
 });
 
@@ -2096,8 +3272,10 @@ test('bors staging, Windows side: T is resolved on main before the trusted selec
 // it does on the runner: its own script, its own shell, a real Git checkout whose origin/main is T and holds this
 // change's scripts/ci/ci-base.mjs and runner hook (the step loads both from main).
 const LINUX_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-required-tests.yml');
+// 戊′: gitleaks and contract-placement are clued-boarding.yml's (on the PR head); its trivy resolves no base.
+const BOARDING_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-boarding.yml');
 const BASELINE_JOBS = [[LINUX_WORKFLOW, 'clued-cloud-tests'], [LINUX_WORKFLOW, 'ci-suites'], [LINUX_WORKFLOW, 'migration-verify'],
-  [LINUX_WORKFLOW, 'gitleaks'], [LINUX_WORKFLOW, 'trivy'], [LINUX_WORKFLOW, 'contract-placement'],
+  [BOARDING_WORKFLOW, 'gitleaks'], [BOARDING_WORKFLOW, 'contract-placement'],
   [WINDOWS_WORKFLOW, 'ci-suites-windows']];
 function baselineStep(file, id) {
   const text = readFileSync(file, 'utf8');
@@ -2414,7 +3592,7 @@ test('run-files 5: validators, lint, typecheck and build are skipped; the test r
   assert.ok(!kept.args.includes('tests/production-schema-drift.test.mjs'));
 });
 
-test('run-files 6: known failures count only for the named files', () => {
+test('run-files 6: known failures count only for the named files', (t) => {
   const a = 'scripts/ci/clued-work-admission.test.mjs';
   const b = 'scripts/ci/merge-admission-policy.test.mjs';
   const entry = (file) => ({ file, path: ['old'], fingerprint: '2'.repeat(16), reason: 'r' });
@@ -2423,13 +3601,16 @@ test('run-files 6: known failures count only for the named files', () => {
   const report = (events) => () => events.map((event) => JSON.stringify(event)).join('\n');
   const abs = (file) => path.join(ROOT, file);
   const lines = [];
+  // Its own runner temporary directory, not the job's (f44b11aa).
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'run-files-6-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
   const first = spawnRecorder(0);
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: os.tmpdir() }, spawn: first.spawn, known, files: [a],
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, spawn: first.spawn, known, files: [a],
     log: (line) => lines.push(line), readReportFile: report([{ type: 'pass', file: abs(a), path: ['old'] }, summary]) }), 0);
   assert.ok(first.calls[0].args.includes(a) && !first.calls[0].args.includes(b));
   assert.ok(!lines.some((line) => line.includes(b)), 'the entry of the file that did not run is not reported');
   const second = spawnRecorder(1);
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: os.tmpdir() }, spawn: second.spawn, known, files: [a], log,
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, spawn: second.spawn, known, files: [a], log,
     readReportFile: report([{ type: 'fail', file: abs(a), path: ['new one'], fingerprint: '3'.repeat(16) }, summary]) }), 1);
 });
 
@@ -2468,6 +3649,46 @@ test('run-files 9: the named test file decides the exit code in a real run', asy
   const green = start('green', { mode: '--run-files', body: 'process.exitCode = 0;\n' });
   assert.deepEqual(await green.done, [0, null]);
   assert.match(green.output(), /不是套件结论/);
+});
+
+// The base is the commit read when the run starts (CI_BASE_SHA: plan.base). Another worktree's fetch moves the shared
+// refs/remotes/origin/main while the tests run; that is not an input of this run and must not turn a result into exit 2.
+const fixtureCommitIdentity = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid'];
+const advanceOriginMain = (root) => {
+  const next = fixtureGit(root, ...fixtureCommitIdentity, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'fetched main');
+  fixtureGit(root, 'update-ref', 'refs/remotes/origin/main', next);
+};
+
+for (const onlyNamed of [false, true]) {
+  test(`run-files 9a${onlyNamed ? ' --only-named' : ''}: origin/main fetched forward during the run keeps the test result`,
+    { skip: onlyNamed && process.platform !== 'win32' }, async (t) => {
+      const start = slotFixture(t);
+      for (const [name, fail, code] of [['main-moved-green', false, 0], ['main-moved-red', true, 1]]) {
+        const run = start(name + (onlyNamed ? '-only' : ''), { mode: '--run-files', onlyNamed, fail });
+        await waitForSlotFixture(run, run.ready);
+        advanceOriginMain(run.root);
+        run.release();
+        assert.deepEqual(await run.done, [code, null], run.output());
+        assert.doesNotMatch(run.output(), /输入已变/);
+      }
+    });
+}
+
+test('run-files 9b: HEAD moved, named bytes changed or a file added during the run still exits 2', async (t) => {
+  const start = slotFixture(t);
+  const changes = {
+    'head-moved': (root) => fixtureGit(root, ...fixtureCommitIdentity, 'commit', '--quiet', '--no-gpg-sign', '--allow-empty', '-m', 'moved'),
+    'bytes-changed': (root) => fixtureWrite(root, 'scripts/ci/retrigger-counter.test.mjs', '// changed\n'),
+    'file-added': (root) => fixtureWrite(root, 'scripts/ci/added-during-run.txt', 'new\n'),
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const run = start(name, { mode: '--run-files' });
+    await waitForSlotFixture(run, run.ready);
+    change(run.root);
+    run.release();
+    assert.deepEqual(await run.done, [2, null], name + '\n' + run.output());
+    assert.match(run.output(), /输入已变，请重算/, name);
+  }
 });
 
 test('run-files 10: only the named file of a multi-file suite reaches the worker and runs', async (t) => {
@@ -2512,11 +3733,11 @@ test('run-files 11: a local run links the application dependencies a fresh check
 test('run-files 12: a refused file names the suite that runs it or why none does; a check name names its suites', async () => {
   const lines = [];
   const db = 'apps/clued-cloud/tests/storage-semantic-recovery-db.test.mjs';
-  const uncovered = 'apps/clued-cloud/tests/work-claims-handover-execution-db.test.mjs';
+  const uncovered = 'apps/clued-cloud/tests/work-claims-ci-queue-assist-db.test.mjs';
   assert.equal(await selection.runSuite('clued-cloud', { root: ROOT, env: {}, log: (line) => lines.push(line), files: [db, uncovered] }), 2);
   const text = lines.join('\n');
   assert.match(text, new RegExp(`--run-files production-schema ${db}`));
-  assert.match(text, /work-claims-handover-execution-db\.test\.mjs: no required suite runs it \(scripts\/ci\/ci-uncovered-tests\.json/);
+  assert.match(text, /work-claims-ci-queue-assist-db\.test\.mjs: no required suite runs it \(scripts\/ci\/ci-uncovered-tests\.json/);
   const check = spawnSync(process.execPath, ['scripts/ci/ci-required-selection.mjs', '--run-files', 'migration-verify', db],
     { cwd: ROOT, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '' } });
   assert.equal(check.status, 2);
@@ -2713,11 +3934,14 @@ test('--shard: heavy files in different commands stay below the modeled shard li
   const id = 'retrigger-counter';
   const original = SUITE_COMMANDS[id];
   t.after(() => { SUITE_COMMANDS[id] = original; });
+  // Files the checkout has (a listed file it lacks fails the suite, f44b11aa); the spawn only records.
+  const [first, second, light] = ['scripts/ci/ci-required-selection-lanes.test.mjs', 'scripts/ci/ci-required-selection-timeout.test.mjs',
+    'scripts/ci/retrigger-counter.test.mjs'];
   SUITE_COMMANDS[id] = [
-    { cwd: '.', argv: ['node', '--test', 'first.test.mjs', 'light.test.mjs'] },
-    { cwd: '.', argv: ['node', '--test', 'second.test.mjs'] },
+    { cwd: '.', argv: ['node', '--test', first, light] },
+    { cwd: '.', argv: ['node', '--test', second] },
   ];
-  const weights = { 'first.test.mjs': 100, 'second.test.mjs': 100, 'light.test.mjs': 1 };
+  const weights = { [first]: 100, [second]: 100, [light]: 1 };
   const shardSecondsFile = path.join(temp, 'table.json');
   writeFileSync(shardSecondsFile, JSON.stringify(weights));
   const loads = [];
@@ -2856,12 +4080,21 @@ test('--shard takes i/n with 1 <= i <= n, splits --run-selected only and runs on
   const cli = (...args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), ...args],
     { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '' } });
   for (const [args, message] of [[['--run-selected', 'ci-suites', '--shard', '3/2'], /--shard takes i\/n/],
-    [['--run', 'retrigger-counter', '--shard', '1/2'], /--shard goes with --run-selected only/],
+    [['--run', 'retrigger-counter', '--shard', '1/2'], /--shard runs only in a CI job/],
     [['--run-selected', 'ci-suites', '--shard', '1/2'], /--shard runs only in a CI job/]]) {
     const result = cli(...args);
     assert.equal(result.status, 2, `${args.join(' ')}: ${result.stdout}${result.stderr}`);
     assert.match(result.stderr, message);
   }
+  // PLAN-affected-whole-suite-timeout-20261203 §二 2：上车门的整跑项用 --run <suite> --shard i/n 拆开跑。CI 作业里它过了 --shard 的
+  // 入口检查，停在后面的基线检查（这里不给 CI_BASE_SHA），不再报 --shard 只配 --run-selected。
+  const ciEnv = { ...process.env, GITHUB_ACTIONS: 'true' };
+  delete ciEnv.CI_BASE_SHA;
+  const inCi = spawnSync(process.execPath, [path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), '--run', 'retrigger-counter', '--shard', '1/2'],
+    { encoding: 'utf8', env: ciEnv });
+  assert.equal(inCi.status, 2, `${inCi.stdout}${inCi.stderr}`);
+  assert.doesNotMatch(inCi.stdout + inCi.stderr, /goes with --run-selected only/);
+  assert.match(inCi.stdout, /CI_BASE_SHA/);
 });
 
 // Review of f574bab16 (REVIEW-hosted-speed-b3-20261124). Each shard selects on its own: one whose list of changed files
@@ -3019,6 +4252,7 @@ test('--shard: a shard that stops at a failure stops only that suite there; ever
 test('--shard: the test files and the command a pull request adds to a suite are split as the trusted ones are', async (t) => {
   const { root, change } = candidateSelector(t);
   const baseline = SUITE_COMMANDS['retrigger-counter'];
+  withListedFiles(root, baseline);
   change('retrigger-counter', [{ cwd: '.', argv: [...baseline[0].argv, 'scripts/ci/extra-a.test.mjs', 'scripts/ci/extra-b.test.mjs',
     'scripts/ci/extra-c.test.mjs'] }, { cwd: 'scripts/ci', argv: ['node', '-e', 'process.exit(0)'] }]);
   const commands = [...selection.requiredCommands('retrigger-counter', root)];
@@ -3038,6 +4272,163 @@ test('--shard: the test files and the command a pull request adds to a suite are
     }
     if (total === 1) assert.deepEqual(ran, plan);
     assert.deepEqual(shardUnits(ran).sort(), shardUnits(plan).sort(), `${total} shards`);
+  }
+});
+
+// Task f44b11aa (PLAN-train-missing-file-undetermined-20261203 §2 缺陷 1, 块 A): a file of the trusted list that the candidate's
+// checkout lacks is decided once, where the commands come from, before any command starts: in every shard and serially alike.
+// Removed from the candidate's own list too, it is left out with a notice; still listed there, the suite fails and starts nothing.
+// Real node runs the fixture's test files; the trusted list is this file's, with one fixture suite added for the test.
+const UNDET_ID = 'undet-a-fixture';
+const UNDET_FILES = ['scripts/ci/undet-a.test.mjs', 'scripts/ci/undet-b.test.mjs', 'scripts/ci/undet-c.test.mjs'];
+const UNDET_MISSING = UNDET_FILES[2];
+const UNDET_SHA = 'c'.repeat(40);
+const UNDET_STAGING = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/clued-train/staging', GITHUB_SHA: UNDET_SHA,
+  CLUED_TRAIN_TERMINAL_EXIT: '1' };
+function undetFixture(t, { trusted = [{ cwd: '.', argv: ['node', '--test', ...UNDET_FILES] }], candidate, present }) {
+  const { root, change } = candidateSelector(t);
+  assert.equal(Object.hasOwn(SUITE_COMMANDS, UNDET_ID), false);
+  SUITE_COMMANDS[UNDET_ID] = trusted;
+  t.after(() => { delete SUITE_COMMANDS[UNDET_ID]; });
+  change(UNDET_ID, candidate);
+  for (const file of present) writeFileSync(path.join(root, file), "import test from 'node:test';\ntest('passes', () => {});\n");
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'undet-a-run-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  // The missing file alone outweighs the others: by these seconds it is a shard of its own whenever there are two or more.
+  const shardSecondsFile = path.join(temp, 'ci-shard-seconds.json');
+  writeFileSync(shardSecondsFile, JSON.stringify({ [UNDET_FILES[0]]: 1, [UNDET_FILES[1]]: 1, [UNDET_MISSING]: 100 }));
+  const own = Object.fromEntries(Object.entries(childEnv()).filter(([name]) =>
+    !/^(GITHUB_|CI_|CLUED_CI_|CLUED_TRAIN_|CLUED_SHARD_)/.test(name) && name !== 'RUNNER_TEMP'));
+  const recorder = () => {
+    const lines = [];
+    const started = [];
+    const spawn = (command, args, options) => {
+      started.push(args.filter((arg) => !arg.startsWith('--test-reporter')));
+      return spawnSync(command, args, { ...options, stdio: options.stdio === 'inherit' ? 'pipe' : options.stdio });
+    };
+    return { lines, started, spawn, log: (line) => lines.push(String(line)) };
+  };
+  const result = ({ lines, started }, status) => ({ status, started, out: lines.join('\n') });
+  // Serially, or one shard planned by executeSuite itself (the candidate entry's --run --shard).
+  const run = (shard = null, extra = {}) => {
+    const r = recorder();
+    const env = { ...own, CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp, ...extra };
+    return result(r, executeSuite(UNDET_ID, { root, env, log: r.log, spawn: r.spawn, platform: process.platform, known: {}, shardSecondsFile,
+      ...(shard ? { shard } : {}) }));
+  };
+  // One shard of a CI job: runSelected plans every suite's shards, then runs this one's part.
+  const runShard = async (shard, extra = {}) => {
+    const r = recorder();
+    const env = { ...own, CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp, ...extra };
+    const status = await runSelected([UNDET_ID], { root, env, log: r.log, summary: () => {}, shard, shardSecondsFile, platform: hostPlatform(),
+      run: (id, options) => executeSuite(id, { ...options, spawn: r.spawn, platform: process.platform, known: {} }) });
+    return result(r, status);
+  };
+  return { root, run, runShard };
+}
+const ranFile = (started, file) => started.some((argv) => argv.includes(file));
+const SHARD_TOTALS = [1, 4, 7];
+
+test('f44b11aa 1: a test file the candidate removed from its checkout and its list does not run, in any shard; a notice names it', async (t) => {
+  const fixture = undetFixture(t, { candidate: [{ cwd: '.', argv: ['node', '--test', UNDET_FILES[0], UNDET_FILES[1]] }],
+    present: UNDET_FILES.slice(0, 2) });
+  const notice = new RegExp(`::notice title=${UNDET_ID}::${UNDET_MISSING.replaceAll('.', '\\.')}`);
+  const serial = fixture.run();
+  assert.equal(serial.status, 0, serial.out);
+  assert.equal(ranFile(serial.started, UNDET_MISSING), false, serial.out);
+  assert.ok(ranFile(serial.started, UNDET_FILES[0]) && ranFile(serial.started, UNDET_FILES[1]), serial.out);
+  assert.match(serial.out, notice);
+  for (const total of SHARD_TOTALS) {
+    const ran = [];
+    for (let index = 1; index <= total; index += 1) {
+      const self = fixture.run({ index, total });
+      for (const one of [self, await fixture.runShard({ index, total })]) {
+        const where = `shard ${index}/${total}\n${one.out}`;
+        assert.equal(one.status, 0, where);
+        assert.equal(ranFile(one.started, UNDET_MISSING), false, where);
+        assert.match(one.out, notice, where);
+      }
+      ran.push(...self.started);
+    }
+    // Every file still listed runs once across the shards.
+    assert.deepEqual(UNDET_FILES.slice(0, 2).map((file) => ran.filter((argv) => argv.includes(file)).length), [1, 1], `${total} shards`);
+  }
+});
+
+test('f44b11aa 2: a test file the candidate\'s list still names but its checkout lacks fails every shard and the serial run, starting nothing', async (t) => {
+  const fixture = undetFixture(t, { candidate: [{ cwd: '.', argv: ['node', '--test', ...UNDET_FILES] }], present: UNDET_FILES.slice(0, 2) });
+  const refused = (one, where) => {
+    assert.notEqual(one.status, 0, where);
+    assert.deepEqual(one.started, [], `no command starts: ${where}`);
+    assert.match(one.out, new RegExp(`::error title=${UNDET_ID}::.*${UNDET_MISSING.replaceAll('.', '\\.')}`), where);
+  };
+  const serial = fixture.run();
+  refused(serial, `serial\n${serial.out}`);
+  for (const total of SHARD_TOTALS) {
+    for (let index = 1; index <= total; index += 1) {
+      for (const one of [fixture.run({ index, total }), await fixture.runShard({ index, total })]) refused(one, `shard ${index}/${total}\n${one.out}`);
+    }
+  }
+  // Every missing file is named at once.
+  rmSync(path.join(fixture.root, UNDET_FILES[1]));
+  const both = fixture.run();
+  refused(both, both.out);
+  assert.match(both.out, new RegExp(`${UNDET_FILES[1].replaceAll('.', '\\.')}.*${UNDET_MISSING.replaceAll('.', '\\.')}`), both.out);
+});
+
+test('f44b11aa 3: on the train\'s staging branch that missing file is a terminal test failure (86) with the train failure line', async (t) => {
+  const fixture = undetFixture(t, { candidate: [{ cwd: '.', argv: ['node', '--test', ...UNDET_FILES] }], present: UNDET_FILES.slice(0, 2) });
+  const line = `::error title=Merge train test failure::${UNDET_ID} ${UNDET_SHA}`;
+  const runs = [['serial', fixture.run(null, UNDET_STAGING)]];
+  for (const total of SHARD_TOTALS) {
+    for (let index = 1; index <= total; index += 1) {
+      runs.push([`shard ${index}/${total}`, fixture.run({ index, total }, UNDET_STAGING)],
+        [`job shard ${index}/${total}`, await fixture.runShard({ index, total }, UNDET_STAGING)]);
+    }
+  }
+  for (const [where, one] of runs) {
+    assert.equal(one.status, 86, `${where}\n${one.out}`);
+    assert.deepEqual(one.started, [], where);
+    assert.ok(one.out.split('\n').includes(line), `${where}\n${one.out}`);
+  }
+});
+
+test('f44b11aa 4: a command whose files the candidate all removed, with the command, does not start; the suite\'s other commands run', (t) => {
+  const fixture = undetFixture(t, {
+    trusted: [{ cwd: '.', argv: ['node', '--test', UNDET_FILES[0], UNDET_FILES[1]] }, { cwd: '.', argv: ['node', '--test', UNDET_MISSING] }],
+    candidate: [{ cwd: '.', argv: ['node', '--test', UNDET_FILES[0], UNDET_FILES[1]] }], present: UNDET_FILES.slice(0, 2) });
+  const serial = fixture.run();
+  assert.equal(serial.status, 0, serial.out);
+  assert.deepEqual(serial.started.map((argv) => argv.slice(-2)), [UNDET_FILES.slice(0, 2)], serial.out);
+  assert.match(serial.out, new RegExp(`::notice title=${UNDET_ID}::.*${UNDET_MISSING.replaceAll('.', '\\.')}`));
+});
+
+// The flaky record is the run's: without GITHUB_RUN_ID the reader (clued-train-flaky.mjs) drops every line, so none is written.
+test('f44b11aa 5: a failed test is recorded only with GITHUB_RUN_ID', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'undet-a-flaky-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = 'tests/undet-fails.test.mjs';
+  mkdirSync(path.join(root, 'tests'));
+  writeFileSync(path.join(root, file), "import test from 'node:test';\ntest('fails', () => { throw new Error('red'); });\n");
+  assert.equal(Object.hasOwn(SUITE_COMMANDS, UNDET_ID), false);
+  SUITE_COMMANDS[UNDET_ID] = [{ cwd: '.', argv: ['node', '--test', file] }];
+  t.after(() => { delete SUITE_COMMANDS[UNDET_ID]; });
+  const own = Object.fromEntries(Object.entries(childEnv()).filter(([name]) =>
+    !/^(GITHUB_|CI_|CLUED_CI_|CLUED_TRAIN_|CLUED_SHARD_)/.test(name) && name !== 'RUNNER_TEMP'));
+  const quiet = (command, args, options) => spawnSync(command, args, { ...options, stdio: 'pipe' });
+  for (const runId of [undefined, '123']) {
+    const temp = mkdtempSync(path.join(root, 'runner-temp-'));
+    const env = { ...own, CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp, ...(runId ? { GITHUB_RUN_ID: runId } : {}) };
+    const lines = [];
+    assert.equal(executeSuite(UNDET_ID, { root, env, log: (line) => lines.push(String(line)), spawn: quiet, platform: process.platform, known: {} }), 1,
+      lines.join('\n'));
+    const dir = path.join(temp, selection.FLAKY_RECORD_DIR);
+    if (!runId) {
+      assert.equal(existsSync(dir), false, lines.join('\n'));
+      continue;
+    }
+    const records = readdirSync(dir).flatMap((name) => readFileSync(path.join(dir, name), 'utf8').split('\n').filter(Boolean).map((text) => JSON.parse(text)));
+    assert.ok(records.length > 0 && records.every((record) => record.kind === 'failed' && record.run_id === runId), JSON.stringify(records));
   }
 });
 
@@ -3151,7 +4542,7 @@ test('--shard by seconds: the checked-in table spreads resident-node over 4 shar
   assert.ok(Math.max(...loads) <= bound, `table seconds per shard ${loads}, bound ${bound}`);
 });
 
-test('ci-shard-seconds.json is the writer\'s output: repository path -> whole seconds >= 3, keys sorted', () => {
+test('ci-shard-seconds.json is the writer\'s output: repository path -> whole seconds >= 1, keys sorted', () => {
   const text = readFileSync(selection.SHARD_SECONDS_PATH, 'utf8');
   const data = JSON.parse(text);
   assert.ok(data && typeof data === 'object' && !Array.isArray(data));
@@ -3159,7 +4550,7 @@ test('ci-shard-seconds.json is the writer\'s output: repository path -> whole se
   assert.deepEqual(keys, [...keys].sort(), 'keys sorted');
   for (const [file, seconds] of Object.entries(data)) {
     assert.match(file, /^(?!\/)[^\\]+$/, `${file}: a repository path with forward slashes`);
-    assert.ok(Number.isSafeInteger(seconds) && seconds >= 3, `${file}: ${seconds}`);
+    assert.ok(Number.isSafeInteger(seconds) && seconds >= 1, `${file}: ${seconds}`);
   }
   assert.equal(text, `${JSON.stringify(data, null, 2)}\n`, 'written as --write-shard-seconds writes it');
   // It is read only by --shard: neither every-suite selection nor the local selector files name it.
@@ -3218,7 +4609,7 @@ test('--shard by seconds: a listing command says how much of the table it hit an
   assert.match(lines[0], /^admission-self-tests: shard 1\/1; 按秒数分片，表 3 条（[0-9a-f]{12}）$/);
 });
 
-test('--write-shard-seconds: the median of each file\'s samples in the shard logs, under 3 seconds dropped, keys sorted', (t) => {
+test('--write-shard-seconds: the median of each file\'s samples in the shard logs, at least 1 second, keys sorted', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const one = path.join(temp, 'shard-1.log');
@@ -3230,11 +4621,11 @@ test('--write-shard-seconds: the median of each file\'s samples in the shard log
     'resident-node: shard-seconds {"w/z.test.mjs":20}'].join('\n'));
   const out = path.join(temp, 'table.json');
   writeFileSync(out, '{"old/gone.test.mjs":50}\n');
-  const expected = '{\n  "s/c.test.mjs": 3,\n  "w/d.test.mjs": 5,\n  "w/z.test.mjs": 20\n}\n';
+  const expected = '{\n  "s/c.test.mjs": 3,\n  "w/b.test.mjs": 2,\n  "w/d.test.mjs": 5,\n  "w/z.test.mjs": 20\n}\n';
   const lines = [];
   assert.equal(selection.writeShardSeconds([one, two], { file: out, log: (line) => lines.push(line) }), 0);
   assert.equal(readFileSync(out, 'utf8'), expected);
-  assert.match(lines.join('\n'), /3 keys written/);
+  assert.match(lines.join('\n'), /4 keys written/);
   // Nothing to write from (no shard-seconds line, an unreadable log, no log): the table stays as it was.
   const none = path.join(temp, 'none.log');
   writeFileSync(none, 'resident-node: shard 1/4\n');
@@ -3286,7 +4677,8 @@ test('the reporter uses the file wall clock ahead of the sum of its tests', asyn
 test('--write-shard-seconds takes the median of three whole-command samples', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-whole-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
-  const key = 'runner-budget-policy (.) python3 scripts/ci/validate_runner_budget_policy.py';
+  // The key spells the interpreter python on every host; the step below declares python3 (the Linux spelling).
+  const key = 'runner-budget-policy (.) python scripts/ci/validate_runner_budget_policy.py';
   const logs = [8, 40, 12].map((seconds, index) => {
     const file = path.join(temp, `round-${index}.log`);
     writeFileSync(file, `runner-budget-policy: whole-seconds ${JSON.stringify({ [key]: seconds })}\n`);
@@ -3318,8 +4710,15 @@ test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget
   }
   assert.deepEqual(PREPUSH_COMMANDS[0], { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] });
   const budget = SUITE_COMMANDS['runner-budget-policy'];
-  assert.equal(PREPUSH_COMMANDS.length, 1 + budget.length);
+  assert.equal(PREPUSH_COMMANDS.length, 2 + budget.length);
   budget.forEach((command, index) => assert.equal(PREPUSH_COMMANDS[1 + index], command, 'the same object, not a copy'));
+  // Task 77e88395: the real-clock scan, last; the clued-cloud suite's own object, written in one place.
+  const scan = selection.CLOCK_SCAN_COMMAND;
+  assert.deepEqual(scan, { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] });
+  assert.equal(PREPUSH_COMMANDS.at(-1), scan, 'the same object, not a copy');
+  const inSuite = SUITE_COMMANDS['clued-cloud'].filter((command) => command.argv.includes('scripts/ci/test-clock-scan.mjs'));
+  assert.equal(inSuite.length, 1);
+  assert.equal(inSuite[0], scan, 'the suite holds the same object');
 });
 
 test('runPrepush: 0 when all pass; 1 naming the failed tests of a red command; 3 for a timeout; no slot, no dependencies', (t) => {
@@ -3402,4 +4801,131 @@ test('runPrepush: an earlier red stays 1 when a later command times out, does no
   const throwOnly = run([second], thrower);
   assert.equal(throwOnly.status, selection.PREPUSH_ERROR_EXIT, throwOnly.text);
   assert.doesNotMatch(throwOnly.text, /prepush 红：/);
+});
+
+// Task 77e88395 (PLAN-targeted-balanced-allocation-20261130 §15): the real-clock scan ran only as the clued-cloud suite's last
+// command. --run-files keeps only the commands that take a named file and --run-prepush did not list it, so a change that
+// grew a listed file's real-clock uses passed every local run and went red only once pushed (twice on 11-30). One command
+// object: --run-prepush runs it against --base, --run-files runs it after the named tests against the run's pinned base.
+const CLOCK_FILES = Object.fromEntries(['test-clock-scan.mjs', 'test-clock-imports.mjs']
+  .map((file) => [`scripts/ci/${file}`, readFileSync(path.join(ROOT, 'scripts/ci', file), 'utf8')]));
+// One real-clock use in a test file's text, spelled so that this file's own count does not move.
+const clockUse = (name) => `const ${name} = set${'Interval'}(() => {}, 1000); clear${'Interval'}(${name});\n`;
+const CLOCK_GREW = /prepush 红：\(\.\) node scripts\/ci\/test-clock-scan\.mjs --check --base [0-9a-f]{40} 退出 1/;
+
+function clockTree(t, { grow }) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-clock-scan-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [file, text] of Object.entries(CLOCK_FILES)) fixtureWrite(root, file, text);
+  fixtureWrite(root, 'config/test-clock-debt.txt', 'scripts/ci/clocky.test.mjs\n');
+  fixtureWrite(root, 'scripts/ci/clocky.test.mjs', clockUse('first'));
+  fixtureGit(root, 'init', '--quiet');
+  fixtureGit(root, 'add', '--all');
+  fixtureGit(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '--no-gpg-sign', '-m', 'baseline');
+  const base = fixtureGit(root, 'rev-parse', 'HEAD');
+  if (grow) fixtureWrite(root, 'scripts/ci/clocky.test.mjs', clockUse('first') + clockUse('second'));
+  return { root, base };
+}
+
+// The real command line. Its other commands need the whole repository: the loader answers them as passed without running
+// them, so the exit code is the scan's (and, on a selector without the scan, what an old tree's selector gives).
+function prepushCli(t, root, extra) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-cli-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const loader = path.join(dir, 'loader.mjs');
+  writeFileSync(loader, `import childProcess from 'node:child_process';
+    import { syncBuiltinESMExports } from 'node:module';
+    const original = childProcess.spawnSync;
+    childProcess.spawnSync = (file, args = [], options) => args.some((arg) => /main-entry-realpath|runner_budget_policy/.test(String(arg)))
+      ? { status: 0, signal: null, pid: 0, output: [], stdout: Buffer.from(''), stderr: Buffer.from('') } : original(file, args, options);
+    syncBuiltinESMExports();
+  `);
+  const env = { ...process.env, CLUED_TEST_IDENTITY_DIR: dir };
+  delete env.GITHUB_ACTIONS;
+  delete env.NODE_TEST_CONTEXT;
+  const result = spawnSync(process.execPath, ['--import', pathToFileURL(loader).href, path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'),
+    '--run-prepush', '--root', root, ...extra], { encoding: 'utf8', env });
+  return { status: result.status, text: `${result.stdout}${result.stderr}` };
+}
+
+test('77e88395 prepush: a listed file whose real-clock uses grew against --base is a red 1; no --base leaves the scan not run, never 1', (t) => {
+  const grown = clockTree(t, { grow: true });
+  const red = prepushCli(t, grown.root, ['--base', grown.base]);
+  assert.equal(red.status, 1, red.text);
+  assert.match(red.text, CLOCK_GREW);
+  assert.ok(red.text.includes(`test-clock-scan.mjs --check --base ${grown.base} 退出 1`), red.text);
+  assert.match(red.text, /scripts\/ci\/clocky\.test\.mjs: real-clock uses grew from 1 to 2/);
+  assert.ok(red.text.includes(`--run-prepush --root ${grown.root} --base ${grown.base}`), `the command that reproduces it: ${red.text}`);
+
+  const noBase = prepushCli(t, grown.root, []);
+  assert.equal(noBase.status, selection.PREPUSH_ERROR_EXIT, noBase.text);
+  assert.match(noBase.text, /test-clock-scan\.mjs[^\n]*did not run/);
+  assert.doesNotMatch(noBase.text, /prepush 红：/);
+
+  const clean = clockTree(t, { grow: false });
+  const green = prepushCli(t, clean.root, ['--base', clean.base]);
+  assert.equal(green.status, 0, green.text);
+
+  const bare = prepushCli(t, clean.root, ['--base']);
+  assert.equal(bare.status, 2, bare.text);
+  assert.match(bare.text, /--base <commit>/);
+});
+
+test('77e88395 withClockScan: the base is pinned before the run; a red scan makes a green run 1, a red run keeps its code', async () => {
+  const base = 'b'.repeat(40);
+  const once = async (ran, scanned, { pin = async () => base } = {}) => {
+    const events = [];
+    const status = await selection.withClockScan('TREE', async () => { events.push('run'); return ran; }, {
+      log: (line) => events.push(`log ${line}`),
+      pinBase: async (root) => { events.push(`pin ${root}`); return pin(root); },
+      scan: (root, at) => { events.push(`scan ${root} ${at}`); return scanned; },
+    });
+    return { status, events, text: events.join('\n') };
+  };
+  for (const [ran, scanned, expected] of [[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 1], [2, 1, 2], [selection.LOCAL_TIMEOUT_EXIT, 1, selection.LOCAL_TIMEOUT_EXIT]]) {
+    const result = await once(ran, scanned);
+    assert.equal(result.status, expected, `${ran}/${scanned}: ${result.text}`);
+    assert.deepEqual(result.events.slice(0, 2), ['pin TREE', 'run'], 'the base is read before the tests start');
+    assert.ok(result.events.includes(`scan TREE ${base}`), result.text);
+  }
+  for (const notRun of [selection.PREPUSH_ERROR_EXIT, null]) {
+    const result = await once(0, notRun);
+    assert.equal(result.status, 0, result.text);
+    assert.match(result.text, /时钟扫描[^\n]*没跑成/);
+  }
+  const interrupted = await once(130, 1);
+  assert.equal(interrupted.status, 130);
+  assert.ok(!interrupted.events.some((event) => event.startsWith('scan')), interrupted.text);
+  const noBase = await once(0, 1, { pin: async () => { throw new Error('HEAD 和 origin/main 没有唯一共同祖先'); } });
+  assert.equal(noBase.status, 0, noBase.text);
+  assert.ok(!noBase.events.some((event) => event.startsWith('scan')), noBase.text);
+  assert.match(noBase.text, /时钟扫描未跑[^\n]*没有唯一共同祖先/);
+});
+
+test('77e88395 run-files: the named tests pass but a listed file gained a real-clock use → exit 1 with the scan line', async (t) => {
+  const start = slotFixture(t);
+  const grown = (root) => {
+    fixtureBase(root);
+    fixtureWrite(root, TARGET_RETRIGGER, clockUse('first') + clockUse('second'));
+  };
+  for (const onlyNamed of [false, true]) {
+    const run = start(`clock-grew-${onlyNamed}`, { mode: '--run-files', body: clockUse('first'), extraFiles: CLOCK_FILES, prepare: grown, onlyNamed });
+    assert.deepEqual(await run.done, [1, null], run.output());
+    assert.match(run.output(), CLOCK_GREW);
+    assert.match(run.output(), /retrigger-counter\.test\.mjs: real-clock uses grew from 1 to 2/);
+  }
+});
+
+test('77e88395 run-files: a clean scan leaves the tests\' exit code; a red test with a red scan prints both', async (t) => {
+  const start = slotFixture(t);
+  const clean = start('clock-clean', { mode: '--run-files', body: clockUse('first'), extraFiles: CLOCK_FILES });
+  assert.deepEqual(await clean.done, [0, null], clean.output());
+  assert.match(clean.output(), /prepush: 全部通过（1 条）/);
+  const both = start('clock-both', { mode: '--run-files', body: clockUse('first'), extraFiles: CLOCK_FILES, prepare: (root) => {
+    fixtureBase(root);
+    fixtureWrite(root, TARGET_RETRIGGER, `${clockUse('first')}${clockUse('second')}throw new Error('the named test fails');\n`);
+  } });
+  assert.deepEqual(await both.done, [1, null], both.output());
+  assert.match(both.output(), /the named test fails/);
+  assert.match(both.output(), CLOCK_GREW);
 });

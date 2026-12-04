@@ -167,6 +167,127 @@ $record = Read-CompanionWslRecord ${psq(root)}
 [ordered]@{ failed = $r.failed; fellBack = $r.fellBack; qualified = $r.qualified; importResult = $r.importResult; importWatch = $r['importWatch']
   log = @($script:log); stage = [string]$record.stage; imported = [bool]$record.imported; start = $script:registered['CluedCIResidentCompanionStart'] } | ConvertTo-Json -Depth 8 -Compress`;
 
+test('伴随任务仍在排队时拒绝交接 WSL 发行版', { skip: !windows }, () => {
+  const got = headlessPs(fakeScheduler(R11_QUEUED, { runExQueues: true }) + `
+Start-CompanionTask
+$result = try { Wait-CompanionTaskNotRunning -Sleep { Invoke-FakeSleep 500 }; 'quiet' } catch { $_.Exception.Message }
+@{ result=$result; waited=$script:ms } | ConvertTo-Json -Compress`);
+  assert.equal(got.result, 'COMPANION_TASK_NOT_QUIET');
+  assert.equal(got.waited, 30000);
+});
+
+test('WSL 交接拒绝无记录的磁盘和其他账户的交接记录', { skip: !windows }, async () => {
+  const root = await switchRoot('wsl-handoff');
+  const target = path.join(root, 'target');
+  await fs.mkdir(target);
+  await fs.writeFile(path.join(target, 'ext4.vhdx'), 'fixture');
+  const got = headlessPs(`
+$root = ${psq(root)}; $target = ${psq(target)}
+$sid = 'S-1-5-21-1-2-3-1001'; $distro = 'CluedResident-Linux'
+function Get-WslRegistrations { @() }
+function Read-Move { try { $null = Invoke-CompanionWslMove $root $distro $target $sid; 'accepted' } catch { $_.Exception.Message } }
+$orphan = Read-Move
+Write-CompanionWslRecord $root @{contract=$CompanionWslContract; target=(Join-Path $target 'ext4.vhdx'); distro=$distro;
+  companionSid='S-1-5-21-1-2-3-1002'; stage='moved'}
+$wrongAccount = Read-Move
+@{ orphan=$orphan; wrongAccount=$wrongAccount } | ConvertTo-Json -Compress`);
+  assert.equal(got.orphan, 'WSL_UNJOURNALED_TARGET_REFUSED');
+  assert.equal(got.wrongAccount, 'WSL_RECORD_IS_ANOTHER_MOVE');
+});
+
+test('首装源盘仍挂载时，伴随切换续跑并在核验后注销源登记', { skip: !windows }, async () => {
+  const dir = await scratch('locked-first-install');
+  const root = path.join(dir, 'resident');
+  const source = path.join(dir, 'wsl-first-install', 'CluedResident-Linux', 'ext4.vhdx');
+  const target = path.join(dir, 'target');
+  await fs.mkdir(path.join(root, 'install'), { recursive: true });
+  await fs.mkdir(path.dirname(source), { recursive: true });
+  await fs.writeFile(source, 'source disk');
+  await fs.writeFile(path.join(root, 'install', 'install-receipt.json'), JSON.stringify({ residentManifestSha256: 'a'.repeat(64) }));
+  const stubs = accountSwitch(root).split('$r = Invoke-CompanionAccountSwitch')[0].replace(/^function Invoke-CompanionWslMove[\s\S]*?(?=^function Invoke-CompanionRegistrar)/m, '');
+  const got = headlessPs(stubs + `
+$root = ${psq(root)}; $source = ${psq(source)}; $target = ${psq(target)}
+$script:log = New-Object Collections.ArrayList
+$distro = 'CluedResident-Linux'; $sid = 'S-1-5-21-1-2-3-1001'
+$script:registration = [ordered]@{ guid='{00000000-0000-4000-8000-000000000001}'; name=$distro; basePath=(Split-Path -Parent $source); values=@{DefaultUid=1000} }
+function Get-WslRegistrations { if ($null -ne $script:registration) { $script:registration } }
+function Export-CompanionLxssKey($guid, $file) { [IO.File]::WriteAllText($file, $guid) }
+function Invoke-CompanionWslTerminate { }
+function Assert-CompanionVhdxParents($dir) { [void][IO.Directory]::CreateDirectory($dir); ,@($dir) }
+function Set-CompanionWslArchiveAcl { }
+function Get-CompanionFileSha256Unbuffered($file) { Get-CompanionFileSha256 $file }
+function Get-CluedMachineWslClient { @{path='mock-wsl.exe'} }
+function Invoke-NativeChild($exe, $arguments) {
+  if ($exe -cne 'mock-wsl.exe' -or $arguments[1] -cne $distro) { throw 'WRONG_WSL_SUBJECT' }
+  switch -CaseSensitive ($arguments[0]) {
+    '--export' { [void]$script:log.Add('export'); [IO.File]::WriteAllText($arguments[2], 'archive'); @{exit=0; timedOut=$false} }
+    '--unregister' { [void]$script:log.Add('unregister'); $script:registration=$null; @{exit=0; timedOut=$false} }
+    default { throw 'UNEXPECTED_WSL_COMMAND' }
+  }
+}
+function Invoke-CompanionRegistrar($root, $arguments) { $script:registrarArgs = @($arguments); '{"code":"REGISTERED"}' }
+function Invoke-CompanionWslImportTask {
+  [void]$script:log.Add('import')
+  if ($script:registrarArgs.Count -ne 6 -or $script:registrarArgs[5] -cne (Get-CompanionFileSha256 (Join-Path $target 'companion-wsl-transfer.tar'))) { throw 'IMPORT_NOT_BOUND_TO_ARCHIVE' }
+  [IO.File]::WriteAllText((Join-Path $target 'ext4.vhdx'), 'companion disk')
+  $CompanionImportDoneExitCode
+}
+function Register-CompanionStartTask { }
+function Wait-CompanionQualified { [void]$script:log.Add('qualify'); if ($script:refuseQualification) { 'FIXTURE_NOT_READY' } }
+function Invoke-CompanionFallback { }
+$node = [pscustomobject]@{ ownerSid=$sid; wslDistribution=$distro }
+$lock = [IO.File]::Open($source, 'Open', 'ReadWrite', 'None')
+try {
+  $script:refuseQualification=$true
+  $first = Invoke-CompanionAccountSwitch $root $node $target 'account'
+  $firstRecord = Read-CompanionWslRecord $root
+  $afterFirst = if ($null -ne $firstRecord) { $firstRecord.stage }
+  $second = $null
+  if ($afterFirst -ceq 'imported') {
+    $script:refuseQualification=$false
+    $second = Invoke-CompanionAccountSwitch $root $node $target 'account'
+  }
+} finally { $lock.Dispose() }
+@{ first=$first; afterFirst=$afterFirst; result=$second; log=@($script:log); stage=$(if ($second) { (Read-CompanionWslRecord $root).stage }) } | ConvertTo-Json -Depth 10 -Compress`);
+  assert.equal(got.first.failed, 'COMPANION_HEADLESS_QUALIFICATION_FAILED:FIXTURE_NOT_READY', JSON.stringify(got.first));
+  assert.ok(Date.parse(got.first.wsl.archiveReadyAt) >= Date.parse(got.first.wsl.at));
+  assert.equal(got.first.wsl.stage, 'imported', 'a failed qualification reports the recorded import, not the earlier export stage');
+  assert.ok(Date.parse(got.first.wsl.importedAt) >= Date.parse(got.first.wsl.archiveReadyAt));
+  assert.equal(got.afterFirst, 'imported');
+  assert.equal(got.result.qualified, true, got.result.failed);
+  assert.equal(got.stage, 'qualified');
+  assert.deepEqual(got.log.filter(x => ['export', 'import', 'qualify', 'unregister'].includes(x)),
+    ['export', 'import', 'qualify', 'qualify', 'unregister']);
+});
+
+test('伴随切换回读本轮备用诊断，并拒绝旧诊断和未许可字段', { skip: !windows }, async () => {
+  const dir = await scratch('import-diagnostic-fallback');
+  const got = headlessPs(
+    '$dir = ' + psq(dir) + '\n' + [
+      'Set-StrictMode -Version Latest',
+      "$fallback = Join-Path $dir 'companion-wsl-import-fallback.json'",
+      "$primary = Join-Path $dir 'companion-wsl-import-result.json'",
+      "$distro = 'CluedResident-Linux'",
+      "$since = [DateTimeOffset]'2026-11-28T16:21:51Z'",
+      "$record = @{ contract='clued.independent-ci.companion-wsl-import-result/1'; vhdx=(Join-Path $dir 'ext4.vhdx');",
+      "  distro=$distro; startedAt=$since.AddSeconds(-1).ToString('o'); phase='decode'; exitCode=11; refusal=$null;",
+      "  file=$null; registration=$null; commands=@(); error=@{type='FormatException'; hresult='0x80131537'; message='fixture-private-value'};",
+      "  diagnosticError=@{type='UnauthorizedAccessException'; hresult='0x80070005'} }",
+      'function Save-Diagnostic($path) { [IO.File]::WriteAllText($path, ($record | ConvertTo-Json -Compress)) }',
+      'Save-Diagnostic $primary',
+      'Save-Diagnostic $fallback',
+      '$stale = Read-CompanionImportDiagnostic $dir $distro $since $fallback',
+      "$record.startedAt = $since.AddSeconds(1).ToString('o')",
+      'Save-Diagnostic $fallback',
+      '$fresh = Read-CompanionImportDiagnostic $dir $distro $since $fallback',
+      '@{staleMissing=($null -eq $stale); fresh=$fresh} | ConvertTo-Json -Depth 5 -Compress',
+    ].join('\n'));
+  assert.equal(got.staleMissing, true);
+  assert.equal(got.fresh.phase, 'decode');
+  assert.deepEqual(got.fresh.error, { type: 'FormatException', hresult: '0x80131537' });
+  assert.deepEqual(got.fresh.diagnosticError, { type: 'UnauthorizedAccessException', hresult: '0x80070005' });
+});
+
 test('T1 import (drill r11): an instance queued for 120 s is not-started, stopped, and its task deleted; no exit code is read', { skip: !windows }, () => {
   const got = headlessPs(fakeScheduler(R11_QUEUED, { runExQueues: true }) + importCall);
   assert.equal(got.r, 'not-started', `drill r11 sequence returned ${JSON.stringify(got.r)} (${got.type}); log ${got.log.join(',')}`);

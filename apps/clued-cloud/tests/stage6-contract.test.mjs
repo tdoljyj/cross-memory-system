@@ -122,7 +122,6 @@ test("current-state answers are sourced from BeamingFace on every injected surfa
   // Owner Decision 2ea795e4: the slot lapses on its own clock and a required App check enforces it.
   assert.match(contract, /The head's slot starts when it becomes head and lapses 45 minutes after that or after your last renewal/);
   // Merge Admission step 3 (Owner Decisions 4f576896, 1fb7f6b3): CI keeps the slot, a failure returns it, a hard cap ends it.
-  assert.match(contract, /Where the `clued-merge-slot-ci` workflow runs, CI keeps the slot for you, so do not renew only to keep it/);
   assert.match(contract, /a CI required check that fails after you became head gives the slot back at once, takes you out of the queue/);
   assert.match(contract, /A check that had already failed when you became head, such as the admission of a head that fell behind while you waited, does not/);
   assert.match(contract, /the slot ends `merge_slot_hard_cap_minutes` \(the policy file's, 120 by default\) after you became head/);

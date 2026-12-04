@@ -3,6 +3,7 @@
 - 基线：`c933238b5`。机制见 [architecture.md](architecture.md)，术语见 [glossary.md](glossary.md)。
 - 节点上的根目录记作 `<root>`，即 `C:\ProgramData\CluedIndependentCI\resident`。
 - 已装常驻层目录记作 `<res>`，即 `<root>\resident\<residentManifestSha256>`，哈希可在 `<root>\install\install-receipt.json` 查到。
+- 合并列车的现行指引见 §0–7。v2 启用后，批次观测与故障处置按 §8。
 
 ## 0. 先记住的六条
 
@@ -306,21 +307,13 @@ $tool = "<res>\tools\rearm-tool.mjs"
 
 每条按"现象 → 确认 → 处理"写。
 
-### 5.1 源码不一致（`TRAIN_SOURCE_MISMATCH`）
+### 5.1 当班包不合格或无法核实
 
-- **现象**：
-  - 列车开着，执行器 `DEFERRED TRAIN_SOURCE_MISMATCH`，什么批次都不开；
-  - PR 页面写"合并列车的 Source 不一致，等 Owner 处理"；
-  - Windows 通知"常驻节点的 Source 不一致"。
-- **原因**：24 小时内发过心跳的节点里，有节点跑着别的 `ciSourceManifestSha256`。最常见的情况是两台按顺序升级，先装好的一台在等另一台。
-- **确认**：比较两台 `status.json` 的 `node.source` 和 `versions.windows`。
-- **处理**：
-  1. 把落后的节点升到同一个包（§2.4）。
-  2. 不用做别的：上一轮是 `TRAIN_SOURCE_MISMATCH` 时，第 10 段 2 分钟后自动重核（`TRAIN_RECHECK_MS`），对端装好后很快恢复。
-  3. 下次的顺序：**先装 shadow 或待命节点，确认它好了，再装开车的当班节点**。这样不一致的窗口最短，也不会挡住正在开车的节点。
-- **注意**：
-  - 已退役、但 24 小时内还发过心跳的节点也算在内；
-  - Source 读不出时是 `TRAIN_SOURCE_UNREADABLE`，同样推迟、同样 2 分钟重核。
+第 10 段出现 `TRAIN_SOURCE_MISMATCH` 或 `TRAIN_SOURCE_UNREADABLE` 时，先读当班的 `holder_package`、拒绝原因和最近心跳。列车推迟新批，每两分钟重核。服务端有封存记录时，当班可运行当前包或未撤销的上一包。用 `fleet_nodes` 查看其它节点、安装代次与维护状态。服务端尚无封存记录时，按原有 24 小时窗口核对节点 Source。
+
+- **正常轮换**　健康空闲的当前包备班接班后，旧机进入 `reserve` 并保留安装。新当班完成一次主线快进并读回，旧机才能转为摘牌。12 小时无活时可由新当班的新鲜健康自检收口。
+- **故障接管**　当班真失联、服务持续不可用或 HALT 时，健康后备可按原资格和次序接管。当前包当班若因节点自身故障失败，服务端暂停这个包的自动推进，并将故障节点列为 `repair`。Owner 可在授权页撤销当前包，或修复后用维护操作恢复。PR 检查失败和合并冲突沿用原处理。
+- **安装**　先向服务端查询其它健康工作节点，申请摘牌并读到同一操作的 `install_ready=true`。清理前保留旧装。单机删旧重装须经明确同意，单机原地升级须有可回退的升级器证据。当前包的新安装回执、启动后自检和备班失权读回齐备后，服务端自动撤牌。摘牌满 24 小时、启动验证满 45 分钟、非后备混版满 12 小时分别提醒 Owner。
 
 ### 5.2 停车批次卡死
 
@@ -396,7 +389,7 @@ $tool = "<res>\tools\rearm-tool.mjs"
 | `ROLE_ALREADY_PUBLISHED_ON_HEAD` | 同一 head 的角色已经在别处发布过，看 `detail` |
 | `COMPANION_HEARTBEAT_LOST`、`LINUX_WORKER_ENDED_WITHOUT_RECORD` | 泵或 worker 失联，又不满足自动收尾条件 |
 | `RESIDENT_SOURCE_DRIFT` | 已装字节被改。先按安装清单恢复文件，再复位 |
-| `ROLE_PROBE_INTERRUPTED`、`ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED` | 角色探测出问题。后者常见原因是 controller 账户缺"作为服务登录"权限。探测子进程超时但进程树清零、原 runner 已恢复时不 HALT，记为 `ROLE_PROBE_UNCERTAIN` 退避重探 |
+| `ROLE_PROBE_INTERRUPTED`、`ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED` | 角色探测出问题。后者常见原因是 controller 账户缺"作为服务登录"权限。按证明判（任务 2edb6c2c）：进程树清零、原 runner 已恢复，且 outcome 不存在或零副作用、未发布时不 HALT（子进程超时、读 CI 连接记录被拒等），记为 `ROLE_PROBE_UNCERTAIN` 退避重探，结果回执 `ending` 记下码；只有证明不成立、`BROKER_BUSY`、可能已发布或有副作用、引擎抛错才 HALT。HALT 时没排过队的头不写停机；排过队、正在排的头仍写“停摆（码）：执行器已停机，等 Owner 复位”（error；停在 A 段的写“执行器已停机（码），等 Owner 复位”，同为 error）；旧包写在未排队头上的“执行器已停机（码），等 Owner 复位”在 HALT 期间改写一次为“常驻执行器停机（码），不影响合入” |
 | `TRAIN_STAGE_INTERRUPTED` | 第 10 段被打断 |
 | `EXECUTOR_RESTARTED_WITH_OPEN_BATCH` | 重启时有未终结的批次，且不能证明安全：同一次开机里执行器崩溃、发布段已开始、或两端 15 分钟内没静止（DESIGN §71）。能证明的会自动以 `EXECUTOR_RESTARTED_UNPUBLISHED` 干净关闭并重跑一次，不 HALT |
 
@@ -507,9 +500,25 @@ strict 开着，GitHub 不会合入落后的车头。目前由 PR 持有者自�
 
 | 坑 | 一句话 | 见 |
 |---|---|---|
-| 源码不一致 | 两台按顺序升级时先装好的那台被 `TRAIN_SOURCE_MISMATCH` 挡住。先装待命节点，确认一致，再装当班节点；现在 2 分钟自动重核 | §5.1 |
+| 当班包不合格或无法核实 | 查看当班的封存资格、心跳和维护状态。第 10 段两分钟后重核。 | §5.1 |
 | 停车批次卡死 | 旧 head 的车头批次停在 B 占着行，新 head 开不出来。新代码自动结束；旧代码用 Abort 手工结束 | §5.2 |
 | 合并队位过期 | 车头批次超过 90 分钟或认领租约到期，第 8 段等不到队首。CI 自动入队、延租；服务端没部署时由持有者续租重新入队 | §5.3 |
 | Owner 请求走错目录 | 复位、恢复、中止写进 `requests\` 会被拒。只用已装的 `rearm-resident.ps1` 提权写进 `owner\` | §0、§5.4 |
 | 装包把全量扫描清零 | 已由 strict 永久开解决：全量扫描不再挡任何事，装包不影响开车 | [ADR 0008](adr/0008-full-sweep-audit.md) |
 | 改了被锁定的文件忘了重新生成登记 | 推送前用 `local-verify --affected` 跑全部受影响套件（Task `f4a02c4b`、`390ad276`） | — |
+
+## 8. 合并列车 v2（草案）
+
+适用时点见 [ADR 0035](adr/0035-merge-train-v2.md)。页面只显示以下五项。
+
+| 字段 | 内容 |
+|---|---|
+| 批次 | 共享批次标识 |
+| 成员 | 按批内顺序显示 PR 及其精确 head |
+| 当前阶段 | 组批、等必需检查、待落地、核对落地、结清成员、二分或完成 |
+| 原因 | 当前等待、失效、局部 HALT 或全队停止的具体原因 |
+| 下一次自动处理时刻 | 服务端记录的下次自动处理时间。当前没有自动处理安排时显示“无” |
+
+- **等待检查或前缀二分**。按页面时间观察进展。调度会接续已有的 S 和检查运行，确认组合失败后自动二分。页面明确报告真实冲突或缺授权时，由 PR 作者处理对应冲突或通过既有 Grant 入口完成授权。
+- **局部 HALT 或 Source 不符**。保留该节点现场。其他合格节点继续处理可领用工作，并在已发送效果裁决后接续未结批次。需要恢复 HALT 节点时，由 Owner 按 §3.2 复位。Source 不符的节点按船队接受的包走通用升级或重装。
+- **落地待核对或全队停止**。落地待核对时由系统读回 main 与代次引用并结清在途意图。Owner 全队急停、`frozen` 或 strict 关闭时，页面显示停止原因，待相应安全门恢复后才可落地。

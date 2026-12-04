@@ -18,6 +18,8 @@
 //   *_listing_incomplete, latest_attempt_changed, request_budget, unexpected_error@<step>: the evidence may exist
 //   but was not read; look into it when it shows up.
 // <step> is the read in progress, one of STEPS.
+// The gate never asks evaluateStagingRun (at the end): the place job of the heavy workflows does, on a main push, and
+// prints its code; that judgement has its own closed vocabulary, STAGING_REASONS.
 
 export const SHA = /^[a-f0-9]{40}$/;
 export const MAX_BYTES = 64 * 1024;
@@ -38,13 +40,21 @@ export const TARGETS = Object.freeze({
     job: 'Information Flow E2E over the local Worker and Supabase stack',
     steps: ['Run the Information Flow E2E harness', 'Recompute normalized evidence digests'],
   },
-  'clued-required-tests.yml': { proof: 'ancestry', jobs: Object.freeze(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'gitleaks', 'trivy', 'contract-placement']) },
+  // 戊′ (PLAN-cicd-endstate-v3-20261130 §1.3): the light checks run on the PR head (clued-boarding.yml), not on S or main, so
+  // jobs (what a run of S has) leaves them out. prRunJobs: the jobs a PR run of this workflow had (the PR-run proofs below); 丁′
+  // ended PR runs of it, so only recorded runs have them, and the list goes with those proofs when they are deleted.
+  'clued-required-tests.yml': { proof: 'ancestry', jobs: Object.freeze(['clued-cloud-tests', 'ci-suites', 'migration-verify']),
+    prRunJobs: Object.freeze(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'gitleaks', 'trivy', 'contract-placement']) },
   'clued-required-tests-windows.yml': { proof: 'ancestry', jobs: Object.freeze(['ci-suites-windows']) },
 });
 const GATE_JOB = 'admission-gate';
 // Existing repository executor identity, observed on PR #688. This permits
 // proof lookup only; it does not move a bot onto the trusted runner route.
 const EXECUTOR_LOGIN = 'clued-admission[bot]';
+// 列车登录名单，唯一出处：谁推到 clued-train/staging 的 S 算列车的。App 5368905 的 bot（节点开的列车，删净时去掉）与执行者
+// App 5164952 的 bot（托管机上的列车一拍，PLAN-cicd-endstate-v3-20261130 1.2）。读它的：重套件工作流的 place 作业
+// （scripts/ci/clued-place.mjs）；runner 钩子单独安装、留副本，测试逐字比对（clued-runner-job-started.test.mjs）。
+export const TRAIN_LOGINS = Object.freeze(['clued-ci-checks-turing-20261018[bot]', EXECUTOR_LOGIN]);
 const executorMerged = (actor) => actor?.login === EXECUTOR_LOGIN && actor.id === 337003645 && actor.type === 'Bot';
 // Who may have triggered the PR run. The caller decides; without a caller's word only the owner counts.
 const ownerTriggered = (owner) => (actor) => actor?.login === owner;
@@ -138,7 +148,7 @@ export function validateAncestryEvidence({ repository, owner, sha, workflow, mer
   // such name proof, so clued-push-reuse.mjs passes nothing and keeps the owner only.
   validateMergedRun({ repository, owner, sha, workflow, merge, pr, sourceCommit, run, jobs, runActorAllowed: ancestryActor(owner) });
   validateAncestry({ merge, compare });
-  const expected = [GATE_JOB, ...target.jobs];
+  const expected = [GATE_JOB, ...target.prRunJobs ?? target.jobs];
   requireProof(jobs.jobs.length === expected.length && expected.every((name) =>
     jobs.jobs.filter((job) => job.name === name && job.run_id === run.id && job.status === 'completed' &&
       job.conclusion === 'success').length === 1), 'required_jobs_not_passed');
@@ -173,7 +183,7 @@ export function validateInFlightEvidence({ repository, owner, sha, workflow, mer
   const gates = ofRun(GATE_JOB);
   requireProof(!(jobs.jobs.length === 1 && gates.length === 1 &&
     (gates[0].status !== 'completed' || gates[0].conclusion === 'success')), 'pr_run_gate_undecided');
-  const required = TARGETS[workflow].jobs;
+  const required = TARGETS[workflow].prRunJobs ?? TARGETS[workflow].jobs;
   requireProof(gates.length === 1 && gates[0].status === 'completed' && gates[0].conclusion === 'success' &&
     jobs.jobs.length === 1 + required.length && required.every((name) => ofRun(name).length === 1 &&
       [null, 'success'].includes(ofRun(name)[0].conclusion)), 'pr_run_not_admitted');
@@ -291,5 +301,119 @@ export async function evaluatePush(env, fetchImpl = fetch, { reportProof = null,
     // and nothing else: an error that is not a refusal gives only the step it happened at.
     if (error instanceof ProofRefusal && REASONS.includes(String(error.code).split('@')[0])) return fallback(error.code);
     return fallback(`unexpected_error@${step}`);
+  }
+}
+
+// C2 (任务 a4980576, PLAN-s6v3-ding-followup-20261130 第 3 节): the train lands S by fast-forwarding main to the very
+// commit it tested on a staging ref, so the main push of S needs no second heavy run when S's latest push run of this
+// workflow on clued-train/staging or clued-train/staging-hosted was pushed by a bot of TRAIN_LOGINS, passed, and has
+// every required name of TARGETS[workflow].jobs exactly once and passed, and no "-skipped" copy of one (a run whose
+// place said no also ends in success, and it tested nothing). Other jobs (place, shards) are not read. A merge commit
+// never ran on a staging ref, so its main push runs. Asked by scripts/ci/clued-place.mjs on a main push only; any read
+// that fails or any record that does not fit answers run_heavy: true with a code of STAGING_REASONS, never an error text.
+const STAGING_BRANCHES = Object.freeze(['clued-train/staging', 'clued-train/staging-hosted']);
+// K9 (PLAN-pr-to-merge-latency-20261202 C): a staging push of S is asked too. S's tree equal to the tree of another
+// staging run of this workflow (a different commit: same members and base re-composed after a source or policy change, a
+// lapsed lease, a rescue) makes that run the tree's one real run (rule 41ab823a, same tree same check one real run); the
+// qualification is STAGING_RUN_SAME_TREE, the same rules as below judge that run, and the run asking is never its own source.
+// Reads: this workflow's push runs of S (main push: all branches of this sha, the staging ref is checked on the run;
+// staging push: the runs of each staging ref, matched by the run's head_commit.tree_id), then the latest staging run's job
+// list; a staging push first reads its own commit for the tree.
+export const STAGING_STEPS = Object.freeze(['staging_runs', 'staging_jobs', 'staging_commit']);
+export const STAGING_REASONS = Object.freeze([
+  'push_context_not_eligible', 'staging_tree_unreadable', 'staging_run_listing_incomplete', 'staging_run_missing', 'staging_run_identity',
+  'staging_run_actor', 'staging_run_in_flight', 'staging_run_not_passed', 'staging_job_listing_incomplete',
+  'staging_required_job_skipped', 'staging_required_jobs_not_passed',
+  // reading: each carries "@<step>" (a step of STAGING_STEPS), a failed request also ":<HTTP status>"
+  'github_request_failed', 'github_request_threw', 'unexpected_error',
+]);
+class StagingRefusal extends Error {
+  constructor(code) { super(code); this.name = 'StagingRefusal'; this.code = code; }
+}
+const requireStaging = (condition, reason) => { if (!condition) throw new StagingRefusal(reason); };
+const stagingRefused = (reason) => ({ run_heavy: true, reason, current_sha_pass: false });
+// A push to main (by the owner or a train bot) or to a staging ref (by a train bot) of a table workflow decided by job
+// names, in this owner's repository.
+const isStagingRef = (ref) => STAGING_BRANCHES.some((branch) => ref === `refs/heads/${branch}`);
+const stagingContext = (env) => env.GITHUB_EVENT_NAME === 'push' &&
+  ((env.GITHUB_REF === 'refs/heads/main' && [env.GITHUB_REPOSITORY_OWNER, ...TRAIN_LOGINS].includes(env.GITHUB_ACTOR)) ||
+    (isStagingRef(env.GITHUB_REF) && TRAIN_LOGINS.includes(env.GITHUB_ACTOR))) && SHA.test(env.GITHUB_SHA ?? '') &&
+  Object.hasOwn(TARGETS, env.REUSE_WORKFLOW ?? '') && TARGETS[env.REUSE_WORKFLOW].proof === 'ancestry' &&
+  /^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? '') &&
+  env.GITHUB_REPOSITORY.split('/')[0] === env.GITHUB_REPOSITORY_OWNER && Boolean(env.GITHUB_TOKEN);
+
+export async function evaluateStagingRun(env, fetchImpl = fetch) {
+  if (!stagingContext(env)) return stagingRefused('push_context_not_eligible');
+  let step = STAGING_STEPS[0];
+  // The same read rules as evaluatePush: one bounded request each, a failure names the step, never the error text.
+  const get = async (name, suffix) => {
+    step = name;
+    let response;
+    try {
+      response = await fetchImpl(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}${suffix}`, { headers: {
+        accept: 'application/vnd.github+json', authorization: `Bearer ${env.GITHUB_TOKEN}`,
+        'x-github-api-version': '2022-11-28',
+      }, signal: AbortSignal.timeout(10_000) });
+    } catch {
+      throw new StagingRefusal(`github_request_threw@${name}`);
+    }
+    if (!response.ok) throw new StagingRefusal(`github_request_failed@${name}:${Number.isSafeInteger(response.status) ? response.status : 0}`);
+    const body = await response.json();
+    if (body === null || typeof body !== 'object') throw new TypeError('reply shape');
+    return body;
+  };
+  try {
+    const sha = env.GITHUB_SHA;
+    const workflow = env.REUSE_WORKFLOW;
+    const repository = env.GITHUB_REPOSITORY;
+    let staged;
+    let tree = null;
+    if (isStagingRef(env.GITHUB_REF)) {
+      // Staging push: the tree of this commit, then the latest 100 runs of each staging ref (older ones are not looked for;
+      // a miss only costs a real run). A listing that is not a list is incomplete.
+      const commit = await get('staging_commit', `/commits/${sha}`);
+      tree = commit.commit?.tree?.sha;
+      requireStaging(SHA.test(tree ?? ''), 'staging_tree_unreadable');
+      const listed = [];
+      for (const branch of STAGING_BRANCHES) {
+        const runs = await get('staging_runs', `/actions/workflows/${workflow}/runs?event=push&branch=${encodeURIComponent(branch)}&per_page=100`);
+        requireStaging(Array.isArray(runs.workflow_runs), 'staging_run_listing_incomplete');
+        listed.push(...runs.workflow_runs);
+      }
+      staged = listed.filter((run) => STAGING_BRANCHES.includes(run?.head_branch) && run.head_commit?.tree_id === tree &&
+        String(run.id) !== String(env.GITHUB_RUN_ID));
+    } else {
+      const runs = await get('staging_runs', `/actions/workflows/${workflow}/runs?event=push&head_sha=${sha}&per_page=100`);
+      requireStaging(Number.isSafeInteger(runs.total_count) && runs.total_count < 100 && Array.isArray(runs.workflow_runs) &&
+        runs.workflow_runs.length === runs.total_count, 'staging_run_listing_incomplete');
+      staged = runs.workflow_runs.filter((run) => STAGING_BRANCHES.includes(run?.head_branch));
+    }
+    requireStaging(staged.length > 0, 'staging_run_missing');
+    // The latest run, not an earlier green one before a failed or unfinished retry.
+    const run = [...staged].sort((a, b) => b.run_number - a.run_number)[0];
+    requireStaging(run.event === 'push' && (tree === null ? run.head_sha === sha : SHA.test(run.head_sha ?? '')) && run.path === `.github/workflows/${workflow}` &&
+      run.repository?.full_name === repository && run.head_repository?.full_name === repository &&
+      Number.isSafeInteger(run.id) && Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0, 'staging_run_identity');
+    requireStaging(TRAIN_LOGINS.includes(run.actor?.login) && run.actor.type === 'Bot', 'staging_run_actor');
+    requireStaging(run.status === 'completed', 'staging_run_in_flight');
+    requireStaging(run.conclusion === 'success', 'staging_run_not_passed');
+    const jobs = await get('staging_jobs', `/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
+    requireStaging(Number.isSafeInteger(jobs.total_count) && jobs.total_count < 100 && Array.isArray(jobs.jobs) &&
+      jobs.jobs.length === jobs.total_count, 'staging_job_listing_incomplete');
+    const ofRun = jobs.jobs.filter((job) => job?.run_id === run.id && typeof job.name === 'string');
+    const required = TARGETS[workflow].jobs;
+    // A job place skipped is listed under its unevaluated name expression, which holds "<name>-skipped" (run 46404988656).
+    requireStaging(!ofRun.some((job) => required.some((name) => job.name.includes(`${name}-skipped`))), 'staging_required_job_skipped');
+    requireStaging(required.every((name) => {
+      const named = ofRun.filter((job) => job.name === name);
+      return named.length === 1 && named[0].status === 'completed' && named[0].conclusion === 'success';
+    }), 'staging_required_jobs_not_passed');
+    // A run of this very commit is the same sha; any other run reached here by its tree.
+    return { run_heavy: false, reason: 'staging_run_passed', source_sha: run.head_sha, source_run_id: run.id,
+      source_attempt: run.run_attempt, source_branch: run.head_branch, current_sha_pass: false,
+      qualification: run.head_sha === sha ? 'STAGING_RUN_SAME_SHA' : 'STAGING_RUN_SAME_TREE' };
+  } catch (error) {
+    if (error instanceof StagingRefusal && STAGING_REASONS.includes(String(error.code).split('@')[0])) return stagingRefused(error.code);
+    return stagingRefused(`unexpected_error@${step}`);
   }
 }

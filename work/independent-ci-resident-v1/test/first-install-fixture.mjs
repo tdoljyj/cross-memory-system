@@ -92,8 +92,9 @@ export const ciRoot = (root) => `${load(HOST, ['Get-CiRootDirectories', 'Get-CiR
 $HostCiRoot = $CiRoot
 $fx = ${psLiteral(root)}
 $operator = ${psLiteral(OPERATOR)}; $controllerSid = ${psLiteral(CONTROLLER)}
+$preserved = $null
 $made = @()
-function New-Dir([string]$path, [string]$sddl) {
+function New-Dir([string]$path, [string]$sddl, [switch]$ReconcileAcl) {
   if (-not ($path -ceq $HostCiRoot -or $path.StartsWith($HostCiRoot + '\\', [StringComparison]::OrdinalIgnoreCase))) { throw ('TABLE_PATH_OUTSIDE_CI_ROOT:' + $path) }
   $ds = New-Object Security.AccessControl.DirectorySecurity
   $ds.SetSecurityDescriptorSddlForm(($sddl -replace '^O:BAG:BA', '') + '(A;OICI;FA;;;' + $me + ')')

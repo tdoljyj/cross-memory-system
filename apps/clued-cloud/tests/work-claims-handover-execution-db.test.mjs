@@ -54,7 +54,7 @@ test('handed-over claim: exact head authorization requires the new private key, 
     const oldKey=started.lease_key,claim=started.claim;
     const authorize=(key,extra={})=>call('clued_work_renew_v1',{action:'authorize_head',scope:'global',claim_id:claim.claim_id,
       fence:claim.fence,lease_version:claim.lease_version,progress_ref:'head:'+ 'a'.repeat(40),
-      repository:'owner/repository',head_sha:'a'.repeat(40),target_branch:'main',idempotency_key:uuid(),
+      repository:'owner/repository',pr_number:7,head_sha:'a'.repeat(40),target_branch:'main',idempotency_key:uuid(),
       ...(key===undefined?{}:{lease_key:key}),...extra});
     const before=await authorize(oldKey); assert.equal(before.status,'committed');
     assert.equal((await admin.query('select count(*)::int n from clued_private.work_claim_head_authorizations_v1 where claim_id=$1 and revoked_at is null',[claim.claim_id])).rows[0].n,1);
@@ -97,7 +97,12 @@ test('handed-over claim: exact head authorization requires the new private key, 
       [ciToken,{scope:'global',claim_id:claim.claim_id,...input}])).rows[0].v;
     await admin.query("update clued_private.work_claim_execution_policy_v1 set activated_at=clock_timestamp(),qualification_commit=$1",['f'.repeat(40)]);
     const read=await verify({});assert.equal(read.verdict,'ADMITTED');assert.equal(read.execution_authorized,false);
-    const wanted={pr_ref:'owner/repository#7',head_sha:'a'.repeat(40),target_branch:'main',changed_paths:['fixture/file']};
+    const wanted={pr_ref:'owner/repository#7',head_sha:'a'.repeat(40),base_sha:'b'.repeat(40),target_branch:'main',changed_paths:['fixture/file']};
+    // 现行 PR 绑定（20261108161615/20261122090000）：holder 的 authorize_head 只建 unknown 关系；
+    // CI 的写 resolve_pr_claim 看到精确 head 授权后把关系激活为 active，verify 才按 active 关系准入。
+    const resolve=async(pr,head)=>(await ci.query('select public.clued_work_verify_v1($1::text,$2::jsonb) v',
+      [ciToken,{action:'resolve_pr_claim',scope:'global',pr_ref:pr,head_sha:head,base_sha:'b'.repeat(40),target_branch:'main'}])).rows[0].v;
+    assert.equal((await resolve(wanted.pr_ref,wanted.head_sha)).binding_status,'bound');
     const admitted=await verify(wanted);assert.equal(admitted.verdict,'ADMITTED');assert.equal(admitted.execution_authorized,true);
     const observe=async(extra={})=>(await ci.query('select public.clued_work_verify_v1(null,$1::jsonb) v',
       [{action:'execution_current',repository:'owner/repository',head_sha:wanted.head_sha,pr_ref:wanted.pr_ref,target_branch:'main',...extra}])).rows[0].v;

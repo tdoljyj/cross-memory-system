@@ -12,6 +12,16 @@ import { ResidentExecutor } from '../src/executor.mjs';
 import { ExecutedHeads, BACKFILL_MANIFEST_CONTRACT } from '../src/executed-heads.mjs';
 import { RunQueue } from '../src/queue.mjs';
 import { nodeProfileSha256 } from '../src/node-profile.mjs';
+import { PR_ERA_REQUIRED_TESTS, prEraRequiredTestsEntry } from '../../../scripts/ci/fixtures/retired-gated-proof-catalogue.mjs';
+
+// 丁′ (Decision 3ba39ac0; PLAN-s6v3-ding-followup-20261130 第 1 条): the two required-test workflows now run on main and train pushes
+// only, with no PR run, no admission-gate and no dispatch; the repair lane (admission-rerun.mjs) retires with them and is deleted in
+// 癸′. Its tests keep testing the code that is still installed on nodes against the last PR-era bytes of those two workflows, read from
+// the last PR-era gated-proof catalogue (Git objects; task b89cb5ae deleted the live entries); every other file is read from the repository.
+export async function prEraWorkflow(file) {
+  if (!Object.hasOwn(PR_ERA_REQUIRED_TESTS, file)) return fs.readFile(new URL(`../../../${file}`, import.meta.url), 'utf8');
+  return prEraRequiredTestsEntry(file).source_yaml;
+}
 
 export const TEST_NODE = Object.freeze({ contract: 'clued.independent-ci.node-profile/1', nodeName: 'fixture-node', hostname: 'NODE-B',
   ownerSid: 'S-1-5-21-1-2-3-1001', ownerProfileDirectory: 'C:\\Users\\fixture-owner', controllerSid: 'S-1-5-21-1-2-3-1015',
@@ -111,13 +121,19 @@ export function fakeCompanion(script = {}, clock = () => Date.now()) {
   const calls = [];
   return {
     calls,
+    queuedHead: () => HEAD,
     async heartbeat() { return script.heartbeat === null ? null : { at: script.heartbeat ?? clock() }; },
     async buildBundle() { calls.push(['bundle']); return script.bundle ?? { ok: true }; },
     async prepareWorkspaces() { calls.push(['wsprep']); return script.wsprep ?? { ok: true }; },
     async linuxQuiescence() { calls.push(['quiescence']); return script.linux ?? { linuxUnitsInactive: true, containersZero: true }; },
     async archiveLinux(batch, reason) { calls.push(['archive-linux', reason]); return script.archiveLinux ?? { verified: true, directory: `failed-x-${reason}-111111111111` }; },
-    // Phase 2: the live PR read (script.pull(pr) -> { number, state, headSha } | null); none unless scripted.
-    async prHead(pr) { calls.push(['pr-head', pr]); return script.pull ? script.pull(pr) : null; },
+    // 队列读取默认看到对应的打开 PR。在途读回由需要它的测试显式模拟。
+    async prHead(pr, batch) {
+      calls.push(['pr-head', pr]);
+      if (script.pull) return script.pull(pr, batch);
+      const headSha = batch ? null : this.queuedHead(pr);
+      return headSha ? { number: pr, state: 'open', headSha } : null;
+    },
   };
 }
 
@@ -161,8 +177,9 @@ export async function executorFixture(t, { engine = fakeEngine(), companion, pol
   const inbox = await Inbox.open(path.join(root, 'inbox'), path.join(root, 'state', 'inbox-archive'));
   const requests = await Inbox.open(path.join(root, 'requests'), path.join(root, 'state', 'requests-archive'));
   const owner = await OwnerInbox.open(path.join(root, 'owner'), path.join(root, 'state', 'owner-seen'));
-  const comp = companion ?? fakeCompanion({}, clock);
   const queue = await RunQueue.open(path.join(root, 'state', 'queue'), clock);
+  const comp = companion ?? fakeCompanion({}, clock);
+  if (comp.queuedHead) comp.queuedHead = pr => queue.row(pr)?.current?.headSha ?? null;
   const ports = {
     policy: validatePolicy(policy), ledger, receipts, inbox, requests, owner, engine, companion: comp, clock, sleep, executedHeads, status, queue, statusFlush,
     sourceIntegrity: async () => integrity ?? { ok: true, sourceManifestSha256: SOURCE, residentManifestSha256: RESIDENT },

@@ -23,9 +23,6 @@
 //     reads GITHUB_EVENT_PATH and lists the pull request's files through the
 //     API (GITHUB_TOKEN, pull-requests: read); a push, a listing it cannot
 //     read or a listing at GitHub's 3000-file limit selects everything.
-//     In hosted-required, a pull request head behind its base branch's live
-//     tip selects nothing and says so (behindMain); a compare it cannot read
-//     selects as above.
 //     Writes suites=<json>, app_deps=<json> (SUITE_APP_DEPENDENCIES) and
 //     run_<suite>=true|false to GITHUB_OUTPUT. Only
 //     the suites declared for the host's platform (SUITE_PLATFORMS) are listed. With --root, the suites the
@@ -36,27 +33,33 @@
 //     (the ci-suites-windows job; resident ADR 0032). With --shard, only the
 //     i-th of n parts of that plan (parseShard); only in a CI job. Without it,
 //     a CI job on a machine with 8 or more cores runs the plan in lanes: the
-//     n parts --shard would make, at once in the one job (laneCount, runSelected).
-//   node scripts/ci/ci-required-selection.mjs --run <suite> [--root <checkout>]
-//     runs one suite's commands (SUITE_COMMANDS) in the checkout at --root.
+//     n parts --shard would make, at once in the one job (laneCount, runSelected). In a CI job it first reads the
+//     server's quarantine list (withQuarantine; an unreadable list is empty) and writes each flaky or quarantined test
+//     failure to $RUNNER_TEMP/clued-flaky-record (FLAKY_RECORD_DIR).
+//   node scripts/ci/ci-required-selection.mjs --run <suite> [--root <checkout>] [--shard <i>/<n>]
+//     runs one suite's commands (SUITE_COMMANDS) in the checkout at --root. In a CI job (on S) it reads the quarantine
+//     list and writes the record as --run-selected does (jobStart). With --shard, only the i-th of n parts of that
+//     suite's own plan (planSuiteShards); only in a CI job (the boarding gate's whole-suite entries, affected-plan.mjs).
 //   node scripts/ci/ci-required-selection.mjs --write-known <suite> [--keep] [--root <checkout>]
 //     regenerates that suite's ci-known-failures.json entries from a real run
 //     (--keep also keeps the entries already listed).
 //   node scripts/ci/ci-required-selection.mjs --write-shard-seconds <log> [<log>...]
 //     rewrites ci-shard-seconds.json from file-seconds and whole-seconds job
-//     logs: each key's median, leaving out values under 3 seconds. When
-//     hosted-required.yml goes (S8), --shard goes; the table and the packing
-//     stay for the lanes (FABLE-ci-duration-node-side-20261124, 做法 2).
-//   node scripts/ci/ci-required-selection.mjs --run-prepush --root <tree>
+//     logs: each timed key's median (whole seconds, at least 1). The table packs --shard (the staging batch's
+//     shard jobs in clued-required-tests*.yml) and the lanes (FABLE-ci-duration-node-side-20261124, 做法 2).
+//   node scripts/ci/ci-required-selection.mjs --run-prepush --root <tree> [--base <commit>]
 //     runs PREPUSH_COMMANDS (a few static checks, seconds) in <tree>: the push entry's check of the tree a push would
 //     merge into main. Exit 0 all passed, 1 a command failed (named with its failed tests), 3 one could not run.
-//     No suite slot, no application dependencies (runPrepush).
+//     --base is what {base} expands to (the push entry gives the remote main tip); without it a command that compares
+//     with the base does not run. No suite slot, no application dependencies (runPrepush).
 // The suite run modes (--run, --run-selected, --write-known, --run-files) wait for a machine-wide suite slot outside GitHub Actions.
 import { spawn as spawnAsync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ownIdentityDir, testEnv } from './test-env.mjs';
 import { clockGuardEnv, recordVerdict } from './test-clock-scan.mjs';
@@ -69,7 +72,7 @@ import { clockGuardEnv, recordVerdict } from './test-clock-scan.mjs';
 const RESIDENT_AND_SOURCE = ['work/independent-ci-resident-v1/**', 'work/actions-hosted-migration/independent-ci-v1/**',
   'scripts/ci/**', 'scripts/runner/**', 'config/merge-admission-policy.json', '.gitleaks.toml'];
 
-// Select the registry checks for the R9 inputs, the reconcile source closure and
+// Select the registry checks for the reconcile source closure and
 // the component manifest. Generated outputs also select on their generators and inputs.
 // check-pinned-registries.test.mjs checks that every pinned file matches.
 export const PINNED_REGISTRY_PATHS = ['scripts/ci/**', 'scripts/runner/**', '.github/workflows/**', '.github/actions/ci-temporary-storage/**',
@@ -97,11 +100,21 @@ const GENERATED_OUTPUTS = [...new Set([...PINNED_REGISTRY_PATHS, ...generatedFil
 // §13.2 P2 (c) (the nightly 2,000,000 is clued-integration-runtime-nightly.yml); the database security hygiene,
 // which stops its own embedded PostgreSQL servers and so runs without --test-force-exit.
 const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs', 'apps/clued-cloud/tests/ci-scan-start-batch-key-db.test.mjs',
+  'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs', 'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g26-db.test.mjs',
+  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g29-db.test.mjs',
+  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g33-db.test.mjs',
   'apps/clued-cloud/tests/ci-node-binding-rebind-db.test.mjs', 'apps/clued-cloud/tests/ci-connection-self-db.test.mjs',
   'apps/clued-cloud/tests/binding-role-single-reader-db.test.mjs', 'apps/clued-cloud/tests/integration-runtime-derivation-db.test.mjs',
   'apps/clued-cloud/tests/db-security-hygiene-db.test.mjs',
   'apps/clued-cloud/tests/storage-runtime-authority-db.test.mjs',
-  'apps/clued-cloud/tests/work-claims-pr-end-release-db.test.mjs'];
+  'apps/clued-cloud/tests/work-claims-pr-end-release-db.test.mjs',
+  'apps/clued-cloud/tests/work-claims-handover-activation-db.test.mjs',
+  'apps/clued-cloud/tests/work-claims-handover-execution-db.test.mjs',
+  'apps/clued-cloud/tests/merge-train-rollout-db.test.mjs',
+  'apps/clued-cloud/tests/merge-train-handover-db.test.mjs',
+  'apps/clued-cloud/tests/merge-train-landing-db.test.mjs',
+  'apps/clued-cloud/tests/train-executor-db.test.mjs', 'apps/clued-cloud/tests/ci-flaky-quarantine-db.test.mjs',
+  'apps/clued-cloud/tests/train-parallel-bisect-db.test.mjs'];
 // The database tests clued-connection-authorization.yml ran (authorization, context v2, projection refresh, work
 // claims, Information Flow, records, MTPE, invitations, migration chain, Resource Center authority, end-to-end
 // authorization, DatasetSplit grants); nothing ran them once it was disabled
@@ -161,6 +174,8 @@ const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 
   'apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json',
   'apps/clued-cloud/tests/*fixture*.mjs', 'apps/clued-cloud/tests/*.case.mjs', 'apps/clued-cloud/tests/worker/**',
   'apps/clued-cloud/tests/worker-continuity-loader.mjs', 'apps/clued-cloud/tests/independent-review-db.test.mjs',
+  'work/actions-hosted-migration/independent-ci-v1/src/**', 'work/independent-ci-resident-v1/src/**',
+  'work/independent-ci-resident-v1/test/multi-duty-fixture.mjs', 'scripts/ci/clued-independent-publication-*.mjs',
   'apps/clued-cloud/worker/*', 'apps/clued-cloud/build/pdfjs-decode-guard.mjs', 'kernel/host/resource-center-*.mjs',
   'kernel/policy/resource-center-*.mjs', 'scripts/phase2-qualification/minimum-context-compiler/**',
   'development/contracts/information-flow/vendored/**',
@@ -169,8 +184,21 @@ const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 
   'apps/clued-cloud/scripts/release-migration-compat.mjs',
   'scripts/ci/clued-independent-publication-identity.mjs', 'scripts/ci/merge-admission-clock-source.mjs',
   'scripts/ci/merge-admission-measurement-history.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs',
-  'work/actions-hosted-migration/independent-ci-v1/src/proof.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/queue.mjs'];
+  'work/actions-hosted-migration/independent-ci-v1/src/proof.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/queue.mjs',
+  'work/actions-hosted-migration/independent-ci-v1/src/merge-train-v2-contract.mjs',
+  'work/independent-ci-resident-v1/test/multi-duty-fixture.mjs',
+  // The fleet delivery contract assembles the universal tree, then runs both release sides and the node readers.
+  ...RESIDENT_AND_SOURCE, 'config/clued-mechanical-files.json',
+  '.github/workflows/contract-placement.yml', '.github/workflows/gitleaks.yml', '.github/workflows/trivy.yml'];
 
+// The landing suite points to a test also registered in the migration suite.
+const TRAIN_DB_INPUTS = [
+  'apps/clued-cloud/tests/merge-train-v2-db.fixture.mjs', 'apps/clued-cloud/tests/ci-scheduling-stage1-fixture.mjs',
+  'apps/clued-cloud/tests/cluster-cleanup.mjs', 'apps/clued-cloud/tests/pg-cluster-fixture.mjs',
+  'apps/clued-cloud/tests/raw-binding-grants-fixture.mjs', 'apps/clued-cloud/tests/worker-gateway-caller-fixture.mjs',
+  'apps/clued-cloud/worker/ci-node-gateway-v1.ts', 'apps/clued-cloud/worker/ci-scheduling-v1.ts',
+  'apps/clued-cloud/supabase/migrations/**', 'scripts/ci/test-clock-guard.mjs', 'scripts/ci/test-clock-imports.mjs',
+];
 // suite id -> path patterns ("**" any depth, "*" within a segment).
 export const SUITES = {
   'ci-suites': {
@@ -187,8 +215,8 @@ export const SUITES = {
     // windows/linux/rollout files and the Source v2 resident-v2 record code, so they run on the same paths as the resident suites.
     'reinstall-python': RESIDENT_AND_SOURCE,
     'offline-drill': RESIDENT_AND_SOURCE,
-    'source-v2-node': [...RESIDENT_AND_SOURCE, 'apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json',
-      'apps/clued-cloud/supabase/migrations/*_ci_connection_self_v1.sql', 'apps/clued-cloud/tests/ci-connection-self-db.test.mjs'],
+    'source-v2-node': [...RESIDENT_AND_SOURCE, ...TRAIN_DB_INPUTS,
+      'apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json', 'apps/clued-cloud/tests/ci-connection-self-db.test.mjs'],
     'source-v2-python': RESIDENT_AND_SOURCE,
     'components': ['scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/clued-components.json', 'tests/test_clued_components.py', 'tests/test_clued_version_check.py',
@@ -211,11 +239,12 @@ export const SUITES = {
       'scripts/ci/test-clock-imports.mjs', 'scripts/ci/ci-required-selection.test.mjs', 'scripts/ci/ci-required-selection-candidate.test.mjs',
       'scripts/ci/ci-required-selection-flaky.test.mjs', 'scripts/ci/ci-required-selection-lanes.test.mjs', 'scripts/ci/ci-required-selection-timeout.test.mjs',
       'scripts/ci/ci-required-selection-budget.test.mjs', 'scripts/ci/ci-required-selection-toolchain.test.mjs', 'config/ci-toolchain.json',
-      'scripts/ci/local-suite-slots.mjs',
+      'scripts/ci/local-suite-slots.mjs', 'scripts/ci/local-suite-capacity.mjs', 'scripts/ci/self-hosted/node-profiles.json',
       'scripts/ci/local-suite-slot-guard.mjs', 'scripts/ci/local-suite-slot-job.ps1', 'scripts/ci/ci-test-failures-reporter.mjs',
       'scripts/ci/local-verify.mjs', 'scripts/ci/local-verify.test.mjs', 'scripts/ci/local-verify-concurrency.test.mjs',
       'scripts/ci/check-tests-covered.mjs', 'scripts/ci/ci-known-failures.json', 'scripts/ci/ci-shard-seconds.json',
       '.github/workflows/clued-required-tests-windows.yml', 'apps/clued-cloud/tests/**',
+      'scripts/ci/targeted-remote.mjs', 'scripts/ci/targeted-remote.test.mjs', 'scripts/ci/allocation.mjs', 'scripts/ci/clued-place.mjs', 'scripts/ci/allocation.test.mjs', 'scripts/ci/push-preflight.mjs', '.github/workflows/clued-targeted-tests.yml',
       'apps/clued-cloud/scripts/select-tests.mjs', 'apps/clued-cloud/scripts/run-tests.mjs'],
   },
   // The application suite reads files from across the repository (workflow,
@@ -233,6 +262,7 @@ export const SUITES = {
       'apps/clued-cloud/scripts/drill-test-sync.mjs', 'apps/clued-cloud/scripts/generated/drill-pg.mjs', 'apps/clued-cloud/scripts/release-migration-compat.mjs',
       // The release door flow test runs the release workflow steps and the grant script (FABLE-release-identity-autonomous §3.1).
       '.github/workflows/clued-cloud-production-release.yml', 'scripts/ci/clued-release-door.mjs',
+      'work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs',
       'apps/clued-cloud/tests/production-schema-drift.test.mjs', ...MIGRATION_DB_TESTS, ...AUTHORIZATION_DB_TESTS, ...MIGRATION_DB_TEST_INPUTS, 'apps/clued-cloud/package.json',
       'apps/clued-cloud/package-lock.json',
       // The real database command (Task 4432ee9b): its script and test, the database start it reuses, the local migration
@@ -244,7 +274,7 @@ export const SUITES = {
 };
 
 // The entry's relative import closure, including the guard preloaded by the clock scanner.
-export const SELECTOR_IMPORTS = ['test-env.mjs', 'test-clock-scan.mjs', 'test-clock-guard.mjs', 'test-clock-imports.mjs'];
+export const SELECTOR_IMPORTS = ['test-env.mjs', 'test-clock-scan.mjs', 'test-clock-guard.mjs', 'test-clock-imports.mjs', 'local-suite-slot-job.ps1'];
 
 // A change to selection, the required-check workflow or the clock guard's inputs selects every suite.
 export const SELECT_ALL = ['scripts/ci/ci-required-selection.mjs', 'scripts/ci/ci-known-failures.json', 'scripts/ci/ci-test-failures-reporter.mjs',
@@ -314,13 +344,20 @@ export function appDependencyGap(root, needs, env = process.env) {
 const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 const RESIDENT = 'work/independent-ci-resident-v1';
 const SOURCE_V2 = 'work/actions-hosted-migration/independent-ci-v1';
+// The real-clock debt list only shrinks against the base, and the static rules hold (Task 11092b8b;
+// PLAN-main-red-ci-base-sha-20261124 §4). One object, in the clued-cloud suite, in PREPUSH_COMMANDS and after a --run-files
+// run (withClockScan): it takes no test file, so --run-files never kept it, and a change went red only once pushed
+// (Task 77e88395, PLAN-targeted-balanced-allocation-20261130 §15). The whole tree is scanned: a helper a named test
+// imports and a test file nobody named count too.
+export const CLOCK_SCAN_COMMAND = { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] };
 export const SUITE_COMMANDS = {
   'retrigger-counter': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/retrigger-counter.test.mjs'] }],
   'compute-panel': [{ cwd: '.', argv: [PYTHON, '-I', '-B', 'tests/test_compute_panel.py'] }],
   'node-governance': [{ cwd: '.', argv: ['node', '--test', '{tests:scripts/ci/self-hosted/node-governance}'] },
     { cwd: '.', argv: [PYTHON, '-I', '-B', 'scripts/ci/self-hosted/validate_node_profiles.py'], quiet: true }],
   // The upgrade precheck and rollout tools' own tests (rollout/test) run with the resident's (defect 15894c2a review M1).
-  'resident-node': [{ cwd: RESIDENT, argv: ['node', '--test', '{tests:test}', '{tests:rollout/test}'] }],
+  // perFile: the command runs as one command per file (residentFilePool), each with its own limit.
+  'resident-node': [{ cwd: RESIDENT, perFile: true, argv: ['node', '--test', '{tests:test}', '{tests:rollout/test}'] }],
   'resident-python': [{ cwd: RESIDENT, argv: [PYTHON, '-I', '-B', '-m', 'unittest', 'discover', '-s', 'test', '-p', 'test_*.py'] },
     { cwd: RESIDENT, argv: [PYTHON, '-I', '-B', '-m', 'unittest', 'discover', '-s', 'rollout/test', '-p', 'test_*.py'] }],
   'reinstall-python': [{ cwd: `${RESIDENT}/reinstall`, argv: [PYTHON, '-I', '-B', '-m', 'unittest', 'discover', '-s', 'test', '-p', 'test_*.py'] }],
@@ -345,8 +382,7 @@ export const SUITE_COMMANDS = {
   'admission-self-tests': [{ cwd: '.', known: 'admission-self-tests', argv: ['node', '--test',
     'scripts/ci/clued-work-admission.test.mjs', 'scripts/ci/merge-admission-policy.test.mjs',
     'scripts/ci/merge-admission-policy-file.test.mjs', 'scripts/ci/clued-release-grant.test.mjs', 'scripts/ci/clued-release-door.test.mjs',
-    'scripts/runner/clued-runner-job-started.test.mjs', 'scripts/runner/clued-runner-hook-loader.test.mjs', 'scripts/runner/install-hook-loader.test.mjs', 'scripts/ci/clued-merge-slot-ci.test.mjs',
-    'scripts/ci/clued-front-main-merge.test.mjs'] }],
+    'scripts/runner/clued-runner-job-started.test.mjs', 'scripts/runner/clued-runner-hook-loader.test.mjs', 'scripts/runner/install-hook-loader.test.mjs', 'scripts/ci/clued-merge-slot-ci.test.mjs', 'scripts/ci/clued-tree-reuse.test.mjs'] }],
   // Stale pinned registries fail clued-cloud-tests 16 minutes in; this says so in seconds and names the command that fixes each.
   'pinned-registries': [
     { cwd: '.', argv: ['node', 'scripts/ci/check-pinned-registries.mjs', '--base', '{base}'] },
@@ -365,12 +401,14 @@ export const SUITE_COMMANDS = {
     { cwd: '.', argv: ['node', 'scripts/ci/check-cron-budget.mjs'] }],
   'ci-deps-entry': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/ci-deps.test.mjs', 'scripts/ci/check-ci-deps-entry.test.mjs'] },
     { cwd: '.', argv: ['node', 'scripts/ci/check-ci-deps-entry.mjs', '--base', '{base}'] }],
-  'selection': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/ci-required-selection.test.mjs', 'scripts/ci/ci-required-selection-candidate.test.mjs',
+  'selection': [{ cwd: '.', perFile: true, argv: ['node', '--test', 'scripts/ci/ci-required-selection.test.mjs', 'scripts/ci/ci-required-selection-candidate.test.mjs',
     'scripts/ci/ci-required-selection-flaky.test.mjs', 'scripts/ci/ci-required-selection-lanes.test.mjs', 'scripts/ci/ci-required-selection-timeout.test.mjs',
     'scripts/ci/ci-required-selection-budget.test.mjs',
     'scripts/ci/ci-required-selection-toolchain.test.mjs',
     'scripts/ci/local-verify.test.mjs',
-    'scripts/ci/local-verify-concurrency.test.mjs'] }],
+    'scripts/ci/local-verify-concurrency.test.mjs',
+    'scripts/ci/targeted-remote.test.mjs',
+    'scripts/ci/allocation.test.mjs'] }],
   'clued-cloud': [
     { cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'lint'] },
     { cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'ledger:verify'] },
@@ -386,9 +424,8 @@ export const SUITE_COMMANDS = {
     // the job's base from here (Task 700f2b68; PLAN-main-red-real-repo-20261124 §4.3). Last, so the units before it keep their
     // shard numbers; one command, run whole, so one shard runs it.
     { cwd: '.', argv: ['node', 'scripts/ci/check-tests-covered.mjs', '--base', '{base}'] },
-    // The real-clock debt list only shrinks against the same base, and the static rules hold (Task 11092b8b;
-    // PLAN-main-red-ci-base-sha-20261124 §4): after the coverage check, so the units before it keep their shard numbers.
-    { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] },
+    // The real-clock scan (CLOCK_SCAN_COMMAND): after the coverage check, so the units before it keep their shard numbers.
+    CLOCK_SCAN_COMMAND,
   ],
   'production-schema': [
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
@@ -412,6 +449,8 @@ export const SUITE_COMMANDS = {
 export const PREPUSH_COMMANDS = [
   { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] },
   ...SUITE_COMMANDS['runner-budget-policy'],
+  // Red a whole CI round twice on 11-30 (Task 77e88395): seconds, git and the standard library; its {base} is --base.
+  CLOCK_SCAN_COMMAND,
 ];
 export const PREPUSH_TIMEOUT_MS = 120_000;
 // Exit codes of --run-prepush: 0 all passed, 1 a command failed (the push entry refuses), PREPUSH_ERROR_EXIT a command timed
@@ -446,6 +485,99 @@ export function readKnownFailures(file = KNOWN_FAILURES_PATH) {
     }
   }
   return data;
+}
+
+// Flaky record and quarantine (S6 v3 庚′, Task 53bab9eb; PLAN-cicd-endstate-v3-20261130 §2.2, limits §3). A test that failed
+// and passed when its command ran again in full (passesAgain) and a quarantined test that failed are each written, with
+// knownKey's fingerprint and the warning the job showed, as one JSON line to FLAKY_RECORD_DIR under RUNNER_TEMP: the artifact
+// the train reads after a run on S and records on the server (clued_private.ci_flaky_record_v1). The quarantine list is the
+// server's (20261130160000_ci_flaky_quarantine_v1.sql): a test on it still runs and is recorded, and its failure (the same
+// suite, file, names and failure fingerprint) does not fail its command. The job reads the list once at its start through the
+// anonymous read QUARANTINE_RPC (withQuarantine, from jobStart: both CI entries, --run and --run-selected) and hands it to
+// every suite of the job (lanes, the candidate pass) in the file
+// QUARANTINE_FILE_VARIABLE names. An aid that fails only does nothing: a list that cannot be read is an empty list, said in one
+// plain log line, and a record that cannot be written is left out.
+export const FLAKY_RECORD_DIR = 'clued-flaky-record';
+export const QUARANTINE_RPC = 'clued_ci_flaky_quarantine_v1';
+export const QUARANTINE_FILE_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
+// The repository's public Supabase address and publishable key, from this file's own (trusted base) checkout, the way
+// clued-work-admission.mjs resolvePublicSupabaseConfig reads its default; never the environment or the candidate.
+export const QUARANTINE_CONFIG_PATH = path.join(HERE, '..', '..', 'apps', 'clued-cloud', 'app', 'supabase-public-config.ts');
+// The time this file gives a read of GitHub at a job's start.
+const QUARANTINE_READ_TIMEOUT_MS = 20_000;
+const RECORD_FILE = `${randomUUID()}.jsonl`;
+const quarantineEntry = (entry) => entry !== null && typeof entry === 'object' && /^[a-z0-9][a-z0-9-]*$/.test(entry.suite ?? '')
+  && typeof entry.file === 'string' && entry.file !== '' && Array.isArray(entry.path) && entry.path.length > 0
+  && entry.path.every((name) => typeof name === 'string') && /^[0-9a-f]{16}$/.test(entry.fingerprint ?? '');
+
+// The list as the server answers it: { entries, problem } where problem is null or why the list is empty.
+export async function readQuarantine({ configFile = QUARANTINE_CONFIG_PATH, fetchImpl = fetch, readFile = readFileSync,
+  timeoutMs = QUARANTINE_READ_TIMEOUT_MS } = {}) {
+  try {
+    let text;
+    try { text = readFile(configFile, 'utf8'); } catch { return { entries: [], problem: `no public configuration (${configFile})` }; }
+    const config = /return \{ url: "(https:\/\/[^"]+)", key: "(sb_publishable_[A-Za-z0-9_-]+)" \};/.exec(text);
+    if (!config) return { entries: [], problem: `no recognizable public configuration in ${configFile}` };
+    const key = config[2];
+    const response = await fetchImpl(`${config[1].replace(/\/$/, '')}/rest/v1/rpc/${QUARANTINE_RPC}`, {
+      method: 'POST', body: '{}', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+      headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json' },
+    });
+    const body = await response.text();
+    if (response.status !== 200) return { entries: [], problem: `HTTP ${response.status} ${body.slice(0, 200)}` };
+    const answer = JSON.parse(body);
+    if (answer === null || typeof answer !== 'object' || !Array.isArray(answer.entries)) return { entries: [], problem: 'the answer has no entries' };
+    return { entries: answer.entries.filter(quarantineEntry)
+      .map(({ suite, file, path: names, fingerprint, origin }) => ({ suite, file, path: names, fingerprint, origin })), problem: null };
+  } catch (error) {
+    return { entries: [], problem: `${error?.name ?? 'Error'}: ${error?.cause?.code ?? error?.message ?? error}` };
+  }
+}
+
+// At a job's start: the list in a file of the job's temporary directory, named in the environment the suites get.
+export async function withQuarantine(env, { read = readQuarantine, log = console.log } = {}) {
+  let entries = [];
+  try {
+    const answer = await read();
+    entries = answer.entries;
+    log(answer.problem ? `隔离名单取不到，按空名单跑：${answer.problem}` : `隔离名单 ${entries.length} 条`);
+    const file = path.join(env.RUNNER_TEMP || os.tmpdir(), `clued-quarantine-${randomUUID()}.json`);
+    writeFileSync(file, JSON.stringify(entries));
+    return { ...env, [QUARANTINE_FILE_VARIABLE]: file };
+  } catch (error) {
+    log(`隔离名单取不到，按空名单跑：${error?.message ?? error}`);
+    const rest = { ...env };
+    delete rest[QUARANTINE_FILE_VARIABLE];
+    return rest;
+  }
+}
+
+// The list the job's start wrote; none, or one that cannot be read, is empty.
+export function readQuarantineFile(env = process.env) {
+  const file = env[QUARANTINE_FILE_VARIABLE];
+  if (!file) return [];
+  try {
+    const entries = JSON.parse(readFileSync(file, 'utf8'));
+    return Array.isArray(entries) ? entries.filter(quarantineEntry) : [];
+  } catch {
+    return [];
+  }
+}
+
+// One line per test to the record (the artifact); kind 'flaky' (failed, then passed when its command ran again) or
+// 'quarantined' (failed while on the list).
+// A line of no run (no GITHUB_RUN_ID) is not written: the reader (clued-train-flaky.mjs) drops it (task f44b11aa).
+function recordTests(id, kind, events, warningOf, { env, log }) {
+  if (!env.RUNNER_TEMP || !env.GITHUB_RUN_ID || events.length === 0) return;
+  try {
+    const dir = path.join(env.RUNNER_TEMP, FLAKY_RECORD_DIR);
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(path.join(dir, RECORD_FILE), events.map((event) => `${JSON.stringify({ v: 1, kind, suite: id, file: event.file,
+      path: event.path, fingerprint: event.fingerprint, sha: env.GITHUB_SHA ?? null, run_id: env.GITHUB_RUN_ID ?? null,
+      run_attempt: env.GITHUB_RUN_ATTEMPT ?? null, warning: warningOf(event) })}\n`).join(''));
+  } catch (error) {
+    log(`${id}: the flaky record was not written (${error?.message ?? error})`);
+  }
 }
 
 export function unitTestFiles(cwd, spawn = spawnSync, env = process.env) {
@@ -491,11 +623,11 @@ export function selectSuites(check, files, platform = null) {
 // Task cb5017b6: the selection of the trusted table, then the suites the candidate at root adds to the check (candidateSuites),
 // each selected whole whatever changed: a pull request that adds a suite runs it. A candidate table that cannot be read
 // keeps the trusted selection and is returned as the error, which fails the check.
-export function selectWithCandidate(check, files, platform, root, { trusted } = {}) {
+export function selectWithCandidate(check, files, platform, root, { trusted, env, withPlatforms } = {}) {
   const selection = selectSuites(check, files, platform);
   let added = [];
   try {
-    added = candidateSuites(check, root, { platform, ...(trusted ? { trusted } : {}) });
+    added = candidateSuites(check, root, { platform, env, withPlatforms, ...(trusted ? { trusted } : {}) });
   } catch (error) {
     return { selection, error };
   }
@@ -552,34 +684,6 @@ export async function shardChangedFiles({ event, env, fetchImpl = fetch }) {
     return null;
   }
 }
-
-// Task 3435f8bf (FABLE-ci-one-round-20261124 3.1): a pull request head that lacks its base branch's tip cannot merge while
-// the ruleset's strict rule is on (V2), and main only moves forward, so a green on it is never used; the head the merge
-// bot makes runs everything. Returns how many commits the head is behind, only for a clear behind_by above 0; anything it
-// cannot read (an error, a timeout, a reply it does not recognise) is null, and the selection runs as before. The tip is
-// read live, by the branch name in the same request, never the event's base.sha, which may be old (80b9382). Only
-// hosted-required for now: shadow-compare.mjs cannot yet tell such a skip from a run (3.1 step 7, stop-loss).
-export const BEHIND_MAIN_WORKFLOW = 'hosted-required';
-export async function behindMain({ event, env, fetchImpl = fetch, timeoutMs = 20_000 }) {
-  if (env.GITHUB_EVENT_NAME !== 'pull_request' || env.GITHUB_WORKFLOW !== BEHIND_MAIN_WORKFLOW) return null;
-  const head = event?.pull_request?.head?.sha;
-  const base = event?.pull_request?.base?.ref;
-  if (typeof head !== 'string' || !/^[0-9a-f]{40}$/.test(head) || typeof base !== 'string' || !base) return null;
-  if (!env.GITHUB_TOKEN || !env.GITHUB_REPOSITORY) return null;
-  try {
-    const response = await fetchImpl(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/compare/${encodeURIComponent(base)}...${head}`, {
-      headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${env.GITHUB_TOKEN}`, 'x-github-api-version': '2022-11-28' },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!response.ok) return null;
-    const behind = (await response.json())?.behind_by;
-    return Number.isSafeInteger(behind) && behind > 0 ? behind : null;
-  } catch {
-    return null;
-  }
-}
-
-export const behindMainReason = (base, behind) => `head 落后 ${base} ${behind} 个提交：strict 下合不进去，不跑；合入 ${base} 后的 head 会跑`;
 
 export function outputLines(check, selection) {
   const apps = [...appDependencies(selection.suites), ...(selection.added ?? []).map(({ app }) => app).filter(Boolean)];
@@ -774,6 +878,8 @@ export {
 // The command line marks its own environment first, before any child starts (the unit-test listing included), when it runs
 // suites: --run, --run-selected, --write-known, --run-files, and --run-prepush; it also makes the run's fake identity
 // directory (Task 2ee162c2). --check runs nothing and is left as it is.
+// Read when this module loads, before main marks its own environment: true only in a process a test started.
+const STARTED_UNDER_TEST = process.env.CLUED_UNDER_TEST === '1';
 export function markTestRun(argv, env) {
   if (!['--run', '--run-selected', '--write-known', '--run-files', '--run-prepush'].some((flag) => argv.includes(flag))) return;
   env.CLUED_UNDER_TEST = '1';
@@ -906,6 +1012,37 @@ export function readShardSeconds(file = SHARD_SECONDS_PATH) {
   return { table: new Map(entries), problem: null };
 }
 
+// The shard seconds of one run (block G1, task 1c677eab): a workflow hands over the table the latest green staging run
+// measured, as CLUED_SHARD_SECONDS_JSON, and every shard of that run packs by the same bytes. Valid by readShardSeconds'
+// rules (a whole object of legal keys and positive whole seconds) and non-empty, it is written to a file under the temporary
+// directory and used as the shard seconds; unusable or empty it falls back to the checked-in table and says why on one line,
+// and not set at all it is the checked-in table as before, with nothing to explain. An aid that fails only does nothing
+// (FABLE-hosted-win-shard-balance §1.3): this never stops a shard, and the table means exactly what the checked-in one means
+// (readShardSeconds reads it back).
+export function shardSecondsFileFromEnv(env = process.env, tmpdir = os.tmpdir(), log = console.log) {
+  const fallback = (reason) => {
+    log(`shard seconds: ${reason}; 用仓库表 ${path.basename(SHARD_SECONDS_PATH)}`);
+    return SHARD_SECONDS_PATH;
+  };
+  const json = env.CLUED_SHARD_SECONDS_JSON;
+  if (typeof json !== 'string' || json.trim() === '') return SHARD_SECONDS_PATH;
+  let data;
+  try {
+    data = JSON.parse(json);
+  } catch (error) {
+    return fallback(`CLUED_SHARD_SECONDS_JSON 不是 JSON（${error?.message ?? error}）`);
+  }
+  const entries = data && typeof data === 'object' && !Array.isArray(data) ? Object.entries(data) : null;
+  if (!entries || entries.length === 0) return fallback('CLUED_SHARD_SECONDS_JSON 是空表');
+  if (!entries.every(([key, value]) => validShardKey(key) && Number.isSafeInteger(value) && value > 0)) {
+    return fallback('CLUED_SHARD_SECONDS_JSON 不是 {"<file or command key>": whole seconds}');
+  }
+  const file = path.join(mkdtempSync(path.join(tmpdir, 'clued-shard-seconds-env-')), 'ci-shard-seconds.json');
+  writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
+  log(`shard seconds: CLUED_SHARD_SECONDS_JSON 的 ${entries.length} 个键写入 ${path.basename(file)}`);
+  return file;
+}
+
 function shardFiles(command, argv) {
   const testAt = argv.indexOf('--test');
   const unittestAt = argv.findIndex((arg, i) => arg === 'unittest' && argv[i - 1] === '-m');
@@ -917,7 +1054,9 @@ function shardFiles(command, argv) {
 }
 
 // Use the declared argv so placeholders such as {base} and {report} do not change the key on each job.
-const wholeShardKey = ({ id, command }) => `${id} (${command.cwd}) ${command.argv.join(' ')}`.replaceAll('\\', '/');
+// The interpreter is spelled python on every host (PYTHON is python3 on Linux, python on Windows): one key, one table entry.
+const wholeShardKey = ({ id, command }) => `${id} (${command.cwd}) ${command.argv.map((arg, at) => (at === 0 && arg === 'python3' ? 'python' : arg)).join(' ')}`
+  .replaceAll('\\', '/');
 
 // LPT over the whole plan, with ties in plan and shard-number order. Candidate additions use the loads the trusted units
 // leave behind, so an addition never changes where a trusted unit runs. Equal file keys in different commands are timed by
@@ -1044,18 +1183,68 @@ function readCandidate(candidate, root, mode, name, { base, report, env }, what)
   return JSON.parse(read.stdout);
 }
 
+// Task f44b11aa (PLAN-train-missing-file-undetermined-20261203 §2 缺陷 1): a file of the trusted list the candidate's checkout
+// lacks is decided here, before any command starts, so the serial run, the shard plan and its units all read the same list. The
+// candidate's own list no longer naming it either (a consistent removal or rename) leaves it out with a notice; a command left
+// with no file does not run. Still named there, main lacks it once the change lands: the suite fails, starting nothing, naming
+// every such file, and on the train's staging branch as a terminal failure (a missing file stays missing when run again).
+// The files are the operands filterCommand accepts, as declared: a placeholder expands to files the checkout lists, so only a
+// named file can be missing; one with a wildcard is not judged.
+export class ListedFilesMissing extends Error {
+  constructor(id, files) {
+    super(`候选清单仍列着、候选检出里却没有的文件：${files.join(', ')}（合入后 main 自己就缺，重跑不会变）；no command started`);
+    this.files = files;
+  }
+}
+const absentOperands = (command, root) => filterCommand(command, command.argv, new Set()).accepts
+  .filter((file) => !/[*?\[\]{}]/.test(file) && !existsSync(path.join(root, file)));
+// The command without the files in gone; null when none of its files is left or it runs whole (a script with its test files).
+function withoutFiles(command, gone) {
+  const kept = new Set(filterCommand(command, command.argv, new Set()).accepts.filter((file) => !gone.has(file)));
+  if (kept.size === 0) return null;
+  const [argv] = filterCommand(command, command.argv, kept).runs;
+  return argv && filterCommand(command, argv, gone).matched.length === 0 ? { ...command, argv } : null;
+}
+function trustedCommands(id, root, own, candidateList, log) {
+  const absent = own.map((command) => absentOperands(command, root));
+  if (absent.every((files) => files.length === 0)) return own;
+  const { candidate, commands } = candidateList();
+  const listed = new Set();
+  for (const command of Array.isArray(commands) ? commands : []) {
+    if (typeof command?.cwd !== 'string' || !Array.isArray(command.argv) || !command.argv.every((arg) => typeof arg === 'string')) continue;
+    const repo = (operand) => path.posix.join(command.cwd, posixPath(operand));
+    for (const file of [...filterCommand(command, command.argv, new Set()).accepts, ...operandsAfter(command.argv, 0).map(repo)]) listed.add(file);
+  }
+  // A candidate whose selector is this file lists what this file lists.
+  const still = [...new Set(absent.flat())].filter((file) => !candidate || listed.has(file)).sort();
+  if (still.length > 0) throw new ListedFilesMissing(id, still);
+  return own.flatMap((command, at) => {
+    if (absent[at].length === 0) return [command];
+    for (const file of absent[at]) log(`::notice title=${id}::${file}：候选已从清单和检出同时移除，不运行`);
+    const kept = withoutFiles(command, new Set(absent[at]));
+    if (!kept) log(`::notice title=${id}::(${command.cwd}) ${command.argv.join(' ')}：去掉这些文件后无可运行的部分，整条不跑`);
+    return kept ? [kept] : [];
+  });
+}
+
 export function* requiredCommands(id, root, { baseline = SUITE_COMMANDS[id], trusted = fileURLToPath(import.meta.url), env = process.env,
-  base = env.CI_BASE_SHA, report = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-report.json`) } = {}) {
+  base = env.CI_BASE_SHA, report = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-report.json`), log = console.log } = {}) {
   if (baseline !== undefined && !Array.isArray(baseline)) throw new Error(`unknown suite: ${id}`);
-  const own = baseline ?? [];
-  yield* own;
   const what = `the commands the candidate adds to ${id}`;
-  const candidate = candidateSelectorOf(root, trusted, what);
+  let list = null;
+  const candidateList = () => {
+    if (list) return list;
+    const candidate = candidateSelectorOf(root, trusted, what);
+    list = { candidate, commands: candidate ? readCandidate(candidate, root, 'commands', id, { base, report, env }, what) : null };
+    return list;
+  };
+  const own = trustedCommands(id, root, baseline ?? [], candidateList, log);
+  yield* own;
+  const { candidate, commands } = candidateList();
   if (!candidate) {
     if (baseline === undefined) throw new Error(`unknown suite: ${id}`);
     return;
   }
-  const commands = readCandidate(candidate, root, 'commands', id, { base, report, env }, what);
   if (commands === null && baseline === undefined) throw new Error(`unknown suite: ${id}`);
   // A new suite that runs nothing would pass having checked nothing.
   if (baseline === undefined && Array.isArray(commands) && commands.length === 0) throw new Error(`the candidate's suite ${id} has no command`);
@@ -1087,7 +1276,7 @@ export function* requiredCommands(id, root, { baseline = SUITE_COMMANDS[id], tru
 // own platform table (all platforms when it names none), with its application dependency. Empty when the checkout's
 // selector is this file or the checkout has no scripts/ci.
 const SUITE_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
-export function candidateSuites(check, root, { platform = null, trusted = fileURLToPath(import.meta.url), env = process.env } = {}) {
+export function candidateSuites(check, root, { platform = null, trusted = fileURLToPath(import.meta.url), env = process.env, withPlatforms = false } = {}) {
   const what = `the suites the candidate adds to ${check}`;
   const candidate = candidateSelectorOf(root, trusted, what);
   if (!candidate) return [];
@@ -1105,31 +1294,58 @@ export function candidateSuites(check, root, { platform = null, trusted = fileUR
         || !existsSync(path.join(root, app, 'package-lock.json')))) {
       throw new Error(`invalid candidate application dependency for ${id}: ${JSON.stringify(app)} (apps/<name> with a package-lock.json)`);
     }
-    if (platform === null || on.includes(platform)) added.push({ id, app });
+    if (platform === null || on.includes(platform)) added.push({ id, app, ...(withPlatforms ? { platforms: on } : {}) });
   }
   return added;
 }
 
-function planSuiteShards(ids, { root, env, total, seconds }) {
+// A suite whose list names a file its checkout lacks (ListedFilesMissing) is no unit of any shard: its plan is that one entry,
+// and every shard of it fails before starting a command (executeSuite).
+function planSuiteShards(ids, { root, env, total, seconds, log = console.log }) {
   const steps = [];
+  const missing = new Map();
   for (const id of ids) {
     const report = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-report.json`);
     const options = { root, base: env.CI_BASE_SHA, report, hosted: env.GITHUB_ACTIONS === 'true', seconds, shardSecondsFile: SHARD_SECONDS_PATH };
-    for (const command of requiredCommands(id, root, { env, report })) {
-      const argv = commandArgv(command, { ...options, cwd: path.join(root, command.cwd) });
-      steps.push({ id, command, argv });
+    try {
+      for (const command of requiredCommands(id, root, { env, report, log })) {
+        const argv = commandArgv(command, { ...options, cwd: path.join(root, command.cwd) });
+        steps.push({ id, command, argv });
+      }
+    } catch (error) {
+      if (!(error instanceof ListedFilesMissing)) throw error;
+      missing.set(id, [{ id, missing: error.files }]);
     }
   }
-  const bySuite = new Map(ids.map((id) => [id, []]));
+  const bySuite = new Map(ids.map((id) => [id, missing.get(id) ?? []]));
   for (const step of packShards(steps, { total, seconds })) bySuite.get(step.id).push(step);
   return bySuite;
 }
 
 // No selected-suites input: each job and each lane must assign the same units even when path selection differs.
-export function planShards(check, { root, env = process.env, platform = hostPlatform(), total, seconds }) {
+export function planShards(check, { root, env = process.env, platform = hostPlatform(), total, seconds, log = console.log }) {
   const trusted = selectSuites(check, null, platform).suites;
   const added = candidateSuites(check, root, { platform, env }).map(({ id }) => id);
-  return planSuiteShards([...trusted, ...added], { root, env, total, seconds });
+  return planSuiteShards([...trusted, ...added], { root, env, total, seconds, log });
+}
+
+// The seconds each of `total` shards of one suite would take: the suite's own shard plan (planSuiteShards, the plan
+// --run <suite> --shard i/n runs), each unit by the table, an untimed one by `untimed`. units counts the units (`every`
+// commands, which run on each shard, are none). Throws for an unknown suite or a list naming a file the checkout lacks
+// (PLAN-affected-whole-suite-timeout-20261203 §二 1: affected-plan.mjs weighs and splits whole-suite entries by it).
+export function suiteShardSeconds(id, { root, env = process.env, total = 1, seconds = new Map(), untimed = 1, log = () => {} } = {}) {
+  const steps = planSuiteShards([id], { root, env, total, seconds, log }).get(id);
+  const missing = steps.find((step) => step.missing);
+  if (missing) throw new ListedFilesMissing(id, missing.missing);
+  const loads = new Array(total).fill(0);
+  let units = 0;
+  for (const step of steps) {
+    for (const unit of step.units) {
+      loads[unit.shard - 1] += unit.timed ? unit.weight : untimed;
+      units += 1;
+    }
+  }
+  return { loads, units };
 }
 
 function shardTiming(file) {
@@ -1200,8 +1416,9 @@ async function whereFilesRun(files, root) {
 // (expandArgv, testEnv, resolveCommand). Unlike --run it is not a suite run: it does not go through --run-files, does not
 // link or install an application's dependencies (linkSuiteDependencies) and does not wait for a machine-wide suite slot:
 // the commands take seconds together, and the slots keep heavy suites from crowding the node's production CI. Every
-// command runs, each with a PREPUSH_TIMEOUT_MS timeout; a red one is named with the tests that failed.
-export function runPrepush(root, { env = process.env, spawn = spawnSync, log = console.log, platform = process.platform,
+// command runs, each with a PREPUSH_TIMEOUT_MS timeout; a red one is named with the tests that failed. base is what {base}
+// expands to: without it such a command cannot be expanded and does not run (never a red).
+export function runPrepush(root, { base, env = process.env, spawn = spawnSync, log = console.log, platform = process.platform,
   commands = PREPUSH_COMMANDS, timeoutMs = PREPUSH_TIMEOUT_MS, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '') } = {}) {
   // One verdict at the end: a red command is a clear red even when a later one timed out, did not start, could not be
   // expanded or threw (the push entry refuses only on exit 1 with a "prepush 红：" line); no red but a command that did
@@ -1214,7 +1431,7 @@ export function runPrepush(root, { env = process.env, spawn = spawnSync, log = c
     try {
       let argv;
       try {
-        argv = expandArgv(command.argv, { cwd, root, hosted: false });
+        argv = expandArgv(command.argv, { cwd, root, base, hosted: false });
       } catch (error) {
         throw new Error(`cannot be expanded: ${error.message}`);
       }
@@ -1272,18 +1489,19 @@ export function runPrepush(root, { env = process.env, spawn = spawnSync, log = c
     for (const name of tests) log(`  失败的测试：${name}`);
   }
   for (const line of notRun) log(`  另有没跑成的：${line}`);
-  log(`复现：node scripts/ci/ci-required-selection.mjs --run-prepush --root ${root}`);
+  log(`复现：node scripts/ci/ci-required-selection.mjs --run-prepush --root ${root}${base ? ` --base ${base}` : ''}`);
   return 1;
 }
 
-export async function runSuite(id, { root, env = process.env, log = console.log, captureKnown = false, keep = false, files = null, shard = null } = {}) {
+export async function runSuite(id, { root, env = process.env, log = console.log, captureKnown = false, keep = false, files = null, shard = null,
+  targetedTiming = false, beforeStart, signal, onBlocked } = {}) {
   // A suite this file does not have may be one the candidate adds (requiredCommands reads it); not in this file's own checkout.
   if (!Object.hasOwn(SUITE_COMMANDS, id) && (files || captureKnown || !candidateSelectorOf(root, fileURLToPath(import.meta.url), id))) {
     throw new Error(`unknown suite: ${id}`);
   }
   if (files) {
-    if (env.GITHUB_ACTIONS === 'true') {
-      log('run-files: refused under GITHUB_ACTIONS; a targeted run is never a suite verdict, use --run');
+    if (targetedRefusedInActions(env)) {
+      log(TARGETED_ACTIONS_REFUSAL);
       return 2;
     }
     try {
@@ -1298,7 +1516,12 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
   if (captureKnown && !SUITE_COMMANDS[id].some((command) => command.known)) {
     throw new Error(`suite ${id} has no known-failure command`);
   }
-  if (env.GITHUB_ACTIONS === 'true') return executeSuite(id, { root, env, log, captureKnown, keep, ...(shard ? { shard } : {}) });
+  // The targeted workflow's job runs only the named files: they go down as they do to the local slot's worker. Its node
+  // job enters through that node's own admission (the slot below), like any targeted run started on that node.
+  const onTargetNode = Boolean(files) && targetedOnNode(env);
+  if (env.GITHUB_ACTIONS === 'true' && !onTargetNode) {
+    return executeSuite(id, { root, env, log, captureKnown, keep, ...(shard ? { shard } : {}), ...(files ? { files } : {}) });
+  }
   // The local suite slot runs the suite whole: a shard of it would pass having run a part.
   if (shard) {
     log(`${id}: --shard runs only in a CI job (GITHUB_ACTIONS=true); run locally with --run or --run-files`);
@@ -1308,15 +1531,193 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
   // local-verify's store first, outside the slot (R2 review 11-21: a targeted database test failed on its first import).
   // Loaded only for a checkout that has the application and lacks its dependencies: every other run keeps its startup.
   const app = path.join(root, 'apps', 'clued-cloud');
-  if (existsSync(path.join(app, 'package.json')) && !existsSync(path.join(app, 'node_modules'))) {
+  if (!onTargetNode && existsSync(path.join(app, 'package.json')) && !existsSync(path.join(app, 'node_modules'))) {
     const { linkSuiteDependencies } = await import('./local-verify.mjs');
     linkSuiteDependencies(id, root, { env, log });
   }
   const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
-  return withLocalSuiteSlot(id, {
-    root, env, timeoutExit: LOCAL_TIMEOUT_EXIT,
-    work: { selectorUrl: import.meta.url, captureKnown, keep, files },
-  });
+  const queuedAt = performance.now();
+  // The slot guard copies the environment when it starts, after acquiring the slot.
+  const workerEnv = targetedTiming ? { ...env, get CLUED_CI_TARGETED_WAIT_MS() {
+    return String(Math.round(performance.now() - queuedAt));
+  } } : env;
+  try {
+    return await withLocalSuiteSlot(id, {
+      root, env: workerEnv, timeoutExit: LOCAL_TIMEOUT_EXIT, beforeStart,
+      work: { selectorUrl: import.meta.url, captureKnown, keep, files },
+      // onBlocked: called when the ticket cannot be admitted at once (the overflow of a targeted run starts there).
+    }, { ...(signal ? { signal } : {}), ...(onBlocked ? { onBlocked } : {}) });
+  } catch (error) {
+    if (process.platform !== 'win32') throw error;
+    log(`${id}: suite did not complete: ${error.message}`);
+    return 2;
+  }
+}
+
+// A targeted run is never a suite verdict, so a CI job refuses --run-files, except the targeted workflow's job
+// (clued-targeted-tests.yml, the one setter of CLUED_CI_TARGETED_REMOTE: targeted-remote.test.mjs), which runs only the named
+// files. The value is where the job runs (scripts/ci/allocation.mjs): hosted or node.
+const TARGETED_REMOTE_VARIABLE = 'CLUED_CI_TARGETED_REMOTE';
+const targetedRefusedInActions = (env) => env.GITHUB_ACTIONS === 'true' && !['hosted', 'node'].includes(env[TARGETED_REMOTE_VARIABLE]);
+const targetedOnNode = (env) => env.GITHUB_ACTIONS === 'true' && env[TARGETED_REMOTE_VARIABLE] === 'node' && process.platform === 'win32';
+const TARGETED_ACTIONS_REFUSAL = 'run-files: refused under GITHUB_ACTIONS; a targeted run is never a suite verdict, use --run';
+
+function verifyTargetedInputs(plan) {
+  try { plan.verify(); } catch (error) {
+    throw new Error('run-files：输入已变，请重算（' + (String(error.stderr ?? '').trim() || error.message) + '）');
+  }
+}
+
+async function runTargetedFiles(id, { root, env, files, onlyNamed, runtimeReader, log = console.log }) {
+  let named, plan;
+  try {
+    ({ named } = planFiles(id, { root, files, env }));
+    if (runtimeReader !== undefined) {
+      const { assertRuntimeTestEdges } = await import('./check-tests-covered.mjs');
+      assertRuntimeTestEdges({ root, reader: runtimeReader, files: named });
+    }
+  } catch (error) {
+    log('run-files ' + id + ': ' + error.message);
+    for (const line of await whereFilesRun(error.unmatched, root)) log(line);
+    return 2;
+  }
+  if (onlyNamed) {
+    log('run-files ' + id + '：仅执行 ' + named.size + ' 个点名文件，定向结果，不是套件结论');
+    const options = { root, log, files: [...named], targetedTiming: true };
+    if (process.platform !== 'win32') {
+      const { execFileSync } = await import('node:child_process');
+      const base = execFileSync('git', ['merge-base', 'HEAD', 'origin/main'], { cwd: root, encoding: 'utf8' }).trim();
+      return runSuite(id, { ...options, env: { ...env, CI_BASE_SHA: base } });
+    }
+    try {
+      const { namedTargetInputs } = await import('./check-tests-covered.mjs');
+      const inputs = namedTargetInputs(root, named);
+      const verify = () => verifyTargetedInputs(inputs);
+      const local = { ...options, env: { ...env, CI_BASE_SHA: inputs.base } };
+      if (targetedOnNode(env)) {
+        // The workflow's node job: no room on this node at once means leaving, not holding the runner; while it runs it
+        // stops for other jobs queued for the same labels. The job's read-only token stays out of the tests' environment.
+        const { runOnTargetNode, jobQueueReader } = await import('./targeted-remote.mjs');
+        const { GH_TOKEN: token, ...rest } = local.env;
+        const status = await runOnTargetNode({ log, queued: jobQueueReader({ token, env }),
+          runLocal: (signal, { onBlocked }) => runSuite(id, { ...local, env: rest, signal, onBlocked, beforeStart: verify }) });
+        if (status !== LOCAL_INTERRUPTED_EXIT) verify();
+        return status;
+      }
+      // Outside a CI job the ticket queues on this node first. Admitted at once, it runs here and nothing else happens.
+      // Only when it is blocked does the run overflow, to one place (targeted-remote.mjs asks allocation.mjs where):
+      // not usable means one line why, and this node's ticket alone.
+      // An entry a test started (its process already carried the test marker) never sends anything to GitHub.
+      if (env.GITHUB_ACTIONS !== 'true' && !STARTED_UNDER_TEST) {
+        const { startRemote, runWithOverflow } = await import('./targeted-remote.mjs');
+        let ranHere = false;
+        const status = await runWithOverflow({ log,
+          start: () => startRemote({ root, suite: id, files: [...named], base: inputs.base, env, log }),
+          runLocal: (signal, { onBlocked, claim }) => runSuite(id, { ...local, signal, onBlocked, beforeStart: async () => {
+            verify();
+            await claim();
+            ranHere = !signal.aborted;
+          } }) });
+        if (ranHere && status !== LOCAL_INTERRUPTED_EXIT) verify();
+        return status;
+      }
+      const status = await runSuite(id, { ...local, beforeStart: verify });
+      if (status !== LOCAL_INTERRUPTED_EXIT) verify();
+      return status;
+    } catch (error) {
+      log('run-files ' + id + ' 未执行完：' + error.message);
+      return 2;
+    }
+  }
+  const started = performance.now();
+  try {
+    const { planTargetedFiles } = await import('./check-tests-covered.mjs');
+    plan = planTargetedFiles(root, id, named, { env });
+  } catch (error) {
+    log('run-files ' + id + '：覆盖未确定，退出 2：' + error.message);
+    return 2;
+  }
+  const additions = new Set(plan.matches.map(({ file }) => file).filter((file) => !named.has(file))).size;
+  log('run-files 基准：HEAD ' + plan.head + '，origin/main ' + plan.main + '，共同祖先 ' + plan.base + '；以工作树字节为准');
+  log('run-files 建图 ' + plan.graphMs + ' ms，规划及校验 ' + Math.round(performance.now() - started) +
+    ' ms，显式 ' + named.size + '，新增文件 ' + additions + '，新增套件/文件组合 ' + plan.matches.length);
+  for (const { suite, file, local, platforms, chain } of plan.matches) {
+    const reason = chain.length > 1 ? '因依赖带上' : '因改动带上';
+    const pending = local ? '' : '（待 ' + platforms.map((platform) => platform === 'linux' ? 'Linux' : 'Windows').join('/') + ' 验证）';
+    const dependency = chain.length > 1 ? '，依赖链 ' + chain.join(' -> ') : '';
+    log('  ' + reason + ' ' + suite + pending + '：' + file + dependency);
+  }
+  for (const group of plan.deferred) {
+    for (const reason of group.reasons) log('  ' + group.suite + '（待该平台 CI 整套）：' + reason);
+  }
+  const failures = [];
+  let changed = false;
+  const beforeStart = () => {
+    try { verifyTargetedInputs(plan); } catch (error) {
+      changed = true;
+      throw error;
+    }
+  };
+  for (const group of plan.groups) {
+    const whole = group.reasons.length > 0;
+    for (const reason of group.reasons) log('  ' + group.suite + ' 整套兜底：' + reason);
+    const options = { root, env: { ...env, CI_BASE_SHA: plan.base }, log, files: whole ? null : group.files, targetedTiming: true, beforeStart };
+    let status;
+    try {
+      status = Object.hasOwn(SUITE_COMMANDS, group.suite)
+        ? await runSuite(group.suite, options) : await runSuiteWithCandidate(group.suite, options);
+    } catch (error) {
+      status = 2;
+      log('run-files ' + group.suite + ' 未执行完：' + error.message);
+    }
+    log('run-files 组 ' + group.suite + '：' + (whole ? '整套' : group.files.length + ' 个文件') + '，退出 ' + status);
+    if (status !== 0) failures.push({ suite: group.suite, status });
+    if (process.platform === 'win32' && status === LOCAL_INTERRUPTED_EXIT) return status;
+    // A setup failure may have left a Job without proof of drain. Let this
+    // entry exit so the next owner can verify and reclaim its reservation.
+    if (process.platform === 'win32' && status === 2) break;
+  }
+  if (failures.length) log('run-files 失败或未完成：' + failures.map(({ suite, status }) => suite + '=' + status).join('，'));
+  let status = failures.some((failure) => failure.status === LOCAL_TIMEOUT_EXIT) ? LOCAL_TIMEOUT_EXIT
+    : failures.some((failure) => failure.status === 2) ? 2 : failures[0]?.status ?? 0;
+  try {
+    verifyTargetedInputs(plan);
+  } catch (error) {
+    if (!changed) log(error.message);
+    if (status !== LOCAL_TIMEOUT_EXIT) status = 2;
+  }
+  log('run-files ' + id + ': ' + named.size + ' 个点名文件，新增 ' + additions + '，待其他平台套件 ' + plan.deferred.length +
+    '，退出 ' + status + ' —— 定向结果，不是套件结论');
+  return status;
+}
+
+// --run-files, then the real-clock scan (CLOCK_SCAN_COMMAND) on the whole tree, run as --run-prepush runs it (Task 77e88395,
+// PLAN-targeted-balanced-allocation-20261130 §15). Its base is the run's: read before the tests start, as the targeted run
+// reads its own. Exit code: a run that is not 0 keeps its code; a green run with a red scan is 1. Interrupted, no base, or a
+// scan that does not run (a tree without the scan) leaves the run's code and says so. Outside the suite slot: seconds.
+const pinnedBase = async (root) => (await import('./check-tests-covered.mjs')).namedTargetInputs(root, []).base;
+function scanClock(root, base, log) {
+  const script = CLOCK_SCAN_COMMAND.argv[1];
+  if (!existsSync(path.join(root, CLOCK_SCAN_COMMAND.cwd, script))) {
+    log(`run-files 时钟扫描没跑成：树里没有 ${script}`);
+    return null;
+  }
+  log(`run-files 时钟扫描（推送前检查的同一条命令，全树对基准 ${base}）：`);
+  return runPrepush(root, { base, commands: [CLOCK_SCAN_COMMAND], log });
+}
+export async function withClockScan(root, run, { log = console.log, pinBase = pinnedBase, scan = scanClock } = {}) {
+  let base = null;
+  try {
+    base = await pinBase(root);
+  } catch (error) {
+    log(`run-files 时钟扫描未跑：读不到基准（${error.message}），退出码只看测试`);
+  }
+  const status = await run();
+  if (base === null || status === LOCAL_INTERRUPTED_EXIT) return status;
+  const scanned = scan(root, base, log);
+  if (scanned === 1) return status === 0 ? 1 : status;
+  if (scanned !== 0) log('run-files 时钟扫描没跑成，退出码只看测试');
+  return status;
 }
 
 const CANDIDATE_PASS = 'CLUED_CI_CANDIDATE_PASS';
@@ -1333,7 +1734,7 @@ function runCandidateSuite(id, { root, env = process.env, log = console.log, sha
   const argv = [real(candidate), '--run', id, '--root', root];
   if (shard) argv.push('--shard', `${shard.index}/${shard.total}`);
   const childEnv = { ...testEnv(env), GITHUB_ACTIONS: env.GITHUB_ACTIONS, RUNNER_TEMP: env.RUNNER_TEMP,
-    [HOST_LACKS_VARIABLE]: env[HOST_LACKS_VARIABLE], [CANDIDATE_PASS]: '1' };
+    [HOST_LACKS_VARIABLE]: env[HOST_LACKS_VARIABLE], [QUARANTINE_FILE_VARIABLE]: env[QUARANTINE_FILE_VARIABLE], [CANDIDATE_PASS]: '1' };
   const logFile = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-candidate-${randomUUID()}.log`);
   log(`${id}: 可信入口已通过，开始用候选入口再跑一遍`);
   // A regular file captures both streams in order without waiting on pipes held by a descendant.
@@ -1345,13 +1746,18 @@ function runCandidateSuite(id, { root, env = process.env, log = console.log, sha
     } finally {
       closeSync(fd);
     }
-    if (run.status !== 0) {
+    const localWindows = process.platform === 'win32' && env.GITHUB_ACTIONS !== 'true';
+    // An older candidate entry can still report its own slot timeout.
+    const status = localWindows && (run.status === LOCAL_TIMEOUT_EXIT || run.status === null) ? 2 : run.status;
+    if (localWindows && status === 2) {
+      log(`::error title=${id}::候选入口未执行完（${run.error?.message ?? run.status ?? run.signal}）`);
+    } else if (status !== 0 && !(localWindows && status === LOCAL_INTERRUPTED_EXIT)) {
       const reason = run.error?.message ?? (run.signal ? `信号 ${run.signal}` : `退出 ${run.status}`);
       log(`::error title=${id}::候选入口自己跑这一套是红的：合入后 main 上就是这个结果（${reason}）`);
     }
     const output = readFileSync(logFile, 'utf8').trimEnd();
-    if (output) log(output);
-    return run.status ?? 1;
+    if (output) log(stagingOutput(output, env));
+    return status === TRAIN_TERMINAL_EXIT ? 1 : (status ?? 1);
   } finally {
     try {
       rmSync(logFile, { force: true });
@@ -1365,7 +1771,7 @@ async function runSuiteWithCandidate(id, options) {
 }
 
 // What a host cannot give a test (FABLE-hosted-windows-suites-20261122 §2.3, task 04f9b91b). The host says what it lacks
-// in CLUED_CI_HOST_LACKS (only the hosted workflow sets it: hosted-required.test.mjs), a test says what it needs in its own
+// in CLUED_CI_HOST_LACKS (only the hosted jobs set it: hosted-required.test.mjs), a test says what it needs in its own
 // name ("... [needs:non-elevated]"), and every node --test command of a suite gets Node's skip pattern for those names:
 // the marked tests and every subtest under them do not run there (ci-required-selection.test.mjs runs Node on a fixture).
 // A host that does not set it runs them all, so a node that turns elevated stays red rather than skipping in silence.
@@ -1409,15 +1815,18 @@ const isNodeTest = (argv) => argv[0] === 'node' && argv.includes('--test');
 // One limit at the entry (FABLE-flaky-four-replan-20261124 §2; PLAN-ci-p90-next-20261125 补充裁定, task 3435f8bf): a test or
 // command that hangs fails with its name, not at the job's limit (90 minutes for hosted and node Windows jobs, 30 for
 // migration-verify) with none. executeSuite starts the first run of every command (node --test, the run-tests wrapper, any
-// other) with COMMAND_TIMEOUT_MS and ends it with SIGKILL: Windows ends a process outright anyway, and on POSIX a SIGTERM would
-// let Node cancel gracefully and end what had begun, so the two would differ. The command line stays as it is. Node times
-// each test (--test-timeout) but never a test file (its FileTest has no timeout), so the limit is the whole command's and,
-// for a node --test command with the trusted reporter, the entry then names each file and test that began and did not end:
+// other) with COMMAND_TIMEOUT_MS and ends it with SIGKILL. A command marked perFile (resident-node, selection) runs as one
+// command per file, each with its own limit; for a file with the trusted reporter the limit counts from the report's last
+// line (a test beginning or ending), so a file is never ended for its length, only for a hang, one limit after its last
+// progress (task f2f76533). Node times each test (--test-timeout) but never a
+// test file (its FileTest has no timeout). For a node
+// --test command with the trusted reporter, the entry names each file and test that began and did not end:
 // the reporter writes Node's test:dequeue and test:complete, which reach it as they happen (not in report order), and the
 // parent sends both for each file itself, so a file that hangs is named even when its process sent nothing
 // (unfinishedTests). 25 minutes: 1.5 times the longest step of a passing job (987 s), above the one command of the 11-23
-// slow window (1287 s), and still named before migration-verify's 30 minutes for a command that starts early in the job. It
-// catches a hang; it is not a speed gate.
+// slow window (1287 s), and a hang is named 25 minutes after the command starts or, in a perFile command, after the file's
+// last test began or ended: before the job's own limit when that comes early in the job (migration-verify 90 minutes,
+// ci-suites 45). It catches a hang; it is not a speed gate.
 export const COMMAND_TIMEOUT_MS = 25 * 60_000;
 const UNFINISHED_SHOWN = 20;
 const limitText = (ms) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} 分钟` : `${ms / 1000} 秒`);
@@ -1442,11 +1851,319 @@ function withReporter(argv, out) {
     `--test-reporter=${pathToFileURL(REPORTER_PATH).href}`, `--test-reporter-destination=${out}`, ...argv.slice(index + 1)];
 }
 
+function logUnfinishedTests(id, raw, root, log) {
+  const open = unfinishedTests(raw, root);
+  for (const entry of open.slice(0, UNFINISHED_SHOWN)) log(`::error title=${id} 开始了没结束::${entry.file ?? '<run>'} :: ${entry.name}`);
+  if (open.length > UNFINISHED_SHOWN) log(`${id}: 另有 ${open.length - UNFINISHED_SHOWN} 条开始了没结束`);
+}
+
 const ORDERED_NODE_TESTS = '--ordered-node-tests';
+const RESIDENT_FILE_POOL = '--resident-file-pool';
+const RESIDENT_FILE = '--resident-file-test';
+const LISTED_TEST_SWITCH = /^--test-(?:concurrency|skip-pattern)=/;
+const DRAIN_MS = 10_000;
+
+// Split execution only after expansion, candidate comparison and shard assignment. Keep the effective Node file concurrency.
+function residentFilePool(command, argv, cwd) {
+  if (!command.perFile || argv[0] !== 'node' || argv[1] !== '--test') return null;
+  const args = argv.slice(2);
+  const files = args.filter((arg) => !arg.startsWith('-'));
+  if (files.length === 0 || new Set(files.map(posixPath)).size !== files.length
+      || !files.every((file) => file.endsWith('.test.mjs')
+        && (!/[*?\[\]{}]/.test(file) || existsSync(path.resolve(cwd, file))))
+      || !args.every((arg) => !arg.startsWith('-') || LISTED_TEST_SWITCH.test(arg))) return null;
+  const limit = args.findLast((arg) => arg.startsWith('--test-concurrency='))?.split('=')[1];
+  if (limit !== undefined && (!Number.isSafeInteger(Number(limit)) || Number(limit) < 1)) return null;
+  return { files, concurrency: Number(limit) || Math.max(1, os.availableParallelism() - 1) };
+}
+
+// POSIX signals the file's group from inside its verified session. An exited guard's numeric PID is only
+// used to observe drain. It is never a signal target.
+async function drainResidentGroup(pid) {
+  const deadline = performance.now() + DRAIN_MS;
+  for (;;) {
+    try {
+      process.kill(-pid, 0);
+    } catch (error) {
+      if (error.code === 'ESRCH') return;
+      throw error;
+    }
+    const snapshot = spawnSync('ps', ['-A', '-o', 'pgid=', '-o', 'stat='],
+      { encoding: 'utf8', timeout: 1000 });
+    if (snapshot.status !== 0) throw snapshot.error ?? new Error('could not read process group state');
+    // Orphaned zombies may await init's reaping. They hold no ports or file descriptors.
+    const active = snapshot.stdout.trim().split(/\r?\n/).some((line) => {
+      const [group, state] = line.trim().split(/\s+/);
+      return Number(group) === pid && !state?.startsWith('Z');
+    });
+    if (!active) return;
+    if (performance.now() >= deadline) throw new Error('file process group did not drain');
+    await delay(20);
+  }
+}
+
+async function runPosixResidentFile({ input, output, signal, started }) {
+  const fd = openSync(output, 'wx');
+  let child;
+  try {
+    child = spawnAsync(process.execPath, [import.meta.filename, RESIDENT_FILE, input], {
+      detached: true, stdio: ['pipe', fd, fd],
+    });
+  } finally {
+    closeSync(fd);
+  }
+  let spawnError;
+  child.once('error', (error) => { spawnError = error; });
+  child.stdin.on('error', () => {}); // The file guard may finish before our end-of-input reaches it.
+  const stop = () => child.stdin.end();
+  signal.addEventListener('abort', stop, { once: true });
+  child.once('spawn', () => {
+    if (signal.aborted) return stop();
+    started();
+    child.stdin.write(Buffer.of(1));
+  });
+  try {
+    const [status, signalName] = await new Promise((resolve) => {
+      child.once('close', (...result) => resolve(result));
+    });
+    if (spawnError) return { status: null, error: { code: spawnError.code, message: spawnError.message } };
+    try {
+      await drainResidentGroup(child.pid);
+    } catch (error) {
+      return { status: null, signal: signalName, error: { message: error.message, cleanup: error.message } };
+    }
+    const done = input + '.status';
+    return existsSync(done) ? { status: Number(readFileSync(done, 'utf8')) } : { status, signal: signalName };
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+}
+
+async function runResidentFileTest(input) {
+  const args = JSON.parse(readFileSync(input, 'utf8'));
+  if (process.platform === 'win32') return runOrderedNodeTests(args);
+  const own = spawnSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8', timeout: 1000 });
+  if (own.status !== 0 || Number(own.stdout.trim()) !== process.pid) throw new Error('file guard is not its process group leader');
+  const stop = () => process.kill(0, 'SIGKILL');
+  const permitted = await new Promise((resolve) => {
+    process.stdin.once('end', () => resolve(false));
+    process.stdin.once('data', ([byte]) => resolve(byte === 1));
+  });
+  if (!permitted) return 1;
+  process.stdin.once('end', stop);
+  if (process.stdin.readableEnded) return stop();
+  try {
+    writeFileSync(input + '.status', String(await runOrderedNodeTests(args)));
+  } finally {
+    stop();
+  }
+}
+
+function windowsResidentFiles(dir) {
+  const broker = spawnAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+    '-File', path.join(HERE, 'local-suite-slot-job.ps1'), '-ResidentFiles', '-Directory', dir,
+    '-Node', process.execPath, '-Worker', import.meta.filename], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  const pending = new Map();
+  let brokerError;
+  const { promise: ready, resolve: readyNow, reject: failReady } = Promise.withResolvers();
+  broker.on('error', (error) => { brokerError = error; });
+  broker.stdin.on('error', (error) => { brokerError ??= error; });
+  const closed = new Promise((resolve) => broker.once('close', (status, signal) => {
+    const failure = brokerError ?? new Error('Windows file job host exited ' + (status ?? signal));
+    failReady(failure);
+    for (const entry of pending.values()) {
+      entry.finish({ status: null, error: { message: failure.message, cleanup: 'file job drain was not confirmed' } });
+    }
+    pending.clear();
+    resolve(status === 0 ? brokerError : failure);
+  }));
+  const lines = createInterface({ input: broker.stdout });
+  lines.on('error', (error) => { brokerError ??= error; broker.stdin.end(); });
+  lines.on('line', (line) => {
+    if (line === 'ready') return readyNow();
+    const [index, event, value] = line.split(' ');
+    const entry = pending.get(Number(index));
+    if (!entry) {
+      brokerError = new Error('unexpected Windows file job response: ' + line);
+      broker.stdin.end();
+      return;
+    }
+    if (event === 'started') return entry.started();
+    pending.delete(Number(index));
+    if (event === 'drained') return entry.finish({ status: Number(value) });
+    const message = Buffer.from(value ?? '', 'base64').toString('utf8');
+    entry.finish({ status: null, error: event === 'failed' ? { message } : { message, cleanup: message } });
+  });
+  return {
+    ready,
+    async run({ index, signal, started }) {
+      const { promise, resolve: finish } = Promise.withResolvers();
+      const stop = () => { if (!broker.stdin.writableEnded) broker.stdin.write('-' + index + '\n'); };
+      if (signal.aborted) return { status: null };
+      if (!broker.stdin.writable) return { status: null, error: { message: 'Windows file job host is closed' } };
+      pending.set(index, { started, finish });
+      signal.addEventListener('abort', stop, { once: true });
+      broker.stdin.write('+' + index + '\n');
+      try { return await promise; } finally { signal.removeEventListener('abort', stop); }
+    },
+    async close() {
+      broker.stdin.end();
+      return closed;
+    },
+  };
+}
+
+// Shared scheduling and deadlines for the two file owners. A slot is released only after its owner reports drain.
+async function runResidentPool(input) {
+  const { options, files, concurrency, timeout, wholeTimeout, wholeDeadline } = JSON.parse(readFileSync(input, 'utf8'));
+  const dir = path.dirname(input);
+  const deadline = new AbortController();
+  const stopAt = wholeDeadline === undefined ? null : BigInt(wholeDeadline);
+  const remaining = () => stopAt === null ? Infinity : Number(stopAt - process.hrtime.bigint()) / 1e6;
+  const expire = () => deadline.abort({ code: 'ERETRYDEADLINE', message: '整遍复验超过 ' + limitText(wholeTimeout) });
+  const deadlineTimer = stopAt === null ? null : setTimeout(expire, Math.max(1, Math.ceil(remaining())));
+  const windows = process.platform === 'win32' ? windowsResidentFiles(dir) : null;
+  const run = windows?.run ?? runPosixResidentFile;
+  const results = [];
+  let next = 0;
+  let ownerError;
+  try {
+    if (windows) await windows.ready;
+    await Promise.all(Array.from({ length: Math.min(files.length, concurrency) }, async () => {
+      while (next < files.length) {
+        if (remaining() <= 0) expire();
+        if (deadline.signal.aborted) return;
+        const index = next++;
+        const file = files[index];
+        const args = options.map((arg) => arg === '--test-reporter-destination={file-report}'
+          ? '--test-reporter-destination=' + path.join(dir, index + '.jsonl') : arg);
+        const input = path.join(dir, index + '.args.json');
+        const output = path.join(dir, index + '.log');
+        const fileLimit = new AbortController();
+        const signal = AbortSignal.any([fileLimit.signal, deadline.signal]);
+        // With a report (the trusted reporter writes as each test begins and ends) the limit counts from its last write:
+        // when it runs out and the report was written since, it waits out the rest of the limit from that write.
+        const report = options.includes('--test-reporter-destination={file-report}') ? path.join(dir, index + '.jsonl') : null;
+        const sinceProgress = () => {
+          if (!report) return Infinity;
+          try {
+            const { size, mtimeMs } = statSync(report);
+            return size > 0 ? Math.max(0, Date.now() - mtimeMs) : Infinity;
+          } catch {
+            return Infinity; // not written yet
+          }
+        };
+        let timer;
+        const expireFile = () => {
+          if (signal.aborted) return;
+          const idle = sinceProgress();
+          if (idle < timeout) timer = setTimeout(expireFile, timeout - idle);
+          else fileLimit.abort({ code: 'ETIMEDOUT', message: 'timed out after ' + limitText(timeout) });
+        };
+        const started = () => {
+          if (signal.aborted) return;
+          timer = setTimeout(expireFile, timeout);
+        };
+        let result;
+        try {
+          writeFileSync(input, JSON.stringify([...args, file]));
+          result = await run({ index, input, output, signal, started });
+        } catch (error) {
+          result = { status: null, error: { code: error.code, message: error.message } };
+        } finally {
+          clearTimeout(timer);
+        }
+        results[index] = { file, ...result, ...(signal.aborted
+          ? { error: { ...signal.reason, cleanup: result.error?.cleanup } } : {}) };
+        if (result.error?.cleanup) deadline.abort({ code: 'ERESIDENTCLEANUP', message: result.error.cleanup });
+      }
+    }));
+    if (remaining() <= 0) expire();
+  } finally {
+    clearTimeout(deadlineTimer);
+    if (windows) ownerError = await windows.close();
+  }
+  const error = deadline.signal.reason ?? (ownerError && { message: ownerError.message });
+  writeFileSync(path.join(dir, 'results.json'), JSON.stringify({ results, error }));
+  return 0;
+}
+
+function writeResidentReport(destination, reports, complete) {
+  const events = reports.flatMap(({ events }) => events.filter(({ type }) => type !== 'summary' && type !== 'metronome'));
+  if (complete && reports.every(({ summary, corrupt }) => summary && !corrupt)) {
+    events.push({ type: 'summary', success: reports.every(({ summary }) => summary.success) });
+  }
+  const medians = reports.map(({ metronome }) => metronome?.median_ms).filter(Number.isFinite).sort((a, b) => a - b);
+  if (medians.length > 0) {
+    const middle = (medians.length - 1) / 2;
+    events.push({ type: 'metronome', n: medians.length, median_ms: (medians[Math.floor(middle)] + medians[Math.ceil(middle)]) / 2 });
+  }
+  writeFileSync(destination, events.map((event) => `${JSON.stringify(event)}\n`).join(''));
+}
+
+function spawnResidentPool(command, args, { cwd, env }, { id, files, concurrency, root, commandCwd, log, temp, timeout, wholeTimeout }) {
+  const prefix = '--test-reporter-destination=';
+  const destination = args.find((arg) => arg.startsWith(prefix) && arg !== `${prefix}stdout`)?.slice(prefix.length);
+  const flags = args.slice(1).filter((arg) => arg.startsWith('-'));
+  const dir = mkdtempSync(path.join(temp, 'resident-files-'));
+  const input = path.join(dir, 'input.json');
+  const read = (file) => existsSync(file) ? readFileSync(file, 'utf8') : '';
+  try {
+    // hrtime uses the host's monotonic counter, so starting the pool also consumes the retry budget.
+    const wholeDeadline = wholeTimeout === undefined ? undefined
+      : String(process.hrtime.bigint() + BigInt(Math.ceil(wholeTimeout * 1e6)));
+    writeFileSync(input, JSON.stringify({ files, concurrency, timeout, wholeTimeout, wholeDeadline,
+      options: flags.map((arg) => destination && arg === `${prefix}${destination}` ? `${prefix}{file-report}` : arg) }));
+    log(`${id}: ${files.length} 个文件，并发 ${Math.min(concurrency, files.length)}，每文件限额 ${limitText(timeout)}`);
+    const pool = spawnSync(process.execPath, [fileURLToPath(import.meta.url), RESIDENT_FILE_POOL, input],
+      { cwd, env, stdio: 'inherit', windowsHide: true });
+    if (pool.status !== 0) throw pool.error ?? new Error(`file pool exited ${pool.status ?? pool.signal}`);
+    const { results, error: poolError } = JSON.parse(readFileSync(path.join(dir, 'results.json'), 'utf8'));
+    if ((!poolError && results.length !== files.length) || results.length > files.length
+        || results.some((result, index) => result.file !== files[index])) {
+      throw new Error('file pool returned invalid file coverage');
+    }
+    const reports = [];
+    for (const [index, result] of results.entries()) {
+      const { file, error } = result;
+      log(`::group::${id}: (${commandCwd}) ${command} --test ${flags.filter((arg) => !arg.startsWith('--test-reporter')).concat(file).join(' ')}`);
+      const output = read(path.join(dir, `${index}.log`));
+      if (output) log(output.trimEnd());
+      log('::endgroup::');
+      const raw = destination ? read(path.join(dir, `${index}.jsonl`)) : '';
+      if (destination) reports.push(readReport(raw));
+      if (error?.code === 'ETIMEDOUT') {
+        log(`::error::${id}: ${file} 超过 ${limitText(timeout)}被终止${destination ? `（${limitText(timeout)}内没有用例开始或结束）` : ''}`);
+        logUnfinishedTests(id, raw, root, log);
+      } else if (error?.code === 'ERETRYDEADLINE' || error?.code === 'ERESIDENTCLEANUP') {
+        logUnfinishedTests(id, raw, root, log);
+      } else if (error) {
+        log(`::error::${id}: ${file} did not start (limit ${limitText(timeout)}): ${error.message}`);
+      } else if (result.status !== 0 && result.status !== 1) {
+        log(`::error::${id}: ${file} exited ${result.status ?? result.signal}`);
+      }
+      if (error?.cleanup) log(`::error::${id}: ${file} 进程归属清理失败：${error.cleanup}`);
+    }
+    if (destination) writeResidentReport(destination, reports, !poolError);
+    if (poolError) {
+      log(`::error::${id}: ${poolError.message}`);
+      return { status: null, error: poolError, filePoolReported: true };
+    }
+    // A timeout, start error, signal or crash can never be represented as a normal assertion failure eligible for retry.
+    const interrupted = results.find(({ error, status }) => error || ![0, 1].includes(status));
+    if (interrupted) return { ...interrupted, filePoolReported: true };
+    return { status: results.some(({ status }) => status === 1) ? 1 : 0 };
+  } catch (error) {
+    return { status: null, error };
+  } finally {
+    try { rmSync(dir, { recursive: true, force: true }); } catch { /* diagnostics left behind */ }
+  }
+}
 
 // Node's CLI sorts even explicit operands as glob results. The same Node test runner accepts an ordered file list
 // through run({ files }); use that path for trusted {tests:} commands with the switches these commands use.
-function spawnSuiteCommand(command, args, { orderedTests, ...options }) {
+function spawnSuiteCommand(command, args, { orderedTests, filePool, ...options }) {
+  if (filePool) return spawnResidentPool(command, args, options, filePool);
   if (orderedTests && command === 'node' && args[0] === '--test' && operandsAfter(args, 0).length > 1
       && args.slice(1).every((arg) => !arg.startsWith('-') || /^--test-(?:concurrency|skip-pattern|reporter|reporter-destination)=/.test(arg))) {
     return spawnSync(command, [fileURLToPath(import.meta.url), ORDERED_NODE_TESTS, ...args.slice(1)], options);
@@ -1531,28 +2248,29 @@ function rerunRefusal({ status, signal, report, failures, elapsed, maxElapsed, r
 
 // Runs the failed command once more, whole; true when that run passes as the command does and passes every test that
 // failed. Logs why not otherwise.
-function passesAgain(id, { command, argv, failures, report, status, signal, elapsed, root, cwd, env, spawn, platform, list, log,
-  readReportFile, maxElapsed, minTimeout }) {
+function passesAgain(id, { command, argv, failures, report, status, signal, elapsed, root, cwd, env, spawn, platform, list, log, filePool,
+  readReportFile, maxElapsed, minTimeout, terminalFailure, quarantined = () => false }) {
   const refusal = rerunRefusal({ status, signal, report, failures, elapsed, maxElapsed, root, base: env.CI_BASE_SHA, env });
   if (refusal) {
     log(`${id}: not run again in full: ${refusal}`);
+    if (!signal && terminalTestReport(status, report, failures)) terminalFailure();
     return false;
   }
   const timeout = Math.max(2 * Math.ceil(elapsed), minTimeout);
   const clock = clockRun(id, root, env);
   const dir = mkdtempSync(path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-again-`));
   let again = null;
-  let result;
+  let result, cleanupError;
   try {
     // What the first run left in its temporary directory is not there for this one.
     const temp = path.join(dir, 'tmp');
     mkdirSync(temp);
     const kept = Object.entries(testEnv(env)).filter(([name]) => !/^(TEMP|TMP|TMPDIR)$/i.test(name));
-    log(`::group::${id}: run again in full (timeout ${Math.ceil(timeout / 1000)} s): (${command.cwd}) ${argv.join(' ')}`);
+    log(`${filePool ? '' : '::group::'}${id}: run again in full (timeout ${Math.ceil(timeout / 1000)} s): (${command.cwd}) ${argv.join(' ')}`);
     const run = resolveCommand(withReporter(argv, path.join(dir, 'failures.jsonl')), { platform });
     result = spawn(run[0], run.slice(1), { cwd, env: { ...Object.fromEntries(kept), TEMP: temp, TMP: temp, TMPDIR: temp, ...clock.env },
-      stdio: 'inherit', timeout, orderedTests: ordersTestFiles(command) });
-    log('::endgroup::');
+      stdio: 'inherit', timeout, orderedTests: ordersTestFiles(command), filePool: filePool && { ...filePool, wholeTimeout: timeout } });
+    if (!filePool) log('::endgroup::');
     again = readReport(readReportFile(path.join(dir, 'failures.jsonl')), root);
   } finally {
     logFileSeconds(id, again, command, argv, log);
@@ -1560,6 +2278,7 @@ function passesAgain(id, { command, argv, failures, report, status, signal, elap
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch (error) {
+      cleanupError = error;
       log(`${id}: could not remove ${dir}: ${error?.message ?? error}`);
     }
   }
@@ -1569,13 +2288,16 @@ function passesAgain(id, { command, argv, failures, report, status, signal, elap
   if (clockUses > 0) problems.add(`${clockUses} real-clock use${clockUses === 1 ? '' : 's'} in test code`);
   if (result.error) problems.add(result.error.message);
   if (again.corrupt || !again.summary) problems.add('the test report has no summary of the run');
+  // A quarantined test may fail this run too: it does not fail the command.
+  let unexpected = failed.filter((event) => !quarantined(event));
   if (command.known) {
     const verdict = knownFailureVerdict({ status: result.signal ? 128 : result.status, report: again, known: list });
+    unexpected = verdict.unexpected.filter((event) => !quarantined(event));
     for (const problem of verdict.problems) problems.add(problem);
-    for (const event of verdict.unexpected) problems.add(`${testAt(event)} failed`);
+    for (const event of unexpected) problems.add(`${testAt(event)} failed`);
   } else if (result.status !== 0) {
-    problems.add(`the test runner exited ${result.status ?? result.signal}`);
-    for (const event of failed) problems.add(`${testAt(event)} failed`);
+    if (!(result.status === 1 && failed.length > 0 && unexpected.length === 0)) problems.add(`the test runner exited ${result.status ?? result.signal}`);
+    for (const event of unexpected) problems.add(`${testAt(event)} failed`);
   }
   // A skipped test did not pass: it did not run.
   const passed = new Set(again.events.filter((event) => event.type === 'pass' && !event.skip).map(testAt));
@@ -1584,13 +2306,77 @@ function passesAgain(id, { command, argv, failures, report, status, signal, elap
   if (notPassed.length > 0) problems.add(`${notPassed.map(testAt).join('; ')} did not pass`);
   if (problems.size > 0) {
     log(`${id}: run again in full, still failing (整条再跑仍失败): ${[...problems].join('; ')}`);
+    if (!cleanupError && !result.error && !result.signal && (clockUses > 0 || terminalTestReport(result.status, again, unexpected))) terminalFailure();
     return false;
   }
   return true;
 }
 
+function terminalTestReport(status, report, failures) {
+  return status === 1 && report?.summary?.success === false && !report.corrupt
+    && failures.some(event => event.file && event.failure_type === 'testCodeFailure' && !event.missing_dependency && !event.network_failure);
+}
+
+// Only the trusted selector can return this reserved status. Workflow steps
+// use it to record a provider-native confirmation for the exact check job.
+const TRAIN_TERMINAL_EXIT = 86;
+function trainStaging(env) {
+  return env.GITHUB_ACTIONS === 'true' && env.GITHUB_EVENT_NAME === 'push'
+    && env.GITHUB_REF === 'refs/heads/clued-train/staging' && /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '');
+}
+
+function stagingOutput(text, env) {
+  return trainStaging(env) ? String(text).replaceAll('::', ': :').replaceAll('##[', '# #[') : text;
+}
+
+function spawnWithStagingOutput(spawn, argv, options, env, log) {
+  // Keep descendants off the Actions streams. An ordinary file also lets
+  // spawnSync return when a descendant still holds its inherited handle.
+  const output = path.join(env.RUNNER_TEMP || os.tmpdir(), 'staging-suite-' + randomUUID() + '.log');
+  const fd = openSync(output, 'wx');
+  let result;
+  try {
+    result = spawn(argv[0], argv.slice(1), { ...options, stdio: ['ignore', fd, fd] });
+    const text = readFileSync(output, 'utf8');
+    if (Array.isArray(options.stdio)) result.stdout = text;
+    else if (text) log(stagingOutput(text, env));
+  } finally {
+    closeSync(fd);
+    try {
+      rmSync(output, { force: true });
+    } catch (error) {
+      // Unconfirmed command cleanup cannot establish a terminal verdict.
+      if (result && !result.error) result.error = error;
+    }
+  }
+  return result;
+}
+
+function reportTrainTestFailure(id, env, log) {
+  if (trainStaging(env)) log(`::error title=Merge train test failure::${id} ${env.GITHUB_SHA}`);
+}
+
+function trainFailureStatus(status, terminal, env) {
+  if (terminal && trainStaging(env) && env.CLUED_TRAIN_TERMINAL_EXIT === '1') return TRAIN_TERMINAL_EXIT;
+  return status && status !== TRAIN_TERMINAL_EXIT ? status : 1;
+}
+
+function reportQuarantined(id, failures, { env, log }) {
+  const warning = (event) => `::warning title=${id} quarantined::${testAt(event)} fingerprint=${event.fingerprint}`;
+  for (const event of failures) log(warning(event));
+  recordTests(id, 'quarantined', failures, warning, { env, log });
+}
+
+// PR-B ④（PLAN-ji2-gaps-20261201 §4）：作业最终失败的测试也写进同一工件，kind=failed；重试转绿的那一拍读上一尝试的 failed 行记 flaky。
+function reportFailed(id, failures, { env, log }) {
+  const warning = (event) => `::error title=${id} failed::${testAt(event)} fingerprint=${event.fingerprint}`;
+  recordTests(id, 'failed', failures, warning, { env, log });
+}
+
 function reportFlaky(id, failures, { env, log }) {
-  for (const event of failures) log(`::warning title=${id} flaky::${testAt(event)} fingerprint=${event.fingerprint}`);
+  const warning = (event) => `::warning title=${id} flaky::${testAt(event)} fingerprint=${event.fingerprint}`;
+  for (const event of failures) log(warning(event));
+  recordTests(id, 'flaky', failures, warning, { env, log });
   log(`${id}: ${failures.length} test(s) failed once and passed when the command ran again in full (flaky): the command passes`);
   try {
     if (env.GITHUB_STEP_SUMMARY) {
@@ -1628,10 +2414,29 @@ function clockRun(id, root, env) {
 }
 
 // The CI process or the already guarded worker executes the suite here.
-export function executeSuite(id, { root, env = process.env, spawn = spawnSuiteCommand, log = console.log, platform = process.platform,
+export function executeSuite(id, options) {
+  const { env = process.env, log = console.log } = options;
+  const wait = env.CLUED_CI_TARGETED_WAIT_MS;
+  if (!/^\d+$/.test(wait ?? '')) return executeSuiteCommands(id, options);
+  const start = performance.now();
+  log('run-files ' + id + ' 等槽 ' + wait + ' ms');
+  try {
+    return executeSuiteCommands(id, options);
+  } finally {
+    log('run-files ' + id + ' 执行 ' + Math.round(performance.now() - start) + ' ms');
+  }
+}
+
+function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteCommand, log = console.log, platform = process.platform,
   captureKnown = false, keep = false, files = null, known = null, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : ''),
   rerunMaxElapsedMs = RERUN_MAX_ELAPSED_MS, rerunMinTimeoutMs = RERUN_MIN_TIMEOUT_MS, shard = null, shardSecondsFile = SHARD_SECONDS_PATH,
-  commandTimeoutMs = COMMAND_TIMEOUT_MS } = {}) {
+  commandTimeoutMs = COMMAND_TIMEOUT_MS, quarantine = null } = {}) {
+  const held = new Set((quarantine ?? readQuarantineFile(env)).filter((entry) => entry.suite === id).map(knownKey));
+  const quarantined = (event) => held.has(knownKey(event));
+  if (trainStaging(env)) {
+    const launch = spawn;
+    spawn = (command, args, options) => spawnWithStagingOutput(launch, [command, ...args], options, env, log);
+  }
   const host = hostLacks(env);
   if (host.error) {
     log(`::error title=${id}::${host.error}`);
@@ -1649,7 +2454,7 @@ export function executeSuite(id, { root, env = process.env, spawn = spawnSuiteCo
   if (shard) {
     if (!shardPlan) {
       const { table, info } = shardTiming(shardSecondsFile);
-      const steps = planSuiteShards([id], { root, env, total: shard.total, seconds: table }).get(id);
+      const steps = planSuiteShards([id], { root, env, total: shard.total, seconds: table, log }).get(id);
       shardPlan = { steps, info };
     }
     const { problem, size, digest } = shardPlan.info;
@@ -1662,11 +2467,31 @@ export function executeSuite(id, { root, env = process.env, spawn = spawnSuiteCo
   const laneSwitches = shard?.lane && Number.isSafeInteger(shard.concurrency) ? [`--test-concurrency=${shard.concurrency}`] : [];
   if (skipSwitches.length > 0) log(`${id}: ${hostLacksNote(host.lacks)}`);
   const report = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-report.json`);
+  // A file the suite's list names and the checkout lacks (ListedFilesMissing): no command starts, in any shard or serially.
+  const refuseMissing = (missing) => {
+    log(`::error title=${id}::${new ListedFilesMissing(id, missing).message}`);
+    reportTrainTestFailure(id, env, log);
+    return trainFailureStatus(1, true, env);
+  };
+  const unplanned = shardPlan?.steps.find((step) => step.missing);
+  if (unplanned) return refuseMissing(unplanned.missing);
   // The trusted commands, then the candidate's additions (read once the trusted ones have run), or, for a suite only the
-  // candidate has, the candidate's commands (requiredCommands throws for a suite neither has).
-  let steps = shardPlan?.steps ?? (function* plan() {
-    for (const command of requiredCommands(id, root, { env, base: env.CI_BASE_SHA, report })) yield { command, argv: null };
-  }());
+  // candidate has, the candidate's commands (requiredCommands throws for a suite neither has). The first is taken here, so a
+  // missing file is decided before any command starts.
+  let steps = shardPlan?.steps;
+  if (!steps && !files) {
+    const commands = requiredCommands(id, root, { env, base: env.CI_BASE_SHA, report, log });
+    let first;
+    try {
+      first = commands.next();
+    } catch (error) {
+      if (!(error instanceof ListedFilesMissing)) throw error;
+      return refuseMissing(error.files);
+    }
+    steps = (function* plan() {
+      for (let next = first; !next.done; next = commands.next()) yield { command: next.value, argv: null };
+    }());
+  }
   let named = null;
   if (files) {
     try {
@@ -1708,6 +2533,9 @@ export function executeSuite(id, { root, env = process.env, spawn = spawnSuiteCo
     const switches = given[0] === 'node' && given[1] === '--test'
       ? [...skipSwitches, ...(given.some((arg) => arg.startsWith('--test-concurrency')) ? [] : laneSwitches)] : [];
     const plain = switches.length > 0 ? [given[0], given[1], ...switches, ...given.slice(2)] : given;
+    const pool = !files && residentFilePool(command, plain, cwd);
+    const filePool = pool ? { ...pool, id, root, commandCwd: command.cwd, log, timeout: commandTimeoutMs,
+      temp: env.RUNNER_TEMP || os.tmpdir() } : null;
     let argv = plain;
     let reportDir = null;
     // A known-failure command reports to the trusted reporter for its verdict; any other node --test command of the trusted
@@ -1727,20 +2555,21 @@ export function executeSuite(id, { root, env = process.env, spawn = spawnSuiteCo
       } catch { /* a temporary directory left behind */ }
     };
     const shown = command.known ? argv : plain;
-    log(`::group::${id}: (${command.cwd}) ${shown.join(' ')}`);
+    const grouped = !filePool || spawn !== spawnSuiteCommand;
+    if (grouped) log(`::group::${id}: (${command.cwd}) ${shown.join(' ')}`);
     const run = resolveCommand(argv, { platform });
     const clock = clockRun(id, root, env);
     const started = performance.now();
     const result = spawn(run[0], run.slice(1), { cwd, env: { ...testEnv(env), ...clock.env }, stdio: command.quiet ? ['ignore', 'pipe', 'inherit'] : 'inherit',
-      orderedTests: ordersTestFiles(command),
+      orderedTests: ordersTestFiles(command), filePool,
       timeout: commandTimeoutMs, killSignal: 'SIGKILL' });
     const elapsed = performance.now() - started;
     if (command.quiet && result.stdout) {
       // The runner budget report is long; print its head on success, all of it on failure.
-      const text = result.stdout.toString();
+      const text = stagingOutput(result.stdout.toString(), env);
       log(result.status === 0 ? `${text.split('\n').slice(0, 4).join('\n')}\n...` : text);
     }
-    log('::endgroup::');
+    if (grouped) log('::endgroup::');
     // Timing is diagnostic, including a partial report from a command that timed out.
     let ran = null;
     if (reportDir) {
@@ -1753,17 +2582,19 @@ export function executeSuite(id, { root, env = process.env, spawn = spawnSuiteCo
       log(`${id}: whole-seconds ${JSON.stringify({ [wholeShardKey(step)]: Math.round(elapsed / 100) / 10 })}`);
     }
     // At the limit (COMMAND_TIMEOUT_MS) the command fails, a known-failure command too (no verdict), with what never ended.
+    if (result.error && result.filePoolReported) {
+      clock.refused(log);
+      dropReport();
+      return 1;
+    }
     if (result.error?.code === 'ETIMEDOUT') {
       log(`::error::${id}: ${shown.join(' ')} 超过 ${limitText(commandTimeoutMs)}被终止`);
       if (reportDir) {
-        let open = [];
         try {
-          open = unfinishedTests(readReportFile(path.join(reportDir, 'failures.jsonl')), root);
+          logUnfinishedTests(id, readReportFile(path.join(reportDir, 'failures.jsonl')), root, log);
         } catch (error) {
           log(`${id}: the test report cannot be read (${error?.message ?? error})`);
         }
-        for (const entry of open.slice(0, UNFINISHED_SHOWN)) log(`::error title=${id} 开始了没结束::${entry.file ?? '<run>'} :: ${entry.name}`);
-        if (open.length > UNFINISHED_SHOWN) log(`${id}: 另有 ${open.length - UNFINISHED_SHOWN} 条开始了没结束`);
         try {
           rmSync(reportDir, { recursive: true, force: true });
         } catch { /* a temporary directory left behind */ }
@@ -1784,14 +2615,23 @@ export function executeSuite(id, { root, env = process.env, spawn = spawnSuiteCo
         if (reportDir) rmSync(reportDir, { recursive: true, force: true });
       } catch { /* a temporary directory left behind */ }
       log(`${id}: ${shown.join(' ')} used the real clock in test code (exit ${result.status ?? result.signal})`);
-      return result.status || 1;
+      const terminal = !files && !result.error && !result.signal;
+      if (terminal) reportTrainTestFailure(id, env, log);
+      return trainFailureStatus(result.status, terminal, env);
+    }
+    if (result.error && trainStaging(env)) {
+      dropReport();
+      log(id + ': staging command did not finish cleanly: ' + result.error.message);
+      return 1;
     }
     // Every error on the way to running again keeps the failure (FABLE-flaky-no-new-commit-20261122 §2.5).
+    let terminal = false;
     const again = (failures, { report: ran, status, list = [] }) => {
-      if (files) return false;
+      if (files || result.error) return false;
       try {
         return passesAgain(id, { command, argv: plain, failures, report: ran, status, signal: result.signal, elapsed, root, cwd, env,
-          spawn, platform, list, log, readReportFile, maxElapsed: rerunMaxElapsedMs, minTimeout: rerunMinTimeoutMs });
+          spawn, platform, list, log, filePool, readReportFile, maxElapsed: rerunMaxElapsedMs, minTimeout: rerunMinTimeoutMs,
+          terminalFailure: () => { terminal = true; }, quarantined });
       } catch (error) {
         log(`${id}: not run again in full: ${error?.message ?? error}`);
         return false;
@@ -1808,22 +2648,27 @@ export function executeSuite(id, { root, env = process.env, spawn = spawnSuiteCo
       for (const entry of verdict.expected) log(`::warning title=${id} known failure::${label(entry)}`);
       for (const entry of verdict.fixed) log(`::warning title=${id} known failure now passes::${label(entry)}; remove it from ci-known-failures.json`);
       for (const entry of verdict.missing) log(`::warning title=${id} known failure no longer runs::${label(entry)}; remove it from ci-known-failures.json`);
+      reportQuarantined(id, ran.events.filter((event) => event.type === 'fail' && quarantined(event)), { env, log });
+      const unexpected = verdict.unexpected.filter((event) => !quarantined(event));
+      if (!verdict.ok && verdict.problems.length === 0 && unexpected.length === 0) continue;
       if (!verdict.ok && verdict.problems.length === 0
-          && again(verdict.unexpected, { report: ran, status, list })) {
-        reportFlaky(id, verdict.unexpected, { env, log });
+          && again(unexpected, { report: ran, status, list })) {
+        reportFlaky(id, unexpected, { env, log });
         continue;
       }
-      for (const entry of verdict.unexpected) {
+      for (const entry of unexpected) {
         log(`::error title=${id} new failure::${label(entry)} (${entry.failure_type ?? 'failure'}, fingerprint ${entry.fingerprint})`);
       }
       for (const problem of verdict.problems) log(`::error title=${id}::${problem}`);
       if (!verdict.ok) {
-        log(`${id}: ${verdict.unexpected.length} failure(s) not on the known-failure list${verdict.problems.length ? `; ${verdict.problems.join('; ')}` : ''}`);
-        return status || 1;
+        log(`${id}: ${unexpected.length} failure(s) not on the known-failure list${verdict.problems.length ? `; ${verdict.problems.join('; ')}` : ''}`);
+        reportFailed(id, unexpected, { env, log });
+        if (terminal) reportTrainTestFailure(id, env, log);
+        return trainFailureStatus(status, terminal, env);
       }
       continue;
     }
-    if (result.status !== 0) {
+    if (result.status !== 0 || result.error) {
       log(`${id}: ${shown.join(' ')} exited ${result.status ?? result.signal}`);
       if (reportDir) {
         try {
@@ -1833,12 +2678,21 @@ export function executeSuite(id, { root, env = process.env, spawn = spawnSuiteCo
         }
         dropReport();
         const failures = ran ? ran.events.filter((event) => event.type === 'fail') : [];
-        if (ran && again(failures, { report: ran, status: result.status })) {
-          reportFlaky(id, failures, { env, log });
+        const listedFailures = failures.filter(quarantined);
+        const unexpected = failures.filter((event) => !quarantined(event));
+        reportQuarantined(id, listedFailures, { env, log });
+        // Only quarantined tests failed, in a run that finished as a test failure: the command passes.
+        if (ran && listedFailures.length > 0 && unexpected.length === 0 && result.status === 1 && !result.signal && ran.summary && !ran.corrupt) {
           continue;
         }
+        if (ran && again(unexpected, { report: ran, status: result.status })) {
+          reportFlaky(id, unexpected, { env, log });
+          continue;
+        }
+        reportFailed(id, unexpected, { env, log });
       }
-      return result.status || 1;
+      if (terminal) reportTrainTestFailure(id, env, log);
+      return trainFailureStatus(result.status, terminal, env);
     }
     dropReport();
   }
@@ -1880,7 +2734,8 @@ try {
 } catch (error) {
   console.log('::error title=' + id + '::' + error.message);
 }
-writeFileSync(out, JSON.stringify({ status, tally }));`;
+writeFileSync(out, JSON.stringify({ status, tally }));
+if (status === 86) process.exitCode = status;`;
 export function runLanePart(id, { root, env = process.env, lane, drainMs = LANE_DRAIN_MS }) {
   const dir = mkdtempSync(path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-lane-`));
   const out = path.join(dir, 'result.json');
@@ -1893,6 +2748,7 @@ export function runLanePart(id, { root, env = process.env, lane, drainMs = LANE_
     child.stdout.on('data', (chunk) => chunks.push(chunk));
     child.stderr.on('data', (chunk) => chunks.push(chunk));
     let done = false;
+    let exitCode = null;
     let drain = null;
     const finish = (problem, drained = false) => {
       if (done) return;
@@ -1907,7 +2763,7 @@ export function runLanePart(id, { root, env = process.env, lane, drainMs = LANE_
       try {
         rmSync(dir, { recursive: true, force: true });
       } catch { /* a temporary directory left behind */ }
-      const ok = result && Number.isInteger(result.status);
+      const ok = result && Number.isInteger(result.status) && (result.status !== TRAIN_TERMINAL_EXIT || exitCode === result.status);
       const output = Buffer.concat(chunks).toString('utf8')
         + (drained ? `::notice title=${id}::道 ${lane.index}/${lane.total}：子进程已退出，留下的进程仍占输出管道，${drainMs} 毫秒后收尾，之后的输出未收\n` : '')
         + (ok ? '' : `::error title=${id}::lane ${lane.index}/${lane.total} ended without a result (${problem})\n`);
@@ -1915,6 +2771,7 @@ export function runLanePart(id, { root, env = process.env, lane, drainMs = LANE_
     };
     child.on('error', (error) => finish(error.message));
     child.on('exit', (code, signal) => {
+      exitCode = code;
       drain = setTimeout(() => finish(`exit ${code ?? signal}; its output pipe still open after ${drainMs} ms`, true), drainMs);
     });
     child.on('close', (code, signal) => finish(`exit ${code ?? signal}`));
@@ -1938,13 +2795,14 @@ export async function runSelected(suites, { root, env = process.env, run = runSu
     summary(`- ${hostLacksNote(host.lacks)}\n`);
   }
   const failed = [];
+  let terminal = false;
   const lanes = laneCount({ cores, env, shard, suites });
   let planFor = () => undefined;
   if (suites.length > 0 && (shard || (lanes > 1 && check))) {
     try {
       const { table, info } = shardTiming(shardSecondsFile);
       const options = { root, env, total: shard?.total ?? lanes, seconds: table };
-      const plans = check ? planShards(check, { ...options, platform }) : planSuiteShards(suites, options);
+      const plans = check ? planShards(check, { ...options, platform, log }) : planSuiteShards(suites, { ...options, log });
       for (const id of suites) {
         if (!plans.has(id)) throw new Error(`suite ${id} is missing from the full shard plan`);
       }
@@ -1980,7 +2838,9 @@ export async function runSelected(suites, { root, env = process.env, run = runSu
       }
     }));
     for (const id of suites) {
-      let status = parts.get(id).find((part) => part.status !== 0)?.status ?? 0;
+      const results = parts.get(id);
+      if (results.some(part => part.status === TRAIN_TERMINAL_EXIT)) terminal = true;
+      let status = results.find((part) => part.status !== 0)?.status ?? 0;
       // All the trusted lanes must pass before the candidate entry runs the suite once.
       if (status === 0) {
         try {
@@ -1995,9 +2855,10 @@ export async function runSelected(suites, { root, env = process.env, run = runSu
     }
     log(`${lanes} 道全部结束，墙钟 ${((performance.now() - started) / 1000).toFixed(1)} 秒`);
     if (failed.length > 0) log(`::error title=${hostPlatform()} suites::failed: ${failed.join(' ')}`);
-    return failed.length > 0 ? 1 : 0;
+    return terminal ? TRAIN_TERMINAL_EXIT : failed.length > 0 ? 1 : 0;
   }
   let timedOut = false;
+  const localWindows = process.platform === 'win32' && env.GITHUB_ACTIONS !== 'true';
   if (shard) summary(`- shard ${shard.index}/${shard.total}\n`);
   for (const id of suites) {
     let status = 1;
@@ -2008,7 +2869,15 @@ export async function runSelected(suites, { root, env = process.env, run = runSu
       // e.g. a candidate selector whose command list cannot be read: this suite fails, the next ones still run
       log(`::error title=${id}::${error.message}`);
     }
-    if (env.GITHUB_ACTIONS !== 'true' && status === LOCAL_TIMEOUT_EXIT) timedOut = true;
+    if (status === TRAIN_TERMINAL_EXIT) terminal = true;
+    if (env.GITHUB_ACTIONS !== 'true') {
+      if (localWindows && status === LOCAL_INTERRUPTED_EXIT) return status;
+      if (!localWindows && status === LOCAL_TIMEOUT_EXIT) timedOut = true;
+      if (localWindows && status === 2) {
+        summary(`- \`${id}\`: **did not complete**\n`);
+        return status;
+      }
+    }
     if (shard) {
       // A suite this shard ran no unit of did not pass here: it did not run here (review M2).
       const part = `${tally.ran} of ${tally.units} unit${tally.units === 1 ? '' : 's'}`;
@@ -2023,7 +2892,7 @@ export async function runSelected(suites, { root, env = process.env, run = runSu
   }
   if (failed.length > 0) log(`::error title=${hostPlatform()} suites::failed: ${failed.join(' ')}`);
   if (timedOut) return LOCAL_TIMEOUT_EXIT;
-  return failed.length > 0 ? 1 : 0;
+  return terminal ? TRAIN_TERMINAL_EXIT : failed.length > 0 ? 1 : 0;
 }
 
 const ROOT = path.resolve(HERE, '..', '..');
@@ -2072,7 +2941,8 @@ function writeKnown(id, root, env, keep, log) {
 }
 
 // Rewrite the table from file-seconds, whole-seconds and older shard-seconds lines: each key's median, rounded to whole
-// seconds, keys under 3 seconds left out. An unreadable log or no timing samples leaves the table as it was.
+// seconds (at least 1: every timed unit keeps an entry, so a unit with none was never measured). An unreadable log or no
+// timing samples leaves the table as it was.
 export function writeShardSeconds(logs, { file = SHARD_SECONDS_PATH, log = console.log } = {}) {
   const samples = new Map();
   if (logs.length === 0) {
@@ -2115,15 +2985,16 @@ export function writeShardSeconds(logs, { file = SHARD_SECONDS_PATH, log = conso
   const table = {};
   for (const key of [...samples.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
     const seconds = median(samples.get(key));
-    if (seconds >= 3) table[key] = Math.round(seconds);
+    table[key] = Math.max(1, Math.round(seconds));
   }
   writeFileSync(file, `${JSON.stringify(table, null, 2)}\n`);
   log(`write-shard-seconds: ${Object.keys(table).length} keys written to ${path.basename(file)} (of ${samples.size} timed)`);
   return 0;
 }
 
-const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|clued-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> | --write-shard-seconds <log> [<log>...]';
+const USAGE = 'usage: node scripts/ci/ci-required-selection.mjs --check <ci-suites|clued-cloud-tests|migration-verify> [--root <checkout>] | --run-selected <check> [--root <checkout>] [--shard <i>/<n>] | --run <suite> [--root <checkout>] [--shard <i>/<n>] | --run-files <suite> <file> [<file>...] [--root <checkout>] | --run-prepush --root <tree> [--base <commit>] | --write-shard-seconds <log> [<log>...]';
 export const LOCAL_TIMEOUT_EXIT = 75;
+const LOCAL_INTERRUPTED_EXIT = 130;
 
 function gitToolchainRefusal(env) {
   // Match the policy to this selector's checkout. A candidate passed through --root cannot change the trusted baseline.
@@ -2162,8 +3033,14 @@ async function main(argv, env = process.env) {
   }
   if (argv.includes('--help') || argv.includes('-h')) {
     console.log(USAGE);
-    console.log(`Exit codes: 1 for a suite failure; ${LOCAL_TIMEOUT_EXIT} for a local suite slot timeout (waiting or holding).`);
-    console.log('--run-files runs only the named test files (repository paths) with the suite command CI runs, takes a local slot, and is refused under GITHUB_ACTIONS (exit 2): its result is not a suite verdict.');
+    console.log(process.platform === 'win32'
+      ? `Exit codes: 1 for a suite failure; 2 if the suite did not complete; ${LOCAL_INTERRUPTED_EXIT} if interrupted (Ctrl+C).`
+      : `Exit codes: 1 for a suite failure; ${LOCAL_TIMEOUT_EXIT} for a local suite slot timeout (waiting or holding).`);
+    console.log('--run-files 执行点名测试，并按与本地 origin/main 的共同祖先计算影响范围，涵盖分支提交、暂存、未暂存和未忽略的新文件。');
+    console.log('--run-files <套件> <文件...> --only-named 仅执行点名文件，不扩展影响范围。');
+    console.log('回放助手用 --only-named --runtime-reader <读取者测试绝对路径> 核对实际点名路径的登记。');
+    console.log('各组轮流使用本机套件槽。基准或覆盖范围无法确定时退出 2，GitHub Actions 也拒绝此入口（定向测试工作流的 --only-named 除外）。输出为定向结果。');
+    console.log('--only-named 先在发起节点排队，当场批下就在这里跑；被挡且点名文件不含 [needs: 时溢出一处（clued-targeted-tests.yml）：仓库公开去 GitHub 托管机；私有要等定向测试准入到位，暂不溢出。');
     return 0;
   }
   const secondsIndex = argv.indexOf('--write-shard-seconds');
@@ -2193,8 +3070,8 @@ async function main(argv, env = process.env) {
       console.error(`${error.message}\n${USAGE}`);
       return 2;
     }
-    if (!argv.includes('--run-selected') && !(argv.includes('--run') && env[CANDIDATE_PASS] === '1')) {
-      console.error(`--shard goes with --run-selected only\n${USAGE}`);
+    if (!argv.includes('--run-selected') && !argv.includes('--run')) {
+      console.error(`--shard goes with --run-selected or --run only\n${USAGE}`);
       return 2;
     }
     if (env.GITHUB_ACTIONS !== 'true') {
@@ -2209,8 +3086,14 @@ async function main(argv, env = process.env) {
       console.error(`run-prepush: needs the tree to check: --run-prepush --root <tree>\n${USAGE}`);
       return 2;
     }
+    const baseIndex = argv.indexOf('--base');
+    const base = baseIndex >= 0 ? argv[baseIndex + 1] : undefined;
+    if (baseIndex >= 0 && (!base || base.startsWith('--'))) {
+      console.error(`run-prepush: --base takes the commit the tree is compared with: --base <commit>\n${USAGE}`);
+      return 2;
+    }
     try {
-      return runPrepush(path.resolve(tree), { env });
+      return runPrepush(path.resolve(tree), { env, base });
     } catch (error) { // an exception is "did not run" (PREPUSH_ERROR_EXIT), never the red exit 1 the push entry refuses on
       console.error(`run-prepush: did not run: ${error.message}`);
       return PREPUSH_ERROR_EXIT;
@@ -2226,8 +3109,8 @@ async function main(argv, env = process.env) {
       if (arg.startsWith('--')) break;
       named.push(arg);
     }
-    if (env.GITHUB_ACTIONS === 'true') {
-      console.error('run-files: refused under GITHUB_ACTIONS; a targeted run is never a suite verdict, use --run');
+    if (targetedRefusedInActions(env) || (env.GITHUB_ACTIONS === 'true' && !argv.includes('--only-named'))) {
+      console.error(TARGETED_ACTIONS_REFUSAL);
       return 2;
     }
     if (!Object.hasOwn(SUITE_COMMANDS, id) && Object.hasOwn(SUITES, id)) {
@@ -2238,9 +3121,15 @@ async function main(argv, env = process.env) {
       console.error(`run-files: needs a known suite and at least one test file\n${USAGE}`);
       return 2;
     }
-    const status = await runSuite(id, { root, env, files: named });
-    if (status !== 2) console.log(`run-files ${id}: ${named.length} 个文件，退出 ${status} —— 定向结果，不是套件结论`);
-    return status;
+    const onlyNamed = argv.includes('--only-named');
+    const readerIndex = argv.indexOf('--runtime-reader');
+    const runtimeReader = readerIndex < 0 ? undefined : argv[readerIndex + 1];
+    if (readerIndex >= 0 && (!onlyNamed || !runtimeReader || !path.isAbsolute(runtimeReader) ||
+        argv.lastIndexOf('--runtime-reader') !== readerIndex)) {
+      console.error('run-files: --runtime-reader <读取者测试绝对路径> 须和 --only-named 一起使用，且只可传入一次');
+      return 2;
+    }
+    return withClockScan(root, () => runTargetedFiles(id, { root, env, files: named, onlyNamed, runtimeReader }));
   }
   const writeIndex = argv.indexOf('--write-known');
   if (writeIndex >= 0) {
@@ -2267,7 +3156,7 @@ async function main(argv, env = process.env) {
   if (runIndex >= 0) {
     const rootIndex = argv.indexOf('--root');
     const root = rootIndex >= 0 ? path.resolve(argv[rootIndex + 1]) : ROOT;
-    return runSuiteWithCandidate(target, { root, env, shard });
+    return runSuiteWithCandidate(target, { root, env: await jobStart(env), shard });
   }
   const index = selectedIndex >= 0 ? selectedIndex : argv.indexOf('--check');
   const check = index >= 0 ? argv[index + 1] : undefined;
@@ -2276,15 +3165,11 @@ async function main(argv, env = process.env) {
     return 2;
   }
   const event = env.GITHUB_EVENT_PATH ? JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8')) : {};
-  const behind = await behindMain({ event, env });
   const files = env.GITHUB_EVENT_NAME === 'pull_request' ? await (shard ? shardChangedFiles : changedFiles)({ event, env }) : null;
   const platform = hostPlatform();
   const rootIndex = argv.indexOf('--root');
   const root = rootIndex >= 0 ? path.resolve(argv[rootIndex + 1]) : ROOT;
-  // Behind: nothing, the candidate's added suites included; each job takes its not-affected path.
-  const { selection, error } = behind !== null
-    ? { selection: { suites: [], reason: behindMainReason(event.pull_request.base.ref, behind) }, error: null }
-    : selectWithCandidate(check, files, platform, root);
+  const { selection, error } = selectWithCandidate(check, files, platform, root);
   if (error) console.log(`::error title=${check} candidate suites::${error.message}`);
   console.log(`${check}: ${selection.reason}; suites: ${selection.suites.join(', ') || 'none'}`);
   console.log(`platform: ${platform} (suites declared for another platform only are not selected here)`);
@@ -2292,8 +3177,21 @@ async function main(argv, env = process.env) {
   const summary = (text) => { if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, text); };
   summary(`### ${check}\n\n${selection.reason}.\n\nSuites (${platform}): ${selection.suites.map((id) => `\`${id}\``).join(', ') || 'none (not affected)'}\n`);
   if (selectedIndex < 0) return error ? 1 : 0;
-  const status = await runSelected(selection.suites, { root, env, summary, check, platform, ...(shard ? { shard } : {}) });
+  const jobEnv = selection.suites.length > 0 ? await jobStart(env) : env;
+  // The seconds this run packs by (block G1): CLUED_SHARD_SECONDS_JSON, the table the latest green staging run measured, as a
+  // file every shard of this run reads the same way; unusable or empty it is the checked-in table and says why, and not set it
+  // is the checked-in table as before. A shard always runs (FABLE-hosted-win-shard-balance §1.3).
+  const shardSecondsFile = shardSecondsFileFromEnv(env);
+  const status = await runSelected(selection.suites, { root, env: jobEnv, summary, check, platform, shardSecondsFile,
+    ...(shard ? { shard } : {}) });
   return status !== 0 ? status : error ? 1 : 0;
+}
+
+// A CI job's start, for both entries the workflows call (--run on S, --run-selected on the hosted and Windows jobs): the
+// quarantine list, once, for every suite the step runs (withQuarantine). A candidate pass has the file its trusted entry
+// wrote (runCandidateSuite) and does not read it again; outside Actions there is no list.
+async function jobStart(env) {
+  return env.GITHUB_ACTIONS === 'true' && env[CANDIDATE_PASS] !== '1' ? withQuarantine(env) : env;
 }
 
 // The entry runs main without a top-level await (task 0d2fb345). A module main loads that imports this one (check-tests-
@@ -2315,5 +3213,10 @@ export function runEntry(run) {
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const args = process.argv.slice(2);
-  runEntry(() => args[0] === ORDERED_NODE_TESTS ? runOrderedNodeTests(args.slice(1)) : main(args));
+  runEntry(() => {
+    if (args[0] === ORDERED_NODE_TESTS) return runOrderedNodeTests(args.slice(1));
+    if (args[0] === RESIDENT_FILE_POOL) return runResidentPool(args[1]);
+    if (args[0] === RESIDENT_FILE) return runResidentFileTest(args[1]);
+    return main(args);
+  });
 }

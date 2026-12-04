@@ -220,6 +220,39 @@ test("repository discovery rejects new workflows, jobs, composite actions and st
   assert.match(checkRepositoryWorkflows(workflows, catalog).join("\n"), /no longer exists/);
 }));
 
+// Task 7ed7aa16: a job that only calls a workflow of this repository is admitted as an exact reviewed call; what runs
+// is the called file, which is classified under its own name. Anything else with `uses:` stays unreviewed.
+test("a reviewed local call admits only the exact workflow file it names", () => fixture(({ base }) => {
+  const workflows = path.join(base, ".github", "workflows");
+  mkdirSync(workflows, { recursive: true });
+  mkdirSync(path.join(base, ".github", "actions"), { recursive: true });
+  const called = "jobs:\n  control:\n    steps:\n      - run: python check.py\n        env:\n" + Object.entries(PLATFORM_TEMP_ENVIRONMENT).map(([key, value]) => `          ${key}: ${value}\n`).join("");
+  writeFileSync(path.join(workflows, "called.yml"), called);
+  const caller = (uses, extra = "") => "jobs:\n  migrate:\n" + extra + "    uses: " + uses + "\n";
+  writeFileSync(path.join(workflows, "caller.yml"), caller("./.github/workflows/called.yml"));
+  const catalog = { schema: "clued.ci-temporary-storage-coverage/1", local_actions: {}, workflows: {
+    "called.yml": { jobs: { control: { mode: "step-env", retained_artifacts: [], persistent_action_caches: [] } } },
+    "caller.yml": { jobs: { migrate: { mode: "local-call", calls: "./.github/workflows/called.yml" } } } } };
+  assert.deepEqual(checkRepositoryWorkflows(workflows, catalog), []);
+  for (const [text, pattern] of [
+    [caller("./.github/workflows/other.yml"), /reusable workflow needs an explicit source/],
+    [caller("owner/repo/.github/workflows/called.yml@main"), /reusable workflow needs an explicit source/],
+    [caller("./.github/workflows/called.yml", "    runs-on: ubuntu-24.04\n"), /reusable workflow needs an explicit source/],
+    [caller("./.github/workflows/called.yml", "    steps:\n      - run: echo unexpected\n"), /reusable workflow needs an explicit source/],
+  ]) {
+    writeFileSync(path.join(workflows, "caller.yml"), text);
+    assert.match(checkRepositoryWorkflows(workflows, catalog).join("\n"), pattern, text);
+  }
+  writeFileSync(path.join(workflows, "caller.yml"), caller("./.github/workflows/called.yml"));
+  rmSync(path.join(workflows, "called.yml"));
+  delete catalog.workflows["called.yml"];
+  assert.match(checkRepositoryWorkflows(workflows, catalog).join("\n"), /reusable workflow needs an explicit source/);
+  writeFileSync(path.join(workflows, "called.yml"), called);
+  catalog.workflows["called.yml"] = { jobs: { control: { mode: "step-env", retained_artifacts: [], persistent_action_caches: [] } } };
+  writeFileSync(path.join(workflows, "caller.yml"), "jobs:\n  migrate:\n    steps:\n      - run: echo unexpected\n");
+  assert.match(checkRepositoryWorkflows(workflows, catalog).join("\n"), /unknown temporary-data lifecycle/);
+}));
+
 test("every repository workflow and job has a valid temporary-data lifecycle", () => {
   const workflows = fileURLToPath(new URL("../../../.github/workflows", import.meta.url));
   assert.deepEqual(checkRepositoryWorkflows(workflows), []);

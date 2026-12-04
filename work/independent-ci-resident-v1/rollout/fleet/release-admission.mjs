@@ -1,0 +1,130 @@
+export const RELEASE_REPOSITORY = 'tdoljyj/cross-memory-system';
+export const RELEASE_OWNER = 'tdoljyj';
+export const RELEASE_API_VERSION = '2022-11-28';
+const sha = /^[0-9a-f]{40}$/;
+const ACTIONS_APP_ID = 15368;
+
+export function insist(condition, code, detail) {
+  if (!condition) throw Object.assign(new Error(code), { code, detail });
+}
+
+async function requiredActionsChecks(api, base) {
+  const unreadable = 'FLEET_RELEASE_CHECKS_UNREADABLE';
+  const checks = new Map();
+  for (let page = 1; ; page++) {
+    insist(page <= 10, unreadable);
+    let rules;
+    try {
+      rules = await api(`${base}/rules/branches/main?per_page=100&page=${page}`);
+    } catch (error) {
+      insist(false, unreadable, error?.detail);
+    }
+    insist(Array.isArray(rules) && rules.length <= 100, unreadable);
+    for (const rule of rules) {
+      insist(typeof rule?.type === 'string' && rule.type, unreadable);
+      if (rule.type !== 'required_status_checks') continue;
+      const required = rule.parameters?.required_status_checks;
+      insist(Array.isArray(required), unreadable);
+      for (const check of required) {
+        if (check?.integration_id !== ACTIONS_APP_ID) continue;
+        insist(typeof check.context === 'string' && check.context.trim(), unreadable);
+        checks.set(`${ACTIONS_APP_ID}/${check.context}`, null);
+      }
+    }
+    if (rules.length < 100) break;
+  }
+  insist(checks.size > 0, unreadable);
+  return [...checks.keys()].map(key => key.slice(`${ACTIONS_APP_ID}/`.length));
+}
+
+// The newest candidate of one required check on one evidence commit, read by name and App: unfiltered, the scheduled checks on main's
+// tip outgrow GitHub's 1000-row list. A candidate started by `until`; a newer queued, skipped or failed one supersedes an older green.
+async function newestCheck(api, base, at, name, until) {
+  const unreadable = 'FLEET_RELEASE_CHECKS_UNREADABLE';
+  const seen = new Set();
+  let newest = null;
+  for (let page = 1; ; page++) {
+    insist(page <= 10, unreadable);
+    const result = await api(`${base}/commits/${at}/check-runs?check_name=${encodeURIComponent(name)}&app_id=${ACTIONS_APP_ID}&filter=all&per_page=100&page=${page}`);
+    const rows = result?.check_runs;
+    insist(Array.isArray(rows) && rows.length <= 100 && Number.isSafeInteger(result.total_count) && result.total_count <= 1000, unreadable);
+    for (const row of rows) {
+      insist(Number.isSafeInteger(row?.id) && !seen.has(row.id) && row.head_sha === at, unreadable);
+      seen.add(row.id);
+      if (row.name !== name || row.app?.id !== ACTIONS_APP_ID) continue;
+      if (until !== Infinity) {
+        const startedAt = typeof row.started_at === 'string' ? Date.parse(row.started_at) : NaN;
+        insist(Number.isFinite(startedAt), unreadable);
+        if (startedAt > until) continue;
+      }
+      if (row.id > (newest?.id ?? 0)) newest = row;
+    }
+    if (seen.size === result.total_count) break;
+    insist(rows.length === 100 && seen.size < result.total_count, unreadable);
+  }
+  return newest;
+}
+
+export async function admitFleetRelease({ api, repository, commit }) {
+  insist(repository === RELEASE_REPOSITORY && sha.test(commit), 'FLEET_RELEASE_SUBJECT_REFUSED');
+  const base = `repos/${repository}`;
+  const readMain = async () => {
+    const ref = await api(`${base}/git/ref/heads/main`);
+    insist(ref?.ref === 'refs/heads/main' && ref.object?.type === 'commit' && ref.object.sha === commit,
+      'FLEET_RELEASE_MAIN_CHANGED', { expected: commit, actual: ref?.object?.sha });
+  };
+  await readMain();
+  // The evidence is every commit with main's tree: the commit itself, and its second parent when that has the same tree (a merge of a
+  // pull request, or a single-member train S that contained the tip). On the second parent only checks started by the time the commit
+  // was made count: a check GitHub adds there afterwards (a skipped one from the closed event) does not speak for main.
+  const tip = await api(`${base}/commits/${commit}`);
+  const tree = tip?.commit?.tree?.sha, landed = Date.parse(tip?.commit?.committer?.date ?? '');
+  insist(tip?.sha === commit && sha.test(tree) && Number.isFinite(landed), 'FLEET_RELEASE_COMMIT_UNREADABLE', { commit });
+  const evidence = [{ sha: commit, until: Infinity }];
+  const second = tip.parents?.[1]?.sha;
+  if (second !== undefined) {
+    const parent = await api(`${base}/commits/${second}`);
+    insist(parent?.sha === second && sha.test(parent.commit?.tree?.sha), 'FLEET_RELEASE_COMMIT_UNREADABLE', { commit });
+    if (parent.commit.tree.sha === tree) evidence.push({ sha: second, until: landed });
+  }
+  const names = await requiredActionsChecks(api, base);
+
+  // Per required check, the first evidence commit with a candidate decides (the commit itself first): its newest must be a completed
+  // success, so a newer queued or red one on the commit itself is never outvoted by an older green on the second parent. Every check
+  // that is not green is listed.
+  const blocked = [];
+  for (const name of names) {
+    let green = false;
+    for (const { sha: at, until } of evidence) {
+      const row = await newestCheck(api, base, at, name, until);
+      if (row) { green = row.status === 'completed' && row.conclusion === 'success'; break; }
+    }
+    if (!green) blocked.push(`${ACTIONS_APP_ID}/${name}`);
+  }
+  const shas = evidence.map(({ sha: at }) => at);
+  insist(blocked.length === 0, 'FLEET_RELEASE_CHECKS_NOT_GREEN', { commit, evidence: shas, blocked });
+  await readMain();
+  return { commit, evidence: shas };
+}
+
+if (import.meta.main) {
+  const env = process.env;
+  const commit = env.EXPECTED_RELEASE_SHA;
+  await Promise.resolve().then(async () => {
+    insist(env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.GITHUB_REF === 'refs/heads/main' && env.GITHUB_SHA === commit &&
+      env.GITHUB_ACTOR === RELEASE_OWNER && env.GITHUB_TRIGGERING_ACTOR === RELEASE_OWNER && env.GITHUB_RUN_ATTEMPT === '1' && env.GH_TOKEN,
+      'FLEET_RELEASE_WORKFLOW_SUBJECT_REFUSED');
+    const api = async endpoint => {
+      const answer = await fetch(`https://api.github.com/${endpoint}`, {
+        headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': RELEASE_API_VERSION },
+        redirect: 'error', signal: AbortSignal.timeout(15_000),
+      });
+      insist(answer.ok, 'FLEET_RELEASE_GITHUB_UNREADABLE', answer.status);
+      return answer.json();
+    };
+    await admitFleetRelease({ repository: env.GITHUB_REPOSITORY, commit, api });
+  }).catch(error => {
+    console.error(error.code ?? 'FLEET_RELEASE_ADMISSION_UNREADABLE', JSON.stringify(error.detail ?? null));
+    process.exitCode = 1;
+  });
+}

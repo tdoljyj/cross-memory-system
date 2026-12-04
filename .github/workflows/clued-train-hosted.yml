@@ -1,0 +1,89 @@
+name: clued-train-hosted
+
+# The train tick (PLAN-cicd-endstate-v3-20261130 §1.2, §2.2 己′＋乙′): the merge train's only executor, one tick on a GitHub-hosted
+# machine, acting as the executor App (the hosted admission App). scripts/ci/clued-train-hosted.mjs runs the train's batch, compose
+# and landing code (work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2): it forms or takes the batch,
+# composes S, pushes clued-train/staging, reads S's required checks, lands main or bisects, and exits. It never waits for the checks:
+# the next event runs the next tick. No node is on its path: it runs whether or not any node is on duty.
+# Triggers: the hosted admission finished (a member may have joined the queue), the boarding gate's light checks finished
+# (clued-boarding; in the cutover the scaffold hosted-required runs them too), the required tests finished on S, a required check
+# on S failed terminally before its run finished (its summary job dispatches this workflow), main moved, and the
+# a tick every ten minutes (a lost event costs at most ten minutes).
+# Code comes from the default branch; no PR code is checked out. The Clued token and the App key come from the `clued-admission`
+# environment, which only main reaches. One tick at a time; a running tick is never cancelled (it may be between a write
+# intent and its reconciliation), a queued one waits.
+# Self-rescue: when the tick on main fails and it had failed in the two runs before as well, the job checks out main as it was at
+# the executor's last landing (scripts/ci/clued-train-rescue.mjs reads it; a commit of main's own history) and runs one tick with
+# that code, so a PR that broke the train cannot keep the PR that repairs it from landing. The run's conclusion stays the tick on
+# main's, so the run history keeps counting.
+
+on:
+  workflow_run:
+    workflows: [kooyumi-work-admission, clued-boarding, hosted-required, clued-required-tests, clued-required-tests-windows]
+    types: [completed]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/10 * * * *"
+  # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上终结红的汇总作业（clued-required-tests*.yml 的 <名>-verdict）派发一拍，
+  # 不等那条运行结束。没有输入；派发到别的分支不跑（下面的 if），代码只从默认分支来。
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: clued-train-hosted
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    name: clued-train-hosted
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    environment: clued-admission
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch || 'main' }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        uses: ./.github/actions/ci-temporary-storage
+      - name: Run one tick of the hosted train
+        id: tick
+        continue-on-error: true
+        env:
+          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.CLUED_ADMISSION_CLUED_TOKEN }}
+          CLUED_ADMISSION_APP_ID: ${{ secrets.CLUED_ADMISSION_APP_ID }}
+          CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.CLUED_ADMISSION_APP_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/clued-train-hosted.mjs
+      - name: Find the train code of the last landing
+        id: rescue
+        if: steps.tick.outcome == 'failure'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/clued-train-rescue.mjs
+      - name: Check out the train code of the last landing
+        if: steps.rescue.outputs.ref != ''
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ steps.rescue.outputs.ref }}
+          path: train-rescue
+          persist-credentials: false
+      - name: Run one tick with the train code of the last landing
+        if: steps.rescue.outputs.ref != ''
+        working-directory: train-rescue
+        env:
+          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.CLUED_ADMISSION_CLUED_TOKEN }}
+          CLUED_ADMISSION_APP_ID: ${{ secrets.CLUED_ADMISSION_APP_ID }}
+          CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.CLUED_ADMISSION_APP_KEY }}
+        run: GITHUB_WORKSPACE="$PWD" node scripts/ci/clued-train-hosted.mjs
+      - name: The tick on main failed
+        if: steps.tick.outcome == 'failure'
+        run: exit 1

@@ -31,7 +31,7 @@
 // The protected-layer pre-check (§41.4, MergeAdmission v0.2 §2.4: a protected-layer front H must contain T) runs in mode on
 // only: stage 10 sets front.protectedLayer from the PR's changed paths and the admission policy (train-maintenance.mjs);
 // shadow mode reports FRONT_NEEDS_MAIN_MERGE only from GitHub's own facts, as before.
-import { BYPASS_STATES, validLandingMissing } from './train-landing.mjs';
+import { BATCH_MAX_LIMIT, BYPASS_STATES, validLandingMissing } from './train-landing.mjs';
 import { RULE_SCAN_NAMES } from './train-rules.mjs';
 import { validStrictReadiness, validStrictFrontReadiness, validTrainProviderBudget, validSweepProgress } from './train-strict.mjs';
 export const TRAIN_FACTS_CONTRACT = 'clued.independent-ci.train-facts/2';
@@ -270,7 +270,7 @@ export function wouldRevoke({ entries, inMain, frontHeadSha }) {
 
 // revoke: the would-revoke (shadow) or revocation targets (on, revoke-only) of this run; decision defaults to wouldDo.
 export function trainFacts({ mode, at, onDuty, holders, mainSha, rules, rulesReason = null, appScans = null, front, revoke, ledger, decision = null, openFrontBatch = null,
-  sweep = NO_SWEEP, actions = NO_ACTIONS, requestPause = null, nodes = null, nodesDropped = 0, frontBind = null, landing = null }) {
+  sweep = NO_SWEEP, actions = NO_ACTIONS, requestPause = null, nodes = null, nodesDropped = 0, holderPackage, frontBind = null, landing = null }) {
   const holder = holders?.[0] ?? null;
   const wouldDo = decideShadow({ onDuty, holders, holder, front, rules, mainSha });
   const facts = {
@@ -300,7 +300,8 @@ export function trainFacts({ mode, at, onDuty, holders, mainSha, rules, rulesRea
     decision: decision ?? wouldDo, openFrontBatch, sweep, actions, requestPause,
     // ci_nodes_status (§41.6): one entry per listed connection; node null (no live node), fields null (never heard).
     nodes: Array.isArray(nodes) ? nodes.slice(0, 64).map(n => ({ node: n.node ?? null, sourceManifestSha256: n.sourceManifestSha256 ?? null, state: n.state ?? null,
-      lastHeartbeatAt: n.lastHeartbeatAt ?? null })) : null,
+      lastHeartbeatAt: n.lastHeartbeatAt ?? null, ...(n.package ? { package: n.package } : {}) })) : null,
+    ...(holderPackage !== undefined ? { holderPackage } : {}),
     nodesDropped: Number.isSafeInteger(nodesDropped) && nodesDropped >= 0 ? nodesDropped : 0,
     ...(frontBind ? { frontBind: { pr: frontBind.pr, headSha: frontBind.headSha, claimId: frontBind.claimId } } : {}),
     // resident ADR 0018 (push mode, on only): what was adopted from landed batches, the members GitHub has not marked merged yet, the
@@ -324,8 +325,8 @@ const validSweep = (s, now) => plain(s) && SWEEP_KINDS.includes(s.kind) && typeo
   && (s.progress === undefined || validSweepProgress(s.progress));
 const validActions = a => plain(a) && ['touchedRunning', 'adopted', 'returned', 'failedReported', 'watermarkReported'].every(k => typeof a[k] === 'boolean') && count(a.keptAlive)
   && (a.revokeHead === null || (plain(a.revokeHead) && UUID.test(a.revokeHead.requestId ?? '') && typeof a.revokeHead.done === 'boolean'));
-// ADR 0019: a batch of several PRs names its members in merge order, the front first (2..4, distinct PRs and heads, none of them S or T).
-const validMembers = (b, m) => m === undefined || (Array.isArray(m) && m.length >= 2 && m.length <= 4
+// ADR 0019: a batch of several PRs names its members in merge order, the front first (2..BATCH_MAX_LIMIT, distinct PRs and heads, none of them S or T).
+const validMembers = (b, m) => m === undefined || (Array.isArray(m) && m.length >= 2 && m.length <= BATCH_MAX_LIMIT
   && m.every(x => plain(x) && Object.keys(x).length === 2 && Number.isSafeInteger(x.pr) && x.pr > 0 && SHA.test(x.headSha ?? '') && x.headSha !== b.testSha && x.headSha !== b.baseSha)
   && m[0].pr === b.pr && m[0].headSha === b.headSha && new Set(m.map(x => x.pr)).size === m.length && new Set(m.map(x => x.headSha)).size === m.length);
 const validBatch = b => plain(b) && Number.isSafeInteger(b.pr) && b.pr > 0 && ['headSha', 'baseSha', 'testSha', 'testTree'].every(k => SHA.test(b[k] ?? ''))

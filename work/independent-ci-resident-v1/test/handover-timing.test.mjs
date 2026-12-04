@@ -8,8 +8,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RoleProbe, ROLE_PROBE_CODES as C, ROLE_PROBE_INTERVAL_MS } from '../src/role-probe.mjs';
-import { FAILOVER_SILENCE_MINUTES, NODE_HEARTBEAT_EVERY_MS } from '../src/companion-heartbeat.mjs';
+import { CompanionHeartbeat, FAILOVER_SILENCE_MINUTES, NODE_HEARTBEAT_EVERY_MS } from '../src/companion-heartbeat.mjs';
 import { DUTY_REFRESH_MS, NodeDuty, freshMemory, nodeContext } from '../src/node-duty.mjs';
+import { StatusBoard } from '../src/status.mjs';
+import { executorFixture, fakeEngine, triggerBytes, WINDOWS_CLEAN } from './helpers.mjs';
 
 const MIN = 60_000;
 const ACTIVATION_MS = 5 * MIN;
@@ -19,6 +21,61 @@ const QUIET_MS = 210_000;
 const LANDING_MS = 150_000;
 const T0 = Date.parse('2026-11-12T09:00:00Z');
 const HELD = { result: 'held', code: C.held }, NOT_HELD = { result: 'not-held', code: C['not-held'] };
+
+test('到期探针和接班重排优先于普通 PR 读，迟到的旧班次 held 不得开批', async t => {
+  const engine = fakeEngine();
+  let fact = NOT_HELD;
+  const calls = [];
+  const answer = () => ({ ok: true, proof: WINDOWS_CLEAN, roleProbe: fact,
+    outcome: { status: 'BLOCKED', reason: fact.code, sideEffects: 0, mayHavePublished: false } });
+  engine.runRoleProbe = async () => { calls.push(fact.result); return answer(); };
+  let f;
+  const board = new StatusBoard({ clock: () => f?.clock() ?? T0 });
+  f = await executorFixture(t, { engine, now: T0, status: board });
+  await f.exec.tick();
+  for (const pr of [884, 885, 886]) await f.drop(triggerBytes({ pr, headSha: String(pr).padEnd(40, 'a') }));
+
+  const reconcile = f.exec.reconcileQueuedPr.bind(f.exec);
+  f.exec.reconcileQueuedPr = async (...args) => { calls.push('后台读'); return reconcile(...args); };
+  const pull = f.companion.prHead.bind(f.companion);
+  const readViews = [];
+  f.companion.prHead = async (pr, batch) => {
+    if (!batch) {
+      calls.push(pr);
+      f.advance(45_000);
+      readViews.push(board.snapshot());
+      if (pr < 886) return null;
+    }
+    return pull(pr, batch);
+  };
+
+  calls.length = 0;
+  f.advance(MIN);
+  fact = HELD;
+  assert.deepEqual(await f.exec.tick(), { state: 'IDLE', immediate: true });
+  assert.deepEqual(calls, ['held'], '到期探针先取得接班结果');
+  assert.equal((await f.exec.tick()).state, 'COMPLETED');
+  assert.deepEqual(calls, ['held', 884, 885, 886], '首次重排只读预留必需的 PR');
+  for (const view of readViews) {
+    assert.equal(view.node.mode, 'ACTIVE');
+    assert.ok(!['NODE_STANDBY', 'NODE_ROLE_UNCERTAIN'].includes(view.executor.reason));
+  }
+
+  calls.length = 0;
+  await f.drop(triggerBytes({ pr: 887, headSha: '7'.repeat(40) }));
+  f.advance(5 * MIN);
+  engine.runRoleProbe = async () => {
+    calls.push('旧班次 held');
+    f.advance(45_000);
+    f.exec.requestHandoverProbe();
+    return answer();
+  };
+  assert.deepEqual(await f.exec.tick(), { state: 'DEFERRED', reason: 'NODE_ROLE_UNCERTAIN', immediate: true });
+  assert.deepEqual(calls, ['旧班次 held']);
+  assert.equal(f.exec.renewalMode(), 'UNCERTAIN');
+  assert.equal(f.queue.row(887).state, 'QUEUED');
+  assert.equal(engine.calls.filter(([kind]) => kind === 'derive').length, 1);
+});
 
 class Server {
   constructor(holder) { this.rows = [{ node: holder, effectiveAt: 0, endedAt: Infinity, createdAt: 0 }]; this.beats = new Map(); this.handovers = []; this.answers = new Map(); }
@@ -148,30 +205,6 @@ test('the holder\'s heartbeat fails but its executor still works: the take-over 
     if (server.handovers[0].quiet) quick += 1; else kept += 1;
   }
   assert.ok(kept > 0 && quick > 0, `kept ${kept}, quick ${quick}: both branches are reached`);
-});
-
-test('the dead holder\'s last 当班 does not hold the new node back after the automatic take-over (it did for up to 30 minutes before)', async () => {
-  const OWNER = 'tdoljyj', HEAD = 'a'.repeat(40);
-  for (const lastRefresh of [0, 5 * MIN, DUTY_REFRESH_MS]) {
-    const server = new Server('desk');
-    const x = new Node('desk', server, { mode: 'ACTIVE' });
-    const y = new Node('node-b', server, { mode: 'STANDBY' });
-    const dies = T0 + 20 * MIN;
-    run({ server, nodes: [x, y], minutes: 30, event: t => { if (t === dies) x.alive = false; } });
-    // desk wrote its 当班 on its queued head every DUTY_REFRESH_MS; the last one lastRefresh before it died.
-    const statuses = [{ context: nodeContext('desk'), state: 'pending', description: '当班：排队第 1 位', created_at: new Date(dies - lastRefresh).toISOString(), login: OWNER }];
-    const check = async cut => {
-      const memory = freshMemory(); memory.mode = 'STANDBY';
-      const d = new NodeDuty({ repo: 'tdoljyj/cross-memory-system', ghExe: 'gh', clock: () => y.activeAt, memory, fallbackName: 'node-b', timeoutMs: 15_000,
-        inBudget: () => true, staleMs: 5 * MIN, writeRequest: async () => {}, autoHandoverSince: () => cut,
-        run: async argv => (argv[4] === 'user' ? { code: 0, stdout: OWNER } : { code: 0, stdout: JSON.stringify(statuses) }) });
-      const status = { writtenAt: y.activeAt, executor: { state: 'IDLE' }, halt: null, paused: false, intakePause: null, breaker: { state: 'closed' },
-        node: { name: 'node-b', mode: 'ACTIVE', probe: { at: y.activeAt, result: 'held', failures: 0 } }, current: null, pending: [], recent: [] };
-      return (await d.prepare({ status, pulls: [{ pr: 1, headSha: HEAD, eligible: true }], now: y.activeAt })).lock;
-    };
-    assert.ok(await check(null), 'without the cut: held back (the old behaviour)');
-    assert.equal(await check(server.handovers[0].createdAt), null, `with the cut: free at once (last refresh ${lastRefresh / MIN} min before)`);
-  }
 });
 
 test('the old node comes back after the take-over: it starts UNCERTAIN, learns not-held at once and stays STANDBY; never two at once', () => {

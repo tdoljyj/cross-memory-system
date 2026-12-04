@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { ghPort, landingPrecheck, MAIN_RULESET_ID, SNAPSHOT_CONTRACT } from '../landing-precheck.mjs';
+import { clickPrecheck, FINAL_REQUIRED, ghPort, landingPrecheck, MAIN_RULESET_ID, SNAPSHOT_CONTRACT } from '../landing-precheck.mjs';
 
 const REPO = 'o/r', APP = 5368905, GHA = 15368, FF = 27500001;
 const sha = n => n.toString(16).padStart(40, '0');
@@ -454,4 +454,240 @@ test('S7 C2 (must-red): the scaffold bypass list not exactly the App, or push la
   // --after: P6 judges the route; P3 does not read the missing items there
   const after = s7World(); after.status.train.last.landing = { route: 'push', missing: [], bypass: { main: 'always', independent: 'never' } };
   assert.equal((await run(after, 'after', { only: ['P3'] })).items.P3.pass, true);
+});
+
+// ---- PLAN-cicd-endstate-s6-s8 PR-戊 4 (N11): the Owner's one click (enable #292, disable the scaffold). Before it: the draft of #292
+// is the final ruleset word for word and the fast-forward-only ruleset is there with nobody on its bypass list. After it: the first
+// pull request merged in hosted mode.
+const HOSTED_APP = 5164952, SCAFFOLD_ID = 27843120, RELEASE_REPO = 'tdoljyj/cross-memory-system';
+const STAGING_ID = 27437951;
+const TRAIN_APPS = () => [APP, HOSTED_APP].map(actor_id => ({ actor_id, actor_type: 'Integration', bypass_mode: 'always' }));
+function clickWorld() {
+  const final = [...FINAL_REQUIRED.map(c => ({ ...c }))];
+  const main = { id: MAIN_RULESET_ID, name: 'main write policy', target: 'branch', enforcement: 'disabled', updated_at: iso(NOW - 3_600_000),
+    conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } }, bypass_actors: MAIN_BYPASS(),
+    rules: [{ type: 'deletion' }, { type: 'pull_request', parameters: { allowed_merge_methods: ['merge'] } },
+      { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true, required_status_checks: final } }] };
+  const staging = { id: STAGING_ID, name: 'staging', target: 'branch', enforcement: 'active',
+    conditions: { ref_name: { include: ['refs/heads/clued-staging/**'], exclude: [] } }, bypass_actors: TRAIN_APPS(), rules: [{ type: 'creation' }, { type: 'update' }] };
+  const ff = { id: FF, name: 'main fast-forward only', target: 'branch', enforcement: 'active',
+    conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } }, bypass_actors: [], rules: [{ type: 'deletion' }, { type: 'non_fast_forward' }] };
+  const scaffold = { id: SCAFFOLD_ID, name: 'hosted scaffold', target: 'branch', enforcement: 'active',
+    conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } }, bypass_actors: [], rules: [{ type: 'required_status_checks', parameters: { required_status_checks: [] } }] };
+  const w = { rulesets: new Map([[MAIN_RULESET_ID, main], [FF, ff], [SCAFFOLD_ID, scaffold], [STAGING_ID, staging]]), pulls: [], checks: new Map(), calls: [] };
+  w.required = () => w.rulesets.get(MAIN_RULESET_ID).rules.find(r => r.type === 'required_status_checks').parameters;
+  // Release admission (task b4fc5159) reads main's tip, a train S whose second parent has another tree, and the live branch rules:
+  // the four heavy suites of Actions plus the seal. The four are green on S.
+  const S = sha(0x5), landedAt = iso(NOW - 600_000);
+  w.tip = S;
+  w.commits = new Map([[S, { sha: S, parents: [{ sha: sha(0x6) }, { sha: sha(0x7) }], commit: { tree: { sha: sha(0xe) }, committer: { date: landedAt } } }],
+    [sha(0x7), { sha: sha(0x7), commit: { tree: { sha: sha(0xf) } } }]]);
+  w.branchRules = [{ type: 'required_status_checks', ruleset_id: MAIN_RULESET_ID, parameters: { required_status_checks: [...FOUR.map(context => ({ context, integration_id: GHA })),
+    { context: 'kooyumi-train-landed', integration_id: APP }] } }];
+  w.checks.set(S, FOUR.map((name, i) => ({ id: 100 + i, name, head_sha: S, app: { id: GHA }, started_at: iso(NOW - 300_000), status: 'completed', conclusion: 'success' })));
+  // PR-A ⑤（5.1）：main 上最近一次 clued-train-hosted 运行，默认成功且晚于 main 当前提交的提交时间。
+  w.trainRuns = { workflow_runs: [{ id: 700, run_attempt: 1, conclusion: 'success', run_started_at: iso(NOW - 30_000),
+    status: 'completed', head_branch: 'main', path: '.github/workflows/clued-train-hosted.yml' }] };
+  const base = `repos/${RELEASE_REPO}/`;
+  const answer = raw => {
+    const r = raw.replace(/[?&]per_page=100&page=\d+$/, '');
+    w.calls.push(r);
+    if (!r.startsWith(base)) throw new Error(`unexpected route ${r}`);
+    const rest = r.slice(base.length);
+    let m;
+    if (rest === 'rulesets?includes_parents=true') return [...w.rulesets.values()].map(({ id, name, target, enforcement }) => ({ id, name, target, enforcement }));
+    if ((m = /^rulesets\/(\d+)$/.exec(rest))) { if (!w.rulesets.has(Number(m[1]))) throw new Error('HTTP 404'); return structuredClone(w.rulesets.get(Number(m[1]))); }
+    if (rest === 'pulls?state=closed&base=main&sort=updated&direction=desc') return w.pulls;
+    if (rest === 'git/ref/heads/main') return { ref: 'refs/heads/main', object: { type: 'commit', sha: w.tip } };
+    if (rest === 'actions/workflows/clued-train-hosted.yml/runs?branch=main&per_page=1') return structuredClone(w.trainRuns);
+    if (rest === 'rules/branches/main') return structuredClone(w.branchRules);
+    if ((m = /^commits\/([0-9a-f]{40})$/.exec(rest)) && w.commits.has(m[1])) return structuredClone(w.commits.get(m[1]));
+    if ((m = /^commits\/([0-9a-f]{40})\/check-runs\?(.*)$/.exec(rest))) {
+      const q = new URLSearchParams(m[2]);
+      assert.equal(q.get('filter'), 'all', rest);
+      const rows = (w.checks.get(m[1]) ?? []).filter(c => c.name === q.get('check_name') && (!q.has('app_id') || String(c.app.id) === q.get('app_id')));
+      return { total_count: rows.length, check_runs: structuredClone(rows) };
+    }
+    throw new Error(`unexpected route ${r}`);
+  };
+  w.gh = { get: async r => answer(r), paged: async (r, key) => { const b = answer(r); return key ? b[key] : b; } };
+  w.run = mode => clickPrecheck({ mode, repo: RELEASE_REPO, gh: w.gh, clock: () => NOW });
+  return w;
+}
+
+test('N11 pre-click: GO when the draft of #292 is the final ruleset and the fast-forward-only ruleset has no bypass; reads only', async () => {
+  const w = clickWorld();
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'GO', JSON.stringify(r));
+  assert.deepEqual(Object.keys(r.items), ['draft', 'fastForwardOnly', 'staging', 'trainTickGreen', 'trainTickAfterPush']);
+  assert.deepEqual(FINAL_REQUIRED.map(c => `${c.context}@${c.integration_id}`), ['ci-suites@15368',
+    'clued-cloud-tests@15368', 'migration-verify@15368', 'ci-suites-windows@15368', 'kooyumi-train-landed@5164952']);
+});
+
+test('PR-A ④ pre-click: main 上最近一次 clued-train-hosted 红 → NO-GO 且列出该项', async () => {
+  const w = clickWorld();
+  w.trainRuns.workflow_runs[0].conclusion = 'failure';
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO', JSON.stringify(r));
+  assert.ok(r.items.trainTickGreen?.failed?.includes('TRAIN_TICK_FAILURE'), JSON.stringify(r.items.trainTickGreen));
+});
+
+test('N11 pre-click: one check too many, one too few, one more on the bypass list and a bypass on the fast-forward-only ruleset are all listed at once', async () => {
+  const w = clickWorld();
+  const p = w.required();
+  p.required_status_checks.push({ context: 'kooyumi-merge-slot', integration_id: APP });
+  p.required_status_checks.splice(p.required_status_checks.findIndex(c => c.context === 'migration-verify'), 1);
+  w.rulesets.get(MAIN_RULESET_ID).bypass_actors.push({ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' });
+  w.rulesets.get(FF).bypass_actors.push({ actor_id: 1, actor_type: 'OrganizationAdmin', bypass_mode: 'always' });
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO');
+  assert.deepEqual(r.items.draft.failed, ['REQUIRED_EXTRA:kooyumi-merge-slot@5368905', 'REQUIRED_MISSING:migration-verify@15368', 'BYPASS_EXTRA:RepositoryRole:5:always']);
+  assert.deepEqual(r.items.fastForwardOnly.failed, [`BYPASS_NOT_EMPTY:${FF}:OrganizationAdmin:1:always`]);
+  // The rest of the draft word for word as well: strict off, the App missing from the bypass list, a check pinned to another App.
+  const v = clickWorld();
+  v.required().strict_required_status_checks_policy = false;
+  v.rulesets.get(MAIN_RULESET_ID).bypass_actors = [];
+  v.required().required_status_checks.find(c => c.context === 'kooyumi-train-landed').integration_id = APP;
+  v.rulesets.delete(FF);
+  const s = await v.run('pre-click');
+  assert.deepEqual(s.items.draft.failed, ['REQUIRED_EXTRA:kooyumi-train-landed@5368905', 'REQUIRED_MISSING:kooyumi-train-landed@5164952',
+    'BYPASS_MISSING:Integration:5164952:always', 'STRICT_OFF']);
+  assert.deepEqual(s.items.fastForwardOnly.failed, ['NO_FAST_FORWARD_ONLY_RULESET']);
+});
+
+test('N11 pre-click (public train): #292 bypass has only 5164952, the staging ruleset lets the two train Apps through, nobody else', async () => {
+  const w = clickWorld();
+  assert.equal((await w.run('pre-click')).items.staging.pass, true);
+  w.rulesets.get(MAIN_RULESET_ID).bypass_actors.pop();
+  w.rulesets.get(STAGING_ID).bypass_actors = [{ actor_id: APP, actor_type: 'Integration', bypass_mode: 'always' }, { actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }];
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO');
+  assert.deepEqual(r.items.draft.failed, ['BYPASS_MISSING:Integration:5164952:always']);
+  assert.deepEqual(r.items.staging.failed, ['BYPASS_EXTRA:RepositoryRole:5:always', 'BYPASS_MISSING:Integration:5164952:always']);
+});
+
+test('N11 post-click: GO once #292 is in force as the final ruleset, the scaffold is off, and a pull request has merged on a green hosted admission', async () => {
+  const w = clickWorld();
+  let r = await w.run('post-click');
+  assert.deepEqual([r.verdict, r.items.switched.failed, r.items.firstHostedMerge.failed], ['NO-GO', ['MAIN_RULESET_NOT_ACTIVE', 'SCAFFOLD_STILL_ACTIVE'], ['NO_PULL_REQUEST_MERGED_SINCE_THE_CLICK']]);
+  w.rulesets.get(MAIN_RULESET_ID).enforcement = 'active'; w.rulesets.get(SCAFFOLD_ID).enforcement = 'disabled';
+  // merged before the click, closed without a merge, and merged after it on the unfinished (node mode) check: none is the one
+  w.pulls.push({ number: 1, merged_at: iso(NOW - 2 * 3_600_000), head: { sha: sha(1) } }, { number: 2, merged_at: null, head: { sha: sha(2) } },
+    { number: 3, merged_at: iso(NOW - 60_000), head: { sha: sha(3) } });
+  w.checks.set(sha(1), [{ id: 1, name: 'kooyumi-admission-verified', head_sha: sha(1), app: { id: HOSTED_APP }, status: 'completed', conclusion: 'success' }]);
+  w.checks.set(sha(3), [{ id: 3, name: 'kooyumi-admission-verified', head_sha: sha(3), app: { id: HOSTED_APP }, status: 'completed', conclusion: 'success' },
+    { id: 4, name: 'kooyumi-admission-verified', head_sha: sha(3), app: { id: HOSTED_APP }, status: 'in_progress', conclusion: null }]);
+  r = await w.run('post-click');
+  assert.deepEqual([r.verdict, r.items.switched.pass, r.items.firstHostedMerge.failed], ['NO-GO', true, ['NO_PULL_REQUEST_MERGED_ON_A_GREEN_HOSTED_ADMISSION']]);
+  w.pulls.push({ number: 4, merged_at: iso(NOW - 30_000), head: { sha: sha(4) } });
+  w.checks.set(sha(4), [{ id: 5, name: 'kooyumi-admission-verified', head_sha: sha(4), app: { id: HOSTED_APP }, status: 'completed', conclusion: 'success' }]);
+  r = await w.run('post-click');
+  assert.deepEqual([r.verdict, r.items.firstHostedMerge.pr], ['GO', 4]);
+});
+
+// Task b4fc5159: post-click also asks the release admission of main's current tip (a train S), read-only, through the same gh port.
+const clickSwitched = () => {
+  const w = clickWorld();
+  w.rulesets.get(MAIN_RULESET_ID).enforcement = 'active'; w.rulesets.get(SCAFFOLD_ID).enforcement = 'disabled';
+  w.pulls.push({ number: 4, merged_at: iso(NOW - 30_000), head: { sha: sha(4) } });
+  w.checks.set(sha(4), [{ id: 5, name: 'kooyumi-admission-verified', head_sha: sha(4), app: { id: HOSTED_APP }, status: 'completed', conclusion: 'success' }]);
+  return w;
+};
+
+test('post-click releaseAdmission: GO when the four Actions suites are green on S itself', async () => {
+  const w = clickSwitched();
+  const r = await w.run('post-click');
+  assert.equal(r.verdict, 'GO', JSON.stringify(r));
+  assert.deepEqual(Object.keys(r.items), ['switched', 'firstHostedMerge', 'releaseAdmission']);
+  assert.deepEqual(r.items.releaseAdmission, { pass: true, commit: sha(5), evidence: [sha(5)] });
+});
+
+test('post-click releaseAdmission: NO-GO listing what is not green when one of the four is missing on S', async () => {
+  const w = clickSwitched();
+  w.checks.set(sha(5), w.checks.get(sha(5)).filter(c => c.name !== 'migration-verify'));
+  const r = await w.run('post-click');
+  assert.equal(r.verdict, 'NO-GO');
+  assert.deepEqual(r.items.releaseAdmission, { pass: false, failed: ['FLEET_RELEASE_CHECKS_NOT_GREEN'], commit: sha(5), evidence: [sha(5)],
+    blocked: ['15368/migration-verify'] });
+  assert.equal(r.items.switched.pass, true);
+  assert.equal(r.items.firstHostedMerge.pass, true);
+});
+
+// ---- S6v3 壬′ must-red (PLAN-cicd-endstate-v3 §1.3, §2.2): the final ruleset is the five heavy checks plus the seal ----
+const LIGHT_THREE = ['gitleaks', 'trivy', 'contract-placement'];
+const FINAL_DRAFT = [
+  { context: 'ci-suites', integration_id: GHA },
+  { context: 'clued-cloud-tests', integration_id: GHA },
+  { context: 'migration-verify', integration_id: GHA },
+  { context: 'ci-suites-windows', integration_id: GHA },
+  { context: 'kooyumi-train-landed', integration_id: HOSTED_APP },
+];
+const MAIN_BYPASS = () => [{ actor_id: HOSTED_APP, actor_type: 'Integration', bypass_mode: 'always' }];
+const setFinalDraft = (w) => {
+  w.required().required_status_checks = FINAL_DRAFT.map((c) => ({ ...c }));
+  w.rulesets.get(MAIN_RULESET_ID).bypass_actors = MAIN_BYPASS();
+};
+
+test('S6v3 ①: 草稿含轻三项（或 kooyumi-admission-verified）→ --pre-click 报 REQUIRED_EXTRA', async () => {
+  const w = clickWorld(); setFinalDraft(w);
+  w.required().required_status_checks.push(...LIGHT_THREE.map((context) => ({ context, integration_id: GHA })));
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO', JSON.stringify(r));
+  for (const context of LIGHT_THREE) assert.ok(r.items.draft.failed.includes(`REQUIRED_EXTRA:${context}@${GHA}`), JSON.stringify(r.items.draft));
+  const v = clickWorld(); setFinalDraft(v);
+  v.required().required_status_checks.push({ context: 'kooyumi-admission-verified', integration_id: HOSTED_APP });
+  const s = await v.run('pre-click');
+  assert.ok(s.items.draft.failed.includes(`REQUIRED_EXTRA:kooyumi-admission-verified@${HOSTED_APP}`), JSON.stringify(s.items.draft));
+});
+
+test('S6v3 ②: #292 旁路含 5368905 → BYPASS_EXTRA', async () => {
+  const w = clickWorld(); setFinalDraft(w);
+  w.rulesets.get(MAIN_RULESET_ID).bypass_actors = [{ actor_id: HOSTED_APP, actor_type: 'Integration', bypass_mode: 'always' },
+    { actor_id: APP, actor_type: 'Integration', bypass_mode: 'always' }];
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO', JSON.stringify(r));
+  assert.ok(r.items.draft.failed.includes(`BYPASS_EXTRA:Integration:${APP}:always`), JSON.stringify(r.items.draft));
+});
+
+test('S6v3 ③: 缺“只许快进”规则集 → 对应项不过', async () => {
+  const w = clickWorld(); setFinalDraft(w); w.rulesets.delete(FF);
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO', JSON.stringify(r));
+  assert.deepEqual(r.items.fastForwardOnly.failed, ['NO_FAST_FORWARD_ONLY_RULESET']);
+});
+
+test('S6v3 ④: 三处同时不符 → 一次运行里三条都报出', async () => {
+  const w = clickWorld(); setFinalDraft(w);
+  w.required().required_status_checks.push(...LIGHT_THREE.map((context) => ({ context, integration_id: GHA })));
+  w.rulesets.get(MAIN_RULESET_ID).bypass_actors = [{ actor_id: HOSTED_APP, actor_type: 'Integration', bypass_mode: 'always' },
+    { actor_id: APP, actor_type: 'Integration', bypass_mode: 'always' }];
+  w.rulesets.delete(FF);
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO', JSON.stringify(r));
+  for (const context of LIGHT_THREE) assert.ok(r.items.draft.failed.includes(`REQUIRED_EXTRA:${context}@${GHA}`), JSON.stringify(r.items.draft));
+  assert.ok(r.items.draft.failed.includes(`BYPASS_EXTRA:Integration:${APP}:always`), JSON.stringify(r.items.draft));
+  assert.ok(r.items.fastForwardOnly.failed.includes('NO_FAST_FORWARD_ONLY_RULESET'), JSON.stringify(r.items.fastForwardOnly));
+});
+
+test('S6v3 ⑤: 暂存规则集旁路缺 5164952 → 报出；只含 5164952、或 5164952 与 5368905 并列 → 都通过', async () => {
+  const withStaging = (actors) => { const w = clickWorld(); setFinalDraft(w); w.rulesets.get(STAGING_ID).bypass_actors = actors; return w; };
+  let w = withStaging([{ actor_id: APP, actor_type: 'Integration', bypass_mode: 'always' }]);
+  let r = await w.run('pre-click');
+  assert.equal(r.verdict, 'NO-GO', JSON.stringify(r));
+  assert.ok(r.items.staging.failed.includes(`BYPASS_MISSING:Integration:${HOSTED_APP}:always`), JSON.stringify(r.items.staging));
+  w = withStaging([{ actor_id: HOSTED_APP, actor_type: 'Integration', bypass_mode: 'always' }]);
+  r = await w.run('pre-click');
+  assert.equal(r.items.staging.pass, true, JSON.stringify(r.items.staging));
+  assert.equal(r.verdict, 'GO', JSON.stringify(r));
+  w = withStaging([{ actor_id: HOSTED_APP, actor_type: 'Integration', bypass_mode: 'always' }, { actor_id: APP, actor_type: 'Integration', bypass_mode: 'always' }]);
+  r = await w.run('pre-click');
+  assert.equal(r.items.staging.pass, true, JSON.stringify(r.items.staging));
+  assert.equal(r.verdict, 'GO', JSON.stringify(r));
+});
+
+test('S6v3 ⑥: 全部是终版 → GO', async () => {
+  const w = clickWorld(); setFinalDraft(w);
+  w.rulesets.get(STAGING_ID).bypass_actors = [{ actor_id: HOSTED_APP, actor_type: 'Integration', bypass_mode: 'always' }];
+  const r = await w.run('pre-click');
+  assert.equal(r.verdict, 'GO', JSON.stringify(r));
 });

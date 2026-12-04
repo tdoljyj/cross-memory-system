@@ -3,7 +3,7 @@
 //
 // The end-to-end cases run each job's own train-base step, as written in the workflow and in its own shell, in a real Git
 // checkout, then read CI_BASE_SHA the way the job's suite step does (its own env expression, else what earlier steps wrote
-// to GITHUB_ENV), and hand it to the consumer that refused #1292: merge-admission-r9-reregister.mjs.
+// to GITHUB_ENV).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolveCiBase, writeCiBase } from './ci-base.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const WORKFLOWS = ['clued-required-tests.yml', 'clued-required-tests-windows.yml', 'hosted-required.yml'];
+const WORKFLOWS = ['clued-required-tests.yml', 'clued-required-tests-windows.yml', 'hosted-required.yml', 'clued-boarding.yml'];
 const workflowText = (file) => readFileSync(path.join(ROOT, '.github', 'workflows', file), 'utf8').replaceAll('\r\n', '\n');
 
 // ---- reading the workflows as text (no YAML dependency: this runs before any install) ----
@@ -61,7 +61,7 @@ const onEvents = (text) => {
   const on = /\non:\n((?: {2}.*\n|\n)*)/.exec(text)?.[1] ?? '';
   return [...on.matchAll(/^ {2}([a-z_]+):/gm)].map((m) => m[1]);
 };
-const SUITE_STEP = /ci-required-selection\.mjs"? --run(?:-selected)? |"\$SELECTOR" --run /;
+const SUITE_STEP = /ci-required-selection\.mjs"? --run(?:-selected)? |"\$SELECTOR" --run(?:-selected)? /;
 // Every job, in the three workflows, with a step that runs suites through the selector: CI_BASE_SHA's consumers.
 function consumerJobs() {
   const out = [];
@@ -157,42 +157,6 @@ function prShape(t, { checkout = false } = {}) {
   return { repo, temp, A, H, B, M, pr };
 }
 
-// ---- 1. #1292: a pull request whose head merged main before main moved on ----
-test('#1292 shape: every job that runs suites gets the candidate\'s own main parent, and r9 no longer refuses it', { skip: repoShallow() && 'shallow checkout' }, async (t) => {
-  const shape = prShape(t, { checkout: true });
-  const reregister = await import(pathToFileURL(path.join(ROOT, 'scripts', 'ci', 'merge-admission-r9-reregister.mjs')).href);
-  const seen = new Map();
-  const jobs = consumerJobs();
-  // The parser finds every suite job of the three workflows (three self-hosted Linux, one self-hosted Windows, four hosted).
-  assert.ok(jobs.length >= 8, jobs.map((j) => `${j.file} ${j.id}`).join(', '));
-  // Every job runs here, except a PowerShell step off Windows: this suite (clued-cloud) runs on Linux only, where the two
-  // Windows jobs' steps cannot run (run 45383169074); they run wherever this file runs on Windows. Nothing else may be skipped.
-  const unrunnable = [];
-  for (const job of jobs) {
-    const trainBase = job.steps.find((s) => s.id === 'train-base');
-    const shell = trainBase?.shell ?? 'bash';
-    if (!shellCommand(shell)) {
-      t.diagnostic(`${job.file} ${job.id}: no ${shell} here`);
-      if (!(shell === 'powershell' && process.platform !== 'win32')) unrunnable.push(`${job.file} ${job.id}: no ${shell} here`);
-      continue;
-    }
-    for (const base of baseSeenBy(job, { cwd: shape.repo, github: shape.pr, temp: shape.temp })) seen.set(`${job.file} ${job.id}`, base);
-  }
-  assert.deepEqual(unrunnable, []);
-  // Every job's outcome first, then one assertion: the failure lists them all (before the fix: ci-suites refused with
-  // #1292's own R9_REREGISTER_BASE_BEHIND at base.sha, the jobs without a CI_BASE_SHA expression with no base at all).
-  const problems = [];
-  for (const [where, base] of seen) {
-    let p = null;
-    try { p = reregister.plan(shape.repo, { base }); } catch (e) { problems.push(`${where}: CI_BASE_SHA='${base}': ${e.message.split('\n')[0]}`); continue; }
-    if (base !== shape.B) problems.push(`${where}: CI_BASE_SHA='${base}', not the merge's first parent ${shape.B}`);
-    else if (!p.upToDate) problems.push(`${where}: r9 is stale on this candidate (pinned-registries says how to regenerate it)`);
-  }
-  assert.deepEqual(problems, []);
-  // The refusal itself, for the record: the event's base.sha is what #1292's run used.
-  assert.throws(() => reregister.plan(shape.repo, { base: shape.A }), /R9_REREGISTER_BASE_BEHIND/);
-});
-
 // ---- 2. task 6cd46765's old case: a lost-run dispatch handed some suite steps no CI_BASE_SHA ----
 test('lost-run dispatch: every suite step of a workflow that can be dispatched gets git merge-base origin/main <head>', { skip: repoShallow() && 'shallow checkout' }, (t) => {
   const shape = prShape(t);
@@ -208,7 +172,10 @@ test('lost-run dispatch: every suite step of a workflow that can be dispatched g
       checked++;
     }
   }
-  assert.ok(checked >= 3, `dispatchable suite steps checked: ${checked}`);
+  // 丁′ (Decision 3ba39ac0) removed the lost-run dispatch of the required-test workflows; if a dispatchable consumer comes
+  // back, its suite steps are checked here again.
+  const dispatchable = consumerJobs().filter((j) => j.events.includes('workflow_dispatch')).length;
+  assert.ok(dispatchable === 0 || checked >= 3, `dispatchable suite steps checked: ${checked}`);
   assert.deepEqual(problems, []);
 });
 
@@ -239,7 +206,7 @@ test('every job that resolves a base does it with the one ci-base.mjs step, befo
       }
     }
   }
-  assert.equal(jobs, 13, 'six Linux, one Windows, six hosted');
+  assert.equal(jobs, 10, 'three Linux, one Windows, two hosted (gitleaks, contract-placement; block F removed the hosted suite jobs), four boarding (gitleaks, contract-placement, affected-part, affected-part-windows)');
   assert.equal(bodies.size, 1, `one loader text:\n${[...bodies].join('\n---\n')}`);
   for (const { file, id, steps } of consumerJobs()) assert.ok(steps.some((s) => s.id === 'train-base'), `${file} ${id} runs suites without train-base`);
 });

@@ -18,7 +18,8 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { setup, jobOf, iso, REPO, NOW, SOURCE } from './train-strict-fixtures.mjs';
 import { tempDir, admittedFacts } from './resident-v2-fixtures.mjs';
-import { batchJobsV2, claimGeneration } from '../src/job-v2.mjs';
+import { admissionExternalIdV2, batchJobsV2, claimGeneration, makeJobV2 } from '../src/job-v2.mjs';
+import { trainBatchKey, trainEffectKey, trainHeadWorkKey } from '../src/merge-train-v2-contract.mjs';
 import { EffectJournal } from '../src/effect-journal.mjs';
 import { digest } from '../src/proof.mjs';
 import { createFixtureControlPublisherV2 } from '../src/independent-control-checks-v2/publisher.mjs';
@@ -36,12 +37,14 @@ import { createFullAdmissionPortV2 } from '../src/full-admission-v2.mjs';
 import { mergeSlotState } from '../../../../scripts/ci/clued-work-admission.mjs';
 import { Poller, MAIN_REF_ROUTE, PULLS_ROUTE } from '../../../independent-ci-resident-v1/src/poller.mjs';
 import { WindowsEngine, DESCRIPTOR_CHAIN_CONTRACT, DESCRIPTOR_CONTRACT } from '../../../independent-ci-resident-v1/src/engine-windows.mjs';
-import { chainOfFront, openFrontBatchOf } from '../../../independent-ci-resident-v1/src/train.mjs';
+import { chainOfFront, openFrontBatchOf, trainDue } from '../../../independent-ci-resident-v1/src/train.mjs';
 import { AdmissionRerunner, AdmissionRerunState, decide, HEAD_RECHECK_MS } from '../../../independent-ci-resident-v1/src/admission-rerun.mjs';
-import { parseStatus, pollerLandingOf, StatusBoard } from '../../../independent-ci-resident-v1/src/status.mjs';
+import { parseStatus, pollerLandingOf, readStatus, StatusBoard, StatusFile } from '../../../independent-ci-resident-v1/src/status.mjs';
 import { POLICY_CONTRACT_V8, TRAIN_DEFAULTS } from '../../../independent-ci-resident-v1/src/policy.mjs';
-import { CLEAN_PROOF, executorFixture, fakeCompanion, fakeEngine, rawPolicy, TEST_NODE, TEST_NODE_SHA } from '../../../independent-ci-resident-v1/test/helpers.mjs';
+import { CLEAN_PROOF, executorFixture, fakeCompanion, fakeEngine, prEraWorkflow, rawPolicy, RESIDENT, TEST_NODE } from '../../../independent-ci-resident-v1/test/helpers.mjs';
 import { HOSTED, SCAFFOLD_RULESET as SCAFFOLD_RS, portRules, scaffoldRules } from './s7-rules-fixture.mjs';
+import { nodeProfileSha256 } from '../../../independent-ci-resident-v1/src/node-profile.mjs';
+import { multiDutyGitHub } from '../../../independent-ci-resident-v1/test/multi-duty-fixture.mjs';
 
 const APP = 5368905, ACTIONS = 15368, SCOPE = 'project:00000000-0000-4000-8000-000000000000';
 const h = s => createHash('sha1').update(s).digest('hex');
@@ -266,14 +269,214 @@ async function stage10(e, outcome = null) {
     ...(outcome ? { frontPr: outcome.pr, frontHeadSha: outcome.headSha, frontTestSha: outcome.testSha, frontAttempt: outcome.attempt, frontCode: outcome.code,
       ...(Object.hasOwn(outcome, 'frontFailed') ? { frontFailed: outcome.frontFailed } : {}) } : {}) });
   return runTrain({ job, github: e.gh, native: e.native.port, ledger: e.ledger, sweepStore: e.store, publications: e.publications, clock: e.clock, sleep: e.sleep,
-    claimScope: SCOPE, layerOfPaths: e.layerOfPaths ?? (() => 'code'), landing: e.port, trainLanding: e.trainLanding ?? CHAIN4 });
+    claimScope: SCOPE, layerOfPaths: e.layerOfPaths ?? (() => 'code'), landing: e.port, trainLanding: e.trainLanding ?? CHAIN4,
+    trainV2: e.trainV2, admission: e.sharedAdmission });
+}
+
+test('片 3：按 Native 队序立即封存落后 main 的三个已授权成员', async t => {
+  const e = await sharedTrain(t);
+  await stage10(e);
+  assert.deepEqual(e.shared.batch?.members.map(m => m.pr), [920, 922, 921], '本轮即取 Native 队序，入队者无需另开 auto-merge');
+  assert.equal(e.shared.batch.state, 'waiting_checks');
+  assert.equal(e.shared.batch.baseSha, e.main());
+  assert.equal(e.shared.staged.length, 1);
+  assert.equal(e.W.refs.has('heads/clued-train/staging.tmp'), false);
+});
+
+test('丙′：服务端批上限 5 时一拍组 5 成员批；上限 4 而队里只有 2 个时当拍组 2 成员批，不等人凑批', async t => {
+  const CHAIN5 = Object.freeze({ landing: 'push', batchMax: 5, batchChain: true, unreadable: false });
+  const five = await sharedTrain(t, { queue: [930, 931, 932, 933, 934], batchMax: 5 });
+  five.trainLanding = CHAIN5;
+  await stage10(five);
+  assert.deepEqual(five.shared.batch?.members.map(m => m.pr), [930, 931, 932, 933, 934], '上限 5：五个可上车成员一批');
+  assert.equal(five.shared.batch.state, 'waiting_checks');
+  five.shared.outcome = 'ready';
+  const readyBeat = await stage10(five);
+  assert.equal(readyBeat.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify(readyBeat.facts));
+  assert.equal(readyBeat.facts.openFrontBatch.members.length, 5, '5 成员批到 ready 那一拍事实校验照样放行');
+  const two = await sharedTrain(t, { queue: [940, 941], batchMax: 4 });
+  two.trainLanding = CHAIN5;
+  await stage10(two);
+  assert.deepEqual(two.shared.batch?.members.map(m => m.pr), [940, 941], '组批取 min(上限, 可上车数)，当拍就开');
+  assert.equal(two.shared.batch.state, 'waiting_checks');
+});
+
+test('片 3：组合红由另一台继续同一前缀，基础设施失败不拆批', async t => {
+  const e = await sharedTrain(t);
+  await stage10(e);
+  const parent = e.shared.batch;
+  assert.ok([920, 922].every(pr => !e.shared.bad(e.W.content.get(e.head(pr)))), '组成红树的两个 H 各自为绿');
+  assert.equal(e.shared.bad(e.W.content.get(parent.testSha)), true);
+  e.shared.outcome = 'pending';
+  const waiting = await stage10(e);
+  // 块 B′ 返修 R2：pending 带 inFlight:true 是“在跑”，这一拍报等检查、不带 reason；不靠形状不合的抛错路径通过。
+  assert.equal(waiting.facts.decision, 'TRAIN_FRONT_BATCH_RUNNING', JSON.stringify(waiting.facts));
+  assert.equal(waiting.facts.reason, undefined, JSON.stringify(waiting.facts));
+  assert.deepEqual(e.shared.splits, [], '未裁决的运行不得拆批');
+  e.shared.outcome = 'failed';
+  e.shared.effects.arm('batch_bisect', { loseReply: true });
+  await stage10(e);
+  assert.deepEqual(e.shared.splits.map(b => b?.members.map(m => m.pr)), [[920, 922]], '共享账本记录红批的精确前缀');
+  const prefix = e.shared.batch;
+  assert.equal(prefix.parentBatchId, parent.batchId);
+  e.shared.outcome = 'pending';
+  e.trainV2 = e.shared.controller('B');
+  await stage10(e);
+  assert.equal(e.shared.batch.generation, 1, '等待原持有代次到期');
+  await stage10(e);
+  assert.equal(e.shared.batch.batchId, prefix.batchId);
+  assert.equal(e.shared.batch.generation, 2);
+  assert.equal(e.shared.batch.state, 'waiting_checks');
+  assert.deepEqual(e.failed, [], '多人组合失败不应消耗单员失败预算');
+});
+
+test('片 3：首次入队按精确发布回执评估，等待后同一待办立即进入单员批', async t => {
+  const e = await sharedTrain(t, { appScans: [] });
+  const pr = 920, headSha = e.head(pr), baseSha = e.W.pulls.get(pr).base;
+  const claim = { claimId: claimOf(pr), fence: 3, epoch: 1 };
+  const job = makeJobV2({ repo: REPO, pr, headSha, baseSha, testSha: headSha, role: 'work-admission',
+    sourceManifestSha256: SOURCE, createdAt: iso(NOW), attempt: 2 });
+  const checkName = 'kooyumi-work-admission', workKey = trainHeadWorkKey({ ...e.trainV2.scope, pr, headSha, action: 'merge_queue_join' });
+  const effectKey = trainEffectKey({ ...e.trainV2.scope, action: 'publication_begin_independent', subject: [pr, headSha, APP, checkName] });
+  const publication = [...e.W.checks.values()].find(check => check.head_sha === headSha && check.name === checkName);
+  publication.external_id = admissionExternalIdV2('independent-ci:native-work-admission', job, claim);
+  const scan = [...e.W.checks.values()].find(check => check.head_sha === headSha && check.name === 'gitleaks');
+  scan.status = 'in_progress'; scan.conclusion = null;
+  e.sharedAdmission = { fixture: true, async evaluatePr(job, packet) {
+    return admittedFacts(job, { ...claim, expiresAt: iso(e.now + 3_600_000) }, packet,
+      { domain: 'fixture', batchClaim: claim, observedAt: e.now, slotUntil: e.now + 600_000 });
+  } };
+  const send = e.trainV2.command;
+  let joined = false, generation = 0;
+  const decisions = [];
+  e.trainV2.command = async input => {
+    if (input.action === 'work_pending') {
+      const pending = await send(input);
+      return joined ? { ...pending, queue: pending.queue.slice(0, 1) } : { ...pending, queue: [], more_work: true,
+        work: [{ action: 'merge_queue_join', work_key: workKey, pr, head_sha: headSha,
+          claim_id: claim.claimId, claim_fence: claim.fence, execution_epoch: claim.epoch }] };
+    }
+    if (input.action === 'queue_acquire') {
+      assert.equal(input.head_sha, headSha);
+      return { status: 'leased', work_key: workKey, generation: ++generation, lease_version: 1, expires_at: iso(e.now + 90_000),
+        base_sha: baseSha, effect_key: effectKey, entered: false,
+        check: { appId: APP, headSha, externalId: publication.external_id, checkRunId: publication.id } };
+    }
+    if (input.action === 'merge_queue_join') {
+      assert.equal(input.generation, generation);
+      assert.equal(input.check_run_id, publication.id);
+      decisions.push(input.disposition);
+      joined = input.disposition === 'join';
+      return { status: 'ok' };
+    }
+    if (input.action === 'work_release') return { status: 'released' };
+    return send(input);
+  };
+  const waiting = await stage10(e);
+  assert.deepEqual(decisions, ['wait']);
+  const retryAt = Date.parse(trainSummary(waiting.facts).sharedWork.retryAt);
+  assert.equal(retryAt - e.now, 15_000);
+  const cadence = { train: { enabled: 'on', maintenanceMaxPerDay: 1, maintenanceEveryMs: 600_000 },
+    runs: [e.now], sharedRetryAt: retryAt, sharedWork: true };
+  assert.equal(trainDue({ ...cadence, now: retryAt - 1 }), false);
+  assert.equal(trainDue({ ...cadence, now: retryAt }), true);
+  assert.equal(trainDue({ ...cadence, now: retryAt, busy: true }), false);
+  assert.equal(e.shared.batch, null);
+  scan.status = 'completed'; scan.conclusion = 'success';
+  await stage10(e);
+  assert.deepEqual(decisions, ['wait', 'join']);
+  assert.deepEqual(e.shared.batch?.members.map(member => member.pr), [pr]);
+  assert.equal(e.shared.batch.state, 'waiting_checks');
+});
+
+test('片 3：成员关闭、换 H 或发生真实合并冲突时不封存受影响的合成树', async t => {
+  for (const scenario of ['closed', 'new-head', 'conflict']) await t.test(scenario, async t => {
+    const e = await sharedTrain(t);
+    if (scenario === 'closed') e.W.pulls.get(922).state = 'closed';
+    if (scenario === 'new-head') {
+      const next = h('replacement');
+      e.W.commits.set(next, { sha: next, tree: h('tree:replacement'), parents: [e.head(922)] });
+      e.W.content.set(next, new Set(['922', 'replacement']));
+      e.W.pushHead(922, next);
+    }
+    if (scenario === 'conflict') e.shared.conflict = e.head(922);
+    await stage10(e);
+    assert.equal(e.shared.rejected[0]?.member.pr, 922, '精确失效成员应让出位置');
+    assert.equal(e.shared.staged.length, 0, '受影响的链没有暂存效果');
+    assert.deepEqual(e.failed, []);
+  });
+});
+
+// queue: Native 队序；batchMax: 服务端 work_pending 答的批上限（丙′：1..5 自适应）。
+async function sharedTrain(t, { appScans = SCANS, queue = [920, 922, 921], batchMax = 3 } = {}) {
+  const bad = set => set.has('920') && set.has('922');
+  const e = await world(t, { prs: [...queue].sort((a, b) => a - b), behind: 2, bad, appScans });
+  if (e.W.pulls.has(922)) e.W.pulls.get(922).autoMerge = false;
+  const members = queue.map(pr => ({ pr, headSha: e.head(pr), claimId: claimOf(pr), fence: 3, epoch: 1 }));
+  const s = e.shared = { batch: null, owner: null, staged: [], splits: [], rejected: [], outcome: 'pending', bad,
+    effects: multiDutyGitHub({ now: e.clock }) };
+  const scope = { tenantId: claimOf(20), projectId: claimOf(21), repositoryId: 1, targetBranch: 'main' };
+  const batchId = (baseSha, members) => trainBatchKey({ ...scope, baseSha, members, sourceSha256: SOURCE, policyVersion: 'test-policy' });
+  const make = (baseSha, members, parentBatchId = null) => ({ batchId: batchId(baseSha, members), baseSha, members, parentBatchId,
+    generation: 1, expiresAt: iso(e.now + 90_000), state: 'forming' });
+  const refs = new Map();
+  Object.assign(e.port, {
+    async prepareBatchTmp({ batchId, generation, baseSha }) {
+      refs.set(`${batchId}:${generation}`, baseSha);
+      return { acknowledged: true };
+    },
+    async mergeIntoBatchTmp({ batchId, generation, headSha }) {
+      if (headSha === s.conflict) return { status: 409, sha: null };
+      const key = `${batchId}:${generation}`, sha = e.W.merge(refs.get(key), headSha, key);
+      refs.set(key, sha);
+      return { status: 201, sha };
+    },
+  });
+  s.controller = node => ({ protocolVersion: 2, scope,
+    async command({ action, ...p }) {
+      switch (action) {
+        case 'work_pending': return { status: 'ok', policy_version: 'test-policy', batch_max: batchMax,
+          work: s.batch && (!s.owner || Date.parse(s.batch.expiresAt) <= e.now)
+            ? [{ action: 'batch_acquire', batchId: s.batch.batchId, state: s.batch.state,
+            member_count: s.batch.members.length }] : [], active_batch: s.batch !== null, queue: members.map((member, i) => ({ ...member, position: i + 1, sequence: i })) };
+        case 'batch_reserve': s.owner = node; s.batch = make(p.baseSha, p.members); return s.batch;
+        case 'batch_acquire': s.owner = node; s.batch = { ...s.batch, generation: s.batch.generation + 1, expiresAt: iso(e.now + 90_000) }; return s.batch;
+        case 'batch_seal': s.batch = { ...s.batch, state: 'sealed', testSha: p.testSha, treeSha: p.treeSha, steps: p.steps, checksPolicyVersion: p.checksPolicyVersion }; return s.batch;
+        case 'batch_release':
+          if (p.batchId === s.batch?.batchId && p.generation === s.batch.generation && node === s.owner) s.owner = null;
+          return s.batch;
+        case 'batch_cleanup':
+          if (p.blockedMember) s.rejected.push({ member: p.blockedMember, reason: p.reason });
+          s.owner = null; s.batch = null; return { state: 'invalidated' };
+        case 'batch_bisect': return s.effects.write('batch_bisect', () => {
+          s.batch = make(s.batch.baseSha, s.batch.members.slice(0, Math.ceil(s.batch.members.length / 2)), s.batch.batchId);
+          s.splits.push(s.batch);
+          return s.batch;
+        });
+        default: assert.fail(`意外动作 ${action}`);
+      }
+    },
+    verifyMember: async () => ({ ready: true, protectedLayer: false }),
+    async returnMember(input) { s.rejected.push(input); },
+    async stageBatch(batch) {
+      s.staged.push(batch.testSha);
+      s.effects.count('stagingUpdates', batch.testSha, node);
+      s.batch = { ...batch, state: 'waiting_checks', stagingState: 'settled' };
+      return s.batch;
+    },
+    // 块 B′：pending 必须带布尔 inFlight 或等待原因码（train-maintenance.mjs#inspection）；这里的 pending 是“检查在跑”。
+    async inspectBatch(batch) { return { state: s.outcome, testSha: batch.testSha, policyVersion: batch.checksPolicyVersion,
+      evidenceDigest: digest(['required failure', batch.testSha]), ...(s.outcome === 'pending' ? { inFlight: true } : {}) }; },
+  });
+  e.trainV2 = s.controller('A');
+  return e;
 }
 // scans: the front batch's stages 2-7 passed and published its own scans on H (gh.frontScans); false for a batch that ran none.
 // batchRoute: what stage 8 read from its batch-route.json (bc982192); claimAssist: Native's claim assist (a claim joins the queue).
 async function stage8(t, e, b, { trainLanding = { landing: 'push', batchMax: 4, unreadable: false }, mode = () => 'normal', scans = true, batchRoute = null, claimAssist = null,
   admission = e.admission } = {}) {
   e.now += 60_000;
-  const claim = pr => ({ claimId: e.claimFor(pr), fence: 3, epoch: 1, expiresAt: iso(e.now + 3_600_000) });
+  const claim = pr => e.claimGeneration ?? { claimId: e.claimFor(pr), fence: 3, epoch: 1, expiresAt: iso(e.now + 3_600_000) };
   const jobs = batchJobsV2({ repo: REPO, pr: b.pr, headSha: b.headSha, baseSha: b.baseSha, testSha: b.testSha, sourceManifestSha256: SOURCE, createdAt: iso(e.now), attempt: b.attempt });
   if (scans) e.gh.frontScans(jobs);
   e.journal ??= await EffectJournal.open(path.join(await tempDir(t), 'effects'));
@@ -457,8 +660,9 @@ const V2 = ['work', 'actions-hosted-migration', 'independent-ci-v1', 'src', 'res
 const CI_SOURCE = 'e'.repeat(64);
 // The resident's WindowsEngine over a fixture Source directory holding the real build-bundle.ps1, prepare-workspaces.py and invoke-stage.mjs
 // (what batchChainSupported reads) and a versions port (both sides of this generation, or not). Its derive runs a stub of derive-batch.mjs.
-async function residentEngine(t, { consistent = true, linuxSource = CI_SOURCE } = {}) {
-  const root = await tempDir(t), sourceRoot = path.join(root, 'source', CI_SOURCE);
+async function residentEngine(t, { consistent = true, linuxSource = CI_SOURCE, root = null, node = TEST_NODE } = {}) {
+  root ??= await tempDir(t);
+  const sourceRoot = path.join(root, 'source', CI_SOURCE);
   await fs.mkdir(path.join(sourceRoot, ...V2), { recursive: true });
   for (const n of ['build-bundle.ps1', 'prepare-workspaces.py', 'invoke-stage.mjs'])
     await fs.copyFile(new URL(`../src/resident-v2/${n}`, import.meta.url), path.join(sourceRoot, ...V2, n));
@@ -469,7 +673,7 @@ async function residentEngine(t, { consistent = true, linuxSource = CI_SOURCE } 
     return { code: 0, stdout: JSON.stringify({ status: 'RESIDENT_BATCH_DERIVED', batchKey: at('--batch-key'), batchId: at('--batch-id'), packageSha256: 'c'.repeat(64),
       ciSourceManifestSha256: CI_SOURCE, sourceCommit: 'd'.repeat(40), gitleaksTomlSha256: '9'.repeat(64), testSha: subject.testSha ?? subject.headSha, stages: rows }) };
   };
-  const engine = new WindowsEngine({ node: TEST_NODE, nodeProfileSha256: TEST_NODE_SHA, run, busy: () => false, sleep: async () => {}, clock: () => NOW,
+  const engine = new WindowsEngine({ node, nodeProfileSha256: nodeProfileSha256(node), run, busy: () => false, sleep: async () => {}, clock: () => NOW,
     trainLanding: { landing: 'push', batchMax: 3 },
     versions: async () => ({ consistent, windows: { ciSourceManifestSha256: CI_SOURCE }, linux: { ciSourceManifestSha256: linuxSource } }),
     paths: { sourceRoot, workRoot: path.join(root, 'work'), outboxRoot: path.join(root, 'outbox'), nodeExe: 'node.exe', powershellExe: 'powershell.exe', scExe: 'sc.exe' } });
@@ -549,7 +753,7 @@ test('ADR 0019 train facts: openFrontBatch members must describe the batch (fron
   assert.ok(openFrontBatchOf(b)?.members?.length === 2);
   const bads = [b.members.slice(0, 1), [...b.members].reverse(), [b.members[0], b.members[0]], [b.members[0], { ...b.members[1], pr: b.members[0].pr }],
     [b.members[0], { ...b.members[1], headSha: b.testSha }], [b.members[0], { ...b.members[1], claimId: 'x' }], [b.members[0], { pr: 941, headSha: 'z'.repeat(40) }],
-    [...b.members, ...[1, 2, 3].map(n => ({ pr: 950 + n, headSha: h(`x${n}`) }))], 'members'];
+    [...b.members, ...[1, 2, 3, 4].map(n => ({ pr: 950 + n, headSha: h(`x${n}`) }))], 'members'];
   for (const members of bads) {
     assert.throws(() => validateTrainFacts({ ...f, openFrontBatch: { ...b, members } }), /invalid_train_facts/, JSON.stringify(members));
     assert.equal(openFrontBatchOf({ ...b, members }), null, JSON.stringify(members));
@@ -635,7 +839,8 @@ test('N9 E10: the same S parks on timeout, is re-run by the lane, and lands with
 
   const staging = 'clued-train/staging';
   const workflow = '.github/workflows/clued-required-tests.yml';
-  const source = await fs.readFile(new URL(`../../../../${workflow}`, import.meta.url));
+  // 丁′ (PLAN-s6v3-ding-followup-20261130 第 1 条): the repair lane under test reads the last PR-era bytes of the workflow.
+  const source = Buffer.from(await prEraWorkflow(workflow));
   const run = { id: 712, workflow_id: 100, path: workflow, head_sha: testSha, head_branch: staging,
     event: 'push', run_attempt: 1, status: 'completed', conclusion: 'cancelled' };
   const state = await AdmissionRerunState.open(path.join(await tempDir(t), 'rerun.json'), e.clock);
@@ -718,15 +923,12 @@ test('N9 E10: the same S parks on timeout, is re-run by the lane, and lands with
   assert.equal(e.adopted.filter(([, sha]) => sha === testSha).length, originalHeads.length);
 });
 
-test('N9 E11: a real failure on S parks within five minutes and becomes a failure at the deadline', async t => {
+test('N9 E11: a real failure on S fails at once, with no grace (块 F)', async t => {
   const { e, b, T } = await opened(t);
   const check = [...e.W.checks.values()].find(c => c.head_sha === b.testSha && c.app.id === ACTIONS);
-  Object.assign(check, { conclusion: 'failure', completed_at: iso(e.now + 60_000) });
+  Object.assign(check, { conclusion: 'failure', completed_at: iso(e.now) });
   const first = await stage8(t, e, b);
-  assert.deepEqual([first.reason, first.sideEffects], ['TRAIN_LANDING_CHECKS_PENDING', 0]);
-  e.now += 4 * 60_000;
-  const second = await stage8(t, e, b);
-  assert.deepEqual([second.reason, second.sideEffects], ['TRAIN_LANDING_CHECK_FAILED', 0]);
+  assert.deepEqual([first.reason, first.sideEffects], ['TRAIN_LANDING_CHECK_FAILED', 0]);
   untouched(e, T);
 });
 
@@ -795,68 +997,31 @@ test('push, fail closed: main without the fast-forward-only, no-deletion or trai
       return r;
     };
     const p = await stage8(t, e, b);
-    // without kooyumi-train-landed the route is the current path (H1), which never takes a batch with riders
-    assert.deepEqual([p.status, p.reason, p.sideEffects], ['BLOCKED', drop === 'kooyumi-train-landed' ? 'TRAIN_BATCH_WITHOUT_PUSH' : 'TRAIN_LANDING_RULES_MISSING', 0]);
+    // 块 C: without kooyumi-train-landed the route parks too (the github-merge route is gone)
+    assert.deepEqual([p.status, p.reason, p.sideEffects], ['BLOCKED', 'TRAIN_LANDING_RULES_MISSING', 0]);
     untouched(e, T); assert.equal(e.W.pushes.length, 0);
   });
 });
 
-// ---- Fable 2026-11-20 三态选路: which way a batch lands is read from main's live rules each time, by the one function ----
-// A merge-slot green that stage 8 wrote on H, as GitHub's auto-merge then merges it: a merge commit [T, H] with S's tree (its own SHA).
-function githubMerges(e, b) {
-  const p = e.W.pulls.get(b.pr), M = e.W.merge(b.baseSha, b.headSha, ':github');
-  assert.equal(e.W.commits.get(M).tree, e.W.commits.get(b.testSha).tree);
-  e.W.refs.set('heads/main', M);
-  Object.assign(p, { state: 'closed', merged: true, mergeSha: M });
-  return M;
-}
 const greens = (e, sha) => [...e.gh.world.checks.values()].filter(c => c.head_sha === sha && c.name === 'kooyumi-merge-slot' && c.conclusion === 'success');
 const PUSH1 = Object.freeze({ landing: 'push', batchMax: 1, unreadable: false });
 const TODAY_MISSING = ['independent_ruleset_missing', 'train_landed_check_missing', 'main_app_cannot_bypass'];
 // Fable 11-21 open points §5: stage 10 reads the bypass states every round too, so it names what push lacks as stage 8 does
 const S10_TODAY_MISSING = TODAY_MISSING;
 
-test('three ways, today (no independent ruleset, no kooyumi-train-landed, the App cannot bypass main): a push-capable package lands through GitHub as today and never parks', async t => {
+test('three ways, today (no independent ruleset, no kooyumi-train-landed, the App cannot bypass main): 块 C — no github-merge route, a push-capable package parks naming what push lacks', async t => {
   const { e, b, T } = await opened(t, [910], { rules: 'today' });
   // stage 10 still built the candidate merge commit S and pointed clued-train/staging at it: the four checks ran on S by their own names
   assert.equal(e.W.refs.get('heads/clued-train/staging'), b.testSha, 'the rehearsal S is on the staging ref');
   const p = await stage8(t, e, b, { trainLanding: PUSH1 });
-  assert.equal(p.status, 'SETTLED', JSON.stringify(p));
+  assert.deepEqual([p.status, p.reason, p.missing, p.sideEffects], ['BLOCKED', 'TRAIN_LANDING_RULES_MISSING', TODAY_MISSING, 0], JSON.stringify(p));
+  assert.ok(p.missing.includes('train_landed_check_missing'));
   assert.deepEqual(e.W.pushes, [], 'nothing pushed to main');
   assert.equal(e.main(), T);
-  assert.equal(greens(e, b.headSha).length, 1, 'the merge-slot green of the current path, on H');
-  // the receipt: S, what push still lacks and this App's bypass state; never S's checks (Fable 11-21 应修 2: the precheck reads them)
-  assert.deepEqual(p.rehearsal, { testSha: b.testSha, missing: TODAY_MISSING, bypass: { main: 'never', independent: 'absent' } });
-  // GitHub merges it; the next stage 10 adopts it and says which way it read: the train went on
-  const M = githubMerges(e, b);
+  assert.equal(greens(e, b.headSha).length, 0, 'no merge-slot green on H');
   const s10 = (await stage10(e)).facts;
-  assert.deepEqual([s10.landing?.route, s10.landing?.missing], ['github-merge', S10_TODAY_MISSING], JSON.stringify(s10.landing));
-  assert.deepEqual(e.adopted, [[910, M]]);
-  assert.equal(e.queue.length, 0);
-});
-
-// Merge of #1192 (a front is green only when every required check of main's live rules passed on its head) into the three ways: on the
-// current path GitHub merges H, so H's own required checks decide, also when the installed package says push. Before the merge fix stage 10
-// asked "push mode?" (the package) instead of "route push?" (main's rules): a push-capable package on today's rules called a front green
-// whose head misses ci-suites-windows, a wait GitHub never ends.
-test(`three ways, today: a push-capable package still waits for the head's own required checks (#1192) before "green, wait for merge"`, async t => {
-  const e = await world(t, { prs: [910], rules: 'today' });
-  const H = e.head(910);
-  for (const [id, c] of e.W.checks) if (c.head_sha === H && c.name === 'ci-suites-windows') e.W.checks.delete(id);
-  // stage 1's other App checks on H, as production has them (the world models only kooyumi-work-admission): the one gap is the Windows check
-  for (const name of ['gitleaks', 'trivy', 'contract-placement']) { const id = e.W.nextCheck++; e.W.checks.set(id, { id, app: { id: APP }, name, head_sha: H, status: 'completed', conclusion: 'success' }); }
-  const r = await stage10(e);
-  assert.equal(r.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify(r.facts));
-  const b = r.facts.openFrontBatch;
-  const p = await stage8(t, e, b, { trainLanding: PUSH1 });
-  assert.equal(p.status, 'SETTLED', JSON.stringify(p));
-  assert.equal(greens(e, b.headSha).length, 1, 'the merge-slot green of the current path, on H');
-  const s10 = (await stage10(e)).facts;
-  assert.equal(s10.landing?.route, 'github-merge');
-  assert.notEqual(s10.decision, 'FRONT_GREEN_WAIT_MERGE', 'GitHub cannot merge H without ci-suites-windows on H');
-  assert.ok(['FRONT_CHECKS_WAIT', 'FRONT_CHECKS_MISSING'].includes(s10.decision), JSON.stringify(s10));
-  assert.deepEqual(s10.front.required?.missing?.map(m => m.context), ['ci-suites-windows'], JSON.stringify(s10.front));
-  assert.deepEqual(e.W.pushes, [], 'nothing pushed to main');
+  assert.deepEqual([s10.landing?.route, s10.landing?.missing], ['park', S10_TODAY_MISSING], JSON.stringify(s10.landing));
+  assert.deepEqual(e.adopted, []);
 });
 
 // Rereview of R3, item 3 (修复前必红: stage 8's green-time check off, today's rules go green): a front batch that ran no scan (H carries none
@@ -951,76 +1116,6 @@ function leftoverGreen(e) {
   e.native.port.returnSlot = async i => { slotCalls.push(['return', i.pr]); return returnSlot(i); };
   return { H, slotCalls };
 }
-async function greenOnTodayRules(t, e) {
-  const r = await stage10(e);
-  assert.equal(r.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify(r.facts));
-  const b = r.facts.openFrontBatch;
-  const p = await stage8(t, e, b, { trainLanding: PUSH1 });
-  assert.equal(p.status, 'SETTLED', JSON.stringify(p));
-  assert.equal(greens(e, b.headSha).length, 1, 'the merge-slot green of the current path, on H');
-  return { b, T: e.main(), greenAt: e.now };
-}
-
-test('应修 1 (T1): green on today\'s rules, GitHub does not merge, the Owner saves C -> the next stage 10 opens the front batch and stage 8 lands it', async t => {
-  const e = await world(t, { prs: [910], rules: 'today' });
-  const { H, slotCalls } = leftoverGreen(e);
-  const { T, greenAt } = await greenOnTodayRules(t, e);
-  e.W.setRules('push');
-  const s10 = await stage10(e);
-  assert.equal(s10.facts.landing?.route, 'push');
-  assert.equal(s10.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify({ decision: s10.facts.decision, front: s10.facts.front }));
-  assert.equal(s10.facts.front.green, false, 'the leftover green is not green on route push');
-  const b = s10.facts.openFrontBatch;
-  const p = await stage8(t, e, b);
-  assert.equal(p.status, 'SETTLED', JSON.stringify(p));
-  assert.notEqual(e.main(), T);
-  assert.equal(e.main(), b.testSha, 'main is S');
-  await stage10(e);
-  assert.deepEqual(e.adopted, [[910, b.testSha]], 'the front adopted at S');
-  assert.equal(e.queue.length, 0);
-  assert.deepEqual(slotCalls, [], 'no yield, no return');
-  assert.ok(e.now - greenAt < REQUIRED_CHECKS_MAX_WAIT_MS, `landed ${Math.round((e.now - greenAt) / MIN)} minutes after the green, under the 60-minute wait`);
-  assert.equal(greens(e, H).length, 1, 'no new green on H');
-});
-
-test('应修 1 (T1b): green on today\'s rules, then kooyumi-train-landed while the App cannot bypass main (park) -> open, park with the missing item, no new green, no yield loop; rules completed -> lands', async t => {
-  const e = await world(t, { prs: [910], rules: 'today' });
-  const { H, slotCalls } = leftoverGreen(e);
-  const { T, greenAt } = await greenOnTodayRules(t, e);
-  e.W.setRules('push'); e.W.rulesets.set(MAIN_RS, { id: MAIN_RS, currentUserCanBypass: 'never' });
-  const s10 = await stage10(e);
-  assert.equal(s10.facts.landing?.route, 'park');
-  assert.equal(s10.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify({ decision: s10.facts.decision, front: s10.facts.front }));
-  assert.equal(s10.facts.front.green, false, 'the leftover green is not green on route park');
-  const b = s10.facts.openFrontBatch;
-  // stage 8 parks the batch at B with zero effects (failure-table: TRAIN_LANDING_RULES_MISSING, park); the executor tries it again after
-  // PARK_RETRY_MS (10, 20 minutes), stage 10 runs every few minutes meanwhile: past the 60 minutes after the green, nothing yields
-  const parked = [], decisions = new Set();
-  const first = e.now, retryAt = [first, first + 10 * MIN, first + 30 * MIN];
-  while (e.now - greenAt < REQUIRED_CHECKS_MAX_WAIT_MS + 5 * MIN) {
-    if (retryAt.length && e.now >= retryAt[0]) { retryAt.shift(); const p = await stage8(t, e, b); parked.push([p.status, p.reason, p.missing]); }
-    e.now += 4 * MIN;
-    const r = await stage10(e);
-    decisions.add(r.facts.decision);
-    assert.equal(r.facts.front?.green, false);
-    assert.equal(r.facts.openFrontBatch, null, 'no second batch of the same head while the first is parked');
-  }
-  assert.equal(parked.length, 3);
-  for (const x of parked) assert.deepEqual(x, ['BLOCKED', 'TRAIN_LANDING_RULES_MISSING', ['main_app_cannot_bypass']]);
-  assert.deepEqual([...decisions], ['TRAIN_FRONT_BATCH_RUNNING']);
-  assert.equal(greens(e, H).length, 1, 'no new green');
-  assert.deepEqual([e.W.pushes, e.main()], [[], T]);
-  assert.deepEqual(slotCalls, [], 'no 60-minute yield, no return');
-  // the Owner's save completed (the App can always bypass the main ruleset): the executor's next try of the same batch lands it
-  e.W.rulesets.set(MAIN_RS, { id: MAIN_RS, currentUserCanBypass: 'always' });
-  e.now = Math.max(e.now, first + 70 * MIN); // the next PARK_RETRY_MS step (40 minutes after the third try)
-  const p = await stage8(t, e, b);
-  assert.equal(p.status, 'SETTLED', JSON.stringify(p));
-  assert.equal(e.main(), b.testSha, 'main is S');
-  await stage10(e);
-  assert.deepEqual(e.adopted, [[910, b.testSha]]);
-  assert.deepEqual(slotCalls, []);
-});
 
 // Fable 11-21 应修 1 (T3): the switch to C at every point of a front's way, each ending in a landing with no person and in a bounded number of
 // rounds. The executor here is production's: a batch stage 10 opens goes to stage 8 at once; a park (zero effects) is tried again after
@@ -1125,25 +1220,6 @@ test('应修 1 (T3): the switch to C at every point of the front\'s way -> no pe
     assert.deepEqual(points, [], 'no ref written');
     assert.equal(await e.store.landingBatchByTest(b.testSha), null, 'no landing-batch record');
   });
-  await t.test('after stage 8 wrote kooyumi-admission-verified only', async t => {
-    const e = await world(t, { prs: [910], rules: 'today' });
-    const { slotCalls } = leftoverGreen(e);
-    const r = await stage10(e);
-    const b = r.facts.openFrontBatch;
-    e.gh.world.hooks.create = c => { if (c.name === 'kooyumi-admission-verified') { e.W.setRules('push'); e.gh.world.hooks.create = null; } };
-    const start = e.now;
-    const p = await stage8(t, e, b, { trainLanding: PUSH1 });
-    const log = [['8', p.status, p.reason ?? null], ...await untilLanded(t, e)];
-    await landed(t, e, slotCalls, start, log);
-  });
-  await t.test('after stage 8 wrote both (T1, the worst case: the front alone in the queue)', async t => {
-    const e = await world(t, { prs: [910], rules: 'today' });
-    const { slotCalls } = leftoverGreen(e);
-    await greenOnTodayRules(t, e);
-    e.W.setRules('push');
-    const start = e.now, log = await untilLanded(t, e);
-    await landed(t, e, slotCalls, start, log);
-  });
   // A merge-slot success another job left on H before C (an S = H job, or a turn H lost), H not the front yet. Two moments: the green is
   // still a success when H becomes the front (the 应修 1 state), or the sweep revoked it first (H was neither the front nor in main).
   const promoted = async (t, { revokedFirst }) => {
@@ -1192,49 +1268,20 @@ test('应修 1 (T3): the switch to C at every point of the front\'s way -> no pe
   });
 });
 
-// The guard program (scripts/ci/clued-merge-executor.mjs) on the current path: a front head behind main is updated (main merged into it);
-// the PR's own CI and stage 1 run again on the new head.
-function updateBranch(e, pr) {
-  const W = e.W, head = W.merge(e.head(pr), e.main(), ':update');
-  W.pushHead(pr, head);
-  for (const [app, name] of [...FOUR.map(n => [ACTIONS, n]), [APP, 'kooyumi-work-admission']]) {
-    const id = W.nextCheck++; W.checks.set(id, { id, app: { id: app }, name, head_sha: head, status: 'completed', conclusion: 'success', completed_at: iso(e.now) });
-  }
-}
-
-test('three ways, today: three queued PRs go one by one through GitHub, none parks, every S rehearsed', async t => {
-  const e = await world(t, { prs: [910, 911, 912], rules: 'today' });
-  const log = [], decisions = [];
-  for (let i = 0; i < 16 && e.queue.length; i++) {
-    const r = await stage10(e);
-    decisions.push(r.facts.decision);
-    // the current path keeps strict's rule: a head behind main is not a front batch (push would land merge(T, H) itself)
-    if (r.facts.decision === 'FRONT_NEEDS_MAIN_MERGE') { updateBranch(e, e.queue[0]); continue; }
-    const b = r.facts.openFrontBatch;
-    if (!b) continue;
-    const p = await stage8(t, e, b, { trainLanding: { landing: 'push', batchMax: 4, unreadable: false } });
-    log.push([b.pr, p.status, p.reason ?? null, p.rehearsal?.testSha === b.testSha]);
-    if (p.status === 'SETTLED') githubMerges(e, b);
-  }
-  assert.deepEqual(log, [[910, 'SETTLED', null, true], [911, 'SETTLED', null, true], [912, 'SETTLED', null, true]], JSON.stringify({ log, decisions }));
-  assert.ok(decisions.includes('FRONT_NEEDS_MAIN_MERGE'), 'one PR a batch, each head up to date with main');
-  assert.deepEqual(e.W.pushes, []);
-  assert.deepEqual(e.adopted.map(a => a[0]), [910, 911, 912]);
-});
 
 // Fable 11-21 open points §5: the precheck's P3 reads the bypass states from state\status.json (the receipts directory is not readable
 // without elevation), so stage 10 reads them every round while push is in the package and its facts' landing carries them.
 test('open points §5: stage 10 (push in the package) reads both bypass states every round and its facts carry landing.bypass, today and after C', async t => {
   let e = await world(t, { prs: [910], rules: 'today' });
   let r = await stage10(e);
-  assert.equal(r.facts.landing?.route, 'github-merge');
+  assert.equal(r.facts.landing?.route, 'park');
   assert.deepEqual(r.facts.landing?.bypass, { main: 'never', independent: 'absent' }, 'today: the App cannot bypass main, no independent ruleset');
   validateTrainFacts(r.facts);
   e = await world(t, { prs: [910], rules: 'today' });
   e.W.rulesets.set(FF_RS, { id: FF_RS, currentUserCanBypass: 'never' });
   e.W.rules = [...e.W.rules, { type: 'non_fast_forward', rulesetId: FF_RS, parameters: null }, { type: 'deletion', rulesetId: FF_RS, parameters: null }];
   r = await stage10(e);
-  assert.deepEqual([r.facts.landing?.route, r.facts.landing?.bypass], ['github-merge', { main: 'never', independent: 'never' }], 'the independent ruleset created (R1): never/never');
+  assert.deepEqual([r.facts.landing?.route, r.facts.landing?.bypass], ['park', { main: 'never', independent: 'never' }], 'the independent ruleset created (R1): never/never');
   e = await world(t, { prs: [910], rules: 'push' });
   r = await stage10(e);
   assert.deepEqual([r.facts.landing?.route, r.facts.landing?.bypass], ['push', { main: 'always', independent: 'never' }]);
@@ -1294,31 +1341,6 @@ test('three ways, fail closed: kooyumi-train-landed read while the rest is not c
   });
 });
 
-// H1 (Fable 2026-11-20 补：可绕过字段读不到时): before kooyumi-train-landed the bypass state never chooses: read, recorded, and the train goes on.
-test('three ways, H1: no kooyumi-train-landed and the bypass state unreadable (field absent, or the read fails) -> the current path, the rehearsal says unreadable', async t => {
-  const cases = {
-    'field absent': e => { for (const r of e.W.rulesets.values()) r.currentUserCanBypass = null; },
-    'read fails': e => { e.gh.readRuleset = async () => { throw Object.assign(new Error('github_http_502'), { code: 'github_http_502' }); }; },
-    'an undocumented value': e => { e.W.rulesets.get(MAIN_RS).currentUserCanBypass = 'sometimes'; },
-  };
-  for (const [name, breakIt] of Object.entries(cases)) await t.test(name, async t => {
-    const { e, b, T } = await opened(t, [910], { rules: 'today' });
-    breakIt(e);
-    const p = await stage8(t, e, b, { trainLanding: PUSH1 });
-    assert.equal(p.status, 'SETTLED', JSON.stringify(p));
-    assert.equal(greens(e, b.headSha).length, 1); assert.equal(e.main(), T); assert.deepEqual(e.W.pushes, []);
-    assert.deepEqual(p.rehearsal.bypass, { main: 'unreadable', independent: 'absent' });
-    assert.ok(p.rehearsal.missing.includes(`ruleset_can_bypass_unreadable:${MAIN_RS}`), JSON.stringify(p.rehearsal.missing));
-  });
-  await t.test('the App able to bypass main without kooyumi-train-landed: current path, recorded as always', async t => {
-    const { e, b } = await opened(t, [910], { rules: 'today' });
-    e.W.rulesets.get(MAIN_RS).currentUserCanBypass = 'always';
-    const p = await stage8(t, e, b, { trainLanding: PUSH1 });
-    assert.equal(p.status, 'SETTLED', JSON.stringify(p)); assert.deepEqual(e.W.pushes, []);
-    assert.deepEqual(p.rehearsal.bypass, { main: 'always', independent: 'absent' });
-  });
-});
-
 test('three ways, H1: kooyumi-train-landed and a bypass state that cannot be read -> parked, the unreadable ruleset named; no check, no push', async t => {
   const cases = {
     'field absent on both': [e => { for (const r of e.W.rulesets.values()) r.currentUserCanBypass = null; }, [`ruleset_can_bypass_unreadable:${FF_RS}`, `ruleset_can_bypass_unreadable:${MAIN_RS}`]],
@@ -1335,18 +1357,10 @@ test('three ways, H1: kooyumi-train-landed and a bypass state that cannot be rea
   });
 });
 
-test('three ways, M1: stage 8\'s outcome on disk carries the rehearsal of a current-path pair and the missing items of a park, and reads back', async t => {
+test('three ways, M1: stage 8\'s outcome on disk carries the missing items of a park, and reads back', async t => {
   const root = await tempDir(t);
   const plan = { stage: 8, entryRole: 'control-checks' };
   const write = async (nonce, result) => { await writeOutcome({ receiptsRoot: root, nonce, plan, jobIds: [], result }); return JSON.parse(await fs.readFile(path.join(root, `outcome-${nonce}.json`), 'utf8')); };
-  // the current path, Windows not yet on S: the record carries S, what push lacks and the bypass state, nothing of S's checks
-  const today = await opened(t, [910], { rules: 'today' });
-  for (const [id, c] of today.e.W.checks) if (c.head_sha === today.b.testSha && c.name === 'ci-suites-windows') today.e.W.checks.delete(id);
-  const p = await stage8(t, today.e, today.b, { trainLanding: PUSH1 });
-  assert.equal(p.status, 'SETTLED');
-  const o = await write('a'.repeat(32), p);
-  assert.deepEqual(o.rehearsal, { testSha: today.b.testSha, missing: TODAY_MISSING, bypass: { main: 'never', independent: 'absent' } });
-  assert.ok(!('landingMissing' in o));
   // a park on main's rules
   const half = await opened(t, [910]);
   half.e.W.rules = half.e.W.rules.filter(r => r.rulesetId !== FF_RS); half.e.W.rulesets.delete(FF_RS);
@@ -1357,12 +1371,6 @@ test('three ways, M1: stage 8\'s outcome on disk carries the rehearsal of a curr
 });
 
 test('three ways: the bypass lists are not the publisher\'s to read: who else is on them changes no route (checked by an administrator when the Owner saves)', async t => {
-  await t.test('today, another actor on main\'s list, the App cannot bypass -> current path', async t => {
-    const { e, b } = await opened(t, [910], { rules: 'today' });
-    e.W.rulesets.get(MAIN_RS).bypassActors = [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }];
-    const p = await stage8(t, e, b, { trainLanding: PUSH1 });
-    assert.equal(p.status, 'SETTLED', JSON.stringify(p)); assert.deepEqual(e.W.pushes, []);
-  });
   await t.test('push state, other actors on both lists -> push', async t => {
     const { e, b } = await opened(t, [910]);
     for (const r of e.W.rulesets.values()) r.bypassActors = [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }];
@@ -1371,29 +1379,13 @@ test('three ways: the bypass lists are not the publisher\'s to read: who else is
   });
 });
 
-// Fable 11-21 应修 2: stage 8 settles before S's checks finish, so it reads none of them for the rehearsal (they are the precheck's, from GitHub).
-test('three ways, rehearsal: S without all four checks green still lands through GitHub; the receipt carries no snapshot of the checks on S', async t => {
-  for (const [what, change] of [['missing', (W, id) => W.checks.delete(id)], ['pending', (W, id) => Object.assign(W.checks.get(id), { status: 'in_progress', conclusion: null })],
-    ['failure', (W, id) => Object.assign(W.checks.get(id), { conclusion: 'failure' })]]) await t.test(what, async t => {
-    const { e, b } = await opened(t, [910], { rules: 'today' });
-    const [id] = [...e.W.checks].find(([, c]) => c.head_sha === b.testSha && c.name === 'ci-suites-windows');
-    change(e.W, id);
-    const read = [], readChecks = e.gh.readChecks;
-    e.gh.readChecks = async sha => { read.push(sha); return readChecks(sha); };
-    const p = await stage8(t, e, b, { trainLanding: PUSH1 });
-    assert.equal(p.status, 'SETTLED', JSON.stringify(p));
-    assert.deepEqual(Object.keys(p.rehearsal).sort(), ['bypass', 'missing', 'testSha'], JSON.stringify(p.rehearsal));
-    assert.ok(!read.includes(b.testSha), 'stage 8 on the current path reads no check of S');
-    assert.equal(greens(e, b.headSha).length, 1);
-  });
-});
-
-test('three ways, fail closed: a batch of several members never takes the current path (the merge-slot green would name a tree H was not tested as)', async t => {
+test('three ways, fail closed: a batch of several members on today\'s rules parks (块 C: no current path), no green, no push', async t => {
   const { e, b, T } = await opened(t);
   assert.equal((await e.store.landingBatchByTest(b.testSha)).members.length, 3);
   e.W.setRules('today');
   const p = await stage8(t, e, b);
-  assert.deepEqual([p.status, p.reason, p.sideEffects], ['BLOCKED', 'TRAIN_BATCH_WITHOUT_PUSH', 0], JSON.stringify(p));
+  assert.deepEqual([p.status, p.reason, p.sideEffects], ['BLOCKED', 'TRAIN_LANDING_RULES_MISSING', 0], JSON.stringify(p));
+  assert.equal(greens(e, b.headSha).length, 0);
   untouched(e, T); assert.deepEqual(e.W.pushes, []);
 });
 
@@ -1727,8 +1719,9 @@ const taskOf = pr => `${String(pr).padStart(8, '0')}-3333-4333-8444-555555555555
 // batchRoute: what the stage read from its batch-route.json (bc982192; null: none, main's tip is the batch base).
 function realAdmission(e, { batchRoute = null } = {}) {
   const W = e.W, ref = `merge:${REPO}:main`, policyText = '{"policy":"fixture"}';
-  const config = { domain: 'fixture', repository: REPO, scope: SCOPE, workspace: os.tmpdir(), sourceManifestSha256: SOURCE, evaluatorSha256: digest('EVALUATOR'),
-    policyText, policySha256: digest(policyText), ciPrincipalBindingId: BINDING_ID, ciPrincipalQualificationRef: 'qualification-ref',
+  const scope = e.scope ?? SCOPE, bindingId = e.bindingId ?? BINDING_ID;
+  const config = { domain: 'fixture', repository: REPO, scope, workspace: os.tmpdir(), sourceManifestSha256: SOURCE, evaluatorSha256: digest('EVALUATOR'),
+    policyText, policySha256: digest(policyText), ciPrincipalBindingId: bindingId, ciPrincipalQualificationRef: 'qualification-ref',
     publishableKey: 'sb_publishable_fixture', supabaseUrl: 'https://fixture.supabase.co' };
   const answer = v => ({ ok: true, status: 200, json: async () => structuredClone(v) });
   const fetchImpl = async url => {
@@ -1742,27 +1735,29 @@ function realAdmission(e, { batchRoute = null } = {}) {
   const evaluateImpl = async ({ event, observation_recorder }) => {
     const pr = event.pull_request, n = pr.number, head = pr.head.sha, main = e.main(), prRef = `${REPO}#${n}`, claimId = e.claimFor(n);
     const at = e.queue.indexOf(n), until = iso(e.now + 600_000), paths = [...W.pulls.get(n).paths];
-    const claim = { claim_id: claimId, task_id: taskOf(n), fence: 3, execution_epoch: 1, context_key: SCOPE, status: 'ACTIVE', bound_pr: prRef,
+    const fixtureClaim = { claim_id: claimId, task_id: taskOf(n), fence: 3, execution_epoch: 1, context_key: scope, status: 'ACTIVE', bound_pr: prRef,
       expires_at: iso(e.now + 3_600_000), lease_key_required: false, execution_handover_pending: false, merge_slot_until: until, trigger_refs: [ref],
       merge_queue: at < 0 ? [] : [{ ref, state: at === 0 ? 'head' : 'waiting', position: at + 1, ahead: at === 0 ? [] : e.queue.slice(0, at).map(x => ({ claim_id: e.claimFor(x) })),
         head: { claim_id: e.claimFor(e.queue[0]), bound_pr: `${REPO}#${e.queue[0]}`, since: iso(e.now - 1000), until } }] };
-    const native = { status: 'ok', verdict: 'ADMITTED', execution_authorized: true, execution_policy: 'staged', current_fence: 3, execution_epoch: 1,
-      bound_pr: prRef, pr_ref: prRef, head_sha: head, base_sha: pr.base.sha, verified_at: iso(e.now), paths_outside_write_set: [], claim };
+    const resolved = e.verifyHead ? await e.native.port.resolvePRBinding({ prNumber: n, scope, repository: REPO, headSha: head, baseSha: pr.base.sha, targetBranch: 'main' }) : null;
+    const native = e.verifyHead ? await e.verifyHead(pr, paths) : { status: 'ok', verdict: 'ADMITTED', execution_authorized: true, execution_policy: 'staged',
+      current_fence: 3, execution_epoch: 1, bound_pr: prRef, pr_ref: prRef, head_sha: head, base_sha: pr.base.sha, verified_at: iso(e.now), paths_outside_write_set: [], claim: fixtureClaim };
+    const claim = native.claim;
     observation_recorder.record('claim_verification', { result: { payload: native } });
     const upToDate = W.ancestor(main, head), layer = (e.layerOfPaths ?? (() => 'code'))(paths);
     // evaluate()'s check_and_strict of the protected layer (clued-work-admission.mjs, protected_change_not_up_to_date): unchanged here
-    const rejected = layer === 'protected' && !upToDate;
+    const rejected = native.verdict !== 'ADMITTED' || (layer === 'protected' && !upToDate);
     return { admitted: !rejected, verdict: rejected ? 'REJECTED' : 'ADMITTED', reasons: rejected ? [`protected_change_not_up_to_date:${main}`] : [],
-      head_sha: head, base_sha: pr.base.sha, pr_ref: prRef, claim_id: claimId, task_id: taskOf(n), scope: SCOPE, changed_paths: paths,
-      claim_binding: { status: 'ok', binding_status: 'bound', reason: null, repository: REPO, pr_number: n, pr_ref: prRef, head_sha: head, base_sha: pr.base.sha,
-        target_branch: 'main', scope: SCOPE, task_id: taskOf(n), claim: { claim_id: claimId, task_id: taskOf(n), context_key: SCOPE, fence: 3, execution_epoch: 1,
+      head_sha: head, base_sha: pr.base.sha, pr_ref: prRef, claim_id: claimId, task_id: claim?.task_id, scope, changed_paths: paths,
+      claim_binding: resolved ?? { status: 'ok', binding_status: 'bound', reason: null, repository: REPO, pr_number: n, pr_ref: prRef, head_sha: head, base_sha: pr.base.sha,
+        target_branch: 'main', scope, task_id: taskOf(n), claim: { claim_id: claimId, task_id: taskOf(n), context_key: scope, fence: 3, execution_epoch: 1,
           lease_version: 1, expires_at: claim.expires_at, status: 'ACTIVE', execution_handover_pending: false }, head_authorization_id: null, auto_bound: false, receipt_id: null },
       admission_mode: { state: 'normal', layer, policy_version: 1 },
       merge_slot: mergeSlotState({ repository: REPO, branch: 'main', tip: main, upToDate, claim, verifiedAt: native.verified_at }),
       owner_review: null, workflow_gate_findings: [] };
   };
   return createFullAdmissionPortV2({ protectedConfig: config, batchRoute, clock: () => e.now, monotonic: () => e.now, fetchImpl,
-    tokenProvider: async () => ({ githubToken: 'gh-fixture', ciAdmissionToken: ['clued', 'bnd', 'fixture123'].join('_'), ciPrincipalBindingId: BINDING_ID, ciPrincipalQualificationRef: 'qualification-ref' }),
+    tokenProvider: async () => ({ githubToken: 'gh-fixture', ciAdmissionToken: e.token ?? ['clued', 'bnd', 'fixture123'].join('_'), ciPrincipalBindingId: bindingId, ciPrincipalQualificationRef: 'qualification-ref' }),
     modeProvider: async () => ({ complete: true, repository: REPO, variable: 'CLUED_MERGE_ADMISSION_STATE', source: 'github-repository-variables', exists: false, observedAt: iso(e.now), proofRef: 'mode-proof' }),
     recorderProvider: async () => ({ kind: 'independent-controller', domain: 'fixture', observedAt: iso(e.now), observationRef: 'obs', recorder: { newId: () => h(`id:${e.now}:${Math.random()}`), record() {} } }),
     fixtureHooks: { evaluatorReader: () => 'EVALUATOR', evaluateImpl } });
@@ -1904,9 +1899,10 @@ async function stageRoute(t, real, number, batch, tamper = null) {
 // batch base (REMOTE_MAIN_BASE_CHANGED, which the companion answers as RESIDENT_BASE_MOVED); with baseRule on-main the base must be an
 // ancestor of the head and of main's tip (Base-On-Main).
 // Stage 2 (refs v2, protected-controller-ports-v2/refs.mjs:73): main must be the job's base, else REFS_MAIN_BASE_CHANGED.
-async function residentOver(t, e, { tamper = null, facts = null, queueFacts = false } = {}) {
-  const { engine: real, root } = await residentEngine(t);
+async function residentOver(t, e, { tamper = null, facts = null, queueFacts = false, nodeRoot = null } = {}) {
+  const { engine: real, root } = await residentEngine(t, { root: nodeRoot, node: e.profile });
   const engine = fakeEngine();
+  if (e.runRoleProbe) engine.runRoleProbe = e.runRoleProbe;
   const subjects = new Map();
   Object.assign(engine, { stages: [], stage1: [], stage8: [], routes: [], descriptors: new Map(), trainRuns: [], trainAt: [], subjects, bundles: [], refused: [] });
   const companion = fakeCompanion({}, () => f.clock());
@@ -1935,7 +1931,7 @@ async function residentOver(t, e, { tamper = null, facts = null, queueFacts = fa
     const job = makeTrainRun({ repo: REPO, runId: `${(++run).toString(16).padStart(16, '0')}-0123456789ab`, mode: m, sourceManifestSha256: SOURCE, createdAt: iso(e.now), ...params });
     e.inTen = true; // flakyRules 'ten': only stage 10's reads fail
     const r = await runTrain({ job, github: e.gh, native: e.native.port, ledger: e.ledger, sweepStore: e.store, publications: e.publications, clock: e.clock, sleep: e.sleep,
-      claimScope: SCOPE, layerOfPaths: e.layerOfPaths ?? (() => 'code'), landing: e.port, trainLanding: e.trainLanding ?? CHAIN3 }).finally(() => { e.inTen = false; });
+      claimScope: e.scope ?? SCOPE, layerOfPaths: e.layerOfPaths ?? (() => 'code'), landing: e.port, trainLanding: e.trainLanding ?? CHAIN3 }).finally(() => { e.inTen = false; });
     const train = facts ? facts(r.facts) : r.facts;
     engine.trainRuns.push(train);
     engine.trainAt.push(f.clock());
@@ -1954,6 +1950,13 @@ async function residentOver(t, e, { tamper = null, facts = null, queueFacts = fa
     if (stage.number === 1) {
       const batchRoute = await stageRoute(t, real, 1, batch, tamper);
       engine.routes.push({ pr: n, front, stage: 1, stamped: batch.batchRoute ?? null, read: batchRoute });
+      if (e.publishAdmission) {
+        const jobs = batchJobsV2({ repo: REPO, ...b, sourceManifestSha256: SOURCE, createdAt: iso(e.now) });
+        const outcome = await e.publishAdmission(jobs['work-admission'], realAdmission(e, { batchRoute }));
+        engine.stage1.push({ pr: n, front, status: outcome.status, reason: outcome.reason ?? null, diagnostic: outcome.admissionDiagnostic ?? null });
+        return outcome.status === 'SETTLED' ? { ...ok, outcome }
+          : { ok: false, code: outcomeFailureCode(outcome, 1), proof: PROOF, outcome };
+      }
       const job = batchJobsV2({ repo: REPO, ...b, sourceManifestSha256: SOURCE, createdAt: iso(e.now) })['control-admission'];
       const facts = await realAdmission(e, { batchRoute }).evaluatePr(job, await e.gh.readChangedPaths(job));
       engine.stage1.push({ pr: n, front, status: facts.status, reason: facts.reason ?? null, slot: facts.mergeSlot?.state ?? null });
@@ -1973,7 +1976,7 @@ async function residentOver(t, e, { tamper = null, facts = null, queueFacts = fa
     if (stage.number !== 8) return ok;
     const batchRoute = await stageRoute(t, real, 8, batch, tamper);
     engine.routes.push({ pr: n, front, stage: 8, stamped: batch.batchRoute ?? null, read: batchRoute });
-    const claimAssist = { async joinQueue({ pr }) { if (!e.queue.includes(pr)) e.queue.push(pr); return { ok: true, joined: true }; },
+    const claimAssist = e.claimAssist ?? { async joinQueue({ pr }) { if (!e.queue.includes(pr)) e.queue.push(pr); return { ok: true, joined: true }; },
       async extendLease() { return { ok: true, extended: false, reason: null }; } };
     const p = await stage8(t, e, b, { trainLanding: CHAIN3, scans: false, batchRoute, claimAssist, admission: realAdmission(e, { batchRoute }) });
     engine.stage8.push({ pr: n, front, status: p.status, reason: p.reason ?? null });
@@ -1988,11 +1991,12 @@ async function residentOver(t, e, { tamper = null, facts = null, queueFacts = fa
       ...(queueFacts && p.scheduling ? { scheduling: p.scheduling } : {}) };
     return { ok: false, code: outcomeFailureCode(outcome, 8), proof: PROOF, outcome };
   };
-  const policy = rawPolicy({ contract: POLICY_CONTRACT_V8, train: { enabled: 'on', nonFrontRuns: true, maintenanceEveryMs: 10 * 60_000, maintenanceMaxPerDay: 200,
+  const policy = rawPolicy({ contract: POLICY_CONTRACT_V8, ...(e.profile ? { node: e.profile, nodeProfileSha256: nodeProfileSha256(e.profile) } : {}),
+    train: { enabled: 'on', nonFrontRuns: true, maintenanceEveryMs: 10 * 60_000, maintenanceMaxPerDay: 200,
     ...TRAIN_DEFAULTS, sweep: 'audit', landing: 'push', batchMax: 3 } });
-  const board = new StatusBoard({ clock: () => e.now });
-  f = await executorFixture(t, { now: e.now, engine, companion, status: board, policy });
-  f.exec.trainTakeoverDone = true;
+  const board = new StatusBoard({ clock: e.statusClock ?? (() => e.now) });
+  f = await executorFixture(t, { now: e.now, engine, companion, status: board, policy, root: nodeRoot });
+  if (!e.runRoleProbe) f.exec.trainTakeoverDone = true;
   await f.exec.trainRecover();
   // companion-main.mjs: the poller's landing port reads the status file the executor writes (out.sees: the status as the poller read it
   // earlier, when that reading is not the board of now; E10b). Every trigger it writes is counted (out.triggers).
@@ -2157,10 +2161,10 @@ for (const [name, tamper] of [
   assert.notEqual(fp.mergeSlot?.state, 'not_needed', 'with the route read, the front slot is on main\'s tip');
 });
 
-// E8 (the route changes after the batch is born): the rows were stamped push; then main's rules go back to today's (route github-merge).
+// E8 (the route changes after the batch is born): the rows were stamped push; then main's rules go back to today's (route park, 块 C).
 // Stage 1 of a stamped batch still admits it on its merge base (the stamp is the birth's), but nothing lands: stage 10 opens no front batch
 // for a head behind main, no stage 8 writes main, and the next poll says merge-main again.
-test('bc982192 E8: stamped push at birth, then the route turns github-merge -> stage 1 still admits, nothing lands, the poller says merge-main', async t => {
+test('bc982192 E8: stamped push at birth, then the route turns park -> stage 1 still admits, nothing lands, the poller says merge-main', async t => {
   const prs = [1431, 1432];
   const e = await world(t, { prs, behind: 2, queued: false, admitted: false, appScans: [] });
   const r = await residentOver(t, e);
@@ -2172,7 +2176,7 @@ test('bc982192 E8: stamped push at birth, then the route turns github-merge -> s
   for (let i = 0; i < 30; i++) { await r.poller.pass(); await f.exec.tick(); f.advance(60_000); }
   const diag = JSON.stringify({ rows: rowsOf(f), stage1: engine.stage1, stage8: engine.stage8, ten: engine.trainRuns.map(x => [x.decision, x.landing?.route ?? null, x.openFrontBatch?.pr ?? null]) });
   assert.ok(engine.stage1.filter(x => !x.front).length >= 1 && engine.stage1.filter(x => !x.front).every(x => x.status === 'ADMITTED'), diag);
-  assert.equal(engine.trainRuns.at(-1).landing?.route, 'github-merge', diag);
+  assert.equal(engine.trainRuns.at(-1).landing?.route, 'park', diag);
   assert.equal(f.exec.batchRoute(), null);
   assert.deepEqual(e.W.pushes, [], diag);
   assert.equal(e.main(), T);
@@ -2298,87 +2302,6 @@ test('bc982192 E10b (B2, jitter): the poller read push, one stage 10 reads no ru
   assert.ok(r.f.clock() - start <= 30 * 60_000, `landed after ${(r.f.clock() - start) / 60_000} minutes`);
 });
 
-// E11 (the switch day) and E12 ① (PLAN-native-admission-latency §10.2, §10.4): a head up to date under route github-merge is proposed on
-// main's tip; main moves. Its batch is born with no local role (lean: no bundle), so stage 1 admits it (GitHub's base.sha did not move
-// with main), it burns its head and stage 8 ends it (RESIDENT_BASE_MOVED: class queue, neutral to the breaker). While the route stays
-// github-merge nothing brings it back (E12 ①: GitHub's way, the author or the bot merges main). Then main's rules turn push with no scan
-// from this App: the row was not stopped as superseded, so it is not restamped, and the poller's key (pr, head, merge base) is the one it
-// already sent; the old head does not land (E11). A new head lands on the push route by itself. Whether such a head should land without a
-// new commit is board row 173 (待查 E): the todo test below is its must-red.
-async function switchDay(t) {
-  const e = await world(t, { prs: [1471], rules: 'today', queued: false, admitted: false, appScans: [] });
-  const r = await residentOver(t, e);
-  for (let i = 0; i < 4 && !r.engine.trainRuns.length; i++) { await r.f.exec.tick(); r.f.advance(60_000); }
-  assert.equal(r.engine.trainRuns.at(-1).landing?.route, 'github-merge');
-  const M = e.main();
-  await r.poller.pass();
-  assert.deepEqual(r.triggers.map(g => [g.pr, g.baseSha]), [[1471, M]]);
-  const moved = h('E11-other');
-  e.W.commits.set(moved, { sha: moved, tree: h('tree:E11-other'), parents: [M] }); e.W.content.set(moved, new Set([...e.W.content.get(M), 'other']));
-  const breaker = () => { const b = r.f.queue.breaker; return [b?.state ?? 'closed', b?.failures?.length ?? 0, b?.streak ?? 0]; };
-  const breakerAtStart = breaker();
-  e.W.refs.set('heads/main', moved);
-  // a lean batch (born with no local role: no bundle) passes stage 1 (GitHub's base.sha did not move with main), parks at B and stage 8
-  // ends it; a parked batch may take more than one tick to reach its stage 8
-  for (let i = 0; i < 6 && r.f.queue.row(1471)?.state !== 'STOPPED'; i++) { await r.f.exec.tick(); r.f.advance(60_000); }
-  const diag = await diagOf(r);
-  assert.deepEqual(rowsOf(r.f).map(x => [x.pr, x.state, x.baseSha, x.batchRoute]), [[1471, 'STOPPED', M, null]], diag);
-  assert.equal(r.f.queue.row(1471).reason, 'RESIDENT_BASE_MOVED');
-  assert.equal(r.engine.bundles.filter(x => x.pr === 1471).length, 0, `no bundle: ${diag}`);
-  assert.deepEqual(r.engine.stage1.filter(x => x.pr === 1471).map(x => x.status), ['ADMITTED'], `stage 1 once, admitted: ${diag}`);
-  assert.equal(r.f.queue.row(1471).stopClass, 'queue', diag);
-  assert.deepEqual(breaker(), breakerAtStart, `the breaker counted nothing: ${diag}`);
-  return { e, r, M };
-}
-test('bc982192 E12 ①: route github-merge, a row stage 8 ended (main moved) -> never restamped, stays STOPPED', async t => {
-  const { e, r } = await switchDay(t);
-  for (let i = 0; i < 25; i++) { await r.poller.pass(); await r.f.exec.tick(); r.f.advance(60_000); }
-  const diag = await diagOf(r);
-  assert.equal(r.f.exec.batchRoute(), null);
-  assert.deepEqual(rowsOf(r.f).map(x => [x.pr, x.state, x.batchRoute]), [[1471, 'STOPPED', null]], diag);
-  assert.deepEqual(await restampedOf(r.f), [], diag);
-  assert.equal(e.W.pulls.get(1471).merged, false);
-});
-test('bc982192 E11 (switch day): ended by stage 8 under github-merge, then the rules turn push -> stays STOPPED, not restamped; a new head lands on the push route', async t => {
-  const { e, r } = await switchDay(t);
-  e.W.setRules('push');
-  const head = e.head(1471);
-  for (let i = 0; i < 15; i++) { await r.poller.pass(); await r.f.exec.tick(); r.f.advance(60_000); }
-  let diag = await diagOf(r);
-  assert.equal(r.f.exec.batchRoute(), 'push', diag);
-  assert.deepEqual(rowsOf(r.f).map(x => [x.pr, x.state, x.headSha]), [[1471, 'STOPPED', head]], diag);
-  assert.deepEqual(await restampedOf(r.f), [], diag);
-  assert.equal(r.triggers.length, 1, `the poller did not send the old head again: ${diag}`);
-  assert.equal(e.W.pulls.get(1471).merged, false);
-  // the author pushes one commit on the old head (main not merged in): only a new head was missing, nothing else holds it
-  const next = h('E11-next-1471');
-  e.W.commits.set(next, { sha: next, tree: h('tree:E11-next'), parents: [head] }); e.W.content.set(next, new Set([...e.W.content.get(head), 'next']));
-  e.W.pushHead(1471, next); e.W.actions(next);
-  const start = r.f.clock();
-  for (let i = 0; i < 40 && !e.W.pulls.get(1471).merged; i++) { await r.poller.pass(); await r.f.exec.tick(); r.f.advance(60_000); }
-  diag = await diagOf(r);
-  assert.ok(e.W.pulls.get(1471).merged, diag);
-  assert.ok(e.W.ancestor(next, e.main()), diag);
-  assert.deepEqual(r.triggers.map(g => [g.pr, g.headSha]), [[1471, head], [1471, next]], `one trigger for the new head: ${diag}`);
-  assert.deepEqual(await restampedOf(r.f), [], diag);
-  assert.ok(r.f.clock() - start <= 30 * 60_000, `landed after ${(r.f.clock() - start) / 60_000} minutes`);
-});
-// Board row 173 (待查 E): the switch-day recovery E11 asserted before PLAN-native-admission-latency §10.2 accepted its loss. Red today: a
-// head stage 8 ended under github-merge (burned, class queue) is never restamped when the route turns push. Its fix is the switch design's.
-test('bc982192 E11 todo (board row 173, 待查 E): ended under github-merge, then the rules turn push -> restamped, lands without a new commit; the poller sends nothing again',
-  { todo: 'board row 173 (待查 E): a head RESIDENT_BASE_MOVED ended under github-merge does not land on the push route without a new commit' }, async t => {
-  const { e, r, M } = await switchDay(t);
-  e.W.setRules('push');
-  const start = r.f.clock(), head = e.head(1471);
-  for (let i = 0; i < 40 && !e.W.pulls.get(1471).merged; i++) { await r.poller.pass(); await r.f.exec.tick(); r.f.advance(60_000); }
-  const diag = await diagOf(r);
-  assert.ok(e.W.pulls.get(1471).merged, diag);
-  assert.deepEqual((await restampedOf(r.f)).map(x => [x.pr, x.headSha, x.baseSha]), [[1471, head, M]], diag);
-  assert.equal(r.triggers.length, 1, `the poller did not send again: ${diag}`);
-  assert.equal(e.head(1471), head);
-  assert.ok(r.f.clock() - start <= 30 * 60_000, `landed after ${(r.f.clock() - start) / 60_000} minutes`);
-});
-
 // ---- Task 04f9b91b (Fable s7-landing-gaps 11-22): S7, #292 and the scaffold ruleset both on main ----
 // Pushing main must pass every ruleset on main (改动 1). A guard ruleset (deletion and non_fast_forward only) a fast-forward passes; every
 // other ruleset but the main one this App must always bypass, or GitHub refuses the push (the world above refuses as GitHub does). The
@@ -2417,28 +2340,25 @@ test('S7 E2 (must-red): the scaffold ruleset the App cannot bypass -> park namin
   assert.deepEqual([e.main(), e.W.pushes, e.W.refused], [b.testSha, [b.testSha], []]);
 });
 
-test('S7 E4 (must-red): S7 step 1 (#292 as today, the scaffold ruleset, no guard ruleset yet) lands through GitHub, the independent ruleset absent; the guard ruleset created -> never, push lacks only what the save adds', async t => {
+test('S7 E4: S7 step 1 (#292 as today, the scaffold ruleset, no guard ruleset yet) parks naming what push lacks (块 C: no github-merge route); the guard ruleset created -> never, push lacks only what the save adds', async t => {
   let e = await world(t, { prs: [910], rules: 's7-step1' });
+  const T = e.main();
   let r = await stage10(e);
   assert.deepEqual([r.facts.landing?.route, r.facts.landing?.missing, r.facts.landing?.bypass],
-    ['github-merge', ['independent_ruleset_missing', ...S7_SAVE_MISSING], { main: 'never', independent: 'absent' }], JSON.stringify(r.facts.landing));
+    ['park', ['independent_ruleset_missing', ...S7_SAVE_MISSING], { main: 'never', independent: 'absent' }], JSON.stringify(r.facts.landing));
   assert.equal(r.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify(r.facts.decision));
   const b = r.facts.openFrontBatch;
   const p = await stage8(t, e, b, { trainLanding: PUSH1 });
-  assert.equal(p.status, 'SETTLED', JSON.stringify(p));
-  assert.deepEqual(p.rehearsal, { testSha: b.testSha, missing: ['independent_ruleset_missing', ...S7_SAVE_MISSING], bypass: { main: 'never', independent: 'absent' } });
-  assert.deepEqual([e.W.pushes, e.W.refused], [[], []]);
-  assert.equal(greens(e, b.headSha).length, 1, 'the merge-slot green of the current path');
-  const M = githubMerges(e, b);
-  await stage10(e);
-  assert.deepEqual(e.adopted, [[910, M]]);
+  assert.deepEqual([p.status, p.reason, p.missing, p.sideEffects], ['BLOCKED', 'TRAIN_LANDING_RULES_MISSING', ['independent_ruleset_missing', ...S7_SAVE_MISSING], 0], JSON.stringify(p));
+  assert.deepEqual([e.W.pushes, e.W.refused, e.main()], [[], [], T]);
+  assert.equal(greens(e, b.headSha).length, 0, 'no merge-slot green');
   // the Owner's step 1 included the guard ruleset ("main 只许快进"): the App cannot bypass it
   e = await world(t, { prs: [910], rules: 's7-step1' });
   e.W.rulesets.set(FF_RS, { id: FF_RS, currentUserCanBypass: 'never' });
   e.W.rules = [...e.W.rules, { type: 'non_fast_forward', rulesetId: FF_RS, parameters: null }, { type: 'deletion', rulesetId: FF_RS, parameters: null }];
   r = await stage10(e);
   assert.deepEqual([r.facts.landing?.route, r.facts.landing?.missing, r.facts.landing?.bypass],
-    ['github-merge', S7_SAVE_MISSING, { main: 'never', independent: 'never' }], 'push lacks exactly what the save of C adds');
+    ['park', S7_SAVE_MISSING, { main: 'never', independent: 'never' }], 'push lacks exactly what the save of C adds');
   validateTrainFacts(r.facts);
 });
 
@@ -2790,4 +2710,170 @@ test('parked-front N2: the front alone fails transiently at stage 1 in attempt 1
   assert.ok(reports.some(x => x[0] === second[0] && x[2] === trap.s && x[3] === 2 && x[4] === 'BRIDGE_TRANSPORT_TIMEOUT' && x[5] === false), diag);
   assert.ok(decisions.slice(second[0] + 1).includes('TRAIN_FRONT_ATTEMPTS_USED'), diag);
   assert.ok(!decisions.slice(second[0] + 1).includes('TRAIN_FRONT_BATCH_RUNNING'), `running after the reopen: ${diag}`);
+});
+
+// 叠批块 2（PLAN-train-overlap-batch-20261203 §3，丙）：受保护层成员不再一进批就截断。托管路线（观察结果带受保护路径数组）同批内
+// 受保护路径不相交就继续收，相交的留队、不退回；节点路线（不带路径数组）照旧截断。合成后的逐文件核对兜底不变。
+// 这几条在托管入口与节点入口共用的离线世界（train-world.mjs）上跑真实的一拍。
+import { world as trainWorld, hostedTick as trainHostedTick, nodeTick as trainNodeTick, MEMBERS as TRAIN_MEMBERS, EXECUTOR as TRAIN_EXECUTOR,
+  NOW as TRAIN_NOW } from './train-world.mjs';
+const PROTECTED_X = 'scripts/ci/x.mjs', PROTECTED_Y = 'scripts/ci/y.mjs';
+const trainLayer = paths => (paths.some(p => p.startsWith('scripts/ci/')) ? 'protected' : 'code');
+
+test('叠批块 2 ①：两个受保护 PR 路径不相交 -> 一拍成 2 成员批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
+  const w = trainWorld({ app: TRAIN_EXECUTOR, paths: { 41: [PROTECTED_X], 42: [PROTECTED_Y, 'apps/clued-cloud/lib/pr-42.ts'] },
+    headFiles: { 41: { [PROTECTED_X]: 'blob h41' }, 42: { [PROTECTED_Y]: 'blob h42' } } });
+  assert.deepEqual(await trainHostedTick(w, [], { layerOfPaths: trainLayer }), { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
+  assert.deepEqual(w.effects.batches, [[41, 42]]);
+  assert.deepEqual(w.stagedMembers, [[41, 42]]);
+  assert.deepEqual(w.effects.returned, []);
+  assert.deepEqual(w.effects.cleanups, []);
+});
+
+test('叠批块 2 ②：两个受保护 PR 改同一受保护文件 -> 批里只有第一个，第二个留队不退回', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
+  const w = trainWorld({ app: TRAIN_EXECUTOR, paths: { 41: [PROTECTED_X], 42: [PROTECTED_Y, PROTECTED_X] },
+    headFiles: { 41: { [PROTECTED_X]: 'blob h41' }, 42: { [PROTECTED_X]: 'blob h42', [PROTECTED_Y]: 'blob h42 y' } } });
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer });
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.deepEqual(w.stagedMembers, [[41]]);
+  assert.deepEqual(w.effects.returned, [], '相交的成员不退回');
+  assert.deepEqual(w.effects.cleanups, []);
+  assert.deepEqual(w.queued.map(m => m.pr), [41, 42], '第二个留在队里');
+  assert.equal(w.comments.has(42), false);
+});
+
+test('叠批块 2 ②b：相交的留队，排在它后面、路径不相交的受保护 PR 照样进同一批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
+  const third = Object.freeze({ ...TRAIN_MEMBERS[1], pr: 43, headSha: createHash('sha1').update('head 43').digest('hex'),
+    claimId: '00000003-2222-4333-8444-555555555555' });
+  const w = trainWorld({ app: TRAIN_EXECUTOR, members: [...TRAIN_MEMBERS, third],
+    paths: { 41: [PROTECTED_X], 42: [PROTECTED_X], 43: [PROTECTED_Y] },
+    headFiles: { 41: { [PROTECTED_X]: 'blob h41' }, 42: { [PROTECTED_X]: 'blob h42' }, 43: { [PROTECTED_Y]: 'blob h43' } } });
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer });
+  assert.deepEqual(w.effects.batches, [[41, 43]]);
+  assert.deepEqual(w.effects.returned, []);
+  assert.deepEqual(w.queued.map(m => m.pr), [41, 42, 43]);
+});
+
+test('叠批块 2 ③：2 成员批合成后某成员的受保护文件与其 head 不同 -> 照旧清理并退回该成员，写明文件；另一个留队重组', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
+  const w = trainWorld({ app: TRAIN_EXECUTOR, paths: { 41: [PROTECTED_X], 42: [PROTECTED_Y] }, behind: [42],
+    headFiles: { 41: { [PROTECTED_X]: 'blob h41' }, 42: { [PROTECTED_Y]: 'blob h42' } }, mainFiles: { [PROTECTED_Y]: 'blob changed on main' } });
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer, status: w.statusPort });
+  assert.deepEqual(w.effects.cleanups, [['FRONT_NEEDS_MAIN_MERGE', 42]]);
+  assert.deepEqual(w.effects.returned, [42]);
+  assert.deepEqual(w.cleanupPayloads[0].changedFiles, [PROTECTED_Y]);
+  const drifted = w.statusOf(42, TRAIN_MEMBERS[1].headSha);
+  assert.deepEqual([drifted?.json.state, drifted?.json.reason], ['released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(drifted));
+  assert.match(drifted.json.next, /scripts\/ci\/y\.mjs/);
+  assert.deepEqual(w.effects.batches, [[41, 42], [41]]);
+  assert.deepEqual(w.stagedMembers, [[41]], '漂移的 S 没有推上暂存');
+});
+
+test('叠批块 2 ④：节点路线（观察结果不带受保护路径）行为不变，受保护成员进批即截断', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
+  const w = trainWorld({ paths: { 41: [PROTECTED_X], 42: [PROTECTED_Y] } });
+  await trainNodeTick(w, { protectedPrs: [41, 42] });
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.deepEqual(w.effects.returned, []);
+  // 对照：同一世界里两个都不是受保护层时，节点路线一拍成 2 成员批（证明上面的 1 成员批是截断造成的）。
+  const plain = trainWorld();
+  await trainNodeTick(plain);
+  assert.deepEqual(plain.effects.batches, [[41, 42]]);
+});
+
+test('叠批块 2 ⑤：相交留队的 PR 不会一直被挡：前一个的单成员批确认红踢出后，同一拍就为它组出新批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
+  const w = trainWorld({ app: TRAIN_EXECUTOR, paths: { 41: [PROTECTED_X], 42: [PROTECTED_X] } });
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer });
+  assert.deepEqual(w.effects.batches, [[41]]);
+  w.finish(w.refs.staging, 'red');
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer });
+  assert.deepEqual(w.effects.kicked, [41]);
+  assert.deepEqual(w.effects.batches, [[41], [42]]);
+  assert.deepEqual(w.effects.returned, []);
+});
+
+import { boardingRun as trainBoardingRun } from './train-world.mjs';
+
+// 叠批块 1（PLAN-train-overlap-batch-20261203 §3，乙′）：有批在跑时也逐个核队里的成员（上车门、PR 状态、受保护文件漂移），但不组批
+// （不调 batch_reserve）。漂移预判用 PR 的测试合并提交（merge_commit_sha），先核它的第一父等于当前 main，不等就不预判。
+// 场景：批 1（#41）已推暂存、等检查；#42 此后入队。world 的 queueDuringBatch 同服务端：有未结批时 work_pending 照样带回队列。
+async function batchOneRunning(t, options = {}) {
+  t.mock.timers.enable({ apis: ['Date'], now: TRAIN_NOW });
+  const w = trainWorld({ app: TRAIN_EXECUTOR, queueDuringBatch: true, ...options });
+  w.queued.splice(1);
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer, status: w.statusPort });
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.equal(w.batch.state, 'waiting_checks');
+  w.queued.push(TRAIN_MEMBERS[1]);
+  const before = w.log.length;
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer, strictLog: false, status: w.statusPort });
+  const actions = w.log.slice(before);
+  // 批 1 不受影响：还是那一批、还在等检查，没有清理，没有新批。
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.equal(w.batch.state, 'waiting_checks');
+  assert.deepEqual(w.effects.cleanups, []);
+  assert.equal(w.effects.staging.length, 1);
+  assert.equal(actions.includes('batch_reserve'), false, '有批在跑时不调 batch_reserve');
+  return { w, actions };
+}
+
+test('叠批块 1 ①：批 1 等检查中，队里受保护 PR 落后 main 且同一文件已被改 -> 当拍退回，head 上写明“请合 main”，批 1 不受影响', async t => {
+  const { w } = await batchOneRunning(t, { paths: { 42: [PROTECTED_X] }, behind: [42],
+    headFiles: { 42: { [PROTECTED_X]: 'blob h42' } }, mainFiles: { [PROTECTED_X]: 'blob changed on main' } });
+  assert.deepEqual(w.effects.returned, [42]);
+  assert.deepEqual(w.queued.map(m => m.pr), [41]);
+  const check = w.statusOf(42, TRAIN_MEMBERS[1].headSha);
+  assert.deepEqual([check?.status, check?.conclusion, check?.json.state, check?.json.reason],
+    ['completed', 'failure', 'released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(check));
+  // 修前红：漂移预判退回走 merge_slot_return（请求里只有摘要），文件清单到不了拍末对账，next 里没有文件名。
+  assert.ok(check.json.next.includes(PROTECTED_X), `next 列出 main 上被改过的受保护文件：${check.json.next}`);
+  assert.equal(w.statusOf(41, TRAIN_MEMBERS[0].headSha)?.json.state === 'released', false, '批 1 的成员没有被写成退回');
+});
+
+test('叠批块 1 ②：批 1 等检查中，队里 PR 上车门不过 -> 当拍在 head 上写明缺哪项（留队，同 E2），批 1 不受影响', async t => {
+  const { w } = await batchOneRunning(t);
+  assert.notEqual(w.statusOf(42, TRAIN_MEMBERS[1].headSha)?.json.state, 'boarding_wait', '门过的成员不写缺项');
+  w.boarding.get(TRAIN_MEMBERS[1].headSha).runs = [trainBoardingRun({ gitleaks: 'failure' })];
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer, strictLog: false, status: w.statusPort });
+  const gate = w.statusOf(42, TRAIN_MEMBERS[1].headSha);
+  assert.deepEqual([gate?.status, gate?.json.state], ['queued', 'boarding_wait'], JSON.stringify(gate));
+  assert.match(gate.output.title, /gitleaks 未通过/);
+  assert.deepEqual(w.effects.returned, []);
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.equal(w.batch.state, 'waiting_checks');
+});
+
+test('叠批块 1 ②b：批 1 等检查中，队里 PR 已关闭或换了 head -> 当拍退回，批 1 不受影响', async t => {
+  const { w } = await batchOneRunning(t);
+  const read = w.github.readPullRequest;
+  w.github.readPullRequest = async pr => (pr === 42 ? { ...await read(pr), state: 'closed' } : read(pr));
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer, strictLog: false });
+  assert.deepEqual(w.effects.returned, [42]);
+  assert.deepEqual(w.effects.batches, [[41]]);
+  assert.equal(w.batch.state, 'waiting_checks');
+  assert.deepEqual(w.effects.cleanups, []);
+});
+
+test('叠批块 1 ③：批 1 等检查中，队里 PR 一切正常 -> 留队，不调 batch_reserve，不退回、不留言；批成员自己不被当队员核', async t => {
+  const { w } = await batchOneRunning(t, { paths: { 42: [PROTECTED_X] }, headFiles: { 42: { [PROTECTED_X]: 'blob h42' } } });
+  assert.deepEqual(w.effects.returned, []);
+  assert.deepEqual(w.queued.map(m => m.pr), [41, 42]);
+  assert.equal(w.comments.size, 0);
+  // 批 1 落地后下一拍 #42 照常成批。
+  w.finish(w.refs.staging, 'green');
+  await trainHostedTick(w, [], { layerOfPaths: trainLayer, strictLog: false });
+  assert.equal(w.effects.main.length, 1);
+});
+
+test('叠批块 1 ④：测试合并提交的第一父不是当前 main -> 不预判，留队', async t => {
+  // 旧 main 上那个文件被改过（按旧的测试合并提交看是“漂移”），当前 main 上没有：只有核过第一父才不会误退。
+  const { w } = await batchOneRunning(t, { paths: { 42: [PROTECTED_X] }, staleMergeOf: [42],
+    headFiles: { 42: { [PROTECTED_X]: 'blob h42' } }, olderMainFiles: { [PROTECTED_X]: 'blob on older main' } });
+  assert.deepEqual(w.effects.returned, []);
+  assert.deepEqual(w.queued.map(m => m.pr), [41, 42]);
+  assert.equal(w.comments.has(42), false);
 });

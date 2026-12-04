@@ -47,6 +47,7 @@ function root(name) {
 }
 
 const SID = 'S-1-5-21-1-2-3-1001';
+const qualifySince = "([DateTimeOffset]'2026-11-24T09:39:00Z')";
 // The stand-ins every switch below uses: $script:supervisors is what Win32_Process holds once the task was run; the log keeps the order.
 const stubs = `
 $script:log = New-Object Collections.ArrayList
@@ -133,7 +134,7 @@ test('Q1: a look that stops before counting is -1, and the counts follow the loo
 $script:n = 0
 function Get-CompanionProcessTree { $script:n++; if ($script:n -eq 2) { Remove-Item -LiteralPath ${q(path.join(dir, 'config', 'companion-launch.json'))} }
   [ordered]@{ supervisors = $(if ($script:n -le 1) { @() } else { @(${sup(5001)}, ${sup(5002)}) }); children = @() } }
-$r = Wait-CompanionQualified ${q(dir)} '${SID}' ([DateTimeOffset]::UtcNow) 1
+$r = Wait-CompanionQualified ${q(dir)} '${SID}' ${qualifySince} 1
 $e = Get-CompanionQualifyEvidence
 [ordered]@{ why = $r; counts = $e.supervisorCounts; supervisors = $e.supervisors; children = $e.children } | ConvertTo-Json -Compress`);
   assert.equal(got.why, 'launch-file');
@@ -148,7 +149,7 @@ test('Q4: a qualification that held leaves no evidence, and an earlier failure\'
   const got = ps(`${stubs}
 $script:CompanionQualifyEvidence = [ordered]@{ why = 'stale' }
 function Test-CompanionQualifiedOnce { $null }
-$r = Wait-CompanionQualified 'C:\\none' '${SID}' ([DateTimeOffset]::UtcNow) 5
+$r = Wait-CompanionQualified 'C:\\none' '${SID}' ${qualifySince} 5
 [ordered]@{ why = $r; evidence = (Get-CompanionQualifyEvidence); log = @($script:log) } | ConvertTo-Json -Compress`);
   assert.deepEqual(got, { why: null, evidence: null, log: [] });
 });
@@ -212,13 +213,95 @@ ${accountSwitch(root('q5-throw'))}
 test('Q6: evidence that cannot be taken leaves the look uncounted and the verdict as it was', opts, () => {
   const got = ps(`${stubs}$script:ran = $true; $script:supervisors = @(${sup(4242)})
 function Get-CompanionProcessFacts { throw 'facts broke' }
-$r = Wait-CompanionQualified ${q(root('q6'))} '${SID}' ([DateTimeOffset]::UtcNow) 1
+$r = Wait-CompanionQualified ${q(root('q6'))} '${SID}' ${qualifySince} 1
 $e = Get-CompanionQualifyEvidence
 [ordered]@{ why = $r; counts = $e.supervisorCounts; supervisors = $e.supervisors } | ConvertTo-Json -Compress`);
   // one supervisor: the look goes on to the companion child (none here), as without the evidence
   assert.equal(got.why, 'companion-process');
   assert.ok(got.counts.split(',').every(c => c === '-1'), got.counts);
   assert.equal(got.supervisors, null);
+});
+
+test('失败的每次采样保留候选匹配结果，并在回落前取本轮监管日志', opts, () => {
+  const dir = root('q7');
+  const profile = path.join(dir, 'profile');
+  const journalDir = path.join(profile, 'AppData', 'Local', 'CluedIndependentCI');
+  fs.mkdirSync(journalDir, { recursive: true });
+  const pin = 'c'.repeat(64);
+  const entry = path.join(dir, 'resident', 'a'.repeat(64), 'src', 'companion-main.mjs');
+  const nodeExe = path.join(dir, 'runtime', 'node.exe');
+  fs.mkdirSync(path.dirname(entry), { recursive: true });
+  fs.writeFileSync(entry, '// fixture');
+  fs.writeFileSync(path.join(dir, 'config', 'companion-launch.json'), JSON.stringify({ generation: 1, configSha256: pin, entry, nodeExe }));
+  const journal = path.join(journalDir, 'supervisor.json');
+  const got = ps(`${stubs}
+function Get-CompanionProfileForEvidence { ${q(profile)} }
+function Get-CompanionProcessTree {
+  if (-not $script:ran) { return @{ supervisors=@(); children=@() } }
+  $script:lookCount++
+  $candidate = ${sup(5001)}
+  $candidate.ParentProcessId = 4242
+  $candidate | Add-Member NoteProperty CommandLine ${q(`"${entry}" --config-sha256 ${pin}0 --fixture-private-argv`)}
+  @{ supervisors=@(${sup(4242)}); children=@($candidate) }
+}
+$script:lookCount = 0
+function Start-CompanionTask {
+  $script:ran = $true
+  # Stamp the fake journal from the switch's qualification cutoff.
+  $now = $since.ToString('o')
+  $exits = @(1..55 | ForEach-Object { @{ at=$now; generation=1; exitCode=$_; ranSeconds=0; failure='CHILD_CREATE_FAILED'; password='fixture-private-field' } })
+  @{contract='clued.independent-ci.companion-supervisor/1'; at=$now; pid=4242; sessionId=0; generation=1;
+    lastRefusal='LAUNCH_ACL_OWNER'; exits=$exits; raw='fixture-private-field'} | ConvertTo-Json -Depth 5 -Compress |
+    Set-Content -LiteralPath ${q(journal)}
+}
+function Invoke-CompanionStopAndFallback { Remove-Item -LiteralPath ${q(journal)}; throw 'fixture-private-fallback' }
+${accountSwitch(dir)}
+@{result=$r} | ConvertTo-Json -Depth 6 -Compress`).result;
+  assert.equal(got.failed, 'COMPANION_HEADLESS_QUALIFICATION_FAILED:companion-process');
+  assert.equal(got.fellBack, false);
+  assert.equal(got.manualRecovery, true);
+  assert.ok(got.fallbackError.type);
+  const evidence = got.qualification;
+  assert.ok(evidence.processLooks.length >= 2);
+  assert.equal(evidence.processLooks.length, evidence.looks);
+  for (const look of evidence.processLooks) {
+    assert.equal(look.why, 'companion-process');
+    assert.equal(look.children[0].pid, 5001);
+    assert.equal(look.children[0].parentPid, 4242);
+    assert.equal(look.children[0].configSha256Matches, false);
+    assert.equal(look.children[0].entryMatches, true);
+  }
+  assert.deepEqual(evidence.launch, { generation: 1, configSha256: pin, entry, nodeExe });
+  assert.equal(evidence.supervisor.lastRefusal, 'LAUNCH_ACL_OWNER');
+  assert.deepEqual(evidence.supervisor.exits.map(x => x.exitCode), Array.from({ length: 50 }, (_, i) => i + 6));
+  assert.equal(evidence.supervisor.exits[0].failure, 'CHILD_CREATE_FAILED');
+  assert.equal(evidence.task.lastTaskResult, 0);
+  assert.equal(evidence.startupPaths.find(x => x.name === 'entry').status, 'STARTUP_ACL_READ');
+  assert.equal(evidence.startupPaths.find(x => x.name === 'runtime\\node.exe').status, 'STARTUP_PARENT_UNAVAILABLE');
+  assert.doesNotMatch(JSON.stringify(got), /fixture-private/);
+});
+
+test('监管日志拒绝旧轮记录及指向另一文件的硬链接', opts, () => {
+  const profile = root('q8');
+  const journal = path.join(profile, 'AppData', 'Local', 'CluedIndependentCI', 'supervisor.json');
+  const alias = path.join(profile, 'other.json');
+  fs.mkdirSync(path.dirname(journal), { recursive: true });
+  fs.writeFileSync(journal, JSON.stringify({
+    contract: 'clued.independent-ci.companion-supervisor/1',
+    at: '2026-11-28T00:00:00.0000000Z',
+    lastRefusal: 'SUPERVISOR_OLD_ATTEMPT',
+  }));
+  fs.linkSync(journal, alias);
+  const got = ps(`
+function Get-CompanionProfileForEvidence { ${q(profile)} }
+$since = [DateTimeOffset]'2026-11-28T01:00:00Z'
+$linked = Get-CompanionSupervisorEvidence 'S-1-5-21-1-2-3-1001' $since
+Remove-Item -LiteralPath ${q(alias)}
+$stale = Get-CompanionSupervisorEvidence 'S-1-5-21-1-2-3-1001' $since
+@{ linked=$linked; stale=$stale } | ConvertTo-Json -Depth 5 -Compress`);
+  assert.equal(got.linked.status, 'SUPERVISOR_JOURNAL_UNREADABLE');
+  assert.equal(got.stale.status, 'SUPERVISOR_JOURNAL_STALE');
+  assert.doesNotMatch(JSON.stringify(got), /SUPERVISOR_OLD_ATTEMPT/);
 });
 
 test('Q3: rearm prints the switch\'s result at the depth the evidence was checked at', opts, () => {

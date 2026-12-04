@@ -88,6 +88,7 @@ export async function main(argv = process.argv.slice(2), ports = {}) {
   const versions = () => readVersionState({ root, policy, policySha256: values['policy-sha256'], clock });
   const engine = new WindowsEngine({
     node: policy.node, nodeProfileSha256: policy.nodeProfileSha256, versions: async () => (await versions()).view,
+    handoffTrainWork: ports.handoffTrainWork,
     run: (a, o) => runner.run(a, o), busy: () => runner.busy, companionMailbox: mailbox, sleep, clock,
     // DESIGN §41.2: stages 1 and 8 learn the installed train.enabled through the stage directory (train-mode.json).
     trainMode: installedTrainMode(policy),
@@ -115,7 +116,8 @@ export async function main(argv = process.argv.slice(2), ports = {}) {
   const status = new StatusBoard({ clock });
   // Stage timings survive a restart (status /8): the previous snapshot's finished and resting batches and stage-10 rounds are read back, each re-checked.
   try { status.restoreTiming(JSON.parse((await readBounded(path.join(state, STATUS_FILE), STATUS_MAX_BYTES, 'STATUS_REFUSED')).toString('utf8')).timing); } catch { /* none, or unreadable: start empty */ }
-  const statusTimer = startStatusTimer({ board: status, file: new StatusFile(path.join(state, STATUS_FILE)) });
+  const statusTimer = startStatusTimer({ board: status, file: new StatusFile(path.join(state, STATUS_FILE), { windowsHost: path.join(root, 'bin', 'ResidentServiceHost.exe') }),
+    report: event => receipts.append('status-write', event) });
   await statusTimer.flush();
   // The executor's own run queue (phase 2, step 1; DESIGN §17): state\queue\queue.json, a view the ledger overrules.
   const queue = await RunQueue.open(path.join(state, 'queue'), clock);
@@ -227,6 +229,10 @@ export async function serviceLoop({ exec, lock, sleep, once = false, stopRequest
       await acknowledgeStop();
       return 0;
     }
+    if (await selfPull?.holdingIdle?.()) {
+      await sleep(1_000);
+      continue;
+    }
     let result;
     try {
       result = await exec.tick({ betweenBatchesRunning: between !== null });
@@ -241,6 +247,7 @@ export async function serviceLoop({ exec, lock, sleep, once = false, stopRequest
       const quiet = result.state === 'IDLE' || (result.state === 'DEFERRED' && result.reason === NODE_DEFERRALS.STANDBY);
       const idle = quiet && result.immediate !== true ? await upgradeIdle().catch(() => null) : null;
       selfPull.tick(idle);
+      await selfPull.confirmIdle?.(idle);
     }
     // Between batches only (a tick runs at most one batch step): archive retention, the 50 GB and the C: reminders, at most hourly
     // (DESIGN §7.3, §35). Without a companion heartbeat nothing is asked of the companion, so this never waits for its timeout.

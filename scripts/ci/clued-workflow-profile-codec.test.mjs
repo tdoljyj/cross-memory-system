@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {restoreRetiredEntries} from './fixtures/retired-gated-proof-catalogue.mjs';
+import {restoreRetiredEntries,retiredProfilesRaw,PR_ERA_CATALOGUE_COMMIT,PR_ERA_REQUIRED_TESTS} from './fixtures/retired-gated-proof-catalogue.mjs';
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import os from 'node:os';
@@ -38,8 +38,10 @@ test('all original sources and complete successors roundtrip without losing byte
   assert.deepEqual(decoded,semantic);
   assert.equal(wire.schema,'clued.gated-proof-profiles/3');
   assert.equal(decoded.schema,'clued.gated-proof-profiles/2');
-  assert.equal(sources(decoded).length,55);
-  // The original catalogue still registered the ten workflows deleted later; restore them before comparing it.
+  // Task b89cb5ae deleted the two required-tests entries (one Source each) when 丁′ made them main and S push workflows.
+  assert.equal(sources(decoded).length,53);
+  // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
+  // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
   assert.equal(restoreRetiredEntries(original,oldRoles).length,10);
   assert.equal(sources(original).length,75);
@@ -47,8 +49,9 @@ test('all original sources and complete successors roundtrip without losing byte
   // Resident ADR 0032 step 2: the Windows side of the required tests is a later, additive Source with one primary.
   // The current Source exports the trusted base from the local candidate object store (Task 04f9b91b).
   const WINDOWS='.github/workflows/clued-required-tests-windows.yml';
-  const WINDOWS_BLOB=workflowBlob(fs.readFileSync(new URL('../../'+WINDOWS,import.meta.url),'utf8'));
-  assert.equal(original.workflows[WINDOWS].workflow_blob,WINDOWS_BLOB);assert.deepEqual(original.workflows[WINDOWS].primary_ids,['ci-suites-windows']);
+  // 丁′ (Decision 3ba39ac0): the live Windows workflow only main and S pushes start is no PR CI; its last Source is the PR-era one.
+  const WINDOWS_BLOB=original.workflows[WINDOWS].workflow_blob;
+  assert.equal(WINDOWS_BLOB,PR_ERA_REQUIRED_TESTS[WINDOWS]);assert.deepEqual(original.workflows[WINDOWS].primary_ids,['ci-suites-windows']);
   assert.equal(Object.hasOwn(original.workflows[WINDOWS],'execution_mode'),false);delete original.workflows[WINDOWS];
   const G4='.github/workflows/clued-g4-database.yml',G4_BLOB='d7876890a4df616fddae675c4d66737a70eb7045';
   assert.equal(original.workflows[G4].accepted_sources.filter(source=>source.workflow_blob===G4_BLOB).length,1);
@@ -90,7 +93,7 @@ test('all original sources and complete successors roundtrip without losing byte
   assert.equal(roleDefinitionDigest(original),'9d6b910708b3d447bde534d883d0d6ca27a3a62ee42c9bc422abaa0951487a42');
   delete oldRoles.workflows[REQUIRED_TESTS_SOURCE.file];
   assert.deepEqual(oldRoles.workflows[WINDOWS].sources[WINDOWS_BLOB].map(role=>[role.job_id,role.definition_sha256]),
-    [['ci-suites-windows','bc032f2225f9efc593770491dca2790a7beccfd81c95e85276e74860cede23bd']]);
+    [['ci-suites-windows','33451d0e5e3cc561d4b33ac2530087efe60b3e4f8f2c2db7382ce42d2a46b195']]);
   delete oldRoles.workflows[WINDOWS];
   assert.ok(oldRoles.workflows[G4].sources[G4_BLOB]);
   delete oldRoles.workflows[G4].sources[G4_BLOB];
@@ -164,7 +167,8 @@ test('/3 rejects mixed, omitted, unknown, noncanonical and malformed source repr
 });
 
 test('the new mode field is admitted only for the full exact required-tests Source projection',()=>{
-  const semantic=read(),wire=encodeWorkflowProfiles(semantic);
+  // 丁′ (Decision 3ba39ac0): the compound Source is registered only in the last PR-era catalogue (task b89cb5ae).
+  const semantic=parseWorkflowProfiles(retiredProfilesRaw(PR_ERA_CATALOGUE_COMMIT)),wire=encodeWorkflowProfiles(semantic);
   assert.equal(registeredWorkflowSource(wire,REQUIRED_TESTS_SOURCE.file,REQUIRED_TESTS_SOURCE.workflow_blob).passed,true);
   for(const edit of [
     p=>p.execution_mode='alternative',p=>p.workflow_blob='a'.repeat(40),p=>p.source_sha256='b'.repeat(64),

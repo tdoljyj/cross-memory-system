@@ -33,6 +33,39 @@ test('incident: the merged front still holds the queue and the three open heads 
   assert.equal(queueStall({ ...status, recent: [{ at: NOW - 15 * MIN }] }, pulls, NOW)?.code, 'TRAIN_NOT_ON');
 });
 
+// 合并排队页（apps/clued-cloud/app/merge-queue/page.tsx#renderResidentStatus）读的就是这份上报视图：
+// “排队”一段 view.pending 为空才写“现在没有 PR 在排队。”；车头一行只看 view.train.last.front（“车头（持有合并位）：PR #n”）。
+// 有节点队列数据时：页面要列得出排队的 PR，并看得见车头。
+test('有节点队列数据时合并排队页不再显示“没有 PR”，且看得见车头', async () => {
+  const { queueReport } = await queue();
+  const statusBoard = new StatusBoard({ clock: () => NOW });
+  statusBoard.setState('RUNNING');
+  statusBoard.setCurrent({ pr: 1367, headSha: head(1367), baseSha: head(1), key: 'a'.repeat(12), attempt: 1, stage: 2 });
+  const raw = statusBoard.snapshot();
+  const status = parseStatus(Buffer.from(JSON.stringify({ ...raw,
+    node: { name: 'turing', mode: 'ACTIVE', source: 'a'.repeat(12) },
+    current: { ...raw.current, since: new Date(NOW - 20 * MIN).toISOString(), stageSince: new Date(NOW - 3 * MIN).toISOString() },
+    pending: [{ pr: 1368, headSha: head(1368), state: 'QUEUED', position: 1, deferred: 'SAFE_POINT_READMISSION', since: new Date(NOW - 10 * MIN).toISOString() },
+      { pr: 1369, headSha: head(1369), state: 'WAITING', position: null, deferred: 'UNEXECUTED_COOLDOWN', since: new Date(NOW - 5 * MIN).toISOString() }],
+    train: { enabled: 'on', last: { at: new Date(NOW - MIN).toISOString(), mode: 'on', wouldDo: 'OPEN_FRONT_BATCH', decision: 'TRAIN_FRONT_BATCH_RUNNING',
+      onDuty: true, front: { pr: 1367, headSha: head(1367) } } } })));
+  const view = queueReport({ status, pulls: [], now: NOW });
+  // 页面只读 contract 为 clued.merge-queue-node-view/1 的上报（page.tsx#parseResidentQueue），否则只说“还没有上报队列视图”。
+  assert.equal(view.contract, 'clued.merge-queue-node-view/1');
+  // “排队”一段：有排队数据就是列表，不再是“现在没有 PR 在排队。”
+  assert.deepEqual(view.pending.map(row => [row.pr, row.position]), [[1368, 1], [1369, null]]);
+  assert.ok(view.pending.every(row => row.holdText && row.holdText.length > 0), '排队行各带等待原因');
+  const pageQueueLine = view.pending.length ? '<ol>' : '现在没有 PR 在排队。';
+  assert.equal(pageQueueLine, '<ol>', '有节点队列数据时合并排队页不再显示“没有 PR”');
+  // 车头一行只看 view.train.last.front（page.tsx: const train = view?.train.last; train?.front ? "车头（持有合并位）：PR #…"）。
+  assert.equal(view.train.last?.front?.pr ?? null, 1367, '合并排队页看得见车头');
+  assert.equal(view.train.last?.mode ?? null, 'on');
+  const pageFrontLine = view.train.last?.front ? `车头（持有合并位）：PR #${view.train.last.front.pr}` : '现在没有车头';
+  assert.equal(pageFrontLine, '车头（持有合并位）：PR #1367');
+  // “正在跑”一段读 view.current（车头批次）。
+  assert.deepEqual([view.current?.pr ?? null, view.current?.stage ?? null, view.current?.stageName ?? null], [1367, 2, 'gitleaks 扫描']);
+});
+
 test('hard pause is yellow immediately and turns red at 30 minutes with work', async () => {
   const { queueStall } = await queue();
   const status = board({ paused: true, executor: { state: 'PAUSED', since: NOW - 30 * MIN } });
@@ -164,14 +197,16 @@ test('a throwing queue transport cannot prevent the production heartbeat and PR 
     transport: async ({ payload }) => { seen.push(payload.action); return { ok: true, autoHandovers: [] }; } });
   const { poller, lanes } = advisoryLanes({ advisory: runner, pollRunner: runner, clock: () => NOW,
     repo: 'owner/repo', ghExe: 'gh', readStatus, writeTrigger: async () => {},
-    heartbeat: beat, heartbeatRunner: runner, queueReporter,
+    heartbeat: beat, queueReporter,
     renewKeyCheck: async () => {}, retentionNotifier: { step: async () => {} }, pruneOldBundles: async () => {},
     backstop: async () => {}, reporter: { pass: ({ pulls }) => { assert.deepEqual(pulls, [pull(1)]); seen.push('pr'); } } });
   poller.lastPass = { pulls: [pull(1)] };
-  assert.equal(lanes.length, 4);
+  // 主道三条：轮询、咨询（PR 页面）、队列上报。生产心跳不占道（main 合入后由 heartbeat.start() 驱动），单独 step 也照常发出。
+  assert.equal(lanes.length, 3);
   await Promise.all(lanes.slice(1).map(spec => {
     let done = false;
     return lane({ ...spec, stop: () => done, sleep: async () => { done = true; } });
   }));
+  await beat.step();
   assert.deepEqual(seen.sort(), ['ci_node_heartbeat', 'pr', 'queue']);
 });

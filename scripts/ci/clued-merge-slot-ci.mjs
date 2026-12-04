@@ -69,6 +69,7 @@ import {
   withTokenHint,
   gateFindings,
   workflowIsGated,
+  workflowRunsOnlyOnTrustedPushes,
 } from "./clued-work-admission.mjs";
 import { resolveMode } from "./merge-admission-policy.mjs";
 import { normalizePRTaskBinding } from './clued-pr-task-binding.mjs';
@@ -317,7 +318,8 @@ export function ciWorkflows(workspace, readDir = fs.readdirSync, readFile = fs.r
         continue;
       }
       out.set(workflowPath, gitBlobSha(bytes));
-    }else if(ordinarySource(workflowPath,text,bytes))out.set(workflowPath,gitBlobSha(bytes));
+    }else if(workflowRunsOnlyOnTrustedPushes(text))continue; // 丁′: main and S pushes only, never a PR run
+    else if(ordinarySource(workflowPath,text,bytes))out.set(workflowPath,gitBlobSha(bytes));
   }
   return out;
 }

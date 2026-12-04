@@ -252,6 +252,17 @@ function registeredPreBootstrap(document, name, id, classification, context) {
   } catch { return null; }
 }
 
+const LOCAL_CALL = /^\.\/\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml$/;
+function localCallTargetExists(uses, context) {
+  if (!context?.sourceRoot) return false;
+  try {
+    const stat = lstatSync(path.join(context.sourceRoot, uses));
+    return stat.isFile() && !stat.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 export function repositoryTemporaryStorageFindings(document, name, audit, context) {
   const findings = [];
   if (!audit || typeof audit.jobs !== "object") return [`${name}: workflow has no reviewed temporary-data classification`];
@@ -264,7 +275,12 @@ export function repositoryTemporaryStorageFindings(document, name, audit, contex
     const label = `${name}/${id}`;
     if (!classification) { findings.push(`${label}: new job needs temporary-data classification`); continue; }
     if (job.uses) {
-      findings.push(`${label}: reusable workflow needs an explicit source and lifecycle review`);
+      // Task 7ed7aa16: a job that only calls a workflow file of this repository has no runner, steps or temporary data
+      // of its own; the called file's jobs are classified under its own name. Only the exact reviewed call is admitted.
+      if (!(classification.mode === "local-call" && job.uses === classification.calls && LOCAL_CALL.test(job.uses) &&
+          job.steps === undefined && job["runs-on"] === undefined && localCallTargetExists(job.uses, context))) {
+        findings.push(`${label}: reusable workflow needs an explicit source and lifecycle review`);
+      }
       continue;
     }
     const steps = job.steps ?? [];

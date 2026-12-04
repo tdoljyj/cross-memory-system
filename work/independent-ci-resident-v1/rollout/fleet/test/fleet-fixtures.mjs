@@ -3,12 +3,13 @@
 // profile, identity, signer and policy; the fleet record facts shared), installed as generation 1 into a temporary root
 // (upgrader/test/fixtures.mjs installGeneration1), with the companion's roles-public.json copy and fresh version facts.
 // Nothing here touches a real host directory, the network or a secret.
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { selectTree } from '../universal.mjs';
 import { TRUSTED_SOURCE, canonicalBytes } from '../ports.mjs';
 import { PyFloat } from '../pyjson.mjs';
@@ -29,6 +30,16 @@ export async function tempDir(t, prefix = 'fleet') {
   const d = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   t.after(() => fs.rm(d, { recursive: true, force: true, maxRetries: 3 }));
   return d;
+}
+export async function brokerFixture(t) {
+  const out = path.join(await tempDir(t, 'd2broker'), 'broker-fixture.exe');
+  const v2 = path.join(CHECKOUT, 'work', 'actions-hosted-migration', 'independent-ci-v1', 'src', 'resident-v2', 'windows');
+  const files = ['SwapBroker.cs', 'ResidentServiceHost.cs', 'BrokerPureTests.cs'].map(name => path.join(RES, 'windows', name));
+  const sourceV2 = ['ResidentScmV2.cs', 'ScmPidHandshakeV2.cs', 'NodeProfileV2.cs'].map(name => path.join(v2, name));
+  const csc = path.join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+  await promisify(execFile)(csc, ['/nologo', '/noconfig', '/target:exe', '/main:BrokerPureTests', '/r:System.dll', '/r:System.Core.dll',
+    '/r:System.ServiceProcess.dll', '/r:System.Web.Extensions.dll', `/out:${out}`, ...files, ...sourceV2], { windowsHide: true });
+  return out;
 }
 const put = async (file, data) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, data); };
 
@@ -74,9 +85,9 @@ export function fleetFacts() {
   return { sourceAcceptanceRef: randomUUID(), hostQualificationRef: randomUUID(), formalRoles: roles() };
 }
 
-function rolePolicy(role, letter, fleet, installedCi, { toolchainSha = hex(32), resultPublicKeySha256 = hex(32) } = {}) {
+function rolePolicy(role, letter, fleet, installedCi, { toolchainSha = hex(32), resultPublicKeySha256 = hex(32), image = hex(32) } = {}) {
   const p = { schema: 'independent-ci.linux-policy.v3', role, formalEnabled: true, runtimeIdentity: `fixture-${letter}-runtime`, keyId: 'fixture-key', workspaceRoot: '/var/lib/clued-independent-ci/workspaces', runsRoot: '/var/lib/clued-independent-ci/runs',
-    image: `sha256:${hex(32)}`, executionMode: role === 'contract-placement' ? 'node-entry' : 'scanner', dockerExecutable: '/usr/bin/docker', dockerExecutableSha256: hex(32),
+    image: `sha256:${image}`, executionMode: role === 'contract-placement' ? 'node-entry' : 'scanner', dockerExecutable: '/usr/bin/docker', dockerExecutableSha256: hex(32),
     nodeExecutable: '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node', nodeExecutableSha256: toolchainSha, gitExecutable: '/usr/bin/git', gitExecutableSha256: hex(32),
     cpus: new PyFloat(1.5), entryFile: `${TRUSTED_SOURCE}/${ENTRY}`, trustedSourceDirectory: TRUSTED_SOURCE, hostAcceptanceRef: fleet.hostQualificationRef,
     sourceAcceptanceRef: fleet.sourceAcceptanceRef, sourceManifestSha256: installedCi, entrySha256: hex(32), qualificationSha256: hex(32), workerSha256: hex(32),
@@ -92,7 +103,9 @@ function rolePolicy(role, letter, fleet, installedCi, { toolchainSha = hex(32), 
 // companionAccount: the node runs its companion under its own account (install\companion-account.json, the profile's ownerSid).
 // policyContract: the installed policy's contract (default policy.example.json's /7, whose train it keeps; /8 and later carry the fleet's
 // train, policy.mjs FLEET_TRAIN, on: as the nodes in the field do).
-export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAccount = false, heartbeat = false, policyContract = null } = {}) {
+export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAccount = false, heartbeat = false, policyContract = null,
+  recordOverrides = {}, roleImages = {}, recordSourceFiles = sourceFiles(),
+  nodeExe = Buffer.from(`fixture node runtime ${letter}\n`), toolchainSha = hex(32) } = {}) {
   const d = await tempDir(t, `fleetnode${letter}`);
   const profile = profileOf(letter);
   const signer = signerKeys();
@@ -100,12 +113,12 @@ export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAc
     .map(k => [k, randomUUID()]));
   Object.assign(references, { sourceAcceptanceRef: fleet.sourceAcceptanceRef, hostQualificationRef: fleet.hostQualificationRef });
   // the record's controllerNodeSha256 is the installed runtime's (reinstall README section 8); the role policies share the node's toolchain node
-  const nodeExe = Buffer.from(`fixture node runtime ${letter}\n`);
-  const toolchainSha = hex(32), resultPublicKeySha256 = sha(Buffer.from(signer.publicKeyPem, 'ascii'));
+  const resultPublicKeySha256 = sha(Buffer.from(signer.publicKeyPem, 'ascii'));
   const inputs = recordInputs({ node: profile, formalRoles: fleet.formalRoles, sourceCommit: 'c'.repeat(40), controllerNodeSha256: sha(nodeExe),
     publishableKey: 'sb_publishable_0000000000' }, references, signer);   // the upgrader configuration's shape (a fresh install writes one)
+  Object.assign(inputs, recordOverrides);
   const record = path.join(d, 'record');
-  writeRecord(record, assembleRecord(inputs, sourceFiles()));
+  writeRecord(record, assembleRecord(inputs, recordSourceFiles));
   const policy = JSON.parse(await fs.readFile(path.join(RES, 'config', 'policy.example.json'), 'utf8'));
   Object.assign(policy, { node: profile, nodeProfileSha256: nodeProfileSha256(profile) });
   if (policyContract !== null) policy.contract = policyContract;
@@ -134,7 +147,8 @@ export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAc
   const at = new Date(now).toISOString();
   const copy = {}, factsRoles = {};
   for (const role of ['gitleaks', 'trivy', 'contract-placement']) {
-    const { policy: pb, qualification: qb } = rolePolicy(role, letter, fleet, m.ciSourceManifestSha256, { toolchainSha, resultPublicKeySha256 });
+    const { policy: pb, qualification: qb } = rolePolicy(role, letter, fleet, m.ciSourceManifestSha256,
+      { toolchainSha, resultPublicKeySha256, image: roleImages[role] });
     copy[`${role}.json`] = { sha256: sha(pb), base64: pb.toString('base64') };
     copy[`${role}.qualification.json`] = { sha256: sha(qb), base64: qb.toString('base64') };
     factsRoles[role] = { policySha256: sha(pb), qualificationSha256: sha(qb) };
@@ -153,6 +167,10 @@ export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAc
   // section 41.6a): targets and fingerprints only; current.json pins the receipt's bytes
   const receiptFile = path.join(root, 'install', 'install-receipt.json');
   const receipt = JSON.parse(await fs.readFile(receiptFile, 'utf8'));
+  const supervisor = Buffer.from('offline fixture supervisor');
+  await put(path.join(root, 'bin', 'CluedCompanionSupervisor.exe'), supervisor);
+  receipt.companionSupervisorSha256 = sha(supervisor);
+  receipt.companionSupervisorSourceSha256 = sha(await fs.readFile(new URL('../../../windows/CompanionSupervisor.cs', import.meta.url)));
   receipt.upgradeToken = { target: 'C:\\ProgramData\\CluedIndependentCI\\resident\\secrets\\resident-upgrade.token', placed: true, fingerprint: hex(32) };
   if (heartbeat) receipt.heartbeatToken = { target: 'C:\\ProgramData\\CluedIndependentCI\\resident\\secrets\\heartbeat\\ci-node-heartbeat.token', placed: true, fingerprint: hex(32), bindingId: randomUUID() };
   const receiptBytes = Buffer.from(JSON.stringify(receipt));
@@ -193,7 +211,11 @@ export function runFakeGh(args, env, { fs, path, createHash }) {
   };
   if (env.FAKE_GH_FAIL === '1') return refuse('HTTP 422: fake failure');
   const nth = Number(env.FAKE_GH_FAIL_UPLOAD_NTH || 0);
-  if (nth && args[0] === 'release' && args[1] === 'upload' && log.calls.filter(c => c.args[1] === 'upload').length === nth) return refuse('HTTP 502: fake upload failure');
+  const from = Number(env.FAKE_GH_FAIL_UPLOAD_FROM || 0);
+  if ((nth || from) && args[0] === 'release' && args[1] === 'upload') {
+    const count = log.calls.filter(c => c.args[1] === 'upload').length;
+    if (count === nth || (from > 0 && count >= from)) return refuse('HTTP 502: fake upload failure');
+  }
   if (args[0] === 'release' && args[1] === 'delete-asset') log.assets = log.assets.filter(a => a.name !== args[3]);
   // "gh workflow run ...": recorded only (the release workflow's fleet-accept mode, PLAN-accept-binding-20261125); the state's workflowFail: gh refuses it
   if (args[0] === 'workflow' && log.workflowFail) return refuse('HTTP 403: Resource not accessible by integration');
@@ -220,7 +242,10 @@ export function runFakeGh(args, env, { fs, path, createHash }) {
     if (log.commitMissing === 'fail') return refuse('error connecting to api.github.com');
     stdout = JSON.stringify({ sha: args[1].split('/').pop() });
   }
-  if (args[0] === 'release' && args[1] === 'view') stdout = JSON.stringify({ url: 'https://github.com/' + args[args.indexOf('--repo') + 1] + '/releases/tag/' + args[2], tagName: args[2], assets: assetsOf(args[2]).map(a => ({ name: a.name, size: a.size })) });
+  // the state's digests: true answers each asset's digest as gh 2.97.0 does ("sha256:<hex>" of the stored bytes); digestOf[<name>] replaces
+  // that one (null: GitHub reports none for it)
+  const digestOf = a => !log.digests ? {} : { digest: log.digestOf && a.name in log.digestOf ? log.digestOf[a.name] : 'sha256:' + a.sha256 };
+  if (args[0] === 'release' && args[1] === 'view') stdout = JSON.stringify({ url: 'https://github.com/' + args[args.indexOf('--repo') + 1] + '/releases/tag/' + args[2], tagName: args[2], assets: assetsOf(args[2]).map(a => ({ name: a.name, size: a.size, ...digestOf(a) })) });
   if (args[0] === 'release' && args[1] === 'download') {
     const name = args[args.indexOf('--pattern') + 1], dir = args[args.indexOf('--dir') + 1];
     if (env.FAKE_GH_FAIL_DOWNLOAD === name) return refuse('net/http: TLS handshake timeout');

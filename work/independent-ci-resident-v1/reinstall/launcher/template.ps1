@@ -36,7 +36,7 @@ elevated Windows PowerShell 5.1 started with no profile loaded. Without -RunAppr
 Every stop writes the raw values to W\launch (terminal.json detail and the *-report.json files).
 #>
 [CmdletBinding()]
-param([switch]$RunApprovedInstall,[switch]$CompanionMaintenance)
+param([switch]$RunApprovedInstall,[switch]$CompanionMaintenance,[switch]$DebugRetry,[string]$DebugDiagnosticsScript,[string]$DebugLaunchId)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 # The launcher's own monotonic clock (Windows PowerShell 5.1 has no TickCount64): every step line's ms is read from it, and a
@@ -49,11 +49,24 @@ $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
 #PINS#
 #endregion pins
 if ($DraftOnly) { '{"status":"DRAFT_NOT_APPROVED"}'; return }   # P2
+if ($DebugRetry -and (-not $FleetDebugFirstInstall -or $CompanionMaintenance)) { throw 'FLEET_DEBUG_LAUNCH_REFUSED' }
+if ($DebugDiagnosticsScript -and (-not $DebugRetry -or
+    $DebugDiagnosticsScript -notmatch '\AC:\\Windows\\Temp\\cb-[a-f0-9]{32}\\tree\\work\\independent-ci-resident-v1\\rollout\\fleet\\bootstrap\.ps1\z')) {
+  throw 'FLEET_DEBUG_LAUNCH_REFUSED'
+}
+if ($DebugLaunchId -and (-not $DebugRetry -or $DebugLaunchId -cnotmatch '^[a-f0-9]{32}$')) { throw 'FLEET_DEBUG_LAUNCH_REFUSED' }
 
 #region generic
 $PS = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $Sc = 'C:\Windows\System32\sc.exe'
 $Out = $LaunchOutPin   # F1: fresh per generation, never reused
+$DebugLinuxCheckpoint = $null
+if ($DebugRetry) {
+  $prepare = Split-Path -Parent $LaunchOutPin
+  $DebugLinuxCheckpoint = Join-Path $prepare 'debug-linux.json'
+  $Out = if ($DebugLaunchId) { Join-Path $prepare ('launch-debug-' + $DebugLaunchId) }
+    else { $LaunchOutPin + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8) }
+}
 $PackageRoot = $PackageRootPin   # P1: pinned package directory
 $Spool = 'C:\ProgramData\CluedIndependentCI\formal-spool'
 $ResidentRoot = 'C:\ProgramData\CluedIndependentCI\resident'
@@ -95,6 +108,7 @@ $CarryParent = 'C:\ProgramData\CluedIndependentCI'   # the carried tokens' direc
 $CarriedTokens = [ordered]@{ directory = $null; tokens = @(); removed = $null; removeError = $null }
 # The generic node package: armed while a stop would leave the node exactly as the W1 pause found it (see Restore-W1Pause).
 $W1Restore = [ordered]@{ armed = $false; result = $null }   # the generic node package: the carried-over token copies (never their content)
+$CompanionTaskRestore = [ordered]@{ disabled = [Collections.Generic.List[object]]::new(); restart = $false; uninstallStarted = $false }
 $ChildEnv = [ordered]@{
   SystemRoot = 'C:\Windows'; windir = 'C:\Windows'; SystemDrive = 'C:'; ComSpec = 'C:\Windows\System32\cmd.exe'
   PATH = 'C:\Windows\System32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0'
@@ -110,6 +124,13 @@ $ChildEnv = [ordered]@{
 function Sha256Bytes([byte[]]$b) { $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash($b))).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose() } }
 function Write-New([string]$path, [byte[]]$bytes) { $f = [IO.File]::Open($path, 'CreateNew', 'Write', 'None'); try { $f.Write($bytes, 0, $bytes.Length); $f.Flush($true) } finally { $f.Dispose() } }
 function Write-Json([string]$name, $obj) { Write-New (Join-Path $Out $name) ($U8.GetBytes(($obj | ConvertTo-Json -Depth 8))) }
+function Get-FleetDebugLauncherTerminal([string]$diagnosticsScript, [string]$terminalText, $failure) {
+  # The debug bootstrap supplies the script from its verified protected tree.
+  . $diagnosticsScript
+  $terminal = Get-LastJsonLine $terminalText
+  $terminal['error'] = Get-FleetDebugErrorDetails $failure
+  ConvertTo-JsonLine (ConvertTo-FleetDebugDiagnostic $terminal) -Progress
+}
 function Get-Key($d, [string]$k) {
   if ($null -eq $d -or $d -isnot [Collections.IDictionary]) { return $null }
   $has = if ($d.PSObject.Methods['ContainsKey']) { $d.ContainsKey($k) } else { $d.Contains($k) }   # generic Dictionary / OrderedDictionary
@@ -199,6 +220,7 @@ function Invoke-Child([string]$name, [string]$file, [string[]]$argList) {
   $psi.EnvironmentVariables.Clear()
   foreach ($k in $ChildEnv.Keys) { $psi.EnvironmentVariables[$k] = $ChildEnv[$k] }
   $p = [Diagnostics.Process]::Start($psi)
+  if ($name -ceq 'uninstall') { $CompanionTaskRestore.uninstallStarted = $true }
   $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
   $p.WaitForExit()
   $r = [pscustomobject]@{ exit = $p.ExitCode; stdout = $o.Result; stderr = $e.Result }
@@ -208,12 +230,301 @@ function Invoke-Child([string]$name, [string]$file, [string[]]$argList) {
 }
 
 function Assert-CiInstallBaseline([string]$ciRoot) {
+  if (Get-Variable FleetCiConnectionB64 -ValueOnly -ErrorAction SilentlyContinue) {
+    if (-not (Get-Variable ContinueAfterInstallFrom -ValueOnly -ErrorAction SilentlyContinue)) { Assert-FleetCiConnection $ciRoot }
+    return
+  }
   $file = Join-Path $ciRoot 'secrets\ci-admission.connection.json'
   try { [void][IO.File]::GetAttributes($file) }
   catch [IO.FileNotFoundException] { return }
   catch [IO.DirectoryNotFoundException] { return }
   catch { throw 'CI_CONNECTION_RECORD_REFUSED' }
   throw 'CI_CONNECTION_REINSTALL_BASELINE_REQUIRED'
+}
+
+function Get-FleetCiPlan {
+  (New-Object Text.UTF8Encoding($false,$true)).GetString([Convert]::FromBase64String($FleetCiConnectionB64)) | ConvertFrom-Json
+}
+function Get-FleetCiProofPath {
+  if ($FleetPlanSha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'FLEET_CI_CONNECTION_PLAN_REFUSED' }
+  Join-Path $CarryParent ('reinstall-ci-' + $FleetPlanSha256 + '.json')
+}
+function Read-FleetCiVerifyHelpers {
+  $held = $Staged['verify-resident.ps1']
+  $file = if ($Stage) { Join-Path $Stage 'verify-resident.ps1' } else { Join-Path $PackageRoot $held[0] }
+  $bytes = [IO.File]::ReadAllBytes($file)
+  if ((Sha256Bytes $bytes) -cne $held[1]) { throw 'VERIFY_SCRIPT_NOT_AS_REVIEWED' }
+  $tk = $null; $er = $null
+  $ast = [Management.Automation.Language.Parser]::ParseInput($U8.GetString($bytes).TrimStart([char]0xfeff), [ref]$tk, [ref]$er)
+  $want = @('Sha256Text','Get-EffectiveCiPrincipal','Test-SecretFileSecurity','Test-SecretAclChain','Get-SecretPathState','Get-SecretFileState',
+    'Read-CiPrivateBytes','Get-CiAdmissionTokenPin','Read-CiReinstallSnapshot','Assert-CiRenewalIdle','Assert-CiReinstallBrokerStopped',
+    'Read-CiReinstallEvidence','Read-CiReinstallProof')
+  $defs = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $want -ccontains $n.Name }, $false))
+  $admin = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$SecretAdmins' }, $false))
+  if ($er.Count -or $defs.Count -ne $want.Length -or $admin.Count -ne 1) { throw 'VERIFY_CI_HELPERS_NOT_AS_REVIEWED' }
+  foreach ($fn in @($admin) + @($defs)) { $fn.Extent.Text }
+}
+function Assert-CiReinstallServicePins($installation) {
+  if ($null -eq $installation) { throw 'CI_CONNECTION_SERVICE_PINS_REFUSED' }
+  $fields = $installation.PSObject.Properties.Name
+  if ($fields -cnotcontains 'supabaseUrl' -or $fields -cnotcontains 'publishableKey' -or $fields -cnotcontains 'scope' -or
+      $installation.supabaseUrl -cnotmatch '^https://[a-z0-9]+\.supabase\.co\z' -or
+      $installation.publishableKey -cnotmatch '^sb_publishable_[A-Za-z0-9_-]+\z' -or
+      $installation.scope -cnotmatch '^(global|project:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\z') {
+    throw 'CI_CONNECTION_SERVICE_PINS_REFUSED'
+  }
+}
+function Confirm-CiReinstallServer([string]$ciRoot, $installation, $snapshot) {
+  Assert-CiReinstallServicePins $installation
+  $raw = Read-CiPrivateBytes (Join-Path $ciRoot 'secrets\ci-admission.token') $ControllerSid
+  try {
+    if ((Get-CiAdmissionTokenPin $raw) -cne $snapshot.record.tokenPinSha256) { throw 'ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED' }
+    # The RPC hash is credential material. Keep it inside this request and replace transport errors with fixed codes.
+    $request = @{
+      Uri = $installation.supabaseUrl + '/rest/v1/rpc/clued_ci_connection_self_v1'
+      Method = 'Post'; ContentType = 'application/json'; MaximumRedirection = 0; TimeoutSec = 15; UseBasicParsing = $true
+      Headers = @{ apikey = $installation.publishableKey }
+      Body = (@{ p_token_hash = (Get-CiAdmissionTokenPin $raw -ConnectionProof); p_input = @{ scope = $installation.scope } } | ConvertTo-Json -Compress)
+    }
+    try { $reply = Invoke-RestMethod @request }
+    catch {
+      $response = $_.Exception.PSObject.Properties['Response']
+      if ($response -and $response.Value -and [int]$response.Value.StatusCode -in @(401,403)) { throw 'CI_CONNECTION_REVOKED' }
+      throw 'CI_CONNECTION_SERVICE_UNAVAILABLE'
+    } finally { $request.Clear() }
+  } finally { [Array]::Clear($raw,0,$raw.Length) }
+  $expiry = [DateTimeOffset]::MinValue
+  $connection = $snapshot.connection
+  try {
+    $node = $reply.node
+    if ($reply.status -cne 'ok' -or $reply.contract -cne 'clued.ci.connection-self/1' -or $reply.binding_id -cne $connection.bindingId -or
+        $null -eq $node -or $node.name -cne $NodeName -or $node.node_id -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z' -or
+        $node.identity_fingerprint -cnotmatch '^[0-9a-f]{64}\z' -or $node.state -cnotin @('active','draining') -or
+        $node.rebind_receipt_id -cne $connection.rebindReceiptId -or
+        -not [DateTimeOffset]::TryParse([string]$reply.connection_expires_at, [ref]$expiry) -or $expiry -le [DateTimeOffset]::UtcNow) {
+      throw 'CI_CONNECTION_SERVER_EVIDENCE_REFUSED'
+    }
+    $generation = $node.binding_generation
+  } catch { throw 'CI_CONNECTION_SERVER_EVIDENCE_REFUSED' }
+  if (($generation -isnot [int] -and $generation -isnot [long]) -or $generation -ne $connection.bindingGeneration) {
+    throw 'CI_CONNECTION_GENERATION_CHANGED'
+  }
+  [pscustomobject]@{ nodeId = $node.node_id; identityFingerprint = $node.identity_fingerprint; expiresAt = $expiry }
+}
+function Read-FleetCiCandidate {
+  $bytes = [IO.File]::ReadAllBytes((Join-Path $PackageRoot 'package-manifest.json'))
+  if ((Sha256Bytes $bytes) -cne $PackageManifestSha256) { throw 'REVIEWED_PACKAGE_CHANGED' }
+  $package = $Strict8.GetString($bytes) | ConvertFrom-Json
+  if ($package.nodeIdentitySha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'CI_CONNECTION_CANDIDATE_IDENTITY_REFUSED' }
+  $entry = @($package.files | Where-Object { $_.target -ceq 'record\installation.json' })
+  if ($entry.Count -ne 1 -or $entry[0].path -cnotmatch '^[A-Za-z0-9._-]+(?:[\\/][A-Za-z0-9._-]+)*\z' -or
+      $entry[0].path -match '(^|[\\/])\.\.?([\\/]|$)') { throw 'CI_CONNECTION_CANDIDATE_INSTALLATION_REFUSED' }
+  $file = Join-Path $PackageRoot $entry[0].path
+  $installation = Read-FleetFileChecked ([IO.Path]::GetDirectoryName($file)) ([IO.Path]::GetFileName($file)) 262144
+  if (-not $installation -or (Sha256Bytes $installation) -cne $entry[0].sha256) { throw 'CI_CONNECTION_CANDIDATE_INSTALLATION_REFUSED' }
+  [pscustomobject]@{ identitySha256 = $package.nodeIdentitySha256; installationSha256 = $entry[0].sha256
+    installation = ($Strict8.GetString($installation) | ConvertFrom-Json) }
+}
+function Get-FleetCiProofPin {
+  $sha = Get-Variable ContinueCiProofSha256 -ValueOnly -ErrorAction SilentlyContinue
+  if (-not $sha) { $sha = Get-Variable FleetCiProofSha256 -Scope Script -ValueOnly -ErrorAction SilentlyContinue }
+  if ($sha -cnotmatch '^[0-9a-f]{64}$') { throw 'CI_CONNECTION_PROTECTED_PROOF_REQUIRED' }
+  $sha
+}
+function Assert-FleetCiSameProof($prior, $current) {
+  if ($prior.connection.recordSha256 -cne $current.connection.recordSha256) { throw 'CI_CONNECTION_GENERATION_CHANGED' }
+  if ($prior.nodeId -cne $current.nodeId -or $prior.identityFingerprint -cne $current.identityFingerprint) { throw 'CI_CONNECTION_SERVER_NODE_CHANGED' }
+}
+function Get-FleetCiVerified([string]$ciRoot, [string]$keptRoot, $priorProof) {
+  foreach ($source in Read-FleetCiVerifyHelpers) { . ([scriptblock]::Create($source)) }
+  $plan = Get-FleetCiPlan
+  if ($plan.receiptSha256 -cne $InstalledReceiptSha256) { throw 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED' }
+  $oldRoot = $ResidentRoot
+  if (-not [IO.Directory]::Exists($oldRoot)) {
+    if (-not $keptRoot) { $keptRoot = Get-Variable ContinueKeptRoot -ValueOnly -ErrorAction SilentlyContinue }
+    if (-not $keptRoot -or [IO.Path]::GetDirectoryName($keptRoot) -cne $ciRoot -or
+        [IO.Path]::GetFileName($keptRoot) -cnotmatch '^resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}$') {
+      throw 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED'
+    }
+    $oldRoot = $keptRoot
+  }
+  if ($priorProof -and $oldRoot -ceq $ResidentRoot) { throw 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED' }
+  if (([IO.File]::GetAttributes($oldRoot) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED' }
+  Assert-CiRenewalIdle $ciRoot $oldRoot
+  $receipt = Read-FleetFileChecked (Join-Path $oldRoot 'install') 'install-receipt.json' 1048576
+  if (-not $receipt -or (Sha256Bytes $receipt) -cne $InstalledReceiptSha256) { throw 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED' }
+  $old = $Strict8.GetString($receipt) | ConvertFrom-Json
+  $currentBytes = Read-FleetFileChecked (Join-Path $oldRoot 'upgrade') 'current.json' 262144
+  if (-not $currentBytes) { throw 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED' }
+  $current = $Strict8.GetString($currentBytes) | ConvertFrom-Json
+  if ($current.installReceiptSha256 -cne $InstalledReceiptSha256 -or $current.packageManifestSha256 -cne $old.packageManifestSha256) {
+    throw 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED'
+  }
+  # The renewal observation only selected the Binding for the unprivileged plan.
+  # Recheck the protected record and server below; a new observation can arrive
+  # without any connection change, including between Linux B and continuation.
+  $installation = Read-FleetFileChecked (Join-Path $oldRoot 'record') 'installation.json' 262144
+  if (-not $installation -or (Sha256Bytes $installation) -cne $old.installationSha256 -or $old.nodeIdentitySha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED' }
+  $candidate = Read-FleetCiCandidate
+  $oldInstallation = $Strict8.GetString($installation) | ConvertFrom-Json
+  Assert-CiReinstallServicePins $oldInstallation
+  Assert-CiReinstallServicePins $candidate.installation
+  if ($oldInstallation.supabaseUrl -cne $candidate.installation.supabaseUrl -or $oldInstallation.scope -cne $candidate.installation.scope) {
+    throw 'CI_CONNECTION_SERVICE_PINS_REFUSED'
+  }
+  if ($priorProof -and ($old.nodeIdentitySha256 -cne $priorProof.oldIdentitySha256 -or $old.installationSha256 -cne $priorProof.oldInstallationSha256 -or
+      $candidate.identitySha256 -cne $priorProof.newIdentitySha256 -or $candidate.installationSha256 -cne $priorProof.newInstallationSha256)) {
+    throw 'CI_CONNECTION_PROOF_CHANGED'
+  }
+  $expected = if ($priorProof) { $priorProof.connection } else { $plan }
+  $snap = Read-CiReinstallSnapshot $ciRoot $ControllerSid $old.nodeIdentitySha256 $expected
+  $endpoint = if ($priorProof) { $candidate.installation } else { $oldInstallation }
+  $remote = Confirm-CiReinstallServer $ciRoot $endpoint $snap
+  $newRecord = [ordered]@{}
+  foreach ($entry in $snap.record.PSObject.Properties) { $newRecord[$entry.Name] = $entry.Value }
+  $newRecord['baseNodeIdentitySha256'] = $candidate.identitySha256
+  $proof = [ordered]@{ contract = 'clued.independent-ci.ci-reinstall-proof/1'; fleetPlanSha256 = $FleetPlanSha256; packageManifestSha256 = $PackageManifestSha256
+    plan = $plan; connection = $snap.connection; oldIdentitySha256 = $old.nodeIdentitySha256; newIdentitySha256 = $candidate.identitySha256
+    oldInstallationSha256 = $old.installationSha256; newInstallationSha256 = $candidate.installationSha256
+    newRecordSha256 = (Sha256Text ($newRecord | ConvertTo-Json -Compress)); nodeId = $remote.nodeId; identityFingerprint = $remote.identityFingerprint }
+  if ($priorProof) { return [pscustomobject]@{ proof = $proof; expiresAt = $remote.expiresAt } }
+  $proof
+}
+function Assert-FleetCiConnection([string]$ciRoot) {
+  $snap = Get-FleetCiVerified $ciRoot
+  $prior = Get-Variable VerifiedCiCarry -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+  if ($prior) { Assert-FleetCiSameProof $prior $snap }
+  $script:VerifiedCiCarry = $snap
+}
+function Restore-FleetCiBrokerBeforeLinuxB([bool]$confirmedStopped) {
+  try {
+    if (-not $confirmedStopped) { $confirmedStopped = Wait-Until { $b = Get-ScState 'CluedCISwapBroker'; $b.nativeExit -eq 0 -and $b.state -eq 1 -and $b.pid -eq 0 } 120 }
+    if (-not $confirmedStopped) { throw 'CI_CONNECTION_BROKER_NOT_STOPPED' }
+    $null = & $Sc start CluedCISwapBroker
+    if (-not (Wait-Until { $b = Get-ScState 'CluedCISwapBroker'; $b.nativeExit -eq 0 -and $b.state -eq 4 -and $b.pid -gt 0 } 120)) {
+      throw 'CI_CONNECTION_BROKER_NOT_RESTORED'
+    }
+  } catch { Write-Warning 'CI_CONNECTION_BROKER_NOT_RESTORED' }
+}
+function Write-FleetCiProof([string]$path, [byte[]]$bytes) {
+  $acl = New-Object Security.AccessControl.FileSecurity
+  $acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)')
+  $temp = $path + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
+  try {
+    $handle = New-Object IO.FileStream($temp, [IO.FileMode]::CreateNew, [Security.AccessControl.FileSystemRights]::Write,
+      [IO.FileShare]::None, 4096, [IO.FileOptions]::WriteThrough, $acl)
+    try { $handle.Write($bytes, 0, $bytes.Length); $handle.Flush($true) } finally { $handle.Dispose() }
+    [IO.File]::Move($temp, $path)
+  } finally { [IO.File]::Delete($temp) }
+}
+function Confirm-FleetCiBeforeLinuxB([switch]$AfterLinuxB) {
+  $script:FleetCiStoppedBrokerBeforeB = $false
+  if (-not (Get-Variable FleetCiConnectionB64 -ValueOnly -ErrorAction SilentlyContinue)) { return }
+  $ciRoot = Split-Path -Parent $ResidentRoot
+  $broker = Get-ScState 'CluedCISwapBroker'
+  if ($broker.nativeExit -ne 0 -or $broker.state -notin @(1, 4)) { throw 'CI_CONNECTION_BROKER_NOT_CONFIRMED' }
+  $stoppedHere = $false
+  $confirmedStopped = $false
+  try {
+    if ($broker.state -eq 4 -and -not $AfterLinuxB) {
+      $null = & $Sc stop CluedCISwapBroker
+      $stoppedHere = $LASTEXITCODE -eq 0
+    }
+    if ($AfterLinuxB -and ($broker.state -ne 1 -or $broker.pid -ne 0)) { throw 'CI_CONNECTION_BROKER_NOT_STOPPED' }
+    $confirmedStopped = Wait-Until { $b = Get-ScState 'CluedCISwapBroker'; $b.nativeExit -eq 0 -and $b.state -eq 1 -and $b.pid -eq 0 } 120
+    if (-not $confirmedStopped) { throw 'CI_CONNECTION_BROKER_NOT_STOPPED' }
+    $proof = Get-FleetCiVerified $ciRoot
+    Assert-FleetCiSameProof $script:VerifiedCiCarry $proof
+    $proofPath = Get-FleetCiProofPath
+    $bytes = $U8.GetBytes(($proof | ConvertTo-Json -Depth 5 -Compress))
+    $sha = Sha256Bytes $bytes
+    if ($AfterLinuxB -and $sha -cne (Get-FleetCiProofPin)) { throw 'CI_CONNECTION_PROOF_CHANGED' }
+    if (-not $AfterLinuxB -and -not [IO.File]::Exists($proofPath)) { Write-FleetCiProof $proofPath $bytes }
+    foreach ($source in Read-FleetCiVerifyHelpers) { . ([scriptblock]::Create($source)) }
+    $null = Read-CiReinstallProof $proofPath $ciRoot $proof.plan $PackageManifestSha256 $sha
+    $script:FleetCiProofSha256 = $sha
+    $script:FleetCiStoppedBrokerBeforeB = $stoppedHere
+  } catch {
+    $original = $_
+    if ($stoppedHere) { Restore-FleetCiBrokerBeforeLinuxB $confirmedStopped }
+    throw $original
+  }
+}
+
+function Confirm-FleetCiBeforeApply([string]$keptRoot) {
+  foreach ($source in Read-FleetCiVerifyHelpers) { . ([scriptblock]::Create($source)) }
+  $ciRoot = Split-Path -Parent $ResidentRoot
+  Assert-CiReinstallBrokerStopped $Sc -AllowAbsent
+  $sha = Get-FleetCiProofPin
+  $proof = Read-CiReinstallProof (Get-FleetCiProofPath) $ciRoot (Get-FleetCiPlan) $PackageManifestSha256 $sha
+  $fresh = Get-FleetCiVerified $ciRoot $keptRoot $proof
+  Assert-FleetCiSameProof $proof $fresh.proof
+  if ((Sha256Text ($fresh.proof | ConvertTo-Json -Depth 5 -Compress)) -cne $sha) { throw 'CI_CONNECTION_PROOF_CHANGED' }
+  Assert-CiReinstallBrokerStopped $Sc -AllowAbsent
+  Assert-CiRenewalIdle $ciRoot $keptRoot
+  $now = [DateTimeOffset]::UtcNow
+  $until = $now.AddMinutes(5)
+  if ($fresh.expiresAt -lt $until) { $until = $fresh.expiresAt }
+  if ($until -le $now) { throw 'CI_CONNECTION_SERVER_EVIDENCE_REFUSED' }
+  $apply = [ordered]@{ contract = 'clued.independent-ci.ci-reinstall-apply/1'; phase = 'before-windows-apply'
+    linuxBProofSha256 = $sha; installPlanSha256 = $R5c.applyPlanSha256
+    observedAt = $now.ToString('o'); expiresAt = $until.ToString('o'); serviceExpiresAt = $fresh.expiresAt.ToString('o') }
+  $path = Join-Path $Stage 'ci-reinstall-apply.json'
+  $bytes = $U8.GetBytes(($apply | ConvertTo-Json -Compress))
+  $digest = Sha256Bytes $bytes
+  Write-FleetCiProof $path $bytes
+  $null = Read-CiReinstallEvidence $path $digest
+  [ordered]@{ path = $path; sha256 = $digest }
+}
+
+function Assert-FleetCiInstallPause([string]$requestSha256) {
+  $paused = Read-FleetFileChecked (Join-Path $ResidentRoot 'state') 'PAUSED.json' 262144
+  if ($requestSha256 -cnotmatch '^[0-9a-f]{64}$' -or -not $paused -or
+      (Get-Key (Get-Key (Parse-Json ($Strict8.GetString($paused))) 'source') 'requestSha256') -cne $requestSha256) {
+    throw 'CI_CONNECTION_INSTALL_PAUSE_CHANGED'
+  }
+}
+function Confirm-FleetCiAfterInstall([string]$receiptSha256, [string]$requestSha256) {
+  if (-not (Get-Variable FleetCiConnectionB64 -ValueOnly -ErrorAction SilentlyContinue)) { return }
+  $report = [ordered]@{ phase = 'after-windows-install'; at = [DateTimeOffset]::UtcNow.ToString('o')
+    installReceiptSha256 = $receiptSha256; linuxBProofSha256 = $null; code = $null }
+  try {
+    foreach ($source in Read-FleetCiVerifyHelpers) { . ([scriptblock]::Create($source)) }
+    $ciRoot = Split-Path -Parent $ResidentRoot
+    $report.linuxBProofSha256 = Get-FleetCiProofPin
+    $proof = Read-CiReinstallProof (Get-FleetCiProofPath) $ciRoot (Get-FleetCiPlan) $PackageManifestSha256 $report.linuxBProofSha256
+    Assert-FleetCiInstallPause $requestSha256
+    Assert-CiRenewalIdle $ciRoot
+    if (([IO.File]::GetAttributes($ResidentRoot) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED' }
+    $bytes = Read-FleetFileChecked (Join-Path $ResidentRoot 'install') 'install-receipt.json' 1048576
+    if (-not $bytes -or (Sha256Bytes $bytes) -cne $receiptSha256) { throw 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED' }
+    $actual = $Strict8.GetString($bytes) | ConvertFrom-Json
+    $carry = $actual.ciConnectionReinstall
+    if ($actual.contract -cne 'clued.independent-ci.resident-install-receipt/6' -or
+        $actual.packageManifestSha256 -cne $PackageManifestSha256 -or $actual.nodeIdentitySha256 -cne $proof.newIdentitySha256 -or
+        $actual.installationSha256 -cne $proof.newInstallationSha256 -or $carry.previousInstallReceiptSha256 -cne $proof.connection.receiptSha256 -or
+        $carry.previousRecordSha256 -cne $proof.connection.recordSha256 -or $carry.recordSha256 -cne $proof.newRecordSha256 -or
+        $carry.bindingId -cne $proof.connection.bindingId -or $carry.bindingGeneration -ne $proof.connection.bindingGeneration -or
+        $carry.rebindReceiptId -cne $proof.connection.rebindReceiptId) { throw 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED' }
+    $installation = Read-FleetFileChecked (Join-Path $ResidentRoot 'record') 'installation.json' 262144
+    if (-not $installation -or (Sha256Bytes $installation) -cne $proof.newInstallationSha256) { throw 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED' }
+    $snapshot = Read-CiReinstallSnapshot $ciRoot $ControllerSid $proof.newIdentitySha256 $proof.connection -AfterReanchor
+    if ($snapshot.digest -cne $proof.newRecordSha256) { throw 'CI_CONNECTION_INSTALL_READBACK_CHANGED' }
+    $remote = Confirm-CiReinstallServer $ciRoot ($Strict8.GetString($installation) | ConvertFrom-Json) $snapshot
+    if ($remote.nodeId -cne $proof.nodeId -or $remote.identityFingerprint -cne $proof.identityFingerprint) { throw 'CI_CONNECTION_SERVER_NODE_CHANGED' }
+    Assert-CiRenewalIdle $ciRoot
+    $snapshot = Read-CiReinstallSnapshot $ciRoot $ControllerSid $proof.newIdentitySha256 $proof.connection -AfterReanchor
+    if ($snapshot.digest -cne $proof.newRecordSha256) { throw 'CI_CONNECTION_INSTALL_READBACK_CHANGED' }
+    Assert-FleetCiInstallPause $requestSha256
+    $report.code = 'CI_CONNECTION_INSTALL_CONFIRMED'
+  } catch {
+    $code = $_.Exception.Message
+    if ($code -cnotmatch '^(?:CI_[A-Z0-9_]+|ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED|VERIFY_CI_HELPERS_NOT_AS_REVIEWED|VERIFY_SCRIPT_NOT_AS_REVIEWED)$') { $code = 'CI_CONNECTION_INSTALL_EVIDENCE_REFUSED' }
+    $report.code = $code
+    Write-Json 'ci-connection-after-install.json' $report
+    Stop-Launch $code $report
+  }
+  Write-Json 'ci-connection-after-install.json' $report
 }
 
 function Step-Identity {
@@ -388,9 +699,16 @@ function Test-LeftoversAsPinned($found) {
 }
 # DESIGN section 41.6a: with a configured heartbeat token also -HeartbeatTokenFile (and -HeartbeatBindingId when configured), except
 # -NoHeartbeat: the carry-forward preview before the uninstall, while the old root (and any heartbeat token in it) is still there.
-function Get-InstallArgs([switch]$Apply, [switch]$NoToken, [switch]$NoHeartbeat) {   # r5c: -UpgradeTokenFile unless -NoToken; -Apply with the with-token plan
+function Get-InstallArgs([switch]$Apply, [switch]$NoToken, [switch]$NoHeartbeat, $ciApply) {   # r5c: -UpgradeTokenFile unless -NoToken; -Apply with the with-token plan
   if ($Apply -and $NoHeartbeat) { Stop-Launch 'AFTER_UNINSTALL_PREVIEW_CANNOT_APPLY' $null }
   $a = @('-PackageRoot', $PackageRoot, '-ExpectedPackageManifestSha256', $PackageManifestSha256, '-OwnerSid', $OwnerSid, '-ControllerSid', $ControllerSid, '-OperatorSid', $OperatorSid)
+  $identity = Get-Variable FleetInstalledPackageB64 -ValueOnly -ErrorAction SilentlyContinue
+  if ($identity) { $a += @('-InstalledPackageB64', $identity) }
+  $connection = Get-Variable FleetCiConnectionB64 -ValueOnly -ErrorAction SilentlyContinue
+  if ($connection) {
+    $a += @('-CiConnectionPlanB64', $connection)
+    if ($Apply) { $a += @('-CiReinstallProof', (Get-FleetCiProofPath), '-CiReinstallApplyProof', $ciApply.path, '-CiReinstallApplyProofSha256', $ciApply.sha256) }
+  }
   if ($NoHeartbeat) { $a += @('-PreviewAfterUninstall') }
   if ($Apply) {
     if ([string]$R5c.applyPlanSha256 -cnotmatch '^[0-9a-f]{64}$') { Stop-Launch 'APPLY_PLAN_NOT_CONFIRMED' $null }
@@ -424,6 +742,7 @@ function Test-ControllerLogonRightRefused($dryRun) {
   ($null -ne $pf) -and -not ($l -is [bool] -and $l)
 }
 function Step-Preflight {
+  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return $false }
   if ($FleetFirstInstall -and $Done.Contains('preflight')) { return $script:FirstInstallPreflightResult }   # ran before Linux A (Step-FirstInstallWindowsPreflight)
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   $report = [ordered]@{}; $codes = New-Object Collections.Generic.List[string]
@@ -491,9 +810,39 @@ function Step-Archive {
   $Done.Add('archive')
   [ordered]@{ directory = $dir; moved = $moved.Count; receiptSha256 = (Sha256Bytes $rb) }
 }
+function Read-FleetInstalledPackage([string]$receiptSha) {
+  try {
+    $expected = Parse-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($FleetInstalledPackageB64)))
+    $rb = [IO.File]::ReadAllBytes((Join-Path $ResidentRoot 'install\install-receipt.json'))
+    if ((Sha256Bytes $rb) -cne $receiptSha) { return $null }
+    $receipt = Parse-Json ($Strict8.GetString($rb))
+    $marker = Parse-Json ([IO.File]::ReadAllText((Join-Path $ResidentRoot 'config\installed-package.json'), $Strict8))
+    $current = Parse-Json ([IO.File]::ReadAllText((Join-Path $ResidentRoot 'upgrade\current.json'), $Strict8))
+    if ((Get-Key $marker 'installReceiptSha256') -cne $receiptSha -or (Get-Key $current 'installReceiptSha256') -cne $receiptSha -or
+        (Get-Key $receipt 'packageManifestSha256') -cne $PackageManifestSha256 -or
+        (Get-Key $marker 'packageManifestSha256') -cne $PackageManifestSha256 -or
+        (Get-Key $current 'packageManifestSha256') -cne $PackageManifestSha256 -or
+        (Get-Key $current 'ciSourceManifestSha256') -cne (Get-Key $expected 'ciSourceManifestSha256')) { return $null }
+    foreach ($key in @('packageGeneration', 'version', 'releaseTag', 'commit', 'archiveSha256', 'ciSourceManifestSha256')) {
+      if ((Get-Key (Get-Key $receipt 'installedPackage') $key) -cne (Get-Key $expected $key) -or
+          (Get-Key (Get-Key $marker 'installedPackage') $key) -cne (Get-Key $expected $key)) { return $null }
+    }
+    return $expected
+  } catch { return $null }
+}
 function Step-Install {
+  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return $DebugWindowsInstall }
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
-  $i = Invoke-Child 'install' (Join-Path $Stage 'install-resident.ps1') (Get-InstallArgs -Apply)
+  $ciApply = $null
+  if (Get-Variable FleetCiConnectionB64 -ValueOnly -ErrorAction SilentlyContinue) {
+    try { $ciApply = Confirm-FleetCiBeforeApply ([string](Get-Key $uninstall 'keptAt')) }
+    catch {
+      $code = $_.Exception.Message
+      if ($code -cnotmatch '^(?:CI_[A-Z0-9_]+|ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED|VERIFY_CI_HELPERS_NOT_AS_REVIEWED|VERIFY_SCRIPT_NOT_AS_REVIEWED|REVIEWED_PACKAGE_CHANGED)$') { $code = 'CI_CONNECTION_APPLY_EVIDENCE_REFUSED' }
+      Stop-Launch $code ([ordered]@{ phase = 'before-windows-apply'; at = [DateTimeOffset]::UtcNow.ToString('o') })
+    }
+  }
+  $i = Invoke-Child 'install' (Join-Path $Stage 'install-resident.ps1') (Get-InstallArgs -Apply -ciApply $ciApply)
   $iv = Parse-Json $i.stdout
   if ($i.exit -ne 0 -or (Get-Key $iv 'status') -cne 'RESIDENT_INSTALLED') {
     Stop-Launch 'INSTALL_NOT_COMPLETED' ([ordered]@{ exit = $i.exit; residentRootExists = [IO.Directory]::Exists($ResidentRoot); receiptExists = [IO.File]::Exists((Join-Path $ResidentRoot 'install\install-receipt.json')); stdout = (Tail $i.stdout); stderr = (Tail $i.stderr) })
@@ -501,9 +850,17 @@ function Step-Install {
   $rb = [IO.File]::ReadAllBytes((Join-Path $ResidentRoot 'install\install-receipt.json')); $sha = Sha256Bytes $rb
   if ($sha -cne (Get-Key $iv 'receiptSha256')) { Stop-Launch 'INSTALL_RECEIPT_CHANGED' ([ordered]@{ read = $sha; reported = (Get-Key $iv 'receiptSha256') }) }
   Write-New (Join-Path $Out 'install-receipt.json') $rb
-  if ($FleetFirstInstall) { Remove-FirstInstallCredentials }   # the installer has placed both tokens
+  $installedPackage = $null
+  if (Get-Variable FleetInstalledPackageB64 -ValueOnly -ErrorAction SilentlyContinue) {
+    $installedPackage = Read-FleetInstalledPackage $sha
+    if ($null -eq $installedPackage) { Stop-Launch 'INSTALLED_PACKAGE_EVIDENCE_MISMATCH' $sha }
+    $Progress['installedPackage'] = $installedPackage
+  }
+  if ($FleetFirstInstall -and -not (Get-Variable DebugRetry -ValueOnly -ErrorAction SilentlyContinue)) {
+    Remove-FirstInstallCredentials
+  }
   $Done.Add('install')
-  [ordered]@{ status = 'RESIDENT_INSTALLED'; receiptSha256 = $sha; started = (Get-Key $iv 'started') }
+  [ordered]@{ status = 'RESIDENT_INSTALLED'; receiptSha256 = $sha; started = (Get-Key $iv 'started'); installedPackage = $installedPackage }
 }
 function Step-Verify([string]$receiptSha) {
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
@@ -513,12 +870,21 @@ function Step-Verify([string]$receiptSha) {
   $failed = @(); if ($checks -is [Collections.IDictionary]) { foreach ($k in @($checks.Keys)) { if ((Get-Key $checks[$k] 'ok') -ne $true) { $failed += $k } } }
   # Not passed: the step's line says so (r9, task 0e418483; it said ok beside a terminal that said verify not passed).
   $status = Get-Key $vv 'status'
+  $installedPackage = $null
+  if ($status -ceq 'RESIDENT_VERIFIED' -and (Get-Variable FleetInstalledPackageB64 -ValueOnly -ErrorAction SilentlyContinue)) {
+    $installedPackage = Read-FleetInstalledPackage $receiptSha
+    if ($null -eq $installedPackage -or $R5c.factsStaged -cne 'STAGED') {
+      $status = 'INSTALLED_PACKAGE_EVIDENCE_MISMATCH'
+      $failed += 'installed-package'
+      $installedPackage = $null
+    }
+  }
   if ($status -cne 'RESIDENT_VERIFIED') {
     $Progress['rejectCode'] = $(if ($status -is [string] -and $status -cmatch '^[A-Z][A-Z0-9_]{0,99}$') { $status } else { 'VERIFY_GAVE_NO_VERDICT' })
     $Progress['detail'] = [ordered]@{ status = $status; exit = $v.exit; notOk = $failed }
   }
   $Done.Add('verify')
-  [ordered]@{ exit = $v.exit; status = $status; notOk = $failed; linuxVersionFacts = $R5c.factsStaged }
+  [ordered]@{ exit = $v.exit; status = $status; notOk = $failed; linuxVersionFacts = $R5c.factsStaged; installedPackage = $installedPackage }
 }
 # ---- Reinstall: the installed resident is uninstalled first, by its own INSTALLED uninstall-resident.ps1 ----
 $InstalledUninstall = Join-Path $ResidentRoot ('resident\' + $InstalledResidentManifestSha256 + '\windows\uninstall-resident.ps1')
@@ -602,10 +968,46 @@ function Test-ExecutorAlive {
   $holderPid = Get-Key (Parse-Json ([IO.File]::ReadAllText($h))) 'pid'
   [ordered]@{ alive = [bool](Get-Process -Id $holderPid -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'node' }); pid = $holderPid }
 }
-# The companion task is stopped and started only through these two (one place, replaceable in offline tests).
-function Stop-CompanionTask {
-  Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\ScheduledTasks\ScheduledTasks.psd1'
-  Stop-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanion' -ErrorAction Stop
+function Test-CompanionTaskActive($task) {
+  $task.GetInstances(0).Count -ne 0 -or [int]$task.State -in @(2, 4)   # queued or running
+}
+function Stop-CompanionTask($task) {
+  if (Test-CompanionTaskActive $task) {
+    try { $task.Stop(0) } catch { if (Test-CompanionTaskActive $task) { throw } }
+  }
+  if (-not (Wait-Until { -not (Test-CompanionTaskActive $task) } 30)) { throw ('COMPANION_TASK_STILL_ACTIVE:' + $task.Name) }
+}
+function Disable-CompanionTaskTriggers {
+  $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
+  $folder = $svc.GetFolder('\Clued')
+  # Stop the launchers first. In particular, an in-flight fallback can re-register the main task.
+  foreach ($name in @('CluedCIResidentCompanionStart', 'CluedCIResidentCompanionFallback', 'CluedCIResidentCompanion')) {
+    $main = $name -ceq 'CluedCIResidentCompanion'
+    try { $task = $folder.GetTask($name) }
+    catch {
+      if (-not $main -and ($_.Exception.GetBaseException().HResult -band 0xffff) -in @(2, 3)) { continue }
+      throw
+    }
+    if ($task.Enabled) {
+      if ($main) { $CompanionTaskRestore.restart = Test-CompanionTaskActive $task }
+      $CompanionTaskRestore.disabled.Add($task)
+      $task.Enabled = $false
+      if ($task.Enabled) { throw ('COMPANION_TASK_DISABLE_UNCONFIRMED:' + $name) }
+    }
+    if ($main) { return $task }
+    Stop-CompanionTask $task
+  }
+}
+function Restore-CompanionTaskTriggers {
+  if ($CompanionTaskRestore.uninstallStarted) { return }
+  for ($i = $CompanionTaskRestore.disabled.Count - 1; $i -ge 0; $i--) {
+    $task = $CompanionTaskRestore.disabled[$i]
+    try {
+      $task.Enabled = $true
+      if (-not $task.Enabled) { throw 'TASK_ENABLE_UNCONFIRMED' }
+      if ($CompanionTaskRestore.restart -and $task.Name -ceq 'CluedCIResidentCompanion' -and -not (Test-CompanionTaskActive $task)) { Start-CompanionTask }
+    } catch { Write-Warning ('COMPANION_TASK_RESTORE_FAILED [' + $task.Name + '] ' + $_.Exception.Message) }
+  }
 }
 # K3 (task 87d330d0): a plain start (the ScheduledTasks cmdlet, a COM Run) of a task whose principal is not a service account can stay queued under a
 # start constraint outside the task's XML (a node with no user session); RunEx with TASK_RUN_IGNORE_CONSTRAINTS (2), no session, no user
@@ -626,11 +1028,22 @@ function Test-UninstallPlan($plan) {
 # Q1: read-only. The old resident must be between batches and paused, with no HALT: status.json `current` null (or
 # empty), its `halt` null, no state\HALT.json, state\PAUSED.json present, and every ledger entry terminal. Run before
 # the quiesce and again right before the uninstall -Apply. Returns the observed values and the refusal codes.
+function Read-StatusBytes([string]$file) {
+  $stream = [IO.File]::Open($file, 'Open', 'Read', ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+  try {
+    $size = $stream.Length
+    if ($size -lt 1 -or $size -gt 262144) { throw 'STATUS_SIZE_REFUSED' }
+    $reader = New-Object IO.BinaryReader($stream)
+    $bytes = $reader.ReadBytes([int]$size)
+    if ($size -ne $bytes.Length -or $stream.ReadByte() -ne -1) { throw 'STATUS_SIZE_CHANGED' }
+    return ,$bytes
+  } finally { $stream.Dispose() }
+}
 function Test-OldRootQuiet {
   $r = [ordered]@{ statusSha256 = $null; writtenAt = $null; executorState = $null; current = $null; statusHalt = $null; haltSha256 = $null; pausedSha256 = $null; openBatches = $null; codes = @() }
   $sf = Join-Path $ResidentRoot 'state\status.json'
   $st = $null
-  if ([IO.File]::Exists($sf)) { $b = [IO.File]::ReadAllBytes($sf); $r.statusSha256 = Sha256Bytes $b; $st = Parse-Json ($U8.GetString($b)) }
+  if ([IO.File]::Exists($sf)) { $b = Read-StatusBytes $sf; $r.statusSha256 = Sha256Bytes $b; $st = Parse-Json ($U8.GetString($b)) }
   if ($null -eq $st -or $st -isnot [Collections.IDictionary]) { $r.codes += 'OLD_STATUS_UNREADABLE' }
   else {
     $r.writtenAt = Get-Key $st 'writtenAt'; $r.executorState = Get-Key (Get-Key $st 'executor') 'state'
@@ -660,6 +1073,7 @@ function Test-OldRootQuiet {
 # (no delete/WRITE_DAC/WRITE_OWNER/write right). Idempotent: an ACL already equal to the pinned "after" is accepted unchanged.
 # Anything else (other than exactly before or exactly after) refuses before anything is written.
 function Step-ParentAcl {
+  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return }
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   # r5 S2: READ-ONLY. The installer of 91288d28 appends the service SID's 0x120080 ACE itself (plan /7 parentAcl, step parent-acl; a
   # no-op when it is already there, as after r4.1). Here only: the CI root's DACL is still exactly the generation-time one.
@@ -850,7 +1264,7 @@ function Step-WaitFirstTrain {
     $r.observed = Wait-Until {
       # Direct deserialization preserves the raw top-level JSON shape; the
       # general Parse-Json helper intentionally enumerates array output.
-      $s = $null; try { if ([IO.File]::Exists($sf)) { $s = $Js.DeserializeObject([IO.File]::ReadAllText($sf)) } } catch { $s = $null }
+      $s = $null; try { if ([IO.File]::Exists($sf)) { $s = $Js.DeserializeObject([Text.Encoding]::UTF8.GetString((Read-StatusBytes $sf)).TrimStart([char]0xfeff)) } } catch { $s = $null }
       if ($null -eq $s -or $s -isnot [Collections.IDictionary]) { return $false }
       $e = Get-Key $s 'executor'; $tr = Get-Key $s 'train'
       $script:FirstTrainSeen = [ordered]@{ writtenAt = (Get-Key $s 'writtenAt'); state = (Get-Key $e 'state'); reason = (Get-Key $e 'reason'); trainEnabled = (Get-Key $tr 'enabled'); trainLast = (Get-Key $tr 'last'); halt = (Get-Key $s 'halt') }
@@ -889,7 +1303,7 @@ function Step-WaitFirstTrain {
   if ($null -ne $r.last) { $r.halted = ($null -ne $r.last.halt -or [string]$r.last.state -ceq 'HALTED') }
   try {
     $quiet = {
-      $s = $null; try { if ([IO.File]::Exists($sf)) { $s = Parse-Json ([IO.File]::ReadAllText($sf)) } } catch { $s = $null }
+      $s = $null; try { if ([IO.File]::Exists($sf)) { $s = Parse-Json ([Text.Encoding]::UTF8.GetString((Read-StatusBytes $sf)).TrimStart([char]0xfeff)) } } catch { $s = $null }
       $st = if ($s -is [Collections.IDictionary]) { [string](Get-Key (Get-Key $s 'executor') 'state') } else { '' }
       $f = (Get-RunnerState).flags
       ($st -cne 'RUNNING') -and $f.originalBinary -and $f.stoppedPid0
@@ -1108,9 +1522,28 @@ function Step-Quiesce {
   $report['brokerStop'] = (& $Sc stop CluedCISwapBroker | Out-String).Trim()
   $report['brokerStopped'] = Wait-Until { (Get-ScState 'CluedCISwapBroker').state -eq 1 } 120
   if (-not $report['brokerStopped']) { $report['after'] = [ordered]@{ services = @((Get-ScState 'CluedCIResident'), (Get-ScState 'CluedCISwapBroker')) }; Write-Json 'quiesce-report.json' $report; Stop-Launch 'QUIESCE_NOT_CONFIRMED' $report }
-  $report['companionTaskStop'] = try { Stop-CompanionTask; 'stopped' } catch { $_.Exception.Message }
-  $report['processesBeforeKill'] = @(Get-ProcessesUnderRoot)
-  foreach ($p in $report['processesBeforeKill']) { Stop-Process -Id $p.pid -Force -ErrorAction SilentlyContinue }
+  try { $task = Disable-CompanionTaskTriggers }
+  catch { $report['companionTaskStop'] = $_.Exception.Message; Write-Json 'quiesce-report.json' $report; Stop-Launch 'QUIESCE_NOT_CONFIRMED' $report }
+  # The disabled main task's running instance can still anchor legacy process identity in the final snapshot.
+  $locks = if ($FleetPlanSha256) { Read-VerifiedResidentLocks 'before-task-stop' }
+  try { Stop-CompanionTask $task; $report['companionTaskStop'] = 'stopped' }
+  catch { $report['companionTaskStop'] = $_.Exception.Message; Write-Json 'quiesce-report.json' $report; Stop-Launch 'QUIESCE_NOT_CONFIRMED' $report }
+  if ($FleetPlanSha256) {
+    foreach ($row in $locks['rootProcesses']) {
+      $proc = Get-Process -Id $row.pid -ErrorAction SilentlyContinue
+      if (!$proc) { continue }
+      try {
+        # Cache the process handle before comparing its FILETIME. Kill uses that handle even if the PID is recycled.
+        [void]$proc.Handle
+        $started = $proc.StartTime.ToUniversalTime().ToFileTimeUtc()
+        if ($row.precisionTicks -notin @(1,10) -or $started - ($started % $row.precisionTicks) -ne $row.startedFileTime) { Stop-Launch 'QUIESCE_PROCESS_IDENTITY_CHANGED' $row }
+        if (!$proc.HasExited) { $proc.Kill() }
+      } catch [InvalidOperationException] { if (!$proc.HasExited) { throw } } finally { $proc.Dispose() }
+    }
+  } else {
+    $report['processesBeforeKill'] = @(Get-ProcessesUnderRoot)
+    foreach ($p in $report['processesBeforeKill']) { Stop-Process -Id $p.pid -Force -ErrorAction SilentlyContinue }
+  }
   $report['noProcessUnderRoot'] = Wait-Until { @(Get-ProcessesUnderRoot).Count -eq 0 } 60
   $report['after'] = [ordered]@{ services = @((Get-ScState 'CluedCIResident'), (Get-ScState 'CluedCISwapBroker')); executor = Test-ExecutorAlive; processesUnderRoot = @(Get-ProcessesUnderRoot) }
   Write-Json 'quiesce-report.json' $report
@@ -1131,6 +1564,10 @@ function Step-Uninstall {
   $quiet = Test-OldRootQuiet; $report['oldRootQuietBeforeApply'] = $quiet   # r4 Q1
   if (@($quiet.codes).Count) { Write-Json 'uninstall-report.json' $report; Stop-Launch ([string]@($quiet.codes)[0]) $report }
   if (-not (Test-TerminalEvidence $ResidentRoot)) { Stop-Launch 'TERMINAL_EVIDENCE_CHANGED_BEFORE_UNINSTALL' $report }
+  if ($FleetPlanSha256) {
+    $locks = Read-VerifiedResidentLocks 'before-uninstall'
+    if ($locks['rootProcesses'].Count -ne 0) { Stop-Launch 'QUIESCE_NOT_CONFIRMED' $locks }
+  }
   $a = Invoke-Child 'uninstall' $InstalledUninstall @('-Apply', '-ExpectedPlanSha256', $sha)
   $av = Parse-Json $a.stdout; $kept = [string](Get-Key $av 'keptAt')
   $report['apply'] = [ordered]@{ exit = $a.exit; status = (Get-Key $av 'status'); keptAt = $kept; stdout = (Tail $a.stdout); stderr = (Tail $a.stderr) }
@@ -1257,7 +1694,10 @@ function Step-CompanionHeadless {
       }
     } else { $c = Invoke-Child 'companion-headless' $rearm $accountArgs }
     $r.ran = $true; $r.exit = $c.exit; $r.stdout = (Tail $c.stdout)
-    $r.status = if ([string]$c.stdout -match '"status":\s*"(COMPANION_HEADLESS_[A-Z_]+)"') { $Matches[1] } else { 'UNREADABLE' }
+    $answer = Parse-Json $c.stdout
+    $status = Get-Key $answer 'status'
+    $r.status = if ($status -cmatch '^COMPANION_HEADLESS_[A-Z_]+$') { $status } else { 'UNREADABLE' }
+    $r['result'] = Get-Key $answer 'result'
   } catch { $r.error = $_.Exception.Message; if ($CompanionMaintenance) { $r.status = 'COMPANION_MAINTENANCE_NOT_COMPLETED_PRESERVED' } }
   Write-Json 'companion-headless-report.json' $r
   $Done.Add('companion-headless')
@@ -1283,7 +1723,43 @@ function Test-FleetLinuxOutput([string]$evidenceText, [string]$factsText) {
       $f.ContainsKey('ciSourceManifestSha256') -and $f['ciSourceManifestSha256'] -is [string] -and $f['ciSourceManifestSha256'] -ceq $CiSourceManifestSha256 -and
       $f.ContainsKey('manifestSha256') -and $f['manifestSha256'] -is [string] -and $f['manifestSha256'] -ceq $FleetLinuxManifestSha256 -and
       $f.ContainsKey('pinsOk') -and $f['pinsOk'] -is [bool] -and $f['pinsOk'])) { $codes += 'LINUX_VERSION_FACTS_NOT_THIS_PACKAGE' }
+  elseif (((Get-Variable DebugRetry -ValueOnly -ErrorAction SilentlyContinue) -or
+      (Get-Variable FleetInstalledPackageB64 -ValueOnly -ErrorAction SilentlyContinue)) -and
+      ((Get-Key $f 'sourceCommit') -cne $PackageHead -or (Get-Key $f 'liveMatchesCurrent') -eq $false)) {
+    $codes += 'LINUX_VERSION_FACTS_NOT_THIS_PACKAGE'
+  }
   , $codes
+}
+
+function Read-DebugLinuxCheckpoint {
+  if (-not $DebugLinuxCheckpoint -or -not [IO.File]::Exists($DebugLinuxCheckpoint)) { return }
+  $checkpoint = Parse-Json ([IO.File]::ReadAllText($DebugLinuxCheckpoint))
+  $codes = Test-FleetLinuxOutput (Get-Key $checkpoint 'evidence') (Get-Key $checkpoint 'facts')
+  if ((Get-Key $checkpoint 'packageManifestSha256') -cne $PackageManifestSha256 -or $codes.Count) {
+    Stop-Launch 'FLEET_DEBUG_LINUX_CHECKPOINT_CHANGED' $null
+  }
+  $bytes = $U8.GetBytes([string]$checkpoint.facts)
+  $staged = Join-Path $Stage 'linux-version-facts.phase-B.json'
+  Write-New $staged $bytes
+  [ordered]@{ factsSource = $staged; factsSha256 = (Sha256Bytes $bytes); resumed = $true }
+}
+
+function Read-DebugWindowsInstall {
+  if (-not $DebugRetry) { return }
+  $file = Join-Path $ResidentRoot 'upgrade\current.json'
+  if (-not [IO.File]::Exists($file)) { return }
+  $current = Parse-Json ([IO.File]::ReadAllText($file))
+  $receipt = Join-Path $ResidentRoot 'install\install-receipt.json'
+  $sha = Get-FileSha $receipt
+  if ($sha -cnotmatch '^[0-9a-f]{64}$' -or (Get-Key $current 'installReceiptSha256') -cne $sha -or
+      (Get-Key $current 'generation') -ne 1 -or (Get-Key $current 'packageManifestSha256') -cne $PackageManifestSha256 -or
+      (Get-Key $current 'ciSourceManifestSha256') -cne $CiSourceManifestSha256) {
+    Stop-Launch 'FLEET_DEBUG_WINDOWS_RECEIPT_CHANGED' $null
+  }
+  foreach ($service in @('CluedCISwapBroker', 'CluedCIResident', 'CluedCIUpgrader')) {
+    if ((Get-ScState $service).state -ne 4) { Start-Service -Name $service -ErrorAction Stop }
+  }
+  [ordered]@{ status = 'RESIDENT_INSTALLED'; receiptSha256 = $sha; resumed = $true }
 }
 # A file B names in its last line: directly in the pinned out directory, with the name B gives it; its Windows path, else $null.
 function Get-FleetOutFile([string]$wslPath, [string]$namePattern) {
@@ -1461,7 +1937,13 @@ function Step-LinuxOutAclProbe([string]$registrar) {
 # One Linux script, as root in the node's distribution: through the registrar's root-run as the companion account, or directly as this
 # elevated Owner (the same command line and environment either way). Returns outcome, exit, code, the script's stdout and the directory.
 function Invoke-FleetLinuxScript([string]$name, [string]$registrar) {
-  $run = New-FleetRunDirectory $name
+  try { $run = New-FleetRunDirectory $name }
+  catch {
+    if ($name -ceq 'B' -and (Get-Variable FleetCiStoppedBrokerBeforeB -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) {
+      Restore-FleetCiBrokerBeforeLinuxB $true
+    }
+    throw
+  }
   $r = [ordered]@{ name = $name; directory = $run.directory; captured = $run.captured; outcome = 'UNREADABLE'; exit = $null; code = $null; captureRefused = $null; stdout = $null; stderrTail = $null; registrarStderr = $null; seconds = $null }
   $t0 = [DateTime]::UtcNow
   if ($FleetCompanionAccount) {
@@ -1491,10 +1973,16 @@ function Set-FleetLinuxDirectories {
   # Out: <CI root>\reinstall-linux-out-<32hex>, made HERE (it must not exist): no part of its path is the Owner's, so nothing of the
   # Owner's session can replace it or anything in it. SYSTEM and Administrators; on a companion node the account may write in it.
   if ((Split-Path -Parent $FleetOutDir) -cne $CarryParent -or (Split-Path -Leaf $FleetOutDir) -cnotmatch '^reinstall-linux-out-[0-9a-f]{32}$') { Stop-Launch 'LINUX_OUT_DIRECTORY_NOT_UNDER_THE_CI_ROOT' $FleetOutDir }
-  if ([IO.Directory]::Exists($FleetOutDir) -or [IO.File]::Exists($FleetOutDir)) { Stop-Launch 'LINUX_OUT_DIRECTORY_EXISTS' $FleetOutDir }
+  $exists = [IO.Directory]::Exists($FleetOutDir)
+  if ([IO.File]::Exists($FleetOutDir) -or ($exists -and -not (Get-Variable DebugRetry -ValueOnly -ErrorAction SilentlyContinue))) {
+    Stop-Launch 'LINUX_OUT_DIRECTORY_EXISTS' $FleetOutDir
+  }
   $ds = New-Object Security.AccessControl.DirectorySecurity
   $ds.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' + $(if ($FleetCompanionAccount) { '(A;OICI;0x1301bf;;;' + $OwnerSid + ')' } else { '' }))
-  [void][IO.Directory]::CreateDirectory($FleetOutDir, $ds)
+  if (-not $exists) { [void][IO.Directory]::CreateDirectory($FleetOutDir, $ds) }
+  if (([IO.File]::GetAttributes($FleetOutDir) -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    Stop-Launch 'LINUX_DIRECTORY_REPARSE_REFUSED' $FleetOutDir
+  }
   $back = [IO.Directory]::GetAccessControl($FleetOutDir)
   if ($back.GetOwner([Security.Principal.SecurityIdentifier]).Value -cne 'S-1-5-32-544' -or -not $back.AreAccessRulesProtected -or $back.GetSecurityDescriptorSddlForm('Access') -cne $ds.GetSecurityDescriptorSddlForm('Access')) { Stop-Launch 'LINUX_OUT_DIRECTORY_ACL_UNCONFIRMED' $back.GetSecurityDescriptorSddlForm('All') }
   if ($FleetCompanionAccount) {
@@ -1563,6 +2051,49 @@ function Remove-FleetRegistrar($build) {
 # the state, the NEW install's carry-forward preview passes and its plan fields the uninstall cannot change equal the reviewed ones,
 # the controller may log on as a service, the two secrets are as verify expects, the old root is paused between batches and its state
 # can be carried. Nothing is written but this run's own reports (their own names: Step-UninstallPreflight runs in full afterwards).
+# Generation 23 has no read-only switch. Its reviewed Owner path has one repair branch, for an abandoned
+# companion switch. Stop the child before that function can run, even if the marker appears mid-verification.
+function Invoke-ReadOnlyInstalledVerify([string]$verify) {
+  $manifest = Join-Path $ResidentRoot 'config\resident-installed-manifest.json'
+  $bytes = [IO.File]::ReadAllBytes($manifest)
+  if ((Sha256Bytes $bytes) -cne $InstalledResidentManifestSha256) { Stop-Launch 'INSTALLED_RESIDENT_MANIFEST_CHANGED' $null }
+  $doc = Parse-Json ($U8.GetString($bytes))
+  foreach ($name in @('verify-resident.ps1','companion-headless.ps1','install-resident.ps1')) {
+    $entry = @($doc.files | Where-Object { $_.path -ceq ('windows/' + $name) })
+    if ($entry.Count -ne 1 -or (Get-FileSha (Join-Path (Split-Path -Parent $verify) $name)) -cne $entry[0].sha256) { Stop-Launch 'INSTALLED_VERIFY_NOT_AS_REVIEWED' $name }
+  }
+  $argsOld = @('-ExpectedInstallReceiptSha256', $InstalledReceiptSha256, '-ExpectPausedSha256', $InstalledPausedSha256)
+  if ($InstalledVerifySha256 -cne '22b7be93c18db02f17294e15b34fd5dcb57a32a52ae4ee59eeec7e9040d7e4d1') {
+    return Invoke-Child 'verify.before-linux' $verify ($argsOld + '-ReadOnly')
+  }
+  $wrapper = Join-Path $Stage 'verify-legacy-readonly.ps1'
+  $guard = @'
+param($verify,$receipt,$pause)
+$ErrorActionPreference = 'Stop'
+if ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -ceq 'S-1-5-18') { exit 3 }
+Set-PSBreakpoint -Command Invoke-CompanionStopAndFallback -Action { [Environment]::Exit(3) } -ErrorAction Stop | Out-Null
+& $verify -ExpectedInstallReceiptSha256 $receipt -ExpectPausedSha256 $pause
+exit $LASTEXITCODE
+'@
+  Write-New $wrapper ($U8.GetBytes($guard))
+  Invoke-Child 'verify.before-linux' $wrapper @($verify, $InstalledReceiptSha256, $InstalledPausedSha256)
+}
+function Test-OldVerifyResult($child, [bool]$sidesDiffer) {
+  $result = Parse-Json $child.stdout
+  $checks = Get-Key $result 'checks'
+  if ($checks -isnot [Collections.IDictionary] -or $checks.Count -eq 0) { return $false }
+  foreach ($required in @('install-receipt','paused-as-expected')) {
+    if ($null -eq (Get-Key $checks $required)) { return $false }
+  }
+  $failed = @(foreach ($key in $checks.Keys) {
+    $ok = Get-Key $checks[$key] 'ok'
+    if ($ok -isnot [bool] -or -not $ok) { $key }
+  })
+  $verdict = Get-Key $result 'status'
+  if ($child.exit -eq 0 -and $verdict -ceq 'RESIDENT_VERIFIED' -and !$failed.Count) { return $true }
+  return $sidesDiffer -and $child.exit -eq 1 -and $verdict -ceq 'RESIDENT_VERIFICATION_FAILED' -and
+    $failed.Count -eq 1 -and $failed[0] -ceq 'two-sides-consistent' -and $checks[$failed[0]].ok -is [bool]
+}
 function Step-WindowsPreflightBeforeLinux {
   if ($FleetFirstInstall) { $W1Restore.armed = $false; Step-FirstInstallPreflight; return }   # no installed resident, no W1 pause to lift
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
@@ -1579,6 +2110,14 @@ function Step-WindowsPreflightBeforeLinux {
   if (-not $runner.ok) { $codes.Add('RUNNER_SERVICE_NOT_AS_REVIEWED') }
   $report['parentAcl'] = try { (Get-Acl -LiteralPath $ParentAclPath).Sddl } catch { $null }
   if ($report['parentAcl'] -cne $ParentSddlBefore) { $codes.Add('PARENT_ACL_NOT_AS_REVIEWED') }
+  $verify = Join-Path $ResidentRoot ('resident\' + $InstalledResidentManifestSha256 + '\windows\verify-resident.ps1')
+  if (-not $InstalledVerifySha256 -or (Get-FileSha $verify) -cne $InstalledVerifySha256) { $codes.Add('INSTALLED_VERIFY_NOT_AS_REVIEWED') }
+  if (-not $InstalledPausedSha256 -or (Get-FileSha (Join-Path $ResidentRoot 'state\PAUSED.json')) -cne $InstalledPausedSha256) { $codes.Add('OLD_RESIDENT_PAUSE_NOT_THE_W1_ONE') }
+  if (!$codes.Count) {
+    $old = Invoke-ReadOnlyInstalledVerify $verify
+    $report['installedVerifyExit'] = $old.exit
+    if (-not (Test-OldVerifyResult $old $InstalledSidesDiffer)) { $codes.Add('INSTALLED_VERIFY_NOT_PASSING') }
+  }
   if ($codes.Count -eq 0) {   # the two dry runs only against the reviewed scripts
     $u = Invoke-Child 'uninstall.dry-run.before-linux' $InstalledUninstall @()
     $uv = Parse-Json $u.stdout; $up = Get-Key $uv 'plan'
@@ -1733,6 +2272,7 @@ function Step-SweepCarry {
 # Returns the copies' paths. A token that is not there, not a plain file or not the pinned one stops the launch before anything changes,
 # and nothing is left behind then.
 function Step-CarryTokens {
+  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return @{} }
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   $want = @(, @('upgradeToken', $UpgradeTokenTarget, 'ci-token', $FleetUpgradeTokenFingerprint, 'resident-upgrade.token'))
   if ($FleetHeartbeatTokenFingerprint) { $want += , @('heartbeatToken', $HeartbeatTokenTarget, 'heartbeat-token', $FleetHeartbeatTokenFingerprint, 'ci-node-heartbeat.token') }
@@ -1772,23 +2312,54 @@ function Step-CarryTokens {
 }
 # The installed public binaries' locks, observed ELEVATED (reinstall/tools/file-locks.ps1, pinned): the companion account's processes
 # and its task are readable only from here, so the rehearsal leaves this check to the launcher on a companion node. Read-only.
+function Read-VerifiedResidentLocks([string]$phase) {
+  $tool = Join-Path $Stage 'file-locks.ps1'
+  if (-not [IO.File]::Exists($tool)) {
+    $b = [IO.File]::ReadAllBytes($FleetFileLocks)
+    if ((Sha256Bytes $b) -cne $FleetFileLocksSha256) { Stop-Launch 'FILE_LOCKS_TOOL_CHANGED' $null }
+    Write-New $tool $b
+  }
+  if ((Get-FileSha $tool) -cne $FleetFileLocksSha256) { Stop-Launch 'FILE_LOCKS_TOOL_STAGED_COPY_CHANGED' $null }
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    $name = 'file-locks-' + $phase + '-' + $attempt
+    $c = Invoke-Child $name $tool @('-Root', $ResidentRoot, '-ExpectedInstallReceiptSha256', $InstalledReceiptSha256, '-CompanionSid', $OwnerSid)
+    $v = $null; try { $v = $Js.DeserializeObject(([string]$c.stdout).Trim()) } catch {}
+    $report = [ordered]@{ exit = $c.exit; observation = $v; stderr = (Tail $c.stderr) }
+    Write-Json ($name + '-report.json') $report
+    if ($c.exit -ne 0 -or $v -isnot [Collections.IDictionary] -or $v['contract'] -cne 'clued.independent-ci.rehearsal-file-locks/1' -or
+        $v['status'] -cne 'OBSERVED' -or $v['coverage'] -cne 'installed-public-binaries-only' -or $v['fileCount'] -isnot [int] -or $v['fileCount'] -lt 1 -or
+        $v['secretsEnumerated'] -isnot [bool] -or $v['secretsEnumerated'] -or $v['directoryHandlesCovered'] -isnot [bool] -or $v['directoryHandlesCovered'] -or
+        $v['external'] -isnot [Array] -or $v['lockers'] -isnot [Array] -or $v['rootProcesses'] -isnot [Array] -or $v['unknownProcesses'] -isnot [Array]) {
+      Stop-Launch 'RESIDENT_FILE_LOCK_OBSERVATION_INVALID' $report
+    }
+    $unresolved = 0
+    foreach ($row in $v['lockers']) {
+      if ($row -isnot [Collections.IDictionary] -or $row['pid'] -isnot [int] -or $row['pid'] -lt 1 -or
+          ($row['startedFileTime'] -isnot [long] -and $row['startedFileTime'] -isnot [int]) -or $row['startedFileTime'] -lt 0 -or
+          $row['expected'] -isnot [bool] -or ($row['expected'] -and $row['startedFileTime'] -eq 0)) { Stop-Launch 'RESIDENT_FILE_LOCK_OBSERVATION_INVALID' $report }
+      if (-not $row['expected']) {
+        if ($unresolved -ge $v['external'].Count -or $Js.Serialize($row) -cne $Js.Serialize($v['external'][$unresolved])) { Stop-Launch 'RESIDENT_FILE_LOCK_OBSERVATION_INVALID' $report }
+        $unresolved++
+      }
+    }
+    if ($unresolved -ne $v['external'].Count) { Stop-Launch 'RESIDENT_FILE_LOCK_OBSERVATION_INVALID' $report }
+    foreach ($process in $v['rootProcesses']) {
+      if ($process -isnot [Collections.IDictionary] -or $process['pid'] -isnot [int] -or $process['pid'] -lt 1 -or
+          ($process['startedFileTime'] -isnot [long] -and $process['startedFileTime'] -isnot [int]) -or $process['startedFileTime'] -lt 1 -or
+          $process['precisionTicks'] -notin @(1,10)) { Stop-Launch 'RESIDENT_FILE_LOCK_OBSERVATION_INVALID' $report }
+    }
+    if ($unresolved -eq 0 -and $v['unknownProcesses'].Count -eq 0) { return $v }
+    if ($attempt -lt 3) { Start-Sleep -Milliseconds 250 }
+  }
+  Stop-Launch 'EXTERNAL_RESIDENT_BINARY_LOCK' $report
+}
 function Step-FileLocks {
   # A first install has no installed binary to hold a lock. Its slot (after the tokens are carried, before Linux A) runs the first
   # install's Windows preflight instead: Linux B cannot be undone, so whatever the Windows side would refuse is refused before it.
   if ($FleetFirstInstall) { Step-FirstInstallWindowsPreflight; return $null }
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
-  $b = [IO.File]::ReadAllBytes($FleetFileLocks)
-  if ((Sha256Bytes $b) -cne $FleetFileLocksSha256) { Stop-Launch 'FILE_LOCKS_TOOL_CHANGED' $null }
-  $tool = Join-Path $Stage 'file-locks.ps1'; Write-New $tool $b
-  if ((Get-FileSha $tool) -cne $FleetFileLocksSha256) { Stop-Launch 'FILE_LOCKS_TOOL_STAGED_COPY_CHANGED' $null }
-  $c = Invoke-Child 'file-locks' $tool @('-Root', $ResidentRoot)
-  $v = $null; try { $v = $Js.DeserializeObject(([string]$c.stdout).Trim()) } catch { $v = $null }
-  $report = [ordered]@{ exit = $c.exit; observation = $v; stderr = (Tail $c.stderr) }
-  $ok = $c.exit -eq 0 -and $v -is [Collections.Generic.IDictionary[string, object]] -and $v.ContainsKey('contract') -and $v['contract'] -ceq 'clued.independent-ci.rehearsal-file-locks/1' -and
-    $v.ContainsKey('status') -and $v['status'] -ceq 'OBSERVED' -and $v.ContainsKey('fileCount') -and $v['fileCount'] -is [int] -and $v['fileCount'] -ge 1 -and $v.ContainsKey('external') -and $v['external'] -is [Array]
-  Write-Json 'file-locks-report.json' $report
-  if (-not $ok) { Stop-Launch 'RESIDENT_FILE_LOCK_OBSERVATION_INVALID' $report }
-  if ($v['external'].Count -ne 0) { Stop-Launch 'EXTERNAL_RESIDENT_BINARY_LOCK' $report }
+  $v = Read-VerifiedResidentLocks 'preflight'
+  Write-Json 'file-locks-report.json' ([ordered]@{ exit = 0; observation = $v; stderr = '' })
   $Done.Add('file-locks')
   [ordered]@{ fileCount = $v['fileCount']; external = 0 }
 }
@@ -1846,6 +2417,7 @@ function Get-NodeIdentityKeyCheck {
   } catch { [ordered]@{ keys = $null; missing = $null; code = 'NODE_IDENTITY_KEY_UNREADABLE'; error = [string]$_.Exception.Message } }
 }
 function Step-FirstInstallPreflight {
+  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return }
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   $residue = Get-FirstInstallResidue
   $report = [ordered]@{ root = $residue.root; services = $residue.services; directory = $FleetFirstInstallDirectory; directoryOk = $false; identityKeys = $null; codes = @() }
@@ -1868,6 +2440,7 @@ function Step-FirstInstallPreflight {
 # the installer's dry runs with and without the carried tokens, the ACL migration plan, the spool). Its result is kept; the install
 # preflight after Linux (main region) returns it instead of running a second time into the same report names.
 function Step-FirstInstallWindowsPreflight {
+  if (Get-Variable DebugWindowsInstall -ValueOnly -ErrorAction SilentlyContinue) { return }
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   $report = [ordered]@{}; $codes = New-Object Collections.Generic.List[string]
   $runner = Wait-RunnerState; $report['runner'] = $runner
@@ -1892,6 +2465,11 @@ function Remove-FirstInstallCredentials {
 # Linux A, then B (B-resume once after a failed B), then B's output by rule. A timeout stops the launch and kills nothing. Returns the
 # staged copy of the version facts (and its hash) for verify -LinuxVersionFactsFile.
 function Step-LinuxRoot {
+  if (Get-Variable DebugRetry -ValueOnly -ErrorAction SilentlyContinue) {
+    $checkpoint = Read-DebugLinuxCheckpoint
+    if ($checkpoint) { return $checkpoint }
+    if ($DebugWindowsInstall) { Stop-Launch 'FLEET_DEBUG_LINUX_CHECKPOINT_MISSING' $null }
+  }
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
   $report = [ordered]@{ companionAccount = [bool]$FleetCompanionAccount; distribution = $FleetDistribution; planSha256 = $FleetPlanSha256; registrar = $null; runs = @(); evidence = $null; versionFacts = $null; codes = @() }
   # B's final status: a first install's B (reinstall/linux/first-install.py --in-dir) names itself; the rules for its output are the same
@@ -1923,7 +2501,16 @@ function Step-LinuxRoot {
       $residue = Get-FirstInstallResidue; $report['beforeLinuxB'] = $residue
       if (Test-FirstInstallResiduePresent $residue) { & $stop 'FIRST_INSTALL_ROOT_PRESENT_BEFORE_LINUX_B' }
     }
+    if (-not $FleetFirstInstall) { [void](Read-VerifiedResidentLocks 'before-linux-b') }
+    if (Get-Variable FleetCiConnectionB64 -ValueOnly -ErrorAction SilentlyContinue) {
+      Confirm-FleetCiBeforeLinuxB
+      $report['ciConnectionProofSha256'] = $script:FleetCiProofSha256
+    }
     $b = Invoke-FleetLinuxScript 'B' $exe; $report.runs += ,(Get-FleetRunReport $b)
+    if ($b.outcome -ceq 'REFUSED' -and (Test-FleetRefusedBeforeAnyChange $b.code) -and
+        (Get-Variable FleetCiStoppedBrokerBeforeB -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) {
+      Restore-FleetCiBrokerBeforeLinuxB $true
+    }
     if ($b.outcome -ceq 'TIMEOUT') { & $stop 'LINUX_ROOT_RUN_TIMEOUT_NOTHING_KILLED' }
     # B ran and exited, and its output could not be captured: whether it completed is not known here. Not "B did not complete" (no
     # resume is run over it): stopped like a timeout, and the continuation captures and checks the output (capture-file).
@@ -1933,6 +2520,8 @@ function Step-LinuxRoot {
       # state is unknown) and an exit 0 without the final status are not a failed B: nothing more is run. B and B-resume both failing
       # stops here as well, with the node still paused and its Windows side untouched: an alarm for a person, on purpose.
       if (-not ($b.outcome -ceq 'EXITED' -and $b.exit -ne 0)) { & $stop 'LINUX_PHASE_B_NOT_COMPLETED' }
+      if (-not $FleetFirstInstall) { [void](Read-VerifiedResidentLocks 'before-linux-b-resume') }
+      if (Get-Variable FleetCiConnectionB64 -ValueOnly -ErrorAction SilentlyContinue) { Confirm-FleetCiBeforeLinuxB -AfterLinuxB }
       $b = Invoke-FleetLinuxScript 'BResume' $exe; $report.runs += ,(Get-FleetRunReport $b)
       if ($b.outcome -ceq 'TIMEOUT') { & $stop 'LINUX_ROOT_RUN_TIMEOUT_NOTHING_KILLED' }
       if ($b.captureRefused) { & $stop 'LINUX_PHASE_B_OUTPUT_NOT_CAPTURED' }
@@ -1949,12 +2538,26 @@ function Step-LinuxRoot {
     if ($null -eq $eb -or $null -eq $fb) { & $stop 'LINUX_OUTPUT_UNREADABLE' }   # missing, a link, a second name, not a plain file, or too large: nothing of it was read
   } finally { Remove-FleetRegistrar $build }
   $codes = Test-FleetLinuxOutput ($Strict8.GetString($eb)) ($Strict8.GetString($fb))
+  if ($codes.Count -eq 0 -and (Get-Variable FleetInstalledPackageB64 -ValueOnly -ErrorAction SilentlyContinue)) {
+    $sample = [DateTimeOffset]::MinValue; $now = [DateTimeOffset]::UtcNow
+    $seen = Get-Key (Parse-Json ($Strict8.GetString($fb))) 'observedAt'
+    if (-not [DateTimeOffset]::TryParse([string]$seen, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$sample) -or
+        ($now - $sample).TotalMinutes -gt 15 -or ($sample - $now).TotalMinutes -gt 5) { $codes += 'LINUX_VERSION_FACTS_NOT_FRESH' }
+  }
   if ($codes.Count) { $report.codes = @($codes); Write-Json 'linux-report.json' $report; Stop-Launch $codes[0] $report }
   # exactly the bytes that passed the rules, kept in this run's admin-only staging for verify
   $staged = Join-Path $Stage 'linux-version-facts.phase-B.json'; Write-New $staged $fb
   Write-New (Join-Path $Out 'linux-live-manifest.txt') $eb; Write-New (Join-Path $Out 'linux-version-facts.json') $fb
   $report['evidenceSha256'] = Sha256Bytes $eb; $report['versionFactsSha256'] = Sha256Bytes $fb
   Write-Json 'linux-report.json' $report
+  if (Get-Variable DebugLinuxCheckpoint -ValueOnly -ErrorAction SilentlyContinue) {
+    $pending = $DebugLinuxCheckpoint + '.pending'
+    [IO.File]::Delete($pending)
+    Write-New $pending ($U8.GetBytes((ConvertTo-Json -InputObject @{
+      packageManifestSha256 = $PackageManifestSha256; evidence = $Strict8.GetString($eb); facts = $Strict8.GetString($fb)
+    } -Compress)))
+    [IO.File]::Move($pending, $DebugLinuxCheckpoint)
+  }
   $Done.Add('linux-output-checked')
   [ordered]@{ factsSource = $staged; factsSha256 = (Sha256Bytes $fb); evidenceSha256 = (Sha256Bytes $eb); runs = $report.runs }
 }
@@ -1967,6 +2570,7 @@ function Test-PreparedW1 {
 
 #region main
 Step-Identity
+if (Get-Variable FleetCiConnectionB64 -ValueOnly -ErrorAction SilentlyContinue) { Step-HostHygiene }
 $preparedW1 = Test-PreparedW1
 try {
   Assert-CiInstallBaseline (Split-Path -Parent $ResidentRoot)
@@ -1990,6 +2594,7 @@ try {
   $W1Restore.armed = $preparedW1
   try { Assert-CiInstallBaseline (Split-Path -Parent $ResidentRoot) }
   catch { Stop-Launch $_.Exception.Message $null }
+  $DebugWindowsInstall = Read-DebugWindowsInstall
   $fileLocks = $null; $linux = $null
   if ($FleetPlanSha256) {   # the generic node package: Linux A and B inside this run, before anything of the Windows side
     Step-WindowsPreflightBeforeLinux   # read-only: what the Windows side would refuse is refused before Linux B, which cannot be undone
@@ -2010,6 +2615,7 @@ try {
   $train = Step-WaitFirstTrain   # r4 Q2 (review M1)
   $verify = if ($train.runnerQuiet) { Step-Verify $install.receiptSha256 } else { [ordered]@{ exit = $null; status = 'NOT_RUN_RUNNER_NOT_QUIET'; notOk = @() } }
   $pause = Step-PauseAfterInstall ($verify.status -ceq 'RESIDENT_VERIFIED')   # R5
+  if ($verify.status -ceq 'RESIDENT_VERIFIED' -and $pause.confirmed) { Confirm-FleetCiAfterInstall $install.receiptSha256 $pause.requestSha256 }
   $maintenanceDeferred = $CompanionMaintenance -and $verify.status -ceq 'RESIDENT_VERIFIED' -and $pause.confirmed
   # The controlled maintenance path must reach a genuinely empty process tree.
   # Its account switch starts/qualifies the companion after the move itself.
@@ -2019,12 +2625,18 @@ try {
   if ($CompanionWslVhdxDirectory) { Write-Json 'companion-wsl-carry-report.json' (Step-CarryCompanionWslRecord ([string](Get-Key $uninstall 'keptAt'))) }
   $companionHeadless = if ($verify.status -ceq 'RESIDENT_VERIFIED' -and ($companion.started -or $maintenanceDeferred -or (Get-Key $companion 'firstInstallSwitch') -eq $true)) { Step-CompanionHeadless } else { [ordered]@{ ran = $false; status = 'NOT_RUN_VERIFY_OR_COMPANION_NOT_PASSED' } }
 } catch {
+  $failure = $_
   Remove-FleetCarry
   Restore-W1Pause
   if (-not [IO.File]::Exists((Join-Path $Out 'terminal.json'))) { Write-Json 'terminal.json' ([ordered]@{ contract = 'clued.independent-ci.source-v2-windows-launch-terminal/1'; status = 'STOPPED'; code = 'LAUNCHER_EXCEPTION'; detail = $_.Exception.Message; completed = @($Done); sourceSha = $SourceSha; packageHead = $PackageHead; carriedTokens = $CarriedTokens; w1Pause = $W1Restore.result; at = [DateTimeOffset]::UtcNow.ToString('o') }) }
-  Get-Content -LiteralPath (Join-Path $Out 'terminal.json') -Raw -Encoding UTF8   # Write-Json's UTF-8 without BOM (5.1 reads ANSI otherwise)
+  $terminalText = Get-Content -LiteralPath (Join-Path $Out 'terminal.json') -Raw -Encoding UTF8   # Write-Json's UTF-8 without BOM (5.1 reads ANSI otherwise)
+  if ($DebugDiagnosticsScript) {
+    try { $terminalText = Get-FleetDebugLauncherTerminal $DebugDiagnosticsScript $terminalText $failure } catch { }
+  }
+  $terminalText
   throw
 } finally {
+  Restore-CompanionTaskTriggers
   # Whatever happened above (success, a stop, any exception): no copy of a token outlives this run, and what became of the directory is
   # on record even when the terminal was written before this point.
   Remove-FleetCarry
@@ -2034,6 +2646,7 @@ $terminal = [ordered]@{ contract = 'clued.independent-ci.source-v2-windows-launc
   status = $(if ($verify.status -cne 'RESIDENT_VERIFIED') { 'R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED' } elseif (-not $pause.confirmed) { 'PAUSE_NOT_CONFIRMED' } else { 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED' })
   role = $train.role   # the first-train wait's (unauthorized, unconfirmed, not-held, held); a first install is done only with held or not-held
   sourceSha = $SourceSha; packageHead = $PackageHead; planSha256 = $PlanSha256; uninstall = $uninstall; archive = $archive; install = $install; parentAcl = $parentAcl; train = $train; verify = $verify; pause = $pause; companion = $companion; rearm = $rearm; companionHeadless = $companionHeadless; fileLocks = $fileLocks; linux = $linux; carriedTokens = $CarriedTokens
+  installedPackage = $verify['installedPackage']
   completed = @($Done); at = [DateTimeOffset]::UtcNow.ToString('o') }
 Write-Json 'terminal.json' $terminal
 $terminal | ConvertTo-Json -Depth 6

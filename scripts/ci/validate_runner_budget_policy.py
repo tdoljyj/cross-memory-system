@@ -37,18 +37,6 @@ HOSTED_ONLY_ALLOWLIST = {
     "clued-work-admission.yml": (
         "Work Claim Admission L0a: an unfiltered required check that makes one Clued call per pull request and must not wait on self-hosted capacity; it runs base-branch code only (pull_request_target), installs no application dependencies and executes no PR code."
     ),
-    "clued-work-admission-dispatch.yml": (
-        "Work Claim Admission hand-dispatch check: verifies a claim before a heavy workflow is dispatched; default-branch code only, one Clued call, no application dependency install, no pull request trigger."
-    ),
-    "clued-work-admission-reverify.yml": (
-        "Work Claim Admission hourly re-verification: re-runs a passing admission check whose claim expired or moved; default-branch code only, no application dependency install, no pull request trigger."
-    ),
-    "clued-merge-slot-ci.yml": (
-        "Merge Admission step 3: reports the CI state of the pull requests holding a merge slot to Clued when a pull request's CI run completes, then executes the merge queue head in the same trusted job; default-branch code only, seconds of work, no application dependency install, no pull request trigger."
-    ),
-    "clued-merge-executor.yml": (
-        "Merge Admission step 5: the independent workflow reports CI before bringing the default branch into the merge queue head and turning on auto-merge or merging it as the clued-admission App, on main push and by hand; the slot report invokes the same executor script inline under the shared job lock; default-branch code only, seconds of work, no application dependency install, no pull request trigger."
-    ),
     "contract-placement.yml": (
         "Owner Decision 6a66d2fd: unfiltered required placement and actual public-bootstrap budget check on ubuntu-latest; no secrets or application dependency tree, no self-hosted PR execution, five-minute timeout."
     ),
@@ -72,13 +60,6 @@ CONCURRENCY_EXEMPTIONS = {
 # exact row here: the files using the group must equal the row's set, so adding, removing or renaming one fails until
 # the row changes in the same change, and a row cannot outlive its files.
 SHARED_CONCURRENCY_GROUPS = {
-    "clued-merge-executor": {
-        "workflows": ("clued-merge-executor.yml", "clued-merge-reconcile.yml", "clued-merge-slot-ci.yml"),
-        "note": (
-            "Merge queue mutual-exclusion lock. clued-merge-executor and clued-merge-slot-ci are disabled; to be deleted "
-            "per CI/CD framework line 93 (slot-ci) and Q2/G2 (executor), and this row with them."
-        ),
-    },
 }
 WORKFLOW_SCOPED_GROUP = re.compile(r"\$\{\{\s*github\.workflow\s*\}\}")
 WORKFLOW_FILE = re.compile(r"[A-Za-z0-9_.-]+\.ya?ml")
@@ -112,9 +93,10 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "clued-ci-usage-report.yml": {
-        "control_sha256": "ed91c4fd6557a88bb954c6ad4eaf3976260e9123c2b9db941ca2f0356280f687",
+        # Task f44b11aa: the operation input and the R9 steps are gone; narrowing only (was ed91c4fd… / 6ac8b9c3…).
+        "control_sha256": "dc9dc527a9ab5cd1d6d188d14fc6eb04b3f21b121d825c6f53becbd79f0796f0",
         "jobs": {
-            "report": "6ac8b9c3992c74fa06e8bb3ba1f01206dec58d79e3d8d8b86875961b0ed3fe64"
+            "report": "65fbc39886537a7566b6a64c16d4fa1fb06dded95fbff0094a7964d2535121a0"
         }
     },
     "clued-cloud-node22-install.yml": {
@@ -125,7 +107,7 @@ LEGACY_HOSTED_DEBT = {
     },
     "clued-cloud-production-release.yml": {
         # PR #1121 (Fable 1121 rework): release takes no migrations and gains the rollback_drill input.
-        "control_sha256": "aa22efc988d6a24f59a37a726b7e97384fd2688a6ae68c8f5efd3d33e3d70749",
+        "control_sha256": "5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f",
         "jobs": {
             # PR #1121 after Fable 1121 §6 on top of release door v1 (FABLE-release-identity-autonomous-20261119):
             # one-approval release without migrations or wrangler config changes, Worker rollback judged by
@@ -138,7 +120,7 @@ LEGACY_HOSTED_DEBT = {
             # B3 (FABLE-prod-db-shrink-v2-20261124 §8, PR #1282): one capacity-gate step before migrate in the
             # existing job; controls (c9cd44da…) and routing unchanged, no new hosted job, independently reviewed.
             # Task 87d330d0 piece A: fleet-accept mode (only opens an Owner request, changes nothing in production).
-            "release": "4dbe6f369f95c49f56ba82d36a1c7bb519ae85ad423565d67c72615be15cd787"
+            "release": "a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626"
         }
     },
     "clued-currentness-post-deploy-attestation.yml": {
@@ -152,7 +134,7 @@ LEGACY_HOSTED_DEBT = {
         "jobs": {
             # Same exact image pin and coverage test: inspect both caches before
             # network pulls. No trigger, permission, timeout or runner expansion.
-            "database-gate-untrusted-hosted": "43e37eafc1de5b3fb8213484a85210a72941105bbeebf7679fd64d49623f8c8c"
+            "database-gate-untrusted-hosted": "bd4d401f7c70da3cc222e995ecbfabc724b6939516f8763f64738dd52128adfb"
         }
     },
     "clued-information-flow-prod-e2e.yml": {
@@ -165,18 +147,6 @@ LEGACY_HOSTED_DEBT = {
         "control_sha256": "60cb97eee0f4626df176349b1b82fc6ef4fc9f15558cb0ffeb10a49f17396114",
         "jobs": {
             "configure": "e3e3db055cdff88f387a25a8d582657062a3a87c88dc3e201ac6507b10962e4f"
-        }
-    },
-    "clued-merge-executor.yml": {
-        "control_sha256": "ef6ffaeae06adbf1447fe0a74ec7e1673fc23086cdeee48cc8190a3bc9c23448",
-        "jobs": {
-            "execute": "ac99c44e211fb38f6843ea3d1fa345721843dcb34cfecfd1d3c3a709ba0988d8"
-        }
-    },
-    "clued-merge-slot-ci.yml": {
-        "control_sha256": "500da29fb3c1fbe9df2be795e84f92908249a8ee057bef709e17e5aa7c5e341f",
-        "jobs": {
-            "report": "13d032eddeef15d56c9b98d7e74cc09325e6b40fbbe190820bd9aa86a2f41089"
         }
     },
     "clued-release-tags.yml": {
@@ -199,23 +169,17 @@ LEGACY_HOSTED_DEBT = {
             "configure": "3eae19b64efda785730509f28bcdd5752a16721f8d2b5eedeb38fa50d3a7375a"
         }
     },
-    "clued-work-admission-dispatch.yml": {
-        "control_sha256": "98f3b847549d76ff13d9d0db3ddad80dffb14f8a307b66f7ee06b87788780850",
-        "jobs": {
-            "admit": "fc0a420fe04b4df0e0fdf17101b5b0ef07e0d439f5fbed0500bf6fca73590388"
-        }
-    },
-    "clued-work-admission-reverify.yml": {
-        "control_sha256": "82d8df5d5125990053d96d3a652f882dc8ede64571401c115ceb2b4604a72513",
-        "jobs": {
-            "reverify": "6a903142743c660342678c05237cdeef7861690e6420165e71d389113e1c5be7"
-        }
-    },
     "clued-work-admission.yml": {
-        "control_sha256": "9bf3b9cf078d23ce146d270a358420115aaa07c6168687a4a46b396c5e61e0b6",
+        # K4 (PLAN-pr-to-merge-latency-20261202 §2 D): concurrency moved to the
+        # jobs, the admission job skips a rename-only `edited`, and the self-test
+        # step is gone (S's admission-self-tests suite carries it).
+        # Task f44b11aa: the admission job no longer passes the merge-slot state (#1493 stopped posting
+        # kooyumi-merge-slot; was e64e90e4…). R9 drop: the admission export and natural-source steps are gone
+        # (was 8d7ea376… / 5f8c484a…).
+        "control_sha256": "73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f",
         "jobs": {
-            "clued-work-admission": "b795f016292cfa7196a479757fa11b2f612ca78d26e07542a7aa335e3559308a",
-            "clued-work-adopt": "f1858367bf28b2ffb092c8fdfd83c138a0b8a374eb194ad349b439f0c125df5f"
+            "clued-work-admission": "250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392",
+            "clued-work-adopt": "6d1f54b7c07d2bf2bff55f1fb46caa611a8dac88691abab373837c0259465dd3"
         }
     },
     "design-refs.yml": {
@@ -350,42 +314,146 @@ OWNER_DECISION_HOSTED_JOBS = {
 # (hosted-required.yml), which the scaffold ruleset requires. Pinned exactly like
 # the tables above (workflow controls and every job's bytes); every check name a
 # scaffold job can carry starts with "hosted-", so none can stand in for a
-# check of the independent CI. The hosted copy of the front-merge-main workflow
-# (clued-front-main-merge-hosted.yml) belongs to the same scaffold under the same
-# rule: its two jobs carry hosted- names. The required suite checks each summarize a
-# matrix: seven Windows suite shards, four Linux suite shards, four migration shards
-# and two application shards (task 3435f8bf). Windows also reports duration. A matrix job's name is a
-# format() whose literal starts with "hosted-", the one quoted branch job_check_names reads. Temporary: at the switch back (stage S8) the
-# workflows and these entries are deleted in one change; a stale entry fails.
+# check of the independent CI. Since block F (task 1c677eab) hosted-required.yml keeps only the three light
+# scans; the heavy suites run once on the staging batch S. Temporary: at the switch back (stage S8) the
+# workflows and these entries are deleted in one change; a stale entry fails. The targeted-test workflow
+# (clued-targeted-tests.yml, task d54f6375) runs one hosted- job on the same hosted machine for the same period.
 HOSTED_SCAFFOLD_SOURCE = "61b65d61"
 HOSTED_SCAFFOLD_PREFIX = "hosted-"
 HOSTED_SCAFFOLD_JOBS = {
     "hosted-required.yml": {
-        "control_sha256": "2f80faac1c7b3870adde2afc404357bd316ff37ceb184ba7c2c580c37fc85ce6",
+        # 缺陷 216：去掉 clued-train/staging push 触发（was 6aef5176…）。
+        # 块 D（任务 1c677eab）：重套件 9 个作业 if: false（was 63de8564…）。
+        # 块 F（任务 1c677eab，PLAN-train-v3-20261202 §8）：删去重套件 9 个作业与轻三项按协议版本跳过暂存推送的守卫，文件头改写
+        # （was caf247d1…；轻三项 was 4aec37f3…、f62038d8…、e1bed7f2…，按下列顺序）。
+        "control_sha256": "ddc374fc5c6578a6d6e153c888e4480cef9d4bbd38b86d9e7dcd6d5f56dd42a2",
         "jobs": {
-            "clued-cloud-tests-shard": "a854461e015da29eca6f1fa86838c0d340ae7fe991a13d3615ab5e584ad189af",
-            "clued-cloud-tests": "d4e5797402f3914d5ca5287ef94290a2c4be171e2f96f92a0184e2c49f890288",
-            "ci-suites-shard": "333a19665423152c8f95950f3dc533d749b7ae5affc6e67a4dfa6dbd8b718148",
-            "ci-suites": "e94c56206ef4f4eeeae64c78be97db8b752ef0322ee0177c694b2495857805c3",
-            "migration-verify-shard": "93216a639f104fa15c74ec39ba9e1dd5e728e23a9ee2acb12c9f0e472074a024",
-            "migration-verify": "24e2cf81f4c3c672961db8fd7b385d57b9d1872e9397ce527f2875da5322386b",
-            "ci-suites-windows-shard": "3a212b51fe984835cd19eb56f2bd28f34aca87bf24b9679a6290f7a9cb0fff49",
-            "ci-suites-windows": "4e9fc891e940350f6dc47bc5c4a86e4e21d6f0b90cab0f74ceef598909dcc92f",
-            "ci-suites-windows-duration": "ddc24fc7fc39b157309edfb48451673cf0862387e3b778aeb9b63b38f07a8efd",
             "gitleaks": "5f197a5db5c018f27fcde2038da4e9d09e0d9595280d7de4ba25060eb1a347f1",
             "trivy": "1626d64a8d44f76845c97fcd57d5b57b536f18f953df50aa1a25e81881971094",
             "contract-placement": "86692591154cc7ce58b9318e5e5ca722f0be8dce26fd03a589e8957af937b98a"
         }
     },
-    "clued-front-main-merge-hosted.yml": {
-        # Task 3576b29c: on: workflow_run of hosted-required (completed) as well (was 5f732deb…; PLAN-train-held-deadlock §3.3).
-        "control_sha256": "32f928fb5cfc4a7bd399013d44f8ccc5ea298810f1b8ef76d4b1f2f2fc09e14a",
+    "clued-migrate-on-main.yml": {
+        # Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.1): plan reads production's applied history read-only on
+        # the hosted machine the release job runs on, in the clued-release environment; its migrate job is a local call
+        # (LOCAL_CALL_JOBS). Framework revision 12: the hosted machines are the standing half of the pool.
+        # Addendum §2.1: a push to main is the only trigger, and the halt record counts only from a main run of this
+        # repository (was control 84b27ea7…, plan 3bb6f377…).
+        "control_sha256": "277e9255f2e31878cee21a8091b913575cde7b240faa39736080acbb5d04e8c3",
         "jobs": {
-            "scaffold-phase": "973b475909436bd551f30f1cfc8d64d06178c340d89f4ceeb98725169edac16c",
-            # Task 2fb32dc7: its own concurrency group clued-front-main-merge-hosted (was fcaa51b2…, the shared group).
-            "merge-main": "71d1b3ec9125e118e5d0aa1f3d3a6a05c6461ffd2e8694a3386886673a34ad2b"
+            "plan": "da61b6858c6bbabd14eb2d91d3bfd26823f70d0b82d51824f223b28e7843e4d4"
+        }
+    },
+    "clued-targeted-tests.yml": {
+        # Task d54f6375 (PLAN-agent-tests-all-machines-20261130 §1): an agent's named files on the same hosted
+        # windows-2025 as hosted-required's Windows shards. Task 0365176c (PLAN-targeted-balanced-allocation-20261130
+        # §3.6): one dispatch runs one job, by its target input (was control 937e5b1a…, hosted 7417e9a7…, when both
+        # jobs raced; then c9192f01…, with a node job that skipped the targeted-test admission and was removed until
+        # plan steps 8 and 9). Dispatch only, no PR, no ruleset names it.
+        "control_sha256": "b76f27612e89dca65e573c3b6fe271ba6817e402a44937c7f01d79284e9f07ac",
+        "jobs": {
+            "hosted": "43d25ed1b1955ed0957a2aecf2bd518a598129bd94457b723ee09ed39ff3a879"
         }
     }
+}
+
+# Owner Decision 3ba39ac0 (PLAN-cicd-endstate-v3-20261130 §1.2, §3): long-term hosted, not scaffold. The merge train's one
+# tick (clued-train-hosted.yml, check name clued-train-hosted) is the end state's hosted job: it runs on a hosted
+# ubuntu-slim so the train runs whether or not any node is on duty, and stage S8 keeps it. Pinned exactly like the tables
+# above (workflow controls and job bytes) and on LONG_TERM_HOSTED_RUNNER only; any change, another label, one more job or
+# a removed job fails.
+# 戊′ (§1.3 二甲, §2.2): the boarding gate's light checks (clued-boarding.yml: gitleaks, trivy, contract-placement on each
+# pull request's head) run on hosted machines for a public repository; gitleaks and trivy run Docker, which ubuntu-slim does
+# not have, so that file's jobs run on LONG_TERM_HOSTED_RUNNERS' label, the same as hosted-required.yml's light jobs.
+# K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): the affected tests' Windows group (clued-boarding.yml) runs on windows-2025.
+LONG_TERM_HOSTED_SOURCE = "3ba39ac0"
+LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
+LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04"}
+# K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): one job of a long-term hosted workflow on another hosted label: the
+# affected tests' Windows group is windows-2025. A job this table does not name stays on LONG_TERM_HOSTED_RUNNERS.
+LONG_TERM_HOSTED_JOB_RUNNERS = {("clued-boarding.yml", "affected-part-windows"): "windows-2025"}
+LONG_TERM_HOSTED_JOBS = {
+    "clued-train-hosted.yml": {
+        # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
+        # C1（PLAN-train-queue-chain-20261202）: schedule every ten minutes, reverify trigger dropped (was f07b150f…).
+        # F2（PLAN-train-fail-fast-20261203）: workflow_dispatch so a red verdict dispatches a tick (was 0406e00f…).
+        "control_sha256": "928433db3d13680614c08accac77ea47d4e7b7f76c7967ad1d4610b8ac418450",
+        "jobs": {
+            "tick": "3d34b02f5ae0bd92ba70d5f726cab9252e3a005d583601331b6904bb227e0fa2"
+        }
+    },
+    "clued-boarding.yml": {
+        # E1（PLAN-pr-to-merge-latency-20261202 §2）: the trivy job scans the PR's base and head and judges only the new
+        # HIGH/CRITICAL findings (was control 9cae55bb…, trivy 8de51f1f…; gitleaks and contract-placement keep their bytes).
+        # K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）: the affected tests' four boarding jobs join the pin
+        # (control unchanged; gitleaks, trivy and contract-placement keep their bytes).
+        # K7b 返修（REVIEW-k7b-20261203 必须改 1–8）: three affected jobs take the fixes — the npm cache path, the
+        # declared Git step and the clued-cloud lockfile install, the train-base steps (a step no longer sets
+        # CI_BASE_SHA), the plan's origin/main ref and conditional --root hand-off, and the PowerShell plan unpack
+        # (was affected-plan 1eef55d9…, affected-part 20b0f518…, affected-part-windows 8dfd0b0e…; control, gitleaks,
+        # trivy, contract-placement and affected-tests keep their bytes).
+        # 整跑分片（PLAN-affected-whole-suite-timeout-20261203 §二 7、§三）: affected-part and affected-part-windows drop their
+        # job timeout-minutes (GitHub's default) and pass a whole-suite entry's shard to --run <suite> --shard i/n
+        # (was affected-part 9181c9d5…, affected-part-windows 3e3d143a…; control and the other jobs keep their bytes).
+        "control_sha256": "baaac23d2686b95c726369f325cc1221db0096a9413176772209fa384c51a787",
+        "jobs": {
+            "gitleaks": "500793777df0ebdcd22e47346f930219c106e8908e82dc7cb474a5e84bad20cf",
+            "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
+            "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee",
+            "affected-plan": "25dc6d44d9d6c65bafd011997904c277e7239e1e8c27d8970171d970acdbcee9",
+            "affected-part": "5120b5cc04296f920e373cf2737d0ebbe7f5dfcefb8ab8031707a3384ac93bca",
+            "affected-part-windows": "fba3fbfc59dc208941f5a0d66d24cf6fc4a6803583c04aa474c644c22096e8c9",
+            "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
+        }
+    },
+    # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
+    # vulnerabilities (schedule + dispatch, the fixed-title issue "main 依赖漏洞（clued-vuln-scan）").
+    "clued-vuln-scan.yml": {
+        "control_sha256": "af59ecb4f8d137cdf752ae62fa20e5024462fd3e560e9e3107eef3955dca8e86",
+        "jobs": {
+            "scan": "5e7f7f963038aae4719ec4200574a74a7be40aeb6ddc4502acea2f6844043ddf"
+        }
+    }
+}
+
+# Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.1): a job that calls a workflow of this repository runs nothing of
+# its own; what runs is the called workflow's jobs, routed and pinned in that file. Such a call is admitted only as an
+# exact row: the whole workflow controls, the job block and its local target; the target must be in the tree. A changed
+# call fails, a row whose job is gone fails, and any other `uses:` job stays an unknown route.
+LOCAL_CALL_SOURCE = "7ed7aa16"
+LOCAL_CALL_TARGET = re.compile(r"\./\.github/workflows/([A-Za-z0-9_.-]+\.ya?ml)")
+LOCAL_CALL_JOBS = {
+    "clued-migrate-on-main.yml": {
+        "control_sha256": "277e9255f2e31878cee21a8091b913575cde7b240faa39736080acbb5d04e8c3",
+        "jobs": {"migrate": "e9685421a0e64e22dfa7b053ad7bdb6bcffec1db908b1f71b086108559b5b881"},
+        "calls": {"migrate": "./.github/workflows/clued-cloud-production-release.yml"},
+    },
+}
+
+# Decision 3ba39ac0 (PLAN-cicd-endstate-v3-20261130 1.4, 2.2, 丁′): single-pool placement. The two required-test
+# workflows run on pushes to main and the train's staging refs only; their first job, place, answers, from
+# scripts/ci/allocation.mjs on main, where every other job runs: hosted for a public repository, the node runners for a
+# private one, hosted on clued-train/staging-hosted (the train beat's "no node runner online" ref). place itself runs
+# on exactly SINGLE_POOL_PLACE_RUNS_ON (PLAN-s6v3-ding-followup-20261130 第 2 条): the hosted slim machine for a public
+# repository or that ref, the node Linux pool otherwise, so a private repository spends no hosted minute on it. The
+# place job is also pinned by its bytes like the tables above; every other job of these files may take its runs-on from
+# place and nothing else
+# (exactly SINGLE_POOL_ROUTE, needs: place, if: place said run). No other workflow may route by expression. A file
+# of the table that no longer has its place job fails.
+SINGLE_POOL_SOURCE = "3ba39ac0"
+SINGLE_POOL_PLACE_JOB = "place"
+SINGLE_POOL_ROUTE = re.compile(r"^\$\{\{ fromJSON\(needs\.place\.outputs\.(?:linux|linux_docker|windows)\) \}\}$")
+SINGLE_POOL_CONDITION = "needs.place.outputs.run == 'true'"
+# Defect 216: each placed job is a matrix of shards; the required name is carried by <job>-verdict, which waits for place
+# and that one job, runs whenever place said run, and takes the Linux route place chose.
+SINGLE_POOL_VERDICT_CONDITION = "always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')"
+SINGLE_POOL_VERDICT_NEEDS = re.compile(r"^\[place, ([a-z0-9-]+)\]$")
+SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public' || github.ref == "
+                             "'refs/heads/clued-train/staging-hosted') && 'ubuntu-slim' || "
+                             "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}")
+SINGLE_POOL_PLACEMENT = {
+    "clued-required-tests.yml": "397b1b8363f197bc3161255922b542b5a309f11a3579461daaebb8f440e4d11a",
+    "clued-required-tests-windows.yml": "7fa2728c5fb9218419205ea09f30ae11d929a06e20567d0b84dab2cc21685062",
 }
 
 # Exact local Source-candidate successors only. The original 42 debt rows,
@@ -401,20 +469,21 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
                   'successor': {'control_sha256': 'f5b93595feb30ef1f9bf436fce82a08e07e0559ea706bc6af60f26c01483f301',
                                 'jobs': {'admission-gate': '52b78b693b432e996505e18a415bb66bc937f0cd04ae69abf336c868d38591d2',
                                          'gitleaks-trusted-self-hosted': 'ae8cea670f38536ff6f5ef5b5be17cd990b49702a0e18f00fae36b9d3598285a'}}},
- 'clued-merge-slot-ci.yml': {'kind': 'legacy',
-                             'source_commit': 'c8c146b4067a32a0ed3a1a6be04dda52a59dd4db',
-                             'workflow_sha256': 'f8ae06eb8a2e1cbe6b0ff91514067f7c216f6551fdf8cf3a8c24e0715a53abfa',
-                             'predecessor': {'control_sha256': '500da29fb3c1fbe9df2be795e84f92908249a8ee057bef709e17e5aa7c5e341f',
-                                             'jobs': {'report': '13d032eddeef15d56c9b98d7e74cc09325e6b40fbbe190820bd9aa86a2f41089'}},
-                             'successor': {'control_sha256': '9c7974ece331a8d86524ab75301f86159ffd6d01cbc2684d24417d2a92ac94ed',
-                                           'jobs': {'report': '13d032eddeef15d56c9b98d7e74cc09325e6b40fbbe190820bd9aa86a2f41089'}}}}
-
-# The clued-merge-slot-ci.yml successor above is the home-linux-01 retirement
-# Source (Owner Decision 2907d858): it differs from the previous successor
-# (workflow 670c8e3b..., control efbfbb17...) only by removing the one
-# "Clued handover hook qualification / home-linux-01" workflow_run signal. The
-# report job hash, hosted route, permissions and every other trigger stay frozen,
-# and the original debt row above is untouched. No new hosted debt is added.
+ # Task 788c2598：从 d7da5f592 接续。兼容回放是 release 作业内的一步。
+ # Task 2ca37bb4：回放移到发布预检运行的迁移读取前并落表，确认不再回放、不再延长时限。
+ # Task 7ed7aa16：main 上的自动迁移以 workflow_call 调 migrate，同 md5 已应用即跳过，SQL 失败留判停记录
+ # （was 359628b3… / 2726af89… / 4437d3fb…）。返修（PLAN-migrate-on-merge-addendum-20261201 §2.1）：放行条件只留
+ # Owner 的 workflow_dispatch 与 push 调用的 migrate，判停只认两个正面前缀，并发组挪到 release 作业级
+ # （was c3e4d7fb… / beb096e9… / 9014b376…）。PLAN-migrate-assert-halt-20261201 §2.1：ASSERT 失败与延迟约束
+ # 失败同样判停（was 38f02eb5… / 控制段不变 / 92a8235d…）。PLAN-migrate-env-secret-20261201 §2：调用方按同名多传两枚
+ # 环境凭据，被调方 workflow_call 声明三枚（was 607f24f1… / efd5a834… / release 作业不变）。
+ 'clued-cloud-production-release.yml': {'kind': 'legacy',
+                                       'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
+                                       'workflow_sha256': '2911f204561e2a8fe703428524da5e4592ecd5f661dc2f6d366a82fdbcdaf69d',
+                                       'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
+                                                       'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
+                                       'successor': {'control_sha256': '96526ee26337b9971b707dab9fb0c5f0210806820b71bcbd5ae944e4e3c9f609',
+                                                     'jobs': {'release': '57ffb1d8998a6311edbdf7a78fe104fa8efa5ae10485bf69586ab8b3548a9073'}}}}
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a
@@ -681,10 +750,40 @@ def owner_decision_findings(exceptions: object, baseline: dict) -> list[str]:
     return findings
 
 
+def local_call_findings(local_calls: object) -> list[str]:
+    if not isinstance(local_calls, dict):
+        return ["invalid local call table: not a mapping"]
+    findings = []
+    for file, entry in local_calls.items():
+        if not isinstance(file, str) or not WORKFLOW_FILE.fullmatch(file):
+            findings.append("invalid local call workflow identity")
+        if not isinstance(entry, dict) or set(entry) != {"control_sha256", "jobs", "calls"}:
+            findings.append("invalid local call entry schema")
+            continue
+        if not isinstance(entry["control_sha256"], str) or not SHA256.fullmatch(entry["control_sha256"]):
+            findings.append("invalid local call control hash")
+        jobs, calls = entry["jobs"], entry["calls"]
+        if not isinstance(jobs, dict) or not jobs or not isinstance(calls, dict) or set(calls) != set(jobs):
+            findings.append("invalid local call jobs: each registered job names its one target")
+            continue
+        for job, digest in jobs.items():
+            if not isinstance(job, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", job):
+                findings.append("invalid local call job identity")
+            if not isinstance(digest, str) or not SHA256.fullmatch(digest):
+                findings.append("invalid local call job hash")
+        for target in calls.values():
+            if not isinstance(target, str) or not LOCAL_CALL_TARGET.fullmatch(target):
+                findings.append("invalid local call target: only a workflow file of this repository")
+    return findings
+
+
 def evaluate_workflows(texts: dict[str, str], baseline: object = None,
                        owner_hosted: object = None, scaffold: object = None,
-                       shared_groups: object = None) -> dict[str, object]:
+                       shared_groups: object = None, long_term: object = None,
+                       local_calls: object = None) -> dict[str, object]:
     scaffold = HOSTED_SCAFFOLD_JOBS if scaffold is None else scaffold
+    long_term = LONG_TERM_HOSTED_JOBS if long_term is None else long_term
+    local_calls = LOCAL_CALL_JOBS if local_calls is None else local_calls
     shared_groups = SHARED_CONCURRENCY_GROUPS if shared_groups is None else shared_groups
     baseline = LEGACY_HOSTED_DEBT if baseline is None else baseline
     owner_hosted = OWNER_DECISION_HOSTED_JOBS if owner_hosted is None else owner_hosted
@@ -711,17 +810,34 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
         reject("<embedded-hosted-scaffold>", error)
     if scaffold_errors:
         scaffold = {}
+    long_term_errors = [error.replace("Owner-decision hosted", "long-term hosted")
+                        for error in owner_decision_findings(long_term, baseline)]
+    for file in (long_term if isinstance(long_term, dict) else {}):
+        if file in owner_hosted or file in scaffold:
+            long_term_errors.append("a workflow is either long-term hosted, Owner-decision hosted or hosted scaffold, never both")
+    for error in long_term_errors:
+        reject("<embedded-long-term-hosted>", error)
+    if long_term_errors:
+        long_term = {}
     shared_errors = shared_group_findings(shared_groups)
     for error in shared_errors:
         reject("<embedded-shared-concurrency>", error)
     if shared_errors:
         shared_groups = {}
+    call_errors = local_call_findings(local_calls)
+    for error in call_errors:
+        reject("<embedded-local-call>", error)
+    if call_errors:
+        local_calls = {}
     # GitHub compares concurrency group names case-insensitively: G1 and g1 are one group.
     exempt_groups = {group.lower(): entry for group, entry in shared_groups.items()}
     files_by_group: dict[str, set[str]] = {}
     observed = set()
     observed_owner = set()
     observed_scaffold = set()
+    observed_long_term = set()
+    observed_calls = set()
+    observed_place = set()
     for filename, text in sorted(texts.items()):
         try:
             control, jobs, top = split_workflow(text)
@@ -732,6 +848,8 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
         entry = baseline.get(filename)
         owner_entry = owner_hosted.get(filename)
         scaffold_entry = scaffold.get(filename)
+        long_term_entry = long_term.get(filename)
+        call_entry = local_calls.get(filename)
         successor = EXACT_SOURCE_CANDIDATE_SUCCESSORS.get(filename)
         if successor and source_hash(text) == successor["workflow_sha256"]:
             if successor["kind"] == "legacy" and entry == successor["predecessor"]:
@@ -754,6 +872,27 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
         routes = []
         for job_id, block in jobs.items():
             kind, labels = classify_route(filename, job_id, fields[job_id])
+            place_hash = SINGLE_POOL_PLACEMENT.get(filename) if job_id == SINGLE_POOL_PLACE_JOB else None
+            if place_hash:
+                observed_place.add(filename)
+                if "uses" in fields[job_id] or fields[job_id].get("runs-on", "").strip() != SINGLE_POOL_PLACE_RUNS_ON:
+                    reject(filename, "Decision " + SINGLE_POOL_SOURCE + " place job must route by repository visibility "
+                           "exactly as SINGLE_POOL_PLACE_RUNS_ON", job_id)
+                else:
+                    kind = "place"
+                if source_hash(block) != place_hash:
+                    reject(filename, "Decision " + SINGLE_POOL_SOURCE + " place job changed", job_id)
+            elif (filename in SINGLE_POOL_PLACEMENT and kind == "unknown" and "uses" not in fields[job_id]
+                    and SINGLE_POOL_ROUTE.fullmatch(fields[job_id].get("runs-on", "").strip())
+                    and scalar(fields[job_id].get("needs", "")) == SINGLE_POOL_PLACE_JOB
+                    and scalar(fields[job_id].get("if", "")) == SINGLE_POOL_CONDITION):
+                kind = "placed"
+            elif (filename in SINGLE_POOL_PLACEMENT and kind == "unknown" and "uses" not in fields[job_id]
+                    and SINGLE_POOL_ROUTE.fullmatch(fields[job_id].get("runs-on", "").strip())
+                    and scalar(fields[job_id].get("if", "")) == SINGLE_POOL_VERDICT_CONDITION
+                    and (verdict := SINGLE_POOL_VERDICT_NEEDS.fullmatch(scalar(fields[job_id].get("needs", ""))))
+                    and job_id == verdict[1] + "-verdict" and verdict[1] in fields):
+                kind = "placed-verdict"
             legacy_hash = entry["jobs"].get(job_id) if entry else None
             if legacy_hash:
                 observed.add((filename, job_id))
@@ -793,10 +932,40 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
                     if not names or any(not name.startswith(HOSTED_SCAFFOLD_PREFIX) for name in names):
                         reject(filename, "hosted scaffold job must carry a " + HOSTED_SCAFFOLD_PREFIX +
                                " check name only (Owner Decision " + HOSTED_SCAFFOLD_SOURCE + ")", job_id)
+            long_term_hash =long_term_entry["jobs"].get(job_id) if long_term_entry else None
+            if long_term_hash:
+                observed_long_term.add((filename, job_id))
+                runner = LONG_TERM_HOSTED_JOB_RUNNERS.get((filename, job_id))
+                if runner is None:
+                    runner = LONG_TERM_HOSTED_RUNNERS.get(filename, LONG_TERM_HOSTED_RUNNER)
+                if kind != "hosted" or scalar(fields[job_id].get("runs-on", "")) != runner:
+                    reject(filename, "long-term hosted job must run on " + runner +
+                           " (Owner Decision " + LONG_TERM_HOSTED_SOURCE + ")", job_id)
+                if source_hash(control) != long_term_entry["control_sha256"]:
+                    reject(filename, "long-term hosted workflow controls changed", job_id)
+                if source_hash(block) != long_term_hash:
+                    reject(filename, "long-term hosted job changed", job_id)
+            call_hash = call_entry["jobs"].get(job_id) if call_entry else None
+            if call_hash:
+                observed_calls.add((filename, job_id))
+                if "uses" not in fields[job_id] or "runs-on" in fields[job_id]:
+                    reject(filename, "Task " + LOCAL_CALL_SOURCE + " local call entry must be deleted once its job "
+                           "no longer only calls a workflow", job_id)
+                else:
+                    kind = "local-call"
+                    if source_hash(control) != call_entry["control_sha256"]:
+                        reject(filename, "local call workflow controls changed", job_id)
+                    if source_hash(block) != call_hash:
+                        reject(filename, "local call job changed", job_id)
+                    target = call_entry["calls"][job_id]
+                    if scalar(fields[job_id]["uses"]) != target or LOCAL_CALL_TARGET.fullmatch(target)[1] not in texts:
+                        reject(filename, "local call target is not the job's own workflow file in this tree", job_id)
             if kind == "unknown":
                 reject(filename, "unknown, dynamic, reusable or mixed runner route is prohibited", job_id)
+            elif kind in {"placed", "placed-verdict", "place", "local-call"}:
+                pass
             elif kind != "self-hosted":
-                if not legacy_hash and not owner_hash and not scaffold_hash:
+                if not legacy_hash and not owner_hash and not scaffold_hash and not place_hash and not long_term_hash:
                     reject(filename, "new GitHub-hosted execution is prohibited; use literal self-hosted routing", job_id)
             else:
                 if "trust-internal" not in labels:
@@ -808,12 +977,14 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
                         reject(filename, "PR-triggered self-hosted workflow is missing cancel-in-progress", job_id)
             routes.append({"job": job_id, "kind": kind, "runs_on": fields[job_id].get("runs-on"),
                            "job_sha256": source_hash(block), "legacy_migration_debt": bool(legacy_hash),
-                           "owner_decision_hosted": bool(owner_hash), "hosted_scaffold": bool(scaffold_hash)})
+                           "owner_decision_hosted": bool(owner_hash), "hosted_scaffold": bool(scaffold_hash),
+                           "long_term_hosted": bool(long_term_hash), "local_call": kind == "local-call"})
         records.append({
             "workflow": filename, "jobs": routes, "control_sha256": source_hash(control),
             "runs_on": [row["runs_on"] for row in routes],
             "hosted": any(row["kind"] in {"hosted", "legacy-hosted-dynamic"} for row in routes),
             "self_hosted": any(row["kind"] == "self-hosted" for row in routes),
+            "placed": any(row["kind"] == "placed" for row in routes),
             "historical_hosted_only_note": HOSTED_ONLY_ALLOWLIST.get(filename),
             "hosted_only_allowlisted": False,
             "pr_triggered": pr_triggered, "has_concurrency": bool(concurrency),
@@ -832,6 +1003,19 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
         for job_id in entry["jobs"]:
             if (filename, job_id) not in observed_scaffold:
                 reject(filename, "removed hosted scaffold job must be deleted; stale permits are prohibited", job_id)
+    for filename, entry in long_term.items():
+        for job_id in entry["jobs"]:
+            if (filename, job_id) not in observed_long_term:
+                reject(filename, "removed long-term hosted job must be deleted; stale permits are prohibited", job_id)
+    for filename, entry in local_calls.items():
+        for job_id in entry["jobs"]:
+            if (filename, job_id) not in observed_calls:
+                reject(filename, "removed local call job must be deleted; stale permits are prohibited", job_id)
+    for filename in SINGLE_POOL_PLACEMENT:
+        # A pinned file without its place job: its other jobs must not keep routing by place's outputs.
+        if filename in texts and filename not in observed_place:
+            reject(filename, "removed Decision " + SINGLE_POOL_SOURCE + " place job must be deleted; stale permits are prohibited",
+                   SINGLE_POOL_PLACE_JOB)
     for group, files in sorted(files_by_group.items()):
         if len(files) > 1 and group not in exempt_groups:
             for filename in sorted(files):
@@ -852,6 +1036,10 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
             "owner_decision_hosted_jobs": sum(len(entry["jobs"]) for entry in owner_hosted.values()),
             "hosted_scaffold_source": HOSTED_SCAFFOLD_SOURCE,
             "hosted_scaffold_jobs": sum(len(entry["jobs"]) for entry in scaffold.values()),
+            "long_term_hosted_source": LONG_TERM_HOSTED_SOURCE,
+            "long_term_hosted_jobs": sum(len(entry["jobs"]) for entry in long_term.values()),
+            "single_pool_source": SINGLE_POOL_SOURCE,
+            "single_pool_place_jobs": len(SINGLE_POOL_PLACEMENT),
             "historical_hosted_only_notes": HOSTED_ONLY_ALLOWLIST,
             "concurrency_exemptions": CONCURRENCY_EXEMPTIONS,
             "shared_concurrency_groups": shared_groups,

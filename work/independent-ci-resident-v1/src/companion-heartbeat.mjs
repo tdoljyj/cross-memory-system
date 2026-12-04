@@ -3,12 +3,12 @@
 // NODE_HEARTBEAT_EVERY_MS, whatever the train mode, PAUSE, HALT or a batch in flight, and at once when what it reports changed, it
 // sends this node's self-report with the node's own heartbeat-only token (installed by -HeartbeatTokenFile into
 // resident\secrets\heartbeat\, the Owner may read it). The server writes the time and binds the report to the token's node; the
-// name in the payload is informational. No token installed: nothing here runs (CompanionHeartbeat.step answers NO_TOKEN).
+// name in the payload is informational. Without a usable token the companion samples locally without authenticating a beat.
 //
 // The wire (step 2b, migration 20261031090000_merge_train_failover_v1.sql, clued_private.ci_node_heartbeat_v1): the CI command
 // door action ci_node_heartbeat, POST <supabase>/rest/v1/rpc/clued_work_verify_v1 { p_token_hash: sha256 hex of the token,
 // p_input } with p_input exactly { action, scope (the installed record's), state, mode, probe, [intake_paused_until], halt,
-// ci_source_manifest_sha256, service_running, snapshot_age_seconds, node_name } (heartbeatPayload; the server refuses any other
+// ci_source_manifest_sha256, service_running, snapshot_age_seconds, node_name, [fleet_delivery] } (heartbeatPayload; the server refuses any other
 // key). The self-report: the Source the executor actually runs (status versions.windows.ciSourceManifestSha256, never the
 // companion's own configuration), the node mode and the newest probe result, the state (NORMAL, HALTED with its code and time
 // from status.halt and the batch's PR and head from status.current, PAUSED, INTAKE_PAUSED with its end, or UNKNOWN when the
@@ -32,15 +32,17 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { NODE_NAME } from './node-duty.mjs';
+import { NODE_NAME, operationalIntakePause } from './node-duty.mjs';
+import { fleetEvidencePayload, freshDeliveryTime } from './fleet-delivery-evidence.mjs';
+import { parseIncluded } from './poller.mjs';
 
 // The CI command door (clued_work_verify_v1 -> work_claim_ci_command_v1) and its heartbeat action.
 export const HEARTBEAT_RPC = 'clued_work_verify_v1';
 export const HEARTBEAT_ACTION = 'ci_node_heartbeat';
 export const HEARTBEAT_INPUT_KEYS = Object.freeze(['action', 'scope', 'state', 'mode', 'probe', 'intake_paused_until', 'halt', 'ci_source_manifest_sha256',
-  'service_running', 'snapshot_age_seconds', 'node_name']);
+  'service_running', 'snapshot_age_seconds', 'node_name', 'fleet_delivery', 'fleet_runtime']);
 // Every minute (ADR 0026; was 10 minutes): the failover watchdog judges a holder lost after FAILOVER_SILENCE_MINUTES without a beat,
-// so a node that is alive must be heard well inside that. A failed beat is tried again at the next lane pass (30 s), not after a
+// so a node that is alive must be heard well inside that. A failed beat is tried again after 30 s, not after a
 // whole interval, so one lost request never looks like silence.
 export const NODE_HEARTBEAT_EVERY_MS = 60_000;
 // The watchdog's own rule (migration 20261112130500_ci_failover_fast_v1.sql, ci_failover_rules_v1 silence_minutes); only for the texts.
@@ -52,7 +54,19 @@ export const SNAPSHOT_FRESH_MS = 5 * 60_000;
 export const HEARTBEAT_TOKEN_DIR = path.join('secrets', 'heartbeat');
 export const HEARTBEAT_TOKEN_FILE = 'ci-node-heartbeat.token';
 export const HEARTBEAT_TIMEOUT_MS = 20_000;
+export const HEARTBEAT_RETRY_MS = 30_000;
+const LOCAL_SAMPLE_MS = 5_000;
+const SCM_SAMPLE_MS = 15_000;
+const TOKEN_CACHE_MS = 10 * 60_000;
 export const HANDOVER_MARKER = id => `<!-- clued-auto-handover:${id} -->`;
+const HANDOVER_MAX_ATTEMPTS = 3;
+const HANDOVER_RETRY_MS = 30_000;
+const HANDOVER_RETRY_WINDOW_MS = 5 * 60_000;
+const HANDOVER_RECOVERY_MS = 10 * 60_000;
+const HANDOVER_DEDUP_MS = 24 * 60 * 60_000; // The server replays the last 24 hours of receipts.
+const HANDOVER_STATES = new Set(['pending', 'undelivered', 'unknown', 'delivered']);
+const COMMENT_REJECTED = new Set([400, 401, 403, 404, 410, 422, 429]);
+const COMMENT_NOT_STARTED = new Set(['RUNNER_ARGV_REFUSED', 'RUNNER_BUSY_WITH_UNFINISHED_CHILD', 'RUNNER_TIMEOUT_REFUSED', 'RUNNER_SPAWN_FAILED']);
 // The compute panel's own issue marker and author (scripts/ci/self-hosted/compute_panel.py MARKER, find_issue).
 export const PANEL_MARKER = '<!-- clued-compute-panel:v1 -->';
 export const PANEL_AUTHOR = 'github-actions[bot]';
@@ -69,23 +83,26 @@ const SCOPE = /^(?:global|project:[a-f0-9-]{36})$/;
 const iso = ms => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
 const isoOf = v => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : null);
 const plain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const tokenHash = token => createHash('sha256').update(token, 'utf8').digest('hex');
 
 // The server's p_input from what the companion sees (exactly the keys ci_node_heartbeat_v1 accepts). status: status.mjs#parseStatus
 // or null; serviceRunning: true | false | null (SCM unreadable: the snapshot's freshness stands in, the server needs a boolean).
-export function heartbeatPayload({ nodeName, scope, status, statusError = false, serviceRunning = null, now }) {
-  const age = status && Number.isFinite(status.writtenAt) ? Math.max(0, now - status.writtenAt) : null;
+export function heartbeatPayload({ nodeName, scope, status, statusError = false, serviceRunning = null, now, minimumAge = 0,
+  protocolVersion = 1, delivery = null, deliveryNow = now }) {
+  const age = status && Number.isFinite(status.writtenAt) ? Math.max(minimumAge, now - status.writtenAt) : null;
   const fresh = !!status && !statusError && age !== null && age <= SNAPSHOT_FRESH_MS;
   const running = [true, false].includes(serviceRunning) ? serviceRunning : fresh;
   const readable = fresh && running;
   let state = 'UNKNOWN', halt = null, intakeUntil = null;
   if (readable) {
+    const intakePause = operationalIntakePause(status.intakePause, protocolVersion);
     if (status.halt) {
       state = 'HALTED';
       halt = { code: CODE.test(status.halt.code ?? '') ? status.halt.code : 'HALTED', at: iso(status.halt.at),
         pr: Number.isSafeInteger(status.current?.pr) ? status.current.pr : null, headSha: HEX40.test(status.current?.headSha ?? '') ? status.current.headSha : null };
     } else if (status.paused) state = 'PAUSED';
-    else if (status.intakePause) {
-      intakeUntil = iso(status.intakePause.until);
+    else if (intakePause) {
+      intakeUntil = iso(intakePause.until);
       // An intake pause without a readable end cannot be reported as one (the server needs its end): UNKNOWN, so the server
       // judges by the last readable report.
       state = intakeUntil ? 'INTAKE_PAUSED' : 'UNKNOWN';
@@ -99,16 +116,39 @@ export function heartbeatPayload({ nodeName, scope, status, statusError = false,
   const p = { action: HEARTBEAT_ACTION, scope: SCOPE.test(scope ?? '') ? scope : 'global', state, mode, probe,
     ...(state === 'INTAKE_PAUSED' ? { intake_paused_until: intakeUntil } : {}),
     halt: state === 'HALTED' && Buffer.byteLength(JSON.stringify(halt)) <= HALT_MAX_BYTES ? halt : null,
-    ci_source_manifest_sha256: HEX64.test(source ?? '') ? source : null, service_running: running,
+    ci_source_manifest_sha256: fresh && HEX64.test(source ?? '') ? source : null, service_running: running,
     snapshot_age_seconds: age === null ? null : Math.min(999_999_999, Math.floor(age / 1000)) };
   if (NODE_NAME.test(nodeName ?? '')) p.node_name = nodeName;
+  const evidence = readable ? fleetEvidencePayload(delivery) : null;
+  if (evidence && evidence.windowsSourceSha256 === p.ci_source_manifest_sha256 &&
+      freshDeliveryTime(evidence.brokerObservedAt, deliveryNow) && freshDeliveryTime(evidence.linuxObservedAt, deliveryNow)) p.fleet_delivery = evidence;
+  if (p.fleet_delivery && delivery.runtime) p.fleet_runtime = delivery.runtime;
   return Object.freeze(p);
 }
 
 // What a change means: anything but the snapshot's age (which moves every pass).
-const fingerprint = p => JSON.stringify({ ...p, snapshot_age_seconds: null });
+const fingerprint = p => JSON.stringify({ ...p, snapshot_age_seconds: null, fleet_delivery: null, fleet_runtime: null });
+
+// 用安装身份和交付证据读取的状态字段识别代次。状态只刷新写入时间时，保留同代在途读取。
+function deliveryIdentity(status) {
+  const v = status?.versions;
+  return JSON.stringify([v?.localInstallGeneration, v?.windows?.ciSourceManifestSha256,
+    v?.linux?.localInstallGeneration, v?.linux?.ciSourceManifestSha256, v?.linux?.observedAt, v?.installedPackage,
+    v?.consistent, v?.selfcheck, status?.executor?.state, status?.current, status?.pending?.length, status?.halt,
+    status?.paused, status?.recent, status?.train?.last]);
+}
 
 const FAILED = Object.freeze({ ok: false, tokenRefused: false, notRegistered: false, serverNotReady: false, connectionOnly: false, autoHandovers: Object.freeze([]), watchdogTickAt: null, watchdogStale: null });
+const TIMED_OUT = Object.freeze({ ...FAILED, errorKind: 'TRANSPORT_TIMEOUT' });
+const WIRE_ERRORS = new Set(['TRANSPORT_ERROR', 'TRANSPORT_TIMEOUT', 'TRANSPORT_CONFIG', 'HTTP_ERROR', 'INVALID_REPLY', 'SERVER_REJECTED']);
+function heartbeatError(reply) {
+  if (reply?.ok) return null;
+  if (reply?.notRegistered) return 'NOT_REGISTERED';
+  if (reply?.serverNotReady) return 'SERVER_NOT_READY';
+  if (reply?.connectionOnly) return 'CONNECTION_ONLY';
+  if (reply?.tokenRefused) return 'TOKEN_REFUSED';
+  return WIRE_ERRORS.has(reply?.errorKind) ? reply.errorKind : 'TRANSPORT_ERROR';
+}
 // A server without the heartbeat action (before merge-train step 2b): the CI command door checks the ci-admission role
 // before any action and answers admission_binding_required, which says nothing about the token (Task 293a092a): its own
 // notice, never "token refused". A 400 work_claim_ci_command_invalid is NOT that: from step 2b on it is the heartbeat
@@ -120,11 +160,12 @@ const NOT_READY = Object.freeze({ ...FAILED, serverNotReady: true });
 // viaLink (boolean | null): optional, never required }. Never throws. ok is status 'ok' alone: a missing or odd
 // watchdog or handover list only leaves that part unknown or empty; a handover entry that does not fit is skipped.
 export function parseHeartbeatReply(v) {
-  if (!plain(v)) return FAILED;
+  if (!plain(v)) return { ...FAILED, errorKind: 'INVALID_REPLY' };
   if (v.status === 'rejected' && v.error_code === 'admission_binding_required') return NOT_READY;
   if (v.status === 'rejected' && v.error_code === 'heartbeat_connection_only') return { ...FAILED, connectionOnly: true };
-  if (v.status === 'rejected') return { ...FAILED, notRegistered: v.error_code === NOT_REGISTERED, tokenRefused: v.error_code === 'binding_not_authorized' };
-  if (v.status !== 'ok') return FAILED;
+  if (v.status === 'rejected') return { ...FAILED, notRegistered: v.error_code === NOT_REGISTERED,
+    tokenRefused: ['binding_not_authorized', 'authorization_revoked_or_expired'].includes(v.error_code), errorKind: 'SERVER_REJECTED' };
+  if (v.status !== 'ok') return { ...FAILED, errorKind: 'INVALID_REPLY' };
   const w = plain(v.watchdog) ? v.watchdog : null;
   const tick = Date.parse(w?.last_tick_at ?? '');
   const watchdogTickAt = Number.isFinite(tick) ? tick : null;
@@ -137,7 +178,7 @@ export function parseHeartbeatReply(v) {
       to: UUID.test(h.to_binding_id ?? '') ? h.to_binding_id.toLowerCase() : null, at, trigger: typeof h.trigger === 'string' && h.trigger.length <= 64 ? h.trigger : null,
       createdAt: isoOf(h.created_at) }));
   }
-  return { ok: true, tokenRefused: false, notRegistered: false, serverNotReady: false, connectionOnly: false, autoHandovers: Object.freeze(autoHandovers), watchdogTickAt, watchdogStale,
+  return { ok: true, receivedAt: isoOf(v.received_at), tokenRefused: false, notRegistered: false, serverNotReady: false, connectionOnly: false, autoHandovers: Object.freeze(autoHandovers), watchdogTickAt, watchdogStale,
     nodeBindingId: UUID.test(v.node_binding_id ?? '') ? v.node_binding_id.toLowerCase() : null, viaLink: typeof v.via_link === 'boolean' ? v.via_link : null };
 }
 
@@ -148,10 +189,13 @@ export function parseHeartbeatReply(v) {
 // before the migration, a timeout) is a failed beat. The token itself never leaves the process; no body is ever logged.
 export function supabaseCiCommandRequest({ supabaseUrl, publishableKey, fetchImpl = globalThis.fetch, timeoutMs = HEARTBEAT_TIMEOUT_MS }) {
   if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(supabaseUrl ?? '') || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey ?? '')) throw new Error('HEARTBEAT_TRANSPORT_CONFIG_INVALID');
-  return async ({ payload }, { token }) => {
-    const r = await fetchImpl(`${supabaseUrl}/rest/v1/rpc/${HEARTBEAT_RPC}`, { method: 'POST', signal: AbortSignal.timeout(timeoutMs),
+  // The queue report (queue-report.mjs#QueueReporter, the node's queue view for the merge queue page) shares this raw request:
+  // the same call, the answer as { status, data } (null over REPLY_MAX_BYTES), so a caller can read an error_code out of any
+  // status. The heartbeat's own transport below keeps its own verdicts on the same call shape.
+  return async ({ payload }, { token, signal = AbortSignal.timeout(timeoutMs) }) => {
+    const r = await fetchImpl(`${supabaseUrl}/rest/v1/rpc/${HEARTBEAT_RPC}`, { method: 'POST', signal,
       headers: { apikey: publishableKey, authorization: `Bearer ${publishableKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ p_token_hash: createHash('sha256').update(token, 'utf8').digest('hex'), p_input: payload }) });
+      body: JSON.stringify({ p_token_hash: tokenHash(token), p_input: payload }) });
     const text = await r.text();
     if (Buffer.byteLength(text) > REPLY_MAX_BYTES) return null;
     let data = null;
@@ -160,21 +204,38 @@ export function supabaseCiCommandRequest({ supabaseUrl, publishableKey, fetchImp
   };
 }
 
-export function supabaseHeartbeatTransport(config) {
-  const request = supabaseCiCommandRequest(config);
-  return async (input, credentials) => {
+// The heartbeat's own transport (its verdicts kept as main merged them: an aborted beat TRANSPORT_TIMEOUT, 401/403 the token
+// refused before the body is read, a non-200 SERVER_REJECTED/HTTP_ERROR, an oversized or unparseable 200 INVALID_REPLY).
+export function supabaseHeartbeatTransport({ supabaseUrl, publishableKey, fetchImpl = globalThis.fetch, timeoutMs = HEARTBEAT_TIMEOUT_MS }) {
+  if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(supabaseUrl ?? '') || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey ?? '')) throw new Error('HEARTBEAT_TRANSPORT_CONFIG_INVALID');
+  return async ({ payload }, { token, signal = AbortSignal.timeout(timeoutMs) }) => {
     try {
-      const reply = await request(input, credentials);
-      if (reply?.status === 401 || reply?.status === 403) return { ...FAILED, tokenRefused: true };
-      return reply?.status === 200 ? parseHeartbeatReply(reply.data) : FAILED;
-    } catch { return FAILED; }
+      signal.throwIfAborted();
+      const r = await fetchImpl(`${supabaseUrl}/rest/v1/rpc/${HEARTBEAT_RPC}`, { method: 'POST', signal,
+        headers: { apikey: publishableKey, authorization: `Bearer ${publishableKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ p_token_hash: tokenHash(token), p_input: payload }) });
+      signal.throwIfAborted();
+      if (r.status === 401 || r.status === 403) {
+        void r.body?.cancel().catch(() => {});
+        return { ...FAILED, tokenRefused: true };
+      }
+      const text = await r.text();
+      signal.throwIfAborted();
+      if (r.status !== 200) return { ...FAILED, errorKind: r.status >= 400 && r.status < 500 ? 'SERVER_REJECTED' : 'HTTP_ERROR' };
+      if (Buffer.byteLength(text) > REPLY_MAX_BYTES) return { ...FAILED, errorKind: 'INVALID_REPLY' };
+      try { return parseHeartbeatReply(JSON.parse(text)); } catch { return { ...FAILED, errorKind: 'INVALID_REPLY' }; }
+    } catch { return { ...FAILED, errorKind: signal.aborted ? 'TRANSPORT_TIMEOUT' : 'TRANSPORT_ERROR' }; }
   };
 }
 
 // The installed token (resident\secrets\heartbeat\ci-node-heartbeat.token), or null when none is installed or it does not fit.
-export async function readHeartbeatToken(root, fsImpl = fs) {
+export async function readHeartbeatToken(root, fsImpl = fs, { throwOnReadError = false } = {}) {
   let bytes;
-  try { bytes = await fsImpl.readFile(path.join(root, HEARTBEAT_TOKEN_DIR, HEARTBEAT_TOKEN_FILE)); } catch { return null; }
+  try { bytes = await fsImpl.readFile(path.join(root, HEARTBEAT_TOKEN_DIR, HEARTBEAT_TOKEN_FILE)); }
+  catch (error) {
+    if (throwOnReadError && !['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes(error.code)) throw error;
+    return null;
+  }
   if (bytes.length > 1024) return null;
   const t = bytes.toString('utf8').trim();
   return TOKEN.test(t) ? t : null;
@@ -195,48 +256,232 @@ export function handoverComment(h, ownerLogin, nodeName) {
   return `${HANDOVER_MARKER(h.receiptId)}\n@${ownerLogin} 自动接班：ci-admission 已从${from}交给本节点 ${nodeName}（${h.at ?? '时刻未知'}，回执 ${h.receiptId}）。服务端看门狗判定原持有节点失联；不会自动交回，需要时请在 /bindings 用一键移交。`;
 }
 
+const validIssue = issue => Number.isSafeInteger(issue) && issue > 0;
+
 export class CompanionHeartbeat {
   // ports: { nodeName, scope (the installed record's), transport (supabaseHeartbeatTransport or a test double), readToken() -> token
   //   | null, readStatus() -> status (throws when unreadable), serviceRunning() -> true | false | null, clock, notify(key, title, body)
-  //   (one Windows toast per key), memory: { get(key), set(key, value) } (the companion's own store), handover: { ownerLogin(),
-  //   panelIssue() -> number | null, commentExists(issue, marker) -> bool | null, comment(issue, body) -> bool } (the Owner's gh) }
+//   (one Windows toast per key), memory: { get(key), set(key, value) } (the companion's own store), handover: { ownerLogin(),
+  //   panelIssue() -> number | null, commentExists(issue, marker) -> bool | null, comment(issue, body) -> true (created), false
+  //   (rejected), or null (unknown) } (the Owner's gh), handoverOutbox: { load(), save(records) } (production),
+  //   handoverClock (monotonic in production), recordDiagnostics(snapshot) (optional, schedules a local save) }
   constructor(ports) {
     Object.assign(this, ports);
+    this.handoverClock ??= this.clock;
     this.lastSentAt = null; this.lastFingerprint = null; this.failures = 0; this.failingSince = null; this.watchdogStale = false; this.unregisteredSince = null;
     this.connectionOnlySince = null; this.notReadySince = null; this.nodeBindingId = null; this.viaLink = null;
+    this.diagnostics = { pid: process.pid, lastAttemptAt: null, lastServerAckAt: null, lastErrorKind: null };
+    this.handovers = new Map();
+    this.handoverBusy = false; this.handoverDirty = false; this.handoverLoaded = !this.handoverOutbox;
+    this.alertsInFlight = new Set();
     // ADR 0026: when the watchdog last handed ci-admission to this node (ms, server time), or null. The take-over check
     // (node-duty.mjs) does not hold back for duty statements written before it: the server had found their writer silent.
     this.autoHandoverSince = null;
   }
 
+  // 生产用单调时钟发送，组包只使用已完成且仍有效的采样。
+  start({ monotonic = () => performance.now(), schedule = setTimeout, cancel = clearTimeout } = {}) {
+    const pending = new Map(), rejected = new Set();
+    let stopped = false, timer, flight = null, lastAttempt = null, lastSucceeded = false;
+    let token = null, credentialError = 'NO_TOKEN';
+    let statusSample = null, scmSample = null, deliverySample = null, deliveryGeneration = 0, scmStartedAt = null;
+    let installed = !this.readInstallation;
+
+    const stage = (key, code, fields) => this.updateDiagnostics({
+      samples: { ...this.diagnostics.samples, [key]: { at: iso(this.clock()), code, ...fields } },
+    });
+    const sample = (key, budget, read, accept) => {
+      if (pending.has(key)) return;
+      const started = monotonic(), wallTime = this.clock();
+      const deadline = started + budget;
+      const startedAt = iso(wallTime);
+      const report = code => stage(key, code, { startedAt });
+      const timeout = schedule(() => report('TIMEOUT'), budget);
+      pending.set(key, timeout);
+      report('STARTED');
+      const finish = (value, ok) => {
+        cancel(timeout);
+        pending.delete(key);
+        if (stopped) return;
+        const timely = monotonic() < deadline;
+        report(timely ? (ok ? 'COMPLETED' : 'FAILED') : 'LATE');
+        // 迟到的缺失或无效凭据仍会使缓存失效。迟到的正向样本不能成为证据。
+        if (timely || (key === 'token' && ok && !TOKEN.test(value ?? ''))) accept(value, { started, wallTime, ok });
+      };
+      // 超时只更新诊断，底层操作退出前仍占用唯一的采样槽。
+      void Promise.resolve().then(read).then(value => finish(value, true), () => finish(null, false));
+    };
+    const acceptStatus = (value, capture) => {
+      const identity = deliveryIdentity(value);
+      if (identity !== statusSample?.identity) {
+        deliveryGeneration++;
+        deliverySample = null;
+      }
+      statusSample = { ...capture, value, identity };
+      if (!this.readDeliveryEvidence || !value || capture.wallTime - value.writtenAt > SNAPSHOT_FRESH_MS) return;
+      const generation = deliveryGeneration;
+      sample('delivery', LOCAL_SAMPLE_MS, () => this.readDeliveryEvidence({ status: value, now: capture.wallTime }), (delivery, observed) => {
+        if (generation === deliveryGeneration) deliverySample = { ...observed, value: delivery };
+        else stage('delivery', 'SUPERSEDED');
+      });
+    };
+    const collect = () => {
+      if (!installed) sample('installation', LOCAL_SAMPLE_MS, () => this.readInstallation(), (config, { ok }) => {
+        if (!ok) return;
+        this.scope = config.scope;
+        this.transport ??= config.transport;
+        installed = true;
+      });
+      sample('token', LOCAL_SAMPLE_MS, () => this.readToken(), (value, { started, wallTime, ok }) => {
+        if (!ok) return; // 瞬时读错误允许在有效期内沿用服务端已确认的凭据。
+        if (!TOKEN.test(value ?? '')) {
+          token = null;
+          credentialError = 'NO_TOKEN';
+          stage('token', 'MISSING_OR_INVALID', { startedAt: iso(wallTime) });
+        } else if (rejected.has(tokenHash(value))) {
+          token = null;
+          credentialError = 'TOKEN_REFUSED';
+          stage('token', 'REFUSED', { startedAt: iso(wallTime) });
+        } else {
+          token = { value, at: started, verified: token?.value === value && token.verified, attempted: false };
+        }
+      });
+      sample('status', LOCAL_SAMPLE_MS, () => this.readStatus(), acceptStatus);
+      if (this.isScmBusy?.()) stage('scm', 'RUNNER_BUSY', { startedAt: this.diagnostics.samples?.scm?.startedAt ?? null,
+        busyAgeMs: Math.round(monotonic() - (scmStartedAt ?? monotonic())) });
+      else if (!pending.has('scm')) {
+        scmStartedAt = monotonic();
+        sample('scm', SCM_SAMPLE_MS, () => this.serviceRunning(), (value, capture) => { scmSample = { ...capture, value }; });
+      }
+    };
+    const attempt = at => {
+      const now = this.clock();
+      if (flight) return;
+      if (token && at - token.at >= TOKEN_CACHE_MS) {
+        token = null;
+        credentialError = 'TOKEN_EXPIRED';
+      }
+      if (!token || (token.attempted && !token.verified) || !installed) {
+        this.updateDiagnostics({ lastErrorKind: !token ? credentialError : !installed ? 'TRANSPORT_CONFIG' : 'TOKEN_UNVERIFIED' });
+        return;
+      }
+      const status = statusSample?.value;
+      const minimumAge = status ? Math.max(0, statusSample.wallTime - status.writtenAt) + at - statusSample.started : 0;
+      const serviceRunning = scmSample && at - scmSample.started <= SNAPSHOT_FRESH_MS ? scmSample.value : null;
+      // 同时核对本机读取时间和两端观察时间。
+      const delivery = deliverySample && at - deliverySample.started <= NODE_HEARTBEAT_EVERY_MS &&
+        deliverySample.value?.installGeneration === status?.versions?.localInstallGeneration ? deliverySample.value : null;
+      const payload = heartbeatPayload({ nodeName: this.nodeName, scope: this.scope, status, minimumAge,
+        now, protocolVersion: this.protocolVersion, serviceRunning, delivery,
+        deliveryNow: delivery ? Math.max(now, deliverySample.wallTime + at - deliverySample.started) : now });
+      if (lastSucceeded && at - lastAttempt < NODE_HEARTBEAT_EVERY_MS && fingerprint(payload) === this.lastFingerprint) return;
+      const value = token.value;
+      token.attempted = true;
+      lastAttempt = at;
+      const controller = new AbortController();
+      const current = { controller, timeout: null };
+      flight = current;
+      const finish = reply => {
+        if (flight !== current || stopped) return;
+        if (monotonic() - at >= HEARTBEAT_TIMEOUT_MS || reply === TIMED_OUT) {
+          controller.abort();
+          reply = TIMED_OUT;
+        }
+        cancel(current.timeout);
+        flight = null;
+        if (reply?.tokenRefused) {
+          rejected.add(tokenHash(value));
+          if (token?.value === value) {
+            token = null;
+            credentialError = 'TOKEN_REFUSED';
+          }
+        } else if (reply?.ok && token?.value === value) {
+          token.verified = true;
+        }
+        lastSucceeded = reply?.ok === true;
+        const endedAt = iso(this.clock());
+        this.updateDiagnostics({ lastTransportEndAt: endedAt, ...(lastSucceeded ? { lastAckObservedAt: endedAt } : {}) });
+        this.recordReply(payload, reply, now);
+      };
+      current.timeout = schedule(() => finish(TIMED_OUT), Math.max(0, Math.ceil(at + HEARTBEAT_TIMEOUT_MS - monotonic())));
+      this.updateDiagnostics({ lastAttemptAt: iso(now) });
+      void Promise.resolve().then(() => monotonic() - at >= HEARTBEAT_TIMEOUT_MS
+        ? TIMED_OUT : this.transport({ payload }, { token: value, signal: controller.signal }))
+        .then(finish, () => finish(null));
+    };
+    let due = monotonic();
+    const tick = () => {
+      if (stopped) return;
+      const now = monotonic();
+      if (now < due) {
+        timer = schedule(tick, Math.ceil(due - now));
+        return;
+      }
+      this.updateDiagnostics({ scheduledAt: iso(this.clock()), schedulerDelayMs: Math.round(Math.max(0, now - due)) });
+      // 以本次唤醒为基准，调度延迟之后也保持完整的重试间隔。
+      due = now + HEARTBEAT_RETRY_MS;
+      timer = schedule(tick, Math.max(0, Math.ceil(due - monotonic())));
+      collect();
+      attempt(now);
+    };
+    tick();
+    return () => {
+      stopped = true;
+      cancel(timer);
+      for (const timeout of pending.values()) cancel(timeout);
+      if (flight) {
+        cancel(flight.timeout);
+        flight.controller.abort();
+        flight = null;
+      }
+    };
+  }
+
+  // 保留单次调用接口。生产时钟与它共用回包处理。
   async step() {
     let token = null;
     try { token = await this.readToken(); } catch { token = null; }
     if (!token) return { skipped: 'NO_TOKEN' };
+    if (this.readInstallation && !this.transport) {
+      try { Object.assign(this, await this.readInstallation()); }
+      catch { return { skipped: 'TRANSPORT_CONFIG' }; }
+    }
     const now = this.clock();
     let status = null, statusError = false, running = null;
     try { status = await this.readStatus(); } catch { statusError = true; }
     try { running = await this.serviceRunning(); } catch { running = null; }
-    const payload = heartbeatPayload({ nodeName: this.nodeName, scope: this.scope, status, statusError, serviceRunning: running, now });
+    const input = { nodeName: this.nodeName, scope: this.scope, status, statusError, serviceRunning: running, now,
+      protocolVersion: this.protocolVersion };
+    let payload = heartbeatPayload(input);
     const changed = this.lastFingerprint !== null && fingerprint(payload) !== this.lastFingerprint;
     // A clock that went back (now < lastSentAt) is due at once: waiting for it to catch up would be silence to the server, whose own
     // clock stamps every beat (ADR 0026; with a 5-minute silence rule a 10-minute jump back would hand the role away).
     if (this.lastSentAt !== null && this.failures === 0 && now >= this.lastSentAt && now - this.lastSentAt < NODE_HEARTBEAT_EVERY_MS && !changed) return { skipped: 'NOT_DUE' };
+    if (this.readDeliveryEvidence && payload.state !== 'UNKNOWN') {
+      const delivery = await this.readDeliveryEvidence({ status, now }).catch(() => null);
+      payload = heartbeatPayload({ ...input, delivery });
+    }
+    this.updateDiagnostics({ lastAttemptAt: iso(this.clock()) });
     let r;
     try { r = await this.transport({ payload }, { token }); } catch { r = null; }
+    return this.recordReply(payload, r, now);
+  }
+
+  recordReply(payload, r, now) {
+    this.updateDiagnostics({ lastErrorKind: heartbeatError(r), lastServerAckAt: (r?.ok ? isoOf(r.receivedAt) : null) ?? this.diagnostics.lastServerAckAt });
     this.lastSentAt = now;
     if (r?.notRegistered === true) {
       // The server knows no node for this token's connection: its own notice (the beat is no heartbeat at all for the watchdog).
       // These three answers neither count nor clear real failures (review W2 MINOR 3).
       this.unregisteredSince ??= now;
-      await this.say(`heartbeat-unregistered:${this.unregisteredSince}`, '节点心跳未登记', '服务端没有本节点的登记（ci_node_not_registered）：心跳不被记下，自动接班看不到本节点。请 Owner 在 KooYomi 的 /bindings/failover 把心跳连接挂到本节点（两步确认），并核对本节点的 CI 连接。');
+      void this.say(`heartbeat-unregistered:${this.unregisteredSince}`, '节点心跳未登记', '服务端没有本节点的登记（ci_node_not_registered）：心跳不被记下，自动接班看不到本节点。请 Owner 在 KooYomi 的 /bindings/failover 把心跳连接挂到本节点（两步确认），并核对本节点的 CI 连接。');
       return { sent: false, payload, notRegistered: true };
     }
     this.unregisteredSince = null;
     if (r?.serverNotReady === true) {
       // Not a failure of this node or its token: the server has no heartbeat yet. One notice per spell; no failure count.
       this.notReadySince ??= now;
-      await this.say(`heartbeat-server-not-ready:${this.notReadySince}`, '服务端还不收心跳', '服务端还没有节点心跳功能（合并列车第 2 步 b 未上线）：心跳暂不被记下，自动接班看不到本节点。令牌没有问题，不用换令牌或重装；服务端上线后自动恢复。');
+      void this.say(`heartbeat-server-not-ready:${this.notReadySince}`, '服务端还不收心跳', '服务端还没有节点心跳功能（合并列车第 2 步 b 未上线）：心跳暂不被记下，自动接班看不到本节点。令牌没有问题，不用换令牌或重装；服务端上线后自动恢复。');
       return { sent: false, payload, serverNotReady: true };
     }
     this.notReadySince = null;
@@ -244,7 +489,7 @@ export class CompanionHeartbeat {
       // heartbeat_connection_only: the server refused the heartbeat action itself to this heartbeat connection. Should not happen; a
       // misconfiguration of the server or of the link, not of this token: its own notice, no failure count, never "token refused".
       this.connectionOnlySince ??= now;
-      await this.say(`heartbeat-connection-only:${this.connectionOnlySince}`, '心跳连接配置有误', '服务端对本节点的心跳答 heartbeat_connection_only（心跳连接只能发心跳，却连心跳也被拒）：本不应发生，心跳不被记下。令牌本身没有被拒，不用换令牌；请 Owner 在 KooYomi 的 /bindings/failover 核对心跳连接与本节点的挂接，仍不行就告诉维护者。');
+      void this.say(`heartbeat-connection-only:${this.connectionOnlySince}`, '心跳连接配置有误', '服务端对本节点的心跳答 heartbeat_connection_only（心跳连接只能发心跳，却连心跳也被拒）：本不应发生，心跳不被记下。令牌本身没有被拒，不用换令牌；请 Owner 在 KooYomi 的 /bindings/failover 核对心跳连接与本节点的挂接，仍不行就告诉维护者。');
       return { sent: false, payload, connectionOnly: true };
     }
     this.connectionOnlySince = null;
@@ -252,7 +497,7 @@ export class CompanionHeartbeat {
       this.failures += 1;
       this.failingSince ??= now;
       if (this.failures >= HEARTBEAT_FAILURES_NOTIFY || r?.tokenRefused === true) {
-        await this.say(`heartbeat-failing:${this.failingSince}`, '节点心跳发不出去', r?.tokenRefused === true
+        void this.say(`heartbeat-failing:${this.failingSince}`, '节点心跳发不出去', r?.tokenRefused === true
           ? `服务端拒绝了本节点的心跳令牌（过期或被撤销）。请在 /bindings 换一个心跳令牌，用 -HeartbeatTokenFile 重新安装；${FAILOVER_SILENCE_MINUTES} 分钟发不出心跳，服务端就按失联判断（可先关掉自动接班总开关）。`
           : `已连续 ${this.failures} 次发不出心跳。请检查网络和心跳令牌；${FAILOVER_SILENCE_MINUTES} 分钟发不出心跳，服务端就按失联判断（可先关掉自动接班总开关）。`);
       }
@@ -267,34 +512,142 @@ export class CompanionHeartbeat {
     const stale = r.watchdogStale ?? (r.watchdogTickAt !== null ? now - r.watchdogTickAt > WATCHDOG_STALE_MS : null);
     if (stale !== null) this.watchdogStale = stale;
     if (stale === true) {
-      await this.say(`watchdog-stale:${r.watchdogTickAt ?? 'never'}`, '自动接班看门狗未运行', `服务端看门狗${r.watchdogTickAt !== null ? `自 ${iso(r.watchdogTickAt)} 起` : ''}没有运行（超过 5 分钟）：失联的节点不会被自动交出。请检查 KooYomi 的 pg_cron 作业 clued-ci-admission-failover。`);
+      void this.say(`watchdog-stale:${r.watchdogTickAt ?? 'never'}`, '自动接班看门狗未运行', `服务端看门狗${r.watchdogTickAt !== null ? `自 ${iso(r.watchdogTickAt)} 起` : ''}没有运行（超过 5 分钟）：失联的节点不会被自动交出。请检查 KooYomi 的 pg_cron 作业 clued-ci-admission-failover。`);
     }
     // The server lists only take-overs to this node's connection.
     for (const h of r.autoHandovers ?? []) {
       const created = Date.parse(h.createdAt ?? '');
       if (Number.isFinite(created) && !(this.autoHandoverSince >= created)) this.autoHandoverSince = created;
+      if (this.handovers.has(h.receiptId)) continue;
+      const receipt = { receiptId: h.receiptId, from: h.from ?? null, at: h.at ?? null };
+      const receivedAt = this.clock();
+      this.rememberHandover({ receipt, status: 'pending', issue: null, attempts: 0, firstSeenAt: receivedAt, retryAt: receivedAt });
+      this.handoverDirty = true;
     }
-    for (const h of r.autoHandovers ?? []) await this.relayHandover(h);
     return { sent: true, payload, watchdogStale: this.watchdogStale, autoHandovers: r.autoHandovers ?? [], nodeBindingId: this.nodeBindingId, viaLink: this.viaLink };
   }
 
-  async say(key, title, body) {
-    try { if (await this.memory.get(key)) return; await this.memory.set(key, this.clock()); await this.notify(key, title, body); } catch { /* advisory */ }
+  updateDiagnostics(fields) {
+    this.diagnostics = { ...this.diagnostics, ...fields };
+    try { this.recordDiagnostics?.(this.diagnostics); } catch { /* diagnostics are best effort */ }
   }
 
-  // Once per receipt: remembered locally, and the panel's issue is read for the marker first (another start, another machine).
-  async relayHandover(h) {
-    const key = `auto-handover:${h.receiptId}`;
+  rememberHandover(record) {
+    const now = this.clock(), monotonic = this.handoverClock();
+    this.handovers.set(record.receipt.receiptId, { record,
+      nextAt: monotonic + Math.max(0, record.retryAt - now),
+      deadline: monotonic + HANDOVER_RETRY_WINDOW_MS - Math.max(0, now - record.firstSeenAt) });
+  }
+
+  updateHandover(item, fields) {
+    item.record = { ...item.record, ...fields };
+    this.handoverDirty = true;
+  }
+
+  async loadHandovers() {
+    const records = Object.entries(await this.handoverOutbox.load());
+    for (const [id, record] of records) {
+      const receipt = record?.receipt;
+      if (!UUID.test(id) || id !== id.toLowerCase() || receipt?.receiptId !== id || !HANDOVER_STATES.has(record.status)
+        || (receipt.from !== null && (typeof receipt.from !== 'string' || !UUID.test(receipt.from)))
+        || (receipt.at !== null && isoOf(receipt.at) !== receipt.at)
+        || ![record.attempts, record.firstSeenAt, record.retryAt].every(Number.isSafeInteger)
+        || (record.status === 'unknown' && !validIssue(record.issue))) throw new Error('HANDOVER_OUTBOX_INVALID');
+    }
+    for (const [, record] of records) this.rememberHandover(record);
+    this.handoverLoaded = true;
+  }
+
+  async saveHandovers() {
+    if (!this.handoverDirty) return;
+    this.handoverDirty = false;
+    try { await this.handoverOutbox?.save(Object.fromEntries([...this.handovers].map(([id, item]) => [id, item.record]))); }
+    catch (error) { this.handoverDirty = true; throw error; }
+  }
+
+  delayHandover(item, status, delay) {
+    item.nextAt = this.handoverClock() + delay;
+    this.updateHandover(item, { status, retryAt: this.clock() + delay });
+  }
+
+  exhaustHandover(item) {
+    this.delayHandover(item, 'undelivered', HANDOVER_RECOVERY_MS);
+    const id = item.record.receipt.receiptId;
+    void this.say(`handover-undelivered:${id}`, '自动接班评论未送达', `回执 ${id} 的评论尚未送达算力面板。伴随进程会在后台继续补发。`);
+  }
+
+  // One due receipt per advisory pass. The short retry budget is followed by one recovery attempt per cooldown.
+  async handoverStep() {
+    if (this.handoverBusy) return;
+    this.handoverBusy = true;
     try {
-      if (await this.memory.get(key)) return false;
-      const login = await this.handover.ownerLogin();
-      const issue = await this.handover.panelIssue();
-      if (!login || !Number.isSafeInteger(issue)) return false;
-      const seen = await this.handover.commentExists(issue, HANDOVER_MARKER(h.receiptId));
-      if (seen === null) return false;
-      if (!seen && !(await this.handover.comment(issue, handoverComment(h, login, this.nodeName)))) return false;
+      if (!this.handoverLoaded) await this.loadHandovers();
+      const now = this.handoverClock();
+      for (const [id, item] of this.handovers) {
+        const { status, attempts, retryAt, receipt } = item.record;
+        if (status === 'delivered') {
+          if (this.clock() - retryAt >= HANDOVER_DEDUP_MS) { this.handovers.delete(id); this.handoverDirty = true; }
+          continue;
+        }
+        if (status === 'pending' && (attempts >= HANDOVER_MAX_ATTEMPTS || now >= item.deadline)) {
+          this.exhaustHandover(item);
+          continue;
+        }
+        if (now < item.nextAt) continue;
+        if (status === 'pending') this.updateHandover(item, { attempts: attempts + 1 });
+        await this.saveHandovers();
+        const deadline = status === 'pending' ? item.deadline : now + HANDOVER_RETRY_WINDOW_MS;
+        const delivered = await this.relayHandover(receipt, deadline, item);
+        if (delivered) {
+          this.delayHandover(item, 'delivered', 0);
+          await this.memory.set(`auto-handover:${id}`, this.clock());
+        } else if (item.record.status === 'pending' && (item.record.attempts >= HANDOVER_MAX_ATTEMPTS || this.handoverClock() >= deadline)) {
+          this.exhaustHandover(item);
+        } else {
+          const delay = status !== 'pending' && status === item.record.status ? HANDOVER_RECOVERY_MS : HANDOVER_RETRY_MS;
+          this.delayHandover(item, item.record.status, delay);
+        }
+        break;
+      }
+      await this.saveHandovers();
+    } catch { /* Keep dirty state for the next advisory pass. A failed intent write prevents POST. */ }
+    finally { this.handoverBusy = false; }
+  }
+
+  async say(key, title, body) {
+    if (this.alertsInFlight.has(title)) return;
+    this.alertsInFlight.add(title);
+    try {
+      if (await this.memory.get(key)) return;
       await this.memory.set(key, this.clock());
-      return true;
+      await this.notify(key, title, body);
+    } catch { /* advisory */ }
+    finally { this.alertsInFlight.delete(title); }
+  }
+
+  async relayHandover(h, deadline, item) {
+    const marker = HANDOVER_MARKER(h.receiptId);
+    const beforePost = item.record;
+    try {
+      // An empty list can precede a late commit. Only a positive marker read settles a prior unknown POST.
+      if (beforePost.status === 'unknown') return (await this.handover.commentExists(beforePost.issue, marker)) === true;
+      if (await this.memory.get(`auto-handover:${h.receiptId}`)) return true;
+      if (this.handoverClock() >= deadline) return false;
+      const login = await this.handover.ownerLogin();
+      if (!login || this.handoverClock() >= deadline) return false;
+      const issue = await this.handover.panelIssue();
+      if (!validIssue(issue) || this.handoverClock() >= deadline) return false;
+      const seen = await this.handover.commentExists(issue, marker);
+      if (seen !== false) return seen === true;
+      if (this.handoverClock() >= deadline) return false;
+      // Persist the intent before sending. After a crash, reconcile on the issue the POST targeted.
+      this.updateHandover(item, { status: 'unknown', issue });
+      try { await this.saveHandovers(); }
+      catch { this.updateHandover(item, beforePost); return false; }
+      if (this.handoverClock() >= deadline) { this.updateHandover(item, beforePost); return false; }
+      const result = await this.handover.comment(issue, handoverComment(h, login, this.nodeName));
+      if (result === false) this.updateHandover(item, beforePost);
+      return result === true;
     } catch { return false; }
   }
 }
@@ -308,13 +661,21 @@ export function ghHandoverPort({ ghExe, repo, run, timeoutMs = 15_000 }) {
       const r = await api(['--method', 'GET', `repos/${repo}/issues?state=open&creator=${encodeURIComponent(PANEL_AUTHOR)}&per_page=100`],
         `[.[] | select(.pull_request == null) | select((.body // "") | contains("${PANEL_MARKER}")) | .number][0]`);
       const n = r.code === 0 ? Number(String(r.stdout).trim()) : NaN;
-      return Number.isSafeInteger(n) && n > 0 ? n : null;
+      return validIssue(n) ? n : null;
     },
     async commentExists(issue, marker) {
       const r = await api(['--method', 'GET', '--paginate', `repos/${repo}/issues/${issue}/comments?per_page=100`], `[.[] | select((.body // "") | contains("${marker}"))] | length`);
-      if (r.code !== 0) return null;
-      return String(r.stdout).split(/\s+/).filter(Boolean).some(x => Number(x) > 0);
+      const counts = String(r.stdout ?? '').trim();
+      if (r.code !== 0 || !/^\d+(?:\s+\d+)*$/.test(counts)) return null;
+      return counts.split(/\s+/).some(x => Number(x) > 0);
     },
-    async comment(issue, body) { return (await api(['--method', 'POST', `repos/${repo}/issues/${issue}/comments`, '-f', `body=${body}`])).code === 0; },
+    async comment(issue, body) {
+      const r = await api(['--include', '--method', 'POST', `repos/${repo}/issues/${issue}/comments`, '-f', `body=${body}`]);
+      if (COMMENT_NOT_STARTED.has(r.refused)) return false;
+      if (r.timedOut || r.refused) return null;
+      const status = parseIncluded(r.stdout)?.status;
+      if (status === 201) return true;
+      return COMMENT_REJECTED.has(status) ? false : null;
+    },
   };
 }

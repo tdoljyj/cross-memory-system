@@ -54,6 +54,7 @@ import { HEX40, HEX64, REPO, ResidentError, check, digest, fail, isoNow } from '
 import { ensureDir, exists, nonce, readJson, renameToNew, writeNew } from './store.mjs';
 import { CLAIM_REASONS } from './queue.mjs';
 import { failureRow } from './classify.mjs';
+import { BATCH_ID, validateQuiescenceBinding } from './mailbox.mjs';
 
 export const BATCH_KEY_CONTRACT = 'clued.independent-ci.resident-batch-key/1';
 export const HEAD_KEY_CONTRACT = 'clued.independent-ci.resident-head-key/1';
@@ -464,6 +465,20 @@ export class Ledger {
     if (flow) await writeNew(path.join(this.flowEnds, flow.flowFrom, '97-flow-consumed.json'), { key, at: isoNow(this.clock) });
   }
 
+  // 保留阶段 1 已拒收的现场。恢复进程只按未收尾的批次处理，不能从头再发一组取证。
+  async markStage1Proof(key, binding, batchId) {
+    await writeNew(path.join(this.dir(key), '09-stage1-proof.json'), { binding, batchId, at: isoNow(this.clock) });
+  }
+
+  async stage1Proof(key) {
+    const file = path.join(this.dir(key), '09-stage1-proof.json');
+    if (!await exists(file)) return null;
+    const { value } = await readJson(file, 1024);
+    const binding = validateQuiescenceBinding(value?.binding);
+    check(binding.key === key && BATCH_ID.test(value.batchId) && value.batchId.startsWith(key.slice(0, 16) + '-'), 'STAGE1_PROOF_BINDING_REFUSED');
+    return value;
+  }
+
   // Written right after stage 1 admitted and before any Linux or scanner effect. The head record is
   // created first: if this head ever started under any base, PR or claim, starting fails here.
   async markStarted(key, facts) {
@@ -516,7 +531,9 @@ export class Ledger {
       if (!name.startsWith(`${key}-`)) continue;
       try {
         const { value } = await readJson(path.join(this.unexecuted, name, '90-terminal.json'));
-        if (Date.parse(value.at) >= sinceMs) out.push({ at: Date.parse(value.at), reason: UNEXECUTED_REASONS.includes(value.reason) ? value.reason : null, klass: typeof value.facts?.class === 'string' ? value.facts.class : null });
+        if (Date.parse(value.at) >= sinceMs) out.push({ at: Date.parse(value.at), reason: UNEXECUTED_REASONS.includes(value.reason) ? value.reason : null, klass: typeof value.facts?.class === 'string' ? value.facts.class : null,
+          ...(value.key === key && value.outcome === 'NOT_EXECUTED' && value.facts?.class === 'train-work'
+            ? { ciRetryAfter: Date.parse(value.facts.ciRetryAfter ?? ''), failureCode: typeof value.facts.failureCode === 'string' ? value.facts.failureCode : null } : {}) });
       } catch (error) {
         if (!contentError(error)) throw error;
         out.push({ at: this.clock(), reason: null, klass: null });
@@ -617,6 +634,7 @@ export class Ledger {
     }
     // One reservation: its origin, whether it executed, and how it ended (a release reason and the failure-table facts).
     const count = ({ reserved, started, reason, facts, burned = false }) => {
+      if (!started && !burned && reason === 'NOT_ADMITTED' && facts?.class === 'train-work') return;
       const origin = RESERVATION_ORIGINS.includes(reserved.origin) ? reserved.origin : 'queued';
       const s = reserved.subject ?? {};
       // Reclassify historical claim releases too: their old queued/backoff-retry/

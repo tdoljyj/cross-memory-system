@@ -492,3 +492,23 @@ test('T2A-2: a node shows its preference and availability; registration accepts 
   f.change('ci-registration', JSON.stringify(valid)); f.click('提交登记');
   assert.equal(f.calls[1].name, 'clued_ci_node_registration_v1'); assert.deepEqual(f.calls[1].args.p_input.profile, valid.profile);
 });
+
+// Task 929cc6db: a public key is public by its shape; its coordinates are not scanned as text.
+// The listing carries both keys (ci-node-binding-rebind-db.test.mjs asserts it on the real database).
+// Prefixes are joined at run time and padded with A- so no line has a real token shape.
+test('public keys whose coordinates start with credential prefixes register and list; the same text elsewhere is still refused', async t => {
+  const coordinate = text => (text + 'A-'.repeat(43)).slice(0, 43);
+  const identity = { kty: 'EC', crv: 'P-256', x: coordinate('gh' + 'o_'), y: coordinate('A-' + 'gh' + 'p_') };
+  const encryption = { kty: 'EC', crv: 'P-256', x: coordinate('git' + 'hub_' + 'pat_'), y: coordinate('A-' + 'GH' + 'O_') };
+  const f = fixture(); t.after(() => f.unmount());
+  await load(f, listed([node({ identity_public_jwk: identity, encryption_public_jwk: encryption })]));
+  assert.ok(f.text().includes('公司测试节点')); assert.ok(!f.text().includes('当前状态尚未完整读取'));
+  const document = { ...publicRegistration(), identity_public_jwk: identity, encryption_public_jwk: encryption };
+  f.change('ci-registration', JSON.stringify({ ...document, profile: { slot_count: 1, site_id: 'gh' + 'o_fixture' } })); f.click('提交登记');
+  assert.equal(f.calls.length, 1);
+  f.change('ci-registration', JSON.stringify({ ...document, identity_public_jwk: { ...identity, note: 'x' } })); f.click('提交登记');
+  assert.equal(f.calls.length, 1);
+  f.change('ci-registration', JSON.stringify(document)); f.click('提交登记');
+  assert.equal(f.calls[1].name, 'clued_ci_node_registration_v1');
+  assert.deepEqual([f.calls[1].args.p_input.identity_public_jwk, f.calls[1].args.p_input.encryption_public_jwk], [identity, encryption]);
+});

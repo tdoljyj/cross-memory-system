@@ -619,10 +619,36 @@ public static class RenewalTests {
         status=409; doc=rejected; Denies(()=>gateway.Renew(intent,successor),"RENEW_GRANT_REJECTED");
         status=503; Denies(()=>gateway.Renew(intent,successor),"RENEW_GATEWAY_UNAVAILABLE");
     }
+    static void RetargetDelistedFleetUpgrade() {
+        string operation=Receipt, targetGrant=Next, recordedOperation=Project;
+        string command=null;
+        var target=new Dictionary<string,object> {
+            {"grant_id",targetGrant},{"operation_id",recordedOperation},{"install_ready",false},{"has_other_healthy",false},
+            {"holder_package",new Dictionary<string,object>{{"maintenance","delisted"}}}
+        };
+        var gateway=new RenewalGateway(new Dictionary<string,object>{{"scope","global"},{"supabaseUrl","https://fixture.supabase.co"},
+            {"publishableKey","sb_publishable_fixture"},{"ciPrincipalBindingId",Binding},{"ciTokenPinSha256",new string('a',64)}},
+            new string('a',64),"ci",new string('b',64),raw=>"fixture",(url,key,raw)=> {
+            Check(url.EndsWith("/clued_work_verify_v1"),"unexpected fleet RPC");
+            var input=(Dictionary<string,object>)Renewal.Object(raw)["p_input"];
+            command=Renewal.Str(input,"command");
+            Check(Renewal.Str(input,"grant_id")==targetGrant && Renewal.Str(input,"operation_id")==operation &&
+                Renewal.Str(input,"method")=="in_place" && Renewal.Str(input,"node_id")==Node &&
+                Renewal.Number(input,"binding_generation")==1,"fleet drain subject");
+            return new Dictionary<string,object>{{"status","ok"},{"grant_id",targetGrant},{"install_ready",false}};
+        });
+        var live=new Renewal.Connection { Node=Node,Generation=1,FleetTarget=target };
+        Denies(()=>gateway.DelistForUpgrade(new string('c',64),live,operation,targetGrant),"FLEET_MAINTENANCE_DRAINING");
+        Check(command=="delist","old Grant maintenance must be delisted against the new target");
+        target["operation_id"]=operation;
+        Denies(()=>gateway.DelistForUpgrade(new string('c',64),live,operation,targetGrant),"FLEET_MAINTENANCE_DRAINING");
+        Check(command=="status","same maintenance operation should poll the drain");
+    }
     public static int Main(string[] args) {
         try {
             if(args.Length==1 && args[0]=="--recover-committed-ci") { RecoverCommittedCi(); return 0; }
             if(args.Length>0) { Review(args); return 0; }
+            RetargetDelistedFleetUpgrade();
             StandbyConfirmationIsSingleUse();
             GlobalInstallation("ci",true,null);
             GlobalInstallation("ci",true,"RENEW_HANDOVER_NO_CANDIDATE");

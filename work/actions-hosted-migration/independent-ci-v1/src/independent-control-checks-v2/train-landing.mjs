@@ -15,12 +15,15 @@
 //   - pickMembers and the bisection state (a Mergify-style search for the first failing prefix);
 //   - landMain: the one write to main, with its read-backs.
 import fs from 'node:fs/promises';
+import { digest } from '../proof.mjs';
 import path from 'node:path';
-import { sixPinned, readMainRules } from './train-rules.mjs';
+import { sixPinned, finalMainPinned, readMainRules } from './train-rules.mjs';
+import { TRAIN_BATCH_MEMBER_FIELDS, TRAIN_FAILURE, TRAIN_LANDING_INTENT_FIELDS, TRAIN_REQUIRED_RUN_FIELDS } from '../merge-train-v2-contract.mjs';
 
 export const LANDING_MODES = Object.freeze(['github-merge', 'push']);
 export const LANDING_DEFAULT = 'github-merge';
-export const BATCH_MAX_LIMIT = 4;
+// 批成员上限封顶 5（GitHub merge queue 默认 max_entries_to_merge 5）；服务端的批上限在 1..5 间自适应，组批取 min(上限, 可上车数)。
+export const BATCH_MAX_LIMIT = 5;
 // ADR 0018 §3 / ADR 0019: a batch of several PRs is tested as the cumulative merge T -> S1 = merge(T, H1) -> S2 = merge(S1, H2) -> ... -> S. The
 // bundle (build-bundle.ps1) and the workspace preparation (prepare-workspaces.py) take such an S only from a descriptor /4 that names
 // the members, and the resident writes /4 only with an installed Source and a Linux side that take it. Whether they do is not known
@@ -35,6 +38,8 @@ export const MAIN_REF = 'heads/main';
 export const STAGING_REF = 'heads/clued-train/staging';
 export const STAGING_TMP_REF = 'heads/clued-train/staging.tmp';
 export const STAGING_TMP_BRANCH = 'clued-train/staging.tmp';
+export const GENERATION_REF = 'heads/clued-train/generation';
+export const ABSENT_OID = '0'.repeat(40);
 // ADR 0018 §8 item 3: a required check pinned to App 5368905 that no code ever publishes, so nobody without the ruleset bypass can merge
 // on the PR page. requiredCheckFailure knows it (absent is neither a failure nor an unknown provider).
 export const TRAIN_ONLY_CHECK = 'kooyumi-train-landed';
@@ -58,6 +63,10 @@ export const MAX_BAD = 200;
 export const MAX_ADOPTED = 100;
 
 const SHA = /^[0-9a-f]{40}$/;
+const HASH = /^[0-9a-f]{64}$/;
+const isOid = value => typeof value === 'string' && SHA.test(value) && value !== ABSENT_OID;
+const isKey = value => typeof value === 'string' && HASH.test(value);
+const positive = value => Number.isSafeInteger(value) && value > 0;
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const plain = v => v !== null && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype;
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -138,22 +147,27 @@ export async function readBatchChain({ readGitCommit, baseSha, heads, testSha, s
   return { ok, tree: ok ? commits.get(testSha).tree : null };
 }
 
+export function sharedTrainMembers(rows) {
+  if (!Array.isArray(rows) || rows.length < 1 || rows.length > BATCH_MAX_LIMIT) return null;
+  const members = rows.map(row => row && Object.fromEntries(TRAIN_BATCH_MEMBER_FIELDS.map(key => [key, row[key]])));
+  if (!members.every(m => m && [m.pr, m.fence, m.epoch].every(n => Number.isSafeInteger(n) && n > 0)
+    && SHA.test(m.headSha ?? '') && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(m.claimId ?? ''))
+    || new Set(members.map(m => m.pr)).size !== members.length || new Set(members.map(m => m.headSha)).size !== members.length) return null;
+  return members;
+}
+
 // ---- which way a batch lands: main's live rules and this App's own bypass of each ruleset (ADR 0018 §2 L2 item 7; Fable 2026-11-20
 // 三态选路, 补：bypass 名单读不到, 补：可绕过字段读不到时) ----
 // A package with landing 'push' can push; whether it does is read from main's live rules each time (stage 8 before it writes, stage 10
 // when it opens a front batch), by this one function:
-//   github-merge  the rules read back completely and kooyumi-train-landed is nowhere in them. The bypass state is NOT looked at: the
-//                 current path only writes the control pair and GitHub merges; the publisher never writes main there.
 //   push          kooyumi-train-landed pinned to this App in the main ruleset, and: a guard ruleset (its rules on main exactly
 //                 non_fast_forward and deletion) applies to main and this App cannot bypass it (never); this App can always bypass the
 //                 main ruleset; and this App can always bypass every other ruleset on main (task 04f9b91b, Fable s7-landing-gaps 11-22:
 //                 a push must pass every ruleset on main; a fast-forward passes a guard ruleset, any other one only by its bypass, e.g.
 //                 the hosted trial's scaffold ruleset with its pull request rule).
-//   park          the rules unreadable or read in part; or kooyumi-train-landed read with any of the push conditions not true or not
-//                 readable: TRAIN_LANDING_RULES_MISSING, nothing written. Once kooyumi-train-landed is read, never a current-path green.
-// The bypass state only matters after kooyumi-train-landed: on the current path it is still read (stage 8) and recorded in the rehearsal
-// (bypass.main / bypass.independent), never used to choose. That record is the live, App-token proof that the field is readable, a
-// prerequisite of the Owner saving C (ADR 0018 §8 item 7).
+//   park          the rules unreadable or read in part; or any of the push conditions not true or not readable, kooyumi-train-landed
+//                 not in them included (train_landed_check_missing; 块 C, PLAN-train-f-leftovers-20261203 项 C: the github-merge route is
+//                 gone, GitHub no longer merges a green head): TRAIN_LANDING_RULES_MISSING, nothing written.
 // Who else is on a bypass list is not read here: an administrator checks it when the Owner saves the rules.
 // missing names what push still lacks (or what could not be read), in a fixed order: independent ruleset, kooyumi-train-landed, main, every
 // other ruleset by id (ruleset_can_bypass_unreadable:<id> or ruleset_app_cannot_bypass:<id>).
@@ -162,7 +176,7 @@ export async function readBatchChain({ readGitCommit, baseSha, heads, testSha, s
 // rulesets: id -> { currentUserCanBypass } (github.mjs#readRuleset: current_user_can_bypass, this caller's own bypass of that ruleset:
 // always, pull_requests_only, never or exempt; anything else is unreadable), or null when they were not read (stage 10 reads them only
 // when kooyumi-train-landed is there: not_read).
-export const LANDING_ROUTES = Object.freeze(['push', 'github-merge', 'park']);
+export const LANDING_ROUTES = Object.freeze(['push', 'park']);
 const MAX_RULESETS = 10;
 const CAN_BYPASS = Object.freeze(['always', 'pull_requests_only', 'never', 'exempt']);
 // The bypass states a record may carry: GitHub's four, unreadable (the field not there or not one of the four, or the read failed),
@@ -187,8 +201,9 @@ export function landingRoute({ rules, rulesets, appId }) {
   if (byId.size > MAX_RULESETS) return rulesUnreadable;
   const pinned = (list, context, app) => checksOf(list).some(c => c.context === context && c.integration_id === app);
   // The main ruleset: the one whose six required checks are pinned by the same rule stages 8 and 10 read (train-rules.mjs#sixPinned; R3 open
-  // item 2: the scans may be pinned to GitHub Actions, and push then waits for them on S as external checks, externalRequiredChecks).
-  const mains = [...byId].filter(([, list]) => sixPinned(checksOf(list), appId));
+  // item 2: the scans may be pinned to GitHub Actions, and push then waits for them on S as external checks, externalRequiredChecks), or,
+  // in the final rules (己′＋乙′, v3 §1.3), the one that pins the seal to the executor App and carries none of the six (finalMainPinned).
+  const mains = [...byId].filter(([, list]) => sixPinned(checksOf(list), appId) || finalMainPinned(checksOf(list), appId));
   if (mains.length !== 1) return { ...rulesUnreadable, missing: ['main_ruleset_unidentified'] };
   const [mainId, mainRules] = mains[0];
   const canOf = id => {
@@ -203,7 +218,6 @@ export function landingRoute({ rules, rulesets, appId }) {
   const independent = states.length === 0 ? 'absent' : states.includes('never') ? 'never'
     : states.find(s => s === 'unreadable' || s === 'not_read') ?? states[0];
   const bypass = { main: canOf(mainId), independent };
-  const trainLanded = checksOf(rules).some(c => c.context === TRAIN_ONLY_CHECK);
   const missing = [], unread = s => s === 'unreadable' || s === 'not_read';
   if (independent === 'absent') missing.push('independent_ruleset_missing');
   else if (unread(independent)) for (const [id, s] of fastForwardOnly) { if (unread(s)) missing.push(`ruleset_can_bypass_unreadable:${id}`); }
@@ -217,9 +231,7 @@ export function landingRoute({ rules, rulesets, appId }) {
     if (unread(s)) missing.push(`ruleset_can_bypass_unreadable:${id}`);
     else if (s !== 'always') missing.push(`ruleset_app_cannot_bypass:${id}`);
   }
-  const route = !trainLanded ? 'github-merge' : missing.length === 0 ? 'push' : 'park';
-  return { route, missing: route === 'github-merge' && rulesets === null ? missing.filter(m => !m.startsWith('ruleset_can_bypass_unreadable:')) : missing,
-    bypass };
+  return { route: missing.length === 0 ? 'push' : 'park', missing, bypass };
 }
 // The live read for landingRoute: main's rules (or the ones this run already read), then this App's bypass state of each of their
 // rulesets, one GET /rulesets/{id} each (GitHub has no read that returns both). Never throws; a read that fails is that ruleset
@@ -254,11 +266,10 @@ export function validRehearsal(r) {
 
 // ---- required checks App 5368905 does not produce, on S (ADR 0018 §2 L2 item 5) ----
 const INCONCLUSIVE_CHECKS = new Set(['cancelled', 'timed_out', 'stale', 'startup_failure']);
-const CHECK_FAILURE_GRACE_MS = 5 * 60_000;
 
 // rules: main's live rules; inventory: { complete, checks } of S itself, even when H has the same tree.
 // Every required context pinned to another App (or to none) must have, as its newest check
-// run by id of the pinned App, a completed success. N9: unusable verdicts park; a fresh failure gives the repair lane time to act.
+// run by id of the pinned App, a completed success. N9: unusable verdicts park; a failure fails at once (块 F: no grace).
 // Contexts pinned to appId are the train's own (on H) and are not looked at here.
 // The required checks push waits for on S (also the landing precheck's P1 list, review A/B 11-21): every required context of the live
 // rules not pinned to appId, each { context, pin } (pin: the App whose runs count, null = any App's), in rule order.
@@ -272,21 +283,198 @@ export function externalRequiredChecks({ rules, appId }) {
 // The runs of one such check on commitSha: its name, that commit, and the pinned App's (any App's when not pinned).
 export const runsOfRequired = (checks, { context, pin }, commitSha) =>
   checks.filter(k => plain(k) && k.name === context && k.head_sha === commitSha && (pin === null || k.app?.id === pin));
-export function externalChecksDecision({ rules, inventory, commitSha, appId, now = Date.now() }) {
+export function externalChecksDecision({ rules, inventory, commitSha, appId }) {
   if (!Array.isArray(rules) || inventory?.complete !== true || !Array.isArray(inventory.checks)) return TRAIN_LANDING_CHECKS_PENDING;
+  return checksDecision(externalRequiredChecks({ rules, appId }), inventory.checks, commitSha);
+}
+
+function checksDecision(required, checks, commitSha) {
   let pending = false;
-  for (const c of externalRequiredChecks({ rules, appId })) {
-    const runs = runsOfRequired(inventory.checks, c, commitSha);
+  for (const c of required) {
+    const runs = runsOfRequired(checks, c, commitSha);
     const newest = runs.reduce((a, k) => (!a || k.id > a.id ? k : a), null);
     if (!newest || newest.status !== 'completed') { pending = true; continue; }
-    if (INCONCLUSIVE_CHECKS.has(newest.conclusion)
-      || (newest.conclusion === 'failure' && now - Date.parse(newest.completed_at) < CHECK_FAILURE_GRACE_MS)) {
-      pending = true;
-      continue;
-    }
+    if (INCONCLUSIVE_CHECKS.has(newest.conclusion)) { pending = true; continue; }
     if (newest.conclusion !== 'success') return TRAIN_LANDING_CHECK_FAILED;
   }
   return pending ? TRAIN_LANDING_CHECKS_PENDING : null;
+}
+
+// A completed Actions check must belong to the shared attempt of this
+// batch. Only the registered, provider-observed job can attest a test red.
+export const TRAIN_STAGING_WORKFLOWS = Object.freeze({
+  linux: '.github/workflows/clued-required-tests.yml',
+  windows: '.github/workflows/clued-required-tests-windows.yml',
+});
+const workflowForRun = run => run.checkName.startsWith('hosted-')
+  ? '.github/workflows/hosted-required.yml' : TRAIN_STAGING_WORKFLOWS[run.platform];
+const TRAIN_TERMINAL_STEP = 'Confirm merge train test failure';
+
+// 块 B′（PLAN-train-f-leftovers-20261203 B）：pending 一律带形状，上游据此当拍处理，不再有“说不清在等什么”的 pending：
+//   { reason: PENDING, inFlight: true }   S 上有 Actions 检查（含分片）或别的 App 的必需检查还在排队或在跑（等）；
+//   { reason: PENDING, inFlight: false, unsettled, inconclusive? }
+//                                          都已结束而没有结论：unsettled 是终态非 success 或证据对不上的那些（登记的运行，上游重跑一次
+//                                          或作废），inconclusive 是其中 cancelled/timed_out/stale/startup_failure 且原生作业对得上的；
+//   { reason: PENDING, waiting: code }     观察未齐（TRAIN_CHECKS_WAITING，等）：checks_unreadable（S 的检查清单读不全）、
+//                                          run_unreadable / evidence_unreadable（读原生运行、注解时网络等出错）、
+//                                          runs_missing（有必需名在 S 上没有登记的运行或没有检查，且 S 上没有任何 Actions 检查在跑：
+//                                          运行始终没创建，上游 60 分钟兜底）；
+//   { reason: PENDING, mismatch: true }    登记的运行或 S 与批对不上（服务端保证一致，出现即这批的记录坏了，列车按链不符作废）；
+//   { reason: PENDING, rulesUnusable: true } main 的规则里除列车封签外没有必需检查（不是这批的事，列车出声判红）；
+//   { reason: TRAIN_LANDING_RULES_MISSING }  必需检查读不出该认哪个 App 的（同上）。
+// 第 8 段（publisher.mjs）只读 reason：mismatch、rulesUnusable 两种对它仍是 TRAIN_LANDING_CHECKS_PENDING，原因词表不变。
+export const TRAIN_CHECKS_WAITING = Object.freeze(['checks_unreadable', 'run_unreadable', 'evidence_unreadable', 'runs_missing']);
+// 读原生运行时这些错误码说明“登记的那次尝试已读不成登记的样子”（被别的尝试取代、作业列不全、形状不对）：算对不上，不算读失败。
+const RUN_NOT_AS_REGISTERED = Object.freeze(['train_run_unconfirmed', 'train_jobs_unconfirmed', 'train_job_unconfirmed', 'invalid_train_run']);
+
+export async function exactTrainChecksDecision({ rules, inventory, batch, github, now = Date.now() }) {
+  const pendingWith = shape => ({ reason: TRAIN_LANDING_CHECKS_PENDING, ...shape });
+  const lists = Array.isArray(rules) ? rules.filter(r => r.type === 'required_status_checks') : [];
+  if (!lists.length || lists.some(r => !Array.isArray(r.parameters?.required_status_checks)
+    || r.parameters.required_status_checks.some(c => typeof c?.context !== 'string' || !c.context || !positive(c.integration_id))))
+    return { reason: TRAIN_LANDING_RULES_MISSING };
+  const required = [...new Map(lists.flatMap(r => r.parameters.required_status_checks)
+    .filter(c => c.context !== TRAIN_ONLY_CHECK)
+    .map(c => [JSON.stringify([c.context, c.integration_id]), { context: c.context, pin: c.integration_id }])).values()];
+  if (!required.length) return pendingWith({ rulesUnusable: true });
+  if (!SHA.test(batch?.testSha ?? '')) return pendingWith({ mismatch: true });
+  if (inventory?.complete !== true || !Array.isArray(inventory.checks)
+    || inventory.checks.some(c => !positive(c?.id)) || new Set(inventory.checks.map(c => c.id)).size !== inventory.checks.length)
+    return pendingWith({ waiting: 'checks_unreadable' });
+  const latestOf = c => runsOfRequired(inventory.checks, c, batch.testSha).reduce((a, check) => (!a || check.id > a.id ? check : a), null);
+  // 在跑看 S 上 Actions App 的全部检查（返修 R1）：四个必需名是汇总作业、needs 分片，分片跑完才建检查，整个分片阶段 S 上只有
+  // *-shard-N 在跑——那是在跑，不是运行没创建。别的 App 钉住的必需名照旧看它自己的最新检查。
+  const inFlight = inventory.checks.some(c => c.head_sha === batch.testSha && c.app?.id === ACTIONS_APP_ID && c.status !== 'completed')
+    || required.some(c => { const latest = latestOf(c); return latest !== null && latest.status !== 'completed'; });
+  // 重跑记录未结（sent/unknown）：裁决等它结；只报是否还有检查在跑，重跑那一次本身在不在跑由上游读（recoveryRunInFlight）。
+  if (batch?.requiredRunRecovery?.length) return pendingWith({ inFlight });
+
+  const registered = new Map();
+  let missing = false;
+  if (required.some(c => c.pin === ACTIONS_APP_ID)) {
+    if (!Array.isArray(batch.requiredRuns)) return pendingWith(inFlight ? { inFlight } : { waiting: 'runs_missing' });
+    for (const run of batch.requiredRuns) {
+      if (!plain(run) || TRAIN_REQUIRED_RUN_FIELDS.some(key => !Object.hasOwn(run, key)) || run.testSha !== batch.testSha
+        || run.policyVersion !== batch.policyVersion || !Object.hasOwn(TRAIN_STAGING_WORKFLOWS, run.platform)
+        || typeof run.checkName !== 'string' || !run.checkName || !positive(run.runId) || !positive(run.attempt)
+        || registered.has(run.checkName)) return pendingWith({ mismatch: true });
+      registered.set(run.checkName, { ...Object.fromEntries(TRAIN_REQUIRED_RUN_FIELDS.map(field => [field, run[field]])),
+        runId: run.runId, attempt: run.attempt });
+    }
+    missing = required.some(c => c.pin === ACTIONS_APP_ID && !registered.has(c.context));
+  }
+
+  const runs = [...registered.values()].sort((a, b) => Buffer.compare(Buffer.from(a.checkName), Buffer.from(b.checkName)));
+  const observations = new Map();
+  const inconclusive = [], unsettled = [];
+  let unreadable = null;
+  for (const c of required) {
+    const latest = latestOf(c);
+    if (latest === null) { missing = true; continue; }
+    if (latest.status !== 'completed') continue;
+    if (c.pin !== ACTIONS_APP_ID) {
+      // 别的 App 的必需检查：终态非 success 列车读不出也重跑不了，记一笔“已结束而没有结论”（unsettled 不收它：没有登记的运行）。
+      if (latest.conclusion !== 'success') unsettled.push({ context: c.context, appId: c.pin, checkRunId: latest.id, external: true });
+      continue;
+    }
+    const binding = registered.get(c.context);
+    if (!binding) continue;
+    const term = { ...binding, appId: c.pin, checkRunId: latest.id };
+    const workflow = workflowForRun(binding);
+    const key = workflow + ':' + binding.runId + ':' + binding.attempt;
+    if (!observations.has(key)) {
+      const observed = await Promise.resolve().then(() => github.readTrainRun({ ...binding, workflow }))
+        .then(run => ({ run }), error => ({ error: error?.code ?? null }));
+      observations.set(key, observed);
+    }
+    const native = observations.get(key);
+    if (native.error !== undefined && !RUN_NOT_AS_REGISTERED.includes(native.error)) { unreadable ??= 'run_unreadable'; continue; }
+    const jobs = Array.isArray(native.run?.jobs) ? native.run.jobs : [];
+    const matches = jobs.filter(job => job.checkRunId === latest.id && job.name === c.context
+      && job.status === 'completed' && job.conclusion === latest.conclusion);
+    // 原生作业对不上：S 上这条检查证实不了任何结论（块 B′ ②）。
+    if (matches.length !== 1) { unsettled.push(term); continue; }
+    if (latest.conclusion === 'success') continue;
+    if (INCONCLUSIVE_CHECKS.has(latest.conclusion)) {
+      inconclusive.push(term);
+      unsettled.push(term);
+      continue;
+    }
+    // failure 没有终结步骤（或别的终态结论）：证实不了是测试红（块 B′ ①）。
+    const steps = Array.isArray(matches[0].steps) ? matches[0].steps.filter(step => step?.name === TRAIN_TERMINAL_STEP) : [];
+    if (latest.conclusion !== 'failure' || steps.length !== 1 || steps[0].status !== 'completed' || steps[0].conclusion !== 'success') {
+      unsettled.push(term);
+      continue;
+    }
+    try {
+      if (await github.sameTrainWorkflow({ workflow, baseSha: batch.baseSha, testSha: batch.testSha }) !== true) { unsettled.push(term); continue; }
+      const notes = await github.readCheckAnnotations(latest.id);
+      const marker = new RegExp('^[a-z0-9-]+ ' + batch.testSha + '$');
+      if (Array.isArray(notes) && notes.some(note => note?.annotation_level === 'failure'
+        && note.title === 'Merge train test failure' && marker.test(note.message ?? ''))) {
+        return { reason: TRAIN_LANDING_CHECK_FAILED, runs, evidence: term };
+      }
+      unsettled.push(term);
+    } catch { unreadable ??= 'evidence_unreadable'; /* a provider read cannot prove a terminal failure */ }
+  }
+  // R4：终结红在循环里一遇到就返回 FAILED，排在下面在跑、读不出、运行未齐这几种返回之前（别的运行还在跑也当拍踢/拆）。
+  if (inFlight) return pendingWith({ inFlight: true });
+  if (unreadable) return pendingWith({ waiting: unreadable });
+  if (missing) return pendingWith({ waiting: 'runs_missing' });
+  if (unsettled.length) return pendingWith({ inFlight: false, unsettled: unsettled.filter(term => !term.external),
+    ...(inconclusive.length ? { inconclusive } : {}) });
+  return { reason: null, runs };
+}
+
+const requiredLists = rules => Array.isArray(rules) ? rules.filter(r => r.type === 'required_status_checks') : [];
+const pinnedList = rule => Array.isArray(rule.parameters?.required_status_checks)
+  && rule.parameters.required_status_checks.every(c => typeof c?.context === 'string' && c.context && positive(c.integration_id));
+
+// appId: the executor App (乙′: the caller passes it in; the node entry this App, the train tick the hosted admission App). The seal is
+// kooyumi-train-landed pinned to it in one strict ruleset; every ruleset that is not the guard lets it alone bypass, always; the guard
+// (fast-forward only, no deletion) lets nobody bypass. -> { ok, missing }: every rule that does not fit is named at once, every ruleset's
+// bypass is read (landingRoute's vocabulary, validLandingMissing: the stage-8 outcome's missing items). Rules that cannot be read as a
+// whole (no pinned required lists, too many, a rule without its ruleset): ['rules_unreadable'] at once, no bypass is read.
+export async function trainV2RulesValid({ rules, appId, readBypass }) {
+  const unreadable = { ok: false, missing: ['rules_unreadable'] };
+  const lists = requiredLists(rules);
+  if (!lists.length || rules.length >= 100 || !lists.every(pinnedList)) return unreadable;
+  const byId = new Map();
+  for (const rule of rules) {
+    if (!positive(rule.rulesetId) || typeof rule.type !== 'string') return unreadable;
+    const group = byId.get(rule.rulesetId) ?? [];
+    group.push(rule.type);
+    byId.set(rule.rulesetId, group);
+  }
+  if (byId.size > MAX_RULESETS) return unreadable;
+  const missing = [];
+  const seals = lists.flatMap(rule => rule.parameters.required_status_checks.filter(c => c.context === TRAIN_ONLY_CHECK)
+    .map(check => ({ rule, check })));
+  if (!seals.length) missing.push('train_landed_check_missing');
+  else {
+    if (seals.some(({ check }) => check.integration_id !== appId)) missing.push('train_landed_check_app_wrong');
+    if (new Set(seals.map(({ rule }) => rule.rulesetId)).size !== 1) missing.push('train_landed_check_in_several_rulesets');
+    if (!seals.some(({ rule }) => rule.parameters.strict_required_status_checks_policy === true)) missing.push('train_landed_ruleset_not_strict');
+  }
+  let hasGuard = false;
+  for (const [id, types] of byId) {
+    const guard = guardRuleset(types);
+    hasGuard ||= guard;
+    const actors = await readBypass(id);
+    if (actors?.hidden === true) {
+      // The list is hidden (GitHub shows it only to a caller who may edit the ruleset): the caller's own bypass state
+      // is all that can be read. The guard lets nobody bypass ('never'); every other ruleset lets the executor alone,
+      // always ('always').
+      if (guard ? actors.can !== 'never' : actors.can !== 'always')
+        missing.push(`${guard ? 'independent_ruleset_bypassed' : 'ruleset_bypass_not_executor_only'}:${id}`);
+    }
+    else if (!Array.isArray(actors)) missing.push(`ruleset_bypass_unreadable:${id}`);
+    else if (guard && actors.length !== 0) missing.push(`independent_ruleset_bypassed:${id}`);
+    else if (!guard && (actors.length !== 1 || actors[0]?.actor_id !== appId || actors[0]?.actor_type !== 'Integration'
+      || actors[0]?.bypass_mode !== 'always')) missing.push(`ruleset_bypass_not_executor_only:${id}`);
+  }
+  if (!hasGuard) missing.push('independent_ruleset_missing');
+  return { ok: missing.length === 0, missing: missing.slice(0, 16) };
 }
 
 // ---- composing a batch (ADR 0018 §3) ----
@@ -356,4 +544,113 @@ export async function landMain({ port, readMain, baseSha, testSha, clock = Date.
   }
   if (answer?.notSent === true && last === baseSha) return { state: 'refused', mainSha: last, sent: false, status: answer.status ?? null };
   return { state: 'uncertain', mainSha: last, sent: true, status: answer?.status ?? null };
+}
+
+export const validTrainMembers = members => Array.isArray(members) && members.length >= 1 && members.length <= BATCH_MAX_LIMIT
+  && new Set(members.map(m => m?.pr)).size === members.length
+  && members.every(m => plain(m) && TRAIN_BATCH_MEMBER_FIELDS.every(field => Object.hasOwn(m, field))
+    && positive(m.pr) && isOid(m.headSha) && typeof m.claimId === 'string' && m.claimId.length > 0 && positive(m.fence) && positive(m.epoch));
+
+function validTrainIntent(intent) {
+  // 辛① (A): 暂存这一支接受代次为全零（首次推暂存自举两条引用）；落地那一支由 validLandingIntent 继续拒绝全零。
+  return plain(intent) && TRAIN_LANDING_INTENT_FIELDS.every(field => Object.hasOwn(intent, field))
+    && [intent.batchId, intent.effectId, intent.slotId].every(isKey) && positive(intent.generation)
+    && [intent.baseSha, intent.testSha].every(isOid) && (isOid(intent.generationRefOid) || intent.generationRefOid === ABSENT_OID)
+    && intent.baseSha !== intent.testSha
+    && validTrainMembers(intent.members) && typeof intent.expiresAt === 'string' && Number.isFinite(Date.parse(intent.expiresAt));
+}
+
+const validLandingIntent = intent => validTrainIntent(intent) && isOid(intent.generationRefOid)
+  && isOid(intent.landedRefOid) && intent.landedRefOid !== intent.generationRefOid;
+const unknown = (refs = null, cause = TRAIN_FAILURE.EFFECT_UNKNOWN) => ({ state: 'unknown', reason: cause.resident, refs });
+
+async function readTrainRefs(readRefs) {
+  try {
+    const refs = await readRefs();
+    // 辛① (A): 代次为全零（引用不存在）时不再返回 null 让暂存静默结束；落地支在 reconcileTrainIntent 明确拒绝全零。
+    return isOid(refs?.mainSha) && (isOid(refs?.generationRefOid) || refs?.generationRefOid === ABSENT_OID) ? refs : null;
+  } catch { return null; }
+}
+
+export async function trainMainContains(github, testSha, mainSha) {
+  if (mainSha === testSha) return true;
+  const result = await github.readCompare(testSha, mainSha);
+  return result?.baseSha === testSha && result?.headSha === mainSha && result?.status === 'ahead'
+    && result.behindBy === 0 && result.mergeBaseSha === testSha;
+}
+
+// The generation marker remains pinned until Native has recorded the outcome. A response, an old T,
+// or main containing S without its completion marker cannot settle an in-flight intent.
+export async function reconcileTrainIntent({ intent, readRefs, contains, receipt = null }) {
+  if (!validLandingIntent(intent)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+  const refs = await readTrainRefs(readRefs);
+  // 辛① (A): 落地这一支保持拒绝全零代次（与 readTrainRefs 放宽前的行为一致）。
+  if (!refs || refs.generationRefOid === ABSENT_OID) return unknown();
+  const wasLanded = receipt?.receiptId && receipt.intent?.effectId === intent.effectId
+    && receipt.intent.testSha === intent.testSha && receipt.generationRefOid === intent.landedRefOid;
+  if (refs.generationRefOid === intent.landedRefOid || wasLanded) {
+    try {
+      if (refs.mainSha === intent.testSha || await contains(intent.testSha, refs.mainSha) === true)
+        return { state: 'landed', ...refs, generationRefOid: intent.landedRefOid };
+    } catch { /* retain the intent for read-back */ }
+    return unknown(refs);
+  }
+  if (isOid(intent.invalidatedRefOid) && ![intent.generationRefOid, intent.landedRefOid].includes(intent.invalidatedRefOid)
+    && refs.generationRefOid === intent.invalidatedRefOid) return { state: 'revoked', ...refs };
+  return unknown(refs, refs.generationRefOid === intent.generationRefOid ? TRAIN_FAILURE.EFFECT_UNKNOWN : TRAIN_FAILURE.LANDING_REF_MISMATCH);
+}
+
+export async function landTrainIntent({ intent, port, readRefs, contains, clock = Date.now }) {
+  if (!validLandingIntent(intent)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+  const first = await reconcileTrainIntent({ intent, readRefs, contains });
+  if (first.state !== 'unknown' || first.refs?.mainSha !== intent.baseSha || first.refs?.generationRefOid !== intent.generationRefOid)
+    return first;
+  if (Date.parse(intent.expiresAt) <= clock()) return unknown(first.refs, TRAIN_FAILURE.LEASE_STALE);
+  try { await port.landIntent(intent); } catch { /* GitHub may already have applied both updates */ }
+  return reconcileTrainIntent({ intent, readRefs, contains });
+}
+
+export async function invalidateTrainIntent({ intent, port, readRefs, contains }) {
+  if (!validLandingIntent(intent) || !isOid(intent.invalidatedRefOid)
+    || [intent.generationRefOid, intent.landedRefOid].includes(intent.invalidatedRefOid)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+  const first = await reconcileTrainIntent({ intent, readRefs, contains });
+  if (first.state !== 'unknown' || first.refs?.generationRefOid !== intent.generationRefOid) return first;
+  try { await port.invalidateGeneration({ beforeOid: intent.generationRefOid, afterOid: intent.invalidatedRefOid, effectId: intent.effectId }); }
+  catch { /* a competing landing or invalidation may have won */ }
+  return reconcileTrainIntent({ intent, readRefs, contains });
+}
+
+// Native reserves the descriptor before the controller can create its immutable commit.
+export async function fixTrainMarker({ prepared, port, fix, transition, field, clock = Date.now }) {
+  if (prepared?.state !== 'reserved' || prepared.intent?.[field] != null || !prepared.marker) return prepared;
+  const { intent, marker } = prepared;
+  if (!(Date.parse(intent.expiresAt) > clock()) || marker.effectId !== intent.effectId || marker.transition !== transition
+    || marker.parentOid !== (intent.generationRefOid === ABSENT_OID ? intent.baseSha : intent.generationRefOid))
+    fail(TRAIN_FAILURE.LEASE_STALE.resident);
+  const markerOid = await port.createGenerationMarker(marker);
+  const fixed = await fix({ intent, marker, markerOid });
+  if (!['reserved', 'sent', 'unknown', 'settled'].includes(fixed?.state)
+    || digest(fixed.intent) !== digest({ ...intent, [field]: markerOid })) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+  return fixed;
+}
+
+export async function publishTrainStaging({ intent, port, readRefs, send = false, clock = Date.now }) {
+  if (!validTrainIntent(intent) || !isOid(intent.stagedRefOid) || intent.stagedRefOid === intent.generationRefOid
+    || !(intent.stagingBeforeOid === ABSENT_OID || isOid(intent.stagingBeforeOid))) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+  const first = await readTrainRefs(readRefs);
+  if (!first) return unknown();
+  if (first.generationRefOid === intent.stagedRefOid && first.stagingSha === intent.testSha) return { state: 'staged', ...first };
+  if (![intent.generationRefOid, intent.stagedRefOid].includes(first.generationRefOid) || first.mainSha !== intent.baseSha)
+    return { ...unknown(first, TRAIN_FAILURE.LANDING_REF_MISMATCH), state: 'mismatch' };
+  // S on the fixed ref has already triggered the workflows. Read the existing runs after handover.
+  // E: 本次意图的原值就是 S（stagingBeforeOid === testSha）时只差代次那一条更新，照常可发送。
+  if (first.stagingSha === intent.testSha && intent.stagingBeforeOid !== intent.testSha) return unknown(first);
+  if (!send || first.stagingSha !== intent.stagingBeforeOid || first.generationRefOid !== intent.generationRefOid) return unknown(first);
+  if (Date.parse(intent.expiresAt) <= clock()) return unknown(first, TRAIN_FAILURE.LEASE_STALE);
+  let sent = null;
+  try { sent = await port.stageIntent(intent); } catch { /* read both refs even on a lost response */ }
+  const refs = await readTrainRefs(readRefs);
+  if (refs?.stagingSha === intent.testSha && refs.generationRefOid === intent.stagedRefOid) return { state: 'staged', ...refs };
+  // F: 发出后读回未生效不再静默：带 GitHub 首条错误类型或 ref_mismatch，settleStage 据此抛 TRAIN_STAGING_UNCONFIRMED:<…>。
+  return { ...unknown(refs), unconfirmed: sent?.errorType ?? 'ref_mismatch' };
 }

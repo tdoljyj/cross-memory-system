@@ -49,6 +49,11 @@ test('bounded Native first batch: preview, eligibility fences, durable receipts 
       }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    // Production's migrate mode gives each file its own session; this one connection keeps the session-level set of
+    // 20260907172309 (30s/5s), so drop it before seeding: the fixtures run without the chain's limits (default 0).
+    await admin.query('reset statement_timeout; reset lock_timeout');
+    assert.equal((await admin.query('show statement_timeout')).rows[0].statement_timeout, '0');
+    assert.equal((await admin.query('show lock_timeout')).rows[0].lock_timeout, '0');
     assert.equal(typeof previousPreviewDefinition, 'string');
     await admin.query(previousPreviewDefinition.replace('clued_private.imprint_bulk_preview_v1(', 'clued_private.imprint_bulk_preview_baseline_test_v1('));
     await admin.query(`revoke all on function clued_private.imprint_bulk_preview_baseline_test_v1(uuid,jsonb,integer,boolean)
@@ -444,7 +449,7 @@ test('bounded Native first batch: preview, eligibility fences, durable receipts 
         assert.deepEqual((await admin.query('select clued_private.imprint_auto_domains_v1($1) v', [text])).rows[0].v, expected);
         console.log('CLASSIFIER_MAX_INPUT', JSON.stringify({ label, characters: [...text].length, elapsed_ms: Math.round(performance.now() - start) }));
       }
-      await admin.query("set statement_timeout='30s'");
+      await admin.query('reset statement_timeout');
       const nativeShapes = [
         ['quoted-long-line', 'x'.repeat(7900) + ' “用途：我的学习”', []],
         ['dense-CJK-sentences', '普通旧记录。'.repeat(1300), []],
@@ -472,6 +477,8 @@ test('bounded Native first batch: preview, eligibility fences, durable receipts 
         const next = await previewPage({ proof: first.proof }, isolated.client);
         assert.equal(next.page.cursor, 1); assert.equal(next.page.scanned, 1);
       }
+      // Seeding is not under the 8s budget; it runs without a limit.
+      assert.equal((await admin.query('show statement_timeout')).rows[0].statement_timeout, '0');
       await admin.query(`insert into public.clued_memories
         (id,user_id,title,content,scope,record_type,status,record_schema_version,lifecycle_status,canonical_scope,
           type_fields,relations,source_refs,authority,confidence,confidence_reason,content_hash)

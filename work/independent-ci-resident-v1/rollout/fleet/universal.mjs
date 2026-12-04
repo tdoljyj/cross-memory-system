@@ -11,10 +11,10 @@
 //                               reinstall/launcher/, reinstall/linux/, reinstall/tools/ and reinstall/rehearse.py (never reinstall/test/
 //                               or reinstall/config/: no node's configuration), registration/export-node-registration.ps1 (the first
 //                               install's node keys), rollout/precheck.mjs, rollout/fleet/ (install.mjs,
-//                               upgrade.mjs; without their tests), the CI Source closure (source-closure.json) with the closure file
-//                               itself, prepare-record.mjs and record.mjs, scripts/ci/self-hosted/node-profiles.json at its repository
-//                               path (the capacity profiles wsl-capacity.mjs writes from: their one source, never a copy), and every
-//                               file these .mjs reach by relative import;
+//                               upgrade.mjs; excludes tests and the CluedDev-Linux verification note), the CI Source closure
+//                               (source-closure.json) with the closure file itself, prepare-record.mjs and record.mjs,
+//                               scripts/ci/self-hosted/node-profiles.json at its repository path (the capacity profiles
+//                               wsl-capacity.mjs writes from: their one source, never a copy), and every file these .mjs reach by relative import;
 //   bundle/accepted.bundle      the git bundle whose only ref is refs/heads/accepted = the commit (full history, as build-upgrade.ps1),
 //                               packed deterministically (single-threaded full repack, no user or system git configuration);
 //   universal-manifest.json     contract, version, commit, the universal values (facts.mjs), the Source's stateCompat (null: each node keeps its installed one) and every other entry's sha256.
@@ -25,6 +25,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { packageGenerationOf } from '../../src/selfcheck.mjs';
 import { parseArgs } from 'node:util';
 import { CIV1, CLOSURE, NODE_PROFILES, PREPARE_RECORD, RESIDENT, computeUniversalFacts } from './facts.mjs';
 import { RESIDENT_EXTERNAL } from '../../tools/build-package.mjs';
@@ -40,13 +41,15 @@ export const tagOf = v => `fleet-node-${v}`;
 export const TREE_PREFIXES = Object.freeze(['src/', 'tools/', 'windows/', 'linux/', 'upgrader/src/', 'config/', 'rollout/fleet/',
   'reinstall/launcher/', 'reinstall/linux/', 'reinstall/tools/'].map(p => `${RESIDENT}/${p}`));
 export const TREE_EXCLUDED = Object.freeze([`${RESIDENT}/rollout/fleet/test/`]);
+// Coordinator's development verification instructions. No node preparation step reads this note.
+const DEV_VERIFY_NOTE = `${RESIDENT}/rollout/fleet/CLUEDDEV-LINUX-VERIFY.md`;
 // Below reinstall/ no test directory or Python byte-code (never under src/, tools/, windows/: those are the resident manifest's, whole).
 const EXCLUDED_PART = /^reinstall\/(?:.*\/)?(?:test|tests|__pycache__)\//;
 export const TREE_FILES = Object.freeze([`${RESIDENT}/rollout/precheck.mjs`, `${RESIDENT}/rollout/fleet/upgrade.mjs`, `${RESIDENT}/rollout/fleet/install.mjs`,
   `${RESIDENT}/reinstall/tools/check-record.mjs`, `${RESIDENT}/reinstall/rehearse.py`, `${RESIDENT}/windows/install-resident.ps1`, `${RESIDENT}/windows/verify-resident.ps1`,
   `${RESIDENT}/windows/uninstall-resident.ps1`, `${RESIDENT}/windows/CompanionTaskRegistrar.cs`, `${RESIDENT}/reinstall/linux/prep.py`, `${RESIDENT}/reinstall/launcher/generate.py`,
   `${RESIDENT}/reinstall/launcher/template.ps1`, `${RESIDENT}/reinstall/launcher/expected-plan.ps1`, `${RESIDENT}/reinstall/launcher/continue.py`,
-  `${RESIDENT}/reinstall/launcher/continue-install.ps1`, `${RESIDENT}/reinstall/tools/file-locks.ps1`, `${RESIDENT}/reinstall/tools/ledger-evidence.py`,
+  `${RESIDENT}/reinstall/launcher/continue-install.ps1`, `${RESIDENT}/reinstall/tools/ledger-evidence.py`,
   `${RESIDENT}/reinstall/tools/rconfig.py`, `${RESIDENT}/reinstall/linux/assemble.py`,
   // the node's identity keys (Fable 11-21 r5 N7): first-install-host.ps1 reads them with this script's Find-MachineKey and makes them with
   // its init-keys, which needs no other file (export-node-registration.mjs is its export mode's, run where a node is registered)
@@ -90,7 +93,7 @@ function firstNonAscii(buf) {
 // The tree subset. listing: Map(path -> { mode, oid }); read(paths) -> Map(path -> Buffer) (async, batched).
 export async function selectTree(listing, read) {
   const chosen = new Set();
-  for (const p of listing.keys()) if (TREE_PREFIXES.some(x => p.startsWith(x)) && !excluded(p)) chosen.add(p);
+  for (const p of listing.keys()) if (p !== DEV_VERIFY_NOTE && TREE_PREFIXES.some(x => p.startsWith(x)) && !excluded(p)) chosen.add(p);
   for (const p of TREE_FILES) { check(listing.has(p), 'UNIVERSAL_TREE_FILE_MISSING', p); chosen.add(p); }
   const closure = JSON.parse((await read([CLOSURE])).get(CLOSURE).toString('utf8'));
   check(closure?.contract === 'clued.independent-ci.source-closure/2' && Array.isArray(closure.paths), 'SOURCE_CLOSURE_REFUSED');
@@ -223,6 +226,7 @@ export async function buildUniversal({ repo, commit, version, out, stateCompat =
     const archiveSha = sha(tar);
     const release = { contract: RELEASE_CONTRACT,
       source: { version, release_tag: tagOf(version), archive_sha256: archiveSha, commit,
+        ...(packageGenerationOf(version) === null ? {} : { built_at: new Date().toISOString() }),
         resident_manifest_sha256: universal.facts.residentManifestSha256, source_manifest_sha256: universal.facts.sourceManifestSha256,
         upgrader_manifest_sha256: universal.facts.upgraderManifestSha256, bundle_sha256: universal.facts.bundleSha256, universal_files_sha256: universal.facts.universalFilesSha256 },
       archive: { name: tarName, bytes: tar.length, sha256: archiveSha }, universalManifestSha256: sha(manifestBytes),
@@ -243,6 +247,7 @@ export async function main(argv) {
   check(cmd === 'build', 'USAGE');
   const { values } = parseArgs({ args: rest, options: { repo: { type: 'string' }, commit: { type: 'string' }, version: { type: 'string' }, out: { type: 'string' },
     'state-compat': { type: 'string' } } });
+  check(!/^g[0-9]/.test(values.version ?? ''), 'FORMAL_GENERATION_ASSIGNED_BY_PUBLISH');
   const stateCompat = values['state-compat'] ? JSON.parse(await fs.readFile(values['state-compat'], 'utf8')) : null;
   return buildUniversal({ repo: values.repo, commit: values.commit, version: values.version, out: values.out, stateCompat });
 }

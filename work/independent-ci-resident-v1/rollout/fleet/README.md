@@ -3,7 +3,7 @@
 节点只有两条路，用的是**同一个通用包、同一份接受文件**：
 
 1. **通用升级**（第 0 节）：已装节点原地升级，零 UAC，失败自动回滚。默认走这条。
-2. **通用重装与首装**（第 1–8 节）：已装节点答 `FLEET_NODE_UPGRADE_NEEDS_REINSTALL` 时、以及新节点（没有安装回执）时走。**唯一入口是 `fleet-node-<v>.bootstrap.ps1 -From <目录>`**（第 5 节），重装与首装是同一条命令。
+2. **Windows 节点入口**（第 5 节）：`fleet-node-<v>.bootstrap.ps1 -From <目录>` 盘点本机，继续已知步骤、使用现有升级通道，或准备首装。维护接口未接通时，重装、退役与回滚在清理前停住。
 
 只构建一个通用包。包里没有任何节点值（无 record 引用、节点档案选择、SID、路径），节点身份全部在节点上从本机记录读。接口细节见 `BATCH1-INTERFACES.md`，升级的设计见 [ADR 0030](../../docs/adr/0030-fleet-generic-upgrade.md)。
 
@@ -25,12 +25,13 @@
 |---|---|---|
 | 接受这一版 | 在 Clued 确认页批准一次 `fleet.accept`（页上写版本、哈希与后果：全部登记节点原地升级，当班节点升级时 CI 暂停几分钟）。口头“接受”、手写的 Decision 都不起作用 | 无 |
 | 每台节点升级 | 自动审批开着：什么都不做。没开：在该节点 `upgrade\status.json` 的 `confirmUrl` 页面点一次批准 | 无 |
-| 当班节点 | 不另问：确认页那一下已含当班节点升级时的 CI 暂停。它最后升（其余节点都到接受的 Source、都没停在暂停时才动）。服务端不把 ci-admission 移交给 Source 与全队不同的节点（迁移 `20261114120000`），所以要移交只能在开始前、两台还是同一 Source 时做 | 无 |
+| 已接入节点清洁重装 | 节点自行补齐资产。原安装操作员进入活动桌面，等待同一 bootstrap 的提示 | 确认一次 |
+| 当班节点 | 可用包当班可继续落地，有健康空闲的当前包备班时排空交班。旧方留作后备，服务端放行清理后才升级。 | 单机删旧重装须明确确认 |
 | 升级回滚了（`ROLLED_BACK_PAUSED`） | 看原因；恢复该节点 | 无 |
 
 自动审批的边界（服务端现有规则）：每节点 24 小时内自动批 6 次；同一个包第二次请求、或上一次自动批的升级没成功，归 Owner 手动批。
 
-装有自拉功能的节点定期探询最新的已接受包。待命节点先升，当班节点等其他登记节点报告同一目标 Source 且可用，再于本机队列空闲时投递升级。进度和拒绝码见 `state/status.json` 的 `versions.fleetPull`。首次装上自拉功能仍按下文逐台升级。
+装有自拉功能的节点探询服务端封存目标。查看 `state/status.json` 的 `versions.fleetPull` 可区分等交班、后备、摘牌待修和待 UAC 重装。
 
 需要回到旧内容时，用旧 commit 出一个新版本号，再走同一条接受流程。
 
@@ -57,7 +58,7 @@ node R/rollout/fleet/accept.mjs run --request <目录>\fleet-node-<version>.acce
      - 请求被升级代理归档为 `rejected` 或 `ignored`（`upgrade\inbox-archive`：空文件、读不了、当天新开操作已到上限）：答 `ROLLOUT_STOPPED`、`code = ROLLOUT_REQUEST_NOT_TAKEN`、`disposition`；它没有变成操作，记录删掉，原样重跑会再请求一次。
      - 请求还在 `upgrade\inbox`、`status.json` 15 分钟没刷新（升级代理每一轮都重写它，间隔不超过 60 秒）：答 `ROLLOUT_STOPPED`、`code = ROLLOUT_UPGRADER_NOT_RUNNING`；记录保留，CluedCIUpgrader 起来后原样重跑，跟的还是这一个请求。
    - 在途（`FLEET_NODE_UPGRADE_IN_PROGRESS`）：同样记下（按它的 opId）再照读，它回滚了重跑也不再投。它若以成功结束而本机不在接受的 Source（那是别的包的操作），记录删掉，再请求本机一次。
-   - 当班（`FLEET_NODE_UPGRADE_HAND_OVER_FIRST`）：读全队；其余节点都报告接受的 Source、都没停在暂停时，才带 `--allow-active-upgrade` 再发；否则不发请求。
+   - 当班（`FLEET_NODE_UPGRADE_HAND_OVER_FIRST`）等当前包健康备班接手，再按服务端维护回读处理旧装。
    - 已到位：照读；其他回答（要重装、预检拒绝、拒绝）即停。
 3. **读回**：全部登记节点报告的 Source 等于接受的 Source、都没停在暂停时，才答 `ROLLOUT_DONE`。只差本机时（门上本机的 Source 还没跟上 `current.json`），有界地再读，最多 10 分钟。
 
@@ -82,6 +83,8 @@ node <任一份 upgrade.mjs> fetch --version <version> --work <新目录> [--fro
 
 `<任一份 upgrade.mjs>` 用上一版已解包的包里的（或任何一份 `upgrade.mjs` 加 `fetch.mjs`）；真正执行升级的是新包解出来的那份 `upgrade.mjs`。取包由 `fetch.mjs` 做：按 release 资产分段续传（Range，连接被断就从已收到的字节接着要，退避重试，总时限 30 分钟），令牌只在进程内取自 `gh auth token`，不打印不落盘；也可以把 `fleet-node-<version>.tar`、`.acceptance.json`、`SHA256SUMS` 放进 `--from` 目录（Google Drive、共享盘都行，release 取不下来时用）。两个来源一视同仁，只认哈希：tar 的 sha256 必须等于接受文件的 `archive_sha256` 且等于 `SHA256SUMS` 那行，不符就删掉、不解包、不组装。断了就原样再跑同一条命令（同一个 `--work`），续传。产物：`<新目录>\dl\`（下载）、`<新目录>\unpacked\`（解包）、`<新目录>\upgrade\`（升级的工作目录）。输出是新包 `upgrade.mjs` 的那一行 JSON，多一个 `fetched`（来源、尝试次数、续传次数）。
 
+支持运输附件的取包入口在正式 tar 未命中时，可从 Release 或 `--from` 读取相应运输描述和附件。手动取包时，可把紧邻上一代的正式 tar 放在 `<work>\dl\` 或 `--from`。常驻 companion 优先查上一次通过验包的自拉缓存，也能在既有自拉目录中有界查找。命中旧代的大小和 SHA-256 后尝试增量，缺失、跳代或校验失败时尝试完整 gzip，再按原路径取正式 tar。运输解码限时、限字节，得到同一个正式 tar 的大小和 SHA-256 才解包。
+
 分步手动做仍可以：`gh release download` + `Get-FileHash` + 解包，再用 `--artifact` 形式（输出相同）：
 
 ```
@@ -99,7 +102,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\upgrade.m
 | `FLEET_NODE_ALREADY_AT_THIS_PACKAGE` | 两侧都已是这个包 | 这台做完了 |
 | `FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED` | `--no-request` | 无（演练：也不写 `.wslconfig`，`wslCapacity` 为 `skipped NOT_REQUESTED`） |
 | `FLEET_NODE_UPGRADE_NEEDS_REINSTALL` | 这台不能原地升（`code` 写明：通道变了、Source 引用变了、两侧不是同一个包、Linux 现场与记录不符） | 把该版资产放进一个目录，走第 5 节唯一入口 `fleet-node-<v>.bootstrap.ps1 -From <目录>` |
-| `FLEET_NODE_UPGRADE_HAND_OVER_FIRST` | 这台现在当班，没有发请求 | 其他节点都升好后加 `--allow-active-upgrade` 再跑（CI 暂停几分钟）；不能移交给已升级的节点（Source 不同，服务端拒绝） |
+| `FLEET_NODE_UPGRADE_HAND_OVER_FIRST` | 本机仍当班 | 封存模式等服务端排空交班，单机按第 6 节核实维护资格 |
 | `FLEET_NODE_UPGRADE_PRECHECK_REFUSED` | 预检拒绝但不用重装 | 按 `precheck.advice` |
 | `FLEET_NODE_UPGRADE_REFUSED` | 输入不对（包、接受文件、节点记录） | 按 `code` 改正 |
 
@@ -107,7 +110,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\upgrade.m
 
 ### 0.4 顺序
 
-与滚动升级相同（`rollout/README.md` 第 4 节）：待命节点先升 → 核对 `FLEET_NODE_ALREADY_AT_THIS_PACKAGE` → 当班节点加 `--allow-active-upgrade` 原地升（升级代理排空、暂停、切换、核验、恢复）。不跨 Source 移交：服务端拒绝把 ci-admission 交给 Source 与全队不同的节点（迁移 `20261114120000`）。两台 Source 不同的窗口里列车以 `TRAIN_SOURCE_MISMATCH` 停车，所以前后接着做。
+封存舰队的轮换顺序见第 6 节。没有封存记录时沿用旧工具的先待命、后当班顺序。
 
 ### 0.5 失败
 
@@ -123,26 +126,26 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\upgrade.m
 3. 发布机：Release 与索引行（由 prepare 建）
 4. 接受：接受前 prepare、接受后 seal（Owner 只说一次“接受”）
 5. 每台节点：唯一入口 bootstrap.ps1（重装与首装）
-6. 顺序与列车窗口（先 DESK，后 TURING）
+6. 本机维护窗口与并发重装
 7. 凭据在哪里
 8. 失败时怎么办
 
 ## 1. 总览与顺序
 
 ```
-发布机   build（一次） -> publish prepare（建 Release 与索引行、取 kit、备镜像、上传、写接受请求；Owner 面前的唯一产物） -> 候选演练（drill/，PASS 才往下） -> Owner 接受（一次；写 Decision 并保存返回） -> publish seal（读 Decision 记录、挂接受文件、写索引）
+发布机   publish prepare（分配代号、构建一次、建 Release、取 kit、备镜像、写接受请求） -> publish seal（开接受请求，等 Owner 批准，封存接受文件并补全索引）
 节点     该版资产放进一个目录 -> fleet-node-<v>.bootstrap.ps1 -From <目录>（非提权；它取前置、解包、prepare，在要提权处自己请求 UAC）
 ```
 
-节点顺序：先待命节点 -> 核验 -> 再当班节点（重装期间 CI 停）。要换当班，在开始前、两台还是同一 Source 时移交；装好一台之后不能再移交给它（Source 与全队不同，服务端拒绝，迁移 `20261114120000`）。两台装同一个提交的同一个包，前后接着装。
+已登记节点重装前读服务端的其它健康节点数及本次摘牌许可。交班、保留后备和单机确认见第 6 节。
 
 ## 2. 发布机：构建一次
 
 ```
-node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 hex> --version <YYYY.MM.DD-c8> --out <新目录>
+node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 hex> --version drill-<演练标识> --out <新目录>
 ```
 
-`--out` 必须是新目录。产出（即 Release 资产，内容不可变）：
+此命令用于独立演练。正式包由 4.1 的 `publish.mjs prepare` 分配代号并构建，输入为选定的 main 提交。构建产出包括：
 
 - `fleet-node-<version>.tar`：确定性 ustar，含 `tree/`、`bundle/accepted.bundle`、`universal-manifest.json`
 - `fleet-node-<version>.release.json`：合同 `clued.independent-ci.fleet-node-release/1`
@@ -152,9 +155,9 @@ node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 he
 
 ## 3. 发布机：Release 与索引行（由 prepare 建）
 
-没有单独的发布命令：`publish.mjs release` 已撤掉（输入它得到 `USAGE`）。该版的 Release 和索引行由 4.1 的 `prepare` 在本地检查全部通过之后建出：先核构建输出（唯一的 release.json、tar 的 sha256、SHA256SUMS、包内的节点入口），再 `gh release create fleet-node-<version> <tar> <release.json> SHA256SUMS <bootstrap.ps1> <prereq-manifest.json> --target <commit>`，用 `gh release view` 核资产的名称与大小，最后在索引文件追加一行（Release 链接、tar sha256、commit；接受时间、Decision 与首装演练先空）。索引文件不存在时新建（带表头）。
+正式代号以 `fleet-node-2026.11.26-5444c2ac` 为第 22 代迁移基准，从正式 tag 序列接续。构建并核对 tar 后，`prepare` 仅创建一次带注解的 `fleet-node-g000023` 等 tag，其中包含完整提交和 tar SHA-256。之后用 `gh release create --verify-tag` 建 Release，标题为「第 23 代通用节点包 · 构建日期-短 SHA」。回读资产后追加索引行。
 
-**候选 commit 必须已在远端**：Release 以该 commit 为 target 建 tag，`prepare` 建 Release 之前用 `gh api repos/<repo>/commits/<commit>` 核它在远端，GitHub 答“没有这个 commit”即拒绝（`PREPARE_COMMIT_NOT_ON_REMOTE`），不建 Release、不动索引；查询本身失败（断网、5xx）报 `PREPARE_COMMIT_LOOKUP_FAILED`，不当作没推送，原样重跑即可。
+**候选 commit 必须已在远端 main 历史中**。发布入口核对远端后才构建。同一提交与 tar 可用原构建目录续跑。并发争到同一代号且未成功创建的发布者会收到拒绝。已经占用的代号保留，撤回包也继续占号。
 
 索引文件默认：`G:\我的云端硬盘\Clued_资料中心\10_E_工程与平台\CI基础设施\通用节点包_归档索引.md`，表头：版本 | Release | tar sha256 | commit | 接受时间 | Decision | 首装演练。
 
@@ -167,17 +170,17 @@ node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 he
 ### 4.1 接受前：prepare（产出 Owner 要看的接受请求）
 
 ```
-node R/rollout/fleet/publish.mjs prepare --version <version> --dir <构建输出目录> --out <目录> [--image <role-image-<id>.tar.gz> ...] [--repo tdoljyj/cross-memory-system] [--index <索引文件>]
+node R/rollout/fleet/publish.mjs prepare --commit <main 的 40 位 SHA> --dir <构建输出目录> --out <目录> [--image <role-image-<id>.tar.gz> ...] [--repo tdoljyj/cross-memory-system] [--index <索引文件>]
 ```
 
-构建之后、Owner 接受之前，在**装着更早版本、Linux 与 Windows 同一包的本机已装节点**上运行（非提权，对节点只读），且**在本机升到该版之前**。不要 Decision、回执或时间，也不读任何手写的字段文件。能在本地做的检查（构建输出、节点入口、kit、Source、镜像）都在往 GitHub 或索引写任何东西之前做完；任何一步不过就不写接受请求，前 4 步不过则 Release 与索引都不动。它依次做：
+构建之后、Owner 接受之前，在发布机运行。暂存候选与已发布请求提供原样续跑的字节。构建输出、节点入口、kit、Source、镜像和收件登记核对通过后，才占号及写 Release。被拒时在汇合处一次报全：输出带 `rings`，逐环（`local`、`admission`、`previous-interfaces`、`migrations`、`registry`）给出 `PASS`、`REFUSED`（码与明细，登记坏行逐台列在 `problems`）或 `NOT_JUDGED`（写明因哪一环）。
 
 1. Release 上已有该版接受文件：拒绝（`PREPARE_VERSION_ALREADY_ACCEPTED`），不再挂 kit、不再写请求，Release 缺 kit 也一样；索引行还空着，说明上次 `seal` 在写索引之前断了，用原参数重跑 `seal` 补上。索引行有值而 Release 上没有接受文件：拒绝，不猜。索引有该版的行而没有 Release：当场拒绝（`PREPARE_INDEX_ROW_WITHOUT_RELEASE`），不取 kit、不取镜像。
-2. 首装 kit：**Release 上已有该版 kit 就用 Release 上那一份**（下载），不再去节点取。kit 的 `template.versionFacts` 带 `observedAt`，每次从节点取都是不同的字节；挂上之后，Release 上那一份就是唯一事实。Release 上还没有，才从本机取。两种来源都按新节点的读法核（`readKit`），并核模板 Source 不等于本包 Source：相等即拒绝，说明本机已经升到这一版，须在升级之前执行。
-3. 接受请求的 `fleetRefs`：从本机已装记录只读带入，来源与 `install.mjs fleet-refs` 相同：`sourceAcceptanceRef`、`hostQualificationRef`、`formalRoles` 三项进 Source；`ownerAuthorizationRef`、`publisherQualificationRef`、`ownerPackageAcceptanceRef` 三项不进 Source，每次接受都沿用（来源见 `BATCH1-INTERFACES.md` 第 6 节）。Source 先从构建输出的 tar 算出（Decision、回执与时间不进 Source，算时用演练保留值占位），第 6 步再用同一核对从 Release 的 tar 重算比对。
-4. 备齐 kit 列的每个本地角色镜像：用 `--image` 给；没给就用索引里上一版 Release 的同 id `role-image-<id>.tar.gz`，并按该版 `first-install.SHA256SUMS` 核哈希。缺一个即拒绝；下载失败按下载失败报，不当作缺镜像。
+2. 首装 kit：新候选以索引中最新的合格前版 Release 为模板。回读精确请求、Owner Grant、Receipt 和接受文件，核对 kit 的已接受摘要，再用 `readKit` 解析。已暂存的候选沿用原字节。
+3. 接受请求沿用该发布的 `fleetRefs`，用当前候选 tar 重算 Source，封存时再用 Release 的 tar 重算。待定、在役及排空节点按登记和有效 Binding 确认收件资格。失效 Binding、待确认的 Binding 和待重绑节点列入 `excludedNodes`，空收件集仍可制包。两次读取和写入前的快照校验仍覆盖完整登记。
+4. 备齐 kit 列的本地角色镜像。上一 Release 的接受请求钉住镜像摘要时可以按摘要取用，也可用 `--image` 提供镜像。
 5. 建 Release 与索引行（`ensureRelease`，第 3 节）：
-   - 没有 Release、索引也没有该版的行：核候选 commit 在远端（`PREPARE_COMMIT_NOT_ON_REMOTE`），再建 Release、核资产、追加索引行。
+   - 没有 Release、索引也没有该版的行：核对并占用正式 tag，再建 Release、核资产、追加索引行。
    - 没有 Release，索引却已有该版的行：拒绝（`PREPARE_INDEX_ROW_WITHOUT_RELEASE`），不猜（第 1 步已拒，这里按当时的索引与 Release 再核一次）。
    - 已有 Release（上次中途停下，或停在写索引之前）：Release 上已有的每个资产都与构建输出**按字节**核（大小相同不等于同一次构建：tar 按 512 字节对齐）：`SHA256SUMS` 与暂存的那份比，`release.json` 和两个节点入口文件下载后比，tar 下载后核 sha256 并留给第 6 步复用，不再下载第二次；任何一个不同即在补传之前拒绝（`ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES` / `ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS`），说明那是另一次构建的 Release，不覆盖；相同则只补传缺的资产（不覆盖已有的）、补上缺的索引行。
 6. 把 kit 与镜像放进 `--out`，Release 上缺的 kit、镜像与 `fleet-node-<version>.first-install.SHA256SUMS` 补传。Release 上已有的按**内容**比，不按大小：相同不重传，不同的镜像或 sums 替换；Release 上是另一份 kit 则拒绝。sums 读回整份比对，整个请求再按同一核对比一遍 Release。接受请求先作为 Release 资产 `fleet-node-<version>.acceptance-request.json` 上传（不加 `--clobber`，读回整份比对；Release 上已有同字节的不重传，是另一份即拒绝 `PREPARE_REQUEST_ON_RELEASE_DIFFERENT`，不替换：发布工作流从 Release 读它），最后写进 `--out`（文件整份写成或不写）。
@@ -186,7 +189,9 @@ node R/rollout/fleet/publish.mjs prepare --version <version> --dir <构建输出
 
 ### 4.2 候选演练（接受之前）
 
-Owner 接受的，应当是已经在干净机器上装通过的东西：候选演练（`drill/`，见 `drill/FIRST-INSTALL-KIT.md`）用接受请求和该版的 kit、镜像组装自己的来宾目录。演练给来宾用的接受文件由接受请求加**演练保留值**生成（`publish.mjs` 的 `DRILL_RESERVED` 与 `acceptanceOf`，仓库里只此一处）。`seal` 与挂接受文件的步骤见到保留值即拒绝（`namesDrillReserved`），所以这份文件上不了 Release，真实节点拿不到。演练结束立刻 `-Finalize`（只回读 A9），回执定稿。`seal --drill-receipt` 只收 `candidate` 为 `true`、结论是 `PASS_A_FULL` 或 `PASS_A_PER_NODE_STEPS_REMAIN`（`DRILL_PASS_CONCLUSIONS`）的回执（A8 只验同一个包对已装节点两条入口都不动它：升级答“已到位”、prepare 以 `NEW_SOURCE_IS_THE_INSTALLED_ONE` 拒绝；旧包到新包的重装不在首装演练内，A8 的 detail 如实写着），`PASS_A_PENDING_PRODUCTION_READBACK` 等一律拒绝。顺序是**演练 → `-Finalize` → `seal`（开请求，把请求与终稿回执摆给 Owner）→ Owner 在确认页批准 → `seal` 封存**，接受之后不开机、不再回读。演练失败不找 Owner：修、出新候选、重跑。首装演练不是原地升级的门，只走升级路径的紧急包可以不带演练回执。
+正式发布使用规定的候选测试与发布准入结果。`seal --drill-receipt` 可附历史候选的合格演练回执，核对的是同一候选的 tar、Source 和 kit 摘要。使用演练保留值生成的接受文件不能成为正式 Release 资产。
+
+准备候选时始终核对候选字节和前置工具钉值。
 
 ### 4.3 接受：seal 开请求、Owner 在确认页批准、seal 封存
 
@@ -234,7 +239,9 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 - 同样的参数再跑一次：门回放同一行，接受文件字节相同；已挂上、已写索引就什么都不改（`already: true`）；上传后、写索引前断了的，补写索引。同一版本换一个接受请求：Release 上已是另一份，`prepare` 拒绝，`seal` 以 `SEAL_REQUEST_NOT_ON_RELEASE` 拒绝；目录或索引里已有另一份接受：在上传之前拒绝。
 - 门连不上、没上线或答得不成形：`ACCEPT_DOOR_UNAVAILABLE`（`detail` 带 HTTP 状态或网络错误码）/ `ACCEPT_DOOR_ANSWER_REFUSED`，什么都不写，原样重跑；门拒绝读：`ACCEPT_DOOR_REFUSED`。派发被明确拒绝时返回 `ACCEPT_DOOR_OPEN_FAILED`。派发响应丢失时，在本次开单窗口内只读门核实。
 
-**交付目录**（给新节点 `bootstrap.ps1 -From`，第 5 节）就是该版 Release 的全部资产，在 `seal` 之后用 `gh release download fleet-node-<version> --pattern "fleet-node-<version>.tar" --pattern "fleet-node-<version>.release.json" --pattern "fleet-node-<version>.bootstrap.ps1" --pattern "fleet-node-<version>.prereq-manifest.json" --pattern "fleet-node-<version>.acceptance.json" --pattern "fleet-node-<version>.first-install*" --pattern "SHA256SUMS" --pattern "role-image-*.tar.gz"` 取进一个新目录（只取这一条，它取的就是 bootstrap 首装要的全部资产；Release 上的接受请求不取，bootstrap 会把它当多出的文件拒绝）。`prepare` 的 `--out`（含接受请求）不是交付目录：bootstrap 会把其中没列在两份 sums 里的文件当作多出的文件拒绝。
+正式编号代的 `prepare` 在能节省字节时附上完整 gzip。提供 `--transport-base <上一代正式 tar 路径>` 时，`prepare` 按紧邻上一代的远端编号 tag 和 Release 接受文件核验本地基线，再生成增量。发布小于完整传输且不超过 8,000,000 字节的增量。两种附件各有独立描述文件，绑定仓库、版次、正式 tar 大小和 SHA-256，并列出编码字节的大小和 SHA-256。增量还绑定上一代的版次、大小和 SHA-256。
+
+**交付目录**（给新节点 `bootstrap.ps1 -From`，第 5 节）在 `seal` 之后用 `gh release download fleet-node-<version> --pattern "fleet-node-<version>.tar" --pattern "fleet-node-<version>.release.json" --pattern "fleet-node-<version>.bootstrap.ps1" --pattern "fleet-node-<version>.prereq-manifest.json" --pattern "fleet-node-<version>.acceptance.json" --pattern "fleet-node-<version>.first-install*" --pattern "SHA256SUMS" --pattern "role-image-*.tar.gz"` 取进一个新目录。该命令精确选择 bootstrap 首装资产，接受请求和运输附件留在 Release。bootstrap 继续按两份校验单检查交付目录，并拒绝多出的文件。角色镜像不在该版 Release 时，这条命令取不到它（其余资产照常取到）；bootstrap 发现首装校验单列了而目录里没有，就按摘要从共享 Release `fleet-role-images`（资产名 `sha256-<摘要>.tar.gz`）取进前置件缓存，再以原名放进交付目录。
 
 接受文件（合同 `clued.independent-ci.fleet-node-acceptance/1`，文件名 `fleet-node-<version>.acceptance.json`）由 `seal` 写出，形如：
 
@@ -251,29 +258,35 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
   "firstInstallKitSha256": "<Release 上那份 kit 的 sha256>" }
 ```
 
-规则：凡进入 `record\source-manifest.json`（从而进入 `ciSourceManifestSha256`）的引用，都必须放在 `fleetRefs`，各节点相同，这样同一个包在两台上得到同一个 Source。按节点不同的（CI 连接资格 `ciPrincipalQualificationRef`、App 指纹、binding 等）不放这里，从本机记录读。确切字段清单见 `BATCH1-INTERFACES.md` 第 6 节。`ciSourceManifestSha256` 就是 Owner 接受的 Source，列车只比较它；每台节点的 `prepare` 都重算一遍，不等即拒绝（`FLEET_SOURCE_NOT_THE_ACCEPTED_ONE`）；`repository` 必须等于节点 record 的仓库。
+规则：凡进入 `record\source-manifest.json`（从而进入 `ciSourceManifestSha256`）的引用，都必须放在 `fleetRefs`，各节点相同，这样同一个包在两台上得到同一个 Source。按节点不同的（CI 连接资格 `ciPrincipalQualificationRef`、App 指纹、binding 等）不放这里，从本机记录读。确切字段清单见 `BATCH1-INTERFACES.md` 第 6 节。`ciSourceManifestSha256` 标识运行 Source；同一 Source 重新打包时，服务端还要按安装代次判定封存资格；每台节点的 `prepare` 都重算一遍，不等即拒绝（`FLEET_SOURCE_NOT_THE_ACCEPTED_ONE`）；`repository` 必须等于节点 record 的仓库。
 
 ## 5. 每台节点：唯一入口 bootstrap.ps1（重装与首装）
 
-在节点上、Owner 会话、**普通（非提权）窗口**，用系统自带的 Windows PowerShell 5.1。重装与首装是同一条命令，**没有任何节点参数**：
+已接入的节点若确认无法原地升级，会从同一封存 Release 补齐重装资产。Broker 按接受请求钉住的候选校验单核验资产，发布交付和发启动许可前均读回本机交互入口。安装回执钉住脚本摘要。固定任务必须启用，并匹配原安装操作员 SID、低权限运行级别、固定动作和访问控制。校验通过后，Broker 才把交付发布到受保护的 `C:\ProgramData\CluedFleetDelivery`。锁屏、断开连接或账号不符时等待。原安装操作员在活动桌面确认一次 UAC。若此次维护会中断 CI，提示在同一次 UAC 前显示。
+
+进度见 `status.json` 的 `versions.fleetPull.reinstall`。例如 `DOWNLOADING`、`WAITING_FOR_HANDOVER`、`WAITING_FOR_OWNER_SESSION`、`PENDING_UAC`、`INSTALLING`、`VERIFYING` 和 `FAILED`。同一操作的安装回执、Linux 实况与服务端回归齐备后才显示 `CURRENT`。入口任务被删除、禁用或定义漂移时返回 `FLEET_REINSTALL_TASK_READBACK_MISMATCH`。已接入节点从普通资产目录发起新重装时，bootstrap 在 UAC 前返回 `FLEET_REINSTALL_BROKER_REQUIRED`。
+
+空机首装、安装回执未登记交互入口的旧代首次接入（`FLEET_REINSTALL_ENTRY_NOT_INSTALLED`），以及已有同操作受保护进度且上一阶段已结束的人工恢复，均使用下面的命令。取消 UAC 或结果不明时先按操作记录判停。人工恢复需匹配原操作员、机器、操作和两个包摘要。用节点上原安装操作员的**普通（非提权）窗口**和系统自带的 Windows PowerShell 5.1：
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File <目录>\fleet-node-<v>.bootstrap.ps1 -From <目录>
 ```
 
-`<目录>` 放该版的 Release 资产（U 盘、共享盘、同步文件夹都可以，只认哈希；路径只许字母、数字、`.`、`_`、`-` 与 `\`）：`fleet-node-<v>.tar`、`fleet-node-<v>.release.json`、`SHA256SUMS`、`fleet-node-<v>.bootstrap.ps1`、`fleet-node-<v>.prereq-manifest.json`、`fleet-node-<v>.acceptance.json`；首装另要 `fleet-node-<v>.first-install-kit.json`、它列出的每个 `role-image-<64hex>.tar.gz` 与 `fleet-node-<v>.first-install.SHA256SUMS`。取资产用第 4.3 节“交付目录”那一条 `gh release download`（`fetch.mjs` 只取 tar、接受文件与 `SHA256SUMS`，够原地升级，组不齐首装目录）。
+`<目录>` 放该版的 Release 资产（U 盘、共享盘、同步文件夹都可以，只认哈希；路径只许字母、数字、`.`、`_`、`-` 与 `\`）：`fleet-node-<v>.tar`、`fleet-node-<v>.release.json`、`SHA256SUMS`、`fleet-node-<v>.bootstrap.ps1`、`fleet-node-<v>.prereq-manifest.json`、`fleet-node-<v>.acceptance.json`；首装和清洁重装还需要 `fleet-node-<v>.first-install-kit.json`、它列出的每个 `role-image-<64hex>.tar.gz` 与 `fleet-node-<v>.first-install.SHA256SUMS`。手工取资产用第 4.3 节“交付目录”中的 `gh release download`。镜像不在该版 Release 时由 bootstrap 按摘要从 `fleet-role-images` 自取，`<目录>` 须可写。
 
 bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象）：
 
 1. 核资产集合与每个哈希（两份 sums 文件；多一个、少一个、哈希不符都拒绝）。
-2. 前置清单：这次要用的前置必须已钉住（sha256 与字节数），否则 `PREREQ_NOT_PINNED`，什么都不取。**已装节点（重装）只用 node、python、git**；首装用全部七项与 .deb。每个文件先找 `<目录>` 里哈希相符的，没有再下载，都核 sha256 与大小。
+2. 先核并获取已钉住的 node、python、git。进入安装路径时才下载其余前置与 `.deb`，逐个核 SHA-256 与字节数。
 3. 用 Windows 自带的 `tar.exe` 解出 `tree/`。`tar.exe` 写不了非 ASCII 文件名，所以构建器不许包里有这样的路径（第 2 节）；`prepare` 再逐文件核自己的字节，不信任解包工具。
-4. 有 `C:\ProgramData\CluedIndependentCI\resident\install\install-receipt.json`：非提权运行包内 `install.mjs prepare`（下面），再请求 1 次 UAC 运行它生成的启动器。没有回执：首装，见 5.1。
-5. 结局只有一行 JSON：`BOOTSTRAP_DONE`（核验通过、已暂停；首装还要求 companion 切换通过），否则写明停在哪一步、为什么。
+4. 有产品资源时先走现有升级通道。已到位、升级在途或已投递直接返回。需要重装时先查本机安装回执和交互入口，按上述场景分流。盘点确认空机后进入首装。提权阶段在同一把机器锁下复核恢复操作编号和包摘要。
+5. 清洁重装使用节点现有准入凭据执行维护 RPC。服务端拒绝或无法确认清理资格时，安装器保留原装。显式退役和回滚需要各自的服务端授权。首装的 `BOOTSTRAP_DONE` 要求运行核验和 companion 切换成功。
+
+主机准备或提权阶段拒绝时，`HOST_PREPARATION_NOT_DONE` 带原拒绝码和消息。失败时若已生成安装计划或启动器报告，从结果的 `evidenceDirectory` 进入管理员专用留存目录。留存失败时，结果带 `evidenceError` 和保留的 `stagingDirectory`。
 
 `install.mjs prepare` 是 bootstrap 内部的一步，不是 Owner 的命令，不要绕过 bootstrap 手工运行它。**注意**：在协调者钉住 `prereq-manifest.json` 的 node、python、git 之前，bootstrap 对重装和首装都答 `PREREQ_NOT_PINNED`。
 
-### prepare 做什么（bootstrap 内部）
+### 旧重装工具的内部合同（历史）
 
 `prepare` 的命令行在每台节点上完全相同，没有任何节点参数：根目录固定为 `C:\ProgramData\CluedIndependentCI\resident`，令牌、已装包、配置都不从命令行给；`--artifact-sha` 是 bootstrap 第 1 步核过的值。
 
@@ -283,46 +296,80 @@ bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象�
 
 `<work>` 下产出（只许新建）：`package\`、`linux-in\`、`linux\A.sh`、`B.sh`、`B-resume.sh`、`launcher.ps1`、`install-plan.json`。Linux 脚本的输出目录是 `install-plan.json` 里 `linux.outDir` 指定的新目录 `C:\ProgramData\CluedIndependentCI\reinstall-linux-out-<32hex>`，由提权启动器在 Linux A 之前新建并设权限；`prepare` 不建它，也不改任何 ACL。结束时打印一行 JSON：`{status, node, version, workDir, installPlan, launcher:{path, sha256}, runCommand}`。
 
-**重装时 Owner 只做一件事：bootstrap 请求时点 1 次 UAC**（它复制 `prepare` 写的启动器到只给管理员的目录、核 sha256，再以 `-RunApprovedInstall` 运行）。一次 UAC 内的顺序：W1 暂停（已由 `prepare` 完成，启动器只核 `w1Paused`） -> 暂存 -> Linux A -> Linux B（失败时 B-resume 一次）-> 核 B 的输出（evidence 恰一行 `sha256:` 等于包的 `ciSourceManifestSha256` 且 `exit: 0`；facts 第 1 代、`staged` 为 null、Source 与 Linux manifest 等于包、`pinsOk` 为 true，即 `install-plan.json` 的 `expectedLinux`）-> 卸载 -> 安装 -> verify -> rearm。有 companion 账户的节点，Linux root 步骤由 registrar 的 `root-run` 在 companion 账户的发行版里执行；没有的节点（`companionAccount=false`）由提权 Owner 直接 `wsl.exe -d <发行版> -u root` 运行，其余相同。
+旧工具生成的 W1 暂停和启动器证据用于解释历史操作。现行入口的重装分流要经过 `package-lifecycle.ps1` 维护准入与本机清理。
 
-### 5.1 首装：同一条命令，没有回执的节点
+### 5.1 首装：同一条命令，盘点确认空机
 
-同一个入口 `fleet-node-<v>.bootstrap.ps1 -From <目录>`。它先非提权运行 `install.mjs first-install-check`（接受文件、tar 与 kit 的哈希、角色镜像，并核 toolchain 的 `node.exe` 就是 kit 记录的控制器运行时：不符即 `CONTROLLER_NODE_NOT_THE_FLEETS`，在任何 UAC 之前），再提权跑一次主机准备（UAC 1，`windows/first-install-host.ps1`：账户、runner、发行版、凭据，写 `C:\ProgramData\CluedIndependentCI\first-install\facts.json`；它读的 tar 与前置清单是 bootstrap 复制到本地工作目录的副本，提权令牌看不到 Owner 映射的盘符），再非提权跑 `install.mjs prepare ... --from <目录>`，最后提权跑它给的启动器（UAC 2）。
+同一个入口 `fleet-node-<v>.bootstrap.ps1 -From <目录>`。先非提权检查接受文件、tar、kit、角色镜像和控制器 Node 摘要。一次 UAC 内，原操作人持本机安装锁，把已钉住的资产及工具复制到管理员专用目录并复核，再依次完成主机准备、`install.mjs prepare --from` 和启动器。主机准备将本次首装事实写到 `C:\ProgramData\CluedIndependentCI\first-install\facts.json`。
 
 - `prepare` 的判据只有一个：有没有 `install\install-receipt.json`。没有时：本机不得有任何常驻残留（三个服务、resident 根；有就 `FIRST_INSTALL_RESIDUE_PRESENT` 并列出，不猜、不覆盖）；节点值只从 `facts.json`（`clued.independent-ci.first-install-facts/1`，名字全由机器名推导，规则写在 `readFirstInstallFacts`）和该版的首装 kit 读。CI 根对 operator 不可列目录（主机准备设的 DACL），`prepare` 看不到 `resident-uninstalled-*`：输出的 `residueUnchecked` 写明这一项没查，不当作没有（主机准备与启动器在提权下查）。
-- 首装 kit：`fleet-node-<v>.first-install-kit.json`，由 `publish.mjs prepare` 在接受前从装着更早版本的本机已装节点取得并上传，挂上之后只认 Release 上那一份（第 4 节；没有单独的取 kit、挂 kit 步骤）；内容是模板 roles-v3 与 version facts、模板 Source 清单与公钥、全队共用的 record 值、模板 policy/companion 配置、角色镜像。其 sha256 由 Owner 随版接受（接受文件的 `firstInstallKitSha256`）：没有它的接受文件，`seal` 不挂、`prepare` 与升级不读（`FLEET_ACCEPTANCE_HAS_NO_FIRST_INSTALL_KIT`）；Release 上缺 kit 资产、`first-install.SHA256SUMS` 里的哈希与接受文件不等、或缺 kit 列的任一镜像，`seal` 同样拒绝。本机已装的旧版记录不受影响。
-- 本地构建的角色镜像（contract-placement 的 `sha256:<id>`）随版发布为 `role-image-<id>.tar.gz`（全队一次导出），B 载入后由 docker 按 id 核内容；新节点不再要任何节点为它导出东西。
+- 首装 kit：`fleet-node-<v>.first-install-kit.json`，由 `publish.mjs prepare` 从前版已接受 Release 读回并验证，再随候选上传（第 4 节；没有单独的取 kit、挂 kit 步骤）；内容是模板 roles-v3 与 version facts、模板 Source 清单与公钥、全队共用的 record 值、模板 policy/companion 配置、角色镜像。其 sha256 由 Owner 随版接受（接受文件的 `firstInstallKitSha256`）：没有它的接受文件，`seal` 不挂、`prepare` 与升级不读（`FLEET_ACCEPTANCE_HAS_NO_FIRST_INSTALL_KIT`）；Release 上缺 kit 资产、`first-install.SHA256SUMS` 里的哈希与接受文件不等、或缺 kit 列的任一镜像，`seal` 同样拒绝。本机已装的旧版记录不受影响。
+- 本地构建的角色镜像（contract-placement 的 `sha256:<id>`）随版发布为 `role-image-<id>.tar.gz`（全队一次导出），B 载入后由 docker 按 id 核内容；新节点不再要任何节点为它导出东西。镜像只存一份时放在共享 Release `fleet-role-images`，资产名是压缩文件摘要 `sha256-<64hex>.tar.gz`；bootstrap 与节点自拉都先按校验单里的摘要取它，共享件没有（404）才读该版 Release，字节都只凭摘要认。
 - 其后与重装同一路径：建包两次、`linux-in\`、包内 `reinstall/linux/first-install.py` 的 `--in-dir/--out-dir` 形态（`A.sh` 首装检查与派生、`B.sh` 签名与安装、`B-resume.sh` 即 `B.sh`）、`install-plan.json`（`firstInstall`，无 W1，`secrets.source = first-install`）、`generate.py --fleet-plan`。结束输出 `FLEET_NODE_FIRST_INSTALL_PREPARED`。
 - 启动器：首装预检（无残留、令牌目录只有 SYSTEM/Administrators）→ 从 `first-install\credentials\` 带令牌并核指纹 → Windows 侧完整预检（runner 等待、两处秘密文件、安装器的两次 dry run 与 ACL 迁移计划；不过即停，Linux 未动）→ Linux A/B（由提权 Owner `wsl -u root`，发行版此时在 operator 名下的导入位置）→ 安装 → verify → companion → rearm → 现有的 M5-b 切换（`rearm-resident.ps1 -CompanionAccount -WslVhdxDirectory`，把发行版 move 到 companion 名下）。没有 W1、没有卸载。首装的结论按这个顺序判（`Get-LauncherVerdict`）：先看角色，first-train 等待没有确认角色（终态 `role` 不是 `held` 或 `not-held`）时 bootstrap 答 `BOOTSTRAP_FIRST_INSTALL_ROLE_NOT_CONFIRMED`，码 `FIRST_INSTALL_ROLE_UNAUTHORIZED`（服务端拒了本节点的 CI 令牌）或 `FIRST_INSTALL_ROLE_UNCONFIRMED`（其余），换账户没过也是这个结论；角色确认之后再看切换，没有通过（`companionHeadless` 不是 `COMPANION_HEADLESS_QUALIFIED`）时答 `BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE`。两种都不答 `BOOTSTRAP_DONE`；切换的状态在每种结论的 `companionSwitch` 里都保留。
-- 令牌目录（`first-install\credentials\`）不留过本次运行：主机准备开始前先删掉以前运行留下的；主机准备只在 bootstrap 仍在等它时（进程号与启动时间）为启动器保留，bootstrap 已放弃等待或窗口已关就删；启动器在任何结局都删除（停止、异常、完成）；`prepare` 失败或启动器 UAC 被拒时 bootstrap 再请求一次 UAC 清掉。
+- 同一提权阶段负责清理 `first-install\credentials\` 的首装暂存令牌。它在主机准备前清理上次暂存，结束时再次读回清理结果。
 - 主机准备先写 `facts.json`（整份或没有），再放 App 私钥与 ci-admission 令牌：中途断掉只会留下有 facts、缺秘密的状态，下次运行按 facts 记录的指纹只问缺的那些（facts 记录了心跳令牌就必须再给），`-Reset` 能清掉；不会留下没有 facts、无法归属的秘密。
-- 中途停止：Linux A 之前停下，什么都没动，重跑同一条命令（P1 会再问令牌）。A 完成之后停下（B 中断、失败或 Windows 侧未完成），重跑同一条命令：Linux A 找到本提交的暂存（同一个包、自 A 起未变、新输入目录与暂存逐字节一致）即不再暂存，B 从停下处接着做；不一致按名拒绝。已安装（有回执）之后停下的，按重装处理，要用更新的包：同一个包会被 `NEW_SOURCE_IS_THE_INSTALLED_ONE` 拒绝。
+- 主机准备阶段中断可重跑同一条命令。启动器启动后，入口先读管理员工作区的终态。结果不明时返回 `FLEET_INSTALL_RESULT_UNCONFIRMED`，保留该操作的进度。
 
-## 6. 顺序与列车窗口（先待命，后当班）
+## 6. 本机维护窗口
 
-1. 要换当班的，先在两台还是同一 Source 时移交（`/bindings`）。
-2. 发布、Owner 接受完成后，先在待命节点上做第 5 节。
-3. 核验它：`verify` 通过、版本事实与 `install-plan.json` 的 `expectedLinux` 一致，`ciSourceManifestSha256` 等于包里的值。
-4. 再在当班节点上做第 5 节（重装期间 CI 停）。不移交给刚装好的节点：它的 Source 与当班节点不同，服务端拒绝（迁移 `20261114120000`）。
+重装、退役和回滚只处理目标机器。维护窗口由服务端提供。
 
-列车只比较 `ciSourceManifestSha256`；两台装不同提交的包会出现 `TRAIN_SOURCE_MISMATCH`。所以两台装同一个提交的同一个包，DESK 核验通过后立刻接着装 TURING，缩短两台 Source 不同的窗口。
+1. 正式封存后先让备班上报当前包、Windows 和 Linux 身份、近期健康和空闲。
+2. 旧当班完成在途批再交班，随后作为后备保留旧装。新当班主线推进读回成功，或无活满 12 小时且新当班自检通过后，服务端才释放后备。
+3. Broker 发启动许可时复查封存目标、交互入口和当前空闲状态。安装器在 UAC 前查询其它健康节点。摘牌操作匹配目标包、节点与 Binding 代次，且 `install_ready=true` 时才能清理。单机删旧重装需要在同一次 UAC 前提示影响并取得同意。
+4. 服务端根据新启动后的当前包回执、自检和备班状态自动恢复节点。节点故障导致自动推进暂停时，按[运维手册 §5.1](../../docs/runbook.md#51-当班包不合格或无法核实)处理。
+5. 重试需要再次清理时，读回的 `drain_confirmed_at` 必须覆盖本次摘牌请求。换包后以新 Grant、预检回执和维护 UUID 重新摘牌，沿用同一份受保护的凭据暂存。
+6. 升级器在长操作期间独立更新锁心跳。服务仍在运行而心跳无法核实时，安装入口暂停。服务已停止才可将该升级视为已弃。
+7. 两台同时重装时，先摘牌的备班仍有健康同伴。后摘牌的当班需要在本次 UAC 会话同意停机。服务端记录暂停、两小时截止和恢复动作。窗口内等待两台以同一封存包健康回归。到期后，服务端可从已通过回归验证的节点中恢复一台当班。没有合格节点时列车继续暂停。节点根据服务端读回展示进度。
+
+### 6.1 调试安装（Decision 2564e649 v2）
+
+正式入口仍为 `bootstrap.ps1 -From <已接受资产目录>`。调试入口由原安装 Owner 在所选节点的 Windows 管理员 PowerShell 中启动一次。DESK 上提交修复后发包，节点在同一个管理员会话内逐轮运行。会话在本机安装确认成功后退出，也可以由 Owner 关闭。
+
+```powershell
+# 节点，使用已构建或已检出的调试提交里的 bootstrap.ps1
+& C:\w\fleet-debug\bootstrap.ps1 -DebugFrom C:\ProgramData\CluedFleetDebug\inbox -DebugPublisherSid <节点识别的投递账号SID>
+```
+
+用现有 Windows SMB 连接访问该节点的 `C:\ProgramData\CluedFleetDebug`。本机 DESK 可直接用本地路径，远程 TURING 可用为该目录配置的共享。共享权限允许 DESK 的投递账号写入 `inbox`，节点脚本设置 NTFS 权限，允许该账号读取 `results`。Windows 登录和 UAC 使用原生界面。能够投递包即能够以管理员身份执行该包。Owner 只需让有权操作调试节点的账号使用该目录。
+
+```powershell
+$fleet = 'work/independent-ci-resident-v1/rollout/fleet'
+$nodeDrop = '\\TURING\CluedFleetDebug'
+# DESK 每轮提交后执行。--base 为该节点现行封存包的接受文件、kit、首装 SHA256SUMS 和角色镜像所在目录
+node "$fleet/debug-install.mjs" deliver --repo . --commit (git rev-parse HEAD) --base D:\w\fleet-sealed --to $nodeDrop --out D:\w\fleet-debug-out
+# 使用上一步给出的 round
+node "$fleet/debug-install.mjs" result --to $nodeDrop --round <round>
+```
+
+构包读取提交对象和正式 `buildUniversal`，每轮通过同一 SMB 路径原子投递 tar 及小型元数据。kit 和角色镜像按 SHA-256 投递一次，节点在保护目录内校验并复用。前置工具从节点本地缓存或按 manifest 下载。节点只处理完整的 `round-…` 目录，每轮结果带提交、归档摘要及成功凭据或失败阶段。失败时重新提交后再投递，或以同一提交重投重试。
+
+节点用现行正式 Grant 摘牌排空一次。清理和保留载体通过本机 journal 续跑。同一输入从可核实的 Linux 和 Windows 里程碑继续。换 Source 需要重做受影响的安装步骤。成功要求安装回执、服务运行、Windows/WSL 一致、伴随账户通过自检以及真实 `not-held`。成功的调试节点继续保持摘牌。
+
+第一台调通后，把 DESK 的调试分支开 PR，走正常准入和一次 CI。合入后从验证过的提交内容用正式发布路径构包并 `prepare`，用下列命令核对 DESK 留存的投递 tar（输出的 `debugTar`）和正式 tar。输出逐项列出发生变化的通用清单及 Git bundle 摘要，执行载荷差异会拒绝。
+
+```powershell
+node "$fleet/debug-install.mjs" compare --debug-tar <调通轮次的tar> --formal-tar <正式候选的tar> --to $nodeDrop --round <调通轮次>
+```
+
+保持 Source 引用、角色材料和状态兼容声明一致。Owner 通过现有接受链接批准一次，再用 `seal` 的结果发布。预定顺序是首台通过通用升级切正式包并回岗，第二台随后装正式包，现场失败时才启用调试。
+
+正式切换在本机实现范围之外仍有待验证的门禁。旧 Grant 下已摘牌的节点，收到新 Grant 时，现有 Broker 先查状态。只有新 Grant 下的排空状态才会返回 `install_ready`。同一 Source 的现有升级短路也须核对正式包身份。首台的正式包证据和回岗状态都确认后，再摘牌第二台。
 
 ## 7. 凭据在哪里
 
 - 发布机只用 `gh` 自己的登录（`gh auth login` 存在 gh 自己的凭据库）。`publish.mjs` 调 gh 时去掉环境里的 `GH_TOKEN`、`GITHUB_TOKEN`、`GH_ENTERPRISE_TOKEN`、`GITHUB_ENTERPRISE_TOKEN`，不读、不写、不打印任何令牌。
 - 节点取包同样用节点上 gh 自己的登录；包与接受文件里没有任何凭据，只有哈希与引用。
-- 令牌不写进命令行、环境变量、日志、索引文件或接受文件。节点的升级令牌与心跳令牌从现装节点带入：`prepare` 只读回执里的目标路径、指纹和 bindingId（`install-plan.json` 的 `secrets`，`source: installed`），从不打开令牌；启动器在 UAC 内、卸载之前把它们复制到只给 SYSTEM 与 Administrators 的 `C:\ProgramData\CluedIndependentCI\reinstall-carry-<32hex>\`，按指纹核对后交给安装器。这个目录用完一律删除，未删掉的由下次运行清扫。
+- 节点凭据留在 Windows 原生界面及受保护的文件载体中。生命周期清单列出要原位保留的连接和需要同卷转移的升级、心跳载体。安装入口先核对载体和连接，再执行清理。
 
 ## 8. 失败时怎么办
 
-- 生产节点失败一次就停手：不重试、不改参数硬再跑。先在一次性环境复现，核实根因，做最小修复，再一次性上生产。
-- bootstrap 每次运行用新的工作目录（`C:\ProgramData\CluedBootstrap\<32hex>`），`prepare` 的输出只许新建。W1 之后才失败（例如 `generate.py`）时，旧常驻保持暂停；重跑同一条 bootstrap 命令（同一版本或更新的包）时 W1 直接认领留下的重装暂停，不需要先解除。
-- 启动器是一次性的：同一个文件再跑只会得到 `EXISTING_EXECUTION_PRESERVED`。重装的启动器停下之后（DESIGN §73）：
-  - A 开始之前停下：节点没动，W1 暂停已自动解除；重跑同一条 bootstrap 命令。
-  - A 之后停下（Linux 已是新包、Windows 还是旧装，节点保持暂停）：`python -I <tree>\work\independent-ci-resident-v1\reinstall\launcher\generate.py --fleet-continue <那次的 launcher.ps1> --out <新 launcher.ps1>`，再提权运行输出里的 `elevatedCommand`。暂停若已被解除，这条命令会重新请求。此时对同一个包重跑 bootstrap 会得到 `LINUX_SIDE_ALREADY_THIS_PACKAGE_CONTINUE_THE_STOPPED_LAUNCH`。首装的启动器不走这条（`PRIOR_LAUNCHER_IS_A_FIRST_INSTALL_NOT_CONTINUED`），见 5.1 的中途停止。
-  - 那个包本身续不下去、已经换了新包：直接用新包的 bootstrap，两侧各从现状装到新包。
+- 重跑同一条 bootstrap 命令时，安装锁保护同机器、操作人、动作和包摘要对应的进度。首装主机准备可继续。启动器的终态无法确认时，入口保留进度并停止。
+- 历史重装启动器的 W1 暂停和专用续作命令见 DESIGN §73，供历史操作核对。
 - `RUNNER_SERVICE_NOT_AS_REVIEWED`：当班节点在暂停下仍会为自己的维护临时交换运行器，预检会等它换回（最多 600 秒）；到时仍不对才停。
 - `publish.mjs` 在 gh 失败时不动索引；`prepare` 建 Release 中途断了，原样重跑同一条 `prepare`：它认出已建的那部分，只补缺的资产和索引行，不重复创建同一 tag。
 - `seal` 对已用另一个 Decision 接受的版本拒绝；接受文件写错要由协调者与 Owner 重新决定，不覆盖。`prepare` 或 `seal` 中途断了，原样重跑同一条命令。
+- 第 27 代起，发布命令在封存前取上一封存提交的接口断言，用候选提交的迁移在隔离 PostgreSQL 中回放。缺前包证明、缺本地测试依赖或接口用例失败时停止封存。续传只补缺失资产，任何已发布字节不同就停。
 - B 在 Source 切换之后失败：模板自动用 B-resume 续跑一次；仍失败则停手，交协调者。
 - 节点装完 `verify` 不过：不继续装另一台。

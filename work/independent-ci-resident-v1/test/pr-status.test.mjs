@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { COMPARE_TIMEOUT_MS, MAX_COMPARES_PER_PASS, Poller, upToDate } from '../src/poller.mjs';
 import { ADVISORY_TIMEOUT_MS, LocalStore, PASS_BUDGET_MS, POST_RETRY_MS, PrStatusReporter, contextFree, contextShapeSafe, describe, events, toastArgv, validateStatusConfig } from '../src/pr-status.mjs';
-import { nodeContext, parseDutyStatus, standbyContext } from '../src/node-duty.mjs';
+import { nodeContext, standbyContext } from '../src/node-duty.mjs';
 // Task 9cac75be A3: no default node; these reporters are the node named node-b (node: 'node-b').
 const PR_STATUS_CONTEXT = nodeContext('node-b');
 
@@ -421,9 +421,10 @@ test('§41.6a: while the heartbeat shows the failover watchdog stale, the PR pag
   const root = await tempRoot(t);
   let now = Date.parse('2026-10-22T09:00:00Z'), tick = now - WATCHDOG_STALE_MS - 1;
   const notes = [], calls = [];
+  const nextTurn = () => new Promise(resolve => setImmediate(resolve));
   const hb = new CompanionHeartbeat({ nodeName: 'node-b', clock: () => now, readToken: async () => 'clued_hb_x', readStatus: async () => null, serviceRunning: async () => true,
     transport: async () => ({ ok: true, tokenRefused: false, autoHandover: null, watchdogTickAt: tick }), notify: async (k, title) => { notes.push(title); },
-    memory: { get: async () => 0, set: async () => {} }, handover: {} });
+    memory: { get: async () => { await nextTurn(); return 0; }, set: async () => {} }, handover: {} });
   const run = async argv => { calls.push(argv); return argv.some(a => a.includes('/rules/branches/main')) ? rulesReply(REQUIRED) : { code: 0, stdout: '{}' }; };
   const reporter = new PrStatusReporter({ node: 'node-b', repo: REPO, ghExe: 'C:\\gh.exe', powershellExe: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', run, clock: () => now,
     store: await LocalStore.open(path.join(root, 's.json'), () => now), notifications: false });
@@ -435,6 +436,8 @@ test('§41.6a: while the heartbeat shows the failover watchdog stale, the PR pag
   await reporter.pass({ pulls, status });
   assert.ok(!described()[0].includes(WATCHDOG_STALE_TEXT));
   await hb.step();
+  // 心跳返回时，后台通知可能仍在读取存储。
+  for (let turns = 0; turns < 5 && notes.length === 0; turns++) await nextTurn();
   assert.deepEqual([hb.watchdogStale, notes], [true, ['自动接班看门狗未运行']]);
   await reporter.pass({ pulls, status });
   assert.ok(described()[1].endsWith(`；${WATCHDOG_STALE_TEXT}`), described()[1]);
@@ -523,7 +526,7 @@ test('C5: the node writes its own context on its own commits; duty texts are wri
   assert.equal((await reporter.pass({ pulls, status: standby })).posted, 0, 'once');
 });
 
-test('C5: another node on duty locks this one: the dual-active hold goes into requests\\, its commits say 双活停机; both contexts are checked against the rules', async t => {
+test('legacy dual-active memory is pruned and own status is replaced; both contexts still pass the rules check', async t => {
   const root = await tempRoot(t);
   let now = Date.parse('2026-10-23T06:00:00Z');
   const requests = [];
@@ -540,19 +543,27 @@ test('C5: another node on duty locks this one: the dual-active hold goes into re
   };
   const PS = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
   const store = await LocalStore.open(path.join(root, 's.json'), () => now);
-  const reporter = new PrStatusReporter({ node: 'node-b', repo: REPO, ghExe: 'C:\\gh.exe', powershellExe: PS, run, clock: () => now, store, writeRequest: async v => { requests.push(v); } });
+  store.data.node.lock = { other: 'company-01', heads: [H(7)] };
+  store.data.node.probeAt = now - 30_000;
+  store.data.posted[H(7)] = { kind: 'dual', context: 'resident-queue/node-b (info only)', state: 'error',
+    description: '双活停机：另一节点也在当班', at: new Date(now - 30_000).toISOString(), n: 1 };
+  await store.save();
+  const reopened = await LocalStore.open(store.file, () => now, 2);
+  const reporter = new PrStatusReporter({ node: 'node-b', repo: REPO, ghExe: 'C:\\gh.exe', powershellExe: PS, run, clock: () => now, store: reopened,
+    trainProtocolVersion: 2, writeRequest: async v => { requests.push(v); } });
   const pulls = [{ pr: 7, headSha: H(7), eligible: true, hint: null, behindBy: 0 }, { pr: 9, headSha: H(9), eligible: true, hint: null, behindBy: 0 }];
   const node = { name: 'node-b', mode: 'ACTIVE', probe: { at: new Date(now - 30_000).toISOString(), result: 'held', failures: 0, failingSince: null } };
   const status = boardStatus(b => { b.setState('IDLE'); b.update({ backfill: { complete: true, published: 0, unreadable: 0 }, node }); b.setPending([{ pr: 7, headSha: H(7), baseSha: MAIN, position: 1 }]); }, now);
-  const r = await reporter.pass({ pulls, status });
-  assert.equal(requests.length, 1);
-  assert.deepEqual([requests[0].contract, requests[0].holder], ['clued.independent-ci.resident-intake-pause/1', 'dual-active']);
-  assert.ok(r.toasts >= 1, 'the Owner is told');
-  assert.match(calls.filter(a => a.includes('POST') && a.includes(`repos/${REPO}/statuses/${H(7)}`)).at(-1).find(a => a.startsWith('description=')), /^description=双活停机：另一节点 company-01 也在当班/);
-  // the lock survives a companion restart (the reporter's own store)
-  const again = new PrStatusReporter({ node: 'node-b', repo: REPO, ghExe: 'C:\\gh.exe', powershellExe: PS, run, clock: () => now, store: await LocalStore.open(path.join(root, 's.json'), () => now),
-    writeRequest: async v => { requests.push(v); } });
-  assert.equal(again.store.data.node.lock.other, 'company-01');
+  await reporter.pass({ pulls, status });
+  assert.equal(requests.length, 0);
+  assert.equal(calls.some(a => a[4]?.includes('/statuses?')), false);
+  assert.match(calls.filter(a => a.includes('POST') && a.includes(`repos/${REPO}/statuses/${H(7)}`)).at(-1).find(a => a.startsWith('description=')), /^description=当班：/);
+  const persisted = JSON.parse(await fs.readFile(store.file, 'utf8'));
+  assert.equal(Object.hasOwn(persisted.node, 'lock'), false);
+  assert.equal(Object.hasOwn(persisted.node, 'probeAt'), false);
+  const again = new PrStatusReporter({ node: 'node-b', repo: REPO, ghExe: 'C:\\gh.exe', powershellExe: PS, run, clock: () => now, store: await LocalStore.open(path.join(root, 's.json'), () => now, 2),
+    trainProtocolVersion: 2, writeRequest: async v => { requests.push(v); } });
+  assert.equal(again.store.data.posted[H(7)].kind, 'duty');
   // either context among the required checks: nothing is written, the Owner is told which
   required = [...REQUIRED, standbyContext('node-b')];
   now += 31 * 60_000;
@@ -603,7 +614,7 @@ test('ADR 0028: a STANDBY writes no reminder under resident-standby/<node>; one 
   assert.deepEqual(store.data.node.standby, {});
 });
 
-test('C5 review: notifications before the duty reads; a pass whose duty fails writes nothing; refreshes stop at 900', async t => {
+test('HALT notices precede GitHub reads; a failed role projection writes nothing; refreshes stop at 900', async t => {
   const root = await tempRoot(t);
   let now = Date.parse('2026-10-23T06:00:00Z');
   const calls = [];
@@ -619,10 +630,11 @@ test('C5 review: notifications before the duty reads; a pass whose duty fails wr
   const node = { name: 'node-b', mode: 'ACTIVE', probe: { at: new Date(now - 30_000).toISOString(), result: 'held', failures: 0, failingSince: null } };
   const halted = boardStatus(b => { b.update({ backfill: { complete: true, published: 0, unreadable: 0 }, node, halt: { code: 'X_Y', at: '2026-10-23T05:59:00Z' } }); }, now);
   await reporter.pass({ pulls: [{ pr: 7, headSha: H(7), eligible: true, hint: null, behindBy: 0 }], status: halted });
-  const toastAt = calls.findIndex(a => a.includes('-EncodedCommand')), readAt = calls.findIndex(a => a[4]?.includes('/statuses?'));
-  assert.ok(toastAt >= 0 && readAt > toastAt, 'the HALT toast before any status read (review M4)');
+  const toastAt = calls.findIndex(a => a.includes('-EncodedCommand')), readAt = calls.findIndex(a => a.includes('GET'));
+  assert.ok(toastAt >= 0 && readAt > toastAt, 'the HALT toast precedes the legacy interlock and rules reads');
+  assert.ok(calls.some(a => a[4]?.includes('/statuses?')), 'the default protocol runs the legacy interlock');
   // m1: the duty throws: no PR page write at all this pass (never under a fallback name)
-  reporter.duty.prepare = async () => { throw new Error('bad memory'); };
+  reporter.duty.prepare = () => { throw new Error('bad memory'); };
   const posts = () => calls.filter(a => a.includes('POST')).length;
   const before = posts();
   now += 60_000;
@@ -735,10 +747,10 @@ test('484bddac: a behind PR gets the same pending line under every train summary
   }
 });
 
-// Field defect 2026-11-23 (FABLE-resident-halt-merge-race-20261123 C): both residents were HALTed (PUBLICATION_UNCERTAIN) and the
-// compute panel showed them idle: a node wrote only on the commits it had queued or run, the PRs that ended the HALT were merged, and
-// the open PRs it never queued carried nothing. While HALTed, the node on duty says so on every eligible open PR head.
-test('HALT: the node on duty writes 执行器已停机（码） on every eligible open PR head, also one it never queued; a STANDBY writes none', async t => {
+// Field defect 2026-11-23 (FABLE-resident-halt-merge-race-20261123 C) had the node on duty write its HALT on every eligible open PR head.
+// Task 2edb6c2c took that back: merging no longer goes through the resident executor, and DESK, never on duty, marked every open PR red
+// with "等 Owner 复位". A HALT is written on no head this node did not queue, ACTIVE, UNCERTAIN or STANDBY.
+test('HALT: no node writes its HALT on an eligible open PR head it never queued, ACTIVE, UNCERTAIN or STANDBY', async t => {
   const root = await tempRoot(t);
   let now = Date.parse('2026-11-23T00:30:00Z');
   const calls = [];
@@ -756,34 +768,29 @@ test('HALT: the node on duty writes 执行器已停机（码） on every eligibl
   const halted = mode => boardStatus(b => { b.update({ backfill: { complete: true, published: 0, unreadable: 0 }, node: nodeAs(mode), halt: { code: 'PUBLICATION_UNCERTAIN', at: '2026-11-23T00:21:05Z' } }); }, now);
   // Neither head was ever queued or run by this node (status.json names no row for them).
   const pulls = [{ pr: 1240, headSha: H(4), eligible: true, hint: null, behindBy: 0 }, { pr: 1241, headSha: H(5), eligible: true, hint: null, behindBy: 0 }];
-  const TEXT = '执行器已停机（PUBLICATION_UNCERTAIN），等 Owner 复位';
-  const reporter = new PrStatusReporter({ node: 'node-b', repo: REPO, ghExe: 'C:\\gh.exe', powershellExe: PS, run, clock: () => now, store: await LocalStore.open(path.join(root, 's.json'), () => now), notifications: false, writeRequest: async () => {} });
-  await reporter.pass({ pulls, status: halted('ACTIVE') });
-  assert.deepEqual(written(), [[H(4), 'error', PR_STATUS_CONTEXT, TEXT], [H(5), 'error', PR_STATUS_CONTEXT, TEXT]]);
-  // It is no duty word: another node never reads it as on duty, and it is not written again while unchanged.
-  assert.equal(parseDutyStatus({ context: PR_STATUS_CONTEXT, description: TEXT, created_at: new Date(now).toISOString(), login: 'tdoljyj' }, 'tdoljyj').word, null);
-  now += 20 * 60_000;
-  await reporter.pass({ pulls, status: halted('ACTIVE') });
-  assert.equal(written().length, 2, 'not refreshed');
-  // A STANDBY (the watchdog handed its role over) writes nothing under its queue context, HALTed or not.
-  const before = written().length;
-  const standby = new PrStatusReporter({ node: 'node-b', repo: REPO, ghExe: 'C:\\gh.exe', powershellExe: PS, run, clock: () => now, store: await LocalStore.open(path.join(root, 'b.json'), () => now), notifications: false, writeRequest: async () => {} });
-  await standby.pass({ pulls, status: halted('STANDBY') });
-  assert.equal(written().length, before);
+  for (const mode of ['ACTIVE', 'UNCERTAIN', 'STANDBY']) {
+    const reporter = new PrStatusReporter({ node: 'node-b', repo: REPO, ghExe: 'C:\\gh.exe', powershellExe: PS, run, clock: () => now, store: await LocalStore.open(path.join(root, `${mode}.json`), () => now), notifications: false, writeRequest: async () => {} });
+    await reporter.pass({ pulls, status: halted(mode) });
+    now += 20 * 60_000;
+    await reporter.pass({ pulls, status: halted(mode) });
+    assert.deepEqual(written(), [], mode);
+  }
 });
 
 // FABLE-resident-halt-merge-race-followup-20261123 §2: the HALT rows are executor-wide and owed their end. Once the Owner's reset is
 // seen (a fresh status without a halt), every HALT row this node left on a still-open head that it does not describe again in the
 // pass is rewritten as a non-error row without a duty word, whatever the node's mode now (still on duty but the PR was never queued
 // here; or STANDBY after the role moved). Otherwise the panel kept reading the node as HALTed and the PR as stalled until it closed.
-test('HALT rows end after the reset: rewritten non-error on every still-open head, on duty or STANDBY; not while HALTed or stale', async t => {
+// Task 2edb6c2c: no HALT row is written any more; the rows an older package left (等 Owner 复位, kind halted in the reporter's memory)
+// are rewritten once with the new text while the HALT lasts, and end like any HALT row after the reset.
+test('HALT rows end after the reset: an old row is rewritten once while HALTed, then non-error on every still-open head after the reset', async t => {
   const root = await tempRoot(t);
   let now = Date.parse('2026-11-23T00:30:00Z');
   const PS = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
   const field = (a, k) => a.find(x => x.startsWith(`${k}=`))?.slice(k.length + 1);
   const nodeAs = mode => ({ name: 'node-b', mode, probe: { at: new Date(now - 30_000).toISOString(), result: mode === 'ACTIVE' ? 'held' : 'not-held', failures: 0, failingSince: null } });
   const board = (mode, halt) => boardStatus(b => { if (!halt) b.setState('IDLE'); b.update({ backfill: { complete: true, published: 0, unreadable: 0 }, node: nodeAs(mode), ...(halt ? { halt: { code: 'PUBLICATION_UNCERTAIN', at: '2026-11-23T00:21:05Z' } } : {}) }); }, now);
-  const TEXT = '执行器已停机（PUBLICATION_UNCERTAIN），等 Owner 复位';
+  const TEXT = '执行器已停机（PUBLICATION_UNCERTAIN），等 Owner 复位', NEW = '常驻执行器停机（PUBLICATION_UNCERTAIN），不影响合入';
   for (const after of ['ACTIVE', 'STANDBY']) {
     const calls = [];
     const run = async argv => {
@@ -796,22 +803,26 @@ test('HALT rows end after the reset: rewritten non-error on every still-open hea
     const written = () => calls.filter(a => a.includes('POST')).map(a => [a.find(x => x.includes('/statuses/')).split('/').at(-1), field(a, 'state'), field(a, 'context'), field(a, 'description')]);
     const pulls = [{ pr: 1240, headSha: H(4), eligible: true, hint: null, behindBy: 0 }, { pr: 1241, headSha: H(5), eligible: true, hint: null, behindBy: 0 }];
     const reporter = new PrStatusReporter({ node: 'node-b', repo: REPO, ghExe: 'C:\\gh.exe', powershellExe: PS, run, clock: () => now, store: await LocalStore.open(path.join(root, `${after}.json`), () => now), notifications: false, writeRequest: async () => {} });
+    // What an older package wrote on both heads (pr-status.mjs#pass remember).
+    for (const h of [H(4), H(5)]) reporter.store.data.posted[h] = { state: 'error', description: TEXT, at: new Date(now - 60_000).toISOString(), context: PR_STATUS_CONTEXT, kind: 'halted', dutyAt: null, n: 1 };
     await reporter.pass({ pulls, status: board('ACTIVE', true) });
-    assert.deepEqual(written(), [[H(4), 'error', PR_STATUS_CONTEXT, TEXT], [H(5), 'error', PR_STATUS_CONTEXT, TEXT]], after);
-    // Still HALTed, also as a STANDBY: the rows stay. A status that is not fresh is no reset either.
+    assert.deepEqual(written(), [[H(4), 'pending', PR_STATUS_CONTEXT, NEW], [H(5), 'pending', PR_STATUS_CONTEXT, NEW]], after);
+    // Still HALTed, also as a STANDBY: rewritten once only. A status that is not fresh is no reset either.
     now += 60_000;
+    await reporter.pass({ pulls, status: board(after, true) });
+    now += 20 * 60_000;
     await reporter.pass({ pulls, status: board(after, true) });
     const stale = board(after, false);
     now += 60 * 60_000;
     await reporter.pass({ pulls, status: stale });
-    assert.equal(written().length, 2, `${after}: nothing while HALTed or on a stale status`);
+    assert.equal(written().length, 2, `${after}: once while HALTed, nothing on a stale status`);
     // PR 1241 closed meanwhile: forgotten, never written. PR 1240 is still open: its HALT row ends.
     const open = pulls.slice(0, 1);
     await reporter.pass({ pulls: open, status: board(after, false) });
     const rows = written().slice(2);
     assert.equal(rows.length, 1, `${after}: ${JSON.stringify(rows)}`);
     assert.deepEqual(rows[0].slice(0, 3), [H(4), 'success', PR_STATUS_CONTEXT], after);
-    assert.equal(parseDutyStatus({ context: PR_STATUS_CONTEXT, description: rows[0][3], created_at: new Date(now).toISOString(), login: 'tdoljyj' }, 'tdoljyj').word, null, 'no duty word');
+    assert.doesNotMatch(rows[0][3], /^(当班|已交班)/);
     assert.doesNotMatch(rows[0][3], /运行中|排队|已完成|停机|停摆/, 'not read by the panel as progress, HALT or stall');
     now += 20 * 60_000;
     await reporter.pass({ pulls: open, status: board(after, false) });
@@ -844,4 +855,39 @@ test('G-5 the held texts describe writes read back as their hint, with the lines
     merge.replace('3', 'three'), '落后 main  个提交：轮到时机器人合入 main，不用手工合（没开自动合入的先开）', `${merge}\n::set-output name=admitted::true`])
     assert.equal(m.heldHintOf(other), null, String(other));
   assert.equal(m.heldHintText('compare-unavailable', 0), null);
+});
+
+// Task 2edb6c2c (PLAN-resident-halt-20261201 §3.2, review item 1): what a pass really writes on the PR page under a HALT
+// (NodeDuty#want, not describe alone). A head this node never queued gets nothing; a head it queued still says
+// 停摆（码）：执行器已停机，等 Owner 复位 and one parked at A 执行器已停机（码），等 Owner 复位, both errors, on duty or UNCERTAIN.
+// The Owner's own notification (events) still says it.
+test('task 2edb6c2c: under a HALT a pass writes nothing on an unqueued head and the HALT, error, on a queued or parked-at-A head', async t => {
+  const root = await tempRoot(t);
+  const now = Date.parse('2026-12-01T03:00:00Z');
+  const PS = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  const field = (a, k) => a.find(x => x.startsWith(`${k}=`))?.slice(k.length + 1);
+  const CODE = 'ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED';
+  const halt = { code: CODE, at: '2026-11-30T11:28:40.619Z' };
+  const nodeAs = mode => ({ name: 'node-b', mode, probe: { at: new Date(now - 30_000).toISOString(), result: mode === 'ACTIVE' ? 'held' : 'not-held', failures: 0, failingSince: null } });
+  const pulls = [7, 8, 9].map(n => ({ pr: n, headSha: H(n), eligible: true, hint: null, behindBy: 0 }));
+  const pending = [{ pr: 7, headSha: H(7), baseSha: MAIN, state: 'QUEUED', position: 1 }, { pr: 8, headSha: H(8), baseSha: MAIN, state: 'RUNNING', reason: 'PARKED_A' }];
+  const halted = mode => boardStatus(b => { b.setPending(pending); b.update({ backfill: { complete: true, published: 0, unreadable: 0 }, node: nodeAs(mode), halt }); }, now);
+  // The queued row is live: NodeDuty#stalledText. The row parked at A is not live; its own row text (describe) is written as a result.
+  const TEXT = `停摆（${CODE}）：执行器已停机，等 Owner 复位`, PARKED = `执行器已停机（${CODE}），等 Owner 复位`;
+  for (const mode of ['ACTIVE', 'UNCERTAIN']) {
+    const calls = [];
+    const run = async argv => {
+      calls.push(argv);
+      if (argv.some(a => a.includes('/rules/branches/main'))) return rulesReply(REQUIRED);
+      if (argv[4] === 'user') return { code: 0, stdout: 'tdoljyj\n' };
+      if (argv[4]?.includes('/statuses?')) return { code: 0, stdout: '[]' };
+      return { code: 0, stdout: '{}' };
+    };
+    const reporter = new PrStatusReporter({ node: 'node-b', repo: REPO, ghExe: 'C:\\gh.exe', powershellExe: PS, run, clock: () => now, store: await LocalStore.open(path.join(root, `${mode}.json`), () => now), notifications: false, writeRequest: async () => {} });
+    await reporter.pass({ pulls, status: halted(mode) });
+    const written = calls.filter(a => a.includes('POST')).map(a => [a.find(x => x.includes('/statuses/')).split('/').at(-1), field(a, 'state'), field(a, 'context'), field(a, 'description')]);
+    assert.deepEqual(written.sort((a, b) => a[0].localeCompare(b[0])), [[H(7), 'error', PR_STATUS_CONTEXT, TEXT], [H(8), 'error', PR_STATUS_CONTEXT, PARKED]], mode);
+  }
+  const shown = events({ status: boardStatus(b => b.update({ halt }), now), now });
+  assert.ok(shown.some(e => e.title === '常驻执行器已停机（HALT）'), 'the Owner notice stays');
 });

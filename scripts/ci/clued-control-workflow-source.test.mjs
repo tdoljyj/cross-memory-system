@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {CONTROL_WORKFLOW_FILES,CONTROL_WORKFLOW_SOURCE_PATH,DISPATCHER_CHOICE_SOURCE,RETIRED_CONSUMER_OBSERVER_SOURCE,MERGE_RECONCILE_CONTROL_SOURCE,
+import {CONTROL_WORKFLOW_FILES,CONTROL_WORKFLOW_SOURCE_PATH,DISPATCHER_CHOICE_SOURCE,RETIRED_CONSUMER_OBSERVER_SOURCE,MERGE_RECONCILE_CONTROL_SOURCE,TRAIN_V2_EXECUTOR_SOURCE,TRAIN_V2_SLOT_SOURCE,
   compileControlWorkflowSource,registeredControlWorkflowSource,registeredControlWorkflowTransition} from './clued-control-workflow-source.mjs';
 import {roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
 import {verifyReconcileSource} from './clued-merge-reconcile-source.mjs';
@@ -13,7 +13,13 @@ import {verifyReconcileSource} from './clued-merge-reconcile-source.mjs';
 const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
 const root=new URL('../../',import.meta.url),file=DISPATCHER_CHOICE_SOURCE.file;
 const load=()=>JSON.parse(fs.readFileSync(new URL('../../'+CONTROL_WORKFLOW_SOURCE_PATH,import.meta.url)));
-const text=()=>fs.readFileSync(new URL(file,root),'utf8');
+const text=()=>load().workflows[file].sources.at(-1).source_yaml;
+function removeTrainV2(r){
+  for(const {file,workflow_blob} of [TRAIN_V2_SLOT_SOURCE,TRAIN_V2_EXECUTOR_SOURCE]){
+    r.workflows[file].sources=r.workflows[file].sources.filter(s=>s.workflow_blob!==workflow_blob);
+    delete r.roles[file][workflow_blob];
+  }
+}
 const predecessor=r=>r.workflows[file].sources.find(s=>s.source_kind==='legacy_predecessor');
 const roleList=definition=>Object.entries(definition.jobs).map(([job_id,definition])=>({job_id,definition_sha256:roleDefinitionDigest(definition),definition}));
 const compile=(value=text(),opts={})=>{const r=load();return compileControlWorkflowSource(file,value,{parseYaml:s=>yaml.parse(s),
@@ -85,6 +91,7 @@ test('catalogue retains all fourteen old Sources, complete FullRoles and every o
   const retirement=r.workflows[RETIRED_CONSUMER_OBSERVER_SOURCE.file];
   retirement.sources=retirement.sources.filter(s=>s.source_kind!=='retired_consumer_observer_successor');
   delete r.roles[RETIRED_CONSUMER_OBSERVER_SOURCE.file][RETIRED_CONSUMER_OBSERVER_SOURCE.workflow_blob];
+  removeTrainV2(r);
   const row=r.workflows[file],added=row.sources.filter(s=>s.source_kind==='dispatcher_choice_successor');
   assert.equal(added.length,1);assert.equal(row.sources.length,3);assert.equal(Object.keys(r.workflows).length,7);
   row.sources=row.sources.filter(s=>s.source_kind!=='dispatcher_choice_successor');delete r.roles[file][DISPATCHER_CHOICE_SOURCE.workflow_blob];
@@ -131,10 +138,14 @@ test('fixed retirement snapshot authenticates historical objects while the indep
     const historicalPins={
       'scripts/ci/clued-work-admission.mjs':['b6d65b5987aed5442ddb89087950c2c4369644f2','543c1ca9ea4d56cd4c517e9e45ab054bc2ee75795c1140b30161ead3744d5db5'],
       'scripts/ci/clued-merge-slot-ci.mjs':['b26a73bc6e05c4917d236a15e62b5ff01955f7b0','b0bd6da8c83353e74bd82ac8df471ee1f6ee16a2182888a8e5c702f43f5aa235'],
+      // 戊′ (PLAN-cicd-endstate-v3-20261130 §2.2) adds the boarding list to the policy loader.
+      'scripts/ci/merge-admission-policy.mjs':['a3f6830e0087474d3e36222d12975deb7830c4d3','b3bf3ddb82dd22b61bb1f2e3ca7c10f10b6b4acd8dfbd528ae0e2f557c27c5d3'],
       'scripts/ci/merge-admission-source-producer.mjs':['2f428d400de4dbf0a9feca2bd27269c0dd353033','67667bf45a008c6580f29a2d90466e8fc96c54c75806d8422a2fc47d985c62a7'],
       'scripts/ci/clued-gated-proof-profiles.json':['05650ffd3d4f5c9d8c1cde6aab1668838eaddbd4','0aca06a052b94a0d319595b3b476331eabb1e14ec500d0ae8764a8ef075f4a72'],
       'scripts/ci/clued-gated-proof-role-specs.json':['28a2750730f1d9c9d22759d67acdf7c35985cb5b','c4b86e501a8c4bf1d19b1d34e6e013d528ae69b304a8ebdc2a2693952e194591'],
       'scripts/ci/clued-gated-proof-runtime.mjs':['c7884078fee3afbf98681425982051a87df38ce9','312f7a5a9187007904aadb54b35f3424a73488a84e007253c85a0490dfea49fb'],
+      'scripts/ci/clued-production-publisher-source.mjs':['0e3c2d4df3fb2f4ceb6ec8750028e2b046a1a0b6','abbd23c15357fc190ab60cedd98770e47e821dbcc5a0ba83c2fa4f5e3f09081a'],
+      'scripts/ci/clued-production-publisher-sources.json':['df10a840de4d00961d9df55103e6c6849fba23fb','e1eea0d0e0580294a92e2a66988ef996ced6c4584d67431222c68c7437a291cf'],
       'scripts/ci/clued-workflow-profile.mjs':['69622ceef577da9e4eb8dab25fed4bdc1cbb50f3','35c93cbe1f0fffc7f020e790eafd732b13ade0b8cda8f0ffb77645075a30f84a'],
       '.github/actions/ci-temporary-storage/check-workflows.mjs':['bd30bbb8527d86a9e3c2bd2aafe07e0eb1a342fc','832ae3eac5a222e9630ca9ff34bb269398a2e284ca3ed9d6e61e870f192bd8fa'],
       '.github/actions/ci-temporary-storage/coverage.json':['12f0ff5aca09df465aa0461d493485c3ed2c65b1','55a88fb58198f079d00c2467867b271d850ad198ee0eb1709db04ae2e109f9be'],
@@ -156,14 +167,25 @@ test('fixed retirement snapshot authenticates historical objects while the indep
   assert.equal(current.executionAuthority,false);assert.equal(current.hostQualification,'separate_required');
 });
 
+test('the fleet confirmation release workflow matches its exact registered Source blob',()=>{
+  const file='.github/workflows/clued-cloud-production-release.yml';
+  const publisher=JSON.parse(fs.readFileSync(new URL('scripts/ci/clued-production-publisher-sources.json',root),'utf8'));
+  const registered=publisher.workflows[file].sources.find(source=>source.source_kind==='fleet_replay_successor');
+  assert.equal(registered.workflow_blob,'96d42939047505c84d8d5bde027e2c8b8b975092');
+  assert.equal(workflowBlob(fs.readFileSync(new URL(file,root))),registered.workflow_blob);
+});
+
 
 test('retirement removes only the retired live consumer while preserving the fifteen old Source records',()=>{
   const r=load(),f=RETIRED_CONSUMER_OBSERVER_SOURCE.file,rows=r.workflows[f].sources;
   const historical=structuredClone(r);delete historical.workflows[MERGE_RECONCILE_CONTROL_SOURCE.file];delete historical.roles[MERGE_RECONCILE_CONTROL_SOURCE.file];
+  removeTrainV2(historical);
   const head=rows.find(s=>s.source_kind==='retired_consumer_observer_successor');
   const previous=rows.find(s=>s.workflow_blob===RETIRED_CONSUMER_OBSERVER_SOURCE.retired_from_blob);
   assert.equal(Object.values(historical.workflows).reduce((n,x)=>n+x.sources.length,0),16);
-  assert.equal(rows.length,4);assert.equal(head.source_yaml,fs.readFileSync(new URL(f,root),'utf8'));
+  assert.equal(historical.workflows[f].sources.length,4);
+  const retiredBytes=execFileSync('git',['cat-file','blob',RETIRED_CONSUMER_OBSERVER_SOURCE.workflow_blob],{cwd:fileURLToPath(root),encoding:'utf8'});
+  assert.equal(head.source_yaml,retiredBytes);
   assert.equal(head.operation,'retire_completed_consumer_signal');
   const before=structuredClone(previous.workflow_definition),after=structuredClone(head.workflow_definition);
   const retired=RETIRED_CONSUMER_OBSERVER_SOURCE.removed_workflow;
@@ -182,6 +204,35 @@ test('retirement removes only the retired live consumer while preserving the fif
   const coverage=JSON.parse(fs.readFileSync(new URL('.github/actions/ci-temporary-storage/coverage.json',root)));
   assert.equal(coverage.workflows[removed.split('/').at(-1)],undefined);
 });
+
+for(const pin of [TRAIN_V2_SLOT_SOURCE,TRAIN_V2_EXECUTOR_SOURCE]){
+  test('the train v2 '+pin.job_id+' Source only qualifies the exact Git predecessor and successor',()=>{
+    const r=load(),{file,workflow_blob}=pin,rows=r.workflows[file].sources;
+    const head=rows.find(s=>s.workflow_blob===workflow_blob);
+    const previous=rows.find(s=>s.workflow_blob===head.predecessor_blob);
+    const raw=head.source_yaml;
+    assert.equal(workflowBlob(raw),workflow_blob);
+    assert.equal(fs.existsSync(new URL(file,root)),false,'train v2 已退役，文件不存在');
+    assert.deepEqual(yaml.parse(raw),head.workflow_definition);
+    const options={parseYaml:yaml.parse,accepted_roles:r.roles[file][workflow_blob],source_kind:head.source_kind};
+    assert.deepEqual(compileControlWorkflowSource(file,raw,{...options,predecessor:previous}),head);
+    assert.throws(()=>compileControlWorkflowSource(file,raw,{...options,predecessor:{...previous,source_yaml:previous.source_yaml+'\n'}}),/exact train v2 predecessor/);
+    const change={filename:file,status:'modified'};
+    const check=(base=previous.source_yaml,c=change)=>registeredControlWorkflowTransition(r,file,raw,base,{change:c});
+    const transition=check();
+    assert.equal(transition.passed,true);
+    for(const key of ['execution_authority','dispatch_authority','production_authority','canonical_authority','runner_hook_exception'])
+      assert.equal(transition.authority_boundary[key],false,key);
+    assert.deepEqual(transition.required_implementation_blobs,pin.implementation_blobs);
+    for(const other of rows.filter(s=>s!==previous))assert.equal(check(other.source_yaml).passed,false);
+    assert.equal(check(previous.source_yaml+'\n').passed,false);
+    assert.equal(check(previous.source_yaml,{...change,status:'renamed'}).passed,false);
+    assert.equal(sourceResult(r,raw+'\n',file).passed,false);
+    const changed=structuredClone(r);
+    changed.roles[file][workflow_blob][0].definition.if='always()';
+    assert.equal(sourceResult(changed,raw,file).passed,false);
+  });
+}
 
 test('retirement transition requires exact actual-main legacy or completion predecessor, modified path and complete unchanged Role',()=>{
   const r=load(),f=RETIRED_CONSUMER_OBSERVER_SOURCE.file,rows=r.workflows[f].sources;

@@ -1,0 +1,156 @@
+name: clued-targeted-tests
+run-name: clued-targeted-tests ${{ inputs.suite }} ${{ inputs.sha }} ${{ inputs.nonce }}
+
+# Targeted tests, one place at a time (task 0365176c, PLAN-targeted-balanced-allocation-20261130 sections 3.2, 3.6, 12).
+# The one entry (scripts/ci/ci-required-selection.mjs, with its run-files mode and --only-named) queues on the node it was
+# started on. Only when that node cannot admit it at once does the entry ask scripts/ci/allocation.mjs where to overflow;
+# when the answer is "hosted" (the repository is public and no hosted job is queued) it pushes a snapshot of the working
+# tree to refs/heads/clued-test/<sha> and dispatches this workflow from main once. The entry withdraws the run (gh run
+# cancel) when the originating node admits the ticket first, or when hosted jobs queue before this one starts.
+# There is no node job: the runner hook admits any workflow_dispatch on main, so a self-hosted job here would run any
+# commit on a node without the targeted-test admission. It comes back with that admission (plan steps 8 and 9).
+#
+# A targeted result, never a suite verdict: no pull request, no ruleset names this job, no other workflow is triggered by
+# it (every push trigger filters main or clued-train/staging; targeted-remote.test.mjs). No secret, no environment,
+# read-only token, persist-credentials off. The job runs the snapshot's own entry, the same command as on the node.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Snapshot commit (refs/heads/clued-test/<sha>)
+        required: true
+        type: string
+      base:
+        description: The merge base the entry planned with (refs/remotes/origin/main is set to it)
+        required: true
+        type: string
+      suite:
+        description: Suite of the named files
+        required: true
+        type: string
+      files:
+        description: Named test files, space separated, relative to the repository root
+        required: true
+        type: string
+      nonce:
+        description: The entry finds its run by this value in the run name
+        required: true
+        type: string
+      target:
+        description: The one place this dispatch runs on (scripts/ci/allocation.mjs); hosted is the only job
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  hosted:
+    name: hosted-targeted-tests
+    if: inputs.target == 'hosted'
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the snapshot
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ inputs.sha }}
+          path: candidate
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Configure job temporary storage
+        uses: ./candidate/.github/actions/ci-temporary-storage
+      # Git, the MinGit archive and the PowerShell analysis cache as hosted-required.yml's Windows suite shards.
+      - name: Cache declared MinGit archive
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/clued-ci-mingit.zip
+          key: clued-ci-mingit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('candidate/config/ci-toolchain.json') }}
+      - name: Prepare declared Git
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            $policy = (Get-Content -Raw -Encoding UTF8 -LiteralPath 'candidate/config/ci-toolchain.json' | ConvertFrom-Json).windows
+            if ($policy.git -cnotmatch '^\d+\.\d+\.\d+$' -or $policy.mingitRevision -notmatch '^[1-9]\d*$' -or
+                $policy.mingitSha256 -notmatch '^[0-9a-f]{64}$') {
+              throw 'config/ci-toolchain.json 的 Git 或 MinGit 声明无效'
+            }
+            $version = $policy.git
+            $release = "$version.windows.$($policy.mingitRevision)"
+            $archive = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit.zip'
+            if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
+              $url = "https://github.com/git-for-windows/git/releases/download/v$release/MinGit-$version.$($policy.mingitRevision)-64-bit.zip"
+              & curl.exe --fail --location --silent --show-error --retry 2 --output $archive $url
+              if ($LASTEXITCODE -ne 0) { throw "MinGit 下载退出 $LASTEXITCODE" }
+            }
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $policy.mingitSha256) {
+              throw 'MinGit SHA-256 与声明不符'
+            }
+            $install = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit'
+            Expand-Archive -LiteralPath $archive -DestinationPath $install
+            $bin = Join-Path $install 'cmd'
+            $actual = & (Join-Path $bin 'git.exe') --version
+            if ($LASTEXITCODE -ne 0 -or $actual -cne "git version $release") {
+              throw "声明 git version $release，安装得到 $actual"
+            }
+            Write-Output $actual
+            Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8 -Value $bin
+          } catch {
+            throw "工具准备失败：$($_.Exception.Message)"
+          }
+      - name: Warm the default PowerShell module analysis cache
+        shell: powershell
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = [Environment]::GetEnvironmentVariable('PSModuleAnalysisCachePath', 'Machine')
+          $target = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Microsoft\Windows\PowerShell\ModuleAnalysisCache'
+          try {
+            if (-not $source -or -not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "no warmed cache at the machine-level PSModuleAnalysisCachePath ($source)" }
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+            Copy-Item -LiteralPath $source -Destination $target -Force
+            Write-Output "warmed $target from $source ($((Get-Item -LiteralPath $target).Length) bytes)"
+          } catch { Write-Output "::notice title=PowerShell analysis cache not warmed::$($_.Exception.Message)" }
+          exit 0
+      - name: Run the named files
+        shell: powershell
+        working-directory: candidate
+        env:
+          SHA: ${{ inputs.sha }}
+          BASE: ${{ inputs.base }}
+          SUITE: ${{ inputs.suite }}
+          FILES: ${{ inputs.files }}
+          PYTHONDONTWRITEBYTECODE: "1"
+          CLUED_UNDER_TEST: "1"
+          CLUED_CI_TARGETED_REMOTE: hosted
+          # This runner's job process is an elevated administrator (hosted-required.yml): the entry sends no file with a
+          # [needs: mark here, and a missed one is skipped visibly.
+          CLUED_CI_HOST_LACKS: non-elevated
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:SHA -notmatch '^[0-9a-f]{40}$' -or $env:BASE -notmatch '^[0-9a-f]{40}$') { throw 'sha and base must be 40-hex commits' }
+          if ($env:SUITE -notmatch '^[a-z][a-z0-9-]*$') { throw "not a suite name: $env:SUITE" }
+          $files = @($env:FILES -split ' ' | Where-Object { $_ })
+          if ($files.Length -eq 0) { throw 'no named files' }
+          foreach ($file in $files) {
+            if ($file -notmatch '^[A-Za-z0-9_][A-Za-z0-9_./-]*$' -or $file -match '(^|/)\.\.(/|$)') { throw "not a repository path: $file" }
+          }
+          $head = (git rev-parse HEAD).Trim()
+          if ($head -ne $env:SHA) { throw "checked out $head, not $env:SHA" }
+          git update-ref refs/remotes/origin/main $env:BASE
+          if ($LASTEXITCODE -ne 0) { throw "base $env:BASE is not in the checkout" }
+          Write-Output 'clued-targeted-begin'
+          & node scripts/ci/ci-required-selection.mjs --run-files $env:SUITE @files --only-named
+          $code = $LASTEXITCODE
+          Write-Output "clued-targeted-exit $code"
+          exit $code

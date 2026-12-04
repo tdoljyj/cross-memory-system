@@ -148,8 +148,7 @@
             }
           ],
           "retained_artifacts": [
-            "ci-usage-report.json",
-            "r9-sealed-packet.json"
+            "ci-usage-report.json"
           ],
           "persistent_action_caches": [
             ".ci-usage-cache"
@@ -358,6 +357,7 @@
           ],
           "retained_artifacts": [
             "apps/clued-cloud/.sites-runtime/release-evidence/production-preflight.json\napps/clued-cloud/.sites-runtime/release-evidence/currentness-attestation.json\napps/clued-cloud/.sites-runtime/release-evidence/served-agent-contract.json\napps/clued-cloud/.sites-runtime/release-evidence/pdf-extractor.json\napps/clued-cloud/.sites-runtime/release-evidence/connect-build.json\napps/clued-cloud/.sites-runtime/release-evidence/connect-postflight.json\napps/clued-cloud/.sites-runtime/release-evidence/production-postflight.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-rollback.json\napps/clued-cloud/.sites-runtime/release-evidence/clued-production-pre-migration.dump.enc\napps/clued-cloud/.sites-runtime/release-evidence/production-backup-manifest.json\napps/clued-cloud/.sites-runtime/release-evidence/production-migrations.json\napps/clued-cloud/.sites-runtime/storage-client-source/registration.json\n",
+            "apps/clued-cloud/.sites-runtime/release-evidence/migrate-halt.json",
             "apps/clued-cloud/.sites-runtime/production-applied/production-applied.json"
           ],
           "persistent_action_caches": []
@@ -511,28 +511,6 @@
         }
       }
     },
-    "clued-merge-executor.yml": {
-      "jobs": {
-        "execute": {
-          "mode": "job-temp",
-          "purpose": "application or repository control",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.repository.default_branch || 'main' }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [
-            ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json"
-          ],
-          "persistent_action_caches": []
-        }
-      }
-    },
     "clued-merge-reconcile.yml": {
       "jobs": {
         "reconcile": {
@@ -553,25 +531,28 @@
         }
       }
     },
-    "clued-merge-slot-ci.yml": {
+    "clued-migrate-on-main.yml": {
       "jobs": {
-        "report": {
+        "plan": {
           "mode": "job-temp",
-          "purpose": "application or repository control",
+          "purpose": "Task 7ed7aa16: reads production applied migration history read-only and lists the pending ones; retains nothing",
           "action": "./.github/actions/ci-temporary-storage",
           "checkout_sources": [
             {
               "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
               "if": "true",
               "path": "",
-              "ref": "${{ github.event.repository.default_branch || 'main' }}",
+              "ref": null,
               "repository": null
             }
           ],
-          "retained_artifacts": [
-            ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json"
-          ],
+          "retained_artifacts": [],
           "persistent_action_caches": []
+        },
+        "migrate": {
+          "mode": "local-call",
+          "purpose": "Task 7ed7aa16: only calls the production release workflow in migrate mode; that file is classified under its own name",
+          "calls": "./.github/workflows/clued-cloud-production-release.yml"
         }
       }
     },
@@ -627,9 +608,9 @@
         }
       }
     },
-    "clued-work-admission-dispatch.yml": {
+    "clued-train-hosted.yml": {
       "jobs": {
-        "admit": {
+        "tick": {
           "mode": "job-temp",
           "purpose": "application or repository control",
           "action": "./.github/actions/ci-temporary-storage",
@@ -640,33 +621,16 @@
               "path": "",
               "ref": "${{ github.event.repository.default_branch || 'main' }}",
               "repository": null
-            }
-          ],
-          "retained_artifacts": [
-            ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json"
-          ],
-          "persistent_action_caches": []
-        }
-      }
-    },
-    "clued-work-admission-reverify.yml": {
-      "jobs": {
-        "reverify": {
-          "mode": "job-temp",
-          "purpose": "application or repository control",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
+            },
             {
               "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.repository.default_branch || 'main' }}",
+              "if": "steps.rescue.outputs.ref != ''",
+              "path": "train-rescue",
+              "ref": "${{ steps.rescue.outputs.ref }}",
               "repository": null
             }
           ],
-          "retained_artifacts": [
-            ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json"
-          ],
+          "retained_artifacts": [],
           "persistent_action_caches": []
         }
       }
@@ -686,9 +650,7 @@
               "repository": null
             }
           ],
-          "retained_artifacts": [
-            ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json"
-          ],
+          "retained_artifacts": [],
           "persistent_action_caches": []
         },
         "clued-work-adopt": {
@@ -837,140 +799,6 @@
     },
     "hosted-required.yml": {
       "jobs": {
-        "clued-cloud-tests-shard": {
-          "mode": "job-temp",
-          "purpose": "application or repository control",
-          "action": "./trusted/.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "candidate",
-              "ref": null,
-              "repository": null
-            },
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "trusted",
-              "ref": "${{ steps.train-base.outputs.sha || github.event.pull_request.base.sha || github.sha }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "clued-cloud-tests": {
-          "mode": "step-env",
-          "purpose": "application or repository control",
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "ci-suites-shard": {
-          "mode": "job-temp",
-          "purpose": "application or repository control",
-          "action": "./trusted/.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "candidate",
-              "ref": null,
-              "repository": null
-            },
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "trusted",
-              "ref": "${{ steps.train-base.outputs.sha || github.event.pull_request.base.sha || github.sha }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "ci-suites": {
-          "mode": "step-env",
-          "purpose": "hosted scaffold summary of the Linux suite shards (one result comparison; no checkout, no repository code)",
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "migration-verify-shard": {
-          "mode": "job-temp",
-          "purpose": "application or repository control",
-          "action": "./trusted/.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "candidate",
-              "ref": null,
-              "repository": null
-            },
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "trusted",
-              "ref": "${{ steps.train-base.outputs.sha || github.event.pull_request.base.sha || github.sha }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "migration-verify": {
-          "mode": "step-env",
-          "purpose": "hosted scaffold summary of the migration verification shards (one result comparison; no checkout, no repository code)",
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "ci-suites-windows-shard": {
-          "mode": "job-temp",
-          "purpose": "application or repository control",
-          "action": "./trusted/.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "candidate",
-              "ref": null,
-              "repository": null
-            },
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "trusted",
-              "ref": "${{ steps.train-base.outputs.sha || github.event.pull_request.base.sha || github.sha }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": [
-            "${{ runner.temp }}/clued-ci-mingit.zip"
-          ]
-        },
-        "ci-suites-windows": {
-          "mode": "step-env",
-          "purpose": "hosted scaffold summary of the Windows suite shards (one result comparison; no checkout, no repository code)",
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "ci-suites-windows-duration": {
-          "mode": "job-temp",
-          "purpose": "hosted scaffold Windows shard wall-clock report (not required; reads this run's jobs)",
-          "action": "./candidate/.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "candidate",
-              "ref": null,
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
         "gitleaks": {
           "mode": "job-temp",
           "purpose": "application or repository control",
@@ -1654,7 +1482,7 @@
     },
     "clued-required-tests.yml": {
       "jobs": {
-        "admission-gate": {
+        "place": {
           "mode": "job-temp",
           "purpose": "application or repository control",
           "action": "./.github/actions/ci-temporary-storage",
@@ -1663,7 +1491,7 @@
               "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
               "if": "true",
               "path": "",
-              "ref": "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
+              "ref": "${{ github.event.repository.default_branch }}",
               "repository": null
             }
           ],
@@ -1683,7 +1511,9 @@
               "repository": null
             }
           ],
-          "retained_artifacts": [],
+          "retained_artifacts": [
+            "${{ runner.temp }}/clued-flaky-record"
+          ],
           "persistent_action_caches": []
         },
         "ci-suites": {
@@ -1699,7 +1529,9 @@
               "repository": null
             }
           ],
-          "retained_artifacts": [],
+          "retained_artifacts": [
+            "${{ runner.temp }}/clued-flaky-record"
+          ],
           "persistent_action_caches": []
         },
         "migration-verify": {
@@ -1715,9 +1547,33 @@
               "repository": null
             }
           ],
+          "retained_artifacts": [
+            "${{ runner.temp }}/clued-flaky-record"
+          ],
+          "persistent_action_caches": []
+        },
+        "clued-cloud-tests-verdict": {
+          "mode": "step-env",
+          "purpose": "summary of the clued-cloud-tests shards (one result comparison; no checkout, no repository code)",
           "retained_artifacts": [],
           "persistent_action_caches": []
         },
+        "ci-suites-verdict": {
+          "mode": "step-env",
+          "purpose": "summary of the ci-suites shards (one result comparison; no checkout, no repository code)",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "migration-verify-verdict": {
+          "mode": "step-env",
+          "purpose": "summary of the migration-verify shards (one result comparison; no checkout, no repository code)",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        }
+      }
+    },
+    "clued-boarding.yml": {
+      "jobs": {
         "gitleaks": {
           "mode": "job-temp",
           "purpose": "application or repository control",
@@ -1729,6 +1585,13 @@
               "path": "candidate",
               "ref": null,
               "repository": null
+            },
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "trusted",
+              "ref": "${{ steps.train-base.outputs.sha || github.event.pull_request.base.sha || github.sha }}",
+              "repository": null
             }
           ],
           "retained_artifacts": [],
@@ -1737,7 +1600,62 @@
         "trivy": {
           "mode": "job-temp",
           "purpose": "application or repository control",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "contract-placement": {
+          "mode": "job-temp",
+          "purpose": "application or repository control",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "affected-plan": {
+          "mode": "job-temp",
+          "purpose": "application or repository control",
           "action": "./trusted/.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "candidate",
+              "ref": "${{ github.event.pull_request.head.sha }}",
+              "repository": null
+            },
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "trusted",
+              "ref": "${{ github.event.pull_request.base.sha }}",
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "affected-part": {
+          "mode": "job-temp",
+          "purpose": "application or repository control",
+          "action": "./candidate/.github/actions/ci-temporary-storage",
           "checkout_sources": [
             {
               "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
@@ -1750,15 +1668,45 @@
           "retained_artifacts": [],
           "persistent_action_caches": []
         },
-        "contract-placement": {
+        "affected-part-windows": {
           "mode": "job-temp",
           "purpose": "application or repository control",
-          "action": "./trusted/.github/actions/ci-temporary-storage",
+          "action": "./candidate/.github/actions/ci-temporary-storage",
           "checkout_sources": [
             {
               "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
               "if": "true",
               "path": "candidate",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": [
+            "${{ runner.temp }}/clued-ci-mingit.zip"
+          ]
+        },
+        "affected-tests": {
+          "mode": "step-env",
+          "purpose": "application or repository control",
+          "action": null,
+          "checkout_sources": [],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        }
+      }
+    },
+    "clued-vuln-scan.yml": {
+      "jobs": {
+        "scan": {
+          "mode": "job-temp",
+          "purpose": "application or repository control",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
               "ref": null,
               "repository": null
             }
@@ -1770,7 +1718,7 @@
     },
     "clued-required-tests-windows.yml": {
       "jobs": {
-        "admission-gate": {
+        "place": {
           "mode": "job-temp",
           "purpose": "application or repository control",
           "action": "./.github/actions/ci-temporary-storage",
@@ -1779,7 +1727,7 @@
               "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
               "if": "true",
               "path": "",
-              "ref": "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
+              "ref": "${{ github.event.repository.default_branch }}",
               "repository": null
             }
           ],
@@ -1799,6 +1747,16 @@
               "repository": null
             }
           ],
+          "retained_artifacts": [
+            "${{ runner.temp }}/clued-flaky-record"
+          ],
+          "persistent_action_caches": [
+            "${{ runner.temp }}/clued-ci-mingit.zip"
+          ]
+        },
+        "ci-suites-windows-verdict": {
+          "mode": "step-env",
+          "purpose": "summary of the Windows suite shards (one result comparison; no checkout, no repository code)",
           "retained_artifacts": [],
           "persistent_action_caches": []
         }
@@ -1895,75 +1853,25 @@
         }
       }
     },
-    "clued-front-main-merge-hosted.yml": {
+    "clued-targeted-tests.yml": {
       "jobs": {
-        "scaffold-phase": {
+        "hosted": {
           "mode": "job-temp",
-          "purpose": "hosted scaffold front main merge phase (reads main's rules in force); default-branch code only",
-          "action": "./.github/actions/ci-temporary-storage",
+          "purpose": "targeted run of an agent's named files on a GitHub-hosted machine (task d54f6375; no PR, no required check)",
+          "action": "./candidate/.github/actions/ci-temporary-storage",
           "checkout_sources": [
             {
               "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
               "if": "true",
-              "path": "",
-              "ref": "${{ github.event.repository.default_branch || 'main' }}",
+              "path": "candidate",
+              "ref": "${{ inputs.sha }}",
               "repository": null
             }
           ],
           "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "merge-main": {
-          "mode": "job-temp",
-          "purpose": "hosted scaffold front main merge (update-branch, one attestation check, one comment); default-branch code only",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.repository.default_branch || 'main' }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        }
-      }
-    },
-    "clued-front-main-merge.yml": {
-      "jobs": {
-        "admission-gate": {
-          "mode": "job-temp",
-          "purpose": "merge train front main merge admission gate; base or default-branch code only",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "merge-main": {
-          "mode": "job-temp",
-          "purpose": "merge train front main merge (update-branch and one attestation check); default-branch code only",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.repository.default_branch || 'main' }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
+          "persistent_action_caches": [
+            "${{ runner.temp }}/clued-ci-mingit.zip"
+          ]
         }
       }
     }

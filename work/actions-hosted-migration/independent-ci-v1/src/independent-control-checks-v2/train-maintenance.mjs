@@ -36,7 +36,10 @@
 // main with this install's Native Task binding and App 5368905's kooyumi-work-admission success on their head, by PR number, up to the
 // effective batch size), S = GitHub's test merge for one member or the cumulative merge on clued-train/staging.tmp for several,
 // clued-train/staging pointed at S (the CI trigger) and a landing-batch record. A strict head that does not contain main's tip is no
-// longer FRONT_NEEDS_MAIN_MERGE there (the train lands merge(T, H) itself); a protected-layer one still is.
+// longer FRONT_NEEDS_MAIN_MERGE there (the train lands merge(T, H) itself); a protected-layer one still is on a node. On the hosted
+// train (戊′, PLAN-cicd-endstate-v3-20261130 §2.2, §6 卡点一) a member boards only past the boarding gate (train.boardMember: the
+// hosted admission and the light checks green on its head, the PR open and not a draft) and a protected-layer one need not contain
+// main either: once S is composed, each protected file it changed must be in S as in its head, or it goes back naming the files.
 // Three ways (ADR 0018 §2 L2 item 7, Fable 2026-11-20): 'push' installed means "can push". Each run reads main's rules and each ruleset's
 // bypass (train-landing.mjs#landingRoute); only route push takes (c)'s push behaviour (a head behind main, several members). Otherwise
 // the front batch opens as the current path needs it (the head contains main, one PR a batch), and is still composed here: S on
@@ -50,21 +53,28 @@ import { pathToFileURL } from 'node:url';
 import { runEntry, controllerPrincipal, controllerPorts, observationLog } from '../resident-v2/entry-runtime.mjs';
 import { STAGE_MARGIN_MS, STATE_V2, TRAIN_STAGE_V2 } from '../resident-v2/layout.mjs';
 import { stateRetention } from '../resident-v2/state-retention.mjs';
-import { validateTrainRun } from '../resident-v2/train-run.mjs';
+import { sharedTrainSchedule, validateTrainRun } from '../resident-v2/train-run.mjs';
+import { admissionExternalIdV2, claimGeneration, makeJobV2, MAX_ATTEMPT_V2 } from '../job-v2.mjs';
 import { GreenLedger } from './green-ledger.mjs';
 import { closeGreenLedgerGroups } from './green-ledger-closed.mjs';
-import { APP_ID } from './publisher.mjs';
-import { createMergeSlotNative } from './merge-slot-native.mjs';
+import { APP_ID, evaluateFirstTrainQueue, factsValid } from './publisher.mjs';
 import { RULESET_UNREADABLE, RULESET_READ_FAILED, REQUIRED_CHECKS_UNREADABLE, appScansPinned, readMainRules, requiredCheckFailure } from './train-rules.mjs';
 import { decideShadow, frontPullFacts, requiredFailureExcused, requiredYieldReason, trainFacts, validateTrainFacts, NO_ACTIONS } from './train-facts.mjs';
 import { TrainShadowStore } from './train-shadow-store.mjs';
 import { TrainSweepStore } from './train-sweep-store.mjs';
-import { runStrictLane, strictIdentity, strictSettingsDigest, strictReadiness, strictFrontReadiness, strictFrontSourceHealthy, sweepProgress, recordFollows } from './train-strict.mjs';
+import { runStrictLane, strictIdentity, strictSettingsDigest, strictReadiness, strictFrontReadiness, strictFrontSourceHealthy, sealedHolderStop, sweepProgress, recordFollows } from './train-strict.mjs';
 import { ScanProgress } from './train-scan-progress.mjs';
 import { layerOf, loadPolicy } from '../../../../../scripts/ci/merge-admission-policy.mjs';
 import { resolvePRTaskBinding } from '../../../../../scripts/ci/clued-pr-task-binding.mjs';
-import { STAGING_REF, STAGING_TMP_REF, effectiveBatchMax, pickMembers, bisectAfter, readBatchChain, readStageTrainLandingFact, readLandingRoute } from './train-landing.mjs';
+import { BATCH_MAX_LIMIT, STAGING_REF, STAGING_TMP_REF, effectiveBatchMax, pickMembers, bisectAfter, readBatchChain, readStageTrainLandingFact, readLandingRoute,
+  invalidateTrainIntent, publishTrainStaging, reconcileTrainIntent, trainMainContains, validTrainMembers, fixTrainMarker, sharedTrainMembers,
+  TRAIN_STAGING_WORKFLOWS, runsOfRequired, ABSENT_OID, exactTrainChecksDecision, TRAIN_LANDING_CHECK_FAILED, TRAIN_LANDING_RULES_MISSING,
+  TRAIN_CHECKS_WAITING } from './train-landing.mjs';
+import { createSharedTrainPorts } from './train-shared-ports.mjs';
 import { createLandingPort } from './train-landing-port.mjs';
+import { TRAIN_FAILURE, TRAIN_PROTOCOL_VERSION, trainBatchKey, trainEffectKey, trainHeadWorkKey, trainLandingSlotKey } from '../merge-train-v2-contract.mjs';
+import { trainPortsV2 } from './train-mode.mjs';
+import { digest } from '../proof.mjs';
 import { FIXED_APP } from '../resident-v2/record.mjs';
 import { MAX_REVOKES_PER_RUN, SLOT_CHECK, SWEEP_BUDGET_MS, countedGithub, createSweeper, fullSweepSegment, incrementalSweep, ledgerGreens,
   publicationHeads, revokeGreens } from './train-sweep.mjs';
@@ -90,6 +100,13 @@ const CLEANUP_BEFORE_MS = 240_000;
 // No revocation is started after this, and no second read-back or cleanup step after the next (review R2 minor 5).
 export const REVOKE_WRITE_BEFORE_MS = 200_000;
 export const STAGE_WORK_BEFORE_MS = 250_000;
+// GitHub 工作流运行／检查运行未结束的全部状态。
+const RUN_IN_FLIGHT = Object.freeze(['queued', 'in_progress', 'waiting', 'requested', 'pending']);
+// 块 B′（PLAN-train-f-leftovers-20261203 B）：只用于一种情形——推了暂存而 S 上有必需名始终没有运行（运行没创建，裁决的 waiting
+// 'runs_missing'）：这么久仍没有就按“未定”作废（TRAIN_CHECK_UNDETERMINED，成员留队）。取 GitHub merge queue 的默认
+// check_response_timeout_minutes。运行都已结束而没有结论的不等它：当拍重跑一次或作废（processSharedBatch）。
+export const TRAIN_CHECK_UNDETERMINED_AFTER_MS = 60 * 60_000;
+export const GITHUB_ACTIONS_BOT_ID = 41898282;
 const SHA = /^[0-9a-f]{40}$/;
 const EPOCH = '1970-01-01T00:00:00.000Z';
 const fail = code => { throw Object.assign(new Error(code), { code }); };
@@ -120,11 +137,860 @@ export async function runTrain(ports) {
   const fx = { n: 0 };
   const startedAt = (ports.clock ?? Date.now)();
   try {
+    if (ports.trainV2 !== undefined) {
+      if (typeof ports.trainV2?.readMaintenance === 'function' && !ports.trainV2.command)
+        return await runSharedLandingMaintenance(ports, fx, startedAt);
+      return await runSharedTrain({ ...ports, startedAt }, fx);
+    }
     const result = await runTrainCounted({ ...ports, startedAt }, fx);
     const claimBindings = ports.observeBindings === true ? await observePRClaimBindings(ports, startedAt) : null;
     return claimBindings === null ? result : { ...result, facts: validateTrainFacts({ ...result.facts, claimBindings }) };
   }
   catch (e) { if (fx.n > 0) throw Object.assign(e instanceof Error ? e : new Error(String(e)), { sideEffects: fx.n }); throw e; }
+}
+
+// The kinds of pending work one tick may walk (activate, compose, stage, reconcile, adopt): T2's step cap per tick.
+const MAINTENANCE_STEPS_MAX = 5;
+
+async function runSharedLandingMaintenance({ job, github, landing, trainLanding, trainV2: native, clock = Date.now, assertLive = () => {} }, fx, startedAt) {
+  const facts = (onDuty, decision, actions = NO_ACTIONS) => ({ facts: trainFacts({ mode: job.mode, at: isoOf(startedAt),
+    onDuty, decision, actions, holders: [], mainSha: null, rules: null, front: null, revoke: [], ledger: null }), sideEffects: fx.n });
+  if (native.protocolVersion !== TRAIN_PROTOCOL_VERSION) return facts(false, 'TRAIN_SOURCE_UNREADABLE');
+  if (job.mode !== 'on' || job.sweep === 'gate' || trainLanding?.landing !== 'push' || trainLanding.unreadable || !landing)
+    return facts(false, 'NOT_ON_DUTY');
+
+  const counted = { ...landing };
+  for (const method of ['createGenerationMarker', 'activateGeneration', 'invalidateGeneration', 'prepareBatchTmp', 'mergeIntoBatchTmp', 'stageIntent']) {
+    counted[method] = async value => { assertLive(); fx.n++; return landing[method](value); };
+  }
+  // T2 (PLAN-pr-to-merge-latency-20261202 §2 T2): one tick walks the whole to-do: after each step it reads the pending work again
+  // and stops only at idle (or at adopt, which ends the batch and returns). The step count is capped by the kinds of to-do (5:
+  // activate, compose, stage, reconcile, adopt).
+  // A step that left the same to-do on the same batch made no progress (e.g. staging runs still running): stop, the next tick retries.
+  let previous = null;
+  for (let steps = 0; steps < MAINTENANCE_STEPS_MAX; steps++) {
+    const work = await native.readMaintenance({ runId: job.runId });
+    if (work?.kind === 'idle') return facts(true, 'NO_FRONT');
+    const { batch } = work ?? {};
+    const signature = `${work?.kind}|${batch?.batchId}`;
+    if (signature === previous) break;
+    previous = signature;
+    if (!validTrainMembers(batch?.members) || batch.scope?.repositoryId !== native.repositoryId || batch.scope?.targetBranch !== 'main'
+      || batch.sourceSha256 !== job.sourceManifestSha256 || trainBatchKey({ ...batch.scope, baseSha: batch.baseSha, members: batch.members,
+        sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion }) !== batch.batchId)
+      fail(TRAIN_FAILURE.LEASE_STALE.resident);
+    const ports = { batch, github, landing: counted, native, clock };
+    switch (work.kind) {
+      case 'activate':
+        if (await native.atomicLandingQualified({ repository: job.repo, appId: APP_ID }) !== true) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+        await activateTrainGeneration({ ...ports, prepared: work.activation });
+        break;
+      case 'compose':
+        await composeTrainV2Batch(ports);
+        break;
+      case 'stage':
+        await stageTrainV2Batch(ports);
+        break;
+      case 'reconcile':
+        if (!matchesLandingBatch(work.intent, batch)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+        await reconcileTrainV2Landing({ ...ports, work });
+        break;
+      case 'adopt': {
+        const { receipt } = work;
+        if (!receipt?.receiptId || !matchesLandingBatch(receipt.intent, batch)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+        const result = await adoptTrainReceipt({ receipt, native: { adoptMember: async member => {
+          assertLive();
+          fx.n++;
+          return native.adoptMember(member);
+        } }, readRefs: () => landing.readTrainRefs(), contains: (test, main) => trainMainContains(github, test, main),
+        readPull: pr => github.readPullRequest(pr) });
+        return facts(true, result.complete ? 'FRONT_ADOPTED' : 'TRAIN_FRONT_NOT_PROVEN',
+          { ...NO_ACTIONS, adopted: result.complete });
+      }
+      default: fail(TRAIN_FAILURE.LEASE_STALE.resident);
+    }
+  }
+  return facts(true, 'TRAIN_FRONT_BATCH_RUNNING');
+}
+
+function matchesLandingBatch(intent, batch) {
+  return intent?.batchId === batch.batchId && intent.baseSha === batch.baseSha && intent.testSha === batch.testSha
+    && digest(intent.members) === digest(batch.members) && intent.slotId === trainLandingSlotKey(batch.scope)
+    && intent.effectId === trainEffectKey({ ...batch.scope, action: 'landing_send',
+      subject: [batch.batchId, intent.generation, intent.generationRefOid, batch.baseSha, batch.testSha] });
+}
+
+async function activateTrainGeneration({ batch, prepared, landing, native, clock }) {
+  const { intent } = prepared ?? {};
+  if (intent?.batchId !== batch.batchId || intent.generation !== batch.generation || intent.baseSha !== batch.baseSha
+    || !['reserved', 'sent', 'unknown', 'settled'].includes(prepared.state)
+    || !SHA.test(intent.generationRefOid ?? '')
+    || intent.effectId !== trainEffectKey({ ...batch.scope, action: 'batch_reserve',
+      subject: [batch.batchId, batch.generation, intent.generationRefOid, batch.baseSha] }))
+    fail(TRAIN_FAILURE.LEASE_STALE.resident);
+  const fixed = await fixTrainMarker({ prepared, port: landing, fix: native.fixActivationMarker, transition: 'activate',
+    field: 'activatedRefOid', clock });
+  const marker = fixed.intent.activatedRefOid;
+  if (!SHA.test(marker ?? '') || marker === ABSENT_OID || marker === intent.generationRefOid) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+  const read = () => landing.readTrainRefs().catch(() => null);
+  const matched = refs => refs?.mainSha === batch.baseSha && refs.generationRefOid === marker;
+  let refs = await read();
+  if (!matched(refs) && refs?.mainSha === batch.baseSha && refs.generationRefOid === intent.generationRefOid
+    && fixed.state === 'reserved' && Date.parse(intent.expiresAt) > clock()
+    && await native.authorizeGenerationActivation(fixed.intent) === true) {
+    try { await landing.activateGeneration({ beforeOid: intent.generationRefOid, afterOid: marker, effectId: intent.effectId }); }
+    catch { /* a lost reply still requires read-back */ }
+    refs = await read();
+  }
+  return native.reconcileGenerationActivation({ intent: fixed.intent, result: { state: matched(refs) ? 'activated' : 'unknown', refs } });
+}
+
+const HASH = /^[0-9a-f]{64}$/;
+const batchHandle = ({ batchId, generation }) => ({ batchId, generation });
+const queueSubject = ({ pr, headSha, claimId, fence, epoch }) =>
+  ({ pr, head_sha: headSha, claim_id: claimId, claim_fence: fence, execution_epoch: epoch });
+const workHandle = ({ work_key, generation, lease_version }) => ({ work_key, generation, lease_version });
+
+// executorAppId (己′＋乙′, PLAN-cicd-endstate-v3-20261130 §2.2): the App main's rules and the landing route are read as; the node entry
+// leaves it (this App), the train tick (scripts/ci/clued-train-hosted.mjs) passes the hosted admission App.
+async function runSharedTrain({ job, trainV2: train, github, native, landing, trainLanding, admission, live = () => {},
+  clock = Date.now, startedAt, executorAppId = APP_ID }, fx) {
+  validateTrainRun(job);
+  const scope = train?.scope;
+  let onDuty = false, mainSha = null, rules = null, route = null, appScans = null, openFrontBatch = null;
+  let holderPackage, fleetNodes = null, nodesDropped = 0, sourceStop = null, held = [];
+  const facts = (decision, recheck = true) => {
+    const out = {
+      facts: validateTrainFacts({ ...trainFacts({ mode: job.mode, at: isoOf(startedAt), onDuty, holders: [],
+        mainSha, rules, appScans, landing: route, front: null, revoke: [], ledger: null, openFrontBatch,
+        nodes: fleetNodes, holderPackage, nodesDropped,
+        ...(job.mode !== 'shadow' ? { decision } : {}) }),
+        ...(held.length ? { held } : {}),
+        sharedWork: sharedTrainSchedule(clock(), recheck) }),
+      sideEffects: fx.n,
+    };
+    // 一拍没能前进又不属于等待：把原因带进 facts.reason，入口判红（train-maintenance.mjs#processSharedBatch 的 stall）。
+    return fx.stall ? { ...out, facts: { ...out.facts, reason: fx.stall } } : out;
+  };
+  if (job.mode !== 'on') return facts('NOT_ON_DUTY', null);
+  if (train?.protocolVersion !== TRAIN_PROTOCOL_VERSION || typeof train.command !== 'function'
+    || !(Number.isSafeInteger(scope?.repositoryId) && scope.repositoryId > 0) || scope.targetBranch !== 'main')
+    return facts('TRAIN_SOURCE_UNREADABLE');
+  if (job.sweep === 'gate' || trainLanding?.landing !== 'push' || trainLanding.unreadable === true)
+    return facts('TRAIN_SOURCE_UNREADABLE', null);
+
+  const command = async (action, payload = {}) => {
+    live();
+    if (sourceStop && ['batch_reserve', 'landing_prepare', 'landing_send'].includes(action)) fail(sourceStop);
+    if (action !== 'work_pending' && action !== 'batch_read') fx.n++;
+    const reply = await train.command({ protocol_version: TRAIN_PROTOCOL_VERSION, action, repository_id: scope.repositoryId,
+      target_branch: scope.targetBranch, source_manifest_sha256: job.sourceManifestSha256, ...payload });
+    return reply?.result ?? reply;
+  };
+  const idle = () => facts('NO_FRONT', false);
+  const waiting = () => facts('TRAIN_FRONT_BATCH_RUNNING');
+  const pendingWork = async () => {
+    const pending = await command('work_pending');
+    if (pending?.status !== 'ok' || !Array.isArray(pending.work) || pending.work.length > 32
+      || !Array.isArray(pending.queue) || pending.queue.length > RIDER_MAX_READS
+      || typeof pending.active_batch !== 'boolean'
+      || !Number.isSafeInteger(pending.batch_max) || pending.batch_max < 1 || pending.batch_max > BATCH_MAX_LIMIT
+      || typeof pending.policy_version !== 'string' || !pending.policy_version)
+      fail('TRAIN_SOURCE_UNREADABLE');
+    held = Array.isArray(pending.held) ? pending.held.slice(0, 20).filter(h => Number.isSafeInteger(h?.pr))
+      .map(h => ({ pr: h.pr, headSha: h.headSha ?? null, hardDeadlineAt: h.hardDeadlineAt ?? null })) : [];
+    if (Object.hasOwn(pending, 'holder_package')) {
+      holderPackage = pending.holder_package;
+      if (!Array.isArray(pending.fleet_nodes)) fail('TRAIN_SOURCE_UNREADABLE');
+      fleetNodes = pending.fleet_nodes.slice(0, 64).map(row => ({
+        node: row.node?.name ?? row.agent_name ?? null, state: row.node?.state ?? null,
+        sourceManifestSha256: row.node?.ci_source_manifest_sha256 ?? null, lastHeartbeatAt: row.node?.last_heartbeat_at ?? null,
+        ...(row.node?.package ? { package: row.node.package } : {}),
+      }));
+      nodesDropped = pending.fleet_nodes.length - fleetNodes.length;
+      sourceStop = sealedHolderStop(holderPackage, job.sourceManifestSha256);
+    }
+    return pending;
+  };
+  try {
+    let pending = await pendingWork();
+    onDuty = holderPackage?.refusal !== 'admission_binding_required';
+    if (sourceStop && !pending.active_batch && !pending.work.some(w => w.reconcile === true)) return facts(sourceStop);
+    const read = await readMainRules(github, executorAppId);
+    const checks = read.rules.filter(rule => rule.type === 'required_status_checks');
+    if (!checks.length || !checks.every(rule => typeof rule.parameters?.strict_required_status_checks_policy === 'boolean'))
+      return facts('TRAIN_SOURCE_UNREADABLE');
+    rules = { strict: checks.some(rule => rule.parameters.strict_required_status_checks_policy), mergeOnly: false };
+    if (!rules.strict) return facts('TRAIN_STRICT_OFF');
+    appScans = appScansPinned(read.rules, executorAppId);
+    route = await (train.readRoute ?? readLandingRoute)({ github, appId: executorAppId, rules: read.rules });
+    if (route?.route !== 'push') return facts('TRAIN_SOURCE_UNREADABLE');
+    if (!pending.active_batch && pending.work.length === 0 && pending.queue.length === 0)
+      return pending.more_work === true ? waiting() : idle();
+    mainSha = (await github.readBranchHead('main')).sha;
+    if (!SHA.test(mainSha ?? '')) { mainSha = null; return facts('TRAIN_SOURCE_UNREADABLE'); }
+    // S6：给队列前 10 项续租（在批成员在下面取到批之后续）。
+    if (typeof train.keepMember === 'function') {
+      for (const row of pending.queue.slice(0, 10)) {
+        const [member] = sharedTrainMembers([row]) ?? [];
+        if (member) await train.keepMember(member);
+      }
+    }
+
+    const max = Math.min(effectiveBatchMax(trainLanding), pending.batch_max);
+    const policyVersion = pending.policy_version;
+    // A batch's key holds the source the server keyed it by: for a node its own (the server refuses any other); for the train tick
+    // (train.sharedBatchSource) the server's configured source, the same whatever code the tick runs, so any code takes over any open
+    // batch (the rescue tick takes the batch the broken code left).
+    const sourceOf = batch => (train.sharedBatchSource === true && HASH.test(batch?.sourceSha256 ?? '') ? batch.sourceSha256 : job.sourceManifestSha256);
+    const batchKey = (baseSha, members, batch) => trainBatchKey({ ...scope, baseSha, members,
+      sourceSha256: sourceOf(batch), policyVersion });
+    const reconcile = pending.work.find(item => item.reconcile === true && item.action !== 'batch_acquire');
+    if (reconcile && typeof train.resumeHead === 'function') { fx.n++; await train.resumeHead(reconcile); return waiting(); }
+    const dueBatches = pending.work.filter(item => item.action === 'batch_acquire');
+    const receiveMax = trainLanding.batchChain === true ? BATCH_MAX_LIMIT : 1;
+    const seenBatches = new Set();
+    while (dueBatches.length) {
+      const dueBatch = dueBatches.shift();
+      if (!HASH.test(dueBatch.batchId ?? '') || !Number.isSafeInteger(dueBatch.member_count)
+        || dueBatch.member_count < 1 || dueBatch.member_count > receiveMax || seenBatches.has(dueBatch.batchId)) continue;
+      seenBatches.add(dueBatch.batchId);
+      const batch = await command('batch_acquire', { batchId: dueBatch.batchId });
+      if (!(batch?.batchId === dueBatch.batchId && batch?.generation > 0)) continue;
+      if (typeof train.keepMember === 'function') for (const member of sharedTrainMembers(batch.members) ?? []) await train.keepMember(member);
+      await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command,
+        policyVersion: pending.policy_version, clock, live, fx, ready: batch => {
+          const [front] = batch.members;
+          openFrontBatch = { pr: front.pr, headSha: front.headSha, claimId: front.claimId, baseSha: batch.baseSha,
+            testSha: batch.testSha, testTree: batch.treeSha, since: isoOf(clock()), attempt: 1,
+            ...(batch.members.length > 1 ? { members: batch.members.map(({ pr, headSha }) => ({ pr, headSha })) } : {}) };
+        } });
+      if (openFrontBatch) return facts('OPEN_FRONT_BATCH');
+      const refreshed = await pendingWork();
+      if (refreshed.policy_version !== policyVersion) return waiting();
+      // 项 A（PLAN-train-f-leftovers-20261203）：循环后按最后一次读到的待办走，不再凡有进展就收手。前批在这一步结清（落地收尾、
+      // 作废、踢出）时 active_batch 已为假，同一次调用接着组下一批；批仍未结（发起重跑、重跑读不到、推暂存前 main 已动）时
+      // active_batch 仍为真，照旧等待。
+      pending = refreshed;
+      dueBatches.push(...refreshed.work.filter(item => item.action === 'batch_acquire' && !seenBatches.has(item.batchId)));
+    }
+    const firstQueue = pending.work.find(item => item.action === 'merge_queue_join');
+    if (firstQueue) {
+      await evaluateSharedQueue({ item: firstQueue, job, github, admission, train, command, live, clock });
+      if (pending.active_batch) return waiting();
+      pending = await pendingWork();
+      if (pending.policy_version !== policyVersion) return waiting();
+    }
+    if (holderPackage?.drainNewBatch === true) return waiting();
+    // 叠批块 1（PLAN-train-overlap-batch-20261203 §3，乙′）：有批在跑也核队里的成员，只是不组批。这是提前量，不是放行判定：
+    // 出错只能不做，不让这一拍变红（批照常由上面的循环推进）。
+    if (pending.active_batch && pending.queue.length)
+      await checkQueueBehindBatch({ pending, command, job, github, train, mainSha, fx }).catch(() => {});
+    if (pending.active_batch || !pending.queue.length)
+      return pending.active_batch || pending.work.length || pending.more_work === true ? waiting() : idle();
+    if (typeof train.stageBatch !== 'function' || typeof train.inspectBatch !== 'function') return facts('TRAIN_SOURCE_UNREADABLE');
+    const ordered = [...pending.queue].sort((a, b) => a.position - b.position || a.sequence - b.sequence);
+    if (ordered[0]?.position !== 1 || !ordered.every(row => Number.isSafeInteger(row.position) && row.position > 0
+      && Number.isSafeInteger(row.sequence) && row.sequence >= 0)) return waiting();
+    const ready = [];
+    // 叠批块 2（PLAN-train-overlap-batch-20261203 §3，丙）：本批已收成员改的受保护文件。
+    const takenProtected = new Set();
+    for (const row of ordered.slice(0, max)) {
+      const [member] = sharedTrainMembers([row]) ?? [];
+      if (!member || ready.some(m => m.pr === member.pr || m.headSha === member.headSha)) break;
+      if (row.solo === true && ready.length) break;
+      const observation = await observeSharedMember({ member, job, github, train, baseSha: mainSha, boarding: true });
+      // E2 (PLAN-pr-to-merge-latency-20261202 §2): a member still waiting at the gate, or judged red on it, stays in the queue and
+      // is skipped this tick: not in this batch, never returned, the batch keeps forming behind it.
+      if (observation.boarding) continue;
+      if (observation.reason) {
+        if (typeof train.returnMember === 'function') { fx.n++; await train.returnMember({ member, baseSha: mainSha, reason: observation.reason }); }
+        return waiting();
+      }
+      if (!observation.ready) break;
+      // 丙：受保护层成员不再一进批就截断。观察结果带受保护路径数组时（托管路线），与本批已收成员的受保护路径不相交就继续收；
+      // 相交的留队、不退回（跳过它，后面的照收）。合成后的逐文件核对（processSharedBatch 的 protectedFilesChanged）照旧兜底。
+      // 不带路径数组的（节点路线）照旧：受保护成员进批即截断。
+      const protectedPaths = Array.isArray(observation.protectedPaths) ? observation.protectedPaths : null;
+      if (protectedPaths?.some(file => takenProtected.has(file))) continue;
+      ready.push(member);
+      for (const file of protectedPaths ?? []) takenProtected.add(file);
+      if (row.solo === true || observation.protectedLayer === true && protectedPaths === null) break;
+    }
+    if (!ready.length || (await github.readBranchHead('main')).sha !== mainSha) return waiting();
+    const batch = await command('batch_reserve', { baseSha: mainSha, members: ready });
+    if (batch?.batchId === batchKey(mainSha, ready, batch) && batch?.state === 'forming') {
+      await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion: pending.policy_version,
+        clock, live, fx });
+    } else if (batch?.status === 'rejected' && batch.error_code !== 'ci_head_lease_held') {
+      // 任务 92483ad3（PLAN-train-head-rank-stall-20261203 §3.2）：组批被拒不是“在等”，这一拍带原因判红（入口 hostedTickFailure）。
+      // 有别的未结批（ci_head_lease_held）才是等待。名次规则改对之后（M/20261204010000）只剩竞态偶发，下一拍重读待办即自愈。
+      fx.stall = `TRAIN_BATCH_RESERVE_REJECTED:${batch.error_code ?? batch.reason ?? 'unknown'}`;
+    }
+    return waiting();
+  } catch (error) {
+    // 每次写入都绑定稳定的 Native 对象。回复丢失后，下轮先签名读回。
+    const out = facts('TRAIN_SOURCE_UNREADABLE');
+    const reason = typeof error?.code === 'string' ? error.code
+      : typeof error?.message === 'string' ? error.message : 'TRAIN_SOURCE_UNREADABLE';
+    return { ...out, facts: { ...out.facts, reason } };
+  }
+}
+
+// Before evaluating S, register only the uniquely observed original runs and
+// reconcile recovery by reading the authorized actor's new attempt and its jobs.
+async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID) {
+  const { testSha, checksPolicyVersion: policyVersion } = batch;
+  if (!Array.isArray(batch.requiredRuns) || !Array.isArray(batch.requiredRunRecovery)) return batch;
+  const handle = batchHandle(batch);
+  const { rules } = await readMainRules(github, executorAppId);
+  const required = new Set(rules.filter(rule => rule.type === 'required_status_checks')
+    .flatMap(rule => rule.parameters.required_status_checks).filter(c => c.integration_id === ACTIONS_APP_ID).map(c => c.context));
+  const { complete, checks } = await github.readChecks(testSha);
+  if (!complete || !Array.isArray(checks)) return batch;
+  function observedJob(job) {
+    return required.has(job.name) && runsOfRequired(checks, { context: job.name, pin: ACTIONS_APP_ID }, testSha)
+      .some(check => check.id === job.checkRunId);
+  }
+  const settle = async view => {
+    for (const repair of view.requiredRunRecovery ?? []) {
+      if (!['sent', 'unknown'].includes(repair.state)) continue;
+      const old = (view.requiredRuns ?? []).filter(row => row.runId === repair.runId && row.attempt === repair.attempt - 1);
+      if (!old.length || !Object.hasOwn(TRAIN_STAGING_WORKFLOWS, old[0].platform)) continue;
+      const observed = await github.readTrainRun({ ...repair, testSha, workflow: TRAIN_STAGING_WORKFLOWS[old[0].platform] }).catch(() => null);
+      if (observed?.triggeringActorId !== repair.actorId) continue;
+      const jobs = observed.jobs.filter(job => observedJob(job) && old.some(row => row.checkName === job.name));
+      if (jobs.length !== old.length) continue;
+      await write('required_run_recovery_observe', { ...handle, runId: repair.runId, attempt: repair.attempt, actorId: repair.actorId, testSha,
+        jobs: jobs.map(job => ({ checkName: job.name, checkRunId: job.checkRunId })) });
+    }
+  };
+  await settle(batch);
+  let adopted = false;
+  for (const [platform, workflow] of Object.entries(TRAIN_STAGING_WORKFLOWS)) {
+    const prior = batch.requiredRuns.filter(run => run.platform === platform);
+    if (prior.some(run => run.attempt !== 1) || batch.requiredRunRecovery.some(repair => prior.some(run => run.runId === repair.runId))) continue;
+    const runId = prior[0]?.runId ?? await github.readTrainStagingRun({ testSha, workflow }).catch(() => null);
+    if (!Number.isSafeInteger(runId) || runId < 1) continue;
+    let unconfirmed = false;
+    const observed = await github.readTrainRun({ runId, attempt: 1, testSha, workflow })
+      .catch(error => { unconfirmed = error?.code === 'train_run_unconfirmed'; return null; });
+    // V0（PLAN-train-verdict-on-pr-20261203 §1.3，12-03 #1482）：登记的第 1 次尝试已不是当前尝试而服务端没有重跑记录——重跑发出了、
+    // 当拍没读到新尝试、没登记上。当前尝试是 github-actions[bot] 触发的第 2 次即补登记，同拍接着观察它；否则裁决永远读成 pending。
+    if (unconfirmed && prior.length) {
+      const reply = await adoptLandedRerun({ write, github, handle, batch, run: prior[0] });
+      adopted = reply !== null && reply !== 'waiting' || adopted;
+      continue;
+    }
+    if (!Number.isSafeInteger(observed?.actorId) || observed.actorId < 1) continue;
+    for (const job of observed.jobs.filter(observedJob)) {
+      if (prior.some(run => run.checkName === job.name)) continue;
+      await write('required_run_register', { ...handle, run: { testSha, policyVersion, platform, workflow, runId, attempt: 1,
+        actorId: observed.actorId, event: 'push', ref: 'refs/heads/clued-train/staging',
+        checkName: job.name, checkRunId: job.checkRunId, appId: ACTIONS_APP_ID } });
+    }
+  }
+  const current = view => view?.batchId === batch.batchId && view.generation === batch.generation && view.testSha === testSha;
+  if (adopted) {
+    const view = await write('batch_read', { batchId: batch.batchId });
+    if (current(view)) await settle(view);
+  }
+  const result = await write('batch_read', { batchId: batch.batchId });
+  return current(result) ? result : batch;
+}
+
+// The shared train's ports over one transport, the same for every executor: a node's resident (main below) and the hosted
+// train entry (scripts/ci/clued-train-hosted.mjs) call it; only the transport, the App the ports act as and verifyMember differ.
+export function sharedTrainRuntime({ transport, batchEffects, admission, github, job, live, executorAppId = APP_ID }) {
+  if (transport == null) return transport;
+  const command = payload => transport.command({ ...payload, scope: transport.scope.contextKey, repository: job.repo });
+  const write = async (action, payload) => {
+    live();
+    const reply = await command({ action, protocol_version: TRAIN_PROTOCOL_VERSION,
+      repository_id: transport.scope.repositoryId, target_branch: transport.scope.targetBranch,
+      source_manifest_sha256: job.sourceManifestSha256, ...payload });
+    return reply?.result ?? reply;
+  };
+  return {
+    ...batchEffects, protocolVersion: transport.protocolVersion, scope: transport.scope, command,
+    observeRequiredRuns: batch => observeRequiredRuns(batch, github, write, executorAppId),
+    async verifyMember({ member, pull, baseSha }) {
+      if (typeof batchEffects?.verifyMember === 'function') return batchEffects.verifyMember({ member, pull, baseSha });
+      const candidate = makeJobV2({ repo: job.repo, pr: member.pr, headSha: member.headSha,
+        baseSha: pull.base.sha, testSha: member.headSha, role: 'work-admission',
+        sourceManifestSha256: job.sourceManifestSha256, createdAt: isoOf(Date.now()), attempt: 1 });
+      const packet = await github.readChangedPaths(candidate);
+      const claim = claimGeneration(member);
+      const reply = await admission.evaluatePr(candidate, packet, { batchClaim: claim });
+      let facts;
+      try { facts = factsValid(candidate, packet, reply, 'production', Date.now(), claim); }
+      catch (error) {
+        return ['full_admission_rejected', 'full_admission_claim_changed', 'full_admission_subject_changed'].includes(error?.code)
+          ? { reason: 'PR_NOT_OPEN_OR_CHANGED' } : { ready: false };
+      }
+      if (facts.mode.state === 'frozen') return { ready: false };
+      if (facts.mode.layer === 'protected') {
+        if (!facts.ownerReview?.grantId) return { reason: 'OWNER_REVIEW_REQUIRED' };
+        if (baseSha !== member.headSha) {
+          const comparison = await github.readCompare(baseSha, member.headSha);
+          if (comparison?.status !== 'ahead' || comparison.behindBy !== 0) return { reason: 'FRONT_NEEDS_MAIN_MERGE' };
+        }
+      }
+      return { ready: true, protectedLayer: facts.mode.layer === 'protected' };
+    },
+    // 续租是辅助：任何一步不成只返回，不挡这一拍。
+    async keepMember(member) {
+      try {
+        const grant = await write('queue_action_acquire', { ...queueSubject(member), purpose: 'claim_lease_extend' });
+        if (grant?.status !== 'leased' || !HASH.test(grant.work_key ?? '')) return;
+        const lease = workHandle(grant);
+        try { await write('claim_lease_extend', { ...lease, minutes: 120 }); }
+        finally { await write('work_release', lease); }
+      } catch { /* 出错只能不做 */ }
+    },
+    async returnMember({ member, baseSha, reason }) {
+      const grant = await write('queue_action_acquire', { ...queueSubject(member), purpose: 'merge_slot_return' });
+      if (grant?.status !== 'leased' || !HASH.test(grant.work_key ?? '')) return;
+      const lease = workHandle(grant);
+      try { await write('merge_slot_return', { ...lease, evidence_digest: digest({ member, baseSha, reason }) }); }
+      finally { await write('work_release', lease); }
+    },
+  };
+}
+
+// boarding (戊′, PLAN-cicd-endstate-v3-20261130 §2.2): while the train picks the members of a new batch, a runtime with a boarding
+// gate (train.boardMember: the hosted entry's) judges each open head first, a draft included, so that its one comment lists every
+// unmet condition at once; a head that has not boarded is not composed. { boarding: true } marks the gate's own refusal.
+async function observeSharedMember({ member, job, github, train, baseSha, boarding = false }) {
+  const pull = await github.readPullRequest(member.pr);
+  if (pull?.number !== member.pr) return { ready: false };
+  if (pull.state === 'closed' || pull.state === 'open' && SHA.test(pull.head?.sha ?? '') && pull.head.sha !== member.headSha)
+    return { reason: 'PR_NOT_OPEN_OR_CHANGED' };
+  if (boarding && typeof train.boardMember === 'function' && pull.state === 'open') {
+    const gate = await train.boardMember({ member, pull });
+    if (gate?.ready !== true) return { ready: false, boarding: true, ...(gate?.reason ? { reason: gate.reason } : {}) };
+  }
+  // 块 B′ ③：已在批里的成员（非上车）转回草稿或改了目标分支：这批里它落不了地，带原因作废（PR_NOT_OPEN_OR_CHANGED，成员留队；
+  // 草稿在上车门被跳过）。修前它只得 ready:false，批永远停在 waiting_checks。读不全的形状仍按未就绪等下一拍。
+  if (!boarding && pull.state === 'open' && (pull.draft === true || typeof pull.base?.ref === 'string' && pull.base.ref !== 'main'))
+    return { reason: 'PR_NOT_OPEN_OR_CHANGED' };
+  if (!eligibleBindingPull(pull, job.repo) || pull.base?.repo?.full_name !== job.repo || pull.merged !== false) return { ready: false };
+  if (pull.mergeable === false) return { reason: 'FRONT_NEEDS_MAIN_MERGE' };
+  const decision = await train.verifyMember?.({ member, pull, baseSha });
+  return decision?.ready === true ? { ready: true, protectedLayer: decision.protectedLayer, testMergeSha: pull.merge_commit_sha,
+    ...(Array.isArray(decision.protectedPaths) ? { protectedPaths: decision.protectedPaths } : {}) }
+    : { ready: false, reason: decision?.reason };
+}
+
+// 戊′ (§6 卡点一): a protected member need not contain main's tip; the train composes it and then checks that every protected file it
+// changed is in S exactly as in its head (the Grant approved that head's content). -> the files that differ.
+async function protectedFilesChanged({ github, member, paths, testSha }) {
+  const differ = [];
+  for (const file of paths) {
+    const [atHead, atTest] = await Promise.all([github.readFileBlob(file, member.headSha), github.readFileBlob(file, testSha)]);
+    if (atHead !== atTest) differ.push(file);
+  }
+  return differ;
+}
+
+// 叠批块 1（乙′）：有批在跑时，对队里不在任何未结批里的成员做与组批时同一套核对（observeSharedMember，上车门在内），
+// 但不调 batch_reserve：
+//   - 上车门不过：缺哪项由入口写进 head 上的 kooyumi-train-status，成员留队（同 E2）；
+//   - PR 已关闭、换了 head、与 main 冲突：当拍退回（同组批时）；
+//   - 受保护文件漂移预判：PR 的测试合并提交（merge_commit_sha）正是 merge(当前 main, head) 时——先核它的第一父等于当前 main、
+//     第二父等于成员 head，不等就不预判——其中某个受保护文件与 head 不同，等到合成也必然退回，当拍就退回（作者从 kooyumi-train-status 的 released 看到）。
+// 未结批的成员从 batch_read 取；任何一个批读不出成员就整段不做（分不清谁在批里时不动任何人）。
+async function checkQueueBehindBatch({ pending, command, job, github, train, mainSha, fx }) {
+  if (typeof train.returnMember !== 'function') return;
+  const batchIds = Array.isArray(pending.active_batch_ids) ? pending.active_batch_ids : [pending.active_batch_id];
+  if (!batchIds.length || !batchIds.every(id => HASH.test(id ?? ''))) return;
+  const riding = new Set();
+  for (const batchId of batchIds) {
+    const batch = await command('batch_read', { batchId });
+    const members = batch?.batchId === batchId ? sharedTrainMembers(batch.members) : null;
+    if (!members) return;
+    for (const member of members) riding.add(member.pr);
+  }
+  const ordered = [...pending.queue].sort((a, b) => a.position - b.position || a.sequence - b.sequence);
+  for (const row of ordered) {
+    const [member] = sharedTrainMembers([row]) ?? [];
+    if (!member || riding.has(member.pr)) continue;
+    const observation = await observeSharedMember({ member, job, github, train, baseSha: mainSha, boarding: true });
+    if (observation.boarding) continue;
+    let reason = observation.reason ?? null, changedFiles = [];
+    if (!reason && observation.ready && observation.protectedPaths?.length && SHA.test(observation.testMergeSha ?? '')) {
+      const testMerge = await github.readGitCommit(observation.testMergeSha);
+      if (testMerge?.parents?.length === 2 && testMerge.parents[0] === mainSha && testMerge.parents[1] === member.headSha) {
+        const files = await protectedFilesChanged({ github, member, paths: observation.protectedPaths, testSha: observation.testMergeSha });
+        if (files.length) { reason = 'FRONT_NEEDS_MAIN_MERGE'; changedFiles = files; }
+      }
+    }
+    if (!reason) continue;
+    // merge_slot_return 的请求只带摘要（服务端入参白名单不收文件名），文件清单走运行时自己的本地端口（托管入口的 noteReturn，
+    // 拍末对账写进 kooyumi-train-status 的 released）；没有这个端口或它出错都只是不带文件名，不挡退回。
+    if (changedFiles.length && typeof train.noteReturn === 'function')
+      try { train.noteReturn({ member, reason, changedFiles: changedFiles.slice(0, 50) }); } catch { /* 只是显示 */ }
+    fx.n++;
+    await train.returnMember({ member, baseSha: mainSha, reason });
+  }
+}
+
+// 己″ (PLAN-cicd-endstate-v3-20261130 §2.2): a failed batch is split into its first and second halves, in member order. The server's
+// batch_bisect already creates both child rows; this pure split gives the client the same two member lists to verify them.
+export const parallelBisectMembers = members => {
+  const size = Math.ceil(members.length / 2);
+  return { prefix: members.slice(0, size), suffix: members.slice(size) };
+};
+
+// The failed required run that is still on its first attempt and has no recovery row yet: the one the train re-runs once (己″ ②).
+// 已发出、还没 settled 的恢复（sent/unknown）对应的那一次 attempt 仍在排队或在跑 → true（不作废）。那一次 attempt 已结束，
+// 或运行已不是它（被别的 attempt 取代、对不上）→ false（可作废）。读不到（网络等）按在跑，下一拍再看。
+async function recoveryRunInFlight({ github, batch }) {
+  if (typeof github?.readTrainRun !== 'function') return false;
+  for (const repair of batch.requiredRunRecovery ?? []) {
+    if (!['sent', 'unknown'].includes(repair.state)) continue;
+    const old = (batch.requiredRuns ?? []).find(row => row.runId === repair.runId);
+    if (!old || !Object.hasOwn(TRAIN_STAGING_WORKFLOWS, old.platform)) continue;
+    try {
+      const run = await github.readTrainRun({ runId: repair.runId, attempt: repair.attempt, testSha: batch.testSha,
+        workflow: TRAIN_STAGING_WORKFLOWS[old.platform] });
+      if (RUN_IN_FLIGHT.includes(run?.status)) return true;
+    } catch (error) {
+      if (!['train_run_unconfirmed', 'train_jobs_unconfirmed', 'train_job_unconfirmed', 'invalid_train_run'].includes(error?.code)) return true;
+    }
+  }
+  return false;
+}
+
+export function requiredRunForRetry({ requiredRuns, requiredRunRecovery, terminal }) {
+  const run = (requiredRuns ?? []).find(candidate => candidate.runId === terminal?.runId && candidate.attempt === terminal?.attempt
+    && candidate.checkName === terminal?.checkName && candidate.platform === terminal?.platform);
+  if (!run || run.attempt !== 1) return null;
+  if ((requiredRunRecovery ?? []).some(repair => repair.runId === run.runId && repair.attempt === run.attempt + 1)) return null;
+  return run;
+}
+
+// Verifies the server's parallel batch_bisect reply against the local member split (己″ ①): the prefix view is the first half and the
+// sibling the second half, both children of the batch that just failed.
+export function parallelBisectResult({ split, members, baseSha, batch, batchKey }) {
+  const { prefix, suffix } = parallelBisectMembers(members);
+  if (split?.state !== 'forming' || split.parentBatchId !== batch.batchId
+    || split.batchId !== batchKey(baseSha, prefix, batch) || digest(split.members) !== digest(prefix)
+    || split.sibling?.state !== 'forming' || split.sibling.parentBatchId !== batch.batchId
+    || split.sibling.batchId !== batchKey(baseSha, suffix, batch) || digest(split.sibling.members) !== digest(suffix)) return null;
+  return { prefix: split, suffix: split.sibling };
+}
+
+// A re-run of the failed jobs that landed while the server has no recovery row for it (the reply was unclear, or the new attempt
+// could not be read yet when it was sent): the registered attempt is no longer current and the next one was triggered by
+// github-actions[bot] (the workflow's own token, ours). Reserve+send its recovery row -> the send reply; any other shape -> null.
+// 返修 R3：读第 2 次尝试出错（网络等）只是这一拍没读到 → 'waiting'，下一拍再读；只有读到了而它不是 bot 触发的那一次 → null（作废）。
+async function adoptLandedRerun({ write, github, handle, batch, run }) {
+  const attempt = run.attempt + 1;
+  let retried;
+  try {
+    retried = await github.readTrainRun({ runId: run.runId, attempt, testSha: batch.testSha, workflow: TRAIN_STAGING_WORKFLOWS[run.platform] });
+  } catch { return 'waiting'; }
+  if (retried?.runAttempt !== attempt || retried.triggeringActorId !== GITHUB_ACTIONS_BOT_ID) return null;
+  const row = { ...handle, runId: run.runId, attempt, actorId: GITHUB_ACTIONS_BOT_ID, testSha: batch.testSha };
+  await write('required_run_recovery_reserve', row);
+  return write('required_run_recovery_send', row);
+}
+
+// 己″ 批级重试 (PLAN-ji2-gaps-20261201 §1): read the failed run's current attempt, re-run its failed jobs once via the workflow's
+// Actions token, then reserve+send the recovery row with the re-run's triggering actor (github-actions[bot]). A 4xx refusal that left
+// the run on attempt 1 means "no retry this batch": the caller bisects or kicks it out. Anything unclear is thrown and read again next tick.
+export async function recoverRequiredRun({ command, github, handle, batch, run }) {
+  const attempt = run.attempt + 1;
+  const workflow = TRAIN_STAGING_WORKFLOWS[run.platform];
+  const read = target => github.readTrainRun({ runId: run.runId, attempt: target, testSha: batch.testSha, workflow });
+  let observed;
+  try {
+    observed = await read(run.attempt);
+  } catch (error) {
+    if (error?.code !== 'train_run_unconfirmed') throw error;
+    // The original attempt is no longer current: the previous tick's rerun landed despite the unclear reply. Complete it if it was ours.
+    return await adoptLandedRerun({ write: command, github, handle, batch, run }) ?? 'undetermined';
+  }
+  if (observed?.runAttempt !== run.attempt || observed?.status !== 'completed') return 'waiting';
+  try {
+    await github.rerunTrainRun({ runId: run.runId });
+  } catch (error) {
+    if (!/^github_http_4\d\d$/.test(error?.code ?? '')) throw error;
+    const still = await read(run.attempt).catch(() => null);
+    if (still?.runAttempt === run.attempt) return 'refused';
+    throw error;
+  }
+  let retried;
+  try {
+    retried = await read(attempt);
+  } catch (error) {
+    // V0（12-03 #1482）：重跑已发出，GitHub 还没切到新一次尝试（或它的作业还列不全）。这一拍按“等待”收住，不抛；
+    // 下一拍 observeRequiredRuns 见登记的尝试已不是当前尝试，补登记（adoptLandedRerun）。
+    if (['train_run_unconfirmed', 'train_jobs_unconfirmed'].includes(error?.code)) return 'waiting';
+    throw error;
+  }
+  if (retried?.runAttempt !== attempt || !Number.isSafeInteger(retried.triggeringActorId) || retried.triggeringActorId < 1) return 'waiting';
+  await command('required_run_recovery_reserve', { ...handle, runId: run.runId, attempt, actorId: retried.triggeringActorId,
+    testSha: batch.testSha });
+  return command('required_run_recovery_send', { ...handle, runId: run.runId, attempt, actorId: retried.triggeringActorId,
+    testSha: batch.testSha });
+}
+
+// 块 B′：inspectBatch 的结果必须读得出是哪一种。pending 只有两种合法形状——带布尔 inFlight（在跑 / 都已结束而没有结论），或带
+// 等待原因码（观察未齐，TRAIN_CHECKS_WAITING）；void 带作废原因。别的形状读不出该等还是该处理，不许当等待静默放过：抛错，这一拍判红。
+const INSPECTION_VOID_REASONS = Object.freeze(['TRAIN_CHAIN_MISMATCH']);
+function inspection(result) {
+  if (result?.state === 'ready' || result?.state === 'failed') return result;
+  if (result?.state === 'void' && INSPECTION_VOID_REASONS.includes(result.reason)) return result;
+  if (result?.state === 'pending' && (typeof result.inFlight === 'boolean' || TRAIN_CHECKS_WAITING.includes(result.waiting))
+    && (result.unsettled === undefined || Array.isArray(result.unsettled))) return result;
+  fail('TRAIN_CHECK_PENDING_UNSHAPED');
+}
+
+// K10 / A2 (PLAN-pr-to-merge-latency-20261202 §2): a single member located red on S (the end of a bisection, or a batch of one) is
+// handed to train.noteEscape, which decides from the checks it already reads whether affected-tests was green on that head (an
+// affected_escape, scripts/ci/clued-train-flaky.mjs#affectedEscape). Bookkeeping only: it runs after the kick-out was sent and an
+// error or a missing port just means nothing is recorded; it never blocks the tick.
+export async function noteAffectedEscape(train, info) {
+  if (typeof train?.noteEscape !== 'function') return false;
+  try { await train.noteEscape(info); return true; } catch { return false; }
+}
+
+async function processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion, clock, live, fx, ready }) {
+  const members = sharedTrainMembers(batch.members);
+  const alive = () => { live(); return Date.parse(batch.expiresAt) > clock(); };
+  if (!members || !SHA.test(batch.baseSha ?? '') || !Number.isSafeInteger(batch.generation) || batch.generation < 1
+    || batch.batchId !== batchKey(batch.baseSha, members, batch) || !alive()) return false;
+  const handle = batchHandle(batch);
+  const cleanup = (reason, member, extra = {}) => command('batch_cleanup', { ...handle, reason, observedBaseSha: mainSha,
+    ...(member ? { blockedMember: member } : {}), ...extra });
+  try {
+    if (batch.state !== 'forming') {
+      const chain = await readBatchChain({ readGitCommit: sha => github.readGitCommit(sha), baseSha: batch.baseSha,
+        heads: members.map(m => m.headSha), testSha: batch.testSha, steps: batch.steps?.map(step => step.sha) ?? [] });
+      if (!alive()) return false;
+      if (!chain.ok || chain.tree !== batch.treeSha || batch.checksPolicyVersion !== policyVersion) {
+        await cleanup('TRAIN_CHAIN_MISMATCH');
+        return true;
+      }
+    }
+    // 即使基线或成员 head 已变，仍先核对在途写和落地回执。
+    if (batch.state === 'landed' || batch.landingState || ['sent', 'unknown'].includes(batch.stagingState)) {
+      if (typeof train.reconcileBatch === 'function') { fx.n++; await train.reconcileBatch(batch); }
+      return true;
+    }
+    // forming/sealed 的子批 base 已不是当前 main：直接改基（服务端建后继）；顶层批照旧 RESIDENT_BASE_MOVED 回队列。
+    if (batch.state !== 'waiting_checks' && batch.baseSha !== mainSha) {
+      await cleanup('RESIDENT_BASE_MOVED');
+      return true;
+    }
+    let testMergeSha;
+    const protectedOf = [];
+    for (const member of members) {
+      const observation = await observeSharedMember({ member, job, github, train, baseSha: mainSha });
+      if (observation.reason) {
+        await cleanup(observation.reason, member);
+        return true;
+      }
+      if (!observation.ready) return false;
+      testMergeSha = observation.testMergeSha;
+      if (observation.protectedPaths?.length) protectedOf.push({ member, paths: observation.protectedPaths });
+    }
+    if (!alive()) return false;
+    if (batch.state === 'waiting_checks') {
+      if (batch.stagingState !== 'settled' || typeof train.inspectBatch !== 'function') return false;
+      fx.n++;
+      const observed = typeof train.observeRequiredRuns === 'function' ? await train.observeRequiredRuns(batch) : batch;
+      const result = inspection(await train.inspectBatch(observed));
+      const checkStarted = Date.parse(observed.checksStartedAt ?? '');
+      // 裁决读出这批的记录与批对不上（登记的运行坏了、S 读不成 S）：带原因作废，成员留队，下一拍按原次序重组。
+      if (result.state === 'void') {
+        await cleanup(result.reason);
+        return true;
+      }
+      // 块 B′（PLAN-train-f-leftovers-20261203 B）：运行都已结束（inFlight === false）、没有结论、没有在跑的重跑，一条规则当拍处理：
+      // 还没重跑过 → 重跑一个终态非 success 的必需运行一次（inspectBatch 的 unsettled：cancelled/timed_out 等、无终结步骤的 failure、
+      // 原生作业对不上，都在里面）；已重跑过（恢复记录在：那一次也结束了仍没有结论，12-02 #1469 的形状）或无可重跑（都已不在第 1 次
+      // 尝试、只有别的 App 的检查、GitHub 拒绝重跑、登记的尝试已被不是我们发起的尝试取代）→ 立即按“未定”作废，成员留队。
+      // base 已移而未重跑过的照下面 RESIDENT_BASE_MOVED 改基/回队，不为旧 S 重跑（白花 runner 分钟）。
+      const runEvidence = typeof train.observeRequiredRuns === 'function'
+        ? { requiredRunsSha256: observed.requiredRunsSha256, terminal: result?.terminal } : {};
+      // 块 C（PLAN-train-missing-file-undetermined-20261203 §3 缺陷 2，服务端契约按块 B）：批视图 priorUndetermined 为真
+      // （服务端按（PR, head）记一笔“无结论”）时不进重跑循环，直接按红收敛——多成员发带无结论标记的 batch_bisect
+      // （载荷 undetermined: true），回复照终结红的 parallelBisectResult 核对；单成员发 batch_cleanup
+      // TRAIN_CHECK_UNDETERMINED_REPEATED 踢出（服务端处理同 TRAIN_LANDING_CHECK_FAILED：merge_slot_touch 记 failed）。
+      // 第二次不重跑，本批没有恢复记录（块 C 用例 1 证明），不受“未结恢复记录拒证据”影响。视图没有这个字段（旧服务端）照旧。
+      const convergeUndetermined = async () => {
+        if (members.length > 1) {
+          // 服务端 batch_bisect 照旧要 evidence_digest（块 B 只换 terminal 那条守卫）：无结论没有终结证据，摘要取本批无结论的事实。
+          const split = await command('batch_bisect', { ...handle, testSha: batch.testSha, undetermined: true,
+            evidence_digest: digest({ undetermined: true, batchId: handle.batchId ?? null, testSha: batch.testSha, members }), ...runEvidence });
+          if (!parallelBisectResult({ split, members, baseSha: batch.baseSha, batch, batchKey })) return true;
+        } else {
+          await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED_REPEATED', observedBaseSha: batch.baseSha,
+            testSha: batch.testSha, hard_cap_minutes: job.slotHardCapMinutes, ...runEvidence });
+        }
+        return true;
+      };
+      if (result.state === 'pending' && result.inFlight === false && !await recoveryRunInFlight({ github, batch: observed })) {
+        const retried = observed.requiredRunRecovery?.length > 0;
+        if (observed.priorUndetermined === true || retried || batch.baseSha === mainSha) {
+          if (observed.priorUndetermined === true) return await convergeUndetermined();
+          if (!retried) for (const terminal of result.unsettled ?? []) {
+            const rerun = requiredRunForRetry({ requiredRuns: observed.requiredRuns,
+              requiredRunRecovery: observed.requiredRunRecovery, terminal });
+            if (!rerun) continue;
+            const retry = await recoverRequiredRun({ command, github, handle, batch, run: rerun });
+            if (retry === 'refused' || retry === 'undetermined') break;
+            return true;
+          }
+          await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED', observedBaseSha: mainSha });
+          return true;
+        }
+      }
+      // 60 分钟只留给“S 上有必需名一直没有运行”（运行始终没创建：waiting 'runs_missing'）。还在跑的不设列车侧时限（由工作流自己的
+      // 作业超时结束它）；终结红的裁决不在此作废（下面 failed 分支当拍拆/踢）。
+      // 未结的重跑记录在时一律等（含终结红）：服务端 ci_train_failure_evidence_v1 不收有未结恢复记录的批的拆/踢证据。
+      if (result.state === 'pending' && result.waiting === 'runs_missing' && Number.isFinite(checkStarted)
+        && clock() - checkStarted > TRAIN_CHECK_UNDETERMINED_AFTER_MS) {
+        if (observed.priorUndetermined === true) return await convergeUndetermined();
+        await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED', observedBaseSha: mainSha });
+        return true;
+      }
+      if (observed.requiredRunRecovery?.length) return false;
+      const baseMoved = batch.baseSha !== mainSha;
+      if (result?.state === 'failed' && result.testSha === batch.testSha && result.policyVersion === policyVersion
+        && HASH.test(result.evidenceDigest ?? '') && alive()) {
+        // 红的裁决先于 base 移没移：失败证据在旧 base 上依然成立。R4（PLAN-train-fail-fast-20261203 第 3 节）：终结红是作业内已整条
+        // 再跑确认过的测试真红，不再做批级重跑，当拍处理——单成员踢出、多成员二分，不管运行有没有结束。
+        // F2：也不管另一个平台登记了没有（暂存批分片 fail-fast，失败组的汇总作业先出结论、另一平台还只有分片在跑）：
+        // 服务端失败证据 ci_train_failure_evidence_v1 不要求两个平台都已登记，只有落地要求。
+        if (members.length > 1) {
+          const split = await command('batch_bisect', { ...handle, testSha: batch.testSha, evidence_digest: result.evidenceDigest, ...runEvidence });
+          const parallel = parallelBisectResult({ split, members, baseSha: batch.baseSha, batch, batchKey });
+          if (!parallel) return true;
+        } else {
+          const cleaned = await command('batch_cleanup', { ...handle, reason: 'TRAIN_LANDING_CHECK_FAILED', observedBaseSha: batch.baseSha,
+            testSha: batch.testSha, evidence_digest: result.evidenceDigest, hard_cap_minutes: job.slotHardCapMinutes, ...runEvidence });
+          if (cleaned?.status !== 'rejected') await noteAffectedEscape(train, { member: members[0], testSha: batch.testSha, evidenceDigest: result.evidenceDigest });
+        }
+        return true;
+      }
+      if (result?.state === 'ready' && alive() && !baseMoved && (await github.readBranchHead('main')).sha === batch.baseSha) {
+        ready?.(batch);
+        return true;
+      }
+      // 绿或未出结论，base 已不是当前 main：子批改基（服务端建后继），顶层批照旧 RESIDENT_BASE_MOVED 回队列。
+      if (baseMoved) {
+        await cleanup('RESIDENT_BASE_MOVED');
+        return true;
+      }
+      // 没有“无声停住”（PLAN-cicd-endstate-v3-20261130 第 285 行）：这一拍最终没前进，S 上有必需名一直没有运行（只有 60 分钟那条能
+      // 结它），又读不出未定时钟（checksStartedAt 缺失），作废那一拍永远来不了 → 记 reason，入口判红。在跑与观察未齐属于等待，不判红。
+      if (result.state === 'pending' && result.waiting === 'runs_missing' && !Number.isFinite(checkStarted))
+        fx.stall = 'TRAIN_CHECK_UNDETERMINED_CLOCK_MISSING';
+      return false;
+    }
+    let sealed = batch;
+    if (batch.state === 'forming') {
+      const built = await formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx });
+      if (built?.conflict) {
+        await cleanup('FRONT_NEEDS_MAIN_MERGE', built.conflict);
+        return true;
+      }
+      if (!alive()) return false;
+      if ((await github.readBranchHead('main')).sha !== mainSha) return false;
+      if (!built) {
+        await cleanup('TRAIN_CHAIN_MISMATCH');
+        return true;
+      }
+      // 戊′ (§6 卡点一): a protected file changed on main since the member's base is in S otherwise than in the head its Grant
+      // approved: that member goes back with the files named; the others stay queued for the next batch.
+      for (const { member, paths } of protectedOf) {
+        const files = await protectedFilesChanged({ github, member, paths, testSha: built.testSha });
+        if (!files.length) continue;
+        await cleanup('FRONT_NEEDS_MAIN_MERGE', member, { changedFiles: files.slice(0, 50) });
+        return true;
+      }
+      for (const member of members) {
+        const observed = await github.readPullRequest(member.pr);
+        if (!eligibleBindingPull(observed, job.repo) || observed.number !== member.pr || observed.head.sha !== member.headSha) {
+          await cleanup('PR_NOT_OPEN_OR_CHANGED', member);
+          return true;
+        }
+      }
+      if (!alive()) return false;
+      sealed = await command('batch_seal', { ...handle, ...built, checksPolicyVersion: policyVersion });
+      if (sealed?.batchId !== batch.batchId || sealed.generation !== batch.generation || sealed.testSha !== built.testSha
+        || sealed.treeSha !== built.treeSha || digest(sealed.steps) !== digest(built.steps)
+        || digest(sealed.members) !== digest(members) || sealed.checksPolicyVersion !== policyVersion) {
+        await cleanup('TRAIN_CHAIN_MISMATCH');
+        return true;
+      }
+    }
+    if (sealed.state === 'sealed' && typeof train.stageBatch === 'function'
+      && (await github.readBranchHead('main')).sha === mainSha && alive()) {
+      fx.n++;
+      await train.stageBatch(sealed);
+    }
+    return true;
+  } finally {
+    // 等检查时归还控制槽。二分结清后，Native 会拒绝父批的旧代次。
+    if (alive()) await command('batch_release', handle);
+  }
+}
+
+async function formSharedChain({ batch, members, testMergeSha, github, landing, alive, fx }) {
+  const shas = [];
+  if (typeof landing?.prepareBatchTmp !== 'function' || typeof landing.mergeIntoBatchTmp !== 'function') return null;
+  fx.n++;
+  const temporary = await landing.prepareBatchTmp({ ...batchHandle(batch), baseSha: batch.baseSha });
+  if (temporary?.acknowledged !== true) return null;
+  for (const member of members) {
+    if (!alive()) return null;
+    fx.n++;
+    const merged = await landing.mergeIntoBatchTmp({ ...batchHandle(batch), headSha: member.headSha,
+      message: `Merge train batch: #${member.pr} (${member.headSha.slice(0, 12)})` });
+    if (merged?.status === 409) return { conflict: member };
+    if (merged?.status !== 201 || !SHA.test(merged.sha ?? '')) return null;
+    shas.push(merged.sha);
+  }
+  const testSha = shas.at(-1);
+  const chain = await readBatchChain({ readGitCommit: sha => github.readGitCommit(sha), baseSha: batch.baseSha,
+    heads: members.map(m => m.headSha), testSha, steps: shas });
+  if (!chain.ok || !SHA.test(chain.tree ?? '')) return null;
+  const steps = shas.map((sha, i) => ({ sha, firstParent: i === 0 ? batch.baseSha : shas[i - 1], secondParent: members[i].headSha }));
+  return { testSha, treeSha: chain.tree, steps };
+}
+
+async function evaluateSharedQueue({ item, job, github, admission, train, command, live, clock }) {
+  const [member] = sharedTrainMembers([{ pr: item.pr, headSha: item.head_sha, claimId: item.claim_id,
+    fence: item.claim_fence, epoch: item.execution_epoch }]) ?? [];
+  if (!member || typeof admission?.evaluatePr !== 'function') return;
+  const expected = trainHeadWorkKey({ ...train.scope, pr: member.pr, headSha: member.headSha, action: 'merge_queue_join' });
+  if (item.work_key !== expected) return;
+  const grant = await command('queue_acquire', queueSubject(member));
+  if (grant?.status !== 'leased' || grant.work_key !== expected || !HASH.test(grant.effect_key ?? '')
+    || !Number.isSafeInteger(grant.generation) || grant.generation < 1 || !Number.isSafeInteger(grant.lease_version)
+    || grant.lease_version < 1 || grant.check?.headSha !== member.headSha || !(Date.parse(grant.expires_at) > clock())) return;
+  const lease = workHandle(grant);
+  try {
+    if (!SHA.test(grant.base_sha ?? '')) return;
+    const claim = claimGeneration(member);
+    const candidates = Array.from({ length: MAX_ATTEMPT_V2 }, (_, i) => makeJobV2({ repo: job.repo, pr: member.pr,
+      headSha: member.headSha, baseSha: grant.base_sha, testSha: member.headSha, role: 'work-admission',
+      sourceManifestSha256: job.sourceManifestSha256, createdAt: isoOf(clock()), attempt: i + 1 }));
+    const queueJob = candidates.find(candidate => admissionExternalIdV2('independent-ci:native-work-admission', candidate, claim) === grant.check.externalId);
+    if (!queueJob) return;
+    await evaluateFirstTrainQueue({ work: { workKey: expected, leaseGeneration: grant.generation,
+      effectKey: grant.effect_key, check: grant.check, claim, entered: grant.entered }, job: queueJob, github, admission,
+      assertLive: live, now: clock, slotNative: { settleFirstQueue: ({ disposition, observationSha256, check, reason }) =>
+        command('merge_queue_join', { ...lease, inventory_digest: observationSha256 ?? digest({ disposition, reason, member }),
+          check_run_id: check.checkRunId, disposition, reason }) } });
+  } finally {
+    await command('work_release', lease);
+  }
 }
 
 // This bounded observation is data for rechecking waiting rows, never admission.
@@ -170,8 +1036,8 @@ async function runTrainCounted({ job, github: plainGithub, native, ledger, sweep
   let budgetReadFailed = false;
   let duty = await native.holders();
   let frontSourceHealthy = false;
-  let nodes = null, nodesDropped = 0;
-  const facts = o => ({ facts: trainFacts({ mode: job.mode, at, nodes, nodesDropped, actions, ...o }), sideEffects: fx.n });
+  let nodes = null, nodesDropped = 0, holderPackage;
+  const facts = o => ({ facts: trainFacts({ mode: job.mode, at, nodes, nodesDropped, holderPackage, actions, ...o }), sideEffects: fx.n });
 
   if (!duty.onDuty) {
     if (!acting) return facts({ onDuty: false, holders: [], mainSha: null, rules: null, front: null, revoke: [], ledger: null });
@@ -196,9 +1062,13 @@ async function runTrainCounted({ job, github: plainGithub, native, ledger, sweep
     if (status.deployed !== false) {
       if (!Array.isArray(status.nodes)) return stop('TRAIN_SOURCE_UNREADABLE');
       nodes = status.nodes.map(e => ({ node: e.node?.name ?? e.agentName ?? null, sourceManifestSha256: e.node?.sourceManifestSha256 ?? null, state: e.node?.state ?? null,
-        lastHeartbeatAt: e.node?.lastHeartbeatAt ?? null }));
+        lastHeartbeatAt: e.node?.lastHeartbeatAt ?? null, ...(e.node?.package ? { package: e.node.package } : {}) }));
       nodesDropped = Number.isSafeInteger(status.dropped) ? status.dropped : 0;
-      if (nodes.some(n => n.sourceManifestSha256 !== null && n.sourceManifestSha256 !== job.sourceManifestSha256 && n.lastHeartbeatAt !== null
+      if (Object.hasOwn(status, 'holderPackage')) {
+        holderPackage = status.holderPackage;
+        const reason = sealedHolderStop(holderPackage, job.sourceManifestSha256);
+        if (reason) return stop(reason);
+      } else if (nodes.some(n => n.sourceManifestSha256 !== null && n.sourceManifestSha256 !== job.sourceManifestSha256 && n.lastHeartbeatAt !== null
         && started - Date.parse(n.lastHeartbeatAt) <= SOURCE_HEARTBEAT_WINDOW_MS)) return stop('TRAIN_SOURCE_MISMATCH');
     }
   }
@@ -725,6 +1595,7 @@ async function runTrainCounted({ job, github: plainGithub, native, ledger, sweep
   else if (actions.adopted) decision = 'FRONT_ADOPTED';
   else if (actions.returned) decision = missingYield ? 'FRONT_CHECKS_MISSING_YIELDED' : 'FRONT_RETURNED';
   else if (actions.failedReported) decision = 'FRONT_FAILED_REPORTED';
+  else if (wouldDo === 'OPEN_FRONT_BATCH' && holderPackage?.drainNewBatch === true) decision = 'TRAIN_FRONT_BATCH_RUNNING';
   else if (wouldDo === 'OPEN_FRONT_BATCH' && permanent && !strictFrontReady && !strictReady) decision = 'TRAIN_FRONT_NOT_PROVEN';
   else if (wouldDo === 'OPEN_FRONT_BATCH') {
     const o = await openFront({ job, github, native, claimScope, until: until.read, sweepStore, holder, front, mainSha, keptAlive, clock, actions, fx, compare: frontCompare,
@@ -1211,6 +2082,120 @@ async function composeBatch({ github, native, landing, max, rows, claimScope, st
   return { members, testSha, testTree, suspect: picked.suspect, stateSuspect: state.suspect, state };
 }
 
+// Stage 10 v2 receives an ordered, leased batch from Native. A failed merge leaves the batch
+// unsealed so the batch scheduler can decide how to split or retry it.
+export async function composeTrainV2Batch({ batch, github, landing, native, clock = Date.now }) {
+  const { batchId, generation, baseSha, members, expiresAt } = batch;
+  if (!validTrainMembers(members) || !SHA.test(baseSha ?? '') || !(Date.parse(expiresAt) > clock()))
+    fail(TRAIN_FAILURE.LEASE_STALE.resident);
+  if (await native.authorizeComposition(batch) !== true) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+  const steps = [];
+  if (members.length === 1) {
+    const [member] = members;
+    const pull = await github.readPullRequest(member.pr);
+    if (pull?.number !== member.pr || pull.state !== 'open' || pull.draft !== false
+      || pull.head?.sha !== member.headSha || pull.base?.sha !== baseSha || pull.base.ref !== 'main'
+      || !pull.base.repo?.full_name || pull.head.repo?.full_name !== pull.base.repo.full_name
+      || !SHA.test(pull.merge_commit_sha ?? '')) fail('FRONT_TEST_MERGE_NOT_READY');
+    steps.push(pull.merge_commit_sha);
+  } else {
+    const tmp = await landing.prepareBatchTmp({ batchId, generation, baseSha });
+    // Reuse needs the sealed record or a new composition generation. A temp ref from an
+    // uncertain earlier run may already contain part of the chain.
+    if (!tmp.acknowledged) fail(TRAIN_FAILURE.EFFECT_UNKNOWN.resident);
+    for (const member of members) {
+      if (!(Date.parse(expiresAt) > clock())) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+      const result = await landing.mergeIntoBatchTmp({ batchId, generation, headSha: member.headSha,
+        message: `Merge train batch: #${member.pr} (${member.headSha.slice(0, 12)})` });
+      if (result.status !== 201) fail('FRONT_TEST_MERGE_NOT_READY');
+      steps.push(result.sha);
+    }
+  }
+  const testSha = steps.at(-1);
+  const chain = await readBatchChain({ readGitCommit: sha => github.readGitCommit(sha), baseSha, testSha,
+    heads: members.map(m => m.headSha), steps });
+  if (!chain.ok || !SHA.test(chain.tree ?? '')) fail('FRONT_TEST_MERGE_NOT_READY');
+  return native.sealBatch({ batchId, generation, baseSha, testSha, testTree: chain.tree, members, steps });
+}
+
+// The grant to send a staging effect is consumed in Native. A reply lost after that point
+// leaves the effect in read-back, including on a different node.
+export async function stageTrainV2Batch({ batch, landing, native, clock = Date.now }) {
+  const matches = intent => intent?.batchId === batch.batchId && intent.generation === batch.generation && intent.baseSha === batch.baseSha
+    && intent.testSha === batch.testSha && validTrainMembers(intent.members) && digest(intent.members) === digest(batch.members)
+    && intent.slotId === trainLandingSlotKey(batch.scope)
+    && intent.effectId === trainEffectKey({ ...batch.scope, action: 'staging_publish',
+      subject: [batch.batchId, batch.generation, intent.generationRefOid, batch.baseSha, batch.testSha] });
+  let prepared = await native.prepareStaging(batch);
+  if (!matches(prepared?.intent) || !['reserved', 'sent', 'unknown', 'settled'].includes(prepared.state))
+    fail(TRAIN_FAILURE.LEASE_STALE.resident);
+  prepared = await fixTrainMarker({ prepared, port: landing, fix: native.fixStagingMarker, transition: 'stage',
+    field: 'stagedRefOid', clock });
+  const { intent } = prepared;
+  if (!matches(intent)) fail(TRAIN_FAILURE.LEASE_STALE.resident);
+  const readRefs = () => landing.readTrainRefs();
+  // Observe before burning the send grant. Seeing the same S under a different
+  // marker is not evidence for this effect and cannot cause another push.
+  let result = await publishTrainStaging({ intent, port: landing, readRefs, clock });
+  if (prepared.state === 'reserved' && result.state === 'unknown' && result.refs?.stagingSha !== intent.testSha
+    && result.refs?.stagingSha === intent.stagingBeforeOid && result.refs?.generationRefOid === intent.generationRefOid
+    && Date.parse(intent.expiresAt) > clock() && await native.authorizeStagingSend(intent) === true)
+    result = await publishTrainStaging({ intent, port: landing, readRefs, send: true, clock });
+  if (result.state === 'staged') {
+    let observed;
+    try { observed = await native.readStagingRuns({ batch, intent }); } catch { /* leave the effect available for read-back */ }
+    const runs = observed?.runs;
+    const validRuns = Array.isArray(runs) && runs.length === 2 && new Set(runs.map(r => r?.platform)).size === 2
+      && new Set(runs.map(r => r?.runId)).size === 2 && runs.every(r => Number.isSafeInteger(r?.runId) && r.runId > 0
+        && ['linux', 'windows'].includes(r.platform) && r.testSha === intent.testSha && r.policyVersion === batch.policyVersion);
+    const sorted = rows => [...rows].sort((a, b) => a.runId - b.runId).map(r => [r.runId, r.testSha, r.platform, r.policyVersion]);
+    const boundRuns = validRuns && (prepared.runs == null || (Array.isArray(prepared.runs)
+      && prepared.runs.every(r => r && typeof r === 'object') && digest(sorted(prepared.runs)) === digest(sorted(runs))));
+    const settledRefs = boundRuns && observed.complete === true
+      ? await publishTrainStaging({ intent, port: landing, readRefs, clock }) : null;
+    result = settledRefs?.state === 'staged' ? { ...settledRefs, runs: sorted(runs).map(([runId, testSha, platform, policyVersion]) =>
+      ({ runId, testSha, platform, policyVersion })) } : { state: 'unknown', reason: TRAIN_FAILURE.EFFECT_UNKNOWN.resident, refs: result };
+  }
+  const persisted = await native.reconcileStaging({ intent, result });
+  return result.state === 'staged' ? persisted : result;
+}
+
+export async function reconcileTrainV2Landing({ work, github, landing, native }) {
+  const { intent } = work;
+  const ports = { intent, port: landing, readRefs: () => landing.readTrainRefs(),
+    contains: (test, main) => trainMainContains(github, test, main) };
+  // Native must authorize the exact invalidation and preserve the previously reserved marker.
+  const result = !work.receipt && work.invalidate === true && await native.authorizeLandingInvalidation(intent) === true
+    ? await invalidateTrainIntent(ports) : await reconcileTrainIntent({ ...ports, receipt: work.receipt });
+  return native.reconcileLanding({ intent, result });
+}
+
+export async function adoptTrainReceipt({ receipt, native, readRefs, contains, readPull }) {
+  const { intent } = receipt;
+  const adopted = [];
+  if (receipt.generationRefOid !== intent.landedRefOid || !SHA.test(receipt.mainSha ?? '')) return { complete: false, adopted };
+  try {
+    const refs = await readRefs();
+    if (!SHA.test(refs?.mainSha ?? '') || (refs.mainSha !== intent.testSha && await contains(intent.testSha, refs.mainSha) !== true))
+      return { complete: false, adopted };
+  } catch { return { complete: false, adopted }; }
+  if (!validTrainMembers(intent.members)) return { complete: false, adopted };
+  const done = receipt.settledMembers ?? [];
+  for (const member of [...intent.members.slice(1), intent.members[0]]) {
+    if (done.some(m => digest(m) === digest(member))) continue;
+    try {
+      const observedHeadSha = (await readPull(member.pr))?.head?.sha;
+      if (!SHA.test(observedHeadSha ?? '')) return { complete: false, adopted };
+      const result = await native.adoptMember({ receiptId: receipt.receiptId, effectId: intent.effectId,
+        batchId: intent.batchId, generation: intent.generation, testSha: intent.testSha, member, observedHeadSha });
+      if (!result?.member || digest(result.member) !== digest(member) || !['adopted', 'claim_changed'].includes(result.state))
+        return { complete: false, adopted };
+      if (result.state === 'adopted') adopted.push(member.pr);
+    } catch { return { complete: false, adopted }; }
+  }
+  return { complete: true, adopted };
+}
+
 // ADR 0018 §6: every batch of this node whose S main now contains, oldest first, not yet recorded as adopted: each member whose PR is still at
 // the batch's head (merged, or open while GitHub has not marked it yet) is adopted with S, riders first and the front last. A batch is
 // recorded as adopted once each member was answered (adopted, or moved on to another head); the bisection learns from it once.
@@ -1316,6 +2301,40 @@ async function renewFrontSlot({ job, native, sweepStore, holder, front, wouldDo,
   return t.touched === true ? 'TOUCHED' : 'NOT_TOUCHED';
 }
 
+// Stage 10's batch effects over the shared ports (flat: createSharedTrainPorts): stage S, reconcile, and read S's required checks
+// (executorAppId: the App main's rules are read as, as runSharedTrain's).
+export function sharedBatchEffects({ flat, landing, github, executorAppId = APP_ID }) {
+  return {
+    stageBatch: flat.stageBatch,
+    reconcileBatch: flat.reconcileBatch,
+    // 块 B′（PLAN-train-f-leftovers-20261203 B）：每种不是 ready/failed 的结果都带出“为什么”：
+    //   落地资格读不到（没有落地端口、本执行者不在班/停摆/源码或资格不符）：不是这批的事，换批也落不了地 → 抛带码错误，这一拍判红
+    //     （与 stageBatch 的 TRAIN_STAGING_NOT_QUALIFIED 同一判定）；main 规则读不出该认哪个 App 的检查同样抛 TRAIN_LANDING_RULES_MISSING。
+    //   这批的记录读不成这批（S 或暂存观察缺、登记的运行与批对不上）→ void TRAIN_CHAIN_MISMATCH，作废后重组。
+    //   其余 pending 带 inFlight 或等待原因码（exactTrainChecksDecision）。成员 head 已变、PR 已关或转回草稿在读裁决之前
+    //   由 observeSharedMember 带原因作废（PR_NOT_OPEN_OR_CHANGED）。
+    async inspectBatch(batch) {
+      if (!landing) fail('TRAIN_LANDING_PORT_MISSING');
+      if (!await flat.atomicLandingQualified()) fail('TRAIN_LANDING_NOT_QUALIFIED');
+      // 己″ PR-B §3: the checks verdict is read even when main has moved under the batch; red evidence on the old base still holds.
+      // Only the ready (landing) path requires main to still equal the batch base (processSharedBatch checks it).
+      if (!SHA.test(batch.testSha ?? '') || !SHA.test(batch.stagingObservation?.generationRefOid ?? ''))
+        return { state: 'void', reason: 'TRAIN_CHAIN_MISMATCH' };
+      const { rules } = await readMainRules(github, executorAppId);
+      const inventory = await github.readChecks(batch.testSha);
+      const verdict = await exactTrainChecksDecision({ rules, inventory, batch, github });
+      if (verdict.reason === null) return { state: 'ready' };
+      if (verdict.reason === TRAIN_LANDING_CHECK_FAILED) return { state: 'failed', testSha: batch.testSha,
+        policyVersion: batch.policyVersion, terminal: verdict.evidence, evidenceDigest: digest(verdict.evidence) };
+      if (verdict.reason === TRAIN_LANDING_RULES_MISSING || verdict.rulesUnusable === true) fail(TRAIN_LANDING_RULES_MISSING);
+      if (verdict.mismatch === true) return { state: 'void', reason: 'TRAIN_CHAIN_MISMATCH' };
+      const { inFlight, waiting, unsettled, inconclusive } = verdict;
+      return { state: 'pending', ...(typeof inFlight === 'boolean' ? { inFlight } : { waiting }),
+        ...(unsettled ? { unsettled } : {}), ...(inconclusive ? { inconclusive } : {}) };
+    },
+  };
+}
+
 // After runTrain (review R2 M5): once a write happened, a later failure (the held record's lease, the shadow-store write) ends
 // UNCERTAIN with the true count, which writeOutcome turns into mayHavePublished true; never a clean BLOCKED with zero. With
 // no write a failure is thrown as before (runEntry: BLOCKED). Retention never fails the run.
@@ -1335,19 +2354,25 @@ export async function settleTrain({ run, live, append, retain = async () => {} }
   return { status: TRAIN_FACTS_STATUS, sideEffects: out.sideEffects, train: out.facts };
 }
 
-export async function main(argv = process.argv.slice(2), output = process.stdout) {
-  return runEntry({ argv, entryRole: 'train-maintenance', moduleUrl: import.meta.url, output, successStatuses: [TRAIN_FACTS_STATUS], body: async ({ inputs, held, live, sourceRoot }) => {
+export async function main(argv = process.argv.slice(2), output = process.stdout, { protectedTrainTransport, trainBatchEffects } = {}) {
+  return runEntry({ argv, entryRole: 'train-maintenance', moduleUrl: import.meta.url, output, successStatuses: [TRAIN_FACTS_STATUS], protectedTrainTransport,
+    body: async ({ inputs, held, live, sourceRoot, protectedTrainTransport: transport }) => {
     const started = Date.now();
     const job = validateTrainRun(inputs.jobs[0]);
     const { appKey, nativeToken, bindingId } = await controllerPrincipal(inputs.record);
     const log = observationLog(STATE_V2.trainShadow, job.id);
-    const ports = controllerPorts({ record: inputs.record, appKey, nativeToken, bindingId, policyText: held.policyText, sourceRoot, live, log });
-    const slotNative = createMergeSlotNative({ config: inputs.record.config, fetchImpl: ports.fetchImpl, nativeToken });
-    const native = Object.freeze({ ...slotNative, resolvePRBinding: (expected, options) => resolvePRTaskBinding({ ...expected,
+    const ports = controllerPorts({ record: inputs.record, appKey, nativeToken, bindingId, policyText: held.policyText, sourceRoot,
+      live, log, protectedTrainTransport: transport, trainControl: true });
+    const train = await trainPortsV2({ trainMode: job.mode, record: inputs.record, fetchImpl: ports.fetchImpl, nativeToken,
+      github: ports.github, nativeCommand: ports.native.train === undefined ? undefined : ports.native.command, repositoryId: FIXED_APP.repositoryId,
+      sourceManifestSha256: job.sourceManifestSha256, queueReturn: true });
+    const native = Object.freeze({ ...train.slotNative, resolvePRBinding: (expected, options) => resolvePRTaskBinding({ ...expected,
       scope: inputs.record.config.scope, repository: inputs.record.config.repository, command: input => ports.native.command(input, options) }) });
     let ledger = null, sweepStore = null;
-    try { ledger = await GreenLedger.open(STATE_V2.greenLedger); } catch { /* listed as nothing; the facts say so */ }
-    try { sweepStore = await TrainSweepStore.open(STATE_V2.trainSweep); } catch { /* no sweep state: the sweep is incomplete */ }
+    if (!train.trainV2) {
+      try { ledger = await GreenLedger.open(STATE_V2.greenLedger); } catch { /* listed as nothing; the facts say so */ }
+      try { sweepStore = train.sweepStore ?? await TrainSweepStore.open(STATE_V2.trainSweep); } catch { /* no sweep state */ }
+    }
     const publications = publicationHeads({ command: input => ports.native.command(input), scope: inputs.record.config.scope, repository: inputs.record.config.repository });
     // §41.4: the front's layer by the held merge-admission policy; a policy that does not load judges every path protected.
     const loaded = loadPolicy(held.policyText);
@@ -1356,9 +2381,20 @@ export async function main(argv = process.argv.slice(2), output = process.stdout
     const trainLanding = await readStageTrainLandingFact(inputs.dir);
     const landing = trainLanding.landing === 'push' && !trainLanding.unreadable ? createLandingPort({ repository: inputs.record.config.repository,
       repositoryId: FIXED_APP.repositoryId, appId: FIXED_APP.appId, installationId: FIXED_APP.installationId, privateKeyProvider: async () => appKey, fetchImpl: ports.fetchImpl }) : null;
+    const scopedTransport = ports.native.train;
+    const flat = scopedTransport?.scope && train.trainV2?.protocolVersion === TRAIN_PROTOCOL_VERSION
+      ? createSharedTrainPorts({ transport: scopedTransport, config: inputs.record.config, github: ports.github, landing }) : null;
+    const sharedAdmission = flat ? {
+      evaluatePr: (candidate, packet, options) => ports.admission.evaluatePr(candidate, packet, { ...options,
+        admissionCommand: input => flat.readAdmission(candidate, input) }),
+    } : ports.admission;
+    const batchEffects = scopedTransport && (trainBatchEffects?.({ github: ports.github, landing, transport: scopedTransport, job, live })
+      ?? (flat && sharedBatchEffects({ flat, landing, github: ports.github })));
+    const trainV2 = scopedTransport?.scope && train.trainV2?.protocolVersion === TRAIN_PROTOCOL_VERSION ? sharedTrainRuntime({ transport: scopedTransport, batchEffects, admission: sharedAdmission,
+      github: ports.github, job, live }) : train.trainV2;
     return settleTrain({
       run: () => runTrain({ job, github: ports.github, native, ledger, sweepStore, publications, layerOfPaths, claimScope: inputs.record.config.scope,
-        observeBindings: true, landing, trainLanding }),
+        observeBindings: true, landing, trainLanding, trainV2, admission: batchEffects?.firstQueueAdmission ?? sharedAdmission, live, assertLive: live }),
       live,
       append: async facts => (await TrainShadowStore.open(STATE_V2.trainShadow)).append(job.runId, facts),
       // DESIGN §41.7: the state areas' retention and the outcome month segments, at most once a day, after the facts are

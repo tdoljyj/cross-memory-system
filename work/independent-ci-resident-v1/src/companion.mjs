@@ -12,9 +12,11 @@
 //     the next batch fail at its own root preflight (DoS), never run something unsafe.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { fileURLToPath } from 'node:url';
-import { BATCH_ID, validatePrune } from './mailbox.mjs';
+import { BATCH_ID, PROBE_DELIVERY_MS, PROBE_KINDS, quiescenceProbeMs, validatePrune } from './mailbox.mjs';
 import { HEX64, check, exactKeys, fail } from './canonical.mjs';
+import { JOB_HOST_MIN_TIMEOUT_MS, PR_HEAD_JOB_HOST_GRACE_MS, RUNNER_BUSY_WITH_UNFINISHED_CHILD } from './runner.mjs';
 import { pinnedNodeProfile } from './node-profile.mjs';
 import { powershellArgv } from './powershell-argv.mjs';
 import { TOOL_NOT_RUN, UPGRADE_TIMEOUT_MS, UPGRADE_TOOL_PATH, VERSION_FACTS_REFRESH_MS, responseFromTool, upgradeMailboxRequest, upgradeToolArgs, validateVersionFacts } from './upgrade-mailbox.mjs';
@@ -439,6 +441,7 @@ const json = text => { try { return JSON.parse(text); } catch { return null; } }
 
 // pr-head (phase 2, step 1): the PR's state and head over the Owner's own gh login, read-only, fixed argv.
 export const PR_HEAD_TIMEOUT_MS = 30_000;
+const PROBE_PICKUP_MS = 500;
 // The service's retention requests (DESIGN §35.11): the only ones a stopping service cancels ('service-stopping'), before they start.
 const RETENTION_KINDS = new Set(['archive-usage', 'archive-prune']);
 // DESIGN §44 (Tasks 576231fa, 4d3aaa64, 8e1f07d3, the remainder): a wsl.exe call that ran out of time (25-45 s on a loaded host,
@@ -521,26 +524,57 @@ export class Companion {
   constructor(ports) {
     Object.assign(this, ports);
     this.a = argv(ports.cfg);
-    // Every child of the request in hand that the job host had to end (or could not show ended) is noted for its answer.
-    this.trees = [];
+    this.requestContext = new AsyncLocalStorage();
+    this.probePasses = new Map();
+    this.probeTimer = null;
     this.run = async (a, o) => {
-      const r = await ports.run(a, o);
-      if (r?.tree === 'zero' || r?.tree === 'unconfirmed') this.trees.push(r.tree);
+      const context = this.requestContext.getStore();
+      const r = await ports.run(a, context?.probe ? { ...o, mailboxProbe: context.probe, measureHost: true } : o);
+      if (r?.tree === 'zero' || r?.tree === 'unconfirmed') context?.trees.push(r.tree);
+      if (context?.probe) context.hostElapsedMs.push(r?.hostElapsedMs ?? null);
       return r;
     };
   }
 
   // A read-only probe: asked again (READ_RETRIES times) while it only ran out of time. An answer of any kind, a refusal, a launch
   // failure or an unconfirmed tree ends it at once; the last result is returned.
-  async runRead(a, o, op = 'read') {
+  async runRead(a, o, op = 'read', request = null) {
     let r;
-    for (let i = 0; i <= READ_RETRIES; i += 1) {
+    const retries = request?.previousRequestId ? 0 : READ_RETRIES;
+    let last = request ? Date.parse(request.createdAt) : 0;
+    for (let i = 0; i <= retries; i += 1) {
       const began = this.clock();
+      if (request) {
+        if (began < last) return { quiescenceCode: 'QUIESCENCE_CLOCK_REFUSED' };
+        const timeoutMs = quiescenceProbeMs(Date.parse(request.deadline), began);
+        if (!timeoutMs) return { quiescenceCode: 'QUIESCENCE_BUDGET_INSUFFICIENT' };
+        o = { timeoutMs, measureHost: true };
+      }
       r = await this.run(a, o);
-      if (!timedOutGone(r)) return r;
-      await this.noteRetry(op, i + 1, this.clock() - began, r);
+      const ended = this.clock();
+      if (request) {
+        void this.noteQuiescence(request, 'quiescence-attempt', began, ended, {
+          attempt: i + 1, timeoutMs: o.timeoutMs, elapsedMs: ended - began,
+          hostElapsedMs: r?.hostElapsedMs ?? null, tree: r?.tree ?? null, timedOut: r?.timedOut === true,
+        });
+        last = this.clock();
+        if (ended < began || last < ended) return { quiescenceCode: 'QUIESCENCE_CLOCK_REFUSED' };
+        if (last > Date.parse(request.deadline)) {
+          const drained = r?.timedOut === true && r.tree === 'zero' && !r.refused && r.code == null;
+          return { ...r, quiescenceCode: drained ? 'QUIESCENCE_TIMEOUT_EXPIRED' : 'QUIESCENCE_RESULT_EXPIRED' };
+        }
+        if (r?.timedOut !== true || r.tree !== 'zero' || r.refused || r.code != null) return r;
+      } else if (!timedOutGone(r)) return r;
+      const logged = this.noteRetry(op, i + 1, ended - began, r);
+      if (!request) await logged;
     }
     return r;
+  }
+
+  async noteQuiescence(request, kind, from, to, fields) {
+    try {
+      await this.log?.({ kind, requestId: request.requestId, from, to, loopDelayMs: this.loopDelay?.(from, to) ?? null, ...fields });
+    } catch { /* 计时不参与静止判定 */ }
   }
 
   // The local log only; it never decides anything and a failing log changes nothing.
@@ -552,15 +586,22 @@ export class Companion {
     try { const entry = bundleRefusalLogEntry({ at: this.clock(), op, runner }); if (entry) await this.log?.(entry); } catch { /* the log never decides */ }
   }
 
-  async quiescence(batchId) {
-    const r = await this.runRead(this.a.linuxTool('quiescence', batchId), { timeoutMs: 30_000 }, 'quiescence');
+  async quiescence(batchId, request = null) {
+    const r = await this.runRead(this.a.linuxTool('quiescence', batchId), { timeoutMs: 30_000 }, 'quiescence', request);
     const observed = r?.code === 0 && (r.timedOut === undefined || r.timedOut === false)
       && (r.refused === undefined || r.refused === null) && (r.tree === undefined || r.tree === 'zero')
       && (r.stderr === undefined || r.stderr === '');
     const v = observed ? json(r.stdout) : null;
-    const confirmed = plainObject(v) && Object.keys(v).sort().join('|') === 'containersZero|linuxUnitsInactive|pendingJobsQuiet'
-      && ['linuxUnitsInactive', 'containersZero', 'pendingJobsQuiet'].every(k => typeof v[k] === 'boolean') && v.pendingJobsQuiet;
-    return { linuxUnitsInactive: confirmed && v.linuxUnitsInactive, containersZero: confirmed && v.containersZero };
+    const valid = plainObject(v) && Object.keys(v).sort().join('|') === 'containersZero|linuxUnitsInactive|pendingJobsQuiet'
+      && ['linuxUnitsInactive', 'containersZero', 'pendingJobsQuiet'].every(k => typeof v[k] === 'boolean');
+    const confirmed = valid && v.pendingJobsQuiet;
+    const proof = { linuxUnitsInactive: confirmed && v.linuxUnitsInactive, containersZero: confirmed && v.containersZero };
+    if (!request) return proof;
+    if (r?.quiescenceCode) return { ok: false, code: r.quiescenceCode, proof: valid ? proof : null };
+    if (r?.refused === RUNNER_BUSY_WITH_UNFINISHED_CHILD && r.tree === 'unconfirmed') return { ok: false, code: r.refused };
+    if (valid) return { ok: true, proof };
+    const drained = r?.timedOut === true && r.tree === 'zero' && !r.refused && r.code == null;
+    return { ok: false, code: drained ? 'QUIESCENCE_TIMEOUT' : 'QUIESCENCE_PROBE_UNCONFIRMED' };
   }
 
   // The bundle retention (pruneBundles), with the bundles directory of the ports (bundleDir; none: nothing). Never decides anything.
@@ -680,7 +721,14 @@ export class Companion {
         return r.code === 0 && prune.refused === null && prune.stopped === null ? { ok: true, prune, usage } : { ok: false, code: prune.refused ?? prune.stopped?.code ?? 'LINUX_ARCHIVE_PRUNE_UNCONFIRMED', prune, usage };
       }
       // Verbatim root-tool facts; the companion never synthesises a proof value itself.
-      case 'linux-quiescence': return { ok: true, proof: await this.quiescence(request.batchId) };
+      case 'linux-quiescence':
+        if (!await this.mailbox.claimProbe(request)) {
+          return { ok: false, code: 'QUIESCENCE_PROBE_UNCONFIRMED' };
+        }
+        if (request.previousRequestId && !await this.mailbox.predecessorAllowsProbe(request)) {
+          return { ok: false, code: 'QUIESCENCE_PREDECESSOR_UNCONFIRMED' };
+        }
+        return this.quiescence(request.batchId, request);
       // DESIGN §32: the facts only (ring order, free blocks of at least that order); the service applies its threshold.
       case 'memory-ready': {
         const r = await this.run(this.a.memoryFacts(), { timeoutMs: RELAY_CHECK_TIMEOUT_MS });
@@ -689,8 +737,25 @@ export class Companion {
       }
       case 'pr-head': {
         if (typeof this.readPull !== 'function') return { ok: false, code: 'PR_HEAD_UNAVAILABLE' };
-        const r = await this.run(this.readPull(request.pr), { timeoutMs: PR_HEAD_TIMEOUT_MS });
-        const pull = r.code === 0 ? parsePull(r.stdout, request.pr) : null;
+        const began = this.clock();
+        const timeoutMs = Math.min(PR_HEAD_TIMEOUT_MS, Date.parse(request.deadline) - began - PROBE_DELIVERY_MS - PR_HEAD_JOB_HOST_GRACE_MS);
+        if (began < Date.parse(request.createdAt) || timeoutMs < JOB_HOST_MIN_TIMEOUT_MS) {
+          return { ok: false, code: 'PR_HEAD_BUDGET_INSUFFICIENT' };
+        }
+        const r = await this.run(this.readPull(request.pr), { timeoutMs });
+        const ended = this.clock();
+        const exitFailed = Number.isInteger(r.code) && r.code !== 0;
+        if (exitFailed) {
+          const stderr = String(r.stderr ?? '').replace(/gh[pousr]_[A-Za-z0-9]{20,}/g, '<token>');
+          try {
+            await this.log?.({ at: new Date(ended).toISOString(), kind: 'pr-head', pr: request.pr,
+              exitCode: r.code, stderrTail: stderrTail(stderr).slice(-300) });
+          } catch { /* the log never decides */ }
+        }
+        if (r.timedOut) return { ok: false, code: 'PR_HEAD_TIMED_OUT' };
+        if (r.refused || r.tree === 'unconfirmed') return { ok: false, code: 'PR_HEAD_TREE_UNCONFIRMED' };
+        if (exitFailed) return { ok: false, code: 'PR_HEAD_GH_FAILED' };
+        const pull = ended >= began && ended <= Date.parse(request.deadline) && r.code === 0 ? parsePull(r.stdout, request.pr) : null;
         return pull ? { ok: true, pull } : { ok: false, code: 'PR_HEAD_UNAVAILABLE' };
       }
       default: return { ok: false, code: 'COMPANION_REQUEST_KIND_REFUSED' };
@@ -975,24 +1040,83 @@ export class Companion {
     }
   }
 
-  // One pass over pending requests, oldest first. A malformed request is answered as refused.
-  async step() {
-    // The companion's own timer beats as well (companion-main.mjs, DESIGN §26); a beat that fails only misses this beat.
-    try { await this.mailbox.beat(); } catch { /* a liveness hint only */ }
-    for (const request of await this.mailbox.pending()) {
-      if (request.refused) continue; // unreadable requests are left for the service's own audit
-      if (this.clock() >= Date.parse(request.deadline)) { await this.mailbox.respond(request, { ok: false, code: 'COMPANION_REQUEST_EXPIRED' }); continue; }
-      // Defect 8f8240ff: a retention request the stopping service gave up (cancel 'service-stopping') is not started; one already running
-      // runs to its end or its limit (its wsl.exe is not killed early).
-      if (RETENTION_KINDS.has(request.kind) && (await this.mailbox.cancelled(request).catch(() => false))) {
-        await this.mailbox.respond(request, { ok: false, code: 'COMPANION_REQUEST_CANCELLED' });
-        continue;
+  async respondTo(request) {
+    const probe = PROBE_KINDS.includes(request.kind) ? request.kind : null;
+    const context = { probe, trees: [], hostElapsedMs: [] };
+    const enqueuedAt = Date.parse(request.createdAt), pickedUpAt = this.clock();
+    const dispatch = probe ? { enqueuedAt, pickedUpAt, handlerStartedAt: null, handlerEndedAt: null,
+      hostElapsedMs: context.hostElapsedMs } : null;
+    if (probe === 'linux-quiescence') {
+      void this.noteQuiescence(request, 'quiescence-start', enqueuedAt, pickedUpAt, { queueMs: pickedUpAt - enqueuedAt });
+    }
+    if (pickedUpAt >= Date.parse(request.deadline)) {
+      const interrupted = probe === 'linux-quiescence' && await this.mailbox.probeClaimed(request);
+      await this.mailbox.respond(request, { ok: false, code: interrupted ? 'QUIESCENCE_PROBE_UNCONFIRMED' : 'COMPANION_REQUEST_EXPIRED' }, dispatch);
+      return;
+    }
+    // 跳过服务已取消且尚未启动的保留任务。运行中的处理器按原生命周期收尾。
+    if (RETENTION_KINDS.has(request.kind) && (await this.mailbox.cancelled(request).catch(() => false))) {
+      await this.mailbox.respond(request, { ok: false, code: 'COMPANION_REQUEST_CANCELLED' });
+      return;
+    }
+    if (dispatch) dispatch.handlerStartedAt = this.clock();
+    let answer;
+    try { answer = await this.requestContext.run(context, () => this.handle(request)); }
+    catch { answer = { ok: false, code: 'COMPANION_HANDLER_UNCONFIRMED' }; }
+    if (dispatch) dispatch.handlerEndedAt = this.clock();
+    await this.mailbox.respond(request, { ok: answer.ok === true, code: answer.ok ? null : (answer.code ?? 'COMPANION_HANDLER_UNCONFIRMED'), proof: answer.proof ?? null, directory: answer.directory ?? null, verified: answer.verified ?? null, usage: answer.usage ?? null, pull: answer.pull ?? null,
+      jobTree: jobTreeOf(context.trees), memory: answer.memory ?? null, prune: answer.prune ?? null }, dispatch);
+  }
+
+  takeProbes(kind, legacy = null) {
+    const active = this.probePasses.get(kind);
+    if (active) return legacy ? active.then(() => this.takeProbes(kind, legacy)) : active;
+    const pass = (async () => {
+      const requests = legacy ? [legacy] : await this.mailbox.pendingProbe(kind);
+      for (const request of requests) {
+        try {
+          if (legacy && await this.mailbox.poll(request)) continue;
+          await this.respondTo(request);
+        } catch { /* 本封缺答，其余请求继续按各自截止时间处理。 */ }
       }
-      let answer;
-      this.trees = [];
-      try { answer = await this.handle(request); } catch { answer = { ok: false, code: 'COMPANION_HANDLER_UNCONFIRMED' }; }
-      await this.mailbox.respond(request, { ok: answer.ok === true, code: answer.ok ? null : (answer.code ?? 'COMPANION_HANDLER_UNCONFIRMED'), proof: answer.proof ?? null, directory: answer.directory ?? null, verified: answer.verified ?? null, usage: answer.usage ?? null, pull: answer.pull ?? null,
-        jobTree: jobTreeOf(this.trees), memory: answer.memory ?? null, prune: answer.prune ?? null });
+    })().catch(() => {}).finally(() => this.probePasses.delete(kind));
+    this.probePasses.set(kind, pass);
+    return pass;
+  }
+
+  step() {
+    if (!this.primaryPass) this.primaryPass = this.stepMailbox().finally(() => { this.primaryPass = null; });
+    return this.primaryPass;
+  }
+
+  startProbeLane() {
+    if (this.probeTimer !== null || typeof this.mailbox.pendingProbe !== 'function') return;
+    // 主通道的处理器或 Job Host 仍忙时，两个探针照常取件。
+    this.probeTimer = setInterval(() => PROBE_KINDS.map(kind => this.takeProbes(kind)), PROBE_PICKUP_MS).unref();
+  }
+
+  stopProbeLane() {
+    if (this.probeTimer === null) return;
+    clearInterval(this.probeTimer);
+    this.probeTimer = null;
+  }
+
+  async stepMailbox() {
+    const indexed = typeof this.mailbox.pendingProbe === 'function';
+    const probes = indexed ? PROBE_KINDS.map(kind => this.takeProbes(kind)) : [];
+    try {
+      try { await this.mailbox.beat(); } catch { /* a liveness hint only */ }
+      for (const request of await this.mailbox.pending()) {
+        if (request.refused) continue;
+        if (indexed && PROBE_KINDS.includes(request.kind)) {
+          // 接续旧版服务已发出但没有取件索引的请求。
+          if (!await this.mailbox.probeQueued(request)) await this.takeProbes(request.kind, request);
+        } else {
+          await this.respondTo(request);
+        }
+      }
+    } finally {
+      await Promise.all(probes);
     }
   }
 }

@@ -24,6 +24,10 @@
 //   CluedCompanionTaskRegistrar.exe root-shell "C:\ProgramData\CluedIndependentCI\resident"
 //       A new random password for the account and its existing password task, then wsl.exe --distribution <D> --user root in a new
 //       console as the account: the Owner's way into the resident distribution's root.
+//   CluedCompanionTaskRegistrar.exe terminate-distribution <companionSid>
+//       During drained fleet removal, use the same native account logon to
+//       terminate only CluedResident-Linux. The caller has stopped its tasks
+//       and checked the registered VHDX before asking for termination.
 //   CluedCompanionTaskRegistrar.exe root-run "C:\ProgramData\CluedIndependentCI\resident" <scriptPath> <sha256hex> <outDir> <timeoutSeconds>
 //       One pinned root script in the resident distribution as the companion account (a reinstall's Linux steps; no console). The
 //       script is <root>\install\linux-run-<32hex>\script.sh and outDir is that directory's out\ (both made by the elevated caller: the
@@ -187,8 +191,10 @@ public static class RegistrarCore {
   // the Task Scheduler's LastTaskResult 0, which was taken for success). No queued, cancelled or stopped instance and no Task Scheduler
   // status (0x413xx, 0x8004xxxx) gives it. companion-headless.ps1 $CompanionImportDoneExitCode; tests hold the two equal.
   public const int ImportDoneExitCode = 0x434C4901;
+  internal const string ImportFallbackName = "companion-wsl-import-fallback.json";
   public const string ImportTaskSddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)";
   public const string WslExe = @"C:\Program Files\WSL\wsl.exe";
+  public static string TerminateDistributionCommandLine() { return "\"" + WslExe + "\" --terminate CluedResident-Linux"; }
   public const string MachineWslClientScript = @"# Shared with RegistrarCore.MachineWslClientScript; tests hold the resolver identical.
 # Definitions only. No WSL command, installation or account change occurs here.
 function Get-CluedMachineWslClient {
@@ -244,8 +250,13 @@ function Get-CluedMachineWslClient {
   // Review r1 m1/m11: its action is ImportScript as -EncodedCommand (no quoting through cmd or the task XML): exit ImportDoneExitCode only when the
   // distribution is registered for the account and runs; an import that fails because a cut-off earlier run already registered it is
   // accepted when the distribution then starts; the Owner's DefaultUid is written back (it was 1000 on TURING; import-in-place gives 0).
-  public static string ImportScript(string distro, string vhdx, long defaultUid) {
-    if (!ValidDistro(distro) || !ValidVhdx(vhdx) || defaultUid < 0 || defaultUid > 4294967295L) throw new ArgumentException("IMPORT_ARGUMENTS_INVALID");
+  public static string ImportScript(string distro, string vhdx, long defaultUid, string archiveSha256 = null) {
+    return ImportProgram(distro, vhdx, defaultUid, archiveSha256, null, false);
+  }
+  static string ImportProgram(string distro, string vhdx, long defaultUid, string archiveSha256, string fallbackPath, bool encodeBody) {
+    if (!ValidDistro(distro) || !ValidVhdx(vhdx) || defaultUid < 0 || defaultUid > 4294967295L ||
+        (archiveSha256 != null && (distro != "CluedResident-Linux" || !Regex.IsMatch(archiveSha256, @"\A[0-9a-f]{64}\z"))))
+      throw new ArgumentException("IMPORT_ARGUMENTS_INVALID");
     // WSL parses its leading options from the raw command line, unlike a CRT
     // argv consumer: quoting "--version" makes it a Linux command. Every token
     // below is fixed or passes the no-whitespace/no-quote Distro/Vhdx grammar,
@@ -253,16 +264,22 @@ function Get-CluedMachineWslClient {
     // Fixed commands, bounded streams and an atomic result under the already
     // protected VHDX directory. This file is diagnostic only, never a grant or
     // the success verdict used to remove the Owner's registration.
-    string script = @"$ErrorActionPreference = 'Stop'
-$wsl = $null
-__WSL_CLIENT__
+    string script = @"try {
+$ErrorActionPreference = 'Stop'
+$code = 6
+$archiveFile = $null
 $distro = '__DISTRO__'; $vhdx = '__VHDX__'; $defaultUid = __UID__
+$fallback = '__FALLBACK__'
 $directory = [IO.Path]::GetDirectoryName($vhdx)
 $diagnosticPath = [IO.Path]::Combine($directory, 'companion-wsl-import-result.json')
 $record = [ordered]@{ contract = 'clued.independent-ci.companion-wsl-import-result/1'; runId = [guid]::NewGuid().ToString('D')
   startedAt = [DateTimeOffset]::UtcNow.ToString('o'); finishedAt = $null; phase = 'starting'; exitCode = $null
   distro = $distro; vhdx = $vhdx; defaultUid = $defaultUid; identity = $null; file = $null; commands = @(); registration = $null; client = $null; refusal = $null; error = $null }
 $diagnosticSid = ''
+function Get-ImportError($exception) {
+  while ($null -ne $exception.InnerException) { $exception = $exception.InnerException }
+  @{ type = $exception.GetType().Name; hresult = ('0x{0:X8}' -f $exception.HResult) }
+}
 function Get-ImportDiagnosticAcl {
   if ($script:diagnosticSid -cnotmatch '^S-1-5-21-[0-9]+-[0-9]+-[0-9]+-[0-9]+$') { throw 'DIAGNOSTIC_OWNER_UNCONFIRMED' }
   $acl = New-Object Security.AccessControl.FileSecurity
@@ -302,6 +319,37 @@ function Write-ImportDiagnostic {
     Protect-ImportDiagnostic $diagnosticPath
   } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
 }
+function Write-ImportFallback($writeError) {
+  if (-not $fallback -or ([IO.File]::GetAttributes($fallback) -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint))) {
+    throw 'DIAGNOSTIC_FALLBACK_REFUSED'
+  }
+  # A pre-created file in the administrator's build directory. The companion
+  # can write data to the file, but cannot replace it or write in its parent.
+  $report = [ordered]@{ contract=$r.contract; startedAt=$r.startedAt; finishedAt=$r.finishedAt; distro=$distro; vhdx=$vhdx
+    phase=$r.phase; exitCode=$code; refusal=$r.refusal; error=$r.error; diagnosticError=$writeError
+    file=$null; registration=$null; commands=@() }
+  $data = [Text.Encoding]::UTF8.GetBytes(($report | ConvertTo-Json -Depth 4 -Compress))
+  $f = [IO.File]::Open($fallback, [IO.FileMode]::Truncate, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+  try { $f.Write($data, 0, $data.Length); $f.Flush($true) } finally { $f.Dispose() }
+}
+$script:diagnosticSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$record.phase = 'diagnostic-write'
+try { Write-ImportDiagnostic } catch { $code = 7; throw }
+__BODY__
+} catch { $record.error = Get-ImportError $_.Exception }
+finally {
+  if ($null -ne $archiveFile) { $archiveFile.Dispose() }
+  $record.exitCode = $code; $record.finishedAt = [DateTimeOffset]::UtcNow.ToString('o')
+  try { Write-ImportDiagnostic } catch {
+    $writeError = Get-ImportError $_.Exception
+    if ($code -eq 0) { $code = 7 }
+    try { Write-ImportFallback $writeError } catch { [Console]::Error.WriteLine('WSL_IMPORT_DIAGNOSTICS_UNWRITABLE') }
+  }
+}
+if ($code -eq 0) { exit __DONE__ }; exit $code
+";
+    string body = @"$wsl = $null
+__WSL_CLIENT__
 function Convert-ImportOutput($reader) {
   $bytes = $reader.bytes.ToArray(); $unicode = $false
   if ($bytes.Length -ge 2) {
@@ -379,9 +427,8 @@ function Invoke-ImportWsl([string]$phase, [string[]]$arguments, [int]$timeoutMs)
   }
   $entry
 }
-$code = 6
-try {
-  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $script:diagnosticSid = $sid
+  $record.phase = 'identity'
+  $sid = $script:diagnosticSid
   $hive = [Microsoft.Win32.Registry]::Users.OpenSubKey($sid)
   try { $record.identity = [ordered]@{ sid = $sid; profileDirectory = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile); userHiveLoaded = ($null -ne $hive) } }
   finally { if ($null -ne $hive) { $hive.Dispose() } }
@@ -389,14 +436,14 @@ try {
     $v = [IO.File]::Open($vhdx, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
     try { $record.file = [ordered]@{ readable = $true; hresult = $null } } finally { $v.Dispose() }
   } catch { $record.file = [ordered]@{ readable = $false; hresult = ('0x{0:X8}' -f $_.Exception.HResult) } }
-  Write-ImportDiagnostic
+  __PREPARE_ARCHIVE__
   $record.phase = 'client-validation'
   try { $record.client = Get-CluedMachineWslClient; $wsl = [string]$record.client.path }
   catch { $record.refusal = if ($_.Exception.Message -cmatch '^WSL_MACHINE_CLIENT_[A-Z_]+$') { $_.Exception.Message } else { 'WSL_MACHINE_CLIENT_UNREADABLE' }; $code = 8; throw }
   $null = Invoke-ImportWsl 'version' @('--version') 15000
   $null = Invoke-ImportWsl 'status' @('--status') 15000
-  $import = Invoke-ImportWsl 'import' @('--import-in-place', $distro, $vhdx) 120000
-  $probe = Invoke-ImportWsl 'probe' @('--distribution', $distro, '--exec', '/bin/true') 120000
+  __IMPORT__
+  $probe = Invoke-ImportWsl 'probe' @('--distribution', $distro, __IMPORT_PROBE__) 120000
   if ($probe.exitCode -ne 0) { $code = 3 }
   else {
     $record.phase = 'registration'
@@ -415,17 +462,43 @@ try {
       catch { $code = 5; $record.error = [ordered]@{ type = $_.Exception.GetType().Name; hresult = ('0x{0:X8}' -f $_.Exception.HResult) } }
     }
   }
-} catch { $record.error = [ordered]@{ type = $_.Exception.GetType().Name; hresult = ('0x{0:X8}' -f $_.Exception.HResult) } }
-finally {
-  $record.exitCode = $code; $record.finishedAt = [DateTimeOffset]::UtcNow.ToString('o')
-  try { Write-ImportDiagnostic } catch { $code = 7; [Console]::Error.WriteLine('WSL_IMPORT_DIAGNOSTICS_UNWRITABLE') }
-}
-if ($code -eq 0) { exit __DONE__ }; exit $code
 ";
     // Fixed source only: drop indentation to retain the Win32 EncodedCommand limit, including the maximum validated VHDX path.
-    script = Regex.Replace(script.Replace("__WSL_CLIENT__", MachineWslClientScript), @"(?m)^[ \t]+", "");
-    script = Regex.Replace(script, @"(?m)^#[^\r\n]*(?:\r?\n|$)", "");
-    // Short fixed-local spellings keep the generated action below Win32's 32767-character limit. No input is code.
+    const string importInPlace = "$import = Invoke-ImportWsl 'import' @('--import-in-place', $distro, $vhdx) 120000";
+    string prepareArchive = @"
+$record.phase = 'archive-validation'
+$baseKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss'
+try {
+  $existing = @(Get-ChildItem -LiteralPath $baseKey -ErrorAction Stop | Where-Object { $_.GetValue('DistributionName') -ieq $distro })
+} catch [Management.Automation.ItemNotFoundException] { $existing = @() }
+if ($existing.Count) {
+  if ($existing.Count -ne 1 -or ($existing[0].GetValue('BasePath') -replace '^\\\\\?\\', '').TrimEnd('\') -ine $directory) { $code=4; throw 'WSL_ARCHIVE_REGISTRATION_REFUSED' }
+} else {
+  $archive = Join-Path $directory 'companion-wsl-transfer.tar'
+  $attributes = [IO.File]::GetAttributes($archive)
+  if ($attributes -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint)) { throw 'WSL_ARCHIVE_PATH_REFUSED' }
+  $archiveFile = [IO.File]::Open($archive, 'Open', 'Read', 'Read')
+  $sha256 = [Security.Cryptography.SHA256]::Create()
+  try { $hash = [BitConverter]::ToString($sha256.ComputeHash($archiveFile)).Replace('-', '') } finally { $sha256.Dispose() }
+  if ($hash -ine '__ARCHIVE_SHA256__') { $code=9; throw 'WSL_ARCHIVE_HASH_MISMATCH' }
+}
+";
+    const string importArchive = @"
+if ($null -ne $archiveFile) {
+  try {
+    $import = Invoke-ImportWsl 'import' @('--import', $distro, $directory, $archive, '--version', '2') 1800000
+    if ($import.exitCode -ne 0) { $code=10; throw 'WSL_ARCHIVE_IMPORT_FAILED' }
+  } finally { $archiveFile.Dispose(); $archiveFile = $null }
+}
+";
+    body = body.Replace("__PREPARE_ARCHIVE__", archiveSha256 == null ? "" : prepareArchive.Replace("__ARCHIVE_SHA256__", archiveSha256));
+    body = body.Replace("__IMPORT__", archiveSha256 == null ? importInPlace : importArchive);
+    // tar 会重建 ext4 条目。确认目标登记后，归档导入及其重试均须在目标盘完成第一代登记。
+    body = body.Replace("__IMPORT_PROBE__", archiveSha256 == null ? "'--exec', '/bin/true'" :
+      "'--user', 'root', '--exec', '/usr/bin/python3.12', '-I', '-B', '/opt/clued-independent-ci/source-v2/work/independent-ci-resident-v1/reinstall/linux/finish-archive-import.py'");
+    body = Regex.Replace(body.Replace("__WSL_CLIENT__", MachineWslClientScript), @"(?m)^[ \t]+", "");
+    body = Regex.Replace(body, @"(?m)^#[^\r\n]*(?:\r?\n|$)", "");
+    // Keep existing short spellings in the generated program.
     foreach (string[] pair in new string[][] {
       new string[] { "$script:record", "$script:r" }, new string[] { "$record", "$r" },
       new string[] { "$script:diagnosticSid", "$script:ds" }, new string[] { "$diagnosticPath", "$dp" }, new string[] { "$diagnosticSid", "$ds" },
@@ -437,11 +510,39 @@ if ($code -eq 0) { exit __DONE__ }; exit $code
       new string[] { "$owner", "$ow" }, new string[] { "$rights", "$fr" }, new string[] { "$actual", "$ac" }, new string[] { "$want", "$wa" },
       new string[] { "Invoke-ImportWsl", "Invoke-IW" }, new string[] { "Convert-ImportOutput", "Convert-IO" }, new string[] { "Get-ImportDiagnosticAcl", "Get-DiagAcl" }, new string[] { "Assert-ImportDiagnosticAcl", "Assert-DiagAcl" },
       new string[] { "Protect-ImportDiagnostic", "Protect-Diag" }, new string[] { "Write-ImportDiagnostic", "Write-Diag" }
-    }) script = script.Replace(pair[0], pair[1]);
+    }) {
+      script = script.Replace(pair[0], pair[1]);
+      body = body.Replace(pair[0], pair[1]);
+    }
+    if (encodeBody) {
+      // Leave the diagnostic code outside the compressed body so decode and
+      // parse errors can still be recorded. An explicit enum selects the
+      // CompressionMode overload in Windows PowerShell 5.1.
+      using (var data = new System.IO.MemoryStream()) {
+        byte[] bytes = Encoding.UTF8.GetBytes(body);
+        using (var zip = new System.IO.Compression.GZipStream(data, System.IO.Compression.CompressionMode.Compress, true))
+          zip.Write(bytes, 0, bytes.Length);
+        body = @"$r.phase = 'decode'
+$code = 11
+$m = [IO.MemoryStream]::new([Convert]::FromBase64String('" + Convert.ToBase64String(data.ToArray()) + @"'))
+try {
+  $zip = [IO.Compression.GZipStream]::new($m, [IO.Compression.CompressionMode]::Decompress)
+  try {
+    $reader = [IO.StreamReader]::new($zip)
+    try { $program = [scriptblock]::Create($reader.ReadToEnd()) } finally { $reader.Dispose() }
+  } finally { $zip.Dispose() }
+} finally { $m.Dispose() }
+$code = 6
+. $program
+";
+      }
+    }
     // the fixed code first, before any input is in the text
     return script.Replace("__DONE__", ImportDoneExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture))
       .Replace("__DISTRO__", distro).Replace("__VHDX__", vhdx)
-      .Replace("__UID__", defaultUid.ToString(System.Globalization.CultureInfo.InvariantCulture));
+      .Replace("__UID__", defaultUid.ToString(System.Globalization.CultureInfo.InvariantCulture))
+      .Replace("__FALLBACK__", (fallbackPath ?? "").Replace("'", "''"))
+      .Replace("__BODY__", body);
   }
   public const string PowerShellExe = @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
   // Same read-only trust check as the account's import program. In particular a
@@ -465,12 +566,13 @@ if ($code -eq 0) { exit __DONE__ }; exit $code
       } catch { return "WSL_MACHINE_CLIENT_UNREADABLE"; }
     }
   }
-  public static string ImportArguments(string distro, string vhdx, long defaultUid) {
-    return "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(ImportScript(distro, vhdx, defaultUid)));
+  public static string ImportArguments(string distro, string vhdx, long defaultUid, string archiveSha256 = null, string fallbackPath = null) {
+    string script = ImportProgram(distro, vhdx, defaultUid, archiveSha256, fallbackPath, true);
+    return "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
   }
-  public static string ImportTaskXml(string accountSid, string distro, string vhdx, long defaultUid) {
+  public static string ImportTaskXml(string accountSid, string distro, string vhdx, long defaultUid, string archiveSha256 = null, string fallbackPath = null) {
     if (!ValidSid(accountSid)) throw new ArgumentException("ACCOUNT_SID_INVALID");
-    string arguments = ImportArguments(distro, vhdx, defaultUid);
+    string arguments = ImportArguments(distro, vhdx, defaultUid, archiveSha256, fallbackPath);
     return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>"
       + "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">"
       + "<RegistrationInfo><Description>Clued CI: one-shot WSL registration of the resident distribution for the companion account. ADR 0023.</Description></RegistrationInfo>"
@@ -794,9 +896,10 @@ public static class CluedCompanionTaskRegistrar {
       if (args.Length == 2 && args[0] == "token-facts" && int.TryParse(args[1], out pid) && pid > 0) return TokenFacts(pid);
       // M5-b (ADR 0023).
       long uidArg = -1;
-      if ((args.Length == 2 || (args.Length == 5 && long.TryParse(args[4], out uidArg) && uidArg >= 0 && uidArg <= 4294967295L)) && args[0] == "register-account" && string.Equals(args[1], RegistrarCore.FixedRoot, StringComparison.OrdinalIgnoreCase))
-        return RegisterAccount(RegistrarCore.FixedRoot, args.Length == 5 ? args[2] : null, args.Length == 5 ? args[3] : null, uidArg, false, null);
+      if ((args.Length == 2 || ((args.Length == 5 || args.Length == 6) && long.TryParse(args[4], out uidArg) && uidArg >= 0 && uidArg <= 4294967295L)) && args[0] == "register-account" && string.Equals(args[1], RegistrarCore.FixedRoot, StringComparison.OrdinalIgnoreCase))
+        return RegisterAccount(RegistrarCore.FixedRoot, args.Length >= 5 ? args[2] : null, args.Length >= 5 ? args[3] : null, uidArg, false, null, args.Length == 6 ? args[5] : null);
       if (args.Length == 2 && args[0] == "root-shell" && string.Equals(args[1], RegistrarCore.FixedRoot, StringComparison.OrdinalIgnoreCase)) return RegisterAccount(RegistrarCore.FixedRoot, null, null, -1, true, null);
+      if (args.Length == 2 && args[0] == "terminate-distribution" && RegistrarCore.ValidSid(args[1])) return TerminateDistribution(args[1]);
       if (args.Length == 2 && args[0] == "remove-account" && RegistrarCore.ValidAccountName(args[1])) return RemoveAccount(args[1]);
       if (args.Length == 2 && args[0] == "prepare-account" && RegistrarCore.ValidAccountName(args[1])) return PrepareAccount(args[1]);
       if (args.Length == 2 && args[0] == "account-facts" && RegistrarCore.ValidSid(args[1])) return AccountFacts(args[1]);
@@ -1052,6 +1155,38 @@ public static class CluedCompanionTaskRegistrar {
       if (pw != IntPtr.Zero) { ZeroMemory(pw, bytes); Marshal.FreeHGlobal(pw); }
     }
   }
+  static int TerminateDistribution(string sid) {
+    string account = Environment.MachineName + @"\clued-companion";
+    if (SidOf(account) != sid) { Print("COMPANION_ACCOUNT_SID_REFUSED", null); return 2; }
+    string why = AccountRefusalOf(sid) ?? RegistrarCore.MachineWslClientRefusal();
+    if (why != null) { Print(why, null); return 2; }
+    IntPtr pw = NewRandomPassword();
+    PROCESS_INFORMATION pi;
+    try {
+      int parmErr;
+      IntPtr info = pw;
+      int result = NetUserSetInfo(null, "clued-companion", 1003, ref info, out parmErr);
+      if (result != 0) { Print("ACCOUNT_PASSWORD_NOT_SET", result.ToString()); return 1; }
+      STARTUPINFO si = new STARTUPINFO(); si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
+      var cmd = new StringBuilder(RegistrarCore.TerminateDistributionCommandLine());
+      if (!CreateProcessWithLogonW("clued-companion", Environment.MachineName, pw, 1, RegistrarCore.WslExe,
+          cmd, 0x08000000, IntPtr.Zero, @"C:\Windows\System32", ref si, out pi)) {
+        Print("COMPANION_WSL_TERMINATE_NOT_STARTED", Marshal.GetLastWin32Error().ToString()); return 1;
+      }
+    } finally {
+      ZeroMemory(pw, new UIntPtr((uint)((RegistrarCore.RandomPasswordChars + 1) * 2)));
+      Marshal.FreeHGlobal(pw);
+    }
+    CloseHandle(pi.hThread);
+    try {
+      uint wait = WaitForSingleObject(pi.hProcess, 60000), exit;
+      if (wait != 0 || !GetExitCodeProcess(pi.hProcess, out exit)) {
+        Print("COMPANION_WSL_TERMINATE_UNCONFIRMED", wait.ToString()); return 1;
+      }
+      if (exit != 0) { Print("COMPANION_WSL_TERMINATE_FAILED", exit.ToString()); return 1; }
+      Print("COMPANION_WSL_TERMINATED", null); return 0;
+    } finally { CloseHandle(pi.hProcess); }
+  }
   // RegisterTaskDefinition with a password, through the folder's own vtable (the password only as VARIANT(BSTR)).
   static int RegisterWithPassword(object folder, object def, string taskName, string account, IntPtr bstr, string sddl) {
     IntPtr pFolder = Qi(folder, IidTaskFolder);
@@ -1080,9 +1215,9 @@ public static class CluedCompanionTaskRegistrar {
   // root-run <root> <script> <sha256> <outDir> <timeout>: root-shell's checks and password change, then the pinned script instead of a
   // console (run != null): its SHA-256 is checked before anything changes; the wait never kills.
   // Steps: acceptance, account, wslclient, script, service, folder, definition, pending, random, setpassword, register, import, shell, run, readback.
-  static int RegisterAccount(string root, string distro, string vhdx, long defaultUid, bool rootShell, RootRunRequest run) {
+  static int RegisterAccount(string root, string distro, string vhdx, long defaultUid, bool rootShell, RootRunRequest run, string archiveSha256 = null) {
     string step = "acceptance";
-    try { return RegisterAccountSteps(root, distro, vhdx, defaultUid, rootShell, run, ref step); } catch (Exception e) { throw new RegistrarStepException(step, e); }
+    try { return RegisterAccountSteps(root, distro, vhdx, defaultUid, rootShell, run, archiveSha256, ref step); } catch (Exception e) { throw new RegistrarStepException(step, e); }
   }
   // The script as the caller reads it now: a plain file in a plain directory with a plain out\ beside it, and the pinned bytes. null: as
   // pinned; else the code.
@@ -1137,7 +1272,31 @@ public static class CluedCompanionTaskRegistrar {
       return null;
     } catch (System.IO.IOException) { return "ROOT_RUN_SCRIPT_UNREADABLE"; } catch (UnauthorizedAccessException) { return "ROOT_RUN_SCRIPT_UNREADABLE"; }
   }
-  static int RegisterAccountSteps(string root, string distro, string vhdx, long defaultUid, bool rootShell, RootRunRequest run, ref string step) {
+  static string PrepareImportFallback(string root, string sid) {
+    string directory = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+    if (!Regex.IsMatch(directory, @"\A" + Regex.Escape(root + @"\install\companion-build-") + @"[0-9a-f]{32}\z", RegexOptions.IgnoreCase) ||
+        (System.IO.File.GetAttributes(directory) & System.IO.FileAttributes.ReparsePoint) != 0)
+      throw new InvalidOperationException("IMPORT_FALLBACK_DIRECTORY_REFUSED");
+    var security = System.IO.Directory.GetAccessControl(directory);
+    string owner = security.GetOwner(typeof(SecurityIdentifier)).Value;
+    // The elevated builder may own the directory personally under local policy.
+    if (owner == WindowsIdentity.GetCurrent().User.Value) owner = "S-1-5-32-544";
+    var allow = new List<string>(); int deny = 0;
+    foreach (System.Security.AccessControl.FileSystemAccessRule rule in security.GetAccessRules(true, true, typeof(SecurityIdentifier))) {
+      if (rule.AccessControlType == System.Security.AccessControl.AccessControlType.Allow) allow.Add(rule.IdentityReference.Value); else deny++;
+    }
+    if (RegistrarCore.CaptureDirectoryRefusal(owner, security.AreAccessRulesProtected, allow, deny) != null)
+      throw new InvalidOperationException("IMPORT_FALLBACK_DIRECTORY_REFUSED");
+    string file = System.IO.Path.Combine(directory, RegistrarCore.ImportFallbackName);
+    var acl = new System.Security.AccessControl.FileSecurity();
+    // Generic write and ReadAttributes allow writing the bounded report and
+    // checking the file type. The companion cannot delete it or change its ACL.
+    acl.SetSecurityDescriptorSddlForm("O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x120196;;;" + sid + ")");
+    using (var stream = new System.IO.FileStream(file, System.IO.FileMode.CreateNew, System.Security.AccessControl.FileSystemRights.Write,
+      System.IO.FileShare.None, 4096, System.IO.FileOptions.None, acl)) { }
+    return file;
+  }
+  static int RegisterAccountSteps(string root, string distro, string vhdx, long defaultUid, bool rootShell, RootRunRequest run, string archiveSha256, ref string step) {
     bool asAccount = rootShell || run != null;   // both start a process as the account over its existing password task
     step = "acceptance";
     string acceptance = System.IO.File.ReadAllText(root + @"\record\acceptance.json", new UTF8Encoding(false, true));
@@ -1183,13 +1342,19 @@ public static class CluedCompanionTaskRegistrar {
     }
     object def = Call(svc, "NewTask", 0);
     Set(def, "XmlText", RegistrarCore.PasswordTaskXml(root, sid));
-    object importDef = null;
-    if (distro != null) { importDef = Call(svc, "NewTask", 0); Set(importDef, "XmlText", RegistrarCore.ImportTaskXml(sid, distro, vhdx, defaultUid)); }
     if (!asAccount) {
       // As register-password: only while the switch that started this program still holds its marker.
       step = "pending";
       string pendingWhy = CurrentPendingRefusal(root);
       if (pendingWhy != null) { Print(pendingWhy, null); return 2; }
+    }
+    object importDef = null;
+    if (distro != null) {
+      step = "importfallback";
+      string fallback = PrepareImportFallback(root, sid);
+      step = "definition";
+      importDef = Call(svc, "NewTask", 0);
+      Set(importDef, "XmlText", RegistrarCore.ImportTaskXml(sid, distro, vhdx, defaultUid, archiveSha256, fallback));
     }
     int chars = RegistrarCore.RandomPasswordChars;
     IntPtr pw = IntPtr.Zero, bstr = IntPtr.Zero;

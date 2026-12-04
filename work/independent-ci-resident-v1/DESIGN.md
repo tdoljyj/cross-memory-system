@@ -2439,6 +2439,7 @@ STANDBY 不再写备用提醒、不再为此读任何 head（ADR 0028）。原�
    - held → `ACTIVE`；
    - not-held → `STANDBY`；
    - uncertain → 保持原模式。启动后还没有确定结果时，仍是 `UNCERTAIN`。连续三次不确定的通知是 C2 已有的。
+   - 没有角色事实、但两项清理证明成立且 outcome 不存在或零副作用、未发布（`BROKER_BUSY` 除外）的结局也是 uncertain，不 HALT；其余没有事实的结局 HALT（§56.2，任务 `2edb6c2c`）。
    - not-held 是安全方向，先生效再写回执。held 要等探测结果回执写成之后才生效。
    - 每次模式转换写一条回执 `node-mode`（`from`、`to`、`why`）。回执写不出来不影响模式。
 3. **不是 ACTIVE 时调度什么也不开**：不取排队行，不开 attempt 2，不做 waiting-retry。
@@ -4378,7 +4379,7 @@ companion 对执行器的答复：拒绝的原因是整仓 `fetch` 或 `ls-remot
   - 有确定答复（held、not-held）时，照常记账并更新节点模式。记账时存成普通的 `ROLE_PROBE_HELD`（`role-probe.mjs#roleBookFact`），所以上一代读回去也认得。
   - 观察的 uncertain 答复不记进角色账：观察比定时探测频繁得多，一次 90 s 的网络抖动不该让 Owner 收到“连续三次无法确认”；定时探测仍照原样计数。但对熔断器，它和别的探测一样算一次失败（只是打断连续成功的计数，不通知 Owner），网络还在抖时不会凑够提前试跑的条件。
   - 探测途中时钟往回跳了，就不记账。
-  - 没有确认事实就 HALT（`ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED`）；忙时只延期。唯一例外：第 11 段子进程超时（`STAGE_CHILD_TIMEOUT`）而进程树清零、原 runner 已读回停止（两项证明都成立），按 `ROLE_PROBE_UNCERTAIN` 处理：记账、计入熔断器、退避，模式不变，不 HALT，观察答复为 unknown（TURING 2026-11-15 08:13Z 因此误停）。`BROKER_BUSY`、任一证明不成立、`STAGE_OUTCOME_MISSING` 照旧 HALT。
+  - 没有确认事实时按证明判，不按码枚举（任务 `2edb6c2c`）：进程树清零、原 runner 已读回停止（两项证明都成立），且 outcome 不存在或零副作用、`mayHavePublished=false`，按 `ROLE_PROBE_UNCERTAIN` 处理：记账、计入熔断器、退避，模式不变，不 HALT，观察答复为 unknown；结果回执的 `ending` 记下这次的 `failureCode`、`outcomeReason`（只有码）。起因：TURING 2026-11-15 08:13Z 子进程超时（`STAGE_CHILD_TIMEOUT`）、DESK 2026-11-30 19:28（北京）子进程读 CI 连接记录被拒（`STAGE_OUTCOME_MISSING`，outcome 理由 `CI_CONNECTION_RECORD_REFUSED`）都因此误停，DESK 那次还冻结了自拉与原地升级。仍然 HALT（`ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED`）的只有：任一证明不成立（含 `STAGE_INVOKER_TERMINAL_UNCONFIRMED`）；`BROKER_BUSY`（别的换跑占着 broker，本次证明管不到它）；outcome 有副作用、可能已发布或缺副作用计数；引擎抛错（没有证明可看）。忙时只延期。
   - 不带观察的探测如果说“观察到队首”，不算事实。
 - **断流。** holders 读不到时，探测回答 `ROLE_PROBE_UNCERTAIN`：不提前尝试，不 HALT，按 `QUEUE_WATCH_FAIL_MS` 退避，批次照原来的退避重试。
 - **效果。**
@@ -5704,6 +5705,7 @@ GitHub 推荐 ephemeral / JIT runner，针对的是 job 步骤直接在 runner �
   - `pr-draft`：同一次读说 PR 开着、head 未变，但是草稿。只结束停在 A、B 的批次，是流程结束（§72.11）。
 - **什么时候读 PR**（`liveReadDue`，按“批次键 + 被点名的 head”节流，`SUPERSEDE_LIVE_READ_MS` = 10 分钟，原有常量）：每个批次每 10 分钟一次；排队表里出现这个 PR 的更新提交、或第 10 段的车头指向这个 PR 的别的 head 时立即读（提示）。第 1 段的准入本身读过 PR，`markStarted` 时记作该批次的第一次读，所以刚开始的批次不多读。
 - **读不到**：不结束。读不到不是事实；结束会烧掉 head（B 上第 3、5、7 段已发布，要推新提交才能再跑），误结束比多停一会儿代价大得多；停留本身有 `park.maxMs` 兜底。读不到不能无声（2026-11-25，D:/w/tmp/PLAN-executor-standing-read-20261125.md）：规则的两种读（PR 的 `pr-head`、companion 心跳）各按节点计一段，段首写一条 `standing-unread`（`read`、`failureCode`、为哪一条规则读的 `basis`、段首批次的 `key`/`pr`/`safePoint`，心跳另带 `heartbeatAgeMs`），读到后写一条 `standing-read-restored`（`since`、`failedReads`）；段内不重复写，同一种读 60 分钟内最多一段有回执（`STANDING_UNREAD_QUIET_MS`；窗口内开始的段先不写，到窗口满仍读不到时补写段首一条），网络断一天是两条。码：companion 没答 `PR_HEAD_NO_ANSWER`，答了但读不出 `PR_HEAD_UNAVAILABLE`，心跳 `COMPANION_NOT_READY`；只在回执里，不进失败表。回执写不进去不影响这一拍。被点名了别的 head 而读不到时另写 `supersede-unconfirmed`（与以前相同，加 `failureCode`）。
+- **普通队列行预留前读不到**：本行延后 2 分钟，保留队列行和 head。当班节点按节点累计普通队列行读失败，含队列对账。同一拍复用对账答复只算一次。任一有效 PR 答复（含在途批次的 `standing` 读）清零，时钟回拨、角色改变或 Owner 复位也重新计段。普通行预留前读失败且同段已满 30 分钟、至少失败 10 次时，执行器以 `QUEUE_PR_HEAD_UNREADABLE` HALT，回执记段首时间、读失败次数、最近的读失败码和 PR 号。此时尚未预留批次，不烧 head。HALT 走 §41 的自动接班机制，intake hold 会让当班节点保有角色，堵住接班。
 - **读到 head 未变**：排队表里那个“更新的提交”被证伪，退回被替换（`keepRunning`，回执 `supersede-disproved`），与以前相同。
 - **结束只有一条路**：`supersededEnd`（原有，Owner 中止的路径）：先只新建 `81-self-abort`（新记 `basis`），两端静止证明（最多 5 分钟复查），烧号，两端只改名归档（原因 `superseded`），`FAILED_CLEAN SUPERSEDED_AT_SAFE_POINT`，终态记 `basis`、`safePoint`、`stage`（A 上 1，B 上 8），对熔断中性，从不 attempt 2。不新增失败码，失败表不变。
 

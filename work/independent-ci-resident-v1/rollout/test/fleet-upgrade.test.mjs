@@ -7,7 +7,7 @@
 // FLEET_NODE_ALREADY_AT_THIS_PACKAGE and requests nothing. An open operation is not requested twice; the node on duty is not requested
 // without the Owner's acceptance of the CI pause. A node the package cannot upgrade
 // in place (upgrader changed, Linux tool changed, a Source-entering fleet reference changed, Linux live tree not its generation) is
-// answered FLEET_NODE_UPGRADE_NEEDS_REINSTALL with nothing requested; the same acceptance file's source-hash (what a reinstall
+// routed to reinstall with nothing requested; the same acceptance file's source-hash (what a reinstall
 // installs) is the Source the upgrade installed.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -16,16 +16,22 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { POLICY_CONTRACT_V8 } from '../../src/policy.mjs';
+import { CLOSURE } from '../fleet/facts.mjs';
 import { sourceHashOf } from '../fleet/install.mjs';
+import { readTar } from '../fleet/tar.mjs';
 import { main, upgradeNode } from '../fleet/upgrade.mjs';
 import { buildUniversal } from '../fleet/universal.mjs';
+import { stageTransport } from '../fleet/transport-assets.mjs';
 import { fixtureRepo, fleetFacts, nodeSite, sha, tempDir } from '../fleet/test/fleet-fixtures.mjs';
 import { Journal } from '../../upgrader/src/journal.mjs';
 import { parseInboxEntry } from '../../upgrader/src/request.mjs';
 import { FakeDoor, FakeLinux, FakeResident, FakeWindows, fakeClock, testConfig, upgradeRequestBytes } from '../../upgrader/test/fixtures.mjs';
 import { runOp } from '../../upgrader/test/harness.mjs';
 
-const VERSION = '2026.11.13-1';
+import { buildStatus } from '../../upgrader/src/status.mjs';
+import { readVersionState } from '../../src/status.mjs';
+
+const VERSION = 'g000024';
 const cleanups = [];
 const keep = { after: f => cleanups.push(f) };
 after(async () => { for (const f of cleanups.reverse()) await f(); });
@@ -63,9 +69,69 @@ function requester() {
   const calls = [];
   return { calls, request: async a => { calls.push(a); return { status: 'UPGRADE_REQUESTED', requestId: randomUUID(), requestFile: 'inbox\\fixture.json' }; } };
 }
+test('即使 Source 相同，缺少本机监督器编译证明也须重装', async () => {
+  const w = await getWorld(), n = await nodeSite(keep, 'x', w.fleet);
+  const file = path.join(n.root, 'upgrade', 'current.json'), cur = await readJson(file);
+  const receiptFile = path.join(n.root, 'install', 'install-receipt.json'), receipt = await readJson(receiptFile);
+  delete receipt.companionSupervisorSourceSha256;
+  await fs.writeFile(receiptFile, JSON.stringify(receipt));
+  await fs.writeFile(file, JSON.stringify({ ...cur, installReceiptSha256: sha(JSON.stringify(receipt)),
+    residentManifestSha256: w.release.source.resident_manifest_sha256, ciSourceManifestSha256: w.acceptance.ciSourceManifestSha256,
+    linux: { ...cur.linux, ciSourceManifestSha256: w.acceptance.ciSourceManifestSha256 } }));
+  const facts = path.join(n.root, 'upgrade', 'mailbox', 'responses', 'version-facts.json');
+  await fs.writeFile(facts, JSON.stringify({ ...await readJson(facts), staged: null, ciSourceManifestSha256: w.acceptance.ciSourceManifestSha256 }));
+  const q = requester();
+  const result = await upgrade(w, n, { now: Date.parse('2026-11-27T00:01:00Z'), request: q.request });
+  assert.equal(result.status, 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL');
+  assert.ok(result.reinstall);
+  assert.equal(q.calls.length, 0);
+});
+
 let workSeq = 0;
 const upgrade = (w, n, over = {}) => upgradeNode({ artifactPath: w.tar, artifactSha256: w.release.source.archive_sha256, acceptance: w.acceptance, root: n.root,
   workDir: path.join(n.dir, `upgrade-${workSeq += 1}`), ...over });
+
+test('同一 Source 的调试安装仍须投递正式升级', async t => {
+  const w = await getWorld();
+  const now = Date.parse('2026-11-27T00:01:00Z');
+  const tree = new Map(readTar(await fs.readFile(w.tar)).map(e => [e.path, e.data]));
+  const recordSourceFiles = JSON.parse(tree.get(`tree/${CLOSURE}`)).paths.map(p => {
+    const bytes = tree.get(`tree/${p}`);
+    return { path: p, sha256: sha(bytes), bytes: bytes.length };
+  });
+  const n = await nodeSite(t, 'x', w.fleet, { now, recordOverrides: { sourceCommit: w.commit }, recordSourceFiles });
+  assert.equal(n.pkg.ciSource, w.acceptance.ciSourceManifestSha256);
+  assert.equal(n.pkg.residentSha, w.release.source.resident_manifest_sha256);
+  const q = requester();
+  const result = await upgrade(w, n, { now, request: q.request, wslConfigPath: path.join(n.dir, '.wslconfig') });
+  assert.equal(result.status, 'FLEET_NODE_UPGRADE_REQUESTED', JSON.stringify(result));
+  assert.equal(q.calls.length, 1);
+  assert.equal(q.calls[0].decisionRef, w.acceptance.fleetRefs.ownerDecisionRef);
+
+  const at = (...p) => path.join(n.root, ...p);
+  const policyFile = at('config', 'policy.json'), policy = await readJson(policyFile);
+  policy.ownerAcceptance = { decisionRef: w.acceptance.fleetRefs.ownerDecisionRef,
+    installReceiptRef: w.acceptance.fleetRefs.installationReceiptRef };
+  const policyBytes = JSON.stringify(policy);
+  await fs.writeFile(policyFile, policyBytes);
+  const receiptFile = at('install', 'install-receipt.json'), receipt = await readJson(receiptFile);
+  const currentFile = at('upgrade', 'current.json'), cur = await readJson(currentFile);
+  cur.policySha256 = receipt.policySha256 = sha(policyBytes);
+  const id = { packageGeneration: 24, version: VERSION, releaseTag: `fleet-node-${VERSION}`, commit: w.commit,
+    ciSourceManifestSha256: w.acceptance.ciSourceManifestSha256, archiveSha256: w.acceptance.archive_sha256 };
+  const markInstalled = async identity => {
+    const bytes = JSON.stringify({ ...receipt, installedPackage: identity });
+    await fs.writeFile(receiptFile, bytes);
+    await fs.writeFile(currentFile, JSON.stringify({ ...cur, installReceiptSha256: sha(bytes) }));
+  };
+  await markInstalled({ ...id, archiveSha256: 'f'.repeat(64) });
+  const wrongArchive = await upgrade(w, n, { now, noRequest: true });
+  assert.equal(wrongArchive.status, 'FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED', JSON.stringify(wrongArchive));
+  await markInstalled(id);
+  const installed = await upgrade(w, n, { now, request: q.request, wslConfigPath: path.join(n.dir, '.wslconfig') });
+  assert.equal(installed.status, 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', JSON.stringify(installed));
+  assert.equal(q.calls.length, 1);
+});
 
 // The frozen upgrader on the node's root, with the request the command made: the Grant approved at once (the Owner's automatic approval).
 async function runUpgrader(n, call, m) {
@@ -105,7 +171,10 @@ test('fleet upgrade: generation 1 of a universal reinstall, no installed package
     assert.deepEqual([m.nodeIdentitySha256, m.nodeProfileSha256], [n.pkg.manifest.nodeIdentitySha256, n.pkg.manifest.nodeProfileSha256]);
     assert.ok(!m.files.some(e => e.target.startsWith('upgrader\\') || e.target.startsWith('secrets\\')), 'not a fresh-install package');
     const policy = await readJson(path.join(r.packageDir, 'config', 'policy.json'));
-    assert.deepEqual(policy.ownerAcceptance, { decisionRef: w.acceptance.fleetRefs.ownerDecisionRef, installReceiptRef: w.acceptance.fleetRefs.installationReceiptRef });
+    assert.deepEqual(policy.ownerAcceptance, { decisionRef: w.acceptance.fleetRefs.ownerDecisionRef,
+      installReceiptRef: w.acceptance.fleetRefs.installationReceiptRef, installedPackage: { version: VERSION, packageGeneration: 24,
+        releaseTag: 'fleet-node-' + VERSION, commit: w.commit, ciSourceManifestSha256: w.acceptance.ciSourceManifestSha256,
+        archiveSha256: w.acceptance.archive_sha256 } });
     results.push({ n, r, m, call: q.calls[0] });
   }
   assert.notEqual(results[0].r.packageManifestSha256, results[1].r.packageManifestSha256, 'each node its own package');
@@ -122,11 +191,18 @@ test('fleet upgrade: generation 1 of a universal reinstall, no installed package
     // the companion's facts after the switch (the fixture's Linux stand-in keeps them in fake-linux.json)
     const responses = path.join(n.root, 'upgrade', 'mailbox', 'responses');
     const facts = await readJson(path.join(responses, 'version-facts.json'));
+    const clock = fakeClock(Date.parse(terminal.at));
     await fs.writeFile(path.join(responses, 'version-facts.json'), JSON.stringify({ ...facts, generation: 2, ciSourceManifestSha256: cur.linux.ciSourceManifestSha256,
-      manifestSha256: cur.linux.manifestSha256, observedAt: new Date().toISOString() }));
+      manifestSha256: cur.linux.manifestSha256, sourceCommit: w.commit, observedAt: terminal.at }));
+    await fs.writeFile(path.join(n.root, 'upgrade', 'status.json'), JSON.stringify(buildStatus({ clock: clock.fn, pid: 1,
+      current: cur, recent: [{ opId: terminal.opId, outcome: terminal.outcome, code: null, at: terminal.at }] })));
+    const policy = await readJson(path.join(n.root, 'config', 'policy.json'));
+    const { view } = await readVersionState({ root: n.root, policy, policySha256: cur.policySha256, clock: clock.fn });
+    assert.equal(view.installedPackage.packageGeneration, 24);
+    assert.equal((await fs.readFile(path.join(n.root, 'state', 'PACKAGE-VERSION.txt'), 'utf8')).split('\r\n')[0], '第 24 代');
     // the same command again: done, nothing requested, nothing written
     const q = requester();
-    const again = await upgrade(w, n, { request: q.request, workDir: path.join(n.dir, 'again') });
+    const again = await upgrade(w, n, { request: q.request, workDir: path.join(n.dir, 'again'), now: clock.now });
     assert.deepEqual([again.status, again.generation, again.packageManifestSha256, q.calls.length], ['FLEET_NODE_ALREADY_AT_THIS_PACKAGE', 2, r.packageManifestSha256, 0]);
     await assert.rejects(fs.access(path.join(n.dir, 'again')));
   }
@@ -169,7 +245,7 @@ test('fleet upgrade: safe to run again, and the nodes it cannot take in place go
   const r1 = await viaMain(moved);
   await refusedBeforeAnyWork(r1, 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'FLEET_SOURCE_REFS_CHANGED_NEEDS_REINSTALL');
   assert.deepEqual(r1.detail, { changed: ['sourceAcceptanceRef'] });
-  assert.match(r1.reinstall, /install\.mjs prepare/);
+  assert.ok(r1.reinstall);
 
   // 2. the Linux upgrade tool is not the installed one
   let undo = await rewrite(at('upgrade', 'mailbox', 'responses', 'version-facts.json'), f => ({ ...f, upgradeToolSha256: 'e'.repeat(64) }));
@@ -193,8 +269,8 @@ test('fleet upgrade: safe to run again, and the nodes it cannot take in place go
   // 4. the precheck's own refusal (the Linux live tree is not the generation on record): assembled, never requested
   undo = await rewrite(at('upgrade', 'mailbox', 'responses', 'version-facts.json'), f => ({ ...f, liveMatchesCurrent: false }));
   const r4 = await viaMain(w.acceptance);
-  assert.deepEqual([r4.status, r4.code, r4.precheck.status, q.calls.length], ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION', 'PRECHECK_REFUSED', 0],
-    JSON.stringify(r4).slice(0, 2000));
+  assert.deepEqual([r4.status, r4.code, r4.precheck.status, q.calls.length],
+    ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION', 'PRECHECK_REFUSED', 0], JSON.stringify(r4).slice(0, 2000));
   await undo();
 
   // 5. the two sides are not one package (a reinstall that stopped half way): the reinstall finishes it, never an upgrade
@@ -272,13 +348,21 @@ test('fleet upgrade fetch: one command takes the tar from the second source, che
   await fs.access(path.join(path.dirname(script), 'fetch.mjs'));
   assert.deepEqual(rest.slice(0, 6), ['--artifact', path.join(dir, 'w1', 'dl', `${tag}.tar`), '--artifact-sha', sha256, '--acceptance', path.join(dir, 'w1', 'dl', `${tag}.acceptance.json`)]);
   assert.ok(rest.includes('--no-request'));
+  const archive = await fs.readFile(w.tar);
+  const transports = await stageTransport({ repository: w.acceptance.repository, version, archiveSha256: sha256, archive, stage: from });
+  await fs.rm(path.join(from, `${tag}.tar`));
+  const compressed = await main(['fetch', '--version', version, '--work', path.join(dir, 'compressed'), '--from', from, '--no-request'],
+    { ...noNetwork, runChild });
+  assert.equal(compressed.fetched?.source, 'from-gzip');
+  assert.equal(sha(await fs.readFile(ran[1][2])), sha256, 'prepare receives the reconstructed formal tar');
+  for (const { file } of transports) await fs.rm(file);
   // a tar that is not the accepted one: refused, nothing unpacked, nothing run
-  const bad = Buffer.from(await fs.readFile(w.tar)); bad[600] ^= 1;
+  const bad = Buffer.from(archive); bad[600] ^= 1;
   await fs.writeFile(path.join(from, `${tag}.tar`), bad);
   const r2 = await main(['fetch', '--version', version, '--work', path.join(dir, 'w2'), '--from', from], { ...noNetwork, fetch: { ...noNetwork.fetch, deadlineMs: 100, backoffMs: () => 10 }, runChild });
   assert.equal(r2.status, 'FLEET_NODE_UPGRADE_REFUSED');
   await assert.rejects(fs.access(path.join(dir, 'w2', 'unpacked')));
-  assert.equal(ran.length, 1);
+  assert.equal(ran.length, 2);
 });
 
 test('fleet upgrade fetch: a rollback to a package whose acceptance has no kit field is not stopped by this (newer) copy; the unpacked package judges it, and a new package without a kit is still refused by its own rule', { timeout: 900_000 }, async t => {
@@ -377,5 +461,69 @@ test('fleet upgrade: --no-request, an open operation, a refusal and a reinstall 
   await fs.rm(path.join(n.root, 'upgrade', 'current.json'));
   await assert.rejects(upgrade(w, n, { request: q.request, ...desk }), { code: 'NODE_HAS_NO_INSTALL_FIRST_INSTALL_PATH' });
   await untouched('a refusal');
+  assert.equal(q.calls.length, 0);
+});
+test('第 24 代包缺少监督器证明时沿用其冻结通道', async t => {
+  const clock = fakeClock(Date.parse('2026-11-27T00:01:00Z'));
+  const w = await getWorld(), n = await nodeSite(t, 'a', w.fleet, { now: clock.now });
+  const file = path.join(n.root, 'install', 'install-receipt.json');
+  const receipt = await readJson(file);
+  delete receipt.companionSupervisorSourceSha256;
+  const bytes = JSON.stringify(receipt);
+  await fs.writeFile(file, bytes);
+  const curFile = path.join(n.root, 'upgrade', 'current.json');
+  await fs.writeFile(curFile, JSON.stringify({ ...await readJson(curFile), installReceiptSha256: sha(bytes) }));
+  const q = requester();
+  const r = await upgrade(w, n, { now: clock.now, request: q.request });
+  assert.equal(r.status, 'FLEET_NODE_UPGRADE_REQUESTED', JSON.stringify(r).slice(0, 1500));
+  assert.equal(r.capabilities.companionSupervisor, 'UNPROVEN');
+  assert.equal(r.capabilities.complete, false);
+  assert.equal(q.calls.length, 1);
+});
+
+test('已钉监督器 EXE 摘要不符时拒绝升级，零投递', async t => {
+  const w = await getWorld(), n = await nodeSite(t, 'a', w.fleet);
+  await fs.writeFile(path.join(n.root, 'bin', 'CluedCompanionSupervisor.exe'), 'fixture changed');
+  const q = requester();
+  const r = await upgrade(w, n, { request: q.request });
+  assert.deepEqual([r.status, r.code, q.calls.length],
+    ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'COMPANION_SUPERVISOR_EXE_CHANGED', 0]);
+});
+
+test('安装回执与当前代次不符时结束升级，零投递', async t => {
+  const w = await getWorld(), n = await nodeSite(t, 'a', w.fleet);
+  const receipt = path.join(n.root, 'install', 'install-receipt.json');
+  await fs.appendFile(receipt, '\n');
+  const q = requester();
+  const r = await upgrade(w, n, { request: q.request });
+  assert.deepEqual([r.status, r.code, q.calls.length],
+    ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'NODE_RECEIPT_NOT_THE_CURRENT_GENERATION', 0]);
+});
+
+
+test('无法解析旧代指针时可交给同包重装且升级入口不写入', async t => {
+  const w = await getWorld(), n = await nodeSite(t, 'a', w.fleet);
+  const current = path.join(n.root, 'upgrade', 'current.json');
+  await fs.writeFile(current, '{malformed');
+  const q = requester();
+  const result = await upgrade(w, n, { request: q.request });
+  assert.equal(result.status, 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL');
+  assert.equal(result.code, 'NODE_CURRENT_POINTER_INVALID');
+  assert.ok(result.reinstall);
+  assert.equal(q.calls.length, 0);
+  assert.equal(await fs.readFile(current, 'utf8'), '{malformed');
+});
+
+test('WSL 半装和 Windows 回滚失败都转交给清洁重装且零投递', async t => {
+  const w = await getWorld(), n = await nodeSite(t, 'a', w.fleet);
+  const factsFile = path.join(n.root, 'upgrade', 'mailbox', 'responses', 'version-facts.json');
+  const facts = await readJson(factsFile);
+  await fs.writeFile(factsFile, JSON.stringify({ ...facts, staged: { generation: facts.generation + 1 } }));
+  const q = requester();
+  const half = await upgrade(w, n, { request: q.request });
+  assert.deepEqual([half.status, half.code], ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'NODE_INSTALLED_GENERATION_UNCONFIRMED']);
+  await fs.writeFile(path.join(n.root, 'upgrade', 'status.json'), JSON.stringify({ op: { state: 'ROLLBACK_FAILED' } }));
+  const switched = await upgrade(w, n, { request: q.request });
+  assert.deepEqual([switched.status, switched.code], ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'NODE_UPGRADE_WITHOUT_TRUSTED_TERMINAL']);
   assert.equal(q.calls.length, 0);
 });

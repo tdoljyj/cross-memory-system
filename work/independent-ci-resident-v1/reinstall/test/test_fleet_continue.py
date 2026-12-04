@@ -52,7 +52,8 @@ class Scene:
         self.pins = {name: "'fixture'" for name in names}
         self.pins.update(DraftOnly='$false', SourceSha="'" + '1' * 40 + "'", PackageHead="'" + '2' * 40 + "'", W="'" + str(self.work) + "'", LaunchOutPin="'" + str(self.prior) + "'",
                          InstalledReceiptSha256="'" + RECEIPT + "'", FleetPlanSha256="'" + '9' * 64 + "'", CiSourceManifestSha256="'" + SOURCE + "'", PackageManifestSha256="'" + PACKAGE + "'",
-                         FleetLinuxManifestSha256="'" + LINUX_MANIFEST + "'", NodeName="'node-a'", FleetFirstInstall='$null', FleetFirstInstallDirectory='$null')
+                         FleetLinuxManifestSha256="'" + LINUX_MANIFEST + "'", NodeName="'node-a'", FleetFirstInstall='$null',
+                         FleetFirstInstallDirectory='$null', FleetCiConnectionB64='$null')
         self.terminal = {'contract': 'clued.independent-ci.source-v2-windows-launch-terminal/1', 'status': 'STOPPED', 'code': 'INSTALL_NOT_COMPLETED', 'detail': {'exit': 1, 'residentRootExists': False},
                          'completed': list(completed), 'sourceSha': '1' * 40, 'packageHead': '2' * 40, 'carriedTokens': {'removed': True}}
         self.progress = None   # None: one record per completed step
@@ -179,6 +180,17 @@ class ContinueGenerator(unittest.TestCase):
             CONTINUE.build(str(self.s.launcher), ci_root=str(self.s.ci))
         self.assertEqual(caught.exception.code, 'RESIDENT_ROOT_MISSING_NOT_CONTINUED')
 
+    def test_current_ci_connection_after_b_carries_proof_and_refuses_missing_evidence(self):
+        self.s.pins['FleetCiConnectionB64'] = "'fixture'"
+        self.refused('PRIOR_CI_CONNECTION_REINSTALL_PROOF_REQUIRED')
+        proof = 'a' * 64
+        report = json.loads((self.s.prior / 'linux-report.json').read_bytes())
+        report['ciConnectionProofSha256'] = proof
+        self.s.linux = report
+        data, facts = self.build()
+        self.assertEqual(facts['mode'], 'after-uninstall')
+        self.assertIn("\n$ContinueCiProofSha256 = '" + proof + "'\n", data.decode('utf-8'))
+
     def test_the_field_stop_after_linux_b_is_continued_even_after_its_w1_pause_was_lifted(self):
         # DESIGN section 73, desk-w-591 on 2026-11-13: Linux A and B done, the launch stopped at its uninstall preflight
         # (RUNNER_SERVICE_NOT_AS_REVIEWED: the paused resident's own maintenance swap was under way), and afterwards a person lifted the W1
@@ -228,7 +240,7 @@ $null = [Reflection.Assembly]::Load('System.Web.Extensions, Version=4.0.0.0, Cul
 $Js = New-Object System.Web.Script.Serialization.JavaScriptSerializer
 $errors = $null; $tokens = $null
 $ast = [Management.Automation.Language.Parser]::ParseInput($t, [ref]$tokens, [ref]$errors)
-foreach ($name in @('Sha256Bytes', 'Get-FileSha', 'Get-Key', 'Parse-Json', 'Test-OldRootQuiet')) {
+foreach ($name in @('Read-StatusBytes', 'Sha256Bytes', 'Get-FileSha', 'Get-Key', 'Parse-Json', 'Test-OldRootQuiet')) {
   $nodes = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $false))
   if ($nodes.Count -ne 1) { throw 'FUNCTION_MISSING_OR_DUPLICATED' }
   . ([scriptblock]::Create($nodes[0].Extent.Text))
@@ -454,6 +466,7 @@ function Step-FinishUninstall {
 }
 function Get-ContinueUninstallProcesses { @($c.uninstallProcesses) }
 function Test-TerminalEvidence([string]$root) { $script:evidenceRoot = $root; [bool]$c.terminalEvidence }
+function Read-VerifiedResidentLocks([string]$phase) { @{ external=@(); unknownProcesses=@(); rootProcesses=@() } }
 function Step-FileLocks { if ($script:failLocks) { $script:failLocks = $false; Stop-Launch 'EXTERNAL_RESIDENT_BINARY_LOCK' $null }; $Done.Add('file-locks'); [ordered]@{ fileCount = 3; external = 0 } }
 # a companion node's registrar and its capture-file (create-only, the announced source and target shapes), this continuation's capture
 # directory (its ACL is the launcher's; a non-elevated test cannot make an Administrators-owned directory). Get-FleetRunProcesses is the

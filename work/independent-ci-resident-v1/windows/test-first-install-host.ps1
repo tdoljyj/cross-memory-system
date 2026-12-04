@@ -24,13 +24,12 @@ $tokens = $null; $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
 Yes ($errors.Count -eq 0) 'parse:first-install-host.ps1'
 $functions = @{}
-foreach ($f in $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $functions[$f.Name] = $f.Extent.Text }
-foreach ($name in @('Get-Key', 'Get-Rid', 'Get-NodeProfile', 'Get-Signer', 'Get-CiRootSddl', 'Get-FirstInstallSddl', 'Get-AdminOnlySddl', 'Test-SddlIs', 'Get-ResidueCodes',
-    'Get-TokenFingerprint', 'New-FirstInstallFacts', 'Test-SameFacts', 'Test-LinuxFirstInstallFacts', 'Test-ExpectedOperator', 'Get-ServiceSid', 'Test-CiRootHasResidentAce',
-    'Get-WslVersion', 'Get-CredentialPlan', 'Get-ResetPlan', 'Test-DenyServiceLogon', 'Get-V1BaseCodes', 'Get-DebListText',
-    'Sha256File', 'Write-NewFile', 'Get-ExpandState', 'Test-ZipExpanded', 'Expand-Verified', 'Get-MissingCredentials', 'Get-HeartbeatPrompt', 'Test-CredentialFileName', 'Read-CredentialFiles',
-    'ConvertTo-PlainData', 'ConvertTo-JsonLine', 'Get-StepLine', 'Write-StepProgress', 'Step', 'Get-CredentialDialogCode')) {
-  Yes ($functions.ContainsKey($name)) ('present:' + $name); if ($functions.ContainsKey($name)) { . ([scriptblock]::Create($functions[$name])) }
+# Load the host functions with their callees, without executing the script's initialization or host entry point.
+foreach ($f in $ast.EndBlock.Statements) {
+  if ($f -is [Management.Automation.Language.FunctionDefinitionAst]) {
+    $functions[$f.Name] = $f.Extent.Text
+    . ([scriptblock]::Create($f.Extent.Text))
+  }
 }
 foreach ($a in $ast.FindAll({ param($x) $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Parent -is [Management.Automation.Language.NamedBlockAst] }, $false)) {
   if ($a.Left.Extent.Text -cin @('$Distribution', '$ResidentRoot', '$FactsContract', '$Utf8', '$Strict8', '$SecretTargets', '$CiRoot', '$VhdxDirectory', '$FactsSecrets', '$CredentialFilesContract')) { . ([scriptblock]::Create($a.Extent.Text)) }
@@ -83,7 +82,6 @@ foreach ($name in @('Get-SecretFileSddl', 'Get-SecretDirectorySddl')) {
   $theirs = @($inst.FindAll({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -ceq $name }, $true))
   Yes ($theirs.Count -eq 1 -and $functions.ContainsKey($name) -and $theirs[0].Extent.Text -ceq $functions[$name]) ('acl:' + $name + '-is-the-installers')
 }
-. ([scriptblock]::Create($functions['Get-SecretFileSddl']))
 Yes ((Get-SecretFileSddl $control) -ceq ('O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;' + $control + ')')) 'acl:secret-file'
 $targets = @($ast.FindAll({ param($x) $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -ceq '$SecretTargets' }, $true))
 $theirTargets = @($inst.FindAll({ param($x) $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -ceq '$SecretTargets' }, $true))
@@ -166,7 +164,8 @@ Yes ($prep -notmatch 'apt-get install' -and $prep -notmatch 'apt-get update' -an
 Yes ($prep -notmatch '(?m)^\s*apt' -or $prep -match 'DPkg::Lock::Timeout') 'm6:lock-timeout-wherever-apt-remains'
 Yes ($prep -match 'refuse_tail') 'm6:refusals-carry-the-stderr-tail'
 Yes ($main -match "'--exec'" -or $text -match "'--exec'") 'wsl:exec-not-the-shell'
-Yes ($main -match '\$RegistrarSha256' -and $text -notmatch "Sha256File \(Join-Path \`$R 'windows\\CompanionTaskRegistrar\.cs'\)") 'l2:registrar-pin-from-the-archive'
+# A local hash can verify the staged registrar, but it must never replace the archive pin.
+Yes ($main -match '\$RegistrarSha256' -and $text -notmatch '(?im)^\s*\$(?:script:)?RegistrarSha256\s*=') 'l2:registrar-pin-from-the-archive'
 
 # ---- token fingerprints: the same as tools/secret-fingerprint.mjs (synthetic tokens of each shape, not credentials)
 $ciTok = 'clued_bnd_' + ('Ab9_-' * 6); $hbTok = 'clued_hbt_' + ('x' * 43)
@@ -203,7 +202,33 @@ if ([IO.File]::ReadAllText($installMjs).Contains('first-install-facts-check')) {
     $saved = $env:COMPUTERNAME; $env:COMPUTERNAME = 'DESK-W-591'
     try { $out = & $Node $installMjs first-install-facts-check --facts $draft | Out-String } finally { $env:COMPUTERNAME = $saved }
     Yes ((Get-Key ($js.DeserializeObject(@($out.Trim() -split "`r?`n")[-1])) 'status') -ceq 'FIRST_INSTALL_FACTS_VALID') ('m1:the-draft-passes-install-mjs ' + $out.Trim())
-  } finally { Remove-Item -LiteralPath $draft -Force -ErrorAction SilentlyContinue }
+    $script:NodeExe = (Get-Command $Node -CommandType Application).Source
+    $script:InstallMjs = $installMjs
+    $reinstallFacts = New-Good
+    $reinstallFacts.node = Get-NodeProfile ([Environment]::MachineName) $control $companion 'C:\Users\clued-companion'
+    $reinstallFacts.signer = Get-Signer $reinstallFacts.node $pem ([DateTime]::new(2026, 11, 16, 0, 0, 0, [DateTimeKind]::Utc))
+    $reinstallFacts.companionWsl.vhdxDirectory = 'D:\clued-resident\wsl\CluedResident-Linux'
+    [IO.File]::WriteAllText($draft, $js.Serialize($reinstallFacts))
+    $PreservedConnectionFile = $draft + '.preserved'
+    $importedRecord = @{contract='clued.independent-ci.companion-wsl/1'; stage='imported'; imported=$true; archiveSha256=('a'*64);
+      companionSid=$companion; distro=$Distribution; target=($reinstallFacts.companionWsl.vhdxDirectory + '\ext4.vhdx')}
+    [IO.File]::WriteAllText($PreservedConnectionFile, $js.Serialize(@{companionWsl=$importedRecord}))
+    $ResumePreservedConnection = $false; $DebugDiagnostics = $false
+    $formal = Invoke-FactsCheck $draft
+    Yes (-not $formal.ok -and (Get-Key $formal.result 'code') -ceq 'FIRST_INSTALL_FACTS_REFUSED') ('m1:formal-refuses-imported-record ' + $js.Serialize($formal))
+    $ResumePreservedConnection = $true; $DebugDiagnostics = $true
+    $debug = Invoke-FactsCheck $draft
+    Yes $debug.ok ('m1:debug-reinstall-checks-imported-target-in-real-node-child ' + $js.Serialize($debug))
+    # A Windows runner may report its name in a different case from the profile.
+    $saved = $env:COMPUTERNAME; $env:COMPUTERNAME = $reinstallFacts.node.hostname.ToLowerInvariant()
+    try {
+      $out = & $Node $installMjs first-install-facts-check --facts $draft --preserved-connection $PreservedConnectionFile --debug | Out-String
+    } finally { $env:COMPUTERNAME = $saved }
+    $result = $js.DeserializeObject(@($out.Trim() -split "`r?`n")[-1])
+    Yes ((Get-Key $result 'status') -ceq 'FIRST_INSTALL_FACTS_VALID') ('m1:debug-accepts-native-hostname-case ' + $out.Trim())
+  } finally {
+    Remove-Item -LiteralPath $draft, ($draft + '.preserved') -Force -ErrorAction SilentlyContinue
+  }
 } else { $script:skipped = 'm1:install.mjs-has-no-first-install-facts-check-yet' }
 
 # ---- the Linux facts first-install-facts.py prints
@@ -221,12 +246,6 @@ Yes ((Test-LinuxFirstInstallFacts $null ('4' * 64)) -ccontains 'LINUX_FACTS_SHAP
 #      (rearm-resident.ps1 -CompanionAccount -WslVhdxDirectory <facts.companionWsl.vhdxDirectory>, companion-headless.ps1
 #      Invoke-CompanionWslMove) plans with Get-CompanionWslMovePlan; an import into the target directory itself would be 'forget'
 #      (no Set-CompanionVhdxAcl), not the move DESK-W-591 took on 2026-11-09/10.
-$headless = [Management.Automation.Language.Parser]::ParseFile((Join-Path $here 'companion-headless.ps1'), [ref]$tokens, [ref]$errors)
-foreach ($name in @('Get-CompanionWslMovePlan', 'Test-CompanionSameVolume')) {
-  $hf = @($headless.FindAll({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -ceq $name }, $true))
-  Yes ($hf.Count -eq 1) ('switch:' + $name); . ([scriptblock]::Create($hf[0].Extent.Text))
-}
-foreach ($a in $headless.FindAll({ param($x) $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -ceq '$CompanionVhdxDirPattern' }, $true)) { . ([scriptblock]::Create($a.Extent.Text)) }
 # the import location: the variable P1 hands to `wsl --install ... --location`, and the switch's target: facts.companionWsl.vhdxDirectory
 $loc = [regex]::Match($text, "'--location', \`$(\w+)")
 Yes ($loc.Success) 'switch:p1-import-location-found'
@@ -234,7 +253,10 @@ $varOf = { param([string]$n) $as = @($ast.FindAll({ param($x) $x -is [Management
 $importAt = & $varOf $loc.Groups[1].Value
 $target = & $varOf 'VhdxDirectory'
 Yes ($target -ceq 'C:\ProgramData\CluedIndependentCI\wsl\CluedResident-Linux') 'switch:target-is-the-facts-vhdx-directory'
-$plan = Get-CompanionWslMovePlan ([pscustomobject]@{ basePath = $importAt }) $true $target $false
+$plan = & {
+  . (Join-Path $here 'companion-headless.ps1')
+  Get-CompanionWslMovePlan ([pscustomobject]@{ basePath = $importAt }) $true $target $false
+}
 Yes ($plan.action -ceq 'move' -and $plan.sameVolume -eq $true) ('switch:the-import-is-moved-into-the-companions-directory (' + $importAt + ' -> ' + $plan.action + ')')
 Yes ($main -notmatch 'New-Dir \$VhdxDirectory\b' -and $main -notmatch 'New-Dir \(Split-Path -Parent \$VhdxDirectory\)') 'switch:p1-never-makes-the-target'
 Yes ($text -match "target = \(\`$ImportDirectory \+ '\\ext4\.vhdx'\)") 'switch:p1-record-names-the-import'
@@ -307,6 +329,13 @@ try {
   }
   Case 'm5:the-runner-step-uses-it' {
     Yes ($main -match "Expand-Verified \`$staged\['actions-runner'\] \`$runnerDir" -and $main -notmatch "Expand-Archive -LiteralPath \`$staged\['actions-runner'\]") 'm5:runner-step'
+  }
+  Case 'm5:runner-materializes-from-the-digest-cache' {
+    function Expand-HostZip { throw 'RUNNER_ZIP_EXPANDED_AGAIN' }
+    [IO.File]::WriteAllText((Join-Path $src '.bootstrap-complete'), $zipSha)
+    $target = Join-Path $tmp 'runner-from-cache'; $targetMark = $target + '.complete'
+    $null = Expand-Verified $zip $target $targetMark $zipSha $src
+    Yes ((Test-ZipExpanded $zip $target) -and -not [IO.File]::Exists((Join-Path $target '.bootstrap-complete'))) 'm5:runner-copied-and-verified-without-expansion'
   }
 
   # L3: a re-run asks for exactly what facts.json records: a recorded heartbeat token is required, never "leave empty for none"
@@ -466,7 +495,6 @@ try {
   # Get-LocalUser, Test-Path and Invoke-Native are stood in: no hive is loaded and no reg.exe runs here.
   Case 't13:the-companion-hive-unload-is-checked' {
     Yes ($functions.ContainsKey('Get-CompanionDistributionState')) 'present:Get-CompanionDistributionState'
-    . ([scriptblock]::Create($functions['Get-CompanionDistributionState']))
     $CompanionAccountName = 'clued-companion'
     $profiles = Join-Path $tmp 'profiles'; [void][IO.Directory]::CreateDirectory((Join-Path $profiles 'clued-companion'))
     [IO.File]::WriteAllText((Join-Path $profiles 'clued-companion\NTUSER.DAT'), 'not a hive')

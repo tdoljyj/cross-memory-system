@@ -10,6 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const text = readFileSync(new URL('../../.github/workflows/hosted-required.yml', import.meta.url), 'utf8');
+const SELF_HOSTED = readFileSync(new URL('../../.github/workflows/clued-required-tests.yml', import.meta.url), 'utf8');
+const REQUIRED_WINDOWS = readFileSync(new URL('../../.github/workflows/clued-required-tests-windows.yml', import.meta.url), 'utf8');
 
 function jobs(source) {
   const body = source.slice(source.indexOf('\njobs:\n') + '\njobs:\n'.length);
@@ -25,6 +27,15 @@ function jobs(source) {
 
 const BASE_ENV = /^\s+(BASE|CI_BASE_SHA):\s*(.+)$/gm;
 
+test('只在进 main 的 PR 上跑；暂存 push 由 clued-required-tests* 分片跑（缺陷 216），这里不再跑', () => {
+  assert.match(text, /pull_request:\n    types: \[opened, synchronize, reopened, closed\]\n    branches: \[main\]/);
+  assert.doesNotMatch(text, /^  push:/m);
+  // 块 F（任务 1c677eab）：只剩轻三项 gitleaks、trivy、contract-placement（上车门 BOARDING_DEFAULT 引用它们的 hosted- 名）；
+  // 重套件只在暂存批 S 上由 clued-required-tests*.yml 跑。没有 push 触发，也就没有按协议版本跳过暂存推送的守卫。
+  assert.deepEqual([...jobs(text).keys()], ['gitleaks', 'trivy', 'contract-placement']);
+  for (const [id, block] of jobs(text)) assert.equal(/^    if: (.+)$/m.exec(block)?.[1], "github.event.action != 'closed'", id);
+});
+
 test('托管工作流不拿 github.event.before 当基线（staging 强制改指后它可能不存在）', () => {
   assert.doesNotMatch(text, /github\.event\.before/);
 });
@@ -35,7 +46,7 @@ test('托管工作流不拿 github.event.before 当基线（staging 强制改指
 const LOADS_CI_BASE = "git('show', 'origin/main:scripts/ci/ci-base.mjs')";
 test('传比较基线的作业都先跑 train-base（ci-base.mjs），不在步骤里自设基线', () => {
   const all = jobs(text);
-  assert.ok(all.has('contract-placement') && all.has('ci-suites'), [...all.keys()].join(','));
+  assert.ok(all.has('contract-placement'), [...all.keys()].join(','));
   const users = [];
   for (const [id, block] of all) {
     const values = [...block.matchAll(BASE_ENV)].map(m => m[2]);
@@ -54,72 +65,29 @@ test('传比较基线的作业都先跑 train-base（ci-base.mjs），不在步�
   assert.ok(users.includes('contract-placement'), `contract-placement 应传基线：${users.join(',')}`);
 });
 
-// 任务 df4bdf98：托管跑套件的步骤拿不到 CI_BASE_SHA 时，ci-required-selection 判“CI_BASE_SHA is not a commit”，
-// 不做失败后整条命令重跑的偶发容错。现在它来自同作业 train-base 写的 GITHUB_ENV，与自托管同一规则。
-test('托管每个跑 ci-required-selection --run* 的步骤都在 train-base 之后，且不自设 CI_BASE_SHA', () => {
-  let steps = 0;
-  for (const [id, block] of jobs(text)) {
-    const parts = block.split(/\n      - /);
-    const at = parts.findIndex(step => /\n {8}id: train-base\n/.test(`\n${step}\n`));
-    parts.forEach((step, i) => {
-      if (!/ci-required-selection\.mjs --run/.test(step)) return;
-      steps += 1;
-      assert.ok(at >= 0 && at < i, `${id} 跑套件前没有 train-base：${step.split('\n')[0]}`);
-      assert.doesNotMatch(step, /^\s+CI_BASE_SHA:/m, `${id} 的步骤自设 CI_BASE_SHA，盖过 train-base 写的值`);
-    });
-  }
-  assert.ok(steps >= 4, `应至少覆盖 4 个跑套件步骤：${steps}`);
-});
-
-// 影子对比要比的是同一选择：托管的 --check 与自托管 clued-required-tests.yml 逐字同参数（--check 带 --root 会多选候选自加的套件）。
-test('选择套件的 --check 参数与自托管一致', () => {
-  const selfHosted = readFileSync(new URL('../../.github/workflows/clued-required-tests.yml', import.meta.url), 'utf8');
-  // Trivy 的 sha256sum 也使用 --check；这里只比较选择器的调用。
-  const invocation = /\bnode (?:[^\s"']*ci-required-selection\.mjs|"\$selector") (--check [^"'`;|&\n]*)/g;
-  const checks = source => [...source.matchAll(invocation)].map(m => m[1].trim()).sort();
-  assert.deepEqual(checks(text), checks(selfHosted));
-});
-
 // 主机缺什么只由托管工作流自己声明（FABLE-hosted-windows-suites §2.3、§2.4）：唯一入口读 CLUED_CI_HOST_LACKS，
-// 不跑带 [needs:<能力>] 的用例。节点工作流若也设了它，节点上这些用例会悄悄不跑，所以 .github 下别处出现即红；
-// 托管的 Windows 套件步骤只声明 non-elevated（作业进程是提权管理员，日志已证实）。S8 删托管工作流时本条一起删。
-test('只有 hosted-required.yml 的 Windows 套件步骤声明 CLUED_CI_HOST_LACKS: non-elevated，.github 下别处出现即红', () => {
+// 不跑带 [needs:<能力>] 的用例。节点工作流若也设了它，节点上这些用例会悄悄不跑，所以 .github 下别处出现即红。
+// 块 F（任务 1c677eab）起 hosted-required.yml 不再跑套件，不再声明。
+test('只有重套件 Windows 工作流与定向测试的托管 job 声明 CLUED_CI_HOST_LACKS，.github 下别处出现即红', () => {
   const root = fileURLToPath(new URL('../../.github/', import.meta.url));
   const elsewhere = readdirSync(root, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
     .map(e => path.join(e.parentPath ?? e.path, e.name))
-    .filter(file => path.relative(root, file).replaceAll('\\', '/') !== 'workflows/hosted-required.yml')
+    // 定向测试工作流（任务 d54f6375）的托管 job 跑在同一种托管机上，同样声明；它的节点池 job 不声明（targeted-remote.test.mjs）。
+    // 重套件 Windows 工作流（任务 5f2ab233）只在 runner.environment 为 github-hosted 时取 non-elevated，节点上为空（本文件 T2）。
+    // 上车门工作流（K7b，REVIEW-k7b-20261203 必须改 5）的 affected-part-windows 跑在托管 Windows（windows-2025）上，同样声明。
+    .filter(file => !['workflows/clued-targeted-tests.yml', 'workflows/clued-required-tests-windows.yml',
+      'workflows/clued-boarding.yml']
+      .includes(path.relative(root, file).replaceAll('\\', '/')))
     .filter(file => readFileSync(file, 'utf8').includes('CLUED_CI_HOST_LACKS'))
     .map(file => path.relative(root, file).replaceAll('\\', '/'));
   assert.deepEqual(elsewhere, [], '只有托管工作流可以声明主机缺的能力');
-  assert.equal(text.split('CLUED_CI_HOST_LACKS').length, 2, 'hosted-required.yml 只声明一处');
-  const windows = jobs(text).get('ci-suites-windows-shard') ?? '';
-  const at = windows.indexOf('- name: Select and run the suites declared for Windows');
-  assert.ok(at >= 0, 'Windows 套件步骤还在');
-  const step = windows.slice(at).split(/\n {6}- /)[0];
-  assert.match(step, /\n {10}CLUED_CI_HOST_LACKS: non-elevated\n/, '声明在 Windows 套件那一步的 env 里');
-  for (const [id, block] of jobs(text)) if (id !== 'ci-suites-windows-shard') assert.doesNotMatch(block, /CLUED_CI_HOST_LACKS/, id);
-});
-
-// 任务 3435f8bf：作业级上限只兜底挂死，不当速度门。修可信侧的 PR 跑的是 main 的可信侧（选择、命令、test-env），
-// 自己的修复用不上，改动又喂所有套件，于是“最慢的环境跑最多套件”；45 分钟贴着实测 44–45 分钟，修慢的 PR 被慢卡死。
-// 跑套件的托管作业上限不低于 90（约实测最长正常耗时 2 倍）。migration-verify 的分片只跑 production-schema 一个套件，自有 30 分钟预算，不在此列。
-const SUITE_TIMEOUT_FLOOR = 90;
-test(`跑 ci-required-selection --run/--run-selected 套件的托管作业 timeout-minutes 不低于 ${SUITE_TIMEOUT_FLOOR}`, () => {
-  const checked = [];
-  for (const [id, block] of jobs(text)) {
-    if (id === 'migration-verify-shard' || !/ci-required-selection\.mjs --run(?:-selected)? /.test(block)) continue;
-    const m = /^    timeout-minutes:\s*(\d+)\s*$/m.exec(block);
-    assert.ok(m, `${id} 没有作业级 timeout-minutes`);
-    assert.ok(Number(m[1]) >= SUITE_TIMEOUT_FLOOR, `${id} 的 timeout-minutes 是 ${m[1]}，低于 ${SUITE_TIMEOUT_FLOOR}`);
-    checked.push(id);
-  }
-  assert.deepEqual(checked.sort(), ['ci-suites-shard', 'ci-suites-windows-shard', 'clued-cloud-tests-shard']);
 });
 
 // 任务 3435f8bf 块 1：托管 Windows 作业在跑套件前把镜像预热好的模块分析缓存复制到默认位置（快不快由非必需的
-// hosted-ci-suites-windows-duration 判）。它是辅助步骤，出错只能“不做”，不能让作业红，也不能拖住作业：步级上限 ≤ 2 分钟。S8 删托管工作流时本条一起删。
+// 原 hosted-ci-suites-windows-duration 判）。它是辅助步骤，出错只能“不做”，不能让作业红，也不能拖住作业：步级上限 ≤ 2 分钟。
+// 块 F（任务 1c677eab）起钉在暂存批上跑 Windows 套件的 clued-required-tests-windows.yml。
 test('托管 Windows 作业在跑套件前预热默认分析缓存，且这一步失败不让作业红', () => {
-  const steps = (jobs(text).get('ci-suites-windows-shard') ?? '').split(/\n {6}- /);
+  const steps = (jobs(REQUIRED_WINDOWS).get('ci-suites-windows') ?? '').split(/\n {6}- /);
   const at = name => steps.findIndex(s => s.startsWith(`name: ${name}\n`));
   const warm = at('Warm the default PowerShell module analysis cache');
   assert.ok(warm > at('Configure job temporary storage') && at('Configure job temporary storage') > 0, '预热在配置临时存储之后');
@@ -131,112 +99,11 @@ test('托管 Windows 作业在跑套件前预热默认分析缓存，且这一�
   assert.match(steps[warm], /GetFolderPath\('LocalApplicationData'\)\) 'Microsoft\\Windows\\PowerShell\\ModuleAnalysisCache'/);
 });
 
-// ---- 任务 3435f8bf 块 4：Windows 套件分片（PLAN-hosted-windows-speed-20261123 §3.2、§4 V5；裁定 FABLE-hosted-b3-L2-ruling-20261124） ----
-// 分片作业跑同一份 --run-selected 计划的第 i/n 片；n 取 strategy.job-total，只在矩阵列表写一处。列表必须正好是 1..n：
-// 少写一个号（如 [1, 2, 4]）那一片就没人跑，汇总照样绿。S8 删托管工作流时这几条一起删。
-test('Windows 分片由 PowerShell 运行并传回选择器退出码', () => {
-  const shard = jobs(text).get('ci-suites-windows-shard') ?? '';
-  assert.match(shard, /^    name: \$\{\{ format\('hosted-ci-suites-windows-shard-\{0\}', matrix\.shard\) \}\}$/m);
-  assert.match(shard, /^    runs-on: windows-2025$/m);
-  assert.match(shard, /^    timeout-minutes: 90$/m);
-  const at = shard.indexOf('- name: Select and run the suites declared for Windows');
-  assert.ok(at >= 0, 'Windows 套件步骤还在');
-  const step = shard.slice(at).split(/\n {6}- /)[0];
-  assert.match(step, /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected ci-suites --root candidate --shard \$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}\n {10}exit \$LASTEXITCODE\n/);
-});
-
-// 必需检查 hosted-ci-suites-windows 是汇总作业：一个判断，别的都没有（裁定“块 4 汇总作业的要求”）。逐字钉住整个作业：
-// 汇总作业在普通事件上用 always() 检查分片结果。关闭事件只取消旧运行，汇总作业也跳过。
-const summaryJob = (name, needs, step) => [
-  `    name: ${name}`,
-  `    needs: ${needs}`,
-  "    if: always() && github.event.action != 'closed'",
-  '    runs-on: ubuntu-24.04',
-  '    timeout-minutes: 5',
-  '    permissions: {}',
-  '    steps:',
-  `      - name: ${step}`,
-  '        env:',
-  `          RESULT: \${{ needs.${needs}.result }}`,
-  '          TMPDIR: ${{ runner.temp }}',
-  '          TMP: ${{ runner.temp }}',
-  '          TEMP: ${{ runner.temp }}',
-  '          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache',
-  '          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs',
-  '        run: |',
-  `          echo "${name}-shard-*: $RESULT"`,
-  '          test "$RESULT" = success',
-].join('\n');
-const SUMMARY_JOB = summaryJob('hosted-ci-suites-windows', 'ci-suites-windows-shard', 'Every Windows suite shard succeeded');
-const jobLines = id => {
-  const lines = (jobs(text).get(id) ?? '').split('\n');
-  // 作业块末尾的空行和注释属于下一个作业的说明。
-  while (lines.length && (lines.at(-1).trim() === '' || lines.at(-1).trimStart().startsWith('#'))) lines.pop();
-  return lines.join('\n');
-};
-test('块 4：hosted-ci-suites-windows 是汇总作业，只有一步，只判分片作业的 result 是不是 success', () => {
-  assert.equal(jobLines('ci-suites-windows'), SUMMARY_JOB);
-});
-
-// ---- 任务 3435f8bf 件甲（PLAN-ci-p90-next-20261125 §3.1；形状同 FABLE-ci-duration-target-20261124 §2.5）：三个长作业分片 ----
-// 检查名不变：hosted-<检查名> 是同名汇总作业。除关闭事件外，它总是检查自己矩阵的结果。
-// 分片作业 <作业名>-shard、检查名 hosted-<检查名>-shard-<i>，跑同一份 --run-selected 计划的第 i/n 片，n 只写在矩阵列表。
-// S8 删托管工作流时本节一起删。
-const SHARDED = [
-  { id: 'migration-verify', check: 'migration-verify', name: 'hosted-migration-verify', shards: 4, step: 'Every migration verification shard succeeded' },
-  { id: 'ci-suites', check: 'ci-suites', name: 'hosted-ci-suites', shards: 4, step: 'Every Linux suite shard succeeded' },
-  { id: 'ci-suites-windows', check: 'ci-suites', name: 'hosted-ci-suites-windows', shards: 7, step: 'Every Windows suite shard succeeded' },
-  { id: 'clued-cloud-tests', check: 'clued-cloud-tests', name: 'hosted-clued-cloud-tests', shards: 2, step: 'Every application test shard succeeded' },
-];
-const SHARD_RUN = check => new RegExp(`ci-required-selection\\.mjs --run-selected ${check} --root candidate --shard \\$\\{\\{ matrix\\.shard \\}\\}/\\$\\{\\{ strategy\\.job-total \\}\\}(?:\\n|$)`);
-test('分片作业跑 --run-selected <检查名> --shard i/n，片号正好 1..n，片数 4、4、7、2 只写在矩阵列表', () => {
-  for (const { id, check, name, shards } of SHARDED) {
-    const block = jobs(text).get(`${id}-shard`) ?? '';
-    assert.ok(block, `${id}-shard 作业在`);
-    assert.ok(block.split('\n').includes(`    name: \${{ format('${name}-shard-{0}', matrix.shard) }}`), `${id}-shard 的检查名是 ${name}-shard-<i>`);
-    const matrix = /\n    strategy:\n      fail-fast: false\n      matrix:\n        shard: \[([0-9, ]+)\]\n/.exec(block);
-    assert.ok(matrix, `${id}-shard：矩阵是 strategy.fail-fast: false 加 matrix.shard 列表`);
-    const list = matrix[1].split(',').map(n => Number(n.trim()));
-    assert.deepEqual(list, Array.from({ length: shards }, (_, i) => i + 1), `${id}-shard 片号应为 1..${shards}：${matrix[1]}`);
-    const runs = block.split(/\n {6}- /).filter(step => /ci-required-selection\.mjs --run/.test(step));
-    assert.equal(runs.length, 1, `${id}-shard 只有一步跑套件`);
-    assert.match(runs[0], SHARD_RUN(check), `${id}-shard 跑 --run-selected ${check} 的第 i/n 片`);
-    // 各片自己读 PR 的改动文件：没有令牌就读不到，每片都跑全部套件。
-    assert.match(runs[0], /\n {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}\n/, `${id}-shard 跑套件那一步带 GITHUB_TOKEN`);
-  }
-  assert.equal(text.split('--shard ').length, SHARDED.length + 1, '每个矩阵只有一个分片入口');
-});
-
-test('各矩阵的同名必需检查只汇总分片作业的 result', () => {
-  for (const { id, name, step } of SHARDED) assert.equal(jobLines(id), summaryJob(name, `${id}-shard`, step), id);
-});
-
-test('件甲：未选中时 migration-verify 各片走 Not affected，不装依赖、不跑套件', () => {
-  const steps = (jobs(text).get('migration-verify-shard') ?? '').split(/\n {6}- /);
-  const at = name => steps.find(s => s.startsWith(`name: ${name}\n`)) ?? '';
-  assert.match(at('Install the application dependencies'), /\n {8}if: steps\.select\.outputs\.run_production_schema == 'true'\n/);
-  assert.match(at('Verify migrations on the production schema'), /\n {8}if: steps\.select\.outputs\.run_production_schema == 'true'\n/);
-  assert.match(at('Not affected'), /\n {8}if: steps\.select\.outputs\.run_production_schema != 'true'\n/);
-});
-
-// 时长作业只显红、不挡合入：名字不是任何必需检查（规则集要的是 hosted-ci-suites-windows，影子比对按名字配对七项）。
-test('块 4：时长作业非必需，不在影子比对的七项里，只读 actions，跑 hosted-windows-duration.mjs', async () => {
-  const block = jobs(text).get('ci-suites-windows-duration') ?? '';
-  assert.match(block, /^    name: hosted-ci-suites-windows-duration$/m);
-  assert.match(block, /^    needs: ci-suites-windows-shard$/m);
-  assert.match(block, /^    if: always\(\) && github\.event\.action != 'closed'$/m);
-  assert.match(block, /\n    permissions:\n      actions: read\n      contents: read\n    steps:\n/);
-  assert.match(block, /\n {8}run: node candidate\/scripts\/ci\/hosted-windows-duration\.mjs(?:\n|$)/);
-  const { PAIRS } = await import('./shadow-compare.mjs');
-  const paired = PAIRS.map(pair => pair.hosted.name);
-  assert.ok(paired.includes('hosted-ci-suites-windows'));
-  for (const name of ['hosted-ci-suites-windows-duration', 'hosted-ci-suites-windows-shard-1']) assert.ok(!paired.includes(name), name);
-});
-
 // ---- hosted-gitleaks = 自托管 R1 的区间扫描（PLAN-hosted-stale-base-20261123 第 2、3 节） ----
 // 旧定义抄自已停用 gitleaks.yml 的全历史扫描，断言“现场 main 尖端 == 事件负载 base.sha”。负载 base.sha 是 PR 记录上的
 // 快照：reopened、手工重跑、运行期间 main 前进都会让它和现场 main 不等，红与 PR 无关。新定义只扫 base..head，不取现场 main。
-const SELF_HOSTED = readFileSync(new URL('../../.github/workflows/clued-required-tests.yml', import.meta.url), 'utf8');
+// 戊′：R1 gitleaks 作业已从 clued-required-tests.yml 挪到上车门工作流 clued-boarding.yml，逐字比对的对象随之换过去。
+const BOARDING = readFileSync(new URL('../../.github/workflows/clued-boarding.yml', import.meta.url), 'utf8');
 const R1_STEPS = ['Resolve the changed range', 'Copy the changed history into a fresh Git directory', 'Scan the changed range with Gitleaks 8.30.1'];
 
 // 作业文本里的一步：env（键 → 原值）与 run（去掉 10 格缩进的块文本）。纯文本，不引 YAML 依赖。
@@ -267,9 +134,9 @@ function stepOf(block, name) {
 const trustedRef = block => block.split(/\n {6}- /).map(s => /\n {10}ref: ([^\n]+)\n(?: {10}[^\n]*\n)*? {10}path: trusted(?:\n|$)/.exec(s))
   .find(Boolean)?.[1];
 
-test('hosted-gitleaks 的三步与自托管 R1 gitleaks 作业逐字一致，受信检出 ref 与其他托管作业相同', () => {
+test('hosted-gitleaks 的三步与上车门 clued-boarding 的 R1 gitleaks 作业逐字一致，受信检出 ref 与其他托管作业相同', () => {
   const hosted = jobs(text).get('gitleaks');
-  const r1 = jobs(SELF_HOSTED).get('gitleaks');
+  const r1 = jobs(BOARDING).get('gitleaks');
   assert.ok(hosted && r1, '两边都要有 gitleaks 作业');
   for (const name of R1_STEPS) {
     const a = stepOf(hosted, name);
@@ -277,10 +144,9 @@ test('hosted-gitleaks 的三步与自托管 R1 gitleaks 作业逐字一致，受
     assert.equal(a.run, b.run, `${name} 的 run 与自托管不一致`);
     assert.deepEqual(a.env, b.env, `${name} 的 env 与自托管不一致`);
   }
-  const want = trustedRef(jobs(text).get('clued-cloud-tests-shard'));
-  assert.ok(want, 'clued-cloud-tests-shard 的受信检出没有 ref');
-  for (const id of ['ci-suites-shard', 'migration-verify-shard']) assert.equal(trustedRef(jobs(text).get(id)), want, id);
-  assert.equal(trustedRef(hosted), want, 'hosted-gitleaks 的受信检出 ref 与其他托管作业不同');
+  const want = trustedRef(r1);
+  assert.ok(want, '上车门 gitleaks 的受信检出没有 ref');
+  assert.equal(trustedRef(hosted), want, 'hosted-gitleaks 的受信检出 ref 与上车门的不同');
   assert.match(hosted, /\n {6}- name: Check out the candidate\n[\s\S]*?\n {10}fetch-depth: 0\n {10}path: candidate\n/, '候选检出要全历史');
   assert.match(hosted, /\n {8}id: train-base\n/, '没有 train-base 步骤');
 });
@@ -305,25 +171,6 @@ function gitBash() {
 const BASH = gitBash();
 const noBash = BASH ? false : '找不到 Git for Windows 的 bash';
 const fwd = p => p.replace(/\\/g, '/');
-
-test('应用分片仅在可信选择器尚未声明每片构建时预构建 dist', { skip: noBash }, (t) => {
-  const root = mkdtempSync(path.join(tmpdir(), 'clued-hosted-shard-build-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const trusted = path.join(root, 'trusted', 'scripts', 'ci');
-  mkdirSync(trusted, { recursive: true });
-  const buildStep = 'Build application for a trusted selector predating per-shard build';
-  const steps = jobs(text).get('clued-cloud-tests-shard');
-  assert.ok(steps.indexOf('Install the application dependencies') < steps.indexOf(buildStep));
-  assert.ok(steps.indexOf(buildStep) < steps.indexOf('Run the selected application shard'));
-  const { run } = stepOf(steps, buildStep);
-  for (const every of [false, true]) {
-    writeFileSync(path.join(trusted, 'ci-required-selection.mjs'), `export const SUITE_COMMANDS = { 'clued-cloud': [{ every: ${every} }] };\n`);
-    const r = spawnSync(BASH, ['--noprofile', '--norc', '-eo', 'pipefail', '-c', `npm() { echo "$*"; }\n${run}`],
-      { cwd: root, encoding: 'utf8' });
-    assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
-    assert.equal(r.stdout.trim(), every ? '' : '--prefix candidate/apps/clued-cloud run build');
-  }
-});
 
 // 仓库 generic-api-key 规则命中的样子；运行时拼出，本文件自身不带命中。
 const LEAK = ['const k = { policy', "Key: 'park.stage8Retries", "Per24h' };\n"].join('');
@@ -433,13 +280,175 @@ test('hosted-gitleaks 在旧 base 下 PR 带假密钥则红', { skip: noBash }, 
   assert.match(r.out, /gitleaks exited 1/);
 });
 
-// 块 4：汇总作业那一步原文真跑（与 GitHub 的 bash 同参数）：分片作业的 result 只有 success 退出 0；失败、取消、跳过、空值都红。
-test('汇总步骤实际执行，只有分片作业 result 为 success 才退出 0', { skip: noBash }, () => {
-  for (const { id, step } of SHARDED) {
-    const { run } = stepOf(jobs(text).get(id), step);
-    for (const [result, code] of [['success', 0], ['failure', 1], ['cancelled', 1], ['skipped', 1], ['', 1]]) {
-      const r = spawnSync(BASH, ['--noprofile', '--norc', '-eo', 'pipefail', '-c', run], { encoding: 'utf8', env: { ...process.env, RESULT: result } });
-      assert.equal(r.status, code, `${id} ${result || '(空)'}: ${r.stdout}${r.stderr}`);
+// 任务 9037d5d5：Linux 的 Prepare declared Git 原先把 archive.ubuntu.com / security.ubuntu.com 写死，绕开托管 runner 自带的就近镜像，
+// run 46426199994 十个 Linux 分片全卡在公网主站 InRelease。各套件的仓库地址改从 runner 自己的 apt 源配置读（deb822 的
+// ubuntu.sources 或旧式 sources.list），读不到才回落主站。这一步原文真跑：/etc/apt/ 换成假目录，apt-get、apt-cache、dpkg-deb
+// 换成桩，看写进 sources.list 的是什么；版本校验、signed-by、Error-Mode=any、只 download 不 install 照旧。
+const KEYRING = '/usr/share/keyrings/ubuntu-archive-keyring.gpg';
+function prepareGitRun(etc) {
+  const block = [...jobs(SELF_HOSTED).values()].find(b => b.includes('- &prepare-linux-git\n'));
+  assert.ok(block, '没有作业定义 &prepare-linux-git');
+  const { run } = stepOf(block.replace('- &prepare-linux-git\n        name:', '- name:'), 'Prepare declared Git');
+  const root = mkdtempSync(path.join(tmpdir(), 'clued-hosted-apt-mirror-'));
+  try {
+    const apt = path.join(root, 'etc-apt');
+    for (const [file, body] of Object.entries(etc)) {
+      mkdirSync(path.dirname(path.join(apt, file)), { recursive: true });
+      writeFileSync(path.join(apt, file), body);
+    }
+    mkdirSync(path.join(root, 'trusted', 'config'), { recursive: true });
+    writeFileSync(path.join(root, 'trusted', 'config', 'ci-toolchain.json'), '{ "linux": { "git": "2.43.0" } }\n');
+    mkdirSync(path.join(root, 'temp'));
+    const capture = fwd(path.join(root, 'captured'));
+    const stubs = `
+apt-get() {
+  case "$1" in
+    update) [[ "$*" == 'update -o APT::Update::Error-Mode=any' ]] || return 9; cp sources.list '${capture}.sources'; cp "$APT_CONFIG" '${capture}.conf' ;;
+    download) [[ $# == 2 ]] || return 9; echo "$2" > '${capture}.download'; : > git_2.43.0-1ubuntu1_amd64.deb ;;
+    *) return 9 ;;
+  esac
+}
+apt-cache() { echo '  Candidate: 1:2.43.0-1ubuntu1'; }
+dpkg-deb() { mkdir -p package/usr/bin; printf '#!/bin/sh\\necho "git version 2.43.0"\\n' > package/usr/bin/git; chmod +x package/usr/bin/git; }
+`;
+    const real = run.split('/etc/apt/').length - 1;
+    const script = run.replaceAll('/etc/apt/', `${fwd(apt)}/`);
+    const r = spawnSync(BASH, ['--noprofile', '--norc', '-eo', 'pipefail', '-c', stubs + script], {
+      cwd: root, encoding: 'utf8',
+      env: { ...process.env, RUNNER_TEMP: fwd(path.join(root, 'temp')), GITHUB_PATH: fwd(path.join(root, 'github-path')) },
+    });
+    const read = suffix => existsSync(`${capture}${suffix}`) ? readFileSync(`${capture}${suffix}`, 'utf8') : null;
+    return { real, status: r.status, out: `${r.stdout}${r.stderr}`, sources: read('.sources'), conf: read('.conf'), download: read('.download') };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+const debLines = (main, updates, security) => [
+  `deb [signed-by=${KEYRING}] ${main} noble main`,
+  `deb [signed-by=${KEYRING}] ${updates} noble-updates main`,
+  `deb [signed-by=${KEYRING}] ${security} noble-security main`,
+];
+const sourceLines = r => (r.sources ?? '').split('\n').filter(Boolean);
+function assertPrepared(r) {
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /^git version 2\.43\.0$/m);
+  assert.equal(r.download, 'git=1:2.43.0-1ubuntu1\n', '只 download 声明版本的包');
+  assert.match(r.conf, /^Dir::Etc::sourceparts "-";$/m, '仍只用本步写的 sources.list，不读系统源目录');
+}
+
+test('Linux 的 Git 准备步骤从 runner 的 apt 源配置读镜像，不再只认写死的 archive.ubuntu.com', { skip: noBash }, () => {
+  // GitHub 托管 runner 的 deb822 样式：主套件指 runner 的镜像列表，安全套件另一个地址；deb-src 段和停用段不算。
+  const r = prepareGitRun({
+    'sources.list.d/ubuntu.sources': [
+      'Types: deb-src', 'URIs: http://src.example.invalid/ubuntu/', 'Suites: noble noble-updates noble-security', 'Components: main', '',
+      'Types: deb', 'URIs: http://disabled.example.invalid/ubuntu/', 'Suites: noble noble-updates noble-security', 'Components: main',
+      'Enabled: no', '',
+      '# comment', 'Types: deb', 'URIs: mirror+file:/etc/apt/apt-mirrors.txt', 'Suites: noble noble-updates noble-backports',
+      'Components: main restricted universe multiverse', `Signed-By: ${KEYRING}`, '',
+      'Types: deb', 'URIs: http://azure.archive.ubuntu.com/ubuntu/', 'Suites: noble-security',
+      'Components: main restricted universe multiverse', `Signed-By: ${KEYRING}`, '',
+    ].join('\n'),
+    'sources.list': '# Ubuntu sources have moved to /etc/apt/sources.list.d/ubuntu.sources\n',
+  });
+  assert.ok(r.real >= 2, `这一步要读 runner 的 /etc/apt/ 源配置（ubuntu.sources 与 sources.list），现只出现 ${r.real} 处`);
+  assertPrepared(r);
+  assert.doesNotMatch(r.sources, /archive\.ubuntu\.com\/ubuntu |security\.ubuntu\.com/, 'runner 配了镜像就不该再直连公网主站');
+  assert.deepEqual(sourceLines(r), debLines('mirror+file:/etc/apt/apt-mirrors.txt', 'mirror+file:/etc/apt/apt-mirrors.txt',
+    'http://azure.archive.ubuntu.com/ubuntu/'));
+});
+
+test('Linux 的 Git 准备步骤兼容旧式 sources.list，主套件与安全套件各取各的地址', { skip: noBash }, () => {
+  const r = prepareGitRun({
+    'sources.list': [
+      '# deb http://commented.example.invalid/ubuntu/ noble main',
+      'deb-src http://src.example.invalid/ubuntu/ noble main',
+      `deb [arch=amd64 signed-by=${KEYRING}] http://azure.archive.ubuntu.com/ubuntu/ noble main restricted`,
+      'deb http://azure.archive.ubuntu.com/ubuntu/ noble-updates main restricted',
+      'deb http://security.example.invalid/ubuntu/ noble-security main',
+      '',
+    ].join('\n'),
+  });
+  assertPrepared(r);
+  assert.deepEqual(sourceLines(r), debLines('http://azure.archive.ubuntu.com/ubuntu/', 'http://azure.archive.ubuntu.com/ubuntu/',
+    'http://security.example.invalid/ubuntu/'));
+});
+
+test('Linux 的 Git 准备步骤在 runner 没配 Ubuntu 源时回落公网主站', { skip: noBash }, () => {
+  const r = prepareGitRun({});
+  assertPrepared(r);
+  assert.deepEqual(sourceLines(r), debLines('https://archive.ubuntu.com/ubuntu', 'https://archive.ubuntu.com/ubuntu',
+    'https://security.ubuntu.com/ubuntu'));
+});
+
+// ---- 任务 5f2ab233（PLAN-main-git-pin-20261201 3.1、3.3、3.5）：丁′ 把公开仓库的 main 推送重套件落到托管机，
+// 两份重套件工作流却没有“按声明装 Git”，选择器入口核主次版本不符拒跑（运行 46533609046、46533608992）。托管机上
+// 先装声明的 Git，步骤与本工作流逐字相同（只多托管条件，节点跳过、入口核对兜底）；Windows 托管作业进程是提权管理员，
+// 声明 non-elevated。作业上限不在此调：准入门不许无门控工作流调高节点可达作业的 timeout-minutes
+// （clued-work-admission.mjs self_hosted_timeout_raised_ungated）。癸′ 删脚手架时本节一起删。
+const HOSTED_ONLY = "        if: runner.environment == 'github-hosted'";
+const RUNS_SUITES = /(?:ci-required-selection\.mjs|"\$SELECTOR") --run/;
+// 作业的各步（以 name: 或 uses: 等键开头），YAML 别名换成锚点那一步的原文，锚点标记去掉。
+function resolvedSteps(source, block) {
+  return block.split(/\n {6}- /).slice(1).map((raw) => {
+    let step = raw;
+    const alias = /^\*([A-Za-z0-9_-]+)\s*(?:\n|$)/.exec(step);
+    if (alias) {
+      const at = source.indexOf(`\n      - &${alias[1]}\n`);
+      assert.ok(at >= 0, `别名 *${alias[1]} 没有锚点`);
+      step = source.slice(at + '\n      - '.length).split(/\n {6}- /)[0];
+    }
+    const anchor = /^&[A-Za-z0-9_-]+\n {8}/.exec(step);
+    return anchor ? step.slice(anchor[0].length) : step;
+  });
+}
+// 比较用：去掉托管条件那一行与步尾的空行、注释（下一步的说明）。
+const bareStep = (step) => {
+  const lines = step.split('\n').filter((line) => line !== HOSTED_ONLY);
+  while (lines.length && (lines.at(-1).trim() === '' || lines.at(-1).trimStart().startsWith('#'))) lines.pop();
+  return lines.join('\n');
+};
+const named = (steps, name) => steps.findIndex((s) => s.startsWith(`name: ${name}\n`));
+const hostedStep = (source, id, name) => {
+  const steps = resolvedSteps(source, jobs(source).get(id) ?? '');
+  return steps[named(steps, name)];
+};
+
+// 块 F（任务 1c677eab）：hosted-required.yml 不再跑套件，比对的原文改取重套件工作流自己的（Linux 三个作业共用锚点那一步）。
+test('任务 5f2ab233 T1：重套件工作流每个跑套件的作业在托管机上先装声明的 Git，各作业步骤逐字一致', () => {
+  const want = {
+    linux: [hostedStep(SELF_HOSTED, 'clued-cloud-tests', 'Prepare declared Git')],
+    windows: [hostedStep(REQUIRED_WINDOWS, 'ci-suites-windows', 'Cache declared MinGit archive'),
+      hostedStep(REQUIRED_WINDOWS, 'ci-suites-windows', 'Prepare declared Git')],
+  };
+  for (const steps of Object.values(want)) for (const step of steps) assert.ok(step, '重套件工作流的 Git 准备步骤还在');
+  const checked = [];
+  for (const [file, source, platform] of [['clued-required-tests.yml', SELF_HOSTED, 'linux'], ['clued-required-tests-windows.yml', REQUIRED_WINDOWS, 'windows']]) {
+    for (const [id, block] of jobs(source)) {
+      const steps = resolvedSteps(source, block);
+      const run = steps.findIndex((s) => RUNS_SUITES.test(s));
+      if (run < 0) continue;
+      checked.push(`${file}/${id}`);
+      let previous = named(steps, 'Configure job temporary storage');
+      for (const step of want[platform]) {
+        const name = step.split('\n')[0].slice('name: '.length);
+        const at = named(steps, name);
+        assert.ok(previous >= 0 && at > previous && at < run, `${file}/${id}：“${name}”应在配置临时存储之后、跑套件之前（${at}）`);
+        assert.ok(steps[at].split('\n').includes(HOSTED_ONLY), `${file}/${id}：“${name}”只在托管机上跑`);
+        assert.equal(bareStep(steps[at]), bareStep(step), `${file}/${id}：“${name}”与同工作流其他作业不逐字一致`);
+        previous = at;
+      }
     }
   }
+  assert.deepEqual(checked.sort(), ['clued-required-tests-windows.yml/ci-suites-windows', 'clued-required-tests.yml/ci-suites',
+    'clued-required-tests.yml/clued-cloud-tests', 'clued-required-tests.yml/migration-verify']);
+});
+
+test('任务 5f2ab233 T2：ci-suites-windows 跑套件那一步声明 CLUED_CI_HOST_LACKS，托管机上为 non-elevated、节点上为空', () => {
+  const steps = resolvedSteps(REQUIRED_WINDOWS, jobs(REQUIRED_WINDOWS).get('ci-suites-windows') ?? '');
+  const step = steps[named(steps, 'Select and run the suites declared for Windows')] ?? '';
+  const value = /\n {10}CLUED_CI_HOST_LACKS: \$\{\{ (.+) \}\}\n/.exec(step)?.[1];
+  assert.ok(value, 'Windows 套件那一步的 env 没有按 runner.environment 声明 CLUED_CI_HOST_LACKS');
+  const lacks = (environment) => Function('runner', `return (${value});`)({ environment });
+  assert.equal(lacks('github-hosted'), 'non-elevated');
+  assert.equal(lacks('self-hosted'), '');
 });

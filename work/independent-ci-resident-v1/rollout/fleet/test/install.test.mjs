@@ -46,7 +46,7 @@ export function acceptanceOf(release, over = {}) {
 // site has neither), writing the PASS report prep.py checks (this package, commit and configuration bytes); prep.py and generate.py
 // stubs unless named in `real`. Every call is recorded, with the plan as generate.py saw it.
 // liveRoot: generate.py's LIVE_ROOT (a constant: the real C:\ProgramData root) replaced by the fixture site's, in a copy next to it.
-function pythonTools({ real = [], rehearsal = 'REHEARSAL_PASS', liveRoot = null, pause = 'confirm', check = 0 } = {}) {
+function pythonTools({ real = [], rehearsal = 'REHEARSAL_PASS', liveRoot = null, pause = 'confirm', check = 0, now } = {}) {
   const calls = [], pauses = [];
   const fn = (script, args) => {
     const opt = n => args[args.indexOf(n) + 1];
@@ -65,9 +65,12 @@ function pythonTools({ real = [], rehearsal = 'REHEARSAL_PASS', liveRoot = null,
     }
     if (name === 'rehearse.py') {
       const cfg = readJson(args[0]);
-      const report = { contract: 'clued.independent-ci.reinstall-rehearsal/1', status: rehearsal, findings: rehearsal === 'REHEARSAL_PASS' ? [] : [{ code: 'FIXTURE_FINDING' }],
+      const root = path.dirname(path.dirname(cfg.nodeExe));
+      const { residentManifestSha256 } = readJson(path.join(root, 'upgrade', 'current.json'));
+      const verify = fsSync.readFileSync(path.join(root, 'resident', residentManifestSha256, 'windows', 'verify-resident.ps1'));
+      const report = { checks: { verify: { sha256: sha(verify) } }, contract: 'clued.independent-ci.reinstall-rehearsal/1', status: rehearsal, findings: rehearsal === 'REHEARSAL_PASS' ? [] : [{ code: 'FIXTURE_FINDING' }],
         node: cfg.node, commit: opt('--commit'), packageManifestSha256: sha(fsSync.readFileSync(path.join(opt('--package'), 'package-manifest.json'))),
-        configSha256: sha(fsSync.readFileSync(args[0])), observedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z') };
+        configSha256: sha(fsSync.readFileSync(args[0])), observedAt: new Date(now ?? Date.now()).toISOString().replace(/\.\d+Z$/, 'Z') };
       const file = path.join(cfg.workDir, 'rehearsal', 'rehearsal.stub.json');
       fsSync.writeFileSync(file, JSON.stringify(report), { flag: 'wx' });
       return { status: rehearsal === 'REHEARSAL_PASS' ? 0 : 1, stdout: JSON.stringify({ status: rehearsal, report: file, findings: report.findings }, null, 1), stderr: '' };
@@ -127,6 +130,25 @@ async function getWorld() {
 const prepare = (w, n, work, over = {}) => prepareInstall({ artifactPath: w.tar, artifactSha256: w.release.source.archive_sha256, acceptance: w.acceptance, root: n.root,
   workDir: work, scm: SCM, ...over });
 
+test('旧包重装入口把正式包身份带进生成启动器的计划', async t => {
+  const w = await getWorld();
+  const now = Date.parse(w.acceptance.acceptedAt);
+  const node = await nodeSite(t, 'a', fleetFacts(), { now });
+  const dir = await tempDir(t, 'fleet-label');
+  const built = await buildUniversal({ repo: w.repo, commit: w.commit, version: 'g000023', out: path.join(dir, 'build') });
+  const acceptance = { ...w.acceptance, version: built.source.version, archive_sha256: built.source.archive_sha256 };
+  const tools = pythonTools({ now });
+  const result = await prepareInstall({ artifactPath: built.tar, artifactSha256: acceptance.archive_sha256, acceptance, root: node.root,
+    workDir: path.join(dir, 'reinstall'), now, python: tools.fn, scm: SCM, wslConfigPath: path.join(dir, '.wslconfig') });
+  assert.equal(result.status, 'FLEET_NODE_INSTALL_PREPARED');
+  const identity = { packageGeneration: 23, version: 'g000023', releaseTag: 'fleet-node-g000023', commit: w.commit,
+    archiveSha256: acceptance.archive_sha256, ciSourceManifestSha256: acceptance.ciSourceManifestSha256 };
+  assert.deepEqual(result.installedPackage, identity);
+  assert.deepEqual(readJson(result.installPlan).installedPackage, identity);
+  for (const call of tools.calls.filter(c => c.name.startsWith('generate.py'))) assert.deepEqual(call.plan.installedPackage, identity);
+  assert.equal(readJson(path.join(node.root, 'upgrade', 'current.json')).generation, 1);
+});
+
 test('universal: two builds of one commit, the same tar; the reinstall subset, no node configuration, no test', { timeout: 600_000 }, async () => {
   const w = await getWorld();
   assert.equal(sha(await fs.readFile(w.r1.tar)), sha(await fs.readFile(w.r2.tar)));
@@ -161,7 +183,7 @@ test('install: one archive and one acceptance, two nodes: one Source, two packag
       assert.ok(r.runCommand.includes(`'${r.launcher.sha256}'`) && r.runCommand.includes(path.join(work, 'launcher.ps1')) && r.runCommand.endsWith('-RunApprovedInstall'));
       // the plan: every field of sections 3 and 7
       const plan = readJson(r.installPlan);
-      assert.deepEqual(Object.keys(plan).sort(), ['archive_sha256', 'ciSourceManifestSha256', 'commit', 'companionAccount', 'contract', 'expectedInstalledLinux', 'expectedLinux', 'launcher', 'linux',
+      assert.deepEqual(Object.keys(plan).sort(), ['archive_sha256', 'ciSourceManifestSha256', 'commit', 'companionAccount', 'contract', 'expectedInstalledLinux', 'expectedInstalledWindows', 'expectedLinux', 'launcher', 'linux',
         'linuxManifestSha256', 'node', 'packageDir', 'packageManifestSha256', 'reasons', 'secrets', 'version', 'w1Paused'].sort());
       // W1: the last step before the launcher, with the plan's reason; the PAUSED.json it confirmed is pinned for generate.py
       const pausedRaw = await fs.readFile(path.join(n.root, 'state', 'PAUSED.json'));
@@ -642,3 +664,53 @@ test('the target version\'s acceptance without firstInstallKitSha256 is refused 
     validateAcceptance(draft, Date.now(), { draft: true });   // source-hash reads the draft before the kit exists
     validateAcceptance(w.acceptance);
   });
+const fixtureCiConnection = node => ({
+  state: 'current',
+  receiptSha256: readJson(path.join(node.root, 'upgrade', 'current.json')).installReceiptSha256,
+  recordSha256: 'e'.repeat(64),
+  bindingId: '11111111-1111-4111-8111-111111111111',
+  bindingGeneration: 3,
+  rebindReceiptId: '22222222-2222-4222-8222-222222222222',
+});
+
+test('当前 CI 连接的只读证据在 W1 前进入 Q5 和正式启动器计划', async t => {
+  const w = await getWorld(), n = await nodeSite(t, 'a', fleetFacts());
+  const py = pythonTools();
+  const evidence = fixtureCiConnection(n);
+  const result = await prepare(w, n, path.join(n.dir, 'current-reinstall'), { python: py.fn, readCiConnection: async () => evidence });
+  assert.equal(result.status, 'FLEET_NODE_INSTALL_PREPARED');
+  const check = py.calls.findIndex(c => c.name === 'generate.py --check');
+  assert.deepEqual(py.calls[check].plan.ciConnection, evidence);
+  assert.ok(check < py.calls.findIndex(c => c.name === 'pause-old-resident.py'));
+  assert.deepEqual(py.calls.find(c => c.name === 'generate.py').plan.ciConnection, evidence);
+});
+
+test('拒读、代次冲突和旧安装回执发生在 W1 前', async t => {
+  const w = await getWorld(), n = await nodeSite(t, 'a', fleetFacts());
+  for (const [i, evidence] of [
+    { state: 'unknown', reason: 'CI_CONNECTION_RECORD_REFUSED' },
+    { state: 'unknown', reason: 'CI_CONNECTION_GENERATION_CHANGED' },
+    { ...fixtureCiConnection(n), receiptSha256: 'f'.repeat(64) },
+  ].entries()) {
+    const py = pythonTools();
+    await assert.rejects(prepare(w, n, path.join(n.dir, 'refused-' + i), { python: py.fn, readCiConnection: async () => evidence }),
+      { code: evidence.reason ?? 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED' });
+    assert.equal(py.pauses.length, 0);
+  }
+});
+test('普通权限 prepare 接受上一代 Source 的 Broker 观测，无需读取专用记录', async t => {
+  const w = await getWorld(), now = Date.parse('2026-11-27T01:00:00Z');
+  const n = await nodeSite(t, 'a', fleetFacts(), { now });
+  const cur = readJson(path.join(n.root, 'upgrade', 'current.json'));
+  const bindingId = '11111111-1111-4111-8111-111111111111';
+  const facts = { at: now - 10_000, source: 'f'.repeat(64), bindingId, expiresAt: '2026-11-30T00:00:00Z' };
+  assert.notEqual(facts.source, cur.ciSourceManifestSha256);
+  await fs.mkdir(path.join(n.root, 'state'), { recursive: true });
+  await fs.writeFile(path.join(n.root, 'state', 'connection-renewal.json'), JSON.stringify({
+    pending: null, lanes: { ci: { ...facts, waiting: false, code: null } },
+  }));
+  const py = pythonTools({ now });
+  await prepare(w, n, path.join(n.dir, 'observed-reinstall'), { python: py.fn, now });
+  assert.deepEqual(py.calls.find(c => c.name === 'generate.py --check').plan.ciConnection,
+    { state: 'observed', receiptSha256: cur.installReceiptSha256, bindingId, observationSha256: sha(JSON.stringify(facts)) });
+});

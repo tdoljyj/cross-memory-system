@@ -134,7 +134,7 @@ test('yielding: waits while the resident runs, says why, keeps the run alive, go
   c = clock();
   assert.equal(yieldToResident('x', { ...c, busy: () => 'PR #1', log: () => {}, timeoutMs: 45_000 }), 45_000);
   lines = [];
-  assert.equal(yieldToResident('x', { busy: () => 'PR #1', log: (l) => lines.push(l), wait: () => assert.fail('no wait'), timeoutMs: 0 }), 0);
+  assert.equal(yieldToResident('x', { ...clock(), busy: () => 'PR #1', log: (l) => lines.push(l), wait: () => assert.fail('no wait'), timeoutMs: 0 }), 0);
   assert.equal(lines.length, 1);
 });
 
@@ -402,6 +402,8 @@ test('a suite is its worst command, every command compared', () => {
 test('runCommands starts every command, also after a failure, with the report, a signal as 128 and a start failure as null', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-run-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // the test files the commands list are in the checkout: a listed file it lacks is refused before any command (task f44b11aa)
+  for (const file of ['a.test.mjs', 'b.test.mjs']) fs.writeFileSync(path.join(root, file), '');
   const selector = { ...selection, reporterUrl: 'file:///r.mjs', SUITE_COMMANDS: { s: [
     { cwd: '.', argv: ['npm', 'run', 'lint'] },
     { cwd: '.', argv: ['node', '--test', 'a.test.mjs'] },
@@ -829,6 +831,8 @@ test('a command that runs Node tests and runs none is a failure, never a pass', 
   // as started: exit 0 and no report, whether or not the command has known failures
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-none-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // the test files the commands list are in the checkout: a listed file it lacks is refused before any command (task f44b11aa)
+  for (const file of ['a.test.mjs', 'b.test.mjs']) fs.writeFileSync(path.join(root, file), '');
   const selector = { ...selection, reporterUrl: 'file:///r.mjs', SUITE_COMMANDS: { s: [
     { cwd: '.', argv: ['node', '--test', 'a.test.mjs'] },
     { cwd: '.', known: 's', argv: ['node', 'run.mjs', '--test', 'b.test.mjs'] },
@@ -880,7 +884,14 @@ test('--affected selects exactly what the ci-suites job selects, from the select
     ['resident-node', 'resident-python', 'reinstall-python', 'offline-drill', 'source-v2-node', 'source-v2-python', 'components', 'admission-self-tests', 'pinned-registries', 'mechanical-outputs', 'ci-deps-entry', 'selection']);
   assert.equal(forCheck(picked, 'ci-suites').reason, 'selected by changed paths');
   assert.deepEqual(picked.selections.map((entry) => entry.check), ['ci-suites', 'clued-cloud-tests', 'migration-verify']);
-  assert.deepEqual(picked.suites, [...forCheck(picked, 'ci-suites').suites, 'clued-cloud'], "the application's tests run for every change; no schema file changed");
+  assert.deepEqual(forCheck(picked, 'clued-cloud-tests').suites, ['clued-cloud']);
+  const dbInputs = ['scripts/ci/clued-independent-publication-port.mjs', 'work/independent-ci-resident-v1/src/executor.mjs'];
+  for (const file of dbInputs) {
+    assert.ok(PR_1015_FILES.includes(file));
+    assert.deepEqual(forCheck(selectAffected(selection, [file]), 'migration-verify').suites, ['production-schema'], file);
+  }
+  assert.deepEqual(forCheck(picked, 'migration-verify').suites, selection.selectSuites('migration-verify', PR_1015_FILES).suites);
+  assert.deepEqual(picked.suites, [...forCheck(picked, 'ci-suites').suites, 'clued-cloud', 'production-schema']);
   // the line CI logs for the check, then why each suite is in
   assert.equal(picked.lines[0],
     'ci-suites: selected by changed paths; suites: resident-node, resident-python, reinstall-python, offline-drill, source-v2-node, source-v2-python, components, admission-self-tests, pinned-registries, mechanical-outputs, ci-deps-entry, selection');
@@ -950,7 +961,9 @@ test('--affected: the branch against main, as the pull request lists it, picks t
   const chosen = (head) => chooseSuites(dir, head, main, selection);
   assert.deepEqual(chosen(application).suites, ['clued-cloud'], "main's own commits are not the branch's");
   assert.deepEqual(chosen(application).files, ['apps/clued-cloud/src/a.ts']);
-  assert.deepEqual(chosen(drill).suites, ['resident-node', 'resident-python', 'reinstall-python', 'offline-drill', 'source-v2-node', 'source-v2-python', 'admission-self-tests', 'clued-cloud']);
+  // The fleet delivery migration test also depends on the resident tree.
+  assert.deepEqual(chosen(drill).suites, ['resident-node', 'resident-python', 'reinstall-python', 'offline-drill',
+    'source-v2-node', 'source-v2-python', 'admission-self-tests', 'clued-cloud', 'production-schema']);
   // a rename counts under both names, as the pull request lists it
   assert.deepEqual(chosen(moved).files.filter((file) => file.endsWith('moved.ts')),
     ['apps/clued-cloud/src/moved.ts', 'work/independent-ci-resident-v1/drill/moved.ts']);

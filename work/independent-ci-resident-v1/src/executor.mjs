@@ -136,7 +136,7 @@ import { POSITIONS, breakerGate, breakerOf, breakerProbe, breakerRecord, breaker
 import { batchBudgetMs } from './policy.mjs';
 import { attempt2Decision, attempt2Subject } from './attempts.mjs';
 import { EXECUTION_RETRY_STAGES, RELAY_TRAIN_FRONT_LOCAL, STAGE2_RETRY_KEEPS_ABANDONED, executionRetryable, noLaunchRetryable, STAGE1_TRANSIENT_RELEASE_CODES } from './classify.mjs';
-import { HEAVY_ROLES, RELAY_STAGE, ROLE_STAGES, trainSettings, trainSweepMode, trainLandingMode } from './policy.mjs';
+import { HEAVY_ROLES, RELAY_STAGE, ROLE_STAGES, trainSettings, trainSweepMode, trainLandingMode, trainProtocolVersion } from './policy.mjs';
 import { PROBE_REQUEST_CONTRACT, RESIDENT_REQUEST_CONTRACTS, REQUEST_MAX_AGE_MS, validateResidentRequest } from './resident-requests.mjs';
 import { ALERT_RECEIPT } from './retention.mjs';
 import { NODE_RESOURCE_HOLDER } from './host-capacity.mjs';
@@ -144,13 +144,14 @@ import { stageHeadScans } from './head-scans.mjs';
 import { HEAD_MOVED, PR_CLOSED, PR_DRAFT, PR_DRAFT_HELD, prCandidate } from './pr-candidate.mjs';
 import { CODE, HEX40, HEX64, ResidentError, canonicalJson, check, digest, exactKeys, parseBoundedJson, sha256 } from './canonical.mjs';
 import { UPGRADE_RESUME_CONTRACT, validateUpgradeResume } from './upgrade-mailbox.mjs';
-import { ARCHIVE_LINUX_REQUEST_MS, CHECK_REFS_REQUEST_MS, PREPARE_WORKSPACES_REQUEST_MS, PULL_STATES, REBUILD_BUNDLE_REQUEST_MS } from './mailbox.mjs';
+import { ARCHIVE_LINUX_REQUEST_MS, CHECK_REFS_REQUEST_MS, PREPARE_WORKSPACES_REQUEST_MS, PULL_STATES, QUIESCENCE_TOTAL_MS, REBUILD_BUNDLE_REQUEST_MS } from './mailbox.mjs';
 import { INTAKE_PAUSE_CONTRACT, INTAKE_PAUSE_MAX_MINUTES, INTAKE_RESUME_CONTRACT, IntakePause, UNCONFIRMED_HOLDER } from './intake-pause.mjs';
+import { RETIRED_DUAL_ACTIVE_HOLDER } from './node-duty.mjs';
 import { TRAIN_STAGE } from './policy.mjs';
-import { classifyFailure } from './classify.mjs';
+import { TRAIN_HEAD_LEASE_COMPLETED, TRAIN_HEAD_LEASE_HELD, classifyFailure } from './classify.mjs';
 import { FRONT_BATCHES_PER_HEAD, TRAIN_OWNER_NOTICE_DECISIONS, TRAIN_SCHEDULE_DEFERRALS, chainOfFront, openFrontBatchOf, strictCoverageMatches, strictFrontReadinessMatches, TRAIN_RECHECK_DECISIONS, trainDue, trainFrontRecheckNext, trainIdleExtraDue, trainNodesView, trainRunInput, trainRunMode, trainSummary, trainSweepView, claimBindingObservationOf } from './train.mjs';
 import { ROLE_PROBE_CODES, RoleProbe, roleBookFact, validateRoleProbeFact } from './role-probe.mjs';
-import { NODE_MODES, leaseShort } from './status.mjs';
+import { NODE_DEFERRALS, NODE_MODES, leaseShort } from './status.mjs';
 import { RevocationMaintenanceBook,validateRevocationFacts,validateRevocationQualification,
   REVOCATION_RUN_MS,REVOCATION_HELPER_MARGIN_MS,REVOCATION_RUN_ID } from './revocation-maintenance.mjs';
 
@@ -251,7 +252,8 @@ const FRONT_BIND_ASKED_PER_HEAD = 2;
 export const FRONT_PROOF_MARGIN_MS = 3 * 60_000;
 // Primary/standby C3 (DESIGN §29): why the schedule starts nothing while the node mode is not ACTIVE. These results are quiet (the
 // role probe and stage 10 may run) and, like an intake pause, leave a batch resting at parking point A as the tick's result.
-export const NODE_DEFERRALS = Object.freeze({ STANDBY: 'NODE_STANDBY', UNCERTAIN: 'NODE_ROLE_UNCERTAIN' });
+export { NODE_DEFERRALS };
+const SCHEDULE_ROLE = Symbol('schedule role');
 // Endings after stage 1 that may mean the node lost its role (a live admission or a publisher refused): the next quiet tick
 // probes at once. The Source maps a refused live admission after stage 1 to BATCH_CLAIM_CHANGED and a refused publisher to
 // PUBLICATION_BLOCKED; the not-admitted codes are listed because PR_NOT_OPEN_OR_CHANGED can come at any stage.
@@ -365,6 +367,11 @@ export const CLAIM_OBSERVATION_SKEW_MS = 30_000;
 // What one batch usually takes (design v0.5 §1: 17.5 to 24 minutes): only the status board's estimate.
 export const ETA_BATCH_MS = 22 * 60_000;
 const QUEUE_PR_CHECK_INTERVAL_MS = 10 * 60_000;
+const QUEUE_PR_UNREAD_RETRY_MS = 2 * 60_000;
+const QUEUE_PR_UNREAD_HALT_MS = 30 * 60_000;
+const QUEUE_PR_UNREAD_HALT_READS = 10;
+const QUEUE_PR_STATUS_UNCONFIRMED = 'QUEUE_PR_STATUS_UNCONFIRMED';
+const QUEUE_PR_HEAD_UNREADABLE = 'QUEUE_PR_HEAD_UNREADABLE';
 // Queue rows looked at in one tick (an ignored or deferred row does not end the tick; this bounds the work).
 export const ROWS_PER_TICK = 16;
 // Endings after which the batch head may no longer be the PR's head (falsification, queue.mjs#restore): stage 1 saw the
@@ -433,6 +440,11 @@ export const DRAIN_MAX_AGE_MS = 60 * 60_000;
 // row it HALTs (like a backfill that keeps failing). An intake request that could not be applied in this many ticks is
 // refused, so it never keeps a PAUSE behind it out of the per-tick read (independent review of C6, M1).
 export const INTAKE_PAUSE_UNCONFIRMED_MAX_MS = 30 * 60_000;
+const TRAIN_WORK_HANDED_OFF = 'TRAIN_WORK_HANDED_OFF';
+const TRAIN_HANDOFF_PENDING = 'CI_EFFECT_UNKNOWN';
+const TRAIN_HANDOFF_READ_MS = 5_000;
+const TRAIN_HANDOFF_RECHECK_MS = 15_000;
+const TRAIN_RECEIPT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const INTAKE_REQUEST_TRIES = 3;
 // The oldest bundle a batch takes into the workspace preparation (which accepts at most 2 hours), measured from the
 // reservation, which comes before the bundle (design v0.5 §4.3 item 3).
@@ -503,12 +515,16 @@ export class ResidentExecutor {
     this.ownerReadFailures = new Map();
     this.intakeRequestFailures = new Map();
     this.queuePrCheckedAt = new WeakMap();
+    this.queuePrUnread = null;
+    this.queuePrClockAt = -Infinity;
     this.deferralReceipts = new Set(); // `${reason}:${day}` of the global deferrals already receipted (deferral())
     this.roleProbe = new RoleProbe();
     this.roleProbeNotices = [];
     this.revocationBook = new RevocationMaintenanceBook();
     // C3: every start begins UNCERTAIN (behaves like STANDBY) with the probe due at once; nothing is taken from before the start.
     this.roleProbeMode = 'UNCERTAIN';
+    this.roleRevision = 0;
+    this.roleReplanPending = false;
     this.roleProbe.markUrgent();
     this.reportNode();
     // The train on (DESIGN §41): when this node became eligible for on-mode duty (null: it is not), whether its take-over sweep is
@@ -793,6 +809,8 @@ export class ResidentExecutor {
     const decision = this.trainLast?.mode === 'on' ? this.trainLast.decision : null;
     // Source skew and unreadability still hold every row, even one whose previous strict proof has not expired.
     if (['TRAIN_SOURCE_MISMATCH', 'TRAIN_SOURCE_UNREADABLE'].includes(decision)) return { state: 'DEFERRED', reason: decision };
+    if (this.sharedTrainActive() && this.trainLast.strict === true && this.trainLast.landing?.route === 'push')
+      return TRAIN_SCHEDULE_DEFERRALS.includes(decision) ? { state: 'DEFERRED', reason: decision } : null;
     if (this.trainSweep?.fullAllPending !== 'TRAIN_MAIN_REWRITTEN' && this.trainStrictFront(subject)) return null;
     if (this.trainFrontBind(subject)) return null;
     if (!this.trainTakeoverDone) return { state: 'DEFERRED', reason: TRAIN_SCHEDULE_DEFERRALS.includes(decision) ? decision : 'TRAIN_TAKEOVER_SWEEP_PENDING' };
@@ -820,7 +838,18 @@ export class ResidentExecutor {
   nodeMode() { return !this.handoverProbePending && NODE_MODES.includes(this.roleProbeMode) ? this.roleProbeMode : 'UNCERTAIN'; }
 
   // 收回接单资格。下一次串行 tick 再复核角色，避免让班前已发出的探针用旧应答重新开批。
-  requestHandoverProbe() { this.handoverProbePending = true; }
+  requestHandoverProbe() {
+    if (this.handoverProbePending) return;
+    this.handoverProbePending = true;
+    this.roleChanged();
+  }
+
+  roleChanged() {
+    this.roleRevision += 1;
+    this.roleReplanPending = true;
+    if (this.tickBusy) this.tickRoleChanged = true;
+    this.reportNode();
+  }
 
   renewalMode() {
     const role = this.nodeMode();
@@ -836,7 +865,8 @@ export class ResidentExecutor {
     const from = this.nodeMode();
     if (!this.probing() || this.handoverProbePending || from === to) return false;
     this.roleProbeMode = to;
-    this.reportNode();
+    this.queuePrUnread = null;
+    this.roleChanged();
     this.trainEligibility();
     await this.trainDutySave();
     try { await this.receipt('node-mode', { from, to, why }); } catch { /* see above */ }
@@ -853,7 +883,13 @@ export class ResidentExecutor {
   nodeGate() {
     if (!this.probing()) return null;
     const mode = this.nodeMode();
-    return mode === 'ACTIVE' ? null : { state: 'DEFERRED', reason: mode === 'STANDBY' ? NODE_DEFERRALS.STANDBY : NODE_DEFERRALS.UNCERTAIN };
+    return mode === 'ACTIVE' ? null : { state: 'DEFERRED', reason: NODE_DEFERRALS[mode], [SCHEDULE_ROLE]: this.roleRevision };
+  }
+
+  // 角色理由只对门禁取样时的班次有效，即使同轮后来又回到了相同的角色。
+  currentScheduleResult(result) {
+    if (result?.[SCHEDULE_ROLE] === undefined || result[SCHEDULE_ROLE] === this.roleRevision) return result;
+    return { state: 'IDLE' };
   }
 
   // Stage timings (stage-timing.mjs): a stage-terminal receipt ends that stage's interval on the status board (the work between stages is not the stage's).
@@ -1042,7 +1078,7 @@ export class ResidentExecutor {
   report(fn) { try { fn(this.status); } catch { /* advisory */ } }
   reportOutcome(subject, outcome, { code = null, row = null, key = null, retry = row?.retry ?? null, reasonCodes = null } = {}) {
     this.report(s => s.outcome({ pr: subject?.pr, headSha: subject?.headSha, attempt: subject?.attempt ?? 1, outcome, code, klass: row?.class ?? null, retry, key,
-      pushedAt: outcome === 'COMPLETED' ? this.firstSeenAt(subject) : null, reasonCodes }));
+      pushedAt: outcome === 'COMPLETED' && code !== TRAIN_WORK_HANDED_OFF ? this.firstSeenAt(subject) : null, reasonCodes }));
   }
   // The head's first sighting by the queue (ms), the push as far as the resident sees it (status timing: push to first green).
   firstSeenAt(subject) {
@@ -1083,11 +1119,21 @@ export class ResidentExecutor {
     if (open.length > 0) await this.haltWith(haltCode, { keys: open.map(e => e.key) });
     for (const entry of open) {
       let closed = false;
-      const failureCode = codeFor(entry);
+      let failureCode = codeFor(entry);
       if (entry.state !== 'UNREADABLE') {
         try {
+          const pending = await this.ledger.stage1Proof(entry.key);
+          let facts = {};
+          if (pending) {
+            const { binding, batchId } = pending;
+            check(entry.state === 'RESERVED' && binding.headSha === entry.reserved?.subject?.headSha, 'STAGE1_PROOF_BINDING_REFUSED');
+            failureCode = binding.failureCode;
+            const row = failureRow({ code: failureCode, stage: 1, reason: binding.reason });
+            facts = { batchId, stage: 1, basis: 'cleanup-proof-incomplete', reason: binding.reason,
+              class: row?.class, retry: row?.retry, breaker: row?.breaker };
+          }
           await this.ledger.burnHead(entry.key, { failureCode });
-          await this.ledger.terminal(entry.key, 'FAILED_UNKNOWN', { failureCode, state: entry.state });
+          await this.ledger.terminal(entry.key, 'FAILED_UNKNOWN', { failureCode, state: entry.state, ...facts });
           closed = true;
         } catch (error) {
           // Only a content problem (the terminal record exists but cannot be read, or cannot be
@@ -1121,6 +1167,7 @@ export class ResidentExecutor {
     let row = null, closed = null;
     try {
       if (!['RESERVED', 'STARTED'].includes(entry.state) || !subject || entry.parked || entry.abort || entry.selfAbort || (entry.planIntent && !entry.plan)) return;
+      if (await this.ledger.stage1Proof(key)) return;
       if (entry.plan && (!Array.isArray(entry.plan.relayed) || entry.plan.relayed.length > 0)) return;
       if (await this.executedHeads.published(subject) && !(entry.plan && await this.executedHeads.onlyRelayRecordOf(subject, key, RELAY_STAGE))) return;
       if (await this.ledger.halted() || await this.driftCode()) return;
@@ -1260,6 +1307,7 @@ export class ResidentExecutor {
       archived.push(entry.key);
     }
     const kept = await this.ledger.clearHalt(haltSha256, { by, reason, archived });
+    this.queuePrUnread = null;
     // C3: a HALT may have been the end of anything; the role is asked again before this node takes a trigger.
     await this.nodeRestart('rearm');
     return { haltSha256, archived, haltKeptAs: path.basename(kept) };
@@ -1710,11 +1758,21 @@ export class ResidentExecutor {
   async intakeRefresh() {
     let p, next;
     try { p = await this.intakeHolds(); next = p.settle(this.clock()); } catch (error) { await this.intakeTrouble(error, 'read'); throw error; }
+    const retired = trainProtocolVersion(this.policy.train) === 2 ? p.data.holds.find(h => h.holder === RETIRED_DUAL_ACTIVE_HOLDER) : null;
+    if (retired) {
+      const data = next?.data ?? p.data;
+      next = { data: { ...data, holds: data.holds.filter(h => h.holder !== RETIRED_DUAL_ACTIVE_HOLDER) },
+        ended: (next?.ended ?? []).filter(h => h.holder !== RETIRED_DUAL_ACTIVE_HOLDER) };
+    }
     if (!next && this.intakeTroubleSince != null && this.intakeTroubleKind === 'write') next = { data: p.data, ended: [] };
     if (next) {
       try { await p.save(next.data); } catch (error) { await this.intakeTrouble(error, 'write'); throw error; }
       this.intakeTroubleSince = null;
       for (const h of next.ended) { try { await this.receipt('intake-pause-ended', { holder: h.holder, since: h.since, until: h.until, ending: 'expired' }); } catch { /* see above */ } }
+      if (retired?.ended === null) {
+        const { holder, since, until, requestSha256 } = retired;
+        try { await this.receipt('intake-pause-ended', { holder, since, until, requestSha256, ending: 'retired' }); } catch { /* the state is already durable */ }
+      }
     } else if (this.intakeTroubleKind === 'read') this.intakeTroubleSince = null;
     return p.view(this.clock());
   }
@@ -1747,6 +1805,7 @@ export class ResidentExecutor {
     try { await this.intakeRefresh(); } catch { return null; }
     let next;
     try {
+      check(v.holder !== RETIRED_DUAL_ACTIVE_HOLDER || trainProtocolVersion(this.policy.train) !== 2, 'INTAKE_HOLDER_RETIRED');
       next = this.intakePause.apply(v, requestSha256, this.clock());
     } catch (error) {
       await this.receipt('intake-request-refused', { requestSha256, failureCode: codeOf(error) });
@@ -1803,16 +1862,22 @@ export class ResidentExecutor {
     this.betweenBatchesRunning = betweenBatchesRunning === true;
     this.tickSeq = (this.tickSeq ?? 0) + 1;
     this.tickBatchDue = false;
+    this.tickRoleChanged = false;
     try {
       if (this.handoverProbePending) {
         this.handoverProbePending = false;
         await this.nodeRestart('renewal-handover');
       }
-      let result = await this.tickInner();
-      // Stage 10 just named a batch to open now (OPEN_FRONT_BATCH queued, or a front-bind pending): the loop must not rest 15 s first.
-      // The state stays the resting one for the status board; `immediate` only tells the service loop to sleep the short interval.
-      if (this.tickBatchDue === true && result && typeof result === 'object') result = { ...result, immediate: true };
-      await this.reportTick(result);
+      const sampled = await this.tickInner();
+      await this.reportTick(sampled);
+      let result = this.currentScheduleResult(sampled);
+      if (result?.[SCHEDULE_ROLE] !== undefined) {
+        const { [SCHEDULE_ROLE]: role, ...rest } = result;
+        result = rest;
+      }
+      // 第 10 段开出车头批次或角色变化后用短间隔。HALT 和 PAUSE 仍按原有路径处理。
+      const replan = this.tickRoleChanged && this.roleReplanPending && !['HALTED', 'PAUSED'].includes(result?.state);
+      if ((this.tickBatchDue || replan) && result && typeof result === 'object') result = { ...result, immediate: true };
       return result;
     }
     finally { this.tickBusy = false; }
@@ -1827,6 +1892,8 @@ export class ResidentExecutor {
       let intake;
       try { intake = { intakePause: await this.intakeRefresh() }; } catch { intake = {}; }
       if (this.intakeTroubleSince != null) intake = { intakePause: (await this.intakeTrouble(null)).view };
+      result = this.currentScheduleResult(result);
+      this.reportNode();
       const state = ['IDLE', 'RUNNING', 'WAITING', 'PARKED', 'DEFERRED', 'HALTED', 'PAUSED', 'BACKFILL_PENDING', 'COMPLETED', 'FAILED_CLEAN', 'NOT_ADMITTED', 'NOT_EXECUTED', 'IGNORED'].includes(result?.state) ? result.state : 'IDLE';
       this.report(s => {
         s.setState(halt ? 'HALTED' : state, halt ? (halt.value?.code ?? null) : (result?.reason ?? result?.failureCode ?? null));
@@ -1839,7 +1906,6 @@ export class ResidentExecutor {
       // and the stage-10 run after it took (review round 27, MINOR 1): the status written now says watched.
       if (Number.isFinite(this.queueWatchViewAt) && this.queueWatchViewTick === this.tickSeq && this.clock() >= this.queueWatchViewAt) this.queueWatchViewAt = this.clock();
       this.reportQueue();
-      this.reportNode();
     } catch { /* advisory */ }
   }
 
@@ -2007,6 +2073,7 @@ export class ResidentExecutor {
   }
 
   async tickInner() {
+    this.queuedPrClock();
     let recovered = true;
     try {
       await this.recover();
@@ -2088,7 +2155,23 @@ export class ResidentExecutor {
     const ended = await this.endNotStanding();
     if (ended) return ended;
     const flows = await this.requeueFlowEnds();
-    const prCheck = this.betweenBatchesRunning ? null : await this.reconcileQueuedPr(flows);
+    // 到期探针和换班后的首次重排先于普通行的后台读。批次预留前仍读回精确 PR。
+    const role = this.nodeMode();
+    // ACTIVE 的班前复核以已有角色观测为起点；没有观测时，首次探测仍等调度空闲。
+    const probeDue = this.probing() && (role !== 'ACTIVE' || this.roleProbe.last !== null)
+      && this.roleProbe.due({ now: this.clock(), mode: role, idle: true });
+    let probedEarly = false;
+    if (!this.betweenBatchesRunning && probeDue && role === 'ACTIVE') {
+      const held = await this.intakeGate();
+      if (held?.state === 'HALTED') return held;
+      if (!held) {
+        probedEarly = true;
+        const probed = await this.roleProbeMaintenance();
+        if (probed) return probed;
+      }
+    }
+    const priority = this.betweenBatchesRunning || probeDue || this.roleReplanPending;
+    const prCheck = priority ? null : await this.reconcileQueuedPr(flows);
     // Field 2026-11-13 (PR #1085): the stage-10 run a lifted pause owes (trainResumeOwed, defect b0426896) comes before any batch work,
     // so the schedule and the front's yield after stage 1 (§62.6) read the train as it is now, never the revoke-only run under the pause;
     // otherwise the queue head's ordinary batch scanned H and the front batch scanned the same tree again on S.
@@ -2096,7 +2179,8 @@ export class ResidentExecutor {
     // FABLE-ci-10min §3.2 P1b (field 2026-11-19 06:39, #1171): a due stage-10 run also goes first while a front is bound; otherwise a trigger
     // of another PR in the same tick reserved its ordinary batch first and held stage 10 for 14-24 minutes.
     // FABLE-keep-train-replan §3.4: so does the run a head's admission asked for while the train was idle (trainAdmitOwed).
-    if (!this.betweenBatchesRunning && (this.trainResumeOwed() || this.trainAdmitOwed || await this.trainFrontOpenOwed() || this.trainFrontWaits())) {
+    const sharedDue = this.trainLast?.sharedWork && (this.trainUrgent || Date.parse(this.trainLast.sharedWork.retryAt) <= this.clock());
+    if (!this.betweenBatchesRunning && (sharedDue || this.trainResumeOwed() || this.trainAdmitOwed || await this.trainFrontOpenOwed() || this.trainFrontWaits())) {
       const owed = await this.trainMaintenance({ routineOnly: true });
       if (owed) return owed;
     }
@@ -2107,6 +2191,7 @@ export class ResidentExecutor {
     const { acted, waiting } = await this.resumeParked({ hold: this.trainTakeoverPending() });
     if (acted) return acted;
     // Nothing else to do: the tick rests in the hosted wait (the status keeps showing it).
+    if (!this.betweenBatchesRunning && !this.handoverProbePending) this.roleReplanPending = false;
     const r = await this.schedule(prCheck);
     this.scheduleHold = r?.state === 'DEFERRED' && SCHEDULE_HOLDS.includes(r.reason) ? r.reason : null;
     // A batch resting at parking point A stays the tick's result (and the status's current batch) while only the intake
@@ -2116,7 +2201,7 @@ export class ResidentExecutor {
     if (this.betweenBatchesRunning) return waiting ?? r;
     // Stage 10 only after a schedule that ran nothing (a batch resting at a parking point runs nothing either). The role probe
     // also while a batch rests at A, when it may be run at a parking point (probeAtParking, DESIGN §29.2 item 5).
-    if ((!waiting || this.probeAtParking()) && TRAIN_QUIET_STATES.includes(r.state) && !TRAIN_HELD_REASONS.includes(r.reason)) {
+    if (!probedEarly && (!waiting || this.probeAtParking()) && TRAIN_QUIET_STATES.includes(r.state) && !TRAIN_HELD_REASONS.includes(r.reason)) {
       const probeResult = await this.roleProbeMaintenance();
       if (probeResult) return probeResult;
     }
@@ -2248,17 +2333,25 @@ export class ResidentExecutor {
       }
       // Only a watch can name its PR as the slot holder; a probe without one that says so is no fact.
       if (fact?.code === ROLE_PROBE_CODES.watchedHead && !watch) fact = null;
-      // The probe's child ran past its window and the helper killed it (STAGE_CHILD_TIMEOUT, FIXED_CHILD_TIMEOUT) with the tree proven
-      // zero and the original runner read back stopped: nothing runs and nothing was published, only the role is unknown. That is an
-      // uncertain answer (DESIGN §29.2, §56.2), never a HALT (TURING 2026-11-15 08:13Z). Any other ending without a fact HALTs as before.
-      if (!deferred && !fact && r?.code === 'STAGE_CHILD_TIMEOUT' && r.proof?.windowsTreeZero === true && r.proof?.serviceOriginalStopped === true) {
+      // An ending without a role fact is judged by its proofs, not by its code (DESIGN §29.2, §56.2; task 2edb6c2c). The tree proven
+      // zero, the original runner read back stopped, and an outcome that is absent or ran and published nothing: nothing runs and nothing
+      // went out, only the role is unknown. That is an uncertain answer, never a HALT (TURING 2026-11-15 08:13Z STAGE_CHILD_TIMEOUT; DESK
+      // 2026-11-30 11:28Z STAGE_OUTCOME_MISSING, the child refused its CI connection record). BROKER_BUSY is never one: another swap holds
+      // the broker, which this probe's proofs do not cover (roleProbeRecover). Any other ending without a fact HALTs as before: a cleanup
+      // not proven, an outcome that ran or may have published something, an engine that threw (no proof at all). The result receipt
+      // keeps which ending it was, in codes only.
+      const code = v => typeof v === 'string' && CODE.test(v) ? v : null;
+      let ending = null;
+      if (!deferred && !fact && r && r.code !== 'BROKER_BUSY' && r.proof?.windowsTreeZero === true && r.proof?.serviceOriginalStopped === true
+        && (r.outcome == null || (r.outcome.sideEffects === 0 && r.outcome.mayHavePublished === false))) {
         fact = Object.freeze({ result: 'uncertain', code: ROLE_PROBE_CODES.uncertain });
+        ending = { failureCode: code(r.code), outcomeReason: code(r.outcome?.reason) };
       }
       const watchedHead = !!watch && fact?.code === ROLE_PROBE_CODES.watchedHead;
       // The HALT says how the probe ended, in codes and booleans only (no holder, no credential data): what the engine threw, whether it
       // answered ok, the two cleanup proofs, the outcome's status and reason, and whether the answer carried a role fact at all.
       if (!deferred && !fact) {
-        const code = v => typeof v === 'string' && CODE.test(v) ? v : null, proof = r?.proof, outcome = r?.outcome;
+        const proof = r?.proof, outcome = r?.outcome;
         await this.haltWith('ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED', { intentSeq: intent.seq, failureCode: r?.code ?? null, engineError,
           ok: r ? r.ok === true : null,
           proof: proof && typeof proof === 'object' ? { windowsTreeZero: proof.windowsTreeZero === true, serviceOriginalStopped: proof.serviceOriginalStopped === true } : null,
@@ -2276,7 +2369,7 @@ export class ResidentExecutor {
       // round 4 NIT 8); held only after the result is recorded and observed. uncertain changes nothing.
       if (fact?.result === 'not-held') await this.setNodeMode('STANDBY', 'probe-not-held');
       await this.receipt('role-probe-result', { intentSeq: intent.seq, deferred, ok: !!fact, fact, state: this.roleProbe.snapshot(),
-        ...(watch ? { watch: { pr: watch.pr, head: watchedHead } } : {}) });
+        ...(ending ? { ending } : {}), ...(watch ? { watch: { pr: watch.pr, head: watchedHead } } : {}) });
       // Generation 10: only a definite answer (held, not-held) shows that Native could be reached; an uncertain fact is also what a probe
       // whose own reads failed returns (merge-slot-native.mjs), so it counts as a failed probe, like no fact at all.
       // Every answered probe tells the breaker whether Native was reached, a watch too: an uncertain watch breaks a run of good probes
@@ -2400,7 +2493,8 @@ export class ResidentExecutor {
           wouldDo: null, frontPr: null, mainSha: null, wouldRevokeCount: null });
       } catch { /* see above */ }
     }
-    this.trainRuns = rows.filter(e => e.type === 'train-run-intent').map(e => Date.parse(e.value.at)).filter(Number.isFinite);
+    this.trainRuns = rows.filter(e => e.type === 'train-run-intent' && e.value.body?.sharedWork !== true)
+      .map(e => Date.parse(e.value.at)).filter(Number.isFinite);
     const intents = rows.filter(e => e.type === 'train-run-intent');
     this.trainExtraRuns = intents.filter(e => e.value.body?.idleProgressExtra === true).map(e => Date.parse(e.value.at)).filter(Number.isFinite);
     this.trainProgressConsumed = intents.findLast(e => e.value.body?.idleProgressExtra === true)?.value.body.progressKey ?? null;
@@ -2618,9 +2712,11 @@ export class ResidentExecutor {
     const urgent = train.enabled === 'on' && this.trainUrgent === true;
     const recheck = train.enabled === 'on' && this.trainLast?.mode === 'on'
       && (TRAIN_RECHECK_DECISIONS.includes(this.trainLast.decision) || this.trainFrontRecheck?.due === true);
-    if (this.trainRuns.length >= train.maintenanceMaxPerDay) this.queue.notice(boundedNotice({ code: 'TRAIN_DAILY_LIMIT', used: this.trainRuns.length,
+    const sharedWork = !paused && this.trainLast?.sharedWork?.protocolVersion === 2 && this.trainLast.onDuty === true;
+    if (!sharedWork && this.trainRuns.length >= train.maintenanceMaxPerDay) this.queue.notice(boundedNotice({ code: 'TRAIN_DAILY_LIMIT', used: this.trainRuns.length,
       limit: train.maintenanceMaxPerDay, now, resetsAt: this.trainRuns.length ? Math.min(...this.trainRuns) + DAY : null, recovery: null }));
-    const routineDue = trainDue({ train: cadence, now, runs: this.trainRuns, busy: false, urgent, recheck });
+    const sharedRetryAt = !paused ? Date.parse(this.trainLast?.sharedWork?.retryAt) : null;
+    const routineDue = trainDue({ train: cadence, now, runs: this.trainRuns, busy: false, urgent, recheck, sharedRetryAt, sharedWork });
     let idleProgressExtra = false;
     // DESIGN §65: in strict-permanent mode a full round is a background audit, never hurried, unless a rewritten main waits for it.
     if (!routineDue && !paused && !routineOnly && train.enabled === 'on' && this.trainProgressReady === true && (this.trainSweepGates() || this.trainSweep?.fullAllPending === 'TRAIN_MAIN_REWRITTEN')) {
@@ -2656,9 +2752,10 @@ export class ResidentExecutor {
     const progress = this.trainLast?.sweep?.progress;
     const progressKey = idleProgressExtra ? `${progress.roundId}:${progress.token}` : null;
     const intent = await this.receipt('train-run-intent', acting ? { mode: train.enabled, runMode: mode, input,
+      ...(sharedWork && mode === 'on' ? { sharedWork: true } : {}),
       ...(idleProgressExtra ? { idleProgressExtra: true, progressKey } : {}) } : { mode: train.enabled });
     this.trainMaintenanceTick = this.tickSeq;
-    this.trainRuns.push(now);
+    if (!sharedWork || mode !== 'on') this.trainRuns.push(now);
     if (idleProgressExtra) { this.trainExtraRuns.push(now); this.trainProgressConsumed = progressKey; }
     this.trainUrgent = false;
     this.trainAdmitOwed = false;
@@ -2851,7 +2948,7 @@ export class ResidentExecutor {
   // watched (whatever their next try's time).
   queueWatchCandidates(entries, now, { view = false } = {}) {
     return entries.filter(e => {
-      if (!Ledger.parkedAt(e)) return false;
+      if (!Ledger.parkedAt(e) || this.sharedTrainHandoff(e.reserved?.subject)) return false;
       const last = ResidentExecutor.lastTry(e), pr = e.reserved?.subject?.pr;
       const streak = last?.position === 1 && !(Date.parse(last.nextAt) - Date.parse(last.at) > PARK_HEAD_RETRY_MS);
       return last && last.transient !== true && QUEUE_WATCH_CODES.includes(last.code) && !streak && Number.isSafeInteger(pr) && pr > 0
@@ -2971,6 +3068,7 @@ export class ResidentExecutor {
     let inside = 0, outside = 0;
     for (const e of all) {
       if (Ledger.waitingAt(e)) { inside += 1; continue; }
+      if (this.sharedTrainHandoff()) continue;
       if (this.parkedAsleep(e)) continue;
       const last = ResidentExecutor.lastTry(e);
       const p = Number.isSafeInteger(last?.position) ? last.position : (last?.transient === true ? last.assumedPosition : null);
@@ -3011,9 +3109,24 @@ export class ResidentExecutor {
     this.parkingFull = counts.inside >= this.policy.park.maxParked || (outsideMax > 0 && counts.outside >= outsideMax);
     // A batch that no longer stands (its PR closed, a newer head, this node off duty) was ended by the rule before this (endNotStanding,
     // DESIGN §72), whatever the train gate below says: field defect PR #1035 needs no step of its own here.
-    if (hold) entries = entries.filter(e => this.frontBindKeys.has(e.key) || (this.trainStrictFront(e.reserved?.subject) && !this.trainGate(e.reserved?.subject)));
-    if (entries.length === 0) return { acted: null, waiting: null };
+    const handoffs = this.sharedTrainHandoff() ? entries.filter(e => Ledger.parkedAt(e) && !e.reserved?.subject?.testSha) : [];
+    const handoffDueAt = e => {
+      const { pr } = e.reserved.subject;
+      const row = this.queue.row(pr);
+      // 从未读回的批先于已安排重试的批。
+      return row?.running?.key === e.key && row.parked?.reason === TRAIN_HANDOFF_PENDING ? row.parked.nextAt : 0;
+    };
+    const handoff = handoffs.sort((a, b) => handoffDueAt(a) - handoffDueAt(b))[0];
     let waiting = null;
+    if (handoff && handoffDueAt(handoff) <= this.clock() && !this.betweenBatchesRunning) {
+      const result = await this.resumeParkedB(handoff);
+      if (result.reason !== TRAIN_HANDOFF_PENDING) return { acted: result, waiting: null };
+      waiting = result;
+    }
+    // Receipt lookup has its own cadence. It uses no stage-8 try or parking slot.
+    entries = entries.filter(e => !handoffs.includes(e));
+    if (hold) entries = entries.filter(e => this.frontBindKeys.has(e.key) || (this.trainStrictFront(e.reserved?.subject) && !this.trainGate(e.reserved?.subject)));
+    if (entries.length === 0) return { acted: null, waiting };
     for (const e of entries.filter(x => Ledger.waitingAt(x))) {
       const r = await this.resumeWaiting(e);
       if (r?.state !== 'WAITING') return { acted: r, waiting: null };
@@ -3105,6 +3218,47 @@ export class ResidentExecutor {
     return this.afterBatch(subject, origin, outcome);
   }
 
+  sharedTrainHandoff() {
+    return trainProtocolVersion(this.policy.train) === 2;
+  }
+
+  sharedTrainActive() {
+    return this.sharedTrainHandoff() && this.trainLast?.sharedWork?.protocolVersion === 2 && this.trainLast.onDuty === true;
+  }
+
+  async handoffParkedTrainWork(key, subject, batch, entry) {
+    const pending = () => ({ state: 'PARKED', key, reason: TRAIN_HANDOFF_PENDING, until: this.clock() + TRAIN_HANDOFF_RECHECK_MS, position: null });
+    // 只读端口核对普通 head 的持久回执。带 S 的批由共享批控制器接续。
+    if (Object.hasOwn(subject, 'testSha') || typeof this.engine.handoffTrainWork !== 'function') return pending();
+    let timer;
+    let confirmation;
+    try {
+      if (!proofComplete(await this.proofFor(batch, {}))) return pending();
+      const deadline = new AbortController();
+      const expired = new Promise(resolve => {
+        timer = setTimeout(() => {
+          resolve(null);
+          deadline.abort();
+        }, TRAIN_HANDOFF_READ_MS);
+      });
+      confirmation = await Promise.race([expired, this.engine.handoffTrainWork({ key, subject, signal: deadline.signal })]);
+    } catch {
+      return pending();
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+    if (confirmation?.protocol_version !== 2 || confirmation.key !== key || !TRAIN_RECEIPT_ID.test(confirmation.receiptId ?? '')) return pending();
+
+    const { receiptId } = confirmation;
+    const { batchId } = batch;
+    const relayed = entry.plan.relayed.map(r => r.role), local = entry.parked.local ?? [];
+    await this.ledger.terminal(key, 'COMPLETED', { batchId, closed: entry.parked.closed ?? null, relayed, local, trainHandoffReceiptId: receiptId });
+    await this.receipt('train-work-handed-off', { key, pr: subject.pr, headSha: subject.headSha, receiptId });
+    await this.receipt('batch-terminal', { key, outcome: 'COMPLETED', reason: TRAIN_WORK_HANDED_OFF });
+    this.reportOutcome(subject, 'COMPLETED', { key, code: TRAIN_WORK_HANDED_OFF });
+    return { state: 'COMPLETED', key, reason: TRAIN_WORK_HANDED_OFF, relayed, local, settle: { kind: 'completed', breaker: 'neutral', pos: POSITIONS.END, linux: false } };
+  }
+
   // Stage 8 as one try. Settled: COMPLETED. Not ready with zero side effects, and neither main moved nor the tries or the
   // time ran out: the try is recorded and the batch rests at B again (PARKED). Anything else: a stage failure as before.
   // Generation 22 field defect (PR #1029: proof written 08:19:59, front batch 08:20:24, stage 7 ended 08:35:09, stage 8 refused with
@@ -3120,7 +3274,20 @@ export class ResidentExecutor {
     return named && !this.trainStrictFront(subject, { at: this.clock() + FRONT_PROOF_MARGIN_MS });
   }
 
+  async completeParkedBatch(key, subject, batch, record, tries) {
+    const relayed = record.plan.relayed.map(role => role.role), local = record.parked.local ?? [];
+    await this.ledger.terminal(key, 'COMPLETED', { batchId: batch.batchId, closed: record.parked.closed ?? null, relayed, local, tries });
+    await this.receipt('batch-terminal', { key, outcome: 'COMPLETED' });
+    this.reportOutcome(subject, 'COMPLETED', { key });
+    return { state: 'COMPLETED', key, relayed, local, tries,
+      settle: { kind: 'completed', code: null, klass: null, breaker: 'neutral', pos: POSITIONS.END, linux: false } };
+  }
+
   async stage8Try(key, subject, batch) {
+    if (this.sharedTrainHandoff() && !subject.testSha) {
+      if (this.trainLast?.sharedWork?.protocolVersion === 2 && this.trainLast.onDuty === true) this.trainUrgent = true;
+      return this.handoffParkedTrainWork(key, subject, batch, await this.ledger.state(key));
+    }
     // Generation 22: the batch rests at parking point B (the Linux zone is closed, nothing of it runs), where stage 10 may run as it does
     // after a schedule that ran nothing: a front batch whose strict proof would run out first gets it refreshed now (urgent: only the
     // cadence is waived; the daily cap, one run per tick and every gate of trainMaintenance hold), so its first try is not refused.
@@ -3150,15 +3317,10 @@ export class ResidentExecutor {
     await this.receipt('stage-terminal', { key, stage: 8, ok: control.ok === true, failureCode: control.ok ? null : validCode(control.code), factsSha256: control.factsSha256 ?? null, outcome: outcomeSummary(control), try: n });
     const relayed = s.plan?.relayed?.length ?? 0;
     if (control.ok === true) {
-      await this.ledger.terminal(key, 'COMPLETED', { batchId: batch.batchId, closed: s.parked.closed ?? null, relayed: s.plan.relayed.map(r => r.role), local: s.parked.local ?? [], tries: n });
-      await this.receipt('batch-terminal', { key, outcome: 'COMPLETED' });
-      this.reportOutcome(subject, 'COMPLETED', { key });
       // ADR 0018 §6: in push mode a front batch that completed stage 8 has landed main; stage 10 adopts its members right away
       // (urgent, under the daily cap like every urgent run) instead of at the next routine run.
       if (subject?.testSha && subject.testSha !== subject.headSha && trainLandingMode(this.policy.train) === 'push' && this.policy.train.enabled === 'on') this.trainUrgent = true;
-      // Only stage 8 ran in this step: a Windows-only ending for the breaker (the parking itself told it about the rest).
-      return { state: 'COMPLETED', key, relayed: s.plan.relayed.map(r => r.role), local: s.parked.local ?? [], tries: n,
-        settle: { kind: 'completed', code: null, klass: null, breaker: 'neutral', pos: POSITIONS.END, linux: false } };
+      return this.completeParkedBatch(key, subject, batch, s, n);
     }
     const o = control.outcome;
     const zero = !!o && o.status === 'BLOCKED' && o.sideEffects === 0 && o.mayHavePublished === false
@@ -3317,6 +3479,7 @@ export class ResidentExecutor {
       done.push({ name: entry.name, disposition: r.action === 'seen' ? 'ignored' : 'processed',
         receipt: ['trigger-queued', { pr: t.pr, headSha: t.headSha, baseSha: t.baseSha, action: r.action, seq: r.seq ?? null, bytesSha256 }] });
     }
+    if (this.trainLast?.sharedWork && nudges.some(nudge => !nudge.seen)) this.trainUrgent = true;
     await this.nudgeParked(nudges, now);
     if (this.queue.rebuilt && !this.queueRebuiltReported) {
       await this.receipt('queue-rebuilt', { keptAs: this.queue.rebuilt.keptAs, generation: this.queue.generation });
@@ -3387,10 +3550,12 @@ export class ResidentExecutor {
       let s;
       try { s = await this.ledger.state(key); } catch { continue; }
       if (['RESERVED', 'STARTED', 'INCOMPLETE', 'UNREADABLE'].includes(s.state)) continue;
-      const kind = Ledger.flowEnd(s) ? 'readmit' : s.state === 'TERMINAL' ? (s.outcome === 'COMPLETED' ? 'completed' : 'burned') : 'released';
+      let kind = Ledger.flowEnd(s) ? 'readmit' : s.state === 'TERMINAL' ? (s.outcome === 'COMPLETED' ? 'completed' : 'burned') : 'released';
       // Released (moved to ledger-unexecuted): its own record says whether it was a wait.
       const release = kind === 'released' ? (await this.ledger.unexecutedRecords(key, 0).catch(() => [])).at(-1) ?? null : null;
-      this.queue.settle(row.pr, headSha, { kind, code: s.terminal?.facts?.failureCode ?? null, klass: s.terminal?.facts?.class ?? release?.klass ?? null, reason: release?.reason ?? 'RECONCILED' }, this.clock());
+      if (release?.failureCode === TRAIN_HEAD_LEASE_COMPLETED) kind = 'completed';
+      this.queue.settle(row.pr, headSha, { kind, code: s.terminal?.facts?.failureCode ?? release?.failureCode ?? null,
+        klass: s.terminal?.facts?.class ?? release?.klass ?? null, ciRetryAfter: release?.ciRetryAfter ?? null, reason: release?.reason ?? 'RECONCILED' }, this.clock());
       changed = true;
     }
     if (changed) await this.persistQueue();
@@ -3407,10 +3572,13 @@ export class ResidentExecutor {
 
   // Close one live, idle queue row even if a later gate holds scheduling. A read (including no answer) spends this row's turn.
   async reconcileQueuedPr(flows) {
-    const due = this.clock() - QUEUE_PR_CHECK_INTERVAL_MS;
+    const now = this.clock();
+    const due = now - QUEUE_PR_CHECK_INTERVAL_MS;
     let row = null, oldest = Infinity;
     for (const candidate of this.queue.live()) {
       if (!candidate.current || candidate.running) continue;
+      if (candidate.deferUntil > now &&
+          (candidate.reason === QUEUE_PR_STATUS_UNCONFIRMED || candidate.deferred === QUEUE_PR_STATUS_UNCONFIRMED)) continue;
       const checkedAt = this.queuePrCheckedAt.get(candidate) ?? -Infinity;
       if (checkedAt > due || checkedAt > oldest || (checkedAt === oldest && row && candidate.order >= row.order)) continue;
       row = candidate;
@@ -3419,7 +3587,7 @@ export class ResidentExecutor {
     if (!row) return null;
     const current = row.current;
     const subject = this.rowSubject(row.pr, current);
-    const live = await this.readQueuedPr(row.pr);
+    const live = await this.readQueuedPr(subject);
     const observation = { pr: row.pr, current, live, at: this.queuePrCheckedAt.get(row), closed: null };
     const verdict = prCandidate(live, subject);
     if (verdict?.basis === PR_CLOSED) {
@@ -3584,8 +3752,11 @@ export class ResidentExecutor {
     // The 10-minute cool-down of the batch key after a release it applies to (classify.mjs#UNEXECUTED_REASON_RULES). Not for a new
     // trigger whose PR now names another claim after a claim refusal (field defect 2026-11-08, PR #1039: the refusal was safeToRerun,
     // nothing ran, and the fix it asked for is in; the re-evaluation cap below still bounds how often).
+    const releases = await this.ledger.unexecutedRecords(key, now - DAY);
+    const shared = releases.filter(r => r.klass === 'train-work' && r.ciRetryAfter > now);
+    if (shared.length > 0) return { defer: TRAIN_HEAD_LEASE_HELD, perRow: true, until: Math.max(...shared.map(r => r.ciRetryAfter)) };
     const recent = claimChanged && origin === 'new-trigger' ? []
-      : (await this.ledger.unexecutedRecords(key, now - DAY)).filter(r => UNEXECUTED_REASON_RULES[r.reason]?.cooldown !== false);
+      : releases.filter(r => r.klass !== 'train-work' && UNEXECUTED_REASON_RULES[r.reason]?.cooldown !== false);
     if (recent.length > 0 && now - Math.max(...recent.map(r => r.at)) < l.unexecutedCooldownMs) return { defer: 'UNEXECUTED_COOLDOWN', perRow: true, until: Math.max(...recent.map(r => r.at)) + l.unexecutedCooldownMs };
     // The daily budgets (policy /4), all from the ledger: executions, evaluations (not for a wait: it has its own
     // budget), the waits' budget, the new-trigger re-evaluations of this PR commit, the PR's own executions.
@@ -3711,19 +3882,17 @@ export class ResidentExecutor {
       if (this.queue.stopAtCap(c.pr, c.headSha, pre.stop, this.clock(), pre.stopClass ?? null)) this.queue.notice({ key: `stopped:${c.pr}:${c.headSha}:${pre.stop}`, kind: 'stopped', pr: c.pr, headSha: c.headSha, code: pre.stop });
       return { state: 'DEFERRED', key, reason: pre.stop, next: true };
     }
-    if (resumeStage8) {
+    if (resumeStage8 && !this.sharedTrainHandoff()) {
       const usage = await this.ledger.usage(this.clock() - DAY, { stage8Pr: subject.pr, budgetTimes: true });
       if (usage.stage8Retries >= this.policy.park.stage8RetriesPer24h) return this.deferral({ defer: 'STAGE8_RETRY_BUDGET_EXHAUSTED', perRow: true,
         notice: await this.quotaNotice('STAGE8_RETRY_BUDGET_EXHAUSTED', subject, usage) }, key, c.pr);
     }
-    // A merged or closed PR leaves the queue before it is reserved (one live read), not only after a batch of it failed
-    // (falsified): on 2026-11-03 merged PR 984 stayed first in the queue and breaker trials ran merged heads again
-    // (rule 41ab823a). No answer is never a fact: the row runs as before. A draft is held (pr-candidate.mjs): the row, and a flow
-    // continuation with it, waits for the PR's next trigger (field 2026-11-23, #1253).
+    // 终态 PR 在预留前收终（41ab823a），草稿等下一次触发（#1253）。
+    // 缺答或答复无效时，只延后这条普通队列行（#1151）。
     const current = this.queue.row(c.pr)?.current;
     // A read of this exact row earlier in the tick is sufficient. Earlier ticks never supply the pre-reservation read.
     const checkedThisTick = prCheck?.pr === c.pr && prCheck.current === current && this.clock() - prCheck.at < QUEUE_PR_CHECK_INTERVAL_MS;
-    const live = checkedThisTick ? prCheck.live : await this.readQueuedPr(c.pr);
+    const live = checkedThisTick ? prCheck.live : await this.readQueuedPr(subject);
     const verdict = prCandidate(live, subject);
     if (verdict?.basis === PR_CLOSED) {
       return (await this.closeQueuedPr(subject, key, verdict.live, flows, current)) ?? { state: 'IDLE', next: true };
@@ -3733,7 +3902,21 @@ export class ResidentExecutor {
       if (verdict) await this.ledger.retireFlow(flow, 'head-moved');
       return this.deferral({ defer: 'FLOW_HEAD_UNCONFIRMED', perRow: true }, key, c.pr);
     }
+    if (!verdict && !Object.hasOwn(subject, 'testSha')) {
+      const now = this.queuedPrClock();
+      const unread = this.queuePrUnread;
+      if (unread && now - unread.since >= QUEUE_PR_UNREAD_HALT_MS &&
+          unread.failedReads >= QUEUE_PR_UNREAD_HALT_READS && !this.nodeGate()) {
+        await this.haltWith(QUEUE_PR_HEAD_UNREADABLE, unread);
+        return { state: 'HALTED', key, failureCode: QUEUE_PR_HEAD_UNREADABLE };
+      }
+      return this.deferral({ defer: QUEUE_PR_STATUS_UNCONFIRMED, perRow: true,
+        until: now + QUEUE_PR_UNREAD_RETRY_MS }, key, c.pr);
+    }
 
+    // 让班回执可能在等待 PR 读回时到达，预留前重查串行调度的角色门。
+    const notActive = this.nodeGate();
+    if (notActive) return notActive;
     // DESIGN §62.4: a take-over binding run is recorded before it is reserved (a restart ends it after stage 1 too).
     if (this.trainFrontBind(subject)) {
       await this.receipt('train-front-bind', { key, pr: subject.pr, headSha: subject.headSha, baseSha: subject.baseSha, claimId: this.trainLast.frontBind.claimId });
@@ -3767,13 +3950,26 @@ export class ResidentExecutor {
     return this.driveReserved(key, subject, this.clock(), c.origin, { liveRead: verdict !== null });
   }
 
-  async readQueuedPr(pr) {
+  // A wall-clock rollback invalidates the observed duration, including on ticks between reads.
+  queuedPrClock() {
+    const now = this.clock();
+    if (now < this.queuePrClockAt) this.queuePrUnread = null;
+    this.queuePrClockAt = now;
+    return now;
+  }
+
+  async readQueuedPr(subject) {
+    const { pr } = subject;
     const row = this.queue.row(pr);
-    const pull = await this.livePull(pr);
-    if (row) this.queuePrCheckedAt.set(row, this.clock());
-    if (pull?.number !== pr || !PULL_STATES.includes(pull.state)) return null;
-    // Keep the pre-reservation interpretation of an open PR. Closing a row requires a complete terminal reply.
-    return pull.state === 'open' || (typeof pull.headSha === 'string' && HEX40.test(pull.headSha)) ? pull : null;
+    const { pull, code } = await this.livePullResult(pr);
+    const now = this.queuedPrClock();
+    if (row) this.queuePrCheckedAt.set(row, now);
+    // Reconciliation may also read on standby and for train fronts. Only an on-duty ordinary queue read spends this budget.
+    if (!pull && !Object.hasOwn(subject, 'testSha') && !this.nodeGate()) {
+      const previous = this.queuePrUnread;
+      this.queuePrUnread = { since: previous?.since ?? now, failedReads: (previous?.failedReads ?? 0) + 1, failureCode: code, pr };
+    }
+    return pull;
   }
 
   // A closed PR has no continuation under any head, front attempt or CI Source. Retire every matching predecessor before saving DONE.
@@ -3835,12 +4031,16 @@ export class ResidentExecutor {
   }
 
   // The same read with the reason there was no answer: { pull, code }. code: null with a pull; PR_HEAD_NO_ANSWER when nothing came back
-  // (also a port without pr-head); the port's code when it threw one (service-ports.mjs#prHead: PR_HEAD_UNAVAILABLE, PR_HEAD_NO_ANSWER,
-  // a MAILBOX_* refusal); PR_HEAD_READ_FAILED for anything else. Only standing() reads the code, for its receipt.
+  // (also a port without pr-head); the port's code when it threw one, or PR_HEAD_READ_FAILED for an unclassified exception.
+  // Every validated answer, including one read by standing(), ends the node's ordinary queue read failure spell.
   async livePullResult(pr, batch = null) {
     try {
-      const pull = (await this.companion.prHead?.(pr, batch)) ?? null;
-      return { pull, code: pull ? null : 'PR_HEAD_NO_ANSWER' };
+      const pull = await this.companion.prHead?.(pr, batch);
+      if (pull == null) return { pull: null, code: 'PR_HEAD_NO_ANSWER' };
+      if (pull.number !== pr || !PULL_STATES.includes(pull.state) ||
+          typeof pull.headSha !== 'string' || !HEX40.test(pull.headSha)) return { pull: null, code: 'PR_HEAD_UNAVAILABLE' };
+      this.queuePrUnread = null;
+      return { pull, code: null };
     } catch (error) {
       return { pull: null, code: error instanceof ResidentError && CODE.test(error.code ?? '') ? error.code : 'PR_HEAD_READ_FAILED' };
     }
@@ -3904,6 +4104,8 @@ export class ResidentExecutor {
       await this.persistQueue();
       await this.receipt('supersede-disproved', { key: key2, pr: subject.pr, safePoint: 'before-attempt-2' });
     }
+    const notActive = this.nodeGate();
+    if (notActive) return notActive;
     // Consumed create-only before the reservation: whatever attempt 2 ends with, it never runs again.
     await this.ledger.consumeAttempt2(key1, { key2 });
     await this.ledger.reserve(key2, subject, { origin: 'attempt2' });
@@ -4015,7 +4217,7 @@ export class ResidentExecutor {
         await this.receipt('queue-row-stopped', { pr: subject.pr, headSha: subject.headSha, failureCode: s.code ?? null, releases24h, ...(network ? { networkReleases24h } : {}) });
       }
       // A batch that rested at B told the breaker about stages 1-7 when it parked: its end is a stage-8 ending.
-      await this.feedBreaker(subject, s);
+      if (s?.klass !== 'train-work') await this.feedBreaker(subject, s);
       if (s && (FALSIFYING_CODES.includes(s.code) || (s.code === 'STAGE_CHILD_REFUSED' && FALSIFYING_REASONS.includes(s.outcomeReason)))) await this.falsified(subject);
       await this.persistQueue();
     } catch { /* the queue and the breaker are a view; the next batch end writes them again */ }
@@ -4473,16 +4675,72 @@ export class ResidentExecutor {
   // The cleanup proof is always gathered fresh at failure time from both hosts (Windows from the
   // engine: SCM readback, the stage's own process-tree fact, no child still running; Linux from the
   // root tool's own output). It is never defaulted.
-  async proofFor(batch, stageProof) {
-    const windows = await this.engine.windowsQuiescence(batch);
-    const linux = await this.companion.linuxQuiescence(batch);
+  async windowsProof(batch, stageProof, remaining) {
+    const windows = await this.engine.windowsQuiescence(batch, remaining);
     return {
       // A stage proof field that is present must be true; an absent one (no stage ran) adds nothing.
       windowsTreeZero: windows.windowsTreeZero === true && (!('windowsTreeZero' in stageProof) || stageProof.windowsTreeZero === true),
       serviceOriginalStopped: windows.serviceOriginalStopped === true && (!('serviceOriginalStopped' in stageProof) || stageProof.serviceOriginalStopped === true),
-      linuxUnitsInactive: linux.linuxUnitsInactive === true,
-      containersZero: linux.containersZero === true,
     };
+  }
+
+  async proofFor(batch, stageProof) {
+    const windows = await this.windowsProof(batch, stageProof);
+    const linux = await this.companion.linuxQuiescence(batch);
+    return { ...windows, linuxUnitsInactive: linux.linuxUnitsInactive === true, containersZero: linux.containersZero === true };
+  }
+
+  async stage1Reserved(batch, binding, marked) {
+    const { key, headSha } = binding;
+    if (marked) {
+      const mark = await this.ledger.stage1Proof(key);
+      if (!mark || mark.batchId !== batch?.batchId || mark.binding.headSha !== headSha ||
+          mark.binding.failureCode !== binding.failureCode || mark.binding.reason !== binding.reason) return false;
+    }
+    const s = await this.ledger.state(key);
+    return batch?.key === key && this.current?.key === key && this.current.headSha === headSha &&
+      s.state === 'RESERVED' && !s.started && !s.abort && !s.selfAbort && !s.planIntent && !s.plan && !s.parked &&
+      s.reserved?.key === key && s.reserved.subject?.headSha === headSha && batchKey(s.reserved.subject) === key &&
+      !(await this.ledger.halted());
+  }
+
+  async failureProof(key, batch, failure, started) {
+    const o = failure.outcome;
+    const isOldHead = (failure.code === 'PROTECTED_CHANGE_NOT_UP_TO_DATE' && o?.reason === 'full_admission_rejected') ||
+      (failure.code === 'STAGE_CHILD_REFUSED' && o?.reason === 'pr_subject_changed');
+    if (started || !isOldHead || failure.stageNumber !== 1 || failure.phase !== 'stage' ||
+        o.status !== 'BLOCKED' || o.sideEffects !== 0 || o.mayHavePublished !== false || !this.companion.quiescenceRead) {
+      return this.proofFor(batch, failure.proof);
+    }
+    const row = failureRow({ code: failure.code, stage: 1, phase: 'stage', reason: o.reason, diagnostic: o.diagnostic });
+    if (row?.disposition !== 'burn' || row.class !== 'deterministic-pr' || row.retry !== 'new-commit' || row.breaker !== 'neutral') {
+      return this.proofFor(batch, failure.proof);
+    }
+    const binding = { key, headSha: this.current?.headSha, failureCode: failure.code, reason: o.reason };
+    const stillReserved = (marked = false) => this.stage1Reserved(batch, binding, marked);
+    const missing = { windowsTreeZero: false, serviceOriginalStopped: false, linuxUnitsInactive: false, containersZero: false };
+    if (!await stillReserved()) return missing;
+    await this.ledger.markStage1Proof(key, binding, batch.batchId);
+    const start = this.clock(), until = start + QUIESCENCE_TOTAL_MS;
+    const monoEnd = performance.now() + QUIESCENCE_TOTAL_MS;
+    const remaining = () => Math.min(until - this.clock(), monoEnd - performance.now());
+    const stageLinux = ['linuxUnitsInactive', 'containersZero'].every(k => !(k in failure.proof) || failure.proof[k] === true);
+    let previousRequestId;
+    for (let round = 1; round <= 2; round++) {
+      if (remaining() <= 0) return missing;
+      const windows = await this.windowsProof(batch, failure.proof, remaining);
+      const now = this.clock();
+      if (now < start || now >= until || !await stillReserved(true)) return missing;
+      const linux = await this.companion.quiescenceRead(batch, { binding, previousRequestId,
+        until: Math.min(until, this.clock() + Math.floor(monoEnd - performance.now())) });
+      if (!await stillReserved(true) || this.clock() < now || this.clock() > until || performance.now() > monoEnd) return missing;
+      const proof = { stage1Binding: binding, ...windows, linuxUnitsInactive: stageLinux && linux.proof.linuxUnitsInactive === true,
+        containersZero: stageLinux && linux.proof.containersZero === true };
+      if (round === 2 || !windows.windowsTreeZero || !windows.serviceOriginalStopped || !stageLinux ||
+          !linux.retryable || !UUID_RE.test(linux.requestId ?? '')) return proof;
+      previousRequestId = linux.requestId;
+    }
+    return missing;
   }
 
   // The failure table's facts a terminal or unexecuted record keeps (codes only, no free text).
@@ -4536,7 +4794,7 @@ export class ResidentExecutor {
         return { state: 'NOT_EXECUTED', key, failureCode: failure.code,
           settle: { kind: 'released', reason: 'BUNDLE_UNAVAILABLE', code: failure.code, klass: 'environment', breaker: 'counts', breakerState, pos, network } };
       }
-      const proof = await this.proofFor(batch, failure.proof);
+      const proof = await this.failureProof(key, batch, failure, started);
       // Defect a8910e41 (DESIGN §62.4): the take-over binding run's own end after stage 1 is released, never burned, once the Windows
       // side is proven quiet (as every stage-1 release): its head may run again when this duty is over (frontBound holds it within the
       // duty). Without that proof it goes the table's way below (burned when clean, else UNKNOWN), as before.
@@ -4576,6 +4834,12 @@ export class ResidentExecutor {
         let reserved = null;
         try { reserved = (await this.ledger.state(key)).reserved ?? null; } catch { reserved = null; }
         const reportRefusal = release === 'NOT_ADMITTED' && reasonCodes !== null;
+        const shared = row?.class === 'train-work';
+        const completed = shared && failure.code === TRAIN_HEAD_LEASE_COMPLETED;
+        if (shared && !completed && !(Date.parse(facts.ciRetryAfter ?? '') > this.clock())) {
+          facts.ciRetryAfter = new Date(this.clock() + TRAIN_HANDOFF_RECHECK_MS).toISOString();
+          settle.ciRetryAfter = facts.ciRetryAfter;
+        }
         if (reportRefusal) this.reportOutcome(reserved?.subject ?? this.current, 'NOT_ADMITTED', { code: failure.code, row, key, reasonCodes });
         await this.closeOrThrow(batch);
         await this.ledger.releaseUnexecuted(key, release, { failureCode: failure.code, basis, ...facts, breakerState });
@@ -4585,8 +4849,13 @@ export class ResidentExecutor {
         // The stage-1 release of a passing GitHub / Native fault (nothing written, DESIGN 49) gives it back the same way: the fault says
         // nothing about the PR, and attempt 2 is the head's only automatic second chance. R3 batch 2 §3: only an attempt-2 intent
         // (reservation origin 'attempt2'); stage 10's front number 2 is a queue row with attempt 2 that stays queued and retries.
-        if ((row?.class === 'node-role' || STAGE1_TRANSIENT_RELEASE_CODES.includes(failure.code)) && this.current?.key === key && reserved?.origin === 'attempt2') {
+        if ((row?.class === 'node-role' || (shared && !completed) || STAGE1_TRANSIENT_RELEASE_CODES.includes(failure.code))
+          && this.current?.key === key && reserved?.origin === 'attempt2') {
           await this.reopenAttempt2(key, failure.code, reserved.subject);
+        }
+        if (completed) {
+          this.reportOutcome(reserved?.subject ?? this.current, 'COMPLETED', { code: TRAIN_WORK_HANDED_OFF, key });
+          return { state: 'COMPLETED', key, reason: TRAIN_WORK_HANDED_OFF, settle: { ...settle, kind: 'completed', reason: release } };
         }
         if (!reportRefusal) this.reportOutcome(await subjectOf() ?? this.current, release === 'NOT_ADMITTED' ? 'NOT_ADMITTED' : 'NOT_EXECUTED', { code: failure.code, row, key });
         return { state: release === 'NOT_ADMITTED' ? 'NOT_ADMITTED' : 'NOT_EXECUTED', key, failureCode: failure.code, release, settle: { ...settle, kind: 'released', reason: release } };
@@ -4605,6 +4874,9 @@ export class ResidentExecutor {
         const windows = await this.engine.archiveFailure(batch, reason);
         const linux = await this.companion.archiveLinux(batch, reason);
         archiveCheck(windows && windows.verified === true && linux && linux.verified === true, 'FAILURE_ARCHIVE_UNCONFIRMED', windows);
+        if (proof.stage1Binding && !await this.stage1Reserved(batch, proof.stage1Binding, true)) {
+          return this.unknown(key, failure.code, 'cleanup-proof-incomplete', batch, { stage: 1, ...facts });
+        }
         await this.ledger.terminal(key, 'FAILED_CLEAN', { failureCode: failure.code, basis, stage: failure.stageNumber, batchId: batch?.batchId ?? null, windows: windows.directory, linux: linux.directory, ...facts });
         await this.receipt('batch-terminal', { key, outcome: 'FAILED_CLEAN', failureCode: failure.code, class: facts.class });
         const subject = (await this.ledger.state(key)).reserved?.subject;

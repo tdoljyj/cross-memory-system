@@ -111,7 +111,7 @@ test('the moved bridge pump follows issue -> worker -> challenge/response -> res
   assert.equal(typeof beat.at, 'number', 'the heartbeat is written where the companion has write access');
   assert.deepEqual(await mailbox.heartbeat(), { at: beat.at });
   // linux-quiescence answers are the root tool's own facts, passed through unchanged.
-  const q = await mailbox.send('linux-quiescence', { batchId: BATCH }, 60_000);
+  const q = await mailbox.send('linux-quiescence', { batchId: BATCH }, 210_000);
   await c.step();
   assert.deepEqual((await mailbox.poll(q)).proof, { linuxUnitsInactive: true, containersZero: true });
 });
@@ -179,6 +179,45 @@ test('pr-head (phase 2): an exact request and answer shape; the companion reads 
   const req2 = await box.send('pr-head', { batchId: BATCH, pr: 7 }, 60_000);
   await none.step();
   assert.deepEqual([(await box.poll(req2)).ok, (await box.poll(req2)).code], [false, 'PR_HEAD_UNAVAILABLE']);
+});
+
+test('pr-head 失败码分开', async t => {
+  const root = await tempRoot(t);
+  const clock = () => Date.parse('2026-10-22T12:00:00Z');
+  const box = await Mailbox.open(root, clock);
+  const token = 'ghp_' + 'abcd'.repeat(7);
+  const logs = [];
+  const results = [
+    { timedOut: true, tree: 'zero' },
+    { code: 1, stderr: 'noise '.repeat(80) + token + '\r\ndial tcp ...' },
+    { refused: 'JOB_HOST_UNCONFIRMED', tree: 'unconfirmed' },
+    { code: 0, stdout: '{}' },
+  ];
+  const c = new Companion({ cfg, mailbox: box, run: async () => results.shift(),
+    fileExists: async () => false, sleep: async () => {}, clock, log: async entry => {
+      logs.push(entry);
+      throw new Error('relay log write failed');
+    },
+    readPull: pr => readPullArgv('C:\\gh.exe', 'tdoljyj/cross-memory-system', pr) });
+  const replies = [];
+  for (const pr of [884, 885, 886, 887]) {
+    const req = await box.send('pr-head', { batchId: BATCH, pr }, 60_000);
+    await c.step();
+    const { ok, code } = await box.poll(req);
+    replies.push([ok, code]);
+  }
+  assert.deepEqual(replies, [
+    [false, 'PR_HEAD_TIMED_OUT'],
+    [false, 'PR_HEAD_GH_FAILED'],
+    [false, 'PR_HEAD_TREE_UNCONFIRMED'],
+    [false, 'PR_HEAD_UNAVAILABLE'],
+  ]);
+  assert.equal(logs.length, 1);
+  const { kind, pr, exitCode, stderrTail } = logs[0];
+  assert.deepEqual({ kind, pr, exitCode }, { kind: 'pr-head', pr: 885, exitCode: 1 });
+  assert.equal(stderrTail.length, 300);
+  assert.doesNotMatch(stderrTail, /ghp_|[\r\n]/);
+  assert.match(stderrTail, /<token> dial tcp \.\.\.$/);
 });
 
 test('poller (phase 2): trigger /2 with the PR\'s update time; a run queue that started over gets every head proposed again', async t => {

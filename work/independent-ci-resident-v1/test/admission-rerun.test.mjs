@@ -6,8 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { AdmissionRerunState, AdmissionRerunner, HEAD_RECHECK_MS, candidateHeads, decide, ghPort } from '../src/admission-rerun.mjs';
 import { withRerunLine } from '../src/pr-status.mjs';
-import { parseDutyStatus } from '../src/node-duty.mjs';
-import { tempRoot } from './helpers.mjs';
+import { prEraWorkflow, tempRoot } from './helpers.mjs';
 import { gate, resolvePublicSupabaseConfig } from '../../../scripts/ci/clued-work-admission.mjs';
 import { decide as hookDecide, decideWithCurrentEpoch } from '../../../scripts/runner/clued-runner-job-started.mjs';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +25,9 @@ const WORKFLOWS = [{ id: LINUX_WORKFLOW, path: '.github/workflows/clued-required
 const extraWorkflow = { id: EXTRA_WORKFLOW, path: '.github/workflows/additional.yml', state: 'active' };
 const hostedWorkflow = { id: HOSTED_WORKFLOW, path: '.github/workflows/gitleaks.yml', state: 'active' };
 const extraSource = 'jobs:\n  admission-gate:\n  extra:\n    needs: admission-gate\n    name: additional-check\n';
-const readWorkflow = file => fs.readFile(new URL(`../../../${file}`, import.meta.url), 'utf8');
+// 丁′ (PLAN-s6v3-ding-followup-20261130 第 1 条): the lane is tested against the last PR-era bytes of the two required-test workflows.
+const readWorkflow = prEraWorkflow;
+const liveWorkflow = file => fs.readFile(new URL(`../../../${file}`, import.meta.url), 'utf8');
 function markedDispatch(fields) {
   assert.deepEqual(fields.slice(0, 4), ['ref=claude/x', 'inputs[pr]=452', `inputs[head]=${HEAD}`, 'inputs[resident_node]=turing']);
   assert.equal(fields.length, 5);
@@ -95,6 +96,7 @@ function world({ pulls = [pullRequest()], checks = [nativeCheck()], runs = [run(
       return { code: rerunCode, stdout: '' };
     }
     assert.equal(method, 'GET');
+    if (route === '/git/ref/heads/clued-train/generation') return { code: 1, stderr: 'Not Found (HTTP 404)' };
     if (route === '/rules/branches/main?per_page=100&page=1') return ok(st.rules);
     if (/^\/commits\/[a-f0-9]{40}\/check-runs\?filter=all&per_page=100&page=1$/.test(route)) return ok({ total_count: st.checks.length, check_runs: st.checks });
     if (route === '/actions/workflows?per_page=100&page=1') return ok({ total_count: workflows.length, workflows });
@@ -621,7 +623,7 @@ test('G3 end-to-end: no push run -> one durable dispatch -> original PR gate and
   const root = fileURLToPath(new URL('../../../', import.meta.url));
   const publicConfig = resolvePublicSupabaseConfig({}, root);
   const configuration = await fs.readFile(path.join(root, 'apps/clued-cloud/app/supabase-public-config.ts'), 'utf8');
-  const workflow = await fs.readFile(path.join(root, '.github/workflows/clued-required-tests.yml'), 'utf8');
+  const workflow = await prEraWorkflow('.github/workflows/clued-required-tests.yml');
   assert.match(workflow, /workflow_dispatch:/, 'GitHub accepts this event');
   assert.match(workflow, /^run-name:.*format\('clued-resident-dispatch\/v1 \{0\} \{1\}', inputs\.resident_node, inputs\.resident_dispatch_id\)/m);
   for (const input of ['resident_node', 'resident_dispatch_id'])
@@ -863,18 +865,14 @@ test('the gh port: fixed argv, the routes it builds, paging; a non-zero exit or 
   await assert.rejects(gh.get('/../x'), { code: 'ADMISSION_RERUN_ROUTE_REFUSED' });
 });
 
-test('the PR page says the required tests were re-run once, in the base text: the duty word another node reads stays first', () => {
+test('the PR page says the required tests were re-run once, in the base text', () => {
   const want = { state: 'success', description: '已完成：常驻执行器跑完八段，检查已发布', kind: 'result' };
   assert.deepEqual(withRerunLine(want, true), { ...want, description: '已自动补跑一次必需测试；已完成：常驻执行器跑完八段，检查已发布' });
   assert.equal(withRerunLine(want, false), want);
   assert.equal(withRerunLine(null, true), null);
   assert.equal(withRerunLine({ ...want, weak: true }, true).description, want.description, 'a generic text gets none');
-  // the reporter applies it to describe's text; NodeDuty then prefixes the duty word
   const base = withRerunLine({ state: 'pending', description: '运行中：第 3 段（扫描）' }, true);
-  for (const word of ['当班', '已交班', '双活停机']) {
-    const s = { login: 'owner', context: 'resident-queue/node-b (info only)', created_at: '2026-11-05T12:00:00Z', description: `${word}：${base.description}` };
-    assert.equal(parseDutyStatus(s, 'owner')?.word, word, word);
-  }
+  assert.equal(base.description, '已自动补跑一次必需测试；运行中：第 3 段（扫描）');
 });
 
 test('earlier re-runs by hand that ran nothing still leave the one automatic repair, as the gate itself allows', async t => {
@@ -1707,7 +1705,9 @@ test('54a2b67a T2: every real workflow with an admission-gate job is re-run when
     const d = await decide({ gh: w.gh, headSha: HEAD });
     assert.equal(d.action, 'rerun', `${file}: ${d.reason}`);
   }
-  assert.ok(['clued-g4-database.yml', 'clued-required-tests.yml', 'clued-required-tests-windows.yml'].every(f => gated.includes(f)), gated.join(', '));
+  // 丁′: the two required-test workflows have no gate any more (no PR run); the lane's real gated scope is the G4 workflow.
+  assert.ok(['clued-g4-database.yml'].every(f => gated.includes(f)), gated.join(', '));
+  assert.ok(!gated.some(f => /^clued-required-tests/.test(f)), gated.join(', '));
 });
 
 // Fable 11-20 “finalRuns 读得太早”: a run that ran nothing is refused on its gate's evidence alone (the annotations, env-failure.mjs), which
@@ -1913,4 +1913,24 @@ test('04f9b91b B5: a hosted-X that is itself also required, or rules with no hos
     runs: [run(700, [ran([ok, ok, ok])])] });
   assert.equal((await decide({ gh: both.gh, headSha: HEAD })).action, 'final');
   assert.equal(both.calls.filter(c => c.target.includes('/actions/workflows?')).length, 0);
+});
+
+// 丁′ (Decision 3ba39ac0; PLAN-s6v3-ding-followup-20261130 第 1 条): after the two required-test workflows lost their PR trigger, gate and
+// dispatch, the repair lane has nothing to act on. With the repository's live workflows, the scaffold rules of main (hosted-X plus
+// kooyumi-admission-verified of App 5164952) and a PR head that has no clued-required-tests run five minutes after it was seen, one
+// step does nothing: no re-run, no dispatch, no scope issue, no notice to the Owner. Before B (A alone) it was dispatched once (B3).
+test('丁′ zero action: live workflows, scaffold rules, a head with no clued-required-tests run past 5 minutes -> no POST, no dispatch, no scope issue, no notice', async t => {
+  const rules = [{ type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true, required_status_checks: [
+    ...HOSTED_CHECKS.map(context => ({ context, integration_id: 15368 })), { context: 'kooyumi-admission-verified', integration_id: 5164952 }] } }];
+  const w = world({ rules, workflows: [...WORKFLOWS, hostedWorkflow], workflowText: liveWorkflow, runs: [],
+    checks: [nativeCheck(), ...HOSTED_CHECKS.map(name => actionCheck(name)), actionCheck('kooyumi-admission-verified', { app: { id: 5164952 } })] });
+  const d = await decide({ gh: w.gh, headSha: HEAD, headAgeMs: LOST_RUN_AFTER_MS + HEAD_RECHECK_MS });
+  assert.ok(!['rerun', 'redispatch'].includes(d.action), `${d.action}: ${d.reason}`);
+  const l = await lane(t, w);
+  await l.r.step(); l.advance(LOST_RUN_AFTER_MS + HEAD_RECHECK_MS); await l.r.step();
+  assert.deepEqual(w.calls.filter(call => call.method !== 'GET'), [], 'no POST of any kind');
+  assert.deepEqual(w.dispatches, []);
+  assert.deepEqual(w.posts, []);
+  assert.equal(l.state.data.heads[HEAD]?.scopeIssue, undefined);
+  assert.deepEqual(l.toasts, [], l.bodies.join('\n'));
 });

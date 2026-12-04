@@ -26,10 +26,12 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.ServiceProcess;
 using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Collections.Generic;
+using System.Linq;
 using System.Web.Script.Serialization;
 
 public sealed class SwapBroker : ServiceBase
@@ -144,9 +146,18 @@ public sealed class SwapBroker : ServiceBase
         var req = Path.Combine(root, "broker", "requests");
         var res = Path.Combine(root, "broker", "responses");
         var sinceRestore = System.Diagnostics.Stopwatch.StartNew(); bool firstPass = true;
+        DateTime nextLaunchPoll=DateTime.MinValue, nextDeliverySweep=DateTime.MinValue;
         while (!stopping)
         {
             if (firstPass || sinceRestore.ElapsedMilliseconds >= RestoreIntervalMs) { firstPass = false; RestoreStoppedHelper(); sinceRestore.Restart(); }
+            if (fleetPullRequestId==null && DateTime.UtcNow>=nextLaunchPoll) {
+                nextLaunchPoll=DateTime.UtcNow.AddSeconds(1);
+                try { StartReinstallLaunch(); } catch { /* Missing or unreadable handoff never launches anything. */ }
+                if (fleetPullRequestId==null && DateTime.UtcNow>=nextDeliverySweep) {
+                    nextDeliverySweep=DateTime.UtcNow.AddMinutes(15);
+                    try { FleetPull.SweepDeliveredAssets(DateTime.UtcNow); } catch { /* Leave unconfirmed copies in place. */ }
+                }
+            }
             // Review MINOR-2: a transient enumeration failure (sharing violation, a vanished directory) never
             // ends the worker thread; the next pass retries.
             string[] files;
@@ -234,7 +245,8 @@ public sealed class SwapBroker : ServiceBase
         return new Dictionary<string,object>{{"contract",RenewResponse},{"requestId",id},{"kind",kind},{"code","RENEW_INTERRUPTED"}};
     }
     void ObserveConnection(string kind) {
-        string code=null;Renewal.Connection result=null;
+        string code=null, deliveryCode=null;Renewal.Connection result=null;
+        Dictionary<string,object> delivery=null;
         try {
             var config=LoadConfig();
             using(var key=RenewalKey.Open()) {
@@ -245,25 +257,162 @@ public sealed class SwapBroker : ServiceBase
                 if(store.Read("intent")!=null)
                     result=gateway.Run(store,null,standbyConfirmation);
                 else result=gateway.Probe(Renewal.Digest(Renewal.Token(store.Read("token"))));
+                if(kind=="ci") {
+                    try { delivery=ObserveFleetDelivery(config,gateway,store,result,out deliveryCode); } catch { /* Unknown delivery evidence. */ }
+                }
             }
         } catch(BrokerRefusal refusal) {code=refusal.Code;}catch {code="RENEW_UNAVAILABLE";}
-        try {WritePublicRecord(Path.Combine(root,"broker","renew-"+kind+".json"),Renewal.Json(new {
-            at=Renewal.Stamp(DateTime.UtcNow),code=code,bindingId=result==null?null:result.Binding,expiresAt=result==null?null:Renewal.Stamp(result.Expires),
+        try {var json=Renewal.Json(new {
+            at=Renewal.Stamp(DateTime.UtcNow),code=code,nodeId=result==null?null:result.Node,
+            bindingId=result==null?null:result.Binding,bindingGeneration=result==null?0:result.Generation,expiresAt=result==null?null:Renewal.Stamp(result.Expires),
             renewalWindowOpensAt=result==null?null:result.WindowStamp,onDuty=kind=="ci" && result!=null && result.OnDuty,
-            fleetTarget=kind=="ci" && result!=null ? result.FleetTarget : null
-        }));} catch {}
+            fleetTarget=kind=="ci" && result!=null ? result.FleetTarget : null, delivery=delivery, deliveryCode=deliveryCode
+        });
+            WritePublicRecord(Path.Combine(root,"broker","renew-"+kind+".json"),json);
+            if(kind=="ci") FleetPull.ProjectReinstallProbe(json);
+        } catch {}
+        if(kind=="ci") {
+            try { FleetPull.RecoverReinstallResult(root); } catch { /* Keep the protected journal for the next observation. */ }
+        }
     }
+
+    // Only bounded booleans and hashes leave the Broker. The protected CI
+    // record, token, ACLs and process identities stay on this host.
+    Dictionary<string,object> ObserveFleetDelivery(BrokerConfig config, RenewalGateway gateway,
+      RenewalFiles store, Renewal.Connection live, out string deliveryCode) {
+      deliveryCode=null;
+      if (live == null || live.Expires <= DateTime.UtcNow || store.Read("intent") != null) return null;
+      var token = Renewal.Token(store.Read("token"));
+      string record = store.Read("record");
+      Renewal.ValidateCurrentCi(gateway.Context, live, token, record);
+      if (record != null)
+        Renewal.Require(Renewal.Str(Renewal.Object(record),"rebindReceiptId")==live.Receipt,"RENEW_CONNECTION_MISMATCH");
+      string currentPath = Path.Combine(root,@"upgrade\current.json");
+      string currentBytes = RenewalFiles.ReadProtected(currentPath,16384,false,null,false);
+      var current = Renewal.Object(currentBytes);
+      var receipt = RenewalGateway.ActiveReceipt(root);
+      string receiptSha = Renewal.Str(current,"installReceiptSha256");
+      Renewal.Require(currentBytes==RenewalFiles.ReadProtected(currentPath,16384,false,null,false),"RENEW_GENERATION_NOT_PINNED");
+      string resident = Renewal.Str(current,"residentManifestSha256");
+      string exe = Path.Combine(root,@"bin\CluedCompanionSupervisor.exe");
+      string lockFile = Path.Combine(root,@"bin\companion-supervisor.lock");
+      bool supervisor = false;
+      try {
+        RenewalFiles.CheckParents(exe);
+        NodeProfilePublicFileV2.ValidateBootstrapAcl(File.GetAccessControl(exe).GetSecurityDescriptorBinaryForm(),exe);
+        var desc = File.GetAccessControl(lockFile).GetSecurityDescriptorBinaryForm();
+        NodeProfilePublicFileV2.ValidateBootstrapAcl(desc,lockFile);
+        supervisor = (File.GetAttributes(exe)&FileAttributes.ReparsePoint)==0 &&
+          (File.GetAttributes(lockFile)&FileAttributes.ReparsePoint)==0 &&
+          ShaFile(exe)==Renewal.Str(receipt,"companionSupervisorSha256");
+      } catch { /* No qualified supervisor readback. */ }
+      var upgrade = ReadFleetUpgradeState();
+      return new Dictionary<string,object> {
+        {"schemaVersion",1},{"observedAt",Renewal.Stamp(DateTime.UtcNow)},{"nodeId",live.Node},
+        {"bindingGeneration",live.Generation},{"installReceiptSha256",receiptSha},
+        {"installGeneration",Renewal.Number(current,"generation")},
+        {"windowsSourceSha256",Renewal.Str(current,"ciSourceManifestSha256")},
+        {"supervisorSourceSha256",supervisor ? Renewal.Str(receipt,"companionSupervisorSourceSha256") : null},
+        {"acl",true},{"connectionCarry",true},
+        {"operations",fleetPullRequestId!=null ? (object)false : upgrade},
+        {"processClearance",InspectFleetLocks(config.Node.OwnerSid,resident,receiptSha,out deliveryCode)}
+      };
+    }
+    bool? ReadFleetUpgradeState() {
+      try {
+        string raw=RenewalFiles.ReadProtected(Path.Combine(root,@"upgrade\status.json"),262144,false,null,false);
+        var status=Renewal.Object(raw);
+        object active;
+        if (!status.TryGetValue("op",out active)) return null;
+        if (active==null) return true;
+        string state=Renewal.Str(active as Dictionary<string,object>,"state");
+        switch (state) {
+          case "WAITING_GRANT": case "WAITING_DRAIN": case "DEFERRED": case "RUNNING": case "ROLLING_BACK": return false;
+          case "SUCCEEDED": case "SUCCEEDED_STILL_PAUSED": case "REFUSED": case "GRANT_REJECTED":
+          case "GRANT_EXPIRED": case "CANCELLED": case "STALE": case "ROLLED_BACK_PAUSED": return true;
+          default: return null;
+        }
+      } catch { return null; }
+    }
+    internal static Dictionary<string,object> FleetManifestEntry(string manifest,string relative) {
+      return Renewal.List(Renewal.Object(manifest),"files").Cast<Dictionary<string,object>>()
+        .Single(row=>Renewal.Str(row,"path")==relative);
+    }
+    internal static bool? EvaluateFleetLockOutput(string output,out string code) {
+      code="LOCKS_OUTPUT_REFUSED";
+      try {
+        var readback=Renewal.Object(output);
+        if (Renewal.Str(readback,"status")!="OBSERVED" ||
+            Renewal.Str(readback,"contract")!="clued.independent-ci.rehearsal-file-locks/1" ||
+            Renewal.Str(readback,"coverage")!="installed-public-binaries-only" ||
+            !object.Equals(readback["secretsEnumerated"],false) || Renewal.Number(readback,"fileCount")<1) return null;
+        var external=Renewal.List(readback,"external");
+        var unknown=Renewal.List(readback,"unknownProcesses");
+        if (external==null || unknown==null) return null;
+        if (external.Count!=0) { code="LOCKS_EXTERNAL"; return false; }
+        if (unknown.Count!=0) { code="LOCKS_UNKNOWN_PROCESS"; return false; }
+        code=null;
+        return true;
+      } catch { return null; }
+    }
+    bool? InspectFleetLocks(string ownerSid,string resident,string receiptSha,out string code) {
+      try {
+        string manifest=RenewalFiles.ReadProtected(Path.Combine(root,@"config\resident-installed-manifest.json"),262144,false,null,false);
+        if (Renewal.Digest(manifest)!=resident) { code="LOCKS_MANIFEST_CHANGED"; return null; }
+        var entry=FleetManifestEntry(manifest,"windows/fleet-file-locks.ps1");
+        var script=Path.Combine(root,"resident",resident,@"windows\fleet-file-locks.ps1");
+        var raw=RenewalFiles.ReadProtected(script,262144,false,null,false);
+        if (Renewal.Digest(raw)!=Renewal.Str(entry,"sha256")) { code="LOCKS_SCRIPT_CHANGED"; return null; }
+        var psi=new System.Diagnostics.ProcessStartInfo(@"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+          "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+script+"\" -Root \""+root+
+          "\" -ExpectedInstallReceiptSha256 "+receiptSha+" -CompanionSid "+ownerSid);
+        psi.UseShellExecute=false; psi.CreateNoWindow=true;
+        psi.RedirectStandardOutput=true; psi.RedirectStandardError=true;
+        using (var child=System.Diagnostics.Process.Start(psi)) {
+          var output=child.StandardOutput.ReadToEndAsync();
+          var error=child.StandardError.ReadToEndAsync();
+          if (!child.WaitForExit(30000)) { child.Kill(); code="LOCKS_TIMEOUT"; return null; }
+          if (child.ExitCode!=0) { code="LOCKS_EXIT_NONZERO"; return null; }
+          if (!output.Wait(1000) || !error.Wait(1000) || output.Result.Length>262144) {
+            code="LOCKS_OUTPUT_REFUSED"; return null;
+          }
+          return EvaluateFleetLockOutput(output.Result,out code);
+        }
+      } catch { code="LOCKS_FAILED"; return null; }
+    }
+
     int renewalBusy;
     readonly Renewal.StandbyConfirmation standbyConfirmation = new Renewal.StandbyConfirmation();
     volatile string renewalRequestId;
     volatile string fleetPullRequestId;
-    Renewal.Connection ProbeFleet(BrokerConfig config) {
+    void StartReinstallLaunch() {
+        var request=FleetPull.ReadReinstallLaunch();
+        if (request==null) return;
+        fleetPullRequestId=request.Nonce;
+        try {
+            new Thread(delegate() {
+                try {
+                    var config=LoadConfig();
+                    FleetPull.AuthorizeReinstallLaunch(root,request,()=>ProbeFleet(config),()=>ReadFleetUpgradeState()==true,
+                        ()=>DateTime.UtcNow,stopped,config.Node.OwnerSid);
+                } catch (BrokerRefusal e) {
+                    try { FleetPull.RefuseReinstallLaunch(request,e.Code); } catch {}
+                } catch {
+                    try { FleetPull.RefuseReinstallLaunch(request,"FLEET_REINSTALL_BROKER_UNAVAILABLE"); } catch {}
+                } finally { fleetPullRequestId=null; }
+            }) {IsBackground=true}.Start();
+        } catch { fleetPullRequestId=null; throw; }
+    }
+    Renewal.Connection ProbeFleet(BrokerConfig config, string operation = null, string grant = null) {
         Renewal.Require(Interlocked.CompareExchange(ref renewalBusy,1,0)==0,"RENEW_BUSY");
         try {
             using (var key = RenewalKey.Open()) {
                 var store = new RenewalFiles(root,"ci",config.Node.ControllerSid);
                 var gateway = RenewalGateway.Open(root,config,"ci",key);
-                return gateway.Probe(Renewal.Digest(Renewal.Token(store.Read("token"))));
+                string hash = Renewal.Digest(Renewal.Token(store.Read("token")));
+                var live = gateway.Probe(hash);
+                if (operation != null) gateway.DelistForUpgrade(hash,live,operation,grant);
+                return live;
             }
         } finally { Interlocked.Exchange(ref renewalBusy,0); }
     }
@@ -273,18 +422,21 @@ public sealed class SwapBroker : ServiceBase
         fleetPullRequestId = id;
         try {
             new Thread(delegate() {
-                string code = null, status = null;
+                Dictionary<string,object> answer;
                 try {
                     var config = LoadConfig();
-                    var answer = FleetPull.Submit(root,id,config.Node.NodeName,() => ProbeFleet(config),request,
-                        () => DateTime.UtcNow,(run,script) => FleetPull.Assemble(root,run,script,
-                            Path.Combine(root,"runtime","node.exe"),stopped));
-                    code = Renewal.Str(answer,"code");
-                    status = Renewal.Str(answer,"status");
-                } catch (BrokerRefusal error) { code = error.Code; }
-                catch (Exception) { code = "FLEET_BROKER_UNCONFIRMED"; }
+                    Func<string,string,Dictionary<string,object>> assemble=(run,script)=>FleetPull.Assemble(root,run,script,
+                        Path.Combine(root,"runtime","node.exe"),stopped);
+                    answer = FleetPull.IsReinstall(request)
+                        ? FleetPull.PublishReinstall(root,id,request,() => ProbeFleet(config),() => DateTime.UtcNow,assemble,
+                            stopped,config.Node.OwnerSid)
+                        : FleetPull.Submit(root,id,config.Node.NodeName,() => ProbeFleet(config),request,
+                        () => DateTime.UtcNow,assemble,stopped,
+                        (operation,targetGrant) => ProbeFleet(config,operation,targetGrant));
+                } catch (BrokerRefusal error) { answer = FleetPull.Answer(root,id,grant,error.Code,null); }
+                catch (Exception) { answer = FleetPull.Answer(root,id,grant,"FLEET_BROKER_UNCONFIRMED",null); }
                 try {
-                    var bytes = Encoding.UTF8.GetBytes(Renewal.Json(FleetPull.Answer(root,id,grant,code,status)));
+                    var bytes = Encoding.UTF8.GetBytes(Renewal.Json(answer));
                     using (var file = new FileStream(outFile,FileMode.CreateNew,FileAccess.Write,FileShare.None,4096,FileOptions.WriteThrough)) {
                         file.Write(bytes,0,bytes.Length); file.Flush(true);
                     }
@@ -495,22 +647,33 @@ public sealed class SwapBroker : ServiceBase
 // The resident names a grant. The signed CI probe authorizes assembly inside the Broker's ACL.
 internal static class FleetPull {
     const string Kind = "fleet-pull";
+    const string ReinstallKind = "fleet-reinstall";
+    const string DeliveryRoot = @"C:\ProgramData\CluedFleetDelivery";
     const string RequestContract = "clued.independent-ci.resident-upgrade-request/1";
     const string Prepared = "FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED";
+    const string NeedsReinstall = "FLEET_NODE_UPGRADE_NEEDS_REINSTALL";
+    const string AlreadyCurrent = "FLEET_NODE_ALREADY_AT_THIS_PACKAGE";
+    const int IdleWindowMs = 45000;
+    static readonly string[] TargetFields = {"repository","version","grant_id","receipt_id","accepted_at",
+        "request_sha256","archive_sha256","acceptance_sha256"};
     static readonly Regex Version = new Regex(@"\A[A-Za-z0-9][A-Za-z0-9._+-]{0,88}\z");
     static readonly Regex NodeName = new Regex("^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$");
     internal static Dictionary<string,object> Parse(byte[] bytes) {
         Dictionary<string,object> request;
         try { request = Renewal.Object(new UTF8Encoding(false,true).GetString(bytes)); }
         catch (Exception) { return null; } // The existing routes still own their invalid requests.
-        if (Renewal.Str(request,"kind") != Kind) return null;
-        Renewal.Require(request.Count==2 && Renewal.Id(Renewal.Str(request,"grantId")),"FLEET_BROKER_REQUEST_REFUSED");
+        if (Renewal.Str(request,"kind") != Kind && !IsReinstall(request)) return null;
+        Renewal.Require(request.Count==(IsReinstall(request)?3:2) && Renewal.Id(Renewal.Str(request,"grantId")) &&
+            (!IsReinstall(request) || Renewal.Id(Renewal.Str(request,"refusalId"))),"FLEET_BROKER_REQUEST_REFUSED");
         return request;
     }
+    internal static bool IsReinstall(Dictionary<string,object> request) { return Renewal.Str(request,"kind")==ReinstallKind; }
     static string Taken(string root, string grant) { return Path.Combine(root,"broker","responses","fleet-"+grant+".taken"); }
-    internal static Dictionary<string,object> Answer(string root, string id, string grant, string code, string status) {
-        return new Dictionary<string,object> {{"requestId",id},{"ok",code==null},{"code",code},{"status",status},
-            {"delivered",File.Exists(Taken(root,grant))}};
+    internal static Dictionary<string,object> Answer(string root, string id, string grant, string code, string status,
+        Dictionary<string,object> target = null, bool? delivered = null) {
+        return new Dictionary<string,object> {{"requestId",id},{"grantId",grant},{"ok",code==null},{"code",code},{"status",status},
+            {"targetFingerprint",target},
+            {"delivered",delivered ?? (File.Exists(Taken(root,"request-"+id)) || File.Exists(Taken(root,grant)))}};
     }
     internal static Dictionary<string,object> Interrupted(string root, string id, byte[] bytes, string code) {
         var request = Parse(bytes);
@@ -599,6 +762,17 @@ internal static class FleetPull {
             }
         } finally { if (job!=IntPtr.Zero) CloseHandle(job); }
     }
+    static void CheckSealedTarget(Renewal.Connection live) {
+        var target=live.FleetTarget;
+        object data, others;
+        Renewal.Require(target!=null && target.TryGetValue("holder_package",out data) &&
+            target.TryGetValue("has_other_healthy",out others) && others is bool,"FLEET_MAINTENANCE_UNAVAILABLE");
+        var info=target["holder_package"] as Dictionary<string,object>;
+        string state=Renewal.Str(info,"maintenance");
+        Renewal.Require(state=="available" || state=="delisted","FLEET_MAINTENANCE_BLOCKED");
+        Renewal.Require(!live.OnDuty || Equals(target["has_other_healthy"],false) || state=="delisted" ||
+            Renewal.Str(info,"classification")=="current","FLEET_WAITING_FOR_HANDOVER");
+    }
     static void CheckPeers(string root, Dictionary<string,object> target) {
         string version = Renewal.Str(target,"version"), requestSha = Renewal.Str(target,"request_sha256");
         Renewal.Require(Version.IsMatch(version ?? "") && NodeProfileV2.Hash(requestSha),"FLEET_TARGET_CHANGED");
@@ -612,16 +786,51 @@ internal static class FleetPull {
         foreach (object peer in (System.Collections.IList)otherSources)
             Renewal.Require((peer as string)==source,"FLEET_WAITING_FOR_PEERS");
     }
+    static FileStream ConfirmIdle(string root, string id, Dictionary<string,object> target, Func<DateTime> clock, WaitHandle stopped, out DateTime deadline) {
+        const string waiting = "FLEET_WAITING_FOR_IDLE";
+        string challenge = Path.Combine(root,"broker","responses",id+".idle");
+        string reply = Path.Combine(root,"broker","requests",id+".idle");
+        string nonce = Guid.NewGuid().ToString("D");
+        long expiresAt = new DateTimeOffset(clock()).ToUnixTimeMilliseconds() + IdleWindowMs;
+        deadline = DateTimeOffset.FromUnixTimeMilliseconds(expiresAt).UtcDateTime;
+        var elapsed = Stopwatch.StartNew();
+        SwapBroker.WritePublicRecord(challenge,Renewal.Json(new {requestId=id,nonce=nonce,expiresAt=expiresAt,targetFingerprint=target}));
+        while (clock()<deadline && elapsed.ElapsedMilliseconds<IdleWindowMs) {
+            Dictionary<string,object> ack = null;
+            try { ack = ReadJson(reply,4096,null); }
+            catch (IOException) { /* 确认文件尚未写完或尚未创建。 */ }
+            if (ack!=null) {
+                object idle;
+                Renewal.Require(Renewal.Str(ack,"requestId")==id && Renewal.Str(ack,"nonce")==nonce &&
+                    Renewal.Number(ack,"expiresAt")==expiresAt && ack.TryGetValue("idle",out idle) && object.Equals(idle,true),waiting);
+                // 常驻在确认过期后检查此独占句柄，再恢复执行队列。
+                FileStream hold;
+                try { hold = File.Open(challenge,FileMode.Open,FileAccess.Read,FileShare.None); }
+                catch (IOException) { throw new BrokerRefusal(waiting); }
+                if (clock()<deadline && elapsed.ElapsedMilliseconds<IdleWindowMs && (stopped==null || !stopped.WaitOne(0))) return hold;
+                hold.Dispose();
+                break;
+            }
+            if (stopped==null) Thread.Sleep(SwapBroker.RequestPollMs);
+            else if (stopped.WaitOne(SwapBroker.RequestPollMs)) break;
+        }
+        throw new BrokerRefusal(waiting);
+    }
     internal static Dictionary<string,object> Submit(string root, string id, string node, Func<Renewal.Connection> probe,
-        Dictionary<string,object> request, Func<DateTime> clock, Func<string,string,Dictionary<string,object>> assemble) {
+        Dictionary<string,object> request, Func<DateTime> clock, Func<string,string,Dictionary<string,object>> assemble,
+        WaitHandle stopped = null, Func<string,string,Renewal.Connection> delist = null) {
         string decision = Renewal.Str(request,"grantId");
         Renewal.Require(Renewal.Id(id) && Renewal.Id(decision) && NodeName.IsMatch(node),"FLEET_BROKER_REQUEST_REFUSED");
         var mark = Taken(root,decision);
-        Renewal.Require(!File.Exists(mark),"FLEET_TARGET_ALREADY_REQUESTED");
         var observed = probe();
         var target = observed.FleetTarget;
         Renewal.Require(Renewal.Str(target,"grant_id")==decision,"FLEET_TARGET_CHANGED");
-        if (observed.OnDuty) CheckPeers(root,target);
+        bool sealedFleet = target.ContainsKey("holder_package");
+        if (sealedFleet) CheckSealedTarget(observed);
+        if (!sealedFleet) {
+            Renewal.Require(!File.Exists(mark),"FLEET_TARGET_ALREADY_REQUESTED");
+            if (observed.OnDuty) CheckPeers(root,target);
+        }
 
         var currentFile = Path.Combine(root,"upgrade","current.json");
         var current = ReadJson(currentFile,65536,null);
@@ -640,39 +849,521 @@ internal static class FleetPull {
             input.Write(bytes,0,bytes.Length);
         }
         var answer = assemble(run,Path.Combine(src,"fleet-assemble-main.mjs"));
-        if (Renewal.Str(answer,"status")!=Prepared) return answer;
+        string status = Renewal.Str(answer,"status"), code = Renewal.Str(answer,"code");
+        if (status!=Prepared && status!=NeedsReinstall && status!=AlreadyCurrent) return Answer(root,id,decision,code,status);
 
         string package = Renewal.Str(answer,"packageDir"), sha = Renewal.Str(answer,"packageManifestSha256");
-        Renewal.Require(package!=null && package.Length<=260 && Path.GetFullPath(package)==package &&
-            package.StartsWith(run+"\\",StringComparison.OrdinalIgnoreCase) && NodeProfileV2.Hash(sha),"FLEET_BROKER_PATH_REFUSED");
-        VerifyDirectory(root,package);
-        ReadJson(Path.Combine(package,"package-manifest.json"),16*1024*1024,sha);
+        if (status==Prepared) {
+            Renewal.Require(package!=null && package.Length<=260 && Path.GetFullPath(package)==package &&
+                package.StartsWith(run+"\\",StringComparison.OrdinalIgnoreCase) && NodeProfileV2.Hash(sha),"FLEET_BROKER_PATH_REFUSED");
+            VerifyDirectory(root,package);
+            ReadJson(Path.Combine(package,"package-manifest.json"),16*1024*1024,sha);
+        }
 
-        // Assembly can take minutes. Recheck the signed target and role before committing to the inbox.
+        // 每个结果都绑定组装时的签名目标和本机安装。
         var latest = probe();
-        Renewal.Require(Renewal.Str(latest.FleetTarget,"grant_id")==decision &&
-            Renewal.Str(latest.FleetTarget,"request_sha256")==Renewal.Str(target,"request_sha256") &&
-            Renewal.Str(latest.FleetTarget,"archive_sha256")==Renewal.Str(target,"archive_sha256"),"FLEET_TARGET_CHANGED");
+        var fingerprint = new Dictionary<string,object>();
+        foreach (var field in TargetFields) {
+            string value = Renewal.Str(latest.FleetTarget,field);
+            Renewal.Require(value==Renewal.Str(target,field),"FLEET_TARGET_CHANGED");
+            fingerprint.Add(field,value);
+        }
+        if (sealedFleet) CheckSealedTarget(latest);
         if (latest.OnDuty) {
             Renewal.Require(observed.OnDuty,"FLEET_ROLE_CHANGED");
-            CheckPeers(root,latest.FleetTarget);
+            if (!sealedFleet) CheckPeers(root,latest.FleetTarget);
         }
-        current = ReadJson(currentFile,65536,null);
-        Renewal.Require(Renewal.Number(answer,"fromGeneration")==generation && Renewal.Number(current,"generation")==generation &&
-            Renewal.Str(current,"residentManifestSha256")==residentSha,"FLEET_GENERATION_CHANGED");
-        var now = clock();
-        using (var claim = new FileStream(mark,FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.WriteThrough)) {
-            claim.WriteByte(1); claim.Flush(true);
+        DateTime idleDeadline = DateTime.MaxValue;
+        using (var idle = status==Prepared && latest.OnDuty ? ConfirmIdle(root,id,fingerprint,clock,stopped,out idleDeadline) : null) {
+            current = ReadJson(currentFile,65536,null);
+            Renewal.Require(Renewal.Number(current,"generation")==generation && Renewal.Str(current,"residentManifestSha256")==residentSha,
+                "FLEET_GENERATION_CHANGED");
+            if (status!=Prepared) {
+                var result=Answer(root,id,decision,code,status,fingerprint,sealedFleet ? (bool?)false : null);
+                if (status==NeedsReinstall && sealedFleet) {
+                    result["nodeId"]=latest.Node; result["bindingId"]=latest.Binding; result["bindingGeneration"]=latest.Generation;
+                    result["installGeneration"]=generation; result["installReceiptSha256"]=Renewal.Str(current,"installReceiptSha256");
+                }
+                return result;
+            }
+            if (sealedFleet) {
+                Renewal.Require(delist!=null,"FLEET_MAINTENANCE_UNAVAILABLE");
+                var isolated=delist(id,decision);
+                Renewal.Require(Renewal.Str(isolated.FleetTarget,"grant_id")==decision &&
+                    Equals(isolated.FleetTarget["install_ready"],true),"FLEET_MAINTENANCE_DRAINING");
+                string operation=Renewal.Str(isolated.FleetTarget,"operation_id");
+                Renewal.Require(Renewal.Id(operation),"FLEET_MAINTENANCE_DRAINING");
+                // 回滚可能重新选中曾经安装过的 Grant。相同维护操作仍只能投递一次。
+                mark=Taken(root,"operation-"+operation);
+                Renewal.Require(!File.Exists(mark),"FLEET_TARGET_ALREADY_REQUESTED");
+            }
+            Renewal.Require(Renewal.Number(answer,"fromGeneration")==generation,"FLEET_GENERATION_CHANGED");
+            var now = clock();
+            Renewal.Require(now<idleDeadline,"FLEET_WAITING_FOR_IDLE");
+            using (var claim = new FileStream(mark,FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.WriteThrough)) {
+                claim.WriteByte(1); claim.Flush(true);
+            }
+            if (sealedFleet) {
+                using (var sent=new FileStream(Taken(root,"request-"+id),FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.WriteThrough)) {
+                    sent.WriteByte(1); sent.Flush(true);
+                }
+            }
+            var requestBytes=Encoding.UTF8.GetBytes(Renewal.Json(new { contract=RequestContract, requestId=id, node=node,
+                packageManifestSha256=sha, packageDirectory=package, acceptanceDecisionRef=decision, drainMaxMinutes=120,
+                note="", requestedAt=Renewal.Stamp(now), nonce=Guid.NewGuid().ToString("N") }));
+            long ms = (long)(now - new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalMilliseconds;
+            var name=ms.ToString("D13")+"-"+id.Replace("-","").Substring(0,12)+".json";
+            using (var inbox = new FileStream(Path.Combine(root,"upgrade","inbox",name),FileMode.CreateNew,FileAccess.Write,FileShare.None,4096,FileOptions.WriteThrough)) {
+                inbox.Write(requestBytes,0,requestBytes.Length); inbox.Flush(true);
+            }
         }
-        var requestBytes=Encoding.UTF8.GetBytes(Renewal.Json(new { contract=RequestContract, requestId=id, node=node,
-            packageManifestSha256=sha, packageDirectory=package, acceptanceDecisionRef=decision, drainMaxMinutes=120,
-            note="", requestedAt=Renewal.Stamp(now), nonce=Guid.NewGuid().ToString("N") }));
-        long ms = (long)(now - new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalMilliseconds;
-        var name=ms.ToString("D13")+"-"+id.Replace("-","").Substring(0,12)+".json";
-        using (var inbox = new FileStream(Path.Combine(root,"upgrade","inbox",name),FileMode.CreateNew,FileAccess.Write,FileShare.None,4096,FileOptions.WriteThrough)) {
-            inbox.Write(requestBytes,0,requestBytes.Length); inbox.Flush(true);
+        return Answer(root,id,decision,code,status,fingerprint);
+    }
+
+    static void CheckReinstallTarget(Renewal.Connection live, Dictionary<string,object> fingerprint) {
+        var target=live==null?null:live.FleetTarget;
+        Renewal.Require(target!=null,"FLEET_TARGET_CHANGED");
+        foreach (var field in TargetFields)
+            Renewal.Require(Renewal.Str(target,field)==Renewal.Str(fingerprint,field),"FLEET_TARGET_CHANGED");
+        object eligible, peers;
+        Renewal.Require(target.TryGetValue("reinstall_eligible",out eligible) && Equals(eligible,true),"FLEET_MAINTENANCE_BLOCKED");
+        // 重装不看现装与当班：目标已接受、服务端准许即可；节点手上的活随租约到期由别的节点接走。
+        Renewal.Require(target.TryGetValue("has_other_healthy",out peers) && peers is bool,"FLEET_WAITING_FOR_HANDOVER");
+    }
+
+    static void CheckDeliveryAcl(string dir) {
+        Renewal.Require((File.GetAttributes(dir)&(FileAttributes.Directory|FileAttributes.ReparsePoint))==FileAttributes.Directory,
+            "FLEET_REINSTALL_ROOT_REFUSED");
+        var acl=Directory.GetAccessControl(dir);
+        NodeProfilePublicFileV2.ValidateBootstrapAcl(acl.GetSecurityDescriptorBinaryForm(),dir);
+        var raw=new RawSecurityDescriptor(acl.GetSecurityDescriptorBinaryForm(),0);
+        foreach (GenericAce entry in raw.DiscretionaryAcl) {
+            var ace=entry as CommonAce;
+            Renewal.Require(ace!=null && !ace.IsCallback,"FLEET_REINSTALL_ROOT_REFUSED");
+            if (ace.AceQualifier!=AceQualifier.AccessAllowed) continue;
+            string sid=ace.SecurityIdentifier.Value;
+            Renewal.Require(sid=="S-1-5-18" || sid=="S-1-5-32-544" ||
+                ((uint)ace.AccessMask&~0x001200a9u)==0,"FLEET_REINSTALL_ROOT_REFUSED");
         }
-        return answer;
+    }
+
+    static Dictionary<string,object> ReadReinstallInstallRecord(string file,int limit,bool fixture,string hash=null,bool optional=false) {
+        if (fixture) return optional && !File.Exists(file) ? null : ReadJson(file,limit,hash);
+        var raw=RenewalFiles.ReadProtected(file,limit,optional,null,false);
+        if (raw==null) return null;
+        Renewal.Require(hash==null || Renewal.Digest(raw)==hash,"FLEET_GENERATION_CHANGED");
+        return Renewal.Object(raw);
+    }
+
+    static string ReinstallOperator(string root,string ownerSid,bool fixture) {
+        var account=ReadReinstallInstallRecord(Path.Combine(root,"install","companion-account.json"),4096,fixture,optional:true);
+        string sid=account==null ? ownerSid : Renewal.Str(account,"operatorSid");
+        Renewal.Require((account==null || Renewal.Str(account,"contract")=="clued.independent-ci.companion-account/1") &&
+            Regex.IsMatch(sid ?? "",@"\AS-1-5-21-(?:[0-9]+-){3}[0-9]+\z"),"FLEET_REINSTALL_OPERATOR_REFUSED");
+        return sid;
+    }
+
+    static void CheckReinstallEntry(string root,string delivery,string operatorSid,Dictionary<string,object> current,
+        Action<string,string> fixtureTask) {
+        string receiptHash=Renewal.Str(current,"installReceiptSha256");
+        Renewal.Require(NodeProfileV2.Hash(receiptHash),"FLEET_GENERATION_CHANGED");
+        var receipt=ReadReinstallInstallRecord(Path.Combine(root,"install","install-receipt.json"),262144,fixtureTask!=null,receiptHash);
+        if (!receipt.ContainsKey("fleetReinstallEntrySha256"))
+            throw new BrokerRefusal(Directory.Exists(delivery) || File.Exists(delivery)
+                ? "FLEET_REINSTALL_ENTRY_CHANGED" : "FLEET_REINSTALL_ENTRY_NOT_INSTALLED");
+        string expected=Renewal.Str(receipt,"fleetReinstallEntrySha256");
+        Renewal.Require(NodeProfileV2.Hash(expected),"FLEET_REINSTALL_ENTRY_CHANGED");
+        if (fixtureTask!=null) { fixtureTask(operatorSid,expected); return; }
+
+        const string relative="windows/fleet-reinstall-interactive.ps1";
+        string resident=Renewal.Str(current,"residentManifestSha256");
+        Renewal.Require(NodeProfileV2.Hash(resident),"FLEET_GENERATION_CHANGED");
+        var raw=RenewalFiles.ReadProtected(Path.Combine(root,"config","resident-installed-manifest.json"),262144,false,null,false);
+        Renewal.Require(Renewal.Digest(raw)==resident,"FLEET_GENERATION_CHANGED");
+        // JavaScriptSerializer can return ArrayList for the installed manifest.
+        // The same IList reader is used to pin the Broker's file-lock probe.
+        var entry=SwapBroker.FleetManifestEntry(raw,relative);
+        string scriptHash=Renewal.Str(entry,"sha256");
+        Renewal.Require(NodeProfileV2.Hash(scriptHash),"FLEET_REINSTALL_ENTRY_CHANGED");
+        var script=Path.Combine(root,"resident",resident,relative.Replace('/','\\'));
+        var scriptBytes=RenewalFiles.ReadProtected(script,262144,false,null,false);
+        Renewal.Require(Renewal.Digest(scriptBytes)==scriptHash,"FLEET_GENERATION_CHANGED");
+        var psi=new ProcessStartInfo(@"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+script+
+            "\" -VerifyInstalledEntry -ExpectedOperatorSid "+operatorSid+" -ExpectedEntrySha256 "+expected);
+        psi.UseShellExecute=false; psi.CreateNoWindow=true;
+        psi.RedirectStandardOutput=true; psi.RedirectStandardError=true;
+        using (var child=Process.Start(psi)) {
+            var output=child.StandardOutput.ReadToEndAsync();
+            var error=child.StandardError.ReadToEndAsync();
+            if (!child.WaitForExit(30000)) { child.Kill(); throw new BrokerRefusal("FLEET_REINSTALL_ENTRY_CHECK_FAILED"); }
+            Renewal.Require(output.Wait(1000) && error.Wait(1000),"FLEET_REINSTALL_ENTRY_CHECK_FAILED");
+            string result=output.Result.Trim();
+            if (child.ExitCode==0 && result=="OK") return;
+            switch (result) {
+                case "FLEET_REINSTALL_ROOT_REFUSED":
+                case "FLEET_REINSTALL_ENTRY_CHANGED":
+                case "FLEET_REINSTALL_TASK_READBACK_MISMATCH":
+                    throw new BrokerRefusal(result);
+                default: throw new BrokerRefusal("FLEET_REINSTALL_ENTRY_CHECK_FAILED");
+            }
+        }
+    }
+
+    internal static void ProjectReinstallProbe(string json) {
+        if (!Directory.Exists(DeliveryRoot)) return;
+        CheckDeliveryAcl(DeliveryRoot);
+        SwapBroker.WritePublicRecord(Path.Combine(DeliveryRoot,"probe.json"),json);
+    }
+
+    static void AllowDeliveryRead(string dir, string operatorSid) {
+        var security=Directory.GetAccessControl(dir);
+        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(operatorSid),FileSystemRights.ReadAndExecute,
+            InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));
+        // Protected and inherited ACLs from the Broker tree never included the Owner.
+        // Applying the inherited ACE at the moved directory propagates it to its files.
+        Directory.SetAccessControl(dir,security);
+    }
+
+    const string ReinstallContract="clued.independent-ci.fleet-reinstall/1";
+    const string ResultContract="clued.independent-ci.fleet-reinstall-result/1";
+    const string LaunchContract="clued.independent-ci.fleet-reinstall-launch/1";
+    const string LifecycleJournal=@"C:\ProgramData\CluedFleetLifecycle\operation.json";
+
+    static Dictionary<string,object> Child(Dictionary<string,object> value,string key) {
+        object item;
+        return value!=null && value.TryGetValue(key,out item) ? item as Dictionary<string,object> : null;
+    }
+    static DateTime Date(Dictionary<string,object> value,string key) {
+        DateTimeOffset stamp;
+        return DateTimeOffset.TryParse(Renewal.Str(value,key),out stamp) ? stamp.UtcDateTime : DateTime.MinValue;
+    }
+    static Dictionary<string,object> OptionalJson(string path,int max) {
+        try { return ReadJson(path,max,null); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+    static string OperationDirectory(string delivery, Dictionary<string,object> pointer) {
+        var hash=Renewal.Str(pointer,"requestSha256");
+        var id=Renewal.Str(pointer,"operationId");
+        Renewal.Require(Renewal.Str(pointer,"contract")==ReinstallContract && NodeProfileV2.Hash(hash) && Renewal.Id(id),
+            "FLEET_REINSTALL_SUBJECT_CHANGED");
+        return Path.Combine(delivery,hash,id);
+    }
+    static string ClaimPath(string delivery,string operation,string suffix) {
+        var claims=Path.Combine(delivery,"claims");
+        VerifyDirectory(delivery,claims);
+        return Path.Combine(claims,operation+suffix);
+    }
+    internal sealed class LaunchRequest {
+        internal string Operation, Nonce, Directory, Delivery, PointerHash;
+        internal Dictionary<string,object> Pending;
+    }
+    static bool CanIssueReinstallPermit(LaunchRequest request,DateTime now) {
+        if (File.Exists(ClaimPath(request.Delivery,request.Operation,".spent.json")) ||
+            File.Exists(ClaimPath(request.Delivery,request.Operation,".launched.json"))) return false;
+        var prior=OptionalJson(Path.Combine(request.Directory,"launch-permit.json"),4096);
+        if (prior==null) return true;
+        var expires=Date(prior,"expiresAt");
+        string nonce=Renewal.Str(prior,"nonce");
+        return Renewal.Str(prior,"contract")==LaunchContract && Renewal.Str(prior,"operationId")==request.Operation &&
+            Renewal.Str(prior,"requestSha256")==Renewal.Str(request.Pending,"requestSha256") && Renewal.Id(nonce) && nonce!=request.Nonce &&
+            expires!=DateTime.MinValue && expires<=now;
+    }
+    internal static LaunchRequest ReadReinstallLaunch(string fixtureDelivery=null,DateTime? fixtureNow=null) {
+        var delivery=fixtureDelivery ?? DeliveryRoot;
+        if (!Directory.Exists(delivery)) return null;
+        if (fixtureDelivery==null) CheckDeliveryAcl(delivery);
+        var pointerPath=Path.Combine(delivery,"pending.json");
+        if (!File.Exists(pointerPath)) return null;
+        var raw=ReadReinstallPointer(delivery);
+        var pending=Renewal.Object(raw);
+        string dir=OperationDirectory(delivery,pending), operation=Renewal.Str(pending,"operationId");
+        VerifyDirectory(delivery,dir);
+        if (fixtureDelivery==null) CheckDeliveryAcl(dir);
+        var request=OptionalJson(ClaimPath(delivery,operation,".launch.json"),4096);
+        var nonce=Renewal.Str(request,"nonce");
+        var now=fixtureNow ?? DateTime.UtcNow;
+        DateTime at=Date(request,"at");
+        if (!Renewal.Id(nonce) || Renewal.Str(request,"operationId")!=operation || at>now || at<=now.AddMinutes(-2)) return null;
+        var previous=OptionalJson(Path.Combine(dir,"launch-response.json"),4096);
+        if (Renewal.Str(previous,"nonce")==nonce) return null;
+        var launch=new LaunchRequest { Operation=operation,Nonce=nonce,Directory=dir,Delivery=delivery,
+            Pending=pending,PointerHash=Renewal.Digest(raw) };
+        return CanIssueReinstallPermit(launch,now) ? launch : null;
+    }
+    static string ReadReinstallPointer(string delivery) {
+        var path=Path.Combine(delivery,"pending.json");
+        return delivery==DeliveryRoot ? RenewalFiles.ReadProtected(path,16384,false,null,false) : File.ReadAllText(path);
+    }
+    internal static void RefuseReinstallLaunch(LaunchRequest request,string code) {
+        SwapBroker.WritePublicRecord(Path.Combine(request.Directory,"launch-response.json"),
+            Renewal.Json(new {operationId=request.Operation,nonce=request.Nonce,code=code}));
+    }
+    static Dictionary<string,object> CheckLaunch(string root, LaunchRequest request, Renewal.Connection live, Func<bool> idle, DateTime now) {
+        var pending=request.Pending;
+        CheckReinstallTarget(live,Child(pending,"targetFingerprint"));
+        Renewal.Require(live.Node==Renewal.Str(pending,"nodeId") && live.Binding==Renewal.Str(pending,"bindingId") &&
+            live.Generation==Renewal.Number(pending,"bindingGeneration") && live.Expires>now,"FLEET_REINSTALL_BINDING_CHANGED");
+        Renewal.Require(Date(pending,"expiresAt")>now,"FLEET_REINSTALL_DELIVERY_EXPIRED");
+        Renewal.Require(Equals(live.OnDuty,pending["onDuty"]) && Equals(live.FleetTarget["has_other_healthy"],pending["hasPeer"]),
+            "FLEET_REINSTALL_PREVIEW_CHANGED");
+        string raw=ReadReinstallPointer(request.Delivery);
+        Renewal.Require(Renewal.Digest(raw)==request.PointerHash,"FLEET_REINSTALL_SUBJECT_CHANGED");
+        var current=ReadJson(Path.Combine(root,"upgrade","current.json"),65536,null);
+        Renewal.Require(Renewal.Str(current,"installReceiptSha256")==Renewal.Str(pending,"installReceiptSha256") &&
+            Renewal.Number(current,"generation")==Renewal.Number(pending,"installGeneration"),"FLEET_GENERATION_CHANGED");
+        object busy;
+        Renewal.Require(live.FleetTarget.TryGetValue("reinstall_busy",out busy) && Equals(busy,false) &&
+            idle() && !File.Exists(Path.Combine(root,"state","PAUSED.json")),"FLEET_WAITING_FOR_IDLE");
+        return current;
+    }
+    internal static void AuthorizeReinstallLaunch(string root,LaunchRequest request,Func<Renewal.Connection> probe,
+        Func<bool> idle,Func<DateTime> clock,WaitHandle stopped,string ownerSid,Action<string,string> fixtureTask=null) {
+        var current=CheckLaunch(root,request,probe(),idle,clock());
+        var notice=Path.Combine(root,"broker","responses","reinstall-idle.json");
+        string id=Guid.NewGuid().ToString("D");
+        long expiresAt=new DateTimeOffset(clock()).ToUnixTimeMilliseconds()+IdleWindowMs;
+        SwapBroker.WritePublicRecord(notice,Renewal.Json(new {requestId=id,operationId=request.Operation,expiresAt=expiresAt}));
+        try {
+            DateTime deadline;
+            using (ConfirmIdle(root,id,Child(request.Pending,"targetFingerprint"),clock,stopped,out deadline)) {
+                var pending=request.Pending;
+                string operatorSid=ReinstallOperator(root,ownerSid,fixtureTask!=null);
+                Renewal.Require(operatorSid==Renewal.Str(pending,"operatorSid"),"FLEET_REINSTALL_OPERATOR_REFUSED");
+                CheckReinstallEntry(root,request.Delivery,operatorSid,current,fixtureTask);
+                CheckLaunch(root,request,probe(),idle,clock());
+                var now=clock();
+                Renewal.Require(now<deadline && (stopped==null || !stopped.WaitOne(0)),"FLEET_WAITING_FOR_IDLE");
+                var expires=now.AddSeconds(5);
+                if (deadline<expires) expires=deadline;
+                Renewal.Require(CanIssueReinstallPermit(request,now),"FLEET_REINSTALL_ALREADY_CLAIMED");
+                string permit=Path.Combine(request.Directory,"launch-permit.json");
+                // An expired permit that never reached RunAs can be replaced under a new live idle hold.
+                WriteReinstallRecord(permit,Renewal.Json(new { contract=LaunchContract,operationId=request.Operation,nonce=request.Nonce,
+                    requestSha256=Renewal.Str(pending,"requestSha256"),bindingId=Renewal.Str(pending,"bindingId"),
+                    bindingGeneration=Renewal.Number(pending,"bindingGeneration"),installReceiptSha256=Renewal.Str(pending,"installReceiptSha256"),
+                    hasPeer=pending["hasPeer"],expiresAt=Renewal.Stamp(expires) }),true);
+                string launched=ClaimPath(request.Delivery,request.Operation,".launched.json");
+                var elapsed=Stopwatch.StartNew();
+                while (clock()<deadline && elapsed.ElapsedMilliseconds<IdleWindowMs) {
+                    if (stopped==null) Thread.Sleep(100);
+                    else if (stopped.WaitOne(100)) break;
+                    var ack=OptionalJson(launched,4096);
+                    if (Renewal.Str(ack,"operationId")==request.Operation && Renewal.Str(ack,"nonce")==request.Nonce) break;
+                }
+            }
+        } finally { File.Delete(notice); }
+    }
+    static void WriteReinstallRecord(string path,string json,bool replace) {
+        var tmp=path+"."+Guid.NewGuid().ToString("N");
+        try {
+            var bytes=Encoding.UTF8.GetBytes(json+"\n");
+            using (var stream=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None,4096,FileOptions.WriteThrough)) {
+                stream.Write(bytes,0,bytes.Length);
+                stream.Flush(true);
+            }
+            if (replace && File.Exists(path)) File.Replace(tmp,path,null);
+            else File.Move(tmp,path);
+        } finally { File.Delete(tmp); }
+    }
+    static string JournalOperation(Dictionary<string,object> progress) {
+        Guid id;
+        string operation=Renewal.Str(progress,"maintenanceOperationId") ?? Renewal.Str(progress,"operationId");
+        return Guid.TryParseExact(operation,operation!=null && operation.Length==32?"N":"D",out id) ? id.ToString("D") : null;
+    }
+    internal static void RecoverReinstallResult(string root) {
+        if (!File.Exists(LifecycleJournal) || !Directory.Exists(DeliveryRoot)) return;
+        CheckDeliveryAcl(DeliveryRoot);
+        var pending=OptionalJson(Path.Combine(DeliveryRoot,"pending.json"),16384);
+        if (pending==null) return;
+        var dir=OperationDirectory(DeliveryRoot,pending);
+        VerifyDirectory(DeliveryRoot,dir);
+        CheckDeliveryAcl(dir);
+        var resultPath=Path.Combine(dir,"result.json");
+        var existing=OptionalJson(resultPath,16384);
+        if (Renewal.Str(existing,"phase")=="COMPLETE" && Renewal.Id(Renewal.Str(existing,"returnReceiptId"))) return;
+        var progress=Renewal.Object(RenewalFiles.ReadProtected(LifecycleJournal,4096,false,null,false));
+        var current=Renewal.Object(RenewalFiles.ReadProtected(Path.Combine(root,"upgrade","current.json"),65536,false,null,false));
+        RestoreReinstallResult(resultPath,pending,progress,current,DateTime.UtcNow);
+    }
+    internal static void RestoreReinstallResult(string path,Dictionary<string,object> pending,Dictionary<string,object> progress,
+        Dictionary<string,object> current,DateTime now) {
+        var proof=Child(progress,"completion");
+        var fingerprint=Child(pending,"targetFingerprint");
+        var operation=Renewal.Str(pending,"operationId");
+        var receipt=Renewal.Str(proof,"receiptSha256");
+        var returnReceipt=Renewal.Str(proof,"returnReceiptId");
+        var source=Renewal.Str(pending,"sourceSha256");
+        if (Renewal.Str(progress,"contract")!="clued.fleet.lifecycle-progress/1" || Renewal.Str(progress,"step")!="complete" ||
+            Renewal.Str(progress,"mode")!="Reinstall" || JournalOperation(progress)!=operation ||
+            Renewal.Str(progress,"archiveSha256")!=Renewal.Str(fingerprint,"archive_sha256") ||
+            Renewal.Str(progress,"acceptanceSha256")!=Renewal.Str(fingerprint,"acceptance_sha256") ||
+            Renewal.Str(progress,"operatorSid")!=Renewal.Str(pending,"operatorSid") ||
+            Renewal.Str(progress,"bindingId")!=Renewal.Str(pending,"bindingId") ||
+            Renewal.Number(progress,"bindingGeneration")!=Renewal.Number(pending,"bindingGeneration") ||
+            Renewal.Str(proof,"grantId")!=Renewal.Str(pending,"grantId") || Renewal.Str(proof,"nodeId")!=Renewal.Str(pending,"nodeId") ||
+            !NodeProfileV2.Hash(source) || Renewal.Str(proof,"sourceSha256")!=source || Renewal.Str(current,"ciSourceManifestSha256")!=source ||
+            !NodeProfileV2.Hash(receipt) || receipt!=Renewal.Str(current,"installReceiptSha256") ||
+            receipt==Renewal.Str(pending,"installReceiptSha256") || !Renewal.Id(returnReceipt)) return;
+        WriteReinstallRecord(path,Renewal.Json(new { contract=ResultContract,operationId=operation,phase="COMPLETE",
+            grantId=Renewal.Str(pending,"grantId"),requestSha256=Renewal.Str(pending,"requestSha256"),sourceSha256=source,
+            nodeId=Renewal.Str(pending,"nodeId"),bindingGeneration=Renewal.Number(pending,"bindingGeneration"),
+            receiptSha256=receipt,returnReceiptId=returnReceipt,at=Renewal.Stamp(now) }),true);
+    }
+    static bool InstallStillRunning(Dictionary<string,object> result) {
+        if (Renewal.Str(result,"phase")!="INSTALLING") return false;
+        long pid=Renewal.Number(result,"pid");
+        if (pid<=0 || pid>int.MaxValue) return true;
+        try { using (var p=Process.GetProcessById((int)pid)) return !p.HasExited && p.StartTime.ToUniversalTime()<=Date(result,"at"); }
+        catch (ArgumentException) { return false; } // PID is absent.
+        catch { return true; } // Unknown process status retains the assets.
+    }
+    static bool ExpiredDeliveryClosed(string delivery,Dictionary<string,object> pending,
+        Dictionary<string,object> result,DateTime now) {
+        if (Date(pending,"expiresAt")>now) return false;
+        var id=Renewal.Str(pending,"operationId");
+        var claim=OptionalJson(ClaimPath(delivery,id,".json"),4096);
+        if (Renewal.Str(claim,"operationId")==id && Renewal.Str(claim,"phase")=="FAILED") return true;
+        if (Renewal.Str(result,"operationId")==id && (Renewal.Str(result,"phase")=="FAILED" || Renewal.Str(result,"phase")=="COMPLETE"))
+            return true;
+        var probe=OptionalJson(Path.Combine(delivery,"probe.json"),262144);
+        var observed=Date(probe,"at");
+        object code;
+        if (probe==null || !probe.TryGetValue("code",out code) || code!=null || observed>now || observed<=now.AddMinutes(-10)) return false;
+        var target=Child(probe,"fleetTarget");
+        return Renewal.Str(target,"request_sha256")!=Renewal.Str(pending,"requestSha256") ||
+            Renewal.Str(target,"grant_id")!=Renewal.Str(pending,"grantId") ||
+            Renewal.Str(probe,"bindingId")!=Renewal.Str(pending,"bindingId") ||
+            Renewal.Number(probe,"bindingGeneration")!=Renewal.Number(pending,"bindingGeneration");
+    }
+    internal static void SweepDeliveredAssets(DateTime now,string fixtureDelivery=null,string fixtureJournal=null,bool underPressure=false) {
+        string delivery=fixtureDelivery ?? DeliveryRoot;
+        if (!Directory.Exists(delivery)) return;
+        if (fixtureDelivery==null) CheckDeliveryAcl(delivery);
+        var pending=OptionalJson(Path.Combine(delivery,"pending.json"),16384);
+        var journal=fixtureJournal ?? LifecycleJournal;
+        Dictionary<string,object> progress=null;
+        if (File.Exists(journal)) progress=fixtureDelivery==null
+            ? Renewal.Object(RenewalFiles.ReadProtected(journal,4096,false,null,false)) : ReadJson(journal,4096,null);
+        foreach (var hashDir in Directory.EnumerateDirectories(delivery).Where(dir=>NodeProfileV2.Hash(Path.GetFileName(dir)))) {
+            VerifyDirectory(delivery,hashDir);
+            foreach (var dir in Directory.EnumerateDirectories(hashDir).Where(dir=>Renewal.Id(Path.GetFileName(dir)))) {
+                var operation=Path.GetFileName(dir);
+                if (operation==JournalOperation(progress)) continue;
+                VerifyDirectory(delivery,dir);
+                if (fixtureDelivery==null) CheckDeliveryAcl(dir);
+                var assets=Path.Combine(dir,"assets");
+                if (!Directory.Exists(assets) || !underPressure && Directory.GetLastWriteTimeUtc(dir)>now.AddMinutes(-15)) continue;
+                var result=OptionalJson(Path.Combine(dir,"result.json"),16384);
+                if (InstallStillRunning(result)) continue;
+                if (operation==Renewal.Str(pending,"operationId") && !ExpiredDeliveryClosed(delivery,pending,result,now)) continue;
+                FileStream preflight=null;
+                try {
+                    var active=ClaimPath(delivery,operation,".preflight.lock");
+                    if (File.Exists(active)) {
+                        if ((File.GetAttributes(active)&FileAttributes.ReparsePoint)!=0) continue;
+                        preflight=File.Open(active,FileMode.Open,FileAccess.Read,FileShare.None);
+                    }
+                    VerifyDirectory(delivery,assets);
+                    if (fixtureDelivery==null) CheckDeliveryAcl(assets);
+                    var files=Directory.GetFileSystemEntries(assets);
+                    if (files.Any(item=>(File.GetAttributes(item)&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=0)) continue;
+                    foreach (var file in files) File.Delete(file);
+                    Directory.Delete(assets,false);
+                } catch (IOException) { /* Active or interrupted copy. Try at the next sweep. */ }
+                finally { if (preflight!=null) preflight.Dispose(); }
+            }
+        }
+    }
+
+    internal static Dictionary<string,object> PublishReinstall(string root,string id,Dictionary<string,object> request,
+        Func<Renewal.Connection> probe,Func<DateTime> clock,Func<string,string,Dictionary<string,object>> assemble,
+        WaitHandle stopped,string ownerSid,string fixtureDelivery=null,Action<string,string> fixtureTask=null) {
+        string grant=Renewal.Str(request,"grantId"), refusalId=Renewal.Str(request,"refusalId");
+        Renewal.Require(Renewal.Id(id) && Renewal.Id(grant) && Renewal.Id(refusalId),"FLEET_BROKER_REQUEST_REFUSED");
+        var prior=ReadJson(Path.Combine(root,"broker","responses",refusalId+".json"),16384,null);
+        Renewal.Require(Renewal.Str(prior,"requestId")==refusalId && Renewal.Str(prior,"grantId")==grant &&
+            Renewal.Str(prior,"status")==NeedsReinstall && Equals(prior["delivered"],false),"FLEET_REINSTALL_REFUSAL_REQUIRED");
+        var fingerprint=prior["targetFingerprint"] as Dictionary<string,object>;
+        string hash=Renewal.Str(fingerprint,"request_sha256");
+        Renewal.Require(NodeProfileV2.Hash(hash) && NodeProfileV2.Hash(Renewal.Str(fingerprint,"acceptance_sha256")),
+            "FLEET_REINSTALL_MANIFEST_REQUIRED");
+        var live=probe();
+        CheckReinstallTarget(live,fingerprint);
+        Renewal.Require(Renewal.Id(live.Node) && Renewal.Id(live.Binding) && live.Generation>0 && live.Node==Renewal.Str(prior,"nodeId") &&
+            live.Binding==Renewal.Str(prior,"bindingId") && live.Generation==Renewal.Number(prior,"bindingGeneration") &&
+            live.Expires>clock(),"FLEET_REINSTALL_BINDING_CHANGED");
+        var currentFile=Path.Combine(root,"upgrade","current.json");
+        var current=ReadJson(currentFile,65536,null);
+        string receipt=Renewal.Str(current,"installReceiptSha256"), resident=Renewal.Str(current,"residentManifestSha256");
+        long generation=Renewal.Number(current,"generation");
+        Renewal.Require(NodeProfileV2.Hash(resident) && NodeProfileV2.Hash(receipt) &&
+            receipt==Renewal.Str(prior,"installReceiptSha256") && generation==Renewal.Number(prior,"installGeneration"),
+            "FLEET_GENERATION_CHANGED");
+        string delivery=fixtureDelivery ?? DeliveryRoot;
+        string operatorSid=ReinstallOperator(root,ownerSid,fixtureTask!=null);
+        string pointer=Path.Combine(delivery,"pending.json");
+        var previous=File.Exists(pointer) ? ReadJson(pointer,16384,null) : null;
+        string operation=Renewal.Str(previous,"operationId");
+        bool reuse=Renewal.Id(operation) && Directory.Exists(Path.Combine(delivery,hash,operation,"assets")) &&
+            Renewal.Str(previous,"requestSha256")==hash &&
+            Renewal.Str(previous,"installReceiptSha256")==receipt && Renewal.Str(previous,"grantId")==grant &&
+            Renewal.Str(previous,"bindingId")==live.Binding && Renewal.Number(previous,"bindingGeneration")==live.Generation &&
+            Renewal.Str(previous,"operatorSid")==operatorSid;
+        if (!reuse) operation=Guid.NewGuid().ToString("D");
+        var subject=Path.Combine(delivery,hash);
+        string published=Path.Combine(subject,operation);
+        string parent=Path.Combine(root,"broker","fleet-pull");
+        Directory.CreateDirectory(parent);
+        VerifyDirectory(root,parent);
+        string run=Path.Combine(parent,Guid.NewGuid().ToString("N").Substring(0,16));
+        Dictionary<string,object> staged=previous;
+        try {
+            if (!reuse) {
+                Directory.CreateDirectory(run);
+                File.WriteAllText(Path.Combine(run,"target.json"),Renewal.Json(new { at=Renewal.Stamp(clock()),code=(string)null,
+                    onDuty=live.OnDuty,fleetTarget=live.FleetTarget,reinstall=true }));
+                staged=assemble(run,Path.Combine(root,"resident",resident,"src","fleet-assemble-main.mjs"));
+                if (Renewal.Str(staged,"status")!="FLEET_REINSTALL_VERIFIED") {
+                    Directory.Delete(run,true);
+                    if (fixtureDelivery==null && Renewal.Str(staged,"code")=="FLEET_REINSTALL_DISK_FULL") {
+                        try { SweepDeliveredAssets(clock(),underPressure:true); } catch {}
+                    }
+                    return Answer(root,id,grant,Renewal.Str(staged,"code") ?? "FLEET_REINSTALL_VERIFY_FAILED",null,fingerprint,false);
+                }
+            }
+            var latest=probe();
+            CheckReinstallTarget(latest,fingerprint);
+            Renewal.Require(latest.Binding==live.Binding && latest.Generation==live.Generation && latest.Node==live.Node &&
+                latest.OnDuty==live.OnDuty && Equals(latest.FleetTarget["has_other_healthy"],live.FleetTarget["has_other_healthy"]),
+                "FLEET_REINSTALL_SUBJECT_CHANGED");
+            DateTime idleDeadline;
+            using (var idle=latest.OnDuty ? ConfirmIdle(root,id,fingerprint,clock,stopped,out idleDeadline) : null) {
+                current=ReadJson(currentFile,65536,null);
+                Renewal.Require(Renewal.Str(current,"installReceiptSha256")==receipt && Renewal.Number(current,"generation")==generation,
+                    "FLEET_GENERATION_CHANGED");
+                Renewal.Require(ReinstallOperator(root,ownerSid,fixtureTask!=null)==operatorSid,"FLEET_REINSTALL_OPERATOR_REFUSED");
+                CheckReinstallEntry(root,delivery,operatorSid,current,fixtureTask);
+                string bootstrap=Renewal.Str(staged,"bootstrapSha256"), source=Renewal.Str(staged,"sourceSha256");
+                Renewal.Require(NodeProfileV2.Hash(bootstrap) && NodeProfileV2.Hash(source),"FLEET_REINSTALL_VERIFY_FAILED");
+                if (!reuse) {
+                    Directory.CreateDirectory(subject);
+                    if (fixtureDelivery==null) CheckDeliveryAcl(subject);
+                    Directory.Move(run,published);
+                    if (fixtureDelivery==null) AllowDeliveryRead(published,operatorSid);
+                }
+                if (fixtureDelivery==null) CheckDeliveryAcl(published);
+                var expiry=clock().AddMinutes(15);
+                if (latest.Expires<expiry) expiry=latest.Expires;
+                SwapBroker.WritePublicRecord(pointer,Renewal.Json(new { contract=ReinstallContract,operationId=operation,
+                    operatorSid=operatorSid,nodeId=latest.Node,bindingId=latest.Binding,bindingGeneration=latest.Generation,installGeneration=generation,
+                    installReceiptSha256=receipt,grantId=grant,requestSha256=hash,targetFingerprint=fingerprint,
+                    bootstrapSha256=bootstrap,sourceSha256=source,onDuty=latest.OnDuty,hasPeer=latest.FleetTarget["has_other_healthy"],
+                    expiresAt=Renewal.Stamp(expiry) }));
+                return Answer(root,id,grant,null,"FLEET_REINSTALL_PUBLISHED",fingerprint,false);
+            }
+        } finally { if (!reuse && Directory.Exists(run)) Directory.Delete(run,true); }
     }
 }
 
@@ -776,6 +1467,9 @@ internal static class Renewal
     internal static string Str(Dictionary<string,object> d, string k) {
         object v; return d != null && d.TryGetValue(k,out v) ? v as string : null;
     }
+    internal static System.Collections.IList List(Dictionary<string,object> d,string k) {
+        object v; return d.TryGetValue(k,out v) ? v as System.Collections.IList : null;
+    }
     internal static long Number(Dictionary<string,object> d,string k) {
         object n; if(d==null || !d.TryGetValue(k,out n) || !(n is int || n is long)) return -1;
         long value=Convert.ToInt64(n);return value<=9007199254740991L ? value : -1;
@@ -792,6 +1486,21 @@ internal static class Renewal
         Require(old.WindowOpens.HasValue && old.WindowOpens.Value<=old.Expires,"RENEW_CONNECTION_MISMATCH");
         return now>=old.WindowOpens.Value;
     }
+    internal static void ValidateCurrentCi(Context ctx,Connection old,string actual,string record) {
+        if(record != null) {
+            var previous=Object(record);
+            var sorted=new SortedDictionary<string,object>(previous,StringComparer.Ordinal);
+            Require(previous.Count==8 && previous.ContainsKey("previousSha256") && Json(sorted)==record &&
+                (previous["previousSha256"]==null || NodeProfileV2.Hash(Str(previous,"previousSha256"))) &&
+                Id(Str(previous,"rebindReceiptId")) && Stamp(Expires(Str(previous,"activatedAt")))==Str(previous,"activatedAt") &&
+                Str(previous,"contract")=="clued.independent-ci.ci-connection/1" && Str(previous,"baseNodeIdentitySha256")==ctx.Identity &&
+                Str(previous,"bindingId")==old.Binding && Number(previous,"bindingGeneration")==old.Generation && Str(previous,"tokenPinSha256")==Pin(actual),
+                "RENEW_CURRENT_TOKEN_REFUSED");
+        } else if(ctx.BaselineBinding!=null) {
+            Require(old.Binding==ctx.BaselineBinding && Pin(actual)==ctx.BaselinePin,"RENEW_CURRENT_TOKEN_REFUSED");
+        }
+    }
+
     internal static Connection Run(Context ctx, Store store, Func<DateTime> clock, Func<string,Connection> probe,
         Func<Intent,string,Connection> renew, Action<string,Connection> verify, Func<Connection,string,bool> prepareCi,
         Func<Intent,string,Connection> recover=null)
@@ -807,20 +1516,7 @@ internal static class Renewal
         if (raw == null) {
             var old = probe(currentHash);
             Require(Id(old.Project) && Id(old.Node) && Id(old.Binding) && old.Generation > 0,"RENEW_CONNECTION_MISMATCH");
-            if(ctx.Kind == "ci") {
-                if(record != null) {
-                    var previous=Object(record);
-                    var sorted=new SortedDictionary<string,object>(previous,StringComparer.Ordinal);
-                    Require(previous.Count==8 && previous.ContainsKey("previousSha256") && Json(sorted)==record &&
-                        (previous["previousSha256"]==null || NodeProfileV2.Hash(Str(previous,"previousSha256"))) &&
-                        Id(Str(previous,"rebindReceiptId")) && Stamp(Expires(Str(previous,"activatedAt")))==Str(previous,"activatedAt") &&
-                        Str(previous,"contract")=="clued.independent-ci.ci-connection/1" && Str(previous,"baseNodeIdentitySha256")==ctx.Identity &&
-                        Str(previous,"bindingId")==old.Binding && Number(previous,"bindingGeneration")==old.Generation && Str(previous,"tokenPinSha256")==Pin(actual),
-                        "RENEW_CURRENT_TOKEN_REFUSED");
-                } else if(ctx.BaselineBinding!=null) {
-                    Require(old.Binding==ctx.BaselineBinding && Pin(actual)==ctx.BaselinePin,"RENEW_CURRENT_TOKEN_REFUSED");
-                }
-            }
+            if(ctx.Kind == "ci") ValidateCurrentCi(ctx,old,actual,record);
             if(!WindowOpen(old,clock())) return old;
             if (ctx.Kind == "ci" && !prepareCi(old,currentHash)) return old;
             intent = new Intent { Kind=ctx.Kind, Identity=ctx.Identity, Project=old.Project, Fingerprint=ctx.Fingerprint,
@@ -1358,6 +2054,27 @@ internal sealed class RenewalGateway
         }
         return result;
     }
+    internal void DelistForUpgrade(string hash,Renewal.Connection live,string operation,string grant) {
+        var target=live.FleetTarget;
+        Renewal.Require(Renewal.Str(target,"grant_id")==grant && target.ContainsKey("holder_package"),"FLEET_TARGET_CHANGED");
+        if (!Equals(target["install_ready"],true)) {
+            var info=target["holder_package"] as Dictionary<string,object>;
+            bool delisted=Renewal.Str(info,"maintenance")=="delisted";
+            Renewal.Require(delisted || !live.OnDuty || Equals(target["has_other_healthy"],false),"FLEET_WAITING_FOR_HANDOVER");
+            // A delisted row can belong to a previous Grant. Only the server
+            // knows its Grant and may replace it with this operation's intent.
+            bool poll=delisted && Renewal.Str(target,"operation_id")==operation;
+            var answer=post(rpc+"/rest/v1/rpc/clued_work_verify_v1",publicKey,Renewal.Json(new {
+                p_token_hash=hash,p_input=new {action="fleet_maintenance",command=poll?"status":"delist",scope=scope,node_id=live.Node,
+                    binding_generation=live.Generation,grant_id=grant,operation_id=operation,method="in_place"}
+            }));
+            Renewal.Require(Renewal.Str(answer,"status")=="ok" && Renewal.Str(answer,"grant_id")==grant &&
+                Renewal.Str(answer,"operation_id")==operation && answer.ContainsKey("install_ready") &&
+                Equals(answer["install_ready"],true),"FLEET_MAINTENANCE_DRAINING");
+            live.FleetTarget=Probe(hash).FleetTarget;
+            Renewal.Require(Renewal.Str(live.FleetTarget,"operation_id")==operation,"FLEET_MAINTENANCE_DRAINING");
+        }
+    }
     void ReadProbeFields(Dictionary<string,object> reply,Renewal.Connection connection) {
         connection.WindowOpens=Renewal.Expires(Renewal.Str(reply,"renewal_window_opens_at"));
         object duty;
@@ -1365,7 +2082,7 @@ internal sealed class RenewalGateway
             duty is bool && (Context.Kind=="ci" || !(bool)duty),"RENEW_CONNECTION_MISMATCH");
         connection.OnDuty=(bool)reply["on_duty"];
         object target;
-        if (Context.Kind=="ci" && reply.TryGetValue("fleet_target",out target)) connection.FleetTarget=target as Dictionary<string,object>;
+        if (Context.Kind=="ci" && (reply.TryGetValue("fleet_update",out target) || reply.TryGetValue("fleet_target",out target))) connection.FleetTarget=target as Dictionary<string,object>;
     }
     static Renewal.Connection Parse(Dictionary<string,object> reply,string node) {
         Renewal.Require(Renewal.Id(node) && Renewal.Str(reply,"node_id")==node && Renewal.Id(Renewal.Str(reply,"binding_id")) &&

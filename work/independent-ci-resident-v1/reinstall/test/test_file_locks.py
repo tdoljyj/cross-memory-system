@@ -1,4 +1,5 @@
 """Native read-only Restart Manager against a disposable held file, never installed state."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -209,6 +210,22 @@ $taskProcess.executablePath=$task.action;$taskAfter.state=3;$result.stoppedTaskR
 $sup='C:\ProgramData\CluedIndependentCI\resident\bin\CluedCompanionSupervisor.exe'
 $supTask=[pscustomobject]@{path='\Clued\CluedCIResidentCompanion';instance='{12345678-1234-1234-1234-123456789abc}';pid=26080;state=4;action=$sup;currentAction=$sup}
 $supProcess=[pscustomobject]@{pid=26080;startedFileTime=$base;executablePath=$sup}
+$action=[pscustomobject]@{pid=26081;parentPid=26080;startedFileTime=$base+10;executablePath=$sup}
+$engine=[pscustomobject]@{pid=26080;startedFileTime=$base;precisionTicks=10}
+$script:rows[[uint32]26080]=[pscustomobject]@{ProcessId=[uint32]26080;CreationDate=[DateTime]::FromFileTimeUtc($base)}
+$snapshot=[pscustomobject]@{pid=[uint32]26080;executablePath=$sup;startedFileTime=$base;precisionTicks=10}
+$oldRoot='C:\ProgramData\CluedIndependentCI\resident'; $sid='S-1-5-21-1-2-3-1001'
+$old=[pscustomobject]@{ProcessId=26080;CommandLine=('"'+$sup+'" "'+$oldRoot+'"')}
+function Invoke-CimMethod { param($InputObject,$MethodName,$ErrorAction) @{ReturnValue=0;Sid='S-1-5-21-1-2-3-1001'} }
+$result.orphanWithPinnedImageAccountAndArgs=Test-InstalledSupervisor $snapshot $old $sup $sid $oldRoot
+$result.otherAccountRefused=-not(Test-InstalledSupervisor $snapshot $old $sup ($sid+'0') $oldRoot)
+$old.CommandLine=$sup+' '+$oldRoot
+$result.sameUnquotedArgumentsAccepted=Test-InstalledSupervisor $snapshot $old $sup $sid $oldRoot
+$old.CommandLine+=' extra'
+$result.extraArgumentRefused=-not(Test-InstalledSupervisor $snapshot $old $sup $sid $oldRoot)
+$result.engineCanHostSeparateAction=Test-CompanionTaskAnchorPair $supTask $supTask.PSObject.Copy() $action 'C:\ProgramData\CluedIndependentCI\resident' $engine
+$engine.startedFileTime=$base+20
+$result.recycledEngineRefused=-not(Test-CompanionTaskAnchorPair $supTask $supTask.PSObject.Copy() $action 'C:\ProgramData\CluedIndependentCI\resident' $engine)
 $result.registeredSupervisorAccepted=Test-CompanionTaskAnchorPair $supTask $supTask.PSObject.Copy() $supProcess 'C:\ProgramData\CluedIndependentCI\resident'
 $other='C:\elsewhere\bin\CluedCompanionSupervisor.exe';$supTask.action=$other;$supTask.currentAction=$other;$supProcess.executablePath=$other
 $result.otherSupervisorPathRefused=-not(Test-CompanionTaskAnchorPair $supTask $supTask.PSObject.Copy() $supProcess 'C:\ProgramData\CluedIndependentCI\resident')
@@ -216,8 +233,180 @@ $result|ConvertTo-Json -Compress
 '''
 
 
+RM_RETRY_PROBE = r'''
+param([string]$Library)
+$ErrorActionPreference = 'Stop'
+$source = [IO.File]::ReadAllText($Library)
+$cs = [regex]::Match($source, '(?ms)^using System;.*?(?=^''@)').Value
+$imports = '(?ms)^    \[DllImport\("rstrtmgr.dll"[^\]]*\)\] static extern uint Rm.*?;(?=\r?$)'
+if ([regex]::Matches($cs, $imports).Count -ne 4) { throw 'RM_IMPORTS_NOT_FOUND' }
+$stubs = @'
+    public static uint Sessions, Closed, Registered;
+    public static bool PersistentFailure;
+    public static int FirstCapacity, GrownCapacity, CallDuration;
+    static uint RmStartSession(out uint handle, uint flags, StringBuilder key) { handle = ++Sessions; return 0; }
+    static uint RmRegisterResources(uint handle, uint count, string[] paths, uint apps, Identity[] processes, uint services, string[] names) {
+      Registered += count; return 0;
+    }
+    static uint RmGetList(uint handle, out uint needed, ref uint count, Info[] list, ref uint reasons) {
+      RetryClock.Now += CallDuration;
+      needed = 181;
+      if (PersistentFailure) return 6;
+      if (handle == 1 && count < needed) { FirstCapacity = (int)count; return 234; }
+      if (handle == 1) { GrownCapacity = (int)count; return 6; }
+      if (count < needed) throw new InvalidOperationException("RETRY_LOST_BUFFER_CAPACITY");
+      list[0].Process.Pid = 123;
+      count = 1;
+      return 0;
+    }
+    static uint RmEndSession(uint handle) { Closed++; return 0; }
+'@
+$match = [regex]::Match($cs, $imports)
+$cs = ([regex]::Replace($cs, $imports, '')).Insert($match.Index, $stubs)
+$cs = $cs.Replace('using System.Diagnostics;', 'using Stopwatch = CluedRehearsalLocks.RetryClock;')
+$cs = $cs.Replace('using System.Threading;', 'using Thread = CluedRehearsalLocks.RetryClock;')
+$cs += @'
+
+namespace CluedRehearsalLocks {
+  public sealed class RetryClock {
+    public static long Now;
+    readonly long started = Now;
+    public long ElapsedMilliseconds { get { return Now - started; } }
+    public static RetryClock StartNew() { return new RetryClock(); }
+    public static void Sleep(int ms) { Now += ms; }
+  }
+}
+'@
+Add-Type -TypeDefinition $cs
+$items = @([CluedRehearsalLocks.Query]::Files(@('fixture.exe')))
+if ($items.Count -ne 1 -or $items[0].Process.Pid -ne 123 -or
+    [CluedRehearsalLocks.Query]::FirstCapacity -le 0 -or [CluedRehearsalLocks.Query]::GrownCapacity -le 181 -or
+    [CluedRehearsalLocks.Query]::Sessions -ne 2 -or [CluedRehearsalLocks.Query]::Closed -ne 2 -or
+    [CluedRehearsalLocks.Query]::Registered -ne 2) { throw 'RM_RETRY_DID_NOT_RECOVER_COMPLETE_LIST' }
+[CluedRehearsalLocks.Query]::PersistentFailure = $true
+function Assert-PersistentFailure($expectedSessions) {
+  try { $null = [CluedRehearsalLocks.Query]::Files(@('fixture.exe')); throw 'RM_ERROR_RETURNED_AS_LIST' }
+  catch {
+    $cause = $_.Exception.InnerException
+    if ($cause -isnot [ComponentModel.Win32Exception] -or $cause.NativeErrorCode -ne 6) { throw }
+  }
+  if ([CluedRehearsalLocks.Query]::Sessions -ne $expectedSessions -or
+      [CluedRehearsalLocks.Query]::Closed -ne $expectedSessions) { throw 'RM_RETRY_NOT_BOUNDED' }
+}
+Assert-PersistentFailure 8
+[CluedRehearsalLocks.Query]::CallDuration = 12000
+Assert-PersistentFailure 9
+'''
+
+
+WINDOW_PROBE = r'''
+param([string]$Library, [string]$FixtureRoot, [string]$Scenario)
+. $Library -LibraryOnly
+$Root = $FixtureRoot
+$ExpectedInstallReceiptSha256 = (Get-FileHash (Join-Path $Root 'install\install-receipt.json')).Hash.ToLowerInvariant()
+$CompanionSid = 'S-1-5-21-1-2-3-1001'
+$image = Join-Path $Root 'bin\CluedCompanionSupervisor.exe'
+function New-Row([uint32]$id, [uint32]$parent, [long]$start, [string]$path) {
+  [pscustomobject]@{ ProcessId=$id; ParentProcessId=$parent; CreationDate=[DateTime]::FromFileTimeUtc($start)
+    ExecutablePath=$path; CommandLine=('"'+$path+'" "'+$Root+'"') }
+}
+$supervisor = New-Row 100 1 100 $image
+$childParent = if ($Scenario -eq 'unowned') { 1 } else { 100 }
+$child = New-Row 101 $childParent 200 (Join-Path $Root 'runtime\node.exe')
+$script:live = @{ [uint32]100=$supervisor }
+if ($Scenario -ne 'born') { $script:live[$child.ProcessId] = $child }
+function Get-CimInstance($ClassName, $Filter) {
+  if ($ClassName -eq 'Win32_Service') { return }
+  if ($ClassName -ne 'Win32_Process') { throw 'UNEXPECTED_QUERY' }
+  if (!$Filter) { return $script:live.Values }
+  if ($Filter -notmatch '^ProcessId=(\d+)$') { throw 'UNEXPECTED_FILTER' }
+  $id = [uint32]$Matches[1]
+  if ($script:live.ContainsKey($id)) { return $script:live[$id] }
+}
+function Get-LiveProcessStarted([uint32]$pidValue) {
+  return $script:live[$pidValue].CreationDate.ToFileTimeUtc()
+}
+function Invoke-CimMethod($InputObject, $MethodName) {
+  if ($MethodName -ne 'GetOwnerSid' -or $InputObject.ProcessId -ne 100) { throw 'UNEXPECTED_OWNER_QUERY' }
+  return @{ ReturnValue=0; Sid=$CompanionSid }
+}
+function Get-CompanionTaskObservations { }
+function Get-WindowLockers {
+  if ($Scenario -eq 'exited') { $script:live.Remove($child.ProcessId); return }
+  $locker = $child
+  if ($Scenario -eq 'reused') { $locker = New-Row 101 100 300 $child.ExecutablePath }
+  $script:live[$locker.ProcessId] = $locker
+  $started = New-Object Runtime.InteropServices.ComTypes.FILETIME
+  $started.dwLowDateTime = [int]$locker.CreationDate.ToFileTimeUtc()
+  $identity = New-Object CluedRehearsalLocks.Identity
+  $identity.Pid = $locker.ProcessId; $identity.Started = $started
+  $item = New-Object CluedRehearsalLocks.Info
+  $item.Process = $identity
+  return $item
+}
+# Run production receipt verification, sampling and classification on disposable inputs.
+# Change the live table at the RM call itself, independently of the number of CIM reads.
+$source = [IO.File]::ReadAllText($Library)
+$body = $source.Substring($source.IndexOf('$processes = New-Object'))
+$rm = '[CluedRehearsalLocks.Query]::Files($files.ToArray())'
+if (!$body.Contains($rm)) { throw 'PRODUCTION_RM_CALL_NOT_FOUND' }
+. ([scriptblock]::Create($body.Replace($rm, 'Get-WindowLockers')))
+'''
+
+
 @unittest.skipUnless(PS.is_file(), 'Windows PowerShell 5.1 required')
 class FileLocks(unittest.TestCase):
+    def test_rm_grows_list_and_restarts_invalid_sessions_with_a_bound(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / 'rm-retry.ps1'
+            script.write_text(RM_RETRY_PROBE, encoding='ascii')
+            result = subprocess.run([str(PS), '-NoProfile', '-NonInteractive', '-File', str(script),
+                                     str(ROOT / 'tools/file-locks.ps1')], capture_output=True,
+                                    text=True, encoding='utf-8')
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def classify_window(self, scenario):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'bin').mkdir()
+            image = b'fixture supervisor'
+            (root / 'bin/CluedCompanionSupervisor.exe').write_bytes(image)
+            (root / 'install').mkdir()
+            receipt = {'companionSupervisorSha256': hashlib.sha256(image).hexdigest()}
+            (root / 'install/install-receipt.json').write_text(json.dumps(receipt), encoding='ascii')
+            script = root / 'window.ps1'
+            script.write_text(WINDOW_PROBE, encoding='ascii')
+            result = subprocess.run([str(PS), '-NoProfile', '-NonInteractive', '-File', str(script),
+                                     str(ROOT / 'tools/file-locks.ps1'), directory, scenario],
+                                    capture_output=True, text=True, encoding='utf-8')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+    def test_child_born_during_lock_query_is_expected(self):
+        report = self.classify_window('born')
+        self.assertEqual(report['external'], [])
+        self.assertEqual(report['unknownProcesses'], [])
+        self.assertEqual([(p['pid'], p['expected']) for p in report['lockers']], [(101, True)])
+        self.assertCountEqual([p['pid'] for p in report['rootProcesses']], [100, 101])
+
+    def test_child_exited_during_lock_query_is_omitted(self):
+        report = self.classify_window('exited')
+        self.assertEqual(report['unknownProcesses'], [])
+        self.assertEqual(report['external'], [])
+        self.assertEqual([p['pid'] for p in report['rootProcesses']], [100])
+
+    def test_pid_reused_during_lock_query_is_refused(self):
+        report = self.classify_window('reused')
+        self.assertIn(101, report['unknownProcesses'])
+        self.assertEqual([(p['pid'], p['startedFileTime']) for p in report['external']], [(101, 300)])
+        self.assertEqual([p['pid'] for p in report['rootProcesses']], [100])
+
+    def test_live_unowned_locker_is_refused(self):
+        report = self.classify_window('unowned')
+        self.assertIn(101, report['unknownProcesses'])
+        self.assertEqual([p['pid'] for p in report['external']], [101])
+        self.assertEqual([p['pid'] for p in report['rootProcesses']], [100])
+
     def test_task_access_denied_has_no_partial_or_unverified_exemptions(self):
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / 'task-access.ps1'
@@ -239,7 +428,7 @@ class FileLocks(unittest.TestCase):
                                     text=True, encoding='utf-8', timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
             data = json.loads(result.stdout)
-            self.assertEqual(len(data), 20)
+            self.assertEqual(len(data), 26)
             self.assertTrue(all(value is True for value in data.values()), data)
 
     def test_native_observation_is_read_only_and_binds_pid_start_time(self):

@@ -419,7 +419,7 @@ test("cloud executor runs in workerd; unknown provider effects survive executor 
     host: "127.0.0.1", port: 0, cf: false, telemetry: { enabled: false },
     workers: [{
       config: {
-        name: "clued-resource-center-runtime-test", type: "worker",
+        name: "clued-resource-center-runtime-test",
         compatibilityDate: "2026-08-23", compatibilityFlags: ["nodejs_compat"],
         manifest: { mainModule: "worker.js", modules: { "worker.js": { type: "esm", contents: outputFiles[0].text } } },
       },

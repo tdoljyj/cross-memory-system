@@ -7,6 +7,7 @@ import { parseStageFact } from '../src/engine-windows.mjs';
 import { NATIVE_RECEIPT_CONTRACT_V2, buildStageFact } from '../../actions-hosted-migration/independent-ci-v1/src/resident-v2/stage-fact.mjs';
 import { batchKey, headKey } from '../src/ledger.mjs';
 import { ReceiptChain } from '../src/receipts.mjs';
+import { ResidentError } from '../src/canonical.mjs';
 import { validatePolicy } from '../src/policy.mjs';
 import { rearmRequest, resumeRequest, writeOwnerRequest } from '../tools/rearm-tool.mjs';
 import { BASE, CLEAN_PROOF, HEAD, RESIDENT, SOURCE, WINDOWS_CLEAN, executorFixture, fakeCompanion, fakeEngine, notAdmitted, rawPolicy, triggerBytes } from './helpers.mjs';
@@ -22,9 +23,7 @@ test('happy path: bundle, stage 1, start, workspaces, stages 2..8 once; the same
   await f.drop(triggerBytes());
   assert.equal((await f.exec.tick()).state, 'COMPLETED');
   assert.deepEqual(stagesRun(f.engine), [1, 2, 3, 4, 5, 6, 7, 8]);
-  // The fixture's companion has no answer: stage 1 is then not the batch's first live read (PLAN-resident-draft-batch-20261123 §2
-  // item 7), so its first safe point (before the workspace) reads once more.
-  assert.deepEqual(f.companion.calls.map(c => c[0]), ['pr-head', 'bundle', 'pr-head', 'wsprep'], 'one live PR read before the reservation, one at the first safe point');
+  assert.deepEqual(f.companion.calls.map(c => c[0]), ['pr-head', 'bundle', 'wsprep'], '首个安全点沿用已核实的 PR 答复');
   assert.equal((await f.ledger.state(keyFor())).outcome, 'COMPLETED');
   assert.equal(await f.ledger.headBurned(headKey(subject())), true);
   // The same head again: the run queue has seen it, nothing is reserved (phase 2).
@@ -92,12 +91,104 @@ test('a merged PR leaves the queue before it is reserved: no bundle, no stage, n
   assert.equal((await f.exec.tick()).state, 'IDLE', 'it is not tried again');
 });
 
-test('an open PR, or no answer from the live read, runs as before', async t => {
-  for (const pull of [pr => ({ number: pr, state: 'open', headSha: HEAD }), () => null]) {
-    const f = await executorFixture(t, { companion: fakeCompanion({ pull }) });
+test('普通行等待可验证的 PR 状态，缺答或无效答复不占用批次', async t => {
+  for (const unverified of [null, { number: 884, state: 'open' }, { number: 884, state: 'closed', headSha: 'invalid' },
+    { number: 885, state: 'merged', headSha: HEAD }, { number: 884, state: 'unknown', headSha: HEAD }]) {
+    let pull = unverified;
+    const f = await executorFixture(t, { companion: fakeCompanion({ pull: () => pull }) });
     await f.drop(triggerBytes());
+    assert.equal((await f.exec.tick()).reason, 'QUEUE_PR_STATUS_UNCONFIRMED');
+    assert.equal((await f.ledger.state(keyFor())).state, 'ABSENT');
+    assert.deepEqual(f.companion.calls, [['pr-head', 884]]);
+    assert.equal(f.queue.row(884).deferUntil, f.clock() + 2 * 60_000);
+    pull = { number: 884, state: 'open', headSha: HEAD };
+    f.advance(2 * 60_000);
     assert.equal((await f.exec.tick()).state, 'COMPLETED');
   }
+});
+
+test('普通行读不到 PR 状态：2 分钟后重读', async t => {
+  const companion = fakeCompanion({ pull: () => null });
+  const f = await executorFixture(t, { companion });
+  await f.drop(triggerBytes());
+  assert.equal((await f.exec.tick()).reason, 'QUEUE_PR_STATUS_UNCONFIRMED');
+  assert.deepEqual(companion.calls, [['pr-head', 884]]);
+  f.advance(2 * 60_000);
+  assert.equal((await f.exec.tick()).state, 'DEFERRED');
+  assert.deepEqual(companion.calls, [['pr-head', 884], ['pr-head', 884]]);
+});
+
+test('普通行连续 30 分钟读不到：HALT 并写明原因', async t => {
+  const companion = fakeCompanion({ pull: () => { throw new ResidentError('PR_HEAD_TIMED_OUT'); } });
+  const f = await executorFixture(t, { companion });
+  const since = f.clock();
+  await f.drop(triggerBytes());
+  assert.equal((await f.exec.tick()).reason, 'QUEUE_PR_STATUS_UNCONFIRMED');
+  for (let minute = 2; minute < 30; minute += 2) {
+    f.advance(2 * 60_000);
+    assert.notEqual((await f.exec.tick()).state, 'HALTED', `第 ${minute} 分钟不得判停`);
+  }
+  f.advance(2 * 60_000);
+  const { state, key, failureCode } = await f.exec.tick();
+  assert.deepEqual({ state, key, failureCode }, { state: 'HALTED', key: keyFor(), failureCode: 'QUEUE_PR_HEAD_UNREADABLE' });
+  const names = await ls(path.join(f.root, 'state', 'receipts'));
+  const receipt = JSON.parse(await fs.readFile(path.join(f.root, 'state', 'receipts', names.find(name => name.endsWith('-halt.json'))), 'utf8'));
+  const { failedReads, ...facts } = receipt.body.facts;
+  assert.equal(receipt.body.failureCode, failureCode);
+  assert.ok(failedReads >= 10);
+  assert.equal(failedReads, 16, '对账答复复用时每次实际读取只计一次');
+  assert.deepEqual(facts, { since, failureCode: 'PR_HEAD_TIMED_OUT', pr: 884 });
+  assert.equal((await f.ledger.state(keyFor())).state, 'ABSENT');
+  assert.equal(await f.ledger.headBurned(headKey(subject())), false);
+});
+
+test('段内读到一次即清零，不 HALT', async t => {
+  let readable = false;
+  const companion = fakeCompanion({ pull: pr => readable ? { number: pr, state: 'open', headSha: HEAD } : null });
+  const f = await executorFixture(t, { companion });
+  await f.drop(triggerBytes());
+  for (let minute = 0; minute < 28; minute += 2) {
+    assert.equal((await f.exec.tick()).reason, 'QUEUE_PR_STATUS_UNCONFIRMED');
+    f.advance(2 * 60_000);
+  }
+  readable = true;
+  assert.equal((await f.exec.tick()).state, 'COMPLETED');
+  assert.equal((await f.ledger.state(keyFor())).outcome, 'COMPLETED');
+
+  readable = false;
+  await f.drop(triggerBytes({ pr: 885, headSha: 'c'.repeat(40) }));
+  for (let minute = 0; minute <= 28; minute += 2) {
+    assert.equal((await f.exec.tick()).reason, 'QUEUE_PR_STATUS_UNCONFIRMED');
+    f.advance(2 * 60_000);
+  }
+  assert.equal(await f.ledger.halted(), null);
+});
+
+test('普通行连续读不到但不足 10 次，不 HALT', async t => {
+  const companion = fakeCompanion({ pull: () => null });
+  const f = await executorFixture(t, { companion });
+  await f.drop(triggerBytes());
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    assert.equal((await f.exec.tick()).reason, 'QUEUE_PR_STATUS_UNCONFIRMED');
+    assert.equal(companion.calls.length, attempt);
+    if (attempt < 3) f.advance(15 * 60_000);
+  }
+  assert.equal(await f.ledger.halted(), null);
+});
+
+test('普通行读失败段遇到时钟回拨，从下次失败重新计段', async t => {
+  const companion = fakeCompanion({ pull: () => null });
+  const f = await executorFixture(t, { companion });
+  await f.drop(triggerBytes());
+  for (let minute = 0; minute <= 28; minute += 2) {
+    assert.equal((await f.exec.tick()).reason, 'QUEUE_PR_STATUS_UNCONFIRMED');
+    if (minute < 28) f.advance(2 * 60_000);
+  }
+  f.advance(-5 * 60_000);
+  assert.equal((await f.exec.tick()).state, 'IDLE');
+  f.advance(7 * 60_000);
+  assert.equal((await f.exec.tick()).reason, 'QUEUE_PR_STATUS_UNCONFIRMED');
+  assert.equal(await f.ledger.halted(), null);
 });
 
 test('stage-1 "not admitted" releases the key; the queue retries on its own back-off without spending the release cap', async t => {
@@ -351,19 +442,83 @@ test('a role probe whose child timed out after a proven cleanup is uncertain: no
   assert.equal(await w.exec.roleProbeMaintenance({ watch: { key: 'k', pr: 884, lastEnd: Number.NaN } }), null);
   assert.equal(await w.ledger.halted(), null); assert.deepEqual(w.exec.queueWatchBook.get('k').failures, 1);
 });
-test('a role probe ending without proven cleanup, busy, or with a missing outcome still HALTs', async t => {
+// Task 2edb6c2c: the endings are told apart by their proof, not by their code. Both cleanup proofs and an outcome that is absent or
+// says nothing ran and nothing was published: the role is only unknown (uncertain). BROKER_BUSY stays a HALT whatever its proof says:
+// another swap (a crashed process's leftover) holds the broker, which this probe's proofs do not cover (roleProbeRecover).
+test('a role probe ending without proven cleanup or busy still HALTs; a completed child without an outcome is uncertain', async t => {
   const endings = {
     'a process left in the tree': probeStageEnding({ receipt: { tree_cleanup_confirmed: false, tree_active_processes: 1 } }),
     'a timeout fact that claims one live process': (() => { const e = probeStageEnding(); return { ...e, proof: { ...e.proof, windowsTreeZero: false } }; })(),
     'a timeout whose runner was not read back': (() => { const e = probeStageEnding(); return { ...e, proof: { ...e.proof, serviceOriginalStopped: false } }; })(),
     'the broker busy with the original restored': probeStageEnding({ broker: { ok: false, code: 'BROKER_BUSY', started: false, startCallIssued: false, helperPid: null, stoppedInTime: false } }),
+  };
+  const uncertain = {
     'a completed child without an outcome': probeStageEnding({ receipt: { state: 'FIXED_CHILD_COMPLETED', failure_code: null, node_exit_code: 0, timed_out: false } }),
   };
   assert.deepEqual([endings['the broker busy with the original restored'].code, endings['the broker busy with the original restored'].proof], ['BROKER_BUSY', { windowsTreeZero: true, serviceOriginalStopped: true }]);
-  assert.equal(endings['a completed child without an outcome'].code, 'STAGE_OUTCOME_MISSING');
+  assert.deepEqual([uncertain['a completed child without an outcome'].code, uncertain['a completed child without an outcome'].proof, uncertain['a completed child without an outcome'].outcome],
+    ['STAGE_OUTCOME_MISSING', { windowsTreeZero: true, serviceOriginalStopped: true }, null]);
   for (const [name, ending] of Object.entries(endings)) {
     const f = await executorFixture(t);
     f.engine.runRoleProbe = async () => ending;
+    assert.equal((await f.exec.tick()).state, 'HALTED', name);
+    assert.equal((await f.ledger.halted()).value.code, 'ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED', name);
+  }
+  for (const [name, ending] of Object.entries(uncertain)) {
+    const f = await executorFixture(t);
+    f.engine.runRoleProbe = async () => ending;
+    f.exec.roleProbeMode = 'STANDBY';
+    assert.notEqual((await f.exec.tick()).state, 'HALTED', name);
+    assert.equal(await f.ledger.halted(), null, name);
+    const [result] = await f.receipts.latest(['role-probe-result'], 1);
+    assert.deepEqual(result.value.body.fact, { result: 'uncertain', code: 'ROLE_PROBE_UNCERTAIN' }, name);
+    assert.equal(f.exec.roleProbeMode, 'STANDBY', name);
+  }
+});
+// Field 2026-11-30 19:28:40 (DESK, task 2edb6c2c, PLAN-resident-halt-20261201 §1): the probe's child could not read the CI connection
+// record (CI_CONNECTION_RECORD_REFUSED, very likely a 10 s PowerShell ACL check under load), wrote no role fact, and the ending was
+// STAGE_OUTCOME_MISSING with both cleanup proofs. Nothing ran on and nothing was published; only the role was unknown. It HALTed for
+// an Owner re-arm and froze the self-pull and the in-place upgrade with it.
+const FIELD_ENDING = (o = {}) => ({ ok: false, code: 'STAGE_OUTCOME_MISSING', proof: { windowsTreeZero: true, serviceOriginalStopped: true },
+  outcome: { status: 'BLOCKED', reason: 'CI_CONNECTION_RECORD_REFUSED', sideEffects: 0, mayHavePublished: false }, roleProbe: null, ...o });
+test('task 2edb6c2c: a probe refused its CI connection record after a proven cleanup is uncertain, never a HALT; the next answer clears it', async t => {
+  const f = await executorFixture(t); let answer = FIELD_ENDING(), calls = 0;
+  f.engine.runRoleProbe = async () => { calls++; return answer; };
+  f.exec.roleProbeMode = 'STANDBY';
+  assert.notEqual((await f.exec.tick()).state, 'HALTED');
+  assert.equal(await f.ledger.halted(), null);
+  assert.equal(calls, 1);
+  const [result] = await f.receipts.latest(['role-probe-result'], 1);
+  assert.deepEqual(result.value.body.fact, { result: 'uncertain', code: 'ROLE_PROBE_UNCERTAIN' });
+  // which uncertain ending it was, in codes only
+  assert.deepEqual(result.value.body.ending, { failureCode: 'STAGE_OUTCOME_MISSING', outcomeReason: 'CI_CONNECTION_RECORD_REFUSED' });
+  assert.equal(f.exec.roleProbeMode, 'STANDBY');
+  assert.equal(f.exec.roleProbe.snapshot().failures, 1);
+  // backed off like any uncertain answer; the next probe answers not-held and the role book's count is back to zero
+  answer = probeResult({ result: 'not-held', code: 'ROLE_PROBE_NOT_HELD' });
+  f.advance(60_000); assert.notEqual((await f.exec.tick()).state, 'HALTED');
+  assert.equal(calls, 2);
+  assert.equal(f.exec.roleProbe.snapshot().failures, 0);
+  assert.equal(f.exec.roleProbeMode, 'STANDBY');
+  assert.equal(await f.ledger.halted(), null);
+  assert.equal((await f.ledger.keys()).length, 0);
+});
+// The guard is not loosened: an unproven cleanup, an outcome that may have published or ran something, or an engine that threw (no proof
+// at all) still HALTs, before and after task 2edb6c2c.
+test('task 2edb6c2c: the field ending without either proof, with a side effect or a possible publication, or a throw still HALTs', async t => {
+  const endings = {
+    'the tree not proven zero': () => FIELD_ENDING({ proof: { windowsTreeZero: false, serviceOriginalStopped: true } }),
+    'the original runner not read back stopped': () => FIELD_ENDING({ proof: { windowsTreeZero: true, serviceOriginalStopped: false } }),
+    'an outcome that may have published': () => FIELD_ENDING({ outcome: { status: 'BLOCKED', reason: 'CI_CONNECTION_RECORD_REFUSED', sideEffects: 0, mayHavePublished: true } }),
+    'an outcome with a side effect': () => FIELD_ENDING({ outcome: { status: 'BLOCKED', reason: 'CI_CONNECTION_RECORD_REFUSED', sideEffects: 1, mayHavePublished: false } }),
+    'an outcome without its side-effect count': () => FIELD_ENDING({ outcome: { status: 'BLOCKED', reason: 'CI_CONNECTION_RECORD_REFUSED', mayHavePublished: false } }),
+    'no proof at all': () => FIELD_ENDING({ proof: null }),
+    'the engine threw': () => { throw Object.assign(new Error('x'), { code: 'STAGE_OUTCOME_MISSING' }); },
+  };
+  for (const [name, ending] of Object.entries(endings)) {
+    const f = await executorFixture(t);
+    f.engine.runRoleProbe = async () => ending();
+    f.exec.roleProbeMode = 'STANDBY';
     assert.equal((await f.exec.tick()).state, 'HALTED', name);
     assert.equal((await f.ledger.halted()).value.code, 'ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED', name);
   }
@@ -386,9 +541,9 @@ test('a role probe the engine threw on HALTs with the thrown code in facts.engin
     assert.equal((await g.ledger.halted()).value.facts.engineError, 'ENGINE_THREW');
   }
 });
-test('a role probe answered ok with a FAILED outcome HALTs with the outcome, the proof and the fact flag in facts', async t => {
+test('a role probe answered ok with a FAILED outcome that may have published HALTs with the outcome, the proof and the fact flag in facts', async t => {
   const f = await executorFixture(t);
-  f.engine.runRoleProbe = async () => probeResult(undefined, { outcome: { status: 'FAILED', reason: 'CI_CREDENTIAL_REFUSED', sideEffects: 0, mayHavePublished: false } });
+  f.engine.runRoleProbe = async () => probeResult(undefined, { outcome: { status: 'FAILED', reason: 'CI_CREDENTIAL_REFUSED', sideEffects: 0, mayHavePublished: true } });
   assert.equal((await f.exec.tick()).state, 'HALTED');
   const halt = (await f.ledger.halted()).value;
   assert.equal(halt.code, 'ROLE_PROBE_CLEANUP_OR_FACT_UNCONFIRMED');

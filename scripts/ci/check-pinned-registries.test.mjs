@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CHECK_IDS, GENERATED, COMPONENTS_FIX, checkAll, exitCode, render, resolveBase } from './check-pinned-registries.mjs';
-import { PINNED_REGISTRY_PATHS, globToRegExp } from './ci-required-selection.mjs';
+import { APP_DEPS_MARKER, PINNED_REGISTRY_PATHS, globToRegExp } from './ci-required-selection.mjs';
 import { SOURCE_FILE, sourceClosure } from './clued-merge-reconcile-source.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), repo = path.resolve(here, '../..');
@@ -47,12 +47,11 @@ test('the single generated-file list must parse and tampering fails', async t =>
 });
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const commit = (dir, message) => { git(dir, 'add', '-A'); git(dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', message); };
-const cli = (root, ...args) => spawnSync(process.execPath, [CLI, '--root', root, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '' } });
+// The copies never have node_modules, so the job's own app-dependency marker must not leak in (it turns "could not check" into MISSING).
+const cli = (root, ...args) => spawnSync(process.execPath, [CLI, '--root', root, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', [APP_DEPS_MARKER]: '' } });
 // The checks that need no installed dependencies; pdf-cmaps and imprint-rules are "could not check" without npm ci.
-const NO_DEPS = ['r9', 'reconcile', 'components', 'agent-contract', 'plugin'].flatMap((id) => ['--only', id]);
+const NO_DEPS = ['reconcile', 'components', 'agent-contract', 'plugin'].flatMap((id) => ['--only', id]);
 const matches = (file) => PINNED_REGISTRY_PATHS.some((p) => globToRegExp(p).test(file));
-
-const R9 = 'scripts/ci/merge-admission-r9-source.json';
 const cleanup = (dir) => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 
 function unpackFixture(tar, dir, executable = 'tar') {
@@ -112,12 +111,8 @@ function registeredCopy() {
 }
 test.after(() => { if (shared !== null) cleanup(shared); });
 
-test('every file the R9 and reconcile registries pin is covered by the selection patterns', () => {
-  const r9 = JSON.parse(fs.readFileSync(path.join(repo, R9), 'utf8'));
-  const pinned = new Set([R9, r9.publisher_role.workflow_path, r9.admission_source.script_path, r9.admission_source.workflow_path,
-    r9.admission_source.reverify_workflow_path, r9.admission_source.policy_path,
-    'scripts/ci/clued-gated-proof-profiles.json', 'scripts/ci/clued-gated-proof-role-specs.json',
-    ...r9.natural_producers.flatMap((d) => Object.keys(d.source_blobs)), ...sourceClosure(repo), SOURCE_FILE]);
+test('every file the reconcile registry pins is covered by the selection patterns', () => {
+  const pinned = new Set([...sourceClosure(repo), SOURCE_FILE]);
   for (const file of pinned) assert.ok(matches(file), `${file} is pinned by a registry but selects no pinned-registries check`);
 });
 
@@ -126,26 +121,15 @@ test('an up to date tree passes', () => {
   try {
     const r = cli(dir, '--base', 'HEAD', ...NO_DEPS);
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /ok\s+r9/); assert.match(r.stdout, /ok\s+reconcile/); assert.match(r.stdout, /ok\s+components/);
+    assert.match(r.stdout, /ok\s+reconcile/); assert.match(r.stdout, /ok\s+components/);
     assert.match(r.stdout, /ok\s+agent-contract/); assert.match(r.stdout, /ok\s+plugin/);
     assert.match(r.stdout, /all pinned registries are up to date/);
   } finally { /* the shared copy is reset by the next test */ }
 });
 
-test('the R9 registration still requires its own historical pins', () => {
-  const dir = registeredCopy();
-  fs.appendFileSync(path.join(dir, 'scripts/ci/merge-admission-source-producer.mjs'), '\n// changed after registration\n');
-  const before = cli(dir, '--base', 'HEAD', ...NO_DEPS);
-  assert.equal(before.status, 1, before.stdout + before.stderr);
-  assert.match(before.stdout, /STALE\s+r9/);
-  assert.match(before.stdout, /regenerate: node scripts\/ci\/merge-admission-r9-reregister\.mjs --write --base HEAD/);
-  assert.match(before.stdout, /ok\s+reconcile/);
-  assert.match(before.stdout, /1 registry is stale/);
-  const fix = spawnSync(process.execPath, ['scripts/ci/merge-admission-r9-reregister.mjs', '--write', '--base', 'HEAD'],
-    { cwd: dir, encoding: 'utf8' });
-  assert.equal(fix.status, 0, fix.stdout + fix.stderr);
-  const after = cli(dir, '--base', 'HEAD', ...NO_DEPS);
-  assert.equal(after.status, 0, after.stdout + after.stderr);
+test('R9 已退役：CHECK_IDS 不含 r9，checkAll 不再加载 reregister', async () => {
+  assert.equal(CHECK_IDS.includes('r9'), false);
+  assert.equal(fs.existsSync(path.join(repo, 'scripts/ci/merge-admission-r9-source.json')), false);
 });
 
 test('a stored closure table cannot pass the registration check', () => {
@@ -179,8 +163,8 @@ test('a stale component manifest is reported with the integration command; a sto
 test('an unusable base is "could not check", not a pass; under GitHub Actions it only warns', async () => {
   const dir = registeredCopy();
   try {
-    const report = await checkAll({ root: dir, base: 'no-such-ref', only: ['r9', 'components'], env: {} });
-    assert.equal(byId(report, 'r9').status, 'unchecked'); assert.equal(byId(report, 'components').status, 'unchecked');
+    const report = await checkAll({ root: dir, base: 'no-such-ref', only: ['components'], env: {} });
+    assert.equal(byId(report, 'components').status, 'unchecked');
     assert.equal(exitCode(report.results, {}), 2);
     assert.equal(exitCode(report.results, { GITHUB_ACTIONS: 'true' }), 0);
     assert.equal(exitCode([{ status: 'stale' }, { status: 'unchecked' }], { GITHUB_ACTIONS: 'true' }), 1, 'stale always fails');
@@ -188,10 +172,10 @@ test('an unusable base is "could not check", not a pass; under GitHub Actions it
   } finally { /* the shared copy is reset by the next test */ }
 });
 
-test('resolveBase prefers an explicit value, then CI_BASE_SHA, then CLUED_R9_BASE, ignoring all zeros', () => {
+test('resolveBase prefers an explicit value, then CI_BASE_SHA, ignoring all zeros', () => {
   assert.equal(resolveBase(repo, 'abc', { CI_BASE_SHA: 'def' }), 'abc');
-  assert.equal(resolveBase(repo, null, { CI_BASE_SHA: 'def', CLUED_R9_BASE: 'x' }), 'def');
-  assert.equal(resolveBase(repo, null, { CI_BASE_SHA: '0000', CLUED_R9_BASE: 'x' }), 'x');
+  assert.equal(resolveBase(repo, null, { CI_BASE_SHA: 'def' }), 'def');
+  assert.equal(resolveBase(repo, null, { CI_BASE_SHA: '0000' }), null);
   assert.equal(resolveBase(repo, null, {}, () => []), null);
 });
 

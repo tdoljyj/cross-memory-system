@@ -3,13 +3,16 @@ import test from 'node:test';
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import {SUITES,selectSuites} from './ci-required-selection.mjs';
-import {parseWorkflowProfiles,workflowBlob,REQUIRED_TESTS_SOURCE} from './clued-workflow-profile.mjs';
+import {workflowBlob,REQUIRED_TESTS_SOURCE} from './clued-workflow-profile.mjs';
+import {prEraRequiredTestsEntry} from './fixtures/retired-gated-proof-catalogue.mjs';
 import {qualifiedCI,qualifyPrimary} from './clued-gated-proof.mjs';
 import {COMPONENT_VERSION,readRequiredApplicability,inspectRequiredApplicability,REQUIRED_SELECTOR_SOURCE} from './clued-required-applicability.mjs';
 
 const H='a'.repeat(40),B='b'.repeat(40),M='c'.repeat(40),repository='o/r',prNumber=17,runId=777,runAttempt=2;
 assert.match(COMPONENT_VERSION,/^\d+\.\d+\.\d+$/);
-const profile=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))).workflows[REQUIRED_TESTS_SOURCE.file];
+// 丁′ (Decision 3ba39ac0): the required-tests workflow has no PR run and no live catalogue entry (task b89cb5ae); the compound
+// Source this qualifier reads is its last PR-era entry.
+const profile=prEraRequiredTestsEntry(REQUIRED_TESTS_SOURCE.file).profile;
 const selector=fs.readFileSync(new URL('./ci-required-selection.mjs',import.meta.url));
 test('the selector identity comes from the sibling file bytes',()=>{
   const source=fs.readFileSync(new URL('./clued-required-applicability.mjs',import.meta.url),'utf8');
@@ -20,12 +23,13 @@ test('the selector identity comes from the sibling file bytes',()=>{
 const gateScript=Buffer.from('public trusted gate fixture, not a credential');
 const copy=value=>structuredClone(value),hash=x=>createHash('sha256').update(x).digest('hex');
 const step=(name,conclusion='success')=>({name,status:'completed',conclusion});
+const nonMigrationPath='docs/safe-change.md';
 function jobs(){return [{id:101,run_id:runId,run_attempt:runAttempt,name:'admission-gate',status:'completed',conclusion:'success',labels:['self-hosted']},
   ...profile.routes.map((r,i)=>({id:102+i,run_id:runId,run_attempt:runAttempt,name:r.name,status:'completed',conclusion:'success',labels:['self-hosted'],
     steps:[...Object.entries(r.required_steps).flatMap(([name,n])=>Array.from({length:n},()=>step(name,
       r.job_id==='migration-verify'&&name!=='Select suites'?'skipped':'success'))),...(r.job_id==='migration-verify'?[step('Not affected')]:[])]}))];}
 const content=(path,bytes)=>({type:'file',path,sha:workflowBlob(bytes.toString('utf8')),encoding:'base64',size:bytes.length,content:bytes.toString('base64')});
-function fixture(files=[{filename:'scripts/ci/safe-change.mjs',status:'modified'}]) {
+function fixture(files=[{filename:nonMigrationPath,status:'modified'}]) {
   const calls=[],requestKey=Object.freeze({}),nativeJobs=jobs();
   const pr={number:prNumber,state:'open',head:{sha:H,repo:{full_name:repository}},base:{sha:B,ref:'main',repo:{full_name:repository,default_branch:'main'}},commits:1,changed_files:files.length};
   const run={id:runId,run_attempt:runAttempt,path:REQUIRED_TESTS_SOURCE.file,event:'pull_request',head_sha:H,
@@ -55,7 +59,7 @@ test('live issuer independently closes native diff, actual gate base and exact b
   const f=fixture(),token=await readRequiredApplicability(f.options());assert.ok(token);
   assert.deepEqual(Object.keys(token),[]);
   const e=inspectRequiredApplicability(token,f.expected);assert.ok(e);assert.ok(Object.isFrozen(e));assert.ok(Object.isFrozen(e.changed_paths));
-  assert.deepEqual(e.changed_paths,['scripts/ci/safe-change.mjs']);assert.equal(e.base_sha,B);assert.equal(e.merge_base_sha,M);
+  assert.deepEqual(e.changed_paths,[nonMigrationPath]);assert.equal(e.base_sha,B);assert.equal(e.merge_base_sha,M);
   assert.equal(e.selector_blob,REQUIRED_SELECTOR_SOURCE.blob);assert.equal(e.selector_sha256,hash(selector));
   assert.equal(e.scope,'migration-verify:not_applicable');assert.equal(e.execution_authority,false);assert.equal(e.source_authority,false);
   assert.equal(e.gate_log_sha256,hash(f.gateLog.text));
@@ -101,6 +105,7 @@ test('the migration and select-all paths of the selector deny no-op qualificatio
     'apps/clued-cloud/scripts/migration-ledger.mjs','apps/clued-cloud/scripts/production-release-baseline.json',
     'apps/clued-cloud/tests/production-schema-drift.test.mjs','apps/clued-cloud/package.json','apps/clued-cloud/package-lock.json',
     'scripts/ci/ci-required-selection.mjs','scripts/ci/ci-known-failures.json','scripts/ci/ci-test-failures-reporter.mjs',
+    'scripts/ci/safe-change.mjs','scripts/ci/clued-push-reuse.mjs',
     '.github/workflows/clued-required-tests.yml','.github/actions/something/action.yml'];
   for(const path of examples){
     assert.deepEqual(selectSuites('migration-verify',[path]).suites,['production-schema']);

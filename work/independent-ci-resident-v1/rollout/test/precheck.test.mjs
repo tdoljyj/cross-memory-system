@@ -14,6 +14,7 @@ import { trainNodesView } from '../../src/train.mjs';
 import { trainFacts } from '../../../actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-facts.mjs';
 
 const RESIDENT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const ARCHIVE_IMPORT = fileURLToPath(new URL('./fixtures/archive-import.py', import.meta.url));
 const T = Date.parse('2026-11-01T08:00:00.000Z');
 const TOOL = 'linux/upgrade-v1/bin/clued-ci-upgrade-linux';
 const SIGNER = 'linux/upgrade-v1/bin/clued-ci-sign-qualification-v2.mjs';
@@ -204,6 +205,74 @@ test('precheck: Linux facts that say the live tree is not the current generation
   // not at rest (a staged generation): the upgrader's to finish or roll back, never "reinstall"
   await writeFacts(root, { liveMatchesCurrent: false, staged: { opId: '33333333-3333-4333-8333-333333333333', generation: 2 } });
   assert.notEqual((await run()).code, 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION');
+});
+
+test('调试首装的归档交接完成后，伴随账户发布的 Linux 事实可直接通过正式包预检', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await tempDir(t, 'clued-handoff-');
+  const linux = { [TOOL]: await fs.readFile(path.join(RESIDENT, 'linux', 'bin', 'clued-ci-upgrade-linux')) };
+  const base = await pkgWithCopy(path.join(dir, 'n1'), 'n1', { linux });
+  const next = await pkgWithCopy(path.join(dir, 'n2'), 'n2', { linux });
+  const root = await node(t, base);
+  // 从真实注册程序生成的归档任务取出导入后的命令，只执行参数构造，不接触 WSL 或任务计划程序。
+  const ps = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference = 'Stop'
+    Add-Type -Path $env:REGISTRAR_SOURCE -ReferencedAssemblies System.dll,System.Core.dll,System.Web.Extensions.dll
+    $distro = 'CluedResident-Linux'
+    $program = [RegistrarCore]::ImportScript($distro, 'D:\\fixture\\ext4.vhdx', 0, ('a' * 64))
+    $ast = [Management.Automation.Language.Parser]::ParseInput($program, [ref]$null, [ref]$null)
+    $probe = @($ast.FindAll({param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Invoke-IW' -and $n.CommandElements[1].Value -ceq 'probe'}, $true))
+    if ($probe.Count -ne 1) { throw 'IMPORT_PROBE_NOT_ONE' }
+    function Invoke-IW($phase, $arguments, $ms) { ConvertTo-Json -Compress -InputObject $arguments }
+    & ([scriptblock]::Create($probe[0].Extent.Text))`], {
+    env: { ...process.env, REGISTRAR_SOURCE: path.join(RESIDENT, 'windows', 'CompanionTaskRegistrar.cs') }, encoding: 'utf8', windowsHide: true,
+  });
+  assert.equal(ps.status, 0, ps.stderr);
+  const result = spawnSync('python', ['-I', '-B', ARCHIVE_IMPORT, dir, base.dir, root, ps.stdout.trim()], {
+    encoding: 'utf8', windowsHide: true,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const { before, after } = JSON.parse(result.stdout);
+  const check = async facts => {
+    await writeFacts(root, facts);
+    return precheck({ root, pkgDir: next.dir, pkgSha: next.sha, acceptance: DECISION, clock: () => T });
+  };
+  assert.equal((await check(before)).code, 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION');
+  const verdict = await check(after);
+  assert.equal(verdict.status, 'PRECHECK_PASS', JSON.stringify(verdict));
+  assert.deepEqual(after, { ...before, liveMatchesCurrent: true });
+  assert.deepEqual([verdict.plan.fromGeneration, verdict.plan.toGeneration], [1, 2]);
+});
+
+function findArchiveBash(gitExecPath, programFiles) {
+  return spawnSync('python', ['-I', '-B', '-X', 'utf8', ARCHIVE_IMPORT, '--find-git-bash', gitExecPath, programFiles], {
+    encoding: 'utf8', windowsHide: true,
+  });
+}
+
+test('归档夹具在 MinGit 无 Bash 时回退到完整 Git', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await tempDir(t, 'clued-handoff-mingit-');
+  const gitExecPath = path.join(dir, 'MinGit', 'mingw64', 'libexec', 'git-core');
+  const programFiles = path.join(dir, 'ProgramFiles');
+  const fallback = path.join(programFiles, 'Git', 'bin', 'bash.exe');
+  await fs.mkdir(gitExecPath, { recursive: true });
+  await fs.mkdir(path.dirname(fallback), { recursive: true });
+  await fs.writeFile(fallback, '');
+  const result = findArchiveBash(gitExecPath, programFiles);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), fallback);
+});
+
+test('归档夹具在 Bash 候选均缺失时明确报错', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await tempDir(t, 'clued-handoff-no-bash-');
+  const gitExecPath = path.join(dir, 'MinGit', 'mingw64', 'libexec', 'git-core');
+  const programFiles = path.join(dir, 'ProgramFiles');
+  await fs.mkdir(gitExecPath, { recursive: true });
+  const result = findArchiveBash(gitExecPath, programFiles);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, /FileNotFoundError:.*bash\.exe/);
+  for (const root of [path.join(dir, 'MinGit'), path.join(programFiles, 'Git')]) {
+    for (const bin of [path.join('usr', 'bin'), 'bin']) assert.ok(result.stderr.includes(path.join(root, bin, 'bash.exe')), result.stderr);
+  }
 });
 
 test('precheck: the frozen Linux upgrade tool, signer and tool manifest must be the installed package\'s and the node\'s', async t => {

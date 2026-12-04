@@ -60,10 +60,13 @@ import { CLOSURE, PREPARE_RECORD, RESIDENT, universalFilesSha256 } from './facts
 import { PIN_FILES, RECORD_FILES, Refused, TRUSTED_SOURCE, companionCopy, nodeInputs, safeRel } from './ports.mjs';
 import { pyCanonical, pyDumps, pyEqual, pyLoads } from './pyjson.mjs';
 import { extractTar, readTar } from './tar.mjs';
-import { BUNDLE_NAME, MANIFEST_NAME, UNIVERSAL_CONTRACT, VERSION, bundleHeads } from './universal.mjs';
+import { BUNDLE_NAME, MANIFEST_NAME, UNIVERSAL_CONTRACT, VERSION, bundleHeads, tagOf } from './universal.mjs';
+import { packageGenerationOf } from '../../src/selfcheck.mjs';
+import { fleetInstallIdentity } from '../../src/fleet-delivery-evidence.mjs';
 import { defaultWslConfigPath, wslCapacityOfArchive } from './wsl-capacity.mjs';
 
 export const ACCEPTANCE_CONTRACT = 'clued.independent-ci.fleet-node-acceptance/1';
+export const DEBUG_INPUT_CONTRACT = 'clued.independent-ci.fleet-debug-input/1';
 export const PLAN_CONTRACT = 'clued.independent-ci.fleet-node-install-plan/1';
 export const CONFIG_CONTRACT = 'clued.independent-ci.reinstall-config/1';
 export const DEFAULT_ROOT = 'C:\\ProgramData\\CluedIndependentCI\\resident';
@@ -76,7 +79,7 @@ export const FLEET_REF_KEYS = Object.freeze(['sourceAcceptanceRef', 'hostQualifi
   'ownerPackageAcceptanceRef', 'installationReceiptRef', 'ownerDecisionRef', 'ownerReceiptRef']);
 export const FORMAL_ROLES = Object.freeze(['gitleaks', 'trivy', 'contract-placement']);
 // The modules of this directory that run before the archive is extracted: they must be the archive's bytes.
-export const OWN_MODULES = Object.freeze(['install.mjs', 'facts.mjs', 'fetch.mjs', 'ports.mjs', 'pyjson.mjs', 'tar.mjs', 'universal.mjs', 'wsl-capacity.mjs']);
+export const OWN_MODULES = Object.freeze(['install.mjs', 'facts.mjs', 'fetch.mjs', 'ports.mjs', 'pyjson.mjs', 'tar.mjs', 'universal.mjs', 'wsl-capacity.mjs', 'delivery-preflight.mjs']);
 export const LINUX_TIMEOUT_SECONDS = Object.freeze({ A: 1800, B: 7200 });
 export const LINUX_SCRIPTS = Object.freeze({ A: 'A.sh', B: 'B.sh', BResume: 'B-resume.sh' });
 const TOOLCHAIN_NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node';
@@ -95,6 +98,22 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 const need = (ok, code, detail) => { if (!ok) throw new Refused(code, detail); };
 const exact = (o, keys) => o !== null && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length === keys.length && keys.every(k => Object.hasOwn(o, k));
 const jsonOf = b => JSON.parse(Buffer.from(b).toString('utf8').replace(/^\uFEFF/, ''));
+
+// The same target rule as Get-FleetCompanionWslDirectory. A debug reinstall
+// may carry the location of an imported disk across cleanup and preparation.
+function companionWslDirectory(record, sid, distribution, code = 'NODE_COMPANION_WSL_RECORD_REFUSED', allowImported = false) {
+  const target = typeof record?.target === 'string'
+    ? /^([A-Z]:(?:\\(?!\.\.)[A-Za-z0-9._-]{0,63}[A-Za-z0-9_-]){1,7})\\ext4\.vhdx$/.exec(record.target)
+    : null;
+  const imported = allowImported && record?.stage === 'imported' && record.imported === true
+    && typeof record.archiveSha256 === 'string' && /^[a-f0-9]{64}$/.test(record.archiveSha256);
+  need(record?.contract === 'clued.independent-ci.companion-wsl/1' && (record.stage === 'qualified' || imported)
+    && record.companionSid === sid && USER_SID.test(sid) && typeof distribution === 'string'
+    && distribution.length > 0 && record.distro === distribution && target, code, 'companionWsl');
+  return target[1];
+}
+
+const readPreservedCompanionWsl = async file => file ? jsonOf(await fs.readFile(file))?.companionWsl ?? null : null;
 
 // ---------------------------------------------------------------- the acceptance file
 // The acceptance file (sections 2, 6): repository and ciSourceManifestSha256 are what the Owner accepts (the Source the train compares);
@@ -128,6 +147,16 @@ export function validateAcceptance(a, now = Date.now(), { draft = false, require
   return a;
 }
 
+function validateInstallInput(input, now, { debug = false, draft = false } = {}) {
+  if (!debug) return validateAcceptance(input, now, { draft });
+  need(input?.contract === DEBUG_INPUT_CONTRACT && typeof input.commit === 'string' &&
+    input.version === 'debug-' + input.commit.slice(0, 12), 'FLEET_DEBUG_INPUT_REFUSED');
+  const { zeroNodeConsent, ...acceptance } = input;
+  need(!Object.hasOwn(input, 'zeroNodeConsent') || typeof zeroNodeConsent === 'boolean', 'FLEET_DEBUG_INPUT_REFUSED');
+  validateAcceptance({ ...acceptance, contract: ACCEPTANCE_CONTRACT }, now, { draft });
+  return input;
+}
+
 // ---------------------------------------------------------------- stage 1: the archive
 export function readArchive(bytes, artifactSha256, acceptance) {
   need(HEX64.test(artifactSha256 ?? '') && artifactSha256 === acceptance.archive_sha256, 'FLEET_ARTIFACT_SHA_NOT_THE_ACCEPTED');
@@ -145,7 +174,13 @@ export function readArchive(bytes, artifactSha256, acceptance) {
     need(f && f.sha256 === sha(e.data) && f.bytes === e.data.length, 'FLEET_ARCHIVE_NOT_ITS_MANIFEST', e.path);
   }
   need(universal.version === acceptance.version && universal.commit === acceptance.commit, 'FLEET_ARCHIVE_NOT_THE_ACCEPTED', { version: universal.version, commit: universal.commit });
-  return { entries, universal };
+  const packageGeneration = packageGenerationOf(universal.version);
+  if (packageGeneration !== null) need(universal.releaseTag === tagOf(universal.version), 'FLEET_ARCHIVE_NOT_THE_ACCEPTED', { releaseTag: universal.releaseTag });
+  const installedPackage = packageGeneration !== null && HEX64.test(acceptance.ciSourceManifestSha256 ?? '') ? {
+    packageGeneration, version: universal.version, releaseTag: universal.releaseTag, commit: universal.commit,
+    archiveSha256: artifactSha256, ciSourceManifestSha256: acceptance.ciSourceManifestSha256,
+  } : null;
+  return { entries, universal, installedPackage };
 }
 
 // ---------------------------------------------------------------- stage 2: the node, read-only
@@ -157,10 +192,9 @@ export async function readNode({ root, now = Date.now() }) {
   const at = (...p) => path.join(root, ...p);
   const receiptBytes = await readOrNull(at('install', 'install-receipt.json'));
   need(receiptBytes !== null, 'NODE_HAS_NO_INSTALL_FIRST_INSTALL_PATH', 'no install\\install-receipt.json: prepareInstall takes its first-install branch (readFreshNode)');
-  const receipt = jsonOf(receiptBytes);
-  const current = jsonOf(await fs.readFile(at('upgrade', 'current.json')));
-  need(HEX64.test(current?.packageManifestSha256 ?? '') && current.packageManifestSha256 === receipt.packageManifestSha256 && current.installReceiptSha256 === sha(receiptBytes),
-    'NODE_RECEIPT_NOT_THE_CURRENT_GENERATION');
+  const identity = fleetInstallIdentity(receiptBytes, await fs.readFile(at('upgrade', 'current.json')));
+  need(identity !== null, 'NODE_RECEIPT_NOT_THE_CURRENT_GENERATION');
+  const { receipt, current } = identity;
   // the installed record: its manifest's hashes and the receipt's
   const raw = Object.fromEntries(await Promise.all(RECORD_FILES.map(async n => [n, await fs.readFile(at('record', n))])));
   const rm = jsonOf(raw['record-manifest.json']);
@@ -201,10 +235,7 @@ export async function readNode({ root, now = Date.now() }) {
       for (const n of kept) { cwBytes = await readOrNull(path.join(parent, n, 'install', 'companion-wsl.json')); if (cwBytes !== null) break; }
     }
     need(cwBytes !== null, 'NODE_COMPANION_WSL_RECORD_REFUSED', 'no install\companion-wsl.json, live or kept');
-    const cw = jsonOf(cwBytes);
-    const target = typeof cw?.target === 'string' && cw.target.endsWith('\\ext4.vhdx') ? cw.target.slice(0, -'\\ext4.vhdx'.length) : null;
-    need(cw?.contract === 'clued.independent-ci.companion-wsl/1' && cw.companionSid === ca.companionSid && cw.distro === policy?.linux?.distribution && cw.stage === 'qualified'
-      && /^[A-Z]:\\(?:[A-Za-z0-9._-]{1,64}\\){0,6}[A-Za-z0-9._-]{1,64}$/.test(target ?? ''), 'NODE_COMPANION_WSL_RECORD_REFUSED');
+    const target = companionWslDirectory(jsonOf(cwBytes), ca.companionSid, policy?.linux?.distribution);
     companionAccount = { companionSid: ca.companionSid, operatorSid: ca.operatorSid, wslVhdxDirectory: target };
   }
   // the Linux half, from its own record: the companion's version facts (a settled generation, at most an hour old) and roles-v3 copy.
@@ -502,14 +533,75 @@ export function runCommandOf(launcher, launcherSha256) {
 // ---------------------------------------------------------------- prepare
 // One command for every node (section 8): with install\install-receipt.json the reinstall (readNode); without it the first install
 // (readFreshNode: this machine's own facts, the version's first-install kit; the same package, Linux and launcher steps after it).
+async function readBrokerCiObservation(root, node, now) {
+  const file = path.join(root, 'state', 'connection-renewal.json');
+  try {
+    const st = await fs.lstat(file);
+    if (!st.isFile() || st.nlink !== 1 || st.size > 65_536) return null;
+    const book = jsonOf(await fs.readFile(file)), lane = book.lanes?.ci;
+    if (book.pending?.kind === 'ci' || lane?.waiting !== false || lane.code !== null ||
+        !HEX64.test(lane.source ?? '') || !UUID.test(lane.bindingId ?? '') ||
+        lane.bindingId === node.inst.ciPrincipalBindingId || !Number.isSafeInteger(lane.at) ||
+        lane.at > now || now - lane.at > 25 * 3600_000 || !(Date.parse(lane.expiresAt) > now)) return null;
+    const publicFacts = { at: lane.at, source: lane.source, bindingId: lane.bindingId, expiresAt: lane.expiresAt };
+    return { state: 'observed', receiptSha256: node.current.installReceiptSha256, bindingId: lane.bindingId,
+      observationSha256: sha(Buffer.from(JSON.stringify(publicFacts))) };
+  } catch { return null; }
+}
+
+async function readVisibleCiConnection({ root, node, now }) {
+  // The old resident's read-only state already relays the Broker's confirmed Binding.
+  // It never carries the private record's digest or generation; the elevated gate pins both.
+  const observation = await readBrokerCiObservation(root, node, now);
+  if (observation) return observation;
+  const file = path.join(path.dirname(root), 'secrets', 'ci-admission.connection.json');
+  let handle;
+  try {
+    const named = await fs.lstat(file);
+    need(named.isFile() && named.nlink === 1 && named.size <= 4096, 'CI_CONNECTION_RECORD_REFUSED');
+    handle = await fs.open(file, 'r');
+    const opened = await handle.stat();
+    need(opened.ino === named.ino && opened.dev === named.dev && opened.nlink === 1 && opened.size === named.size, 'CI_CONNECTION_RECORD_REFUSED');
+    const bytes = Buffer.alloc(opened.size);
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+    const after = await handle.stat();
+    need(bytesRead === bytes.length && opened.size === after.size && opened.mtimeMs === after.mtimeMs, 'CI_CONNECTION_RECORD_REFUSED');
+    const record = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
+    need(record.contract === 'clued.independent-ci.ci-connection/1' && record.baseNodeIdentitySha256 === node.receipt.nodeIdentitySha256 &&
+      Buffer.from(pyCanonical(record)).equals(bytes), 'CI_CONNECTION_RECORD_REFUSED');
+    return { state: 'current', receiptSha256: node.current.installReceiptSha256, recordSha256: sha(bytes),
+      bindingId: record.bindingId, bindingGeneration: record.bindingGeneration, rebindReceiptId: record.rebindReceiptId };
+  } catch (error) {
+    if (error?.code === 'ENOENT' && handle === undefined) return { state: 'absent' };
+    return { state: 'unknown', reason: 'CI_CONNECTION_RECORD_REFUSED' };
+  } finally { await handle?.close(); }
+}
+
+async function ciConnectionFor(read, root, node, now) {
+  const evidence = await read({ root, node, now });
+  if (evidence?.state === 'absent') return null;
+  const refusal = ['CI_CONNECTION_RECORD_REFUSED', 'CI_CONNECTION_GENERATION_CHANGED'].includes(evidence?.reason) ? evidence.reason : 'CI_CONNECTION_EVIDENCE_REQUIRED';
+  need(['current', 'observed'].includes(evidence?.state), refusal);
+  const { receiptSha256, recordSha256, bindingId, bindingGeneration, rebindReceiptId } = evidence;
+  need(receiptSha256 === node.current.installReceiptSha256, 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED');
+  if (evidence.state === 'observed') {
+    need(UUID.test(bindingId ?? '') && HEX64.test(evidence.observationSha256 ?? ''), 'CI_CONNECTION_EVIDENCE_REQUIRED');
+    return { state: 'observed', receiptSha256, bindingId, observationSha256: evidence.observationSha256 };
+  }
+  need(HEX64.test(recordSha256 ?? '') && UUID.test(bindingId ?? '') && UUID.test(rebindReceiptId ?? '') &&
+    Number.isSafeInteger(bindingGeneration) && bindingGeneration > 0, 'CI_CONNECTION_EVIDENCE_REQUIRED');
+  return { state: 'current', receiptSha256, recordSha256, bindingId, bindingGeneration, rebindReceiptId };
+}
+
 export async function prepareInstall({ artifactPath, artifactSha256, acceptance, root = DEFAULT_ROOT, workDir, now = Date.now(),
   node: nodeBin = process.execPath, python = defaultPython, scm = defaultScm, selfDir = HERE,
   from = null, ciRoot = CI_ROOT, serviceState = defaultServiceState, hostname = defaultHostname, controllerNode = process.execPath, ciRootSddl = defaultCiRootSddl,
-  listDir = undefined, wslConfigPath = defaultWslConfigPath() }) {
-  validateAcceptance(acceptance, now);
+  listDir = undefined, wslConfigPath = defaultWslConfigPath(), readCiConnection = readVisibleCiConnection, debug = false,
+  preservedCompanionWsl = null }) {
+  validateInstallInput(acceptance, now, { debug });
   need(typeof workDir === 'string' && WIN_PATH.test(path.resolve(workDir)), 'WORK_DIR_PATH_REFUSED');
   const bytes = await fs.readFile(artifactPath);
-  const { entries, universal } = readArchive(bytes, artifactSha256, acceptance);
+  const { entries, universal, installedPackage } = readArchive(bytes, artifactSha256, acceptance);
   const byPath = new Map(entries.map(e => [e.path, e.data]));
   // this program is the archive's: the modules running now are its bytes
   for (const n of OWN_MODULES) {
@@ -520,11 +612,15 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
   // and the last step of a prepare that answers PREPARED (nothing after it can refuse): a refused prepare leaves the file as it was
   const applyWslCapacity = () => wslCapacityOfArchive(byPath, { hostname: hostname(), configPath: wslConfigPath, now });
   const fresh = (await readOrNull(path.join(root, 'install', 'install-receipt.json'))) === null;
-  const node = fresh ? await readFreshNode({ root, ciRoot, from, acceptance, controllerNode, serviceState, hostname, ciRootSddl, listDir }) : await readNode({ root, now });
+  need(!debug || fresh, 'FLEET_DEBUG_PREPARE_REQUIRES_CLEAN_HOST');
+  const node = fresh
+    ? await readFreshNode({ root, ciRoot, from, acceptance, controllerNode, serviceState, hostname, ciRootSddl, listDir, preservedCompanionWsl, debug })
+    : await readNode({ root, now });
   // The Linux side is already this package's and the Windows side is not: this package's own launch stopped between the two. Its
   // Linux phases cannot run again over themselves; that launch is continued from where it stopped (reinstall/README.md, --fleet-continue).
   need(fresh || !(node.facts.ciSourceManifestSha256 === acceptance.ciSourceManifestSha256 && node.current.ciSourceManifestSha256 !== acceptance.ciSourceManifestSha256),
     'LINUX_SIDE_ALREADY_THIS_PACKAGE_CONTINUE_THE_STOPPED_LAUNCH', { continueWith: 'python -I <tree>/work/independent-ci-resident-v1/reinstall/launcher/generate.py --fleet-continue <the stopped launch: launcher.ps1> --out <new launcher.ps1>' });
+  const ciConnection = fresh ? null : await ciConnectionFor(readCiConnection, root, node, now);
   need(typeof node.distribution === 'string' && node.distribution === node.profile.wslDistribution && /^[A-Za-z0-9._-]{1,64}$/.test(node.distribution), 'NODE_DISTRIBUTION_REFUSED');
   const secrets = fresh ? node.secrets : installedSecretsOf(node.receipt, await readUpgradePin(root));
   need(acceptance.repository === node.inst.repository, 'FLEET_ACCEPTANCE_NOT_THIS_REPOSITORY', { accepted: acceptance.repository, installed: node.inst.repository });
@@ -607,7 +703,7 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
   await fs.mkdir(linuxIn);
   await assembleLinuxIn({ pkg: packageDir, residentTree: R, bundle, commit: universal.commit, out: linuxIn, scratch: x });
   if (fresh) {
-    const prepared = await prepareFirstInstallTail({ node, acceptance, universal, work, inputs, R, packageDir, linuxIn, linuxOut, pkgSha256: first.packageManifestSha256, m,
+    const prepared = await prepareFirstInstallTail({ node, acceptance, universal, installedPackage, work, inputs, R, packageDir, linuxIn, linuxOut, pkgSha256: first.packageManifestSha256, m,
       ciSourceManifestSha256, now, python, scm, secrets });
     return { ...prepared, wslCapacity: applyWslCapacity() };
   }
@@ -642,6 +738,9 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
   const rr = pyJson(rh);
   need(rh.status === 0 && rr?.status === 'REHEARSAL_PASS' && typeof rr.report === 'string', 'REHEARSAL_FAILED', { findings: rr?.findings ?? null, report: rr?.report ?? null, stderr: rr ? undefined : rh.stderr });
 
+  const reviewedVerify = jsonOf(await fs.readFile(rr.report)).checks?.verify?.sha256;
+  need(HEX64.test(reviewedVerify ?? '') && reviewedVerify === sha(await fs.readFile(path.join(root, 'resident', node.current.residentManifestSha256, 'windows', 'verify-resident.ps1'))), 'INSTALLED_VERIFY_NOT_AS_REVIEWED');
+
   // the package's prep.py, --in-dir/--out-dir form: A.sh, B.sh, B-resume.sh in <work>\linux\
   const suffix = `f${new Date(now).toISOString().replace(/[-:]/g, '').slice(0, 15).toLowerCase()}`;
   const p = python(path.join(R, 'reinstall', 'linux', 'prep.py'), [configFile, universal.commit, ciSourceManifestSha256, acceptance.fleetRefs.sourceAcceptanceRef, packageDir, suffix,
@@ -660,9 +759,16 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
   // pause, nothing written. Only then W1, so that a launcher that cannot be generated never leaves the old resident paused (review new-3).
   const linuxManifestSha256 = m.linux.manifestSha256;
   const plan = { contract: PLAN_CONTRACT, node: node.profile.nodeName, version: universal.version, archive_sha256: acceptance.archive_sha256, commit: universal.commit,
+    ...(installedPackage ? { installedPackage } : {}),
+    ...(ciConnection ? { ciConnection } : {}),
     packageDir, packageManifestSha256: first.packageManifestSha256, ciSourceManifestSha256, linuxManifestSha256, companionAccount,
     linux: { distribution: node.distribution, inDir: linuxIn, wslInDir: wslPath(linuxIn), outDir: linuxOut, scripts, timeoutSeconds: { ...LINUX_TIMEOUT_SECONDS } },
     expectedLinux: { generation: 1, ciSourceManifestSha256, manifestSha256: linuxManifestSha256, packageManifestSha256: first.packageManifestSha256 },
+    expectedInstalledWindows: { receiptSha256: node.current.installReceiptSha256, residentManifestSha256: node.current.residentManifestSha256,
+      verifySha256: reviewedVerify,
+      sidesDiffer: node.expectedInstalledLinux.generation !== node.current.linux?.generation
+        || node.expectedInstalledLinux.manifestSha256 !== node.current.linux?.manifestSha256
+        || node.expectedInstalledLinux.ciSourceManifestSha256 !== node.current.linux?.ciSourceManifestSha256 },
     expectedInstalledLinux: { ...node.expectedInstalledLinux }, secrets, reasons, w1Paused: null, launcher: null };
   const planFile = path.join(work, 'install-plan.json');
   await writePlan(planFile, plan);
@@ -692,6 +798,7 @@ export async function prepareInstall({ artifactPath, artifactSha256, acceptance,
   plan.launcher = { path: launcherFile, sha256: sha(lb) };
   await writePlan(planFile, plan);
   return { status: 'FLEET_NODE_INSTALL_PREPARED', node: plan.node, version: plan.version, workDir: work, installPlan: planFile,
+    ...(installedPackage ? { installedPackage } : {}),
     launcher: plan.launcher, runCommand: runCommandOf(launcherFile, plan.launcher.sha256), wslCapacity: applyWslCapacity() };
 }
 
@@ -825,18 +932,20 @@ export function readKit(bytes) {
 }
 
 // facts.json, held to the rules the host preparation derived it by: nothing in it is a choice, every name follows from the machine.
-export function readFirstInstallFacts(bytes, { hostname }) {
+export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl = null, debug = false }) {
   const f = jsonOf(bytes);
   need(exact(f, ['contract', 'observedAt', 'node', 'operatorSid', 'companionWsl', 'nodeRecord', 'credentials', 'signer', 'linuxHost']) && f.contract === FIRST_INSTALL_FACTS_CONTRACT
     && typeof f.observedAt === 'string' && ISO_Z.test(f.observedAt), 'FIRST_INSTALL_FACTS_REFUSED', 'shape');
   const n = f.node, H = String(hostname ?? '');
   need(exact(n, NODE_PROFILE_KEYS) && n.contract === 'clued.independent-ci.node-profile/1', 'FIRST_INSTALL_FACTS_REFUSED', 'node');
   // the derivation rules (first-install-host.ps1): the machine's own name; the carrier runner named after the node; the one distribution
-  need(H !== '' && n.hostname === H, 'FIRST_INSTALL_FACTS_NOT_THIS_MACHINE', { facts: n.hostname, machine: H });
+  need(H !== '' && n.hostname === H.toUpperCase(), 'FIRST_INSTALL_FACTS_NOT_THIS_MACHINE', { facts: n.hostname, machine: H });
   need(n.nodeName === H.toLowerCase() && n.runnerService === `actions.runner.tdoljyj-cross-memory-system.clued-ci-${n.nodeName}` && n.wslDistribution === FIRST_INSTALL_DISTRIBUTION,
     'FIRST_INSTALL_PROFILE_NOT_DERIVED', { nodeName: n.nodeName, runnerService: n.runnerService, wslDistribution: n.wslDistribution });
   need(USER_SID.test(f.operatorSid ?? '') && f.operatorSid !== n.ownerSid && f.operatorSid !== n.controllerSid, 'FIRST_INSTALL_FACTS_REFUSED', 'operatorSid');
-  need(exact(f.companionWsl, ['distribution', 'vhdxDirectory']) && f.companionWsl.distribution === n.wslDistribution && f.companionWsl.vhdxDirectory === FIRST_INSTALL_VHDX_DIRECTORY,
+  const target = preservedCompanionWsl === null ? FIRST_INSTALL_VHDX_DIRECTORY
+    : companionWslDirectory(preservedCompanionWsl, n.ownerSid, n.wslDistribution, 'FIRST_INSTALL_FACTS_REFUSED', debug);
+  need(exact(f.companionWsl, ['distribution', 'vhdxDirectory']) && f.companionWsl.distribution === n.wslDistribution && f.companionWsl.vhdxDirectory === target,
     'FIRST_INSTALL_FACTS_REFUSED', 'companionWsl');
   const r = f.nodeRecord;
   need(exact(r, ['appKeyId', 'appPublicKeySha256Base64', 'ciPrincipalBindingId', 'ciPrincipalRoleRef', 'ciPrincipalQualificationRef', 'ciTokenPinSha256'])
@@ -862,7 +971,7 @@ export function readFirstInstallFacts(bytes, { hostname }) {
 // this machine's facts and the accepted kit, in the shape the reinstall's stages read (recordInputsFor, configInputsFor,
 // rolesDerivedReinstall: the template takes the installed node's place, as first-install.py's Linux A derives from it).
 export async function readFreshNode({ root, ciRoot = CI_ROOT, from, acceptance, controllerNode, serviceState = defaultServiceState, hostname = defaultHostname, ciRootSddl = defaultCiRootSddl,
-  listDir = d => fs.readdir(d) }) {
+  listDir = d => fs.readdir(d), preservedCompanionWsl = null, debug = false }) {
   const residue = [], residueUnchecked = [];
   for (const s of RESIDENT_SERVICES) { const st = serviceState(s); if (st !== 'absent') residue.push(`service:${s}:${st}`); }
   if (fsSync.existsSync(root)) residue.push(`directory:${root}`);
@@ -892,7 +1001,7 @@ export async function readFreshNode({ root, ciRoot = CI_ROOT, from, acceptance, 
   const factsFile = path.join(ciRoot, 'first-install', 'facts.json');
   const factsRaw = await readOrNull(factsFile);
   need(factsRaw !== null, 'FIRST_INSTALL_FACTS_MISSING', { file: factsFile, next: 'the host preparation (bootstrap.ps1 runs windows/first-install-host.ps1) writes it' });
-  const facts = readFirstInstallFacts(factsRaw, { hostname: hostname() });
+  const facts = readFirstInstallFacts(factsRaw, { hostname: hostname(), preservedCompanionWsl, debug });
   // the controller runtime: every node's is the same (kit.record.controllerNodeSha256); the one running this is the bootstrap's, by hash
   const nodeExeSha256 = sha(await fs.readFile(controllerNode));
   need(nodeExeSha256 === kit.record.controllerNodeSha256, 'FIRST_INSTALL_CONTROLLER_NODE_NOT_THE_FLEETS', { runtime: nodeExeSha256, fleet: kit.record.controllerNodeSha256 });
@@ -930,8 +1039,8 @@ export async function readFreshNode({ root, ciRoot = CI_ROOT, from, acceptance, 
 // first-install-check (read-only, before the host preparation's UAC): the version's inputs as accepted, and the pins the host
 // preparation takes from them (never computed again there): the archive and the kit by the acceptance's hashes, every role image
 // asset present, the registrar source's hash from the archive's own manifest.
-export async function firstInstallCheck({ artifactPath, artifactSha256, acceptance, from, now = Date.now() }) {
-  validateAcceptance(acceptance, now);
+export async function firstInstallCheck({ artifactPath, artifactSha256, acceptance, from, now = Date.now(), debug = false }) {
+  validateInstallInput(acceptance, now, { debug });
   need(typeof acceptance.firstInstallKitSha256 === 'string', 'FLEET_ACCEPTANCE_HAS_NO_FIRST_INSTALL_KIT');
   const { universal } = readArchive(await fs.readFile(artifactPath), artifactSha256, acceptance);
   const kitBytes = await readOrNull(path.join(from, `fleet-node-${acceptance.version}.first-install-kit.json`));
@@ -947,7 +1056,7 @@ export async function firstInstallCheck({ artifactPath, artifactSha256, acceptan
 // The first install's tail, after the package and the Linux inputs (prepareInstall): the template and the role images into the
 // Linux inputs, the package's first-install.py in its --in-dir/--out-dir form (A.sh, B.sh, B-resume.sh: Linux A refuses a node
 // with any Linux CI, B installs it), the plan (firstInstall; no W1: there is no old resident to pause) and generate.py.
-async function prepareFirstInstallTail({ node, acceptance, universal, work, inputs, R, packageDir, linuxIn, linuxOut, pkgSha256, m, ciSourceManifestSha256, now, python, scm, secrets }) {
+async function prepareFirstInstallTail({ node, acceptance, universal, installedPackage, work, inputs, R, packageDir, linuxIn, linuxOut, pkgSha256, m, ciSourceManifestSha256, now, python, scm, secrets }) {
   const template = path.join(inputs, 'template');
   await fs.mkdir(template);
   for (const role of FORMAL_ROLES) {
@@ -994,6 +1103,7 @@ async function prepareFirstInstallTail({ node, acceptance, universal, work, inpu
   const plan = { contract: PLAN_CONTRACT, firstInstall: { factsSha256: sha(node.factsRaw), operatorSid: node.companionAccount.operatorSid,
     wslVhdxDirectory: node.companionAccount.wslVhdxDirectory, kitSha256: acceptance.firstInstallKitSha256 },
   node: node.profile.nodeName, version: universal.version, archive_sha256: acceptance.archive_sha256, commit: universal.commit,
+  ...(installedPackage ? { installedPackage } : {}),
   packageDir, packageManifestSha256: pkgSha256, ciSourceManifestSha256, linuxManifestSha256: m.linux.manifestSha256,
   // the Linux root steps run as the elevated operator (wsl --user root): the distribution is the operator's until the companion takes it
   companionAccount: false,
@@ -1013,6 +1123,7 @@ async function prepareFirstInstallTail({ node, acceptance, universal, work, inpu
   plan.launcher = { path: launcherFile, sha256: sha(lb) };
   await writePlan(planFile, plan);
   return { status: 'FLEET_NODE_FIRST_INSTALL_PREPARED', node: plan.node, version: plan.version, workDir: work, installPlan: planFile,
+    ...(installedPackage ? { installedPackage } : {}),
     launcher: plan.launcher, runCommand: runCommandOf(launcherFile, plan.launcher.sha256), residueUnchecked: [...node.residueUnchecked] };
 }
 
@@ -1020,8 +1131,8 @@ async function prepareFirstInstallTail({ node, acceptance, universal, work, inpu
 // alone (repository, commit, fleetRefs: sourceAcceptanceRef, hostQualificationRef, formalRoles), computed by the archive's own
 // prepare-record.mjs#assembleRecord over the archive's Source closure. The node values it needs to run are stand-ins: they never reach
 // source-manifest.json (section 6). prepare recomputes it on each node and refuses another value (FLEET_SOURCE_NOT_THE_ACCEPTED_ONE).
-export async function sourceHashOf({ artifactPath, artifactSha256, acceptance, now = Date.now() }) {
-  validateAcceptance(acceptance, now, { draft: true });
+export async function sourceHashOf({ artifactPath, artifactSha256, acceptance, now = Date.now(), debug = false }) {
+  validateInstallInput(acceptance, now, { draft: true, debug });
   const { entries, universal } = readArchive(await fs.readFile(artifactPath), artifactSha256, acceptance);
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-source-hash-'));
   try {
@@ -1065,15 +1176,17 @@ export async function main(argv, deps = {}) {
     return installedFleetMaterial(deps.root ?? DEFAULT_ROOT);
   }
   if (cmd === 'first-install-check') {
-    const { values } = parseArgs({ args: rest, options: { artifact: { type: 'string' }, 'artifact-sha': { type: 'string' }, acceptance: { type: 'string' }, from: { type: 'string' } } });
+    const { values } = parseArgs({ args: rest, options: { artifact: { type: 'string' }, 'artifact-sha': { type: 'string' }, acceptance: { type: 'string' }, from: { type: 'string' }, debug: { type: 'boolean' } } });
     need(values.artifact && values['artifact-sha'] && values.acceptance && values.from, 'USAGE');
-    return firstInstallCheck({ artifactPath: values.artifact, artifactSha256: values['artifact-sha'], acceptance: jsonOf(await fs.readFile(values.acceptance)), from: path.resolve(values.from) });
+    return firstInstallCheck({ artifactPath: values.artifact, artifactSha256: values['artifact-sha'], acceptance: jsonOf(await fs.readFile(values.acceptance)), from: path.resolve(values.from), debug: values.debug });
   }
   if (cmd === 'first-install-facts-check') {
-    const { values } = parseArgs({ args: rest, options: { facts: { type: 'string' } } });
+    const { values } = parseArgs({ args: rest, options: { facts: { type: 'string' },
+      'preserved-connection': { type: 'string' }, debug: { type: 'boolean' } } });
     need(values.facts, 'USAGE');
     const raw = await fs.readFile(values.facts);
-    readFirstInstallFacts(raw, { hostname: (deps.hostname ?? defaultHostname)() });
+    readFirstInstallFacts(raw, { hostname: (deps.hostname ?? defaultHostname)(),
+      preservedCompanionWsl: await readPreservedCompanionWsl(values['preserved-connection']), debug: values.debug });
     return { status: 'FIRST_INSTALL_FACTS_VALID', factsSha256: sha(raw) };
   }
   if (cmd === 'first-install-kit') {
@@ -1088,11 +1201,12 @@ export async function main(argv, deps = {}) {
   need(cmd === 'prepare', 'USAGE');
   // --from: the directory of the version's assets (bootstrap.ps1 -From); a first install reads its kit and role images there
   const { values } = parseArgs({ args: rest, options: { artifact: { type: 'string' }, 'artifact-sha': { type: 'string' }, acceptance: { type: 'string' }, work: { type: 'string' },
-    from: { type: 'string' } } });
+    from: { type: 'string' }, debug: { type: 'boolean' }, 'preserved-connection': { type: 'string' } } });
   need(values.artifact && values['artifact-sha'] && values.acceptance && values.work, 'USAGE');
   const acceptance = jsonOf(await fs.readFile(values.acceptance));
   return prepareInstall({ ...deps, artifactPath: values.artifact, artifactSha256: values['artifact-sha'], acceptance, workDir: values.work,
-    from: values.from ? path.resolve(values.from) : null });
+    from: values.from ? path.resolve(values.from) : null, debug: values.debug,
+    preservedCompanionWsl: await readPreservedCompanionWsl(values['preserved-connection']) });
 }
 
 if (import.meta.main) {

@@ -10,6 +10,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { HEX64, check, parseBoundedJson, sha256 } from './canonical.mjs';
+import { trainProtocolVersion, validatePolicy } from './policy.mjs';
+import { readBounded } from './store.mjs';
 import { fileURLToPath } from 'node:url';
 import { BUNDLE_PRUNE_EVERY_MS, Companion, UpgradeLane, argv as companionArgv, readPullArgv, validateCompanionConfig } from './companion.mjs';
 import { UpgradeMailbox } from './upgrade-mailbox.mjs';
@@ -28,9 +30,11 @@ import { PANEL_REPO, PanelDispatchState, PanelDispatcher, validatePanelDispatchC
 import {MergeReconcileState,MergeReconciler} from './merge-reconcile.mjs';
 import {MERGE_RECONCILE_REPO,MERGE_RECONCILE_WORKFLOW_SHA256,validateMergeReconcileConfig} from './merge-reconcile-config.mjs';
 import { AdmissionRerunState, AdmissionRerunner, RERUN_LANE_EVERY_MS, ghPort } from './admission-rerun.mjs';
+import { createTrainRecoveryPort } from './train-recovery.mjs';
 import { FRONT_MERGE_LANE_EVERY_MS, FRONT_MERGE_REPO, FrontMergeDispatchState, FrontMergeDispatcher } from './front-merge-dispatch.mjs';
-import { CompanionHeartbeat, ghHandoverPort, readHeartbeatToken, scQueryArgv, serviceRunningFrom, supabaseCiCommandRequest, supabaseHeartbeatTransport } from './companion-heartbeat.mjs';
+import { CompanionHeartbeat, HEARTBEAT_RETRY_MS, ghHandoverPort, readHeartbeatToken, scQueryArgv, serviceRunningFrom, supabaseCiCommandRequest, supabaseHeartbeatTransport } from './companion-heartbeat.mjs';
 import { QueueReporter } from './queue-report.mjs';
+import { readFleetDeliveryEvidence } from './fleet-delivery-evidence.mjs';
 import { NotifyQueue, notifyQueueDir, queueNotify } from './notify-queue.mjs';
 import { ReceiptChain } from './receipts.mjs';
 import { RetentionNotifier } from './retention-notify.mjs';
@@ -55,9 +59,11 @@ export const POLL_STATUS_READ_MS = 5_000;
 export const BACKSTOP_EVERY_MS = 5 * 60_000;
 // The upgrade mailbox lane looks for requests this often (the upgrader polls its answers once a second; the shortest deadline is 60 s).
 export const UPGRADE_LANE_EVERY_MS = 5_000;
-// The node heartbeat's own lane (DESIGN §41.6a, companion-heartbeat.mjs) looks this often whether what it reports changed; it
-// sends every minute (ADR 0026) and at once on a change. Its own Runner: a slow GitHub or a long mailbox request never delays it.
-export const HEARTBEAT_LANE_EVERY_MS = 30_000;
+// The node heartbeat's lane interval (companion-heartbeat.mjs; main merged the production beat onto heartbeat.start(), which
+// sends every minute, ADR 0026): the one-shot step lane the tests drive looks this often whether what it reports changed.
+export const HEARTBEAT_LANE_EVERY_MS = HEARTBEAT_RETRY_MS;
+// The queue report's own lane (queue-report.mjs: the merge queue page's node queue view) looks this often; it sends at once when
+// what it reports changed and a keepalive every ten minutes.
 const QUEUE_REPORT_LANE_EVERY_MS = 30_000;
 // The companion's instance lock is refreshed this often (instance-lock.mjs: a holder older than ten minutes is not fresh).
 export const COMPANION_LOCK_TOUCH_MS = 60_000;
@@ -69,22 +75,78 @@ export const MERGE_RECONCILE_LANE_EVERY_MS = 30_000;
 export const GH_RECHECK_EVERY_MS = 2 * 60_000;
 const SC_EXE = 'C:\\Windows\\System32\\sc.exe';
 
-// The node heartbeat, or null when no heartbeat token is installed (then nothing about the companion changes). The server's
-// address, publishable key and scope are the installed record's (record\installation.json), never a configuration of their own.
-// notify(key, title, body): the notification queue (M5, ADR 0022 §4.3); without it (tests) a toast through powershellExe as before.
-export async function companionHeartbeat({ root, nodeName, ghExe, repo, powershellExe, run, store, clock = Date.now, readJson = async p => JSON.parse(await fs.readFile(p, 'utf8')), notify = null }) {
-  if (!(await readHeartbeatToken(root))) return null;
-  let transport, scope = null;
-  try {
+// The outbox is independent of the toast/diagnostic store, whose keys are pruned. Only the advisory lane reads or writes it.
+function handoverOutbox(file, repo) {
+  return {
+    async load() {
+      let text;
+      try { text = await fs.readFile(file, 'utf8'); }
+      catch (error) { if (error.code === 'ENOENT') return {}; throw error; }
+      const data = JSON.parse(text);
+      if (data?.repo !== repo || !data.receipts || typeof data.receipts !== 'object' || Array.isArray(data.receipts)) {
+        throw new Error('HANDOVER_OUTBOX_INVALID');
+      }
+      return data.receipts;
+    },
+    async save(receipts) {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      const tmp = `${file}.${process.pid}.tmp`;
+      const handle = await fs.open(tmp, 'w');
+      try { await handle.writeFile(JSON.stringify({ repo, receipts }, null, 2) + '\n'); await handle.sync(); }
+      finally { await handle.close(); }
+      await fs.rename(tmp, file);
+    },
+  };
+}
+
+// 地址、密钥和范围来自安装记录。心跳启动无需等待诊断和通知存储。
+export function companionHeartbeat({ root, nodeName, ghExe, repo, powershellExe, runner, run = (a, o) => runner.run(a, o), runHandover = run,
+  store, storeFile = store?.file, openStore = () => LocalStore.open(storeFile), clock = Date.now, fetchImpl,
+  readJson = async p => JSON.parse(await fs.readFile(p, 'utf8')), notify = null, protocolVersion = 1 }) {
+  const readInstallation = async () => {
     const record = await readJson(path.join(root, 'record', 'installation.json'));
-    scope = record.scope;
-    transport = supabaseHeartbeatTransport({ supabaseUrl: record.supabaseUrl, publishableKey: record.publishableKey });
-  } catch { transport = async () => ({ ok: false, tokenRefused: false, notRegistered: false, autoHandovers: [], watchdogTickAt: null, watchdogStale: null }); }
-  return new CompanionHeartbeat({ nodeName, scope, transport, clock, readToken: () => readHeartbeatToken(root), readStatus: () => readStatus(root),
-    serviceRunning: async () => serviceRunningFrom(await run(scQueryArgv(SC_EXE), { timeoutMs: 15_000 })),
+    return { scope: record.scope, transport: supabaseHeartbeatTransport({ supabaseUrl: record.supabaseUrl, publishableKey: record.publishableKey, fetchImpl }) };
+  };
+  let opening, saving = false, dirty = false, diagnostics = null;
+  const localStore = async () => store ?? (opening ??= Promise.resolve().then(openStore).catch(error => {
+    opening = null;
+    throw error;
+  }));
+  // 诊断和通知共用一个在途写入，写入期间只保留最新快照。
+  const save = async () => {
+    dirty = true;
+    if (saving) return;
+    saving = true;
+    try {
+      const target = await localStore();
+      while (dirty) {
+        dirty = false;
+        if (diagnostics) target.data.diagnostics = diagnostics;
+        await target.save();
+      }
+    } catch { /* the next update tries again */ }
+    finally { saving = false; }
+  };
+  return new CompanionHeartbeat({ nodeName, readInstallation, clock, protocolVersion, handoverClock: () => performance.now(),
+    readToken: () => readHeartbeatToken(root, fs, { throwOnReadError: true }), readStatus: () => readStatus(root),
+    readDeliveryEvidence: ({ status, now }) => readFleetDeliveryEvidence({ root, status, now }),
+    isScmBusy: () => runner?.busy === true,
+    serviceRunning: async () => {
+      const result = await run(scQueryArgv(SC_EXE), { timeoutMs: 15_000 });
+      return result?.code === 0 && !result.refused && !result.timedOut ? serviceRunningFrom(result) : null;
+    },
     notify: notify ?? (async (key, title, body) => { await run(toastArgv(powershellExe, title, body), { timeoutMs: 15_000 }); }),
-    memory: { get: key => Date.parse(store.data.notified[key]?.at) || 0, set: async (key, at) => { store.data.notified[key] = { at: new Date(at).toISOString() }; await store.save(); } },
-    handover: ghHandoverPort({ ghExe, repo, run }) });
+    memory: {
+      get: async key => Date.parse((await localStore()).data.notified[key]?.at) || 0,
+      set: async (key, at) => { (await localStore()).data.notified[key] = { at: new Date(at).toISOString() }; void save(); },
+    },
+    recordDiagnostics: snapshot => { diagnostics = snapshot; void save(); },
+    handoverOutbox: storeFile ? handoverOutbox(path.join(path.dirname(storeFile), 'companion-heartbeat-handovers.json'), repo) : null,
+    handover: ghHandoverPort({ ghExe, repo, run: runHandover }) });
+}
+
+export function startCloudHeartbeat(heartbeat, timers) {
+  return heartbeat.start(timers);
 }
 
 function companionQueueReporter(root, nodeName) {
@@ -100,11 +162,34 @@ function companionQueueReporter(root, nodeName) {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// 记录本进程的定时器晚醒区间。区间可以与排队或宿主并行，不能直接从宿主耗时中扣除。
+// 只保留覆盖一组请求的样本。新进程启动前的时段没有观测值。
+export function startLoopDelay({ clock = () => Math.round(performance.timeOrigin + performance.now()), everyMs = 100, schedule = setInterval, cancel = clearInterval } = {}) {
+  const started = clock(), intervals = [];
+  let due = started + everyMs;
+  const timer = schedule(() => {
+    const now = clock();
+    if (now > due) intervals.push([due, now]);
+    due = now + everyMs;
+    while (intervals.length && intervals[0][1] < now - 331_000) intervals.shift();
+  }, everyMs);
+  timer.unref?.();
+  return {
+    between(from, to) {
+      if (from < started || to < from) return null;
+      const overlap = (a, b) => Math.max(0, Math.min(b, to) - Math.max(a, from));
+      // I/O 回调可能先于同一拍的定时器回调被派发。
+      return intervals.reduce((ms, [a, b]) => ms + overlap(a, b), overlap(due, clock()));
+    },
+    stop: () => cancel(timer),
+  };
+}
+
 // One lane of the companion: its own Runner, its own loop. The companion's actions (the mailbox: bundles, workspaces,
 // Linux archives and quiescence proofs, the relay pump), the poller and the advisory work (PR page status, notifications,
 // retention) run in lanes of their own (independent review of the quota redesign phase 1, M1; f79929d9 for the poller). A child
 // keeps only its own lane busy, and a slow GitHub can never make a mailbox request expire: the service's proofs (for example
-// the 2-minute linux-quiescence) are answered while the advisory lane waits. A child that outlives its limit is ended by the job host with its whole job
+// linux-quiescence) are answered while the advisory lane waits. A child that outlives its limit is ended by the job host with its whole job
 // (DESIGN §24), so the lane is busy again only while a job host itself has not ended.
 export async function lane({ runner, work, sleep: wait = sleep, everyMs = 2_000, stop = () => false }) {
   while (!stop()) {
@@ -153,7 +238,7 @@ export function pollLane({ poller, readStatus, schedule = setTimeout, cancel = c
 }
 
 export function advisoryLanes({ advisory, pollRunner, repo, ghExe, writeTrigger, clock = Date.now, readStatus, renewKeyCheck, retentionNotifier,
-  pruneOldBundles, backstop, reporter, heartbeat, heartbeatRunner, queueReporter, schedule = setTimeout, cancel = clearTimeout }) {
+  pruneOldBundles, backstop, reporter, heartbeat, queueReporter, schedule = setTimeout, cancel = clearTimeout }) {
   let lastReport = 0, lastBackstop = 0, lastSignature = null, lastStatusRead = 0, lastBundlePrune = 0;
   let poll = null; // the poll lane (pollLane): its pass's status read is what the landing port reads
   // bc982192: the batch route the service stamps a batch born now with (its status board's train.batchRoute, executor.mjs#batchRoute:
@@ -167,6 +252,7 @@ export function advisoryLanes({ advisory, pollRunner, repo, ghExe, writeTrigger,
   return { poller, lanes: [
     { runner: pollRunner, everyMs: POLL_EVERY_MS, work: poll.work },
     { runner: advisory, work: async () => {
+      await heartbeat?.handoverStep();
       await renewKeyCheck();
       try { await retentionNotifier.step(); } catch { /* advisory; retry without marking an undelivered notice */ }
       // The bundle retention (companion.mjs#pruneBundles): bundles of ended batches, at start and every hour.
@@ -191,7 +277,8 @@ export function advisoryLanes({ advisory, pollRunner, repo, ghExe, writeTrigger,
         }
       }
     } },
-    ...(heartbeat ? [{ runner: heartbeatRunner, work: () => heartbeat.step(), everyMs: HEARTBEAT_LANE_EVERY_MS }] : []),
+    // The node heartbeat is not a lane any more (main runs it on heartbeat.start(), startCloudHeartbeat below): only the queue
+    // report (the merge queue page's node queue view) rides here, with no Runner of its own (it sends from this process).
     ...(queueReporter ? [{ everyMs: QUEUE_REPORT_LANE_EVERY_MS, work: async () => {
       let status = null;
       try { status = await readStatus(); } catch { /* queueStall reports an unreadable status */ }
@@ -305,7 +392,19 @@ export async function acquireCompanionLock(dir, root, { alive = pid => companion
   return lock;
 }
 
-export async function main(args = process.argv.slice(2)) {
+// 伴随进程和服务读取同一份安装策略。读不到可信策略时只暂停派发通道，其他通道照常工作。
+export async function companionTrainDispatchPorts({ root, repo, ciSourceManifestSha256, nodeProfileSha256, dispatchTrainEffect }) {
+  let protocolVersion = null;
+  try {
+    const bytes = await readBounded(path.join(root, 'config', 'policy.json'), 65_536, 'COMPANION_TRAIN_POLICY_REFUSED');
+    const policy = validatePolicy(parseBoundedJson(bytes, 65_536, 'COMPANION_TRAIN_POLICY_REFUSED'));
+    if (policy.repo === repo && policy.ciSourceManifestSha256 === ciSourceManifestSha256 && policy.nodeProfileSha256 === nodeProfileSha256)
+      protocolVersion = trainProtocolVersion(policy.train);
+  } catch { /* no dispatch authority from this installation read */ }
+  return { trainProtocolVersion: protocolVersion, dispatchTrainEffect };
+}
+
+export async function main(args = process.argv.slice(2), { dispatchTrainEffect, authorizeTrainRecovery } = {}) {
   const { values } = parseArgs({ args, options: { root: { type: 'string' }, 'config-sha256': { type: 'string' } } });
   check(typeof values.root === 'string' && path.isAbsolute(values.root) && HEX64.test(values['config-sha256'] ?? ''), 'COMPANION_ARGS_REQUIRED');
   const bytes = await fs.readFile(path.join(values.root, 'config', 'companion.json'));
@@ -315,11 +414,30 @@ export async function main(args = process.argv.slice(2)) {
   // there); the config's script paths must lie under it, or the companion does not start with a stale Source in its hands.
   const ciSourceManifestSha256 = sha256(await fs.readFile(path.join(values.root, 'record', 'source-manifest.json')));
   let cfg = validateCompanionConfig(raw.companion, { root: values.root, ciSourceManifestSha256 });
-  check(os.hostname().toUpperCase() === cfg.node.hostname && process.env.USERPROFILE === cfg.node.ownerProfileDirectory, 'COMPANION_NODE_IDENTITY_CHANGED');
+  // The registrar and supervisor compare Windows profile paths without
+  // regard to case. A batch logon can spell the same directory differently.
+  const profile = process.env.USERPROFILE;
+  const sameProfile = process.platform === 'win32'
+    ? profile?.toUpperCase() === cfg.node.ownerProfileDirectory.toUpperCase()
+    : profile === cfg.node.ownerProfileDirectory;
+  check(os.hostname().toUpperCase() === cfg.node.hostname && sameProfile, 'COMPANION_NODE_IDENTITY_CHANGED');
   // One companion per node (Task 42fe5ae4): op 8e3b3e1b's rollback started one more every minute and all of them served the
   // same mailboxes. Refreshed every minute while the lanes run.
   const instanceLock = await acquireCompanionLock(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-lock'),
     values.root);
+  const relayLog = createRelayLog({ dir: path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-log') });
+  // Windows 子进程会继承 supervisor 的 BelowNormal。在创建 Runner 前将当前进程设为 Normal。
+  if (process.platform === 'win32') {
+    const normal = os.constants.priority.PRIORITY_NORMAL;
+    let verified = false;
+    try {
+      os.setPriority(0, normal);
+      verified = os.getPriority(0) === normal;
+    } catch { /* 记录一次诊断，按现有时限继续。 */ }
+    if (!verified) {
+      await relayLog({ at: new Date().toISOString(), kind: 'companion-priority', code: 'COMPANION_PRIORITY_NOT_NORMAL' }).catch(() => {});
+    }
+  }
   // Every child of both lanes runs under the installed job host (DESIGN §24): a child that outlives its limit is ended with
   // exactly the job it was started in, and the lane goes on. Without the host the companion does not start.
   const jobHost = path.join(values.root, 'bin', JOB_HOST_EXE);
@@ -344,7 +462,6 @@ export async function main(args = process.argv.slice(2)) {
   const notify = queueNotify(new NotifyQueue({ dir: notifyQueueDir(cfg.node.ownerProfileDirectory) }));
   const mailbox = await Mailbox.open(path.join(values.root, 'mailbox'), Date.now);
   // pr-head (phase 2): the run queue's live PR read runs in the mailbox lane, like every other service request.
-  const relayLog = createRelayLog({ dir: path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-log') });
   const companion = new Companion({ cfg, mailbox, run: (a, o) => runner.run(a, o), fileExists: exists, sleep, clock: Date.now, readPull: pr => readPullArgv(raw.ghExe, raw.repo, pr),
     readText, log: relayLog, bundleDir: path.join(values.root, 'bundles') });
   const inboxDir = path.join(values.root, 'inbox');
@@ -353,19 +470,21 @@ export async function main(args = process.argv.slice(2)) {
   const statusCfg = validateStatusConfig(raw.status);
   // The node's name is the pinned node profile's; a status.node that names another node refuses (never a default node).
   check(statusCfg.node === cfg.node.nodeName || statusCfg.node === null, 'COMPANION_NODE_IDENTITY_CHANGED');
-  const store = await LocalStore.open(path.join(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local'), 'CluedIndependentCI', 'companion-pr-status.json'));
+  const trainDispatch = await companionTrainDispatchPorts({
+    root: values.root, repo: raw.repo, ciSourceManifestSha256, nodeProfileSha256: cfg.nodeProfileSha256, dispatchTrainEffect,
+  });
+  const protocolVersion = trainDispatch.trainProtocolVersion;
+  const store = await LocalStore.open(path.join(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local'), 'CluedIndependentCI', 'companion-pr-status.json'),
+    Date.now, protocolVersion);
   // Read receipts only: never open/seal/append the service's chain from the companion.
   const retentionNotifier = new RetentionNotifier({ receipts: new ReceiptChain(path.join(values.root, 'state', 'receipts'), Date.now), store, notify,
     reviewGenerations: async () => {
       const settings = await readRetentionSettings(path.join(values.root, 'owner', SETTINGS_FILE));
       return settings.ok ? pruneArchivedGenerations({ root: values.root, settings: settings.settings }) : { code: settings.code };
     } });
-  // The node's duty (primary/standby C5, node-duty.mjs): its name while status.json names none, and the one write it may
-  // make into the resident, the dual-active hold (an intake pause request in the user-writable requests\, like a pause).
-  const requestsDir = path.join(values.root, 'requests');
   const reporter = new PrStatusReporter({ repo: raw.repo, ghExe: raw.ghExe, powershellExe: cfg.powershellExe, run: (a, o) => advisory.run(a, o), clock: Date.now, store,
-    prStatus: statusCfg.prStatus, notifications: statusCfg.notifications, node: cfg.node.nodeName,
-    writeRequest: v => Inbox.drop(requestsDir, v), notify });
+    prStatus: statusCfg.prStatus, notifications: statusCfg.notifications, node: cfg.node.nodeName, notify,
+    trainProtocolVersion: protocolVersion, writeRequest: v => Inbox.drop(path.join(values.root, 'requests'), v) });
   // The upgrade mailbox lane (DESIGN §34): upgrade\mailbox\ is opened once it exists (an install before the channel has none; the
   // lane then tries again each pass and the companion runs as before). The companion never creates it.
   const upgradeLane = new UpgradeLane({ cfg, run: (a, o) => upgradeRunner.run(a, o), clock: Date.now,
@@ -374,12 +493,11 @@ export async function main(args = process.argv.slice(2)) {
       check(await exists(path.join(dir, 'requests')) && await exists(path.join(dir, 'responses')), 'UPGRADE_MAILBOX_ABSENT');
       return UpgradeMailbox.open(dir, Date.now);
     } });
-  // The node heartbeat (DESIGN §41.6a): only with a heartbeat token installed; its own lane and Runner.
-  // Its once-per-key memory is a store of its own (two lanes never write one file).
+  // 此 Runner 只用于 SCM 采样。换手评论沿用 advisory 的 Runner。
   const heartbeatRunner = new Runner({ env: { ...process.env }, jobHost });
-  const heartbeatStore = await LocalStore.open(path.join(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local'), 'CluedIndependentCI', 'companion-heartbeat.json'));
-  const heartbeat = await companionHeartbeat({ root: values.root, nodeName: cfg.node.nodeName, ghExe: raw.ghExe, repo: raw.repo, powershellExe: cfg.powershellExe,
-    run: (a, o) => heartbeatRunner.run(a, o), store: heartbeatStore, notify });
+  const heartbeat = companionHeartbeat({ root: values.root, nodeName: cfg.node.nodeName, ghExe: raw.ghExe, repo: raw.repo, powershellExe: cfg.powershellExe,
+    runner: heartbeatRunner, runHandover: (a, o) => advisory.run(a, o),
+    storeFile: path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-heartbeat.json'), notify, protocolVersion });
   const queueReporter = heartbeat ? companionQueueReporter(values.root, cfg.node.nodeName) : null;
   const fleetRunner = new Runner({ env: { ...process.env }, jobHost });
   let fleetLag = null;
@@ -393,7 +511,6 @@ export async function main(args = process.argv.slice(2)) {
   };
   // §41.6a: while the heartbeat's answer shows the failover watchdog stale, the PR page status says so too.
   reporter.watchdogStale = () => heartbeat?.watchdogStale === true;
-  // ADR 0026: the last automatic take-over to this node, for the take-over check (node-duty.mjs).
   reporter.autoHandoverSince = () => heartbeat?.autoHandoverSince ?? null;
   // Node governance v1: while the node status names a red line (new batches held, or the Linux runners held back), the PR page says so too
   // (the companion writes that status itself: no channel to the service is involved).
@@ -405,7 +522,7 @@ export async function main(args = process.argv.slice(2)) {
   // Only for the repository the panel workflow is in (panel-dispatch.mjs#PANEL_REPO); tools/build-package.mjs refuses a configuration that names another one.
   const panelDispatch = validatePanelDispatchConfig(raw.panelDispatch).enabled && raw.repo === PANEL_REPO
     ? new PanelDispatcher({ nodeName: cfg.node.nodeName, repo: raw.repo, ghExe: raw.ghExe, clock: Date.now, run: (a, o) => panelRunner.run(a, o), readStatus: () => readStatus(values.root),
-      notify,
+      notify, ...trainDispatch,
       state: await PanelDispatchState.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-panel-dispatch.json')) })
     : null;
   // Off in existing packages. Enabling belongs to a separately accepted
@@ -416,18 +533,20 @@ export async function main(args = process.argv.slice(2)) {
   const mergeIdentity={nodeName:cfg.node.nodeName,repo:raw.repo,pinnedSource:MERGE_RECONCILE_WORKFLOW_SHA256};
   const mergeReconcile=mergeConfig.enabled?new MergeReconciler({...mergeIdentity,ghExe:raw.ghExe,clock:Date.now,
     run:(a,o)=>mergeRunner.run(a,o),readStatus:()=>readStatus(values.root),
-    notify,
+    notify,...trainDispatch,
     state:await MergeReconcileState.open(path.join(cfg.node.ownerProfileDirectory,'AppData','Local','CluedIndependentCI','companion-merge-reconcile.json'),mergeIdentity)}):null;
   // DESIGN §80: the train front's main merge, asked for while this node is on duty and stage 10 says FRONT_NEEDS_MAIN_MERGE.
   // Its own Runner and its own memory file (two lanes never write one file).
   const frontMergeRunner = new Runner({ env: { ...process.env }, jobHost });
   const frontMerge = raw.repo === FRONT_MERGE_REPO ? new FrontMergeDispatcher({ nodeName: cfg.node.nodeName, repo: raw.repo, ghExe: raw.ghExe,
-    clock: Date.now, run: (a, o) => frontMergeRunner.run(a, o), readStatus: () => readStatus(values.root),
+    ...trainDispatch, clock: Date.now, run: (a, o) => frontMergeRunner.run(a, o), readStatus: () => readStatus(values.root),
     state: await FrontMergeDispatchState.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-front-merge.json')) }) : null;
   // Generation 12 (DESIGN §56.5, Decision 207c0cd0 v2): the one repair re-run of the required tests the admission gate allows, clicked
   // with the Owner's gh login when the gate timed out before stage 1's admission. Its own Runner and its own memory file.
   const rerunRunner = new Runner({ env: { ...process.env }, jobHost });
-  const rerunner = new AdmissionRerunner({ gh: ghPort({ ghExe: raw.ghExe, repo: raw.repo, nodeName: cfg.node.nodeName, run: (a, o) => rerunRunner.run(a, o) }),
+  const rerunner = new AdmissionRerunner({ gh: ghPort({ ghExe: raw.ghExe, repo: raw.repo, nodeName: cfg.node.nodeName, run: (a, o) => rerunRunner.run(a, o),
+    trainRecovery: createTrainRecoveryPort({ repository: raw.repo, appId: process.env.CLUED_TRAIN_REPAIR_APP_ID,
+      keyFile: process.env.CLUED_TRAIN_REPAIR_APP_KEY_FILE, authorize: authorizeTrainRecovery }) }),
     state: await AdmissionRerunState.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-admission-rerun.json')),
     clock: Date.now, readStatus: () => readStatus(values.root), pulls: () => (poller.lastPass ? poller.lastPass.pulls : null),
     notify });
@@ -460,8 +579,11 @@ export async function main(args = process.argv.slice(2)) {
     pruneOldBundles: () => companion.pruneOldBundles(),
     backstop: () => companionBackstop({ root: values.root, ghExe: raw.ghExe, repo: raw.repo, powershellExe: cfg.powershellExe, run: (a, o) => advisory.run(a, o),
       store, notify, observeRules: rules => poller.noteBranchRules(rules) }),
-    reporter, heartbeat, heartbeatRunner, queueReporter });
+    reporter, heartbeat, queueReporter });
+  const loopDelay = startLoopDelay();
+  companion.loopDelay = loopDelay.between;
   const beating = startHeartbeat(mailbox);
+  const stopCloudHeartbeat = startCloudHeartbeat(heartbeat);
   const lockAlive = setInterval(() => { instanceLock.touch().catch(() => {}); }, COMPANION_LOCK_TOUCH_MS);
   // Review MINOR 6: the companion's own gh login is checked again every few minutes, not only at start: a hosts.yml that lost its token
   // would make gh fall back to the Owner's shared credential-store entry. A failed check ends the companion (the supervisor restarts it,
@@ -469,6 +591,7 @@ export async function main(args = process.argv.slice(2)) {
   const ghRecheck = setInterval(() => {
     assertGhIsolation({ env: process.env, profileDir: cfg.node.ownerProfileDirectory, ghExe: raw.ghExe }).catch(() => { process.exit(5); });
   }, GH_RECHECK_EVERY_MS);
+  companion.startProbeLane();
   try {
     await Promise.all([
       // the service times out and classifies a request the companion did not answer; never retried here
@@ -485,6 +608,9 @@ export async function main(args = process.argv.slice(2)) {
     ]);
   } finally {
     clearInterval(beating);
+    stopCloudHeartbeat();
+    companion.stopProbeLane();
+    loopDelay.stop();
     clearInterval(lockAlive);
     clearInterval(ghRecheck);
   }

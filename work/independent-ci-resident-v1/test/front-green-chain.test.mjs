@@ -11,7 +11,7 @@ const { readMainRequiredChecks } = mainRules;
 const RULES_UNREADABLE_REPORT_AFTER_MS = mainRules.RULES_UNREADABLE_REPORT_AFTER_MS ?? 10 * 60_000;
 import { StatusBoard, parseStatus } from '../src/status.mjs';
 import { trainSummary } from '../src/train.mjs';
-import { tempRoot } from './helpers.mjs';
+import { prEraWorkflow, tempRoot } from './helpers.mjs';
 
 const REPO = 'o/r';
 const HEAD = 'a'.repeat(40);
@@ -27,7 +27,8 @@ const WORKFLOWS = [{ id: LINUX_WORKFLOW, path: '.github/workflows/clued-required
 const extraWorkflow = { id: EXTRA_WORKFLOW, path: '.github/workflows/additional.yml', state: 'active' };
 const hostedWorkflow = { id: HOSTED_WORKFLOW, path: '.github/workflows/gitleaks.yml', state: 'active' };
 const extraSource = 'jobs:\n  admission-gate:\n  extra:\n    needs: admission-gate\n    name: additional-check\n';
-const readWorkflow = file => fs.readFile(new URL(`../../../${file}`, import.meta.url), 'utf8');
+// 丁′ (PLAN-s6v3-ding-followup-20261130 第 1 条): the last PR-era bytes of the two required-test workflows.
+const readWorkflow = prEraWorkflow;
 const CHECK_NAMES = HEAVY.map(name => name.replace(/-skipped$/, ''));
 const actionCheck = (name, o = {}) => ({ name, head_sha: HEAD, app: { id: 15368 }, ...o });
 const requiredRule = (...names) => ({ type: 'required_status_checks', parameters: {

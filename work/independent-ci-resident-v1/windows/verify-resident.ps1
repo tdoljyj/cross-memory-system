@@ -40,7 +40,8 @@
 param([Parameter(Mandatory,ParameterSetName='Verify')][ValidatePattern('^[0-9a-f]{64}$')][string]$ExpectedInstallReceiptSha256,
   [Parameter(Mandatory,ParameterSetName='Functions')][switch]$FunctionsOnly,
   [ValidatePattern('^[0-9a-f]{64}$')][string]$ExpectPausedSha256,
-  [string]$LinuxVersionFactsFile)
+  [string]$LinuxVersionFactsFile,
+  [switch]$ReadOnly)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $Sc = 'C:\Windows\System32\sc.exe'
@@ -113,7 +114,7 @@ function ConvertTo-NodeIdentityCanonical($id) {
 }
 
 # Uses the same byte fixtures as the Source v2 parser. The install receipt is always verified against the identity at install time.
-function Get-EffectiveCiPrincipal($identity, [byte[]]$bytes) {
+function Get-EffectiveCiPrincipal($identity, [byte[]]$bytes, [string]$identitySha256) {
   if ($null -eq $bytes) {
     return [pscustomobject]@{ bindingId = $identity.ciPrincipalBindingId; tokenPinSha256 = $identity.ciTokenPinSha256; generation = $null; receiptId = $null }
   }
@@ -124,12 +125,13 @@ function Get-EffectiveCiPrincipal($identity, [byte[]]$bytes) {
     $keys = @('activatedAt','baseNodeIdentitySha256','bindingGeneration','bindingId','contract','previousSha256','rebindReceiptId','tokenPinSha256')
     if ($v -isnot [pscustomobject] -or @($v.PSObject.Properties).Count -ne $keys.Length) { throw 'keys' }
     foreach ($key in $keys) { if (@($v.PSObject.Properties.Name) -cnotcontains $key) { throw 'keys' } }
+    if (-not $identitySha256) { $identitySha256 = Sha256Text (ConvertTo-NodeIdentityCanonical $identity) }
     $uuid = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z'; $hash = '^[0-9a-f]{64}\z'
     foreach ($key in @('bindingId','rebindReceiptId')) {
       if ($v.$key -isnot [string] -or $v.$key -cnotmatch $uuid) { throw 'id' }
     }
     if ($v.contract -isnot [string] -or -not [string]::Equals($v.contract, 'clued.independent-ci.ci-connection/1', [StringComparison]::Ordinal) -or $v.tokenPinSha256 -isnot [string] -or $v.tokenPinSha256 -cnotmatch $hash -or
-        $v.baseNodeIdentitySha256 -isnot [string] -or -not [string]::Equals($v.baseNodeIdentitySha256, (Sha256Text (ConvertTo-NodeIdentityCanonical $identity)), [StringComparison]::Ordinal) -or $v.activatedAt -isnot [string] -or
+        $v.baseNodeIdentitySha256 -isnot [string] -or -not [string]::Equals($v.baseNodeIdentitySha256, $identitySha256, [StringComparison]::Ordinal) -or $v.activatedAt -isnot [string] -or
         ($null -ne $v.previousSha256 -and ($v.previousSha256 -isnot [string] -or $v.previousSha256 -cnotmatch $hash)) -or
         ($v.bindingGeneration -isnot [int] -and $v.bindingGeneration -isnot [long]) -or $v.bindingGeneration -lt 1 -or $v.bindingGeneration -gt 9007199254740991) { throw 'fields' }
     $format = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'"
@@ -185,7 +187,7 @@ function Test-SecretAclChain($items, [string]$controllerSid) {
   return 'ok'
 }
 # The live folders above a secret file: the secret folder is its parent, the protected root the folder above that (as the runtime computes them).
-function Get-SecretPathState([string]$target, [string]$controllerSid) {
+function Get-SecretPathState([string]$target, [string]$controllerSid, [switch]$ThrowReadError) {
   try {
     $secretRoot = Split-Path -Parent $target; $protectedRoot = Split-Path -Parent $secretRoot
     $items = New-Object System.Collections.ArrayList
@@ -197,22 +199,22 @@ function Get-SecretPathState([string]$target, [string]$controllerSid) {
       [void]$items.Insert(0, @{ acl = (Get-Acl -LiteralPath $c); protected = $inProtected; secret = $inSecret })
     }
     return (Test-SecretAclChain $items $controllerSid)
-  } catch { return 'unreadable' }
+  } catch { if ($ThrowReadError) { throw }; return 'unreadable' }
 }
-function Get-SecretFileState([string]$target, [string]$controllerSid) {
+function Get-SecretFileState([string]$target, [string]$controllerSid, [switch]$ThrowReadError) {
   try {
     if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { return 'absent' }
     if (((Get-Item -LiteralPath $target -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return 'link-refused' }
     if (Test-SecretFileSecurity (Get-Acl -LiteralPath $target) $controllerSid) { return 'ok' } else { return 'acl-refused' }
-  } catch { return 'unreadable' }
+  } catch { if ($ThrowReadError) { throw }; return 'unreadable' }
 }
 # Verify the directory chain first; only a leaf file that truly does not exist may use the install identity. The shared read handle forbids replacing the file during the read-back.
 function Read-CiPrivateBytes([string]$file, [string]$controllerSid, [switch]$Optional) {
-  if ((Get-SecretPathState $file $controllerSid) -cne 'ok') { throw 'CI_PRIVATE_PATH_REFUSED' }
+  if ((Get-SecretPathState $file $controllerSid -ThrowReadError) -cne 'ok') { throw 'CI_PRIVATE_PATH_REFUSED' }
   try { $item = Get-Item -LiteralPath $file -Force -ErrorAction Stop }
   catch [Management.Automation.ItemNotFoundException] { if ($Optional) { return $null }; throw }
   if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-      $item.LinkType -eq 'HardLink' -or (Get-SecretFileState $file $controllerSid) -cne 'ok') { throw 'CI_PRIVATE_FILE_REFUSED' }
+      $item.LinkType -eq 'HardLink' -or (Get-SecretFileState $file $controllerSid -ThrowReadError) -cne 'ok') { throw 'CI_PRIVATE_FILE_REFUSED' }
   $s = [IO.File]::Open($file, 'Open', 'Read', 'Read')
   try {
     if ($s.Length -lt 1 -or $s.Length -gt 4096) { throw 'CI_PRIVATE_FILE_REFUSED' }
@@ -227,7 +229,7 @@ function Read-CiPrivateBytes([string]$file, [string]$controllerSid, [switch]$Opt
   } catch { if ($null -ne (Get-Variable b -ErrorAction SilentlyContinue)) { [Array]::Clear($b, 0, $b.Length) }; throw }
   finally { $s.Dispose() }
 }
-function Get-CiAdmissionTokenPin([byte[]]$raw) {
+function Get-CiAdmissionTokenPin([byte[]]$raw, [switch]$ConnectionProof) {
   # Same token prefix, alphabet and domain separator as the control entry. Avoids creating a string for the token that cannot be zeroed.
   $start = 0; $end = $raw.Length
   while ($start -lt $end -and $raw[$start] -in @(9,10,11,12,13,32)) { $start++ }
@@ -240,27 +242,157 @@ function Get-CiAdmissionTokenPin([byte[]]$raw) {
     if ($i -lt $prefix.Length) { if ($c -ne $prefix[$i]) { throw 'ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED' } }
     elseif (!(($c -ge 48 -and $c -le 57) -or ($c -ge 65 -and $c -le 90) -or ($c -ge 97 -and $c -le 122) -or $c -in @(45,95))) { throw 'ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED' }
   }
-  $domain = [Text.Encoding]::ASCII.GetBytes('clued.independent-ci.ci-binding-pin/1' + [char]0)
   $sha = [Security.Cryptography.SHA256]::Create()
   try {
+    if ($ConnectionProof) {
+      return ([BitConverter]::ToString($sha.ComputeHash($raw,$start,$size))).Replace('-','').ToLowerInvariant()
+    }
+    $domain = [Text.Encoding]::ASCII.GetBytes('clued.independent-ci.ci-binding-pin/1' + [char]0)
     [void]$sha.TransformBlock($domain,0,$domain.Length,$domain,0)
     $final = $sha.TransformFinalBlock($raw,$start,$size)
     [Array]::Clear($final,0,$final.Length)
     return ([BitConverter]::ToString($sha.Hash)).Replace('-','').ToLowerInvariant()
   } finally { $sha.Dispose() }
 }
+
+# The launcher and installer load these functions from the package's hash-checked verify script.
+# No credential or proof derived from the raw token is returned to their output.
+function Read-CiReinstallSnapshot([string]$ciRoot, [string]$controllerSid, [string]$identitySha, $plan, [switch]$AfterReanchor) {
+  $file = Join-Path $ciRoot 'secrets\ci-admission.connection.json'
+  $raw = Read-CiPrivateBytes $file $controllerSid
+  $current = Get-EffectiveCiPrincipal $null $raw $identitySha
+  $text = (New-Object Text.UTF8Encoding($false,$true)).GetString($raw)
+  $recordSha = Sha256Text $text
+  if ($current.bindingId -cne $plan.bindingId) { throw 'CI_CONNECTION_GENERATION_CHANGED' }
+  if ($plan.state -ceq 'current') {
+    if ($current.generation -ne $plan.bindingGeneration) { throw 'CI_CONNECTION_GENERATION_CHANGED' }
+    if ($current.receiptId -cne $plan.rebindReceiptId -or (-not $AfterReanchor -and $recordSha -cne $plan.recordSha256)) {
+      throw 'CI_CONNECTION_RECORD_CHANGED'
+    }
+  }
+  $token = Read-CiPrivateBytes (Join-Path $ciRoot 'secrets\ci-admission.token') $controllerSid
+  try {
+    if ((Get-CiAdmissionTokenPin $token) -cne $current.tokenPinSha256) { throw 'ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED' }
+  } finally { [Array]::Clear($token,0,$token.Length) }
+  [pscustomobject]@{ file = $file; digest = $recordSha; record = ($text | ConvertFrom-Json)
+    connection = [pscustomobject][ordered]@{ state = 'current'; receiptSha256 = $plan.receiptSha256; recordSha256 = $recordSha
+      bindingId = $current.bindingId; bindingGeneration = $current.generation; rebindReceiptId = $current.receiptId } }
+}
+
+function Assert-CiRenewalIdle([string]$ciRoot, [string]$residentRoot = (Join-Path $ciRoot 'resident')) {
+  foreach ($rel in @('secrets\ci-admission.connection.json.pending','secrets\ci-admission.token.renew-pending',
+      'secrets\ci-admission.token.renew-new','secrets\ci-admission.connection.json.renew-new')) {
+    try { [void][IO.File]::GetAttributes((Join-Path $ciRoot $rel)) }
+    catch [IO.FileNotFoundException] { continue }
+    catch { throw 'CI_CONNECTION_TRANSACTION_UNKNOWN' }
+    throw 'CI_CONNECTION_TRANSACTION_IN_FLIGHT'
+  }
+  try { [void][IO.File]::GetAttributes((Join-Path $residentRoot 'secrets\resident-upgrade.token.renew-pending')) }
+  catch [IO.FileNotFoundException] { return }
+  catch [IO.DirectoryNotFoundException] {
+    if (-not [IO.Directory]::Exists($residentRoot)) { return }
+    throw 'CI_CONNECTION_TRANSACTION_UNKNOWN'
+  }
+  catch { throw 'CI_CONNECTION_TRANSACTION_UNKNOWN' }
+  throw 'CI_CONNECTION_TRANSACTION_IN_FLIGHT'
+}
+
+function Assert-CiReinstallBrokerStopped([string]$sc, [switch]$AllowAbsent) {
+  $state = & $sc queryex CluedCISwapBroker | Out-String
+  $code = $LASTEXITCODE
+  if ($AllowAbsent -and $code -eq 1060) { return }
+  if ($code -ne 0 -or $state -notmatch 'STATE\s*:\s*1\b' -or $state -notmatch 'PID\s*:\s*0\b') {
+    throw 'CI_CONNECTION_BROKER_NOT_STOPPED'
+  }
+}
+
+function Read-CiReinstallEvidence([string]$file, [string]$expectedSha256) {
+  for ($dir = [IO.Path]::GetDirectoryName($file); $dir; $dir = [IO.Path]::GetDirectoryName($dir)) {
+    if (([IO.File]::GetAttributes($dir) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'CI_CONNECTION_PROOF_PATH_REFUSED' }
+  }
+  try { $item = Get-Item -LiteralPath $file -Force -ErrorAction Stop }
+  catch [Management.Automation.ItemNotFoundException] { throw 'CI_CONNECTION_PROTECTED_PROOF_REQUIRED' }
+  if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.LinkType -eq 'HardLink') { throw 'CI_CONNECTION_PROOF_PATH_REFUSED' }
+  $h = [IO.File]::Open($file,'Open','Read','Read')
+  try {
+    $acl = $h.GetAccessControl()
+    $expected = New-Object Security.AccessControl.FileSecurity
+    $expected.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)')
+    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -cne 'S-1-5-32-544' -or
+        $acl.GetSecurityDescriptorSddlForm('Access') -cne $expected.GetSecurityDescriptorSddlForm('Access') -or
+        $h.Length -lt 1 -or $h.Length -gt 4096) { throw 'CI_CONNECTION_PROOF_BOUNDARY_REFUSED' }
+    if ($expectedSha256) {
+      $sha = [Security.Cryptography.SHA256]::Create()
+      try { $actualSha256 = ([BitConverter]::ToString($sha.ComputeHash($h))).Replace('-', '').ToLowerInvariant() }
+      finally { $sha.Dispose() }
+      if ($actualSha256 -cne $expectedSha256) { throw 'CI_CONNECTION_PROOF_CHANGED' }
+      $h.Position = 0
+    }
+    $reader = [IO.StreamReader]::new($h, [Text.UTF8Encoding]::new($false,$true), $false, 1024, $true)
+    try { $text = $reader.ReadToEnd() } catch { throw 'CI_CONNECTION_PROOF_CHANGED' } finally { $reader.Dispose() }
+  } finally { $h.Dispose() }
+  try { $text | ConvertFrom-Json -ErrorAction Stop }
+  catch { throw 'CI_CONNECTION_PROOF_CHANGED' }
+}
+
+function Read-CiReinstallProof([string]$file, [string]$ciRoot, $plan, [string]$packageSha256, [string]$expectedSha256) {
+  $leaf = [IO.Path]::GetFileName($file)
+  if ([IO.Path]::GetDirectoryName($file) -cne $ciRoot -or $leaf -cnotmatch '^reinstall-ci-([0-9a-f]{64})\.json$') { throw 'CI_CONNECTION_PROOF_PATH_REFUSED' }
+  $fleetPlanSha = $Matches[1]
+  $proof = Read-CiReinstallEvidence $file $expectedSha256
+  if ($proof.contract -cne 'clued.independent-ci.ci-reinstall-proof/1' -or $proof.fleetPlanSha256 -cne $fleetPlanSha -or
+      $proof.packageManifestSha256 -cne $packageSha256 -or $proof.oldIdentitySha256 -cnotmatch '^[0-9a-f]{64}$' -or
+      $proof.newIdentitySha256 -cnotmatch '^[0-9a-f]{64}$' -or $proof.newRecordSha256 -cnotmatch '^[0-9a-f]{64}$' -or
+      $proof.oldInstallationSha256 -cnotmatch '^[0-9a-f]{64}$' -or $proof.newInstallationSha256 -cnotmatch '^[0-9a-f]{64}$' -or
+      $proof.identityFingerprint -cnotmatch '^[0-9a-f]{64}$' -or $proof.nodeId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
+      ($proof.plan | ConvertTo-Json -Compress) -cne ($plan | ConvertTo-Json -Compress) -or
+      $proof.connection.state -cne 'current' -or $proof.connection.receiptSha256 -cne $plan.receiptSha256 -or
+      $proof.connection.bindingId -cne $plan.bindingId -or $proof.connection.recordSha256 -cnotmatch '^[0-9a-f]{64}$' -or
+      ($plan.state -ceq 'current' -and ($proof.connection.recordSha256 -cne $plan.recordSha256 -or
+        $proof.connection.bindingGeneration -ne $plan.bindingGeneration -or $proof.connection.rebindReceiptId -cne $plan.rebindReceiptId))) {
+    throw 'CI_CONNECTION_PROOF_CHANGED'
+  }
+  $proof
+}
+
+function Read-CiReinstallApplyProof([string]$file, [string]$stage, [string]$sha, [string]$applyPlanSha) {
+  if (-not $file -or $sha -cnotmatch '^[0-9a-f]{64}$') { throw 'CI_CONNECTION_PROTECTED_PROOF_REQUIRED' }
+  if ($file -cne (Join-Path $stage 'ci-reinstall-apply.json')) { throw 'CI_CONNECTION_PROOF_PATH_REFUSED' }
+  $proof = Read-CiReinstallEvidence $file $sha
+  if ($proof.contract -cne 'clued.independent-ci.ci-reinstall-apply/1' -or $proof.phase -cne 'before-windows-apply' -or
+      $proof.installPlanSha256 -cne $applyPlanSha -or $proof.linuxBProofSha256 -cnotmatch '^[0-9a-f]{64}$') {
+    throw 'CI_CONNECTION_APPLY_PROOF_CHANGED'
+  }
+  $at = $until = $serviceExpiry = [DateTimeOffset]::MinValue
+  $now = [DateTimeOffset]::UtcNow
+  if (-not [DateTimeOffset]::TryParse([string]$proof.observedAt, [ref]$at) -or
+      -not [DateTimeOffset]::TryParse([string]$proof.expiresAt, [ref]$until) -or
+      -not [DateTimeOffset]::TryParse([string]$proof.serviceExpiresAt, [ref]$serviceExpiry) -or
+      $at -gt $now -or $until -le $now -or $until -gt $at.AddMinutes(5) -or $until -gt $serviceExpiry) {
+    throw 'CI_CONNECTION_APPLY_PROOF_EXPIRED'
+  }
+  $proof
+}
+function Get-VerifyReadCode([Exception]$exception, [string]$prefix, [string]$fallback) {
+  for ($i = 0; $exception -and $i -lt 16; $i++) {
+    if ($exception -is [UnauthorizedAccessException] -or $exception.HResult -eq -2147024891) { return ($prefix + '_ACCESS_DENIED') }
+    if ($exception.HResult -in @(-2147024864,-2147024863)) { return ($prefix + '_SHARING_VIOLATION') }
+    $exception = $exception.InnerException
+  }
+  return $fallback
+}
 function Test-CurrentCiConnection($identity, [string]$tokenFile, [string]$controllerSid) {
   try {
     $file = Join-Path (Split-Path -Parent $tokenFile) 'ci-admission.connection.json'
     $connection = Read-CiPrivateBytes $file $controllerSid -Optional
     $current = Get-EffectiveCiPrincipal $identity $connection
-  } catch { return @{ ok = $false; detail = 'CI_CONNECTION_RECORD_REFUSED' } }
+  } catch { return @{ ok = $false; detail = (Get-VerifyReadCode $_.Exception 'CI_CONNECTION' 'CI_CONNECTION_RECORD_REFUSED') } }
   try {
     $token = Read-CiPrivateBytes $tokenFile $controllerSid
     try { $pin = Get-CiAdmissionTokenPin $token } finally { [Array]::Clear($token,0,$token.Length) }
     if ($pin -cne $current.tokenPinSha256) { throw 'ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED' }
     return @{ ok = $true; detail = [ordered]@{ bindingId = $current.bindingId; generation = $current.generation; rebindReceiptId = $current.receiptId } }
-  } catch { return @{ ok = $false; detail = 'ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED' } }
+  } catch { return @{ ok = $false; detail = (Get-VerifyReadCode $_.Exception 'CI_CONNECTION' 'ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED') } }
 }
 # ---- DESIGN.md section 33 (first HALT of 2026-10-29): two things the install must leave right and nothing else checked ----
 # Virtual service account SID: S-1-5-80 + SHA-1 of the upper-case service name (UTF-16LE); the same function as install-resident.ps1.
@@ -586,9 +718,10 @@ function Get-VerifyVerdict($checks) {
   return @{ status = 'RESIDENT_VERIFICATION_FAILED'; exit = 1 }
 }
 
-function Get-VerifyInputFailure([string]$check, [string]$message) {
+function Get-VerifyInputFailure([string]$check, [string]$message, [Exception]$exception = $null) {
   $name = if (@('install-receipt', 'record-acceptance', 'policy-input', 'companion-input', 'broker-input') -ccontains $check) { $check } else { 'verify-inputs' }
   $code = if ($message -cmatch '^(INSTALL_RECEIPT_(PIN_REQUIRED|BOUNDARY_REFUSED|CHANGED)|INSTALLED_NODE_(PROFILE_REFUSED|PROFILE_CHANGED|CONFIG_CHANGED))\z') { $message } else { 'VERIFY_INPUT_UNREADABLE' }
+  if ($exception -and $code -ceq 'VERIFY_INPUT_UNREADABLE') { $code = Get-VerifyReadCode $exception 'VERIFY_INPUT' 'VERIFY_INPUT_INVALID' }
   [pscustomobject]@{ check = $name; detail = $code }
 }
 # A failed pinned input must still produce a bounded JSON verdict for the frozen upgrade-apply reader.
@@ -834,6 +967,7 @@ foreach ($m in @('config\source-installed-manifest.json', 'config\resident-insta
 . (Join-Path $PSScriptRoot 'companion-headless.ps1')
 $companionOwnerSid = [string]$Node.ownerSid
 $verifyIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
+if ($ReadOnly -and $verifyIdentity.User.Value -ceq 'S-1-5-18') { throw 'READ_ONLY_VERIFY_REQUIRES_OWNER' }
 $verifyCanFix = ($verifyIdentity.User.Value -ceq 'S-1-5-18') -or (New-Object Security.Principal.WindowsPrincipal($verifyIdentity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 # A switch cut off (window closed, restart) leaves its marker: older than 15 minutes it is rolled back here, before anything else is read.
 $companionPending = Read-CompanionPending $Root
@@ -842,6 +976,8 @@ elseif (Test-CompanionPendingAbandoned $companionPending ([DateTimeOffset]::UtcN
   if ($verifyIdentity.User.Value -ceq 'S-1-5-18') {
     # Run by the upgrade channel (SYSTEM): it never touches the companion task (ADR 0022 section 4.4); the SYSTEM fall-back task owns this.
     Record 'companion-headless-pending' (Test-CompanionFallbackTask) 'STALE_MARKER_LEFT_TO_THE_FALLBACK_TASK'
+  } elseif ($ReadOnly) {
+    Record 'companion-headless-pending' $false 'COMPANION_HEADLESS_PENDING_STALE_READ_ONLY'
   } elseif ($verifyCanFix) {
     try { $null = Invoke-CompanionStopAndFallback $Root $companionOwnerSid; try { Start-CompanionTask } catch { }; Record 'companion-headless-pending' $true 'STALE_MARKER_FELL_BACK' }
     catch { Record 'companion-headless-pending' $false 'COMPANION_HEADLESS_FALLBACK_FAILED' }
@@ -987,6 +1123,17 @@ $bitlocker = if ($verifyCanFix) { try { [string](Get-BitLockerVolume -MountPoint
 Record 'companion-facts' $true ('passwordExpires=' + $(if ($ownerUser -and $ownerUser.PasswordExpires) { ([DateTime]$ownerUser.PasswordExpires).ToString('yyyy-MM-dd') } elseif ($ownerUser) { 'never' } else { 'unreadable' }) + ';bitlocker=' + $bitlocker)
 # M5-b (ADR 0023): on a node whose companion runs as its own account (install\companion-account.json; absent elsewhere).
 $companionAccountRecord = try { Read-CompanionAccountRecord $Root $Node } catch { 'COMPANION_ACCOUNT_RECORD_REFUSED' }
+$reinstallVerify = Join-Path $PSScriptRoot 'fleet-reinstall-interactive.ps1'
+if ([IO.Directory]::Exists('C:\ProgramData\CluedFleetDelivery') -or $receipt.PSObject.Properties['fleetReinstallEntrySha256']) {
+  $reinstallProblem = try {
+    . $reinstallVerify
+    $operator = if ($companionAccountRecord -and $companionAccountRecord -isnot [string]) { [string]$companionAccountRecord.operatorSid } else { $companionOwnerSid }
+    if (-not $receipt.PSObject.Properties['fleetReinstallEntrySha256']) { throw 'FLEET_REINSTALL_ENTRY_NOT_INSTALLED' }
+    Assert-FleetReinstallEntry $operator $receipt.fleetReinstallEntrySha256
+    $null
+  } catch { [string]$_.Exception.Message }
+  Record 'fleet-reinstall-task' ($null -eq $reinstallProblem) $reinstallProblem
+}
 if ($companionAccountRecord -is [string]) { Record 'companion-account' $false $companionAccountRecord }
 elseif ($null -ne $companionAccountRecord) {
   $accountProblem = Get-CompanionAccountVerify $Root $Node $companionAccountRecord ([bool]$verifyCanFix); Record 'companion-account' ($null -eq $accountProblem) $accountProblem
@@ -1073,7 +1220,7 @@ $verdict = Get-VerifyVerdict $checks
 [ordered]@{ status = $verdict.status; checks = $checks } | ConvertTo-Json -Depth 6
 exit $verdict.exit
 } catch {
-  $failure = Get-VerifyInputFailure $script:VerifyInputCheck ([string]$_.Exception.Message)
+  $failure = Get-VerifyInputFailure $script:VerifyInputCheck ([string]$_.Exception.Message) $_.Exception
   Record $failure.check $false $failure.detail
   [ordered]@{ status = 'RESIDENT_VERIFICATION_FAILED'; checks = $checks } | ConvertTo-Json -Depth 6
   exit 1

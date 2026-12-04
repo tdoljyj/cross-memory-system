@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,7 +16,37 @@ import {
   printSummary, readBaseMigrations, repositoryOnlyObjects, runCheck, serializeSnapshot,
 } from '../scripts/production-schema-drift.mjs';
 import { md5 } from '../scripts/migration-ledger.mjs';
-import { pendingBreakingFindings } from '../scripts/release-migration-compat.mjs';
+import { pendingBreakingFindings, stripSql } from '../scripts/release-migration-compat.mjs';
+import { readbackSql, releaseRequirements } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
+
+test('舰队发布清单覆盖末项之后的舰队迁移和探针对象变更', () => {
+  const root = new URL('../../../', import.meta.url);
+  const plan = releaseRequirements('a'.repeat(40), file => readFileSync(new URL(file, root)));
+  const registered = new Set(plan.map(row => row.file));
+  const latest = plan.at(-1).version;
+  const interfaces = readbackSql(plan).split("'interfaces', jsonb_build_object(")[1];
+  const covered = new Set(Array.from(interfaces.matchAll(/\bto_reg(?:procedure|class)\('([\w.]+)(?:\([^']*\))?'\)/g),
+    ([, name]) => name));
+  const unqualified = new Set(Array.from(covered, name => name.split('.').at(-1)));
+  const identifier = String.raw`(?:"[\w$]+"|[\w$]+)`;
+  const object = String.raw`(${identifier}(?:\s*\.\s*${identifier})?)`;
+  const ddl = new RegExp(String.raw`\b(?:create\s+(?:or\s+replace\s+)?(?:unlogged\s+)?|(?:alter|drop)\s+|(?:grant|revoke)\b[^;]*?\bon\s+)(?:function|procedure|table)\s+(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?${object}`, 'g');
+  // The migration patches also read function definitions inside DO blocks, which stripSql omits.
+  const patch = new RegExp(String.raw`\b(?:pg_get_functiondef|fleet_patch_v1)\s*\(\s*'${object}\s*\(`, 'gi');
+  const migrations = new URL('../supabase/migrations/', import.meta.url);
+  const missing = readdirSync(migrations).sort().filter(file => {
+    const match = /^(\d{14})_(.+)\.sql$/.exec(file);
+    if (!match || match[1] <= latest || registered.has(file)) return false;
+    if (match[2].includes('fleet_')) return true;
+    const sql = readFileSync(new URL(file, migrations), 'utf8');
+    const patchSql = sql.replace(/--[^\r\n]*|\/\*[\s\S]*?\*\//g, ' ');
+    return [...stripSql(sql).matchAll(ddl), ...patchSql.matchAll(patch)].some(([, name]) => {
+      const normalized = name.replace(/[\s"]/g, '').toLowerCase();
+      return normalized.includes('.') ? covered.has(normalized) : unqualified.has(normalized);
+    });
+  });
+  assert.deepEqual(missing, [], `舰队发布迁移未登记：${missing.join(', ')}`);
+});
 
 const column = (key, type = 'text') => ['column', key, { type, not_null: false, default: null, identity: null, generated: null }];
 const relation = (key) => ['relation', key, { relkind: 'r', rls: true, force_rls: false, view_md5: null }];

@@ -179,6 +179,47 @@ function checkPaths(value, where, errors, { negation, catchAll }) {
   return paths.filter((pattern) => typeof pattern === "string");
 }
 
+// The boarding gate (PLAN-cicd-endstate-v3-20261130 §1.3, §2.2 戊′): the light checks a member's head must carry before the train
+// composes it, one entry per (check, workflow file, job name, App). Entries of one check are alternatives: any one passed passes it.
+// The checks run on the pull request's head, never on S, so main's ruleset does not list them. clued-boarding.yml carries four
+// light jobs (K7b adds the fourth, affected-tests, PLAN-pr-to-merge-latency-20261202 §2 A1). In the cutover (§4.2) the three
+// scaffold checks are each listed twice: in clued-boarding.yml and, under their scaffold name, in hosted-required.yml, so a head
+// already green there boards as it is; affected-tests has no hosted twin. The policy file may set `boarding` (a new key is a
+// two-step change, policyFileFindings); absent, this list applies.
+export const ACTIONS_APP_ID = 15368;
+export const BOARDING_DEFAULT = Object.freeze([
+  ["gitleaks", ".github/workflows/clued-boarding.yml", "gitleaks"],
+  ["trivy", ".github/workflows/clued-boarding.yml", "trivy"],
+  ["contract-placement", ".github/workflows/clued-boarding.yml", "contract-placement"],
+  ["affected-tests", ".github/workflows/clued-boarding.yml", "affected-tests"],
+  ["gitleaks", ".github/workflows/hosted-required.yml", "hosted-gitleaks"],
+  ["trivy", ".github/workflows/hosted-required.yml", "hosted-trivy"],
+  ["contract-placement", ".github/workflows/hosted-required.yml", "hosted-contract-placement"],
+].map(([check, workflow, job]) => Object.freeze({ check, workflow, job, app: ACTIONS_APP_ID })));
+const BOARDING_KEYS = Object.freeze(["check", "workflow", "job", "app"]);
+const BOARDING_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const BOARDING_WORKFLOW = /^\.github\/workflows\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$/;
+
+function checkBoarding(value, errors) {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 50) {
+    errors.push("policy.boarding: must be a non-empty array of at most 50 entries");
+    return BOARDING_DEFAULT;
+  }
+  return Object.freeze(value.map((entry, index) => {
+    const where = `policy.boarding[${index}]`;
+    if (!isObject(entry)) {
+      errors.push(`${where}: must be an object`);
+      return null;
+    }
+    unknownKeys(entry, BOARDING_KEYS, where, errors);
+    if (!BOARDING_NAME.test(entry.check ?? "")) errors.push(`${where}.check: must be a check name`);
+    if (!BOARDING_WORKFLOW.test(entry.workflow ?? "")) errors.push(`${where}.workflow: must be a file under .github/workflows/`);
+    if (!BOARDING_NAME.test(entry.job ?? "")) errors.push(`${where}.job: must be a job name`);
+    if (!Number.isSafeInteger(entry.app) || entry.app <= 0) errors.push(`${where}.app: must be a GitHub App id`);
+    return Object.freeze({ check: entry.check, workflow: entry.workflow, job: entry.job, app: entry.app });
+  }));
+}
+
 function checkRow(row, where, errors) {
   if (!isObject(row)) {
     errors.push(`${where}: must be a rule row`);
@@ -204,7 +245,8 @@ export function loadPolicy(text) {
     return { policy: null, errors: [`${POLICY_PATH} is not JSON: ${plain(error instanceof Error ? error.message : error)}`] };
   }
   if (!isObject(doc)) return { policy: null, errors: [`${POLICY_PATH} is not a JSON object`] };
-  unknownKeys(doc, ["schema", "version", "about", "state_variable", "merge_slot_hard_cap_minutes", "layers", "rules"], "policy", errors);
+  unknownKeys(doc, ["schema", "version", "about", "state_variable", "merge_slot_hard_cap_minutes", "boarding", "layers", "rules"], "policy", errors);
+  const boarding = Object.hasOwn(doc, "boarding") ? checkBoarding(doc.boarding, errors) : BOARDING_DEFAULT;
   if (doc.schema !== POLICY_SCHEMA) errors.push(`policy.schema: must be ${POLICY_SCHEMA}`);
   if (!Number.isInteger(doc.version) || doc.version < 1) errors.push("policy.version: must be a positive integer");
   if (Object.hasOwn(doc, "about") && typeof doc.about !== "string") errors.push("policy.about: must be a string");
@@ -254,6 +296,7 @@ export function loadPolicy(text) {
       version: doc.version,
       state_variable: doc.state_variable,
       merge_slot_hard_cap_minutes: hardCap,
+      boarding,
       layers: Object.freeze({
         protected: Object.freeze([...layers.protected]),
         docs: Object.freeze([...layers.docs]),

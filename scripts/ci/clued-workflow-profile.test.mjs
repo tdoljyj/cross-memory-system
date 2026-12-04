@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {retiredCatalogue} from './fixtures/retired-gated-proof-catalogue.mjs';
+import {retiredCatalogue,prEraRequiredTestsEntry,PR_ERA_CATALOGUE_COMMIT} from './fixtures/retired-gated-proof-catalogue.mjs';
 
 test('Native617 candidate Source catalogue is complete but never an accepted registration',async()=>{
   const {native617PendingWorkflowCatalogue}=await import('./clued-workflow-profile.mjs');
@@ -48,6 +48,9 @@ import fs from 'node:fs';
 import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
 import {workflowJobs,AUTOMATION_BOT} from './clued-work-admission.mjs';
+// 丁′ (Decision 3ba39ac0): the committed required-tests workflow runs on main and S pushes only, is no PR CI and is no longer
+// registered (task b89cb5ae); the compound Source REQUIRED_TESTS_SOURCE pins is its last PR-era entry, read from that catalogue.
+const requiredTestsSourceText=()=>prEraRequiredTestsEntry(REQUIRED_TESTS_SOURCE.file).source_yaml;
 const SOURCE='name: fake-fixture\non: fixture\njobs: fixture\n';
 const definition={on:{pull_request:null},jobs:{main:{'runs-on':'ubuntu-latest',steps:[{name:'Actual tests',run:'node --test'}]}}};
 const fixtureRoles=parsed=>[{job_id:'main',definition_sha256:roleDefinitionDigest(parsed.jobs.main)}];
@@ -70,7 +73,7 @@ test('unsupported triggers, routes, reuse, matrix and empty execution never regi
 
 test('only the exact required-tests Source and its six complete independent roles compile compound mode',()=>{
   const require=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url)),yaml=require('yaml');
-  const raw=fs.readFileSync(new URL('../../'+REQUIRED_TESTS_SOURCE.file,import.meta.url),'utf8'),value=yaml.parse(raw);
+  const raw=requiredTestsSourceText(),value=yaml.parse(raw);
   const primary_ids=[...REQUIRED_TESTS_SOURCE.primary_ids],roles=primary_ids.map(job_id=>({job_id,
     definition_sha256:roleDefinitionDigest(value.jobs[job_id]),definition:value.jobs[job_id]}));
   const options={primary_ids,parseYaml:yaml.parse,accepted_roles:roles},compiled=compileRegisteredWorkflow(raw,options);
@@ -92,15 +95,15 @@ test('only the exact required-tests Source and its six complete independent role
   assert.equal(compile().execution_mode,undefined,'old alternative compiler behavior is unchanged');
 });
 // G3 changed the bytes of clued-required-tests.yml (lost-run workflow_dispatch). The compound pin, the root registry
-// entry and the three independent roles must all name the committed bytes; the compound mode admits exactly one Source,
+// entry and the three independent roles must all name the same bytes; the compound mode admits exactly one Source,
 // so replaced bytes are not kept as accepted_sources (the compiler would no longer compile them in compound mode).
-test('the compound pin, its registered entry and its three roles are the committed required-tests bytes',()=>{
+// Since 丁′ these are the last PR-era entry and roles (PR_ERA_CATALOGUE_COMMIT), not the live catalogue.
+test('the compound pin, its registered entry and its three roles are the PR-era required-tests bytes',()=>{
   const require=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url)),yaml=require('yaml');
   const file=REQUIRED_TESTS_SOURCE.file,ids=[...REQUIRED_TESTS_SOURCE.primary_ids];
-  const raw=fs.readFileSync(new URL('../../'+file,import.meta.url),'utf8'),value=yaml.parse(raw);
+  const raw=requiredTestsSourceText(),value=yaml.parse(raw);
   const blob=workflowBlob(raw),sha=createHash('sha256').update(raw).digest('hex');
-  const registry=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url)));
-  const specs=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url)));
+  const {registry,specs}=retiredCatalogue(PR_ERA_CATALOGUE_COMMIT);
   const {accepted_sources,...entry}=registry.workflows[file];
   const actual={workflow_blob:blob,source_sha256:sha,workflow_definition_sha256:roleDefinitionDigest(value),
     profile_sha256:roleDefinitionDigest({...entry,workflow_blob:blob,source_sha256:sha,source_yaml:raw}),
@@ -134,6 +137,7 @@ test('the earlier exact compound Source still decodes from its catalogue and com
     {commit:'df2274d959193988763fd6caa87d3bbf4bba7eb6',blob:'9066264ff4b0f07274ee67f07e16ca86a6db60f6'},
     {commit:'b9903659c32206a9495fc0210adc0cb5124d7495',blob:'d044a9124ae24721d510ad6bf1100d608501efbe'},
     {commit:'5b2c291dac65ae8b6ef1964bd996604f3cd47600',blob:'27b43473d13a1c26749c4f32a27be0d593476c29'},
+    {commit:'c28b21dc0f02dff5b3fb4f2c83e2545ac06bb98e',blob:'44b2a88bd74b987f81fa55066046166c4fe87ec2'},
   ],file=REQUIRED_TESTS_SOURCE.file;
   assert.deepEqual(previous.map(pin=>pin.workflow_blob),generations.map(generation=>generation.blob));
   for(const {commit,blob} of generations){
@@ -153,8 +157,9 @@ test('the earlier exact compound Source still decodes from its catalogue and com
     }
     assert.equal(isExactAllRequiredPrimariesProfile(old,'.github/workflows/borrowed.yml'),false);
   }
-  const current=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))).workflows[file];
-  assert.equal(current.workflow_blob,REQUIRED_TESTS_SOURCE.workflow_blob,'the live catalogue registers the current bytes');
+  assert.equal(prEraRequiredTestsEntry(file).profile.workflow_blob,REQUIRED_TESTS_SOURCE.workflow_blob,'the last PR-era catalogue registers the pinned bytes');
+  assert.equal(Object.hasOwn(parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))).workflows,file),false,
+    'a main and S push workflow is not in the live catalogue');
 });
 test('unregistered, altered, revoked, ambiguous or partial candidate sources stay unknown',()=>{
   const p=compile(),file='.github/workflows/fixture.yml';
@@ -266,14 +271,14 @@ test('candidate future Sources retain exact full-byte profiles and frozen gate h
 });
 
 
-test('G4 consumer cutover uses the exact preregistered full YAML and unchanged independent roles',()=>{
+test('historical G4 consumer cutover retains its exact registered YAML and unchanged independent roles',()=>{
   const file='.github/workflows/clued-g4-database.yml',beforeBlob='a09cfc44e506a9672e5221a7fa6737747ddcb787',afterBlob='d7876890a4df616fddae675c4d66737a70eb7045',
     profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
     roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
     before=registeredWorkflowSource(profiles,file,beforeBlob).profile,after=registeredWorkflowSource(profiles,file,afterBlob).profile,
     accepted=rolesForSource(roles,file,afterBlob),yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
-  const actual=fs.readFileSync(new URL('../../'+file,import.meta.url),'utf8'),
-    picked=registeredWorkflowSource(profiles,file,workflowBlob(actual));
+  // Retain the prior cutover as immutable history; check the live successor separately.
+  const actual=after.source_yaml,picked=registeredWorkflowSource(profiles,file,workflowBlob(actual));
   assert.equal(workflowBlob(actual),afterBlob,'PR-B consumes exactly the preregistered successor');
   assert.equal(picked.passed,true);assert.deepEqual(picked.profile,after);
   assert.equal(actual,after.source_yaml,'the consumed YAML is the complete registered byte string');
@@ -357,4 +362,29 @@ test('preregistered complete G4 YAML keeps Owner, proven bot, unknown bot, fork 
  }
  assert.deepEqual(trusted['runs-on'],['self-hosted','Linux','X64','clued','pool-general','trust-internal','cap-docker-linux']);
  assert.equal(hosted['runs-on'],'ubuntu-24.04');
+});
+
+
+test('live G4 consumes the exact independently preregistered bot-routing successor',()=>{
+  const file='.github/workflows/clued-g4-database.yml',afterBlob='9d81933776a2646bdf0ff77f6ee2621cda551ec2',
+    profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
+    roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
+    actual=fs.readFileSync(new URL('../../'+file,import.meta.url),'utf8'),
+    picked=registeredWorkflowSource(profiles,file,workflowBlob(actual)),
+    after=registeredWorkflowSource(profiles,file,afterBlob).profile,
+    accepted=rolesForSource(roles,file,afterBlob),
+    yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+  assert.equal(workflowBlob(actual),afterBlob);
+  assert.equal(picked.passed,true);assert.deepEqual(picked.profile,after);
+  assert.equal(actual,after.source_yaml);
+  assert.equal(after.source_sha256,'989ce56d8c80f1afb6e1dfee8280fd7347cb91398c219b5b65cd36435d75dfde');
+  const definition=yaml.parse(actual);
+  for(const role of accepted) assert.equal(roleDefinitionDigest(definition.jobs[role.job_id]),role.definition_sha256);
+  assert.deepEqual(compileRegisteredWorkflow(actual,{primary_ids:after.primary_ids,accepted_roles:accepted,parseYaml:yaml.parse}),after);
+  const oldMain=structuredClone(profiles);
+  oldMain.workflows[file].accepted_sources=oldMain.workflows[file].accepted_sources.filter(x=>x.workflow_blob!==afterBlob);
+  assert.equal(registeredWorkflowSource(oldMain,file,afterBlob).passed,false,'an unregistered candidate cannot self-admit');
+  for(const source of [oldMain.workflows[file],...oldMain.workflows[file].accepted_sources])
+    assert.equal(registeredWorkflowSource(profiles,file,source.workflow_blob).passed,true);
+  assert.equal(registeredWorkflowSource(profiles,file,workflowBlob(actual+'# changed\n')).passed,false);
 });

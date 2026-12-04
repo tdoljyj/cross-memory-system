@@ -216,6 +216,12 @@ def version_facts(raw):
     return f
 
 
+class RestartManagerProbeFailed(ValueError):
+    def __init__(self, exit_code, native_reason):
+        super().__init__('RESTART_MANAGER_PROBE_FAILED:' + str(exit_code))
+        self.native_reason = native_reason
+
+
 class Host:
     """What the rehearsal reads or runs on the node. Tests replace it; every method is read-only."""
     def __init__(self, root=ROOT):
@@ -228,6 +234,8 @@ class Host:
         return os.path.exists(p)
 
     def read_json(self, p):
+        if p == self.path('state', 'status.json'):
+            return json.loads(rconfig.read_status_bytes(p).decode('utf-8-sig'))
         return read_json(p)
 
     def read_facts(self, p):
@@ -258,8 +266,11 @@ class Host:
         return subprocess.run([SC, 'query', name], capture_output=True).returncode != 1060
 
     def file_locks(self):
-        code, out, _ = self.powershell(os.path.join(HERE, 'tools', 'file-locks.ps1'), ['-Root', self.root])
+        code, out, err = self.powershell(os.path.join(HERE, 'tools', 'file-locks.ps1'), ['-Root', self.root])
         if code != 0:
+            reason = err.strip()
+            if re.fullmatch(r'RM_(?:START|REGISTER|GET_LIST):[0-9]{1,10}', reason):
+                raise RestartManagerProbeFailed(code, reason)
             raise ValueError('RESTART_MANAGER_PROBE_FAILED:' + str(code))
         return last_json(out)
 
@@ -346,6 +357,13 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
 
     # This covers installed public binary files, not directories or protected
     # secrets. A later rename still has its own exact completion evidence.
+    can_defer_file_locks = installed_linux_in_phase_a and file_locks_in_launcher and companion
+
+    def defer_file_locks(**detail):
+        if 'function Step-FileLocks' not in template or '$fileLocks = Step-FileLocks' not in template:
+            find('LAUNCHER_HAS_NO_ELEVATED_FILE_LOCK_STEP')
+        checks['fileLocksFinding'] = {**DEFERRED_FILE_LOCKS, **detail}
+
     try:
         locks = host.file_locks()
         checks['fileLocks'] = locks
@@ -355,24 +373,27 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
                 or locks.get('secretsEnumerated') is not False or locks.get('directoryHandlesCovered') is not False
                 or not isinstance(locks.get('external'), list) or not isinstance(locks.get('lockers'), list)
                 or any(not isinstance(row, dict) or type(row.get('pid')) is not int or row['pid'] < 1
-                       or type(row.get('startedFileTime')) is not int or row['startedFileTime'] < 1
+                       or type(row.get('startedFileTime')) is not int or row['startedFileTime'] < 0
+                       or (row['startedFileTime'] == 0 and row.get('expected') is not False)
                        or type(row.get('expected')) is not bool for row in locks['lockers'])
                 or locks['external'] != [row for row in locks['lockers'] if row['expected'] is False]):
             find('RESIDENT_FILE_LOCK_OBSERVATION_INVALID')
-        elif locks['external'] and companion and file_locks_in_launcher:
+        elif locks['external'] and can_defer_file_locks:
             # The launcher of the generic node package observes the locks again, elevated, where the account's processes can be told
             # apart, and stops before anything changes on any external one. Only then, and only on a companion node (where this
             # non-elevated observation cannot tell them apart), is the finding left to it; what was seen here is kept in the report.
-            if 'function Step-FileLocks' not in template or '$fileLocks = Step-FileLocks' not in template:
-                find('LAUNCHER_HAS_NO_ELEVATED_FILE_LOCK_STEP')
-            checks['fileLocksFinding'] = dict(DEFERRED_FILE_LOCKS, processes=locks['external'])
+            defer_file_locks(processes=locks['external'])
         elif locks['external']:
             # On a companion node the account's processes stay external non-elevated: neither their token (owner SID) nor the
             # account's task is readable to the Owner (README section 5), and a name or path is no identity.
             find('EXTERNAL_RESIDENT_BINARY_LOCK', processes=locks['external'],
                  **({'companionProcessIdentity': 'UNREADABLE_NON_ELEVATED'} if companion else {}))
     except Exception as error:
-        find('RESIDENT_FILE_LOCK_OBSERVATION_UNAVAILABLE', reason=str(error)[:400])
+        reason = str(error)[:400]
+        if can_defer_file_locks and isinstance(error, RestartManagerProbeFailed):
+            defer_file_locks(reason=reason, nativeReason=error.native_reason)
+        else:
+            find('RESIDENT_FILE_LOCK_OBSERVATION_UNAVAILABLE', reason=reason)
 
     # uninstall: the INSTALLED tool's real dry run against what the launcher template accepts
     receipt = host.read_json(host.path('install', 'install-receipt.json'))
@@ -426,17 +447,27 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
     v = last_json(out)
     denied = v is None and bool(re.search(r'Access is denied|UnauthorizedAccess', err))
     v = v if isinstance(v, dict) else {}
-    failed = sorted(k for k, c in (v.get('checks') or {}).items() if isinstance(c, dict) and c.get('ok') is not True and c.get('ok') != 'unreadable')
+    checks_v = v.get('checks') if isinstance(v.get('checks'), dict) else {}
+    failed = sorted(k for k, c in checks_v.items() if not isinstance(c, dict) or (c.get('ok') is not True and c.get('ok') != 'unreadable'))
     # Since verify's bounded JSON verdict (Get-VerifyInputFailure), an admin-only input it cannot open non-elevated (DESK,
     # 2026-11-08: broker\token.json) no longer ends without JSON: it ends as RESIDENT_VERIFICATION_FAILED with the one check
     # verify-inputs = VERIFY_INPUT_UNREADABLE. That alone is the same "not runnable unelevated"; any other failed check, or
     # another code (a changed receipt, profile or config), is still a finding. The launcher runs this verify elevated.
-    checks_v = v.get('checks') or {}
     if (not denied and failed == ['verify-inputs'] and v.get('status') == 'RESIDENT_VERIFICATION_FAILED'
             and isinstance(checks_v.get('verify-inputs'), dict) and checks_v['verify-inputs'].get('detail') == 'VERIFY_INPUT_UNREADABLE'):
         denied = True
-    checks['verify'] = {'script': vscript, 'exit': code, 'status': v.get('status'), 'failed': failed, 'notRunnableUnelevated': denied, 'stderr': err[-300:]}
-    verify_finding = not denied and (v.get('status') not in VERIFY_OK or failed)   # decided below, once the two sides are known
+    # Generation 23's reviewed script collapses permission and content errors into these exact pairs.
+    # Only its elevated replay can distinguish them. The newer script separates access and content.
+    verify_sha = host.sha(vscript)
+    if installed_linux_in_phase_a and file_locks_in_launcher and code == 1 and v.get('status') == 'RESIDENT_VERIFICATION_FAILED' and failed:
+        allowed = {'current-ci-connection': {'CI_CONNECTION_ACCESS_DENIED'}, 'verify-inputs': {'VERIFY_INPUT_ACCESS_DENIED'}}
+        if verify_sha == '22b7be93c18db02f17294e15b34fd5dcb57a32a52ae4ee59eeec7e9040d7e4d1':
+            allowed = {'current-ci-connection': {'CI_CONNECTION_RECORD_REFUSED', 'ACTUAL_NATIVE_CHECK_PRINCIPAL_CHANGED'},
+                       'verify-inputs': {'VERIFY_INPUT_UNREADABLE'}}
+        denied = all(isinstance(row, dict) and (row.get('ok') is True or row.get('ok') == 'unreadable' or
+                     (row.get('ok') is False and row.get('detail') in allowed.get(name, set()))) for name, row in checks_v.items())
+    checks['verify'] = {'script': vscript, 'sha256': verify_sha, 'exit': code, 'status': v.get('status'), 'failed': failed, 'notRunnableUnelevated': denied, 'stderr': err[-300:]}
+    verify_finding = not denied and (not checks_v or v.get('status') not in VERIFY_OK or failed)   # decided below, once the two sides are known
 
     # status: the fields the template (Test-OldRootQuiet) and prep.py read, and the upgrade state contracts
     st = host.read_json(host.path('state', 'status.json'))
@@ -678,14 +709,17 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
 
 
 def main(argv):
-    assert '--fleet' not in argv or '--file-locks-in-launcher' in argv, 'USAGE: --fleet goes with --file-locks-in-launcher'
-    cfg = rconfig.load(argv[0])
     a = argv[1:]
+    fleet = '--fleet' in a
+    file_locks_in_launcher = '--file-locks-in-launcher' in a
+    assert not fleet or file_locks_in_launcher, 'USAGE: --fleet goes with --file-locks-in-launcher'
+    assert not file_locks_in_launcher or fleet, 'USAGE: --file-locks-in-launcher requires --fleet'
+    cfg = rconfig.load(argv[0])
     opt = lambda n, d=None: a[a.index(n) + 1] if n in a else d
     commit, pkg_dir = opt('--commit'), opt('--package')
-    assert commit and re.fullmatch(r'[0-9a-f]{40}', commit) and pkg_dir, 'USAGE: <config> --commit <40hex> --package <dir> [--file-locks-in-launcher] [--fleet]'
+    assert commit and re.fullmatch(r'[0-9a-f]{40}', commit) and pkg_dir, 'USAGE: <config> --commit <40hex> --package <dir> [--fleet --file-locks-in-launcher]'
     report = rehearse(cfg, commit, os.path.abspath(pkg_dir), Host(), skip_roles='--skip-roles' in a,
-                      linux_version_facts=opt('--linux-version-facts'), file_locks_in_launcher='--file-locks-in-launcher' in a, installed_linux_in_phase_a='--fleet' in a)
+                      linux_version_facts=opt('--linux-version-facts'), file_locks_in_launcher=file_locks_in_launcher, installed_linux_in_phase_a=fleet)
     out_dir = opt('--report-dir', os.path.join(cfg['workDir'], 'rehearsal'))
     os.makedirs(out_dir, exist_ok=True)
     name = 'rehearsal.%s.%s.%s.%s.json' % (report['node'], commit[:8], report['packageManifestSha256'][:8], report['observedAt'].replace('-', '').replace(':', ''))

@@ -58,7 +58,7 @@ test('default CI enumeration excludes only exact registered dispatch publisher b
     'an arbitrary gated dispatch is never a basename exclusion');
 });
 test('non-PR enumeration requires fresh complete fixed-family data and exact Source bytes at every observation',()=>{
-  const names=['clued-compute-panel.yml','clued-front-main-merge.yml','clued-native617-admission-dispatch.yml'],
+  const names=['clued-compute-panel.yml','clued-native617-admission-dispatch.yml'],
     raw=fs.readFileSync(path.join(ROOT,NON_PR_CONTROL_SOURCE_PATH)),r=parseNonPrControlCatalogue(raw);
   let reads=0;
   const read=p=>{if(p.endsWith('clued-non-pr-control-sources.json')){reads++;return raw;}return fs.readFileSync(p);};
@@ -206,7 +206,7 @@ test('historical slot notification successor binds exact accepted Git bytes and 
   const r=controlRegistry(),file=SLOT_COMPLETION_OBSERVER_SOURCE.file,rows=r.workflows[file].sources,
     previous=rows.find(s=>s.source_kind==='legacy_predecessor'),observer=rows.find(s=>s.source_kind==='completion_observer_successor'),
     old=rows.find(s=>s.source_kind==='controller_successor'),text=observer.source_yaml;
-  assert.equal(rows.length,4);assert.equal(observer.workflow_blob,SLOT_COMPLETION_OBSERVER_SOURCE.workflow_blob);
+  assert.equal(rows.length,5);assert.equal(observer.workflow_blob,SLOT_COMPLETION_OBSERVER_SOURCE.workflow_blob);
   assert.equal(observer.source_yaml,text);assert.equal(observer.operation,'extend_completion_observer');
   assert.deepEqual(observer.workflow_definition.jobs,previous.workflow_definition.jobs,'all commands, permissions, env, route and steps remain unchanged');
   assert.deepEqual(r.roles[file][observer.workflow_blob],r.roles[file][previous.workflow_blob],'the complete job Role is identical');
@@ -352,8 +352,12 @@ test("PR CI enumeration retains registered ordinary Sources and excludes only ex
     return false;
   });
   const profiles=parseWorkflowProfiles(fs.readFileSync(path.join(ROOT,'scripts/ci/clued-gated-proof-profiles.json'))),
-    specs=JSON.parse(fs.readFileSync(path.join(ROOT,'scripts/ci/clued-gated-proof-role-specs.json'))),
-    ordinary=fs.readdirSync(dir).filter(name=>{
+    specs=JSON.parse(fs.readFileSync(path.join(ROOT,'scripts/ci/clued-gated-proof-role-specs.json')));
+  // The gated-proof catalogue is the set of workflows a PR head must have run: R9 and gated proof both require one registered
+  // Source per counted PR CI workflow. 丁′ (Decision 3ba39ac0) moved the required-test workflows to main and S pushes only,
+  // so they left both sets together (task b89cb5ae).
+  assert.deepEqual([...WORKFLOWS.keys()].sort(),Object.keys(profiles.workflows).sort());
+  const ordinary=fs.readdirSync(dir).filter(name=>{
       const file='.github/workflows/'+name;if(!Object.hasOwn(profiles.workflows,file)||gated.includes(name))return false;
       const selected=registeredWorkflowSource(profiles,file,gitBlobSha(fs.readFileSync(path.join(ROOT,file))));
       assert.equal(selected.passed,true,file);assert.equal(selected.profile.gated,false);
@@ -368,78 +372,6 @@ test("PR CI enumeration retains registered ordinary Sources and excludes only ex
   assert.deepEqual([...WORKFLOWS.keys()].sort(), [...new Set([...prGated, ...REQUIRED_CHECK_WORKFLOWS,...ordinary])].map((name) => `.github/workflows/${name}`).sort());
   assert.equal(WORKFLOWS.has('.github/workflows/clued-compute-panel.yml'),false);
   assert.equal(WORKFLOWS.has('.github/workflows/clued-native617-admission-dispatch.yml'),false);
-  assert.equal(WORKFLOWS.has('.github/workflows/clued-front-main-merge.yml'),false);
-});
-
-test("the workflow is triggered by every CI workflow's completion, runs default-branch code and is hosted", () => {
-  const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-merge-slot-ci.yml"), "utf8");
-  const listed = /workflow_run:\n {4}workflows:\n((?: {6}- .+\n)+)/.exec(text);
-  assert.ok(listed, "workflow_run.workflows is a block list");
-  const names = listed[1].trim().split("\n").map((line) => line.replace(/^\s*- /, "").trim());
-  const dir = path.join(ROOT, ".github", "workflows");
-  const nameOf = (file) => /^name:\s*(.+)$/m.exec(fs.readFileSync(path.join(dir, file), "utf8"))[1].trim();
-  // Resident ADR 0032 step 2: clued-required-tests-windows is counted (WORKFLOWS) but not yet a trigger. This
-  // workflow is a registered control Source and its reporter is disabled (Decision 928e6638); the name joins the
-  // list with the Source change that re-enables it. The dispatch-only front merge workflow is also
-  // counted after acquiring a gate, but is not a PR CI completion trigger.
-  const NOT_YET_A_TRIGGER = ["clued-required-tests-windows", "clued-front-main-merge"];
-  assert.ok(WORKFLOWS.has(".github/workflows/clued-required-tests-windows.yml"));
-  for (const name of NOT_YET_A_TRIGGER) assert.ok(!names.includes(name), name);
-  const expected = [...[...WORKFLOWS.keys()].map((p) => nameOf(path.basename(p))), nameOf("clued-work-admission.yml")]
-    .filter((name) => !NOT_YET_A_TRIGGER.includes(name));
-  // Deleted workflows (their checks moved to ci-suites) whose names stay in this frozen, disabled Source's list until
-  // the Source itself changes or is deleted. Exactly these names are extra, nothing else.
-  const DELETED = ["clued-cloud-quality", "clued-components", "runner-budget-policy",
-    ...["company-linux-01", "company-linux-02", "company-linux-03", "company-linux-04", "company-win-01", "home-win-01"]
-      .map((id) => `Clued handover hook qualification / ${id}`), "Clued connection authorization candidate"];
-  for (const name of DELETED) assert.ok(names.includes(name) && !expected.includes(name), name);
-  assert.deepEqual(names.filter((name) => !DELETED.includes(name)).sort(), [...new Set(expected)].sort());
-  assert.match(text, /types: \[completed\]/);
-  assert.doesNotMatch(text, /schedule:/, "the hourly report is a step of the re-verification run");
-  // Only pull request runs can be a holder's head; the event is used to skip, never to decide.
-  assert.match(text, /github\.event\.workflow_run\.event == 'pull_request' \|\|\n\s+github\.event\.workflow_run\.event == 'pull_request_target'/);
-  assert.match(text, /CLUED_ADMISSION_APP_PRIVATE_KEY: \$\{\{ secrets\.CLUED_ADMISSION_APP_KEY \}\}/);
-  assert.match(text, /ref: \$\{\{ github\.event\.repository\.default_branch \|\| 'main' \}\}/);
-  assert.match(text, /environment: clued-admission/);
-  assert.match(text, /cancel-in-progress: false/);
-  assert.doesNotMatch(text, /^ {2}pull_request(_target)?:/m, "no pull request trigger: a pull request never runs its own copy");
-  // The hourly report runs inside clued-work-admission-reverify, after the re-verification.
-  const reverify = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-work-admission-reverify.yml"), "utf8");
-  assert.match(reverify, /- name: Report the CI state of the pull requests holding a merge slot\n {8}if: \$\{\{ !cancelled\(\) \}\}\n[\s\S]*?run: node scripts\/ci\/clued-merge-slot-ci\.mjs\n/);
-  assert.match(reverify, /group: \$\{\{ github\.workflow \}\}-\$\{\{ inputs\.reason == 'state_change' && 'state_change' \|\| 'scheduled' \}\}/);
-  assert.deepEqual(workflowFormFindings(text), []);
-  assert.deepEqual(gateFindings(text, null), [], "hosted only: no admission gate needed");
-});
-
-test("both pending entry points report CI before the last executor action; sealed observations cannot authorize execution", () => {
-  for (const file of ["clued-merge-executor.yml", "clued-merge-slot-ci.yml"]) {
-    const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", file), "utf8");
-    assert.match(text, /runs-on: ubuntu-slim\n    timeout-minutes: 10\n    environment: clued-admission\n/);
-    assert.match(text, /run: node --test scripts\/ci\/clued-merge-slot-ci\.test\.mjs scripts\/ci\/clued-merge-executor\.test\.mjs/);
-    assert.match(text, /permissions:\n(?:  #[^\n]*\n)?  actions: write\n  checks: read\n  contents: read\n  pull-requests: read/);
-    const observerAt = text.indexOf("      - name: Export the closed local natural R9 packet\n");
-    assert.ok(observerAt > 0, "only the explicit local export/artifact tail may follow the executor");
-    const actions = text.slice(0, observerAt), observations = text.slice(observerAt);
-    const report = /- name: Report the CI state of the pull requests holding a merge slot\n(?: {8}if: \$\{\{ !inputs\.measurement_opt_in \}\}\n)? {8}env:\n((?: {10}[^\n]+\n)+) {8}run: node scripts\/ci\/clued-merge-slot-ci\.mjs\n/.exec(actions);
-    const execute = /- name: Bring the default branch into the queue head, turn on auto-merge or merge it\n {8}timeout-minutes: 5\n {8}env:\n((?: {10}[^\n]+\n)+) {8}run: node scripts\/ci\/clued-merge-executor\.mjs\n?$/.exec(actions);
-    assert.ok(report && execute, "both steps use the same job; executor is last with default success condition");
-    assert.ok(report.index < execute.index, "the slot state is reported before acting on the queue");
-    assert.equal(execute[1], report[1], "same main-only App/token/state trust envelope");
-    assert.equal((text.match(/run: node scripts\/ci\/clued-merge-executor\.mjs/g) ?? []).length, 1);
-    assert.doesNotMatch(actions, /continue-on-error:|if:.*always\(\)/, "failed or cancelled reporting must not authorize execution");
-    assert.equal((observations.match(/if: \$\{\{ always\(\) \}\}/g) ?? []).length, 2);
-    assert.match(observations, new RegExp('run: node scripts/ci/merge-admission-source-producer\\.mjs --export '+(file==='clued-merge-executor.yml'?'executor':'slot')));
-    assert.doesNotMatch(observations, /clued-merge-executor\.mjs|CLUED_CONTEXT_READ_TOKEN|CLUED_ADMISSION_APP/, "observers have no merge command or Clued/App credential");
-  }
-});
-
-test("both executor entry points share one repository-wide job lock without cancelling running work", () => {
-  for (const file of ["clued-merge-executor.yml", "clued-merge-slot-ci.yml"]) {
-    const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", file), "utf8");
-    assert.doesNotMatch(text, /^concurrency:/m, "no nested workflow lock");
-    assert.match(text, /    concurrency:\n      group: clued-merge-executor\n      cancel-in-progress: false\n/);
-    assert.equal((text.match(/group:/g) ?? []).length, 1, "one shared job lock, no separate queue mutation group");
-  }
 });
 
 test("ciStateOf: failed wins, then running (default-branch workflows only), then green", async () => {

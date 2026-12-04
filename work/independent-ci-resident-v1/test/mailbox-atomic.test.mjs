@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { Mailbox } from '../src/mailbox.mjs';
+import { Mailbox, QUIESCENCE_REQUEST_MS } from '../src/mailbox.mjs';
 import { Inbox, INBOX_UNFINISHED_GRACE_MS } from '../src/inbox.mjs';
 import { TEMP_FILE, TEMP_PREFIX, sweepTemp, writeNewAtomic } from '../src/store.mjs';
 import { parseTrigger } from '../src/trigger.mjs';
@@ -31,8 +31,13 @@ async function steps(t, probe) {
 
 // Every file in the directory that is not a temporary name is complete JSON: no reader can meet an empty or short one.
 async function assertNoPartialFile(dir, where) {
-  for (const name of await fs.readdir(dir)) {
+  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+    const { name } = entry;
     if (TEMP_FILE.test(name)) continue;
+    if (entry.isDirectory()) {
+      await assertNoPartialFile(path.join(dir, name), where);
+      continue;
+    }
     const bytes = await fs.readFile(path.join(dir, name));
     assert.ok(bytes.length > 0, `${where}: ${name} is empty`);
     assert.doesNotThrow(() => JSON.parse(bytes.toString('utf8')), `${where}: ${name} is incomplete`);
@@ -112,7 +117,7 @@ test('at no moment of send, respond or cancel does a mailbox directory hold an e
     const pending = await box.pending();
     assert.deepEqual(pending.filter(p => p.refused), [], `a request refused at ${stage}`);
     if (target?.kind === 'send') assert.equal(pending.filter(p => !known.has(p.requestId)).length, stage === 'renamed' ? 1 : 0, `send, ${stage}`);
-    if (target?.kind === 'respond') assert.equal(await box.poll(target.request) !== null, stage === 'renamed', `respond, ${stage}`);
+    if (target?.kind === 'respond') assert.equal(await box.poll(target.request) !== null, published || stage === 'renamed', `respond, ${stage}`);
     if (target?.kind === 'cancel') assert.equal(await box.cancelled(target.request), stage === 'renamed', `cancel, ${stage}`);
     if (stage === 'renamed') published = true;
   };
@@ -137,6 +142,27 @@ test('at no moment of send, respond or cancel does a mailbox directory hold an e
   target = { kind: 'cancel', request: other };
   await box.cancel(other, 'owner-abort');
   assert.equal(published, true);
+});
+
+test('两个办理者争用同一探针时只发布一份完整的开工标记', async t => {
+  const root = await tempRoot(t);
+  const first = await Mailbox.open(root, () => T0);
+  const second = await Mailbox.open(root, () => T0 + 1);
+  const req = await first.send('linux-quiescence', { batchId: BATCH }, QUIESCENCE_REQUEST_MS);
+  await steps(t, stage => assertNoPartialFile(first.responses, stage));
+  // 第一个办理者已经查过目标不存在，在它发布前让第二个完成抢占。
+  const link = fs.link;
+  const race = t.mock.method(fs, 'link', async (from, to) => {
+    race.mock.restore();
+    assert.equal(await second.claimProbe(req), true);
+    return link(from, to);
+  });
+  assert.equal(await first.claimProbe(req), false);
+  const name = req.requestId + '.probe.json';
+  assert.deepEqual(await fs.readdir(first.responses), [name]);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(first.responses, name), 'utf8')), {
+    requestId: req.requestId, at: T0 + 1,
+  });
 });
 
 test('create-only holds for the answer, the request and the cancel: the first stands, a second write is refused or a no-op', async t => {
@@ -304,9 +330,13 @@ test('no mailbox or companion write is create-then-write any more, except the tw
   // mailbox.mjs: one writeNew (the pump mark), every other mailbox file through writeNewAtomic
   assert.equal([...mailbox.matchAll(/\bwriteNew\(/g)].length, 1);
   assert.match(mailbox, /async claimPump[\s\S]{0,900}await writeNew\(/);
-  assert.equal([...mailbox.matchAll(/\bwriteNewAtomic\(/g)].length, 4); // send, cancel, respond, writeTiming
+  assert.equal([...mailbox.matchAll(/\bwriteNewAtomic\(/g)].length, 8); // 包括探针取件、执行和落盘的诊断记录
+  assert.match(mailbox, /writeNewAtomic\(path\.join\(this\.responses, request\.requestId \+ '\.dispatch\.json'\)/);
   const main = await read('companion-main.mjs');
   assert.doesNotMatch(main, /flag:\s*'wx'/);
+  // Only the trigger inbox and the protocol 1 interlock's request inbox are create-only.
   assert.equal([...main.matchAll(/Inbox\.drop\(/g)].length, 2);
+  assert.match(main, /writeTrigger: v => Inbox\.drop\(inboxDir, v\)/);
+  assert.match(main, /writeRequest: v => Inbox\.drop\(path\.join\(values\.root, 'requests'\), v\)/);
   assert.doesNotMatch(await read('ruleset-backstop.mjs'), /\bwriteNew\(/);
 });

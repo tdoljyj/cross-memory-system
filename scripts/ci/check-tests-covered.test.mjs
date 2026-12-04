@@ -27,6 +27,30 @@ function fixture(t, files, { commands = { unit: [{ cwd: '.', argv: ['node', '--t
 }
 const entry = (file, extra = {}) => ({ path: file, kind: 'unsorted', task: TASK, reason: '从没在必需检查里跑过，红绿未知，等下一批分拣', ...extra });
 
+const PRINT_TEST_NAME = "spawnSync(process.execPath, ['-e', 'console.log(process.argv[1])', './child.test.mjs']);";
+const GENERATE_TEMP_TEST = [
+  "const child = path.join(mkdtempSync(path.join(os.tmpdir(), 'case-')), 'child.test.mjs');",
+  "writeFileSync(child, '');",
+  "spawnSync(process.execPath, ['--test', child]);",
+].join('\n');
+
+for (const [name, source] of [['node -e 打印同名文件', PRINT_TEST_NAME], ['执行 TEMP 下的同名生成文件', GENERATE_TEMP_TEST]]) {
+  test('覆盖检查不误报：' + name, (t) => {
+    assert.deepEqual(fixture(t, { 't/child.test.mjs': '', 't/parent.test.mjs': source }).problems, []);
+  });
+}
+
+test('仅改文档不受基线已有的路径误报影响', (t) => {
+  const { put, commit, run } = cliCheckout(t);
+  put('scripts/ci/child.test.mjs');
+  put('scripts/ci/parent.test.mjs', PRINT_TEST_NAME);
+  put('docs/README.md', 'base');
+  commit();
+  put('docs/README.md', 'candidate');
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test('test files are named *.test.{mjs,js,cjs,ts}, test_*.py or *_test.py', () => {
   for (const file of ['a.test.mjs', 'x/a.test.js', 'x/a.test.cjs', 'x/a.test.ts', 'tests/test_a.py', 'x/a_test.py']) assert.ok(isTestFile(file), file);
   for (const file of ['a.mjs', 'x/a.case.mjs', 'x/test-a.mjs', 'x/test_a.cjs', 'x/a.test.py', 'x/latest_a.py.txt']) assert.ok(!isTestFile(file), file);
@@ -107,6 +131,22 @@ test('the repository as committed: every test file runs in a required suite or i
   const result = coverage({ root: ROOT });
   assert.deepEqual(result.problems, []);
   assert.ok(result.counts.tests > 900 && result.counts.runs > 600, JSON.stringify(result.counts));
+});
+
+test('the Windows resident suite covers clean reinstall through the bootstrap PowerShell test', () => {
+  const dir = 'work/independent-ci-resident-v1';
+  const runner = `${dir}/test/fleet-node-powershell.test.mjs`;
+  const bootstrap = `${dir}/rollout/fleet/test/test-bootstrap.ps1`;
+  const reinstall = `${dir}/rollout/fleet/test/test-clean-reinstall.ps1`;
+  const tracked = [runner, bootstrap, reinstall];
+  const read = (file) => readFileSync(path.join(ROOT, file), 'utf8');
+  const commands = { 'resident-node': [{ cwd: dir, argv: ['node', '--test', 'test/fleet-node-powershell.test.mjs'] }] };
+  const options = { root: ROOT, tracked, read, commands, table: { tests: [] }, known: {}, baseline: null };
+  assert.deepEqual(coverage(options).problems, []);
+  const withoutReinstall = (file) => file === bootstrap ? read(file).replace(/^.*'test-clean-reinstall\.ps1'.*$/m, '') : read(file);
+  const { problems } = coverage({ ...options, read: withoutReinstall });
+  assert.equal(problems.length, 1, problems.join('\n'));
+  assert.ok(problems[0].startsWith(`${reinstall}: no required suite runs it`), problems[0]);
 });
 
 // PLAN-g4-red-merged-20261125 §2.2 (Task 4432ee9b): the PostgreSQL 17 backup coverage test runs in production-schema (the

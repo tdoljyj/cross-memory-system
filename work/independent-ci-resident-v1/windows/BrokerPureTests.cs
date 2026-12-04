@@ -43,6 +43,15 @@ public static class BrokerPureTests
         try { a(); } catch (BrokerRefusal r) { Yes(r.Code == code, what + ":" + r.Code); return; }
         throw new Exception("NOT_REFUSED:" + what);
     }
+    static Action<string,string> ReinstallTaskFixture(string delivery) {
+        return (sid,expected)=> {
+            var script=Path.Combine(delivery,"interactive.ps1");
+            Renewal.Require(File.Exists(script) && SwapBroker.ShaFile(script)==expected,"FLEET_REINSTALL_ENTRY_CHANGED");
+            var fixture=Path.Combine(delivery,"task.fixture.json");
+            Renewal.Require(File.Exists(fixture) && Equals(Renewal.Object(File.ReadAllText(fixture))["enabled"],true),
+                "FLEET_REINSTALL_TASK_READBACK_MISMATCH");
+        };
+    }
     static Dictionary<string,object> Profile(){return new Dictionary<string,object>{{"contract",NodeProfileV2.Contract},{"nodeName","company-node"},{"hostname","COMPANY-01"},{"ownerSid","S-1-5-21-9-8-7-1105"},{"ownerProfileDirectory","C:\\Users\\company-owner"},{"controllerSid","S-1-5-21-9-8-7-1016"},{"runnerService","actions.runner.tdoljyj-cross-memory-system.clued-ci-company-01"},{"mutationMutex","Global\\CluedControlControllerMutationV1-COMPANY-01-1016"},{"wslDistribution","Company-24.04"}};}
     static void ProfileConfigCases(){
         var map=Profile();var node=NodeProfileV2.FromDictionary(map);string acceptance=new string('a',64);
@@ -58,8 +67,40 @@ public static class BrokerPureTests
         // The validated object copies strings and does not retain caller-owned mutable dictionaries.
         map["hostname"]="CHANGED";Yes(node.Hostname=="COMPANY-01"&&NodeProfileV2.Current.Hostname=="COMPANY-01","immutable-profile-after-input-mutation");
     }
+    static void FleetLockCases(string manifest) {
+        var manifestEntry=typeof(SwapBroker).GetMethod("FleetManifestEntry",BindingFlags.Static|BindingFlags.NonPublic);
+        var evaluate=typeof(SwapBroker).GetMethod("EvaluateFleetLockOutput",BindingFlags.Static|BindingFlags.NonPublic);
+        Yes(manifestEntry!=null && evaluate!=null,"fleet lock parsing must be callable without host access");
+        var entry=(Dictionary<string,object>)manifestEntry.Invoke(null,new object[]{manifest,"windows/fleet-file-locks.ps1"});
+        Yes(Renewal.Str(entry,"sha256")=="d08744b2a76c535e00774ddbd0a846fdabd374f1b4b8b9f130943b6adaa7b4a2","manifest lock script pin");
+        entry=(Dictionary<string,object>)manifestEntry.Invoke(null,new object[]{manifest,"windows/fleet-reinstall-interactive.ps1"});
+        Yes(Renewal.Number(entry,"bytes")==20736,"manifest reinstall entry");
+        const string empty=@"{""contract"":""clued.independent-ci.rehearsal-file-locks/1"",""status"":""OBSERVED"",
+          ""rootProcesses"":[],""coverage"":""installed-public-binaries-only"",""directoryHandlesCovered"":false,
+          ""secretsEnumerated"":false,""fileCount"":6,""lockers"":[],""external"":[],""unknownProcesses"":[],
+          ""companionTaskObservation"":{""before"":""UNREADABLE"",""after"":""UNREADABLE"",""beforeCode"":""COMPANION_TASK_ACCESS_DENIED"",
+          ""afterCode"":""COMPANION_TASK_ACCESS_DENIED"",""unverifiedTaskLockersRemainExternal"":true}}";
+        Action<string,bool?,string> check=(output,clear,code)=> {
+            object[] call={output,null};
+            var result=evaluate.Invoke(null,call);
+            Yes(Equals(result,clear) && Equals(call[1],code),"lock result "+(code ?? "true"));
+        };
+        check(empty,true,null);
+        check(empty.Replace(@"""external"":[]",@"""external"":[{""pid"":42,""startedFileTime"":134404244747549333,
+          ""application"":""node.exe"",""service"":"""",""expected"":false,""identityPrecisionTicks"":null}]"),false,"LOCKS_EXTERNAL");
+        check(empty.Replace(@"""unknownProcesses"":[]",@"""unknownProcesses"":[{""pid"":42}]"),false,"LOCKS_UNKNOWN_PROCESS");
+        check(empty.Replace(@"""external"":[]",@"""external"":{}"),null,"LOCKS_OUTPUT_REFUSED");
+        check(empty.Replace(@"""secretsEnumerated"":false",@"""secretsEnumerated"":true"),null,"LOCKS_OUTPUT_REFUSED");
+        check("{",null,"LOCKS_OUTPUT_REFUSED");
+        Console.WriteLine("Fleet lock JSON: "+n+" cases");
+    }
+
     public static int Main(string[] args)
     {
+        if (args.Length==2 && args[0]=="--fleet-lock-json-fixture") {
+            FleetLockCases(File.ReadAllText(args[1]));
+            return 0;
+        }
         if (args.Length==2 && args[0]=="--fleet-request-shape-fixture") {
             try {
                 Console.WriteLine(FleetPull.Parse(System.Text.Encoding.UTF8.GetBytes(args[1]))==null ? "UNRECOGNIZED" : "PARSED");
@@ -109,17 +150,68 @@ public static class BrokerPureTests
                 return 0;
             }
             File.WriteAllBytes(taken,new byte[]{1});
-            string code=null,status=null;
+            Dictionary<string,object> answer;
             try {
-                var v=Renewal.Object(File.ReadAllText(Path.Combine(root,"broker","renew-ci.json")));
-                var probe=new Renewal.Connection { OnDuty=(bool)v["onDuty"], FleetTarget=v["fleetTarget"] as Dictionary<string,object> };
+                var initial=Path.Combine(root,"broker","renew-ci.json");
+                var latest=Path.Combine(root,"broker","renew-ci-recheck.fixture.json");
+                int reads=0;
+                Func<Renewal.Connection> probe=()=> {
+                    var v=Renewal.Object(File.ReadAllText(reads++>0 && File.Exists(latest) ? latest : initial));
+                    return new Renewal.Connection { OnDuty=(bool)v["onDuty"], FleetTarget=v["fleetTarget"] as Dictionary<string,object>,
+                        Node="11111111-0000-4000-8000-000000000001",Binding="11111111-0000-4000-8000-000000000002",
+                        Generation=1,Expires=DateTime.Parse(args[5]).ToUniversalTime().AddDays(1) };
+                };
                 var now=DateTime.Parse(args[5]).ToUniversalTime().AddMilliseconds(1);
-                var answer=FleetPull.Submit(root,args[2],args[3],()=>probe,payload,()=>now,(run,script)=>
-                    FleetPull.Assemble(root,run,args.Length==7?args[6]:script,args[4],null,scratch));
-                code=Renewal.Str(answer,"code"); status=Renewal.Str(answer,"status");
-            } catch (BrokerRefusal e) { code=e.Code; }
-            catch (Exception e) { Console.Error.WriteLine(e); code="FLEET_BROKER_UNCONFIRMED"; }
-            Console.WriteLine(Renewal.Json(FleetPull.Answer(root,args[2],grant,code,status)));
+                Func<string,string,Dictionary<string,object>> assemble=(run,script)=>
+                    FleetPull.Assemble(root,run,args.Length==7?args[6]:script,args[4],null,scratch);
+                var delivery=Path.Combine(root,"fleet-delivery");
+                answer=FleetPull.IsReinstall(payload)
+                    ? FleetPull.PublishReinstall(root,args[2],payload,probe,()=>now,assemble,null,
+                        "S-1-5-21-1-2-3-2001",delivery,ReinstallTaskFixture(delivery))
+                    : FleetPull.Submit(root,args[2],args[3],probe,payload,()=>now,assemble, null, (operation,targetGrant) => {
+                        var receipt=Renewal.Object(File.ReadAllText(Path.Combine(root,"broker","delist.fixture.json")));
+                        Yes(Renewal.Str(receipt,"grant_id")==targetGrant,"摘牌回执绑定目标包");
+                        return new Renewal.Connection { OnDuty=false, FleetTarget=receipt };
+                    });
+            } catch (BrokerRefusal e) { answer=FleetPull.Answer(root,args[2],grant,e.Code,null); }
+            catch (Exception e) { Console.Error.WriteLine(e); answer=FleetPull.Answer(root,args[2],grant,"FLEET_BROKER_UNCONFIRMED",null); }
+            Console.WriteLine(Renewal.Json(answer));
+            return 0;
+        }
+        if (args.Length==4 && args[0]=="--fleet-reinstall-fixture") {
+            var scratch=Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\')+"\\";
+            var root=Path.GetFullPath(args[1]);
+            if (!root.StartsWith(scratch,StringComparison.OrdinalIgnoreCase)) return 2;
+            var now=DateTime.Parse(args[2]).ToUniversalTime();
+            var delivery=Path.Combine(root,"fleet-delivery");
+            var pending=Renewal.Object(File.ReadAllText(Path.Combine(delivery,"pending.json")));
+            var operation=Path.Combine(delivery,Renewal.Str(pending,"requestSha256"),Renewal.Str(pending,"operationId"));
+            try {
+                switch (args[3]) {
+                    case "launch":
+                        var launch=FleetPull.ReadReinstallLaunch(delivery,now);
+                        if (launch==null) { Console.WriteLine("NO_REQUEST"); return 0; }
+                        var reads=0;
+                        FleetPull.AuthorizeReinstallLaunch(root,launch,()=> {
+                            var v=Renewal.Object(File.ReadAllText(Path.Combine(root,"broker",
+                                reads++==0?"renew-ci.json":"renew-ci-recheck.fixture.json")));
+                            return new Renewal.Connection { Node=Renewal.Str(v,"nodeId"),Binding=Renewal.Str(v,"bindingId"),
+                                Generation=Renewal.Number(v,"bindingGeneration"), Expires=now.AddMinutes(5),
+                                OnDuty=(bool)v["onDuty"],FleetTarget=v["fleetTarget"] as Dictionary<string,object> };
+                        },()=>true,()=>now,null,"S-1-5-21-1-2-3-3001",ReinstallTaskFixture(delivery));
+                        break;
+                    case "recover":
+                        FleetPull.RestoreReinstallResult(Path.Combine(operation,"result.json"),pending,
+                            Renewal.Object(File.ReadAllText(Path.Combine(root,"journal.fixture.json"))),
+                            Renewal.Object(File.ReadAllText(Path.Combine(root,"upgrade","current.json"))),now);
+                        break;
+                    case "sweep":
+                        FleetPull.SweepDeliveredAssets(now,delivery,Path.Combine(root,"journal.fixture.json"),true);
+                        break;
+                    default: return 2;
+                }
+                Console.WriteLine("OK");
+            } catch (BrokerRefusal e) { Console.WriteLine(e.Code); }
             return 0;
         }
         string dir = Path.Combine(Path.GetTempPath(), "clued-broker-pure-" + Guid.NewGuid().ToString("N"));

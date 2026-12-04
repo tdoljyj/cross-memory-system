@@ -55,6 +55,8 @@ import { DEFAULT_ROOT, FLEET_REF_KEYS, FORMAL_ROLES, OWN_MODULES, configInputsFo
 import { Refused, TOOL_PATH, rolesDerived } from './ports.mjs';
 import { pyCanonical, pyDumps } from './pyjson.mjs';
 import { DEFAULT_REPO, fetchPackage } from './fetch.mjs';
+import { packageGenerationOf, parseInstalledPackage } from '../../src/selfcheck.mjs';
+import { sourceRefsOf } from '../../src/fleet-delivery-evidence.mjs';
 import { extractTar } from './tar.mjs';
 import { BUNDLE_NAME, bundleHeads } from './universal.mjs';
 import { defaultWslConfigPath, wslCapacityNotApplied, wslCapacityOfArchive } from './wsl-capacity.mjs';
@@ -78,8 +80,6 @@ const timeLeft = deadline => {
   need(Number.isSafeInteger(left) && left > 0, 'FLEET_ACCEPTANCE_DEADLINE');
   return left;
 };
-// The node's other way (Decision b5d041d2): the same package and acceptance file, install.mjs prepare.
-const needUpgradable = (ok, code, detail) => { if (!ok) throw Object.assign(new Refused(code, detail), { reinstall: true }); };
 const jsonOf = b => JSON.parse(Buffer.from(b).toString('utf8').replace(/^\uFEFF/, ''));
 const parsed = s => { try { return JSON.parse(s); } catch { return null; } };
 // What a failed child said, never empty: its exit status, the end of its stderr, the end of its stdout.
@@ -96,8 +96,7 @@ function run(exe, args, { cwd, deadline, env } = {}) {
 
 // The Source-entering part of the installed record (what an acceptance file's fleetRefs must carry for this package to upgrade in place).
 export function installedSourceRefs(node) {
-  const formalRoles = Object.fromEntries(FORMAL_ROLES.map(r => [r, Object.fromEntries(Object.entries(node.man.roles[r]).filter(([k]) => k !== 'sourceFiles' && k !== 'controllerRelay'))]));
-  return { sourceAcceptanceRef: node.acc.sourceAcceptanceRef, hostQualificationRef: node.acc.hostQualificationRef, formalRoles };
+  return sourceRefsOf(node.acc, node.man);
 }
 
 // The installed record as recordInputsFor takes an acceptance: every reference, the Owner's decision and its time are the installed
@@ -117,12 +116,26 @@ export function defaultRequest({ script, packageDir, packageManifestSha256, deci
   return answer;
 }
 
+async function matchesInstalledPackage(policyFile, cur, receipt, expected, fleetRefs) {
+  if (!expected || receipt.packageManifestSha256 !== cur.packageManifestSha256) return false;
+  const bytes = await readOrNull(policyFile);
+  if (!bytes || sha(bytes) !== cur.policySha256 || receipt.policySha256 !== cur.policySha256) return false;
+  const accepted = parsed(bytes.toString('utf8'))?.ownerAcceptance;
+  if (!accepted || accepted.decisionRef !== fleetRefs.ownerDecisionRef || accepted.installReceiptRef !== fleetRefs.installationReceiptRef) return false;
+  // The upgrader inherits the original install receipt's fields but pins its
+  // own package identity in the new policy. A debug install has neither proof.
+  if (cur.opId && (receipt.upgrade?.opId !== cur.opId || receipt.upgrade.decisionRef !== accepted.decisionRef)) return false;
+  const identity = parseInstalledPackage(cur.opId ? accepted.installedPackage : receipt.installedPackage);
+  return identity !== null && Object.keys(expected).every(key => identity[key] === expected[key]);
+}
+
 export async function upgradeNode({ artifactPath, artifactSha256, acceptance, root = DEFAULT_ROOT, workDir, now = Date.now(), node: nodeBin = process.execPath,
-  request = defaultRequest, noRequest = false, allowActiveUpgrade = false, selfDir = HERE, hostname = defaultHostname, wslConfigPath = defaultWslConfigPath(), deadline }) {
+  request = defaultRequest, noRequest = false, allowActiveUpgrade = false, selfDir = HERE, hostname = defaultHostname,
+  wslConfigPath = defaultWslConfigPath(), deadline }) {
   timeLeft(deadline);
   validateAcceptance(acceptance, now);
   need(typeof workDir === 'string', 'USAGE');   // the package directory's shape is the installed request tool's to judge (A3)
-  const { entries, universal } = readArchive(await fs.readFile(artifactPath), artifactSha256, acceptance);
+  const { entries, universal, installedPackage } = readArchive(await fs.readFile(artifactPath), artifactSha256, acceptance);
   const byPath = new Map(entries.map(e => [e.path, e.data]));
   for (const n of ['upgrade.mjs', ...OWN_MODULES]) {
     const want = byPath.get(`tree/${RESIDENT}/rollout/fleet/${n}`);
@@ -140,40 +153,85 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
   };
   const base = { contract: UPGRADE_CONTRACT, version: universal.version, commit: universal.commit, ciSourceManifestSha256: accepted, statusFile: at('upgrade', 'status.json'),
     wslCapacity: wslCapacityNotApplied(byPath, { hostname: host, reason: 'NOT_REQUESTED' }) };
+  const route = (code, result = base) => ({ ...result, status: 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL', code, reinstall: REINSTALL_HINT });
 
   // 2. safe to run again: an operation the upgrader still owns, or both sides already this package
   let op = null;
-  try { op = jsonOf(await fs.readFile(at('upgrade', 'status.json')))?.op ?? null; } catch { op = null; }
+  let statusAt = null;
+  try {
+    const status = jsonOf(await fs.readFile(at('upgrade', 'status.json')));
+    op = status?.op ?? null;
+    statusAt = status?.writtenAt ?? null;
+  } catch { /* installed status is optional */ }
+  if (op?.state === 'ROLLBACK_FAILED') return route('NODE_UPGRADE_WITHOUT_TRUSTED_TERMINAL');
   if (OP_MOVING.includes(op?.state)) {
-    return { ...base, status: 'FLEET_NODE_UPGRADE_IN_PROGRESS', op: { opId: op.opId ?? null, state: op.state, phase: op.phase ?? null, code: op.code ?? null, confirmUrl: op.grant?.confirmUrl ?? null } };
+    return { ...base, status: 'FLEET_NODE_UPGRADE_IN_PROGRESS', statusAt, op: { opId: op.opId ?? null, state: op.state, phase: op.phase ?? null, code: op.code ?? null, confirmUrl: op.grant?.confirmUrl ?? null } };
   }
   const currentBytes = await readOrNull(at('upgrade', 'current.json'));
   need(currentBytes !== null, 'NODE_HAS_NO_INSTALL_FIRST_INSTALL_PATH', 'no upgrade\\current.json: a first install follows reinstall/README.md section 8c');
-  const cur = jsonOf(currentBytes);
+  const cur = parsed(currentBytes.toString('utf8'));
+  if (!cur || !HEX64.test(cur.installReceiptSha256 ?? '')) return route('NODE_CURRENT_POINTER_INVALID');
+  const receiptBytes = await readOrNull(at('install', 'install-receipt.json'));
+  const supervisorSource = byPath.get('tree/' + RESIDENT + '/windows/CompanionSupervisor.cs');
+  need(supervisorSource, 'FLEET_ARCHIVE_REFUSED', 'no companion supervisor source');
+  const supervisor = await readOrNull(at('bin', 'CluedCompanionSupervisor.exe'));
+  const receiptMatches = receiptBytes && sha(receiptBytes) === cur.installReceiptSha256;
+  if (!receiptMatches) return route('NODE_RECEIPT_NOT_THE_CURRENT_GENERATION', base);
+  const receipt = parsed(receiptBytes.toString('utf8'));
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) return route('NODE_INSTALL_RECEIPT_INVALID');
+  const exePin = receipt.companionSupervisorSha256;
+  if (exePin !== undefined && (!HEX64.test(exePin) || !supervisor || exePin !== sha(supervisor))) {
+    return route('COMPANION_SUPERVISOR_EXE_CHANGED', base);
+  }
+  const sourcePin = receipt.companionSupervisorSourceSha256;
+  need(sourcePin === undefined || HEX64.test(sourcePin), 'COMPANION_SUPERVISOR_RECEIPT_REFUSED');
+  const companionSupervisor = sourcePin === undefined || exePin === undefined ? 'UNPROVEN'
+    : sourcePin === sha(supervisorSource) ? 'SATISFIED' : 'NEEDS_REPLACEMENT';
+  base.capabilities = { companionSupervisor, complete: companionSupervisor === 'SATISFIED' };
+  if (!base.capabilities.complete) {
+    if (packageGenerationOf(acceptance.version) >= 25) return route('COMPANION_SUPERVISOR_NEEDS_REINSTALL', base);
+  }
   let liveFacts = null;
   try { liveFacts = jsonOf(await fs.readFile(at('upgrade', 'mailbox', 'responses', 'version-facts.json'))); } catch { liveFacts = null; }
   if (cur.ciSourceManifestSha256 === accepted && cur.residentManifestSha256 === universal.facts.residentManifestSha256
     && cur.linux?.ciSourceManifestSha256 === accepted && liveFacts?.ciSourceManifestSha256 === accepted && liveFacts.staged === null) {
-    return { ...base, status: 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', generation: cur.generation, packageManifestSha256: cur.packageManifestSha256, wslCapacity: applyWslCapacity() };
+    if (!base.capabilities.complete) return route('COMPANION_SUPERVISOR_NEEDS_REINSTALL');
+    if (await matchesInstalledPackage(at('config', 'policy.json'), cur, receipt, installedPackage, acceptance.fleetRefs)) {
+      return { ...base, status: 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', generation: cur.generation, packageManifestSha256: cur.packageManifestSha256, wslCapacity: applyWslCapacity() };
+    }
   }
 
   // 3. the node, as a reinstall reads it; an upgrade also needs its two sides to be one Source
-  const node = await readNode({ root, now });
+  let node;
+  try {
+    node = await readNode({ root, now });
+  } catch (error) {
+    if (error instanceof SyntaxError || error?.code === 'ENOENT' || /^(NODE_|LINUX_VERSION_FACTS_)/.test(error?.code ?? '')) {
+      return route('NODE_INSTALLED_GENERATION_UNCONFIRMED');
+    }
+    throw error;
+  }
   need(acceptance.repository === node.inst.repository, 'FLEET_ACCEPTANCE_NOT_THIS_REPOSITORY', { accepted: acceptance.repository, installed: node.inst.repository });
-  needUpgradable(node.facts.ciSourceManifestSha256 === node.current.ciSourceManifestSha256 && node.facts.generation === node.current.linux?.generation,
-    'NODE_SIDES_NOT_ONE_PACKAGE', { windows: node.current.ciSourceManifestSha256, linux: node.facts.ciSourceManifestSha256 });
+  if (node.facts.ciSourceManifestSha256 !== node.current.ciSourceManifestSha256 || node.facts.generation !== node.current.linux?.generation) {
+    return route('NODE_SIDES_NOT_ONE_PACKAGE', { ...base, detail: { windows: node.current.ciSourceManifestSha256, linux: node.facts.ciSourceManifestSha256 } });
+  }
 
   // 4. the channel is the installed one, and the Source-entering references are the acceptance's
-  needUpgradable(node.receipt.upgrader?.manifestSha256 === universal.facts.upgraderManifestSha256, 'UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL',
-    { what: 'upgrader', installed: node.receipt.upgrader?.manifestSha256 ?? null, package: universal.facts.upgraderManifestSha256 });
+  if (node.receipt.upgrader?.manifestSha256 !== universal.facts.upgraderManifestSha256) {
+    return route('UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL',
+      { ...base, detail: { what: 'upgrader', installed: node.receipt.upgrader?.manifestSha256 ?? null, package: universal.facts.upgraderManifestSha256 } });
+  }
   const toolBytes = byPath.get(`tree/${TOOL_PATH}`);
   need(toolBytes, 'FLEET_ARCHIVE_REFUSED', 'no Linux upgrade tool');
-  needUpgradable(sha(toolBytes) === node.facts.upgradeToolSha256, 'UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL',
-    { what: 'linux-upgrade-tool', installed: node.facts.upgradeToolSha256 ?? null, package: sha(toolBytes) });
+  const toolSha256 = sha(toolBytes);
+  if (toolSha256 !== node.facts.upgradeToolSha256) {
+    return route('UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL',
+      { ...base, detail: { what: 'linux-upgrade-tool', installed: node.facts.upgradeToolSha256 ?? null, package: toolSha256 } });
+  }
   const installedRefs = installedSourceRefs(node);
   const changed = [...SOURCE_REFS.filter(k => installedRefs[k] !== acceptance.fleetRefs[k]),
     ...(pyCanonical(installedRefs.formalRoles) === pyCanonical(acceptance.fleetRefs.formalRoles) ? [] : ['formalRoles'])];
-  needUpgradable(changed.length === 0, 'FLEET_SOURCE_REFS_CHANGED_NEEDS_REINSTALL', { changed });
+  if (changed.length) return route('FLEET_SOURCE_REFS_CHANGED_NEEDS_REINSTALL', { ...base, detail: { changed } });
 
   // The same --work again (to see where the node is, or after a refusal; field 2026-11-16: EEXIST): every run that assembles a package
   // does it in a new directory of its own under it, so nothing an earlier run wrote (a package a request names) is touched or reused.
@@ -204,7 +262,9 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
   await writeNew('source-files.txt', JSON.parse((await fs.readFile(closure)).toString('utf8')).paths.join('\n') + '\n');
 
   const ni = configInputsFor(node, acceptance);
-  await writeNew('policy.input.json', ni.policyBytes);
+  // The accepted archive's public identity is part of the policy bytes pinned in this node's package.
+  if (installedPackage) ni.policy.ownerAcceptance.installedPackage = installedPackage;
+  await writeNew('policy.input.json', installedPackage ? pyCanonical(ni.policy) : ni.policyBytes);
   await writeNew('companion.input.json', ni.companionBytes);
   const pins = linuxExternalPins({ residentTree: R, readTreeFile, toolchainNodeSha256: node.linuxHost.toolchainNodeSha256 });
   await writeNew('linux-external-pins.json', pyDumps(pins, { indent: 2 }) + '\n');
@@ -250,7 +310,8 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
   const result = { ...base, node: node.profile.nodeName, workDir: work, packageDir, packageManifestSha256: first.packageManifestSha256,
     grantResource: `ci-resident:${node.profile.nodeName}/${first.packageManifestSha256}`, fromGeneration: node.current.generation, precheck };
   if (!(pre.status === 0 && typeof precheck.status === 'string' && precheck.status.startsWith('PRECHECK_PASS'))) {
-    return { ...result, status: PRECHECK_REINSTALL.includes(precheck.code) ? 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL' : 'FLEET_NODE_UPGRADE_PRECHECK_REFUSED', code: precheck.code ?? null };
+    if (PRECHECK_REINSTALL.includes(precheck.code)) return route(precheck.code, result);
+    return { ...result, status: 'FLEET_NODE_UPGRADE_PRECHECK_REFUSED', code: precheck.code ?? null };
   }
   // 8. the node on duty: its upgrade pauses CI (the upgrader drains and pauses it), so it is the Owner's choice, never a default
   const onDuty = precheck.warnings?.includes('NODE_HOLDS_CI_ADMISSION_HAND_OVER_FIRST') === true;
@@ -268,7 +329,7 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
 }
 
 export const OK_STATUSES = Object.freeze(['FLEET_NODE_UPGRADE_REQUESTED', 'FLEET_NODE_UPGRADE_IN_PROGRESS', 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', 'FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED']);
-const REINSTALL_HINT = 'This node cannot take this package in place. Its way is the reinstall: install.mjs prepare with the same --artifact, --artifact-sha and --acceptance (rollout/fleet/README.md).';
+const REINSTALL_HINT = 'This package requires a reinstall. Keep the same sealed package and use its bootstrap entry (rollout/fleet/README.md).';
 
 // `upgrade fetch`: fetch (resumable, hash-checked), unpack, then the unpacked package's own upgrade.mjs does the upgrade. `deps` is for
 // tests only: fetch options (the fake API, no waiting), the root, and a stand-in for the child process.
@@ -306,10 +367,10 @@ export async function main(argv, deps = {}) {
     need(values.artifact && values['artifact-sha'] && values.acceptance && values.work, 'USAGE');
     const r = await upgradeNode({ ...deps, artifactPath: values.artifact, artifactSha256: values['artifact-sha'], acceptance: jsonOf(await fs.readFile(values.acceptance)),
       workDir: values.work, noRequest: values['no-request'] === true, allowActiveUpgrade: values['allow-active-upgrade'] === true });
-    return r.status === 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL' ? { ...r, reinstall: REINSTALL_HINT } : r;
+    return r;
   } catch (e) {
-    return { contract: UPGRADE_CONTRACT, status: e?.reinstall ? 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL' : 'FLEET_NODE_UPGRADE_REFUSED', code: e?.code ?? 'FLEET_NODE_UPGRADE_FAILED',
-      detail: e?.detail ?? String(e?.message ?? e).slice(0, 300), ...(e?.reinstall ? { reinstall: REINSTALL_HINT } : {}) };
+    return { contract: UPGRADE_CONTRACT, status: 'FLEET_NODE_UPGRADE_REFUSED', code: e?.code ?? 'FLEET_NODE_UPGRADE_FAILED',
+      detail: e?.detail ?? String(e?.message ?? e).slice(0, 300) };
   }
 }
 

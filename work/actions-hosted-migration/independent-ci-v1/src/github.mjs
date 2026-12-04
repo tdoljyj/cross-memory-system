@@ -7,12 +7,15 @@ const READ_REQUEST_GUARD = Symbol.for('clued-read-request-guard');
 const READ_REQUEST_NO_RETRY = Symbol.for('clued-read-request-no-retry');
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
+const TRAIN_WORKFLOWS = new Set(['.github/workflows/clued-required-tests.yml', '.github/workflows/clued-required-tests-windows.yml',
+  '.github/workflows/hosted-required.yml']);
 const positive = value => Number.isSafeInteger(value) && value > 0;
 const sha = /^[a-f0-9]{40}$/;
 const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const stagedScanNames = ['gitleaks', 'trivy', 'contract-placement'];
 const stagedScanExternalId = /^independent-ci:staged:v2:[a-f0-9]{64}:a[12]$/;
 const STAGED_SCAN_REQUEST_MS = 2_000;
+const ACTIONS_APP_ID = 15368; // GitHub Actions: the App every job of a workflow file's own runs belongs to
 // Bounded transport retry. A transport failure is a fetch() rejection or a body
 // cut off mid-read whose cause carries one of the network codes below. An HTTP
 // status, a redirect (refused by redirect:'error'), an unparsable body and any
@@ -58,18 +61,32 @@ function jwt(appId, key, now) {
   return `${input}.${createSign('RSA-SHA256').update(input).sign(key).toString('base64url')}`;
 }
 
-// This port cannot merge, write contents, change rules or dispatch a workflow.
+// The hosted admission App: refused by default; the hosted train's executor when hostedExecutor is true.
+export const HOSTED_EXECUTOR_APP_ID = 5164952;
+// 块 V1（任务 ab7ceb75 规划 §2.1）：列车执行者在每个成员 PR head 上维护的一条检查；external_id 带 PR 号与 head（同一提交挂在两个 PR
+// 上时各认各的）。
+export const TRAIN_STATUS_CHECK_NAME = 'kooyumi-train-status';
+export const trainStatusExternalId = (pr, headSha) => `clued-train:v1:pr:${pr}:head:${headSha}`;
+
+// This port cannot merge, write contents, change rules, dispatch a workflow or write a pull request comment (块 C: the hosted
+// executor's comment port is gone; the train's word to the author is the head's kooyumi-train-status).
 // The private-key provider belongs to the protected control-service principal;
 // it is never passed to worker processes, manifests, PRs or loggers.
 export function createGitHubChecksPort({ repository, repositoryId, appId, installationId,
   privateKeyProvider, fetchImpl = globalThis.fetch, clock = Date.now, maxPages = 10,
-  forbiddenAppIds = [5365273, 5164952], includeModeRead = false, retryWindowMs = 4_000, sleep = wait, budgetObserver = null, budgetObservedAtFetch = false,
-  stagedScanJournal = null, batchRoute = null } = {}) {
-  if (!repoPattern.test(repository ?? '') || ![repositoryId, appId, installationId].every(positive)
-    || [5365273, 5164952].includes(appId) || !Array.isArray(forbiddenAppIds)
-    || forbiddenAppIds.includes(appId) || typeof privateKeyProvider !== 'function'
+  forbiddenAppIds = [5365273, 5164952], includeModeRead = false, includeActionsRead = false, retryWindowMs = 4_000, sleep = wait, budgetObserver = null, budgetObservedAtFetch = false,
+  stagedScanJournal = null, batchRoute = null, hostedExecutor = false, actionsRequest = null, actionsPost = null,
+  trainActorLogin = 'clued-ci-checks-turing-20261018[bot]' } = {}) {
+  // The hosted train entry (scripts/ci/clued-train-hosted.mjs) acts as the hosted admission App, and only it, and only when it says so.
+  const hosted = hostedExecutor === true;
+  if (!repoPattern.test(repository ?? '') || ![repositoryId, appId, installationId].every(positive) || typeof hostedExecutor !== 'boolean'
+    || (hosted ? appId !== HOSTED_EXECUTOR_APP_ID : [5365273, 5164952].includes(appId)) || !Array.isArray(forbiddenAppIds)
+    || (!hosted && forbiddenAppIds.includes(appId)) || typeof privateKeyProvider !== 'function'
     || typeof fetchImpl !== 'function' || !positive(maxPages) || maxPages > 100
-    || typeof includeModeRead !== 'boolean' || typeof clock !== 'function' || typeof sleep !== 'function'
+    || typeof includeModeRead !== 'boolean' || typeof includeActionsRead !== 'boolean'
+    || (actionsRequest !== null && typeof actionsRequest !== 'function')
+    || (actionsPost !== null && typeof actionsPost !== 'function')
+    || typeof trainActorLogin !== 'string' || !trainActorLogin || typeof clock !== 'function' || typeof sleep !== 'function'
     || !Number.isSafeInteger(retryWindowMs) || retryWindowMs < 0 || retryWindowMs > 10_000 || typeof budgetObservedAtFetch !== 'boolean'
     || (budgetObservedAtFetch && budgetObserver === null)
     || (budgetObserver !== null && !['begin', 'observe', 'observeBody', 'seed', 'snapshot'].every(k => typeof budgetObserver?.[k] === 'function'))) fail('invalid_checks_configuration');
@@ -185,11 +202,27 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     const app = await request('https://api.github.com/app', 'GET', appJwt, undefined, { until });
     if (app.id !== appId) fail('unexpected_app_identity');
     const requested = { checks: 'write', contents: 'read', pull_requests: 'read',
+      ...(includeActionsRead ? { actions: 'read' } : {}),
       ...(includeModeRead ? { actions_variables: 'read', environments: 'read' } : {}) };
     // Minting changes no repository state; a token whose reply was lost is never
     // seen or used and expires by itself, so this exchange repeats like a read.
-    const minted = await request(`https://api.github.com/app/installations/${installationId}/access_tokens`, 'POST', appJwt,
-      { repository_ids: [repositoryId], permissions: requested }, { repeatable: true, until });
+    let minted;
+    try {
+      minted = await request(`https://api.github.com/app/installations/${installationId}/access_tokens`, 'POST', appJwt,
+        { repository_ids: [repositoryId], permissions: requested }, { repeatable: true, until });
+    } catch (error) {
+      if (error?.code !== 'github_http_422') throw error;
+      // 422: this App asked for a permission this installation does not have. Read the installation once with the
+      // same JWT and name every requested permission it lacks, so one red tick says what the Owner has to grant.
+      let installation;
+      try {
+        installation = await request(`https://api.github.com/app/installations/${installationId}`, 'GET', appJwt, undefined, { until, noRetry: true });
+      } catch { throw error; }
+      const granted = installation?.permissions ?? {};
+      const missing = Object.keys(requested).filter(name => !Object.hasOwn(granted, name));
+      if (missing.length === 0) throw error;
+      fail(`installation_permission_missing:${missing.join(',')}`);
+    }
     const permissions = minted.permissions;
     const allowed = { ...requested, metadata: 'read' };
     if (!minted.token || !Number.isFinite(Date.parse(minted.expires_at))
@@ -206,6 +239,39 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     if (!route.startsWith('/') || route.includes('..')) fail('invalid_github_route');
     return request(`${root}${route}`, method, await credential(options?.until ?? null), body, options);
   }
+  // 块 V1（规划 §2.1、§2.4）：本 App 在 head 上、名为 kooyumi-train-status、external_id 属于这个 PR 的检查里 id 最大的一条，或 null。
+  async function readTrainStatus({ pr, headSha }) {
+    if (!hosted) fail('train_status_not_configured');
+    if (!positive(pr) || !sha.test(headSha ?? '')) fail('invalid_train_status');
+    const externalId = trainStatusExternalId(pr, headSha);
+    const mine = (await inventory(headSha, null, TRAIN_STATUS_CHECK_NAME, true)).checks.filter(check => check.external_id === externalId)
+      .sort((a, b) => b.id - a.id)[0];
+    return mine ? { id: mine.id, status: mine.status, conclusion: mine.conclusion ?? null, title: mine.output?.title ?? null,
+      summary: mine.output?.summary ?? null, text: mine.output?.text ?? null, detailsUrl: mine.details_url ?? null } : null;
+  }
+  // 写法（§2.1）：最新一条未完成就 PATCH 它；已完成（同一 head 重新入队，状态变了）或没有就 POST 新的一条。current：调用方已读的
+  // readTrainStatus 结果（省一次读）；缺省时先读。写失败照抛，不重发（下一拍对账自然补上）。
+  async function upsertTrainStatus({ pr, headSha, status, conclusion = null, title, summary, text, detailsUrl = null, current }) {
+    if (!hosted) fail('train_status_not_configured');
+    const text1 = value => typeof value === 'string' && value.length > 0 && value.length <= 65_535;
+    if (!positive(pr) || !sha.test(headSha ?? '') || !['queued', 'in_progress', 'completed'].includes(status)
+      || (status === 'completed' ? !['success', 'failure'].includes(conclusion) : conclusion !== null)
+      || !text1(title) || title.length > 255 || !text1(summary) || !text1(text)
+      || !(detailsUrl === null || (typeof detailsUrl === 'string' && detailsUrl.startsWith('https://github.com/'))))
+      fail('invalid_train_status');
+    const latest = current === undefined ? await readTrainStatus({ pr, headSha }) : current;
+    const body = { name: TRAIN_STATUS_CHECK_NAME, external_id: trainStatusExternalId(pr, headSha), status,
+      ...(status === 'completed' ? { conclusion, completed_at: new Date(clock()).toISOString() } : {}),
+      ...(detailsUrl ? { details_url: detailsUrl } : {}), output: { title, summary, text } };
+    const patch = latest && positive(latest.id) && latest.status !== 'completed';
+    const written = patch ? await scoped(`/check-runs/${latest.id}`, 'PATCH', body, { noRetry: true })
+      : await scoped('/check-runs', 'POST', { ...body, head_sha: headSha }, { noRetry: true });
+    if (!positive(written?.id)) fail('train_status_unconfirmed');
+    return { changed: true, id: written.id, method: patch ? 'PATCH' : 'POST' };
+  }
+  // Actions reads may use the workflow's own GITHUB_TOKEN (actionsRequest) instead of this App's installation token:
+  // the hosted train tick passes the token the workflow job holds, so it never asks the App for actions permissions.
+  const actionsRead = (route, options) => (actionsRequest === null ? scoped(route, 'GET', undefined, options) : actionsRequest(route));
   const nonPendingScans = new Set();
   async function stagedScanRecord(key, id) {
     const record = await stagedScanJournal.read(key);
@@ -433,6 +499,133 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       return { complete: true, pr: job.pr, headSha: job.headSha, baseSha: job.baseSha, paths: [...packet.paths] };
     },
     async readChecks(headSha) { return inventory(headSha); },
+    async readTrainStagingRun({ testSha, workflow }) {
+      if (!sha.test(testSha) || !TRAIN_WORKFLOWS.has(workflow)) fail('invalid_train_run');
+      const query = new URLSearchParams({ head_sha: testSha, event: 'push', branch: 'clued-train/staging', per_page: '2' });
+      const list = await actionsRead('/actions/workflows/' + workflow.split('/').at(-1) + '/runs?' + query);
+      if (list?.total_count !== 1 || list.workflow_runs?.length !== 1) fail('train_run_unconfirmed');
+      const run = list.workflow_runs[0];
+      if (run.head_sha !== testSha || run.path !== workflow || !positive(run.id) || ![1, 2, 3].includes(run.run_attempt)
+        || run.event !== 'push' || run.head_branch !== 'clued-train/staging') fail('train_run_unconfirmed');
+      return run.id;
+    },
+    async readTrainRun({ runId, attempt, testSha, workflow }) {
+      if (!positive(runId) || !positive(attempt) || attempt > 3 || !sha.test(testSha) || !TRAIN_WORKFLOWS.has(workflow))
+        fail('invalid_train_run');
+      const route = '/actions/runs/' + runId;
+      const current = await actionsRead(route);
+      if (current?.id !== runId || current.run_attempt !== attempt || current.head_sha !== testSha
+        || current.event !== 'push' || current.head_branch !== 'clued-train/staging' || current.path !== workflow
+        || current.actor?.login !== trainActorLogin) fail('train_run_unconfirmed');
+      const body = await actionsRead(route + '/attempts/' + attempt + '/jobs?per_page=100');
+      if (!Array.isArray(body?.jobs) || body.total_count !== body.jobs.length || body.jobs.length >= 100)
+        fail('train_jobs_unconfirmed');
+      const checkPrefix = root + '/check-runs/';
+      const jobs = body.jobs.map(job => {
+        const url = job?.check_run_url;
+        const checkRunId = typeof url === 'string' && url.startsWith(checkPrefix) ? Number(url.slice(checkPrefix.length)) : null;
+        if (!positive(checkRunId) || url !== checkPrefix + checkRunId || job.run_id !== runId
+          || (job.run_attempt !== undefined && job.run_attempt !== attempt) || job.head_sha !== testSha || typeof job.name !== 'string') fail('train_job_unconfirmed');
+        return { checkRunId, name: job.name, status: job.status, conclusion: job.conclusion, steps: Array.isArray(job.steps) ? job.steps : [] };
+      });
+      if (new Set(jobs.map(job => job.checkRunId)).size !== jobs.length) fail('train_jobs_unconfirmed');
+      const latest = await actionsRead(route);
+      if (latest?.run_attempt !== attempt || latest.id !== runId || latest.head_sha !== testSha
+        || latest.actor?.id !== current.actor?.id || latest.triggering_actor?.id !== current.triggering_actor?.id)
+        fail('train_run_unconfirmed');
+      return { jobs, actorId: current.actor?.id, triggeringActorId: current.triggering_actor?.id,
+        status: current.status, runAttempt: current.run_attempt };
+    },
+    async sameTrainWorkflow({ workflow, baseSha, testSha }) {
+      if (!TRAIN_WORKFLOWS.has(workflow) || !sha.test(baseSha) || !sha.test(testSha)) fail('invalid_train_workflow');
+      const read = at => scoped('/contents/' + workflow + '?ref=' + at);
+      const [base, test] = await Promise.all([read(baseSha), read(testSha)]);
+      return base?.path === workflow && test?.path === workflow && base.type === 'file' && test.type === 'file'
+        && sha.test(base.sha ?? '') && test.sha === base.sha;
+    },
+    // 己″ (PLAN-cicd-endstate-v3-20261130 §2.2): GitHub's own "re-run failed jobs" of one Actions run, before the train registers the
+    // recovery attempt in required_run_recovery_*. The endpoint answers 201/202 without a JSON body.
+    async rerunTrainRun({ runId }) {
+      if (!positive(runId)) fail('invalid_train_run');
+      const route = `/actions/runs/${runId}/rerun-failed-jobs`;
+      if (actionsPost === null) {
+        try { await scoped(route, 'POST', {}, {}); return true; }
+        catch (error) { if (error?.code === 'github_response_invalid') return true; throw error; }
+      }
+      const response = await actionsPost(route);
+      if (response?.status === 201 || response?.status === 202) return true;
+      fail(`github_http_${response?.status ?? 'unconfirmed'}`);
+    },
+    // 戊′ boarding gate (PLAN-cicd-endstate-v3-20261130 §2.2): the latest pull_request run of each named workflow file on a head and
+    // that run's jobs, or null when the workflow has no such run. A run of the named file is GitHub Actions' own, so every job of it is
+    // App 15368's: a check of the same name from another App or another workflow is never among them.
+    // 带条件的运行列表会滞后（12-03 #1475 实测 30 分钟查不到同一 head 的运行），检查运行是同一 head 的直接读，两路取并集。
+    // checks: the caller's own read of the head's check runs (readChecks, this App's token); no extra request is made here, so the
+    // workflow token the hosted tick passes as actionsRequest needs no checks permission.
+    async readHeadWorkflowJobs({ headSha, workflows, checks = [] }) {
+      if (!includeActionsRead && actionsRequest === null) fail('actions_read_not_configured');
+      if (!sha.test(headSha ?? '') || !Array.isArray(workflows) || workflows.length === 0
+        || workflows.some(file => typeof file !== 'string' || !/^\.github\/workflows\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$/.test(file)))
+        fail('invalid_head_workflows');
+      // The head's own check runs (passed in): the filtered run list below lags (12-03 #1475: still empty 30 minutes
+      // after the head's run had finished), while a check run of that head names its run in details_url right away.
+      if (!Array.isArray(checks)) fail('invalid_head_workflows');
+      const checkRunIds = [...new Set(checks.filter(check => check?.app?.id === ACTIONS_APP_ID && check.head_sha === headSha)
+        .map(check => /\/actions\/runs\/(\d+)\/job\/\d+$/.exec(check?.details_url ?? '')).filter(match => match !== null)
+        .map(match => Number(match[1])))];
+      const runReads = new Map();
+      const runs = {};
+      for (const workflow of new Set(workflows)) {
+        const query = new URLSearchParams({ head_sha: headSha, event: 'pull_request', per_page: '100' });
+        const list = await actionsRead(`/actions/workflows/${workflow.split('/').at(-1)}/runs?${query}`);
+        if (!Number.isSafeInteger(list?.total_count) || !Array.isArray(list.workflow_runs)
+          || list.workflow_runs.length !== Math.min(list.total_count, 100)) fail('head_workflow_runs_unconfirmed');
+        const candidates = list.workflow_runs.filter(run => run?.head_sha === headSha && run.path === workflow && run.event === 'pull_request'
+          && positive(run.id) && positive(run.run_number) && positive(run.run_attempt));
+        for (const id of checkRunIds) {
+          if (list.workflow_runs.some(run => run?.id === id)) continue;
+          if (!runReads.has(id)) {
+            try { runReads.set(id, await actionsRead(`/actions/runs/${id}`)); }
+            catch (error) { if (error?.code === 'github_http_404') { runReads.set(id, null); continue; } throw error; }
+          }
+          const read = runReads.get(id);
+          if (read && read.head_sha === headSha && read.event === 'pull_request' && read.path === workflow
+            && positive(read.id) && positive(read.run_number) && positive(read.run_attempt)) candidates.push(read);
+        }
+        const latest = candidates.sort((a, b) => b.run_number - a.run_number)[0];
+        if (!latest) { runs[workflow] = null; continue; }
+        const body = await actionsRead(`/actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs?per_page=100`);
+        if (!Array.isArray(body?.jobs) || body.total_count !== body.jobs.length) fail('head_workflow_jobs_unconfirmed');
+        runs[workflow] = { event: latest.event, runNumber: latest.run_number, jobs: body.jobs
+          .filter(job => job?.run_id === latest.id && typeof job.name === 'string')
+          .map(job => ({ name: job.name, status: job.status, conclusion: job.conclusion ?? null })) };
+      }
+      return { complete: true, runs };
+    },
+    // 戊′ (§6 卡点一): a file's blob at a commit ("<type>:<sha>"), or null when the commit has no such file; the train compares a
+    // protected file's blob at the member's head with S's.
+    async readFileBlob(file, ref) {
+      if (!safePath(file) || !sha.test(ref ?? '')) fail('invalid_file_read');
+      let body;
+      try { body = await scoped(`/contents/${file.split('/').map(encodeURIComponent).join('/')}?ref=${ref}`); }
+      catch (error) { if (error?.code === 'github_http_404') return null; throw error; }
+      if (Array.isArray(body) || body?.path !== file || !['file', 'symlink', 'submodule'].includes(body.type) || !sha.test(body.sha ?? ''))
+        fail('invalid_file_reply');
+      return `${body.type}:${body.sha}`;
+    },
+    readTrainStatus,
+    upsertTrainStatus,
+    async readCheckAnnotations(checkRunId) {
+      if (!positive(checkRunId)) fail('invalid_check_run');
+      const annotations = [];
+      for (let page = 1; page <= maxPages; page++) {
+        const list = await scoped(`/check-runs/${checkRunId}/annotations?per_page=100&page=${page}`);
+        if (!Array.isArray(list) || list.length > 100) fail('invalid_check_annotations');
+        annotations.push(...list);
+        if (list.length < 100) return annotations;
+      }
+      fail('check_annotations_page_limit');
+    },
     // This App's runs on the head, every run of every name (filter=all, app_id): the cross-node "already published"
     // read-back (resident primary/standby design v0.4 §6.2; published-on-github-v2.mjs). Complete, or refused.
     async readAppChecks(headSha) { return inventory(headSha, null, null, true); },
@@ -482,6 +675,17 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       const can = body?.current_user_can_bypass;
       if (body?.id !== id || !(can === undefined || can === null || typeof can === 'string')) fail('invalid_ruleset_reply');
       return { id, currentUserCanBypass: typeof can === 'string' ? can : null };
+    },
+    async readRuleBypass(id) {
+      if (!positive(id)) fail('invalid_ruleset');
+      const body = await scoped(`/rulesets/${id}?includes_parents=true`);
+      if (body?.id !== id) fail('invalid_ruleset_reply');
+      // The list is shown only to a caller who may edit the ruleset; hidden, the caller's own bypass state
+      // (current_user_can_bypass) is the whole answer. A full page is still refused, never guessed.
+      if (!Array.isArray(body.bypass_actors))
+        return { hidden: true, can: typeof body.current_user_can_bypass === 'string' ? body.current_user_can_bypass : null };
+      if (body.bypass_actors.length > 100) fail('invalid_ruleset_reply');
+      return body.bypass_actors;
     },
     // Merge-train sweep reads (DESIGN §41.3; stage 10). Bounded, complete or refused. GET only, except the GraphQL
     // query: a read sent as POST, repeated like a read.

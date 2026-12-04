@@ -129,12 +129,6 @@
       "reason": "1 处 permission denied for function clued_mcp_search_context（测试以 anon 直连已收回执行权的旧函数）"
     },
     {
-      "path": "apps/clued-cloud/tests/storage-owner-lifecycle-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "3 处：2 处网关函数数 88，测试期望 80（期望值过时）；1 处 :666 storage_demand_refresh_source_mismatch（根因未查）"
-    },
-    {
       "path": "apps/clued-cloud/tests/v2-red/unified-record-invariants.test.mjs",
       "kind": "unsorted",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
@@ -142,18 +136,6 @@
     },
     {
       "path": "apps/clued-cloud/tests/work-claims-ci-queue-assist-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "1 处 work_claim_pr_binding_input_invalid（夹具仍用旧的 PR 绑定入参）"
-    },
-    {
-      "path": "apps/clued-cloud/tests/work-claims-handover-activation-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "1 处 work_claim_pr_binding_input_invalid（夹具仍用旧的 PR 绑定入参）"
-    },
-    {
-      "path": "apps/clued-cloud/tests/work-claims-handover-execution-db.test.mjs",
       "kind": "stale-or-suspect",
       "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
       "reason": "1 处 work_claim_pr_binding_input_invalid（夹具仍用旧的 PR 绑定入参）"
@@ -795,12 +777,6 @@
       "kind": "unsorted",
       "task": "36602827-39d1-4b27-bfe2-0b22a378436b",
       "reason": "从没在 CI 跑过；B2 把整个目录并入 resident-node 后删本条（等 #1199、#1206 合入）"
-    },
-    {
-      "path": "work/independent-ci-resident-v1/rollout/fleet/test/test-bootstrap.ps1",
-      "kind": "unsorted",
-      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
-      "reason": "PowerShell 测试脚本，11-24 起进全集；选择脚本的套件命令还不收 .ps1，必需检查没有直接跑它；测试 pure-v2-csharp.test.mjs、fleet-node-powershell.test.mjs 提到它，是否真跑待查；C4：逐个定，进套件（选择脚本先要能收 .ps1）或删"
     },
     {
       "path": "work/independent-ci-resident-v1/upgrader/test/drill-upgrade.test.mjs",
