@@ -4418,6 +4418,24 @@ test('f44b11aa 3: on the train\'s staging branch that missing file is a terminal
   }
 });
 
+// Hosted fallback (PLAN-train-hosted-fallback-20261205 2.3): a private repository with no qualified node runner has its S pushed to
+// clued-train/staging-hosted; a terminal failure there is the same train failure as on clued-train/staging.
+test('hosted fallback 5: on clued-train/staging-hosted the same terminal test failure exits 86 with the train failure line', async (t) => {
+  const fixture = undetFixture(t, { candidate: [{ cwd: '.', argv: ['node', '--test', ...UNDET_FILES] }], present: UNDET_FILES.slice(0, 2) });
+  const line = `::error title=Merge train test failure::${UNDET_ID} ${UNDET_SHA}`;
+  const hosted = { ...UNDET_STAGING, GITHUB_REF: 'refs/heads/clued-train/staging-hosted' };
+  const runs = [['serial', fixture.run(null, hosted)], ['shard 1/2', fixture.run({ index: 1, total: 2 }, hosted)],
+    ['job shard 1/2', await fixture.runShard({ index: 1, total: 2 }, hosted)]];
+  for (const [where, one] of runs) {
+    assert.equal(one.status, 86, `${where}\n${one.out}`);
+    assert.deepEqual(one.started, [], where);
+    assert.ok(one.out.split('\n').includes(line), `${where}\n${one.out}`);
+  }
+  const other = fixture.run(null, { ...UNDET_STAGING, GITHUB_REF: 'refs/heads/clued-train/other' });
+  assert.notEqual(other.status, 86, other.out);
+  assert.ok(!other.out.split('\n').includes(line), other.out);
+});
+
 test('f44b11aa 4: a command whose files the candidate all removed, with the command, does not start; the suite\'s other commands run', (t) => {
   const fixture = undetFixture(t, {
     trusted: [{ cwd: '.', argv: ['node', '--test', UNDET_FILES[0], UNDET_FILES[1]] }, { cwd: '.', argv: ['node', '--test', UNDET_MISSING] }],

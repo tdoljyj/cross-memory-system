@@ -1403,3 +1403,134 @@ test('Q5：迁移重入：同一库再执行一次 20261204120000，两个函数
   await d.admin.query(migration);
   assert.deepEqual(await bodies(), before, '重入后函数体必须不变');
 });
+
+// 68ca9952 托管兜底 7（PLAN-train-hosted-fallback-20261205 §3.2 第 7 条）；TRAIN_HOSTED_REFUSED 的两点钉子
+// （PLAN-train-node-offline-park-20261205 §2.6、§3.2 第 3 条：不看 stagingRef；有 sent/unknown 恢复记录时也收）。
+// 暂存引用一批定一次：staging_prepare 可选带 stagingRef（只收两条完整引用名），记进 staging_intent；运行登记按它校验。
+const HOSTED_STAGING_REF = 'refs/heads/clued-train/staging-hosted';
+const NODE_STAGING_REF = 'refs/heads/clued-train/staging';
+const caught = promise => promise.catch(error => ({ thrown: error.message }));
+const undeterminedRows = async d => (await d.one(d.admin,
+  'select count(*)::int n from clued_private.ci_train_undetermined_v1 where project_id=$1', [d.project])).n;
+
+// 托管执行者把一个成员推到暂存并进 waiting_checks，不登记运行。stagingRef 只在给了时带：缺省批的载荷与现在逐字相同。
+// refusedRef 给了时先拿它发一次 staging_prepare，留下答复给用例断言。
+async function stageRouted(d, hx, item, { stagingRef = null, refusedRef = null } = {}) {
+  const baseSha = d.sha('base');
+  const testSha = d.sha(`hosted fallback test of ${item.head_sha}`);
+  const batch = await d.command(hx, 'batch_reserve', { baseSha, members: membersOf(item) });
+  assert.equal(batch.state, 'forming', JSON.stringify(batch));
+  const handle = batchOf(batch);
+  const sealed = await d.command(hx, 'batch_seal', { ...handle, testSha, treeSha: d.sha('tree'),
+    steps: [{ sha: testSha, firstParent: baseSha, secondParent: item.head_sha }], checksPolicyVersion: batch.policyVersion });
+  assert.equal(sealed.state, 'sealed', JSON.stringify(sealed));
+  const generationRefOid = d.sha(`hosted fallback marker ${testSha}`);
+  const refused = refusedRef ? await caught(d.command(hx, 'staging_prepare', { ...handle, generationRefOid, stagingRef: refusedRef })) : null;
+  const prepared = await caught(d.command(hx, 'staging_prepare', { ...handle, generationRefOid, ...(stagingRef ? { stagingRef } : {}) }));
+  assert.equal(prepared.stagingState, 'reserved', '暂存准备被拒：' + JSON.stringify(prepared));
+  assert.equal((await d.command(hx, 'staging_send', handle)).stagingState, 'sent');
+  const published = await d.command(hx, 'staging_publish', { ...handle,
+    observation: { testSha, generationRefOid, evidence_digest: d.digest(`hosted fallback staging ${testSha}`) } });
+  assert.equal(published.state, 'waiting_checks', JSON.stringify(published));
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: batch.batchId });
+  const run = ref => ({ testSha, platform: 'linux', policyVersion: batch.policyVersion, runId: 8000 + item.pr, checkName: 'fixture-linux',
+    checkRunId: 18000 + item.pr, appId: 15368, actorId: 501, attempt: 1, event: 'push', ref,
+    workflow: '.github/workflows/clued-required-tests.yml' });
+  return { batchId: batch.batchId, baseSha, testSha, handle: batchOf(acquired), prepared, refused, run };
+}
+
+test('托管兜底 7a：staging_prepare 带托管 stagingRef 记进暂存意图；带 refs/heads/main 答 CI_COMMAND_INVALID', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  // 修前红：staging_prepare 的入参白名单没有 stagingRef，托管那一次也被 ci_input_v1 拒（CI_COMMAND_INVALID）。
+  const staged = await stageRouted(d, hx, await claimed(d, 1901), { stagingRef: HOSTED_STAGING_REF, refusedRef: 'refs/heads/main' });
+  assert.notEqual(staged.refused.stagingState, 'reserved', JSON.stringify(staged.refused));
+  assert.match(JSON.stringify(staged.refused), /CI_COMMAND_INVALID|ci_command_invalid|22023/i, JSON.stringify(staged.refused));
+  assert.equal(staged.prepared.stagingIntent?.stagingRef, HOSTED_STAGING_REF, JSON.stringify(staged.prepared));
+  const read = await d.command(hx, 'batch_read', { batchId: staged.batchId });
+  assert.equal(read.stagingIntent?.stagingRef, HOSTED_STAGING_REF, JSON.stringify(read.stagingIntent));
+});
+
+test('托管兜底 7b：托管批的运行登记只收 staging-hosted 引用，staging 引用被拒', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const staged = await stageRouted(d, hx, await claimed(d, 1902), { stagingRef: HOSTED_STAGING_REF });
+  const wrong = await caught(d.command(hx, 'required_run_register', { ...staged.handle, run: staged.run(NODE_STAGING_REF) }));
+  assert.equal(wrong.status, 'rejected', '托管批收了 staging 引用的运行：' + JSON.stringify(wrong));
+  // 修前红：服务端只认 refs/heads/clued-train/staging（且修前这一批连 staging_prepare 都过不去）。
+  const right = await d.command(hx, 'required_run_register', { ...staged.handle, run: staged.run(HOSTED_STAGING_REF) });
+  assert.equal(right.status, 'committed', JSON.stringify(right));
+});
+
+test('托管兜底 7b′（守卫）：缺省批（不带 stagingRef）的运行登记照旧只收 staging，staging-hosted 被拒', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const staged = await stageRouted(d, hx, await claimed(d, 1903));
+  assert.equal(staged.prepared.stagingIntent?.stagingRef, undefined, JSON.stringify(staged.prepared.stagingIntent));
+  const wrong = await caught(d.command(hx, 'required_run_register', { ...staged.handle, run: staged.run(HOSTED_STAGING_REF) }));
+  assert.equal(wrong.status, 'rejected', '缺省批收了 staging-hosted 引用的运行：' + JSON.stringify(wrong));
+  const right = await d.command(hx, 'required_run_register', { ...staged.handle, run: staged.run(NODE_STAGING_REF) });
+  assert.equal(right.status, 'committed', JSON.stringify(right));
+});
+
+// TRAIN_HOSTED_REFUSED：同 TRAIN_CHAIN_MISMATCH 的处理，不带 blockedMember、成员留队、不记无结论。
+async function refusedCleanup(d, hx, s, staged, pr) {
+  const before = await undeterminedRows(d);
+  // 修前红：batch_cleanup 在 waiting_checks 下的原因白名单没有 TRAIN_HOSTED_REFUSED，答 rejected / ci_effect_unknown。
+  const cleaned = await caught(d.command(hx, 'batch_cleanup', { ...staged.handle, reason: 'TRAIN_HOSTED_REFUSED' }));
+  assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+  const pending = await d.command(hx, 'work_pending');
+  assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.position]), [[pr, 1]], JSON.stringify(pending.queue));
+  assert.deepEqual((await s.joins()).map(entry => [entry.pr, entry.state]), [[pr, 'completed']]);
+  assert.equal(await undeterminedRows(d), before, 'TRAIN_HOSTED_REFUSED 记了无结论');
+}
+
+test('托管兜底 7c：等检查的托管批发 TRAIN_HOSTED_REFUSED → invalidated、成员仍在队、不记无结论', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1904);
+  const staged = await stageRouted(d, hx, item, { stagingRef: HOSTED_STAGING_REF });
+  await refusedCleanup(d, hx, s, staged, item.pr);
+});
+
+test('托管兜底 7c′：TRAIN_HOSTED_REFUSED 不看 stagingRef——缺省批（推的是 staging）、有已发出（sent）的重跑恢复记录时也收', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1905);
+  const staged = await stageRouted(d, hx, item);
+  const run = staged.run(NODE_STAGING_REF);
+  assert.equal((await d.command(hx, 'required_run_register', { ...staged.handle, run })).status, 'committed');
+  const repair = { ...staged.handle, runId: run.runId, attempt: 2, actorId: 41898282, testSha: staged.testSha };
+  assert.equal((await d.command(hx, 'required_run_recovery_reserve', repair)).state, 'reserved');
+  const sent = await d.command(hx, 'required_run_recovery_send', repair);
+  assert.equal(sent.send_authorized, true, JSON.stringify(sent));
+  await refusedCleanup(d, hx, s, staged, item.pr);
+});
+
+test('托管兜底 7c″：TRAIN_HOSTED_REFUSED 在重跑恢复记录为 unknown 时也收', async t => {
+  const s = await setup(t, { nodes: 0 }), { d } = s;
+  const hx = await d.hostedExecutor();
+  const item = await claimed(d, 1906);
+  const staged = await stageRouted(d, hx, item);
+  const run = staged.run(NODE_STAGING_REF);
+  assert.equal((await d.command(hx, 'required_run_register', { ...staged.handle, run })).status, 'committed');
+  const repair = { ...staged.handle, runId: run.runId, attempt: 2, actorId: 41898282, testSha: staged.testSha };
+  assert.equal((await d.command(hx, 'required_run_recovery_reserve', repair)).state, 'reserved');
+  assert.equal((await d.command(hx, 'required_run_recovery_send', repair)).send_authorized, true);
+  assert.equal((await d.command(hx, 'required_run_recovery_observe', repair)).state, 'unknown');
+  await refusedCleanup(d, hx, s, staged, item.pr);
+});
+
+// 规划 §3.2 第 7 条末项：作废后同成员同 base 再 batch_reserve 要成功。批键由（基线、成员、源码摘要、策略版本）定、客户端逐字核对
+// （train-maintenance.mjs batchKey），已作废的同键批在库里，所以现在必答 ci_head_lease_completed；规划第二节没有给出让它成立的做法，
+// 这里按规划原文写出、标 todo（照跑、记红、不挡套件），交规划定做法后转正。
+test('托管兜底 7d：TRAIN_HOSTED_REFUSED 作废后同成员同 base 再 batch_reserve 成功（不是 ci_head_lease_completed）',
+  { todo: '规划缺口：批键不含轮次，同 base 同成员重组被批键唯一性挡住；做法待规划' }, async t => {
+    const s = await setup(t, { nodes: 0 }), { d } = s;
+    const hx = await d.hostedExecutor();
+    const item = await claimed(d, 1907);
+    const staged = await stageRouted(d, hx, item, { stagingRef: HOSTED_STAGING_REF });
+    await refusedCleanup(d, hx, s, staged, item.pr);
+    const again = await d.command(hx, 'batch_reserve', { baseSha: staged.baseSha, members: membersOf(item) });
+    assert.equal(again.state, 'forming', JSON.stringify(again));
+  });

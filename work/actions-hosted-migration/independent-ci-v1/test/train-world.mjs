@@ -134,7 +134,9 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   // 叠批块 1（PLAN-train-overlap-batch-20261203 §3）。queueDuringBatch：有未结批时 work_pending 照样带回队列（同服务端：
   // M/20261202120000 ci_train_queue_entries_v1 只剔除已落地/已完成批的成员，在跑批的成员也在队列里）。
   // staleMergeOf：这些 PR 的测试合并提交还是按旧 main 算的（第一父不是当前 main）；olderMainFiles：那个旧 main 上的文件。
-  queueDuringBatch = false, staleMergeOf = [], olderMainFiles = {} } = {}) {
+  queueDuringBatch = false, staleMergeOf = [], olderMainFiles = {},
+  // 托管兜底（PLAN-train-hosted-fallback-20261205）：role_probe 带回的本项目节点在班状态（同服务端 probe.fleet）；缺省不带。
+  fleet = null } = {}) {
   const RULES = rulesFor(app);
   // 块 A（漂移退回后带起）：update-branch 给 PR 换出新 head，准入通过后以新 head 重新入队，所以成员表要可增。调用方给的数组照旧
   // 原样使用（演练 train-rehearsal.mjs 靠往它里面追加成员表示新到达）；只有冻结的（缺省 MEMBERS）才换成副本。
@@ -145,14 +147,15 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
   const drafts = new Set(), comments = new Map(), threads = new Map(), queued = [...members];
   // 辛① fresh：真实起点——main = T，暂存与代次引用都不存在（全零 = 引用不存在）。
-  const refs = fresh ? { main: T, staging: ABSENT_OID, generation: ABSENT_OID } : { main: T, staging: sha('old staging'), generation: G0 };
+  const refs = fresh ? { main: T, staging: ABSENT_OID, generation: ABSENT_OID, stagingHosted: ABSENT_OID }
+    : { main: T, staging: sha('old staging'), generation: G0, stagingHosted: ABSENT_OID };
   const commits = new Map([[T, { sha: T, tree: sha('tree T'), parents: [sha('root')] }]]);
   const merge = (base, head) => {
     const s = sha('merge ' + base + ' ' + head);
     commits.set(s, { sha: s, tree: sha('tree ' + s), parents: [base, head] });
     return s;
   };
-  const effects = { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [], flaky: 0, reruns: 0, kicked: [] };
+  const effects = { batches: [], staging: [], stagingHosted: [], main: [], bisects: 0, returned: [], cleanups: [], flaky: 0, reruns: 0, kicked: [] };
   const stagedMembers = [], extended = [];
   // C2-c 用：每次 batch_cleanup 的完整入参（新加的记录，既有字段不动）。
   const cleanupPayloads = [];
@@ -166,6 +169,14 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const recordedFlaky = new Set();
   const log = [];
   const checks = new Map(), runOf = new Map(), temporary = new Map(), runAttempts = new Map();
+  // 托管兜底：每个 S 推在哪条列车分支上（Actions 运行的 head_branch），缺省 clued-train/staging。
+  const branchOf = new Map();
+  const STAGING_KEYS = { 'refs/heads/clued-train/staging': 'staging', 'refs/heads/clued-train/staging-hosted': 'stagingHosted' };
+  const pushStaging = (key, testSha) => {
+    refs[key] = testSha;
+    effects[key].push(testSha);
+    branchOf.set(testSha, key === 'stagingHosted' ? 'clued-train/staging-hosted' : 'clued-train/staging');
+  };
   let nextCheck = 500, nextRun = 0, markers = 0, writes = 0;
   let flakyReady = false;
   let lagging = false;
@@ -236,7 +247,10 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     readFileBlob: async (file, ref) => blobAt(ref, file),
     async readGitCommit(s) { const c = commits.get(s); if (!c) throw Object.assign(new Error('404'), { code: 'github_http_404' }); return structuredClone(c); },
     readChecks: async s => ({ complete: true, checks: structuredClone([...checks.get(s) ?? [], ...boarding.get(s)?.checks ?? [], ...attested.get(s) ?? []]).map(({ platform, ...c }) => c) }),
-    async readTrainStagingRun({ testSha, workflow }) {
+    // 同真实端口：按分支查（缺省 clued-train/staging），S 不在这条分支上就查不到（train_run_unconfirmed）。
+    async readTrainStagingRun({ testSha, workflow, branch = 'clued-train/staging' }) {
+      if ((branchOf.get(testSha) ?? 'clued-train/staging') !== branch)
+        throw Object.assign(new Error('train_run_unconfirmed'), { code: 'train_run_unconfirmed' });
       const platform = Object.keys(TRAIN_STAGING_WORKFLOWS).find(p => TRAIN_STAGING_WORKFLOWS[p] === workflow);
       return runOf.get(checks.get(testSha).find(c => c.platform === platform).id);
     },
@@ -272,7 +286,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     },
   };
   const landing = {
-    readTrainRefs: async () => ({ mainSha: refs.main, stagingSha: refs.staging, generationRefOid: refs.generation }),
+    readTrainRefs: async () => ({ mainSha: refs.main, stagingSha: refs.staging, generationRefOid: refs.generation, stagingHostedSha: refs.stagingHosted }),
     async createGenerationMarker({ parentOid, treeOid, effectId, transition }) {
       const s = sha(`marker ${++markers} ${effectId} ${transition}`);
       commits.set(s, { sha: s, tree: treeOid, parents: [parentOid] });
@@ -285,9 +299,11 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       return { status: 201, sha: s };
     },
     async stageIntent(intent) {
-      assert.deepEqual([refs.main, refs.staging, refs.generation], [intent.baseSha, intent.stagingBeforeOid, intent.generationRefOid]);
-      Object.assign(refs, { staging: intent.testSha, generation: intent.stagedRefOid });
-      effects.staging.push(intent.testSha);
+      const key = STAGING_KEYS[intent.stagingRef ?? 'refs/heads/clued-train/staging'];
+      assert.ok(key, intent.stagingRef);
+      assert.deepEqual([refs.main, refs[key], refs.generation], [intent.baseSha, intent.stagingBeforeOid, intent.generationRefOid]);
+      refs.generation = intent.stagedRefOid;
+      pushStaging(key, intent.testSha);
       stagedMembers.push(intent.members.map(m => m.pr));
       startRuns(intent.testSha);
     },
@@ -304,6 +320,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const landingKey = fresh ? generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey : null;
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const refOf = name => name === 'refs/heads/main' ? 'main' : name === 'refs/heads/clued-train/staging' ? 'staging'
+    : name === 'refs/heads/clued-train/staging-hosted' ? 'stagingHosted'
     : name === 'refs/heads/clued-train/generation' ? 'generation' : null;
   const landingFetch = async (url, init = {}) => {
     const u = new URL(url);
@@ -315,7 +332,8 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     if (u.pathname === '/graphql' && String(body?.query).startsWith('query')) return json({ data: { repository: { id: NODE_ID,
       main: { target: { oid: refs.main } },
       generation: refs.generation === ABSENT_OID ? null : { target: { oid: refs.generation } },
-      staging: refs.staging === ABSENT_OID ? null : { target: { oid: refs.staging } } } } });
+      staging: refs.staging === ABSENT_OID ? null : { target: { oid: refs.staging } },
+      stagingHosted: refs.stagingHosted === ABSENT_OID ? null : { target: { oid: refs.stagingHosted } } } } });
     if (u.pathname === '/graphql' && String(body?.query).startsWith('mutation')) {
       const { input } = body.variables;
       const updates = input.refUpdates.map(r => ({ ...r }));
@@ -332,9 +350,8 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
         return json({ errors: [{ type: 'FORBIDDEN', message: 'ref update refused' }] });
       for (const r of updates) {
         const key = refOf(r.name);
-        if (key === 'staging') {
-          refs.staging = r.afterOid;
-          effects.staging.push(r.afterOid);
+        if (key === 'staging' || key === 'stagingHosted') {
+          pushStaging(key, r.afterOid);
           stagedMembers.push(members.map(m => m.pr));
           startRuns(r.afterOid);
         } else if (key === 'generation') refs.generation = r.afterOid;
@@ -395,7 +412,8 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     const b = findBatch(payload);
     switch (action) {
       case 'role_probe': return { status: 'ok', protocol_version: 2, on_duty: true, stop_scope: 'none', node_id: NODE, binding_generation: 1,
-        source_manifest_sha256: payload.source_manifest_sha256, atomic_landing_qualification_ref: QUALIFICATION, tenant_id: TENANT, project_id: PROJECT };
+        source_manifest_sha256: payload.source_manifest_sha256, atomic_landing_qualification_ref: QUALIFICATION, tenant_id: TENANT, project_id: PROJECT,
+        ...(fleet ? { fleet: structuredClone(fleet) } : {}) };
       case 'work_pending': {
         const open = state.batches;
         const openWork = open.filter(x => !isHeld(x))
@@ -462,14 +480,20 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
         assert.ok(sameBatch(payload));
         Object.assign(b, { stagingState: 'reserved', stagingIntent: { batchId: b.batchId, generation: b.generation, baseSha: b.baseSha, testSha: b.testSha,
           generationRefOid: payload.generationRefOid, members: b.members, expiresAt: b.expiresAt, successorRefOid: payload.successorRefOid,
-          stagingBeforeOid: payload.stagingBeforeOid } });
+          stagingBeforeOid: payload.stagingBeforeOid, ...(payload.stagingRef ? { stagingRef: payload.stagingRef } : {}) } });
         return viewOf(b);
       case 'staging_send': assert.ok(sameBatch(payload)); b.stagingState = 'sent'; return viewOf(b);
       case 'staging_publish':
         assert.ok(sameBatch(payload));
         Object.assign(b, { stagingState: 'settled', state: 'waiting_checks', stagingObservation: payload.observation, requiredRuns: [], requiredRunRecovery: [] });
         return viewOf(b);
-      case 'required_run_register': assert.ok(sameBatch(payload)); b.requiredRuns.push(payload.run); return { status: 'committed' };
+      case 'required_run_register':
+        assert.ok(sameBatch(payload));
+        // 同服务端（托管兜底迁移）：登记的 ref 必须是这批记下的暂存引用，缺省 clued-train/staging。
+        if (payload.run?.ref !== (b.stagingIntent?.stagingRef ?? 'refs/heads/clued-train/staging'))
+          return { status: 'rejected', error_code: 'CI_COMMAND_INVALID', reason: 'required_run_ref' };
+        b.requiredRuns.push(payload.run);
+        return { status: 'committed' };
       case 'required_run_recovery_reserve':
         assert.ok(sameBatch(payload));
         b.requiredRunRecovery.push({ runId: payload.runId, attempt: payload.attempt, actorId: payload.actorId, state: 'reserved' });
@@ -830,7 +854,7 @@ async function nodeBeat(w) {
 // The hosted entry: its transport over the Clued RPC (one action of clued_work_verify_v1), then one tick.
 async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, landing = w.landing, github = w.github, full = false,
   layerOfPaths = () => 'code', recordFlaky = true, actions = null, event = null, log = () => {}, status = null, runUrl = null, bringUp = null,
-  clock: tickClock = clock } = {}) {
+  clock: tickClock = clock, reader = null } = {}) {
   const trainRpc = async (name, input) => {
     rpcCalls.push([name, input.action]);
     assert.equal(input.repository_id, REPOSITORY_ID);
@@ -852,7 +876,7 @@ async function hostedTick(w, rpcCalls, { strictLog = true, source = SOURCE, land
   const tick = hostedEntry.hostedBeat ?? (async params => params.transport && hostedTrainTick(params));
   // 块 V1：status（列车状态检查端口）缺省不传，拍末不对账（节点入口没有这一步，bothEntries 比的是同一拍语义）；用例按需传 w.statusPort。
   const result = await tick({ ...args, actions: actions ?? w.flakyActions, rpc, repository: REPO, log, event,
-    ...(status ? { status, runUrl } : {}), ...(bringUp ? { bringUp } : {}) });
+    ...(status ? { status, runUrl } : {}), ...(bringUp ? { bringUp } : {}), ...(reader ? { reader } : {}) });
   return full ? result : { stage10: result.stage10, stage8: result.stage8 };
 }
 

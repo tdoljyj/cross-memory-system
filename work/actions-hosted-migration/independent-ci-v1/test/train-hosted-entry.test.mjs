@@ -868,7 +868,9 @@ test('PR-B 一拍末报一次：私有待命也报，可见性取事件、合格
     { name: host.windows_runner.name, node: host.hostname.toUpperCase(), groups: ['windows'] },
   ].sort((a, b) => a.name.localeCompare(b.name)));
   assert.deepEqual(report.placement, allocation.placement({ visibility: 'private', nodeRunnersOnline: true }));
-  assert.equal(report.hosted_refused, true);
+  // 托管兜底（PLAN-train-hosted-fallback-20261205 2.4）：hosted_refused 只看本批（本拍判过的托管批），不再读兜底分支上最近一次运行；
+  // 待命这一拍没有托管批，私有时报 false（分支上那条没被接走的旧运行不算）。
+  assert.equal(report.hosted_refused, false);
   assert.equal(report.runners_reason, null);
   assert.ok(w.minted.some(permissions => permissions?.administration === 'read'), 'runner 列表用执行者 App 只读 administration 的令牌读');
 });
@@ -2859,4 +2861,159 @@ test('块 C ④ runs_missing 超 60 分钟连续两轮：第二轮收敛，不�
   assert.deepEqual(w.effects.kicked, [a.pr], '第二轮收敛为踢出');
   assert.deepEqual(w.queued.map(m => m.pr), [], '不再回队');
   assert.equal(w.effects.reruns, 0, 'runs_missing 没有运行可重跑');
+});
+
+// 托管兜底（PLAN-train-hosted-fallback-20261205 第二节、3.2 第 2 条）：私有且没有合格节点 runner 时，一拍把 S 推到
+// clued-train/staging-hosted，引用随暂存意图记在服务端（stagingIntent.stagingRef），下游各环按它读、登记；托管被拒（作业没被接走）
+// 时批停放、不罚成员，只在定时拍作废重组。可见性、runner 列表、在班名单、节点登记都走一拍入口的同一份只读一次的读取（beatFacts）；
+// 夹具的主机取真实节点登记里第一台在役主机（不在源码里写名字）。
+const HOSTED_REF = 'refs/heads/clued-train/staging-hosted';
+const STAGING_FULL_REF = 'refs/heads/clued-train/staging';
+const fallbackProfiles = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8'));
+const fallbackHost = fallbackProfiles.hosts.find(each => each.state === 'active' && each.windows_runner && each.linux_runner);
+const fallbackFleet = [{ name: fallbackHost.hostname.toUpperCase(), in_shift: true }];
+async function fallbackRunners({ windows = true, linux = true } = {}) {
+  const allocation = await import('../../../../scripts/ci/allocation.mjs');
+  const labels = group => allocation.REQUIRED_RUNS_ON[group].node.map(name => ({ name }));
+  return [
+    ...(linux ? [{ id: 2, name: fallbackHost.linux_runner.name, status: 'online', busy: true, labels: labels('linux_docker') }] : []),
+    ...(windows ? [{ id: 1, name: fallbackHost.windows_runner.name, status: 'online', busy: false, labels: labels('windows') }] : []),
+  ];
+}
+// 一拍入口的只读读取：事件文件给可见性，假 GitHub 给 runner 列表（执行者 App 铸只读 administration 的令牌再读）。requests 记下它发的请求。
+function fallbackReader(t, { visibility = 'private', runners = [] } = {}) {
+  const dir = fs.mkdtempSync(path.join(process.env.TEMP ?? process.env.TMPDIR ?? '/tmp', 'beat-route-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const event = path.join(dir, 'event.json');
+  fs.writeFileSync(event, JSON.stringify({ repository: { full_name: REPO, visibility } }));
+  const requests = [];
+  const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    requests.push(`${init.method ?? 'GET'} ${u.pathname}`);
+    if (u.pathname === '/app/installations/7/access_tokens') return reply({ token: 'runners-token' }, 201);
+    if (u.pathname === `/repos/${REPO}/actions/runners`) return reply({ total_count: runners.length, runners });
+    return reply({ message: `unexpected ${url}` }, 500);
+  };
+  const key = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const env = { GITHUB_EVENT_PATH: event, GITHUB_WORKSPACE: ROOT, GITHUB_TOKEN: 'run-token' };
+  const facts = { env, fetchImpl, repository: REPO, repositoryId: REPOSITORY_ID, appId: EXECUTOR, key, installationId: 7, clock: () => NOW };
+  const reader = typeof hostedEntry.beatFacts === 'function' ? hostedEntry.beatFacts(facts) : null;
+  return { reader, requests, facts };
+}
+// 服务端收到的命令（按动作），不改回复。
+function recordCommands(w) {
+  const seen = [];
+  const server = w.server;
+  w.server = async payload => { seen.push(structuredClone(payload)); return server(payload); };
+  return action => seen.filter(payload => payload.action === action);
+}
+// 托管兜底引用上本批 S 的运行：一个运行，作业由用例给（neverPickedUp 的即托管被拒）。
+function hostedRunsActions(w, testSha, jobs) {
+  return { ...w.flakyActions, async getJson(route) {
+    const u = new URL(route, 'https://api.github.com');
+    if (u.pathname === '/actions/runs' && u.searchParams.get('head_sha') === testSha && u.searchParams.get('branch') === 'clued-train/staging-hosted')
+      return { total_count: 1, workflow_runs: [{ id: 950, head_sha: testSha, head_branch: 'clued-train/staging-hosted', event: 'push',
+        status: 'completed', conclusion: 'failure' }] };
+    if (u.pathname === '/actions/runs/950/jobs') return { total_count: jobs.length, jobs: structuredClone(jobs) };
+    return w.flakyActions.getJson(route);
+  } };
+}
+const PLACE_NEVER_PICKED = { id: 1, name: 'place', status: 'completed', conclusion: 'failure', runner_name: null, steps: [],
+  labels: [{ name: 'ubuntu-slim' }] };
+
+test('托管兜底②a 私有、只有 Linux 组合格 runner：本拍 updateRefs 推 clued-train/staging-hosted，staging_prepare 带这个 stagingRef', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { reader } = fallbackReader(t, { runners: await fallbackRunners({ windows: false }) });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, fleet: fallbackFleet });
+  const sent = recordCommands(w);
+  const result = await hostedTick(w, [], { reader, full: true });
+  assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result.reason ?? null));
+  assert.equal(w.refUpdates.length, 1, JSON.stringify(w.refUpdates));
+  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/clued-train/generation', HOSTED_REF], '推的是托管兜底引用');
+  assert.equal(w.refs.staging, ABSENT_OID, 'clued-train/staging 不动');
+  assert.notEqual(w.refs.stagingHosted, ABSENT_OID);
+  const [prepare] = sent('staging_prepare');
+  assert.equal(prepare.stagingRef, HOSTED_REF, 'staging_prepare 带 stagingRef');
+  assert.equal(w.batch.stagingIntent.stagingRef, HOSTED_REF, '引用随暂存意图记在服务端');
+});
+
+test('托管兜底②b 守卫：三组合格 runner 齐，推 clued-train/staging，staging_prepare 载荷与不判落点时逐字相同', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { reader } = fallbackReader(t, { runners: await fallbackRunners() });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, fleet: fallbackFleet });
+  const sent = recordCommands(w);
+  await hostedTick(w, [], { reader });
+  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/clued-train/generation', STAGING_FULL_REF]);
+  const plain = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, fleet: fallbackFleet });
+  const plainSent = recordCommands(plain);
+  await hostedTick(plain, []);
+  assert.deepEqual(sent('staging_prepare'), plainSent('staging_prepare'));
+  assert.equal(Object.hasOwn(sent('staging_prepare')[0], 'stagingRef'), false);
+});
+
+test('托管兜底②c 守卫：公开仓库、runner 列表为空，推 clued-train/staging，且不读 runner 列表', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { reader, requests } = fallbackReader(t, { visibility: 'public', runners: [] });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fresh: true, fleet: fallbackFleet });
+  const sent = recordCommands(w);
+  await hostedTick(w, [], { reader });
+  assert.deepEqual(w.refUpdates[0].map(u => u.name).sort(), ['refs/heads/clued-train/generation', STAGING_FULL_REF]);
+  assert.equal(Object.hasOwn(sent('staging_prepare')[0], 'stagingRef'), false);
+  assert.deepEqual(requests, [], '公开时不铸 runner 令牌、不读 runner 列表');
+});
+
+// 托管批推出后 S 上的运行被拒（place 没被接走就结束），批已等过 60 分钟（运行始终没建出必需名：runs_missing）。
+async function refusedHostedBatch(t) {
+  const { reader, facts } = fallbackReader(t, { runners: await fallbackRunners({ windows: false }) });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], runsNeverCreated: true, fleet: fallbackFleet });
+  await hostedTick(w, [], { reader });
+  assert.equal(w.batch?.state, 'waiting_checks');
+  const S = w.refs.stagingHosted;
+  w.batch.checksStartedAt = iso(NOW - 61 * 60_000);
+  return { w, reader, facts, S, actions: hostedRunsActions(w, S, [PLACE_NEVER_PICKED]) };
+}
+
+test('托管兜底②d 托管被拒、事件 workflow_run：不作废、一拍不红，beat_report 停放 hosted_refused', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { w, reader, facts, S, actions } = await refusedHostedBatch(t);
+  assert.notEqual(S, ABSENT_OID, 'S 推在托管兜底引用上');
+  const result = await hostedTick(w, [], { reader, actions, event: 'workflow_run', full: true });
+  assert.deepEqual(w.effects.cleanups, [], '被拒不作废、不罚成员');
+  assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result.reason ?? null));
+  assert.equal(result.facts?.park, 'hosted_refused');
+  const report = await hostedEntry.beatReport({ ...facts, actions, fleet: fallbackFleet, result, error: null, reader });
+  assert.equal(report.park, 'hosted_refused');
+  assert.equal(report.hosted_refused, true);
+  assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
+});
+
+test('托管兜底②d′ 托管被拒、定时拍：batch_cleanup TRAIN_HOSTED_REFUSED，不带 blockedMember，成员留队', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { w, reader, actions } = await refusedHostedBatch(t);
+  await hostedTick(w, [], { reader, actions, event: 'schedule' });
+  assert.deepEqual(w.effects.cleanups[0], ['TRAIN_HOSTED_REFUSED', null], JSON.stringify(w.effects.cleanups));
+  assert.equal(Object.hasOwn(w.cleanupPayloads[0], 'blockedMember'), false);
+  assert.ok(w.effects.cleanups.every(([reason]) => reason === 'TRAIN_HOSTED_REFUSED'), JSON.stringify(w.effects.cleanups));
+  assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
+  assert.deepEqual(w.effects.kicked, []);
+});
+
+test('托管兜底②e 托管批的运行跑完、没被拒：按 branch=clued-train/staging-hosted 查运行，登记的 ref 是 staging-hosted，S 绿后落地', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { reader } = fallbackReader(t, { runners: await fallbackRunners({ windows: false }) });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fleet: fallbackFleet });
+  const sent = recordCommands(w);
+  const branches = [];
+  const github = { ...w.github, async readTrainStagingRun(input) { branches.push(input.branch ?? null); return w.github.readTrainStagingRun(input); } };
+  await hostedTick(w, [], { reader, github });
+  const S = w.refs.stagingHosted;
+  assert.notEqual(S, ABSENT_OID, 'S 推在托管兜底引用上');
+  w.finish(S, 'green');
+  await hostedTick(w, [], { reader, github, event: 'workflow_run' });
+  assert.ok(branches.length > 0 && branches.every(branch => branch === 'clued-train/staging-hosted'), JSON.stringify(branches));
+  const registered = sent('required_run_register').map(payload => payload.run.ref);
+  assert.ok(registered.length >= 2, JSON.stringify(registered));
+  assert.ok(registered.every(ref => ref === HOSTED_REF), JSON.stringify(registered));
+  assert.equal(w.refs.main, S, '绿后落地');
 });
