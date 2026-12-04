@@ -13,7 +13,9 @@ import { planFiles } from '../../../../scripts/ci/ci-required-selection.mjs';
 import * as publishModule from '../fleet/publish.mjs';
 import { transportAssetNames } from '../fleet/fetch.mjs';
 import { previousInterfaceCheck } from '../fleet/previous-interface-check.mjs';
-import { requirementsDigest } from '../fleet/release-migrations.mjs';
+import { RELEASE_OWNER } from '../fleet/release-admission.mjs';
+import { fleetReleaseWorkflow } from '../fleet/release-migration-workflow.mjs';
+import { INTERFACES_LABEL, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
 import { GRANT, GRANT_RECEIPT, IMAGE, PREREQ_PINS, REPO, TAG, fakeTime, fillPrereqCache, prepWorld, resourceOf, sealedNothing, sha, timed, uploadsOf, world } from '../fleet/test/publish-fixtures.mjs';
 
 test('prepare 的角色镜像上传耗时 11 分钟，单次完成', async t => {
@@ -661,6 +663,113 @@ test('预检运行失败且登记两处坏行时，一次报全各环：登记�
     { id: '33333333-3333-4333-8333-333333333333', node: 'LEFT', reason: 'FLEET_REGISTRY_STATE_UNKNOWN' },
   ]);
   assert.deepEqual(phases.filter(p => ['read', 'preflight'].includes(p)), ['read', 'preflight'], '登记与预检运行同轮判出');
+  assert.deepEqual(claims, []);
+  assert.deepEqual(await w.assets(), []);
+  assert.ok(!(await w.calls()).some(({ args }) => args[0] === 'release' && ['create', 'upload'].includes(args[1])));
+  assert.deepEqual(await fs.readFile(w.index), index);
+});
+
+// T1a/T1b (PLAN-seal-preflight-dryrun-20261204 §4, ruling 1). The publisher's only view of the preflight run is its log: the migration
+// snapshot line, and the replay line when the replay step got far enough to record one. A refused replay fails the run and records
+// nothing, yet the read-migrations step still writes the snapshot line (T4), so one round can report the replay's refusal and what
+// production lacks together. Reading is the real release-migration-workflow: only GitHub is this test's.
+const TWO_MIGRATIONS = [
+  { file: '20261127120000_fleet_delivery_seal_v1.sql', version: '20261127120000', name: 'fleet_delivery_seal_v1',
+    digest: 'a'.repeat(64), requires: [], probe: 'delivery' },
+  { file: '20261127120100_fleet_pending_delivery_v1.sql', version: '20261127120100', name: 'fleet_pending_delivery_v1',
+    digest: 'b'.repeat(64), requires: ['20261127120000_fleet_delivery_seal_v1.sql'], probe: 'pendingDelivery' },
+];
+const PREFLIGHT_KEY = '11111111-1111-4111-8111-111111111111';
+const twoMissing = { base: true, applied: [], interfaces: { delivery: false, pendingDelivery: false } };
+const twoApplied = { base: true, interfaces: { delivery: true, pendingDelivery: true },
+  applied: TWO_MIGRATIONS.map(({ version, name, digest }) => ({ version, name, digest })) };
+
+// `dispatches` is every mode the publisher asked GitHub for; `replay` is the line the replay step would have recorded before it
+// refused (absent here: a refused replay records nothing).
+function preflightRelease(w, { commit, snapshot, replay, conclusion = 'failure' }) {
+  const dispatches = [];
+  const log = [
+    ...(replay ? [`job\tstep\ttime ${INTERFACES_LABEL} ${JSON.stringify(replay)}`] : []),
+    `job\tstep\ttime ${SNAPSHOT_LABEL} ${JSON.stringify({ commit, runId: '1', requirementsSha256: requirementsDigest(TWO_MIGRATIONS), snapshot })}`,
+  ].join('\n') + '\n';
+  const run = { id: 1, display_title: `fleet-release-preflight-${PREFLIGHT_KEY}`, path: '.github/workflows/clued-cloud-production-release.yml',
+    head_branch: 'main', head_sha: commit, event: 'workflow_dispatch', run_attempt: 1, status: 'completed', conclusion,
+    repository: { full_name: REPO }, head_repository: { full_name: REPO }, actor: { login: RELEASE_OWNER },
+    triggering_actor: { login: RELEASE_OWNER } };
+  const runGh = args => {
+    const reply = value => ({ status: 0, stdout: JSON.stringify(value) });
+    if (args[0] === 'api' && args[1] === 'user') return reply({ login: RELEASE_OWNER });
+    if (args[0] === 'api' && args[2] === 'POST') {
+      const inputs = Object.fromEntries(args.flatMap(value => {
+        const match = /^inputs\[(\w+)\]=(.*)$/.exec(value);
+        return match ? [[match[1], match[2]]] : [];
+      }));
+      dispatches.push(inputs.mode);
+      return reply({ workflow_run_id: dispatches.length });
+    }
+    if (args[0] === 'api' && /\/runs\/\d+$/.test(args[1])) return reply(run);
+    if (args[0] === 'run' && args[1] === 'view') return { status: 0, stdout: log };
+    throw new Error(`unexpected fixture call: ${args.join(' ')}`);
+  };
+  const workflow = fleetReleaseWorkflow({ repository: REPO, commit, runGh, keyOf: () => PREFLIGHT_KEY,
+    requirements: async () => TWO_MIGRATIONS, pause: async () => {}, publisherStateDirectory: path.join(w.d, 'publisher-state') });
+  return { dispatches, release: { ...workflow, admit: async () => {} } };
+}
+
+test('T1a 回放失败且账本缺两项：一次报全，迁移如实列缺项且未派 migrate，零 tag、零 Release、零索引', async t => {
+  const { w, run, phases, deps, time } = await publishWorld(t);
+  const index = await fs.readFile(w.index);
+  const claims = [];
+  const generationTags = { ...deps.generationTags, create: async claim => { claims.push(claim); return deps.generationTags.create(claim); } };
+  const { release, dispatches } = preflightRelease(w, { commit: w.source.commit, snapshot: twoMissing });
+  const fleetWorkflow = async (operation, candidate, details) => {
+    phases.push(operation);
+    return stagedProjection(operation, candidate, details, time, 'bad-rows');
+  };
+  const error = await run({ admitRelease: undefined, release, generationTags, fleetWorkflow }, 'publish').then(() => null, e => e);
+  assert.ok(error, '零写入：这一轮必须被拒');
+  const { rings } = error;
+  assert.deepEqual(Object.keys(rings ?? {}), ['local', 'admission', 'previous-interfaces', 'migrations', 'registry']);
+  assert.deepEqual([rings.local, rings.admission], [{ status: 'PASS' }, { status: 'PASS' }]);
+  assert.equal(rings['previous-interfaces'].status, 'REFUSED', JSON.stringify(rings['previous-interfaces']));
+  assert.match(rings['previous-interfaces'].code ?? '', /^FLEET_/);
+  assert.deepEqual(rings.migrations, { status: 'REFUSED', code: 'FLEET_MIGRATION_INCOMPLETE',
+    detail: { missing: TWO_MIGRATIONS.map(row => row.file), dispatched: [] } });
+  assert.deepEqual(rings.registry, { status: 'NOT_JUDGED', because: 'migrations' });
+  assert.deepEqual(dispatches, ['preflight'], '回放失败不派 migrate');
+  assert.ok(!phases.includes('preflight'), '缺迁移未补上时登记不判');
+  assert.deepEqual(claims, []);
+  assert.deepEqual(await w.assets(), []);
+  assert.ok(!(await w.calls()).some(({ args }) => args[0] === 'release' && ['create', 'upload'].includes(args[1])));
+  assert.deepEqual(await fs.readFile(w.index), index);
+});
+
+test('T1b 回放失败但账本齐全：迁移判 PASS，登记同轮判出两条坏行，零 tag、零 Release、零索引', async t => {
+  const { w, run, phases, deps, time } = await publishWorld(t);
+  const index = await fs.readFile(w.index);
+  const claims = [];
+  const generationTags = { ...deps.generationTags, create: async claim => { claims.push(claim); return deps.generationTags.create(claim); } };
+  const { release, dispatches } = preflightRelease(w, { commit: w.source.commit, snapshot: twoApplied });
+  const fleetWorkflow = async (operation, candidate, details) => {
+    phases.push(operation);
+    return stagedProjection(operation, candidate, details, time, 'bad-rows');
+  };
+  const error = await run({ admitRelease: undefined, release, generationTags, fleetWorkflow }, 'publish').then(() => null, e => e);
+  assert.ok(error, '零写入：这一轮必须被拒');
+  const { rings } = error;
+  assert.deepEqual(Object.keys(rings ?? {}), ['local', 'admission', 'previous-interfaces', 'migrations', 'registry']);
+  assert.deepEqual([rings.local, rings.admission], [{ status: 'PASS' }, { status: 'PASS' }]);
+  assert.equal(rings['previous-interfaces'].status, 'REFUSED', JSON.stringify(rings['previous-interfaces']));
+  assert.deepEqual(rings.migrations, { status: 'PASS' });
+  assert.equal(rings.registry.status, 'REFUSED');
+  assert.equal(rings.registry.code, 'FLEET_DELIVERY_PREFLIGHT_REFUSED');
+  assert.equal(rings.registry.detail.reason, 'FLEET_REGISTRY_INCOMPLETE');
+  assert.deepEqual(rings.registry.detail.problems, [
+    { id: '22222222-2222-4222-8222-222222222222', node: 'DESK', reason: 'FLEET_REGISTRY_NAME_DUPLICATE' },
+    { id: '33333333-3333-4333-8333-333333333333', node: 'LEFT', reason: 'FLEET_REGISTRY_STATE_UNKNOWN' },
+  ]);
+  assert.deepEqual(dispatches, ['preflight'], '回放失败不派 migrate');
+  assert.deepEqual(phases.filter(p => p === 'preflight'), ['preflight'], '登记与预检运行同轮判出');
   assert.deepEqual(claims, []);
   assert.deepEqual(await w.assets(), []);
   assert.ok(!(await w.calls()).some(({ args }) => args[0] === 'release' && ['create', 'upload'].includes(args[1])));
