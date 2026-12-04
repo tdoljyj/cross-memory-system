@@ -131,35 +131,52 @@ function checkPublisherPin(root) {
   const sha = (b) => createHash('sha256').update(b).digest('hex');
   const bytesOf = (rel) => { try { return fs.readFileSync(path.join(root, rel)); } catch { return null; } };
   const issues = [];
+  const stale = () => ({ id: 'publisher-pin', status: 'stale', registry: `${PUBLISHER_DIR}/`, details: issues, fix: PUBLISHER_FIX });
   const compare = (rel, pin, size, label) => {
     const b = bytesOf(rel);
     if (b === null) issues.push(`${label}: ${rel} is missing`);
     else if (sha(b) !== pin || (size !== undefined && b.length !== size)) issues.push(`${label}: ${rel} no longer matches its pin`);
   };
-  try {
-    const stages = bytesOf(PUBLISHER_STAGES);
-    if (stages === null) throw new Error(`${PUBLISHER_STAGES} is missing`);
-    const block = stages.toString('utf8').match(/const PINNED=Object\.freeze\(\{([^}]*)\}\);/);
-    const pinned = block ? [...block[1].matchAll(/'([^']+)':'([a-f0-9]{64})'/g)] : [];
-    if (pinned.length !== 3) throw new Error(`${PUBLISHER_STAGES} must pin exactly 3 files, found ${pinned.length}`);
-    for (const [, file, pin] of pinned) compare(file, pin, undefined, `release gate pin (PINNED in existing-stages.mjs)`);
-    const freezeBytes = bytesOf(`${PUBLISHER_DIR}/source-freeze.json`);
-    if (freezeBytes === null) throw new Error(`${PUBLISHER_DIR}/source-freeze.json is missing`);
-    const freeze = JSON.parse(freezeBytes);
-    for (const [file, { bytes, sha256 }] of Object.entries(freeze.sourceFiles)) compare(`${PUBLISHER_DIR}/${file}`, sha256, bytes, 'source-freeze.json');
-    const manifestBytes = bytesOf(`${PUBLISHER_DIR}/package-manifest.json`);
-    if (manifestBytes === null) throw new Error(`${PUBLISHER_DIR}/package-manifest.json is missing`);
-    if (sha(manifestBytes) !== freeze.packageManifestSha256) issues.push('source-freeze.json: package-manifest.json does not match packageManifestSha256');
-    for (const [file, { bytes, sha256 }] of Object.entries(JSON.parse(manifestBytes).files)) compare(`${PUBLISHER_DIR}/${file}`, sha256, bytes, 'package-manifest.json');
-    const test = bytesOf(PUBLISHER_TEST);
-    const frozen = test?.toString('utf8').match(/const SOURCE_FREEZE = '([a-f0-9]{64})'/)?.[1];
-    if (!frozen) throw new Error(`${PUBLISHER_TEST} has no SOURCE_FREEZE`);
-    if (sha(freezeBytes) !== frozen) issues.push(`SOURCE_FREEZE in ${PUBLISHER_TEST} does not match source-freeze.json (now ${sha(freezeBytes)})`);
-  } catch (error) {
-    return { id: 'publisher-pin', status: 'unchecked', reason: error.message, fix: PUBLISHER_FIX };
+  const json = (rel) => {
+    const b = bytesOf(rel);
+    if (b === null) { issues.push(`${rel} is missing`); return { b: null, v: null }; }
+    try { return { b, v: JSON.parse(b) }; } catch (error) { issues.push(`${rel} is not valid JSON: ${error.message}`); return { b, v: null }; }
+  };
+  const listFiles = (dir) => fs.readdirSync(path.join(root, dir), { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? listFiles(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
+  const stages = bytesOf(PUBLISHER_STAGES);
+  const block = stages?.toString('utf8').match(/const PINNED=Object\.freeze\(\{([^}]*)\}\);/);
+  const pinned = block ? [...block[1].matchAll(/'([^']+)':'([a-f0-9]{64})'/g)] : [];
+  if (pinned.length !== 3) issues.push(`${PUBLISHER_STAGES} must pin exactly 3 files, found ${pinned.length}`);
+  if (!block) return stale();
+  for (const [, file, pin] of pinned) compare(file, pin, undefined, 'release gate pin (PINNED in existing-stages.mjs)');
+  const { b: freezeBytes, v: freeze } = json(`${PUBLISHER_DIR}/source-freeze.json`);
+  const { b: manifestBytes, v: manifest } = json(`${PUBLISHER_DIR}/package-manifest.json`);
+  const sourceFiles = freeze?.sourceFiles ?? {};
+  if (freeze && (typeof freeze.sourceFiles !== 'object' || freeze.sourceFiles === null)) issues.push('source-freeze.json has no sourceFiles');
+  for (const [file, { bytes, sha256 }] of Object.entries(sourceFiles)) compare(`${PUBLISHER_DIR}/${file}`, sha256, bytes, 'source-freeze.json');
+  if (freeze) {
+    let have = [];
+    try { have = listFiles(PUBLISHER_DIR).map((f) => f.slice(PUBLISHER_DIR.length + 1)).sort(); } catch (error) { issues.push(`${PUBLISHER_DIR} cannot be listed: ${error.message}`); }
+    const want = [...Object.keys(sourceFiles), 'source-freeze.json'].sort();
+    const extra = have.filter((f) => !want.includes(f)), absent = want.filter((f) => !have.includes(f));
+    if (extra.length) issues.push(`package files not in source-freeze.json: ${extra.join(', ')}`);
+    if (absent.length) issues.push(`source-freeze.json lists files that are not in the package: ${absent.join(', ')}`);
+    if (manifestBytes && sha(manifestBytes) !== freeze.packageManifestSha256) issues.push('source-freeze.json: package-manifest.json does not match packageManifestSha256');
   }
-  return issues.length === 0 ? { id: 'publisher-pin', status: 'ok' }
-    : { id: 'publisher-pin', status: 'stale', registry: `${PUBLISHER_DIR}/`, details: issues, fix: PUBLISHER_FIX };
+  for (const [file, { bytes, sha256 }] of Object.entries(manifest?.files ?? {})) compare(`${PUBLISHER_DIR}/${file}`, sha256, bytes, 'package-manifest.json');
+  const { v: offline } = json(`${PUBLISHER_DIR}/offline-source-checks.json`);
+  if (offline) {
+    if (manifest && offline.revision !== manifest.revision) issues.push('offline-source-checks.json: revision differs from package-manifest.json');
+    if (freeze && offline.packageManifestSha256 !== freeze.packageManifestSha256) issues.push('offline-source-checks.json: packageManifestSha256 differs from source-freeze.json');
+    const script = offline.checks?.offlineChecksScript;
+    const scriptBytes = typeof script === 'string' ? bytesOf(`${PUBLISHER_DIR}/${script}`) : null;
+    if (scriptBytes === null || sha(scriptBytes) !== offline.checks?.offlineChecksScriptSha256) issues.push('offline-source-checks.json: offlineChecksScriptSha256 does not match the offline checks script');
+  }
+  const frozen = bytesOf(PUBLISHER_TEST)?.toString('utf8').match(/const SOURCE_FREEZE = '([a-f0-9]{64})'/)?.[1];
+  if (!frozen) issues.push(`${PUBLISHER_TEST} has no SOURCE_FREEZE`);
+  else if (freezeBytes && sha(freezeBytes) !== frozen) issues.push(`SOURCE_FREEZE in ${PUBLISHER_TEST} does not match source-freeze.json (now ${sha(freezeBytes)})`);
+  return issues.length === 0 ? { id: 'publisher-pin', status: 'ok' } : stale();
 }
 
 const CONTROL_SOURCE_FIX = 'node scripts/ci/clued-control-source-pins.mjs --base <main commit> --write';

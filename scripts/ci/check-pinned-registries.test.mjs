@@ -205,6 +205,49 @@ test('a changed release gate file is reported as a publisher package pin mismatc
   assert.match(text, /SOURCE_FREEZE/);
 });
 
+function publisherFixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinned-publisher-'));
+  t.after(() => cleanup(root));
+  const PKG = 'apps/clued-cloud/scripts/existing-release-v3-host';
+  for (const f of [PKG, 'apps/clued-cloud/scripts/production-release-gate.mjs', 'apps/clued-cloud/scripts/verify-currentness-transport.mjs',
+    'scripts/ci/clued-release-grant.mjs', 'apps/clued-cloud/tests/existing-release-v3-host.test.mjs']) {
+    fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+    fs.cpSync(path.join(repo, f), path.join(root, f), { recursive: true });
+  }
+  return { root, PKG, run: () => checkAll({ root, only: ['publisher-pin'], knownMainRefs: () => [] }) };
+}
+
+test('a file added to the publisher package, or a wrong field in offline-source-checks.json, is stale', async (t) => {
+  const { root, PKG, run } = publisherFixture(t);
+  assert.equal((await run()).results[0].status, 'ok');
+  const extra = path.join(root, PKG, 'stray-file.txt');
+  fs.writeFileSync(extra, 'x');
+  let report = await run();
+  assert.equal(report.results[0].status, 'stale');
+  assert.match(render(report), /stray-file\.txt/);
+  fs.rmSync(extra);
+  assert.equal((await run()).results[0].status, 'ok');
+  const file = path.join(root, PKG, 'offline-source-checks.json');
+  const offline = JSON.parse(fs.readFileSync(file, 'utf8'));
+  offline.packageManifestSha256 = '0'.repeat(64);
+  fs.writeFileSync(file, JSON.stringify(offline, null, 2) + '\n');
+  report = await run();
+  assert.equal(report.results[0].status, 'stale');
+  assert.match(render(report), /offline-source-checks\.json: packageManifestSha256/);
+});
+
+test('a missing source-freeze.json does not hide the other findings: stale, never unchecked', async (t) => {
+  const { root, PKG, run } = publisherFixture(t);
+  fs.appendFileSync(path.join(root, 'apps/clued-cloud/scripts/production-release-gate.mjs'), '\n');
+  fs.rmSync(path.join(root, PKG, 'source-freeze.json'));
+  const report = await run();
+  assert.equal(report.results[0].status, 'stale');
+  assert.equal(exitCode(report.results, { GITHUB_ACTIONS: 'true' }), 1);
+  const text = render(report);
+  assert.match(text, /release gate pin.*production-release-gate\.mjs/);
+  assert.match(text, /source-freeze\.json is missing/);
+});
+
 test('this checkout has no stale pinned registry (needs full history and a resolvable main)', async (t) => {
   const reconcile = await checkAll({ root: repo, only: ['reconcile'] });
   assert.equal(byId(reconcile, 'reconcile').status, 'ok', render(reconcile));
