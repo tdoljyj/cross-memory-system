@@ -140,6 +140,9 @@ const probes = {
     and exists (select 1 from pg_class c
       where c.oid = to_regclass('clued_private.ci_train_batches_v2_open_child_target') and c.relkind = 'i')
     and ${procedure('ci_train_batch_view_v2(clued_private.ci_train_batches_v2)', 'jsonb', bodyContains("'checksStartedAt',batch.checks_started_at"))}`,
+  // The merge queue's fleet list takes each node's generation from the package decision, fleet_node_package_v1.
+  trainFleetPackage: procedure('ci_train_fleet_v1(uuid,uuid)', 'jsonb', `p.provolatile = 's' and p.prosecdef
+    and ${bodyContains("clued_private.fleet_node_package_v1(n.user_id,n.node_id)->>'version'")}`),
   // Targeted-test admissions: the row table, the issuing rule read from the node registration, and the connection's entry.
   targetedAdmission: `${relation('ci_targeted_admissions_v1', { admission_id: 'uuid', user_id: 'uuid', project_id: 'uuid', node_id: 'uuid',
     binding_id: 'uuid', repository_id: 'bigint', repository_name: 'text', head_sha: 'text', issued_at: 'timestamptz' })}
