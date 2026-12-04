@@ -287,8 +287,13 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
         for filename, successor in policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS.items():
             text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
             if filename == "clued-cloud-production-release.yml":
+                # Task 976a131c PR-2: the preflight replay job runs on a hosted Windows machine beside the release job;
+                # the exact successor names both, so only this exact workflow carries the second hosted job.
                 _, jobs, _ = policy.split_workflow(text)
-                self.assertEqual(set(jobs), {"release"})
+                self.assertEqual(set(jobs), {"previous-interfaces", "release"})
+                self.assertEqual(set(successor["successor"]["jobs"]), {"previous-interfaces", "release"})
+                self.assertEqual(policy.classify_route(filename, "previous-interfaces",
+                                                       policy.job_fields(jobs["previous-interfaces"]))[0], "hosted")
             debt = ({filename: policy.LEGACY_HOSTED_DEBT[filename]} if successor["kind"] == "legacy" else {})
             owner = ({filename: policy.OWNER_DECISION_HOSTED_JOBS[filename]} if successor["kind"] == "owner" else {})
             self.assert_pass(policy.evaluate_workflows({filename: text}, debt, owner, {}, {}, {}, {}))
