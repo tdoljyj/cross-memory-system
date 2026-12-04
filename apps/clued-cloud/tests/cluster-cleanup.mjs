@@ -9,9 +9,10 @@
 // Cleanup is best effort and never throws: when a directory still cannot be
 // removed it logs one line, deletes whatever can be deleted so no large
 // directory is left behind, and returns false. It never kills a process: the
-// postmaster is stopped by the library, and its exit is confirmed by the exact
-// pid of the child this process started (postmaster.pid is not trusted; on
-// Windows the library's taskkill leaves a stale one behind).
+// postmaster is stopped by the instance's stop() (the library's SIGINT; on
+// Windows pg_ctl stop, see pg-cluster-fixture.mjs), and its exit is confirmed by
+// the exact pid server.process names (the library's own child; on Windows the
+// postmaster's pid, read once at start), never by re-reading postmaster.pid.
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
