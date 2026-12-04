@@ -2260,7 +2260,7 @@ test('every job of any workflow that can run a suite needing application depende
   const planned = (label, run) => 'name: planned\non:\n  pull_request:\njobs:\n  part:\n    runs-on: ' + label + '\n    steps:\n'
     + '      - name: Run\n        env:\n          PLAN: ${{ needs.affected-plan.outputs.windows_plan }}\n'
     + '        run: node scripts/ci/ci-required-selection.mjs ' + run + '\n';
-  const plannedStep = `has no step "${PLAN_APP_DEPS_STEP}"`;
+  const plannedStep = `and has no step "${PLAN_APP_DEPS_STEP}"`;
   assert.deepEqual(appDependencyFindings('p.yml', planned('windows-2025', '--run $suite --root .')),
     [`p.yml part: can run fleet-contract, which need apps/clued-cloud, ${plannedStep}`]);
   assert.deepEqual(appDependencyFindings('p.yml', planned('windows-2025', '--run-files $suite @files --only-named')),
