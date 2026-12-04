@@ -344,7 +344,7 @@
       "jobs": {
         "previous-interfaces": {
           "mode": "job-temp",
-          "purpose": "production control/source review only",
+          "purpose": "credential-free replay of the previous sealed generation's node contract (fleet preflight)",
           "action": "./.github/actions/ci-temporary-storage",
           "checkout_sources": [
             {

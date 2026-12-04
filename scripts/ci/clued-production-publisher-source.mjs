@@ -38,8 +38,13 @@ const REPLAY_RUNNER='windows-2025';
 const REPLAY_OUTPUTS=Object.freeze({evidence:'${{ steps.replay.outputs.evidence }}'});
 const REPLAY_RESULT='${{ needs.'+PUBLISHER_REPLAY_JOB+'.result }}',REPLAY_EVIDENCE='${{ needs.'+PUBLISHER_REPLAY_JOB+'.outputs.evidence }}';
 const PREFLIGHT_STEP_CONDITION="inputs.mode == 'preflight' && inputs.fleet_release_run != ''";
-// A Secret, the job token or the whole github context (which carries the token) named anywhere in the replay job.
-const REPLAY_CREDENTIAL=/\bsecrets\b|id-token|\bgithub\s*\.\s*token\b|\bgithub\s*\[|\bgithub\s*(?:\)|\}\}|,)/i;
+// The replay job's steps carry no expression at all (its if and outputs are compared verbatim): an allow-list, so no Secret,
+// token or github context can reach a step in any spelling. The job keys name no Secret or id-token either.
+const REPLAY_CREDENTIAL=/\bsecrets\b|id-token/i;
+// Constraint 5: the Require step's whole script, verbatim.
+const REQUIRE_REPLAY_SCRIPT=['if [ "$REPLAY_RESULT" != success ]; then',
+  '  echo "::error title=上一包接口检查::the '+PUBLISHER_REPLAY_JOB+' job ended $REPLAY_RESULT; its log says why" >&2',
+  '  exit 1','fi'].join('\n');
 const PINNED_ACTION=/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@[0-9a-f]{40}$/,LOCAL_ACTION=/^\.\/\.github\/actions\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/;
 const FLEET_RELEASE_TIMEOUT="${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 165 || inputs.mode == 'fleet-accept' && 10 || 45 }}";
 const hash=text=>createHash('sha256').update(text).digest('hex');
@@ -119,28 +124,29 @@ export function compilePublisherSource(file,text,{parseYaml,accepted_roles,sourc
 
 // Constraint 3: the replay job holds no credential and has no way to one. Its keys are exactly these six (so no environment,
 // needs, uses, strategy, env, container or services); a hosted Windows image; read-only contents; the preflight Owner dispatch
-// on main; one output, the replay step's evidence; no Secret, token or github context anywhere in it; every action pinned to a
+// on main; one output, the replay step's evidence; no Secret or id-token in it and no expression in its steps; every action pinned to a
 // full commit or in this repository's .github/actions; checkout keeps no credentials.
 function fleetReplayJob(job) {
   if(!keys(job,REPLAY_KEYS)||job['runs-on']!==REPLAY_RUNNER||!Number.isInteger(job['timeout-minutes'])||job['timeout-minutes']<1||
     !same(job.permissions,{contents:'read'})||condition(job.if)!==PUBLISHER_REPLAY_CONDITION||!same(job.outputs,REPLAY_OUTPUTS)||
-    !Array.isArray(job.steps)||!job.steps.length||REPLAY_CREDENTIAL.test(JSON.stringify(job)))bad('exact fleet replay job');
+    !Array.isArray(job.steps)||!job.steps.length||REPLAY_CREDENTIAL.test(JSON.stringify(job))||
+    JSON.stringify(job.steps).includes('${{'))bad('exact fleet replay job');
   for(const step of job.steps) {
     if(!plain(step)||step.uses!==undefined&&step.run!==undefined)bad('exact fleet replay job');
     if(step.uses===undefined)continue;
     if(typeof step.uses!=='string'||!(PINNED_ACTION.test(step.uses)||LOCAL_ACTION.test(step.uses)))bad('exact fleet replay job');
-    if(step.uses.startsWith('actions/checkout@')&&step.with?.['persist-credentials']!==false)bad('exact fleet replay job');
+    if(step.uses.includes('/checkout@')&&step.with?.['persist-credentials']!==false)bad('exact fleet replay job');
   }
 }
 
 // Constraint 5: the release job fails unless the replay job succeeded, before any step reads its evidence. One step reads the
-// replay job's result, in the fleet preflight only, with no continue-on-error, and its script fails on anything but success.
+// replay job's result, in the fleet preflight only, with no continue-on-error, and its script is exactly REQUIRE_REPLAY_SCRIPT.
 function fleetRequiresReplay(job) {
   const reads=step=>JSON.stringify(step).includes('needs.'+PUBLISHER_REPLAY_JOB+'.');
   const at=job.steps.findIndex(reads),gate=job.steps[at];
   if(at<0||!keys(gate.env,['REPLAY_RESULT'])||gate.env.REPLAY_RESULT!==REPLAY_RESULT||condition(gate.if)!==PREFLIGHT_STEP_CONDITION||
     gate['continue-on-error']!==undefined||typeof gate.run!=='string'||
-    !/^if \[ "\$REPLAY_RESULT" != success \]; then\n(?: +echo [^\n]*\n)* +exit 1\nfi$/.test(gate.run.replace(/\r\n/g,'\n').trim())||
+    gate.run.replace(/\r\n/g,'\n').trim()!==REQUIRE_REPLAY_SCRIPT||
     job.steps.slice(at+1).some(step=>reads(step)&&(JSON.stringify(step).includes(REPLAY_RESULT)||
       condition(step.if)!==PREFLIGHT_STEP_CONDITION))||
     job.steps.some(step=>JSON.stringify(step).includes('steps.replay.')))bad('fleet release requires the replay');
