@@ -142,6 +142,9 @@ const probes = {
     and ${procedure('fleet_accept_answer_v1(uuid,uuid,text)', 'jsonb', `p.prosecdef
       and ${bodyContains("from clued_private.fleet_delivery_recipient_rows_v1(p_user) rcp")}`)}
     and ${procedure('fleet_revoke_preview_v1(uuid,uuid)', 'text', bodyContains("from clued_private.fleet_delivery_recipient_rows_v1(u) n"))}`,
+  // The merge queue's fleet list takes each node's generation from the package decision, fleet_node_package_v1.
+  trainFleetPackage: procedure('ci_train_fleet_v1(uuid,uuid)', 'jsonb', `p.provolatile = 's' and p.prosecdef
+    and ${bodyContains("clued_private.fleet_node_package_v1(n.user_id,n.node_id)->>'version'")}`),
   // Targeted-test admissions: the row table, the issuing rule read from the node registration, and the connection's entry.
   targetedAdmission: `${relation('ci_targeted_admissions_v1', { admission_id: 'uuid', user_id: 'uuid', project_id: 'uuid', node_id: 'uuid',
     binding_id: 'uuid', repository_id: 'bigint', repository_name: 'text', head_sha: 'text', issued_at: 'timestamptz' })}
