@@ -43,6 +43,18 @@ export function exportNames(source) {
   return names;
 }
 
+// 选择器把测试结果写在 stdout，execFile 的报错只带命令行与 stderr。失败时带出：退出码，node 测试自带的“failing tests”
+// 汇总（失败用例名与断言原文），选择器每条失败命令的判定行，以及 stdout、stderr 的末尾几行；:: 开头的工作流命令行不带出。
+export function replayFailureDetail({ code, signal, stdout = '', stderr = '' } = {}) {
+  const lines = text => String(text).replace(/\r\n/g, '\n').split('\n').filter(line => line.trim() && !line.startsWith('::'));
+  const out = lines(stdout);
+  const failing = [...String(stdout).replace(/\r\n/g, '\n').matchAll(/^✖ failing tests:\n[\s\S]*?(?=^::|(?![\s\S]))/gm)]
+    .flatMap(match => lines(match[0]));
+  const verdicts = out.filter(line => /^[\w-]+: .+ exited \d+$/.test(line));
+  return [`选择器退出 ${code ?? '?'}${signal ? `（信号 ${signal}）` : ''}`,
+    ...new Set([...failing, ...verdicts, ...out.slice(-5), ...lines(stderr).slice(-5)])].join('\n');
+}
+
 function replaceDeliveryFixtureBlock(source, legacy, fixed) {
   const legacyParts = source.split(legacy);
   const fixedCount = source.split(fixed).length - 1;
@@ -125,15 +137,30 @@ export async function previousInterfaceCheck({ commit, previous, timeoutMs, root
       // 20261129172000 起状态里的重装资格只是提示，占用由实际摘牌入口复核；旧断言按占用即无资格写成。
       const occupied = "      assert.equal((await reserve()).reinstall_eligible, false, '已被重装操作占用的摘牌不再分发新许可');\n";
       const hinted = "      assert.equal((await reserve()).reinstall_eligible, true, '重装资格提示仍由实际摘牌入口复核');\n";
-      let hintRoute = true;
-      try { await fs.access(path.join(tree, migrations, '20261129172000_fleet_legacy_reinstall_route_v1.sql')); }
-      catch (error) { if (error.code !== 'ENOENT') throw error; hintRoute = false; }
-      const replayed = hintRoute && fixed.includes(occupied) ? replaceDeliveryFixtureBlock(fixed, occupied, hinted) : fixed;
+      const hasMigration = async name => {
+        try { await fs.access(path.join(tree, migrations, name)); return true; }
+        catch (error) { if (error.code !== 'ENOENT') throw error; return false; }
+      };
+      const hintRoute = await hasMigration('20261129172000_fleet_legacy_reinstall_route_v1.sql');
+      const hintedSource = hintRoute && fixed.includes(occupied) ? replaceDeliveryFixtureBlock(fixed, occupied, hinted) : fixed;
+      // 20261130150000 起重装不分代：已为同一目标摘牌的节点换一个操作再摘牌不算冲突；第 35 代旧断言按冲突写成。
+      const conflict = "      await assert.rejects(maintenance(db.anon, primary, request(90), sha('fixture-primary')),\n" +
+        "        /fleet_maintenance_operation_conflict/, '同一目标不允许另一个操作抢占已有摘牌');\n";
+      const redrain = "      assert.equal((await maintenance(db.anon, primary, request(90), sha('fixture-primary'))).operation_id, id(90),\n" +
+        "        '重装不分代：已为同一目标摘牌换一个操作再摘牌不算冲突');\n";
+      const replayed = await hasMigration('20261130150000_train_executor_v1.sql') && hintedSource.includes(conflict)
+        ? replaceDeliveryFixtureBlock(hintedSource, conflict, redrain) : hintedSource;
       if (replayed !== source) await fs.writeFile(fixture, replayed);
     }
-    const { stdout } = await exec(process.execPath, [path.join(root, 'scripts/ci/ci-required-selection.mjs'),
-      '--root', tree, '--run-files', 'production-schema', ...files, '--only-named',
-      ...(testReader === undefined ? [] : ['--runtime-reader', testReader])], options);
+    let stdout;
+    try {
+      ({ stdout } = await exec(process.execPath, [path.join(root, 'scripts/ci/ci-required-selection.mjs'),
+        '--root', tree, '--run-files', 'production-schema', ...files, '--only-named',
+        ...(testReader === undefined ? [] : ['--runtime-reader', testReader])], options));
+    } catch (error) {
+      if (signal.aborted || error.stdout === undefined) throw error;
+      throw new Error(`FLEET_PREVIOUS_TESTS_FAILED\n${replayFailureDetail(error)}`, { cause: error });
+    }
     // A command that selected nothing (or skipped its test) is never a pass.
     if (!/^ℹ pass [1-9][0-9]*$/m.test(stdout) || !/^ℹ skipped 0$/m.test(stdout) || /^ℹ (?:skipped|cancelled) [1-9]/m.test(stdout)) {
       throw new Error('FLEET_PREVIOUS_TESTS_NOT_EXECUTED');
