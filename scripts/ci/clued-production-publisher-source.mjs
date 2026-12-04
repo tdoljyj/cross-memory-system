@@ -6,8 +6,12 @@ export const COMPONENT_VERSION = "1.0.0";
 export const PUBLISHER_SOURCE_PATH='scripts/ci/clued-production-publisher-sources.json';
 export const PUBLISHER_SOURCE_SCHEMA='clued.production-publisher-sources/1';
 export const PUBLISHER_SOURCE_PIN_FIX='node scripts/ci/clued-publisher-source-pins.mjs --root <checkout> --write';
+// Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the fleet release source also has this job. It replays the
+// previous sealed generation's node contract on a GitHub-hosted Windows machine, with no environment, no Secret and a read-only
+// token, and hands its evidence to the release job; the release job stays the one job with production credentials.
+export const PUBLISHER_REPLAY_JOB='previous-interfaces';
 export const PUBLISHER_FILES=Object.freeze({
-  '.github/workflows/clued-cloud-production-release.yml':{purpose:'production_publisher',primary_ids:['release']},
+  '.github/workflows/clued-cloud-production-release.yml':{purpose:'production_publisher',primary_ids:['release'],replay_id:PUBLISHER_REPLAY_JOB},
   '.github/workflows/clued-production-publisher-qualification.yml':{purpose:'production_publisher_qualification',primary_ids:['host-principal-probe','qualify']},
 });
 export const PUBLISHER_RUN_LABEL="${{ format('clued-publisher-{0}-{1}', github.run_id, github.run_attempt) }}";
@@ -25,6 +29,18 @@ export const PUBLISHER_MIGRATE_ON_MAIN_CONDITION="github.ref == 'refs/heads/main
 const FLEET_CALL=Object.freeze({inputs:{mode:{type:'string',required:true},migrations:{type:'string',default:''},
   fleet_release_run:{type:'string',default:''}},secrets:{CLUED_PRODUCTION_BACKUP_KEY:{required:true},
   CLUED_ATTESTATION_DATABASE_URL_V2:{required:true},CLUED_MIGRATION_DATABASE_URL:{required:true}}});
+// The release job of the fleet source runs after the replay job whatever its result, never after a cancellation: its require
+// step decides (constraint 5). Exactly this text; always() or another spelling is not accepted.
+export const PUBLISHER_FLEET_RELEASE_CONDITION=`!cancelled() && ${PUBLISHER_MIGRATE_ON_MAIN_CONDITION}`;
+export const PUBLISHER_REPLAY_CONDITION="inputs.mode == 'preflight' && inputs.fleet_release_run != '' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner";
+const REPLAY_KEYS=Object.freeze(['if','runs-on','timeout-minutes','permissions','outputs','steps']);
+const REPLAY_RUNNER='windows-2025';
+const REPLAY_OUTPUTS=Object.freeze({evidence:'${{ steps.replay.outputs.evidence }}'});
+const REPLAY_RESULT='${{ needs.'+PUBLISHER_REPLAY_JOB+'.result }}',REPLAY_EVIDENCE='${{ needs.'+PUBLISHER_REPLAY_JOB+'.outputs.evidence }}';
+const PREFLIGHT_STEP_CONDITION="inputs.mode == 'preflight' && inputs.fleet_release_run != ''";
+// A Secret, the job token or the whole github context (which carries the token) named anywhere in the replay job.
+const REPLAY_CREDENTIAL=/\bsecrets\b|id-token|\bgithub\s*\.\s*token\b|\bgithub\s*\[|\bgithub\s*(?:\)|\}\}|,)/i;
+const PINNED_ACTION=/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@[0-9a-f]{40}$/,LOCAL_ACTION=/^\.\/\.github\/actions\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/;
 const FLEET_RELEASE_TIMEOUT="${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 165 || inputs.mode == 'fleet-accept' && 10 || 45 }}";
 const hash=text=>createHash('sha256').update(text).digest('hex');
 const sha=/^[a-f0-9]{40}$/,digest=/^[a-f0-9]{64}$/;
@@ -52,7 +68,7 @@ export function compilePublisherSource(file,text,{parseYaml,accepted_roles,sourc
   const value=parseYaml(text),production=descriptor.purpose==='production_publisher';
   if(!plain(value)||!(fleet?keys(value.on,['workflow_dispatch','workflow_call'])&&same(value.on.workflow_call,FLEET_CALL):
     keys(value.on,['workflow_dispatch']))||!plain(value.jobs)||
-    !same(Object.keys(value.jobs).sort(),[...primary_ids,...legacy||fleet?[]:['admission-gate']].sort()))bad('dispatch-only concrete jobs');
+    !same(Object.keys(value.jobs).sort(),[...primary_ids,...legacy?[]:fleet?[descriptor.replay_id]:['admission-gate']].sort()))bad('dispatch-only concrete jobs');
   const inputs=value.on.workflow_dispatch?.inputs;
   if(!legacy&&!fleet&&(!plain(inputs)||inputs.admission_run_id?.type!=='string'||inputs.admission_run_id?.required!==true))bad('exact dispatch admission input');
   if(!production&&(!same(inputs.mode?.options,['host-principal-probe','success','failure','cancel'])||
@@ -72,7 +88,8 @@ export function compilePublisherSource(file,text,{parseYaml,accepted_roles,sourc
       job.permissions!==undefined&&(!keys(job.permissions,['contents'])||job.permissions.contents!=='read'))bad('primary job');
     if(fleet) {
       if(job['runs-on']!=='ubuntu-24.04'||job['timeout-minutes']!==FLEET_RELEASE_TIMEOUT||
-        job.needs!==undefined||condition(job.if)!==PUBLISHER_MIGRATE_ON_MAIN_CONDITION)bad('exact fleet release job');
+        job.needs!==descriptor.replay_id||condition(job.if)!==PUBLISHER_FLEET_RELEASE_CONDITION)bad('exact fleet release job');
+      fleetRequiresReplay(job);
     } else if(!Number.isInteger(job['timeout-minutes'])||job['timeout-minutes']<1||
       job['timeout-minutes']>(production?45:probe?5:12))bad('primary job timeout');
     if(!legacy&&!fleet&&(!same(job['runs-on'],probe?PUBLISHER_PROBE_LABELS:PUBLISHER_LABELS)||job.needs!=='admission-gate'||
@@ -91,12 +108,44 @@ export function compilePublisherSource(file,text,{parseYaml,accepted_roles,sourc
     if(!Object.keys(digests).length)bad('no actual primary command');
     commands[id]=digests;
   }
+  if(fleet)fleetReplayJob(value.jobs[descriptor.replay_id]);
   // Source hashes are raw UTF-8 Git bytes, including CRLF when present. No
   // normalized-content equivalence can authorize a different Git object.
   return {registration_status:'registered',purpose:descriptor.purpose,operation,source_kind,
     workflow_blob:workflowBlob(text),source_sha256:hash(text),source_yaml:text,workflow_definition:value,
     primary_ids:[...primary_ids],role_digests:Object.fromEntries(job_ids.map(id=>[id,accepted_roles.find(r=>r.job_id===id).definition_sha256])),
     command_digests:commands,gated:!legacy&&!fleet};
+}
+
+// Constraint 3: the replay job holds no credential and has no way to one. Its keys are exactly these six (so no environment,
+// needs, uses, strategy, env, container or services); a hosted Windows image; read-only contents; the preflight Owner dispatch
+// on main; one output, the replay step's evidence; no Secret, token or github context anywhere in it; every action pinned to a
+// full commit or in this repository's .github/actions; checkout keeps no credentials.
+function fleetReplayJob(job) {
+  if(!keys(job,REPLAY_KEYS)||job['runs-on']!==REPLAY_RUNNER||!Number.isInteger(job['timeout-minutes'])||job['timeout-minutes']<1||
+    !same(job.permissions,{contents:'read'})||condition(job.if)!==PUBLISHER_REPLAY_CONDITION||!same(job.outputs,REPLAY_OUTPUTS)||
+    !Array.isArray(job.steps)||!job.steps.length||REPLAY_CREDENTIAL.test(JSON.stringify(job)))bad('exact fleet replay job');
+  for(const step of job.steps) {
+    if(!plain(step)||step.uses!==undefined&&step.run!==undefined)bad('exact fleet replay job');
+    if(step.uses===undefined)continue;
+    if(typeof step.uses!=='string'||!(PINNED_ACTION.test(step.uses)||LOCAL_ACTION.test(step.uses)))bad('exact fleet replay job');
+    if(step.uses.startsWith('actions/checkout@')&&step.with?.['persist-credentials']!==false)bad('exact fleet replay job');
+  }
+}
+
+// Constraint 5: the release job fails unless the replay job succeeded, before any step reads its evidence. One step reads the
+// replay job's result, in the fleet preflight only, with no continue-on-error, and its script fails on anything but success.
+function fleetRequiresReplay(job) {
+  const reads=step=>JSON.stringify(step).includes('needs.'+PUBLISHER_REPLAY_JOB+'.');
+  const at=job.steps.findIndex(reads),gate=job.steps[at];
+  if(at<0||!keys(gate.env,['REPLAY_RESULT'])||gate.env.REPLAY_RESULT!==REPLAY_RESULT||condition(gate.if)!==PREFLIGHT_STEP_CONDITION||
+    gate['continue-on-error']!==undefined||typeof gate.run!=='string'||
+    !/^if \[ "\$REPLAY_RESULT" != success \]; then\n(?: +echo [^\n]*\n)* +exit 1\nfi$/.test(gate.run.replace(/\r\n/g,'\n').trim())||
+    job.steps.slice(at+1).some(step=>reads(step)&&(JSON.stringify(step).includes(REPLAY_RESULT)||
+      condition(step.if)!==PREFLIGHT_STEP_CONDITION))||
+    job.steps.some(step=>JSON.stringify(step).includes('steps.replay.')))bad('fleet release requires the replay');
+  const evidence=job.steps.filter(step=>JSON.stringify(step).includes('needs.'+PUBLISHER_REPLAY_JOB+'.outputs'));
+  if(evidence.length!==1||evidence[0].env?.FLEET_INTERFACE_RESULT!==REPLAY_EVIDENCE)bad('fleet release requires the replay');
 }
 
 export function registeredPublisherSource(registry,file,text,{repository='tdoljyj/cross-memory-system'}={}) {

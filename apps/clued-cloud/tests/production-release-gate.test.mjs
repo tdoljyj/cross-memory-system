@@ -626,7 +626,8 @@ test('上一包回放只在发布预检运行的迁移读取前跑一次并落�
   const replayTotal = replaySteps.reduce((sum, step) => sum + Number(/^ {8}timeout-minutes: (\d+)$/m.exec(step.text)?.[1] ?? NaN), 0);
   assert.ok(Number(/^ {4}timeout-minutes: (\d+)$/m.exec(replayJobText)?.[1]) >= replayTotal + 5, String(replayTotal));
   // Nothing of the replay is left in the release job but requiring its result and recording its evidence.
-  assert.ok(!releaseSteps.some(step => step.id === 'replay' || /setup-python|ci-deps\.mjs install|previous-interfaces$/m.test(step.text)));
+  assert.ok(!releaseSteps.some(step => step.id === 'replay' ||
+    /^(?! *#).*(?:setup-python|ci-deps\.mjs install|clued-fleet-accept\.mjs previous-interfaces)/m.test(step.text)));
   const requireStep = releaseSteps.find(step => step.name === REQUIRE_REPLAY_STEP);
   const record = releaseSteps.find(step => step.name === RECORD_REPLAY_STEP);
   const read = releaseSteps.find(step => step.name === 'Read the fleet migration prerequisites');
