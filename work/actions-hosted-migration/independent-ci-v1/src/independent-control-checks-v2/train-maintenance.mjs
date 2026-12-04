@@ -814,15 +814,20 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         await cleanup(result.reason);
         return true;
       }
-      // 托管兜底被拒（PLAN-train-hosted-fallback-20261205 2.4）：只在还没有结论（pending）时判，所以被拒的批不走 60 分钟作废与踢出，
-      // 已出结论（真红、绿）的照常。定时拍（retry）→ TRAIN_HOSTED_REFUSED 作废、成员留队，下一步重组时重新判落点；
-      // 不是定时拍 → 停放（facts.park），不判红。端口出错只当“没被拒”。
+      // 托管兜底被拒（PLAN-train-hosted-fallback-20261205 2.4）、节点掉线（PLAN-train-node-offline-park-20261205 2.3）：本批落点上的
+      // 作业没有机器接。只在还没有结论（pending）时判，所以被拒的批不走 60 分钟作废与踢出，已出结论（真红、绿）的照常（终结红先于
+      // 这条，坏 PR 照样踢得出去）。定时拍（retry）→ TRAIN_HOSTED_REFUSED 作废、成员留队，回执没被拒就撤掉旧 S 上排着的运行
+      // （train.releaseStranded，辅助，出错只是不做），下一步重组时重新判落点；不是定时拍 → 停放（facts.park），不判红。
+      // 端口出错只当“没被拒”。
       if (result.state === 'pending' && typeof train.hostedRefused === 'function') {
         let refusal = null;
         try { refusal = await train.hostedRefused(observed); } catch { refusal = null; }
         if (refusal?.refused === true) {
           if (refusal.retry === true) {
-            await cleanup('TRAIN_HOSTED_REFUSED');
+            const cleaned = await cleanup('TRAIN_HOSTED_REFUSED');
+            if (cleaned?.status !== 'rejected' && typeof train.releaseStranded === 'function') {
+              try { await train.releaseStranded(refusal); } catch { /* 辅助：不做 */ }
+            }
             return true;
           }
           fx.park = typeof refusal.park === 'string' && refusal.park ? refusal.park : 'hosted_refused';

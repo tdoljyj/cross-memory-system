@@ -30,7 +30,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, MAIN_MERGE_CHECK, appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admission.mjs';
 import { trainBringUp } from './clued-train-bring-up.mjs';
-import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners } from './allocation.mjs';
+import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
 import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './clued-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, layerOf, readPolicy } from './merge-admission-policy.mjs';
 import { sameTrainStatus, trainStatusPlan } from './clued-train-status.mjs';
@@ -216,9 +216,10 @@ const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admis
 // 只把原因随本步结论带出（bringUps），拍末写进退回成员 head 上的 kooyumi-train-status（块 C 后不写 PR 评论），这一拍不红、不重试，
 // 成员保持退回。缺省（null）不带起。
 // stagingRoute、hostedRefused（托管兜底，PLAN-train-hosted-fallback-20261205 2.2、2.4）：一拍入口给的落点判定与被拒判定，缺省不判（照旧推 staging）。
+// releaseStranded（PLAN-train-node-offline-park-20261205 2.3）：被拒作废后撤掉旧 S 上排着的运行，辅助，缺省不撤。
 export async function hostedTrainTick({ transport: given, github, landing, job, layerOfPaths, executorAppId = HOSTED_EXECUTOR_APP_ID, boarding = BOARDING_DEFAULT,
   clock = Date.now, live = () => {}, gate = null, noteReturn = null, bringUp = null, log = null, flakyActions = null, stagingRoute = null,
-  hostedRefused = null }) {
+  hostedRefused = null, releaseStranded = null }) {
   const config = given?.config;
   const drifted = new Map(), noted = new Map(), returning = new Map();
   const transport = typeof bringUp === 'function' && typeof given?.command === 'function' ? { ...given, command: async payload => {
@@ -273,6 +274,7 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
   // 写进 head 上的 kooyumi-train-status（boarding_wait / released）。
   const batchEffects = { ...sharedBatchEffects({ flat, landing, github, executorAppId }), sharedBatchSource: config.sharedBatchSource === true,
     ...(typeof hostedRefused === 'function' ? { hostedRefused } : {}),
+    ...(typeof releaseStranded === 'function' ? { releaseStranded } : {}),
     verifyMember: input => hostedVerifyMember({ github, layerOfPaths, repository: config.repository, ...input }),
     boardMember: async input => {
       const verdict = await hostedBoardMember({ github, boarding, executorAppId, ...input });
@@ -419,18 +421,43 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   // 托管兜底（PLAN-train-hosted-fallback-20261205 2.2、2.4）：落点在推 S 前判（在班名单取本拍打开通道时 role_probe 带回的 fleet）；
   // 被拒只看本批：本批暂存引用是 staging-hosted，且 S 在这条分支上的运行里有作业没被接走就结束。只在定时拍作废重组；同一个 S
   // 本拍已作废过一次就不再作废（重组出同一个 S、没有新运行，再判还是被拒），停放到下一个定时拍。本拍的判定（读不到为 null）进报告。
+  // 节点掉线（PLAN-train-node-offline-park-20261205 2.2）：本批引用是 staging（缺省）时，同一个端口判“作业排在没有合格 runner 的
+  // 节点组上”（unservedNodeJobs），或有作业没被接走就结束（neverPickedUp）；判中停放 node_runners_missing，并带上有排队作业的运行
+  // （strandedRuns，作废后撤掉）。仓库公开（含读不到）时什么都不读；任何一处读不到都当“没被拒”。
   const stagingRoute = reader && typeof reader.stagingRoute === 'function' ? () => reader.stagingRoute(t?.fleet ?? null) : null;
   const refusedThisBeat = new Set();
   let hostedJudged = false, hostedVerdict = null;
+  const refusal = (testSha, park, extra = {}) => {
+    const retry = event === 'schedule' && !refusedThisBeat.has(testSha);
+    if (retry) refusedThisBeat.add(testSha);
+    return { refused: true, retry, park, ...extra };
+  };
   const hostedRefused = async batch => {
-    if (batch?.stagingIntent?.stagingRef !== HOSTED_STAGING_REF || !SHA.test(batch.testSha ?? '')) return { refused: false };
-    const runs = await stagingRuns(actions, batch.testSha, BEAT_STAGING_HOSTED);
-    hostedJudged = true;
-    hostedVerdict = runs ? runs.some(run => run.jobs.some(neverPickedUp)) : null;
-    if (hostedVerdict !== true) return { refused: false };
-    const retry = event === 'schedule' && !refusedThisBeat.has(batch.testSha);
-    if (retry) refusedThisBeat.add(batch.testSha);
-    return { refused: true, retry, park: 'hosted_refused' };
+    if (!SHA.test(batch?.testSha ?? '')) return { refused: false };
+    const stagingRef = batch.stagingIntent?.stagingRef ?? NODE_STAGING_REF;
+    if (stagingRef === HOSTED_STAGING_REF) {
+      const runs = await stagingRuns(actions, batch.testSha, BEAT_STAGING_HOSTED);
+      hostedJudged = true;
+      hostedVerdict = runs ? runs.some(run => run.jobs.some(neverPickedUp)) : null;
+      return hostedVerdict === true ? refusal(batch.testSha, 'hosted_refused') : { refused: false };
+    }
+    if (stagingRef !== NODE_STAGING_REF || !reader || typeof reader.qualified !== 'function') return { refused: false };
+    const seen = await reader.visibility();
+    if (seen === null || seen === 'public') return { refused: false };
+    const qualified = await reader.qualified(t?.fleet ?? null);
+    if (!Array.isArray(qualified)) return { refused: false };
+    const runs = await stagingRuns(actions, batch.testSha, NODE_STAGING_REF.slice('refs/heads/'.length));
+    if (!runs) return { refused: false };
+    const strandedRuns = runs.filter(run => unservedNodeJobs({ jobs: run.jobs, qualified }).length > 0).map(run => run.id);
+    if (!strandedRuns.length && !runs.some(run => run.jobs.some(neverPickedUp))) return { refused: false };
+    return refusal(batch.testSha, 'node_runners_missing', { strandedRuns });
+  };
+  // 被拒作废后撤掉旧 S 上还在排的运行（节点回来先接旧活、同 sha 并发组排队）。辅助：出错只是“不做”。
+  const releaseStranded = async refused => {
+    for (const id of Array.isArray(refused?.strandedRuns) ? refused.strandedRuns : []) {
+      if (!Number.isSafeInteger(id) || id < 1) continue;
+      try { await actions.post(`/actions/runs/${id}/cancel`); } catch { /* 不做 */ }
+    }
   };
   const gate = ({ pr, headSha, lines, red }) => observed.gates.set(`${pr}@${headSha}`, { pr, headSha, lines, red });
   const noteReturn = ({ member, changedFiles }) => observed.returnFiles.set(`${member.pr}@${member.headSha}`,
@@ -441,7 +468,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
       stepActions = [];
       stepRejected = [];
       result = await hostedTrainTick({ transport: watched, github, landing, job, layerOfPaths, executorAppId, boarding, clock, live,
-        gate, noteReturn, bringUp, log, flakyActions: actions, stagingRoute, hostedRefused });
+        gate, noteReturn, bringUp, log, flakyActions: actions, stagingRoute, hostedRefused, releaseStranded });
       steps.push({ stage10: result.stage10, stage8: result.stage8 ?? null, reason: result.reason ?? null, actions: [...stepActions],
         ...(stepRejected.length ? { rejected: [...stepRejected] } : {}) });
       for (const h of Array.isArray(result.facts?.held) ? result.facts.held : []) observed.held.set(`${h.pr}@${h.headSha}`, h);
@@ -812,16 +839,19 @@ export function beatFacts({ env, fetchImpl, repository, repositoryId, appId, key
     try { return { value: JSON.parse(fs.readFileSync(path.join(env.GITHUB_WORKSPACE, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8')) }; }
     catch { return { value: null }; }
   });
+  // 合格节点 runner（allocation.mjs#qualifiedNodeRunners）：runner 列表、在班名单、节点登记任一读不到 → null。
+  const qualified = async fleet => {
+    const read = await runners();
+    const registered = profiles().value;
+    return read.runners && Array.isArray(fleet) && registered
+      ? qualifiedNodeRunners({ runners: read.runners, nodes: fleet, profiles: registered }) : null;
+  };
   return Object.freeze({
-    visibility, runners, profiles: () => profiles().value,
+    visibility, runners, profiles: () => profiles().value, qualified,
     async stagingRoute(fleet) {
       const seen = await visibility();
       if (seen === null || seen === 'public') return NODE_STAGING_REF;
-      const read = await runners();
-      const registered = profiles().value;
-      const qualified = read.runners && Array.isArray(fleet) && registered
-        ? qualifiedNodeRunners({ runners: read.runners, nodes: fleet, profiles: registered }) : null;
-      return hostedFallback({ visibility: seen, qualified }) ? HOSTED_STAGING_REF : NODE_STAGING_REF;
+      return hostedFallback({ visibility: seen, qualified: await qualified(fleet) }) ? HOSTED_STAGING_REF : NODE_STAGING_REF;
     },
   });
 }

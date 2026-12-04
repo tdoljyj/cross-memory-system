@@ -152,6 +152,26 @@ export function hostedFallback({ visibility, qualified } = {}) {
   return placement({ visibility, nodeRunnersOnline: nodeRunnersReady(qualified) }).required === HOSTED && !isPublic(visibility);
 }
 
+// 节点掉线停放（PLAN-train-node-offline-park-20261205 2.1）：排队（queued）、标签恰好是某一组节点标签、而这一组此刻没有合格节点
+// runner 的作业——排在那里没有机器会接。qualified 读不到（null）→ null（判不了）；托管标签、认不出组的标签、不在排队的作业不收。
+// 与 hostedFallback 读同一份 qualified，两者对“哪组缺合格 runner”的判断一致。
+export function unservedNodeJobs({ jobs, qualified } = {}) {
+  if (!Array.isArray(qualified)) return null;
+  const covered = new Set(qualified.flatMap((each) => each?.groups ?? []));
+  const groupOf = (job) => {
+    const mine = new Set(labelsOf(job));
+    return Object.keys(REQUIRED_RUNS_ON).find((group) => {
+      const wanted = REQUIRED_RUNS_ON[group][NODE].map((label) => label.toLowerCase());
+      return wanted.length === mine.size && wanted.every((label) => mine.has(label));
+    }) ?? null;
+  };
+  return (jobs ?? []).filter((job) => {
+    if (!isQueued(job)) return false;
+    const group = groupOf(job);
+    return group !== null && !covered.has(group);
+  });
+}
+
 export function spillRunner({ runners, ownRunnerNames, jobLabels, queuedJobs, profiles } = {}) {
   const own = new Set((ownRunnerNames ?? []).map((name) => String(name).toLowerCase()));
   const wanted = (jobLabels ?? []).map((label) => String(label).toLowerCase());
