@@ -4220,6 +4220,11 @@ export async function cluedRpc(fetchImpl, env, workspace, rpc, input, { sleep = 
     },
     body: JSON.stringify({ p_token_hash: sha256Hex(env.CLUED_CONTEXT_READ_TOKEN), p_input: input }),
   };
+  const action = typeof input?.action === "string" ? input.action : "";
+  const listed = CLUED_RETRY_CALLS.includes(`${rpc}#${action}`);
+  // The one bounded retry (review of Task 6c49037d): a call retried here tells a caller's own read retry (the resident node's
+  // withReadRetry, read-retry.mjs) not to repeat it; that wrapper then sends it once, still with its stage's timeout.
+  if (listed) init[Symbol.for("clued-read-request-no-retry")] = true;
   const once = async () => {
     const response = await fetchImpl(`${base}/rest/v1/rpc/${rpc}`, init);
     let text = "";
@@ -4232,8 +4237,7 @@ export async function cluedRpc(fetchImpl, env, workspace, rpc, input, { sleep = 
     }
     return { status: response.status, body, detail: describe(response.status, body, text, response.headers), headers: response.headers };
   };
-  const action = typeof input?.action === "string" ? input.action : "";
-  if (!CLUED_RETRY_CALLS.includes(`${rpc}#${action}`)) {
+  if (!listed) {
     const { headers, ...reply } = await once();
     return reply;
   }
