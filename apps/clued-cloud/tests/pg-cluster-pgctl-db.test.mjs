@@ -38,6 +38,11 @@ test('win32: newCluster runs the postmaster through pg_ctl, holds no postgres.ex
     await client.connect();
     try {
       assert.deepEqual((await client.query('select 1 as one')).rows, [{ one: 1 }]);
+      // The server got the fixture's settings through pg_ctl -o: the ephemeral ones and the loopback-only listener.
+      const setting = async (name) => (await client.query(`show ${name}`)).rows[0][name];
+      assert.equal(await setting('fsync'), 'off');
+      assert.equal(await setting('io_method'), 'sync');
+      assert.equal(await setting('listen_addresses'), '127.0.0.1');
     } finally {
       await client.end();
     }
