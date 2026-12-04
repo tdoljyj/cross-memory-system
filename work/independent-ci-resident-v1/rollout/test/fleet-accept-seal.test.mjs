@@ -667,6 +667,38 @@ test('预检运行失败且登记两处坏行时，一次报全各环：登记�
   assert.deepEqual(await fs.readFile(w.index), index);
 });
 
+// PR-1 ruling 1, the first of the two fixes: reading the migration plan fails with an error that is not FLEET_MIGRATION_INCOMPLETE
+// (the phase is requirements), and two registry rows are bad. That is not "a migration production lacks was not applied", so the
+// registry is still judged in the same round with its two problems; nothing is migrated and nothing is written.
+test('读迁移计划失败时不压登记环：同轮判出两条坏行，零 tag、零 Release、零索引', async t => {
+  const { w, run, phases, deps, time } = await publishWorld(t);
+  const index = await fs.readFile(w.index);
+  const claims = [];
+  const generationTags = { ...deps.generationTags, create: async claim => { claims.push(claim); return deps.generationTags.create(claim); } };
+  const requirementsFailed = () => Object.assign(new Error('FLEET_RELEASE_GITHUB_UNREADABLE'), { code: 'FLEET_RELEASE_GITHUB_UNREADABLE' });
+  const release = { admit: async () => {}, requirements: async () => { throw requirementsFailed(); },
+    read: async () => assert.fail('读迁移计划失败不读账本'), migrate: async () => assert.fail('读迁移计划失败不派 migrate') };
+  const fleetWorkflow = async (operation, candidate, details) => {
+    phases.push(operation);
+    return stagedProjection(operation, candidate, details, time, 'bad-rows');
+  };
+  const error = await run({ admitRelease: undefined, release, generationTags, fleetWorkflow }, 'publish').then(() => null, e => e);
+  const { rings } = error ?? {};
+  assert.deepEqual(Object.keys(rings ?? {}), ['local', 'admission', 'previous-interfaces', 'migrations', 'registry']);
+  assert.deepEqual([rings.local, rings.admission], [{ status: 'PASS' }, { status: 'PASS' }]);
+  assert.deepEqual(rings.migrations, { status: 'REFUSED', code: 'FLEET_RELEASE_GITHUB_UNREADABLE' });
+  assert.equal(rings.registry.status, 'REFUSED', '迁移计划读失败不是"缺迁移未补上"，登记照样判');
+  assert.equal(rings.registry.detail.reason, 'FLEET_REGISTRY_INCOMPLETE');
+  assert.deepEqual(rings.registry.detail.problems, [
+    { id: '22222222-2222-4222-8222-222222222222', node: 'DESK', reason: 'FLEET_REGISTRY_NAME_DUPLICATE' },
+    { id: '33333333-3333-4333-8333-333333333333', node: 'LEFT', reason: 'FLEET_REGISTRY_STATE_UNKNOWN' },
+  ]);
+  assert.ok(phases.includes('preflight'), '登记与迁移计划读失败同轮判出');
+  assert.deepEqual(claims, []);
+  assert.deepEqual(await w.assets(), []);
+  assert.deepEqual(await fs.readFile(w.index), index);
+});
+
 test('开单后 main 前进，重启沿原 Grant、Receipt 和请求摘要续封', async t => {
   const { w, run, approve, confirms, advanceMain } = await publishWorld(t);
   let admissions = 0, mainMoved = false;
@@ -689,6 +721,32 @@ test('开单后 main 前进，重启沿原 Grant、Receipt 和请求摘要续封
   assert.equal(sha(await fs.readFile(sealed.acceptance)), sealed.acceptanceSha256);
   assert.equal((await w.opens()).length, 1);
   assert.deepEqual((await w.calls()).slice(before).filter(c => c.args.slice(0, 2).join(' ') === 'release create'), []);
+});
+
+test('迁移后重读仍缺迁移时码归迁移环：上一包接口环不被记拒', async t => {
+  const { w, run, phases } = await publishWorld(t);
+  const index = await fs.readFile(w.index);
+  let reads = 0;
+  const release = { admit: async () => {}, requirements: async () => migrationPlan,
+    read: async () => {
+      reads++;
+      if (reads === 1) return { runId: '401', recorded: false, snapshot: unmigrated };
+      phases.push('reread');
+      throw Object.assign(new Error('FLEET_MIGRATION_INCOMPLETE'),
+        { code: 'FLEET_MIGRATION_INCOMPLETE', detail: { missing: [releaseMigration.file] } });
+    },
+    migrate: async () => { phases.push('migrate'); return { runId: '402', snapshot: migrated }; } };
+  const error = await run({ admitRelease: undefined, release }, 'publish').then(() => null, e => e);
+  const { rings } = error ?? {};
+  assert.deepEqual(rings?.migrations, { status: 'REFUSED', code: 'FLEET_MIGRATION_INCOMPLETE',
+    detail: { missing: [releaseMigration.file] } });
+  assert.deepEqual(rings?.['previous-interfaces'], { status: 'NOT_JUDGED', because: 'migrations' },
+    'FLEET_MIGRATION_INCOMPLETE 是迁移环的码，不能把上一包接口环记拒');
+  assert.equal(rings?.registry.status, 'NOT_JUDGED');
+  assert.equal(rings?.registry.because, 'migrations');
+  assert.deepEqual(phases.filter(p => ['migrate', 'reread'].includes(p)), ['migrate', 'reread']);
+  assert.deepEqual(await w.assets(), []);
+  assert.deepEqual(await fs.readFile(w.index), index);
 });
 
 test('seal 减负：开单到封存不下载 tar 与角色镜像，不在本机回放上一包，也不起 project 工作流', async t => {

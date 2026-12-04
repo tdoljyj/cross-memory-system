@@ -1694,11 +1694,11 @@ function productionRings(error, track, admissionOnly) {
   if (admissionOnly || track.phase === null || track.phase === 'admit') {
     return { admission: refused, 'previous-interfaces': ringNotJudged('admission'), migrations: ringNotJudged('admission') };
   }
-  if (error.code === 'FLEET_PREVIOUS_INTERFACES_NOT_RECORDED' || track.phase === 'reread') {
-    return { admission: RING_PASS, 'previous-interfaces': refused, migrations: RING_PASS };
-  }
   if (error.code === 'FLEET_MIGRATION_INCOMPLETE' || track.phase === 'requirements' || track.phase === 'migrate') {
     return { admission: RING_PASS, 'previous-interfaces': track.recorded ? RING_PASS : ringNotJudged('migrations'), migrations: refused };
+  }
+  if (error.code === 'FLEET_PREVIOUS_INTERFACES_NOT_RECORDED' || track.phase === 'reread') {
+    return { admission: RING_PASS, 'previous-interfaces': refused, migrations: RING_PASS };
   }
   return { admission: RING_PASS, 'previous-interfaces': refused, migrations: ringNotJudged('previous-interfaces') };
 }
@@ -1779,7 +1779,7 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
     const production = productionRings(releaseError, track, Boolean(deps.admitRelease));
     let registryError = null, registryRing;
     if (!judged && production.admission.status !== 'PASS') registryRing = ringNotJudged('admission');
-    else if (!judged && production.migrations.status === 'REFUSED') registryRing = ringNotJudged('migrations');
+    else if (!judged && (production.migrations.code === 'FLEET_MIGRATION_INCOMPLETE' || track.phase === 'migrate')) registryRing = ringNotJudged('migrations');
     else if (!judged && !staged) registryRing = ringNotJudged('local');
     else {
       registryError = (judged || await judgeRegistry({ ...staged, ghCommand, deps })).error ?? null;
