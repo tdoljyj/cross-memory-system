@@ -345,9 +345,9 @@ export async function qualifyDelivery(input, database, clock = Date.now, { inter
   };
   const result = await fleetDeliveryPreflight({ candidate, readFleetRegistry, clock });
   if (operation === 'preflight') {
-    // 暂存端只需判定结果和绑定证据摘要。
-    const { status, reason, observedAt, registrySha256 } = result;
-    if (reason) return { status, reason };
+    // 暂存端只需判定结果和绑定证据摘要；登记坏行逐行带回（problems），回包本就加密。
+    const { status, reason, problems, observedAt, registrySha256 } = result;
+    if (reason) return { status, reason, ...(problems ? { problems } : {}) };
     if (!HEX64.test(last?.snapshotToken ?? '')) refuse('FLEET_DELIVERY_PREFLIGHT_REFUSED');
     return { status, observedAt, registrySha256 };
   }

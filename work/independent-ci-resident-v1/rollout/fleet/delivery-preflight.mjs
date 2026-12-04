@@ -30,27 +30,33 @@ export function deliverySubject(request, requestSha256) {
 
 export const deliveryBound = (observed, expected) => observed && Object.entries(expected).every(([key, value]) => observed[key] === value);
 
+// A registry the check refuses comes back as `problems`: every bad row at once (its id and name as given, and why), none for a snapshot
+// refused as a whole (incomplete, stale or another scope's).
 function readRegistration(doc, candidate, now) {
   const observedAt = Date.parse(doc?.observedAt);
   if (doc?.complete !== true || typeof doc.observedAt !== 'string' || !deliveryBound(doc, { repository: candidate.repository, scope: candidate.scope }) ||
-      !Number.isFinite(observedAt) || observedAt > now || now - observedAt > 15 * 60_000 || !Array.isArray(doc.nodes)) return null;
-  const rows = new Map(), names = new Set();
+      !Number.isFinite(observedAt) || observedAt > now || now - observedAt > 15 * 60_000 || !Array.isArray(doc.nodes)) return { problems: [] };
+  const rows = new Map(), names = new Set(), problems = [];
   for (const row of doc.nodes) {
-    if (!uuid.test(row?.id ?? '') || typeof row.name !== 'string' || !row.name || !(eligible.has(row.state) || inactive.has(row.state))) return null;
+    const problem = reason => problems.push({ id: typeof row?.id === 'string' ? row.id : null, node: typeof row?.name === 'string' ? row.name : null, reason });
+    if (!uuid.test(row?.id ?? '')) { problem('FLEET_REGISTRY_ID_INVALID'); continue; }
+    if (typeof row.name !== 'string' || !row.name) { problem('FLEET_REGISTRY_NAME_INVALID'); continue; }
+    if (!(eligible.has(row.state) || inactive.has(row.state))) { problem('FLEET_REGISTRY_STATE_UNKNOWN'); continue; }
     const { id, name, state, registrationVersion, bindingGeneration, identityFingerprint, bindingLive, rebindPending } = row;
     const registration = { id, name, state, registrationVersion, bindingGeneration, identityFingerprint, bindingLive, rebindPending };
     if (Object.hasOwn(row, 'recipientExclusion')) {
       const reason = row.recipientExclusion;
-      if (reason !== null && !recipientReasons.has(reason)) return null;
+      if (reason !== null && !recipientReasons.has(reason)) { problem('FLEET_REGISTRY_EXCLUSION_UNKNOWN'); continue; }
       registration.recipientExclusion = reason;
     }
-    if (rows.has(id)) return null;
+    if (rows.has(id)) { problem('FLEET_REGISTRY_ID_DUPLICATE'); continue; }
     if (eligible.has(state)) {
-      if (names.has(name.toUpperCase())) return null;
+      if (names.has(name.toUpperCase())) { problem('FLEET_REGISTRY_NAME_DUPLICATE'); continue; }
       names.add(name.toUpperCase());
     }
     rows.set(id, registration);
   }
+  if (problems.length) return { problems };
   return { rows: [...rows.values()].sort((a, b) => a.id.localeCompare(b.id)), snapshotToken: doc.snapshotToken ?? null };
 }
 
@@ -63,13 +69,13 @@ export async function fleetDeliveryPreflight({ candidate, readFleetRegistry, clo
       const doc = await readFleetRegistry(candidate, { signal });
       signal?.throwIfAborted();
       return readRegistration(doc, candidate, clock());
-    } catch { return null; }
+    } catch { return { problems: [] }; }
   };
   const first = await read();
-  if (!first) return refused('FLEET_REGISTRY_INCOMPLETE');
+  if (!first.rows) return { ...refused('FLEET_REGISTRY_INCOMPLETE'), ...(first.problems.length ? { problems: first.problems } : {}) };
   const last = await read();
   const registrySha256 = digest(first.rows);
-  if (!last || first.snapshotToken !== last.snapshotToken || digest(last.rows) !== registrySha256) return refused('FLEET_REGISTRY_CHANGED');
+  if (!last.rows || first.snapshotToken !== last.snapshotToken || digest(last.rows) !== registrySha256) return refused('FLEET_REGISTRY_CHANGED');
   const nodes = [], excludedNodes = [];
   for (const row of last.rows) {
     const { id, name: node, state } = row;

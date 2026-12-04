@@ -250,6 +250,11 @@ function fleetProjection(candidate, at, fault) {
     } };
   });
   nodes.push({ id: '33333333-3333-4333-8333-333333333333', name: 'LEFT', state: 'retired' });
+  // Two rows the registry check refuses: a second eligible row under DESK's name and a state the registry does not know.
+  if (fault === 'bad-rows') {
+    nodes[1].name = 'DESK';
+    nodes[2].state = 'unknown';
+  }
   return { candidate, repository: candidate.repository, scope: candidate.scope, observedAt: at, complete: true,
     snapshotToken: 'e'.repeat(64), nodes };
 }
@@ -294,7 +299,7 @@ async function stagedProjection(operation, candidate, details, time, fault) {
     },
   });
   const result = await read(operation, candidate, details, { signal: new AbortController().signal });
-  assert.deepEqual(calls, fault === 'stale' ? ['project'] : ['project', 'project']);
+  assert.deepEqual(calls, ['stale', 'bad-rows'].includes(fault) ? ['project'] : ['project', 'project']);
   assert.equal(Object.hasOwn(result, 'nodes'), false);
   return result;
 }
@@ -624,6 +629,42 @@ test('本地暂存失败而迁移在跑时，等迁移落定再一次报全两�
     }
     assert.deepEqual(await w.assets(), []);
   });
+});
+
+// PLAN-seal-preflight-dryrun-20261204 T1 (the registry part, PR-1): the preflight run fails (its replay refused) and two registry rows are
+// bad. One publish reports every ring at once: the registry is judged in the same round, the run's failure is the replay's ring, the
+// migrations its run did not report are not judged, nothing is migrated and nothing is written.
+test('预检运行失败且登记两处坏行时，一次报全各环：登记同轮判出两条，零 tag、零 Release、零索引', async t => {
+  const { w, run, phases, deps, time } = await publishWorld(t);
+  const index = await fs.readFile(w.index);
+  const claims = [];
+  const generationTags = { ...deps.generationTags, create: async claim => { claims.push(claim); return deps.generationTags.create(claim); } };
+  const release = { admit: async () => {}, requirements: async () => migrationPlan,
+    read: async () => { phases.push('read'); throw migrationFailed(); },
+    migrate: async () => assert.fail('回放失败不派 migrate') };
+  const fleetWorkflow = async (operation, candidate, details) => {
+    phases.push(operation);
+    return stagedProjection(operation, candidate, details, time, 'bad-rows');
+  };
+  const error = await run({ admitRelease: undefined, release, generationTags, fleetWorkflow }, 'publish').then(() => null, e => e);
+  assert.equal(error?.code, 'FLEET_PREPARE_AND_RELEASE_FAILED', JSON.stringify(error?.detail ?? error?.message));
+  const { rings } = error;
+  assert.deepEqual(Object.keys(rings ?? {}), ['local', 'admission', 'previous-interfaces', 'migrations', 'registry']);
+  assert.deepEqual([rings.local, rings.admission], [{ status: 'PASS' }, { status: 'PASS' }]);
+  assert.deepEqual(rings['previous-interfaces'], { status: 'REFUSED', code: 'FLEET_MIGRATION_RUN_FAILED' });
+  assert.deepEqual(rings.migrations, { status: 'NOT_JUDGED', because: 'previous-interfaces' });
+  assert.equal(rings.registry.status, 'REFUSED');
+  assert.equal(rings.registry.code, 'FLEET_DELIVERY_PREFLIGHT_REFUSED');
+  assert.equal(rings.registry.detail.reason, 'FLEET_REGISTRY_INCOMPLETE');
+  assert.deepEqual(rings.registry.detail.problems, [
+    { id: '22222222-2222-4222-8222-222222222222', node: 'DESK', reason: 'FLEET_REGISTRY_NAME_DUPLICATE' },
+    { id: '33333333-3333-4333-8333-333333333333', node: 'LEFT', reason: 'FLEET_REGISTRY_STATE_UNKNOWN' },
+  ]);
+  assert.deepEqual(phases.filter(p => ['read', 'preflight'].includes(p)), ['read', 'preflight'], '登记与预检运行同轮判出');
+  assert.deepEqual(claims, []);
+  assert.deepEqual(await w.assets(), []);
+  assert.ok(!(await w.calls()).some(({ args }) => args[0] === 'release' && ['create', 'upload'].includes(args[1])));
+  assert.deepEqual(await fs.readFile(w.index), index);
 });
 
 test('开单后 main 前进，重启沿原 Grant、Receipt 和请求摘要续封', async t => {
@@ -1707,6 +1748,28 @@ test('登记范围、重复身份和登记并发改变继续阻断发布', async
   assert.equal((await check([row, { ...row, bindingGeneration: 3 }])).reason, 'FLEET_REGISTRY_INCOMPLETE');
   assert.equal((await check([row], [{ ...row, bindingGeneration: 3 }])).reason, 'FLEET_REGISTRY_CHANGED');
   assert.equal((await check([row], [row], 'another/repo')).reason, 'FLEET_REGISTRY_INCOMPLETE');
+});
+
+// PLAN-seal-preflight-dryrun-20261204 T3: every bad registry row is named at once (node and reason), the reason code stays the same.
+test('登记坏行一次报全：重复名与非法状态两行都列出，合格登记结果不变', async () => {
+  const { fleetDeliveryPreflight } = await import('../fleet/delivery-preflight.mjs');
+  const at = '2026-11-25T01:00:00Z';
+  const candidate = { repository: 'fixture/repo', scope: 'global', version: 'g000026' };
+  const desk = legacyNode('11111111-1111-4111-8111-111111111111', 'DESK', 'ACTIVE', at);
+  const turing = legacyNode('22222222-2222-4222-8222-222222222222', 'TURING', 'STANDBY', at);
+  const twin = legacyNode('33333333-3333-4333-8333-333333333333', 'desk', 'STANDBY', at);
+  const odd = { ...legacyNode('44444444-4444-4444-8444-444444444444', 'ODD', 'STANDBY', at), state: 'suspended' };
+  const check = nodes => fleetDeliveryPreflight({ candidate, clock: () => Date.parse(at),
+    readFleetRegistry: async () => ({ ...candidate, complete: true, observedAt: at, nodes }) });
+  const refused = await check([desk, twin, turing, odd]);
+  assert.deepEqual(refused, { status: 'UNKNOWN', reason: 'FLEET_REGISTRY_INCOMPLETE', problems: [
+    { id: twin.id, node: 'desk', reason: 'FLEET_REGISTRY_NAME_DUPLICATE' },
+    { id: odd.id, node: 'ODD', reason: 'FLEET_REGISTRY_STATE_UNKNOWN' },
+  ] });
+  const passed = await check([desk, turing]);
+  assert.deepEqual(passed, { status: 'PASS', observedAt: new Date(Date.parse(at)).toISOString(), registrySha256: passed.registrySha256,
+    nodes: [{ id: desk.id, node: 'DESK', state: 'active' }, { id: turing.id, node: 'TURING', state: 'active' }], excludedNodes: [] });
+  assert.match(passed.registrySha256, /^[0-9a-f]{64}$/);
 });
 
 test('发布收件资格与节点的已装代次和运行证据无关', async () => {

@@ -134,7 +134,8 @@ const fileSha = async file => {
 const readOrNull = async file => {
   try { return await fs.readFile(file); } catch (error) { if (error.code !== 'ENOENT') throw error; return null; }
 };
-const fail = (code, detail) => { throw Object.assign(new Error(detail === undefined ? code : `${code} ${JSON.stringify(detail)}`), { code, detail }); };
+const refusal = (code, detail) => Object.assign(new Error(detail === undefined ? code : `${code} ${JSON.stringify(detail)}`), { code, detail });
+const fail = (code, detail) => { throw refusal(code, detail); };
 const check = (ok, code, detail) => { if (!ok) fail(code, detail); };
 const TOKEN_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'];
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -940,7 +941,8 @@ async function preflightStaged({ candidate, requestBytes, ghCommand, deps }) {
     fail('FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate, reason });
   }
   check(result?.status === 'PASS' && clock() < until && !signal.aborted && freshDeliveryTime(result.observedAt, clock()) && HEX64.test(result.registrySha256 ?? ''),
-    'FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate, reason: result?.reason ?? 'FLEET_PROJECTION_UNCONFIRMED' });
+    'FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate, reason: result?.reason ?? 'FLEET_PROJECTION_UNCONFIRMED',
+      ...(Array.isArray(result?.problems) ? { problems: result.problems } : {}) });
   const { status, observedAt, registrySha256 } = result;
   return { status, observedAt, registrySha256 };
 }
@@ -971,8 +973,10 @@ async function readTransportBase({ file, version, tags, ghCommand, repo, stage }
 
 // The first half of an acceptance (see the head of this file). `deps` is for tests only (the kit and the record material of a fixture node, a
 // stand-in for the archive's source-hash); the command line cannot reach it.
+// `join` comes from prepareCommit only: it is told the candidate request once that is computed, and judges the registry (step 4) so the
+// join can report every ring at once.
 export async function prepare({ version, dir, out, images = [], transportBase = null, repo = DEFAULT_REPO, index = DEFAULT_INDEX, root = DEFAULT_ROOT, ghCommand = ['gh'],
-  now = Date.now(), prereqDirectory = null, deps = {} }, beforePublish) {
+  now = Date.now(), prereqDirectory = null, deps = {} }, beforePublish, join = {}) {
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(VERSION.test(version ?? ''), 'PUBLISH_VERSION_REFUSED');
   const build = await readBuild(dir);
@@ -1153,6 +1157,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     const requestSha256 = sha(requestBytes);
     if (guarded) {
       const candidate = deliverySubject(request, requestSha256);
+      join.staged?.({ candidate, requestBytes });
       check(!namesDrillReserved(request), 'PREPARE_REQUEST_REFUSED', requestName);
       checkDeliveryKit(kitBytes, candidate, deps.readKit);
       await checkStagedFiles([...releaseAssets, ...stagedCandidate.materialAssets], stagedCandidate.digests);
@@ -1174,7 +1179,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
         const { receipt, digests, materialAssets } = stagedCandidate;
         const assets = [...releaseAssets, ...materialAssets];
         await checkStagedFiles(assets, digests);
-        deliveryPreflight = await preflightStaged({ candidate: deliverySubject(request, requestSha256), requestBytes, ghCommand, deps });
+        deliveryPreflight = await (join.registry ?? preflightStaged)({ candidate: deliverySubject(request, requestSha256), requestBytes, ghCommand, deps });
         await checkStagedFiles(assets, digests);
         await checkStagedFiles(transportAssets, transportDigests);
         if (!held) {
@@ -1654,6 +1659,50 @@ export async function publishCommit({ commit, dir, out, images, transportBase, p
     ...(prepared.migrationReceiptRef ? { migrationReceiptRef: prepared.migrationReceiptRef } : {}) };
 }
 
+const refusalOf = e => ({ code: e?.code ?? null, ...(e?.detail !== undefined ? { detail: e.detail } : {}),
+  ...(e?.code ? {} : { message: String(e?.message ?? e).slice(0, 300) }) });
+const RING_PASS = Object.freeze({ status: 'PASS' });
+const ringRefused = e => ({ status: 'REFUSED', ...refusalOf(e) });
+const ringNotJudged = because => ({ status: 'NOT_JUDGED', because });
+
+// Which call of the production reconcile was in flight when it threw, so the join can say which ring refused (reconcileFleetRelease
+// itself still stops at its first refusal).
+function watchedRelease(release, track) {
+  return {
+    admit: async () => { track.phase = 'admit'; return release.admit(); },
+    requirements: async () => { track.phase = 'requirements'; return release.requirements(); },
+    read: async plan => {
+      track.phase = track.migrated ? 'reread' : 'read';
+      const read = await release.read(plan);
+      if (read?.recorded === true) track.recorded = true;
+      return read;
+    },
+    migrate: async (missing, plan) => {
+      track.phase = 'migrate';
+      const applied = await release.migrate(missing, plan);
+      track.migrated = true;
+      return applied;
+    },
+  };
+}
+
+// The release gate, the previous package's replay and the migrations, from the reconcile's one outcome. Without the gate nothing of
+// production is read (framework 2.6 part 2); a failed preflight run leaves the migrations it would have read unjudged.
+function productionRings(error, track, admissionOnly) {
+  if (!error) return { admission: RING_PASS, 'previous-interfaces': RING_PASS, migrations: RING_PASS };
+  const refused = ringRefused(error);
+  if (admissionOnly || track.phase === null || track.phase === 'admit') {
+    return { admission: refused, 'previous-interfaces': ringNotJudged('admission'), migrations: ringNotJudged('admission') };
+  }
+  if (error.code === 'FLEET_PREVIOUS_INTERFACES_NOT_RECORDED' || track.phase === 'reread') {
+    return { admission: RING_PASS, 'previous-interfaces': refused, migrations: RING_PASS };
+  }
+  if (error.code === 'FLEET_MIGRATION_INCOMPLETE' || track.phase === 'requirements' || track.phase === 'migrate') {
+    return { admission: RING_PASS, 'previous-interfaces': track.recorded ? RING_PASS : ringNotJudged('migrations'), migrations: refused };
+  }
+  return { admission: RING_PASS, 'previous-interfaces': refused, migrations: ringNotJudged('previous-interfaces') };
+}
+
 export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghCommand = ['gh'], deps = {}, requireDelivery = false, ...options }) {
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(HEX40.test(commit ?? ''), 'COMMIT_MUST_BE_40_LOWERCASE_HEX');
@@ -1664,11 +1713,23 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
   // other to settle (a migration run is never left running unreported) and both are reported at once. The one difference: a local staging
   // failure may now come after a migration reached production; what it applies depends only on this merged, green main commit, and the
   // next publish reconciles the same way.
+  const track = { phase: null, migrated: false, recorded: false };
   const reconciled = (async () => deps.admitRelease ? admitFleetRelease({ repository: repo, commit, admit: deps.admitRelease })
-    : reconcileFleetRelease(deps.release ?? fleetReleaseWorkflow({
+    : reconcileFleetRelease(watchedRelease(deps.release ?? fleetReleaseWorkflow({
       repository: repo, commit, runGh: (args, timeout) => gh(ghCommand, args, timeout),
-    })))();
+    }), track)))();
   reconciled.catch(() => {});   // awaited at step 4 or on a failure below; never an unhandled rejection meanwhile
+  // The registry (step 4) is judged once per prepare: at step 4, or at the join below when another ring refused first.
+  let generation = null, localPassed = false, staged = null, registry = null;
+  const judgeRegistry = args => (registry ??= preflightStaged(args).then(value => ({ value }), error => ({ error })));
+  const join = {
+    staged: value => { staged = value; },
+    registry: async args => {
+      const { value, error } = await judgeRegistry(args);
+      if (error) throw error;
+      return value;
+    },
+  };
   try {
     const generationTags = deps.generationTags ?? githubGenerationTags(ghCommand, repo);
     const existing = await fs.stat(dir).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
@@ -1688,9 +1749,11 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
     check(meta.length === 1, 'PUBLISH_BUILD_DIR_REFUSED');
     const { release } = await readBuild(dir);
     const s = release.source;
+    generation = packageGenerationOf(s.version);
     check(!requireDelivery || packageGenerationOf(s.version) >= STAGED_PREFLIGHT_GENERATION, 'FLEET_DELIVERY_GENERATION_REFUSED');
     check(s.commit === commit && packageGenerationOf(s.version) > BASELINE_GENERATION, 'PREPARE_BUILD_NOT_THIS_COMMIT', s.commit);
     const beforePublish = async () => {
+      localPassed = true;
       const evidence = await reconciled;
       if (deps.admitRelease || packageGenerationOf(s.version) < STAGED_PREFLIGHT_GENERATION) return evidence;
       check(HEX64.test(evidence?.requirementsSha256 ?? '') && OPEN_RUN_ID.test(evidence.readRunId ?? '') &&
@@ -1698,13 +1761,36 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
       'FLEET_RELEASE_ADMISSION_REFUSED');
       return { ...evidence, repository: repo, commit, status: 'PASS' };
     };
-    return await prepare({ ...options, version: s.version, dir, out, repo, ghCommand, deps: { ...deps, generationTags } }, beforePublish);
+    return await prepare({ ...options, version: s.version, dir, out, repo, ghCommand, deps: { ...deps, generationTags } }, beforePublish, join);
   } catch (error) {
     const [settled] = await Promise.allSettled([reconciled]);
-    if (settled.status === 'fulfilled' || settled.reason === error) throw error;
-    const report = e => ({ code: e?.code ?? null, ...(e?.detail !== undefined ? { detail: e.detail } : {}),
-      ...(e?.code ? {} : { message: String(e?.message ?? e).slice(0, 300) }) });
-    fail('FLEET_PREPARE_AND_RELEASE_FAILED', { prepare: report(error), release: report(settled.reason) });
+    const releaseError = settled.status === 'rejected' ? settled.reason : null;
+    const judged = registry && await registry;
+    // A package before the staged preflight, and a failure past the join (the registry judged and passed, or no ring of the join at
+    // fault), are reported as before.
+    if ((generation !== null && generation < STAGED_PREFLIGHT_GENERATION) || (localPassed && error !== releaseError && error !== judged?.error)) {
+      if (!releaseError || releaseError === error) throw error;
+      fail('FLEET_PREPARE_AND_RELEASE_FAILED', { prepare: refusalOf(error), release: refusalOf(releaseError) });
+    }
+    // The join (PLAN-seal-preflight-dryrun-20261204 3.3): both sides settled, the registry is judged whenever the candidate request is
+    // computed and the release gate passed, unless a migration production lacks was not applied (the registry may depend on it). One
+    // refusal carries every ring: PASS, REFUSED (code and detail) or NOT_JUDGED (because of which ring).
+    const localError = error === releaseError || error === judged?.error ? null : error;
+    const production = productionRings(releaseError, track, Boolean(deps.admitRelease));
+    let registryError = null, registryRing;
+    if (!judged && production.admission.status !== 'PASS') registryRing = ringNotJudged('admission');
+    else if (!judged && production.migrations.status === 'REFUSED') registryRing = ringNotJudged('migrations');
+    else if (!judged && !staged) registryRing = ringNotJudged('local');
+    else {
+      registryError = (judged || await judgeRegistry({ ...staged, ghCommand, deps })).error ?? null;
+      registryRing = registryError ? ringRefused(registryError) : RING_PASS;
+    }
+    const rings = { local: localError ? ringRefused(localError) : RING_PASS, ...production, registry: registryRing };
+    const prepareError = localError ?? registryError;
+    const thrown = prepareError && releaseError
+      ? refusal('FLEET_PREPARE_AND_RELEASE_FAILED', { prepare: refusalOf(prepareError), release: refusalOf(releaseError) })
+      : prepareError ?? releaseError ?? error;
+    throw Object.assign(thrown, { rings });
   }
 }
 
@@ -1749,7 +1835,8 @@ export async function main(argv, deps = {}) {
 if (import.meta.main) {
   const onPending = pending => console.log(JSON.stringify({ status: 'FLEET_ACCEPTANCE_WAITING_OWNER', ...pending }));
   main(process.argv.slice(2), { onPending }).then(r => { console.log(JSON.stringify(r)); process.exitCode = exitCodeOf(r); }, e => {
-    console.log(JSON.stringify({ status: 'FLEET_RELEASE_REFUSED', code: e?.code ?? 'FLEET_RELEASE_FAILED', detail: e?.detail ?? String(e?.message ?? e).slice(0, 300) }));
+    console.log(JSON.stringify({ status: 'FLEET_RELEASE_REFUSED', code: e?.code ?? 'FLEET_RELEASE_FAILED', detail: e?.detail ?? String(e?.message ?? e).slice(0, 300),
+      ...(e?.rings ? { rings: e.rings } : {}) }));
     process.exitCode = 1;
   });
 }
