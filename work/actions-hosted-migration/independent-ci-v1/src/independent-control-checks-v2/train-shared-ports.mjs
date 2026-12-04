@@ -23,7 +23,7 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
   const exact = (batch, expected) => sourceHeld(batch) && batch.testSha === expected.testSha
     && batch.baseSha === expected.baseSha && batch.members?.[0]?.pr === expected.pr && batch.members[0].headSha === expected.headSha
     && batch.batchId === trainBatchKey({ ...scope, baseSha: batch.baseSha, members: batch.members,
-      sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion });
+      sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion, round: batch.round });
   const authorized = async () => {
     const probe = await call('role_probe');
     return probe.status === 'ok' && probe.protocol_version === TRAIN_PROTOCOL_VERSION && probe.on_duty === true && probe.stop_scope === 'none'
