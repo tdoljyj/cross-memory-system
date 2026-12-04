@@ -649,10 +649,6 @@
       "owner": "规划：B1a 上线满 7 天逐表读数后定 rule 或 ledger",
       "expiresOn": "2026-12-15"
     },
-    "clued_private.projection_refresh_heartbeat": {
-      "class": "state",
-      "reason": "当前指针、水位、心跳或计数：每个键一行，原地更新"
-    },
     "clued_private.projection_refresh_jobs": {
       "class": "state",
       "reason": "在途工作（租约、队列、暂存、令牌）：每件在途的事一行，完成或过期后更新或删除"
