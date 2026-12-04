@@ -764,8 +764,9 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
     }
     // An opaque load may also matter when a different reader has a static
     // edge for the same input. Widen the suites that reach the opaque reader.
+    // A clock-list line changes no file's text: the file it names widens nothing.
     for (const [reader, scopes] of opaque) {
-      const overlap = changedSeeds.filter((file) => [...scopes].some(([scope, resource]) =>
+      const overlap = state.seeds.filter((file) => [...scopes].some(([scope, resource]) =>
         (resource || GRAPH_SOURCE.test(file)) && file.startsWith(scope)));
       if (!overlap.length) continue;
       const owners = reverseClosure([reader], readers).parent;

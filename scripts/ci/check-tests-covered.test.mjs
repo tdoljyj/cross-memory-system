@@ -399,7 +399,9 @@ test('a changed line of the clock debt list or allowlist selects the reverse clo
   const allow = JSON.stringify([{ file: other, kind: 'sleep', count: 1, reason: 'fixture', ruling: 'fixture' }], null, 2) + '\n';
   put(helper, 'export const at = 0;\n');
   put(listed, "import './fixtures/clock-debt/helper.mjs';\n");
-  put(other, '');
+  // A dynamic import that could load any file: a changed file widens its reader's suites; a list line changes no file's
+  // text, so the file it names does not.
+  put(other, 'const name = process.argv[2];' + String.fromCharCode(10) + 'if (name) await import(name);' + String.fromCharCode(10));
   // The candidate's own selector adds no suite (candidateSuites reads it from a checkout that has scripts/ci).
   put('scripts/ci/ci-required-selection.mjs', 'export const SUITE_COMMANDS = {};' + String.fromCharCode(10));
   put('config/test-clock-debt.txt', debt);
