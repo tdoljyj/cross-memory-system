@@ -171,7 +171,7 @@ test('the fleet confirmation release workflow matches its exact registered Sourc
   const file='.github/workflows/clued-cloud-production-release.yml';
   const publisher=JSON.parse(fs.readFileSync(new URL('scripts/ci/clued-production-publisher-sources.json',root),'utf8'));
   const registered=publisher.workflows[file].sources.find(source=>source.source_kind==='fleet_replay_successor');
-  assert.equal(registered.workflow_blob,'eb36fb647dbcf774ccae50c4ddec0b6a9641aa5a');
+  // 文件现 blob 等于注册表登记 blob（钉值只在注册表里出现（条目与 roles 键），测试代码不再存副本）。
   assert.equal(workflowBlob(fs.readFileSync(new URL(file,root))),registered.workflow_blob);
 });
 
