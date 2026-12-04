@@ -656,7 +656,7 @@ internal static class FleetPull {
     const int IdleWindowMs = 45000;
     static readonly string[] TargetFields = {"repository","version","grant_id","receipt_id","accepted_at",
         "request_sha256","archive_sha256","acceptance_sha256"};
-    static readonly Regex Version = new Regex(@"\A[A-Za-z0-9][A-Za-z0-9._+-]{0,88}\z");
+    static readonly Regex Version = new Regex(@"\A[A-Za-z0-9][A-Za-z0-9._+-]*\z");
     static readonly Regex NodeName = new Regex("^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$");
     internal static Dictionary<string,object> Parse(byte[] bytes) {
         Dictionary<string,object> request;

@@ -22,7 +22,10 @@ import { createGunzip, gunzip as unzip } from 'node:zlib';
 export const DEFAULT_REPO = 'tdoljyj/cross-memory-system';
 export const DEFAULT_DEADLINE_MS = 30 * 60 * 1000;
 const IDLE_MS = 30000;
-const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,88}$/;
+const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
+// Copy of src/selfcheck.mjs PACKAGE_VERSION_BODY (this file imports nothing from the package; fleet-package-version.test.mjs keeps them equal).
+const PACKAGE = /^g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])$/;
+const packageOlder = (base, version) => typeof base === 'string' && PACKAGE.test(base) && BigInt(base.slice(1)) > 0n && BigInt(base.slice(1)) < BigInt(version.slice(1));
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const fail = (code, detail) => { throw Object.assign(new Error(detail === undefined ? code : `${code} ${JSON.stringify(detail)}`), { code, detail }); };
@@ -39,6 +42,7 @@ export const TRANSPORT = Object.freeze({
   literal: 0xffffffff
 });
 
+// Publisher only: the old numbered predecessor. A node reads the delta base from the descriptor, never from this.
 export function previousTransportVersion(version) {
   const numbered = /^g([0-9]{6})$/.exec(version);
   const previous = Number(numbered?.[1]) - 1;
@@ -110,9 +114,9 @@ async function* deltaBytes(patch, base, info, signal) {
 
 // The caller has already checked its acceptance and SHA256SUMS. Each optional
 // transfer has a private staging area and can spend only half the remaining time.
-export async function restoreTransport({ repository, version, archiveSha256, dir, fetchAsset, baseFiles = [],
+export async function restoreTransport({ repository, version, archiveSha256, dir, fetchAsset, baseFilesOf = async () => [],
   deadline, now = Date.now }) {
-  if (!/^g[0-9]{6}$/.test(version)) return null;
+  if (!PACKAGE.test(version) || BigInt(version.slice(1)) === 0n) return null;
   const time = Math.min(10 * 60_000, Math.floor((deadline - now()) / 2));
   if (time <= 0) return null;
   const stop = now() + time;
@@ -120,16 +124,10 @@ export async function restoreTransport({ repository, version, archiveSha256, dir
   const stage = await fs.mkdtemp(path.join(dir, '.fleet-transport-')).catch(() => null);
   if (!stage) return null;
   try {
-    const previous = previousTransportVersion(version);
     for (const kind of ['delta', 'gzip']) {
       let base;
       try {
         signal.throwIfAborted();
-        if (kind === 'delta') {
-          if (!previous) continue;
-          const candidates = await Promise.all(baseFiles.map(file => fs.stat(file).catch(() => null)));
-          if (!candidates.some(stat => stat?.isFile())) continue;
-        }
         const { meta, payload } = transportAssetNames(version, kind);
         const descriptor = path.join(stage, meta);
         if (!await fetchAsset(meta, descriptor, TRANSPORT.metaMax, stop)) continue;
@@ -141,9 +139,9 @@ export async function restoreTransport({ repository, version, archiveSha256, dir
           && positiveBytes(info.bytes, kind === 'delta' ? TRANSPORT.deltaMax : info.archive_bytes - 1)
           && HEX64.test(info.sha256 ?? ''), 'FETCH_TRANSPORT_METADATA_REFUSED');
         if (kind === 'delta') {
-          check(info.base?.version === previous && positiveBytes(info.base.bytes, TRANSPORT.archiveMax)
+          check(packageOlder(info.base?.version, version) && positiveBytes(info.base.bytes, TRANSPORT.archiveMax)
             && HEX64.test(info.base.sha256 ?? ''), 'FETCH_DELTA_BASE_REFUSED');
-          base = await verifiedBase(baseFiles, info.base, signal);
+          base = await verifiedBase(await baseFilesOf(info.base.version), info.base, signal);
           if (!base) continue;
         }
         const input = path.join(stage, payload);
@@ -363,12 +361,13 @@ export async function fetchPackage({ version, dir, repo = DEFAULT_REPO, from = n
   let ok = await tarOk('already-here');
   if (!ok && await fromDir(name.tar)) ok = await tarOk('from');
   if (!ok) {
-    const previous = previousTransportVersion(version);
-    const baseName = previous && `fleet-node-${previous}.tar`;
-    const baseFiles = baseName ? [out(baseName), ...(from ? [path.join(from, baseName)] : [])] : [];
+    const baseFilesOf = async baseVersion => {
+      const baseName = `fleet-node-${baseVersion}.tar`;
+      return [out(baseName), ...(from ? [path.join(from, baseName)] : [])];
+    };
     const tryTransport = async (fetchAsset, source) => {
       const kind = await restoreTransport({ repository: repo, version, archiveSha256: acc.archive_sha256,
-        dir, fetchAsset, baseFiles, deadline: stop, now });
+        dir, fetchAsset, baseFilesOf, deadline: stop, now });
       if (kind) log.source = `${source}-${kind}`;
       return Boolean(kind);
     };
