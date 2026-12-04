@@ -596,9 +596,9 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
         if (!latest) { runs[workflow] = null; continue; }
         const body = await actionsRead(`/actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs?per_page=100`);
         if (!Array.isArray(body?.jobs) || body.total_count !== body.jobs.length) fail('head_workflow_jobs_unconfirmed');
-        runs[workflow] = { event: latest.event, runNumber: latest.run_number, jobs: body.jobs
+        runs[workflow] = { event: latest.event, runNumber: latest.run_number, runId: latest.id, runAttempt: latest.run_attempt, jobs: body.jobs
           .filter(job => job?.run_id === latest.id && typeof job.name === 'string')
-          .map(job => ({ name: job.name, status: job.status, conclusion: job.conclusion ?? null })) };
+          .map(job => ({ name: job.name, status: job.status, conclusion: job.conclusion ?? null, id: job.id ?? null, url: job.html_url ?? null })) };
       }
       return { complete: true, runs };
     },
