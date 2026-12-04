@@ -530,6 +530,29 @@ test('托管兜底①hostedFallback：公开或读不到合格名单不走托管
   assert.equal(hostedFallback({ visibility: 'internal', qualified: [] }), true, '非公开按私有');
 });
 
+// 91800d9f（PLAN-train-node-offline-park-20261205 2.1、3.2 第 1 条）：排队作业的标签恰好是某一组节点标签、而这一组此刻没有合格节点
+// runner，就是“没有机器接”；读不到合格名单判不了（null）；托管标签、已结束的作业不收。
+test('节点掉线①unservedNodeJobs：排在没有合格 runner 的节点组上的作业才算没人接；名单读不到返回 null', async () => {
+  const { unservedNodeJobs, REQUIRED_RUNS_ON, NODE: node, HOSTED: hosted } = await allocation();
+  assert.equal(typeof unservedNodeJobs, 'function');
+  const labels = (group) => REQUIRED_RUNS_ON[group][node].map((name) => ({ name }));
+  const windowsQueued = { id: 31, name: 'place', status: 'queued', runner_name: null, steps: [], labels: labels('windows') };
+  const linuxOnly = [{ name: 'rn-linux', node: 'alpha', groups: ['linux', 'linux_docker'] }];
+  const all = [...linuxOnly, { name: 'rn-win', node: 'alpha', groups: ['windows'] }];
+  assert.deepEqual(unservedNodeJobs({ jobs: [windowsQueued], qualified: linuxOnly }), [windowsQueued], 'Windows 组没有合格 runner');
+  assert.deepEqual(unservedNodeJobs({ jobs: [windowsQueued], qualified: all }), [], 'Windows 组有合格 runner（忙也算）');
+  assert.equal(unservedNodeJobs({ jobs: [windowsQueued], qualified: null }), null, '读不到判不了');
+  const hostedQueued = { id: 32, name: 'place', status: 'queued', runner_name: null, steps: [],
+    labels: [REQUIRED_RUNS_ON.linux[hosted]] };
+  assert.deepEqual(unservedNodeJobs({ jobs: [hostedQueued], qualified: [] }), [], '托管标签的作业不收');
+  const done = { ...windowsQueued, status: 'completed', conclusion: 'success', runner_name: 'rn-win', steps: [{ name: 'x' }] };
+  assert.deepEqual(unservedNodeJobs({ jobs: [done], qualified: [] }), [], '已完成的作业不收');
+  const odd = { ...windowsQueued, labels: [...labels('windows'), { name: 'extra' }] };
+  assert.deepEqual(unservedNodeJobs({ jobs: [odd], qualified: [] }), [], '认不出组的标签不收');
+  const linuxQueued = { ...windowsQueued, id: 33, labels: labels('linux') };
+  assert.deepEqual(unservedNodeJobs({ jobs: [linuxQueued, windowsQueued], qualified: [] }), [linuxQueued, windowsQueued], '0 台时全收');
+});
+
 // 独审返修 2：主机名首段只在未退役主机里恰好一台是它时才参与匹配；两台同首段的主机不能被同一个节点名互相认领。
 test('合格节点 runner：两台未退役主机首段相同时，首段不参与匹配，节点名只认全名或 host_id', async () => {
   const { qualifiedNodeRunners, REQUIRED_RUNS_ON, NODE: node } = await allocation();

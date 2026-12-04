@@ -3017,3 +3017,162 @@ test('托管兜底②e 托管批的运行跑完、没被拒：按 branch=clued-t
   assert.ok(registered.every(ref => ref === HOSTED_REF), JSON.stringify(registered));
   assert.equal(w.refs.main, S, '绿后落地');
 });
+
+// 91800d9f（PLAN-train-node-offline-park-20261205 第二节、3.2 第 2 条）：私有仓库，S 已推到 clued-train/staging（节点），之后节点全部
+// 掉线：S 上的作业排在节点标签上没人接。同一个 hostedRefused 端口判“本批落点上的作业没有机器接”——定时拍 TRAIN_HOSTED_REFUSED
+// 作废、成员留队、不记无结论，撤掉旧 S 上排着的运行，同拍重组时重新判落点；不是定时拍停放（park = node_runners_missing）。
+// 公共夹具：第一拍三组合格 runner 齐（推 staging，批不带 stagingRef），之后 runner 全部 offline、在班名单不变。
+const nodeLabels = async group => (await import('../../../../scripts/ci/allocation.mjs')).REQUIRED_RUNS_ON[group].node.map(name => ({ name }));
+const offlineRunners = async (options) => (await fallbackRunners(options)).map(runner => ({ ...runner, status: 'offline', busy: false }));
+// S 在 clued-train/staging 上的推送运行（id 960），作业由用例给；记下列 runs 的请求与 POST（撤运行）及其发生时已有几次 cleanup。
+function stagingRunsActions(w, testSha, jobs) {
+  const listed = [], posts = [];
+  return { listed, posts, actions: { ...w.flakyActions, async getJson(route) {
+    const u = new URL(route, 'https://api.github.com');
+    if (u.pathname === '/actions/runs' && u.searchParams.has('head_sha')) {
+      listed.push(route);
+      if (u.searchParams.get('head_sha') === testSha && u.searchParams.get('branch') === 'clued-train/staging')
+        return { total_count: 1, workflow_runs: [{ id: 960, head_sha: testSha, head_branch: 'clued-train/staging', event: 'push',
+          status: 'queued', conclusion: null }] };
+      return { total_count: 0, workflow_runs: [] };
+    }
+    if (u.pathname === '/actions/runs/960/jobs') return { total_count: jobs.length, jobs: structuredClone(jobs) };
+    return w.flakyActions.getJson(route);
+  }, async post(route) {
+    if (/^\/actions\/runs\/[0-9]+\/cancel$/.test(route)) { posts.push({ route, cleanupsBefore: w.effects.cleanups.length }); return {}; }
+    return w.flakyActions.post(route);
+  } } };
+}
+const placeQueuedOn = async group => ({ id: 61, name: 'place', status: 'queued', conclusion: null, runner_name: null, steps: [],
+  labels: await nodeLabels(group) });
+// 第一拍：三组齐、推 staging；返回 S。
+async function stagedOnNodes(t, w) {
+  const { reader } = fallbackReader(t, { runners: await fallbackRunners() });
+  await hostedTick(w, [], { reader });
+  assert.equal(w.batch?.state, 'waiting_checks');
+  assert.equal(w.batch.stagingIntent?.stagingRef ?? null, null, '批不带 stagingRef（推的是 staging）');
+  assert.notEqual(w.refs.staging, ABSENT_OID);
+  return w.refs.staging;
+}
+
+test('节点掉线②a 定时拍：S 的 place 排在节点标签上、runner 全掉线 → TRAIN_HOSTED_REFUSED（不带 blockedMember），之后撤旧运行', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fleet: fallbackFleet });
+  const S = await stagedOnNodes(t, w);
+  const { reader } = fallbackReader(t, { runners: await offlineRunners() });
+  const { actions, posts } = stagingRunsActions(w, S, [await placeQueuedOn('linux')]);
+  await hostedTick(w, [], { reader, actions, event: 'schedule' });
+  assert.deepEqual(w.effects.cleanups[0], ['TRAIN_HOSTED_REFUSED', null], JSON.stringify(w.effects.cleanups));
+  assert.equal(Object.hasOwn(w.cleanupPayloads[0], 'blockedMember'), false);
+  assert.deepEqual(posts.map(p => p.route), ['/actions/runs/960/cancel'], '撤掉旧 S 上排着的运行');
+  assert.ok(posts[0].cleanupsBefore >= 1, '先作废、后撤运行');
+  assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
+  assert.deepEqual(w.effects.kicked, []);
+  // 同拍重组时重新判落点：节点没就绪 → 推 staging-hosted。
+  assert.ok(w.hostedPushes.length >= 1, '重组后的 S 推在托管兜底引用上');
+});
+
+test('节点掉线②b 非定时拍（workflow_run）：不作废、一拍不红，beat_report 停放 node_runners_missing', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fleet: fallbackFleet });
+  const S = await stagedOnNodes(t, w);
+  const { reader, facts } = fallbackReader(t, { runners: await offlineRunners() });
+  const { actions, posts } = stagingRunsActions(w, S, [await placeQueuedOn('linux')]);
+  const result = await hostedTick(w, [], { reader, actions, event: 'workflow_run', full: true });
+  assert.deepEqual(w.effects.cleanups, [], '停放不作废');
+  assert.deepEqual(posts, [], '停放不撤运行');
+  assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result.reason ?? null));
+  assert.equal(result.facts?.park, 'node_runners_missing');
+  const report = await hostedEntry.beatReport({ ...facts, actions, fleet: fallbackFleet, result, error: null, reader });
+  assert.equal(report.park, 'node_runners_missing');
+  assert.equal(report.hosted_refused, false, 'hosted_refused 只报本批的托管兜底被拒');
+});
+
+test('节点掉线②c 批视图 priorUndetermined 为真：仍发 TRAIN_HOSTED_REFUSED，不发 …_REPEATED、不二分', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [...MEMBERS], fleet: fallbackFleet });
+  const S = await stagedOnNodes(t, w);
+  w.batch.priorUndetermined = true;
+  const { reader } = fallbackReader(t, { runners: await offlineRunners() });
+  const { actions } = stagingRunsActions(w, S, [await placeQueuedOn('linux')]);
+  await hostedTick(w, [], { reader, actions, event: 'schedule' });
+  assert.deepEqual(w.effects.cleanups[0], ['TRAIN_HOSTED_REFUSED', null], JSON.stringify(w.effects.cleanups));
+  assert.ok(!w.effects.cleanups.some(([reason]) => reason === 'TRAIN_CHECK_UNDETERMINED_REPEATED'), JSON.stringify(w.effects.cleanups));
+  assert.equal(w.effects.bisects, 0, '不二分');
+  assert.deepEqual(w.effects.kicked, []);
+});
+
+test('节点掉线②d place 没被接走就结束（failure、无 runner、无步骤）、已过 60 分钟：定时拍发 TRAIN_HOSTED_REFUSED，不发 TRAIN_CHECK_UNDETERMINED', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], runsNeverCreated: true, fleet: fallbackFleet });
+  const S = await stagedOnNodes(t, w);
+  w.batch.checksStartedAt = iso(NOW - 61 * 60_000);
+  const { reader } = fallbackReader(t, { runners: await offlineRunners() });
+  const ended = { ...await placeQueuedOn('linux'), status: 'completed', conclusion: 'failure' };
+  const { actions } = stagingRunsActions(w, S, [ended]);
+  await hostedTick(w, [], { reader, actions, event: 'schedule' });
+  assert.deepEqual(w.effects.cleanups[0], ['TRAIN_HOSTED_REFUSED', null], JSON.stringify(w.effects.cleanups));
+  assert.ok(!w.effects.cleanups.some(([reason]) => reason === 'TRAIN_CHECK_UNDETERMINED'), '不给成员记无结论');
+});
+
+test('节点掉线②e 有未结的重跑恢复记录（sent），重跑那次的作业排在节点标签上：定时拍发 TRAIN_HOSTED_REFUSED', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], retryQueued: true, fleet: fallbackFleet });
+  const S = await stagedOnNodes(t, w);
+  w.finish(S, 'unsettled');
+  const { reader: online } = fallbackReader(t, { runners: await fallbackRunners() });
+  await hostedTick(w, [], { reader: online });
+  assert.equal(w.effects.reruns, 1, '先按设计重跑一次');
+  assert.ok(w.batch.requiredRunRecovery?.some(r => r.state === 'sent'), JSON.stringify(w.batch.requiredRunRecovery));
+  const { reader } = fallbackReader(t, { runners: await offlineRunners() });
+  const { actions } = stagingRunsActions(w, S, [{ ...await placeQueuedOn('linux'), name: 'ci-suites-shard-1' }]);
+  await hostedTick(w, [], { reader, actions, event: 'schedule' });
+  assert.deepEqual(w.effects.cleanups[0], ['TRAIN_HOSTED_REFUSED', null], JSON.stringify(w.effects.cleanups));
+});
+
+test('节点掉线②f 守卫：对应组有在线（忙）的合格 runner → 不作废、不停放', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fleet: fallbackFleet });
+  const S = await stagedOnNodes(t, w);
+  const busy = (await fallbackRunners()).map(runner => ({ ...runner, busy: true }));
+  const { reader } = fallbackReader(t, { runners: busy });
+  const { actions, posts } = stagingRunsActions(w, S, [await placeQueuedOn('linux')]);
+  const result = await hostedTick(w, [], { reader, actions, event: 'schedule', full: true });
+  assert.deepEqual(w.effects.cleanups, []);
+  assert.deepEqual(posts, []);
+  assert.equal(result.facts?.park ?? null, null);
+});
+
+test('节点掉线②g 守卫：有终结红证据，同时另一组作业没人接 → 仍按红踢出（TRAIN_LANDING_CHECK_FAILED）', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fleet: fallbackFleet });
+  const S = await stagedOnNodes(t, w);
+  w.finish(S, 'red');
+  const { reader } = fallbackReader(t, { runners: await offlineRunners() });
+  const { actions } = stagingRunsActions(w, S, [await placeQueuedOn('windows')]);
+  await hostedTick(w, [], { reader, actions, event: 'schedule' });
+  assert.deepEqual(w.effects.cleanups.map(([reason]) => reason), ['TRAIN_LANDING_CHECK_FAILED'], JSON.stringify(w.effects.cleanups));
+});
+
+test('节点掉线②h 守卫：公开仓库、同样的排队作业 → 不读 runs 列表、不读 runner，命令序列与不判时逐字相同', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const run = async reader => {
+    const w = world({ app: EXECUTOR, members: [MEMBERS[0]], fleet: fallbackFleet });
+    const sent = [];
+    const server = w.server;
+    w.server = async payload => { sent.push(structuredClone(payload)); return server(payload); };
+    await hostedTick(w, []);
+    const { actions, listed, posts } = stagingRunsActions(w, w.refs.staging, [await placeQueuedOn('linux')]);
+    await hostedTick(w, [], { ...(reader ? { reader } : {}), actions, event: 'schedule' });
+    return { sent, listed, posts, cleanups: w.effects.cleanups, payloads: w.cleanupPayloads };
+  };
+  const { reader, requests } = fallbackReader(t, { visibility: 'public', runners: [] });
+  const judged = await run(reader);
+  const plain = await run(null);
+  assert.deepEqual(judged.listed, [], '公开时不读 runs 列表');
+  assert.deepEqual(requests, [], '公开时不铸 runner 令牌、不读 runner 列表');
+  assert.deepEqual(judged.posts, []);
+  assert.deepEqual(judged.sent, plain.sent);
+  assert.deepEqual(judged.cleanups, plain.cleanups);
+  assert.deepEqual(judged.payloads, plain.payloads);
+});
