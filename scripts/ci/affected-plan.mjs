@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SELECT_ALL, SUITES, PLATFORMS, selectSuites as realSelectSuites, readShardSeconds, suiteShardSeconds } from './ci-required-selection.mjs';
 import { planTargetedFiles as realPlan } from './check-tests-covered.mjs';
+import { DEBT_FILE, ALLOW_FILE } from './test-clock-scan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -126,16 +127,23 @@ export async function affectedPlan({ files, platform = 'linux', root = ROOT, sec
     groups = ids.map((suite) => ({ suite, files: null, reasons: ['整跑：命中 SELECT_ALL'] }));
   } else {
     const ids = suitesFor(changed, platform, selectSuites);
-    if (ids.length === 0) {
+    // 时钟清单的一行只影响它点名的文件（Task 40a31cc0 B）：清单不在本平台任何套件的路径下（clued-cloud 只在 linux），
+    // 点名的文件仍可能有本平台的测试，照样调计划器按行定向选。只要改动含时钟清单，计划器异常时就整跑本平台全部套件：
+    // 点名的测试可能落在路径表没选上的套件里（ids 非空时也一样），只跑 ids 会漏。
+    const clockList = changed.some((file) => file === DEBT_FILE || file === ALLOW_FILE);
+    const clockOnly = ids.length === 0 && clockList;
+    if (ids.length === 0 && !clockOnly) {
       mode = 'empty'; // 只规则 3（设计文档规则 7）：不在任何套件路径下（如只改文档）
     } else {
       let result = null;
       try {
-        result = await plan(root, ids[0], new Set(), { platform });
+        // 没有点名文件（named 为空），请求的套件只是一个空组的键，转换时被丢掉。
+        result = await plan(root, ids[0] ?? '', new Set(), { platform });
       } catch (error) {
         // 只规则 5（设计文档规则 6）：覆盖未确定或计划器异常，退回套件级整跑，绝不判空。
         mode = 'fallback';
-        groups = ids.map((suite) => ({ suite, files: null, reasons: ['兜底：' + error.message] }));
+        groups = (clockList ? allSuitesFor(platform, selectSuites) : ids)
+          .map((suite) => ({ suite, files: null, reasons: ['兜底：' + error.message] }));
       }
       if (result) {
         mode = 'targeted'; // 只规则 4：按 planTargetedFiles 的组转换
@@ -148,7 +156,9 @@ export async function affectedPlan({ files, platform = 'linux', root = ROOT, sec
         for (const match of result.matches ?? []) {
           reasons.push({ file: match.file, why: '依赖边：' + (match.chain ?? []).join(' -> ') });
         }
-        if (groups.length === 0) {
+        if (groups.length === 0 && clockOnly) {
+          mode = 'empty'; // 计划器跑完：清单点名的文件在本平台没有测试
+        } else if (groups.length === 0) {
           // 转换后为空但套件非空：按 fallback 处理，绝不返回空计划。
           mode = 'fallback';
           groups = ids.map((suite) => ({ suite, files: null, reasons: ['兜底：定向计划未产生任何用例'] }));
@@ -187,6 +197,9 @@ async function main(argv) {
     ? readFileSync(filesFrom, 'utf8')
     : execFileSync('git', ['diff', '--name-only', `${base ?? 'origin/main'}...HEAD`], { cwd: root, encoding: 'utf8' });
   const files = lines.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  // stdout 只承载计划 JSON（工作流把整段 stdout 当计划解析，Task 1857d234）：计划期间下游的诊断（如选择器对候选缺失文件的
+  // ::notice，默认 console.log）一律改写 stderr。
+  console.log = console.error;
   const plan = await affectedPlan({ files, platform, root });
   const include = [];
   plan.parts.forEach((part, at) => {
@@ -194,7 +207,7 @@ async function main(argv) {
       include.push({ part: at + 1, suite: entry.suite, files: entry.files ?? '*', ...(entry.shard ? { shard: entry.shard } : {}), seconds: plan.partSeconds[at] });
     }
   });
-  console.log(JSON.stringify({ matrix: { include }, mode: plan.mode, reasons: plan.reasons, graphMs: plan.graphMs }));
+  process.stdout.write(JSON.stringify({ matrix: { include }, mode: plan.mode, reasons: plan.reasons, graphMs: plan.graphMs }) + '\n');
 }
 if (import.meta.main) {
   main(process.argv.slice(2)).catch((e) => { console.error(e.stack || String(e)); process.exit(1); });
