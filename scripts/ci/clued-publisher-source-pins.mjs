@@ -21,7 +21,9 @@ const parseYaml=text=>{const d=YAML.parseDocument(text,{uniqueKeys:true});if(d.e
 const DEFAULT_ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const FIELDS=Object.freeze(['workflow_blob','source_sha256','source_yaml','workflow_definition','role_digests']);
 const refuse=m=>{throw new Error(`publisher Source pins: ${m}`);};
-const decode=b=>new TextDecoder('utf-8',{fatal:true}).decode(b);
+// ignoreBOM keeps a leading BOM in the text, so workflow blobs are computed on
+// the file's exact bytes and a BOM registry is refused instead of stripped.
+const decode=b=>new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(b);
 const block=(value,indent)=>JSON.stringify(value,null,2).split('\n').map((l,i)=>i?indent+l:l).join('\n');
 const lineIndent=(text,idx)=>/^[ \t]*/.exec(text.slice(text.lastIndexOf('\n',idx-1)+1))[0];
 
@@ -83,6 +85,7 @@ export function publisherSourcePins(root,{write=false}={}){
   root=path.resolve(root);
   const name=PUBLISHER_SOURCE_PATH;
   const raw=decode(fs.readFileSync(path.join(root,name)));
+  if(raw.startsWith('\uFEFF'))refuse(`${name} starts with a UTF-8 BOM; JSON readers of the registry reject it — remove the BOM`);
   const registry=JSON.parse(raw);
   const mismatches=[],updates=[];
   for(const [file,entry] of Object.entries(registry.workflows)){
@@ -117,10 +120,12 @@ export function publisherSourcePins(root,{write=false}={}){
       if(!isDeepStrictEqual(JSON.parse(next.slice(vs,ve)),u.accepted))
         next=next.slice(0,vs)+block(u.accepted,lineIndent(next,vs))+next.slice(ve);
     }
-    // Self-check with registeredPublisherSource; on any failure restore the
-    // original bytes and fail, exactly like clued-control-source-pins.mjs.
-    fs.writeFileSync(out,next);
+    // Write and self-check with registeredPublisherSource inside one try: a
+    // failed (even partial) write or a failed self-check writes the original
+    // bytes back and rethrows, as writeControlSourcePins in
+    // clued-control-source-pins.mjs restores its originals.
     try{
+      fs.writeFileSync(out,next);
       const check=JSON.parse(next);
       for(const u of updates)if(!registeredPublisherSource(check,u.file,u.text).passed)
         refuse(`post-write self-check failed: ${u.file}`);

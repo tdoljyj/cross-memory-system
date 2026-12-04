@@ -4,8 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {spawnSync} from 'node:child_process';
+import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {PUBLISHER_SOURCE_PIN_FIX} from '../ci/clued-production-publisher-source.mjs';
+import {roleDefinitionDigest} from '../ci/clued-workflow-profile.mjs';
+import {publisherSourcePins} from '../ci/clued-publisher-source-pins.mjs';
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const SCRIPT=path.join(ROOT,'scripts/ci/clued-publisher-source-pins.mjs');
@@ -30,6 +33,17 @@ const run=(root,...extra)=>spawnSync(process.execPath,[SCRIPT,'--root',root,...e
 const appendComment=root=>fs.appendFileSync(path.join(root,WORKFLOW),'# stale pin fixture comment\n');
 const registryOf=root=>JSON.parse(read(root,REGISTRY));
 const lastSources=registry=>Object.fromEntries(Object.entries(registry.workflows).map(([file,entry])=>[file,entry.sources.slice(-1)[0]]));
+const YAML=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+// Accepted roles recomputed from the fixture workflow's present bytes.
+const acceptedRoles=(root,file)=>{
+  const doc=YAML.parseDocument(fs.readFileSync(path.join(root,file),'utf8'),{uniqueKeys:true});
+  const jobs=doc.toJS({maxAliasCount:0}).jobs;
+  return Object.keys(jobs).sort().map(job_id=>({job_id,definition_sha256:roleDefinitionDigest(jobs[job_id])}));
+};
+// Byte checks use Buffer.equals: a deepEqual diff of two large registries
+// exhausts host memory when they differ.
+const rawRegistry=root=>fs.readFileSync(path.join(root,REGISTRY));
+const editRegistry=(root,edit)=>{const r=JSON.parse(rawRegistry(root).toString('utf8'));edit(r);fs.writeFileSync(path.join(root,REGISTRY),JSON.stringify(r,null,2)+'\n');};
 
 test('an unmodified copy of the registry and workflow reports pins in sync without writing',t=>{
   const root=fixture(t),before=read(root,REGISTRY);
@@ -63,6 +77,12 @@ test('--write re-pins only the current source of each workflow and the check the
       before.workflows[file].sources.slice(0,-1).map(s=>JSON.stringify(s)),file);
     assert.notEqual(JSON.stringify(after.workflows[file].sources.slice(-1)[0]),
       JSON.stringify(before.workflows[file].sources.slice(-1)[0]),file);
+    // roles keys are exactly the sources' blobs; the current one maps to the
+    // recomputed accepted roles, historical ones keep their values.
+    const blobs=after.workflows[file].sources.map(s=>s.workflow_blob);
+    assert.deepEqual(Object.keys(after.roles[file]).sort(),[...blobs].sort(),file);
+    assert.deepEqual(after.roles[file][blobs.at(-1)],acceptedRoles(root,file),file);
+    for(const blob of blobs.slice(0,-1))assert.deepEqual(after.roles[file][blob],before.roles[file][blob],file);
   }
   const verified=run(root);
   assert.equal(verified.status,0,verified.stderr);
@@ -82,4 +102,74 @@ test('a second --write leaves the registry bytes unchanged',t=>{
 
 test('the publisher error text points at the single --write recompute command',()=>{
   assert.equal(PUBLISHER_SOURCE_PIN_FIX,'node scripts/ci/clued-publisher-source-pins.mjs --root <checkout> --write');
+});
+
+test('a current source missing role_digests is reported by field and restored by --write',t=>{
+  const root=fixture(t);
+  editRegistry(root,r=>{for(const entry of Object.values(r.workflows))delete entry.sources.at(-1).role_digests;});
+  const checked=run(root);
+  assert.equal(checked.status,1);
+  assert.deepEqual(checked.stderr.trim().split(/\r?\n/),Object.entries(lastSources(registryOf(root))).map(([file,s])=>`${file} ${s.source_kind} role_digests`));
+  const written=run(root,'--write');
+  assert.equal(written.status,0,written.stderr);
+  for(const s of Object.values(lastSources(registryOf(root))))assert.ok(s.role_digests&&Object.keys(s.role_digests).length);
+  const verified=run(root);
+  assert.equal(verified.status,0,verified.stderr);
+  assert.match(verified.stdout,/pins in sync/);
+});
+
+test('a failed post-write self-check leaves the registry bytes unchanged and exits 1',t=>{
+  const root=fixture(t);
+  // The catalogue identity is outside the five recomputed fields, so the
+  // rewrite proceeds and registeredPublisherSource then rejects the result.
+  editRegistry(root,r=>{r.repository='example/not-this-repository';});
+  appendComment(root);
+  const before=rawRegistry(root);
+  const result=run(root,'--write');
+  assert.equal(result.status,1);
+  assert.match(result.stderr,/post-write self-check failed/);
+  assert.ok(rawRegistry(root).equals(before),'registry bytes changed');
+});
+
+test('an unknown argument is refused without touching the registry',t=>{
+  const root=fixture(t),before=rawRegistry(root);
+  const result=run(root,'--bogus');
+  assert.equal(result.status,1);
+  assert.match(result.stderr,/unknown argument: --bogus/);
+  assert.ok(rawRegistry(root).equals(before),'registry bytes changed');
+});
+
+test('a registry with a UTF-8 BOM is refused in check and --write and its bytes are kept',t=>{
+  const root=fixture(t);
+  const target=path.join(root,REGISTRY);
+  fs.writeFileSync(target,Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),fs.readFileSync(target)]));
+  const before=rawRegistry(root);
+  const checked=run(root);
+  assert.equal(checked.status,1);
+  assert.match(checked.stderr,/BOM/);
+  appendComment(root);
+  const written=run(root,'--write');
+  assert.equal(written.status,1);
+  assert.match(written.stderr,/BOM/);
+  assert.ok(rawRegistry(root).equals(before),'registry bytes changed');
+});
+
+test('a registry write that fails part-way is rolled back to the original bytes',t=>{
+  const root=fixture(t);
+  appendComment(root);
+  const target=path.join(root,REGISTRY),before=rawRegistry(root),write=fs.writeFileSync;
+  let failed=false;
+  // First registry write lands half its bytes and then fails like ENOSPC.
+  t.mock.method(fs,'writeFileSync',(file,data,...rest)=>{
+    if(!failed&&path.resolve(String(file))===target){
+      failed=true;
+      write(file,Buffer.from(data).subarray(0,Buffer.byteLength(data)>>1));
+      throw Object.assign(new Error('ENOSPC: no space left on device, write'),{code:'ENOSPC'});
+    }
+    return write(file,data,...rest);
+  });
+  assert.throws(()=>publisherSourcePins(root,{write:true}),/ENOSPC/);
+  t.mock.restoreAll();
+  assert.ok(failed);
+  assert.ok(rawRegistry(root).equals(before),'registry bytes changed');
 });
