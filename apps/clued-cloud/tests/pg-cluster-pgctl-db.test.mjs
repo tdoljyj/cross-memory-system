@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { removeTestDirectory, startCluster } from './cluster-cleanup.mjs';
+import { EPHEMERAL_INITDB_FLAGS, removeTestDirectory, startCluster } from './cluster-cleanup.mjs';
 import { newCluster } from './pg-cluster-fixture.mjs';
 
 test('win32: newCluster runs the postmaster through pg_ctl, holds no postgres.exe child, stops it cleanly',
@@ -82,6 +82,43 @@ test('win32: newCluster initialises a data directory its user may not yet change
     const status = spawnSync(pgCtl, ['status', '-D', directory], { encoding: 'utf8' });
     assert.equal(status.status, 0, `${status.stdout}${status.stderr}`);
     assert.match(status.stdout, /server is running/);
+  });
+
+// The cluster holds the text the migrations hold (task 976a131c, 2026-12-05). initdb takes the encoding and locale from the
+// machine unless told: the hosted Windows runner's system locale English_United States.1252 gave a WIN1252 database, and the
+// first migration with Chinese in it (202608230002_mandatory_continuity.sql) stopped with `byte sequence 0xe6 0x97 0xa5 has no
+// equivalent in encoding "WIN1252"`; a zh-CN machine falls back to UTF8 and never saw it. The fixture's clusters are UTF8 in the
+// C locale on every machine, and still UTF8 when initdb runs under the hosted runner's locale.
+async function startedClient(t, options = {}) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-pg-encoding-'));
+  const server = newCluster({ databaseDir: path.join(root, 'db'), user: 'postgres', password: randomBytes(16).toString('hex'),
+    persistent: true, onLog() {}, onError() {}, ...options });
+  let client;
+  t.after(async () => {
+    await client?.end().catch(() => {});
+    await server.stop().catch(() => {});
+    await removeTestDirectory(root);
+  });
+  await startCluster(server);
+  client = server.getPgClient('postgres', '127.0.0.1');
+  await client.connect();
+  return client;
+}
+
+const DATABASE_LOCALE = `select current_setting('server_encoding') as encoding, datcollate, datctype
+  from pg_database where datname = current_database()`;
+
+test('newCluster makes a UTF8 database in the C locale, which holds Chinese text', async (t) => {
+  const client = await startedClient(t);
+  assert.deepEqual((await client.query(DATABASE_LOCALE)).rows, [{ encoding: 'UTF8', datcollate: 'C', datctype: 'C' }]);
+  assert.deepEqual((await client.query("select '日' as day")).rows, [{ day: '日' }]);
+});
+
+test('win32: under the hosted runner\'s system locale (English_United States.1252) the database is still UTF8',
+  { skip: process.platform !== 'win32' && 'a Windows locale name' }, async (t) => {
+    const client = await startedClient(t, { initdbFlags: [...EPHEMERAL_INITDB_FLAGS, '--locale=English_United States.1252'] });
+    assert.equal((await client.query(DATABASE_LOCALE)).rows[0].encoding, 'UTF8');
+    assert.deepEqual((await client.query("select '日' as day")).rows, [{ day: '日' }]);
   });
 
 // A test that ends its own postmaster through the instance's process (the library exposed its child; on Windows the handle

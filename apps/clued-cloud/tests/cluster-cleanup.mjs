@@ -27,7 +27,10 @@ export const EPHEMERAL_POSTGRES_FLAGS = Object.freeze([
   '-c', 'synchronous_commit=off',
   '-c', 'full_page_writes=off',
 ]);
-export const EPHEMERAL_INITDB_FLAGS = Object.freeze(['--no-sync']);
+// UTF8 in the C locale on every machine (task 976a131c): left to itself initdb takes both from the machine, and the hosted
+// Windows runner's English_United States.1252 gave WIN1252, which cannot hold the migrations' Chinese text. The C locale
+// takes any encoding on Windows and Linux alike (PostgreSQL docs, Locale Support; --no-locale is the same as --locale=C).
+export const EPHEMERAL_INITDB_FLAGS = Object.freeze(['--no-sync', '--encoding=UTF8', '--locale=C']);
 
 export const CLEANUP_DEFAULTS = Object.freeze({
   attempts: 8, // outer attempts, each with fs.rm's own retries
