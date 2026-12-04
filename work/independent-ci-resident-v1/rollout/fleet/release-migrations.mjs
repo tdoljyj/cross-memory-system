@@ -137,6 +137,11 @@ const probes = {
     and exists (select 1 from pg_class c
       where c.oid = to_regclass('clued_private.ci_train_batches_v2_open_child_target') and c.relkind = 'i')
     and ${procedure('ci_train_batch_view_v2(clued_private.ci_train_batches_v2)', 'jsonb', bodyContains("'checksStartedAt',batch.checks_started_at"))}`,
+  // Package-node lists leave the hosted executor out: the recipient rows skip it, and the accept answer and revoke preview read those rows.
+  packageNodesExcludeExecutor: `${procedure('fleet_delivery_recipient_rows_v1(uuid)', 'record', bodyContains('where n.user_id=p_owner and not clued_private.ci_train_is_executor_v1(n.node_id)'), true)}
+    and ${procedure('fleet_accept_answer_v1(uuid,uuid,text)', 'jsonb', `p.prosecdef
+      and ${bodyContains("from clued_private.fleet_delivery_recipient_rows_v1(p_user) rcp")}`)}
+    and ${procedure('fleet_revoke_preview_v1(uuid,uuid)', 'text', bodyContains("from clued_private.fleet_delivery_recipient_rows_v1(u) n"))}`,
   // Targeted-test admissions: the row table, the issuing rule read from the node registration, and the connection's entry.
   targetedAdmission: `${relation('ci_targeted_admissions_v1', { admission_id: 'uuid', user_id: 'uuid', project_id: 'uuid', node_id: 'uuid',
     binding_id: 'uuid', repository_id: 'bigint', repository_name: 'text', head_sha: 'text', issued_at: 'timestamptz' })}

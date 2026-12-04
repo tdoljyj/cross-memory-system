@@ -78,5 +78,10 @@
     "file": "20261201170000_train_parallel_bisect_v1.sql",
     "requires": ["20261126174100_merge_train_control_v2.sql"],
     "probe": "trainParallelBisect"
+  },
+  {
+    "file": "20261204234000_fleet_package_nodes_exclude_executor_v1.sql",
+    "requires": ["20261127210000_fleet_sealed_source_rule_v1.sql", "20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql"],
+    "probe": "packageNodesExcludeExecutor"
   }
 ]
