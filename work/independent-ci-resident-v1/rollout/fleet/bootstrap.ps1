@@ -74,6 +74,7 @@ $Resident = 'tree/work/independent-ci-resident-v1'
 $PrereqContract = 'clued.independent-ci.fleet-node-prereq-manifest/1'
 $PrereqNames = @('node', 'python', 'git', 'ubuntu-rootfs', 'actions-runner', 'linux-node', 'wsl', 'gh', 'git-for-windows')
 $AdminOnlySddl = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+$InstallProgressRoot = 'C:\ProgramData\CluedInstallProgress'
 $HostLimitSeconds = 4 * 3600      # P1: Windows features, WSL, accounts, the distribution, docker in it
 $LauncherLimitSeconds = 6 * 3600  # Linux A (1800 s) + B (7200 s) + first-train wait + verify, with margin
 
@@ -1041,11 +1042,12 @@ function Out-Result([string]$status, [string]$step, $extra) {
   if ($null -ne $extra) { foreach ($k in @($extra.Keys)) { $r[$k] = $extra[$k] } }
   ConvertTo-JsonLine $r -Progress
 }
-# The step lines (an aid), the shape windows/first-install-host.ps1 and the launcher print: {name, result: ok|failed, rejectCode, detail}.
+# The step lines (an aid), the shape windows/first-install-host.ps1 and the launcher print: {name, result: ok|failed, rejectCode, detail, at}.
 # One per step of this run that ends; a refusal prints its step as failed before the verdict. Never throws.
 function Out-Step([string]$name, [string]$result, $rejectCode, $detail) {
-  try { ConvertTo-JsonLine ([ordered]@{ name = $name; result = $result; rejectCode = $rejectCode; detail = $detail }) -Progress }
-  catch { ConvertTo-JsonLine ([ordered]@{ name = $name; result = $result; rejectCode = $(if ($rejectCode -is [string]) { $rejectCode } else { $null }); detail = '<not printable>' }) -Progress }
+  $at = [DateTimeOffset]::UtcNow.ToString('o')
+  try { ConvertTo-JsonLine ([ordered]@{ name = $name; result = $result; rejectCode = $rejectCode; detail = $detail; at = $at }) -Progress }
+  catch { ConvertTo-JsonLine ([ordered]@{ name = $name; result = $result; rejectCode = $(if ($rejectCode -is [string]) { $rejectCode } else { $null }); detail = '<not printable>'; at = $at }) -Progress }
 }
 # The launcher's verdict as the run's last two lines (Get-LauncherVerdict): its step, failed with the launcher's code (the status when there
 # is none), and the result, which carries that code beside the status as Stop-Bootstrap's result does; a done verdict has no code.
@@ -1126,7 +1128,12 @@ function Invoke-Elevated([string]$step, [string[]]$named, [int]$limitSeconds, [s
     }
   }
   if ($script:ReinstallClaimed) { try { Write-FleetReinstallClaim $ReinstallOperation 'INSTALLING' $null } catch {} }
-  if (-not $p.WaitForExit($limitSeconds * 1000)) {
+  $watch = if (Test-Path -LiteralPath 'function:Show-InstallProgress') { @{ pid = $p.Id; n = 0 } }
+  $deadline = [DateTime]::UtcNow.AddSeconds($limitSeconds)
+  $ended = $false
+  while (-not $ended -and [DateTime]::UtcNow -lt $deadline) { $ended = $p.WaitForExit(2000); if ($watch) { Show-InstallProgress $watch } }
+  if (-not $ended) { $ended = $p.WaitForExit(0) }
+  if (-not $ended) {
     foreach ($l in @((Read-StageResult $result).lines)) { [Console]::Out.WriteLine($l) }   # what the stage printed so far, as it is (never this function's value)
     Stop-Bootstrap $step 'ELEVATED_RUN_STILL_RUNNING' ([ordered]@{ pid = $p.Id; output = $result; note = 'nothing was killed' })
   }
@@ -1187,7 +1194,8 @@ function Invoke-NonElevated([string]$exe, [string[]]$arguments, [hashtable]$envA
 # Defect 0e004509: stdout is read line by line as the child prints it, and each line is appended to $appendTo (the stage's output file)
 # and flushed at once, so a child still running at the limit, or one that ends without a verdict, leaves every line it printed on disk
 # and in stdout here (ReadToEndAsync held them all until the child's end). At the limit: timedOut, the lines so far, nothing killed.
-function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSeconds, [string]$appendTo = $null, [hashtable]$envAdd = @{}) {
+function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSeconds, [string]$appendTo = $null, [hashtable]$envAdd = @{},
+    [string]$ProgressStage = '', [switch]$ShowProgress) {
   $psi = New-Object Diagnostics.ProcessStartInfo
   $psi.FileName = $exe; $psi.Arguments = (($arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' ')
   $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $false
@@ -1196,18 +1204,26 @@ function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSecond
   $e = $proc.StandardError.ReadToEndAsync()
   $out = New-Object Text.StringBuilder
   $deadline = if ($limitSeconds -gt 0) { [DateTime]::UtcNow.AddSeconds($limitSeconds) } else { [DateTime]::MaxValue }
+  $copySteps = $ProgressStage -and (Test-Path -LiteralPath 'function:ConvertFrom-ChildStepLine')
+  $watch = if ($ShowProgress -and (Test-Path -LiteralPath 'function:Show-InstallProgress')) { @{ pid = $proc.Id; n = 0 } }
+  $shown = [DateTime]::UtcNow
   $read = $proc.StandardOutput.ReadLineAsync()
   while ($true) {
     if ($read.Wait(250)) {
       $line = $read.Result
       if ($null -eq $line) { break }   # the end of stdout: the child (and anything that held its stdout) is done
       [void]$out.Append($line).Append("`n"); Add-ResultLine $appendTo $line
+      if ($copySteps -and ($s = ConvertFrom-ChildStepLine $ProgressStage $line)) { Write-InstallProgress $s.stage $s.event $s.step $s.result $s.code $s.at }
       $read = $proc.StandardOutput.ReadLineAsync()
-    } elseif ([DateTime]::UtcNow -gt $deadline -and -not $proc.HasExited) {
-      return [ordered]@{ exit = $null; timedOut = $true; pid = $proc.Id; stdout = $out.ToString(); stderr = $null; stderrCode = $null; stderrType = $null
-        last = [ordered]@{ status = 'STAGE_CHILD_STILL_RUNNING'; pid = $proc.Id; note = 'nothing was killed' } }
+    } else {
+      if ($watch -and ([DateTime]::UtcNow - $shown).TotalSeconds -ge 1) { Show-InstallProgress $watch; $shown = [DateTime]::UtcNow }
+      if ([DateTime]::UtcNow -gt $deadline -and -not $proc.HasExited) {
+        return [ordered]@{ exit = $null; timedOut = $true; pid = $proc.Id; stdout = $out.ToString(); stderr = $null; stderrCode = $null; stderrType = $null
+          last = [ordered]@{ status = 'STAGE_CHILD_STILL_RUNNING'; pid = $proc.Id; note = 'nothing was killed' } }
+      }
     }
   }
+  if ($watch) { Show-InstallProgress $watch }
   $proc.WaitForExit()
   $err = [string]$e.Result
   # Keep stable codes and a known script source position only. External tools can echo
@@ -1228,6 +1244,139 @@ function Add-ResultLine([string]$path, [string]$line) {
   $b = (New-Object Text.UTF8Encoding($false)).GetBytes($line + "`r`n")
   $f = New-Object IO.FileStream($path, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::Read)
   try { $f.Write($b, 0, $b.Length); $f.Flush($true) } finally { $f.Dispose() }
+}
+# ------------------------------------------------------------------ the install progress record (README 5.2; an aid, never throws)
+function Get-InstallProgressSddl { $AdminOnlySddl + '(A;OICI;0x1200a9;;;S-1-5-32-545)' }
+function Get-InstallProgressCode($c) { if ($c -is [string] -and ($c = $c.Split(':')[0]) -cmatch '^[A-Z][A-Z0-9_]{1,90}$') { $c } }
+function Read-InstallProgressJson($t) { try { (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject($t) } catch { } }
+function Initialize-InstallProgressRoot([string]$root) {
+  $s = New-Object Security.AccessControl.DirectorySecurity
+  $s.SetSecurityDescriptorSddlForm((Get-InstallProgressSddl))
+  [void][IO.Directory]::CreateDirectory($root, $s)
+  Assert-FleetDeliveryTrust $root
+  Set-Acl -LiteralPath $root -AclObject $s
+}
+function Add-InstallProgressLine([string]$file, [string]$text) {
+  $b = [Text.Encoding]::UTF8.GetBytes($text + "`n")
+  $f = [IO.File]::Open($file, 'Append', 'Write', 'ReadWrite')
+  try { $f.Write($b, 0, $b.Length); $f.Flush($true) } finally { $f.Dispose() }
+}
+function Read-InstallProgressLines([string]$file) {
+  if (-not [IO.File]::Exists($file)) { return }
+  $f = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite, Delete')
+  try { $t = (New-Object IO.StreamReader($f)).ReadToEnd() } finally { $f.Dispose() }
+  foreach ($l in $t.Split("`n")) { if ($l.Trim()) { $l.TrimEnd("`r") } }
+}
+function Test-InstallProgressRunning([string]$root) {
+  $lock = Join-Path $root 'running.lock'
+  if (-not [IO.File]::Exists($lock)) { return $false }
+  try { [IO.File]::Open($lock, 'Open', 'Read', 'ReadWrite').Dispose(); $false } catch { if ($_.Exception.InnerException -isnot [IO.IOException]) { throw }; $true }
+}
+function Open-InstallProgress([string]$root, [string]$version, [string]$lane) {
+  $lock = $null
+  try {
+    $lock = [IO.File]::Open((Join-Path $root 'running.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    $file = Join-Path $root 'current.jsonl'
+    if ([IO.File]::Exists($file)) {
+      $fmt = "yyyyMMdd'T'HHmmssfff'Z'"
+      $stamp = try { ([DateTimeOffset][string](Get-Key (Read-InstallProgressJson @(Read-InstallProgressLines $file)[0]) 'startedAt')).UtcDateTime.ToString($fmt) }
+        catch { [IO.File]::GetLastWriteTimeUtc($file).ToString($fmt) }
+      [IO.File]::Move($file, (Join-Path $root "run-$stamp.jsonl"))
+    }
+    $now = [DateTimeOffset]::UtcNow.ToString('o')
+    $script:InstallProgress = @{ file = $file; lock = $lock; startedAt = $now; stages = @{}; steps = @{} }
+    Add-InstallProgressLine $file (ConvertTo-JsonLine -Progress ([ordered]@{ stage = 'run'; event = 'start'; startedAt = $now; result = 'running'
+      version = $(if ($version) { $version }); lane = $(if ($lane) { $lane }); pid = $PID }))
+    $true
+  } catch { $script:InstallProgress = $null; if ($lock) { $lock.Dispose() }; $false }
+}
+function Write-InstallProgress([string]$stage, [string]$event, [string]$step, [string]$result, $code, [string]$at) {
+  try {
+    $p = Get-Variable -Name InstallProgress -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if (-not $p -or -not $stage) { return }
+    if (-not $at) { $at = [DateTimeOffset]::UtcNow.ToString('o') }
+    $open = if ($event -clike 'step-*') { $p.steps } else { $p.stages }
+    if ($event -clike '*start') { $open[$stage] = $at; $from = $at; $to = $null; $result = 'running' }
+    else { $from = $open[$stage]; $open.Remove($stage); $to = $at; if (-not $result) { $result = 'ok' } }
+    Add-InstallProgressLine $p.file (ConvertTo-JsonLine -Progress ([ordered]@{ stage = $stage; event = $event; item = $null; step = $(if ($step) { $step }); bytes = $null
+      startedAt = $from; endedAt = $to; result = $result; code = (Get-InstallProgressCode $code) }))
+  } catch { }
+}
+function ConvertFrom-ChildStepLine([string]$stage, [string]$line) {
+  $o = Read-InstallProgressJson $line
+  if ($o -isnot [Collections.IDictionary] -or ([Collections.IDictionary]$o).Contains('status')) { return $null }
+  $at = Get-Key $o 'at'
+  $go = Get-Key $o 'started'; $name = Get-Key $o 'name'; $r = Get-Key $o 'result'; $n = '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$'
+  if ($go -is [string] -and $go -cmatch $n -and $null -eq $name -and $null -eq $r) { return @{ stage = $stage; event = 'step-start'; step = $go; result = 'running'; code = $null; at = $at } }
+  if ($name -is [string] -and $name -cmatch $n -and $r -is [string] -and $r -cin 'ok', 'failed') {
+    return @{ stage = $stage; event = 'step-end'; step = $name; result = $r; code = (Get-InstallProgressCode (Get-Key $o 'rejectCode')); at = $at }
+  }
+  $null
+}
+function Get-InstallProgressState([string[]]$lines, [bool]$running, [DateTimeOffset]$now = [DateTimeOffset]::UtcNow) {
+  $run = $null; $end = $null; $bad = @{}; $open = New-Object Collections.ArrayList
+  foreach ($t in @($lines)) {
+    $l = Read-InstallProgressJson $t
+    if ($l -isnot [Collections.IDictionary]) { continue }
+    $sg = [string](Get-Key $l 'stage'); $ev = [string](Get-Key $l 'event'); $sp = [string](Get-Key $l 'step')
+    if ($sg -ceq 'run') { if ($ev -ceq 'start') { $run = $l; $end = $null; $open.Clear(); $bad = @{} } elseif ($ev -ceq 'end') { $end = $l }; continue }
+    if (-not $sg) { continue }
+    if ($ev -ceq 'start') { [void]$open.Add(@{ stage = $sg; step = $null; at = (Get-Key $l 'startedAt') }); $bad.Remove($sg); continue }
+    if ($ev -cnotin 'end', 'step-start', 'step-end') { continue }
+    for ($i = $open.Count - 1; $i -ge 0; $i--) {
+      if ($open[$i].stage -cne $sg) { continue }
+      if ($null -ne $open[$i].step) { $open.RemoveAt($i) } elseif ($ev -ceq 'end') { $open.RemoveRange($i, $open.Count - $i); break }
+    }
+    if ($sp -and $ev -ceq 'step-start') { [void]$open.Add(@{ stage = $sg; step = $sp; at = (Get-Key $l 'startedAt') }) }
+    if ($sp -and $ev -ceq 'step-end' -and (Get-Key $l 'result') -ceq 'failed' -and -not $bad.ContainsKey($sg)) { $bad[$sg] = $sp }
+  }
+  $state = if ($null -eq $run) { 'none' } elseif ($null -ne $end) { 'ended' } elseif ($running) { 'running' } else { 'interrupted' }
+  $h = if ($open.Count) { $open[$open.Count - 1] } else { @{ stage = $null; step = $null; at = $null } }
+  $sec = try { [long][Math]::Floor(($now - [DateTimeOffset][string]$h.at).TotalSeconds) } catch { $null }
+  [ordered]@{ state = $state; stage = $h.stage; step = $h.step; startedAt = $h.at; seconds = $sec
+    failedInStage = $(if ($h.stage -and $null -eq $h.step) { $bad[$h.stage] })
+    result = $(switch ($state) { 'ended' { Get-Key $end 'result' } 'none' { $null } default { $state } })
+    code = (Get-Key $end 'code'); failedStage = (Get-Key $end 'failedStage'); failedStep = (Get-Key $end 'failedStep'); status = (Get-Key $end 'status')
+    version = (Get-Key $run 'version'); lane = (Get-Key $run 'lane'); runStartedAt = (Get-Key $run 'startedAt'); endedAt = (Get-Key $end 'endedAt') }
+}
+function Get-InstallOutcome($verdict) {
+  $status = [string](Get-Key $verdict 'status'); $result = 'failed'; $code = $null
+  if ($status -cmatch '^(FLEET_LIFECYCLE_COMPLETE|BOOTSTRAP_DONE|FLEET_NODE_(ALREADY_AT_THIS_PACKAGE|UPGRADE_IN_PROGRESS|UPGRADE_REQUESTED)|FIRST_INSTALL_HOST_RESET|FLEET_DEBUG_INSTALLED)$' -and
+      -not (Get-Key $verdict 'code')) { $result = 'ok' }
+  elseif ($status -ceq 'RESTART_THEN_RUN_THE_SAME_COMMAND') { $result = 'restart'; $code = $status }
+  else {
+    $judged = Get-InstallStageVerdict $verdict
+    if ((Get-Key $judged 'status') -ceq 'BOOTSTRAP_DONE') { $result = 'ok' } else { $code = Get-Key $judged 'code'; if (-not $code) { $code = $status } }
+  }
+  [ordered]@{ result = $result; code = (Get-InstallProgressCode $code); status = (Get-InstallProgressCode $status) }
+}
+function Close-InstallProgress($verdict) {
+  $p = Get-Variable -Name InstallProgress -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+  if (-not $p) { return }
+  try {
+    $o = Get-InstallOutcome $verdict
+    $w = if ($o.result -cne 'ok') { Get-InstallProgressState @(Read-InstallProgressLines $p.file) $true } else { @{ stage = $null; step = $null; failedInStage = $null } }
+    Add-InstallProgressLine $p.file (ConvertTo-JsonLine -Progress ([ordered]@{ stage = 'run'; event = 'end'; startedAt = $p.startedAt; endedAt = [DateTimeOffset]::UtcNow.ToString('o')
+      result = $o.result; code = $o.code; failedStage = $w.stage; failedStep = $(if ($w.step) { $w.step } else { $w.failedInStage }); status = $o.status }))
+  } catch { } finally { try { $p.lock.Dispose() } catch { }; $script:InstallProgress = $null }
+}
+function Show-InstallProgress($w) {
+  try {
+    $lines = @(Read-InstallProgressLines (Join-Path $InstallProgressRoot 'current.jsonl'))
+    if ($lines.Count -eq 0 -or [string](Get-Key (Read-InstallProgressJson $lines[0]) 'pid') -cne [string]$w.pid) { return }
+    for (; $w.n -lt $lines.Count; $w.n++) {
+      $l = Read-InstallProgressJson $lines[$w.n]
+      if ($l -isnot [Collections.IDictionary]) { if ($w.n -eq $lines.Count - 1) { return }; continue }
+      $g = { param($k) [string](Get-Key $l $k) }
+      $t = & $g 'endedAt'; if (-not $t) { $t = & $g 'startedAt' }
+      $c = try { ([DateTimeOffset]$t).ToLocalTime().ToString('HH:mm:ss') } catch { '--:--:--' }
+      $s = & $g 'stage'; $e = & $g 'event'
+      $words = if ($s -cne 'run') { $s, (& $g 'step'), $(if ($e -clike '*start') { 'started' } else { & $g 'result' }) }
+        elseif ($e -ceq 'start') { 'RUN STARTED', (& $g 'version'), (& $g 'lane') }
+        else { 'RUN', (& $g 'result').ToUpperInvariant(), (@((& $g 'failedStage'), (& $g 'failedStep')) -ne '' -join '/') }
+      [Console]::Out.WriteLine((@($c) + $words + (& $g 'code') -ne '' -join ' '))
+    }
+  } catch { }
 }
 # A child's verdict is the last object it printed that has a status; a step line ({name, result, ...}) or nothing is no verdict:
 # STAGE_CHILD_PRINTED_NO_VERDICT, by name (the lines it printed are in the stage's output file already).
@@ -1702,6 +1851,7 @@ function Add-ProtectedInstallTools($inputs, [string]$stageDir) {
 
 function Invoke-FirstInstallLauncher([string]$stageDir, [string]$archive, [string]$entry, $inputFiles, [string]$out, [scriptblock]$BeforeLaunch,
     [string]$PrepareDirectory, [string]$PreservedConnectionFile, [string]$DebugLaunchId) {
+  $recordProgress = Test-Path -LiteralPath 'function:Write-InstallProgress'
   $work = if ($PrepareDirectory) { $PrepareDirectory } else { Join-Path $stageDir 'prepare' }
   $marker = Join-Path $work 'prepared.json'
   $prepared = if ($PrepareDirectory -and [IO.File]::Exists($marker)) { Read-FleetConnectionJson $marker } else {
@@ -1714,12 +1864,14 @@ function Invoke-FirstInstallLauncher([string]$stageDir, [string]$archive, [strin
       '--acceptance', $inputFiles.acceptance, '--work', $work, '--from', $inputFiles.assets)
     if ($PreservedConnectionFile) { $args += @('--preserved-connection', $PreservedConnectionFile) }
     if ($DebugBase) { $args += '--debug' }
+    if ($recordProgress) { Write-InstallProgress 'prepare' 'start' }
     $run = Invoke-StageChild $inputFiles.node $args 0 $out $inputFiles.environment
     $answer = Get-StageVerdict $run 'install.mjs'
     if ($run.exit -ne 0 -or (Get-Key $answer 'status') -cne 'FLEET_NODE_FIRST_INSTALL_PREPARED') {
       $answer['code'] = Add-StageChildFailure $run 'install.mjs' $out
       return $answer
     }
+    if ($recordProgress) { Write-InstallProgress 'prepare' 'end' }
     $answer
   }
   $launcher = Get-Key $prepared 'launcher'
@@ -1735,13 +1887,14 @@ function Invoke-FirstInstallLauncher([string]$stageDir, [string]$archive, [strin
     $args += @('-DebugRetry', '-DebugDiagnosticsScript', $diagnosticsScript)
     if ($DebugLaunchId) { $args += @('-DebugLaunchId', $DebugLaunchId) }
   }
-  $run = Invoke-StageChild $PowerShellExe $args 0 $out $inputFiles.environment
+  if ($recordProgress) { Write-InstallProgress 'launcher' 'start' }
+  $run = Invoke-StageChild $PowerShellExe $args 0 $out $inputFiles.environment -ProgressStage 'launcher'
   $verdict = Get-StageVerdict $run 'launcher'
   if ($run.exit -ne 0 -or (Get-Key $verdict 'status') -cne 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED') {
     $code = Add-StageChildFailure $run 'launcher' $out
     if ((Get-Key $verdict 'status') -ceq 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED') { Stop-StageWithCause 'LAUNCHER_EXIT_CONFLICT' $code }
     $verdict['code'] = $code
-  }
+  } elseif ($recordProgress) { Write-InstallProgress 'launcher' 'end' }
   $verdict
 }
 
@@ -2872,6 +3025,8 @@ function Add-FleetConnectionPreflight($context, [string]$stageDir, $protected, [
     $fingerprintTool = $inputFiles.fingerprintTool
     $p1Args = $inputFiles.p1Args
     $out = $inputFiles.out
+    $recordProgress = Test-Path -LiteralPath 'function:Write-InstallProgress'
+    if ($recordProgress) { Write-InstallProgress 'preflight' 'start' }
     $connection = Get-FleetPreservedConnection $ctx $carry $protected.node $fingerprintTool
     if ($null -eq $connection -or (Get-Key (Get-Key $connection 'nodeRecord') 'ciPrincipalBindingId') -cne $ctx.bindingId) {
       throw 'FLEET_PRESERVED_BINDING_REFUSED'
@@ -2901,6 +3056,7 @@ function Add-FleetConnectionPreflight($context, [string]$stageDir, $protected, [
     Add-ResultLine $out (ConvertTo-JsonLine @{status='PRESERVED_CONNECTION_CARRIERS_VERIFIED'} -Progress)
     $connection.rpcSite = @{ scope=$ctx.nodeConnection.scope; supabaseUrl=$ctx.nodeConnection.supabaseUrl; publishableKey=$ctx.nodeConnection.publishableKey }
     Write-FleetJournalJson (Join-Path $carry 'metadata.json') $connection
+    if ($recordProgress) { Write-InstallProgress 'preflight' 'end' }
     $connection
   }
 }
@@ -2931,6 +3087,10 @@ function Invoke-Stage {
     $lock = [Threading.Mutex]::new($false, 'Global\CluedIndependentCI.PackageLifecycle', [ref]$created, $mutexAcl)
     try { $locked = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
     if (-not $locked) { throw 'FLEET_INSTALL_ALREADY_RUNNING' }
+    # the install progress record (README 5.2)
+    $pv = if ([IO.Path]::GetFileName([string]$Tar) -cmatch '^fleet-node-([\w.-]{1,64})\.tar$') { $Matches[1] }
+    $pl = if ($DebugBase) { 'debug' } elseif ($StaleReinstallApproval) { 'stale-reinstall' } elseif ($ReinstallOperation) { 'delivery' } elseif ($Reset) { 'reset' } else { 'bootstrap' }
+    try { Initialize-InstallProgressRoot $InstallProgressRoot; $null = Open-InstallProgress $InstallProgressRoot $pv $pl } catch { }
     Assert-FleetStaleReinstallArguments $true $false
     if ($StaleReinstallApproval) {
       if ($DebugBase -or $Reset -or $RecoveryOperation -or $ReinstallOperation -or $Action -cne 'Install' -or
@@ -2964,6 +3124,7 @@ function Invoke-Stage {
     if ($Stage -ceq 'install') {
       foreach ($p in @($Tar, $PrereqDirectory, $PrereqManifest, $Kit, $ControllerNode, $AcceptanceFile, $FirstInstallSums)) { if (-not (Test-SafePath $p)) { throw ('STAGE_ARGUMENT_REFUSED:' + $p) } }
       foreach ($h in @($ArchiveSha256, $PrereqManifestSha256, $KitSha256, $ToolchainNodeSha256, $RegistrarSha256, $AcceptanceSha256, $FirstInstallSumsSha256)) { if ($h -cnotmatch '^[0-9a-f]{64}$') { throw 'STAGE_ARGUMENT_REFUSED:sha256' } }
+      Write-InstallProgress 'inputs' 'start'
       $copy = Join-Path $stageDir 'a.tar'
       [IO.File]::Copy($Tar, $copy, $false)
       if ((Sha256File $copy) -cne $ArchiveSha256) { throw 'ARCHIVE_COPY_NOT_THE_ACCEPTED' }
@@ -2982,6 +3143,7 @@ function Invoke-Stage {
       $pins = Confirm-ProtectedInstallInputs $protected $entry $copy $ArchiveSha256 $KitSha256 $ToolchainNodeSha256 $RegistrarSha256 $out
       $ToolchainNodeSha256 = $pins.toolchainNodeSha256
       $RegistrarSha256 = $pins.registrarSha256
+      Write-InstallProgress 'inputs' 'end'
       . (Join-Path $residentTree 'rollout\fleet\package-lifecycle.ps1')
       $context = New-FleetContext $protected.acceptance $ArchiveSha256 $ExpectedOperatorSid $Action
       $context.ownerUac = $true
@@ -3019,6 +3181,9 @@ function Invoke-Stage {
         $p1Args += @('-DebugDiagnostics','-ResumePreservedConnection')
         $context.debugStageLog = $out
       }
+      # P1 appends its steps to it (the drill entry passes its own -StepProgress)
+      $openProgress = Get-Variable -Name InstallProgress -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+      if ($openProgress) { $p1Args += @('-StepProgress', $openProgress.file) }
       $journalRoot = $FleetResources.journalRoot
       $progressFile = Join-Path $journalRoot 'operation.json'
       $progress = $null
@@ -3162,7 +3327,9 @@ function Invoke-Stage {
             $carriedSite = Get-Key (Read-FleetConnectionJson (Join-Path $priorCarry 'metadata.json')) 'rpcSite'
           }
         }
+        Write-InstallProgress 'connect' 'start'
         $context.nodeConnection = Connect-FleetMaintenance $kitRecord $carriedSite $protected.node $fingerprintTool
+        Write-InstallProgress 'connect' 'end'
         $context.bindingId = $context.nodeConnection.bindingId
         $context.bindingGeneration = $context.nodeConnection.generation
         Set-FleetDebugLifecycleStep $context 'reinstall-route'
@@ -3292,10 +3459,12 @@ function Invoke-Stage {
         $resumingVerified = $progress -and $progress.step -cin @('verify','return') -and
           (Get-FleetNewInstall $context (Join-Path $journalRoot ('launcher-' + $progress.operationId + '.jsonl')))
         if (-not $resumingVerified -and -not $DebugBase) {
+          Write-InstallProgress 'preview' 'start'
           $preview = Invoke-FleetMaintenance -Phase 'preview' -Context $context
           if (-not $preview.ok) { throw $preview.code }
           if ($recoveryRecord) { Confirm-FleetStagePreview $preview $context $context.previewReceipt $approval.zeroNodeConsent $null }
           else { Confirm-FleetStagePreview $preview $context $PreviewReceipt $ZeroNodeConsent.IsPresent $delivery }
+          Write-InstallProgress 'preview' 'end'
         }
         if ($previousComplete) {
           Assert-FleetCompletedReinstallCanRetarget $progress $context $delivery
@@ -3335,6 +3504,7 @@ function Invoke-Stage {
             Repair-FleetDebugWindowsPartial $ctx $prepare
           }
           if (-not $prepare -or -not [IO.File]::Exists((Join-Path $prepare 'prepared.json'))) {
+            Write-InstallProgress 'host' 'start'
             $args = $p1Args + @('-PreservedConnectionFile', $ctx.preflightInput.connectionFile, '-PreservedCarrierDirectory', $carry, '-PreservedNodeExe', $protected.node)
             $run = Invoke-FleetHostChild $args $out $protected.environment
             $answer = Get-StageVerdict $run 'first-install-host.ps1'
@@ -3345,6 +3515,7 @@ function Invoke-Stage {
             if ($run.exit -ne 0 -or (Get-Key $answer 'status') -cne 'FIRST_INSTALL_HOST_READY') {
               Stop-StageWithCause 'FLEET_HOST_PREPARATION_FAILED' (Add-StageChildFailure $run 'first-install-host.ps1' $out)
             }
+            Write-InstallProgress 'host' 'end'
           }
           $localResult = Join-Path $FleetResources.journalRoot ('launcher-' + $ctx.operationId + '.jsonl')
           Assert-FleetLocalPath $localResult
@@ -3397,6 +3568,7 @@ function Invoke-Stage {
       Add-ResultLine $out (ConvertTo-JsonLine ([ordered]@{ credentialsLeftByAnEarlierRun = $swept.existed; removed = $swept.cleared; directory = $CredentialDirectory }) -Progress)
       if (-not $swept.cleared) { throw ('CREDENTIALS_LEFT_BY_AN_EARLIER_RUN_NOT_REMOVED:' + $CredentialDirectory) }
       if ($Reset) { $p1Args += '-Reset' }
+      Write-InstallProgress 'host' 'start'
       $run = Invoke-FleetHostChild $p1Args $out $protected.environment
       $verdict = Get-StageVerdict $run 'first-install-host.ps1'
       $status = [string](Get-Key $verdict 'status')
@@ -3405,6 +3577,7 @@ function Invoke-Stage {
         $verdict['code'] = Add-StageChildFailure $run 'first-install-host.ps1' $out
       } else {
         Add-ResultLine $out (ConvertTo-JsonLine ([ordered]@{ child = 'first-install-host.ps1'; exit = $run.exit; stderr = $run.stderr }) -Progress)
+        Write-InstallProgress 'host' 'end'
       }
       if ($Reset -and $run.exit -eq 0 -and $status -ceq 'FIRST_INSTALL_HOST_RESET' -and $null -ne $progress) {
         [IO.File]::Delete($freshOutput)
@@ -3493,6 +3666,7 @@ function Invoke-Stage {
     } finally {
       # Keep the verdict after the cleanup notes, including when cleanup fails.
       if ($null -ne $verdict) { Add-ResultLine $out (ConvertTo-JsonLine $verdict -Progress) }
+      Close-InstallProgress $verdict
     }
   }
 }
@@ -3726,7 +3900,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   if ($approval) {
     $out = Join-Path $script:Work 'stage.jsonl'
     $args = Get-ElevatedArguments $script:Self (@('-Stage','install','-Result',$out,'-StaleReinstallApproval',$StaleReinstallApproval) + $hostArgs)
-    $run = Invoke-StageChild $PowerShellExe $args 0 $null $childEnv
+    $run = Invoke-StageChild $PowerShellExe $args 0 $null $childEnv -ShowProgress
     $last = (Read-StageResult $out).last
     if ((Get-Key $last 'status') -ceq 'FLEET_LIFECYCLE_COMPLETE' -and $run.exit -eq 0) { Out-Result $last.status 'host' $last; return }
     $code = Get-Key $last 'code'
@@ -3794,6 +3968,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
 
 $script:Work = $null; $script:Self = $null; $script:ReinstallClaimed = $false
 $script:ReinstallPreflight = $null; $script:ReinstallPreflightLock = $null; $script:ReinstallFinished = $false
+$script:InstallProgress = $null
 if ($MyInvocation.InvocationName -ne '.') {
   if ($DebugFrom) { Invoke-FleetDebugSession }
   elseif ($Stage -ceq 'debug-round') { Invoke-FleetDebugRoundProcess $PSCommandPath $From }

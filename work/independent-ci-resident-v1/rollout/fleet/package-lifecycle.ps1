@@ -1651,24 +1651,32 @@ function Invoke-FleetCleanupPreflight($context) {
 }
 
 function Invoke-FleetCleanup($context) {
+  Write-FleetLifecycleProgress 'cleanup' 'step-start' 'stop-writers'   # with the preflight before it
   $facts = Invoke-FleetCleanupPreflight $context
   if ($context['verifyRemovalSubject']) { & $context.verifyRemovalSubject $context }
   Stop-FleetWindowsWriters
   if ($context['afterStopWriters']) { & $context.afterStopWriters }
+  Write-FleetLifecycleProgress 'cleanup' 'step-end' 'stop-writers'
+  Write-FleetLifecycleProgress 'cleanup' 'step-start' 'wsl'
   Clear-FleetWslScratchTasks $context.operationId
   Remove-FleetWslProducts $facts.wsl $context.operationId $context['terminateCompanionDistribution']
   if ($context.companionWsl) {
     $directory = Get-FleetRecordedCompanionCleanupDirectory $context.companionWsl -AllowImported:([bool]$context['debugBaseSha256'])
     Remove-FleetCompanionWslDirectory $directory
   }
+  Write-FleetLifecycleProgress 'cleanup' 'step-end' 'wsl'
+  Write-FleetLifecycleProgress 'cleanup' 'step-start' 'registrations'
   Remove-FleetWindowsRegistrations
   Remove-FleetResidentRootAce
+  Write-FleetLifecycleProgress 'cleanup' 'step-end' 'registrations'
+  Write-FleetLifecycleProgress 'cleanup' 'step-start' 'product-paths'
   # The server-confirmed active Binding is folded into the new immutable
   # baseline. The old mutable sidecar was anchored to the deleted identity.
   $sidecar = Join-Path $FleetResources.ciRoot $FleetResources.admissionAssets[1]
   Assert-FleetLocalPath $sidecar
   [IO.File]::Delete($sidecar)
   Remove-FleetProductPaths
+  Write-FleetLifecycleProgress 'cleanup' 'step-end' 'product-paths'
 }
 
 function Get-FleetStepState([string]$step, $context) {
@@ -1891,6 +1899,12 @@ function Assert-FleetRemovalGate($gate, $context) {
   if ($context['requireFreshDrain'] -and $gate['freshDrain'] -ne $true) { throw 'FLEET_MAINTENANCE_STALE_DRAIN' }
 }
 
+# The local install progress record (bootstrap.ps1's Write-InstallProgress, PLAN-install-progress-visible-20261204): each lifecycle step,
+# each server gate and each cleanup part, start and end, in every mode. Only when the install stage defined the writer; never throws.
+function Write-FleetLifecycleProgress([string]$stage, [string]$event, [string]$step = '') {
+  try { if (Get-Command -Name Write-InstallProgress -CommandType Function -ErrorAction SilentlyContinue) { Write-InstallProgress $stage $event $step } } catch { }
+}
+
 function Set-FleetDebugLifecycleStep($context, [string]$step) {
   if (-not (Get-Key $context 'debugBaseSha256')) { return }
   $context.debugStep = $step
@@ -1945,6 +1959,7 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
   if ($start -lt 0) { throw 'FLEET_PROGRESS_REFUSED' }
   for ($i = $start; $i -lt $steps.Count; $i++) {
     $step = $steps[$i]
+    Write-FleetLifecycleProgress $step 'start'
     if ($debug) { Set-FleetDebugLifecycleStep $context $step }
     if ($step -ceq 'return') {
       if ((& $Observe 'verify' $context) -cne 'complete') { throw 'FLEET_INSTALL_POSTCONDITION_UNAVAILABLE' }
@@ -1953,6 +1968,8 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
     if ($step -ceq 'cleanup' -or $step -ceq 'return') {
       if ($step -ceq 'cleanup') { $null = Invoke-FleetCleanupPreflight $context }
       $phase = if ($step -ceq 'cleanup') { 'before-remove' } else { 'before-return' }
+      $gateStep = if ($step -ceq 'cleanup') { 'drain' } else { 'return-wait' }   # the server's drain, and its verification before return
+      Write-FleetLifecycleProgress $step 'step-start' $gateStep
       $gate = Invoke-FleetMaintenance -Phase $phase -Context $context
       if ($gate.ok -ne $true) { throw $gate.code }
       if ($gate.archiveSha256 -cne $context.archiveSha256 -or $gate.acceptanceSha256 -cne $context.acceptanceSha256 -or
@@ -1963,6 +1980,7 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
           if ($gate.Keys -ccontains $key) { $context[$key] = $progress[$key] = $gate[$key] }
         }
       }
+      Write-FleetLifecycleProgress $step 'step-end' $gateStep
       $context.maintenance = $gate
     }
     $retry = $progress.step -ceq $step
@@ -1975,6 +1993,7 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
       $state = & $Observe $step $context
     }
     if ($state -cne 'complete') { throw ('FLEET_STEP_NOT_CONFIRMED:' + $step) }
+    Write-FleetLifecycleProgress $step 'end'
     if ($debug) { Add-ResultLine (Get-Key $context 'debugStageLog') (Out-Step $step 'ok' $null $null) }
     if ($debug -and $step -ceq 'cleanup') {
       $progress.debugCleanupComplete = $true
