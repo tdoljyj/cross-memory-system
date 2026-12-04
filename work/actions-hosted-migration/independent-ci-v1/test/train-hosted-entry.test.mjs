@@ -1784,6 +1784,131 @@ test('E2 ③ hostedBoardMember 遇红返回 ready:false 不退队，缺项随 li
   assert.ok(gate.lines.some(line => /gitleaks 未通过/.test(line)), JSON.stringify(gate));
 });
 
+// T7（任务 caa4e357，D:/w/tmp/PLAN-gate-red-train-verdict-20261204.md §3.1 T7）：boardingVerdict 判红那一支把红的检查、
+// 运行与作业收进 red（{ check, workflow, runId, attempt, conclusion, jobs: [{ name, url }] }），lines 文案带结论；准入未通过
+// 只进 lines 不进 red。修前红：red 不存在，lines 文案没有（failure）。ready 与 lines 是否为空的判定逐例不变。
+const T7_HEAD = sha('T7 gate head'), T7_JOB_URL = `https://github.com/${REPO}/actions/runs/47323013285/attempts/1/job/71`;
+const t7Boarding = [{ check: 'affected-tests', workflow: BOARDING_WF, job: 'affected-tests', app: ACTIONS },
+  { check: 'gitleaks', workflow: BOARDING_WF, job: 'gitleaks', app: ACTIONS }];
+const t7Run = (verdicts, runId = 47323013285, attempt = 1) => ({ event: 'pull_request', runNumber: attempt, runId, runAttempt: attempt,
+  jobs: t7Boarding.map(({ job: name }, i) => ({ name, id: 71 + i, url: i ? T7_JOB_URL.replace('71', '72') : T7_JOB_URL,
+    status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' })) });
+const t7Verdict = ({ runs, checks = [], pull = {}, admission = 'success' } = {}) => hostedEntry.boardingVerdict({ boarding: t7Boarding, runs,
+  executorAppId: EXECUTOR,
+  checks: admission === null ? checks
+    : [{ id: 91, name: 'kooyumi-admission-verified', head_sha: T7_HEAD, app: { id: EXECUTOR }, status: 'completed', conclusion: admission }, ...checks],
+  pull: { state: 'open', draft: false, head: { sha: T7_HEAD }, ...pull } });
+
+test('T7 ① failure、cancelled、timed_out 三种都进 red，lines 文案带结论', () => {
+  for (const conclusion of ['failure', 'cancelled', 'timed_out']) {
+    const verdict = t7Verdict({ runs: { [BOARDING_WF]: t7Run({ 'affected-tests': conclusion }) } });
+    assert.equal(verdict.lines[0], `affected-tests 未通过（${conclusion}）`, JSON.stringify(verdict));
+    assert.equal(verdict.failed, true);
+    assert.deepEqual(verdict.red, [{ check: 'affected-tests', workflow: BOARDING_WF, runId: 47323013285, attempt: 1, conclusion,
+      jobs: [{ name: 'affected-tests', url: T7_JOB_URL }] }], JSON.stringify(verdict.red));
+  }
+});
+
+test('T7 ② 准入未通过只进 lines 不进 red', () => {
+  const verdict = t7Verdict({ runs: { [BOARDING_WF]: t7Run({}) }, admission: 'failure' });
+  assert.deepEqual(verdict.lines, ['准入（kooyumi-admission-verified）未通过']);
+  assert.equal(verdict.failed, true);
+  assert.deepEqual(verdict.red, []);
+});
+
+// 表驱动：六种输入的 lines 是否为空与 failed 值与改前逐例一致（改前实测值见报告；这两项不随本次改动变）。
+test('T7 ③ 表驱动：六种输入的 lines 是否为空、failed 值改前改后一致', () => {
+  const withoutAdmission = t7Run({});
+  const cases = [
+    ['全绿', { runs: { [BOARDING_WF]: t7Run({}) } }, { empty: true, failed: false }],
+    ['某检查未完成', { runs: { [BOARDING_WF]: t7Run({ 'affected-tests': 'pending' }) } }, { empty: false, failed: false }],
+    ['某检查缺失', { runs: { [BOARDING_WF]: { ...withoutAdmission, jobs: withoutAdmission.jobs.filter(job => job.name !== 'affected-tests') } } },
+      { empty: false, failed: false }],
+    ['某检查红', { runs: { [BOARDING_WF]: t7Run({ 'affected-tests': 'failure' }) } }, { empty: false, failed: true }],
+    ['PR 草稿', { runs: { [BOARDING_WF]: t7Run({}) }, pull: { draft: true } }, { empty: false, failed: false }],
+    ['准入缺失', { runs: { [BOARDING_WF]: t7Run({}) }, admission: null }, { empty: false, failed: false }],
+  ];
+  for (const [name, input, want] of cases) {
+    const verdict = t7Verdict(input);
+    assert.equal(verdict.lines.length === 0, want.empty, `${name}：lines=${JSON.stringify(verdict.lines)}`);
+    assert.equal(verdict.failed, want.failed, `${name}：lines=${JSON.stringify(verdict.lines)}`);
+  }
+});
+
+// T5（任务 caa4e357，设计 §3.1 T5）端到端：上车门判红时 head 上的 kooyumi-train-status 写 completed/failure（boarding_failed，
+// 成员留队），重跑未完成写新的 queued“未完成”，转绿照常组批，读不全不写。运行取 clued-boarding 的第 1 / 2 次尝试
+// （runId 47323013285，#1514 现场的形状：affected-part-6 与 affected-tests 失败）。
+const T5_RUN = 47323013285;
+const t5Run = (verdicts, attempt = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber: attempt, runId: T5_RUN, runAttempt: attempt,
+  jobs: [...lightJobs('', verdicts), ...['affected-tests', 'affected-part-6'].map((name, i) => ({ name, id: 71 + i,
+    url: `https://github.com/${REPO}/actions/runs/${T5_RUN}/attempts/${attempt}/job/${71 + i}`,
+    status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }))] });
+const t5Red = { 'affected-part-6': 'failure', 'affected-tests': 'failure' };
+const t5World = () => {
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  w.boarding.get(MEMBERS[0].headSha).runs = [t5Run(t5Red)];
+  return w;
+};
+
+test('T5 ① 上车门红：head 上 kooyumi-train-status 写 completed/failure，成员仍在队，无 merge_slot_return / batch_cleanup', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = t5World();
+  const before = w.log.length;
+  await hostedTick(w, [], { status: w.statusPort });
+  const check = w.statusOf(41, MEMBERS[0].headSha);
+  assert.deepEqual([check?.status, check?.conclusion], ['completed', 'failure'], JSON.stringify(check));
+  assert.equal(check?.json.state, 'boarding_failed', JSON.stringify(check?.json));
+  assert.ok(w.queued.some(m => m.pr === 41), '成员仍在队里');
+  assert.deepEqual(w.log.slice(before).filter(action => ['merge_slot_return', 'batch_cleanup'].includes(action)), []);
+  assert.deepEqual(w.effects.returned, []);
+});
+
+test('T5 ② 判红后再来一拍内容没变：写入次数不变', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = t5World();
+  await hostedTick(w, [], { status: w.statusPort });
+  const writes = w.statusPort.writes, id = w.statusOf(41, MEMBERS[0].headSha)?.id;
+  await hostedTick(w, [], { status: w.statusPort });
+  assert.equal(w.statusPort.writes, writes, '第二拍不重写');
+  assert.equal(w.statusOf(41, MEMBERS[0].headSha)?.id, id);
+});
+
+test('T5 ③ 第 2 次尝试 affected-tests 在跑：新写一条 queued，title 含“未完成”', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = t5World();
+  await hostedTick(w, [], { status: w.statusPort });
+  const first = w.statusOf(41, MEMBERS[0].headSha);
+  w.boarding.get(MEMBERS[0].headSha).runs = [t5Run({ 'affected-part-6': 'success', 'affected-tests': 'pending' }, 2)];
+  await hostedTick(w, [], { status: w.statusPort });
+  const second = w.statusOf(41, MEMBERS[0].headSha);
+  assert.deepEqual([second?.status, second?.conclusion], ['queued', null], JSON.stringify(second));
+  assert.ok(second.id > first.id, `新写一条（POST）：${first.id} → ${second.id}`);
+  assert.match(second.output.title, /未完成/);
+});
+
+test('T5 ④ 转绿：照常组批（简报说“queued 并组批”，实际组批后状态是 in_batch，同戊′④，按实际写）', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = t5World();
+  await hostedTick(w, [], { status: w.statusPort });
+  w.boarding.get(MEMBERS[0].headSha).runs = [t5Run({}, 2)];
+  await hostedTick(w, [], { status: w.statusPort });
+  assert.deepEqual(w.effects.batches, [[41]], '转绿后组批');
+  const check = w.statusOf(41, MEMBERS[0].headSha);
+  assert.equal(check?.json.state, 'in_batch', JSON.stringify(check?.json));
+  assert.deepEqual(check?.json.members, [41]);
+});
+
+test('T5 ⑤ readChecks 读不全：不写', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = t5World();
+  await hostedTick(w, [], { status: w.statusPort });
+  const writes = w.statusPort.writes, id = w.statusOf(41, MEMBERS[0].headSha)?.id;
+  await hostedTick(w, [], { status: w.statusPort,
+    github: { ...w.github, readChecks: async () => ({ complete: false, checks: [] }) } });
+  assert.equal(w.statusPort.writes, writes, '读不全不写');
+  assert.equal(w.statusOf(41, MEMBERS[0].headSha)?.id, id);
+});
+
 // T1（PLAN-pr-to-merge-latency-20261202 §2 T1）：hostedRequeue 每一拍都执行，不再只在定时拍执行。
 // 修前红：只有定时拍补入队，非 schedule 的拍 posts 为空。
 test('T1 workflow_run 触发的一拍（非定时）也对 train_not_queued 发起准入重跑', async t => {
