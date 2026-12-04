@@ -11,11 +11,11 @@ import { refuseUnderTest } from './production-root-guard.mjs';
 import { readBounded } from './store.mjs';
 import { readSized } from './read-sized.mjs';
 import { packageGenerationOf } from './selfcheck.mjs';
-import { fetchFleetReleaseAsset, previousTransportVersion, restoreTransport, sha256File, TRANSPORT } from '../rollout/fleet/fetch.mjs';
+import { fetchFleetReleaseAsset, restoreTransport, sha256File, TRANSPORT } from '../rollout/fleet/fetch.mjs';
 import { deliveryAssetManifestName, deliveryDigests, IMAGE_STORE_TAG, NODE_ENTRY, storeAssetName } from '../rollout/fleet/delivery-assets.mjs';
 import { readTar } from '../rollout/fleet/tar.mjs';
 
-const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,88}$/;
+const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const REPO = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
 const OBSERVATION_AGE = 15 * 60_000;
 const RETRY = 60_000;
@@ -29,7 +29,7 @@ const TARGET_FIELDS = ['repository', 'version', 'grant_id', 'receipt_id', 'accep
 export const targetFingerprint = target => Object.fromEntries(TARGET_FIELDS.map(field => [field, target[field] ?? null]));
 export const matchesFleetTarget = (fingerprint, target) => !!target && TARGET_FIELDS.every(field =>
   fingerprint?.[field] === (target[field] ?? null));
-const needsSeal = target => packageGenerationOf(target.version) >= 25;
+const needsSeal = target => packageGenerationOf(target.version) >= 25n;
 const read = async (filename, limit = SMALL) => {
   try { return JSON.parse(await readBounded(filename, limit, 'FLEET_READ_REFUSED')); }
   catch { return null; }
@@ -153,9 +153,8 @@ async function downloadReinstall(root, target, dir, fetch, fetchStored, clock) {
   }
 }
 
-async function previousTars({ root, repository, version, pointer }) {
-  const previous = previousTransportVersion(version);
-  if (!previous) return [];
+// The delta base is whatever version the descriptor names (fetch.mjs checks it is older and verifies its bytes).
+async function previousTars({ root, repository, version: previous, pointer }) {
   const tar = names({ version: previous }).tar;
   const cached = await read(pointer, TRANSPORT.metaMax);
   const exists = file => fs.stat(file).then(stat => stat.isFile(), () => false);
@@ -226,9 +225,8 @@ export function companionSelfPull({ root, repository, clock = Date.now, download
         check(await fetch('SHA256SUMS', METADATA_LIMIT), 'FLEET_SUMS_MISSING');
         const sums = (await readSized(path.join(dir, 'SHA256SUMS'), METADATA_LIMIT, 'FLEET_SUMS_REFUSED')).toString('utf8');
         check(sums.split(/\r?\n/).some(line => line === `${target.archive_sha256}  ${files.tar}`), 'FLEET_SUMS_MISMATCH');
-        const baseFiles = await previousTars({ root, repository, version: target.version, pointer: basePointer });
         const restored = await restoreTransport({ repository, version: target.version, archiveSha256: target.archive_sha256,
-          dir, baseFiles, deadline, now: clock, fetchAsset: (name, file, maxBytes, stop) => fetch(name, maxBytes, file, stop) });
+          dir, baseFilesOf: baseVersion => previousTars({ root, repository, version: baseVersion, pointer: basePointer }), deadline, now: clock, fetchAsset: (name, file, maxBytes, stop) => fetch(name, maxBytes, file, stop) });
         if (!restored) {
           check(await fetch(files.tar, TRANSPORT.archiveMax), 'FLEET_ARCHIVE_MISSING');
           const valid = await sha256File(tar) === target.archive_sha256;
