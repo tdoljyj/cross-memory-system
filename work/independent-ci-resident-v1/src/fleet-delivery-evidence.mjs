@@ -2,6 +2,7 @@
 // opens the CI token, the protected connection record or a mutable install plan.
 import path from 'node:path';
 import { canonicalJson, HEX64, sha256, UUID } from './canonical.mjs';
+import { generationFromJson } from './selfcheck.mjs';
 import { readBounded } from './store.mjs';
 
 const WINDOW = 15 * 60_000;
@@ -9,8 +10,7 @@ const fields = ['linuxReady', 'linuxConsistent', 'acl', 'connectionCarry', 'oper
 const hashes = ['installReceiptSha256', 'windowsSourceSha256', 'linuxSourceSha256', 'brokerEvidenceSha256', 'linuxFactsSha256'];
 const optionalHashes = ['upgraderSha256', 'linuxToolSha256', 'supervisorSourceSha256', 'sourceRefsSha256'];
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-// Wire form of a generation: a JSON number below 10^15, or a canonical decimal string for a larger one (selfcheck.generationJson).
-const int = value => (Number.isSafeInteger(value) && value >= 1 && value < 10 ** 15) || (typeof value === 'string' && /^[1-9][0-9]{15,}$/.test(value));
+const int = value => Number.isSafeInteger(value) && value >= 1 && value < 10 ** 15;
 export const freshDeliveryTime = (time, now) => typeof time === 'string' && time.length <= 40
   && Date.parse(time) <= now && now - Date.parse(time) <= WINDOW;
 const hex = value => typeof value === 'string' && HEX64.test(value);
@@ -19,7 +19,7 @@ const time = value => typeof value === 'string' && /^[0-9T:.Z+-]{20,40}$/.test(v
 export function fleetEvidencePayload(value) {
   if (!plain(value) || value.schemaVersion !== 1 || !UUID.test(value.nodeId ?? '') ||
       !int(value.bindingGeneration) || !int(value.installGeneration) ||
-      !(value.packageGeneration === null || int(value.packageGeneration)) ||
+      !(value.packageGeneration === null || generationFromJson(value.packageGeneration) !== null) ||
       !hashes.every(key => hex(value[key])) || !time(value.brokerObservedAt) || !time(value.linuxObservedAt)) return null;
   return {
     schemaVersion: 1, nodeId: value.nodeId, bindingGeneration: value.bindingGeneration,

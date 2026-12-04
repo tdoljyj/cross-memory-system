@@ -242,6 +242,9 @@ test('代号超过 10^15：generationJson 给串、generationFromJson 往返、�
   assert.ok(payload, 'a 16-digit generation is carried as a string');
   assert.doesNotThrow(() => JSON.stringify(payload));
   assert.equal(fleetEvidencePayload({ ...evidence, packageGeneration: '37' }), null);
+  // the install counters stay plain numbers (the database seal takes only numbers): a 16-digit string is not one
+  assert.equal(fleetEvidencePayload({ ...evidence, bindingGeneration: '1000000000000000' }), null);
+  assert.equal(fleetEvidencePayload({ ...evidence, installGeneration: '1000000000000000' }), null);
 });
 
 test('代号 100 位以上：解析、比较、显示（年份原样）、reasonsOf 摘要、文件名与 resource 正则', async () => {
