@@ -142,8 +142,6 @@ import {
   INDEPENDENT_GATE_WAIT_SECONDS,
   INDEPENDENT_GATE_POLL_SECONDS,
   INDEPENDENT_GATE_WAIT_CEILING_SECONDS,
-  GITHUB_READ_RETRY_ATTEMPTS,
-  GITHUB_READ_RETRY_STATUSES,
   withGithubReadRetry,
   independentAdmissionCheck,
   checkNamesPullRequest,
@@ -166,7 +164,6 @@ import {
   workflowHasEnvironment,
   workflowSecrets,
   OWNER_REVIEW_RPC,
-  DOOR_RETRY_DELAYS_MS,
   ownerReviewDoor,
   MERGE_SLOT_CHECK_NAME,
   mergeSlotCheck,
@@ -228,6 +225,8 @@ function env(overrides = {}) {
     CLUED_CONTEXT_READ_TOKEN: "clued_bnd_test",
     GITHUB_RUN_ID: "9001",
     GITHUB_WORKSPACE: ROOT,
+    // Task 6c49037d: a passing fault of a Clued call is retried at once here (the pause is 1s, 2s otherwise).
+    CLUED_RPC_RETRY_BASE_MS: "0",
     ...overrides,
   };
 }
@@ -2962,7 +2961,7 @@ test("owner review (re-review 10, MINOR-1): the note's path names are plain and 
   assert.match(note, /, and 2 more\)$/);
 });
 
-test("owner review door (Task 2b2359da): a statement timeout (57014) is retried twice at most; other errors are not", async () => {
+test("owner review door (Task 2b2359da, 6c49037d): a passing fault (500 57014, any 5xx, 429) is retried after 1s, 2s; a 4xx is not", async () => {
   const DOOR = `POST ${PUBLIC.url}/rest/v1/rpc/${OWNER_REVIEW_RPC}`;
   const timeout = { status: 500, body: { code: "57014", message: "canceling statement due to statement timeout" } };
   const granted = { body: { status: "ok", admitted: true, grant: { grant_id: "g1" } } };
@@ -2970,19 +2969,26 @@ test("owner review door (Task 2b2359da): a statement timeout (57014) is retried 
   const ask = async (responder) => {
     const { fetchImpl, calls } = fakeFetch({ [DOOR]: responder });
     const waits = [];
-    const result = await ownerReviewDoor(fetchImpl, env(), "o/r", HEAD, ROOT, null, { sleep: async (ms) => { waits.push(ms); } });
-    return { result, doorCalls: calls.filter((c) => c.url.endsWith(OWNER_REVIEW_RPC)).length, waits };
+    const result = await ownerReviewDoor(fetchImpl, env({ CLUED_RPC_RETRY_BASE_MS: undefined }), "o/r", HEAD, ROOT, null, { sleep: async (ms) => { waits.push(ms); } });
+    const doorCalls = calls.filter((c) => c.url.endsWith(OWNER_REVIEW_RPC));
+    assert.ok(doorCalls.every((c) => JSON.stringify(c.body) === JSON.stringify(doorCalls[0].body)), "the same request each time");
+    return { result, doorCalls: doorCalls.length, waits };
   };
   let { result, doorCalls, waits } = await ask(sequence(timeout, timeout, granted));
-  assert.deepEqual([result.kind, doorCalls, waits], ["granted", 3, [...DOOR_RETRY_DELAYS_MS]]);
+  assert.deepEqual([result.kind, doorCalls, waits], ["granted", 3, [1000, 2000]]);
   ({ result, doorCalls, waits } = await ask(sequence(timeout)));
-  assert.deepEqual([result.kind, doorCalls, waits], ["transient", 3, [...DOOR_RETRY_DELAYS_MS]]);
+  assert.deepEqual([result.kind, doorCalls, waits], ["transient", 3, [1000, 2000]]);
   assert.match(result.detail, /57014/);
-  // Any other server error is not retried: it stays transient at once.
-  ({ result, doorCalls, waits } = await ask(sequence({ status: 500, body: { code: "XX000", message: "boom" } })));
-  assert.deepEqual([result.kind, doorCalls, waits], ["transient", 1, []]);
+  // Any other server error and a rate limit are passing faults too (PLAN-ci-transient-self-recover-20261205 §3.2: intended change).
+  ({ result, doorCalls, waits } = await ask(sequence({ status: 500, body: { code: "XX000", message: "boom" } }, granted)));
+  assert.deepEqual([result.kind, doorCalls, waits], ["granted", 2, [1000]]);
   ({ result, doorCalls } = await ask(sequence({ status: 503, body: null })));
-  assert.deepEqual([result.kind, doorCalls], ["transient", 1]);
+  assert.deepEqual([result.kind, doorCalls], ["transient", 3]);
+  ({ result, doorCalls } = await ask(sequence({ status: 429, body: null }, granted)));
+  assert.deepEqual([result.kind, doorCalls], ["granted", 2]);
+  // A 4xx is final at once.
+  ({ result, doorCalls, waits } = await ask(sequence({ status: 400, body: { code: "P0001", message: "refused" } }, granted)));
+  assert.deepEqual([result.kind, doorCalls, waits], ["refused", 1, []]);
   ({ result, doorCalls } = await ask(sequence(granted)));
   assert.deepEqual([result.kind, doorCalls], ["granted", 1]);
 });
@@ -3942,9 +3948,9 @@ function scriptedFetch(replies) {
 }
 const API = "https://api.test";
 
-test("github read retry: 500/502/503/504 and network errors are retried with 1s, 2s pauses; everything else is final at once", async () => {
-  assert.deepEqual([GITHUB_READ_RETRY_ATTEMPTS, GITHUB_READ_RETRY_STATUSES], [3, [500, 502, 503, 504]]);
-  for (const status of GITHUB_READ_RETRY_STATUSES) {
+test("github read retry (Task 6c49037d): 408/429/500/502/503/504 and network errors are retried with 1s, 2s pauses or Retry-After; everything else is final at once", async () => {
+  assert.deepEqual([admissionModule.TRANSIENT_RETRY_ATTEMPTS, admissionModule.TRANSIENT_STATUSES], [3, [408, 429, 500, 502, 503, 504]]);
+  for (const status of admissionModule.TRANSIENT_STATUSES) {
     const { fetchImpl, calls } = scriptedFetch([status, status, 200]);
     const budget = { spentMs: 0 };
     const slept = [];
@@ -3961,8 +3967,18 @@ test("github read retry: 500/502/503/504 and network errors are retried with 1s,
   assert.equal(calls.length, 3);
   ({ fetchImpl, calls } = scriptedFetch([new TypeError("fetch failed"), 200]));
   assert.equal((await withGithubReadRetry(fetchImpl, { GITHUB_API_URL: API }, { sleep: async () => {} })(`${API}/repos/o/r/x`)).status, 200);
-  // 4xx (rate limit, permission, missing), 599 and success are never repeated.
-  for (const status of [200, 304, 400, 401, 403, 404, 422, 429, 501, 599]) {
+  // A 429 or 503 that names Retry-After (RFC 9110 §10.2.3, seconds or an HTTP date; a date passed waits 0) waits that long instead.
+  for (const [status, value, ms] of [[429, "7", 7000], [503, "0", 0], [503, "Wed, 21 Oct 2015 07:28:00 GMT", 0]]) {
+    const header = { ...retryReply(status), headers: { get: (name) => (name.toLowerCase() === "retry-after" ? value : null) } };
+    ({ fetchImpl, calls } = scriptedFetch([header, 200]));
+    const slept = [];
+    const budget = { spentMs: 0 };
+    assert.equal((await withGithubReadRetry(fetchImpl, { GITHUB_API_URL: API }, { sleep: async (pause) => { slept.push(pause); }, budget })(`${API}/repos/o/r/x`)).status, 200);
+    assert.equal(calls.length, 2);
+    assert.deepEqual([slept, budget.spentMs], [[ms], ms], `${status} ${value}`);
+  }
+  // Other 4xx (permission, missing), 599 and success are never repeated.
+  for (const status of [200, 304, 400, 401, 403, 404, 422, 501, 599]) {
     ({ fetchImpl, calls } = scriptedFetch([status, 200]));
     const slept = [];
     assert.equal((await withGithubReadRetry(fetchImpl, { GITHUB_API_URL: API }, { sleep: async (ms) => { slept.push(ms); } })(`${API}/repos/o/r/x`)).status, status);
@@ -4001,10 +4017,13 @@ test("independent gate: a transient 502 is retried inside the wait budget; an ou
   };
   result = await independentGate(flakyEmpty);
   assert.deepEqual([result.outcome.verdict, result.slept.reduce((sum, ms) => sum + ms, 0), result.slept[0]], ["ADMISSION_PENDING", 600000, 1000]);
-  // A 4xx is never retried.
+  // A 4xx other than 429 is never retried (Task 6c49037d: a 429 is a passing fault, retried like a 5xx).
   let reads = 0;
-  await assert.rejects(independentGate((call) => { if (call.url.includes("check_name=kooyumi-work-admission")) reads += 1; return { status: 429, body: {} }; }), /returned 429/);
+  await assert.rejects(independentGate((call) => { if (call.url.includes("check_name=kooyumi-work-admission")) reads += 1; return { status: 403, body: {} }; }), /returned 403/);
   assert.equal(reads, 1);
+  reads = 0;
+  await assert.rejects(independentGate((call) => { if (call.url.includes("check_name=kooyumi-work-admission")) reads += 1; return { status: 429, body: {} }; }), /returned 429/);
+  assert.equal(reads, 3);
   // The outage outlasts the three attempts: the gate throws (main reports ERROR).
   reads = 0;
   const outage = (call) => { if (call.url.includes("check_name=kooyumi-work-admission")) reads += 1; return { status: 502, body: {} }; };
@@ -5693,4 +5712,135 @@ test("N6 hosted admission: a new mode generation judges each in-flight head of t
   const moved = modeWorld({ mode: modeReply({ rejudge: [{ pr_number: 461, head_sha: "9".repeat(40) }] }), heads });
   const stale = await moved.run();
   assert.deepEqual([stale.rejudged.map((entry) => entry.done), moved.admissions().length, moved.settled], [["stale"], 1, ["9".repeat(40)]]);
+});
+
+// --- Task 6c49037d (PLAN-ci-transient-self-recover-20261205 §3, §4): one bounded retry of a passing fault (network, 408, 429,
+// 500, 502, 503, 504) for the Clued calls whose server side is idempotent, the request body sent again unchanged.
+// Before: T1-T6 red (one transient answer is an ERROR, a REJECTED or no check); T7 green before and after.
+
+// A sequence of answers, the last one repeated; an Error is thrown as a fetch failure.
+const answers = (...list) => { let n = 0; return () => { const next = list[Math.min(n++, list.length - 1)]; if (next instanceof Error) throw next; return next; }; };
+const resolveAnswers = (...list) => {
+  const next = answers(...list);
+  return (call) => { const value = next(call); return value === "binding" ? { body: bindingPayload(call.body.p_input) } : value; };
+};
+const verifyCalls = (calls, action) => calls.filter((c) => c.url === RPC_URL && (c.body?.p_input?.action ?? null) === action);
+
+async function transientMain(script) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clued-transient-"));
+  const eventPath = path.join(dir, "event.json");
+  fs.writeFileSync(eventPath, JSON.stringify(withClaim()));
+  const pull = { [PULL]: { body: freshPull({ head: { sha: HEAD, repo: { full_name: "o/r" } } }) } };
+  const { fetchImpl, calls } = fakeFetch({ [FILES]: files, ...pull, [COMPARE]: { body: { status: "ahead" } },
+    [RUNS]: { body: { workflow_runs: [] } }, ...script });
+  const errors = [];
+  const original = console.error;
+  const originalLog = console.log;
+  let code;
+  try {
+    console.error = (text) => { errors.push(String(text)); };
+    console.log = () => {};
+    code = await main(["--mode", "required"], { ...env(), GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: eventPath,
+      GITHUB_OUTPUT: path.join(dir, "o"), GITHUB_STEP_SUMMARY: path.join(dir, "s") }, fetchImpl);
+  } finally { console.error = original; console.log = originalLog; }
+  const out = fs.readFileSync(path.join(dir, "o"), "utf8");
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { code, out, calls, errors };
+}
+const admittedOut = (result) => [result.code, /^admitted=true$/m.test(result.out), /^verdict=ADMITTED$/m.exec(result.out)?.[0] ?? result.out];
+
+test("T1 transient: resolve_pr_claim answers 503 once, then the binding; the same request is sent again and the head is ADMITTED", async () => {
+  const result = await transientMain({ [`${VERIFY}#resolve_pr_claim`]: resolveAnswers({ status: 503, body: null }, "binding"), [VERIFY]: { body: admittedPayload } });
+  assert.deepEqual(admittedOut(result), [0, true, "verdict=ADMITTED"], result.errors.join("\n"));
+  const resolves = verifyCalls(result.calls, "resolve_pr_claim");
+  assert.equal(resolves.length, 2);
+  assert.deepEqual(resolves[1].body, resolves[0].body, "the body is sent again unchanged");
+  assert.ok(result.errors.includes("::notice title=transient-retry::clued_work_verify_v1 resolve_pr_claim HTTP 503 → 第 2 次成功"), result.errors.join("\n"));
+});
+
+test("T2 transient: resolve_pr_claim fails on the network once (fetch failed), then the head is ADMITTED", async () => {
+  const result = await transientMain({ [`${VERIFY}#resolve_pr_claim`]: resolveAnswers(new TypeError("fetch failed"), "binding"), [VERIFY]: { body: admittedPayload } });
+  assert.deepEqual(admittedOut(result), [0, true, "verdict=ADMITTED"], result.errors.join("\n"));
+  assert.equal(verifyCalls(result.calls, "resolve_pr_claim").length, 2);
+});
+
+test("T3 transient: the head verification answers 500 57014 (statement timeout) once, then the head is ADMITTED", async () => {
+  const result = await transientMain({ [VERIFY]: answers({ status: 500, body: { code: "57014", message: "canceling statement due to statement timeout" } },
+    { body: admittedPayload }) });
+  assert.deepEqual(admittedOut(result), [0, true, "verdict=ADMITTED"], result.errors.join("\n"));
+  assert.equal(verifyCalls(result.calls, null).length, 2);
+});
+
+test("T4 transient: carry_main_merge answers 502 once; the carry is asked again and the head is ADMITTED, not REJECTED head_not_authorized", async () => {
+  const from = "e".repeat(40);
+  const notAuthorized = (call) => ({ body: bindingPayload(call.body.p_input, { binding_status: "head_not_authorized", head_authorization_id: null }) });
+  let carried = false;
+  const carry = answers({ status: 502, body: null }, { body: { status: "committed", replayed: false } });
+  const mergeCheck = { id: 301, name: "kooyumi-main-merge", app: { id: ADMISSION_APP_ID }, head_sha: HEAD, status: "completed", conclusion: "success",
+    external_id: admissionModule.mainMergeExternalId({ pr: 452, from, main: TIP }) };
+  const result = await transientMain({
+    [`GET https://api.test/repos/o/r/commits/${HEAD}/check-runs?check_name=kooyumi-main-merge`]: { body: { check_runs: [mergeCheck] } },
+    [`GET https://api.test/repos/o/r/commits/${from}/check-runs?check_name=kooyumi-main-merge`]: { body: { check_runs: [] } },
+    [`GET https://api.test/repos/o/r/commits/${HEAD}`]: { body: { sha: HEAD, parents: [{ sha: from }, { sha: TIP }] } },
+    [`${VERIFY}#resolve_pr_claim`]: (call) => (carried ? { body: bindingPayload(call.body.p_input) } : notAuthorized(call)),
+    [VERIFY]: (call) => {
+      if (call.body.p_input.action !== "carry_main_merge") return { body: admittedPayload };
+      const answer = carry();
+      if (answer.status === undefined) carried = true;
+      return answer;
+    },
+  });
+  assert.deepEqual(admittedOut(result), [0, true, "verdict=ADMITTED"], result.out);
+  const carries = verifyCalls(result.calls, "carry_main_merge");
+  assert.equal(carries.length, 2);
+  assert.deepEqual(carries[1].body, carries[0].body);
+});
+
+test("T5 transient: publication_begin answers 503 once; the check is posted and both requests carry the same publication_key", async () => {
+  const environment = env({ CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: appKeyPem() });
+  const publicationId = "00000000-0000-4000-8000-000000000777";
+  const begin = answers({ status: 503, body: null }, { body: { status: "ok", verdict: "ADMITTED", publication_required: true,
+    publication_id: publicationId, scope: "global", receipt_id: "00000000-0000-4000-8000-000000000778", execution_epoch: 1 } });
+  const { fetchImpl, calls } = fakeFetch({
+    [FILES]: files, [PULL]: { body: freshPull({ head: { sha: HEAD, repo: { full_name: "o/r" } } }) },
+    [VERIFY]: (call) => (call.body.p_input.action === "publication_begin" ? begin()
+      : call.body.p_input.action === "publication_finish" ? { body: { status: "committed", must_revoke: false } } : { status: 400, body: { code: "P0001" } }),
+    "GET https://api.test/repos/o/r/installation": { body: { id: 99 } },
+    "POST https://api.test/app/installations/99/access_tokens": { body: { token: "ghs_app" } },
+    "POST https://api.test/repos/o/r/check-runs": { body: { id: 5 } },
+  });
+  const original = console.error;
+  let posted;
+  try {
+    console.error = () => {};
+    posted = await postAppCheckCore({ env: environment, fetchImpl, headSha: HEAD, success: true, title: "ADMITTED", summary: "fixture", prNumber: 452 });
+  } finally { console.error = original; }
+  assert.deepEqual([posted.posted, posted.conclusion, posted.error], [true, "success", undefined]);
+  const begins = verifyCalls(calls, "publication_begin");
+  assert.equal(begins.length, 2);
+  assert.equal(begins[1].body.p_input.publication_key, begins[0].body.p_input.publication_key);
+  assert.equal(verifyCalls(calls, "publication_finish").length, 1);
+  assert.equal(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).length, 1);
+});
+
+test("T6 transient: 503 three times is an ERROR that names HTTP 503; resolve_pr_claim is asked exactly three times", async () => {
+  const result = await transientMain({ [`${VERIFY}#resolve_pr_claim`]: { status: 503, body: null }, [VERIFY]: { body: admittedPayload } });
+  assert.equal(result.code, 1);
+  assert.match(result.out, /^verdict=ERROR$/m);
+  assert.equal(verifyCalls(result.calls, "resolve_pr_claim").length, 3);
+  const annotation = result.errors.find((line) => line.startsWith("::error title=kooyumi-work-admission::"));
+  assert.match(annotation ?? "", /pr_binding_transport_refused \(HTTP 503/);
+});
+
+test("T7 guard: a 400 with a PostgREST code and a rejected envelope are final at once, asked once", async () => {
+  for (const answer of [{ status: 400, body: { code: "P0001", message: "binding_not_found" } }, { body: { status: "rejected", error_code: "work_claim_id_invalid" } }]) {
+    const result = await transientMain({ [`${VERIFY}#resolve_pr_claim`]: answer, [VERIFY]: { body: admittedPayload } });
+    assert.equal(result.code, 1, JSON.stringify(answer));
+    assert.equal(verifyCalls(result.calls, "resolve_pr_claim").length, 1, JSON.stringify(answer));
+    assert.ok(!result.errors.some((line) => line.includes("transient-retry")));
+  }
+  // An action without server-side replay evidence is never repeated (the admission mode read: PLAN §6, no server definition found).
+  const { fetchImpl, calls } = fakeFetch({ [VERIFY]: { status: 503, body: null } });
+  const reply = await admissionModule.cluedRpc(fetchImpl, env(), ROOT, "clued_work_verify_v1", { action: "admission_mode", scope: "global" });
+  assert.deepEqual([reply.status, calls.length], [503, 1]);
 });

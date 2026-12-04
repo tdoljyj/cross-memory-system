@@ -8,21 +8,22 @@
 // 修前 R1～R4 红，其余绿。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { APP_CHECK_NAME } from './clued-work-admission.mjs';
+import { APP_CHECK_NAME, MAIN_MERGE_CHECK } from './clued-work-admission.mjs';
 import { HOSTED_EXECUTOR_APP_ID, hostedRequeue } from './clued-train-hosted.mjs';
 
 const NOW = Date.parse('2026-12-03T06:00:00.000Z');
 const ago = minutes => new Date(NOW - minutes * 60_000).toISOString();
 
-// pr 选项：draft、summary、conclusion、runs（admission 工作流运行列表）、status（重跑回复状态码）。
-async function run({ draft = false, summary = 'train_not_queued', conclusion = 'failure', runs, status = 201 }) {
+// pr 选项：draft、summary、title、conclusion、noCheck（head 上没有 App 准入检查）、runs（admission 工作流运行列表）、status（重跑回复状态码）。
+async function run({ draft = false, summary = 'train_not_queued', title = 'REJECTED [normal · code · reruns 1]', conclusion = 'failure', noCheck = false, runs, status = 201 }) {
   const posts = [], logs = [];
   const actions = {
     async getJson(route) {
       if (route.startsWith('/pulls?')) return [{ number: 7, draft, head: { sha: 'a'.repeat(40) } }];
+      if (route.includes(`/check-runs?check_name=${MAIN_MERGE_CHECK}`)) return { check_runs: [] };
       if (route.includes('/check-runs?')) {
         assert.ok(route.includes(`check_name=${APP_CHECK_NAME}`));
-        return { check_runs: [{ id: 1, app: { id: HOSTED_EXECUTOR_APP_ID }, conclusion, output: { summary, text: '' } }] };
+        return { check_runs: noCheck ? [] : [{ id: 1, app: { id: HOSTED_EXECUTOR_APP_ID }, conclusion, output: { title, summary, text: '' } }] };
       }
       if (route.includes('/clued-work-admission.yml/runs?')) return { workflow_runs: runs };
       throw new Error(`unexpected route ${route}`);
@@ -76,4 +77,26 @@ test('G6 a run still in progress or with no updated_at is not re-run and does no
   const { posts, logs } = await run({ runs: [attempt(4, 0, { updated_at: undefined })] });
   assert.deepEqual(posts, []);
   assert.deepEqual(logs, []);
+});
+
+// Task 6c49037d（PLAN-ci-transient-self-recover-20261205 §3.4）：准入出错（瞬时错误用尽）也由列车按同一退避重跑；
+// REJECTED、RERUN_REFUSED 是确定性判定，照旧不重跑。修前 T8、T9 红；G7 修前修后都绿。
+const FIXED = 'kooyumi-work-admission did not admit this head (run 47420839392).';
+test('T8 newest admission check failed with title ERROR (fixed summary, no train_not_queued) and attempt 1 has ended: re-run', async () => {
+  assert.deepEqual((await run({ title: 'ERROR [normal · code · reruns 1]', summary: FIXED, runs: [attempt(1, 0)] })).posts, RERUN);
+  assert.deepEqual((await run({ title: 'ERROR', summary: FIXED, runs: [attempt(3, 11)] })).posts, RERUN);
+  assert.deepEqual((await run({ title: 'ERROR', summary: FIXED, runs: [attempt(3, 9)] })).posts, [], 'the backoff still holds');
+});
+test('T9 no App admission check on the head and the newest non-skipped admission run failed: re-run', async () => {
+  assert.deepEqual((await run({ noCheck: true, runs: [attempt(1, 0)] })).posts, RERUN);
+  const skipped = { id: 200, status: 'completed', conclusion: 'skipped', run_attempt: 1, updated_at: ago(0) };
+  assert.deepEqual((await run({ noCheck: true, runs: [attempt(2, 0), skipped] })).posts, RERUN);
+});
+test('G7 REJECTED or RERUN_REFUSED with a fixed summary, a missing check over a green or running run, or no run: no re-run', async () => {
+  for (const title of ['REJECTED [normal · code · reruns 1]', 'RERUN_REFUSED [normal · code · reruns 1]'])
+    assert.deepEqual((await run({ title, summary: FIXED, runs: [attempt(1, 0)] })).posts, [], title);
+  assert.deepEqual((await run({ noCheck: true, runs: [attempt(1, 0, { conclusion: 'success' })] })).posts, []);
+  assert.deepEqual((await run({ noCheck: true, runs: [attempt(1, 0, { status: 'in_progress', conclusion: null })] })).posts, []);
+  assert.deepEqual((await run({ noCheck: true, runs: [] })).posts, []);
+  assert.deepEqual((await run({ title: 'ERROR', summary: FIXED, conclusion: 'success', runs: [attempt(1, 0)] })).posts, []);
 });
