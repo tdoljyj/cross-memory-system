@@ -166,7 +166,7 @@ async function installed(t, { legacy = false, local = 1, changedWindows = false,
 test('旧包重装后的本机计数为 1，状态、自检及文本显示同一个第 23 代', async t => {
   const { root, view, label } = await installed(t);
   assert.equal(view.localInstallGeneration, 1);
-  assert.deepEqual(parseVersions(view).installedPackage, { ...installedPackage, status: 'verified', display: '第 23 代', observedAt: at });
+  assert.deepEqual(parseVersions(view).installedPackage, { ...installedPackage, status: 'verified', display: 'g000023', observedAt: at });
   assert.equal(view.selfcheck.installedPackage.status, 'verified');
   const status = new StatusBoard({ clock: () => now });
   status.setVersions(view);
@@ -175,7 +175,7 @@ test('旧包重装后的本机计数为 1，状态、自检及文本显示同一
   assert.equal((await readStatus(root)).versions.installedPackage.packageGeneration, 23);
   assert.equal(Object.hasOwn(JSON.parse(await fs.readFile(file, 'utf8')).versions, 'generation'), false);
   assert.deepEqual((await label()).trimEnd().split(/\r?\n/), [
-    '第 23 代', `Tag: ${installedPackage.releaseTag}`, `Commit: ${installedPackage.commit}`, `Source: ${installedPackage.ciSourceManifestSha256}`,
+    'g000023', `Tag: ${installedPackage.releaseTag}`, `Commit: ${installedPackage.commit}`, `Source: ${installedPackage.ciSourceManifestSha256}`,
   ]);
 });
 
@@ -196,13 +196,16 @@ test('旧包的本机计数 23 只显示为本机计数', async t => {
   assert.equal((await label()).trim(), '未标注');
 });
 
-test('Windows 安装回执与启动器回读使用同一已校验的包身份', { skip: process.platform !== 'win32' }, async t => {
+const stamped = version => ({ ...installedPackage, version, releaseTag: `fleet-node-${version}`,
+  packageGeneration: BigInt(version.slice(1)) < 10n ** 15n ? Number(version.slice(1)) : version.slice(1) });
+for (const pkg of [installedPackage, stamped('g20261205000900'), stamped('g1000000101000000'), stamped(`g1${'0'.repeat(90)}0101000000`)]) {
+test('Windows 安装回执与启动器回读使用同一已校验的包身份 ' + pkg.version, { skip: process.platform !== 'win32' }, async t => {
   const root = await tempRoot(t);
   for (const dir of ['install', 'config', 'upgrade']) await fs.mkdir(path.join(root, dir));
   const ps = value => `'${String(value).replaceAll("'", "''")}'`;
   const installer = fileURLToPath(new URL('../../windows/install-resident.ps1', import.meta.url));
   const template = fileURLToPath(new URL('../../reinstall/launcher/template.ps1', import.meta.url));
-  const identityB64 = Buffer.from(JSON.stringify(installedPackage)).toString('base64');
+  const identityB64 = Buffer.from(JSON.stringify(pkg)).toString('base64');
   const script = [
     "$ErrorActionPreference = 'Stop'; Set-StrictMode -Version 2.0",
     "[void][Reflection.Assembly]::Load('System.Web.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')",
@@ -219,7 +222,7 @@ test('Windows 安装回执与启动器回读使用同一已校验的包身份', 
     `Load-Functions ${ps(installer)} @('Write-New','Sha256File','Read-InstalledPackageIdentity','Write-ResidentInstallReceipt') | ForEach-Object { . ([scriptblock]::Create($_)) }`,
     `Load-Functions ${ps(template)} @('Parse-Json','Get-Key','Sha256Bytes','Read-FleetInstalledPackage') | ForEach-Object { . ([scriptblock]::Create($_)) }`,
     `$ResidentRoot = ${ps(root)}; $PackageManifestSha256 = ${ps(hash('e'))}; $FleetInstalledPackageB64 = ${ps(identityB64)}`,
-    `$pkg = @{ ciSourceManifestSha256 = ${ps(installedPackage.ciSourceManifestSha256)}; linux = @{sourceV2 = @{commit = ${ps(source.commit)}}} }`,
+    `$pkg = @{ ciSourceManifestSha256 = ${ps(pkg.ciSourceManifestSha256)}; linux = @{sourceV2 = @{commit = ${ps(source.commit)}}} }`,
     '$identity = Read-InstalledPackageIdentity $FleetInstalledPackageB64 $pkg',
     '$receipt = [ordered]@{ generation = 1; packageManifestSha256 = $PackageManifestSha256 }',
     '$digest = Write-ResidentInstallReceipt $ResidentRoot $receipt $identity $PackageManifestSha256',
@@ -234,9 +237,10 @@ test('Windows 安装回执与启动器回读使用同一已校验的包身份', 
     { encoding: 'utf8', windowsHide: true });
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout), { identity: installedPackage, changed: null });
-  assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'install', 'install-receipt.json'), 'utf8')).installedPackage, installedPackage);
+  assert.deepEqual(JSON.parse(run.stdout), { identity: pkg, changed: null });
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'install', 'install-receipt.json'), 'utf8')).installedPackage, pkg);
 });
+}
 
 for (const version of ['g000023', 'g000024']) {
   test('通用升级以同一操作、双端与接受证据显示 ' + version, async t => {
@@ -287,7 +291,7 @@ for (const version of ['g000023', 'g000024']) {
     board.setVersions(view);
     await new StatusFile(path.join(root, 'state', 'status.json')).write(board.snapshot());
     assert.equal((await readStatus(root)).versions.installedPackage.packageGeneration, identity.packageGeneration);
-    assert.equal((await label()).split('\r\n')[0], '第 ' + identity.packageGeneration + ' 代');
+    assert.equal((await label()).split('\r\n')[0], identity.version);
     await write('config/installed-package.json', { installedPackage, packageManifestSha256: hash('0'), installReceiptSha256: hash('1') });
     assert.equal((await refresh()).installedPackage.packageGeneration, identity.packageGeneration);
     const realOpen = fs.open.bind(fs);

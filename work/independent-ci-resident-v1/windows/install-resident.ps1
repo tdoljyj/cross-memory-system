@@ -1352,9 +1352,9 @@ function Read-InstalledPackageIdentity([string]$encoded, $pkg) {
     $p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)) | ConvertFrom-Json
     $keys = @($p.PSObject.Properties.Name | Sort-Object) -join ','
     if ($keys -cne 'archiveSha256,ciSourceManifestSha256,commit,packageGeneration,releaseTag,version' -or
-        $p.version -isnot [string] -or $p.version -cnotmatch '^g([0-9]{6})\z' -or
-        ($p.packageGeneration -isnot [int] -and $p.packageGeneration -isnot [long]) -or
-        $p.packageGeneration -lt 23 -or $p.packageGeneration -ne [int]$p.version.Substring(1) -or
+        $p.version -isnot [string] -or $p.version -cnotmatch '^g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])\z' -or
+        -not (($p.packageGeneration -is [int] -or $p.packageGeneration -is [long]) -or ($p.packageGeneration -is [string] -and $p.packageGeneration -cmatch '^[1-9][0-9]{15,}\z')) -or
+        ($p.packageGeneration -isnot [string] -and $p.packageGeneration -lt 23) -or ([string]$p.packageGeneration) -cne $p.version.Substring(1).TrimStart('0') -or
         $p.releaseTag -cne ('fleet-node-' + $p.version) -or $p.archiveSha256 -cnotmatch '^[0-9a-f]{64}\z' -or
         $p.commit -cnotmatch '^[0-9a-f]{40}\z' -or $p.commit -cne $pkg.linux.sourceV2.commit -or
         $p.ciSourceManifestSha256 -cne $pkg.ciSourceManifestSha256) { throw 'identity' }

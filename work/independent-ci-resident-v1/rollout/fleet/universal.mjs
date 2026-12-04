@@ -36,7 +36,7 @@ export const UNIVERSAL_CONTRACT = 'clued.independent-ci.fleet-universal/1';
 export const RELEASE_CONTRACT = 'clued.independent-ci.fleet-node-release/1';
 export const MANIFEST_NAME = 'universal-manifest.json';
 export const BUNDLE_NAME = 'bundle/accepted.bundle';
-export const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,88}$/;   // the server's version shape, short enough for the tag fleet-node-<v>
+export const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;   // the server's version shape
 export const tagOf = v => `fleet-node-${v}`;
 export const TREE_PREFIXES = Object.freeze(['src/', 'tools/', 'windows/', 'linux/', 'upgrader/src/', 'config/', 'rollout/fleet/',
   'reinstall/launcher/', 'reinstall/linux/', 'reinstall/tools/'].map(p => `${RESIDENT}/${p}`));
