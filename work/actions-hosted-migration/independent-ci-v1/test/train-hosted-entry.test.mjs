@@ -483,7 +483,8 @@ test('戊′ ① head 上 gitleaks 红、准入绿：不进批（块 C：不写 
   assert.deepEqual([...w.comments.keys()], [], '块 C：上车门不写 PR 评论');
 });
 
-// 块 C（修前必红）：上车门缺项只写进 head 上的 kooyumi-train-status（boarding_wait），不写 PR 评论。
+// 块 C（修前必红）：上车门缺项只写进 head 上的 kooyumi-train-status，不写 PR 评论。caa4e357：确定性红（两项都未通过）写
+// boarding_failed（completed/failure，仍在队），不再写 boarding_wait。
 test('戊′ ② 同时缺两项：两项一次列全在 kooyumi-train-status 里、不写评论，队首留在队里（E2：不退队）', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
@@ -492,7 +493,7 @@ test('戊′ ② 同时缺两项：两项一次列全在 kooyumi-train-status �
   assert.deepEqual(w.effects.batches, []);
   assert.deepEqual(w.effects.returned, [], 'E2：不调用 returnMember');
   const gate = w.statusOf(41, MEMBERS[0].headSha);
-  assert.deepEqual([gate?.status, gate?.json.state], ['queued', 'boarding_wait'], JSON.stringify(gate));
+  assert.deepEqual([gate?.status, gate?.conclusion, gate?.json.state], ['completed', 'failure', 'boarding_failed'], JSON.stringify(gate));
   assert.match(gate.output.title, /gitleaks 未通过/);
   assert.match(gate.output.title, /trivy 未通过/);
   assert.doesNotMatch(gate.output.title, /contract-placement/);
@@ -2204,15 +2205,16 @@ test('V1 ⑥ 合成冲突退回：不写评论（块 C），head 上 released �
   assert.match(check.json.next, /合入 main 后推新提交/);
 });
 
-test('V1 上车门未过：队首 boarding_wait 一次列全缺项，另一成员 in_batch', async t => {
+// caa4e357：队首这一拍是确定性红（gitleaks 未通过）＋一项未完成，写 boarding_failed 并一次列全缺项（不是 boarding_wait）。
+test('V1 上车门红：队首 boarding_failed 一次列全缺项，另一成员 in_batch', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const [a, b] = MEMBERS;
   const w = world({ app: EXECUTOR });
   w.boarding.get(a.headSha).runs = [boardingRun({ gitleaks: 'failure', trivy: 'pending' })];
   await hostedTick(w, [], V1(w));
   const gate = w.statusOf(a.pr, a.headSha);
-  assert.deepEqual([gate?.status, gate?.json.state], ['queued', 'boarding_wait'], JSON.stringify(gate));
-  assert.match(gate.output.title, /等上车门：缺 .*gitleaks 未通过.*trivy 未完成/);
+  assert.deepEqual([gate?.status, gate?.json.state], ['completed', 'boarding_failed'], JSON.stringify(gate));
+  assert.match(gate.output.title, /上车门红（仍在队）：.*gitleaks 未通过.*trivy 未完成/);
   assert.equal(w.statusOf(b.pr, b.headSha)?.json.state, 'in_batch');
 });
 
@@ -2324,7 +2326,7 @@ test('V1 返修 R2 等上车门的成员：每拍 runUrl 不同，内容没变�
   const beat = n => ({ status: w.statusPort, runUrl: `https://github.com/${REPO}/actions/runs/${800 + n}/attempts/1` });
   await hostedTick(w, [], beat(1));
   const first = w.statusOf(a.pr, a.headSha);
-  assert.equal(first?.json.state, 'boarding_wait', JSON.stringify(first));
+  assert.equal(first?.json.state, 'boarding_failed', JSON.stringify(first));
   const writes = w.statusPort.writes;
   await hostedTick(w, [], beat(2));
   await hostedTick(w, [], beat(3));
