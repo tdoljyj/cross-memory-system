@@ -419,17 +419,18 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
     }
   } } : t;
   // 托管兜底（PLAN-train-hosted-fallback-20261205 2.2、2.4）：落点在推 S 前判（在班名单取本拍打开通道时 role_probe 带回的 fleet）；
-  // 被拒只看本批：本批暂存引用是 staging-hosted，且 S 在这条分支上的运行里有作业没被接走就结束。只在定时拍作废重组；同一个 S
-  // 本拍已作废过一次就不再作废（重组出同一个 S、没有新运行，再判还是被拒），停放到下一个定时拍。本拍的判定（读不到为 null）进报告。
+  // 被拒只看本批：本批暂存引用是 staging-hosted，且 S 在这条分支上的运行里有作业没被接走就结束。只在定时拍作废重组，且一拍最多
+  // 作废一次（按拍记，不按 S 记：每次重组 S 都是新 sha——GitHub 建合并提交带时间戳——按 S 记会每步作废一个新 S′ 直到步数上限），
+  // 之后停放到下一个定时拍。本拍的判定（读不到为 null）进报告。
   // 节点掉线（PLAN-train-node-offline-park-20261205 2.2）：本批引用是 staging（缺省）时，同一个端口判“作业排在没有合格 runner 的
   // 节点组上”（unservedNodeJobs），或有作业没被接走就结束（neverPickedUp）；判中停放 node_runners_missing，并带上有排队作业的运行
   // （strandedRuns，作废后撤掉）。仓库公开（含读不到）时什么都不读；任何一处读不到都当“没被拒”。
   const stagingRoute = reader && typeof reader.stagingRoute === 'function' ? () => reader.stagingRoute(t?.fleet ?? null) : null;
-  const refusedThisBeat = new Set();
+  let refusedThisBeat = false;
   let hostedJudged = false, hostedVerdict = null;
-  const refusal = (testSha, park, extra = {}) => {
-    const retry = event === 'schedule' && !refusedThisBeat.has(testSha);
-    if (retry) refusedThisBeat.add(testSha);
+  const refusal = (park, extra = {}) => {
+    const retry = event === 'schedule' && !refusedThisBeat;
+    if (retry) refusedThisBeat = true;
     return { refused: true, retry, park, ...extra };
   };
   const hostedRefused = async batch => {
@@ -439,7 +440,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
       const runs = await stagingRuns(actions, batch.testSha, BEAT_STAGING_HOSTED);
       hostedJudged = true;
       hostedVerdict = runs ? runs.some(run => run.jobs.some(neverPickedUp)) : null;
-      return hostedVerdict === true ? refusal(batch.testSha, 'hosted_refused') : { refused: false };
+      return hostedVerdict === true ? refusal('hosted_refused') : { refused: false };
     }
     if (stagingRef !== NODE_STAGING_REF || !reader || typeof reader.qualified !== 'function') return { refused: false };
     const seen = await reader.visibility();
@@ -450,7 +451,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
     if (!runs) return { refused: false };
     const strandedRuns = runs.filter(run => unservedNodeJobs({ jobs: run.jobs, qualified }).length > 0).map(run => run.id);
     if (!strandedRuns.length && !runs.some(run => run.jobs.some(neverPickedUp))) return { refused: false };
-    return refusal(batch.testSha, 'node_runners_missing', { strandedRuns });
+    return refusal('node_runners_missing', { strandedRuns });
   };
   // 被拒作废后撤掉旧 S 上还在排的运行（节点回来先接旧活、同 sha 并发组排队）。辅助：出错只是“不做”。
   const releaseStranded = async refused => {
