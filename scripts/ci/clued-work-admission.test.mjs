@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 import * as admissionModule from './clued-work-admission.mjs';
 import { createFullAdmissionPortV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/full-admission-v2.mjs';
 import { makeJobV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
+import { withReadRetry } from '../../work/actions-hosted-migration/independent-ci-v1/src/read-retry.mjs';
+import { nativeReadPost } from '../../work/actions-hosted-migration/independent-ci-v1/src/resident-v2/entry-runtime.mjs';
 
 test('train v2 carries only a main merge attested on the exact head and rooted at the exact main parent', async () => {
   const repository = 'tdoljyj/cross-memory-system';
@@ -5844,4 +5846,19 @@ test("T7 guard: a 400 with a PostgREST code and a rejected envelope are final at
   const { fetchImpl, calls } = fakeFetch({ [VERIFY]: { status: 503, body: null } });
   const reply = await admissionModule.cluedRpc(fetchImpl, env(), ROOT, "clued_work_verify_v1", { action: "admission_mode", scope: "global" });
   assert.deepEqual([reply.status, calls.length], [503, 1]);
+});
+
+// Review of Task 6c49037d: on the resident node the head verification (no action) is also a read the controller's own withReadRetry
+// repeats (nativeReadPost). The shared retry is the one bounded retry: every request it sends tells the outer wrapper not to repeat
+// it (the existing Symbol.for("clued-read-request-no-retry")), so a head that answers 503 throughout is asked three times, not 3 x 5.
+test("6c49037d single layer: cluedRpc under the node's withReadRetry asks a head verification that answers 503 exactly three times", async () => {
+  const { url: base } = admissionModule.resolvePublicSupabaseConfig(env(), ROOT);
+  let calls = 0;
+  const outerSleeps = [];
+  const outer = withReadRetry(async () => { calls += 1; return new Response("{}", { status: 503 }); },
+    { sleep: async (ms) => { outerSleeps.push(ms); }, readPost: nativeReadPost(base) });
+  // The controller's commandFetch spreads the options before it calls the wrapper; the marker must survive that.
+  const commandFetch = (url, opts) => outer(url, { ...opts });
+  const reply = await admissionModule.cluedRpc(commandFetch, env(), ROOT, "clued_work_verify_v1", { scope: "global", claim_id: "c" });
+  assert.deepEqual([reply.status, calls, outerSleeps], [503, 3, []]);
 });
