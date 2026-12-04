@@ -478,13 +478,14 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # 失败同样判停（was 38f02eb5… / 控制段不变 / 92a8235d…）。PLAN-migrate-env-secret-20261201 §2：调用方按同名多传两枚
  # 环境凭据，被调方 workflow_call 声明三枚（was 607f24f1… / efd5a834… / release 作业不变）。
  # Task 788c2598 PR-2：发布预检不再屏蔽失败（was 2911f204… / 控制段不变 / 57ffb1d8…）。
+ # Task d8cca54f PR-2：fleet_version 不再限 89 字符（was 9d98fff4… / 控制段不变 / f4a7b478…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': '9d98fff4ea7322864ece4e798f8e2930ed033834dddd8b323b53a20de798fe84',
+                                       'workflow_sha256': 'ab949c007e8bd0515004e89ccccc6e40dc867a3b6cd229a1aea7ae5b178ff5a4',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': '96526ee26337b9971b707dab9fb0c5f0210806820b71bcbd5ae944e4e3c9f609',
-                                                     'jobs': {'release': 'f4a7b478d8d1b808c0766c1047e88a5c8cd108e367814614345d978cf4da27c4'}}}}
+                                                     'jobs': {'release': 'de9b04e1fa32e46c9cf4b5ba979df51bec862c7b277bdf59587c0a97b368249f'}}}}
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a

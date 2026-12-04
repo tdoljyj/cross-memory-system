@@ -166,8 +166,13 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
   const deps = { prereqCacheRoot, downloadPrereq, kitOf, readKit: () => ({}), fleetMaterial: async () => ({ formalRoles, installed: { ...carried, ciSourceManifestSha256: templateSource } }),
     sourceHash: async args => { s.sourceDrafts.push(args); return { ciSourceManifestSha256: s.sourceOf }; }, readStatus };
   if (version !== VERSION) {
+    // A numbered tag no case created reads as a claim made before PARSER_COMMIT (isAncestor false), so the next name is the next number.
+    const claimOf = tag => ({ contract: 'clued.independent-ci.fleet-package-generation/1', version: tag.slice('fleet-node-'.length),
+      release_tag: tag, commit: '9'.repeat(40), archive_sha256: '9'.repeat(64) });
     const tags = new Map(['fleet-node-2026.11.26-5444c2ac', 'fleet-node-g000023', 'fleet-node-g000024'].map(name => [name, null]));
-    deps.generationTags = { list: async () => [...tags.keys()], read: async name => tags.get(name),
+    deps.isAncestor = () => false;
+    deps.generationTags = { list: async () => [...tags.keys()],
+      read: async name => tags.get(name) ?? (/^fleet-node-g[0-9]{6}$/.test(name) ? claimOf(name) : null),
       create: async claim => !tags.has(claim.release_tag) && !!tags.set(claim.release_tag, claim) };
   }
   const opens = async () => (await w.calls()).filter(c => c.args[0] === 'workflow');

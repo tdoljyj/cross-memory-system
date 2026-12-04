@@ -155,7 +155,7 @@ node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 he
 
 ## 3. 发布机：Release 与索引行（由 prepare 建）
 
-正式代号以 `fleet-node-2026.11.26-5444c2ac` 为第 22 代迁移基准，从正式 tag 序列接续。构建并核对 tar 后，`prepare` 仅创建一次带注解的 `fleet-node-g000023` 等 tag，其中包含完整提交和 tar SHA-256。之后用 `gh release create --verify-tag` 建 Release，标题为「第 23 代通用节点包 · 构建日期-短 SHA」。回读资产后追加索引行。
+正式代号以 `fleet-node-2026.11.26-5444c2ac` 为第 22 代迁移基准，从正式 tag 序列接续：编号 `g000023`…；最新编号包已含时间戳解析（`PARSER_COMMIT`）后改用北京时间到秒（`g20261205000900`，取 max(当前, 上一个 + 1 秒)），此后不再回到编号。构建并核对 tar 后，`prepare` 仅创建一次带注解的 tag，其中包含完整提交和 tar SHA-256；时间戳名建后复读并重列清单，已不是最新即为死号（`PUBLISH_GENERATION_SUPERSEDED`），永不发布。之后用 `gh release create --verify-tag` 建 Release，标题为「通用节点包 g000023 · 构建日期-短 SHA」或「通用节点包 2026-12-05 00:09:00（北京时间，g20261205000900） · 构建日期-短 SHA」。回读资产后追加索引行。
 
 **候选 commit 必须已在远端 main 历史中**。发布入口核对远端后才构建。同一提交与 tar 可用原构建目录续跑。并发争到同一代号且未成功创建的发布者会收到拒绝。已经占用的代号保留，撤回包也继续占号。
 

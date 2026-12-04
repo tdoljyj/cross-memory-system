@@ -4,10 +4,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { gzip as zip } from 'node:zlib';
-import { previousTransportVersion, TRANSPORT, transportAssetNames } from './fetch.mjs';
+import { TRANSPORT, transportAssetNames } from './fetch.mjs';
+import { packageGenerationOf } from '../../src/selfcheck.mjs';
 
 const gzip = promisify(zip);
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+// The base the publisher chose (publish.mjs transportBaseOf): a package name older than the target.
+const olderPackage = (base, version) => (packageGenerationOf(base) ?? Infinity) < (packageGenerationOf(version) ?? 0n);
 
 // Find equal byte ranges even when tar entries or packed Git objects move.
 // A rolling hash locates candidates. Only a byte-for-byte match becomes a COPY.
@@ -77,7 +80,7 @@ export async function stageTransport({ repository, version, archiveSha256, archi
   }
   const whole = await gzip(archive, { level: 9 });
   if (whole.length < archive.length) await stageRepresentation('gzip', whole);
-  if (previous && previous.version === previousTransportVersion(version)
+  if (previous && olderPackage(previous.version, version)
     && previous.bytes.length > 0 && previous.bytes.length <= TRANSPORT.archiveMax && sha(previous.bytes) === previous.sha256) {
     const patch = encodeDelta(previous.bytes, archive);
     if (patch) {
