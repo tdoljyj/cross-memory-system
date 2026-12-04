@@ -50,7 +50,7 @@ import { NODE_NAME, NODE_SOURCE } from './node-duty.mjs';
 import { StageTimings, parseTiming } from './stage-timing.mjs';
 import { renewalStatus, parseRenewalStatus, RESPONSE_WAITING } from './connection-renewal.mjs';
 import { acceptanceFromTarget, byTarget, names as fleetNames } from './fleet-self-pull.mjs';
-import { installedPackageView, packageGenerationOf, parseInstalledPackage, parseSelfcheckView, readSelfcheck, selfcheckNotice, selfcheckView, withPackageSelfcheck } from './selfcheck.mjs';
+import { generationJson, installedPackageView, packageGenerationOf, parseInstalledPackage, parseSelfcheckView, readSelfcheck, selfcheckNotice, selfcheckView, withPackageSelfcheck } from './selfcheck.mjs';
 import { GENERATION_CURRENT_CONTRACT, LINUX_VERSION_FACTS_CONTRACT, UPGRADE_OP_STATES, UPGRADE_STATUS_CONTRACT, VERSION_FACTS_FILE, VERSION_FACTS_MAX_AGE_MS, VERSION_FACTS_FUTURE_MS,
   consistent as versionsConsistent } from './upgrade-mailbox.mjs';
 
@@ -438,10 +438,6 @@ export function parseVersions(v) {
     upgrade: u ? { opId: u.opId, state: u.state, phase: typeof u.phase === 'string' && PHASE.test(u.phase) ? u.phase : null, since: isoMs(u.since),
       code: codeOrNull(u.code), confirmUrl: typeof u.confirmUrl === 'string' && CONFIRM_URL.test(u.confirmUrl) ? u.confirmUrl : null } : null,
   };
-  // Older in-process notification consumers read generation. The JSON projection
-  // exposes the renamed field only.
-  Object.defineProperty(view, 'generation', { value: view.localInstallGeneration });
-  if (view.linux) Object.defineProperty(view.linux, 'generation', { value: view.linux.localInstallGeneration });
   return view;
 }
 
@@ -450,11 +446,11 @@ async function readJsonLenient(file) {
 }
 
 function fleetPullView(v) {
-  if (!plain(v) || !UUID.test(v.grantId ?? '') || !/^[A-Za-z0-9][A-Za-z0-9._+-]{0,88}$/.test(v.targetVersion ?? '')
+  if (!plain(v) || !UUID.test(v.grantId ?? '') || !/^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(v.targetVersion ?? '')
     || !['DOWNLOADING', 'WAITING_FOR_PEERS', 'WAITING_FOR_HANDOVER', 'RESERVE', 'REPAIR', 'PREPARING', 'PREPARE_FAILED', 'REQUESTED', 'REFUSED', 'NEEDS_REINSTALL', 'ROLLED_BACK', 'CURRENT'].includes(v.phase)) return null;
   const view = { grantId: v.grantId, targetVersion: v.targetVersion, phase: v.phase, code: codeOrNull(v.code) };
   const r = v.reinstall;
-  if (v.phase === 'NEEDS_REINSTALL' && packageGenerationOf(v.targetVersion) >= 25 && plain(r)
+  if (v.phase === 'NEEDS_REINSTALL' && packageGenerationOf(v.targetVersion) >= 25n && plain(r)
     && typeof r.repository === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9_.-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(r.repository)
     && [r.archiveSha256, r.requestSha256, r.acceptanceSha256].every(hexOrNull)) {
     const { repository, archiveSha256, requestSha256, acceptanceSha256 } = r;
@@ -541,7 +537,7 @@ async function upgradePackageEvidence(root, { current, status }, policy, now) {
       const request = await readBounded(path.join(bundle, names.request), 256 * 1024, 'UPGRADE_LABEL_REFUSED');
       const sealed = acceptanceFromTarget(fleet, request);
       if (canonicalJson(await read(path.join(bundle, names.acceptance), 256 * 1024)) !== canonicalJson(sealed)) return fail;
-      identity = { packageGeneration: generation, version: sealed.version, releaseTag: names.tag, commit: sealed.commit,
+      identity = { packageGeneration: generationJson(generation), version: sealed.version, releaseTag: names.tag, commit: sealed.commit,
         ciSourceManifestSha256: sealed.ciSourceManifestSha256, archiveSha256: sealed.archive_sha256 };
     }
     if (!parseInstalledPackage(identity) || target.linux.sourceCommit !== identity.commit || manifest.linux.sourceV2?.commit !== identity.commit) return fail;
