@@ -194,8 +194,11 @@ function fixtureViolations(code, bare, file) {
     found.push('pg-cluster-fixture.mjs 未按定形构造：new EmbeddedPostgres({ ...options, initdbFlags: [...EPHEMERAL_INITDB_FLAGS, ...(options.initdbFlags ?? [])], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS, ...(options.postgresFlags ?? []), <字面量>] })');
   }
   for (const { name, constant } of RULES) {
-    // Each name appears exactly as the key and as the caller's items inside the one call.
-    if (count(bare, new RegExp(`\\b${name}\\b`, 'g')) !== 2 || count(code, new RegExp(`(['"])${name}\\1`, 'g')) !== 0) {
+    // Each name appears exactly as the key and as the caller's items inside the one call. The Windows start path (pg_ctl,
+    // task 976a131c) hands the built items on as they are: a bare spread read `...this.options.<name>` neither builds nor
+    // writes them, so it does not count; anything chained onto it, or any other mention, still does.
+    const spreadReads = count(bare, new RegExp(`\\.\\.\\.this\\.options\\.${name}\\b(?!\\s*(?:[.[(=]|\\?\\.))`, 'g'));
+    if (count(bare, new RegExp(`\\b${name}\\b`, 'g')) - spreadReads !== 2 || count(code, new RegExp(`(['"])${name}\\1`, 'g')) !== 0) {
       found.push(`pg-cluster-fixture.mjs 在定形之外提到 ${name}`);
     }
     found.push(...constantProblems(code, name, constant, file));
@@ -327,6 +330,22 @@ const shape = (initdb, postgres) => `new EmbeddedPostgres({ ...options, initdbFl
 test('unit: the fixture puts the constants first for every caller', () => {
   assert.deepEqual(fixture(shape(INITDB, POSTGRES)), []);
   assert.deepEqual(fixture(`new EmbeddedPostgres({\n    ...options,\n    initdbFlags: ${INITDB},\n    postgresFlags: ${POSTGRES},\n  })`), []);
+});
+
+// The Windows start path reads the built items with a bare spread; a write, or a read that changes them, is not one.
+test('unit: the fixture may pass the built items on by a bare spread read, nothing more', () => {
+  const withStart = (start) => violations(`import EmbeddedPostgres from './package.mjs';\n${IMPORT_LINE}`
+    + `export function newCluster(options = {}) {\n  return ${shape(INITDB, POSTGRES)};\n}\n`
+    + `async function startWithPgCtl() {\n  ${start}\n}\n`, FIXTURE);
+  assert.deepEqual(withStart("const items = ['-p', this.options.port, ...this.options.postgresFlags];"), []);
+  for (const start of [
+    "this.options.postgresFlags = ['-c', 'fsync=on'];",
+    "const items = [...this.options.postgresFlags.concat(['-c', 'fsync=on'])];",
+    "const items = [...this.options.postgresFlags, ...this.options.postgresFlags]; this.options.postgresFlags.push('-c');",
+    'const { postgresFlags } = this.options;',
+  ]) {
+    assert.notDeepEqual(withStart(start), [], start);
+  }
 });
 
 test('unit: a fixture that does not put the constants first fails', () => {

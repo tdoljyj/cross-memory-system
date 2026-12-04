@@ -97,8 +97,9 @@ const postmasterPid = (directory) => {
 
 async function startWithPgCtl() {
   const { pg_ctl: binary } = await import('@embedded-postgres/windows-x64');
-  const { databaseDir, port, postgresFlags } = this.options;
-  const start = runPgCtl(this, binary, ['start', '-D', databaseDir, '-o', ['-p', port, ...postgresFlags].map(postmasterOption).join(' '), '-w']);
+  const { databaseDir, port } = this.options;
+  const items = ['-p', port, ...this.options.postgresFlags];
+  const start = runPgCtl(this, binary, ['start', '-D', databaseDir, '-o', items.map(postmasterOption).join(' '), '-w']);
   const closed = once(start.child, 'close').then(() => {}, () => {});
   const [code] = await once(start.child, 'exit');
   const pid = postmasterPid(databaseDir);
