@@ -2640,6 +2640,23 @@ test('the trusted CLI runs a command added by this PR and its failure fails the 
   assert.match(invalid.stderr, /invalid selector/);
 });
 
+// Task 976a131c: a file both a trusted command and an old tree's whole command list is planned once, by the trusted one.
+test('--run-files plans a file once when an old tree command lists it too', (t) => {
+  const { root, change } = candidateSelector(t);
+  const kept = 'tests/kept.test.mjs';
+  const trusted = { cwd: '.', argv: ['node', '--test', kept] };
+  const old = { cwd: '.', argv: ['node', '--test', '--test-concurrency=1', kept] };
+  change('retrigger-counter', [trusted, old]);
+  mkdirSync(path.join(root, 'tests'), { recursive: true });
+  writeFileSync(path.join(root, kept), '');
+  const commands = [...selection.requiredCommands('retrigger-counter', root)];
+  assert.equal(commands.length, 2);
+  assert.equal(commands[1].expanded, true);
+  assert.equal(commands[1].files, undefined, 'the old tree command is added whole');
+  const { steps } = selection.planFiles('retrigger-counter', { root, files: [kept], env: {} });
+  assert.deepEqual(steps.map((step) => step.argv), [trusted.argv], 'the named file runs once');
+});
+
 test('candidate commands: no known-failure allowance, nothing outside the checkout, the targeted entry takes them', (t) => {
   const { root, dir, change } = candidateSelector(t);
   const baseline = SUITE_COMMANDS['retrigger-counter'];
