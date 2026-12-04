@@ -348,8 +348,9 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
         and p.proargnames && array['p_token_hash','p_issuer_hash']::text[] order by signature`)).rows
         .filter(r => mentioned.has(r.proname) && !excluded.has(r.proname) && !r.proname.startsWith('clued_p5_'))
         .map(r => 'public.' + r.signature);
-      // This historical migration predates the on-demand scheduler. The
-      // heartbeat RPC remains in the database until its separate retirement.
+      // This historical migration predates the on-demand scheduler, so its
+      // manifest still grants the heartbeat RPC that a later migration retires
+      // (20261204230000_projection_watchdog_retire_v1; checked after the whole chain below).
       const heartbeat = 'public.clued_mcp_projection_refresh_heartbeat(text,jsonb)';
       assert.ok(!expected.includes(heartbeat), 'the Worker no longer calls the heartbeat RPC');
       assert.deepEqual(signatures, [...expected, heartbeat].sort());
