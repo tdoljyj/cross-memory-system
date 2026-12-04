@@ -327,7 +327,7 @@ bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象�
 2. 结束了没有：有 `run` 的终态行就是已结束。没有终态行时，用下面这行判活；没有终态行而“没在跑”，就是中途断了，断在第 1 问那一步。
 
    ```powershell
-   try { [IO.File]::Open('C:\ProgramData\CluedInstallProgress\running.lock','Open','Read','ReadWrite').Dispose(); '没在跑' } catch [IO.FileNotFoundException] { '没在跑' } catch [IO.IOException] { '在跑' }
+   $l = 'C:\ProgramData\CluedInstallProgress\running.lock'; if (-not [IO.File]::Exists($l)) { '没在跑' } else { try { [IO.File]::Open($l,'Open','Read','ReadWrite').Dispose(); '没在跑' } catch [IO.IOException] { '在跑' } }
    ```
 
 3. 成没成：看终态行的 `result`、`failedStage`/`failedStep` 和 `code`。

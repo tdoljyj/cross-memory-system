@@ -192,3 +192,25 @@ ConvertTo-JsonLine ([ordered]@{ owner = $sd.GetOwner($sid).Value; protected = $s
   assert.match(stage, /if \(-not \$locked\) \{ throw 'FLEET_INSTALL_ALREADY_RUNNING' \}[\s\S]{0,600}Initialize-InstallProgressRoot[\s\S]{0,300}Open-InstallProgress/, 'the record is opened under the install lock');
   assert.match(stage, /Close-InstallProgress \$verdict/, 'the stage writes its terminal');
 });
+
+// README 5.2 liveness one-liner, run as written against a temporary root: no directory, no lock file and a released lock answer
+// "没在跑"; a held lock answers "在跑" (the same order as Test-InstallProgressRunning: the lock file must exist first).
+test('install progress: the README liveness line says not running when the directory or the lock file is missing', { skip }, t => {
+  const readme = fs.readFileSync(path.join(RES, 'rollout', 'fleet', 'README.md'), 'utf8');
+  const PROD = String.raw`C:\ProgramData\CluedInstallProgress\running.lock`;
+  const line = readme.match(/```powershell\r?\n\s*(.*running\.lock.*)\r?\n\s*```/)?.[1];
+  assert.ok(line?.includes(`'${PROD}'`), 'README 5.2 has the liveness line on the production lock');
+  const root = tempRoot(t);
+  const at = lock => `& { ${line.replaceAll(`'${PROD}'`, psLiteral(lock))} }`;
+  const missingDir = path.join(root, 'absent', 'running.lock');
+  const lock = path.join(root, 'running.lock');
+  const { value, out } = ps(`
+$noDir = ${at(missingDir)}
+$noFile = ${at(lock)}
+[IO.File]::WriteAllText(${psLiteral(lock)}, '')
+$released = ${at(lock)}
+$h = [IO.File]::Open(${psLiteral(lock)}, 'Open', 'ReadWrite', 'None')
+try { $held = ${at(lock)} } finally { $h.Dispose() }
+ConvertTo-JsonLine ([ordered]@{ noDir = ($noDir -ceq '没在跑'); noFile = ($noFile -ceq '没在跑'); released = ($released -ceq '没在跑'); held = ($held -ceq '在跑') }) -Progress`);
+  assert.deepEqual(value, { noDir: true, noFile: true, released: true, held: true }, out);
+});

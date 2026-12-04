@@ -3088,9 +3088,9 @@ function Invoke-Stage {
     try { $locked = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
     if (-not $locked) { throw 'FLEET_INSTALL_ALREADY_RUNNING' }
     # the install progress record (README 5.2)
-    $pv = if ([IO.Path]::GetFileName([string]$Tar) -cmatch '^fleet-node-([\w.-]{1,64})\.tar$') { $Matches[1] }
+    try { $pv = if ([IO.Path]::GetFileName([string]$Tar) -cmatch '^fleet-node-([\w.-]{1,64})\.tar$') { $Matches[1] }
     $pl = if ($DebugBase) { 'debug' } elseif ($StaleReinstallApproval) { 'stale-reinstall' } elseif ($ReinstallOperation) { 'delivery' } elseif ($Reset) { 'reset' } else { 'bootstrap' }
-    try { Initialize-InstallProgressRoot $InstallProgressRoot; $null = Open-InstallProgress $InstallProgressRoot $pv $pl } catch { }
+    Initialize-InstallProgressRoot $InstallProgressRoot; $null = Open-InstallProgress $InstallProgressRoot $pv $pl } catch { }
     Assert-FleetStaleReinstallArguments $true $false
     if ($StaleReinstallApproval) {
       if ($DebugBase -or $Reset -or $RecoveryOperation -or $ReinstallOperation -or $Action -cne 'Install' -or
