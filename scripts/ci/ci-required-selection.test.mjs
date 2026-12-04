@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import {
-  FILE_LIMIT, REPORTER_PATH, SELECT_ALL, SELECTOR_IMPORTS, SUITES, SUITE_COMMANDS, changedFiles, expandArgv, globToRegExp, knownFailureVerdict, knownKey,
+  CLOCK_SCAN_COMMAND, FILE_LIMIT, REPORTER_PATH, SELECT_ALL, SELECTOR_IMPORTS, SUITES, SUITE_COMMANDS, changedFiles, expandArgv, globToRegExp, knownFailureVerdict, knownKey,
   knownEntriesFromReport, listPullRequestFiles, outputLines, readKnownFailures, readReport, resolveCommand, executeSuite, selectSuites,
   unitTestFiles,
   PLATFORMS, SUITE_PLATFORMS, hostPlatform, runSelected, suitePlatforms,
@@ -32,11 +32,17 @@ test('列车 v2 的未签名写拒绝和单目标未结批约束由正式数据�
   }
 });
 
-test('U6 真时钟欠账清单和许可清单分别触发全选', () => {
+// 40a31cc0 B：清单的一行只影响它点名的文件，按行定向选测试（planTargetedFiles），不再全选；判清单的时钟扫描在 clued-cloud 里，照样选中。
+// 许可清单在 scripts/ci/ 下，按各套件自己的路径表另被选中的套件照旧（如 production-schema），只是不再因 SELECT_ALL 全选。
+test('U6 真时钟欠账清单和许可清单不全选，选中带时钟扫描的 clued-cloud', () => {
+  assert.ok(SUITE_COMMANDS['clued-cloud'].includes(CLOCK_SCAN_COMMAND));
   for (const file of ['config/test-clock-debt.txt', 'scripts/ci/test-clock-allow.json']) {
-    assert.ok(selectSuites('migration-verify', [file]).suites.includes('production-schema'), file);
-    assert.deepEqual(selectSuites('ci-suites', [file]).suites, Object.keys(SUITES['ci-suites']), file);
+    assert.ok(!SELECT_ALL.some((pattern) => globToRegExp(pattern).test(file)), file);
+    assert.deepEqual(selectSuites('clued-cloud-tests', [file]).suites, ['clued-cloud'], file);
+    assert.notDeepEqual(selectSuites('ci-suites', [file]).suites, Object.keys(SUITES['ci-suites']), file);
   }
+  assert.deepEqual(selectSuites('ci-suites', ['config/test-clock-debt.txt']).suites, []);
+  assert.deepEqual(selectSuites('migration-verify', ['config/test-clock-debt.txt']).suites, []);
 });
 
 function copyToolchain(root) {
@@ -2134,6 +2140,47 @@ function workflowJobs(text) {
   }
   return jobs;
 }
+// Clued Task 15a422bb: a job that runs the suites a plan names (clued-boarding.yml's affected parts: --run "$suite",
+// --run-files $suite, from the PLAN it reads) can run any suite of its platform, so it is held to the step too. Its checkout
+// is the candidate's alone (no trusted copy), so its step is the boarding form below; the step that selects reads the same
+// plan the run does. Missing on affected-part-windows, fleet-contract failed to import embedded-postgres (run 47414219037,
+// job 145325871604). clued-targeted-tests.yml's hosted job takes its suite from the dispatch instead, and the dispatcher
+// sends it none that needs application dependencies (targeted-remote.mjs startRemote).
+const PLAN_DRIVEN_RUN = / --run(?:-files)? "?\$[A-Za-z_]/;
+const planDriven = (step) => PLAN_DRIVEN_RUN.test(step.run ?? '') && /\n {10}PLAN: /.test(`\n${step.text}`);
+const PLAN_APP_DEPS_STEP = 'Install the application dependencies the affected suites need';
+const PLAN_APP_DEPS_RUN = [
+  'set -euo pipefail',
+  `apps=$(node -e 'for (const a of JSON.parse(process.env.APP_DEPS || "[]")) console.log(a)')`,
+  'if [ -z "$apps" ]; then',
+  '  echo "No selected suite needs application dependencies; nothing installed."',
+  '  exit 0',
+  'fi',
+  'for app in $apps; do',
+  '  node scripts/ci/ci-deps.mjs install "$app"',
+  'done',
+  `echo "${selection.APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`,
+].join('\n');
+const stepEnv = (step, name) => new RegExp(`\\n {10}${name}: (.+)`).exec(`\n${step.text}`)?.[1] ?? null;
+function planAppDependencyFindings(where, job, apps, needing) {
+  const findings = [];
+  const install = job.steps.findIndex((step) => step.name === PLAN_APP_DEPS_STEP);
+  const run = job.steps.findIndex(planDriven);
+  if (install < 0) return [`${where}: can run ${needing}, which need ${apps.join(', ')}, and has no step "${PLAN_APP_DEPS_STEP}"`];
+  const step = job.steps[install];
+  if (step.condition !== null) findings.push(`${where}: "${PLAN_APP_DEPS_STEP}" has a condition (${step.condition}); it must run every time`);
+  if (step.run !== PLAN_APP_DEPS_RUN) findings.push(`${where}: "${PLAN_APP_DEPS_STEP}" is not the reviewed script`);
+  const select = job.steps.findIndex((s) => s.id && /\bappDependencies\(/.test(s.run ?? ''));
+  if (select < 0) return [...findings, `${where}: has no step with an id that selects the plan's application dependencies (appDependencies)`];
+  const selectId = job.steps[select].id;
+  if (stepEnv(step, 'APP_DEPS') !== `\${{ steps.${selectId}.outputs.app_deps }}`) findings.push(`${where}: "${PLAN_APP_DEPS_STEP}" does not read the selection's app_deps`);
+  if (stepEnv(job.steps[select], 'PLAN') === null || stepEnv(job.steps[select], 'PLAN') !== stepEnv(job.steps[run], 'PLAN')) {
+    findings.push(`${where}: the step that selects (${selectId}) does not read the plan the run reads`);
+  }
+  if (install < select) findings.push(`${where}: "${PLAN_APP_DEPS_STEP}" does not come after the step that selects the suites (${selectId})`);
+  if (install > run) findings.push(`${where}: "${PLAN_APP_DEPS_STEP}" does not come before the step that runs the suites`);
+  return findings;
+}
 function appDependencyFindings(file, text) {
   const findings = [];
   for (const job of workflowJobs(text)) {
@@ -2142,9 +2189,15 @@ function appDependencyFindings(file, text) {
       for (const id of Object.keys(SUITES[check] ?? {})) if (suitePlatforms(id).includes(job.platform)) suites.add(id);
     }
     for (const [, id] of job.text.matchAll(/ --run ([a-z][a-z-]*)\b/g)) if (SUITE_COMMANDS[id]) suites.add(id);
+    const planned = job.steps.some(planDriven);
+    if (planned) for (const id of Object.keys(SUITE_COMMANDS)) if (suitePlatforms(id).includes(job.platform)) suites.add(id);
     const apps = selection.appDependencies([...suites]);
     if (apps.length === 0) continue;
     const where = `${file} ${job.name}`;
+    if (planned) {
+      findings.push(...planAppDependencyFindings(where, job, apps, [...suites].filter((id) => selection.SUITE_APP_DEPENDENCIES[id]).join(', ')));
+      continue;
+    }
     const install = job.steps.findIndex((step) => step.name === APP_DEPS_STEP);
     const run = job.steps.findIndex((step) => / --run(-selected)? /.test(step.run ?? ''));
     // The step that writes app_deps: the selection's --check, with an id its output is read by.
@@ -2209,6 +2262,34 @@ test('every job of any workflow that can run a suite needing application depende
   assert.deepEqual(appDependencyFindings('hosted.yml', hosted('ubuntu-24.04')), [`hosted.yml suites: can run pinned-registries, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`]);
   // The marker reaches the suites' processes through the environment the selection gives them.
   assert.equal(selection.testEnv({ [selection.APP_DEPS_MARKER]: '1' })[selection.APP_DEPS_MARKER], '1');
+  // Task 15a422bb: a job that runs a plan's suites (--run "$suite", --run-files $suite) can run every suite of its platform.
+  const planned = (label, run) => 'name: planned\non:\n  pull_request:\njobs:\n  part:\n    runs-on: ' + label + '\n    steps:\n'
+    + '      - name: Run\n        env:\n          PLAN: ${{ needs.affected-plan.outputs.windows_plan }}\n'
+    + '        run: node scripts/ci/ci-required-selection.mjs ' + run + '\n';
+  const plannedStep = `and has no step "${PLAN_APP_DEPS_STEP}"`;
+  assert.deepEqual(appDependencyFindings('p.yml', planned('windows-2025', '--run $suite --root .')),
+    [`p.yml part: can run fleet-contract, which need apps/clued-cloud, ${plannedStep}`]);
+  assert.deepEqual(appDependencyFindings('p.yml', planned('windows-2025', '--run-files $suite @files --only-named')),
+    [`p.yml part: can run fleet-contract, which need apps/clued-cloud, ${plannedStep}`]);
+  assert.deepEqual(appDependencyFindings('p.yml', planned('ubuntu-24.04', '--run "$suite" --root .')),
+    [`p.yml part: can run pinned-registries, which need apps/clued-cloud, ${plannedStep}`]);
+  // Each way to break the boarding form is a finding, on both affected parts.
+  const boarding = readFileSync(path.join(ROOT, '.github/workflows/clued-boarding.yml'), 'utf8');
+  const parts = (t) => appDependencyFindings('b', t).map((finding) => finding.split(': ').slice(1).join(': '));
+  const planStep = `      - name: ${PLAN_APP_DEPS_STEP}\n`;
+  assert.equal(boarding.split(planStep).length - 1, 2, 'both affected parts install');
+  assert.deepEqual(parts(boarding.replaceAll(planStep, '      - name: Install something\n')),
+    [`can run pinned-registries, which need apps/clued-cloud, ${plannedStep}`, `can run fleet-contract, which need apps/clued-cloud, ${plannedStep}`]);
+  assert.deepEqual(parts(boarding.replaceAll(planStep, `${planStep}        if: steps.select.outputs.app_deps != '[]'\n`)),
+    [`"${PLAN_APP_DEPS_STEP}" has a condition (steps.select.outputs.app_deps != '[]'); it must run every time`,
+      `"${PLAN_APP_DEPS_STEP}" has a condition (steps.select.outputs.app_deps != '[]'); it must run every time`]);
+  assert.deepEqual(parts(boarding.replaceAll(`echo "${selection.APP_DEPS_MARKER}=1"`, 'echo "X=1"')),
+    [`"${PLAN_APP_DEPS_STEP}" is not the reviewed script`, `"${PLAN_APP_DEPS_STEP}" is not the reviewed script`]);
+  // The Windows part selecting from the Linux plan would install nothing for fleet-contract.
+  const windowsAt = boarding.indexOf('\n  affected-part-windows:\n');
+  const crossed = boarding.slice(0, windowsAt) + boarding.slice(windowsAt)
+    .replace('PLAN: ${{ needs.affected-plan.outputs.windows_plan }}', 'PLAN: ${{ needs.affected-plan.outputs.linux_plan }}');
+  assert.deepEqual(parts(crossed), ['the step that selects (select) does not read the plan the run reads']);
 });
 
 // The execution proof requires every registered step of a required primary to succeed (clued-gated-proof.mjs); only

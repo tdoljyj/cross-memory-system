@@ -395,6 +395,8 @@ LONG_TERM_HOSTED_JOBS = {
         # 整跑分片（PLAN-affected-whole-suite-timeout-20261203 §二 7、§三）: affected-part and affected-part-windows drop their
         # job timeout-minutes (GitHub's default) and pass a whole-suite entry's shard to --run <suite> --shard i/n
         # (was affected-part 9181c9d5…, affected-part-windows 3e3d143a…; control and the other jobs keep their bytes).
+        # Task 15a422bb: affected-part-windows takes affected-part's two application-dependency steps for its plan
+        # (fleet-contract needs apps/clued-cloud) (was affected-part-windows fba3fbfc…; control and the other jobs keep their bytes).
         "control_sha256": "baaac23d2686b95c726369f325cc1221db0096a9413176772209fa384c51a787",
         "jobs": {
             "gitleaks": "500793777df0ebdcd22e47346f930219c106e8908e82dc7cb474a5e84bad20cf",
@@ -402,7 +404,7 @@ LONG_TERM_HOSTED_JOBS = {
             "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee",
             "affected-plan": "25dc6d44d9d6c65bafd011997904c277e7239e1e8c27d8970171d970acdbcee9",
             "affected-part": "5120b5cc04296f920e373cf2737d0ebbe7f5dfcefb8ab8031707a3384ac93bca",
-            "affected-part-windows": "fba3fbfc59dc208941f5a0d66d24cf6fc4a6803583c04aa474c644c22096e8c9",
+            "affected-part-windows": "e28aacea337990fd1731f22d6538996e36a7fa1f67a98e391ab9332ff8e03ea2",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
     },

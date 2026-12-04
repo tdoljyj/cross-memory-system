@@ -83,30 +83,57 @@ if ($SharedReturn) {
       Assert-Test $wire.cleaned 'INSTALL_WITHOUT_CLEANUP'
       if ($scenario -ceq 'install-interrupted') { throw 'FIXTURE_INSTALL_INTERRUPTED' }
       $wire.installed = $true
-      $ctx.installed = @{receiptSha256=('d'*64); sourceSha256=$ctx.sourceSha256}
+      # The launcher's terminal binds the post-install pause it wrote (request and file digest).
+      $ctx.installed = @{receiptSha256=(Sha256File $receiptFile); sourceSha256=$ctx.sourceSha256
+        pauseSha256=$wire.pauseSha; pauseRequestSha256=$pauseRequest}
     }
   }
+  # The installed Resume door is the only stub; PAUSED.json, the receipt and the door bytes are real files.
+  function Invoke-StageChild($exe, $arguments, $limitSeconds, $appendTo) {
+    Assert-Test ($exe -ceq $PowerShellExe -and $arguments[-5] -ceq $door -and $arguments[-4] -ceq '-Request' -and
+      $arguments[-3] -ceq 'Resume' -and $arguments[-2] -ceq '-ExpectedPausedSha256' -and $arguments[-1] -ceq $wire.pauseSha) 'RESUME_CAS_ARGUMENTS'
+    $wire.trace.Add('resume')
+    $wire.resumes++
+    [IO.File]::Delete($pauseFile)
+    $wire.paused = $false
+    @{exit=0; last=@{status='RESUME_REQUESTED_SERVICE_WILL_VERIFY'}}
+  }
+  $pauseRequest = '4' * 64
+  $installedManifest = '3' * 64
+  # Report every refused check of this fixture at once.
+  $sharedFailures = [Collections.Generic.List[string]]::new()
+  try {
   foreach ($case in @(
-    @{name='returned'; failure=$null; cursor='complete'},
-    @{name='drain-timeout'; failure='FLEET_MAINTENANCE_DRAIN_TIMEOUT'; cursor='intent'},
-    @{name='install-interrupted'; failure='FIXTURE_INSTALL_INTERRUPTED'; cursor='install'},
-    @{name='old-receipt'; failure='FLEET_MAINTENANCE_SUBJECT_REFUSED'; cursor='verify'},
-    @{name='verify-timeout'; failure='FLEET_MAINTENANCE_VERIFY_TIMEOUT'; cursor='verify'}
+    @{name='returned'; failure=$null; cursor='complete'; resumes=1},
+    @{name='drain-timeout'; failure='FLEET_MAINTENANCE_DRAIN_TIMEOUT'; cursor='intent'; resumes=0},
+    @{name='install-interrupted'; failure='FIXTURE_INSTALL_INTERRUPTED'; cursor='install'; resumes=0},
+    @{name='old-receipt'; failure='FLEET_MAINTENANCE_SUBJECT_REFUSED'; cursor='verify'; resumes=1},
+    @{name='verify-timeout'; failure='FLEET_MAINTENANCE_VERIFY_TIMEOUT'; cursor='verify'; resumes=1}
   )) {
     $scenario = $case.name
     $traces = @{}
     $outcomes = @{}
     foreach ($source in @('formal','debug')) {
+      # Both lanes end the launcher in its designed post-install pause.
+      $FleetResources.ciRoot = Join-Path $Work ('ci-' + $scenario + '-' + $source)
+      $residentRoot = Join-Path $FleetResources.ciRoot 'resident'
+      $door = Join-Path $residentRoot "resident\$installedManifest\windows\rearm-resident.ps1"
+      $receiptFile = Join-Path $residentRoot 'install\install-receipt.json'
+      $pauseFile = Join-Path $residentRoot 'state\PAUSED.json'
+      foreach ($path in @($door, $receiptFile, $pauseFile)) { [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path)) }
+      [IO.File]::WriteAllText($door, 'fixture Resume door')
+      [IO.File]::WriteAllText($receiptFile, (ConvertTo-Json -InputObject @{residentManifestSha256=$installedManifest} -Compress))
+      [IO.File]::WriteAllText($pauseFile, ('{"source":{"requestSha256":"' + $pauseRequest + '"}}'))
       $context = @{machine='FIXTURE'; action='Install'; operatorSid='S-1-5-21-1-2-3-1001'; ownerUac=$true
         archiveSha256=('a'*64); acceptanceSha256=('b'*64); sourceSha256=('c'*64); grantId=$grant
-        nodeConnection=@{scope='global'; nodeId=$fixtureNode; bindingId=$binding; generation=1}}
+        nodeConnection=@{scope='global'; nodeId=$fixtureNode; bindingId=$binding; generation=1}
+        rearmSha256=(Sha256File $door)}
       if ($source -ceq 'debug') {
         $context.debugBaseSha256 = 'e'*64
         $context.debugGrantId = $grant
-        $context.prepareReturn = { param($ctx) $wire.paused = $false }
       }
-      $wire = @{state='available'; operation=$null; verifying=$false; installed=$false; cleaned=$false
-        paused=($source -ceq 'debug'); clock=[DateTimeOffset]::Parse('2026-11-29T00:00:00Z'); trace=[Collections.Generic.List[string]]::new()}
+      $wire = @{state='available'; operation=$null; verifying=$false; installed=$false; cleaned=$false; resumes=0
+        paused=$true; pauseSha=(Sha256File $pauseFile); clock=[DateTimeOffset]::Parse('2026-11-29T00:00:00Z'); trace=[Collections.Generic.List[string]]::new()}
       $journal = Join-Path $Work ($scenario + '-' + $source + '.json')
       $preview = Invoke-FleetMaintenance 'preview' $context
       Assert-Test $preview.ok ('FIXTURE_PREVIEW_FAILED:' + (Get-Key $preview 'code'))
@@ -116,16 +143,40 @@ if ($SharedReturn) {
       catch { $failure = $_.Exception.Message }
       $cursor = Read-FleetProgress $journal $context
       $traces[$source] = $wire.trace -join ','
-      $outcomes[$source] = @{failure=$failure; cursor=(Get-Key $cursor 'step'); status=(Get-Key $done 'status'); verifying=$wire.verifying}
+      $outcomes[$source] = @{failure=$failure; cursor=(Get-Key $cursor 'step'); status=(Get-Key $done 'status'); verifying=$wire.verifying
+        resumes=$wire.resumes; paused=[IO.File]::Exists($pauseFile)}
     }
     Assert-Test ($traces.formal -ceq $traces.debug) ('REINSTALL_SOURCE_CHANGED_MAINTENANCE:' + $scenario + ':' + $traces.debug)
     foreach ($source in @('formal','debug')) {
       $outcome = $outcomes[$source]
       Assert-Test ($outcome.failure -ceq $case.failure -and $outcome.cursor -ceq $case.cursor) ('WRONG_LIFECYCLE_OUTCOME:' + $scenario + ':' + $source + ':' + $outcome.failure)
+      Assert-Test ($outcome.resumes -eq $case.resumes -and $outcome.paused -eq ($case.resumes -eq 0)) ('INSTALL_PAUSE_NOT_RESUMED_BEFORE_RETURN:' + $scenario + ':' + $source + ':' + $outcome.resumes)
       if ($case.failure) { Assert-Test (-not $outcome.status) 'UNRETURNED_REINSTALL_REPORTED_SUCCESS' }
       else { Assert-Test ($outcome.verifying -and $outcome.status -ceq 'FLEET_LIFECYCLE_COMPLETE') 'REINSTALL_COMPLETED_WITHOUT_RETURN' }
     }
   }
+  } catch { $sharedFailures.Add($_.Exception.Message) }
+
+  # A rerun after the server's verification alert is stale, not refused: the
+  # server still returns the node once it reports NORMAL, without a time limit.
+  $late = @{clock=[DateTimeOffset]::Parse('2026-11-29T02:00:00Z'); written=$false; polls=0}
+  $lateContext = @{machine='FIXTURE'; action='Install'; ownerUac=$true; operationId=('9'*32); grantId=$grant
+    archiveSha256=('a'*64); acceptanceSha256=('b'*64); sourceSha256=('c'*64); installed=@{receiptSha256=('d'*64)}
+    nodeConnection=@{scope='global'; nodeId=$fixtureNode; bindingId=$binding; generation=1}}
+  $lateSend = {
+    param($request)
+    if ($request.command -ceq 'verify_started') { $late.written = $true }
+    elseif ($late.written) { $late.polls++ }
+    $state = if ($late.polls -ge 2) { 'returned' } else { 'delisted' }
+    @{status='ok'; node_id=$fixtureNode; binding_generation=1; grant_id=$grant; has_other_healthy=$true; install_ready=$false
+      state=$state; operation_id=([Guid]$lateContext.operationId).ToString('D'); verify_started_at=$late.clock.AddMinutes(-50).ToString('o')
+      receipt_id=$(if ($state -ceq 'returned') { $returnReceipt } else { $fixtureDrainReceipt })}
+  }
+  $lateGate = & $maintenance 'before-return' $lateContext -Send $lateSend -Now { $late.clock } -Wait { $late.clock = $late.clock.AddMinutes(1) }
+  if (-not ($lateGate.ok -eq $true -and $lateGate.restored -eq $true -and $late.polls -eq 2)) {
+    $sharedFailures.Add('RERUN_RETURN_CUT_BY_SERVER_VERIFY_START:' + (Get-Key $lateGate 'code'))
+  }
+  Assert-Test ($sharedFailures.Count -eq 0) ($sharedFailures -join ' | ')
   return
 }
 
@@ -1607,6 +1658,8 @@ if ($CompanionCleanup) {
   $ctx.archiveSha256 = 'e'*64
   $ctx.acceptanceSha256 = 'f'*64
   $resume = @{residue=$true; cleanups=0; installs=0; returned=$false}
+  # The return step reads the post-install pause under the product root; keep it in the fixture, never the host's.
+  $FleetResources.ciRoot = Join-Path $Work 'ci'
   function Assert-FleetDebugAttemptIdle($progress) {}
   function Invoke-FleetNodeRpc($connection, $rpc, $data) {
     Assert-Test ($data.command -cin @('status','verify_started')) 'DELISTED_RETRY_TRIED_TO_DELIST_AGAIN'
@@ -2303,6 +2356,8 @@ $node = '00000000-0000-4000-8000-000000000001'
 $binding = '00000000-0000-4000-8000-000000000002'
 $grant = '00000000-0000-4000-8000-000000000003'
 $script:fixtureDrain = '00000000-0000-4000-8000-000000000004'
+# The return step reads the post-install pause under the product root; keep it in the fixture, never the host's.
+$FleetResources.ciRoot = Join-Path $Work 'lifecycle-ci'
 $context = @{ machine='FIXTURE'; operatorSid=$sid; archiveSha256=('a' * 64); acceptanceSha256=('b' * 64); action='Install'
   debugBaseSha256=('c' * 64); debugGrantId=$grant; grantId=$grant; ownerUac=$true; sourceSha256=('d' * 64)
   bindingId=$binding; bindingGeneration=1; nodeConnection=@{nodeId=$node; bindingId=$binding; generation=1; scope='global'} }
@@ -2472,6 +2527,11 @@ $launcherPause = Sha256File $pauseFile # Even if the terminal observed its diges
 try {
   $null = Complete-FleetDebugInstall $journal $copy $proof (Sha256File $resumePath)
   throw 'INDEPENDENT_PAUSE_ACCEPTED'
-} catch { Assert-Test ($_.Exception.Message -ceq 'FLEET_DEBUG_PAUSE_CHANGED') $_.Exception.Message }
+} catch {
+  Assert-Test ($_.Exception.Message -ceq 'FLEET_INSTALL_PAUSE_CHANGED') $_.Exception.Message
+  $reported = @($_.Exception.Data['FleetDebugResumeChecks'])
+  Assert-Test ($reported.Count -eq 1 -and $reported[0].field -ceq 'PAUSED.json.source.requestSha256' -and
+    $reported[0].actual -ceq ('5' * 64) -and $reported[0].expected -ceq $requestSha) 'INDEPENDENT_PAUSE_REFUSAL_HID_A_DIGEST'
+}
 Assert-Test ($script:resumeCalls -eq 1 -and [IO.File]::Exists($pauseFile)) 'INDEPENDENT_PAUSE_REMOVED'
 'DEBUG_ROUNDS_VERIFIED'
