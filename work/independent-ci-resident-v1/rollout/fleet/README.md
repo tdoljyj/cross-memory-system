@@ -311,6 +311,29 @@ bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象�
 - 主机准备先写 `facts.json`（整份或没有），再放 App 私钥与 ci-admission 令牌：中途断掉只会留下有 facts、缺秘密的状态，下次运行按 facts 记录的指纹只问缺的那些（facts 记录了心跳令牌就必须再给），`-Reset` 能清掉；不会留下没有 facts、无法归属的秘密。
 - 主机准备阶段中断可重跑同一条命令。启动器启动后，入口先读管理员工作区的终态。结果不明时返回 `FLEET_INSTALL_RESULT_UNCONFIRMED`，保留该操作的进度。
 
+### 5.2 看进度
+
+首装和各条重装路线的进度都只有一处来源：`C:\ProgramData\CluedInstallProgress\current.jsonl`。本机任何用户不提权就能读；只有 SYSTEM 和管理员能写。
+
+- 写的人：持本机安装锁的提权安装阶段。主机准备用自己的 `-StepProgress` 写进同一个文件，启动器的步骤行由安装阶段转写。
+- 每行一个 JSON：`{stage, event, item, step, bytes, startedAt, endedAt, result, code}`，`event` 取 `start`、`end`、`step-start`、`step-end`。
+- 首行是 `stage: run` 的开始行，带 `version`、`lane`、`pid`。结束时写一行 `stage: run` 的终态：`result` 为 `ok`、`failed` 或 `restart`，另带 `code`、`failedStage`、`failedStep`、`status`。`code` 只是归类后的码，不含明细。
+- 每次运行开始时，上一次的文件改名为 `run-<它的开始时刻>.jsonl`。
+- 窗口里每隔几秒打印的 `HH:mm:ss 阶段 步骤 started|ok|failed` 只是这个文件的显示。
+
+三问：
+
+1. 到哪一步、这一步多久：最后一个没有对应结束行的 `start` 或 `step-start`，看它的 `stage`、`step`、`startedAt`。
+2. 结束了没有：有 `run` 的终态行就是已结束。没有终态行时，用下面这行判活；没有终态行而“没在跑”，就是中途断了，断在第 1 问那一步。
+
+   ```powershell
+   $l = 'C:\ProgramData\CluedInstallProgress\running.lock'; if (-not [IO.File]::Exists($l)) { '没在跑' } else { try { [IO.File]::Open($l,'Open','Read','ReadWrite').Dispose(); '没在跑' } catch [IO.IOException] { '在跑' } }
+   ```
+
+3. 成没成：看终态行的 `result`、`failedStage`/`failedStep` 和 `code`。
+
+原地升级由已装的升级代理执行，不写这个文件。
+
 ## 6. 本机维护窗口
 
 重装、退役和回滚只处理目标机器。维护窗口由服务端提供。
