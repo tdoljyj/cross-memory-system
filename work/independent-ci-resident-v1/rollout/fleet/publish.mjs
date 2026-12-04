@@ -1665,42 +1665,14 @@ const RING_PASS = Object.freeze({ status: 'PASS' });
 const ringRefused = e => ({ status: 'REFUSED', ...refusalOf(e) });
 const ringNotJudged = because => ({ status: 'NOT_JUDGED', because });
 
-// Which call of the production reconcile was in flight when it threw, so the join can say which ring refused (reconcileFleetRelease
-// itself still stops at its first refusal).
-function watchedRelease(release, track) {
-  return {
-    admit: async () => { track.phase = 'admit'; return release.admit(); },
-    requirements: async () => { track.phase = 'requirements'; return release.requirements(); },
-    read: async plan => {
-      track.phase = track.migrated ? 'reread' : 'read';
-      const read = await release.read(plan);
-      if (read?.recorded === true) track.recorded = true;
-      return read;
-    },
-    migrate: async (missing, plan) => {
-      track.phase = 'migrate';
-      const applied = await release.migrate(missing, plan);
-      track.migrated = true;
-      return applied;
-    },
-  };
-}
-
-// The release gate, the previous package's replay and the migrations, from the reconcile's one outcome. Without the gate nothing of
-// production is read (framework 2.6 part 2); a failed preflight run leaves the migrations it would have read unjudged.
-function productionRings(error, track, admissionOnly) {
-  if (!error) return { admission: RING_PASS, 'previous-interfaces': RING_PASS, migrations: RING_PASS };
-  const refused = ringRefused(error);
-  if (admissionOnly || track.phase === null || track.phase === 'admit') {
-    return { admission: refused, 'previous-interfaces': ringNotJudged('admission'), migrations: ringNotJudged('admission') };
-  }
-  if (error.code === 'FLEET_MIGRATION_INCOMPLETE' || track.phase === 'requirements' || track.phase === 'migrate') {
-    return { admission: RING_PASS, 'previous-interfaces': track.recorded ? RING_PASS : ringNotJudged('migrations'), migrations: refused };
-  }
-  if (error.code === 'FLEET_PREVIOUS_INTERFACES_NOT_RECORDED' || track.phase === 'reread') {
-    return { admission: RING_PASS, 'previous-interfaces': refused, migrations: RING_PASS };
-  }
-  return { admission: RING_PASS, 'previous-interfaces': refused, migrations: ringNotJudged('previous-interfaces') };
+const PRODUCTION_RINGS = ['admission', 'previous-interfaces', 'migrations'];
+// The one refusal of the production side, from its rings: the first REFUSED ring in the join's order; a ring neither PASS nor REFUSED
+// with none refused still refuses (nothing unread is ever PASS); null only when all three passed.
+function releaseRefusalOf({ rings, error }) {
+  if (error) return error;
+  const refused = PRODUCTION_RINGS.map(name => rings?.[name]).find(ring => ring?.status === 'REFUSED');
+  if (refused) return refused.code ? refusal(refused.code, refused.detail) : Object.assign(refusal(null, refused.detail), { message: refused.message ?? 'null' });
+  return PRODUCTION_RINGS.every(name => rings?.[name]?.status === 'PASS') ? null : refusal('FLEET_RELEASE_ADMISSION_REFUSED');
 }
 
 export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghCommand = ['gh'], deps = {}, requireDelivery = false, ...options }) {
@@ -1713,12 +1685,20 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
   // other to settle (a migration run is never left running unreported) and both are reported at once. The one difference: a local staging
   // failure may now come after a migration reached production; what it applies depends only on this merged, green main commit, and the
   // next publish reconciles the same way.
-  const track = { phase: null, migrated: false, recorded: false };
-  const reconciled = (async () => deps.admitRelease ? admitFleetRelease({ repository: repo, commit, admit: deps.admitRelease })
-    : reconcileFleetRelease(watchedRelease(deps.release ?? fleetReleaseWorkflow({
+  // reconcileFleetRelease judges every production ring itself and returns them ({ rings, evidence }); the join only reads them. The one
+  // switch that may say "admitted, so all three PASS" is deps.admitRelease (ruling 6). A throw is no judged outcome (an admitRelease
+  // refusal, or a defect): it is the admission ring's refusal with the other two unjudged, never PASS.
+  const reconciled = (async () => {
+    if (deps.admitRelease) {
+      const evidence = await admitFleetRelease({ repository: repo, commit, admit: deps.admitRelease });
+      return { rings: { admission: RING_PASS, 'previous-interfaces': RING_PASS, migrations: RING_PASS }, evidence };
+    }
+    return reconcileFleetRelease(deps.release ?? fleetReleaseWorkflow({
       repository: repo, commit, runGh: (args, timeout) => gh(ghCommand, args, timeout),
-    }), track)))();
-  reconciled.catch(() => {});   // awaited at step 4 or on a failure below; never an unhandled rejection meanwhile
+    }));
+  })().catch(error => ({ rings: { admission: ringRefused(error), 'previous-interfaces': ringNotJudged('admission'),
+    migrations: ringNotJudged('admission') }, evidence: null, error }))
+    .then(outcome => ({ rings: outcome.rings, evidence: outcome.evidence, error: releaseRefusalOf(outcome) }));   // never rejects
   // The registry (step 4) is judged once per prepare: at step 4, or at the join below when another ring refused first.
   let generation = null, localPassed = false, staged = null, registry = null;
   const judgeRegistry = args => (registry ??= preflightStaged(args).then(value => ({ value }), error => ({ error })));
@@ -1754,7 +1734,8 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
     check(s.commit === commit && packageGenerationOf(s.version) > BASELINE_GENERATION, 'PREPARE_BUILD_NOT_THIS_COMMIT', s.commit);
     const beforePublish = async () => {
       localPassed = true;
-      const evidence = await reconciled;
+      const { evidence, error: refused } = await reconciled;
+      if (refused) throw refused;   // any production ring not PASS stops here, before any tag, Release or index write
       if (deps.admitRelease || packageGenerationOf(s.version) < STAGED_PREFLIGHT_GENERATION) return evidence;
       check(HEX64.test(evidence?.requirementsSha256 ?? '') && OPEN_RUN_ID.test(evidence.readRunId ?? '') &&
         Array.isArray(evidence.dispatched) && (evidence.dispatched.length ? OPEN_RUN_ID.test(evidence.migrationRunId ?? '') : evidence.migrationRunId === null),
@@ -1763,8 +1744,7 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
     };
     return await prepare({ ...options, version: s.version, dir, out, repo, ghCommand, deps: { ...deps, generationTags } }, beforePublish, join);
   } catch (error) {
-    const [settled] = await Promise.allSettled([reconciled]);
-    const releaseError = settled.status === 'rejected' ? settled.reason : null;
+    const { rings: production, evidence, error: releaseError } = await reconciled;
     const judged = registry && await registry;
     // A package before the staged preflight, and a failure past the join (the registry judged and passed, or no ring of the join at
     // fault), are reported as before.
@@ -1772,20 +1752,24 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
       if (!releaseError || releaseError === error) throw error;
       fail('FLEET_PREPARE_AND_RELEASE_FAILED', { prepare: refusalOf(error), release: refusalOf(releaseError) });
     }
-    // The join (PLAN-seal-preflight-dryrun-20261204 3.3): both sides settled, the registry is judged whenever the candidate request is
-    // computed and the release gate passed, unless a migration production lacks was not applied (the registry may depend on it). One
-    // refusal carries every ring: PASS, REFUSED (code and detail) or NOT_JUDGED (because of which ring).
+    // The join (PLAN-seal-preflight-dryrun-20261204 3.3): both sides settled, one refusal carries every ring: PASS, REFUSED (code and
+    // detail) or NOT_JUDGED (because: admission, migrations, previous-interfaces or local; README 4.1). The production rings are the
+    // reconcile's own; the registry is judged whenever the candidate request is computed and the release gate passed, unless a migration
+    // this candidate knows production lacks was not applied (ruling 1, the one predicate): rings.migrations.status === 'REFUSED' &&
+    // (rings.migrations.code === 'FLEET_MIGRATION_INCOMPLETE' || this reconcile reached migrate), the last read from evidence.dispatched.
     const localError = error === releaseError || error === judged?.error ? null : error;
-    const production = productionRings(releaseError, track, Boolean(deps.admitRelease));
+    const migrationsUnapplied = production.migrations?.status === 'REFUSED'
+      && (production.migrations.code === 'FLEET_MIGRATION_INCOMPLETE' || evidence?.dispatched?.length > 0);
     let registryError = null, registryRing;
-    if (!judged && production.admission.status !== 'PASS') registryRing = ringNotJudged('admission');
-    else if (!judged && (production.migrations.code === 'FLEET_MIGRATION_INCOMPLETE' || track.phase === 'migrate')) registryRing = ringNotJudged('migrations');
+    if (!judged && production.admission?.status === 'REFUSED') registryRing = ringNotJudged('admission');
+    else if (!judged && migrationsUnapplied) registryRing = ringNotJudged('migrations');
     else if (!judged && !staged) registryRing = ringNotJudged('local');
     else {
       registryError = (judged || await judgeRegistry({ ...staged, ghCommand, deps })).error ?? null;
       registryRing = registryError ? ringRefused(registryError) : RING_PASS;
     }
-    const rings = { local: localError ? ringRefused(localError) : RING_PASS, ...production, registry: registryRing };
+    const rings = { local: localError ? ringRefused(localError) : RING_PASS, admission: production.admission,
+      'previous-interfaces': production['previous-interfaces'], migrations: production.migrations, registry: registryRing };
     const prepareError = localError ?? registryError;
     const thrown = prepareError && releaseError
       ? refusal('FLEET_PREPARE_AND_RELEASE_FAILED', { prepare: refusalOf(prepareError), release: refusalOf(releaseError) })
