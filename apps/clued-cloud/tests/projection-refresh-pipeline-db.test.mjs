@@ -452,7 +452,7 @@ test('post-commit projection refresh is coalesced, least-privilege, CAS-safe, an
 // gate's read-only window on the watchdog's stored verdict. The watchdog tables
 // exist only in the production chain (history-only 20260924015924), so this
 // replays that file itself around the new migration.
-const STATUS_MIGRATION = 'supabase/migrations/20261204180000_projection_watchdog_status_v1.sql';
+const STATUS_MIGRATION = 'supabase/migrations/20261204190000_projection_watchdog_status_v1.sql';
 const WATCHDOG_CANONICAL = 'supabase/ledger/history-only/20260924015924_projection_watchdog_cloud_canonical.sql';
 const STATUS_FN = 'clued_watchdog.projection_watchdog_status_v1()';
 
@@ -536,6 +536,12 @@ test('watchdog status is a read-only window granted to the release gate login on
     assert.equal(Date.parse(anomaly.last_seen_at), Date.parse('2026-12-04T03:00:00Z'));
     assert.deepEqual(anomaly.active_keys, ['heartbeat:stale', 'tenants:unserved']);
     assert.equal(anomaly.pending_event_count, 1);
+
+    // No singleton row: the window still answers UNKNOWN, never null.
+    await admin.query('delete from clued_watchdog.projection_watchdog_state');
+    const empty = await status('clued_release_turing');
+    assert.equal(empty.status, 'UNKNOWN');
+    assert.equal(empty.pending_event_count, 1);
 
     // The function is the login's only way in: the tables stay closed to it,
     // and the read changed nothing.

@@ -27,7 +27,7 @@ begin
     select pg_catalog.jsonb_build_object(
       'schema','clued.projection-watchdog-status/v1',
       'observed_at',pg_catalog.clock_timestamp(),
-      'status',s.status,
+      'status',coalesce(s.status,'UNKNOWN'),
       'incident_started_at',s.incident_started_at,
       'active_keys',pg_catalog.to_jsonb(coalesce(s.active_keys,'{}'::text[])),
       'last_seen_at',s.last_seen_at,

@@ -7,7 +7,9 @@ class Client {
   constructor({ connectionString }) {
     this.fixture = JSON.parse(readFileSync(connectionString, 'utf8'));
     // PostgreSQL transaction state: a failed statement aborts the transaction
-    // until ROLLBACK or ROLLBACK TO SAVEPOINT; COMMIT of an aborted one rolls back.
+    // until ROLLBACK or ROLLBACK TO SAVEPOINT; COMMIT of an aborted one silently
+    // rolls back in PostgreSQL; here it throws on purpose so a gate that drops
+    // the savepoint fails the test.
     this.transaction = null;
     this.savepoints = [];
   }
@@ -15,6 +17,7 @@ class Client {
   async end() {}
   async query(sql) {
     if (sql === 'begin read only') { this.transaction = 'open'; this.savepoints = []; return {}; }
+    if (sql === 'commit' && this.transaction === 'aborted') throw Object.assign(new Error('commit_of_aborted_transaction'), { code: '25P02' });
     if (sql === 'commit' || sql === 'rollback') { this.transaction = null; this.savepoints = []; return {}; }
     const savepoint = /^(savepoint|release savepoint|rollback to savepoint) (\w+)$/.exec(sql);
     if (savepoint) {
