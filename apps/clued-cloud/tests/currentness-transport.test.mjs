@@ -87,6 +87,49 @@ test("MCP advertises an explicit boolean history switch and keeps default curren
     description: "Explicit history/diagnostic view; shadowed records are non-authoritative.",
   });
   assert.equal(recordList.inputSchema.additionalProperties, false);
+  // Task e712defa: a list longer than one page is read through cursor, and narrowed by lifecycle status.
+  assert.equal(recordList.inputSchema.properties.cursor.type, "string");
+  assert.deepEqual(recordList.inputSchema.properties.lifecycle_status.items, {
+    type: "string", enum: ["active", "completed", "cancelled"],
+  });
+  assert.match(recordList.description, /total_count/);
+  assert.match(recordList.description, /next_cursor/);
+  // Summing page sizes is not the completeness check: a row that moves between pages can be missed and another
+  // read twice, and the two cancel out.
+  assert.match(recordList.description, /distinct ids equals total_count and every page reported the same total_count/);
+  assert.match(recordList.inputSchema.properties.lifecycle_status.description, /lifecycle_status_requires_history/);
+});
+
+test("each record list input refusal is a tool error that carries its code", async () => {
+  const worker = await loadWorker();
+  const previousFetch = globalThis.fetch;
+  try {
+    for (const code of ["cursor_filter_mismatch", "invalid_cursor", "cursor_unsupported_for_type", "invalid_lifecycle_status",
+      "lifecycle_status_unsupported_for_type", "lifecycle_status_requires_history"]) {
+      for (const token of [bindingToken, "oauth-access-token"]) {
+        globalThis.fetch = async (input) => String(input).endsWith("/auth/v1/user")
+          ? Response.json({ id: "11111111-1111-4111-8111-111111111111" })
+          : Response.json({ code: "22023", message: code, details: "raw detail", hint: null }, { status: 400 });
+        const response = await worker.fetch(mcpRequest(token, { record_type: "task", cursor: "x" }), env, ctx);
+        assert.equal(response.status, 200, code);
+        const { result } = await response.json();
+        assert.equal(result.isError, true, code);
+        assert.equal(result.structuredContent.status, "rejected");
+        assert.equal(result.structuredContent.error.code, code);
+        assert.equal(result.structuredContent.error.category, "request_validation");
+        assert.ok(result.structuredContent.error.message.length > 10);
+        assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+        assert.ok(!JSON.stringify(result).includes("raw detail"), "no raw database detail");
+      }
+    }
+    // Any other 22023 from the list, and the same codes from another tool, stay what they were.
+    globalThis.fetch = async () => Response.json({ code: "22023", message: "invalid_record_type" }, { status: 400 });
+    const other = await (await worker.fetch(mcpRequest(bindingToken, { record_type: "task" }), env, ctx)).json();
+    assert.equal(other.result?.structuredContent?.error?.code, undefined);
+    globalThis.fetch = async () => Response.json({ code: "22023", message: "invalid_cursor" }, { status: 400 });
+    const otherTool = await (await worker.fetch(mcpRequest(bindingToken, { context_key: "global" }, "clued_session_resume"), env, ctx)).json();
+    assert.equal(otherTool.result?.structuredContent?.error?.code, undefined);
+  } finally { globalThis.fetch = previousFetch; }
 });
 
 test("account HTTP, Binding MCP, and OAuth MCP forward the same history flag to protected record-list routes", async () => {
