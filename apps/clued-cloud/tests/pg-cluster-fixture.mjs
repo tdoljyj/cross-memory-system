@@ -38,7 +38,9 @@ export function newCluster(options = {}) {
 // elevated and as it is otherwise, so the node and the hosted machine take one path. The instance then holds no
 // postgres.exe child: server.process is a handle on the postmaster (its pid from postmaster.pid) that turns exited,
 // with 'exit' and 'close', once the postmaster and everything it started have closed the output pipes they inherited
-// from pg_ctl. pg_ctl's own timeouts apply. The library's messages are pinned to the C locale as it does itself.
+// from pg_ctl. Its kill(signal) is pg_ctl kill, PostgreSQL's own signal on Windows (a test that ends its postmaster
+// itself, as with the library's child, still can). pg_ctl's own timeouts apply. The library's messages are pinned to the
+// C locale as it does itself.
 const PG_CTL_ENV = () => ({ ...process.env, LC_MESSAGES: 'C' });
 
 // pg_ctl hands -o to the postmaster's command line through cmd.exe: plain items go as they are, an item with a space
@@ -63,8 +65,9 @@ function runPgCtl(server, binary, args) {
 }
 
 class Postmaster extends EventEmitter {
-  constructor(pid, closed) {
+  constructor(binary, pid, closed) {
     super();
+    this.binary = binary;
     this.pid = pid;
     this.exitCode = null;
     this.signalCode = null;
@@ -73,6 +76,15 @@ class Postmaster extends EventEmitter {
       this.emit('exit', 0, null);
       this.emit('close', 0, null);
     });
+  }
+
+  kill(signal = 'SIGTERM') {
+    const name = String(signal).replace(/^SIG/, '');
+    const failed = (error) => { if (this.listenerCount('error') > 0) this.emit('error', error); };
+    const sender = spawn(this.binary, ['kill', name, String(this.pid)], { env: PG_CTL_ENV(), windowsHide: true, stdio: 'ignore' });
+    sender.once('error', failed);
+    sender.once('exit', (code) => { if (code !== 0) failed(new Error(`pg_ctl kill ${name} ${this.pid} exited ${code}`)); });
+    return true;
   }
 }
 
@@ -91,7 +103,7 @@ async function startWithPgCtl() {
   const [code] = await once(start.child, 'exit');
   const pid = postmasterPid(databaseDir);
   if (code === 0 && pid !== null) {
-    this.process = new Postmaster(pid, closed);
+    this.process = new Postmaster(binary, pid, closed);
     return;
   }
   if (/could not start server/.test(start.output)) {
@@ -101,7 +113,7 @@ async function startWithPgCtl() {
     throw undefined;
   }
   // pg_ctl gave up (its timeout) with the postmaster perhaps still up: keep a handle so stop() can still stop it.
-  if (pid !== null) this.process = new Postmaster(pid, closed);
+  if (pid !== null) this.process = new Postmaster(binary, pid, closed);
   throw new Error(`pg_ctl start exited ${code}: ${start.output.trim()}`);
 }
 

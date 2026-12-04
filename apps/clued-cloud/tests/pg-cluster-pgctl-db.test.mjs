@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { ChildProcess, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -46,4 +47,26 @@ test('win32: newCluster runs the postmaster through pg_ctl, holds no postgres.ex
     assert.equal(existsSync(path.join(directory, 'postmaster.pid')), false, 'a clean shutdown removes postmaster.pid');
     const stopped = spawnSync(pgCtl, ['status', '-D', directory], { encoding: 'utf8' });
     assert.equal(stopped.status, 3, `${stopped.stdout}${stopped.stderr}`);
+  });
+
+// A test that ends its own postmaster through the instance's process (the library exposed its child; on Windows the handle
+// signals through pg_ctl kill) sees it exit, and the data directory is left without postmaster.pid.
+test('win32: the postmaster handle ends the postmaster on kill() and reports its exit',
+  { skip: process.platform !== 'win32' && 'pg_ctl is the Windows start path only' }, async (t) => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'clued-pg-ctl-'));
+    const directory = path.join(root, 'db');
+    const server = newCluster({ databaseDir: directory, user: 'postgres', password: randomBytes(16).toString('hex'), persistent: true,
+      onLog() {}, onError() {} });
+    t.after(async () => {
+      await server.stop().catch(() => {});
+      await removeTestDirectory(root);
+    });
+    await startCluster(server);
+    const postmaster = server.process;
+    const exited = once(postmaster, 'exit');
+    assert.equal(postmaster.kill('SIGTERM'), true);
+    await exited;
+    assert.equal(postmaster.exitCode, 0);
+    assert.equal(existsSync(path.join(directory, 'postmaster.pid')), false);
+    server.process = undefined;
   });
