@@ -1,16 +1,16 @@
 // scripts/ci/affected-plan.mjs 的测试（PLAN-pr-to-merge-latency-20261202 §2 A1 选测规则 1–8、修前必红的用例、§3 K7a）。
-// 全部通过 deps 注入替身，不建 git 仓库；CLI 用例起真脚本的子进程验证输出形状。
+// 规则用例通过 deps 注入替身；CLI 用例起真脚本的子进程验证输出形状；时钟清单用例建一个 git 夹具走真实计划器。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { affectedPlan, hitsSelectAll, suitesFor, pack } from './affected-plan.mjs';
 // parseArgs 经命名空间取：它在修前不导出，这样修前只红新用例，不拖垮同文件的老用例。
 import * as affectedPlanModule from './affected-plan.mjs';
-import { selectSuites as realSelectSuites, requiredCommands, commandArgv, filterCommand, readShardSeconds } from './ci-required-selection.mjs';
+import { selectSuites as realSelectSuites, requiredCommands, commandArgv, filterCommand, readShardSeconds, SUITE_COMMANDS } from './ci-required-selection.mjs';
 
 const SRC = 'apps/clued-cloud/src/a.mjs';
 const TEST_FILE = 'apps/clued-cloud/test/a.test.mjs';
@@ -320,4 +320,53 @@ test('#1499 改动清单（linux）：production-schema 与 resident-node 按 --
     assert.deepEqual(indexes, Array.from({ length: total }, (unused, at) => at + 1), `${suite} 片号 1..${total} 齐全不重复`);
     assert.ok(new Set(entries.map((entry) => entry.part)).size > 1, `${suite} 不全在同一份`);
   }
+});
+
+// 40a31cc0 B（PLAN-resident-flaky-selectall-20261205 §2 B）：删一个欠账测试必然删它的欠账清单行（清单只许减少）。
+// 清单的一行只影响它点名的文件，这样的改动只选删掉的测试本身会选的套件，不整跑全部套件。修前：清单在 SELECT_ALL 里，mode=all。
+test('删欠账测试并删它的清单行：不整跑，不选与它无关的套件', async (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'affected-plan-clock-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const put = (file, text = '') => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  };
+  const git = (...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args],
+    { encoding: 'utf8' });
+  // 每个套件命令收集的目录里放一个测试，命令才都能展开（同 check-tests-covered.test.mjs cliCheckout）。
+  for (const command of Object.values(SUITE_COMMANDS).flat()) {
+    for (const arg of command.argv) {
+      const dir = /^\{tests:(.+)\}$/.exec(arg)?.[1];
+      if (dir) put(path.posix.join(command.cwd, dir, 'a.test.mjs'));
+      if (arg === '{unit-tests}') {
+        for (const script of ['select-tests.mjs', 'run-tests.mjs']) {
+          put(path.posix.join(command.cwd, 'scripts', script), readFileSync(path.join(ROOT, 'apps/clued-cloud/scripts', script), 'utf8'));
+        }
+        put(path.posix.join(command.cwd, 'tests/u.test.mjs'));
+      }
+      if (arg === '{ci-script-tests}') put('scripts/ci/s.test.mjs');
+    }
+  }
+  const gone = 'scripts/ci/retrigger-counter.test.mjs';
+  const kept = 'scripts/ci/check-cron-budget.test.mjs';
+  put(gone);
+  put(kept);
+  // 候选自己的选择器，不添套件（候选检出有 scripts/ci 时 candidateSuites 要读它）。
+  put('scripts/ci/ci-required-selection.mjs', 'export const SUITE_COMMANDS = {};' + String.fromCharCode(10));
+  put('config/test-clock-debt.txt', kept + '\n' + gone + '\n');
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('rm', '-q', gone);
+  put('config/test-clock-debt.txt', kept + '\n');
+  const files = [gone, 'config/test-clock-debt.txt'];
+  const own = suitesFor([gone], 'linux', realSelectSuites);
+  const plan = await affectedPlan({ files, platform: 'linux', root, seconds: {} });
+  assert.notEqual(plan.mode, 'all', JSON.stringify(plan.groups));
+  assert.equal(plan.mode, 'targeted', '真实计划器给出计划，不是异常兜底：' + JSON.stringify(plan.groups));
+  assert.ok(plan.groups.length > 0, '绝不空计划');
+  const extra = plan.groups.map((group) => group.suite).filter((suite) => !own.includes(suite));
+  assert.deepEqual(extra, [], '只选删掉的测试本身会选的套件（' + own.join(', ') + '）');
+  assert.ok(!plan.groups.some((group) => group.files?.includes(kept)), kept + ' 的清单行没动，不选');
 });

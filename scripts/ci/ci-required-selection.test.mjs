@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import {
-  FILE_LIMIT, REPORTER_PATH, SELECT_ALL, SELECTOR_IMPORTS, SUITES, SUITE_COMMANDS, changedFiles, expandArgv, globToRegExp, knownFailureVerdict, knownKey,
+  CLOCK_SCAN_COMMAND, FILE_LIMIT, REPORTER_PATH, SELECT_ALL, SELECTOR_IMPORTS, SUITES, SUITE_COMMANDS, changedFiles, expandArgv, globToRegExp, knownFailureVerdict, knownKey,
   knownEntriesFromReport, listPullRequestFiles, outputLines, readKnownFailures, readReport, resolveCommand, executeSuite, selectSuites,
   unitTestFiles,
   PLATFORMS, SUITE_PLATFORMS, hostPlatform, runSelected, suitePlatforms,
@@ -32,11 +32,17 @@ test('列车 v2 的未签名写拒绝和单目标未结批约束由正式数据�
   }
 });
 
-test('U6 真时钟欠账清单和许可清单分别触发全选', () => {
+// 40a31cc0 B：清单的一行只影响它点名的文件，按行定向选测试（planTargetedFiles），不再全选；判清单的时钟扫描在 clued-cloud 里，照样选中。
+// 许可清单在 scripts/ci/ 下，按各套件自己的路径表另被选中的套件照旧（如 production-schema），只是不再因 SELECT_ALL 全选。
+test('U6 真时钟欠账清单和许可清单不全选，选中带时钟扫描的 clued-cloud', () => {
+  assert.ok(SUITE_COMMANDS['clued-cloud'].includes(CLOCK_SCAN_COMMAND));
   for (const file of ['config/test-clock-debt.txt', 'scripts/ci/test-clock-allow.json']) {
-    assert.ok(selectSuites('migration-verify', [file]).suites.includes('production-schema'), file);
-    assert.deepEqual(selectSuites('ci-suites', [file]).suites, Object.keys(SUITES['ci-suites']), file);
+    assert.ok(!SELECT_ALL.some((pattern) => globToRegExp(pattern).test(file)), file);
+    assert.deepEqual(selectSuites('clued-cloud-tests', [file]).suites, ['clued-cloud'], file);
+    assert.notDeepEqual(selectSuites('ci-suites', [file]).suites, Object.keys(SUITES['ci-suites']), file);
   }
+  assert.deepEqual(selectSuites('ci-suites', ['config/test-clock-debt.txt']).suites, []);
+  assert.deepEqual(selectSuites('migration-verify', ['config/test-clock-debt.txt']).suites, []);
 });
 
 function copyToolchain(root) {
