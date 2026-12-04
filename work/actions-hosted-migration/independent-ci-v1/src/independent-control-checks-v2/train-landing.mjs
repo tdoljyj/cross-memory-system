@@ -187,8 +187,7 @@ const MISSING = /^[a-z][a-z_]{1,59}(?::[A-Za-z0-9_.-]{1,40})?$/;
 export const validLandingMissing = (m, { empty = true } = {}) => Array.isArray(m) && m.length <= 16 && (empty || m.length > 0)
   && m.every(x => typeof x === 'string' && MISSING.test(x)) && new Set(m).size === m.length;
 const rulesUnreadable = { route: 'park', missing: ['rules_unreadable'], bypass: { main: 'not_read', independent: 'not_read' } };
-// A guard ruleset: its rule types (any order, repeats allowed) are exactly deletion and non_fast_forward ("main 只许快进"). The landing
-// precheck's P4 (rollout/landing-precheck.mjs) recognises the independent ruleset by this same function.
+// A guard ruleset: its rule types (any order, repeats allowed) are exactly deletion and non_fast_forward ("main 只许快进").
 const GUARD_TYPES = Object.freeze(['deletion', 'non_fast_forward']);
 export const guardRuleset = types => Array.isArray(types) && types.every(t => GUARD_TYPES.includes(t)) && GUARD_TYPES.every(t => types.includes(t));
 export function landingRoute({ rules, rulesets, appId }) {
@@ -249,8 +248,7 @@ export async function readLandingRoute({ github, appId, rules = undefined }) {
 // The rehearsal of push on the current path (Fable 2026-11-20; 11-21 应修 2): what this stage 8 knows when its pair settled, nothing it does
 // not: S (testSha), what push still lacks (missing) and this App's own bypass state of the main and the independent ruleset, as read for
 // this route (bypass; recorded, never used to choose). S's checks are not in it: they have not finished when stage 8 settles, so a copy here
-// is almost always pending; whether every required check can succeed on S is read from GitHub before the Owner saves C (ADR 0018 §8 item 7,
-// rollout/landing-precheck.mjs). Recorded only; it never decides anything.
+// is almost always pending; whether every required check can succeed on S is read from GitHub before the Owner saves C (ADR 0018 §8 item 7). Recorded only; it never decides anything.
 export function rehearsalOf({ testSha, route }) {
   return { testSha, missing: Array.isArray(route?.missing) ? [...route.missing] : [],
     bypass: { main: route?.bypass?.main ?? 'not_read', independent: route?.bypass?.independent ?? 'not_read' } };

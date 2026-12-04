@@ -7,6 +7,7 @@
 // policy file would not load (policyFileFindings).
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -81,4 +82,32 @@ test("癸′: the boarding list, the workflows and the train's triggers name no 
   // 没有工作流文件还提到脚手架。
   const mentions = files.filter((file) => fs.readFileSync(path.join(workflows, file), "utf8").includes("hosted-required"));
   assert.deepEqual(mentions, []);
+});
+
+// S8 癸′-1 第二轮（任务 1a84f92a）：落地预检、影子对照、切换演练已删净，仓库里不再有它们的文件或指向。
+// 常驻 src/** 里的三处注释（status.mjs、train.mjs）按计划第四节 D 不动，不在此判；27843120（脚手架规则集号）仍在 s7-rules-fixture.mjs 与规则夹具里作历史数据，归癸′-2，不在此判。
+test("S8 round 2: landing precheck, shadow compare, failover drill and bypass-events are gone, with no pointer left", () => {
+  const gone = [
+    "work/independent-ci-resident-v1/rollout/landing-precheck.mjs",
+    "work/independent-ci-resident-v1/rollout/test/landing-precheck.test.mjs",
+    "scripts/ci/shadow-compare.mjs", "scripts/ci/shadow-compare.test.mjs",
+    "scripts/ci/fixtures/shadow-compare",
+    "scripts/ci/bypass-events.mjs",
+    "work/independent-ci-resident-v1/drill/failover-drill.mjs",
+    "work/independent-ci-resident-v1/drill/failover-drill-verdict.mjs",
+    "work/independent-ci-resident-v1/drill/failover-drill-cut.ps1",
+    "work/independent-ci-resident-v1/test/failover-drill-entry.test.mjs",
+    "work/independent-ci-resident-v1/test/failover-drill-verdict.test.mjs",
+    "work/independent-ci-resident-v1/test/failover-drill-cut.test.mjs",
+    "work/independent-ci-resident-v1/test/failover-drill-fixtures.mjs",
+    "work/independent-ci-resident-v1/test/fixtures/failover-drill-gen18-readings.json",
+  ];
+  assert.deepEqual(gone.filter((file) => fs.existsSync(path.join(ROOT, file))), []);
+  const self = "scripts/ci/merge-admission-policy-file.test.mjs";
+  const tracked = execFileSync("git", ["ls-files", "-z", "--", "scripts", "work", ".github"], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28 })
+    .split("\0").filter((file) => /\.(mjs|yml|json|ps1|py)$/.test(file) && file !== self && !file.startsWith("work/independent-ci-resident-v1/src/") && fs.existsSync(path.join(ROOT, file)));
+  const pointer = /shadow-compare\.mjs|landing-precheck\.mjs|failover-drill|bypass-events\.mjs/;
+  assert.deepEqual(tracked.filter((file) => pointer.test(fs.readFileSync(path.join(ROOT, file), "utf8"))), []);
+  const seconds = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/ci-shard-seconds.json"), "utf8"));
+  assert.deepEqual(Object.keys(seconds).filter((key) => /shadow-compare|landing-precheck|failover-drill|bypass-events/.test(key)), []);
 });
