@@ -158,6 +158,20 @@ test('a PR-authorized claim lives as long as its PR, never past the hard deadlin
         authsBefore,'the refusal adds no authorization row');
       committed(await releaseHeld(r1));committed(await release(r2));
     });
+    await t.test('REVIEW: a caller that cannot read the bound scope gets the bare refusal',async()=>{
+      tokens.writerOnly=hash();
+      await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+        values($1,'synthetic','writerOnly',$2,$3,$4)`,[user,tokens.writerOnly,['context:write'],['*']]);
+      const r1=await claim(await task());committed(await authorize(r1,'a'.repeat(40),10));
+      const t2=await task();
+      const r2=committed(await call('writerOnly','clued_work_claim_v1',{task_id:t2,scope:'global',write_set:['fixture/'+t2+'/main.mjs'],
+        holder_label:'terminal fixture',holder_session_ref:uuid(),idempotency_key:uuid()}));
+      const x=await call('writerOnly','clued_work_renew_v1',{scope:'global',action:'authorize_head',claim_id:r2.claim.claim_id,
+        fence:r2.claim.fence,lease_version:r2.claim.lease_version,lease_key:r2.lease_key,repository:repo,head_sha:'b'.repeat(40),
+        target_branch:'main',pr_number:10,idempotency_key:uuid()});
+      assert.deepEqual(x,{status:'rejected',error_code:'pr_task_binding_conflict'},JSON.stringify(x));
+      committed(await releaseHeld(r1));
+    });
   }finally{
     for(const c of clients.reverse())await c.end().catch(()=>{});
     const ownPid=server.process?.pid;
