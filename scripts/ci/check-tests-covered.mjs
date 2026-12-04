@@ -52,7 +52,7 @@ const NODE_SOURCE = /\.(?:mjs|js|cjs|ts)$/;
 // registration: { skip: process.platform !== 'win32' } and if (process.platform === 'win32') { test(...) } run on win32 only.
 const PLATFORM_GATES = [
   /\bskip\s*:\s*process\.platform\s*(===|!==)\s*(['"])([\w-]+)\2/g,
-  /\bif\s*\(\s*process\.platform\s*(===|!==)\s*(['"])([\w-]+)\2\s*\)\s*\{(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:t\.)?(?:test|describe|it)\s*\(/g,
+  /\bif\s*\(\s*process\.platform\s*(===|!==)\s*(['"])([\w-]+)\2\s*\)\s*\{?(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:await\s+)?(?:t\.)?(?:test|describe|it)\s*\(/g,
 ].map((pattern, index) => ({ pattern, only: index === 0 ? '!==' : '===' }));
 
 export const isTestFile = (file) => /\.test\.(?:mjs|js|cjs|ts)$/.test(file) || /(?:^|\/)test_[^/]*\.py$/.test(file) || /_test\.py$/.test(file) ||

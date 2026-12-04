@@ -184,6 +184,26 @@ test('a test registered for one platform runs in a suite of that platform, or is
   assert.deepEqual(fixture(t, GATED, { ...options, table, baseline: base([gap('t/a.test.mjs', 7), gap('t/b.test.mjs', 9)]) }).problems, []);
 });
 
+// An if without braces registers just the same, and so does an awaited subtest at the head of the block.
+const GATED_FORMS = {
+  't/e.test.mjs': `import test from 'node:test';
+if (process.platform === '${W}') test('x', () => {});
+`,
+  't/f.test.mjs': `import test from 'node:test';
+test('outer', async (t) => {
+  if (process.platform === '${W}') {
+    await t.test('inner', () => {});
+  }
+});
+`,
+};
+test('a gate without braces, or around an awaited subtest, is a registration gate too (2f404059)', (t) => {
+  assert.deepEqual(fixture(t, GATED_FORMS, { commands: LINUX_ONLY, platformsOf: linuxSuite }).problems, [
+    't/e.test.mjs:2: registers tests on win32 only, but the suites that run it (lin) run on linux only: run it in a win32 suite or list it in platformGaps of scripts/ci/ci-uncovered-tests.json',
+    't/f.test.mjs:3: registers tests on win32 only, but the suites that run it (lin) run on linux only: run it in a win32 suite or list it in platformGaps of scripts/ci/ci-uncovered-tests.json',
+  ]);
+});
+
 test('the repository as committed: the platform gaps are exactly the ones platformGaps lists', () => {
   const result = coverage({ root: ROOT, baseline: null });
   const table = JSON.parse(readFileSync(path.join(ROOT, TABLE_PATH), 'utf8'));

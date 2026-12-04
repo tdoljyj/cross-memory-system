@@ -898,35 +898,35 @@
       "path": "apps/clued-cloud/tests/resource-center-daily-install.test.mjs",
       "line": 103,
       "platform": "win32",
-      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
+      "task": "2f404059-925f-4636-9605-d0c5d112256e",
       "reason": "只在 Windows 注册，运行它的 clued-cloud 只在 Linux 跑，CI 从没执行过（2f404059）；待迁到 win32 套件或删"
     },
     {
       "path": "scripts/ci/clued-independent-supervisor.test.mjs",
       "line": 119,
       "platform": "win32",
-      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
+      "task": "2f404059-925f-4636-9605-d0c5d112256e",
       "reason": "只在 Windows 注册，运行它的 clued-cloud 只在 Linux 跑，CI 从没执行过（2f404059）；待迁到 win32 套件或删"
     },
     {
       "path": "scripts/ci/clued-independent-supervisor.test.mjs",
       "line": 128,
       "platform": "win32",
-      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
+      "task": "2f404059-925f-4636-9605-d0c5d112256e",
       "reason": "只在 Windows 注册，运行它的 clued-cloud 只在 Linux 跑，CI 从没执行过（2f404059）；待迁到 win32 套件或删"
     },
     {
       "path": "scripts/ci/clued-independent-supervisor.test.mjs",
       "line": 134,
       "platform": "win32",
-      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
+      "task": "2f404059-925f-4636-9605-d0c5d112256e",
       "reason": "只在 Windows 注册，运行它的 clued-cloud 只在 Linux 跑，CI 从没执行过（2f404059）；待迁到 win32 套件或删"
     },
     {
       "path": "scripts/runner/qualify-work-handover.test.mjs",
       "line": 210,
       "platform": "win32",
-      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
+      "task": "2f404059-925f-4636-9605-d0c5d112256e",
       "reason": "只在 Windows 注册，运行它的 clued-cloud 只在 Linux 跑，CI 从没执行过（2f404059）；待迁到 win32 套件或删"
     }
   ]
