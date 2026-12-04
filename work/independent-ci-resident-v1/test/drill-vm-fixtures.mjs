@@ -811,9 +811,10 @@ export function ladderMain(name, runs, extra = '') {
 // is a command that exits 0. snapAt: 'gap' (the first local copy after the check's verdict) or a tool name (its expansion) -- there the
 // stage record as it stands is copied aside (what a pull at that moment brings back); snapStop: the entry stops right after.
 // notInjected: item names the manifest pins whose file the host did not put into the payload.
-export function entryAccepted(name, { checkExit = 0, underDir = true, snapAt = '', snapStop = false, notInjected = [] } = {}) {
+export function entryAccepted(name, { checkExit = 0, underDir = true, snapAt = '', snapStop = false, notInjected = [], installed = false } = {}) {
   const root = fs.mkdtempSync(path.join(tmp, `entry-accepted-${name}-`));
-  const [assets, payload, fake, out, work, cred] = ['assets', 'payload', 'fake', 'out', 'work', 'cred'].map(d => { const p = path.join(root, d); fs.mkdirSync(p); return p; });
+  const [assets, payload, fake, out, work, cred, ci, users] = ['assets', 'payload', 'fake', 'out', 'work', 'cred', 'ci', 'users'].map(d => { const p = path.join(root, d); fs.mkdirSync(p); return p; });
+  if (installed) fs.mkdirSync(path.join(ci, 'resident'));
   const tar = path.join(root, 'tar.cmd'); fs.writeFileSync(tar, '@exit /b 0\r\n');
   const snap = path.join(root, 'snapshot.jsonl');
   const file = (n, text, put = true) => { if (put) fs.writeFileSync(path.join(payload, n), text); return { sha256: sha(Buffer.from(text)), bytes: Buffer.byteLength(text) }; };
@@ -854,7 +855,8 @@ function Copy-ToWork([string]$Source, [string]$Dir, [string]$Sha256) { Save-Fixt
 function Test-UnderDirectory($P, $Root) { $global:UnderDir }
 function Clear-CredentialDirectory([string]$Dir) { @{ cleared = $true } }
 `);
-  const thrown = entryPs(`$global:CheckExit = ${checkExit}; $global:UnderDir = ${underDir ? '$true' : '$false'}; $global:SnapAt = ${q(snapAt)}; $global:SnapStop = ${snapStop ? '$true' : '$false'}; $global:SnapTaken = $false
+  const thrown = entryPs(`$script:EntryFailureRoots = @{ ci = ${q(ci)}; work = $null; users = ${q(users)} }
+    $global:CheckExit = ${checkExit}; $global:UnderDir = ${underDir ? '$true' : '$false'}; $global:SnapAt = ${q(snapAt)}; $global:SnapStop = ${snapStop ? '$true' : '$false'}; $global:SnapTaken = $false
     try { [void](Invoke-FirstInstallAccepted ${q(assets)} ${q(payload)} ${q(fake)} ${q(out)} '1.2.3'); 'RETURNED' } catch { [string]$_.Exception.Message }`);
   const read = f => fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null;
   return { thrown, record: read(path.join(out, 'stage-progress.jsonl')), snapshot: read(snap), items, debs };

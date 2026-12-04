@@ -5,10 +5,11 @@
 import { TRAIN_STAGING_WORKFLOWS } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
 
 export const TRAIN_STATUS_CHECK = 'kooyumi-train-status';
-// 九个状态（§2.2）：状态 → [GitHub 检查的 status, conclusion]。
+// 十个状态（§2.2）：状态 → [GitHub 检查的 status, conclusion]。
 export const TRAIN_STATUS_STATES = Object.freeze({
   queued: Object.freeze(['queued', null]),
   boarding_wait: Object.freeze(['queued', null]),
+  boarding_failed: Object.freeze(['completed', 'failure']),
   in_batch: Object.freeze(['in_progress', null]),
   retrying: Object.freeze(['in_progress', null]),
   bisecting: Object.freeze(['in_progress', null]),
@@ -22,6 +23,8 @@ export const TRAIN_VERDICT_PENDING = 'TRAIN_VERDICT_PENDING';
 // 被挡的成员退队的原因（服务端 merge_slot_return 它，其余成员留队）；PR_NOT_OPEN_OR_CHANGED：head 已换或 PR 已关，不往旧 head 补写（§2.4）。
 const BLOCKED_RELEASES = Object.freeze(['FRONT_NEEDS_MAIN_MERGE', 'OWNER_REVIEW_REQUIRED']);
 const HEAD_GONE = 'PR_NOT_OPEN_OR_CHANGED';
+// 上车门确定性红（caa4e357，PLAN-gate-red-train-verdict-20261204 §2.1）：成员仍留队，结论写 completed/failure（boarding_failed）。
+const BOARDING_CHECK_FAILED = 'BOARDING_CHECK_FAILED';
 const FAILURES_MAX = 20;
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -53,6 +56,8 @@ const nextBroughtUp = bringUp => bringUp.result === 'merged' && SHA.test(bringUp
     : `自动合入 main 未成：${String(bringUp.reason ?? bringUp.result ?? 'error').slice(0, 400)}。请合入 main 后推新提交重新入队。`;
 const NEXT_HELD = '重新认领并授权本提交，再重跑准入。';
 const NEXT_BOARDING = '以上各项满足后下一拍自动上车。有未通过项：修好推新提交，或在本 head 上把该检查重跑转绿。';
+// boarding_failed 的下一步（caa4e357）：留队、不重新准入；测试红推新提交，无关失败在本 head 重跑该运行的失败作业。
+const NEXT_BOARDING_FAILED = '仍在队里，不用重新准入。测试红：修好推新提交。与本 PR 无关的失败：在本 head 上重跑该运行的失败作业，转绿后下一拍自动上车。';
 const NEXT_NONE = '无需动作，列车自动推进。';
 const NEXT_REQUEUED = '无需动作，列车下一拍重组。';
 function nextOf({ state, reason, files = [], held = false, bringUp = null }) {
@@ -62,6 +67,7 @@ function nextOf({ state, reason, files = [], held = false, bringUp = null }) {
     return files.length ? `${base}（main 上被改过的受保护文件：${files.join('、')}）` : base;
   }
   if (state === 'boarding_wait') return held ? NEXT_HELD : NEXT_BOARDING;
+  if (state === 'boarding_failed') return NEXT_BOARDING_FAILED;
   if (state === 'requeued') return NEXT_REQUEUED;
   return NEXT_NONE;
 }
@@ -98,6 +104,7 @@ function render({ repository, at, runUrl }, entry) {
   switch (state) {
     case 'queued': title = `排队第 ${position ?? '?'} 位，等组批`; break;
     case 'boarding_wait': title = `等上车门：缺 ${lines.join('、')}`; break;
+    case 'boarding_failed': title = `上车门红（仍在队）：${lines.join('、')}`; break;
     case 'in_batch': title = !testSha ? '在批：合成中' : entry.green ? `在批：S=${short(testSha)}，必需检查已绿，等落地`
       : `在批：S=${short(testSha)}，必需检查在跑`; break;
     case 'retrying': title = '批红，重跑一次中'; break;
@@ -150,7 +157,7 @@ function batchEntry({ repository, batch, evidence, parents, reason }) {
 
 // 本拍末每个成员该有的检查。输入（都可缺省）：
 //   queue: [{ pr, headSha, position }]（work_pending 的队列）；held: [{ pr, headSha, hardDeadlineAt }]（认领将到硬期限）；
-//   gates: [{ pr, headSha, lines }]（本拍判过的上车门，lines 是未满足项）；batches: 本拍末读到的未结批（batch_read 的视图）；
+//   gates: [{ pr, headSha, lines, red }]（本拍判过的上车门，lines 是未满足项；red 非空是确定性红，写 boarding_failed）；batches: 本拍末读到的未结批（batch_read 的视图）；
 //   events: 本拍里的结清 [{ kind: 'landed', members, mainSha } | { kind: 'cleanup', reason, batch, blocked, files } | { kind: 'bisected', batch }]；
 //   evidence: { [testSha]: { finished, green, failed: [{ name, url }], failures: [string] } }（入口读 S 的检查得出）；
 //   previous: { ['pr@head']: 上一条检查 text 解析出的 JSON }；reason: 本拍的原因码（unjudged 用）。
@@ -183,7 +190,15 @@ export function trainStatusPlan({ repository, at, runUrl = null, queue = [], hel
   }
   for (const gate of gates) {
     const member = memberOf(gate);
-    if (member && Array.isArray(gate.lines) && gate.lines.length) put(member, { state: 'boarding_wait', lines: [...gate.lines] }, 2);
+    if (!(member && Array.isArray(gate.lines) && gate.lines.length)) continue;
+    const red = Array.isArray(gate.red) ? gate.red.filter(row => row && typeof row === 'object') : [];
+    // caa4e357：判红（red 非空）写 boarding_failed，runs 由 red 组成（形状同 runsOf 的产物）；red 空照旧 boarding_wait。
+    if (!red.length) { put(member, { state: 'boarding_wait', lines: [...gate.lines] }, 2); continue; }
+    put(member, { state: 'boarding_failed', reason: BOARDING_CHECK_FAILED, lines: [...gate.lines],
+      runs: red.map(row => ({ workflow: row.workflow ?? null, runId: row.runId ?? null, attempt: row.attempt ?? null,
+        url: positive(row?.runId) && positive(row?.attempt)
+          ? `https://github.com/${repository}/actions/runs/${row.runId}/attempts/${row.attempt}` : null,
+        failedJobs: (Array.isArray(row.jobs) ? row.jobs : []).map(({ name, url }) => ({ name, url })) })) }, 2);
   }
   for (const event of events) {
     if (event?.kind !== 'cleanup') continue;
@@ -210,7 +225,7 @@ export function trainStatusPlan({ repository, at, runUrl = null, queue = [], hel
   const out = [];
   for (const [key, entry] of entries) {
     const prev = previous[key] ?? null;
-    if (entry.queueOnly && prev?.state === 'boarding_wait' && !passed.has(key)) continue;
+    if (entry.queueOnly && ['boarding_wait', 'boarding_failed'].includes(prev?.state) && !passed.has(key)) continue;
     let { runs, failures } = entry;
     if (typeof entry.carry === 'function' && entry.carry(prev) && !hasFailedJobs(runs ?? []) && Array.isArray(prev.runs)) {
       runs = prev.runs;

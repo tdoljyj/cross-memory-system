@@ -322,6 +322,17 @@ test('P1: an item of the manifest that is not injected stops the entry by name; 
   assert.ok(!steps.some(r => r.step === 'get'), JSON.stringify(steps));
 });
 
+// The entry refuses a machine that already has a node (the ci root's resident directory) at the assets stage; the fixture's ci root is a
+// temporary directory, so this machine's own install decides nothing.
+test('P1: a ci root holding a resident install stops the entry at assets with DRILL_ENTRY_REQUIRES_FIRST_INSTALL, before any prereq stage', opts, () => {
+  const e = entryAccepted('already-installed', { installed: true });
+  assert.equal(e.thrown, 'DRILL_ENTRY_REQUIRES_FIRST_INSTALL');
+  const recs = (e.record ?? '').split(/\r?\n/).filter(Boolean).map(l => JSON.parse(l));
+  assert.ok(recs.some(r => r.stage === 'assets' && JSON.stringify(r).includes('DRILL_ENTRY_REQUIRES_FIRST_INSTALL')), JSON.stringify(recs));
+  assert.ok(!recs.some(r => r.stage === 'prereq'), JSON.stringify(recs));
+  assert.notEqual(entryAccepted('not-installed').thrown, 'DRILL_ENTRY_REQUIRES_FIRST_INSTALL');
+});
+
 test('P1: the entry has no download path: no call to the package\'s Get-Prereq', opts, () => {
   assert.doesNotMatch(fs.readFileSync(entryScript, 'utf8'), /Get-Prereq\b/);
 });

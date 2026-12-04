@@ -28,13 +28,13 @@ index 8a0f19eb787b5164b3fd537ea5fe2dc858414fed..ef5fc09c6fdec385d926e9426670ffd6
 +   {env:{...plain(),CLUED_ATTESTATION_DATABASE_URL:readSecret('attestation-database-url')}});
    c=readContext(contextSha);exactMain(c);verifyBuildFiles(c);
 diff --git a/payload/release/existing-release-entry-v1/v3/existing-stages.mjs b/payload/release/existing-release-entry-v1/v3/existing-stages.mjs
-index 946eb0692319a4c8efc5257681fd1dffc0aeb0db..1e6805d62d246d490b2b8205a89326ab0aa54b62 100644
+index 946eb0692319a4c8efc5257681fd1dffc0aeb0db..d0857cbc39ad8b2ac05fd244bd557db7c48cf5e0 100644
 --- a/payload/release/existing-release-entry-v1/v3/existing-stages.mjs
 +++ b/payload/release/existing-release-entry-v1/v3/existing-stages.mjs
 @@ -19,3 +19,3 @@ const PINNED=Object.freeze({
   'apps/clued-cloud/scripts/verify-currentness-transport.mjs':'f5c59bdcd09834aa88f466879a072e30318d799ad8ab65c1c4e6337396a5a54a',
 - 'apps/clued-cloud/scripts/production-release-gate.mjs':'3bb019ba9f842589e782b89b0c4c10ffb4875c78198b9eea83f53f8cd6303f89',
-+ 'apps/clued-cloud/scripts/production-release-gate.mjs':'b94feed3593aedd6526f81acbcd0bc9ba0b12640ec6253c27608190b9ce63768',
++ 'apps/clued-cloud/scripts/production-release-gate.mjs':'b268adfa843ca5c4867b4bcf0157c7f9d4e9bf7b3e91658702dec56e00423559',
   'scripts/ci/clued-release-grant.mjs':'55b587d4e052b0281ce346c68ce1e4fc2c4f74d06287f0af1fa76481ca18c52e',
 @@ -85,6 +85,8 @@ async function grantBeforeDeploy(c,contextSha){
   const app=path.join(c.sourceRoot,'apps/clued-cloud');

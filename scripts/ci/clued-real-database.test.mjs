@@ -228,9 +228,10 @@ test('an unknown switch is refused before anything runs', async (t) => {
   assert.deepEqual(result.order, []);
 });
 
-// p90 §3.6 (ruling 11-25 B1): a GitHub-hosted runner is thrown away after the job, so its database is not cleaned up nor
-// its config restored. Only that exact value skips them: any other, or none (the selector did not pass it), cleans.
-test('on a GitHub-hosted runner the run does not clean up, and says so; the three checks still say they ran', async (t) => {
+// p90 §3.6 (ruling 11-25 B1): a GitHub-hosted runner is thrown away after the job, so its database is not cleaned up. The
+// checkout is not thrown away until the job ends: later commands of the same job read it, so its config is restored on every
+// runner. Only that exact value skips the cleanup: any other, or none (the selector did not pass it), cleans.
+test("on a GitHub-hosted runner the run does not clean up the database, says so, and still restores the checkout's config", async (t) => {
   const hosted = { RUNNER_ENVIRONMENT: 'github-hosted' };
   const result = await run(t, { env: hosted });
   assert.equal(result.code, 0, result.out);
@@ -238,11 +239,12 @@ test('on a GitHub-hosted runner the run does not clean up, and says so; the thre
   for (const check of CHECKS) assert.match(result.out, new RegExp(`^real-database: ${check} ran: exit 0`, 'm'), check);
   assert.equal(result.notices.length, 1, result.out);
   assert.match(result.notices[0], notice({ cleanup: 'skipped', runner: 'github-hosted' }));
-  assert.equal(result.config, 'project_id = "clued-g4-4242-1"\n', 'the config of a hosted runner is left as prepare wrote it');
+  assert.equal(result.config, SOURCE, 'the checkout is read by later commands of the same job: restored on every runner');
   // A failure on a hosted runner: still no cleanup.
   const failed = await run(t, { env: hosted, fail: { lint: 1 } });
   assert.equal(failed.code, 1);
   assert.ok(!failed.order.includes('cleanup'));
+  assert.equal(failed.config, SOURCE);
 });
 
 test('without RUNNER_ENVIRONMENT, or with any other value, the run cleans up as on a self-hosted runner', async (t) => {
