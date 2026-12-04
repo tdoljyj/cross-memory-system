@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SELECT_ALL, SUITES, PLATFORMS, selectSuites as realSelectSuites, readShardSeconds, suiteShardSeconds } from './ci-required-selection.mjs';
 import { planTargetedFiles as realPlan } from './check-tests-covered.mjs';
+import { DEBT_FILE, ALLOW_FILE } from './test-clock-scan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -126,16 +127,21 @@ export async function affectedPlan({ files, platform = 'linux', root = ROOT, sec
     groups = ids.map((suite) => ({ suite, files: null, reasons: ['整跑：命中 SELECT_ALL'] }));
   } else {
     const ids = suitesFor(changed, platform, selectSuites);
-    if (ids.length === 0) {
+    // 时钟清单的一行只影响它点名的文件（Task 40a31cc0 B）：清单不在本平台任何套件的路径下（clued-cloud 只在 linux），
+    // 点名的文件仍可能有本平台的测试，照样调计划器按行定向选；计划器异常时本平台全部套件整跑。
+    const clockOnly = ids.length === 0 && changed.some((file) => file === DEBT_FILE || file === ALLOW_FILE);
+    if (ids.length === 0 && !clockOnly) {
       mode = 'empty'; // 只规则 3（设计文档规则 7）：不在任何套件路径下（如只改文档）
     } else {
       let result = null;
       try {
-        result = await plan(root, ids[0], new Set(), { platform });
+        // 没有点名文件（named 为空），请求的套件只是一个空组的键，转换时被丢掉。
+        result = await plan(root, ids[0] ?? '', new Set(), { platform });
       } catch (error) {
         // 只规则 5（设计文档规则 6）：覆盖未确定或计划器异常，退回套件级整跑，绝不判空。
         mode = 'fallback';
-        groups = ids.map((suite) => ({ suite, files: null, reasons: ['兜底：' + error.message] }));
+        groups = (clockOnly ? allSuitesFor(platform, selectSuites) : ids)
+          .map((suite) => ({ suite, files: null, reasons: ['兜底：' + error.message] }));
       }
       if (result) {
         mode = 'targeted'; // 只规则 4：按 planTargetedFiles 的组转换
@@ -148,7 +154,9 @@ export async function affectedPlan({ files, platform = 'linux', root = ROOT, sec
         for (const match of result.matches ?? []) {
           reasons.push({ file: match.file, why: '依赖边：' + (match.chain ?? []).join(' -> ') });
         }
-        if (groups.length === 0) {
+        if (groups.length === 0 && clockOnly) {
+          mode = 'empty'; // 计划器跑完：清单点名的文件在本平台没有测试
+        } else if (groups.length === 0) {
           // 转换后为空但套件非空：按 fallback 处理，绝不返回空计划。
           mode = 'fallback';
           groups = ids.map((suite) => ({ suite, files: null, reasons: ['兜底：定向计划未产生任何用例'] }));

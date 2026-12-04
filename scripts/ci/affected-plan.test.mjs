@@ -322,9 +322,9 @@ test('#1499 改动清单（linux）：production-schema 与 resident-node 按 --
   }
 });
 
-// 40a31cc0 B（PLAN-resident-flaky-selectall-20261205 §2 B）：删一个欠账测试必然删它的欠账清单行（清单只许减少）。
-// 清单的一行只影响它点名的文件，这样的改动只选删掉的测试本身会选的套件，不整跑全部套件。修前：清单在 SELECT_ALL 里，mode=all。
-test('删欠账测试并删它的清单行：不整跑，不选与它无关的套件', async (t) => {
+// 40a31cc0 B 的 git 夹具：每个套件命令收集的目录里放一个测试，命令才都能展开（同 check-tests-covered.test.mjs cliCheckout）；
+// files 是基准提交里另有的文件。返回 put、git 和工作树根；基准已提交并记为 origin/main。
+function clockCheckout(t, files) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'affected-plan-clock-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const put = (file, text = '') => {
@@ -333,7 +333,6 @@ test('删欠账测试并删它的清单行：不整跑，不选与它无关的�
   };
   const git = (...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args],
     { encoding: 'utf8' });
-  // 每个套件命令收集的目录里放一个测试，命令才都能展开（同 check-tests-covered.test.mjs cliCheckout）。
   for (const command of Object.values(SUITE_COMMANDS).flat()) {
     for (const arg of command.argv) {
       const dir = /^\{tests:(.+)\}$/.exec(arg)?.[1];
@@ -347,17 +346,22 @@ test('删欠账测试并删它的清单行：不整跑，不选与它无关的�
       if (arg === '{ci-script-tests}') put('scripts/ci/s.test.mjs');
     }
   }
-  const gone = 'scripts/ci/retrigger-counter.test.mjs';
-  const kept = 'scripts/ci/check-cron-budget.test.mjs';
-  put(gone);
-  put(kept);
   // 候选自己的选择器，不添套件（候选检出有 scripts/ci 时 candidateSuites 要读它）。
-  put('scripts/ci/ci-required-selection.mjs', 'export const SUITE_COMMANDS = {};' + String.fromCharCode(10));
-  put('config/test-clock-debt.txt', kept + '\n' + gone + '\n');
+  put('scripts/ci/ci-required-selection.mjs', 'export const SUITE_COMMANDS = {};\n');
+  for (const [file, text] of Object.entries(files)) put(file, text);
   git('init', '-q');
   git('add', '-A');
   git('commit', '-q', '-m', 'base');
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  return { root, put, git };
+}
+
+// 40a31cc0 B（PLAN-resident-flaky-selectall-20261205 §2 B）：删一个欠账测试必然删它的欠账清单行（清单只许减少）。
+// 清单的一行只影响它点名的文件，这样的改动只选删掉的测试本身会选的套件，不整跑全部套件。修前：清单在 SELECT_ALL 里，mode=all。
+test('删欠账测试并删它的清单行：不整跑，不选与它无关的套件', async (t) => {
+  const gone = 'scripts/ci/retrigger-counter.test.mjs';
+  const kept = 'scripts/ci/check-cron-budget.test.mjs';
+  const { root, put, git } = clockCheckout(t, { [gone]: '', [kept]: '', 'config/test-clock-debt.txt': kept + '\n' + gone + '\n' });
   git('rm', '-q', gone);
   put('config/test-clock-debt.txt', kept + '\n');
   const files = [gone, 'config/test-clock-debt.txt'];
@@ -369,4 +373,16 @@ test('删欠账测试并删它的清单行：不整跑，不选与它无关的�
   const extra = plan.groups.map((group) => group.suite).filter((suite) => !own.includes(suite));
   assert.deepEqual(extra, [], '只选删掉的测试本身会选的套件（' + own.join(', ') + '）');
   assert.ok(!plan.groups.some((group) => group.files?.includes(kept)), kept + ' 的清单行没动，不选');
+});
+
+// 40a31cc0 B：只删一个仍存在的 Windows 用例的清单行。清单不在任何 win32 套件的路径表里（clued-cloud 只在 linux），
+// 但被点名的文件变严了，win32 也要按行定向选出它，不能判 empty。修前：suitesFor 为空即 empty，不调计划器。
+test('只删 companion-qualify-evidence 的清单行：win32 计划选出 resident-node 里的这一个文件', async (t) => {
+  const named = 'work/independent-ci-resident-v1/test/companion-qualify-evidence.test.mjs';
+  const kept = 'work/independent-ci-resident-v1/test/companion-headless.test.mjs';
+  const { root, put } = clockCheckout(t, { [named]: '', [kept]: '', 'config/test-clock-debt.txt': kept + '\n' + named + '\n' });
+  put('config/test-clock-debt.txt', kept + '\n');
+  const plan = await affectedPlan({ files: ['config/test-clock-debt.txt'], platform: 'win32', root, seconds: {} });
+  assert.equal(plan.mode, 'targeted', JSON.stringify(plan.groups));
+  assert.deepEqual(plan.groups, [{ suite: 'resident-node', files: [named], reasons: [] }]);
 });
