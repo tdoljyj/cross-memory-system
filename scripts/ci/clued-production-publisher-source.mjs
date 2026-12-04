@@ -5,6 +5,7 @@ import {roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
 export const COMPONENT_VERSION = "1.0.0";
 export const PUBLISHER_SOURCE_PATH='scripts/ci/clued-production-publisher-sources.json';
 export const PUBLISHER_SOURCE_SCHEMA='clued.production-publisher-sources/1';
+export const PUBLISHER_SOURCE_PIN_FIX='node scripts/ci/clued-publisher-source-pins.mjs --root <checkout> --write';
 export const PUBLISHER_FILES=Object.freeze({
   '.github/workflows/clued-cloud-production-release.yml':{purpose:'production_publisher',primary_ids:['release']},
   '.github/workflows/clued-production-publisher-qualification.yml':{purpose:'production_publisher_qualification',primary_ids:['host-principal-probe','qualify']},
@@ -113,9 +114,9 @@ export function registeredPublisherSource(registry,file,text,{repository='tdoljy
       new Set(root.sources.map(s=>s.workflow_blob)).size!==root.sources.length||
       !same(Object.keys(roles).sort(),root.sources.map(s=>s.workflow_blob).sort()))return unknown('publisher source/role set');
     const blob=workflowBlob(text),matches=root.sources.filter(s=>s.workflow_blob===blob);
-    if(matches.length!==1)return unknown('exact publisher source absent');
+    if(matches.length!==1)return unknown('exact publisher source absent; re-pin with '+PUBLISHER_SOURCE_PIN_FIX);
     const entry=matches[0];
-    if(entry.source_yaml!==text||entry.source_sha256!==hash(text))return unknown('publisher Git bytes differ');
+    if(entry.source_yaml!==text||entry.source_sha256!==hash(text))return unknown('publisher Git bytes differ; re-pin with '+PUBLISHER_SOURCE_PIN_FIX);
     const compiled=compilePublisherSource(file,text,{parseYaml:()=>entry.workflow_definition,
       accepted_roles:roles[blob],source_kind:entry.source_kind,operation:entry.operation});
     if(!same(compiled,entry))return unknown('publisher compiled Source/Role differs');
