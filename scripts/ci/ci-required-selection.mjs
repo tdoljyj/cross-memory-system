@@ -1379,7 +1379,7 @@ export function planFiles(id, { root, files, env = process.env, shardSecondsFile
     const argv = command.expanded ? command.argv : expandArgv(command.argv, { cwd, root, base: env.CI_BASE_SHA || 'unset', report, shardSecondsFile });
     // A command that only adds test files to a trusted one runs no other file (the trusted command runs those).
     const filtered = filterCommand(command, argv, command.files ? new Set(command.files.filter((file) => named.has(file)))
-      // A whole old-tree command takes only the named files no earlier (trusted) command matched: one file runs once.
+      // A whole old-tree command takes only the named files no earlier command matched: one file runs once.
       : command.expanded ? new Set([...named].filter((file) => !matched.has(file))) : named);
     accepts.push(...filtered.accepts);
     filtered.matched.forEach((file) => matched.add(file));
