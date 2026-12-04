@@ -2067,3 +2067,101 @@ test('发布端前置件缓存根与 bootstrap 普通窗口通道的缓存根是
   assert.match(text, /\} else \{\r?\n\s+\$root = Join-Path \$WorkParent 'prereq'\r?\n/);
   assert.equal(PREREQ_CACHE_ROOT, path.win32.join(parent, 'prereq'));
 });
+
+// ---- Task 976a131c: the previous generation's node contract (previous-interface-check.mjs, contract path) ----
+const previousCheckModule = () => import('../fleet/previous-interface-check.mjs');
+const CONTRACT = 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs';
+const CONTRACT_FIXTURE_FILE = 'apps/clued-cloud/tests/fleet-node-contract-fixture.mjs';
+const contractSource = (body = "await seams.ready;\n") => "import test from 'node:test';\n" +
+  "import { contractFixture } from './fleet-node-contract-fixture.mjs';\n" +
+  "import { client } from '../../../work/independent-ci-resident-v1/src/client.mjs';\n" + body;
+
+test('assertContractShape: a database handle, the internal schema and a platform branch are three findings, at once', async () => {
+  const { assertContractShape } = await previousCheckModule();
+  assert.equal(typeof assertContractShape, 'function', 'previous-interface-check.mjs exports assertContractShape');
+  const source = contractSource("const rows = await db.query('x');\nconst table = 'clued_private.ci_nodes_v1';\nif (process.platform === 'win32') {}\n");
+  const packageFiles = new Set(['work/independent-ci-resident-v1/src/client.mjs']);
+  assert.doesNotThrow(() => assertContractShape(contractSource(), { file: CONTRACT, packageFiles }));
+  const error = (() => { try { assertContractShape(source, { file: CONTRACT, packageFiles }); } catch (e) { return e; } return null; })();
+  assert.ok(error, 'the contract is refused');
+  const [head, ...findings] = error.message.split('\n');
+  assert.equal(head, 'FLEET_PREVIOUS_CONTRACT_SHAPE_REFUSED');
+  assert.equal(findings.length, 3, error.message);
+  assert.match(findings.join('\n'), /\.query\(/);
+  assert.match(findings.join('\n'), /clued_private/);
+  assert.match(findings.join('\n'), /process\.platform/);
+  // The other rules, one each: SQL, a skip, a direct call of an injection point, an import from outside the package.
+  for (const [body, rule] of [["const q = 'insert into public.t values (1)';\n", /SQL/], ["test.skip('x', () => {});\n", /skip/],
+    ["await f.seams.fetch('https://x');\n", /seams/], ["import { x } from '../../../work/other/thing.mjs';\n", /import/]]) {
+    assert.throws(() => assertContractShape(contractSource(body), { file: CONTRACT, packageFiles }), rule, body);
+  }
+});
+
+// A repository whose previous commit lacks the contract (generations 35 and 36): the contract comes from the commit that first
+// added it, a descendant of the previous commit; the candidate's later edits of the contract never reach the replay.
+async function prepareContractReplay(t, { addContract = true, contractBody } = {}) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-contract-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const write = async (file, contents) => {
+    const target = path.join(root, file);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, contents);
+  };
+  const commitFixture = (message) => {
+    git('add', '--all');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  const migrations = 'apps/clued-cloud/supabase/migrations';
+  git('init', '--template=');
+  await write('work/independent-ci-resident-v1/src/client.mjs', 'export const client = 1;\n');
+  await write('work/independent-ci-resident-v1/rollout/fleet/universal.mjs',
+    "export async function selectTree(listing) { return [...listing.keys()].filter(p => p.startsWith('work/')); }\n");
+  await write(`${migrations}/0001_a.sql`, 'select 1;\n');
+  await write(CONTRACT_FIXTURE_FILE, "import { helper } from './contract-helper.mjs';\nexport const contractFixture = helper;\n");
+  await write('apps/clued-cloud/tests/contract-helper.mjs', "export const helper = 'previous';\n");
+  // The selector stand-in: what the replay tree holds when the selector starts.
+  await write('scripts/ci/ci-required-selection.mjs', `
+    import assert from 'node:assert/strict';
+    import { readFile } from 'node:fs/promises';
+    import path from 'node:path';
+    const args = process.argv.slice(2);
+    const tree = args[args.indexOf('--root') + 1];
+    const at = args.indexOf('--run-files');
+    assert.deepEqual(args.slice(at + 1, at + 4), ['fleet-contract', ${JSON.stringify(CONTRACT)}, '--only-named']);
+    // The clone checks out with the host's line endings.
+    const read = async file => (await readFile(path.join(tree, file), 'utf8')).replaceAll('\\r\\n', '\\n');
+    assert.equal(await read(${JSON.stringify(CONTRACT)}), ${JSON.stringify(contractSource('// first added\n'))});
+    assert.equal(await read('${migrations}/0002_b.sql'), 'select 2;\\n');
+    assert.equal(await read('apps/clued-cloud/tests/contract-helper.mjs'), "export const helper = 'candidate';\\n");
+    console.log('ℹ pass 1\\nℹ skipped 0');
+  `);
+  const previous = commitFixture('上一代：没有契约文件');
+  if (addContract) {
+    await write(CONTRACT, contractBody ?? contractSource('// first added\n'));
+    commitFixture('契约文件首次加入');
+    await write(CONTRACT, contractSource('// the candidate edits the contract\n'));
+  }
+  await write(`${migrations}/0002_b.sql`, 'select 2;\n');
+  await write('apps/clued-cloud/tests/contract-helper.mjs', "export const helper = 'candidate';\n");
+  const commit = commitFixture('候选版本');
+  return { run: async () => (await previousCheckModule()).previousContractCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
+}
+
+test('上一代没有契约文件时回放契约首次加入时的版本，配候选的迁移与契约夹具', async t => {
+  const { run } = await prepareContractReplay(t);
+  const replay = await run().catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
+  assert.equal(replay.status, 'PASS');
+  assert.deepEqual(replay.files, [CONTRACT]);
+});
+
+test('上一代之后从未加入契约文件时报 FLEET_PREVIOUS_CONTRACT_MISSING，不静默放行', async t => {
+  const { run } = await prepareContractReplay(t, { addContract: false });
+  await assert.rejects(run, { message: 'FLEET_PREVIOUS_CONTRACT_MISSING' });
+});
+
+test('回放前按同一结构检查拒绝上一代契约里的库句柄', async t => {
+  const { run } = await prepareContractReplay(t, { contractBody: contractSource("await db.query('x');\n") });
+  await assert.rejects(run, { message: /^FLEET_PREVIOUS_CONTRACT_SHAPE_REFUSED\n/ });
+});

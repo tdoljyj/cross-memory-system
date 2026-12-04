@@ -219,6 +219,11 @@ export const SUITES = {
     'source-v2-node': [...RESIDENT_AND_SOURCE, ...TRAIN_DB_INPUTS,
       'apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json', 'apps/clued-cloud/tests/ci-connection-self-db.test.mjs'],
     'source-v2-python': RESIDENT_AND_SOURCE,
+    // The fleet node contract (task 976a131c): the package's node clients against the migrations, through the contract fixture,
+    // and the replay of the latest sealed generation's contract against this tree (the release preflight's check, in a PR).
+    'fleet-contract': [...RESIDENT_AND_SOURCE, ...TRAIN_DB_INPUTS, 'apps/clued-cloud/package-lock.json',
+      'apps/clued-cloud/tests/fleet-node-contract-fixture.mjs', 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs',
+      'apps/clued-cloud/tests/fleet-previous-contract-db.test.mjs'],
     'components': ['scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/clued-components.json', 'tests/test_clued_components.py', 'tests/test_clued_version_check.py',
       'scripts/ci/component-version-integration.py', 'scripts/ci/component-version-integration.test.py',
@@ -307,6 +312,8 @@ export const SUITE_PLATFORMS = {
   // Its 10 Windows failures on main (test_resume_launcher and others) are an open defect; until they are fixed a
   // required Windows run could never be green. Remove this entry with that fix: the reinstall tools run on Windows.
   'reinstall-python': { platforms: ['linux'], reason: 'fails on Windows on main today (open defect); joins win32 with its fix' },
+  // The node clients it calls are Windows PowerShell 5.1 and .NET (package-lifecycle.ps1): only a Windows host is their target.
+  'fleet-contract': { platforms: ['win32'], reason: 'the node clients it calls run on Windows (Windows PowerShell 5.1)' },
 };
 export const hostPlatform = (platform = process.platform) => (platform === 'win32' ? 'win32' : 'linux');
 export const suitePlatforms = (id) => SUITE_PLATFORMS[id]?.platforms ?? PLATFORMS;
@@ -317,6 +324,7 @@ export const suitePlatforms = (id) => SUITE_PLATFORMS[id]?.platforms ?? PLATFORM
 // suites' processes. The selection test fails a required-tests job that can run one of these suites without that step.
 export const SUITE_APP_DEPENDENCIES = {
   'pinned-registries': 'apps/clued-cloud',
+  'fleet-contract': 'apps/clued-cloud',
 };
 export const APP_DEPS_MARKER = 'CLUED_CI_APP_DEPS';
 export const appDependencies = (suites) => [...new Set(suites.map((id) => SUITE_APP_DEPENDENCIES[id]).filter(Boolean))].sort();
@@ -428,6 +436,9 @@ export const SUITE_COMMANDS = {
     // The real-clock scan (CLOCK_SCAN_COMMAND): after the coverage check, so the units before it keep their shard numbers.
     CLOCK_SCAN_COMMAND,
   ],
+  // One command, both files: the contract's own run and the replay of the latest sealed generation's contract.
+  'fleet-contract': [{ cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/fleet-node-contract-db.test.mjs',
+    'tests/fleet-previous-contract-db.test.mjs'] }],
   'production-schema': [
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/production-schema-drift.test.mjs'] },

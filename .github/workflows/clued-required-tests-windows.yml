@@ -240,6 +240,31 @@ jobs:
             Write-Output "warmed $target from $source ($((Get-Item -LiteralPath $target).Length) bytes)"
           } catch { Write-Output "::notice title=PowerShell analysis cache not warmed::$($_.Exception.Message)" }
           exit 0
+      # Task 976a131c: the fleet node contract (fleet-contract, Windows only) runs on embedded PostgreSQL and needs
+      # apps/clued-cloud's dependencies (SUITE_APP_DEPENDENCIES). The same two steps as clued-required-tests.yml: the trusted
+      # selection writes app_deps, and the reviewed script installs them (ci-deps.mjs, offline from this host's npm cache;
+      # it prepares the cache only when the lockfile's packages are missing) and sets the marker. A selection without
+      # app_deps installs nothing. Both run every time (the execution proof requires each registered step to succeed).
+      - name: Select suites
+        id: select
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node trusted/scripts/ci/ci-required-selection.mjs --check ci-suites --root candidate
+      - name: Install the application dependencies the selected suites need
+        shell: bash
+        env:
+          APP_DEPS: ${{ steps.select.outputs.app_deps }}
+        run: |
+          apps=$(node -e 'for (const a of JSON.parse(process.env.APP_DEPS || "[]")) console.log(a)')
+          if [ -z "$apps" ]; then
+            echo "No selected suite needs application dependencies; nothing installed."
+            exit 0
+          fi
+          for app in $apps; do
+            node trusted/scripts/ci/ci-deps.mjs install "candidate/$app"
+          done
+          echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       - name: Select and run the suites declared for Windows
         id: test_verdict
         shell: powershell
