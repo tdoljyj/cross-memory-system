@@ -231,6 +231,7 @@ export async function contractFixture(t, { root = ROOT, surface = packageRpcSurf
     await f.approve(node.node_id);
     await f.live(node.node_id);
     const { admin } = f;
+    // raw-binding-grants: schedulingFixture applies the migrations and calls allowRawTestBindings(admin), whose trigger grants the Bindings inserted below.
     // The resident upgrader's own Binding: read-only, global, marked resident-upgrade (its resources name its agent).
     const upgradeAgent = 'fixture-upgrader';
     const upgradeBinding = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
