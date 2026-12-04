@@ -3325,12 +3325,13 @@ test("evaluate (Owner Decision a0d93cd0): a head that only merged main keeps the
   askedAboutHead(result);
   assert.deepEqual(result.asked, [APPROVED, HEAD]);
   assert.ok(result.outcome.notices.some((n) => n.startsWith(`owner_review_not_carried: ${APPROVED}`)));
-  // The door is down: a transient rejection, so the re-verification leaves the check alone.
+  // The door is down: a transient rejection, so the re-verification leaves the check alone (Task 6c49037d: after the
+  // bounded retry, three attempts).
   result = await run({ door: { [APPROVED]: { status: 503, body: null } } });
   assert.equal(result.outcome.verdict, "REJECTED");
   assert.equal(result.outcome.owner_review.kind, "transient");
   assert.match(result.outcome.reasons[0], /^owner_review_unavailable:transient/);
-  assert.deepEqual(result.asked, [APPROVED]);
+  assert.deepEqual(result.asked, [APPROVED, APPROVED, APPROVED]);
 });
 
 // Source v2 resident executor (PR-A): the merge gate counts the v2 control pair through the v2 consumer.

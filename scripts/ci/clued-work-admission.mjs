@@ -328,41 +328,75 @@ export async function githubPaged(fetchImpl, env, route, key) {
   return items;
 }
 
-// Bounded retry of the read-only GitHub API calls. A GET that answers 500, 502,
-// 503 or 504, or that fails on the network, is tried again after 1s and 2s (three
-// attempts in all; CLUED_GITHUB_RETRY_BASE_MS scales the first pause). Every
-// other status, including each 4xx, is final at once, and nothing but a GET to
-// the GitHub API is ever repeated, so the Clued RPCs and the App's writes are
-// untouched. The pauses are added to `budget.spentMs`, which the gate counts
-// into its wait. When the attempts run out the last response is returned (the
-// caller throws its usual `GitHub API <route> returned 5xx`), or, for a network
-// failure, an error `GitHub API <route> could not be reached`.
-export const GITHUB_READ_RETRY_ATTEMPTS = 3;
-export const GITHUB_READ_RETRY_STATUSES = Object.freeze([500, 502, 503, 504]);
+// Task 6c49037d (PLAN-ci-transient-self-recover-20261205 §2, §3): the one bounded retry of a passing fault, shared by the
+// GitHub reads (withGithubReadRetry) and the Clued calls whose server side may be sent again (cluedRpc, CLUED_RETRY_CALLS).
+// A passing fault is a network failure or timeout (fetch rejected with a TypeError or a TimeoutError; an abort or any
+// refusal of the caller's own is thrown at once) or an answer 408, 429, 500, 502, 503 or 504. Three attempts in all, 1s
+// then 2s apart (the AWS SDK standard mode's default count); a 429 or 503 that names Retry-After (RFC 9110 §10.2.3) waits
+// that long instead. Each attempt keeps fetch's own default timeout; the job's timeout-minutes bounds the whole. Every
+// other answer, each other 4xx included, is final at once. The pauses are added to `budget.spentMs`, which the gate counts
+// into its wait. A fault the retry absorbed is one line, `::notice title=transient-retry::<call> HTTP 503 → 第 2 次成功`.
+// Returns { response } (the last answer, a passing fault too when the attempts ran out) or { failure } (the last error),
+// with the number of attempts made.
+export const TRANSIENT_RETRY_ATTEMPTS = 3;
+export const TRANSIENT_RETRY_BASE_MS = 1000;
+export const TRANSIENT_STATUSES = Object.freeze([408, 429, 500, 502, 503, 504]);
+const RETRY_AFTER_STATUSES = Object.freeze([429, 503]);
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+export const transientFailure = (error) => error instanceof TypeError || error?.name === "TimeoutError";
+// A test switch scales the first pause (CLUED_GITHUB_RETRY_BASE_MS, CLUED_RPC_RETRY_BASE_MS); unset, 1s.
+export function retryBaseMs(value) {
+  const configured = Number.parseInt(value ?? "", 10);
+  return Number.isInteger(configured) && configured >= 0 ? Math.min(configured, 10000) : TRANSIENT_RETRY_BASE_MS;
+}
+export function retryAfterMs(headers, now = Date.now()) {
+  const value = headers && typeof headers.get === "function" ? headers.get("retry-after") : null;
+  if (typeof value !== "string" || !value.trim()) return null;
+  if (/^[0-9]+$/.test(value.trim())) return Number(value.trim()) * 1000;
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
+}
+export async function withTransientRetry(attempt, { sleep = sleepMs, budget = null, baseMs = TRANSIENT_RETRY_BASE_MS, label = "request",
+  log = (line) => console.error(line) } = {}) {
+  const faults = [];
+  for (let n = 1; ; n += 1) {
+    let response = null;
+    let failure = null;
+    try { response = await attempt(); } catch (error) { failure = error; }
+    const transient = failure !== null ? transientFailure(failure) : TRANSIENT_STATUSES.includes(response?.status);
+    if (!transient || n >= TRANSIENT_RETRY_ATTEMPTS) {
+      if (!transient && faults.length) {
+        const ended = failure !== null ? ` ${failure instanceof Error ? failure.message : String(failure)}`
+          : response.status >= 200 && response.status < 300 ? "成功" : ` HTTP ${response.status}`;
+        log(`::notice title=transient-retry::${label} ${faults.join(", ")} → 第 ${n} 次${ended}`.replace(/[\r\n]+/g, " "));
+      }
+      return { response, failure, attempts: n };
+    }
+    faults.push(failure !== null ? (failure instanceof Error ? failure.message : String(failure)) : `HTTP ${response.status}`);
+    const after = failure === null && RETRY_AFTER_STATUSES.includes(response.status) ? retryAfterMs(response.headers) : null;
+    const pause = after ?? baseMs * 2 ** (n - 1);
+    if (budget) budget.spentMs += pause;
+    await sleep(pause);
+  }
+}
+
+// The read-only GitHub API calls through withTransientRetry: nothing but a GET to the GitHub API is ever repeated, so the
+// App's writes are untouched. When the attempts run out the last response is returned (the caller throws its usual
+// `GitHub API <route> returned 5xx`), or, for a network failure, an error `GitHub API <route> could not be reached`.
 const RETRY_ORIGINAL = Symbol("githubReadRetryOriginal");
-export function withGithubReadRetry(fetchImpl, env = {}, { sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), budget = null } = {}) {
+export function withGithubReadRetry(fetchImpl, env = {}, { sleep = sleepMs, budget = null } = {}) {
   if (typeof fetchImpl !== "function") return fetchImpl;
   const inner = fetchImpl[RETRY_ORIGINAL] ?? fetchImpl;
   const base = (env.GITHUB_API_URL ?? "https://api.github.com").replace(/\/$/, "");
-  const configured = Number.parseInt(env.CLUED_GITHUB_RETRY_BASE_MS ?? "", 10);
-  const baseMs = Number.isInteger(configured) && configured >= 0 ? Math.min(configured, 10000) : 1000;
+  const baseMs = retryBaseMs(env.CLUED_GITHUB_RETRY_BASE_MS);
   const wrapped = async (url, init = {}) => {
     const target = String(url);
     if ((init.method ?? "GET") !== "GET" || !target.startsWith(`${base}/`)) return inner(url, init);
-    for (let attempt = 1; ; attempt += 1) {
-      let response = null;
-      let failure = null;
-      try { response = await inner(url, init); } catch (error) { failure = error; }
-      const transient = failure !== null || GITHUB_READ_RETRY_STATUSES.includes(response.status);
-      if (!transient) return response;
-      if (attempt >= GITHUB_READ_RETRY_ATTEMPTS) {
-        if (failure === null) return response;
-        throw new Error(`GitHub API ${target.slice(base.length)} could not be reached after ${attempt} attempts (${failure instanceof Error ? failure.message : String(failure)})`);
-      }
-      const pause = baseMs * 2 ** (attempt - 1);
-      if (budget) budget.spentMs += pause;
-      await sleep(pause);
-    }
+    const route = target.slice(base.length);
+    const { response, failure, attempts } = await withTransientRetry(() => inner(url, init), { sleep, budget, baseMs, label: `GitHub GET ${route}` });
+    if (failure === null) return response;
+    if (!transientFailure(failure)) throw failure;
+    throw new Error(`GitHub API ${route} could not be reached after ${attempts} attempts (${failure instanceof Error ? failure.message : String(failure)})`);
   };
   wrapped[RETRY_ORIGINAL] = inner;
   return wrapped;
@@ -1709,46 +1743,14 @@ export function ownerReviewFindings(headText, baseText) {
   return findings;
 }
 
-// Task 2b2359da: the door can exceed the anon role's 3 s statement timeout
-// (500, code 57014) on a fresh database connection. A cancelled call rolls
-// back as a whole and the door is idempotent (it reuses the pending request
-// and replays a grant use), so that one error is retried, twice at most.
-export const DOOR_RETRY_DELAYS_MS = Object.freeze([2000, 4000]);
-const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-export async function ownerReviewDoor(fetchImpl, env, repository, headSha, workspace, note,
-  { delays = DOOR_RETRY_DELAYS_MS, sleep = sleepMs } = {}) {
-  const { url: base, key } = resolvePublicSupabaseConfig(env, workspace);
+// Task 2b2359da: the door can exceed the anon role's 3 s statement timeout (500, code 57014) on a fresh database connection.
+// A cancelled call rolls back as a whole and the door is idempotent (it reuses the pending request and replays a grant use),
+// so a passing fault is retried like every call of CLUED_RETRY_CALLS (Task 6c49037d: 57014 is a 500, in the set).
+export async function ownerReviewDoor(fetchImpl, env, repository, headSha, workspace, note, { sleep = sleepMs } = {}) {
   const resource = `repo:${repository}/${headSha}`;
-  let response;
-  let text = "";
-  let body = null;
-  for (let attempt = 0; ; attempt += 1) {
-    response = await fetchImpl(`${base}/rest/v1/rpc/${OWNER_REVIEW_RPC}`, {
-      method: "POST",
-      headers: {
-        apikey: key,
-        authorization: `Bearer ${key}`,
-        "content-type": "application/json",
-        accept: "application/json",
-        "user-agent": "clued-work-admission",
-      },
-      body: JSON.stringify({ p_token_hash: sha256Hex(env.CLUED_CONTEXT_READ_TOKEN),
-        p_input: { action: OWNER_REVIEW_ACTION, resources: [resource], ...(note ? { note } : {}) } }),
-    });
-    text = "";
-    body = null;
-    try {
-      text = await response.text();
-      body = text ? JSON.parse(text) : null;
-    } catch {
-      body = null;
-    }
-    const timedOut = response.status === 500 && body && body.code === "57014";
-    if (!timedOut || attempt >= delays.length) break;
-    await sleep(delays[attempt]);
-  }
-  const detail = describe(response.status, body, text, response.headers);
+  const response = await cluedRpc(fetchImpl, env, workspace, OWNER_REVIEW_RPC,
+    { action: OWNER_REVIEW_ACTION, resources: [resource], ...(note ? { note } : {}) }, { sleep });
+  const { body, detail } = response;
   if (response.status === 404 && body && body.code === "PGRST202") return { kind: "rpc_unavailable", detail, resource };
   // Re-review 9, MINOR-4: a server or gateway error says nothing about the
   // pull request; the hourly re-verification must not turn a check red for it.
@@ -1790,27 +1792,8 @@ function describe(status, body, text, headers) {
 //   { kind: "refused", detail }           the database refused the Binding or input
 // and throws on transport failures or unexpected answers.
 export async function verifyClaim(fetchImpl, env, args, workspace) {
-  const { url: base, key } = resolvePublicSupabaseConfig(env, workspace);
-  const response = await fetchImpl(`${base}/rest/v1/rpc/${VERIFY_RPC}`, {
-    method: "POST",
-    headers: {
-      apikey: key,
-      authorization: `Bearer ${key}`,
-      "content-type": "application/json",
-      accept: "application/json",
-      "user-agent": "clued-work-admission",
-    },
-    body: JSON.stringify({ p_token_hash: sha256Hex(env.CLUED_CONTEXT_READ_TOKEN), p_input: args }),
-  });
-  let text = "";
-  let body = null;
-  try {
-    text = await response.text();
-    body = text ? JSON.parse(text) : null;
-  } catch {
-    body = null;
-  }
-  const detail = describe(response.status, body, text, response.headers);
+  const response = await cluedRpc(fetchImpl, env, workspace, VERIFY_RPC, args);
+  const { body, detail } = response;
   if (response.status === 404 && body && body.code === "PGRST202") return { kind: "rpc_unavailable", detail };
   if (response.status === 401 || response.status === 403 || (response.status === 400 && body && typeof body.code === "string")) {
     return { kind: "refused", detail };
@@ -4181,8 +4164,10 @@ export async function resolvePullRequestBinding(fetchImpl, env, pr,
     headSha: pr?.head?.sha, baseSha: pr?.base?.sha, targetBranch: pr?.base?.ref, readOnly,
     command: async input => {
       const response = await cluedRpc(fetchImpl, env, workspace, VERIFY_RPC, input);
+      // The code stays; the message names the answer (Task 6c49037d: it was lost, so #1532's status is unknown).
       if (response.status !== 200)
-        throw Object.assign(new PRTaskBindingError('pr_binding_transport_refused'), { httpStatus: response.status });
+        throw Object.assign(new PRTaskBindingError('pr_binding_transport_refused'),
+          { httpStatus: response.status, message: `pr_binding_transport_refused (HTTP ${response.detail})` });
       if (response.body?.status === 'rejected') {
         const code = response.body.error_code;
         throw new PRTaskBindingError(typeof code === 'string' && /^[a-z][a-z0-9_]{0,100}$/i.test(code)
@@ -4201,9 +4186,30 @@ async function claimReferenceOf(fetchImpl, env, pr, { requireCurrent = true, wor
   return { scope: binding.scope, task_id: binding.task_id, claim_id: binding.claim?.claim_id ?? null };
 }
 
-export async function cluedRpc(fetchImpl, env, workspace, rpc, input) {
+// Task 6c49037d (PLAN-ci-transient-self-recover-20261205 §1.3, §3.2): the Clued calls ("<rpc>#<action>") whose server side
+// may be sent again, each with its evidence. Only these go through withTransientRetry, the same request body each time.
+// Everything else is sent once: the hosted train's calls (its next tick asks again), the admission mode read (the
+// migrations define no admission_mode action of clued_work_verify_v1: no evidence it only reads), publication_abort (an aid).
+export const CLUED_RETRY_CALLS = Object.freeze([
+  // Takes work_claim_lock before it writes and never writes an existing binding again (20261108161615 :444-511).
+  `${VERIFY_RPC}#resolve_pr_claim`,
+  // The head verification: a head verified again is not counted again (20261003180000 :8-9).
+  `${VERIFY_RPC}#`,
+  // A hop already carried answers replayed.
+  `${VERIFY_RPC}#carry_main_merge`,
+  // unique (claim_id, execution_epoch, publication_key), on conflict do nothing (20261011131755 :661, :922); the key is in the body.
+  `${VERIFY_RPC}#publication_begin`,
+  // The same check_run_id answers replayed (20261031090000 :818-821).
+  `${VERIFY_RPC}#publication_finish`,
+  // A copy already adopted answers replayed.
+  `${ADOPT_RPC}#`,
+  // The Owner review door reuses the pending request and replays a grant use (Task 2b2359da).
+  `${OWNER_REVIEW_RPC}#${OWNER_REVIEW_ACTION}`,
+]);
+
+export async function cluedRpc(fetchImpl, env, workspace, rpc, input, { sleep = sleepMs } = {}) {
   const { url: base, key } = resolvePublicSupabaseConfig(env, workspace);
-  const response = await fetchImpl(`${base}/rest/v1/rpc/${rpc}`, {
+  const init = {
     method: "POST",
     headers: {
       apikey: key,
@@ -4213,16 +4219,29 @@ export async function cluedRpc(fetchImpl, env, workspace, rpc, input) {
       "user-agent": "clued-work-admission",
     },
     body: JSON.stringify({ p_token_hash: sha256Hex(env.CLUED_CONTEXT_READ_TOKEN), p_input: input }),
-  });
-  let text = "";
-  let body = null;
-  try {
-    text = await response.text();
-    body = text ? JSON.parse(text) : null;
-  } catch {
-    body = null;
+  };
+  const once = async () => {
+    const response = await fetchImpl(`${base}/rest/v1/rpc/${rpc}`, init);
+    let text = "";
+    let body = null;
+    try {
+      text = await response.text();
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = null;
+    }
+    return { status: response.status, body, detail: describe(response.status, body, text, response.headers), headers: response.headers };
+  };
+  const action = typeof input?.action === "string" ? input.action : "";
+  if (!CLUED_RETRY_CALLS.includes(`${rpc}#${action}`)) {
+    const { headers, ...reply } = await once();
+    return reply;
   }
-  return { status: response.status, body, detail: describe(response.status, body, text, response.headers) };
+  const { response, failure } = await withTransientRetry(once, { sleep, baseMs: retryBaseMs(env.CLUED_RPC_RETRY_BASE_MS),
+    label: action ? `${rpc} ${action}` : rpc });
+  if (failure !== null) throw failure;
+  const { headers, ...reply } = response;
+  return reply;
 }
 
 export async function adoptMerged({ env, event, eventName, fetchImpl, workspace }) {
