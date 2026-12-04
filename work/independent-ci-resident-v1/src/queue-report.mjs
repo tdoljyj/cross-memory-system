@@ -95,7 +95,7 @@ export function queueReport({ status, pulls = [], now }) {
     contract: 'clued.merge-queue-node-view/1',
     node: {
       name: node?.name ?? null, mode: node?.mode ?? (status ? 'ACTIVE' : null), source: node?.source ?? null,
-      generation: versions?.generation ?? null, consistent: versions?.consistent ?? null,
+      generation: versions?.installedPackage?.status === 'verified' ? versions.installedPackage.packageGeneration ?? null : null, consistent: versions?.consistent ?? null,
       upgrade: upgrade ? { state: upgrade.state ?? null, phase: upgrade.phase ?? null, since: upgrade.since ?? null, code: upgrade.code ?? null } : null,
       selfcheck: selfcheck ? { result: selfcheck.result, observedAt: selfcheck.observedAt } : null,
     },

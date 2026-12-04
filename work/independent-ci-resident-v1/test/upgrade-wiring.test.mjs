@@ -474,3 +474,14 @@ test('inspect shows the last failure of the op (step, where, upgrade-apply code 
     { step: 'verify', code: 'VERIFY_FAILED', where: 'verify', applyCode: null, applyAt: 'line573.UnauthorizedAccessException' });
   for (const bad of [null, 'x', [], 7, {}, { step: 'A B', code: 'lower', where: 'x'.repeat(99), applyCode: 3, applyAt: 'a b' }]) assert.equal(failureView(bad), null);
 });
+
+test('版本不一致提示写本机升级计数，不写成“第 N 代”', () => {
+  const v = versionsView({ current: current(), facts: facts({ generation: 1 }), status: null }, { policy, now: T0 });
+  const status = { writtenAt: T0, halt: null, pending: [], versions: v,
+    notices: versionNotices(v, null).map(n => ({ ...n, at: null, until: null })) };
+  const ev = events({ status, now: T0 });
+  const skew = ev.find(e => e.key.startsWith('notice:version-skew'));
+  assert.ok(skew);
+  assert.doesNotMatch(skew.body, /第 \d+ 代/);
+  assert.match(skew.body, /本机升级计数 Windows 2、Linux 1/);
+});

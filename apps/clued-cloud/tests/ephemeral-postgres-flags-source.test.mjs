@@ -185,6 +185,8 @@ const FIXTURE_CALL = new RegExp(`\\bnew\\s+EmbeddedPostgres\\s*\\(\\s*\\{\\s*\\.
   + `${fixtureValue('initdbFlags', 'EPHEMERAL_INITDB_FLAGS')}\\s*,\\s*${fixtureValue('postgresFlags', 'EPHEMERAL_POSTGRES_FLAGS')}`
   + `\\s*,?\\s*\\}\\s*\\)`, 'g');
 
+const PG_CTL_ITEMS = "['-p', port, ...this.options.postgresFlags]";
+
 function fixtureViolations(code, bare, file) {
   const found = [];
   const count = (text, pattern) => (text.match(pattern) ?? []).length;
@@ -193,9 +195,18 @@ function fixtureViolations(code, bare, file) {
   if (calls.length !== 1 || count(bare, /\bEmbeddedPostgres\b/g) !== 2) {
     found.push('pg-cluster-fixture.mjs 未按定形构造：new EmbeddedPostgres({ ...options, initdbFlags: [...EPHEMERAL_INITDB_FLAGS, ...(options.initdbFlags ?? [])], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS, ...(options.postgresFlags ?? []), <字面量>] })');
   }
+  // The Windows start path (pg_ctl, task 976a131c) hands the built postgresFlags to pg_ctl -o as they are, in exactly one
+  // expression, word for word: the port and then the built items, closed, nothing after them (a later setting would win
+  // over the constants). Leaving the items out is a finding too.
+  const pgCtlItems = code.split(PG_CTL_ITEMS).length - 1;
+  if (pgCtlItems !== 1) found.push(`pg-cluster-fixture.mjs 的 pg_ctl 启动参数须逐字为 ${PG_CTL_ITEMS} 且恰好一处（现有 ${pgCtlItems} 处）`);
   for (const { name, constant } of RULES) {
-    // Each name appears exactly as the key and as the caller's items inside the one call.
-    if (count(bare, new RegExp(`\\b${name}\\b`, 'g')) !== 2 || count(code, new RegExp(`(['"])${name}\\1`, 'g')) !== 0) {
+    // Each name appears exactly as the key and as the caller's items inside the one call; postgresFlags once more in the
+    // pg_ctl items above. Any other spread read of this.options.<name> (initdbFlags: any at all) is a finding.
+    const allowedReads = name === 'postgresFlags' ? Math.min(pgCtlItems, 1) : 0;
+    const spreadReads = count(code, new RegExp(`\\.\\.\\.this\\.options\\.${name}\\b`, 'g'));
+    if (spreadReads !== allowedReads) found.push(`pg-cluster-fixture.mjs 在 pg_ctl 启动参数之外展开读取 this.options.${name}`);
+    if (count(bare, new RegExp(`\\b${name}\\b`, 'g')) - allowedReads !== 2 || count(code, new RegExp(`(['"])${name}\\1`, 'g')) !== 0) {
       found.push(`pg-cluster-fixture.mjs 在定形之外提到 ${name}`);
     }
     found.push(...constantProblems(code, name, constant, file));
@@ -317,9 +328,12 @@ const note = 'postgresFlags and initdbFlags moved to cluster-cleanup';
 `, UNIT_FILE), []);
 });
 
-// The package specifier is a placeholder: the check reads the call, not where EmbeddedPostgres comes from.
-const fixture = (call) => violations(`import EmbeddedPostgres from './package.mjs';\n${IMPORT_LINE}`
-  + `export function newCluster(options = {}) {\n  return ${call};\n}\n`, FIXTURE);
+// The package specifier is a placeholder: the check reads the call, not where EmbeddedPostgres comes from. The fixture
+// also has its Windows start path, which hands the built items to pg_ctl (task 976a131c).
+const PG_CTL_START = "const items = ['-p', port, ...this.options.postgresFlags];";
+const fixture = (call, start = PG_CTL_START) => violations(`import EmbeddedPostgres from './package.mjs';\n${IMPORT_LINE}`
+  + `export function newCluster(options = {}) {\n  return ${call};\n}\n`
+  + `async function startWithPgCtl() {\n  const { port } = this.options;\n  ${start}\n}\n`, FIXTURE);
 const INITDB = '[...EPHEMERAL_INITDB_FLAGS, ...(options.initdbFlags ?? [])]';
 const POSTGRES = "[...EPHEMERAL_POSTGRES_FLAGS, ...(options.postgresFlags ?? []), '-c', 'listen_addresses=127.0.0.1']";
 const shape = (initdb, postgres) => `new EmbeddedPostgres({ ...options, initdbFlags: ${initdb}, postgresFlags: ${postgres} })`;
@@ -327,6 +341,26 @@ const shape = (initdb, postgres) => `new EmbeddedPostgres({ ...options, initdbFl
 test('unit: the fixture puts the constants first for every caller', () => {
   assert.deepEqual(fixture(shape(INITDB, POSTGRES)), []);
   assert.deepEqual(fixture(`new EmbeddedPostgres({\n    ...options,\n    initdbFlags: ${INITDB},\n    postgresFlags: ${POSTGRES},\n  })`), []);
+});
+
+// The Windows start path hands the built items to pg_ctl word for word, once, closed; any other read or a write is a finding.
+test('unit: the fixture passes the built items to pg_ctl word for word, once, nothing more', () => {
+  const withStart = (start) => fixture(shape(INITDB, POSTGRES), start);
+  assert.deepEqual(withStart(PG_CTL_START), []);
+  for (const start of [
+    // Review mutation (a): a setting after the built items would win over the constants (fsync=off).
+    "const items = ['-p', port, ...this.options.postgresFlags, '-c', 'fsync=on'];",
+    // Review mutation (b): the built items left out; the server would run with its defaults.
+    "const items = ['-p', port];",
+    `${PG_CTL_START} this.options.postgresFlags = ['-c', 'fsync=on'];`,
+    `${PG_CTL_START} const more = [...this.options.postgresFlags.concat(['-c', 'fsync=on'])];`,
+    `${PG_CTL_START} const twice = [...this.options.postgresFlags];`,
+    `${PG_CTL_START} const { postgresFlags } = this.options;`,
+    `${PG_CTL_START} const initdb = [...this.options.initdbFlags];`,
+    `${PG_CTL_START} ${PG_CTL_START.replace('items', 'again')}`,
+  ]) {
+    assert.notDeepEqual(withStart(start), [], start);
+  }
 });
 
 test('unit: a fixture that does not put the constants first fails', () => {

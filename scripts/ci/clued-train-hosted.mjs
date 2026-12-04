@@ -30,6 +30,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, MAIN_MERGE_CHECK, appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admission.mjs';
 import { trainBringUp } from './clued-train-bring-up.mjs';
+import { neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners } from './allocation.mjs';
 import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './clued-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, layerOf, readPolicy } from './merge-admission-policy.mjs';
 import { sameTrainStatus, trainStatusPlan } from './clued-train-status.mjs';
@@ -110,7 +111,8 @@ export async function openHostedTransport({ rpc, repository, repositoryId, sourc
     mergeTrainProtocolVersion: TRAIN_PROTOCOL_VERSION, mergeTrainNode: Object.freeze({ atomicLandingQualificationRef: probe.atomic_landing_qualification_ref }) });
   const port = protectedTrainPort({ config }, { nodeId: probe.node_id, bindingGeneration: probe.binding_generation, scope, command }, live);
   if (typeof port?.command !== 'function') fail('hosted_train_probe_invalid');
-  return Object.freeze({ ...port, config });
+  // PR-B（PLAN-merge-queue-endstate-20261204 §4.2）：probe 带回本项目节点的在班状态，拍末的 beat 报告用它判合格节点 runner。
+  return Object.freeze({ ...port, config, fleet: Array.isArray(probe.fleet) ? probe.fleet : null });
 }
 
 // verifyMember while composing (sharedTrainRuntime): the member's own paths decide its layer. A protected change need not contain
@@ -127,9 +129,11 @@ export async function hostedVerifyMember({ github, layerOfPaths, repository, mem
   return { ready: true, protectedLayer, protectedPaths: protectedLayer ? packet.paths.filter(file => layerOfPaths([file]) === 'protected') : [] };
 }
 
-// The boarding gate's verdict on one head (戊′, v3 §2.2), every unmet condition at once: -> { lines, failed }. lines are the unmet
+// The boarding gate's verdict on one head (戊′, v3 §2.2), every unmet condition at once: -> { lines, failed, red }. lines are the unmet
 // conditions (none: the head boards); failed is true when one of them is a finished red verdict (the front goes back; a head still
-// waiting for a check, or a draft, stays queued).
+// waiting for a check, or a draft, stays queued). red（caa4e357）records the finished red checks of that kind —
+// [{ check, workflow, runId, attempt, conclusion, jobs: [{ name, url }] }] — for the train-status check (boarding_failed); the admission
+// line never enters it.
 //   - admission: the newest kooyumi-admission-verified check run on the head by the executor App, success;
 //   - each light check of the boarding list (entries grouped by check: one green source suffices, the cutover lists the scaffold's
 //     job too): in the newest pull_request run of the entry's workflow on the head, the job of the entry's name, success. A job of a
@@ -138,6 +142,7 @@ export async function hostedVerifyMember({ github, layerOfPaths, repository, mem
 //   - the PR open and not a draft.
 export function boardingVerdict({ boarding, runs, checks, pull, executorAppId }) {
   const lines = [];
+  const red = [];
   let failed = false;
   const admission = (checks ?? []).filter(c => c?.name === APP_CHECK_NAME && c.app?.id === executorAppId && c.head_sha === pull?.head?.sha)
     .sort((a, b) => b.id - a.id)[0];
@@ -150,16 +155,26 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
     const jobs = entries.map(entry => {
       const run = runs?.[entry.workflow];
       if (entry.app !== ACTIONS_APP_ID || run?.event !== 'pull_request' || !Array.isArray(run.jobs)) return null;
-      return run.jobs.find(job => job?.name === entry.job) ?? null;
-    }).filter(Boolean);
-    if (jobs.some(job => job.status === 'completed' && job.conclusion === 'success')) continue;
-    if (jobs.some(job => job.status !== 'completed')) lines.push(`${check} 未完成`);
-    else if (jobs.length) { lines.push(`${check} 未通过`); failed = true; }
+      return { entry, run, job: run.jobs.find(job => job?.name === entry.job) ?? null };
+    }).filter(row => row?.job);
+    if (jobs.some(({ job }) => job.status === 'completed' && job.conclusion === 'success')) continue;
+    if (jobs.some(({ job }) => job.status !== 'completed')) lines.push(`${check} 未完成`);
+    else if (jobs.length) {
+      // T5/T7（caa4e357）：这一支是确定性红（finished red verdict），除了 lines / failed 之外把红的检查、运行与作业收进 red
+      // （{ check, workflow, runId, attempt, conclusion, jobs: [{ name, url }] }），由状态计划写成 boarding_failed 的运行段。
+      // jobs 只列 completed 非 success 的作业；准入未通过不进 red（上面那一支）。
+      const [{ entry, run, job }] = jobs;
+      lines.push(`${check} 未通过（${job.conclusion}）`);
+      failed = true;
+      red.push({ check, workflow: entry.workflow, runId: run.runId ?? null, attempt: run.runAttempt ?? null, conclusion: job.conclusion ?? null,
+        jobs: jobs.filter(({ job: row }) => row.status === 'completed' && row.conclusion !== 'success')
+          .map(({ job: row }) => ({ name: row.name, url: row.url ?? null })) });
+    }
     else lines.push(`${check} 缺失`);
   }
   if (pull?.state !== 'open') lines.push('PR 未开着');
   else if (pull.draft !== false) lines.push('PR 是草稿');
-  return { lines, failed };
+  return { lines, failed, red };
 }
 
 // train.boardMember (K/ train-maintenance.mjs#observeSharedMember, boarding): the gate on one queued member. An unreadable head waits
@@ -177,9 +192,10 @@ export async function hostedBoardMember({ github, boarding, executorAppId, membe
     ({ runs } = jobs);
     ({ checks } = read);
   } catch { return { ready: false, boarding: true }; }
-  const { lines } = boardingVerdict({ boarding, runs, checks, pull, executorAppId });
-  // lines 随结论带回（块 V1）：入口记进本拍的上车门结论，拍末写进列车状态检查（boarding_wait）；K/ 不读它。
-  return lines.length ? { ready: false, boarding: true, lines } : { ready: true, lines };
+  const { lines, red } = boardingVerdict({ boarding, runs, checks, pull, executorAppId });
+  // lines 随结论带回（块 V1）：入口记进本拍的上车门结论，拍末写进列车状态检查（boarding_wait / boarding_failed）；K/ 不读它。
+  // red（caa4e357）只在 lines 非空那一支带上；ready 那一支照旧不带。
+  return lines.length ? { ready: false, boarding: true, lines, red } : { ready: true, lines };
 }
 
 // The hosted executor joins no first queue itself: the server queues a member when the hosted admission passes.
@@ -257,7 +273,8 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
     boardMember: async input => {
       const verdict = await hostedBoardMember({ github, boarding, executorAppId, ...input });
       if (typeof gate === 'function' && Array.isArray(verdict?.lines)) {
-        try { gate({ pr: input.member.pr, headSha: input.member.headSha, lines: [...verdict.lines] }); } catch { /* 只是显示 */ }
+        try { gate({ pr: input.member.pr, headSha: input.member.headSha, lines: [...verdict.lines],
+          red: Array.isArray(verdict.red) ? verdict.red : [] }); } catch { /* 只是显示 */ }
       }
       return verdict;
     },
@@ -394,7 +411,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
       if (!rejected && TRAIN_PROGRESS_ACTIONS.includes(payload?.action)) progressed.push(payload.action);
     }
   } } : t;
-  const gate = ({ pr, headSha, lines }) => observed.gates.set(`${pr}@${headSha}`, { pr, headSha, lines });
+  const gate = ({ pr, headSha, lines, red }) => observed.gates.set(`${pr}@${headSha}`, { pr, headSha, lines, red });
   const noteReturn = ({ member, changedFiles }) => observed.returnFiles.set(`${member.pr}@${member.headSha}`,
     Array.isArray(changedFiles) ? changedFiles.filter(file => typeof file === 'string') : []);
   try {
@@ -701,6 +718,84 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
   });
 }
 
+// PR-B（PLAN-merge-queue-endstate-20261204 §1.5、§4.2）：列车一拍的报告，拍末一次（停放、待命、被拒也报）。辅助功能：读不到的项
+// 照实报 null 与原因，整份报告送不出只记一行日志，这一拍的结论不变。
+const BEAT_STAGING_HOSTED = 'clued-train/staging-hosted';
+const githubHeaders = token => ({ authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28',
+  'user-agent': 'clued-train-hosted' });
+const clip = value => String(value).slice(0, 200);
+
+// 可见性：先读本拍事件的 repository.visibility，没有再用工作流令牌读仓库对象；都读不到报 null（落点按公开）。
+async function beatVisibility({ env, fetchImpl, repository }) {
+  try {
+    const visibility = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8'))?.repository?.visibility;
+    if (typeof visibility === 'string' && visibility) return visibility;
+  } catch { /* 没有事件文件：读仓库对象 */ }
+  try {
+    const response = await fetchImpl(`https://api.github.com/repos/${repository}`, { headers: githubHeaders(env.GITHUB_TOKEN) });
+    const visibility = response.status === 200 ? (await response.json())?.visibility : null;
+    return typeof visibility === 'string' && visibility ? visibility : null;
+  } catch { return null; }
+}
+
+// runner 列表（GET /actions/runners 要 Administration 只读）：用执行者 App 铸一枚只含 administration: read 的安装令牌读。
+// 铸不出时读安装对象，缺这项权限就照实报 installation_permission_missing:administration。
+async function beatRunners({ fetchImpl, repository, repositoryId, appId, key, installationId, clock }) {
+  const jwtHeaders = () => githubHeaders(appJwt(appId, key, Math.floor(clock() / 1000)));
+  try {
+    const minted = await fetchImpl(`https://api.github.com/app/installations/${installationId}/access_tokens`, { method: 'POST',
+      headers: { ...jwtHeaders(), 'content-type': 'application/json' },
+      body: JSON.stringify({ repository_ids: [repositoryId], permissions: { administration: 'read' } }) });
+    if (minted.status !== 200 && minted.status !== 201) {
+      const installation = await fetchImpl(`https://api.github.com/app/installations/${installationId}`, { headers: jwtHeaders() })
+        .then(response => response.status === 200 ? response.json() : null, () => null);
+      return { runners: null, reason: installation && !installation.permissions?.administration
+        ? 'installation_permission_missing:administration' : `runners_token_${minted.status}` };
+    }
+    const { token } = await minted.json();
+    const response = await fetchImpl(`https://api.github.com/repos/${repository}/actions/runners?per_page=100`, { headers: githubHeaders(token) });
+    if (response.status !== 200) return { runners: null, reason: `runners_github_${response.status}` };
+    const body = await response.json();
+    return Array.isArray(body?.runners) ? { runners: body.runners, reason: null } : { runners: null, reason: 'runners_unreadable' };
+  } catch (e) { return { runners: null, reason: clip(`runners_unreadable:${e?.code ?? e?.message ?? e}`) }; }
+}
+
+// 托管兜底被拒（只在私有时有意义）：兜底引用上最近一次运行里有作业没被接走就结束（allocation.mjs#neverPickedUp）。读不到报 null。
+async function beatHostedRefused(actions) {
+  try {
+    const runs = await actions.getJson(`/actions/runs?branch=${encodeURIComponent(BEAT_STAGING_HOSTED)}&per_page=1`);
+    const run = runs?.workflow_runs?.[0];
+    if (!run) return false;
+    const jobs = await actions.getJson(`/actions/runs/${run.id}/jobs?per_page=100`);
+    return Array.isArray(jobs?.jobs) ? jobs.jobs.some(neverPickedUp) : null;
+  } catch { return null; }
+}
+
+export async function beatReport({ env, fetchImpl, actions, repository, repositoryId, appId, key, installationId, clock, fleet, result, error }) {
+  const profiles = (() => {
+    try { return JSON.parse(fs.readFileSync(path.join(env.GITHUB_WORKSPACE, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8')); }
+    catch { return null; }
+  })();
+  const visibility = await beatVisibility({ env, fetchImpl, repository });
+  const isPrivate = !(visibility === null || visibility === 'public');
+  const read = await beatRunners({ fetchImpl, repository, repositoryId, appId, key, installationId, clock });
+  // fleet 不是数组（role_probe 没答或没带）：在班读不到，合格节点台数照实报读不到，不当 0 台。
+  const fleetRead = Array.isArray(fleet);
+  const qualified = read.runners && fleetRead ? qualifiedNodeRunners({ runners: read.runners, nodes: fleet, profiles }) : [];
+  const standby = !error && hostedStandby(result);
+  const landing = result?.facts?.landing;
+  return {
+    outcome: clip(error ? (error.code ?? error.message ?? error) : standby ? 'standby' : (hostedTickFailure(result) ?? 'ok')),
+    visibility,
+    placement: placement({ visibility, nodeRunnersOnline: nodeRunnersReady(qualified) }),
+    runners: read.runners && fleetRead ? { online: read.runners.filter(each => each?.status === 'online').map(each => String(each.name)).sort(), qualified } : null,
+    runners_reason: read.reason ?? (fleetRead ? null : 'fleet_unread'),
+    hosted_refused: isPrivate ? await beatHostedRefused(actions) : null,
+    park: standby ? 'hostedStandby' : landing?.route === 'park'
+      ? clip(`landing_park:${Array.isArray(landing.missing) ? landing.missing.join(',') : 'unknown'}`) : null,
+  };
+}
+
 export async function main({ env = process.env, fetchImpl = globalThis.fetch, clock = Date.now } = {}) {
   const repository = env.GITHUB_REPOSITORY, repositoryId = Number(env.GITHUB_REPOSITORY_ID), workspace = env.GITHUB_WORKSPACE;
   const appId = Number(env.CLUED_ADMISSION_APP_ID), key = env.CLUED_ADMISSION_APP_PRIVATE_KEY;
@@ -728,14 +823,28 @@ export async function main({ env = process.env, fetchImpl = globalThis.fetch, cl
   const now = clock();
   const job = makeTrainRun({ ...TRAIN_RUN_SHADOW_DEFAULTS, repo: repository, runId: hostedRunId(env), mode: 'on', onSince: iso(now),
     sweep: 'off', sourceManifestSha256: source, createdAt: iso(now) });
-  const result = await hostedBeat({ actions, rpc, repository, openTransport: () => openHostedTransport({ rpc, repository, repositoryId,
-    sourceManifestSha256: source }), github, landing, job, layerOfPaths, executorAppId: appId, boarding, clock,
-    event: env.GITHUB_EVENT_NAME ?? null,
-    // 块 A：漂移退回后由同一个执行者 App 带起（update-branch＋证明）；令牌由带起模块自己按需铸（contents、pull_requests、checks 写）。
-    bringUp: ({ pr, headSha }) => trainBringUp({ env, fetchImpl, pr, head: headSha, now: clock }),
-    // 块 V1：列车状态检查由执行者 App 写（hosted 端口本就带 checks: write）；不在批时 details_url 指向本拍这次运行。
-    status: github, runUrl: /^[0-9]{1,20}$/.test(env.GITHUB_RUN_ID ?? '')
-      ? `https://github.com/${repository}/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT ?? 1}` : null });
+  let opened = null, result = null, beatError = null;
+  try {
+    result = await hostedBeat({ actions, rpc, repository, openTransport: async () => (opened = await openHostedTransport({ rpc, repository,
+      repositoryId, sourceManifestSha256: source })), github, landing, job, layerOfPaths, executorAppId: appId, boarding, clock,
+      event: env.GITHUB_EVENT_NAME ?? null,
+      // 块 A：漂移退回后由同一个执行者 App 带起（update-branch＋证明）；令牌由带起模块自己按需铸（contents、pull_requests、checks 写）。
+      bringUp: ({ pr, headSha }) => trainBringUp({ env, fetchImpl, pr, head: headSha, now: clock }),
+      // 块 V1：列车状态检查由执行者 App 写（hosted 端口本就带 checks: write）；不在批时 details_url 指向本拍这次运行。
+      status: github, runUrl: /^[0-9]{1,20}$/.test(env.GITHUB_RUN_ID ?? '')
+        ? `https://github.com/${repository}/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT ?? 1}` : null });
+  } catch (e) { beatError = e; }
+  // PR-B：拍末报一次，送不出只记日志；之后照旧抛出本拍的错误或输出本拍结论。
+  try {
+    const report = await beatReport({ env, fetchImpl, actions, repository, repositoryId, appId, key, installationId, clock,
+      fleet: opened?.fleet ?? null, result, error: beatError });
+    const reply = await rpc(HOSTED_TRAIN_RPC, { action: HOSTED_TRAIN_ACTION, repository_id: repositoryId, repository,
+      command: { action: 'beat_report', protocol_version: TRAIN_PROTOCOL_VERSION, repository, repository_id: repositoryId,
+        target_branch: 'main', source_manifest_sha256: source, report } });
+    const answer = reply?.result ?? reply;
+    if (answer?.status !== 'ok') fail(`beat_report_${String(answer?.reason ?? answer?.status ?? 'none').slice(0, 80)}`);
+  } catch (e) { console.log(JSON.stringify({ beat_report: 'skipped', reason: String(e?.code ?? e?.message ?? e) })); }
+  if (beatError) throw beatError;
   // 拍输出（规划第 1 节第 6 条）：steps 是本拍做了什么，其余是本拍走到哪、在等什么。
   console.log(JSON.stringify({ stage10: result.stage10, stage8: result.stage8, reason: result.reason ?? null, missing: result.missing ?? null,
     ...(Array.isArray(result.steps) ? { steps: result.steps } : {}),

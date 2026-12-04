@@ -80,6 +80,9 @@ export const PINNED_REGISTRY_PATHS = ['scripts/ci/**', 'scripts/runner/**', '.gi
   'apps/clued-cloud/package-lock.json', 'config/clued-components.json', 'scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
   'protocol/agent/agent-contract.md', 'apps/clued-cloud/worker/generated/**', 'apps/clued-cloud/scripts/generate-*.mjs',
   'apps/clued-cloud/app/imprints/imprint-suggestions.ts', 'apps/clued-cloud/supabase/migrations/*_imprint_auto_domains_v1.sql', 'scripts/build_claude_code_plugin.py', 'config/clued-mechanical-files.json'];
+// Files the Host publisher package pins (check-pinned-registries publisher-pin). Not generated outputs: kept out of PINNED_REGISTRY_PATHS.
+const PUBLISHER_PIN_PATHS = ['apps/clued-cloud/scripts/existing-release-v3-host/**', 'apps/clued-cloud/scripts/verify-currentness-transport.mjs',
+  'apps/clued-cloud/scripts/production-release-gate.mjs', 'apps/clued-cloud/tests/existing-release-v3-host.test.mjs'];
 
 // Every file the one generated-file list names, read at run time from the
 // checkout this selector belongs to (no copy of the list here).
@@ -116,7 +119,7 @@ const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test
   'apps/clued-cloud/tests/merge-train-handover-db.test.mjs',
   'apps/clued-cloud/tests/merge-train-landing-db.test.mjs',
   'apps/clued-cloud/tests/train-executor-db.test.mjs', 'apps/clued-cloud/tests/ci-flaky-quarantine-db.test.mjs',
-  'apps/clued-cloud/tests/train-parallel-bisect-db.test.mjs'];
+  'apps/clued-cloud/tests/train-parallel-bisect-db.test.mjs', 'apps/clued-cloud/tests/merge-train-view-db.test.mjs'];
 // The database tests clued-connection-authorization.yml ran (authorization, context v2, projection refresh, work
 // claims, Information Flow, records, MTPE, invitations, migration chain, Resource Center authority, end-to-end
 // authorization, DatasetSplit grants); nothing ran them once it was disabled
@@ -220,6 +223,11 @@ export const SUITES = {
     'source-v2-node': [...RESIDENT_AND_SOURCE, ...TRAIN_DB_INPUTS,
       'apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json', 'apps/clued-cloud/tests/ci-connection-self-db.test.mjs'],
     'source-v2-python': RESIDENT_AND_SOURCE,
+    // The fleet node contract (task 976a131c): the package's node clients against the migrations, through the contract fixture,
+    // and the replay of the latest sealed generation's contract against this tree (the release preflight's check, in a PR).
+    'fleet-contract': [...RESIDENT_AND_SOURCE, ...TRAIN_DB_INPUTS, 'apps/clued-cloud/package-lock.json',
+      'apps/clued-cloud/tests/fleet-node-contract-fixture.mjs', 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs',
+      'apps/clued-cloud/tests/fleet-previous-contract-db.test.mjs', 'apps/clued-cloud/tests/pg-cluster-pgctl-db.test.mjs'],
     'components': ['scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/clued-components.json', 'tests/test_clued_components.py', 'tests/test_clued_version_check.py',
       'scripts/ci/component-version-integration.py', 'scripts/ci/component-version-integration.test.py',
@@ -228,7 +236,7 @@ export const SUITES = {
     'runner-budget-policy': ['.github/workflows/**', 'scripts/ci/validate_runner_budget_policy.py',
       'scripts/ci/test_validate_runner_budget_policy.py'],
     'admission-self-tests': [...RESIDENT_AND_SOURCE, '.github/workflows/**'],
-    'pinned-registries': PINNED_REGISTRY_PATHS,
+    'pinned-registries': [...PINNED_REGISTRY_PATHS, ...PUBLISHER_PIN_PATHS],
     'mechanical-outputs': GENERATED_OUTPUTS,
     'powershell-count': ['**/*.ps1', 'scripts/ci/check-powershell-count.mjs', 'scripts/ci/check-powershell-count.test.mjs'],
     'cron-budget': ['**/wrangler*.jsonc', '**/migrations/*.sql', 'scripts/ci/check-cron-budget*.mjs', 'scripts/ci/sql-tokens.mjs',
@@ -308,6 +316,8 @@ export const SUITE_PLATFORMS = {
   // Its 10 Windows failures on main (test_resume_launcher and others) are an open defect; until they are fixed a
   // required Windows run could never be green. Remove this entry with that fix: the reinstall tools run on Windows.
   'reinstall-python': { platforms: ['linux'], reason: 'fails on Windows on main today (open defect); joins win32 with its fix' },
+  // The node clients it calls are Windows PowerShell 5.1 and .NET (package-lifecycle.ps1): only a Windows host is their target.
+  'fleet-contract': { platforms: ['win32'], reason: 'the node clients it calls run on Windows (Windows PowerShell 5.1)' },
 };
 export const hostPlatform = (platform = process.platform) => (platform === 'win32' ? 'win32' : 'linux');
 export const suitePlatforms = (id) => SUITE_PLATFORMS[id]?.platforms ?? PLATFORMS;
@@ -318,6 +328,7 @@ export const suitePlatforms = (id) => SUITE_PLATFORMS[id]?.platforms ?? PLATFORM
 // suites' processes. The selection test fails a required-tests job that can run one of these suites without that step.
 export const SUITE_APP_DEPENDENCIES = {
   'pinned-registries': 'apps/clued-cloud',
+  'fleet-contract': 'apps/clued-cloud',
 };
 export const APP_DEPS_MARKER = 'CLUED_CI_APP_DEPS';
 export const appDependencies = (suites) => [...new Set(suites.map((id) => SUITE_APP_DEPENDENCIES[id]).filter(Boolean))].sort();
@@ -429,6 +440,10 @@ export const SUITE_COMMANDS = {
     // The real-clock scan (CLOCK_SCAN_COMMAND): after the coverage check, so the units before it keep their shard numbers.
     CLOCK_SCAN_COMMAND,
   ],
+  // One command: the contract's own run, the replay of the latest sealed generation's contract, and the fixture's
+  // Windows start path (pg_ctl) they both stand on (PR-1).
+  'fleet-contract': [{ cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/fleet-node-contract-db.test.mjs',
+    'tests/fleet-previous-contract-db.test.mjs', 'tests/pg-cluster-pgctl-db.test.mjs'] }],
   'production-schema': [
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/production-schema-drift.test.mjs'] },
