@@ -2,8 +2,8 @@
 // 算力只有一个池子：节点机（每台有自建 runner 和自己的剩余内存、CPU）与 GitHub 托管机。哪类作业落在哪类机器上只在这一张
 // 表里，只跟仓库可见性走；状态由调用方读来、从参数传入：这个模块只查表，不读环境、文件、网络，也不认识任何一台机器的名字。
 //
-// 状态的唯一来源：visibility 是仓库对象的 .visibility，读不到按公开；nodeRunnersOnline 是“有没有在线、标签合格的节点
-// runner”（onlineRunnerFor）；hostedQueued 是“此刻有没有托管作业在排”（hostedJobsQueued）；hostedRefused 是“托管作业没被
+// 状态的唯一来源：visibility 是仓库对象的 .visibility，读不到按公开；nodeRunnersOnline 是“三组都有合格节点 runner”
+// （nodeRunnersReady(qualifiedNodeRunners(...))）；hostedQueued 是“此刻有没有托管作业在排”（hostedJobsQueued）；hostedRefused 是“托管作业没被
 // 接走就结束”（neverPickedUp）。发布（生产）作业照旧，不在表里。
 
 export const HOSTED = 'hosted';
@@ -110,6 +110,34 @@ function registeredHost(profiles, name) {
   const wanted = String(name).toLowerCase();
   return (profiles?.hosts ?? []).find((host) => host.state !== 'retired'
     && runnersOfHost(host).some((each) => String(each.name).toLowerCase() === wanted)) ?? null;
+}
+
+// 合格节点 runner（PLAN-merge-queue-endstate-20261204 §1.5、§4.2）：在线（忙也算）、身上带着某一组节点标签的全部标签、
+// 在节点登记里（未退役）、且所在主机对上一台在班节点。在班由服务端判（ci_nodes_v1 已核验、未摘牌），从 nodes[].in_shift 传入；
+// 节点名对主机：不分大小写，认登记的 hostname、hostname 的首段或 host_id。列车一拍的托管兜底与 beat 报告共用这一个判定。
+// 返回按 runner 名排好的 [{ name, node, groups }]，groups 是它接得了的 REQUIRED_RUNS_ON 组。
+const nodeNamesOf = (host) => [host.hostname, String(host.hostname ?? '').split('-')[0], host.host_id]
+  .filter(Boolean).map((value) => String(value).toLowerCase());
+export function qualifiedNodeRunners({ runners, nodes, profiles } = {}) {
+  const inShift = (nodes ?? []).filter((each) => each?.in_shift === true && each.name);
+  const out = [];
+  for (const each of runners ?? []) {
+    if (each?.status !== 'online') continue;
+    const host = registeredHost(profiles, each.name);
+    if (!host) continue;
+    const names = nodeNamesOf(host);
+    const node = inShift.find((candidate) => names.includes(String(candidate.name).toLowerCase()));
+    if (!node) continue;
+    const groups = Object.keys(REQUIRED_RUNS_ON).filter((group) => onlineRunnerFor([each], REQUIRED_RUNS_ON[group][NODE]));
+    if (groups.length) out.push({ name: String(each.name), node: String(node.name), groups });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// 节点 runner 就绪：三组（linux、linux_docker、windows）各有至少一个合格节点 runner。placement 的 nodeRunnersOnline 只吃它。
+export function nodeRunnersReady(qualified) {
+  const covered = new Set((qualified ?? []).flatMap((each) => each?.groups ?? []));
+  return Object.keys(REQUIRED_RUNS_ON).every((group) => covered.has(group));
 }
 
 export function spillRunner({ runners, ownRunnerNames, jobLabels, queuedJobs, profiles } = {}) {

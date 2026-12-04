@@ -687,7 +687,8 @@ const logLines = t => {
 test('G1 一拍入口：服务端拒列车（ci_train_v2_not_configured）之前先给 S 上的运行记账，一拍的结论不变', async t => {
   const logs = logLines(t), w = tickWorld();
   await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
-  assert.deepEqual(w.order, ['list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe']);
+  // PR-B（PLAN-merge-queue-endstate-20261204 §4.2）：被拒的一拍末尾也报一次 beat_report（本世界的服务端答 500，只记日志）。
+  assert.deepEqual(w.order, ['list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
   assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
 });
 
@@ -695,7 +696,7 @@ test('G2 一拍入口：记账的 RPC 500 或 GitHub 列运行失败，只多一
   for (const fault of ['record', 'github']) {
     const logs = logLines(t), w = tickWorld({ fault });
     await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/, fault);
-    assert.equal(w.order.at(-1), 'role_probe', `${fault}: ${w.order.join(',')}`);
+    assert.deepEqual(w.order.slice(-2), ['role_probe', 'beat_report'], `${fault}: ${w.order.join(',')}`);
     const flaky = logs().filter(line => line?.flaky);
     assert.equal(flaky.length, 1, `${fault}: ${JSON.stringify(flaky)}`);
     assert.equal(flaky[0].flaky, 'skipped', fault);
@@ -759,7 +760,8 @@ test('T4 脚手架规则集下的一拍：park 且恰缺 main_ruleset_unidentifi
 
 // PR-A（PLAN-ji2-gaps-20261201 §5.1 修前必红）：一拍取安装令牌不再向执行者 App 申请 actions；待命时还要试铸落地令牌。
 // main() 这一层的离线世界：脚手架规则集（27843120）下本应待命，夹具的 GitHub 对含 actions 的令牌申请答 422。
-function hostedMainWorld({ mint422OnActions = false } = {}) {
+function hostedMainWorld({ mint422OnActions = false, fleet = undefined, runners = null, beat = null, stagingHostedJobs = null, env: extraEnv = {} } = {}) {
+  const reports = [], minted = [];
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const tokenReply = { token: 'installation-token', expires_at: iso(NOW + 3_600_000),
@@ -771,7 +773,8 @@ function hostedMainWorld({ mint422OnActions = false } = {}) {
       const action = input.action === HOSTED_TRAIN_ACTION ? input.command.action : input.action;
       if (action === 'role_probe') return json({ status: 'ok', protocol_version: 2, on_duty: true, stop_scope: 'none', node_id: NODE,
         binding_generation: 1, source_manifest_sha256: input.command.source_manifest_sha256, atomic_landing_qualification_ref: QUALIFICATION,
-        tenant_id: TENANT, project_id: PROJECT });
+        tenant_id: TENANT, project_id: PROJECT, ...(fleet === undefined ? {} : { fleet }) });
+      if (action === 'beat_report') { reports.push(input); return beat ? json(beat) : json({ message: 'no beat table' }, 500); }
       if (action === 'work_pending') return json({ status: 'ok', policy_version: POLICY, batch_max: 3, active_batch: false, work: [], queue: [] });
       return json({ message: `unexpected rpc ${action}` }, 500);
     }
@@ -782,7 +785,9 @@ function hostedMainWorld({ mint422OnActions = false } = {}) {
       if (route === '/app/installations/7') return json({ id: 7, permissions: { checks: 'write', contents: 'read', pull_requests: 'read', metadata: 'read' } });
       if (route === '/app/installations/7/access_tokens') {
         const body = JSON.parse(init.body);
+        minted.push(body?.permissions ?? null);
         if (mint422OnActions && body?.permissions?.actions) return json({ message: 'unprocessable' }, 422);
+        if (body?.permissions?.administration && !runners) return json({ message: 'unprocessable' }, 422);
         if (body?.permissions?.contents === 'write') return json({ token: 'installation-token', expires_at: iso(NOW + 3_600_000),
           permissions: { contents: 'write', workflows: 'write', metadata: 'read' },
           repositories: [{ id: REPOSITORY_ID, full_name: REPO }] }, 201);
@@ -792,14 +797,18 @@ function hostedMainWorld({ mint422OnActions = false } = {}) {
       if (/^\/repos\/[^/]+\/[^/]+\/actions\/workflows\/[^/]+\/runs$/.test(route)) return json({ total_count: 0, workflow_runs: [] });
       if (route === `/repos/${REPO}/rules/branches/main`) return json(SCAFFOLD_RULES.map(({ rulesetId, ...rule }) => ({ ...rule, ruleset_id: rulesetId })));
       if (route === `/repos/${REPO}/rulesets/${SCAFFOLD_RS}`) return json({ id: SCAFFOLD_RS, current_user_can_bypass: 'never' });
+      if (route === `/repos/${REPO}/actions/runners` && runners) return json({ total_count: runners.length, runners });
+      if (route === `/repos/${REPO}/actions/runs` && u.searchParams.get('branch') === 'clued-train/staging-hosted' && stagingHostedJobs)
+        return json({ total_count: 1, workflow_runs: [{ id: 950, status: 'completed', head_branch: 'clued-train/staging-hosted' }] });
+      if (route === `/repos/${REPO}/actions/runs/950/jobs` && stagingHostedJobs) return json({ total_count: stagingHostedJobs.length, jobs: stagingHostedJobs });
     }
     return json({ message: `unexpected ${url}` }, 500);
   };
   const env = { GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_ID: String(REPOSITORY_ID), GITHUB_WORKSPACE: ROOT, GITHUB_RUN_ID: '123',
     GITHUB_RUN_ATTEMPT: '1', GITHUB_TOKEN: 'run-token', CLUED_ADMISSION_APP_ID: String(EXECUTOR),
     CLUED_ADMISSION_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }), CLUED_CONTEXT_READ_TOKEN: 'context-token',
-    CLUED_SUPABASE_URL: 'https://clued.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' };
-  return { run: () => hostedEntry.main({ env, fetchImpl, clock: () => NOW }) };
+    CLUED_SUPABASE_URL: 'https://clued.example', CLUED_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture', ...extraEnv };
+  return { reports, minted, run: () => hostedEntry.main({ env, fetchImpl, clock: () => NOW }) };
 }
 
 test('PR-A ① 取安装令牌不再申请 actions：含 actions 的申请 422 修前红，修后脚手架规则集下待命不失败', async () => {
@@ -820,6 +829,65 @@ test('PR-A ② 待命时试铸落地令牌：铸不出则这一拍失败且原�
     { code: 'installation_permission_missing:contents,workflows' }); } };
   const result = await hostedTick(scaffold, [], { github, landing, full: true });
   assert.equal(failure(result), 'installation_permission_missing:contents,workflows');
+});
+
+// PR-B（PLAN-merge-queue-endstate-20261204 §4.2）：每拍末报一次 beat_report，停放、待命也报。可见性取事件的 repository.visibility；
+// 合格节点 runner 用 allocation.mjs 的同一判定（runner 在线、标签合格、所在主机是在班节点），落点由 placement 算；私有时读托管兜底
+// 引用上的作业判兜底被拒。报告失败只记日志，这一拍的结论不变。夹具的主机取真实节点登记里第一台在役主机（不在源码里写名字）。
+test('PR-B 一拍末报一次：私有待命也报，可见性取事件、合格节点 runner 与落点同一判定、兜底被拒照实报', async t => {
+  const profiles = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8'));
+  const host = profiles.hosts.find(each => each.state === 'active' && each.windows_runner && each.linux_runner);
+  const allocation = await import('../../../../scripts/ci/allocation.mjs');
+  const labels = group => allocation.REQUIRED_RUNS_ON[group].node.map(name => ({ name }));
+  const runners = [
+    { id: 1, name: host.windows_runner.name, status: 'online', busy: false, labels: labels('windows') },
+    { id: 2, name: host.linux_runner.name, status: 'online', busy: true, labels: labels('linux_docker') },
+    { id: 3, name: 'not-registered', status: 'online', busy: false, labels: labels('windows') },
+  ];
+  const dir = fs.mkdtempSync(path.join(process.env.TEMP ?? process.env.TMPDIR ?? '/tmp', 'beat-event-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const event = path.join(dir, 'event.json');
+  fs.writeFileSync(event, JSON.stringify({ repository: { full_name: REPO, visibility: 'private' } }));
+  const w = hostedMainWorld({ fleet: [{ name: host.hostname.toUpperCase(), in_shift: true }, { name: 'elsewhere', in_shift: false }], runners,
+    beat: { status: 'ok' }, stagingHostedJobs: [{ id: 1, status: 'completed', conclusion: 'failure', runner_name: null, steps: [] }],
+    env: { GITHUB_EVENT_PATH: event, GITHUB_EVENT_NAME: 'workflow_run' } });
+  const result = await w.run();
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+  assert.equal(w.reports.length, 1, '一拍恰报一次');
+  const [sent] = w.reports;
+  assert.deepEqual([sent.action, sent.repository, sent.repository_id, sent.command.action, sent.command.target_branch],
+    [HOSTED_TRAIN_ACTION, REPO, REPOSITORY_ID, 'beat_report', 'main']);
+  assert.match(sent.command.source_manifest_sha256, /^[0-9a-f]{64}$/);
+  const { report } = sent.command;
+  assert.equal(report.visibility, 'private');
+  assert.equal(report.park, 'hostedStandby');
+  assert.equal(report.outcome, 'standby');
+  assert.deepEqual(report.runners.qualified, [
+    { name: host.linux_runner.name, node: host.hostname.toUpperCase(), groups: ['linux', 'linux_docker'] },
+    { name: host.windows_runner.name, node: host.hostname.toUpperCase(), groups: ['windows'] },
+  ].sort((a, b) => a.name.localeCompare(b.name)));
+  assert.deepEqual(report.placement, allocation.placement({ visibility: 'private', nodeRunnersOnline: true }));
+  assert.equal(report.hosted_refused, true);
+  assert.equal(report.runners_reason, null);
+  assert.ok(w.minted.some(permissions => permissions?.administration === 'read'), 'runner 列表用执行者 App 只读 administration 的令牌读');
+});
+
+test('PR-B 一拍报告失败只记日志、读不到 runner 照实报原因；公开时不读兜底引用', async t => {
+  const logs = logLines(t);
+  const w = hostedMainWorld({ fleet: [] });
+  const result = await w.run();
+  assert.equal(hostedEntry.hostedTickFailure(result), null, '报告被服务端 500 拒不改这一拍的结论');
+  assert.equal(w.reports.length, 1);
+  const { report } = w.reports[0].command;
+  assert.equal(report.visibility, null, '没有事件文件、读仓库也失败：可见性报 null（落点按公开）');
+  assert.equal(report.runners, null);
+  assert.match(report.runners_reason, /administration/);
+  assert.equal(report.hosted_refused, null);
+  assert.deepEqual(report.placement, (await import('../../../../scripts/ci/allocation.mjs')).placement({ visibility: null, nodeRunnersOnline: false }));
+  const skipped = logs().filter(line => line?.beat_report);
+  assert.equal(skipped.length, 1, JSON.stringify(skipped));
+  assert.equal(skipped[0].beat_report, 'skipped');
+  assert.match(skipped[0].reason, /hosted_train_rpc_500/);
 });
 
 // 辛① (PLAN-train-generation-ref-20261202 §2.1、§4)：全新仓库起步——main = T，暂存与代次引用都不存在。首拍推暂存时用同一次
