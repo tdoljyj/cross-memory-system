@@ -87,6 +87,13 @@ test("MCP advertises an explicit boolean history switch and keeps default curren
     description: "Explicit history/diagnostic view; shadowed records are non-authoritative.",
   });
   assert.equal(recordList.inputSchema.additionalProperties, false);
+  // Task e712defa: a list longer than one page is read through cursor, and narrowed by lifecycle status.
+  assert.equal(recordList.inputSchema.properties.cursor.type, "string");
+  assert.deepEqual(recordList.inputSchema.properties.lifecycle_status.items, {
+    type: "string", enum: ["active", "completed", "cancelled"],
+  });
+  assert.match(recordList.description, /total_count/);
+  assert.match(recordList.description, /next_cursor/);
 });
 
 test("account HTTP, Binding MCP, and OAuth MCP forward the same history flag to protected record-list routes", async () => {

@@ -64,7 +64,7 @@ export const recordTools = [
   {
     name: "clued_record_list",
     description:
-      "Read canonical records at the overall planning level (compatible level=global) or for one effective project. By default, only records proven current by the shared server Currentness Core are returned; an active Event remains a separate search_context current source. Set include_history=true explicitly for historical or diagnostic records, which are not authoritative current rows. Read overall planning priority first, then project State, Task and Decision; use Log or Archive only for history. Every view returns the same canonical id. Opted-in Tasks additionally return task_workflow metadata (the server goal_version, definition, delivery_refs and authorized file locators/Receipts). Each linked source is permission-checked again; an inaccessible source stays unknown. This projection grants no additional read or execution authority.",
+      "Read canonical records at the overall planning level (compatible level=global) or for one effective project. By default, only records proven current by the shared server Currentness Core are returned; an active Event remains a separate search_context current source. Set include_history=true explicitly for historical or diagnostic records, which are not authoritative current rows. Read overall planning priority first, then project State, Task and Decision; use Log or Archive only for history. Every view returns the same canonical id. Opted-in Tasks additionally return task_workflow metadata (the server goal_version, definition, delivery_refs and authorized file locators/Receipts). Each linked source is permission-checked again; an inaccessible source stays unknown. This projection grants no additional read or execution authority. A record list also returns page: total_count is the number of records readable under these arguments, and next_cursor is null on the last page; to read a whole list, call again with cursor=next_cursor until it is null, and if the pages do not add up to total_count (records changed meanwhile), read again.",
     inputSchema: {
       type: "object",
       required: ["record_type"],
@@ -77,6 +77,11 @@ export const recordTools = [
         },
         limit: { type: "integer", minimum: 1, maximum: 200, default: 100 },
         include_history: { type: "boolean", default: false, description: "Explicit history/diagnostic view; shadowed records are non-authoritative." },
+        lifecycle_status: {
+          type: "array", minItems: 1, uniqueItems: true, items: { type: "string", enum: ["active", "completed", "cancelled"] },
+          description: "Keep only records in one of these lifecycle statuses. completed and cancelled records are history: also set include_history=true. Not for record_type=log.",
+        },
+        cursor: { type: "string", description: "page.next_cursor of the previous page, with every other argument except limit unchanged. Not for record_type=log." },
         context_key: { type: "string" },
       },
       additionalProperties: false,
