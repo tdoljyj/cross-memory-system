@@ -127,7 +127,7 @@ Case 'progress:formal lifecycle writes every step and both server gates' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
   foreach ($name in @('ConvertTo-PlainData', 'ConvertTo-JsonLine', 'Get-InstallProgressCode', 'Read-InstallProgressJson', 'Add-InstallProgressLine', 'Open-InstallProgress',
       'Write-InstallProgress', 'Read-InstallProgressLines', 'Get-InstallProgressState', 'Test-LauncherRoleConfirmed', 'Get-LauncherVerdict',
-      'Get-InstallStageVerdict', 'Get-InstallOutcome', 'Close-InstallProgress')) {
+      'Get-InstallStageVerdict', 'Get-InstallOutcome', 'Close-InstallProgress', 'Sha256File')) {
     if (-not $functions.ContainsKey($name)) { throw ('missing ' + $name) }
     . ([scriptblock]::Create($functions[$name]))
   }
@@ -139,6 +139,7 @@ Case 'progress:formal lifecycle writes every step and both server gates' {
   $context.sourceSha256 = 'e' * 64
   $context.nodeConnection = @{nodeId='71000000-0000-4000-8000-000000000014'}
   function Invoke-FleetCleanupPreflight { }
+  function Resume-FleetInstallPause($proof, [string]$rearmSha, [string]$out) { }
   function Invoke-FleetMaintenance([string]$Phase, $Context) {
     @{ ok = $true; sealed = $true; archiveSha256 = $Context.archiveSha256; acceptanceSha256 = $Context.acceptanceSha256
       operationId = $Context.operationId; ownerUac = $true; drained = $true; hasDuty = $false; returnReceiptId = '71000000-0000-4000-8000-000000000015' }
