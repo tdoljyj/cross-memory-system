@@ -20,15 +20,17 @@ function latestSealed() {
   return { tag, commit: git(['rev-parse', '--verify', `${tag}^{commit}`]) };
 }
 
-// A commit on top of `parent` that adds one file, written without touching the checkout, its index or any ref.
-function commitAdding(parent, file, text) {
+// A commit on top of `parent` that adds or replaces files ({ path: text }), written without touching the checkout, its index or any ref.
+function commitWriting(parent, files) {
   const scratch = mkdtempSync(path.join(os.tmpdir(), 'fleet-contract-break-'));
   try {
     const env = { ...process.env, GIT_INDEX_FILE: path.join(scratch, 'index'), GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
       GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid' };
     git(['read-tree', parent], { env });
-    const blob = git(['hash-object', '-w', '--stdin'], { env, input: text });
-    git(['update-index', '--add', '--cacheinfo', `100644,${blob},${file}`], { env });
+    for (const [file, text] of Object.entries(files)) {
+      const blob = git(['hash-object', '-w', '--stdin'], { env, input: text });
+      git(['update-index', '--add', '--cacheinfo', `100644,${blob},${file}`], { env });
+    }
     const tree = git(['write-tree'], { env });
     return git(['commit-tree', tree, '-p', parent, '-m', 'fixture: a candidate that breaks the node contract'], { env });
   } finally {
@@ -44,17 +46,27 @@ test('the latest sealed generation\'s node contract replays against this tree, z
     files: [CONTRACT_FILE] }, previous.tag);
 });
 
-// Refused because the contract's call failed, not because the replay could not set up its database (task 976a131c,
-// PLAN-1517-windows-initdb-20261204: on the hosted runner initdb failed and this case passed all the same).
-test('a candidate whose migration takes a node RPC away from anon is refused', async () => {
+// Refused because the contract's call is refused, not because the replay could not set up its database or its own fixture
+// (task 976a131c, PLAN-1517-windows-initdb-20261204: on the hosted runner initdb failed and this case passed all the same).
+// A real revoke PR also drops the signature from the fixture's CI_SIGNATURES (else the fixture's own anon-grant check
+// rejects it at set-up, before any contract call), so this candidate does both.
+test('a candidate whose migration takes a node RPC away from anon is refused at the contract call', async () => {
   const previous = latestSealed();
-  const breaking = commitAdding(head(), 'apps/clued-cloud/supabase/migrations/29991231000000_fleet_contract_break_fixture.sql',
-    'revoke execute on function public.clued_work_verify_v1(text, jsonb) from public, anon;\n');
+  const fixtureFile = 'apps/clued-cloud/tests/worker-gateway-caller-fixture.mjs';
+  const fixture = git(['show', `${head()}:${fixtureFile}`]);
+  assert.ok(fixture.includes("'clued_work_verify_v1(text,jsonb)', "), 'the signature to drop is still in CI_SIGNATURES');
+  const breaking = commitWriting(head(), {
+    'apps/clued-cloud/supabase/migrations/29991231000000_fleet_contract_break_fixture.sql':
+      'revoke execute on function public.clued_work_verify_v1(text, jsonb) from public, anon;\n',
+    [fixtureFile]: fixture.replace("'clued_work_verify_v1(text,jsonb)', ", ''),
+  });
   await assert.rejects(previousContractCheck({ root, commit: breaking, previous: { commit: previous.commit }, timeoutMs: PREVIOUS_INTERFACE_TIMEOUT_MS }),
     (error) => {
       assert.match(error.message, /^FLEET_PREVIOUS_TESTS_FAILED\n/, error.message);
-      assert.match(error.message, /clued_work_verify_v1/, error.message);
+      assert.match(error.message, /^✖ failing tests:/m, error.message);
+      assert.match(error.message, /fleet-node-contract-db\.test\.mjs/, error.message);
       assert.doesNotMatch(error.message, /Postgres init script failed|initdb/, error.message);
+      assert.doesNotMatch(error.message, /assertGatewayCloseoutBoundary|at async schedulingFixture|at async contractFixture/, error.message);
       return true;
     });
 });
