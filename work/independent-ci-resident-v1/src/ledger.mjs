@@ -51,7 +51,7 @@ import fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { HEX40, HEX64, REPO, ResidentError, check, digest, fail, isoNow } from './canonical.mjs';
-import { ensureDir, exists, nonce, readJson, renameToNew, writeNew } from './store.mjs';
+import { TEMP_PREFIX, ensureDir, exists, nonce, readJson, renameToNew, writeNew } from './store.mjs';
 import { CLAIM_REASONS } from './queue.mjs';
 import { failureRow } from './classify.mjs';
 import { BATCH_ID, validateQuiescenceBinding } from './mailbox.mjs';
@@ -821,6 +821,29 @@ export class Ledger {
     if (await exists(file)) return false;
     await writeNew(file, { source, at: isoNow(this.clock) });
     return true;
+  }
+
+  // A latch takes the place of a reinstall window (Task cce9f983, DESIGN §34.12): compare-and-swap on the exact PAUSED.json bytes
+  // in force, a create-only copy of those bytes in halts\ (kept forever), then the new record, written and flushed under a
+  // temporary name in the same directory, replaces PAUSED.json in one rename. There is never a moment without a pause: a crash
+  // leaves the old record or the new one, at most with one more copy in halts\. Any failure throws, the caller keeps the request.
+  async supersede(expectedSha256, source) {
+    const file = path.join(this.root, 'PAUSED.json');
+    check(await exists(file), 'PAUSE_CHANGED_SINCE_REVIEW');
+    const raw = await fs.readFile(file);
+    check(createHash('sha256').update(raw).digest('hex') === expectedSha256, 'PAUSE_CHANGED_SINCE_REVIEW');
+    const archived = path.join(this.halts, `superseded-${stamp(this.clock)}-${nonce()}.json`);
+    const copy = await fs.open(archived, 'wx');
+    try { await copy.writeFile(raw); await copy.sync(); } finally { await copy.close(); }
+    const temporary = path.join(this.root, `${TEMP_PREFIX}${nonce()}-PAUSED.json`);
+    try {
+      await writeNew(temporary, { source, at: isoNow(this.clock) });
+      await fs.rename(temporary, file);
+    } catch (error) {
+      await fs.unlink(temporary).catch(() => {});
+      throw error;
+    }
+    return archived;
   }
 
   // Same rule as HALT: a torn PAUSED record is still a pause, named by its raw-bytes digest, so the

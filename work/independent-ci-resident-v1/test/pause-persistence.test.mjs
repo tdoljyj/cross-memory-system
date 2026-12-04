@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { PAUSE_CONTRACT } from '../src/executor.mjs';
+import { canonicalJson, sha256 } from '../src/canonical.mjs';
 import { executorFixture, triggerBytes } from './helpers.mjs';
 
 const pause = () => Buffer.from(JSON.stringify({ contract: PAUSE_CONTRACT, reason: 'Owner requested stop' }));
@@ -57,4 +58,161 @@ test('a malformed pause is still rejected without becoming a persistent stop', a
   assert.equal((await f.exec.tick()).state, 'COMPLETED');
   assert.equal(await f.ledger.paused(), null);
   assert.deepEqual(await pending(f), []);
+});
+
+// ---------------- cce9f983: a pause while another is in force (PLAN-pause-stacking-20261205 §3) ----------------
+// Before: Ledger.pause found PAUSED.json and returned false; the request was archived as processed with no receipt and no effect,
+// and the window's owner later lifted its own pause, taking the swallowed one with it. Now a pause is a window (the upgrader's, a
+// reinstall's: their owner lifts them) or a latch (everything else: only the Owner lifts it), and a new pause is routed by kind.
+const OWNER_STOP = 'Owner requested stop';
+const HOLD = 'fleet-node-reinstall-g000036-hold-after-install';
+const W1 = 'fleet-node-reinstall-g000036-w1-before-linux-switch';
+const OP = '0a1b2c3d-0000-4000-8000-0000000000aa';
+const SID_OWNER = 'S-1-5-21-1-2-3-1001';
+const pauseOf = reason => Buffer.from(JSON.stringify({ contract: PAUSE_CONTRACT, reason }));
+const canonicalPause = reason => Buffer.from(canonicalJson({ contract: PAUSE_CONTRACT, reason }) + '\n');
+const pausedFile = f => path.join(f.root, 'state', 'PAUSED.json');
+const receiptsOf = async (f, type) => (await f.receipts.latest([type], 50)).map(e => e.value.body);
+const ownerResume = async (f, pausedSha256) => {
+  const { resumeRequest, writeOwnerRequest } = await import('../tools/rearm-tool.mjs');
+  await writeOwnerRequest(path.join(f.root, 'owner'), resumeRequest({ expectedPausedSha256: pausedSha256, by: SID_OWNER }, f.clock), f.clock);
+};
+
+for (const [id, windowReason] of [['S1', HOLD], ['S2', W1]]) {
+  test(`${id}: an Owner pause supersedes a reinstall window (${windowReason}); the window's bytes are kept in halts\\`, async t => {
+    const f = await executorFixture(t);
+    await f.ledger.pause({ reason: windowReason, requestSha256: sha256(canonicalPause(windowReason)) });
+    const before = await fs.readFile(pausedFile(f));
+    await f.drop(pauseOf(OWNER_STOP), 'requests');
+    await f.drop(triggerBytes());
+
+    assert.equal((await f.exec.tick()).state, 'PAUSED');
+    assert.equal((await f.ledger.paused()).value.source.reason, OWNER_STOP, 'the Owner pause is the one in force');
+    const kept = (await fs.readdir(path.join(f.root, 'state', 'halts'))).filter(n => n.startsWith('superseded-'));
+    assert.equal(kept.length, 1);
+    assert.deepEqual(await fs.readFile(path.join(f.root, 'state', 'halts', kept[0])), before, 'the window is archived byte for byte');
+    const [r] = await receiptsOf(f, 'pause-superseded');
+    assert.equal(r?.reason, OWNER_STOP);
+    assert.equal(r?.supersededReason, windowReason);
+    assert.equal(r?.supersededSha256, sha256(before));
+    assert.deepEqual(await pending(f), [], 'the request is archived');
+    assert.deepEqual(f.engine.calls, []);
+  });
+}
+
+test('S4: an Owner pause under the upgrader\'s pause is deferred, then takes effect in the tick that lifts it', async t => {
+  const { pauseRequestBytes } = await import('../upgrader/src/resident-ports.mjs');
+  const { upgradeResumeRequest } = await import('../src/upgrade-mailbox.mjs');
+  const f = await executorFixture(t);
+  const upgrade = `resident-upgrade ${OP} 1`;
+  await f.ledger.pause({ reason: upgrade, requestSha256: sha256(pauseRequestBytes(OP, 1)) });
+  const before = await fs.readFile(pausedFile(f));
+  await f.drop(pauseOf(OWNER_STOP), 'requests');
+  await f.drop(triggerBytes());
+  const names = await pending(f);
+
+  for (let i = 0; i < 2; i += 1) {
+    assert.equal((await f.exec.tick()).state, 'PAUSED');
+    assert.deepEqual(await fs.readFile(pausedFile(f)), before, 'the upgrader keeps its own pause');
+    assert.deepEqual(await pending(f), names, 'the Owner pause waits in requests\\');
+    f.advance(1_000);
+  }
+  assert.equal((await receiptsOf(f, 'pause-deferred')).length, 1, 'one deferred receipt per request');
+
+  const paused = await f.ledger.paused();
+  await f.drop(Buffer.from(JSON.stringify(upgradeResumeRequest({ pausedSha256: paused.sha256, opId: OP, generation: 3 }, f.clock))), 'owner');
+  const r = await f.exec.tick();
+  assert.equal(r.state, 'PAUSED', 'the deferred pause takes effect before any scheduling');
+  assert.equal((await f.ledger.paused()).value.source.reason, OWNER_STOP);
+  assert.deepEqual(f.engine.calls, []);
+  assert.deepEqual(await pending(f), []);
+});
+
+test('S5: two latches stack: resuming the first leaves the second in force; only the second resume lets work run', async t => {
+  const f = await executorFixture(t);
+  await f.ledger.pause({ reason: 'Owner stop A', requestSha256: '1'.repeat(64) });
+  await f.drop(pauseOf('ruleset-backstop: TRAIN_STRICT_OFF'), 'requests');
+  await f.drop(triggerBytes());
+  assert.equal((await f.exec.tick()).state, 'PAUSED');
+
+  await ownerResume(f, (await f.ledger.paused()).sha256);
+  f.advance(1_000);
+  assert.equal((await f.exec.tick()).state, 'PAUSED', 'the backstop pause is still in force');
+  const second = await f.ledger.paused();
+  assert.equal(second.value.source.reason, 'ruleset-backstop: TRAIN_STRICT_OFF');
+  assert.deepEqual(f.engine.calls, []);
+
+  await ownerResume(f, second.sha256);
+  f.advance(1_000);
+  assert.equal((await f.exec.tick()).state, 'COMPLETED');
+  assert.ok(f.engine.calls.length > 0);
+});
+
+test('S6: a window pause under an Owner pause is not applied, with a receipt naming the pause in force', async t => {
+  const { pauseRequestBytes } = await import('../upgrader/src/resident-ports.mjs');
+  const f = await executorFixture(t);
+  await f.ledger.pause({ reason: OWNER_STOP, requestSha256: '1'.repeat(64) });
+  const before = await fs.readFile(pausedFile(f));
+  await f.drop(pauseRequestBytes(OP, 1), 'requests');
+  await f.drop(canonicalPause(HOLD), 'requests');
+  await f.drop(triggerBytes());
+
+  assert.equal((await f.exec.tick()).state, 'PAUSED');
+  assert.deepEqual(await fs.readFile(pausedFile(f)), before);
+  const r = await receiptsOf(f, 'pause-not-applied');
+  assert.deepEqual(r.map(b => [b.reason, b.pausedSha256]), [[`resident-upgrade ${OP} 1`, sha256(before)], [HOLD, sha256(before)]]);
+  assert.deepEqual(await pending(f), []);
+});
+
+test('S7: the same reason again is already in force: processed, not kept, with a receipt', async t => {
+  const f = await executorFixture(t);
+  await f.ledger.pause({ reason: 'ruleset-backstop: X', requestSha256: '1'.repeat(64) });
+  const before = await fs.readFile(pausedFile(f));
+  await f.drop(pauseOf('ruleset-backstop: X'), 'requests');
+  assert.equal((await f.exec.tick()).state, 'PAUSED');
+  assert.deepEqual(await fs.readFile(pausedFile(f)), before);
+  assert.deepEqual(await pending(f), []);
+  assert.equal((await receiptsOf(f, 'pause-already-in-force')).length, 1);
+});
+
+test('S8: a supersede whose replacing rename fails leaves the window and the request; the next tick supersedes', async t => {
+  const f = await executorFixture(t);
+  await f.ledger.pause({ reason: HOLD, requestSha256: sha256(canonicalPause(HOLD)) });
+  const before = await fs.readFile(pausedFile(f));
+  await f.drop(pauseOf(OWNER_STOP), 'requests');
+  await f.drop(triggerBytes());
+  const names = await pending(f);
+  const rename = fs.rename;
+  fs.rename = async (from, to) => {
+    if (path.basename(String(to)) === 'PAUSED.json') throw Object.assign(new Error('fixture rename failure'), { code: 'EIO' });
+    return rename.call(fs, from, to);
+  };
+  try {
+    await assert.rejects(f.exec.tick(), { code: 'PAUSE_PERSISTENCE_UNCONFIRMED' });
+  } finally {
+    fs.rename = rename;
+  }
+  assert.deepEqual(await fs.readFile(pausedFile(f)), before, 'the window is still in force, untouched');
+  assert.deepEqual(await pending(f), names, 'the request stays');
+  assert.deepEqual((await fs.readdir(path.join(f.root, 'state'))).filter(n => n.startsWith('.tmp-')), [], 'no temporary file is left');
+  assert.deepEqual(f.engine.calls, []);
+
+  assert.equal((await f.exec.tick()).state, 'PAUSED');
+  assert.equal((await f.ledger.paused()).value.source.reason, OWNER_STOP);
+  assert.deepEqual(await pending(f), []);
+});
+
+test('S9: every reinstall reason install.mjs makes is a reinstall window; the upgrader\'s exact request is an upgrade window', async () => {
+  const { pauseKind } = await import('../src/pause-kind.mjs');
+  const { reasonsOf } = await import('../rollout/fleet/install.mjs');
+  const { pauseRequestBytes } = await import('../upgrader/src/resident-ports.mjs');
+  for (const v of ['g000036', 'g000037', '1.2.3', 'V2026.12.05+build', 'a'.repeat(80), 'x'.repeat(81), 'G'.repeat(200)]) {
+    const { pause: hold, w1Pause } = reasonsOf(v);
+    for (const reason of [hold, w1Pause]) assert.equal(pauseKind({ reason, requestSha256: sha256(canonicalPause(reason)) }), 'reinstall', `${v}: ${reason}`);
+  }
+  const upgrade = { reason: `resident-upgrade ${OP} 7`, requestSha256: sha256(pauseRequestBytes(OP, 7)) };
+  assert.equal(pauseKind(upgrade), 'upgrade');
+  assert.equal(pauseKind({ ...upgrade, requestSha256: '1'.repeat(64) }), 'latch', 'other bytes under the upgrader\'s reason are a latch');
+  for (const source of [{ reason: OWNER_STOP, requestSha256: '1'.repeat(64) }, { reason: 'ruleset-backstop: X' }, 'PAUSE_RECORD_UNREADABLE', null, { reason: 7 },
+    { reason: 'fleet-node-reinstall-g000036-rearm-after-verify' }]) assert.equal(pauseKind(source), 'latch', JSON.stringify(source));
 });
