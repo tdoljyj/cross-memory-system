@@ -239,7 +239,7 @@ test("on a GitHub-hosted runner the run does not clean up the database, says so,
   for (const check of CHECKS) assert.match(result.out, new RegExp(`^real-database: ${check} ran: exit 0`, 'm'), check);
   assert.equal(result.notices.length, 1, result.out);
   assert.match(result.notices[0], notice({ cleanup: 'skipped', runner: 'github-hosted' }));
-  assert.equal(result.config, 'project_id = "clued-g4-4242-1"\n', 'the config of a hosted runner is left as prepare wrote it');
+  assert.equal(result.config, SOURCE, 'the checkout is read by later commands of the same job: restored on every runner');
   // A failure on a hosted runner: still no cleanup.
   const failed = await run(t, { env: hosted, fail: { lint: 1 } });
   assert.equal(failed.code, 1);
