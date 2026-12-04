@@ -419,7 +419,7 @@ function s7World() {
         required_status_checks: [...HOSTED.map(context => ({ context, integration_id: GHA })), { context: 'kooyumi-work-admission', integration_id: APP }] } }] });
   w.rulesets.set(OLD, { id: OLD, name: 'old main policy', target: 'branch', enforcement: 'disabled', conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
     bypass_actors: [], rules: [{ type: 'pull_request', parameters: {} }] });
-  // hosted-required.yml runs on pushes to clued-train/staging: the hosted-* on the two newest S
+  // the S7 fixture (11-22: the scaffold workflow ran on pushes to clued-train/staging): the hosted-* on the two newest S
   for (const s of [w.S[0], w.S[1]]) for (const n of HOSTED) w.add(s, n);
   return w;
 }

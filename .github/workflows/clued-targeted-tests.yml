@@ -68,7 +68,7 @@ jobs:
           python-version: "3.12"
       - name: Configure job temporary storage
         uses: ./candidate/.github/actions/ci-temporary-storage
-      # Git, the MinGit archive and the PowerShell analysis cache as hosted-required.yml's Windows suite shards.
+      # Git, the MinGit archive and the PowerShell analysis cache as clued-required-tests-windows.yml's Windows suite shards.
       - name: Cache declared MinGit archive
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
@@ -133,7 +133,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
           CLUED_UNDER_TEST: "1"
           CLUED_CI_TARGETED_REMOTE: hosted
-          # This runner's job process is an elevated administrator (hosted-required.yml): the entry sends no file with a
+          # This runner's job process is an elevated administrator (a hosted Windows machine): the entry sends no file with a
           # [needs: mark here, and a missed one is skipped visibly.
           CLUED_CI_HOST_LACKS: non-elevated
         run: |

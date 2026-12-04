@@ -5,9 +5,8 @@ name: clued-boarding
 # only when these jobs are green on its head (the boarding list in scripts/ci/merge-admission-policy.mjs names them by workflow file,
 # job and App); they are not a ruleset's required checks and do not run on the composed S (clued-required-tests.yml runs the tests
 # there). Their finishing is a trigger of clued-train-hosted.yml.
-# - The gitleaks and contract-placement steps are hosted-required.yml's hosted-gitleaks and hosted-contract-placement jobs,
-#   byte for byte (hosted-required.test.mjs); while that scaffold runs, the boarding list accepts its jobs too (v3 §4.2,
-#   the cutover). The trivy job keeps hosted-trivy's tree checks, DB preparation, Secrets and Misconfiguration, but its
+# - The gitleaks job scans the pull request's changed range (hosted-runner-steps.test.mjs runs its steps). The trivy job
+#   runs the tree checks, DB preparation, Secrets and Misconfiguration, but its
 #   vulnerability verdict is only what this pull request adds to its base (scripts/ci/trivy-new-findings.mjs, taken from
 #   the base commit): the vulnerabilities already on main are registered daily by clued-vuln-scan.yml (PLAN-pr-to-merge-
 #   latency-20261202 §2 E1, 修订 13), never re-red on every pull request.
@@ -35,8 +34,8 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
-    # Not gitleaks.yml's complete-history scan: the R1 changed-range steps (scripts/ci/gitleaks-range.sh), the same steps as
-    # hosted-required.yml's hosted-gitleaks job, byte for byte (hosted-required.test.mjs). No step
+    # Not gitleaks.yml's complete-history scan: the R1 changed-range steps (scripts/ci/gitleaks-range.sh;
+    # hosted-runner-steps.test.mjs runs them). No step
     # reads the live main or compares it with the event's base.sha, so a reopened or rerun pull request whose base.sha
     # main has moved past scans the same range (PLAN-hosted-stale-base-20261123).
     steps:

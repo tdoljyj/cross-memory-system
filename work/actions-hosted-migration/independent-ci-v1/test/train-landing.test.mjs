@@ -305,7 +305,7 @@ function stage8World({ policyVersion = 'test' } = {}) {
     async readTrainRun({ runId, attempt, testSha, workflow }) {
       assert.equal(testSha, S3);
       if (attempt !== 1 || workflow !== ({ 101: '.github/workflows/clued-required-tests.yml',
-        102: '.github/workflows/clued-required-tests-windows.yml', 103: '.github/workflows/hosted-required.yml' })[runId]) return null;
+        102: '.github/workflows/clued-required-tests-windows.yml', 103: '.github/workflows/clued-required-tests.yml' })[runId]) return null;
       return { jobs: providerChecks.filter(check => runIdOf(check.name) === runId)
         .map(check => ({ ...check, checkRunId: check.id })) };
     },
@@ -1461,7 +1461,7 @@ test('列车 v2：A 登记运行后 B 只接受精确尝试及终局红', async 
       assert.equal(workflow, ({
         [linux]: '.github/workflows/clued-required-tests.yml',
         [windows]: '.github/workflows/clued-required-tests-windows.yml',
-        [hosted]: '.github/workflows/hosted-required.yml',
+        [hosted]: '.github/workflows/clued-required-tests.yml',
       })[runId]);
       if (attempt !== nativeAttempt) return null;
       return { jobs: providerChecks.filter(check => nativeRunId(check.name) === runId)

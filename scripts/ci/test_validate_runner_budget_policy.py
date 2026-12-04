@@ -497,11 +497,11 @@ class HostedScaffoldTests(unittest.TestCase):
         texts = self.real()
         report = policy.evaluate_workflows(texts)
         self.assertEqual(report["status"], "PASS", report["violations"])
-        # Task 7ed7aa16: the migrate-on-main plan job is the sixteenth. Block F (task 1c677eab): hosted-required.yml's nine heavy
+        # Task 7ed7aa16: the migrate-on-main plan job is the sixteenth. Block F (task 1c677eab): the scaffold workflow's nine heavy
         # suite jobs are gone, seven left. Task f44b11aa: clued-front-main-merge-hosted.yml's two jobs are deleted, five left.
-        self.assertEqual(report["hosted_scaffold_jobs"], 5)
-        self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"hosted-required.yml", "clued-targeted-tests.yml",
-                                                              "clued-migrate-on-main.yml"})
+        # Task 1a84f92a (PLAN-cicd-endstate-v3-20261130 §4.3): the scaffold workflow and its three light jobs are deleted, two left.
+        self.assertEqual(report["hosted_scaffold_jobs"], 2)
+        self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"clued-targeted-tests.yml", "clued-migrate-on-main.yml"})
         names = set()
         for filename in policy.HOSTED_SCAFFOLD_JOBS:
             _, jobs, _ = policy.split_workflow(texts[filename])
@@ -510,8 +510,7 @@ class HostedScaffoldTests(unittest.TestCase):
                     continue  # Task 7ed7aa16: a local call runs nothing itself (LocalCallJobTests).
                 self.assertEqual(policy.classify_route(filename, job_id, policy.job_fields(block))[0], "hosted", (filename, job_id))
                 names |= policy.job_check_names(job_id, policy.job_fields(block))
-        self.assertEqual(names, {"hosted-gitleaks", "hosted-trivy", "hosted-contract-placement",
-                                 "hosted-targeted-tests", "hosted-migrate-plan"})
+        self.assertEqual(names, {"hosted-targeted-tests", "hosted-migrate-plan"})
         self.assertFalse(names & policy.REQUIRED_CHECK_NAMES)
 
     def test_targeted_tests_have_no_self_hosted_route(self):
@@ -524,21 +523,21 @@ class HostedScaffoldTests(unittest.TestCase):
 
     def test_changed_renamed_moved_or_removed_scaffold_fails(self):
         texts = self.real()
-        text = texts["hosted-required.yml"]
+        text = texts["clued-targeted-tests.yml"]
         cases = {
-            "hosted scaffold job changed": text.replace("    timeout-minutes: 25\n", "    timeout-minutes: 26\n", 1),
-            "hosted scaffold workflow controls changed": text.replace("  contents: read\n\nconcurrency:", "  contents: write\n\nconcurrency:", 1),
-            "check name only": text.replace("    name: hosted-gitleaks\n", "    name: gitleaks\n", 1),
-            "must be deleted once its job leaves": text.replace("    runs-on: ubuntu-24.04\n", "    runs-on: " + SELF_HOSTED + "\n", 1),
+            "hosted scaffold job changed": text.replace("    timeout-minutes: 90\n", "    timeout-minutes: 91\n", 1),
+            "hosted scaffold workflow controls changed": text.replace("  contents: read\n\njobs:", "  contents: write\n\njobs:", 1),
+            "check name only": text.replace("    name: hosted-targeted-tests\n", "    name: targeted-tests\n", 1),
+            "must be deleted once its job leaves": text.replace("    runs-on: windows-2025\n", "    runs-on: " + SELF_HOSTED + "\n", 1),
             "new GitHub-hosted execution is prohibited": text + job("extra", "ubuntu-24.04"),
         }
         for reason, changed in cases.items():
             with self.subTest(reason=reason):
                 self.assertNotEqual(changed, text)
-                report = policy.evaluate_workflows({**texts, "hosted-required.yml": changed})
+                report = policy.evaluate_workflows({**texts, "clued-targeted-tests.yml": changed})
                 self.assertEqual(report["status"], "FAIL")
                 self.assertTrue(any(reason in row["reason"] for row in report["violations"]), report["violations"])
-        removed = {name: body for name, body in texts.items() if name != "hosted-required.yml"}
+        removed = {name: body for name, body in texts.items() if name != "clued-targeted-tests.yml"}
         report = policy.evaluate_workflows(removed)
         self.assertTrue(any("removed hosted scaffold job must be deleted" in row["reason"] for row in report["violations"]))
 

@@ -306,8 +306,7 @@ export const TRAIN_STAGING_WORKFLOWS = Object.freeze({
   linux: '.github/workflows/clued-required-tests.yml',
   windows: '.github/workflows/clued-required-tests-windows.yml',
 });
-const workflowForRun = run => run.checkName.startsWith('hosted-')
-  ? '.github/workflows/hosted-required.yml' : TRAIN_STAGING_WORKFLOWS[run.platform];
+const workflowForRun = run => TRAIN_STAGING_WORKFLOWS[run.platform];
 const TRAIN_TERMINAL_STEP = 'Confirm merge train test failure';
 
 // 块 B′（PLAN-train-f-leftovers-20261203 B）：pending 一律带形状，上游据此当拍处理，不再有“说不清在等什么”的 pending：

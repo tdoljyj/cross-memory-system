@@ -174,7 +174,7 @@ jobs:
       - name: Configure job temporary storage
         uses: ./trusted/.github/actions/ci-temporary-storage
       # Task 5f2ab233: on a hosted machine (place chose it) the selection's entry refuses any Git but the declared one, so
-      # the next three steps are those of hosted-required.yml, step for step (hosted-required.test.mjs); a node skips them.
+      # the next three steps prepare it (hosted-runner-steps.test.mjs); a node skips them.
       # Cache only the vendor archive, and verify the declared digest on hits and misses alike.
       - name: Cache declared MinGit archive
         if: runner.environment == 'github-hosted'
@@ -223,7 +223,7 @@ jobs:
       # and uses the default cache under LocalApplicationData, which is cold: 45-56 s per process re-analysing the image's
       # modules (task 3435f8bf block 1; whether the job is fast is judged by hosted-ci-suites-windows-duration). Copy the
       # warmed file there. Auxiliary: when the file is missing or the copy fails it says so and does nothing
-      # (hosted-required.test.mjs).
+      # (hosted-runner-steps.test.mjs).
       - name: Warm the default PowerShell module analysis cache
         if: runner.environment == 'github-hosted'
         shell: powershell

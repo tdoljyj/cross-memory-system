@@ -60,7 +60,7 @@ import * as hostedEntry from '../../../../scripts/ci/clued-train-hosted.mjs';
 import { HOSTED_EXECUTOR_APP_ID, HOSTED_TRAIN_ACTION, HOSTED_TRAIN_RPC, HOSTED_TRAIN_LANDING, HOSTED_TRAIN_TRIGGERS, hostedBoardMember,
   hostedTrainSource, hostedTrainTick, openHostedTransport } from '../../../../scripts/ci/clued-train-hosted.mjs';
 
-import { ROOT, REPO, REPOSITORY_ID, APP, ACTIONS, MAIN_RS, FF_RS, EXECUTOR, NOW, SOURCE, POLICY, TENANT, PROJECT, NODE, QUALIFICATION, SCOPE, iso, sha, flakyZip, T, G0, MEMBERS, ACTIONS_CHECKS, rulesFor, BOARDING_WF, SCAFFOLD_WF, lightJobs, boardingRun, world, trainJob, clock, nodeTick, hostedTick, nodeBeat } from './train-world.mjs';
+import { ROOT, REPO, REPOSITORY_ID, APP, ACTIONS, MAIN_RS, FF_RS, EXECUTOR, NOW, SOURCE, POLICY, TENANT, PROJECT, NODE, QUALIFICATION, SCOPE, iso, sha, flakyZip, T, G0, MEMBERS, ACTIONS_CHECKS, rulesFor, BOARDING_WF, lightJobs, boardingRun, world, trainJob, clock, nodeTick, hostedTick, nodeBeat } from './train-world.mjs';
 
 test('PR-D ① probe 答 ok 但 execution_start_error 非空：openHostedTransport 拒绝且点名该原因', async () => {
   const rpc = async (name, input) => {
@@ -469,18 +469,30 @@ test('返修 M2 坏代码 reserve 后抛错：自救拍（另一份代码）在�
 const PROTECTED_FILE = 'scripts/ci/x.mjs';
 const layerByPath = paths => (paths.some(p => p.startsWith('scripts/ci/')) ? 'protected' : 'code');
 
-test('戊′ ① head 上 gitleaks 红、准入绿：不进批（块 C：不写 PR 评论）；过渡期认脚手架 hosted-required 的同名作业', async t => {
+test('戊′ ① head 上 gitleaks 红、准入绿：不进批（块 C：不写 PR 评论）', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR });
-  // #41 passed the three light checks in the scaffold workflow only (v3 §4.2: a head green there before the cutover boards as it is);
-  // K7b's affected-tests has no scaffold twin, so it comes from clued-boarding.yml.
-  w.boarding.get(MEMBERS[0].headSha).runs = [{ path: SCAFFOLD_WF, event: 'pull_request', runNumber: 3, jobs: lightJobs('hosted-') },
-    { path: BOARDING_WF, event: 'pull_request', runNumber: 4, jobs: [{ name: 'affected-tests', status: 'completed', conclusion: 'success' }] }];
   w.boarding.get(MEMBERS[1].headSha).runs = [boardingRun({ gitleaks: 'failure' })];
   assert.deepEqual(await hostedTick(w, []), { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
   assert.deepEqual(w.effects.batches, [[41]]);
   assert.equal(w.effects.staging.length, 1);
   assert.deepEqual([...w.comments.keys()], [], '块 C：上车门不写 PR 评论');
+});
+
+// 癸′（v3 §4.3）：脚手架删净后上车门只认 clued-boarding.yml 的作业。轻三项只在别的工作流里以 hosted- 名绿过的 head
+// （切换期脚手架的形状）不合格：缺的三项一次列全写进 kooyumi-train-status，不进批。清单里不再有脚手架作业名这一条的
+// 修前必红判据在 scripts/ci/merge-admission-policy-file.test.mjs（读仓库现场）。
+test('癸′ 轻三项只在别的工作流里以 hosted- 名绿过：不算数，三项一次列全，不进批', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  w.boarding.get(MEMBERS[0].headSha).runs = [{ path: '.github/workflows/clued-required-tests.yml', event: 'pull_request', runNumber: 3, jobs: lightJobs('hosted-') },
+    { path: BOARDING_WF, event: 'pull_request', runNumber: 4, jobs: [{ name: 'affected-tests', status: 'completed', conclusion: 'success' }] }];
+  await hostedTick(w, [], { status: w.statusPort });
+  assert.deepEqual(w.effects.batches, []);
+  const gate = w.statusOf(41, MEMBERS[0].headSha);
+  assert.deepEqual([gate?.status, gate?.json.state], ['queued', 'boarding_wait'], JSON.stringify(gate));
+  for (const name of ['gitleaks', 'trivy', 'contract-placement']) assert.ok(gate.output.title.includes(name), `${name}: ${gate.output.title}`);
+  assert.doesNotMatch(gate.output.title, /affected-tests/);
 });
 
 // 块 C（修前必红）：上车门缺项只写进 head 上的 kooyumi-train-status（boarding_wait），不写 PR 评论。
@@ -583,7 +595,7 @@ test('托管执行者身份：两个端口默认仍拒托管准入 App，只有�
 test('托管列车工作流：环境 clued-admission、检出默认分支、同组一拍不取消、触发集合、自救步骤', () => {
   const text = fs.readFileSync(path.join(ROOT, '.github/workflows/clued-train-hosted.yml'), 'utf8');
   assert.match(text, /^name: clued-train-hosted$/m);
-  // Triggers: the hosted admission, the boarding gate (in the cutover, the scaffold that runs the light checks: v3 §1.3), the two
+  // Triggers: the hosted admission, the boarding gate (v3 §1.3), the two
   // required-test workflows (on S), main moving, and a tick every ten minutes.
   const on = text.match(/^on:\n((?: {2}.*\n|\n)+)/m)?.[1] ?? '';
   // F2（PLAN-train-fail-fast-20261203 第 3 节）：workflow_dispatch 没有输入；暂存批上终结红的汇总作业用它叫醒一拍。
@@ -597,9 +609,9 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   const names = fs.readdirSync(path.join(ROOT, '.github/workflows')).filter(f => f.endsWith('.yml'))
     .map(f => fs.readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8').match(/^name: (.+)$/m)?.[1]);
   for (const name of listed) assert.ok(names.includes(name), `${name} is no workflow's name`);
-  // 戊′: the boarding gate clued-boarding; the scaffold hosted-required stays a trigger while it runs the light checks (v3 §4.2).
+  // 戊′: the boarding gate clued-boarding; 癸′: the scaffold is no trigger.
   assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows',
-    'hosted-required', 'kooyumi-work-admission']);
+    'kooyumi-work-admission']);
   assert.doesNotMatch(text, /pull_request|inputs\./);
   // 派发可以指向任何分支：拍只在 main 上跑，代码只从默认分支来。
   assert.match(text, /^ {2}tick:\n {4}name: clued-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);

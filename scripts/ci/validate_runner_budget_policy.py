@@ -308,31 +308,16 @@ OWNER_DECISION_HOSTED_JOBS = {
     }
 }
 
-# Owner Decisions 61b65d61 and 494326b5 (FABLE-cicd-framework-v1 §2.3, G7): the
-# hosted scaffold. Until the independent CI blocks merges on its own, the seven
-# required checks run once more on GitHub-hosted runners under hosted- names
-# (hosted-required.yml), which the scaffold ruleset requires. Pinned exactly like
-# the tables above (workflow controls and every job's bytes); every check name a
-# scaffold job can carry starts with "hosted-", so none can stand in for a
-# check of the independent CI. Since block F (task 1c677eab) hosted-required.yml keeps only the three light
-# scans; the heavy suites run once on the staging batch S. Temporary: at the switch back (stage S8) the
-# workflows and these entries are deleted in one change; a stale entry fails. The targeted-test workflow
-# (clued-targeted-tests.yml, task d54f6375) runs one hosted- job on the same hosted machine for the same period.
+# Owner Decisions 61b65d61 and 494326b5 (FABLE-cicd-framework-v1 §2.3, G7): jobs on
+# GitHub-hosted runners under hosted- names. The scaffold workflow that ran the required
+# checks once more under those names is deleted (task 1a84f92a, PLAN-cicd-endstate-v3-20261130 §4.3);
+# what stays is pinned exactly like the tables above (workflow controls and every job's bytes), and
+# every check name such a job can carry starts with "hosted-", so none can stand in for a
+# check of the independent CI: the migrate-on-main plan job (task 7ed7aa16) and the targeted-test
+# workflow's one job (clued-targeted-tests.yml, task d54f6375). A stale entry fails.
 HOSTED_SCAFFOLD_SOURCE = "61b65d61"
 HOSTED_SCAFFOLD_PREFIX = "hosted-"
 HOSTED_SCAFFOLD_JOBS = {
-    "hosted-required.yml": {
-        # 缺陷 216：去掉 clued-train/staging push 触发（was 6aef5176…）。
-        # 块 D（任务 1c677eab）：重套件 9 个作业 if: false（was 63de8564…）。
-        # 块 F（任务 1c677eab，PLAN-train-v3-20261202 §8）：删去重套件 9 个作业与轻三项按协议版本跳过暂存推送的守卫，文件头改写
-        # （was caf247d1…；轻三项 was 4aec37f3…、f62038d8…、e1bed7f2…，按下列顺序）。
-        "control_sha256": "ddc374fc5c6578a6d6e153c888e4480cef9d4bbd38b86d9e7dcd6d5f56dd42a2",
-        "jobs": {
-            "gitleaks": "5f197a5db5c018f27fcde2038da4e9d09e0d9595280d7de4ba25060eb1a347f1",
-            "trivy": "1626d64a8d44f76845c97fcd57d5b57b536f18f953df50aa1a25e81881971094",
-            "contract-placement": "86692591154cc7ce58b9318e5e5ca722f0be8dce26fd03a589e8957af937b98a"
-        }
-    },
     "clued-migrate-on-main.yml": {
         # Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.1): plan reads production's applied history read-only on
         # the hosted machine the release job runs on, in the clued-release environment; its migrate job is a local call
@@ -346,13 +331,14 @@ HOSTED_SCAFFOLD_JOBS = {
     },
     "clued-targeted-tests.yml": {
         # Task d54f6375 (PLAN-agent-tests-all-machines-20261130 §1): an agent's named files on the same hosted
-        # windows-2025 as hosted-required's Windows shards. Task 0365176c (PLAN-targeted-balanced-allocation-20261130
+        # windows-2025 as the required tests' Windows shards. Task 0365176c (PLAN-targeted-balanced-allocation-20261130
         # §3.6): one dispatch runs one job, by its target input (was control 937e5b1a…, hosted 7417e9a7…, when both
         # jobs raced; then c9192f01…, with a node job that skipped the targeted-test admission and was removed until
         # plan steps 8 and 9). Dispatch only, no PR, no ruleset names it.
         "control_sha256": "b76f27612e89dca65e573c3b6fe271ba6817e402a44937c7f01d79284e9f07ac",
         "jobs": {
-            "hosted": "43d25ed1b1955ed0957a2aecf2bd518a598129bd94457b723ee09ed39ff3a879"
+            # 癸′（任务 1a84f92a）: two comments no longer name the deleted scaffold workflow (was 43d25ed1…; no step changed).
+            "hosted": "93c3f7fc3e3f8d7aa945e288f74b030528bcd01535403dabfa9cda754d606f9f"
         }
     }
 }
@@ -364,7 +350,7 @@ HOSTED_SCAFFOLD_JOBS = {
 # a removed job fails.
 # 戊′ (§1.3 二甲, §2.2): the boarding gate's light checks (clued-boarding.yml: gitleaks, trivy, contract-placement on each
 # pull request's head) run on hosted machines for a public repository; gitleaks and trivy run Docker, which ubuntu-slim does
-# not have, so that file's jobs run on LONG_TERM_HOSTED_RUNNERS' label, the same as hosted-required.yml's light jobs.
+# not have, so that file's jobs run on LONG_TERM_HOSTED_RUNNERS' label.
 # K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): the affected tests' Windows group (clued-boarding.yml) runs on windows-2025.
 LONG_TERM_HOSTED_SOURCE = "3ba39ac0"
 LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
@@ -377,7 +363,9 @@ LONG_TERM_HOSTED_JOBS = {
         # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
         # C1（PLAN-train-queue-chain-20261202）: schedule every ten minutes, reverify trigger dropped (was f07b150f…).
         # F2（PLAN-train-fail-fast-20261203）: workflow_dispatch so a red verdict dispatches a tick (was 0406e00f…).
-        "control_sha256": "928433db3d13680614c08accac77ea47d4e7b7f76c7967ad1d4610b8ac418450",
+        # 癸′（任务 1a84f92a，PLAN-cicd-endstate-v3-20261130 §4.3）: the deleted scaffold workflow leaves the workflow_run
+        # triggers (was 928433db…; the tick keeps its bytes).
+        "control_sha256": "1ee2bfb7f2b2ee0bb66f08c0aad98e61a1efa58736a2bcb904397ee75de82c88",
         "jobs": {
             "tick": "3d34b02f5ae0bd92ba70d5f726cab9252e3a005d583601331b6904bb227e0fa2"
         }
@@ -395,9 +383,11 @@ LONG_TERM_HOSTED_JOBS = {
         # 整跑分片（PLAN-affected-whole-suite-timeout-20261203 §二 7、§三）: affected-part and affected-part-windows drop their
         # job timeout-minutes (GitHub's default) and pass a whole-suite entry's shard to --run <suite> --shard i/n
         # (was affected-part 9181c9d5…, affected-part-windows 3e3d143a…; control and the other jobs keep their bytes).
-        "control_sha256": "baaac23d2686b95c726369f325cc1221db0096a9413176772209fa384c51a787",
+        # 癸′（任务 1a84f92a）: comments only, the header and the gitleaks job no longer name the deleted scaffold workflow
+        # (was control baaac23d…, gitleaks 50079377…; no step changed, the other jobs keep their bytes).
+        "control_sha256": "06cc53c62d5c272fcc31e984a0774f9badc8152f5c39c0e664a81940239bace5",
         "jobs": {
-            "gitleaks": "500793777df0ebdcd22e47346f930219c106e8908e82dc7cb474a5e84bad20cf",
+            "gitleaks": "d3c02db7e59fba3e98781735d9f0042eef2696a93928af42d0856e9f211a6f0b",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee",
             "affected-plan": "25dc6d44d9d6c65bafd011997904c277e7239e1e8c27d8970171d970acdbcee9",

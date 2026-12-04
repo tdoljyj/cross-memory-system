@@ -454,7 +454,7 @@
   "scripts/ci/component-version-integration-policy.test.mjs": 1,
   "scripts/ci/generated-registry-merge.test.mjs": 13,
   "scripts/ci/gitleaks-range.test.mjs": 2,
-  "scripts/ci/hosted-required.test.mjs": 1,
+  "scripts/ci/hosted-runner-steps.test.mjs": 1,
   "scripts/ci/local-verify-concurrency.test.mjs": 25,
   "scripts/ci/local-verify.test.mjs": 3,
   "scripts/ci/merge-admission-clock-bootstrap.test.mjs": 1,

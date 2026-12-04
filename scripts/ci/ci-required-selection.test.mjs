@@ -3204,7 +3204,7 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
   assert.match(job, /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected ci-suites --root candidate \$\{\{ strategy\.job-total > 1 && format\('--shard \{0\}\/\{1\}', matrix\.shard, strategy\.job-total\) \|\| '' \}\}\n {10}\$status = \$LASTEXITCODE\n[\s\S]*? {10}exit \$status\n/);
   assert.match(job, /"terminal_\$\{\{ matrix\.shard \}\}=\$\(\$status -eq 86\)"/);
   // Resolve the base, export its trusted files locally, on a hosted machine prepare the declared Git and warm the
-  // analysis cache as hosted-required.yml does (task 5f2ab233), and run the selection's own entry point.
+  // analysis cache (task 5f2ab233, hosted-runner-steps.test.mjs), and run the selection's own entry point.
   assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}run: /g)].map((m) => m[1]),
     ['Resolve push baseline before loading trusted commands', 'Export the trusted base (selection and commands)',
       'Prepare declared Git', 'Warm the default PowerShell module analysis cache',
