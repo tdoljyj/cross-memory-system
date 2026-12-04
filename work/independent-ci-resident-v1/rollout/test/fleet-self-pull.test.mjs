@@ -155,7 +155,7 @@ async function release(t, fleet, repo, commit, version) {
   return { target, request, assets, store, tag, tar: built.tar, url: `http://127.0.0.1:${server.address().port}` };
 }
 
-function sealReinstallAssets(release) {
+function sealReinstallAssets(release, { sumsPad = 0 } = {}) {
   const { tag, assets, target, request } = release;
   const archive = readTar(assets.get(`${tag}.tar`));
   const entries = ['bootstrap.ps1', 'prereq-manifest.json'].map(suffix => [
@@ -172,7 +172,7 @@ function sealReinstallAssets(release) {
   const kitFiles = [[kitName, fixtureKit], [imageName, Buffer.from('role image fixture')]];
   const delivery = [[`${tag}.tar`, assets.get(`${tag}.tar`)], ...entries,
     [`${tag}.release.json`, json({ version: target.version })], ...kitFiles,
-    ['SHA256SUMS', sums([[`${tag}.tar`, assets.get(`${tag}.tar`)], ...entries])],
+    ['SHA256SUMS', padSums(sums([[`${tag}.tar`, assets.get(`${tag}.tar`)], ...entries]), sumsPad)],
     [`${tag}.first-install.SHA256SUMS`, sums(kitFiles)]];
   const manifest = sums(delivery);
   for (const [name, bytes] of delivery) assets.set(name, bytes);
@@ -183,6 +183,18 @@ function sealReinstallAssets(release) {
   assets.set(`${tag}.acceptance-request.json`, requestBytes);
   target.request_sha256 = sha(requestBytes);
   return uploadAcceptance(release);
+}
+
+// Grows SHA256SUMS past `size` bytes with lines that name no asset.
+function padSums(bytes, size) {
+  const lines = [bytes];
+  for (let i = 0, total = bytes.length; total <= size && size > 0; i++) {
+    const line = Buffer.from(`${'0'.repeat(64)}  pad-${i}
+`);
+    lines.push(line);
+    total += line.length;
+  }
+  return Buffer.concat(lines);
 }
 
 // Import the lanes when present so the same test on the original resident verifies the observed generation.
@@ -991,7 +1003,7 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
 
 // c8e981aa: a reinstall's node-entry assets are bounded by the verified tar entry's exact size, not by a 256 KiB cap.
 // The release is really built; `pad` grows the fixture tree's bootstrap.ps1 to at least that many bytes before the build.
-async function entryRelease(t, { pad = 0 } = {}) {
+async function entryRelease(t, { pad = 0, sumsPad = 0 } = {}) {
   const { repo } = await fixtureRepo(t);
   if (pad) {
     const file = path.join(repo, ...NODE_ENTRY['bootstrap.ps1'].slice('tree/'.length).split('/'));
@@ -1002,7 +1014,7 @@ async function entryRelease(t, { pad = 0 } = {}) {
   }
   const commit = git(repo, 'rev-parse', 'HEAD').toString('utf8').trim();
   const candidate = await release(t, fleetFacts(), repo, commit, 'g000037');
-  const target = { ...sealReinstallAssets(candidate), other_sources: [] };
+  const target = { ...sealReinstallAssets(candidate, { sumsPad }), other_sources: [] };
   const entries = readTar(candidate.assets.get(`${candidate.tag}.tar`));
   const entry = suffix => entries.find(e => e.path === NODE_ENTRY[suffix]).data;
   const listed = new Map(candidate.assets.get(`${candidate.tag}.candidate.SHA256SUMS`).toString('utf8').trimEnd().split('\n')
@@ -1104,6 +1116,27 @@ test('T5：Release 上的 bootstrap 比 tar 条目多 1 字节即终止，不写
   const { state, reinstall } = await pullReinstall(t, built, 'entry-limit-t5');
   assert.deepEqual([state.code, state.terminal], ['FETCH_ASSET_TOO_LARGE', true], JSON.stringify(state));
   for (const name of [bootstrap, `${bootstrap}.part`]) await assert.rejects(fs.stat(path.join(reinstall, name)), { code: 'ENOENT' });
+});
+
+test('T6：重装验证按文件实际字节分配，不按 512 MiB 上限', async t => {
+  const built = await entryRelease(t);
+  const sizes = new Set([...built.candidate.assets.values()].map(bytes => bytes.length));
+  const alloc = t.mock.method(Buffer, 'alloc');
+  const { state } = await pullReinstall(t, built, 'entry-limit-t6');
+  const calls = alloc.mock.calls.map(call => call.arguments[0]);
+  alloc.mock.restore();
+  assert.equal(state.ready, true, JSON.stringify(state));
+  // 256 KiB + 1 is the local state files' read(); anything larger is one Release asset's own size + 1.
+  const oversized = calls.filter(n => !(n <= 262145 || sizes.has(n - 1)));
+  assert.deepEqual(oversized, []);
+});
+
+test('T7：SHA256SUMS 超过 256 KiB 时升级路径与重装路径都按元数据上限取到', async t => {
+  const built = await entryRelease(t, { sumsPad: 300 * 1024 });
+  assert.ok(built.candidate.assets.get('SHA256SUMS').length > 262144);
+  const { bundle, state } = await pullReinstall(t, built, 'entry-limit-t7');
+  assert.ok((await fs.stat(path.join(bundle, 'SHA256SUMS'))).size > 262144);
+  assert.deepEqual(state, { targetFingerprint: state.targetFingerprint, ready: true });
 });
 
 test('DESK 补发重装资格后为已有 g000033 台账重取 Broker 拒绝凭据', async t => {
