@@ -80,6 +80,9 @@ export const PINNED_REGISTRY_PATHS = ['scripts/ci/**', 'scripts/runner/**', '.gi
   'apps/clued-cloud/package-lock.json', 'config/clued-components.json', 'scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
   'protocol/agent/agent-contract.md', 'apps/clued-cloud/worker/generated/**', 'apps/clued-cloud/scripts/generate-*.mjs',
   'apps/clued-cloud/app/imprints/imprint-suggestions.ts', 'apps/clued-cloud/supabase/migrations/*_imprint_auto_domains_v1.sql', 'scripts/build_claude_code_plugin.py', 'config/clued-mechanical-files.json'];
+// Files the Host publisher package pins (check-pinned-registries publisher-pin). Not generated outputs: kept out of PINNED_REGISTRY_PATHS.
+const PUBLISHER_PIN_PATHS = ['apps/clued-cloud/scripts/existing-release-v3-host/**', 'apps/clued-cloud/scripts/verify-currentness-transport.mjs',
+  'apps/clued-cloud/scripts/production-release-gate.mjs', 'apps/clued-cloud/tests/existing-release-v3-host.test.mjs'];
 
 // Every file the one generated-file list names, read at run time from the
 // checkout this selector belongs to (no copy of the list here).
@@ -227,7 +230,7 @@ export const SUITES = {
     'runner-budget-policy': ['.github/workflows/**', 'scripts/ci/validate_runner_budget_policy.py',
       'scripts/ci/test_validate_runner_budget_policy.py'],
     'admission-self-tests': [...RESIDENT_AND_SOURCE, '.github/workflows/**'],
-    'pinned-registries': PINNED_REGISTRY_PATHS,
+    'pinned-registries': [...PINNED_REGISTRY_PATHS, ...PUBLISHER_PIN_PATHS],
     'mechanical-outputs': GENERATED_OUTPUTS,
     'powershell-count': ['**/*.ps1', 'scripts/ci/check-powershell-count.mjs', 'scripts/ci/check-powershell-count.test.mjs'],
     'cron-budget': ['**/wrangler*.jsonc', '**/migrations/*.sql', 'scripts/ci/check-cron-budget*.mjs', 'scripts/ci/sql-tokens.mjs',
