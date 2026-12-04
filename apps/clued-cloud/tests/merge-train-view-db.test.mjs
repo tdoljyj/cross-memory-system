@@ -87,3 +87,21 @@ test('视图只授权 authenticated，节点列表里没有托管执行者那一
   assert.deepEqual(grants, { authenticated: true, anon: false, service_role: false, gateway: false });
   await assert.rejects(d.db.native('clued_merge_train_view_v1', { project_id: d.project }), /merge_train_view_input_invalid/);
 });
+
+// 独审返修 1：在班口径只有设计 1.5 的三条（active、有 qualification_source、维护不在 delisted/repair）。qualification_status 在换绑、
+// 续连接时被重置成 unverified（M/20261118010000、M/20261119033000），不进口径：这样的节点照算在班、计入 N。
+test('换绑或续连接后 qualification_status 为 unverified 的 active 节点照算在班并计入 N', async t => {
+  const d = await setup(t);
+  const node = await d.addNode('renewed');
+  await d.admin.query(`update clued_private.ci_nodes_v1 set qualification_status='unverified',qualification_verified_at=null
+    where node_id=$1 and qualification_source is not null and state='active'`, [node.id]);
+  const hx = await d.hostedExecutor();
+  assert.deepEqual((hx.probe.fleet ?? []).map(each => [each.name, each.status, each.in_shift]), [['renewed', 'in_shift', true]],
+    JSON.stringify(hx.probe.fleet));
+  const qualified = [{ name: 'runner-renewed', node: 'renewed', groups: ['linux', 'linux_docker', 'windows'] }];
+  const reply = await d.command(hx, 'beat_report', { report: report({ runners: { online: ['runner-renewed'], qualified } }) });
+  assert.equal(reply.status, 'ok', JSON.stringify(reply));
+  const seen = await view(d);
+  assert.equal(seen.qualified_nodes, 1, JSON.stringify(seen));
+  assert.deepEqual(seen.nodes.map(each => [each.name, each.status, each.qualified]), [['renewed', 'in_shift', true]]);
+});

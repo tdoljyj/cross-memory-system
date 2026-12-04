@@ -7,7 +7,7 @@
 --      一拍用它和 runner 列表判“合格节点 runner”（scripts/ci/allocation.mjs#qualifiedNodeRunners）。
 --   3. public.clued_merge_train_view_v1({})：读一拍报告、未结批、托管排队成员、节点在班状态；排除托管执行者那一行
 --      （ci_train_executor_v1），只授权 authenticated。
--- 在班：state='active'、有 qualification_source、资格已核验（qualification_status='verified'）、未吊销、当前登记代次没有
+-- 在班（设计 1.5，与 fleet_qualify_accepted_v1 同口径）：state='active'、有 qualification_source、未吊销、当前登记代次没有
 -- delisted 或 repair 的维护行（reserve 仍在班）。静默用派活的同一判定 ci_node_live_v1（20 分钟无心跳）。
 -- 在班合格节点 N：在班、且最近一拍报的合格 runner 里有它（按服务端节点名）。待批准、摘牌、不在班的节点即使被报了也不计。
 -- 函数体局部替换同 20261204120000：已替换过即跳过，锚点次数不符即抛。
@@ -43,7 +43,7 @@ language sql stable security definer set search_path='' as $$
       case when jsonb_typeof(e.runtime->'selfcheckAt')='string' then e.runtime->>'selfcheckAt' end selfcheck_at,
       case when m.state in ('delisted','repair') then 'delisted'
         when n.state='pending' then 'not_installed'
-        when n.state='active' and n.qualification_source is not null and n.qualification_status='verified' then 'in_shift'
+        when n.state='active' and n.qualification_source is not null then 'in_shift'
         else 'off' end status
     from clued_private.ci_nodes_v1 n
     left join clued_private.ci_node_liveness_v1 l on l.node_id=n.node_id and l.user_id=n.user_id

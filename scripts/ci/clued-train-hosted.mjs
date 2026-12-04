@@ -764,15 +764,17 @@ export async function beatReport({ env, fetchImpl, actions, repository, reposito
   const visibility = await beatVisibility({ env, fetchImpl, repository });
   const isPrivate = !(visibility === null || visibility === 'public');
   const read = await beatRunners({ fetchImpl, repository, repositoryId, appId, key, installationId, clock });
-  const qualified = read.runners ? qualifiedNodeRunners({ runners: read.runners, nodes: fleet ?? [], profiles }) : [];
+  // fleet 不是数组（role_probe 没答或没带）：在班读不到，合格节点台数照实报读不到，不当 0 台。
+  const fleetRead = Array.isArray(fleet);
+  const qualified = read.runners && fleetRead ? qualifiedNodeRunners({ runners: read.runners, nodes: fleet, profiles }) : [];
   const standby = !error && hostedStandby(result);
   const landing = result?.facts?.landing;
   return {
     outcome: clip(error ? (error.code ?? error.message ?? error) : standby ? 'standby' : (hostedTickFailure(result) ?? 'ok')),
     visibility,
     placement: placement({ visibility, nodeRunnersOnline: nodeRunnersReady(qualified) }),
-    runners: read.runners ? { online: read.runners.filter(each => each?.status === 'online').map(each => String(each.name)).sort(), qualified } : null,
-    runners_reason: read.reason,
+    runners: read.runners && fleetRead ? { online: read.runners.filter(each => each?.status === 'online').map(each => String(each.name)).sort(), qualified } : null,
+    runners_reason: read.reason ?? (fleetRead ? null : 'fleet_unread'),
     hosted_refused: isPrivate ? await beatHostedRefused(actions) : null,
     park: standby ? 'hostedStandby' : landing?.route === 'park'
       ? clip(`landing_park:${Array.isArray(landing.missing) ? landing.missing.join(',') : 'unknown'}`) : null,

@@ -494,6 +494,27 @@ test('合格节点 runner：在线、标签合格、主机对上在班节点才�
   assert.equal(placement({ visibility: 'public', nodeRunnersOnline: nodeRunnersReady(qualified) }).required, 'hosted');
 });
 
+// 独审返修 2：主机名首段只在未退役主机里恰好一台是它时才参与匹配；两台同首段的主机不能被同一个节点名互相认领。
+test('合格节点 runner：两台未退役主机首段相同时，首段不参与匹配，节点名只认全名或 host_id', async () => {
+  const { qualifiedNodeRunners, REQUIRED_RUNS_ON, NODE: node } = await allocation();
+  const labels = REQUIRED_RUNS_ON.windows[node].map((name) => ({ name }));
+  const profiles = { hosts: [
+    { host_id: 'id-delta-1', hostname: 'DELTA-W-1', site: 'delta1', state: 'active', windows_runner: { name: 'rn-delta-1' } },
+    { host_id: 'id-delta-2', hostname: 'DELTA-W-2', site: 'delta2', state: 'active', windows_runner: { name: 'rn-delta-2' } },
+    { host_id: 'id-delta-3', hostname: 'DELTA-W-3', site: 'delta3', state: 'retired', windows_runner: { name: 'rn-delta-3' } },
+    { host_id: 'id-omega', hostname: 'OMEGA-W-1', site: 'omega', state: 'active', windows_runner: { name: 'rn-omega' } },
+    { host_id: 'id-omega-old', hostname: 'OMEGA-W-0', site: 'omega0', state: 'retired', windows_runner: { name: 'rn-omega-old' } },
+  ] };
+  const runners = ['rn-delta-1', 'rn-delta-2', 'rn-omega'].map((name) => ({ name, status: 'online', busy: false, labels }));
+  const names = (nodes) => qualifiedNodeRunners({ runners, nodes: nodes.map((name) => ({ name, in_shift: true })), profiles })
+    .map((each) => [each.name, each.node]);
+  assert.deepEqual(names(['delta']), [], '首段 delta 有两台未退役主机：谁也不认');
+  assert.deepEqual(names(['DELTA2']), [], '首段不同的节点名也认领不到');
+  assert.deepEqual(names(['delta-w-2']), [['rn-delta-2', 'delta-w-2']], '全名只认自己那台');
+  assert.deepEqual(names(['id-delta-1']), [['rn-delta-1', 'id-delta-1']]);
+  assert.deepEqual(names(['omega']), [['rn-omega', 'omega']], '同首段的另一台已退役：恰好一台，首段照认');
+});
+
 test('⑤站点标签与心跳工作流同源：真实节点登记里每台在役主机的 Windows runner 在心跳矩阵里配的 site_label 就是 site-<site>', () => {
   const profiles = JSON.parse(readFileSync(path.join(ROOT, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8'));
   const heartbeat = readFileSync(path.join(ROOT, '.github/workflows/clued-ci-runner-heartbeat.yml'), 'utf8').replace(/\r\n/g, '\n');

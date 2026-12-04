@@ -890,6 +890,24 @@ test('PR-B 一拍报告失败只记日志、读不到 runner 照实报原因；�
   assert.match(skipped[0].reason, /hosted_train_rpc_500/);
 });
 
+// 独审返修 3：role_probe 没带回节点在班状态（fleet 不是数组）时，合格节点台数读不到：runners 报 null、原因 fleet_unread，
+// 页面显示“台数读不到”，不能算成 0 台。
+test('PR-B fleet 读不到：runners 报 null、原因 fleet_unread，落点按没有节点 runner', async t => {
+  const profiles = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8'));
+  const host = profiles.hosts.find(each => each.state === 'active' && each.windows_runner);
+  const allocation = await import('../../../../scripts/ci/allocation.mjs');
+  const runners = [{ id: 1, name: host.windows_runner.name, status: 'online', busy: false,
+    labels: allocation.REQUIRED_RUNS_ON.windows.node.map(name => ({ name })) }];
+  const w = hostedMainWorld({ runners, beat: { status: 'ok' } });
+  const result = await w.run();
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+  assert.equal(w.reports.length, 1);
+  const { report } = w.reports[0].command;
+  assert.equal(report.runners, null, JSON.stringify(report.runners));
+  assert.equal(report.runners_reason, 'fleet_unread');
+  assert.deepEqual(report.placement, allocation.placement({ visibility: null, nodeRunnersOnline: false }));
+});
+
 // 辛① (PLAN-train-generation-ref-20261202 §2.1、§4)：全新仓库起步——main = T，暂存与代次引用都不存在。首拍推暂存时用同一次
 // updateRefs 原子建出两条引用，代次链从 stage 标记起头（父 = 批的 base）。修前红：暂存仍不存在，拍结论却是成功。
 test('辛① 全新仓库起步：首拍原子建暂存与代次两条引用；S 绿后下一拍 main = S、代次链到 land 标记', async t => {

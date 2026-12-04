@@ -114,12 +114,17 @@ function registeredHost(profiles, name) {
 
 // 合格节点 runner（PLAN-merge-queue-endstate-20261204 §1.5、§4.2）：在线（忙也算）、身上带着某一组节点标签的全部标签、
 // 在节点登记里（未退役）、且所在主机对上一台在班节点。在班由服务端判（ci_nodes_v1 已核验、未摘牌），从 nodes[].in_shift 传入；
-// 节点名对主机：不分大小写，认登记的 hostname、hostname 的首段或 host_id。列车一拍的托管兜底与 beat 报告共用这一个判定。
+// 节点名对主机：不分大小写，认登记的 hostname、host_id，或 hostname 的首段（只在未退役主机里恰好一台是这个首段时才认）。列车一拍的托管兜底与 beat 报告共用这一个判定。
 // 返回按 runner 名排好的 [{ name, node, groups }]，groups 是它接得了的 REQUIRED_RUNS_ON 组。
-const nodeNamesOf = (host) => [host.hostname, String(host.hostname ?? '').split('-')[0], host.host_id]
-  .filter(Boolean).map((value) => String(value).toLowerCase());
+const firstSegmentOf = (host) => String(host?.hostname ?? '').split('-')[0].toLowerCase();
 export function qualifiedNodeRunners({ runners, nodes, profiles } = {}) {
   const inShift = (nodes ?? []).filter((each) => each?.in_shift === true && each.name);
+  const live = (profiles?.hosts ?? []).filter((host) => host.state !== 'retired');
+  const nodeNamesOf = (host) => {
+    const first = firstSegmentOf(host);
+    const unique = first !== '' && live.filter((other) => firstSegmentOf(other) === first).length === 1;
+    return [host.hostname, host.host_id, unique ? first : null].filter(Boolean).map((value) => String(value).toLowerCase());
+  };
   const out = [];
   for (const each of runners ?? []) {
     if (each?.status !== 'online') continue;
