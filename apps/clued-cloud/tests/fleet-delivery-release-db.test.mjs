@@ -1083,6 +1083,8 @@ async function previousReleaseCompatibility(t) {
   } finally { await db.close(); }
 }
 
+// raw-binding-grants: installReleaseDoor only runs on schedulingFixture databases (directly or via sharedTrainFixture), which call
+// allowRawTestBindings(admin) after applying the migrations; seedPreviousSchema grants in fleet-delivery-db-fixture.mjs.
 async function installReleaseDoor({ admin, user, claimResult }) {
   const release = await dbValue(admin,`insert into public.clued_agent_bindings
     (user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic','release fixture',$2,
