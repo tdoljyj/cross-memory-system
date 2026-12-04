@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { affectedPlan, hitsSelectAll, suitesFor, pack } from './affected-plan.mjs';
 // parseArgs 经命名空间取：它在修前不导出，这样修前只红新用例，不拖垮同文件的老用例。
 import * as affectedPlanModule from './affected-plan.mjs';
-import { selectSuites as realSelectSuites, requiredCommands, commandArgv, filterCommand, readShardSeconds, SUITE_COMMANDS } from './ci-required-selection.mjs';
+import { selectSuites as realSelectSuites, requiredCommands, commandArgv, filterCommand, readShardSeconds, SUITE_COMMANDS, SUITES } from './ci-required-selection.mjs';
 
 const SRC = 'apps/clued-cloud/src/a.mjs';
 const TEST_FILE = 'apps/clued-cloud/test/a.test.mjs';
@@ -385,4 +385,33 @@ test('只删 companion-qualify-evidence 的清单行：win32 计划选出 reside
   const plan = await affectedPlan({ files: ['config/test-clock-debt.txt'], platform: 'win32', root, seconds: {} });
   assert.equal(plan.mode, 'targeted', JSON.stringify(plan.groups));
   assert.deepEqual(plan.groups, [{ suite: 'resident-node', files: [named], reasons: [] }]);
+});
+
+// 40a31cc0 B 返修：改动含时钟清单时，计划器出错就整跑本平台全部套件。按路径选中的套件不够：清单点名的测试可能在别的套件里
+// （linux 上 clued-cloud 的 '**' 总能选中，同改别的文件时 win32 也选得出套件）。修前：只有 ids 为空才全选，其余只跑按路径选中的。
+const everySuite = (platform) => [...new Set(Object.keys(SUITES).flatMap((check) => realSelectSuites(check, null, platform).suites))].sort();
+for (const [label, files, platform] of [
+  ['只改欠账清单，linux', ['config/test-clock-debt.txt'], 'linux'],
+  ['欠账清单加一个 wrangler 文件，win32', ['config/test-clock-debt.txt', 'apps/clued-cloud/wrangler.jsonc'], 'win32'],
+]) {
+  test('时钟清单改动、计划器出错：整跑本平台全部套件（' + label + '）', async () => {
+    const deps = { selectSuites: realSelectSuites, planTargetedFiles: async () => { throw new Error('boom'); } };
+    const plan = await affectedPlan({ files, platform, seconds: {}, deps });
+    assert.equal(plan.mode, 'fallback');
+    assert.deepEqual(plan.groups.map((group) => group.suite).sort(), everySuite(platform));
+    for (const group of plan.groups) assert.deepEqual([group.files, group.reasons], [null, ['兜底：boom']]);
+  });
+}
+
+// 40a31cc0 B：只改清单、本平台选不出套件，计划器跑完没有用例（点名的文件在本平台没有测试）：判 empty，不整跑。
+test('只改欠账清单、win32 计划器跑完无用例：mode=empty，不整跑', async () => {
+  assert.deepEqual(suitesFor(['config/test-clock-debt.txt'], 'win32', realSelectSuites), []);
+  const deps = {
+    selectSuites: realSelectSuites,
+    planTargetedFiles: async (root, suite) => ({ graphMs: 1, groups: [{ suite, files: [], reasons: [] }], matches: [] }),
+  };
+  const plan = await affectedPlan({ files: ['config/test-clock-debt.txt'], platform: 'win32', seconds: {}, deps });
+  assert.equal(plan.mode, 'empty');
+  assert.deepEqual(plan.groups, []);
+  assert.deepEqual(plan.parts, []);
 });

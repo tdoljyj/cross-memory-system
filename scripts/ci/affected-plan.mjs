@@ -128,8 +128,10 @@ export async function affectedPlan({ files, platform = 'linux', root = ROOT, sec
   } else {
     const ids = suitesFor(changed, platform, selectSuites);
     // 时钟清单的一行只影响它点名的文件（Task 40a31cc0 B）：清单不在本平台任何套件的路径下（clued-cloud 只在 linux），
-    // 点名的文件仍可能有本平台的测试，照样调计划器按行定向选；计划器异常时本平台全部套件整跑。
-    const clockOnly = ids.length === 0 && changed.some((file) => file === DEBT_FILE || file === ALLOW_FILE);
+    // 点名的文件仍可能有本平台的测试，照样调计划器按行定向选。只要改动含时钟清单，计划器异常时就整跑本平台全部套件：
+    // 点名的测试可能落在路径表没选上的套件里（ids 非空时也一样），只跑 ids 会漏。
+    const clockList = changed.some((file) => file === DEBT_FILE || file === ALLOW_FILE);
+    const clockOnly = ids.length === 0 && clockList;
     if (ids.length === 0 && !clockOnly) {
       mode = 'empty'; // 只规则 3（设计文档规则 7）：不在任何套件路径下（如只改文档）
     } else {
@@ -140,7 +142,7 @@ export async function affectedPlan({ files, platform = 'linux', root = ROOT, sec
       } catch (error) {
         // 只规则 5（设计文档规则 6）：覆盖未确定或计划器异常，退回套件级整跑，绝不判空。
         mode = 'fallback';
-        groups = (clockOnly ? allSuitesFor(platform, selectSuites) : ids)
+        groups = (clockList ? allSuitesFor(platform, selectSuites) : ids)
           .map((suite) => ({ suite, files: null, reasons: ['兜底：' + error.message] }));
       }
       if (result) {
