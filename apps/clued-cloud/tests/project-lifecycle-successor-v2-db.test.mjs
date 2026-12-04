@@ -9,7 +9,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, CLOSEOUT_MIGRATION, assertAuthorizationSuccessorBoundary,
-  assertGatewayCloseoutBoundary, snapshotAuthorizationCallerBoundary, snapshotCallerCatalog, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
+  assertGatewayCloseoutBoundary, snapshotAuthorizationCallerBoundary, snapshotCallerCatalog, withRetiredWorkerStandIns, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const migration = '20260924120000_project_lifecycle_successor_v2.sql';
@@ -443,14 +443,14 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
     await t.test('historical legacy assertions are followed by actual G6 closeout, replay and current Worker access',async()=>{
       const sql=await fs.readFile(path.join(root,'supabase/migrations',CLOSEOUT_MIGRATION),'utf8');
       const before=await snapshotCallerCatalog(admin);
-      await admin.query(sql);appliedMigrations.add(CLOSEOUT_MIGRATION);
+      await withRetiredWorkerStandIns(admin,()=>admin.query(sql));appliedMigrations.add(CLOSEOUT_MIGRATION);
       await assertGatewayCloseoutBoundary(admin);
       const after=await snapshotCallerCatalog(admin);
       const fixed=rows=>rows.filter(r=>r.nspname!=='public'||!r.signature.replace(/^public\./,'').startsWith('clued_mcp_currentness_g6_gate(')).map(({acl,...r})=>r);
       assert.deepEqual(fixed(after),fixed(before),'all original non-G6 business definitions remain');
       const native=rows=>rows.filter(r=>r.nspname==='auth'||r.nspname==='clued_private'||r.signature.includes('clued_storage_owner_lifecycle_v1('));
       assert.deepEqual(native(after),native(before),'Native V2 and platform/private ACL preserved');
-      await admin.query(sql);
+      await withRetiredWorkerStandIns(admin,()=>admin.query(sql));
       assert.deepEqual(await snapshotCallerCatalog(admin),after);
       await assertGatewayCloseoutBoundary(admin);
       await assert.rejects(rpc('clued_project_mutate',{operation:'create'}),e=>e.code==='42501');

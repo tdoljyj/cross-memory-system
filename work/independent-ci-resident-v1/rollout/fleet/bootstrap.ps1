@@ -95,7 +95,7 @@ function Read-Sha256Sums([string]$text) {
 }
 # The version from the one fleet-node-<v>.tar among the names; throws when there is not exactly one.
 function Get-ReleaseVersion([string[]]$names) {
-  $v = @($names | Where-Object { $_ -cmatch '^fleet-node-([A-Za-z0-9][A-Za-z0-9._+-]{0,88})\.tar$' } | ForEach-Object { $_.Substring(11, $_.Length - 15) })
+  $v = @($names | Where-Object { $_ -cmatch '^fleet-node-([A-Za-z0-9][A-Za-z0-9._+-]*)\.tar$' } | ForEach-Object { $_.Substring(11, $_.Length - 15) })
   if ($v.Count -ne 1) { throw ('BOOTSTRAP_NOT_ONE_ARCHIVE:' + $v.Count) }
   $v[0]
 }
@@ -2228,7 +2228,7 @@ function Read-FleetStaleReinstallApproval([string]$path, [string]$operator) {
     if ((Get-Key $fingerprint $field) -cnotmatch '^[a-f0-9]{64}$') { throw ('FLEET_STALE_REINSTALL_APPROVAL_REFUSED:' + $field) }
   }
   if ((Get-Key $fingerprint 'grant_id') -cnotmatch $uuid -or (Get-Key $fingerprint 'receipt_id') -cnotmatch $uuid -or
-      (Get-Key $fingerprint 'version') -cnotmatch '^g[0-9]{6}$' -or
+      (Get-Key $fingerprint 'version') -cnotmatch '^g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])$' -or
       (Get-Key $fingerprint 'repository') -cnotmatch '^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$' -or
       -not (Get-Key $fingerprint 'accepted_at') -or
       $approval.maintenanceOperationId -ceq (Get-Key $approval 'previousOperationId')) { throw 'FLEET_STALE_REINSTALL_APPROVAL_REFUSED' }
@@ -2832,11 +2832,9 @@ function Get-FleetNewInstall($context, [string]$resultFile) {
     sourceSha256 = $context.sourceSha256; receiptSha256 = $receiptSha
     terminalAt = $terminalAt.ToUniversalTime().ToString('o'); localVerification = 'RESIDENT_VERIFIED_AND_COMPANION_QUALIFIED'
   }
-  if ($context['debugBaseSha256']) {
-    $pause = Get-Key $terminal 'pause'
-    $proof.pauseRequestSha256 = Get-Key $pause 'requestSha256'
-    $proof.pauseSha256 = Get-Key (Get-Key $pause 'paused') 'sha256'
-  }
+  $pause = Get-FleetInstallPauseProof $terminal
+  $proof.pauseRequestSha256 = $pause.pauseRequestSha256
+  $proof.pauseSha256 = $pause.pauseSha256
   $proof
 }
 
@@ -3402,7 +3400,8 @@ function Invoke-Stage {
             $installedContext.observeInstall = {
               param($ctx) Get-FleetNewInstall $ctx $debugLauncherLog
             }
-            $installedContext.prepareReturn = { param($ctx) Resume-FleetDebugPause $ctx.installed $rearmSha $out }
+            $installedContext.rearmSha256 = $rearmSha
+            $installedContext.stageLog = $out
             $prior.step = 'verify'
             $null = Invoke-FleetLifecycle $installedContext 'Reinstall' $progressFile ${function:Get-FleetStepState} ${function:Invoke-FleetStep} -LockedProgress $prior
             $verdict = Complete-FleetDebugInstall $progressFile $installedContext $installedContext.observeInstall $rearmSha $out
@@ -3484,10 +3483,10 @@ function Invoke-Stage {
           param($ctx)
           Get-FleetNewInstall $ctx (Join-Path $FleetResources.journalRoot ('launcher-' + $ctx.operationId + '.jsonl'))
         }
-        if ($DebugBase) {
-          $rearmSha = Sha256File (Join-Path $residentTree 'windows\rearm-resident.ps1')
-          $context.prepareReturn = { param($ctx) Resume-FleetDebugPause $ctx.installed $rearmSha $out }
-        }
+        # The return step lifts the launcher's post-install pause through this package's Resume door.
+        $rearmSha = Sha256File (Join-Path $residentTree 'windows\rearm-resident.ps1')
+        $context.rearmSha256 = $rearmSha
+        $context.stageLog = $out
         $context.install = {
           param($ctx)
           $carry = Get-FleetCarryDirectory $ctx
@@ -3552,6 +3551,8 @@ function Invoke-Stage {
         if ($progress.step -cin @('launcher','verify','complete')) {
           $verdict = (Read-StageResult $protectedOutput).last
           if ((Get-LauncherVerdict $true $verdict).status -cne 'BOOTSTRAP_DONE') { throw 'FLEET_INSTALL_RESULT_UNCONFIRMED' }
+          # Lift the launcher's post-install pause before the cursor says complete: first-install admission needs NORMAL.
+          Resume-FleetInstallPause (Get-FleetInstallPauseProof $verdict) (Sha256File (Join-Path $residentTree 'windows\rearm-resident.ps1')) $out
           $verdict['bootstrapPhase'] = 'launcher'
           $progress.step = 'complete'
           Write-FleetProgress $progressFile $progress
@@ -3593,6 +3594,7 @@ function Invoke-Stage {
         if ($progress.step -ceq 'launcher') { $verdict['bootstrapPhase'] = 'launcher' }
         $status = [string](Get-Key $verdict 'status')
         if ((Get-LauncherVerdict $true $verdict).status -ceq 'BOOTSTRAP_DONE') {
+          Resume-FleetInstallPause (Get-FleetInstallPauseProof $verdict) (Sha256File (Join-Path $residentTree 'windows\rearm-resident.ps1')) $out
           $progress.step = 'complete'
           Write-FleetProgress $progressFile $progress
           [IO.File]::Delete($progressFile)
