@@ -1103,7 +1103,8 @@ Case 'self-pull: the Owner entry binds the pending decision and claims the opera
   }
 }
 # efe16194 T7: a hold-after-install the node's last install left (the reason of its current receipt's installed version) is stale:
-# the Owner entry returns the delivery; any other pause (the Owner's, an older version's hold) is still FLEET_REINSTALL_PAUSED.
+# the Owner entry returns the delivery; any other pause (the Owner's, an older version's hold, an own-version hold whose receipt is not
+# the current one: current.json and pending name another receipt hash) is still FLEET_REINSTALL_PAUSED.
 Case 'self-pull: the Owner entry passes the node''s own hold-after-install and refuses any other pause' {
   . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1')
   $fixtureNow = [DateTimeOffset]::Parse('2026-12-05T01:00:00Z')
@@ -1123,8 +1124,11 @@ Case 'self-pull: the Owner entry passes the node''s own hold-after-install and r
     $pending = @{ contract='clued.independent-ci.fleet-reinstall/1'; nodeId='n'; bindingId='b'; bindingGeneration=3
       installGeneration=5; installReceiptSha256=$receiptSha; operationId=$operation; operatorSid=$operator; targetFingerprint=$fp
       requestSha256=$fp.request_sha256; expiresAt=$fixtureNow.AddMinutes(5).ToString('o'); onDuty=$false; hasPeer=$false }
-    [IO.File]::WriteAllText((Join-Path $FleetDeliveryRoot 'pending.json'), ($pending | ConvertTo-Json -Depth 8 -Compress))
-    [IO.File]::WriteAllText((Join-Path $FleetResidentRoot 'upgrade\current.json'), ('{"generation":5,"installReceiptSha256":"' + $receiptSha + '"}'))
+    $pointTo = { param([string]$hash)
+      $pending.installReceiptSha256 = $hash
+      [IO.File]::WriteAllText((Join-Path $FleetDeliveryRoot 'pending.json'), ($pending | ConvertTo-Json -Depth 8 -Compress))
+      [IO.File]::WriteAllText((Join-Path $FleetResidentRoot 'upgrade\current.json'), ('{"generation":5,"installReceiptSha256":"' + $hash + '"}')) }
+    & $pointTo $receiptSha
     [IO.File]::WriteAllText((Join-Path $FleetResidentRoot 'upgrade\status.json'), '{"op":null}')
     $pausedFile = Join-Path $FleetResidentRoot 'state\PAUSED.json'
     $hold = { param([string]$reason)
@@ -1134,6 +1138,9 @@ Case 'self-pull: the Owner entry passes the node''s own hold-after-install and r
     & $hold 'fleet-node-reinstall-g000035-hold-after-install'
     Throws { Get-FleetReinstallDelivery $operator $operation } 'FLEET_REINSTALL_PAUSED' 'install-hold:older-hold-refused'
     & $hold 'fleet-node-reinstall-g000036-hold-after-install'
+    & $pointTo ('d' * 64)
+    Throws { Get-FleetReinstallDelivery $operator $operation } 'FLEET_REINSTALL_PAUSED' 'install-hold:stale-receipt-refused'
+    & $pointTo $receiptSha
     $delivery = try { Get-FleetReinstallDelivery $operator $operation } catch { $_.Exception.Message }
     Yes ($null -ne $delivery -and $delivery -isnot [string] -and $delivery.operationId -ceq $operation) ('install-hold:own-hold-returns-pending (got: ' + $delivery + ')')
   } finally {

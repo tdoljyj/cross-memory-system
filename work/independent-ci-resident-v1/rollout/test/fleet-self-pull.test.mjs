@@ -1545,14 +1545,44 @@ test('T4：执行器因本节点自己的装后暂停处于 PAUSED 时，常驻�
   });
 });
 
+test('T4b：本节点自己的装后暂停下，批间步骤在跑时常驻循环不交空闲（与不暂停时的 BETWEEN_BATCHES_RUNNING 一致）', async t => {
+  const root = await tempDir(t, 'install-hold-between');
+  await installHoldFixture(root, HOLDS[0]);
+  const seen = [];
+  let ticks = 0, finish;
+  const step = new Promise(resolve => { finish = resolve; });
+  await serviceLoop({ exec: { tick: async () => { ticks += 1; return { state: 'PAUSED' }; } }, lock: { touch: async () => {} },
+    sleep: async () => {}, stopRequested: async () => ticks >= 2, acknowledgeStop: async () => {},
+    onLoopException: error => { throw error; }, betweenBatches: () => step, abandonBetweenBatches: () => finish(),
+    selfPull: { holdingIdle: async () => false, tick: idle => { seen.push(idle); }, confirmIdle: async idle => { seen.push(idle); }, stop() {} },
+    upgradeIdle: async () => ({ queueEmpty: true }), installHold: () => ownInstallHold(root) });
+  // 第一拍批间步骤尚未开始，交空闲；第一拍后批间步骤开跑，第二拍不交。
+  assert.deepEqual(seen, [{ queueEmpty: true }, { queueEmpty: true }, null, null]);
+});
+
 test('T8：装后暂停 reason 三语言一致：src、C#、PS 与 install.mjs reasonsOf 同表同值', async t => {
-  // 80 字符以内、合乎版本名的：四方相同。其余（超长、含空格、空串）：JS 与 install.mjs 相同；C#、PS 判“不是自己的”（null，照旧拒）。
+  // 80 字符以内、合乎版本名的：src、C#、PS 与 install.mjs 相同。其余（超长、含空格、空串）：src、C#、PS 都给 null，ownInstallHold
+  // 即使 PAUSED.json 的 reason 正是 install.mjs 为该版本给的 pause 也判“不是自己的”（照旧拒）。
   const inside = ['g000036', 'g000037', 'G000040', 'g000041-rc.1', 'v1.2.3+build_7', 'x'.repeat(80)];
   const outside = [`g${'0'.repeat(80)}`, 'g000036 x', ''];
   const all = [...inside, ...outside];
   const expected = all.map(version => inside.includes(version) ? reasonsOf(version).pause : null);
   await t.test('src/install-hold.mjs', () => {
-    assert.deepEqual(all.map(installHoldReason), all.map(version => reasonsOf(version).pause));
+    assert.deepEqual(all.map(installHoldReason), expected);
+  });
+  await t.test('src/install-hold.mjs ownInstallHold', async t => {
+    for (const version of all) {
+      const root = await tempDir(t, 'install-hold-reason');
+      const receipt = json({ installedPackage: { version } });
+      await fs.mkdir(path.join(root, 'install'), { recursive: true });
+      await fs.mkdir(path.join(root, 'upgrade'), { recursive: true });
+      await fs.mkdir(path.join(root, 'state'), { recursive: true });
+      await fs.writeFile(path.join(root, 'install', 'install-receipt.json'), receipt);
+      await fs.writeFile(path.join(root, 'upgrade', 'current.json'), json({ generation: 1, installReceiptSha256: sha(receipt) }));
+      await fs.writeFile(path.join(root, 'state', 'PAUSED.json'), json({ source: { reason: reasonsOf(version).pause,
+        requestSha256: 'f'.repeat(64) }, at: '2026-12-04T14:34:00.000Z' }));
+      assert.deepEqual(await ownInstallHold(root), { paused: true, own: inside.includes(version) }, JSON.stringify(version));
+    }
   });
   await t.test('windows/SwapBroker.cs', { skip: process.platform !== 'win32' }, async t => {
     const broker = await brokerFixture(t);

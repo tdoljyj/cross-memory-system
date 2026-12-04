@@ -246,8 +246,9 @@ export async function serviceLoop({ exec, lock, sleep, once = false, stopRequest
     }
     if (selfPull && !once) {
       // PAUSED by the node's own stale hold-after-install (src/install-hold.mjs) is quiet too: the executor takes no work while paused.
+      // Not while the between-batches step runs, as without a pause (the executor answers DEFERRED BETWEEN_BATCHES_RUNNING then).
       const quiet = result.state === 'IDLE' || (result.state === 'DEFERRED' && result.reason === NODE_DEFERRALS.STANDBY)
-        || (result.state === 'PAUSED' && (await installHold().catch(() => null))?.own === true);
+        || (result.state === 'PAUSED' && between === null && (await installHold().catch(() => null))?.own === true);
       const idle = quiet && result.immediate !== true ? await upgradeIdle().catch(() => null) : null;
       selfPull.tick(idle);
       await selfPull.confirmIdle?.(idle);

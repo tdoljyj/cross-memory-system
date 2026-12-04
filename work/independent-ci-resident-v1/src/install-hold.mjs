@@ -8,18 +8,17 @@
 // Test-FleetOwnInstallHold，三者由 rollout/test/fleet-self-pull.test.mjs 的 T8 钉住与 install.mjs reasonsOf 一致），三条都成立才算：
 //   1. state\PAUSED.json 能解析；
 //   2. install\install-receipt.json 的 sha256 等于 upgrade\current.json 的 installReceiptSha256（现行回执）；
-//   3. PAUSED.json 的 source.reason 等于 installHoldReason(回执 installedPackage.version)。
-// 三个值都从节点自身的文件上读。读不到、解析不了、对不上，一律不算自己的（照旧拒，安全一侧）。
+//   3. 回执 installedPackage.version 不超过 80 字符且合版本格式 ^[A-Za-z0-9][A-Za-z0-9._+-]*$，PAUSED.json 的 source.reason
+//      等于 installHoldReason(该版本)。
+// 三个值都从节点自身的文件上读。读不到、解析不了、对不上、版本不合格，一律不算自己的（照旧拒，安全一侧）。
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-// install.mjs reasonsOf(version).pause：超过 80 字符（W1_REASON 的上界）时用自身摘要 h + 32 hex。
-export const installHoldReason = version => {
-  const part = version.length > 80 ? `h${createHash('sha256').update(version).digest('hex').slice(0, 32)}`
-    : version.toLowerCase().replace(/[^a-z0-9-]/g, '-');
-  return `fleet-node-reinstall-${part}-hold-after-install`;
-};
+// 合格版本（不超过 80 字符、合版本格式）的 install.mjs reasonsOf(version).pause；不合格给 null（不算自己的）。与 C#、PS 同一前置。
+const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
+export const installHoldReason = version => typeof version === 'string' && version.length <= 80 && VERSION.test(version)
+  ? `fleet-node-reinstall-${version.toLowerCase().replace(/[^a-z0-9-]/g, '-')}-hold-after-install` : null;
 
 const parse = bytes => {
   try { return JSON.parse(bytes.toString('utf8')); } catch { return null; }
@@ -38,6 +37,6 @@ export async function ownInstallHold(root) {
   const version = record(receipt) && record(receipt.installedPackage) ? receipt.installedPackage.version : null;
   const own = record(hold) && record(hold.source) && record(current) && typeof current.installReceiptSha256 === 'string'
     && createHash('sha256').update(receiptBytes).digest('hex') === current.installReceiptSha256
-    && typeof version === 'string' && version.length > 0 && hold.source.reason === installHoldReason(version);
+    && installHoldReason(version) !== null && hold.source.reason === installHoldReason(version);
   return { paused, own };
 }

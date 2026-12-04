@@ -96,7 +96,8 @@ public static class BrokerPureTests
     }
 
     // efe16194 T6: CheckLaunch counts the node's own hold-after-install (the reason of its current receipt's installed version) as
-    // idle; any other pause (the Owner's, an older version's hold) is still FLEET_WAITING_FOR_IDLE. The own case runs last.
+    // idle; any other pause (the Owner's, an older version's hold, an own-version hold whose receipt is not the current one: current.json
+    // and pending name another receipt hash) is still FLEET_WAITING_FOR_IDLE. The own case runs last.
     static void InstallHoldLaunchCases(string dir) {
         var check=typeof(FleetPull).GetMethod("CheckLaunch",BindingFlags.Static|BindingFlags.NonPublic);
         Yes(check!=null,"CheckLaunch callable without host access");
@@ -104,13 +105,14 @@ public static class BrokerPureTests
         string node="11111111-0000-4000-8000-000000000001", binding="11111111-0000-4000-8000-000000000002";
         var cases=new[]{ new[]{"no-pause",null,"OK"}, new[]{"owner-pause","owner-maintenance","FLEET_WAITING_FOR_IDLE"},
             new[]{"older-hold","fleet-node-reinstall-g000035-hold-after-install","FLEET_WAITING_FOR_IDLE"},
+            new[]{"stale-receipt","fleet-node-reinstall-g000036-hold-after-install","FLEET_WAITING_FOR_IDLE"},
             new[]{"own-hold","fleet-node-reinstall-g000036-hold-after-install","OK"} };
         foreach (var c in cases) {
             string root=Path.Combine(dir,"hold-"+c[0]), delivery=Path.Combine(root,"fleet-delivery");
             foreach (var d in new[]{"install","upgrade","state","fleet-delivery"}) Directory.CreateDirectory(Path.Combine(root,d));
             string receipt="{\"installedPackage\":{\"version\":\"g000036\"}}";
             File.WriteAllText(Path.Combine(root,"install","install-receipt.json"),receipt);
-            string receiptSha=NodeProfileV2.HashBytes(Encoding.UTF8.GetBytes(receipt));
+            string receiptSha=c[0]=="stale-receipt" ? new string('d',64) : NodeProfileV2.HashBytes(Encoding.UTF8.GetBytes(receipt));
             File.WriteAllText(Path.Combine(root,"upgrade","current.json"),"{\"generation\":1,\"installReceiptSha256\":\""+receiptSha+"\"}");
             if (c[1]!=null) File.WriteAllText(Path.Combine(root,"state","PAUSED.json"),"{\"source\":{\"reason\":\""+c[1]+
                 "\",\"requestSha256\":\""+new string('f',64)+"\"},\"at\":\"2026-12-04T14:34:00.000Z\"}");
