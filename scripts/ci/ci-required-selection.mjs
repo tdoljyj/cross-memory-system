@@ -2326,9 +2326,11 @@ function terminalTestReport(status, report, failures) {
 // Only the trusted selector can return this reserved status. Workflow steps
 // use it to record a provider-native confirmation for the exact check job.
 const TRAIN_TERMINAL_EXIT = 86;
+// staging-hosted is the hosted fallback for the same S (PLAN-train-hosted-fallback-20261205 2.3): same rule as staging.
+const TRAIN_STAGING_REFS = new Set(['refs/heads/clued-train/staging', 'refs/heads/clued-train/staging-hosted']);
 function trainStaging(env) {
   return env.GITHUB_ACTIONS === 'true' && env.GITHUB_EVENT_NAME === 'push'
-    && env.GITHUB_REF === 'refs/heads/clued-train/staging' && /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '');
+    && TRAIN_STAGING_REFS.has(env.GITHUB_REF) && /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '');
 }
 
 function stagingOutput(text, env) {

@@ -145,6 +145,13 @@ export function nodeRunnersReady(qualified) {
   return Object.keys(REQUIRED_RUNS_ON).every((group) => covered.has(group));
 }
 
+// 托管兜底（PLAN-train-hosted-fallback-20261205 2.1）：这一批的 S 推不推 clued-train/staging-hosted。只是套 placement：私有、合格节点
+// runner 读得到（qualified 是数组）而三组没齐 → 真。公开、或 qualified 读不到（null）→ 假，S 照常推 clued-train/staging。
+export function hostedFallback({ visibility, qualified } = {}) {
+  if (!Array.isArray(qualified)) return false;
+  return placement({ visibility, nodeRunnersOnline: nodeRunnersReady(qualified) }).required === HOSTED && !isPublic(visibility);
+}
+
 export function spillRunner({ runners, ownRunnerNames, jobLabels, queuedJobs, profiles } = {}) {
   const own = new Set((ownRunnerNames ?? []).map((name) => String(name).toLowerCase()));
   const wanted = (jobLabels ?? []).map((label) => String(label).toLowerCase());

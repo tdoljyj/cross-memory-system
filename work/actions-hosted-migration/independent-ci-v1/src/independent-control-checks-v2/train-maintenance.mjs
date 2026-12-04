@@ -270,7 +270,9 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       sideEffects: fx.n,
     };
     // 一拍没能前进又不属于等待：把原因带进 facts.reason，入口判红（train-maintenance.mjs#processSharedBatch 的 stall）。
-    return fx.stall ? { ...out, facts: { ...out.facts, reason: fx.stall } } : out;
+    // 停放（托管兜底被拒，PLAN-train-hosted-fallback-20261205 2.4）：不判红，带进 facts.park，入口报进 beat_report。
+    const parked = fx.park ? { ...out, facts: { ...out.facts, park: fx.park } } : out;
+    return fx.stall ? { ...parked, facts: { ...parked.facts, reason: fx.stall } } : parked;
   };
   if (job.mode !== 'on') return facts('NOT_ON_DUTY', null);
   if (train?.protocolVersion !== TRAIN_PROTOCOL_VERSION || typeof train.command !== 'function'
@@ -442,6 +444,9 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
 async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID) {
   const { testSha, checksPolicyVersion: policyVersion } = batch;
   if (!Array.isArray(batch.requiredRuns) || !Array.isArray(batch.requiredRunRecovery)) return batch;
+  // 托管兜底（PLAN-train-hosted-fallback-20261205 2.3）：按这批记下的暂存引用查运行、登记（没有即节点那条）。
+  const stagingRef = batch.stagingIntent?.stagingRef ?? 'refs/heads/clued-train/staging';
+  const stagingBranch = stagingRef.slice('refs/heads/'.length);
   const handle = batchHandle(batch);
   const { rules } = await readMainRules(github, executorAppId);
   const required = new Set(rules.filter(rule => rule.type === 'required_status_checks')
@@ -470,7 +475,7 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
   for (const [platform, workflow] of Object.entries(TRAIN_STAGING_WORKFLOWS)) {
     const prior = batch.requiredRuns.filter(run => run.platform === platform);
     if (prior.some(run => run.attempt !== 1) || batch.requiredRunRecovery.some(repair => prior.some(run => run.runId === repair.runId))) continue;
-    const runId = prior[0]?.runId ?? await github.readTrainStagingRun({ testSha, workflow }).catch(() => null);
+    const runId = prior[0]?.runId ?? await github.readTrainStagingRun({ testSha, workflow, branch: stagingBranch }).catch(() => null);
     if (!Number.isSafeInteger(runId) || runId < 1) continue;
     let unconfirmed = false;
     const observed = await github.readTrainRun({ runId, attempt: 1, testSha, workflow })
@@ -486,7 +491,7 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
     for (const job of observed.jobs.filter(observedJob)) {
       if (prior.some(run => run.checkName === job.name)) continue;
       await write('required_run_register', { ...handle, run: { testSha, policyVersion, platform, workflow, runId, attempt: 1,
-        actorId: observed.actorId, event: 'push', ref: 'refs/heads/clued-train/staging',
+        actorId: observed.actorId, event: 'push', ref: stagingRef,
         checkName: job.name, checkRunId: job.checkRunId, appId: ACTIONS_APP_ID } });
     }
   }
@@ -808,6 +813,21 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
       if (result.state === 'void') {
         await cleanup(result.reason);
         return true;
+      }
+      // 托管兜底被拒（PLAN-train-hosted-fallback-20261205 2.4）：只在还没有结论（pending）时判，所以被拒的批不走 60 分钟作废与踢出，
+      // 已出结论（真红、绿）的照常。定时拍（retry）→ TRAIN_HOSTED_REFUSED 作废、成员留队，下一步重组时重新判落点；
+      // 不是定时拍 → 停放（facts.park），不判红。端口出错只当“没被拒”。
+      if (result.state === 'pending' && typeof train.hostedRefused === 'function') {
+        let refusal = null;
+        try { refusal = await train.hostedRefused(observed); } catch { refusal = null; }
+        if (refusal?.refused === true) {
+          if (refusal.retry === true) {
+            await cleanup('TRAIN_HOSTED_REFUSED');
+            return true;
+          }
+          fx.park = typeof refusal.park === 'string' && refusal.park ? refusal.park : 'hosted_refused';
+          return false;
+        }
       }
       // 块 B′（PLAN-train-f-leftovers-20261203 B）：运行都已结束（inFlight === false）、没有结论、没有在跑的重跑，一条规则当拍处理：
       // 还没重跑过 → 重跑一个终态非 success 的必需运行一次（inspectBatch 的 unsettled：cancelled/timed_out 等、无终结步骤的 failure、

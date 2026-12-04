@@ -155,7 +155,9 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     commits.set(s, { sha: s, tree: sha('tree ' + s), parents: [base, head] });
     return s;
   };
-  const effects = { batches: [], staging: [], stagingHosted: [], main: [], bisects: 0, returned: [], cleanups: [], flaky: 0, reruns: 0, kicked: [] };
+  const effects = { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [], flaky: 0, reruns: 0, kicked: [] };
+  // 托管兜底引用上推过的 S，单记（不进 effects：既有用例逐字比 effects）。
+  const hostedPushes = [];
   const stagedMembers = [], extended = [];
   // C2-c 用：每次 batch_cleanup 的完整入参（新加的记录，既有字段不动）。
   const cleanupPayloads = [];
@@ -174,7 +176,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const STAGING_KEYS = { 'refs/heads/clued-train/staging': 'staging', 'refs/heads/clued-train/staging-hosted': 'stagingHosted' };
   const pushStaging = (key, testSha) => {
     refs[key] = testSha;
-    effects[key].push(testSha);
+    (key === 'stagingHosted' ? hostedPushes : effects[key]).push(testSha);
     branchOf.set(testSha, key === 'stagingHosted' ? 'clued-train/staging-hosted' : 'clued-train/staging');
   };
   let nextCheck = 500, nextRun = 0, markers = 0, writes = 0;
@@ -785,7 +787,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
       return {};
     },
   };
-  return { refs, effects, log, server, github, landing: landingPort, updateBranch, bringUps, bringUp, prActions, admit, headOf, attested, admissionRuns, refUpdates, finish, commits, boarding, drafts, comments, threads, commentPort,
+  return { refs, effects, hostedPushes, log, server, github, landing: landingPort, updateBranch, bringUps, bringUp, prActions, admit, headOf, attested, admissionRuns, refUpdates, finish, commits, boarding, drafts, comments, threads, commentPort,
     statusPort, statusChecks, statusOf, settled, queued, stagedMembers, extended, checks, cleanupPayloads,
     recordedFlaky, flakyActions,
     get writes() { return writes; },
