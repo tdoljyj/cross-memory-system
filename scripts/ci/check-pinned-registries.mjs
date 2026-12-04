@@ -16,12 +16,13 @@
 //   plugin     integrations/claude-code/clued/ (copies of skills/hooks)  build_claude_code_plugin.py
 //   pdf-cmaps  worker/generated/pdf-cmaps.ts                    generate-pdf-cmaps.mjs (needs npm ci in apps/clued-cloud)
 //   imprint-rules the imprint-rules block of a supabase migration   generate-imprint-domain-rules.mjs (needs npm ci)
+//   publisher-pin the Host publisher package's gate pins and source freeze   prepare-v8.mjs --write, then the SOURCE_FREEZE of its test
 // The last four are generated files, not pinned hashes: each generator has a --check mode and a test in CI that fails
 // when the committed output is out of date, so they fail the same way and are listed here for the same reason.
 // Looked at and deliberately not covered (no regeneration command, or not changed by editing a file): the
 // clued-*-sources.json / source-pins / gated-proof registries (hand-reviewed pins of historical blobs, except the narrowly
 // checked component-version derivation above), the
-// handover-external acceptance (Owner-signed), existing-release-v3-host/source-freeze.json (a frozen, versioned package),
+// handover-external acceptance (Owner-signed),
 // .github/actions/ci-temporary-storage/check-workflows.mjs (hashes written by hand after review).
 //
 // --base is the main commit the change is measured against (components compares versions with it).
@@ -34,6 +35,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { POLICY, readMechanicalPolicy } from './component-version-integration-policy.mjs';
 import { appDependencyGap } from './ci-required-selection.mjs';
@@ -117,6 +119,49 @@ function checkMechanicalPolicy(root) {
   }
 }
 
+// The Host publisher package pins the gate files it may release (PINNED in existing-stages.mjs), freezes every file of
+// itself (source-freeze.json, package-manifest.json) and its test pins the freeze. Same bytes and same reading as
+// apps/clued-cloud/tests/existing-release-v3-host.test.mjs. Only reports; the pins are a security boundary and are
+// never rewritten here.
+const PUBLISHER_DIR = 'apps/clued-cloud/scripts/existing-release-v3-host';
+const PUBLISHER_STAGES = `${PUBLISHER_DIR}/payload/release/existing-release-entry-v1/v3/existing-stages.mjs`;
+const PUBLISHER_TEST = 'apps/clued-cloud/tests/existing-release-v3-host.test.mjs';
+export const PUBLISHER_FIX = `node ${PUBLISHER_DIR}/prepare-v8.mjs --write   (then put the source freeze it prints into SOURCE_FREEZE in ${PUBLISHER_TEST})`;
+function checkPublisherPin(root) {
+  const sha = (b) => createHash('sha256').update(b).digest('hex');
+  const bytesOf = (rel) => { try { return fs.readFileSync(path.join(root, rel)); } catch { return null; } };
+  const issues = [];
+  const compare = (rel, pin, size, label) => {
+    const b = bytesOf(rel);
+    if (b === null) issues.push(`${label}: ${rel} is missing`);
+    else if (sha(b) !== pin || (size !== undefined && b.length !== size)) issues.push(`${label}: ${rel} no longer matches its pin`);
+  };
+  try {
+    const stages = bytesOf(PUBLISHER_STAGES);
+    if (stages === null) throw new Error(`${PUBLISHER_STAGES} is missing`);
+    const block = stages.toString('utf8').match(/const PINNED=Object\.freeze\(\{([^}]*)\}\);/);
+    const pinned = block ? [...block[1].matchAll(/'([^']+)':'([a-f0-9]{64})'/g)] : [];
+    if (pinned.length !== 3) throw new Error(`${PUBLISHER_STAGES} must pin exactly 3 files, found ${pinned.length}`);
+    for (const [, file, pin] of pinned) compare(file, pin, undefined, `release gate pin (PINNED in existing-stages.mjs)`);
+    const freezeBytes = bytesOf(`${PUBLISHER_DIR}/source-freeze.json`);
+    if (freezeBytes === null) throw new Error(`${PUBLISHER_DIR}/source-freeze.json is missing`);
+    const freeze = JSON.parse(freezeBytes);
+    for (const [file, { bytes, sha256 }] of Object.entries(freeze.sourceFiles)) compare(`${PUBLISHER_DIR}/${file}`, sha256, bytes, 'source-freeze.json');
+    const manifestBytes = bytesOf(`${PUBLISHER_DIR}/package-manifest.json`);
+    if (manifestBytes === null) throw new Error(`${PUBLISHER_DIR}/package-manifest.json is missing`);
+    if (sha(manifestBytes) !== freeze.packageManifestSha256) issues.push('source-freeze.json: package-manifest.json does not match packageManifestSha256');
+    for (const [file, { bytes, sha256 }] of Object.entries(JSON.parse(manifestBytes).files)) compare(`${PUBLISHER_DIR}/${file}`, sha256, bytes, 'package-manifest.json');
+    const test = bytesOf(PUBLISHER_TEST);
+    const frozen = test?.toString('utf8').match(/const SOURCE_FREEZE = '([a-f0-9]{64})'/)?.[1];
+    if (!frozen) throw new Error(`${PUBLISHER_TEST} has no SOURCE_FREEZE`);
+    if (sha(freezeBytes) !== frozen) issues.push(`SOURCE_FREEZE in ${PUBLISHER_TEST} does not match source-freeze.json (now ${sha(freezeBytes)})`);
+  } catch (error) {
+    return { id: 'publisher-pin', status: 'unchecked', reason: error.message, fix: PUBLISHER_FIX };
+  }
+  return issues.length === 0 ? { id: 'publisher-pin', status: 'ok' }
+    : { id: 'publisher-pin', status: 'stale', registry: `${PUBLISHER_DIR}/`, details: issues, fix: PUBLISHER_FIX };
+}
+
 const CONTROL_SOURCE_FIX = 'node scripts/ci/clued-control-source-pins.mjs --base <main commit> --write';
 async function checkControlPins(root, base) {
   try {
@@ -137,7 +182,7 @@ async function checkControlPins(root, base) {
   }
 }
 
-export const CHECK_IDS = ['reconcile', 'components', ...GENERATED.map((g) => g.id), 'mechanical-policy', 'control-source-pins'];
+export const CHECK_IDS = ['reconcile', 'components', ...GENERATED.map((g) => g.id), 'mechanical-policy', 'publisher-pin', 'control-source-pins'];
 
 export async function checkAll({ root = DEFAULT_ROOT, base = null, only = [], env = process.env, knownMainRefs } = {}) {
   const refs = knownMainRefs ?? defaultMainRefs;
@@ -148,6 +193,7 @@ export async function checkAll({ root = DEFAULT_ROOT, base = null, only = [], en
   if (want('components')) results.push(checkComponents(root, resolved));
   for (const g of GENERATED) if (want(g.id)) results.push(checkGenerated(root, g, env));
   if (want('mechanical-policy')) results.push(checkMechanicalPolicy(root));
+  if (want('publisher-pin')) results.push(checkPublisherPin(root));
   if (want('control-source-pins')) results.push(await checkControlPins(root, resolved));
   return { base: resolved, results };
 }
@@ -167,6 +213,7 @@ export function render({ base, results }) {
     let n = 1;
     if (stale.some((r) => r.id === 'control-source-pins')) out.push(`  ${n++}. ${CONTROL_SOURCE_FIX.replace('<main commit>', base ?? '<main commit>')}`);
     if (stale.some((r) => r.id === 'components')) out.push(`  ${n++}. ${COMPONENTS_FIX.replace('<main commit>', base ?? '<main commit>')}   (commit generated outputs before testing the final candidate)`);
+    if (stale.some((r) => r.id === 'publisher-pin')) out.push(`  ${n++}. ${PUBLISHER_FIX}`);
     for (const g of GENERATED) if (stale.some((r) => r.id === g.id)) out.push(`  ${n++}. ${g.fix.replace(CLOUD_DEPS_HINT, '')}`);
     out.push(`  ${n}. node scripts/ci/check-pinned-registries.mjs --base ${base ?? '<main commit>'}`);
   }

@@ -179,6 +179,32 @@ test('resolveBase prefers an explicit value, then CI_BASE_SHA, ignoring all zero
   assert.equal(resolveBase(repo, null, {}, () => []), null);
 });
 
+// The Host publisher package pins the gate files it may release. A gate change without a new package freeze used to
+// fail only in hosted CI (existing-release-v3-host.test.mjs); the check finds it in seconds.
+test('a changed release gate file is reported as a publisher package pin mismatch with the regeneration command', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinned-publisher-'));
+  t.after(() => cleanup(root));
+  const PKG = 'apps/clued-cloud/scripts/existing-release-v3-host';
+  const gate = 'apps/clued-cloud/scripts/production-release-gate.mjs';
+  for (const f of [PKG, gate, 'apps/clued-cloud/scripts/verify-currentness-transport.mjs', 'scripts/ci/clued-release-grant.mjs',
+    'apps/clued-cloud/tests/existing-release-v3-host.test.mjs']) {
+    fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+    fs.cpSync(path.join(repo, f), path.join(root, f), { recursive: true });
+  }
+  const run = () => checkAll({ root, only: ['publisher-pin'], knownMainRefs: () => [] });
+  let report = await run();
+  assert.equal(report.results.length, 1);
+  assert.equal(report.results[0].status, 'ok', render(report));
+  fs.appendFileSync(path.join(root, gate), '\n');
+  report = await run();
+  assert.equal(report.results[0].status, 'stale');
+  assert.equal(exitCode(report.results, {}), 1);
+  const text = render(report);
+  assert.match(text, /production-release-gate\.mjs/);
+  assert.match(text, /node apps\/clued-cloud\/scripts\/existing-release-v3-host\/prepare-v8\.mjs --write/);
+  assert.match(text, /SOURCE_FREEZE/);
+});
+
 test('this checkout has no stale pinned registry (needs full history and a resolvable main)', async (t) => {
   const reconcile = await checkAll({ root: repo, only: ['reconcile'] });
   assert.equal(byId(reconcile, 'reconcile').status, 'ok', render(reconcile));
