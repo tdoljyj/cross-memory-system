@@ -173,10 +173,12 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
     run.event === 'workflow_dispatch' && run.run_attempt === 1 && run.head_branch === 'main' && run.head_sha === commit &&
     run.repository?.full_name === repository && run.head_repository?.full_name === repository &&
     run.actor?.login === RELEASE_OWNER && run.triggering_actor?.login === RELEASE_OWNER, 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED', { id });
+  // No poll count or wall-clock cap of its own: a bound run is followed until it completes, and its jobs' own timeout-minutes
+  // end it (the preflight is the hosted Windows replay job, then the release job; task 976a131c PR-2). A run that never
+  // becomes readable is still refused after readinessMs.
   const wait = async (id, mode, key, { newlyDispatched = false } = {}) => {
-    const deadline = AbortSignal.timeout(50 * 60_000);
     let readyBy = newlyDispatched ? performance.now() + readinessMs : null;
-    for (let i = 0; i < 600 && !deadline.aborted; i++) {
+    for (let i = 0; ; i++) {
       let delay = pollMs;
       try {
         const run = api(`${base}/runs/${id}`);
@@ -195,7 +197,6 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
       }
       await pause(delay);
     }
-    insist(false, 'FLEET_MIGRATION_RUN_UNRESOLVED', { id, key });
   };
   // One log line, one result item; a line that is absent, duplicated or does not match this run is that item's own refusal.
   // A failed run still contributes both items (the plan's section 3.2: the run conclusion no longer gates reading the log).
