@@ -1057,11 +1057,42 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     )
     function Get-CimInstance($ClassName, $ErrorAction) { $running }
     function Stop-Process($Id, [switch]$Force, $ErrorAction) { $ended.Add([int]$Id) }
+    function Test-FleetProcessAlive([int]$Id) { $true }
     function Get-FleetServices { @() }
     function Get-FleetTasks { @() }
     function Assert-FleetWindowsWritersStopped { }
     Stop-FleetWindowsWriters
     Yes (($ended -join ',') -ceq '11,12') ('lifecycle:residual-supervisor-ends-exact-image-only (got: ' + ($ended -join ',') + ')')
+
+    # A process that exits between the listing and Stop-Process is already gone:
+    # the cleanup does not fail on it, and the rest are still ended.
+    $ended.Clear()
+    $running = @(@{ ProcessId = 21; ExecutablePath = $supervisor }, @{ ProcessId = 22; ExecutablePath = $supervisor })
+    function Stop-Process($Id, [switch]$Force, $ErrorAction) {
+      if ([int]$Id -eq 21) { throw 'No process is associated with this object.' }
+      $ended.Add([int]$Id)
+    }
+    function Test-FleetProcessAlive([int]$Id) { [int]$Id -ne 21 }
+    Stop-FleetWindowsWriters
+    Yes (($ended -join ',') -ceq '22') ('lifecycle:residual-supervisor-gone-process-not-a-failure (got: ' + ($ended -join ',') + ')')
+
+    # An instance that starts after the first listing is ended in the wait loop
+    # instead of letting the 120 second assertion time out.
+    $ended.Clear()
+    $script:supervisorScans = 0
+    function Get-CimInstance($ClassName, $ErrorAction) {
+      $script:supervisorScans++
+      if ($script:supervisorScans -eq 1) { @(@{ ProcessId = 31; ExecutablePath = $supervisor }) }
+      else { @(@{ ProcessId = 32; ExecutablePath = $supervisor }) }
+    }
+    function Test-FleetProcessAlive([int]$Id) { $false }
+    function Stop-Process($Id, [switch]$Force, $ErrorAction) { $ended.Add([int]$Id) }
+    function Assert-FleetWindowsWritersStopped {
+      if ($script:supervisorScans -lt 2 -or -not ($ended -contains 32)) { throw 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT' }
+    }
+    Stop-FleetWindowsWriters
+    Yes (($ended -join ',') -ceq '31,32' -and $script:supervisorScans -ge 2) (
+      'lifecycle:residual-supervisor-started-later-is-ended (got: ' + ($ended -join ',') + '; scans: ' + $script:supervisorScans + ')')
   }
 
   # The exchange compiles and runs only files of this package; each must exist in the tree, and the one-shot runner is found once.
@@ -2011,6 +2042,20 @@ $stageBody = $stageBody.Substring(0, $stageBody.IndexOf("`nfunction "))
 Yes ($stageBody -match 'finally' -and $stageBody -match 'Get-StageFailure' -and $stageBody -match 'Remove-Item -LiteralPath \$stageDir') 'l4:stage-cleans-its-copies'
 Yes ($stageBody -match '(?s)finally.+if \(\$clearCredentials\).+Clear-CredentialDirectory' -and
   $main -notmatch "Invoke-Elevated 'cleanup'") 'l3:single-stage-clears-credential-staging'
+# The formal path reports which inventory items failed, exactly as the debug round does:
+# the assignment may not sit under any $DebugBase condition (task 98440358).
+$stageAst = [Management.Automation.Language.Parser]::ParseInput($stageBody, [ref]$null, [ref]$null)
+$inventoryReport = $stageAst.Find({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+  $n.Left.Extent.Text -ceq '$f.inventoryFailures' }, $true)
+$inventoryGuarded = $false
+if ($null -ne $inventoryReport) {
+  for ($parent = $inventoryReport.Parent; $null -ne $parent; $parent = $parent.Parent) {
+    if ($parent -is [Management.Automation.Language.IfStatementAst] -and
+        @($parent.Clauses | Where-Object { $_.Item1.Extent.Text -match 'DebugBase' }).Count) { $inventoryGuarded = $true }
+  }
+}
+Yes ($null -ne $inventoryReport -and -not $inventoryGuarded -and
+  $stageBody -match "Get-Key \`$context 'debugInventoryFailures'") 'l4:formal-failure-carries-inventory-failures'
 Yes (Test-UacDeclined (New-Object InvalidOperationException('x', (New-Object ComponentModel.Win32Exception(1223))))) 'uac:declined'
 Yes (-not (Test-UacDeclined (New-Object ComponentModel.Win32Exception(2)))) 'uac:other-error'
 

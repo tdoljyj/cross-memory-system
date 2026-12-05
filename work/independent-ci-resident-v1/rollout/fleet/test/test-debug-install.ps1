@@ -336,8 +336,14 @@ if ($ImportedReinstall) {
   $retry = Read-FleetProgress $journal $context -RetargetReinstall
   Assert-Test ($retry.step -ceq 'cleanup' -and $retry.debugPreviousArchiveSha256 -ceq $previous.archiveSha256 -and
     $retry.drainReceiptId -ceq $previous.drainReceiptId) 'RETARGET_LOST_PREVIOUS_LAUNCH_OR_REOPENED_COMPANION_RESUME'
+  # The formal path reads an imported record exactly as the debug round does: a
+  # location hint for cleanup, never runtime qualification (task 98440358).
   $formal = Get-FleetInventory
-  Assert-Test (-not $formal.complete -and $formal.unknown -ccontains 'COMPANION_WSL') 'FORMAL_INVENTORY_ACCEPTED_UNQUALIFIED_WSL'
+  Assert-Test ($formal.complete -and @($formal.unknown).Count -eq 0 -and $null -ne $formal.companionWsl -and
+    $formal.companionWsl.stage -ceq 'imported' -and @($formal.wsl | Where-Object { $_.kind -ceq 'dedicated' }).Count -eq 1) (
+    'FORMAL_INVENTORY_REFUSED_UNQUALIFIED_WSL: complete=' + $formal.complete + '; unknown=' + (@($formal.unknown) -join ',') +
+    '; failure=' + $formal.companionWslFailure + '; record=' + [bool]$formal.companionWsl + '; stage=' + (Get-Key $formal.companionWsl 'stage') +
+    '; kinds=' + (@($formal.wsl | ForEach-Object { $_.kind }) -join ','))
   $facts = Invoke-FleetCleanupPreflight $context
   Assert-Test ($facts.complete -and @($facts.wsl).Count -eq 1 -and @($facts.wsl)[0].kind -ceq 'dedicated' -and
     @($facts.wsl)[0].basePath -ieq $target -and $context.companionWsl.stage -ceq 'imported' -and
@@ -1747,6 +1753,9 @@ if ($CleanupCompleteResume) {
     $resume.installs++
     @{sourceSha256=$context.sourceSha256}
   }
+  $judgement = try { 'OK:' + (Get-FleetCompanionWslDirectory $record $sid $FleetResources.distribution) } catch {
+    'ITEMS:' + (@($_.Exception.Data['FleetCompanionWslMismatches']) -join ',') }
+  Assert-Test ($judgement -ceq ('OK:' + $target)) ('CLEANUP_RESUME_RECORD_JUDGEMENT: ' + $judgement)
   $refused = try {
     $null = Invoke-FleetLifecycle $ctx 'Reinstall' $journal ${function:Get-FleetStepState} ${function:Invoke-FleetStep}
     'ACCEPTED'
@@ -2114,6 +2123,10 @@ if ($HostTarget) {
     Assert-Test ($step -cin @('credential-files','execution-policy','operator','residue')) 'UNEXPECTED_P1_STEP'
   }
   function Stop-Host($code, $detail) { throw ($code + ':' + ($detail.found -join ',')) }
+  $judgement = try { 'OK:' + (Get-FleetCompanionWslDirectory $record $companionSid $Distribution) } catch {
+    'ITEMS:' + (@($_.Exception.Data['FleetCompanionWslMismatches']) -join ',') }
+  Assert-Test ($judgement -ceq ('OK:' + $custom)) ('P1_RECORD_JUDGEMENT: ' + $judgement + '; target=' + $record.target +
+    '; distro=' + $Distribution + '; sid=' + $companionSid)
   $first = try { Invoke-HostPreparation; 'NO_VERDICT' } catch { $_.Exception.Message }
   Assert-Test ($first -ceq 'BASELINE_REACHED') ('P1_REFUSED_ITS_DIAGNOSTIC:' + $first)
   [IO.File]::WriteAllText($record.target, 'fixture-only')
@@ -2325,13 +2338,102 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $prepare = Invoke-FirstInstallLauncher $Work 'fixture.tar' 'install.mjs' $inputFiles '' -PreservedConnectionFile $ctx.preflightInput.connectionFile
   Assert-Test ($prepare.code -ceq 'FIXTURE_PREPARE_BOUNDARY') 'TEST_LAUNCHER_CROSSED_PREPARE_BOUNDARY'
 
-  foreach ($bad in @(@{companionSid=$operator}, @{stage='moved'}, @{distro='Unrelated'}, @{target=(Join-Path $targetDir '..\ext4.vhdx')})) {
+  # A record that does not fit is a stale location hint, not tampering: it is
+  # ignored, the disk stays where it is, and the qualified kept root is NOT
+  # used in its place (see docs of task 98440358, section 2.1).
+  $script:untrustedRecord = $false
+  function Assert-FleetDeliveryTrust([string]$path) {
+    if ($script:untrustedRecord -and $path -ieq $liveRecord) { throw 'FLEET_REINSTALL_ROOT_REFUSED' }
+  }
+  $registry.present = $false
+  $badRecords = @(
+    @{companionSid=$operator}, @{distro='Unrelated'}, @{target=(Join-Path $targetDir '..\ext4.vhdx')},
+    @{contract='clued.independent-ci.companion-wsl/2'}, @{stage='unknown-stage'})
+  foreach ($bad in $badRecords) {
     $invalid = $record.Clone()
     foreach ($k in $bad.Keys) { $invalid[$k] = $bad[$k] }
     [IO.File]::WriteAllText($liveRecord, ($invalid | ConvertTo-Json -Compress))
     $facts = Get-FleetInventory
-    Assert-Test (-not $facts.complete -and $facts.companionWslFailure -ceq 'NODE_COMPANION_WSL_RECORD_REFUSED') 'BAD_LIVE_RECORD_USED_KEPT_FALLBACK'
+    Assert-Test ($facts.complete -and @($facts.unknown).Count -eq 0 -and $null -eq $facts.companionWsl -and
+      [IO.File]::Exists($disk)) ('BAD_LIVE_RECORD_USED_KEPT_FALLBACK: ' + ($bad.Keys -join ','))
   }
+  foreach ($missing in @('contract','stage','companionSid','distro','target')) {
+    $invalid = $record.Clone()
+    $invalid.Remove($missing)
+    [IO.File]::WriteAllText($liveRecord, ($invalid | ConvertTo-Json -Compress))
+    $facts = Get-FleetInventory
+    Assert-Test ($facts.complete -and @($facts.unknown).Count -eq 0 -and $null -eq $facts.companionWsl -and
+      [IO.File]::Exists($disk)) ('BAD_LIVE_RECORD_MISSING_FIELD_USED_KEPT_FALLBACK: ' + $missing)
+  }
+  [IO.File]::WriteAllText($liveRecord, '{"contract":"clued.independent-ci.companion-wsl/1",')
+  $facts = Get-FleetInventory
+  Assert-Test ($facts.complete -and @($facts.unknown).Count -eq 0 -and $null -eq $facts.companionWsl -and
+    [IO.File]::Exists($disk)) 'BAD_JSON_RECORD_USED_KEPT_FALLBACK'
+
+  # Every stage the writer can leave behind only marks how far the move got:
+  # the formal cleanup takes it as a location hint, exactly as the debug round.
+  $registry.present = $true
+  foreach ($stage in @('new','exported','archive-ready','copied','moved','imported','forgotten','restored')) {
+    $staged = $record.Clone()
+    $staged.stage = $stage
+    if ($stage -ceq 'imported') { $staged.imported = $true; $staged.archiveSha256 = ('a' * 64) }
+    [IO.File]::WriteAllText($liveRecord, ($staged | ConvertTo-Json -Compress))
+    $stagedContext = @{}
+    $stagedFacts = Invoke-FleetCleanupPreflight $stagedContext
+    Assert-Test ($stagedFacts.complete -and $null -ne $stagedContext.companionWsl -and
+      $stagedContext.companionWsl.target -ceq $disk -and $stagedContext.companionWsl.stage -ceq $stage) (
+      'FORMAL_CLEANUP_REFUSED_STALE_STAGE: ' + $stage)
+  }
+
+  # moved with no registration is the normal half-moved shape: the orphan disk is
+  # removed through the recorded directory instead of refusing the reinstall.
+  $moved = $record.Clone()
+  $moved.stage = 'moved'
+  [IO.File]::WriteAllText($liveRecord, ($moved | ConvertTo-Json -Compress))
+  $registry.present = $false
+  $movedContext = @{}
+  $null = Invoke-FleetCleanupPreflight $movedContext
+  $recordedDirectory = Get-FleetRecordedCompanionCleanupDirectory $movedContext.companionWsl
+  Remove-FleetCompanionWslDirectory $recordedDirectory
+  Assert-Test (-not [IO.File]::Exists($disk) -and -not [IO.Directory]::Exists($targetDir)) 'MOVED_ORPHAN_DISK_NOT_REMOVED'
+  [void][IO.Directory]::CreateDirectory($targetDir)
+  [IO.File]::WriteAllText($disk, 'fixture-only')
+
+  # The owner of a record that is not qualified is still checked: an untrusted
+  # record directory is refused, not silently ignored.
+  $script:untrustedRecord = $true
+  $untrusted = try { $null = Invoke-FleetCleanupPreflight @{}; 'ACCEPTED' } catch { $_.Exception.Message }
+  Assert-Test ($untrusted -ceq 'FLEET_LOCAL_INVENTORY_INCOMPLETE:FLEET_REINSTALL_ROOT_REFUSED') ('UNTRUSTED_RECORD_DIRECTORY_ACCEPTED: ' + $untrusted)
+  $script:untrustedRecord = $false
+
+  # One record wrong in three items: the formal diagnostic names all three.
+  $three = $record.Clone()
+  $three.companionSid = $operator
+  $three.distro = 'Unrelated'
+  $three.target = 'relative\ext4.vhdx'
+  [IO.File]::WriteAllText($liveRecord, ($three | ConvertTo-Json -Compress))
+  $diagnostics = [Collections.Generic.List[object]]::new()
+  $null = Get-FleetInventory $diagnostics
+  $entry = @($diagnostics | Where-Object { $_.name -ceq 'COMPANION_WSL_RECORD' })
+  $items = @(if ($entry.Count) { $entry[0].items })
+  Assert-Test ($entry.Count -eq 1 -and $items.Count -eq 3 -and $items -contains 'companionSid' -and
+    $items -contains 'distro' -and $items -contains 'target') ('RECORD_MISMATCH_ITEMS_NOT_REPORTED: ' + ($items -join ','))
+
+  # The same fixture under the formal and the debug context: one judgement.
+  $copied = $record.Clone()
+  $copied.stage = 'copied'
+  [IO.File]::WriteAllText($liveRecord, ($copied | ConvertTo-Json -Compress))
+  $registry.present = $true
+  $registry.base = $targetDir
+  $registry.sid = $companionSid
+  $formalContext = @{}
+  $formalFacts = Invoke-FleetCleanupPreflight $formalContext
+  $debugContext = @{debugBaseSha256=('a' * 64)}
+  $debugFacts = Invoke-FleetCleanupPreflight $debugContext
+  Assert-Test ($formalFacts.complete -and $debugFacts.complete -and
+    $formalContext.companionWsl.target -ceq $debugContext.companionWsl.target -and
+    (@($formalFacts.unknown) -join ',') -ceq (@($debugFacts.unknown) -join ',')) 'FORMAL_AND_DEBUG_CLEANUP_DIFFER'
+
   [IO.File]::Delete($liveRecord)
   $registry.base = Join-Path $Work 'unrelated'
   Assert-Test ((Get-FleetInventory).companionWslFailure -ceq 'FLEET_WSL_REGISTRATION_PATH_REFUSED') 'RECORD_AUTHORIZED_DIFFERENT_PATH'
