@@ -2461,6 +2461,24 @@ function clockRun(id, root, env) {
   };
 }
 
+// 构建命令（npm run build）在应用目录里写产物。忽略的（.next/、.vinext/）不进 git status；未忽略的会留在检出里，
+// 等 pre-deploy 的脏树判定来拦就太晚了（生产运行 47549273198、47549821257，task 73ec65dd）。构建前后各看一次
+// 该目录的工作树，只把新冒出来的路径判红：构建前就有的改动不归它。
+const isBuildCommand = (argv) => argv.join(' ') === 'npm run build';
+
+export function worktreeStatusPaths(cwd) {
+  const run = spawnSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8', windowsHide: true });
+  // 不是仓库或 git 读不了：这一次不做判断，构建自己的结果说了算。
+  if (run.error || run.status !== 0) return [];
+  return run.stdout.split('\n').map((line) => line.slice(3).trim()).filter(Boolean)
+    .map((path) => path.includes(' -> ') ? path.slice(path.lastIndexOf(' -> ') + 4) : path);
+}
+
+export function buildResidue(before, after) {
+  const seen = new Set(before);
+  return after.filter((path) => !seen.has(path));
+}
+
 // The CI process or the already guarded worker executes the suite here.
 export function executeSuite(id, options) {
   const { env = process.env, log = console.log } = options;
@@ -2478,7 +2496,7 @@ export function executeSuite(id, options) {
 function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteCommand, log = console.log, platform = process.platform,
   captureKnown = false, keep = false, files = null, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : ''),
   rerunMaxElapsedMs = RERUN_MAX_ELAPSED_MS, rerunMinTimeoutMs = RERUN_MIN_TIMEOUT_MS, shard = null, shardSecondsFile = SHARD_SECONDS_PATH,
-  commandTimeoutMs = COMMAND_TIMEOUT_MS, quarantine = null } = {}) {
+  commandTimeoutMs = COMMAND_TIMEOUT_MS, quarantine = null, worktree = worktreeStatusPaths } = {}) {
   const heldEntries = quarantine ?? readQuarantineFile(env);
   const held = new Set(heldEntries.filter((entry) => entry.suite === id).map(knownKey));
   const quarantined = (event) => held.has(knownKey(event));
@@ -2609,6 +2627,9 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
     const run = resolveCommand(argv, { platform });
     const clock = clockRun(id, root, env);
     const started = performance.now();
+    // 构建的命令：之前之后各看一次工作树，只比差异（task 73ec65dd）。
+    const builds = isBuildCommand(plain);
+    const statusBefore = builds ? worktree(cwd) : null;
     const result = spawn(run[0], run.slice(1), { cwd, env: { ...testEnv(env), ...clock.env }, stdio: command.quiet ? ['ignore', 'pipe', 'inherit'] : 'inherit',
       orderedTests: ordersTestFiles(command), filePool,
       timeout: commandTimeoutMs, killSignal: 'SIGKILL' });
@@ -2657,6 +2678,17 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
       clock.refused(() => {});
       log(`${id}: ${shown[0]} did not start: ${result.error.message}`);
       return 1;
+    }
+    // 构建在检出目录里新留下未忽略的文件：这一条自己红，并列出全部路径，别把脏树交给 pre-deploy 门。
+    if (builds) {
+      const left = buildResidue(statusBefore ?? [], worktree(cwd) ?? []);
+      if (left.length > 0) {
+        dropReport();
+        log(`${id}: 构建在检出目录里留下未忽略的文件：${left.join(', ')}；把它加进 .gitignore 或改输出目录`);
+        const terminal = !files;
+        if (terminal) reportTrainTestFailure(id, env, log);
+        return trainFailureStatus(1, terminal, env);
+      }
     }
     // A real-clock use in test code fails the command as it is: running it again would only hide it.
     if (clock.refused(log) > 0) {
