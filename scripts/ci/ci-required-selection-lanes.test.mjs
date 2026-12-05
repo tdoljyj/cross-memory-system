@@ -46,7 +46,7 @@ function recordingSuite(calls, lane = null) {
   return (id, { root, env, shard } = {}) => {
     const lines = [];
     const status = executeSuite(id, {
-      root, env, log: (text) => lines.push(String(text)), platform: 'linux', known: {},
+      root, env, log: (text) => lines.push(String(text)), platform: 'linux',
       readReportFile: () => JSON.stringify({ type: 'summary', counts: {}, success: true }),
       spawn: (command, args, options) => {
         calls.push({ id, lane: lane ?? shard?.index ?? 0, cwd: path.relative(root, options.cwd).replaceAll('\\', '/'), argv: [command, ...args] });
