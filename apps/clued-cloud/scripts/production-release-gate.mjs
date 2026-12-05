@@ -285,13 +285,21 @@ async function main() {
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 
+// stderr 的最后一行就是 reason，日志消费者（projection-postflight）只认这一行。单行消息原样放行：脏树消息
+// `source_worktree_dirty: 路径, 路径` 带空格、带引号、带反斜杠都要一字不改地出来；多行（或非 Error）才压成
+// production_release_blocked:unexpected_error。按字符类匹配错误名形状会把这三种字符挡在外面，消息就整条丢了
+// （task 73ec65dd 返修）。
+export function failureReason(error) {
+  if (error && typeof error.code === 'string') return `production_release_blocked:${error.code}`;
+  if (error instanceof Error && error.message.length > 0 && !/[\r\n]/.test(error.message)) {
+    return error.message;
+  }
+  return 'production_release_blocked:unexpected_error';
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   main().catch((error) => {
-    const reason = error && typeof error.code === 'string'
-      ? `production_release_blocked:${error.code}`
-      : error instanceof Error && /^[a-z0-9_.,:/-]+$/i.test(error.message)
-        ? error.message : 'production_release_blocked:unexpected_error';
-    process.stderr.write(`${reason}\n`);
+    process.stderr.write(`${failureReason(error)}\n`);
     process.exitCode = 1;
   });
 }

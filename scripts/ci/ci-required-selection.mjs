@@ -2466,10 +2466,11 @@ function clockRun(id, root, env) {
 // 该目录的工作树，只把新冒出来的路径判红：构建前就有的改动不归它。
 const isBuildCommand = (argv) => argv.join(' ') === 'npm run build';
 
+// 读不到（不是仓库、git 失败）返回 null，和“读到、是空的”分开：折叠成 [] 会在构建后读不到时静默放过，也会在
+// 构建前读不到时把构建前已有的改动当成新残留误红（task 73ec65dd 返修）。
 export function worktreeStatusPaths(cwd) {
   const run = spawnSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8', windowsHide: true });
-  // 不是仓库或 git 读不了：这一次不做判断，构建自己的结果说了算。
-  if (run.error || run.status !== 0) return [];
+  if (run.error || run.status !== 0) return null;
   return run.stdout.split('\n').map((line) => line.slice(3).trim()).filter(Boolean)
     .map((path) => path.includes(' -> ') ? path.slice(path.lastIndexOf(' -> ') + 4) : path);
 }
@@ -2680,14 +2681,21 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
       return 1;
     }
     // 构建在检出目录里新留下未忽略的文件：这一条自己红，并列出全部路径，别把脏树交给 pre-deploy 门。
-    if (builds) {
-      const left = buildResidue(statusBefore ?? [], worktree(cwd) ?? []);
-      if (left.length > 0) {
-        dropReport();
-        log(`${id}: 构建在检出目录里留下未忽略的文件：${left.join(', ')}；把它加进 .gitignore 或改输出目录`);
-        const terminal = !files;
-        if (terminal) reportTrainTestFailure(id, env, log);
-        return trainFailureStatus(1, terminal, env);
+    // 只在构建自己成功（退出码 0）时判：构建失败了就照它的失败报，exited N 与退出码不被残留判定抢在前面。
+    if (builds && result.status === 0) {
+      const statusAfter = worktree(cwd);
+      // 前后任一次读不到工作树：这一次不判残留（既不静默放过，也不把构建前已有的改动当成新残留误红）。
+      if (statusBefore === null || statusAfter === null) {
+        log(`${id}: 读不到工作树，这一次不判构建残留`);
+      } else {
+        const left = buildResidue(statusBefore, statusAfter);
+        if (left.length > 0) {
+          dropReport();
+          log(`${id}: 构建在检出目录里留下未忽略的文件：${left.join(', ')}；把它加进 .gitignore 或改输出目录`);
+          const terminal = !files;
+          if (terminal) reportTrainTestFailure(id, env, log);
+          return trainFailureStatus(1, terminal, env);
+        }
       }
     }
     // A real-clock use in test code fails the command as it is: running it again would only hide it.
