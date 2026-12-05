@@ -142,8 +142,9 @@ import { ALERT_RECEIPT } from './retention.mjs';
 import { NODE_RESOURCE_HOLDER } from './host-capacity.mjs';
 import { stageHeadScans } from './head-scans.mjs';
 import { HEAD_MOVED, PR_CLOSED, PR_DRAFT, PR_DRAFT_HELD, prCandidate } from './pr-candidate.mjs';
-import { CODE, HEX40, HEX64, ResidentError, canonicalJson, check, digest, exactKeys, parseBoundedJson, sha256 } from './canonical.mjs';
+import { CODE, HEX40, HEX64, ResidentError, check, digest, exactKeys, parseBoundedJson, sha256 } from './canonical.mjs';
 import { UPGRADE_RESUME_CONTRACT, validateUpgradeResume } from './upgrade-mailbox.mjs';
+import { PAUSE_CONTRACT, pauseKind } from './pause-kind.mjs';
 import { ARCHIVE_LINUX_REQUEST_MS, CHECK_REFS_REQUEST_MS, PREPARE_WORKSPACES_REQUEST_MS, PULL_STATES, QUIESCENCE_TOTAL_MS, REBUILD_BUNDLE_REQUEST_MS } from './mailbox.mjs';
 import { INTAKE_PAUSE_CONTRACT, INTAKE_PAUSE_MAX_MINUTES, INTAKE_RESUME_CONTRACT, IntakePause, UNCONFIRMED_HOLDER } from './intake-pause.mjs';
 import { RETIRED_DUAL_ACTIVE_HOLDER } from './node-duty.mjs';
@@ -155,7 +156,7 @@ import { NODE_DEFERRALS, NODE_MODES, leaseShort } from './status.mjs';
 import { RevocationMaintenanceBook,validateRevocationFacts,validateRevocationQualification,
   REVOCATION_RUN_MS,REVOCATION_HELPER_MARGIN_MS,REVOCATION_RUN_ID } from './revocation-maintenance.mjs';
 
-export const PAUSE_CONTRACT = 'clued.independent-ci.resident-pause/1';
+export { PAUSE_CONTRACT };
 // Defect 8f8240ff: the service's between-batches step (archive retention, which may delete) runs beside the loop; while it runs the
 // loop says so in tick({ betweenBatchesRunning }) and no new batch opens (DEFERRED with this reason), as when the loop waited for it.
 // Pause, stop and the Owner's requests are served meanwhile.
@@ -514,6 +515,8 @@ export class ResidentExecutor {
     this.nodeStatus ??= null; // optional disk/memory guard port (nodeResourceRefresh)
     this.ownerReadFailures = new Map();
     this.intakeRequestFailures = new Map();
+    // Deferred pause requests (takePause) this process keeps in requests\: file name -> { reason, requestSha256 }.
+    this.pauseDeferred = new Map();
     this.queuePrCheckedAt = new WeakMap();
     this.queuePrUnread = null;
     this.queuePrClockAt = -Infinity;
@@ -1647,11 +1650,7 @@ export class ResidentExecutor {
             exactKeys(v, ['contract', 'reason'], 'PAUSE_REQUEST_REFUSED');
             const ok = v.contract === PAUSE_CONTRACT && typeof v.reason === 'string' && v.reason.length <= 200;
             pauseRequested = ok;
-            if (ok && await this.ledger.pause({ reason: v.reason, requestSha256: sha256(entry.bytes) })) {
-              this.reportLatch({ paused: true });
-              await this.receipt('paused', { reason: v.reason, requestSha256: sha256(entry.bytes) });
-            }
-            disposition = ok ? 'processed' : 'rejected';
+            disposition = ok ? await this.takePause({ reason: v.reason, requestSha256: sha256(entry.bytes) }, entry.name) : 'rejected';
           }
         } catch {
           // Keep a valid stop pending and leave this tick before any scheduling. The service loop
@@ -1660,8 +1659,10 @@ export class ResidentExecutor {
           disposition = 'rejected';
         }
       }
-      // 'keep': an accepted revoke-head request stays in requests\ until stage 10 reports it done or it is an hour old.
+      // 'keep': an accepted revoke-head request stays in requests\ until stage 10 reports it done or it is an hour old; a deferred
+      // pause stays until the pause in force is lifted (takePause).
       if (disposition === 'keep') { this.intakeRequestFailures.delete(entry.name); continue; }
+      this.pauseDeferred.delete(entry.name);
       // null: an intake request whose state could not be read or written stays and is read again next tick, at most
       // INTAKE_REQUEST_TRIES times; then it is refused with a receipt.
       if (disposition !== null) this.intakeRequestFailures.delete(entry.name);
@@ -1675,6 +1676,49 @@ export class ResidentExecutor {
       }
       await this.requests.dispose(entry.name, disposition);
     }
+  }
+
+  // One valid pause request R with the pause in force P (Task cce9f983, DESIGN §34.12; pause-kind.mjs says which kind each is):
+  //   no P                         R is written ('paused');
+  //   the same reason as P         already in force ('pause-already-in-force');
+  //   R a window                   not stacked, its sender handles someone else's pause ('pause-not-applied', naming P's digest);
+  //   R a latch, P a reinstall     R takes P's place, P's bytes kept in halts\ ('pause-superseded'): the reinstall's owner compares
+  //                                the bytes and stops with its own code, and a reinstall deletes requests\, so R could not wait;
+  //   R a latch, P the upgrader's  R waits in requests\ ('keep'; 'pause-deferred' once per request in this process) and is read
+  //   or a latch                   again every tick: it takes effect in the tick P is lifted, before any scheduling, one at a time;
+  //                                one with the reason of a request already waiting is processed ('pause-already-deferred'), so
+  //                                at most one waits per reason and a daily rewrite (the ruleset backstop) never fills the read.
+  // 'processed' or 'keep'. Any write or receipt that fails throws; the caller keeps the request (PAUSE_PERSISTENCE_UNCONFIRMED).
+  async takePause(source, name) {
+    const current = await this.ledger.paused();
+    if (!current) {
+      if (await this.ledger.pause(source)) {
+        this.reportLatch({ paused: true });
+        await this.receipt('paused', source);
+        return 'processed';
+      }
+      return 'keep'; // written meanwhile by another writer: read again next tick
+    }
+    const inForce = current.value?.source;
+    const inForceReason = typeof inForce?.reason === 'string' ? inForce.reason : null;
+    const facts = { ...source, pausedSha256: current.sha256 };
+    if (inForceReason === source.reason) { await this.receipt('pause-already-in-force', facts); return 'processed'; }
+    if (pauseKind(source) !== 'latch') { await this.receipt('pause-not-applied', { ...facts, pausedReason: inForceReason }); return 'processed'; }
+    if (pauseKind(inForce) === 'reinstall') {
+      // Not replaced (the rename failed with the window still in force): the request waits, superseded next tick.
+      if (!(await this.ledger.supersede(current.sha256, source)).replaced) return 'keep';
+      this.reportLatch({ paused: true });
+      await this.receipt('pause-superseded', { ...source, supersededReason: inForceReason, supersededSha256: current.sha256 });
+      return 'processed';
+    }
+    if (!this.pauseDeferred.has(name)) {
+      // Requests are read in name order, so after a restart the oldest waiting one is met (and kept) first.
+      const waiting = [...this.pauseDeferred.values()].find(d => d.reason === source.reason);
+      if (waiting) { await this.receipt('pause-already-deferred', { ...facts, deferredRequestSha256: waiting.requestSha256 }); return 'processed'; }
+      await this.receipt('pause-deferred', { ...facts, pausedReason: inForceReason });
+      this.pauseDeferred.set(name, { reason: source.reason, requestSha256: source.requestSha256 });
+    }
+    return 'keep';
   }
 
   // The "立即探测" and "撤车头" requests (resident-requests.mjs; DESIGN §41.8, §41.3): 'processed', 'rejected' or 'keep', each
@@ -2305,9 +2349,7 @@ export class ResidentExecutor {
     // its original bytes' digest; an ordinary/unknown/torn pause still prevents the probe.
     const open = await this.ledger.open();
     const pause = await this.ledger.paused(), source = pause?.value?.source;
-    const upgradePause = upgradePaused === true && typeof source?.reason === 'string'
-      && /^resident-upgrade [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12} [1-9][0-9]{0,2}$/.test(source.reason)
-      && source.requestSha256 === sha256(Buffer.from(canonicalJson({ contract: PAUSE_CONTRACT, reason: source.reason }) + '\n'));
+    const upgradePause = upgradePaused === true && pauseKind(source) === 'upgrade';
     const idle = !(await this.ledger.halted()) && (watch ? !pause && open.every(e => Ledger.resumable(e)) : pause ? upgradePause && open.length === 0
       : (this.probeAtParking() ? open.every(e => Ledger.resumable(e)) : open.length === 0));
     if (watch ? !idle || (this.roleProbe.last !== null && now < this.roleProbe.last.at) : !this.roleProbe.due({ now, mode: mode === 'ACTIVE' || mode === 'UNCERTAIN' ? mode : 'STANDBY', idle })) return null;
