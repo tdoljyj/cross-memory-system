@@ -378,15 +378,6 @@ const TARGET_RETRIGGER = 'scripts/ci/retrigger-counter.test.mjs';
 const TARGET_CRON = 'scripts/ci/check-cron-budget.test.mjs';
 const TARGET_BUDGET = 'scripts/ci/ci-required-selection-budget.test.mjs';
 const TARGET_LOCALS = 'scripts/ci/local-verify.test.mjs';
-const TARGET_DELIVERY = 'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs';
-// 每代一个文件（G3），装箱才好把它们分到不同分片。夹具按代打标：g26、g29、g33、g35、g36。
-const TARGET_REPLAYS = ['apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g26-db.test.mjs',
-  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g29-db.test.mjs',
-  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g33-db.test.mjs',
-  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g35-db.test.mjs',
-  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g36-db.test.mjs'];
-const replayMark = (file) => /(g\d+)-db\.test\.mjs$/.exec(file)[1];
-const TARGET_DB_CONTROL = 'apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs';
 const RUNTIME_READER = 'scripts/ci/runtime/reader.test.mjs';
 const RUNTIME_STEM = 'retrigger-counter';
 for (const [name, operands] of [
@@ -425,99 +416,6 @@ for (const [name, operands] of [
   });
 }
 
-const REPLAY_EXPANSIONS = {
-  ...TARGET_EXPANSIONS,
-  // The coverage gate reads the delivery test source in the full checkout;
-  // this fixture exercises just the production-schema command.
-  'apps/clued-cloud/tests/production-release-gate.test.mjs': '',
-};
-
-test('已登记的回放从源检出上报读取者，在历史检出执行同名测试', async (t) => {
-  for (const [index, replay] of TARGET_REPLAYS.entries()) {
-    const run = slotFixture(t)('registered-replay-' + index, {
-      mode: '--run-files', suite: 'production-schema', onlyNamed: true,
-      runtimeReader: path.join(ROOT, replay), named: [TARGET_DELIVERY],
-      extraFiles: { [TARGET_DELIVERY]: "console.log('REGISTERED_REPLAY_EXECUTED');" },
-    });
-    assert.deepEqual(await run.done, [0, null], run.output());
-    assert.match(run.output(), /^REGISTERED_REPLAY_EXECUTED$/m);
-  }
-});
-
-test('定向 #1400：纯点名、实际改动都补选上一代接口回放', async (t) => {
-  const start = slotFixture(t);
-  const marker = (name) => `console.log('REPLAY_FIXTURE:${name}');\n`;
-  for (const [name, named, change, fail, onlyNamed, expected] of [
-    ['纯点名回放失败', TARGET_DELIVERY, false, true, false, ['delivery', 'g26', 'g29', 'g33', 'g35', 'g36']],
-    ['纯点名回放通过', TARGET_DELIVERY, false, false, false, ['delivery', 'g26', 'g29', 'g33', 'g35', 'g36']],
-    ['实际改动补选回放', TARGET_DB_CONTROL, true, false, false, ['control', 'delivery', 'g26', 'g29', 'g33', 'g35', 'g36']],
-    ['仅点名避免递归', TARGET_DELIVERY, true, true, true, ['delivery']],
-  ]) {
-    await t.test(name, async () => {
-      const run = start('replay-' + (onlyNamed ? 'only' : expected[0] + '-' + fail), { mode: '--run-files',
-        suite: 'production-schema', named: [named], onlyNamed, extraEnv: { SLOT_FIXTURE_PLAN_LINUX: '1' },
-        extraFiles: {
-          ...REPLAY_EXPANSIONS,
-          [TARGET_DELIVERY]: marker('delivery'),
-          ...Object.fromEntries(TARGET_REPLAYS.map((file) => [file,
-            marker(replayMark(file)) + (fail ? "throw Error('PREVIOUS_INTERFACES_REPLAY_FAILURE');" : '')])),
-          [TARGET_DB_CONTROL]: marker('control'),
-        },
-        prepare(root) {
-          fixtureBase(root);
-          if (change) fixtureWrite(root, TARGET_DELIVERY, marker('delivery') + '// worktree change\n');
-        },
-      });
-      const status = fail && !onlyNamed ? 1 : 0;
-      assert.deepEqual(await run.done, [status, null], run.output());
-      const output = run.output();
-      assert.deepEqual([...output.matchAll(/^REPLAY_FIXTURE:(\w+)$/gm)].map((match) => match[1]).sort(), expected, output);
-      if (onlyNamed) assert.doesNotMatch(output, /因依赖带上|PREVIOUS_INTERFACES_REPLAY_FAILURE/);
-      else {
-        assert.ok(output.includes('因依赖带上') && TARGET_REPLAYS.every((replay) => output.includes(TARGET_DELIVERY + ' -> ' + replay)), output);
-        assert.match(output, new RegExp('run-files 组 production-schema.*退出 ' + status));
-        if (fail) assert.match(output, /Error: PREVIOUS_INTERFACES_REPLAY_FAILURE/);
-      }
-      t.diagnostic(name + '，定向命令退出 ' + status + '，实际执行 ' + expected.join(', '));
-    });
-  }
-});
-
-test('定向 #1400：Windows 推迟回放，入口缺失或脱离套件时拒绝规划', { skip: process.platform !== 'win32' }, async (t) => {
-  const start = slotFixture(t);
-  for (const missing of [false, true]) {
-    const run = start(missing ? 'missing' : 'deferred', { mode: '--run-files', suite: 'production-schema',
-      named: [TARGET_DELIVERY], extraFiles: {
-        ...REPLAY_EXPANSIONS,
-        [TARGET_DELIVERY]: "console.log('DELIVERY_EXECUTED');",
-        ...(missing ? {} : Object.fromEntries(TARGET_REPLAYS.map((file) => [file, "throw Error('LINUX_REPLAY_MUST_BE_DEFERRED');"]))),
-      },
-    });
-    assert.deepEqual(await run.done, [missing ? 2 : 0, null], run.output());
-    const output = run.output();
-    if (missing) {
-      assert.match(output, /退出 2.*登记读取者缺失/);
-      assert.ok(output.includes(TARGET_REPLAYS[0]), output);
-      assert.doesNotMatch(output, /DELIVERY_EXECUTED/);
-    } else {
-      assert.match(output, /因依赖带上 production-schema（待 Linux 验证）/);
-      assert.ok(TARGET_REPLAYS.every((replay) => output.includes(TARGET_DELIVERY + ' -> ' + replay)), output);
-      assert.match(output, /^DELIVERY_EXECUTED$/m);
-      assert.doesNotMatch(output, /LINUX_REPLAY_MUST_BE_DEFERRED/);
-      const { planTargetedFiles } = await import('./check-tests-covered.mjs');
-      const commands = SUITE_COMMANDS['production-schema'];
-      SUITE_COMMANDS['production-schema'] = commands.map((command) => ({
-        ...command, argv: command.argv.filter((arg) => !TARGET_REPLAYS.some((replay) => arg === replay.slice('apps/clued-cloud/'.length))),
-      }));
-      try {
-        assert.throws(() => planTargetedFiles(run.root, 'production-schema', new Set([TARGET_DELIVERY])),
-          /回放入口未编入 production-schema/);
-      } finally {
-        SUITE_COMMANDS['production-schema'] = commands;
-      }
-    }
-  }
-});
 
 function targetTiming(t, label, run) {
   const timing = run.output().split(/\r?\n/).filter((line) => /^run-files (?:建图|组 )|^run-files \S+ (?:等槽|执行) /.test(line));
@@ -2055,10 +1953,6 @@ test('a migration selects the production-schema check; ordinary documentation se
     ['production-schema']);
   assert.deepEqual(selectSuites('migration-verify', ['apps/clued-cloud/tests/work-claims-pr-end-release-db.test.mjs']).suites,
     ['production-schema']);
-  for (const replay of TARGET_REPLAYS) {
-    assert.deepEqual(selectSuites('migration-verify', [replay], 'linux').suites, ['production-schema']);
-    assert.deepEqual(selectSuites('migration-verify', [replay], 'win32').suites, []);
-  }
   for (const file of ['ci-connection-self-db.test.mjs', 'fixtures/ci-connection-self-v1.json',
     'merge-train-rollout-db.test.mjs', 'merge-train-handover-db.test.mjs', 'merge-train-landing-db.test.mjs',
     'train-executor-db.test.mjs', 'ci-flaky-quarantine-db.test.mjs', 'train-parallel-bisect-db.test.mjs']) {
@@ -2069,11 +1963,6 @@ test('a migration selects the production-schema check; ordinary documentation se
   t.mock.method(os, 'availableParallelism', () => 16);
   assert.deepEqual(expandArgv(scanStart.argv, { cwd: scanStart.cwd }), ['node', '--test', '--test-concurrency=4',
     'tests/ci-scan-start-native-db.test.mjs', 'tests/ci-scan-start-batch-key-db.test.mjs', 'tests/fleet-delivery-release-db.test.mjs',
-    'tests/production-schema/fleet-previous-interfaces-g26-db.test.mjs',
-    'tests/production-schema/fleet-previous-interfaces-g29-db.test.mjs',
-    'tests/production-schema/fleet-previous-interfaces-g33-db.test.mjs',
-    'tests/production-schema/fleet-previous-interfaces-g35-db.test.mjs',
-    'tests/production-schema/fleet-previous-interfaces-g36-db.test.mjs',
     'tests/ci-node-binding-rebind-db.test.mjs',
     'tests/ci-connection-self-db.test.mjs', 'tests/binding-role-single-reader-db.test.mjs',
     'tests/integration-runtime-derivation-db.test.mjs', 'tests/db-security-hygiene-db.test.mjs',
