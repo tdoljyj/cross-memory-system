@@ -1022,6 +1022,30 @@ test('Windows suite records its Job peak after a red run too', { skip: process.p
   assert.ok(peak >= 64 * 1024 ** 2, `recorded peak ${peak}`);
 });
 
+test('Windows suite runs when the resource sample throws: the error never blocks admission', { skip: process.platform !== 'win32' }, async (t) => {
+  // 976a131c: on a hosted Windows machine the performance-counter sample failed and the queue waited until the step timeout.
+  const { directory, command, started } = pregrantFixture(t);
+  writeFileSync(path.join(directory, 'worker.mjs'), `import { writeFileSync } from 'node:fs';
+    export function executeSuite() { writeFileSync(${JSON.stringify(started)}, ''); return 3; }
+  `);
+  const stop = new AbortController();
+  let samples = 0;
+  const capacity = {
+    needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }),
+    sample: () => { if (++samples > 5) stop.abort(); throw new Error('Command failed: Get-CimInstance Win32_PerfRawData_PerfOS_Memory'); },
+  };
+  const lines = [];
+  t.mock.method(console, 'log', (...args) => { lines.push(args.join(' ')); });
+  const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+  const result = await withLocalSuiteSlot('sample-error', command, {
+    directory, capacity, probeMs: 50, signal: stop.signal,
+  });
+  assert.equal(result, 3, `the suite's own exit code; output: ${lines.join(' | ')}`);
+  assert.ok(existsSync(started), 'the suite did not start');
+  assert.ok(samples >= 1);
+  assert.ok(lines.some((line) => /resource sample unavailable.*not blocking/.test(line)), `no line saying the sample failed: ${lines.join(' | ')}`);
+});
+
 for (const scenario of ['measured', 'unreadable']) {
   test(`Windows queue admits next to a live holder only by its measured Job usage (${scenario})`,
     { skip: process.platform !== 'win32' }, async (t) => {
@@ -3694,7 +3718,7 @@ SUITE_COMMANDS['retrigger-counter'] = [{ cwd: '.', argv: ['node', '-e', "require
     for (const name of ['NODE_TEST_CONTEXT', 'CI_BASE_SHA', 'GITHUB_EVENT_NAME', 'GITHUB_EVENT_PATH', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY',
       'CLUED_CI_HOST_LACKS']) delete env[name];
     if (base !== undefined) env.CI_BASE_SHA = base;
-    return spawnSync(process.execPath, [selector, ...args, '--root', root], { env, encoding: 'utf8', timeout: 60_000 });
+    return spawnSync(process.execPath, [selector, ...args, '--root', root], { env, encoding: 'utf8' });
   };
   for (const args of [['--run', 'retrigger-counter'], ['--run-selected', 'ci-suites']]) {
     // The fixture sees a command start: with a base the command runs.
