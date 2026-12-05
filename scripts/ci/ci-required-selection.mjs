@@ -554,18 +554,24 @@ async function readQuarantineOnce({ configFile, fetchImpl, readFile, timeoutMs }
     const config = /return \{ url: "(https:\/\/[^"]+)", key: "(sb_publishable_[A-Za-z0-9_-]+)" \};/.exec(text);
     if (!config) return { entries: [], problem: `no recognizable public configuration in ${configFile}` };
     const key = config[2];
-    const response = await fetchImpl(`${config[1].replace(/\/$/, '')}/rest/v1/rpc/${QUARANTINE_RPC}`, {
-      method: 'POST', body: '{}', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-      headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json' },
-    });
-    const body = await response.text();
+    // Only the network part may pass on another try: a request that fails or times out, a body that is not read.
+    let response, body;
+    try {
+      response = await fetchImpl(`${config[1].replace(/\/$/, '')}/rest/v1/rpc/${QUARANTINE_RPC}`, {
+        method: 'POST', body: '{}', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+        headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json' },
+      });
+      body = await response.text();
+    } catch (error) {
+      return { entries: [], problem: `${error?.name ?? 'Error'}: ${error?.cause?.code ?? error?.message ?? error}`, retry: true };
+    }
     if (response.status !== 200) return { entries: [], problem: `HTTP ${response.status} ${body.slice(0, 200)}`, retry: response.status >= 500 || response.status === 429 };
     const answer = JSON.parse(body);
     if (answer === null || typeof answer !== 'object' || !Array.isArray(answer.entries)) return { entries: [], problem: 'the answer has no entries' };
     return { entries: answer.entries.filter(quarantineEntry)
       .map(({ suite, file, path: names, fingerprint, origin }) => ({ suite, file, path: names, fingerprint, origin })), problem: null };
   } catch (error) {
-    return { entries: [], problem: `${error?.name ?? 'Error'}: ${error?.cause?.code ?? error?.message ?? error}`, retry: true };
+    return { entries: [], problem: `${error?.name ?? 'Error'}: ${error?.cause?.code ?? error?.message ?? error}` };
   }
 }
 

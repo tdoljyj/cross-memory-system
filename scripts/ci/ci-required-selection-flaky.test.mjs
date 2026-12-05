@@ -695,3 +695,20 @@ test('quarantine ③: the read tries three times and then reads an empty list', 
     rmSync(configFile, { force: true });
   }
 });
+
+test('quarantine ③: an answer that is not worth another try (404, 200 that is not JSON) is read once, as an empty list with a problem', async () => {
+  const configFile = path.join(os.tmpdir(), `ci-quarantine-once-${randomUUID()}.ts`);
+  writeFileSync(configFile, '    return { url: "https://db.example.test", key: "sb_publishable_testkey" };\n');
+  try {
+    for (const [name, status, body] of [['404', 404, '{"code":"PGRST202"}'], ['200 not JSON', 200, '<html>gateway</html>']]) {
+      let calls = 0;
+      const fetchImpl = async () => { calls += 1; return new Response(body, { status }); };
+      const answer = await selection.readQuarantine({ configFile, fetchImpl, backoffMs: 0 });
+      assert.equal(calls, 1, `${name}: one read only`);
+      assert.deepEqual(answer.entries, [], name);
+      assert.match(answer.problem, /\S/, name);
+    }
+  } finally {
+    rmSync(configFile, { force: true });
+  }
+});

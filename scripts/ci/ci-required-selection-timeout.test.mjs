@@ -369,7 +369,7 @@ function recorded(id, { env = {}, shard = null, root = ROOT } = {}) {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'ci-entry-cap-argv-'));
   try {
     const status = executeSuite(id, { root, env: { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp, ...env }, log: () => {}, platform: 'linux',
-      known: {}, readReportFile: () => '', commandTimeoutMs: COMMAND_MS, ...(shard ? { shard } : {}),
+      readReportFile: () => '', commandTimeoutMs: COMMAND_MS, ...(shard ? { shard } : {}),
       spawn: (command, args, options) => { calls.push({ argv: [command, ...args], options }); return { status: 0, stdout: Buffer.from('') }; } });
     assert.equal(status, 0);
   } finally {
