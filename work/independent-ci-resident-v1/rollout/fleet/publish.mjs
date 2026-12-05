@@ -107,7 +107,7 @@ import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImag
 import { deliverySubject } from './delivery-preflight.mjs';
 import { verifyDeliveryTree } from './delivery-reader.mjs';
 import { deliveryWorkflowClient } from './delivery-workflow.mjs';
-import { findRunByKey, GH_MAX_ATTEMPTS, isDispatchKey } from './gh-retry.mjs';
+import { findRunByKey, GH_MAX_ATTEMPTS, isDispatchKey, refusedNow } from './gh-retry.mjs';
 import { RESIDENT } from './facts.mjs';
 import { DEFAULT_ROOT, readArchive, readKit, sourceHashOf, validateAcceptance } from './install.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from './release-migration-workflow.mjs';
@@ -1548,7 +1548,8 @@ export async function seal(options) {
             }
           } catch (e) {
             // An explicit refusal is final for this attempt. A lost response may still have queued the run.
-            const refused = e?.code === 'ACCEPT_DOOR_OPEN_FAILED' && /\bHTTP (401|403|404|422)\b/i.test(e.detail?.stderr ?? '');
+            // 403 只在措辞不是限流时才算明确拒绝（§4.1）：限流的 403 是“这次读失败”，槽位留着、下一次按键重派。
+            const refused = e?.code === 'ACCEPT_DOOR_OPEN_FAILED' && refusedNow(e.detail?.stderr);
             if (refused && marker) await fs.unlink(marker);
             if (refused || !['ACCEPT_DOOR_OPEN_FAILED', 'FLEET_ACCEPTANCE_DEADLINE'].includes(e?.code)) throw e;
             dispatchFailure = e.code;
