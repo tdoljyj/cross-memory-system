@@ -95,13 +95,13 @@ test('CI trace retention: the four rules clear what is due and leave the rest', 
     };
     const ciJob = async (ref, { admissionId, createdDays }) => {
       const id = uuid();
-      await admin.query(`insert into clued_private.ci_jobs_v1(user_id,project_id,registration_ref,repository_id,repository_name,
+      const inserted = await admin.query(`insert into clued_private.ci_jobs_v1(user_id,project_id,registration_ref,repository_id,repository_name,
           job_key_sha256,kind,task_id,claim_id,claim_fence,execution_epoch,target_branch,head_authorization_id,admission_id,pr_ref,
           head_sha,base_sha,test_sha,source_sha,combination_sha256,role,created_at)
         values($1,$2,$3,12345,'fixture/repository-12345',$4,'combination_execution',$5,$6,1,1,'main',$7,$8,
           'fixture/repository-12345#1',$9,$9,$9,$9,$10,'batch',$11) returning job_id`,
       [owner, uuid(), uuid(), sha256(id), task, uuid(), uuid(), admissionId, sha1(id), sha256('comb-' + id), at(ref, createdDays)]);
-      return id;
+      return inserted.rows[0].job_id;
     };
 
     const jobs = async () => (await admin.query('select jobname,schedule,command from cron.job order by jobname')).rows;
@@ -194,7 +194,7 @@ test('CI trace retention: the four rules clear what is due and leave the rest', 
       assert.equal(beforeMerge, true);
       const result = await sweep(ref);
       assert.equal(result.retention_rule_execution_admissions_v1, 1);
-      assert.equal(await prServed(), beforePr);
+      assert.equal((await prServed()).getTime(), beforePr.getTime());
       assert.equal(await mergeServed(), true);
       assert.ok((await one('select count(*)::int n from clued_private.work_claim_execution_admissions_v1 where admission_id=$1', [kept])).n === 1);
     });
@@ -272,7 +272,7 @@ test('CI trace retention: the four rules clear what is due and leave the rest', 
     // ---- 10. the ledger tables are not touched and the append-only guard still fires -----------------
     await t.test('the ledger tables are untouched and ci_node_commands stays append-only', async () => {
       const ref = await now();
-      await ciJob(ref, { admissionId: uuid(), createdDays: 400 });
+      const jobId = await ciJob(ref, { admissionId: uuid(), createdDays: 400 });
       await admin.query(`insert into clued_private.ci_green_ledger_v1(user_id,project_id,repository_id,head_sha,publish_key_id,job_id,publisher_node_id,state,external_id,landing_deadline_at,created_at)
         values($1,$2,12345,$3,$4,$5,$6,'proposed','fixture',$7,$8)`,
       [owner, uuid(), sha1('green-10'), uuid(), uuid(), uuid(), at(ref, 400), at(ref, 399)]);
@@ -282,7 +282,7 @@ test('CI trace retention: the four rules clear what is due and leave the rest', 
       [nonce, owner, uuid(), uuid(), binding, sha256('payload-10')]);
       const result = await sweep(ref);
       assert.equal(result.retention_rule_execution_admissions_v1, 0);
-      assert.equal((await one('select count(*)::int n from clued_private.ci_jobs_v1')).n, 1);
+      assert.equal((await one('select count(*)::int n from clued_private.ci_jobs_v1 where job_id=$1', [jobId])).n, 1);
       assert.equal((await one('select count(*)::int n from clued_private.ci_green_ledger_v1')).n, 1);
       await admin.query('set session_replication_role=origin');
       await assert.rejects(admin.query('delete from clued_private.ci_node_commands_v1 where nonce_sha256=$1', [nonce]), /CI_PERMANENT_HISTORY/);
