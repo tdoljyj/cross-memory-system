@@ -846,7 +846,7 @@ test('the fleet-accept script lets only a checked request of this repository on 
   const files = { [`fleet-node-${version}.acceptance-request.json`]: requestBytes, SHA256SUMS: sums };
   const build = (over = {}, deps = {}) => fleet.buildInput({ ...env, ...over }, { fetchImpl: serve(files), isAncestor: () => true, ...deps });
 
-  assert.deepEqual(await build(), { action: 'fleet.accept', resources: [resource], run_id: '42', run_attempt: '2' });
+  assert.deepEqual(await build(), { action: 'fleet.accept', resources: [resource], run_id: '42', run_attempt: '2', commit });
   // Anonymous, from this repository's Release for this version only.
   assert.deepEqual(asked.map(([url]) => url), [
     `https://github.com/${repository}/releases/download/fleet-node-${version}/fleet-node-${version}.acceptance-request.json`,
