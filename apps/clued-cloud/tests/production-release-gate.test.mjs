@@ -2898,3 +2898,20 @@ test('应用 .gitignore 忽略 vinext 构建缓存', () => {
     { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, `apps/clued-cloud/.vinext/cache/probe 未被忽略：${result.stdout}${result.stderr}`);
 });
+
+// 门的 stderr 最后一行就是 reason。审查（任务 73ec65dd 返修）指出：按“错误名形状”过滤消息的正则不含空格，
+// `source_worktree_dirty: 路径, 路径` 会被整条换成 production_release_blocked:unexpected_error —— 带出路径的
+// 目标在生产上就落空了。判定改成“单行即放行”，抽成导出函数，这条用例走在 main() 用的同一个函数上。
+test('门的 reason 生成原样放行带路径的单行消息，只把多行消息降级', async () => {
+  const { failureReason } = await import('../scripts/production-release-gate.mjs');
+  const dirty = 'source_worktree_dirty: apps/clued-cloud/.vinext/, stray.txt';
+  assert.equal(failureReason(new Error(dirty)), dirty, '单行消息要原样放行，不被降级');
+  const quoted = 'source_worktree_dirty: apps/clued-cloud/.vinext/, "有 空格 的 目录/x.txt"';
+  assert.equal(failureReason(new Error(quoted)), quoted, '引号与空格同样原样放行');
+  assert.equal(failureReason(new Error('找不到路径\n第二行')), 'production_release_blocked:unexpected_error',
+    '多行消息仍降级成一行');
+  assert.equal(failureReason(new Error('找不到路径\r第二行')), 'production_release_blocked:unexpected_error');
+  assert.equal(failureReason(Object.assign(new Error('x'), { code: 'ENOENT' })),
+    'production_release_blocked:ENOENT', '带 code 的错误仍按 code 报');
+  assert.equal(failureReason('不是 Error'), 'production_release_blocked:unexpected_error');
+});
