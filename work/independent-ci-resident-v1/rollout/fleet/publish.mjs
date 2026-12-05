@@ -103,7 +103,7 @@ import { setTimeout as sleepFor } from 'node:timers/promises';
 import os from 'node:os';
 import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, statusReader } from './accept-door.mjs';
 import { checkCandidateBytes, fetchCandidatePrerequisites, PREREQ_CACHE_ROOT, takeByDigest } from './candidate-preflight.mjs';
-import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, sumsText } from './delivery-assets.mjs';
+import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, NODE_ENTRY_LIMIT_BEFORE_G37, sumsText } from './delivery-assets.mjs';
 import { deliverySubject } from './delivery-preflight.mjs';
 import { verifyDeliveryTree } from './delivery-reader.mjs';
 import { deliveryWorkflowClient } from './delivery-workflow.mjs';
@@ -925,7 +925,7 @@ async function priorOpenAttempt(directory, subject, epoch, clock) {
   return { prior, next };
 }
 
-async function preflightStaged({ candidate, requestBytes, ghCommand, deps }) {
+async function preflightStaged({ candidate, requestBytes, entryBytes, ghCommand, deps }) {
   const clock = deps.clock ?? Date.now;
   const sleep = deps.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
   const until = clock() + OPEN_WAIT_MS;
@@ -944,6 +944,15 @@ async function preflightStaged({ candidate, requestBytes, ghCommand, deps }) {
     'FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate, reason: result?.reason ?? 'FLEET_PROJECTION_UNCONFIRMED',
       ...(Array.isArray(result?.problems) ? { problems: result.problems } : {}) });
   const { status, observedAt, registrySha256 } = result;
+  // A resident before generation 37 downloads a reinstall's node entry assets under NODE_ENTRY_LIMIT_BEFORE_G37 and stops for good on a
+  // larger one (delivery-assets.mjs). An asset over it is refused while the registry names a node whose resident has reported and whose
+  // package is before generation 37 or not known: every such asset and node at once. A reply without the list is refused too.
+  const assets = Object.entries(entryBytes ?? {}).filter(([, bytes]) => bytes > NODE_ENTRY_LIMIT_BEFORE_G37).map(([asset, bytes]) => ({ asset, bytes }));
+  if (assets.length) {
+    const nodes = Array.isArray(result.residents) ? result.residents.filter(row => !(packageGenerationOf(row?.version) >= 37n)) : null;
+    check(nodes !== null && !nodes.length, 'FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate,
+      reason: 'FLEET_NODE_ENTRY_OVER_LIMIT_BEFORE_G37', limit: NODE_ENTRY_LIMIT_BEFORE_G37, assets, nodes });
+  }
   return { status, observedAt, registrySha256 };
 }
 
@@ -992,6 +1001,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     const entryStage = path.join(stage, 'release-assets');
     await fs.mkdir(entryStage);
     const { sums, entry } = await stageNodeEntry(build, entryStage);
+    const entryBytes = Object.fromEntries(await Promise.all(entry.map(async ({ name, file }) => [name, (await fs.stat(file)).size])));
     const numbered = packageGenerationOf(version) !== null;
     const [tarAsset, metadataAsset] = await Promise.all(build.assets.slice(0, 2).map(async (asset, i) => {
       if (!numbered) return asset;
@@ -1157,7 +1167,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     const requestSha256 = sha(requestBytes);
     if (guarded) {
       const candidate = deliverySubject(request, requestSha256);
-      join.staged?.({ candidate, requestBytes });
+      join.staged?.({ candidate, requestBytes, entryBytes });
       check(!namesDrillReserved(request), 'PREPARE_REQUEST_REFUSED', requestName);
       checkDeliveryKit(kitBytes, candidate, deps.readKit);
       await checkStagedFiles([...releaseAssets, ...stagedCandidate.materialAssets], stagedCandidate.digests);
@@ -1180,7 +1190,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
         const { receipt, digests, materialAssets } = stagedCandidate;
         const assets = [...releaseAssets, ...materialAssets];
         await checkStagedFiles(assets, digests);
-        deliveryPreflight = await (join.registry ?? preflightStaged)({ candidate: deliverySubject(request, requestSha256), requestBytes, ghCommand, deps });
+        deliveryPreflight = await (join.registry ?? preflightStaged)({ candidate: deliverySubject(request, requestSha256), requestBytes, entryBytes, ghCommand, deps });
         await checkStagedFiles(assets, digests);
         await checkStagedFiles(transportAssets, transportDigests);
         if (!held) {

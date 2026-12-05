@@ -1996,7 +1996,8 @@ test('登记坏行一次报全：重复名与非法状态两行都列出，合�
   ] });
   const passed = await check([desk, turing]);
   assert.deepEqual(passed, { status: 'PASS', observedAt: new Date(Date.parse(at)).toISOString(), registrySha256: passed.registrySha256,
-    nodes: [{ id: desk.id, node: 'DESK', state: 'active' }, { id: turing.id, node: 'TURING', state: 'active' }], excludedNodes: [] });
+    nodes: [{ id: desk.id, node: 'DESK', state: 'active' }, { id: turing.id, node: 'TURING', state: 'active' }], excludedNodes: [],
+    residents: [{ id: desk.id, node: 'DESK', version: null }, { id: turing.id, node: 'TURING', version: null }] });
   assert.match(passed.registrySha256, /^[0-9a-f]{64}$/);
 });
 
