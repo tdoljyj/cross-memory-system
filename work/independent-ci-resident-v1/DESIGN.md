@@ -3099,7 +3099,7 @@ Task `32d10618`（信箱原子写）与 Task `463e8148`（companion 少开 wsl.e
 - 升级器窗口用延后：升级器冻结，verify 靠“自己的暂停”跑角色探测；原地升级不删 `requests\`。升级器照常解除自己的暂停，闩锁随即生效。
 - 顶替（`Ledger.supersede`）：当场读字节比对摘要（不符 `PAUSE_CHANGED_SINCE_REVIEW`），只建不覆盖地写归档副本，新记录在同目录临时名下写入并刷盘，一次 rename 替换。替换的 rename 失败时（Windows 上读取方一时占着 `PAUSED.json`）当场重读：仍是旧记录，请求留在 `requests\`，下一拍重做（不写 `pause-deferred`；归档副本另起名）；已是新记录，按成功处理；既非旧也非新或读不出，才抛出 `PAUSE_PERSISTENCE_UNCONFIRMED`，服务循环按 `RESIDENT_LOOP_EXCEPTION` 停机（HALT），待 Owner 复位。其余步骤失败也照此抛出。崩溃留下的临时文件按 `store.mjs#sweepTemp` 的惯例清。`store.mjs` 在升级器冻结副本的导入闭包里，本修复不改它。中途崩溃时 `PAUSED.json` 要么旧要么新，不会没有暂停；最多多一份归档副本。
 - `PAUSED.json` 格式不变（`{at, source:{reason, requestSha256}}`），所有读取方照旧只看整份摘要、reason、requestSha256。第 10 阶段的安全暂停只在未暂停的 tick 里写，不经本分流。
-- 测试：`test/pause-persistence.test.mjs` 的 S1–S10，S8b、S8c 为替换失败的两种现场（S10：同 reason 的延后请求只留一份；S3 与 efe16194 的 `install-hold.mjs` 相连，待其合入后补）。
+- 测试：`test/pause-persistence.test.mjs` 的 S1–S10，S8b、S8c 为替换失败的两种现场（S10：同 reason 的延后请求只留一份；S3：投 Owner 暂停后，efe16194 的 `src/install-hold.mjs#ownInstallHold` 由 own:true 变为 own:false，四道门不会把它当作自己的过时装后暂停删掉）。
 
 ## 35. 归档保留与瘦身、trivy 缓存回收、C: 余量提醒、无心跳不量 Linux（Task `4aedda54`；Task `018da927` 子项 b、c）
 

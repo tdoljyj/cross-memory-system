@@ -296,3 +296,21 @@ test('S8c: the replacing rename fails and PAUSED.json is neither the window nor 
   } finally { r.restore(); }
   assert.deepEqual(await pending(f), names);
 });
+
+// S3 (efe16194, src/install-hold.mjs): an Owner pause that came during a reinstall's hold is never the "own, stale" hold the
+// self-pull, the broker and the interactive entry delete with a clean reinstall: it supersedes the hold, so the gates read someone
+// else's pause and refuse as before.
+test('S3: after an Owner pause the node\'s own install hold is no longer its own (ownInstallHold: true before, false after)', async t => {
+  const { ownInstallHold } = await import('../src/install-hold.mjs');
+  const f = await executorFixture(t);
+  const receipt = Buffer.from(JSON.stringify({ installedPackage: { version: 'g000036' } }) + '\n');
+  await fs.mkdir(path.join(f.root, 'upgrade'), { recursive: true });
+  await fs.writeFile(path.join(f.root, 'install', 'install-receipt.json'), receipt);
+  await fs.writeFile(path.join(f.root, 'upgrade', 'current.json'), JSON.stringify({ generation: 36, installReceiptSha256: sha256(receipt) }) + '\n');
+  await f.ledger.pause({ reason: HOLD, requestSha256: sha256(canonicalPause(HOLD)) });
+  assert.deepEqual(await ownInstallHold(f.root), { paused: true, own: true }, 'the fixture is g000036\'s own hold');
+
+  await f.drop(pauseOf(OWNER_STOP), 'requests');
+  assert.equal((await f.exec.tick()).state, 'PAUSED');
+  assert.deepEqual(await ownInstallHold(f.root), { paused: true, own: false }, 'the Owner pause is not the install\'s to delete');
+});
