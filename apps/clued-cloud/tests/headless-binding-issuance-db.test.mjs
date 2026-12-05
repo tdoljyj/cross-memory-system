@@ -234,6 +234,19 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     const markedRow = (await admin.query(`select effective_at,purpose from clued_private.binding_roles_v1
       where binding_id=$1 and role='ci-admission' and revoked_at is null`, [legacyId])).rows[0];
     assert.ok(markedRow.effective_at.getTime() > Date.now(), 'the marked row has not started yet');
+    // --- A node's connection is not rotated from this page (Task 77208505). ---
+    listed = await native('clued_headless_binding_list_v1', {});
+    const useOf = (id) => listed.bindings.find((b) => b.binding_id === id).node_use;
+    assert.equal(useOf(legacyId), 'ci');
+    assert.equal(useOf(result.binding_id), null);
+    assert.equal(await step1Error({ label: 'CI admission', days: 90, selected: readGlobal, replaces_binding_id: legacyId }),
+      'headless_binding_replace_target_node_connection');
+    // The hosted train executor's node row is the exception: its connection is still rotated here.
+    await admin.query(`insert into clued_private.ci_train_executor_v1(user_id,project_id,node_id)
+      select user_id,project_id,node_id from clued_private.ci_nodes_v1 where binding_id=$1
+      on conflict (user_id,project_id) do update set node_id=excluded.node_id`, [legacyId]);
+    listed = await native('clued_headless_binding_list_v1', {});
+    assert.equal(useOf(legacyId), null);
     // The new Binding must hold each moving role's scope.
     assert.equal(await step1Error({ label: 'CI admission', days: 90, replaces_binding_id: legacyId,
       selected: [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['audit'] }] }),

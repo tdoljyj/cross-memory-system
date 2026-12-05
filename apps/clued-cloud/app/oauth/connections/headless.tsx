@@ -19,6 +19,7 @@ type Source = { source_id: string; version: number; actions: string[] };
 type Override = { override_id: string; version: number };
 type Row = { binding_id: string; agent_name: string; vendor: string; kind: string; expires_at: string | null;
   created_at: string | null; version: number | null; grants: Grant[] | null; roles: string[]; replaced_by: string | null;
+  node_use?: string | null;
   scopes: string[] | null; active?: boolean; selection_format?: string; sources: Source[]; overrides: Override[] };
 type Pending = { confirmation_token: string; view_digest: string; view: Json };
 type Issued = { token: string; binding_id: string; expires_at: string; replaced: Json | null; heartbeat?: boolean };
@@ -51,6 +52,7 @@ const MESSAGES: Record<string, string> = {
   headless_binding_label_invalid: "名称需要 1 到 80 个字符，不能包含换行。",
   headless_binding_expiry_invalid: "有效期需要在 1 到 90 天之间。",
   headless_binding_replace_target_invalid: "要替换的令牌已撤销、已过期或不能替换，请刷新页面。",
+  headless_binding_replace_target_node_connection: "这是节点正在使用的连接，只能由节点自续期或换绑更换，不能在此轮换。",
   headless_binding_role_scope_missing: "被替换的令牌带有专用角色，新令牌需要保留对应权限（CI 准入要读取，发布门口要新增和修改）。",
   headless_binding_limit_reached: "有效的无头令牌已达 50 个，请先撤销不用的。",
   headless_binding_revoke_target_invalid: "这个令牌已撤销或不能在这里撤销，请刷新页面。",
@@ -118,6 +120,7 @@ function rows(value: unknown): Row[] {
     scopes: Array.isArray(item.scopes) && item.scopes.every(scope => typeof scope === 'string') ? [...item.scopes] : null,
     active: typeof item.active === 'boolean' ? item.active : undefined,
     replaced_by: typeof item.replaced_by === "string" ? item.replaced_by : null,
+    node_use: typeof item.node_use === "string" ? item.node_use : null,
     selection_format: typeof item.selection_format === "string" ? item.selection_format : undefined,
     sources: parseSources(item.sources, item.selection_format === 'sources_v1'), overrides: parseOverrides(item.overrides, item.selection_format === 'sources_v1') })) : [];
 }
@@ -437,10 +440,11 @@ export default function HeadlessBindings() {
             {secretsFor(row.roles).length > 0 && <div><dt>令牌存放在</dt><dd>{secretsFor(row.roles).join("；")}</dd></div>}
             {heartbeatOnly(row) && <div><dt>权限</dt><dd>{SCOPE_LABELS['ci:heartbeat']}</dd></div>}
             {row.grants && !heartbeatOnly(row) && <div><dt>权限</dt><dd>{authorizationDisplayOrder(row.grants).map(grant => `${resourceName(grant)}：${grant.actions.map(a => ACTIONS[a] ?? a).join("、")}`).join("；")}</dd></div>}
+            {row.node_use && <div><dt>更换方式</dt><dd>节点正在使用的连接，由节点自续期或 Owner 换绑更换，不能在此轮换。</dd></div>}
             <div><dt>连接编号</dt><dd>{row.binding_id}</dd></div>
           </dl>
           <div className="oauth-actions">
-            {!row.replaced_by && !heartbeatOnly(row) && replaces?.binding_id !== row.binding_id && <button className="oauth-secondary" type="button"
+            {!row.replaced_by && !row.node_use && !heartbeatOnly(row) && replaces?.binding_id !== row.binding_id && <button className="oauth-secondary" type="button"
               disabled={working || pending !== null || unavailable(row)} onClick={() => rotate(row)}>轮换为新令牌</button>}
             <button className="oauth-secondary" style={{ color: "#ffc5c5" }} type="button"
               disabled={working || pending !== null} onClick={() => void revoke(row)}>撤销</button>

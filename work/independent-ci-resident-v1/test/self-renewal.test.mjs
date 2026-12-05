@@ -623,6 +623,9 @@ test('独立审查的 Broker 行为回归', {skip:process.platform !== 'win32'},
   await t.test('升级连接也消费服务端窗口',()=>run('gateway-scenario','closed-window','upgrade'));
   await t.test('在途事务已替换时保留新事务',()=>run('changed-in-flight'));
   await t.test('待批必须提供有效请求编号和重试间隔',()=>run('bad-pending'));
+  await t.test('重装单次换新：待批保留意图，批准后再跑一次落下新连接',()=>run('reinstall-once','pending-then-commit'));
+  await t.test('重装单次换新：在班的连接不换',()=>run('reinstall-once','on-duty'));
+  await t.test('重装单次换新：未过期的连接不换',()=>run('reinstall-once','live'));
   // 审查 N1：任何拒绝应答的原码按网关同一形状 ^[A-Z_]{3,80}$ 透传；形状不符才压成 RENEW_GATEWAY_REFUSED。
   const wireCases=[[403,'RENEW_SOURCE_REQUIRED'],[429,'RENEW_RATE_LIMITED'],[409,'RENEW_DISCOVERY_AMBIGUOUS'],
     ...passedCodes.map(code=>[409,code]),[404,'RENEW_ROUTE_INVALID'],[400,'RENEW_TIME_INVALID'],
