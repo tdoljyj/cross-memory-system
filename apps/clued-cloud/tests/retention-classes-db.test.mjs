@@ -99,6 +99,48 @@ function retentionErrors(registry, { tables, rules }, today = shanghaiToday()) {
   return errors;
 }
 
+// Receipt operations must each be registered as trace or evidence, the trace set must equal the database list,
+// and receiptWriters (functions that write a non-literal operation name) may only name registered operations.
+function receiptRegistrationErrors(registry, { traceOperations, receiptLiterals }) {
+  const errors = [];
+  const ops = registry?.receiptOperations && typeof registry.receiptOperations === 'object' ? registry.receiptOperations : {};
+  const writers = registry?.receiptWriters && typeof registry.receiptWriters === 'object' ? registry.receiptWriters : {};
+  for (const [name, kind] of Object.entries(ops)) {
+    if (kind !== 'trace' && kind !== 'evidence') errors.push(`receiptOperations.${name}: must be trace or evidence`);
+  }
+  if (Array.isArray(traceOperations)) {
+    const trace = Object.entries(ops).filter(([, kind]) => kind === 'trace').map(([name]) => name).sort();
+    const expected = [...traceOperations].sort();
+    if (JSON.stringify(trace) !== JSON.stringify(expected)) {
+      errors.push(`receiptOperations: trace set ${JSON.stringify(trace)} != database list ${JSON.stringify(expected)}`);
+    }
+  } else {
+    errors.push('receiptOperations: the database trace list is unavailable');
+  }
+  for (const [fn, names] of Object.entries(writers)) {
+    if (!Array.isArray(names)) { errors.push(`receiptWriters.${fn}: must list operation names`); continue; }
+    for (const name of names) if (!(name in ops)) errors.push(`receiptWriters.${fn}: ${name} is not in receiptOperations`);
+  }
+  for (const literal of receiptLiterals ?? []) {
+    if (!(literal in ops)) errors.push(`receiptOperations: operation literal '${literal}' is not registered`);
+  }
+  return errors;
+}
+
+// Every operation-name literal passed to the two receipt writers must be registered. The `'ci_train_'||` and
+// `'work_claim_'||` concatenations contribute their prefixes, which are filtered out (no operation name ends in _).
+async function receiptOperationLiterals(migrationsDir) {
+  const re = /(?:ci_receipt_v1|work_claim_ci_receipt_v1)\([^']*?'([a-z][a-z0-9_]*)'/g;
+  const found = new Set();
+  for (const name of (await fs.readdir(migrationsDir)).filter((n) => n.endsWith('.sql'))) {
+    const src = await fs.readFile(path.join(migrationsDir, name), 'utf8');
+    for (const match of src.matchAll(re)) {
+      if (!match[1].endsWith('_')) found.add(match[1]);
+    }
+  }
+  return [...found].sort();
+}
+
 
 test('every table the migrations create declares its retention class', { timeout: 300000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-retention-classes-'));
@@ -126,6 +168,10 @@ test('every table the migrations create declares its retention class', { timeout
     const replayed = await inventory(db);
     assert.ok(replayed.tables.length > 200, `${replayed.tables.length} tables`);
     const registry = JSON.parse(await fs.readFile(REGISTRY, 'utf8'));
+    let traceOperations = null;
+    try { traceOperations = (await db.query('select clued_private.retention_receipt_trace_operations_v1() ops')).rows[0].ops; }
+    catch { traceOperations = null; }
+    const receiptLiterals = await receiptOperationLiterals(path.join(root, 'supabase/migrations'));
 
     await t.test('the committed declarations cover exactly the replayed tables', () => {
       assert.deepEqual(retentionErrors(registry, replayed), []);
@@ -218,11 +264,12 @@ test('every table the migrations create declares its retention class', { timeout
     // The declarations named by the design: the B1 tables, the receipts and the other undecided tables, and the third archive batch.
     await t.test('the tables the shrink design names carry its classes', () => {
       const classOf = (name) => registry.tables[name]?.class;
-      for (const name of ['public.clued_audit_receipts', 'clued_private.merge_measurement_events_v1',
+      for (const name of ['clued_private.merge_measurement_events_v1',
         'clued_private.work_claim_execution_admissions_v1', 'clued_private.ci_jobs_v1']) {
         assert.equal(classOf(name), 'pending', name);
         assert.equal(registry.tables[name].expiresOn, '2026-12-15', name);
       }
+      assert.deepEqual(registry.tables['public.clued_audit_receipts'], { class: 'rule', rule: 'retention_rule_audit_receipts_v1' });
       for (const name of ['public.clued_context_checkpoints', 'public.clued_context_events',
         'public.clued_checkpoint_event_absorptions', 'clued_private.search_text_v1']) assert.equal(classOf(name), 'canonical', name);
       // B1a and B1b merge before this change (design §12, B1a 与 B2 的衔接): their rules, which the replayed migrations create.
@@ -231,6 +278,25 @@ test('every table the migrations create declares its retention class', { timeout
       assert.deepEqual(registry.tables['clued_private.imprint_record_history_v1'], { class: 'rule', rule: 'retention_rule_imprint_history_v1' });
       for (const schema of ['mtpe_m0_test', 'mtpe_m0_work']) assert.ok(nonEmpty(registry.excludedSchemas[schema]), schema);
     });
+
+    await t.test('receipt operations are registered and the trace set equals the database list', () => {
+      assert.deepEqual(receiptRegistrationErrors(registry, { traceOperations, receiptLiterals }), []);
+    });
+
+    await t.test('a new operation literal written by a function is red until registered', () => {
+      const withNew = [...receiptLiterals, 'fixture_new_op'];
+      assert.ok(receiptRegistrationErrors(registry, { traceOperations, receiptLiterals: withNew })
+        .some((error) => error.includes('fixture_new_op')));
+      const declared = edited((r) => { r.receiptOperations = { ...(r.receiptOperations ?? {}), fixture_new_op: 'evidence' }; });
+      assert.deepEqual(receiptRegistrationErrors(declared, { traceOperations, receiptLiterals: withNew }), []);
+    });
+
+    await t.test('changing an evidence operation to trace without the database list is red', () => {
+      const mismatched = edited((r) => { r.receiptOperations = { ...(r.receiptOperations ?? {}), record_mutation: 'trace' }; });
+      assert.ok(receiptRegistrationErrors(mismatched, { traceOperations, receiptLiterals })
+        .some((error) => error.includes('trace set')));
+    });
+
     t.diagnostic(`replayed ${names.length} migrations; ${replayed.tables.length} tables`);
   } finally {
     await db?.end().catch(() => {});
