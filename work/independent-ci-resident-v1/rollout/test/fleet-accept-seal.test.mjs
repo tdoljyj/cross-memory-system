@@ -892,7 +892,7 @@ const legacyDeliveryFixture = replayLifecycleSource + replayContext + replayInst
 const isolatedDeliveryFixture = replayLifecycleSource + replayInventory + replayContext + replayInstall +
   "; receiptSha256=${quote(sha('new Windows receipt'))}} }";
 
-async function preparePreviousInterfaceReplay(t, deliveryFixture) {
+async function preparePreviousInterfaceReplay(t, deliveryFixture, replayed = isolatedDeliveryFixture) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-fixture-'));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -931,7 +931,7 @@ async function preparePreviousInterfaceReplay(t, deliveryFixture) {
     await mkdir(path.dirname(dependency), { recursive: true });
     await writeFile(dependency, '');
     inputs.verify();
-    assert.equal(await readFile(path.join(tree, named), 'utf8'), ${JSON.stringify(isolatedDeliveryFixture)});
+    assert.equal(await readFile(path.join(tree, named), 'utf8'), ${JSON.stringify(replayed)});
     assert.equal(await readFile(path.join(tree, '${outside}'), 'utf8'), 'previous');
     assert.deepEqual((await readdir(path.join(tree, '${migrations}'))).sort(), ['added.sql', 'existing.sql']);
     assert.equal(await readFile(path.join(tree, '${migrations}/existing.sql'), 'utf8'), 'select 3;');
@@ -963,6 +963,17 @@ test('上一包接口回放隔离盘点夹具并替换迁移，创建依赖后�
       assert.deepEqual(replay.files, [named]);
     });
   }
+});
+
+// 维护 RPC 夹具拆到 fleet-delivery-db-fixture.mjs 以后（2f404059），交付文件里四个锚点片段都不在：不打补丁，原样回放。
+test('上一包交付文件已无维护 RPC 夹具时原样回放', async t => {
+  const split = `import { reinstallThroughMaintenanceRpc } from './fleet-delivery-db-fixture.mjs';
+// 安装器门控用例在 fleet-installer-windows-db.test.mjs
+`;
+  const { named, run } = await preparePreviousInterfaceReplay(t, split, split);
+  const replay = await run().catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
+  assert.equal(replay.status, 'PASS');
+  assert.deepEqual(replay.files, [named]);
 });
 
 test('上一包交付夹具的注入位置不匹配时拒绝回放', async t => {
