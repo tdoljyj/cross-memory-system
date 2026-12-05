@@ -1101,16 +1101,6 @@
       "class": "ledger",
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
     },
-    "public.clued_p5_gateway_attempts": {
-      "class": "pending",
-      "owner": "规划：与回执保留设计（第 6 节）同批定",
-      "expiresOn": "2026-12-15"
-    },
-    "public.clued_p5_idempotency": {
-      "class": "pending",
-      "owner": "规划：与回执保留设计（第 6 节）同批定",
-      "expiresOn": "2026-12-15"
-    },
     "public.clued_p5_receipts": {
       "class": "ledger",
       "reason": "审计记录：只增，作为审计账本保留（谁在何时做了什么）"
