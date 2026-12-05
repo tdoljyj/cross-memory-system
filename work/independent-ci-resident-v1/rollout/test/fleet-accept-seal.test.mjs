@@ -1348,6 +1348,70 @@ test('开单派出结果不明：槽位带键无运行号时重派，派出 argv
   assert.ok(redispatched.length >= 1, '修后第二次运行必须重派');
   assert.deepEqual([...new Set(redispatched)], [slotKey], '重派沿用槽位里的那个键');
 });
+// PLAN-delivery-workflow-gh-transient-20261205 §4.1“403（非限流措辞）才是明确拒绝”：开单环里限流的 403 不是终局，
+// 不能当明确拒绝删掉槽位；只有不带限流措辞的 403 才删槽位并抛出（旧行为）。
+test('开单环限流 403 不当终局：槽位不删，下一次运行用同一键重派；不带限流措辞的 403 仍删槽位并抛出', async t => {
+  await t.test('限流 403：答 FLEET_ACCEPTANCE_NOT_OPENED，槽位保留', async () => {
+    const { run, deps } = await publishWorld(t);
+    const repository = fixtureKit().record.repository;
+    let throttled = true;
+    const dispatches = [];
+    const ghCommand = args => {
+      if (args[0] === 'workflow') {
+        dispatches.push(args);
+        if (throttled) return { status: 1, stdout: '', stderr: 'HTTP 403: You have exceeded a secondary rate limit.' };
+      }
+      if (args[0] === 'api' && /\/actions\/workflows\/[^/]+\/runs\?/.test(args[1])) {
+        return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }) };
+      }
+      if (args[0] === 'api' && args[1].includes('/actions/runs/')) {
+        return { status: 0, stdout: JSON.stringify({ id: Number(args[1].split('/').at(-1)),
+          path: '.github/workflows/clued-cloud-production-release.yml', repository: { full_name: repository },
+          head_repository: { full_name: repository }, head_branch: 'main', event: 'workflow_dispatch',
+          run_attempt: 1, status: 'in_progress', conclusion: null }) };
+      }
+      return deps.ghCommand(args);
+    };
+    const first = await run({ ghCommand }).then(r => r, e => e);
+    assert.equal(first?.status, 'FLEET_ACCEPTANCE_NOT_OPENED', `限流 403 不是明确拒绝：${first?.code ?? ''} ${first?.message ?? ''}`);
+    const written = dispatches.map(runKeyOf);
+    assert.ok(written.length >= 1, String(written.length));
+    const slotKey = written[0];
+    assert.ok(written.every(key => key === slotKey), 'one key within one open request: ' + JSON.stringify(written));
+    throttled = false;
+    const after = written.length;
+    const second = await run({ ghCommand }).then(r => r, e => e);
+    assert.ok(!second?.code, `第二次运行不该继续报错：${second?.code ?? ''} ${second?.message ?? ''}`);
+    const redispatched = dispatches.map(runKeyOf).slice(after);
+    assert.ok(redispatched.length >= 1, '槽位没删，第二次运行必须重派');
+    assert.deepEqual([...new Set(redispatched)], [slotKey], '限流的 403 没删槽位：重派沿用槽位里的那个键');
+  });
+  await t.test('不带限流措辞的 403：仍删槽位并抛出，下一次运行用新键', async () => {
+    const { run, deps } = await publishWorld(t);
+    const dispatches = [];
+    let refused = true;
+    const ghCommand = args => {
+      if (args[0] === 'workflow') {
+        dispatches.push(args);
+        if (refused) return { status: 1, stdout: '', stderr: 'HTTP 403: Resource not accessible by integration' };
+      }
+      if (args[0] === 'api' && /\/actions\/workflows\/[^/]+\/runs\?/.test(args[1])) {
+        return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }) };
+      }
+      return deps.ghCommand(args);
+    };
+    const error = await run({ ghCommand }).then(() => null, e => e);
+    assert.equal(error?.code, 'ACCEPT_DOOR_OPEN_FAILED');
+    assert.match(error.detail?.stderr ?? '', /HTTP 403/);
+    const written = dispatches.map(runKeyOf);
+    assert.equal(written.length, 1, '明确拒绝当拍即停：只派一次');
+    refused = false;
+    await run({ ghCommand }).then(() => null, e => e);
+    const later = dispatches.map(runKeyOf).slice(1);
+    assert.ok(later.length >= 1, '第二次运行必须重派');
+    assert.ok(!later.includes(written[0]), '明确拒绝删掉了槽位：第二次运行不得沿用旧键');
+  });
+});
 test('交付工作流：读回包日志首次瞬时失败，在同一时限内重读', async () => {
   const candidate = workflowCandidate();
   const stub = workflowGh({ logs: [{ status: 1, stdout: '', stderr: 'unexpected EOF' }] });
