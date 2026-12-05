@@ -633,6 +633,8 @@ if ($CompanionResume -or $StaleResume) {
         $listed = Read-Sha256Sums ([IO.File]::ReadAllText((Join-Path $from 'SHA256SUMS')))
         $listed["$tag.first-install-kit.json"] = Sha256File (Join-Path $from "$tag.first-install-kit.json")
         $fromFiles = @(Get-ChildItem -LiteralPath $from -File -Force).Count
+        $assetNames = @(Get-ChildItem -LiteralPath $from -File -Force | ForEach-Object { $_.Name })
+        [IO.File]::WriteAllText((Join-Path $from 'notes.txt'), 'not an asset')
         $probeFile = Join-Path $root 'broker\renew-ci.json'
         $recoveryRoot = Join-Path $FleetDebugRoot 'recovery'
         # The server's view as a healthy sole node shows it (connection self and fleet_maintenance status, read when asked);
@@ -695,7 +697,7 @@ if ($CompanionResume -or $StaleResume) {
         function Invoke-FixtureGenerate([bool]$consent) {
           $kept = $FleetResources.journalRoot
           $FleetResources.journalRoot = $Work
-          try { New-FleetStaleReinstallApproval $from (Join-Path $from "$tag.bootstrap.ps1") $sid $consent $listed 'fixture-node.exe' 'fixture-tool.mjs' }
+          try { New-FleetStaleReinstallApproval $from (Join-Path $from "$tag.bootstrap.ps1") $sid $consent $listed 'fixture-node.exe' 'fixture-tool.mjs' $assetNames }
           finally { $FleetResources.journalRoot = $kept }
         }
         function Get-FixtureRefusal([scriptblock]$run) {
@@ -943,7 +945,8 @@ if ($CompanionResume -or $StaleResume) {
         Assert-Test ($newOp -cmatch '^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -and
           $newOp -ceq (Get-FleetStaleReinstallOperationId $operation $nodeId $binding 1 $previousOp $nextGrant) -and $made.approval -ceq $approvalFile -and
           $made.assets -ceq $assets -and $made.bootstrap -ceq (Join-Path $assets "$tag.bootstrap.ps1") -and
-          $script:copies -eq $fromFiles -and @(Get-ChildItem -LiteralPath $assets -File -Force).Count -eq $fromFiles) 'G3_GENERATED_LAYOUT'
+          $script:copies -eq $fromFiles -and @(Get-ChildItem -LiteralPath $assets -File -Force).Count -eq $fromFiles -and
+          -not [IO.File]::Exists((Join-Path $assets 'notes.txt'))) 'G3_GENERATED_LAYOUT'
         $written = (Read-FleetRecoveryEvidence $approvalFile 16384).value
         $served = $script:live.fleetTarget
         Assert-Test ($written.nodeId -ceq $nodeId -and $written.bindingId -ceq $binding -and $written.bindingGeneration -eq 1 -and
