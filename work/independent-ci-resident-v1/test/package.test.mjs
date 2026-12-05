@@ -64,7 +64,8 @@ test('the install package is assembled create-only, pins every file and binds po
     assert.match(f.target, shape, 'every target fits the install script allow-list');
   }
   assert.ok(pkg.files.some(f => f.target.endsWith('\\windows\\rearm-resident.ps1')), 'elevated scripts are installed into the admin-only copy');
-  assert.ok(pkg.files.some(f => f.target === ['resident', r.residentManifestSha256, 'src', 'executor.mjs'].join('\\')));
+  // PR-A (task 53326f79): executor.mjs went with the old road; the package still carries every module the slimmed resident has.
+  assert.ok(pkg.files.some(f => f.target === ['resident', r.residentManifestSha256, 'src', 'pause-store.mjs'].join('\\')));
   for (const parts of [['src', 'wsl-client.mjs'], ['windows', 'wsl-client.ps1']]) {
     assert.ok(pkg.files.some(f => f.target === ['resident', r.residentManifestSha256, ...parts].join('\\')), 'the runtime and its WSL trust validator belong to the same pinned generation');
   }

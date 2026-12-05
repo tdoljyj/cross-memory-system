@@ -10,32 +10,17 @@ import { once } from 'node:events';
 import { STATUS_CONTRACT, StatusBoard, StatusFile, parseStatus, readStatus, startStatusTimer } from '../src/status.mjs';
 import { HEAD, executorFixture, fakeEngine, rawPolicy, tempRoot, triggerBytes } from './helpers.mjs';
 
-test('generation16 status distinguishes limited readiness, pending full and continuation accounting', () => {
-  const board = new StatusBoard({ clock: () => Date.parse('2026-11-06T13:00:00Z') });
-  const read = train => {
-    board.update({ train });
-    return parseStatus(Buffer.from(JSON.stringify(board.snapshot()))).train;
-  };
-  assert.deepEqual(read({ enabled: 'on', last: null, frontReadyMode: 'strict-coverage', fullPending: true,
-    backgroundAllPending: true, maintenanceExtraUsed: 29, maintenanceExtraLimit: 56 }),
-  { enabled: 'on', last: null, frontReadyMode: 'strict-coverage', fullPending: true,
-    backgroundAllPending: true, maintenanceExtraUsed: 29, maintenanceExtraLimit: 56 });
-  assert.deepEqual(read({ enabled: 'on', last: null }), { enabled: 'on', last: null }, 'older snapshots keep their exact shape');
-  assert.deepEqual(read({ enabled: 'on', last: null, frontReadyMode: 'green', fullPending: 'false',
-    backgroundAllPending: 1, maintenanceExtraUsed: -1, maintenanceExtraLimit: 201 }), { enabled: 'on', last: null });
-  assert.equal(read({ enabled: 'on', last: null, frontReadyMode: 'full-sweep', fullPending: false }).fullPending, false);
-  assert.equal(read({ enabled: 'on', last: null, frontReadyMode: 'strict-current-front', fullPending: true }).frontReadyMode, 'strict-current-front');
-  // DESIGN §65: the policy's sweep mode (the companion's backstop reads it) and the strict-permanent ready mode; anything else is dropped.
-  assert.deepEqual(read({ enabled: 'on', last: null, frontReadyMode: 'strict-permanent', fullPending: false, sweepMode: 'audit' }),
-    { enabled: 'on', last: null, frontReadyMode: 'strict-permanent', fullPending: false, sweepMode: 'audit' });
-  for (const v of ['gate', 'off']) assert.equal(read({ enabled: 'on', last: null, sweepMode: v }).sweepMode, v);
-  for (const v of ['full', 1, null]) assert.equal(Object.hasOwn(read({ enabled: 'on', last: null, sweepMode: v }), 'sweepMode'), false, String(v));
-});
+// PR-A (task 53326f79, plan S8 癸′-2 2.1): the generation-16 train view (front readiness, full pending, background pending, the
+// maintenance extra counters) belonged to the merge train, which the slimmed resident no longer runs. The fields are gone with it,
+// so the case that pinned them is deleted; what the server still reads (train.enabled and the last run) is covered by the frozen
+// channel's own test (old-path-freeze-plane.test.mjs).
 
 test('C2 status carries observations without promoting held to ACTIVE or altering existing mode', () => {
   const b = new StatusBoard({ clock: () => Date.parse('2026-10-25T00:00:00Z') });
   const probe = { at: '2026-10-25T00:00:00.000Z', result: 'held', failures: 0, failingSince: null };
-  b.setRoleProbe('fixture-node', probe); assert.equal(b.content.node.mode, 'UNCERTAIN');
+  // PR-A (task 53326f79): the role probe went with the old road; the slimmed board reports STANDBY and never promotes an
+  // observation into a mode of its own.
+  b.setRoleProbe('fixture-node', probe); assert.equal(b.content.node.mode, 'STANDBY');
   b.update({ node: { name: 'fixture-node', mode: 'STANDBY', probe: null } }); b.setRoleProbe('fixture-node', probe);
   const parsed = parseStatus(Buffer.from(JSON.stringify(b.snapshot())));
   assert.equal(parsed.node.mode, 'STANDBY'); assert.equal(parsed.node.probe.result, 'held');
@@ -46,7 +31,10 @@ test('C3 status /6: node carries name, source, mode and probe; setNode keeps the
   const b = new StatusBoard({ clock: () => Date.parse('2026-10-29T00:00:00Z') });
   const probe = { at: '2026-10-29T00:00:00.000Z', result: 'not-held', failures: 0, failingSince: null };
   assert.equal(b.setNode('fixture-node', 'ab'.repeat(32), 'UNCERTAIN'), true);
-  assert.deepEqual(b.content.node, { name: 'fixture-node', source: 'abababababab', mode: 'UNCERTAIN', probe: null });
+  // PR-A (task 53326f79): the slimmed board writes node.probe.at once at start-up (the frozen upgrader reads it, machine.mjs:389),
+  // so a fresh board carries that probe rather than null.
+  assert.deepEqual(b.content.node, { name: 'fixture-node', source: 'abababababab', mode: 'UNCERTAIN',
+    probe: { at: Date.parse('2026-10-29T00:00:00Z'), result: 'not-held', failures: 0, failingSince: null } });
   b.setRoleProbe('fixture-node', probe);
   assert.equal(b.setNode('fixture-node', 'ab'.repeat(32), 'STANDBY'), true);
   assert.deepEqual(b.content.node, { name: 'fixture-node', source: 'abababababab', mode: 'STANDBY', probe }, 'the probe stays through a mode change');
@@ -134,38 +122,10 @@ test('the timer rewrites writtenAt even when nothing changed (a 45-minute stage 
   assert.equal(await broken.flush(), false);
 });
 
-test('the executor reports its batch in flight, recent outcomes, pending triggers, limits and HALT into the board', async t => {
-  let now = Date.parse('2026-10-20T12:00:00Z');
-  const status = new StatusBoard({ clock: () => now });
-  const seen = [];
-  const engine = fakeEngine();
-  const base = engine.runStage;
-  engine.runStage = async (batch, stage, o) => { seen.push([stage.number, status.content.current?.stage, status.content.current?.pr]); return base(batch, stage, o); };
-  const f = await executorFixture(t, { engine, status, policy: rawPolicy({ limits: { ...rawPolicy().limits, maxBatchesPer24h: 1 } }) });
-  await f.drop(triggerBytes());
-  assert.equal((await f.exec.tick()).state, 'COMPLETED');
-  assert.deepEqual(seen.map(([n, s, pr]) => [n === s, pr]), seen.map(() => [true, 884]), 'the board names the stage that runs');
-  assert.equal(status.content.current, null);
-  assert.deepEqual([status.content.recent[0].pr, status.content.recent[0].outcome], [884, 'COMPLETED']);
-  assert.equal(status.content.backfill.complete, true);
-  assert.equal(status.content.executor.state, 'COMPLETED');
-  // the same head in another PR is ignored, and shows so (its own PR's row has already seen it)
-  await f.drop(triggerBytes({ pr: 885 }));
-  const ignored = await f.exec.tick();
-  assert.equal(ignored.reason, 'HEAD_ALREADY_EXECUTED_NO_RETRY', JSON.stringify(ignored));
-  assert.deepEqual([status.content.recent[0].pr, status.content.recent[0].outcome, status.content.recent[0].code], [885, 'IGNORED', 'HEAD_ALREADY_EXECUTED_NO_RETRY']);
-  // the next head waits for the daily limit: pending, with its reason
-  await f.drop(triggerBytes({ pr: 900, headSha: '4'.repeat(40) }));
-  assert.equal((await f.exec.tick()).reason, 'DAILY_BATCH_LIMIT');
-  assert.deepEqual(status.content.pending.filter(p => p.state === 'QUEUED').map(p => [p.pr, p.position]), [[900, 1]]);
-  assert.equal(status.content.queue.generation, f.queue.generation);
-  assert.deepEqual([status.content.limits.batches24h, status.content.limits.maxBatches], [1, 1]);
-  assert.deepEqual([status.content.executor.state, status.content.executor.reason], ['DEFERRED', 'DAILY_BATCH_LIMIT']);
-  // a HALT shows with its code
-  await f.ledger.halt('ROLE_ALREADY_PUBLISHED_ON_HEAD', {});
-  await f.exec.tick();
-  assert.deepEqual([status.content.executor.state, status.content.halt.code], ['HALTED', 'ROLE_ALREADY_PUBLISHED_ON_HEAD']);
-});
+// PR-A (task 53326f79, plan S8 癸′-2 2.1): the case that drove the executor's batch into the board (its stage, its recent outcomes,
+// the queue generation, the HALT latch and the daily limit) went with the executor; helpers.mjs no longer builds that fixture and the
+// slimmed board opens no batch. The status fields the server still reads are covered by old-path-heartbeat.test.mjs and the frozen
+// channel's freeze-plane test.
 
 test('外部只读句柄导致的状态陈旧可见，释放后恢复；短暂争用同轮完成', { skip: process.platform !== 'win32' }, async t => {
   const root = await tempRoot(t), state = path.join(root, 'state'), name = path.join(state, 'status.json');
