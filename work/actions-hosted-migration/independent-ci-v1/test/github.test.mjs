@@ -490,13 +490,13 @@ test('a 5xx to a POST that is a read (the installation-token mint) is sent again
 // PR-B (PLAN-ji2-gaps-20261201 §1): the train reads S runs as the executor App the caller passed, supports retried attempts
 // and returns the run's status/attempt/triggering actor for the recovery row. Before the fix these are train_run_unconfirmed.
 const TRAIN_WORKFLOW = '.github/workflows/clued-required-tests.yml';
-function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, stagingAttempt = 1 } = {}) {
+function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, stagingAttempt = 1, headBranch = 'clued-train/staging' } = {}) {
   const calls = [];
   const actionsRequest = async (route) => {
     calls.push(route);
     const parsed = new URL(route, 'https://api.github.com');
     if (parsed.pathname === '/actions/runs/11') {
-      return { id: 11, run_attempt: runAttempt, head_sha: HEAD, event: 'push', head_branch: 'clued-train/staging',
+      return { id: 11, run_attempt: runAttempt, head_sha: HEAD, event: 'push', head_branch: headBranch,
         path: TRAIN_WORKFLOW, status: 'completed', actor: { login: actorLogin ?? 'clued-ci-checks-turing-20261018[bot]', id: 337003645 },
         triggering_actor: { id: runAttempt >= 2 ? 41898282 : 337003645 } };
     }
@@ -506,7 +506,7 @@ function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, staging
     }
     if (parsed.pathname === '/actions/workflows/clued-required-tests.yml/runs') {
       return { total_count: 1, workflow_runs: [{ id: 11, run_attempt: stagingAttempt, head_sha: HEAD, path: TRAIN_WORKFLOW,
-        event: 'push', head_branch: 'clued-train/staging' }] };
+        event: 'push', head_branch: headBranch }] };
     }
     throw new Error(`unexpected actions route ${route}`);
   };
@@ -534,6 +534,29 @@ test('readTrainRun still refuses an S run whose actor is not the caller the port
 test('readTrainStagingRun accepts a retried run attempt', async () => {
   const { port } = actionsTrainPort({ stagingAttempt: 2 });
   assert.equal(await port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11);
+});
+
+// Hosted fallback (PLAN-train-hosted-fallback-20261205 2.3): a batch whose S went to clued-train/staging-hosted reads and confirms its
+// run on that branch; any other branch is still refused. Before the fix the hosted run is train_run_unconfirmed.
+test('readTrainRun accepts a run on clued-train/staging-hosted and refuses clued-train/other', async () => {
+  const hosted = actionsTrainPort({ headBranch: 'clued-train/staging-hosted' });
+  assert.equal((await hosted.port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW })).runAttempt, 2);
+  const other = actionsTrainPort({ headBranch: 'clued-train/other' });
+  await assert.rejects(other.port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW }),
+    { code: 'train_run_unconfirmed' });
+});
+
+test('readTrainStagingRun reads the branch it is given, only the two train branches, and confirms the run is on it', async () => {
+  const hosted = actionsTrainPort({ headBranch: 'clued-train/staging-hosted' });
+  assert.equal(await hosted.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW, branch: 'clued-train/staging-hosted' }), 11);
+  assert.equal(new URL(hosted.calls.at(-1), 'https://api.github.com').searchParams.get('branch'), 'clued-train/staging-hosted');
+  await assert.rejects(hosted.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), { code: 'train_run_unconfirmed' },
+    'no branch is clued-train/staging: a staging-hosted run does not answer for it');
+  await assert.rejects(hosted.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW, branch: 'clued-train/other' }),
+    { code: 'invalid_train_run' });
+  const staging = actionsTrainPort();
+  assert.equal(await staging.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11);
+  assert.equal(new URL(staging.calls.at(-1), 'https://api.github.com').searchParams.get('branch'), 'clued-train/staging');
 });
 
 // 辛③ 名单隐藏那一支（readRuleBypass）：GitHub 只给能编辑规则集的调用者看 bypass 名单，隐藏时 current_user_can_bypass
@@ -604,7 +627,7 @@ test('H-a 带条件列表空转滞后时，从该 head 的检查运行找到运�
   const result = await port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW], checks });
   assert.ok(result.runs[BOARDING_WORKFLOW], '运行是通过它的检查运行找到的');
   assert.equal(result.runs[BOARDING_WORKFLOW].runNumber, 3);
-  assert.deepEqual(result.runs[BOARDING_WORKFLOW].jobs, [{ name: 'gitleaks', status: 'completed', conclusion: 'success' }]);
+  assert.deepEqual(result.runs[BOARDING_WORKFLOW].jobs, [{ name: 'gitleaks', status: 'completed', conclusion: 'success', id: null, url: null }]);
   assert.equal(calls.filter(route => route.includes('check-runs') || route === '/actions/runs/8').length, 0,
     '检查运行由调用方传入，不另读；别的 App 的检查运行不算');
 });
@@ -620,7 +643,7 @@ test('H-b 两路都有时取 run_number 大的；别的工作流的运行不收'
     { app: { id: 15368 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/11/job/73` }];
   const result = await port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW], checks });
   assert.equal(result.runs[BOARDING_WORKFLOW].runNumber, 5, '取两路里 run_number 大的那个');
-  assert.deepEqual(result.runs[BOARDING_WORKFLOW].jobs, [{ name: 'gitleaks', status: 'completed', conclusion: 'success' }]);
+  assert.deepEqual(result.runs[BOARDING_WORKFLOW].jobs, [{ name: 'gitleaks', status: 'completed', conclusion: 'success', id: null, url: null }]);
 });
 
 test('H-c 单个运行 404 就跳过，结果与只有列表时相同', async () => {
@@ -632,6 +655,27 @@ test('H-c 单个运行 404 就跳过，结果与只有列表时相同', async ()
   const b = await headJobsPort(gone).port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW],
     checks: [{ app: { id: 15368 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/9/job/72` }] });
   assert.deepEqual(b, a, '404 的运行被跳过，答案与只有列表时一致');
+});
+
+// T6（任务 caa4e357，D:/w/tmp/PLAN-gate-red-train-verdict-20261204.md §2.1 第 1 行）：readHeadWorkflowJobs 带回运行标识
+// （runId、runAttempt）与作业标识（id、html_url → url），上车门判红时把红的运行与作业带回列车状态检查。修前红：运行没有
+// runId / runAttempt，作业没有 id / url。已有字段与顺序不动。
+test('T6 readHeadWorkflowJobs 带回 runId、runAttempt 与作业 id、url', async () => {
+  const jobUrl = `https://github.com/${REPO}/actions/runs/7/attempts/2/job/71`;
+  const { port } = headJobsPort({
+    listRuns: [runRow(7, 3, { run_attempt: 2 })],
+    jobs: { 7: { total_count: 1, jobs: [{ run_id: 7, name: 'affected-tests', status: 'completed', conclusion: 'failure',
+      id: 71, html_url: jobUrl }] } },
+  });
+  const result = await port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW] });
+  const run = result.runs[BOARDING_WORKFLOW];
+  assert.deepEqual([run.event, run.runNumber], ['pull_request', 3], '已有字段与顺序不动');
+  assert.deepEqual([run.runId, run.runAttempt], [7, 2]);
+  assert.deepEqual(run.jobs, [{ name: 'affected-tests', status: 'completed', conclusion: 'failure', id: 71, url: jobUrl }]);
+  const bare = await headJobsPort({ listRuns: [runRow(5, 2)], jobs: { 5: { total_count: 1, jobs: [jobRow(5, 'gitleaks', 'success')] } } })
+    .port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW] });
+  assert.deepEqual(bare.runs[BOARDING_WORKFLOW].jobs, [{ name: 'gitleaks', status: 'completed', conclusion: 'success', id: null, url: null }],
+    '作业没带 id / html_url 时补 null');
 });
 
 // 块 V1（任务 ab7ceb75，PLAN-train-verdict-on-pr-20261203 §2.1）：列车状态检查 kooyumi-train-status 的端口。按 external_id（PR 号＋head）

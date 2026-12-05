@@ -8,6 +8,8 @@ const READ_REQUEST_NO_RETRY = Symbol.for('clued-read-request-no-retry');
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const TRAIN_WORKFLOWS = new Set(['.github/workflows/clued-required-tests.yml', '.github/workflows/clued-required-tests-windows.yml']);
+// 列车的两条暂存分支（PLAN-train-hosted-fallback-20261205 2.3）：节点那条与托管兜底那条；S 上的必需运行只认这两条上的推送。
+const TRAIN_BRANCHES = new Set(['clued-train/staging', 'clued-train/staging-hosted']);
 const positive = value => Number.isSafeInteger(value) && value > 0;
 const sha = /^[a-f0-9]{40}$/;
 const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -498,14 +500,16 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       return { complete: true, pr: job.pr, headSha: job.headSha, baseSha: job.baseSha, paths: [...packet.paths] };
     },
     async readChecks(headSha) { return inventory(headSha); },
-    async readTrainStagingRun({ testSha, workflow }) {
-      if (!sha.test(testSha) || !TRAIN_WORKFLOWS.has(workflow)) fail('invalid_train_run');
-      const query = new URLSearchParams({ head_sha: testSha, event: 'push', branch: 'clued-train/staging', per_page: '2' });
+    // 托管兜底（PLAN-train-hosted-fallback-20261205 2.3）：branch 是这批的暂存分支（clued-train/staging 或 clued-train/staging-hosted，
+    // 缺省前者），按它查、按它核；别的分支拒。
+    async readTrainStagingRun({ testSha, workflow, branch = 'clued-train/staging' }) {
+      if (!sha.test(testSha) || !TRAIN_WORKFLOWS.has(workflow) || !TRAIN_BRANCHES.has(branch)) fail('invalid_train_run');
+      const query = new URLSearchParams({ head_sha: testSha, event: 'push', branch, per_page: '2' });
       const list = await actionsRead('/actions/workflows/' + workflow.split('/').at(-1) + '/runs?' + query);
       if (list?.total_count !== 1 || list.workflow_runs?.length !== 1) fail('train_run_unconfirmed');
       const run = list.workflow_runs[0];
       if (run.head_sha !== testSha || run.path !== workflow || !positive(run.id) || ![1, 2, 3].includes(run.run_attempt)
-        || run.event !== 'push' || run.head_branch !== 'clued-train/staging') fail('train_run_unconfirmed');
+        || run.event !== 'push' || run.head_branch !== branch) fail('train_run_unconfirmed');
       return run.id;
     },
     async readTrainRun({ runId, attempt, testSha, workflow }) {
@@ -514,7 +518,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       const route = '/actions/runs/' + runId;
       const current = await actionsRead(route);
       if (current?.id !== runId || current.run_attempt !== attempt || current.head_sha !== testSha
-        || current.event !== 'push' || current.head_branch !== 'clued-train/staging' || current.path !== workflow
+        || current.event !== 'push' || !TRAIN_BRANCHES.has(current.head_branch) || current.path !== workflow
         || current.actor?.login !== trainActorLogin) fail('train_run_unconfirmed');
       const body = await actionsRead(route + '/attempts/' + attempt + '/jobs?per_page=100');
       if (!Array.isArray(body?.jobs) || body.total_count !== body.jobs.length || body.jobs.length >= 100)
@@ -595,9 +599,9 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
         if (!latest) { runs[workflow] = null; continue; }
         const body = await actionsRead(`/actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs?per_page=100`);
         if (!Array.isArray(body?.jobs) || body.total_count !== body.jobs.length) fail('head_workflow_jobs_unconfirmed');
-        runs[workflow] = { event: latest.event, runNumber: latest.run_number, jobs: body.jobs
+        runs[workflow] = { event: latest.event, runNumber: latest.run_number, runId: latest.id, runAttempt: latest.run_attempt, jobs: body.jobs
           .filter(job => job?.run_id === latest.id && typeof job.name === 'string')
-          .map(job => ({ name: job.name, status: job.status, conclusion: job.conclusion ?? null })) };
+          .map(job => ({ name: job.name, status: job.status, conclusion: job.conclusion ?? null, id: job.id ?? null, url: job.html_url ?? null })) };
       }
       return { complete: true, runs };
     },

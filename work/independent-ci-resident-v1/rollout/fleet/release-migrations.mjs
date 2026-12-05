@@ -54,7 +54,7 @@ const probes = {
       and ${bodyContains('declare fresh jsonb:=clued_private.fleet_delivery_registry_v1(c);')}
       and ${bodyContains("if token is null or token is distinct from fresh->>'snapshotToken' then")}`)}
     and ${procedure('fleet_accept_door_v1(jsonb)', 'jsonb', `p.prosecdef
-      and ${bodyContains("k not in ('action','resources','run_id','run_attempt','delivery')")}
+      and ${bodyContains("k not in ('action','resources','run_id','run_attempt'")}
       and ${bodyContains(acceptanceGuard)}`)}`,
   pendingDelivery: `${procedure('fleet_node_target_v1(uuid,uuid)', 'jsonb', `p.provolatile = 's'
       and (${bodyContains("n.revoked_at is null and " + pendingStates)}
@@ -137,6 +137,38 @@ const probes = {
     and exists (select 1 from pg_class c
       where c.oid = to_regclass('clued_private.ci_train_batches_v2_open_child_target') and c.relkind = 'i')
     and ${procedure('ci_train_batch_view_v2(clued_private.ci_train_batches_v2)', 'jsonb', bodyContains("'checksStartedAt',batch.checks_started_at"))}`,
+  // Package-node lists leave the hosted executor out: the recipient rows skip it, and the accept answer and revoke preview read those rows.
+  packageNodesExcludeExecutor: `${procedure('fleet_delivery_recipient_rows_v1(uuid)', 'record', bodyContains('where n.user_id=p_owner and not clued_private.ci_train_is_executor_v1(n.node_id)'), true)}
+    and ${procedure('fleet_accept_answer_v1(uuid,uuid,text)', 'jsonb', `p.prosecdef
+      and ${bodyContains("from clued_private.fleet_delivery_recipient_rows_v1(p_user) rcp")}`)}
+    and ${procedure('fleet_revoke_preview_v1(uuid,uuid)', 'text', bodyContains("from clued_private.fleet_delivery_recipient_rows_v1(u) n"))}`,
+  // Batch round: the round column, the routine finding the first batch key no invalidated batch holds, the key taking
+  // round past 1, the view carrying it out, and the batch command and parallel bisect building batches through it.
+  trainBatchRound: `${relation('ci_train_batches_v2', { round: 'integer' })}
+    and ${procedure('ci_train_batch_round_v1(clued_private.ci_train_batches_v2)', 'jsonb', `p.provolatile = 's' and not p.prosecdef
+      and ${bodyContains('candidate.round:=candidate.round+1;')}`)}
+    and ${procedure('ci_train_batch_key_v2(clued_private.ci_train_batches_v2)', 'text',
+    bodyContains("||case when coalesce(batch.round,1)>1 then jsonb_build_array(batch.round) else '[]'::jsonb end)"))}
+    and ${procedure('ci_train_batch_view_v2(clued_private.ci_train_batches_v2)', 'jsonb', bodyContains("'round',batch.round,'checksStartedAt',batch.checks_started_at"))}
+    and ${procedure('ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)', 'jsonb',
+    `${bodyContains('batch_round:=clued_private.ci_train_batch_round_v1(candidate);')}
+      and ${bodyContains('candidate.receipt_id,candidate.round);')}`)}
+    and ${procedure('ci_train_batch_bisect_parallel_v1(clued_private.ci_nodes_v1,clued_private.ci_train_batches_v2,bigint,text,text,timestamptz,timestamptz,text,jsonb)', 'jsonb',
+    `${bodyContains('first_round:=clued_private.ci_train_batch_round_v1(first);')}
+      and ${bodyContains('second_round:=clued_private.ci_train_batch_round_v1(second);')}`)}`,
+  // The merge queue's fleet list takes each node's generation from the package decision, fleet_node_package_v1.
+  trainFleetPackage: procedure('ci_train_fleet_v1(uuid,uuid)', 'jsonb', `p.provolatile = 's' and p.prosecdef
+    and ${bodyContains("clued_private.fleet_node_package_v1(n.user_id,n.node_id)->>'version'")}`),
+  // The registry snapshot's node rows say whether each node's resident has reported and which package it holds, outside the snapshot token.
+  deliveryResidentRows: `${procedure('fleet_delivery_resident_rows_v1(uuid,jsonb)', 'jsonb', "p.provolatile = 's' and not p.prosecdef")}
+    and ${procedure('fleet_delivery_registry_v1(jsonb)', 'jsonb', `p.provolatile = 's' and ${callerCanExecute}
+      and ${bodyContains("'nodes',clued_private.fleet_delivery_resident_rows_v1(identity.user_id,recipients),")}`)}`,
+  // The accept door takes the main commit into the request it opened or found, and the same request answers
+  // anonymously through clued_fleet_accept_notice_v1 for the Owner's notice.
+  ownerRequestNotify: `${procedure('fleet_accept_door_v1(jsonb)', 'jsonb', `p.prosecdef and ${callerCanExecute}
+      and ${bodyContains("or (p_input ? 'commit' and (jsonb_typeof(p_input->'commit') is distinct from 'string'")}
+      and ${bodyContains("set subject=jsonb_build_object('commit',p_input->>'commit')")}`)}
+    and to_regprocedure('public.clued_fleet_accept_notice_v1(text)') is not null`,
   // Targeted-test admissions: the row table, the issuing rule read from the node registration, and the connection's entry.
   targetedAdmission: `${relation('ci_targeted_admissions_v1', { admission_id: 'uuid', user_id: 'uuid', project_id: 'uuid', node_id: 'uuid',
     binding_id: 'uuid', repository_id: 'bigint', repository_name: 'text', head_sha: 'text', issued_at: 'timestamptz' })}

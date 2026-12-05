@@ -122,6 +122,40 @@ jobs:
             Write-Output "warmed $target from $source ($((Get-Item -LiteralPath $target).Length) bytes)"
           } catch { Write-Output "::notice title=PowerShell analysis cache not warmed::$($_.Exception.Message)" }
           exit 0
+      # Task 242c07a6: clued-boarding.yml affected-part-windows' two dependency steps, for the dispatched suite. A suite that
+      # needs an application's dependencies (SUITE_APP_DEPENDENCIES; on Windows fleet-contract, apps/clued-cloud) gets them
+      # installed by the one entry ci-deps.mjs and the marker set; any other suite installs nothing. The suite comes from
+      # the environment, never from the expression text; the run step below still refuses a name that is not a suite id.
+      # hosted-required.test.mjs holds every job that runs a suite named at run time to these steps.
+      - name: Select the application dependencies the affected suites need
+        id: select
+        shell: bash
+        working-directory: candidate
+        env:
+          SUITE: ${{ inputs.suite }}
+        run: |
+          set -euo pipefail
+          node --input-type=module -e '
+            const { pathToFileURL } = await import("node:url");
+            const { appDependencies } = await import(pathToFileURL(process.cwd() + "/scripts/ci/ci-required-selection.mjs").href);
+            console.log("app_deps=" + JSON.stringify(appDependencies([process.env.SUITE])));
+          ' >> "$GITHUB_OUTPUT"
+      - name: Install the application dependencies the affected suites need
+        shell: bash
+        working-directory: candidate
+        env:
+          APP_DEPS: ${{ steps.select.outputs.app_deps }}
+        run: |
+          set -euo pipefail
+          apps=$(node -e 'for (const a of JSON.parse(process.env.APP_DEPS || "[]")) console.log(a)')
+          if [ -z "$apps" ]; then
+            echo "No selected suite needs application dependencies; nothing installed."
+            exit 0
+          fi
+          for app in $apps; do
+            node scripts/ci/ci-deps.mjs install "$app"
+          done
+          echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       - name: Run the named files
         shell: powershell
         working-directory: candidate

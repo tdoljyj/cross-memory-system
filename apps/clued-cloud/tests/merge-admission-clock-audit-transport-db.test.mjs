@@ -83,7 +83,11 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Prior pin (D1 before merging #1173): ef2ce85811741d2220e000d84302549628b768ef1f2b9f3c4752dead1d18b5a3.
   // The renewal route's gateway fetch now passes redirect "manual" (workerd does not implement "error"; Task 942adbdb).
   // Prior pin (before that one-literal change): dbecf6920f7d592abe0751c8e11da1fcd2108368bd92412a1341b46a1b0ed0e3.
-  assert.equal(hash(workerSource),'2087d718c3f9cc99e854a97e80f2e5e2dfd9b515b2e5065579c477b95c83b594');
+  // Record list paging (Task e712defa) adds RECORD_LIST_INPUT_REJECTIONS, mapping list refusals to tool errors.
+  // Prior pin (before the paging refusals): 2087d718c3f9cc99e854a97e80f2e5e2dfd9b515b2e5065579c477b95c83b594.
+  // The hosted CI identity door (Task 73ec65dd) adds one import and one fixed route line.
+  // Prior pin (before that route): 292feb134629d97f441d7a6f337c18c79965a7803e998a3006c7726cca1dfaa7.
+  assert.equal(hash(workerSource),'a92171b0aed450fc5c491bee0b7fd8ff906913866852bf0707d290d34b0d70a1');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c');
   assert.equal(hash(await fs.readFile(path.join(cloud,'worker/result-sanitization.ts'),'utf8')),'0e34c15fcb327f65a6195dec9ded24fae7c96f6d2cb38f36e6a2694db0cf70ff');

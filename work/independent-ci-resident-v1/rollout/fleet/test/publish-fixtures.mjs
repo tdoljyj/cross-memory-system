@@ -26,7 +26,7 @@ const prereqPin = (fields, fileName) => {
 const PREREQ_PINS = [...[['node', 'zip'], ['python', 'zip'], ['git', 'zip'], ['ubuntu-rootfs', 'wsl'], ['actions-runner', 'zip'],
   ['linux-node', 'tar.xz'], ['wsl', 'msi'], ['gh', 'msi'], ['git-for-windows', 'exe']].map(([name, kind]) => prereqPin({ name, kind,
   url: `https://prereq.example/${name}.bin`, ...(kind === 'zip' ? { maxEntryPathLength: 20 } : {}), ...(name === 'wsl' ? { version: '2.6.1.0' } : {}) },
-  `${name}.bin`)), prereqPin({ package: 'fixture-deb', version: '1.0', url: 'https://prereq.example/fixture-deb_1.0_amd64.deb' }, 'fixture-deb_1.0_amd64.deb')];
+  `${name}.bin`)), prereqPin({ package: 'fixture-deb', version: '1.0', url: 'https://snapshot.ubuntu.com/ubuntu/20260101T000000Z/pool/main/f/fixture-deb/fixture-deb_1.0_amd64.deb' }, 'fixture-deb_1.0_amd64.deb')];
 const pinOnly = ({ body, ...item }) => item;
 const PREREQ_MANIFEST = { contract: 'clued.independent-ci.fleet-node-prereq-manifest/1',
   items: PREREQ_PINS.filter(p => p.name).map(pinOnly), debs: PREREQ_PINS.filter(p => p.package).map(pinOnly) };
@@ -40,10 +40,10 @@ async function fillPrereqCache(root, except = []) {
   }
 }
 
-function makeBuild(version = VERSION) {
+function makeBuild(version = VERSION, bootstrap = BOOTSTRAP) {
   const tag = `fleet-node-${version}`;
   // the archive carries the commit's bootstrap.ps1 and prereq-manifest.json: publish takes those bytes, never a working-tree copy
-  const entries = [{ path: `${FLEET}bootstrap.ps1`, data: BOOTSTRAP }, { path: `${FLEET}prereq-manifest.json`, data: PREREQ }];
+  const entries = [{ path: `${FLEET}bootstrap.ps1`, data: bootstrap }, { path: `${FLEET}prereq-manifest.json`, data: PREREQ }];
   const numbered = version !== VERSION;
   if (numbered) {
     for (const path of TREE_FILES.map(name => `tree/${name}`)) {
@@ -65,8 +65,8 @@ function makeBuild(version = VERSION) {
 }
 
 const BUILD = makeBuild();
-async function world(t, version = VERSION) {
-  const build = version === VERSION ? BUILD : makeBuild(version);
+async function world(t, version = VERSION, bootstrap = BOOTSTRAP) {
+  const build = version === VERSION && bootstrap === BOOTSTRAP ? BUILD : makeBuild(version, bootstrap);
   const d = await fs.mkdtemp(path.join(os.tmpdir(), 'fleetpub'));
   t.after(() => fs.rm(d, { recursive: true, force: true }));
   const out = path.join(d, 'out');
@@ -112,8 +112,8 @@ const FIX_DECISION = FIX.target_refs[0].id, FIX_RECEIPT = FIX.receipt_id, FIX_AC
 // the line DESK used to copy into a hand-written Decision (the generation-18 shape below names the request with it)
 const requestLine = hash => `acceptance-request ${TAG} sha256:${hash}`;
 // released: false leaves the Release and the index row to prepare (an empty gh state, an index with its header only)
-const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = 'b'.repeat(64), released = true, spawnGh = true, version = VERSION } = {}) => {
-  const w = await world(t, version);
+const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = 'b'.repeat(64), released = true, spawnGh = true, version = VERSION, bootstrap = BOOTSTRAP } = {}) => {
+  const w = await world(t, version, bootstrap);
   const tag = w.source.release_tag;
   if (released) await seedRelease(w, { row: true });
   const image = path.join(w.d, `role-image-${IMAGE}.tar.gz`);
@@ -163,7 +163,9 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
   await fillPrereqCache(prereqCacheRoot);
   // no case reaches the network: a prerequisite the cache lacks is a download that fails
   const downloadPrereq = async url => { throw Object.assign(new Error(`the fixture has no network: ${url}`), { code: 'TEST_NO_NETWORK' }); };
-  const deps = { prereqCacheRoot, downloadPrereq, kitOf, readKit: () => ({}), fleetMaterial: async () => ({ formalRoles, installed: { ...carried, ciSourceManifestSha256: templateSource } }),
+  // nor does prepare's probe of the pinned URLs: each answers with the length it is pinned to
+  const probePrereq = async url => ({ status: 200, bytes: PREREQ_PINS.find(p => p.url === url)?.bytes ?? null });
+  const deps = { prereqCacheRoot, downloadPrereq, probePrereq, kitOf, readKit: () => ({}), fleetMaterial: async () => ({ formalRoles, installed: { ...carried, ciSourceManifestSha256: templateSource } }),
     sourceHash: async args => { s.sourceDrafts.push(args); return { ciSourceManifestSha256: s.sourceOf }; }, readStatus };
   if (version !== VERSION) {
     const tags = new Map(['fleet-node-2026.11.26-5444c2ac', 'fleet-node-g000023', 'fleet-node-g000024'].map(name => [name, null]));

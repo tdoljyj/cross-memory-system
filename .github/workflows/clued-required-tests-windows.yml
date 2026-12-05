@@ -97,9 +97,9 @@ jobs:
     timeout-minutes: 90
     # place 的答案是托管机型（JSON 字符串）就分 7 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片。
     # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上取 GitHub 的默认值（一片红，同一矩阵其余分片取消），失败组的汇总作业
-    # 随即出结论；main 推送与 staging-hosted 不 fail-fast，保留完整报告。
+    # 随即出结论；两条暂存引用（staging、staging-hosted）同一规则；main 推送不 fail-fast，保留完整报告。
     strategy:
-      fail-fast: ${{ github.ref == 'refs/heads/clued-train/staging' }}
+      fail-fast: ${{ (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
       matrix:
         shard: ${{ fromJSON(startsWith(needs.place.outputs.windows, '[') && '[1]' || '[1,2,3,4,5,6,7]') }}
     outputs:
@@ -240,6 +240,31 @@ jobs:
             Write-Output "warmed $target from $source ($((Get-Item -LiteralPath $target).Length) bytes)"
           } catch { Write-Output "::notice title=PowerShell analysis cache not warmed::$($_.Exception.Message)" }
           exit 0
+      # Task 976a131c: the fleet node contract (fleet-contract, Windows only) runs on embedded PostgreSQL and needs
+      # apps/clued-cloud's dependencies (SUITE_APP_DEPENDENCIES). The same two steps as clued-required-tests.yml: the trusted
+      # selection writes app_deps, and the reviewed script installs them (ci-deps.mjs, offline from this host's package cache;
+      # it prepares the cache only when the lockfile's packages are missing) and sets the marker. A selection without
+      # app_deps installs nothing. Both run every time (the execution proof requires each registered step to succeed).
+      - name: Select suites
+        id: select
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node trusted/scripts/ci/ci-required-selection.mjs --check ci-suites --root candidate
+      - name: Install the application dependencies the selected suites need
+        shell: bash
+        env:
+          APP_DEPS: ${{ steps.select.outputs.app_deps }}
+        run: |
+          apps=$(node -e 'for (const a of JSON.parse(process.env.APP_DEPS || "[]")) console.log(a)')
+          if [ -z "$apps" ]; then
+            echo "No selected suite needs application dependencies; nothing installed."
+            exit 0
+          fi
+          for app in $apps; do
+            node trusted/scripts/ci/ci-deps.mjs install "candidate/$app"
+          done
+          echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
       - name: Select and run the suites declared for Windows
         id: test_verdict
         shell: powershell
@@ -263,7 +288,7 @@ jobs:
       - name: Confirm merge train test failure
         if: >-
           ${{ failure() && steps.test_verdict.outputs.terminal == 'true' &&
-              github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+              github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
         shell: powershell
         run: Write-Output "Trusted selector confirmed a terminal test failure"
       - name: Keep the flaky record
@@ -311,12 +336,12 @@ jobs:
             exit 0
           fi
           echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
-          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/clued-train/staging ]; then
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/clued-train/staging ] || [ "$GITHUB_REF" = refs/heads/clued-train/staging-hosted ]; }; then
             echo "::error title=Merge train test failure::ci-suites-windows $GITHUB_SHA"
           fi
           exit 1
       - name: Confirm merge train test failure
-        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
         env:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
@@ -327,7 +352,7 @@ jobs:
       # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
       # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
       - name: Wake the merge train
-        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

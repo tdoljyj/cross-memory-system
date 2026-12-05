@@ -215,10 +215,11 @@ if ([IO.File]::ReadAllText($installMjs).Contains('first-install-facts-check')) {
     [IO.File]::WriteAllText($PreservedConnectionFile, $js.Serialize(@{companionWsl=$importedRecord}))
     $ResumePreservedConnection = $false; $DebugDiagnostics = $false
     $formal = Invoke-FactsCheck $draft
-    Yes (-not $formal.ok -and (Get-Key $formal.result 'code') -ceq 'FIRST_INSTALL_FACTS_REFUSED') ('m1:formal-refuses-imported-record ' + $js.Serialize($formal))
+    Yes ($formal.ok -and (Get-Key $formal.result 'status') -ceq 'FIRST_INSTALL_FACTS_VALID') ('m1:formal-takes-imported-record-as-a-location-clue ' + $js.Serialize($formal))
     $ResumePreservedConnection = $true; $DebugDiagnostics = $true
     $debug = Invoke-FactsCheck $draft
     Yes $debug.ok ('m1:debug-reinstall-checks-imported-target-in-real-node-child ' + $js.Serialize($debug))
+    Yes ((Get-Key $formal.result 'status') -ceq (Get-Key $debug.result 'status')) 'm1:formal-and-debug-judge-an-imported-record-alike'
     # A Windows runner may report its name in a different case from the profile.
     $saved = $env:COMPUTERNAME; $env:COMPUTERNAME = $reinstallFacts.node.hostname.ToLowerInvariant()
     try {

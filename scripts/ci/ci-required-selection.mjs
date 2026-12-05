@@ -6,7 +6,7 @@
 // in the main ruleset; this file decides what each one runs. The workflow
 // runs it from the pull request's trusted base checkout, so a pull request
 // cannot narrow its own selection, swap a suite's command line or extend the
-// known-failure list (ci-known-failures.json, read next to this file). The
+// known-failure list (the server's quarantine list, read once at the job's start; Task 0cc090b2). The
 // baseline commands run first, followed by commands the candidate adds to
 // the selected suite (requiredCommands), each side's commands as it expands them; a suite only the
 // candidate has runs whole (candidateSuites). The commands run the candidate's code and tests: that code is
@@ -80,6 +80,9 @@ export const PINNED_REGISTRY_PATHS = ['scripts/ci/**', 'scripts/runner/**', '.gi
   'apps/clued-cloud/package-lock.json', 'config/clued-components.json', 'scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
   'protocol/agent/agent-contract.md', 'apps/clued-cloud/worker/generated/**', 'apps/clued-cloud/scripts/generate-*.mjs',
   'apps/clued-cloud/app/imprints/imprint-suggestions.ts', 'apps/clued-cloud/supabase/migrations/*_imprint_auto_domains_v1.sql', 'scripts/build_claude_code_plugin.py', 'config/clued-mechanical-files.json'];
+// Files the Host publisher package pins (check-pinned-registries publisher-pin). Not generated outputs: kept out of PINNED_REGISTRY_PATHS.
+const PUBLISHER_PIN_PATHS = ['apps/clued-cloud/scripts/existing-release-v3-host/**', 'apps/clued-cloud/scripts/verify-currentness-transport.mjs',
+  'apps/clued-cloud/scripts/production-release-gate.mjs', 'apps/clued-cloud/tests/existing-release-v3-host.test.mjs'];
 
 // Every file the one generated-file list names, read at run time from the
 // checkout this selector belongs to (no copy of the list here).
@@ -100,9 +103,7 @@ const GENERATED_OUTPUTS = [...new Set([...PINNED_REGISTRY_PATHS, ...generatedFil
 // §13.2 P2 (c) (the nightly 2,000,000 is clued-integration-runtime-nightly.yml); the database security hygiene,
 // which stops its own embedded PostgreSQL servers and so runs without --test-force-exit.
 const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs', 'apps/clued-cloud/tests/ci-scan-start-batch-key-db.test.mjs',
-  'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs', 'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g26-db.test.mjs',
-  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g29-db.test.mjs',
-  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g33-db.test.mjs',
+  'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs',
   'apps/clued-cloud/tests/ci-node-binding-rebind-db.test.mjs', 'apps/clued-cloud/tests/ci-connection-self-db.test.mjs',
   'apps/clued-cloud/tests/binding-role-single-reader-db.test.mjs', 'apps/clued-cloud/tests/integration-runtime-derivation-db.test.mjs',
   'apps/clued-cloud/tests/db-security-hygiene-db.test.mjs',
@@ -114,7 +115,8 @@ const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test
   'apps/clued-cloud/tests/merge-train-handover-db.test.mjs',
   'apps/clued-cloud/tests/merge-train-landing-db.test.mjs',
   'apps/clued-cloud/tests/train-executor-db.test.mjs', 'apps/clued-cloud/tests/ci-flaky-quarantine-db.test.mjs',
-  'apps/clued-cloud/tests/train-parallel-bisect-db.test.mjs'];
+  'apps/clued-cloud/tests/train-parallel-bisect-db.test.mjs', 'apps/clued-cloud/tests/merge-train-view-db.test.mjs',
+  'apps/clued-cloud/tests/hosted-identity-db.test.mjs'];
 // The database tests clued-connection-authorization.yml ran (authorization, context v2, projection refresh, work
 // claims, Information Flow, records, MTPE, invitations, migration chain, Resource Center authority, end-to-end
 // authorization, DatasetSplit grants); nothing ran them once it was disabled
@@ -134,10 +136,10 @@ const AUTHORIZATION_DB_TESTS = [
   'integration-runtime-verification-db',
   'issuer-credentials-db', 'k-cont-db', 'model-domain-bootstrap-db', 'mtpe-frontier-eligibility-v2-1-db', 'mtpe-frontier-eligibility-v2-db',
   'mtpe-owner-pin-consistency-db', 'mtpe-universal-intake-db', 'now-conflict-null-project-db', 'owner-grants-db', 'owner-grants-release-door-db',
-  'owner-grants-resident-upgrade-door-db', 'owner-grants-fleet-accept-door-db', 'owner-grants-scope-db', 'owner-request-bundles-db', 'priority-projection-db', 'production-release-door-flow-db',
+  'owner-grants-resident-upgrade-door-db', 'owner-grants-fleet-accept-door-db', 'owner-grants-scope-db', 'owner-notify-db', 'owner-request-bundles-db', 'priority-projection-db', 'production-release-door-flow-db',
   'project-invitations-db',
   'project-list-authorization-db', 'projection-refresh-pipeline-db', 'record-update-field-merge-db', 'resource-center-authority-db',
-  'migration-size-gate-db', 'resume-constraint-index-db', 'retention-classes-db', 'retention-sweep-db', 'search-context-cross-scope-db', 'search-context-rereview-db', 'session-context-from-token-db',
+  'migration-size-gate-db', 'resume-constraint-index-db', 'retention-ci-trace-db', 'retention-classes-db', 'retention-receipts-db', 'retention-sweep-db', 'search-context-cross-scope-db', 'search-context-rereview-db', 'session-context-from-token-db',
   'task-dependency-guard-db', 'work-claim-exemptions-db', 'work-claims-acceptance-db', 'work-claims-binding-roles-db', 'work-claims-ci-metering-db',
   'work-claims-continuation-db', 'work-claims-hardening-db', 'work-claims-main-merge-db', 'work-claims-multi-copy-db', 'work-claims-reject-receipts-db', 'work-claims-owner-grants-db', 'work-claims-rate-buckets-db',
   'work-claims-resource-kinds-db', 'worker-gateway-db', 'worker-gateway-request-context-db',
@@ -218,6 +220,17 @@ export const SUITES = {
     'source-v2-node': [...RESIDENT_AND_SOURCE, ...TRAIN_DB_INPUTS,
       'apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json', 'apps/clued-cloud/tests/ci-connection-self-db.test.mjs'],
     'source-v2-python': RESIDENT_AND_SOURCE,
+    // The fleet node contract (task 976a131c): the package's node clients against the migrations, through the contract fixture,
+    // and the replay of the latest sealed generation's contract against this tree (the release preflight's check, in a PR).
+    'fleet-contract': [...RESIDENT_AND_SOURCE, ...TRAIN_DB_INPUTS, 'apps/clued-cloud/package-lock.json',
+      'apps/clued-cloud/tests/fleet-node-contract-fixture.mjs', 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs',
+      'apps/clued-cloud/tests/fleet-previous-contract-db.test.mjs', 'apps/clued-cloud/tests/pg-cluster-pgctl-db.test.mjs',
+      // The Windows installer against the real maintenance RPC (2f404059): only a win32 suite runs it.
+      'apps/clued-cloud/tests/fleet-installer-windows-db.test.mjs', 'apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs',
+      // The Windows-only cases of two files that also run on Linux (6174c09e, 7b868409): they run here as whole files, skipping nothing on win32.
+      'scripts/ci/clued-independent-supervisor.test.mjs', 'scripts/runner/qualify-work-handover.test.mjs',
+      // The daily launcher's UTF-8 stdin case (7b868409): the test runs the launcher template under pwsh, so only a win32 suite runs it; the template is its input.
+      'apps/clued-cloud/tests/resource-center-daily-install.test.mjs', 'apps/clued-cloud/scripts/install-resource-center-daily-runner.mjs'],
     'components': ['scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/clued-components.json', 'tests/test_clued_components.py', 'tests/test_clued_version_check.py',
       'scripts/ci/component-version-integration.py', 'scripts/ci/component-version-integration.test.py',
@@ -226,7 +239,7 @@ export const SUITES = {
     'runner-budget-policy': ['.github/workflows/**', 'scripts/ci/validate_runner_budget_policy.py',
       'scripts/ci/test_validate_runner_budget_policy.py'],
     'admission-self-tests': [...RESIDENT_AND_SOURCE, '.github/workflows/**'],
-    'pinned-registries': PINNED_REGISTRY_PATHS,
+    'pinned-registries': [...PINNED_REGISTRY_PATHS, ...PUBLISHER_PIN_PATHS],
     'mechanical-outputs': GENERATED_OUTPUTS,
     'powershell-count': ['**/*.ps1', 'scripts/ci/check-powershell-count.mjs', 'scripts/ci/check-powershell-count.test.mjs'],
     'cron-budget': ['**/wrangler*.jsonc', '**/migrations/*.sql', 'scripts/ci/check-cron-budget*.mjs', 'scripts/ci/sql-tokens.mjs',
@@ -276,10 +289,12 @@ export const SUITES = {
 // The entry's relative import closure, including the guard preloaded by the clock scanner.
 export const SELECTOR_IMPORTS = ['test-env.mjs', 'test-clock-scan.mjs', 'test-clock-guard.mjs', 'test-clock-imports.mjs', 'local-suite-slot-job.ps1'];
 
-// A change to selection, the required-check workflow or the clock guard's inputs selects every suite.
+// A change to selection, the required-check workflow or the clock guard's code selects every suite. The guard's two lists
+// (config/test-clock-debt.txt, scripts/ci/test-clock-allow.json) are not here: a line bears only on the file it names, so
+// the targeted plan selects the tests of the files a changed line names (check-tests-covered.mjs planTargetedFiles), and
+// clued-cloud, which every change selects ('**'), runs the clock scan that judges the lists (CLOCK_SCAN_COMMAND; Task 40a31cc0).
 export const SELECT_ALL = ['scripts/ci/ci-required-selection.mjs', 'scripts/ci/ci-known-failures.json', 'scripts/ci/ci-test-failures-reporter.mjs',
-  ...SELECTOR_IMPORTS.map((name) => `scripts/ci/${name}`), 'config/test-clock-debt.txt', 'scripts/ci/test-clock-allow.json',
-  '.github/workflows/clued-required-tests.yml', '.github/actions/**'];
+  ...SELECTOR_IMPORTS.map((name) => `scripts/ci/${name}`), '.github/workflows/clued-required-tests.yml', '.github/actions/**'];
 
 export const FILE_LIMIT = 3000;
 
@@ -306,6 +321,8 @@ export const SUITE_PLATFORMS = {
   // Its 10 Windows failures on main (test_resume_launcher and others) are an open defect; until they are fixed a
   // required Windows run could never be green. Remove this entry with that fix: the reinstall tools run on Windows.
   'reinstall-python': { platforms: ['linux'], reason: 'fails on Windows on main today (open defect); joins win32 with its fix' },
+  // The node clients it calls are Windows PowerShell 5.1 and .NET (package-lifecycle.ps1): only a Windows host is their target.
+  'fleet-contract': { platforms: ['win32'], reason: 'the node clients it calls run on Windows (Windows PowerShell 5.1)' },
 };
 export const hostPlatform = (platform = process.platform) => (platform === 'win32' ? 'win32' : 'linux');
 export const suitePlatforms = (id) => SUITE_PLATFORMS[id]?.platforms ?? PLATFORMS;
@@ -316,6 +333,7 @@ export const suitePlatforms = (id) => SUITE_PLATFORMS[id]?.platforms ?? PLATFORM
 // suites' processes. The selection test fails a required-tests job that can run one of these suites without that step.
 export const SUITE_APP_DEPENDENCIES = {
   'pinned-registries': 'apps/clued-cloud',
+  'fleet-contract': 'apps/clued-cloud',
 };
 export const APP_DEPS_MARKER = 'CLUED_CI_APP_DEPS';
 export const appDependencies = (suites) => [...new Set(suites.map((id) => SUITE_APP_DEPENDENCIES[id]).filter(Boolean))].sort();
@@ -338,8 +356,8 @@ export function appDependencyGap(root, needs, env = process.env) {
 // {unit-concurrency} to a --test-concurrency (testConcurrency), {base} to
 // the base commit (CI_BASE_SHA), {report} to a file under RUNNER_TEMP. A
 // command with `known` runs Node's test runner with ci-test-failures-reporter.mjs
-// and passes only when every failure is an entry of ci-known-failures.json
-// under that key (knownFailureVerdict). Any other node --test command of this list reports to it as well, so that a command
+// and passes only when every failure is an entry of the server's quarantine list
+// for that suite (knownFailureVerdict; ci-known-failures.json no longer decides it, only --write-known still writes it). Any other node --test command of this list reports to it as well, so that a command
 // that fails once can run again in full (passesAgain).
 const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 const RESIDENT = 'work/independent-ci-resident-v1';
@@ -427,6 +445,12 @@ export const SUITE_COMMANDS = {
     // The real-clock scan (CLOCK_SCAN_COMMAND): after the coverage check, so the units before it keep their shard numbers.
     CLOCK_SCAN_COMMAND,
   ],
+  // One command: the contract's own run, the replay of the latest sealed generation's contract, the fixture's
+  // Windows start path (pg_ctl) they both stand on (PR-1), and the Windows installer's maintenance RPC cases (2f404059).
+  'fleet-contract': [{ cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/fleet-node-contract-db.test.mjs',
+    'tests/fleet-previous-contract-db.test.mjs', 'tests/pg-cluster-pgctl-db.test.mjs', 'tests/fleet-installer-windows-db.test.mjs',
+    '../../scripts/ci/clued-independent-supervisor.test.mjs', '../../scripts/runner/qualify-work-handover.test.mjs',
+    'tests/resource-center-daily-install.test.mjs'] }],
   'production-schema': [
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/production-schema-drift.test.mjs'] },
@@ -505,6 +529,9 @@ export const QUARANTINE_FILE_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
 export const QUARANTINE_CONFIG_PATH = path.join(HERE, '..', '..', 'apps', 'clued-cloud', 'app', 'supabase-public-config.ts');
 // The time this file gives a read of GitHub at a job's start.
 const QUARANTINE_READ_TIMEOUT_MS = 20_000;
+// Three tries (the usual default), a second apart, before the list is read as empty.
+const QUARANTINE_READ_TRIES = 3;
+const QUARANTINE_READ_BACKOFF_MS = 1000;
 const RECORD_FILE = `${randomUUID()}.jsonl`;
 const quarantineEntry = (entry) => entry !== null && typeof entry === 'object' && /^[a-z0-9][a-z0-9-]*$/.test(entry.suite ?? '')
   && typeof entry.file === 'string' && entry.file !== '' && Array.isArray(entry.path) && entry.path.length > 0
@@ -512,19 +539,36 @@ const quarantineEntry = (entry) => entry !== null && typeof entry === 'object' &
 
 // The list as the server answers it: { entries, problem } where problem is null or why the list is empty.
 export async function readQuarantine({ configFile = QUARANTINE_CONFIG_PATH, fetchImpl = fetch, readFile = readFileSync,
-  timeoutMs = QUARANTINE_READ_TIMEOUT_MS } = {}) {
+  timeoutMs = QUARANTINE_READ_TIMEOUT_MS, tries = QUARANTINE_READ_TRIES, backoffMs = QUARANTINE_READ_BACKOFF_MS } = {}) {
+  let answer;
+  for (let attempt = 1; attempt <= tries; attempt += 1) {
+    answer = await readQuarantineOnce({ configFile, fetchImpl, readFile, timeoutMs });
+    if (!answer.retry) break;
+    if (attempt < tries && backoffMs > 0) await new Promise((resolve) => setTimeout(resolve, backoffMs * attempt));
+  }
+  return { entries: answer.entries, problem: answer.problem };
+}
+
+// One read; retry says the failure may pass on another try (the network, a server error), not a missing or odd answer.
+async function readQuarantineOnce({ configFile, fetchImpl, readFile, timeoutMs }) {
   try {
     let text;
     try { text = readFile(configFile, 'utf8'); } catch { return { entries: [], problem: `no public configuration (${configFile})` }; }
     const config = /return \{ url: "(https:\/\/[^"]+)", key: "(sb_publishable_[A-Za-z0-9_-]+)" \};/.exec(text);
     if (!config) return { entries: [], problem: `no recognizable public configuration in ${configFile}` };
     const key = config[2];
-    const response = await fetchImpl(`${config[1].replace(/\/$/, '')}/rest/v1/rpc/${QUARANTINE_RPC}`, {
-      method: 'POST', body: '{}', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-      headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json' },
-    });
-    const body = await response.text();
-    if (response.status !== 200) return { entries: [], problem: `HTTP ${response.status} ${body.slice(0, 200)}` };
+    // Only the network part may pass on another try: a request that fails or times out, a body that is not read.
+    let response, body;
+    try {
+      response = await fetchImpl(`${config[1].replace(/\/$/, '')}/rest/v1/rpc/${QUARANTINE_RPC}`, {
+        method: 'POST', body: '{}', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+        headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json' },
+      });
+      body = await response.text();
+    } catch (error) {
+      return { entries: [], problem: `${error?.name ?? 'Error'}: ${error?.cause?.code ?? error?.message ?? error}`, retry: true };
+    }
+    if (response.status !== 200) return { entries: [], problem: `HTTP ${response.status} ${body.slice(0, 200)}`, retry: response.status >= 500 || response.status === 429 };
     const answer = JSON.parse(body);
     if (answer === null || typeof answer !== 'object' || !Array.isArray(answer.entries)) return { entries: [], problem: 'the answer has no entries' };
     return { entries: answer.entries.filter(quarantineEntry)
@@ -1377,7 +1421,9 @@ export function planFiles(id, { root, files, env = process.env, shardSecondsFile
     // {base} is not a test file; a placeholder keeps commands that need it plannable (they are skipped).
     const argv = command.expanded ? command.argv : expandArgv(command.argv, { cwd, root, base: env.CI_BASE_SHA || 'unset', report, shardSecondsFile });
     // A command that only adds test files to a trusted one runs no other file (the trusted command runs those).
-    const filtered = filterCommand(command, argv, command.files ? new Set(command.files.filter((file) => named.has(file))) : named);
+    const filtered = filterCommand(command, argv, command.files ? new Set(command.files.filter((file) => named.has(file)))
+      // A whole old-tree command takes only the named files no earlier command matched: one file runs once.
+      : command.expanded ? new Set([...named].filter((file) => !matched.has(file))) : named);
     accepts.push(...filtered.accepts);
     filtered.matched.forEach((file) => matched.add(file));
     steps.push(...filtered.runs.map((run) => ({ command, argv: run })));
@@ -2320,9 +2366,11 @@ function terminalTestReport(status, report, failures) {
 // Only the trusted selector can return this reserved status. Workflow steps
 // use it to record a provider-native confirmation for the exact check job.
 const TRAIN_TERMINAL_EXIT = 86;
+// staging-hosted is the hosted fallback for the same S (PLAN-train-hosted-fallback-20261205 2.3): same rule as staging.
+const TRAIN_STAGING_REFS = new Set(['refs/heads/clued-train/staging', 'refs/heads/clued-train/staging-hosted']);
 function trainStaging(env) {
   return env.GITHUB_ACTIONS === 'true' && env.GITHUB_EVENT_NAME === 'push'
-    && env.GITHUB_REF === 'refs/heads/clued-train/staging' && /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '');
+    && TRAIN_STAGING_REFS.has(env.GITHUB_REF) && /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '');
 }
 
 function stagingOutput(text, env) {
@@ -2413,6 +2461,25 @@ function clockRun(id, root, env) {
   };
 }
 
+// 构建命令（npm run build）在应用目录里写产物。忽略的（.next/、.vinext/）不进 git status；未忽略的会留在检出里，
+// 等 pre-deploy 的脏树判定来拦就太晚了（生产运行 47549273198、47549821257，task 73ec65dd）。构建前后各看一次
+// 该目录的工作树，只把新冒出来的路径判红：构建前就有的改动不归它。
+const isBuildCommand = (argv) => argv.join(' ') === 'npm run build';
+
+// 读不到（不是仓库、git 失败）返回 null，和“读到、是空的”分开：折叠成 [] 会在构建后读不到时静默放过，也会在
+// 构建前读不到时把构建前已有的改动当成新残留误红（task 73ec65dd 返修）。
+export function worktreeStatusPaths(cwd) {
+  const run = spawnSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8', windowsHide: true });
+  if (run.error || run.status !== 0) return null;
+  return run.stdout.split('\n').map((line) => line.slice(3).trim()).filter(Boolean)
+    .map((path) => path.includes(' -> ') ? path.slice(path.lastIndexOf(' -> ') + 4) : path);
+}
+
+export function buildResidue(before, after) {
+  const seen = new Set(before);
+  return after.filter((path) => !seen.has(path));
+}
+
 // The CI process or the already guarded worker executes the suite here.
 export function executeSuite(id, options) {
   const { env = process.env, log = console.log } = options;
@@ -2428,10 +2495,11 @@ export function executeSuite(id, options) {
 }
 
 function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteCommand, log = console.log, platform = process.platform,
-  captureKnown = false, keep = false, files = null, known = null, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : ''),
+  captureKnown = false, keep = false, files = null, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : ''),
   rerunMaxElapsedMs = RERUN_MAX_ELAPSED_MS, rerunMinTimeoutMs = RERUN_MIN_TIMEOUT_MS, shard = null, shardSecondsFile = SHARD_SECONDS_PATH,
-  commandTimeoutMs = COMMAND_TIMEOUT_MS, quarantine = null } = {}) {
-  const held = new Set((quarantine ?? readQuarantineFile(env)).filter((entry) => entry.suite === id).map(knownKey));
+  commandTimeoutMs = COMMAND_TIMEOUT_MS, quarantine = null, worktree = worktreeStatusPaths } = {}) {
+  const heldEntries = quarantine ?? readQuarantineFile(env);
+  const held = new Set(heldEntries.filter((entry) => entry.suite === id).map(knownKey));
   const quarantined = (event) => held.has(knownKey(event));
   if (trainStaging(env)) {
     const launch = spawn;
@@ -2560,6 +2628,9 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
     const run = resolveCommand(argv, { platform });
     const clock = clockRun(id, root, env);
     const started = performance.now();
+    // 构建的命令：之前之后各看一次工作树，只比差异（task 73ec65dd）。
+    const builds = isBuildCommand(plain);
+    const statusBefore = builds ? worktree(cwd) : null;
     const result = spawn(run[0], run.slice(1), { cwd, env: { ...testEnv(env), ...clock.env }, stdio: command.quiet ? ['ignore', 'pipe', 'inherit'] : 'inherit',
       orderedTests: ordersTestFiles(command), filePool,
       timeout: commandTimeoutMs, killSignal: 'SIGKILL' });
@@ -2609,6 +2680,24 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
       log(`${id}: ${shown[0]} did not start: ${result.error.message}`);
       return 1;
     }
+    // 构建在检出目录里新留下未忽略的文件：这一条自己红，并列出全部路径，别把脏树交给 pre-deploy 门。
+    // 只在构建自己成功（退出码 0）时判：构建失败了就照它的失败报，exited N 与退出码不被残留判定抢在前面。
+    if (builds && result.status === 0) {
+      const statusAfter = worktree(cwd);
+      // 前后任一次读不到工作树：这一次不判残留（既不静默放过，也不把构建前已有的改动当成新残留误红）。
+      if (statusBefore === null || statusAfter === null) {
+        log(`${id}: 读不到工作树，这一次不判构建残留`);
+      } else {
+        const left = buildResidue(statusBefore, statusAfter);
+        if (left.length > 0) {
+          dropReport();
+          log(`${id}: 构建在检出目录里留下未忽略的文件：${left.join(', ')}；把它加进 .gitignore 或改输出目录`);
+          const terminal = !files;
+          if (terminal) reportTrainTestFailure(id, env, log);
+          return trainFailureStatus(1, terminal, env);
+        }
+      }
+    }
     // A real-clock use in test code fails the command as it is: running it again would only hide it.
     if (clock.refused(log) > 0) {
       try {
@@ -2638,7 +2727,8 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
       }
     };
     if (command.known) {
-      const list = ((known ?? readKnownFailures())[command.known] ?? [])
+      // The one source is the server's list the job read at its start (heldEntries), the entries of the command's own suite.
+      const list = heldEntries.filter((entry) => entry.suite === command.known)
         .filter((entry) => (!named || named.has(entry.file)) && (!shardKnown || shardKnown(entry.file)));
       ran ??= readReport(readReportFile(path.join(reportDir, 'failures.jsonl')), root);
       rmSync(reportDir, { recursive: true, force: true });
@@ -2646,8 +2736,8 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
       const verdict = knownFailureVerdict({ status, report: ran, known: list });
       const label = (entry) => `${entry.file} :: ${entry.path.join(' > ')}`;
       for (const entry of verdict.expected) log(`::warning title=${id} known failure::${label(entry)}`);
-      for (const entry of verdict.fixed) log(`::warning title=${id} known failure now passes::${label(entry)}; remove it from ci-known-failures.json`);
-      for (const entry of verdict.missing) log(`::warning title=${id} known failure no longer runs::${label(entry)}; remove it from ci-known-failures.json`);
+      for (const entry of verdict.fixed) log(`::warning title=${id} known failure now passes::${label(entry)}; it leaves the quarantine list by itself`);
+      for (const entry of verdict.missing) log(`::warning title=${id} known failure no longer runs::${label(entry)}; it leaves the quarantine list by itself`);
       reportQuarantined(id, ran.events.filter((event) => event.type === 'fail' && quarantined(event)), { env, log });
       const unexpected = verdict.unexpected.filter((event) => !quarantined(event));
       if (!verdict.ok && verdict.problems.length === 0 && unexpected.length === 0) continue;

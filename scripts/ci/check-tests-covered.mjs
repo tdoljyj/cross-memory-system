@@ -18,6 +18,10 @@
 //     name the test;
 //   - a file that imports a test runner (node:test, or a Python unittest TestCase) under a name that is no test
 //     file name, when no test file imports it and no suite runs it: rename it, or list it;
+//   - a test registered for one platform only (if (process.platform === 'win32') { test(...) }, or
+//     { skip: process.platform !== 'win32' }) in a file whose suites run on other platforms only, unless platformGaps of
+//     ci-uncovered-tests.json lists it (file, line, platform, reason, Task); an entry no such registration matches
+//     (2f404059: the Windows cases of a file only a Linux suite ran never ran in CI);
 //   - growth against the base (--base, else CI_BASE_SHA, else the newest origin/main commit HEAD contains), read from
 //     git: an entry of ci-uncovered-tests.json the base does not list, once the base's table has SHRINKING_SCHEMA; an
 //     entry of ci-known-failures.json (suite, file, test path and fingerprint) the base does not list; a file an archive
@@ -43,6 +47,13 @@ export const SHRINKING_SCHEMA = 'clued.ci-uncovered-tests/2';
 export const KINDS = ['environment', 'stale-or-suspect', 'other-workflow', 'unsorted', 'archive'];
 const TASK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const NODE_SOURCE = /\.(?:mjs|js|cjs|ts)$/;
+// Registration-level platform gates (2f404059): a skip option on process.platform, or an if on it whose block opens with a
+// test registration. A branch inside a test body registers nothing and is not one. only is the comparison that admits the
+// registration: { skip: process.platform !== 'win32' } and if (process.platform === 'win32') { test(...) } run on win32 only.
+const PLATFORM_GATES = [
+  /\bskip\s*:\s*process\.platform\s*(===|!==)\s*(['"])([\w-]+)\2/g,
+  /\bif\s*\(\s*process\.platform\s*(===|!==)\s*(['"])([\w-]+)\2\s*\)\s*\{?(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:await\s+)?(?:t\.)?(?:test|describe|it)\s*\(/g,
+].map((pattern, index) => ({ pattern, only: index === 0 ? '!==' : '===' }));
 
 export const isTestFile = (file) => /\.test\.(?:mjs|js|cjs|ts)$/.test(file) || /(?:^|\/)test_[^/]*\.py$/.test(file) || /_test\.py$/.test(file) ||
   /(?:^|\/)test-[^/]*\.ps1$/.test(file) || /\.Tests\.ps1$/.test(file);
@@ -360,8 +371,6 @@ const APP_TESTS = 'apps/clued-cloud/tests/';
 const SOURCE_V2 = 'work/actions-hosted-migration/independent-ci-v1';
 const QUALIFICATION = 'scripts/phase2-qualification';
 const MODEL_TEST = 'tests/test_model_';
-const FLEET_REPLAYS = [APP_TESTS + 'production-schema/fleet-previous-interfaces-g26-db.test.mjs',
-  APP_TESTS + 'production-schema/fleet-previous-interfaces-g29-db.test.mjs', APP_TESTS + 'production-schema/fleet-previous-interfaces-g33-db.test.mjs'];
 const FLEET_DELIVERY = APP_TESTS + 'fleet-delivery-release-db.test.mjs';
 const FLEET_CHILDREN = new RegExp('^' + FLEET + '/test/[^/]+\\.test\\.mjs$');
 const FLEET_WRAPPERS = [1, 2, 3].map((part) => RESIDENT + '/test/fleet-node-children-' + part + '.test.mjs');
@@ -391,7 +400,6 @@ const RUNTIME_READERS = new Map([
 // Runtime test references include replay, direct subprocesses, dynamic fixture
 // imports and tests that read another test's source. Group inputs by their reader.
 for (const [reader, inputs] of [
-  ...FLEET_REPLAYS.map((file) => [file, [FLEET_DELIVERY, APP_TESTS + 'owner-grants-fleet-accept-door-db.test.mjs']]),
   [APP_TESTS + 'production-release-gate.test.mjs', [FLEET_DELIVERY]],
   [APP_TESTS + 'integration-runtime-gate-evidence.test.mjs', ['derivation-db', 'worker'].map((name) => APP_TESTS + 'integration-runtime-' + name + '.test.mjs')],
   [APP_TESTS + 'independent-review-ui.test.mjs', [APP_TESTS + 'resume-constraint-index-db.test.mjs']],
@@ -657,6 +665,49 @@ export function namedTargetInputs(root, named) {
   return { base: state.base, verify: () => checkInputs(root, state, work.cache) };
 }
 
+// The real-clock guard's two lists (test-clock-guard.mjs; Task 40a31cc0, PLAN-resident-flaky-selectall-20261205 §2 B). A line
+// bears only on the file it names: the guard lets a listed file's clock through only in a process of a listed test, and
+// the allowlist names the test file whose sleep()/elapsedMs() it lets through. A changed list therefore affects the
+// files its added and removed lines (allowlist entries) name, and the clock scan run with every --run-files and in
+// clued-cloud judges the list itself. A list that cannot be read here, or a changed entry that names no file, keeps the
+// coverage fallback.
+const CLOCK_LISTS = {
+  'config/test-clock-debt.txt': (text) => text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'))
+    .map((line) => [line, line]),
+  'scripts/ci/test-clock-allow.json': (text) => {
+    const entries = JSON.parse(text);
+    if (!Array.isArray(entries)) throw new Error('not a JSON array');
+    return entries.map((entry) => [JSON.stringify(entry), entry?.file]);
+  },
+};
+
+function baseText(root, base, file) {
+  const entry = splitPaths(targetGit(root, ['ls-tree', '-z', base, '--', file]))[0];
+  if (!entry) return null;
+  const [, type, id] = entry.slice(0, entry.indexOf('\t')).split(' ');
+  return type === 'blob' ? targetGit(root, ['cat-file', 'blob', id]) : null;
+}
+
+function clockListChanges(root, state, work) {
+  const handled = new Set();
+  const names = new Set();
+  for (const [list, lines] of Object.entries(CLOCK_LISTS)) {
+    if (!state.seeds.includes(list)) continue;
+    let changed;
+    try {
+      const [before, after] = [baseText(root, state.base, list), work.read(list)?.text ?? null]
+        .map((text) => new Map(text === null ? [] : lines(text)));
+      changed = [...before].filter(([key]) => !after.has(key)).concat([...after].filter(([key]) => !before.has(key)));
+    } catch {
+      continue;
+    }
+    if (!changed.every(([, file]) => typeof file === 'string' && inside(path.posix.normalize(file)) && !file.includes('\\'))) continue;
+    handled.add(list);
+    for (const [, file] of changed) if (state.files.has(file) && work.read(file)) names.add(file);
+  }
+  return { handled, names: [...names].sort() };
+}
+
 // One local plan. The worker receives the individual file list and still uses
 // planFiles for each original command, including separate known-failure policies.
 export function planTargetedFiles(root, suite, named, { env = process.env, platform = hostPlatform() } = {}) {
@@ -667,7 +718,10 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
   const state = targetInputs(root);
   const work = worktreeReader(root);
   const currentFiles = new Set(state.files);
-  const seeds = [...new Set([...state.seeds, ...named])];
+  // The files a changed clock-list line names count as changed: their reverse closure is what the change affects.
+  const clock = clockListChanges(root, state, work);
+  const changedSeeds = [...new Set([...state.seeds, ...clock.names])];
+  const seeds = [...new Set([...changedSeeds, ...named])];
   for (const file of seeds) if (!work.read(file)) currentFiles.delete(file);
   const graphState = { ...state, files: currentFiles };
   const groups = new Map([[suite, { suite, names: new Set(named), reasons: new Set() }]]);
@@ -684,13 +738,10 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
     const { entries, platforms, addedSuites } = targetedEntries(root, graphState, env, work);
     const { readers, opaque } = dependencyGraph(graphState, old, work, entries);
     const affected = reverseClosure(seeds, readers);
-    const changed = reverseClosure(state.seeds, readers);
+    const changed = reverseClosure(changedSeeds, readers);
     for (const file of affected.parent.keys()) {
       for (const reader of registeredRuntimeReaders(file)) {
         if (!currentFiles.has(reader) || !work.read(reader)) throw new Error(file + ' 的登记读取者缺失：' + reader);
-        if (FLEET_REPLAYS.includes(reader) && !entries.get(reader)?.some(({ suite, whole }) => suite === 'production-schema' && !whole)) {
-          throw new Error(file + ' 的回放入口未编入 production-schema：' + reader);
-        }
       }
     }
     const fallback = (id, reason, on = platforms.get(id)) => {
@@ -717,6 +768,7 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
     }
     // An opaque load may also matter when a different reader has a static
     // edge for the same input. Widen the suites that reach the opaque reader.
+    // A clock-list line changes no file's text: the file it names widens nothing.
     for (const [reader, scopes] of opaque) {
       const overlap = state.seeds.filter((file) => [...scopes].some(([scope, resource]) =>
         (resource || GRAPH_SOURCE.test(file)) && file.startsWith(scope)));
@@ -732,7 +784,11 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
       }
       for (const [id, on] of owningSuites) fallback(id, overlap.join(', ') + ' 可能由 ' + reader + ' 动态加载', [...on]);
     }
-    for (const file of state.seeds) {
+    // A changed clock list is covered by the closure of the files its lines name; a named JavaScript file
+    // with no edge falls back as a changed one would (PowerShell and Python lines bear only on the static scan).
+    const unreached = clock.names.filter((file) => !state.seeds.includes(file) && GRAPH_SOURCE.test(file));
+    for (const file of [...state.seeds, ...unreached]) {
+      if (clock.handled.has(file)) continue;
       if (/\.ps1$/i.test(file)) fallback('powershell-count', file + ' 命中 PowerShell 全仓扫描');
       if (pureDocs(file)) continue;
       const known = readers.has(file) || entries.has(file);
@@ -823,6 +879,19 @@ function growth(table, known, baseline) {
       }
     }
   }
+  // platformGaps only shrinks once the base has it: per file and platform, so a moved line is no growth.
+  if (Array.isArray(baseline.table?.platformGaps)) {
+    const count = (gaps) => gaps.reduce((counts, gap) => {
+      const key = `${gap?.path} (${gap?.platform})`;
+      return counts.set(key, (counts.get(key) ?? 0) + 1);
+    }, new Map());
+    const before = count(baseline.table.platformGaps);
+    for (const [key, n] of count(Array.isArray(table?.platformGaps) ? table.platformGaps : [])) {
+      if (n > (before.get(key) ?? 0)) {
+        problems.push(`platformGaps ${key}: ${at} lists ${before.get(key) ?? 0}, this tree ${n}; platformGaps only shrinks: run the test in a ${key.slice(key.lastIndexOf('(') + 1, -1)} suite`);
+      }
+    }
+  }
   const keyOf = (entry) => (typeof entry?.file === 'string' && Array.isArray(entry.path) ? knownKey(entry)
     : JSON.stringify([entry?.file, entry?.path, entry?.fingerprint]));
   for (const [suite, entries] of Object.entries(known ?? {})) {
@@ -850,13 +919,54 @@ const entryProblems = (entry) => {
   return problems;
 };
 
+// Each registration gated to platforms none of the suites that run its file run on: { path, line, platform, suites, runsOn }.
+function registeredPlatformGaps(runs, bySuite, source, commands, platformsOf) {
+  const known = [...new Set(Object.keys(commands).flatMap((id) => platformsOf(id)))];
+  const gaps = [];
+  for (const [file, through] of runs) {
+    if (!NODE_SOURCE.test(file)) continue;
+    const suites = [...new Set(bySuite.get(through) ?? [])];
+    const runsOn = [...new Set(suites.flatMap((id) => platformsOf(id)))];
+    const text = source(file) ?? '';
+    for (const { pattern, only } of PLATFORM_GATES) {
+      for (const match of text.matchAll(pattern)) {
+        const allowed = match[1] === only ? [match[3]] : known.filter((platform) => platform !== match[3]);
+        if (allowed.some((platform) => runsOn.includes(platform))) continue;
+        const at = match.index + match[0].indexOf('process.platform');
+        gaps.push({ path: file, line: text.slice(0, at).split(/\r?\n/).length, platform: allowed.join(','), suites, runsOn });
+      }
+    }
+  }
+  return gaps.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line));
+}
+
+// A gap runs nowhere in CI: it fails unless platformGaps lists it, and an entry that matches no gap fails.
+function platformGapProblems(gaps, table) {
+  const problems = [];
+  const keyOf = (gap) => `${gap?.path}:${gap?.line} (${gap?.platform})`;
+  const entries = Array.isArray(table?.platformGaps) ? table.platformGaps : [];
+  if (table?.platformGaps !== undefined && !Array.isArray(table.platformGaps)) problems.push(`${TABLE_PATH}: "platformGaps" must be a list of entries`);
+  const listed = new Set(entries.map(keyOf));
+  for (const gap of gaps.filter((candidate) => !listed.has(keyOf(candidate)))) {
+    problems.push(`${gap.path}:${gap.line}: registers tests on ${gap.platform} only, but the suites that run it (${gap.suites.join(', ')}) run on ${gap.runsOn.join(', ')} only: run it in a ${gap.platform} suite or list it in platformGaps of ${TABLE_PATH}`);
+  }
+  const found = new Set(gaps.map(keyOf));
+  for (const entry of entries) {
+    if (!found.has(keyOf(entry))) problems.push(`platformGaps ${keyOf(entry)}: no such platform gap; remove or correct the entry`);
+    else if (!(typeof entry.reason === 'string' && [...entry.reason.trim()].length >= 20 && typeof entry.task === 'string' && TASK_ID.test(entry.task))) {
+      problems.push(`platformGaps ${keyOf(entry)}: an entry has a reason of at least 20 characters and a Clued Task id`);
+    }
+  }
+  return problems;
+}
+
 const PULL_REQUEST_TRIGGER = /^\s*(?:-\s*)?pull_request\s*:?\s*$|^on:.*\bpull_request\b(?!_)/m;
 
 // The whole verdict; inputs are injectable so the test can add files that do not exist.
 // baseline ({ base, table, known, files }: the lists at the base and the files it tracks) defaults to readBaseline at
 // resolveBase(root, base); a baseline without files has none, so every file an archive pattern matches is new.
 export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), read = (file) => readOr(root, file),
-  table = readTable(root), known = readKnown(read), base, baseline, commands = SUITE_COMMANDS, listUnit } = {}) {
+  table = readTable(root), known = readKnown(read), base, baseline, commands = SUITE_COMMANDS, listUnit, platformsOf = suitePlatforms } = {}) {
   const trackedSet = new Set(tracked);
   const tests = tracked.filter(isTestFile);
   const { runs: bySuite, collects } = suiteFiles(root, { commands, tracked, listUnit });
@@ -941,8 +1051,10 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
   for (const file of misnamed.filter((candidate) => !exempt.has(candidate))) {
     problems.push(`${file}: imports a test runner but is not named as a test file and no test imports it: rename it (*.test.mjs, test_*.py) or list it`);
   }
+  const platformGaps = registeredPlatformGaps(runs, bySuite, source, commands, platformsOf);
+  problems.push(...platformGapProblems(platformGaps, table));
   return {
-    problems, collects, kinds,
+    problems, collects, kinds, platformGaps,
     counts: { tests: tests.length, runs: tests.filter((file) => runs.has(file)).length, exempt: tests.filter((file) => exempt.has(file)).length, misnamed: misnamed.length },
   };
 }

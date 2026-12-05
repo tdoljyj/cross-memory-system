@@ -102,7 +102,7 @@ with repository files.
 
 `--pre-deploy` 在凭据中保留 Builder 服务的 `global.priority_frontier` 和 `global.__aggregate__` 的租户、修订、任务状态、积压起点和摘要比较结果。异常写入 `warnings` 并输出到发布日志，允许修复旧 Worker 的版本继续部署。
 
-`--post-deploy` 要求两个必需键均有服务行，每行的修订已追平、摘要一致。未满五分钟的积压每十秒重读一次，最多等待约三分钟。任务失败、摘要不符、积压已满五分钟或等待结束仍未追平时，验收失败并报告具体投影键。即使 cron 关闭且没有心跳，已追平的快照也能立即通过。
+`--post-deploy` 要求两个必需键均有服务行，每行的修订已追平、摘要一致。未满五分钟的积压每十秒重读一次，最多等待约三分钟。任务失败、摘要不符、积压已满五分钟或等待结束仍未追平时，验收失败并报告具体投影键。已追平的快照立即通过，不依赖任何定时任务。
 
 Production migration history predates a unified versioning convention. The
 MTPE source file `20260924110000_mtpe_universal_intake_auto_priority.sql` was

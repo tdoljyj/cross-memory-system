@@ -40,7 +40,13 @@ export const FLEET_ACCEPT_STATUS_SIGNATURE = 'clued_fleet_accept_status_v1(text)
 export const TARGETED_ADMISSION_SIGNATURE = 'clued_ci_targeted_admission_v1(text,jsonb)';
 // The CI flaky quarantine list (20261130160000): one anon reader, no token, read only.
 export const FLAKY_QUARANTINE_SIGNATURE = 'clued_ci_flaky_quarantine_v1()';
+// The Owner's confirmation notices (20261206100000): two gateway RPCs for the Worker's push sender and one anon reader
+// of the fleet acceptance request's notice, no token, read only.
+export const OWNER_NOTIFY_GATEWAY_SIGNATURES = ['clued_owner_notify_due_v1(text,jsonb)', 'clued_owner_notify_report_v1(text,jsonb)'];
+export const FLEET_ACCEPT_NOTICE_SIGNATURE = 'clued_fleet_accept_notice_v1(text)';
 export const RENEW_SIGNATURES = ['clued_ci_connection_renew_trust_v1(uuid,uuid,text,text)', 'clued_ci_connection_renew_v1(jsonb)'];
+// The hosted CI identity door (20261206090000): one more serving-Worker door, for the Worker gateway only.
+export const HOSTED_RPC_SIGNATURE = 'clued_ci_hosted_rpc_v1(jsonb,text,jsonb)';
 
 export async function findGatewayCloseoutMigration(cloudRoot=cloud) {
   const names=(await fs.readdir(path.join(cloudRoot,'supabase/migrations'))).filter(n=>n.endsWith('_worker_gateway_closeout_v1.sql'));
@@ -76,7 +82,8 @@ export async function snapshotCallerCatalog(db) {
 // doors (20261106090000), the Worker due query (20261118090000), the anon
 // connection-self reader (20261118100000), the PR merge event (20261118213000) and the anon PR lifecycle report
 // (20261119140000), the anon fleet acceptance reader (20261125100000) and the anon CI flaky quarantine
-// reader (20261130160000). These are exactly those
+// reader (20261130160000), the Owner notice gateway pair and the anon fleet acceptance notice reader
+// (20261206100000). These are exactly those
 // privileges; a later successor that adds one names it here.
 export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ...RENEW_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
@@ -86,17 +93,40 @@ export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ['public.clued_ci_node_trust_v1(text,uuid)', GATEWAY_ROLE],
   ['public.'+WORKER_DUE_SIGNATURE, GATEWAY_ROLE],
   ['public.' + PR_MERGED_EVENT_SIGNATURE, GATEWAY_ROLE],
+  ['public.' + HOSTED_RPC_SIGNATURE, GATEWAY_ROLE],
   ['public.' + CONNECTION_SELF_SIGNATURE, 'anon'],
   ['public.' + PR_LIFECYCLE_REPORT_SIGNATURE, 'anon'],
   ['public.' + FLEET_ACCEPT_STATUS_SIGNATURE, 'anon'],
   ['public.' + TARGETED_ADMISSION_SIGNATURE, 'anon'],
   ['public.' + FLAKY_QUARANTINE_SIGNATURE, 'anon'],
+  ...OWNER_NOTIFY_GATEWAY_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
+  ['public.' + FLEET_ACCEPT_NOTICE_SIGNATURE, 'anon'],
 ];
 // Replays the sealed closeout SQL unchanged. Where a successor is installed,
 // its own privilege is set aside for the replay and put back afterwards (same
 // grantor, so the ACL text is unchanged); the closeout still checks every
 // other function, role and ACL exactly. Before the successors this is a plain
 // replay.
+// 20261204230000_projection_watchdog_retire_v1 drops the refresh heartbeat RPC,
+// one of the sealed closeout's 80 Worker signatures (Task 0acec439). The
+// closeout requires every manifest function, so where it is retired a stand-in
+// of the manifest's shape (owned by postgres, SECURITY DEFINER, executable by
+// the gateway only) exists for the closeout's run and is dropped after it.
+export const RETIRED_WORKER_SIGNATURES = ['clued_mcp_projection_refresh_heartbeat(text,jsonb)'];
+const HEARTBEAT_STAND_IN = `create function public.clued_mcp_projection_refresh_heartbeat(p_token_hash text,p_input jsonb)
+    returns jsonb language sql security definer set search_path='' as 'select null::jsonb';
+  alter function public.clued_mcp_projection_refresh_heartbeat(text,jsonb) owner to postgres;
+  revoke all on function public.clued_mcp_projection_refresh_heartbeat(text,jsonb) from public;
+  grant execute on function public.clued_mcp_projection_refresh_heartbeat(text,jsonb) to ${GATEWAY_ROLE}`;
+export async function withRetiredWorkerStandIns(db, body) {
+  const retired = (await db.query('select to_regprocedure($1) is null retired', ['public.' + RETIRED_WORKER_SIGNATURES[0]])).rows[0].retired;
+  if (retired) await db.query(HEARTBEAT_STAND_IN);
+  try {
+    return await body();
+  } finally {
+    if (retired) await db.query('drop function public.' + RETIRED_WORKER_SIGNATURES[0]);
+  }
+}
 export async function replayGatewayCloseout(db, closeoutSql) {
   const present = [];
   for (const [signature, role] of CLOSEOUT_SUCCESSOR_GRANTS) {
@@ -106,7 +136,7 @@ export async function replayGatewayCloseout(db, closeoutSql) {
   }
   for (const [signature, role] of present) await db.query(`revoke execute on function ${signature} from ${role}`);
   try {
-    return await db.query(closeoutSql);
+    return await withRetiredWorkerStandIns(db, () => db.query(closeoutSql));
   } finally {
     for (const [signature, role] of present) await db.query(`grant execute on function ${signature} to ${role}`);
   }
@@ -120,9 +150,13 @@ export async function assertGatewayCloseoutBoundary(db) {
   const dueInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.'+WORKER_DUE_SIGNATURE])).rows[0].present;
   const mergeEventInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.' + PR_MERGED_EVENT_SIGNATURE])).rows[0].present;
   const renewInstalled = (await db.query("select to_regclass('clued_private.ci_connection_renewals_v1') is not null present")).rows[0].present;
-  const expected = [...WORKER_SIGNATURES, ...(renewInstalled ? RENEW_SIGNATURES : []), ...(successor ? SCAN_START_GATEWAY_SIGNATURES : []),
+  const ownerNotify = (await db.query('select to_regprocedure($1) is not null present', ['public.' + OWNER_NOTIFY_GATEWAY_SIGNATURES[0]])).rows[0].present;
+  const hostedInstalled = (await db.query('select to_regprocedure($1) is not null present', ['public.' + HOSTED_RPC_SIGNATURE])).rows[0].present;
+  const retired = (await db.query(`select array(select s from unnest($1::text[]) s where to_regprocedure('public.'||s) is null) retired`,
+    [RETIRED_WORKER_SIGNATURES])).rows[0].retired;
+  const expected = [...WORKER_SIGNATURES.filter(s => !retired.includes(s)), ...(renewInstalled ? RENEW_SIGNATURES : []), ...(successor ? SCAN_START_GATEWAY_SIGNATURES : []),
     ...(nodeGateway ? CI_NODE_GATEWAY_SIGNATURES : []), ...(dueInstalled ? [WORKER_DUE_SIGNATURE] : []),
-    ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : [])].sort();
+    ...(mergeEventInstalled ? [PR_MERGED_EVENT_SIGNATURE] : []), ...(hostedInstalled ? [HOSTED_RPC_SIGNATURE] : []), ...(ownerNotify ? OWNER_NOTIFY_GATEWAY_SIGNATURES : [])].sort();
   assert.deepEqual(await signatures(GATEWAY_ROLE,false),expected,
     'Gateway grants match the historical closeout and the installed successor RPCs');
   const self = (await db.query('select to_regprocedure($1) is not null present', ['public.' + CONNECTION_SELF_SIGNATURE])).rows[0].present;
@@ -130,9 +164,10 @@ export async function assertGatewayCloseoutBoundary(db) {
   const fleetAccept = (await db.query('select to_regprocedure($1) is not null present', ['public.' + FLEET_ACCEPT_STATUS_SIGNATURE])).rows[0].present;
   const targeted = (await db.query('select to_regprocedure($1) is not null present', ['public.' + TARGETED_ADMISSION_SIGNATURE])).rows[0].present;
   const flakyQuarantine = (await db.query('select to_regprocedure($1) is not null present', ['public.' + FLAKY_QUARANTINE_SIGNATURE])).rows[0].present;
+  const fleetNotice = (await db.query('select to_regprocedure($1) is not null present', ['public.' + FLEET_ACCEPT_NOTICE_SIGNATURE])).rows[0].present;
   const anonymous = [...CI_SIGNATURES, ...(self ? [CONNECTION_SELF_SIGNATURE] : []), ...(lifecycle ? [PR_LIFECYCLE_REPORT_SIGNATURE] : []),
     ...(fleetAccept ? [FLEET_ACCEPT_STATUS_SIGNATURE] : []), ...(targeted ? [TARGETED_ADMISSION_SIGNATURE] : []),
-    ...(flakyQuarantine ? [FLAKY_QUARANTINE_SIGNATURE] : [])].sort();
+    ...(flakyQuarantine ? [FLAKY_QUARANTINE_SIGNATURE] : []), ...(fleetNotice ? [FLEET_ACCEPT_NOTICE_SIGNATURE] : [])].sort();
   assert.deepEqual(await signatures('anon',true), anonymous, '匿名角色的函数授权必须与该迁移阶段逐项一致');
 }
 

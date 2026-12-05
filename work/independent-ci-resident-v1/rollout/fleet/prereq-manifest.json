@@ -104,7 +104,7 @@
       "package": "bridge-utils",
       "version": "1.7.1-1ubuntu2",
       "fileName": "bridge-utils_1.7.1-1ubuntu2_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/b/bridge-utils/bridge-utils_1.7.1-1ubuntu2_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/b/bridge-utils/bridge-utils_1.7.1-1ubuntu2_amd64.deb",
       "sha256": "de7c05690b77d96f9453e5a824f0b523da7bda15a4538349a1591a21498281d2",
       "bytes": 33884
     },
@@ -112,7 +112,7 @@
       "package": "containerd",
       "version": "2.2.1-0ubuntu1~24.04.4",
       "fileName": "containerd_2.2.1-0ubuntu1~24.04.4_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/c/containerd-app/containerd_2.2.1-0ubuntu1~24.04.4_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/c/containerd-app/containerd_2.2.1-0ubuntu1~24.04.4_amd64.deb",
       "sha256": "213089e5957d1ea6554b312f8e69869229017fc962ef4f6950228d7160fef2e9",
       "bytes": 28151546
     },
@@ -120,7 +120,7 @@
       "package": "dns-root-data",
       "version": "2024071801~ubuntu0.24.04.1",
       "fileName": "dns-root-data_2024071801~ubuntu0.24.04.1_all.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/d/dns-root-data/dns-root-data_2024071801~ubuntu0.24.04.1_all.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/d/dns-root-data/dns-root-data_2024071801~ubuntu0.24.04.1_all.deb",
       "sha256": "ee4617a269ec00257bb56ea28eb0eca3b1d4248d02ff65f79d4d40244f732df4",
       "bytes": 5918
     },
@@ -128,7 +128,7 @@
       "package": "dnsmasq-base",
       "version": "2.91-0ubuntu0.24.04.2",
       "fileName": "dnsmasq-base_2.91-0ubuntu0.24.04.2_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/d/dnsmasq/dnsmasq-base_2.91-0ubuntu0.24.04.2_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/d/dnsmasq/dnsmasq-base_2.91-0ubuntu0.24.04.2_amd64.deb",
       "sha256": "2af43430c69bcb25078975c613b49288bc0474b98fc97af6e1e059dc973416f1",
       "bytes": 380848
     },
@@ -136,7 +136,7 @@
       "package": "docker.io",
       "version": "29.1.3-0ubuntu3~24.04.2",
       "fileName": "docker.io_29.1.3-0ubuntu3~24.04.2_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/universe/d/docker.io-app/docker.io_29.1.3-0ubuntu3~24.04.2_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/universe/d/docker.io-app/docker.io_29.1.3-0ubuntu3~24.04.2_amd64.deb",
       "sha256": "bd5c22d42d4ce3021958b7a8d627701597f61a1a9867ba83fe3c841f04991e3a",
       "bytes": 35558504
     },
@@ -144,7 +144,7 @@
       "package": "iptables",
       "version": "1.8.10-3ubuntu2",
       "fileName": "iptables_1.8.10-3ubuntu2_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/i/iptables/iptables_1.8.10-3ubuntu2_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/i/iptables/iptables_1.8.10-3ubuntu2_amd64.deb",
       "sha256": "d341e8ffc42ca035f5aa0fd9a798c8d2b2edb019225dc11f4dac16edf9c57840",
       "bytes": 381328
     },
@@ -152,7 +152,7 @@
       "package": "libip4tc2",
       "version": "1.8.10-3ubuntu2",
       "fileName": "libip4tc2_1.8.10-3ubuntu2_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/i/iptables/libip4tc2_1.8.10-3ubuntu2_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/i/iptables/libip4tc2_1.8.10-3ubuntu2_amd64.deb",
       "sha256": "eb381f8ff0469534df3f1b146c3eb8baa6e36f8cfcdf2e3e039398322930d0a4",
       "bytes": 23342
     },
@@ -160,7 +160,7 @@
       "package": "libip6tc2",
       "version": "1.8.10-3ubuntu2",
       "fileName": "libip6tc2_1.8.10-3ubuntu2_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/i/iptables/libip6tc2_1.8.10-3ubuntu2_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/i/iptables/libip6tc2_1.8.10-3ubuntu2_amd64.deb",
       "sha256": "b98b88eb6aa14a902ea1aebc3b12ddd140572545ae1fc6428cb0868c31671d05",
       "bytes": 23732
     },
@@ -168,7 +168,7 @@
       "package": "libnetfilter-conntrack3",
       "version": "1.0.9-6build1",
       "fileName": "libnetfilter-conntrack3_1.0.9-6build1_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/libn/libnetfilter-conntrack/libnetfilter-conntrack3_1.0.9-6build1_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/libn/libnetfilter-conntrack/libnetfilter-conntrack3_1.0.9-6build1_amd64.deb",
       "sha256": "6d32a4c4618eb7d6c0d989591d28637a9acdfa86dfe22e42e9ac9cc25d882a97",
       "bytes": 45218
     },
@@ -176,7 +176,7 @@
       "package": "libnfnetlink0",
       "version": "1.0.2-2build1",
       "fileName": "libnfnetlink0_1.0.2-2build1_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/libn/libnfnetlink/libnfnetlink0_1.0.2-2build1_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/libn/libnfnetlink/libnfnetlink0_1.0.2-2build1_amd64.deb",
       "sha256": "f557a287af2ca00df5dbf632c6b77d77479139ffb51c83e3de9766eb609b5d63",
       "bytes": 14810
     },
@@ -184,7 +184,7 @@
       "package": "libnftables1",
       "version": "1.0.9-1ubuntu0.1",
       "fileName": "libnftables1_1.0.9-1ubuntu0.1_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/n/nftables/libnftables1_1.0.9-1ubuntu0.1_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/n/nftables/libnftables1_1.0.9-1ubuntu0.1_amd64.deb",
       "sha256": "fcaee001747a6adaa0cd9337fef437b3aa7a7a6d5246b62fbd4784d3d6a5009e",
       "bytes": 358574
     },
@@ -192,7 +192,7 @@
       "package": "libnftnl11",
       "version": "1.2.6-2build1",
       "fileName": "libnftnl11_1.2.6-2build1_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/libn/libnftnl/libnftnl11_1.2.6-2build1_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/libn/libnftnl/libnftnl11_1.2.6-2build1_amd64.deb",
       "sha256": "e5bde5c9cbb95082700011f0b7ef2c0a41900b0a9fd7434f6e90448e2a7b4e50",
       "bytes": 65986
     },
@@ -200,7 +200,7 @@
       "package": "libpython3.12-minimal",
       "version": "3.12.3-1ubuntu0.17",
       "fileName": "libpython3.12-minimal_3.12.3-1ubuntu0.17_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/p/python3.12/libpython3.12-minimal_3.12.3-1ubuntu0.17_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/p/python3.12/libpython3.12-minimal_3.12.3-1ubuntu0.17_amd64.deb",
       "sha256": "d646ad7112b5adec21ba0e1af015f04ae8ca7f5efdc619622547dd6673c4c14b",
       "bytes": 838536
     },
@@ -208,7 +208,7 @@
       "package": "libpython3.12-stdlib",
       "version": "3.12.3-1ubuntu0.17",
       "fileName": "libpython3.12-stdlib_3.12.3-1ubuntu0.17_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/p/python3.12/libpython3.12-stdlib_3.12.3-1ubuntu0.17_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/p/python3.12/libpython3.12-stdlib_3.12.3-1ubuntu0.17_amd64.deb",
       "sha256": "45d3f530ba1f9d6e879ad46b92046fabab13fe50a82450e4f65557a3bbad1489",
       "bytes": 2070530
     },
@@ -216,7 +216,7 @@
       "package": "libpython3.12t64",
       "version": "3.12.3-1ubuntu0.17",
       "fileName": "libpython3.12t64_3.12.3-1ubuntu0.17_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/p/python3.12/libpython3.12t64_3.12.3-1ubuntu0.17_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/p/python3.12/libpython3.12t64_3.12.3-1ubuntu0.17_amd64.deb",
       "sha256": "0d29f4763eb95b8a4283a4aca3ef1d9658629c618be1778def41bdc31be12b46",
       "bytes": 2348034
     },
@@ -224,7 +224,7 @@
       "package": "nftables",
       "version": "1.0.9-1ubuntu0.1",
       "fileName": "nftables_1.0.9-1ubuntu0.1_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/n/nftables/nftables_1.0.9-1ubuntu0.1_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/n/nftables/nftables_1.0.9-1ubuntu0.1_amd64.deb",
       "sha256": "d648859fccde3c17b8b9b89993427564f91f394a39306db1f67bd5ea3ac42c6e",
       "bytes": 69842
     },
@@ -232,7 +232,7 @@
       "package": "pigz",
       "version": "2.8-1",
       "fileName": "pigz_2.8-1_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/universe/p/pigz/pigz_2.8-1_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/universe/p/pigz/pigz_2.8-1_amd64.deb",
       "sha256": "9c90b8ada9e9c346b787aa7e827c1f70c4a8933ee322171689f2a0311e3f7b5e",
       "bytes": 65554
     },
@@ -240,7 +240,7 @@
       "package": "python3.12",
       "version": "3.12.3-1ubuntu0.17",
       "fileName": "python3.12_3.12.3-1ubuntu0.17_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/p/python3.12/python3.12_3.12.3-1ubuntu0.17_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/p/python3.12/python3.12_3.12.3-1ubuntu0.17_amd64.deb",
       "sha256": "6745c9463432e619d7402b117ad4ac86c31dcd3999ba20daa9e395f6f9909d86",
       "bytes": 650732
     },
@@ -248,7 +248,7 @@
       "package": "python3.12-minimal",
       "version": "3.12.3-1ubuntu0.17",
       "fileName": "python3.12-minimal_3.12.3-1ubuntu0.17_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/p/python3.12/python3.12-minimal_3.12.3-1ubuntu0.17_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/p/python3.12/python3.12-minimal_3.12.3-1ubuntu0.17_amd64.deb",
       "sha256": "d452689b9660845345a4c3e05e4ad82c082d5474e04031b7aa47f1a6d5610a6e",
       "bytes": 2334634
     },
@@ -256,7 +256,7 @@
       "package": "runc",
       "version": "1.3.4-0ubuntu1~24.04.1",
       "fileName": "runc_1.3.4-0ubuntu1~24.04.1_amd64.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/main/r/runc-app/runc_1.3.4-0ubuntu1~24.04.1_amd64.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/main/r/runc-app/runc_1.3.4-0ubuntu1~24.04.1_amd64.deb",
       "sha256": "6ddd64ed7ef1693dd95620a2b1148a4187ef4fe0819c3c3049fad9385ecfd5dc",
       "bytes": 9573850
     },
@@ -264,10 +264,10 @@
       "package": "ubuntu-fan",
       "version": "0.12.16+24.04.1",
       "fileName": "ubuntu-fan_0.12.16+24.04.1_all.deb",
-      "url": "http://archive.ubuntu.com/ubuntu/pool/universe/u/ubuntu-fan/ubuntu-fan_0.12.16+24.04.1_all.deb",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/universe/u/ubuntu-fan/ubuntu-fan_0.12.16+24.04.1_all.deb",
       "sha256": "eeb7e4d6d139aa4fdaa7c17cefc0c235839b0a5100b5538f545eb2da00eda78b",
       "bytes": 34228
     }
   ],
-  "debsPinSource": "apt Packages SHA256 of noble, noble-updates, noble-security (main, universe, amd64); each Packages.xz checked against its InRelease; each InRelease verified by gpgv with ubuntu-archive-keyring.gpg taken from the pinned rootfs; the closure of apt install docker.io (Depends, Pre-Depends, Recommends) against the rootfs dpkg status; and python3.12 at 3.12.3-1ubuntu0.17, the five packages of that source the rootfs has at 3.12.3-1ubuntu0.16 (python3.12, python3.12-minimal, libpython3.12-minimal, libpython3.12-stdlib, libpython3.12t64; their Depends and Pre-Depends met by the rootfs), so that /usr/bin/python3.12 is the file the fleet pins (the source manifest hostTools). Installed offline by linux/first-host-prep.sh with dpkg -i from these files only (sha256sum -c first); git is the pinned rootfs own package."
+  "debsPinSource": "apt Packages SHA256 of noble, noble-updates, noble-security (main, universe, amd64); each Packages.xz checked against its InRelease; each InRelease verified by gpgv with ubuntu-archive-keyring.gpg taken from the pinned rootfs; the closure of apt install docker.io (Depends, Pre-Depends, Recommends) against the rootfs dpkg status; and python3.12 at 3.12.3-1ubuntu0.17, the five packages of that source the rootfs has at 3.12.3-1ubuntu0.16 (python3.12, python3.12-minimal, libpython3.12-minimal, libpython3.12-stdlib, libpython3.12t64; their Depends and Pre-Depends met by the rootfs), so that /usr/bin/python3.12 is the file the fleet pins (the source manifest hostTools). Installed offline by linux/first-host-prep.sh with dpkg -i from these files only (sha256sum -c first); git is the pinned rootfs own package. Each url is the file's path on snapshot.ubuntu.com at 20261121T000000Z, one timestamp for all of them: a snapshot keeps the file after the archive's pool deletes it. A re-pin takes the urls and the pins from the InRelease and Packages of one timestamp."
 }

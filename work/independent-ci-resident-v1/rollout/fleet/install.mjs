@@ -61,7 +61,7 @@ import { PIN_FILES, RECORD_FILES, Refused, TRUSTED_SOURCE, companionCopy, nodeIn
 import { pyCanonical, pyDumps, pyEqual, pyLoads } from './pyjson.mjs';
 import { extractTar, readTar } from './tar.mjs';
 import { BUNDLE_NAME, MANIFEST_NAME, UNIVERSAL_CONTRACT, VERSION, bundleHeads, tagOf } from './universal.mjs';
-import { packageGenerationOf } from '../../src/selfcheck.mjs';
+import { generationJson, packageGenerationOf } from '../../src/selfcheck.mjs';
 import { fleetInstallIdentity } from '../../src/fleet-delivery-evidence.mjs';
 import { defaultWslConfigPath, wslCapacityOfArchive } from './wsl-capacity.mjs';
 
@@ -99,18 +99,32 @@ const need = (ok, code, detail) => { if (!ok) throw new Refused(code, detail); }
 const exact = (o, keys) => o !== null && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length === keys.length && keys.every(k => Object.hasOwn(o, k));
 const jsonOf = b => JSON.parse(Buffer.from(b).toString('utf8').replace(/^\uFEFF/, ''));
 
-// The same target rule as Get-FleetCompanionWslDirectory. A debug reinstall
-// may carry the location of an imported disk across cleanup and preparation.
-function companionWslDirectory(record, sid, distribution, code = 'NODE_COMPANION_WSL_RECORD_REFUSED', allowImported = false) {
-  const target = typeof record?.target === 'string'
-    ? /^([A-Z]:(?:\\(?!\.\.)[A-Za-z0-9._-]{0,63}[A-Za-z0-9_-]){1,7})\\ext4\.vhdx$/.exec(record.target)
-    : null;
-  const imported = allowImported && record?.stage === 'imported' && record.imported === true
-    && typeof record.archiveSha256 === 'string' && /^[a-f0-9]{64}$/.test(record.archiveSha256);
-  need(record?.contract === 'clued.independent-ci.companion-wsl/1' && (record.stage === 'qualified' || imported)
-    && record.companionSid === sid && USER_SID.test(sid) && typeof distribution === 'string'
-    && distribution.length > 0 && record.distro === distribution && target, code, 'companionWsl');
-  return target[1];
+// The stages the companion writer can leave in the record (companion-headless.ps1). Anything else is not a
+// record this product wrote.
+export const COMPANION_WSL_STAGES = Object.freeze(['new', 'exported', 'archive-ready', 'copied', 'moved', 'imported', 'forgotten', 'qualified', 'restored']);
+const COMPANION_TARGET = /^([A-Z]:(?:\\(?!\.\.)[A-Za-z0-9._-]{0,63}[A-Za-z0-9_-]){1,7})\\ext4\.vhdx$/;
+
+// The same judgement as Get-FleetCompanionWslRecordMismatch: the items that do not fit, in that order, so a
+// rule changed on one side alone turns rollout/fleet/test/companion-wsl-record-cases.json red on both.
+// requireQualified: the installed node's own record is its runtime qualification (readNode); the cleanup and
+// first-install readings take any stage the writer can leave as a location hint.
+export function companionWslMismatches(record, sid, distribution, { requireQualified = false } = {}) {
+  const items = [];
+  if (record?.contract !== 'clued.independent-ci.companion-wsl/1') items.push('contract');
+  if (typeof record?.stage !== 'string' || !COMPANION_WSL_STAGES.includes(record.stage) || (requireQualified && record.stage !== 'qualified')) items.push('stage');
+  if (record?.companionSid !== sid) items.push('companionSid');
+  if (typeof distribution !== 'string' || !distribution || record?.distro !== distribution) items.push('distro');
+  const target = typeof record?.target === 'string' ? COMPANION_TARGET.exec(record.target) : null;
+  if (!target) items.push('target');
+  if (!USER_SID.test(sid ?? '')) items.push('sid');
+  return items;
+}
+
+// The same target rule as Get-FleetCompanionWslDirectory.
+function companionWslDirectory(record, sid, distribution, code = 'NODE_COMPANION_WSL_RECORD_REFUSED', { requireQualified = false } = {}) {
+  const items = companionWslMismatches(record, sid, distribution, { requireQualified });
+  need(items.length === 0, code, 'companionWsl', { items });
+  return COMPANION_TARGET.exec(record.target)[1];
 }
 
 const readPreservedCompanionWsl = async file => file ? jsonOf(await fs.readFile(file))?.companionWsl ?? null : null;
@@ -177,7 +191,7 @@ export function readArchive(bytes, artifactSha256, acceptance) {
   const packageGeneration = packageGenerationOf(universal.version);
   if (packageGeneration !== null) need(universal.releaseTag === tagOf(universal.version), 'FLEET_ARCHIVE_NOT_THE_ACCEPTED', { releaseTag: universal.releaseTag });
   const installedPackage = packageGeneration !== null && HEX64.test(acceptance.ciSourceManifestSha256 ?? '') ? {
-    packageGeneration, version: universal.version, releaseTag: universal.releaseTag, commit: universal.commit,
+    packageGeneration: generationJson(packageGeneration), version: universal.version, releaseTag: universal.releaseTag, commit: universal.commit,
     archiveSha256: artifactSha256, ciSourceManifestSha256: acceptance.ciSourceManifestSha256,
   } : null;
   return { entries, universal, installedPackage };
@@ -235,7 +249,7 @@ export async function readNode({ root, now = Date.now() }) {
       for (const n of kept) { cwBytes = await readOrNull(path.join(parent, n, 'install', 'companion-wsl.json')); if (cwBytes !== null) break; }
     }
     need(cwBytes !== null, 'NODE_COMPANION_WSL_RECORD_REFUSED', 'no install\companion-wsl.json, live or kept');
-    const target = companionWslDirectory(jsonOf(cwBytes), ca.companionSid, policy?.linux?.distribution);
+    const target = companionWslDirectory(jsonOf(cwBytes), ca.companionSid, policy?.linux?.distribution, 'NODE_COMPANION_WSL_RECORD_REFUSED', { requireQualified: true });
     companionAccount = { companionSid: ca.companionSid, operatorSid: ca.operatorSid, wslVhdxDirectory: target };
   }
   // the Linux half, from its own record: the companion's version facts (a settled generation, at most an hour old) and roles-v3 copy.
@@ -406,7 +420,9 @@ export function linuxExternalPins({ residentTree, readTreeFile, toolchainNodeSha
 
 export const W1_REASON = /^fleet-node-reinstall-[a-z0-9-]{1,80}-w1-before-linux-switch$/;
 export const reasonsOf = version => {
-  const v = `fleet-node-reinstall-${version.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`;
+  // A name longer than 80 characters (W1_REASON's bound) is replaced by a digest of itself: h + 32 hex.
+  const part = version.length > 80 ? `h${sha(version).slice(0, 32)}` : version.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+  const v = `fleet-node-reinstall-${part}`;
   return { pause: `${v}-hold-after-install`, rearm: `${v}-rearm-after-verify`, w1Pause: `${v}-w1-before-linux-switch` };
 };
 
@@ -932,7 +948,7 @@ export function readKit(bytes) {
 }
 
 // facts.json, held to the rules the host preparation derived it by: nothing in it is a choice, every name follows from the machine.
-export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl = null, debug = false }) {
+export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl = null }) {
   const f = jsonOf(bytes);
   need(exact(f, ['contract', 'observedAt', 'node', 'operatorSid', 'companionWsl', 'nodeRecord', 'credentials', 'signer', 'linuxHost']) && f.contract === FIRST_INSTALL_FACTS_CONTRACT
     && typeof f.observedAt === 'string' && ISO_Z.test(f.observedAt), 'FIRST_INSTALL_FACTS_REFUSED', 'shape');
@@ -944,7 +960,7 @@ export function readFirstInstallFacts(bytes, { hostname, preservedCompanionWsl =
     'FIRST_INSTALL_PROFILE_NOT_DERIVED', { nodeName: n.nodeName, runnerService: n.runnerService, wslDistribution: n.wslDistribution });
   need(USER_SID.test(f.operatorSid ?? '') && f.operatorSid !== n.ownerSid && f.operatorSid !== n.controllerSid, 'FIRST_INSTALL_FACTS_REFUSED', 'operatorSid');
   const target = preservedCompanionWsl === null ? FIRST_INSTALL_VHDX_DIRECTORY
-    : companionWslDirectory(preservedCompanionWsl, n.ownerSid, n.wslDistribution, 'FIRST_INSTALL_FACTS_REFUSED', debug);
+    : companionWslDirectory(preservedCompanionWsl, n.ownerSid, n.wslDistribution, 'FIRST_INSTALL_FACTS_REFUSED');
   need(exact(f.companionWsl, ['distribution', 'vhdxDirectory']) && f.companionWsl.distribution === n.wslDistribution && f.companionWsl.vhdxDirectory === target,
     'FIRST_INSTALL_FACTS_REFUSED', 'companionWsl');
   const r = f.nodeRecord;

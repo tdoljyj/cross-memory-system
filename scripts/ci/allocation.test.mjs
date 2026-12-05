@@ -149,7 +149,7 @@ test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总�
     return /^  push:\n(?:    .*\n)*?    branches: .*clued-train\/staging\b/m.test(on);
   }).sort();
   assert.deepEqual(onStaging, ['clued-required-tests-windows.yml', 'clued-required-tests.yml']);
-  const expected = { 'clued-required-tests.yml': { 'clued-cloud-tests': '[1,2]', 'ci-suites': '[1,2,3,4,5,6]', 'migration-verify': '[1,2,3,4,5,6]' },
+  const expected = { 'clued-required-tests.yml': { 'clued-cloud-tests': '[1,2]', 'ci-suites': '[1,2,3,4,5,6]', 'migration-verify': '[1,2,3,4,5,6,7]' },
     'clued-required-tests-windows.yml': { 'ci-suites-windows': '[1,2,3,4,5,6,7]' } };
   for (const [file, heavy] of Object.entries(expected)) {
     const text = readFileSync(path.join(dir, file), 'utf8').replace(/\r\n/g, '\n');
@@ -178,11 +178,30 @@ test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总�
 // F2（PLAN-train-fail-fast-20261203 第 3、5 节）：暂存批上分片一红，同一矩阵按 GitHub 默认值 fail-fast，失败组的汇总作业随即出带注解的
 // 红并派发一拍列车；main 推送不 fail-fast（保留完整报告）。派发权限只给汇总作业：它不检出、不跑候选代码；分片作业跑候选代码，没有
 // actions 权限。修前红：四个矩阵都写死 fail-fast: false，汇总作业 permissions: {}、没有派发步骤。
+// 托管兜底（PLAN-train-hosted-fallback-20261205 2.3）：两份重套件工作流里凡是认暂存引用的条件，都是同一个两引用表达式。
+const STAGING_REFS = "(github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted')";
+const STAGING_REFS_SHELL = '{ [ "$GITHUB_REF" = refs/heads/clued-train/staging ] || [ "$GITHUB_REF" = refs/heads/clued-train/staging-hosted ]; }';
+
+test('托管兜底⑥工作流：两份重套件工作流里没有只认 clued-train/staging 一个引用的条件，fail-fast、确认终结红、叫醒一拍、终结红标注全是两引用表达式', () => {
+  for (const file of ['clued-required-tests.yml', 'clued-required-tests-windows.yml']) {
+    const text = readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8').replace(/\r\n/g, '\n');
+    const single = text.split("github.ref == 'refs/heads/clued-train/staging'").length - 1;
+    const both = text.split(STAGING_REFS).length - 1;
+    assert.ok(both > 0, `${file}：有两引用表达式`);
+    assert.equal(single, both, `${file}：每处认 staging 的表达式条件都同时认 staging-hosted`);
+    const shellSingle = text.split('[ "$GITHUB_REF" = refs/heads/clued-train/staging ]').length - 1;
+    const shellBoth = text.split(STAGING_REFS_SHELL).length - 1;
+    assert.ok(shellBoth > 0, `${file}：终结红标注认两个暂存引用`);
+    assert.equal(shellSingle, shellBoth, `${file}：每处认 staging 的 shell 条件都同时认 staging-hosted`);
+    assert.doesNotMatch(text, /staging-hosted 不 fail-fast/, `${file}：注释不再说 staging-hosted 不 fail-fast`);
+  }
+});
+
 test('F2 暂存批分片矩阵 fail-fast，汇总作业终结红时派发一拍列车；分片作业没有 actions 权限', async () => {
   const { workflowJobs } = await import('./clued-work-admission.mjs');
   const heavyJobs = { 'clued-required-tests.yml': ['clued-cloud-tests', 'ci-suites', 'migration-verify'],
     'clued-required-tests-windows.yml': ['ci-suites-windows'] };
-  const onStagingTerminal = "${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/clued-train/staging' }}";
+  const onStagingTerminal = `\${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && ${STAGING_REFS} }}`;
   // 一个键下面缩进更深的那几行（键所在行不算）。
   const blockOf = (lines, header) => {
     const at = lines.indexOf(header);
@@ -198,9 +217,9 @@ test('F2 暂存批分片矩阵 fail-fast，汇总作业终结红时派发一拍�
     assert.match(text, /^permissions:\n  contents: read\n\n/m, `${file}：工作流默认权限仍只有 contents: read`);
     for (const id of ids) {
       const shard = jobs.get(id), verdict = jobs.get(`${id}-verdict`);
-      // 矩阵：暂存引用上取 GitHub 的默认值 true，其余引用（main 推送、staging-hosted）为 false。
+      // 矩阵：两个暂存引用（staging、staging-hosted）上取 GitHub 的默认值 true，main 推送为 false。
       assert.deepEqual(blockOf(shard, '    strategy:').filter((line) => line.startsWith('      fail-fast:')),
-        ["      fail-fast: ${{ github.ref == 'refs/heads/clued-train/staging' }}"], `${file}/${id}`);
+        [`      fail-fast: \${{ ${STAGING_REFS} }}`], `${file}/${id}`);
       // 分片作业跑候选代码：没有 actions 权限。
       assert.deepEqual(blockOf(shard, '    permissions:'), ['      contents: read', '      pull-requests: read'], `${file}/${id}`);
       // 汇总作业：只有 actions: write，不检出、不用任何 action。
@@ -448,6 +467,111 @@ test('⑤选机：只选别的节点上空闲的 runner，标签只认它所在�
   const gamma = runner('rn-gamma-win', 'gamma');
   const third = spill([alpha, runner('rn-beta-win', 'beta', { busy: true }), gamma]);
   assert.deepEqual({ runner: third.runner?.name, label: third.label }, { runner: 'rn-gamma-win', label: 'site-gamma' }, '登记表里加一行就纳入，不改代码');
+});
+
+// 合格节点 runner（PLAN-merge-queue-endstate-20261204 §1.5、§4.2）：runner 在线（忙也算）、带着某一组节点标签的全部标签、所在主机
+// （节点登记）对上一台在班节点（服务端节点名，不分大小写，认主机名、主机名首段或 host_id）。列车一拍的托管兜底与 beat 报告共用它；
+// placement 只吃它的结论，表本身不变。
+test('合格节点 runner：在线、标签合格、主机对上在班节点才算；三组都有才算节点 runner 就绪；placement 表不变', async () => {
+  const { qualifiedNodeRunners, nodeRunnersReady, REQUIRED_RUNS_ON, NODE: node, placement } = await allocation();
+  const labels = (group) => REQUIRED_RUNS_ON[group][node].map((name) => ({ name }));
+  const profiles = { hosts: [
+    { host_id: 'id-alpha', hostname: 'host-alpha', site: 'alpha', state: 'active', windows_runner: { name: 'rn-alpha-win' },
+      linux_runner: { name: 'rn-alpha-linux' }, additional_linux_runners: [{ name: 'rn-alpha-linux-2' }] },
+    { host_id: 'id-beta', hostname: 'BETA-X-1', site: 'beta', state: 'active', windows_runner: { name: 'rn-beta-win' } },
+    { host_id: 'id-gamma', hostname: 'host-gamma', site: 'gamma', state: 'retired', windows_runner: { name: 'rn-gamma-win' } },
+  ] };
+  const runners = [
+    { name: 'rn-alpha-win', status: 'online', busy: true, labels: labels('windows') },
+    { name: 'rn-alpha-linux', status: 'online', busy: false, labels: labels('linux_docker') },
+    { name: 'rn-alpha-linux-2', status: 'offline', busy: false, labels: labels('linux') },
+    { name: 'rn-beta-win', status: 'online', busy: false, labels: labels('windows') },
+    { name: 'rn-gamma-win', status: 'online', busy: false, labels: labels('windows') },
+    { name: 'rn-stray', status: 'online', busy: false, labels: labels('windows') },
+    { name: 'rn-alpha-bare', status: 'online', busy: false, labels: [{ name: 'self-hosted' }] },
+  ];
+  const nodes = [{ name: 'HOST-ALPHA', in_shift: true }, { name: 'beta', in_shift: false }, { name: 'host-gamma', in_shift: true }];
+  const qualified = qualifiedNodeRunners({ runners, nodes, profiles });
+  assert.deepEqual(qualified, [
+    { name: 'rn-alpha-linux', node: 'HOST-ALPHA', groups: ['linux', 'linux_docker'] },
+    { name: 'rn-alpha-win', node: 'HOST-ALPHA', groups: ['windows'] },
+  ], '离线、标签不全、主机已退役、不在登记、节点不在班的都不算');
+  assert.equal(nodeRunnersReady(qualified), true);
+  const beta = qualifiedNodeRunners({ runners, nodes: [{ name: 'beta', in_shift: true }], profiles });
+  assert.deepEqual(beta.map((each) => each.name), ['rn-beta-win'], '节点名对主机名首段');
+  assert.equal(nodeRunnersReady(beta), false, '只有 Windows 组：Linux 两组没有机器接');
+  assert.deepEqual(qualifiedNodeRunners({ runners, nodes: [{ name: 'id-alpha', in_shift: true }], profiles }).map((each) => each.node),
+    ['id-alpha', 'id-alpha'], '节点名对 host_id');
+  assert.deepEqual(qualifiedNodeRunners({ runners, nodes: [], profiles }), []);
+  assert.deepEqual(qualifiedNodeRunners({ runners: null, nodes, profiles }), []);
+  assert.deepEqual(qualifiedNodeRunners({ runners, nodes, profiles: null }), []);
+  assert.equal(nodeRunnersReady([]), false);
+  assert.equal(nodeRunnersReady(null), false);
+  // placement 照旧只吃一个布尔：同一判定给出的就绪与否，落点与表一致。
+  assert.equal(placement({ visibility: 'private', nodeRunnersOnline: nodeRunnersReady(qualified) }).required, 'node');
+  assert.equal(placement({ visibility: 'private', nodeRunnersOnline: nodeRunnersReady(beta) }).required, 'hosted');
+  assert.equal(placement({ visibility: 'public', nodeRunnersOnline: nodeRunnersReady(qualified) }).required, 'hosted');
+});
+
+test('托管兜底①hostedFallback：公开或读不到合格名单不走托管；私有且三组齐不走托管；私有缺任何一组整批走托管', async () => {
+  const { hostedFallback } = await allocation();
+  assert.equal(typeof hostedFallback, 'function');
+  const full = [
+    { name: 'rn-linux', node: 'alpha', groups: ['linux', 'linux_docker'] },
+    { name: 'rn-win', node: 'alpha', groups: ['windows'] },
+  ];
+  const noWindows = [{ name: 'rn-linux', node: 'alpha', groups: ['linux', 'linux_docker'] }];
+  assert.equal(hostedFallback({ visibility: 'public', qualified: [] }), false, '公开且 0 台：重套件本来就在托管，不走兜底引用');
+  assert.equal(hostedFallback({ visibility: 'public', qualified: null }), false);
+  assert.equal(hostedFallback({ visibility: 'private', qualified: null }), false, '读不到按节点');
+  assert.equal(hostedFallback({ visibility: 'private', qualified: full }), false, '三组齐按节点');
+  assert.equal(hostedFallback({ visibility: 'private', qualified: noWindows }), true, '缺 windows 组整批走托管');
+  assert.equal(hostedFallback({ visibility: 'private', qualified: [] }), true, '私有 0 台走托管');
+  assert.equal(hostedFallback({ visibility: 'internal', qualified: [] }), true, '非公开按私有');
+});
+
+// 91800d9f（PLAN-train-node-offline-park-20261205 2.1、3.2 第 1 条）：排队作业的标签恰好是某一组节点标签、而这一组此刻没有合格节点
+// runner，就是“没有机器接”；读不到合格名单判不了（null）；托管标签、已结束的作业不收。
+test('节点掉线①unservedNodeJobs：排在没有合格 runner 的节点组上的作业才算没人接；名单读不到返回 null', async () => {
+  const { unservedNodeJobs, REQUIRED_RUNS_ON, NODE: node, HOSTED: hosted } = await allocation();
+  assert.equal(typeof unservedNodeJobs, 'function');
+  const labels = (group) => REQUIRED_RUNS_ON[group][node].map((name) => ({ name }));
+  const windowsQueued = { id: 31, name: 'place', status: 'queued', runner_name: null, steps: [], labels: labels('windows') };
+  const linuxOnly = [{ name: 'rn-linux', node: 'alpha', groups: ['linux', 'linux_docker'] }];
+  const all = [...linuxOnly, { name: 'rn-win', node: 'alpha', groups: ['windows'] }];
+  assert.deepEqual(unservedNodeJobs({ jobs: [windowsQueued], qualified: linuxOnly }), [windowsQueued], 'Windows 组没有合格 runner');
+  assert.deepEqual(unservedNodeJobs({ jobs: [windowsQueued], qualified: all }), [], 'Windows 组有合格 runner（忙也算）');
+  assert.equal(unservedNodeJobs({ jobs: [windowsQueued], qualified: null }), null, '读不到判不了');
+  const hostedQueued = { id: 32, name: 'place', status: 'queued', runner_name: null, steps: [],
+    labels: [REQUIRED_RUNS_ON.linux[hosted]] };
+  assert.deepEqual(unservedNodeJobs({ jobs: [hostedQueued], qualified: [] }), [], '托管标签的作业不收');
+  const done = { ...windowsQueued, status: 'completed', conclusion: 'success', runner_name: 'rn-win', steps: [{ name: 'x' }] };
+  assert.deepEqual(unservedNodeJobs({ jobs: [done], qualified: [] }), [], '已完成的作业不收');
+  const odd = { ...windowsQueued, labels: [...labels('windows'), { name: 'extra' }] };
+  assert.deepEqual(unservedNodeJobs({ jobs: [odd], qualified: [] }), [], '认不出组的标签不收');
+  const linuxQueued = { ...windowsQueued, id: 33, labels: labels('linux') };
+  assert.deepEqual(unservedNodeJobs({ jobs: [linuxQueued, windowsQueued], qualified: [] }), [linuxQueued, windowsQueued], '0 台时全收');
+});
+
+// 独审返修 2：主机名首段只在未退役主机里恰好一台是它时才参与匹配；两台同首段的主机不能被同一个节点名互相认领。
+test('合格节点 runner：两台未退役主机首段相同时，首段不参与匹配，节点名只认全名或 host_id', async () => {
+  const { qualifiedNodeRunners, REQUIRED_RUNS_ON, NODE: node } = await allocation();
+  const labels = REQUIRED_RUNS_ON.windows[node].map((name) => ({ name }));
+  const profiles = { hosts: [
+    { host_id: 'id-delta-1', hostname: 'DELTA-W-1', site: 'delta1', state: 'active', windows_runner: { name: 'rn-delta-1' } },
+    { host_id: 'id-delta-2', hostname: 'DELTA-W-2', site: 'delta2', state: 'active', windows_runner: { name: 'rn-delta-2' } },
+    { host_id: 'id-delta-3', hostname: 'DELTA-W-3', site: 'delta3', state: 'retired', windows_runner: { name: 'rn-delta-3' } },
+    { host_id: 'id-omega', hostname: 'OMEGA-W-1', site: 'omega', state: 'active', windows_runner: { name: 'rn-omega' } },
+    { host_id: 'id-omega-old', hostname: 'OMEGA-W-0', site: 'omega0', state: 'retired', windows_runner: { name: 'rn-omega-old' } },
+  ] };
+  const runners = ['rn-delta-1', 'rn-delta-2', 'rn-omega'].map((name) => ({ name, status: 'online', busy: false, labels }));
+  const names = (nodes) => qualifiedNodeRunners({ runners, nodes: nodes.map((name) => ({ name, in_shift: true })), profiles })
+    .map((each) => [each.name, each.node]);
+  assert.deepEqual(names(['delta']), [], '首段 delta 有两台未退役主机：谁也不认');
+  assert.deepEqual(names(['DELTA2']), [], '首段不同的节点名也认领不到');
+  assert.deepEqual(names(['delta-w-2']), [['rn-delta-2', 'delta-w-2']], '全名只认自己那台');
+  assert.deepEqual(names(['id-delta-1']), [['rn-delta-1', 'id-delta-1']]);
+  assert.deepEqual(names(['omega']), [['rn-omega', 'omega']], '同首段的另一台已退役：恰好一台，首段照认');
 });
 
 test('⑤站点标签与心跳工作流同源：真实节点登记里每台在役主机的 Windows runner 在心跳矩阵里配的 site_label 就是 site-<site>', () => {

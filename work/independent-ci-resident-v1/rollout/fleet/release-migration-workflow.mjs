@@ -29,8 +29,8 @@ export async function reconcileFleetRelease(release) {
   // Any unexpected error leaves every ring unjudged (because 'admission': nothing of production was read past it).
   const rings = {}, evidence = { requirementsSha256: null, readRunId: null, migrationRunId: null, interfaceRunId: null, dispatched: null };
   // An admit failure is the admission ring's own refusal: nothing of production is read past it (framework 2.6 part 2).
-  const admit = async () => {
-    try { await release.admit(); return true; }
+  const admit = async options => {
+    try { await release.admit(options); return true; }
     catch (error) {
       rings.admission = ringRefused(error);
       rings['previous-interfaces'] = ringNotJudged('admission');
@@ -140,7 +140,9 @@ export async function reconcileFleetRelease(release) {
     }
   } else rings.migrations = RING_PASS;
   if (interfaceRunId === null) rings['previous-interfaces'] = ringRefused({ code: 'FLEET_PREVIOUS_INTERFACES_NOT_RECORDED' });
-  else if (!(await admit())) return { rings, evidence };   // the last freshness gate, as before, only on a judged success
+  // The last freshness gate, only on a judged success. Nothing is dispatched after it, so main may have moved on while the runs
+  // ran: the commit must still be main's or one of its ancestors (task 976a131c). The admits above stay exact: each precedes a dispatch.
+  else if (!(await admit({ behind: true }))) return { rings, evidence };
   evidence.interfaceRunId = interfaceRunId;
   return { rings, evidence };
 }
@@ -173,29 +175,37 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
     run.event === 'workflow_dispatch' && run.run_attempt === 1 && run.head_branch === 'main' && run.head_sha === commit &&
     run.repository?.full_name === repository && run.head_repository?.full_name === repository &&
     run.actor?.login === RELEASE_OWNER && run.triggering_actor?.login === RELEASE_OWNER, 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED', { id });
+  // No poll count or wall-clock cap of its own: a bound run is followed until it completes, and its jobs' own timeout-minutes
+  // end it (the preflight is the hosted Windows replay job, then the release job; task 976a131c PR-2). A run that never
+  // becomes readable is still refused after readinessMs.
   const wait = async (id, mode, key, { newlyDispatched = false } = {}) => {
-    const deadline = AbortSignal.timeout(50 * 60_000);
-    let readyBy = newlyDispatched ? performance.now() + readinessMs : null;
-    for (let i = 0; i < 600 && !deadline.aborted; i++) {
+    // 读没有副作用（任务 ff0d17f6；PLAN-delivery-workflow-gh-transient-20261205 §4.1）：一次读失败当作这一拍没读到，在已有的
+    // 60 秒就绪窗口内下一拍再读；明确拒绝（主体变更）仍立即停，刚派出时的主体不符也仍只等到就绪窗口结束。
+    // 窗口按“已经等过的时长”累计判定（不读真实时钟），所以假 pause 的用例也能按时到期，循环一定有上限。
+    let readyLeft = newlyDispatched ? readinessMs : null;
+    let unreadableLeft = null;
+    for (;;) {
       let delay = pollMs;
       try {
         const run = api(`${base}/runs/${id}`);
         bound(run, id, mode, key);
-        readyBy = null;
+        readyLeft = null;
+        unreadableLeft = null;
         if (run.status === 'completed') return run;
       } catch (error) {
-        const unreadable = error.code === 'FLEET_RELEASE_GITHUB_UNREADABLE';
-        if (readyBy === null || (!unreadable && error.code !== 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED')) throw error;
-        const remaining = readyBy - performance.now();
-        if (remaining <= 0 || i >= readinessMs / pollMs) {
-          if (!unreadable) throw error;
-          insist(false, 'FLEET_MIGRATION_RUN_UNRESOLVED', { id, key });
+        if (error.code === 'FLEET_RELEASE_GITHUB_UNREADABLE') {
+          if (unreadableLeft === null) unreadableLeft = readinessMs;
+          if (unreadableLeft <= 0) insist(false, 'FLEET_MIGRATION_RUN_UNRESOLVED', { id, key });
+          delay = Math.min(pollMs, unreadableLeft);
+        } else {
+          if (readyLeft === null || readyLeft <= 0) throw error;
+          delay = Math.min(pollMs, readyLeft);
         }
-        delay = Math.min(pollMs, remaining);
       }
       await pause(delay);
+      if (unreadableLeft !== null) unreadableLeft -= delay;
+      if (readyLeft !== null) readyLeft -= delay;
     }
-    insist(false, 'FLEET_MIGRATION_RUN_UNRESOLVED', { id, key });
   };
   // One log line, one result item; a line that is absent, duplicated or does not match this run is that item's own refusal.
   // A failed run still contributes both items (the plan's section 3.2: the run conclusion no longer gates reading the log).
@@ -270,7 +280,7 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
   };
 
   return {
-    admit: () => admitFleetRelease({ api, ...subject }),
+    admit: options => admitFleetRelease({ api, ...subject, ...options }),
     requirements: () => requirements(commit),
     read: async plan => {
       insist(api('user')?.login === RELEASE_OWNER, 'FLEET_RELEASE_PUBLISHER_REFUSED');

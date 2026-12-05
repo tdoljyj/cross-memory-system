@@ -139,6 +139,31 @@ function Read-FleetDeliveryJson([string]$file, [long]$limit = 262144) {
   [IO.File]::ReadAllText($file) | ConvertFrom-Json
 }
 
+# The node's own hold-after-install (same rule as src/install-hold.mjs; T8 pins it to install.mjs reasonsOf): the current
+# receipt's installedPackage.version gives the hold-after-install reason, and state\PAUSED.json carries it as source.reason.
+# An install that died before its return step leaves it behind: it is stale, so the reinstall goes ahead and its cleanup
+# removes it. A version over 80 characters or not in version form does not count (refused as before).
+function Get-FleetInstallHoldReason([string]$version) {
+  if ([string]::IsNullOrEmpty($version) -or $version.Length -gt 80 -or $version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$') { return $null }
+  'fleet-node-reinstall-' + ($version.ToLowerInvariant() -creplace '[^a-z0-9-]', '-') + '-hold-after-install'
+}
+
+function Test-FleetOwnInstallHold([string]$root) {
+  try {
+    $current = Read-FleetDeliveryJson (Join-Path $root 'upgrade\current.json') 65536
+    $hash = [string]$current.installReceiptSha256
+    if ($hash -cnotmatch '^[0-9a-f]{64}$') { return $false }
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $root 'install\install-receipt.json'))
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $actual = -join ($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') }) } finally { $sha.Dispose() }
+    if ($actual -cne $hash) { return $false }
+    $receipt = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
+    $reason = Get-FleetInstallHoldReason ([string]$receipt.installedPackage.version)
+    $hold = Read-FleetDeliveryJson (Join-Path $root 'state\PAUSED.json') 65536
+    return ($null -ne $reason -and $null -ne $hold.source -and ([string]$hold.source.reason) -ceq $reason)
+  } catch { return $false }
+}
+
 function Test-FleetInteractiveDesktop {
   if (-not ('CluedFleetInteractiveDesktop' -as [type])) {
     Add-Type -TypeDefinition @'
@@ -180,12 +205,12 @@ function Get-FleetReinstallDelivery([string]$operatorSid, [string]$operationId) 
   if ($pending.contract -cne 'clued.independent-ci.fleet-reinstall/1' -or $pending.operatorSid -cne $operatorSid -or
       $pending.operationId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
       ($operationId -and $pending.operationId -cne $operationId) -or $pending.requestSha256 -cnotmatch '^[0-9a-f]{64}$' -or
-      $pending.targetFingerprint.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._+-]{0,88}$' -or
+      $pending.targetFingerprint.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' -or
       ([DateTimeOffset]$pending.expiresAt) -le $now -or
       $current.generation -ne $pending.installGeneration -or $current.installReceiptSha256 -cne $pending.installReceiptSha256) {
     throw 'FLEET_REINSTALL_SUBJECT_CHANGED'
   }
-  if ([IO.File]::Exists((Join-Path $FleetResidentRoot 'state\PAUSED.json'))) { throw 'FLEET_REINSTALL_PAUSED' }
+  if ([IO.File]::Exists((Join-Path $FleetResidentRoot 'state\PAUSED.json')) -and -not (Test-FleetOwnInstallHold $FleetResidentRoot)) { throw 'FLEET_REINSTALL_PAUSED' }
   $upgrade = Read-FleetDeliveryJson (Join-Path $FleetResidentRoot 'upgrade\status.json')
   if ($upgrade.op -and $upgrade.op.state -cnotin @('SUCCEEDED','SUCCEEDED_STILL_PAUSED','REFUSED','GRANT_REJECTED',
       'GRANT_EXPIRED','CANCELLED','STALE','ROLLED_BACK_PAUSED')) { throw 'FLEET_REINSTALL_UPGRADE_IN_PROGRESS' }

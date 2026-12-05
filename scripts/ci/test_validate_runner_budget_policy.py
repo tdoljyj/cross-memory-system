@@ -281,17 +281,27 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
         self.assertEqual(sum(len(row["jobs"]) for row in policy.OWNER_DECISION_HOSTED_JOBS.values()), 6)
         self.assertEqual(policy.OWNER_DECISION_HOSTED_JOBS["gitleaks.yml"]["jobs"]["gitleaks-trusted-self-hosted"],
                          "b8dac89af1f63b0528c7b2209e071e4f88919f82fb33562591eaf6b50c0186ea")
+        # Task 73ec65dd: the admission workflow gains id-token: write; its two jobs are unchanged (exact successor).
         self.assertEqual(set(policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS), {
-            "gitleaks.yml", "clued-cloud-production-release.yml",
+            "gitleaks.yml", "clued-cloud-production-release.yml", "clued-work-admission.yml",
         })
         for filename, successor in policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS.items():
             text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
             if filename == "clued-cloud-production-release.yml":
+                # Task 976a131c PR-2: the preflight replay job runs on a hosted Windows machine beside the release job.
+                # Legacy debt only shrinks: the successor keeps the one release job, and the replay job is pinned as
+                # long-term hosted on windows-2025 (a job is either legacy debt or long-term hosted, never both).
                 _, jobs, _ = policy.split_workflow(text)
-                self.assertEqual(set(jobs), {"release"})
+                self.assertEqual(set(jobs), {"previous-interfaces", "release"})
+                self.assertEqual(set(successor["successor"]["jobs"]), {"release"})
+                self.assertEqual(set(policy.LONG_TERM_HOSTED_JOBS[filename]["jobs"]), {"previous-interfaces"})
+                self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS[(filename, "previous-interfaces")], "windows-2025")
+                self.assertEqual(policy.classify_route(filename, "previous-interfaces",
+                                                       policy.job_fields(jobs["previous-interfaces"]))[0], "hosted")
             debt = ({filename: policy.LEGACY_HOSTED_DEBT[filename]} if successor["kind"] == "legacy" else {})
             owner = ({filename: policy.OWNER_DECISION_HOSTED_JOBS[filename]} if successor["kind"] == "owner" else {})
-            self.assert_pass(policy.evaluate_workflows({filename: text}, debt, owner, {}, {}, {}, {}))
+            long_term = ({filename: policy.LONG_TERM_HOSTED_JOBS[filename]} if filename in policy.LONG_TERM_HOSTED_JOBS else {})
+            self.assert_pass(policy.evaluate_workflows({filename: text}, debt, owner, {}, {}, long_term, {}))
             # Full workflow identity and exact previous-map identity are both
             # mandatory. A candidate hash is never a generic hosted permit.
             changed = text.replace("    runs-on: ubuntu", "    timeout-minutes: 360\n    runs-on: ubuntu", 1)
@@ -584,12 +594,18 @@ class LongTermHostedTests(unittest.TestCase):
                          {(self.FILE, "tick"), ("clued-boarding.yml", "gitleaks"), ("clued-boarding.yml", "trivy"),
                           ("clued-boarding.yml", "contract-placement"), ("clued-boarding.yml", "affected-plan"),
                           ("clued-boarding.yml", "affected-part"), ("clued-boarding.yml", "affected-part-windows"),
-                          ("clued-boarding.yml", "affected-tests"), ("clued-vuln-scan.yml", "scan")})
-        self.assertEqual(report["long_term_hosted_jobs"], 9)
+                          ("clued-boarding.yml", "affected-tests"), ("clued-vuln-scan.yml", "scan"),
+                          ("clued-cloud-production-release.yml", "previous-interfaces")})
+        self.assertEqual(report["long_term_hosted_jobs"], 10)
         self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS,
                          {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04"})
         self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS,
-                         {("clued-boarding.yml", "affected-part-windows"): "windows-2025"})
+                         {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
+                          ("clued-cloud-production-release.yml", "previous-interfaces"): "windows-2025"})
+        self.assertEqual({(row["job"], row["runs_on"], row["legacy_migration_debt"], row["long_term_hosted"])
+                          for row in next(w for w in report["workflows"]
+                                          if w["workflow"] == "clued-cloud-production-release.yml")["jobs"]},
+                         {("previous-interfaces", "windows-2025", False, True), ("release", "ubuntu-24.04", True, False)})
         self.assertEqual({(row["job"], row["runs_on"], row["long_term_hosted"])
                           for row in next(w for w in report["workflows"] if w["workflow"] == "clued-boarding.yml")["jobs"]},
                          {("gitleaks", "ubuntu-24.04", True), ("trivy", "ubuntu-24.04", True),
@@ -612,8 +628,14 @@ class LongTermHostedTests(unittest.TestCase):
             control, jobs, _ = policy.split_workflow(text)
             if entry["control_sha256"] != policy.source_hash(control):
                 mismatches.append(f"{file} controls: pinned {entry['control_sha256']} actual {policy.source_hash(control)}")
-            if set(entry["jobs"]) != set(jobs):
-                mismatches.append(f"{file}: pinned jobs {sorted(entry['jobs'])} actual {sorted(jobs)}")
+            # Task 976a131c PR-2: a file's other jobs may be legacy debt (the production release job); together the two
+            # tables name every job, and no job is in both.
+            debt = set(policy.LEGACY_HOSTED_DEBT.get(file, {}).get("jobs", {}))
+            successor = policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS.get(file)
+            if successor and successor["kind"] == "legacy":
+                debt = set(successor["successor"]["jobs"])
+            if set(entry["jobs"]) | debt != set(jobs) or set(entry["jobs"]) & debt:
+                mismatches.append(f"{file}: pinned jobs {sorted(entry['jobs'])} + debt {sorted(debt)} actual {sorted(jobs)}")
             for job_id, digest in entry["jobs"].items():
                 if job_id in jobs and digest != policy.source_hash(jobs[job_id]):
                     mismatches.append(f"{file} {job_id}: pinned {digest} actual {policy.source_hash(jobs[job_id])}")

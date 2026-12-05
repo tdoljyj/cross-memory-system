@@ -69,6 +69,7 @@ async function fixture(t, options = {}) {
       const sha = settings.wrongTip || (settings.changeBeforeMigrate && runs.length) ? '0'.repeat(40) : commit;
       return reply({ ref: 'refs/heads/main', object: { type: 'commit', sha } });
     }
+    if (args[1] === `${repo}/compare/main...${commit}`) return reply({ status: settings.mainStatus ?? 'behind' });
     if (args[1] === `${repo}/commits/${commit}`) return reply({
       sha: commit, parents: [{ sha: 'a'.repeat(40) }, { sha: second }], commit: { tree: { sha: tree }, committer: { date: landedAt } },
     });
@@ -149,7 +150,7 @@ async function fixture(t, options = {}) {
       pause: async ms => { pauses.push(ms); },
       requirements: planOf, keyOf: () => `00000000-0000-4000-8000-${String(++operations).padStart(12, '0')}` });
     const ghCommand = args => {
-      if (args[1]?.includes('/compare/main...')) return reply({ status: advanceMain ? 'behind' : 'identical' });
+      if (args[1]?.includes('/compare/main...')) return reply({ status: advanceMain ? (settings.mainStatus ?? 'behind') : 'identical' });
       return w.gh(args);
     };
     const read = async plan => {
@@ -418,6 +419,18 @@ test('派发后运行先返回 404、再返回工作流名，完成绑定后 pre
   assert.deepEqual(w.effects, [['read'], ['tag']]);
 });
 
+// 任务 ff0d17f6（PLAN-delivery-workflow-gh-transient-20261205 §4.1、§7 末行）：长轮询中途一次读到非零，不是整环拒——读没有副作用，
+// 下一拍再读；明确拒绝（主体变更）仍立即停。
+test('长轮询中途一次读失败，下一拍再读而不整环拒', async t => {
+  const w = await fixture(t, { applied: files, readRun: (run, read, reply) => read === 1
+    ? reply({ ...run, status: 'in_progress', conclusion: null })
+    : read === 2 ? { status: 1, stderr: 'unexpected EOF' } : reply(run) });
+  assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.deepEqual(w.runReads, [1, 1, 1]);
+  assert.deepEqual(w.pauses, [5000, 5000]);
+  assert.deepEqual(w.effects, [['read'], ['tag']]);
+});
+
 test('运行一旦绑定，下一次发现主体变更就立即拒绝', async t => {
   const w = await fixture(t, { applied: files, readRun: (run, read, reply) => read === 1
     ? reply({ ...run, status: 'in_progress', conclusion: null })
@@ -426,6 +439,19 @@ test('运行一旦绑定，下一次发现主体变更就立即拒绝', async t 
   assert.deepEqual(w.runReads, [1, 1]);
   assert.deepEqual(w.pauses, [5000]);
   await w.noRelease();
+});
+
+// Task 976a131c PR-2: the preflight is two jobs in a row (the hosted Windows replay, then the release job), so a run may
+// still be going after 50 minutes. No poll count or wall-clock cap of its own: the jobs' timeout-minutes end the run.
+test('运行超过 50 分钟仍在跑时不判失败，等到完成再读', async t => {
+  const polls = 700;
+  const w = await fixture(t, { applied: files, readRun: (run, read, reply) => read <= polls
+    ? reply({ ...run, status: 'in_progress', conclusion: null }) : reply(run) });
+  assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.equal(w.runReads.length, polls + 1);
+  assert.ok(w.pauses.length >= polls && w.pauses.every(ms => ms === 5000));
+  assert.ok(w.pauses.length * 5000 > 50 * 60_000);
+  assert.deepEqual(w.effects, [['read'], ['tag']]);
 });
 
 test('派发后的就绪窗口用尽且主体仍不符时拒绝', async t => {
@@ -519,20 +545,46 @@ test('同一发布者从两个构建目录并发，首次迁移只 POST 一次',
   await w.noRelease();
 });
 
-test('正式准入后，代号库存读取期间 main 前进，零 tag、Release 和索引写入', async t => {
+test('976a131c：正式准入后，代号库存读取期间 main 前进（候选仍是祖先）照常占号出包', async t => {
   const w = await fixture(t, { applied: files, advanceDuringInventory: true });
-  await assert.rejects(w.prepare(), { code: 'FLEET_RELEASE_MAIN_CHANGED' });
-  await w.noRelease();
+  assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.deepEqual(w.effects, [['read'], ['tag']]);
 });
 
-test('tag 回读后 main 前进时，禁止创建正式 Release 和写索引', async t => {
+test('976a131c：tag 回读后 main 前进（候选仍是祖先）照常建 Release，不留无 Release 的 tag', async t => {
   const w = await fixture(t, { applied: files, advanceBeforeRelease: true });
-  const index = await fs.readFile(w.w.index);
-  await assert.rejects(w.prepare(), { code: 'FLEET_RELEASE_MAIN_CHANGED' });
+  assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
   assert.deepEqual(w.effects, [['read'], ['tag']]);
-  assert.deepEqual(await w.w.assets(), []);
-  assert.ok(!(await w.w.calls()).some(({ args }) => args[0] === 'release' && args[1] === 'create'));
-  assert.deepEqual(await fs.readFile(w.w.index), index);
+  assert.ok((await w.w.calls()).some(({ args }) => args[0] === 'release' && args[1] === 'create'));
+});
+
+test('976a131c：main 被改写或分叉时，占号前拒，零 tag、Release 和索引写入', async t => {
+  for (const mainStatus of ['diverged', 'ahead']) await t.test(mainStatus, async t => {
+    const w = await fixture(t, { applied: files, advanceDuringInventory: true, mainStatus });
+    await assert.rejects(w.prepare(), { code: 'SEAL_COMMIT_NOT_ON_MAIN' });
+    await w.noRelease();
+  });
+});
+
+test('976a131c：预检运行期间 main 前进（候选仍是祖先）时，收尾准入放行并出包', async t => {
+  const w = await fixture(t, { applied: files, changeBeforeMigrate: true });
+  assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.deepEqual(w.effects, [['read'], ['tag']]);
+  assert.ok(w.requests.includes(`repos/${DEFAULT_REPO}/compare/main...${w.commit}`));
+});
+
+test('976a131c：预检运行期间 main 被改写或分叉时，收尾准入仍拒', async t => {
+  for (const mainStatus of ['diverged', 'ahead']) await t.test(mainStatus, async t => {
+    const w = await fixture(t, { applied: files, changeBeforeMigrate: true, mainStatus });
+    await assert.rejects(w.prepare(), { code: 'FLEET_RELEASE_MAIN_CHANGED' });
+    await w.noRelease();
+  });
+});
+
+test('976a131c：运行内的准入 CLI 接受 main 前进，仍要求运行钉在候选提交', () => {
+  const source = readFileSync(new URL('../fleet/release-admission.mjs', import.meta.url), 'utf8');
+  assert.match(source, /admitFleetRelease\(\{ repository: env\.GITHUB_REPOSITORY, commit, api, behind: true \}\)/);
+  assert.match(source, /env\.GITHUB_SHA === commit/);
 });
 
 test('账本中的后项已应用而前项缺失时拒绝续跑', () => {

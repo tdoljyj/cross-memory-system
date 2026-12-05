@@ -346,3 +346,222 @@ test("T-CUR-35/67 successor: Event fence, materialization, hidden equivalence, a
     await stopCluster(server);
   }
 });
+
+// Task e712defa: a Project with more Tasks than one page holds is read whole through page.next_cursor, and
+// page.total_count says when the caller has all of it.
+test("record list pages by keyset after authorization and currentness, and reports the total", async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-record-page-"));
+  const server = newCluster({
+    databaseDir: directory, user: "postgres", password: hash(),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  });
+  const clients = [];
+  try {
+    await startCluster(server);
+    const admin = server.getPgClient();
+    clients.push(admin);
+    await admin.connect();
+    await admin.query(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls; create role authenticator nologin noinherit;
+      create schema auth; create schema extensions; create extension pgcrypto with schema extensions;
+      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz,deleted_at timestamptz);
+      create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+      grant usage on schema auth,extensions to anon,authenticated,service_role;
+      grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
+    for (const name of (await fs.readdir(path.join(root, "supabase/migrations"))).filter((name) => name.endsWith(".sql")).sort()) {
+      try { await admin.query(await fs.readFile(path.join(root, "supabase/migrations", name), "utf8")); }
+      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    }
+    await allowRawTestBindings(admin);
+
+    const userId = uuid();
+    const projectA = uuid();
+    const projectB = uuid();
+    const scopeA = `project:${projectA}`;
+    const scopeB = `project:${projectB}`;
+    const ownerToken = hash();
+    const readerToken = hash();
+    await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'record-page@example.invalid',now())", [userId]);
+    await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)
+      values($1,$3,'Page A','page a',$4,'confirmed',now()),($2,$3,'Page B','page b',$5,'confirmed',now())`,
+      [projectA, projectB, userId, scopeA, scopeB]);
+    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      values($1,'synthetic','Record page writer',$2,array['context:read','context:write'],array['global',$4,$5]),
+            ($1,'synthetic','Record page reader of A',$3,array['context:read'],array[$4])`,
+      [userId, ownerToken, readerToken, scopeA, scopeB]);
+    const gateway = server.getPgClient();
+    clients.push(gateway);
+    await gateway.connect();
+    await setWorkerGatewayCaller(gateway);
+    const rpcAs = (token) => async (name, input) =>
+      (await gateway.query(`select public.${name}($1,$2) value`, [token, input])).rows[0].value;
+    const owner = rpcAs(ownerToken);
+    const reader = rpcAs(readerToken);
+    const user = server.getPgClient();
+    clients.push(user);
+    await user.connect();
+    await user.query("set role authenticated");
+    await user.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
+      [userId, JSON.stringify({ sub: userId, role: "authenticated" })]);
+    const userList = async (input) => (await user.query("select public.clued_user_record_list($1) value", [input])).rows[0].value;
+
+    const createTask = async (scope, title) => {
+      const created = await owner("clued_record_mutate", {
+        operation: "create", record_type: "task", record_schema_version: 1,
+        lifecycle_status: "active", scope, idempotency_key: uuid(),
+        authority: "user_explicit", user_confirmed: true, confidence_reason: "Record page fixture",
+        source_refs: [], source_unavailable_reason: null,
+        mutation: { title, content: title, type_fields: { execution_bucket: "later" }, relations: {} },
+      });
+      assert.equal(created.status, "committed", JSON.stringify(created));
+      return created.supplemental.record.id;
+    };
+    const closeTask = async (scope, id, lifecycle) => {
+      const closed = await owner("clued_record_mutate", {
+        operation: "close", id, record_type: "task", record_schema_version: 1,
+        lifecycle_status: lifecycle, scope, base_version: 1, idempotency_key: uuid(),
+        authority: "user_explicit", user_confirmed: true, confidence_reason: "Record page fixture",
+        mutation: { closed_reason: "Record page fixture" },
+      });
+      assert.equal(closed.status, "committed", JSON.stringify(closed));
+    };
+    // 450 Tasks in Project A, a third in each lifecycle status; three more in Project B.
+    const byStatus = { active: new Set(), completed: new Set(), cancelled: new Set() };
+    const statuses = Object.keys(byStatus);
+    for (let index = 0; index < 450; index += 1) {
+      const lifecycle = statuses[index % 3];
+      const id = await createTask(scopeA, `A task ${index}`);
+      if (lifecycle !== "active") await closeTask(scopeA, id, lifecycle);
+      byStatus[lifecycle].add(id);
+    }
+    const idsB = [];
+    for (let index = 0; index < 3; index += 1) idsB.push(await createTask(scopeB, `B task ${index}`));
+    // Equal sort keys must not lose or repeat a row at a page edge: put the rows of both Projects on three
+    // priorities and five update times, so every page boundary falls inside a run decided by id alone.
+    await admin.query("set session_replication_role=replica");
+    await admin.query(`update public.clued_memories set priority=(hashtext(id::text)&1023)%3,
+      updated_at=timestamptz '2026-01-01 00:00:00+00'+make_interval(secs=>((hashtext(id::text)>>10)&1023)%5)
+      where user_id=$1 and record_type='task'`, [userId]);
+    await admin.query("set session_replication_role=origin");
+    const expectedOrder = async (projectId, lifecycles) => (await admin.query(`select id from public.clued_memories
+      where user_id=$1 and project_id=$2 and record_type='task' and lifecycle_status=any($3)
+      order by priority desc,updated_at desc,id`, [userId, projectId, lifecycles])).rows.map((row) => row.id);
+
+    const readAll = async (rpc, input) => {
+      const pages = [];
+      let cursor;
+      do {
+        const page = await rpc("clued_record_list", cursor ? { ...input, cursor } : input);
+        assert.equal(page.status, "ok");
+        assert.ok(page.page, `clued_record_list returns page: ${JSON.stringify(Object.keys(page))}`);
+        pages.push(page);
+        cursor = page.page.next_cursor;
+        assert.ok(pages.length <= 10, "paging ends");
+      } while (cursor !== null);
+      return pages;
+    };
+    const historyA = { level: "project", project_id: projectA, record_type: "task", include_history: true, limit: 200 };
+
+    // Every page in turn: their union is the whole Project, each row once, in the list's own order.
+    const pages = await readAll(owner, historyA);
+    assert.deepEqual(pages.map((page) => page.records.length), [200, 200, 50]);
+    assert.deepEqual(pages.map((page) => page.page.total_count), [450, 450, 450]);
+    const allIds = pages.flatMap((page) => page.records.map((record) => record.id));
+    assert.equal(new Set(allIds).size, 450);
+    assert.deepEqual(allIds, await expectedOrder(projectA, statuses));
+    assert.equal(typeof pages[0].page.next_cursor, "string");
+    // The page size is not part of the filter: the same cursor continues with another limit.
+    const smaller = await owner("clued_record_list", { ...historyA, limit: 7, cursor: pages[0].page.next_cursor });
+    assert.deepEqual(smaller.records.map((record) => record.id), allIds.slice(200, 207));
+    assert.equal(smaller.page.total_count, 450);
+    // The logged-in owner route reads the same core.
+    const firstUserPage = await userList(historyA);
+    assert.deepEqual(firstUserPage.page, pages[0].page);
+    assert.deepEqual((await userList({ ...historyA, cursor: firstUserPage.page.next_cursor })).records.map((record) => record.id),
+      allIds.slice(200, 400));
+
+    // The status filter narrows rows and total alike.
+    for (const [lifecycles, limit] of [[["active"], 200], [["completed", "cancelled"], 200], [["cancelled"], 64]]) {
+      const filtered = await readAll(owner, { ...historyA, lifecycle_status: lifecycles, limit });
+      const ids = filtered.flatMap((page) => page.records.map((record) => record.id));
+      assert.deepEqual(ids, await expectedOrder(projectA, lifecycles));
+      assert.ok(ids.every((id) => lifecycles.some((lifecycle) => byStatus[lifecycle].has(id))));
+      assert.ok(filtered.every((page) => page.page.total_count === lifecycles.length * 150));
+    }
+    // Without include_history only current rows count, as before; the default page size is unchanged.
+    const current = await readAll(reader, { level: "project", project_id: projectA, record_type: "task" });
+    assert.deepEqual(current.map((page) => [page.records.length, page.page.total_count]), [[100, 150], [50, 150]]);
+    assert.deepEqual(current.flatMap((page) => page.records.map((record) => record.id)), await expectedOrder(projectA, ["active"]));
+    assert.ok(current.every((page) => page.records.every((record) => record.authoritative === true)));
+    for (const invalid of [[], ["done"], "active", [1]]) {
+      await assert.rejects(owner("clued_record_list", { ...historyA, lifecycle_status: invalid }), /invalid_lifecycle_status/);
+    }
+    // Closed records are history. Asking the current view for them is refused, never answered with an empty list.
+    const currentA = { level: "project", project_id: projectA, record_type: "task" };
+    for (const closed of [["completed"], ["cancelled"], ["active", "completed"]]) {
+      await assert.rejects(owner("clued_record_list", { ...currentA, lifecycle_status: closed }), /lifecycle_status_requires_history/);
+      await assert.rejects(userList({ ...currentA, lifecycle_status: closed }), /lifecycle_status_requires_history/);
+    }
+    assert.equal((await owner("clued_record_list", { ...currentA, lifecycle_status: ["active"] })).page.total_count, 150);
+    // Notes are not fenced, so their current view has no history to ask for.
+    assert.deepEqual((await owner("clued_record_list", { level: "project", project_id: projectA, record_type: "note",
+      lifecycle_status: ["completed"] })).page, { next_cursor: null, total_count: 0 });
+    // A null cursor or lifecycle_status is the same as none: a caller may pass the last page's next_cursor on.
+    assert.deepEqual(await owner("clued_record_list", { ...historyA, cursor: null, lifecycle_status: null }), pages[0]);
+    assert.equal((await owner("clued_record_list", { level: "project", project_id: projectA, record_type: "log",
+      cursor: null, lifecycle_status: null })).status, "ok");
+
+    // A cursor carries a position and the filter it was issued for, never a scope. The Binding below may
+    // read Project A only.
+    const decode = (cursor) => JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    const encode = (value) => Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
+    const pageB = await owner("clued_record_list", { level: "project", project_id: projectB, record_type: "task", include_history: true, limit: 1 });
+    assert.equal(pageB.page.total_count, 3);
+    assert.equal(typeof pageB.page.next_cursor, "string");
+    await assert.rejects(reader("clued_record_list", { level: "project", project_id: projectB, record_type: "task",
+      include_history: true, limit: 1, cursor: pageB.page.next_cursor }), /binding|scope|context|authoriz|permission/i);
+    await assert.rejects(reader("clued_record_list", { ...historyA, cursor: pageB.page.next_cursor }), /cursor_filter_mismatch/);
+    // Project A's own filter digest with a position copied from Project B, and with one before every row:
+    // the rows that come back are Project A's and nothing else.
+    const cursorA = decode(pages[0].page.next_cursor);
+    const cursorB = decode(pageB.page.next_cursor);
+    const projectIds = new Set(allIds);
+    for (const forged of [{ ...cursorB, f: cursorA.f }, { ...cursorA, p: 32767, u: "9999-12-31T00:00:00+00:00", i: idsB[0] }]) {
+      const pagesForged = await readAll(reader, { ...historyA, cursor: encode(forged) });
+      const ids = pagesForged.flatMap((page) => page.records.map((record) => record.id));
+      assert.ok(ids.length > 0);
+      assert.ok(ids.every((id) => projectIds.has(id)), "a forged position returns Project A rows only");
+      assert.ok(pagesForged.every((page) => page.page.total_count === 450));
+    }
+    for (const broken of ["", "not-a-cursor", encode({ ...cursorA, i: "x" }), encode({ f: cursorA.f }), encode([1])]) {
+      await assert.rejects(reader("clued_record_list", { ...historyA, cursor: broken }), /invalid_cursor/);
+    }
+    await assert.rejects(reader("clued_record_list", { ...historyA, cursor: 5 }), /invalid_cursor/);
+
+    // A cursor is refused once any filter differs from the one it was issued for.
+    const issued = pages[0].page.next_cursor;
+    for (const changed of [
+      { ...historyA, lifecycle_status: ["active"] },
+      { ...historyA, lifecycle_status: statuses },
+      { ...historyA, include_history: false },
+      { ...historyA, record_type: "decision" },
+      { ...historyA, project_id: projectB },
+      { level: "global", record_type: "task", include_history: true },
+    ]) {
+      await assert.rejects(owner("clued_record_list", { ...changed, cursor: issued }), /cursor_filter_mismatch/, JSON.stringify(changed));
+    }
+    const activeCursor = (await owner("clued_record_list", { ...historyA, lifecycle_status: ["active"], limit: 10 })).page.next_cursor;
+    await assert.rejects(owner("clued_record_list", { ...historyA, limit: 10, cursor: activeCursor }), /cursor_filter_mismatch/);
+
+    // The work log is not paged by this cursor and has no lifecycle status.
+    await assert.rejects(owner("clued_record_list", { level: "project", project_id: projectA, record_type: "log", cursor: issued }),
+      /cursor_unsupported_for_type/);
+    await assert.rejects(owner("clued_record_list", { level: "project", project_id: projectA, record_type: "log", lifecycle_status: ["active"] }),
+      /lifecycle_status_unsupported_for_type/);
+    assert.equal((await owner("clued_record_list", { level: "project", project_id: projectA, record_type: "log" })).status, "ok");
+  } finally {
+    for (const client of clients.reverse()) await client.end().catch(() => {});
+    await stopCluster(server);
+  }
+});

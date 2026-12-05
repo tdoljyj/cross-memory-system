@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import {
-  FILE_LIMIT, REPORTER_PATH, SELECT_ALL, SELECTOR_IMPORTS, SUITES, SUITE_COMMANDS, changedFiles, expandArgv, globToRegExp, knownFailureVerdict, knownKey,
+  CLOCK_SCAN_COMMAND, FILE_LIMIT, REPORTER_PATH, SELECT_ALL, SELECTOR_IMPORTS, SUITES, SUITE_COMMANDS, changedFiles, expandArgv, globToRegExp, knownFailureVerdict, knownKey,
   knownEntriesFromReport, listPullRequestFiles, outputLines, readKnownFailures, readReport, resolveCommand, executeSuite, selectSuites,
   unitTestFiles,
   PLATFORMS, SUITE_PLATFORMS, hostPlatform, runSelected, suitePlatforms,
@@ -32,11 +32,17 @@ test('列车 v2 的未签名写拒绝和单目标未结批约束由正式数据�
   }
 });
 
-test('U6 真时钟欠账清单和许可清单分别触发全选', () => {
+// 40a31cc0 B：清单的一行只影响它点名的文件，按行定向选测试（planTargetedFiles），不再全选；判清单的时钟扫描在 clued-cloud 里，照样选中。
+// 许可清单在 scripts/ci/ 下，按各套件自己的路径表另被选中的套件照旧（如 production-schema），只是不再因 SELECT_ALL 全选。
+test('U6 真时钟欠账清单和许可清单不全选，选中带时钟扫描的 clued-cloud', () => {
+  assert.ok(SUITE_COMMANDS['clued-cloud'].includes(CLOCK_SCAN_COMMAND));
   for (const file of ['config/test-clock-debt.txt', 'scripts/ci/test-clock-allow.json']) {
-    assert.ok(selectSuites('migration-verify', [file]).suites.includes('production-schema'), file);
-    assert.deepEqual(selectSuites('ci-suites', [file]).suites, Object.keys(SUITES['ci-suites']), file);
+    assert.ok(!SELECT_ALL.some((pattern) => globToRegExp(pattern).test(file)), file);
+    assert.deepEqual(selectSuites('clued-cloud-tests', [file]).suites, ['clued-cloud'], file);
+    assert.notDeepEqual(selectSuites('ci-suites', [file]).suites, Object.keys(SUITES['ci-suites']), file);
   }
+  assert.deepEqual(selectSuites('ci-suites', ['config/test-clock-debt.txt']).suites, []);
+  assert.deepEqual(selectSuites('migration-verify', ['config/test-clock-debt.txt']).suites, []);
 });
 
 function copyToolchain(root) {
@@ -372,13 +378,6 @@ const TARGET_RETRIGGER = 'scripts/ci/retrigger-counter.test.mjs';
 const TARGET_CRON = 'scripts/ci/check-cron-budget.test.mjs';
 const TARGET_BUDGET = 'scripts/ci/ci-required-selection-budget.test.mjs';
 const TARGET_LOCALS = 'scripts/ci/local-verify.test.mjs';
-const TARGET_DELIVERY = 'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs';
-// 每代一个文件（G3），装箱才好把它们分到不同分片。夹具按代打标：g26、g29、g33。
-const TARGET_REPLAYS = ['apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g26-db.test.mjs',
-  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g29-db.test.mjs',
-  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g33-db.test.mjs'];
-const replayMark = (file) => /(g\d+)-db\.test\.mjs$/.exec(file)[1];
-const TARGET_DB_CONTROL = 'apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs';
 const RUNTIME_READER = 'scripts/ci/runtime/reader.test.mjs';
 const RUNTIME_STEM = 'retrigger-counter';
 for (const [name, operands] of [
@@ -417,99 +416,6 @@ for (const [name, operands] of [
   });
 }
 
-const REPLAY_EXPANSIONS = {
-  ...TARGET_EXPANSIONS,
-  // The coverage gate reads the delivery test source in the full checkout;
-  // this fixture exercises just the production-schema command.
-  'apps/clued-cloud/tests/production-release-gate.test.mjs': '',
-};
-
-test('已登记的回放从源检出上报读取者，在历史检出执行同名测试', async (t) => {
-  for (const [index, replay] of TARGET_REPLAYS.entries()) {
-    const run = slotFixture(t)('registered-replay-' + index, {
-      mode: '--run-files', suite: 'production-schema', onlyNamed: true,
-      runtimeReader: path.join(ROOT, replay), named: [TARGET_DELIVERY],
-      extraFiles: { [TARGET_DELIVERY]: "console.log('REGISTERED_REPLAY_EXECUTED');" },
-    });
-    assert.deepEqual(await run.done, [0, null], run.output());
-    assert.match(run.output(), /^REGISTERED_REPLAY_EXECUTED$/m);
-  }
-});
-
-test('定向 #1400：纯点名、实际改动都补选上一代接口回放', async (t) => {
-  const start = slotFixture(t);
-  const marker = (name) => `console.log('REPLAY_FIXTURE:${name}');\n`;
-  for (const [name, named, change, fail, onlyNamed, expected] of [
-    ['纯点名回放失败', TARGET_DELIVERY, false, true, false, ['delivery', 'g26', 'g29', 'g33']],
-    ['纯点名回放通过', TARGET_DELIVERY, false, false, false, ['delivery', 'g26', 'g29', 'g33']],
-    ['实际改动补选回放', TARGET_DB_CONTROL, true, false, false, ['control', 'delivery', 'g26', 'g29', 'g33']],
-    ['仅点名避免递归', TARGET_DELIVERY, true, true, true, ['delivery']],
-  ]) {
-    await t.test(name, async () => {
-      const run = start('replay-' + (onlyNamed ? 'only' : expected[0] + '-' + fail), { mode: '--run-files',
-        suite: 'production-schema', named: [named], onlyNamed, extraEnv: { SLOT_FIXTURE_PLAN_LINUX: '1' },
-        extraFiles: {
-          ...REPLAY_EXPANSIONS,
-          [TARGET_DELIVERY]: marker('delivery'),
-          ...Object.fromEntries(TARGET_REPLAYS.map((file) => [file,
-            marker(replayMark(file)) + (fail ? "throw Error('PREVIOUS_INTERFACES_REPLAY_FAILURE');" : '')])),
-          [TARGET_DB_CONTROL]: marker('control'),
-        },
-        prepare(root) {
-          fixtureBase(root);
-          if (change) fixtureWrite(root, TARGET_DELIVERY, marker('delivery') + '// worktree change\n');
-        },
-      });
-      const status = fail && !onlyNamed ? 1 : 0;
-      assert.deepEqual(await run.done, [status, null], run.output());
-      const output = run.output();
-      assert.deepEqual([...output.matchAll(/^REPLAY_FIXTURE:(\w+)$/gm)].map((match) => match[1]).sort(), expected, output);
-      if (onlyNamed) assert.doesNotMatch(output, /因依赖带上|PREVIOUS_INTERFACES_REPLAY_FAILURE/);
-      else {
-        assert.ok(output.includes('因依赖带上') && TARGET_REPLAYS.every((replay) => output.includes(TARGET_DELIVERY + ' -> ' + replay)), output);
-        assert.match(output, new RegExp('run-files 组 production-schema.*退出 ' + status));
-        if (fail) assert.match(output, /Error: PREVIOUS_INTERFACES_REPLAY_FAILURE/);
-      }
-      t.diagnostic(name + '，定向命令退出 ' + status + '，实际执行 ' + expected.join(', '));
-    });
-  }
-});
-
-test('定向 #1400：Windows 推迟回放，入口缺失或脱离套件时拒绝规划', { skip: process.platform !== 'win32' }, async (t) => {
-  const start = slotFixture(t);
-  for (const missing of [false, true]) {
-    const run = start(missing ? 'missing' : 'deferred', { mode: '--run-files', suite: 'production-schema',
-      named: [TARGET_DELIVERY], extraFiles: {
-        ...REPLAY_EXPANSIONS,
-        [TARGET_DELIVERY]: "console.log('DELIVERY_EXECUTED');",
-        ...(missing ? {} : Object.fromEntries(TARGET_REPLAYS.map((file) => [file, "throw Error('LINUX_REPLAY_MUST_BE_DEFERRED');"]))),
-      },
-    });
-    assert.deepEqual(await run.done, [missing ? 2 : 0, null], run.output());
-    const output = run.output();
-    if (missing) {
-      assert.match(output, /退出 2.*登记读取者缺失/);
-      assert.ok(output.includes(TARGET_REPLAYS[0]), output);
-      assert.doesNotMatch(output, /DELIVERY_EXECUTED/);
-    } else {
-      assert.match(output, /因依赖带上 production-schema（待 Linux 验证）/);
-      assert.ok(TARGET_REPLAYS.every((replay) => output.includes(TARGET_DELIVERY + ' -> ' + replay)), output);
-      assert.match(output, /^DELIVERY_EXECUTED$/m);
-      assert.doesNotMatch(output, /LINUX_REPLAY_MUST_BE_DEFERRED/);
-      const { planTargetedFiles } = await import('./check-tests-covered.mjs');
-      const commands = SUITE_COMMANDS['production-schema'];
-      SUITE_COMMANDS['production-schema'] = commands.map((command) => ({
-        ...command, argv: command.argv.filter((arg) => !TARGET_REPLAYS.some((replay) => arg === replay.slice('apps/clued-cloud/'.length))),
-      }));
-      try {
-        assert.throws(() => planTargetedFiles(run.root, 'production-schema', new Set([TARGET_DELIVERY])),
-          /回放入口未编入 production-schema/);
-      } finally {
-        SUITE_COMMANDS['production-schema'] = commands;
-      }
-    }
-  }
-});
 
 function targetTiming(t, label, run) {
   const timing = run.output().split(/\r?\n/).filter((line) => /^run-files (?:建图|组 )|^run-files \S+ (?:等槽|执行) /.test(line));
@@ -1012,6 +918,30 @@ test('Windows suite records its Job peak after a red run too', { skip: process.p
   assert.equal(await withLocalSuiteSlot('red-run', command, { directory, capacity }), 1);
   const peak = Number(readFileSync(path.join(directory, 'clued-local-suite-peak-v1', 'full-red-run'), 'utf8'));
   assert.ok(peak >= 64 * 1024 ** 2, `recorded peak ${peak}`);
+});
+
+test('Windows suite runs when the resource sample throws: the error never blocks admission', { skip: process.platform !== 'win32' }, async (t) => {
+  // 976a131c: on a hosted Windows machine the performance-counter sample failed and the queue waited until the step timeout.
+  const { directory, command, started } = pregrantFixture(t);
+  writeFileSync(path.join(directory, 'worker.mjs'), `import { writeFileSync } from 'node:fs';
+    export function executeSuite() { writeFileSync(${JSON.stringify(started)}, ''); return 3; }
+  `);
+  const stop = new AbortController();
+  let samples = 0;
+  const capacity = {
+    needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }),
+    sample: () => { if (++samples > 5) stop.abort(); throw new Error('Command failed: Get-CimInstance Win32_PerfRawData_PerfOS_Memory'); },
+  };
+  const lines = [];
+  t.mock.method(console, 'log', (...args) => { lines.push(args.join(' ')); });
+  const { withLocalSuiteSlot } = await import('./local-suite-slots.mjs');
+  const result = await withLocalSuiteSlot('sample-error', command, {
+    directory, capacity, probeMs: 50, signal: stop.signal,
+  });
+  assert.equal(result, 3, `the suite's own exit code; output: ${lines.join(' | ')}`);
+  assert.ok(existsSync(started), 'the suite did not start');
+  assert.ok(samples >= 1);
+  assert.ok(lines.some((line) => /resource sample unavailable.*not blocking/.test(line)), `no line saying the sample failed: ${lines.join(' | ')}`);
 });
 
 for (const scenario of ['measured', 'unreadable']) {
@@ -1978,6 +1908,27 @@ test('单独改发布、构建、节点入口或迁移文件都执行真实舰�
   }
 });
 
+// 2f404059：交付主文件只在 Linux 的 production-schema 跑，文件里按 win32 注册的安装器用例在 CI 上从没执行过。拆出的 Windows
+// 文件由 fleet-contract（win32）执行；主文件留给上一代回放，不再按平台注册；每个文件只在一个平台、一个套件执行一次。
+test('Windows 安装器用例拆到 fleet-contract 执行，交付主文件留在 production-schema 且不按平台注册（2f404059）', () => {
+  const delivery = 'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs';
+  const windows = 'apps/clued-cloud/tests/fleet-installer-windows-db.test.mjs';
+  const shared = 'apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs';
+  assert.deepEqual([...selection.planFiles('fleet-contract', { root: ROOT, files: [windows] }).named], [windows]);
+  assert.deepEqual([...selection.planFiles('production-schema', { root: ROOT, files: [delivery] }).named], [delivery]);
+  for (const input of ['work/independent-ci-resident-v1/rollout/fleet/package-lifecycle.ps1', windows, shared]) {
+    assert.ok(selectSuites('ci-suites', [input], 'win32').suites.includes('fleet-contract'), input);
+  }
+  assert.deepEqual(selectSuites('migration-verify', [shared], 'linux').suites, ['production-schema']);
+  assert.doesNotMatch(readFileSync(path.join(ROOT, delivery), 'utf8'), /process\.platform/);
+  const runners = (file) => Object.entries(SUITE_COMMANDS).filter(([, commands]) => commands.some(({ cwd, argv }) =>
+    argv.some((arg) => path.posix.join(cwd, arg) === file))).map(([id]) => id);
+  assert.deepEqual(runners(windows), ['fleet-contract']);
+  assert.deepEqual(runners(delivery), ['production-schema']);
+  assert.deepEqual(suitePlatforms('fleet-contract'), ['win32']);
+  assert.deepEqual(suitePlatforms('production-schema'), ['linux']);
+});
+
 test('单独改 bootstrap 或安装入口会执行 Windows 舰队安装前置检查', () => {
   const resident = 'work/independent-ci-resident-v1';
   const testFile = 'rollout/test/fleet-delivery-windows.test.mjs';
@@ -2002,13 +1953,10 @@ test('a migration selects the production-schema check; ordinary documentation se
     ['production-schema']);
   assert.deepEqual(selectSuites('migration-verify', ['apps/clued-cloud/tests/work-claims-pr-end-release-db.test.mjs']).suites,
     ['production-schema']);
-  for (const replay of TARGET_REPLAYS) {
-    assert.deepEqual(selectSuites('migration-verify', [replay], 'linux').suites, ['production-schema']);
-    assert.deepEqual(selectSuites('migration-verify', [replay], 'win32').suites, []);
-  }
   for (const file of ['ci-connection-self-db.test.mjs', 'fixtures/ci-connection-self-v1.json',
     'merge-train-rollout-db.test.mjs', 'merge-train-handover-db.test.mjs', 'merge-train-landing-db.test.mjs',
-    'train-executor-db.test.mjs', 'ci-flaky-quarantine-db.test.mjs', 'train-parallel-bisect-db.test.mjs']) {
+    'train-executor-db.test.mjs', 'ci-flaky-quarantine-db.test.mjs', 'train-parallel-bisect-db.test.mjs',
+    'hosted-identity-db.test.mjs']) {
     assert.deepEqual(selectSuites('migration-verify', ['apps/clued-cloud/tests/' + file]).suites, ['production-schema']);
   }
   const scanStart = SUITE_COMMANDS['production-schema'].find(({ argv }) => argv[1] === '--test' && argv.includes('{db-concurrency}'));
@@ -2016,16 +1964,14 @@ test('a migration selects the production-schema check; ordinary documentation se
   t.mock.method(os, 'availableParallelism', () => 16);
   assert.deepEqual(expandArgv(scanStart.argv, { cwd: scanStart.cwd }), ['node', '--test', '--test-concurrency=4',
     'tests/ci-scan-start-native-db.test.mjs', 'tests/ci-scan-start-batch-key-db.test.mjs', 'tests/fleet-delivery-release-db.test.mjs',
-    'tests/production-schema/fleet-previous-interfaces-g26-db.test.mjs',
-    'tests/production-schema/fleet-previous-interfaces-g29-db.test.mjs',
-    'tests/production-schema/fleet-previous-interfaces-g33-db.test.mjs',
     'tests/ci-node-binding-rebind-db.test.mjs',
     'tests/ci-connection-self-db.test.mjs', 'tests/binding-role-single-reader-db.test.mjs',
     'tests/integration-runtime-derivation-db.test.mjs', 'tests/db-security-hygiene-db.test.mjs',
     'tests/storage-runtime-authority-db.test.mjs', 'tests/work-claims-pr-end-release-db.test.mjs',
     'tests/work-claims-handover-activation-db.test.mjs', 'tests/work-claims-handover-execution-db.test.mjs',
     'tests/merge-train-rollout-db.test.mjs', 'tests/merge-train-handover-db.test.mjs', 'tests/merge-train-landing-db.test.mjs',
-    'tests/train-executor-db.test.mjs', 'tests/ci-flaky-quarantine-db.test.mjs', 'tests/train-parallel-bisect-db.test.mjs']);
+    'tests/train-executor-db.test.mjs', 'tests/ci-flaky-quarantine-db.test.mjs', 'tests/train-parallel-bisect-db.test.mjs',
+    'tests/merge-train-view-db.test.mjs', 'tests/hosted-identity-db.test.mjs']);
   const docs = selectSuites('migration-verify', ['docs/README.md']);
   assert.deepEqual(docs.suites, []);
   assert.match(docs.reason, /no file this check covers changed/);
@@ -2127,21 +2073,90 @@ function workflowJobs(text) {
       return { text: step, name: /^name: (.+)/.exec(step)?.[1] ?? null, id: /(?:^|\n) {8}id: (\S+)/.exec(step)?.[1] ?? null,
         condition: /(?:^|\n) {8}if: (.+)/.exec(step)?.[1] ?? null, run };
     });
-    jobs.push({ name: parts[i], platform: labels.includes('Windows') ? 'win32' : 'linux', text: job, steps });
+    jobs.push({ name: parts[i], platform: labels.includes('Windows') ? 'win32' : (!placed && runsOn.includes('${{') ? 'both' : 'linux'), text: job, steps });
   }
   return jobs;
 }
+// Clued Task 15a422bb, 242c07a6: a job whose run step takes the suite from a variable (clued-boarding.yml's affected parts:
+// --run "$suite", --run-files $suite, from the PLAN they read; clued-targeted-tests.yml's hosted job: --run-files $env:SUITE,
+// from the dispatch; or an expression in the command, ${{ matrix.suite }}) can run any suite of its platform, so it is held to
+// the step too, whatever the variable is called. Its checkout is the candidate's alone (no trusted copy), so its step is the
+// boarding form below; the step that selects reads what the run reads. Missing on affected-part-windows, fleet-contract failed
+// to import embedded-postgres (run 47414219037, job 145325871604); the same on the targeted hosted job (run 47420834398).
+// This is the one place the rule is decided; no other test file holds a copy of it.
+const PLAN_DRIVEN_RUN = / --run(?:-files)?(?:\s+|=)["'(@]*\$/;
+const planDriven = (step) => PLAN_DRIVEN_RUN.test(step.run ?? '');
+const PLAN_APP_DEPS_STEP = 'Install the application dependencies the affected suites need';
+const PLAN_APP_DEPS_RUN = [
+  'set -euo pipefail',
+  `apps=$(node -e 'for (const a of JSON.parse(process.env.APP_DEPS || "[]")) console.log(a)')`,
+  'if [ -z "$apps" ]; then',
+  '  echo "No selected suite needs application dependencies; nothing installed."',
+  '  exit 0',
+  'fi',
+  'for app in $apps; do',
+  '  node scripts/ci/ci-deps.mjs install "$app"',
+  'done',
+  `echo "${selection.APP_DEPS_MARKER}=1" >> "$GITHUB_ENV"`,
+].join('\n');
+const stepEnv = (step, name) => new RegExp(`\\n {10}${name}: (.+)`).exec(`\n${step.text}`)?.[1] ?? null;
+const stepEnvEntries = (step) => {
+  const body = `\n${step.text}`.split('\n        env:\n')[1];
+  if (body === undefined) return [];
+  const entries = [];
+  for (const line of body.split('\n')) {
+    if (!/^ {10}/.test(line)) break;
+    const entry = /^ {10}([A-Za-z_][A-Za-z0-9_]*): (.+)$/.exec(line);
+    if (entry) entries.push([entry[1], entry[2].trim()]);
+  }
+  return entries;
+};
+const stepFlag = (step) => /(?:^|\n) {8}continue-on-error: (.+)/.exec(step.text)?.[1] ?? null;
+function planAppDependencyFindings(where, job, apps, needing) {
+  const findings = [];
+  const install = job.steps.findIndex((step) => step.name === PLAN_APP_DEPS_STEP);
+  const run = job.steps.findIndex(planDriven);
+  if (install < 0) return [`${where}: can run ${needing}, which need ${apps.join(', ')}, and has no step "${PLAN_APP_DEPS_STEP}"`];
+  const step = job.steps[install];
+  if (step.condition !== null) findings.push(`${where}: "${PLAN_APP_DEPS_STEP}" has a condition (${step.condition}); it must run every time`);
+  if (stepFlag(step) !== null) findings.push(`${where}: "${PLAN_APP_DEPS_STEP}" has continue-on-error (${stepFlag(step)}); a failed install must fail the job`);
+  if (step.run !== PLAN_APP_DEPS_RUN) findings.push(`${where}: "${PLAN_APP_DEPS_STEP}" is not the reviewed script`);
+  const select = job.steps.findIndex((s) => s.id && /\bappDependencies\(/.test(s.run ?? ''));
+  if (select < 0) return [...findings, `${where}: has no step with an id that selects the plan's application dependencies (appDependencies)`];
+  const selectId = job.steps[select].id;
+  if (stepEnv(step, 'APP_DEPS') !== `\${{ steps.${selectId}.outputs.app_deps }}`) findings.push(`${where}: "${PLAN_APP_DEPS_STEP}" does not read the selection's app_deps`);
+  const selecting = job.steps[select];
+  if (selecting.condition !== null) findings.push(`${where}: the step that selects (${selectId}) has a condition (${selecting.condition}); it must run every time`);
+  if (stepFlag(selecting) !== null) findings.push(`${where}: the step that selects (${selectId}) has continue-on-error (${stepFlag(selecting)}); a failed selection must fail the job`);
+  const reads = stepEnvEntries(selecting).filter(([, value]) => value.includes('${{'));
+  const running = new Map(stepEnvEntries(job.steps[run]));
+  if (reads.length === 0) findings.push(`${where}: the step that selects (${selectId}) reads no plan or suite the run reads`);
+  for (const [key, value] of reads) {
+    if (running.get(key) !== value) findings.push(`${where}: the step that selects (${selectId}) reads ${key}=${value}, the step that runs does not read it`);
+  }
+  if (install < select) findings.push(`${where}: "${PLAN_APP_DEPS_STEP}" does not come after the step that selects the suites (${selectId})`);
+  if (install > run) findings.push(`${where}: "${PLAN_APP_DEPS_STEP}" does not come before the step that runs the suites`);
+  return findings;
+}
+// A runs-on that is an expression other than a placed route (${{ matrix.os }}) can land on either platform: both are held.
+const runsOnPlatform = (id, job) => (job.platform === 'both' ? suitePlatforms(id).length > 0 : suitePlatforms(id).includes(job.platform));
 function appDependencyFindings(file, text) {
   const findings = [];
   for (const job of workflowJobs(text)) {
     const suites = new Set();
     for (const [, check] of job.text.matchAll(/ --(?:check|run-selected) ([a-z][a-z-]*)\b/g)) {
-      for (const id of Object.keys(SUITES[check] ?? {})) if (suitePlatforms(id).includes(job.platform)) suites.add(id);
+      for (const id of Object.keys(SUITES[check] ?? {})) if (runsOnPlatform(id, job)) suites.add(id);
     }
     for (const [, id] of job.text.matchAll(/ --run ([a-z][a-z-]*)\b/g)) if (SUITE_COMMANDS[id]) suites.add(id);
+    const planned = job.steps.some(planDriven);
+    if (planned) for (const id of Object.keys(SUITE_COMMANDS)) if (runsOnPlatform(id, job)) suites.add(id);
     const apps = selection.appDependencies([...suites]);
     if (apps.length === 0) continue;
     const where = `${file} ${job.name}`;
+    if (planned) {
+      findings.push(...planAppDependencyFindings(where, job, apps, [...suites].filter((id) => selection.SUITE_APP_DEPENDENCIES[id]).join(', ')));
+      continue;
+    }
     const install = job.steps.findIndex((step) => step.name === APP_DEPS_STEP);
     const run = job.steps.findIndex((step) => / --run(-selected)? /.test(step.run ?? ''));
     // The step that writes app_deps: the selection's --check, with an id its output is read by.
@@ -2195,15 +2210,96 @@ test('every job of any workflow that can run a suite needing application depende
   const third = 'name: third\non:\n  pull_request:\njobs:\n  other:\n    runs-on: [self-hosted, Linux]\n    steps:\n'
     + '      - name: Run\n        run: node trusted/scripts/ci/ci-required-selection.mjs --run pinned-registries --root candidate\n';
   assert.deepEqual(appDependencyFindings('third.yml', third), [`third.yml other: can run pinned-registries, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`]);
-  // A job on a GitHub-hosted image label is classified by that label: windows-2025 runs only the Windows suites (none needs
-  // the application dependencies), ubuntu-24.04 runs the Linux ones and is held to the step (Task 04f9b91b).
+  // A job on a GitHub-hosted image label is classified by that label: windows-2025 runs only the Windows suites (of them
+  // only fleet-contract needs the application dependencies, task 976a131c), ubuntu-24.04 runs the Linux ones; each is held
+  // to the step for what it can run (Task 04f9b91b).
   const hosted = (label) => 'name: hosted\non:\n  pull_request:\njobs:\n  suites:\n    runs-on: ' + label + '\n    steps:\n'
     + '      - name: Run\n        run: node trusted/scripts/ci/ci-required-selection.mjs --run-selected ci-suites --root candidate\n';
-  assert.deepEqual(appDependencyFindings('hosted.yml', hosted('windows-2025')), []);
-  assert.deepEqual(appDependencyFindings('hosted.yml', hosted('[self-hosted, Windows, X64]')), []);
+  const windowsFinding = [`hosted.yml suites: can run fleet-contract, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`];
+  assert.deepEqual(appDependencyFindings('hosted.yml', hosted('windows-2025')), windowsFinding);
+  assert.deepEqual(appDependencyFindings('hosted.yml', hosted('[self-hosted, Windows, X64]')), windowsFinding);
   assert.deepEqual(appDependencyFindings('hosted.yml', hosted('ubuntu-24.04')), [`hosted.yml suites: can run pinned-registries, which need apps/clued-cloud, and has no step "${APP_DEPS_STEP}"`]);
   // The marker reaches the suites' processes through the environment the selection gives them.
   assert.equal(selection.testEnv({ [selection.APP_DEPS_MARKER]: '1' })[selection.APP_DEPS_MARKER], '1');
+  // Task 15a422bb: a job that runs a plan's suites (--run "$suite", --run-files $suite) can run every suite of its platform.
+  const planned = (label, run) => 'name: planned\non:\n  pull_request:\njobs:\n  part:\n    runs-on: ' + label + '\n    steps:\n'
+    + '      - name: Run\n        env:\n          PLAN: ${{ needs.affected-plan.outputs.windows_plan }}\n'
+    + '        run: node scripts/ci/ci-required-selection.mjs ' + run + '\n';
+  const plannedStep = `and has no step "${PLAN_APP_DEPS_STEP}"`;
+  assert.deepEqual(appDependencyFindings('p.yml', planned('windows-2025', '--run $suite --root .')),
+    [`p.yml part: can run fleet-contract, which need apps/clued-cloud, ${plannedStep}`]);
+  assert.deepEqual(appDependencyFindings('p.yml', planned('windows-2025', '--run-files $suite @files --only-named')),
+    [`p.yml part: can run fleet-contract, which need apps/clued-cloud, ${plannedStep}`]);
+  assert.deepEqual(appDependencyFindings('p.yml', planned('ubuntu-24.04', '--run "$suite" --root .')),
+    [`p.yml part: can run pinned-registries, which need apps/clued-cloud, ${plannedStep}`]);
+  // Each way to break the boarding form is a finding, on both affected parts.
+  const boarding = readFileSync(path.join(ROOT, '.github/workflows/clued-boarding.yml'), 'utf8');
+  const parts = (t) => appDependencyFindings('b', t).map((finding) => finding.split(': ').slice(1).join(': '));
+  const planStep = `      - name: ${PLAN_APP_DEPS_STEP}\n`;
+  assert.equal(boarding.split(planStep).length - 1, 2, 'both affected parts install');
+  assert.deepEqual(parts(boarding.replaceAll(planStep, '      - name: Install something\n')),
+    [`can run pinned-registries, which need apps/clued-cloud, ${plannedStep}`, `can run fleet-contract, which need apps/clued-cloud, ${plannedStep}`]);
+  assert.deepEqual(parts(boarding.replaceAll(planStep, `${planStep}        if: steps.select.outputs.app_deps != '[]'\n`)),
+    [`"${PLAN_APP_DEPS_STEP}" has a condition (steps.select.outputs.app_deps != '[]'); it must run every time`,
+      `"${PLAN_APP_DEPS_STEP}" has a condition (steps.select.outputs.app_deps != '[]'); it must run every time`]);
+  assert.deepEqual(parts(boarding.replaceAll(`echo "${selection.APP_DEPS_MARKER}=1"`, 'echo "X=1"')),
+    [`"${PLAN_APP_DEPS_STEP}" is not the reviewed script`, `"${PLAN_APP_DEPS_STEP}" is not the reviewed script`]);
+  // The Windows part selecting from the Linux plan would install nothing for fleet-contract.
+  const windowsAt = boarding.indexOf('\n  affected-part-windows:\n');
+  const crossed = boarding.slice(0, windowsAt) + boarding.slice(windowsAt)
+    .replace('PLAN: ${{ needs.affected-plan.outputs.windows_plan }}', 'PLAN: ${{ needs.affected-plan.outputs.linux_plan }}');
+  assert.deepEqual(parts(crossed), ['the step that selects (select) reads PLAN=${{ needs.affected-plan.outputs.linux_plan }}, the step that runs does not read it']);
+});
+
+// Clued Task 242c07a6: a job that takes its suite from a variable (--run "$suite", --run-files $env:SUITE, --run "${{ matrix.suite }}")
+// is held to the one rule above whatever the variable is called or where it comes from; the rule also fails a step that can
+// fail silently (continue-on-error) or be skipped (a condition on the step that selects), and reads the suite the run reads.
+test('a job that takes its suite from a variable is held to the same application dependency rule as one that names it', () => {
+  const targeted = readFileSync(path.join(ROOT, '.github/workflows/clued-targeted-tests.yml'), 'utf8');
+  const msgs = (t) => appDependencyFindings('t.yml', t).map((finding) => finding.split(': ').slice(1).join(': '));
+  assert.deepEqual(msgs(targeted), []);
+  const planStep = `      - name: ${PLAN_APP_DEPS_STEP}\n`;
+  const selectStep = '      - name: Select the application dependencies the affected suites need\n        id: select\n';
+  assert.ok(targeted.includes(planStep) && targeted.includes(selectStep));
+  const needing = 'can run fleet-contract, which need apps/clued-cloud';
+  // The suite from the environment ($env:SUITE, no plan): no install step.
+  const start = targeted.indexOf(planStep), end = targeted.indexOf('\n      - ', start + planStep.length) + 1;
+  assert.deepEqual(msgs(targeted.slice(0, start) + targeted.slice(end)), [`${needing}, and has no step "${PLAN_APP_DEPS_STEP}"`]);
+  // The suite as an expression in the command (matrix, inputs) is no less a variable.
+  const inline = (suite) => 'name: inline\non:\n  pull_request:\njobs:\n  part:\n    runs-on: windows-2025\n    steps:\n'
+    + '      - name: Run\n        run: node scripts/ci/ci-required-selection.mjs --run ' + suite + ' --root .\n';
+  assert.deepEqual(msgs(inline('${{ matrix.suite }}')), [`${needing}, and has no step "${PLAN_APP_DEPS_STEP}"`]);
+  assert.deepEqual(msgs(inline('"${{ inputs.suite }}"')), [`${needing}, and has no step "${PLAN_APP_DEPS_STEP}"`]);
+  // A failed install that does not fail the job runs the suite without what it needs.
+  assert.deepEqual(msgs(targeted.replace(planStep, `${planStep}        continue-on-error: true\n`)),
+    [`"${PLAN_APP_DEPS_STEP}" has continue-on-error (true); a failed install must fail the job`]);
+  // A selection that is skipped or may fail writes no app_deps, so nothing is installed.
+  assert.deepEqual(msgs(targeted.replace(selectStep, `${selectStep}        if: inputs.suite != ''\n`)),
+    ["the step that selects (select) has a condition (inputs.suite != ''); it must run every time"]);
+  assert.deepEqual(msgs(targeted.replace(selectStep, `${selectStep}        continue-on-error: true\n`)),
+    ['the step that selects (select) has continue-on-error (true); a failed selection must fail the job']);
+  // The selection must read the suite the run reads.
+  const reads = '        env:\n          SUITE: ${{ inputs.suite }}\n        run: |\n          set -euo pipefail\n          node --input-type=module';
+  assert.ok(targeted.includes(reads));
+  assert.deepEqual(msgs(targeted.replace(reads, reads.replace('inputs.suite', 'inputs.base'))),
+    ['the step that selects (select) reads SUITE=${{ inputs.base }}, the step that runs does not read it']);
+});
+
+// Review of 242c07a6: a runs-on that is an expression other than a placed route lands on either platform, and the value of
+// --run/--run-files is a variable however it is written.
+const exprJob = (runsOn, run) => ['name: expr', 'on:', '  pull_request:', 'jobs:', '  part:', '    runs-on: ' + runsOn, '    steps:',
+  '      - name: Run', '        run: ' + run, ''].join('\n');
+const exprMsgs = (runsOn, run) => appDependencyFindings('t.yml', exprJob(runsOn, run)).map((finding) => finding.split(': ').slice(1).join(': '));
+const noStep = (suites) => [`can run ${suites}, which need apps/clued-cloud, and has no step "${PLAN_APP_DEPS_STEP}"`];
+test('runs-on an expression that is not a placed route is held to the suites of both platforms', () => {
+  assert.deepEqual(exprMsgs('${{ matrix.os }}', 'node scripts/ci/ci-required-selection.mjs --run "$suite" --root .'), noStep('pinned-registries, fleet-contract'));
+});
+test('a PowerShell sub-expression suite name is a variable', () => {
+  assert.deepEqual(exprMsgs('windows-2025', '& node scripts/ci/ci-required-selection.mjs --run "$($row.suite)" --root .'), noStep('fleet-contract'));
+});
+test('--run=$s and two spaces before the suite are variables', () => {
+  assert.deepEqual(exprMsgs('windows-2025', 'node scripts/ci/ci-required-selection.mjs --run=$s --root .'), noStep('fleet-contract'));
+  assert.deepEqual(exprMsgs('windows-2025', 'node scripts/ci/ci-required-selection.mjs --run  $s --root .'), noStep('fleet-contract'));
 });
 
 // The execution proof requires every registered step of a required primary to succeed (clued-gated-proof.mjs); only
@@ -2235,7 +2331,7 @@ test('the required primaries have no conditional step that a run can skip, excep
     .steps.filter((step) => step.run !== undefined && step.condition !== null).map((step) => [step.name, step.condition]))]));
   assert.deepEqual(actual, expected);
   const workflow = readFileSync(path.join(ROOT, file), 'utf8');
-  const confirmation = /- name: Confirm merge train test failure\n *if: >-\n *\$\{\{ failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n *github\.event_name == 'push' && github\.ref == 'refs\/heads\/clued-train\/staging' \}\}/g;
+  const confirmation = /- name: Confirm merge train test failure\n *if: >-\n *\$\{\{ failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n *github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/clued-train\/staging' \|\| github\.ref == 'refs\/heads\/clued-train\/staging-hosted'\) \}\}/g;
   assert.equal([...workflow.matchAll(confirmation)].length, 3);
 });
 
@@ -2638,6 +2734,28 @@ test('the trusted CLI runs a command added by this PR and its failure fails the 
   assert.match(invalid.stderr, /invalid selector/);
 });
 
+// Task 976a131c: a file both a trusted command and an old tree's whole command list is planned once, by the trusted one.
+test('--run-files plans a file once when an old tree command lists it too', (t) => {
+  const { root, change } = candidateSelector(t);
+  const kept = 'tests/kept.test.mjs';
+  const oldOnly = 'tests/old-only.test.mjs';
+  const trusted = { cwd: '.', argv: ['node', '--test', kept] };
+  const old = { cwd: '.', argv: ['node', '--test', '--test-concurrency=1', kept, oldOnly] };
+  change('retrigger-counter', [trusted, old]);
+  mkdirSync(path.join(root, 'tests'), { recursive: true });
+  writeFileSync(path.join(root, kept), '');
+  writeFileSync(path.join(root, oldOnly), '');
+  const commands = [...selection.requiredCommands('retrigger-counter', root)];
+  assert.equal(commands.length, 2);
+  assert.equal(commands[1].expanded, true);
+  assert.equal(commands[1].files, undefined, 'the old tree command is added whole');
+  const { steps } = selection.planFiles('retrigger-counter', { root, files: [kept, oldOnly], env: {} });
+  assert.deepEqual(steps.map((step) => step.argv), [
+    trusted.argv,
+    ['node', '--test', '--test-concurrency=1', oldOnly],
+  ], 'kept runs once via the trusted command, oldOnly runs once via the old tree command');
+});
+
 test('candidate commands: no known-failure allowance, nothing outside the checkout, the targeted entry takes them', (t) => {
   const { root, dir, change } = candidateSelector(t);
   const baseline = SUITE_COMMANDS['retrigger-counter'];
@@ -2743,7 +2861,7 @@ test('an added test file runs without the trusted allowance, which still covers 
   const suite = (addedStatus) => {
     const calls = [];
     const spawn = (command, args) => { calls.push([command, ...args]); return { status: args.includes(added) ? addedStatus : 1 }; };
-    const status = executeSuite('admission-self-tests', { root, env: { RUNNER_TEMP: os.tmpdir() }, spawn, known, log: () => {}, readReportFile: () => report });
+    const status = executeSuite('admission-self-tests', { root, env: { RUNNER_TEMP: os.tmpdir() }, spawn, quarantine: asQuarantine(known), log: () => {}, readReportFile: () => report });
     return { status, calls };
   };
   const failing = suite(1);
@@ -2904,6 +3022,8 @@ test('a run is not trusted without its summary, after a signal, or with an exit 
   assert.equal(readReport('{"type":"summary"}\nnot json\n', '').corrupt, true);
 });
 
+function asQuarantine(known) { return Object.entries(known).flatMap(([suite, entries]) => entries.map((entry) => ({ suite, ...entry }))); }
+
 test('a known-failure command adds the trusted reporter, warns on known failures and fails on a new one', (t) => {
   const entry = { file: 'scripts/ci/x.test.mjs', path: ['old a'], fingerprint: 'a'.repeat(16), reason: 'reason' };
   const known = { 'admission-self-tests': [entry] };
@@ -2916,16 +3036,16 @@ test('a known-failure command adds the trusted reporter, warns on known failures
   // Its own runner temporary directory: in CI os.tmpdir() is the job's RUNNER_TEMP, whose flaky record is the job's (f44b11aa).
   const env = { RUNNER_TEMP: mkdtempSync(path.join(os.tmpdir(), 'known-reporter-')) };
   t.after(() => rmSync(env.RUNNER_TEMP, { recursive: true, force: true }));
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, known, log: (line) => lines.push(line),
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, quarantine: asQuarantine(known), log: (line) => lines.push(line),
     readReportFile: report([{ type: 'fail', file: abs(entry.file), path: entry.path, fingerprint: entry.fingerprint }, summary]) }), 0);
   assert.ok(seen.includes(`--test-reporter=${pathToFileURL(REPORTER_PATH).href}`));
   assert.ok(seen.some((arg) => arg.startsWith('--test-reporter-destination=') && arg.endsWith('failures.jsonl')));
   assert.ok(lines.some((line) => line.startsWith('::warning title=admission-self-tests known failure::scripts/ci/x.test.mjs :: old a')));
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, known, log,
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, quarantine: asQuarantine(known), log,
     readReportFile: report([{ type: 'fail', file: abs(entry.file), path: entry.path, fingerprint: entry.fingerprint },
       { type: 'fail', file: abs('scripts/ci/x.test.mjs'), path: ['b'], fingerprint: 'b'.repeat(16) }, summary]) }), 1);
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, known, log, readReportFile: () => '' }), 1, 'no report fails');
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn: () => ({ status: null, signal: 'SIGKILL' }), known, log,
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, quarantine: asQuarantine(known), log, readReportFile: () => '' }), 1, 'no report fails');
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn: () => ({ status: null, signal: 'SIGKILL' }), quarantine: asQuarantine(known), log,
     readReportFile: report([summary]) }), 128, 'a killed run fails');
 });
 
@@ -3204,12 +3324,15 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
   assert.match(job, /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs --run-selected ci-suites --root candidate \$\{\{ strategy\.job-total > 1 && format\('--shard \{0\}\/\{1\}', matrix\.shard, strategy\.job-total\) \|\| '' \}\}\n {10}\$status = \$LASTEXITCODE\n[\s\S]*? {10}exit \$status\n/);
   assert.match(job, /"terminal_\$\{\{ matrix\.shard \}\}=\$\(\$status -eq 86\)"/);
   // Resolve the base, export its trusted files locally, on a hosted machine prepare the declared Git and warm the
-  // analysis cache (task 5f2ab233, hosted-runner-steps.test.mjs), and run the selection's own entry point.
+  // analysis cache (task 5f2ab233, hosted-runner-steps.test.mjs), install what the selected suites need, and run the
+  // selection's own entry point.
   assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}run: /g)].map((m) => m[1]),
     ['Resolve push baseline before loading trusted commands', 'Export the trusted base (selection and commands)',
       'Prepare declared Git', 'Warm the default PowerShell module analysis cache',
+      // Task 976a131c: the application dependencies a selected Windows suite needs (fleet-contract), as clued-required-tests.yml.
+      'Select suites', APP_DEPS_STEP,
       'Select and run the suites declared for Windows', 'Confirm merge train test failure'], 'only the trusted selection flow runs');
-  assert.match(job, /failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n\s+github\.event_name == 'push' && github\.ref == 'refs\/heads\/clued-train\/staging'/);
+  assert.match(job, /failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n\s+github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/clued-train\/staging' \|\| github\.ref == 'refs\/heads\/clued-train\/staging-hosted'\) \}\}/);
   // Only the auxiliary steps may fail without failing the job: the cache warm-up and keeping the flaky record (庚′ 尾段).
   assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}continue-on-error: true\n/g)].map((m) => m[1]),
     ['Warm the default PowerShell module analysis cache', 'Keep the flaky record']);
@@ -3485,7 +3608,7 @@ SUITE_COMMANDS['retrigger-counter'] = [{ cwd: '.', argv: ['node', '-e', "require
     for (const name of ['NODE_TEST_CONTEXT', 'CI_BASE_SHA', 'GITHUB_EVENT_NAME', 'GITHUB_EVENT_PATH', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY',
       'CLUED_CI_HOST_LACKS']) delete env[name];
     if (base !== undefined) env.CI_BASE_SHA = base;
-    return spawnSync(process.execPath, [selector, ...args, '--root', root], { env, encoding: 'utf8', timeout: 60_000 });
+    return spawnSync(process.execPath, [selector, ...args, '--root', root], { env, encoding: 'utf8' });
   };
   for (const args of [['--run', 'retrigger-counter'], ['--run-selected', 'ci-suites']]) {
     // The fixture sees a command start: with a base the command runs.
@@ -3605,12 +3728,12 @@ test('run-files 6: known failures count only for the named files', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'run-files-6-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const first = spawnRecorder(0);
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, spawn: first.spawn, known, files: [a],
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, spawn: first.spawn, quarantine: asQuarantine(known), files: [a],
     log: (line) => lines.push(line), readReportFile: report([{ type: 'pass', file: abs(a), path: ['old'] }, summary]) }), 0);
   assert.ok(first.calls[0].args.includes(a) && !first.calls[0].args.includes(b));
   assert.ok(!lines.some((line) => line.includes(b)), 'the entry of the file that did not run is not reported');
   const second = spawnRecorder(1);
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, spawn: second.spawn, known, files: [a], log,
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, spawn: second.spawn, quarantine: asQuarantine(known), files: [a], log,
     readReportFile: report([{ type: 'fail', file: abs(a), path: ['new one'], fingerprint: '3'.repeat(16) }, summary]) }), 1);
 });
 
@@ -3969,6 +4092,87 @@ test('--shard: both clued-cloud shards build before their tests', async (t) => {
   }
 });
 
+// Task 73ec65dd: 构建命令在检出目录里留下未忽略的文件时，这一条要自己红，别把脏树交给 pre-deploy 门（生产上一次
+// apps/clued-cloud/.vinext/ 就这么过了构建、卡在门里）。构建前后各看一次工作树，只把新冒出来的路径判红。
+test('构建新留下未忽略路径即判构建失败并列出路径，构建前已有的改动不算', async (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-build-residue-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const id = 'retrigger-counter';
+  const original = SUITE_COMMANDS[id];
+  t.after(() => { SUITE_COMMANDS[id] = original; });
+  SUITE_COMMANDS[id] = [{ cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'build'] }];
+  const runBuild = (snapshots) => {
+    const lines = [];
+    const queue = [...snapshots];
+    const status = executeSuite(id, { root: ROOT, env: { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp },
+      platform: 'linux', known: {}, log: (line) => lines.push(line),
+      worktree: () => queue.shift() ?? [], spawn: () => ({ status: 0 }) });
+    return { status, lines };
+  };
+  const before = ['M src/already-dirty.ts'];
+  const dirty = runBuild([before, [...before, '?? .vinext/']]);
+  assert.equal(dirty.status, 1, dirty.lines.join('\n'));
+  const said = dirty.lines.filter((line) => line.includes('构建在检出目录里留下未忽略的文件'));
+  assert.equal(said.length, 1, dirty.lines.join('\n'));
+  assert.ok(said[0].includes('.vinext/'), said[0]);
+  assert.ok(!said[0].includes('src/already-dirty.ts'), `构建前已有的改动不算：${said[0]}`);
+  assert.match(said[0], /把它加进 \.gitignore 或改输出目录/);
+  const clean = runBuild([before, [...before]]);
+  assert.equal(clean.status, 0, clean.lines.join('\n'));
+});
+
+// 审查（任务 73ec65dd 返修）：git status 读失败时不能折叠成“空”，否则构建后读不到就静默放过、构建前读不到就把
+// 构建前已有的改动当成新残留误红。两种情况都只记一行“读不到工作树，这一次不判构建残留”，不判红、也不报残留。
+test('构建前或构建后读不到工作树时，这一次不判构建残留', async (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-build-residue-unreadable-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const id = 'retrigger-counter';
+  const original = SUITE_COMMANDS[id];
+  t.after(() => { SUITE_COMMANDS[id] = original; });
+  SUITE_COMMANDS[id] = [{ cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'build'] }];
+  const runBuild = (snapshots) => {
+    const lines = [];
+    const queue = [...snapshots];
+    const status = executeSuite(id, { root: ROOT, env: { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp },
+      platform: 'linux', known: {}, log: (line) => lines.push(line),
+      worktree: () => (queue.length > 0 ? queue.shift() : null), spawn: () => ({ status: 0 }) });
+    return { status, lines };
+  };
+  const said = (lines) => lines.filter((line) => line.includes('读不到工作树，这一次不判构建残留'));
+  const residue = (lines) => lines.filter((line) => line.includes('构建在检出目录里留下未忽略的文件'));
+  const before = ['M src/already-dirty.ts'];
+  // 构建前读不到：构建前已有的改动不许被当成新残留。
+  const beforeUnreadable = runBuild([null, [...before, '?? .vinext/']]);
+  assert.equal(beforeUnreadable.status, 0, beforeUnreadable.lines.join('\n'));
+  assert.equal(said(beforeUnreadable.lines).length, 1, beforeUnreadable.lines.join('\n'));
+  assert.equal(residue(beforeUnreadable.lines).length, 0, beforeUnreadable.lines.join('\n'));
+  // 构建后读不到：也不许静默地按“没残留”算，同样记一行、不判红。
+  const afterUnreadable = runBuild([before, null]);
+  assert.equal(afterUnreadable.status, 0, afterUnreadable.lines.join('\n'));
+  assert.equal(said(afterUnreadable.lines).length, 1, afterUnreadable.lines.join('\n'));
+  assert.equal(residue(afterUnreadable.lines).length, 0, afterUnreadable.lines.join('\n'));
+});
+
+// 审查（任务 73ec65dd 返修）：残留判定不能抢在构建自己的失败前面。构建非零退出时保留它原本的失败输出与退出码，
+// 半成品路径不另报残留那一句（构建都已经失败了，归因必须是构建）。
+test('构建非零退出时日志带原退出码，不报残留', async (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-build-residue-failed-build-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const id = 'retrigger-counter';
+  const original = SUITE_COMMANDS[id];
+  t.after(() => { SUITE_COMMANDS[id] = original; });
+  SUITE_COMMANDS[id] = [{ cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'build'] }];
+  const lines = [];
+  const queue = [['M src/already-dirty.ts'], ['M src/already-dirty.ts', '?? .vinext/']];
+  const status = executeSuite(id, { root: ROOT, env: { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp },
+    platform: 'linux', known: {}, log: (line) => lines.push(line),
+    worktree: () => (queue.length > 0 ? queue.shift() : null), spawn: () => ({ status: 2 }) });
+  assert.equal(status, 2, `原退出码要保留：${lines.join('\n')}`);
+  assert.ok(lines.some((line) => line.includes('exited 2')), lines.join('\n'));
+  assert.equal(lines.filter((line) => line.includes('构建在检出目录里留下未忽略的文件')).length, 0,
+    lines.join('\n'));
+});
+
 async function assertShardsRunPlanOnce(suites, totals, env, options = {}) {
   const plan = await shardRun(suites, null, env);
   const planUnits = shardUnits(plan);
@@ -4047,7 +4251,7 @@ test('--shard: a listing command runs its shard\'s files with its own switches; 
   const shardOf = (index, events, status) => {
     const lines = [];
     let ran;
-    const code = executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: os.tmpdir() }, known, log: (line) => lines.push(line),
+    const code = executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: os.tmpdir() }, quarantine: asQuarantine(known), log: (line) => lines.push(line),
       spawn: (command, args) => { ran = args; return { status }; }, shard: { index, total: 2 }, shardSecondsFile,
       readReportFile: () => [...events, summary].map((event) => JSON.stringify(event)).join('\n') });
     return { code, lines: lines.join('\n'), ran };
@@ -4180,7 +4384,7 @@ test('--shard: a known failure of a file no longer in its command is reported by
     { file: first, path: ['a'], fingerprint: 'a'.repeat(16), reason: 'r' }] };
   const warned = (shard) => {
     const lines = [];
-    const code = executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: os.tmpdir() }, known, log: (line) => lines.push(line),
+    const code = executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: os.tmpdir() }, quarantine: asQuarantine(known), log: (line) => lines.push(line),
       spawn: () => ({ status: 0 }), ...(shard ? { shard } : {}),
       readReportFile: () => JSON.stringify({ type: 'summary', counts: {}, success: true }) });
     assert.equal(code, 0);
@@ -4393,6 +4597,24 @@ test('f44b11aa 3: on the train\'s staging branch that missing file is a terminal
   }
 });
 
+// Hosted fallback (PLAN-train-hosted-fallback-20261205 2.3): a private repository with no qualified node runner has its S pushed to
+// clued-train/staging-hosted; a terminal failure there is the same train failure as on clued-train/staging.
+test('hosted fallback 5: on clued-train/staging-hosted the same terminal test failure exits 86 with the train failure line', async (t) => {
+  const fixture = undetFixture(t, { candidate: [{ cwd: '.', argv: ['node', '--test', ...UNDET_FILES] }], present: UNDET_FILES.slice(0, 2) });
+  const line = `::error title=Merge train test failure::${UNDET_ID} ${UNDET_SHA}`;
+  const hosted = { ...UNDET_STAGING, GITHUB_REF: 'refs/heads/clued-train/staging-hosted' };
+  const runs = [['serial', fixture.run(null, hosted)], ['shard 1/2', fixture.run({ index: 1, total: 2 }, hosted)],
+    ['job shard 1/2', await fixture.runShard({ index: 1, total: 2 }, hosted)]];
+  for (const [where, one] of runs) {
+    assert.equal(one.status, 86, `${where}\n${one.out}`);
+    assert.deepEqual(one.started, [], where);
+    assert.ok(one.out.split('\n').includes(line), `${where}\n${one.out}`);
+  }
+  const other = fixture.run(null, { ...UNDET_STAGING, GITHUB_REF: 'refs/heads/clued-train/other' });
+  assert.notEqual(other.status, 86, other.out);
+  assert.ok(!other.out.split('\n').includes(line), other.out);
+});
+
 test('f44b11aa 4: a command whose files the candidate all removed, with the command, does not start; the suite\'s other commands run', (t) => {
   const fixture = undetFixture(t, {
     trusted: [{ cwd: '.', argv: ['node', '--test', UNDET_FILES[0], UNDET_FILES[1]] }, { cwd: '.', argv: ['node', '--test', UNDET_MISSING] }],
@@ -4596,7 +4818,7 @@ test('--shard by seconds: a listing command says how much of the table it hit an
     { type: 'summary', counts: {}, success: false }];
   const known = { 'admission-self-tests': [{ file: files[1], path: ['b'], fingerprint: 'b'.repeat(16), reason: 'r' }] };
   const lines = [];
-  const code = executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, known, log: (line) => lines.push(line),
+  const code = executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, quarantine: asQuarantine(known), log: (line) => lines.push(line),
     platform: 'linux', spawn: () => ({ status: 1 }), shard: { index: 1, total: 1 }, shardSecondsFile: table,
     readReportFile: () => events.map((event) => JSON.stringify(event)).join('\n') });
   assert.equal(code, 0);

@@ -5,6 +5,7 @@ import { handleMcpProfile, mcpProfileTool, McpProfileError, type McpProfile } fr
 import { databaseGatewayToken, resolveSupabaseConfig, type DatabaseGatewayEnv } from "./database-gateway";
 import { CI_CONNECTION_RENEW_PATH, handleCiConnectionRenew, handleCiNodeGatewayV1, isCiNodeGatewayPath } from "./ci-node-gateway-v1";
 import { GITHUB_EVENTS_PATH, handleGitHubEvents } from "./github-events-v1";
+import { handleCiHostedRpcV1, isCiHostedRpcPath } from "./ci-hosted-identity-v1";
 import { MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL, MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL, isModelDomainTool, modelDomainSourceEnabled,
   modelDomainBootstrapRequestEnabled, modelDomainTools, modelDomainToolPolicies,
   type ModelDomainFeatureEnv, type ModelDomainToolName } from "./model-domain-tools";
@@ -2269,6 +2270,28 @@ function searchInputRejection(error: unknown, name: string) {
   };
 }
 
+// Record list paging (Task e712defa): the list refuses a cursor or lifecycle_status it cannot use with SQLSTATE
+// 22023 (HTTP 400 from PostgREST). The caller needs the code to know what to do next, so each is a tool error
+// with a fixed instruction, as the search refusals above.
+const RECORD_LIST_INPUT_REJECTIONS: Readonly<Record<string, string>> = {
+  cursor_filter_mismatch: "cursor was issued for other arguments. Drop cursor and read again from the first page; while paging, change only limit.",
+  invalid_cursor: "cursor is not a page.next_cursor value from this tool. Drop cursor and read again from the first page.",
+  cursor_unsupported_for_type: "record_type=log is not paged. Call again without cursor.",
+  invalid_lifecycle_status: "lifecycle_status must be a non-empty array of active, completed or cancelled.",
+  lifecycle_status_unsupported_for_type: "record_type=log has no lifecycle status. Call again without lifecycle_status.",
+  lifecycle_status_requires_history: "completed and cancelled records are history. Set include_history=true, or ask for active only.",
+};
+
+function recordListInputRejection(error: unknown, name: string) {
+  if (name !== "clued_record_list" || !(error instanceof HttpError) || error.status !== 400) return null;
+  const details = error.details as Record<string, unknown> | null | undefined;
+  if (details?.code !== "22023" || !Object.prototype.hasOwnProperty.call(RECORD_LIST_INPUT_REJECTIONS, error.message)) return null;
+  return {
+    status: "rejected",
+    error: { code: error.message, category: "request_validation", message: RECORD_LIST_INPUT_REJECTIONS[error.message] },
+  };
+}
+
 function requestRuleRejection(error: unknown) {
   if (!(error instanceof HttpError) || error.status !== 403) return null;
   const details = error.details as Record<string, unknown> | null | undefined;
@@ -2640,7 +2663,7 @@ async function callTool(
     const denial = await permissionRejection(error, name, args, request, env);
     if (denial) return permissionDenialResult(denial);
     const rejection = (name === "clued_record_mutate" ? recordValidationRejection(error) : null)
-      ?? searchInputRejection(error, name) ?? requestRuleRejection(error);
+      ?? searchInputRejection(error, name) ?? recordListInputRejection(error, name) ?? requestRuleRejection(error);
     if (!rejection) throw error;
     return { content: [{ type: "text", text: JSON.stringify(rejection) }],
       structuredContent: rejection, isError: true };
@@ -4073,6 +4096,7 @@ export async function handleContinuityRequest(
       method: "POST", body: JSON.stringify(args), signal, redirect: "manual", cache: "no-store",
     }));
   if (isCiNodeGatewayPath(pathname)) return handleCiNodeGatewayV1(request, env);
+  if (isCiHostedRpcPath(pathname)) return handleCiHostedRpcV1(request, env);
   const trace = createNativeReadTrace(request);
   const response = await handleContinuityRequestInner(request, env, ctx, trace);
   if (response) trace?.complete(response);

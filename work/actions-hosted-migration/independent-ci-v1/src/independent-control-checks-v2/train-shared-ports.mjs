@@ -1,13 +1,25 @@
 import { digest } from '../proof.mjs';
 import { TRAIN_PROTOCOL_VERSION, trainBatchKey, trainEffectKey, trainHeadWorkKey, trainLandingSlotKey } from '../merge-train-v2-contract.mjs';
-import { ABSENT_OID, publishTrainStaging, reconcileTrainIntent, trainMainContains } from './train-landing.mjs';
+import { ABSENT_OID, STAGING_HOSTED_REF, STAGING_REF, publishTrainStaging, reconcileTrainIntent, trainMainContains } from './train-landing.mjs';
 
 const SHA = /^[0-9a-f]{40}$/;
 const HASH = /^[0-9a-f]{64}$/;
 const handle = ({ batchId, generation }) => ({ batchId, generation });
 const markerDate = '1970-01-01T00:00:00Z';
+// 托管兜底（PLAN-train-hosted-fallback-20261205 2.2）：一批的暂存引用，完整引用名；暂存意图没有 stagingRef 即节点那条。
+const NODE_STAGING = `refs/${STAGING_REF}`;
+const HOSTED_STAGING = `refs/${STAGING_HOSTED_REF}`;
+const stagingFail = code => { throw Object.assign(new Error(code), { code }); };
+// 读回的引用按这批的暂存引用取 stagingSha：托管批取 stagingHostedSha（读不到即抛，不拿节点那条的值顶替）。
+function stagingRefs(refs, stagingRef) {
+  if (stagingRef === undefined || stagingRef === null || stagingRef === NODE_STAGING) return refs;
+  if (stagingRef !== HOSTED_STAGING) stagingFail('TRAIN_STAGING_REF_INVALID');
+  if (!refs || !(refs.stagingHostedSha === ABSENT_OID || SHA.test(refs.stagingHostedSha ?? ''))) stagingFail('TRAIN_STAGING_REF_UNREADABLE');
+  return { ...refs, stagingSha: refs.stagingHostedSha };
+}
 
-export function createSharedTrainPorts({ transport, config, github, landing, clock = Date.now }) {
+// stagingRoute（可选，异步）：推 S 之前判这一批推哪条暂存引用，答两条完整引用名之一；没传、出错都按节点那条（读不到即按节点走）。
+export function createSharedTrainPorts({ transport, config, github, landing, clock = Date.now, stagingRoute = null }) {
   const scope = transport.scope;
   const call = (action, fields = {}) => transport.command({ ...fields, action, scope: scope.contextKey,
     repository: config.repository, protocol_version: TRAIN_PROTOCOL_VERSION });
@@ -23,7 +35,7 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
   const exact = (batch, expected) => sourceHeld(batch) && batch.testSha === expected.testSha
     && batch.baseSha === expected.baseSha && batch.members?.[0]?.pr === expected.pr && batch.members[0].headSha === expected.headSha
     && batch.batchId === trainBatchKey({ ...scope, baseSha: batch.baseSha, members: batch.members,
-      sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion });
+      sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion, round: batch.round });
   const authorized = async () => {
     const probe = await call('role_probe');
     return probe.status === 'ok' && probe.protocol_version === TRAIN_PROTOCOL_VERSION && probe.on_duty === true && probe.stop_scope === 'none'
@@ -44,7 +56,7 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
     const effectId = trainEffectKey({ ...scope, action: 'staging_publish',
       subject: [batch.batchId, original.generation, original.generationRefOid, batch.baseSha, batch.testSha] });
     const intent = { ...original, effectId, slotId: trainLandingSlotKey(scope), stagedRefOid: original.successorRefOid };
-    const readRefs = () => landing.readTrainRefs();
+    const readRefs = async () => stagingRefs(await landing.readTrainRefs(), original.stagingRef);
     let result = await publishTrainStaging({ intent, port: landing, readRefs, clock });
     if (result.state === 'unknown' && batch.stagingState === 'reserved' && batch.generation === original.generation
       && result.refs?.mainSha === batch.baseSha && result.refs?.generationRefOid === original.generationRefOid
@@ -115,9 +127,16 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
       if (!landing || !await authorized())
         throw Object.assign(new Error('TRAIN_STAGING_NOT_QUALIFIED'), { code: 'TRAIN_STAGING_NOT_QUALIFIED' });
       if (!batch.stagingState || batch.stagingState === 'reserved' && batch.stagingIntent?.generation !== batch.generation) {
-        const refs = await landing.readTrainRefs();
+        const read = await landing.readTrainRefs();
         // 唯一保留的安静返回：main 已不是批的 base（下一拍由 processSharedBatch 的改基/回队列处理）。
-        if (refs.mainSha !== batch.baseSha) return;
+        if (read.mainSha !== batch.baseSha) return;
+        // 托管兜底：先判引用（一批定一次，记进暂存意图），再取这条引用的旧值作 stagingBeforeOid。只在走托管时带 stagingRef。
+        let stagingRef = NODE_STAGING;
+        if (typeof stagingRoute === 'function') {
+          try { stagingRef = await stagingRoute(); } catch { stagingRef = NODE_STAGING; }
+          if (stagingRef !== HOSTED_STAGING) stagingRef = NODE_STAGING;
+        }
+        const refs = stagingRefs(read, stagingRef);
         // E: refs.stagingSha === batch.testSha（S 已在暂存上）不再返回：照常 prepare（stagingBeforeOid 记为 S），
         // send 时端口只发代次那一条更新（train-landing-port.mjs stageIntent），只推进代次。
         const effectId = trainEffectKey({ ...scope, action: 'staging_publish',
@@ -125,7 +144,7 @@ export function createSharedTrainPorts({ transport, config, github, landing, clo
         // 辛① (A): 代次为全零（引用不存在）时 marker() 以批的 base 为父建 stage 标记，随暂存同一次原子更新建出两条引用。
         const successorRefOid = await marker(batch, refs.generationRefOid, effectId, 'stage');
         batch = await call('staging_prepare', { ...handle(batch), generationRefOid: refs.generationRefOid,
-          stagingBeforeOid: refs.stagingSha, successorRefOid });
+          stagingBeforeOid: refs.stagingSha, successorRefOid, ...(stagingRef === HOSTED_STAGING ? { stagingRef } : {}) });
       }
       await settleStage(batch);
     },

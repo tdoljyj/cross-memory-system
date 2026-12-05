@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { advisoryLanes, lane } from '../src/companion-main.mjs';
 import * as heartbeat from '../src/companion-heartbeat.mjs';
-import { StatusBoard, parseStatus } from '../src/status.mjs';
+import { StatusBoard, parseStatus, parseVersions } from '../src/status.mjs';
 
 const MIN = 60_000;
 const NOW = Date.parse('2026-11-26T01:47:00Z');
@@ -110,7 +110,7 @@ test('view is allowlisted and bounded, and never leaks free text or reports alre
   const pulls = [...pending.map(p => pull(p.pr)), ...Array.from({ length: 36 }, (_, i) => pull(101 + i)),
     { ...pull(999), eligible: false }, { ...pull(998), draft: true }, pull(997)];
   const status = board({ pending, recent: [pull(997)],
-    versions: { generation: 8, consistent: true, upgrade: { phase: 'drain', confirmUrl: 'secret source text' },
+    versions: { installedPackage: { status: 'verified', packageGeneration: 8 }, consistent: true, upgrade: { phase: 'drain', confirmUrl: 'secret source text' },
       selfcheck: { result: 'PASS', observedAt: NOW } },
     notices: Array.from({ length: 14 }, (_, i) => ({ key: String(i), kind: 'selfcheck-failed' })) });
   const view = queueReport({ status, pulls, now: NOW });
@@ -209,4 +209,25 @@ test('a throwing queue transport cannot prevent the production heartbeat and PR 
   }));
   await beat.step();
   assert.deepEqual(seen.sort(), ['ci_node_heartbeat', 'pr', 'queue']);
+});
+
+// 上报给合并排队页的节点“代”是安装包代（packageGeneration），不是本机升级计数（localInstallGeneration）。
+test('node.generation 取已核验的安装包代，不取本机升级计数；未核验为 null', async () => {
+  const { queueReport } = await queue();
+  const hex = c => c.repeat(64);
+  const src = hex('a');
+  const raw = {
+    localInstallGeneration: 1, consistent: true,
+    windows: { residentManifestSha256: hex('b'), ciSourceManifestSha256: src },
+    linux: { ciSourceManifestSha256: src, pinsOk: true, localInstallGeneration: 1, observedAt: '2026-11-26T01:46:00.000Z' },
+    installedPackage: { status: 'verified', packageGeneration: 36, version: 'g000036', releaseTag: 'fleet-node-g000036', commit: 'c'.repeat(40),
+      archiveSha256: hex('d'), ciSourceManifestSha256: src, observedAt: '2026-11-26T01:46:00.000Z' },
+  };
+  const versions = parseVersions(raw);
+  assert.equal(versions.installedPackage.status, 'verified');
+  assert.equal(versions.localInstallGeneration, 1);
+  assert.equal(versions.generation, undefined);
+  assert.equal(queueReport({ status: board({ versions }), pulls: [], now: NOW }).node.generation, 36);
+  const unmarked = parseVersions({ ...raw, installedPackage: undefined });
+  assert.equal(queueReport({ status: board({ versions: unmarked }), pulls: [], now: NOW }).node.generation, null);
 });

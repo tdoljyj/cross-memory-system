@@ -141,7 +141,9 @@ test('stage 1: #1397 withdrawal after a temporary Native HTTP failure schedules 
     ['FAILED_CLEAN', 'ADMISSION_VERIFICATION_UNAVAILABLE', 'attempt2', 'Work admission check withdrawn: verification unavailable'],
     check.output.summary);
   assert.match(check.output.summary, /could not be read in time.*no change of it was observed/);
-  assert.deepEqual(seen, Array(4).fill('resolve_pr_claim'), 'the existing bounded verification re-reads');
+  // Task 6c49037d: resolve_pr_claim is on the shared transient retry's list (clued-work-admission.mjs CLUED_RETRY_CALLS),
+  // so each of the four bounded verification reads is now three attempts of the same request.
+  assert.deepEqual(seen, Array(12).fill('resolve_pr_claim'), 'the existing bounded verification re-reads, each retried three times');
   assert.equal(await n.f.executedHeads.published({ repo: REPO, headSha: FIELD_PR.headSha }), false, 'nothing of the head ran');
   const pending = await n.f.ledger.pendingAttempts2();
   assert.deepEqual(pending.map(({ subject }) => [subject.pr, subject.headSha, subject.attempt]), [[FIELD_PR.pr, FIELD_PR.headSha, 2]]);

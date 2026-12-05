@@ -717,9 +717,9 @@ function New-CompanionQualifyEvidence([string]$why, [Collections.IDictionary]$lo
 function Get-CompanionQualifyEvidence { if (Test-Path -LiteralPath 'variable:script:CompanionQualifyEvidence') { $script:CompanionQualifyEvidence } else { $null } }
 function Wait-CompanionQualified([string]$root, [string]$ownerSid, [DateTimeOffset]$since, [int]$seconds = $CompanionQualifySeconds, [string]$registrar = (Join-Path $root 'bin\CluedCompanionTaskRegistrar.exe')) {
   $script:CompanionQualifyEvidence = $null
-  $until = [DateTime]::UtcNow.AddSeconds($seconds); $why = 'not-started'
+  $until = (Get-CompanionMonotonicMs) + $seconds * 1000; $why = 'not-started'
   $samples = New-Object 'Collections.Generic.List[object]'; $look = [ordered]@{}; $launch = $null
-  while ([DateTime]::UtcNow -lt $until) {
+  while ((Get-CompanionMonotonicMs) -lt $until) {
     $look = [ordered]@{}
     $at = [DateTimeOffset]::UtcNow.ToString('o')
     $why = Test-CompanionQualifiedOnce $root $ownerSid $since $registrar $look

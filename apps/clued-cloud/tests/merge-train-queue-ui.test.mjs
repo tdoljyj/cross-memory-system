@@ -10,11 +10,14 @@ const compile = path => ts.transpileModule(readFileSync(new URL(path, import.met
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
 }).outputText;
 const PAGE = compile('../app/merge-queue/page.tsx');
+// The page's train judgement (pure functions); absent before the end-state view, so each case below fails on its own assertion.
+const optional = path => { try { return compile(path); } catch { return ''; } };
+const TRAIN_VIEW = optional('../app/merge-queue/train-view.ts');
 const NOW = Date.parse('2026-11-26T02:32:00Z');
-const RESIDENT_RPC = 'clued_merge_queue_resident_v1';
+const TRAIN_RPC = 'clued_merge_train_view_v1';
 
 function fixture(compiled) {
-  const hooks = [], effects = [], calls = [], residentCalls = [], fetches = [];
+  const hooks = [], effects = [], calls = [], trainCalls = [], fetches = [];
   const timers = new Map(), visibilityListeners = new Set();
   let now = NOW, timerId = 0;
   class Clock extends Date {
@@ -38,9 +41,11 @@ function fixture(compiled) {
   const auth = { onAuthStateChange(cb) { authCallback = cb; return { data: { subscription: { unsubscribe() { authCallback = null; } } } }; } };
   const supabase = { auth, rpc(name, args) { let resolve, reject;
     const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
-    (name === RESIDENT_RPC ? residentCalls : calls).push({ name, args, resolve, reject }); return promise; } };
-  const exports = {};
+    (name === TRAIN_RPC ? trainCalls : calls).push({ name, args, resolve, reject }); return promise; } };
+  const exports = {}, trainView = {};
+  vm.runInNewContext(TRAIN_VIEW, { exports: trainView, require(name) { throw Error(name); }, Date: Clock, Number, String, Math, Array });
   vm.runInNewContext(compiled, { exports, require(name) {
+    if (name === './train-view') return trainView;
     if (name === 'react') return React;
     if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }), Fragment: 'fragment' };
     if (name.endsWith('/supabase-browser')) return { supabase };
@@ -54,8 +59,8 @@ function fixture(compiled) {
   function render() { cursor = 0; root = exports.default({}); while (effects.length) effects.shift()(); return root; }
   function nodes(type, from = root) { const out = []; (function visit(n) { if (Array.isArray(n)) return n.forEach(visit);
     if (!n || typeof n !== 'object') return; if (n.type === type) out.push(n); visit(n.props?.children); })(from); return out; }
-  function text(n = root) { if (Array.isArray(n)) return n.map(text).join(''); if (n == null || typeof n === 'boolean') return '';
-    return typeof n === 'object' ? text(n.props?.children ?? null) : String(n); }
+  function text(from = root) { const flat = n => { if (Array.isArray(n)) return n.map(flat).join(''); if (n == null || typeof n === 'boolean') return '';
+    return typeof n === 'object' ? flat(n.props?.children ?? null) : String(n); }; return flat(from); }
   async function settle() { for (let i = 0; i < 12; i++) await Promise.resolve(); render(); }
   function emit(e, s) { authCallback(e, s); render(); }
   function button(t) { const n = nodes('button').find(n => text(n) === t); assert.ok(n, t); return n; }
@@ -75,7 +80,7 @@ function fixture(compiled) {
     now = until;
   }
   render();
-  return { calls, residentCalls, fetches, render, nodes, text, settle, emit, button, setHidden, advance,
+  return { calls, trainCalls, fetches, render, nodes, text, settle, emit, button, setHidden, advance,
     unmount: () => hooks.forEach(h => h?.cleanup?.()) };
 }
 
@@ -103,7 +108,7 @@ test('signed out: no calls, a link to sign in', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   f.emit('INITIAL_SESSION', null);
   assert.equal(f.calls.length, 0);
-  assert.equal(f.residentCalls.length, 0);
+  assert.equal(f.trainCalls.length, 0);
   assert.ok(f.text().includes('登录 BeamingFace'));
 });
 
@@ -166,36 +171,35 @@ test('the merge slot list and stored setting explain their scope', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f, page('fifo', 0, []));
   assert.ok(f.text().includes('现在没有 PR 持有或等待合并位。'));
-  assert.ok(f.text().includes('现在切换不改变常驻 CI 的实际合并顺序，实际顺序以上面“排队”为准。'));
+  assert.ok(f.text().includes('这里只保存你的设置；托管列车实际按入队先后合入，不读这个开关。'));
 });
 
 const minutesAgo = minutes => new Date(NOW - minutes * 60_000).toISOString();
-const headSha = 'abcdef1234567890'.repeat(2) + 'abcdef12';
-const pull = pr => ({ pr, headSha });
-const pending = (pr, position, holdText = '等待准入') => ({
-  ...pull(pr), state: 'QUEUED', position, since: minutesAgo(16), deferred: null, nextAt: null, holdText,
+// 终态视图（PLAN-merge-queue-endstate-20261204 §二、§4.2）：clued_merge_train_view_v1 的答复形状。
+const trainNode = overrides => ({
+  name: 'DESK', status: 'in_shift', heartbeat_at: minutesAgo(1), silent: false, generation: 36,
+  selfcheck_at: minutesAgo(3), runner_online: true, qualified: true, ...overrides,
 });
-const nodeView = overrides => ({
-  contract: 'clued.merge-queue-node-view/1',
-  node: { name: 'DESK', mode: 'ACTIVE', source: headSha, generation: 21, consistent: true,
-    upgrade: { state: 'running', phase: '排空', since: minutesAgo(4), code: null },
-    selfcheck: { result: 'PASS', observedAt: minutesAgo(3) } },
-  executor: { state: 'RUNNING', reason: null, since: minutesAgo(19) },
-  halt: null, paused: false, intakePause: null, breaker: { state: 'closed', nextTrialAt: null }, queueHold: null,
-  current: null, pending: [], unqueued: [], train: { enabled: 'on', last: null }, alerts: [], stall: null,
-  ...overrides,
+const beat = overrides => ({
+  at: minutesAgo(1), outcome: 'ok', visibility: 'public',
+  placement: { admission: 'hosted', trainBeat: 'hosted', boarding: 'hosted', required: 'hosted',
+    targeted: { overflow: 'hosted', reason: null } },
+  runners_read: true, runners_reason: null, hosted_refused: null, park: null, ...overrides,
 });
-const residentNode = overrides => ({
-  name: 'DESK', holder: true, silent: false, last_heartbeat_at: minutesAgo(1),
-  reported_state: 'NORMAL', reported_mode: 'ACTIVE', reported_snapshot_age_seconds: 10,
-  reported_source_sha256: null, view_reported_at: minutesAgo(2), view: nodeView(), ...overrides,
+const waiting = [
+  { pr: 1366, state: 'head', queued_at: minutesAgo(30) },
+  { pr: 1367, state: 'waiting', queued_at: minutesAgo(25) },
+];
+const train = overrides => ({
+  repository: 'tdoljyj/cross-memory-system', target_branch: 'main', beat: beat(), batches: [], queue: [], ...overrides,
 });
-const resident = (...nodes) => ({
-  data: { status: 'ok', observed_at: minutesAgo(0), rules: { silence_minutes: 5 }, nodes }, error: null,
+const trainView = ({ trains = [train()], nodes = [trainNode()], qualified = null } = {}) => ({
+  data: { status: 'ok', observed_at: minutesAgo(0),
+    qualified_nodes: qualified ?? nodes.filter(node => node.qualified).length, trains, nodes }, error: null,
 });
-async function resolveResident(f, payload) {
-  const call = f.residentCalls.at(-1);
-  assert.ok(call, 'the page calls the resident queue RPC');
+async function resolveTrain(f, payload) {
+  const call = f.trainCalls.at(-1);
+  assert.ok(call, 'the page calls the merge train view RPC');
   assert.deepEqual(plain(call.args), { p_input: {} });
   call.resolve(payload);
   await f.settle();
@@ -203,83 +207,165 @@ async function resolveResident(f, payload) {
 const alerts = f => f.nodes('p').filter(n => n.props.role === 'alert').map(n => f.text(n));
 const statuses = f => f.nodes('p').filter(n => n.props.role === 'status').map(n => f.text(n));
 
-test('a resident stall raises a top alert with the node’s reason', async t => {
+test('the page, its judgement module and every rendered text carry no duty wording', async t => {
+  for (const file of ['../app/merge-queue/page.tsx', '../app/merge-queue/train-view.ts'])
+    assert.ok(!readFileSync(new URL(file, import.meta.url), 'utf8').includes('当班'), file);
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f);
-  const text = '有 4 个 PR 在等，但已 16 分钟没有任何批次开跑；队首 PR #1365：等待安全点续跑';
-  await resolveResident(f, resident(residentNode({ view: nodeView({
-    pending: [pending(1365, 1, '等待安全点续跑')], unqueued: [pull(1366), pull(1367), pull(1368)],
-    train: { enabled: 'on', last: { at: minutesAgo(10), mode: 'revoke-only', front: null,
-      wouldDo: 'NO_FRONT', decision: 'NO_FRONT', onDuty: true } },
-    stall: { code: 'NO_PROGRESS', level: 'red', since: minutesAgo(16), text },
-  }) })));
-  assert.match(alerts(f)[0] ?? '', /卡住了.*#1365.*NO_PROGRESS.*10:16（16 分钟前）/);
-  assert.match(f.text(), /还没入队的开放 PR.*#1365.*PR #1366/);
-  assert.match(f.text(), /现在没有车头.*只撤不发/);
+  await resolveTrain(f, trainView());
+  assert.ok(!f.text().includes('当班'));
+  assert.ok(f.text().includes('托管列车（不常驻）'));
+  assert.ok(f.text().includes('在班合格节点 1 台'));
 });
 
-test('shows train front, running batch, queue order, unqueued pulls and node details', async t => {
+// 修前必红（§4.2）公开 ①：最近一拍 21 分钟前且有成员在等。
+test('public: a beat 21 minutes ago with members waiting is red', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f);
+  await resolveTrain(f, trainView({ trains: [train({ beat: beat({ at: minutesAgo(21) }), queue: waiting })] }));
+  assert.ok(alerts(f).some(line => line.includes('列车一拍 21 分钟没来')), JSON.stringify(alerts(f)));
+  assert.match(f.text(), /#1366 · 队首/);
+});
+
+// 修前必红（§4.2）公开 ②：同一输入、节点全静默，不出节点红；在班合格节点只作信息。
+test('public: with every node silent the only red is the stalled beat, no node red', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f);
+  await resolveTrain(f, trainView({
+    trains: [train({ beat: beat({ at: minutesAgo(21) }), queue: waiting })],
+    nodes: [
+      trainNode({ silent: true, heartbeat_at: minutesAgo(40), runner_online: false, qualified: false }),
+      trainNode({ name: 'TURING', status: 'delisted', silent: true, heartbeat_at: minutesAgo(6289), runner_online: false, qualified: false }),
+    ],
+  }));
+  assert.equal(alerts(f).length, 1, JSON.stringify(alerts(f)));
+  assert.match(alerts(f)[0], /列车一拍 21 分钟没来/);
+  assert.deepEqual(statuses(f), []);
+  assert.ok(f.text().includes('在班合格节点 0 台'));
+  assert.match(f.text(), /TURING · 摘牌 · 第 36 代/);
+  assert.match(f.text(), /TURING[^·]*·[^·]*·[^·]*·[^·]*· 已 6289 分钟没有心跳/);
+});
+
+// 修前必红（§4.2）私有 ①：在班合格节点 0 台。
+test('private: zero qualified nodes on shift is red', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f);
+  await resolveTrain(f, trainView({
+    trains: [train({ beat: beat({ visibility: 'private', placement: { admission: 'hosted', trainBeat: 'hosted', boarding: 'node',
+      required: 'hosted', targeted: { overflow: 'node', reason: null } } }) })],
+    nodes: [trainNode({ runner_online: false, qualified: false }), trainNode({ name: 'TURING', status: 'not_installed', runner_online: false, qualified: false })],
+  }));
+  assert.ok(alerts(f).includes('在班合格节点 0 台：上车门轻三项没有机器跑'), JSON.stringify(alerts(f)));
+  assert.ok(f.text().includes('合入硬前提'));
+});
+
+// 修前必红（§4.2）私有 ②：一拍观测到托管兜底被拒（neverPickedUp）。
+test('private: a refused hosted fallback is red', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f);
+  await resolveTrain(f, trainView({
+    trains: [train({ beat: beat({ visibility: 'private', hosted_refused: true }) })],
+    nodes: [trainNode()],
+  }));
+  assert.ok(alerts(f).includes('重套件已停放（免费额度用完或托管未接）'), JSON.stringify(alerts(f)));
+  assert.ok(!alerts(f).some(line => line.includes('在班合格节点 0 台')));
+});
+
+// 修前必红（§4.2）阈值：页面的停摆阈值就是 clued-train-hosted.yml 的 cron 间隔加作业时限，两数从工作流读来比对。
+test('the stall threshold is the train workflow cron interval plus its job timeout', () => {
+  const yml = readFileSync(new URL('../../../.github/workflows/clued-train-hosted.yml', import.meta.url), 'utf8');
+  const cron = /^\s*- cron: "\*\/(\d+) \* \* \* \*"\s*$/m.exec(yml);
+  const timeouts = [...yml.matchAll(/^\s*timeout-minutes: (\d+)\s*$/gm)].map(match => Number(match[1]));
+  assert.ok(cron, 'clued-train-hosted.yml has one */N cron');
+  assert.equal(timeouts.length, 1, 'clued-train-hosted.yml has one job timeout');
+  const exports = {};
+  vm.runInNewContext(TRAIN_VIEW, { exports, require(name) { throw Error(name); }, Date, Number, String, Math, Array });
+  assert.equal(exports.TRAIN_CRON_MINUTES, Number(cron[1]));
+  assert.equal(exports.TRAIN_TIMEOUT_MINUTES, timeouts[0]);
+  const at = minutes => ({ ...plain(trainView({ trains: [train({ beat: beat({ at: minutesAgo(minutes) }) })] }).data) });
+  // vm 里的数组属另一个 realm：取成本 realm 的数组再比。
+  const reds = minutes => Array.from(exports.trainAlerts(exports.parseTrainView(at(minutes))));
+  assert.deepEqual(reds(Number(cron[1]) + timeouts[0]), []);
+  assert.match(reds(Number(cron[1]) + timeouts[0] + 1)[0], new RegExp(`列车一拍 ${Number(cron[1]) + timeouts[0] + 1} 分钟没来`));
+});
+
+test('private: an in-shift node gone silent is yellow while N is not zero; a delisted silent node is only a fact', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f);
+  await resolveTrain(f, trainView({
+    trains: [train({ beat: beat({ visibility: 'private' }) })],
+    nodes: [trainNode(), trainNode({ name: 'B', silent: true, heartbeat_at: minutesAgo(30), runner_online: false, qualified: false }),
+      trainNode({ name: 'TURING', status: 'delisted', silent: true, heartbeat_at: minutesAgo(6289), runner_online: false, qualified: false })],
+  }));
+  assert.deepEqual(alerts(f), []);
+  assert.deepEqual(statuses(f), ['在班节点 B 已 30 分钟没有心跳']);
+  assert.ok(f.text().includes('在班合格节点 1 台'));
+});
+
+test('members waiting while the train is parked are red with the reason', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f);
+  await resolveTrain(f, trainView({ trains: [train({ beat: beat({ park: 'hostedStandby' }), queue: waiting })] }));
+  assert.deepEqual(alerts(f), ['有 2 个成员在等，列车停放：hostedStandby']);
+  await resolveTrainAgain(f, trainView({ trains: [train({ beat: beat({ park: 'hostedStandby' }) })] }));
+  assert.deepEqual(alerts(f), [], 'parked with nobody waiting is not red');
+});
+async function resolveTrainAgain(f, payload) {
+  f.button('刷新').props.onClick();
+  f.calls.at(-1).resolve(page('fifo', 0)); await resolveTrain(f, payload);
+}
+
+test('node rows carry status, generation, selfcheck, heartbeat and runner facts', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f, page('fifo', 0, []));
-  await resolveResident(f, resident(residentNode({ view: nodeView({
-    current: { ...pull(1367), stage: 1, stageName: '准入', since: minutesAgo(3), stageSince: minutesAgo(2) },
-    pending: [pending(1366, 2), pending(1368, 1), pending(1369, null)],
-    unqueued: [pull(1370)],
-    train: { enabled: 'on', last: { at: minutesAgo(2), mode: 'on', front: { pr: 1367 }, onDuty: true } },
-    alerts: ['正在排空等待升级'],
-  }) })));
+  await resolveTrain(f, trainView({
+    trains: [train({ batches: [{ batch_id: 'ab'.repeat(32), state: 'waiting_checks', members: [{ pr: 1367 }, { pr: 1368 }],
+      checks_started_at: minutesAgo(4) }], queue: waiting })],
+    nodes: [trainNode(), trainNode({ name: 'NEW', status: 'not_installed', heartbeat_at: null, generation: null, selfcheck_at: null,
+      runner_online: null, qualified: false })],
+  }));
   const text = f.text();
   for (const expected of [
-    '运转正常：DESK 当班，在跑 PR #1367 第 1 段',
-    'tdoljyj/cross-memory-system 的 main 分支', '车头（持有合并位）：PR #1367', '列车上次运行 10:30（2 分钟前），模式 on',
-    '正在跑：PR #1367 · 第 1 段（准入） · 本段已 2 分钟 · 本批已 3 分钟 · 节点 DESK',
-    '顺序以当班节点本机队列为准', '第 1 位 · PR #1368（提交 abcdef12） · 已等 16 分钟 · 等待准入',
-    '第 2 位 · PR #1366', '等候中 · PR #1369', 'PR #1370（提交 abcdef12） · 节点还没有接它',
-    'DESK · 当班 · 第 21 代（Source abcdef123456） · 两侧版本一致 · 自检通过（10:29（3 分钟前））',
-    '心跳 10:31（1 分钟前）', '升级中：排空（自 10:28（4 分钟前））', '正在排空等待升级',
+    '合入由托管列车执行，不常驻',
+    'DESK · 在班 · 第 36 代 · 自检 10:29（3 分钟前） · 心跳 10:31（1 分钟前） · 合格 runner 在线',
+    'NEW · 未装 · 尚无心跳 · runner 读不到',
+    '批 abababab · 等检查 · 成员 #1367、#1368 · 已 4 分钟',
+    '最近一拍 10:31（1 分钟前） · 结果 ok · 仓库公开',
   ]) assert.ok(text.includes(expected), expected);
-  assert.ok(text.indexOf('第 1 位 · PR #1368') < text.indexOf('第 2 位 · PR #1366'));
-  assert.ok(text.indexOf('正在排空等待升级') < text.indexOf('合并顺序'));
-  assert.ok(!text.includes('现在没有经常驻 CI 入队的拉取请求'));
-});
-
-test('server-reported silence raises a red alert and excludes the node from duty', async t => {
-  const f = fixture(PAGE); t.after(() => f.unmount());
-  await open(f);
-  await resolveResident(f, resident(residentNode({ silent: true, last_heartbeat_at: minutesAgo(1) })));
-  assert.deepEqual(alerts(f), ['节点 DESK 已 1 分钟没有心跳', '现在没有当班节点']);
-  assert.ok(!f.text().includes('运转正常'));
-});
-
-test('a partial queue view preserves another node’s silence alert and the ordering switch', async t => {
-  const f = fixture(PAGE); t.after(() => f.unmount());
-  await open(f);
-  await assert.doesNotReject(() => resolveResident(f, resident(
-    residentNode({ name: 'A', view: {
-      contract: 'clued.merge-queue-node-view/1', node: { upgrade: { phase: '排空' } }, train: null, executor: null,
-    } }),
-    residentNode({ name: 'B', holder: false, silent: true, view: null }),
-  )));
-  assert.ok(alerts(f).some(message => /节点 B .*没有心跳/.test(message)));
-  assert.equal(f.button('改为按任务优先级').props.disabled, false);
-});
-
-test('before the first queue view, healthy heartbeat facts are still shown', async t => {
-  const f = fixture(PAGE); t.after(() => f.unmount());
-  await open(f);
-  await resolveResident(f, resident(residentNode({ view: null, view_reported_at: null })));
-  assert.match(f.text(), /DESK.*心跳 10:31（1 分钟前）.*这台节点还没有上报队列视图/);
   assert.deepEqual(alerts(f), []);
-  assert.ok(!f.text().includes('现在没有批次在跑'));
 });
 
-test('resident RPC failure leaves the merge ordering switch usable', async t => {
+// 任务 02bdc70a（PLAN-merge-queue-generation-20261204 §2.2）：服务端给不出通用包代号时，装了的节点写“代号未核实”，
+// 不留空、不显示本机计数；未装的节点状态列已写“未装”，不出代号这一项。
+test('a node without a verified package generation says so; a node not installed shows no generation', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f, page('fifo', 0, []));
+  await resolveTrain(f, trainView({
+    nodes: [trainNode({ generation: null }),
+      trainNode({ name: 'NEW', status: 'not_installed', heartbeat_at: null, generation: null, selfcheck_at: null,
+        runner_online: null, qualified: false })],
+  }));
+  const rows = Object.fromEntries(f.nodes('li').map(n => f.text(n)).map(row => [row.split(' · ')[0], row]));
+  assert.ok(rows.DESK.startsWith('DESK · 在班 · 代号未核实 · 自检 '), rows.DESK);
+  assert.ok(!rows.NEW.includes('代号'), rows.NEW);
+  assert.equal(rows.NEW, 'NEW · 未装 · 尚无心跳 · runner 读不到');
+});
+
+test('before the first beat report the train is a muted line, not red', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f);
-  assert.ok(f.residentCalls[0], 'the page calls the resident queue RPC');
-  f.residentCalls[0].reject(Error('resident RPC unavailable'));
+  await resolveTrain(f, trainView({ trains: [], nodes: [] }));
+  assert.ok(f.text().includes('还没有收到列车一拍的报告'));
+  assert.deepEqual(alerts(f), []);
+});
+
+test('train view RPC failure leaves the merge ordering switch usable', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f);
+  assert.ok(f.trainCalls[0], 'the page calls the merge train view RPC');
+  f.trainCalls[0].reject(Error('train view RPC unavailable'));
   await f.settle();
-  assert.ok(f.text().includes('暂时读不到节点状态'));
+  assert.ok(f.text().includes('暂时读不到列车与算力'));
   const toggle = f.button('改为按任务优先级');
   assert.equal(toggle.props.disabled, false);
   toggle.props.onClick();
@@ -287,56 +373,32 @@ test('resident RPC failure leaves the merge ordering switch usable', async t => 
     { p_input: { ordering: 'priority', base_version: 0 } }]);
 });
 
-test('resident polling runs every minute while visible, pauses when hidden and cleans up on unmount', async () => {
+test('train view polling runs every minute while visible, pauses when hidden and cleans up on unmount', async () => {
   const f = fixture(PAGE);
   try {
     await open(f);
-    await resolveResident(f, resident(residentNode()));
+    await resolveTrain(f, trainView());
     f.advance(59_999);
-    assert.equal(f.residentCalls.length, 1);
+    assert.equal(f.trainCalls.length, 1);
     f.advance(1);
-    assert.equal(f.residentCalls.length, 2);
-    await resolveResident(f, resident(residentNode()));
+    assert.equal(f.trainCalls.length, 2);
+    await resolveTrain(f, trainView());
     f.setHidden(true);
     f.advance(180_000);
-    assert.equal(f.residentCalls.length, 2);
+    assert.equal(f.trainCalls.length, 2);
     f.setHidden(false);
     f.advance(60_000);
-    assert.equal(f.residentCalls.length, 3);
-    await resolveResident(f, resident(residentNode()));
+    assert.equal(f.trainCalls.length, 3);
+    await resolveTrain(f, trainView());
     f.button('刷新').props.onClick();
-    assert.equal(f.residentCalls.length, 4);
+    assert.equal(f.trainCalls.length, 4);
   } finally {
     f.unmount();
   }
   f.setHidden(true);
   f.setHidden(false);
   f.advance(60_000);
-  assert.equal(f.residentCalls.length, 4);
-});
-
-test('two live ACTIVE reports show a double-active alert even with one holder', async t => {
-  const f = fixture(PAGE); t.after(() => f.unmount());
-  await open(f);
-  await resolveResident(f, resident(residentNode(), residentNode({
-    name: 'TURING', holder: false, view: null,
-  })));
-  assert.match(alerts(f)[0] ?? '', /双活.*DESK.*TURING/);
-  assert.ok(!f.text().includes('运转正常'));
-});
-
-test('a healthy node’s view becomes stale only after 21 minutes', async t => {
-  const f = fixture(PAGE); t.after(() => f.unmount());
-  await open(f);
-  await resolveResident(f, resident(residentNode({ view_reported_at: minutesAgo(21) })));
-  assert.ok(!f.text().includes('队列视图未更新'));
-  f.advance(60_000);
-  await resolveResident(f, resident(residentNode({ view_reported_at: minutesAgo(22), view: nodeView({
-    stall: { code: 'PAUSED', level: 'yellow', since: minutesAgo(23), text: '执行器已暂停' },
-  }) })));
-  assert.ok(statuses(f).some(text => text.includes('注意：DESK 队列视图未更新，下面是 10:10（22 分钟前）的旧读数')));
-  assert.ok(statuses(f).some(text => text.includes('注意：执行器已暂停')));
-  assert.deepEqual(alerts(f), []);
+  assert.equal(f.trainCalls.length, 4);
 });
 
 test('switching accounts drops the previous account’s view', async t => {

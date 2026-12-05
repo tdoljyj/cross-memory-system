@@ -78,5 +78,30 @@
     "file": "20261201170000_train_parallel_bisect_v1.sql",
     "requires": ["20261126174100_merge_train_control_v2.sql"],
     "probe": "trainParallelBisect"
+  },
+  {
+    "file": "20261204234000_fleet_package_nodes_exclude_executor_v1.sql",
+    "requires": ["20261127210000_fleet_sealed_source_rule_v1.sql", "20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql"],
+    "probe": "packageNodesExcludeExecutor"
+  },
+  {
+    "file": "20261204235000_train_batch_round_v1.sql",
+    "requires": ["20261126174100_merge_train_control_v2.sql", "20261201170000_train_parallel_bisect_v1.sql"],
+    "probe": "trainBatchRound"
+  },
+  {
+    "file": "20261205010000_merge_train_fleet_package_v1.sql",
+    "requires": ["20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql"],
+    "probe": "trainFleetPackage"
+  },
+  {
+    "file": "20261205203000_fleet_delivery_resident_rows_v1.sql",
+    "requires": ["20261127210000_fleet_sealed_source_rule_v1.sql", "20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql"],
+    "probe": "deliveryResidentRows"
+  },
+  {
+    "file": "20261206100000_owner_request_notify_v1.sql",
+    "requires": ["20261127120000_fleet_delivery_seal_v1.sql", "20261204234000_fleet_package_nodes_exclude_executor_v1.sql"],
+    "probe": "ownerRequestNotify"
   }
 ]

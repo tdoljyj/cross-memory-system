@@ -177,7 +177,7 @@ async function runSharedLandingMaintenance({ job, github, landing, trainLanding,
     previous = signature;
     if (!validTrainMembers(batch?.members) || batch.scope?.repositoryId !== native.repositoryId || batch.scope?.targetBranch !== 'main'
       || batch.sourceSha256 !== job.sourceManifestSha256 || trainBatchKey({ ...batch.scope, baseSha: batch.baseSha, members: batch.members,
-        sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion }) !== batch.batchId)
+        sourceSha256: batch.sourceSha256, policyVersion: batch.policyVersion, round: batch.round }) !== batch.batchId)
       fail(TRAIN_FAILURE.LEASE_STALE.resident);
     const ports = { batch, github, landing: counted, native, clock };
     switch (work.kind) {
@@ -270,7 +270,9 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       sideEffects: fx.n,
     };
     // 一拍没能前进又不属于等待：把原因带进 facts.reason，入口判红（train-maintenance.mjs#processSharedBatch 的 stall）。
-    return fx.stall ? { ...out, facts: { ...out.facts, reason: fx.stall } } : out;
+    // 停放（托管兜底被拒，PLAN-train-hosted-fallback-20261205 2.4）：不判红，带进 facts.park，入口报进 beat_report。
+    const parked = fx.park ? { ...out, facts: { ...out.facts, park: fx.park } } : out;
+    return fx.stall ? { ...parked, facts: { ...parked.facts, reason: fx.stall } } : parked;
   };
   if (job.mode !== 'on') return facts('NOT_ON_DUTY', null);
   if (train?.protocolVersion !== TRAIN_PROTOCOL_VERSION || typeof train.command !== 'function'
@@ -343,8 +345,9 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     // (train.sharedBatchSource) the server's configured source, the same whatever code the tick runs, so any code takes over any open
     // batch (the rescue tick takes the batch the broken code left).
     const sourceOf = batch => (train.sharedBatchSource === true && HASH.test(batch?.sourceSha256 ?? '') ? batch.sourceSha256 : job.sourceManifestSha256);
-    const batchKey = (baseSha, members, batch) => trainBatchKey({ ...scope, baseSha, members,
-      sourceSha256: sourceOf(batch), policyVersion });
+    // round 从回复的批视图读（任务 677be0ed）：视图没有该字段（旧服务端）按 1。
+    const batchKey = (baseSha, members, batch, round = batch?.round) => trainBatchKey({ ...scope, baseSha, members,
+      sourceSha256: sourceOf(batch), policyVersion, round });
     const reconcile = pending.work.find(item => item.reconcile === true && item.action !== 'batch_acquire');
     if (reconcile && typeof train.resumeHead === 'function') { fx.n++; await train.resumeHead(reconcile); return waiting(); }
     const dueBatches = pending.work.filter(item => item.action === 'batch_acquire');
@@ -442,6 +445,9 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
 async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID) {
   const { testSha, checksPolicyVersion: policyVersion } = batch;
   if (!Array.isArray(batch.requiredRuns) || !Array.isArray(batch.requiredRunRecovery)) return batch;
+  // 托管兜底（PLAN-train-hosted-fallback-20261205 2.3）：按这批记下的暂存引用查运行、登记（没有即节点那条）。
+  const stagingRef = batch.stagingIntent?.stagingRef ?? 'refs/heads/clued-train/staging';
+  const stagingBranch = stagingRef.slice('refs/heads/'.length);
   const handle = batchHandle(batch);
   const { rules } = await readMainRules(github, executorAppId);
   const required = new Set(rules.filter(rule => rule.type === 'required_status_checks')
@@ -470,7 +476,7 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
   for (const [platform, workflow] of Object.entries(TRAIN_STAGING_WORKFLOWS)) {
     const prior = batch.requiredRuns.filter(run => run.platform === platform);
     if (prior.some(run => run.attempt !== 1) || batch.requiredRunRecovery.some(repair => prior.some(run => run.runId === repair.runId))) continue;
-    const runId = prior[0]?.runId ?? await github.readTrainStagingRun({ testSha, workflow }).catch(() => null);
+    const runId = prior[0]?.runId ?? await github.readTrainStagingRun({ testSha, workflow, branch: stagingBranch }).catch(() => null);
     if (!Number.isSafeInteger(runId) || runId < 1) continue;
     let unconfirmed = false;
     const observed = await github.readTrainRun({ runId, attempt: 1, testSha, workflow })
@@ -486,7 +492,7 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
     for (const job of observed.jobs.filter(observedJob)) {
       if (prior.some(run => run.checkName === job.name)) continue;
       await write('required_run_register', { ...handle, run: { testSha, policyVersion, platform, workflow, runId, attempt: 1,
-        actorId: observed.actorId, event: 'push', ref: 'refs/heads/clued-train/staging',
+        actorId: observed.actorId, event: 'push', ref: stagingRef,
         checkName: job.name, checkRunId: job.checkRunId, appId: ACTIONS_APP_ID } });
     }
   }
@@ -675,9 +681,9 @@ export function requiredRunForRetry({ requiredRuns, requiredRunRecovery, termina
 export function parallelBisectResult({ split, members, baseSha, batch, batchKey }) {
   const { prefix, suffix } = parallelBisectMembers(members);
   if (split?.state !== 'forming' || split.parentBatchId !== batch.batchId
-    || split.batchId !== batchKey(baseSha, prefix, batch) || digest(split.members) !== digest(prefix)
+    || split.batchId !== batchKey(baseSha, prefix, batch, split.round ?? 1) || digest(split.members) !== digest(prefix)
     || split.sibling?.state !== 'forming' || split.sibling.parentBatchId !== batch.batchId
-    || split.sibling.batchId !== batchKey(baseSha, suffix, batch) || digest(split.sibling.members) !== digest(suffix)) return null;
+    || split.sibling.batchId !== batchKey(baseSha, suffix, batch, split.sibling.round ?? 1) || digest(split.sibling.members) !== digest(suffix)) return null;
   return { prefix: split, suffix: split.sibling };
 }
 
@@ -809,6 +815,28 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         await cleanup(result.reason);
         return true;
       }
+      // 托管兜底被拒（PLAN-train-hosted-fallback-20261205 2.4）、节点掉线（PLAN-train-node-offline-park-20261205 2.3）：本批落点上的
+      // 作业没有机器接。只在还没有结论（pending）时判，所以被拒的批不走 60 分钟作废与踢出，已出结论（真红、绿）的照常（终结红先于
+      // 这条，坏 PR 照样踢得出去）。定时拍（retry）→ TRAIN_HOSTED_REFUSED 作废、成员留队，回执没被拒就撤掉旧 S 上排着的运行
+      // （train.releaseStranded，辅助，出错只是不做），下一步重组时重新判落点；作废被拒（如迁移还没跑完）→ 不撤运行，这一拍带
+      // TRAIN_CLEANUP_REJECTED:<码> 判红（同终结红那两处），不无声停住；不是定时拍 → 停放（facts.park），不判红。
+      // 端口出错只当“没被拒”。
+      if (result.state === 'pending' && typeof train.hostedRefused === 'function') {
+        let refusal = null;
+        try { refusal = await train.hostedRefused(observed); } catch { refusal = null; }
+        if (refusal?.refused === true) {
+          if (refusal.retry === true) {
+            const cleaned = await cleanup('TRAIN_HOSTED_REFUSED');
+            if (cleaned?.status === 'rejected') fx.stall = `TRAIN_CLEANUP_REJECTED:${cleaned.error_code ?? cleaned.reason ?? 'unknown'}`;
+            else if (typeof train.releaseStranded === 'function') {
+              try { await train.releaseStranded(refusal); } catch { /* 辅助：不做 */ }
+            }
+            return true;
+          }
+          fx.park = typeof refusal.park === 'string' && refusal.park ? refusal.park : 'hosted_refused';
+          return false;
+        }
+      }
       // 块 B′（PLAN-train-f-leftovers-20261203 B）：运行都已结束（inFlight === false）、没有结论、没有在跑的重跑，一条规则当拍处理：
       // 还没重跑过 → 重跑一个终态非 success 的必需运行一次（inspectBatch 的 unsettled：cancelled/timed_out 等、无终结步骤的 failure、
       // 原生作业对不上，都在里面）；已重跑过（恢复记录在：那一次也结束了仍没有结论，12-02 #1469 的形状）或无可重跑（都已不在第 1 次
@@ -826,10 +854,15 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
           // 服务端 batch_bisect 照旧要 evidence_digest（块 B 只换 terminal 那条守卫）：无结论没有终结证据，摘要取本批无结论的事实。
           const split = await command('batch_bisect', { ...handle, testSha: batch.testSha, undetermined: true,
             evidence_digest: digest({ undetermined: true, batchId: handle.batchId ?? null, testSha: batch.testSha, members }), ...runEvidence });
-          if (!parallelBisectResult({ split, members, baseSha: batch.baseSha, batch, batchKey })) return true;
+          if (!parallelBisectResult({ split, members, baseSha: batch.baseSha, batch, batchKey })) {
+            // 任务 677be0ed：决定性命令被拒不是“已处理”，这一拍带原因判红（照组批被拒 TRAIN_BATCH_RESERVE_REJECTED）。
+            if (split?.status === 'rejected') fx.stall = `TRAIN_BISECT_REJECTED:${split.error_code ?? split.reason ?? 'unknown'}`;
+            return true;
+          }
         } else {
-          await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED_REPEATED', observedBaseSha: batch.baseSha,
+          const cleaned = await command('batch_cleanup', { ...handle, reason: 'TRAIN_CHECK_UNDETERMINED_REPEATED', observedBaseSha: batch.baseSha,
             testSha: batch.testSha, hard_cap_minutes: job.slotHardCapMinutes, ...runEvidence });
+          if (cleaned?.status === 'rejected') fx.stall = `TRAIN_CLEANUP_REJECTED:${cleaned.error_code ?? cleaned.reason ?? 'unknown'}`;
         }
         return true;
       };
@@ -869,11 +902,15 @@ async function processSharedBatch({ batch, batchKey, mainSha, train, github, job
         if (members.length > 1) {
           const split = await command('batch_bisect', { ...handle, testSha: batch.testSha, evidence_digest: result.evidenceDigest, ...runEvidence });
           const parallel = parallelBisectResult({ split, members, baseSha: batch.baseSha, batch, batchKey });
-          if (!parallel) return true;
+          if (!parallel) {
+            if (split?.status === 'rejected') fx.stall = `TRAIN_BISECT_REJECTED:${split.error_code ?? split.reason ?? 'unknown'}`;
+            return true;
+          }
         } else {
           const cleaned = await command('batch_cleanup', { ...handle, reason: 'TRAIN_LANDING_CHECK_FAILED', observedBaseSha: batch.baseSha,
             testSha: batch.testSha, evidence_digest: result.evidenceDigest, hard_cap_minutes: job.slotHardCapMinutes, ...runEvidence });
           if (cleaned?.status !== 'rejected') await noteAffectedEscape(train, { member: members[0], testSha: batch.testSha, evidenceDigest: result.evidenceDigest });
+          else fx.stall = `TRAIN_CLEANUP_REJECTED:${cleaned.error_code ?? cleaned.reason ?? 'unknown'}`;
         }
         return true;
       }
