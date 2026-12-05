@@ -243,7 +243,7 @@ export async function replayPreviousInterfaces(env, deps = {}) {
   }
   const candidate = { repository, commit };
   const previous = await readPreviousInterfacePackage(candidate, deps);
-  const result = await replay({ commit, previous, timeoutMs: 12 * 60_000 });
+  const result = await replay({ commit, previous });
   if (result?.status !== 'PASS' || result.commit !== commit || result.previousCommit !== previous.commit ||
       !HEX64.test(result.migrationsSha256 ?? '')) refuse('FLEET_DELIVERY_PREVIOUS_INTERFACE_RUN_REFUSED');
   return { contract: 'clued.fleet-previous-interface.v1', status: 'PASS', candidate, previous, migrationsSha256: result.migrationsSha256,
