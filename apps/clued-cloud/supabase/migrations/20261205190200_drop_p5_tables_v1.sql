@@ -7,6 +7,7 @@
 -- The other p5 tables (clued_p5_events/receipts/audit_events) stay: their
 -- retention entries remain ledger, and clued_p5_events/receipts reference
 -- clued_p5_idempotency only through foreign keys that the cascade below removes.
+-- clued-release: breaking these P5 objects were never applied to production (production-history.json: never_applied), so the drop changes nothing there and only aligns replay
 drop function if exists public.clued_p5_attempt_begin(text, jsonb);
 drop function if exists public.clued_p5_attempt_resolve(text, jsonb, uuid);
 drop function if exists public.clued_p5_mutate(text, jsonb, uuid);
