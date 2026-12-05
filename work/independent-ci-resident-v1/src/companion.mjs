@@ -614,94 +614,9 @@ export class Companion {
   }
 
   async handle(request) {
+    // PR-A (plan S8 癸′-2 2.1): the bundle, workspace, relay, refs, PR-head and Linux-archive actions went with the old road. The
+    // companion answers the four kinds that stay (mailbox.mjs#KINDS) and refuses every other one.
     switch (request.kind) {
-      case 'build-bundle': {
-        const r = await this.run(this.a.bundle(request.batchId), { timeoutMs: 30 * 60_000 });
-        const v = r.code === 0 || r.code === 2 ? json(r.stdout) : null;
-        if (r.code === 0 && v?.status === 'BUNDLE_WRITTEN') return { ok: true, code: null };
-        await this.noteBundleRefusal('build-bundle', r);
-        if (r.code === 2 && BUNDLE_MEMBER_MOVED_REASONS.includes(v?.reason)) return { ok: false, code: TRAIN_BATCH_MEMBER_MOVED };
-        if (r.code === 2 && BUNDLE_BASE_MOVED_REASONS.includes(v?.reason)) return { ok: false, code: RESIDENT_BASE_MOVED };
-        return { ok: false, code: bundleNetworkRefusal(r) ? BUNDLE_NETWORK_UNAVAILABLE : 'BUNDLE_UNAVAILABLE' };
-      }
-      // DESIGN §37: the second generation. Refs no longer the batch's (main moved, or no branch still at the head) is the clean
-      // transient REMOTE_REFS_CHANGED_SINCE_BUNDLE; anything else (including no answer) only says the bundle could not be renewed.
-      case 'rebuild-bundle': {
-        const r = await this.run(this.a.rebundle(request.batchId), { timeoutMs: 30 * 60_000 });
-        const v = r.code === 0 || r.code === 2 ? json(r.stdout) : null;
-        if (r.code === 0 && v?.status === 'BUNDLE_WRITTEN' && v.generation === 2) return { ok: true, code: null };
-        await this.noteBundleRefusal('rebuild-bundle', r);
-        // Generation 13 (DESIGN §57.3): a network step that failed is said so, as for the first bundle; the executor runs it again.
-        return { ok: false, code: REBUNDLE_REFS_CHANGED.includes(v?.reason) ? 'REMOTE_REFS_CHANGED_SINCE_BUNDLE'
-          : bundleNetworkRefusal(r) ? BUNDLE_NETWORK_UNAVAILABLE : 'BUNDLE_UNAVAILABLE' };
-      }
-      case 'prepare-workspaces': {
-        const r = await this.run(this.a.startWait('clued-ci-wsprep', request.batchId), { timeoutMs: 20 * 60_000 });
-        let proof = await this.quiescence(request.batchId);
-        if (r.code === 0) return { ok: true, proof };
-        // §44: `start --wait` ended by its time limit leaves the unit to systemd, which may still be finishing it. Only reads
-        // follow (the root tool's quiescence, never a second start): quiet within the bound is the ordinary refusal (the head
-        // burns, both sides are archived); a unit still busy after it stays WORKSPACE_PREPARATION_UNCONFIRMED and HALTs.
-        if (timedOutGone(r) && !(proof.linuxUnitsInactive && proof.containersZero)) {
-          await this.noteRetry('wsprep-quiet-wait', 1, 20 * 60_000, r);
-          const until = Math.min(this.clock() + WSPREP_QUIET_WAIT_MS, Date.parse(request.deadline) - 60_000);
-          while (this.clock() < until && !(proof.linuxUnitsInactive && proof.containersZero)) {
-            await this.sleep(WSPREP_QUIET_POLL_MS);
-            proof = await this.quiescence(request.batchId);
-          }
-        }
-        return { ok: false, code: proof.linuxUnitsInactive ? 'WORKSPACE_PREPARATION_REFUSED' : 'WORKSPACE_PREPARATION_UNCONFIRMED', proof };
-      }
-      case 'archive-linux': {
-        let r = await this.run(this.a.startWait('clued-ci-archive', `${request.batchId}_${request.reason}`), { timeoutMs: 5 * 60_000 });
-        // §44: the archive is a rename-only root action and one instance is idempotent (the tool answers a repeated instance with the
-        // earlier verified result and moves nothing, clued-ci-resident-linux#earlier_result): a `start --wait` that only ran out of
-        // time is asked once more, which joins a unit still running or replays the finished one. Verified still needs exit 0 and the
-        // tool's own receipt.
-        // §46: only while the request's own deadline holds the second start and the status reads (ARCHIVE_LINUX_REQUEST_MS makes room
-        // for both; the clamp is for a request sent with less). The service no longer waits for an answer after the deadline.
-        if (timedOutGone(r)) {
-          const room = Date.parse(request.deadline) - this.clock() - ARCHIVE_STATUS_RESERVE_MS;
-          if (room >= RETRY_MIN_ROOM_MS) {
-            const ms = Math.min(5 * 60_000, room);
-            await this.noteRetry('archive-start-wait', 1, ms, r);
-            r = await this.run(this.a.startWait('clued-ci-archive', `${request.batchId}_${request.reason}`), { timeoutMs: ms });
-          }
-        }
-        const s = await this.runRead(this.a.archiveStatus(`${request.batchId}_${request.reason}`), { timeoutMs: 30_000 }, 'archive-status');
-        const v = s.code === 0 ? json(s.stdout) : null;
-        const verified = r.code === 0 && v?.verified === true && typeof v.directory === 'string';
-        return { ok: verified, code: verified ? null : 'LINUX_ARCHIVE_UNCONFIRMED', verified, directory: verified ? v.directory : null };
-      }
-      case 'relay-stage': return this.pump(request);
-      // Source v2 S9 / lesson b29: before the first scanner stage, the refs must still be the bundle's.
-      case 'check-refs': {
-        // §44: the gate is one read-only ls-remote (networkWrite false). Only a definite answer (unchanged, or changed) ends it; a read
-        // that got none (git's low-speed limit, a refused proxy, a timeout) is asked once more, when the first did not take long. Reads
-        // without an answer end as REMOTE_REFS_NO_ANSWER or REMOTE_REFS_UNAVAILABLE (generation 11, below).
-        // Generation 11 (DESIGN 55): REMOTE_REFS_NO_ANSWER only when every read was the line and nothing else: ls-remote failed in git
-        // (GIT_STEP_FAILED, ls-remote-check) or the read ran out of time with no verdict, its tree gone ('zero', never 'unconfirmed'). Any
-        // other refusal of the script (a descriptor, a generation) stays REMOTE_REFS_UNAVAILABLE, which the engine never asks again.
-        let v = null, r = null, room = 5 * 60_000, line = true;
-        for (let attempt = 1; attempt <= 2; attempt += 1) {
-          const began = this.clock();
-          r = await this.run(this.a.checkRefs(request.batchId), { timeoutMs: room });
-          v = json(r.stdout);
-          const gitLine = v?.reason === 'GIT_STEP_FAILED' && v?.git?.label === 'ls-remote-check';
-          const silent = !v?.status && !v?.reason && r.timedOut === true && r.tree === 'zero' && !r.refused;
-          if (r.tree === 'unconfirmed' || !(gitLine || silent)) line = false;
-          if ((r.code === 0 && v?.status === 'REMOTE_REFS_UNCHANGED') || v?.status === 'REMOTE_REFS_CHANGED_SINCE_BUNDLE') break;
-          if (r.tree === 'unconfirmed' || this.clock() - began > CHECK_REFS_SECOND_TRY_MAX_MS) break;
-          // §46: the second try gets what is left of the request's deadline (CHECK_REFS_REQUEST_MS makes room for a full one), and
-          // none when too little is left.
-          room = Math.min(5 * 60_000, Date.parse(request.deadline) - this.clock() - 10_000);
-          if (room < RETRY_MIN_ROOM_MS) break;
-          await this.noteRetry('check-refs', attempt, this.clock() - began, r);
-        }
-        if (r.code === 0 && v?.status === 'REMOTE_REFS_UNCHANGED') return { ok: true, code: null };
-        if (v?.status === 'REMOTE_REFS_CHANGED_SINCE_BUNDLE') return { ok: false, code: 'REMOTE_REFS_CHANGED_SINCE_BUNDLE' };
-        return { ok: false, code: line ? 'REMOTE_REFS_NO_ANSWER' : 'REMOTE_REFS_UNAVAILABLE' };
-      }
       case 'archive-usage': {
         const r = await this.run(this.a.archiveUsage(), { timeoutMs: 2 * 60_000 });
         const v = r.code === 0 ? json(r.stdout) : null;
@@ -734,29 +649,6 @@ export class Companion {
         const r = await this.run(this.a.memoryFacts(), { timeoutMs: RELAY_CHECK_TIMEOUT_MS });
         const memory = r.code === 0 && !('tree' in r) ? parseMemoryFacts(r.stdout) : null;
         return memory ? { ok: true, memory } : { ok: false, code: 'LINUX_MEMORY_UNREADABLE' };
-      }
-      case 'pr-head': {
-        if (typeof this.readPull !== 'function') return { ok: false, code: 'PR_HEAD_UNAVAILABLE' };
-        const began = this.clock();
-        const timeoutMs = Math.min(PR_HEAD_TIMEOUT_MS, Date.parse(request.deadline) - began - PROBE_DELIVERY_MS - PR_HEAD_JOB_HOST_GRACE_MS);
-        if (began < Date.parse(request.createdAt) || timeoutMs < JOB_HOST_MIN_TIMEOUT_MS) {
-          return { ok: false, code: 'PR_HEAD_BUDGET_INSUFFICIENT' };
-        }
-        const r = await this.run(this.readPull(request.pr), { timeoutMs });
-        const ended = this.clock();
-        const exitFailed = Number.isInteger(r.code) && r.code !== 0;
-        if (exitFailed) {
-          const stderr = String(r.stderr ?? '').replace(/gh[pousr]_[A-Za-z0-9]{20,}/g, '<token>');
-          try {
-            await this.log?.({ at: new Date(ended).toISOString(), kind: 'pr-head', pr: request.pr,
-              exitCode: r.code, stderrTail: stderrTail(stderr).slice(-300) });
-          } catch { /* the log never decides */ }
-        }
-        if (r.timedOut) return { ok: false, code: 'PR_HEAD_TIMED_OUT' };
-        if (r.refused || r.tree === 'unconfirmed') return { ok: false, code: 'PR_HEAD_TREE_UNCONFIRMED' };
-        if (exitFailed) return { ok: false, code: 'PR_HEAD_GH_FAILED' };
-        const pull = ended >= began && ended <= Date.parse(request.deadline) && r.code === 0 ? parsePull(r.stdout, request.pr) : null;
-        return pull ? { ok: true, pull } : { ok: false, code: 'PR_HEAD_UNAVAILABLE' };
       }
       default: return { ok: false, code: 'COMPANION_REQUEST_KIND_REFUSED' };
     }
