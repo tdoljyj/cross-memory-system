@@ -362,7 +362,8 @@ const QUALIFICATION = 'scripts/phase2-qualification';
 const MODEL_TEST = 'tests/test_model_';
 const FLEET_REPLAYS = [APP_TESTS + 'production-schema/fleet-previous-interfaces-g26-db.test.mjs',
   APP_TESTS + 'production-schema/fleet-previous-interfaces-g29-db.test.mjs', APP_TESTS + 'production-schema/fleet-previous-interfaces-g33-db.test.mjs',
-  APP_TESTS + 'production-schema/fleet-previous-interfaces-g35-db.test.mjs'];
+  APP_TESTS + 'production-schema/fleet-previous-interfaces-g35-db.test.mjs',
+  APP_TESTS + 'production-schema/fleet-previous-interfaces-g36-db.test.mjs'];
 const FLEET_DELIVERY = APP_TESTS + 'fleet-delivery-release-db.test.mjs';
 const FLEET_CHILDREN = new RegExp('^' + FLEET + '/test/[^/]+\\.test\\.mjs$');
 const FLEET_WRAPPERS = [1, 2, 3].map((part) => RESIDENT + '/test/fleet-node-children-' + part + '.test.mjs');
@@ -658,6 +659,49 @@ export function namedTargetInputs(root, named) {
   return { base: state.base, verify: () => checkInputs(root, state, work.cache) };
 }
 
+// The real-clock guard's two lists (test-clock-guard.mjs; Task 40a31cc0, PLAN-resident-flaky-selectall-20261205 §2 B). A line
+// bears only on the file it names: the guard lets a listed file's clock through only in a process of a listed test, and
+// the allowlist names the test file whose sleep()/elapsedMs() it lets through. A changed list therefore affects the
+// files its added and removed lines (allowlist entries) name, and the clock scan run with every --run-files and in
+// clued-cloud judges the list itself. A list that cannot be read here, or a changed entry that names no file, keeps the
+// coverage fallback.
+const CLOCK_LISTS = {
+  'config/test-clock-debt.txt': (text) => text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'))
+    .map((line) => [line, line]),
+  'scripts/ci/test-clock-allow.json': (text) => {
+    const entries = JSON.parse(text);
+    if (!Array.isArray(entries)) throw new Error('not a JSON array');
+    return entries.map((entry) => [JSON.stringify(entry), entry?.file]);
+  },
+};
+
+function baseText(root, base, file) {
+  const entry = splitPaths(targetGit(root, ['ls-tree', '-z', base, '--', file]))[0];
+  if (!entry) return null;
+  const [, type, id] = entry.slice(0, entry.indexOf('\t')).split(' ');
+  return type === 'blob' ? targetGit(root, ['cat-file', 'blob', id]) : null;
+}
+
+function clockListChanges(root, state, work) {
+  const handled = new Set();
+  const names = new Set();
+  for (const [list, lines] of Object.entries(CLOCK_LISTS)) {
+    if (!state.seeds.includes(list)) continue;
+    let changed;
+    try {
+      const [before, after] = [baseText(root, state.base, list), work.read(list)?.text ?? null]
+        .map((text) => new Map(text === null ? [] : lines(text)));
+      changed = [...before].filter(([key]) => !after.has(key)).concat([...after].filter(([key]) => !before.has(key)));
+    } catch {
+      continue;
+    }
+    if (!changed.every(([, file]) => typeof file === 'string' && inside(path.posix.normalize(file)) && !file.includes('\\'))) continue;
+    handled.add(list);
+    for (const [, file] of changed) if (state.files.has(file) && work.read(file)) names.add(file);
+  }
+  return { handled, names: [...names].sort() };
+}
+
 // One local plan. The worker receives the individual file list and still uses
 // planFiles for each original command, including separate known-failure policies.
 export function planTargetedFiles(root, suite, named, { env = process.env, platform = hostPlatform() } = {}) {
@@ -668,7 +712,10 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
   const state = targetInputs(root);
   const work = worktreeReader(root);
   const currentFiles = new Set(state.files);
-  const seeds = [...new Set([...state.seeds, ...named])];
+  // The files a changed clock-list line names count as changed: their reverse closure is what the change affects.
+  const clock = clockListChanges(root, state, work);
+  const changedSeeds = [...new Set([...state.seeds, ...clock.names])];
+  const seeds = [...new Set([...changedSeeds, ...named])];
   for (const file of seeds) if (!work.read(file)) currentFiles.delete(file);
   const graphState = { ...state, files: currentFiles };
   const groups = new Map([[suite, { suite, names: new Set(named), reasons: new Set() }]]);
@@ -685,7 +732,7 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
     const { entries, platforms, addedSuites } = targetedEntries(root, graphState, env, work);
     const { readers, opaque } = dependencyGraph(graphState, old, work, entries);
     const affected = reverseClosure(seeds, readers);
-    const changed = reverseClosure(state.seeds, readers);
+    const changed = reverseClosure(changedSeeds, readers);
     for (const file of affected.parent.keys()) {
       for (const reader of registeredRuntimeReaders(file)) {
         if (!currentFiles.has(reader) || !work.read(reader)) throw new Error(file + ' 的登记读取者缺失：' + reader);
@@ -718,6 +765,7 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
     }
     // An opaque load may also matter when a different reader has a static
     // edge for the same input. Widen the suites that reach the opaque reader.
+    // A clock-list line changes no file's text: the file it names widens nothing.
     for (const [reader, scopes] of opaque) {
       const overlap = state.seeds.filter((file) => [...scopes].some(([scope, resource]) =>
         (resource || GRAPH_SOURCE.test(file)) && file.startsWith(scope)));
@@ -733,7 +781,11 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
       }
       for (const [id, on] of owningSuites) fallback(id, overlap.join(', ') + ' 可能由 ' + reader + ' 动态加载', [...on]);
     }
-    for (const file of state.seeds) {
+    // A changed clock list is covered by the closure of the files its lines name; a named JavaScript file
+    // with no edge falls back as a changed one would (PowerShell and Python lines bear only on the static scan).
+    const unreached = clock.names.filter((file) => !state.seeds.includes(file) && GRAPH_SOURCE.test(file));
+    for (const file of [...state.seeds, ...unreached]) {
+      if (clock.handled.has(file)) continue;
       if (/\.ps1$/i.test(file)) fallback('powershell-count', file + ' 命中 PowerShell 全仓扫描');
       if (pureDocs(file)) continue;
       const known = readers.has(file) || entries.has(file);

@@ -11,13 +11,15 @@ import { promisify } from 'node:util';
 import { until } from '../../../../scripts/ci/test-clock-guard.mjs';
 import { acceptanceBytes } from '../../src/fleet-acceptance.mjs';
 import { serviceLoop } from '../../src/service-main.mjs';
-import { LINUX_SCRIPTS, prepareInstall, sourceHashOf } from '../fleet/install.mjs';
+import { LINUX_SCRIPTS, prepareInstall, reasonsOf, sourceHashOf } from '../fleet/install.mjs';
+import { installHoldReason, ownInstallHold } from '../../src/install-hold.mjs';
 import { acceptanceOf, REQUEST_CONTRACT } from '../fleet/publish.mjs';
 import { buildUniversal } from '../fleet/universal.mjs';
 import { CHECKOUT, RES, brokerFixture, fixtureRepo, fleetFacts, git, nodeSite, sha, tempDir } from '../fleet/test/fleet-fixtures.mjs';
 import { fetchFleetReleaseAsset, sha256File, transportAssetNames } from '../fleet/fetch.mjs';
 import { stageTransport } from '../fleet/transport-assets.mjs';
 import { readTar } from '../fleet/tar.mjs';
+import { NODE_ENTRY, NODE_ENTRY_LIMIT_BEFORE_G37 } from '../fleet/delivery-assets.mjs';
 import { Upgrader } from '../../upgrader/src/upgrader-main.mjs';
 import { FakeDoor, FakeLinux, FakeResident, FakeWindows, fakeClock, installGeneration1, testConfig } from '../../upgrader/test/fixtures.mjs';
 import { renewalWatch } from '../../src/connection-renewal.mjs';
@@ -154,7 +156,7 @@ async function release(t, fleet, repo, commit, version) {
   return { target, request, assets, store, tag, tar: built.tar, url: `http://127.0.0.1:${server.address().port}` };
 }
 
-function sealReinstallAssets(release) {
+function sealReinstallAssets(release, { sumsPad = 0 } = {}) {
   const { tag, assets, target, request } = release;
   const archive = readTar(assets.get(`${tag}.tar`));
   const entries = ['bootstrap.ps1', 'prereq-manifest.json'].map(suffix => [
@@ -171,7 +173,7 @@ function sealReinstallAssets(release) {
   const kitFiles = [[kitName, fixtureKit], [imageName, Buffer.from('role image fixture')]];
   const delivery = [[`${tag}.tar`, assets.get(`${tag}.tar`)], ...entries,
     [`${tag}.release.json`, json({ version: target.version })], ...kitFiles,
-    ['SHA256SUMS', sums([[`${tag}.tar`, assets.get(`${tag}.tar`)], ...entries])],
+    ['SHA256SUMS', padSums(sums([[`${tag}.tar`, assets.get(`${tag}.tar`)], ...entries]), sumsPad)],
     [`${tag}.first-install.SHA256SUMS`, sums(kitFiles)]];
   const manifest = sums(delivery);
   for (const [name, bytes] of delivery) assets.set(name, bytes);
@@ -182,6 +184,18 @@ function sealReinstallAssets(release) {
   assets.set(`${tag}.acceptance-request.json`, requestBytes);
   target.request_sha256 = sha(requestBytes);
   return uploadAcceptance(release);
+}
+
+// Grows SHA256SUMS past `size` bytes with lines that name no asset.
+function padSums(bytes, size) {
+  const lines = [bytes];
+  for (let i = 0, total = bytes.length; total <= size && size > 0; i++) {
+    const line = Buffer.from(`${'0'.repeat(64)}  pad-${i}
+`);
+    lines.push(line);
+    total += line.length;
+  }
+  return Buffer.concat(lines);
 }
 
 // Import the lanes when present so the same test on the original resident verifies the observed generation.
@@ -988,6 +1002,144 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   assert.deepEqual((await fs.readdir(changed.deliveryRoot)).sort(), ['interactive.ps1', 'task.fixture.json']);
 });
 
+// c8e981aa: a reinstall's node-entry assets are bounded by the verified tar entry's exact size, not by a 256 KiB cap.
+// The release is really built; `pad` grows the fixture tree's bootstrap.ps1 to at least that many bytes before the build.
+async function entryRelease(t, { pad = 0, sumsPad = 0 } = {}) {
+  const { repo } = await fixtureRepo(t);
+  if (pad) {
+    const file = path.join(repo, ...NODE_ENTRY['bootstrap.ps1'].slice('tree/'.length).split('/'));
+    const bytes = await fs.readFile(file);
+    const line = '# fixture padding past the 256 KiB cap\n';
+    await fs.writeFile(file, Buffer.concat([bytes, Buffer.from(line.repeat(Math.ceil((pad - bytes.length) / line.length)))]));
+    git(repo, '-c', 'core.autocrlf=false', 'commit', '-q', '-am', 'fixture: pad bootstrap.ps1');
+  }
+  const commit = git(repo, 'rev-parse', 'HEAD').toString('utf8').trim();
+  const candidate = await release(t, fleetFacts(), repo, commit, 'g000037');
+  const target = { ...sealReinstallAssets(candidate, { sumsPad }), other_sources: [] };
+  const entries = readTar(candidate.assets.get(`${candidate.tag}.tar`));
+  const entry = suffix => entries.find(e => e.path === NODE_ENTRY[suffix]).data;
+  const listed = new Map(candidate.assets.get(`${candidate.tag}.candidate.SHA256SUMS`).toString('utf8').trimEnd().split('\n')
+    .map(line => [line.slice(66), line.slice(0, 64)]));
+  return { candidate, target, entry, listed };
+}
+
+// The companion lane on a node whose ledger says NEEDS_REINSTALL for the target: the first pass fetches the tar, the second the
+// reinstall assets (downloadReinstall).
+async function pullReinstall(t, { candidate, target }, prefix) {
+  const { companionSelfPull, targetFingerprint, byTarget } = await lanes();
+  const root = await tempDir(t, prefix);
+  await fs.mkdir(path.join(root, 'state'));
+  await fs.writeFile(path.join(root, 'state', 'fleet-target.json'),
+    json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget: target }));
+  await fs.writeFile(path.join(root, 'state', 'fleet-pull.json'), json({ targetVersion: target.version, grantId: target.grant_id,
+    phase: 'NEEDS_REINSTALL', code: 'COMPANION_SUPERVISOR_NEEDS_REINSTALL', requestId: null, targetFingerprint: targetFingerprint(target),
+    reinstall: { repository, archiveSha256: target.archive_sha256, requestSha256: target.request_sha256, acceptanceSha256: target.acceptance_sha256 } }));
+  const companion = companionSelfPull({ root, repository, clock: () => now,
+    download: options => fetchFleetReleaseAsset({ ...options, releaseBase: candidate.url, now: () => now }) });
+  const bundle = byTarget(root, target);
+  await companion();
+  assert.equal((await read(path.join(bundle, 'ready.json'))).grantId, target.grant_id);
+  await companion();
+  return { root, bundle, reinstall: path.join(bundle, 'reinstall'), state: await read(path.join(bundle, 'reinstall.json')) };
+}
+
+test('T1、T2：bootstrap.ps1 超过 256 KiB 时，新常驻自拉重装资产，Broker 侧照常核过', async t => {
+  const built = await entryRelease(t, { pad: 300 * 1024 });
+  const { candidate, target, entry, listed } = built;
+  const bootstrap = `${candidate.tag}.bootstrap.ps1`;
+  assert.ok(entry('bootstrap.ps1').length > NODE_ENTRY_LIMIT_BEFORE_G37, String(entry('bootstrap.ps1').length));
+
+  await t.test('T1：companion 补拉重装资产，reinstall.json 就绪', async t => {
+    const { state, reinstall } = await pullReinstall(t, built, 'entry-limit-t1');
+    assert.deepEqual(state, { targetFingerprint: state.targetFingerprint, ready: true });
+    assert.equal(await sha256File(path.join(reinstall, bootstrap)), listed.get(bootstrap));
+  });
+
+  await t.test('T2：fleet-assemble-main 重装分支核过超 256 KiB 的 bootstrap', async t => {
+    const { byTarget, names } = await lanes();
+    const root = await fs.realpath(await tempDir(t, 'entry-limit-t2'));
+    const files = names(target);
+    const bundle = byTarget(root, target);
+    const downloads = path.join(bundle, 'reinstall');
+    await fs.mkdir(downloads, { recursive: true });
+    // Where the companion lane leaves them: tar, seal and SHA256SUMS in the bundle, the rest under reinstall\.
+    for (const [name, bytes] of candidate.assets) {
+      const inBundle = [files.tar, files.request, files.acceptance, 'SHA256SUMS'].includes(name);
+      await fs.writeFile(path.join(inBundle ? bundle : downloads, name), bytes);
+    }
+    const run = path.join(root, 'broker', 'fleet-pull', '0123456789abcdef');
+    await fs.mkdir(run, { recursive: true });
+    await fs.writeFile(path.join(run, 'target.json'),
+      json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget: target, reinstall: true }));
+    // No time limit of its own: the Broker's deadline is set beyond any clock; the test entry bounds the whole command.
+    const child = exec(process.execPath, [path.join(RES, 'src', 'fleet-assemble-main.mjs'), '--root', root, '--run', run],
+      { windowsHide: true, env: { ...process.env, FLEET_UPGRADE_DEADLINE_MS: String(Number.MAX_SAFE_INTEGER) } });
+    child.child.stdin.end('assemble\n');
+    const answer = JSON.parse((await child).stdout.trim());
+    assert.deepEqual(answer, { status: 'FLEET_REINSTALL_VERIFIED', bootstrapSha256: sha(entry('bootstrap.ps1')),
+      sourceSha256: candidate.request.ciSourceManifestSha256 });
+    assert.deepEqual(await fs.readFile(path.join(run, 'assets', bootstrap)), entry('bootstrap.ps1'));
+  });
+});
+
+test('T3：第 37 代以前的常驻按 256 KiB 取节点入口资产，真实入口资产不超此界', async t => {
+  // The old resident's call: fetchFleetReleaseAsset with its SMALL (256 KiB) as maxBytes.
+  assert.equal(NODE_ENTRY_LIMIT_BEFORE_G37, 256 * 1024);
+  const assets = new Map([['at-limit.ps1', Buffer.alloc(NODE_ENTRY_LIMIT_BEFORE_G37, 0x23)],
+    ['over-limit.ps1', Buffer.alloc(NODE_ENTRY_LIMIT_BEFORE_G37 + 1, 0x23)]]);
+  const server = http.createServer((req, res) => {
+    const bytes = assets.get(path.posix.basename(req.url ?? ''));
+    if (!bytes) return res.writeHead(404).end();
+    res.writeHead(200, { 'content-length': bytes.length }).end(bytes);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+  const dir = await tempDir(t, 'entry-limit-t3');
+  const get = name => fetchFleetReleaseAsset({ repository, version: 'g000036', name, file: path.join(dir, name),
+    maxBytes: NODE_ENTRY_LIMIT_BEFORE_G37, deadline: now + 60_000, releaseBase: `http://127.0.0.1:${server.address().port}`, now: () => now });
+  assert.equal(await get('at-limit.ps1'), true);
+  assert.equal(await sha256File(path.join(dir, 'at-limit.ps1')), sha(assets.get('at-limit.ps1')));
+  await assert.rejects(get('over-limit.ps1'), error => error.code === 'FETCH_ASSET_TOO_LARGE' && error.fatal === true);
+  for (const name of ['over-limit.ps1', 'over-limit.ps1.part']) await assert.rejects(fs.stat(path.join(dir, name)), { code: 'ENOENT' });
+  // The first guard (PLAN c8e981aa §2.4): this tree's own entry assets stay within what an older resident downloads.
+  for (const entry of Object.values(NODE_ENTRY)) {
+    const { size } = await fs.stat(path.join(CHECKOUT, ...entry.slice('tree/'.length).split('/')));
+    assert.ok(size <= NODE_ENTRY_LIMIT_BEFORE_G37, `${entry}: ${size} 字节，超过第 37 代以前常驻的下载上限 ${NODE_ENTRY_LIMIT_BEFORE_G37}`);
+  }
+});
+
+test('T5：Release 上的 bootstrap 比 tar 条目多 1 字节即终止，不写盘', async t => {
+  const built = await entryRelease(t);
+  const { candidate, entry } = built;
+  const bootstrap = `${candidate.tag}.bootstrap.ps1`;
+  assert.ok(entry('bootstrap.ps1').length < NODE_ENTRY_LIMIT_BEFORE_G37);
+  candidate.assets.set(bootstrap, Buffer.concat([entry('bootstrap.ps1'), Buffer.from('\n')]));
+  const { state, reinstall } = await pullReinstall(t, built, 'entry-limit-t5');
+  assert.deepEqual([state.code, state.terminal], ['FETCH_ASSET_TOO_LARGE', true], JSON.stringify(state));
+  for (const name of [bootstrap, `${bootstrap}.part`]) await assert.rejects(fs.stat(path.join(reinstall, name)), { code: 'ENOENT' });
+});
+
+test('T6：重装验证按文件实际字节分配，不按 512 MiB 上限', async t => {
+  const built = await entryRelease(t);
+  const sizes = new Set([...built.candidate.assets.values()].map(bytes => bytes.length));
+  const alloc = t.mock.method(Buffer, 'alloc');
+  const { state } = await pullReinstall(t, built, 'entry-limit-t6');
+  const calls = alloc.mock.calls.map(call => call.arguments[0]);
+  alloc.mock.restore();
+  assert.equal(state.ready, true, JSON.stringify(state));
+  // 256 KiB + 1 is the local state files' read(); anything larger is one Release asset's own size + 1.
+  const oversized = calls.filter(n => !(n <= 262145 || sizes.has(n - 1)));
+  assert.deepEqual(oversized, []);
+});
+
+test('T7：SHA256SUMS 超过 256 KiB 时升级路径与重装路径都按元数据上限取到', async t => {
+  const built = await entryRelease(t, { sumsPad: 300 * 1024 });
+  assert.ok(built.candidate.assets.get('SHA256SUMS').length > 262144);
+  const { bundle, state } = await pullReinstall(t, built, 'entry-limit-t7');
+  assert.ok((await fs.stat(path.join(bundle, 'SHA256SUMS'))).size > 262144);
+  assert.deepEqual(state, { targetFingerprint: state.targetFingerprint, ready: true });
+});
+
 test('DESK 补发重装资格后为已有 g000033 台账重取 Broker 拒绝凭据', async t => {
   const { residentSelfPull, targetFingerprint, byTarget, names } = await lanes();
   const root = await tempDir(t, 'legacy-reinstall-qualification');
@@ -1147,14 +1299,16 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
   const broker = await brokerFixture(t);
   const { residentSelfPull } = await lanes();
   for (const scenario of ['withdrawn', 'replacement', 'binding', 'busy', 'reserve', 'consent', 'task-disabled', 'launch', 'on-duty',
-    'renew-expired', 'renew-binding', 'spent-without-ack', 'recover', 'sweep']) {
+    'renew-expired', 'renew-binding', 'spent-without-ack', 'recover', 'sweep', 'own-install-hold', 'other-pause']) {
     await t.test(scenario, async t => {
       const root = await tempDir(t, 'broker-reinstall');
       const operationId = randomUUID(), requestSha256 = 'a'.repeat(64);
       const grantId = randomUUID(), nodeId = randomUUID(), bindingId = randomUUID();
       const sourceSha256 = 'b'.repeat(64);
       const entry = '# fixture';
-      const receipt = { fleetReinstallEntrySha256: sha(Buffer.from(entry)) };
+      // efe16194 T3：own-install-hold 是本节点上次安装（g000027）留下的装后暂停，other-pause 是更早一代（g000026）的；回执是现行回执。
+      const hold = { 'own-install-hold': 'g000027', 'other-pause': 'g000026' }[scenario];
+      const receipt = { fleetReinstallEntrySha256: sha(Buffer.from(entry)), ...(hold ? { installedPackage: { version: 'g000027' } } : {}) };
       const installReceiptSha256 = sha(json(receipt));
       const targetFingerprint = { repository, version: 'g000028', grant_id: grantId, receipt_id: randomUUID(),
         accepted_at: new Date(now - 1000).toISOString(), request_sha256: requestSha256,
@@ -1182,6 +1336,8 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
       await put('fleet-delivery/task.fixture.json', { enabled: scenario !== 'task-disabled' });
       await put('install/install-receipt.json', receipt);
       await put('upgrade/current.json', { generation: 1, installReceiptSha256 });
+      if (hold) await put('state/PAUSED.json', { source: { reason: `fleet-node-reinstall-${hold}-hold-after-install`,
+        requestSha256: 'f'.repeat(64) }, at: new Date(now - 60_000).toISOString() });
       await put(`${opDir}/assets/fixture.json`, {});
       await put(`${claims}/${operationId}.launch.json`, { operationId, nonce: launchNonce, at: observe.at });
       const oldNonce = randomUUID();
@@ -1236,6 +1392,7 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
         'on-duty': 'OK',
         'task-disabled': 'FLEET_REINSTALL_TASK_READBACK_MISMATCH',
         'renew-expired': 'OK', 'renew-binding': 'FLEET_REINSTALL_BINDING_CHANGED',
+        'own-install-hold': 'OK',
       };
       if (scenario === 'withdrawn') later.fleetTarget = null;
       if (scenario === 'replacement') later.fleetTarget.grant_id = randomUUID();
@@ -1247,7 +1404,13 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
       await put('broker/renew-ci-recheck.fixture.json', later);
       await fs.mkdir(path.join(root, 'broker', 'responses'));
       await fs.mkdir(path.join(root, 'broker', 'requests'));
-      await fs.mkdir(path.join(root, 'state'));
+      await fs.mkdir(path.join(root, 'state'), { recursive: true });
+      if (scenario === 'other-pause') {
+        // 别人的暂停：Broker 第一次复核即拒，不发空闲询问，不发许可。
+        assert.equal((await run('launch')).stdout.trim(), 'FLEET_WAITING_FOR_IDLE');
+        await assert.rejects(fs.stat(permit), { code: 'ENOENT' });
+        return;
+      }
       const resident = residentSelfPull({ root, repository, clock: () => now, deliveryRoot: path.join(root, 'fleet-delivery') });
       const running = run('launch');
       let stopped = false;
@@ -1257,16 +1420,182 @@ test('Broker 重装夹具复核启动、重建终态并回收失效交付', { sk
         return stopped || await resident.holdingIdle();
       }, '启动前常驻保留空闲');
       assert.equal(stopped, false, 'Broker 应在收到空闲确认后复核');
-      if (['launch', 'on-duty', 'renew-expired'].includes(scenario)) {
+      if (['launch', 'on-duty', 'renew-expired', 'own-install-hold'].includes(scenario)) {
         await until(() => read(permit).then(value => value.nonce === launchNonce, () => false), 'Broker 许可已发布');
         assert.equal(await resident.holdingIdle(), true, '发布许可仍保持空闲');
         assert.equal((await read(permit)).nonce, launchNonce);
         await put(`${claims}/${operationId}.launched.json`, { operationId, nonce: launchNonce });
       }
       assert.equal((await running).stdout.trim(), expected[scenario]);
-      if (['launch', 'on-duty', 'renew-expired'].includes(scenario)) assert.equal((await run('launch')).stdout.trim(), 'NO_REQUEST');
+      if (['launch', 'on-duty', 'renew-expired', 'own-install-hold'].includes(scenario)) assert.equal((await run('launch')).stdout.trim(), 'NO_REQUEST');
       else if (scenario === 'renew-binding') assert.equal((await read(permit)).nonce, oldNonce);
       else await assert.rejects(fs.stat(permit), { code: 'ENOENT' });
     });
   }
+});
+
+// efe16194：本节点自己的孤儿装后暂停按过时处理。夹具是节点自身的三份文件：回执（installedPackage.version 为现装包 g000036）、
+// 指向它的 current.json、PAUSED.json；目标为第 37 代。只有 reason 等于现装包装后暂停、且回执是现行回执时才算自己的。
+const HOLDS = [
+  { name: '本节点自己的装后暂停', reason: 'fleet-node-reinstall-g000036-hold-after-install', own: true },
+  { name: 'Owner 暂停', reason: 'owner-maintenance', own: false },
+  { name: '第 35 代留下的装后暂停', reason: 'fleet-node-reinstall-g000035-hold-after-install', own: false },
+  { name: '回执不是现行回执', reason: 'fleet-node-reinstall-g000036-hold-after-install', staleReceipt: true, own: false },
+];
+async function installHoldFixture(root, { reason, staleReceipt = false }) {
+  const put = async (file, bytes) => {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, bytes);
+  };
+  const receipt = json({ contract: 'clued.independent-ci.resident-install-receipt/6', installedPackage: { version: 'g000036' } });
+  await put(path.join(root, 'install', 'install-receipt.json'), receipt);
+  await put(path.join(root, 'upgrade', 'current.json'), json({ generation: 1,
+    installReceiptSha256: staleReceipt ? sha(Buffer.from('an earlier receipt')) : sha(receipt) }));
+  await put(path.join(root, 'state', 'PAUSED.json'), json({ source: { reason, requestSha256: 'f'.repeat(64) },
+    at: '2026-12-04T14:34:00.000Z' }));
+}
+const holdTime = Date.parse('2026-12-05T01:00:00Z');
+function sealedTarget(version) {
+  const grant = { decision: randomUUID(), receipt: randomUUID(), acceptedAt: '2026-12-05T00:00:00Z' };
+  const request = { contract: REQUEST_CONTRACT, repository, version, commit: 'a'.repeat(40), archive_sha256: 'b'.repeat(64),
+    ciSourceManifestSha256: 'c'.repeat(64), firstInstallKitSha256: 'd'.repeat(64),
+    fleetRefs: { ...fleetFacts(), ownerAuthorizationRef: randomUUID(), publisherQualificationRef: randomUUID(),
+      ownerPackageAcceptanceRef: randomUUID() } };
+  const requestBytes = json(request);
+  const target = { repository, version, grant_id: grant.decision, receipt_id: grant.receipt, accepted_at: '2026-12-05T00:00:00.000000+00:00',
+    archive_sha256: request.archive_sha256, request_sha256: sha(requestBytes),
+    acceptance_sha256: sha(acceptanceBytes(acceptanceOf(request, grant))), other_sources: [],
+    holder_package: { classification: 'legacy', maintenance: 'delisted' }, operation_id: randomUUID(), has_other_healthy: false,
+    install_ready: false, reinstall_eligible: true, reinstall_busy: false };
+  return { target, requestBytes };
+}
+
+test('T1：本节点自己的装后暂停时自拉提交 fleet-pull；Owner 暂停、旧代装后暂停、非现行回执都不提交', async t => {
+  const { residentSelfPull, byTarget, names } = await lanes();
+  for (const hold of HOLDS) await t.test(hold.name, async t => {
+    const root = await tempDir(t, 'install-hold-pull');
+    await installHoldFixture(root, hold);
+    const { target, requestBytes } = sealedTarget('g000037');
+    const put = async (file, bytes) => {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, bytes);
+    };
+    const bundle = byTarget(root, target);
+    await put(path.join(bundle, names(target).request), requestBytes);
+    await put(path.join(bundle, 'ready.json'), json({ grantId: target.grant_id }));
+    await put(path.join(root, 'broker', 'renew-ci.json'), json({ at: new Date(holdTime).toISOString(), onDuty: false, code: null,
+      fleetTarget: target }));
+    const submissions = [];
+    const resident = residentSelfPull({ root, repository, clock: () => holdTime, deliveryRoot: null,
+      submit: async (id, payload) => { submissions.push({ id, payload }); } });
+    await resident.tick({ queueEmpty: true });
+    assert.deepEqual(submissions.map(({ payload }) => payload),
+      hold.own ? [{ kind: 'fleet-pull', grantId: target.grant_id }] : []);
+  });
+});
+
+test('T2：台账为 NEEDS_REINSTALL 且有拒绝凭据时，本节点自己的装后暂停下提交 fleet-reinstall 并确认启动空闲；别人的暂停不提交、不确认', async t => {
+  const { residentSelfPull, targetFingerprint, byTarget } = await lanes();
+  for (const hold of HOLDS) await t.test(hold.name, async t => {
+    const root = await tempDir(t, 'install-hold-reinstall');
+    await installHoldFixture(root, hold);
+    const { target } = sealedTarget('g000037');
+    const fp = targetFingerprint(target);
+    const put = async (file, value) => {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, json(value));
+    };
+    const refusalId = randomUUID();
+    await put(path.join(root, 'state', 'fleet-pull.json'), { targetVersion: target.version, grantId: target.grant_id,
+      phase: 'NEEDS_REINSTALL', code: 'NODE_INSTALL_HOLD_NOT_RETURNED', requestId: null, targetFingerprint: fp,
+      reinstall: { repository, archiveSha256: target.archive_sha256, requestSha256: target.request_sha256,
+        acceptanceSha256: target.acceptance_sha256, refusalId, phase: 'DOWNLOADING' } });
+    await put(path.join(byTarget(root, target), 'reinstall.json'), { targetFingerprint: fp, ready: true });
+    await put(path.join(root, 'broker', 'renew-ci.json'), { at: new Date(holdTime).toISOString(), onDuty: false, code: null,
+      fleetTarget: target });
+    const submissions = [];
+    const resident = residentSelfPull({ root, repository, clock: () => holdTime, deliveryRoot: null,
+      submit: async (id, payload) => { submissions.push({ id, payload }); } });
+    await resident.tick({ queueEmpty: true });
+    assert.deepEqual(submissions.map(({ payload }) => payload),
+      hold.own ? [{ kind: 'fleet-reinstall', grantId: target.grant_id, refusalId }] : []);
+    // Broker 启动前的空闲询问（AuthorizeReinstallLaunch）：自己的装后暂停下执行器不接活，确认空闲。
+    const requestId = randomUUID(), expiresAt = holdTime + 30_000;
+    await put(path.join(root, 'broker', 'responses', 'reinstall-idle.json'), { requestId, operationId: randomUUID(), expiresAt });
+    await put(path.join(root, 'broker', 'responses', `${requestId}.idle`), { requestId, nonce: randomUUID(), expiresAt,
+      targetFingerprint: fp });
+    await fs.mkdir(path.join(root, 'broker', 'requests'), { recursive: true });
+    await resident.confirmIdle({ queueEmpty: true });
+    assert.equal((await read(path.join(root, 'broker', 'requests', `${requestId}.idle`))).idle, hold.own);
+  });
+});
+
+test('T4：执行器因本节点自己的装后暂停处于 PAUSED 时，常驻循环把空闲交给自拉；别人的暂停仍交 null', async t => {
+  for (const hold of HOLDS) await t.test(hold.name, async t => {
+    const root = await tempDir(t, 'install-hold-loop');
+    await installHoldFixture(root, hold);
+    const seen = [];
+    let ticks = 0;
+    await serviceLoop({ exec: { tick: async () => { ticks += 1; return { state: 'PAUSED' }; } }, lock: { touch: async () => {} },
+      sleep: async () => {}, stopRequested: async () => ticks >= 1, acknowledgeStop: async () => {},
+      onLoopException: error => { throw error; }, betweenBatches: async () => {},
+      selfPull: { holdingIdle: async () => false, tick: idle => { seen.push(idle); }, confirmIdle: async idle => { seen.push(idle); }, stop() {} },
+      upgradeIdle: async () => ({ queueEmpty: true }), installHold: () => ownInstallHold(root) });
+    assert.deepEqual(seen, hold.own ? [{ queueEmpty: true }, { queueEmpty: true }] : [null, null]);
+  });
+});
+
+test('T4b：本节点自己的装后暂停下，批间步骤在跑时常驻循环不交空闲（与不暂停时的 BETWEEN_BATCHES_RUNNING 一致）', async t => {
+  const root = await tempDir(t, 'install-hold-between');
+  await installHoldFixture(root, HOLDS[0]);
+  const seen = [];
+  let ticks = 0, finish;
+  const step = new Promise(resolve => { finish = resolve; });
+  await serviceLoop({ exec: { tick: async () => { ticks += 1; return { state: 'PAUSED' }; } }, lock: { touch: async () => {} },
+    sleep: async () => {}, stopRequested: async () => ticks >= 2, acknowledgeStop: async () => {},
+    onLoopException: error => { throw error; }, betweenBatches: () => step, abandonBetweenBatches: () => finish(),
+    selfPull: { holdingIdle: async () => false, tick: idle => { seen.push(idle); }, confirmIdle: async idle => { seen.push(idle); }, stop() {} },
+    upgradeIdle: async () => ({ queueEmpty: true }), installHold: () => ownInstallHold(root) });
+  // 第一拍批间步骤尚未开始，交空闲；第一拍后批间步骤开跑，第二拍不交。
+  assert.deepEqual(seen, [{ queueEmpty: true }, { queueEmpty: true }, null, null]);
+});
+
+test('T8：装后暂停 reason 三语言一致：src、C#、PS 与 install.mjs reasonsOf 同表同值', async t => {
+  // 80 字符以内、合乎版本名的：src、C#、PS 与 install.mjs 相同。其余（超长、含空格、空串）：src、C#、PS 都给 null，ownInstallHold
+  // 即使 PAUSED.json 的 reason 正是 install.mjs 为该版本给的 pause 也判“不是自己的”（照旧拒）。
+  const inside = ['g000036', 'g000037', 'G000040', 'g000041-rc.1', 'v1.2.3+build_7', 'x'.repeat(80)];
+  const outside = [`g${'0'.repeat(80)}`, 'g000036 x', ''];
+  const all = [...inside, ...outside];
+  const expected = all.map(version => inside.includes(version) ? reasonsOf(version).pause : null);
+  await t.test('src/install-hold.mjs', () => {
+    assert.deepEqual(all.map(installHoldReason), expected);
+  });
+  await t.test('src/install-hold.mjs ownInstallHold', async t => {
+    for (const version of all) {
+      const root = await tempDir(t, 'install-hold-reason');
+      const receipt = json({ installedPackage: { version } });
+      await fs.mkdir(path.join(root, 'install'), { recursive: true });
+      await fs.mkdir(path.join(root, 'upgrade'), { recursive: true });
+      await fs.mkdir(path.join(root, 'state'), { recursive: true });
+      await fs.writeFile(path.join(root, 'install', 'install-receipt.json'), receipt);
+      await fs.writeFile(path.join(root, 'upgrade', 'current.json'), json({ generation: 1, installReceiptSha256: sha(receipt) }));
+      await fs.writeFile(path.join(root, 'state', 'PAUSED.json'), json({ source: { reason: reasonsOf(version).pause,
+        requestSha256: 'f'.repeat(64) }, at: '2026-12-04T14:34:00.000Z' }));
+      assert.deepEqual(await ownInstallHold(root), { paused: true, own: inside.includes(version) }, JSON.stringify(version));
+    }
+  });
+  await t.test('windows/SwapBroker.cs', { skip: process.platform !== 'win32' }, async t => {
+    const broker = await brokerFixture(t);
+    const { stdout } = await exec(broker, ['--install-hold-reason', ...all], { windowsHide: true });
+    assert.deepEqual(JSON.parse(stdout), expected, stdout);
+  });
+  await t.test('windows/fleet-reinstall-interactive.ps1', { skip: process.platform !== 'win32' }, async () => {
+    const entry = path.join(RES, 'windows', 'fleet-reinstall-interactive.ps1').replaceAll("'", "''");
+    const script = `. '${entry}'; $out = New-Object System.Collections.ArrayList; `
+      + '$list = $env:CLUED_HOLD_VERSIONS | ConvertFrom-Json; foreach ($v in $list) { [void]$out.Add((Get-FleetInstallHoldReason ([string]$v))) }; '
+      + 'ConvertTo-Json -Compress -InputObject $out.ToArray()';
+    const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { windowsHide: true, env: { ...process.env, CLUED_HOLD_VERSIONS: JSON.stringify(all) } });
+    assert.deepEqual(JSON.parse(stdout), expected, stdout);
+  });
 });

@@ -107,6 +107,7 @@ const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test
   'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g29-db.test.mjs',
   'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g33-db.test.mjs',
   'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g35-db.test.mjs',
+  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g36-db.test.mjs',
   'apps/clued-cloud/tests/ci-node-binding-rebind-db.test.mjs', 'apps/clued-cloud/tests/ci-connection-self-db.test.mjs',
   'apps/clued-cloud/tests/binding-role-single-reader-db.test.mjs', 'apps/clued-cloud/tests/integration-runtime-derivation-db.test.mjs',
   'apps/clued-cloud/tests/db-security-hygiene-db.test.mjs',
@@ -285,10 +286,12 @@ export const SUITES = {
 // The entry's relative import closure, including the guard preloaded by the clock scanner.
 export const SELECTOR_IMPORTS = ['test-env.mjs', 'test-clock-scan.mjs', 'test-clock-guard.mjs', 'test-clock-imports.mjs', 'local-suite-slot-job.ps1'];
 
-// A change to selection, the required-check workflow or the clock guard's inputs selects every suite.
+// A change to selection, the required-check workflow or the clock guard's code selects every suite. The guard's two lists
+// (config/test-clock-debt.txt, scripts/ci/test-clock-allow.json) are not here: a line bears only on the file it names, so
+// the targeted plan selects the tests of the files a changed line names (check-tests-covered.mjs planTargetedFiles), and
+// clued-cloud, which every change selects ('**'), runs the clock scan that judges the lists (CLOCK_SCAN_COMMAND; Task 40a31cc0).
 export const SELECT_ALL = ['scripts/ci/ci-required-selection.mjs', 'scripts/ci/ci-known-failures.json', 'scripts/ci/ci-test-failures-reporter.mjs',
-  ...SELECTOR_IMPORTS.map((name) => `scripts/ci/${name}`), 'config/test-clock-debt.txt', 'scripts/ci/test-clock-allow.json',
-  '.github/workflows/clued-required-tests.yml', '.github/actions/**'];
+  ...SELECTOR_IMPORTS.map((name) => `scripts/ci/${name}`), '.github/workflows/clued-required-tests.yml', '.github/actions/**'];
 
 export const FILE_LIMIT = 3000;
 
