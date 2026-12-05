@@ -2346,6 +2346,18 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
     if ($script:untrustedRecord -and $path -ieq $liveRecord) { throw 'FLEET_REINSTALL_ROOT_REFUSED' }
   }
   $registry.present = $false
+  # The shared table holds the judgement both sides must give; install.mjs reads the same file (task 98440358).
+  $cases = Read-FleetConnectionJson (Join-Path $PSScriptRoot 'companion-wsl-record-cases.json')
+  foreach ($case in @($cases.cases)) {
+    $probe = @{}
+    foreach ($key in @($cases.base.Keys)) { $probe[$key] = $cases.base[$key] }
+    if ($null -ne $case.set) { foreach ($key in @($case.set.Keys)) { $probe[$key] = $case.set[$key] } }
+    foreach ($key in @($case.remove)) { [void]$probe.Remove($key) }
+    $found = @(Get-FleetCompanionWslRecordMismatch $probe $cases.sid $cases.distribution)
+    $want = @($case.mismatches)
+    Assert-Test ((($found | Sort-Object) -join ',') -ceq (($want | Sort-Object) -join ',')) (
+      'SHARED_RECORD_CASES: ' + $case.name + ' got=' + ($found -join ',') + ' want=' + ($want -join ','))
+  }
   $badRecords = @(
     @{companionSid=$operator}, @{distro='Unrelated'}, @{target=(Join-Path $targetDir '..\ext4.vhdx')},
     @{contract='clued.independent-ci.companion-wsl/2'}, @{stage='unknown-stage'})
