@@ -123,8 +123,8 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: windows-2025
-    # The steps' own timeouts (47) plus five minutes for the runner's set-up and post steps.
-    timeout-minutes: 52
+    # The steps' own timeouts (62) plus five minutes for the runner's set-up and post steps.
+    timeout-minutes: 67
     permissions:
       contents: read
     outputs:
@@ -148,7 +148,7 @@ jobs:
         run: node scripts/ci/ci-deps.mjs install apps/clued-cloud
       - name: Replay the previous sealed package interfaces
         id: replay
-        timeout-minutes: 15
+        timeout-minutes: 30
         shell: bash
         env:
           NODE_OPTIONS: ''

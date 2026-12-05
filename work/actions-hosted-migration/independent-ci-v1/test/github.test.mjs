@@ -490,13 +490,13 @@ test('a 5xx to a POST that is a read (the installation-token mint) is sent again
 // PR-B (PLAN-ji2-gaps-20261201 §1): the train reads S runs as the executor App the caller passed, supports retried attempts
 // and returns the run's status/attempt/triggering actor for the recovery row. Before the fix these are train_run_unconfirmed.
 const TRAIN_WORKFLOW = '.github/workflows/clued-required-tests.yml';
-function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, stagingAttempt = 1 } = {}) {
+function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, stagingAttempt = 1, headBranch = 'clued-train/staging' } = {}) {
   const calls = [];
   const actionsRequest = async (route) => {
     calls.push(route);
     const parsed = new URL(route, 'https://api.github.com');
     if (parsed.pathname === '/actions/runs/11') {
-      return { id: 11, run_attempt: runAttempt, head_sha: HEAD, event: 'push', head_branch: 'clued-train/staging',
+      return { id: 11, run_attempt: runAttempt, head_sha: HEAD, event: 'push', head_branch: headBranch,
         path: TRAIN_WORKFLOW, status: 'completed', actor: { login: actorLogin ?? 'clued-ci-checks-turing-20261018[bot]', id: 337003645 },
         triggering_actor: { id: runAttempt >= 2 ? 41898282 : 337003645 } };
     }
@@ -506,7 +506,7 @@ function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, staging
     }
     if (parsed.pathname === '/actions/workflows/clued-required-tests.yml/runs') {
       return { total_count: 1, workflow_runs: [{ id: 11, run_attempt: stagingAttempt, head_sha: HEAD, path: TRAIN_WORKFLOW,
-        event: 'push', head_branch: 'clued-train/staging' }] };
+        event: 'push', head_branch: headBranch }] };
     }
     throw new Error(`unexpected actions route ${route}`);
   };
@@ -534,6 +534,29 @@ test('readTrainRun still refuses an S run whose actor is not the caller the port
 test('readTrainStagingRun accepts a retried run attempt', async () => {
   const { port } = actionsTrainPort({ stagingAttempt: 2 });
   assert.equal(await port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11);
+});
+
+// Hosted fallback (PLAN-train-hosted-fallback-20261205 2.3): a batch whose S went to clued-train/staging-hosted reads and confirms its
+// run on that branch; any other branch is still refused. Before the fix the hosted run is train_run_unconfirmed.
+test('readTrainRun accepts a run on clued-train/staging-hosted and refuses clued-train/other', async () => {
+  const hosted = actionsTrainPort({ headBranch: 'clued-train/staging-hosted' });
+  assert.equal((await hosted.port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW })).runAttempt, 2);
+  const other = actionsTrainPort({ headBranch: 'clued-train/other' });
+  await assert.rejects(other.port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW }),
+    { code: 'train_run_unconfirmed' });
+});
+
+test('readTrainStagingRun reads the branch it is given, only the two train branches, and confirms the run is on it', async () => {
+  const hosted = actionsTrainPort({ headBranch: 'clued-train/staging-hosted' });
+  assert.equal(await hosted.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW, branch: 'clued-train/staging-hosted' }), 11);
+  assert.equal(new URL(hosted.calls.at(-1), 'https://api.github.com').searchParams.get('branch'), 'clued-train/staging-hosted');
+  await assert.rejects(hosted.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), { code: 'train_run_unconfirmed' },
+    'no branch is clued-train/staging: a staging-hosted run does not answer for it');
+  await assert.rejects(hosted.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW, branch: 'clued-train/other' }),
+    { code: 'invalid_train_run' });
+  const staging = actionsTrainPort();
+  assert.equal(await staging.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11);
+  assert.equal(new URL(staging.calls.at(-1), 'https://api.github.com').searchParams.get('branch'), 'clued-train/staging');
 });
 
 // 辛③ 名单隐藏那一支（readRuleBypass）：GitHub 只给能编辑规则集的调用者看 bypass 名单，隐藏时 current_user_can_bypass

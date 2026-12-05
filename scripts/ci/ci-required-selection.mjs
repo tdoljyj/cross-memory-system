@@ -229,7 +229,9 @@ export const SUITES = {
       'apps/clued-cloud/tests/fleet-node-contract-fixture.mjs', 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs',
       'apps/clued-cloud/tests/fleet-previous-contract-db.test.mjs', 'apps/clued-cloud/tests/pg-cluster-pgctl-db.test.mjs',
       // The Windows installer against the real maintenance RPC (2f404059): only a win32 suite runs it.
-      'apps/clued-cloud/tests/fleet-installer-windows-db.test.mjs', 'apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs'],
+      'apps/clued-cloud/tests/fleet-installer-windows-db.test.mjs', 'apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs',
+      // The Windows-only cases of two files that also run on Linux (6174c09e): they run here as whole files, skipping nothing on win32.
+      'scripts/ci/clued-independent-supervisor.test.mjs', 'scripts/runner/qualify-work-handover.test.mjs'],
     'components': ['scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/clued-components.json', 'tests/test_clued_components.py', 'tests/test_clued_version_check.py',
       'scripts/ci/component-version-integration.py', 'scripts/ci/component-version-integration.test.py',
@@ -447,7 +449,8 @@ export const SUITE_COMMANDS = {
   // One command: the contract's own run, the replay of the latest sealed generation's contract, the fixture's
   // Windows start path (pg_ctl) they both stand on (PR-1), and the Windows installer's maintenance RPC cases (2f404059).
   'fleet-contract': [{ cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/fleet-node-contract-db.test.mjs',
-    'tests/fleet-previous-contract-db.test.mjs', 'tests/pg-cluster-pgctl-db.test.mjs', 'tests/fleet-installer-windows-db.test.mjs'] }],
+    'tests/fleet-previous-contract-db.test.mjs', 'tests/pg-cluster-pgctl-db.test.mjs', 'tests/fleet-installer-windows-db.test.mjs',
+    '../../scripts/ci/clued-independent-supervisor.test.mjs', '../../scripts/runner/qualify-work-handover.test.mjs'] }],
   'production-schema': [
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/production-schema-drift.test.mjs'] },
@@ -2363,9 +2366,11 @@ function terminalTestReport(status, report, failures) {
 // Only the trusted selector can return this reserved status. Workflow steps
 // use it to record a provider-native confirmation for the exact check job.
 const TRAIN_TERMINAL_EXIT = 86;
+// staging-hosted is the hosted fallback for the same S (PLAN-train-hosted-fallback-20261205 2.3): same rule as staging.
+const TRAIN_STAGING_REFS = new Set(['refs/heads/clued-train/staging', 'refs/heads/clued-train/staging-hosted']);
 function trainStaging(env) {
   return env.GITHUB_ACTIONS === 'true' && env.GITHUB_EVENT_NAME === 'push'
-    && env.GITHUB_REF === 'refs/heads/clued-train/staging' && /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '');
+    && TRAIN_STAGING_REFS.has(env.GITHUB_REF) && /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '');
 }
 
 function stagingOutput(text, env) {

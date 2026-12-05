@@ -23,7 +23,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 
 const SHA = /^[0-9a-f]{40}$/;
-const STAGING_REF = 'refs/heads/clued-train/staging';
+// The train pushes S to staging, or to staging-hosted when a private repository has no qualified node runner
+// (PLAN-train-hosted-fallback-20261205 2.3); both get the same chain root as T.
+const STAGING_REFS = new Set(['refs/heads/clued-train/staging', 'refs/heads/clued-train/staging-hosted']);
 const MAIN_REF = 'refs/heads/main';
 
 function gitIn(cwd) {
@@ -66,8 +68,9 @@ export async function resolveCiBase({ eventName, ref, sha, event = {}, cwd = pro
     if (r.status !== 0 || !SHA.test(base)) throw new Error(`workflow_dispatch: ${sha} has no history in common with origin/main`);
     return { ci_base: base };
   }
-  if (eventName === 'push' && ref === STAGING_REF) {
-    const root = await stagingRoot(sha, cwd);
+  if (eventName === 'push' && STAGING_REFS.has(ref)) {
+    let root;
+    try { root = await stagingRoot(sha, cwd); } catch (error) { throw new Error(`push ${ref}: ${error.message}`, { cause: error }); }
     if (!SHA.test(String(root ?? ''))) throw new Error(`push ${ref}: no chain root for ${sha}`);
     return { sha: root, ci_base: root };
   }
