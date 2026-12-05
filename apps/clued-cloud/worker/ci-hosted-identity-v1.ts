@@ -30,7 +30,7 @@ function refuse(code: string, status: number): Response { return answer({ error_
 function plain(value: unknown): value is Json {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
-function bytesOf(part: string): Uint8Array | null {
+function bytesOf(part: string): Uint8Array<ArrayBuffer> | null {
   try { return Uint8Array.from(atob(part.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)); } catch { return null; }
 }
 function jsonOf(part: string): Json | null {
