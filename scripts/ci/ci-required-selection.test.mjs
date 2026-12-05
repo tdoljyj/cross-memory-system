@@ -2417,7 +2417,7 @@ test('the required primaries have no conditional step that a run can skip, excep
     .steps.filter((step) => step.run !== undefined && step.condition !== null).map((step) => [step.name, step.condition]))]));
   assert.deepEqual(actual, expected);
   const workflow = readFileSync(path.join(ROOT, file), 'utf8');
-  const confirmation = /- name: Confirm merge train test failure\n *if: >-\n *\$\{\{ failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n *github\.event_name == 'push' && github\.ref == 'refs\/heads\/clued-train\/staging' \}\}/g;
+  const confirmation = /- name: Confirm merge train test failure\n *if: >-\n *\$\{\{ failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n *github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/clued-train\/staging' \|\| github\.ref == 'refs\/heads\/clued-train\/staging-hosted'\) \}\}/g;
   assert.equal([...workflow.matchAll(confirmation)].length, 3);
 });
 
@@ -3416,7 +3416,7 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
       // Task 976a131c: the application dependencies a selected Windows suite needs (fleet-contract), as clued-required-tests.yml.
       'Select suites', APP_DEPS_STEP,
       'Select and run the suites declared for Windows', 'Confirm merge train test failure'], 'only the trusted selection flow runs');
-  assert.match(job, /failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n\s+github\.event_name == 'push' && github\.ref == 'refs\/heads\/clued-train\/staging'/);
+  assert.match(job, /failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n\s+github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/clued-train\/staging' \|\| github\.ref == 'refs\/heads\/clued-train\/staging-hosted'\) \}\}/);
   // Only the auxiliary steps may fail without failing the job: the cache warm-up and keeping the flaky record (庚′ 尾段).
   assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}continue-on-error: true\n/g)].map((m) => m[1]),
     ['Warm the default PowerShell module analysis cache', 'Keep the flaky record']);
@@ -4598,6 +4598,24 @@ test('f44b11aa 3: on the train\'s staging branch that missing file is a terminal
     assert.deepEqual(one.started, [], where);
     assert.ok(one.out.split('\n').includes(line), `${where}\n${one.out}`);
   }
+});
+
+// Hosted fallback (PLAN-train-hosted-fallback-20261205 2.3): a private repository with no qualified node runner has its S pushed to
+// clued-train/staging-hosted; a terminal failure there is the same train failure as on clued-train/staging.
+test('hosted fallback 5: on clued-train/staging-hosted the same terminal test failure exits 86 with the train failure line', async (t) => {
+  const fixture = undetFixture(t, { candidate: [{ cwd: '.', argv: ['node', '--test', ...UNDET_FILES] }], present: UNDET_FILES.slice(0, 2) });
+  const line = `::error title=Merge train test failure::${UNDET_ID} ${UNDET_SHA}`;
+  const hosted = { ...UNDET_STAGING, GITHUB_REF: 'refs/heads/clued-train/staging-hosted' };
+  const runs = [['serial', fixture.run(null, hosted)], ['shard 1/2', fixture.run({ index: 1, total: 2 }, hosted)],
+    ['job shard 1/2', await fixture.runShard({ index: 1, total: 2 }, hosted)]];
+  for (const [where, one] of runs) {
+    assert.equal(one.status, 86, `${where}\n${one.out}`);
+    assert.deepEqual(one.started, [], where);
+    assert.ok(one.out.split('\n').includes(line), `${where}\n${one.out}`);
+  }
+  const other = fixture.run(null, { ...UNDET_STAGING, GITHUB_REF: 'refs/heads/clued-train/other' });
+  assert.notEqual(other.status, 86, other.out);
+  assert.ok(!other.out.split('\n').includes(line), other.out);
 });
 
 test('f44b11aa 4: a command whose files the candidate all removed, with the command, does not start; the suite\'s other commands run', (t) => {
