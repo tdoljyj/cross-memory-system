@@ -428,6 +428,19 @@ test('运行一旦绑定，下一次发现主体变更就立即拒绝', async t 
   await w.noRelease();
 });
 
+// Task 976a131c PR-2: the preflight is two jobs in a row (the hosted Windows replay, then the release job), so a run may
+// still be going after 50 minutes. No poll count or wall-clock cap of its own: the jobs' timeout-minutes end the run.
+test('运行超过 50 分钟仍在跑时不判失败，等到完成再读', async t => {
+  const polls = 700;
+  const w = await fixture(t, { applied: files, readRun: (run, read, reply) => read <= polls
+    ? reply({ ...run, status: 'in_progress', conclusion: null }) : reply(run) });
+  assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.equal(w.runReads.length, polls + 1);
+  assert.ok(w.pauses.length >= polls && w.pauses.every(ms => ms === 5000));
+  assert.ok(w.pauses.length * 5000 > 50 * 60_000);
+  assert.deepEqual(w.effects, [['read'], ['tag']]);
+});
+
 test('派发后的就绪窗口用尽且主体仍不符时拒绝', async t => {
   const w = await fixture(t, { applied: files, readRun: (run, _read, reply) => reply({ ...run, path: null }) });
   await assert.rejects(w.prepare(), { code: 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED', detail: { id: 1 } });
