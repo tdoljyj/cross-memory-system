@@ -17,6 +17,7 @@ returns boolean language sql stable set search_path='' as $$
     and r.operation = any(clued_private.retention_receipt_trace_operations_v1())
     and (
       (r.operation = any(array['restore','session_renew','currentness_reconcile'])
+        and r.object_type in ('session','currentness')
         and not exists (select 1 from public.clued_continuity_sessions s
           where s.id::text = r.object_id
             and coalesce(s.ended_at, s.expires_at) >= p_at - interval '35 days'))
