@@ -31,6 +31,7 @@ import { RunQueue } from './queue.mjs';
 import { renewalWatch } from './connection-renewal.mjs';
 import { CompanionPresence, PRESENCE_EVERY_MS } from './companion-presence.mjs';
 import { residentSelfPull } from './fleet-self-pull.mjs';
+import { ownInstallHold } from './install-hold.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -181,7 +182,7 @@ export async function main(argv = process.argv.slice(2), ports = {}) {
   renewalTimer.unref();
   await recordServiceStart({ receipts, root, policySha256: values['policy-sha256'], pid: process.pid });
   const stopFile = path.join(state, 'STOP-REQUESTED');
-  return serviceLoop({ exec, lock, sleep, once: values.once === true, selfPull,
+  return serviceLoop({ exec, lock, sleep, once: values.once === true, selfPull, installHold: () => ownInstallHold(root),
     upgradeIdle: async () => !runner.busy && (await ledger.open()).length === 0
       ? { queueEmpty: queue.live().length === 0 } : null,
     // A request left from an earlier boot is renamed with a receipt and does not stop us (src/stop-request.mjs).
@@ -211,7 +212,7 @@ export async function main(argv = process.argv.slice(2), ports = {}) {
 export const RESTING_STATES = Object.freeze(['IDLE', 'DEFERRED', 'HALTED', 'PAUSED', 'WAITING', 'BACKFILL_PENDING']);
 export const LEAVE_MAX_MS = 120_000;
 export async function serviceLoop({ exec, lock, sleep, once = false, stopRequested, acknowledgeStop, onLoopException, betweenBatches, abandonBetweenBatches = () => {},
-  leaveMaxMs = LEAVE_MAX_MS, selfPull, upgradeIdle = async () => ({ queueEmpty: true }) }) {
+  leaveMaxMs = LEAVE_MAX_MS, selfPull, upgradeIdle = async () => ({ queueEmpty: true }), installHold = async () => ({ paused: false, own: false }) }) {
   let between = null;
   const leave = async () => {
     selfPull?.stop();
@@ -244,7 +245,10 @@ export async function serviceLoop({ exec, lock, sleep, once = false, stopRequest
       return 3;
     }
     if (selfPull && !once) {
-      const quiet = result.state === 'IDLE' || (result.state === 'DEFERRED' && result.reason === NODE_DEFERRALS.STANDBY);
+      // PAUSED by the node's own stale hold-after-install (src/install-hold.mjs) is quiet too: the executor takes no work while paused.
+      // Not while the between-batches step runs, as without a pause (the executor answers DEFERRED BETWEEN_BATCHES_RUNNING then).
+      const quiet = result.state === 'IDLE' || (result.state === 'DEFERRED' && result.reason === NODE_DEFERRALS.STANDBY)
+        || (result.state === 'PAUSED' && between === null && (await installHold().catch(() => null))?.own === true);
       const idle = quiet && result.immediate !== true ? await upgradeIdle().catch(() => null) : null;
       selfPull.tick(idle);
       await selfPull.confirmIdle?.(idle);
