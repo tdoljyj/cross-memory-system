@@ -635,6 +635,7 @@ public sealed class SwapBroker : ServiceBase
             }
             Console.WriteLine(Renewal.Json(v));return;
         }
+        if(args.Length==3 && args[0]=="--renew-ci-once") { Environment.ExitCode=RenewalGateway.ReinstallOnce(args[1],args[2]); return; }
         if (args.Length > 0 && args[0] == "--stable-digest") {
             if(args.Length!=4||!NodeProfileV2.Hash(args[2])||!NodeProfileV2.Hash(args[3]))throw new ArgumentException("--stable-digest ROOT ACCEPTANCE_SHA256 NODE_PROFILE_SHA256");
             using(var profile=NodeProfileV2.LoadAccepted(args[1],args[2],args[3]))Console.Out.WriteLine(ResidentScmV2.InstallTimeStableDigest());return;
@@ -1964,6 +1965,48 @@ internal sealed class RenewalGateway
         string contract=RenewalFiles.ReadProtected(Path.Combine(root,"resident",digest,"windows",RenewalPolicy.FileName),16384,false,null,false);
         Renewal.Require(Renewal.Digest(contract)==contractHash,"RENEW_GENERATION_NOT_PINNED");
         return new RenewalPolicy(contract);
+    }
+    // Reinstall only (task 98440358): a freshly compiled copy of this source, run once as LocalSystem by the elevated
+    // reinstall. It is not the installed generation, so the generation pin is not checked; the installation record must
+    // still match its receipt.
+    internal static RenewalGateway OpenForReinstall(string root,string contract,RenewalKey key) {
+        var policy=new RenewalPolicy(contract);
+        var receipt=Renewal.Object(RenewalFiles.ReadProtected(Path.Combine(root,@"install\install-receipt.json"),262144,false,null,false));
+        string raw=RenewalFiles.ReadProtected(Path.Combine(root,@"record\installation.json"),262144,false,null,false);
+        Renewal.Require(Renewal.Digest(raw)==Renewal.Str(receipt,"installationSha256"),"RENEW_INSTALL_CHANGED");
+        return new RenewalGateway(Renewal.Object(raw),Renewal.Str(receipt,"nodeIdentitySha256"),"ci",key.Fingerprint,key.Sign,
+            (url,publishable,body)=>Post(url,publishable,body,policy));
+    }
+    // One exchange of a CI connection that no longer works: only when it has expired and the node is not on duty.
+    // Anything else leaves the files untouched and reports RENEW_CONNECTION_STILL_LIVE.
+    internal Renewal.Connection RunOnce(Renewal.Store store) {
+        bool replaced=false;
+        var result=Renewal.Run(Context,store,()=>DateTime.UtcNow,Probe,Renew,(hash,next)=>{ Verify(hash,next); replaced=true; },(old,hash)=>{
+            Renewal.Require(!old.OnDuty && old.Expires<=DateTime.UtcNow,"RENEW_CONNECTION_STILL_LIVE");
+            return true;
+        },Recover);
+        Renewal.Require(replaced,"RENEW_CONNECTION_STILL_LIVE");
+        return result;
+    }
+    internal static int ReinstallOnce(string controllerSid,string contractFile) {
+        string code=null;BrokerRefusal refusal=null;Renewal.Connection result=null;
+        try {
+            using(var identity=WindowsIdentity.GetCurrent()) Renewal.Require(identity.IsSystem,"RENEW_IDENTITY_KEY_UNAVAILABLE");
+            Renewal.Require(Regex.IsMatch(controllerSid,@"\AS-1-5-21(-\d{1,10}){4}\z"),"RENEW_REQUEST_REFUSED");
+            string contract=File.ReadAllText(contractFile,Renewal.Utf8);
+            using(var key=RenewalKey.Open()) {
+                var gateway=OpenForReinstall(NodeProfileV2.FixedResidentRoot,contract,key);
+                result=gateway.RunOnce(new RenewalFiles(NodeProfileV2.FixedResidentRoot,"ci",controllerSid));
+            }
+        } catch(BrokerRefusal e) {code=e.Code;refusal=e;}
+        catch(CryptographicException) {code="RENEW_IDENTITY_KEY_UNAVAILABLE";}
+        catch(FileNotFoundException) {code="RENEW_INSTALL_RECORD_ABSENT";}
+        catch(DirectoryNotFoundException) {code="RENEW_INSTALL_RECORD_ABSENT";}
+        catch(Exception) {code="RENEW_UNAVAILABLE";}
+        Console.Out.WriteLine(Renewal.Json(new {contract="clued.independent-ci.reinstall-renew/1",code=code,
+            grantRequestId=refusal==null?null:refusal.GrantRequestId,retryAfterSeconds=refusal==null?null:refusal.RetryAfterSeconds,
+            bindingId=result==null?null:result.Binding,bindingGeneration=result==null?(long?)null:result.Generation}));
+        return code==null?0:1;
     }
     const string SelfContract="clued.ci.connection-self/1";
     Dictionary<string,object> Self(string hash) {

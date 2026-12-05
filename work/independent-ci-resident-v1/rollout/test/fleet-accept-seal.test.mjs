@@ -10,7 +10,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { planFiles } from '../../../../scripts/ci/ci-required-selection.mjs';
+import { fetchCandidatePrerequisites } from '../fleet/candidate-preflight.mjs';
 import * as publishModule from '../fleet/publish.mjs';
+import { NODE_ENTRY_LIMIT_BEFORE_G37 } from '../fleet/delivery-assets.mjs';
 import { transportAssetNames } from '../fleet/fetch.mjs';
 import { RELEASE_OWNER } from '../fleet/release-admission.mjs';
 import { fleetReleaseWorkflow } from '../fleet/release-migration-workflow.mjs';
@@ -305,8 +307,8 @@ async function stagedProjection(operation, candidate, details, time, fault, runS
   return result;
 }
 
-async function publishWorld(t, overrides = {}) {
-  const w = await prepWorld(t, { version: 'g000027', released: false, spawnGh: false });
+async function publishWorld(t, overrides = {}, build = {}) {
+  const w = await prepWorld(t, { version: 'g000027', released: false, spawnGh: false, ...build });
   const time = fakeTime('2026-11-27T01:00:00Z');
   const phases = [], confirms = [], links = [];
   let mainStatus = 'identical';
@@ -435,6 +437,50 @@ test('前置件缺两项时一次报全两项', async t => {
   const error = await run({ checkCandidateBytes: prereqBytesAt, prereqCacheRoot }, 'prepare').then(() => null, e => e);
   assert.equal(error?.code, 'PREPARE_PREREQ_UNREADABLE');
   for (const name of missing) assert.ok(JSON.stringify(error.detail).includes(name), name);
+});
+
+// What each pinned URL answers to prepare's probe (deps.probePrereq): the pinned length, or what `answers` gives for that file name.
+const probeOf = (answers = {}) => async url => {
+  const pin = PREREQ_PINS.find(p => p.url === url);
+  return answers[pin.fileName]?.(pin) ?? { status: 200, bytes: pin.bytes };
+};
+
+test('efd4b58d：缓存齐全但钉住的地址已 404：prepare 拒绝并一次列全', async t => {
+  const { w, run } = await publishWorld(t);
+  const dead = ['fixture-deb_1.0_amd64.deb', 'python.bin'];
+  const probePrereq = probeOf(Object.fromEntries(dead.map(name => [name, () => ({ status: 404, bytes: null })])));
+  const error = await run({ checkCandidateBytes: prereqBytesAt, probePrereq }, 'prepare').then(() => null, e => e);
+  assert.equal(error?.code, 'PREPARE_PREREQ_URL_UNAVAILABLE');
+  assert.deepEqual(error.detail.failures.map(f => f.asset).sort(), dead);
+  await assert.rejects(fs.access(w.requestFile), { code: 'ENOENT' });
+});
+
+test('efd4b58d：钉住的地址活着但长度不是钉值：prepare 同样拒绝', async t => {
+  const { w, run } = await publishWorld(t);
+  const probePrereq = probeOf({ 'gh.bin': pin => ({ status: 200, bytes: pin.bytes + 1 }) });
+  const error = await run({ checkCandidateBytes: prereqBytesAt, probePrereq }, 'prepare').then(() => null, e => e);
+  assert.equal(error?.code, 'PREPARE_PREREQ_URL_UNAVAILABLE');
+  assert.deepEqual(error.detail.failures.map(f => f.asset), ['gh.bin']);
+  await assert.rejects(fs.access(w.requestFile), { code: 'ENOENT' });
+});
+
+test('efd4b58d：真实清单的 deb 只钉在同一个 snapshot 时间戳上；钉回 pool 或混用时间戳即拒', async t => {
+  const manifest = JSON.parse(readFileSync(new URL('../fleet/prereq-manifest.json', import.meta.url), 'utf8'));
+  const stamps = manifest.debs.map(deb => /^https:\/\/snapshot\.ubuntu\.com\/ubuntu\/(\d{8}T\d{6}Z)\/pool\/\S+\.deb$/.exec(deb.url)?.[1]);
+  assert.ok(stamps.length > 0 && stamps.every(Boolean), 'every deb url is a snapshot.ubuntu.com address');
+  assert.equal(new Set(stamps).size, 1, 'one timestamp for every deb');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleetpin'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  // the address rule refuses before any probe or download: neither stand-in is reached
+  const refusal = debs => fetchCandidatePrerequisites({ ...manifest, debs }, { root, sleep: async () => {},
+    probe: async () => ({ status: 404, bytes: null }),
+    download: async () => { throw Object.assign(new Error('this case has no network'), { retry: false }); } }).then(() => null, e => e);
+  const [first, ...rest] = manifest.debs;
+  const pool = await refusal([{ ...first, url: first.url.replace(`https://snapshot.ubuntu.com/ubuntu/${stamps[0]}/`, 'http://archive.ubuntu.com/ubuntu/') }, ...rest]);
+  assert.equal(pool?.code, 'PREPARE_PREREQ_DEB_REFUSED');
+  const mixed = await refusal([{ ...first, url: first.url.replace(stamps[0], '20260101T000000Z') }, ...rest]);
+  assert.equal(mixed?.code, 'PREPARE_PREREQ_DEB_REFUSED');
+  assert.deepEqual(mixed.detail, { snapshots: ['20260101T000000Z', stamps[0]].sort() });
 });
 
 test('--prereq-directory 只是可选来源：按摘要认领进缓存，不用再下载', async t => {
@@ -1796,7 +1842,8 @@ test('登记坏行一次报全：重复名与非法状态两行都列出，合�
   ] });
   const passed = await check([desk, turing]);
   assert.deepEqual(passed, { status: 'PASS', observedAt: new Date(Date.parse(at)).toISOString(), registrySha256: passed.registrySha256,
-    nodes: [{ id: desk.id, node: 'DESK', state: 'active' }, { id: turing.id, node: 'TURING', state: 'active' }], excludedNodes: [] });
+    nodes: [{ id: desk.id, node: 'DESK', state: 'active' }, { id: turing.id, node: 'TURING', state: 'active' }], excludedNodes: [],
+    residents: [{ id: desk.id, node: 'DESK', version: null }, { id: turing.id, node: 'TURING', version: null }] });
   assert.match(passed.registrySha256, /^[0-9a-f]{64}$/);
 });
 
@@ -2023,4 +2070,61 @@ test('分支在上一代之前加入契约文件、上一代提交里没有时�
 test('契约文件在上一代之前加入又删除时报 FLEET_PREVIOUS_CONTRACT_MISSING，不回放旧版本', async t => {
   const { run } = await prepareContractReplay(t, { layout: 'removedBeforePrevious' });
   await assert.rejects(run, { message: 'FLEET_PREVIOUS_CONTRACT_MISSING' });
+});
+
+// PLAN-fleet-asset-size-cap-20261205 T4 (task c8e981aa): a node entry asset over the limit a resident before generation 37 downloads under
+// is refused before the Release while a registered node whose resident has reported holds a package before generation 37, or one the
+// registry cannot name. A node whose resident never reported does not count. The registry rows go through the real workflow side.
+async function oversizedEntryPrepare(t, rows) {
+  const { qualifyDelivery } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
+  const { run, phases, time } = await publishWorld(t, {}, { bootstrap: Buffer.alloc(NODE_ENTRY_LIMIT_BEFORE_G37 + 1, 0x23) });
+  const fleetWorkflow = async (operation, candidate) => {
+    phases.push(operation);
+    assert.equal(operation, 'preflight');
+    const at = new Date(time.now).toISOString();
+    const nodes = rows.map(([id, name, extra]) => ({ ...legacyNode(id, name, 'STANDBY', at), ...extra }));
+    const snapshot = { candidate, repository: candidate.repository, scope: candidate.scope, observedAt: at, complete: true,
+      snapshotToken: 'e'.repeat(64), nodes };
+    return JSON.parse(JSON.stringify(await qualifyDelivery({ delivery: { operation, candidate } }, async () => snapshot, time.clock)));
+  };
+  const outcome = await run({ fleetWorkflow }, 'prepare').then(value => ({ value }), error => ({ error }));
+  assert.deepEqual(phases, ['preflight']);
+  return outcome;
+}
+const ENTRY_DESK = '11111111-1111-4111-8111-111111111111', ENTRY_TURING = '22222222-2222-4222-8222-222222222222';
+function entryRefusedNodes({ value, error }) {
+  assert.equal(value, undefined, '入口资产超限而登记里有第 37 代以前或代数未知的节点，prepare 却通过了');
+  const ring = error?.rings?.registry;
+  assert.equal(ring?.code, 'FLEET_DELIVERY_PREFLIGHT_REFUSED', JSON.stringify(error?.detail ?? error?.message));
+  assert.equal(ring.detail.reason, 'FLEET_NODE_ENTRY_OVER_LIMIT_BEFORE_G37');
+  assert.equal(ring.detail.limit, NODE_ENTRY_LIMIT_BEFORE_G37);
+  assert.deepEqual(ring.detail.assets, [{ asset: 'fleet-node-g000027.bootstrap.ps1', bytes: NODE_ENTRY_LIMIT_BEFORE_G37 + 1 }]);
+  return ring.detail.nodes;
+}
+function entryPassed({ value, error }) {
+  assert.equal(value?.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN', JSON.stringify(error?.detail ?? error?.message));
+}
+
+test('c8e981aa T4-1：入口资产超限且登记里有第 36 代节点时拒绝并列出该节点', async t => {
+  const nodes = entryRefusedNodes(await oversizedEntryPrepare(t, [
+    [ENTRY_DESK, 'DESK', { residentSeen: true, packageVersion: 'g000036' }],
+    [ENTRY_TURING, 'TURING', { residentSeen: true, packageVersion: 'g000037' }]]));
+  assert.deepEqual(nodes, [{ id: ENTRY_DESK, node: 'DESK', version: 'g000036' }]);
+});
+
+test('c8e981aa T4-2：入口资产超限而登记节点全部不低于第 37 代时通过', async t => {
+  entryPassed(await oversizedEntryPrepare(t, [
+    [ENTRY_DESK, 'DESK', { residentSeen: true, packageVersion: 'g000037' }],
+    [ENTRY_TURING, 'TURING', { residentSeen: true, packageVersion: 'g20261205000900' }]]));
+});
+
+test('c8e981aa T4-3：入口资产超限而登记里只有常驻从未上报的节点时通过', async t => {
+  entryPassed(await oversizedEntryPrepare(t, [
+    [ENTRY_DESK, 'DESK', { residentSeen: false, packageVersion: null }],
+    [ENTRY_TURING, 'TURING', { residentSeen: false, packageVersion: null }]]));
+});
+
+test('c8e981aa T4-4：入口资产超限而登记快照缺代数字段时拒绝并列出全部节点', async t => {
+  const nodes = entryRefusedNodes(await oversizedEntryPrepare(t, [[ENTRY_DESK, 'DESK', {}], [ENTRY_TURING, 'TURING', {}]]));
+  assert.deepEqual(nodes, [{ id: ENTRY_DESK, node: 'DESK', version: null }, { id: ENTRY_TURING, node: 'TURING', version: null }]);
 });

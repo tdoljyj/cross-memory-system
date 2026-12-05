@@ -288,6 +288,64 @@ public static class RenewalTests {
         Console.WriteLine(Renewal.Json(new {bindingId=Renewal.Str(record,"bindingId"),
             generation=Renewal.Number(record,"bindingGeneration"),expiresAt=Renewal.Stamp(recovered.Expires)}));
     }
+    // Reinstall exchange (task 98440358). Only the transport, the signer and the disk are replaced; the transaction is the
+    // gateway's own RunOnce. Reflection keeps this file compiling before RunOnce exists.
+    static Renewal.Connection InvokeRunOnce(RenewalGateway gateway,Fixture disk) {
+        var method=typeof(RenewalGateway).GetMethod("RunOnce",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+        Check(method!=null,"RenewalGateway.RunOnce is missing");
+        try { return (Renewal.Connection)method.Invoke(gateway,new object[]{disk}); }
+        catch(System.Reflection.TargetInvocationException e) { throw e.InnerException; }
+    }
+    static void ReinstallOnce(string mode) {
+        var disk=new Fixture();
+        string original=disk.Token, fingerprint=new string('b',64), committed=null;
+        bool live=mode=="live";
+        string oldExpiry=Renewal.Stamp(DateTime.UtcNow.AddDays(live?2:-1)), opened=Renewal.Stamp(DateTime.UtcNow.AddDays(-8));
+        string nextExpiry=Renewal.Stamp(DateTime.UtcNow.AddDays(30));
+        int renews=0;
+        var gateway=new RenewalGateway(new Dictionary<string,object>{{"scope","global"},{"supabaseUrl","https://fixture.supabase.co"},
+            {"publishableKey","sb_publishable_fixture"},{"ciPrincipalBindingId",Binding},{"ciTokenPinSha256",Renewal.Pin(original)}},
+            new string('a',64),"ci",fingerprint,raw=>"fixture",(url,key,raw)=>{
+                var request=Renewal.Object(raw);
+                if(url.EndsWith("/clued_ci_connection_self_v1")) {
+                    string hash=Renewal.Str(request,"p_token_hash");
+                    bool current=live && hash==Renewal.Digest(original);
+                    if(!current && (committed==null || hash!=committed)) throw new BrokerRefusal("RENEW_GATEWAY_REFUSED");
+                    return new Dictionary<string,object>{{"status","ok"},{"contract","clued.ci.connection-self/1"},{"binding_id",current?Binding:Next},
+                        {"connection_expires_at",current?oldExpiry:nextExpiry},{"node",new Dictionary<string,object>{{"identity_fingerprint",fingerprint},
+                        {"node_id",Node},{"binding_generation",current?1:2},{"rebind_receipt_id",Receipt}}}};
+                }
+                if(request["new_token_hash"]==null) {
+                    if(Renewal.Str(request,"old_token_hash")!=Renewal.Digest(original)) throw new BrokerRefusal("RENEW_PROOF_REFUSED");
+                    return new Dictionary<string,object>{{"status","ok"},{"kind","ci"},{"project_id",Project},{"node_id",Node},
+                        {"identity_fingerprint",fingerprint},{"binding_id",Binding},{"binding_generation",1},{"connection_expires_at",oldExpiry},
+                        {"renewal_window_opens_at",opened},{"on_duty",mode=="on-duty"}};
+                }
+                renews++;
+                if(renews==1) return Decode(202,Renewal.Json(new Dictionary<string,object>{{"status","pending_approval"},
+                    {"request_id",Receipt},{"retry_after_seconds",3600}}));
+                committed=Renewal.Str(request,"new_token_hash");
+                return new Dictionary<string,object>{{"status","committed"},{"kind","ci"},{"project_id",Project},{"node_id",Node},
+                    {"identity_fingerprint",fingerprint},{"old_binding_id",Binding},{"binding_id",Next},{"binding_generation",2},
+                    {"connection_expires_at",nextExpiry},{"receipt_id",Receipt}};
+            });
+        if(mode=="pending-then-commit") {
+            try { InvokeRunOnce(gateway,disk); throw new Exception("expected pending"); }
+            catch(BrokerRefusal e) {
+                Check(e.Code=="RENEW_PENDING_APPROVAL" && e.GrantRequestId==Receipt && e.RetryAfterSeconds==3600,"pending evidence: "+e.Code);
+            }
+            Check(disk.Pending!=null && disk.Token==original && disk.Record==null,"pending must keep the intent and the old files");
+            var done=InvokeRunOnce(gateway,disk);
+            Check(done.Binding==Next && done.Generation==2 && disk.Pending==null && Renewal.Digest(disk.Token)==committed && renews==2,
+                "approved request did not place the new connection");
+            var record=Renewal.Object(disk.Record);
+            Check(Renewal.Str(record,"bindingId")==Next && Renewal.Str(record,"tokenPinSha256")==Renewal.Pin(disk.Token) &&
+                Renewal.Str(record,"rebindReceiptId")==Receipt,"record does not name the new connection");
+            return;
+        }
+        Denies(()=>InvokeRunOnce(gateway,disk),"RENEW_CONNECTION_STILL_LIVE");
+        Check(disk.Writes==0 && disk.Pending==null && disk.Token==original && renews==0,mode+": a usable connection was touched");
+    }
     static void Review(string[] args) {
         const string original="clued_bnd_fixture_old";
         if(args[0]=="turing-key-admission") { TuringKeyAdmission(args[1]); return; }
@@ -329,6 +387,7 @@ public static class RenewalTests {
             Denies(()=>Decode(202,Renewal.Json(new {status="pending_approval",request_id="invalid",retry_after_seconds=3600})),"RENEW_GATEWAY_REFUSED");
             return;
         }
+        if(args[0]=="reinstall-once") { ReinstallOnce(args[1]); return; }
         if(args[0]=="signature-vector") { SignatureVector(args[1]); return; }
         if(args[0]=="wire-code") {
             int http=int.Parse(args[1]); string code=args[2];
