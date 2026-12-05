@@ -4092,6 +4092,87 @@ test('--shard: both clued-cloud shards build before their tests', async (t) => {
   }
 });
 
+// Task 73ec65dd: 构建命令在检出目录里留下未忽略的文件时，这一条要自己红，别把脏树交给 pre-deploy 门（生产上一次
+// apps/clued-cloud/.vinext/ 就这么过了构建、卡在门里）。构建前后各看一次工作树，只把新冒出来的路径判红。
+test('构建新留下未忽略路径即判构建失败并列出路径，构建前已有的改动不算', async (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-build-residue-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const id = 'retrigger-counter';
+  const original = SUITE_COMMANDS[id];
+  t.after(() => { SUITE_COMMANDS[id] = original; });
+  SUITE_COMMANDS[id] = [{ cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'build'] }];
+  const runBuild = (snapshots) => {
+    const lines = [];
+    const queue = [...snapshots];
+    const status = executeSuite(id, { root: ROOT, env: { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp },
+      platform: 'linux', known: {}, log: (line) => lines.push(line),
+      worktree: () => queue.shift() ?? [], spawn: () => ({ status: 0 }) });
+    return { status, lines };
+  };
+  const before = ['M src/already-dirty.ts'];
+  const dirty = runBuild([before, [...before, '?? .vinext/']]);
+  assert.equal(dirty.status, 1, dirty.lines.join('\n'));
+  const said = dirty.lines.filter((line) => line.includes('构建在检出目录里留下未忽略的文件'));
+  assert.equal(said.length, 1, dirty.lines.join('\n'));
+  assert.ok(said[0].includes('.vinext/'), said[0]);
+  assert.ok(!said[0].includes('src/already-dirty.ts'), `构建前已有的改动不算：${said[0]}`);
+  assert.match(said[0], /把它加进 \.gitignore 或改输出目录/);
+  const clean = runBuild([before, [...before]]);
+  assert.equal(clean.status, 0, clean.lines.join('\n'));
+});
+
+// 审查（任务 73ec65dd 返修）：git status 读失败时不能折叠成“空”，否则构建后读不到就静默放过、构建前读不到就把
+// 构建前已有的改动当成新残留误红。两种情况都只记一行“读不到工作树，这一次不判构建残留”，不判红、也不报残留。
+test('构建前或构建后读不到工作树时，这一次不判构建残留', async (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-build-residue-unreadable-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const id = 'retrigger-counter';
+  const original = SUITE_COMMANDS[id];
+  t.after(() => { SUITE_COMMANDS[id] = original; });
+  SUITE_COMMANDS[id] = [{ cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'build'] }];
+  const runBuild = (snapshots) => {
+    const lines = [];
+    const queue = [...snapshots];
+    const status = executeSuite(id, { root: ROOT, env: { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp },
+      platform: 'linux', known: {}, log: (line) => lines.push(line),
+      worktree: () => (queue.length > 0 ? queue.shift() : null), spawn: () => ({ status: 0 }) });
+    return { status, lines };
+  };
+  const said = (lines) => lines.filter((line) => line.includes('读不到工作树，这一次不判构建残留'));
+  const residue = (lines) => lines.filter((line) => line.includes('构建在检出目录里留下未忽略的文件'));
+  const before = ['M src/already-dirty.ts'];
+  // 构建前读不到：构建前已有的改动不许被当成新残留。
+  const beforeUnreadable = runBuild([null, [...before, '?? .vinext/']]);
+  assert.equal(beforeUnreadable.status, 0, beforeUnreadable.lines.join('\n'));
+  assert.equal(said(beforeUnreadable.lines).length, 1, beforeUnreadable.lines.join('\n'));
+  assert.equal(residue(beforeUnreadable.lines).length, 0, beforeUnreadable.lines.join('\n'));
+  // 构建后读不到：也不许静默地按“没残留”算，同样记一行、不判红。
+  const afterUnreadable = runBuild([before, null]);
+  assert.equal(afterUnreadable.status, 0, afterUnreadable.lines.join('\n'));
+  assert.equal(said(afterUnreadable.lines).length, 1, afterUnreadable.lines.join('\n'));
+  assert.equal(residue(afterUnreadable.lines).length, 0, afterUnreadable.lines.join('\n'));
+});
+
+// 审查（任务 73ec65dd 返修）：残留判定不能抢在构建自己的失败前面。构建非零退出时保留它原本的失败输出与退出码，
+// 半成品路径不另报残留那一句（构建都已经失败了，归因必须是构建）。
+test('构建非零退出时日志带原退出码，不报残留', async (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-build-residue-failed-build-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const id = 'retrigger-counter';
+  const original = SUITE_COMMANDS[id];
+  t.after(() => { SUITE_COMMANDS[id] = original; });
+  SUITE_COMMANDS[id] = [{ cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'build'] }];
+  const lines = [];
+  const queue = [['M src/already-dirty.ts'], ['M src/already-dirty.ts', '?? .vinext/']];
+  const status = executeSuite(id, { root: ROOT, env: { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp },
+    platform: 'linux', known: {}, log: (line) => lines.push(line),
+    worktree: () => (queue.length > 0 ? queue.shift() : null), spawn: () => ({ status: 2 }) });
+  assert.equal(status, 2, `原退出码要保留：${lines.join('\n')}`);
+  assert.ok(lines.some((line) => line.includes('exited 2')), lines.join('\n'));
+  assert.equal(lines.filter((line) => line.includes('构建在检出目录里留下未忽略的文件')).length, 0,
+    lines.join('\n'));
+});
+
 async function assertShardsRunPlanOnce(suites, totals, env, options = {}) {
   const plan = await shardRun(suites, null, env);
   const planUnits = shardUnits(plan);
