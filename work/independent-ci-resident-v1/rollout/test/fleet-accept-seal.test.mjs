@@ -1036,6 +1036,8 @@ function workflowCandidate(char = 'a') {
 
 const dispatchKeyOf = args => args.find(arg => arg.startsWith('fleet_delivery_key='))
   ?.slice('fleet_delivery_key='.length).split('.')[0] ?? null;
+const runKeyOf = args => args.find(arg => arg.startsWith('fleet_dispatch_key='))
+  ?.slice('fleet_dispatch_key='.length) ?? null;
 
 // 假 GitHub：每个队列先交出列出的失败，之后回默认答案；所有调用按 args 记下。
 function workflowGh({ repository = WORKFLOW_REPO, statuses = [], logs = [], dispatches = [], lists = [] } = {}) {
@@ -1074,16 +1076,17 @@ test('交付工作流：派出的响应丢失后按运行键查回，不重派',
   const candidate = workflowCandidate();
   const stub = workflowGh();
   const dispatches = [], lists = [];
-  let key = null;
+  let key = null, runKey = null;
   const gh = args => {
     if (args[0] === 'workflow') {
       dispatches.push(args);
       key = dispatchKeyOf(args);
+      runKey = runKeyOf(args);
       return dispatches.length === 1 ? { status: 1, stdout: '', stderr: 'unexpected EOF' } : { status: 0, stdout: `https://github.com/${WORKFLOW_REPO}/actions/runs/702\n` };
     }
     if (args[0] === 'api') {
       lists.push(args);
-      return { status: 0, stdout: JSON.stringify({ workflow_runs: [{ id: 703, display_title: `fleet-accept-${key}` }] }) };
+      return { status: 0, stdout: JSON.stringify({ workflow_runs: [{ id: 703, display_title: `fleet-accept-${runKey}` }] }) };
     }
     if (args.includes('--log')) {
       return { status: 0, stdout: deliveryWorkflowPacket({ operation: 'preflight', candidate, result: { status: 'PASS' } }, key, candidate.requestSha256) };
@@ -1094,8 +1097,8 @@ test('交付工作流：派出的响应丢失后按运行键查回，不重派',
     'preflight', candidate, { requestBytes: Buffer.from('{}') }, { signal: new AbortController().signal });
   assert.deepEqual(result, { status: 'PASS' });
   assert.equal(dispatches.length, 1);
-  assert.ok(dispatches[0].includes('fleet_dispatch_key=' + key), JSON.stringify(dispatches[0]));
-  assert.match(key, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  assert.ok(dispatches[0].includes('fleet_dispatch_key=' + runKey), JSON.stringify(dispatches[0]));
+  assert.match(runKey, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
   assert.equal(lists.length, 1);
   assert.ok(lists[0][1].includes('/actions/workflows/clued-cloud-production-release.yml/runs?'), lists[0][1]);
 });
@@ -1105,12 +1108,14 @@ test('交付工作流：派出失败且 60 秒内查不到运行，用同一运�
   const stub = workflowGh();
   const dispatches = [], lists = [];
   const keys = [];
+  let deliveryKey = null;
   let clock = 0;
   const sleeps = [];
   const gh = args => {
     if (args[0] === 'workflow') {
       dispatches.push(args);
-      keys.push(dispatchKeyOf(args));
+      keys.push(runKeyOf(args));
+      deliveryKey = dispatchKeyOf(args);
       return dispatches.length === 1 ? { status: 1, stdout: '', stderr: 'unexpected EOF' } : { status: 0, stdout: `https://github.com/${WORKFLOW_REPO}/actions/runs/705\n` };
     }
     if (args[0] === 'api') {
@@ -1118,7 +1123,7 @@ test('交付工作流：派出失败且 60 秒内查不到运行，用同一运�
       return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }) };
     }
     if (args.includes('--log')) {
-      return { status: 0, stdout: deliveryWorkflowPacket({ operation: 'preflight', candidate, result: { status: 'PASS' } }, keys[0], candidate.requestSha256) };
+      return { status: 0, stdout: deliveryWorkflowPacket({ operation: 'preflight', candidate, result: { status: 'PASS' } }, deliveryKey, candidate.requestSha256) };
     }
     return stub.gh(args);
   };
@@ -1424,7 +1429,8 @@ test('一次发布自动开单和续封，封存前不再自起 project 工作�
     if (scenario === 'open-unknown') {
       assert.equal((await run()).status, 'FLEET_ACCEPTANCE_NOT_OPENED');
       assert.equal((await run()).status, 'FLEET_ACCEPTANCE_NOT_OPENED');
-      assert.equal((await w.opens()).length, 1);
+      // 修后（任务 ff0d17f6）：派出结果不明的那次运行之后，同一命令再跑会按槽位里的键重派一次；不再是一次派出后永远空等。
+      assert.equal((await w.opens()).length, 2, '两次派出各是一次运行：死路已消');
       w.door.status = 'pending';
     }
     if (scenario === 'restart') {
@@ -1439,7 +1445,7 @@ test('一次发布自动开单和续封，封存前不再自起 project 工作�
     assert.equal(sha(await fs.readFile(sealed.acceptance)), sealed.acceptanceSha256);
     assert.equal(links[0].resource, `fleet-node:${fixtureKit().record.repository}/g000027/${w.source.archive_sha256}/${sealed.requestSha256}`);
     assert.deepEqual(links.map(link => link.confirmUrl), [w.door.confirmUrl]);
-    assert.equal((await w.opens()).length, 1);
+    assert.equal((await w.opens()).length, scenario === 'open-unknown' ? 2 : 1);
     assert.equal(phases[0], 'admit');
     assert.deepEqual(phases.filter(phase => phase !== 'admit'), ['preflight', 'confirm']);
     assert.equal(confirms.length, 1);
@@ -1954,7 +1960,8 @@ test('返修 3b：派发响应丢失后只读门，沿用本次已校验的包',
   const result = await run('--wait', '1');
   const calls = (await w.calls()).slice(before);
   assert.deepEqual([result.status, result.confirmUrl, (await w.opens()).length], ['ROLLOUT_WAITING_OWNER', w.door.confirmUrl, 1]);
-  assert.equal(calls.filter(c => c.args[0] === 'api').length, 1, 'only one preflight');
+  // 按键查回会多出 gh api 的运行列表读取；预检仍只有一次（任务 ff0d17f6）。
+  assert.equal(calls.filter(c => c.args[0] === 'api' && c.args[1].includes('/compare/')).length, 1, 'only one preflight');
 });
 test('返修 5：open 保留拒绝终局和文案', async t => {
   const { w, open } = await acceptWorld(t);

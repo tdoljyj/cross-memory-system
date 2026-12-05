@@ -538,14 +538,15 @@ test('发布工作流的 fleet_dispatch_key 只许 fleet-accept 且须 UUID 形�
   const validate = releaseSteps.find((step) => step.name === 'Validate exclusive release mode');
   assert.ok(validate, 'the workflow validates exclusive inputs');
   const key = '11111111-2222-4333-8444-555555555555';
-  const fleet = { RELEASE_MODE: 'fleet-accept', FLEET_VERSION: '1.4.0', FLEET_REQUEST_SHA256: 'a'.repeat(64) };
+  const fleet = { RELEASE_MODE: 'fleet-accept', FLEET_VERSION: '1.4.0', FLEET_REQUEST_SHA256: 'a'.repeat(64),
+    SOURCE_REQUEST_ID: '', SOURCE_REQUEST_DIGEST: '' };
   assert.equal(runStepScript(validate, { ...fleet, FLEET_DISPATCH_KEY: key }), 0, 'fleet-accept takes one UUID key');
   assert.equal(runStepScript(validate, { ...fleet, FLEET_DISPATCH_KEY: '' }), 0, 'no key is the old behaviour');
-  for (const bad of ['not-a-key', key.toUpperCase(), key.slice(1), ' ' + key]) {
+  for (const bad of ['not-a-key', 'AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE', key.slice(1), ' ' + key]) {
     assert.notEqual(runStepScript(validate, { ...fleet, FLEET_DISPATCH_KEY: bad }), 0, JSON.stringify(bad));
   }
   for (const mode of ['preflight', 'backup', 'source-capture', 'deploy', 'migrate', 'release']) {
-    assert.notEqual(runStepScript(validate, { RELEASE_MODE: mode, FLEET_DISPATCH_KEY: key }), 0, mode);
+    assert.notEqual(runStepScript(validate, { ...fleet, RELEASE_MODE: mode, FLEET_DISPATCH_KEY: key }), 0, mode);
   }
 });
 

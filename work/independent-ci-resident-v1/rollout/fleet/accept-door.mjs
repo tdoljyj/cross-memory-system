@@ -19,10 +19,12 @@
 //   { status: 'accepted', grant_id, receipt_id, accepted_at, nodes }    approved; the door's one row of the version, replayed on every read
 //   { status: 'rejected' } | { status: 'expired' }                the Owner rejected it (final: the door never opens it again), or it ran out
 // The Grant is never approved automatically and only on the page (the server's rule); nothing here can approve.
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIRM_ORIGIN } from './install.mjs';
+import { dispatchReleaseRun } from './gh-retry.mjs';
 import { VERSION } from './universal.mjs';
 
 export const ACCEPT_ACTION = 'fleet.accept';
@@ -54,17 +56,24 @@ export function acceptResourceOf({ repository, version, archiveSha256, requestSh
   return `fleet-node:${repository}/${version}/${archiveSha256}/${requestSha256}`;
 }
 
-// Open the request: one run of the release workflow's fleet-accept mode on main. `runGh(args)` is publish.mjs's gh (no token variable reaches
-// it). The run is queued, not awaited: the request shows on the anonymous read once the workflow has called the door.
-export function openRequest({ runGh, repository, version, requestSha256 }) {
+// Open the request: one run of the release workflow's fleet-accept mode on main, dispatched with a run key in its run-name (§4.2;
+// task ff0d17f6). `runGh(args)` is publish.mjs's gh (no token variable reaches it). The run is queued, not awaited: the request shows
+// on the anonymous read once the workflow has called the door. A lost dispatch reply is looked up by that key before anything is
+// dispatched again, so a run that was created is never duplicated. The key is the caller's when it has one on disk (a resume).
+export async function openRequest({ runGh, sleep, now, signal, repository, version, requestSha256, key }) {
   check(REPO.test(repository ?? '') && VERSION.test(version ?? '') && HEX64.test(requestSha256 ?? ''), 'ACCEPT_RESOURCE_REFUSED', { repository, version });
-  const r = runGh(['workflow', 'run', RELEASE_WORKFLOW, '--repo', repository, '--ref', 'main', '-f', `mode=${OPEN_MODE}`,
-    '-f', `fleet_version=${version}`, '-f', `fleet_request_sha256=${requestSha256}`]);
-  check(r?.status === 0, 'ACCEPT_DOOR_OPEN_FAILED', { exit: r?.status ?? null, stderr: r?.stderr ?? null,
-    note: 'dispatch was not confirmed; read the door before deciding whether to open the request again' });
-  const url = /https:\/\/github\.com\/([^/]+\/[^/]+)\/actions\/runs\/([1-9][0-9]*)\s*$/.exec(r.stdout ?? '');
-  const runId = url?.[1] === repository && OPEN_RUN_ID.test(url[2]) ? url[2] : null;
-  return { workflow: RELEASE_WORKFLOW, mode: OPEN_MODE, runId };
+  let opened;
+  try {
+    opened = await dispatchReleaseRun({ runGh, sleep, now, signal, repository, workflow: RELEASE_WORKFLOW, key: key ?? randomUUID(),
+      // 门这一侧不在同一次调用里重派：派出结果不明时先读门，门没开就由下一次运行按槽位里的键重派（§4.2；任务 ff0d17f6）。
+      requireUrl: false, attempts: 1,
+      fields: ['-f', `mode=${OPEN_MODE}`, '-f', `fleet_version=${version}`, '-f', `fleet_request_sha256=${requestSha256}`] });
+  } catch (error) {
+    if (error?.message !== 'FLEET_DELIVERY_WORKFLOW_UNAVAILABLE') throw error;
+    fail('ACCEPT_DOOR_OPEN_FAILED', { ...(error.detail ?? {}),
+      note: 'dispatch was not confirmed; read the door before deciding whether to open the request again' });
+  }
+  return { workflow: RELEASE_WORKFLOW, mode: OPEN_MODE, runId: opened.runId, key: opened.key };
 }
 
 // Only an exact first-attempt result can authorize another dispatch. A
