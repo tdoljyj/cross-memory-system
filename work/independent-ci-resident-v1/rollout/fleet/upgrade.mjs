@@ -57,6 +57,7 @@ import { pyCanonical, pyDumps } from './pyjson.mjs';
 import { DEFAULT_REPO, fetchPackage } from './fetch.mjs';
 import { packageGenerationOf, parseInstalledPackage } from '../../src/selfcheck.mjs';
 import { sourceRefsOf } from '../../src/fleet-delivery-evidence.mjs';
+import { ownInstallHold } from '../../src/install-hold.mjs';
 import { extractTar } from './tar.mjs';
 import { BUNDLE_NAME, bundleHeads } from './universal.mjs';
 import { defaultWslConfigPath, wslCapacityNotApplied, wslCapacityOfArchive } from './wsl-capacity.mjs';
@@ -179,6 +180,9 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
   if (!receiptMatches) return route('NODE_RECEIPT_NOT_THE_CURRENT_GENERATION', base);
   const receipt = parsed(receiptBytes.toString('utf8'));
   if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) return route('NODE_INSTALL_RECEIPT_INVALID');
+  // The node's own hold-after-install left by an install that died before its return step is stale: the upgrader would
+  // only stop at it, so route to the reinstall, whose cleanup removes it. Any other pause goes on as before.
+  if ((await ownInstallHold(root)).own) return route('NODE_INSTALL_HOLD_NOT_RETURNED');
   const exePin = receipt.companionSupervisorSha256;
   if (exePin !== undefined && (!HEX64.test(exePin) || !supervisor || exePin !== sha(supervisor))) {
     return route('COMPANION_SUPERVISOR_EXE_CHANGED', base);
