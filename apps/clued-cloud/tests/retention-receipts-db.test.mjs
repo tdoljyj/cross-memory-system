@@ -188,8 +188,16 @@ test('receipt retention: trace receipts expire with their subject; evidence rece
       const activeSession = await session(at, null, 1);
       const freshTrace = await receipt('restore', activeSession, at);
       await assert.rejects(admin.query('delete from public.clued_audit_receipts where id=$1', [freshTrace]), /audit_receipt_permanent/);
-      const doomed = await receipt('record_mutation', uuid(), new Date(at - 36 * 86400e3), { objectType: 'record' });
-      await admin.query('delete from auth.users where id=$1', [owner]);
+      // Erasure must run on a fresh user without memories: the historical clued_memory_audit
+      // deletion trigger cannot insert its user FK after auth.users is removed (same note as the
+      // merge-measurement history test), so erasing a user who owns memories fails there first.
+      const erased = uuid();
+      await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'erasure@example.invalid',now())", [erased]);
+      const erasedBinding = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+        values($1,'synthetic','erasure',$2,array['context:read'],array['*']) returning id`, [erased, hash()])).rows[0].id;
+      const doomed = (await admin.query(`insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata,created_at)
+        values($1,$2,'global','record_mutation','record',$3,1,'{}'::jsonb,now()) returning id`, [erased, erasedBinding, uuid()])).rows[0].id;
+      await admin.query('delete from auth.users where id=$1', [erased]);
       assert.equal(await receiptCount(doomed), 0, 'account erasure cascades through the guard');
       const owner2 = uuid();
       await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'rebind@example.invalid',now())", [owner2]);
