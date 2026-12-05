@@ -373,7 +373,10 @@ LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
 LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04"}
 # K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): one job of a long-term hosted workflow on another hosted label: the
 # affected tests' Windows group is windows-2025. A job this table does not name stays on LONG_TERM_HOSTED_RUNNERS.
-LONG_TERM_HOSTED_JOB_RUNNERS = {("clued-boarding.yml", "affected-part-windows"): "windows-2025"}
+# Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the production release's preflight replay job runs the
+# previous sealed generation's node contract on windows-2025, the same hosted Windows image as the required Windows tests.
+LONG_TERM_HOSTED_JOB_RUNNERS = {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
+                                ("clued-cloud-production-release.yml", "previous-interfaces"): "windows-2025"}
 LONG_TERM_HOSTED_JOBS = {
     "clued-train-hosted.yml": {
         # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
@@ -408,6 +411,16 @@ LONG_TERM_HOSTED_JOBS = {
             "affected-part": "5120b5cc04296f920e373cf2737d0ebbe7f5dfcefb8ab8031707a3384ac93bca",
             "affected-part-windows": "e28aacea337990fd1731f22d6538996e36a7fa1f67a98e391ab9332ff8e03ea2",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
+        }
+    },
+    # Task 976a131c PR-2（PLAN-replay-contract-placement-20261204 §2）: the preflight replay job previous-interfaces, a
+    # public repository's hosted Windows check beside the release job; no environment, no credentials, contents: read,
+    # its structure pinned job by job by the publisher Source validator. The release job of this file stays legacy debt
+    # (EXACT_SOURCE_CANDIDATE_SUCCESSORS); a job is either legacy debt or long-term hosted, never both.
+    "clued-cloud-production-release.yml": {
+        "control_sha256": "96526ee26337b9971b707dab9fb0c5f0210806820b71bcbd5ae944e4e3c9f609",
+        "jobs": {
+            "previous-interfaces": "7b43321b04a44a964c9ab039b7f64c6c2d643eb3bcbbc375184b251e97971b0c"
         }
     },
     # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
@@ -482,14 +495,19 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # 失败同样判停（was 38f02eb5… / 控制段不变 / 92a8235d…）。PLAN-migrate-env-secret-20261201 §2：调用方按同名多传两枚
  # 环境凭据，被调方 workflow_call 声明三枚（was 607f24f1… / efd5a834… / release 作业不变）。
  # Task 788c2598 PR-2：发布预检不再屏蔽失败（was 2911f204… / 控制段不变 / 57ffb1d8…）。
- # Task d8cca54f PR-2：fleet_version 不再限 89 字符（was 9d98fff4… / 控制段不变 / f4a7b478…）。
+ # Task 976a131c PR-2（PLAN-replay-contract-placement-20261204 §2）：预检回放挪到同一工作流里的托管 Windows 作业
+ # previous-interfaces（无 environment、无凭据、只读令牌，结构由发布源校验器逐项钉死），release 只读它的结果与证据
+ # （was 9d98fff4… / 控制段不变 / f4a7b478…）。976a131c：回放步骤时限 15→30、作业 52→67，不再自设 12 分钟内部限时
+ # （workflow was 97f13e98…，previous-interfaces was f23e8f0e…，release 作业不变）。previous-interfaces 不记为遗留债务（债务只减不增），登记在
+ # LONG_TERM_HOSTED_JOBS。
+ # Task d8cca54f PR-2：fleet_version 不再限 89 字符（was 22ab0c01… / 控制段不变 / aab2e7bd…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': 'ab949c007e8bd0515004e89ccccc6e40dc867a3b6cd229a1aea7ae5b178ff5a4',
+                                       'workflow_sha256': '358991461bc7594925aef52baece837784fcfc3a392c9954849ab26bf21291d8',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': '96526ee26337b9971b707dab9fb0c5f0210806820b71bcbd5ae944e4e3c9f609',
-                                                     'jobs': {'release': 'de9b04e1fa32e46c9cf4b5ba979df51bec862c7b277bdf59587c0a97b368249f'}}}}
+                                                     'jobs': {'release': '2832b74fab1975896136b8b0e221561ac11e4b2c71d94ff4f4e30f6373243ecc'}}}}
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a

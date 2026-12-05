@@ -16,14 +16,14 @@ const RUNNER = 'node:' + 'test';
 // A throwaway checkout: files (path -> text), its own suite commands and table; tracked defaults to every file.
 // The base the lists are measured against defaults to the same table, the same files and no known failures.
 function fixture(t, files, { commands = { unit: [{ cwd: '.', argv: ['node', '--test', '{tests:t}'] }] }, table = { tests: [] }, tracked,
-  known = {}, baseline = { base: 'base', table, known: {}, files: tracked ?? Object.keys(files) } } = {}) {
+  known = {}, baseline = { base: 'base', table, known: {}, files: tracked ?? Object.keys(files) }, platformsOf } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'tests-covered-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text);
   }
-  return coverage({ root, tracked: tracked ?? Object.keys(files), table, known, baseline, commands, listUnit: () => [] });
+  return coverage({ root, tracked: tracked ?? Object.keys(files), table, known, baseline, commands, listUnit: () => [], platformsOf });
 }
 const entry = (file, extra = {}) => ({ path: file, kind: 'unsorted', task: TASK, reason: '从没在必需检查里跑过，红绿未知，等下一批分拣', ...extra });
 
@@ -131,6 +131,85 @@ test('the repository as committed: every test file runs in a required suite or i
   const result = coverage({ root: ROOT });
   assert.deepEqual(result.problems, []);
   assert.ok(result.counts.tests > 900 && result.counts.runs > 600, JSON.stringify(result.counts));
+});
+
+// 2f404059: a test registered only on win32 in a file only a Linux suite ran never ran in CI. A test registered for one
+// platform runs in a suite of that platform, or is listed in platformGaps (file, line, platform, Task), which only shrinks.
+// The platform comes in through ${W}, so these sources do not gate this file's own registrations.
+const W = 'win32';
+const GATED = {
+  't/a.test.mjs': `import test from 'node:test';
+// 只在 Windows 注册
+if (process.platform === '${W}') {
+  test('x', () => {});
+}
+`,
+  't/b.test.mjs': `import test from 'node:test';
+test('y', {skip:process.platform!=="${W}" && 'Windows only'}, () => {});
+`,
+  't/c.test.mjs': `import test from 'node:test';
+test('z', { skip: process.platform === '${W}' }, () => {});
+`,
+  't/d.test.mjs': `import test from 'node:test';
+test('w', () => { if (process.platform === '${W}') console.log('a branch inside a test'); });
+`,
+};
+const LINUX_ONLY = { lin: [{ cwd: '.', argv: ['node', '--test', '{tests:t}'] }] };
+const linuxSuite = (id) => (id === 'lin' ? ['linux'] : ['linux', 'win32']);
+const gap = (file, line, extra = {}) => ({ path: file, line, platform: 'win32', task: TASK, reason: '只在 Windows 注册，所在套件只在 Linux 跑，待迁到 win32 套件', ...extra });
+test('a test registered for one platform runs in a suite of that platform, or is listed in platformGaps (2f404059)', (t) => {
+  const options = { commands: LINUX_ONLY, platformsOf: linuxSuite };
+  assert.deepEqual(fixture(t, GATED, options).problems, [
+    't/a.test.mjs:3: registers tests on win32 only, but the suites that run it (lin) run on linux only: run it in a win32 suite or list it in platformGaps of scripts/ci/ci-uncovered-tests.json',
+    't/b.test.mjs:2: registers tests on win32 only, but the suites that run it (lin) run on linux only: run it in a win32 suite or list it in platformGaps of scripts/ci/ci-uncovered-tests.json',
+  ]);
+  // A win32 suite that also runs them clears both; the Linux-only registration in c needs a Linux suite, which lin is.
+  assert.deepEqual(fixture(t, GATED, { commands: { ...LINUX_ONLY, win: [{ cwd: '.', argv: ['node', '--test', 't/a.test.mjs', 't/b.test.mjs'] }] },
+    platformsOf: (id) => (id === 'win' ? ['win32'] : linuxSuite(id)) }).problems, []);
+  const table = { tests: [], platformGaps: [gap('t/a.test.mjs', 3), gap('t/b.test.mjs', 2)] };
+  assert.deepEqual(fixture(t, GATED, { ...options, table }).problems, []);
+  // An entry no registration matches (the line moved, or the gap is gone) fails; a wrong platform is no match.
+  assert.deepEqual(fixture(t, GATED, { ...options, table: { tests: [], platformGaps: [gap('t/a.test.mjs', 4), gap('t/b.test.mjs', 2, { platform: 'linux' })] } }).problems, [
+    't/a.test.mjs:3: registers tests on win32 only, but the suites that run it (lin) run on linux only: run it in a win32 suite or list it in platformGaps of scripts/ci/ci-uncovered-tests.json',
+    't/b.test.mjs:2: registers tests on win32 only, but the suites that run it (lin) run on linux only: run it in a win32 suite or list it in platformGaps of scripts/ci/ci-uncovered-tests.json',
+    'platformGaps t/a.test.mjs:4 (win32): no such platform gap; remove or correct the entry',
+    'platformGaps t/b.test.mjs:2 (linux): no such platform gap; remove or correct the entry',
+  ]);
+  assert.deepEqual(fixture(t, GATED, { ...options, table: { tests: [], platformGaps: [{ path: 't/a.test.mjs', line: 3, platform: 'win32' }, gap('t/b.test.mjs', 2)] } }).problems,
+    ['platformGaps t/a.test.mjs:3 (win32): an entry has a reason of at least 20 characters and a Clued Task id']);
+  // Only shrinks against a base that has the list: more gaps for a file and platform than the base lists fail; a moved line does not.
+  const base = (gaps) => ({ base: 'b1', table: { tests: [], platformGaps: gaps }, known: {}, files: Object.keys(GATED) });
+  assert.deepEqual(fixture(t, GATED, { ...options, table, baseline: base([gap('t/a.test.mjs', 7)]) }).problems,
+    ['platformGaps t/b.test.mjs (win32): the base (b1) lists 0, this tree 1; platformGaps only shrinks: run the test in a win32 suite']);
+  assert.deepEqual(fixture(t, GATED, { ...options, table, baseline: base([gap('t/a.test.mjs', 7), gap('t/b.test.mjs', 9)]) }).problems, []);
+});
+
+// An if without braces registers just the same, and so does an awaited subtest at the head of the block.
+const GATED_FORMS = {
+  't/e.test.mjs': `import test from 'node:test';
+if (process.platform === '${W}') test('x', () => {});
+`,
+  't/f.test.mjs': `import test from 'node:test';
+test('outer', async (t) => {
+  if (process.platform === '${W}') {
+    await t.test('inner', () => {});
+  }
+});
+`,
+};
+test('a gate without braces, or around an awaited subtest, is a registration gate too (2f404059)', (t) => {
+  assert.deepEqual(fixture(t, GATED_FORMS, { commands: LINUX_ONLY, platformsOf: linuxSuite }).problems, [
+    't/e.test.mjs:2: registers tests on win32 only, but the suites that run it (lin) run on linux only: run it in a win32 suite or list it in platformGaps of scripts/ci/ci-uncovered-tests.json',
+    't/f.test.mjs:3: registers tests on win32 only, but the suites that run it (lin) run on linux only: run it in a win32 suite or list it in platformGaps of scripts/ci/ci-uncovered-tests.json',
+  ]);
+});
+
+test('the repository as committed: the platform gaps are exactly the ones platformGaps lists', () => {
+  const result = coverage({ root: ROOT, baseline: null });
+  const table = JSON.parse(readFileSync(path.join(ROOT, TABLE_PATH), 'utf8'));
+  const key = ({ path: file, line, platform }) => `${file}:${line} ${platform}`;
+  assert.deepEqual(result.platformGaps.map(key), table.platformGaps.map(key));
+  assert.deepEqual(result.platformGaps.map(key), []);
 });
 
 test('the Windows resident suite covers clean reinstall through the bootstrap PowerShell test', () => {

@@ -1,6 +1,6 @@
 {
   "schema": "clued.ci-uncovered-tests/2",
-  "note": "Test files no required suite runs, each with why (scripts/ci/check-tests-covered.mjs; FABLE-tests-outside-required-suites-20261121 §2.3). kind: environment (needs what the required checks do not have), stale-or-suspect (ran and failed), other-workflow (another workflow runs it on pull requests; workflow names the file), unsorted (never ran, not yet sorted; one file per entry), archive (sealed directories; the only kind that may be a pattern). A file that starts to run, or is removed, must leave this table: the check fails otherwise. The list only shrinks: from schema clued.ci-uncovered-tests/2 the check fails on an entry the base commit does not list (FABLE-defect-remediation-plan-20261124 §3.6).",
+  "note": "Test files no required suite runs, each with why (scripts/ci/check-tests-covered.mjs; FABLE-tests-outside-required-suites-20261121 §2.3). kind: environment (needs what the required checks do not have), stale-or-suspect (ran and failed), other-workflow (another workflow runs it on pull requests; workflow names the file), unsorted (never ran, not yet sorted; one file per entry), archive (sealed directories; the only kind that may be a pattern). A file that starts to run, or is removed, must leave this table: the check fails otherwise. The list only shrinks: from schema clued.ci-uncovered-tests/2 the check fails on an entry the base commit does not list (FABLE-defect-remediation-plan-20261124 §3.6). platformGaps: a test registered for one platform (if on process.platform around a registration, or a skip on it) in a file whose suites run on other platforms only; path, line, platform, Task and reason; it only shrinks per file and platform once the base has it (2f404059).",
   "tests": [
     {
       "path": "apps/clued-cloud/evals/public-mcp/a03-contract.test.mjs",
@@ -892,5 +892,6 @@
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
       "reason": "从没在必需检查里跑过，红绿未知；C4：逐个定，活的进套件，死的删"
     }
-  ]
+  ],
+  "platformGaps": []
 }

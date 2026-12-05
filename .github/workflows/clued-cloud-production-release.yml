@@ -111,14 +111,60 @@ permissions:
   pull-requests: read
 
 jobs:
+  # Task 976a131c: the prepare-triggered preflight run replays the previous sealed generation's node contract
+  # (apps/clued-cloud/tests/fleet-node-contract-db.test.mjs at that commit: its own clients, its own assertions) against
+  # this commit's migrations, before anything is migrated. On a GitHub-hosted Windows machine, because the node clients
+  # are Windows PowerShell 5.1 and .NET; with no environment, no secret and a read-only token. The evidence goes to the
+  # release job's record step as this job's output. The release job runs whatever this job's result (!cancelled()),
+  # so a refused replay still hands back the migration ledger it reads, and fails there.
+  previous-interfaces:
+    if: >-
+      inputs.mode == 'preflight' && inputs.fleet_release_run != '' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: windows-2025
+    # The steps' own timeouts (62) plus five minutes for the runner's set-up and post steps.
+    timeout-minutes: 67
+    permissions:
+      contents: read
+    outputs:
+      evidence: ${{ steps.replay.outputs.evidence }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        timeout-minutes: 5
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        timeout-minutes: 2
+        uses: ./.github/actions/ci-temporary-storage
+      - name: Install isolated replay dependencies
+        timeout-minutes: 20
+        shell: bash
+        run: node scripts/ci/ci-deps.mjs install apps/clued-cloud
+      - name: Replay the previous sealed package interfaces
+        id: replay
+        timeout-minutes: 30
+        shell: bash
+        env:
+          NODE_OPTIONS: ''
+        run: node scripts/ci/clued-fleet-accept.mjs previous-interfaces
   release:
     # Fleet delivery has its own group so it does not queue behind a Worker release.
     concurrency:
       group: ${{ inputs.mode == 'fleet-accept' && 'clued-cloud-fleet-accept' || (inputs.mode == 'preflight' && inputs.fleet_release_run != '') && 'clued-cloud-fleet-migration-read' || 'clued-cloud-production-release' }}
       cancel-in-progress: false
+    needs: previous-interfaces
     # A dispatch needs the Owner as actor and trigger. A call carries its caller's event: push comes only from
-    # clued-migrate-on-main.yml on main, and only migrate mode is admitted for it, whoever pushed.
+    # clued-migrate-on-main.yml on main, and only migrate mode is admitted for it, whoever pushed. !cancelled(): the
+    # previous-interfaces job is skipped in every other run and may fail in a fleet preflight; this job's own conditions
+    # decide (a failed replay fails the step that requires it, below).
     if: >-
+      !cancelled() &&
       github.ref == 'refs/heads/main' &&
       ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) ||
       (github.event_name == 'push' && inputs.mode == 'migrate'))
@@ -127,7 +173,7 @@ jobs:
     # own timeout-minutes; tests/production-release-gate.test.mjs checks the sum).
     # Every other mode keeps 45: the migrate steps have no step timeout, and a
     # stalled migration must not hold the concurrency group longer than before.
-    # The fleet release preflight replays the previous package within the 45.
+    # The fleet release preflight reads the previous-interfaces job's replay within the 45.
     timeout-minutes: ${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 165 || inputs.mode == 'fleet-accept' && 10 || 45 }}
     # OwnerCredential §6.1: CLUED_MIGRATION_DATABASE_URL lives in this
     # environment (Owner setting: deployment branches main only). Its database
@@ -234,31 +280,23 @@ jobs:
           EXPECTED_RELEASE_SHA: ${{ inputs.expected_release_sha }}
         run: node ../../work/independent-ci-resident-v1/rollout/fleet/release-admission.mjs
       # The prepare-triggered preflight run replays the previous sealed
-      # package's tests against this commit's migrations before anything is
-      # migrated, without credentials, and records the result for the seal
-      # transaction. A failed replay fails the run, so no migration follows.
+      # package's node contract against this commit's migrations before
+      # anything is migrated, without credentials, in the previous-interfaces
+      # job (Windows, task 976a131c), and records the result here for the seal
+      # transaction. A failed replay fails this run, so no migration follows.
       # Reading the migration ledger below does not depend on the replay: a
       # failed replay must still hand its read-only ledger to the seal, so the
       # step's condition is admission success and not cancelled.
-      - name: Set up Python for interface replay
+      - name: Require the previous package interface replay
         if: ${{ inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
-        timeout-minutes: 3
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: "3.12"
-      - name: Install isolated replay dependencies
-        if: ${{ inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
-        timeout-minutes: 6
-        working-directory: .
-        run: node scripts/ci/ci-deps.mjs install apps/clued-cloud
-      - name: Replay the previous sealed package interfaces
-        id: replay
-        if: ${{ inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
-        timeout-minutes: 15
-        working-directory: .
+        timeout-minutes: 1
         env:
-          NODE_OPTIONS: ''
-        run: node scripts/ci/clued-fleet-accept.mjs previous-interfaces
+          REPLAY_RESULT: ${{ needs.previous-interfaces.result }}
+        run: |
+          if [ "$REPLAY_RESULT" != success ]; then
+            echo "::error title=上一包接口检查::the previous-interfaces job ended $REPLAY_RESULT; its log says why" >&2
+            exit 1
+          fi
       - name: Record the previous package interface replay
         if: ${{ inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
         timeout-minutes: 3
@@ -266,7 +304,7 @@ jobs:
         env:
           NODE_OPTIONS: ''
           CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
-          FLEET_INTERFACE_RESULT: ${{ steps.replay.outputs.evidence }}
+          FLEET_INTERFACE_RESULT: ${{ needs.previous-interfaces.outputs.evidence }}
         run: |
           set -euo pipefail
           database_url=$(node -e 'let url; try { url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL) } catch { console.error("::error::CLUED_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')

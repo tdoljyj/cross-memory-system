@@ -21,7 +21,7 @@
 //     downloaded byte reaches a shell or SQL text.
 //   clued-fleet-accept.mjs previous-interfaces, then record-interfaces
 //     in the preflight run a fleet release dispatches at its exact commit,
-//     before any migration: replay the previous sealed package's tests
+//     before any migration: replay the previous sealed generation's node contract
 //     against this commit's migrations (no credential), then record the
 //     result with the release login and print it for the publisher. The
 //     seal transaction finds the row by commit, migrations and predecessor.
@@ -42,7 +42,7 @@ import path from 'node:path';
 import { verifyInterfaceEvidence } from './clued-fleet-interface-evidence.mjs';
 import { acceptanceBytes, acceptanceOf } from '../../work/independent-ci-resident-v1/src/fleet-acceptance.mjs';
 import { acceptResourceOf, readAnswer, statusReader } from '../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
-import { migrationTreeDigest, previousInterfaceCheck } from '../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
+import { migrationTreeDigest, previousContractCheck } from '../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
 import { INTERFACES_LABEL } from '../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
 import { deliveryBound, deliverySubject, fleetDeliveryPreflight } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
 import { verifyDeliveryTree } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-reader.mjs';
@@ -232,15 +232,18 @@ async function readPreviousInterfacePackage(candidate, { fetchImpl = fetch, isPi
 
 // The preflight run of a fleet release replays at its own commit, before the
 // version and request exist: the candidate is the repository and the commit.
+// Task 976a131c PR-2: the release preflight's Windows replay job (previous-interfaces) replays the previous generation's node
+// contract. previousInterfaceCheck stays in its module until the cleanup PR after generation 37 is sealed.
+export const PREFLIGHT_REPLAY = previousContractCheck;
 export async function replayPreviousInterfaces(env, deps = {}) {
-  const { replay = previousInterfaceCheck, clock = Date.now } = deps;
+  const { replay = PREFLIGHT_REPLAY, clock = Date.now } = deps;
   const repository = env.GITHUB_REPOSITORY ?? '', commit = env.GITHUB_SHA ?? '';
   if (!REPOSITORY.test(repository) || !COMMIT.test(commit) || !RUN_ID.test(env.GITHUB_RUN_ID ?? '') || env.GITHUB_RUN_ATTEMPT !== '1') {
     refuse('FLEET_DELIVERY_PREVIOUS_INTERFACE_RUN_REFUSED');
   }
   const candidate = { repository, commit };
   const previous = await readPreviousInterfacePackage(candidate, deps);
-  const result = await replay({ commit, previous, timeoutMs: 12 * 60_000 });
+  const result = await replay({ commit, previous });
   if (result?.status !== 'PASS' || result.commit !== commit || result.previousCommit !== previous.commit ||
       !HEX64.test(result.migrationsSha256 ?? '')) refuse('FLEET_DELIVERY_PREVIOUS_INTERFACE_RUN_REFUSED');
   return { contract: 'clued.fleet-previous-interface.v1', status: 'PASS', candidate, previous, migrationsSha256: result.migrationsSha256,

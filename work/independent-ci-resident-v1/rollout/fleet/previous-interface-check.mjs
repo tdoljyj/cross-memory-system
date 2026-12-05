@@ -137,10 +137,13 @@ export async function previousInterfaceCheck({ commit, previous, timeoutMs, root
     function Get-FleetFirewallRules { }
     function Save-FleetConnectionCarriers { }
 `;
-      const isolated = replaceDeliveryFixtureBlock(source, lifecycle + context, lifecycle + inventory + context);
       // 原夹具只模拟 Source，生命周期收口还校验模拟安装回执。
       const install = "      if ($step -ceq 'install') { $v.installed = @{sourceSha256=$v.sourceSha256";
-      const fixed = replaceDeliveryFixtureBlock(isolated, install + '} }',
+      // 维护 RPC 夹具拆进 fleet-delivery-db-fixture.mjs 以后（2f404059），交付文件里四个片段一个都没有：没有可补的夹具，原样回放。
+      // 只要还有任何一个片段，就照旧逐块替换，锚点漂移仍然拒绝。
+      const moved = [lifecycle, context, install, inventory.split('\n')[0]].every(part => !source.includes(part));
+      const isolated = moved ? source : replaceDeliveryFixtureBlock(source, lifecycle + context, lifecycle + inventory + context);
+      const fixed = moved ? isolated : replaceDeliveryFixtureBlock(isolated, install + '} }',
         install + "; receiptSha256=${quote(sha('new Windows receipt'))}} }");
       // 20261129172000 起状态里的重装资格只是提示，占用由实际摘牌入口复核；旧断言按占用即无资格写成。
       const occupied = "      assert.equal((await reserve()).reinstall_eligible, false, '已被重装操作占用的摘牌不再分发新许可');\n";
@@ -305,18 +308,26 @@ export async function previousContractCheck({ commit, previous, timeoutMs, root 
   if (!sha.test(commit) || !sha.test(previous.commit) || commit === previous.commit) throw new Error('FLEET_PREVIOUS_TEST_SUBJECT_REFUSED');
   const stage = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-previous-contract-'));
   const tree = path.join(stage, 'tree');
-  const signal = AbortSignal.timeout(Math.min(timeoutMs, PREVIOUS_INTERFACE_TIMEOUT_MS));
+  // No limit of its own: the workflow step's timeout-minutes and the selector's own hang guard stop a hang. A caller may still pass one.
+  const signal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
   // The isolated cluster and the previous contract receive no publisher credentials or database configuration.
   const allowed = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|HOME|USERPROFILE|LOCALAPPDATA|PROGRAMDATA|PUBLIC|TEMP|TMP|TMPDIR|LANG|LC_ALL)$/i;
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => allowed.test(name)));
-  const options = { cwd: root, env, signal, windowsHide: true, maxBuffer: 64 * 1024 * 1024 };
+  const options = { cwd: root, env, ...(signal ? { signal } : {}), windowsHide: true, maxBuffer: 64 * 1024 * 1024 };
+  // Progress on stderr, so a slow or stuck replay says which stage it is in.
+  const started = Date.now();
+  const progress = (what) => console.error(`replay: ${what} ${Math.round((Date.now() - started) / 1000)}s`);
   try {
+    progress('ancestor check');
     await exec('git', ['merge-base', '--is-ancestor', previous.commit, commit], options);
+    progress('contract extraction');
     const contract = await previousContract(commit, previous.commit, options);
     const fixture = await contractFixtureClosure(commit, options);
+    progress('clone');
     await exec('git', ['clone', '--shared', '--no-checkout', '--no-tags', '--template=',
       '--config', 'core.longpaths=true', '--', root, tree], options);
     const stagedOptions = { ...options, cwd: tree };
+    progress('checkout');
     await exec('git', ['checkout', '--detach', previous.commit], stagedOptions);
     await exec('git', ['update-ref', 'refs/remotes/origin/main', commit], stagedOptions);
     // The contract's shape, by the previous package's file list; the names it imports from the fixture, by the candidate's.
@@ -325,6 +336,7 @@ export async function previousContractCheck({ commit, previous, timeoutMs, root 
     const missing = [...importedNames(contract.source, CONTRACT_FILE, CONTRACT_FIXTURE)].filter(name => !have.has(name)).sort();
     if (missing.length) throw new Error(`FLEET_PREVIOUS_SHARED_FIXTURE_EXPORT_MISSING ${missing.map(name => `${CONTRACT_FIXTURE}:${name}`).join(', ')}`);
     // Only the worktree changes; the index stays the previous commit's (the fixture's coverage gate reads the package from it).
+    progress('restore');
     await exec('git', ['restore', `--source=${commit}`, '--worktree', '--', migrations, ...fixture.files], stagedOptions);
     if (contract.from !== previous.commit) {
       await fs.mkdir(path.dirname(path.join(tree, CONTRACT_FILE)), { recursive: true });
@@ -332,11 +344,16 @@ export async function previousContractCheck({ commit, previous, timeoutMs, root 
     }
     let stdout;
     try {
-      ({ stdout } = await exec(process.execPath, [path.join(root, 'scripts/ci/ci-required-selection.mjs'),
+      progress('selector start');
+      const run = exec(process.execPath, [path.join(root, 'scripts/ci/ci-required-selection.mjs'),
         '--root', tree, '--run-files', CONTRACT_SUITE, CONTRACT_FILE, '--only-named',
-        ...(testReader === undefined ? [] : ['--runtime-reader', testReader])], options));
+        ...(testReader === undefined ? [] : ['--runtime-reader', testReader])], options);
+      // The selector's output goes to stderr as it comes; the verdict is still read from the buffered stdout.
+      run.child.stdout.on('data', (chunk) => process.stderr.write(chunk));
+      ({ stdout } = await run);
+      progress('selector end');
     } catch (error) {
-      if (signal.aborted || error.stdout === undefined) throw error;
+      if (signal?.aborted || error.stdout === undefined) throw error;
       throw new Error(`FLEET_PREVIOUS_TESTS_FAILED\n${replayFailureDetail(error)}`, { cause: error });
     }
     if (!/^ℹ pass [1-9][0-9]*$/m.test(stdout) || !/^ℹ skipped 0$/m.test(stdout) || /^ℹ (?:skipped|cancelled) [1-9]/m.test(stdout)) {
