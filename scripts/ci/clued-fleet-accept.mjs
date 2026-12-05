@@ -235,7 +235,7 @@ async function readPreviousInterfacePackage(candidate, { fetchImpl = fetch, isPi
 // The preflight run of a fleet release replays at its own commit, before the
 // version and request exist: the candidate is the repository and the commit.
 // Task 976a131c PR-2: the release preflight's Windows replay job (previous-interfaces) replays the previous generation's node
-// contract. previousInterfaceCheck stays in its module until the cleanup PR after generation 37 is sealed.
+// contract.
 export const PREFLIGHT_REPLAY = previousContractCheck;
 export async function replayPreviousInterfaces(env, deps = {}) {
   const { replay = PREFLIGHT_REPLAY, clock = Date.now } = deps;

@@ -16,7 +16,8 @@ const kinds = {
 };
 const fileName = /^[A-Za-z0-9][A-Za-z0-9._+~-]{0,200}$/;
 const prereqUrl = /^https:\/\/[A-Za-z0-9.-]+\/[^\s"'\x60]+$/;
-const debUrl = /^https?:\/\/[A-Za-z0-9.-]+\/[^\s"'\x60]+\.deb$/;
+// A deb is pinned to snapshot.ubuntu.com, every deb at one timestamp: a snapshot keeps the file, the archive's pool deletes superseded versions.
+const debUrl = /^https:\/\/snapshot\.ubuntu\.com\/ubuntu\/(\d{8}T\d{6}Z)\/pool\/[^\s"'\x60]+\.deb$/;
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const sig = hex => Buffer.from(hex, 'hex');
 const signatures = {
@@ -133,12 +134,38 @@ async function downloadPinned(url, file) {
   await pipeline(Readable.fromWeb(response.body), createWriteStream(file));
 }
 
+// What a pinned URL answers now, its body not read: { status, bytes } (bytes: its Content-Length, null when it names none).
+async function probePinned(url) {
+  const response = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(30_000) });
+  const length = response.headers.get('content-length');
+  return { status: response.status, bytes: length === null ? null : Number(length) };
+}
+
+// Why a pinned URL cannot be downloaded from now, or null when it serves the pinned length; retried as a download is (FETCH_ATTEMPTS).
+async function urlUnavailable(item, probe, sleep) {
+  for (let attempt = 1; ; attempt++) {
+    const seen = await probe(item.url).catch(error => ({ status: null, reason: String(error?.cause?.code ?? error?.message ?? error) }));
+    if (seen.status === 200) return seen.bytes === item.bytes ? null : 'Content-Length ' + seen.bytes;
+    const retry = seen.status === null || seen.status >= 500 || seen.status === 408 || seen.status === 429;
+    if (!retry || attempt >= FETCH_ATTEMPTS) return seen.reason ?? 'HTTP ' + seen.status;
+    await sleep(1000 * 2 ** (attempt - 1));
+  }
+}
+
 // Every file the manifest pins, taken into the cache by its sha256 ahead of any slower step: from the cache, from `from` (a directory laid
-// out as bootstrap's -From, debs under debs\) or from its pinned URL. Every file that cannot be had is reported at once. The function
-// checkCandidatePrerequisites then locates them with.
-export async function fetchCandidatePrerequisites(manifest, { root = PREREQ_CACHE_ROOT, from = null, download = downloadPinned, sleep = sleepFor } = {}) {
+// out as bootstrap's -From, debs under debs\) or from its pinned URL. Every pinned URL is probed first, whatever the cache holds: a node
+// whose cache is empty downloads from it, so a URL that no longer serves the pinned length refuses the candidate. Every file that cannot
+// be had is reported at once. The function checkCandidatePrerequisites then locates them with.
+export async function fetchCandidatePrerequisites(manifest, { root = PREREQ_CACHE_ROOT, from = null, download = downloadPinned,
+  probe = probePinned, sleep = sleepFor } = {}) {
   const failures = [];
-  for (const { item, kind, key } of prereqFiles(manifest)) {
+  const pinned = prereqFiles(manifest);
+  const unavailable = await Promise.all(pinned.map(({ item }) => urlUnavailable(item, probe, sleep)));
+  for (const [index, { item, kind, key }] of pinned.entries()) {
+    if (unavailable[index]) {
+      failures.push({ code: 'PREPARE_PREREQ_URL_UNAVAILABLE', field: key, asset: item.fileName, url: item.url, reason: unavailable[index] });
+      continue;
+    }
     const fetchPinned = async partial => {
       for (let attempt = 1; ; attempt++) {
         try { return await download(item.url, partial); } catch (error) {
@@ -174,13 +201,17 @@ function prereqFiles(manifest) {
     names.add(name);
     filesToCheck.push({ item, kind, key: name });
   }
+  const snapshots = new Set();
   for (const item of debs) {
     const { package: name, version, url } = item ?? {};
+    const snapshot = debUrl.exec(url ?? '')?.[1];
     check(/^[a-z0-9][a-z0-9.+-]{0,100}$/.test(name ?? '') && !packages.has(name) && /^[A-Za-z0-9.+:~-]{1,100}$/.test(version ?? '') &&
-      typeof item.fileName === 'string' && item.fileName.endsWith('.deb') && debUrl.test(url ?? ''), 'PREPARE_PREREQ_DEB_REFUSED', { name });
+      typeof item.fileName === 'string' && item.fileName.endsWith('.deb') && snapshot, 'PREPARE_PREREQ_DEB_REFUSED', { name });
     packages.add(name);
+    snapshots.add(snapshot);
     filesToCheck.push({ item, kind: 'deb', key: name });
   }
+  check(snapshots.size === 1, 'PREPARE_PREREQ_DEB_REFUSED', { snapshots: [...snapshots].sort() });
   for (const { item, key } of filesToCheck) {
     const asset = item.fileName;
     check(typeof asset === 'string' && fileName.test(asset) && !files.has(asset.toLowerCase()) && HEX64.test(item.sha256 ?? '') && positive(item.bytes),
