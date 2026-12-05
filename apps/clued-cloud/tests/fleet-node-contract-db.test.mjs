@@ -12,7 +12,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { contractFixture } from './fleet-node-contract-fixture.mjs';
-import { acceptResourceOf, httpStatus, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
+import { ACCEPT_NOTICE_RPC, acceptResourceOf, httpStatus, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { heartbeatPayload, supabaseHeartbeatTransport } from '../../../work/independent-ci-resident-v1/src/companion-heartbeat.mjs';
 import { grantClient } from '../../../work/independent-ci-resident-v1/upgrader/src/grant-client.mjs';
 import { cluedRpc, ownerReviewDoor } from '../../../scripts/ci/clued-work-admission.mjs';
@@ -61,6 +61,16 @@ test('fleet node contract: the package clients against the migrations', async t 
     const read = httpStatus({ supabaseUrl: f.url, publishableKey: f.key, fetchImpl: f.seams.fetch });
     assert.deepEqual(readAnswer(await read(resource), { resource, requestSha256 }), { kind: 'none' });
     await assert.rejects(read(`${resource}x`), e => e.code === 'ACCEPT_DOOR_REFUSED' || /ACCEPT_DOOR_REFUSED/.test(e.message));
+  });
+
+  // The request's own anonymous read (20261206100000_owner_request_notify_v1.sql:334): the package names it, so the coverage gate holds
+  // this file to calling it; the same transport as the status read above with the notice RPC's own name from the package.
+  await t.test('fleet accept notice read (accept-door.mjs noticeReader, ACCEPT_NOTICE_RPC)', async () => {
+    const requestSha256 = hex('f', 64);
+    const resource = acceptResourceOf({ repository: f.repository, version: 'g99', archiveSha256: hex('a', 64), requestSha256 });
+    const readNotice = httpStatus({ supabaseUrl: f.url, publishableKey: f.key, fetchImpl: f.seams.fetch, rpc: ACCEPT_NOTICE_RPC });
+    assert.deepEqual(await readNotice(resource), { status: 'none' });
+    await assert.rejects(readNotice(`${resource}x`), e => e.code === 'ACCEPT_DOOR_REFUSED' || /ACCEPT_DOOR_REFUSED/.test(e.message));
   });
 
   await t.test('resident upgrade Grant door (upgrader grant-client consume)', async () => {
