@@ -121,14 +121,12 @@
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
     },
     "clued_private.ci_green_ledger_v1": {
-      "class": "pending",
-      "owner": "规划：CI 运行痕迹封顶，与 ci_jobs_v1 同批定",
-      "expiresOn": "2026-12-15"
+      "class": "ledger",
+      "reason": "绿灯发布账本：每次发布一行，记录发布、撤销、合入的结局"
     },
     "clued_private.ci_green_mirror_v1": {
-      "class": "pending",
-      "owner": "规划：CI 运行痕迹封顶，与 ci_jobs_v1 同批定",
-      "expiresOn": "2026-12-15"
+      "class": "ledger",
+      "reason": "发布节点绿灯记录的哈希链：只增，触发器拒改删，截断会断链"
     },
     "clued_private.ci_heartbeat_token_salt_v1": {
       "class": "state",
@@ -139,9 +137,8 @@
       "reason": "在途工作（租约、队列、暂存、令牌）：每件在途的事一行，完成或过期后更新或删除"
     },
     "clued_private.ci_jobs_v1": {
-      "class": "pending",
-      "owner": "规划：FABLE-prod-db-shrink-v2-20261124 第 7 节点名待定",
-      "expiresOn": "2026-12-15"
+      "class": "ledger",
+      "reason": "每个作业一行；被执行键和发布键引用，这两类键防同一 head 重复执行、重复发布，作业行不能先删"
     },
     "clued_private.ci_lease_sweep_watchdog_v1": {
       "class": "state",
@@ -152,9 +149,8 @@
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
     },
     "clued_private.ci_node_commands_v1": {
-      "class": "pending",
-      "owner": "规划：CI 运行痕迹封顶，与 ci_jobs_v1 同批定",
-      "expiresOn": "2026-12-15"
+      "class": "ledger",
+      "reason": "节点签名命令账本：设计定为永久历史，触发器拒改删，被绿灯镜像引用"
     },
     "clued_private.ci_node_heartbeat_link_v1": {
       "class": "state",
@@ -177,9 +173,8 @@
       "reason": "绑定、凭据或身份：每个被绑定的对象一行，吊销即更新，随对象数有界"
     },
     "clued_private.ci_nonce_ledger_v1": {
-      "class": "pending",
-      "owner": "规划：CI 运行痕迹封顶，与 ci_jobs_v1 同批定",
-      "expiresOn": "2026-12-15"
+      "class": "rule",
+      "rule": "retention_rule_ci_expired_effects_v1"
     },
     "clued_private.ci_publish_keys_v1": {
       "class": "state",
@@ -194,9 +189,8 @@
       "reason": "配置或策略：每个对象（用户、项目、节点、连接）一行，原地更新，随对象数有界"
     },
     "clued_private.ci_result_index_v1": {
-      "class": "pending",
-      "owner": "规划：CI 运行痕迹封顶，与 ci_jobs_v1 同批定",
-      "expiresOn": "2026-12-15"
+      "class": "rule",
+      "rule": "retention_rule_ci_expired_effects_v1"
     },
     "clued_private.ci_scan_start_keys_v1": {
       "class": "state",
@@ -207,9 +201,8 @@
       "reason": "配置或策略：每个对象（用户、项目、节点、连接）一行，原地更新，随对象数有界"
     },
     "clued_private.ci_sealed_drop_v1": {
-      "class": "pending",
-      "owner": "规划：CI 运行痕迹封顶，与 ci_jobs_v1 同批定",
-      "expiresOn": "2026-12-15"
+      "class": "rule",
+      "rule": "retention_rule_ci_expired_effects_v1"
     },
     "clued_private.ci_sweep_watermark_v1": {
       "class": "state",
@@ -540,8 +533,8 @@
     },
     "clued_private.merge_clock_samples_candidate_v1": {
       "class": "pending",
-      "owner": "规划：与 merge_measurement_events_v1 同批定",
-      "expiresOn": "2026-12-15"
+      "owner": "规划：度量历史合同后继与保留规则（PLAN-ci-trace-retention-20261205 第 1.3 节）",
+      "expiresOn": "2026-12-29"
     },
     "clued_private.merge_measurement_clock_registration_v1": {
       "class": "state",
@@ -549,8 +542,8 @@
     },
     "clued_private.merge_measurement_events_v1": {
       "class": "pending",
-      "owner": "规划：FABLE-prod-db-shrink-v2-20261124 第 7 节点名待定",
-      "expiresOn": "2026-12-15"
+      "owner": "规划：度量历史合同后继与保留规则（PLAN-ci-trace-retention-20261205 第 1.3 节）",
+      "expiresOn": "2026-12-29"
     },
     "clued_private.merge_measurement_stream_v1": {
       "class": "state",
@@ -649,9 +642,8 @@
       "reason": "每条记录或每个实体一行的派生状态，原地更新，随实体数有界"
     },
     "clued_private.projection_refresh_attempts": {
-      "class": "pending",
-      "owner": "规划：B1a 上线满 7 天逐表读数后定 rule 或 ledger",
-      "expiresOn": "2026-12-15"
+      "class": "rule",
+      "rule": "retention_rule_projection_refresh_attempts_v1"
     },
     "clued_private.projection_refresh_jobs": {
       "class": "state",
@@ -772,9 +764,8 @@
       "reason": "每条记录或每个实体一行的派生状态，原地更新，随实体数有界"
     },
     "clued_private.storage_conflict_observations_v1": {
-      "class": "pending",
-      "owner": "规划：B1a 上线满 7 天逐表读数后定 rule 或 ledger",
-      "expiresOn": "2026-12-15"
+      "class": "ledger",
+      "reason": "冲突隔离的证据：不可变，被校验与自动对账引用，只在异常路径增长"
     },
     "clued_private.storage_conflict_scan_v1": {
       "class": "state",
@@ -793,9 +784,8 @@
       "reason": "每条记录或每个实体一行的派生状态，原地更新，随实体数有界"
     },
     "clued_private.storage_directory_probes_v1": {
-      "class": "pending",
-      "owner": "规划：B1a 上线满 7 天逐表读数后定 rule 或 ledger",
-      "expiresOn": "2026-12-15"
+      "class": "rule",
+      "rule": "retention_rule_storage_attempts_v1"
     },
     "clued_private.storage_jobs_v1": {
       "class": "ledger",
@@ -810,9 +800,8 @@
       "reason": "登记表或词表：随定义数有界，只在迁移或管理操作时增加"
     },
     "clued_private.storage_oauth_attempts_v1": {
-      "class": "pending",
-      "owner": "规划：B1a 上线满 7 天逐表读数后定 rule 或 ledger",
-      "expiresOn": "2026-12-15"
+      "class": "ledger",
+      "reason": "每次授权尝试一行，人工节奏；被刷新令牌签发账本引用"
     },
     "clued_private.storage_onboard_allowlist_v1": {
       "class": "state",
@@ -867,9 +856,8 @@
       "reason": "当前指针、水位、心跳或计数：每个键一行，原地更新"
     },
     "clued_private.storage_refresh_attempts_v1": {
-      "class": "pending",
-      "owner": "规划：B1a 上线满 7 天逐表读数后定 rule 或 ledger",
-      "expiresOn": "2026-12-15"
+      "class": "rule",
+      "rule": "retention_rule_storage_attempts_v1"
     },
     "clued_private.storage_refresh_delegations_v1": {
       "class": "state",
@@ -956,9 +944,8 @@
       "reason": "当前指针、水位、心跳或计数：每个键一行，原地更新"
     },
     "clued_private.work_claim_execution_admissions_v1": {
-      "class": "pending",
-      "owner": "规划：FABLE-prod-db-shrink-v2-20261124 第 7 节点名待定",
-      "expiresOn": "2026-12-15"
+      "class": "rule",
+      "rule": "retention_rule_execution_admissions_v1"
     },
     "clued_private.work_claim_execution_policy_v1": {
       "class": "state",

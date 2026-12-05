@@ -29,8 +29,8 @@ export async function reconcileFleetRelease(release) {
   // Any unexpected error leaves every ring unjudged (because 'admission': nothing of production was read past it).
   const rings = {}, evidence = { requirementsSha256: null, readRunId: null, migrationRunId: null, interfaceRunId: null, dispatched: null };
   // An admit failure is the admission ring's own refusal: nothing of production is read past it (framework 2.6 part 2).
-  const admit = async () => {
-    try { await release.admit(); return true; }
+  const admit = async options => {
+    try { await release.admit(options); return true; }
     catch (error) {
       rings.admission = ringRefused(error);
       rings['previous-interfaces'] = ringNotJudged('admission');
@@ -140,7 +140,9 @@ export async function reconcileFleetRelease(release) {
     }
   } else rings.migrations = RING_PASS;
   if (interfaceRunId === null) rings['previous-interfaces'] = ringRefused({ code: 'FLEET_PREVIOUS_INTERFACES_NOT_RECORDED' });
-  else if (!(await admit())) return { rings, evidence };   // the last freshness gate, as before, only on a judged success
+  // The last freshness gate, only on a judged success. Nothing is dispatched after it, so main may have moved on while the runs
+  // ran: the commit must still be main's or one of its ancestors (task 976a131c). The admits above stay exact: each precedes a dispatch.
+  else if (!(await admit({ behind: true }))) return { rings, evidence };
   evidence.interfaceRunId = interfaceRunId;
   return { rings, evidence };
 }
@@ -271,7 +273,7 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
   };
 
   return {
-    admit: () => admitFleetRelease({ api, ...subject }),
+    admit: options => admitFleetRelease({ api, ...subject, ...options }),
     requirements: () => requirements(commit),
     read: async plan => {
       insist(api('user')?.login === RELEASE_OWNER, 'FLEET_RELEASE_PUBLISHER_REFUSED');

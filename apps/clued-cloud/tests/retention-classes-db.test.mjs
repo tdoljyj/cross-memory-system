@@ -420,12 +420,12 @@ test('every table the migrations create declares its retention class', { timeout
     // The declarations named by the design: the B1 tables, the receipts and the other undecided tables, and the third archive batch.
     await t.test('the tables the shrink design names carry its classes', () => {
       const classOf = (name) => registry.tables[name]?.class;
-      for (const name of ['clued_private.merge_measurement_events_v1',
-        'clued_private.work_claim_execution_admissions_v1', 'clued_private.ci_jobs_v1']) {
-        assert.equal(classOf(name), 'pending', name);
-        assert.equal(registry.tables[name].expiresOn, '2026-12-15', name);
-      }
       assert.deepEqual(registry.tables['public.clued_audit_receipts'], { class: 'rule', rule: 'retention_rule_audit_receipts_v1' });
+      assert.equal(classOf('clued_private.merge_measurement_events_v1'), 'pending', 'clued_private.merge_measurement_events_v1');
+      assert.equal(registry.tables['clued_private.merge_measurement_events_v1'].expiresOn, '2026-12-29', 'clued_private.merge_measurement_events_v1');
+      assert.deepEqual(registry.tables['clued_private.work_claim_execution_admissions_v1'],
+        { class: 'rule', rule: 'retention_rule_execution_admissions_v1' });
+      assert.equal(registry.tables['clued_private.ci_jobs_v1'].class, 'ledger', 'clued_private.ci_jobs_v1');
       for (const name of ['public.clued_context_checkpoints', 'public.clued_context_events',
         'public.clued_checkpoint_event_absorptions', 'clued_private.search_text_v1']) assert.equal(classOf(name), 'canonical', name);
       // B1a and B1b merge before this change (design §12, B1a 与 B2 的衔接): their rules, which the replayed migrations create.
