@@ -181,6 +181,8 @@
   "apps/clued-cloud/tests/owner-grants-resident-upgrade-door-db.test.mjs": 5,
   "apps/clued-cloud/tests/owner-grants-scope-db.test.mjs": 4,
   "apps/clued-cloud/tests/owner-grants-ui.test.mjs": 1,
+  "apps/clued-cloud/tests/owner-notify-db.test.mjs": 6,
+  "apps/clued-cloud/tests/owner-notify-worker.test.mjs": 1,
   "apps/clued-cloud/tests/owner-request-answers-db.test.mjs": 2,
   "apps/clued-cloud/tests/owner-request-bundles-db.test.mjs": 4,
   "apps/clued-cloud/tests/owner-requests-transport.test.mjs": 1,

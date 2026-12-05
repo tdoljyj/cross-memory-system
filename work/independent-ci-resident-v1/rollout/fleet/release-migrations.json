@@ -98,5 +98,10 @@
     "file": "20261205203000_fleet_delivery_resident_rows_v1.sql",
     "requires": ["20261127210000_fleet_sealed_source_rule_v1.sql", "20261128080000_fleet_sealed_rule_takes_effect_on_arrival_v1.sql"],
     "probe": "deliveryResidentRows"
+  },
+  {
+    "file": "20261206100000_owner_request_notify_v1.sql",
+    "requires": ["20261127120000_fleet_delivery_seal_v1.sql", "20261204234000_fleet_package_nodes_exclude_executor_v1.sql"],
+    "probe": "ownerRequestNotify"
   }
 ]
