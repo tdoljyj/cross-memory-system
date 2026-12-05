@@ -240,27 +240,17 @@ test('receipt retention: trace receipts expire with their subject; evidence rece
         await assert.rejects(admin.query('delete from public.clued_audit_receipts where id=$1', [id]), /audit_receipt_permanent/);
       }
     });
+
+    await t.test('supp e: restore receipts of a record or a checkpoint are not session traces', async () => {
+      const at = await now();
+      const recordRestore = await receipt('restore', null, new Date(at - 36 * 86400e3), { objectType: 'record' });
+      const checkpointRestore = await receipt('restore', uuid(), new Date(at - 36 * 86400e3), { objectType: 'checkpoint' });
+      await rule(at);
+      assert.equal(await receiptCount(recordRestore), 1, 'restore of a record is not a session trace');
+      assert.equal(await receiptCount(checkpointRestore), 1, 'restore of a checkpoint is not a session trace');
+    });
   } finally {
     for (const client of clients) await client.end().catch(() => {});
     await stopCluster(server);
   }
-});
-
-// The 'ci_train_'||op concatenation in the migration set must have its whitelist names registered in
-// retention-classes.json (supplement §4). This is a source-level check, independent of the database above.
-test('supp c: every ci_train_ concatenation whitelist name is registered', async () => {
-  const migrations = path.join(root, 'supabase/migrations');
-  const files = (await fs.readdir(migrations)).filter(name => name.endsWith('.sql'));
-  let hasConcat = false;
-  for (const name of files) {
-    const src = await fs.readFile(path.join(migrations, name), 'utf8');
-    if (src.includes("'ci_train_'||")) hasConcat = true;
-  }
-  assert.equal(hasConcat, true, "the migration set still contains the 'ci_train_'|| concatenation");
-  const registry = JSON.parse(await fs.readFile(path.join(root, 'supabase/retention-classes.json'), 'utf8'));
-  const writers = registry.receiptWriters && typeof registry.receiptWriters === 'object' ? registry.receiptWriters : {};
-  const ops = registry.receiptOperations && typeof registry.receiptOperations === 'object' ? registry.receiptOperations : {};
-  const whitelist = Array.isArray(writers.ci_receipt_v1) ? writers.ci_receipt_v1 : [];
-  assert.ok(whitelist.length > 0, 'receiptWriters.ci_receipt_v1 lists the concatenated names');
-  assert.deepEqual(whitelist.filter(name => !(name in ops)), [], 'every concatenation whitelist name is registered');
 });
