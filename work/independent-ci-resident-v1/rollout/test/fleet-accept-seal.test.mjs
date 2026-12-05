@@ -10,6 +10,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { planFiles } from '../../../../scripts/ci/ci-required-selection.mjs';
+import { fetchCandidatePrerequisites } from '../fleet/candidate-preflight.mjs';
 import * as publishModule from '../fleet/publish.mjs';
 import { transportAssetNames } from '../fleet/fetch.mjs';
 import { previousInterfaceCheck } from '../fleet/previous-interface-check.mjs';
@@ -436,6 +437,50 @@ test('前置件缺两项时一次报全两项', async t => {
   const error = await run({ checkCandidateBytes: prereqBytesAt, prereqCacheRoot }, 'prepare').then(() => null, e => e);
   assert.equal(error?.code, 'PREPARE_PREREQ_UNREADABLE');
   for (const name of missing) assert.ok(JSON.stringify(error.detail).includes(name), name);
+});
+
+// What each pinned URL answers to prepare's probe (deps.probePrereq): the pinned length, or what `answers` gives for that file name.
+const probeOf = (answers = {}) => async url => {
+  const pin = PREREQ_PINS.find(p => p.url === url);
+  return answers[pin.fileName]?.(pin) ?? { status: 200, bytes: pin.bytes };
+};
+
+test('efd4b58d：缓存齐全但钉住的地址已 404：prepare 拒绝并一次列全', async t => {
+  const { w, run } = await publishWorld(t);
+  const dead = ['fixture-deb_1.0_amd64.deb', 'python.bin'];
+  const probePrereq = probeOf(Object.fromEntries(dead.map(name => [name, () => ({ status: 404, bytes: null })])));
+  const error = await run({ checkCandidateBytes: prereqBytesAt, probePrereq }, 'prepare').then(() => null, e => e);
+  assert.equal(error?.code, 'PREPARE_PREREQ_URL_UNAVAILABLE');
+  assert.deepEqual(error.detail.failures.map(f => f.asset).sort(), dead);
+  await assert.rejects(fs.access(w.requestFile), { code: 'ENOENT' });
+});
+
+test('efd4b58d：钉住的地址活着但长度不是钉值：prepare 同样拒绝', async t => {
+  const { w, run } = await publishWorld(t);
+  const probePrereq = probeOf({ 'gh.bin': pin => ({ status: 200, bytes: pin.bytes + 1 }) });
+  const error = await run({ checkCandidateBytes: prereqBytesAt, probePrereq }, 'prepare').then(() => null, e => e);
+  assert.equal(error?.code, 'PREPARE_PREREQ_URL_UNAVAILABLE');
+  assert.deepEqual(error.detail.failures.map(f => f.asset), ['gh.bin']);
+  await assert.rejects(fs.access(w.requestFile), { code: 'ENOENT' });
+});
+
+test('efd4b58d：真实清单的 deb 只钉在同一个 snapshot 时间戳上；钉回 pool 或混用时间戳即拒', async t => {
+  const manifest = JSON.parse(readFileSync(new URL('../fleet/prereq-manifest.json', import.meta.url), 'utf8'));
+  const stamps = manifest.debs.map(deb => /^https:\/\/snapshot\.ubuntu\.com\/ubuntu\/(\d{8}T\d{6}Z)\/pool\/\S+\.deb$/.exec(deb.url)?.[1]);
+  assert.ok(stamps.length > 0 && stamps.every(Boolean), 'every deb url is a snapshot.ubuntu.com address');
+  assert.equal(new Set(stamps).size, 1, 'one timestamp for every deb');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleetpin'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  // the address rule refuses before any probe or download: neither stand-in is reached
+  const refusal = debs => fetchCandidatePrerequisites({ ...manifest, debs }, { root, sleep: async () => {},
+    probe: async () => ({ status: 404, bytes: null }),
+    download: async () => { throw Object.assign(new Error('this case has no network'), { retry: false }); } }).then(() => null, e => e);
+  const [first, ...rest] = manifest.debs;
+  const pool = await refusal([{ ...first, url: first.url.replace(`https://snapshot.ubuntu.com/ubuntu/${stamps[0]}/`, 'http://archive.ubuntu.com/ubuntu/') }, ...rest]);
+  assert.equal(pool?.code, 'PREPARE_PREREQ_DEB_REFUSED');
+  const mixed = await refusal([{ ...first, url: first.url.replace(stamps[0], '20260101T000000Z') }, ...rest]);
+  assert.equal(mixed?.code, 'PREPARE_PREREQ_DEB_REFUSED');
+  assert.deepEqual(mixed.detail, { snapshots: ['20260101T000000Z', stamps[0]].sort() });
 });
 
 test('--prereq-directory 只是可选来源：按摘要认领进缓存，不用再下载', async t => {
