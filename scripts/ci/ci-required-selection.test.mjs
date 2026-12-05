@@ -4092,6 +4092,35 @@ test('--shard: both clued-cloud shards build before their tests', async (t) => {
   }
 });
 
+// Task 73ec65dd: 构建命令在检出目录里留下未忽略的文件时，这一条要自己红，别把脏树交给 pre-deploy 门（生产上一次
+// apps/clued-cloud/.vinext/ 就这么过了构建、卡在门里）。构建前后各看一次工作树，只把新冒出来的路径判红。
+test('构建新留下未忽略路径即判构建失败并列出路径，构建前已有的改动不算', async (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-build-residue-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const id = 'retrigger-counter';
+  const original = SUITE_COMMANDS[id];
+  t.after(() => { SUITE_COMMANDS[id] = original; });
+  SUITE_COMMANDS[id] = [{ cwd: 'apps/clued-cloud', argv: ['npm', 'run', 'build'] }];
+  const runBuild = (snapshots) => {
+    const lines = [];
+    const queue = [...snapshots];
+    const status = executeSuite(id, { root: ROOT, env: { CI_BASE_SHA: 'a'.repeat(40), RUNNER_TEMP: temp },
+      platform: 'linux', known: {}, log: (line) => lines.push(line),
+      worktree: () => queue.shift() ?? [], spawn: () => ({ status: 0 }) });
+    return { status, lines };
+  };
+  const before = ['M src/already-dirty.ts'];
+  const dirty = runBuild([before, [...before, '?? .vinext/']]);
+  assert.equal(dirty.status, 1, dirty.lines.join('\n'));
+  const said = dirty.lines.filter((line) => line.includes('构建在检出目录里留下未忽略的文件'));
+  assert.equal(said.length, 1, dirty.lines.join('\n'));
+  assert.ok(said[0].includes('.vinext/'), said[0]);
+  assert.ok(!said[0].includes('src/already-dirty.ts'), `构建前已有的改动不算：${said[0]}`);
+  assert.match(said[0], /把它加进 \.gitignore 或改输出目录/);
+  const clean = runBuild([before, [...before]]);
+  assert.equal(clean.status, 0, clean.lines.join('\n'));
+});
+
 async function assertShardsRunPlanOnce(suites, totals, env, options = {}) {
   const plan = await shardRun(suites, null, env);
   const planUnits = shardUnits(plan);
