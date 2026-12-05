@@ -6,7 +6,7 @@ import { drill } from './merge-train-rollout-db.test.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 import { TRAIN_PROTOCOL_VERSION } from '../../../work/actions-hosted-migration/independent-ci-v1/src/merge-train-v2-contract.mjs';
 
-test('托管身份：Owner 确认一次登记，带证明的调用顺带续期，过了原到期时刻列车不停', { timeout: 900000 }, async t => {
+test('托管身份：Owner 确认一次登记，带证明的调用顺带续期，过了原到期时刻列车不停', async t => {
   const d = await drill(t);
   await d.addNode('executor-node-0');
   await d.enableV2({ landingRef: true });
