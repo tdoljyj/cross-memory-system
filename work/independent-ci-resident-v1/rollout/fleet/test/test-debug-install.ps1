@@ -2146,6 +2146,23 @@ if ($Incoming) {
   return
 }
 
+# A test process never reaches this host's production root: with ciRoot left at
+# its production default, the Resume door refuses under either test marker
+# before it reads PAUSED.json, whatever pause the host holds (628cad1b).
+& {
+  function Get-FleetConnectionCarrier([string]$path) { throw ('PRODUCTION_ROOT_READ ' + $path) }
+  function Get-FleetPathItem([string]$path) { throw ('PRODUCTION_ROOT_READ ' + $path) }
+  $keptEnv = @($env:CLUED_UNDER_TEST, $env:NODE_TEST_CONTEXT)
+  try {
+    foreach ($marker in @('CLUED_UNDER_TEST', 'NODE_TEST_CONTEXT')) {
+      $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null
+      Set-Item -Path ('env:' + $marker) -Value 'fixture'
+      $outcome = try { Resume-FleetInstallPause @{} ('0' * 64) $null; 'NOT_REFUSED' } catch { $_.Exception.Message }
+      Assert-Test ($outcome -ceq 'FLEET_PRODUCTION_ROOT_UNDER_TEST') ('PRODUCTION_ROOT_GUARD ' + $marker + ': ' + $outcome)
+    }
+  } finally { $env:CLUED_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1] }
+}
+
 $inbox = Join-Path $Work 'inbox'
 $results = Join-Path $Work 'results'
 foreach ($dir in @($inbox, $results)) { [void][IO.Directory]::CreateDirectory($dir) }
