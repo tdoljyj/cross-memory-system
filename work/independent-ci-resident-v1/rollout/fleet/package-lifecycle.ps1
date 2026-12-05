@@ -1182,7 +1182,12 @@ function Read-FleetCompanionWslRecord([string]$sid, [Collections.Generic.List[ob
   }
   if ($ignored.Count) {
     if ($null -ne $Diagnostics) {
-      $Diagnostics.Add(@{name='COMPANION_WSL_RECORD'; code='NODE_COMPANION_WSL_RECORD_REFUSED'; items=$ignored})
+      # The ignored record is still the only trace of where a custom directory's disk is: name that path too, so the
+      # orphan it leaves behind is reported once here instead of being seen by neither the cleanup nor the output.
+      $namedTarget = Get-Key $record 'target'
+      $entry = @{name='COMPANION_WSL_RECORD'; code='NODE_COMPANION_WSL_RECORD_REFUSED'; items=$ignored}
+      if ($record -is [Collections.IDictionary] -and $namedTarget -is [string]) { $entry.target = Protect-FleetDebugText $namedTarget }
+      $Diagnostics.Add($entry)
     }
     return
   }
