@@ -4,7 +4,7 @@
   AST and run against fake earlier states in the NEW scratch directory given by the caller.
   - only resident-uninstalled-* states, only the fixed record shapes, each file read once and listed with its SHA-256;
   - a link anywhere refuses before anything is written;
-  - PR-A (task 53326f79, plan S8 癸′-2 2.1): the resident reader of that manifest (src/executed-heads.mjs) went with the old
+  - PR-A (task 53326f79, plan S8 phase 2 item 1): the resident reader of that manifest (src/executed-heads.mjs) went with the old
     road, so this check imports no resident module. What it verifies is the carried data itself: the manifest's sources, every
     listed file's path, byte count and SHA-256 in state\backfill\<n>\, and the executed-head keys taken from the directory names.
   powershell -NoProfile -ExecutionPolicy Bypass -File test-install-carry.ps1 -Scratch <new empty directory>

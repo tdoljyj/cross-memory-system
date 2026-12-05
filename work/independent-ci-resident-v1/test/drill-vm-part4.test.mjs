@@ -594,7 +594,8 @@ test('the real clock is read only through Get-DrillTime; the reads that predate 
   // Test side: no read of the real clock at all. Fixture times are the constant 2026-11-19T02:00:00Z; a PowerShell snippet that needs
   // "now" calls Get-DrillTime (pinned with a stand-in where the value matters).
   // PR-A (task 53326f79, plan S8 癸′-2 2.1): the parts are the fixtures and the three remaining parts; drill-vm-part1.test.mjs went
-  // with the old road in the previous round, so the pin below drops from 10 reads of the real clock to the 5 the remaining parts hold.
+  // with the old road in the previous round, so the pin below drops from 10 reads of the real clock to the 5 the remaining parts hold,
+  // and from 4 monotonic-timer reads (the words are spelled apart so the scan does not count this line) to the 1 they hold.
   const here = path.dirname(fileURLToPath(import.meta.url));
   const sides = fs.readdirSync(here).filter(n => /^drill-vm-(part\d+\.test|fixtures)\.mjs$/.test(n)).sort();
   assert.deepEqual(sides, ['drill-vm-fixtures.mjs', 'drill-vm-part2.test.mjs', 'drill-vm-part3.test.mjs', 'drill-vm-part4.test.mjs']);
@@ -608,7 +609,7 @@ test('the real clock is read only through Get-DrillTime; the reads that predate 
     dateTimeNow: new RegExp(String.raw`\]::${BARE_NOW}\b`, 'gi'),
     [GET_DATE]: new RegExp(String.raw`\b${GET_DATE}\b`, 'gi'),
     [SW]: new RegExp(SW, 'gi'),
-  }, { newDate: 0, dateNow: 0, [NOW]: 5, dateTimeNow: 0, [GET_DATE]: 0, [SW]: 4 },
+  }, { newDate: 0, dateNow: 0, [NOW]: 5, dateTimeNow: 0, [GET_DATE]: 0, [SW]: 1 },
   'Use the constant 2026-11-19T02:00:00Z in fixtures and Get-DrillTime inside PowerShell snippets.');
   // The drill's machine-wide mutex names stay out of the tests (Fable clock-seam points ruling, point 5): fixtures use their own names.
   const mutexName = word('CluedFirst', 'InstallDrill');

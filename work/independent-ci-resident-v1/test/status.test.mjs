@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { STATUS_CONTRACT, StatusBoard, StatusFile, parseStatus, readStatus, startStatusTimer } from '../src/status.mjs';
-import { HEAD, executorFixture, fakeEngine, rawPolicy, tempRoot, triggerBytes } from './helpers.mjs';
+import { HEAD, rawPolicy, tempRoot } from './helpers.mjs';
 
 // PR-A (task 53326f79, plan S8 癸′-2 2.1): the generation-16 train view (front readiness, full pending, background pending, the
 // maintenance extra counters) belonged to the merge train, which the slimmed resident no longer runs. The fields are gone with it,
