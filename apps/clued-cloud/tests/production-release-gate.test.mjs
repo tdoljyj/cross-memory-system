@@ -519,6 +519,36 @@ test('production release deploys only when deploy is chosen explicitly', () => {
   }
 });
 
+// 交付运行键（任务 ff0d17f6；PLAN-delivery-workflow-gh-transient-20261205 §4.2、§5）：run-name 三段式，键只许 fleet-accept 且须 UUID 形状。
+test('发布工作流的 run-name 三段式：迁移运行号、交付运行键、固定名依次', () => {
+  const runName = productionWorkflow.split(/\r?\n/).find((line) => line.startsWith('run-name: '));
+  assert.ok(runName, 'the workflow names its runs');
+  assert.match(runName, /inputs\.fleet_release_run != ''/);
+  assert.match(runName, /format\('fleet-release-\{0\}-\{1\}', inputs\.mode, inputs\.fleet_release_run\)/);
+  assert.match(runName, /inputs\.fleet_dispatch_key != ''/);
+  assert.match(runName, /format\('fleet-accept-\{0\}', inputs\.fleet_dispatch_key\)/);
+  assert.match(runName, /'Clued Cloud production release'/);
+  const order = ['fleet_release_run', 'fleet_dispatch_key', 'Clued Cloud production release'].map((text) => runName.indexOf(text));
+  assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), runName);
+});
+
+test('发布工作流的 fleet_dispatch_key 只许 fleet-accept 且须 UUID 形状', () => {
+  assert.match(productionWorkflow,
+    /\r?\n {6}fleet_dispatch_key:\r?\n {8}description: [^\r\n]+\r?\n {8}type: string\r?\n {8}default: ''\r?\n/);
+  const validate = releaseSteps.find((step) => step.name === 'Validate exclusive release mode');
+  assert.ok(validate, 'the workflow validates exclusive inputs');
+  const key = '11111111-2222-4333-8444-555555555555';
+  const fleet = { RELEASE_MODE: 'fleet-accept', FLEET_VERSION: '1.4.0', FLEET_REQUEST_SHA256: 'a'.repeat(64) };
+  assert.equal(runStepScript(validate, { ...fleet, FLEET_DISPATCH_KEY: key }), 0, 'fleet-accept takes one UUID key');
+  assert.equal(runStepScript(validate, { ...fleet, FLEET_DISPATCH_KEY: '' }), 0, 'no key is the old behaviour');
+  for (const bad of ['not-a-key', key.toUpperCase(), key.slice(1), ' ' + key]) {
+    assert.notEqual(runStepScript(validate, { ...fleet, FLEET_DISPATCH_KEY: bad }), 0, JSON.stringify(bad));
+  }
+  for (const mode of ['preflight', 'backup', 'source-capture', 'deploy', 'migrate', 'release']) {
+    assert.notEqual(runStepScript(validate, { RELEASE_MODE: mode, FLEET_DISPATCH_KEY: key }), 0, mode);
+  }
+});
+
 // Fleet acceptance (Task 87d330d0; PLAN-accept-binding-20261125 section 3).
 // fleet-accept opens the Owner's request and changes nothing else: it reads
 // the published request with no credential, gives the door only checked
