@@ -126,7 +126,7 @@ jobs:
       # needs an application's dependencies (SUITE_APP_DEPENDENCIES; on Windows fleet-contract, apps/clued-cloud) gets them
       # installed by the one entry ci-deps.mjs and the marker set; any other suite installs nothing. The suite comes from
       # the environment, never from the expression text; the run step below still refuses a name that is not a suite id.
-      # hosted-required.test.mjs holds every job that runs a suite named at run time to these steps.
+      # No other test file holds a copy of these steps: every job that runs a suite named at run time uses them.
       - name: Select the application dependencies the affected suites need
         id: select
         shell: bash

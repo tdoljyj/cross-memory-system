@@ -337,9 +337,10 @@ HOSTED_SCAFFOLD_JOBS = {
         # plan steps 8 and 9). Dispatch only, no PR, no ruleset names it.
         # Task 242c07a6: hosted takes clued-boarding.yml affected-part-windows' two application-dependency steps for the
         # dispatched suite (fleet-contract needs apps/clued-cloud) (was hosted 43d25ed1…; control keeps its bytes).
+        # S8 癸′-1 (task 1a84f92a): the job's comment no longer points at the deleted scaffold test (was hosted 9a43c3ff…).
         "control_sha256": "b76f27612e89dca65e573c3b6fe271ba6817e402a44937c7f01d79284e9f07ac",
         "jobs": {
-            "hosted": "9a43c3fff6b6c1334b09de4be815ca63ec19f3bf8521fdcaeb9c8759ed315271"
+            "hosted": "f78203d63af04b73887116dc48fc81523074b5929ab44524b5ad179dccf4f0ec"
         }
     }
 }
