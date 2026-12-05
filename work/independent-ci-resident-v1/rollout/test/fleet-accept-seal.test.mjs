@@ -1154,6 +1154,52 @@ test('交付工作流：派出被明确拒绝（HTTP 422）立即抛，不查列
   assert.deepEqual(sleeps, []);
 });
 
+// 4.1 的“403（非限流措辞）”：限流 403 是可重试的读失败，明确拒绝的 403 才是当拍即停。
+test('交付工作流：403 带限流措辞按可重试处理（先按键查回，查不到用同一键重派），不带限流措辞的 403 立即拒', async t => {
+  const candidate = workflowCandidate();
+  for (const [label, stderr, throttled] of [
+    ['secondary rate limit', 'HTTP 403: You have exceeded a secondary rate limit.', true],
+    ['rate limit', 'HTTP 403: API rate limit exceeded for user ID 3.', true],
+    ['abuse', 'HTTP 403: You have triggered an abuse detection mechanism.', true],
+    ['plain 403', 'HTTP 403: Resource not accessible by integration', false],
+  ]) await t.test(label, async ts => {
+    const stub = workflowGh();
+    const dispatches = [], lists = [];
+    let deliveryKey = null;
+    const gh = args => {
+      if (args[0] === 'workflow') {
+        dispatches.push(args);
+        deliveryKey = dispatchKeyOf(args);
+        return dispatches.length === 1 ? { status: 1, stdout: '', stderr }
+          : { status: 0, stdout: `https://github.com/${WORKFLOW_REPO}/actions/runs/709\n` };
+      }
+      if (args[0] === 'api') { lists.push(args); return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }) }; }
+      if (args.includes('--log')) {
+        return { status: 0, stdout: deliveryWorkflowPacket({ operation: 'preflight', candidate, result: { status: 'PASS' } }, deliveryKey, candidate.requestSha256) };
+      }
+      return stub.gh(args);
+    };
+    const sleeps = [];
+    let clock = 0;
+    const call = deliveryWorkflowClient({ runGh: gh, sleep: async ms => { sleeps.push(ms); clock += ms; }, now: () => clock })(
+      'preflight', candidate, { requestBytes: Buffer.from('{}') }, { signal: new AbortController().signal });
+    if (throttled) {
+      assert.deepEqual(await call, { status: 'PASS' }, label);
+      assert.equal(dispatches.length, 2, `${label}: the throttled dispatch is retried, not final`);
+      assert.ok(lists.length >= 1, `${label}: the run is looked up by key before dispatching again`);
+      assert.equal(runKeyOf(dispatches[1]), runKeyOf(dispatches[0]), `${label}: one key across the retry`);
+    } else {
+      const error = await call.then(() => null, e => e);
+      assert.equal(error?.message, 'FLEET_DELIVERY_WORKFLOW_UNAVAILABLE', label);
+      assert.equal(error.detail.step, 'dispatch', label);
+      assert.match(error.detail.stderr, /HTTP 403/, label);
+      assert.equal(dispatches.length, 1, `${label}: an explicit refusal is never re-dispatched`);
+      assert.deepEqual(lists, [], `${label}: nor looked up`);
+      assert.deepEqual(sleeps, [], label);
+    }
+  });
+});
+
 test('交付工作流：状态读到时限仍失败时拒绝，detail 指明步骤、运行号与 stderr', async () => {
   const candidate = workflowCandidate();
   const stub = workflowGh({ statuses: Array.from({ length: 8 }, () => ({ status: 1, stdout: '', stderr: 'unexpected EOF' })) });
@@ -1264,6 +1310,43 @@ test('开单派出结果不明：同一命令再跑会重派一次，不再每�
   failDispatches = false;
   assert.equal((await run({ ghCommand })).status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
   assert.ok(dispatches.length > first, '修后第二次运行必须重派');
+});
+
+// 4.2 第 4 步“用同一个键重派”：槽位里已有运行键、只是运行号还没拿到时，重派用的必须是槽位里那个键，
+// 这样下一次运行还能按键认领“其实已经建好”的那个运行，而不是在并发组里多排一个。
+test('开单派出结果不明：槽位带键无运行号时重派，派出 argv 里的运行键等于槽位原键', async t => {
+  const { run, deps } = await publishWorld(t);
+  const repository = fixtureKit().record.repository;
+  let failDispatches = true;
+  const dispatches = [];
+  const ghCommand = args => {
+    if (args[0] === 'workflow') {
+      dispatches.push(args);
+      if (failDispatches) return { status: 1, stdout: '', stderr: 'unexpected EOF' };
+    }
+    if (args[0] === 'api' && /\/actions\/workflows\/[^/]+\/runs\?/.test(args[1])) {
+      return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }) };
+    }
+    if (args[0] === 'api' && args[1].includes('/actions/runs/')) {
+      return { status: 0, stdout: JSON.stringify({ id: Number(args[1].split('/').at(-1)),
+        path: '.github/workflows/clued-cloud-production-release.yml', repository: { full_name: repository },
+        head_repository: { full_name: repository }, head_branch: 'main', event: 'workflow_dispatch',
+        run_attempt: 1, status: 'in_progress', conclusion: null }) };
+    }
+    return deps.ghCommand(args);
+  };
+  assert.equal((await run({ ghCommand })).status, 'FLEET_ACCEPTANCE_NOT_OPENED');
+  const written = dispatches.map(runKeyOf);
+  assert.ok(written.length >= 1, String(written.length));
+  const slotKey = written[0];
+  assert.match(slotKey, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  assert.ok(written.every(key => key === slotKey), 'one key within one open request: ' + JSON.stringify(written));
+  failDispatches = false;
+  assert.equal((await run({ ghCommand })).status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+  const again = written.length;
+  const redispatched = dispatches.map(runKeyOf).slice(again);
+  assert.ok(redispatched.length >= 1, '修后第二次运行必须重派');
+  assert.deepEqual([...new Set(redispatched)], [slotKey], '重派沿用槽位里的那个键');
 });
 test('交付工作流：读回包日志首次瞬时失败，在同一时限内重读', async () => {
   const candidate = workflowCandidate();
