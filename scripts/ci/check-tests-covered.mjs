@@ -362,7 +362,8 @@ const QUALIFICATION = 'scripts/phase2-qualification';
 const MODEL_TEST = 'tests/test_model_';
 const FLEET_REPLAYS = [APP_TESTS + 'production-schema/fleet-previous-interfaces-g26-db.test.mjs',
   APP_TESTS + 'production-schema/fleet-previous-interfaces-g29-db.test.mjs', APP_TESTS + 'production-schema/fleet-previous-interfaces-g33-db.test.mjs',
-  APP_TESTS + 'production-schema/fleet-previous-interfaces-g35-db.test.mjs'];
+  APP_TESTS + 'production-schema/fleet-previous-interfaces-g35-db.test.mjs',
+  APP_TESTS + 'production-schema/fleet-previous-interfaces-g36-db.test.mjs'];
 const FLEET_DELIVERY = APP_TESTS + 'fleet-delivery-release-db.test.mjs';
 const FLEET_CHILDREN = new RegExp('^' + FLEET + '/test/[^/]+\\.test\\.mjs$');
 const FLEET_WRAPPERS = [1, 2, 3].map((part) => RESIDENT + '/test/fleet-node-children-' + part + '.test.mjs');

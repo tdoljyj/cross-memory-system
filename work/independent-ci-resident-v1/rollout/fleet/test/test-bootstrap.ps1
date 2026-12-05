@@ -20,6 +20,10 @@ function Yes([bool]$ok, [string]$what) { if (-not $ok) { $script:failures.Add($w
 function Throws([scriptblock]$b, [string]$like, [string]$what) { $m = $null; try { & $b } catch { $m = $_.Exception.Message }; Yes ($null -ne $m -and $m -like $like) ($what + ' (got: ' + $m + ')') }
 # A group of checks whose code may not exist yet: an exception fails the group by name, the run goes on.
 function Case([string]$what, [scriptblock]$b) { try { & $b } catch { $script:failures.Add($what + ' (threw: ' + $_.Exception.Message + ')') } }
+# Invoke-Stage's fragments run below without a progress record: the record's calls in them do nothing here (a case that tests the
+# record loads the real functions in its own scope).
+function Write-InstallProgress { }
+function Close-InstallProgress { }
 
 $file = Join-Path (Split-Path -Parent $here) 'bootstrap.ps1'
 $tokens = $null; $errors = $null
@@ -114,6 +118,51 @@ Case 'lifecycle:durable cleanup and install readback' {
   } finally {
     foreach ($name in @('operation.json','operation.json.pending')) { [IO.File]::Delete((Join-Path $directory $name)) }
     [IO.Directory]::Delete($directory)
+  }
+}
+# PLAN-install-progress-visible-20261204 T4: the formal lifecycle (no debug base) writes each step's start and end, and the two server
+# gates (drain before cleanup, return-wait before return) as steps of their own, into the install progress record. Before, only the debug
+# lane wrote its steps (Set-FleetDebugLifecycleStep), so a formal run that waited 45 minutes at the return gate showed only "verify".
+Case 'progress:formal lifecycle writes every step and both server gates' {
+  . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
+  foreach ($name in @('ConvertTo-PlainData', 'ConvertTo-JsonLine', 'Get-InstallProgressCode', 'Read-InstallProgressJson', 'Add-InstallProgressLine', 'Open-InstallProgress',
+      'Write-InstallProgress', 'Read-InstallProgressLines', 'Get-InstallProgressState', 'Test-LauncherRoleConfirmed', 'Get-LauncherVerdict',
+      'Get-InstallStageVerdict', 'Get-InstallOutcome', 'Close-InstallProgress', 'Sha256File')) {
+    if (-not $functions.ContainsKey($name)) { throw ('missing ' + $name) }
+    . ([scriptblock]::Create($functions[$name]))
+  }
+  $directory = Join-Path $env:TEMP ('clued-progress-test-' + [Guid]::NewGuid().ToString('N'))
+  [void][IO.Directory]::CreateDirectory($directory)
+  $file = Join-Path $directory 'operation.json'
+  $context = @{ machine = 'FIXTURE'; operatorSid = 'S-1-5-21-1-2-3-1001'; archiveSha256 = 'a' * 64; acceptanceSha256 = 'b' * 64; action = 'Install' }
+  $context.grantId = '71000000-0000-4000-8000-000000000013'
+  $context.sourceSha256 = 'e' * 64
+  $context.nodeConnection = @{nodeId='71000000-0000-4000-8000-000000000014'}
+  function Invoke-FleetCleanupPreflight { }
+  function Resume-FleetInstallPause($proof, [string]$rearmSha, [string]$out) { }
+  function Invoke-FleetMaintenance([string]$Phase, $Context) {
+    @{ ok = $true; sealed = $true; archiveSha256 = $Context.archiveSha256; acceptanceSha256 = $Context.acceptanceSha256
+      operationId = $Context.operationId; ownerUac = $true; drained = $true; hasDuty = $false; returnReceiptId = '71000000-0000-4000-8000-000000000015' }
+  }
+  $done = @{}
+  $observe = { param($step, $context) if ($done[$step] -or $step -ceq 'verify') { if ($step -cin @('install','verify')) { $context.installed = @{receiptSha256='d'*64} }; 'complete' } else { 'pending' } }
+  $apply = { param($step, $context) $done[$step] = $true }
+  try {
+    Yes (Open-InstallProgress $directory 'g000037' 'bootstrap') 'progress:lifecycle:opened'
+    $verdict = Invoke-FleetLifecycle $context 'Reinstall' $file $observe $apply
+    Close-InstallProgress $verdict
+    $js = New-Object Web.Script.Serialization.JavaScriptSerializer
+    $lines = @(Read-InstallProgressLines (Join-Path $directory 'current.jsonl') | ForEach-Object { $js.DeserializeObject($_) })
+    $seen = @($lines | Where-Object { $_['stage'] -cne 'run' } | ForEach-Object { [string]$_['stage'] + '/' + [string]$_['step'] + '/' + [string]$_['event'] + '/' + [string]$_['result'] })
+    $expected = @('cleanup//start/running', 'cleanup/drain/step-start/running', 'cleanup/drain/step-end/ok', 'cleanup//end/ok',
+      'install//start/running', 'install//end/ok', 'verify//start/running', 'verify//end/ok',
+      'return//start/running', 'return/return-wait/step-start/running', 'return/return-wait/step-end/ok', 'return//end/ok')
+    Yes (($seen -join ',') -ceq ($expected -join ',')) ('progress:lifecycle:every-step-and-gate (got: ' + ($seen -join ',') + ')')
+    $terminal = $lines[$lines.Count - 1]
+    Yes ($terminal['stage'] -ceq 'run' -and $terminal['event'] -ceq 'end' -and $terminal['result'] -ceq 'ok') 'progress:lifecycle:terminal-ok'
+  } finally {
+    if (Get-Variable -Name InstallProgress -Scope Script -ErrorAction SilentlyContinue) { Close-InstallProgress $null }
+    Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue
   }
 }
 Case 'lifecycle:paths and native credential carriers' {
@@ -1049,6 +1098,51 @@ Case 'self-pull: the Owner entry binds the pending decision and claims the opera
     Case 'self-pull: released handover reaches the interactive launcher' {
       Yes ((Get-FleetReinstallDelivery $operator $operation).operationId -ceq $operation) 'self-pull:released-handover-allowed'
     }
+  } finally {
+    [IO.Directory]::Delete($FleetDeliveryRoot, $true)
+  }
+}
+# efe16194 T7: a hold-after-install the node's last install left (the reason of its current receipt's installed version) is stale:
+# the Owner entry returns the delivery; any other pause (the Owner's, an older version's hold, an own-version hold whose receipt is not
+# the current one: current.json and pending name another receipt hash) is still FLEET_REINSTALL_PAUSED.
+Case 'self-pull: the Owner entry passes the node''s own hold-after-install and refuses any other pause' {
+  . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1')
+  $fixtureNow = [DateTimeOffset]::Parse('2026-12-05T01:00:00Z')
+  Set-Item -LiteralPath Function:Get-FleetReinstallDelivery -Value (New-FleetClockFixture 'Get-FleetReinstallDelivery')
+  $FleetDeliveryRoot = Join-Path $env:TEMP ('clued-install-hold-' + [Guid]::NewGuid().ToString('N'))
+  $FleetResidentRoot = Join-Path $FleetDeliveryRoot 'resident'
+  $operator = 'S-1-5-21-1-2-3-1001'
+  $operation = 'a1000000-0000-4000-8000-000000000002'
+  try {
+    foreach ($d in @('upgrade', 'install', 'state')) { [void][IO.Directory]::CreateDirectory((Join-Path $FleetResidentRoot $d)) }
+    $receipt = [Text.Encoding]::UTF8.GetBytes('{"installedPackage":{"version":"g000036"}}')
+    [IO.File]::WriteAllBytes((Join-Path $FleetResidentRoot 'install\install-receipt.json'), $receipt)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $receiptSha = ([BitConverter]::ToString($sha.ComputeHash($receipt))).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+    $fp = @{ repository='fixture/repo'; version='g000037'; grant_id='g'; receipt_id='r'; accepted_at=$fixtureNow.ToString('o')
+      request_sha256='a'*64; archive_sha256='b'*64; acceptance_sha256='c'*64 }
+    $pending = @{ contract='clued.independent-ci.fleet-reinstall/1'; nodeId='n'; bindingId='b'; bindingGeneration=3
+      installGeneration=5; installReceiptSha256=$receiptSha; operationId=$operation; operatorSid=$operator; targetFingerprint=$fp
+      requestSha256=$fp.request_sha256; expiresAt=$fixtureNow.AddMinutes(5).ToString('o'); onDuty=$false; hasPeer=$false }
+    $pointTo = { param([string]$hash)
+      $pending.installReceiptSha256 = $hash
+      [IO.File]::WriteAllText((Join-Path $FleetDeliveryRoot 'pending.json'), ($pending | ConvertTo-Json -Depth 8 -Compress))
+      [IO.File]::WriteAllText((Join-Path $FleetResidentRoot 'upgrade\current.json'), ('{"generation":5,"installReceiptSha256":"' + $hash + '"}')) }
+    & $pointTo $receiptSha
+    [IO.File]::WriteAllText((Join-Path $FleetResidentRoot 'upgrade\status.json'), '{"op":null}')
+    $pausedFile = Join-Path $FleetResidentRoot 'state\PAUSED.json'
+    $hold = { param([string]$reason)
+      [IO.File]::WriteAllText($pausedFile, ('{"source":{"reason":"' + $reason + '","requestSha256":"' + ('f' * 64) + '"},"at":"2026-12-04T14:34:00.000Z"}')) }
+    & $hold 'owner-maintenance'
+    Throws { Get-FleetReinstallDelivery $operator $operation } 'FLEET_REINSTALL_PAUSED' 'install-hold:owner-pause-refused'
+    & $hold 'fleet-node-reinstall-g000035-hold-after-install'
+    Throws { Get-FleetReinstallDelivery $operator $operation } 'FLEET_REINSTALL_PAUSED' 'install-hold:older-hold-refused'
+    & $hold 'fleet-node-reinstall-g000036-hold-after-install'
+    & $pointTo ('d' * 64)
+    Throws { Get-FleetReinstallDelivery $operator $operation } 'FLEET_REINSTALL_PAUSED' 'install-hold:stale-receipt-refused'
+    & $pointTo $receiptSha
+    $delivery = try { Get-FleetReinstallDelivery $operator $operation } catch { $_.Exception.Message }
+    Yes ($null -ne $delivery -and $delivery -isnot [string] -and $delivery.operationId -ceq $operation) ('install-hold:own-hold-returns-pending (got: ' + $delivery + ')')
   } finally {
     [IO.Directory]::Delete($FleetDeliveryRoot, $true)
   }

@@ -527,3 +527,30 @@ test('WSL 半装和 Windows 回滚失败都转交给清洁重装且零投递', a
   assert.deepEqual([switched.status, switched.code], ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'NODE_UPGRADE_WITHOUT_TRUSTED_TERMINAL']);
   assert.equal(q.calls.length, 0);
 });
+
+// efe16194 T5：本节点上次安装（g000023）留下、未经 return 步解除的装后暂停是过时的：原地升级只会 SUCCEEDED_STILL_PAUSED，
+// 所以目标包的 upgrade.mjs 转重装（cleanup 删掉它），零投递。别人的暂停（Owner 暂停、旧代的装后暂停）照旧投递升级。
+test('T5：本节点自己的装后暂停时转重装 NODE_INSTALL_HOLD_NOT_RETURNED，零投递；别人的暂停照常投递', async t => {
+  const now = Date.parse('2026-11-27T00:01:00Z');
+  const w = await getWorld();
+  for (const [name, reason, expected] of [
+    ['Owner 暂停', 'owner-maintenance', ['FLEET_NODE_UPGRADE_REQUESTED', null, 1]],
+    ['第 22 代留下的装后暂停', 'fleet-node-reinstall-g000022-hold-after-install', ['FLEET_NODE_UPGRADE_REQUESTED', null, 1]],
+    ['本节点自己的装后暂停', 'fleet-node-reinstall-g000023-hold-after-install',
+      ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'NODE_INSTALL_HOLD_NOT_RETURNED', 0]],
+  ]) await t.test(name, async t => {
+    const n = await nodeSite(t, 'a', w.fleet, { now });
+    const receiptFile = path.join(n.root, 'install', 'install-receipt.json');
+    const bytes = JSON.stringify({ ...await readJson(receiptFile), installedPackage: { packageGeneration: 23, version: 'g000023',
+      releaseTag: 'fleet-node-g000023', commit: 'a'.repeat(40), ciSourceManifestSha256: n.pkg.ciSource, archiveSha256: 'f'.repeat(64) } });
+    await fs.writeFile(receiptFile, bytes);
+    const curFile = path.join(n.root, 'upgrade', 'current.json');
+    await fs.writeFile(curFile, JSON.stringify({ ...await readJson(curFile), installReceiptSha256: sha(bytes) }));
+    await fs.mkdir(path.join(n.root, 'state'), { recursive: true });
+    await fs.writeFile(path.join(n.root, 'state', 'PAUSED.json'), JSON.stringify({ source: { reason, requestSha256: 'f'.repeat(64) },
+      at: '2026-11-27T00:00:00.000Z' }));
+    const q = requester();
+    const r = await upgrade(w, n, { now, request: q.request });
+    assert.deepEqual([r.status, r.code ?? null, q.calls.length], expected, JSON.stringify(r).slice(0, 1500));
+  });
+});

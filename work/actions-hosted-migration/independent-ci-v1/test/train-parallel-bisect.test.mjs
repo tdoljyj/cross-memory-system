@@ -88,3 +88,48 @@ test('己″ ⑤：S 是本批登记的提交——暂存引用已被第二半�
   });
   assert.equal((await effects.inspectBatch(batch)).state, 'ready', 'staging 尖端是第二半，第一半仍应读自己的 S 的检查');
 });
+
+// 任务 677be0ed（PLAN-train-batch-round-20261204 §3 方案 1）：批号加成批序号 round。服务端只在 round>1 时把它接在批号输入末尾
+// （ci_train_batch_key_v2），现有批号不变。这里用服务端公式本身作对照：digest(['clued.merge-train/2','batch',…,source,policy,round])。
+const FIXED = { tenantId: '00000000-0000-4000-8000-0000000000a1', projectId: '00000000-0000-4000-8000-0000000000a2', repositoryId: 1,
+  targetBranch: 'main', baseSha: 'a'.repeat(40),
+  members: [{ pr: 7, headSha: 'b'.repeat(40), claimId: '00000007-2222-4333-8444-555555555555', fence: 3, epoch: 1 }],
+  sourceSha256: 'c'.repeat(64), policyVersion: 'policy-1' };
+// 旧公式（无 round）算出的固定批号；apps/clued-cloud/tests/train-parallel-bisect-db.test.mjs 的 S4 用同一组输入对照服务端。
+const FIXED_BATCH_DIGEST = 'b59f64c400465712566dc4a78c39130270f302612706f2f3b091a02d339fa21d';
+const serverKey = ({ tenantId, projectId, repositoryId, targetBranch, baseSha, members: ms, sourceSha256, policyVersion }, round) =>
+  digest(['clued.merge-train/2', 'batch', tenantId, projectId, repositoryId, targetBranch, baseSha,
+    ms.map(({ pr, headSha, claimId, fence, epoch }) => [pr, headSha, claimId, fence, epoch]), sourceSha256, policyVersion,
+    ...(round > 1 ? [round] : [])]);
+
+// C1（修前红：trainBatchKey 不认 round，round=2 与旧批号相同）。
+test('C1 trainBatchKey：无 round 与 round=1 等于固定旧批号；round=2 等于服务端公式且不同于旧批号；round 非正整数拒绝', () => {
+  assert.equal(serverKey(FIXED, 1), FIXED_BATCH_DIGEST, '对照公式本身与旧批号一致');
+  assert.equal(trainBatchKey(FIXED), FIXED_BATCH_DIGEST);
+  assert.equal(trainBatchKey({ ...FIXED, round: 1 }), FIXED_BATCH_DIGEST);
+  assert.equal(trainBatchKey({ ...FIXED, round: null }), FIXED_BATCH_DIGEST, '视图没有 round（旧服务端）按 1');
+  assert.equal(trainBatchKey({ ...FIXED, round: 2 }), serverKey(FIXED, 2));
+  assert.notEqual(trainBatchKey({ ...FIXED, round: 2 }), FIXED_BATCH_DIGEST);
+  assert.notEqual(trainBatchKey({ ...FIXED, round: 3 }), trainBatchKey({ ...FIXED, round: 2 }));
+  for (const round of [0, -1, 1.5, '2']) assert.throws(() => trainBatchKey({ ...FIXED, round }), TypeError, String(round));
+});
+
+// C3（修前红：parallelBisectResult 用父批核对两半，前半 round=2 的回执被当成对不上，静默返回 null）。
+test('C3 并行二分回执：前半 round=2、后半 round=1 被接受；各半按自己的 round 核对，不借父批的', () => {
+  const roundKey = (base, ms, batch, round = batch?.round) => trainBatchKey({ ...SCOPE, baseSha: base, members: ms,
+    sourceSha256: SOURCE, policyVersion: POLICY, round });
+  const oracle = (ms, round) => serverKey({ ...SCOPE, baseSha, members: ms, sourceSha256: SOURCE, policyVersion: POLICY }, round);
+  const two = members.slice(0, 2);
+  const batch = { batchId: oracle(two, 1), baseSha, members: two, sourceSha256: SOURCE, policyVersion: POLICY, round: 1 };
+  const prefix = { batchId: oracle(two.slice(0, 1), 2), round: 2, baseSha, members: two.slice(0, 1), parentBatchId: batch.batchId, state: 'forming' };
+  const sibling = { batchId: oracle(two.slice(1), 1), round: 1, baseSha, members: two.slice(1), parentBatchId: batch.batchId, state: 'forming' };
+  const accepted = parallelBisectResult({ split: { ...prefix, sibling }, members: two, baseSha, batch, batchKey: roundKey });
+  assert.deepEqual([accepted?.prefix.round, accepted?.suffix.round], [2, 1]);
+  // 父批是第 2 轮、两半都是第 1 轮：仍按两半自己的 round 核对。
+  const parent2 = { ...batch, batchId: oracle(two, 2), round: 2 };
+  const fresh = { ...prefix, batchId: oracle(two.slice(0, 1), 1), round: 1, parentBatchId: parent2.batchId };
+  assert.ok(parallelBisectResult({ split: { ...fresh, sibling: { ...sibling, parentBatchId: parent2.batchId } }, members: two, baseSha,
+    batch: parent2, batchKey: roundKey }));
+  // 回执的 round 与批号对不上：拒。
+  assert.equal(parallelBisectResult({ split: { ...prefix, round: 1, sibling }, members: two, baseSha, batch, batchKey: roundKey }), null);
+});
