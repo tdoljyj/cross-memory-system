@@ -65,13 +65,22 @@ async function newestCheck(api, base, at, name, until) {
   return newest;
 }
 
-export async function admitFleetRelease({ api, repository, commit }) {
+// Stale or tampered (task 976a131c). By default main's ref must be this commit: every caller about to dispatch at main asks that.
+// `behind` is for a run already dispatched at the commit and for the publisher's last gate after its runs: main may have moved on,
+// and the commit must still be one of its ancestors (compare main...<commit> is "behind"). A rewritten or diverged main ("ahead",
+// "diverged") is refused as before.
+export async function admitFleetRelease({ api, repository, commit, behind = false }) {
   insist(repository === RELEASE_REPOSITORY && sha.test(commit), 'FLEET_RELEASE_SUBJECT_REFUSED');
   const base = `repos/${repository}`;
   const readMain = async () => {
     const ref = await api(`${base}/git/ref/heads/main`);
-    insist(ref?.ref === 'refs/heads/main' && ref.object?.type === 'commit' && ref.object.sha === commit,
-      'FLEET_RELEASE_MAIN_CHANGED', { expected: commit, actual: ref?.object?.sha });
+    const tip = ref?.object?.sha;
+    insist(ref?.ref === 'refs/heads/main' && ref.object?.type === 'commit' && sha.test(tip ?? ''),
+      'FLEET_RELEASE_MAIN_CHANGED', { expected: commit, actual: tip });
+    if (tip === commit) return;
+    insist(behind, 'FLEET_RELEASE_MAIN_CHANGED', { expected: commit, actual: tip });
+    const status = (await api(`${base}/compare/main...${commit}`))?.status;
+    insist(status === 'behind', 'FLEET_RELEASE_MAIN_CHANGED', { expected: commit, actual: tip, status });
   };
   await readMain();
   // The evidence is every commit with main's tree: the commit itself, and its second parent when that has the same tree (a merge of a
@@ -122,7 +131,7 @@ if (import.meta.main) {
       insist(answer.ok, 'FLEET_RELEASE_GITHUB_UNREADABLE', answer.status);
       return answer.json();
     };
-    await admitFleetRelease({ repository: env.GITHUB_REPOSITORY, commit, api });
+    await admitFleetRelease({ repository: env.GITHUB_REPOSITORY, commit, api, behind: true });
   }).catch(error => {
     console.error(error.code ?? 'FLEET_RELEASE_ADMISSION_UNREADABLE', JSON.stringify(error.detail ?? null));
     process.exitCode = 1;
