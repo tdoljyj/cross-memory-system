@@ -253,8 +253,8 @@ test('J: with a known-failure list, a failure off the list that passes the run a
   files['scripts/ci/ci-required-selection.mjs'] = 'export const SUITE_COMMANDS = {};\n';
   const { root, base, runsOf } = checkout(t, files);
   const fingerprint = failureFingerprint({ failureType: 'testCodeFailure', cause: new Error('known broken failed') });
-  const known = { 'admission-self-tests': [{ file: first, path: ['known broken'], fingerprint, reason: 'listed' }] };
-  const { status, lines, calls, out } = run(root, base, { suite: 'admission-self-tests', known });
+  const quarantine = [{ suite: 'admission-self-tests', file: first, path: ['known broken'], fingerprint, origin: 'manual' }];
+  const { status, lines, calls, out } = run(root, base, { suite: 'admission-self-tests', quarantine });
   assert.equal(status, 0, out);
   assert.equal(calls.length, 2, out);
   assert.equal(runsOf(first), 2);
@@ -503,11 +503,9 @@ test('quarantine ④: a known-failure command with an empty list passes a failur
   files['scripts/ci/ci-required-selection.mjs'] = 'export const SUITE_COMMANDS = {};\n';
   const { root, base } = checkout(t, files);
   const entry = listed('known broken', { file: first, suite: 'admission-self-tests' });
-  const before = run(root, base, { suite: 'admission-self-tests', known: { 'admission-self-tests': [{ ...entry, reason: 'listed' }] } });
-  assert.equal(before.status, 0, before.out);
   const without = run(root, base, { suite: 'admission-self-tests', known: {} });
   assert.equal(without.status, 1, without.out);
-  const held = run(root, base, { suite: 'admission-self-tests', known: {}, quarantine: [entry] });
+  const held = run(root, base, { suite: 'admission-self-tests', quarantine: [entry] });
   assert.equal(held.status, 0, held.out);
   assert.equal(held.calls.length, 1, held.out);
   assert.ok(held.lines.some((line) => line.startsWith(`::warning title=admission-self-tests quarantined::${first} :: known broken`)), held.out);
@@ -523,7 +521,7 @@ test('quarantine ③: the list read: an unreachable or undeployed read is an emp
   const entry = listed('always');
   const seen = [];
   const answer = (status, body) => async (url, init) => { seen.push({ url, init }); return new Response(JSON.stringify(body), { status }); };
-  const ok = await readQuarantine({ configFile, fetchImpl: answer(200, { entries: [entry, { suite: 'x' }] }) });
+  const ok = await readQuarantine({ configFile, fetchImpl: answer(200, { entries: [entry, { suite: 'x' }] }), backoffMs: 0 });
   assert.equal(ok.problem, null);
   assert.deepEqual(ok.entries, [entry], 'a malformed entry is left out');
   assert.equal(seen[0].url, 'https://db.example.test/rest/v1/rpc/clued_ci_flaky_quarantine_v1');
@@ -531,7 +529,7 @@ test('quarantine ③: the list read: an unreachable or undeployed read is an emp
   assert.equal(seen[0].init.headers.apikey, 'sb_publishable_testkey');
   for (const fetchImpl of [async () => { throw new TypeError('fetch failed'); }, answer(404, { code: 'PGRST202', message: 'not found' }),
     answer(500, {}), answer(200, ['not', 'an', 'object'])]) {
-    const empty = await readQuarantine({ configFile, fetchImpl });
+    const empty = await readQuarantine({ configFile, fetchImpl, backoffMs: 0 });
     assert.deepEqual(empty.entries, []);
     assert.match(empty.problem, /\S/);
   }
@@ -631,4 +629,69 @@ test('PR-B ④ recordTests：作业最终失败的测试也写一行 kind=failed
   assert.deepEqual([records[0].suite, records[0].file, records[0].path], [SUITE, FLAKY, ['always']]);
   assert.equal(records[0].fingerprint, fingerprintOf('always'));
   assert.match(records[0].warning, /failed/);
+});
+
+// Task 0cc090b2: the known-failure command's list is the server's quarantine list, the one source; the file
+// ci-known-failures.json no longer decides it, and nothing tells anyone to edit that file.
+function knownCheckout(t, tests) {
+  const [first, ...rest] = ADMISSION_FILES;
+  const files = Object.fromEntries(rest.map((file) => [file, "import test from 'node:test';\ntest('fine', () => {});\n"]));
+  files[first] = testFile(tests);
+  files['scripts/ci/ci-required-selection.mjs'] = 'export const SUITE_COMMANDS = {};\n';
+  return { ...checkout(t, files), first };
+}
+
+test('quarantine ⑤: a known-failure command reads its list from the quarantine file of the job; the known-failures file takes no part', (t) => {
+  const { root, base, first } = knownCheckout(t, { 'known broken': true });
+  const entry = listed('known broken', { file: first, suite: 'admission-self-tests' });
+  const asFile = [{ ...entry, reason: 'listed' }];
+  const fileOnly = run(root, base, { suite: 'admission-self-tests', known: { 'admission-self-tests': asFile } });
+  assert.equal(fileOnly.status, 1, `an entry only in the known-failures file is a new failure:\n${fileOnly.out}`);
+  assert.match(fileOnly.out, /new failure::.*known broken/);
+  const list = path.join(root, 'list.json');
+  writeFileSync(list, JSON.stringify([entry]));
+  const held = run(root, base, { suite: 'admission-self-tests', known: {}, hostEnv: { [LIST_VARIABLE]: list } });
+  assert.equal(held.status, 0, held.out);
+  assert.equal(held.calls.length, 1, held.out);
+  assert.ok(held.lines.some((line) => line === `::warning title=admission-self-tests known failure::${first} :: known broken`), held.out);
+  const other = run(root, base, { suite: 'admission-self-tests', hostEnv: { [LIST_VARIABLE]: list },
+    quarantine: [listed('known broken', { file: first, suite: 'clued-cloud' })] });
+  assert.equal(other.status, 1, `an entry of another suite does not hold it:\n${other.out}`);
+});
+
+test('quarantine ⑤: no message tells anyone to remove an entry from ci-known-failures.json', (t) => {
+  const { root, base, first } = knownCheckout(t, { 'now fine': [], 'known broken': true });
+  const entries = [listed('now fine', { file: first, suite: 'admission-self-tests' }),
+    listed('known broken', { file: first, suite: 'admission-self-tests' }),
+    listed('gone', { file: first, suite: 'admission-self-tests' })];
+  const { status, out } = run(root, base, { suite: 'admission-self-tests', quarantine: entries,
+    known: { 'admission-self-tests': entries.map((entry) => ({ ...entry, reason: 'listed' })) } });
+  assert.equal(status, 0, out);
+  assert.doesNotMatch(out, /ci-known-failures\.json/);
+  assert.doesNotMatch(out, /remove it from/);
+});
+
+test('quarantine ③: the read tries three times and then reads an empty list', async () => {
+  const configFile = path.join(os.tmpdir(), `ci-quarantine-retry-${randomUUID()}.ts`);
+  writeFileSync(configFile, '    return { url: "https://db.example.test", key: "sb_publishable_testkey" };\n');
+  try {
+    const entry = listed('always');
+    let calls = 0;
+    const flaky = (failures) => async () => {
+      calls += 1;
+      if (calls <= failures) throw new TypeError('fetch failed');
+      return new Response(JSON.stringify({ entries: [entry] }), { status: 200 });
+    };
+    const third = await selection.readQuarantine({ configFile, fetchImpl: flaky(2), backoffMs: 0 });
+    assert.equal(third.problem, null);
+    assert.deepEqual(third.entries, [entry]);
+    assert.equal(calls, 3);
+    calls = 0;
+    const never = await selection.readQuarantine({ configFile, fetchImpl: flaky(99), backoffMs: 0 });
+    assert.deepEqual(never.entries, []);
+    assert.match(never.problem, /\S/);
+    assert.equal(calls, 3, 'three tries, no more');
+  } finally {
+    rmSync(configFile, { force: true });
+  }
 });

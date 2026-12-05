@@ -2874,7 +2874,7 @@ test('an added test file runs without the trusted allowance, which still covers 
   const suite = (addedStatus) => {
     const calls = [];
     const spawn = (command, args) => { calls.push([command, ...args]); return { status: args.includes(added) ? addedStatus : 1 }; };
-    const status = executeSuite('admission-self-tests', { root, env: { RUNNER_TEMP: os.tmpdir() }, spawn, known, log: () => {}, readReportFile: () => report });
+    const status = executeSuite('admission-self-tests', { root, env: { RUNNER_TEMP: os.tmpdir() }, spawn, quarantine: asQuarantine(known), log: () => {}, readReportFile: () => report });
     return { status, calls };
   };
   const failing = suite(1);
@@ -3035,6 +3035,8 @@ test('a run is not trusted without its summary, after a signal, or with an exit 
   assert.equal(readReport('{"type":"summary"}\nnot json\n', '').corrupt, true);
 });
 
+function asQuarantine(known) { return Object.entries(known).flatMap(([suite, entries]) => entries.map((entry) => ({ suite, ...entry }))); }
+
 test('a known-failure command adds the trusted reporter, warns on known failures and fails on a new one', (t) => {
   const entry = { file: 'scripts/ci/x.test.mjs', path: ['old a'], fingerprint: 'a'.repeat(16), reason: 'reason' };
   const known = { 'admission-self-tests': [entry] };
@@ -3047,16 +3049,16 @@ test('a known-failure command adds the trusted reporter, warns on known failures
   // Its own runner temporary directory: in CI os.tmpdir() is the job's RUNNER_TEMP, whose flaky record is the job's (f44b11aa).
   const env = { RUNNER_TEMP: mkdtempSync(path.join(os.tmpdir(), 'known-reporter-')) };
   t.after(() => rmSync(env.RUNNER_TEMP, { recursive: true, force: true }));
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, known, log: (line) => lines.push(line),
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, quarantine: asQuarantine(known), log: (line) => lines.push(line),
     readReportFile: report([{ type: 'fail', file: abs(entry.file), path: entry.path, fingerprint: entry.fingerprint }, summary]) }), 0);
   assert.ok(seen.includes(`--test-reporter=${pathToFileURL(REPORTER_PATH).href}`));
   assert.ok(seen.some((arg) => arg.startsWith('--test-reporter-destination=') && arg.endsWith('failures.jsonl')));
   assert.ok(lines.some((line) => line.startsWith('::warning title=admission-self-tests known failure::scripts/ci/x.test.mjs :: old a')));
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, known, log,
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, quarantine: asQuarantine(known), log,
     readReportFile: report([{ type: 'fail', file: abs(entry.file), path: entry.path, fingerprint: entry.fingerprint },
       { type: 'fail', file: abs('scripts/ci/x.test.mjs'), path: ['b'], fingerprint: 'b'.repeat(16) }, summary]) }), 1);
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, known, log, readReportFile: () => '' }), 1, 'no report fails');
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn: () => ({ status: null, signal: 'SIGKILL' }), known, log,
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn, quarantine: asQuarantine(known), log, readReportFile: () => '' }), 1, 'no report fails');
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env, spawn: () => ({ status: null, signal: 'SIGKILL' }), quarantine: asQuarantine(known), log,
     readReportFile: report([summary]) }), 128, 'a killed run fails');
 });
 
@@ -3739,12 +3741,12 @@ test('run-files 6: known failures count only for the named files', (t) => {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'run-files-6-'));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const first = spawnRecorder(0);
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, spawn: first.spawn, known, files: [a],
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, spawn: first.spawn, quarantine: asQuarantine(known), files: [a],
     log: (line) => lines.push(line), readReportFile: report([{ type: 'pass', file: abs(a), path: ['old'] }, summary]) }), 0);
   assert.ok(first.calls[0].args.includes(a) && !first.calls[0].args.includes(b));
   assert.ok(!lines.some((line) => line.includes(b)), 'the entry of the file that did not run is not reported');
   const second = spawnRecorder(1);
-  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, spawn: second.spawn, known, files: [a], log,
+  assert.equal(executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, spawn: second.spawn, quarantine: asQuarantine(known), files: [a], log,
     readReportFile: report([{ type: 'fail', file: abs(a), path: ['new one'], fingerprint: '3'.repeat(16) }, summary]) }), 1);
 });
 
@@ -4181,7 +4183,7 @@ test('--shard: a listing command runs its shard\'s files with its own switches; 
   const shardOf = (index, events, status) => {
     const lines = [];
     let ran;
-    const code = executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: os.tmpdir() }, known, log: (line) => lines.push(line),
+    const code = executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: os.tmpdir() }, quarantine: asQuarantine(known), log: (line) => lines.push(line),
       spawn: (command, args) => { ran = args; return { status }; }, shard: { index, total: 2 }, shardSecondsFile,
       readReportFile: () => [...events, summary].map((event) => JSON.stringify(event)).join('\n') });
     return { code, lines: lines.join('\n'), ran };
@@ -4314,7 +4316,7 @@ test('--shard: a known failure of a file no longer in its command is reported by
     { file: first, path: ['a'], fingerprint: 'a'.repeat(16), reason: 'r' }] };
   const warned = (shard) => {
     const lines = [];
-    const code = executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: os.tmpdir() }, known, log: (line) => lines.push(line),
+    const code = executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: os.tmpdir() }, quarantine: asQuarantine(known), log: (line) => lines.push(line),
       spawn: () => ({ status: 0 }), ...(shard ? { shard } : {}),
       readReportFile: () => JSON.stringify({ type: 'summary', counts: {}, success: true }) });
     assert.equal(code, 0);
@@ -4730,7 +4732,7 @@ test('--shard by seconds: a listing command says how much of the table it hit an
     { type: 'summary', counts: {}, success: false }];
   const known = { 'admission-self-tests': [{ file: files[1], path: ['b'], fingerprint: 'b'.repeat(16), reason: 'r' }] };
   const lines = [];
-  const code = executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, known, log: (line) => lines.push(line),
+  const code = executeSuite('admission-self-tests', { root: ROOT, env: { RUNNER_TEMP: temp }, quarantine: asQuarantine(known), log: (line) => lines.push(line),
     platform: 'linux', spawn: () => ({ status: 1 }), shard: { index: 1, total: 1 }, shardSecondsFile: table,
     readReportFile: () => events.map((event) => JSON.stringify(event)).join('\n') });
   assert.equal(code, 0);

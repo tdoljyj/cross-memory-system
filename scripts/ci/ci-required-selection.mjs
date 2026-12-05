@@ -6,7 +6,7 @@
 // in the main ruleset; this file decides what each one runs. The workflow
 // runs it from the pull request's trusted base checkout, so a pull request
 // cannot narrow its own selection, swap a suite's command line or extend the
-// known-failure list (ci-known-failures.json, read next to this file). The
+// known-failure list (the server's quarantine list, read once at the job's start; Task 0cc090b2). The
 // baseline commands run first, followed by commands the candidate adds to
 // the selected suite (requiredCommands), each side's commands as it expands them; a suite only the
 // candidate has runs whole (candidateSuites). The commands run the candidate's code and tests: that code is
@@ -355,8 +355,8 @@ export function appDependencyGap(root, needs, env = process.env) {
 // {unit-concurrency} to a --test-concurrency (testConcurrency), {base} to
 // the base commit (CI_BASE_SHA), {report} to a file under RUNNER_TEMP. A
 // command with `known` runs Node's test runner with ci-test-failures-reporter.mjs
-// and passes only when every failure is an entry of ci-known-failures.json
-// under that key (knownFailureVerdict). Any other node --test command of this list reports to it as well, so that a command
+// and passes only when every failure is an entry of the server's quarantine list
+// for that suite (knownFailureVerdict; ci-known-failures.json no longer decides it, only --write-known still writes it). Any other node --test command of this list reports to it as well, so that a command
 // that fails once can run again in full (passesAgain).
 const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
 const RESIDENT = 'work/independent-ci-resident-v1';
@@ -526,6 +526,9 @@ export const QUARANTINE_FILE_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
 export const QUARANTINE_CONFIG_PATH = path.join(HERE, '..', '..', 'apps', 'clued-cloud', 'app', 'supabase-public-config.ts');
 // The time this file gives a read of GitHub at a job's start.
 const QUARANTINE_READ_TIMEOUT_MS = 20_000;
+// Three tries (the usual default), a second apart, before the list is read as empty.
+const QUARANTINE_READ_TRIES = 3;
+const QUARANTINE_READ_BACKOFF_MS = 1000;
 const RECORD_FILE = `${randomUUID()}.jsonl`;
 const quarantineEntry = (entry) => entry !== null && typeof entry === 'object' && /^[a-z0-9][a-z0-9-]*$/.test(entry.suite ?? '')
   && typeof entry.file === 'string' && entry.file !== '' && Array.isArray(entry.path) && entry.path.length > 0
@@ -533,7 +536,18 @@ const quarantineEntry = (entry) => entry !== null && typeof entry === 'object' &
 
 // The list as the server answers it: { entries, problem } where problem is null or why the list is empty.
 export async function readQuarantine({ configFile = QUARANTINE_CONFIG_PATH, fetchImpl = fetch, readFile = readFileSync,
-  timeoutMs = QUARANTINE_READ_TIMEOUT_MS } = {}) {
+  timeoutMs = QUARANTINE_READ_TIMEOUT_MS, tries = QUARANTINE_READ_TRIES, backoffMs = QUARANTINE_READ_BACKOFF_MS } = {}) {
+  let answer;
+  for (let attempt = 1; attempt <= tries; attempt += 1) {
+    answer = await readQuarantineOnce({ configFile, fetchImpl, readFile, timeoutMs });
+    if (!answer.retry) break;
+    if (attempt < tries && backoffMs > 0) await new Promise((resolve) => setTimeout(resolve, backoffMs * attempt));
+  }
+  return { entries: answer.entries, problem: answer.problem };
+}
+
+// One read; retry says the failure may pass on another try (the network, a server error), not a missing or odd answer.
+async function readQuarantineOnce({ configFile, fetchImpl, readFile, timeoutMs }) {
   try {
     let text;
     try { text = readFile(configFile, 'utf8'); } catch { return { entries: [], problem: `no public configuration (${configFile})` }; }
@@ -545,13 +559,13 @@ export async function readQuarantine({ configFile = QUARANTINE_CONFIG_PATH, fetc
       headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json' },
     });
     const body = await response.text();
-    if (response.status !== 200) return { entries: [], problem: `HTTP ${response.status} ${body.slice(0, 200)}` };
+    if (response.status !== 200) return { entries: [], problem: `HTTP ${response.status} ${body.slice(0, 200)}`, retry: response.status >= 500 || response.status === 429 };
     const answer = JSON.parse(body);
     if (answer === null || typeof answer !== 'object' || !Array.isArray(answer.entries)) return { entries: [], problem: 'the answer has no entries' };
     return { entries: answer.entries.filter(quarantineEntry)
       .map(({ suite, file, path: names, fingerprint, origin }) => ({ suite, file, path: names, fingerprint, origin })), problem: null };
   } catch (error) {
-    return { entries: [], problem: `${error?.name ?? 'Error'}: ${error?.cause?.code ?? error?.message ?? error}` };
+    return { entries: [], problem: `${error?.name ?? 'Error'}: ${error?.cause?.code ?? error?.message ?? error}`, retry: true };
   }
 }
 
@@ -2451,10 +2465,11 @@ export function executeSuite(id, options) {
 }
 
 function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteCommand, log = console.log, platform = process.platform,
-  captureKnown = false, keep = false, files = null, known = null, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : ''),
+  captureKnown = false, keep = false, files = null, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : ''),
   rerunMaxElapsedMs = RERUN_MAX_ELAPSED_MS, rerunMinTimeoutMs = RERUN_MIN_TIMEOUT_MS, shard = null, shardSecondsFile = SHARD_SECONDS_PATH,
   commandTimeoutMs = COMMAND_TIMEOUT_MS, quarantine = null } = {}) {
-  const held = new Set((quarantine ?? readQuarantineFile(env)).filter((entry) => entry.suite === id).map(knownKey));
+  const heldEntries = quarantine ?? readQuarantineFile(env);
+  const held = new Set(heldEntries.filter((entry) => entry.suite === id).map(knownKey));
   const quarantined = (event) => held.has(knownKey(event));
   if (trainStaging(env)) {
     const launch = spawn;
@@ -2661,7 +2676,8 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
       }
     };
     if (command.known) {
-      const list = ((known ?? readKnownFailures())[command.known] ?? [])
+      // The one source is the server's list the job read at its start (heldEntries), the entries of the command's own suite.
+      const list = heldEntries.filter((entry) => entry.suite === command.known)
         .filter((entry) => (!named || named.has(entry.file)) && (!shardKnown || shardKnown(entry.file)));
       ran ??= readReport(readReportFile(path.join(reportDir, 'failures.jsonl')), root);
       rmSync(reportDir, { recursive: true, force: true });
@@ -2669,8 +2685,8 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
       const verdict = knownFailureVerdict({ status, report: ran, known: list });
       const label = (entry) => `${entry.file} :: ${entry.path.join(' > ')}`;
       for (const entry of verdict.expected) log(`::warning title=${id} known failure::${label(entry)}`);
-      for (const entry of verdict.fixed) log(`::warning title=${id} known failure now passes::${label(entry)}; remove it from ci-known-failures.json`);
-      for (const entry of verdict.missing) log(`::warning title=${id} known failure no longer runs::${label(entry)}; remove it from ci-known-failures.json`);
+      for (const entry of verdict.fixed) log(`::warning title=${id} known failure now passes::${label(entry)}; it leaves the quarantine list by itself`);
+      for (const entry of verdict.missing) log(`::warning title=${id} known failure no longer runs::${label(entry)}; it leaves the quarantine list by itself`);
       reportQuarantined(id, ran.events.filter((event) => event.type === 'fail' && quarantined(event)), { env, log });
       const unexpected = verdict.unexpected.filter((event) => !quarantined(event));
       if (!verdict.ok && verdict.problems.length === 0 && unexpected.length === 0) continue;
