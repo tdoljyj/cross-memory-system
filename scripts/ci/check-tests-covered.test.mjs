@@ -209,7 +209,7 @@ test('the repository as committed: the platform gaps are exactly the ones platfo
   const table = JSON.parse(readFileSync(path.join(ROOT, TABLE_PATH), 'utf8'));
   const key = ({ path: file, line, platform }) => `${file}:${line} ${platform}`;
   assert.deepEqual(result.platformGaps.map(key), table.platformGaps.map(key));
-  assert.deepEqual(result.platformGaps.map(key), ['apps/clued-cloud/tests/resource-center-daily-install.test.mjs:103 win32']);
+  assert.deepEqual(result.platformGaps.map(key), []);
 });
 
 test('the Windows resident suite covers clean reinstall through the bootstrap PowerShell test', () => {
