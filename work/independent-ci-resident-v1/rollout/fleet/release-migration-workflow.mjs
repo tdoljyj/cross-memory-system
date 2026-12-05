@@ -179,25 +179,32 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
   // end it (the preflight is the hosted Windows replay job, then the release job; task 976a131c PR-2). A run that never
   // becomes readable is still refused after readinessMs.
   const wait = async (id, mode, key, { newlyDispatched = false } = {}) => {
-    let readyBy = newlyDispatched ? performance.now() + readinessMs : null;
-    for (let i = 0; ; i++) {
+    // 读没有副作用（任务 ff0d17f6；PLAN-delivery-workflow-gh-transient-20261205 §4.1）：一次读失败当作这一拍没读到，在已有的
+    // 60 秒就绪窗口内下一拍再读；明确拒绝（主体变更）仍立即停，刚派出时的主体不符也仍只等到就绪窗口结束。
+    // 窗口按“已经等过的时长”累计判定（不读真实时钟），所以假 pause 的用例也能按时到期，循环一定有上限。
+    let readyLeft = newlyDispatched ? readinessMs : null;
+    let unreadableLeft = null;
+    for (;;) {
       let delay = pollMs;
       try {
         const run = api(`${base}/runs/${id}`);
         bound(run, id, mode, key);
-        readyBy = null;
+        readyLeft = null;
+        unreadableLeft = null;
         if (run.status === 'completed') return run;
       } catch (error) {
-        const unreadable = error.code === 'FLEET_RELEASE_GITHUB_UNREADABLE';
-        if (readyBy === null || (!unreadable && error.code !== 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED')) throw error;
-        const remaining = readyBy - performance.now();
-        if (remaining <= 0 || i >= readinessMs / pollMs) {
-          if (!unreadable) throw error;
-          insist(false, 'FLEET_MIGRATION_RUN_UNRESOLVED', { id, key });
+        if (error.code === 'FLEET_RELEASE_GITHUB_UNREADABLE') {
+          if (unreadableLeft === null) unreadableLeft = readinessMs;
+          if (unreadableLeft <= 0) insist(false, 'FLEET_MIGRATION_RUN_UNRESOLVED', { id, key });
+          delay = Math.min(pollMs, unreadableLeft);
+        } else {
+          if (readyLeft === null || readyLeft <= 0) throw error;
+          delay = Math.min(pollMs, readyLeft);
         }
-        delay = Math.min(pollMs, remaining);
       }
       await pause(delay);
+      if (unreadableLeft !== null) unreadableLeft -= delay;
+      if (readyLeft !== null) readyLeft -= delay;
     }
   };
   // One log line, one result item; a line that is absent, duplicated or does not match this run is that item's own refusal.
