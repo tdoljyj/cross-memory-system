@@ -2195,11 +2195,9 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
   return { run: async () => (await previousCheckModule()).previousContractCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
 }
 
-test('上一代没有契约文件时回放契约首次加入时的版本，配候选的迁移与契约夹具', async t => {
+test('上一代没有契约文件时报 FLEET_PREVIOUS_CONTRACT_MISSING，不回放后来加入的版本', async t => {
   const { run } = await prepareContractReplay(t);
-  const replay = await run().catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
-  assert.equal(replay.status, 'PASS');
-  assert.deepEqual(replay.files, [CONTRACT]);
+  await assert.rejects(run, { message: 'FLEET_PREVIOUS_CONTRACT_MISSING' });
 });
 
 test('上一代之后从未加入契约文件时报 FLEET_PREVIOUS_CONTRACT_MISSING，不静默放行', async t => {
@@ -2212,11 +2210,9 @@ test('回放前按同一结构检查拒绝上一代契约里的库句柄', async
   await assert.rejects(run, { message: /^FLEET_PREVIOUS_CONTRACT_SHAPE_REFUSED\n/ });
 });
 
-test('分支在上一代之前加入契约文件、随后合入 main 时，回放分支首次加入的那一版', async t => {
+test('分支在上一代之前加入契约文件、上一代提交里没有时报 FLEET_PREVIOUS_CONTRACT_MISSING', async t => {
   const { run } = await prepareContractReplay(t, { layout: 'branchBeforePrevious' });
-  const replay = await run().catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
-  assert.equal(replay.status, 'PASS');
-  assert.deepEqual(replay.files, [CONTRACT]);
+  await assert.rejects(run, { message: 'FLEET_PREVIOUS_CONTRACT_MISSING' });
 });
 
 test('契约文件在上一代之前加入又删除时报 FLEET_PREVIOUS_CONTRACT_MISSING，不回放旧版本', async t => {
