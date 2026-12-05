@@ -281,8 +281,9 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
         self.assertEqual(sum(len(row["jobs"]) for row in policy.OWNER_DECISION_HOSTED_JOBS.values()), 6)
         self.assertEqual(policy.OWNER_DECISION_HOSTED_JOBS["gitleaks.yml"]["jobs"]["gitleaks-trusted-self-hosted"],
                          "b8dac89af1f63b0528c7b2209e071e4f88919f82fb33562591eaf6b50c0186ea")
+        # Task 73ec65dd: the admission workflow gains id-token: write; its two jobs are unchanged (exact successor).
         self.assertEqual(set(policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS), {
-            "gitleaks.yml", "clued-cloud-production-release.yml",
+            "gitleaks.yml", "clued-cloud-production-release.yml", "clued-work-admission.yml",
         })
         for filename, successor in policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS.items():
             text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")

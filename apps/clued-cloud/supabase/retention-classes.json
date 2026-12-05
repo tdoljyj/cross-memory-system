@@ -132,6 +132,10 @@
       "class": "state",
       "reason": "绑定、凭据或身份：每个被绑定的对象一行，吊销即更新，随对象数有界"
     },
+    "clued_private.ci_hosted_identity_v1": {
+      "class": "state",
+      "reason": "每个仓库一行，记托管作业凭 GitHub 身份证明所代表的那条连接，原地更新，行数随仓库数有界"
+    },
     "clued_private.ci_job_leases_v1": {
       "class": "state",
       "reason": "在途工作（租约、队列、暂存、令牌）：每件在途的事一行，完成或过期后更新或删除"
@@ -584,6 +588,22 @@
     "clued_private.owner_grants_v1": {
       "class": "ledger",
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
+    },
+    "clued_private.owner_notify_deliveries_v1": {
+      "class": "state",
+      "reason": "送达记录：每条确认请求至多一行，原地更新，随请求表有界（请求删即级联删）"
+    },
+    "clued_private.owner_notify_subscriptions_v1": {
+      "class": "state",
+      "reason": "Owner 的通知设备：每台设备一行，原地更新，推送服务答 404/410 即删，随设备数有界"
+    },
+    "clued_private.owner_notify_vapid_v1": {
+      "class": "state",
+      "reason": "Web Push 的 VAPID 密钥：全库一行，先写者定，不再增加"
+    },
+    "clued_private.owner_notify_wake_url_v1": {
+      "class": "state",
+      "reason": "通知唤醒网址：全库一行，原地更新，不再增加"
     },
     "clued_private.owner_requests_v1": {
       "class": "ledger",

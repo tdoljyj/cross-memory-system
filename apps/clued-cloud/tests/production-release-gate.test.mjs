@@ -877,7 +877,7 @@ test('the fleet-accept script lets only a checked request of this repository on 
   const files = { [`fleet-node-${version}.acceptance-request.json`]: requestBytes, SHA256SUMS: sums };
   const build = (over = {}, deps = {}) => fleet.buildInput({ ...env, ...over }, { fetchImpl: serve(files), isAncestor: () => true, ...deps });
 
-  assert.deepEqual(await build(), { action: 'fleet.accept', resources: [resource], run_id: '42', run_attempt: '2' });
+  assert.deepEqual(await build(), { action: 'fleet.accept', resources: [resource], run_id: '42', run_attempt: '2', commit });
   // Anonymous, from this repository's Release for this version only.
   assert.deepEqual(asked.map(([url]) => url), [
     `https://github.com/${repository}/releases/download/fleet-node-${version}/fleet-node-${version}.acceptance-request.json`,
@@ -2883,4 +2883,66 @@ test('a migrate call passes the exclusive-mode check with every input a call doe
   // The drill step stays off with an empty rollback_drill.
   const drill = releaseSteps.find((s) => /inputs\.rollback_drill/.test(s.condition ?? ''));
   assert.equal(evaluateCondition(drill.condition, { inputs: { ...inputs, rollback_drill: '' }, failed: false, outcomes: {} }), false);
+});
+
+// Task 73ec65dd: 生产 deploy 停在 “Verify database prerequisites and record projection state”，门只报
+// source_worktree_dirty 不说是哪条路径（运行 47549273198、47549821257）。判定条件不变，错误信息要带出全部路径。
+test('pre-deploy 的脏树判定把全部未跟踪路径带进错误信息', async (t) => {
+  const { requireCleanWorktree } = await import('../scripts/production-release-gate.mjs');
+  const temp = await mkdtemp(path.join(os.tmpdir(), 'worktree-dirty-'));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const git = (...args) => {
+    const run = spawnSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid',
+      '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: temp, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout.trim();
+  };
+  git('init', '-b', 'main');
+  await writeFile(path.join(temp, 'tracked.txt'), 'x\n');
+  // 应用目录里已跟踪的文件：git 才不会把整个未跟踪目录折叠成 apps/，路径才和生产上一样完整。
+  await mkdir(path.join(temp, 'apps/clued-cloud'), { recursive: true });
+  await writeFile(path.join(temp, 'apps/clued-cloud/tracked.mjs'), 'x\n');
+  git('add', 'tracked.txt', 'apps/clued-cloud/tracked.mjs');
+  git('commit', '-qm', 'fixture');
+  assert.equal(requireCleanWorktree(temp), null, '干净检出放行');
+  // 一个未跟踪目录（生产上撞到的构建缓存）和一个未跟踪文件：两条都要列，一条都不截断。
+  await mkdir(path.join(temp, 'apps/clued-cloud/.vinext/cache'), { recursive: true });
+  await writeFile(path.join(temp, 'apps/clued-cloud/.vinext/cache/probe'), 'cache\n');
+  await writeFile(path.join(temp, 'stray.txt'), 'x\n');
+  let failure = null;
+  try {
+    requireCleanWorktree(temp);
+  } catch (error) {
+    failure = error;
+  }
+  assert.ok(failure, '脏树要报错');
+  assert.match(failure.message, /^source_worktree_dirty: /);
+  for (const name of ['apps/clued-cloud/.vinext/', 'stray.txt']) {
+    assert.ok(failure.message.includes(name), `${name} 未出现在 ${failure.message}`);
+  }
+});
+
+// 生产构建（scripts/build-verified.sh）在应用目录里写 .vinext/ 缓存；它必须是忽略的，否则 pre-deploy 的脏树判定必红。
+test('应用 .gitignore 忽略 vinext 构建缓存', () => {
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const result = spawnSync('git', ['check-ignore', 'apps/clued-cloud/.vinext/cache/probe'],
+    { cwd: root, encoding: 'utf8' });
+  assert.equal(result.status, 0, `apps/clued-cloud/.vinext/cache/probe 未被忽略：${result.stdout}${result.stderr}`);
+});
+
+// 门的 stderr 最后一行就是 reason。审查（任务 73ec65dd 返修）指出：按“错误名形状”过滤消息的正则不含空格，
+// `source_worktree_dirty: 路径, 路径` 会被整条换成 production_release_blocked:unexpected_error —— 带出路径的
+// 目标在生产上就落空了。判定改成“单行即放行”，抽成导出函数，这条用例走在 main() 用的同一个函数上。
+test('门的 reason 生成原样放行带路径的单行消息，只把多行消息降级', async () => {
+  const { failureReason } = await import('../scripts/production-release-gate.mjs');
+  const dirty = 'source_worktree_dirty: apps/clued-cloud/.vinext/, stray.txt';
+  assert.equal(failureReason(new Error(dirty)), dirty, '单行消息要原样放行，不被降级');
+  const quoted = 'source_worktree_dirty: apps/clued-cloud/.vinext/, "有 空格 的 目录/x.txt"';
+  assert.equal(failureReason(new Error(quoted)), quoted, '引号与空格同样原样放行');
+  assert.equal(failureReason(new Error('找不到路径\n第二行')), 'production_release_blocked:unexpected_error',
+    '多行消息仍降级成一行');
+  assert.equal(failureReason(new Error('找不到路径\r第二行')), 'production_release_blocked:unexpected_error');
+  assert.equal(failureReason(Object.assign(new Error('x'), { code: 'ENOENT' })),
+    'production_release_blocked:ENOENT', '带 code 的错误仍按 code 报');
+  assert.equal(failureReason('不是 Error'), 'production_release_blocked:unexpected_error');
 });

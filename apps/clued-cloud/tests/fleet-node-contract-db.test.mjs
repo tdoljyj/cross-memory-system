@@ -12,10 +12,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { contractFixture } from './fleet-node-contract-fixture.mjs';
-import { acceptResourceOf, httpStatus, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
+import { ACCEPT_NOTICE_RPC, acceptResourceOf, httpStatus, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { heartbeatPayload, supabaseHeartbeatTransport } from '../../../work/independent-ci-resident-v1/src/companion-heartbeat.mjs';
 import { grantClient } from '../../../work/independent-ci-resident-v1/upgrader/src/grant-client.mjs';
-import { ownerReviewDoor } from '../../../scripts/ci/clued-work-admission.mjs';
+import { cluedRpc, ownerReviewDoor } from '../../../scripts/ci/clued-work-admission.mjs';
 import { createMergeTrainNativeWriter } from '../../../scripts/ci/clued-merge-train-native.mjs';
 import { createMergeSlotNative } from '../../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/merge-slot-native.mjs';
 
@@ -63,6 +63,16 @@ test('fleet node contract: the package clients against the migrations', async t 
     await assert.rejects(read(`${resource}x`), e => e.code === 'ACCEPT_DOOR_REFUSED' || /ACCEPT_DOOR_REFUSED/.test(e.message));
   });
 
+  // The request's own anonymous read (20261206100000_owner_request_notify_v1.sql:334): the package names it, so the coverage gate holds
+  // this file to calling it; the same transport as the status read above with the notice RPC's own name from the package.
+  await t.test('fleet accept notice read (accept-door.mjs noticeReader, ACCEPT_NOTICE_RPC)', async () => {
+    const requestSha256 = hex('f', 64);
+    const resource = acceptResourceOf({ repository: f.repository, version: 'g99', archiveSha256: hex('a', 64), requestSha256 });
+    const readNotice = httpStatus({ supabaseUrl: f.url, publishableKey: f.key, fetchImpl: f.seams.fetch, rpc: ACCEPT_NOTICE_RPC });
+    assert.deepEqual(await readNotice(resource), { status: 'none' });
+    await assert.rejects(readNotice(`${resource}x`), e => e.code === 'ACCEPT_DOOR_REFUSED' || /ACCEPT_DOOR_REFUSED/.test(e.message));
+  });
+
   await t.test('resident upgrade Grant door (upgrader grant-client consume)', async () => {
     const client = grantClient({ supabaseUrl: f.url, publishableKey: f.key, confirmOrigin: 'https://confirm.example.invalid',
       fetchImpl: f.seams.fetch, readToken: async () => f.upgrader.token });
@@ -79,6 +89,18 @@ test('fleet node contract: the package clients against the migrations', async t 
     const door = await ownerReviewDoor(f.seams.fetch, env, f.repository, hex('b', 40), null, null, { delays: [] });
     assert.ok(['granted', 'pending'].includes(door.kind), JSON.stringify(door));
     assert.equal(door.resource, `repo:${f.repository}/${hex('b', 40)}`);
+  });
+
+  // The hosted identity door lists this read (20261206090000_ci_hosted_identity_v1.sql:177), so the package names it and the
+  // coverage gate holds the contract to calling it: the same shared transport (cluedRpc) the admission script sends its calls
+  // with, the node's own read-only Binding token, only the scope in the body.
+  await t.test('active work claims read (clued-work-admission cluedRpc)', async () => {
+    const env = { CLUED_SUPABASE_URL: f.url, CLUED_SUPABASE_PUBLISHABLE_KEY: f.key, CLUED_CONTEXT_READ_TOKEN: f.node.token };
+    const reply = await cluedRpc(f.seams.fetch, env, null, 'clued_work_claims_active_v1', { scope: 'global' });
+    assert.equal(reply.status, 200, JSON.stringify(reply.body));
+    assert.equal(reply.body.status, 'ok');
+    assert.equal(reply.body.scope, 'global');
+    assert.ok(Array.isArray(reply.body.active_work_claims), JSON.stringify(reply.body.active_work_claims));
   });
 
   await t.test('merge train writer (clued-merge-train-native)', async () => {
