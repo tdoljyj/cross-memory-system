@@ -1346,6 +1346,25 @@ test('托管执行者 T3：两个项目各有一行托管执行者，登记不�
   assert.ok(![...result.nodes, ...result.excludedNodes].some(row => row.node === 'hosted-train-executor'), JSON.stringify(result));
 });
 
+test('c8e981aa：登记快照的节点行带常驻是否上报过和持有包代号，快照令牌不随它们变', async t => {
+  const { d, holder, standby, source27, report, sealPair, pkg } = await arrivalFleet(t);
+  await sealPair();
+  const fresh = await d.addNode('never-reported');
+  await d.db.admin.query('delete from clued_private.ci_node_liveness_v1 where node_id=$1', [fresh.id]);
+  const candidate = { version: 'g000028', repository: repo, scope: 'global', commit: sha('commit g000028').slice(0, 40),
+    sourceSha256: d.source, archiveSha256: sha('g000028'), requestSha256: sha('requestg000028'), kitSha256: sha('kit') };
+  const registry = () => dbValue(d.db.admin, 'select clued_private.fleet_delivery_registry_v1($1) v', [candidate]);
+  const rowOf = (doc, node) => doc.nodes.find(row => row.id === node.id);
+  const before = await registry();
+  assert.equal(rowOf(before, holder).residentSeen, true, JSON.stringify(rowOf(before, holder)));
+  assert.equal(rowOf(before, holder).packageVersion, (await pkg(holder)).version);
+  assert.deepEqual([rowOf(before, fresh).residentSeen, rowOf(before, fresh).packageVersion], [false, null]);
+  await report(standby, source27, 27, 'STANDBY');
+  const after = await registry();
+  assert.equal(rowOf(after, standby).packageVersion, 'g000027', JSON.stringify(await pkg(standby)));
+  assert.equal(after.snapshotToken, before.snapshotToken, '持有包变了，快照令牌不该变');
+});
+
 test('共享列车签名开批和落地由真实当班授权，检查完成后后备仍可救场，主线读回才摘牌', async t => {
   const d = await sharedTrainFixture(t);
   const {admin,user} = d.db;
