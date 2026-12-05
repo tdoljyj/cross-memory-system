@@ -3463,12 +3463,13 @@ function Invoke-Stage {
     }
   } catch {
     $f = Get-StageFailure $Stage $_.Exception
+    # The formal path reports which inventory items failed, not only the debug round (task 98440358).
+    $inventoryFailures = Get-Key $context 'debugInventoryFailures'
+    if ($inventoryFailures) { $f.inventoryFailures = $inventoryFailures.ToArray() }
     if ($DebugBase) {
       $f.message = Protect-FleetDebugText $f.message
       $f.error = Get-FleetDebugErrorDetails $_
       $f.step = if (Get-Key $context 'debugStep') { $context.debugStep } else { 'host' }
-      $inventoryFailures = Get-Key $context 'debugInventoryFailures'
-      if ($inventoryFailures) { $f.inventoryFailures = $inventoryFailures.ToArray() }
     }
     Add-ResultLine $out (ConvertTo-JsonLine $f -Progress); $status = $f.status; $verdict = $f
   } finally {
