@@ -11,6 +11,7 @@ import {
 import { delegatedOAuthEnabled, handleDelegatedOAuth, type DelegatedOAuthEnv } from "./delegated-oauth";
 import { createPdfExtractorCheckGate, PDF_EXTRACTOR_CHECK_PATH } from "./storage-read-pdf-client";
 import { runScheduledTasks } from "./scheduled-registry";
+import { OWNER_NOTIFY_WAKE_PATH, runOwnerNotifyScheduled, wakeOwnerNotify } from "./owner-notify";
 import { routeStorageOrigin, routeWebOrigin } from "./web-origin-routing.mjs";
 import { selectOAuthOrigin, OAuthOriginConfigurationError } from "./oauth-origin.mjs";
 
@@ -82,6 +83,14 @@ const legacyWorker = {
 
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    // 库里的触发器在请求开出（提交）时向这里发一个空的 POST：当场推，不等下一拍。
+    // 入口不鉴权：被刷最多多做几次只读的待通知查询，不会多推、错推（同一次请求只送达一次）。
+    const wake = new URL(request.url);
+    if (wake.pathname === OWNER_NOTIFY_WAKE_PATH) {
+      if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+      ctx.waitUntil(wakeOwnerNotify(env));
+      return new Response(null, { status: 202, headers: { "cache-control": "no-store" } });
+    }
     const storageResponse = routeStorageOrigin(request, env);
     if (storageResponse) return storageResponse;
     try {
@@ -99,6 +108,8 @@ const worker = {
     return legacyWorker.fetch(request, env, ctx);
   },
   scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+    // 唯一的 cron 是 */10：库里开出请求时由触发器当场唤醒（POST /api/owner-notify/wake），这一拍是重试兜底。
+    ctx.waitUntil(runOwnerNotifyScheduled(env));
     return runScheduledTasks(env, ctx);
   },
   async queue(batch: { readonly messages: readonly StorageJobQueueMessage[] }, env: Env) {
