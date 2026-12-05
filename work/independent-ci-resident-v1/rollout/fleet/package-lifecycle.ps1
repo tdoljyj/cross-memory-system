@@ -335,11 +335,14 @@ function Get-FleetConnectionExchangeInputs {
   }
 }
 
+# The wait between two polls of a renewal the Owner has not approved yet: one line, so a test records the interval instead of
+# waiting it (the same seam as Wait-FleetNodeRpcRetry).
+function Wait-FleetConnectionExchangeRetry([int]$Seconds) { Start-Sleep -Seconds $Seconds }
+
 # The installed CI connection no longer works. Ask the server for its successor once, as LocalSystem, through the broker's own
-# renewal transaction (signed by the node identity key, proved by the old token). Returns $null when the files may now hold a
-# new connection or when this process may not try (not elevated); otherwise the code that stopped it. While the Owner's
-# approval is pending the request id is printed once and the same request is asked again at the server's interval; a different
-# request id ends the wait.
+# renewal transaction (signed by the node identity key, proved by the old token), then wait out the Owner's approval in
+# Wait-FleetConnectionExchange. Returns $null when the files may now hold a new connection or when this process may not try (not
+# elevated); otherwise the code that stopped it.
 function Invoke-FleetConnectionExchange([string]$controller) {
   $elevated = (New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -367,9 +370,25 @@ function Invoke-FleetConnectionExchange([string]$controller) {
     & $compiler /nologo /noconfig /target:exe /optimize+ ("/out:" + $exe) @("/reference:$($fw)System.dll", "/reference:$($fw)System.Core.dll",
       "/reference:$($fw)System.ServiceProcess.dll", "/reference:$($fw)System.Web.Extensions.dll") $inputs['broker'] $inputs['scm'] $inputs['handshake'] $inputs['profile'] | Out-Null
     if ($LASTEXITCODE -ne 0) { return 'FLEET_CONNECTION_EXCHANGE_COMPILE_FAILED' }
-    $request = $null
+    # The confirm link shares the renewal endpoint's site: scheme and host of the contract's own endpoint, as the migration's
+    # confirm_path expects (/confirm/<request_id>).
+    $site = ''
+    try { $site = ([Uri][string](Get-Content -LiteralPath $contract -Raw -ErrorAction Stop | ConvertFrom-Json).endpoint).GetLeftPart([UriPartial]::Authority) } catch { $site = '' }
+    $ask = { Invoke-AsSystemOnce $exe @('--renew-ci-once', $controller, $contract) }
+    return (Wait-FleetConnectionExchange $ask $site)
+  } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# Poll for the successor while the Owner's approval is pending: the same request is asked again at the server's own interval
+# (pending_retry_seconds), a different request id ends the wait, and an approved one is answered by asking again (the server spends
+# the Grant then). The wait is one install progress step, so DESK reads what the install is waiting for, and the request's confirm
+# link is printed once with the request it belongs to. The judgement is the one the loop had inside Invoke-FleetConnectionExchange;
+# only the progress line and the link were added.
+function Wait-FleetConnectionExchange([scriptblock]$Ask, [string]$site) {
+  $request = $null
+  try {
     do {
-      $run = Invoke-AsSystemOnce $exe @('--renew-ci-once', $controller, $contract)
+      $run = & $Ask
       $code = 'FLEET_CONNECTION_EXCHANGE_UNREADABLE'; $grant = ''; $seconds = 0
       try {
         $answer = [string]$run.stdout | ConvertFrom-Json -ErrorAction Stop
@@ -381,11 +400,15 @@ function Invoke-FleetConnectionExchange([string]$controller) {
       if ([string]$code -cne 'RENEW_PENDING_APPROVAL' -or $seconds -lt 1 -or -not $grant -or ($request -and $grant -cne $request)) { return [string]$code }
       if (-not $request) {
         $request = $grant
-        Write-Host ('FLEET_CONNECTION_EXCHANGE_PENDING request=' + $grant + ' retry_seconds=' + $seconds)
+        Write-FleetLifecycleProgress 'connect' 'step-start' ('owner-approval-' + $grant)
+        $confirm = if ($site) { ' confirm=' + $site + '/confirm/' + $grant } else { '' }
+        Write-Host ('FLEET_CONNECTION_EXCHANGE_PENDING request=' + $grant + ' retry_seconds=' + $seconds + $confirm)
       }
-      Start-Sleep -Seconds $seconds
+      Wait-FleetConnectionExchangeRetry $seconds
     } while ($true)
-  } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+  } finally {
+    if ($request) { Write-FleetLifecycleProgress 'connect' 'step-end' ('owner-approval-' + $request) }
+  }
 }
 
 function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [string]$tool) {
