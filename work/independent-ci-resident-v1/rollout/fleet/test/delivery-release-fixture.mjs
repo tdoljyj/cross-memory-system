@@ -43,7 +43,9 @@ export async function releaseAssets(t, now, version = 'g000025', sourceFixture =
   let openQueued = false;
   const ghCommand = args => {
     if (args[0] === 'workflow') {
-      assert.deepEqual(args.slice(-4), ['-f', `fleet_version=${version}`, '-f', `fleet_request_sha256=${prepared.requestSha256}`]);
+      assert.deepEqual(args.slice(-6, -2), ['-f', `fleet_version=${version}`, '-f', `fleet_request_sha256=${prepared.requestSha256}`]);
+      assert.equal(args.at(-2), '-f');
+      assert.match(args.at(-1), /^fleet_dispatch_key=[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
       timeline.push('dispatch:open');
       assert.equal(openQueued, false);
       openQueued = true;

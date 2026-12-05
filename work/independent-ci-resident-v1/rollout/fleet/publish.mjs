@@ -93,7 +93,7 @@
 // Credentials come only from gh's own login: GH_TOKEN, GITHUB_TOKEN, GH_ENTERPRISE_TOKEN and GITHUB_ENTERPRISE_TOKEN are removed from
 // gh's environment, and nothing here reads, writes or prints a token.
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -101,12 +101,13 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleepFor } from 'node:timers/promises';
 import os from 'node:os';
-import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, statusReader } from './accept-door.mjs';
+import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, RELEASE_WORKFLOW, statusReader } from './accept-door.mjs';
 import { checkCandidateBytes, fetchCandidatePrerequisites, PREREQ_CACHE_ROOT, takeByDigest } from './candidate-preflight.mjs';
 import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, NODE_ENTRY_LIMIT_BEFORE_G37, sumsText } from './delivery-assets.mjs';
 import { deliverySubject } from './delivery-preflight.mjs';
 import { verifyDeliveryTree } from './delivery-reader.mjs';
 import { deliveryWorkflowClient } from './delivery-workflow.mjs';
+import { findRunByKey, GH_MAX_ATTEMPTS, isDispatchKey, refusedNow } from './gh-retry.mjs';
 import { RESIDENT } from './facts.mjs';
 import { DEFAULT_ROOT, readArchive, readKit, sourceHashOf, validateAcceptance } from './install.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from './release-migration-workflow.mjs';
@@ -280,7 +281,7 @@ function gh(ghCommand, args, timeout, release = false) {
     stderr: stderr.slice(-300), ...(release ? { retryDelay } : {}) };
 }
 
-const RELEASE_MAX_ATTEMPTS = 4;
+const RELEASE_MAX_ATTEMPTS = GH_MAX_ATTEMPTS;
 
 function releaseRetryDelay(stderr) {
   const status = Number(stderr?.match(/\b(?:HTTP(?:\/[\d.]+)?\s+|status(?: code)?[ :=]+)([1-5]\d{2})\b/i)?.[1]
@@ -896,7 +897,10 @@ async function beginDispatch(file, clock) {
     check(Number.isSafeInteger(prior) && prior > 0 && prior <= at, 'FLEET_DISPATCH_STATE_UNREADABLE');
     const runId = marker?.runId;
     check(runId === undefined || typeof runId === 'string' && OPEN_RUN_ID.test(runId), 'FLEET_DISPATCH_STATE_UNREADABLE');
-    return { at: prior, fresh: false, runId };
+    // 派出前先落盘的运行键（§4.2）：有键无运行号表示派出结果不明，续跑时按键查回。
+    const key = marker?.key;
+    check(key === undefined || isDispatchKey(key), 'FLEET_DISPATCH_STATE_UNREADABLE');
+    return { at: prior, fresh: false, runId, key };
   }
 }
 
@@ -920,7 +924,8 @@ async function priorOpenAttempt(directory, subject, epoch, clock) {
   catch { fail('FLEET_DISPATCH_STATE_UNREADABLE', dispatchId); }
   check(prior?.dispatchId === dispatchId && prior.repository === subject.repository && prior.version === subject.version && prior.requestSha256 === subject.requestSha256 &&
     prior.epoch === epoch && Number.isSafeInteger(prior.at) && prior.at > 0 && prior.at <= clock() &&
-    (prior.runId === undefined || (typeof prior.runId === 'string' && OPEN_RUN_ID.test(prior.runId))),
+    (prior.runId === undefined || (typeof prior.runId === 'string' && OPEN_RUN_ID.test(prior.runId))) &&
+    (prior.key === undefined || isDispatchKey(prior.key)),
   'FLEET_DISPATCH_STATE_UNREADABLE');
   return { prior, next };
 }
@@ -938,7 +943,9 @@ async function preflightStaged({ candidate, requestBytes, entryBytes, ghCommand,
     result = await workflow('preflight', candidate, { requestBytes: Buffer.from(requestBytes) }, { signal });
   } catch (error) {
     const reason = /^FLEET_DELIVERY_[A-Z_]+$/.test(error?.message ?? '') ? error.message : 'FLEET_REGISTRY_READ_UNAVAILABLE';
-    fail('FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate, reason });
+    // §4.4: the client's detail says which step, the exit code and the stderr tail, so one log line answers the question.
+    fail('FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate, reason,
+      ...(error?.detail !== undefined ? { detail: error.detail } : {}) });
   }
   check(result?.status === 'PASS' && clock() < until && !signal.aborted && freshDeliveryTime(result.observedAt, clock()) && HEX64.test(result.registrySha256 ?? ''),
     'FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate, reason: result?.reason ?? 'FLEET_PROJECTION_UNCONFIRMED',
@@ -1514,17 +1521,31 @@ export async function seal(options) {
         const subject = { repository: r.repository, version: r.version, requestSha256 };
         const { prior, next: marker } = stagedRelease ? await priorOpenAttempt(durable, subject, epoch, clock) : {};
         const mayRetry = prior?.runId && openRunFailed({ runGh: preflightGh, repository: r.repository, runId: prior.runId });
-        if (mayRetry || (stagedRelease && !prior)) {
+        // 派出结果不明（槽位有键、无运行号）：先按键查回（§4.2）。查到就认领这个运行号；查不到就当作没派出，允许重派。
+        const claimed = stagedRelease && prior && !prior.runId && isDispatchKey(prior.key)
+          ? findRunByKey({ runGh: preflightGh, repository: r.repository, workflow: RELEASE_WORKFLOW, key: prior.key }) : null;
+        const unresolved = Boolean(stagedRelease && prior && !prior.runId && isDispatchKey(prior.key) && claimed === null);
+        if (claimed && prior.dispatchId) {
+          await writeAtomic(path.join(durable, prior.dispatchId + '.json'), JSON.stringify({ ...prior, runId: claimed }));
+        }
+        if (mayRetry || (stagedRelease && (!prior || unresolved))) {
           const current = await readStatus(resource, { timeoutMs: remaining(preflightEnd) });
           const latest = readAnswer(current, { resource, requestSha256 });
           if (latest.kind !== a.kind || current.request_id !== status.request_id) continue;
         }
         openedAt = prior?.at ?? clock();
-        runId = prior?.runId;
+        runId = prior?.runId ?? claimed ?? undefined;
         dispatchId = prior?.dispatchId;
-        let dispatch = !prior || mayRetry;
+        let dispatch = !prior || mayRetry || unresolved;
         noRetry = true;
-        const state = { ...subject, epoch, at: clock(), dispatchId: marker && path.basename(marker, '.json') };
+        // 派出前先把运行键落进槽位：派出结果不明时，之后每次运行都按键查回，不再只能手删文件。
+        // 槽位里已有键、只是还没拿到运行号（unresolved）时用同一个键重派（§4.2 第 4 步）：这样下一次运行
+        // 仍能认出“其实已经建好”的那个运行，而不是在并发组里多排一个。
+        const dispatchKey = dispatch
+          ? (prior && !prior.runId && isDispatchKey(prior.key) ? prior.key : randomUUID())
+          : undefined;
+        const state = { ...subject, epoch, at: clock(), dispatchId: marker && path.basename(marker, '.json'),
+          ...(dispatchKey ? { key: dispatchKey } : {}) };
         if (dispatch && marker) {
           // Claim this slot before POST; a missing response leaves the slot unresolved.
           remaining(preflightEnd);
@@ -1537,14 +1558,16 @@ export async function seal(options) {
           runId = undefined;
           remaining(preflightEnd);
           try {
-            const opened = openRequest({ runGh: preflightGh, ...subject });
+            const opened = await openRequest({ runGh: preflightGh, sleep, now: clock, repository: subject.repository,
+              version: subject.version, requestSha256: subject.requestSha256, key: dispatchKey });
             if (opened.runId) {
               runId = opened.runId;
               if (marker) await writeAtomic(marker, JSON.stringify({ ...state, runId }));
             }
           } catch (e) {
             // An explicit refusal is final for this attempt. A lost response may still have queued the run.
-            const refused = e?.code === 'ACCEPT_DOOR_OPEN_FAILED' && /\bHTTP (401|403|404|422)\b/i.test(e.detail?.stderr ?? '');
+            // 403 只在措辞不是限流时才算明确拒绝（§4.1）：限流的 403 是“这次读失败”，槽位留着、下一次按键重派。
+            const refused = e?.code === 'ACCEPT_DOOR_OPEN_FAILED' && refusedNow(e.detail?.stderr);
             if (refused && marker) await fs.unlink(marker);
             if (refused || !['ACCEPT_DOOR_OPEN_FAILED', 'FLEET_ACCEPTANCE_DEADLINE'].includes(e?.code)) throw e;
             dispatchFailure = e.code;
@@ -1600,14 +1623,28 @@ export async function seal(options) {
       const confirmEnd = Math.min(sealEnd - CONFIRM_READBACK_MS, clock() + CONFIRM_WAIT_MS);
       const marker = stagedRelease ? path.join(durable, `confirm-${acceptanceSha256}`) : null;
       const dispatch = await beginDispatch(marker, clock);
-      let runId = dispatch.runId, terminalFailure = false, reason = 'FLEET_CONFIRM_DISPATCH_UNRESOLVED';
-      if (dispatch.fresh) {
+      let runId = dispatch.runId, key = dispatch.key, terminalFailure = false, reason = 'FLEET_CONFIRM_DISPATCH_UNRESOLVED';
+      // marker 有键无运行号：派出结果不明。先按键查回（§4.2）；查到就认领，查不到就当作没派出，重新派——不再只能手删 marker。
+      if (!dispatch.fresh && runId === undefined && isDispatchKey(key)) {
+        const claimed = findRunByKey({ runGh: preflightGh, repository: repo, workflow: RELEASE_WORKFLOW, key });
+        if (claimed) {
+          runId = claimed;
+          if (marker) await writeAtomic(marker, JSON.stringify({ at: dispatch.at, key, runId }));
+        }
+      }
+      const redispatch = dispatch.fresh || (runId === undefined && isDispatchKey(key));
+      if (redispatch) {
         try {
           const confirmed = await workflow(confirmEnd)('confirm', candidate, details, {
             signal: AbortSignal.timeout(remaining(confirmEnd)),
+            ...(isDispatchKey(key) ? { key } : {}),
+            onIntent: async intentKey => {
+              key = intentKey;
+              if (marker) await writeAtomic(marker, JSON.stringify({ at: dispatch.at, key: intentKey }));
+            },
             onDispatch: async id => {
               runId = id;
-              if (marker) await writeAtomic(marker, JSON.stringify({ at: dispatch.at, runId }));
+              if (marker) await writeAtomic(marker, JSON.stringify({ at: dispatch.at, key, runId }));
             },
           });
           check(confirmed?.status === 'sealed' && Object.entries(details).every(([key, value]) => confirmed[key] === value),

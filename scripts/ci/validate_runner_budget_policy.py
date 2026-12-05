@@ -419,7 +419,7 @@ LONG_TERM_HOSTED_JOBS = {
     # its structure pinned job by job by the publisher Source validator. The release job of this file stays legacy debt
     # (EXACT_SOURCE_CANDIDATE_SUCCESSORS); a job is either legacy debt or long-term hosted, never both.
     "clued-cloud-production-release.yml": {
-        "control_sha256": "96526ee26337b9971b707dab9fb0c5f0210806820b71bcbd5ae944e4e3c9f609",
+        "control_sha256": "ce9c9e48380902b32113d1d493e13b8340fdb3e6201aa8b5e1bc1c79a8e42ebd",
         "jobs": {
             "previous-interfaces": "7b43321b04a44a964c9ab039b7f64c6c2d643eb3bcbbc375184b251e97971b0c"
         }
@@ -501,13 +501,15 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # （was 9d98fff4… / 控制段不变 / f4a7b478…）。976a131c：回放步骤时限 15→30、作业 52→67，不再自设 12 分钟内部限时
  # （workflow was 97f13e98…，previous-interfaces was f23e8f0e…，release 作业不变）。previous-interfaces 不记为遗留债务（债务只减不增），登记在
  # LONG_TERM_HOSTED_JOBS。
+ # Task ff0d17f6：交付与发布链 gh 调用遇瞬时错误重试；工作流加 fleet_dispatch_key 输入、run-name、环境变量与 UUID 校验，
+ # 作业数与路由不变（was 22ab0c01… / 96526ee2… / aab2e7bd…，previous-interfaces 不变）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': '22ab0c019659f6b8f2648f795901f8d4b89278fe5ca70c1fd1bbed046868cd78',
+                                       'workflow_sha256': 'ab91f3c11c9dcca4c03c8b0393abffc72042c5bf19a17115c1b5ed8eeb4b34fb',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
-                                       'successor': {'control_sha256': '96526ee26337b9971b707dab9fb0c5f0210806820b71bcbd5ae944e4e3c9f609',
-                                                     'jobs': {'release': 'aab2e7bd2126fc3935895c25b8e6f3f7b2ce29f0af5ec3079fbaaef7571a265b'}}},
+                                       'successor': {'control_sha256': 'ce9c9e48380902b32113d1d493e13b8340fdb3e6201aa8b5e1bc1c79a8e42ebd',
+                                                     'jobs': {'release': 'f8449472ea908efe6ff7686ece3b3f556121eea2a00b71d0082738c811d48c36'}}},
  # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）：准入工作流加 id-token: write，托管作业凭 GitHub 身份证明
  # 调 Clued；只改权限，两个作业不变、作业数不增（control was 73dc1994…）。
  'clued-work-admission.yml': {'kind': 'legacy',

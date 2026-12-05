@@ -419,6 +419,18 @@ test('派发后运行先返回 404、再返回工作流名，完成绑定后 pre
   assert.deepEqual(w.effects, [['read'], ['tag']]);
 });
 
+// 任务 ff0d17f6（PLAN-delivery-workflow-gh-transient-20261205 §4.1、§7 末行）：长轮询中途一次读到非零，不是整环拒——读没有副作用，
+// 下一拍再读；明确拒绝（主体变更）仍立即停。
+test('长轮询中途一次读失败，下一拍再读而不整环拒', async t => {
+  const w = await fixture(t, { applied: files, readRun: (run, read, reply) => read === 1
+    ? reply({ ...run, status: 'in_progress', conclusion: null })
+    : read === 2 ? { status: 1, stderr: 'unexpected EOF' } : reply(run) });
+  assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.deepEqual(w.runReads, [1, 1, 1]);
+  assert.deepEqual(w.pauses, [5000, 5000]);
+  assert.deepEqual(w.effects, [['read'], ['tag']]);
+});
+
 test('运行一旦绑定，下一次发现主体变更就立即拒绝', async t => {
   const w = await fixture(t, { applied: files, readRun: (run, read, reply) => read === 1
     ? reply({ ...run, status: 'in_progress', conclusion: null })
