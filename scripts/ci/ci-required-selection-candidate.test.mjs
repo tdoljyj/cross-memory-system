@@ -103,7 +103,7 @@ os.availableParallelism = () => 8;`;
   assert.deepEqual(shards.sort(), files.toSorted());
 });
 
-test('a suite the pull request adds runs whole in ci-suites-windows; the Linux select step does not read it yet (PR L)', (t) => {
+test('a suite the pull request adds runs whole on both platforms: the Linux select step reads the candidate table too (PR L)', (t) => {
   const trusted = path.join(ROOT, 'scripts/ci/ci-required-selection.mjs');
   // A job's workspace: the candidate at candidate/, the selector called with the workflow's own arguments from there.
   const workspace = mkdtempSync(path.join(os.tmpdir(), 'ci-candidate-workspace-'));
@@ -112,15 +112,15 @@ test('a suite the pull request adds runs whole in ci-suites-windows; the Linux s
     'scripts/ci/brand-new/a.test.mjs': passing('new suite a'), 'scripts/ci/brand-new/b.test.mjs': failing('new suite b') },
   path.join(workspace, 'candidate'));
 
-  // Linux (clued-required-tests.yml, ci-suites): the select step, called as the workflow calls it.
+  // Linux (clued-required-tests.yml, ci-suites): the select step, called as the workflow calls it. PR L: it passes
+  // --root candidate, so it reads the candidate's suite table and a suite the pull request adds runs on Linux as well.
+  assert.deepEqual(LINUX_SELECT(), ['--check', 'ci-suites', '--root', 'candidate'],
+    'the Linux select step must read the candidate suite table: node "$selector" --check ci-suites --root candidate');
   const output = path.join(workspace, 'github-output');
   const checked = cli(trusted, LINUX_SELECT(), { GITHUB_OUTPUT: output }, workspace);
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   const suites = JSON.parse(/^suites=(.*)$/m.exec(readFileSync(output, 'utf8'))[1]);
-  // Known gap (FABLE-new-suite-run-points-20261121 §1): the Linux select step passes no --root, so it reads no candidate
-  // suite table and a suite the pull request adds does not run on Linux. PR L adds --root candidate to that line; then this
-  // assertion fails: turn it into the selected one below (includes 'brand-new', after the trusted suites).
-  assert.equal(suites.includes('brand-new'), false, `PR L landed? the Linux select step now selects the new suite: ${suites.join(' ')}`);
+  assert.equal(suites.at(-1), 'brand-new', `the new suite is selected after the trusted ones: ${suites.join(' ')}`);
 
   // Windows (clued-required-tests-windows.yml, ci-suites-windows): --run-selected with the workflow's arguments selects as
   // selectWithCandidate does (its main calls exactly that), then runs each selected suite as --run does.
