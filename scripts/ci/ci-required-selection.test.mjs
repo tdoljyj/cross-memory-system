@@ -2159,7 +2159,7 @@ function workflowJobs(text) {
       return { text: step, name: /^name: (.+)/.exec(step)?.[1] ?? null, id: /(?:^|\n) {8}id: (\S+)/.exec(step)?.[1] ?? null,
         condition: /(?:^|\n) {8}if: (.+)/.exec(step)?.[1] ?? null, run };
     });
-    jobs.push({ name: parts[i], platform: labels.includes('Windows') ? 'win32' : 'linux', text: job, steps });
+    jobs.push({ name: parts[i], platform: labels.includes('Windows') ? 'win32' : (!placed && runsOn.includes('${{') ? 'both' : 'linux'), text: job, steps });
   }
   return jobs;
 }
@@ -2170,7 +2170,7 @@ function workflowJobs(text) {
 // boarding form below; the step that selects reads what the run reads. Missing on affected-part-windows, fleet-contract failed
 // to import embedded-postgres (run 47414219037, job 145325871604); the same on the targeted hosted job (run 47420834398).
 // This is the one place the rule is decided; hosted-required.test.mjs holds no copy of it.
-const PLAN_DRIVEN_RUN = / --run(?:-files)? "?\$[A-Za-z_{]/;
+const PLAN_DRIVEN_RUN = / --run(?:-files)?(?:\s+|=)["'(@]*\$/;
 const planDriven = (step) => PLAN_DRIVEN_RUN.test(step.run ?? '');
 const PLAN_APP_DEPS_STEP = 'Install the application dependencies the affected suites need';
 const PLAN_APP_DEPS_RUN = [
@@ -2224,16 +2224,18 @@ function planAppDependencyFindings(where, job, apps, needing) {
   if (install > run) findings.push(`${where}: "${PLAN_APP_DEPS_STEP}" does not come before the step that runs the suites`);
   return findings;
 }
+// A runs-on that is an expression other than a placed route (${{ matrix.os }}) can land on either platform: both are held.
+const runsOnPlatform = (id, job) => (job.platform === 'both' ? suitePlatforms(id).length > 0 : suitePlatforms(id).includes(job.platform));
 function appDependencyFindings(file, text) {
   const findings = [];
   for (const job of workflowJobs(text)) {
     const suites = new Set();
     for (const [, check] of job.text.matchAll(/ --(?:check|run-selected) ([a-z][a-z-]*)\b/g)) {
-      for (const id of Object.keys(SUITES[check] ?? {})) if (suitePlatforms(id).includes(job.platform)) suites.add(id);
+      for (const id of Object.keys(SUITES[check] ?? {})) if (runsOnPlatform(id, job)) suites.add(id);
     }
     for (const [, id] of job.text.matchAll(/ --run ([a-z][a-z-]*)\b/g)) if (SUITE_COMMANDS[id]) suites.add(id);
     const planned = job.steps.some(planDriven);
-    if (planned) for (const id of Object.keys(SUITE_COMMANDS)) if (suitePlatforms(id).includes(job.platform)) suites.add(id);
+    if (planned) for (const id of Object.keys(SUITE_COMMANDS)) if (runsOnPlatform(id, job)) suites.add(id);
     const apps = selection.appDependencies([...suites]);
     if (apps.length === 0) continue;
     const where = `${file} ${job.name}`;
@@ -2367,6 +2369,23 @@ test('a job that takes its suite from a variable is held to the same application
   assert.ok(targeted.includes(reads));
   assert.deepEqual(msgs(targeted.replace(reads, reads.replace('inputs.suite', 'inputs.base'))),
     ['the step that selects (select) reads SUITE=${{ inputs.base }}, the step that runs does not read it']);
+});
+
+// Review of 242c07a6: a runs-on that is an expression other than a placed route lands on either platform, and the value of
+// --run/--run-files is a variable however it is written.
+const exprJob = (runsOn, run) => ['name: expr', 'on:', '  pull_request:', 'jobs:', '  part:', '    runs-on: ' + runsOn, '    steps:',
+  '      - name: Run', '        run: ' + run, ''].join('\n');
+const exprMsgs = (runsOn, run) => appDependencyFindings('t.yml', exprJob(runsOn, run)).map((finding) => finding.split(': ').slice(1).join(': '));
+const noStep = (suites) => [`can run ${suites}, which need apps/clued-cloud, and has no step "${PLAN_APP_DEPS_STEP}"`];
+test('runs-on an expression that is not a placed route is held to the suites of both platforms', () => {
+  assert.deepEqual(exprMsgs('${{ matrix.os }}', 'node scripts/ci/ci-required-selection.mjs --run "$suite" --root .'), noStep('pinned-registries, fleet-contract'));
+});
+test('a PowerShell sub-expression suite name is a variable', () => {
+  assert.deepEqual(exprMsgs('windows-2025', '& node scripts/ci/ci-required-selection.mjs --run "$($row.suite)" --root .'), noStep('fleet-contract'));
+});
+test('--run=$s and two spaces before the suite are variables', () => {
+  assert.deepEqual(exprMsgs('windows-2025', 'node scripts/ci/ci-required-selection.mjs --run=$s --root .'), noStep('fleet-contract'));
+  assert.deepEqual(exprMsgs('windows-2025', 'node scripts/ci/ci-required-selection.mjs --run  $s --root .'), noStep('fleet-contract'));
 });
 
 // The execution proof requires every registered step of a required primary to succeed (clued-gated-proof.mjs); only
