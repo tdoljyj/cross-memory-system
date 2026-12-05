@@ -38,16 +38,6 @@ import { companionSelfPull } from './fleet-self-pull.mjs';
 import { resolveCompanionWslClient } from './wsl-client.mjs';
 import { POOL_ALERT_EVERY_MS, PoolAlert, poolAlertDir, validatePoolAlertConfig } from './pool-alert.mjs';
 
-// The PR page status and the notifications look at the executor's status once a minute (resident quota redesign
-// phase 1, item 7). The poller looks for new PR heads every 15 seconds in a lane of its own (f79929d9; it was once a minute in
-// the advisory lane, Decision 1b99e7e4, and five minutes before): its two reads are conditional (poller.mjs), so an unchanged
-// minute costs eight 304s, which GitHub does not count against the REST rate limit. The ruleset backstop stays at five minutes.
-export const REPORT_EVERY_MS = 60_000;
-export const POLL_EVERY_MS = 15_000;
-// The poll lane's read of status.json (the run queue's generation, the parked batches) waits at most this long; a read not
-// done by then is "generation unknown" for this pass (poller.mjs#pass), and the next pass waits on that same read again.
-export const POLL_STATUS_READ_MS = 5_000;
-export const BACKSTOP_EVERY_MS = 5 * 60_000;
 // The upgrade mailbox lane looks for requests this often (the upgrader polls its answers once a second; the shortest deadline is 60 s).
 export const UPGRADE_LANE_EVERY_MS = 5_000;
 // The node heartbeat's lane interval (companion-heartbeat.mjs; main merged the production beat onto heartbeat.start(), which
@@ -197,8 +187,8 @@ export function startLoopDelay({ clock = () => Math.round(performance.timeOrigin
 }
 
 // One lane of the companion: its own Runner, its own loop. The companion's actions (the mailbox: bundles, workspaces,
-// Linux archives and quiescence proofs, the relay pump), the poller and the advisory work (PR page status, notifications,
-// retention) run in lanes of their own (independent review of the quota redesign phase 1, M1; f79929d9 for the poller). A child
+// Linux archives and quiescence proofs, the relay pump) and the advisory work (the renewal key check, the retention
+// notifier, the old-bundle prune) run in lanes of their own (independent review of the quota redesign phase 1, M1). A child
 // keeps only its own lane busy, and a slow GitHub can never make a mailbox request expire: the service's proofs (for example
 // linux-quiescence) are answered while the advisory lane waits. A child that outlives its limit is ended by the job host with its whole job
 // (DESIGN §24), so the lane is busy again only while a job host itself has not ended.
@@ -208,95 +198,8 @@ export async function lane({ runner, work, sleep: wait = sleep, everyMs = 2_000,
     await wait(everyMs);
   }
 }
-// The value of a promise, or null when it is not settled within ms (or rejects). schedule/cancel: the timers (tests: fake ones).
-export function within(promise, ms, { schedule = setTimeout, cancel = clearTimeout } = {}) {
-  let timer = null;
-  const late = new Promise(resolve => { timer = schedule(() => resolve(null), ms); });
-  return Promise.race([Promise.resolve(promise).catch(() => null), late]).finally(() => cancel(timer));
-}
-
-// The poller, the poll lane and the advisory lane as main() runs them (lane above), from the parts main() builds. Exported so that
-// the tests run the very poller and lanes main() runs. The poll lane (f79929d9) has its own Runner, pollRunner, and the Poller is
-// built here on it (every gh read of the poll runs there): a retention notice, a bundle retention, a backstop or a PR page pass that
-// does not return, or an advisory child that never ended, delays only the advisory lane, never finding a new PR head. The PR page
-// and the re-run lane use poller.lastPass; the report signature uses the last known held heads. -> { poller, lanes }
-// writeTrigger(v): the inbox drop box; readStatus(): the executor's status board; pruneOldBundles(), backstop(): one bundle retention
-// and one ruleset backstop pass.
-// One pass of the poll lane (f79929d9): the executor's status board read (at most POLL_STATUS_READ_MS, never a second read on top of
-// an outstanding one), the PR pass on it, then one sleeping batch observed (poller.parkedPass, the rows of that read). Exported so the
-// train's property test runs the very pass main() runs (task bd07449b r2). -> { work(): one pass, status(): what the last pass's status
-// read gave (null: not read within POLL_STATUS_READ_MS, or unreadable), signaturePulls(): the last known held heads }
-export function pollLane({ poller, readStatus, schedule = setTimeout, cancel = clearTimeout }) {
-  let statusRead = null; // the status read while it is outstanding
-  let passStatus = null;
-  let signaturePulls = [];
-  return {
-    status: () => passStatus,
-    signaturePulls: () => signaturePulls,
-    work: async () => {
-      // The run queue's generation (phase 2): a queue that started over gets every open PR proposed again.
-      statusRead ??= Promise.resolve().then(readStatus).catch(() => null).finally(() => { statusRead = null; });
-      const status = passStatus = await within(statusRead, POLL_STATUS_READ_MS, { schedule, cancel });
-      try {
-        await poller.pass({ generation: status?.queue?.generation ?? null });
-      } catch {
-        return;
-      }
-      signaturePulls = heldPullsAfterPoll(signaturePulls, poller.lastPass?.pulls);
-      try { await poller.parkedPass(status?.pending ?? []); } catch { /* next pass */ }
-    },
-  };
-}
-
-export function advisoryLanes({ advisory, pollRunner, repo, ghExe, writeTrigger, clock = Date.now, readStatus, renewKeyCheck, retentionNotifier,
-  pruneOldBundles, backstop, reporter, heartbeat, queueReporter, schedule = setTimeout, cancel = clearTimeout }) {
-  let lastReport = 0, lastBackstop = 0, lastSignature = null, lastStatusRead = 0, lastBundlePrune = 0;
-  let poll = null; // the poll lane (pollLane): its pass's status read is what the landing port reads
-  // bc982192: the batch route the service stamps a batch born now with (its status board's train.batchRoute, executor.mjs#batchRoute:
-  // the train on, stage 10's effective route push and no scan required from this App) proposes a head behind main on its merge
-  // base; no such field, or a status not read, is github-merge (status.mjs#pollerLandingOf). From the pass's own read (f79929d9
-  // round 2): poller.pass reads status.json no second time, so a stalled read holds it up at most POLL_STATUS_READ_MS.
-  // A `hints` key an older companion.json still carries (the removed hosted relay, DESIGN §76) is never read.
-  const poller = new Poller({ repo, ghExe, run: (a, o) => pollRunner.run(a, o), clock, writeTrigger,
-    landing: async () => pollerLandingOf(poll.status()) });
-  poll = pollLane({ poller, readStatus, schedule, cancel });
-  return { poller, lanes: [
-    { runner: pollRunner, everyMs: POLL_EVERY_MS, work: poll.work },
-    { runner: advisory, work: async () => {
-      await heartbeat?.handoverStep();
-      await renewKeyCheck();
-      try { await retentionNotifier.step(); } catch { /* advisory; retry without marking an undelivered notice */ }
-      // The bundle retention (companion.mjs#pruneBundles): bundles of ended batches, at start and every hour.
-      if (Date.now() - lastBundlePrune > BUNDLE_PRUNE_EVERY_MS) { lastBundlePrune = Date.now(); await pruneOldBundles(); }
-      // The ruleset backstop (phase 2 step 3c-1, DESIGN §22.3): main's rules every five minutes, as before the 60-second poll.
-      if (Date.now() - lastBackstop > BACKSTOP_EVERY_MS) {
-        lastBackstop = Date.now();
-        try { await backstop(); } catch { /* next time */ }
-      }
-      // Generation 10 (DESIGN 53.5): status.json is read at most every REPORT_MIN_GAP_MS; the PR page is posted every minute as before,
-      // and also at once when the executor's visible status or the poller's set of held heads changes. reporter.pass still writes
-      // only what changed, within its own bounds.
-      if (Date.now() - lastReport > REPORT_MIN_GAP_MS && Date.now() - lastStatusRead > REPORT_MIN_GAP_MS) {
-        lastStatusRead = Date.now();
-        let status = null, statusError = false;
-        try { status = await readStatus(); } catch { statusError = true; }
-        const signature = statusSignature(status, poll.signaturePulls());
-        if (reportDue({ now: Date.now(), lastReport, lastSignature, signature, everyMs: REPORT_EVERY_MS })) {
-          lastReport = Date.now();
-          lastSignature = signature;
-          try { await reporter.pass({ pulls: poller.lastPass?.pulls ?? [], drafts: poller.lastPass?.drafts ?? [], status, statusError }); } catch { /* advisory: the next minute tries again */ }
-        }
-      }
-    } },
-    // The node heartbeat is not a lane any more (main runs it on heartbeat.start(), startCloudHeartbeat below): only the queue
-    // report (the merge queue page's node queue view) rides here, with no Runner of its own (it sends from this process).
-    ...(queueReporter ? [{ everyMs: QUEUE_REPORT_LANE_EVERY_MS, work: async () => {
-      let status = null;
-      try { status = await readStatus(); } catch { /* queueStall reports an unreadable status */ }
-      await queueReporter.step({ status, pulls: poller.lastPass?.pulls ?? [] });
-    } }] : []),
-  ] };
-}
+// The poll lane, the advisory lane and the report bookkeeping that went with the PR page (PR-A, plan S8 癸′-2 2.1) are gone:
+// pollLane/advisoryLanes built a Poller on a pollRunner and posted the PR page once a minute. main() runs neither.
 const exists = async p => { try { await fs.access(p); return true; } catch { return false; } };
 // A record the companion reads for itself (a challenge's deadline, DESIGN §25.4), bounded like a bridge record.
 const readText = async p => { const b = await fs.readFile(p); check(b.length <= 1_400_000, 'COMPANION_READ_BOUND'); return b.toString('utf8'); };
@@ -455,7 +358,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   check(await exists(jobHost), 'COMPANION_JOB_HOST_REQUIRED');
   const runner = new Runner({ env: { ...process.env }, jobHost }); // the Owner's own environment: gh/git credential helpers live here
   const advisory = new Runner({ env: { ...process.env }, jobHost }); // the advisory lane's own (see lane)
-  const pollRunner = new Runner({ env: { ...process.env }, jobHost }); // the poll lane's own (advisoryLanes)
+  // The poll lane's own Runner went with the poll lane (PR-A).
   // DESIGN §34: the upgrade mailbox lane's own (a 20-minute Linux stage never holds up the resident's mailbox or the advisory work).
   const upgradeRunner = new Runner({ env: { ...process.env }, jobHost });
   await probeJobHost(runner);

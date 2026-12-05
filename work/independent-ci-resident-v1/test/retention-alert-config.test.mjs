@@ -11,7 +11,7 @@ import { pruneSpool } from '../src/retention.mjs';
 import { pruneArchivedGenerations } from '../src/generation-retention.mjs';
 import { RetentionNotifier } from '../src/retention-notify.mjs';
 import { ReceiptChain } from '../src/receipts.mjs';
-import { LocalStore } from '../src/pr-status.mjs';
+import { NotifiedStore } from '../src/companion-main.mjs';
 import { main as generationTool } from '../tools/retention-generations.mjs';
 
 const DAY = 86_400_000;
@@ -50,8 +50,8 @@ test('real receipt chain reaches the normal queue through read-only companion an
   const storeFile = path.join(root, 'owner', 'notifications.json');
   const ports = { receipts: new ReceiptChain(path.join(root, 'receipts'), clock), clock,
     notify: queueNotify(new NotifyQueue({ dir, clock })) };
-  await new RetentionNotifier({ ...ports, store: await LocalStore.open(storeFile, clock) }).step();
-  await new RetentionNotifier({ ...ports, store: await LocalStore.open(storeFile, clock) }).step();
+  await new RetentionNotifier({ ...ports, store: await NotifiedStore.open(storeFile) }).step();
+  await new RetentionNotifier({ ...ports, store: await NotifiedStore.open(storeFile) }).step();
   assert.equal((await fs.readdir(dir)).length, 1);
   assert.equal((await receipts.latest(['archive-retention-alert'], 8)).length, 1, 'companion wrote no service receipt');
 });
@@ -137,7 +137,7 @@ test('notifier passes alerts and size reminders and retries a failed queue write
   const root = await tempRoot(t), clock = () => START, receipts = await ReceiptChain.open(path.join(root, 'receipts'), clock);
   await receipts.append('disk-space-reminder', { drive: 'D:', freeBytes: 2 * 1024 ** 3 });
   await receipts.append('archive-retention-reminder', { totalBytes: 60 * 1024 ** 3 });
-  const store = await LocalStore.open(path.join(root, 'notifications.json'), clock), messages = [];
+  const store = await NotifiedStore.open(path.join(root, 'notifications.json')), messages = [];
   let fail = true;
   const notifier = new RetentionNotifier({ receipts, store, clock, notify: async (key, title, body) => {
     if (fail) throw new Error('queue unavailable'); messages.push({ key, body });

@@ -4,11 +4,12 @@
   AST and run against fake earlier states in the NEW scratch directory given by the caller.
   - only resident-uninstalled-* states, only the fixed record shapes, each file read once and listed with its SHA-256;
   - a link anywhere refuses before anything is written;
-  - the manifest it writes is exactly what the resident's backfill (src/executed-heads.mjs) reads: node runs the real
-    backfill over it and finds the published head.
-  powershell -NoProfile -ExecutionPolicy Bypass -File test-install-carry.ps1 -Scratch <new empty directory> [-Node <node.exe>]
+  - PR-A (task 53326f79, plan S8 癸′-2 2.1): the resident reader of that manifest (src/executed-heads.mjs) went with the old
+    road, so this check imports no resident module. What it verifies is the carried data itself: the manifest's sources, every
+    listed file's path, byte count and SHA-256 in state\backfill\<n>\, and the executed-head keys taken from the directory names.
+  powershell -NoProfile -ExecutionPolicy Bypass -File test-install-carry.ps1 -Scratch <new empty directory>
 #>
-param([Parameter(Mandatory)][string]$Scratch, [string]$Node = 'node')
+param([Parameter(Mandatory)][string]$Scratch, [string]$Node = 'node')  # -Node kept for the callers' argument line; nothing runs node now
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 if (Test-Path -LiteralPath $Scratch) { if (@(Get-ChildItem -LiteralPath $Scratch -Force).Count) { throw 'EMPTY_SCRATCH_REQUIRED' } } else { [void][IO.Directory]::CreateDirectory($Scratch) }
@@ -32,12 +33,11 @@ function Put([string]$path, [string]$text) { [void][IO.Directory]::CreateDirecto
 $repo = 'tdoljyj/cross-memory-system'
 $head = 'a' * 40; $other = 'b' * 40
 $key = '1' * 64; $hk = '2' * 64; $key2 = '3' * 64; $hk2 = '4' * 64
-$third = 'e' * 40; $dirOnly = '6' * 32
-# The real executed-head keys (src/executed-heads.mjs#executedHeadKey) of the two heads with executed-heads records.
-$module = ([Uri](Join-Path (Split-Path -Parent $here) 'src\executed-heads.mjs')).AbsoluteUri
-$keyOf = { param([string]$sha) (& $Node --input-type=module -e ("import { executedHeadKey } from '" + $module + "'; console.log(executedHeadKey({ repo: 'tdoljyj/cross-memory-system', headSha: '" + $sha + "' }))") | Out-String).Trim() }
-$ek = & $keyOf $head; $ek3 = & $keyOf $third
-Yes ($ek -cmatch '^[0-9a-f]{32}$' -and $ek3 -cmatch '^[0-9a-f]{32}$' -and $ek -cne $ek3) 'real-executed-head-keys'
+# The executed-heads directory keys: 32 lower-case hex (src/executed-heads.mjs#executedHeadKey computed them). The carry-forward
+# copies those directories as they are, so fixed keys stand in for the removed module.
+$ek = '5' * 32; $ek3 = '6' * 32
+$dirOnly = '7' * 32
+Yes ($ek -cmatch '^[0-9a-f]{32}$' -and $ek3 -cmatch '^[0-9a-f]{32}$' -and $dirOnly -cmatch '^[0-9a-f]{32}$') 'executed-head-keys-are-32-hex'
 $subject = '"subject":{"attempt":1,"baseSha":"' + ('c' * 40) + '","headSha":"' + $head + '","pr":884,"repo":"' + $repo + '","sourceManifestSha256":"' + ('d' * 64) + '"}'
 $subject2 = $subject.Replace($head, $other).Replace('"pr":884', '"pr":885')
 
@@ -102,19 +102,6 @@ foreach ($s in @($back.sources)) {
 }
 $threw = $null; try { $null = Copy-CarryForward $plan $newState } catch { $threw = $_.Exception.Message }
 Yes ($null -ne $threw) 'create-only-never-overwrites'
-
-# The resident's real backfill over exactly this manifest.
-$script = Join-Path $Scratch 'backfill.mjs'
-Put $script ("import path from 'node:path';`nimport { ExecutedHeads } from '" + $module + "';`n" +
-  "const [state, manifestFile] = process.argv.slice(2);`n" +
-  "const e = await ExecutedHeads.open(state, Date.now, { manifestFile, carriedRoot: path.join(state, 'backfill') });`n" +
-  "const m = await e.backfill();`n" +
-  "console.log(JSON.stringify({ published: m.published, unreadable: m.unreadable, head: await e.published({ repo: '" + $repo + "', headSha: '" + $head + "' }), third: await e.published({ repo: '" + $repo + "', headSha: '" + $third + "' }), other: await e.published({ repo: '" + $repo + "', headSha: '" + $other + "' }) }));")
-$out = & $Node $script $newState $manifestFile | Out-String
-Yes ($LASTEXITCODE -eq 0) ('node-backfill:' + $out)
-$r = $out | ConvertFrom-Json
-# published: head (ledger and record), third (its empty record's key), the key without a record; unreadable: the two empty files
-Yes ($r.published -eq 3 -and $r.unreadable -eq 2 -and $r.head -eq $true -and $r.third -eq $true -and $r.other -eq $false) ('backfill-reads-the-manifest:' + $out.Trim())
 
 # A link anywhere in an earlier state refuses before anything is written.
 $linked = Join-Path $Scratch 'linked'
