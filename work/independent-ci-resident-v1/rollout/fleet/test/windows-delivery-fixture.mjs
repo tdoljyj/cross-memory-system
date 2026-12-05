@@ -28,13 +28,10 @@ export async function checkWindowsBoundary(t, w, acceptance, checked, now) {
   const dir = await tempDir(t, 'fleet-win-');
   const from = path.join(dir, 'release'), script = path.join(dir, 'check.ps1');
   await fs.mkdir(from);
-  // 按发布文档的下载模式筛选 bootstrap 的安装资产。
-  const deliveryNames = new Set(['SHA256SUMS', w.acceptanceName,
-    ...['tar', 'release.json', 'bootstrap.ps1', 'prereq-manifest.json'].map(suffix => `${w.tag}.${suffix}`)]);
-  for (const { name } of w.assets()) {
-    if (deliveryNames.has(name) || name.startsWith(`${w.tag}.first-install`) || /^role-image-.*\.tar\.gz$/.test(name)) {
-      await fs.writeFile(path.join(from, name), w.asset(name));
-    }
+  // 整包下载：Release 上的资产全部放进交付目录；bootstrap 只看两份校验单列的文件，其余不看。
+  for (const { name } of w.assets()) await fs.writeFile(path.join(from, name), w.asset(name));
+  for (const extra of [`${w.tag}.acceptance-request.json`, `${w.tag}.candidate.SHA256SUMS`, 'notes.txt']) {
+    if (!w.assets().some(({ name }) => name === extra)) await fs.writeFile(path.join(from, extra), 'not read by bootstrap\n');
   }
   if (!w.assets().some(({ name }) => name === w.acceptanceName)) {
     await fs.writeFile(path.join(from, w.acceptanceName), acceptanceBytes(acceptance));
