@@ -11,6 +11,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { INTAKE_PAUSE_UNCONFIRMED_MAX_MS, PAUSE_CONTRACT } from '../src/executor.mjs';
+import { NODE_RESOURCE_HOLDER } from '../src/host-capacity.mjs';
 import { POLICY_CONTRACT_V8, TRAIN_DEFAULTS } from '../src/policy.mjs';
 import { StatusBoard, parseStatus } from '../src/status.mjs';
 import { describe as prPage } from '../src/pr-status.mjs';
@@ -632,6 +633,7 @@ test('review minor 4: a state that stays unreadable shows a hold on the status, 
   f.advance(1);
   assert.equal((await f.exec.tick()).state, 'HALTED');
   assert.equal((await f.ledger.halted()).value.code, 'INTAKE_PAUSE_STATE_UNAVAILABLE');
+  assert.equal(board.snapshot().executor.state, 'HALTED', 'the status publishes the same HALT');
   assert.equal((await receiptTypes(f)).filter(x => x === 'intake-pause-unconfirmed').length, 1);
   assert.equal(f.engine.calls.length, 0);
   assert.throws(() => validateIntakeRequest({ ...intakePauseRequest({ reason: 'r' }), holder: 'unconfirmed' }), { code: 'INTAKE_REQUEST_REFUSED' }, 'a reserved name');
@@ -663,6 +665,9 @@ test('the command line: --minutes takes 1 to 120 whole minutes; the request goes
   assert.deepEqual([v.contract, v.holder, v.minutes], [INTAKE_PAUSE_CONTRACT, 'owner', 45]);
   for (const m of ['1.5', '121', '0', 'x']) assert.deepEqual(await run('request-intake-pause', '--root', root, '--reason', 'r', '--minutes', m), { code: 1, out: { status: 'REFUSED', code: 'INTAKE_REQUEST_REFUSED' } }, m);
   assert.equal((await run('request-intake-resume', '--root', root, '--reason', 'done', '--holder', 'owner')).out.status, 'INTAKE_RESUME_REQUESTED');
+  for (const command of ['request-intake-pause', 'request-intake-resume'])
+    assert.deepEqual(await run(command, '--root', root, '--reason', 'r', '--holder', NODE_RESOURCE_HOLDER),
+      { code: 1, out: { status: 'REFUSED', code: 'INTAKE_REQUEST_REFUSED' } });
   assert.equal((await run('request-intake-pause', '--root', root, '--reason', 'legacy', '--holder', 'dual-active')).code, 0);
   assert.equal((await run('request-intake-resume', '--root', root, '--reason', 'legacy', '--holder', 'dual-active')).code, 0);
   await fs.mkdir(path.join(root, 'config'));

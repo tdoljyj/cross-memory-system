@@ -139,7 +139,7 @@ import { EXECUTION_RETRY_STAGES, RELAY_TRAIN_FRONT_LOCAL, STAGE2_RETRY_KEEPS_ABA
 import { HEAVY_ROLES, RELAY_STAGE, ROLE_STAGES, trainSettings, trainSweepMode, trainLandingMode, trainProtocolVersion } from './policy.mjs';
 import { PROBE_REQUEST_CONTRACT, RESIDENT_REQUEST_CONTRACTS, REQUEST_MAX_AGE_MS, validateResidentRequest } from './resident-requests.mjs';
 import { ALERT_RECEIPT } from './retention.mjs';
-import { NODE_RESOURCE_HOLDER } from './host-capacity.mjs';
+import { NODE_RESOURCE_HOLDER, RESOURCE_ONLY_SOURCE, isResourceGuardHold } from './host-capacity.mjs';
 import { stageHeadScans } from './head-scans.mjs';
 import { HEAD_MOVED, PR_CLOSED, PR_DRAFT, PR_DRAFT_HELD, prCandidate } from './pr-candidate.mjs';
 import { CODE, HEX40, HEX64, ResidentError, check, digest, exactKeys, parseBoundedJson, sha256 } from './canonical.mjs';
@@ -1849,6 +1849,7 @@ export class ResidentExecutor {
     try { await this.intakeRefresh(); } catch { return null; }
     let next;
     try {
+      check(typeof v.holder === 'string' && v.holder !== NODE_RESOURCE_HOLDER, 'INTAKE_REQUEST_REFUSED');
       check(v.holder !== RETIRED_DUAL_ACTIVE_HOLDER || trainProtocolVersion(this.policy.train) !== 2, 'INTAKE_HOLDER_RETIRED');
       next = this.intakePause.apply(v, requestSha256, this.clock());
     } catch (error) {
@@ -1873,6 +1874,7 @@ export class ResidentExecutor {
   // ci-admission to this node) all say it; a batch in flight goes on; never HALT. A reading that fails leaves the hold as it is
   // (it runs out by itself) and raises one alert a day in the retention notice channel: the guard failing can only do nothing.
   async nodeResourceRefresh() {
+    this.resourceSampleAt = null;
     if (typeof this.nodeStatus !== 'function') return null;
     let s = null;
     try { s = await this.nodeStatus(); } catch { s = null; }
@@ -1885,9 +1887,26 @@ export class ResidentExecutor {
       return null;
     }
     try {
-      return await this.ownIntakeHold(NODE_RESOURCE_HOLDER, s.red, { minutes: NODE_RESOURCE_HOLD_MINUTES, renewBelowMs: NODE_RESOURCE_RENEW_BELOW_MS,
+      const result = await this.ownIntakeHold(NODE_RESOURCE_HOLDER, s.red, { minutes: NODE_RESOURCE_HOLD_MINUTES, renewBelowMs: NODE_RESOURCE_RENEW_BELOW_MS,
         reason: CODE.test(s.reason ?? '') ? s.reason : 'NODE_RESOURCE_RED', liftReason: 'NODE_RESOURCE_RECOVERED' });
+      if (s.red) this.resourceSampleAt = this.clock();
+      return result;
     } catch { return null; }
+  }
+
+  resourceHandoverProof(intake) {
+    const now = this.clock();
+    // 状态板只从已确认的暂停状态提取资源交班证据。
+    const canReadHolds = trainProtocolVersion(this.policy.train) === 1 && intake && this.intakeTroubleSince == null &&
+      this.resourceSampleAt != null && now >= this.resourceSampleAt && this.versionState?.view?.upgrade?.state !== 'WAITING_DRAIN';
+    const holds = canReadHolds ? this.intakePause?.active(now) : null;
+    if (holds?.length !== 1 || !isResourceGuardHold(holds[0])) {
+      this.resourceEpisode = null;
+      return intake;
+    }
+    this.resourceEpisode ??= randomBytes(16).toString('hex');
+    return { ...intake, resource: { source: RESOURCE_ONLY_SOURCE, episode: this.resourceEpisode,
+      observedAt: new Date(this.resourceSampleAt).toISOString(), safe: false } };
   }
 
   async intakeGate() {
@@ -1939,6 +1958,17 @@ export class ResidentExecutor {
       result = this.currentScheduleResult(result);
       this.reportNode();
       const state = ['IDLE', 'RUNNING', 'WAITING', 'PARKED', 'DEFERRED', 'HALTED', 'PAUSED', 'BACKFILL_PENDING', 'COMPLETED', 'FAILED_CLEAN', 'NOT_ADMITTED', 'NOT_EXECUTED', 'IGNORED'].includes(result?.state) ? result.state : 'IDLE';
+      const pause = this.resourceHandoverProof(halt || paused ? null : intake.intakePause);
+      if (pause?.resource && this.recoveredThisTick && this.trainRuns && !this.betweenBatchesRunning &&
+          !['RUNNING', 'WAITING', 'PARKED', 'BACKFILL_PENDING', 'HALTED', 'PAUSED'].includes(state)) {
+        try {
+          if ((await this.ledger.open()).length === 0 && !this.trainLast?.landing?.error) {
+            const quiet = await this.engine.windowsQuiescence(null);
+            pause.resource.safe = quiet.windowsTreeZero === true && quiet.serviceOriginalStopped === true;
+          }
+        } catch { /* a safe point needs positive evidence */ }
+      }
+      if (pause?.resource) intake.intakePause = pause;
       this.report(s => {
         s.setState(halt ? 'HALTED' : state, halt ? (halt.value?.code ?? null) : (result?.reason ?? result?.failureCode ?? null));
         s.update({ halt: halt ? { code: CODE.test(halt.value?.code ?? '') ? halt.value.code : 'HALT_RECORD_UNREADABLE', at: halt.value?.at ?? null } : null, paused: !!paused, ...intake, train: this.trainStatus() });
@@ -2059,6 +2089,8 @@ export class ResidentExecutor {
     try { await this.intakeRefresh(); } catch { return null; }
     const p = this.intakePause, now = this.clock();
     const hold = p.active(now).find(h => h.holder === holder) ?? null;
+    // 旧状态里的同名持有者来源不明，保留其原到期时间。
+    if (holder === NODE_RESOURCE_HOLDER && hold && !isResourceGuardHold(hold)) return null;
     const word = { holder, requestedAt: new Date(now).toISOString(), nonce: randomBytes(8).toString('hex') };
     let request;
     if (on) {
@@ -2069,7 +2101,7 @@ export class ResidentExecutor {
       request = { contract: INTAKE_RESUME_CONTRACT, ...word, reason: liftReason };
     }
     const requestSha256 = digest(request);
-    const next = p.apply(request, requestSha256, now);
+    const next = p.apply(request, holder === NODE_RESOURCE_HOLDER ? null : requestSha256, now);
     try { await p.save(next.data); } catch (error) { await this.intakeTrouble(error, 'write'); return null; }
     this.intakeTroubleSince = null;
     const { kind, ...facts } = next.result;
@@ -2135,6 +2167,11 @@ export class ResidentExecutor {
     await this.versionsRefresh();
     // The disk/memory guard's hold (holder node-resource), before anything is scheduled.
     await this.nodeResourceRefresh();
+    // 排空过程中也上报暂停来源。只有完成一拍后的现场可确认安全点。
+    if (this.resourceEpisode || this.resourceSampleAt !== null) {
+      const intake = this.intakeTroubleSince == null ? this.intakePause?.view(this.clock()) : (await this.intakeTrouble(null)).view;
+      this.reportLatch({ intakePause: this.resourceHandoverProof(intake ?? null) });
+    }
     // The run queue follows the ledger for any row a crash or an earlier tick left marked running (a view: also while
     // halted, so the status shows what the ledger says).
     try { await this.reconcileQueue(); } catch { /* the next tick */ }

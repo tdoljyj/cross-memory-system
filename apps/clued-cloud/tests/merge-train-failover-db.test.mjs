@@ -731,6 +731,99 @@ test('ci-admission automatic failover (§41.6a): heartbeat, Owner settings, watc
       await s.close();
     });
 
+    const resourceReport = async (over = {}) => {
+      const now = (await admin.query('select clock_timestamp() now')).rows[0].now;
+      return { ...HOLDER, state: 'INTAKE_PAUSED', intake_paused_until: new Date(+now + 30 * 60_000).toISOString(),
+        resource_hold: { source: 'node_resource_only', episode: 'a'.repeat(32), observed_at: now.toISOString(), safe: true, ...over } };
+    };
+
+    await t.test('纯资源停收满五分钟才换班，无合格后备时发出可投递的告警', async () => {
+      for (const hasTarget of [true, false]) {
+        const s = await account(`resource-${hasTarget}`, ['a', 'b']);
+        await s.members(['a', 'b']);
+        await s.switch(true);
+        const report = async () => {
+          assert.equal((await s.beat('a', await resourceReport())).resource_handover, true);
+          if (hasTarget) await s.beat('b');
+        };
+        await report();
+        await s.ago(4);
+        await report();
+        await s.ago(59 / 60);
+        assert.equal((await s.tick()).outcome, 'holder_alive');
+        await s.ago(1 / 60);
+        const o = await s.tick();
+        assert.deepEqual([o.outcome, o.trigger], [hasTarget ? 'handed_over' : 'no_target', 'node_resource_only']);
+        if (hasTarget) {
+          assert.equal(target(o, s), 'b');
+          assert.equal(await s.admits('a'), false);
+          assert.equal(+new Date(o.effective_at) - +new Date(o.at), 5 * 60_000);
+          await s.beat('a', HOLDER);
+          await s.tick();
+          assert.deepEqual(await s.holders(), ['b'], '资源恢复不自动交回');
+        } else {
+          assert.equal((await s.receipt_(o.alert_receipt_id)).metadata.receipt_kind, 'CI_ADMISSION_FAILOVER_NO_TARGET');
+          assert.equal((await s.tick()).alert_receipt_id, null);
+          const alerts = (await s.beat('a', await resourceReport())).resource_handover_alerts;
+          assert.deepEqual(alerts.map(a => [a.receipt_id, a.reason]), [[o.alert_receipt_id, 'no_target']]);
+          assert.ok(Number.isFinite(Date.parse(alerts[0].next_check_at)));
+          assert.deepEqual((await s.beat('b')).resource_handover_alerts, [], '告警只发给报告停收的节点');
+          assert.equal(target(await s.tick(), s), 'b', '后备恢复后下一拍继续评估');
+        }
+      }
+    });
+
+    await t.test('Owner、升级、并存、来源不明、过期和乱序心跳不能复用已累计的资源停收', async () => {
+      for (const kind of ['owner', 'upgrade', 'mixed', 'legacy', 'recovered', 'stale']) {
+        const s = await account(`resource-blocked-${kind}`, ['a', 'b']);
+        await s.members(['a', 'b']);
+        await s.switch(true);
+        await s.beat('a', await resourceReport());
+        await s.ago(4);
+        const blocked = await resourceReport();
+        delete blocked.resource_hold.source;
+        delete blocked.resource_hold.episode;
+        delete blocked.resource_hold.safe;
+        if (kind === 'owner' || kind === 'recovered') {
+          blocked.state = kind === 'owner' ? 'PAUSED' : 'NORMAL';
+          delete blocked.intake_paused_until;
+        }
+        if (kind === 'legacy') delete blocked.resource_hold;
+        if (kind === 'stale') blocked.snapshot_age_seconds = 301;
+        await s.beat('a', blocked);
+        if (kind === 'owner') {
+          const late = await resourceReport({ observed_at: new Date(Date.parse(blocked.resource_hold.observed_at) - 1000).toISOString() });
+          await s.beat('a', late);
+          assert.equal((await s.node('a')).readable_state, 'PAUSED');
+        }
+        await s.beat('b');
+        await s.ago(1);
+        assert.equal((await s.tick()).outcome, 'holder_alive', kind);
+        assert.deepEqual(await s.holders(), ['a'], kind);
+        assert.equal((await s.node('a')).resource_since, null, kind);
+      }
+    });
+
+    await t.test('资源停收的安全点未确认时告警，随后由并行看门狗恰好移交一次', async () => {
+      const s = await account('resource-wait-safe', ['a', 'b']);
+      await s.members(['a', 'b']);
+      await s.switch(true);
+      await s.beat('a', await resourceReport({ safe: false }));
+      await s.ago(4);
+      await s.beat('a', await resourceReport({ safe: false }));
+      await s.beat('b');
+      await s.ago(1);
+      const o = await s.tick();
+      assert.deepEqual([o.outcome, o.reason], ['withheld', 'safe_point_unconfirmed']);
+      assert.equal((await s.receipt_(o.alert_receipt_id)).metadata.receipt_kind, 'CI_ADMISSION_FAILOVER_WITHHELD');
+      assert.equal((await s.tick()).alert_receipt_id, null);
+      await s.beat('a', await resourceReport());
+      const other = await connect();
+      const results = await Promise.all([s.tick(), s.tick(other)]);
+      assert.equal(results.filter(r => r.outcome === 'handed_over').length, 1);
+      assert.deepEqual(await s.holders(), ['b']);
+    });
+
     await t.test('a HALTED holder is handed out after halted_minutes, heartbeats coming or not (migration 20261116100000)', async () => {
       // 2026-11-14: TURING held ci-admission, HALTed and went on sending healthy heartbeats (service running,
       // snapshot fresh). Neither kind of lost contact applied and a HALTED holder was never handed out: no CI for ~3 hours.
