@@ -701,13 +701,12 @@ test('舰队交付 DB 回放文件不注册会被跳过的平台和本地资产�
 });
 
 // Task 976a131c PR-2: the release preflight's Windows replay job replays the previous generation's node contract
-// (previousContractCheck), no longer the previous package's two DB test files (previousInterfaceCheck, kept until the cleanup PR).
+// (previousContractCheck), no longer the previous package's two DB test files.
 test('发布预检回放默认走上一代节点契约（previousContractCheck）', async () => {
   const { PREFLIGHT_REPLAY } = await import('../../../scripts/ci/clued-fleet-accept.mjs');
-  const { previousContractCheck, previousInterfaceCheck } = await import('../../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs');
+  const { previousContractCheck } = await import('../../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs');
   assert.equal(typeof previousContractCheck, 'function');
   assert.equal(PREFLIGHT_REPLAY, previousContractCheck);
-  assert.notEqual(PREFLIGHT_REPLAY, previousInterfaceCheck);
 });
 
 test('预检运行回放上一封存包并按同次运行落表，确认只带迁移摘要交封存事务按键查', async t => {
