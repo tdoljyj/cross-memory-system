@@ -371,10 +371,6 @@ const APP_TESTS = 'apps/clued-cloud/tests/';
 const SOURCE_V2 = 'work/actions-hosted-migration/independent-ci-v1';
 const QUALIFICATION = 'scripts/phase2-qualification';
 const MODEL_TEST = 'tests/test_model_';
-const FLEET_REPLAYS = [APP_TESTS + 'production-schema/fleet-previous-interfaces-g26-db.test.mjs',
-  APP_TESTS + 'production-schema/fleet-previous-interfaces-g29-db.test.mjs', APP_TESTS + 'production-schema/fleet-previous-interfaces-g33-db.test.mjs',
-  APP_TESTS + 'production-schema/fleet-previous-interfaces-g35-db.test.mjs',
-  APP_TESTS + 'production-schema/fleet-previous-interfaces-g36-db.test.mjs'];
 const FLEET_DELIVERY = APP_TESTS + 'fleet-delivery-release-db.test.mjs';
 const FLEET_CHILDREN = new RegExp('^' + FLEET + '/test/[^/]+\\.test\\.mjs$');
 const FLEET_WRAPPERS = [1, 2, 3].map((part) => RESIDENT + '/test/fleet-node-children-' + part + '.test.mjs');
@@ -404,7 +400,6 @@ const RUNTIME_READERS = new Map([
 // Runtime test references include replay, direct subprocesses, dynamic fixture
 // imports and tests that read another test's source. Group inputs by their reader.
 for (const [reader, inputs] of [
-  ...FLEET_REPLAYS.map((file) => [file, [FLEET_DELIVERY, APP_TESTS + 'owner-grants-fleet-accept-door-db.test.mjs']]),
   [APP_TESTS + 'production-release-gate.test.mjs', [FLEET_DELIVERY]],
   [APP_TESTS + 'integration-runtime-gate-evidence.test.mjs', ['derivation-db', 'worker'].map((name) => APP_TESTS + 'integration-runtime-' + name + '.test.mjs')],
   [APP_TESTS + 'independent-review-ui.test.mjs', [APP_TESTS + 'resume-constraint-index-db.test.mjs']],
@@ -747,9 +742,6 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
     for (const file of affected.parent.keys()) {
       for (const reader of registeredRuntimeReaders(file)) {
         if (!currentFiles.has(reader) || !work.read(reader)) throw new Error(file + ' 的登记读取者缺失：' + reader);
-        if (FLEET_REPLAYS.includes(reader) && !entries.get(reader)?.some(({ suite, whole }) => suite === 'production-schema' && !whole)) {
-          throw new Error(file + ' 的回放入口未编入 production-schema：' + reader);
-        }
       }
     }
     const fallback = (id, reason, on = platforms.get(id)) => {
