@@ -379,11 +379,12 @@ const TARGET_CRON = 'scripts/ci/check-cron-budget.test.mjs';
 const TARGET_BUDGET = 'scripts/ci/ci-required-selection-budget.test.mjs';
 const TARGET_LOCALS = 'scripts/ci/local-verify.test.mjs';
 const TARGET_DELIVERY = 'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs';
-// 每代一个文件（G3），装箱才好把它们分到不同分片。夹具按代打标：g26、g29、g33、g35。
+// 每代一个文件（G3），装箱才好把它们分到不同分片。夹具按代打标：g26、g29、g33、g35、g36。
 const TARGET_REPLAYS = ['apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g26-db.test.mjs',
   'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g29-db.test.mjs',
   'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g33-db.test.mjs',
-  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g35-db.test.mjs'];
+  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g35-db.test.mjs',
+  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g36-db.test.mjs'];
 const replayMark = (file) => /(g\d+)-db\.test\.mjs$/.exec(file)[1];
 const TARGET_DB_CONTROL = 'apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs';
 const RUNTIME_READER = 'scripts/ci/runtime/reader.test.mjs';
@@ -447,9 +448,9 @@ test('定向 #1400：纯点名、实际改动都补选上一代接口回放', as
   const start = slotFixture(t);
   const marker = (name) => `console.log('REPLAY_FIXTURE:${name}');\n`;
   for (const [name, named, change, fail, onlyNamed, expected] of [
-    ['纯点名回放失败', TARGET_DELIVERY, false, true, false, ['delivery', 'g26', 'g29', 'g33', 'g35']],
-    ['纯点名回放通过', TARGET_DELIVERY, false, false, false, ['delivery', 'g26', 'g29', 'g33', 'g35']],
-    ['实际改动补选回放', TARGET_DB_CONTROL, true, false, false, ['control', 'delivery', 'g26', 'g29', 'g33', 'g35']],
+    ['纯点名回放失败', TARGET_DELIVERY, false, true, false, ['delivery', 'g26', 'g29', 'g33', 'g35', 'g36']],
+    ['纯点名回放通过', TARGET_DELIVERY, false, false, false, ['delivery', 'g26', 'g29', 'g33', 'g35', 'g36']],
+    ['实际改动补选回放', TARGET_DB_CONTROL, true, false, false, ['control', 'delivery', 'g26', 'g29', 'g33', 'g35', 'g36']],
     ['仅点名避免递归', TARGET_DELIVERY, true, true, true, ['delivery']],
   ]) {
     await t.test(name, async () => {
@@ -2027,6 +2028,7 @@ test('a migration selects the production-schema check; ordinary documentation se
     'tests/production-schema/fleet-previous-interfaces-g29-db.test.mjs',
     'tests/production-schema/fleet-previous-interfaces-g33-db.test.mjs',
     'tests/production-schema/fleet-previous-interfaces-g35-db.test.mjs',
+    'tests/production-schema/fleet-previous-interfaces-g36-db.test.mjs',
     'tests/ci-node-binding-rebind-db.test.mjs',
     'tests/ci-connection-self-db.test.mjs', 'tests/binding-role-single-reader-db.test.mjs',
     'tests/integration-runtime-derivation-db.test.mjs', 'tests/db-security-hygiene-db.test.mjs',

@@ -1102,6 +1102,51 @@ Case 'self-pull: the Owner entry binds the pending decision and claims the opera
     [IO.Directory]::Delete($FleetDeliveryRoot, $true)
   }
 }
+# efe16194 T7: a hold-after-install the node's last install left (the reason of its current receipt's installed version) is stale:
+# the Owner entry returns the delivery; any other pause (the Owner's, an older version's hold, an own-version hold whose receipt is not
+# the current one: current.json and pending name another receipt hash) is still FLEET_REINSTALL_PAUSED.
+Case 'self-pull: the Owner entry passes the node''s own hold-after-install and refuses any other pause' {
+  . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1')
+  $fixtureNow = [DateTimeOffset]::Parse('2026-12-05T01:00:00Z')
+  Set-Item -LiteralPath Function:Get-FleetReinstallDelivery -Value (New-FleetClockFixture 'Get-FleetReinstallDelivery')
+  $FleetDeliveryRoot = Join-Path $env:TEMP ('clued-install-hold-' + [Guid]::NewGuid().ToString('N'))
+  $FleetResidentRoot = Join-Path $FleetDeliveryRoot 'resident'
+  $operator = 'S-1-5-21-1-2-3-1001'
+  $operation = 'a1000000-0000-4000-8000-000000000002'
+  try {
+    foreach ($d in @('upgrade', 'install', 'state')) { [void][IO.Directory]::CreateDirectory((Join-Path $FleetResidentRoot $d)) }
+    $receipt = [Text.Encoding]::UTF8.GetBytes('{"installedPackage":{"version":"g000036"}}')
+    [IO.File]::WriteAllBytes((Join-Path $FleetResidentRoot 'install\install-receipt.json'), $receipt)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $receiptSha = ([BitConverter]::ToString($sha.ComputeHash($receipt))).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+    $fp = @{ repository='fixture/repo'; version='g000037'; grant_id='g'; receipt_id='r'; accepted_at=$fixtureNow.ToString('o')
+      request_sha256='a'*64; archive_sha256='b'*64; acceptance_sha256='c'*64 }
+    $pending = @{ contract='clued.independent-ci.fleet-reinstall/1'; nodeId='n'; bindingId='b'; bindingGeneration=3
+      installGeneration=5; installReceiptSha256=$receiptSha; operationId=$operation; operatorSid=$operator; targetFingerprint=$fp
+      requestSha256=$fp.request_sha256; expiresAt=$fixtureNow.AddMinutes(5).ToString('o'); onDuty=$false; hasPeer=$false }
+    $pointTo = { param([string]$hash)
+      $pending.installReceiptSha256 = $hash
+      [IO.File]::WriteAllText((Join-Path $FleetDeliveryRoot 'pending.json'), ($pending | ConvertTo-Json -Depth 8 -Compress))
+      [IO.File]::WriteAllText((Join-Path $FleetResidentRoot 'upgrade\current.json'), ('{"generation":5,"installReceiptSha256":"' + $hash + '"}')) }
+    & $pointTo $receiptSha
+    [IO.File]::WriteAllText((Join-Path $FleetResidentRoot 'upgrade\status.json'), '{"op":null}')
+    $pausedFile = Join-Path $FleetResidentRoot 'state\PAUSED.json'
+    $hold = { param([string]$reason)
+      [IO.File]::WriteAllText($pausedFile, ('{"source":{"reason":"' + $reason + '","requestSha256":"' + ('f' * 64) + '"},"at":"2026-12-04T14:34:00.000Z"}')) }
+    & $hold 'owner-maintenance'
+    Throws { Get-FleetReinstallDelivery $operator $operation } 'FLEET_REINSTALL_PAUSED' 'install-hold:owner-pause-refused'
+    & $hold 'fleet-node-reinstall-g000035-hold-after-install'
+    Throws { Get-FleetReinstallDelivery $operator $operation } 'FLEET_REINSTALL_PAUSED' 'install-hold:older-hold-refused'
+    & $hold 'fleet-node-reinstall-g000036-hold-after-install'
+    & $pointTo ('d' * 64)
+    Throws { Get-FleetReinstallDelivery $operator $operation } 'FLEET_REINSTALL_PAUSED' 'install-hold:stale-receipt-refused'
+    & $pointTo $receiptSha
+    $delivery = try { Get-FleetReinstallDelivery $operator $operation } catch { $_.Exception.Message }
+    Yes ($null -ne $delivery -and $delivery -isnot [string] -and $delivery.operationId -ceq $operation) ('install-hold:own-hold-returns-pending (got: ' + $delivery + ')')
+  } finally {
+    [IO.Directory]::Delete($FleetDeliveryRoot, $true)
+  }
+}
 Case 'self-pull: live one-shot launch gate' {
   $launch = $functions['Invoke-Elevated']
   $gate = $launch.IndexOf('Assert-FleetReinstallLaunchPermit')

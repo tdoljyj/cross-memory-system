@@ -15,6 +15,8 @@ import { createMergeTrainNativeWriter } from '../../../scripts/ci/clued-merge-tr
 import { qualifyDelivery } from '../../../scripts/ci/clued-fleet-accept.mjs';
 import { acceptResourceOf, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { fleetDeliveryPreflight } from '../../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
+import { main as acceptMain, SEAL_SEALED } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept.mjs';
+import { REQUEST_CONTRACT } from '../../../work/independent-ci-resident-v1/src/fleet-acceptance.mjs';
 import { firstInstallCheck } from '../../../work/independent-ci-resident-v1/rollout/fleet/install.mjs';
 import { DEFAULT_REPO, seal } from '../../../work/independent-ci-resident-v1/rollout/fleet/publish.mjs';
 import { missingMigrations, readbackSql, releaseRequirements, requirementsDigest, INTERFACES_LABEL, SNAPSHOT_LABEL } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
@@ -1569,6 +1571,93 @@ test('到位规则 6：撤销预演按节点已装的包，全员在本包时提
   assert.match(await preview(), /全部.*此包.*列车继续.*新包修复/);
 });
 
+// 托管执行者在节点表里占的那一行（任务 51ef72f2）。到位夹具的 legacy 当班用的就是夹具主连接，真实入口
+// （hosted_train_command 的 role_probe）会在同项目同连接上撞 ci_node_binding_live_v1，故照 20261130150000_train_executor_v1.sql
+// 托管入口登记时的原样插这两行（节点行、执行者行），连接另起一条。
+async function seedHostedExecutor(d, projectId) {
+  const { admin, user } = d.db;
+  const binding = await dbValue(admin, `insert into public.clued_agent_bindings
+    (user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic','hosted train executor',$2,
+      array['context:read'],array['*']) returning id v`, [user, sha('hosted train executor ' + projectId)]);
+  return dbValue(admin, `with r as (select clued_private.ci_receipt_v1($1::uuid,$2::uuid,'ci_train_executor_registered',$2::uuid::text,
+        jsonb_build_object('binding_id',$3::uuid)) id),
+      m as (select encode(sha256(convert_to('hosted-train-executor:'||$2::uuid::text,'utf8')),'hex') mark),
+      n as (insert into clued_private.ci_nodes_v1(user_id,project_id,binding_id,name,profile,profile_sha256,identity_public_jwk,
+          encryption_public_jwk,identity_fingerprint,encryption_fingerprint,state,publisher_approved,hardening_observed,
+          registration_digest,idempotency_key,receipt_id)
+        select $1::uuid,$2::uuid,$3::uuid,'hosted-train-executor','{}'::jsonb,encode(sha256(convert_to('{}','utf8')),'hex'),
+          '{"kty":"hosted"}'::jsonb,'{"kty":"hosted"}'::jsonb,m.mark,m.mark,'pending',true,true,m.mark,'hosted-train-executor',r.id
+        from r,m returning node_id,receipt_id)
+    insert into clued_private.ci_train_executor_v1(user_id,project_id,node_id,receipt_id)
+      select $1::uuid,$2::uuid,node_id,receipt_id from n returning node_id v`, [user, projectId, binding]);
+}
+
+test('托管执行者 T1：节点包上节点名单不含托管执行者，两台真节点到位即 ROLLOUT_DONE', async t => {
+  const { d, holder, standby, source27, report } = await arrivalFleet(t);
+  const version = 'g000027';
+  const requestBytes = Buffer.from(JSON.stringify({ contract: REQUEST_CONTRACT, version, archive_sha256: sha(version),
+    commit: d.sha('source'), repository: repo, ciSourceManifestSha256: source27, firstInstallKitSha256: sha('kit'),
+    fleetRefs: { sourceAcceptanceRef: d.uuid(), hostQualificationRef: d.uuid(), ownerAuthorizationRef: d.uuid(),
+      publisherQualificationRef: d.uuid(), ownerPackageAcceptanceRef: d.uuid(), formalRoles: [] },
+    deliveryAssetsSha256: sha('delivery assets ' + version) }));
+  await seedSealedPackage(d.db, 25, sha('uninstalled-g25'));
+  const current = await seedSealedPackage(d.db, 27, source27, { commit: d.sha('source'), requestSha256: sha(requestBytes) });
+  assert.match(current.acceptanceSha256, /^[0-9a-f]{64}$/);
+  await report(holder, source27, 27, 'ACTIVE');
+  await report(standby, source27, 27, 'STANDBY');
+  const work = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-accept-executor-'));
+  t.after(() => removeTestDirectory(work));
+  const root = path.join(work, 'root');
+  await fs.mkdir(path.join(root, 'record'), { recursive: true });
+  await fs.writeFile(path.join(root, 'record', 'acceptance.json'), JSON.stringify({ node: { nodeName: 'g23-holder' } }));
+  const request = path.join(work, `fleet-node-${version}.acceptance-request.json`);
+  await fs.writeFile(request, requestBytes);
+  const rollout = async () => {
+    const at = (await dbValue(d.db.admin, 'select clock_timestamp() v')).getTime();
+    return acceptMain(['run', '--request', request, '--work', path.join(work, 'run')], { now: () => at, root,
+      seal: async () => ({ status: SEAL_SEALED, acceptanceSha256: current.acceptanceSha256, acceptance: null }),
+      readStatus: resource => dbValue(d.anon, 'select public.clued_fleet_accept_status_v1($1) v', [resource]) });
+  };
+  // 夹具自证：没有托管执行者时两台真节点已在封存目标上。
+  const before = await rollout();
+  assert.equal(before.status, 'ROLLOUT_DONE', JSON.stringify(before));
+  assert.deepEqual(before.nodes, ['g23-holder', 'g23-standby']);
+  await seedHostedExecutor(d, d.db.project);
+  const result = await rollout();
+  assert.equal(result.status, 'ROLLOUT_DONE', '托管执行者那一行被算进了节点包上节点名单：' + JSON.stringify(result));
+  assert.deepEqual(result.nodes, ['g23-holder', 'g23-standby']);
+});
+
+test('托管执行者 T2：撤销预演不因托管执行者那一行而漏掉“全部在此包”提示', async t => {
+  const { d, holder, standby, source27, report, sealPair, preview, markFailover, reserveStandby } = await arrivalFleet(t);
+  const { current } = await sealPair();
+  await markFailover();
+  await report(holder, source27, 27, 'ACTIVE');
+  await reserveStandby(current);
+  await report(standby, source27, 27, 'STANDBY');
+  assert.match(await preview(), /全部.*此包.*列车继续.*新包修复/, '夹具自证：没有托管执行者时提示出修复包');
+  await seedHostedExecutor(d, d.db.project);
+  assert.match(await preview(), /全部.*此包.*列车继续.*新包修复/);
+});
+
+test('托管执行者 T3：两个项目各有一行托管执行者，登记不含它们，交付预检照过', async t => {
+  const { d } = await arrivalFleet(t);
+  const executors = [await seedHostedExecutor(d, d.db.project), await seedHostedExecutor(d, d.db.project2)];
+  const candidate = { version: 'g000028', repository: repo, scope: 'global', commit: sha('commit g000028').slice(0, 40),
+    sourceSha256: d.source, archiveSha256: sha('g000028'), requestSha256: sha('requestg000028'), kitSha256: sha('kit') };
+  const registry = () => dbValue(d.db.admin, 'select clued_private.fleet_delivery_registry_v1($1) v', [candidate]);
+  const listed = (await registry()).nodes.filter(row => executors.includes(row.id));
+  assert.deepEqual(listed, [], '托管执行者那一行进了登记快照');
+  let observedAt;
+  const result = await fleetDeliveryPreflight({ candidate, clock: () => observedAt, readFleetRegistry: async () => {
+    const doc = await registry();
+    observedAt = Date.parse(doc.observedAt);
+    return doc;
+  } });
+  assert.equal(result.status, 'PASS', JSON.stringify(result));
+  assert.ok(![...result.nodes, ...result.excludedNodes].some(row => row.node === 'hosted-train-executor'), JSON.stringify(result));
+});
+
 test('共享列车签名开批和落地由真实当班授权，检查完成后后备仍可救场，主线读回才摘牌', async t => {
   const d = await sharedTrainFixture(t);
   const {admin,user} = d.db;
@@ -1826,8 +1915,8 @@ test('甲′ ③：托管执行者占的那一行不进舰队收件人，也不�
   const hx = await d.hostedExecutor();
   assert.equal(hx.probe.status, 'ok', JSON.stringify(hx.probe));
   assert.deepEqual(await seen(), before, '托管执行者那一行被当成了舰队收件人或真节点的同伴');
-  const row = (await registry()).find(item => item.id === hx.id);
-  assert.equal(row.recipientExclusion, 'FLEET_RECIPIENT_INACTIVE', JSON.stringify(row));
+  // 20261204234000 起收件人行就不含托管执行者（任务 51ef72f2）：登记快照里没有它这一行。
+  assert.equal((await registry()).find(item => item.id === hx.id), undefined, '托管执行者那一行进了登记快照');
 });
 
 test('舰队故障交班与安装恢复', async t => {
