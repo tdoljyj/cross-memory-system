@@ -2072,7 +2072,6 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
 #   anything is written; then the directory, the assets, the approval.
 function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [string]$operator, [bool]$zeroNodeConsent, $listed,
     [string]$nodeExe, [string]$tool, [string[]]$assetNames) {
-  if (-not @($assetNames).Count) { throw 'FLEET_STALE_REINSTALL_ASSET_NAMES_MISSING' }
   $uuid = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
   $tag = 'fleet-node-' + (Get-ReleaseVersion @($listed.Keys))
   $acceptFile = Join-Path $from "$tag.acceptance.json"
