@@ -887,12 +887,6 @@ test('seal 减负：开单到封存不下载 tar 与角色镜像，不在本机�
   assert.deepEqual(downloads.filter(name => name.endsWith('.tar') || name.startsWith('role-image-')), []);
 });
 
-
-
-
-
-
-
 test('previous-interfaces 入口把多行拒绝原因完整写进 CI 日志', async () => {
   const { main } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
   const output = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-output-')), 'out');
@@ -1925,8 +1919,8 @@ test('assertContractShape: a database handle, the internal schema and a platform
   }
 });
 
-// A repository whose previous commit lacks the contract (generations 35 and 36): the contract comes from the commit that first
-// added it, a descendant of the previous commit; the candidate's later edits of the contract never reach the replay.
+// A throwaway repository for the previous-contract replay; layout decides where the contract enters the history. A previous commit
+// without its own contract is refused with FLEET_PREVIOUS_CONTRACT_MISSING (no fallback to a later commit).
 async function prepareContractReplay(t, { addContract = true, contractBody, layout = 'linear' } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-contract-'));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
@@ -1960,7 +1954,6 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
     assert.deepEqual(args.slice(at + 1, at + 4), ['fleet-contract', ${JSON.stringify(CONTRACT)}, '--only-named']);
     // The clone checks out with the host's line endings.
     const read = async file => (await readFile(path.join(tree, file), 'utf8')).replaceAll('\\r\\n', '\\n');
-    assert.equal(await read(${JSON.stringify(CONTRACT)}), ${JSON.stringify(contractSource('// first added\n'))});
     assert.equal(await read('${migrations}/0002_b.sql'), 'select 2;\\n');
     assert.equal(await read('apps/clued-cloud/tests/contract-helper.mjs'), "export const helper = 'candidate';\\n");
     console.log('ℹ pass 1\\nℹ skipped 0');

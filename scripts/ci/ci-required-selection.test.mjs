@@ -378,8 +378,6 @@ const TARGET_RETRIGGER = 'scripts/ci/retrigger-counter.test.mjs';
 const TARGET_CRON = 'scripts/ci/check-cron-budget.test.mjs';
 const TARGET_BUDGET = 'scripts/ci/ci-required-selection-budget.test.mjs';
 const TARGET_LOCALS = 'scripts/ci/local-verify.test.mjs';
-const TARGET_DELIVERY = 'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs';
-const TARGET_DB_CONTROL = 'apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs';
 const RUNTIME_READER = 'scripts/ci/runtime/reader.test.mjs';
 const RUNTIME_STEM = 'retrigger-counter';
 for (const [name, operands] of [

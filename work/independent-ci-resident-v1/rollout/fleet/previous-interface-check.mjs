@@ -54,7 +54,6 @@ export function replayFailureDetail({ code, signal, stdout = '', stderr = '' } =
     ...new Set([...failing, ...verdicts, ...out.slice(-5), ...lines(stderr).slice(-5)])].join('\n');
 }
 
-
 // ------------------------------------------------------------------ the node contract (task 976a131c)
 
 const RESIDENT_UNIVERSAL = 'work/independent-ci-resident-v1/rollout/fleet/universal.mjs';
@@ -153,7 +152,7 @@ async function contractFixtureClosure(commit, options) {
 async function previousContract(previousCommit, options) {
   const listed = (await exec('git', ['ls-tree', '--name-only', previousCommit, '--', CONTRACT_FILE], options)).stdout.trim();
   if (!listed) throw new Error('FLEET_PREVIOUS_CONTRACT_MISSING');
-  return { from: previousCommit, source: (await exec('git', ['show', `${previousCommit}:${CONTRACT_FILE}`], options)).stdout };
+  return { source: (await exec('git', ['show', `${previousCommit}:${CONTRACT_FILE}`], options)).stdout };
 }
 
 // The new path (task 976a131c): the previous generation's node contract (its clients, its assertions), run in a tree of the
@@ -195,10 +194,6 @@ export async function previousContractCheck({ commit, previous, timeoutMs, root 
     // Only the worktree changes; the index stays the previous commit's (the fixture's coverage gate reads the package from it).
     progress('restore');
     await exec('git', ['restore', `--source=${commit}`, '--worktree', '--', migrations, ...fixture.files], stagedOptions);
-    if (contract.from !== previous.commit) {
-      await fs.mkdir(path.dirname(path.join(tree, CONTRACT_FILE)), { recursive: true });
-      await fs.writeFile(path.join(tree, CONTRACT_FILE), contract.source);
-    }
     let stdout;
     try {
       progress('selector start');
