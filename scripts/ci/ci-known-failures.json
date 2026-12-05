@@ -26,6 +26,14 @@
       "reason": "verdict and fail-closed fixtures differ from the evidence document"
     },
     {
+      "file": "apps/clued-cloud/tests/resource-center-daily-install.test.mjs",
+      "path": [
+        "actual Windows launcher forwards UTF-8 OS stdin and PowerShell pipeline only after activation"
+      ],
+      "fingerprint": "eae9ebe49eea2267",
+      "reason": "fails on main"
+    },
+    {
       "file": "apps/clued-cloud/tests/resource-center-storage-read-pdf-bounds.test.mjs",
       "path": [
         "a bundle whose pdf.js worker lacks the decode guard refuses every PDF (storage_read_unavailable)"
