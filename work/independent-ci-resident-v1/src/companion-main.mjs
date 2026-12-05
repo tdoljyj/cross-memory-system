@@ -13,25 +13,16 @@ import { HEX64, check, parseBoundedJson, sha256 } from './canonical.mjs';
 import { trainProtocolVersion, validatePolicy } from './policy.mjs';
 import { readBounded } from './store.mjs';
 import { fileURLToPath } from 'node:url';
-import { BUNDLE_PRUNE_EVERY_MS, Companion, UpgradeLane, argv as companionArgv, readPullArgv, validateCompanionConfig } from './companion.mjs';
+import { BUNDLE_PRUNE_EVERY_MS, Companion, UpgradeLane, argv as companionArgv, validateCompanionConfig } from './companion.mjs';
 import { UpgradeMailbox } from './upgrade-mailbox.mjs';
 import { Mailbox } from './mailbox.mjs';
 import { Runner, JOB_HOST_EXE } from './runner.mjs';
-import { Poller } from './poller.mjs';
-import { Inbox } from './inbox.mjs';
 import os from 'node:os';
-import { readStatus, pollerLandingOf } from './status.mjs';
-import { LocalStore, PrStatusReporter, REPORT_MIN_GAP_MS, heldPullsAfterPoll, reportDue, statusSignature, toastArgv, validateStatusConfig } from './pr-status.mjs'; // toastArgv: the tests' fallback in companionHeartbeat only
-import { companionBackstop } from './ruleset-backstop.mjs';
-import { NODE_STATUS_FILE, readCapacityAlert, resourceHoldAlert } from './host-capacity.mjs';
+import { readStatus } from './status.mjs';
+import { toastArgv } from './toast.mjs';
 import { acquireInstanceLock, processAlive } from './instance-lock.mjs';
 import { readWin32Process } from './resident-lock.mjs';
 import { PANEL_REPO, PanelDispatchState, PanelDispatcher, validatePanelDispatchConfig } from './panel-dispatch.mjs';
-import {MergeReconcileState,MergeReconciler} from './merge-reconcile.mjs';
-import {MERGE_RECONCILE_REPO,MERGE_RECONCILE_WORKFLOW_SHA256,validateMergeReconcileConfig} from './merge-reconcile-config.mjs';
-import { AdmissionRerunState, AdmissionRerunner, RERUN_LANE_EVERY_MS, ghPort } from './admission-rerun.mjs';
-import { createTrainRecoveryPort } from './train-recovery.mjs';
-import { FRONT_MERGE_LANE_EVERY_MS, FRONT_MERGE_REPO, FrontMergeDispatchState, FrontMergeDispatcher } from './front-merge-dispatch.mjs';
 import { CompanionHeartbeat, HEARTBEAT_RETRY_MS, ghHandoverPort, readHeartbeatToken, scQueryArgv, serviceRunningFrom, supabaseCiCommandRequest, supabaseHeartbeatTransport } from './companion-heartbeat.mjs';
 import { QueueReporter } from './queue-report.mjs';
 import { readFleetDeliveryEvidence } from './fleet-delivery-evidence.mjs';
@@ -101,7 +92,7 @@ function handoverOutbox(file, repo) {
 
 // 地址、密钥和范围来自安装记录。心跳启动无需等待诊断和通知存储。
 export function companionHeartbeat({ root, nodeName, ghExe, repo, powershellExe, runner, run = (a, o) => runner.run(a, o), runHandover = run,
-  store, storeFile = store?.file, openStore = () => LocalStore.open(storeFile), clock = Date.now, fetchImpl,
+  store, storeFile = store?.file, openStore = () => NotifiedStore.open(storeFile), clock = Date.now, fetchImpl,
   readJson = async p => JSON.parse(await fs.readFile(p, 'utf8')), notify = null, protocolVersion = 1 }) {
   const readInstallation = async () => {
     const record = await readJson(path.join(root, 'record', 'installation.json'));
@@ -147,6 +138,26 @@ export function companionHeartbeat({ root, nodeName, ghExe, repo, powershellExe,
 
 export function startCloudHeartbeat(heartbeat, timers) {
   return heartbeat.start(timers);
+}
+
+// The once-a-day notification memory in the Owner's own profile. PR-A deleted pr-status.mjs (and with it LocalStore); the retention
+// notifier and the heartbeat's diagnostics need no more than this.
+export class NotifiedStore {
+  constructor(file) { this.file = file; this.data = { notified: {} }; }
+  static async open(file) {
+    const store = new NotifiedStore(file);
+    try {
+      const v = JSON.parse(await fs.readFile(file, 'utf8'));
+      if (v && typeof v === 'object' && v.notified && typeof v.notified === 'object' && !Array.isArray(v.notified)) store.data = { ...v, notified: { ...v.notified } };
+    } catch { /* none yet, or unreadable: start empty */ }
+    return store;
+  }
+  async save() {
+    await fs.mkdir(path.dirname(this.file), { recursive: true });
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(this.data));
+    await fs.rename(tmp, this.file);
+  }
 }
 
 function companionQueueReporter(root, nodeName) {
@@ -462,29 +473,21 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   const notify = queueNotify(new NotifyQueue({ dir: notifyQueueDir(cfg.node.ownerProfileDirectory) }));
   const mailbox = await Mailbox.open(path.join(values.root, 'mailbox'), Date.now);
   // pr-head (phase 2): the run queue's live PR read runs in the mailbox lane, like every other service request.
-  const companion = new Companion({ cfg, mailbox, run: (a, o) => runner.run(a, o), fileExists: exists, sleep, clock: Date.now, readPull: pr => readPullArgv(raw.ghExe, raw.repo, pr),
+  const companion = new Companion({ cfg, mailbox, run: (a, o) => runner.run(a, o), fileExists: exists, sleep, clock: Date.now,
     readText, log: relayLog, bundleDir: path.join(values.root, 'bundles') });
   const inboxDir = path.join(values.root, 'inbox');
-  // PR page status and Windows notifications (pr-status.mjs). Their memory lives in the Owner's own profile, never in the
-  // resident's directories.
-  const statusCfg = validateStatusConfig(raw.status);
-  // The node's name is the pinned node profile's; a status.node that names another node refuses (never a default node).
-  check(statusCfg.node === cfg.node.nodeName || statusCfg.node === null, 'COMPANION_NODE_IDENTITY_CHANGED');
-  const trainDispatch = await companionTrainDispatchPorts({
-    root: values.root, repo: raw.repo, ciSourceManifestSha256, nodeProfileSha256: cfg.nodeProfileSha256, dispatchTrainEffect,
-  });
-  const protocolVersion = trainDispatch.trainProtocolVersion;
-  const store = await LocalStore.open(path.join(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local'), 'CluedIndependentCI', 'companion-pr-status.json'),
-    Date.now, protocolVersion);
+  // PR page status went with the old road (PR-A). What is left of the companion's own memory is the once-a-day key of every
+  // notification it showed, in the Owner's own profile (never in the resident's directories).
+  const statusNode = raw.status?.node ?? null;
+  check(statusNode === cfg.node.nodeName || statusNode === null, 'COMPANION_NODE_IDENTITY_CHANGED');
+  const trainDispatch = { trainProtocolVersion: null, dispatchTrainEffect };
+  const store = await NotifiedStore.open(path.join(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local'), 'CluedIndependentCI', 'companion-pr-status.json'));
   // Read receipts only: never open/seal/append the service's chain from the companion.
   const retentionNotifier = new RetentionNotifier({ receipts: new ReceiptChain(path.join(values.root, 'state', 'receipts'), Date.now), store, notify,
     reviewGenerations: async () => {
       const settings = await readRetentionSettings(path.join(values.root, 'owner', SETTINGS_FILE));
       return settings.ok ? pruneArchivedGenerations({ root: values.root, settings: settings.settings }) : { code: settings.code };
     } });
-  const reporter = new PrStatusReporter({ repo: raw.repo, ghExe: raw.ghExe, powershellExe: cfg.powershellExe, run: (a, o) => advisory.run(a, o), clock: Date.now, store,
-    prStatus: statusCfg.prStatus, notifications: statusCfg.notifications, node: cfg.node.nodeName, notify,
-    trainProtocolVersion: protocolVersion, writeRequest: v => Inbox.drop(path.join(values.root, 'requests'), v) });
   // The upgrade mailbox lane (DESIGN §34): upgrade\mailbox\ is opened once it exists (an install before the channel has none; the
   // lane then tries again each pass and the companion runs as before). The companion never creates it.
   const upgradeLane = new UpgradeLane({ cfg, run: (a, o) => upgradeRunner.run(a, o), clock: Date.now,
@@ -497,61 +500,30 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   const heartbeatRunner = new Runner({ env: { ...process.env }, jobHost });
   const heartbeat = companionHeartbeat({ root: values.root, nodeName: cfg.node.nodeName, ghExe: raw.ghExe, repo: raw.repo, powershellExe: cfg.powershellExe,
     runner: heartbeatRunner, runHandover: (a, o) => advisory.run(a, o),
-    storeFile: path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-heartbeat.json'), notify, protocolVersion });
+    storeFile: path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-heartbeat.json'), notify });
   const queueReporter = heartbeat ? companionQueueReporter(values.root, cfg.node.nodeName) : null;
   const fleetRunner = new Runner({ env: { ...process.env }, jobHost });
   let fleetLag = null;
   const openFleetLag = async () => {
     try {
-      const fleetStore = await LocalStore.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-fleet-lag.json'));
+      const fleetStore = await NotifiedStore.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-fleet-lag.json'));
       return new FleetLagNotifier({ clock: Date.now, notify, store: fleetStore,
         read: fleetLagReader({ root: values.root, readStatus: () => readStatus(values.root), observationStore: fleetStore,
           github: githubFleetChanges({ ghExe: raw.ghExe, repo: raw.repo, run: (a, o) => fleetRunner.run(a, o) }) }) });
     } catch { return null; } // Failure to initialize an advisory store never blocks the companion.
   };
-  // §41.6a: while the heartbeat's answer shows the failover watchdog stale, the PR page status says so too.
-  reporter.watchdogStale = () => heartbeat?.watchdogStale === true;
-  reporter.autoHandoverSince = () => heartbeat?.autoHandoverSince ?? null;
-  // Node governance v1: while the node status names a red line (new batches held, or the Linux runners held back), the PR page says so too
-  // (the companion writes that status itself: no channel to the service is involved).
-  // The resident's own disk/memory hold (holder node-resource in the intake pause) says the same line without a governance status.
-  reporter.hostCapacity = async () => (await readCapacityAlert(NODE_STATUS_FILE)) ?? resourceHoldAlert(await readStatus(values.root).catch(() => null));
-  // The panel trigger (DESIGN §43, Decision 7eb98011): on unless companion.json says panelDispatch.enabled false; dispatches only while
-  // this node's status says ACTIVE. Its own Runner and its own memory file (two lanes never write one file).
+  // Node governance v1 used to colour the PR page; with the PR page gone (PR-A) the companion reads nothing of it.
+  // The panel trigger (DESIGN §43, Decision 7eb98011): on unless companion.json says panelDispatch.enabled false; it dispatches only while
+  // this node's status says ACTIVE, and the slimmed node is never ACTIVE, so it stays quiet.
   const panelRunner = new Runner({ env: { ...process.env }, jobHost });
   // Only for the repository the panel workflow is in (panel-dispatch.mjs#PANEL_REPO); tools/build-package.mjs refuses a configuration that names another one.
   const panelDispatch = validatePanelDispatchConfig(raw.panelDispatch).enabled && raw.repo === PANEL_REPO
     ? new PanelDispatcher({ nodeName: cfg.node.nodeName, repo: raw.repo, ghExe: raw.ghExe, clock: Date.now, run: (a, o) => panelRunner.run(a, o), readStatus: () => readStatus(values.root),
-      notify, ...trainDispatch,
+      notify, trainProtocolVersion: null, dispatchTrainEffect,
       state: await PanelDispatchState.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-panel-dispatch.json')) })
     : null;
-  // Off in existing packages. Enabling belongs to a separately accepted
-  // package and dedicated-controller rollout, never to this local candidate.
-  const mergeConfig=validateMergeReconcileConfig(raw.mergeReconcile);
-  check(!mergeConfig.enabled||raw.repo===MERGE_RECONCILE_REPO,'COMPANION_MERGE_RECONCILE_REPO_INVALID');
-  const mergeRunner=new Runner({env:{...process.env},jobHost});
-  const mergeIdentity={nodeName:cfg.node.nodeName,repo:raw.repo,pinnedSource:MERGE_RECONCILE_WORKFLOW_SHA256};
-  const mergeReconcile=mergeConfig.enabled?new MergeReconciler({...mergeIdentity,ghExe:raw.ghExe,clock:Date.now,
-    run:(a,o)=>mergeRunner.run(a,o),readStatus:()=>readStatus(values.root),
-    notify,...trainDispatch,
-    state:await MergeReconcileState.open(path.join(cfg.node.ownerProfileDirectory,'AppData','Local','CluedIndependentCI','companion-merge-reconcile.json'),mergeIdentity)}):null;
-  // DESIGN §80: the train front's main merge, asked for while this node is on duty and stage 10 says FRONT_NEEDS_MAIN_MERGE.
-  // Its own Runner and its own memory file (two lanes never write one file).
-  const frontMergeRunner = new Runner({ env: { ...process.env }, jobHost });
-  const frontMerge = raw.repo === FRONT_MERGE_REPO ? new FrontMergeDispatcher({ nodeName: cfg.node.nodeName, repo: raw.repo, ghExe: raw.ghExe,
-    ...trainDispatch, clock: Date.now, run: (a, o) => frontMergeRunner.run(a, o), readStatus: () => readStatus(values.root),
-    state: await FrontMergeDispatchState.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-front-merge.json')) }) : null;
-  // Generation 12 (DESIGN §56.5, Decision 207c0cd0 v2): the one repair re-run of the required tests the admission gate allows, clicked
-  // with the Owner's gh login when the gate timed out before stage 1's admission. Its own Runner and its own memory file.
-  const rerunRunner = new Runner({ env: { ...process.env }, jobHost });
-  const rerunner = new AdmissionRerunner({ gh: ghPort({ ghExe: raw.ghExe, repo: raw.repo, nodeName: cfg.node.nodeName, run: (a, o) => rerunRunner.run(a, o),
-    trainRecovery: createTrainRecoveryPort({ repository: raw.repo, appId: process.env.CLUED_TRAIN_REPAIR_APP_ID,
-      keyFile: process.env.CLUED_TRAIN_REPAIR_APP_KEY_FILE, authorize: authorizeTrainRecovery }) }),
-    state: await AdmissionRerunState.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-admission-rerun.json')),
-    clock: Date.now, readStatus: () => readStatus(values.root), pulls: () => (poller.lastPass ? poller.lastPass.pulls : null),
-    notify });
-  // The PR page says when this lane re-ran a head's required tests, or what came of a lost run's dispatch (pr-status.mjs#PrStatusReporter).
-  reporter.rerunLine = headSha => rerunner.line(headSha);
+  // The merge reconcile lane went with the old road (PR-A): it scheduled and judged merge work on the PR page.
+  // The same holds for the train-front main merge (DESIGN §80) and the admission re-run lane (DESIGN §56.5): both are gone.
   // The kernel pool alert (pool-alert.mjs, docs/architecture.md 9.1): its own Runner, lane and state; it only notifies the Owner and
   // never restarts anything. A helper: a configuration it cannot read leaves it off, never the companion.
   const poolRunner = new Runner({ env: { ...process.env }, jobHost });
@@ -572,14 +544,22 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   const selfPullRunner = new Runner({ env: { ...process.env }, jobHost });
   const selfPull = companionSelfPull({ root: values.root, repository: raw.repo, upload: ({ tag, file }) =>
     selfPullRunner.run([raw.ghExe, 'release', 'upload', tag, file, '--repo', raw.repo], { timeoutMs: 60_000 }) });
-  // The poller and its lane, and the advisory lane (advisoryLanes): built before any lane starts (the re-run lane reads poller.lastPass).
-  const { poller, lanes: advisorySpecs } = advisoryLanes({ advisory, pollRunner, repo: raw.repo, ghExe: raw.ghExe, clock: Date.now,
-    writeTrigger: v => Inbox.drop(inboxDir, v), // a create-only drop box: the reader waits for a file still being written (DESIGN §31.3)
-    readStatus: () => readStatus(values.root), renewKeyCheck, retentionNotifier,
-    pruneOldBundles: () => companion.pruneOldBundles(),
-    backstop: () => companionBackstop({ root: values.root, ghExe: raw.ghExe, repo: raw.repo, powershellExe: cfg.powershellExe, run: (a, o) => advisory.run(a, o),
-      store, notify, observeRules: rules => poller.noteBranchRules(rules) }),
-    reporter, heartbeat, queueReporter });
+  // The lanes the slimmed companion still runs (PR-A, plan S8 癸′-2 2.1): the mailbox, the upgrade mailbox, the fleet lag reminder, the
+  // self-pull, the pool alert, the queue report (always the empty view), and one advisory lane with the renewal key check, the retention
+  // notifier and the old-bundle prune. The poller, the PR page reporter, the ruleset backstop and the re-run lane are gone.
+  let lastBundlePrune = 0;
+  const advisoryWork = async () => {
+    await renewKeyCheck();
+    try { await retentionNotifier.step(); } catch { /* advisory; retry without marking an undelivered notice */ }
+    if (Date.now() - lastBundlePrune > BUNDLE_PRUNE_EVERY_MS) { lastBundlePrune = Date.now(); await companion.pruneOldBundles(); }
+  };
+  const advisorySpecs = queueReporter
+    ? [{ everyMs: QUEUE_REPORT_LANE_EVERY_MS, work: async () => {
+      let status = null;
+      try { status = await readStatus(values.root); } catch { /* the reporter sends what it has */ }
+      await queueReporter.step({ status, pulls: [] });
+    } }]
+    : [];
   const loopDelay = startLoopDelay();
   companion.loopDelay = loopDelay.between;
   const beating = startHeartbeat(mailbox);
@@ -600,10 +580,8 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
       lane({ runner: fleetRunner, work: async () => { fleetLag ??= await openFleetLag(); await fleetLag?.step(); }, everyMs: 60000 }),
       lane({ runner: selfPullRunner, work: selfPull, everyMs: 15_000 }),
       ...(panelDispatch ? [lane({ runner: panelRunner, work: () => panelDispatch.step(), everyMs: PANEL_DISPATCH_LANE_EVERY_MS })] : []),
-      ...(mergeReconcile?[lane({runner:mergeRunner,work:()=>mergeReconcile.step(),everyMs:MERGE_RECONCILE_LANE_EVERY_MS})]:[]),
-      lane({ runner: rerunRunner, work: () => rerunner.step(), everyMs: RERUN_LANE_EVERY_MS }),
       lane({ runner: poolRunner, work: () => poolAlert.step(), everyMs: POOL_ALERT_EVERY_MS }),
-      ...(frontMerge ? [lane({ runner: frontMergeRunner, work: () => frontMerge.step(), everyMs: FRONT_MERGE_LANE_EVERY_MS })] : []),
+      lane({ runner: advisory, everyMs: 2_000, work: advisoryWork }),
       ...advisorySpecs.map(spec => lane(spec)),
     ]);
   } finally {
