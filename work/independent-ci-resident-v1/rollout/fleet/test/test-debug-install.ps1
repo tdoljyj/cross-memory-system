@@ -2430,6 +2430,17 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $items = @(if ($entry.Count) { $entry[0].items })
   Assert-Test ($entry.Count -eq 1 -and $items.Count -eq 3 -and $items -contains 'companionSid' -and
     $items -contains 'distro' -and $items -contains 'target') ('RECORD_MISMATCH_ITEMS_NOT_REPORTED: ' + ($items -join ','))
+  # ... and names where the disk the record pointed at is, so the orphan of a custom directory is seen, not only its items
+  # (docs of task 98440358, section 2.1 row 2: "the result names the path").
+  Assert-Test ($entry[0].target -ceq $three.target) ('RECORD_MISMATCH_TARGET_NOT_REPORTED: ' + [string]$entry[0].target)
+  $sidOnly = $record.Clone()
+  $sidOnly.companionSid = $operator
+  [IO.File]::WriteAllText($liveRecord, ($sidOnly | ConvertTo-Json -Compress))
+  $sidDiagnostics = [Collections.Generic.List[object]]::new()
+  $null = Get-FleetInventory $sidDiagnostics
+  $sidEntry = @($sidDiagnostics | Where-Object { $_.name -ceq 'COMPANION_WSL_RECORD' })
+  Assert-Test ($sidEntry.Count -eq 1 -and @($sidEntry[0].items) -contains 'companionSid' -and $sidEntry[0].target -ceq $disk) (
+    'RECORD_MISMATCH_DISK_PATH_NOT_REPORTED: ' + [string]$sidEntry[0].target)
 
   # The same fixture under the formal and the debug context: one judgement.
   $copied = $record.Clone()
