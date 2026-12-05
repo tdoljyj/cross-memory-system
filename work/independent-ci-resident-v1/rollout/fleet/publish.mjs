@@ -1521,7 +1521,11 @@ export async function seal(options) {
         let dispatch = !prior || mayRetry || unresolved;
         noRetry = true;
         // 派出前先把运行键落进槽位：派出结果不明时，之后每次运行都按键查回，不再只能手删文件。
-        const dispatchKey = dispatch ? randomUUID() : undefined;
+        // 槽位里已有键、只是还没拿到运行号（unresolved）时用同一个键重派（§4.2 第 4 步）：这样下一次运行
+        // 仍能认出“其实已经建好”的那个运行，而不是在并发组里多排一个。
+        const dispatchKey = dispatch
+          ? (prior && !prior.runId && isDispatchKey(prior.key) ? prior.key : randomUUID())
+          : undefined;
         const state = { ...subject, epoch, at: clock(), dispatchId: marker && path.basename(marker, '.json'),
           ...(dispatchKey ? { key: dispatchKey } : {}) };
         if (dispatch && marker) {

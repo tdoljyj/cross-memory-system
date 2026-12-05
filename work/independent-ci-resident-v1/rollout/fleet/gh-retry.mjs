@@ -14,11 +14,15 @@ const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export const isRunId = value => typeof value === 'string' && RUN_ID.test(value);
 export const isDispatchKey = value => typeof value === 'string' && UUID.test(value);
 
-// An explicit refusal: the same request will answer the same way again. 404 only counts after the readiness window a
-// just-dispatched run may need (release-migration-workflow.mjs's readinessMs); everything else is "this read failed".
+// An explicit refusal: the same request will answer the same way again. 403 counts only when its wording is not the rate
+// limiter's (§4.1 "403 (not rate-limit wording)"): a throttled 403 is the same "this read failed" as any other, so the
+// caller retries it. 404 only counts after the readiness window a just-dispatched run may need
+// (release-migration-workflow.mjs's readinessMs); everything else is "this read failed".
+const THROTTLED = /rate.?limit|abuse/i;
 export function refusedNow(stderr, { ready = true } = {}) {
   const status = Number(/(?:^|[^0-9])HTTP(?:\/[\d.]+)?\s+([1-5]\d{2})\b/i.exec(stderr ?? '')?.[1]);
-  if (status === 401 || status === 403 || status === 422) return true;
+  if (status === 401 || status === 422) return true;
+  if (status === 403) return !THROTTLED.test(stderr ?? '');
   return status === 404 && ready;
 }
 
