@@ -204,6 +204,8 @@ const TRAIN_DB_INPUTS = [
 // suite id -> path patterns ("**" any depth, "*" within a segment).
 export const SUITES = {
   'ci-suites': {
+    // 探针（验证后删）：只声明 linux 的新套件，命令必红；用来端到端验证 Linux 选择步骤读到候选套件表。
+    'probe-linux-red': ['**'],
     'retrigger-counter': ['scripts/ci/retrigger-counter*', 'scripts/ci/fixtures/retrigger-counter/**'],
     'compute-panel': ['scripts/ci/self-hosted/compute_panel.py', 'tests/test_compute_panel.py', '.github/workflows/clued-compute-panel.yml'],
     // Node Resource Governance v1: the renderer, its sweep and installer, the declarations and the standard (whose archive numbers the resident tests hold too).
@@ -307,6 +309,8 @@ export const FILE_LIMIT = 3000;
 // runs on both, and each entry gives its reason.
 export const PLATFORMS = ['linux', 'win32'];
 export const SUITE_PLATFORMS = {
+  // 探针（验证后删）：只在 linux 上被选中。
+  'probe-linux-red': { platforms: ['linux'], reason: 'probe: deleted after the end-to-end check' },
   // Renders the panel on a Linux runner from GitHub's API; nothing of it runs on a Windows host.
   'compute-panel': { platforms: ['linux'], reason: 'the panel is rendered on the Linux pool only' },
   // The application is built and deployed from Linux (Workers, Supabase); its unit tests take 16 minutes.
@@ -369,6 +373,8 @@ const SOURCE_V2 = 'work/actions-hosted-migration/independent-ci-v1';
 // imports and a test file nobody named count too.
 export const CLOCK_SCAN_COMMAND = { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] };
 export const SUITE_COMMANDS = {
+  // 探针（验证后删）：命令必红。
+  'probe-linux-red': [{ cwd: '.', argv: ['node', '-e', 'process.exit(1)'] }],
   'retrigger-counter': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/retrigger-counter.test.mjs'] }],
   'compute-panel': [{ cwd: '.', argv: [PYTHON, '-I', '-B', 'tests/test_compute_panel.py'] }],
   'node-governance': [{ cwd: '.', argv: ['node', '--test', '{tests:scripts/ci/self-hosted/node-governance}'] },
