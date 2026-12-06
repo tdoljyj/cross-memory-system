@@ -103,5 +103,10 @@
     "file": "20261206100000_owner_request_notify_v1.sql",
     "requires": ["20261127120000_fleet_delivery_seal_v1.sql", "20261204234000_fleet_package_nodes_exclude_executor_v1.sql"],
     "probe": "ownerRequestNotify"
+  },
+  {
+    "file": "20261206130000_fleet_in_place_yields_to_reinstall_v1.sql",
+    "requires": ["20261129172000_fleet_legacy_reinstall_route_v1.sql", "20261130090000_fleet_maintenance_status_live_target_v1.sql"],
+    "probe": "inPlaceYieldsToReinstall"
   }
 ]
