@@ -571,7 +571,6 @@
   "work/independent-ci-resident-v1/rollout/test/fleet-release-admission.test.mjs": 1,
   "work/independent-ci-resident-v1/rollout/test/fleet-self-pull.test.mjs": 1,
   "work/independent-ci-resident-v1/rollout/test/fleet-upgrade.test.mjs": 32,
-  "work/independent-ci-resident-v1/rollout/test/landing-precheck.test.mjs": 1,
   "work/independent-ci-resident-v1/rollout/test/precheck.test.mjs": 5,
   "work/independent-ci-resident-v1/rollout/test/rollout.test.mjs": 1,
   "work/independent-ci-resident-v1/test/c-rules-reporter.test.mjs": 1,
