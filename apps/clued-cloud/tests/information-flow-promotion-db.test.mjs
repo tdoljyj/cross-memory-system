@@ -835,9 +835,11 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
         promoteInput('information', nowTasks.ids.item_now_a, nowA))).supplemental?.outcome, 'promoted');
       const nowB = await issue({ tier: 'information', candidate_id: nowTasks.ids.item_now_b, base_version: 1,
         authority: 'user_explicit', native_type_fields: { execution_bucket: 'now' } });
+      // Several now Tasks may coexist, so the downstream rejection used here is a taken Record id.
+      assert.equal((await native('clued_user_record_mutate', noteInput(nowB.record_id, 'Record id taken'))).status, 'committed');
       const beforeNow = await counts();
       const nowConflict = await native('clued_candidate_promote_v1', promoteInput('information', nowTasks.ids.item_now_b, nowB));
-      assert.deepEqual([nowConflict.status, nowConflict.error_code], ['rejected', 'promotion_record_rejected:NOW_CONFLICT']);
+      assert.deepEqual([nowConflict.status, nowConflict.error_code], ['rejected', 'promotion_record_rejected:record_id_exists']);
       assert.equal((await candidate('information', nowTasks.ids.item_now_b)).status, 'pending');
       const afterNow = await counts();
       assert.deepEqual([afterNow.memories, afterNow.promotions], [beforeNow.memories, beforeNow.promotions]);
