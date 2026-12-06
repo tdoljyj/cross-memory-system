@@ -143,6 +143,8 @@ export async function main(argv = process.argv.slice(2), ports = {}) {
     }),
   });
   const renew = renewalWatch({root,profile:policy.node,source:policy.ciSourceManifestSha256,clock,mode:()=>exec.renewalMode(),
+    // 控制器观测的新鲜度对角色探询（任务 30203186）：暂停、HALT 下探询不跑，就没有更新的观测可要，已有那份照用。
+    probedAt:()=>exec.roleProbe.last?.at ?? null,
     onHandover:()=>exec.requestHandoverProbe(),
     drained:async()=>!runner.busy && (await ledger.open()).length===0});
   const selfPull = residentSelfPull({ root, repository: policy.repo, clock });
