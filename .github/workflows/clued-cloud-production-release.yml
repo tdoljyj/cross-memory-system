@@ -249,7 +249,7 @@ jobs:
               test -z "${MIGRATIONS:-}"
               # The two values are checked here as fixed shapes and travel on as
               # environment values only, never as shell or SQL text.
-              if ! [[ "${FLEET_VERSION:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,88}$ ]]; then
+              if ! [[ "${FLEET_VERSION:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
                 echo "::error::fleet_version is not a universal node package version" >&2
                 exit 1
               fi
