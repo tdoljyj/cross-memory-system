@@ -570,6 +570,42 @@ test('an automatic take-over to this node: one marked @Owner comment on the comp
   assert.equal(handoverComment(h, 'tdoljyj', 'node-a').split('\n')[0], `<!-- clued-auto-handover:${RECEIPT} -->`);
 });
 
+test('资源交班告警按回执投递一次，在算力面板提醒 Owner 并附复判时刻', async () => {
+  const nextCheck = new Date(NOW + MIN).toISOString();
+  const reply = parseHeartbeatReply({ status: 'ok', resource_handover: true,
+    resource_handover_alerts: [{ receipt_id: RECEIPT, reason: 'no_target', next_check_at: nextCheck }] });
+  const t = beat({ replies: [reply] });
+  await t.hb.step();
+  await t.hb.handoverStep();
+  t.advance(MIN);
+  await t.hb.step();
+  await t.hb.handoverStep();
+  assert.equal(t.comments.length, 1);
+  assert.equal(t.comments[0].issue, 77);
+  const { body } = t.comments[0];
+  for (const part of [HANDOVER_MARKER(RECEIPT), '@tdoljyj', '没有合格后备', nextCheck]) assert.ok(body.includes(part), part);
+  assert.equal(t.hb.autoHandoverSince, null, '告警不改变双活仲裁');
+  assert.match(handoverComment({ receiptId: RECEIPT, trigger: 'node_resource_only' }, 'owner', 'node-b'), /资源红线停收/);
+  assert.match(handoverComment({ receiptId: RECEIPT, trigger: 'RUNNER_SPAWN_FAILED' }, 'owner', 'node-b'), /自报故障 RUNNER_SPAWN_FAILED/);
+});
+
+test('资源证据需要服务端支持、v1 和新鲜的纯资源快照', () => {
+  const paused = status({ executor: { state: 'DEFERRED' }, intakePause: { until: NOW + MIN,
+    holders: [{ holder: 'node-resource', until: NOW + MIN }],
+    resource: { source: 'node_resource_only', episode: 'a'.repeat(32), observedAt: NOW - MIN, safe: true } } });
+  const input = { status: paused, now: NOW, serviceRunning: true };
+  assert.equal(heartbeatPayload(input).resource_hold, undefined);
+  assert.equal(heartbeatPayload({ ...input, resourceHandover: true }).resource_hold.source, 'node_resource_only');
+  assert.equal(heartbeatPayload({ ...input, resourceHandover: true, protocolVersion: 2 }).resource_hold, undefined);
+  assert.equal(heartbeatPayload({ ...input, resourceHandover: true, serviceRunning: false }).resource_hold.source, undefined);
+  assert.equal(heartbeatPayload({ ...input, resourceHandover: true, now: NOW + MIN }).resource_hold.source, undefined);
+  assert.equal(heartbeatPayload({ ...input, resourceHandover: true, statusError: true }).resource_hold.source, undefined);
+  const future = { ...paused, writtenAt: NOW + 1 };
+  assert.equal(heartbeatPayload({ ...input, status: future, resourceHandover: true }).resource_hold.source, undefined);
+  const owner = { ...paused, intakePause: { ...paused.intakePause, holders: [{ holder: 'owner', until: NOW + MIN }] } };
+  assert.equal(heartbeatPayload({ ...input, status: owner, resourceHandover: true }).resource_hold.source, undefined);
+});
+
 test('换手通知一直待决时，生产心跳仍连续发送五分钟，重复回执只提交一次通知', async () => {
   const h = { receiptId: RECEIPT, createdAt: new Date(NOW).toISOString() };
   const t = beat({ replies: [{ ok: true, autoHandovers: [h], watchdogTickAt: NOW, watchdogStale: false }] });

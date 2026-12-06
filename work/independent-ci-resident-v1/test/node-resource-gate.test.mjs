@@ -15,6 +15,7 @@ import { BUNDLE_KEEP_MS, BUNDLE_KEEP_NEWEST, pruneBundles } from '../src/compani
 import { heartbeatPayload } from '../src/companion-heartbeat.mjs';
 import { StatusBoard, parseStatus } from '../src/status.mjs';
 import { canonicalJson } from '../src/canonical.mjs';
+import { intakePauseRequest, intakeResumeRequest } from '../src/intake-pause.mjs';
 import { executorFixture, tempRoot, triggerBytes } from './helpers.mjs';
 
 const T0 = Date.parse('2026-11-15T05:00:00Z');
@@ -32,7 +33,48 @@ function node(t, { free = { C: 80, D: 80 }, mem = 8, statusFile, clock = () => T
     freemem: () => n.mem * GB, clock });
   return n;
 }
-const hb = (board, now) => heartbeatPayload({ nodeName: 'home-primary', status: parseStatus(Buffer.from(canonicalJson(board.snapshot()))), serviceRunning: true, now });
+const hb = (board, now) => heartbeatPayload({ nodeName: 'home-primary', status: parseStatus(Buffer.from(canonicalJson(board.snapshot()))),
+  serviceRunning: true, now, resourceHandover: true });
+
+test('external intake requests cannot use the resource guard holder', async t => {
+  const f = await executorFixture(t, { now: T0 });
+  for (const request of [intakePauseRequest, intakeResumeRequest]) {
+    const payload = request({ reason: 'external request' }, f.clock);
+    for (const holder of [NODE_RESOURCE_HOLDER, [NODE_RESOURCE_HOLDER]]) {
+      assert.equal(await f.exec.takeIntakeRequest({ ...payload, holder }, 'a'.repeat(64)), 'rejected');
+    }
+  }
+  assert.equal(f.exec.intakePause.view(f.clock()), null);
+});
+
+test('Owner、升级和来源不明的停收阻断资源交班资格', async t => {
+  let f;
+  const board = new StatusBoard({ clock: () => f?.clock() ?? T0 });
+  f = await executorFixture(t, { now: T0, status: board });
+  f.exec.nodeStatus = node(t, { clock: f.clock, mem: 1 }).read;
+  await f.exec.tick();
+  const episode = hb(board, f.clock()).resource_hold.episode;
+  assert.ok(episode);
+  for (const holder of ['owner', 'version-skew']) {
+    f.advance(1);
+    const pause = intakePauseRequest({ holder, minutes: 30, reason: 'pause' }, f.clock);
+    assert.equal(await f.exec.takeIntakeRequest(pause, 'a'.repeat(64)), 'processed');
+    await f.exec.tick();
+    const mixed = hb(board, f.clock());
+    assert.equal(mixed.state, 'INTAKE_PAUSED');
+    assert.equal(mixed.resource_hold.source, undefined);
+    f.advance(1);
+    await f.exec.takeIntakeRequest(intakeResumeRequest({ holder, reason: 'resume' }, f.clock), 'b'.repeat(64));
+    await f.exec.tick();
+  }
+  assert.notEqual(hb(board, f.clock()).resource_hold.episode, episode, '并存解除后须重新计时');
+  board.update({ paused: true });
+  assert.equal(hb(board, f.clock()).state, 'PAUSED');
+  assert.equal(hb(board, f.clock()).resource_hold.source, undefined);
+  const { resource, ...legacy } = board.content.intakePause;
+  board.update({ paused: false, intakePause: legacy });
+  assert.equal(hb(board, f.clock()).resource_hold.source, undefined, '旧快照的同名持有者不能证明来源');
+});
 
 test('the levels are the node governance standard (config/node-governance-standard.json disk) and the compact capacity profile (memory)', async () => {
   const std = JSON.parse(await fs.readFile(new URL('../../../config/node-governance-standard.json', import.meta.url), 'utf8'));
@@ -129,6 +171,8 @@ test('end to end: low disk -> the bundles of ended batches go first -> still low
   assert.deepEqual(resourceHoldAlert(board.content), { text: '节点资源红线（暂停接新批）' });
   const beat = hb(board, f.clock());
   assert.deepEqual([beat.state, beat.intake_paused_until], ['INTAKE_PAUSED', board.content.intakePause.until]);
+  assert.equal(beat.resource_hold?.source, 'node_resource_only');
+  assert.equal(beat.resource_hold?.safe, true);
   // 4. 12 GB (others 22): between the lines, still held; renewed before it runs out
   others = 22;
   for (let i = 0; i < 3; i += 1) { f.advance(5 * 60_000); assert.equal((await f.exec.tick()).reason, 'INTAKE_PAUSED'); }

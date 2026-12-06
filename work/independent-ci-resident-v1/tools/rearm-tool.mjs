@@ -43,6 +43,7 @@ import { intakePauseRequest, intakeResumeRequest, readIntakePause } from '../src
 import { probeRequest, revokeHeadRequest } from '../src/resident-requests.mjs';
 import { refuseUnderTest } from '../src/production-root-guard.mjs';
 import { RETIRED_DUAL_ACTIVE_HOLDER } from '../src/node-duty.mjs';
+import { NODE_RESOURCE_HOLDER } from '../src/host-capacity.mjs';
 
 const SID = /^S-1-5-21-\d+-\d+-\d+-\d+$/;
 // The review mark Source v2 stage 10 reads (state-retention.mjs TRAIN_REVIEW_*; a test keeps the two equal).
@@ -203,9 +204,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     // root is judged first, so a test aimed outside the temporary directory is refused before anything else is checked; the
     // writers judge the folder they actually write into again (production-root-guard.mjs).
     if (positionals[0] !== 'inspect') refuseUnderTest(values.root);
-    if (values.holder === RETIRED_DUAL_ACTIVE_HOLDER && ['request-intake-pause', 'request-intake-resume'].includes(positionals[0])) {
-      const policy = await installedPolicy(values.root);
-      check(policy === null || trainProtocolVersion(policy.train) !== 2, 'INTAKE_HOLDER_RETIRED');
+    if (['request-intake-pause', 'request-intake-resume'].includes(positionals[0])) {
+      check(values.holder !== NODE_RESOURCE_HOLDER, 'INTAKE_REQUEST_REFUSED');
+      if (values.holder === RETIRED_DUAL_ACTIVE_HOLDER) {
+        const policy = await installedPolicy(values.root);
+        check(policy === null || trainProtocolVersion(policy.train) !== 2, 'INTAKE_HOLDER_RETIRED');
+      }
     }
     const state = path.join(values.root, 'state');
     if (positionals[0] === 'inspect') {
