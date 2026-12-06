@@ -1482,11 +1482,15 @@ units=(__UNITS__)
 paths=(__PATHS__)
 patterns=()
 for unit in "${units[@]}"; do patterns+=("$unit" "${unit/@./@*.}"); done
-loaded=$(systemctl list-units --all --no-legend --plain --no-pager "${patterns[@]}")
-mapfile -t instances < <(printf '%s\n' "$loaded" | awk 'NF {print $1}')
-for unit in "${instances[@]}"; do
-  case "$unit" in clued-ci-worker@*.service|clued-ci-archive@*.service|clued-ci-wsprep@*.service) ;; *) exit 12 ;; esac
-done
+booted=0; [[ -d /run/systemd/system ]] && booted=1
+instances=()
+if (( booted )); then
+  loaded=$(systemctl list-units --all --no-legend --plain --no-pager "${patterns[@]}")
+  mapfile -t instances < <(printf '%s\n' "$loaded" | awk 'NF {print $1}')
+  for unit in "${instances[@]}"; do
+    case "$unit" in clued-ci-worker@*.service|clued-ci-archive@*.service|clued-ci-wsprep@*.service) ;; *) exit 12 ;; esac
+  done
+fi
 if (( __REMOVE__ )); then
   for unit in "${instances[@]}"; do systemctl stop "$unit"; done
   for unit in "${instances[@]}"; do
@@ -1497,9 +1501,9 @@ if (( __REMOVE__ )); then
   done
   for unit in "${units[@]}"; do
     file="/etc/systemd/system/$unit"
-    if [[ -e "$file" || -L "$file" ]]; then systemctl disable "$unit"; rm -f -- "$file"; fi
+    if [[ -e "$file" || -L "$file" ]]; then if (( booted )); then systemctl disable "$unit"; fi; rm -f -- "$file"; fi
   done
-  systemctl daemon-reload
+  if (( booted )); then systemctl daemon-reload; fi
   mounts=$(findmnt -ln -o TARGET)
   for path in "${paths[@]}"; do
     for mount in $mounts; do
@@ -1514,8 +1518,10 @@ else
     [[ "$state" == inactive || "$state" == failed ]] && [[ "$pid" == 0 ]] || exit 10
   done
 fi
-files=$(systemctl list-unit-files --no-legend --no-pager "${patterns[@]}")
-[[ -z "$files" ]] || exit 10
+if (( booted )); then
+  files=$(systemctl list-unit-files --no-legend --no-pager "${patterns[@]}")
+  [[ -z "$files" ]] || exit 10
+fi
 for unit in "${units[@]}"; do paths+=("/etc/systemd/system/$unit"); done
 for path in "${paths[@]}"; do [[ ! -e "$path" && ! -L "$path" ]] || exit 10; done
 exit 0
@@ -1644,18 +1650,38 @@ function Get-FleetSharedWslState($rows, [string]$operationId) {
 }
 
 function Remove-FleetWslProducts($rows, [string]$operationId, [scriptblock]$Terminate) {
+  # Every row is tried; all refusals are reported together so one round shows every row that will not clean.
+  $wslCleanupOperatorSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $refused = [Collections.Generic.List[object]]::new()
+  $firstError = $null
   foreach ($row in $rows) {
-    Assert-FleetLocalPath $row.basePath
-    if ($row.kind -ceq 'dedicated') { Assert-FleetLocalPath (Join-Path $row.basePath 'ext4.vhdx') }
-    $code = Invoke-FleetOwnedWsl $row 'remove' $operationId $Terminate
-    if ($code -ne 0) { throw 'FLEET_WSL_CLEANUP_REFUSED' }
-    $after = @(Get-FleetWslInventory $row.ownerSid (Get-FleetProfileDirectory $row.ownerSid) (Get-Key $row 'recordedDirectory') |
-      Where-Object { $_.name -ieq $row.name })
-    if ($row.kind -ceq 'dedicated') {
-      if ($after.Count -or (Get-FleetPathItem (Join-Path $row.basePath 'ext4.vhdx'))) { throw 'FLEET_DEDICATED_WSL_STILL_PRESENT' }
-    } elseif ($after.Count -ne 1 -or $after[0].id -cne $row.id -or $after[0].basePath -ine $row.basePath) {
-      throw 'FLEET_SHARED_WSL_REGISTRATION_CHANGED'
+    if ($row.kind -ceq 'retained') { continue }
+    $code = $null
+    try {
+      Assert-FleetLocalPath $row.basePath
+      if ($row.kind -ceq 'dedicated') { Assert-FleetLocalPath (Join-Path $row.basePath 'ext4.vhdx') }
+      $code = Invoke-FleetOwnedWsl $row 'remove' $operationId $Terminate
+      if ($code -ne 0) { throw 'FLEET_WSL_CLEANUP_REFUSED' }
+      $after = @(Get-FleetWslInventory $row.ownerSid (Get-FleetProfileDirectory $row.ownerSid) (Get-Key $row 'recordedDirectory') |
+        Where-Object { $_.name -ieq $row.name })
+      if ($row.kind -ceq 'dedicated') {
+        if ($after.Count -or (Get-FleetPathItem (Join-Path $row.basePath 'ext4.vhdx'))) { throw 'FLEET_DEDICATED_WSL_STILL_PRESENT' }
+      } elseif ($after.Count -ne 1 -or $after[0].id -cne $row.id -or $after[0].basePath -ine $row.basePath) {
+        throw 'FLEET_SHARED_WSL_REGISTRATION_CHANGED'
+      }
+    } catch {
+      if ($null -eq $firstError) { $firstError = $_.Exception }
+      $message = [string]$_.Exception.Message
+      $rowCode = if ($message -cmatch '^([A-Z][A-Z0-9_]+)') { $Matches[1] } else { 'FLEET_WSL_CLEANUP_REFUSED' }
+      $owner = if ([string]$row.ownerSid -ceq $wslCleanupOperatorSid) { 'operator' } else { 'companion' }
+      $refused.Add(@{ owner = $owner; name = $row.name; kind = $row.kind; path = $row.basePath; exitCode = $code; code = $rowCode })
     }
+  }
+  if ($refused.Count) {
+    $failure = [InvalidOperationException]::new([string]$refused[0].code)
+    foreach ($key in @($firstError.Data.Keys)) { $failure.Data[$key] = $firstError.Data[$key] }
+    $failure.Data['FleetWslCleanupRows'] = $refused.ToArray()
+    throw $failure
   }
 }
 
@@ -1704,7 +1730,15 @@ function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
           $profile = Get-FleetProfileDirectory $companionOwnerSid
           $companionWsl = Read-FleetCompanionWslRecord $companionOwnerSid $Diagnostics
           $directory = if ($companionWsl) { [IO.Path]::GetDirectoryName($companionWsl.target) }
-          $wsl += @(Get-FleetWslInventory $companionOwnerSid $profile $directory)
+          # A shared-name distribution under the companion account holds Owner data: keep it and only name it.
+          $wsl += @(Get-FleetWslInventory $companionOwnerSid $profile $directory | ForEach-Object {
+            if ($_.kind -ceq 'shared-candidate') {
+              $_.kind = 'retained'
+              if ($null -ne $Diagnostics) {
+                $Diagnostics.Add(@{ name = 'COMPANION_SHARED_WSL'; code = 'FLEET_COMPANION_SHARED_WSL_RETAINED'; target = (Protect-FleetDebugText ([string]$_.basePath)) })
+              }
+            }
+            $_ })
         } catch {
           $companionWslFailure = Get-FleetWslInventoryFailureCode $_.Exception
           Add-Unknown 'COMPANION_WSL' $_ $companionWslFailure
