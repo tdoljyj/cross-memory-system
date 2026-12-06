@@ -81,33 +81,117 @@ function Assert-FleetServiceOwnership($service) {
   if (-not $allowed -or [IO.Path]::GetFullPath($image) -ine $image) { throw 'FLEET_SERVICE_IMAGE_REFUSED' }
 }
 
-function Assert-FleetWindowsWritersStopped {
-  if (@(Get-FleetServices | Where-Object { $_.State -ine 'Stopped' -or $_.ProcessId -ne 0 }).Count -or
-      @(Get-FleetTasks | Where-Object { $_.State -ine 'Disabled' }).Count) { throw 'FLEET_WINDOWS_WRITERS_NOT_STOPPED' }
+# The kernel's own image path of a process. WMI leaves ExecutablePath empty for a process whose loader never ran
+# (created suspended, then orphaned), so the path is read from the process object. $null means it could not be read.
+function Get-FleetProcessImage([int]$Id) {
+  if (-not ('CluedFleetProcessImage' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class CluedFleetProcessImage {
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref int size);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool CloseHandle(IntPtr handle);
+
+  public static string Read(int id) {
+    const uint queryLimitedInformation = 0x1000;
+    IntPtr process = OpenProcess(queryLimitedInformation, false, id);
+    if (process == IntPtr.Zero) return null;
+    try {
+      var name = new StringBuilder(32768);
+      int size = name.Capacity;
+      return QueryFullProcessImageName(process, 0, name, ref size) ? name.ToString(0, size) : null;
+    } finally { CloseHandle(process); }
+  }
+}
+'@
+  }
+  try { [CluedFleetProcessImage]::Read($Id) } catch { $null }
+}
+
+# Every process that still belongs to the product, in listing order. reason 'image': its real image is under the resident
+# root. 'descendant': it descends from such a process. 'runner-image' and 'command-line' are reported and never ended:
+# a runner is stopped through its service, and a command line alone proves no ownership. Never decided by name.
+function Get-FleetResidualProcesses {
   $prefix = Join-Path $FleetResources.ciRoot 'resident\'
   $runner = Join-Path $FleetResources.controlRoot 'runner\'
-  foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction Stop)) {
+  $all = @(Get-CimInstance Win32_Process -ErrorAction Stop)
+  $byId = @{}
+  foreach ($process in $all) { $byId[[int]$process.ProcessId] = $process }
+  # The cleanup never ends itself or a process it runs under.
+  $self = @{}
+  $at = [int]$PID
+  while ($byId.ContainsKey($at) -and -not $self.ContainsKey($at)) { $self[$at] = $true; $at = [int]$byId[$at].ParentProcessId }
+  $reason = @{}
+  $images = @{}
+  foreach ($process in $all) {
+    $id = [int]$process.ProcessId
     $image = [string]$process.ExecutablePath
-    $command = [string]$process.CommandLine
-    if ($image.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -or $image.StartsWith($runner, [StringComparison]::OrdinalIgnoreCase) -or
-        $command.IndexOf($prefix, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $command.IndexOf($runner, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-      throw 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT'
-    }
+    if (-not $image) { $image = Get-FleetProcessImage $id; if (-not $image) { $image = '' } }
+    $images[$id] = $image
+    if ($image.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { $reason[$id] = 'image' }
   }
+  do {
+    $added = $false
+    foreach ($process in $all) {
+      $id = [int]$process.ProcessId
+      $parent = [int]$process.ParentProcessId
+      if ($id -eq $parent -or $reason.ContainsKey($id) -or -not $reason.ContainsKey($parent)) { continue }
+      # A parent id that was reused by a younger process is not a parent.
+      if ($process.CreationDate -lt $byId[$parent].CreationDate) { continue }
+      $reason[$id] = 'descendant'
+      $added = $true
+    }
+  } while ($added)
+  foreach ($process in $all) {
+    $id = [int]$process.ProcessId
+    if ($reason.ContainsKey($id)) { continue }
+    $command = [string]$process.CommandLine
+    if ($images[$id].StartsWith($runner, [StringComparison]::OrdinalIgnoreCase)) { $reason[$id] = 'runner-image' }
+    elseif ($command.IndexOf($prefix, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+        $command.IndexOf($runner, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $reason[$id] = 'command-line' }
+  }
+  foreach ($process in $all) {
+    $id = [int]$process.ProcessId
+    if (-not $reason.ContainsKey($id)) { continue }
+    @{ pid = $id; parent = [int]$process.ParentProcessId; image = $images[$id]; command = [string]$process.CommandLine
+      started = $(if ($process.CreationDate) { ([DateTime]$process.CreationDate).ToUniversalTime().ToString('o') } else { '' })
+      reason = $reason[$id]; end = ($reason[$id] -cin @('image','descendant') -and -not $self.ContainsKey($id)) }
+  }
+}
+
+# Reports everything that is still in the way at once: services, tasks and processes.
+function Assert-FleetWindowsWritersStopped {
+  $services = @(Get-FleetServices | Where-Object { $_.State -ine 'Stopped' -or $_.ProcessId -ne 0 })
+  $tasks = @(Get-FleetTasks | Where-Object { $_.State -ine 'Disabled' })
+  $processes = @(Get-FleetResidualProcesses)
+  if (-not ($services.Count -or $tasks.Count -or $processes.Count)) { return }
+  $code = if ($services.Count -or $tasks.Count) { 'FLEET_WINDOWS_WRITERS_NOT_STOPPED' } else { 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT' }
+  $failure = [Exception]::new($code)
+  $failure.Data['FleetResidualWriters'] = @{
+    services = @($services | ForEach-Object { @{ name = [string]$_.Name; state = [string]$_.State; pid = [int]$_.ProcessId } })
+    tasks = @($tasks | ForEach-Object { @{ name = [string]$_.TaskName; state = [string]$_.State } })
+    processes = $processes }
+  throw $failure
 }
 
 # A companion supervisor that outlived its service keeps files of the product open. It is ended by its exact image path under
 # the product's own root, never by name.
 function Test-FleetProcessAlive([int]$Id) { $null -ne (Get-Process -Id $Id -ErrorAction SilentlyContinue) }
 
-function Stop-FleetResidualSupervisors {
-  $image = Join-Path $FleetResources.ciRoot 'resident\bin\CluedCompanionSupervisor.exe'
-  foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction Stop)) {
-    if ([string]$process.ExecutablePath -ieq $image) {
-      # A process that exited between the listing and this call is already stopped and is not a failure.
-      try { Stop-Process -Id $process.ProcessId -Force -ErrorAction Stop }
-      catch { if (Test-FleetProcessAlive ([int]$process.ProcessId)) { throw } }
-    }
+# What outlived the stopped services (the executor the service host never kills, a supervisor, a companion that was
+# created suspended and orphaned) keeps files of the product open. What cannot be ended here is reported in full by
+# Assert-FleetWindowsWritersStopped.
+function Stop-FleetResidualProcesses {
+  try { [Diagnostics.Process]::EnterDebugMode() } catch { }
+  foreach ($process in @(Get-FleetResidualProcesses | Where-Object { $_.end })) {
+    # A process that exited between the listing and this call is already stopped and is not a failure.
+    try { Stop-Process -Id $process.pid -Force -ErrorAction Stop } catch { }
   }
 }
 
@@ -128,9 +212,9 @@ function Stop-FleetWindowsWriters {
   }
   $clock = [Diagnostics.Stopwatch]::StartNew()
   do {
-    # Every round ends instances that appeared since the previous one, so a supervisor started while the
-    # writers stop is still ended here instead of letting the 120 second assertion run out.
-    Stop-FleetResidualSupervisors
+    # Every round ends the product's processes that are still there or appeared since the previous one,
+    # instead of letting the 120 second assertion run out.
+    Stop-FleetResidualProcesses
     try { Assert-FleetWindowsWritersStopped; return }
     catch {
       if ($clock.Elapsed.TotalSeconds -ge 120) { throw }
