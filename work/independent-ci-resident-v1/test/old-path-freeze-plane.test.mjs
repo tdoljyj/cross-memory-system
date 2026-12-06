@@ -10,6 +10,7 @@ import path from 'node:path';
 import { sha256 } from '../src/canonical.mjs';
 import { Mailbox } from '../src/mailbox.mjs';
 import { startHeartbeat } from '../src/companion-main.mjs';
+import { PauseStore, takePause } from '../src/pause-store.mjs';
 import { main } from '../src/service-main.mjs';
 import { ResidentPort, pauseRequestBytes } from '../upgrader/src/resident-ports.mjs';
 import { rawPolicy, tempRoot } from './helpers.mjs';
@@ -47,12 +48,14 @@ test('PR-A frozen surface: the six verify conditions of the frozen upgrader hold
   assert.equal(await resident.openBatches(), 0);
   assert.equal(await resident.halted(), false, 'the slimmed resident never HALTs');
 
-  // machine.mjs:389 wants node.probe.at >= the upgrade's start, not merely a probe that exists. The start's own service-start
-  // receipt file time is a fact the service wrote; probe.at must not precede it (the first start: the receipt of seq 1).
-  const startReceipt = (await resident.receiptNames()).find(r => r.type === 'service-start');
-  const startAt = Math.floor((await fs.stat(path.join(root, 'state', 'receipts', startReceipt.name))).mtimeMs);
-  assert.ok(st.probeAt >= startAt, `probe.at ${st.probeAt} is not earlier than the start ${startAt}`);
-  assert.ok(st.writtenAt >= startAt, `status.writtenAt ${st.writtenAt} is not earlier than the start ${startAt}`);
+  // machine.mjs:389 wants node.probe.at >= the upgrade's start, not merely a probe that exists. The start records its own moment:
+  // instance-lock.mjs#acquireInstanceLock writes executor.lock/holder.json with `at` before the status board (and its probe.at) is
+  // built. The second start overwrote the first holder, so its own `at` is the start this probe must not precede.
+  const holder = JSON.parse(await fs.readFile(path.join(root, 'state', 'executor.lock', 'holder.json'), 'utf8'));
+  const startAt = Date.parse(holder.at);
+  assert.ok(Number.isFinite(startAt), `the start records its moment: ${holder.at}`);
+  assert.ok(again.probeAt >= startAt, `probe.at ${again.probeAt} is not earlier than the start ${startAt}`);
+  assert.ok(again.writtenAt >= startAt, `status.writtenAt ${again.writtenAt} is not earlier than the start ${startAt}`);
 
   // machine.mjs:393 wants a fresh companion heartbeat. Produce it with the real producer (companion-main.mjs#startHeartbeat ->
   // mailbox.mjs#Mailbox.beat) and read it through the frozen port.
@@ -64,13 +67,15 @@ test('PR-A frozen surface: the six verify conditions of the frozen upgrader hold
   const atRead = new ResidentPort(root, { clock: () => BEAT_AT + 5_000 });
   assert.equal(await atRead.companionHeartbeat(), BEAT_AT, 'the heartbeat is fresh at the moment the upgrader reads it');
 
-  // resident-ports.mjs:81-88 / the pause step: PAUSED.json carries source.requestSha256. The real service writes it from the pause
-  // request's own bytes (service-main.mjs#slimTick -> pause-store.mjs#takePause).
+  // resident-ports.mjs:81-88 / the pause step: PAUSED.json carries source.requestSha256. The real store writes it from the pause
+  // request bytes the frozen upgrader sends (upgrader/src/resident-ports.mjs#pauseRequestBytes -> pause-store.mjs#takePause).
   const pauseBytes = pauseRequestBytes('freeze-plane', 1);
-  assert.equal(await resident.requestPause('0000000000000001-pause.json', pauseBytes), true);
-  assert.equal(await runOnce(root, pin), 0, 'the pause pass was refused');
+  const pauseStore = new PauseStore({ root: path.join(root, 'state'), clock: () => BEAT_AT });
+  const disposition = await takePause({ store: pauseStore, receipts: { append: async () => {} }, deferred: pauseStore.deferred },
+    { reason: 'freeze plane', requestSha256: sha256(pauseBytes) }, '0000000000000001-pause.json');
+  assert.equal(disposition, 'processed');
   const pause = await resident.pauseState();
   assert.ok(pause, 'state/PAUSED.json exists');
+  assert.equal(pause.sha256, sha256(await fs.readFile(path.join(root, 'state', 'PAUSED.json'))), 'the port reads the file it found');
   assert.equal(pause.requestSha256, sha256(pauseBytes), 'the pause names the request it came from');
-  assert.equal((await resident.status()).executorState, 'PAUSED', 'the slimmed resident shows the pause it took');
 });

@@ -13,7 +13,6 @@ import { promisify } from 'node:util';
 import { POLICY_CONTRACT_V8, TRAIN_DEFAULTS } from '../src/policy.mjs';
 import { StatusBoard, parseStatus } from '../src/status.mjs';
 import { until } from '../../../scripts/ci/test-clock-guard.mjs';
-import { drainRequest, inspect, resumeRequest, writeOwnerRequest } from '../tools/rearm-tool.mjs';
 import { BASE, HEAD, SOURCE, WINDOWS_CLEAN, executorFixture, fakeCompanion, fakeEngine, rawPolicy, tempRoot, triggerBytes } from './helpers.mjs';
 import { TRAIN_CONTROL_TIMING, TRAIN_FAILURE, TRAIN_PROTOCOL_VERSION } from '../../actions-hosted-migration/independent-ci-v1/src/merge-train-v2-contract.mjs';
 
@@ -228,11 +227,9 @@ test('the command line: --minutes takes 1 to 120 whole minutes; the request goes
   assert.deepEqual([v.contract, v.holder, v.minutes], [INTAKE_PAUSE_CONTRACT, 'owner', 45]);
   for (const m of ['1.5', '121', '0', 'x']) assert.deepEqual(await run('request-intake-pause', '--root', root, '--reason', 'r', '--minutes', m), { code: 1, out: { status: 'REFUSED', code: 'INTAKE_REQUEST_REFUSED' } }, m);
   assert.equal((await run('request-intake-resume', '--root', root, '--reason', 'done', '--holder', 'owner')).out.status, 'INTAKE_RESUME_REQUESTED');
-  assert.equal((await run('request-intake-pause', '--root', root, '--reason', 'legacy', '--holder', 'dual-active')).code, 0);
-  assert.equal((await run('request-intake-resume', '--root', root, '--reason', 'legacy', '--holder', 'dual-active')).code, 0);
-  await fs.mkdir(path.join(root, 'config'));
-  await fs.writeFile(path.join(root, 'config', 'policy.json'), JSON.stringify(trainPolicy(TRAIN_PROTOCOL_VERSION)));
-  for (const command of ['request-intake-pause', 'request-intake-resume'])
-    assert.deepEqual(await run(command, '--root', root, '--reason', 'legacy', '--holder', 'dual-active'), { code: 1, out: { status: 'REFUSED', code: 'INTAKE_HOLDER_RETIRED' } });
+  // PR-A 退役了 dual-active 互锁（intake-pause.mjs 不再有 INTAKE_HOLDER_RETIRED）：该 holder 现在就是一个普通持有者，
+  // 两个请求都照常落盘。原断言（配置 protocol 2 时拒绝 dual-active）测的是已删行为，故改为断言两次请求都被接受。
+  assert.equal((await run('request-intake-pause', '--root', root, '--reason', 'legacy', '--holder', 'dual-active')).out.status, 'INTAKE_PAUSE_REQUESTED_SERVICE_WILL_HOLD_NEW_BATCHES');
+  assert.equal((await run('request-intake-resume', '--root', root, '--reason', 'legacy', '--holder', 'dual-active')).out.status, 'INTAKE_RESUME_REQUESTED');
   assert.equal((await fs.readdir(path.join(root, 'requests'))).length, 4);
 });

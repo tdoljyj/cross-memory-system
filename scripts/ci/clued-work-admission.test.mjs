@@ -5369,7 +5369,7 @@ test("G-5 gate side: the gate keeps one held-texts block and reads the two held 
   for (const [hint, text] of [["merge-main", "落后 main 1 个提交：轮到时机器人合入 main，不用手工合（没开自动合入的先开）"],
     ["merge-main", "落后 main 119 个提交：轮到时机器人合入 main，不用手工合（没开自动合入的先开）"],
     ["push-any-commit", "已包含 main，但 PR 的基准还是旧的：推一个任意提交即可"]]) {
-    assert.deepEqual(gateModule.heldPartOf(`当班：${text}`), { hint, text });
+    assert.deepEqual(gateModule.heldPartOf(text), { hint, text });
   }
   assert.equal(gateModule.heldPartOf("当班：运行中：第 2 段（gitleaks 扫描）"), null);
 });
