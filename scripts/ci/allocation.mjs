@@ -35,7 +35,7 @@ export function placement({ visibility, nodeRunnersOnline = true, hostedQueued =
   };
 }
 
-// S 上重套件的 runs-on，各组一份：托管机标签（与 hosted-required.yml 的分片同机型）与节点 runner 标签组。
+// S 上重套件的 runs-on，各组一份：托管机标签与节点 runner 标签组。
 export const REQUIRED_RUNS_ON = Object.freeze({
   linux: Object.freeze({ [HOSTED]: 'ubuntu-24.04',
     [NODE]: Object.freeze(['self-hosted', 'Linux', 'X64', 'clued', 'pool-general', 'trust-internal']) }),
