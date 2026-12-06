@@ -192,7 +192,7 @@ test('owner grants: fleet.accept is asked by the release login, given only on th
     // --- The door's input: exactly one resource of the registered repository, nothing else. ---
     for (const res of [[], [R1, V19], [`fleet-node:${REPO}/**`], [`fleet-node:${REPO}/18.0.0/${hex('a')}`],
       [`fleet-node:${REPO}/18.0.0/${hex('A')}/${hex('b')}`], [`fleet-node:${REPO}/18.0.0/${hex('a')}/${'b'.repeat(63)}`],
-      [`fleet-node:${REPO}/-18/${hex('a')}/${hex('b')}`], [`fleet-node:${REPO}/${'9'.repeat(90)}/${hex('a')}/${hex('b')}`],
+      [`fleet-node:${REPO}/-18/${hex('a')}/${hex('b')}`],   // no length bound on the version (task d8cca54f PR-2: timestamp names)
       [`fleet-node:cross-memory-system/18.0.0/${hex('a')}/${hex('b')}`], [`fleet-node:${REPO}/18.0.0/x/${hex('a')}/${hex('b')}`],
       [resource('18.0.0', 'a', 'b', 'tdoljyj/other')], [`ci-resident:node-a/${hex('a')}`], [` ${R1}`], [`${R1}\n`], [1], 'x']) {
       await fails(door({ action: ACTION, resources: res }), '22023', /fleet_accept_door_resources_invalid/);

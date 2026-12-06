@@ -19,7 +19,7 @@ export type Member = { pr: number; state: string; queuedAt: number };
 export type Train = { repository: string; branch: string; beat: Beat | null; batches: Batch[]; queue: Member[] };
 export type NodeStatus = "in_shift" | "not_installed" | "delisted" | "off";
 export type FleetNode = {
-  name: string; status: NodeStatus; heartbeatAt: number; silent: boolean; generation: number | null;
+  name: string; status: NodeStatus; heartbeatAt: number; silent: boolean; packageVersion: string | null;
   selfcheckAt: number; runnerOnline: boolean | null; qualified: boolean;
 };
 export type TrainView = { observedAt: number; qualified: number | null; trains: Train[]; nodes: FleetNode[] };
@@ -73,12 +73,33 @@ function parseTrain(value: unknown): Train {
   return { repository: String(value.repository), branch: String(value.target_branch), beat: parseBeat(value.beat), batches, queue };
 }
 
+// 通用包名（任务 d8cca54f PR-2）：g + 六位旧号，或 g + 北京时间到秒（年份不限位数）。语法与节点侧 selfcheck.mjs 的
+// PACKAGE_VERSION_BODY 一字不差（tests/merge-train-queue-ui.test.mjs 核对），按数值比较、不按文本。
+export const PACKAGE_VERSION_BODY = 'g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])';
+const PACKAGE_VERSION = new RegExp(`^${PACKAGE_VERSION_BODY}$`);
+// 服务端的代号（ci_train_fleet_v1）拼回包名，同 fleet_package_version_v1：小于 10^15 是数字，不小于 10^15 是规范十进制串；
+// 不足 10^6 补零到六位；拼出的不是包名即 null（页面写“代号未核实”）。
+export function packageVersionOf(generation: unknown): string | null {
+  const digits = typeof generation === "number" && Number.isSafeInteger(generation) && generation > 0 && generation < 1e15
+    ? String(generation)
+    : typeof generation === "string" && /^[1-9][0-9]{15,}$/.test(generation) ? generation : null;
+  if (digits === null) return null;
+  const version = "g" + digits.padStart(6, "0");
+  return PACKAGE_VERSION.test(version) ? version : null;
+}
+// 显示同节点侧 packageLabelOf：时间戳写 YYYY-MM-DD HH:MM:SS（北京时间，年份原样），旧号写原名。
+export function packageLabelOf(version: string): string {
+  if (version.length < 12) return version;
+  const year = version.slice(1, -10), t = version.slice(-10);
+  return `${year}-${t.slice(0, 2)}-${t.slice(2, 4)} ${t.slice(4, 6)}:${t.slice(6, 8)}:${t.slice(8, 10)}（北京时间）`;
+}
+
 function parseNode(value: unknown): FleetNode {
   if (!object(value) || !text(value.name) || typeof value.silent !== "boolean") throw new TrainViewInvalid();
   const status = STATUSES.find((each) => each === value.status) ?? "off";
   return {
     name: String(value.name), status, heartbeatAt: timestamp(value.heartbeat_at), silent: value.silent,
-    generation: typeof value.generation === "number" ? value.generation : null, selfcheckAt: timestamp(value.selfcheck_at),
+    packageVersion: packageVersionOf(value.generation), selfcheckAt: timestamp(value.selfcheck_at),
     runnerOnline: typeof value.runner_online === "boolean" ? value.runner_online : null, qualified: value.qualified === true,
   };
 }

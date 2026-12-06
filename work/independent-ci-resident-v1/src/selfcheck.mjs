@@ -94,6 +94,12 @@ export function packageLabelOf(version) {
   const body = version.slice(1), year = body.slice(0, -10), t = body.slice(-10);
   return `${year}-${t.slice(0, 2)}-${t.slice(2, 4)} ${t.slice(4, 6)}:${t.slice(6, 8)}:${t.slice(8, 10)}`;
 }
+// A name with its context, for titles (the Release, the acceptance run summary): the time says it is Beijing time and keeps the name.
+export function packageTitleOf(version) {
+  const label = packageLabelOf(version);
+  return label === null || label === version ? label : `${label}（北京时间，${version}）`;
+}
+export const isTimestampPackage = version => packageGenerationOf(version) !== null && isTimestamp(version);
 
 export function parseInstalledPackage(v) {
   if (!plain(v)) return null;
