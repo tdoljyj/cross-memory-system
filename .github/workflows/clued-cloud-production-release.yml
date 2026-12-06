@@ -1,5 +1,5 @@
 name: Clued Cloud production release
-run-name: ${{ inputs.fleet_release_run != '' && format('fleet-release-{0}-{1}', inputs.mode, inputs.fleet_release_run) || 'Clued Cloud production release' }}
+run-name: ${{ inputs.fleet_release_run != '' && format('fleet-release-{0}-{1}', inputs.mode, inputs.fleet_release_run) || (inputs.fleet_dispatch_key != '' && format('fleet-accept-{0}', inputs.fleet_dispatch_key)) || 'Clued Cloud production release' }}
 
 on:
   workflow_dispatch:
@@ -74,6 +74,10 @@ on:
         default: ''
       fleet_acceptance_sha256:
         description: SHA-256 of the already attached acceptance file (confirm)
+        type: string
+        default: ''
+      fleet_dispatch_key:
+        description: UUID the publisher wrote into this run's name, so a lost dispatch reply can be read back
         type: string
         default: ''
       rollback_drill:
@@ -212,6 +216,7 @@ jobs:
           FLEET_OPERATION: ${{ inputs.fleet_operation }}
           FLEET_DELIVERY_KEY: ${{ inputs.fleet_delivery_key }}
           FLEET_ACCEPTANCE_SHA256: ${{ inputs.fleet_acceptance_sha256 }}
+          FLEET_DISPATCH_KEY: ${{ inputs.fleet_dispatch_key }}
         run: |
           set -euo pipefail
           # Deploy is never implied: an unknown or missing mode stops here, before any
@@ -251,12 +256,17 @@ jobs:
               if ! [[ "${FLEET_REQUEST_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]; then
                 echo "::error::fleet_request_sha256 is not 64 lowercase hex characters" >&2
                 exit 1
+              fi
+              # The dispatch key only names the run (run-name); it is an environment value here and nowhere else.
+              if [ -n "${FLEET_DISPATCH_KEY:-}" ] && ! [[ "${FLEET_DISPATCH_KEY}" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]; then
+                echo "::error::fleet_dispatch_key is not a UUID" >&2
+                exit 1
               fi ;;
             *)
               echo "::error::Unknown release mode '$RELEASE_MODE'" >&2
               exit 1 ;;
           esac
-          if [ "$RELEASE_MODE" != "fleet-accept" ] && [ -n "${FLEET_VERSION:-}${FLEET_REQUEST_SHA256:-}${FLEET_OPERATION:-}${FLEET_DELIVERY_KEY:-}${FLEET_ACCEPTANCE_SHA256:-}" ]; then
+          if [ "$RELEASE_MODE" != "fleet-accept" ] && [ -n "${FLEET_VERSION:-}${FLEET_REQUEST_SHA256:-}${FLEET_OPERATION:-}${FLEET_DELIVERY_KEY:-}${FLEET_ACCEPTANCE_SHA256:-}${FLEET_DISPATCH_KEY:-}" ]; then
             echo "::error::fleet_* inputs require fleet-accept mode" >&2
             exit 1
           fi

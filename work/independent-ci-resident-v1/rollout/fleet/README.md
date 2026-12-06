@@ -241,7 +241,7 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 
 正式编号代的 `prepare` 在能节省字节时附上完整 gzip。提供 `--transport-base <上一代正式 tar 路径>` 时，`prepare` 按紧邻上一代的远端编号 tag 和 Release 接受文件核验本地基线，再生成增量。发布小于完整传输且不超过 8,000,000 字节的增量。两种附件各有独立描述文件，绑定仓库、版次、正式 tar 大小和 SHA-256，并列出编码字节的大小和 SHA-256。增量还绑定上一代的版次、大小和 SHA-256。
 
-**交付目录**（给新节点 `bootstrap.ps1 -From`，第 5 节）在 `seal` 之后用 `gh release download fleet-node-<version> --pattern "fleet-node-<version>.tar" --pattern "fleet-node-<version>.release.json" --pattern "fleet-node-<version>.bootstrap.ps1" --pattern "fleet-node-<version>.prereq-manifest.json" --pattern "fleet-node-<version>.acceptance.json" --pattern "fleet-node-<version>.first-install*" --pattern "SHA256SUMS" --pattern "role-image-*.tar.gz"` 取进一个新目录。该命令精确选择 bootstrap 首装资产，接受请求和运输附件留在 Release。bootstrap 继续按两份校验单检查交付目录，并拒绝多出的文件。角色镜像不在该版 Release 时，这条命令取不到它（其余资产照常取到）；bootstrap 发现首装校验单列了而目录里没有，就按摘要从共享 Release `fleet-role-images`（资产名 `sha256-<摘要>.tar.gz`）取进前置件缓存，再以原名放进交付目录。
+**交付目录**（给新节点 `bootstrap.ps1 -From`，第 5 节）在 `seal` 之后用 `gh release download fleet-node-<version> --dir <新目录>` 把该版 Release 整包取进一个新目录。bootstrap 只按两份校验单核其中列出的文件（缺了或摘要不符就拒），目录里其他文件（接受请求、candidate 清单、运输附件等）不看、不复制。角色镜像不在该版 Release 时，这条命令取不到它（其余资产照常取到）；bootstrap 发现首装校验单列了而目录里没有，就按摘要从共享 Release `fleet-role-images`（资产名 `sha256-<摘要>.tar.gz`）取进前置件缓存，再以原名放进交付目录。
 
 接受文件（合同 `clued.independent-ci.fleet-node-acceptance/1`，文件名 `fleet-node-<version>.acceptance.json`）由 `seal` 写出，形如：
 
@@ -272,12 +272,12 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 powershell -NoProfile -ExecutionPolicy Bypass -File <目录>\fleet-node-<v>.bootstrap.ps1 -From <目录>
 ```
 
-`<目录>` 放该版的 Release 资产（U 盘、共享盘、同步文件夹都可以，只认哈希；路径只许字母、数字、`.`、`_`、`-` 与 `\`）：`fleet-node-<v>.tar`、`fleet-node-<v>.release.json`、`SHA256SUMS`、`fleet-node-<v>.bootstrap.ps1`、`fleet-node-<v>.prereq-manifest.json`、`fleet-node-<v>.acceptance.json`；首装和清洁重装还需要 `fleet-node-<v>.first-install-kit.json`、它列出的每个 `role-image-<64hex>.tar.gz` 与 `fleet-node-<v>.first-install.SHA256SUMS`。手工取资产用第 4.3 节“交付目录”中的 `gh release download`。镜像不在该版 Release 时由 bootstrap 按摘要从 `fleet-role-images` 自取，`<目录>` 须可写。
+`<目录>` 放该版的 Release 资产（U 盘、共享盘、同步文件夹都可以，只认哈希；路径只许字母、数字、`.`、`_`、`-` 与 `\`）：`fleet-node-<v>.tar`、`fleet-node-<v>.release.json`、`SHA256SUMS`、`fleet-node-<v>.bootstrap.ps1`、`fleet-node-<v>.prereq-manifest.json`、`fleet-node-<v>.acceptance.json`；首装和清洁重装还需要 `fleet-node-<v>.first-install-kit.json`、它列出的每个 `role-image-<64hex>.tar.gz` 与 `fleet-node-<v>.first-install.SHA256SUMS`。手工取资产用第 4.3 节“交付目录”中的 `gh release download`。镜像不在该版 Release 时由 bootstrap 按摘要从 `fleet-role-images` 自取，`<目录>` 须可写。整包下载即可，目录里多出的文件不看。
 
 bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象）：
 
 1. 核资产集合与每个哈希（两份 sums 文件；多一个、少一个、哈希不符都拒绝）。
-2. 先核并获取已钉住的 node、python、git。进入安装路径时才下载其余前置与 `.deb`，逐个核 SHA-256 与字节数。
+2. 先核并获取已钉住的 node、python、git。进入安装路径时才下载其余前置与 `.deb`，逐个核 SHA-256 与字节数。`.deb` 的地址都钉在 snapshot.ubuntu.com 的同一个时间戳上（上游的 pool 会删旧版本，快照不删）；`publish.mjs prepare` 对清单里每个钉住的地址探活，不通或长度不是钉值就拒绝该候选。
 3. 用 Windows 自带的 `tar.exe` 解出 `tree/`。`tar.exe` 写不了非 ASCII 文件名，所以构建器不许包里有这样的路径（第 2 节）；`prepare` 再逐文件核自己的字节，不信任解包工具。
 4. 有产品资源时先走现有升级通道。已到位、升级在途或已投递直接返回。需要重装时先查本机安装回执和交互入口，按上述场景分流。盘点确认空机后进入首装。提权阶段在同一把机器锁下复核恢复操作编号和包摘要。
 5. 清洁重装使用节点现有准入凭据执行维护 RPC。服务端拒绝或无法确认清理资格时，安装器保留原装。显式退役和回滚需要各自的服务端授权。首装的 `BOOTSTRAP_DONE` 要求运行核验和 companion 切换成功。

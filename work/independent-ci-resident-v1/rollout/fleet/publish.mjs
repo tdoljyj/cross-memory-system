@@ -93,7 +93,7 @@
 // Credentials come only from gh's own login: GH_TOKEN, GITHUB_TOKEN, GH_ENTERPRISE_TOKEN and GITHUB_ENTERPRISE_TOKEN are removed from
 // gh's environment, and nothing here reads, writes or prints a token.
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -101,12 +101,13 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleepFor } from 'node:timers/promises';
 import os from 'node:os';
-import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, statusReader } from './accept-door.mjs';
+import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, RELEASE_WORKFLOW, statusReader } from './accept-door.mjs';
 import { checkCandidateBytes, fetchCandidatePrerequisites, PREREQ_CACHE_ROOT, takeByDigest } from './candidate-preflight.mjs';
-import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, sumsText } from './delivery-assets.mjs';
+import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, NODE_ENTRY_LIMIT_BEFORE_G37, sumsText } from './delivery-assets.mjs';
 import { deliverySubject } from './delivery-preflight.mjs';
 import { verifyDeliveryTree } from './delivery-reader.mjs';
 import { deliveryWorkflowClient } from './delivery-workflow.mjs';
+import { findRunByKey, GH_MAX_ATTEMPTS, isDispatchKey, refusedNow } from './gh-retry.mjs';
 import { RESIDENT } from './facts.mjs';
 import { DEFAULT_ROOT, readArchive, readKit, sourceHashOf, validateAcceptance } from './install.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from './release-migration-workflow.mjs';
@@ -336,7 +337,7 @@ function gh(ghCommand, args, timeout, release = false) {
     stderr: stderr.slice(-300), ...(release ? { retryDelay } : {}) };
 }
 
-const RELEASE_MAX_ATTEMPTS = 4;
+const RELEASE_MAX_ATTEMPTS = GH_MAX_ATTEMPTS;
 
 function releaseRetryDelay(stderr) {
   const status = Number(stderr?.match(/\b(?:HTTP(?:\/[\d.]+)?\s+|status(?: code)?[ :=]+)([1-5]\d{2})\b/i)?.[1]
@@ -952,7 +953,10 @@ async function beginDispatch(file, clock) {
     check(Number.isSafeInteger(prior) && prior > 0 && prior <= at, 'FLEET_DISPATCH_STATE_UNREADABLE');
     const runId = marker?.runId;
     check(runId === undefined || typeof runId === 'string' && OPEN_RUN_ID.test(runId), 'FLEET_DISPATCH_STATE_UNREADABLE');
-    return { at: prior, fresh: false, runId };
+    // 派出前先落盘的运行键（§4.2）：有键无运行号表示派出结果不明，续跑时按键查回。
+    const key = marker?.key;
+    check(key === undefined || isDispatchKey(key), 'FLEET_DISPATCH_STATE_UNREADABLE');
+    return { at: prior, fresh: false, runId, key };
   }
 }
 
@@ -976,12 +980,13 @@ async function priorOpenAttempt(directory, subject, epoch, clock) {
   catch { fail('FLEET_DISPATCH_STATE_UNREADABLE', dispatchId); }
   check(prior?.dispatchId === dispatchId && prior.repository === subject.repository && prior.version === subject.version && prior.requestSha256 === subject.requestSha256 &&
     prior.epoch === epoch && Number.isSafeInteger(prior.at) && prior.at > 0 && prior.at <= clock() &&
-    (prior.runId === undefined || (typeof prior.runId === 'string' && OPEN_RUN_ID.test(prior.runId))),
+    (prior.runId === undefined || (typeof prior.runId === 'string' && OPEN_RUN_ID.test(prior.runId))) &&
+    (prior.key === undefined || isDispatchKey(prior.key)),
   'FLEET_DISPATCH_STATE_UNREADABLE');
   return { prior, next };
 }
 
-async function preflightStaged({ candidate, requestBytes, ghCommand, deps }) {
+async function preflightStaged({ candidate, requestBytes, entryBytes, ghCommand, deps }) {
   const clock = deps.clock ?? Date.now;
   const sleep = deps.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
   const until = clock() + OPEN_WAIT_MS;
@@ -994,12 +999,23 @@ async function preflightStaged({ candidate, requestBytes, ghCommand, deps }) {
     result = await workflow('preflight', candidate, { requestBytes: Buffer.from(requestBytes) }, { signal });
   } catch (error) {
     const reason = /^FLEET_DELIVERY_[A-Z_]+$/.test(error?.message ?? '') ? error.message : 'FLEET_REGISTRY_READ_UNAVAILABLE';
-    fail('FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate, reason });
+    // §4.4: the client's detail says which step, the exit code and the stderr tail, so one log line answers the question.
+    fail('FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate, reason,
+      ...(error?.detail !== undefined ? { detail: error.detail } : {}) });
   }
   check(result?.status === 'PASS' && clock() < until && !signal.aborted && freshDeliveryTime(result.observedAt, clock()) && HEX64.test(result.registrySha256 ?? ''),
     'FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate, reason: result?.reason ?? 'FLEET_PROJECTION_UNCONFIRMED',
       ...(Array.isArray(result?.problems) ? { problems: result.problems } : {}) });
   const { status, observedAt, registrySha256 } = result;
+  // A resident before generation 37 downloads a reinstall's node entry assets under NODE_ENTRY_LIMIT_BEFORE_G37 and stops for good on a
+  // larger one (delivery-assets.mjs). An asset over it is refused while the registry names a node whose resident has reported and whose
+  // package is before generation 37 or not known: every such asset and node at once. A reply without the list is refused too.
+  const assets = Object.entries(entryBytes ?? {}).filter(([, bytes]) => bytes > NODE_ENTRY_LIMIT_BEFORE_G37).map(([asset, bytes]) => ({ asset, bytes }));
+  if (assets.length) {
+    const nodes = Array.isArray(result.residents) ? result.residents.filter(row => !(packageGenerationOf(row?.version) >= 37n)) : null;
+    check(nodes !== null && !nodes.length, 'FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate,
+      reason: 'FLEET_NODE_ENTRY_OVER_LIMIT_BEFORE_G37', limit: NODE_ENTRY_LIMIT_BEFORE_G37, assets, nodes });
+  }
   return { status, observedAt, registrySha256 };
 }
 
@@ -1054,6 +1070,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     const entryStage = path.join(stage, 'release-assets');
     await fs.mkdir(entryStage);
     const { sums, entry } = await stageNodeEntry(build, entryStage);
+    const entryBytes = Object.fromEntries(await Promise.all(entry.map(async ({ name, file }) => [name, (await fs.stat(file)).size])));
     const numbered = packageGenerationOf(version) !== null;
     const [tarAsset, metadataAsset] = await Promise.all(build.assets.slice(0, 2).map(async (asset, i) => {
       if (!numbered) return asset;
@@ -1148,7 +1165,8 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
       let prereqManifest = null;
       try { prereqManifest = JSON.parse(await fs.readFile(entry.find(a => a.name === `${tag}.prereq-manifest.json`).file, 'utf8')); } catch { prereqManifest = null; }
       prereqAt = await fetchCandidatePrerequisites(prereqManifest, { root: cacheRoot, from: prereqDirectory,
-        ...(deps.downloadPrereq ? { download: deps.downloadPrereq } : {}), sleep: deps.sleep ?? sleepFor });
+        ...(deps.downloadPrereq ? { download: deps.downloadPrereq } : {}), ...(deps.probePrereq ? { probe: deps.probePrereq } : {}),
+        sleep: deps.sleep ?? sleepFor });
     }
     const given = new Map();
     for (const f of images) { const mm = ROLE_IMAGE.exec(path.basename(f)); check(mm, 'FIRST_INSTALL_IMAGE_FILE_NAME_REFUSED', path.basename(f)); given.set(mm[1], f); }
@@ -1219,7 +1237,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     const requestSha256 = sha(requestBytes);
     if (guarded) {
       const candidate = deliverySubject(request, requestSha256);
-      join.staged?.({ candidate, requestBytes });
+      join.staged?.({ candidate, requestBytes, entryBytes });
       check(!namesDrillReserved(request), 'PREPARE_REQUEST_REFUSED', requestName);
       checkDeliveryKit(kitBytes, candidate, deps.readKit);
       await checkStagedFiles([...releaseAssets, ...stagedCandidate.materialAssets], stagedCandidate.digests);
@@ -1233,7 +1251,8 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     // 4. The formal entry's production reconcile (started by prepareCommit beside the build and steps 0-3) is joined before any tag, Release
     //    or index write.
     const migrationAdmission = await beforePublish?.();
-    const verifyMain = beforePublish && (() => checkCommitOnMain(ghCommand, repo, s.commit, { exact: true }));
+    // Before each write the commit must still be main's or one of its ancestors; main moving on is not a refusal (task 976a131c).
+    const verifyMain = beforePublish && (() => checkCommitOnMain(ghCommand, repo, s.commit));
     if (numbered) {
       if (!verifyMain) checkCommitOnMain(ghCommand, repo, s.commit);
       if (guarded) {
@@ -1241,7 +1260,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
         const { receipt, digests, materialAssets } = stagedCandidate;
         const assets = [...releaseAssets, ...materialAssets];
         await checkStagedFiles(assets, digests);
-        deliveryPreflight = await (join.registry ?? preflightStaged)({ candidate: deliverySubject(request, requestSha256), requestBytes, ghCommand, deps });
+        deliveryPreflight = await (join.registry ?? preflightStaged)({ candidate: deliverySubject(request, requestSha256), requestBytes, entryBytes, ghCommand, deps });
         await checkStagedFiles(assets, digests);
         await checkStagedFiles(transportAssets, transportDigests);
         if (!held) {
@@ -1365,6 +1384,11 @@ async function putRequestOnRelease({ ghCommand, repo, tag, bytes, stage }) {
 // fleet-accept job times out after 10 minutes, plus 5 for its queue; PLAN-accept-align-open-20261125 2.2). A read that fails: again after
 // READ_RETRY_MS while there is time. An accepted_at at most CLOCK_SKEW_MAX_MS after this machine's clock: waited out once.
 export const WAIT_STEPS_MS = Object.freeze([30_000, 60_000, 120_000]);
+// 确认请求开出后通知是否已到的两行告知（PLAN-owner-confirm-notify-20261205 2.4）：读到第一次送达时间时再报一次，开出满 5 分钟仍为空
+// 报一次。只告知：不改结果、不改退出码、不挡发布。
+export const OWNER_NOTIFY_GRACE_MS = 5 * 60_000;
+export const OWNER_NOTIFIED = 'FLEET_ACCEPTANCE_OWNER_NOTIFIED';
+export const OWNER_NOT_NOTIFIED = 'FLEET_ACCEPTANCE_OWNER_NOT_NOTIFIED';
 export const WAIT_MAX_MINUTES = 1440;
 export const OPEN_WAIT_MS = 15 * 60_000;
 export const OPEN_COMMAND_MS = 20 * 60_000;
@@ -1396,7 +1420,7 @@ export async function seal(options) {
   // the Decision record has no way in (PLAN 2.2): given, it is USAGE, before anything is read or asked
   check(!Object.hasOwn(options ?? {}, 'decisionRecord'), 'USAGE', { note: 'the acceptance is the Owner\'s fleet.accept Grant: seal asks the door, no Decision record goes in' });
   const { request, expectedRequestSha256, drillReceipt = null, repo = DEFAULT_REPO, index = DEFAULT_INDEX, ghCommand = ['gh'], now = Date.now(), wait = 0,
-    deadline, waitDeadline, openOnly = false, packageDir, onPending, deps = {} } = options ?? {};
+    deadline, waitDeadline, openOnly = false, packageDir, onPending, onNotice, deps = {} } = options ?? {};
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(wait === 0 || (Number.isInteger(wait) && wait >= 1 && wait <= WAIT_MAX_MINUTES), 'USAGE', { wait });
   const readStatus = deps.readStatus ?? statusReader();
@@ -1482,6 +1506,7 @@ export async function seal(options) {
     // the Owner's acceptance: one fleet.accept Grant on this request (accept-door.mjs), read anonymously; opened once when the door has none open
     const resource = acceptResourceOf({ repository: r.repository, version: r.version, archiveSha256: r.archive_sha256, requestSha256 });
     let answer = null, openedAt = null, seenOpen = false, skewWaited = false, waitStep = 0, readFailure = null, dispatchFailure = null, runId, dispatchId;
+    let notifiedAt = null, notifyMissed = false, notifySince = null;
     const unreadable = () => ({ status: SEAL_UNREADABLE, code: SEAL_UNREADABLE, version: r.version, resource, next: READ_ACCEPTANCE_AGAIN });
     const openUntil = () => Math.min(sealEnd, openedAt + OPEN_WAIT_MS);
     const pendingUntil = () => Math.min(end, until, Date.parse(answer.expiresAt));
@@ -1528,7 +1553,19 @@ export async function seal(options) {
         noRetry = true;
         const valid = Date.parse(a.expiresAt) > clock();
         if (!seenOpen && valid) onPending?.({ confirmUrl: a.confirmUrl, expiresAt: a.expiresAt, resource });
+        notifySince ??= openedAt ?? clock();
         seenOpen = true;
+        // 通知已到：第一次读到送达时间时再报一次 WAITING_OWNER，并写一行 OWNER_NOTIFIED；一直没到：开出满 5 分钟写一次 NOT_NOTIFIED。
+        if (a.ownerNotifiedAt) {
+          if (notifiedAt === null) {
+            notifiedAt = a.ownerNotifiedAt;
+            onPending?.({ confirmUrl: a.confirmUrl, expiresAt: a.expiresAt, resource, ownerNotifiedAt: a.ownerNotifiedAt });
+            onNotice?.({ status: OWNER_NOTIFIED, version: r.version, resource, ownerNotifiedAt: a.ownerNotifiedAt });
+          }
+        } else if (notifiedAt === null && !notifyMissed && clock() - notifySince >= OWNER_NOTIFY_GRACE_MS) {
+          notifyMissed = true;
+          onNotice?.({ status: OWNER_NOT_NOTIFIED, version: r.version, resource, waitedMs: clock() - notifySince });
+        }
         await pause(WAIT_STEPS_MS[Math.min(waitStep++, WAIT_STEPS_MS.length - 1)], pendingUntil());
         continue;
       }
@@ -1546,17 +1583,31 @@ export async function seal(options) {
         const subject = { repository: r.repository, version: r.version, requestSha256 };
         const { prior, next: marker } = stagedRelease ? await priorOpenAttempt(durable, subject, epoch, clock) : {};
         const mayRetry = prior?.runId && openRunFailed({ runGh: preflightGh, repository: r.repository, runId: prior.runId });
-        if (mayRetry || (stagedRelease && !prior)) {
+        // 派出结果不明（槽位有键、无运行号）：先按键查回（§4.2）。查到就认领这个运行号；查不到就当作没派出，允许重派。
+        const claimed = stagedRelease && prior && !prior.runId && isDispatchKey(prior.key)
+          ? findRunByKey({ runGh: preflightGh, repository: r.repository, workflow: RELEASE_WORKFLOW, key: prior.key }) : null;
+        const unresolved = Boolean(stagedRelease && prior && !prior.runId && isDispatchKey(prior.key) && claimed === null);
+        if (claimed && prior.dispatchId) {
+          await writeAtomic(path.join(durable, prior.dispatchId + '.json'), JSON.stringify({ ...prior, runId: claimed }));
+        }
+        if (mayRetry || (stagedRelease && (!prior || unresolved))) {
           const current = await readStatus(resource, { timeoutMs: remaining(preflightEnd) });
           const latest = readAnswer(current, { resource, requestSha256 });
           if (latest.kind !== a.kind || current.request_id !== status.request_id) continue;
         }
         openedAt = prior?.at ?? clock();
-        runId = prior?.runId;
+        runId = prior?.runId ?? claimed ?? undefined;
         dispatchId = prior?.dispatchId;
-        let dispatch = !prior || mayRetry;
+        let dispatch = !prior || mayRetry || unresolved;
         noRetry = true;
-        const state = { ...subject, epoch, at: clock(), dispatchId: marker && path.basename(marker, '.json') };
+        // 派出前先把运行键落进槽位：派出结果不明时，之后每次运行都按键查回，不再只能手删文件。
+        // 槽位里已有键、只是还没拿到运行号（unresolved）时用同一个键重派（§4.2 第 4 步）：这样下一次运行
+        // 仍能认出“其实已经建好”的那个运行，而不是在并发组里多排一个。
+        const dispatchKey = dispatch
+          ? (prior && !prior.runId && isDispatchKey(prior.key) ? prior.key : randomUUID())
+          : undefined;
+        const state = { ...subject, epoch, at: clock(), dispatchId: marker && path.basename(marker, '.json'),
+          ...(dispatchKey ? { key: dispatchKey } : {}) };
         if (dispatch && marker) {
           // Claim this slot before POST; a missing response leaves the slot unresolved.
           remaining(preflightEnd);
@@ -1569,14 +1620,16 @@ export async function seal(options) {
           runId = undefined;
           remaining(preflightEnd);
           try {
-            const opened = openRequest({ runGh: preflightGh, ...subject });
+            const opened = await openRequest({ runGh: preflightGh, sleep, now: clock, repository: subject.repository,
+              version: subject.version, requestSha256: subject.requestSha256, key: dispatchKey });
             if (opened.runId) {
               runId = opened.runId;
               if (marker) await writeAtomic(marker, JSON.stringify({ ...state, runId }));
             }
           } catch (e) {
             // An explicit refusal is final for this attempt. A lost response may still have queued the run.
-            const refused = e?.code === 'ACCEPT_DOOR_OPEN_FAILED' && /\bHTTP (401|403|404|422)\b/i.test(e.detail?.stderr ?? '');
+            // 403 只在措辞不是限流时才算明确拒绝（§4.1）：限流的 403 是“这次读失败”，槽位留着、下一次按键重派。
+            const refused = e?.code === 'ACCEPT_DOOR_OPEN_FAILED' && refusedNow(e.detail?.stderr);
             if (refused && marker) await fs.unlink(marker);
             if (refused || !['ACCEPT_DOOR_OPEN_FAILED', 'FLEET_ACCEPTANCE_DEADLINE'].includes(e?.code)) throw e;
             dispatchFailure = e.code;
@@ -1632,14 +1685,28 @@ export async function seal(options) {
       const confirmEnd = Math.min(sealEnd - CONFIRM_READBACK_MS, clock() + CONFIRM_WAIT_MS);
       const marker = stagedRelease ? path.join(durable, `confirm-${acceptanceSha256}`) : null;
       const dispatch = await beginDispatch(marker, clock);
-      let runId = dispatch.runId, terminalFailure = false, reason = 'FLEET_CONFIRM_DISPATCH_UNRESOLVED';
-      if (dispatch.fresh) {
+      let runId = dispatch.runId, key = dispatch.key, terminalFailure = false, reason = 'FLEET_CONFIRM_DISPATCH_UNRESOLVED';
+      // marker 有键无运行号：派出结果不明。先按键查回（§4.2）；查到就认领，查不到就当作没派出，重新派——不再只能手删 marker。
+      if (!dispatch.fresh && runId === undefined && isDispatchKey(key)) {
+        const claimed = findRunByKey({ runGh: preflightGh, repository: repo, workflow: RELEASE_WORKFLOW, key });
+        if (claimed) {
+          runId = claimed;
+          if (marker) await writeAtomic(marker, JSON.stringify({ at: dispatch.at, key, runId }));
+        }
+      }
+      const redispatch = dispatch.fresh || (runId === undefined && isDispatchKey(key));
+      if (redispatch) {
         try {
           const confirmed = await workflow(confirmEnd)('confirm', candidate, details, {
             signal: AbortSignal.timeout(remaining(confirmEnd)),
+            ...(isDispatchKey(key) ? { key } : {}),
+            onIntent: async intentKey => {
+              key = intentKey;
+              if (marker) await writeAtomic(marker, JSON.stringify({ at: dispatch.at, key: intentKey }));
+            },
             onDispatch: async id => {
               runId = id;
-              if (marker) await writeAtomic(marker, JSON.stringify({ at: dispatch.at, runId }));
+              if (marker) await writeAtomic(marker, JSON.stringify({ at: dispatch.at, key, runId }));
             },
           });
           check(confirmed?.status === 'sealed' && Object.entries(details).every(([key, value]) => confirmed[key] === value),
@@ -1694,7 +1761,7 @@ export const exitCodeOf = r => (['FLEET_ACCEPTANCE_REJECTED', 'FLEET_ACCEPTANCE_
 // A completed prepare can resume against its tag, Release and acceptance door
 // even when main has advanced. A new prepare still needs exact-main admission.
 export async function publishCommit({ commit, dir, out, images, transportBase, prereqDirectory, repo =DEFAULT_REPO, index, wait = WAIT_MAX_MINUTES,
-  ghCommand = ['gh'], onPending, deps = {} }) {
+  ghCommand = ['gh'], onPending, onNotice, deps = {} }) {
   check(REPO.test(repo ?? '') && HEX40.test(commit ?? ''), 'PUBLISH_SUBJECT_REFUSED');
   check(Number.isInteger(wait) && wait >= 1 && wait <= WAIT_MAX_MINUTES, 'USAGE', { wait });
   const build = await fs.stat(dir).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
@@ -1714,7 +1781,7 @@ export async function publishCommit({ commit, dir, out, images, transportBase, p
   const clock = deps.clock ?? Date.now;
   prepared ??= await prepareCommit({ commit, dir, out, images, transportBase, prereqDirectory, repo, index, ghCommand, deps, now: clock(), requireDelivery: true });
   const sealed = await seal({ request: prepared.request, expectedRequestSha256: prepared.requestSha256, repo, index, ghCommand,
-    wait, onPending, deps, now: clock() });
+    wait, onPending, onNotice, deps, now: clock() });
   return { ...sealed, request: prepared.request, requestSha256: prepared.requestSha256,
     ...(prepared.deliveryPreflight ? { preparePreflight: prepared.deliveryPreflight } : {}),
     ...(prepared.migrationAdmission ? { migrationAdmission: prepared.migrationAdmission } : {}),
@@ -1864,7 +1931,8 @@ export async function main(argv, deps = {}) {
     const transportBase = values['transport-base'] ? path.resolve(values['transport-base']) : undefined;
     const prereqDirectory = values['prereq-directory'] && path.resolve(values['prereq-directory']);
     if (sub === 'publish') return publishCommit({ commit: values.commit, dir: path.resolve(values.dir), out: path.resolve(values.out),
-      images: values.image ?? [], transportBase, prereqDirectory, repo: values.repo, index: values.index, wait: wait(), ghCommand: deps.ghCommand, onPending: deps.onPending, deps });
+      images: values.image ?? [], transportBase, prereqDirectory, repo: values.repo, index: values.index, wait: wait(), ghCommand: deps.ghCommand,
+      onPending: deps.onPending, onNotice: deps.onNotice, deps });
     return (deps.prepareCommit ?? prepareCommit)({ commit: values.commit, dir: path.resolve(values.dir), out: path.resolve(values.out), images: values.image ?? [],
       transportBase, prereqDirectory, repo: values.repo, index: values.index, ghCommand: deps.ghCommand, deps });
   }
@@ -1873,14 +1941,16 @@ export async function main(argv, deps = {}) {
     check(values.request, 'USAGE');
     // --wait <minutes>: a whole number from 1 to WAIT_MAX_MINUTES; without it the door is asked once
     return seal({ request: path.resolve(values.request), drillReceipt: values['drill-receipt'] ? path.resolve(values['drill-receipt']) : null,
-      wait: wait() ?? 0, repo: values.repo, index: values.index, deps });
+      wait: wait() ?? 0, repo: values.repo, index: values.index, onPending: deps.onPending, onNotice: deps.onNotice, deps });
   }
   return fail('USAGE');
 }
 
 if (import.meta.main) {
   const onPending = pending => console.log(JSON.stringify({ status: 'FLEET_ACCEPTANCE_WAITING_OWNER', ...pending }));
-  main(process.argv.slice(2), { onPending }).then(r => { console.log(JSON.stringify(r)); process.exitCode = exitCodeOf(r); }, e => {
+  // 通知是否已到的两行告知原样打一行 JSON（PLAN-owner-confirm-notify-20261205 2.4）：只告知，不改退出码。
+  const onNotice = notice => console.log(JSON.stringify(notice));
+  main(process.argv.slice(2), { onPending, onNotice }).then(r => { console.log(JSON.stringify(r)); process.exitCode = exitCodeOf(r); }, e => {
     console.log(JSON.stringify({ status: 'FLEET_RELEASE_REFUSED', code: e?.code ?? 'FLEET_RELEASE_FAILED', detail: e?.detail ?? String(e?.message ?? e).slice(0, 300),
       ...(e?.rings ? { rings: e.rings } : {}) }));
     process.exitCode = 1;

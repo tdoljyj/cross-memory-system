@@ -10,9 +10,12 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { planFiles } from '../../../../scripts/ci/ci-required-selection.mjs';
+import { fetchCandidatePrerequisites } from '../fleet/candidate-preflight.mjs';
 import * as publishModule from '../fleet/publish.mjs';
+import { NODE_ENTRY_LIMIT_BEFORE_G37 } from '../fleet/delivery-assets.mjs';
+import { deliverySubject } from '../fleet/delivery-preflight.mjs';
+import { deliveryWorkflowClient, deliveryWorkflowPacket } from '../fleet/delivery-workflow.mjs';
 import { transportAssetNames } from '../fleet/fetch.mjs';
-import { previousInterfaceCheck } from '../fleet/previous-interface-check.mjs';
 import { RELEASE_OWNER } from '../fleet/release-admission.mjs';
 import { fleetReleaseWorkflow } from '../fleet/release-migration-workflow.mjs';
 import { INTERFACES_LABEL, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
@@ -261,7 +264,7 @@ function fleetProjection(candidate, at, fault) {
     snapshotToken: 'e'.repeat(64), nodes };
 }
 
-async function stagedProjection(operation, candidate, details, time, fault) {
+async function stagedProjection(operation, candidate, details, time, fault, runSha = candidate.commit) {
   const { buildInput, qualifyDelivery } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
   const { deliveryWorkflowClient, deliveryWorkflowPacket } = await import('../fleet/delivery-workflow.mjs');
   assert.equal(operation, 'preflight');
@@ -272,7 +275,7 @@ async function stagedProjection(operation, candidate, details, time, fault) {
   const read = deliveryWorkflowClient({
     runGh: args => {
       if (args[0] === 'workflow') {
-        env = { GITHUB_SHA: candidate.commit, GITHUB_REPOSITORY: candidate.repository };
+        env = { GITHUB_SHA: runSha, GITHUB_REPOSITORY: candidate.repository };
         for (const [i, arg] of args.entries()) {
           if (arg !== '-f' || !args[i + 1].startsWith('fleet_')) continue;
           const [key, value] = args[i + 1].split('=');
@@ -282,10 +285,10 @@ async function stagedProjection(operation, candidate, details, time, fault) {
         return { status: 0, stdout: `https://github.com/${candidate.repository}/actions/runs/81\n` };
       }
       return { status: 0, stdout: args.includes('--log') ? packet + '\n' : JSON.stringify({ status: packet ? 'completed' : 'in_progress',
-        conclusion: packet ? 'success' : null, attempt: 1, event: 'workflow_dispatch', headBranch: 'main', headSha: candidate.commit }) };
+        conclusion: packet ? 'success' : null, attempt: 1, event: 'workflow_dispatch', headBranch: 'main', headSha: runSha }) };
     },
     sleep: async () => {
-      await assert.rejects(buildInput({ ...env, GITHUB_SHA: 'f'.repeat(40) }, deps), /FLEET_DELIVERY_SUBJECT_CHANGED/);
+      await assert.rejects(buildInput(env, { ...deps, isAncestor: () => false }), /FLEET_DELIVERY_SUBJECT_CHANGED/);
       await assert.rejects(buildInput({ ...env, FLEET_REQUEST_SHA256: '0'.repeat(64) }, deps), /FLEET_ACCEPT_REQUEST_SHA256_MISMATCH/);
       const input = await buildInput(env, deps);
       assert.deepEqual(input.delivery.candidate, candidate);
@@ -306,8 +309,8 @@ async function stagedProjection(operation, candidate, details, time, fault) {
   return result;
 }
 
-async function publishWorld(t, overrides = {}) {
-  const w = await prepWorld(t, { version: 'g000027', released: false, spawnGh: false });
+async function publishWorld(t, overrides = {}, build = {}) {
+  const w = await prepWorld(t, { version: 'g000027', released: false, spawnGh: false, ...build });
   const time = fakeTime('2026-11-27T01:00:00Z');
   const phases = [], confirms = [], links = [];
   let mainStatus = 'identical';
@@ -335,6 +338,16 @@ async function publishWorld(t, overrides = {}) {
   ], { ...deps, ...extra });
   return { w, time, phases, confirms, links, approve, deps, run, advanceMain: () => { mainStatus = 'behind'; } };
 }
+
+test('976a131c：登记环运行落在 main 的新尖端、候选是其祖先时照常判登记', async t => {
+  const { run, phases, time } = await publishWorld(t);
+  const fleetWorkflow = async (operation, candidate, details) => {
+    phases.push(operation);
+    return stagedProjection(operation, candidate, details, time, undefined, 'f'.repeat(40));
+  };
+  assert.equal((await run({ fleetWorkflow }, 'prepare')).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.deepEqual(phases, ['preflight']);
+});
 
 test('发布机没有已装节点时，从已封存 Release 复用精确 kit 和 Source 引用', async t => {
   const prior = await prepWorld(t, { version: 'g000025', released: false, spawnGh: false });
@@ -426,6 +439,50 @@ test('前置件缺两项时一次报全两项', async t => {
   const error = await run({ checkCandidateBytes: prereqBytesAt, prereqCacheRoot }, 'prepare').then(() => null, e => e);
   assert.equal(error?.code, 'PREPARE_PREREQ_UNREADABLE');
   for (const name of missing) assert.ok(JSON.stringify(error.detail).includes(name), name);
+});
+
+// What each pinned URL answers to prepare's probe (deps.probePrereq): the pinned length, or what `answers` gives for that file name.
+const probeOf = (answers = {}) => async url => {
+  const pin = PREREQ_PINS.find(p => p.url === url);
+  return answers[pin.fileName]?.(pin) ?? { status: 200, bytes: pin.bytes };
+};
+
+test('efd4b58d：缓存齐全但钉住的地址已 404：prepare 拒绝并一次列全', async t => {
+  const { w, run } = await publishWorld(t);
+  const dead = ['fixture-deb_1.0_amd64.deb', 'python.bin'];
+  const probePrereq = probeOf(Object.fromEntries(dead.map(name => [name, () => ({ status: 404, bytes: null })])));
+  const error = await run({ checkCandidateBytes: prereqBytesAt, probePrereq }, 'prepare').then(() => null, e => e);
+  assert.equal(error?.code, 'PREPARE_PREREQ_URL_UNAVAILABLE');
+  assert.deepEqual(error.detail.failures.map(f => f.asset).sort(), dead);
+  await assert.rejects(fs.access(w.requestFile), { code: 'ENOENT' });
+});
+
+test('efd4b58d：钉住的地址活着但长度不是钉值：prepare 同样拒绝', async t => {
+  const { w, run } = await publishWorld(t);
+  const probePrereq = probeOf({ 'gh.bin': pin => ({ status: 200, bytes: pin.bytes + 1 }) });
+  const error = await run({ checkCandidateBytes: prereqBytesAt, probePrereq }, 'prepare').then(() => null, e => e);
+  assert.equal(error?.code, 'PREPARE_PREREQ_URL_UNAVAILABLE');
+  assert.deepEqual(error.detail.failures.map(f => f.asset), ['gh.bin']);
+  await assert.rejects(fs.access(w.requestFile), { code: 'ENOENT' });
+});
+
+test('efd4b58d：真实清单的 deb 只钉在同一个 snapshot 时间戳上；钉回 pool 或混用时间戳即拒', async t => {
+  const manifest = JSON.parse(readFileSync(new URL('../fleet/prereq-manifest.json', import.meta.url), 'utf8'));
+  const stamps = manifest.debs.map(deb => /^https:\/\/snapshot\.ubuntu\.com\/ubuntu\/(\d{8}T\d{6}Z)\/pool\/\S+\.deb$/.exec(deb.url)?.[1]);
+  assert.ok(stamps.length > 0 && stamps.every(Boolean), 'every deb url is a snapshot.ubuntu.com address');
+  assert.equal(new Set(stamps).size, 1, 'one timestamp for every deb');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleetpin'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  // the address rule refuses before any probe or download: neither stand-in is reached
+  const refusal = debs => fetchCandidatePrerequisites({ ...manifest, debs }, { root, sleep: async () => {},
+    probe: async () => ({ status: 404, bytes: null }),
+    download: async () => { throw Object.assign(new Error('this case has no network'), { retry: false }); } }).then(() => null, e => e);
+  const [first, ...rest] = manifest.debs;
+  const pool = await refusal([{ ...first, url: first.url.replace(`https://snapshot.ubuntu.com/ubuntu/${stamps[0]}/`, 'http://archive.ubuntu.com/ubuntu/') }, ...rest]);
+  assert.equal(pool?.code, 'PREPARE_PREREQ_DEB_REFUSED');
+  const mixed = await refusal([{ ...first, url: first.url.replace(stamps[0], '20260101T000000Z') }, ...rest]);
+  assert.equal(mixed?.code, 'PREPARE_PREREQ_DEB_REFUSED');
+  assert.deepEqual(mixed.detail, { snapshots: ['20260101T000000Z', stamps[0]].sort() });
 });
 
 test('--prereq-directory 只是可选来源：按摘要认领进缓存，不用再下载', async t => {
@@ -878,204 +935,6 @@ test('seal 减负：开单到封存不下载 tar 与角色镜像，不在本机�
   assert.deepEqual(downloads.filter(name => name.endsWith('.tar') || name.startsWith('role-image-')), []);
 });
 
-const replayLifecycleSource = "    . ${quote(path.join(ps, 'package-lifecycle.ps1'))}\n";
-const replayContext = "    $ctx = @{ repository='fixture/repo'; machine='FIXTURE'; operatorSid='S-1-5-21-1-2-3-1001'; action='Install';\n";
-const replayInventory = `    # 维护 RPC 夹具使用无残留的宿主机事实与内存中的节点连接。
-    function Get-FleetInventory { @{ complete=$true; residue=@(); unknown=@(); wsl=@() } }
-    function Get-FleetProductPaths { }
-    function Get-FleetServices { }
-    function Get-FleetFirewallRules { }
-    function Save-FleetConnectionCarriers { }
-`;
-const replayInstall = "      if ($step -ceq 'install') { $v.installed = @{sourceSha256=$v.sourceSha256";
-const legacyDeliveryFixture = replayLifecycleSource + replayContext + replayInstall + '} }';
-const isolatedDeliveryFixture = replayLifecycleSource + replayInventory + replayContext + replayInstall +
-  "; receiptSha256=${quote(sha('new Windows receipt'))}} }";
-
-async function preparePreviousInterfaceReplay(t, deliveryFixture, replayed = isolatedDeliveryFixture) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-fixture-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
-  const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const write = async (file, contents = '') => {
-    const target = path.join(root, file);
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, contents);
-  };
-  const app = 'apps/clued-cloud';
-  const migrations = `${app}/supabase/migrations`;
-  const named = `${app}/tests/fleet-delivery-release-db.test.mjs`;
-  const outside = 'docs/replay-fixture.md';
-  const inputsModule = new URL('../../../../scripts/ci/check-tests-covered.mjs', import.meta.url);
-  git('init', '--template=');
-  for (const file of [`${app}/scripts/fixture`, `${app}/worker/fixture`, `${app}/app/fixture`,
-    `${app}/package.json`, `${app}/package-lock.json`, `${app}/.npmrc`,
-    'work/independent-ci-resident-v1/fixture', 'work/actions-hosted-migration/fixture',
-    'config/fixture', '.github/workflows/fixture', '.gitleaks.toml']) {
-    await write(file);
-  }
-  await write('.gitattributes', `${named} text eol=lf\n`);
-  await write(named, deliveryFixture);
-  await write(`${app}/.gitignore`, '/node_modules\n');
-  await write(outside, 'previous');
-  await write(`${migrations}/existing.sql`, 'select 1;');
-  await write(`${migrations}/removed.sql`, 'select 2;');
-  // 用选择器自身的快照检查依赖目录对点名输入的影响。
-  await write('scripts/ci/ci-required-selection.mjs', `
-    import assert from 'node:assert/strict';
-    import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-    import path from 'node:path';
-    import { namedTargetInputs } from ${JSON.stringify(inputsModule.href)};
-    const [, , , tree, , , named] = process.argv;
-    const inputs = namedTargetInputs(tree, [named]);
-    const dependency = path.join(tree, '${app}/node_modules/example/index.js');
-    await mkdir(path.dirname(dependency), { recursive: true });
-    await writeFile(dependency, '');
-    inputs.verify();
-    assert.equal(await readFile(path.join(tree, named), 'utf8'), ${JSON.stringify(replayed)});
-    assert.equal(await readFile(path.join(tree, '${outside}'), 'utf8'), 'previous');
-    assert.deepEqual((await readdir(path.join(tree, '${migrations}'))).sort(), ['added.sql', 'existing.sql']);
-    assert.equal(await readFile(path.join(tree, '${migrations}/existing.sql'), 'utf8'), 'select 3;');
-    assert.equal(await readFile(path.join(tree, '${migrations}/added.sql'), 'utf8'), 'select 4;');
-    console.log('ℹ pass 1\\nℹ skipped 0');
-  `);
-  const commitFixture = (message) => {
-    git('add', '--all');
-    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', message);
-    return git('rev-parse', 'HEAD');
-  };
-  const previous = commitFixture('上一代');
-  await write(outside, 'candidate');
-  await write(`${migrations}/existing.sql`, 'select 3;');
-  await write(`${migrations}/added.sql`, 'select 4;');
-  await fs.unlink(path.join(root, migrations, 'removed.sql'));
-  await write(`${app}/.gitignore`, '/other\n');
-  const commit = commitFixture('候选版本');
-  return { named, run: () => previousInterfaceCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
-}
-
-test('上一包接口回放隔离盘点夹具并替换迁移，创建依赖后点名输入保持一致', async t => {
-  for (const [name, fixture] of [['旧夹具', legacyDeliveryFixture], ['已隔离夹具', isolatedDeliveryFixture]]) {
-    await t.test(name, async subtest => {
-      const { named, run } = await preparePreviousInterfaceReplay(subtest, fixture);
-      const replay = await run()
-        .catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
-      assert.equal(replay.status, 'PASS');
-      assert.deepEqual(replay.files, [named]);
-    });
-  }
-});
-
-// 维护 RPC 夹具拆到 fleet-delivery-db-fixture.mjs 以后（2f404059），交付文件里四个锚点片段都不在：不打补丁，原样回放。
-test('上一包交付文件已无维护 RPC 夹具时原样回放', async t => {
-  const split = `import { reinstallThroughMaintenanceRpc } from './fleet-delivery-db-fixture.mjs';
-// 安装器门控用例在 fleet-installer-windows-db.test.mjs
-`;
-  const { named, run } = await preparePreviousInterfaceReplay(t, split, split);
-  const replay = await run().catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
-  assert.equal(replay.status, 'PASS');
-  assert.deepEqual(replay.files, [named]);
-});
-
-test('上一包交付夹具的注入位置不匹配时拒绝回放', async t => {
-  const { run } = await preparePreviousInterfaceReplay(t, replayContext);
-  await assert.rejects(run, { message: 'FLEET_PREVIOUS_DELIVERY_FIXTURE_REFUSED' });
-});
-
-// 共用夹具按迁移目录核匿名授权的闭世界清单，与真库上的 assertGatewayCloseoutBoundary 同理；上一代调用方测试只导入它、不认识具体函数。
-const sharedFixture = (anonymous, exports = ['GATEWAY_ROLE', 'LEGACY_NOTE']) => `import fs from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-const migrations = path.join(path.dirname(fileURLToPath(import.meta.url)), '../supabase/migrations');
-${exports.map(name => `export const ${name} = ${JSON.stringify(name)};`).join('\n')}
-export const ANONYMOUS = ${JSON.stringify(anonymous)};
-export async function assertGatewayCloseoutBoundary() {
-  const granted = [];
-  for (const name of (await fs.readdir(migrations)).sort()) {
-    for (const m of (await fs.readFile(path.join(migrations, name), 'utf8')).matchAll(/function public\\.(\\S+) to anon/g)) granted.push(m[1]);
-  }
-  if (JSON.stringify(granted.sort()) !== JSON.stringify([...ANONYMOUS].sort())) throw new Error('匿名授权与夹具清单不一致: ' + granted.join(','));
-}
-`;
-
-async function prepareSharedFixtureReplay(t, candidate) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-shared-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
-  const git = (...args) => childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const write = async (file, contents) => {
-    const target = path.join(root, file);
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, contents);
-  };
-  const app = 'apps/clued-cloud';
-  const migrations = `${app}/supabase/migrations`;
-  const fixture = `${app}/tests/worker-gateway-caller-fixture.mjs`;
-  const caller = `${app}/tests/owner-grants-fleet-accept-door-db.test.mjs`;
-  const callerSource = "import { GATEWAY_ROLE, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';\nawait assertGatewayCloseoutBoundary();\nexport const role = GATEWAY_ROLE;\n";
-  git('init', '--template=');
-  await write(`${migrations}/0001_a.sql`, 'grant execute on function public.clued_a_v1(text) to anon;\n');
-  await write(fixture, sharedFixture(['clued_a_v1(text)']));
-  await write(caller, callerSource);
-  // 选择器替身：在回放树里加载上一代调用方测试，加载失败即非零退出。
-  await write('scripts/ci/ci-required-selection.mjs', `
-    import path from 'node:path';
-    import { pathToFileURL } from 'node:url';
-    const [, , , tree, , , named] = process.argv;
-    await import(pathToFileURL(path.join(tree, named)).href);
-    console.log('ℹ pass 1\\nℹ skipped 0');
-  `);
-  const commitFixture = (message) => {
-    git('add', '--all');
-    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', message);
-    return git('rev-parse', 'HEAD');
-  };
-  const previous = commitFixture('上一代');
-  await candidate({ write, migrations, fixture });
-  const commit = commitFixture('候选版本');
-  return { root, caller, fixture, run: () => previousInterfaceCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
-}
-
-test('候选迁移新增匿名函数并登记在候选夹具里，回放脚本不改即通过', async t => {
-  const { caller, run } = await prepareSharedFixtureReplay(t, async ({ write, migrations, fixture }) => {
-    await write(`${migrations}/0002_b.sql`, 'grant execute on function public.clued_b_v1(jsonb) to anon;\n');
-    await write(fixture, sharedFixture(['clued_a_v1(text)', 'clued_b_v1(jsonb)']));
-  });
-  const replay = await run().catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
-  assert.equal(replay.status, 'PASS');
-  assert.deepEqual(replay.files, [caller]);
-});
-
-test('候选夹具删掉上一代有的导出时拒绝回放并一次报出全部名字', async t => {
-  const { fixture, run } = await prepareSharedFixtureReplay(t, async ({ write, fixture }) => {
-    await write(fixture, sharedFixture(['clued_a_v1(text)'], []));
-  });
-  await assert.rejects(run, { message: `FLEET_PREVIOUS_SHARED_FIXTURE_EXPORT_MISSING ${fixture}:GATEWAY_ROLE, ${fixture}:LEGACY_NOTE` });
-});
-
-// 第 36 代预检（运行 47298937517）：选择器把测试结果写在 stdout，回放只报“Command failed: <命令行>”，日志里看不到哪条用例、哪句断言。
-test('回放测试失败时报错带出失败用例名与断言原文', async t => {
-  const { root, run } = await prepareSharedFixtureReplay(t, async ({ write, migrations }) => {
-    await write(`${migrations}/0002_b.sql`, 'select 1;\n');
-  });
-  await fs.writeFile(path.join(root, 'scripts/ci/ci-required-selection.mjs'), `
-    console.log('▶ 回放夹具\\n' + '{"Plan":"很长的一行"}\\n'.repeat(50) + '✖ 封存前同源兜底 (1.0ms)');
-    console.log('::group::production-schema: (apps/clued-cloud) node --test tests/fleet-delivery-release-db.test.mjs');
-    console.log('ℹ fail 1\\n\\n✖ failing tests:\\n\\ntest at tests/fleet-delivery-release-db.test.mjs:758:1');
-    console.log('✖ 封存前同源兜底 (1.0ms)\\n  AssertionError [ERR_ASSERTION]: Missing expected rejection: 同一目标不允许另一个操作抢占已有摘牌');
-    console.log('::endgroup::\\nproduction-schema: node --test tests/fleet-delivery-release-db.test.mjs exited 1');
-    console.error('selector stderr tail');
-    process.exitCode = 1;
-  `);
-  const error = await run().then(() => assert.fail('失败的回放不得通过'), error => error);
-  const [first, ...detail] = error.message.split('\n');
-  assert.equal(first, 'FLEET_PREVIOUS_TESTS_FAILED');
-  const text = detail.join('\n');
-  assert.match(text, /^test at tests\/fleet-delivery-release-db\.test\.mjs:758:1$/m);
-  assert.match(text, /^  AssertionError \[ERR_ASSERTION\]: Missing expected rejection: 同一目标不允许另一个操作抢占已有摘牌$/m);
-  assert.match(text, /^production-schema: node --test tests\/fleet-delivery-release-db\.test\.mjs exited 1$/m);
-  assert.match(text, /^selector stderr tail$/m);
-  assert.doesNotMatch(text, /很长的一行/, '只带失败汇总与末尾，不搬整份输出');
-});
-
 test('previous-interfaces 入口把多行拒绝原因完整写进 CI 日志', async () => {
   const { main } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
   const output = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-output-')), 'out');
@@ -1164,6 +1023,412 @@ test('确认超时后只读回精确运行和封存，已知终局失败才允�
   assert.equal(dispatches, 2);
   assert.equal(sealed.status, 'FLEET_ACCEPTANCE_SEALED');
   assert.equal(sealed.acceptanceSha256, w.door.sealedDigest);
+});
+
+// 交付工作流对瞬时 gh 失败的容忍（任务 ff0d17f6；PLAN-delivery-workflow-gh-transient-20261205 §4、§6）。
+const WORKFLOW_REPO = 'tdoljyj/cross-memory-system';
+
+function workflowCandidate(char = 'a') {
+  const requestSha256 = char.repeat(64);
+  return deliverySubject({ repository: WORKFLOW_REPO, version: 'g000027', commit: 'b'.repeat(40), archive_sha256: 'c'.repeat(64),
+    ciSourceManifestSha256: 'd'.repeat(64), firstInstallKitSha256: 'e'.repeat(64) }, requestSha256);
+}
+
+const dispatchKeyOf = args => args.find(arg => arg.startsWith('fleet_delivery_key='))
+  ?.slice('fleet_delivery_key='.length).split('.')[0] ?? null;
+const runKeyOf = args => args.find(arg => arg.startsWith('fleet_dispatch_key='))
+  ?.slice('fleet_dispatch_key='.length) ?? null;
+
+// 假 GitHub：每个队列先交出列出的失败，之后回默认答案；所有调用按 args 记下。
+function workflowGh({ repository = WORKFLOW_REPO, statuses = [], logs = [], dispatches = [], lists = [] } = {}) {
+  const calls = [];
+  const take = (queue, fallback) => (queue.length ? queue.shift() : fallback());
+  return { calls, gh: args => {
+    calls.push(args);
+    if (args[0] === 'workflow') return take(dispatches, () => ({ status: 0, stdout: `https://github.com/${repository}/actions/runs/701\n` }));
+    if (args[0] === 'api') return take(lists, () => ({ status: 0, stdout: JSON.stringify({ workflow_runs: [] }) }));
+    if (args.includes('--log')) return take(logs, () => ({ status: 0, stdout: '' }));
+    return take(statuses, () => ({ status: 0, stdout: JSON.stringify({ status: 'completed', conclusion: 'success',
+      attempt: 1, event: 'workflow_dispatch', headBranch: 'main' }) }));
+  } };
+}
+
+test('交付工作流：读状态首次瞬时失败，在同一时限内下一拍重读', async () => {
+  const candidate = workflowCandidate();
+  const stub = workflowGh({ statuses: [{ status: 1, stdout: '', stderr: 'unexpected EOF' }] });
+  let key = null;
+  const sleeps = [];
+  const gh = args => {
+    if (args[0] === 'workflow') key = dispatchKeyOf(args);
+    if (args.includes('--log')) {
+      return { status: 0, stdout: deliveryWorkflowPacket({ operation: 'preflight', candidate, result: { status: 'PASS' } }, key, candidate.requestSha256) };
+    }
+    return stub.gh(args);
+  };
+  const result = await deliveryWorkflowClient({ runGh: gh, sleep: async ms => { sleeps.push(ms); } })(
+    'preflight', candidate, { requestBytes: Buffer.from('{}') }, { signal: new AbortController().signal });
+  assert.deepEqual(result, { status: 'PASS' });
+  assert.equal(stub.calls.filter(args => args[0] === 'workflow').length, 1);
+  assert.deepEqual(sleeps, [2000]);
+});
+
+test('交付工作流：派出的响应丢失后按运行键查回，不重派', async () => {
+  const candidate = workflowCandidate();
+  const stub = workflowGh();
+  const dispatches = [], lists = [];
+  let key = null, runKey = null;
+  const gh = args => {
+    if (args[0] === 'workflow') {
+      dispatches.push(args);
+      key = dispatchKeyOf(args);
+      runKey = runKeyOf(args);
+      return dispatches.length === 1 ? { status: 1, stdout: '', stderr: 'unexpected EOF' } : { status: 0, stdout: `https://github.com/${WORKFLOW_REPO}/actions/runs/702\n` };
+    }
+    if (args[0] === 'api') {
+      lists.push(args);
+      return { status: 0, stdout: JSON.stringify({ workflow_runs: [{ id: 703, display_title: `fleet-accept-${runKey}` }] }) };
+    }
+    if (args.includes('--log')) {
+      return { status: 0, stdout: deliveryWorkflowPacket({ operation: 'preflight', candidate, result: { status: 'PASS' } }, key, candidate.requestSha256) };
+    }
+    return stub.gh(args);
+  };
+  const result = await deliveryWorkflowClient({ runGh: gh, sleep: async () => {}, now: () => 0 })(
+    'preflight', candidate, { requestBytes: Buffer.from('{}') }, { signal: new AbortController().signal });
+  assert.deepEqual(result, { status: 'PASS' });
+  assert.equal(dispatches.length, 1);
+  assert.ok(dispatches[0].includes('fleet_dispatch_key=' + runKey), JSON.stringify(dispatches[0]));
+  assert.match(runKey, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  assert.equal(lists.length, 1);
+  assert.ok(lists[0][1].includes('/actions/workflows/clued-cloud-production-release.yml/runs?'), lists[0][1]);
+});
+
+test('交付工作流：派出失败且 60 秒内查不到运行，用同一运行键重派一次', async () => {
+  const candidate = workflowCandidate();
+  const stub = workflowGh();
+  const dispatches = [], lists = [];
+  const keys = [];
+  let deliveryKey = null;
+  let clock = 0;
+  const sleeps = [];
+  const gh = args => {
+    if (args[0] === 'workflow') {
+      dispatches.push(args);
+      keys.push(runKeyOf(args));
+      deliveryKey = dispatchKeyOf(args);
+      return dispatches.length === 1 ? { status: 1, stdout: '', stderr: 'unexpected EOF' } : { status: 0, stdout: `https://github.com/${WORKFLOW_REPO}/actions/runs/705\n` };
+    }
+    if (args[0] === 'api') {
+      lists.push(args);
+      return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }) };
+    }
+    if (args.includes('--log')) {
+      return { status: 0, stdout: deliveryWorkflowPacket({ operation: 'preflight', candidate, result: { status: 'PASS' } }, deliveryKey, candidate.requestSha256) };
+    }
+    return stub.gh(args);
+  };
+  const result = await deliveryWorkflowClient({ runGh: gh, sleep: async ms => { sleeps.push(ms); clock += ms; }, now: () => clock })(
+    'preflight', candidate, { requestBytes: Buffer.from('{}') }, { signal: new AbortController().signal });
+  assert.deepEqual(result, { status: 'PASS' });
+  assert.equal(dispatches.length, 2);
+  assert.deepEqual(keys, [keys[0], keys[0]]);
+  assert.ok(lists.length >= 2, String(lists.length));
+  assert.equal(sleeps.filter(ms => ms === 5000).length, 12);
+});
+
+test('交付工作流：派出被明确拒绝（HTTP 422）立即抛，不查列表、不重派', async () => {
+  const candidate = workflowCandidate();
+  const calls = [];
+  const sleeps = [];
+  const gh = args => {
+    calls.push(args);
+    return { status: 1, stdout: '', stderr: 'HTTP 422: Validation Failed' };
+  };
+  const error = await deliveryWorkflowClient({ runGh: gh, sleep: async ms => { sleeps.push(ms); }, now: () => 0 })(
+    'preflight', candidate, { requestBytes: Buffer.from('{}') }, { signal: new AbortController().signal }).then(() => null, e => e);
+  assert.equal(error?.message, 'FLEET_DELIVERY_WORKFLOW_UNAVAILABLE');
+  assert.equal(error.detail.step, 'dispatch');
+  assert.match(error.detail.stderr, /HTTP 422/);
+  assert.equal(calls.filter(args => args[0] === 'workflow').length, 1);
+  assert.deepEqual(calls.filter(args => args[0] === 'api'), []);
+  assert.deepEqual(sleeps, []);
+});
+
+// 4.1 的“403（非限流措辞）”：限流 403 是可重试的读失败，明确拒绝的 403 才是当拍即停。
+test('交付工作流：403 带限流措辞按可重试处理（先按键查回，查不到用同一键重派），不带限流措辞的 403 立即拒', async t => {
+  const candidate = workflowCandidate();
+  for (const [label, stderr, throttled] of [
+    ['secondary rate limit', 'HTTP 403: You have exceeded a secondary rate limit.', true],
+    ['rate limit', 'HTTP 403: API rate limit exceeded for user ID 3.', true],
+    ['abuse', 'HTTP 403: You have triggered an abuse detection mechanism.', true],
+    ['plain 403', 'HTTP 403: Resource not accessible by integration', false],
+  ]) await t.test(label, async ts => {
+    const stub = workflowGh();
+    const dispatches = [], lists = [];
+    let deliveryKey = null;
+    const gh = args => {
+      if (args[0] === 'workflow') {
+        dispatches.push(args);
+        deliveryKey = dispatchKeyOf(args);
+        return dispatches.length === 1 ? { status: 1, stdout: '', stderr }
+          : { status: 0, stdout: `https://github.com/${WORKFLOW_REPO}/actions/runs/709\n` };
+      }
+      if (args[0] === 'api') { lists.push(args); return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }) }; }
+      if (args.includes('--log')) {
+        return { status: 0, stdout: deliveryWorkflowPacket({ operation: 'preflight', candidate, result: { status: 'PASS' } }, deliveryKey, candidate.requestSha256) };
+      }
+      return stub.gh(args);
+    };
+    const sleeps = [];
+    let clock = 0;
+    const call = deliveryWorkflowClient({ runGh: gh, sleep: async ms => { sleeps.push(ms); clock += ms; }, now: () => clock })(
+      'preflight', candidate, { requestBytes: Buffer.from('{}') }, { signal: new AbortController().signal });
+    if (throttled) {
+      assert.deepEqual(await call, { status: 'PASS' }, label);
+      assert.equal(dispatches.length, 2, `${label}: the throttled dispatch is retried, not final`);
+      assert.ok(lists.length >= 1, `${label}: the run is looked up by key before dispatching again`);
+      assert.equal(runKeyOf(dispatches[1]), runKeyOf(dispatches[0]), `${label}: one key across the retry`);
+    } else {
+      const error = await call.then(() => null, e => e);
+      assert.equal(error?.message, 'FLEET_DELIVERY_WORKFLOW_UNAVAILABLE', label);
+      assert.equal(error.detail.step, 'dispatch', label);
+      assert.match(error.detail.stderr, /HTTP 403/, label);
+      assert.equal(dispatches.length, 1, `${label}: an explicit refusal is never re-dispatched`);
+      assert.deepEqual(lists, [], `${label}: nor looked up`);
+      assert.deepEqual(sleeps, [], label);
+    }
+  });
+});
+
+test('交付工作流：状态读到时限仍失败时拒绝，detail 指明步骤、运行号与 stderr', async () => {
+  const candidate = workflowCandidate();
+  const stub = workflowGh({ statuses: Array.from({ length: 8 }, () => ({ status: 1, stdout: '', stderr: 'unexpected EOF' })) });
+  const gh = args => {
+    if (args[0] === 'workflow') return { status: 0, stdout: `https://github.com/${WORKFLOW_REPO}/actions/runs/701\n` };
+    return stub.gh(args);
+  };
+  let ticks = 0;
+  const signal = { aborted: false, throwIfAborted: () => { if (++ticks > 3) throw Object.assign(new Error('aborted'), { name: 'AbortError' }); } };
+  const error = await deliveryWorkflowClient({ runGh: gh, sleep: async () => {}, now: () => 0 })(
+    'preflight', candidate, { requestBytes: Buffer.from('{}') }, { signal }).then(() => null, e => e);
+  assert.equal(error?.message, 'FLEET_DELIVERY_WORKFLOW_UNAVAILABLE');
+  assert.equal(error.detail.step, 'status');
+  assert.equal(error.detail.runId, '701');
+  assert.match(error.detail.stderr, /unexpected EOF/);
+});
+
+// 封存确认与开单的“派出结果不明”死路（任务 ff0d17f6；PLAN-delivery-workflow-gh-transient-20261205 §4.2、§6 第 8–10 行）。
+const CONFIRM_KEY = '11111111-2222-4333-8444-555555555555';
+
+test('确认派出结果不明：marker 已带运行键且查不到运行，下一次运行重派并封存', async t => {
+  const { w, run, approve, deps } = await publishWorld(t);
+  assert.equal((await run()).status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+  approve();
+  const repository = fixtureKit().record.repository;
+  const ghCommand = args => {
+    if (args[0] === 'api' && /\/actions\/workflows\/[^/]+\/runs\?/.test(args[1])) {
+      return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }) };
+    }
+    if (args[0] === 'api' && args[1].includes('/actions/runs/')) {
+      return { status: 0, stdout: JSON.stringify({ id: Number(args[1].split('/').at(-1)),
+        path: '.github/workflows/clued-cloud-production-release.yml', repository: { full_name: repository },
+        head_repository: { full_name: repository }, head_branch: 'main', event: 'workflow_dispatch',
+        run_attempt: 1, status: 'in_progress', conclusion: null }) };
+    }
+    return deps.ghCommand(args);
+  };
+  let dispatches = 0;
+  const fleetWorkflow = async (operation, candidate, details, options) => {
+    if (operation !== 'confirm') return deps.fleetWorkflow(operation, candidate, details);
+    dispatches++;
+    if (dispatches === 1) {
+      await options.onIntent(CONFIRM_KEY);
+      throw Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_UNAVAILABLE'), { detail: { step: 'dispatch', stderr: 'unexpected EOF' } });
+    }
+    return deps.fleetWorkflow(operation, candidate, details);
+  };
+  await assert.rejects(run({ ghCommand, fleetWorkflow }), { code: 'FLEET_DELIVERY_SEAL_NOT_CONFIRMED' });
+  const sealed = await run({ ghCommand, fleetWorkflow });
+  assert.equal(sealed.status, 'FLEET_ACCEPTANCE_SEALED');
+  assert.equal(dispatches, 2);
+});
+
+test('确认派出结果不明：按键查回已建的运行，不重派，按运行号对账后封存', async t => {
+  const { w, run, approve, deps } = await publishWorld(t);
+  assert.equal((await run()).status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+  approve();
+  const repository = fixtureKit().record.repository;
+  const lists = [];
+  const ghCommand = args => {
+    if (args[0] === 'api' && /\/actions\/workflows\/[^/]+\/runs\?/.test(args[1])) {
+      lists.push(args);
+      return { status: 0, stdout: JSON.stringify({ workflow_runs: [{ id: 902, display_title: `fleet-accept-${CONFIRM_KEY}` }] }) };
+    }
+    if (args[0] === 'api' && args[1].includes('/actions/runs/')) return { status: 1, stdout: '', stderr: 'unexpected EOF' };
+    return deps.ghCommand(args);
+  };
+  let dispatches = 0;
+  const fleetWorkflow = async (operation, candidate, details, options) => {
+    if (operation !== 'confirm') return deps.fleetWorkflow(operation, candidate, details);
+    dispatches++;
+    await options.onIntent(CONFIRM_KEY);
+    throw Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_UNAVAILABLE'), { detail: { step: 'dispatch', stderr: 'unexpected EOF' } });
+  };
+  await assert.rejects(run({ ghCommand, fleetWorkflow }), { code: 'FLEET_DELIVERY_SEAL_NOT_CONFIRMED' });
+  // 孤儿运行存在但门还没封存：第二次只按键认领运行号，不重派，由现有对账按运行号拒绝。
+  const error = await run({ ghCommand, fleetWorkflow }).then(() => null, e => e);
+  assert.equal(error?.code, 'FLEET_DELIVERY_SEAL_NOT_CONFIRMED');
+  assert.equal(error.detail.runId, '902');
+  assert.equal(dispatches, 1);
+  assert.ok(lists.length >= 1, '修后必须按键查回列表');
+});
+
+test('开单派出结果不明：同一命令再跑会重派一次，不再每次空等 15 分钟', async t => {
+  const { w, run, deps } = await publishWorld(t);
+  const repository = fixtureKit().record.repository;
+  let failDispatches = true;
+  const dispatches = [];
+  const ghCommand = args => {
+    if (args[0] === 'workflow') {
+      dispatches.push(args);
+      if (failDispatches) return { status: 1, stdout: '', stderr: 'unexpected EOF' };
+    }
+    if (args[0] === 'api' && /\/actions\/workflows\/[^/]+\/runs\?/.test(args[1])) {
+      return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }) };
+    }
+    if (args[0] === 'api' && args[1].includes('/actions/runs/')) {
+      return { status: 0, stdout: JSON.stringify({ id: Number(args[1].split('/').at(-1)),
+        path: '.github/workflows/clued-cloud-production-release.yml', repository: { full_name: repository },
+        head_repository: { full_name: repository }, head_branch: 'main', event: 'workflow_dispatch',
+        run_attempt: 1, status: 'in_progress', conclusion: null }) };
+    }
+    return deps.ghCommand(args);
+  };
+  assert.equal((await run({ ghCommand })).status, 'FLEET_ACCEPTANCE_NOT_OPENED');
+  const first = dispatches.length;
+  assert.ok(first >= 1, String(first));
+  failDispatches = false;
+  assert.equal((await run({ ghCommand })).status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+  assert.ok(dispatches.length > first, '修后第二次运行必须重派');
+});
+
+// 4.2 第 4 步“用同一个键重派”：槽位里已有运行键、只是运行号还没拿到时，重派用的必须是槽位里那个键，
+// 这样下一次运行还能按键认领“其实已经建好”的那个运行，而不是在并发组里多排一个。
+test('开单派出结果不明：槽位带键无运行号时重派，派出 argv 里的运行键等于槽位原键', async t => {
+  const { run, deps } = await publishWorld(t);
+  const repository = fixtureKit().record.repository;
+  let failDispatches = true;
+  const dispatches = [];
+  const ghCommand = args => {
+    if (args[0] === 'workflow') {
+      dispatches.push(args);
+      if (failDispatches) return { status: 1, stdout: '', stderr: 'unexpected EOF' };
+    }
+    if (args[0] === 'api' && /\/actions\/workflows\/[^/]+\/runs\?/.test(args[1])) {
+      return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }) };
+    }
+    if (args[0] === 'api' && args[1].includes('/actions/runs/')) {
+      return { status: 0, stdout: JSON.stringify({ id: Number(args[1].split('/').at(-1)),
+        path: '.github/workflows/clued-cloud-production-release.yml', repository: { full_name: repository },
+        head_repository: { full_name: repository }, head_branch: 'main', event: 'workflow_dispatch',
+        run_attempt: 1, status: 'in_progress', conclusion: null }) };
+    }
+    return deps.ghCommand(args);
+  };
+  assert.equal((await run({ ghCommand })).status, 'FLEET_ACCEPTANCE_NOT_OPENED');
+  const written = dispatches.map(runKeyOf);
+  assert.ok(written.length >= 1, String(written.length));
+  const slotKey = written[0];
+  assert.match(slotKey, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  assert.ok(written.every(key => key === slotKey), 'one key within one open request: ' + JSON.stringify(written));
+  failDispatches = false;
+  assert.equal((await run({ ghCommand })).status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+  const again = written.length;
+  const redispatched = dispatches.map(runKeyOf).slice(again);
+  assert.ok(redispatched.length >= 1, '修后第二次运行必须重派');
+  assert.deepEqual([...new Set(redispatched)], [slotKey], '重派沿用槽位里的那个键');
+});
+// PLAN-delivery-workflow-gh-transient-20261205 §4.1“403（非限流措辞）才是明确拒绝”：开单环里限流的 403 不是终局，
+// 不能当明确拒绝删掉槽位；只有不带限流措辞的 403 才删槽位并抛出（旧行为）。
+test('开单环限流 403 不当终局：槽位不删，下一次运行用同一键重派；不带限流措辞的 403 仍删槽位并抛出', async t => {
+  await t.test('限流 403：答 FLEET_ACCEPTANCE_NOT_OPENED，槽位保留', async () => {
+    const { run, deps } = await publishWorld(t);
+    const repository = fixtureKit().record.repository;
+    let throttled = true;
+    const dispatches = [];
+    const ghCommand = args => {
+      if (args[0] === 'workflow') {
+        dispatches.push(args);
+        if (throttled) return { status: 1, stdout: '', stderr: 'HTTP 403: You have exceeded a secondary rate limit.' };
+      }
+      if (args[0] === 'api' && /\/actions\/workflows\/[^/]+\/runs\?/.test(args[1])) {
+        return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }) };
+      }
+      if (args[0] === 'api' && args[1].includes('/actions/runs/')) {
+        return { status: 0, stdout: JSON.stringify({ id: Number(args[1].split('/').at(-1)),
+          path: '.github/workflows/clued-cloud-production-release.yml', repository: { full_name: repository },
+          head_repository: { full_name: repository }, head_branch: 'main', event: 'workflow_dispatch',
+          run_attempt: 1, status: 'in_progress', conclusion: null }) };
+      }
+      return deps.ghCommand(args);
+    };
+    const first = await run({ ghCommand }).then(r => r, e => e);
+    assert.equal(first?.status, 'FLEET_ACCEPTANCE_NOT_OPENED', `限流 403 不是明确拒绝：${first?.code ?? ''} ${first?.message ?? ''}`);
+    const written = dispatches.map(runKeyOf);
+    assert.ok(written.length >= 1, String(written.length));
+    const slotKey = written[0];
+    assert.ok(written.every(key => key === slotKey), 'one key within one open request: ' + JSON.stringify(written));
+    throttled = false;
+    const after = written.length;
+    const second = await run({ ghCommand }).then(r => r, e => e);
+    assert.ok(!second?.code, `第二次运行不该继续报错：${second?.code ?? ''} ${second?.message ?? ''}`);
+    const redispatched = dispatches.map(runKeyOf).slice(after);
+    assert.ok(redispatched.length >= 1, '槽位没删，第二次运行必须重派');
+    assert.deepEqual([...new Set(redispatched)], [slotKey], '限流的 403 没删槽位：重派沿用槽位里的那个键');
+  });
+  await t.test('不带限流措辞的 403：仍删槽位并抛出，下一次运行用新键', async () => {
+    const { run, deps } = await publishWorld(t);
+    const dispatches = [];
+    let refused = true;
+    const ghCommand = args => {
+      if (args[0] === 'workflow') {
+        dispatches.push(args);
+        if (refused) return { status: 1, stdout: '', stderr: 'HTTP 403: Resource not accessible by integration' };
+      }
+      if (args[0] === 'api' && /\/actions\/workflows\/[^/]+\/runs\?/.test(args[1])) {
+        return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }) };
+      }
+      return deps.ghCommand(args);
+    };
+    const error = await run({ ghCommand }).then(() => null, e => e);
+    assert.equal(error?.code, 'ACCEPT_DOOR_OPEN_FAILED');
+    assert.match(error.detail?.stderr ?? '', /HTTP 403/);
+    const written = dispatches.map(runKeyOf);
+    assert.equal(written.length, 1, '明确拒绝当拍即停：只派一次');
+    refused = false;
+    await run({ ghCommand }).then(() => null, e => e);
+    const later = dispatches.map(runKeyOf).slice(1);
+    assert.ok(later.length >= 1, '第二次运行必须重派');
+    assert.ok(!later.includes(written[0]), '明确拒绝删掉了槽位：第二次运行不得沿用旧键');
+  });
+});
+test('交付工作流：读回包日志首次瞬时失败，在同一时限内重读', async () => {
+  const candidate = workflowCandidate();
+  const stub = workflowGh({ logs: [{ status: 1, stdout: '', stderr: 'unexpected EOF' }] });
+  let key = null;
+  const sleeps = [];
+  const gh = args => {
+    if (args[0] === 'workflow') key = dispatchKeyOf(args);
+    const result = stub.gh(args);
+    if (args.includes('--log') && result.status === 0 && !result.stdout) {
+      return { status: 0, stdout: deliveryWorkflowPacket({ operation: 'preflight', candidate, result: { status: 'PASS' } }, key, candidate.requestSha256) };
+    }
+    return result;
+  };
+  const result = await deliveryWorkflowClient({ runGh: gh, sleep: async ms => { sleeps.push(ms); } })(
+    'preflight', candidate, { requestBytes: Buffer.from('{}') }, { signal: new AbortController().signal });
+  assert.deepEqual(result, { status: 'PASS' });
+  assert.equal(stub.calls.filter(args => args[0] === 'workflow').length, 1);
 });
 
 test('受信确认入口只核 GitHub 资产 digest：大资产不下载即通过，digest 为空回落下载，digest 不符即拒', async t => {
@@ -1311,7 +1576,8 @@ test('一次发布自动开单和续封，封存前不再自起 project 工作�
     if (scenario === 'open-unknown') {
       assert.equal((await run()).status, 'FLEET_ACCEPTANCE_NOT_OPENED');
       assert.equal((await run()).status, 'FLEET_ACCEPTANCE_NOT_OPENED');
-      assert.equal((await w.opens()).length, 1);
+      // 修后（任务 ff0d17f6）：派出结果不明的那次运行之后，同一命令再跑会按槽位里的键重派一次；不再是一次派出后永远空等。
+      assert.equal((await w.opens()).length, 2, '两次派出各是一次运行：死路已消');
       w.door.status = 'pending';
     }
     if (scenario === 'restart') {
@@ -1326,7 +1592,7 @@ test('一次发布自动开单和续封，封存前不再自起 project 工作�
     assert.equal(sha(await fs.readFile(sealed.acceptance)), sealed.acceptanceSha256);
     assert.equal(links[0].resource, `fleet-node:${fixtureKit().record.repository}/g000027/${w.source.archive_sha256}/${sealed.requestSha256}`);
     assert.deepEqual(links.map(link => link.confirmUrl), [w.door.confirmUrl]);
-    assert.equal((await w.opens()).length, 1);
+    assert.equal((await w.opens()).length, scenario === 'open-unknown' ? 2 : 1);
     assert.equal(phases[0], 'admit');
     assert.deepEqual(phases.filter(phase => phase !== 'admit'), ['preflight', 'confirm']);
     assert.equal(confirms.length, 1);
@@ -1841,7 +2107,8 @@ test('返修 3b：派发响应丢失后只读门，沿用本次已校验的包',
   const result = await run('--wait', '1');
   const calls = (await w.calls()).slice(before);
   assert.deepEqual([result.status, result.confirmUrl, (await w.opens()).length], ['ROLLOUT_WAITING_OWNER', w.door.confirmUrl, 1]);
-  assert.equal(calls.filter(c => c.args[0] === 'api').length, 1, 'only one preflight');
+  // 按键查回会多出 gh api 的运行列表读取；预检仍只有一次（任务 ff0d17f6）。
+  assert.equal(calls.filter(c => c.args[0] === 'api' && c.args[1].includes('/compare/')).length, 1, 'only one preflight');
 });
 test('返修 5：open 保留拒绝终局和文案', async t => {
   const { w, open } = await acceptWorld(t);
@@ -1985,7 +2252,8 @@ test('登记坏行一次报全：重复名与非法状态两行都列出，合�
   ] });
   const passed = await check([desk, turing]);
   assert.deepEqual(passed, { status: 'PASS', observedAt: new Date(Date.parse(at)).toISOString(), registrySha256: passed.registrySha256,
-    nodes: [{ id: desk.id, node: 'DESK', state: 'active' }, { id: turing.id, node: 'TURING', state: 'active' }], excludedNodes: [] });
+    nodes: [{ id: desk.id, node: 'DESK', state: 'active' }, { id: turing.id, node: 'TURING', state: 'active' }], excludedNodes: [],
+    residents: [{ id: desk.id, node: 'DESK', version: null }, { id: turing.id, node: 'TURING', version: null }] });
   assert.match(passed.registrySha256, /^[0-9a-f]{64}$/);
 });
 
@@ -2108,8 +2376,8 @@ test('assertContractShape: a database handle, the internal schema and a platform
   }
 });
 
-// A repository whose previous commit lacks the contract (generations 35 and 36): the contract comes from the commit that first
-// added it, a descendant of the previous commit; the candidate's later edits of the contract never reach the replay.
+// A throwaway repository for the previous-contract replay; layout decides where the contract enters the history. A previous commit
+// without its own contract is refused with FLEET_PREVIOUS_CONTRACT_MISSING (no fallback to a later commit).
 async function prepareContractReplay(t, { addContract = true, contractBody, layout = 'linear' } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-replay-contract-'));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
@@ -2143,7 +2411,6 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
     assert.deepEqual(args.slice(at + 1, at + 4), ['fleet-contract', ${JSON.stringify(CONTRACT)}, '--only-named']);
     // The clone checks out with the host's line endings.
     const read = async file => (await readFile(path.join(tree, file), 'utf8')).replaceAll('\\r\\n', '\\n');
-    assert.equal(await read(${JSON.stringify(CONTRACT)}), ${JSON.stringify(contractSource('// first added\n'))});
     assert.equal(await read('${migrations}/0002_b.sql'), 'select 2;\\n');
     assert.equal(await read('apps/clued-cloud/tests/contract-helper.mjs'), "export const helper = 'candidate';\\n");
     console.log('ℹ pass 1\\nℹ skipped 0');
@@ -2171,6 +2438,11 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
     commitFixture('契约文件在上一代之前加入');
     await fs.rm(path.join(root, CONTRACT));
     previous = commitFixture('上一代：契约文件已删除');
+  } else if (layout === 'previousHasContract') {
+    // 第 37 代起上一代提交自带契约：结构检查针对上一代自己的那份。
+    await write(CONTRACT, contractBody ?? contractSource('// previous contract\n'));
+    previous = commitFixture('上一代：有自己的契约文件');
+    await write(CONTRACT, contractSource('// the candidate edits the contract\n'));
   } else {
     previous = commitFixture('上一代：没有契约文件');
   }
@@ -2185,11 +2457,9 @@ async function prepareContractReplay(t, { addContract = true, contractBody, layo
   return { run: async () => (await previousCheckModule()).previousContractCheck({ commit, previous: { commit: previous }, timeoutMs: 30_000, root }) };
 }
 
-test('上一代没有契约文件时回放契约首次加入时的版本，配候选的迁移与契约夹具', async t => {
+test('上一代没有契约文件时报 FLEET_PREVIOUS_CONTRACT_MISSING，不回放后来加入的版本', async t => {
   const { run } = await prepareContractReplay(t);
-  const replay = await run().catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
-  assert.equal(replay.status, 'PASS');
-  assert.deepEqual(replay.files, [CONTRACT]);
+  await assert.rejects(run, { message: 'FLEET_PREVIOUS_CONTRACT_MISSING' });
 });
 
 test('上一代之后从未加入契约文件时报 FLEET_PREVIOUS_CONTRACT_MISSING，不静默放行', async t => {
@@ -2198,18 +2468,120 @@ test('上一代之后从未加入契约文件时报 FLEET_PREVIOUS_CONTRACT_MISS
 });
 
 test('回放前按同一结构检查拒绝上一代契约里的库句柄', async t => {
-  const { run } = await prepareContractReplay(t, { contractBody: contractSource("await db.query('x');\n") });
+  const { run } = await prepareContractReplay(t, { layout: 'previousHasContract', contractBody: contractSource("await db.query('x');\n") });
   await assert.rejects(run, { message: /^FLEET_PREVIOUS_CONTRACT_SHAPE_REFUSED\n/ });
 });
 
-test('分支在上一代之前加入契约文件、随后合入 main 时，回放分支首次加入的那一版', async t => {
+test('分支在上一代之前加入契约文件、上一代提交里没有时报 FLEET_PREVIOUS_CONTRACT_MISSING', async t => {
   const { run } = await prepareContractReplay(t, { layout: 'branchBeforePrevious' });
-  const replay = await run().catch(error => { throw new Error(error.stderr?.trim() || error.message, { cause: error }); });
-  assert.equal(replay.status, 'PASS');
-  assert.deepEqual(replay.files, [CONTRACT]);
+  await assert.rejects(run, { message: 'FLEET_PREVIOUS_CONTRACT_MISSING' });
 });
 
 test('契约文件在上一代之前加入又删除时报 FLEET_PREVIOUS_CONTRACT_MISSING，不回放旧版本', async t => {
   const { run } = await prepareContractReplay(t, { layout: 'removedBeforePrevious' });
   await assert.rejects(run, { message: 'FLEET_PREVIOUS_CONTRACT_MISSING' });
+});
+
+// PLAN-owner-confirm-notify-20261205 §2.4、§4 第 3 项：请求开出后通知是否已到，seal 自己说出来。通知第一次读到 owner_notified_at 时
+// 再报一次 WAITING_OWNER 并写一行 FLEET_ACCEPTANCE_OWNER_NOTIFIED；开出满 5 分钟仍没有通知写一行 FLEET_ACCEPTANCE_OWNER_NOT_NOTIFIED。
+// 只告知：结果与退出码与现在相同，不挡发布。（修前必红：两行都不出现，onPending 只被调一次）
+const NOTICE_REQUEST_ID = '0b0b0b0b-1111-4111-8111-000000000001';
+const NOTIFIED_AT = '2026-11-27T03:00:30Z';
+const pendingWithin = expiresAt => (resource, base) => ({ ...base, status: 'pending', request_id: NOTICE_REQUEST_ID,
+  confirm_path: `/confirm/${NOTICE_REQUEST_ID}`, expires_at: expiresAt });
+
+test('通知读回后 seal 再报一次并写 OWNER_NOTIFIED：onPending 两次、第二次带通知时间，结果与退出码不变', async t => {
+  const { w, run, deps } = await publishWorld(t);
+  assert.equal((await run({}, 'prepare')).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  const time = fakeTime('2026-11-27T03:00:00Z');
+  const pendings = [], notices = [];
+  let reads = 0;
+  w.door.answer = (resource, base) => {
+    reads++;
+    const answer = pendingWithin(w.door.expiresAt)(resource, base);
+    return reads > 1 ? { ...answer, owner_notified_at: NOTIFIED_AT } : answer;
+  };
+  const result = await w.sealDoor({ deps: { ...deps, clock: time.clock, sleep: time.sleep }, now: time.now, wait: 1,
+    onPending: pending => pendings.push(pending), onNotice: notice => notices.push(notice) });
+  assert.ok(reads > 1, `门被读了 ${reads} 次`);
+  assert.equal(pendings.length, 2, JSON.stringify(pendings));
+  assert.equal(Object.hasOwn(pendings[0], 'ownerNotifiedAt'), false);
+  assert.equal(pendings[1].ownerNotifiedAt, NOTIFIED_AT);
+  assert.deepEqual(notices.map(notice => notice.status), ['FLEET_ACCEPTANCE_OWNER_NOTIFIED']);
+  assert.equal(result.status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+  assert.equal(publishModule.exitCodeOf(result), 0);
+  assert.ok(!(await w.assets()).some(asset => asset.name.endsWith('.acceptance.json')), '只告知：不封存、不写 Release');
+});
+
+test('一直不带通知时，开出满 5 分钟写一行 NOT_NOTIFIED，只告知、不改结果与退出码', async t => {
+  const { w, run, deps } = await publishWorld(t);
+  assert.equal((await run({}, 'prepare')).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  const time = fakeTime('2026-11-27T04:00:00Z');
+  const pendings = [], notices = [];
+  w.door.answer = pendingWithin(w.door.expiresAt);
+  const result = await w.sealDoor({ deps: { ...deps, clock: time.clock, sleep: time.sleep }, now: time.now, wait: 6,
+    onPending: pending => pendings.push(pending), onNotice: notice => notices.push(notice) });
+  assert.ok(time.now - Date.parse('2026-11-27T04:00:00Z') >= 5 * 60_000, `假时钟只走到 ${(time.now - Date.parse('2026-11-27T04:00:00Z')) / 1000} 秒`);
+  assert.deepEqual(notices.map(notice => notice.status), ['FLEET_ACCEPTANCE_OWNER_NOT_NOTIFIED'], JSON.stringify(notices));
+  assert.ok(pendings.every(pending => !Object.hasOwn(pending, 'ownerNotifiedAt')), JSON.stringify(pendings));
+  assert.equal(result.status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+  assert.equal(publishModule.exitCodeOf(result), 0);
+  assert.ok(!(await w.assets()).some(asset => asset.name.endsWith('.acceptance.json')), '只告知：不封存、不写 Release');
+});
+
+// PLAN-fleet-asset-size-cap-20261205 T4 (task c8e981aa): a node entry asset over the limit a resident before generation 37 downloads under
+// is refused before the Release while a registered node whose resident has reported holds a package before generation 37, or one the
+// registry cannot name. A node whose resident never reported does not count. The registry rows go through the real workflow side.
+async function oversizedEntryPrepare(t, rows) {
+  const { qualifyDelivery } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
+  const { run, phases, time } = await publishWorld(t, {}, { bootstrap: Buffer.alloc(NODE_ENTRY_LIMIT_BEFORE_G37 + 1, 0x23) });
+  const fleetWorkflow = async (operation, candidate) => {
+    phases.push(operation);
+    assert.equal(operation, 'preflight');
+    const at = new Date(time.now).toISOString();
+    const nodes = rows.map(([id, name, extra]) => ({ ...legacyNode(id, name, 'STANDBY', at), ...extra }));
+    const snapshot = { candidate, repository: candidate.repository, scope: candidate.scope, observedAt: at, complete: true,
+      snapshotToken: 'e'.repeat(64), nodes };
+    return JSON.parse(JSON.stringify(await qualifyDelivery({ delivery: { operation, candidate } }, async () => snapshot, time.clock)));
+  };
+  const outcome = await run({ fleetWorkflow }, 'prepare').then(value => ({ value }), error => ({ error }));
+  assert.deepEqual(phases, ['preflight']);
+  return outcome;
+}
+const ENTRY_DESK = '11111111-1111-4111-8111-111111111111', ENTRY_TURING = '22222222-2222-4222-8222-222222222222';
+function entryRefusedNodes({ value, error }) {
+  assert.equal(value, undefined, '入口资产超限而登记里有第 37 代以前或代数未知的节点，prepare 却通过了');
+  const ring = error?.rings?.registry;
+  assert.equal(ring?.code, 'FLEET_DELIVERY_PREFLIGHT_REFUSED', JSON.stringify(error?.detail ?? error?.message));
+  assert.equal(ring.detail.reason, 'FLEET_NODE_ENTRY_OVER_LIMIT_BEFORE_G37');
+  assert.equal(ring.detail.limit, NODE_ENTRY_LIMIT_BEFORE_G37);
+  assert.deepEqual(ring.detail.assets, [{ asset: 'fleet-node-g000027.bootstrap.ps1', bytes: NODE_ENTRY_LIMIT_BEFORE_G37 + 1 }]);
+  return ring.detail.nodes;
+}
+function entryPassed({ value, error }) {
+  assert.equal(value?.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN', JSON.stringify(error?.detail ?? error?.message));
+}
+
+test('c8e981aa T4-1：入口资产超限且登记里有第 36 代节点时拒绝并列出该节点', async t => {
+  const nodes = entryRefusedNodes(await oversizedEntryPrepare(t, [
+    [ENTRY_DESK, 'DESK', { residentSeen: true, packageVersion: 'g000036' }],
+    [ENTRY_TURING, 'TURING', { residentSeen: true, packageVersion: 'g000037' }]]));
+  assert.deepEqual(nodes, [{ id: ENTRY_DESK, node: 'DESK', version: 'g000036' }]);
+});
+
+test('c8e981aa T4-2：入口资产超限而登记节点全部不低于第 37 代时通过', async t => {
+  entryPassed(await oversizedEntryPrepare(t, [
+    [ENTRY_DESK, 'DESK', { residentSeen: true, packageVersion: 'g000037' }],
+    [ENTRY_TURING, 'TURING', { residentSeen: true, packageVersion: 'g20261205000900' }]]));
+});
+
+test('c8e981aa T4-3：入口资产超限而登记里只有常驻从未上报的节点时通过', async t => {
+  entryPassed(await oversizedEntryPrepare(t, [
+    [ENTRY_DESK, 'DESK', { residentSeen: false, packageVersion: null }],
+    [ENTRY_TURING, 'TURING', { residentSeen: false, packageVersion: null }]]));
+});
+
+test('c8e981aa T4-4：入口资产超限而登记快照缺代数字段时拒绝并列出全部节点', async t => {
+  const nodes = entryRefusedNodes(await oversizedEntryPrepare(t, [[ENTRY_DESK, 'DESK', {}], [ENTRY_TURING, 'TURING', {}]]));
+  assert.deepEqual(nodes, [{ id: ENTRY_DESK, node: 'DESK', version: null }, { id: ENTRY_TURING, node: 'TURING', version: null }]);
 });

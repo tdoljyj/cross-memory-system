@@ -57,7 +57,7 @@ const probes = {
       and ${bodyContains('declare fresh jsonb:=clued_private.fleet_delivery_registry_v1(c);')}
       and ${bodyContains("if token is null or token is distinct from fresh->>'snapshotToken' then")}`)}
     and ${procedure('fleet_accept_door_v1(jsonb)', 'jsonb', `p.prosecdef
-      and ${bodyContains("k not in ('action','resources','run_id','run_attempt','delivery')")}
+      and ${bodyContains("k not in ('action','resources','run_id','run_attempt'")}
       and ${bodyContains(acceptanceGuard)}`)}`,
   pendingDelivery: `${procedure('fleet_node_target_v1(uuid,uuid)', 'jsonb', `p.provolatile = 's'
       and (${bodyContains("n.revoked_at is null and " + pendingStates)}
@@ -162,6 +162,16 @@ const probes = {
   // The merge queue's fleet list takes each node's generation from the package decision, fleet_node_package_v1.
   trainFleetPackage: procedure('ci_train_fleet_v1(uuid,uuid)', 'jsonb', `p.provolatile = 's' and p.prosecdef
     and ${bodyContains("clued_private.fleet_node_package_v1(n.user_id,n.node_id)->>'version'")}`),
+  // The registry snapshot's node rows say whether each node's resident has reported and which package it holds, outside the snapshot token.
+  deliveryResidentRows: `${procedure('fleet_delivery_resident_rows_v1(uuid,jsonb)', 'jsonb', "p.provolatile = 's' and not p.prosecdef")}
+    and ${procedure('fleet_delivery_registry_v1(jsonb)', 'jsonb', `p.provolatile = 's' and ${callerCanExecute}
+      and ${bodyContains("'nodes',clued_private.fleet_delivery_resident_rows_v1(identity.user_id,recipients),")}`)}`,
+  // The accept door takes the main commit into the request it opened or found, and the same request answers
+  // anonymously through clued_fleet_accept_notice_v1 for the Owner's notice.
+  ownerRequestNotify: `${procedure('fleet_accept_door_v1(jsonb)', 'jsonb', `p.prosecdef and ${callerCanExecute}
+      and ${bodyContains("or (p_input ? 'commit' and (jsonb_typeof(p_input->'commit') is distinct from 'string'")}
+      and ${bodyContains("set subject=jsonb_build_object('commit',p_input->>'commit')")}`)}
+    and to_regprocedure('public.clued_fleet_accept_notice_v1(text)') is not null`,
   // Targeted-test admissions: the row table, the issuing rule read from the node registration, and the connection's entry.
   targetedAdmission: `${relation('ci_targeted_admissions_v1', { admission_id: 'uuid', user_id: 'uuid', project_id: 'uuid', node_id: 'uuid',
     binding_id: 'uuid', repository_id: 'bigint', repository_name: 'text', head_sha: 'text', issued_at: 'timestamptz' })}
@@ -186,6 +196,12 @@ const probes = {
       ${procedure('fleet_require_previous_interface_v1(jsonb,clued_private.fleet_accepted_v1)', 'jsonb', bodyContains(PREVIOUS_BY_GENERATION))}
       and not exists (select 1 from pg_constraint c where c.conrelid = to_regclass('clued_private.fleet_accepted_v1')
         and pg_get_constraintdef(c.oid) like '%{0,88}%') else false end)`,
+  // The in-place delist yields to the unreleased same-target reinstall: the maintenance reply waits it out, and the probe's install_ready is false for reinstall rows.
+  inPlaceYieldsToReinstall: `${procedure('fleet_maintenance_request_v1(uuid,uuid,jsonb)', 'jsonb', `p.provolatile = 'v'
+    and ${bodyContains("if method='in_place' and m.state='delisted' and m.method='reinstall' and m.grant_id=target then")}
+    and ${bodyContains("raise exception 'fleet_maintenance_reinstall_in_progress' using errcode='55000'")}`)}
+    and ${procedure('fleet_probe_targets_v1(uuid,uuid)', 'jsonb', `p.provolatile = 's'
+    and ${bodyContains("'install_ready',coalesce(ready,false) and m.method is distinct from 'reinstall'")}`)}`,
 };
 
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {

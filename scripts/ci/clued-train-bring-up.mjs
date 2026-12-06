@@ -3,7 +3,7 @@
 // （clued-work-admission.mjs#mainMergeSource），把同一认领对旧 head 的授权沿一跳带到合并提交（carryMainMerge → 服务端
 // work_claim_carry_main_merge_v1），Grant 对新 head 重新问门，通过即入队。这里不做任何授权动作，也不持有 Clued 凭据。
 //
-// 核心取自旧的车头带起（clued-front-main-merge.mjs#bringUp），不带它的 phaseGate（列车自己落地时旧入口整个不动）、不选车头、不读
+// 核心取自旧的车头带起（已删，任务 f44b11aa），不带它的 phaseGate、不选车头、不读
 // 列车：调用方（clued-train-hosted.mjs）只对“本拍刚因受保护文件漂移退回成功”的成员调用一次。三步：
 //   1. PUT update-branch，expected_head_sha = 退回时的 head（GitHub 自己合 main；冲突或 head 已变即拒）；
 //   2. 读新 head：必须是 GitHub 做的合并提交（web-flow、签名已验证），父恰为 [旧 head, main]；

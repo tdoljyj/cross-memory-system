@@ -81,18 +81,117 @@ function Assert-FleetServiceOwnership($service) {
   if (-not $allowed -or [IO.Path]::GetFullPath($image) -ine $image) { throw 'FLEET_SERVICE_IMAGE_REFUSED' }
 }
 
-function Assert-FleetWindowsWritersStopped {
-  if (@(Get-FleetServices | Where-Object { $_.State -ine 'Stopped' -or $_.ProcessId -ne 0 }).Count -or
-      @(Get-FleetTasks | Where-Object { $_.State -ine 'Disabled' }).Count) { throw 'FLEET_WINDOWS_WRITERS_NOT_STOPPED' }
+# The kernel's own image path of a process. WMI leaves ExecutablePath empty for a process whose loader never ran
+# (created suspended, then orphaned), so the path is read from the process object. $null means it could not be read.
+function Get-FleetProcessImage([int]$Id) {
+  if (-not ('CluedFleetProcessImage' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class CluedFleetProcessImage {
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref int size);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool CloseHandle(IntPtr handle);
+
+  public static string Read(int id) {
+    const uint queryLimitedInformation = 0x1000;
+    IntPtr process = OpenProcess(queryLimitedInformation, false, id);
+    if (process == IntPtr.Zero) return null;
+    try {
+      var name = new StringBuilder(32768);
+      int size = name.Capacity;
+      return QueryFullProcessImageName(process, 0, name, ref size) ? name.ToString(0, size) : null;
+    } finally { CloseHandle(process); }
+  }
+}
+'@
+  }
+  try { [CluedFleetProcessImage]::Read($Id) } catch { $null }
+}
+
+# Every process that still belongs to the product, in listing order. reason 'image': its real image is under the resident
+# root. 'descendant': it descends from such a process. 'runner-image' and 'command-line' are reported and never ended:
+# a runner is stopped through its service, and a command line alone proves no ownership. Never decided by name.
+function Get-FleetResidualProcesses {
   $prefix = Join-Path $FleetResources.ciRoot 'resident\'
   $runner = Join-Path $FleetResources.controlRoot 'runner\'
-  foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction Stop)) {
+  $all = @(Get-CimInstance Win32_Process -ErrorAction Stop)
+  $byId = @{}
+  foreach ($process in $all) { $byId[[int]$process.ProcessId] = $process }
+  # The cleanup never ends itself or a process it runs under.
+  $self = @{}
+  $at = [int]$PID
+  while ($byId.ContainsKey($at) -and -not $self.ContainsKey($at)) { $self[$at] = $true; $at = [int]$byId[$at].ParentProcessId }
+  $reason = @{}
+  $images = @{}
+  foreach ($process in $all) {
+    $id = [int]$process.ProcessId
     $image = [string]$process.ExecutablePath
-    $command = [string]$process.CommandLine
-    if ($image.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -or $image.StartsWith($runner, [StringComparison]::OrdinalIgnoreCase) -or
-        $command.IndexOf($prefix, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $command.IndexOf($runner, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-      throw 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT'
+    if (-not $image) { $image = Get-FleetProcessImage $id; if (-not $image) { $image = '' } }
+    $images[$id] = $image
+    if ($image.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { $reason[$id] = 'image' }
+  }
+  do {
+    $added = $false
+    foreach ($process in $all) {
+      $id = [int]$process.ProcessId
+      $parent = [int]$process.ParentProcessId
+      if ($id -eq $parent -or $reason.ContainsKey($id) -or -not $reason.ContainsKey($parent)) { continue }
+      # A parent id that was reused by a younger process is not a parent.
+      if ($process.CreationDate -lt $byId[$parent].CreationDate) { continue }
+      $reason[$id] = 'descendant'
+      $added = $true
     }
+  } while ($added)
+  foreach ($process in $all) {
+    $id = [int]$process.ProcessId
+    if ($reason.ContainsKey($id)) { continue }
+    $command = [string]$process.CommandLine
+    if ($images[$id].StartsWith($runner, [StringComparison]::OrdinalIgnoreCase)) { $reason[$id] = 'runner-image' }
+    elseif ($command.IndexOf($prefix, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+        $command.IndexOf($runner, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $reason[$id] = 'command-line' }
+  }
+  foreach ($process in $all) {
+    $id = [int]$process.ProcessId
+    if (-not $reason.ContainsKey($id)) { continue }
+    @{ pid = $id; parent = [int]$process.ParentProcessId; image = $images[$id]; command = [string]$process.CommandLine
+      started = $(if ($process.CreationDate) { ([DateTime]$process.CreationDate).ToUniversalTime().ToString('o') } else { '' })
+      reason = $reason[$id]; end = ($reason[$id] -cin @('image','descendant') -and -not $self.ContainsKey($id)) }
+  }
+}
+
+# Reports everything that is still in the way at once: services, tasks and processes.
+function Assert-FleetWindowsWritersStopped {
+  $services = @(Get-FleetServices | Where-Object { $_.State -ine 'Stopped' -or $_.ProcessId -ne 0 })
+  $tasks = @(Get-FleetTasks | Where-Object { $_.State -ine 'Disabled' })
+  $processes = @(Get-FleetResidualProcesses)
+  if (-not ($services.Count -or $tasks.Count -or $processes.Count)) { return }
+  $code = if ($services.Count -or $tasks.Count) { 'FLEET_WINDOWS_WRITERS_NOT_STOPPED' } else { 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT' }
+  $failure = [Exception]::new($code)
+  $failure.Data['FleetResidualWriters'] = @{
+    services = @($services | ForEach-Object { @{ name = [string]$_.Name; state = [string]$_.State; pid = [int]$_.ProcessId } })
+    tasks = @($tasks | ForEach-Object { @{ name = [string]$_.TaskName; state = [string]$_.State } })
+    processes = $processes }
+  throw $failure
+}
+
+# A companion supervisor that outlived its service keeps files of the product open. It is ended by its exact image path under
+# the product's own root, never by name.
+function Test-FleetProcessAlive([int]$Id) { $null -ne (Get-Process -Id $Id -ErrorAction SilentlyContinue) }
+
+# What outlived the stopped services (the executor the service host never kills, a supervisor, a companion that was
+# created suspended and orphaned) keeps files of the product open. What cannot be ended here is reported in full by
+# Assert-FleetWindowsWritersStopped.
+function Stop-FleetResidualProcesses {
+  try { [Diagnostics.Process]::EnterDebugMode() } catch { }
+  foreach ($process in @(Get-FleetResidualProcesses | Where-Object { $_.end })) {
+    # A process that exited between the listing and this call is already stopped and is not a failure.
+    try { Stop-Process -Id $process.pid -Force -ErrorAction Stop } catch { }
   }
 }
 
@@ -113,6 +212,9 @@ function Stop-FleetWindowsWriters {
   }
   $clock = [Diagnostics.Stopwatch]::StartNew()
   do {
+    # Every round ends the product's processes that are still there or appeared since the previous one,
+    # instead of letting the 120 second assertion run out.
+    Stop-FleetResidualProcesses
     try { Assert-FleetWindowsWritersStopped; return }
     catch {
       if ($clock.Elapsed.TotalSeconds -ge 120) { throw }
@@ -290,6 +392,109 @@ function Assert-FleetMaintenanceCarrierAcl($acl, [string]$controller) {
       }).Count) { throw 'FLEET_MAINTENANCE_CARRIER_ACL_REFUSED' }
 }
 
+# One self read. A connection the server no longer accepts (revoked or expired: 42501 over HTTP 401 or 403) is named
+# FLEET_MAINTENANCE_CONNECTION_DEAD and keeps its original code; every other failure passes through unchanged.
+function Invoke-FleetMaintenanceSelf($connection) {
+  try { Invoke-FleetNodeRpc $connection 'clued_ci_connection_self_v1' @{scope=$connection.scope} }
+  catch {
+    $code = [string]$_.Exception.Message
+    if ($code -cnotmatch '\AFLEET_MAINTENANCE_REQUEST_FAILED_HTTP_40[13]_POSTGREST_42501\z') { throw }
+    $dead = [Exception]::new('FLEET_MAINTENANCE_CONNECTION_DEAD')
+    $dead.Data['FleetOriginalCode'] = $code
+    throw $dead
+  }
+}
+
+# What the one-time exchange compiles and runs, all from this package: the broker source and its three Source v2 files, the
+# renewal contract, and the installer that defines the one-shot LocalSystem runner.
+function Get-FleetConnectionExchangeInputs {
+  $v2 = Join-Path $PSScriptRoot '..\..\..\actions-hosted-migration\independent-ci-v1\src\resident-v2\windows'
+  [ordered]@{
+    broker = Join-Path $PSScriptRoot '..\..\windows\SwapBroker.cs'
+    scm = Join-Path $v2 'ResidentScmV2.cs'
+    handshake = Join-Path $v2 'ScmPidHandshakeV2.cs'
+    profile = Join-Path $v2 'NodeProfileV2.cs'
+    contract = Join-Path $PSScriptRoot '..\..\..\..\apps\clued-cloud\worker\ci-connection-renew.contract.json'
+    installer = Join-Path $PSScriptRoot '..\..\windows\install-resident.ps1'
+  }
+}
+
+# The wait between two polls of a renewal the Owner has not approved yet: one line, so a test records the interval instead of
+# waiting it (the same seam as Wait-FleetNodeRpcRetry).
+function Wait-FleetConnectionExchangeRetry([int]$Seconds) { Start-Sleep -Seconds $Seconds }
+
+# The installed CI connection no longer works. Ask the server for its successor once, as LocalSystem, through the broker's own
+# renewal transaction (signed by the node identity key, proved by the old token), then wait out the Owner's approval in
+# Wait-FleetConnectionExchange. Returns $null when the files may now hold a new connection or when this process may not try (not
+# elevated); otherwise the code that stopped it.
+function Invoke-FleetConnectionExchange([string]$controller) {
+  $elevated = (New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)
+  if (-not $elevated) { return $null }
+  $inputs = Get-FleetConnectionExchangeInputs
+  $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\'
+  $compiler = $fw + 'csc.exe'
+  foreach ($path in @($inputs.Values) + @($compiler)) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return 'FLEET_CONNECTION_EXCHANGE_SOURCE_MISSING' }
+  }
+  $tokens = $null; $errors = $null
+  $ast = [Management.Automation.Language.Parser]::ParseFile($inputs['installer'], [ref]$tokens, [ref]$errors)
+  $runner = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+    $n.Name -ceq 'Invoke-AsSystemOnce' }, $true))
+  if ($errors.Count -or $runner.Count -ne 1) { return 'FLEET_CONNECTION_EXCHANGE_SOURCE_MISSING' }
+  . ([scriptblock]::Create($runner[0].Extent.Text))
+  $dir = Join-Path 'C:\Windows\Temp' ('clued-exchange-' + [Guid]::NewGuid().ToString('N'))
+  $security = New-Object Security.AccessControl.DirectorySecurity
+  $security.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+  [void][IO.Directory]::CreateDirectory($dir, $security)
+  try {
+    $exe = Join-Path $dir 'SwapBroker.exe'
+    $contract = Join-Path $dir 'ci-connection-renew.contract.json'
+    Copy-Item -LiteralPath $inputs['contract'] -Destination $contract -ErrorAction Stop
+    & $compiler /nologo /noconfig /target:exe /optimize+ ("/out:" + $exe) @("/reference:$($fw)System.dll", "/reference:$($fw)System.Core.dll",
+      "/reference:$($fw)System.ServiceProcess.dll", "/reference:$($fw)System.Web.Extensions.dll") $inputs['broker'] $inputs['scm'] $inputs['handshake'] $inputs['profile'] | Out-Null
+    if ($LASTEXITCODE -ne 0) { return 'FLEET_CONNECTION_EXCHANGE_COMPILE_FAILED' }
+    # The confirm link shares the renewal endpoint's site: scheme and host of the contract's own endpoint, as the migration's
+    # confirm_path expects (/confirm/<request_id>).
+    $site = ''
+    try { $site = ([Uri][string](Get-Content -LiteralPath $contract -Raw -ErrorAction Stop | ConvertFrom-Json).endpoint).GetLeftPart([UriPartial]::Authority) } catch { $site = '' }
+    $ask = { Invoke-AsSystemOnce $exe @('--renew-ci-once', $controller, $contract) }
+    return (Wait-FleetConnectionExchange $ask $site)
+  } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# Poll for the successor while the Owner's approval is pending: the same request is asked again at the server's own interval
+# (pending_retry_seconds), a different request id ends the wait, and an approved one is answered by asking again (the server spends
+# the Grant then). The wait is one install progress step, so DESK reads what the install is waiting for, and the request's confirm
+# link is printed once with the request it belongs to. The judgement is the one the loop had inside Invoke-FleetConnectionExchange;
+# only the progress line and the link were added.
+function Wait-FleetConnectionExchange([scriptblock]$Ask, [string]$site) {
+  $request = $null
+  try {
+    do {
+      $run = & $Ask
+      $code = 'FLEET_CONNECTION_EXCHANGE_UNREADABLE'; $grant = ''; $seconds = 0
+      try {
+        $answer = [string]$run.stdout | ConvertFrom-Json -ErrorAction Stop
+        if ([string]$answer.contract -ceq 'clued.independent-ci.reinstall-renew/1') {
+          $code = $answer.code; $grant = [string]$answer.grantRequestId; $seconds = [int]$answer.retryAfterSeconds
+        }
+      } catch { $code = 'FLEET_CONNECTION_EXCHANGE_UNREADABLE' }
+      if ($null -eq $code) { return $null }
+      if ([string]$code -cne 'RENEW_PENDING_APPROVAL' -or $seconds -lt 1 -or -not $grant -or ($request -and $grant -cne $request)) { return [string]$code }
+      if (-not $request) {
+        $request = $grant
+        Write-FleetLifecycleProgress 'connect' 'step-start' ('owner-approval-' + $grant)
+        $confirm = if ($site) { ' confirm=' + $site + '/confirm/' + $grant } else { '' }
+        Write-Host ('FLEET_CONNECTION_EXCHANGE_PENDING request=' + $grant + ' retry_seconds=' + $seconds + $confirm)
+      }
+      Wait-FleetConnectionExchangeRetry $seconds
+    } while ($true)
+  } finally {
+    if ($request) { Write-FleetLifecycleProgress 'connect' 'step-end' ('owner-approval-' + $request) }
+  }
+}
+
 function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [string]$tool) {
   $installed = Read-FleetConnectionJson (Join-Path $FleetResources.ciRoot 'resident\record\installation.json')
   $site = if ($installed) { $installed } else { $carriedSite }
@@ -305,7 +510,20 @@ function Connect-FleetMaintenance($kitRecord, $carriedSite, [string]$nodeExe, [s
     scope = $site['scope']; supabaseUrl = $site['supabaseUrl']; publishableKey = $site['publishableKey']
     authHash = Get-FleetCarrierFingerprint $nodeExe $tool 'ci-rpc' $file
   }
-  $self = Invoke-FleetNodeRpc $connection 'clued_ci_connection_self_v1' @{scope=$connection.scope}
+  $self = $null
+  try { $self = Invoke-FleetMaintenanceSelf $connection }
+  catch {
+    if ([string]$_.Exception.Message -cne 'FLEET_MAINTENANCE_CONNECTION_DEAD') { throw }
+    # Exchange once, read the token file again, ask once more. Still dead: the exchange's code when it has one, else the original.
+    $original = [string]$_.Exception.Data['FleetOriginalCode']
+    $exchange = Invoke-FleetConnectionExchange $controller
+    $connection.authHash = Get-FleetCarrierFingerprint $nodeExe $tool 'ci-rpc' $file
+    try { $self = Invoke-FleetMaintenanceSelf $connection }
+    catch {
+      if ([string]$_.Exception.Message -cne 'FLEET_MAINTENANCE_CONNECTION_DEAD') { throw }
+      throw $(if ($exchange) { $exchange } else { $original })
+    }
+  }
   $registered = Get-Key $self 'node'
   if ((Get-Key $self 'status') -cne 'ok' -or (Get-Key $self 'contract') -cne 'clued.ci.connection-self/1' -or
       $null -eq $registered) { throw 'FLEET_MAINTENANCE_CONNECTION_REFUSED' }
@@ -385,7 +603,7 @@ function Get-FleetPreservedConnection($Context, [string]$carry, [string]$nodeExe
   $savedWsl = Get-Key $saved 'companionWsl'
   foreach ($wsl in @($observedWsl, $savedWsl)) {
     if ($null -ne $wsl) {
-      $null = Get-FleetCompanionWslDirectory $wsl (Get-Key $wsl 'companionSid') $FleetResources.distribution -AllowImported:([bool]$Context['debugBaseSha256'])
+      $null = Get-FleetCompanionWslDirectory $wsl (Get-Key $wsl 'companionSid') $FleetResources.distribution
     }
   }
   if ($observedWsl -and $savedWsl -and
@@ -973,7 +1191,7 @@ function Get-FleetWslInventoryFailureCode($exception) {
         'FLEET_WSL_OWNER_HIVE_UNAVAILABLE', 'FLEET_WSL_OWNER_HIVE_NOT_UNLOADED',
         'FLEET_WSL_REGISTRATION_CHANGED', 'FLEET_WSL_REGISTRATION_REFUSED',
         'FLEET_WSL_REGISTRATION_PATH_REFUSED', 'FLEET_RESOURCE_REPARSE_POINT',
-        'NODE_COMPANION_WSL_RECORD_REFUSED')) { return $code }
+        'FLEET_REINSTALL_ROOT_REFUSED', 'NODE_COMPANION_WSL_RECORD_REFUSED')) { return $code }
     if ($cause -is [Security.SecurityException] -or $cause -is [UnauthorizedAccessException]) {
       return 'FLEET_WSL_OWNER_ACCESS_DENIED'
     }
@@ -981,27 +1199,43 @@ function Get-FleetWslInventoryFailureCode($exception) {
   'COMPANION_WSL'
 }
 
-# Keep the record and target checks aligned with install.mjs companionWslDirectory.
-function Get-FleetCompanionWslDirectory($record, [string]$sid, [string]$distribution, [switch]$AllowImported) {
-  foreach ($key in @('contract', 'stage', 'companionSid', 'distro', 'target')) {
-    if ((Get-Key $record $key) -isnot [string]) { throw 'NODE_COMPANION_WSL_RECORD_REFUSED' }
+# The stages the companion writer can leave in the record (companion-headless.ps1). Anything else is not a
+# record this product wrote.
+$FleetCompanionWslStages = @('new', 'exported', 'archive-ready', 'copied', 'moved', 'imported', 'forgotten', 'qualified', 'restored')
+
+# Keep the record and target checks aligned with install.mjs companionWslMismatches: both name the items that do
+# not fit, in this order, so a rule changed on one side alone turns the shared fixture table red.
+function Get-FleetCompanionWslRecordMismatch($record, [string]$sid, [string]$distribution) {
+  $items = [Collections.Generic.List[string]]::new()
+  $value = Get-Key $record 'contract'
+  if ($value -isnot [string] -or $value -cne 'clued.independent-ci.companion-wsl/1') { $items.Add('contract') }
+  $value = Get-Key $record 'stage'
+  if ($value -isnot [string] -or $FleetCompanionWslStages -cnotcontains $value) { $items.Add('stage') }
+  $value = Get-Key $record 'companionSid'
+  if ($value -isnot [string] -or $value -cne $sid) { $items.Add('companionSid') }
+  $value = Get-Key $record 'distro'
+  if ($value -isnot [string] -or -not $distribution -or $value -cne $distribution) { $items.Add('distro') }
+  $value = Get-Key $record 'target'
+  if ($value -isnot [string] -or $value -cnotmatch '\A([A-Z]:(?:\\(?!\.\.)[A-Za-z0-9._-]{0,63}[A-Za-z0-9_-]){1,7})\\ext4\.vhdx\z') { $items.Add('target') }
+  if ($sid -cnotmatch '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}\z') { $items.Add('sid') }
+  $items.ToArray()
+}
+
+function Get-FleetCompanionWslDirectory($record, [string]$sid, [string]$distribution) {
+  $items = @(Get-FleetCompanionWslRecordMismatch $record $sid $distribution)
+  if ($items.Count) {
+    $failure = [InvalidOperationException]::new('NODE_COMPANION_WSL_RECORD_REFUSED')
+    $failure.Data['FleetCompanionWslMismatches'] = $items
+    throw $failure
   }
-  # Archive import commits this record before qualification. In debug
-  # reinstall it supplies cleanup location only, never runtime qualification.
-  $imported = $AllowImported -and $record.stage -ceq 'imported' -and
-    (Get-Key $record 'imported') -is [bool] -and $record.imported -and
-    (Get-Key $record 'archiveSha256') -is [string] -and $record.archiveSha256 -cmatch '\A[a-f0-9]{64}\z'
-  if ($record.contract -cne 'clued.independent-ci.companion-wsl/1' -or
-      ($record.stage -cne 'qualified' -and -not $imported) -or $record.companionSid -cne $sid -or
-      $sid -cnotmatch '^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}\z' -or
-      -not $distribution -or $record.distro -cne $distribution -or
-      $record.target -cnotmatch '\A([A-Z]:(?:\\(?!\.\.)[A-Za-z0-9._-]{0,63}[A-Za-z0-9_-]){1,7})\\ext4\.vhdx\z') {
-    throw 'NODE_COMPANION_WSL_RECORD_REFUSED'
-  }
+  $null = $record.target -match '\A([A-Z]:(?:\\(?!\.\.)[A-Za-z0-9._-]{0,63}[A-Za-z0-9_-]){1,7})\\ext4\.vhdx\z'
   $Matches[1]
 }
 
-function Read-FleetCompanionWslRecord([string]$sid, [switch]$AllowImported) {
+# The record is a location hint for cleanup: a half-moved stage, a rebuilt companion account or a malformed
+# field means "ignore it and clean by the registrations", never "tampering". A record that cannot be
+# corroborated at all (untrusted owner or ACL) is still refused.
+function Read-FleetCompanionWslRecord([string]$sid, [Collections.Generic.List[object]]$Diagnostics) {
   $parent = $FleetResources.ciRoot
   $relative = 'install\companion-wsl.json'
   $live = Join-Path $parent ('resident\' + $relative)
@@ -1009,27 +1243,45 @@ function Read-FleetCompanionWslRecord([string]$sid, [switch]$AllowImported) {
   $file = $live
   if ($null -eq (Get-FleetPathItem $live)) {
     if ($null -eq (Get-FleetPathItem $parent)) { return }
-    # Same kept-root names and newest-first order as install.mjs.
+    # Same kept-root names and newest-first order as install.mjs. A kept root that is not a directory cannot
+    # hold the record; the qualified live record is not replaced by a kept one.
     $kept = @(Get-ChildItem -LiteralPath $parent -Force -ErrorAction Stop |
       Where-Object { $_.Name -cmatch '^resident-uninstalled-[0-9]{8}T[0-9]{6}Z-[0-9a-f]+$' } | Sort-Object Name -Descending)
     $file = $null
     foreach ($root in $kept) {
-      if (-not $root.PSIsContainer) { throw 'NODE_COMPANION_WSL_RECORD_REFUSED' }
+      if (-not $root.PSIsContainer) { continue }
       $candidate = Join-Path $root.FullName $relative
       Assert-FleetLocalPath $candidate
       if ($null -ne (Get-FleetPathItem $candidate)) { $file = $candidate; break }
     }
   }
   if (-not $file) { return }
-  $record = try { Read-FleetConnectionJson $file } catch {
-    throw [InvalidOperationException]::new('NODE_COMPANION_WSL_RECORD_REFUSED', $_.Exception)
+  $record = $null
+  $ignored = @()
+  try { $record = Read-FleetConnectionJson $file } catch { $ignored = @('json') }
+  if ($null -eq $record -and -not $ignored.Count) { $ignored = @('json') }
+  if (-not $ignored.Count) {
+    $items = @(Get-FleetCompanionWslRecordMismatch $record $sid $FleetResources.distribution)
+    if ($items.Count) { $ignored = $items }
   }
-  $null = Get-FleetCompanionWslDirectory $record $sid $FleetResources.distribution -AllowImported:$AllowImported
+  if ($ignored.Count) {
+    if ($null -ne $Diagnostics) {
+      # The ignored record is still the only trace of where a custom directory's disk is: name that path too, so the
+      # orphan it leaves behind is reported once here instead of being seen by neither the cleanup nor the output.
+      $namedTarget = Get-Key $record 'target'
+      $entry = @{name='COMPANION_WSL_RECORD'; code='NODE_COMPANION_WSL_RECORD_REFUSED'; items=$ignored}
+      if ($record -is [Collections.IDictionary] -and $namedTarget -is [string]) { $entry.target = Protect-FleetDebugText $namedTarget }
+      $Diagnostics.Add($entry)
+    }
+    return
+  }
   Assert-FleetLocalPath $record.target
+  # Qualification is runtime state, not evidence of tampering: every other stage is a location hint and its
+  # file is held to the delivery trust checks.
+  if ($record.stage -cne 'qualified') { Assert-FleetDeliveryTrust $file }
   # Only location and registration identity need to survive deletion.
   $kept = @{contract=$record.contract; stage=$record.stage; companionSid=$record.companionSid; distro=$record.distro; target=$record.target}
   if ($record.stage -ceq 'imported') {
-    Assert-FleetDeliveryTrust $file
     $kept.imported = $true
     $kept.archiveSha256 = $record.archiveSha256
   }
@@ -1118,10 +1370,10 @@ function Remove-FleetCompanionWslDirectory([string]$directory) {
   if ($null -ne (Get-FleetLongPathAttributes $longPath)) { throw 'FLEET_DEDICATED_WSL_STILL_PRESENT' }
 }
 
-function Get-FleetRecordedCompanionCleanupDirectory($record, $allowed = @(), [switch]$AllowImported) {
+function Get-FleetRecordedCompanionCleanupDirectory($record, $allowed = @()) {
   $companion = Get-LocalUser -Name $FleetResources.account -ErrorAction Stop
   $sid = $companion.SID.Value
-  $directory = Get-FleetCompanionWslDirectory $record $sid $FleetResources.distribution -AllowImported:$AllowImported
+  $directory = Get-FleetCompanionWslDirectory $record $sid $FleetResources.distribution
   Assert-FleetWslCleanupPath $directory $sid $allowed
   $directory
 }
@@ -1230,11 +1482,15 @@ units=(__UNITS__)
 paths=(__PATHS__)
 patterns=()
 for unit in "${units[@]}"; do patterns+=("$unit" "${unit/@./@*.}"); done
-loaded=$(systemctl list-units --all --no-legend --plain --no-pager "${patterns[@]}")
-mapfile -t instances < <(printf '%s\n' "$loaded" | awk 'NF {print $1}')
-for unit in "${instances[@]}"; do
-  case "$unit" in clued-ci-worker@*.service|clued-ci-archive@*.service|clued-ci-wsprep@*.service) ;; *) exit 12 ;; esac
-done
+booted=0; [[ -d /run/systemd/system ]] && booted=1
+instances=()
+if (( booted )); then
+  loaded=$(systemctl list-units --all --no-legend --plain --no-pager "${patterns[@]}")
+  mapfile -t instances < <(printf '%s\n' "$loaded" | awk 'NF {print $1}')
+  for unit in "${instances[@]}"; do
+    case "$unit" in clued-ci-worker@*.service|clued-ci-archive@*.service|clued-ci-wsprep@*.service) ;; *) exit 12 ;; esac
+  done
+fi
 if (( __REMOVE__ )); then
   for unit in "${instances[@]}"; do systemctl stop "$unit"; done
   for unit in "${instances[@]}"; do
@@ -1245,9 +1501,9 @@ if (( __REMOVE__ )); then
   done
   for unit in "${units[@]}"; do
     file="/etc/systemd/system/$unit"
-    if [[ -e "$file" || -L "$file" ]]; then systemctl disable "$unit"; rm -f -- "$file"; fi
+    if [[ -e "$file" || -L "$file" ]]; then if (( booted )); then systemctl disable "$unit"; fi; rm -f -- "$file"; fi
   done
-  systemctl daemon-reload
+  if (( booted )); then systemctl daemon-reload; fi
   mounts=$(findmnt -ln -o TARGET)
   for path in "${paths[@]}"; do
     for mount in $mounts; do
@@ -1262,8 +1518,10 @@ else
     [[ "$state" == inactive || "$state" == failed ]] && [[ "$pid" == 0 ]] || exit 10
   done
 fi
-files=$(systemctl list-unit-files --no-legend --no-pager "${patterns[@]}")
-[[ -z "$files" ]] || exit 10
+if (( booted )); then
+  files=$(systemctl list-unit-files --no-legend --no-pager "${patterns[@]}")
+  [[ -z "$files" ]] || exit 10
+fi
 for unit in "${units[@]}"; do paths+=("/etc/systemd/system/$unit"); done
 for path in "${paths[@]}"; do [[ ! -e "$path" && ! -L "$path" ]] || exit 10; done
 exit 0
@@ -1392,23 +1650,43 @@ function Get-FleetSharedWslState($rows, [string]$operationId) {
 }
 
 function Remove-FleetWslProducts($rows, [string]$operationId, [scriptblock]$Terminate) {
+  # Every row is tried; all refusals are reported together so one round shows every row that will not clean.
+  $wslCleanupOperatorSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $refused = [Collections.Generic.List[object]]::new()
+  $firstError = $null
   foreach ($row in $rows) {
-    Assert-FleetLocalPath $row.basePath
-    if ($row.kind -ceq 'dedicated') { Assert-FleetLocalPath (Join-Path $row.basePath 'ext4.vhdx') }
-    $code = Invoke-FleetOwnedWsl $row 'remove' $operationId $Terminate
-    if ($code -ne 0) { throw 'FLEET_WSL_CLEANUP_REFUSED' }
-    $after = @(Get-FleetWslInventory $row.ownerSid (Get-FleetProfileDirectory $row.ownerSid) (Get-Key $row 'recordedDirectory') |
-      Where-Object { $_.name -ieq $row.name })
-    if ($row.kind -ceq 'dedicated') {
-      if ($after.Count -or (Get-FleetPathItem (Join-Path $row.basePath 'ext4.vhdx'))) { throw 'FLEET_DEDICATED_WSL_STILL_PRESENT' }
-    } elseif ($after.Count -ne 1 -or $after[0].id -cne $row.id -or $after[0].basePath -ine $row.basePath) {
-      throw 'FLEET_SHARED_WSL_REGISTRATION_CHANGED'
+    if ($row.kind -ceq 'retained') { continue }
+    $code = $null
+    try {
+      Assert-FleetLocalPath $row.basePath
+      if ($row.kind -ceq 'dedicated') { Assert-FleetLocalPath (Join-Path $row.basePath 'ext4.vhdx') }
+      $code = Invoke-FleetOwnedWsl $row 'remove' $operationId $Terminate
+      if ($code -ne 0) { throw 'FLEET_WSL_CLEANUP_REFUSED' }
+      $after = @(Get-FleetWslInventory $row.ownerSid (Get-FleetProfileDirectory $row.ownerSid) (Get-Key $row 'recordedDirectory') |
+        Where-Object { $_.name -ieq $row.name })
+      if ($row.kind -ceq 'dedicated') {
+        if ($after.Count -or (Get-FleetPathItem (Join-Path $row.basePath 'ext4.vhdx'))) { throw 'FLEET_DEDICATED_WSL_STILL_PRESENT' }
+      } elseif ($after.Count -ne 1 -or $after[0].id -cne $row.id -or $after[0].basePath -ine $row.basePath) {
+        throw 'FLEET_SHARED_WSL_REGISTRATION_CHANGED'
+      }
+    } catch {
+      if ($null -eq $firstError) { $firstError = $_.Exception }
+      $message = [string]$_.Exception.Message
+      $rowCode = if ($message -cmatch '^([A-Z][A-Z0-9_]+)') { $Matches[1] } else { 'FLEET_WSL_CLEANUP_REFUSED' }
+      $owner = if ([string]$row.ownerSid -ceq $wslCleanupOperatorSid) { 'operator' } else { 'companion' }
+      $refused.Add(@{ owner = $owner; name = $row.name; kind = $row.kind; path = $row.basePath; exitCode = $code; code = $rowCode })
     }
+  }
+  if ($refused.Count) {
+    $failure = [InvalidOperationException]::new([string]$refused[0].code)
+    foreach ($key in @($firstError.Data.Keys)) { $failure.Data[$key] = $firstError.Data[$key] }
+    $failure.Data['FleetWslCleanupRows'] = $refused.ToArray()
+    throw $failure
   }
 }
 
 # A denied or unreadable observation may never classify a host as clean.
-function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics, [switch]$AllowImported) {
+function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
   $residue = [Collections.Generic.List[string]]::new()
   $unknown = [Collections.Generic.List[string]]::new()
   function Add-Unknown([string]$name, $failure, [string]$code) {
@@ -1450,9 +1728,17 @@ function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics, [swi
         try {
           $companionOwnerSid = $account.SID.Value
           $profile = Get-FleetProfileDirectory $companionOwnerSid
-          $companionWsl = Read-FleetCompanionWslRecord $companionOwnerSid -AllowImported:$AllowImported
+          $companionWsl = Read-FleetCompanionWslRecord $companionOwnerSid $Diagnostics
           $directory = if ($companionWsl) { [IO.Path]::GetDirectoryName($companionWsl.target) }
-          $wsl += @(Get-FleetWslInventory $companionOwnerSid $profile $directory)
+          # A shared-name distribution under the companion account holds Owner data: keep it and only name it.
+          $wsl += @(Get-FleetWslInventory $companionOwnerSid $profile $directory | ForEach-Object {
+            if ($_.kind -ceq 'shared-candidate') {
+              $_.kind = 'retained'
+              if ($null -ne $Diagnostics) {
+                $Diagnostics.Add(@{ name = 'COMPANION_SHARED_WSL'; code = 'FLEET_COMPANION_SHARED_WSL_RETAINED'; target = (Protect-FleetDebugText ([string]$_.basePath)) })
+              }
+            }
+            $_ })
         } catch {
           $companionWslFailure = Get-FleetWslInventoryFailureCode $_.Exception
           Add-Unknown 'COMPANION_WSL' $_ $companionWslFailure
@@ -1460,6 +1746,17 @@ function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics, [swi
       }
     }
   } catch { Add-Unknown 'ACCOUNTS' $_ }
+  # A shared-name registration whose disk file is gone cannot hold any product: keep the registration and only name it.
+  foreach ($registration in @($wsl | Where-Object { $_.kind -ceq 'shared-candidate' })) {
+    try {
+      if ($null -eq (Get-FleetPathItem (Join-Path $registration.basePath 'ext4.vhdx'))) {
+        $registration.kind = 'retained'
+        if ($null -ne $Diagnostics) {
+          $Diagnostics.Add(@{ name = 'SHARED_WSL_DISK'; code = 'FLEET_SHARED_WSL_DISK_ABSENT_RETAINED'; target = (Protect-FleetDebugText ([string]$registration.basePath)) })
+        }
+      }
+    } catch { Add-Unknown 'SHARED_WSL_DISK' $_ }
+  }
   foreach ($registration in $wsl) {
     if ($registration.kind -ceq 'dedicated') { $residue.Add('wsl:' + $registration.ownerSid + ':' + $registration.name) }
   }
@@ -1655,12 +1952,11 @@ function Save-FleetConnectionCarriers($context) {
 }
 
 function Invoke-FleetCleanupPreflight($context) {
-  $debug = [bool](Get-Key $context 'debugBaseSha256')
-  $facts = if ($debug) {
-    $diagnostics = [Collections.Generic.List[object]]::new()
-    $context.debugInventoryFailures = $diagnostics
-    Get-FleetInventory -Diagnostics $diagnostics -AllowImported
-  } else { Get-FleetInventory }
+  # The items that did not fit are collected on the formal path exactly as on the debug path: the failure
+  # names every one of them, not only the terminal code.
+  $diagnostics = [Collections.Generic.List[object]]::new()
+  $context.debugInventoryFailures = $diagnostics
+  $facts = Get-FleetInventory -Diagnostics $diagnostics
   if (-not $facts.complete) {
     # The running debug session accepts only one compact cause segment.
     $cause = (@($facts.unknown | Select-Object -Unique) -join '_')
@@ -1678,7 +1974,10 @@ function Invoke-FleetCleanupPreflight($context) {
   }
   $context.companionWsl = Get-Key $facts 'companionWsl'
   $record = $context.companionWsl
-  if ($record -and -not @($facts.wsl | Where-Object { $_.kind -ceq 'dedicated' -and $_.ownerSid -ceq $record.companionSid }).Count -and
+  # Only a qualified record says the disk is a registered distribution this node must not leave behind;
+  # moved or copied (disk there, no registration) is the normal half-finished move.
+  if ($record -and $record.stage -ceq 'qualified' -and
+      -not @($facts.wsl | Where-Object { $_.kind -ceq 'dedicated' -and $_.ownerSid -ceq $record.companionSid }).Count -and
       (Get-FleetPathItem $record.target)) { throw 'FLEET_DEDICATED_WSL_STILL_PRESENT' }
   foreach ($service in @(Get-FleetServices)) { Assert-FleetServiceOwnership $service }
   foreach ($rule in @(Get-FleetFirewallRules)) { Assert-FleetFirewallOwnership $rule }
@@ -1689,7 +1988,7 @@ function Invoke-FleetCleanupPreflight($context) {
     if (-not $record) { $context.companionWsl = Get-Key $connection 'companionWsl' }
   }
   if ($context.companionWsl) {
-    $directory = Get-FleetRecordedCompanionCleanupDirectory $context.companionWsl $facts.wsl -AllowImported:$debug
+    $directory = Get-FleetRecordedCompanionCleanupDirectory $context.companionWsl $facts.wsl
     $null = @(Get-FleetCompanionWslCleanupEntries $directory)
   }
   $facts
@@ -1706,7 +2005,7 @@ function Invoke-FleetCleanup($context) {
   Clear-FleetWslScratchTasks $context.operationId
   Remove-FleetWslProducts $facts.wsl $context.operationId $context['terminateCompanionDistribution']
   if ($context.companionWsl) {
-    $directory = Get-FleetRecordedCompanionCleanupDirectory $context.companionWsl -AllowImported:([bool]$context['debugBaseSha256'])
+    $directory = Get-FleetRecordedCompanionCleanupDirectory $context.companionWsl
     Remove-FleetCompanionWslDirectory $directory
   }
   Write-FleetLifecycleProgress 'cleanup' 'step-end' 'wsl'
@@ -1727,8 +2026,7 @@ function Invoke-FleetCleanup($context) {
 function Get-FleetStepState([string]$step, $context) {
   if ($step -ceq 'cleanup') {
     try {
-      $debug = [bool]$context['debugBaseSha256']
-      $facts = Get-FleetInventory -AllowImported:$debug
+      $facts = Get-FleetInventory
       if (-not $facts.complete) { return 'unknown' }
       # The CI root, controller and companion accounts and the App key are
       # routing signals, but can legitimately remain during a clean reinstall.
@@ -1738,7 +2036,7 @@ function Get-FleetStepState([string]$step, $context) {
       $record = Get-Key $facts 'companionWsl'
       if (-not $record) { $record = Get-Key $context 'companionWsl' }
       if ($record) {
-        $directory = Get-FleetRecordedCompanionCleanupDirectory $record -AllowImported:$debug
+        $directory = Get-FleetRecordedCompanionCleanupDirectory $record
         if ($null -ne (Get-FleetLongPathAttributes ('\\?\' + $directory))) { return 'pending' }
       }
       if ((Test-FleetOldConnectionSidecar) -or @((Get-FleetWslScratchTasks $context['operationId'])).Count) { return 'pending' }
@@ -1780,7 +2078,7 @@ function Invoke-FleetStep([string]$step, $context) {
     # Repair it under the same live drain, before the launcher can own WSL.
     if ($debug -and $record -and (Get-Key $context.drainProgress 'debugCleanupComplete') -and
         -not (Get-Key $context.drainProgress 'debugLaunchStarted')) {
-      $directory = Get-FleetRecordedCompanionCleanupDirectory $record -AllowImported
+      $directory = Get-FleetRecordedCompanionCleanupDirectory $record
       Remove-FleetCompanionWslDirectory $directory
     }
   }
@@ -2071,7 +2369,7 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
 #   the fields and the live check first, all that differs in one refusal (Data['FleetStaleReinstallPreflight']) before
 #   anything is written; then the directory, the assets, the approval.
 function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [string]$operator, [bool]$zeroNodeConsent, $listed,
-    [string]$nodeExe, [string]$tool) {
+    [string]$nodeExe, [string]$tool, [string[]]$assetNames) {
   $uuid = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
   $tag = 'fleet-node-' + (Get-ReleaseVersion @($listed.Keys))
   $acceptFile = Join-Path $from "$tag.acceptance.json"
@@ -2193,7 +2491,7 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
   $assets = Join-Path $directory 'assets'
   if (-not (Get-FleetRecoveryPathItem $FleetDebugRoot)) { New-FleetDebugDirectory $FleetDebugRoot }
   foreach ($path in @($recovery, $directory, $assets)) { New-FleetDebugDirectory $path }
-  foreach ($file in @(Get-ChildItem -LiteralPath $from -File -Force)) {
+  foreach ($file in @(Get-ChildItem -LiteralPath $from -File -Force | Where-Object { @($assetNames) -ccontains $_.Name })) {
     $sha = Get-Key $listed $file.Name
     if (-not $sha) { $sha = Sha256File $file.FullName }
     $held = Join-Path $assets $file.Name

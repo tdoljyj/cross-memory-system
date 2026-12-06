@@ -308,31 +308,16 @@ OWNER_DECISION_HOSTED_JOBS = {
     }
 }
 
-# Owner Decisions 61b65d61 and 494326b5 (FABLE-cicd-framework-v1 §2.3, G7): the
-# hosted scaffold. Until the independent CI blocks merges on its own, the seven
-# required checks run once more on GitHub-hosted runners under hosted- names
-# (hosted-required.yml), which the scaffold ruleset requires. Pinned exactly like
-# the tables above (workflow controls and every job's bytes); every check name a
-# scaffold job can carry starts with "hosted-", so none can stand in for a
-# check of the independent CI. Since block F (task 1c677eab) hosted-required.yml keeps only the three light
-# scans; the heavy suites run once on the staging batch S. Temporary: at the switch back (stage S8) the
-# workflows and these entries are deleted in one change; a stale entry fails. The targeted-test workflow
-# (clued-targeted-tests.yml, task d54f6375) runs one hosted- job on the same hosted machine for the same period.
+# Owner Decisions 61b65d61 and 494326b5 (FABLE-cicd-framework-v1 §2.3, G7): jobs on
+# GitHub-hosted runners under hosted- names. The scaffold workflow that ran the required
+# checks once more under those names is deleted (task 1a84f92a, PLAN-cicd-endstate-v3-20261130 §4.3);
+# what stays is pinned exactly like the tables above (workflow controls and every job's bytes), and
+# every check name such a job can carry starts with "hosted-", so none can stand in for a
+# check of the independent CI: the migrate-on-main plan job (task 7ed7aa16) and the targeted-test
+# workflow's one job (clued-targeted-tests.yml, task d54f6375). A stale entry fails.
 HOSTED_SCAFFOLD_SOURCE = "61b65d61"
 HOSTED_SCAFFOLD_PREFIX = "hosted-"
 HOSTED_SCAFFOLD_JOBS = {
-    "hosted-required.yml": {
-        # 缺陷 216：去掉 clued-train/staging push 触发（was 6aef5176…）。
-        # 块 D（任务 1c677eab）：重套件 9 个作业 if: false（was 63de8564…）。
-        # 块 F（任务 1c677eab，PLAN-train-v3-20261202 §8）：删去重套件 9 个作业与轻三项按协议版本跳过暂存推送的守卫，文件头改写
-        # （was caf247d1…；轻三项 was 4aec37f3…、f62038d8…、e1bed7f2…，按下列顺序）。
-        "control_sha256": "ddc374fc5c6578a6d6e153c888e4480cef9d4bbd38b86d9e7dcd6d5f56dd42a2",
-        "jobs": {
-            "gitleaks": "5f197a5db5c018f27fcde2038da4e9d09e0d9595280d7de4ba25060eb1a347f1",
-            "trivy": "1626d64a8d44f76845c97fcd57d5b57b536f18f953df50aa1a25e81881971094",
-            "contract-placement": "86692591154cc7ce58b9318e5e5ca722f0be8dce26fd03a589e8957af937b98a"
-        }
-    },
     "clued-migrate-on-main.yml": {
         # Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.1): plan reads production's applied history read-only on
         # the hosted machine the release job runs on, in the clued-release environment; its migrate job is a local call
@@ -346,15 +331,16 @@ HOSTED_SCAFFOLD_JOBS = {
     },
     "clued-targeted-tests.yml": {
         # Task d54f6375 (PLAN-agent-tests-all-machines-20261130 §1): an agent's named files on the same hosted
-        # windows-2025 as hosted-required's Windows shards. Task 0365176c (PLAN-targeted-balanced-allocation-20261130
+        # windows-2025 as the required tests' Windows shards. Task 0365176c (PLAN-targeted-balanced-allocation-20261130
         # §3.6): one dispatch runs one job, by its target input (was control 937e5b1a…, hosted 7417e9a7…, when both
         # jobs raced; then c9192f01…, with a node job that skipped the targeted-test admission and was removed until
         # plan steps 8 and 9). Dispatch only, no PR, no ruleset names it.
         # Task 242c07a6: hosted takes clued-boarding.yml affected-part-windows' two application-dependency steps for the
         # dispatched suite (fleet-contract needs apps/clued-cloud) (was hosted 43d25ed1…; control keeps its bytes).
+        # S8 癸′-1 (task 1a84f92a): the job's comment no longer points at the deleted scaffold test (was hosted 9a43c3ff…).
         "control_sha256": "b76f27612e89dca65e573c3b6fe271ba6817e402a44937c7f01d79284e9f07ac",
         "jobs": {
-            "hosted": "a1e682cf5294e0ddd1c25e38119ffae6f6a6d155a3aae5ae3f4e470c75de34bc"
+            "hosted": "f78203d63af04b73887116dc48fc81523074b5929ab44524b5ad179dccf4f0ec"
         }
     }
 }
@@ -366,7 +352,7 @@ HOSTED_SCAFFOLD_JOBS = {
 # a removed job fails.
 # 戊′ (§1.3 二甲, §2.2): the boarding gate's light checks (clued-boarding.yml: gitleaks, trivy, contract-placement on each
 # pull request's head) run on hosted machines for a public repository; gitleaks and trivy run Docker, which ubuntu-slim does
-# not have, so that file's jobs run on LONG_TERM_HOSTED_RUNNERS' label, the same as hosted-required.yml's light jobs.
+# not have, so that file's jobs run on LONG_TERM_HOSTED_RUNNERS' label.
 # K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): the affected tests' Windows group (clued-boarding.yml) runs on windows-2025.
 LONG_TERM_HOSTED_SOURCE = "3ba39ac0"
 LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
@@ -382,7 +368,9 @@ LONG_TERM_HOSTED_JOBS = {
         # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
         # C1（PLAN-train-queue-chain-20261202）: schedule every ten minutes, reverify trigger dropped (was f07b150f…).
         # F2（PLAN-train-fail-fast-20261203）: workflow_dispatch so a red verdict dispatches a tick (was 0406e00f…).
-        "control_sha256": "928433db3d13680614c08accac77ea47d4e7b7f76c7967ad1d4610b8ac418450",
+        # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）: id-token: write for the GitHub identity proof (was 928433db…).
+        # 癸′（任务 1a84f92a，PLAN-cicd-endstate-v3-20261130 §4.3）: the deleted scaffold workflow leaves the workflow_run triggers.
+        "control_sha256": "dc44e31ead6537582b6fb9d8b19c7d4e20c46995422a220d765fb33afeb289a7",
         "jobs": {
             "tick": "3d34b02f5ae0bd92ba70d5f726cab9252e3a005d583601331b6904bb227e0fa2"
         }
@@ -402,9 +390,10 @@ LONG_TERM_HOSTED_JOBS = {
         # (was affected-part 9181c9d5…, affected-part-windows 3e3d143a…; control and the other jobs keep their bytes).
         # Task 15a422bb: affected-part-windows takes affected-part's two application-dependency steps for its plan
         # (fleet-contract needs apps/clued-cloud) (was affected-part-windows fba3fbfc…; control and the other jobs keep their bytes).
-        "control_sha256": "baaac23d2686b95c726369f325cc1221db0096a9413176772209fa384c51a787",
+        # 癸′（任务 1a84f92a）: comments only, the header and the gitleaks job no longer name the deleted scaffold workflow.
+        "control_sha256": "06cc53c62d5c272fcc31e984a0774f9badc8152f5c39c0e664a81940239bace5",
         "jobs": {
-            "gitleaks": "500793777df0ebdcd22e47346f930219c106e8908e82dc7cb474a5e84bad20cf",
+            "gitleaks": "d3c02db7e59fba3e98781735d9f0042eef2696a93928af42d0856e9f211a6f0b",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee",
             "affected-plan": "25dc6d44d9d6c65bafd011997904c277e7239e1e8c27d8970171d970acdbcee9",
@@ -418,7 +407,7 @@ LONG_TERM_HOSTED_JOBS = {
     # its structure pinned job by job by the publisher Source validator. The release job of this file stays legacy debt
     # (EXACT_SOURCE_CANDIDATE_SUCCESSORS); a job is either legacy debt or long-term hosted, never both.
     "clued-cloud-production-release.yml": {
-        "control_sha256": "96526ee26337b9971b707dab9fb0c5f0210806820b71bcbd5ae944e4e3c9f609",
+        "control_sha256": "ce9c9e48380902b32113d1d493e13b8340fdb3e6201aa8b5e1bc1c79a8e42ebd",
         "jobs": {
             "previous-interfaces": "7b43321b04a44a964c9ab039b7f64c6c2d643eb3bcbbc375184b251e97971b0c"
         }
@@ -500,14 +489,27 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # （was 9d98fff4… / 控制段不变 / f4a7b478…）。976a131c：回放步骤时限 15→30、作业 52→67，不再自设 12 分钟内部限时
  # （workflow was 97f13e98…，previous-interfaces was f23e8f0e…，release 作业不变）。previous-interfaces 不记为遗留债务（债务只减不增），登记在
  # LONG_TERM_HOSTED_JOBS。
- # Task d8cca54f PR-2：fleet_version 不再限 89 字符（was 22ab0c01… / 控制段不变 / aab2e7bd…）。
+ # Task ff0d17f6：交付与发布链 gh 调用遇瞬时错误重试；工作流加 fleet_dispatch_key 输入、run-name、环境变量与 UUID 校验，
+ # 作业数与路由不变（was 22ab0c01… / 96526ee2… / aab2e7bd…，previous-interfaces 不变）。
+ # Task d8cca54f PR-2：fleet_version 不再限 89 字符（was ab91f3c1… / 控制段不变 / f8449472…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': '358991461bc7594925aef52baece837784fcfc3a392c9954849ab26bf21291d8',
+                                       'workflow_sha256': '37f3051e2f252f5520fea71fcc423e02744b3b2ce591fa521a0f85d34feff4a1',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
-                                       'successor': {'control_sha256': '96526ee26337b9971b707dab9fb0c5f0210806820b71bcbd5ae944e4e3c9f609',
-                                                     'jobs': {'release': '2832b74fab1975896136b8b0e221561ac11e4b2c71d94ff4f4e30f6373243ecc'}}}}
+                                       'successor': {'control_sha256': 'ce9c9e48380902b32113d1d493e13b8340fdb3e6201aa8b5e1bc1c79a8e42ebd',
+                                                     'jobs': {'release': '1140f4bdca13d8995c9ca5d5b1e86bf16274f49fc0dbb609d80230edaad690f8'}}},
+ # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）：准入工作流加 id-token: write，托管作业凭 GitHub 身份证明
+ # 调 Clued；只改权限，两个作业不变、作业数不增（control was 73dc1994…）。
+ 'clued-work-admission.yml': {'kind': 'legacy',
+                              'predecessor_commit': '5ceac496f6455c653a28f6fb391aa5c8cb4a7d42',
+                              'workflow_sha256': '19f3c47db89e98b00c60d978f2abfb005cd09411ce335c6dc3d994fd74bfe575',
+                              'predecessor': {'control_sha256': '73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f',
+                                              'jobs': {'clued-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392',
+                                                       'clued-work-adopt': '6d1f54b7c07d2bf2bff55f1fb46caa611a8dac88691abab373837c0259465dd3'}},
+                              'successor': {'control_sha256': 'd9d0caee2c233dcac85fd65abb0c1fd393f1e5b9309025473787b54146e2888f',
+                                            'jobs': {'clued-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392',
+                                                     'clued-work-adopt': '6d1f54b7c07d2bf2bff55f1fb46caa611a8dac88691abab373837c0259465dd3'}}}}
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a

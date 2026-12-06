@@ -336,8 +336,14 @@ if ($ImportedReinstall) {
   $retry = Read-FleetProgress $journal $context -RetargetReinstall
   Assert-Test ($retry.step -ceq 'cleanup' -and $retry.debugPreviousArchiveSha256 -ceq $previous.archiveSha256 -and
     $retry.drainReceiptId -ceq $previous.drainReceiptId) 'RETARGET_LOST_PREVIOUS_LAUNCH_OR_REOPENED_COMPANION_RESUME'
+  # The formal path reads an imported record exactly as the debug round does: a
+  # location hint for cleanup, never runtime qualification (task 98440358).
   $formal = Get-FleetInventory
-  Assert-Test (-not $formal.complete -and $formal.unknown -ccontains 'COMPANION_WSL') 'FORMAL_INVENTORY_ACCEPTED_UNQUALIFIED_WSL'
+  Assert-Test ($formal.complete -and @($formal.unknown).Count -eq 0 -and $null -ne $formal.companionWsl -and
+    $formal.companionWsl.stage -ceq 'imported' -and @($formal.wsl | Where-Object { $_.kind -ceq 'dedicated' }).Count -eq 1) (
+    'FORMAL_INVENTORY_REFUSED_UNQUALIFIED_WSL: complete=' + $formal.complete + '; unknown=' + (@($formal.unknown) -join ',') +
+    '; failure=' + $formal.companionWslFailure + '; record=' + [bool]$formal.companionWsl + '; stage=' + (Get-Key $formal.companionWsl 'stage') +
+    '; kinds=' + (@($formal.wsl | ForEach-Object { $_.kind }) -join ','))
   $facts = Invoke-FleetCleanupPreflight $context
   Assert-Test ($facts.complete -and @($facts.wsl).Count -eq 1 -and @($facts.wsl)[0].kind -ceq 'dedicated' -and
     @($facts.wsl)[0].basePath -ieq $target -and $context.companionWsl.stage -ceq 'imported' -and
@@ -633,6 +639,8 @@ if ($CompanionResume -or $StaleResume) {
         $listed = Read-Sha256Sums ([IO.File]::ReadAllText((Join-Path $from 'SHA256SUMS')))
         $listed["$tag.first-install-kit.json"] = Sha256File (Join-Path $from "$tag.first-install-kit.json")
         $fromFiles = @(Get-ChildItem -LiteralPath $from -File -Force).Count
+        $assetNames = @(Get-ChildItem -LiteralPath $from -File -Force | ForEach-Object { $_.Name })
+        [IO.File]::WriteAllText((Join-Path $from 'notes.txt'), 'not an asset')
         $probeFile = Join-Path $root 'broker\renew-ci.json'
         $recoveryRoot = Join-Path $FleetDebugRoot 'recovery'
         # The server's view as a healthy sole node shows it (connection self and fleet_maintenance status, read when asked);
@@ -695,7 +703,7 @@ if ($CompanionResume -or $StaleResume) {
         function Invoke-FixtureGenerate([bool]$consent) {
           $kept = $FleetResources.journalRoot
           $FleetResources.journalRoot = $Work
-          try { New-FleetStaleReinstallApproval $from (Join-Path $from "$tag.bootstrap.ps1") $sid $consent $listed 'fixture-node.exe' 'fixture-tool.mjs' }
+          try { New-FleetStaleReinstallApproval $from (Join-Path $from "$tag.bootstrap.ps1") $sid $consent $listed 'fixture-node.exe' 'fixture-tool.mjs' $assetNames }
           finally { $FleetResources.journalRoot = $kept }
         }
         function Get-FixtureRefusal([scriptblock]$run) {
@@ -943,7 +951,8 @@ if ($CompanionResume -or $StaleResume) {
         Assert-Test ($newOp -cmatch '^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -and
           $newOp -ceq (Get-FleetStaleReinstallOperationId $operation $nodeId $binding 1 $previousOp $nextGrant) -and $made.approval -ceq $approvalFile -and
           $made.assets -ceq $assets -and $made.bootstrap -ceq (Join-Path $assets "$tag.bootstrap.ps1") -and
-          $script:copies -eq $fromFiles -and @(Get-ChildItem -LiteralPath $assets -File -Force).Count -eq $fromFiles) 'G3_GENERATED_LAYOUT'
+          $script:copies -eq $fromFiles -and @(Get-ChildItem -LiteralPath $assets -File -Force).Count -eq $fromFiles -and
+          -not [IO.File]::Exists((Join-Path $assets 'notes.txt'))) 'G3_GENERATED_LAYOUT'
         $written = (Read-FleetRecoveryEvidence $approvalFile 16384).value
         $served = $script:live.fleetTarget
         Assert-Test ($written.nodeId -ceq $nodeId -and $written.bindingId -ceq $binding -and $written.bindingGeneration -eq 1 -and
@@ -1744,6 +1753,9 @@ if ($CleanupCompleteResume) {
     $resume.installs++
     @{sourceSha256=$context.sourceSha256}
   }
+  $judgement = try { 'OK:' + (Get-FleetCompanionWslDirectory $record $sid $FleetResources.distribution) } catch {
+    'ITEMS:' + (@($_.Exception.Data['FleetCompanionWslMismatches']) -join ',') }
+  Assert-Test ($judgement -ceq ('OK:' + $target)) ('CLEANUP_RESUME_RECORD_JUDGEMENT: ' + $judgement)
   $refused = try {
     $null = Invoke-FleetLifecycle $ctx 'Reinstall' $journal ${function:Get-FleetStepState} ${function:Invoke-FleetStep}
     'ACCEPTED'
@@ -2045,6 +2057,12 @@ if ($FailureDetails) {
       $q.supervisor.exits[49].failure -ceq 'CHILD_CREATE_FAILED' -and $q.supervisor.lastRefusal -ceq 'LAUNCH_ACL_OWNER' -and
       $q.task.lastTaskResult -eq 267009 -and $q.task.instances[0].instanceGuid -and $raw -cnotmatch 'fixture-private') ('COMPANION_RETRY_DIAGNOSTICS_LOST:' + $reportName)
   }
+  $wslFailure = [InvalidOperationException]::new('FLEET_WSL_CLEANUP_REFUSED')
+  $wslFailure.Data['FleetWslCleanupRows'] = @(@{ owner = 'operator'; name = 'Ubuntu-24.04'; kind = 'shared-candidate'; path = 'C:\x'; exitCode = 1; code = 'FLEET_WSL_CLEANUP_REFUSED' })
+  $wslVerdict = Get-StageFailure 'install' $wslFailure
+  Assert-Test ($null -ne $wslVerdict.detail -and @($wslVerdict.detail.rows).Count -eq 1 -and $wslVerdict.detail.rows[0].exitCode -eq 1) 'FAILURE_WSL_ROWS_DROPPED'
+  $itemsDiagnostic = ConvertTo-FleetDebugDiagnostic @{ name = 'COMPANION_WSL_RECORD'; code = 'NODE_COMPANION_WSL_RECORD_REFUSED'; items = @('distro') }
+  Assert-Test ($null -ne $itemsDiagnostic['items']) 'DIAGNOSTIC_ITEMS_DROPPED'
   return
 }
 
@@ -2111,6 +2129,10 @@ if ($HostTarget) {
     Assert-Test ($step -cin @('credential-files','execution-policy','operator','residue')) 'UNEXPECTED_P1_STEP'
   }
   function Stop-Host($code, $detail) { throw ($code + ':' + ($detail.found -join ',')) }
+  $judgement = try { 'OK:' + (Get-FleetCompanionWslDirectory $record $companionSid $Distribution) } catch {
+    'ITEMS:' + (@($_.Exception.Data['FleetCompanionWslMismatches']) -join ',') }
+  Assert-Test ($judgement -ceq ('OK:' + $custom)) ('P1_RECORD_JUDGEMENT: ' + $judgement + '; target=' + $record.target +
+    '; distro=' + $Distribution + '; sid=' + $companionSid)
   $first = try { Invoke-HostPreparation; 'NO_VERDICT' } catch { $_.Exception.Message }
   Assert-Test ($first -ceq 'BASELINE_REACHED') ('P1_REFUSED_ITS_DIAGNOSTIC:' + $first)
   [IO.File]::WriteAllText($record.target, 'fixture-only')
@@ -2179,6 +2201,11 @@ $apply = {
 [void][IO.Directory]::CreateDirectory((Join-Path $inbox '.pending-upload'))
 Invoke-FleetDebugRounds $inbox $results $apply -Once
 Assert-Test ($script:attempts -eq 0) 'INCOMPLETE_UPLOAD_CONSUMED'
+$notice = Get-FleetDebugRoundNotice @{ round = 'round-0123456789abcdef0123456789abcdef'; status = 'FLEET_DEBUG_ROUND_FAILED'; stage = 'install'; code = 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT' }
+Assert-Test ($notice -clike '*failed at install: FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT*' -and
+  $notice -clike '*still waiting for the next round. Do not close this window.') 'debug-session:failed-round-says-keep-the-window-open'
+$notice = Get-FleetDebugRoundNotice @{ round = 'round-0123456789abcdef0123456789abcdef'; status = 'FLEET_DEBUG_INSTALLED' }
+Assert-Test ($notice -clike '*installed. This session is finished.') 'debug-session:installed-round-says-finished'
 [IO.Directory]::Move((Join-Path $inbox '.pending-upload'), (Join-Path $inbox $first))
 Invoke-FleetDebugRounds $inbox $results $apply -Once
 Invoke-FleetDebugRounds $inbox $results $apply -Once
@@ -2322,13 +2349,125 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $prepare = Invoke-FirstInstallLauncher $Work 'fixture.tar' 'install.mjs' $inputFiles '' -PreservedConnectionFile $ctx.preflightInput.connectionFile
   Assert-Test ($prepare.code -ceq 'FIXTURE_PREPARE_BOUNDARY') 'TEST_LAUNCHER_CROSSED_PREPARE_BOUNDARY'
 
-  foreach ($bad in @(@{companionSid=$operator}, @{stage='moved'}, @{distro='Unrelated'}, @{target=(Join-Path $targetDir '..\ext4.vhdx')})) {
+  # A record that does not fit is a stale location hint, not tampering: it is
+  # ignored, the disk stays where it is, and the qualified kept root is NOT
+  # used in its place (see docs of task 98440358, section 2.1).
+  $script:untrustedRecord = $false
+  function Assert-FleetDeliveryTrust([string]$path) {
+    if ($script:untrustedRecord -and $path -ieq $liveRecord) { throw 'FLEET_REINSTALL_ROOT_REFUSED' }
+  }
+  $registry.present = $false
+  # The shared table holds the judgement both sides must give; install.mjs reads the same file (task 98440358).
+  $cases = Read-FleetConnectionJson (Join-Path $PSScriptRoot 'companion-wsl-record-cases.json')
+  foreach ($case in @($cases.cases)) {
+    $probe = @{}
+    foreach ($key in @($cases.base.Keys)) { $probe[$key] = $cases.base[$key] }
+    if ($null -ne $case.set) { foreach ($key in @($case.set.Keys)) { $probe[$key] = $case.set[$key] } }
+    foreach ($key in @($case.remove)) { [void]$probe.Remove($key) }
+    $found = @(Get-FleetCompanionWslRecordMismatch $probe $cases.sid $cases.distribution)
+    $want = @($case.mismatches)
+    Assert-Test ((($found | Sort-Object) -join ',') -ceq (($want | Sort-Object) -join ',')) (
+      'SHARED_RECORD_CASES: ' + $case.name + ' got=' + ($found -join ',') + ' want=' + ($want -join ','))
+  }
+  $badRecords = @(
+    @{companionSid=$operator}, @{distro='Unrelated'}, @{target=(Join-Path $targetDir '..\ext4.vhdx')},
+    @{contract='clued.independent-ci.companion-wsl/2'}, @{stage='unknown-stage'})
+  foreach ($bad in $badRecords) {
     $invalid = $record.Clone()
     foreach ($k in $bad.Keys) { $invalid[$k] = $bad[$k] }
     [IO.File]::WriteAllText($liveRecord, ($invalid | ConvertTo-Json -Compress))
     $facts = Get-FleetInventory
-    Assert-Test (-not $facts.complete -and $facts.companionWslFailure -ceq 'NODE_COMPANION_WSL_RECORD_REFUSED') 'BAD_LIVE_RECORD_USED_KEPT_FALLBACK'
+    Assert-Test ($facts.complete -and @($facts.unknown).Count -eq 0 -and $null -eq $facts.companionWsl -and
+      [IO.File]::Exists($disk)) ('BAD_LIVE_RECORD_USED_KEPT_FALLBACK: ' + ($bad.Keys -join ','))
   }
+  foreach ($missing in @('contract','stage','companionSid','distro','target')) {
+    $invalid = $record.Clone()
+    $invalid.Remove($missing)
+    [IO.File]::WriteAllText($liveRecord, ($invalid | ConvertTo-Json -Compress))
+    $facts = Get-FleetInventory
+    Assert-Test ($facts.complete -and @($facts.unknown).Count -eq 0 -and $null -eq $facts.companionWsl -and
+      [IO.File]::Exists($disk)) ('BAD_LIVE_RECORD_MISSING_FIELD_USED_KEPT_FALLBACK: ' + $missing)
+  }
+  [IO.File]::WriteAllText($liveRecord, '{"contract":"clued.independent-ci.companion-wsl/1",')
+  $facts = Get-FleetInventory
+  Assert-Test ($facts.complete -and @($facts.unknown).Count -eq 0 -and $null -eq $facts.companionWsl -and
+    [IO.File]::Exists($disk)) 'BAD_JSON_RECORD_USED_KEPT_FALLBACK'
+
+  # Every stage the writer can leave behind only marks how far the move got:
+  # the formal cleanup takes it as a location hint, exactly as the debug round.
+  $registry.present = $true
+  foreach ($stage in @('new','exported','archive-ready','copied','moved','imported','forgotten','restored')) {
+    $staged = $record.Clone()
+    $staged.stage = $stage
+    if ($stage -ceq 'imported') { $staged.imported = $true; $staged.archiveSha256 = ('a' * 64) }
+    [IO.File]::WriteAllText($liveRecord, ($staged | ConvertTo-Json -Compress))
+    $stagedContext = @{}
+    $stagedFacts = Invoke-FleetCleanupPreflight $stagedContext
+    Assert-Test ($stagedFacts.complete -and $null -ne $stagedContext.companionWsl -and
+      $stagedContext.companionWsl.target -ceq $disk -and $stagedContext.companionWsl.stage -ceq $stage) (
+      'FORMAL_CLEANUP_REFUSED_STALE_STAGE: ' + $stage)
+  }
+
+  # moved with no registration is the normal half-moved shape: the orphan disk is
+  # removed through the recorded directory instead of refusing the reinstall.
+  $moved = $record.Clone()
+  $moved.stage = 'moved'
+  [IO.File]::WriteAllText($liveRecord, ($moved | ConvertTo-Json -Compress))
+  $registry.present = $false
+  $movedContext = @{}
+  $null = Invoke-FleetCleanupPreflight $movedContext
+  $recordedDirectory = Get-FleetRecordedCompanionCleanupDirectory $movedContext.companionWsl
+  Remove-FleetCompanionWslDirectory $recordedDirectory
+  Assert-Test (-not [IO.File]::Exists($disk) -and -not [IO.Directory]::Exists($targetDir)) 'MOVED_ORPHAN_DISK_NOT_REMOVED'
+  [void][IO.Directory]::CreateDirectory($targetDir)
+  [IO.File]::WriteAllText($disk, 'fixture-only')
+
+  # The owner of a record that is not qualified is still checked: an untrusted
+  # record directory is refused, not silently ignored.
+  $script:untrustedRecord = $true
+  $untrusted = try { $null = Invoke-FleetCleanupPreflight @{}; 'ACCEPTED' } catch { $_.Exception.Message }
+  Assert-Test ($untrusted -ceq 'FLEET_LOCAL_INVENTORY_INCOMPLETE:FLEET_REINSTALL_ROOT_REFUSED') ('UNTRUSTED_RECORD_DIRECTORY_ACCEPTED: ' + $untrusted)
+  $script:untrustedRecord = $false
+
+  # One record wrong in three items: the formal diagnostic names all three.
+  $three = $record.Clone()
+  $three.companionSid = $operator
+  $three.distro = 'Unrelated'
+  $three.target = 'relative\ext4.vhdx'
+  [IO.File]::WriteAllText($liveRecord, ($three | ConvertTo-Json -Compress))
+  $diagnostics = [Collections.Generic.List[object]]::new()
+  $null = Get-FleetInventory $diagnostics
+  $entry = @($diagnostics | Where-Object { $_.name -ceq 'COMPANION_WSL_RECORD' })
+  $items = @(if ($entry.Count) { $entry[0].items })
+  Assert-Test ($entry.Count -eq 1 -and $items.Count -eq 3 -and $items -contains 'companionSid' -and
+    $items -contains 'distro' -and $items -contains 'target') ('RECORD_MISMATCH_ITEMS_NOT_REPORTED: ' + ($items -join ','))
+  # ... and names where the disk the record pointed at is, so the orphan of a custom directory is seen, not only its items
+  # (docs of task 98440358, section 2.1 row 2: "the result names the path").
+  Assert-Test ($entry[0].target -ceq $three.target) ('RECORD_MISMATCH_TARGET_NOT_REPORTED: ' + [string]$entry[0].target)
+  $sidOnly = $record.Clone()
+  $sidOnly.companionSid = $operator
+  [IO.File]::WriteAllText($liveRecord, ($sidOnly | ConvertTo-Json -Compress))
+  $sidDiagnostics = [Collections.Generic.List[object]]::new()
+  $null = Get-FleetInventory $sidDiagnostics
+  $sidEntry = @($sidDiagnostics | Where-Object { $_.name -ceq 'COMPANION_WSL_RECORD' })
+  Assert-Test ($sidEntry.Count -eq 1 -and @($sidEntry[0].items) -contains 'companionSid' -and $sidEntry[0].target -ceq $disk) (
+    'RECORD_MISMATCH_DISK_PATH_NOT_REPORTED: ' + [string]$sidEntry[0].target)
+
+  # The same fixture under the formal and the debug context: one judgement.
+  $copied = $record.Clone()
+  $copied.stage = 'copied'
+  [IO.File]::WriteAllText($liveRecord, ($copied | ConvertTo-Json -Compress))
+  $registry.present = $true
+  $registry.base = $targetDir
+  $registry.sid = $companionSid
+  $formalContext = @{}
+  $formalFacts = Invoke-FleetCleanupPreflight $formalContext
+  $debugContext = @{debugBaseSha256=('a' * 64)}
+  $debugFacts = Invoke-FleetCleanupPreflight $debugContext
+  Assert-Test ($formalFacts.complete -and $debugFacts.complete -and
+    $formalContext.companionWsl.target -ceq $debugContext.companionWsl.target -and
+    (@($formalFacts.unknown) -join ',') -ceq (@($debugFacts.unknown) -join ',')) 'FORMAL_AND_DEBUG_CLEANUP_DIFFER'
+
   [IO.File]::Delete($liveRecord)
   $registry.base = Join-Path $Work 'unrelated'
   Assert-Test ((Get-FleetInventory).companionWslFailure -ceq 'FLEET_WSL_REGISTRATION_PATH_REFUSED') 'RECORD_AUTHORIZED_DIFFERENT_PATH'
@@ -2355,7 +2494,34 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $facts = Get-FleetInventory
   $sharedFirst = @($facts.wsl | Sort-Object kind -Descending)
   Remove-FleetWslProducts $sharedFirst ('a' * 32)
-  Assert-Test (($removed -join ',') -ceq ('Ubuntu-24.04,' + $FleetResources.distribution)) 'CLEANUP_READBACK_DID_NOT_KEEP_REGISTRATION_SCOPE'
+  Assert-Test (($removed -join ',') -ceq $FleetResources.distribution) 'CLEANUP_READBACK_DID_NOT_KEEP_REGISTRATION_SCOPE'
+  Assert-Test (@($facts.wsl | Where-Object { $_.kind -ceq 'retained' -and $_.name -ceq $FleetResources.sharedDistribution }).Count -eq 1) 'CLEANUP_COMPANION_SHARED_NOT_RETAINED'
+  function Invoke-FleetOwnedWsl($row, [string]$mode) { if ($row.kind -ceq 'dedicated') { 1 } else { 7 } }
+  $twoRows = @(
+    @{ name = 'Two-Dedicated'; kind = 'dedicated'; ownerSid = $companionSid; basePath = $targetDir; id = '{00000000-0000-4000-8000-000000000002}' },
+    @{ name = 'Two-Shared'; kind = 'shared-candidate'; ownerSid = $operator; basePath = $targetDir; id = '{00000000-0000-4000-8000-000000000002}'; recordedDirectory = $null })
+  $caught = try { Remove-FleetWslProducts $twoRows ('b' * 32); $null } catch { $_.Exception }
+  Assert-Test ($null -ne $caught -and $caught.Message -ceq 'FLEET_WSL_CLEANUP_REFUSED') 'CLEANUP_ROWS_FIRST_CODE'
+  $rows = if ($null -ne $caught -and $caught.Data.Contains('FleetWslCleanupRows')) { @($caught.Data['FleetWslCleanupRows']) } else { @() }
+  Assert-Test ($rows.Count -eq 2 -and (($rows | ForEach-Object { $_.exitCode }) -join ',') -ceq '1,7') 'CLEANUP_ROWS_NOT_ALL_REPORTED'
+  $linuxCommand = New-FleetSharedLinuxCommand $true
+  $script = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($linuxCommand.Split('|')[0].Split(' ')[1])))
+  $bootedAt = $script.IndexOf('if (( booted ))')
+  Assert-Test ($script.Contains('/run/systemd/system') -and $bootedAt -ge 0 -and $script.IndexOf('systemctl list-units') -gt $bootedAt) 'SHARED_CLEANUP_NEEDS_SYSTEMD'
+  # T5: an operator shared-name registration whose disk file is gone holds no product: retained, named, never entered.
+  $ghostBase = Join-Path $Work 'ghost-shared'
+  [void][IO.Directory]::CreateDirectory($ghostBase)
+  function Get-FleetWslRegistryRows([string]$sid) {
+    if ($sid -ceq $operator) { @{id='{00000000-0000-4000-8000-000000000003}'; name=$FleetResources.sharedDistribution; basePath=$ghostBase} }
+  }
+  function Invoke-FleetOwnedWsl($row, [string]$mode) { throw ('GHOST_SHARED_WSL_ENTERED:' + $mode) }
+  $ghostDiagnostics = [Collections.Generic.List[object]]::new()
+  $ghostFacts = Get-FleetInventory $ghostDiagnostics
+  $ghostRows = @($ghostFacts.wsl | Where-Object { $_.ownerSid -ceq $operator })
+  Assert-Test ($ghostRows.Count -eq 1 -and $ghostRows[0].kind -ceq 'retained') 'GHOST_SHARED_WSL_NOT_RETAINED'
+  Remove-FleetWslProducts $ghostFacts.wsl ('c' * 32)
+  Assert-Test ((Get-FleetSharedWslState $ghostFacts.wsl ('c' * 32)) -ceq 'complete') 'GHOST_SHARED_WSL_PROBED'
+  Assert-Test (@($ghostDiagnostics | Where-Object { $_.code -ceq 'FLEET_SHARED_WSL_DISK_ABSENT_RETAINED' }).Count -eq 1) 'GHOST_SHARED_WSL_NOT_NAMED'
 }
 
 # Exercise the real lifecycle and atomic on-disk cursor with the Windows and

@@ -14,8 +14,8 @@
     fleet-node-<v>.acceptance.json (the Owner's acceptance; install.mjs validates it as a whole)
     and, for a first install, fleet-node-<v>.first-install-kit.json, role-image-<64hex>.tar.gz (each local role image the kit names)
     and fleet-node-<v>.first-install.SHA256SUMS (over those two kinds; uploaded by publish.mjs prepare).
-  Every file in <dir> must be listed in exactly one of the two sums files with its hash (the acceptance, the two sums files and the
-  prerequisite files the manifest names excepted); a listed file that is missing, an unlisted file, or a hash that differs refuses.
+  Every file either sums file lists must be in <dir> with its hash; a listed file that is missing or a hash that differs refuses.
+  Any other file in <dir> (the whole Release may be downloaded into it) is not read, checked or copied.
 
   Steps, each judged by the last JSON object of what it ran:
     1. the asset set and every hash (Test-AssetSet, Read-Sha256Sums);
@@ -106,21 +106,27 @@ function Get-RequiredAssets([string]$version, [bool]$firstInstall) {
   if ($firstInstall) { $r += @("$t.first-install-kit.json", "$t.first-install.SHA256SUMS") }
   , $r
 }
-# The asset set: every present file listed (in one sums file), every listed file present, every required one there. $prereqFiles:
-# the prerequisite file names the manifest allows to lie in the directory (checked by their own pins later). Returns the codes.
+# The asset set: every listed file present (in one sums file), every required one there; other files in the directory are not looked
+# at. $prereqFiles is kept for callers that dot-source this across versions (drill/first-install-entry.ps1). Returns the codes.
 function Test-AssetSet([string[]]$present, $sums, $firstSums, [string]$version, [bool]$firstInstall, [string[]]$prereqFiles) {
   $codes = @()
   $t = 'fleet-node-' + $version
-  $free = @('SHA256SUMS', "$t.acceptance.json", "$t.first-install.SHA256SUMS") + @($prereqFiles)
   $listed = @{}
   foreach ($k in @($sums.Keys)) { $listed[$k] = 'release' }
   if ($null -ne $firstSums) { foreach ($k in @($firstSums.Keys)) { if ($listed.ContainsKey($k)) { $codes += ('ASSET_IN_BOTH_SUMS:' + $k) } else { $listed[$k] = 'first-install' } } }
-  foreach ($n in @($present)) { if (-not $listed.ContainsKey($n) -and $free -cnotcontains $n) { $codes += ('ASSET_NOT_LISTED:' + $n) } }
   foreach ($n in @($listed.Keys)) { if (@($present) -cnotcontains $n) { $codes += ('ASSET_LISTED_NOT_PRESENT:' + $n) } }
   foreach ($n in (Get-RequiredAssets $version $firstInstall)) { if (@($present) -cnotcontains $n) { $codes += ('ASSET_REQUIRED_MISSING:' + $n) } }
   if ($null -ne $firstSums) { foreach ($k in @($firstSums.Keys)) { if ($k -cne "$t.first-install-kit.json" -and $k -cnotmatch '^role-image-[0-9a-f]{64}\.tar\.gz$') { $codes += ('FIRST_INSTALL_SUMS_NAMES_OTHER:' + $k) } } }
   foreach ($k in @($sums.Keys)) { if ($k -cmatch '^role-image-' -or $k -ceq "$t.first-install-kit.json") { $codes += ('RELEASE_SUMS_NAMES_FIRST_INSTALL_ASSET:' + $k) } }
   , @($codes | Sort-Object -Unique)
+}
+# The asset set's names among $present, in $present's order: those either sums file lists, and the few that lie there unlisted (the
+# sums files, the acceptance, the prerequisite files the manifest names). Only these are copied on (-StaleReinstall).
+function Get-AssetSetNames([string[]]$present, $sums, $firstSums, [string]$version, [string[]]$prereqFiles) {
+  $t = 'fleet-node-' + $version
+  $known = @('SHA256SUMS', "$t.acceptance.json", "$t.first-install.SHA256SUMS") + @($prereqFiles) + @($sums.Keys)
+  if ($null -ne $firstSums) { $known += @($firstSums.Keys) }
+  , @(@($present) | Where-Object { $known -ccontains $_ })
 }
 # The prerequisite manifest: exactly the seven items, each pinned (sha256 and bytes), an https URL, a plain file name, a known kind;
 # the WSL package with its exact version; the docker closure as .deb files, each pinned (the drill VM's set, installed by dpkg from
@@ -224,6 +230,17 @@ function Get-StageFailure([string]$stage, $exception) {
     $names = $exception.Data['FleetWslCleanupEntries']
     $failure.detail = @{ found = @($names | Select-Object -First 30 | ForEach-Object { Protect-FleetDebugText $_ }); foundCount = $names.Count }
   }
+  if ($exception.Data.Contains('FleetResidualWriters')) {
+    $left = $exception.Data['FleetResidualWriters']
+    $failure.detail = @{ services = @($left.services); tasks = @($left.tasks); processCount = @($left.processes).Count
+      processes = @($left.processes | Select-Object -First 30 | ForEach-Object {
+        @{ pid = $_.pid; parent = $_.parent; started = $_.started; reason = $_.reason; ended = $_.end
+          image = Protect-FleetDebugText $_.image; command = Protect-FleetDebugText $_.command } }) }
+  }
+  if ($exception.Data.Contains('FleetWslCleanupRows')) {
+    $failure.detail = @{ rows = @($exception.Data['FleetWslCleanupRows'] | Select-Object -First 30 | ForEach-Object {
+      @{ owner = $_.owner; name = $_.name; kind = $_.kind; exitCode = $_.exitCode; code = $_.code; path = Protect-FleetDebugText ([string]$_.path) } }) }
+  }
   if ($exception.Data.Contains('FleetDebugResumeCheck')) { $failure.detail = $exception.Data['FleetDebugResumeCheck'] }
   if ($exception.Data.Contains('FleetDebugResumeChecks')) { $failure.checks = $exception.Data['FleetDebugResumeChecks'] }
   $failure
@@ -266,7 +283,7 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0, [int]$listLimit
     foreach ($key in @('contract','status','stage','step','name','started','at','archiveReadyAt','importedAt','ms','result','code','codes','rejectCode','message','type','hresult',
         'error','diagnosticError','exceptionChain','scriptStackTrace','invocationInfo','scriptName','scriptLineNumber','offsetInLine',
         'child','exit','timedOut','pid','last','detail','found','foundCount','path','distro','target','why','next','completed','stderrCode',
-        'stepTail','cleanupError',
+        'stepTail','cleanupError','items','rows','owner','kind',
         'role','verify','companion','companionHeadless','linux','pause','notOk','launcherTail','launcherTerminal','sourcePosition',
         'inventoryFailures','evidenceError','ran','failed','fellBack','earlierPendingFellBack','qualified','manualRecovery',
         'preflight','refusals','wsl','source','target','distribution','imported','importResult','importWatch','importDiagnostic',
@@ -759,6 +776,14 @@ function Copy-FleetDebugSnapshot([string]$source, [string]$target, [string]$cach
   @{ commit=$inputData.commit; archiveSha256=$inputData.archive_sha256; entry=(Join-Path $target "$tag.bootstrap.ps1") }
 }
 
+# The line the session window shows after a round, so the person at the machine knows whether to keep it open.
+function Get-FleetDebugRoundNotice($result) {
+  $round = [string](Get-Key $result 'round')
+  if ([string](Get-Key $result 'status') -ceq 'FLEET_DEBUG_INSTALLED') { return 'Round ' + $round + ' installed. This session is finished.' }
+  'Round ' + $round + ' failed at ' + [string](Get-Key $result 'stage') + ': ' + [string](Get-Key $result 'code') +
+    '. This session is still waiting for the next round. Do not close this window.'
+}
+
 function Invoke-FleetDebugRounds([string]$inbox, [string]$results, [scriptblock]$Apply,
     [scriptblock]$Wait = { Start-Sleep -Seconds 2 }, [switch]$Once) {
   do {
@@ -769,6 +794,7 @@ function Invoke-FleetDebugRounds([string]$inbox, [string]$results, [scriptblock]
       if ([IO.File]::Exists($file)) { continue }
       $result = @{ contract='clued.independent-ci.fleet-debug-result/1'; round=$item.Name; machine=[Environment]::MachineName
         status='FLEET_DEBUG_ROUND_FAILED'; at=[DateTimeOffset]::UtcNow.ToString('o') }
+      Write-Host ('Round ' + $item.Name + ' started.')
       try { & $Apply $item.FullName $result } catch {
         $code = ([string]$_.Exception.Message -split ':', 2)[0]
         $result.code = if ($code -cmatch '^[A-Z][A-Z0-9_]{1,90}$') { $code } else { 'FLEET_DEBUG_ROUND_REFUSED' }
@@ -780,6 +806,7 @@ function Invoke-FleetDebugRounds([string]$inbox, [string]$results, [scriptblock]
       [IO.File]::WriteAllText($tmp, (ConvertTo-JsonLine $result -Progress))
       [IO.File]::Move($tmp, $file)
       ConvertTo-JsonLine $result -Progress
+      Write-Host (Get-FleetDebugRoundNotice $result)
       if ($result.status -ceq 'FLEET_DEBUG_INSTALLED') { return }
     }
     if (-not $Once) { & $Wait }
@@ -805,6 +832,7 @@ function Invoke-FleetDebugSession {
     New-FleetDebugDirectory $results $publisher
     New-FleetDebugDirectory $DebugFrom '' $publisher
     Write-Host ('Fleet debug drop: ' + $DebugFrom + ' | publisher: ' + $publisher + ' | results: ' + $results)
+    Write-Host 'Waiting for rounds. Keep this window open.'
     Invoke-FleetDebugRounds $DebugFrom $results {
       param($incoming, $result)
       $snapshot = Join-Path $work ([Guid]::NewGuid().ToString('N').Substring(0,12))
@@ -814,7 +842,7 @@ function Invoke-FleetDebugSession {
         $result.commit = $inputData.commit
         $result.archiveSha256 = $inputData.archiveSha256
         $args = Get-ElevatedArguments $inputData.entry @('-Stage','debug-round','-From',$snapshot)
-        $run = Invoke-StageChild $PowerShellExe $args 0 $null @{ PATH='C:\Windows\System32;C:\Windows'; NODE_OPTIONS=''; NODE_PATH='' }
+        $run = Invoke-StageChild $PowerShellExe $args 0 $null @{ PATH='C:\Windows\System32;C:\Windows'; NODE_OPTIONS=''; NODE_PATH='' } -FollowProgress
         $last = $run.last
         $code = [string](Get-Key $last 'code')
         $result.stage = Get-Key $last 'step'
@@ -1195,7 +1223,7 @@ function Invoke-NonElevated([string]$exe, [string[]]$arguments, [hashtable]$envA
 # and flushed at once, so a child still running at the limit, or one that ends without a verdict, leaves every line it printed on disk
 # and in stdout here (ReadToEndAsync held them all until the child's end). At the limit: timedOut, the lines so far, nothing killed.
 function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSeconds, [string]$appendTo = $null, [hashtable]$envAdd = @{},
-    [string]$ProgressStage = '', [switch]$ShowProgress) {
+    [string]$ProgressStage = '', [switch]$ShowProgress, [switch]$FollowProgress) {
   $psi = New-Object Diagnostics.ProcessStartInfo
   $psi.FileName = $exe; $psi.Arguments = (($arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' ')
   $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $false
@@ -1205,7 +1233,8 @@ function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSecond
   $out = New-Object Text.StringBuilder
   $deadline = if ($limitSeconds -gt 0) { [DateTime]::UtcNow.AddSeconds($limitSeconds) } else { [DateTime]::MaxValue }
   $copySteps = $ProgressStage -and (Test-Path -LiteralPath 'function:ConvertFrom-ChildStepLine')
-  $watch = if ($ShowProgress -and (Test-Path -LiteralPath 'function:Show-InstallProgress')) { @{ pid = $proc.Id; n = 0 } }
+  $watch = if (($ShowProgress -or $FollowProgress) -and (Test-Path -LiteralPath 'function:Show-InstallProgress')) {
+    @{ pid = $proc.Id; n = 0; follow = [bool]$FollowProgress; skip = $(if ($FollowProgress) { Get-InstallProgressRun }); run = '' } }
   $shown = [DateTime]::UtcNow
   $read = $proc.StandardOutput.ReadLineAsync()
   while ($true) {
@@ -1360,10 +1389,25 @@ function Close-InstallProgress($verdict) {
       result = $o.result; code = $o.code; failedStage = $w.stage; failedStep = $(if ($w.step) { $w.step } else { $w.failedInStage }); status = $o.status }))
   } catch { } finally { try { $p.lock.Dispose() } catch { }; $script:InstallProgress = $null }
 }
+# The start time of the run the progress record holds now ('' when there is none): it names one run.
+function Get-InstallProgressRun {
+  try {
+    $lines = @(Read-InstallProgressLines (Join-Path $InstallProgressRoot 'current.jsonl'))
+    if ($lines.Count) { [string](Get-Key (Read-InstallProgressJson $lines[0]) 'startedAt') } else { '' }
+  } catch { '' }
+}
 function Show-InstallProgress($w) {
   try {
     $lines = @(Read-InstallProgressLines (Join-Path $InstallProgressRoot 'current.jsonl'))
-    if ($lines.Count -eq 0 -or [string](Get-Key (Read-InstallProgressJson $lines[0]) 'pid') -cne [string]$w.pid) { return }
+    if ($lines.Count -eq 0) { return }
+    $first = Read-InstallProgressJson $lines[0]
+    if ($w.follow) {
+      # The debug session is not the parent of the elevated stage that writes the record, so it knows the run by its
+      # start time: the record that was there before the round is not replayed, and a new one starts at its first line.
+      $run = [string](Get-Key $first 'startedAt')
+      if (-not $run -or $run -ceq [string]$w.skip) { return }
+      if ($run -cne [string]$w.run) { $w.run = $run; $w.n = 0 }
+    } elseif ([string](Get-Key $first 'pid') -cne [string]$w.pid) { return }
     for (; $w.n -lt $lines.Count; $w.n++) {
       $l = Read-InstallProgressJson $lines[$w.n]
       if ($l -isnot [Collections.IDictionary]) { if ($w.n -eq $lines.Count - 1) { return }; continue }
@@ -3457,12 +3501,13 @@ function Invoke-Stage {
     }
   } catch {
     $f = Get-StageFailure $Stage $_.Exception
+    # The formal path reports which inventory items failed, not only the debug round (task 98440358).
+    $inventoryFailures = @(Get-Key $context 'debugInventoryFailures' | Where-Object { $null -ne $_ })
+    if ($inventoryFailures.Count) { $f.inventoryFailures = $inventoryFailures }
     if ($DebugBase) {
       $f.message = Protect-FleetDebugText $f.message
       $f.error = Get-FleetDebugErrorDetails $_
       $f.step = if (Get-Key $context 'debugStep') { $context.debugStep } else { 'host' }
-      $inventoryFailures = Get-Key $context 'debugInventoryFailures'
-      if ($inventoryFailures) { $f.inventoryFailures = $inventoryFailures.ToArray() }
     }
     Add-ResultLine $out (ConvertTo-JsonLine $f -Progress); $status = $f.status; $verdict = $f
   } finally {
@@ -3592,6 +3637,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   }
   $codes = Test-AssetSet $present $sums $firstSums $version $false $prereqNamesInDir
   if ($codes.Count) { Stop-Bootstrap 'assets' 'ASSET_SET_REFUSED' $codes }
+  $assetNames = Get-AssetSetNames $present $sums $firstSums $version $prereqNamesInDir
   $all = [ordered]@{}; foreach ($k in @($sums.Keys)) { $all[$k] = $sums[$k] }; if ($null -ne $firstSums) { foreach ($k in @($firstSums.Keys)) { $all[$k] = $firstSums[$k] } }
   foreach ($n in @($all.Keys)) {
     if ($DebugRound -and $n -cmatch '^role-image-[0-9a-f]{64}\.tar\.gz$' -and
@@ -3647,7 +3693,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     $made = $null; $failure = $null
     try {
       $made = New-FleetStaleReinstallApproval $script:From $script:Self $operator $ZeroNodeConsent.IsPresent $all $nodeExe[0] (
-        Join-Path $x ($Resident.Replace('/', '\') + '\tools\secret-fingerprint.mjs'))
+        Join-Path $x ($Resident.Replace('/', '\') + '\tools\secret-fingerprint.mjs')) $assetNames
     } catch { $failure = $_ }
     [IO.Directory]::Delete($script:Work, $true)
     if ($failure) {

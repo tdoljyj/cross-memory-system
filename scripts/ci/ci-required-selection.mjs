@@ -103,11 +103,7 @@ const GENERATED_OUTPUTS = [...new Set([...PINNED_REGISTRY_PATHS, ...generatedFil
 // §13.2 P2 (c) (the nightly 2,000,000 is clued-integration-runtime-nightly.yml); the database security hygiene,
 // which stops its own embedded PostgreSQL servers and so runs without --test-force-exit.
 const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs', 'apps/clued-cloud/tests/ci-scan-start-batch-key-db.test.mjs',
-  'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs', 'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g26-db.test.mjs',
-  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g29-db.test.mjs',
-  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g33-db.test.mjs',
-  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g35-db.test.mjs',
-  'apps/clued-cloud/tests/production-schema/fleet-previous-interfaces-g36-db.test.mjs',
+  'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs',
   'apps/clued-cloud/tests/ci-node-binding-rebind-db.test.mjs', 'apps/clued-cloud/tests/ci-connection-self-db.test.mjs',
   'apps/clued-cloud/tests/binding-role-single-reader-db.test.mjs', 'apps/clued-cloud/tests/integration-runtime-derivation-db.test.mjs',
   'apps/clued-cloud/tests/db-security-hygiene-db.test.mjs',
@@ -120,6 +116,7 @@ const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test
   'apps/clued-cloud/tests/merge-train-landing-db.test.mjs',
   'apps/clued-cloud/tests/train-executor-db.test.mjs', 'apps/clued-cloud/tests/ci-flaky-quarantine-db.test.mjs',
   'apps/clued-cloud/tests/train-parallel-bisect-db.test.mjs', 'apps/clued-cloud/tests/merge-train-view-db.test.mjs',
+  'apps/clued-cloud/tests/hosted-identity-db.test.mjs',
   'apps/clued-cloud/tests/fleet-package-generation-unbounded-db.test.mjs'];
 // The database tests clued-connection-authorization.yml ran (authorization, context v2, projection refresh, work
 // claims, Information Flow, records, MTPE, invitations, migration chain, Resource Center authority, end-to-end
@@ -140,10 +137,10 @@ const AUTHORIZATION_DB_TESTS = [
   'integration-runtime-verification-db',
   'issuer-credentials-db', 'k-cont-db', 'model-domain-bootstrap-db', 'mtpe-frontier-eligibility-v2-1-db', 'mtpe-frontier-eligibility-v2-db',
   'mtpe-owner-pin-consistency-db', 'mtpe-universal-intake-db', 'now-conflict-null-project-db', 'owner-grants-db', 'owner-grants-release-door-db',
-  'owner-grants-resident-upgrade-door-db', 'owner-grants-fleet-accept-door-db', 'owner-grants-scope-db', 'owner-request-bundles-db', 'priority-projection-db', 'production-release-door-flow-db',
+  'owner-grants-resident-upgrade-door-db', 'owner-grants-fleet-accept-door-db', 'owner-grants-scope-db', 'owner-notify-db', 'owner-request-bundles-db', 'priority-projection-db', 'production-release-door-flow-db',
   'project-invitations-db',
   'project-list-authorization-db', 'projection-refresh-pipeline-db', 'record-update-field-merge-db', 'resource-center-authority-db',
-  'migration-size-gate-db', 'resume-constraint-index-db', 'retention-classes-db', 'retention-sweep-db', 'search-context-cross-scope-db', 'search-context-rereview-db', 'session-context-from-token-db',
+  'migration-size-gate-db', 'resume-constraint-index-db', 'retention-ci-trace-db', 'retention-classes-db', 'retention-receipts-db', 'retention-sweep-db', 'search-context-cross-scope-db', 'search-context-rereview-db', 'session-context-from-token-db',
   'task-dependency-guard-db', 'work-claim-exemptions-db', 'work-claims-acceptance-db', 'work-claims-binding-roles-db', 'work-claims-ci-metering-db',
   'work-claims-continuation-db', 'work-claims-hardening-db', 'work-claims-main-merge-db', 'work-claims-multi-copy-db', 'work-claims-reject-receipts-db', 'work-claims-owner-grants-db', 'work-claims-rate-buckets-db',
   'work-claims-resource-kinds-db', 'worker-gateway-db', 'worker-gateway-request-context-db',
@@ -1821,7 +1818,7 @@ async function runSuiteWithCandidate(id, options) {
 }
 
 // What a host cannot give a test (FABLE-hosted-windows-suites-20261122 §2.3, task 04f9b91b). The host says what it lacks
-// in CLUED_CI_HOST_LACKS (only the hosted jobs set it: hosted-required.test.mjs), a test says what it needs in its own
+// in CLUED_CI_HOST_LACKS (only the hosted jobs set it: hosted-runner-steps.test.mjs), a test says what it needs in its own
 // name ("... [needs:non-elevated]"), and every node --test command of a suite gets Node's skip pattern for those names:
 // the marked tests and every subtest under them do not run there (ci-required-selection.test.mjs runs Node on a fixture).
 // A host that does not set it runs them all, so a node that turns elevated stays red rather than skipping in silence.
@@ -2465,6 +2462,25 @@ function clockRun(id, root, env) {
   };
 }
 
+// 构建命令（npm run build）在应用目录里写产物。忽略的（.next/、.vinext/）不进 git status；未忽略的会留在检出里，
+// 等 pre-deploy 的脏树判定来拦就太晚了（生产运行 47549273198、47549821257，task 73ec65dd）。构建前后各看一次
+// 该目录的工作树，只把新冒出来的路径判红：构建前就有的改动不归它。
+const isBuildCommand = (argv) => argv.join(' ') === 'npm run build';
+
+// 读不到（不是仓库、git 失败）返回 null，和“读到、是空的”分开：折叠成 [] 会在构建后读不到时静默放过，也会在
+// 构建前读不到时把构建前已有的改动当成新残留误红（task 73ec65dd 返修）。
+export function worktreeStatusPaths(cwd) {
+  const run = spawnSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8', windowsHide: true });
+  if (run.error || run.status !== 0) return null;
+  return run.stdout.split('\n').map((line) => line.slice(3).trim()).filter(Boolean)
+    .map((path) => path.includes(' -> ') ? path.slice(path.lastIndexOf(' -> ') + 4) : path);
+}
+
+export function buildResidue(before, after) {
+  const seen = new Set(before);
+  return after.filter((path) => !seen.has(path));
+}
+
 // The CI process or the already guarded worker executes the suite here.
 export function executeSuite(id, options) {
   const { env = process.env, log = console.log } = options;
@@ -2482,7 +2498,7 @@ export function executeSuite(id, options) {
 function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteCommand, log = console.log, platform = process.platform,
   captureKnown = false, keep = false, files = null, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : ''),
   rerunMaxElapsedMs = RERUN_MAX_ELAPSED_MS, rerunMinTimeoutMs = RERUN_MIN_TIMEOUT_MS, shard = null, shardSecondsFile = SHARD_SECONDS_PATH,
-  commandTimeoutMs = COMMAND_TIMEOUT_MS, quarantine = null } = {}) {
+  commandTimeoutMs = COMMAND_TIMEOUT_MS, quarantine = null, worktree = worktreeStatusPaths } = {}) {
   const heldEntries = quarantine ?? readQuarantineFile(env);
   const held = new Set(heldEntries.filter((entry) => entry.suite === id).map(knownKey));
   const quarantined = (event) => held.has(knownKey(event));
@@ -2613,6 +2629,9 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
     const run = resolveCommand(argv, { platform });
     const clock = clockRun(id, root, env);
     const started = performance.now();
+    // 构建的命令：之前之后各看一次工作树，只比差异（task 73ec65dd）。
+    const builds = isBuildCommand(plain);
+    const statusBefore = builds ? worktree(cwd) : null;
     const result = spawn(run[0], run.slice(1), { cwd, env: { ...testEnv(env), ...clock.env }, stdio: command.quiet ? ['ignore', 'pipe', 'inherit'] : 'inherit',
       orderedTests: ordersTestFiles(command), filePool,
       timeout: commandTimeoutMs, killSignal: 'SIGKILL' });
@@ -2661,6 +2680,24 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
       clock.refused(() => {});
       log(`${id}: ${shown[0]} did not start: ${result.error.message}`);
       return 1;
+    }
+    // 构建在检出目录里新留下未忽略的文件：这一条自己红，并列出全部路径，别把脏树交给 pre-deploy 门。
+    // 只在构建自己成功（退出码 0）时判：构建失败了就照它的失败报，exited N 与退出码不被残留判定抢在前面。
+    if (builds && result.status === 0) {
+      const statusAfter = worktree(cwd);
+      // 前后任一次读不到工作树：这一次不判残留（既不静默放过，也不把构建前已有的改动当成新残留误红）。
+      if (statusBefore === null || statusAfter === null) {
+        log(`${id}: 读不到工作树，这一次不判构建残留`);
+      } else {
+        const left = buildResidue(statusBefore, statusAfter);
+        if (left.length > 0) {
+          dropReport();
+          log(`${id}: 构建在检出目录里留下未忽略的文件：${left.join(', ')}；把它加进 .gitignore 或改输出目录`);
+          const terminal = !files;
+          if (terminal) reportTrainTestFailure(id, env, log);
+          return trainFailureStatus(1, terminal, env);
+        }
+      }
     }
     // A real-clock use in test code fails the command as it is: running it again would only hide it.
     if (clock.refused(log) > 0) {

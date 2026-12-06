@@ -41,7 +41,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { verifyInterfaceEvidence } from './clued-fleet-interface-evidence.mjs';
 import { acceptanceBytes, acceptanceOf } from '../../work/independent-ci-resident-v1/src/fleet-acceptance.mjs';
-import { acceptResourceOf, readAnswer, statusReader } from '../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
+import { acceptResourceOf, noticeOf, noticeReader, readAnswer, statusReader } from '../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { migrationTreeDigest, previousContractCheck } from '../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
 import { INTERFACES_LABEL } from '../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
 import { deliveryBound, deliverySubject, fleetDeliveryPreflight } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
@@ -108,13 +108,15 @@ export function checkRequest({ version, requestSha256, repository }, requestByte
   return { resource: `fleet-node:${repository}/${version}/${request.archive_sha256}/${requestSha256}`, commit: request.commit };
 }
 
-// The door records run_id and run_attempt as the caller's own, unverified account.
-export function doorInput(env, resource) {
+// The door records run_id and run_attempt as the caller's own, unverified account, and the commit the request was built from
+// (PLAN-owner-confirm-notify-20261205 2.4): the door's notice says which main commit the package came from.
+export function doorInput(env, resource, commit) {
   const input = { action: ACTION, resources: [resource] };
   for (const [key, name, shape] of [["run_id", "GITHUB_RUN_ID", /^[1-9][0-9]{0,19}$/], ["run_attempt", "GITHUB_RUN_ATTEMPT", /^[1-9][0-9]{0,5}$/]]) {
     const value = (env[name] ?? "").trim();
     if (shape.test(value)) input[key] = value;
   }
+  if (COMMIT.test(commit ?? "")) input.commit = commit;
   return input;
 }
 
@@ -158,7 +160,7 @@ export async function buildInput(env, { fetchImpl = fetch, isAncestor = gitIsAnc
   const sumsBytes = await download(assetUrl(run.repository, run.version, "SHA256SUMS"), fetchImpl);
   const { resource, commit } = checkRequest(run, requestBytes, sumsBytes);
   if (!isAncestor(commit)) refuse("FLEET_ACCEPT_COMMIT_NOT_ON_MAIN", commit);
-  const input = doorInput(env, resource);
+  const input = doorInput(env, resource, commit);
   if (gated(run.version)) input.delivery = await deliveryInput(env, JSON.parse(requestBytes), run, sumsBytes, fetchImpl, isPinned, readKit);
   else if (env.FLEET_OPERATION || env.FLEET_DELIVERY_KEY || env.FLEET_ACCEPTANCE_SHA256) refuse('FLEET_DELIVERY_GENERATION_REFUSED');
   return input;
@@ -179,7 +181,9 @@ function stagedInput(env, run, isAncestor) {
   if (bytes.length > STAGED_REQUEST_MAX_BYTES) refuse('FLEET_DELIVERY_INPUT_REFUSED');
   if (hash(bytes) !== run.requestSha256) refuse('FLEET_ACCEPT_REQUEST_SHA256_MISMATCH');
   const request = readRequest(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
-  if (request.version !== run.version || request.repository !== run.repository || request.commit !== env.GITHUB_SHA ||
+  // The run is at main's tip when it starts, which may be past the candidate (task 976a131c): the candidate must be that checkout
+  // or one of its ancestors, as for a published request (buildInput).
+  if (request.version !== run.version || request.repository !== run.repository ||
       !isAncestor(request.commit) || namesDrillReserved(request)) refuse('FLEET_DELIVERY_SUBJECT_CHANGED');
   validateAcceptance(acceptanceOf(request, DRILL_RESERVED));
   return { delivery: { operation: 'preflight', candidate: deliverySubject(request, run.requestSha256), transportKey } };
@@ -233,7 +237,7 @@ async function readPreviousInterfacePackage(candidate, { fetchImpl = fetch, isPi
 // The preflight run of a fleet release replays at its own commit, before the
 // version and request exist: the candidate is the repository and the commit.
 // Task 976a131c PR-2: the release preflight's Windows replay job (previous-interfaces) replays the previous generation's node
-// contract. previousInterfaceCheck stays in its module until the cleanup PR after generation 37 is sealed.
+// contract.
 export const PREFLIGHT_REPLAY = previousContractCheck;
 export async function replayPreviousInterfaces(env, deps = {}) {
   const { replay = PREFLIGHT_REPLAY, clock = Date.now } = deps;
@@ -349,10 +353,10 @@ export async function qualifyDelivery(input, database, clock = Date.now, { inter
   const result = await fleetDeliveryPreflight({ candidate, readFleetRegistry, clock });
   if (operation === 'preflight') {
     // 暂存端只需判定结果和绑定证据摘要；登记坏行逐行带回（problems），回包本就加密。
-    const { status, reason, problems, observedAt, registrySha256 } = result;
+    const { status, reason, problems, observedAt, registrySha256, residents } = result;
     if (reason) return { status, reason, ...(problems ? { problems } : {}) };
     if (!HEX64.test(last?.snapshotToken ?? '')) refuse('FLEET_DELIVERY_PREFLIGHT_REFUSED');
-    return { status, observedAt, registrySha256 };
+    return { status, observedAt, registrySha256, residents };
   }
   if (result.status !== 'PASS' || !HEX64.test(last?.snapshotToken ?? '')) {
     refuse('FLEET_DELIVERY_PREFLIGHT_REFUSED', result.reason ?? result.status);
@@ -437,9 +441,9 @@ function parseAnswer(text) {
   }
 }
 
-export function explain({ answerText, errorText, env }) {
+export function explain({ answerText, errorText, env, notice = null }) {
   const result = { action: ACTION, status: null, resources: [], request_sha256: null, request_id: null, confirm_url: null,
-    expires_at: null, grant_id: null, ok: false, reason: null };
+    expires_at: null, grant_id: null, owner_notice: null, owner_notified_at: null, ok: false, reason: null };
   const answer = parseAnswer(answerText);
   if (answer && Array.isArray(answer.resources)) result.resources = answer.resources.filter((r) => typeof r === "string");
   if (answer && typeof answer.request_sha256 === "string") result.request_sha256 = answer.request_sha256;
@@ -450,6 +454,10 @@ export function explain({ answerText, errorText, env }) {
     result.request_id = typeof answer.request_id === "string" ? answer.request_id : null;
     result.expires_at = typeof answer.expires_at === "string" ? answer.expires_at : null;
     result.confirm_url = (env.CLUED_CONFIRM_ORIGIN ?? DEFAULT_ORIGIN).replace(/\/$/, "") + answer.confirm_path;
+    // 五件事与“是否已通知”来自通知的匿名读（public.clued_fleet_accept_notice_v1）；门自己的回答不带它们。读不到就是没有通知。
+    result.owner_notice = noticeOf(answer.owner_notice) ?? noticeOf(notice?.owner_notice);
+    result.owner_notified_at = [answer.owner_notified_at, notice?.owner_notified_at]
+      .find((value) => typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(value)) ?? null;
     result.reason = `请求已开出，等 Owner 批准。请 Owner 打开 ${result.confirm_url} 核对版本与哈希后点一次“批准”。`;
     return result;
   }
@@ -488,6 +496,12 @@ export function renderSummary(result) {
   lines.push("- 调用方：发布环境的数据库登录身份（clued_private.fleet_accept_door_v1）；本运行只开请求，不批准、不改生产。");
   if (result.status === "pending") {
     lines.push(`- 确认链接：${result.confirm_url}`, `- 请求 \`${result.request_id ?? "?"}\`，到期 ${result.expires_at ?? "?"}。`);
+    if (result.owner_notice) {
+      const notice = result.owner_notice;
+      lines.push(`- 确认的是什么：${notice.what}`, `- 为什么只能 Owner 点：${notice.why}`, `- 点了会怎样：${notice.ifApproved}`,
+        `- 不点会怎样：${notice.ifIgnored}`, `- 什么时候过期：${notice.expiresText ?? notice.expiresAt ?? "?"}`);
+    }
+    lines.push(result.owner_notified_at ? `- 通知：已通知（${result.owner_notified_at}）` : "- 通知：尚未通知");
   } else if (result.status === "accepted") {
     lines.push(`- 已接受（授权 \`${result.grant_id ?? "?"}\`），没有再开请求。`);
   } else if (result.reason) {
@@ -502,6 +516,24 @@ const readStream = async (stream) => {
   for await (const chunk of stream) chunks.push(chunk);
   return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString("utf8");
 };
+
+const NOTICE_READ_MS = 10_000;
+
+// 门自己的回答不带通知（迁移 20261206100000 保持 fleet_accept_answer_v1 的回答不变），所以通知另做一次匿名读：
+// public.clued_fleet_accept_notice_v1，与发布端同一条传输、同一种失败处理。读不到通知（函数不在、网络错、形状不对）只当没有通知：
+// pending 判定、结果与退出码都不变（PLAN-owner-confirm-notify-20261205 2.4）。
+async function pendingNotice(answer, deps) {
+  if (!(answer && answer.status === "pending")) return null;
+  const resource = Array.isArray(answer.resources) ? answer.resources[0] : null;
+  if (typeof resource !== "string" || resource === "") return null;
+  try {
+    const read = deps.readNotice ?? noticeReader();
+    const notice = await read(resource, { timeoutMs: NOTICE_READ_MS });
+    return notice && typeof notice === "object" && !Array.isArray(notice) ? notice : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function main(argv = process.argv.slice(2), env = process.env,
   io = { stdin: null, write: (text) => process.stdout.write(text), error: (text) => process.stderr.write(text) }, deps = {}) {
@@ -575,7 +607,7 @@ export async function main(argv = process.argv.slice(2), env = process.env,
   const answerText = typeof io.stdin === "string" ? io.stdin : await readStream(io.stdin ?? process.stdin);
   const errorFile = option("--error-file");
   const errorText = errorFile && fs.existsSync(errorFile) ? fs.readFileSync(errorFile, "utf8") : "";
-  const result = explain({ answerText, errorText, env });
+  const result = explain({ answerText, errorText, env, notice: await pendingNotice(parseAnswer(answerText), deps) });
   io.write(`${JSON.stringify(result, null, 2)}\n`);
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, renderSummary(result));
   if (result.ok) {

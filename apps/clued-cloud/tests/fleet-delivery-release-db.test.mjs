@@ -1346,6 +1346,25 @@ test('托管执行者 T3：两个项目各有一行托管执行者，登记不�
   assert.ok(![...result.nodes, ...result.excludedNodes].some(row => row.node === 'hosted-train-executor'), JSON.stringify(result));
 });
 
+test('c8e981aa：登记快照的节点行带常驻是否上报过和持有包代号，快照令牌不随它们变', async t => {
+  const { d, holder, standby, source27, report, sealPair, pkg } = await arrivalFleet(t);
+  await sealPair();
+  const fresh = await d.addNode('never-reported');
+  await d.db.admin.query('delete from clued_private.ci_node_liveness_v1 where node_id=$1', [fresh.id]);
+  const candidate = { version: 'g000028', repository: repo, scope: 'global', commit: sha('commit g000028').slice(0, 40),
+    sourceSha256: d.source, archiveSha256: sha('g000028'), requestSha256: sha('requestg000028'), kitSha256: sha('kit') };
+  const registry = () => dbValue(d.db.admin, 'select clued_private.fleet_delivery_registry_v1($1) v', [candidate]);
+  const rowOf = (doc, node) => doc.nodes.find(row => row.id === node.id);
+  const before = await registry();
+  assert.equal(rowOf(before, holder).residentSeen, true, JSON.stringify(rowOf(before, holder)));
+  assert.equal(rowOf(before, holder).packageVersion, (await pkg(holder)).version);
+  assert.deepEqual([rowOf(before, fresh).residentSeen, rowOf(before, fresh).packageVersion], [false, null]);
+  await report(standby, source27, 27, 'STANDBY');
+  const after = await registry();
+  assert.equal(rowOf(after, standby).packageVersion, 'g000027', JSON.stringify(await pkg(standby)));
+  assert.equal(after.snapshotToken, before.snapshotToken, '持有包变了，快照令牌不该变');
+});
+
 test('共享列车签名开批和落地由真实当班授权，检查完成后后备仍可救场，主线读回才摘牌', async t => {
   const d = await sharedTrainFixture(t);
   const {admin,user} = d.db;
@@ -1523,6 +1542,31 @@ test('甲′：摘牌期探测答不合格、同目标可再摘牌、回岗不�
   await t.test('G5 已为同一目标摘牌的节点，换一个操作再摘牌不算冲突', async () => {
     const again = await request('delist', id(722));
     assert.equal(again.operation_id, id(722), JSON.stringify(again));
+  });
+  await t.test('G5′ 重装未放回时，同一目标的原地升级摘牌让路等待', async () => {
+    const inPlace = (operation) => dbValue(admin, 'select clued_private.fleet_maintenance_request_v1($1,$2,$3) v',
+      [user, node.binding, { action: 'delist', node_id: node.id, binding_generation: 1, grant_id: current.grantId,
+        method: 'in_place', operation_id: operation, sole_node_agreed: true }]);
+    const freshBeat = async () => {
+      const at = (await dbValue(admin, 'select clock_timestamp() v')).toISOString();
+      const reply = await d.legacy(node, { action: 'ci_node_heartbeat', state: 'NORMAL', mode: 'STANDBY', probe: 'not-held',
+        service_running: true, snapshot_age_seconds: 0, ci_source_manifest_sha256: d.source,
+        fleet_delivery: { ...testDelivery(node.id, d.source, 27, at), installReceiptSha256: sha('fresh receipt'),
+          upgraderSha256: sha('upgrader'), linuxToolSha256: sha('linux tool') },
+        fleet_runtime: { idle: true, selfcheckAt: at } });
+      assert.equal(reply.status, 'ok', JSON.stringify(reply));
+    };
+    await freshBeat();
+    await assert.rejects(inPlace(id(723)), (err) => {
+      assert.equal(err.code, '55000', err.message);
+      assert.match(err.message, /fleet_maintenance_reinstall_in_progress/);
+      return true;
+    });
+    const row = await d.one(admin, 'select operation_id,method from clued_private.fleet_maintenance_v1 where node_id=$1', [node.id]);
+    assert.equal(row.operation_id, id(722), JSON.stringify(row));
+    assert.equal(row.method, 'reinstall', JSON.stringify(row));
+    const ready = await dbValue(admin, "select clued_private.fleet_probe_targets_v1($1,$2)->'fleet_update'->>'install_ready'", [user, node.id]);
+    assert.notEqual(ready, 'true', JSON.stringify(ready));
   });
   // 生产现场：节点登记还是待批准、资格未验证、没有资格期限。
   await admin.query(`update clued_private.ci_nodes_v1 set state='pending',qualification_status='unverified',qualification_verified_at=null,

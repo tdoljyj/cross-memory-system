@@ -1,5 +1,6 @@
-import { createCipheriv, createDecipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
 import { deliveryBound } from './delivery-preflight.mjs';
+import { DISPATCH_READY_MS, dispatchReleaseRun, isDispatchKey, refusedNow, STATUS_POLL_MS, workflowUnavailable } from './gh-retry.mjs';
 
 const WORKFLOW = 'clued-cloud-production-release.yml';
 const KEY = /^[A-Za-z0-9_-]{59}$/;
@@ -42,68 +43,72 @@ function openPacket(log, privateKey, requestSha256) {
   return JSON.parse(Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString('utf8'));
 }
 
-function deliveryWorkflowRun(runGh, repository, runId, candidateCommit) {
+// The run is main's own (headBranch below) and may start past the candidate when main has moved on (task 976a131c). The run itself
+// refuses a candidate that is not its checkout's ancestor (clued-fleet-accept.mjs), and its reply is held to the candidate (deliveryBound).
+// A read has no side effect, so a failed one is "this poll read nothing" (§4.1): it is taken again on the next poll within the caller's
+// own deadline, unless gh refused explicitly (HTTP 401/403/422; 404 only after the run's readiness window has passed).
+function deliveryWorkflowRun(runGh, repository, runId, { sleep, signal, now = Date.now, readyUntil = 0 }) {
   if (!/^[1-9][0-9]*$/.test(runId)) throw new Error('FLEET_DELIVERY_WORKFLOW_RUN_UNKNOWN');
   const run = ['run', 'view', runId, '--repo', repository, '--attempt', '1'];
-  const read = args => {
-    const result = runGh([...run, ...args]);
-    if (result.status !== 0) throw new Error('FLEET_DELIVERY_WORKFLOW_UNAVAILABLE');
-    return result.stdout;
+  const read = async args => {
+    const step = args.includes('--log') ? 'log' : 'status';
+    let lastFailure = null;
+    for (;;) {
+      try { signal?.throwIfAborted(); } catch (aborted) { if (lastFailure) throw lastFailure; throw aborted; }
+      const result = runGh([...run, ...args]);
+      if (result?.status === 0) return result.stdout;
+      lastFailure = workflowUnavailable({ step, stderr: result?.stderr, exit: result?.status ?? null, runId });
+      if (refusedNow(result?.stderr, { ready: now() >= readyUntil })) throw lastFailure;
+      await sleep(STATUS_POLL_MS);
+    }
   };
   return {
-    status: () => {
-      const state = JSON.parse(read(['--json', 'status,conclusion,attempt,event,headBranch,headSha']));
+    status: async () => {
+      const state = JSON.parse(await read(['--json', 'status,conclusion,attempt,event,headBranch,headSha']));
       if (state.attempt !== 1 || state.event !== 'workflow_dispatch' || state.headBranch !== 'main') {
         throw new Error('FLEET_DELIVERY_WORKFLOW_RUN_UNKNOWN');
       }
-      if (candidateCommit && state.headSha !== candidateCommit) throw new Error('FLEET_DELIVERY_SUBJECT_CHANGED');
       return state;
     },
     log: () => read(['--log']),
   };
 }
 
-export function deliveryWorkflowClient({ runGh, sleep }) {
-  return async (operation, candidate, details, { signal, onDispatch }) => {
+export function deliveryWorkflowClient({ runGh, sleep, now = Date.now }) {
+  return async (operation, candidate, details, { signal, onDispatch, onIntent, key: resumedKey }) => {
     const { repository, version, requestSha256 } = candidate;
     const { publicKey, privateKey } = generateKeyPairSync('x25519');
-    const call = args => {
-      signal.throwIfAborted();
-      const r = runGh(args);
-      if (r.status !== 0) throw new Error('FLEET_DELIVERY_WORKFLOW_UNAVAILABLE');
-      return r.stdout;
-    };
     // 暂存登记核对使用现有 project 输入，只传回包公钥和待发布请求。
-    const key = publicBytes(publicKey);
-    let deliveryInput = key;
+    const deliveryKey = publicBytes(publicKey);
+    let deliveryInput = deliveryKey;
     if (operation === 'preflight') {
       const { requestBytes } = details;
       if (requestBytes.length > STAGED_REQUEST_MAX_BYTES) throw new Error('FLEET_DELIVERY_STAGED_INPUT_TOO_LARGE');
       const payload = Buffer.from(JSON.stringify({ request: requestBytes.toString('base64url') })).toString('base64url');
       if (payload.length > STAGED_PAYLOAD_MAX_LENGTH) throw new Error('FLEET_DELIVERY_STAGED_INPUT_TOO_LARGE');
-      deliveryInput = `${key}.${payload}`;
+      deliveryInput = `${deliveryKey}.${payload}`;
     }
-    const dispatched = call(['workflow', 'run', WORKFLOW, '--repo', repository, '--ref', 'main', '-f', 'mode=fleet-accept',
-      '-f', 'fleet_operation=' + (operation === 'preflight' ? 'project' : operation),
-      '-f', 'fleet_version=' + version, '-f', 'fleet_request_sha256=' + requestSha256,
-      '-f', 'fleet_delivery_key=' + deliveryInput,
-      ...(operation === 'confirm' ? ['-f', 'fleet_acceptance_sha256=' + details.acceptanceSha256] : [])]);
-    const match = dispatched.match(/https:\/\/github\.com\/([^/]+\/[^/]+)\/actions\/runs\/([1-9][0-9]*)\s*$/);
-    if (match?.[1] !== repository) throw new Error('FLEET_DELIVERY_WORKFLOW_RUN_UNKNOWN');
-    await onDispatch?.(match[2]);
-    const run = deliveryWorkflowRun(args => {
-      signal.throwIfAborted();
-      return runGh(args);
-    }, repository, match[2], operation === 'preflight' ? candidate.commit : undefined);
+    // 每次派出一个运行键：写进 run-name，派出结果不明时按它查回（§4.2）。续跑时用调用方落盘的同一个键。
+    if (resumedKey !== undefined && !isDispatchKey(resumedKey)) throw new Error('FLEET_DELIVERY_WORKFLOW_RUN_UNKNOWN');
+    const key = resumedKey ?? randomUUID();
+    await onIntent?.(key);
+    const dispatched = await dispatchReleaseRun({ runGh, sleep, signal, now, repository, workflow: WORKFLOW, key,
+      fields: ['-f', 'mode=fleet-accept',
+        '-f', 'fleet_operation=' + (operation === 'preflight' ? 'project' : operation),
+        '-f', 'fleet_version=' + version, '-f', 'fleet_request_sha256=' + requestSha256,
+        '-f', 'fleet_delivery_key=' + deliveryInput,
+        ...(operation === 'confirm' ? ['-f', 'fleet_acceptance_sha256=' + details.acceptanceSha256] : [])] });
+    await onDispatch?.(dispatched.runId);
+    const run = deliveryWorkflowRun(runGh, repository, dispatched.runId, { sleep, signal, now, readyUntil: dispatched.at + DISPATCH_READY_MS });
     for (;;) {
-      const state = run.status();
+      const state = await run.status();
       if (state.status === 'completed') {
         if (state.conclusion !== 'success') throw Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'), { workflowCompleted: true });
-        const value = openPacket(run.log(), privateKey, requestSha256);
+        const value = openPacket(await run.log(), privateKey, requestSha256);
         if (value.operation !== operation || !deliveryBound(value.candidate, candidate)) throw new Error('FLEET_DELIVERY_SUBJECT_CHANGED');
         return value.result;
       }
-      await sleep(2000);
+      await sleep(STATUS_POLL_MS);
     }
   };
 }

@@ -14,7 +14,8 @@
     "KOOYUMI_OAUTH_ORIGIN": "https://kooyumi.pixelgrav.com",
     "CLUED_WEB_ORIGINS": "https://kooyumi.pixelgrav.com,https://kooyomi.com,https://beamingface.com,https://dev.beamingface.com",
     "CLUED_MODEL_DOMAIN_SOURCE_V1": "true",
-    "CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": "true"
+    "CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": "true",
+    "CLUED_OWNER_NOTIFY_WAKE_URL": "https://clued.pixelgrav.com/api/owner-notify/wake"
   },
   "main": "./dist/server/index.js",
   "build": {
