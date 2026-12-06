@@ -80,18 +80,23 @@ public static class BrokerPureTests
           ""secretsEnumerated"":false,""fileCount"":6,""lockers"":[],""external"":[],""unknownProcesses"":[],
           ""companionTaskObservation"":{""before"":""UNREADABLE"",""after"":""UNREADABLE"",""beforeCode"":""COMPANION_TASK_ACCESS_DENIED"",
           ""afterCode"":""COMPANION_TASK_ACCESS_DENIED"",""unverifiedTaskLockersRemainExternal"":true}}";
-        Action<string,bool?,string> check=(output,clear,code)=> {
-            object[] call={output,null};
+        Action<string,bool?,string,string> check=(output,clear,code,refusals)=> {
+            object[] call={output,null,null};
             var result=evaluate.Invoke(null,call);
-            Yes(Equals(result,clear) && Equals(call[1],code),"lock result "+(code ?? "true"));
+            var reported=new JavaScriptSerializer().Serialize(call[2]);
+            Yes(Equals(result,clear) && Equals(call[1],code) && reported==refusals,"lock result "+(code ?? "true")+" refusals "+reported);
         };
-        check(empty,true,null);
+        const string refused=@"{""pid"":42,""startedFileTime"":134404244747549333,""image"":""node.exe"",""ownerSid"":""S-1-5-21-1-2-3-1001"",""reasons"":[""OWNER_NOT_NODE_ACCOUNT""]}";
+        const string unreadable=@"{""pid"":43,""startedFileTime"":134404244747549400,""image"":""node.exe"",""ownerSid"":null,""reasons"":[""OWNER_UNREADABLE""]}";
+        check(empty,true,null,"[]");
         check(empty.Replace(@"""external"":[]",@"""external"":[{""pid"":42,""startedFileTime"":134404244747549333,
-          ""application"":""node.exe"",""service"":"""",""expected"":false,""identityPrecisionTicks"":null}]"),false,"LOCKS_EXTERNAL");
-        check(empty.Replace(@"""unknownProcesses"":[]",@"""unknownProcesses"":[{""pid"":42}]"),false,"LOCKS_UNKNOWN_PROCESS");
-        check(empty.Replace(@"""external"":[]",@"""external"":{}"),null,"LOCKS_OUTPUT_REFUSED");
-        check(empty.Replace(@"""secretsEnumerated"":false",@"""secretsEnumerated"":true"),null,"LOCKS_OUTPUT_REFUSED");
-        check("{",null,"LOCKS_OUTPUT_REFUSED");
+          ""application"":""node.exe"",""service"":"""",""expected"":false,""identityPrecisionTicks"":null,""image"":""node.exe"",
+          ""ownerSid"":""S-1-5-21-1-2-3-1001"",""reasons"":[""OWNER_NOT_NODE_ACCOUNT""]}]")
+          .Replace(@"""unknownProcesses"":[]",@"""unknownProcesses"":["+refused+","+unreadable+"]"),false,"LOCKS_EXTERNAL","["+refused+","+unreadable+"]");
+        check(empty.Replace(@"""unknownProcesses"":[]",@"""unknownProcesses"":[42]"),false,"LOCKS_UNKNOWN_PROCESS",@"[{""pid"":42}]");
+        check(empty.Replace(@"""external"":[]",@"""external"":{}"),null,"LOCKS_OUTPUT_REFUSED","[]");
+        check(empty.Replace(@"""secretsEnumerated"":false",@"""secretsEnumerated"":true"),null,"LOCKS_OUTPUT_REFUSED","[]");
+        check("{",null,"LOCKS_OUTPUT_REFUSED","[]");
         Console.WriteLine("Fleet lock JSON: "+n+" cases");
     }
 
