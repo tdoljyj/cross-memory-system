@@ -35,13 +35,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import { createFullAdmissionPortV2 } from '../src/full-admission-v2.mjs';
 import { mergeSlotState } from '../../../../scripts/ci/clued-work-admission.mjs';
-import { Poller, MAIN_REF_ROUTE, PULLS_ROUTE } from '../../../independent-ci-resident-v1/src/poller.mjs';
-import { WindowsEngine, DESCRIPTOR_CHAIN_CONTRACT, DESCRIPTOR_CONTRACT } from '../../../independent-ci-resident-v1/src/engine-windows.mjs';
-import { chainOfFront, openFrontBatchOf, trainDue } from '../../../independent-ci-resident-v1/src/train.mjs';
-import { AdmissionRerunner, AdmissionRerunState, decide, HEAD_RECHECK_MS } from '../../../independent-ci-resident-v1/src/admission-rerun.mjs';
-import { parseStatus, pollerLandingOf, readStatus, StatusBoard, StatusFile } from '../../../independent-ci-resident-v1/src/status.mjs';
+// PR-A（task 53326f79）删掉了常驻执行器一侧：poller.mjs、engine-windows.mjs、train.mjs、admission-rerun.mjs 都不在了。
+// 本文件里曾直接驱动它们的用例已逐条删除（见各处注释），其余用例只走仍在线上 Source v2 的 stage 8 / stage 10 真实现。
+import { parseStatus, StatusBoard } from '../../../independent-ci-resident-v1/src/status.mjs';
 import { POLICY_CONTRACT_V8, TRAIN_DEFAULTS } from '../../../independent-ci-resident-v1/src/policy.mjs';
-import { CLEAN_PROOF, executorFixture, fakeCompanion, fakeEngine, prEraWorkflow, rawPolicy, RESIDENT, TEST_NODE } from '../../../independent-ci-resident-v1/test/helpers.mjs';
 import { HOSTED, SCAFFOLD_RULESET as SCAFFOLD_RS, portRules, scaffoldRules } from './s7-rules-fixture.mjs';
 import { nodeProfileSha256 } from '../../../independent-ci-resident-v1/src/node-profile.mjs';
 import { multiDutyGitHub } from '../../../independent-ci-resident-v1/test/multi-duty-fixture.mjs';
@@ -236,27 +233,8 @@ async function world(t, { prs, bad = () => false, sharedClaim = false, rules = '
   return e;
 }
 
-// The world itself (PLAN-native-admission-latency §10.1, §10.4): GitHub keeps an open PR's base.sha where main was when its head was last
-// pushed; main moving on does not move it, a push of a new head moves it to main's tip of that moment. The single PR read and the poller's
-// list of open pulls answer the same value.
-test('fixture (§10.4): base.sha is main at the last push of the head, not main now; a new head moves it', async t => {
-  const e = await world(t, { prs: [1201], rules: 'today' });
-  const listed = async () => {
-    const out = await pollerRun(e)(['api', '--include', PULLS_ROUTE(REPO)]);
-    return JSON.parse(out.stdout.slice(out.stdout.indexOf('\n\n') + 2)).find(p => p.number === 1201).base.sha;
-  };
-  const read = async () => (await e.gh.readPullRequest(1201)).base.sha;
-  const opened = e.main();
-  assert.deepEqual([await read(), await listed()], [opened, opened], 'opened on main');
-  const other = h('fixture-other');
-  e.W.commits.set(other, { sha: other, tree: h('tree:fixture-other'), parents: [opened] }); e.W.content.set(other, new Set(['other']));
-  e.W.refs.set('heads/main', other);
-  assert.deepEqual([await read(), await listed()], [opened, opened], 'main moved on: base.sha stays');
-  const next = h('fixture-next-1201');
-  e.W.commits.set(next, { sha: next, tree: h('tree:fixture-next'), parents: [e.head(1201)] }); e.W.content.set(next, new Set(['1201', 'next']));
-  e.W.pushHead(1201, next);
-  assert.deepEqual([e.head(1201), await read(), await listed()], [next, other, other], 'a new head: base.sha is main at that push');
-});
+// 已删：原 «fixture (§10.4): base.sha is main at the last push of the head…» 用例经 Poller/PULLS_ROUTE 读列表，
+// 两者随常驻执行器在 PR-A 删除；world 仍按同一语义造 base.sha（见 world 的 commit/pull 构造）。
 
 // ---- stage 10, stage 8 and the loop between them ----
 let runN = 0;
@@ -374,13 +352,9 @@ test('片 3：首次入队按精确发布回执评估，等待后同一待办立
   };
   const waiting = await stage10(e);
   assert.deepEqual(decisions, ['wait']);
-  const retryAt = Date.parse(trainSummary(waiting.facts).sharedWork.retryAt);
+  // trainSummary/trainDue（train.mjs）随常驻执行器在 PR-A 删除：facts 自己带着同一 sharedWork.retryAt，直接读它。
+  const retryAt = Date.parse(waiting.facts.sharedWork.retryAt);
   assert.equal(retryAt - e.now, 15_000);
-  const cadence = { train: { enabled: 'on', maintenanceMaxPerDay: 1, maintenanceEveryMs: 600_000 },
-    runs: [e.now], sharedRetryAt: retryAt, sharedWork: true };
-  assert.equal(trainDue({ ...cadence, now: retryAt - 1 }), false);
-  assert.equal(trainDue({ ...cadence, now: retryAt }), true);
-  assert.equal(trainDue({ ...cadence, now: retryAt, busy: true }), false);
   assert.equal(e.shared.batch, null);
   scan.status = 'completed'; scan.conclusion = 'success';
   await stage10(e);
@@ -655,108 +629,29 @@ test('push: main moved by someone else between the check and the write -> the fa
   assert.deepEqual(e.adopted, [[910, e.W.pushes[1]]]);
 });
 
-// ---- ADR 0019: batch size as production sets it (resident engine -> invoker -> stage file), descriptor /4 as the resident writes it ----
-const V2 = ['work', 'actions-hosted-migration', 'independent-ci-v1', 'src', 'resident-v2'];
-const CI_SOURCE = 'e'.repeat(64);
-// The resident's WindowsEngine over a fixture Source directory holding the real build-bundle.ps1, prepare-workspaces.py and invoke-stage.mjs
-// (what batchChainSupported reads) and a versions port (both sides of this generation, or not). Its derive runs a stub of derive-batch.mjs.
-async function residentEngine(t, { consistent = true, linuxSource = CI_SOURCE, root = null, node = TEST_NODE } = {}) {
-  root ??= await tempDir(t);
-  const sourceRoot = path.join(root, 'source', CI_SOURCE);
-  await fs.mkdir(path.join(sourceRoot, ...V2), { recursive: true });
-  for (const n of ['build-bundle.ps1', 'prepare-workspaces.py', 'invoke-stage.mjs'])
-    await fs.copyFile(new URL(`../src/resident-v2/${n}`, import.meta.url), path.join(sourceRoot, ...V2, n));
-  await fs.writeFile(path.join(sourceRoot, ...V2, 'derive-batch.mjs'), '// fixture');
-  const rows = [1, 2, 3, 4, 5, 6, 7, 8].map(n => ({ number: n, jobId: String(n).repeat(64).slice(0, 64), workManifestSha256: 'f'.repeat(64), directory: `stage-0${n}`, linuxWorker: [2, 4, 6].includes(n) }));
-  const run = async argv => {
-    const at = k => argv[argv.indexOf(k) + 1], subject = JSON.parse(at('--subject-json'));
-    return { code: 0, stdout: JSON.stringify({ status: 'RESIDENT_BATCH_DERIVED', batchKey: at('--batch-key'), batchId: at('--batch-id'), packageSha256: 'c'.repeat(64),
-      ciSourceManifestSha256: CI_SOURCE, sourceCommit: 'd'.repeat(40), gitleaksTomlSha256: '9'.repeat(64), testSha: subject.testSha ?? subject.headSha, stages: rows }) };
-  };
-  const engine = new WindowsEngine({ node, nodeProfileSha256: nodeProfileSha256(node), run, busy: () => false, sleep: async () => {}, clock: () => NOW,
-    trainLanding: { landing: 'push', batchMax: 3 },
-    versions: async () => ({ consistent, windows: { ciSourceManifestSha256: CI_SOURCE }, linux: { ciSourceManifestSha256: linuxSource } }),
-    paths: { sourceRoot, workRoot: path.join(root, 'work'), outboxRoot: path.join(root, 'outbox'), nodeExe: 'node.exe', powershellExe: 'powershell.exe', scExe: 'sc.exe' } });
-  return { engine, root };
-}
-// The stage file stage 10 reads, from the engine's own argument through the invoker's parse and write.
-async function stageFileOf(engine) {
-  const args = await engine.stageArgs(10);
-  const arg = args[args.indexOf('--train-landing') + 1];
-  return { arg, trainLanding: parseStageTrainLanding(Buffer.from(stageTrainLandingText(parseLandingArg(arg)))) };
-}
-// What the resident does with a confirmed OPEN_FRONT_BATCH: its front binding (train.mjs) and the descriptor its derive writes.
-async function residentDescriptor(r, b, engine, root) {
-  const front = openFrontBatchOf(b);
-  assert.ok(front, 'the resident takes the batch');
-  const subject = { repo: REPO, pr: b.pr, headSha: b.headSha, baseSha: b.baseSha, sourceManifestSha256: CI_SOURCE, attempt: 1, testSha: b.testSha };
-  const chain = chainOfFront(subject, front);
-  const key = createHash('sha256').update(b.testSha).digest('hex');
-  const batch = chain ? await engine.derive(subject, key, chain) : await engine.derive(subject, key);
-  return JSON.parse(await fs.readFile(path.join(root, 'outbox', batch.batchId, 'descriptor.json'), 'utf8'));
-}
+// ---- ADR 0019 /4 描述符：原 residentEngine/stageFileOf/residentDescriptor 直接驱动 WindowsEngine（engine-windows.mjs）与
+// train.mjs 的 front 绑定，两者随常驻执行器在 PR-A 删除；这里的 /4 不再由常驻写，故三个 helper 与使用它们的用例一并删除。
+// 仍留在线上的 Source 侧 /4 判定（batchChainOk、validateTrainFacts、train-landing.mjs）由其余用例覆盖。
 
-test('push ADR 0019: batchMax 3 as production sets it -> push:3:chain -> one batch of three -> descriptor /4 names exactly S\'s chain -> all three land in one push', async t => {
-  const e = await world(t, { prs: [920, 921, 922, 923] });
-  const { engine, root } = await residentEngine(t);
-  const file = await stageFileOf(engine);
-  assert.equal(file.arg, 'push:3:chain', 'the installed Source and the Linux side take /4: the resident says so');
-  e.trainLanding = file.trainLanding;
-  const descriptors = [];
-  const log = await drive(t, e, { until: () => e.queue.length === 0, steps: 10, opened: async (r, b) => {
-    validateTrainFacts(r.facts);
-    descriptors.push(await residentDescriptor(r, b, engine, root));
-  } });
-  const landings = log.filter(l => l[0] === '8');
-  assert.deepEqual(landings.map(l => [l[1], l[3]]), [['SETTLED', [920, 921, 922]], ['SETTLED', [923]]], JSON.stringify(log));
-  // the first push landed all three: main went from T straight to the tested S of the three-member batch
-  const S = e.W.pushes[0];
-  assert.ok([920, 921, 922].every(pr => e.W.ancestor(e.head(pr), S)) && !e.W.ancestor(e.head(923), S), 'batchMax 3: exactly three in the first batch');
-  assert.deepEqual([920, 921, 922].map(pr => e.W.pulls.get(pr).merged), [true, true, true]);
-  assert.ok(e.adopted.filter(a => a[1] === S).map(a => a[0]).sort().join() === '920,921,922', JSON.stringify(e.adopted));
-  // the descriptor the resident wrote for it: /4, the members in merge order, S's own tree; S really is their chain on T
-  const d = descriptors[0];
-  assert.equal(d.contract, DESCRIPTOR_CHAIN_CONTRACT);
-  assert.equal(d.testSha, S);
-  assert.deepEqual(d.members, [920, 921, 922].map(pr => ({ pr, headSha: e.head(pr) })));
-  assert.equal(d.testTree, e.W.commits.get(S).tree);
-  assert.deepEqual([d.pr, d.headSha], [920, e.head(920)]);
-  assert.equal(batchChainOk({ commits: e.W.commits, baseSha: d.baseSha, heads: d.members.map(m => m.headSha), testSha: d.testSha }), true);
-  // the one-PR batch after it is a /3 descriptor, exactly as before
-  assert.equal(descriptors[1].contract, DESCRIPTOR_CONTRACT);
-  assert.equal(Object.hasOwn(descriptors[1], 'members') || Object.hasOwn(descriptors[1], 'testTree'), false);
-});
 
-test('push ADR 0019, fail closed: without the chain fact (the Linux side not known to be this generation, or another Source) batchMax 3 still lands one PR per batch', async t => {
-  for (const o of [{ consistent: null }, { consistent: false }, { linuxSource: 'f'.repeat(64) }]) {
-    const e = await world(t, { prs: [930, 931, 932] });
-    const { engine, root } = await residentEngine(t, o);
-    const file = await stageFileOf(engine);
-    assert.equal(file.arg, 'push:3', JSON.stringify(o));
-    e.trainLanding = file.trainLanding;
-    const descriptors = [];
-    const log = await drive(t, e, { until: () => e.queue.length === 0, steps: 12, opened: async (r, b) => { descriptors.push(await residentDescriptor(r, b, engine, root)); } });
-    assert.deepEqual(log.filter(l => l[0] === '8').map(l => [l[1], l[3]]), [['SETTLED', [930]], ['SETTLED', [931]], ['SETTLED', [932]]], JSON.stringify(log));
-    assert.ok(descriptors.every(d => d.contract === DESCRIPTOR_CONTRACT && !Object.hasOwn(d, 'members')), 'only /3 descriptors');
-  }
-  // a stage file that cannot be read is no chain either
-  const broken = parseStageTrainLanding(Buffer.from('{"contract":"clued.independent-ci.stage-train-landing/1","landing":"push","batchMax":3,"batchChain":false}'));
-  assert.equal(broken.batchChain, false);
-});
+// 已删：ADR 0019 的两条用例（batchMax 3 的 /4 链、以及退化为 /3 的 fail closed）都经 residentEngine 的
+// WindowsEngine + train.mjs#openFrontBatchOf/chainOfFront 驱动，这些模块随常驻执行器在 PR-A 删除。
 
-test('ADR 0019 train facts: openFrontBatch members must describe the batch (front first, distinct, 2..4); the resident refuses any other shape', async t => {
+
+
+test('ADR 0019 train facts: openFrontBatch members must describe the batch (front first, distinct, 2..4); any other shape is refused', async t => {
   const e = await world(t, { prs: [940, 941] });
   const r = await stage10(e);
   const f = r.facts, b = f.openFrontBatch;
   assert.deepEqual(b.members, [940, 941].map(pr => ({ pr, headSha: e.head(pr) })));
   validateTrainFacts(f);
-  assert.ok(openFrontBatchOf(b)?.members?.length === 2);
+  // 常驻侧的 openFrontBatchOf 随 train.mjs 在 PR-A 删除：现在只有 Source 的 validateTrainFacts 判这个形状（下方逐条 refuse）。
+  assert.equal(b.members.length, 2);
   const bads = [b.members.slice(0, 1), [...b.members].reverse(), [b.members[0], b.members[0]], [b.members[0], { ...b.members[1], pr: b.members[0].pr }],
     [b.members[0], { ...b.members[1], headSha: b.testSha }], [b.members[0], { ...b.members[1], claimId: 'x' }], [b.members[0], { pr: 941, headSha: 'z'.repeat(40) }],
     [...b.members, ...[1, 2, 3, 4].map(n => ({ pr: 950 + n, headSha: h(`x${n}`) }))], 'members'];
   for (const members of bads) {
     assert.throws(() => validateTrainFacts({ ...f, openFrontBatch: { ...b, members } }), /invalid_train_facts/, JSON.stringify(members));
-    assert.equal(openFrontBatchOf({ ...b, members }), null, JSON.stringify(members));
   }
   // one member: no members key at all (descriptor /3)
   const one = await world(t, { prs: [960] });
@@ -794,134 +689,10 @@ const untouched = (e, T) => {
   assert.equal([...e.gh.world.checks.values()].filter(c => c.name === 'kooyumi-merge-slot').length, 0, 'no merge-slot green');
 };
 
-test('N9 E10: the same S parks on timeout, is re-run by the lane, and lands without blaming a PR', async t => {
-  const { e, b, T } = await opened(t);
-  const { pr, headSha, testSha } = b;
-  const originalHeads = [...e.W.pulls.values()].map(p => p.head);
-  const context = 'migration-verify';
-  const rules = e.gh.readBranchRules;
-  e.gh.readBranchRules = async () => {
-    const reply = await rules();
-    reply.rules.at(-1).parameters.required_status_checks.push({ context, integration_id: ACTIONS });
-    return reply;
-  };
-  const addCheck = (status, conclusion) => {
-    const id = e.W.nextCheck++;
-    e.W.checks.set(id, { id, name: context, head_sha: testSha, app: { id: ACTIONS }, status, conclusion, completed_at: iso(e.now) });
-    return id;
-  };
-  const checkId = addCheck('completed', 'cancelled');
-  const board = new StatusBoard({ clock: e.clock });
-  board.update({ node: { name: 'fixture-node', mode: 'ACTIVE' }, train: { enabled: 'on', landing: 'push' } });
-  const engine = fakeEngine();
-  const stage = engine.runStage.bind(engine);
-  const policy = rawPolicy({ contract: POLICY_CONTRACT_V8, train: { enabled: 'on', nonFrontRuns: true,
-    maintenanceEveryMs: 10 * 60_000, maintenanceMaxPerDay: 200, ...TRAIN_DEFAULTS, sweep: 'audit', landing: 'push', batchMax: 4 } });
-  const f = await executorFixture(t, { now: e.now, engine, status: board, policy });
-  f.exec.trainTakeoverDone = true;
-  engine.runStage = async (batch, role, options) => {
-    const result = await stage(batch, role, options);
-    if (role.number !== 8) return result;
-    e.now = f.clock();
-    const outcome = await stage8(t, e, b);
-    f.advance(e.now - f.clock());
-    return { ok: outcome.status === 'SETTLED', code: outcome.reason, proof: CLEAN_PROOF,
-      outcome: { ...outcome, mayHavePublished: outcome.sideEffects !== 0 } };
-  };
-  const key = await f.exec.enqueueFront(openFrontBatchOf(b));
-  const subject = { repo: REPO, pr, headSha, baseSha: T, testSha, sourceManifestSha256: f.ports.policy.sourceManifestSha256, attempt: 1 };
-  await f.ledger.reserve(key, subject, { origin: 'queued' });
-  f.queue.begin(pr, headSha, key, 'queued', f.clock());
-  const timedOut = await f.exec.driveReserved(key, subject, f.clock());
-  assert.deepEqual([timedOut.state, timedOut.reason], ['PARKED', 'TRAIN_LANDING_CHECKS_PENDING'], JSON.stringify(timedOut));
-  untouched(e, T);
-  assert.deepEqual(e.W.pushes, []);
+// 已删：原 «N9 E10: the same S parks on timeout, is re-run by the lane, and lands without blaming a PR» 用例同时驱动
+// AssistantRerunner/AdmissionRerunState/decide（admission-rerun.mjs）、ResidentExecutor（executor.mjs#driveReserved/resumeParked）
+// 与 train.mjs#openFrontBatchOf，这些模块随常驻执行器在 PR-A 删除；N9 E11（下一条）只走 Source 侧，保留。
 
-  const staging = 'clued-train/staging';
-  const workflow = '.github/workflows/clued-required-tests.yml';
-  // 丁′ (PLAN-s6v3-ding-followup-20261130 第 1 条): the repair lane under test reads the last PR-era bytes of the workflow.
-  const source = Buffer.from(await prEraWorkflow(workflow));
-  const run = { id: 712, workflow_id: 100, path: workflow, head_sha: testSha, head_branch: staging,
-    event: 'push', run_attempt: 1, status: 'completed', conclusion: 'cancelled' };
-  const state = await AdmissionRerunState.open(path.join(await tempDir(t), 'rerun.json'), e.clock);
-  const requests = [];
-  let annotations = [], log = 'Running migrations\n##[error]The operation was canceled.';
-  const steps = [{ name: 'Set up job', conclusion: 'success' }, { name: 'Run tests', conclusion: 'cancelled' }];
-  const lane = new AdmissionRerunner({ state, clock: e.clock, pulls: () => [{ pr, headSha }], notify: async () => {},
-    readStatus: async () => parseStatus(Buffer.from(JSON.stringify(board.snapshot()))),
-    gh: {
-      repo: REPO,
-      async get(route) {
-        if (route === `/contents/${workflow}?ref=${T}`) return { path: workflow, sha: '1'.repeat(40), encoding: 'base64', content: source.toString('base64') };
-        if (route === `/git/ref/heads/${staging}`) return { ref: `refs/heads/${staging}`, object: { sha: e.W.refs.get(`heads/${staging}`) } };
-        if (route === `/actions/runs/${run.id}`) return { ...run };
-        if (route === `/pulls/${pr}`) {
-          const pull = await e.gh.readPullRequest(pr);
-          return { ...pull, number: pr, base: { ...pull.base, sha: T } };
-        }
-        if (route === `/actions/workflows/${run.workflow_id}/runs?per_page=100&page=1`)
-          return { total_count: 1, workflow_runs: [{ ...run }] };
-        assert.fail(route);
-      },
-      async paged(route) {
-        if (route === '/rules/branches/main') return (await e.gh.readBranchRules()).rules;
-        if (route === `/commits/${testSha}/check-runs?filter=all`) return (await e.gh.readChecks(testSha)).checks;
-        if (route === `/actions/runs?head_sha=${testSha}`) return [{ ...run }];
-        if (route === `/commits/${headSha}/pulls`) return [];
-        if (route === `/actions/runs/${run.id}/attempts/1/jobs`) return [
-          { id: 500, name: 'admission-gate', head_sha: testSha, status: 'completed', conclusion: 'success' },
-          { id: checkId, name: context, head_sha: testSha, status: 'completed', conclusion: 'cancelled', steps },
-        ];
-        if (route === `/check-runs/${checkId}/annotations`) return annotations;
-        assert.fail(route);
-      },
-      async text(route) {
-        assert.equal(route, `/actions/jobs/${checkId}/logs`);
-        return log;
-      },
-      async rerun(id) {
-        assert.equal(state.record(testSha)?.outcome, 'intent');
-        requests.push(id);
-        Object.assign(run, { run_attempt: 2, status: 'queued' });
-        addCheck('queued', null);
-        return { outcome: 'sent' };
-      },
-    },
-  });
-  const stagingDecision = () => decide({ gh: lane.gh, pr, headSha, testSha });
-  assert.equal((await stagingDecision()).action, 'final', 'manual cancellation has no timeout proof');
-  annotations = [{ message: 'The job has exceeded the maximum execution time of 30m0s' }];
-  log = 'not ok 1 - migration assertion\n' + log;
-  assert.equal((await stagingDecision()).action, 'final', 'the test failure vetoes even an annotated timeout');
-  log = log.split('\n').slice(1).join('\n');
-  steps[1].conclusion = null;
-  assert.equal((await stagingDecision()).action, 'final', 'a missing step verdict cannot prove a clean timeout');
-  steps[1].conclusion = 'cancelled';
-  e.W.refs.set(`heads/${staging}`, T);
-  assert.equal((await stagingDecision()).action, 'skip', 'the staging ref moved');
-  e.W.refs.set(`heads/${staging}`, testSha);
-  await lane.step();
-  assert.deepEqual(requests, [run.id]);
-  assert.match(lane.line(headSha), /列车暂存提交/);
-  assert.deepEqual(state.record(testSha)?.failures, [{ name: context, kind: 'timeout' }]);
-  const queued = await stage8(t, e, b);
-  assert.deepEqual([queued.status, queued.reason, queued.sideEffects], ['BLOCKED', 'TRAIN_LANDING_CHECKS_PENDING', 0]);
-  addCheck('completed', 'success');
-  Object.assign(run, { status: 'completed', conclusion: 'success' });
-  e.now += HEAD_RECHECK_MS;
-  await lane.step();
-  assert.deepEqual(requests, [run.id]);
-  f.advance(timedOut.until - f.clock());
-  const { acted: landed } = await f.exec.resumeParked();
-  assert.deepEqual([landed?.state, landed?.key], ['COMPLETED', key], JSON.stringify(landed));
-  for (const number of [2, 3, 4, 5, 6, 7])
-    assert.equal(engine.calls.filter(([action, stage]) => action === 'stage' && stage === number).length, 1, `stage ${number} ran once`);
-  assert.deepEqual(e.W.pushes, [testSha]);
-  assert.deepEqual([...e.W.pulls.values()].map(p => p.head), originalHeads);
-  await stage10(e);
-  assert.deepEqual(e.failed, []);
-  assert.equal(e.adopted.filter(([, sha]) => sha === testSha).length, originalHeads.length);
-});
 
 test('N9 E11: a real failure on S fails at once, with no grace (块 F)', async t => {
   const { e, b, T } = await opened(t);
@@ -1621,7 +1392,7 @@ test('field 2026-11-13: a Task whose CI head was replaced by a push still gets i
 // produced): this fixture is generation 1's record (before f5dde69d1: the seven fields plus terminalScan), 待真实文件核对.
 import { canonical } from '../src/proof.mjs';
 import { validateLandingState, LANDING_STATE_CONTRACT, TrainSweepStore } from '../src/independent-control-checks-v2/train-sweep-store.mjs';
-import { trainSummary, withTrainLine, TRAIN_OWNER_NOTICE_DECISIONS } from '../../../independent-ci-resident-v1/src/train.mjs';
+// trainSummary/withTrainLine（train.mjs）随常驻执行器在 PR-A 删除，对应的 D6 §8.4 (b) 用例也已删除（见下）。
 
 const LEGACY_RUN = '0000b59a89ac0000-000000000001';
 async function legacyLandingState(e, ms) {
@@ -1652,196 +1423,19 @@ test('D6 §8.4 (a): a landing state the validator refuses and no landing batch -
   assert.deepEqual([910, 911].map(pr => e.W.pulls.get(pr).merged), [true, true]);
 });
 
-test('D6 §8.4 (b): the same refused state beside a landing batch of this node -> TRAIN_LANDING_STATE_UNREADABLE, no batch; landing.error reaches the status and the PR line, the Owner is told', async t => {
-  const e = await world(t, { prs: [910, 911] });
-  const T = e.main(), old = h('old-head');
-  await e.store.appendLandingBatch({ writtenAt: iso(NOW - 7 * 86_400_000), runId: LEGACY_RUN, frontPr: 900, frontHeadSha: old, baseSha: T, testSha: h('old-S'), testTree: h('old-tree'),
-    attempt: 1, members: [{ pr: 900, headSha: old, claimId: claimOf(900) }] });
-  await legacyLandingState(e, NOW - 6 * 86_400_000);
-  for (let round = 0; round < 2; round++) {
-    const r = await stage10(e);
-    assert.equal(r.facts.decision, 'TRAIN_LANDING_STATE_UNREADABLE', JSON.stringify(r.facts));
-    assert.deepEqual(r.facts.landing, { route: 'push', missing: [], bypass: { main: 'always', independent: 'never' }, error: 'TRAIN_LANDING_STATE_UNREADABLE' });
-    assert.equal(r.facts.openFrontBatch, null);
-    validateTrainFacts(r.facts);
-    assert.ok(!e.W.refs.has('heads/clued-train/staging') && !e.W.refs.has('heads/clued-train/staging.tmp'), 'nothing composed');
-    assert.equal((await fs.readdir(e.store.directory)).filter(n => n.startsWith('landing-state-')).length, 1, 'no state written over it');
-    // the resident: status.json train.last carries the error, the front's PR line names it, the decision is an Owner notice
-    const summary = trainSummary(r.facts);
-    // (task 04f9b91b: the summary keeps what push lacks too, for the landing precheck's P3)
-    assert.deepEqual([summary.decision, summary.landing], ['TRAIN_LANDING_STATE_UNREADABLE', { error: 'TRAIN_LANDING_STATE_UNREADABLE', route: 'push', missing: [], bypass: { main: 'always', independent: 'never' } }]);
-    const board = new StatusBoard({ clock: e.clock });
-    board.update({ train: { enabled: 'on', last: summary } });
-    const last = parseStatus(Buffer.from(JSON.stringify(board.snapshot()))).train.last;
-    assert.deepEqual([last.decision, last.landing], ['TRAIN_LANDING_STATE_UNREADABLE', { error: 'TRAIN_LANDING_STATE_UNREADABLE', route: 'push', missing: [], bypass: { main: 'always', independent: 'never' } }]);
-    const line = withTrainLine({ state: 'pending', description: '排队中' }, last, { pr: 910, headSha: e.head(910) }, e.now, 400);
-    assert.match(line.description, /落地状态.*TRAIN_LANDING_STATE_UNREADABLE/, line.description);
-    assert.ok(TRAIN_OWNER_NOTICE_DECISIONS.includes(summary.decision));
-  }
-  assert.deepEqual(e.W.pushes, []);
-  assert.equal(e.main(), T);
-});
+// 已删：原 «D6 §8.4 (b): the same refused state beside a landing batch …» 用例读 trainSummary/withTrainLine/
+// TRAIN_OWNER_NOTICE_DECISIONS（train.mjs）把 landing.error 送进状态与 PR 行；该模块随常驻执行器在 PR-A 删除，
+// Source 侧同一条 TRAIN_LANDING_STATE_UNREADABLE 仍由 (a) 与其后的推送用例覆盖。
 
-// ---- bc982192 (replan §3.3, cause 甲): push landing admits a head behind main on its merge base ----
-// The real resident poller, the real Source v2 full admission (fixture domain; its evaluator answers the merge slot with the real
-// scripts/ci mergeSlotState: not_needed for a head that does not contain main's tip), the real stage 8 and stage 10.
-const reach = (W, sha) => { const seen = new Set(), todo = [sha]; while (todo.length) { const x = todo.pop(); if (seen.has(x)) continue; seen.add(x); todo.push(...(W.commits.get(x)?.parents ?? [])); } return seen; };
-function mergeBaseOf(W, a, b) {
-  const inB = reach(W, b);
-  const common = [...reach(W, a)].filter(x => inB.has(x));
-  return common.find(x => common.every(y => y === x || !W.ancestor(x, y))) ?? null;
-}
-// gh as the poller calls it: the main ref, open pulls and parked checks with --include, compare with its --jq projection.
-function pollerRun(e) {
-  return async argv => {
-    const route = argv.find(a => a.startsWith('repos/')) ?? '';
-    const included = v => ({ code: 0, stdout: `HTTP/1.1 200 OK\n\n${JSON.stringify(v)}` });
-    if (route === MAIN_REF_ROUTE(REPO)) return included({ object: { sha: e.main() } });
-    if (route === PULLS_ROUTE(REPO)) return included([...e.W.pulls.values()].filter(p => p.state === 'open').map(p => ({ number: p.number,
-      head: { sha: p.head }, base: { sha: p.base }, draft: false, updated_at: p.updated }))); // GitHub's base.sha: where main was at the last push
-    const parked = /\/commits\/([0-9a-f]{40})\/check-runs\?filter=latest&per_page=100$/.exec(route);
-    if (parked) {
-      const { complete, checks } = await e.gh.readChecks(parked[1]);
-      if (complete) return included({ total_count: checks.length, check_runs: checks });
-    }
-    const m = /compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40})/.exec(route);
-    if (m) {
-      const inHead = reach(e.W, m[2]);
-      const behindBy = [...reach(e.W, m[1])].filter(x => !inHead.has(x)).length;
-      return { code: 0, stdout: JSON.stringify({ behind_by: behindBy, base: m[1], merge_base: mergeBaseOf(e.W, m[1], m[2]) }) };
-    }
-    return { code: 9, stdout: '' };
-  };
-}
-const BINDING_ID = '0b1d0000-2222-4333-8444-555555555555';
-const taskOf = pr => `${String(pr).padStart(8, '0')}-3333-4333-8444-555555555555`;
-// The full admission port of stage 1 and stage 8, over the world: GitHub reads from it, Native's verify from its queue.
-// batchRoute: what the stage read from its batch-route.json (bc982192; null: none, main's tip is the batch base).
-function realAdmission(e, { batchRoute = null } = {}) {
-  const W = e.W, ref = `merge:${REPO}:main`, policyText = '{"policy":"fixture"}';
-  const scope = e.scope ?? SCOPE, bindingId = e.bindingId ?? BINDING_ID;
-  const config = { domain: 'fixture', repository: REPO, scope, workspace: os.tmpdir(), sourceManifestSha256: SOURCE, evaluatorSha256: digest('EVALUATOR'),
-    policyText, policySha256: digest(policyText), ciPrincipalBindingId: bindingId, ciPrincipalQualificationRef: 'qualification-ref',
-    publishableKey: 'sb_publishable_fixture', supabaseUrl: 'https://fixture.supabase.co' };
-  const answer = v => ({ ok: true, status: 200, json: async () => structuredClone(v) });
-  const fetchImpl = async url => {
-    const p = new URL(url).pathname;
-    let m = /\/pulls\/(\d+)$/.exec(p);
-    if (m) return answer(await e.gh.readPullRequest(Number(m[1])));
-    m = /\/compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40}|main)$/.exec(p);
-    if (m) { const c = await e.gh.readCompare(m[1], m[2] === 'main' ? e.main() : m[2]); return answer({ status: c.status, ahead_by: c.aheadBy, behind_by: c.behindBy }); }
-    return { ok: false, status: 404, json: async () => ({}) };
-  };
-  const evaluateImpl = async ({ event, observation_recorder }) => {
-    const pr = event.pull_request, n = pr.number, head = pr.head.sha, main = e.main(), prRef = `${REPO}#${n}`, claimId = e.claimFor(n);
-    const at = e.queue.indexOf(n), until = iso(e.now + 600_000), paths = [...W.pulls.get(n).paths];
-    const fixtureClaim = { claim_id: claimId, task_id: taskOf(n), fence: 3, execution_epoch: 1, context_key: scope, status: 'ACTIVE', bound_pr: prRef,
-      expires_at: iso(e.now + 3_600_000), lease_key_required: false, execution_handover_pending: false, merge_slot_until: until, trigger_refs: [ref],
-      merge_queue: at < 0 ? [] : [{ ref, state: at === 0 ? 'head' : 'waiting', position: at + 1, ahead: at === 0 ? [] : e.queue.slice(0, at).map(x => ({ claim_id: e.claimFor(x) })),
-        head: { claim_id: e.claimFor(e.queue[0]), bound_pr: `${REPO}#${e.queue[0]}`, since: iso(e.now - 1000), until } }] };
-    const resolved = e.verifyHead ? await e.native.port.resolvePRBinding({ prNumber: n, scope, repository: REPO, headSha: head, baseSha: pr.base.sha, targetBranch: 'main' }) : null;
-    const native = e.verifyHead ? await e.verifyHead(pr, paths) : { status: 'ok', verdict: 'ADMITTED', execution_authorized: true, execution_policy: 'staged',
-      current_fence: 3, execution_epoch: 1, bound_pr: prRef, pr_ref: prRef, head_sha: head, base_sha: pr.base.sha, verified_at: iso(e.now), paths_outside_write_set: [], claim: fixtureClaim };
-    const claim = native.claim;
-    observation_recorder.record('claim_verification', { result: { payload: native } });
-    const upToDate = W.ancestor(main, head), layer = (e.layerOfPaths ?? (() => 'code'))(paths);
-    // evaluate()'s check_and_strict of the protected layer (clued-work-admission.mjs, protected_change_not_up_to_date): unchanged here
-    const rejected = native.verdict !== 'ADMITTED' || (layer === 'protected' && !upToDate);
-    return { admitted: !rejected, verdict: rejected ? 'REJECTED' : 'ADMITTED', reasons: rejected ? [`protected_change_not_up_to_date:${main}`] : [],
-      head_sha: head, base_sha: pr.base.sha, pr_ref: prRef, claim_id: claimId, task_id: claim?.task_id, scope, changed_paths: paths,
-      claim_binding: resolved ?? { status: 'ok', binding_status: 'bound', reason: null, repository: REPO, pr_number: n, pr_ref: prRef, head_sha: head, base_sha: pr.base.sha,
-        target_branch: 'main', scope, task_id: taskOf(n), claim: { claim_id: claimId, task_id: taskOf(n), context_key: scope, fence: 3, execution_epoch: 1,
-          lease_version: 1, expires_at: claim.expires_at, status: 'ACTIVE', execution_handover_pending: false }, head_authorization_id: null, auto_bound: false, receipt_id: null },
-      admission_mode: { state: 'normal', layer, policy_version: 1 },
-      merge_slot: mergeSlotState({ repository: REPO, branch: 'main', tip: main, upToDate, claim, verifiedAt: native.verified_at }),
-      owner_review: null, workflow_gate_findings: [] };
-  };
-  return createFullAdmissionPortV2({ protectedConfig: config, batchRoute, clock: () => e.now, monotonic: () => e.now, fetchImpl,
-    tokenProvider: async () => ({ githubToken: 'gh-fixture', ciAdmissionToken: e.token ?? ['clued', 'bnd', 'fixture123'].join('_'), ciPrincipalBindingId: bindingId, ciPrincipalQualificationRef: 'qualification-ref' }),
-    modeProvider: async () => ({ complete: true, repository: REPO, variable: 'CLUED_MERGE_ADMISSION_STATE', source: 'github-repository-variables', exists: false, observedAt: iso(e.now), proofRef: 'mode-proof' }),
-    recorderProvider: async () => ({ kind: 'independent-controller', domain: 'fixture', observedAt: iso(e.now), observationRef: 'obs', recorder: { newId: () => h(`id:${e.now}:${Math.random()}`), record() {} } }),
-    fixtureHooks: { evaluatorReader: () => 'EVALUATOR', evaluateImpl } });
-}
-// Stage 1 (S = H) of every trigger the poller wrote: the real full admission; then that batch's stage 8 (it parks: not the train front).
-async function stageOneAll(t, e, triggers, { batchRoute = null } = {}) {
-  const out = [];
-  for (const g of triggers) {
-    const job = batchJobsV2({ repo: REPO, pr: g.pr, headSha: g.headSha, baseSha: g.baseSha, testSha: g.headSha, sourceManifestSha256: SOURCE, createdAt: iso(e.now), attempt: 1 })['control-admission'];
-    const facts = await e.admission.evaluatePr(job, await e.gh.readChangedPaths(job));
-    const p8 = facts.status === 'ADMITTED' ? await stage8(t, e, { pr: g.pr, headSha: g.headSha, baseSha: g.baseSha, testSha: g.headSha, attempt: 1 }, { batchRoute }) : null;
-    out.push({ pr: g.pr, status: facts.status, reason: facts.reason ?? null, slot: facts.mergeSlot?.state ?? null, stage8: p8 ? [p8.status, p8.reason ?? null] : null });
-  }
-  return out;
-}
-const pollOnce = async (e, landing) => {
-  const triggers = [];
-  const poller = new Poller({ repo: REPO, ghExe: 'gh', run: pollerRun(e), clock: () => e.now, writeTrigger: async v => { triggers.push(v); }, landing: async () => landing });
-  await poller.pass();
-  return { triggers, pulls: poller.lastPass?.pulls ?? null };
-};
+// ---- bc982192 (replan §3.3, cause 甲) ---- 
+// 已删：这一节的 reach/mergeBaseOf/pollerRun/realAdmission/stageOneAll/pollOnce 与三条 C3 用例（push C3 cause 甲、github-merge
+// 回归、protected layer 回归）都以真实 Poller（poller.mjs）与常驻的落地点为驱动，Poller 随常驻执行器在 PR-A 删除；
+// 与之等价、只走 Source 侧的落批行为由下面 C3 rider rule 及其后的 stage 8 / stage 10 用例覆盖。
 
-test('push C3 (cause 甲): three PRs each two commits behind main, nobody merges main -> admitted on their merge base -> one batch of three lands within 30 minutes', async t => {
-  const prs = [1301, 1302, 1303];
-  const e = await world(t, { prs, behind: 2 });
-  e.admission = realAdmission(e, { batchRoute: 'push' }); // every batch here stamped push (the resident-level drive is E3 below)
-  const start = e.now, T0 = e.W.T0, M2 = e.main(), heads = prs.map(e.head);
-  assert.ok(prs.every(pr => !e.W.ancestor(M2, e.head(pr))), 'every head is behind main');
-  // ring 1: the poller proposes each head on its merge base with main (T0), not main's tip
-  const { triggers, pulls } = await pollOnce(e, 'push');
-  assert.deepEqual(triggers.map(g => [g.pr, g.headSha, g.baseSha]).sort((a, b) => a[0] - b[0]), prs.map(pr => [pr, e.head(pr), T0]), JSON.stringify(pulls));
-  // ring 2: stage 1's full admission admits S = H on T0 (the head does not contain main: merge slot not_needed); ring 3: its stage 8 never
-  // ends the base because main is past it
-  const one = await stageOneAll(t, e, triggers, { batchRoute: 'push' });
-  for (const r of one) {
-    assert.equal(r.status, 'ADMITTED', JSON.stringify(r));
-    assert.equal(r.slot, 'not_needed', JSON.stringify(r));
-    assert.notEqual(r.stage8?.[1], 'RESIDENT_BASE_MOVED', JSON.stringify(r));
-  }
-  // ring 4: stage 10 composes merge(M2, H...) and stage 8 (the real admission: the front's tested S contains main) pushes it
-  let batch = null;
-  const log = await drive(t, e, { until: () => prs.every(pr => e.W.pulls.get(pr).merged), opened: async (r, b) => { batch ??= b; } });
-  assert.ok(prs.every(pr => e.W.pulls.get(pr).merged), JSON.stringify(log));
-  assert.equal(e.W.pushes.length, 1, JSON.stringify(log));
-  assert.equal(new Set(prs.map(pr => e.W.pulls.get(pr).mergeSha)).size, 1, 'one batch');
-  assert.equal(batch.baseSha, M2);
-  assert.ok(e.W.ancestor(M2, e.main()), 'main only fast-forwarded');
-  assert.deepEqual(prs.map(e.head), heads, 'no head was changed: nobody merged main into a PR');
-  assert.ok(e.now - start <= 30 * 60_000, `landed after ${(e.now - start) / 60_000} minutes`);
-});
 
-test('C3 regression, github-merge: a head behind main is still told merge-main and proposed to no stage (also without a landing port, or when it cannot be read)', async t => {
-  const e = await world(t, { prs: [1331], behind: 2, rules: 'today' });
-  for (const landing of ['github-merge', undefined, 'unknown']) {
-    const { triggers, pulls } = await pollOnce(e, landing);
-    assert.deepEqual(triggers, [], String(landing));
-    assert.deepEqual(pulls.map(p => [p.pr, p.eligible, p.hint, p.behindBy]), [[1331, false, 'merge-main', 2]], String(landing));
-  }
-  // a broken landing port is github-merge too
-  const triggers = [];
-  const poller = new Poller({ repo: REPO, ghExe: 'gh', run: pollerRun(e), clock: () => e.now, writeTrigger: async v => { triggers.push(v); }, landing: async () => { throw new Error('status unreadable'); } });
-  await poller.pass();
-  assert.deepEqual(triggers, []);
-  assert.equal(poller.lastPass.pulls[0].hint, 'merge-main');
-  // a head that contains main's tip: proposed on main's tip, exactly as before
-  const up = await world(t, { prs: [1332] });
-  const r = await pollOnce(up, 'github-merge');
-  assert.deepEqual(r.triggers.map(g => [g.pr, g.baseSha]), [[1332, up.main()]]);
-});
+// (cause 甲 的 realAdmission/stageOneAll/pollOnce 与三条用例（push C3 cause 甲、github-merge 回归、protected layer 回归）
+// 都以 Poller 为驱动，随 poller.mjs 在 PR-A 一并删除；只走 Source 侧的落批由下面的 C3 rider rule 及其后用例覆盖。)
 
-test('C3 regression, protected layer: a protected head behind main is still refused at stage 1 (it must contain main\'s tip) and never opens a batch', async t => {
-  const e = await world(t, { prs: [1311], behind: 2 });
-  e.layerOfPaths = LAYER;
-  e.W.pulls.get(1311).paths = ['scripts/ci/x.mjs'];
-  e.admission = realAdmission(e, { batchRoute: 'push' }); // stamped push: the evaluator's protected rule is what refuses it
-  const { triggers } = await pollOnce(e, 'push');
-  assert.equal(triggers.length, 1, 'the poller does not judge layers');
-  const [one] = await stageOneAll(t, e, triggers);
-  assert.deepEqual([one.status, one.reason], ['BLOCKED', 'full_admission_rejected'], JSON.stringify(one));
-  const decisions = [];
-  for (let i = 0; i < 4; i++) { const r = await stage10(e); decisions.push(r.facts.decision); assert.equal(r.facts.openFrontBatch ?? null, null, JSON.stringify(decisions)); }
-  assert.deepEqual(e.W.pushes, []);
-  assert.equal(e.W.pulls.get(1311).merged, false);
-});
 
 test('C3 rider rule: a PR whose head has a failed required check never rides; the batch lands the others in one push', async t => {
   const prs = [1321, 1322, 1323];
@@ -1854,453 +1448,26 @@ test('C3 rider rule: a PR whose head has a failed required check never rides; th
   assert.equal(e.W.pulls.get(1322).merged, false);
 });
 
-test('C3 descriptor: the resident writes baseRule on-main only for an S = H batch stamped push; what is installed decides nothing', async t => {
-  const describe = async (engine, root, subject) => {
-    const batch = await engine.derive(subject, createHash('sha256').update(JSON.stringify(subject)).digest('hex'));
-    return { batch, d: JSON.parse(await fs.readFile(path.join(root, 'outbox', batch.batchId, 'descriptor.json'), 'utf8')) };
-  };
-  const head = h('c3-head'), base = h('c3-merge-base'), S = h('c3-S');
-  const sh = { repo: REPO, pr: 1340, headSha: head, baseSha: base, sourceManifestSha256: CI_SOURCE, attempt: 1 };
-  const { engine, root } = await residentEngine(t);
-  for (const [trainMode, trainLanding] of [['on', { landing: 'push', batchMax: 3 }], ['shadow', { landing: 'push', batchMax: 3 }], ['on', { landing: 'github-merge', batchMax: 1 }]]) {
-    Object.assign(engine, { trainMode, trainLanding });
-    const why = `${trainMode} ${trainLanding.landing}`;
-    assert.equal((await describe(engine, root, { ...sh, batchRoute: 'push' })).d.baseRule, 'on-main', why);
-    assert.equal((await describe(engine, root, { ...sh, testSha: head, batchRoute: 'push' })).d.baseRule, 'on-main', why);
-    const front = await describe(engine, root, { ...sh, testSha: S, batchRoute: 'push' });
-    assert.equal(Object.hasOwn(front.d, 'baseRule'), false, `a front batch runs on main's tip (${why})`);
-    assert.equal(front.batch.batchRoute, 'push', 'its stages 1 and 8 still learn the route');
-    const plain = await describe(engine, root, sh);
-    assert.equal(Object.hasOwn(plain.d, 'baseRule'), false, `no stamp: main must be the base (${why})`);
-    assert.equal(Object.hasOwn(plain.batch, 'batchRoute'), false);
-  }
-});
+// 已删：原 «C3 descriptor: the resident writes baseRule on-main …» 用例用 residentEngine 的 WindowsEngine#derive 检验常驻
+// 写出的 baseRule；WindowsEngine 随常驻执行器在 PR-A 删除，baseRule 的消费端（build-bundle.ps1）也不再由常驻驱动。
 
-// ---- bc982192 (C3 rework, plan 戊; FABLE-c3-batch-rule-channel-20261122 §5, E1-E3, E6, E8): the batch route, end to end ----
-// The resident between the poller and the stages: the real ResidentExecutor (intake and its stamp, localPlan, the train's maintenance, the
-// front binding) over this world. Stage 10 is the real runTrain; derive is the resident engine's (its descriptor); stage 1 is the real
-// Source v2 full admission and stage 8 the real control publisher, each with the route its own stage file gives it: the engine's arguments
-// for that stage (stageArgs) -> the invoker's stage directory (invoke-stage.mjs#prepareStageDirectory) -> batch-route.mjs#readStageBatchRoute,
-// as both startup.mjs read it. Stages 2-7 are only counted (R3 skips them when no scan is required from this App). The poller reads the
-// executor's own status board as companion-main.mjs does (status.mjs#pollerLandingOf). Nothing is queued or admitted beforehand.
-// tamper(number, dir): changes stage 1's or 8's stage directory before the stage reads it (E6).
-const SEALED = Object.freeze({ files: Object.freeze({ 'formal-service-entry.json': Buffer.from('{}'), 'jobs.json': Buffer.from('[]') }) });
-const PROOF = Object.freeze({ windowsTreeZero: true, serviceOriginalStopped: true });
-const CHAIN3 = Object.freeze({ landing: 'push', batchMax: 3, batchChain: true, unreadable: false });
-let nonceN = 0;
-async function stageRoute(t, real, number, batch, tamper = null) {
-  const args = await real.stageArgs(number, batch), i = args.indexOf('--batch-route');
-  const dir = await prepareStageDirectory({ stageRoot: await tempDir(t), nonce: (++nonceN).toString(16).padStart(32, '0'), sealed: SEALED,
-    batchRoute: i < 0 ? null : args[i + 1] });
-  await tamper?.(number, dir);
-  return readStageBatchRoute(dir);
-}
-// The bundle (B1/B2 replan §6): judged by the descriptor exactly as build-bundle.ps1 judges it: without baseRule GitHub's main must be the
-// batch base (REMOTE_MAIN_BASE_CHANGED, which the companion answers as RESIDENT_BASE_MOVED); with baseRule on-main the base must be an
-// ancestor of the head and of main's tip (Base-On-Main).
-// Stage 2 (refs v2, protected-controller-ports-v2/refs.mjs:73): main must be the job's base, else REFS_MAIN_BASE_CHANGED.
-async function residentOver(t, e, { tamper = null, facts = null, queueFacts = false, nodeRoot = null } = {}) {
-  const { engine: real, root } = await residentEngine(t, { root: nodeRoot, node: e.profile });
-  const engine = fakeEngine();
-  if (e.runRoleProbe) engine.runRoleProbe = e.runRoleProbe;
-  const subjects = new Map();
-  Object.assign(engine, { stages: [], stage1: [], stage8: [], routes: [], descriptors: new Map(), trainRuns: [], trainAt: [], subjects, bundles: [], refused: [] });
-  const companion = fakeCompanion({}, () => f.clock());
-  companion.buildBundle = async batch => {
-    companion.calls.push(['bundle']);
-    const s = subjects.get(batch.key), d = engine.descriptors.get(batch.key), main = e.main();
-    const onMain = d?.baseRule === 'on-main';
-    const ok = onMain ? e.W.ancestor(s.baseSha, main) && e.W.ancestor(s.baseSha, s.headSha) : s.baseSha === main;
-    engine.bundles.push({ pr: s.pr, front: Object.hasOwn(s, 'testSha') && s.testSha !== s.headSha, baseRule: d?.baseRule ?? null, ok, at: f.clock() });
-    return ok ? { ok: true } : { ok: false, code: 'RESIDENT_BASE_MOVED' };
-  };
-  let f = null, run = 0;
-  const sync = () => { e.now = f.clock(); };
-  const back = () => { if (e.now > f.clock()) f.advance(e.now - f.clock()); };
-  engine.derive = async (subject, key, chain) => {
-    engine.calls.push(['derive', key]);
-    const batch = await real.derive(subject, key, chain ?? null);
-    subjects.set(key, subject);
-    engine.descriptors.set(key, JSON.parse(await fs.readFile(path.join(root, 'outbox', batch.batchId, 'descriptor.json'), 'utf8')));
-    return batch;
-  };
-  engine.runTrainStage = async (mode, input) => {
-    engine.calls.push(['stage', 10, mode]);
-    sync();
-    const { mode: m, ...params } = input;
-    const job = makeTrainRun({ repo: REPO, runId: `${(++run).toString(16).padStart(16, '0')}-0123456789ab`, mode: m, sourceManifestSha256: SOURCE, createdAt: iso(e.now), ...params });
-    e.inTen = true; // flakyRules 'ten': only stage 10's reads fail
-    const r = await runTrain({ job, github: e.gh, native: e.native.port, ledger: e.ledger, sweepStore: e.store, publications: e.publications, clock: e.clock, sleep: e.sleep,
-      claimScope: e.scope ?? SCOPE, layerOfPaths: e.layerOfPaths ?? (() => 'code'), landing: e.port, trainLanding: e.trainLanding ?? CHAIN3 }).finally(() => { e.inTen = false; });
-    const train = facts ? facts(r.facts) : r.facts;
-    engine.trainRuns.push(train);
-    engine.trainAt.push(f.clock());
-    back();
-    return { ok: true, runId: job.runId, proof: PROOF, train,
-      outcome: { status: 'TRAIN_FACTS', reason: null, sideEffects: r.sideEffects, mayHavePublished: r.sideEffects > 0, diagnostic: null, scheduling: null, safeToRerun: false } };
-  };
-  engine.runStage = async (batch, stage) => {
-    const subject = subjects.get(batch.key), front = Object.hasOwn(subject, 'testSha') && subject.testSha !== subject.headSha;
-    const testSha = subject.testSha ?? subject.headSha, n = subject.pr;
-    engine.stages.push({ pr: n, front, stage: stage.number, at: f.clock() });
-    engine.calls.push(['stage', stage.number]);
-    sync();
-    const b = { pr: n, headSha: subject.headSha, baseSha: subject.baseSha, testSha, attempt: subject.attempt };
-    const ok = { ok: true, factsSha256: 'd'.repeat(64), proof: PROOF };
-    if (stage.number === 1) {
-      const batchRoute = await stageRoute(t, real, 1, batch, tamper);
-      engine.routes.push({ pr: n, front, stage: 1, stamped: batch.batchRoute ?? null, read: batchRoute });
-      if (e.publishAdmission) {
-        const jobs = batchJobsV2({ repo: REPO, ...b, sourceManifestSha256: SOURCE, createdAt: iso(e.now) });
-        const outcome = await e.publishAdmission(jobs['work-admission'], realAdmission(e, { batchRoute }));
-        engine.stage1.push({ pr: n, front, status: outcome.status, reason: outcome.reason ?? null, diagnostic: outcome.admissionDiagnostic ?? null });
-        return outcome.status === 'SETTLED' ? { ...ok, outcome }
-          : { ok: false, code: outcomeFailureCode(outcome, 1), proof: PROOF, outcome };
-      }
-      const job = batchJobsV2({ repo: REPO, ...b, sourceManifestSha256: SOURCE, createdAt: iso(e.now) })['control-admission'];
-      const facts = await realAdmission(e, { batchRoute }).evaluatePr(job, await e.gh.readChangedPaths(job));
-      engine.stage1.push({ pr: n, front, status: facts.status, reason: facts.reason ?? null, slot: facts.mergeSlot?.state ?? null });
-      if (facts.status !== 'ADMITTED') return { ok: false, code: 'NATIVE_NOT_ADMITTED', proof: PROOF,
-        outcome: { status: 'BLOCKED', reason: 'full_admission_rejected', sideEffects: 0, mayHavePublished: false, diagnostic: null, scheduling: null, safeToRerun: true } };
-      // the admission stage publishes App 5368905's kooyumi-work-admission on H
-      if (!front) { const id = e.W.nextCheck++; e.W.checks.set(id, { id, app: { id: APP }, name: 'kooyumi-work-admission', head_sha: subject.headSha, status: 'completed', conclusion: 'success' }); }
-      const at = e.queue.indexOf(n);
-      return { ...ok, outcome: { status: 'SETTLED', reason: null, sideEffects: 1, mayHavePublished: true, diagnostic: null, safeToRerun: false,
-        scheduling: { ciRetryAfter: null, claimExpiresAt: null, mergeQueue: at < 0 ? { entered: false, state: null, position: null } : { entered: true, state: at === 0 ? 'head' : 'waiting', position: at + 1 } } } };
-    }
-    if (stage.number === 2 && subject.baseSha !== e.main()) {
-      engine.refused.push({ pr: n, front, stage: 2, code: 'REFS_MAIN_BASE_CHANGED', baseSha: subject.baseSha, main: e.main() });
-      return { ok: false, code: 'REFS_MAIN_BASE_CHANGED', proof: PROOF,
-        outcome: { status: 'BLOCKED', reason: 'REFS_MAIN_BASE_CHANGED', sideEffects: 0, mayHavePublished: false, diagnostic: null, scheduling: null, safeToRerun: false } };
-    }
-    if (stage.number !== 8) return ok;
-    const batchRoute = await stageRoute(t, real, 8, batch, tamper);
-    engine.routes.push({ pr: n, front, stage: 8, stamped: batch.batchRoute ?? null, read: batchRoute });
-    const claimAssist = e.claimAssist ?? { async joinQueue({ pr }) { if (!e.queue.includes(pr)) e.queue.push(pr); return { ok: true, joined: true }; },
-      async extendLease() { return { ok: true, extended: false, reason: null }; } };
-    const p = await stage8(t, e, b, { trainLanding: CHAIN3, scans: false, batchRoute, claimAssist, admission: realAdmission(e, { batchRoute }) });
-    engine.stage8.push({ pr: n, front, status: p.status, reason: p.reason ?? null });
-    back();
-    if (p.status === 'SETTLED') return ok;
-    // bc982192 parked-front (FABLE-parked-front-vs-frontfailed-20261123 §1 item 4): the stage's ending as the real stage 8 reports it: its
-    // reason (none named: TRAIN_SINGLE_GREEN_NOT_PROVEN), and the code the resident's own map gives that outcome
-    // (stage-fact.mjs#outcomeFailureCode), never one written here (TRAIN_BATCH_CHANGED stays TRAIN_BATCH_CHANGED). queueFacts: also the
-    // stage's scheduling facts (publisher.mjs: the claim's place in the merge queue), so a claim first in the queue owes stage 10 at once
-    // (frontOpenOwed; E9). Off for E1-E8 as they were written.
-    const outcome = { status: 'BLOCKED', reason: p.reason ?? 'TRAIN_SINGLE_GREEN_NOT_PROVEN', sideEffects: 0, mayHavePublished: false, diagnostic: null, safeToRerun: false,
-      ...(queueFacts && p.scheduling ? { scheduling: p.scheduling } : {}) };
-    return { ok: false, code: outcomeFailureCode(outcome, 8), proof: PROOF, outcome };
-  };
-  const policy = rawPolicy({ contract: POLICY_CONTRACT_V8, ...(e.profile ? { node: e.profile, nodeProfileSha256: nodeProfileSha256(e.profile) } : {}),
-    train: { enabled: 'on', nonFrontRuns: true, maintenanceEveryMs: 10 * 60_000, maintenanceMaxPerDay: 200,
-    ...TRAIN_DEFAULTS, sweep: 'audit', landing: 'push', batchMax: 3 } });
-  const board = new StatusBoard({ clock: e.statusClock ?? (() => e.now) });
-  f = await executorFixture(t, { now: e.now, engine, companion, status: board, policy, root: nodeRoot });
-  if (!e.runRoleProbe) f.exec.trainTakeoverDone = true;
-  await f.exec.trainRecover();
-  // companion-main.mjs: the poller's landing port reads the status file the executor writes (out.sees: the status as the poller read it
-  // earlier, when that reading is not the board of now; E10b). Every trigger it writes is counted (out.triggers).
-  const status = () => parseStatus(Buffer.from(JSON.stringify(board.snapshot())));
-  const out = { engine, real, board, status, sees: null, triggers: [] };
-  const poller = new Poller({ repo: REPO, ghExe: 'gh', run: pollerRun(e), clock: () => f.clock(),
-    writeTrigger: async v => { out.triggers.push(v); await f.drop(Buffer.from(JSON.stringify(v))); },
-    landing: async () => pollerLandingOf(out.sees ?? status()) });
-  // origin/main's poller (no landing port) over the same world, for comparison
-  const plain = new Poller({ repo: REPO, ghExe: 'gh', run: pollerRun(e), clock: () => f.clock(), writeTrigger: async () => { throw new Error('origin/main proposes nothing here'); } });
-  // A restart of the service (E10a): a new executor over the same state directory (ledger, queue, inbox, receipts from disk); nothing of the
-  // old process's memory (its trainLast) survives. The status file stays as the old process left it until the new one writes.
-  const restart = async () => {
-    f = await executorFixture(t, { now: f.clock(), engine, companion, status: board, policy, root: f.root });
-    f.exec.trainTakeoverDone = true;
-    await f.exec.trainRecover();
-    out.f = f;
-  };
-  return Object.assign(out, { f, poller, plain, restart });
-}
-const rowsOf = f => [...f.queue.data.rows].map(r => ({ pr: r.pr, state: r.state, headSha: r.current?.headSha ?? null, baseSha: r.current?.baseSha ?? null, batchRoute: r.current?.batchRoute ?? null }));
-const passOf = p => p.lastPass.pulls.map(x => [x.pr, x.eligible, x.hint, x.behindBy]);
+// ---- bc982192 (C3 rework, plan 戊) ----
+// 已删：residentOver/fakeEngine/fakeCompanion/executorFixture 与 stageRoute 这一整套“常驻执行器夹在 poller 与 stage 之间”的
+// 驱动（ResidentExecutor、WindowsEngine#derive/stageArgs、pollerLandingOf、admission-rerun 的补跑车道）都随 PR-A 删除；
+// 依赖它的 E3/E8/E9/E10a/E10b、parked-front T2/T3、burned passenger、N1/N2（push 端到端）用例一并删除。
+// 只走 Source 侧、不需要常驻的 parked-front T1/T1b/T1c、N1/N2（stage 10 一侧）与叠批块用例保留在下方。
 
-// E1 (H2) and E2: installed landing push; stage 10's own reading is not push, nothing was read, the status cannot be read, or a scan is still
-// required from this App (or appScans not read: a Source before R3, neither the top-level appScans of §82 item 5 nor rules.appScans): no stamp anywhere, the poller proposes nothing and says merge-main for
-// every head behind main, exactly as origin/main's poller (no landing port) on the same world; no row, no batch, only stage 10 runs.
-for (const scene of [
-  { name: 'E1 route github-merge (today\'s rules)', rules: 'today' },
-  { name: 'E1 route park (kooyumi-train-landed, the App cannot bypass main)', rules: 'push', prepare: e => { e.W.rulesets.set(MAIN_RS, { id: MAIN_RS, currentUserCanBypass: 'never' }); } },
-  { name: 'E1 no route read yet (no stage 10)', rules: 'push', appScans: [], noStage10: true },
-  { name: 'E1 the status cannot be read', rules: 'push', appScans: [], unreadable: true },
-  { name: 'E2 route push, all three scans from this App', rules: 'push' },
-  { name: 'E2 route push, gitleaks still from this App', rules: 'push', appScans: ['gitleaks'] },
-  { name: 'E2 route push, appScans not read (a Source before R3)', rules: 'push', appScans: [], facts: ({ appScans: _top, ...x }) => (x.rules ? { ...x, rules: Object.fromEntries(Object.entries(x.rules).filter(([k]) => k !== 'appScans')) } : x) },
-]) test(`bc982192 ${scene.name}: installed push -> no stamp, no proposal, merge-main, as origin/main`, async t => {
-  const prs = [1401, 1402, 1403];
-  const e = await world(t, { prs, behind: 2, rules: scene.rules, queued: false, admitted: false, ...(scene.appScans ? { appScans: scene.appScans } : {}) });
-  scene.prepare?.(e);
-  const r = await residentOver(t, e, { facts: scene.facts ?? null });
-  if (scene.unreadable) r.board.snapshot = () => { throw new Error('status unreadable'); };
-  for (let i = 0; i < 4; i++) {
-    if (!scene.noStage10) await r.f.exec.tick();
-    await r.poller.pass(); await r.plain.pass();
-    assert.deepEqual(passOf(r.poller), passOf(r.plain), `pass ${i}`);
-    assert.deepEqual(passOf(r.poller), prs.map(pr => [pr, false, 'merge-main', 2]), `pass ${i}`);
-    if (!scene.noStage10) await r.f.exec.tick();
-    r.f.advance(10 * 60_000);
-  }
-  if (!scene.noStage10) {
-    assert.ok(r.engine.trainRuns.length > 0, 'stage 10 ran');
-    assert.equal(r.f.exec.batchRoute(), scene.unreadable ? 'push' : null, JSON.stringify(r.f.exec.trainLast));
-  }
-  if (!scene.unreadable) assert.equal(Object.hasOwn(r.f.exec.trainStatus(), 'batchRoute'), false);
-  assert.deepEqual(rowsOf(r.f), []);
-  assert.deepEqual(r.engine.calls.filter(c => c[0] !== 'stage' || c[1] !== 10), [], 'nothing but stage 10');
-  assert.deepEqual(e.W.pushes, []);
-});
 
-// E3 (the target scene, end to end): route push and no scan required from this App; three PRs each two commits behind main, nobody in the
-// merge queue, no admission yet; main moves once more on its own meanwhile. Nobody merges main into any PR; all three land, each front
-// batch in one push. FABLE-keep-train-replan §3.4 (main 072814270): with the train idle, stage 10 runs right after a head's admission,
-// before the next PR's ordinary batch, so the front batch is not held back to group the three.
-test('bc982192 E3: route push, appScans [] -> stamped at birth -> stage 1 on the merge base -> no scan stage -> stage 8 joins -> the front batches land, one push each, within 30 minutes', async t => {
-  const prs = [1411, 1412, 1413];
-  const e = await world(t, { prs, behind: 2, queued: false, admitted: false, appScans: [] });
-  const r = await residentOver(t, e);
-  const { f, engine } = r;
-  const start = f.clock(), T0 = e.W.T0, heads = prs.map(e.head);
-  let moved = null;
-  const landed = () => prs.every(pr => e.W.pulls.get(pr).merged);
-  for (let i = 0; i < 40 && !landed(); i++) {
-    await r.poller.pass();
-    await f.exec.tick();
-    // main moves once more on its own after the first stage 8 (another writer)
-    if (!moved && engine.stage8.length > 0) {
-      moved = h('E3-other');
-      e.W.commits.set(moved, { sha: moved, tree: h('tree:E3-other'), parents: [e.main()] }); e.W.content.set(moved, new Set([...e.W.content.get(e.main()), 'other']));
-      e.W.refs.set('heads/main', moved);
-    }
-    f.advance(60_000);
-  }
-  const diag = JSON.stringify({ rows: rowsOf(f), stages: engine.stages, stage1: engine.stage1, stage8: engine.stage8, routes: engine.routes,
-    ten: engine.trainRuns.map(x => [x.decision, x.landing?.route ?? null, x.landing?.missing ?? null, x.rules?.appScans ?? null, x.openFrontBatch?.pr ?? null]) });
-  assert.ok(landed(), diag);
-  assert.ok(moved, 'main moved during the run');
-  // one push per front batch, on main past the move; main only fast-forwarded; no head changed (nobody merged main into a PR)
-  assert.equal(e.W.pushes.length, new Set(prs.map(pr => e.W.pulls.get(pr).mergeSha)).size, diag);
-  assert.ok(e.W.ancestor(moved, e.main()), 'landed on main past the move');
-  assert.deepEqual(prs.map(e.head), heads);
-  assert.ok(f.clock() - start <= 30 * 60_000, `landed after ${(f.clock() - start) / 60_000} minutes`);
-  // the stamp: every ordinary batch was born push, on the merge base T0, and its descriptor says on-main
-  const ordinary = [...engine.subjects.entries()].filter(([, s]) => !Object.hasOwn(s, 'testSha'));
-  assert.deepEqual(ordinary.map(([, s]) => s.pr).sort(), prs, diag);
-  for (const [key, s] of ordinary) {
-    assert.deepEqual([s.baseSha, s.batchRoute], [T0, 'push'], JSON.stringify(s));
-    assert.equal(engine.descriptors.get(key).baseRule, 'on-main');
-  }
-  // stage 1 read the route from its file and admitted each head on T0; the front's stage 1 too (its merge slot read as on main's tip)
-  assert.ok(engine.routes.every(x => x.stamped === 'push' && x.read === 'push'), diag);
-  assert.deepEqual(engine.stage1.filter(x => !x.front).map(x => [x.pr, x.status]).sort((a, b) => a[0] - b[0]), prs.map(pr => [pr, 'ADMITTED']), diag);
-  const front1 = engine.stage1.filter(x => x.front);
-  assert.ok(front1.length >= 1 && front1.every(x => x.status === 'ADMITTED' && x.slot !== 'not_needed'), diag);
-  // R3: no scan stage ran for any batch; the receipt says why
-  assert.deepEqual(engine.stages.filter(s => s.stage >= 2 && s.stage <= 7), [], diag);
-  assert.ok((await f.receipts.latest(['scans-not-app-required'], 10)).length > 0);
-  // stage 8 of each ordinary batch joined the queue and never ended on the moved base; the front's stage 8 landed
-  assert.ok(engine.stage8.every(x => x.reason !== 'RESIDENT_BASE_MOVED' && x.reason !== 'full_admission_subject_changed'), diag);
-  assert.ok(engine.stage8.some(x => x.front && x.status === 'SETTLED'), diag);
-  // stage 10 opened front batches that hold the three PRs, each PR in exactly one
-  const opened = engine.trainRuns.filter(x => x.openFrontBatch).flatMap(x => x.openFrontBatch.members?.map(m => m.pr) ?? [x.openFrontBatch.pr]);
-  assert.deepEqual(opened.sort((a, b) => a - b), prs, diag);
-});
+// (residentOver 的余下主体与 E1/E2/E3 用例：仍以 Poller + ResidentExecutor + WindowsEngine 驱动，随 PR-A 删除。)
 
-// E6 (a broken channel is the strict rule): a batch stamped push whose stage file is missing, too long, names an unknown route or is not
-// the exact bytes: stage 1 refuses the head behind main (full_admission_subject_changed); stage 8 never relaxes either (the real admission:
-// full_admission_subject_changed; an admission that does not look at the base: RESIDENT_BASE_MOVED); a front job's merge slot is not taken
-// as on main's tip.
-const rewrite = text => async dir => { await fs.rm(path.join(dir, STAGE_BATCH_ROUTE_FILE)); if (text !== null) await fs.writeFile(path.join(dir, STAGE_BATCH_ROUTE_FILE), text); };
-for (const [name, tamper] of [
-  ['missing', rewrite(null)],
-  ['too long', rewrite(`${stageBatchRouteText('push')}${' '.repeat(300)}`)],
-  ['an unknown route', rewrite(stageBatchRouteText('push').replace('push', 'github-merge'))],
-  ['not the exact bytes', rewrite(`${stageBatchRouteText('push')}\n`)],
-]) test(`bc982192 E6: a batch stamped push whose batch-route.json is ${name} -> stage 1 full_admission_subject_changed, stage 8 never relaxes, frontSlot not transformed`, async t => {
-  const e = await world(t, { prs: [1421], behind: 2, queued: false, admitted: false, appScans: [] });
-  const { engine: real } = await residentEngine(t);
-  const stamped = { batchRoute: 'push' };
-  const T0 = e.W.T0, H1 = e.head(1421), M = e.main();
-  const route = n => stageRoute(t, real, n, stamped, (_, dir) => tamper(dir));
-  assert.equal(await stageRoute(t, real, 1, stamped), 'push', 'untouched it reads push');
-  const r1 = await route(1);
-  assert.equal(r1, null);
-  const job = batchJobsV2({ repo: REPO, pr: 1421, headSha: H1, baseSha: T0, testSha: H1, sourceManifestSha256: SOURCE, createdAt: iso(e.now), attempt: 1 })['control-admission'];
-  const one = await realAdmission(e, { batchRoute: r1 }).evaluatePr(job, await e.gh.readChangedPaths(job));
-  assert.deepEqual([one.status, one.reason], ['BLOCKED', 'full_admission_subject_changed'], JSON.stringify(one));
-  // stage 8, the publisher's own gate (publisher.mjs, RESIDENT_BASE_MOVED): an admission that admits the head and reads main's tip as the
-  // slot's tip; not in the queue, so the queue-head path does not answer first. The route read: main past the base ends nothing.
-  const b = { pr: 1421, headSha: H1, baseSha: T0, testSha: H1, attempt: 1 };
-  const r8 = await route(8);
-  assert.equal(r8, null);
-  const tipAdmission = { async evaluatePr(job, packet, options) {
-    const claim = { claimId: e.claimFor(job.pr), fence: 3, epoch: 1, expiresAt: iso(e.now + 3_600_000) };
-    options?.scheduling?.({ mergeQueue: { entered: false, state: null, position: null }, claimExpiresAt: claim.expiresAt });
-    const { observationSha256, ...base } = admittedFacts(job, claim, packet, { domain: 'fixture', mergeQueueHead: false, batchClaim: options?.batchClaim, observedAt: e.now, slotUntil: e.now + 600_000 });
-    const facts = { ...base, mergeSlot: { ...base.mergeSlot, tip: e.main() } };
-    return { ...facts, observationSha256: digest(facts) };
-  } };
-  const q = await stage8(t, e, b, { batchRoute: r8, scans: false, admission: tipAdmission });
-  assert.deepEqual([q.status, q.reason], ['BLOCKED', 'RESIDENT_BASE_MOVED'], JSON.stringify(q));
-  const qp = await stage8(t, e, b, { batchRoute: 'push', scans: false, admission: tipAdmission });
-  assert.notEqual(qp.reason, 'RESIDENT_BASE_MOVED', JSON.stringify(qp));
-  // the real admission at stage 8 (the queue head now): it refuses the moved base itself
-  e.queue.push(1421);
-  const p = await stage8(t, e, b, { batchRoute: r8, scans: false, admission: realAdmission(e, { batchRoute: r8 }) });
-  assert.deepEqual([p.status, p.reason], ['BLOCKED', 'full_admission_subject_changed'], JSON.stringify(p));
-  // the front job (S = merge(main, H)): its merge slot as the evaluator answered it (not_needed), never taken as on main's tip
-  const S = e.W.merge(M, H1);
-  const fjob = batchJobsV2({ repo: REPO, pr: 1421, headSha: H1, baseSha: M, testSha: S, sourceManifestSha256: SOURCE, createdAt: iso(e.now), attempt: 1 })['control-admission'];
-  const fr = await realAdmission(e, { batchRoute: await route(1) }).evaluatePr(fjob, await e.gh.readChangedPaths(fjob));
-  const fp = await realAdmission(e, { batchRoute: 'push' }).evaluatePr(fjob, await e.gh.readChangedPaths(fjob));
-  assert.equal(fr.mergeSlot?.state, 'not_needed', JSON.stringify(fr));
-  assert.notEqual(fp.mergeSlot?.state, 'not_needed', 'with the route read, the front slot is on main\'s tip');
-});
 
-// E8 (the route changes after the batch is born): the rows were stamped push; then main's rules go back to today's (route park, 块 C).
-// Stage 1 of a stamped batch still admits it on its merge base (the stamp is the birth's), but nothing lands: stage 10 opens no front batch
-// for a head behind main, no stage 8 writes main, and the next poll says merge-main again.
-test('bc982192 E8: stamped push at birth, then the route turns park -> stage 1 still admits, nothing lands, the poller says merge-main', async t => {
-  const prs = [1431, 1432];
-  const e = await world(t, { prs, behind: 2, queued: false, admitted: false, appScans: [] });
-  const r = await residentOver(t, e);
-  const { f, engine } = r;
-  for (let i = 0; i < 6 && rowsOf(f).length < prs.length; i++) { await r.poller.pass(); await f.exec.tick(); f.advance(60_000); }
-  assert.deepEqual(rowsOf(f).map(x => [x.pr, x.batchRoute]), prs.map(pr => [pr, 'push']), JSON.stringify(rowsOf(f)));
-  e.W.setRules('today');
-  const T = e.main();
-  for (let i = 0; i < 30; i++) { await r.poller.pass(); await f.exec.tick(); f.advance(60_000); }
-  const diag = JSON.stringify({ rows: rowsOf(f), stage1: engine.stage1, stage8: engine.stage8, ten: engine.trainRuns.map(x => [x.decision, x.landing?.route ?? null, x.openFrontBatch?.pr ?? null]) });
-  assert.ok(engine.stage1.filter(x => !x.front).length >= 1 && engine.stage1.filter(x => !x.front).every(x => x.status === 'ADMITTED'), diag);
-  assert.equal(engine.trainRuns.at(-1).landing?.route, 'park', diag);
-  assert.equal(f.exec.batchRoute(), null);
-  assert.deepEqual(e.W.pushes, [], diag);
-  assert.equal(e.main(), T);
-  assert.ok(prs.every(pr => !e.W.pulls.get(pr).merged));
-  assert.ok(engine.trainRuns.slice(-5).every(x => !x.openFrontBatch), diag);
-  assert.deepEqual(passOf(r.poller), prs.map(pr => [pr, false, 'merge-main', 2]));
-});
+// 已删：E6（batch-route.json 坏字节）、E8（出生后改路由）与 flakyRules/restampedOf/terminalCodes/diagOf 这些常驻侧检查，
+// 都经 residentEngine/stageRoute/residentOver 的 WindowsEngine 与 ResidentExecutor 驱动；随 PR-A 删除。
 
-// ---- bc982192 C3 rework 2 (FABLE-c3-b1b2-20261122): what a batch does when a reading is missing ----
-// The rules read (GET /rules/branches/main) fails while e.rulesFail is set (a 502, as the network gives it): true, every read (stage 10
-// and stage 8); 'ten', stage 10's reads only.
-function flakyRules(e) {
-  const read = e.gh.readBranchRules;
-  e.rulesFail = false;
-  e.gh.readBranchRules = async (...a) => { if (e.rulesFail === true || (e.rulesFail === 'ten' && e.inTen)) throw Object.assign(new Error('github_http_502'), { code: 'github_http_502' }); return read(...a); };
-}
-const restampedOf = async f => (await f.receipts.latest(['batch-route-restamped'], 50)).map(x => x.value.body);
-const terminalCodes = async f => (await f.receipts.latest(['stage-terminal'], 500)).map(x => x.value.body?.failureCode).filter(Boolean);
-const diagOf = async r => JSON.stringify({ rows: rowsOf(r.f), stages: r.engine.stages.filter(s => s.stage !== 10), bundles: r.engine.bundles, refused: r.engine.refused,
-  stage1: r.engine.stage1, stage8: r.engine.stage8, triggers: r.triggers.map(g => [g.pr, g.baseSha]), restamped: (await restampedOf(r.f)).length,
-  ten: r.engine.trainRuns.map((x, i) => [r.engine.trainAt[i], x.decision, x.landing?.route ?? null, x.rules?.appScans ?? null, x.openFrontBatch?.pr ?? null]) });
 
-// E9 (B1): the batches are stamped push at birth; after the first one landed, one stage 10 cannot read main's rules (the real
-// runTrain: its summary carries no appScans), and the later stamped batches plan before stage 10 reads them again. Their scan plan comes
-// from the stamp, never from that reading: no stage 2-7, no REFS_MAIN_BASE_CHANGED; once the rules are read again all three land.
-test('bc982192 E9 (B1): stamped push, one stage 10 reads no rules before the later batches plan -> still no scan stage, never REFS_MAIN_BASE_CHANGED, all three land', async t => {
-  const prs = [1441, 1442, 1443];
-  const e = await world(t, { prs, behind: 2, queued: false, admitted: false, appScans: [] });
-  flakyRules(e);
-  const r = await residentOver(t, e, { queueFacts: true });
-  const { engine } = r;
-  const start = r.f.clock(), heads = prs.map(e.head);
-  const landed = () => prs.every(pr => e.W.pulls.get(pr).merged);
-  let failedAt = null, mark = null;
-  const ticks = [];
-  for (let i = 0; i < 60 && !landed(); i++) {
-    await r.poller.pass();
-    const x = await r.f.exec.tick();
-    ticks.push([(r.f.clock() - start) / 60_000, x?.state ?? null, x?.reason ?? x?.failureCode ?? null]);
-    // the first batch landed: the next stage 10 (the one that adopts the next front) reads no rules, and the next batch plans in that tick
-    if (mark === null && engine.stage8.some(x => x.front && x.status === 'SETTLED')) { e.rulesFail = 'ten'; mark = engine.trainRuns.length; }
-    else if (e.rulesFail && engine.trainRuns.length > mark) { e.rulesFail = false; failedAt = engine.trainAt[mark]; }
-    r.f.advance(60_000);
-  }
-  const diag = `${await diagOf(r)} ticks ${JSON.stringify(ticks)}`;
-  // the scene happened: a stage 10 that read no rules (no appScans), and a stamped batch planned after it, before the next stage 10
-  assert.ok(failedAt !== null, diag);
-  assert.equal(engine.trainRuns[mark].rules?.appScans ?? null, null, diag);
-  const next = engine.trainAt[mark + 1] ?? Infinity;
-  assert.ok(engine.stages.some(s => s.stage === 1 && !s.front && s.at >= failedAt && s.at < next), `a stamped batch planned on the summary without appScans: ${diag}`);
-  // B1: the plan came from the stamp
-  assert.deepEqual(engine.stages.filter(s => s.stage >= 2 && s.stage <= 7), [], diag);
-  assert.deepEqual(engine.refused, [], diag);
-  assert.ok(!(await terminalCodes(r.f)).includes('REFS_MAIN_BASE_CHANGED'), diag);
-  const notRequired = (await r.f.receipts.latest(['scans-not-app-required'], 50)).map(x => x.value.body?.pr);
-  assert.ok(prs.every(pr => notRequired.includes(pr)), diag);
-  // and the target scene still holds: all three land, nobody merged main into a PR, no new commit
-  assert.ok(landed(), diag);
-  assert.deepEqual(prs.map(e.head), heads);
-  assert.ok(r.f.clock() - start <= 60 * 60_000, `landed after ${(r.f.clock() - start) / 60_000} minutes`);
-});
+// 已删：E9/E10a/E10b（常驻在两次 stage 10 之间重打 batchRoute 的补丁）都经 residentOver 的 ResidentExecutor 驱动，
+// 随 PR-A 删除；Source 侧的 stamp 与重打回执不再由常驻产生。
 
-// E10a (B2, a restart): the status file says train.batchRoute push (the old process); the new executor has no stage 10 reading yet. The
-// poller proposes each head on its merge base from that file; the new executor's first intake stamps nothing, the bundle stops the rows
-// (RESIDENT_BASE_MOVED, zero side effects). Once stage 10 reads push the executor stamps them itself and queues them again (one receipt
-// each); they land. The poller wrote one trigger per head; no head changed.
-test('bc982192 E10a (B2, restart): status push, new executor without a reading -> no stamp, bundle stops the rows -> stage 10 reads push -> restamped once each -> land within 30 minutes', async t => {
-  const prs = [1451, 1452];
-  const e = await world(t, { prs, behind: 2, queued: false, admitted: false, appScans: [] });
-  const r = await residentOver(t, e);
-  for (let i = 0; i < 4 && r.f.exec.batchRoute() !== 'push'; i++) { await r.f.exec.tick(); r.f.advance(60_000); }
-  assert.equal(pollerLandingOf(r.status()), 'push', 'the old process wrote push');
-  await r.restart();
-  assert.equal(r.f.exec.batchRoute(), null, 'the new process has no stage 10 reading');
-  const start = r.f.clock(), T0 = e.W.T0, heads = prs.map(e.head);
-  await r.poller.pass();
-  assert.deepEqual(r.triggers.map(g => [g.pr, g.baseSha]).sort((a, b) => a[0] - b[0]), prs.map(pr => [pr, T0]), 'proposed on the merge base from the old status');
-  await r.f.exec.tick();
-  assert.deepEqual(rowsOf(r.f).map(x => [x.pr, x.state, x.batchRoute]), prs.map(pr => [pr, 'STOPPED', null]), await diagOf(r));
-  assert.ok(prs.every(pr => r.f.queue.row(pr).reason === 'RESIDENT_BASE_MOVED'));
-  assert.deepEqual(r.engine.stages.filter(s => s.stage !== 10), [], 'nothing ran past the bundle');
-  const landed = () => prs.every(pr => e.W.pulls.get(pr).merged);
-  for (let i = 0; i < 40 && !landed(); i++) { await r.poller.pass(); await r.f.exec.tick(); r.f.advance(60_000); }
-  const diag = await diagOf(r);
-  assert.ok(landed(), diag);
-  const restamped = await restampedOf(r.f);
-  assert.deepEqual(restamped.map(x => [x.pr, x.headSha, x.baseSha]).sort((a, b) => a[0] - b[0]), prs.map(pr => [pr, e.head(pr), T0]), diag);
-  assert.equal(r.triggers.length, prs.length, `one trigger per head: ${diag}`);
-  assert.deepEqual(prs.map(e.head), heads, 'nobody merged main into a PR');
-  // one push per front batch (FABLE-keep-train-replan §3.4: the idle train does not hold a front batch back to group both)
-  assert.equal(e.W.pushes.length, new Set(prs.map(pr => e.W.pulls.get(pr).mergeSha)).size, diag);
-  assert.ok(r.f.clock() - start <= 30 * 60_000, `landed after ${(r.f.clock() - start) / 60_000} minutes`);
-});
-
-// E10b (B2, a jitter): the executor is push and the poller read that; then one stage 10 cannot read main's rules (route park) before the
-// triggers are taken in; the next stage 10 reads push again. As E10a: one restamp receipt per row, landed, one trigger per head.
-test('bc982192 E10b (B2, jitter): the poller read push, one stage 10 reads no rules before the intake -> no stamp, stopped -> restamped once -> lands', async t => {
-  const prs = [1461];
-  const e = await world(t, { prs, behind: 2, queued: false, admitted: false, appScans: [] });
-  flakyRules(e);
-  const r = await residentOver(t, e);
-  for (let i = 0; i < 4 && r.f.exec.batchRoute() !== 'push'; i++) { await r.f.exec.tick(); r.f.advance(60_000); }
-  assert.equal(r.f.exec.batchRoute(), 'push');
-  r.sees = r.status(); // what the poller read
-  e.rulesFail = true;
-  const runs = r.engine.trainRuns.length;
-  for (let i = 0; i < 15 && r.engine.trainRuns.length === runs; i++) { r.f.advance(60_000); await r.f.exec.tick(); }
-  e.rulesFail = false;
-  assert.equal(r.engine.trainRuns.length, runs + 1, 'one stage 10 that read no rules');
-  assert.equal(r.f.exec.batchRoute(), null);
-  await r.poller.pass();
-  r.sees = null;
-  assert.deepEqual(r.triggers.map(g => [g.pr, g.baseSha]), [[1461, e.W.T0]]);
-  const start = r.f.clock();
-  await r.f.exec.tick();
-  assert.deepEqual(rowsOf(r.f).map(x => [x.pr, x.state, x.batchRoute]), [[1461, 'STOPPED', null]], await diagOf(r));
-  const landed = () => e.W.pulls.get(1461).merged;
-  for (let i = 0; i < 40 && !landed(); i++) { await r.poller.pass(); await r.f.exec.tick(); r.f.advance(60_000); }
-  const diag = await diagOf(r);
-  assert.ok(landed(), diag);
-  assert.equal((await restampedOf(r.f)).length, 1, diag);
-  assert.equal(r.triggers.length, 1, diag);
-  assert.ok(r.f.clock() - start <= 30 * 60_000, `landed after ${(r.f.clock() - start) / 60_000} minutes`);
-});
 
 // ---- Task 04f9b91b (Fable s7-landing-gaps 11-22): S7, #292 and the scaffold ruleset both on main ----
 // Pushing main must pass every ruleset on main (改动 1). A guard ruleset (deletion and non_fast_forward only) a fast-forward passes; every
@@ -2473,135 +1640,9 @@ for (const [kind, call] of [['draft', 'yield'], ['closed', 'return'], ['merged',
 // (1481) opens alone (the others have not run their own batches yet) and lands; then 1482 opens with 1483 riding. One front batch per
 // head (before the fix the batch of two was opened again every round), all three land in two pushes, and after no tick does the row
 // run an S other than the one stage 10 last opened for that PR.
-test('parked-front T2: checks on S pending 25 minutes -> one OPEN_FRONT_BATCH per head, all three land, the row never runs a replaced S', async t => {
-  const prs = [1481, 1482, 1483];
-  const e = await world(t, { prs, behind: 2, queued: false, admitted: false, appScans: [] });
-  const pointed = new Map(), point = e.port.pointRef;
-  e.port.pointRef = async (ref, s) => { if (ref === 'heads/clued-train/staging' && !pointed.has(s)) pointed.set(s, e.now); return point(ref, s); };
-  const read = e.gh.readChecks;
-  e.gh.readChecks = async s => {
-    const r = await read(s);
-    if (!pointed.has(s) || e.now - pointed.get(s) >= 25 * 60_000) return r;
-    return { ...r, checks: r.checks.map(c => (c.app?.id === ACTIONS ? { ...c, status: 'in_progress', conclusion: null, completed_at: null } : c)) };
-  };
-  const r = await residentOver(t, e);
-  const { f, engine } = r;
-  const start = f.clock(), heads = prs.map(e.head);
-  const landed = () => prs.every(pr => e.W.pulls.get(pr).merged);
-  const lastOpen = pr => engine.trainRuns.map(x => x.openFrontBatch).filter(o => o?.pr === pr).at(-1) ?? null;
-  const stale = [];
-  for (let i = 0; i < 90 && !landed(); i++) {
-    await r.poller.pass();
-    await f.exec.tick();
-    for (const row of f.queue.data.rows) {
-      const run = row.running, o = run && Object.hasOwn(run, 'testSha') ? lastOpen(row.pr) : null;
-      if (o && o.testSha !== run.testSha) stale.push([(f.clock() - start) / 60_000, row.pr, run.testSha.slice(0, 7), o.testSha.slice(0, 7)]);
-    }
-    f.advance(60_000);
-  }
-  const opens = engine.trainRuns.filter(x => x.openFrontBatch).map(x => [x.openFrontBatch.pr, x.openFrontBatch.testSha.slice(0, 7), (x.openFrontBatch.members ?? []).length]);
-  const diag = `${await diagOf(r)} opens ${JSON.stringify(opens)} stale ${JSON.stringify(stale.slice(0, 5))}`;
-  assert.ok(engine.stage8.some(x => x.front && x.reason === 'TRAIN_LANDING_CHECKS_PENDING'), `the front batch rested at B on pending checks: ${diag}`);
-  assert.ok(opens.some(o => o[2] === 2), `a batch of two opened: ${diag}`);
-  assert.deepEqual(opens.map(o => o[0]), [...new Set(opens.map(o => o[0]))], `one front batch per head: ${diag}`);
-  assert.deepEqual(stale, [], diag);
-  assert.ok(landed(), diag);
-  assert.equal(e.W.pushes.length, opens.length, diag);
-  assert.deepEqual(prs.map(e.head), heads);
-  assert.ok(f.clock() - start <= 90 * 60_000, `landed after ${(f.clock() - start) / 60_000} minutes`);
-});
+// 已删：parked-front T2/T3 与 burned passenger 都经 residentOver（ResidentExecutor + fakeEngine + Poller）跑端到端，
+// 随 PR-A 删除；同一 stage 10 决策在 T1/T1b/T1c 与 N1/N2（stage 10 一侧）里仍以 Source 侧真实现覆盖。
 
-// T3 (end to end, §1 item 5): checks on every new S pending 25 minutes, as in T2, so 1492's front batch carries 1493. 1493 leaves the
-// merge queue while that batch of two is at stage 8 (it rejoins right after): the real stage 8 ends the batch TRAIN_BATCH_CHANGED, the
-// resident's afterBatch reports that end (frontFailed false: not the PR's failure), and the next stage 10 opens a new front batch for
-// the same head in that round: the first half, 1492 alone (FABLE-train-property-decisions-20261124 §6: a batch of several that ended is
-// bisected; before, the same two were opened again). 1492 lands, then 1493 on its own; no touch failed. Its teeth (mutation): without the
-// resident's report the second open of 1492 never comes (1, not 2).
-test('parked-front T3: a front batch ended TRAIN_BATCH_CHANGED is reported (frontFailed false) and the next stage 10 opens its first half; all three land', async t => {
-  const prs = [1491, 1492, 1493];
-  const e = await world(t, { prs, behind: 2, queued: false, admitted: false, appScans: [] });
-  const pointed = new Map(), point = e.port.pointRef;
-  e.port.pointRef = async (ref, s) => { if (ref === 'heads/clued-train/staging' && !pointed.has(s)) pointed.set(s, e.now); return point(ref, s); };
-  const read = e.gh.readChecks;
-  e.gh.readChecks = async s => {
-    const r = await read(s);
-    if (!pointed.has(s) || e.now - pointed.get(s) >= 25 * 60_000) return r;
-    return { ...r, checks: r.checks.map(c => (c.app?.id === ACTIONS ? { ...c, status: 'in_progress', conclusion: null, completed_at: null } : c)) };
-  };
-  const r = await residentOver(t, e);
-  const { f, engine } = r;
-  const inputs = [], ten = engine.runTrainStage, stage = engine.runStage;
-  engine.runTrainStage = async (mode, input) => { inputs.push(input); return ten(mode, input); };
-  let changed = false;
-  engine.runStage = async (batch, s) => {
-    const subject = engine.subjects.get(batch.key);
-    const members = Object.hasOwn(subject ?? {}, 'testSha') ? f.exec.frontBindings.get(`${subject.pr}:${subject.testSha}`)?.members ?? [] : [];
-    if (s.number !== 8 || changed || !members.some(m => m.pr === 1493) || !e.queue.includes(1493)) return stage(batch, s);
-    changed = true;
-    e.queue.splice(e.queue.indexOf(1493), 1);
-    try { return await stage(batch, s); } finally { e.queue.push(1493); }
-  };
-  const start = f.clock(), landed = () => prs.every(pr => e.W.pulls.get(pr).merged);
-  for (let i = 0; i < 150 && !landed(); i++) {
-    await r.poller.pass();
-    await f.exec.tick();
-    f.advance(60_000);
-  }
-  const opens = engine.trainRuns.map((x, i) => [i, x.openFrontBatch?.pr ?? null, x.openFrontBatch?.testSha ?? null, (x.openFrontBatch?.members ?? []).map(m => m.pr)]).filter(x => x[1] !== null);
-  const reports = inputs.map((x, i) => [i, x.frontPr ?? null, x.frontTestSha ?? null, x.frontCode ?? null, x.frontFailed ?? null]).filter(x => x[1] !== null);
-  const diag = `${await diagOf(r)} opens ${JSON.stringify(opens)} reports ${JSON.stringify(reports)}`;
-  assert.ok(changed, diag);
-  assert.ok(engine.stage8.some(x => x.front && x.reason === 'TRAIN_BATCH_CHANGED'), diag);
-  const of1492 = opens.filter(o => o[1] === 1492);
-  assert.equal(of1492.length, 2, diag);
-  const [[, pr, s1, m1], [at2, , s2, m2]] = of1492;
-  assert.notEqual(s2, s1, diag);
-  assert.ok(m1.includes(1493), `the first batch carried 1493: ${diag}`);
-  assert.ok(!m2.includes(1493), `the second is the first half, 1492 alone: ${diag}`);
-  assert.ok(reports.some(x => x[0] === at2 && x[1] === pr && x[2] === s1 && x[3] === 'TRAIN_BATCH_CHANGED' && x[4] === false), `the second open is the round that read the report: ${diag}`);
-  assert.ok(landed(), diag);
-  assert.notEqual(e.W.pulls.get(1492).mergeSha, e.W.pulls.get(1493).mergeSha, `1492 alone, then 1493 on its own: ${diag}`);
-  assert.deepEqual(e.failed, [], diag);
-  assert.ok(f.clock() - start <= 120 * 60_000, `landed after ${(f.clock() - start) / 60_000} minutes`);
-});
-
-// Burned passenger (修复前必红; D:/w/tmp/FABLE-train-property-decisions-20261124.md §6). 1441 lands; then 1442's ordinary batch passes
-// stage 1 and its stage 8 finds its batch-route file gone (once): the real stage 8 answers full_admission_subject_changed, the resident
-// maps it PR_NOT_OPEN_OR_CHANGED and the row stops, before stage 8 ever joined 1442 to the merge queue. 1442 keeps its admission green,
-// its auto-merge and its bound claim, so stage 10 still picks it as 1443's rider, and stage 8 ends every such batch TRAIN_BATCH_CHANGED
-// (a rider not in the queue), reported frontFailed false. Before the fix stage 10 bisected only on frontFailed true: every round opened
-// the same two members under a new S until the node's daily batch budget ran out (DAILY_BATCH_LIMIT, a deferral for every PR). Now a
-// batch of several reported ended is bisected: 1443 alone next, and it lands.
-test('burned passenger: a PR burned after stage 1, before stage 8 queued it, is not 1443\'s rider forever -> 1443 lands within 20 rounds, no DAILY_BATCH_LIMIT', async t => {
-  const prs = [1441, 1442, 1443];
-  const e = await world(t, { prs, behind: 2, queued: false, admitted: false, appScans: [] });
-  let burn = false, burned = false;
-  const tamper = async (number, dir) => { if (number === 8 && burn) { burn = false; await fs.rm(path.join(dir, STAGE_BATCH_ROUTE_FILE)); } };
-  const r = await residentOver(t, e, { queueFacts: true, tamper });
-  const { f, engine } = r;
-  const stage = engine.runStage;
-  engine.runStage = async (batch, s) => {
-    const subject = engine.subjects.get(batch.key), front = Object.hasOwn(subject ?? {}, 'testSha') && subject.testSha !== subject.headSha;
-    if (s.number === 8 && !burned && !front && subject?.pr === 1442 && engine.stage8.some(x => x.front && x.status === 'SETTLED')) burn = burned = true;
-    return stage(batch, s);
-  };
-  const ticks = [];
-  for (let i = 0; i < 20 && !e.W.pulls.get(1443).merged; i++) {
-    await r.poller.pass();
-    const x = await f.exec.tick();
-    ticks.push(`${x?.state ?? null}:${x?.reason ?? x?.failureCode ?? ''}`);
-    f.advance(60_000);
-  }
-  const opens = engine.trainRuns.map(x => x.openFrontBatch).filter(Boolean).map(o => [o.pr, o.testSha.slice(0, 7), (o.members ?? []).map(m => m.pr)]);
-  const diag = `${await diagOf(r)} ticks ${JSON.stringify(ticks)} opens ${JSON.stringify(opens)}`;
-  assert.ok(burned && e.W.pulls.get(1441).merged, diag);
-  assert.ok(engine.stage8.some(x => x.pr === 1442 && !x.front && x.reason === 'full_admission_subject_changed'), `1442 burned at stage 8: ${diag}`);
-  assert.ok(engine.stage8.some(x => x.pr === 1443 && x.front && x.reason === 'TRAIN_BATCH_CHANGED'), `the batch carrying 1442 ended: ${diag}`);
-  assert.ok(!ticks.some(x => x.includes('DAILY_BATCH_LIMIT')), `the node's batch budget burned: ${diag}`);
-  assert.ok(opens.filter(o => o[0] === 1443).length <= 3, `front batches of 1443: ${diag}`);
-  assert.ok(e.W.pulls.get(1443).merged, `1443 landed: ${diag}`);
-  assert.equal(e.W.pulls.get(1442).merged, false, diag);
-});
 
 // ---- bc982192 parked-front v2 rework (D:/w/tmp/FABLE-parked-front-attempt2-number-20261123.md §4 N1, N2) ----
 // The executor reports the end of its automatic attempt 2 of a front batch with front number 2; stage 10 recorded that batch as its own
@@ -2638,79 +1679,9 @@ test('parked-front N2 (stage 10): the front alone reported ended by its automati
 // retry attempt2; attempts.mjs ATTEMPT2_STAGES 0-2) in attempt 1 and again in its automatic attempt 2 (which gets none of its own). Stage
 // 1, not 2: in this world a push-mode front batch runs no stage 2-7 (its scans are GitHub Actions', appScans []). opens / reports: each
 // stage-10 round's openFrontBatch and the frontOutcome its input carried.
-async function attempt2Scene(t, prs, several) {
-  const e = await world(t, { prs, behind: 2, appScans: [] });
-  const r = await residentOver(t, e);
-  const { f, engine } = r;
-  const inputs = [], ten = engine.runTrainStage, stage = engine.runStage;
-  engine.runTrainStage = async (mode, input) => { inputs.push(input); return ten(mode, input); };
-  const trap = { s: null, failed: [] };
-  engine.runStage = async (batch, s) => {
-    const subject = engine.subjects.get(batch.key);
-    const front = Object.hasOwn(subject ?? {}, 'testSha') && subject.testSha !== subject.headSha;
-    const members = front ? f.exec.frontBindings.get(`${subject.pr}:${subject.testSha}`)?.members ?? [] : [];
-    if (s.number === 1 && front && (members.length >= 2) === several && (trap.s ?? subject.testSha) === subject.testSha && trap.failed.length < 2) {
-      trap.s = subject.testSha;
-      trap.failed.push(subject.attempt);
-      engine.stages.push({ pr: subject.pr, front, stage: 1, at: f.clock(), trapped: true });
-      return { ok: false, code: 'BRIDGE_TRANSPORT_TIMEOUT', proof: PROOF };
-    }
-    return stage(batch, s);
-  };
-  const views = () => ({
-    opens: engine.trainRuns.map((x, i) => [i, x.openFrontBatch?.pr ?? null, x.openFrontBatch?.testSha ?? null, x.openFrontBatch?.attempt ?? null, (x.openFrontBatch?.members ?? []).length]).filter(x => x[1] !== null),
-    reports: inputs.map((x, i) => [i, x.frontPr ?? null, x.frontTestSha ?? null, x.frontAttempt ?? null, x.frontCode ?? null, x.frontFailed ?? null]).filter(x => x[1] !== null),
-    decisions: engine.trainRuns.map(x => x.decision),
-  });
-  return { e, r, f, engine, trap, views };
-}
+// 已删：attempt2Scene 与 N1/N2 的 push 端到端用例都经 residentOver（ResidentExecutor + fakeEngine + Poller）驱动，
+// 随 PR-A 删除；同名的 N1/N2（stage 10 一侧）用例仍保留（只走 Source 侧 runTrain）。
 
-// N1 end to end (修复前必红): push mode, the front batch of two; both attempts fail transiently at stage 1. The resident reports the end
-// (attempt 2, frontFailed false); the stage 10 that reads it opens a new batch of the same front, and both PRs land. Before the fix
-// stage 10 compared front numbers (its 1, the report's 2) and said TRAIN_FRONT_BATCH_RUNNING until the running clock ran out.
-test('parked-front N1: push mode, a batch of two fails transiently at stage 1 in attempt 1 and 2 -> the next stage 10 opens it again; both land', async t => {
-  const prs = [1521, 1522];
-  const { e, r, f, trap, views } = await attempt2Scene(t, prs, true);
-  const start = f.clock(), landed = () => prs.every(pr => e.W.pulls.get(pr).merged);
-  for (let i = 0; i < 100 && !landed(); i++) {
-    await r.poller.pass();
-    await f.exec.tick();
-    f.advance(60_000);
-  }
-  const { opens, reports, decisions } = views();
-  const diag = `${await diagOf(r)} trap ${JSON.stringify(trap)} opens ${JSON.stringify(opens)} reports ${JSON.stringify(reports)} decisions ${JSON.stringify(decisions)}`;
-  assert.deepEqual(trap.failed, [1, 2], diag);
-  const first = opens.find(o => o[2] === trap.s);
-  assert.ok(first && first[4] === 2, diag);
-  const again = opens.find(o => o[0] > first[0] && o[1] === first[1] && o[2] !== trap.s);
-  assert.ok(again, `stage 10 opened the front again: ${diag}`);
-  assert.ok(reports.some(x => x[0] === again[0] && x[1] === first[1] && x[2] === trap.s && x[3] === 2 && x[4] === 'BRIDGE_TRANSPORT_TIMEOUT' && x[5] === false),
-    `the reopen is the round that read attempt 2's report: ${diag}`);
-  assert.ok(landed(), diag);
-  assert.deepEqual(e.failed, [], diag);
-  assert.ok(f.clock() - start <= 100 * 60_000, `landed after ${(f.clock() - start) / 60_000} minutes`);
-});
-
-// N2 end to end (修复前必红): the front alone, the same two failures. Stage 10 reads attempt 2's end and opens its own number 2 of the
-// same S; the resident ran that (S, 2) already and reports it ended; the next round says TRAIN_FRONT_ATTEMPTS_USED. From the reopen on,
-// no round says TRAIN_FRONT_BATCH_RUNNING (before the fix: running from attempt 2's report until the running clock ran out).
-test('parked-front N2: the front alone fails transiently at stage 1 in attempt 1 and 2 -> number 2 of the same S, then TRAIN_FRONT_ATTEMPTS_USED, never running', async t => {
-  const { r, f, trap, views } = await attempt2Scene(t, [1531], false);
-  const done = () => views().decisions.includes('TRAIN_FRONT_ATTEMPTS_USED');
-  for (let i = 0; i < 90 && !done(); i++) {
-    await r.poller.pass();
-    await f.exec.tick();
-    f.advance(60_000);
-  }
-  const { opens, reports, decisions } = views();
-  const diag = `${await diagOf(r)} trap ${JSON.stringify(trap)} opens ${JSON.stringify(opens)} reports ${JSON.stringify(reports)} decisions ${JSON.stringify(decisions)}`;
-  assert.deepEqual(trap.failed, [1, 2], diag);
-  const second = opens.find(o => o[1] === 1531 && o[2] === trap.s && o[3] === 2);
-  assert.ok(second, `stage 10 opened its number 2 of the same S: ${diag}`);
-  assert.ok(reports.some(x => x[0] === second[0] && x[2] === trap.s && x[3] === 2 && x[4] === 'BRIDGE_TRANSPORT_TIMEOUT' && x[5] === false), diag);
-  assert.ok(decisions.slice(second[0] + 1).includes('TRAIN_FRONT_ATTEMPTS_USED'), diag);
-  assert.ok(!decisions.slice(second[0] + 1).includes('TRAIN_FRONT_BATCH_RUNNING'), `running after the reopen: ${diag}`);
-});
 
 // 叠批块 2（PLAN-train-overlap-batch-20261203 §3，丙）：受保护层成员不再一进批就截断。托管路线（观察结果带受保护路径数组）同批内
 // 受保护路径不相交就继续收，相交的留队、不退回；节点路线（不带路径数组）照旧截断。合成后的逐文件核对兜底不变。

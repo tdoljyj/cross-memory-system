@@ -8,8 +8,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { sha256 } from '../src/canonical.mjs';
+import { Mailbox } from '../src/mailbox.mjs';
+import { startHeartbeat } from '../src/companion-main.mjs';
 import { main } from '../src/service-main.mjs';
-import { ResidentPort } from '../upgrader/src/resident-ports.mjs';
+import { ResidentPort, pauseRequestBytes } from '../upgrader/src/resident-ports.mjs';
 import { rawPolicy, tempRoot } from './helpers.mjs';
 
 // One pass of the service entry itself, in this process (no Windows process query for the lock).
@@ -44,4 +46,31 @@ test('PR-A frozen surface: the six verify conditions of the frozen upgrader hold
   // The claim the pause step makes before it pauses: nothing is open any more (no ledger is written at all).
   assert.equal(await resident.openBatches(), 0);
   assert.equal(await resident.halted(), false, 'the slimmed resident never HALTs');
+
+  // machine.mjs:389 wants node.probe.at >= the upgrade's start, not merely a probe that exists. The start's own service-start
+  // receipt file time is a fact the service wrote; probe.at must not precede it (the first start: the receipt of seq 1).
+  const startReceipt = (await resident.receiptNames()).find(r => r.type === 'service-start');
+  const startAt = Math.floor((await fs.stat(path.join(root, 'state', 'receipts', startReceipt.name))).mtimeMs);
+  assert.ok(st.probeAt >= startAt, `probe.at ${st.probeAt} is not earlier than the start ${startAt}`);
+  assert.ok(st.writtenAt >= startAt, `status.writtenAt ${st.writtenAt} is not earlier than the start ${startAt}`);
+
+  // machine.mjs:393 wants a fresh companion heartbeat. Produce it with the real producer (companion-main.mjs#startHeartbeat ->
+  // mailbox.mjs#Mailbox.beat) and read it through the frozen port.
+  const BEAT_AT = Date.parse('2026-12-06T07:00:00Z');
+  const mailbox = await Mailbox.open(path.join(root, 'mailbox'), () => BEAT_AT);
+  startHeartbeat(mailbox, { schedule: () => 0 });
+  await mailbox.beat(); // the beat startHeartbeat fired, awaited so the file is on disk before the read
+  assert.equal(await resident.companionHeartbeat(), BEAT_AT, 'the frozen reader finds the companion heartbeat');
+  const atRead = new ResidentPort(root, { clock: () => BEAT_AT + 5_000 });
+  assert.equal(await atRead.companionHeartbeat(), BEAT_AT, 'the heartbeat is fresh at the moment the upgrader reads it');
+
+  // resident-ports.mjs:81-88 / the pause step: PAUSED.json carries source.requestSha256. The real service writes it from the pause
+  // request's own bytes (service-main.mjs#slimTick -> pause-store.mjs#takePause).
+  const pauseBytes = pauseRequestBytes('freeze-plane', 1);
+  assert.equal(await resident.requestPause('0000000000000001-pause.json', pauseBytes), true);
+  assert.equal(await runOnce(root, pin), 0, 'the pause pass was refused');
+  const pause = await resident.pauseState();
+  assert.ok(pause, 'state/PAUSED.json exists');
+  assert.equal(pause.requestSha256, sha256(pauseBytes), 'the pause names the request it came from');
+  assert.equal((await resident.status()).executorState, 'PAUSED', 'the slimmed resident shows the pause it took');
 });

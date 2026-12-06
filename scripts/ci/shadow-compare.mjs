@@ -20,7 +20,12 @@
 //   node scripts/ci/shadow-compare.mjs --head <sha> [--head <sha>]...
 import { ghReader } from './retrigger-counter.mjs';
 import { collectBypass } from './bypass-events.mjs';
-import { p90 } from '../../work/independent-ci-resident-v1/src/stage-timing.mjs';
+
+// p90 = 最近秩第 ⌈0.9n⌉ 小（原样内联自 stage-timing.mjs#p90，该模块随执行器删除；只认有限值，空集为 null）。
+function p90(values) {
+  const v = values.filter(Number.isFinite).sort((a, b) => a - b);
+  return v.length === 0 ? null : v[Math.ceil(0.9 * v.length) - 1];
+}
 
 const REPO = 'tdoljyj/cross-memory-system';
 // main write policy（#292）：框架侧每项检查由哪个来源发，从规则集本身读（它改钉，这里跟着变）。

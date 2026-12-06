@@ -3,8 +3,24 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AdmissionRerunner, REDISPATCH_KIND, residentDispatchMark } from '../../work/independent-ci-resident-v1/src/admission-rerun.mjs';
 import { matchCompanionStatuses } from './retrigger-counter.mjs';
+
+// 常驻自动补发的运行标记，原样内联自 admission-rerun.mjs#residentDispatchMark（该模块随执行器删除；只认必需测试工作流
+// workflow_dispatch 的第一次尝试，run-name 为 `clued-resident-dispatch/v1 <node> <id>`）。
+const REQUIRED_TESTS_WORKFLOW = '.github/workflows/clued-required-tests.yml';
+const DISPATCH_MARK = 'clued-resident-dispatch/v1';
+// 节点名规则来自 node-duty.mjs#NODE_NAME，UUID 来自 canonical.mjs#UUID（二者都还在）。
+const NODE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+function residentDispatchMark(run) {
+  if (run.event !== 'workflow_dispatch' || run.run_attempt !== 1 || typeof run.workflow !== 'string'
+    || run.workflow.split('@', 1)[0] !== REQUIRED_TESTS_WORKFLOW) return null;
+  const title = run.display_title;
+  if (typeof title !== 'string' || title !== title.trim()) return null;
+  const [prefix, node, id, ...extra] = title.split(' ');
+  return prefix === DISPATCH_MARK && NODE_NAME.test(node ?? '') && UUID.test(id ?? '') && !extra.length ? { node, id } : null;
+}
 
 const SHA = /^[0-9a-f]{40}$/;
 const ZERO = '0'.repeat(40);
@@ -163,10 +179,12 @@ function openAt(pull, events, at) {
   return !latest || latest.event === 'reopened';
 }
 
-// 用内存回执让常驻状态生成器渲染两种补发结果不确定的原文。
-const uncertainDispatchLines = new Set([false, true].map(skipped => new AdmissionRerunner({ state: {
-  data: { heads: {}, records: {} }, record: () => ({ kind: REDISPATCH_KIND, outcome: 'unknown', skipped }),
-} }).line(ZERO)));
+// 两种“补发结果不确定”的原文：原由 admission-rerun.mjs#AdmissionRerunner.line 用内存回执渲染（{kind:'redispatch',
+// outcome:'unknown'}，skipped 为 false/true），模块随执行器删除后把这两句照旧写在这里。
+const uncertainDispatchLines = new Set([
+  '必需测试没有运行，自动补发结果不确定',
+  '必需测试被跳过，自动补发结果不确定',
+]);
 const companionLine = description => description.replace(/^(?:当班|双活停机|已交班|停摆（[A-Z0-9_]+）)：/, '').split('；', 1)[0];
 
 function companionDescription(description) {
