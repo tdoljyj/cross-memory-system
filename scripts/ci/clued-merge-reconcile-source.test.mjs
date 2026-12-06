@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {verifyReconcileSource,SOURCE_FILE,WORKFLOW_FILE,canonical,hash} from './clued-merge-reconcile-source.mjs';
-import {validateMergeReconcileConfig,MERGE_RECONCILE_WORKFLOW_SHA256} from '../../work/independent-ci-resident-v1/src/merge-reconcile-config.mjs';
+
+// 已审定的候选工作流摘要，原样内联自 merge-reconcile-config.mjs#MERGE_RECONCILE_WORKFLOW_SHA256（该模块随执行器删除；
+// 常驻已不再装载这份配置，测试只借这个常量钉住 Source）。
+const MERGE_RECONCILE_WORKFLOW_SHA256='11d4b72a9f330801bdb44d3bd8a5b6c411cd328b02a6946ab9ada7485ec7dbf3';
 
 const root=path.resolve(new URL('../../',import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,'$1'));
 const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
@@ -47,10 +50,4 @@ test('mechanical policy bytes are part of the complete reconcile Source and cann
   assert.throws(()=>verifyReconcileSource(root,(name,encoding)=>name===path.join(root,policy)?fs.readFileSync(name,'utf8')+'\n':fs.readFileSync(name,encoding)),/UNQUALIFIED/);
 });
 
-test('existing package config has no new dispatch lane; enablement cannot inject Source or routing',()=>{
-  assert.deepEqual(validateMergeReconcileConfig(undefined),{enabled:false});
-  assert.deepEqual(validateMergeReconcileConfig({enabled:false}),{enabled:false});
-  assert.deepEqual(validateMergeReconcileConfig({enabled:true}),{enabled:true});
-  for(const bad of [true,[],{}, {enabled:1},{enabled:true,workflow:'other.yml'},{enabled:true,pinnedSource:'0'.repeat(64)}])
-    assert.throws(()=>validateMergeReconcileConfig(bad),/CONFIG_INVALID/);
-});
+// 已删：原用例校验 companion 的 merge-reconcile 配置（merge-reconcile-config.mjs），该配置随常驻执行器一起退役。

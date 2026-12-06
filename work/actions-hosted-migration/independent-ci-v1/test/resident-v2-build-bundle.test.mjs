@@ -17,19 +17,16 @@ test('build-bundle: every git call aborts a transfer below 1000 bytes/s for 300 
 
 // 2026-11-04 (PR #992): behind a ~2.5 Mbit/s egress with stalls, 60 s was too short and the 64 MB fetch was restarted from
 // zero twice. A stall that ends the first attempt must still leave a retry: the low-speed window fits twice into the retry
-// window, and a retry still has at least the companion's wait minus that window (30 min deadline in companion.mjs).
-test('build-bundle: the low-speed window leaves room for the retry inside the companion wait', () => {
+// window. PR-A (53326f79) removed the old road, so no caller gives build-bundle.ps1 a wait of its own any more (the
+// companion's build-bundle request went with it, mailbox.mjs KINDS); the script's own retry window is what is left to pin.
+test('build-bundle: the low-speed window leaves room for the retry inside the retry window', () => {
   const low = Number(text.match(/'-c','http\.lowSpeedTime=(\d+)'/)[1]);
   const win = Number(text.match(/\$RetryWithinSeconds=(\d+)/)[1]);
-  const companion = fs.readFileSync(new URL('../../../independent-ci-resident-v1/src/companion.mjs', import.meta.url), 'utf8');
-  const wait = Number(companion.match(/case 'build-bundle':[\s\S]*?timeoutMs: (\d+) \* 60_000/)[1]) * 60;
   assert.equal(low, 300);
   assert.ok(low * 2 <= win, 'a dead first attempt is given up well inside the retry window');
   // at 120 KB/s one 64 MB transfer takes ~533 s. A first attempt that stalls at the very end of it is given up `low` seconds
   // later and must still be inside the window (review of gen7: with 600 it was not, and no retry followed).
   assert.ok(533 + low <= win, 'a stall at the end of the slowest complete transfer still leaves a retry');
-  // the second attempt starts before `win`, so it has more than wait - win: one complete slowest-rate transfer plus one stall
-  assert.ok(wait - win >= 533 + low, 'a retry can still finish one complete slowest-rate transfer with a stall in it');
 });
 
 test('build-bundle: one retry of the network steps, in a second fresh store, only in the first 15 minutes', () => {

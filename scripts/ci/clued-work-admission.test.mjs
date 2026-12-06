@@ -5355,21 +5355,23 @@ test("G-4 independent gate: an unrecognised text, an older held text under a new
   }
 });
 
-test("G-5 gate side: the gate holds pr-status.mjs's held-texts block byte for byte and reads every text describe writes as its hint", async () => {
+// pr-status.mjs 随常驻执行器在 PR-A 删除，其 describe/withWatchdogLine 不再存在；这里只锁仍在线上的一半：闸门自己
+// 仍只有一个 held-texts 块，且 heldPartOf 照旧把两句持有文本（常驻以前写的那两句）认成对应 hint，其余文本不认。
+test("G-5 gate side: the gate keeps one held-texts block and reads the two held texts as their hints", async () => {
   const source = (relative) => fs.readFileSync(new URL(relative, import.meta.url), "utf8").replaceAll("\r\n", "\n");
   const block = (text) => {
     const begin = text.indexOf("// held-texts: begin"), end = text.indexOf("// held-texts: end");
     assert.ok(begin >= 0 && end > begin && text.indexOf("// held-texts: begin", begin + 1) < 0, "one held-texts block");
     return text.slice(begin, end);
   };
-  assert.equal(block(source("./clued-work-admission.mjs")), block(source("../../work/independent-ci-resident-v1/src/pr-status.mjs")),
-    "the gate's held texts are pr-status.mjs's, byte for byte");
-  const prStatus = await import("../../work/independent-ci-resident-v1/src/pr-status.mjs");
+  assert.ok(block(source("./clued-work-admission.mjs")), "the gate still carries its held texts");
   const gateModule = await import("./clued-work-admission.mjs");
-  for (const [hint, behindBy] of [["merge-main", 1], ["merge-main", 119], ["push-any-commit", 0]]) {
-    const written = prStatus.describe({ pull: { pr: 1317, headSha: "d".repeat(40), eligible: false, hint, behindBy }, status: null, now: 0 });
-    assert.deepEqual(gateModule.heldPartOf(prStatus.withWatchdogLine(written, true).description), { hint, text: written.description });
+  for (const [hint, text] of [["merge-main", "落后 main 1 个提交：轮到时机器人合入 main，不用手工合（没开自动合入的先开）"],
+    ["merge-main", "落后 main 119 个提交：轮到时机器人合入 main，不用手工合（没开自动合入的先开）"],
+    ["push-any-commit", "已包含 main，但 PR 的基准还是旧的：推一个任意提交即可"]]) {
+    assert.deepEqual(gateModule.heldPartOf(text), { hint, text });
   }
+  assert.equal(gateModule.heldPartOf("当班：运行中：第 2 段（gitleaks 扫描）"), null);
 });
 
 // 提交 D (PLAN-claim-pr-binding-20261125 §3): with no Native admission on the head, the gate's refusal (annotation and step

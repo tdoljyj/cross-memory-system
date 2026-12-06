@@ -15,7 +15,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { check } from './canonical.mjs';
-import { toastArgv } from './pr-status.mjs';
+import { toastArgv } from './toast.mjs';
 import { powershellArgv } from './powershell-argv.mjs';
 import { readStatus } from './status.mjs';
 import { NotifyQueue, companionFindings, notifyQueueDir } from './notify-queue.mjs';

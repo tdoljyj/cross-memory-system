@@ -8,7 +8,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { CODE, HEX40, HEX64, UUID, canonicalJson, check, exactKeys, isoNow, parseBoundedJson, sha256 } from './canonical.mjs';
 import { JOB_HOST_GRACE_MS } from './runner.mjs';
-import { RELAY_TIMING_CONTRACT, parseRelayTiming } from './stage-timing.mjs';
+// PR-A (plan S8 癸′-2 2.1): stage-timing.mjs went with the old road; the mailbox no longer carries a pump's relay times.
 import { TEMP_PREFIX, ensureDir, exists, nonce, readBounded, sweepTemp, writeNew, writeNewAtomic } from './store.mjs';
 
 export const REQUEST_CONTRACT = 'clued.independent-ci.resident-companion-request/1';
@@ -56,7 +56,8 @@ export const QUIESCENCE_TOTAL_MS = QUIESCENCE_REQUEST_MS + QUIESCENCE_RECHECK_MS
 export const QUIESCENCE_FINAL_READ_MS = 500;
 export const PROBE_DELIVERY_MS = 10_000;
 const PUBLICATION = 'clued.independent-ci.quiescence-publication/1';
-export const PROBE_KINDS = Object.freeze(['pr-head', 'linux-quiescence']);
+// PR-A (plan S8 癸′-2 2.1): the quiescence proof is the one probe the slimmed resident still makes (the live PR read went with the old road).
+export const PROBE_KINDS = Object.freeze(['linux-quiescence']);
 const MAX_PROBE_TICKETS = 64; // 每类上限，包括等待判定的近期过期请求
 const PROBE_TICKET = /^(-?\d{1,16})_([0-9a-f-]{36})$/;
 
@@ -77,8 +78,9 @@ export const REBUILD_BUNDLE_REQUEST_MS = 35 * 60_000;
 // prepare-workspaces: the companion's own 20 min bound on the unit, the quiescence reads after it, and slack. A rebuild after a network
 // wait reserves it too: the workspaces follow the rebuilt bundle (review round 2, MINOR 2).
 export const PREPARE_WORKSPACES_REQUEST_MS = 25 * 60_000;
-export const KINDS = Object.freeze(['build-bundle', 'prepare-workspaces', 'relay-stage', 'archive-linux', 'linux-quiescence', 'check-refs', 'archive-usage', 'pr-head', 'memory-ready',
-  'archive-prune', 'rebuild-bundle']);
+// PR-A (plan S8 癸′-2 2.1): four kinds stay (the plan's 2.1 "companion.mjs、mailbox.mjs" list). The bundle, workspace, relay, refs,
+// PR-head and Linux-archive actions went with the old road, so the mailbox refuses them at its boundary now.
+export const KINDS = Object.freeze(['linux-quiescence', 'archive-usage', 'memory-ready', 'archive-prune']);
 // rebuild-bundle (Task 4012c1b9, DESIGN §37): the batch's second and last bundle (build-bundle.ps1 -Rebundle), asked only for a
 // batch resumed from parking point A, right before its workspace. Its answer can only let the batch go on or end it cleanly.
 // archive-prune (DESIGN §35): one retention pass of the Linux spool by the root tool, asked only between batches with no open
@@ -95,18 +97,10 @@ export const pullClaimsOk = c => Array.isArray(c) && c.length <= PULL_CLAIMS_MAX
 
 // Exact request shapes per kind; nothing else (no path, argv, env or script) can be carried.
 const REQUEST_FIELDS = {
-  'build-bundle': ['batchId'],
-  'prepare-workspaces': ['batchId'],
-  'relay-stage': ['batchId', 'stage', 'jobId'],
-  'archive-linux': ['batchId', 'reason'],
   'linux-quiescence': ['batchId'],
-  // Source v2: the "no push since the bundle" gate before stage 2, and the Linux archive size (retention).
-  'check-refs': ['batchId'],
   'archive-usage': ['batchId'],
-  'pr-head': ['batchId', 'pr'],
   'memory-ready': ['batchId'],
   'archive-prune': ['batchId'],
-  'rebuild-bundle': ['batchId'],
 };
 
 export function validateQuiescenceBinding(b) {
@@ -119,8 +113,8 @@ export function validateQuiescenceBinding(b) {
 
 export function validateRequest(v) {
   check(v && KINDS.includes(v.kind), 'MAILBOX_REQUEST_KIND_REFUSED');
-  // DESIGN 54/59: a relay-stage of a run again (stages 2, 4 and 6: every relay-stage) carries `again` (1 or 2); a first run never carries it.
-  const again = v.kind === 'relay-stage' && Object.hasOwn(v, 'again');
+  // PR-A: no request kind carries `again` any more (it belonged to the relay pump).
+  const again = false;
   const bound = v.kind === 'linux-quiescence' && Object.hasOwn(v, 'binding');
   const repeat = bound && Object.hasOwn(v, 'previousRequestId');
   if (bound) {
@@ -134,9 +128,6 @@ export function validateRequest(v) {
   check(v.contract === REQUEST_CONTRACT && UUID.test(v.requestId), 'MAILBOX_REQUEST_IDENTITY_REFUSED');
   check(BATCH_ID.test(v.batchId), 'MAILBOX_BATCH_ID_REFUSED');
   check(!Number.isNaN(Date.parse(v.createdAt)) && !Number.isNaN(Date.parse(v.deadline)) && Date.parse(v.deadline) > Date.parse(v.createdAt), 'MAILBOX_REQUEST_TIME_REFUSED');
-  if (v.kind === 'relay-stage') check([2, 4, 6].includes(v.stage) && HEX64.test(v.jobId) && (!again || [1, 2].includes(v.again)), 'MAILBOX_RELAY_FIELDS_REFUSED');
-  if (v.kind === 'archive-linux') check(REASON.test(v.reason), 'MAILBOX_ARCHIVE_REASON_REFUSED');
-  if (v.kind === 'pr-head') check(Number.isSafeInteger(v.pr) && v.pr > 0 && v.pr < 1e9, 'MAILBOX_PR_REFUSED');
   return v;
 }
 
@@ -180,16 +171,8 @@ export function validateResponse(v, request) {
   check(v.directory === null || (typeof v.directory === 'string' && ARCHIVE_DIR.test(v.directory)), 'MAILBOX_RESPONSE_DIRECTORY_REFUSED');
   check(v.verified === null || typeof v.verified === 'boolean', 'MAILBOX_RESPONSE_VERIFIED_REFUSED');
   check(v.usage === null || (exactKeys(v.usage, ['bytes', 'directories'], 'MAILBOX_RESPONSE_USAGE_REFUSED'), Number.isSafeInteger(v.usage.bytes) && v.usage.bytes >= 0 && Number.isSafeInteger(v.usage.directories) && v.usage.directories >= 0), 'MAILBOX_RESPONSE_USAGE_REFUSED');
-  // parsePull's merge-ref observation is advisory but must survive this boundary.
-  // Keep legacy three-field replies; the optional fields are a typed exact SHA and
-  // the body's claim trailers (sorted, unique UUIDs, at most PULL_CLAIMS_MAX: field
-  // defect 2026-11-08, PR #1039), never an open-ended payload or authority to execute anything.
-  check(v.pull === null || (request.kind === 'pr-head' && (exactKeys(v.pull,
-    ['number', 'state', 'headSha', ...['mergeSha', 'claims', 'draft'].filter(k => v.pull && Object.hasOwn(v.pull, k))], 'MAILBOX_RESPONSE_PULL_REFUSED'),
-    v.pull.number === request.pr && PULL_STATES.includes(v.pull.state) && HEX40.test(v.pull.headSha ?? '') &&
-    (!Object.hasOwn(v.pull, 'mergeSha') || (typeof v.pull.mergeSha === 'string' && v.pull.mergeSha.length === 40 && HEX40.test(v.pull.mergeSha))) &&
-    (!Object.hasOwn(v.pull, 'claims') || pullClaimsOk(v.pull.claims)) &&
-    (!Object.hasOwn(v.pull, 'draft') || typeof v.pull.draft === 'boolean'))), 'MAILBOX_RESPONSE_PULL_REFUSED');
+  // PR-A: no answer carries a PR read any more (the pull went with the old road); the key stays null on every answer.
+  check(v.pull === null, 'MAILBOX_RESPONSE_PULL_REFUSED');
   check(v.jobTree === null || JOB_TREES.includes(v.jobTree), 'MAILBOX_RESPONSE_JOB_TREE_REFUSED');
   check(v.memory === null || (request.kind === 'memory-ready' && (exactKeys(v.memory, ['order', 'blocks'], 'MAILBOX_RESPONSE_MEMORY_REFUSED'),
     Number.isSafeInteger(v.memory.order) && v.memory.order >= 0 && v.memory.order <= 10 && Number.isSafeInteger(v.memory.blocks) && v.memory.blocks >= 0)), 'MAILBOX_RESPONSE_MEMORY_REFUSED');
@@ -417,7 +400,6 @@ export class Mailbox {
 
   async await(request, sleep, pollMs = 500, strictPublication = false) {
     if (request.kind === 'linux-quiescence') return this.awaitQuiescence(request, sleep, pollMs, strictPublication);
-    if (request.kind === 'pr-head') return this.awaitPull(request, sleep, pollMs);
     while (this.clock() < Date.parse(request.deadline)) {
       const r = await this.poll(request);
       if (r) return r;
@@ -487,24 +469,7 @@ export class Mailbox {
     }
   }
 
-  // Companion side (stage timings, status /8): the relay times of one pump, written once when the pump ends, create-only and best effort
-  // (a view: nothing reads it for a decision, and a pump whose record cannot be written still answers as before).
-  async writeTiming(request, timing) {
-    const value = { contract: RELAY_TIMING_CONTRACT, requestId: request.requestId, handoffs: timing.handoffs.slice(0, 400), rounds: timing.rounds.slice(0, 32) };
-    const bytes = Buffer.byteLength(canonicalJson(value));
-    check(bytes <= TIMING_FILE_MAX_BYTES, 'RELAY_TIMING_TOO_LARGE');
-    await writeNewAtomic(path.join(this.responses, `${request.requestId}.timing.json`), value);
-  }
-
-  // Service side: the pump's relay times as parseRelayTiming returns them, or null (no file, torn, oversize, another request: never an error).
-  async timing(request) {
-    try {
-      const file = path.join(this.responses, `${request.requestId}.timing.json`);
-      if (!(await exists(file))) return null;
-      const v = await readFinished(file, TIMING_FILE_MAX_BYTES, 'RELAY_TIMING_REFUSED');
-      return v && v.requestId === request.requestId ? parseRelayTiming(v) : null;
-    } catch { return null; }
-  }
+  // PR-A: the pump's relay times (stage timings, status /8) went with the old road, so neither side writes or reads a timing record.
 
   // Companion side. A request the service is still writing is left out (the next pass reads it again), never refused.
   async pendingProbe(kind) {

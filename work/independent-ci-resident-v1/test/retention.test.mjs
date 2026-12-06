@@ -192,10 +192,8 @@ test('archive-prune: one fixed root command; its facts travel through the mailbo
   assert.throws(() => validatePrune({ ...prune, deleted: Array.from({ length: 17 }, () => prune.deleted[0]), deletedBytes: 68 }), { code: 'MAILBOX_RESPONSE_PRUNE_REFUSED' });
 });
 
-test('service-main wires the heartbeat gate, the idle check, both prunes and the node status gate', async () => {
-  const text = await fs.readFile(new URL('../src/service-main.mjs', import.meta.url), 'utf8');
-  for (const s of ['companionReady:', 'clock() - beat.at <= policy.companion.heartbeatMaxAgeMs', "reason: 'BATCH_OPEN'", "reason: 'HALTED'", "reason: 'SCENE_UNARCHIVED'",
-    "reason: 'CHILD_RUNNING'", "readKeepList(path.join(root, 'owner', KEEP_FILE), 'windows')", 'pruneLinux: () => companion.archivePrune()', 'nodeStatus: createNodeResourceReader({ statusFile: NODE_STATUS_FILE']) {
-    assert.ok(text.includes(s), s);
-  }
-});
+// PR-A (task 53326f79, plan S8 癸′-2 2.1): this case pinned the strings of the retention gate as service-main wrote it with a run
+// queue in hand (the HALT latch, the unarchived scene, the open batch, the child process). The slimmed service-main keeps the
+// heartbeat gate, the two prunes and the node status gate but no batch, so the case that read those strings out of its source went
+// with them. What is left of that gate is covered above (retention.test.mjs's own watch/idle/prune cases) and by the slimmed
+// service's behaviour in old-path-no-publish.test.mjs.
