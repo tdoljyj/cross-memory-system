@@ -41,7 +41,8 @@
 //
 // What runs is what CI runs for the pull request: the change merged into main
 // (CI tests refs/pull/N/merge), with the selection, command policy (including
-// additions from the PR), known-failure list and reporter of main's selector, CI_BASE_SHA set to
+// additions from the PR) and reporter of main's selector and the server's
+// quarantine list for known failures, CI_BASE_SHA set to
 // main, and the suites picked from the files the change itself touches. Each
 // suite runs in a clean worktree; unlike CI, every command of a failing suite
 // still runs, so each one can be compared. The application's dependencies come
@@ -115,7 +116,7 @@ const SELECTOR = 'scripts/ci/ci-required-selection.mjs';
 // import since Task 11092b8b; a main before them has none (OPTIONAL_SELECTOR_FILES).
 const CLOCK_FILES = ['scripts/ci/test-clock-scan.mjs', 'scripts/ci/test-clock-guard.mjs', 'scripts/ci/test-clock-imports.mjs'];
 const OPTIONAL_SELECTOR_FILES = new Set(['scripts/ci/test-env.mjs', ...CLOCK_FILES, 'scripts/ci/ci-shard-seconds.json']);
-const SELECTOR_FILES = [SELECTOR, ...OPTIONAL_SELECTOR_FILES, 'scripts/ci/ci-known-failures.json', 'scripts/ci/ci-test-failures-reporter.mjs'];
+const SELECTOR_FILES = [SELECTOR, ...OPTIONAL_SELECTOR_FILES, 'scripts/ci/ci-test-failures-reporter.mjs'];
 const APP = 'apps/clued-cloud';
 // mechanical-outputs links the store into its throwaway worktree (component-version-integration.py): it never installs here.
 export const NEEDS_APP_DEPENDENCIES = new Set(['clued-cloud', 'production-schema', 'mechanical-outputs', 'fleet-contract']);
@@ -974,7 +975,8 @@ export function chooseSuites(root, change, main, selector) {
 // --affected adds the Linux side wherever there is one (it is reached from Windows).
 export const runsLinux = (options, platform = process.platform) => options.linux || (options.affected && platform === 'win32');
 
-// main's selection, timing table, known-failure list and reporter, as the workflow uses them.
+// main's selection and reporter, as the workflow uses them; the known-failure list is the server's quarantine list
+// (verifySuites reads it).
 export async function loadSelector(root, main, home) {
   // v2 includes the timing table even when v1 already cached this commit.
   const dir = path.join(home, 'selectors-v2', main);
@@ -1548,7 +1550,12 @@ async function verifyHere({ root, home, selector, main, candidate, suites, logs,
 // yieldTo: yieldToResident, or null (--no-yield).
 export async function verifySuites({ root, home, selector, main, dir, suites, logs, freshBase, run, platform, temp, yieldTo }) {
   const env = testEnvironment(process.env, { CI_BASE_SHA: main, TEMP: temp, TMP: temp, TMPDIR: temp });
-  const knownLists = selector.readKnownFailures();
+  // The known-failure list is the server's quarantine list, the one source the CI job reads too (withQuarantine; a list
+  // that cannot be read is empty), grouped by suite as compareSuite takes it.
+  const quarantine = await selector.readQuarantine();
+  if (quarantine.problem) console.log(`local-verify: the quarantine list could not be read (${quarantine.problem}); no failure counts as known`);
+  const knownLists = {};
+  for (const entry of quarantine.entries) (knownLists[entry.suite] ??= []).push(entry);
   const results = [];
   let yieldLeft = YIELD_TIMEOUT_MS;
   for (const id of suites) {

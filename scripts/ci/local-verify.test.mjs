@@ -141,7 +141,7 @@ test('yielding: waits while the resident runs, says why, keeps the run alive, go
 test('each suite first yields to the resident, from one wait for the whole run; --no-yield (null) never asks', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'local-verify-yield-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
-  const args = { root: home, home, selector: { readKnownFailures: () => ({}) }, main: 'b'.repeat(40), dir: path.join(home, 'missing'), suites: ['one', 'two', 'three'],
+  const args = { root: home, home, selector: { readQuarantine: async () => ({ entries: [] }) }, main: 'b'.repeat(40), dir: path.join(home, 'missing'), suites: ['one', 'two', 'three'],
     logs: home, freshBase: false, run: { run: { pid: process.pid }, touch: () => {} }, platform: 'windows', temp: home };
   const asked = [];
   const results = await verifySuites({ ...args, yieldTo: (label, o) => { asked.push([label, o.timeoutMs, typeof o.keepAlive]); return 20 * 60_000; } });
@@ -165,7 +165,7 @@ test('local verification reports a failing candidate addition without running th
   const saved = process.env.GITHUB_ACTIONS;
   process.env.GITHUB_ACTIONS = 'true';
   t.after(() => { if (saved === undefined) delete process.env.GITHUB_ACTIONS; else process.env.GITHUB_ACTIONS = saved; });
-  const selector = { ...selection, reporterUrl: pathToFileURL(selection.REPORTER_PATH).href };
+  const selector = { ...selection, reporterUrl: pathToFileURL(selection.REPORTER_PATH).href, readQuarantine: async () => ({ entries: [], problem: null }) };
   const [result] = await verifySuites({ root: dir, home, dir, selector, main, suites: ['retrigger-counter'], logs: home,
     run: { run: { pid: process.pid }, touch() {} }, platform: process.platform, temp: home, yieldTo: null });
   assert.equal(result.verdict, 'new', result.detail);
@@ -188,7 +188,7 @@ test('local verification runs a test file added to a trusted command list alone'
   const saved = process.env.GITHUB_ACTIONS;
   process.env.GITHUB_ACTIONS = 'true';
   t.after(() => { if (saved === undefined) delete process.env.GITHUB_ACTIONS; else process.env.GITHUB_ACTIONS = saved; });
-  const selector = { ...selection, reporterUrl: pathToFileURL(selection.REPORTER_PATH).href };
+  const selector = { ...selection, reporterUrl: pathToFileURL(selection.REPORTER_PATH).href, readQuarantine: async () => ({ entries: [], problem: null }) };
   const [result] = await verifySuites({ root: dir, home, dir, selector, main, suites: ['retrigger-counter'], logs: home,
     run: { run: { pid: process.pid }, touch() {} }, platform: process.platform, temp: home, yieldTo: null });
   assert.equal(result.verdict, 'new', result.detail);
@@ -582,7 +582,6 @@ test('the local selector uses the timing table from its base commit', async (t) 
   fs.mkdirSync(path.join(dir, 'scripts/ci'), { recursive: true });
   const main = commit({
     'scripts/ci/ci-required-selection.mjs': "export const SHARD_SECONDS_PATH = new URL('./ci-shard-seconds.json', import.meta.url);",
-    'scripts/ci/ci-known-failures.json': '{}',
     'scripts/ci/ci-test-failures-reporter.mjs': '',
     [table]: '{"tests/heavy.test.mjs":30}',
   });

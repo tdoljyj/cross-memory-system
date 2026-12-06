@@ -104,7 +104,7 @@ test('the migration and select-all paths of the selector deny no-op qualificatio
   const examples=['apps/clued-cloud/supabase/migrations/x.sql','apps/clued-cloud/scripts/production-schema-check.mjs',
     'apps/clued-cloud/scripts/migration-ledger.mjs','apps/clued-cloud/scripts/production-release-baseline.json',
     'apps/clued-cloud/tests/production-schema-drift.test.mjs','apps/clued-cloud/package.json','apps/clued-cloud/package-lock.json',
-    'scripts/ci/ci-required-selection.mjs','scripts/ci/ci-known-failures.json','scripts/ci/ci-test-failures-reporter.mjs',
+    'scripts/ci/ci-required-selection.mjs','scripts/ci/ci-test-failures-reporter.mjs',
     'scripts/ci/safe-change.mjs','scripts/ci/clued-push-reuse.mjs',
     '.github/workflows/clued-required-tests.yml','.github/actions/something/action.yml'];
   for(const path of examples){
