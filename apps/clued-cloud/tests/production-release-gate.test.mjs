@@ -504,8 +504,10 @@ test('production release deploys only when deploy is chosen explicitly', () => {
   // of fixed shape; no other mode takes them, and it takes nothing else.
   const fleet = { RELEASE_MODE: 'fleet-accept', FLEET_VERSION: '1.4.0', FLEET_REQUEST_SHA256: 'a'.repeat(64) };
   assert.equal(run(fleet), 0);
+  // Task d8cca54f PR-2: no length bound on the version (timestamp names; a 102-character one passes).
+  assert.equal(run({ ...fleet, FLEET_VERSION: `g1${'0'.repeat(90)}0101000000` }), 0);
   for (const bad of [{ FLEET_VERSION: '' }, { FLEET_VERSION: '-1' }, { FLEET_VERSION: '1.0/x' }, { FLEET_VERSION: "1'; drop" },
-    { FLEET_VERSION: '1 0' }, { FLEET_VERSION: 'v'.repeat(90) }, { FLEET_REQUEST_SHA256: '' }, { FLEET_REQUEST_SHA256: 'A'.repeat(64) },
+    { FLEET_VERSION: '1 0' }, { FLEET_REQUEST_SHA256: '' }, { FLEET_REQUEST_SHA256: 'A'.repeat(64) },
     { FLEET_REQUEST_SHA256: 'a'.repeat(63) }, { FLEET_REQUEST_SHA256: 'a'.repeat(65) }, { MIGRATIONS: 'x.sql' },
     { SOURCE_REQUEST_ID: 'r' }, { ROLLBACK_DRILL: 'true' }]) {
     assert.notEqual(run({ ...fleet, ...bad }), 0, JSON.stringify(bad));
