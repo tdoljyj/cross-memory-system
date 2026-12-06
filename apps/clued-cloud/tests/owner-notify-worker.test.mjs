@@ -186,6 +186,8 @@ async function wake(target = env) {
 }
 
 test("POST /api/owner-notify/wake 把五件事推到 Owner 的每台设备，回报送达并交回 410 的设备", async (t) => {
+  // 唤醒走 HTTP 路径，Worker 签名时刻取 Date.now()（唤醒没有计划时刻），固定 Date 到 SCHEDULED 后再验签。
+  t.mock.timers.enable({ apis: ["Date"], now: SCHEDULED });
   const pushed = await pushServer(t, (url) => (url === "/phone" ? 201 : 410));
   const phone = device();
   const laptop = device();
