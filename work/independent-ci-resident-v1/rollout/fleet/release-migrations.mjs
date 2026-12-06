@@ -179,6 +179,12 @@ const probes = {
       where p.oid = to_regprocedure('public.clued_ci_targeted_admission_v1(text,jsonb)') and p.prosecdef
         and has_function_privilege('anon', p.oid, 'EXECUTE')
         and ${bodyContains('return clued_private.ci_targeted_admission_issue_v1(b, p_input);')})`,
+  // The in-place delist yields to the unreleased same-target reinstall: the maintenance reply waits it out, and the probe's install_ready is false for reinstall rows.
+  inPlaceYieldsToReinstall: `${procedure('fleet_maintenance_request_v1(uuid,uuid,jsonb)', 'jsonb', `p.provolatile = 'v'
+    and ${bodyContains("if method='in_place' and m.state='delisted' and m.method='reinstall' and m.grant_id=target then")}
+    and ${bodyContains("raise exception 'fleet_maintenance_reinstall_in_progress' using errcode='55000'")}`)}
+    and ${procedure('fleet_probe_targets_v1(uuid,uuid)', 'jsonb', `p.provolatile = 's'
+    and ${bodyContains("'install_ready',coalesce(ready,false) and m.method is distinct from 'reinstall'")}`)}`,
 };
 
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {
