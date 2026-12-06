@@ -2425,7 +2425,7 @@ test('expansions refuse empty test lists and a missing or all-zero base commit',
   assert.deepEqual(expandArgv(['{base}', '{report}'], { cwd: ROOT, base: 'b', report: 'r' }), ['b', 'r']);
   // defect 15894c2a review M1: the upgrade precheck and rollout tools' tests run in the resident suites
   const resident = expandArgv(SUITE_COMMANDS['resident-node'][0].argv, { cwd: path.join(ROOT, 'work/independent-ci-resident-v1') });
-  assert.ok(resident.includes('rollout/test/precheck.test.mjs') && resident.includes('rollout/test/rollout.test.mjs') && resident.includes('test/train-on.test.mjs'));
+  assert.ok(resident.includes('rollout/test/precheck.test.mjs') && resident.includes('rollout/test/rollout.test.mjs'));
   assert.ok(SUITE_COMMANDS['resident-python'].some((c) => c.argv.join(' ').includes('-s rollout/test -p test_*.py')));
   const unit = expandArgv(['{unit-tests}'], { cwd: path.join(ROOT, 'apps/clued-cloud') });
   assert.ok(unit.includes('tests/production-schema-drift.test.mjs'));
@@ -4758,7 +4758,8 @@ test('--shard by seconds: the checked-in table spreads resident-node over 4 shar
     ran.push(...mine);
     loads.push(mine.reduce((total, file) => total + (table.get(file) ?? 0), 0));
   }
-  assert.ok(listed && listed.size > 100, 'resident-node lists its files');
+  // PR-A (53326f79) removed the old resident road: resident-node now lists about 84 test files (was 194).
+  assert.ok(listed && listed.size > 50, 'resident-node lists its files');
   assert.deepEqual(ran.sort(), [...listed].sort(), 'every resident-node file once');
   const weights = [...listed].map((file) => table.get(file) ?? 0);
   const bound = Math.max(1.15 * (weights.reduce((a, b) => a + b, 0) / 4), ...weights);

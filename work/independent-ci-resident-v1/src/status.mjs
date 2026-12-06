@@ -1,4 +1,3 @@
-import { parseBudget } from './budget-alert.mjs';
 import { matchesFleetTarget, observationOf } from './fleet-self-pull.mjs';
 // The resident's status snapshot (resident quota redesign v0.6 + §9, phase 1, item 7; Owner Decision 38936534).
 //
@@ -43,11 +42,23 @@ const runStatusHost = promisify(execFile);
 import { CODE, HEX40, HEX64, sha256, canonicalJson, check, exactKeys, parseBoundedJson } from './canonical.mjs';
 import { writableUnderTest } from './production-root-guard.mjs';
 import { nonce, readBounded } from './store.mjs';
-import { reasonCodeList } from './queue.mjs';
 import { HOLDER, INTAKE_HOLDS_MAX } from './intake-pause.mjs';
-import { parseRevokeHead, parseTrainLast, parseTrainNodes, parseTrainSweep } from './train.mjs';
-import { NODE_NAME, NODE_SOURCE } from './node-duty.mjs';
-import { StageTimings, parseTiming } from './stage-timing.mjs';
+// PR-A (task 53326f79, plan S8 癸′-2 2.1): queue.mjs, train.mjs, node-duty.mjs and stage-timing.mjs went with the old road. The two
+// name shapes and the reason-code view they lent this file are kept here, unchanged, so an old status.json still reads as it did.
+export const NODE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+export const NODE_SOURCE = /^[0-9a-f]{12}$/;
+const CLAIM_WHY_CODES = Object.freeze(['pr_task_binding_head_not_authorized', 'pr_task_binding_unbound', 'pr_task_binding_no_live_claim',
+  'claim_not_current', 'fence_superseded', 'pr_task_binding_handover_pending', 'claim_bound_to_other_pr']);
+// A view only: nothing schedules on it, and whatever does not fit is dropped (never a refusal).
+function reasonCodeList(values, failureCode) {
+  if (!Array.isArray(values)) return [];
+  const codes = failureCode === 'NATIVE_NOT_ADMITTED'
+    ? values.slice(0, 64).filter(code => typeof code === 'string' && /^[a-z][a-z0-9_]{0,79}$/.test(code))
+    : values.filter(code => CLAIM_WHY_CODES.includes(code));
+  return [...new Set(codes)];
+}
+// The empty stage-timing view (status /8 keeps the key; nothing writes it any more).
+const EMPTY_TIMING = Object.freeze({ last: null, current: null, stats: null, pushToGreen: null, train: null, done: [], open: {} });
 import { renewalStatus, parseRenewalStatus, RESPONSE_WAITING } from './connection-renewal.mjs';
 import { acceptanceFromTarget, byTarget, names as fleetNames } from './fleet-self-pull.mjs';
 import { generationJson, installedPackageView, packageGenerationOf, parseInstalledPackage, parseSelfcheckView, readSelfcheck, selfcheckNotice, selfcheckView, withPackageSelfcheck } from './selfcheck.mjs';
@@ -121,9 +132,12 @@ export class StatusBoard {
   constructor({ clock = Date.now, pid = process.pid } = {}) {
     this.clock = clock;
     this.pid = pid;
-    this.timing = new StageTimings({ clock });
-    this.timingJson = null;
-    this.content = { executor: { state: 'STARTING', since: iso(clock()), reason: null }, halt: null, paused: false, intakePause: null, node: null, backfill: { complete: false, published: null, unreadable: null },
+    // PR-A (plan S8 癸′-2 2.1): no stage timings (stage-timing.mjs is gone); nothing writes the empty view.
+    // The duty fields are one named constant until PR-C retires them on the server: STANDBY / not-held, with node.probe.at written
+    // at every start (the frozen upgrader's machine.mjs:389 requires it no earlier than its own start).
+    this.content = { executor: { state: 'STARTING', since: iso(clock()), reason: null }, halt: null, paused: false, intakePause: null,
+      node: { name: 'node', source: null, mode: 'STANDBY', probe: { at: clock(), result: 'not-held', failures: 0, failingSince: null } },
+      backfill: { complete: false, published: null, unreadable: null },
       current: null, pending: [], recent: [], limits: null, queue: null, breaker: null, notices: [], train: { enabled: 'off', last: null }, versions: null };
     this.changedAt = iso(clock());
   }
@@ -133,18 +147,12 @@ export class StatusBoard {
     return this.update({ versions: parseVersions(v) });
   }
 
-  // Stage timings (stage-timing.mjs): the recorder is fed by the calls the executor already makes; changedAt moves when the written view does.
-  restoreTiming(v) { return this.timing.restore(v); }
-  stageDone(stage) { this.timing.stageDone(stage); this.touchTiming(); }
-  stageRelay(stage, relayTiming) { this.timing.stageRelay(stage, relayTiming); this.touchTiming(); }
-  noteTrain(facts) { if (this.timing.noteTrain(facts)) this.touchTiming(); }
-  touchTiming() {
-    const json = canonicalJson(this.timing.view());
-    if (json === this.timingJson) return false;
-    this.timingJson = json;
-    this.changedAt = iso(this.clock());
-    return true;
-  }
+  // Stage timings went with the old road (stage-timing.mjs). The methods stay so the callers do not move; none of them changes the board.
+  restoreTiming() { return false; }
+  stageDone() { return false; }
+  stageRelay() { return false; }
+  noteTrain() { return false; }
+  touchTiming() { return false; }
 
   update(patch) {
     const next = { ...this.content, ...patch };
@@ -192,13 +200,11 @@ export class StatusBoard {
 
   // The batch in flight (null when none). stage: the stage number running now (0 = bundle/workspace, 9 = stage R).
   setCurrent(current) {
-    if (!current) { this.timing.setCurrent(null); this.touchTiming(); return this.update({ current: null }); }
+    if (!current) return this.update({ current: null });
     const c = { key: key12(current.key), pr: current.pr, headSha: current.headSha, baseSha: current.baseSha, attempt: current.attempt,
       stage: Number.isSafeInteger(current.stage) ? current.stage : null, phase: typeof current.phase === 'string' ? current.phase.slice(0, 40) : null,
       since: current.since ?? iso(this.clock()), stageSince: iso(this.clock()), claimExpiresAt: isoOrNull(current.claimExpiresAt ?? null),
       leaseFrom: isoOrNull(current.leaseFrom ?? null) };
-    this.timing.setCurrent({ pr: c.pr, headSha: c.headSha, attempt: c.attempt, stage: c.stage, phase: c.phase, since: c.since });
-    this.touchTiming();
     // A released stage-1 refusal can retry with the same attempt. Its reason stops applying when the retry starts.
     const recent = this.content.recent.filter(r => !(r.pr === c.pr && r.headSha === c.headSha && r.attempt === c.attempt
       && r.code === 'NATIVE_NOT_ADMITTED' && Array.isArray(r.reasonCodes)));
@@ -208,7 +214,6 @@ export class StatusBoard {
   // The newest outcome per (PR, head, attempt), newest first, bounded.
   outcome({ pr, headSha, attempt = 1, outcome, code = null, klass = null, retry = null, key = null, pushedAt = null, reasonCodes = null }) {
     if (!Number.isSafeInteger(pr) || !HEX40.test(headSha ?? '') || !RECENT_OUTCOMES.includes(outcome)) return false;
-    if (this.timing.finish({ pr, headSha, attempt, outcome, code, pushedAt })) this.touchTiming();
     const entry = { pr, headSha, attempt, outcome, code: typeof code === 'string' && CODE.test(code) ? code : null,
       class: typeof klass === 'string' && /^[a-z0-9-]{1,40}$/.test(klass) ? klass : null, retry: typeof retry === 'string' && /^[a-z0-9-]{1,40}$/.test(retry) ? retry : null,
       key: key12(key), at: iso(this.clock()) };
@@ -217,7 +222,7 @@ export class StatusBoard {
     const current = this.content.current;
     const refusedCurrent = entry.code === 'NATIVE_NOT_ADMITTED' && Array.isArray(reasonCodes) && current?.stage === 1
       && current.pr === pr && current.headSha === headSha && current.attempt === attempt;
-    if (refusedCurrent) { this.timing.setCurrent(null); this.touchTiming(); }
+    if (refusedCurrent) { /* nothing of the timing view is written any more */ }
     return this.update({ recent: [entry, ...rest].slice(0, RECENT_MAX), ...(refusedCurrent ? { current: null } : {}) });
   }
 
@@ -238,7 +243,7 @@ export class StatusBoard {
   }
 
   snapshot() {
-    return { contract: STATUS_CONTRACT, writtenAt: iso(this.clock()), changedAt: this.changedAt, pid: this.pid, ...this.content, timing: this.timing.view() };
+    return { contract: STATUS_CONTRACT, writtenAt: iso(this.clock()), changedAt: this.changedAt, pid: this.pid, ...this.content, timing: EMPTY_TIMING };
   }
 }
 
@@ -358,40 +363,20 @@ export function parseStatus(bytes) {
     breaker: v.breaker && BREAKER_STATES.includes(v.breaker.state) ? { state: v.breaker.state, nextTrialAt: ms(v.breaker.nextTrialAt), openedAt: ms(v.breaker.openedAt),
       cause: v.breaker.cause === 'network' ? 'network' : null } : null,
     notices: Array.isArray(v.notices) ? v.notices.filter(n => n && NOTICE_KINDS.includes(n.kind) && typeof n.key === 'string' && /^[A-Za-z0-9:_-]{1,160}$/.test(n.key)).slice(0, NOTICES_MAX)
-      .map(n => ({ key: n.key, kind: n.kind, pr: Number.isSafeInteger(n.pr) ? n.pr : null, headSha: head(n.headSha) ? n.headSha : null, code: codeOrNull(n.code), at: ms(n.at), until: ms(n.until), ...(parseBudget(n.budget) ? { budget: parseBudget(n.budget) } : {}) })) : [],
+      .map(n => ({ key: n.key, kind: n.kind, pr: Number.isSafeInteger(n.pr) ? n.pr : null, headSha: head(n.headSha) ? n.headSha : null, code: codeOrNull(n.code), at: ms(n.at), until: ms(n.until) })) : [],
     train: trainOf(v.train),
     // /7 only; /6 has none. Read with the same rules as written (parseVersions), so what does not fit is null, never a refusal.
     versions: v.contract === STATUS_CONTRACT || v.contract === STATUS_CONTRACT_V7 ? parseVersions(v.versions) : null,
-    // /8 only; older files have none. What does not fit is null, never a refusal (a view of times, nothing decides on it).
-    timing: v.contract === STATUS_CONTRACT ? parseTiming(v.timing) : null,
+    // /8 only; older files have none. PR-A: nothing writes stage timings any more, so the reader returns null (a view of times,
+    // nothing decides on it).
+    timing: null,
   };
 }
 
-// `train` as the reader returns it: the mode and the newest summary always; sweep, revokeHead, onSince and notOnDuty only
-// when the snapshot has a value for them.
+// `train` as the reader returns it. PR-A: the train is gone from the node (plan S8 癸′-2 2.1), so nothing but the mode (as an old
+// snapshot may carry it) survives; `last` is always null, and sweep / nodes / revokeHead / onSince are never read.
 function trainOf(t) {
-  const out = { enabled: ['off', 'shadow', 'on'].includes(t?.enabled) ? t.enabled : null, last: parseTrainLast(t?.last) };
-  const sweep = parseTrainSweep(t?.sweep), revokeHead = parseRevokeHead(t?.revokeHead), onSince = ms(t?.onSince);
-  if (sweep) out.sweep = sweep;
-  // Defect 15894c2a: the nodes the newest on-mode run compared (train.mjs#trainNodesView); read by the fleet-lag alert and the landing precheck.
-  const nodes = parseTrainNodes(t?.nodes);
-  if (nodes) out.nodes = nodes;
-  if (revokeHead) out.revokeHead = revokeHead;
-  if (onSince) out.onSince = onSince;
-  if (t?.notOnDuty === true) out.notOnDuty = true;
-  // Generation 16: readiness is narrower than a completed full sweep. These are
-  // display facts only; the executor and Source independently check authority.
-  if (['blocked', 'strict-coverage', 'strict-current-front', 'full-sweep', 'strict-permanent'].includes(t?.frontReadyMode)) out.frontReadyMode = t.frontReadyMode;
-  // DESIGN §65: the policy's train.sweep (strict-permanent mode is 'audit' or 'off'); the companion's ruleset backstop reads it.
-  if (['gate', 'audit', 'off'].includes(t?.sweepMode)) out.sweepMode = t.sweepMode;
-  // ADR 0018: the policy's train.landing (github-merge: GitHub merges after the merge-slot green; push: the train lands main itself).
-  if (['github-merge', 'push'].includes(t?.landing)) out.landing = t.landing;
-  // bc982192: the batch route a batch born now gets (executor.mjs#batchRoute); only 'push' is ever written, anything else is none.
-  if (t?.batchRoute === 'push') out.batchRoute = 'push';
-  for (const k of ['fullPending', 'backgroundAllPending']) if (typeof t?.[k] === 'boolean') out[k] = t[k];
-  for (const k of ['maintenanceExtraUsed', 'maintenanceExtraLimit'])
-    if (Number.isSafeInteger(t?.[k]) && t[k] >= 0 && t[k] <= 200) out[k] = t[k];
-  return out;
+  return { enabled: ['off', 'shadow', 'on'].includes(t?.enabled) ? t.enabled : null, last: null };
 }
 
 // ---- status /7 `versions` (in-place upgrade channel, Task 018da927, DESIGN §34) ----

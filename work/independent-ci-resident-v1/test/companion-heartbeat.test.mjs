@@ -9,10 +9,9 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { CompanionHeartbeat, FAILOVER_SILENCE_MINUTES, HANDOVER_MARKER, HEARTBEAT_RPC, NODE_HEARTBEAT_EVERY_MS, WATCHDOG_STALE_MS, handoverComment, heartbeatPayload, parseHeartbeatReply,
   readHeartbeatToken, serviceRunningFrom, supabaseHeartbeatTransport } from '../src/companion-heartbeat.mjs';
-import { advisoryLanes, companionHeartbeat, HEARTBEAT_LANE_EVERY_MS, lane, startCloudHeartbeat } from '../src/companion-main.mjs';
+import { companionHeartbeat, HEARTBEAT_LANE_EVERY_MS, lane, NotifiedStore, startCloudHeartbeat } from '../src/companion-main.mjs';
 import { JOB_HOST_REPORT_CONTRACT, Runner } from '../src/runner.mjs';
 import { NotifyQueue, queueNotify } from '../src/notify-queue.mjs';
-import { LocalStore } from '../src/pr-status.mjs';
 import { tempRoot } from './helpers.mjs';
 
 const MIN = 60_000;
@@ -577,13 +576,12 @@ test('换手通知一直待决时，生产心跳仍连续发送五分钟，重�
   const send = t.hb.transport;
   t.hb.transport = (...args) => { sentAt.push(t.hb.clock()); return send(...args); };
   t.hb.relayHandover = receipt => { relayed.push(receipt.receiptId); return new Promise(() => {}); };
-  const { lanes: [, advisory] } = advisoryLanes({ heartbeat: t.hb, repo: 'r/r', ghExe: 'gh' });
   let wake, stopped = false;
   void lane({ runner: { busy: false }, work: () => t.hb.step(), everyMs: HEARTBEAT_LANE_EVERY_MS,
     sleep: () => new Promise(resolve => { wake = resolve; }), stop: () => stopped });
   try {
     await nextTurn();
-    void advisory.work();
+    void t.hb.handoverStep();
     for (let elapsed = HEARTBEAT_LANE_EVERY_MS; elapsed <= 5 * MIN; elapsed += HEARTBEAT_LANE_EVERY_MS) {
       wake?.();
       t.advance(HEARTBEAT_LANE_EVERY_MS);
@@ -642,7 +640,7 @@ async function handoverFixture(t, run) {
   const handovers = path.join(root, 'companion-heartbeat-handovers.json');
   const readHandover = async () => JSON.parse(await fs.readFile(handovers, 'utf8')).receipts[RECEIPT];
   const open = async (receipts = [h]) => {
-    const store = await LocalStore.open(path.join(root, 'companion-heartbeat.json'), () => now);
+    const store = await NotifiedStore.open(path.join(root, 'companion-heartbeat.json'));
     const sent = [], notes = [];
     const hb = await companionHeartbeat({ root, nodeName: 'node-b', ghExe: 'gh', repo: 'r/r', run, store, clock: () => now,
       notify: async key => { notes.push(key); },

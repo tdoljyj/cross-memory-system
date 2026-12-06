@@ -38,9 +38,9 @@ import { HEX40, HEX64, UUID, canonicalJson, check, sha256 } from '../src/canonic
 import { validateStateCompat } from '../src/upgrade-mailbox.mjs';
 import { FLEET_TRAIN, LEGACY_POLICY_KEYS, POLICY_CONTRACT_V7, validatePolicy } from '../src/policy.mjs';
 import { RESIDENT_INSTALL_ROOT, validateCompanionConfig } from '../src/companion.mjs';
-import { validateStatusConfig } from '../src/pr-status.mjs';
 import { PANEL_REPO, validatePanelDispatchConfig } from '../src/panel-dispatch.mjs';
-import {MERGE_RECONCILE_REPO,validateMergeReconcileConfig} from '../src/merge-reconcile-config.mjs';
+// PR-A (plan S8 癸′-2 2.1): pr-status.mjs and merge-reconcile-config.mjs went with the old road; the status and mergeReconcile
+// blocks of companion.json are inert now (nothing reads them), so the package stops validating them and only keeps the keys.
 import { validatePoolAlertConfig } from '../src/pool-alert.mjs';
 import { INSTALLED_MANIFEST_CONTRACT } from '../src/service-ports.mjs';
 import { pinnedNodeProfile } from '../src/node-profile.mjs';
@@ -218,10 +218,9 @@ export async function buildPackage({ out, policyFile, companionFile, nodeExe, re
   // in the input file is not replaced above and is refused here), so the installed config never names a Source that is not installed.
   validateCompanionConfig(finalCompanion.companion, { root: RESIDENT_INSTALL_ROOT, ciSourceManifestSha256 });
   check(finalCompanion.companion.nodeProfileSha256 === nodeProfileSha256 && canonicalJson(finalCompanion.companion.node) === canonicalJson(node), 'PACKAGE_NODE_PROFILE_CHANGED');
-  validateStatusConfig(finalCompanion.status);
+  // PR-A: the status page and merge-reconcile lanes are gone, so their configure blocks are carried through unread (no check).
   // The panel trigger is on unless switched off, and it only exists for the panel's own repository: no silent "on" that does nothing.
   check(!validatePanelDispatchConfig(finalCompanion.panelDispatch).enabled || finalCompanion.repo === PANEL_REPO, 'PACKAGE_PANEL_DISPATCH_REPO_MISMATCH');
-  check(!validateMergeReconcileConfig(finalCompanion.mergeReconcile).enabled||finalCompanion.repo===MERGE_RECONCILE_REPO,'PACKAGE_MERGE_RECONCILE_REPO_MISMATCH');
   // The kernel pool alert's lines (pool-alert.mjs): absent is on with 3 GiB and 5 GiB; a value of another shape is refused here.
   validatePoolAlertConfig(finalCompanion.poolAlert);
   await fs.mkdir(path.join(out, 'config'));

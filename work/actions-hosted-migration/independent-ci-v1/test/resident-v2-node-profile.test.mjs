@@ -113,7 +113,7 @@ test('current node consumers contain no host constant; legacy compatibility stay
     `${CI}src/resident-v2/windows/ResidentScmV2.cs`,`${CI}src/resident-v2/windows/FormalSession0V2.cs`,`${CI}src/resident-v2/windows/FormalPublicBoundaryV2.cs`,
     `${CI}src/resident-v2/windows/ScmPidHandshakeV2.cs`,`${CI}src/resident-v2/windows/NodeProfileV2.cs`,`${CI}src/resident-v2/invoke-stage.mjs`,
     `${CI}src/resident-v2/archive-windows-spool.ps1`,`${CI}src/resident-v2/layout.mjs`,`${CI}worker/protected-job-bridge-v4/relay-public.ps1`,
-    `${CI}worker/protected-job-bridge-v4/formal-spool-acl.ps1`,`${RESIDENT}src/engine-windows.mjs`,`${RESIDENT}src/policy.mjs`,
+    `${CI}worker/protected-job-bridge-v4/formal-spool-acl.ps1`,`${RESIDENT}src/policy.mjs`,
     `${RESIDENT}src/companion.mjs`,`${RESIDENT}src/runner.mjs`];
   for(const f of current){
     const code=read(f).split(/\r?\n/).filter(l=>!/^\s*(#|\/\/)/.test(l)).join('\n');

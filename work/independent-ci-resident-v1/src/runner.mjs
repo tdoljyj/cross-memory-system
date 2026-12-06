@@ -79,14 +79,15 @@ export class Runner {
 
   run(argv, { timeoutMs, measureHost = false, mailboxProbe } = {}) {
     if (mailboxProbe !== undefined) {
-      if (mailboxProbe !== 'pr-head' && mailboxProbe !== 'linux-quiescence') {
+      // PR-A (plan S8 癸′-2 2.1): the quiescence probe is the only mailbox probe left (the live PR read went with the old road).
+      if (mailboxProbe !== 'linux-quiescence') {
         return Promise.resolve({ code: null, stdout: '', stderr: '', refused: 'RUNNER_MAILBOX_PROBE_REFUSED' });
       }
       // 已过 guard 的主通道子树仍可能向 Linux 发出操作，静止证明要等它退出。
-      const quiescence = mailboxProbe === 'linux-quiescence';
+      const quiescence = true;
       if (quiescence && this.overdue.size) return Promise.resolve({ ...BUSY_REFUSAL, tree: 'unconfirmed' });
       if (!this.probeRunners.has(mailboxProbe)) {
-        const graceMs = mailboxProbe === 'pr-head' ? PR_HEAD_JOB_HOST_GRACE_MS : JOB_HOST_GRACE_MS;
+        const graceMs = JOB_HOST_GRACE_MS;
         this.probeRunners.set(mailboxProbe, new Runner({ env: this.env, spawnImpl: this.spawnImpl,
           jobHost: this.jobHost, nonce: this.nonce, graceMs }));
       }

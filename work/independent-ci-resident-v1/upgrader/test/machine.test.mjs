@@ -4,8 +4,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { ResidentExecutor } from '../../src/executor.mjs';
-import { executorFixture, fakeEngine } from '../../test/helpers.mjs';
 import { sha256 } from '../../src/canonical.mjs';
 import { applyFailure, decide, linuxFailure } from '../src/machine.mjs';
 import { lastFailureOf } from '../src/upgrader-main.mjs';
@@ -13,6 +11,7 @@ import { U } from '../src/codes.mjs';
 import { RECEIPT_SLOT } from '../src/plan.mjs';
 import { T0, journalOnly, treeDigest } from './fixtures.mjs';
 import { crashPlan, loadJournal, makeEnv, makePackages, openOp, readJson, runOp } from './harness.mjs';
+import { attachRoleProbe } from './resident-view.mjs';
 
 const MIN = 60_000, HOUR = 3_600_000;
 const steps = j => j.steps.map(s => `${s.seq}:${s.step}:${s.result ? (s.result.ok ? 'ok' : s.result.code) : 'open'}`);
@@ -23,31 +22,11 @@ const live = (env, slot) => fs.readFile(path.join(env.root, ...slot.split('\\'))
 
 for (const rollback of [false, true]) test(`real executor pause and role probe unblock ${rollback ? 'rollback-' : ''}verify without an Owner resume`, async t => {
   const env = await makeEnv(t, { windowsOptions: { failVerify: g => rollback && g === 2 } });
-  const engine = fakeEngine();
-  let probes = 0;
-  engine.runRoleProbe = async () => { probes++; return { ok: true, proof: { windowsTreeZero: true, serviceOriginalStopped: true },
-    roleProbe: { result: 'not-held', code: 'ROLE_PROBE_NOT_HELD' },
-    outcome: { status: 'BLOCKED', reason: 'ROLE_PROBE_NOT_HELD', sideEffects: 0, mayHavePublished: false } }; };
-  const f = await executorFixture(t, { engine, now: env.clock.now });
-  let pauseBytes;
-  const requestPause = env.resident.requestPause.bind(env.resident);
-  env.resident.requestPause = async (name, bytes) => { pauseBytes = bytes; return requestPause(name, bytes); };
-  const start = env.resident.start.bind(env.resident);
-  env.resident.start = (...args) => { start(...args); f.exec = new ResidentExecutor(f.ports); };
-  env.resident.status = async () => {
-    env.resident.tick();
-    f.advance(env.clock.now - f.clock());
-    if (env.resident.paused && !(await f.ledger.paused())) {
-      await f.ledger.pause({ reason: JSON.parse(pauseBytes).reason, requestSha256: sha256(pauseBytes) });
-    }
-    if (env.resident.running) await f.exec.tick();
-    return { writtenAt: env.clock.now, executorState: (await f.ledger.paused()) ? 'PAUSED' : 'IDLE', current: false,
-      probeAt: f.exec.roleProbe.last?.at ?? null };
-  };
+  const { engine, probes } = attachRoleProbe(env);
   const op = await openOp(env, 'n2');
   const result = await runOp(env, op);
   assert.equal(result.terminal.outcome, rollback ? 'ROLLED_BACK_PAUSED' : 'SUCCEEDED');
-  assert.ok(probes >= (rollback ? 3 : 2), 'a new actual role observation after each service restart');
+  assert.ok(probes.length >= (rollback ? 3 : 2), 'a new actual role observation after each service restart');
   assert.equal(env.resident.owner.length, rollback ? 0 : 1, 'only normal machine resume, never an Owner workaround');
   assert.equal(engine.calls.filter(c => c[0] === 'stage' || c[0] === 'derive').length, 0);
 });
