@@ -1,6 +1,6 @@
 // The one rule for CI_BASE_SHA: the main commit the tested tree is built on, always an ancestor of it.
 //
-// Every required job (clued-required-tests.yml, clued-required-tests-windows.yml, hosted-required.yml) runs this in its
+// Every required job (clued-required-tests.yml, clued-required-tests-windows.yml) and the boarding gate (clued-boarding.yml) run this in its
 // "Resolve push baseline before loading trusted commands" step (id train-base), before the trusted checkout and before any
 // candidate code. The step loads this file from origin/main (git show, then a data: URL import), so it imports nothing
 // but Node's built-ins; the staging walk is the runner hook's, read from main the same way.
