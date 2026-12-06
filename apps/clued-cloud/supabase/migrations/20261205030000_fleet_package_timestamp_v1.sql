@@ -1,3 +1,4 @@
+-- clued-release: breaking 代号函数 fleet_package_generation_v1 返回类型 integer→numeric（时间戳代号超 integer 范围）：调它的只有库内函数，函数体运行期解析，按数值比较或转 text，返回 numeric 后结果不变，排序语义要改的已在本迁移重建；Worker 与任何 API 角色都不调（对 API 角色全部 revoke）
 -- 通用节点包代号改为北京时间戳到秒（任务 d8cca54f PR-2，PLAN-fleet-generation-timestamp-20261205 §2.5、§2.6）。
 -- 包名语法与节点侧 selfcheck.mjs 的 PACKAGE_VERSION_BODY 一字不差：g + 六位旧号（g000000 除外），或 g + 年（不限位数）+ 月日时分秒。
 -- 代号读成 numeric（不溢出、不截断），一律按数值比较，不按文本。只改函数与两条 check，不搬数据；g000001..g999999 读法不变。
