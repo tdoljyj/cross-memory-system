@@ -14,16 +14,16 @@ const TASK = '700f2b68-b355-4edb-95c1-be97f04ea8de';
 const RUNNER = 'node:' + 'test';
 
 // A throwaway checkout: files (path -> text), its own suite commands and table; tracked defaults to every file.
-// The base the lists are measured against defaults to the same table, the same files and no known failures.
+// The base the table is measured against defaults to the same table and the same files.
 function fixture(t, files, { commands = { unit: [{ cwd: '.', argv: ['node', '--test', '{tests:t}'] }] }, table = { tests: [] }, tracked,
-  known = {}, baseline = { base: 'base', table, known: {}, files: tracked ?? Object.keys(files) }, platformsOf } = {}) {
+  baseline = { base: 'base', table, files: tracked ?? Object.keys(files) }, platformsOf } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'tests-covered-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text);
   }
-  return coverage({ root, tracked: tracked ?? Object.keys(files), table, known, baseline, commands, listUnit: () => [], platformsOf });
+  return coverage({ root, tracked: tracked ?? Object.keys(files), table, baseline, commands, listUnit: () => [], platformsOf });
 }
 const entry = (file, extra = {}) => ({ path: file, kind: 'unsorted', task: TASK, reason: '从没在必需检查里跑过，红绿未知，等下一批分拣', ...extra });
 
@@ -79,7 +79,7 @@ test('a new test-x.ps1 in the repository fails the check: no suite command takes
 const SHRINKS = 'clued.ci-uncovered-tests/2';
 test('the uncovered table only shrinks against the base: an entry the base does not list fails, one removed passes', (t) => {
   const files = { 't/a.test.mjs': '', 'u/b.test.mjs': '', 'u/c.test.mjs': '' };
-  const baseline = { base: 'b1', table: { schema: SHRINKS, tests: [entry('u/b.test.mjs')] }, known: {}, files: [...Object.keys(files), 'old/d.test.mjs'] };
+  const baseline = { base: 'b1', table: { schema: SHRINKS, tests: [entry('u/b.test.mjs')] }, files: [...Object.keys(files), 'old/d.test.mjs'] };
   assert.deepEqual(fixture(t, files, { table: { schema: SHRINKS, tests: [entry('u/b.test.mjs'), entry('u/c.test.mjs')] }, baseline }).problems,
     ['u/c.test.mjs: the base (b1) does not list it; scripts/ci/ci-uncovered-tests.json only shrinks: make a required suite run it']);
   // A pattern is an entry like any other.
@@ -97,34 +97,19 @@ test('the uncovered table only shrinks against the base: an entry the base does 
     baseline: both }).problems, ['scripts/ci/ci-uncovered-tests.json: schema must stay clued.ci-uncovered-tests/2, as at the base (b1): the list only shrinks']);
   // The change that brings the rule lists today's gaps: its base has no rule yet.
   assert.deepEqual(fixture(t, files, { table: { schema: SHRINKS, tests: [entry('u/b.test.mjs'), entry('u/c.test.mjs')] },
-    baseline: { base: 'b0', table: { schema: 'clued.ci-uncovered-tests/1', tests: [] }, known: {} } }).problems, []);
+    baseline: { base: 'b0', table: { schema: 'clued.ci-uncovered-tests/1', tests: [] } } }).problems, []);
 });
 
 test('an archive pattern is sealed: a test file the base does not have fails even where the pattern matches it', (t) => {
   const files = { 't/a.test.mjs': '', 'old/b.test.mjs': '', 'old/sub/c.test.mjs': '' };
   const table = { schema: SHRINKS, tests: [entry('old/**', { kind: 'archive' })] };
-  const baseline = { base: 'b1', table, known: {}, files: ['t/a.test.mjs', 'old/b.test.mjs'] };
+  const baseline = { base: 'b1', table, files: ['t/a.test.mjs', 'old/b.test.mjs'] };
   const sealed = 'old/sub/c.test.mjs: the base (b1) does not have it; the archive old/** is sealed and takes no new test: make a required suite run it';
   assert.deepEqual(fixture(t, files, { table, baseline }).problems, [sealed]);
   // No bootstrap: sealed whatever schema the base's table has.
   assert.deepEqual(fixture(t, files, { table, baseline: { ...baseline, table: { tests: table.tests } } }).problems, [sealed]);
   // A file the base had stays exempt.
   assert.deepEqual(fixture(t, files, { table, baseline: { ...baseline, files: Object.keys(files) } }).problems, []);
-});
-
-const failure = (file, name, fingerprint = '0123456789abcdef') => ({ file, path: [name], fingerprint, reason: 'fails on main' });
-test('the known-failure list only shrinks against the base: a new entry, or a listed test failing for a new reason, fails', (t) => {
-  const files = { 't/a.test.mjs': '' };
-  const known = { unit: [failure('t/a.test.mjs', 'one'), failure('t/a.test.mjs', 'two')] };
-  const baseline = { base: 'b1', table: { tests: [] }, known };
-  assert.deepEqual(fixture(t, files, { known, baseline }).problems, []);
-  assert.deepEqual(fixture(t, files, { known: { unit: [failure('t/a.test.mjs', 'two')], other: [] }, baseline }).problems, []);
-  assert.deepEqual(fixture(t, files, { known: { unit: [...known.unit, failure('t/a.test.mjs', 'three'), failure('t/a.test.mjs', 'one', 'fedcba9876543210')],
-    other: [failure('t/a.test.mjs', 'one')] }, baseline }).problems, [
-    'scripts/ci/ci-known-failures.json: unit: t/a.test.mjs :: three :: 0123456789abcdef: the base (b1) does not list it; the list only shrinks: fix the test',
-    'scripts/ci/ci-known-failures.json: unit: t/a.test.mjs :: one :: fedcba9876543210: the base (b1) does not list it; the list only shrinks: fix the test',
-    'scripts/ci/ci-known-failures.json: other: t/a.test.mjs :: one :: 0123456789abcdef: the base (b1) does not list it; the list only shrinks: fix the test',
-  ]);
 });
 
 test('the repository as committed: every test file runs in a required suite or is listed with its kind, reason and Task', () => {
@@ -178,7 +163,7 @@ test('a test registered for one platform runs in a suite of that platform, or is
   assert.deepEqual(fixture(t, GATED, { ...options, table: { tests: [], platformGaps: [{ path: 't/a.test.mjs', line: 3, platform: 'win32' }, gap('t/b.test.mjs', 2)] } }).problems,
     ['platformGaps t/a.test.mjs:3 (win32): an entry has a reason of at least 20 characters and a Clued Task id']);
   // Only shrinks against a base that has the list: more gaps for a file and platform than the base lists fail; a moved line does not.
-  const base = (gaps) => ({ base: 'b1', table: { tests: [], platformGaps: gaps }, known: {}, files: Object.keys(GATED) });
+  const base = (gaps) => ({ base: 'b1', table: { tests: [], platformGaps: gaps }, files: Object.keys(GATED) });
   assert.deepEqual(fixture(t, GATED, { ...options, table, baseline: base([gap('t/a.test.mjs', 7)]) }).problems,
     ['platformGaps t/b.test.mjs (win32): the base (b1) lists 0, this tree 1; platformGaps only shrinks: run the test in a win32 suite']);
   assert.deepEqual(fixture(t, GATED, { ...options, table, baseline: base([gap('t/a.test.mjs', 7), gap('t/b.test.mjs', 9)]) }).problems, []);
@@ -220,7 +205,7 @@ test('the Windows resident suite covers clean reinstall through the bootstrap Po
   const tracked = [runner, bootstrap, reinstall];
   const read = (file) => readFileSync(path.join(ROOT, file), 'utf8');
   const commands = { 'resident-node': [{ cwd: dir, argv: ['node', '--test', 'test/fleet-node-powershell.test.mjs'] }] };
-  const options = { root: ROOT, tracked, read, commands, table: { tests: [] }, known: {}, baseline: null };
+  const options = { root: ROOT, tracked, read, commands, table: { tests: [] }, baseline: null };
   assert.deepEqual(coverage(options).problems, []);
   const withoutReinstall = (file) => file === bootstrap ? read(file).replace(/^.*'test-clean-reinstall\.ps1'.*$/m, '') : read(file);
   const { problems } = coverage({ ...options, read: withoutReinstall });
@@ -403,7 +388,7 @@ function cliCheckout(t) {
       }
     }
   }
-  put('scripts/ci/ci-known-failures.json', '{}\n');
+  put('scripts/ci/ci-test-failures-reporter.mjs', readFileSync(path.join(ROOT, 'scripts/ci/ci-test-failures-reporter.mjs'), 'utf8'));
   const git = (...args) => spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args],
     { encoding: 'utf8' });
   assert.equal(git('init', '-q').status, 0);
@@ -432,7 +417,7 @@ test('the command line exits 0 when every test file is covered, 1 naming the fil
   assert.match(red.stderr, /^TESTS_NOT_COVERED: 1 problem\(s\)\norphan\/lost\.test\.mjs: no required suite runs it/);
 });
 
-test('the command line reads the lists at --base from git: an entry added since fails; a base it cannot read fails', (t) => {
+test('the command line reads the table at --base from git: an entry added since fails; a base it cannot read fails', (t) => {
   const { put, add, commit, run } = cliCheckout(t);
   const table = (...files) => `${JSON.stringify({ schema: SHRINKS, tests: files.map((file) => entry(file)) }, null, 2)}\n`;
   put('orphan/old.test.mjs');
@@ -441,15 +426,13 @@ test('the command line reads the lists at --base from git: an entry added since 
   assert.equal(run().status, 0, run().stderr);
   put('orphan/new.test.mjs');
   put(TABLE_PATH, table('orphan/old.test.mjs', 'orphan/new.test.mjs'));
-  put('scripts/ci/ci-known-failures.json', `${JSON.stringify({ unit: [failure('orphan/old.test.mjs', 'one')] })}\n`);
   add();
   const red = run();
   assert.equal(red.status, 1, red.stdout);
   assert.match(red.stderr, /^orphan\/new\.test\.mjs: the base \([0-9a-f]{40}\) does not list it; scripts\/ci\/ci-uncovered-tests\.json only shrinks/m);
-  assert.match(red.stderr, /^scripts\/ci\/ci-known-failures\.json: unit: orphan\/old\.test\.mjs :: one :: 0123456789abcdef: the base \([0-9a-f]{40}\) does not list it/m);
   const unreadable = run('0123456789abcdef0123456789abcdef01234567');
   assert.equal(unreadable.status, 1, unreadable.stdout);
-  assert.match(unreadable.stderr, /^scripts\/ci\/ci-uncovered-tests\.json, scripts\/ci\/ci-known-failures\.json: cannot read the base 0123456789abcdef0123456789abcdef01234567/m);
+  assert.match(unreadable.stderr, /^scripts\/ci\/ci-uncovered-tests\.json: cannot read the base 0123456789abcdef0123456789abcdef01234567/m);
 });
 
 test('the command line seals archive patterns against the base: a new test file under one fails, the archived ones pass', (t) => {

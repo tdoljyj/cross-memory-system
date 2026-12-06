@@ -16,7 +16,7 @@
 2. 生产 schema 漂移检查不需要任何生产凭据：生产的 schema 只读快照（不含数据、不含秘密）提交在仓库里，PR 作业只读这个文件。它对今晚的真实 bug 有效：在最近 158 个迁移文件上只命中一处，正是 `20261023092957_ci_scheduling_stage1_v1` 里的 `b.expires_at`（§4.5）。
 3. **前置条件（独立审核 B1）**：准入的门禁守卫只接受 `GATE_JOB_SHA256` 里登记过的 `admission-gate` 字节。新 gate（自建 runner 加独立 CI 准入来源）要先登记，摘要 `9c582144f424d1bc9ef7d3b048d3b7771c7b639ef5544bc04a8a80515c52b2f2`，而且常驻节点执行准入用的是**安装时钉住的** `clued-work-admission.mjs`（`one-shot.mjs` 核对 `evaluatorSha256`）。所以顺序是：登记 PR 合入 → 常驻节点 Source 升级到含这个摘要的版本 → 本 PR 才能被准入（§7、§8）。
 4. 常驻层（`work/independent-ci-resident-v1/`、Source v2）的代码在本 PR 里**没有改动**。六项现有必需检查照旧由 App `5368905` 发布；三项新检查由 GitHub Actions（App `15368`）在自建 runner 上产出。
-5. main 上本来就红的测试按**测试名**列进 `scripts/ci/ci-known-failures.json`，照样运行；列表外的失败让检查失败，列表内的测试变绿时给出提示，修好一条删一条。
+5. main 上本来就红的测试照样运行；已知失败名单只在库里（`clued_private.ci_flaky_quarantine_v1`，3 天规则自动入列、出列），没有仓库内清单文件，也没有 `--write-known`；列表外的失败让检查失败，列表内的测试变绿时给出提示，出列由 3 天规则自己完成。
 6. 首次对照发现了生产里的真实漂移（§4.6），已作为已审例外记入快照，交给 Task `16b795e6` 处理。
 
 ## 1. 现状（2026-10-31 只读核实）
@@ -58,15 +58,15 @@
 
 ### 3.4 已知失败（Task `679a0c2b`）
 
-- `scripts/ci/ci-known-failures.json` 按套件列出 main 上已经失败的测试：`clued-cloud` 86 条、`admission-self-tests` 4 条。每条由三样确定：测试文件（相对仓库根）、完整的测试路径（外层 describe 和父测试在前）、失败指纹，外加原因。
+- 已知失败名单只在库里（`clued_private.ci_flaky_quarantine_v1`，3 天规则自动入列、出列）：按套件列出已经失败的测试，迁移时导入的快照是 `clued-cloud` 86 条、`admission-self-tests` 4 条。每条由三样确定：测试文件（相对仓库根）、完整的测试路径（外层 describe 和父测试在前）、失败指纹，外加原因。
 - 带 `known` 的命令用 trusted base 上的报告器 `scripts/ci/ci-test-failures-reporter.mjs` 跑 Node 测试运行器。报告器记下每一次 `test:fail`：普通测试、suite、hook（`hookFailed`）、在子测试之后抛错的父测试、加载失败的文件；只因子测试失败而失败的父测试（`subtestsFailed`）不单记，由子测试承担。指纹是失败类型、错误码和去掉路径、十六进制摘要、数字之后的失败消息的 sha256 前 16 位，所以同一个已知测试换了失败原因就是新失败（独立审核第二轮 MAJOR-2：`clued-merge-slot-ci.yml` 清单缺 `clued-required-tests` 这件事，如今就体现在那条已知失败的指纹和原因里）。
 - 判定：任何对不上已知条目的失败让套件失败（出 `::error`）；运行没有总结事件（没跑完）、退出码不是 0 或 1（信号、超时）、非零退出却没有失败、有失败却退出 0，也都失败。已知条目照常失败出 `::warning`；已知测试通过、或者已不存在时提示删除。
 - 测试结束后的异步错误（未捕获异常、未处理的 rejection）Node 只发一条诊断，报告器把它记成 `<async activity after the test ended> > 测试名` 的失败；todo 测试的失败不记（Node 不因它判失败）。文件路径两边都取真实路径再比较，runner 目录在链接后面也能对上（独立审核第三轮）。
 - 指纹去掉路径、行列号、十六进制摘要、时长、时间戳和五位以上的长数字，小数字保留：断言里的 `23 !== 22` 变成 `24 !== 22` 就是新失败。同一份代码在 TURING 上连跑两次，90 条指纹完全一致。
-- 清单和报告器都在 trusted base 上读取，候选改不了；改它们会让所有套件都跑。重新生成：`node scripts/ci/ci-required-selection.mjs --write-known <套件>`，已有条目的原因按文件和测试路径保留，新条目没有原因，清单读取时会被拒，必须有人写上原因。
-- 有些已知失败的指纹里带着仓库范围的数量或清单（例如登记过的 gated 工作流个数）。正常改动了这些数量的 PR 会让已知失败换指纹，而清单从 trusted base 读，同一个 PR 里改不了：先开一个 PR，用 `--write-known <套件> --keep` 把将来的那条失败连同原因加进清单，合入后再合真正的改动。重新生成时，只有指纹相同的条目保留原因；指纹变了要重新写原因。
+- 已知失败名单只在库里（`clued_private.ci_flaky_quarantine_v1`，3 天规则自动入列、出列），作业开头读取，候选改不了；报告器在 trusted base 上读取，候选也改不了，改报告器会让所有套件都跑。没有仓库内清单文件，也没有 `--write-known`：条目由 3 天规则自动入列、出列，不需要人重新生成。
+- 有些已知失败的指纹里带着仓库范围的数量或清单（例如登记过的 gated 工作流个数）。正常改动了这些数量的 PR 会让已知失败换指纹：名单只在库里（`clued_private.ci_flaky_quarantine_v1`，3 天规则自动入列、出列），没有仓库内清单文件，也没有 `--write-known`，所以同一个 PR 里既不需要、也无法改名单；旧指纹 3 天无失败自动出列，新指纹按 3 天规则自动入列。
 - 残余：已有已知失败的测试文件，如果在测试全部结束后以非零码退出（`process.exit(3)` 之类），Node 不发任何失败事件，这个退出码被已知失败“解释”掉。这是 Node 测试运行器的限制，清单里的条目都来自这几个文件：`apps/clued-cloud/tests/ci-proof-profiles.test.mjs`、`production-publisher-source.test.mjs`、`ci-temporary-storage.test.mjs`、`integration-runtime-gate-evidence.test.mjs`、`resource-center-daily-install.test.mjs`、`resource-center-storage-read-pdf-bounds.test.mjs`，以及 `scripts/ci/clued-work-admission.test.mjs`、`clued-merge-slot-ci.test.mjs`。修好这些文件、删掉条目，残余就消失。
-- 首次在自建 Linux runner 上运行时，Windows 才有的失败（`pdf-bounds` 62 条等）会提示“now passes”，Linux 才有的失败会报新失败。在 Owner 把检查加进规则集之前，先在 Linux 上跑一次，用 `--write-known` 重新生成清单。
+- 首次在自建 Linux runner 上运行时，Windows 才有的失败（`pdf-bounds` 62 条等）会提示“now passes”，Linux 才有的失败会报新失败、随后按 3 天规则自动入列。已知失败名单只在库里（`clued_private.ci_flaky_quarantine_v1`，3 天规则自动入列、出列），没有仓库内清单文件，也没有 `--write-known`，所以先在 Linux 上跑一次就不需要人重新生成清单。
 
 ## 4. 生产 schema 漂移检查（Task `16b795e6`）
 
@@ -157,7 +157,7 @@
 1. 批准门禁登记 PR 的受保护改动（`repo.protected_change`）。
 2. 接受并安装（或原地升级）含这次登记的常驻 Source：常驻节点的准入评估器要换成新版本，这是 Source 变更，要 Owner 接受，安装时 UAC。
 3. 批准 PR #971 的受保护改动。
-4. 先让三项检查在一个普通 PR 上于自建 Linux runner 实际跑一次，用 `--write-known` 按 Linux 结果更新已知失败清单（Agent 做，开普通 PR）。然后，规则集 `24182890` 增加三项必需检查，integration 都钉 **GitHub Actions（App `15368`）**，不能留空：`clued-cloud-tests`、`ci-suites`、`migration-verify`。现有六项和 `strict` 等其他设置不变。建议在一个普通 PR 上看到三项都实际通过之后再加。
+4. 先让三项检查在一个普通 PR 上于自建 Linux runner 实际跑一次（Agent 做，开普通 PR）：已知失败名单只在库里（`clued_private.ci_flaky_quarantine_v1`，3 天规则自动入列、出列），没有仓库内清单文件，也没有 `--write-known`，Linux 结果由 3 天规则自己入列。然后，规则集 `24182890` 增加三项必需检查，integration 都钉 **GitHub Actions（App `15368`）**，不能留空：`clued-cloud-tests`、`ci-suites`、`migration-verify`。现有六项和 `strict` 等其他设置不变。建议在一个普通 PR 上看到三项都实际通过之后再加。
 5. **不需要**重新启用任何停用的工作流，也不改 App、Secret、环境或 runner。
 
 ## 9. 后续项（不在本 PR）
@@ -214,7 +214,7 @@
 | MINOR-2 | runner 目录在链接后时全部条目对不上 | 两边都取真实路径 |
 | MINOR-3 | todo 测试失败会误报 | 不记 todo 失败 |
 | MINOR-4 | 比快照新的账本行的跳过与替换没有单测 | 抽成 `prepareReplay` 并测试 |
-| NIT | 清单无法复现生成 | 新增 `--write-known` |
+| NIT | 清单无法复现生成 | 已删：名单只在库里 |
 | NIT | 并发注释不准确 | 改写 |
 | NIT | 文件级失败指纹相同、测试自身 stdout 产生的注解 | 接受 |
 
@@ -223,6 +223,6 @@
 | 编号 | 问题 | 处理 |
 | --- | --- | --- |
 | MINOR-A | 不分进程运行（`--test-isolation=none`）时诊断不带文件名，异步错误被忽略 | 不带文件的这类诊断记在 `<run>` 下，永远对不上已知条目 |
-| MINOR-B | 指纹带仓库范围的数量，改了数量的 PR 无法在同一 PR 更新清单 | `--write-known --keep` 与两步做法写进 §3.4 |
+| MINOR-B | 指纹带仓库范围的数量，改了数量的 PR 无法在同一 PR 更新清单 | 已删：名单只在库里 |
 | NIT-1 | 重新生成时指纹变了还沿用旧原因 | 只在指纹相同时沿用 |
 | NIT-2 | 测试中途 `process.exit(0)` 让整个文件算通过 | Node 的行为，接受；已知条目会提示“no longer runs” |

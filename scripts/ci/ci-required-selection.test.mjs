@@ -12,8 +12,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import {
-  CLOCK_SCAN_COMMAND, FILE_LIMIT, REPORTER_PATH, SELECT_ALL, SELECTOR_IMPORTS, SUITES, SUITE_COMMANDS, changedFiles, expandArgv, globToRegExp, knownFailureVerdict, knownKey,
-  knownEntriesFromReport, listPullRequestFiles, outputLines, readKnownFailures, readReport, resolveCommand, executeSuite, selectSuites,
+  CLOCK_SCAN_COMMAND, FILE_LIMIT, REPORTER_PATH, SELECT_ALL, SELECTOR_IMPORTS, SUITES, SUITE_COMMANDS, changedFiles, expandArgv, globToRegExp, knownFailureVerdict,
+  knownEntriesFromReport, listPullRequestFiles, outputLines, readReport, resolveCommand, executeSuite, selectSuites,
   unitTestFiles,
   PLATFORMS, SUITE_PLATFORMS, hostPlatform, runSelected, suitePlatforms,
 } from './ci-required-selection.mjs';
@@ -164,25 +164,8 @@ function slotFixture(t) {
     // (Task 11092b8b).
     mkdirSync(path.join(root, 'config'), { recursive: true });
     writeFileSync(path.join(root, 'config', 'test-clock-debt.txt'), 'scripts/ci/retrigger-counter.test.mjs\n');
-    let tool = selector;
+    const tool = selector;
     let target = suite;
-    if (mode === '--write-known') {
-      const tools = path.join(root, 'tools');
-      mkdirSync(tools);
-      for (const file of ['ci-required-selection.mjs', ...SELECTOR_IMPORTS, 'ci-test-failures-reporter.mjs',
-        'local-suite-slot-guard.mjs', 'local-suite-slots.mjs', 'local-suite-slot-job.ps1']) {
-        copyFileSync(path.join(ROOT, 'scripts', 'ci', file), path.join(tools, file));
-      }
-      writeFileSync(path.join(tools, 'ci-known-failures.json'), '{}');
-      tool = path.join(tools, 'ci-required-selection.mjs');
-      target = 'admission-self-tests';
-      const files = SUITE_COMMANDS[target][0].argv.slice(2);
-      for (const [index, file] of files.entries()) {
-        const destination = path.join(root, file);
-        mkdirSync(path.dirname(destination), { recursive: true });
-        writeFileSync(destination, index === 0 ? probe : '');
-      }
-    }
     writeFileSync(path.join(scripts, 'check-pinned-registries.mjs'), 'process.exitCode = 75;\n');
     const env = { ...process.env, SLOT_FIXTURE_QUEUE: queue, SLOT_FIXTURE_WAIT: String(waitMs),
       SLOT_FIXTURE_HOLD: String(holdMs), SLOT_FIXTURE_ROOM: JSON.stringify({ physical: room, commit: 10, cpu: 10, ...resources }),
@@ -1319,7 +1302,7 @@ test('Windows suite capacity keeps a legacy reservation for a reused PID until i
     assert.deepEqual(await waiting.done, [0, null]);
   });
 
-for (const mode of ['--run-selected', '--write-known']) {
+for (const mode of ['--run-selected']) {
   test(`M3: local ${mode} queues until a slot is available`, async (t) => {
     const start = slotFixture(t);
     const holders = await fillSuiteSlots(start);
@@ -1481,9 +1464,6 @@ test('丁′ required-tests has no lost-run dispatch, no PR trigger and no gate;
   }
 });
 
-// Its own import keeps this block apart from the import list other selector changes edit.
-import { KNOWN_FAILURES_PATH } from './ci-required-selection.mjs';
-
 const requiredWorkflowJobs = (ids = ['clued-cloud-tests', 'ci-suites', 'migration-verify', 'ci-suites-windows']) =>
   ['clued-required-tests.yml', 'clued-required-tests-windows.yml']
   .flatMap((file) => [...readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8')
@@ -1510,7 +1490,6 @@ test('all four trusted exports use the same three directories and cover their ru
       .map(([, file]) => `${action[1]}/${file}`);
     const files = [
       ...closure([path.join(ROOT, 'scripts/ci/ci-required-selection.mjs'), REPORTER_PATH]),
-      path.relative(ROOT, KNOWN_FAILURES_PATH).split(path.sep).join('/'),
       'config/clued-mechanical-files.json', actionFile, ...actionScripts,
     ];
     for (const file of files) {
@@ -1593,8 +1572,8 @@ test('unknown changed files select every suite', () => {
   }
 });
 
-test('a change to the selection, the known failures or the required-check workflow selects every suite', () => {
-  for (const file of ['scripts/ci/ci-required-selection.mjs', 'scripts/ci/ci-known-failures.json',
+test('a change to the selection or the required-check workflow selects every suite', () => {
+  for (const file of ['scripts/ci/ci-required-selection.mjs',
     '.github/workflows/clued-required-tests.yml', '.github/actions/ci-temporary-storage/action.yml']) {
     assert.ok(SELECT_ALL.some((pattern) => globToRegExp(pattern).test(file)), file);
     assert.deepEqual(selectSuites('ci-suites', ['README.md', file]).suites, Object.keys(SUITES['ci-suites']), file);
@@ -2462,7 +2441,7 @@ test('every suite command runs with the test marker CLUED_UNDER_TEST=1', () => {
 
 // Codex review 5: the marker is in the environment before ANY child starts, the unit-test listing included.
 test('the marker is set before any child process: the run flags mark the environment, and the unit-test listing carries it', () => {
-  for (const flag of ['--run', '--run-selected', '--write-known']) {
+  for (const flag of ['--run', '--run-selected']) {
     const env = {};
     selection.markTestRun(['x', flag, 'suite'], env);
     assert.equal(env.CLUED_UNDER_TEST, '1', flag);
@@ -2710,7 +2689,6 @@ test('the trusted CLI runs a command added by this PR and its failure fails the 
   const failing = { cwd: 'scripts/ci', argv: ['node', '-e', "console.log('addition executed'); process.exit(23)"] };
   // The new command comes first in the candidate. The baseline still runs first, and once.
   change('retrigger-counter', [failing, ...SUITE_COMMANDS['retrigger-counter']]);
-  writeFileSync(path.join(dir, 'ci-known-failures.json'), 'invalid candidate quarantine');
   const added = run();
   assert.equal(added.status, 23, added.stdout + added.stderr);
   assert.match(added.stdout, /baseline executed[\s\S]*\naddition executed\r?\n/);
@@ -3080,21 +3058,6 @@ test('on Windows the entry starts npm and npx through node, not the .cmd shim; e
     const probe = spawnSync(calls[0][0], [calls[0][1], '--version'], { encoding: 'utf8' });
     assert.equal(probe.status, 0, probe.stderr);
   }
-});
-
-test('the committed known-failure list is well formed, one entry per failure, each with a reason', () => {
-  const data = readKnownFailures();
-  assert.deepEqual(Object.keys(data).sort(), ['admission-self-tests', 'clued-cloud']);
-  for (const [id, entries] of Object.entries(data)) {
-    assert.ok(SUITE_COMMANDS[id].some((command) => command.known === id), id);
-    assert.equal(new Set(entries.map(knownKey)).size, entries.length, `${id}: duplicate entries`);
-    for (const entry of entries) assert.ok(existsSync(path.join(ROOT, entry.file)), `${id}: ${entry.file}`);
-  }
-  const file = path.join(os.tmpdir(), `known-${process.pid}.json`);
-  writeFileSync(file, JSON.stringify({ x: [{ file: 'a', path: ['t'], fingerprint: '0'.repeat(16), reason: ' ' }] }));
-  assert.throws(() => readKnownFailures(file), /without a reason/);
-  writeFileSync(file, JSON.stringify({ x: { t: 'old name-keyed form' } }));
-  assert.throws(() => readKnownFailures(file), /must be a list/);
 });
 
 test('the reporter normalizes paths, digests, positions, durations and long numbers, and keeps small numbers', () => {
