@@ -2057,6 +2057,12 @@ if ($FailureDetails) {
       $q.supervisor.exits[49].failure -ceq 'CHILD_CREATE_FAILED' -and $q.supervisor.lastRefusal -ceq 'LAUNCH_ACL_OWNER' -and
       $q.task.lastTaskResult -eq 267009 -and $q.task.instances[0].instanceGuid -and $raw -cnotmatch 'fixture-private') ('COMPANION_RETRY_DIAGNOSTICS_LOST:' + $reportName)
   }
+  $wslFailure = [InvalidOperationException]::new('FLEET_WSL_CLEANUP_REFUSED')
+  $wslFailure.Data['FleetWslCleanupRows'] = @(@{ owner = 'operator'; name = 'Ubuntu-24.04'; kind = 'shared-candidate'; path = 'C:\x'; exitCode = 1; code = 'FLEET_WSL_CLEANUP_REFUSED' })
+  $wslVerdict = Get-StageFailure 'install' $wslFailure
+  Assert-Test ($null -ne $wslVerdict.detail -and @($wslVerdict.detail.rows).Count -eq 1 -and $wslVerdict.detail.rows[0].exitCode -eq 1) 'FAILURE_WSL_ROWS_DROPPED'
+  $itemsDiagnostic = ConvertTo-FleetDebugDiagnostic @{ name = 'COMPANION_WSL_RECORD'; code = 'NODE_COMPANION_WSL_RECORD_REFUSED'; items = @('distro') }
+  Assert-Test ($null -ne $itemsDiagnostic['items']) 'DIAGNOSTIC_ITEMS_DROPPED'
   return
 }
 
@@ -2195,6 +2201,11 @@ $apply = {
 [void][IO.Directory]::CreateDirectory((Join-Path $inbox '.pending-upload'))
 Invoke-FleetDebugRounds $inbox $results $apply -Once
 Assert-Test ($script:attempts -eq 0) 'INCOMPLETE_UPLOAD_CONSUMED'
+$notice = Get-FleetDebugRoundNotice @{ round = 'round-0123456789abcdef0123456789abcdef'; status = 'FLEET_DEBUG_ROUND_FAILED'; stage = 'install'; code = 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT' }
+Assert-Test ($notice -clike '*failed at install: FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT*' -and
+  $notice -clike '*still waiting for the next round. Do not close this window.') 'debug-session:failed-round-says-keep-the-window-open'
+$notice = Get-FleetDebugRoundNotice @{ round = 'round-0123456789abcdef0123456789abcdef'; status = 'FLEET_DEBUG_INSTALLED' }
+Assert-Test ($notice -clike '*installed. This session is finished.') 'debug-session:installed-round-says-finished'
 [IO.Directory]::Move((Join-Path $inbox '.pending-upload'), (Join-Path $inbox $first))
 Invoke-FleetDebugRounds $inbox $results $apply -Once
 Invoke-FleetDebugRounds $inbox $results $apply -Once
@@ -2483,7 +2494,34 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $facts = Get-FleetInventory
   $sharedFirst = @($facts.wsl | Sort-Object kind -Descending)
   Remove-FleetWslProducts $sharedFirst ('a' * 32)
-  Assert-Test (($removed -join ',') -ceq ('Ubuntu-24.04,' + $FleetResources.distribution)) 'CLEANUP_READBACK_DID_NOT_KEEP_REGISTRATION_SCOPE'
+  Assert-Test (($removed -join ',') -ceq $FleetResources.distribution) 'CLEANUP_READBACK_DID_NOT_KEEP_REGISTRATION_SCOPE'
+  Assert-Test (@($facts.wsl | Where-Object { $_.kind -ceq 'retained' -and $_.name -ceq $FleetResources.sharedDistribution }).Count -eq 1) 'CLEANUP_COMPANION_SHARED_NOT_RETAINED'
+  function Invoke-FleetOwnedWsl($row, [string]$mode) { if ($row.kind -ceq 'dedicated') { 1 } else { 7 } }
+  $twoRows = @(
+    @{ name = 'Two-Dedicated'; kind = 'dedicated'; ownerSid = $companionSid; basePath = $targetDir; id = '{00000000-0000-4000-8000-000000000002}' },
+    @{ name = 'Two-Shared'; kind = 'shared-candidate'; ownerSid = $operator; basePath = $targetDir; id = '{00000000-0000-4000-8000-000000000002}'; recordedDirectory = $null })
+  $caught = try { Remove-FleetWslProducts $twoRows ('b' * 32); $null } catch { $_.Exception }
+  Assert-Test ($null -ne $caught -and $caught.Message -ceq 'FLEET_WSL_CLEANUP_REFUSED') 'CLEANUP_ROWS_FIRST_CODE'
+  $rows = if ($null -ne $caught -and $caught.Data.Contains('FleetWslCleanupRows')) { @($caught.Data['FleetWslCleanupRows']) } else { @() }
+  Assert-Test ($rows.Count -eq 2 -and (($rows | ForEach-Object { $_.exitCode }) -join ',') -ceq '1,7') 'CLEANUP_ROWS_NOT_ALL_REPORTED'
+  $linuxCommand = New-FleetSharedLinuxCommand $true
+  $script = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($linuxCommand.Split('|')[0].Split(' ')[1])))
+  $bootedAt = $script.IndexOf('if (( booted ))')
+  Assert-Test ($script.Contains('/run/systemd/system') -and $bootedAt -ge 0 -and $script.IndexOf('systemctl list-units') -gt $bootedAt) 'SHARED_CLEANUP_NEEDS_SYSTEMD'
+  # T5: an operator shared-name registration whose disk file is gone holds no product: retained, named, never entered.
+  $ghostBase = Join-Path $Work 'ghost-shared'
+  [void][IO.Directory]::CreateDirectory($ghostBase)
+  function Get-FleetWslRegistryRows([string]$sid) {
+    if ($sid -ceq $operator) { @{id='{00000000-0000-4000-8000-000000000003}'; name=$FleetResources.sharedDistribution; basePath=$ghostBase} }
+  }
+  function Invoke-FleetOwnedWsl($row, [string]$mode) { throw ('GHOST_SHARED_WSL_ENTERED:' + $mode) }
+  $ghostDiagnostics = [Collections.Generic.List[object]]::new()
+  $ghostFacts = Get-FleetInventory $ghostDiagnostics
+  $ghostRows = @($ghostFacts.wsl | Where-Object { $_.ownerSid -ceq $operator })
+  Assert-Test ($ghostRows.Count -eq 1 -and $ghostRows[0].kind -ceq 'retained') 'GHOST_SHARED_WSL_NOT_RETAINED'
+  Remove-FleetWslProducts $ghostFacts.wsl ('c' * 32)
+  Assert-Test ((Get-FleetSharedWslState $ghostFacts.wsl ('c' * 32)) -ceq 'complete') 'GHOST_SHARED_WSL_PROBED'
+  Assert-Test (@($ghostDiagnostics | Where-Object { $_.code -ceq 'FLEET_SHARED_WSL_DISK_ABSENT_RETAINED' }).Count -eq 1) 'GHOST_SHARED_WSL_NOT_NAMED'
 }
 
 # Exercise the real lifecycle and atomic on-disk cursor with the Windows and

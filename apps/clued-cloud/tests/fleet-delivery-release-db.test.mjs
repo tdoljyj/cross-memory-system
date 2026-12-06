@@ -1545,6 +1545,31 @@ test('甲′：摘牌期探测答不合格、同目标可再摘牌、回岗不�
     const again = await request('delist', id(722));
     assert.equal(again.operation_id, id(722), JSON.stringify(again));
   });
+  await t.test('G5′ 重装未放回时，同一目标的原地升级摘牌让路等待', async () => {
+    const inPlace = (operation) => dbValue(admin, 'select clued_private.fleet_maintenance_request_v1($1,$2,$3) v',
+      [user, node.binding, { action: 'delist', node_id: node.id, binding_generation: 1, grant_id: current.grantId,
+        method: 'in_place', operation_id: operation, sole_node_agreed: true }]);
+    const freshBeat = async () => {
+      const at = (await dbValue(admin, 'select clock_timestamp() v')).toISOString();
+      const reply = await d.legacy(node, { action: 'ci_node_heartbeat', state: 'NORMAL', mode: 'STANDBY', probe: 'not-held',
+        service_running: true, snapshot_age_seconds: 0, ci_source_manifest_sha256: d.source,
+        fleet_delivery: { ...testDelivery(node.id, d.source, 27, at), installReceiptSha256: sha('fresh receipt'),
+          upgraderSha256: sha('upgrader'), linuxToolSha256: sha('linux tool') },
+        fleet_runtime: { idle: true, selfcheckAt: at } });
+      assert.equal(reply.status, 'ok', JSON.stringify(reply));
+    };
+    await freshBeat();
+    await assert.rejects(inPlace(id(723)), (err) => {
+      assert.equal(err.code, '55000', err.message);
+      assert.match(err.message, /fleet_maintenance_reinstall_in_progress/);
+      return true;
+    });
+    const row = await d.one(admin, 'select operation_id,method from clued_private.fleet_maintenance_v1 where node_id=$1', [node.id]);
+    assert.equal(row.operation_id, id(722), JSON.stringify(row));
+    assert.equal(row.method, 'reinstall', JSON.stringify(row));
+    const ready = await dbValue(admin, "select clued_private.fleet_probe_targets_v1($1,$2)->'fleet_update'->>'install_ready'", [user, node.id]);
+    assert.notEqual(ready, 'true', JSON.stringify(ready));
+  });
   // 生产现场：节点登记还是待批准、资格未验证、没有资格期限。
   await admin.query(`update clued_private.ci_nodes_v1 set state='pending',qualification_status='unverified',qualification_verified_at=null,
     qualification_expires_at=null,eligible_until=null,publisher_approved=false,hardening_observed=false,qualification_source=$2

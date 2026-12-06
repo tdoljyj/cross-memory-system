@@ -68,7 +68,7 @@ Add-Type -AssemblyName System.Core
 const POLICY_FNS = ['Get-Key', 'Get-ExecutionPolicyCheck', 'Get-ExecutionPolicyBaseline', 'Set-ExecutionPolicyValue', 'Get-PolicyProbeStart', 'Invoke-PolicyProbe',
   'Get-PolicyProbeResult', 'Invoke-ExecutionPolicyBaseline'];
 // The probe uses its temp directory as USERPROFILE and drops PSModuleAnalysisCachePath. WinPS 5.1 then looks for the
-// cache under that profile, outside the cache warmed by hosted-required.yml. Seed the disposable profile so cold module
+// cache under that profile, outside the cache warmed by the hosted Windows suite job. Seed the disposable profile so cold module
 // discovery on the hosted image does not consume the probe deadline. Keep the real -File launch and all seven variables.
 const seedPolicyProbeCache = dir => `
 $cacheFile = 'Microsoft\\Windows\\PowerShell\\ModuleAnalysisCache'

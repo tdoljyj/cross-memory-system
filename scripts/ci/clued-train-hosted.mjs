@@ -50,8 +50,8 @@ export const HOSTED_TRAIN_ACTION = 'hosted_train_command';
 // The hosted admission App: the train's executor (v3 §1.3: the seal is pinned to it and it alone bypasses main's rules).
 export const HOSTED_EXECUTOR_APP_ID = 5164952;
 // The workflow_run triggers of clued-train-hosted.yml (by workflow name); main's push and a ten-minute schedule are the other two triggers. The boarding gate's light
-// checks run in clued-boarding (戊′) and, while the cutover lasts, in the scaffold hosted-required too (v3 §1.3, §4.2).
-export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['kooyumi-work-admission', 'clued-boarding', 'hosted-required', 'clued-required-tests',
+// checks run in clued-boarding (戊′, v3 §1.3).
+export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['kooyumi-work-admission', 'clued-boarding', 'clued-required-tests',
   'clued-required-tests-windows']);
 // A node reads this from its stage file train-landing.json; the hosted train has one: push, chained batches up to the limit.
 export const HOSTED_TRAIN_LANDING = Object.freeze({ landing: 'push', batchMax: BATCH_MAX_LIMIT, batchChain: true, unreadable: false });
@@ -135,8 +135,7 @@ export async function hostedVerifyMember({ github, layerOfPaths, repository, mem
 // [{ check, workflow, runId, attempt, conclusion, jobs: [{ name, url }] }] — for the train-status check (boarding_failed); the admission
 // line never enters it.
 //   - admission: the newest kooyumi-admission-verified check run on the head by the executor App, success;
-//   - each light check of the boarding list (entries grouped by check: one green source suffices, the cutover lists the scaffold's
-//     job too): in the newest pull_request run of the entry's workflow on the head, the job of the entry's name, success. A job of a
+//   - each light check of the boarding list (entries grouped by check: one green source suffices): in the newest pull_request run of the entry's workflow on the head, the job of the entry's name, success. A job of a
 //     workflow run is GitHub Actions' (App 15368): an entry naming another App is never met here. A same-named check of another
 //     workflow or another App is not read at all;
 //   - the PR open and not a draft.
