@@ -15,10 +15,12 @@ import { main } from '../src/service-main.mjs';
 import { ResidentPort, pauseRequestBytes } from '../upgrader/src/resident-ports.mjs';
 import { rawPolicy, tempRoot } from './helpers.mjs';
 
+const skip = process.platform === 'win32' ? false : 'the service entry runs on Windows only: serviceEnv refuses a temp dir that is not a drive path (see resident-start-lock.test.mjs)';
+
 // One pass of the service entry itself, in this process (no Windows process query for the lock).
 const runOnce = (root, pin) => main(['--root', root, '--policy-sha256', pin, '--once'], { readProcess: async () => null });
 
-test('PR-A frozen surface: the six verify conditions of the frozen upgrader hold on the slimmed resident', async t => {
+test('PR-A frozen surface: the six verify conditions of the frozen upgrader hold on the slimmed resident', { skip }, async t => {
   const root = await tempRoot(t, 'clued-freeze-plane-');
   const policy = Buffer.from(JSON.stringify(rawPolicy()));
   const pin = sha256(policy);

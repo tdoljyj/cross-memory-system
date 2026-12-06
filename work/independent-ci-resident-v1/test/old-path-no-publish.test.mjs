@@ -10,6 +10,8 @@ import { main } from '../src/service-main.mjs';
 import { fileURLToPath } from 'node:url';
 import { rawPolicy, tempRoot, triggerBytes } from './helpers.mjs';
 
+const skip = process.platform === 'win32' ? false : 'the service entry runs on Windows only: serviceEnv refuses a temp dir that is not a drive path (see resident-start-lock.test.mjs)';
+
 async function walk(dir) {
   const out = [];
   for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
@@ -23,7 +25,7 @@ async function walk(dir) {
 // One pass of the service entry itself, in this process: no lock from an earlier boot, no Windows process query.
 const runOnce = (root, pin) => main(['--root', root, '--policy-sha256', pin, '--once'], { readProcess: async () => null });
 
-test('PR-A behaviour: a PR head in inbox\\ opens no ledger entry, asks the companion for no bundle and publishes no check', async t => {
+test('PR-A behaviour: a PR head in inbox\\ opens no ledger entry, asks the companion for no bundle and publishes no check', { skip }, async t => {
   const root = await tempRoot(t, 'clued-old-path-');
   const policy = Buffer.from(JSON.stringify(rawPolicy()));
   await fs.mkdir(path.join(root, 'config'), { recursive: true });
