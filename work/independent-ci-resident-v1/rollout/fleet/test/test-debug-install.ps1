@@ -2057,6 +2057,12 @@ if ($FailureDetails) {
       $q.supervisor.exits[49].failure -ceq 'CHILD_CREATE_FAILED' -and $q.supervisor.lastRefusal -ceq 'LAUNCH_ACL_OWNER' -and
       $q.task.lastTaskResult -eq 267009 -and $q.task.instances[0].instanceGuid -and $raw -cnotmatch 'fixture-private') ('COMPANION_RETRY_DIAGNOSTICS_LOST:' + $reportName)
   }
+  $wslFailure = [InvalidOperationException]::new('FLEET_WSL_CLEANUP_REFUSED')
+  $wslFailure.Data['FleetWslCleanupRows'] = @(@{ owner = 'operator'; name = 'Ubuntu-24.04'; kind = 'shared-candidate'; path = 'C:\x'; exitCode = 1; code = 'FLEET_WSL_CLEANUP_REFUSED' })
+  $wslVerdict = Get-StageFailure 'install' $wslFailure
+  Assert-Test ($null -ne $wslVerdict.detail -and @($wslVerdict.detail.rows).Count -eq 1 -and $wslVerdict.detail.rows[0].exitCode -eq 1) 'FAILURE_WSL_ROWS_DROPPED'
+  $itemsDiagnostic = ConvertTo-FleetDebugDiagnostic @{ name = 'COMPANION_WSL_RECORD'; code = 'NODE_COMPANION_WSL_RECORD_REFUSED'; items = @('distro') }
+  Assert-Test ($null -ne $itemsDiagnostic['items']) 'DIAGNOSTIC_ITEMS_DROPPED'
   return
 }
 
@@ -2488,7 +2494,20 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   $facts = Get-FleetInventory
   $sharedFirst = @($facts.wsl | Sort-Object kind -Descending)
   Remove-FleetWslProducts $sharedFirst ('a' * 32)
-  Assert-Test (($removed -join ',') -ceq ('Ubuntu-24.04,' + $FleetResources.distribution)) 'CLEANUP_READBACK_DID_NOT_KEEP_REGISTRATION_SCOPE'
+  Assert-Test (($removed -join ',') -ceq $FleetResources.distribution) 'CLEANUP_READBACK_DID_NOT_KEEP_REGISTRATION_SCOPE'
+  Assert-Test (@($facts.wsl | Where-Object { $_.kind -ceq 'retained' -and $_.name -ceq $FleetResources.sharedDistribution }).Count -eq 1) 'CLEANUP_COMPANION_SHARED_NOT_RETAINED'
+  function Invoke-FleetOwnedWsl($row, [string]$mode) { if ($row.kind -ceq 'dedicated') { 1 } else { 7 } }
+  $twoRows = @(
+    @{ name = 'Two-Dedicated'; kind = 'dedicated'; ownerSid = $companionSid; basePath = $targetDir; id = '{00000000-0000-4000-8000-000000000002}' },
+    @{ name = 'Two-Shared'; kind = 'shared-candidate'; ownerSid = $operator; basePath = $targetDir; id = '{00000000-0000-4000-8000-000000000002}'; recordedDirectory = $null })
+  $caught = try { Remove-FleetWslProducts $twoRows ('b' * 32); $null } catch { $_.Exception }
+  Assert-Test ($null -ne $caught -and $caught.Message -ceq 'FLEET_WSL_CLEANUP_REFUSED') 'CLEANUP_ROWS_FIRST_CODE'
+  $rows = if ($null -ne $caught -and $caught.Data.Contains('FleetWslCleanupRows')) { @($caught.Data['FleetWslCleanupRows']) } else { @() }
+  Assert-Test ($rows.Count -eq 2 -and (($rows | ForEach-Object { $_.exitCode }) -join ',') -ceq '1,7') 'CLEANUP_ROWS_NOT_ALL_REPORTED'
+  $linuxCommand = New-FleetSharedLinuxCommand $true
+  $script = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($linuxCommand.Split('|')[0].Split(' ')[1])))
+  $bootedAt = $script.IndexOf('if (( booted ))')
+  Assert-Test ($script.Contains('/run/systemd/system') -and $bootedAt -ge 0 -and $script.IndexOf('systemctl list-units') -gt $bootedAt) 'SHARED_CLEANUP_NEEDS_SYSTEMD'
 }
 
 # Exercise the real lifecycle and atomic on-disk cursor with the Windows and
