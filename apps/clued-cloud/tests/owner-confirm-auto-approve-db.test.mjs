@@ -58,6 +58,7 @@ test('owner confirm: fleet.accept and the ci.connection_renew exception follow t
     assert.equal((await switchState()).on, true, 'the switch is on by default');
 
     // --- The release door's identity, as in 20261125100000: the account holding the release-door role. ---
+    // raw-binding-grants: schedulingFixture 已通过 allowRawTestBindings 配置了隔离库。
     const anchor = (await f.admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','release-anchor',$2,array['context:read','context:write'],array['*']) returning id`,
     [f.user, hash()])).rows[0].id;
