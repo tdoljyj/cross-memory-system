@@ -85,7 +85,7 @@ if [ "$missing" = 1 ]; then
     pkg=$(dpkg-deb -f "$DEBS/$f" Package); ver=$(dpkg-deb -f "$DEBS/$f" Version)
     [ "$(dpkg-query -W -f='${Status} ${Version}' "$pkg")" = "install ok installed $ver" ] || refuse "DEB_NOT_THE_PINNED_VERSION:$pkg"
   done
-  apt-mark -o DPkg::Lock::Timeout=120 hold docker.io containerd runc >"$LOG" 2>&1 || refuse_tail APT_MARK_HOLD_FAILED "$LOG"   # local selections only: no network
+  apt-mark -o DPkg::Lock::Timeout=120 hold docker.io containerd runc git >"$LOG" 2>&1 || refuse_tail APT_MARK_HOLD_FAILED "$LOG"   # local selections only: no network
 fi
 [ -x /usr/bin/python3.12 ] && [ -x /usr/bin/git ] && [ -x /usr/bin/docker ] || refuse EXECUTABLES_MISSING
 
