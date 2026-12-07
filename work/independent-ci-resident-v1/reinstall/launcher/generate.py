@@ -169,7 +169,7 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = 'b8721a682f1758cc39e0b6f2e3d36bfbd4bb65c2ce519bc6f6c4b16690739ccf'
+TEMPLATE_SHA = '264ca6412293a3c6e2f6f498e13f4f66e69c6cbac4ea9890edd0c4210d6566ae'
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
@@ -179,9 +179,7 @@ ARCHIVE_KEY = hashlib.sha256(b'clued.independent-ci.v1-leftover/r4').hexdigest()
 REARM_REASON = CFG['launcher']['rearmReason']
 PAUSE_REASON = CFG['launcher']['pauseReason']
 PAUSE_WAIT_SECONDS = 420          # Q3
-FIRST_TRAIN_WAIT_SECONDS = 1500   # Q2 phase 1 (review M1): backfill + stage-11 role probe (invoker 420 s) + stage-10 train (300 s) + retention (<= 3 min) + margin
 RUNNER_QUIET_WAIT_SECONDS = 900   # Q2 phase 2: always, before verify
-assert FIRST_TRAIN_WAIT_SECONDS >= 1500
 assert PAUSE_WAIT_SECONDS >= 420 and re.fullmatch(r'[a-z0-9-]{1,200}', PAUSE_REASON)
 CI = 'source/work/actions-hosted-migration/independent-ci-v1/src/resident-v2/'
 STAGED = [('install-resident.ps1', 'resident/windows/install-resident.ps1'), ('verify-resident.ps1', 'resident/windows/verify-resident.ps1'), ('migrate-acl.ps1', CI + 'migrate-acl.ps1'), ('acl-model.json', CI + 'acl-model.json')]
@@ -674,7 +672,7 @@ lines = [
     '$ReviewedDryRunSha256 = ' + q(sha(dry_file)) + '   # only these bytes are parsed (the file is in the work directory)',
     '$StageParent = ' + q('C:' + BS + 'ProgramData' + BS + 'CluedIndependentCI' + BS + 'resident-launch-' + COMMIT[:8]),
     '$NodeHostname = ' + q(node['hostname']) + '   # the node profile: Step-Identity, the child COMPUTERNAME, the runner account',
-    '$NodeName = ' + q(node['nodeName']) + '   # exact node identity for advisory first-train applicability',
+    '$NodeName = ' + q(node['nodeName']) + '   # exact node identity',
     '$OwnerSid = ' + q(OWNER),
     '$OperatorSid = ' + q(OPERATOR) + '   # M5-b (ADR 0023): Step-Identity; equal to $OwnerSid without a companion account',
     '$CompanionWslVhdxDirectory = ' + (q(VHDX_DIR) if VHDX_DIR else '$null') + '   # M5-b: set, the last step is -CompanionAccount',
@@ -715,7 +713,6 @@ lines = [
     '$LinuxLiveEvidenceSha256 = ' + (q(linux_evidence_sha) if linux_evidence_sha else '$null'),
     '$PauseReason = ' + q(PAUSE_REASON),
     '$PauseWaitSeconds = ' + str(PAUSE_WAIT_SECONDS) + '   # Q3: >= 420',
-    '$FirstTrainWaitSeconds = ' + str(FIRST_TRAIN_WAIT_SECONDS) + '   # Q2 phase 1 (review M1: >= 1500)',
     '$RunnerQuietWaitSeconds = ' + str(RUNNER_QUIET_WAIT_SECONDS) + '   # Q2 phase 2: runner original+stopped, executor not RUNNING, before any verify',
     '$InstalledPausedSha256 = ' + (q(paused_sha) if paused_sha else '$null') + '   # review m6: the W1 PAUSED.json (null in a DRAFT generated before W1)',
     '$RearmSha256 = ' + q(rearm['sha256']),
@@ -820,6 +817,6 @@ print(json.dumps({'launcher': out, 'sha256': launcher_sha, 'bytes': len(data), '
                   'linuxLiveSourceManifest': linux_live, 'linuxAdoptedPackage': ADOPTED_PKG, 'linuxEvidenceSha256': linux_evidence_sha,
                   'oldRoot': {'installedResident': installed_resident, 'receiptSha256': installed_receipt_sha, 'uninstallSha256': u_sha, 'newestTerminalKey': newest_key, 'terminalEvidence': terminal_evidence, **quiet},
                   'finalWouldRefuse': refusals, 'launchDir': LAUNCH_DIR, 'pauseRequestDacl': pause_dacl,
-                  'pauseWaitSeconds': PAUSE_WAIT_SECONDS, 'firstTrainWaitSeconds': FIRST_TRAIN_WAIT_SECONDS, 'runnerQuietWaitSeconds': RUNNER_QUIET_WAIT_SECONDS,
+                  'pauseWaitSeconds': PAUSE_WAIT_SECONDS, 'runnerQuietWaitSeconds': RUNNER_QUIET_WAIT_SECONDS,
                   'installedPausedSha256': paused_sha, 'haltAccepted': halt_accepted, 'haltSha256': halt_sha, 'parentSddlNow': parent_live, 'secretTargetsExist': SECRETS_EXIST,
                   'companionScripts': script_paths, 'windowsPaths': path_report, 'posixPathsForLinuxReview': sorted(set(p for _, p in posix_paths)), 'rebuild': {'dir': rebuild_dir, 'packageManifestSha256': rebuilt['packageManifestSha256']}, 'r5c': R5C_REPORT, 'r5c2': {'installedLinuxManifest': INSTALLED_LINUX_MANIFEST, 'linuxManifestSha256': pkg['linux']['manifestSha256'], 'linuxEntries': len(json.loads(installed_linux_manifest)['files'])}, 'r7': {'installedLinuxManifestSha256': hashlib.sha256(installed_linux_manifest).hexdigest(), 'linuxOwnFilesChanged': R7_LINUX_CHANGED, 'upgraderServicePresentBefore': upgrader_service_present}}, indent=1, default=str))

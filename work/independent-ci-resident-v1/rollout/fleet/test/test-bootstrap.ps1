@@ -152,7 +152,7 @@ Case 'lifecycle:durable cleanup and install readback' {
 Case 'progress:formal lifecycle writes every step and both server gates' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
   foreach ($name in @('ConvertTo-PlainData', 'ConvertTo-JsonLine', 'Get-InstallProgressCode', 'Read-InstallProgressJson', 'Add-InstallProgressLine', 'Open-InstallProgress',
-      'Write-InstallProgress', 'Read-InstallProgressLines', 'Get-InstallProgressState', 'Test-LauncherRoleConfirmed', 'Get-LauncherVerdict',
+      'Write-InstallProgress', 'Read-InstallProgressLines', 'Get-InstallProgressState', 'Get-LauncherVerdict',
       'Get-InstallStageVerdict', 'Get-InstallOutcome', 'Close-InstallProgress', 'Sha256File')) {
     if (-not $functions.ContainsKey($name)) { throw ('missing ' + $name) }
     . ([scriptblock]::Create($functions[$name]))
@@ -490,7 +490,7 @@ Case 'lifecycle:maintenance RPC status, consent and replay' {
 
 foreach ($name in @('Read-Sha256Sums', 'Get-ReleaseVersion', 'Get-RequiredAssets', 'Get-AssetSetNames', 'Test-AssetSet', 'Test-PrereqManifest', 'Get-LastJsonLine', 'Get-ElevatedArguments', 'Test-UacDeclined',
     'Test-SafePath', 'Test-SafeArgument', 'Get-ExtractState', 'Get-StageFailure', 'Stop-StageWithCause', 'Test-StageOperator',
-    'Sha256File', 'Invoke-StageChild', 'Get-FleetEntryFunctions', 'ConvertTo-FleetCommandLine', 'Clear-CredentialDirectory', 'Test-FirstInstallCheck', 'Copy-ToWork', 'Test-UnderDirectory', 'Test-LauncherRoleConfirmed', 'Get-LauncherVerdict',
+    'Sha256File', 'Invoke-StageChild', 'Get-FleetEntryFunctions', 'ConvertTo-FleetCommandLine', 'Clear-CredentialDirectory', 'Test-FirstInstallCheck', 'Copy-ToWork', 'Test-UnderDirectory', 'Get-LauncherVerdict',
     'Get-NeededPrereqs', 'Expand-Cached', 'Invoke-PrereqTar', 'Get-BootstrapUpgradeRoute', 'ConvertTo-PlainData', 'ConvertTo-JsonLine', 'Out-Result', 'Out-Step', 'Add-ResultLine', 'Get-StageVerdict', 'Read-StageResult',
     'Confirm-FleetStagePreview', 'Assert-FleetCompletedReinstallCanRetarget', 'Write-FleetDeliveryResult', 'Assert-FleetDeliveryResult',
     'Invoke-FleetHostChild', 'Add-FleetConnectionPreflight', 'Add-StageChildFailure', 'Invoke-FirstInstallLauncher', 'Complete-InstallStageVerdict', 'Get-InstallStageVerdict', 'Copy-BootstrapEvidence')) {
@@ -869,7 +869,7 @@ Case 'lifecycle:protected journal routing' {
       $pausedOutput = Join-Path $root ('launcher-' + $paused.operationId + '.jsonl')
       Add-ResultLine $pausedOutput (ConvertTo-Json -Compress -Depth 5 -InputObject ([ordered]@{
         contract = 'clued.independent-ci.source-v2-windows-launch-terminal/1'; status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'
-        role = 'not-held'; companionHeadless = @{ status = 'COMPANION_HEADLESS_QUALIFIED' }; install = @{ receiptSha256 = $receiptSha }
+        companionHeadless = @{ status = 'COMPANION_HEADLESS_QUALIFIED' }; install = @{ receiptSha256 = $receiptSha }
         pause = @{ confirmed = $true; requestSha256 = $pauseRequest; paused = @{ sha256 = $pauseSha } } }))
       $fixture.Clear()
       $fixture.pauseFile = $pauseFile
@@ -1964,13 +1964,13 @@ Case 'first-install:launcher failure keeps evidence after staging cleanup' {
   }
   try {
     [void][IO.Directory]::CreateDirectory($launch)
-    foreach ($name in @('first-train-report.json', 'companion-headless-report.json')) { [IO.File]::WriteAllText((Join-Path $launch $name), '{}') }
+    foreach ($name in @('runner-quiet-report.json', 'companion-headless-report.json')) { [IO.File]::WriteAllText((Join-Path $launch $name), '{}') }
     [IO.File]::WriteAllText((Join-Path $work 'install-plan.json'), '{}')
     $failed = Complete-InstallStageVerdict @{ status = 'STOPPED'; code = 'FIXTURE_LAUNCHER_REFUSED'; bootstrapPhase = 'launcher' } $stage
     [IO.Directory]::Delete($stage, $true)
     $v = Get-InstallStageVerdict $failed
     Yes ($v.status -ceq 'BOOTSTRAP_LAUNCHER_ENDED' -and $v.code -ceq 'FIXTURE_LAUNCHER_REFUSED') 'first-install:retains-launcher-refusal'
-    foreach ($name in @('install-plan.json','launch-fixture\first-train-report.json','launch-fixture\companion-headless-report.json')) {
+    foreach ($name in @('install-plan.json','launch-fixture\runner-quiet-report.json','launch-fixture\companion-headless-report.json')) {
       Yes ([IO.File]::Exists((Join-Path $v.evidenceDirectory $name))) ('first-install:retains:' + $name)
     }
   } finally {
@@ -2574,10 +2574,11 @@ if (-not $CheckPreservedConnection) { exit 7 }
 
   # M4: a first install is done only when the M5-b switch moved the distribution to the companion (COMPANION_HEADLESS_QUALIFIED)
   Case 'm4:the-companion-switch-counts-for-a-first-install' {
-    $term = { param($s, $c) [ordered]@{ status = $s; role = 'not-held'; companionHeadless = [ordered]@{ ran = $true; status = $c } } }   # role: a confirmed one (role-unconfirmed: first-install-switch.test.mjs)
+    $term = { param($s, $c) [ordered]@{ status = $s; companionHeadless = [ordered]@{ ran = $true; status = $c } } }
     Yes ((Get-LauncherVerdict $true (& $term 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED' 'COMPANION_HEADLESS_QUALIFIED')).status -ceq 'BOOTSTRAP_DONE') 'm4:first-install-done'
     Yes ((Get-LauncherVerdict $true (& $term 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED' 'COMPANION_HEADLESS_FELL_BACK')).status -ceq 'BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE') 'm4:switch-fell-back'
-    Yes ((Get-LauncherVerdict $true ([ordered]@{ status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; role = 'not-held' })).status -ceq 'BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE') 'm4:switch-not-reported'
+    Yes ((Get-LauncherVerdict $true ([ordered]@{ status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED' })).status -ceq 'BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE') 'm4:switch-not-reported'
+    Yes ((Get-LauncherVerdict $true (& $term 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED' 'COMPANION_HEADLESS_QUALIFIED')).status -ceq 'BOOTSTRAP_DONE') 'm4:a-verified-paused-first-install-ends-done'
     Yes ((Get-LauncherVerdict $false (& $term 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED' 'COMPANION_HEADLESS_FELL_BACK')).status -ceq 'BOOTSTRAP_DONE') 'm4:a-reinstall-as-before'
     Yes ((Get-LauncherVerdict $true (& $term 'PAUSE_NOT_CONFIRMED' 'COMPANION_HEADLESS_QUALIFIED')).status -ceq 'BOOTSTRAP_LAUNCHER_ENDED') 'm4:not-verified'
     # the launcher prints its terminal with ConvertTo-Json: the switch's status is read from it

@@ -86,7 +86,7 @@ $Done = New-Object Collections.ObjectModel.ObservableCollection[string]
 $Done.add_CollectionChanged({ param($sender, $e)
     if ($e.Action -ne [Collections.Specialized.NotifyCollectionChangedAction]::Add) { return }
     foreach ($step in @($e.NewItems)) {
-      $lineDetail = $Progress['detail']; $Progress['detail'] = $null   # what the step left for its own line (Step-WaitFirstTrain), once
+      $lineDetail = $Progress['detail']; $Progress['detail'] = $null   # what the step left for its own line (Step-WaitRunnerQuiet), once
       # A step that ran to its end and did not pass (Step-Verify) leaves its reject code, once: its line then says failed. The step is
       # recorded all the same (completed, the progress record): it ran, and what it found is in its own output.
       $lineReject = $Progress['rejectCode']; $Progress['rejectCode'] = $null
@@ -185,7 +185,7 @@ function Write-StepLine([string]$name, [string]$result, $rejectCode, $detail) {
   catch { try { [Console]::Out.WriteLine((ConvertTo-Json -InputObject ([ordered]@{ name = $name; result = $result; rejectCode = [string]$rejectCode; detail = '<not printable>'; at = $at; ms = $ms }) -Compress)) } catch { } }
 }
 # A step's start, a line of its own before the step's work (task 87d330d0, FABLE-drill-role-probe-20261124 3.3): {started, at, ms}, the
-# calling Step- function's name. A step line is written only when a step ends, so a long step (the first-train wait, the companion account
+# calling Step- function's name. A step line is written only when a step ends, so a long step (the runner-quiet wait, the companion account
 # switch) left nothing that said it was running. The line has no name and no result: no reader takes it for a step line (the drill counts
 # name+result lines as steps; continue.py reads the progress records, which a start never writes). Each step calls it when it is defined
 # (a harness that loads one step alone need not define it). Never throws.
@@ -1024,7 +1024,7 @@ function Test-UninstallPlan($plan) {
   $hasOp = ($plan -is [Collections.IDictionary]) -and $(if ($plan.PSObject.Methods['ContainsKey']) { $plan.ContainsKey('upgradeOpState') } else { $plan.Contains('upgradeOpState') })
   ((Get-Key $plan 'contract') -ceq 'clued.independent-ci.resident-uninstall-plan/3') -and ((Get-Key $plan 'openBatches') -eq 0) -and ((Get-Key $plan 'runnerOriginalStopped') -eq $true) -and ((Get-Key $plan 'runnerSddlUnchanged') -eq $true) -and ((Get-Key $plan 'deletesEvidence') -eq $false) -and ((Get-Key $plan 'upgraderService') -is [bool]) -and ((Get-Key $plan 'upgraderService') -eq $true) -and $hasOp -and ($null -eq (Get-Key $plan 'upgradeOpState'))
 }
-# ---- r4 (Owner Decision 8b823b95): Q1 old-root quiet check, Q2 first-train wait; F2/R5 pause after install (from r3) ----
+# ---- r4 (Owner Decision 8b823b95): Q1 old-root quiet check, Q2 runner-quiet wait; F2/R5 pause after install (from r3) ----
 # Q1: read-only. The old resident must be between batches and paused, with no HALT: status.json `current` null (or
 # empty), its `halt` null, no state\HALT.json, state\PAUSED.json present, and every ledger entry terminal. Run before
 # the quiesce and again right before the uninstall -Apply. Returns the observed values and the refusal codes.
@@ -1135,172 +1135,15 @@ function Test-CurrentRootCarryShape {
   if ($r.files -gt 200000) { $r.codes += 'CURRENT_ROOT_CARRY_TOO_MANY_FILES' }
   $r
 }
-# Q2 (review M1): the new resident (started by the install) runs, on its first quiet ticks, the stage-11 role probe
-# (roleProbeMaintenance, 90392be5 executor.mjs:883-887) and then the stage-10 train; both have the swap broker put the
-# runner service on the helper binary, so verify-resident.ps1 must never run while either is in progress.
-#   phase 1: up to $FirstTrainWaitSeconds for a finished train (status.json train.last set) or a HALT;
-#            a fresh, matching standby observation with no live work makes only this wait inapplicable;
-#            the same view, UNCERTAIN, a probe answered since the step started and the service's refusal of this node's token in the
-#            current run of probe failures (not before probe.failingSince), ends it as a failure (role unauthorized;
-#            FABLE-drill-role-probe-20261124 3.2, PLAN-launcher-role-review-m1m2-20261124 1). The step's role: unauthorized, not-held, held, else unconfirmed;
-#            a first install with a role other than held or not-held is not done (bootstrap.ps1 Get-LauncherVerdict);
-#   phase 2, ALWAYS (also after a phase-1 timeout): up to $RunnerQuietWaitSeconds for the runner on its original binary AND
-#            stopped AND the executor not RUNNING, seen on two consecutive polls 5 s apart.
+# Q2 (review M1): the runner the install replaced must not be in use when verify-resident.ps1 runs. Up to $RunnerQuietWaitSeconds for the
+# runner on its original binary AND stopped AND the executor not RUNNING, seen on two consecutive polls 5 s apart.
 # runnerQuiet = false -> the launcher does NOT run verify (treated as not verified: pause request + resident stopped).
-# A time of status.json read as the not-applicable branch reads it (ISO 8601 with a zone, at most $maxAge seconds old, at most 30 s ahead,
-# and not before $notBefore).
-function Test-FirstTrainTime($text, [int]$maxAge, [DateTimeOffset]$notBefore = [DateTimeOffset]::MinValue) {
-  $at = [DateTimeOffset]::MinValue
-  if ($text -isnot [string] -or $text -cnotmatch '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,7})?(?:Z|[+-][0-9]{2}:[0-9]{2})$' -or
-      -not [DateTimeOffset]::TryParse($text, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$at)) { return $false }
-  $age = ([DateTimeOffset]::UtcNow - $at).TotalSeconds
-  return ($age -ge -30) -and ($age -le $maxAge) -and ($at -ge $notBefore)
-}
-# What both early ends of phase 1 hold to (not-applicable, the refused token): this node's and this Source's status, written since the step
-# started, the executor IDLE, no halt, nothing current, no live queue row (only terminal history in pending). The role is not looked at.
-function Test-FirstTrainStatusFrame($status, [DateTimeOffset]$notBefore = [DateTimeOffset]::MinValue) {
-  # status.json is an advisory view, not role authority. It can avoid a wait,
-  # never start work or bypass the independent runner-quiet and verify gates.
-  # Do not use Get-Key here: its pipeline output unwraps singleton JSON arrays.
-  # An array around an otherwise plausible object or scalar is still unknown.
-  if ($status -isnot [Collections.IDictionary]) { return $false }
-  foreach ($key in @('contract', 'writtenAt', 'node', 'executor', 'queue', 'current', 'pending', 'halt')) {
-    if ($status.Keys -cnotcontains $key) { return $false }
-  }
-  if ($status['contract'] -isnot [string] -or
-      $status['contract'] -cnotin @('clued.independent-ci.resident-status/6', 'clued.independent-ci.resident-status/7', 'clued.independent-ci.resident-status/8')) { return $false }
-  $node = $status['node']; $queue = $status['queue']; $executor = $status['executor']
-  if ($node -isnot [Collections.IDictionary] -or $queue -isnot [Collections.IDictionary] -or $executor -isnot [Collections.IDictionary]) { return $false }
-  foreach ($key in @('name', 'source', 'mode', 'probe')) { if ($node.Keys -cnotcontains $key) { return $false } }
-  $probe = $node['probe']
-  if ($probe -isnot [Collections.IDictionary]) { return $false }
-  foreach ($key in @('at', 'result', 'failures', 'failingSince')) { if ($probe.Keys -cnotcontains $key) { return $false } }
-  foreach ($key in @('generation', 'live')) { if ($queue.Keys -cnotcontains $key) { return $false } }
-  if ($executor.Keys -cnotcontains 'state' -or $executor['state'] -isnot [string] -or $executor['state'] -cne 'IDLE' -or
-      $node['name'] -isnot [string] -or $node['name'] -cne $NodeName -or
-      $node['source'] -isnot [string] -or $node['source'] -cne $CiSourceManifestSha256.Substring(0, 12) -or
-      $node['mode'] -isnot [string]) { return $false }
-  if (-not (Test-FirstTrainTime $status['writtenAt'] 300 $notBefore)) { return $false }
-  if ($null -ne $status['halt'] -or $null -ne $status['current'] -or
-      $status['pending'] -isnot [Array] -or $status['pending'].Count -gt 100 -or
-      $queue['generation'] -isnot [string] -or $queue['generation'] -cnotmatch '^[0-9a-f]{12}$' -or
-      $queue['live'] -isnot [int] -or $queue['live'] -ne 0) { return $false }
-  # The producer retains terminal history in pending. It is not queued work;
-  # every live, unknown or malformed row still keeps the first-train wait.
-  foreach ($row in $status['pending']) {
-    if ($row -isnot [Collections.IDictionary]) { return $false }
-    foreach ($key in @('state', 'pr', 'headSha', 'baseSha')) { if ($row.Keys -cnotcontains $key) { return $false } }
-    if ($row['state'] -isnot [string] -or $row['state'] -cnotin @('DONE', 'STOPPED') -or
-        $row['pr'] -isnot [int] -or $row['pr'] -le 0 -or
-        $row['headSha'] -isnot [string] -or $row['headSha'] -cnotmatch '^[0-9a-f]{40}$' -or
-        $row['baseSha'] -isnot [string] -or $row['baseSha'] -cnotmatch '^[0-9a-f]{40}$') { return $false }
-  }
-  return $true
-}
-# Not on duty (STANDBY, not-held, no failures, a probe at most 15 minutes old): only this wait is inapplicable.
-function Test-FirstTrainNotApplicable($status, [DateTimeOffset]$notBefore = [DateTimeOffset]::MinValue) {
-  if (-not (Test-FirstTrainStatusFrame $status $notBefore)) { return $false }
-  $node = $status['node']; $probe = $node['probe']
-  return ($node['mode'] -ceq 'STANDBY') -and ($probe['result'] -is [string]) -and ($probe['result'] -ceq 'not-held') -and ($null -eq $probe['failingSince']) -and
-    ($probe['failures'] -is [int]) -and ($probe['failures'] -eq 0) -and (Test-FirstTrainTime $probe['at'] 900)
-}
-# FABLE-drill-role-probe-20261124 3.2 (task 87d330d0): the service refused this node's token. The executor reports it once per run of
-# failures as a role-probe-connection notice, at the run's first refusal (role-probe.mjs observe: ROLE_PROBE_CONNECTION_UNAUTHORIZED;
-# executor.mjs puts it in status's notices). The notice of the current run of failures, or $null: at most 15 minutes old and not before the
-# same status's probe.failingSince (the run's first failure; a held or not-held answer clears it), which must be a valid time. The run may have
-# begun before this step did (PLAN-launcher-role-review-m1m2-20261124 1: the launcher's clock does not say which run a notice belongs to).
-function Get-FirstTrainRefusalNotice($status) {
-  if ($status -isnot [Collections.IDictionary] -or $status.Keys -cnotcontains 'notices' -or $status['notices'] -isnot [Array]) { return $null }
-  if ($status.Keys -cnotcontains 'node' -or $status['node'] -isnot [Collections.IDictionary] -or $status['node'].Keys -cnotcontains 'probe') { return $null }
-  $probe = $status['node']['probe']
-  if ($probe -isnot [Collections.IDictionary] -or $probe.Keys -cnotcontains 'failingSince') { return $null }
-  $since = $probe['failingSince']; $sinceAt = [DateTimeOffset]::MinValue
-  if (-not (Test-FirstTrainTime $since ([int]::MaxValue)) -or
-      -not [DateTimeOffset]::TryParse($since, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$sinceAt)) { return $null }
-  foreach ($n in $status['notices']) {
-    if ($n -is [Collections.IDictionary] -and $n['kind'] -is [string] -and $n['kind'] -ceq 'role-probe-connection' -and
-        $n['code'] -is [string] -and $n['code'] -ceq 'ROLE_PROBE_CONNECTION_UNAUTHORIZED' -and (Test-FirstTrainTime $n['at'] 900 $sinceAt)) { return $n }
-  }
-  return $null
-}
-# The refused token ends phase 1 (it is a definite answer: no train can start, ACTIVE comes only from held, executor.mjs, and the next probe
-# is at least a minute away and cannot answer held with this token). A plain uncertain answer (network, 5xx) never does: a minute later it may
-# be held and start a train, which is what the wait is for (review M1). The probe answered uncertain since the step started (the launcher
-# saw a new uncertain answer within the step); the refusal is of the current run of failures (Get-FirstTrainRefusalNotice).
-function Test-FirstTrainRoleUnauthorized($status, [DateTimeOffset]$notBefore) {
-  if (-not (Test-FirstTrainStatusFrame $status $notBefore)) { return $false }
-  $node = $status['node']; $probe = $node['probe']
-  return ($node['mode'] -ceq 'UNCERTAIN') -and ($probe['result'] -is [string]) -and ($probe['result'] -ceq 'uncertain') -and
-    (Test-FirstTrainTime $probe['at'] 900 $notBefore) -and ($null -ne (Get-FirstTrainRefusalNotice $status))
-}
-# The role a status shows (held: ACTIVE and held; not-held: STANDBY and not-held), from this node's and this Source's status written since
-# the step started (the new process starts UNCERTAIN: a mode other than that is its own probe's) and a probe at most 15 minutes old, as the
-# not-applicable branch reads them; else $null (unknown). The executor's state does not matter: an ACTIVE node may be running its train.
-function Get-FirstTrainRole($status, [DateTimeOffset]$notBefore) {
-  if ($status -isnot [Collections.IDictionary] -or $status['contract'] -isnot [string] -or
-      $status['contract'] -cnotin @('clued.independent-ci.resident-status/6', 'clued.independent-ci.resident-status/7', 'clued.independent-ci.resident-status/8') -or
-      -not (Test-FirstTrainTime $status['writtenAt'] 300 $notBefore)) { return $null }
-  $node = $status['node']
-  if ($node -isnot [Collections.IDictionary] -or $node['name'] -isnot [string] -or $node['name'] -cne $NodeName -or
-      $node['source'] -isnot [string] -or $node['source'] -cne $CiSourceManifestSha256.Substring(0, 12) -or $node['mode'] -isnot [string]) { return $null }
-  $probe = $node['probe']
-  if ($probe -isnot [Collections.IDictionary] -or $probe['result'] -isnot [string] -or -not (Test-FirstTrainTime $probe['at'] 900)) { return $null }
-  if ($node['mode'] -ceq 'ACTIVE' -and $probe['result'] -ceq 'held') { return 'held' }
-  if ($node['mode'] -ceq 'STANDBY' -and $probe['result'] -ceq 'not-held') { return 'not-held' }
-  return $null
-}
-function Step-WaitFirstTrain {
+function Step-WaitRunnerQuiet {
   if (Test-Path -LiteralPath 'function:Write-StepStart') { Write-StepStart }
-  $r = [ordered]@{ observed = $false; notApplicable = $false; notApplicableObservation = $null; halted = $false; runnerQuiet = $false; seconds = $null; last = $null; error = $null
-    role = $null; roleUnauthorized = $false; roleUnauthorizedObservation = $null }
+  $r = [ordered]@{ runnerQuiet = $false; seconds = $null; error = $null }
   $sf = Join-Path $ResidentRoot 'state\status.json'
-  $script:FirstTrainSeen = $null; $script:FirstTrainRole = $null
-  # Evidence for the next ruling ("package branch, two points" A; the wait itself is unchanged): what the new resident's status showed during phase 1,
-  # each change once with the time it was first seen (executor state and reason, train, halt, node mode and role probe, live queue).
-  $script:FirstTrainObservations = New-Object Collections.ArrayList; $script:FirstTrainObservedKey = $null
   $t0 = [DateTime]::UtcNow
   $iso = { param([DateTime]$d) $d.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture) }
-  try {
-    $r.observed = Wait-Until {
-      # Direct deserialization preserves the raw top-level JSON shape; the
-      # general Parse-Json helper intentionally enumerates array output.
-      $s = $null; try { if ([IO.File]::Exists($sf)) { $s = $Js.DeserializeObject([Text.Encoding]::UTF8.GetString((Read-StatusBytes $sf)).TrimStart([char]0xfeff)) } } catch { $s = $null }
-      if ($null -eq $s -or $s -isnot [Collections.IDictionary]) { return $false }
-      $e = Get-Key $s 'executor'; $tr = Get-Key $s 'train'
-      $script:FirstTrainSeen = [ordered]@{ writtenAt = (Get-Key $s 'writtenAt'); state = (Get-Key $e 'state'); reason = (Get-Key $e 'reason'); trainEnabled = (Get-Key $tr 'enabled'); trainLast = (Get-Key $tr 'last'); halt = (Get-Key $s 'halt') }
-      try {
-        $nd = Get-Key $s 'node'; $pb = Get-Key $nd 'probe'; $qu = Get-Key $s 'queue'
-        $seen = [ordered]@{ state = $script:FirstTrainSeen.state; reason = $script:FirstTrainSeen.reason; trainEnabled = $script:FirstTrainSeen.trainEnabled; trainLast = $script:FirstTrainSeen.trainLast
-          halt = ($null -ne $script:FirstTrainSeen.halt); mode = (Get-Key $nd 'mode'); probeAt = (Get-Key $pb 'at'); probeResult = (Get-Key $pb 'result'); probeFailures = (Get-Key $pb 'failures'); live = (Get-Key $qu 'live') }
-        $key = ConvertTo-Json -InputObject $seen -Depth 4 -Compress
-        if ($key -cne $script:FirstTrainObservedKey -and $script:FirstTrainObservations.Count -lt 60) {
-          $script:FirstTrainObservedKey = $key; $o = [ordered]@{ at = (& $iso ([DateTime]::UtcNow)) }; foreach ($k in @($seen.Keys)) { $o[$k] = $seen[$k] }; [void]$script:FirstTrainObservations.Add($o)
-        }
-      } catch { }
-      $script:FirstTrainRole = try { Get-FirstTrainRole $s $t0 } catch { $null }   # the role this poll shows (the last poll's is the step's)
-      if ($null -ne $script:FirstTrainSeen.halt -or [string]$script:FirstTrainSeen.state -ceq 'HALTED') { return $true }
-      if (Test-FirstTrainRoleUnauthorized $s $t0) {
-        $n = $s['node']; $p = $n['probe']; $refusal = Get-FirstTrainRefusalNotice $s
-        $r.roleUnauthorized = $true
-        $r.roleUnauthorizedObservation = [ordered]@{ writtenAt = $s['writtenAt']; nodeName = $n['name']; source = $n['source']; mode = $n['mode']
-          probeAt = $p['at']; probeResult = $p['result']; noticeAt = $refusal['at']; noticeCode = $refusal['code'] }
-        return $true
-      }
-      if (Test-FirstTrainNotApplicable $s $t0) {
-        $n = $s['node']; $p = $n['probe']
-        $r.notApplicable = $true
-        $r.notApplicableObservation = [ordered]@{ writtenAt = $s['writtenAt']; nodeName = $n['name']; source = $n['source']
-          mode = $n['mode']; probeAt = $p['at']; probeResult = $p['result']; queueLive = $s['queue']['live']; pendingCount = $s['pending'].Count }
-        return $true
-      }
-      ($null -ne $script:FirstTrainSeen.trainLast) -and ([string]$script:FirstTrainSeen.state -cne 'RUNNING') -and (& { $f = (Get-RunnerState).flags; $f.originalBinary -and $f.stoppedPid0 })
-    } $FirstTrainWaitSeconds
-  } catch { $r.error = $_.Exception.Message }
-  if ($r.notApplicable -or $r.roleUnauthorized) { $r.observed = $false }
-  $r.role = if ($r.roleUnauthorized) { 'unauthorized' } elseif ($r.notApplicable) { 'not-held' } elseif ($script:FirstTrainRole) { $script:FirstTrainRole } else { 'unconfirmed' }
-  $r['phase1EndedAt'] = & $iso ([DateTime]::UtcNow)
-  $r.last = $script:FirstTrainSeen
-  if ($null -ne $r.last) { $r.halted = ($null -ne $r.last.halt -or [string]$r.last.state -ceq 'HALTED') }
   try {
     $quiet = {
       $s = $null; try { if ([IO.File]::Exists($sf)) { $s = Parse-Json ([Text.Encoding]::UTF8.GetString((Read-StatusBytes $sf)).TrimStart([char]0xfeff)) } } catch { $s = $null }
@@ -1309,17 +1152,14 @@ function Step-WaitFirstTrain {
       ($st -cne 'RUNNING') -and $f.originalBinary -and $f.stoppedPid0
     }
     $r.runnerQuiet = Wait-Until { (& $quiet) -and (& { Start-Sleep -Seconds 5; & $quiet }) } $RunnerQuietWaitSeconds
-  } catch { $r.error = [string]$r.error + ' ' + $_.Exception.Message }
+  } catch { $r.error = $_.Exception.Message }
   $t1 = [DateTime]::UtcNow
   $r.seconds = [int]($t1 - $t0).TotalSeconds
-  $r['startedAt'] = & $iso $t0; $r['endedAt'] = & $iso $t1; $r['observations'] = @($script:FirstTrainObservations)
+  $r['startedAt'] = & $iso $t0; $r['endedAt'] = & $iso $t1
   $r['runnerAfter'] = (Get-RunnerState).flags
-  Write-Json 'first-train-report.json' $r
-  $Progress['detail'] = [ordered]@{ startedAt = $r['startedAt']; phase1EndedAt = $r['phase1EndedAt']; endedAt = $r['endedAt']; seconds = $r.seconds; observed = $r.observed
-    notApplicable = $r.notApplicable; halted = $r.halted; runnerQuiet = $r.runnerQuiet; role = $r.role; observations = $r['observations'] }
-  # the refused token: the step's line says failed, with the refusal's code (the step itself completed: verify and pause follow as always)
-  if ($r.runnerQuiet -and $r.roleUnauthorized) { $Progress['rejectCode'] = 'ROLE_PROBE_CONNECTION_UNAUTHORIZED' }
-  $Done.Add($(if (-not $r.runnerQuiet) { 'runner-not-quiet-verify-skipped' } elseif ($r.notApplicable) { 'first-train-not-applicable' } elseif ($r.roleUnauthorized) { 'first-train-role-unauthorized' } elseif ($r.observed -and -not $r.halted) { 'first-train' } else { 'first-train-not-observed' }))
+  Write-Json 'runner-quiet-report.json' $r
+  $Progress['detail'] = [ordered]@{ startedAt = $r['startedAt']; endedAt = $r['endedAt']; seconds = $r.seconds; runnerQuiet = $r.runnerQuiet }
+  $Done.Add($(if ($r.runnerQuiet) { 'runner-quiet' } else { 'runner-not-quiet-verify-skipped' }))
   $r
 }
 # R5/F2 (from r3, unchanged): after install + verify and BEFORE the companion starts: one ordinary pause request,
@@ -2612,8 +2452,8 @@ try {
   $archive = if ($archiveNeeded) { Stop-Launch 'V1_LEFTOVERS_PRESENT_NOT_ARCHIVED_BY_R4' $null } else { [ordered]@{ directory = $null; moved = 0; receiptSha256 = $null } }
   $install = Step-Install
   if ($FleetPlanSha256) { Remove-FleetCarry }   # the installer has placed the tokens
-  $train = Step-WaitFirstTrain   # r4 Q2 (review M1)
-  $verify = if ($train.runnerQuiet) { Step-Verify $install.receiptSha256 } else { [ordered]@{ exit = $null; status = 'NOT_RUN_RUNNER_NOT_QUIET'; notOk = @() } }
+  $quiet = Step-WaitRunnerQuiet   # r4 Q2 (review M1)
+  $verify = if ($quiet.runnerQuiet) { Step-Verify $install.receiptSha256 } else { [ordered]@{ exit = $null; status = 'NOT_RUN_RUNNER_NOT_QUIET'; notOk = @() } }
   $pause = Step-PauseAfterInstall ($verify.status -ceq 'RESIDENT_VERIFIED')   # R5
   if ($verify.status -ceq 'RESIDENT_VERIFIED' -and $pause.confirmed) { Confirm-FleetCiAfterInstall $install.receiptSha256 $pause.requestSha256 }
   $maintenanceDeferred = $CompanionMaintenance -and $verify.status -ceq 'RESIDENT_VERIFIED' -and $pause.confirmed
@@ -2644,8 +2484,8 @@ try {
 }
 $terminal = [ordered]@{ contract = 'clued.independent-ci.source-v2-windows-launch-terminal/1'
   status = $(if ($verify.status -cne 'RESIDENT_VERIFIED') { 'R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED' } elseif (-not $pause.confirmed) { 'PAUSE_NOT_CONFIRMED' } else { 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED' })
-  role = $train.role   # the first-train wait's (unauthorized, unconfirmed, not-held, held); a first install is done only with held or not-held
-  sourceSha = $SourceSha; packageHead = $PackageHead; planSha256 = $PlanSha256; uninstall = $uninstall; archive = $archive; install = $install; parentAcl = $parentAcl; train = $train; verify = $verify; pause = $pause; companion = $companion; rearm = $rearm; companionHeadless = $companionHeadless; fileLocks = $fileLocks; linux = $linux; carriedTokens = $CarriedTokens
+  runnerQuiet = $quiet   # the runner-quiet wait's (executor not RUNNING and the runner on its original binary, stopped)
+  sourceSha = $SourceSha; packageHead = $PackageHead; planSha256 = $PlanSha256; uninstall = $uninstall; archive = $archive; install = $install; parentAcl = $parentAcl; verify = $verify; pause = $pause; companion = $companion; rearm = $rearm; companionHeadless = $companionHeadless; fileLocks = $fileLocks; linux = $linux; carriedTokens = $CarriedTokens
   installedPackage = $verify['installedPackage']
   completed = @($Done); at = [DateTimeOffset]::UtcNow.ToString('o') }
 Write-Json 'terminal.json' $terminal

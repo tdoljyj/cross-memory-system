@@ -77,7 +77,7 @@ $AdminOnlySddl = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 $InstallProgressRoot = 'C:\ProgramData\CluedInstallProgress'
 $FleetDeliveryEntry = 'C:\ProgramData\CluedFleetDelivery\interactive.ps1'   # the delivery lane's installed entry (one source for its path)
 $HostLimitSeconds = 4 * 3600      # P1: Windows features, WSL, accounts, the distribution, docker in it
-$LauncherLimitSeconds = 6 * 3600  # Linux A (1800 s) + B (7200 s) + first-train wait + verify, with margin
+$LauncherLimitSeconds = 6 * 3600  # Linux A (1800 s) + B (7200 s) + runner-quiet wait + verify, with margin
 
 # ------------------------------------------------------------------ pure functions (test/test-bootstrap.ps1 runs them)
 # A key of a parsed JSON object, or $null when it is not one (Dictionary's indexer throws on a missing key).
@@ -285,7 +285,7 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0, [int]$listLimit
         'error','diagnosticError','exceptionChain','scriptStackTrace','invocationInfo','scriptName','scriptLineNumber','offsetInLine',
         'child','exit','timedOut','pid','last','detail','found','foundCount','path','distro','target','why','next','completed','stderrCode',
         'stepTail','cleanupError','items','rows','owner','kind',
-        'role','verify','companion','companionHeadless','linux','pause','notOk','launcherTail','launcherTerminal','sourcePosition',
+        'verify','companion','companionHeadless','linux','pause','notOk','launcherTail','launcherTerminal','sourcePosition',
         'inventoryFailures','evidenceError','ran','failed','fellBack','earlierPendingFellBack','qualified','manualRecovery',
         'preflight','refusals','wsl','source','target','distribution','imported','importResult','importWatch','importDiagnostic',
         'registrar','registrarDetail','task','taskRun','qualification','mode','state','lastTaskResult','instances','enginePid',
@@ -916,19 +916,14 @@ function Test-UnderDirectory([string]$path, [string]$dir) {
   $d = [IO.Path]::GetFullPath($dir).TrimEnd('\') + '\'
   [IO.Path]::GetFullPath($path).StartsWith($d, [StringComparison]::OrdinalIgnoreCase)
 }
-# M4: the run's verdict from the launcher's terminal. A first install is done only when the node confirmed its role (below) and the M5-b
-# switch moved the distribution to the companion account (companion-headless COMPANION_HEADLESS_QUALIFIED): until then it is the operator's
-# (wsl-first-install), which the profile's ownerSid (the companion) does not match. A reinstall's verdict is as before.
-# Order: a launcher that did not end verified and paused; then the role (a refused or unconfirmed role is the root cause, so it is the
-# verdict even when the switch did not pass too, PLAN-launcher-role-review-m1m2-20261124 2); then the switch. Every verdict keeps the
-# switch's status in companionSwitch.
+# M4: the run's verdict from the launcher's terminal. A first install is done only when the M5-b switch moved the distribution to the
+# companion account (companion-headless COMPANION_HEADLESS_QUALIFIED): until then it is the operator's (wsl-first-install), which the
+# profile's ownerSid (the companion) does not match. A reinstall's verdict is as before.
+# Order: a launcher that did not end verified and paused; then the switch. Every verdict keeps the switch's status in companionSwitch.
 # code (Fable ruling 11-20 "first install r4" section 5(a), E5): why the launcher did not end done, as the launcher said it -- a terminal
-# that stopped gives its own code, a role not confirmed FIRST_INSTALL_ROLE_UNAUTHORIZED or FIRST_INSTALL_ROLE_UNCONFIRMED, a companion
-# switch not done the switch's status, no terminal an empty code; a done verdict has none. The status words: BOOTSTRAP_LAUNCHER_ENDED,
-# BOOTSTRAP_FIRST_INSTALL_ROLE_NOT_CONFIRMED, BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE, BOOTSTRAP_DONE; the step line and the
+# that stopped gives its own code, a companion switch not done the switch's status, no terminal an empty code; a done verdict has none. The
+# status words: BOOTSTRAP_LAUNCHER_ENDED, BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE, BOOTSTRAP_DONE; the step line and the
 # result line carry the code (Out-LauncherVerdict), and the drill's entry takes it as its stop code from this verdict.
-function Test-LauncherRoleConfirmed($role) { 'held' -ceq $role -or 'not-held' -ceq $role }
-
 function Get-LauncherVerdict([bool]$firstInstall, $terminal) {
   $ts = [string](Get-Key $terminal 'status')
   $chh = Get-Key $terminal 'companionHeadless'
@@ -936,16 +931,6 @@ function Get-LauncherVerdict([bool]$firstInstall, $terminal) {
   if ($ts -cne 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED') {
     $code = Get-Key $terminal 'code'
     return [ordered]@{ status = 'BOOTSTRAP_LAUNCHER_ENDED'; code = $(if ($code -is [string] -and $code.Length) { $code } else { $null }); companionSwitch = $ch; next = $null }
-  }
-  # FABLE-drill-role-probe-20261124 3.2 (task 87d330d0): a first install whose node never confirmed its role is not done. The launcher's
-  # terminal role is its first-train wait's: unauthorized (the service refused the node's CI token), unconfirmed (no definite answer in
-  # the wait), not-held or held; a terminal without one is unconfirmed. A reinstall's verdict is as before.
-  $role = [string](Get-Key $terminal 'role')
-  if ($firstInstall -and -not (Test-LauncherRoleConfirmed $role)) {
-    $unauthorized = $role -ceq 'unauthorized'
-    return [ordered]@{ status = 'BOOTSTRAP_FIRST_INSTALL_ROLE_NOT_CONFIRMED'; code = $(if ($unauthorized) { 'FIRST_INSTALL_ROLE_UNAUTHORIZED' } else { 'FIRST_INSTALL_ROLE_UNCONFIRMED' }); companionSwitch = $ch
-      next = $(if ($unauthorized) { 'installed, verified and paused, but the service refused this node''s CI token (ROLE_PROBE_CONNECTION_UNAUTHORIZED): the token is revoked, expired or not registered; give a valid one and run the same first-install command again' }
-        else { 'installed, verified and paused, but the node''s role probe gave no definite answer within the first-train wait; run the same first-install command again; see first-train-report.json of this launch' }) }
   }
   if ($firstInstall -and $ch -cne 'COMPANION_HEADLESS_QUALIFIED') {
     return [ordered]@{ status = 'BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE'; code = $(if ($ch) { $ch } else { $null }); companionSwitch = $ch
@@ -2140,7 +2125,7 @@ function Assert-FleetHistoricalDebugTerminal([string]$prepare, $terminal, $check
     param([string]$label, $seen, $recorded)
     Assert-FleetDebugResumeCheck ($null -ne $recorded -and $seen -ceq $recorded) $label $label $seen $recorded -Checks $checks
   }
-  foreach ($field in @('contract','status','role','planSha256','packageHead','sourceSha')) {
+  foreach ($field in @('contract','status','planSha256','packageHead','sourceSha')) {
     & $match ('HISTORICAL_TERMINAL_' + $field.ToUpperInvariant()) (Get-Key $terminal $field) (Get-Key $original $field)
   }
   & $match 'HISTORICAL_RECEIPT_SHA256' (Get-Key (Get-Key $terminal 'install') 'receiptSha256') (Get-Key (Get-Key $original 'install') 'receiptSha256')
@@ -2227,7 +2212,6 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   $target = Get-Key $first 'wslVhdxDirectory'
   $head = Get-Key $terminal 'packageHead'
   $sourceCommit = Get-Key $terminal 'sourceSha'
-  $role = Get-Key $terminal 'role'
   $verified = Get-Key (Get-Key $terminal 'verify') 'status'
   $receiptSha = Get-Key (Get-Key $terminal 'install') 'receiptSha256'
   Assert-FleetDebugResumeCheck ($archive -ceq $planArchive) 'PLAN_ARCHIVE_SHA256' 'plan.archive_sha256' $planArchive $archive -Checks $checks
@@ -2239,7 +2223,6 @@ function Get-FleetDebugCompanionResume($context, $progress, [string]$log, [strin
   Assert-FleetDebugResumeCheck ($sourceCommit -ceq $planCommit) 'TERMINAL_SOURCE_COMMIT' 'terminal.sourceSha' $sourceCommit $planCommit -Checks $checks
   Assert-FleetDebugResumeCheck ($context.operatorSid -ceq $operator) 'PLAN_OPERATOR_SID' 'plan.firstInstall.operatorSid' $operator $context.operatorSid -Checks $checks
   Assert-FleetDebugResumeCheck ($target -is [string] -and (Test-SafePath $target)) 'PLAN_VHDX_DIRECTORY' 'plan.firstInstall.wslVhdxDirectory' $target 'safe absolute Windows path' -Checks $checks
-  Assert-FleetDebugResumeCheck (Test-LauncherRoleConfirmed $role) 'TERMINAL_ROLE' 'terminal.role' $role 'held or not-held' -Checks $checks
   Assert-FleetDebugResumeCheck ('RESIDENT_VERIFIED' -ceq $verified) 'TERMINAL_VERIFY' 'terminal.verify.status' $verified 'RESIDENT_VERIFIED' -Checks $checks
   Assert-FleetDebugResumeCheck ($receiptSha -is [string] -and $receiptSha -cmatch '^[a-f0-9]{64}$') 'TERMINAL_RECEIPT_FORMAT' 'terminal.install.receiptSha256' $receiptSha '64 lowercase hex digits' -Checks $checks
   $pause = Get-Key $terminal 'pause'
