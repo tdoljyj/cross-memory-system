@@ -90,8 +90,8 @@
     "@supabase/supabase-js": "^2.119.2",
     "drizzle-orm": "0.45.4",
     "js-tiktoken": "1.0.21",
-    "next": "16.4.6",
-    "pdfjs-dist": "6.3.289",
+    "next": "16.5.0",
+    "pdfjs-dist": "6.5.438",
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
