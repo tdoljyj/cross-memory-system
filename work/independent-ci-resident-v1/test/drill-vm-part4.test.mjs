@@ -1256,11 +1256,11 @@ test('PR-2 ceiling: refused before the host hold; below the ceiling the same end
   assert.equal(ladderMain('ceiling-other', [['20261123T201433Z-1.2.3-pppppppp', aborted]]).out.holdMinutes, 70);
 });
 
-// ProgressGates.launcher had no gate ("the drill's first-train wait is silent for 1500 s by design"): generation 16's launcher log grew
-// last at install (516 s into the stage), then nothing for 1505 s, and the run ended on its 70-minute deadline. Now the launcher stage
-// stops after 10 minutes without a new line, or 25 minutes in the stage. Both hold for a launcher that writes no step-start line (plan
-// §5 PR-2): the longest silent step seen is linux-B, 221.75 s (20261123T193713Z-...-ad98eac7 and generation 16); the companion account
-// step is at most 8 minutes (plan §4.1); the whole stage after the fix about 17 minutes (8.6 + 0.5 + 0.2 + 8).
+// ProgressGates.launcher had no gate (the launcher stage could grow its log last at install and then say nothing for 1505 s): generation
+// 16's launcher log grew last at install (516 s into the stage), then nothing for 1505 s, and the run ended on its 70-minute deadline. Now
+// the launcher stage stops after 10 minutes without a new line, or 25 minutes in the stage. Both hold for a launcher that writes no
+// step-start line (plan §5 PR-2): the longest silent step seen is linux-B, 221.75 s (20261123T193713Z-...-ad98eac7 and generation 16); the
+// companion account step is at most 8 minutes (plan §4.1); the whole stage after the fix about 17 minutes (8.6 + 0.5 + 0.2 + 8).
 test('PR-2 launcher gate: 11 minutes without a new launcher line stops; 9 minutes does not; 25 minutes in the stage stops', opts, () => {
   const out = ps(`
     $silent = [ordered]@{ stage = 'launcher'; stageMono = 0.0; growthMono = 0.0; lastGrowthAt = '2026-11-23T20:51:09Z'; failedPulls = 0 }
@@ -1277,9 +1277,11 @@ test('PR-2 launcher gate: 11 minutes without a new launcher line stops; 9 minute
   assert.equal(out.growing25.limitMinutes, 25);
 });
 
+// What the replay keeps of generation 16 is when its launcher log grew (last at install, 516 s in, then nothing): the lines' step names
+// are the current template's.
 test('PR-2 launcher gate: generation 16\'s launcher log replayed stops 10 minutes after install with DRILL_GUEST_NO_PROGRESS, not on the 70-minute deadline', opts, () => {
   const line = (name, s) => JSON.stringify({ name, result: 'ok', rejectCode: null, detail: null, at: new Date(Date.parse(T0) + s * 1000).toISOString() });
-  const grow = [[153, 'linux-A'], [373, 'linux-B'], [374, 'linux-output-checked'], [516, 'install'], [2022, 'first-train-not-observed'], [2029, 'verify'], [2033, 'pause']]
+  const grow = [[153, 'linux-A'], [373, 'linux-B'], [374, 'linux-output-checked'], [516, 'install'], [2022, 'runner-quiet'], [2029, 'verify'], [2033, 'pause']]
     .map(([s, name]) => [s, 'launcher.stdout.log', line(name, s)]);
   const { r, runDir } = earlyStopRun('launcher-silent', { guest: { 'first-install.stdout.log': EARLY_ENTRY_LOG, 'host.stdout.log': earlyHostLine(1) + '\r\n',
     'prepare.stdout.log': line('prepare', 0) + '\r\n', 'launcher.stdout.log': line('output', 0) + '\r\n' }, grow, fireAt: 4200 + 15, fireCode: 'DRILL_RUN_TIMEOUT', deadlineSeconds: 4200 });

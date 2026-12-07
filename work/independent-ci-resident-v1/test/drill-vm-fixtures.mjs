@@ -592,7 +592,7 @@ export function evidence(over = {}) {
   const e = { now: NOW, entry: { exitCode: 0, status: 'FIRST_INSTALL_DONE', stopCode: null, tree: 'C:\\t', node: 'C:\\n.exe', parsed: true },
     verify: { status: 'RESIDENT_VERIFIED', expectPausedSha256: '4'.repeat(64), failed: [] }, status, current: { generation: 1, ciSourceManifestSha256: S, linux: { manifestSha256: L } },
     facts: { generation: 1, staged: null, pinsOk: true, ciSourceManifestSha256: S, manifestSha256: L }, acceptanceSource: S,
-    launcher: { status: 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED', role: 'not-held', completed: ['pause-confirmed', 'first-train-not-applicable'], pause: { confirmed: true, requestSha256: PAUSE_REQUEST, paused: { sha256: '4'.repeat(64) } } },
+    launcher: { status: 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED', completed: ['pause-confirmed'], pause: { confirmed: true, requestSha256: PAUSE_REQUEST, paused: { sha256: '4'.repeat(64) } } },
     firstInstallSteps: { missing: false, incomplete: false, incompleteStages: [] },
     pause: { sha256: '4'.repeat(64), requestSha256: PAUSE_REQUEST },
     reboot: { ok: true, status, readAt: NOW, boot: '2026-11-16T02:45:00Z', companionAfterBoot: COMPANION_AFTER_BOOT }, reinstall: { upgradeStatus: 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', upgradeExit: 0,

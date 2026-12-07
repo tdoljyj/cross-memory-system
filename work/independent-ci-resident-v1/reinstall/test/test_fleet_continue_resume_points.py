@@ -40,7 +40,7 @@ def installed_scene(s, post, status='R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED', ve
                     headless='COMPANION_HEADLESS_FELL_BACK', maintenance=False):
     """The prior launch completed the install; post: its steps after it (as the launcher names them)."""
     s.terminal.update(completed=INSTALLED + list(post), status=status, code=None, detail=None, companion={'started': companion, 'maintenanceDeferred': maintenance})
-    s.extra.update({'install-receipt.json': RECEIPT_BYTES, 'first-train-report.json': json.dumps({'runnerQuiet': not post or post[0] != 'runner-not-quiet-verify-skipped'}).encode(),
+    s.extra.update({'install-receipt.json': RECEIPT_BYTES, 'runner-quiet-report.json': json.dumps({'runnerQuiet': not post or post[0] != 'runner-not-quiet-verify-skipped'}).encode(),
                     'verify.stdout.json': ('starting\n' + json.dumps({'status': verify}, indent=2)).encode(),
                     'pause-report.json': json.dumps({'verified': verify == 'RESIDENT_VERIFIED', 'confirmed': confirmed, 'requestSha256': PAUSE_SHA}).encode(),
                     'rearm-report.json': json.dumps({'notNeeded': False, 'cleared': cleared}).encode(),
@@ -136,20 +136,20 @@ class Generation(unittest.TestCase):
     def test_after_the_install_the_continuation_starts_after_the_last_step_that_passed(self):
         original = None
         cases = (
-            (['runner-not-quiet-verify-skipped', 'pause-not-confirmed-resident-stopped'], dict(status='R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED', verify='NOT_RUN', companion=False), 'first-train'),
-            (['first-train', 'verify', 'pause-not-confirmed-resident-stopped'], dict(status='R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED', verify='RESIDENT_NOT_VERIFIED', companion=False), 'verify'),
-            (['first-train-not-applicable', 'verify', 'pause-not-confirmed-resident-stopped'], dict(status='PAUSE_NOT_CONFIRMED', confirmed=False, companion=False), 'pause'),
-            (['first-train', 'verify', 'pause', 'companion'], dict(companion=False), 'companion'),
-            (['first-train', 'verify', 'pause', 'companion', 'rearm'], dict(cleared=False), 'rearm'),
-            (['first-train-not-observed', 'verify', 'pause', 'companion', 'rearm-not-needed', 'companion-headless'], {}, 'companion-headless'),
-            (['first-train', 'verify', 'pause', 'companion', 'rearm', 'companion-headless'], dict(status='STOPPED', headless='COMPANION_HEADLESS_QUALIFICATION_FAILED'), 'companion-headless'))
+            (['runner-not-quiet-verify-skipped', 'pause-not-confirmed-resident-stopped'], dict(status='R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED', verify='NOT_RUN', companion=False), 'runner-quiet'),
+            (['runner-quiet', 'verify', 'pause-not-confirmed-resident-stopped'], dict(status='R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED', verify='RESIDENT_NOT_VERIFIED', companion=False), 'verify'),
+            (['runner-quiet', 'verify', 'pause-not-confirmed-resident-stopped'], dict(status='PAUSE_NOT_CONFIRMED', confirmed=False, companion=False), 'pause'),
+            (['runner-quiet', 'verify', 'pause', 'companion'], dict(companion=False), 'companion'),
+            (['runner-quiet', 'verify', 'pause', 'companion', 'rearm'], dict(cleared=False), 'rearm'),
+            (['runner-quiet', 'verify', 'pause', 'companion', 'rearm-not-needed', 'companion-headless'], {}, 'companion-headless'),
+            (['runner-quiet', 'verify', 'pause', 'companion', 'rearm', 'companion-headless'], dict(status='STOPPED', headless='COMPANION_HEADLESS_QUALIFICATION_FAILED'), 'companion-headless'))
         for post, kw, start in cases:
             with self.subTest(start=start, post=post[-1]):
                 data, facts = self.start_of(post, **kw)
                 text = data.decode('utf-8'); original = original or self.s.launcher.read_text(encoding='utf-8')
                 self.assertEqual((facts['mode'], facts['afterInstallFrom']), ('after-install', start))
                 at = CONTINUE.POST_INSTALL.index(start)
-                pinned = ['install-receipt.json', 'first-train-report.json', 'verify.stdout.json', 'pause-report.json', 'rearm-report.json']
+                pinned = ['install-receipt.json', 'runner-quiet-report.json', 'verify.stdout.json', 'pause-report.json', 'rearm-report.json']
                 want = set(CONTINUE.LINUX_FILES) | {'terminal.json'} | {pinned[0]} | {n for i, n in ((1, pinned[1]), (2, pinned[2]), (3, pinned[3]), (5, pinned[4])) if at >= i}
                 self.assertEqual(set(facts['priorFileSha256']), want)
                 self.assertIn("\n$ContinueAfterInstallFrom = '" + start + "'\n", text + '\n')
@@ -169,14 +169,14 @@ class Generation(unittest.TestCase):
         self.assert_no_node_value_in_the_command()
 
     def test_after_the_install_what_is_not_continued_is_named(self):
-        done = ['first-train', 'verify', 'pause', 'companion', 'rearm-not-needed', 'companion-headless']
+        done = ['runner-quiet', 'verify', 'pause', 'companion', 'rearm-not-needed', 'companion-headless']
         for post, kw, code in ((done, dict(headless='COMPANION_HEADLESS_QUALIFIED'), 'PRIOR_LAUNCH_COMPLETED_NOTHING_TO_CONTINUE'),
-                               (['first-train', 'verify', 'pause', 'companion-headless'], dict(companion=False), 'PRIOR_LAUNCH_RAN_COMPANION_MAINTENANCE_NOT_CONTINUED'),
+                               (['runner-quiet', 'verify', 'pause', 'companion-headless'], dict(companion=False), 'PRIOR_LAUNCH_RAN_COMPANION_MAINTENANCE_NOT_CONTINUED'),
                                (done[:4], dict(companion=False, maintenance=True), 'PRIOR_LAUNCH_RAN_COMPANION_MAINTENANCE_NOT_CONTINUED'),
-                               (['first-train', 'verify', 'pause'], dict(verify='RESIDENT_NOT_VERIFIED'), 'PRIOR_POST_INSTALL_RECORDS_INCONSISTENT'),
-                               (['first-train', 'verify', 'pause'], dict(confirmed=False), 'PRIOR_POST_INSTALL_RECORDS_INCONSISTENT'),
+                               (['runner-quiet', 'verify', 'pause'], dict(verify='RESIDENT_NOT_VERIFIED'), 'PRIOR_POST_INSTALL_RECORDS_INCONSISTENT'),
+                               (['runner-quiet', 'verify', 'pause'], dict(confirmed=False), 'PRIOR_POST_INSTALL_RECORDS_INCONSISTENT'),
                                (['runner-not-quiet-verify-skipped', 'verify'], {}, 'PRIOR_POST_INSTALL_RECORDS_INCONSISTENT'),
-                               (['first-train', 'verify', 'companion'], {}, 'PRIOR_POST_INSTALL_RECORDS_INCONSISTENT')):
+                               (['runner-quiet', 'verify', 'companion'], {}, 'PRIOR_POST_INSTALL_RECORDS_INCONSISTENT')):
             with self.subTest(code=code, post=post):
                 with self.assertRaises(CONTINUE.Refused) as caught:
                     self.start_of(post, **kw)
@@ -199,7 +199,7 @@ class Generation(unittest.TestCase):
         self.s.pins['FleetCiConnectionB64'] = "'e30='"
         self.s.linux = {'codes': [], 'planSha256': '9' * 64, 'versionFactsSha256': sha(self.s.facts),
                         'evidenceSha256': sha(self.s.evidence), 'ciConnectionProofSha256': proof_sha}
-        installed_scene(self.s, ['first-train', 'verify', 'pause'], status='STOPPED', companion=False)
+        installed_scene(self.s, ['runner-quiet', 'verify', 'pause'], status='STOPPED', companion=False)
         self.s.terminal['code'] = 'CI_CONNECTION_SERVICE_UNAVAILABLE'
         data, facts = self.build()
         self.assertEqual((facts['mode'], facts['afterInstallFrom']), ('after-install', 'companion'))
@@ -210,7 +210,7 @@ class Generation(unittest.TestCase):
         self.assertLess(main.index('Confirm-FleetCiAfterInstall'), main.index('Step-StartCompanion'))
         self.assertNotIn('Step-LinuxRoot', main)
         self.assertNotIn('Step-Install', main)
-        data, facts = self.start_of(['first-train', 'verify', 'pause', 'companion', 'rearm'], cleared=False)
+        data, facts = self.start_of(['runner-quiet', 'verify', 'pause', 'companion', 'rearm'], cleared=False)
         self.assertEqual(facts['afterInstallFrom'], 'rearm')
         main = data.decode('utf-8').split('#region main', 1)[1]
         self.assertLess(main.index('Confirm-FleetCiAfterInstall'), main.index('Step-StartCompanion'))
@@ -274,27 +274,27 @@ class Steps(unittest.TestCase):
                     pinned=PRIOR_BASICS + ['install-receipt.json'] + list(pinned), receiptPin=sha(RECEIPT_BYTES), **{'from': start})
 
     def test_after_the_install_the_passed_steps_are_proven_and_no_token_is_touched(self):
-        post = ['first-train', 'verify', 'pause', 'companion', 'rearm-not-needed', 'companion-headless']
-        r, produced, _ = self.run_step(**self.installed_case(post, 'companion-headless', pinned=['first-train-report.json', 'verify.stdout.json', 'pause-report.json', 'rearm-report.json']))
+        post = ['runner-quiet', 'verify', 'pause', 'companion', 'rearm-not-needed', 'companion-headless']
+        r, produced, _ = self.run_step(**self.installed_case(post, 'companion-headless', pinned=['runner-quiet-report.json', 'verify.stdout.json', 'pause-report.json', 'rearm-report.json']))
         self.assertIsNone(r['stopped'])
         step = r['step']
         self.assertEqual((step['verify']['status'], step['pause']['requestSha256'], step['rearm']['notNeeded'], step['install']['receiptSha256']),
                          ('RESIDENT_VERIFIED', PAUSE_SHA, False, sha(RECEIPT_BYTES)))
         self.assertNotIn('companion', step)
-        self.assertEqual((r['done'], r['copies'], r['carried']['directory'], r['sc']), (['first-train-not-observed', 'verify', 'pause', 'continued-after-install'], {}, None, []))
-        for name in ('install-receipt.json', 'first-train-report.json', 'verify.stdout.json', 'pause-report.json', 'rearm-report.json', 'linux-report.json'):
+        self.assertEqual((r['done'], r['copies'], r['carried']['directory'], r['sc']), (['runner-quiet', 'verify', 'pause', 'continued-after-install'], {}, None, []))
+        for name in ('install-receipt.json', 'runner-quiet-report.json', 'verify.stdout.json', 'pause-report.json', 'rearm-report.json', 'linux-report.json'):
             self.assertIn(os.path.join('launch', name), produced, name)   # what a continuation of this run reads from its launch directory
         self.assertIn(os.path.join('stage', 'linux-version-facts.phase-B.json'), produced)   # verify's facts staged again
         # a stopped resident at the start is started again only when the prior launch stopped it itself
-        stopped = ['first-train', 'verify', 'pause-not-confirmed-resident-stopped']
-        r, _, _ = self.run_step(**self.installed_case(stopped, 'verify', pinned=['first-train-report.json'], residentState=1, startWorks=True))
-        self.assertEqual((r['stopped'], r['sc'], r['done']), (None, ['start CluedCIResident'], ['first-train-not-observed', 'continued-after-install']))
-        r, _ = self.stops('CONTINUE_RESIDENT_NOT_STARTED', **self.installed_case(stopped, 'verify', pinned=['first-train-report.json'], residentState=1))
-        r, _ = self.stops('CONTINUE_RESIDENT_STOPPED_NOT_BY_THE_PRIOR_LAUNCH', **self.installed_case(['first-train', 'verify'], 'pause', pinned=['first-train-report.json', 'verify.stdout.json'], residentState=1))
+        stopped = ['runner-quiet', 'verify', 'pause-not-confirmed-resident-stopped']
+        r, _, _ = self.run_step(**self.installed_case(stopped, 'verify', pinned=['runner-quiet-report.json'], residentState=1, startWorks=True))
+        self.assertEqual((r['stopped'], r['sc'], r['done']), (None, ['start CluedCIResident'], ['runner-quiet', 'continued-after-install']))
+        r, _ = self.stops('CONTINUE_RESIDENT_NOT_STARTED', **self.installed_case(stopped, 'verify', pinned=['runner-quiet-report.json'], residentState=1))
+        r, _ = self.stops('CONTINUE_RESIDENT_STOPPED_NOT_BY_THE_PRIOR_LAUNCH', **self.installed_case(['runner-quiet', 'verify'], 'pause', pinned=['runner-quiet-report.json', 'verify.stdout.json'], residentState=1))
         self.assertEqual(r['sc'], [])
 
     def test_after_the_install_any_doubt_stops(self):
-        post, later = ['first-train', 'verify', 'pause', 'companion', 'rearm'], ['first-train-report.json', 'verify.stdout.json', 'pause-report.json']
+        post, later = ['runner-quiet', 'verify', 'pause', 'companion', 'rearm'], ['runner-quiet-report.json', 'verify.stdout.json', 'pause-report.json']
         for code, change in (('CONTINUE_INSTALL_NOT_THE_PRIOR_LAUNCHS', lambda s: (s.ci / 'resident' / 'install' / 'install-receipt.json').write_bytes(b'{"receipt":2}')),   # installed again since
                              ('CONTINUE_INSTALL_NOT_THE_PRIOR_LAUNCHS', lambda s: shutil.rmtree(s.ci / 'resident')),
                              ('CONTINUE_PRIOR_PAUSE_NO_LONGER_IN_FORCE', lambda s: (s.ci / 'resident' / 'state' / 'PAUSED.json').unlink()),
@@ -303,8 +303,8 @@ class Steps(unittest.TestCase):
             with self.subTest(code=code):
                 r, _ = self.stops(code, **self.installed_case(post, 'rearm', change, pinned=later, cleared=False))
                 self.assertEqual((r['done'], r['sc']), ([], []))
-        r, _ = self.stops('CONTINUE_PRIOR_STEP_DID_NOT_PASS', **self.installed_case(['first-train', 'verify', 'pause'], 'companion', pinned=later, verify='RESIDENT_NOT_VERIFIED'))   # proven again elevated
-        r, _ = self.stops('CONTINUE_PINS_REFUSED', **self.installed_case(['first-train'], 'bogus', pinned=['first-train-report.json']))
+        r, _ = self.stops('CONTINUE_PRIOR_STEP_DID_NOT_PASS', **self.installed_case(['runner-quiet', 'verify', 'pause'], 'companion', pinned=later, verify='RESIDENT_NOT_VERIFIED'))   # proven again elevated
+        r, _ = self.stops('CONTINUE_PINS_REFUSED', **self.installed_case(['runner-quiet'], 'bogus', pinned=['runner-quiet-report.json']))
 
     def test_the_pause_already_in_force_is_not_requested_again(self):
         def run(state, verified):
