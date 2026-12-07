@@ -306,7 +306,7 @@ Clued 维护一张"受信宿主公钥"表，由 Owner 在 Native 页面登记。
 
 ### 12.2 自动通过的范围
 
-只有 Owner 选定的动作（`owner_grant_actions.auto_approvable`）：`release.production`、`migration.production`、`repo.protected_change`、`work_claim.extra_claims`。
+只有 Owner 选定的动作（`owner_grant_actions.auto_approvable`）：`release.production`、`migration.production`、`repo.protected_change`、`work_claim.extra_claims`、`ci.resident_upgrade`、`fleet.accept`、`ci.connection_renew`。这些动作是否真的自动批准由自动审批开关决定：开关关闭时它们仍开待批请求，由 Owner 在确认页决定。
 
 - `connection.permission` 永远要 Owner 点：它扩大的是连接本身，开关关了也收不回（数据库约束保证它不能被设为可自动通过）。
 - `model.dataset_split.*` 不自动：它的门口只认 Owner 在确认页上确认过的授权（第一方模型权限边界）。
