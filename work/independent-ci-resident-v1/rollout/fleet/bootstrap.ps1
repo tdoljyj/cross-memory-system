@@ -75,6 +75,7 @@ $PrereqContract = 'clued.independent-ci.fleet-node-prereq-manifest/1'
 $PrereqNames = @('node', 'python', 'git', 'ubuntu-rootfs', 'actions-runner', 'linux-node', 'wsl', 'gh', 'git-for-windows')
 $AdminOnlySddl = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 $InstallProgressRoot = 'C:\ProgramData\CluedInstallProgress'
+$FleetDeliveryEntry = 'C:\ProgramData\CluedFleetDelivery\interactive.ps1'   # the delivery lane's installed entry (one source for its path)
 $HostLimitSeconds = 4 * 3600      # P1: Windows features, WSL, accounts, the distribution, docker in it
 $LauncherLimitSeconds = 6 * 3600  # Linux A (1800 s) + B (7200 s) + first-train wait + verify, with margin
 
@@ -679,6 +680,21 @@ function Get-FleetReinstallEntryEvidence {
   } catch { @{ problem = 'FLEET_REINSTALL_INSTALL_EVIDENCE_REFUSED' } }
 }
 
+# Load an entry script's top-level functions and variable assignments only, never its param block (12-07: dot-sourcing the
+# delivery entry emptied Invoke-Stage's $ExpectedOperatorSid). Same as package-lifecycle.ps1:373-383, 440-445.
+function Get-FleetEntryFunctions([string]$path) {
+  $tokens = $null; $errors = $null
+  $ast = [Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+  if ($errors.Count) { throw 'FLEET_REINSTALL_ENTRY_CHECK_FAILED' }
+  $parts = New-Object Collections.Generic.List[string]
+  foreach ($s in @($ast.EndBlock.Statements)) {
+    if ($s -is [Management.Automation.Language.FunctionDefinitionAst]) { $parts.Add($s.Extent.Text); continue }
+    if ($s -is [Management.Automation.Language.AssignmentStatementAst] -and
+        $s.Left -is [Management.Automation.Language.VariableExpressionAst]) { $parts.Add($s.Extent.Text) }
+  }
+  [scriptblock]::Create(($parts -join [Environment]::NewLine))
+}
+
 function Get-FleetManualReinstallRecovery($context, [string]$entryScript, [switch]$CheckActiveStage) {
   $journal = Join-Path $FleetResources.journalRoot 'operation.json'
   $progress = try {
@@ -704,7 +720,7 @@ function Get-FleetManualReinstallRecovery($context, [string]$entryScript, [switc
   if ($entry['problem']) { throw $entry.problem }
   if ($entry.operatorSid -cne $context.operatorSid) { throw 'FLEET_REINSTALL_OPERATOR_REFUSED' }
   if (-not [IO.File]::Exists($entryScript)) { throw 'FLEET_REINSTALL_ENTRY_CHECK_FAILED' }
-  . $entryScript
+  . (Get-FleetEntryFunctions $entryScript)
   Assert-FleetReinstallEntry $entry.operatorSid $entry.entrySha256
   throw 'FLEET_REINSTALL_BROKER_REQUIRED'
 }
@@ -1218,9 +1234,39 @@ function Get-StageChildCode([string]$text) {
   $code
 }
 
-function Invoke-NonElevated([string]$exe, [string[]]$arguments, [hashtable]$envAdd = @{}) {
+# The one place a child's command line is built: CommandLineToArgvW quoting, an empty value as ""; a non-string value or a
+# repeated -Name is refused before any process starts (Windows PowerShell 5.1 has no ArgumentList).
+function ConvertTo-FleetCommandLine([object[]]$arguments) {
+  $parts = New-Object Collections.Generic.List[string]
+  $names = @{}
+  $count = @($arguments).Count
+  for ($i = 0; $i -lt $count; $i++) {
+    $value = $arguments[$i]
+    if ($value -isnot [string]) { throw ('STAGE_CHILD_ARGUMENT_REFUSED:' + $i) }
+    if ($value -cmatch '^-[A-Z][A-Za-z0-9]{1,40}$') {
+      if ($names.ContainsKey($value)) { throw 'STAGE_CHILD_ARGUMENT_REFUSED:duplicate' }
+      $names[$value] = $true
+    }
+    if ($value.Length -and $value -cnotmatch '[\s"]') { $parts.Add($value); continue }
+    $quoted = New-Object Text.StringBuilder
+    [void]$quoted.Append('"')
+    $slashes = 0
+    foreach ($c in $value.ToCharArray()) {
+      if ($c -ceq '\') { $slashes++; continue }
+      if ($c -ceq '"') { [void]$quoted.Append(('\' * (2 * $slashes + 1)) + '"'); $slashes = 0; continue }
+      if ($slashes) { [void]$quoted.Append('\' * $slashes); $slashes = 0 }
+      [void]$quoted.Append($c)
+    }
+    if ($slashes) { [void]$quoted.Append('\' * (2 * $slashes)) }
+    [void]$quoted.Append('"')
+    $parts.Add($quoted.ToString())
+  }
+  ($parts -join ' ')
+}
+
+function Invoke-NonElevated([string]$exe, [object[]]$arguments, [hashtable]$envAdd = @{}) {
   $psi = New-Object Diagnostics.ProcessStartInfo
-  $psi.FileName = $exe; $psi.Arguments = (($arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' ')
+  $psi.FileName = $exe; $psi.Arguments = ConvertTo-FleetCommandLine $arguments
   $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
   Set-FleetChildEnvironment $psi $envAdd
   $proc = [Diagnostics.Process]::Start($psi)
@@ -1235,10 +1281,10 @@ function Invoke-NonElevated([string]$exe, [string[]]$arguments, [hashtable]$envA
 # Defect 0e004509: stdout is read line by line as the child prints it, and each line is appended to $appendTo (the stage's output file)
 # and flushed at once, so a child still running at the limit, or one that ends without a verdict, leaves every line it printed on disk
 # and in stdout here (ReadToEndAsync held them all until the child's end). At the limit: timedOut, the lines so far, nothing killed.
-function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSeconds, [string]$appendTo = $null, [hashtable]$envAdd = @{},
+function Invoke-StageChild([string]$exe, [object[]]$arguments, [int]$limitSeconds, [string]$appendTo = $null, [hashtable]$envAdd = @{},
     [string]$ProgressStage = '', [switch]$ShowProgress, [switch]$FollowProgress) {
   $psi = New-Object Diagnostics.ProcessStartInfo
-  $psi.FileName = $exe; $psi.Arguments = (($arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' ')
+  $psi.FileName = $exe; $psi.Arguments = ConvertTo-FleetCommandLine $arguments
   $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $false
   Set-FleetChildEnvironment $psi $envAdd
   $proc = [Diagnostics.Process]::Start($psi)
@@ -1261,6 +1307,7 @@ function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSecond
       if ($watch -and ([DateTime]::UtcNow - $shown).TotalSeconds -ge 1) { Show-InstallProgress $watch; $shown = [DateTime]::UtcNow }
       if ([DateTime]::UtcNow -gt $deadline -and -not $proc.HasExited) {
         return [ordered]@{ exit = $null; timedOut = $true; pid = $proc.Id; stdout = $out.ToString(); stderr = $null; stderrCode = $null; stderrType = $null
+          stderrErrorId = $null; stderrParameter = $null
           last = [ordered]@{ status = 'STAGE_CHILD_STILL_RUNNING'; pid = $proc.Id; note = 'nothing was killed' } }
       }
     }
@@ -1279,8 +1326,25 @@ function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSecond
   if (-not $type.Success) {
     $type = [regex]::Match($err, '(?m)^\s*\+\s+CategoryInfo\s*:[^\r\n]*,\s*([A-Za-z][A-Za-z0-9_.]{0,120}(?:Exception|Error))\s*$')
   }
+  # A binding failure has no .ps1:line: its error id and the -Name it quotes are recorded instead (names only, no text).
+  $errorId = $null
+  $id = [regex]::Match($err, '(?m)^\s*\+\s+FullyQualifiedErrorId\s*:\s*([A-Za-z][A-Za-z0-9]{1,80})(?:,|\s*$)')
+  if ($id.Success -and $id.Groups[1].Value -cin @('MissingArgument','PositionalParameterNotFound','ParameterAlreadyBound','NamedParameterNotFound',
+      'ParameterArgumentValidationError','ParameterArgumentTransformationError','AmbiguousParameter','ScriptContainedMaliciousContent','UnauthorizedAccess')) {
+    $errorId = $id.Groups[1].Value
+  }
+  # The console wraps the message mid-name, so lines are joined and only -Name tokens this call passed are matched.
+  $flat = [regex]::Replace($err, '\s*[\r\n]+\s*', '')
+  $parameter = $null
+  foreach ($name in @($arguments)) {
+    if ($name -isnot [string] -or -not $name.StartsWith('-', [StringComparison]::Ordinal)) { continue }
+    $bare = $name.Substring(1)
+    if ($bare -cnotmatch '^[A-Z][A-Za-z0-9]{1,40}$') { continue }
+    if ([regex]::IsMatch($flat, '(?<![A-Za-z0-9_])' + [regex]::Escape($bare) + '(?![A-Za-z0-9_])')) { $parameter = $bare; break }
+  }
   [ordered]@{ exit = $proc.ExitCode; timedOut = $false; pid = $proc.Id; stdout = $out.ToString(); stderrCode = $stderrCode
     stderr = $(if ($position.Success) { $position.Value }); stderrType = $(if ($type.Success) { $type.Groups[1].Value })
+    stderrErrorId = $errorId; stderrParameter = $parameter
     last = (Get-LastJsonLine $out.ToString()) }
 }
 # One line appended to a stage's output file and flushed to disk (the outer run reads the file while the stage runs: shared for reading).
@@ -1458,6 +1522,11 @@ function Add-StageChildFailure($run, [string]$child, [string]$out) {
   # same shape the installer's are), never free text or a path.
   $type = Get-Key $run 'stderrType'
   if ($type -is [string] -and $type -cmatch '^(?:System|Microsoft)\.[A-Za-z0-9_.]{1,120}Exception$') { $note.type = $type }
+  # Binding error id and parameter on every lane (names only).
+  $errorId = Get-Key $run 'stderrErrorId'
+  if ($errorId -is [string] -and $errorId -cmatch '^[A-Za-z][A-Za-z0-9]{1,80}$') { $note.errorId = $errorId }
+  $parameter = Get-Key $run 'stderrParameter'
+  if ($parameter -is [string] -and $parameter -cmatch '^[A-Za-z][A-Za-z0-9]{0,60}$') { $note.parameter = $parameter }
   $last = Get-Key $run 'last'
   $step = Get-Key $last 'name'
   if ((Get-Key $last 'result') -ceq 'failed' -and $step -is [string] -and $step -cmatch '^[a-z][a-z0-9-]{0,60}$') { $note.step = $step }
@@ -2997,6 +3066,8 @@ function Invoke-Stage {
     if (-not (New-Object Security.Principal.WindowsPrincipal($me)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'STAGE_NOT_ELEVATED' }
     $code = Test-StageOperator $me.User.Value $ExpectedOperatorSid
     if ($code) { throw $code }
+    # Read from the token; the entry scripts loaded below can no longer empty it (Get-FleetEntryFunctions).
+    $operatorSid = $me.User.Value
     $mutexAcl = [Security.AccessControl.MutexSecurity]::new()
     foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
       $rule = [Security.AccessControl.MutexAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'Allow')
@@ -3028,8 +3099,8 @@ function Invoke-Stage {
         throw 'FLEET_REINSTALL_ARGUMENT_REFUSED'
       }
       Assert-FleetDeliveryTrust 'C:\ProgramData\CluedFleetDelivery'
-      Assert-FleetDeliveryTrust 'C:\ProgramData\CluedFleetDelivery\interactive.ps1'
-      . 'C:\ProgramData\CluedFleetDelivery\interactive.ps1'
+      Assert-FleetDeliveryTrust $FleetDeliveryEntry
+      . (Get-FleetEntryFunctions $FleetDeliveryEntry)
       $delivery = Get-FleetReinstallDelivery $me.User.Value $ReinstallOperation
       if ($ArchiveSha256 -cne $delivery.targetFingerprint.archive_sha256 -or $AcceptanceSha256 -cne $delivery.targetFingerprint.acceptance_sha256 -or
           $PSCommandPath -cne (Join-Path (Get-FleetReinstallAssetDirectory $delivery) ('fleet-node-' + $delivery.targetFingerprint.version + '.bootstrap.ps1')) -or
@@ -3064,7 +3135,7 @@ function Invoke-Stage {
       $RegistrarSha256 = $pins.registrarSha256
       Write-InstallProgress 'inputs' 'end'
       . (Join-Path $residentTree 'rollout\fleet\package-lifecycle.ps1')
-      $context = New-FleetContext $protected.acceptance $ArchiveSha256 $ExpectedOperatorSid $Action
+      $context = New-FleetContext $protected.acceptance $ArchiveSha256 $operatorSid $Action
       $context.ownerUac = $true
       $context.terminateCompanionDistribution = {
         param($row)
@@ -3094,7 +3165,7 @@ function Invoke-Stage {
       $p1 = Join-Path $residentTree 'windows\first-install-host.ps1'
       $p1Args = @('-File', $p1, '-Tree', (Join-Path $stageDir 'tree'), '-PrereqDirectory', $PrereqDirectory,
         '-PrereqManifest', $protected.manifest, '-PrereqManifestSha256', $PrereqManifestSha256, '-KitSha256', $KitSha256, '-ToolchainNodeSha256', $ToolchainNodeSha256,
-        '-RegistrarSha256', $RegistrarSha256, '-ExpectedOperatorSid', $ExpectedOperatorSid, '-Kit', $protected.kit, '-BootstrapNodeExe', $protected.node)
+        '-RegistrarSha256', $RegistrarSha256, '-ExpectedOperatorSid', $operatorSid, '-Kit', $protected.kit, '-BootstrapNodeExe', $protected.node)
       # The delivery lane reinstalls a node that already has a resident, so its P1 finds facts.json where the residue step looks: like
       # the stale-reinstall lane it resumes the preserved connection (first-install-host.ps1's $ResumePreservedConnection) instead of
       # refusing the node's own record as FLEET_PRESERVED_INSTALL_RESIDUE.
@@ -3269,7 +3340,7 @@ function Invoke-Stage {
             $entryEvidence = Get-FleetReinstallEntryEvidence
             if ($entryEvidence -and -not (Get-Key $entryEvidence 'problem')) {
               if ($entryEvidence.operatorSid -cne $context.operatorSid) { throw 'FLEET_REINSTALL_ENTRY_CHECK_FAILED' }
-              . $entryScript
+              . (Get-FleetEntryFunctions $entryScript)
               Assert-FleetReinstallEntry $entryEvidence.operatorSid $entryEvidence.entrySha256
             }
             Enter-FleetStaleReinstallFence $residentRoot $approval $context $recoveryFence
@@ -3629,8 +3700,8 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   if ($ReinstallOperation) {
     if ($Reset -or $Action -cne 'Install' -or $env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) { Stop-Bootstrap 'arguments' 'FLEET_REINSTALL_ARGUMENT_REFUSED' $null }
     Assert-FleetDeliveryTrust 'C:\ProgramData\CluedFleetDelivery'
-    Assert-FleetDeliveryTrust 'C:\ProgramData\CluedFleetDelivery\interactive.ps1'
-    . 'C:\ProgramData\CluedFleetDelivery\interactive.ps1'
+    Assert-FleetDeliveryTrust $FleetDeliveryEntry
+    . (Get-FleetEntryFunctions $FleetDeliveryEntry)
     $delivery = Get-FleetReinstallDelivery $operator $ReinstallOperation
     if ($script:From -cne (Get-FleetReinstallAssetDirectory $delivery) -or
         $script:Self -cne (Join-Path $script:From ('fleet-node-' + $delivery.targetFingerprint.version + '.bootstrap.ps1')) -or
