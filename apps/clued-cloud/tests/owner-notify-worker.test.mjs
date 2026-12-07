@@ -73,7 +73,7 @@ const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 const b64u = (buffer) => Buffer.from(buffer).toString("base64url");
 const REQUEST_ID = "7b0a41de-2f6c-4b8e-9f3a-5c1d8e2a4b60";
 const NOTICE = {
-  what: "第 37 代通用节点包，从 main b46f8928 打的",
+  what: "通用节点包 2026-12-07 22:48:14（北京时间），从 main b46f8928 打的",
   why: "新节点包要装到全部登记节点上，只能由 Owner 决定接受",
   if_approved: "全部登记节点原地升级，当班节点升级时 CI 暂停几分钟",
   if_ignored: "发布命令一直等待，节点停在上一代；请求 24 小时后过期可重开",
