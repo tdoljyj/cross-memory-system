@@ -24,6 +24,11 @@ rj = lambda *p: json.loads(rd(*p).decode('utf-8'))
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
 NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node'
 FACTS = ('prCannotReadSignerKey', 'noControllerMounts', 'noCredentials', 'networkDisabled', 'cleanupQualified')
+# the live root-protected host files of the node (the signer reads them itself; offline tests give it this map instead) and the pins the
+# INSTALLED policy has: its git pin is the one from before the system package update (task d81efffe)
+LIVE = {'/usr/bin/docker': 'd0' * 32, '/usr/bin/git': 'e1' * 32, NODE: 'f2' * 32}
+OLD_PINS = {'dockerExecutableSha256': 'd0' * 32, 'gitExecutableSha256': '83' * 32, 'nodeExecutableSha256': 'f2' * 32}
+LIVE_PINS = {'dockerExecutableSha256': LIVE['/usr/bin/docker'], 'gitExecutableSha256': LIVE['/usr/bin/git'], 'nodeExecutableSha256': LIVE[NODE]}
 OLD_REF, NEW_REF = '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'
 
 DRIVER = r"""
@@ -43,7 +48,7 @@ if (mode === 'keys') {
   const a = JSON.parse(fs.readFileSync(arg, 'utf8'));
   try {
     console.log(JSON.stringify(m.signQualifications({ keyPem: a.keyPem, pubPem: a.pubPem, installedDir: a.installedDir, inDir: a.inDir, outDir: a.outDir,
-      now: new Date('2026-10-31T00:00:00Z') })));
+      now: new Date('2026-10-31T00:00:00Z'), ...(a.liveSha ? { fixed: { ...m.FIXED, liveSha: p => a.liveSha[p] } } : {}) })));
   } catch (e) { console.log(JSON.stringify({ status: 'REFUSED', code: e.code ?? String(e) })); }
 }
 """
@@ -70,12 +75,13 @@ class SignFromInstalled(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
 
-    def policy(self, role, manifest, ref, worker='4' * 64):
+    def policy(self, role, manifest, ref, worker='4' * 64, pins=None):
         return {'schema': 'independent-ci.linux-policy.v3', 'role': role, 'formalEnabled': True, 'signingKeyFile': '/etc/clued-independent-ci/verify-result-key.pem',
                 'publicKeyFile': '/etc/clued-independent-ci/verify-result-public.pem', 'nodeExecutable': NODE, 'runtimeIdentity': 'NODE-cluedresident-independent-ci-v1',
                 'sourceManifestSha256': manifest, 'image': 'img@sha256:' + '1' * 64, 'entrySha256': '2' * 64, 'qualificationSha256': '3' * 64,
                 'executionMode': 'scanner', 'entryFile': '/opt/clued-independent-ci/source-v2/entry.mjs', 'workerSha256': worker, 'proofSha256': '5' * 64,
-                'jobSha256': '6' * 64, 'keyId': 'node-first-run-20261030', 'hostAcceptanceRef': ref, 'sourceAcceptanceRef': ref, 'dockerExecutableSha256': '9' * 64}
+                'jobSha256': '6' * 64, 'keyId': 'node-first-run-20261030', 'hostAcceptanceRef': ref, 'sourceAcceptanceRef': ref,
+                'dockerExecutable': '/usr/bin/docker', 'gitExecutable': '/usr/bin/git', **(pins or LIVE_PINS)}
 
     def payload(self, pol, pub_sha, qualified_at):
         p = {k: pol[k] for k in ('runtimeIdentity', 'sourceManifestSha256', 'image', 'entrySha256', 'qualificationSha256', 'executionMode', 'workerSha256',
@@ -91,13 +97,13 @@ class SignFromInstalled(unittest.TestCase):
         os.makedirs(idir, exist_ok=True); os.makedirs(ndir, exist_ok=True)
         pub_sha = sha(self.key['pub'].encode())
         for role in ROLES:
-            ipol = self.policy(role, 'a' * 64, OLD_REF)
+            ipol = self.policy(role, 'a' * 64, OLD_REF, pins=OLD_PINS)   # the installed policy: its git pin is the pre-update one
             q = self.node('sign', {'priv': installed_key['priv'], 'payload': self.payload(ipol, sha(installed_key['pub'].encode()), '2026-10-30T00:00:00.000Z')})
             with open(os.path.join(idir, role + '.qualification.json'), 'w', encoding='utf-8') as f:
                 f.write(json.dumps(q))
             with open(os.path.join(idir, role + '.json'), 'w', encoding='utf-8') as f:
                 f.write(json.dumps(ipol))
-            pol = self.policy(role, 'b' * 64, NEW_REF, worker='7' * 64)   # derive-roles: manifest, refs, a repinned Source file
+            pol = self.policy(role, 'b' * 64, NEW_REF, worker='7' * 64)   # derive-roles + first-node-facts: manifest, refs, a repinned Source file, the live host pins
             pay = self.payload(pol, pub_sha, None)
             if mutate:
                 mutate(role, pol, pay)
@@ -106,7 +112,7 @@ class SignFromInstalled(unittest.TestCase):
             with open(os.path.join(ndir, role + '.qualification.payload.json'), 'w', encoding='utf-8') as f:
                 f.write(json.dumps(pay))
         return {'keyPem': self.key['priv'], 'pubPem': self.key['pub'], 'installedDir': idir, 'inDir': ndir,
-                'outDir': os.path.join(self.d, 'out')}
+                'outDir': os.path.join(self.d, 'out'), 'liveSha': LIVE}
 
     def test_signs_when_only_source_values_differ_from_the_installed_role(self):
         r = self.node('sign-installed', self.build())
@@ -135,9 +141,30 @@ class SignFromInstalled(unittest.TestCase):
         def runtime(role, pol, pay):
             pay['containerUser'] = 'root'
         self.assertEqual(self.node('sign-installed', self.build(runtime))['code'], 'PAYLOAD_DIFFERS_FROM_THE_INSTALLED_OUTSIDE_SOURCE_VALUES')
-        def docker(role, pol, pay):
-            pol['dockerExecutableSha256'] = '8' * 64
-        self.assertEqual(self.node('sign-installed', self.build(docker))['code'], 'POLICY_DIFFERS_FROM_THE_INSTALLED_OUTSIDE_SOURCE_VALUES')
+        def entry(role, pol, pay):
+            pol['entryFile'] = '/opt/clued-independent-ci/source-v2/other.mjs'
+        self.assertEqual(self.node('sign-installed', self.build(entry))['code'], 'POLICY_DIFFERS_FROM_THE_INSTALLED_OUTSIDE_SOURCE_VALUES')
+
+    def test_a_git_updated_under_the_installed_policy_takes_the_live_pin_and_is_signed(self):
+        # d81efffe: a system package update replaced /usr/bin/git; the installed policy still names the old sha, phase A's
+        # first-node-facts.py put the live one into roles-in. The lineage check exempts the three host pins and the signer holds them
+        # to the live root-protected files, so these qualifications sign.
+        self.assertNotEqual(OLD_PINS['gitExecutableSha256'], LIVE['/usr/bin/git'])
+        a = self.build()
+        r = self.node('sign-installed', a)
+        self.assertEqual(r['status'], 'QUALIFICATIONS_V2_SIGNED_FROM_INSTALLED_V2', r)
+        for role in ROLES:
+            self.assertEqual(rj(self.d, 'out', role + '.json')['gitExecutableSha256'], LIVE['/usr/bin/git'])
+        self.assertEqual(rj(self.d, 'out', 'trivy.qualification.json')['payload']['qualifiedAt'], '2026-10-31T00:00:00.000Z')
+
+    def test_a_policy_pin_that_is_not_the_live_root_protected_file_is_refused(self):
+        for pin in ('dockerExecutableSha256', 'gitExecutableSha256', 'nodeExecutableSha256'):
+            with self.subTest(pin=pin):
+                def stale(role, pol, pay, pin=pin):
+                    pol[pin] = '0' * 64
+                a = self.build(stale)
+                self.assertEqual(self.node('sign-installed', a)['code'], 'HOST_PIN_NOT_LIVE')
+                self.assertFalse(os.path.exists(a['outDir']))
 
     def test_another_image_or_key_than_the_installed_is_refused(self):
         def image(role, pol, pay):
@@ -147,6 +174,20 @@ class SignFromInstalled(unittest.TestCase):
 
 # the real verdict line of verify-resident-linux.sh (prep.py reads the success word from it), appended to the fixture's stub of that script
 VERDICT_LINE = next(l for l in rd(RE, '..', 'linux', 'verify-resident-linux.sh').splitlines(keepends=True) if l.startswith(b'status=$('))
+
+
+class ToolPins(unittest.TestCase):
+    """The two generators pin the reviewed signer by sha256 (a change needs a new review and new pins): the pins are the file's own sha."""
+
+    def test_the_sign_sha_constants_are_the_signers_sha(self):
+        import re
+        for name in ('sign-qualification.mjs',):
+            actual = sha(rd(RE, 'linux', 'tools', name))
+        for rel in ('linux/prep.py', 'linux/first-install.py'):
+            text = rd(RE, *rel.split('/')).decode('utf-8')
+            pinned = re.search(r"(?m)^SIGN_SHA = '([0-9a-f]{64})'", text)
+            self.assertIsNotNone(pinned, rel)
+            self.assertEqual(pinned.group(1), actual, rel + ' must pin SIGN_SHA=' + actual)
 
 
 def build_prep(d, verified_word=None):
@@ -276,10 +317,10 @@ class Prep(unittest.TestCase):
         # the signer is staged and pinned with every other byte
         signer = rd(RE, 'linux', 'tools', 'sign-qualification.mjs')
         self.assertIn(sha(signer) + '  tools/sign-qualification.mjs\n', a)
-        self.assertRegex(a, r'check-host-r4\.py sign-qualification\.mjs verify-source-v2\.sh check-reinstall-history\.py; do install')
+        self.assertRegex(a, r'check-host-r4\.py sign-qualification\.mjs verify-source-v2\.sh check-reinstall-history\.py first-node-facts\.py; do install')
         self.assertEqual(rd(w, 'linux', 'in-t', 'tools', 'sign-qualification.mjs'), signer)
         self.assertNotIn(b'V1_HEAD', rd(w, 'linux', 'in-t', 'tools', 'verify-source-v2.sh'))
-        self.assertEqual(out['pinnedFiles'], 23)   # + history verifier
+        self.assertEqual(out['pinnedFiles'], 24)   # + history verifier
         # the checks of the installed state: Source v2 head and manifest, the resident, the upgrade channel
         for s in ('quiet_and_installed\n', 'refuse OLD_VERSION_FACTS_NOT_THE_INSTALLED_GENERATION', 'refuse HOST_PINS_CHANGED', 'refuse SIGNED_SET_REFUSED'):
             self.assertIn(s, a + b, s)
@@ -434,9 +475,52 @@ class Prep(unittest.TestCase):
         self.assertIn(manifest['linux']['sourceV2']['bundleSha256'] + '  linux-pkg/source-v2/source.bundle', text)
         self.assertIn('--host-acceptance-ref "' + OLD_REF + '"', text)
         for role, expected in manifest['linux']['sourceV2']['rolesDerivedSha256'].items():
-            self.assertIn('$STG/roles-in/' + role + '.json', text)
+            self.assertIn('$STG/roles-derived/' + role + '.json', text)
             self.assertIn(expected + ' ] || refuse SOURCE_V2_DERIVED_ROLE_MISMATCH', text)
-        self.assertEqual(out['pinnedFiles'], 24)
+        self.assertEqual(out['pinnedFiles'], 25)
+
+    def test_phase_a_repins_the_nodes_own_host_facts_after_the_derive(self):
+        # d81efffe: the system package update is "out of date", not tampering. Phase A derives into $STG/roles-derived (still holdng the
+        # installed policy's host pins), checks the package's pins there, and then re-decides the node's own facts with the first
+        # install's tool and rule (first-node-facts.py: the live root-protected files) into $STG/roles-in, which check-host and the
+        # signer then see. The keyId and runtimeIdentity are the installed ones (taken from the derive product, held to roles-v3).
+        argv, w, manifest = self.source_v2_inputs()
+        p = run_prep(argv)
+        self.assertEqual(p.returncode, 0, p.stderr[-1500:])
+        text = rd(w, 'linux', 'reinstall-linux-A-stage.draft-t.sh').decode('utf-8')
+        # use the A-stage call site: the tool name also appears earlier in the 0400 staging loop
+        call = '"$STG/tools/first-node-facts.py" --in "$STG/roles-derived"'
+        self.assertIn('--out "$STG/roles-derived"', text)
+        self.assertLess(text.index('--out "$STG/roles-derived"'), text.index(call))
+        self.assertIn(call + ' --key-id "$KEY_ID" --runtime-id "$RUNTIME_ID" --out "$STG/roles-in"', text)
+        self.assertIn('refuse NODE_FACTS_FAILED', text)
+        self.assertIn('KEY_ID=', text); self.assertIn('RUNTIME_ID=', text)
+        # the derived roles are checked where derive wrote them; check-host still judges roles-in (the node's own facts)
+        self.assertLess(text.index('SOURCE_V2_DERIVED_ROLE_MISMATCH'), text.index(call))
+        self.assertLess(text.index(call), text.index('check-host-r4.py" "$STG/roles-in"'))
+        for role, expected in manifest['linux']['sourceV2']['rolesDerivedSha256'].items():
+            self.assertIn('[ "$(sha256sum "$STG/roles-derived/' + role + '.json" | cut -d\' \' -f1)" = ' + expected + ' ]', text)
+        # the tool is staged 0400 with the others and pinned in the phase A manifest
+        self.assertRegex(text, r'check-host-r4\.py sign-qualification\.mjs verify-source-v2\.sh check-reinstall-history\.py first-node-facts\.py; do install')
+        self.assertIn(sha(rd(RE, 'linux', 'tools', 'first-node-facts.py')) + '  tools/first-node-facts.py\n', text)
+        self.assertIn('"$STG/tools/first-node-facts.py"', text)
+
+    def test_phase_b_holds_git_against_a_package_update_before_it_signs(self):
+        # d81efffe: the live git pin phase A measured is only worth something while dpkg cannot replace /usr/bin/git under it. Phase B
+        # holds the installed git (local selections only, no network) after B0's host check and before B1 signs, as first-host-prep.sh
+        # does on a new node; a node whose git is already held is the normal case and the showhold line proves the selection.
+        argv, w, _ = self.source_v2_inputs()
+        p = run_prep(argv)
+        self.assertEqual(p.returncode, 0, p.stderr[-1500:])
+        b = rd(w, 'linux', 'reinstall-linux-B-switch.draft-t.sh').decode('utf-8')
+        b0 = '$CLEAN $PY -I "$STG/tools/check-host-r4.py" "$STG/roles-in" "$NODE_SHA" "$PUB_SHA" > "$STG/host-B0.stdout.json"'
+        hold = 'apt-mark -o DPkg::Lock::Timeout=120 hold git >/dev/null || refuse APT_MARK_HOLD_FAILED'
+        self.assertIn(b0, b)
+        self.assertIn(hold, b)
+        self.assertIn('apt-mark showhold | grep -qx git || refuse APT_MARK_HOLD_FAILED', b)
+        self.assertLess(b.index(b0), b.index(hold))
+        self.assertLess(b.index(hold), b.index('"$STG/tools/sign-qualification.mjs" --in "$STG/roles-in"'))
+        self.assertIn(b'hold docker.io containerd runc git', rd(RE, '..', 'linux', 'first-host-prep.sh'))
 
     def test_generated_bundle_staging_actually_copies_the_pinned_bytes(self):
         bash = os.environ.get('CLUED_TEST_BASH') or shutil.which('bash')
