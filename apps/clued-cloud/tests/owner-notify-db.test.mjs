@@ -9,6 +9,8 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { GATEWAY_ROLE, assertGatewayCloseoutBoundary, setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
+// 包名显示规则在节点侧只有一处（selfcheck.packageLabelOf），合并队列页锁的是同一个函数：库里的文字要对上它。
+import { packageLabelOf } from '../../../work/independent-ci-resident-v1/src/selfcheck.mjs';
 
 // 通知 Owner 去确认（迁移 20261206100000_owner_request_notify_v1；设计 D:/w/tmp/PLAN-owner-confirm-notify-20261205.md
 // §2.1、§4 第 1 条；逐字改法 PLAN-owner-confirm-notify-20261205-db-edits）：每个要 Owner 点的动作都带三句话，缺一句插不进；
@@ -203,7 +205,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         expires_at: '2026-12-06T16:30:00Z', subject: { commit: COMMIT } });
       assert.deepEqual(Object.keys(notice).sort(), NOTICE_KEYS);
       assert.deepEqual([notice.what, notice.why, notice.if_approved, notice.if_ignored, notice.confirm_path, notice.expires_text],
-        ['第 37 代通用节点包，从 main b46f8928 打的', FLEET_WHY, FLEET_IF_APPROVED, FLEET_IF_IGNORED, `/confirm/${id}`,
+        ['通用节点包 g000037，从 main b46f8928 打的', FLEET_WHY, FLEET_IF_APPROVED, FLEET_IF_IGNORED, `/confirm/${id}`,
           '北京时间 2026-12-07 00:30 前有效']);
       assert.equal(Date.parse(notice.expires_at), Date.parse('2026-12-06T16:30:00Z'));
       // A version that is not a generation, no commit known: the version itself.
@@ -215,6 +217,23 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       assert.equal(notice.what, `${RELEASE_TITLE}：repo:${REPO}/${'a'.repeat(40)} 等 2 项`);
       assert.deepEqual(Object.keys(notice).sort(), NOTICE_KEYS);
       for (const key of ['why', 'if_approved', 'if_ignored']) assert.ok(notice[key].length > 0, key);
+    });
+
+    // 文案按包名显示，不再按“第 N 代”：时间戳包写北京时间（与节点侧 packageLabelOf 一字不差），
+    // 旧号写原名，不是包名的版本照旧写原样；任何形状都不出现“代”字。
+    await t.test('1b. 通用节点包按包名显示：时间戳写北京时间，旧号写原名，不写第 N 代', async () => {
+      const id = uuid();
+      let notice = await noticeFor({ id, action: ACTION, resources: [resource('g20261207224814', 'a', 'b')],
+        expires_at: '2026-12-06T16:30:00Z', subject: { commit: COMMIT } });
+      assert.equal(notice.what, '通用节点包 2026-12-07 22:48:14（北京时间），从 main b46f8928 打的');
+      for (const version of ['g000001', 'g999999', 'g20261205000900', 'g99991231235959', 'g100000101000000',
+        'g1000000101000000', 'g' + '1' + '0'.repeat(90) + '0101000000']) {
+        notice = await noticeFor({ id, action: ACTION, resources: [resource(version, 'a', 'b')],
+          expires_at: '2026-12-06T16:30:00Z' });
+        const label = version.length >= 12 ? packageLabelOf(version) + '（北京时间）' : version;
+        assert.equal(notice.what, `通用节点包 ${label}`, version);
+        assert.equal(notice.what.includes('代'), false, version);
+      }
     });
 
     await t.test('2. fleet.accept 的门收 main 提交；待确认的请求进待通知，带提醒', async () => {
@@ -419,6 +438,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         ['public.clued_owner_notify_due_v1(text,jsonb)', GATEWAY_ROLE], ['public.clued_owner_notify_report_v1(text,jsonb)', GATEWAY_ROLE],
         ['public.clued_fleet_accept_notice_v1(text)', 'anon'],
         ['clued_private.owner_request_notice_v1(clued_private.owner_requests_v1)', null],
+        ['clued_private.fleet_package_label_v1(text)', null],
         ['clued_private.owner_notify_wake_v1()', null],
         ['clued_private.owner_notify_endpoint_ok_v1(text)', null]];
       for (const role of ['anon', 'authenticated', 'service_role', GATEWAY_ROLE]) {
