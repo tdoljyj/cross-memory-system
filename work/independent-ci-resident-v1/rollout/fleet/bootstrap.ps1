@@ -680,12 +680,8 @@ function Get-FleetReinstallEntryEvidence {
   } catch { @{ problem = 'FLEET_REINSTALL_INSTALL_EVIDENCE_REFUSED' } }
 }
 
-# A delivery entry (windows/fleet-reinstall-interactive.ps1, installed as $FleetDeliveryEntry) carries a param block of its own, and
-# dot-sourcing a script binds its parameters in the caller's scope: on 12-07 the delivery lane's dot-source set Invoke-Stage's
-# $ExpectedOperatorSid to '' (the [string] default), P1 was started with '-ExpectedOperatorSid' and no value, powershell.exe refused
-# the binding (MissingArgument) and the install record kept only STAGE_CHILD_FAILED. An entry script is loaded only through here: its
-# top-level function definitions and the variable assignments its functions read, never its param block, its Set-StrictMode or its
-# entry point. The packaged verifier and installer are loaded the same way (package-lifecycle.ps1:373-383, 440-445).
+# Load an entry script's top-level functions and variable assignments only, never its param block (12-07: dot-sourcing the
+# delivery entry emptied Invoke-Stage's $ExpectedOperatorSid). Same as package-lifecycle.ps1:373-383, 440-445.
 function Get-FleetEntryFunctions([string]$path) {
   $tokens = $null; $errors = $null
   $ast = [Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
@@ -1238,13 +1234,8 @@ function Get-StageChildCode([string]$text) {
   $code
 }
 
-# One Windows command line from an argument list: the one place a child's arguments are encoded (P1, the launcher, node install.mjs,
-# the non-elevated checks). The old inline quoting lost an empty value (12-07: '-ExpectedOperatorSid' reached P1 with no argument,
-# MissingArgument), let a trailing backslash eat the closing quote, and dropped a backslash before an embedded quote. Rules:
-# CommandLineToArgvW/MSVCRT (backslashes before an inner quote are doubled and one added, before the closing quote doubled; an empty
-# value is ""), and nothing is converted or dropped silently: a value that is not a string, or a -Name token given twice, is refused
-# by name before any process starts. ProcessStartInfo.ArgumentList does not exist in Windows PowerShell 5.1 (.NET Framework), so the
-# string is the only way.
+# The one place a child's command line is built: CommandLineToArgvW quoting, an empty value as ""; a non-string value or a
+# repeated -Name is refused before any process starts (Windows PowerShell 5.1 has no ArgumentList).
 function ConvertTo-FleetCommandLine([object[]]$arguments) {
   $parts = New-Object Collections.Generic.List[string]
   $names = @{}
@@ -1335,18 +1326,14 @@ function Invoke-StageChild([string]$exe, [object[]]$arguments, [int]$limitSecond
   if (-not $type.Success) {
     $type = [regex]::Match($err, '(?m)^\s*\+\s+CategoryInfo\s*:[^\r\n]*,\s*([A-Za-z][A-Za-z0-9_.]{0,120}(?:Exception|Error))\s*$')
   }
-  # A binding failure is not a .ps1:line ("first-install-host.ps1 : Missing an argument for parameter 'X'."), so the position above stays
-  # empty: its name (FullyQualifiedErrorId, held to the binding errors this stage can meet) and the parameter the error quotes, when it is
-  # one of the -Name tokens this call passed, are recorded instead. Both are names, never the line's text.
+  # A binding failure has no .ps1:line: its error id and the -Name it quotes are recorded instead (names only, no text).
   $errorId = $null
   $id = [regex]::Match($err, '(?m)^\s*\+\s+FullyQualifiedErrorId\s*:\s*([A-Za-z][A-Za-z0-9]{1,80})(?:,|\s*$)')
   if ($id.Success -and $id.Groups[1].Value -cin @('MissingArgument','PositionalParameterNotFound','ParameterAlreadyBound','NamedParameterNotFound',
       'ParameterArgumentValidationError','ParameterArgumentTransformationError','AmbiguousParameter','ScriptContainedMaliciousContent','UnauthorizedAccess')) {
     $errorId = $id.Groups[1].Value
   }
-  # The parameter's own name (never localized) as a whole token. The message around it is in the system's language and the console
-  # wraps it at the window's width - even in the middle of the name - so the lines are joined first and only names this call passed as
-  # -Name tokens are looked for. Nothing of the message itself is kept.
+  # The console wraps the message mid-name, so lines are joined and only -Name tokens this call passed are matched.
   $flat = [regex]::Replace($err, '\s*[\r\n]+\s*', '')
   $parameter = $null
   foreach ($name in @($arguments)) {
@@ -1535,8 +1522,7 @@ function Add-StageChildFailure($run, [string]$child, [string]$out) {
   # same shape the installer's are), never free text or a path.
   $type = Get-Key $run 'stderrType'
   if ($type -is [string] -and $type -cmatch '^(?:System|Microsoft)\.[A-Za-z0-9_.]{1,120}Exception$') { $note.type = $type }
-  # Which binding error and which parameter, on every lane: 12-07's record said only STAGE_CHILD_FAILED, so nothing named
-  # -ExpectedOperatorSid as the argument P1 never received. Both values are names its own patterns accept (no free text, no path).
+  # Binding error id and parameter on every lane (names only).
   $errorId = Get-Key $run 'stderrErrorId'
   if ($errorId -is [string] -and $errorId -cmatch '^[A-Za-z][A-Za-z0-9]{1,80}$') { $note.errorId = $errorId }
   $parameter = Get-Key $run 'stderrParameter'
@@ -3080,8 +3066,7 @@ function Invoke-Stage {
     if (-not (New-Object Security.Principal.WindowsPrincipal($me)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'STAGE_NOT_ELEVATED' }
     $code = Test-StageOperator $me.User.Value $ExpectedOperatorSid
     if ($code) { throw $code }
-    # The SID this stage and every child it starts work for, read from the token itself (just checked equal to -ExpectedOperatorSid):
-    # the entry scripts dot-sourced below can no longer empty it (Get-FleetEntryFunctions).
+    # Read from the token; the entry scripts loaded below can no longer empty it (Get-FleetEntryFunctions).
     $operatorSid = $me.User.Value
     $mutexAcl = [Security.AccessControl.MutexSecurity]::new()
     foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
