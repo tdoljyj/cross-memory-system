@@ -312,6 +312,19 @@ async function reinstallProjection(root, deliveryRoot, target, clock) {
   if (installed) return { phase: 'VERIFYING' };
   if (reply?.phase === 'INSTALLING' && !attemptInterrupted(reply.at, reply.pid, clock))
     return { phase: 'INSTALLING', at: reply.at };
+  // A launch declined at UAC (Win32 1223: no elevated process ran) used up this operation. It is not a failed attempt:
+  // the owner is asked once more, and only after leaving and coming back (the away/return marks of the same operator).
+  const declined = await read(path.join(deliveryRoot, 'claims', `${operation}.declined.json`), 4096);
+  if (declined?.operationId === operation) {
+    const spent = await read(path.join(deliveryRoot, 'claims', `${operation}.spent.json`), 4096);
+    const launched = await read(path.join(deliveryRoot, 'claims', `${operation}.launched.json`), 4096);
+    if (spent?.operationId === operation && launched?.operationId === operation &&
+        declined.nonce === spent.nonce && declined.nonce === launched.nonce) {
+      const returned = await read(path.join(deliveryRoot, 'claims', `${operation}.return.json`), 4096);
+      if (returned?.operationId === operation) return null;
+      return { phase: 'WAITING_FOR_OWNER_RETURN', code: 'UAC_DECLINED' };
+    }
+  }
   const claim = await read(path.join(deliveryRoot, 'claims', `${operation}.json`), 4096);
   const freshHandoff = Date.parse(pointer.expiresAt) > clock();
   if (claim?.operationId === operation && ['PENDING_UAC', 'INSTALLING', 'FAILED', 'PREFLIGHT', 'RETRY_PREFLIGHT'].includes(claim.phase)) {

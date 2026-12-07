@@ -164,9 +164,9 @@ function Test-FleetOwnInstallHold([string]$root) {
   } catch { return $false }
 }
 
-function Test-FleetInteractiveDesktop {
-  if (-not ('CluedFleetInteractiveDesktop' -as [type])) {
-    Add-Type -TypeDefinition @'
+function Add-FleetInteractiveDesktopType {
+  if ('CluedFleetInteractiveDesktop' -as [type]) { return }
+  Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -178,6 +178,9 @@ public static class CluedFleetInteractiveDesktop {
     [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)]
     static extern bool GetUserObjectInformation(IntPtr desktop, int type, StringBuilder name, int bytes, out int needed);
+    [StructLayout(LayoutKind.Sequential)] struct LastInput { public uint Size; public uint Time; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput info);
+    [DllImport("kernel32.dll")] static extern uint GetTickCount();
     public static bool Active(int session) {
         IntPtr data; int bytes;
         if (session <= 0 || !WTSQuerySessionInformationW(IntPtr.Zero,session,8,out data,out bytes)) return false;
@@ -190,10 +193,29 @@ public static class CluedFleetInteractiveDesktop {
             return GetUserObjectInformation(desktop,2,name,512,out bytes) && name.ToString()=="Default";
         } finally { CloseDesktop(desktop); }
     }
+    // Milliseconds since this session's last input; the uint subtraction wraps with the tick count exactly as Windows does.
+    public static long LastInputMilliseconds() {
+        var info=new LastInput(); info.Size=(uint)Marshal.SizeOf(typeof(LastInput));
+        if (!GetLastInputInfo(ref info)) return -1;
+        return unchecked((uint)(GetTickCount()-info.Time));
+    }
 }
 '@
-  }
+}
+
+function Test-FleetInteractiveDesktop {
+  Add-FleetInteractiveDesktopType
   [CluedFleetInteractiveDesktop]::Active([Diagnostics.Process]::GetCurrentProcess().SessionId)
+}
+
+# The last input in this session as a UTC time, or $null when Windows cannot say: a guess never becomes an away/return mark.
+function Get-FleetLastInputAt {
+  Add-FleetInteractiveDesktopType
+  try {
+    $ms = [CluedFleetInteractiveDesktop]::LastInputMilliseconds()
+    if ($ms -lt 0) { return $null }
+    [DateTimeOffset]::UtcNow.AddMilliseconds(-[double]$ms)
+  } catch { return $null }
 }
 
 function Get-FleetReinstallDelivery([string]$operatorSid, [string]$operationId) {
@@ -257,6 +279,47 @@ function Test-FleetPreflightDue([string]$operationId) {
     ($state.phase -ceq 'RETRY_PREFLIGHT' -and [DateTimeOffset]$state.retryAt -le [DateTimeOffset]::UtcNow))
 }
 
+# A declined launch (Win32 1223: ShellExecuteEx created no process, so no elevated run happened) leaves this operation used up.
+# These marks only measure the owner's absence: away once the owner is gone, return once the owner is back, each written once.
+function Test-FleetDeclinedLaunch([string]$operationId) {
+  $claim = Join-Path $FleetDeliveryRoot ('claims\' + $operationId)
+  if (-not [IO.File]::Exists($claim + '.declined.json') -or -not [IO.File]::Exists($claim + '.spent.json')) { return $false }
+  try {
+    $declined = Read-FleetDeliveryJson ($claim + '.declined.json') 4096
+    $spent = Read-FleetDeliveryJson ($claim + '.spent.json') 4096
+    return ($declined.operationId -ceq $operationId -and $spent.operationId -ceq $operationId -and $declined.nonce -ceq $spent.nonce)
+  } catch { return $false }
+}
+
+# $true for an operation that already has a declined marker (its launch stays used up; only a new operation is launched).
+function Update-FleetOwnerReturn {
+  $operationId = ''
+  try { $operationId = [string](Read-FleetDeliveryJson (Join-Path $FleetDeliveryRoot 'pending.json') 16384).operationId } catch { return $false }
+  if ($operationId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or -not (Test-FleetDeclinedLaunch $operationId)) { return $false }
+  $claim = Join-Path $FleetDeliveryRoot ('claims\' + $operationId)
+  $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+  $at = [DateTimeOffset]::UtcNow.ToString('o')
+  if (-not [IO.File]::Exists($claim + '.away.json')) {
+    $declined = $null
+    try { $declined = Read-FleetDeliveryJson ($claim + '.declined.json') 4096 } catch { return $true }
+    $input = Get-FleetLastInputAt
+    $left = -not (Test-FleetInteractiveDesktop) -or ([int]$declined.sessionId -ne $session) -or
+      ($null -ne $input -and $input -le [DateTimeOffset]$declined.at)
+    # Only a new file: the owner is asked once per decline, never once per run of this task.
+    if ($left) { try { Write-FleetOperatorRecord ($claim + '.away.json') @{ operationId = $operationId; sessionId = $session; at = $at } -Create } catch { } }
+    return $true
+  }
+  if (-not [IO.File]::Exists($claim + '.return.json')) {
+    $away = $null
+    try { $away = Read-FleetDeliveryJson ($claim + '.away.json') 4096 } catch { return $true }
+    $input = Get-FleetLastInputAt
+    if ((Test-FleetInteractiveDesktop) -and $null -ne $input -and $null -ne $away -and $input -gt [DateTimeOffset]$away.at) {
+      try { Write-FleetOperatorRecord ($claim + '.return.json') @{ operationId = $operationId; sessionId = $session; at = $at } -Create } catch { }
+    }
+  }
+  return $true
+}
+
 function Remove-FleetPreflightWork([string]$parent, [string]$keepOperation, [string]$finishedOperation) {
   $longParent = '\\?\' + $parent
   if (-not [IO.Directory]::Exists($longParent) -or
@@ -266,7 +329,9 @@ function Remove-FleetPreflightWork([string]$parent, [string]$keepOperation, [str
     $id = $Matches[1]
     $lock = $null
     try {
-      if ($id -cne $finishedOperation -and [IO.File]::Exists((Join-Path $FleetDeliveryRoot ('claims\' + $id + '.spent.json')))) { continue }
+      # A launch that reached RunAs is only reclaimed when a matching decline says no elevated run happened.
+      if ($id -cne $finishedOperation -and [IO.File]::Exists((Join-Path $FleetDeliveryRoot ('claims\' + $id + '.spent.json'))) -and
+          -not (Test-FleetDeclinedLaunch $id)) { continue }
       if ($id -ceq $keepOperation -and $id -cne $finishedOperation) {
         $stateFile = Join-Path $FleetDeliveryRoot ('claims\' + $id + '.json')
         if (-not [IO.File]::Exists($stateFile) -or (Read-FleetDeliveryJson $stateFile 4096).phase -cne 'FAILED') { continue }
@@ -338,6 +403,8 @@ function Invoke-FleetInteractiveReinstall {
   $pending = Read-FleetDeliveryJson (Join-Path $FleetDeliveryRoot 'pending.json') 16384
   if ($pending.operatorSid -cne $identity.User.Value) { return }
   Remove-FleetPreflightWork 'C:\ProgramData\CluedBootstrap' $pending.operationId
+  # A declined launch is never launched again by itself: only the owner leaving and coming back earns one new operation.
+  if (Update-FleetOwnerReturn) { return }
   $delivery = Get-FleetReinstallDelivery $identity.User.Value ''
   if (-not (Test-FleetPreflightDue $delivery.operationId) -or
       -not (Test-FleetInteractiveDesktop)) { return }
