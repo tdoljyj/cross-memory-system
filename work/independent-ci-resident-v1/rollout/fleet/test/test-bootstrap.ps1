@@ -60,6 +60,32 @@ Case 'lifecycle:protected destructive stage' {
   $block = Invoke-FleetMaintenance -Phase 'preview' -Context @{}
   Yes ($block.code -ceq 'FLEET_MAINTENANCE_ACTION_REFUSED') 'lifecycle:service-unavailable-before-delete'
 }
+# 12-07 两轮交付在 cleanup 之前就把 operation.json 写成了 operatorSid:''（Invoke-Stage 的 $ExpectedOperatorSid 被入口的 param 块
+# 清空，New-FleetProgress 照抄）。修好后 context 是真 SID，读到这份旧记录会撞 2124 行的比较：空 SID 不代表任何身份，只有本缺陷
+# 写得出来，所以 RetargetReinstall 接管时按过时处理；换成另一个真 SID 的不一致仍然抛 FLEET_PROGRESS_DIFFERS:operatorSid。
+Case 'lifecycle:an empty operator SID journal is taken over, another operator still refused' {
+  . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
+  $directory = Join-Path $env:TEMP ('clued-lifecycle-sid-' + [Guid]::NewGuid().ToString('N'))
+  [void][IO.Directory]::CreateDirectory($directory)
+  $journal = Join-Path $directory 'operation.json'
+  $record = [ordered]@{ contract = 'clued.fleet.lifecycle-progress/1'; operationId = ('a' * 32); mode = 'Reinstall'; step = 'cleanup'
+    machine = 'FIXTURE'; operatorSid = ''; action = 'Install'; archiveSha256 = ('e' * 64); acceptanceSha256 = ('f' * 64) }
+  $context = @{ machine = 'FIXTURE'; operatorSid = 'S-1-5-21-1-2-3-1000'; archiveSha256 = ('a' * 64); acceptanceSha256 = ('b' * 64)
+    action = 'Install'; reinstallOperation = '71000000-0000-4000-8000-000000000016' }
+  try {
+    [IO.File]::WriteAllText($journal, (ConvertTo-Json -InputObject $record -Compress))
+    $taken = Read-FleetProgress $journal $context -RetargetReinstall
+    Yes ($null -ne $taken -and $taken.operationId -ceq ('a' * 32) -and $taken.operatorSid -ceq 'S-1-5-21-1-2-3-1000' -and
+      $taken.maintenanceOperationId -ceq '71000000-0000-4000-8000-000000000016' -and $taken.step -ceq 'intent' -and
+      $taken.archiveSha256 -ceq ('a' * 64)) ('lifecycle:empty-sid-journal-taken-over got=' + (ConvertTo-Json $taken -Compress))
+    $record.operatorSid = 'S-1-5-21-1-2-3-2000'
+    [IO.File]::WriteAllText($journal, (ConvertTo-Json -InputObject $record -Compress))
+    Throws { Read-FleetProgress $journal $context -RetargetReinstall } 'FLEET_PROGRESS_DIFFERS:operatorSid' 'lifecycle:another-operator-refused'
+  } finally {
+    [IO.File]::Delete($journal)
+    [IO.Directory]::Delete($directory)
+  }
+}
 Case 'lifecycle:durable cleanup and install readback' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
   $directory = Join-Path $env:TEMP ('clued-lifecycle-test-' + [Guid]::NewGuid().ToString('N'))
@@ -464,7 +490,7 @@ Case 'lifecycle:maintenance RPC status, consent and replay' {
 
 foreach ($name in @('Read-Sha256Sums', 'Get-ReleaseVersion', 'Get-RequiredAssets', 'Get-AssetSetNames', 'Test-AssetSet', 'Test-PrereqManifest', 'Get-LastJsonLine', 'Get-ElevatedArguments', 'Test-UacDeclined',
     'Test-SafePath', 'Test-SafeArgument', 'Get-ExtractState', 'Get-StageFailure', 'Stop-StageWithCause', 'Test-StageOperator',
-    'Sha256File', 'Invoke-StageChild', 'Clear-CredentialDirectory', 'Test-FirstInstallCheck', 'Copy-ToWork', 'Test-UnderDirectory', 'Test-LauncherRoleConfirmed', 'Get-LauncherVerdict',
+    'Sha256File', 'Invoke-StageChild', 'Get-FleetEntryFunctions', 'ConvertTo-FleetCommandLine', 'Clear-CredentialDirectory', 'Test-FirstInstallCheck', 'Copy-ToWork', 'Test-UnderDirectory', 'Test-LauncherRoleConfirmed', 'Get-LauncherVerdict',
     'Get-NeededPrereqs', 'Expand-Cached', 'Invoke-PrereqTar', 'Get-BootstrapUpgradeRoute', 'ConvertTo-PlainData', 'ConvertTo-JsonLine', 'Out-Result', 'Out-Step', 'Add-ResultLine', 'Get-StageVerdict', 'Read-StageResult',
     'Confirm-FleetStagePreview', 'Assert-FleetCompletedReinstallCanRetarget', 'Write-FleetDeliveryResult', 'Assert-FleetDeliveryResult',
     'Invoke-FleetHostChild', 'Add-FleetConnectionPreflight', 'Add-StageChildFailure', 'Invoke-FirstInstallLauncher', 'Complete-InstallStageVerdict', 'Get-InstallStageVerdict', 'Copy-BootstrapEvidence')) {
@@ -2196,7 +2222,12 @@ foreach ($bad in @("C:\x';calc;'", 'C:\a b\x.tar', 'C:\x\..\y', '\\server\share\
 Throws { Get-ElevatedArguments 'C:\a b\x.ps1' @() } 'BOOTSTRAP_ELEVATED_ARGUMENT_REFUSED:*' 'elevated:script-path-refused'
 Yes ((Test-SafePath 'C:\ProgramData\CluedBootstrap\x.y_z-1') -and -not (Test-SafePath 'C:\a b') -and -not (Test-SafePath 'C:\x\..\y') -and -not (Test-SafePath 'C:\x\') -and -not (Test-SafePath 'x\y')) 'safe-path'
 Yes ((Test-SafeArgument ('a' * 64)) -and (Test-SafeArgument 'S-1-5-21-1-2-3-1000') -and (Test-SafeArgument 'host') -and -not (Test-SafeArgument '') -and -not (Test-SafeArgument 'a;b')) 'safe-argument'
-Yes ($text -notmatch 'EncodedCommand' -and $text -notmatch '\[scriptblock\]::Create\(') 'elevated:no-code-built-from-values'
+# Get-FleetEntryFunctions 是唯一把文件文本变成脚本块的地方（它只接收入口脚本的路径：脚本级常量与解包树里的
+# windows\fleet-reinstall-interactive.ps1；test/preserved-install-diagnostics.test.mjs 的点源静态守卫盯着这一点）。除它之外，
+# 提权阶段仍然不得从值构造代码。
+$entryLoader = [regex]::Match($text, '(?s)function Get-FleetEntryFunctions\([^\r\n]*\r?\n.*?\r?\n\}\r?\n')
+$withoutEntryLoader = if ($entryLoader.Success) { $text.Replace($entryLoader.Value, '') } else { $text }
+Yes ($entryLoader.Success -and $withoutEntryLoader -notmatch '\[scriptblock\]::Create\(' -and $withoutEntryLoader -notmatch 'EncodedCommand') 'elevated:no-code-built-from-values'
 # M2: the accepted inputs are checked non-elevated (install.mjs first-install-check) before the first UAC; P1 gets their pins from it
 $main = $text.Substring($text.IndexOf('function Invoke-Bootstrap'))
 Yes ($main.IndexOf('first-install-check') -gt 0 -and $main.IndexOf('first-install-check') -lt $main.IndexOf("Invoke-Elevated 'install'")) 'm2:check-before-uac-1'
@@ -2325,6 +2356,59 @@ $names = @(Get-ChildItem Env: | ForEach-Object Name)
       }
       Yes ($env:NODE_OPTIONS -ceq 'inherited-fixture' -and $env:NODE_PATH -ceq 'inherited-fixture') 'debug-stage:parent-environment-is-preserved'
     } finally { foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $old[$name]) } }
+  }
+  # 12-07 的 preflight：Invoke-StageChild 自己拼命令行，空值成了空 token（-ExpectedOperatorSid 后没有值，powershell.exe -File 报
+  # MissingArgument），结尾反斜杠和引号也会错。值现在一律走 ConvertTo-FleetCommandLine（CommandLineToArgvW/MSVCRT 规则）：
+  # 每个值必须原样到达子进程；不能编码的值在启动子进程之前按名拒绝（用一个不存在的子进程证明拒绝先发生）。
+  Case 'stage-child:argument-values-round-trip-and-refusals-are-named' {
+    $argvScript = Join-Path $tmp 'argv.js'
+    [IO.File]::WriteAllText($argvScript, "console.log(JSON.stringify(process.argv.slice(2)))`r`n")
+    $node = (Get-Command node.exe).Source
+    $values = @('', 'a b', 'x"y', 'C:\a b\', 'a\"b', 'C:\dir\')
+    $run = Invoke-StageChild $node (@($argvScript) + $values) 20
+    $got = @()
+    if ([string]$run.stdout) {
+      try { $got = @((New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject(([string]$run.stdout).Trim())) } catch { $got = @() }
+    }
+    Yes ($run.exit -eq 0 -and $got.Count -eq $values.Count -and ($got -join '|') -ceq ($values -join '|')) ('stage-child:values-round-trip got=' + ($got -join '|'))
+    $never = Join-Path $tmp 'never-started-child.exe'
+    $cases = New-Object Collections.Generic.List[object]
+    $cases.Add(@('a', [object[]]@('b', 'c')))
+    $cases.Add(@('a', $null))
+    $cases.Add(@('-Kit', '1', '-Kit', '2'))
+    foreach ($case in $cases) {
+      $failed = $null
+      try { $null = Invoke-StageChild $never (@($argvScript) + @($case)) 20 } catch { $failed = $_.Exception.Message }
+      Yes ($failed -like 'STAGE_CHILD_ARGUMENT_REFUSED:*') ('stage-child:refused-before-the-child-starts got=' + $failed)
+    }
+  }
+  # 绑定阶段的失败要在安装记录里说清是哪种、哪个参数（12-07 只有 STAGE_CHILD_FAILED）。errorId 只收白名单里的值；parameter
+  # 只记和我们传入的 -Name 完全相同的名字，不留 stderr 原文。
+  Case 'stage-child:binding-failures-name-their-error-and-parameter' {
+    $bound = Join-Path $tmp 'bound.ps1'
+    [IO.File]::WriteAllText($bound, "param([switch]`$VerifyInstalledEntry, [string]`$ExpectedOperatorSid, [string]`$ExpectedEntrySha256)`r`n'{`"status`":`"BOUND`"}'`r`n", (New-Object Text.UTF8Encoding($false)))
+    $log = Join-Path $tmp 'binding.jsonl'
+    $base = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $bound)
+    $missing = Invoke-StageChild $PowerShellExe ($base + @('-ExpectedOperatorSid')) 20
+    $null = Add-StageChildFailure $missing 'first-install-host.ps1' $log
+    $note = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($log))
+    Yes ([string](Get-Key $missing 'stderrErrorId') -ceq 'MissingArgument' -and [string](Get-Key $missing 'stderrParameter') -ceq 'ExpectedOperatorSid') ('stage-child:missing-argument got=' + (Get-Key $missing 'stderrErrorId') + '/' + (Get-Key $missing 'stderrParameter'))
+    Yes ([string](Get-Key $note 'errorId') -ceq 'MissingArgument' -and [string](Get-Key $note 'parameter') -ceq 'ExpectedOperatorSid') ('stage-child:note-names-the-binding-failure got=' + (ConvertTo-Json $note -Compress))
+    # 参数重复：ConvertTo-FleetCommandLine 自己会先拒（(b) 的重复检测），这里换成按引号原样拼接的替身，让子进程自己去撞绑定错误。
+    $original = $null
+    try { $original = ${function:ConvertTo-FleetCommandLine} } catch { $original = $null }
+    Set-Item -Path function:script:ConvertTo-FleetCommandLine -Value { param([object[]]$arguments) (@($arguments | ForEach-Object { '"' + [string]$_ + '"' }) -join ' ') }
+    try {
+      $twice = Invoke-StageChild $PowerShellExe ($base + @('-ExpectedOperatorSid', 'a', '-ExpectedOperatorSid', 'b')) 20
+    } finally {
+      if ($original) { Set-Item -Path function:script:ConvertTo-FleetCommandLine -Value $original }
+      else { Remove-Item -Path function:script:ConvertTo-FleetCommandLine -ErrorAction SilentlyContinue }
+    }
+    Yes ([string](Get-Key $twice 'stderrErrorId') -ceq 'ParameterAlreadyBound') ('stage-child:parameter-already-bound got=' + (Get-Key $twice 'stderrErrorId'))
+    $positional = Join-Path $tmp 'positional.ps1'
+    [IO.File]::WriteAllText($positional, "[CmdletBinding(PositionalBinding = `$false)]`r`nparam([string]`$X)`r`n'{`"status`":`"BOUND`"}'`r`n", (New-Object Text.UTF8Encoding($false)))
+    $extra = Invoke-StageChild $PowerShellExe @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $positional, 'a') 20
+    Yes ([string](Get-Key $extra 'stderrErrorId') -ceq 'PositionalParameterNotFound') ('stage-child:positional-parameter-not-found got=' + (Get-Key $extra 'stderrErrorId'))
   }
   Case 'debug-stage:stable failures survive without raw stderr or credential suffixes' {
     $DebugBase = 'fixture'
