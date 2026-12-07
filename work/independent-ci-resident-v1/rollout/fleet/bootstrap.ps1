@@ -1147,7 +1147,20 @@ function Invoke-Elevated([string]$step, [string[]]$named, [int]$limitSeconds, [s
     }
   }
   try { $p = Start-Process -FilePath $PowerShellExe -ArgumentList $arguments -Verb RunAs -PassThru -WindowStyle Normal }
-  catch { if (Test-UacDeclined $_.Exception) { return [ordered]@{ declined = $true; exit = $null; last = $null; output = $null } }; throw }
+  catch {
+    if (Test-UacDeclined $_.Exception) {
+      # Win32 1223 says ShellExecuteEx created no process: no elevated run happened. The marker lets the owner's return
+      # ask once more (through a new operation); a write that fails leaves this an unknown interruption, the safe side.
+      if ($launch) {
+        try { Write-FleetOperatorRecord (Join-Path $FleetDeliveryRoot ('claims\' + $ReinstallOperation + '.declined.json')) @{
+          operationId = $ReinstallOperation; nonce = $launch.nonce
+          sessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId; at = [DateTimeOffset]::UtcNow.ToString('o')
+        } -Create } catch { }
+      }
+      return [ordered]@{ declined = $true; exit = $null; last = $null; output = $null }
+    }
+    throw
+  }
   finally {
     if ($launch) {
       try { Write-FleetOperatorRecord (Join-Path $FleetDeliveryRoot ('claims\' + $ReinstallOperation + '.launched.json')) @{
