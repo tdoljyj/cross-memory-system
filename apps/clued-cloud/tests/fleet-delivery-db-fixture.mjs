@@ -19,6 +19,21 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 export const repo = DEFAULT_REPO;
 export const sealMigration = '20261127120000_fleet_delivery_seal_v1.sql';
+
+// Task 76b9825e: fleet.accept follows the automatic approval switch now, and the release identity's
+// account is the Owner's. These cases walk the Owner's confirmation page and the release flow's
+// "waiting for the Owner" window, so they leave the switch off first — the state a manual OFF records:
+// an OFF receipt and the settings row with no live policy. A fixture with no release identity yet is
+// left alone; the call is repeated once one exists.
+export async function switchOffAutoApprove(admin) {
+  await admin.query(`with u as (select user_id from clued_private.release_identity_v1),
+    rec as (insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
+      select user_id,null,'global','owner_auto_approve_off','owner_auto_approve',user_id::text,1,
+        jsonb_build_object('receipt_kind','OWNER_AUTO_APPROVE_OFF','principal','fixture') from u returning id,user_id)
+    insert into clued_private.owner_auto_approve_settings_v1(user_id,enabled,version,auto_approve_id,receipt_id)
+      select rec.user_id,false,1,null,rec.id from rec
+      on conflict(user_id) do update set enabled=false,auto_approve_id=null,receipt_id=excluded.receipt_id`);
+}
 export const migrations = new URL('../supabase/migrations/', import.meta.url);
 export const owner = id(1), project = id(2), primary = id(3), standby = id(4), retired = id(5);
 export const otherProject = id(7), revoked = id(8);
@@ -287,6 +302,10 @@ export async function seedPreviousSchema(t) {
     await human.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
       [owner, JSON.stringify({ sub: owner, role: 'authenticated', session_id: id(6), aal: 'aal1',
         amr: [{ method: 'password', timestamp: 1795000000 }] })]);
+    // Task 76b9825e: fleet.accept now follows the automatic approval switch. These cases walk the Owner's
+    // confirmation page and the release flow's "waiting for the Owner" window, so the fixture leaves the
+    // switch off (again once a release identity exists).
+    await switchOffAutoApprove(admin);
     return { admin, anon, human, heartbeat, registerNode, connect, migrate, upgrade: async ({ from = sealMigration, before } = {}) => {
       assert.ok(names.includes(sealMigration), `缺迁移 ${sealMigration}`);
       for (const name of names.filter(name => name >= from && (!before || name < before))) await migrate(name);
@@ -313,6 +332,15 @@ export async function fixtureInterfaceEvidence(admin, { candidate, acceptanceSha
 }
 
 export async function seedSealedPackage({ admin, human }, generation, sourceSha256, identity = {}, confirm) {
+  // Task 76b9825e: the Owner's page decides these acceptances, so the switch is off before the door:
+  // the door below must open a request, and the Owner's own step must be the one that commits.
+  await switchOffAutoApprove(admin);
+  const off = await dbValue(admin, `select jsonb_build_object(
+    'enabled',(select p.enabled from clued_private.owner_auto_approve_settings_v1 p),
+    'autoApproveId',(select p.auto_approve_id from clued_private.owner_auto_approve_settings_v1 p),
+    'live',(select s.id from clued_private.owner_auto_approve_live_v1(
+      (select p.user_id from clued_private.owner_auto_approve_settings_v1 p limit 1)) s)) v`);
+  assert.deepEqual(off, { enabled: false, autoApproveId: null, live: null }, 'the switch is off before the door');
   const version = 'g' + String(generation).padStart(6, '0');
   const candidate = { version, repository: repo, scope: 'global', commit: sha('commit ' + version).slice(0, 40),
     sourceSha256, archiveSha256: sha(version), requestSha256: sha('request' + version), kitSha256: sha('kit'), ...identity };
@@ -323,7 +351,9 @@ export async function seedSealedPackage({ admin, human }, generation, sourceSha2
   const issue = await dbValue(human, 'select public.clued_owner_grant_confirmation_issue_v1($1) v', [{ request_id, choice: 'once' }]);
   const approval = await dbValue(human, 'select public.clued_owner_grant_v1($1) v',
     [{ confirmation_token: issue.confirmation_token, view_digest: issue.view_digest }]);
-  assert.equal(approval.status, 'committed');
+  const requestRow = await dbValue(admin, 'select to_jsonb(r) v from clued_private.owner_requests_v1 r where id=$1', [request_id]);
+  assert.equal(approval.status, 'committed',
+    `approval ${JSON.stringify(approval)} request ${JSON.stringify(requestRow)}`);
   const record = await dbValue(admin, 'select public.clued_fleet_accept_status_v1($1) v', [resource]);
   const input = { candidate, acceptanceSha256: sha(version + 'sealed'), grantId: record.grant_id, receiptId: record.receipt_id,
       acceptedAt: new Date(Math.floor(Date.parse(record.accepted_at) / 1000) * 1000).toISOString(),

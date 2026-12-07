@@ -23,7 +23,7 @@
 
 | 步骤 | Owner | UAC |
 |---|---|---|
-| 接受这一版 | 在 Clued 确认页批准一次 `fleet.accept`（页上写版本、哈希与后果：全部登记节点原地升级，当班节点升级时 CI 暂停几分钟）。口头“接受”、手写的 Decision 都不起作用 | 无 |
+| 接受这一版 | 自动审批开着：什么都不做。没开：在 Clued 确认页批准一次 `fleet.accept`（页上写版本、哈希与后果：全部登记节点原地升级，当班节点升级时 CI 暂停几分钟）。口头“接受”、手写的 Decision 都不起作用 | 无 |
 | 每台节点升级 | 自动审批开着：什么都不做。没开：在该节点 `upgrade\status.json` 的 `confirmUrl` 页面点一次批准 | 无 |
 | 已接入节点清洁重装 | 节点自行补齐资产。原安装操作员进入活动桌面，等待同一 bootstrap 的提示 | 确认一次 |
 | 当班节点 | 可用包当班可继续落地，有健康空闲的当前包备班时排空交班。旧方留作后备，服务端放行清理后才升级。 | 单机删旧重装须明确确认 |
@@ -195,7 +195,7 @@ node R/rollout/fleet/publish.mjs prepare --commit <main 的 40 位 SHA> --dir <�
 
 ### 4.3 接受：seal 开请求、Owner 在确认页批准、seal 封存
 
-“接受”不是聊天里的一句话，是 Owner 在 Clued 确认页批准一条 `fleet.accept` Grant（不可自动批准，只认页面上的确认；Binding 与委托 OAuth 批不了）。`seal` 自己向接受门开这条请求、自己等，批了就封存。口头“接受”和手写的 Decision 记录在代码里没有入口：`--decision-record` 已撤，给了就是 `USAGE`。
+“接受”不是聊天里的一句话，是 Owner 的一条 `fleet.accept` Grant：由自动审批开关决定，开关开着时接受门在同一次调用里自动批准（Binding 与委托 OAuth 都批不了），开关关闭时门仍开待批请求、由 Owner 在 Clued 确认页决定。`seal` 自己向接受门开这条请求、自己等，批了就封存。口头“接受”和手写的 Decision 记录在代码里没有入口：`--decision-record` 已撤，给了就是 `USAGE`。
 
 ```
 node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.acceptance-request.json [--drill-receipt <候选演练定稿的 receipt.json>] [--wait <分钟>] [--repo tdoljyj/cross-memory-system] [--index <索引文件>]

@@ -15,9 +15,11 @@ import { GATEWAY_ROLE, assertGatewayCloseoutBoundary, setWorkerGatewayCaller, wo
 // "accept" is an Owner Grant of fleet.accept that only the confirmation page gives. No Binding takes
 // part: the release workflow's database login opens the request through a private door, the Owner's
 // approval writes the accepted row (one per version) in its own transaction, and anyone reads the
-// result anonymously. The automatic approval never approves it, the Owner cannot grant it without the
-// door's request, another request for an accepted version is refused, and a rejected request reads
-// rejected for good: the door never asks the Owner about that package again.
+// result anonymously. Since task 76b9825e the automatic approval switch decides it; this test keeps
+// the switch off, so the door opens a request and the Owner's page decides. (The switch-on path is
+// owner-confirm-auto-approve-db.test.mjs.) The Owner cannot grant it without the door's request,
+// another request for an accepted version is refused, and a rejected request reads rejected for good:
+// the door never asks the Owner about that package again.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261125100000_fleet_accept_door_v1.sql';
@@ -123,23 +125,30 @@ test('owner grants: fleet.accept is asked by the release login, given only on th
       return native('clued_owner_grant_v1', { confirmation_token: token.confirmation_token, view_digest: token.view_digest });
     };
 
-    // --- Registry: one action at its own door name, high risk, never automatic (table check). ---
+    // --- Registry: one action at its own door name, high risk, automatic under the switch (task 76b9825e). ---
     assert.ok(names.includes(MIGRATION), 'the fleet.accept migration is present');
     assert.deepEqual((await admin.query(`select doors,risk,auto_approvable,title from clued_private.owner_grant_actions
-      where action=$1`, [ACTION])).rows, [{ doors: ['fleet-accept'], risk: 'high', auto_approvable: false, title: TITLE }],
+      where action=$1`, [ACTION])).rows, [{ doors: ['fleet-accept'], risk: 'high', auto_approvable: true, title: TITLE }],
     'fleet.accept is registered');
     assert.deepEqual((await admin.query(`select doors from clued_private.work_claim_resource_kinds where kind='fleet-node'`)).rows,
       [{ doors: ['fleet-accept'] }]);
-    await assert.rejects(() => admin.query(`update clued_private.owner_grant_actions set auto_approvable=true where action=$1`, [ACTION]),
+    // The table check no longer names this action; the two never-automatic ones stay out.
+    await assert.rejects(() => admin.query(`update clued_private.owner_grant_actions set auto_approvable=true where action='connection.permission'`),
+      /owner_grant_actions_auto_approvable_check/);
+    // The other never-automatic action stays out the same way.
+    await assert.rejects(() => admin.query(`update clued_private.owner_grant_actions set auto_approvable=true where action='ci.hosted_identity'`),
       /owner_grant_actions_auto_approvable_check/);
     // No Binding role was added for it.
     assert.deepEqual((await native('clued_binding_roles_list_v1', {})).roles.map((r) => r.role),
       ['ci-admission', 'release-door', 'resident-upgrade']);
-    // The switch is on for this whole test (its default): every request below still waits for the Owner.
+    // ... and the automatic approval switch covers it, on by default.
     const list = await native('clued_owner_grants_list_v1', {});
     assert.equal(list.auto_approve.on, true, 'the automatic approval switch is on');
-    assert.ok(!list.auto_approve.covers.includes(ACTION));
-    assert.ok(list.auto_approve.excluded.some((x) => x.action === ACTION));
+    assert.ok(list.auto_approve.covers.includes(ACTION));
+    assert.ok(!list.auto_approve.excluded.some((x) => x.action === ACTION));
+    // This test walks the Owner's page, so the switch goes off first: every request below opens and waits.
+    committed(await native('clued_owner_auto_approve_set_v1', { enabled: false, base_version: list.auto_approve.version }));
+    assert.equal((await native('clued_owner_grants_list_v1', {})).auto_approve.on, false);
 
     const R1 = resource('18.0.0', 'a', 'b');
     const R1_OTHER_REQUEST = resource('18.0.0', 'a', 'e');
@@ -229,10 +238,10 @@ test('owner grants: fleet.accept is asked by the release login, given only on th
     // The anonymous read gives the same answer.
     assert.deepEqual(await read(R1), pending);
 
-    // --- 2. The automatic approval switch is on: still pending, however often it asks; no second request. ---
+    // --- 2. The automatic approval switch is off: still pending, however often it asks; no second request. ---
     for (let i = 0; i < 2; i += 1) assert.deepEqual(await ask(R1), pending);
     assert.equal(await requests(), 1);
-    assert.equal(await grants(), 0, 'no automatic grant of fleet.accept with the switch on');
+    assert.equal(await grants(), 0, 'no automatic grant of fleet.accept with the switch off');
     assert.equal(await count('fleet_accepted_v1'), 0);
     // The automatic step itself leaves the request as it is.
     const untouched = (await admin.query(`select (clued_private.owner_auto_approve_request_v1(r)).status
