@@ -418,12 +418,45 @@ class StageTests(World):
             self.assertEqual(os.stat(f'{nd}/roles-v3/gitleaks.json').st_mode & 0o777, 0o600)
 
     def test_host_facts_and_the_frozen_channel_are_not_changed_by_an_upgrade(self):
-        write(self.root + '/usr/bin/docker', b'another docker')
-        self.refused('LINUX_HOST_FACTS_CHANGED', self.staged)
-        write(self.root + '/usr/bin/docker', HOST_FILES['/usr/bin/docker'])
+        write(self.root + tool.PRODUCTION['node'], b'another node')
+        self.assertEqual(self.refused('LINUX_HOST_FACTS_CHANGED', self.staged).detail['field'], 'nodeExecutableSha256')
+        write(self.root + tool.PRODUCTION['node'], HOST_FILES[tool.PRODUCTION['node']])
         self.refused('CHANNEL_CHANGE_NEEDS_REINSTALL', self.staged, extra={'linux/upgrade-v1/bin/clued-ci-upgrade-linux': b'# a newer tool\n'})
         r, _, _ = self.staged(extra={'linux/upgrade-v1/bin/clued-ci-upgrade-linux': TOOL.read_bytes(), 'linux/upgrade-v1/manifest.json': self.upgrade_manifest()})
         self.assertEqual(r['status'], 'LINUX_STAGED')
+
+    def test_a_package_update_of_git_and_docker_is_out_of_date_and_the_pins_follow(self):
+        # d81efffe: apt replaced /usr/bin/git and /usr/bin/docker after the install (DESK, 2026-12-07 11:02 +0800: UPGRADE_LINUX_HOST_FACTS_CHANGED)
+        write(self.root + '/usr/bin/git', b'git after a security update')
+        write(self.root + '/usr/bin/docker', b'docker after a security update')
+        r, _, _ = self.staged()   # the package still declares the derivation of the installed policy (old pins)
+        self.assertEqual(r['status'], 'LINUX_STAGED')
+        nd = tool.next_dir(self.P, OP2)
+        for role in ROLES:
+            old = json.loads(pathlib.Path(f"{self.P['roles']}/{role}.json").read_bytes())
+            new_bytes = pathlib.Path(f'{nd}/roles-v3/{role}.json').read_bytes()
+            new = json.loads(new_bytes)
+            self.assertEqual(new['gitExecutableSha256'], sha(b'git after a security update'))
+            self.assertEqual(new['dockerExecutableSha256'], sha(b'docker after a security update'))
+            self.assertEqual(new['nodeExecutableSha256'], old['nodeExecutableSha256'])
+            self.assertEqual(sorted(k for k in old if old[k] != new[k]),
+                             sorted(['sourceManifestSha256', 'entrySha256', 'qualificationSha256', 'workerSha256', 'sourceAcceptanceRef',
+                                     'gitExecutableSha256', 'dockerExecutableSha256']))
+            self.assertEqual(r['roles'][role]['policySha256'], sha(new_bytes))
+            self.assertNotEqual(r['roles'][role]['policySha256'], self.derived_sha(role))
+        self.assertEqual({role: v['policySha256'] for role, v in tool.read_gen(self.P, 2)['roles'].items()},
+                         {role: r['roles'][role]['policySha256'] for role in ROLES})
+
+    @unittest.skipUnless(os.name == 'posix', 'links')
+    def test_a_host_executable_that_is_a_link_or_has_two_names_is_tampering(self):
+        real = self.root + '/usr/bin/git'
+        os.rename(real, real + '.real')
+        os.symlink(real + '.real', real)
+        self.assertEqual(self.refused('LINUX_HOST_FACTS_CHANGED', self.staged).detail['field'], 'gitExecutableSha256')
+        os.unlink(real)
+        os.link(real + '.real', real)
+        self.assertEqual(self.refused('LINUX_HOST_FACTS_CHANGED', self.staged).detail['field'], 'gitExecutableSha256')
+        self.assertFalse(os.path.lexists(tool.gen_record_path(self.P, 2)), 'no commit point')
 
     def test_stage_resumes_by_re_observation(self):
         def broken(*_a):
@@ -861,12 +894,30 @@ class LinuxScripts(unittest.TestCase):
         self.assertNotIn('$pkg/', apply.split('st=$(stage_copy_upgrade')[1], 'nothing is read from the package after staging')
         self.assertIn('adopt --generation 1 --package', text)
 
+    def test_no_host_package_is_held_and_the_install_enables_the_distribution_security_updates(self):
+        linux = TOOL.parent.parent
+        self.assertNotIn('apt-mark', (linux / 'first-host-prep.sh').read_text(encoding='utf-8'))
+        text = (linux / 'install-resident-linux.sh').read_text(encoding='utf-8')
+        body = text[text.index('continue_after_boot() {'):text.index('\nmain() {')]
+        self.assertIn('\n  host_packages\n', body)
+        self.assertIn('apt-mark unhold docker.io containerd runc', text)
+        self.assertIn('APT::Periodic::Unattended-Upgrade "1";', text)
+        self.assertIn('ExecCondition=', text)
+        self.assertNotRegex(text, r'apt-mark[^\n]*\bhold\b(?<!unhold)')
+        # The script runs under `set -o noclobber`, so `>` refuses to write an existing file: on a reinstall
+        # (or --continue-after-boot, where the drop-ins are already there) the first `>` would fail and the
+        # `|| return 0` would skip the drop-in, the daemon-reload and the timers. Both configuration writes
+        # must therefore clobber explicitly with `>|`.
+        host = text[text.index('host_packages() {'):text.index('\ncontinue_after_boot() {')]
+        self.assertIn('>| /etc/apt/apt.conf.d/52clued-host-packages', host)
+        self.assertIn('>| /etc/systemd/system/apt-daily-upgrade.service.d/clued-idle.conf', host)
+
 
 @unittest.skipIf(GIT is None or NODE is None, 'git or node not available')
 class RealSigner(World):
     """The derivation of this tool and the signer's upgrade mode agree (the signer is run by node with a key generated for the test)."""
 
-    def test_the_derived_roles_pass_the_signer_against_the_installed_v2_qualification(self):
+    def real_stage(self, change=None):
         keys = json.loads(subprocess.run([NODE, '--input-type=module', '-e',
                                           "import {generateKeyPairSync} from 'node:crypto';const k=generateKeyPairSync('ed25519');"
                                           "process.stdout.write(JSON.stringify({key:k.privateKey.export({type:'pkcs8',format:'pem'}),"
@@ -890,22 +941,38 @@ class RealSigner(World):
         # generation 1 was adopted before the re-signing: adopt again on a fresh state
         rmtree(self.P['state'])
         tool.adopt(self.P, self.host, 1, PKG1)
-        sign_all = ("import fs from 'node:fs';"
-                    f"import {{signAll}} from {json.dumps(SIGNER.as_uri())};"
-                    "const [k,p,v2,i,o,s]=process.argv.slice(1);const shas=JSON.parse(s);"
-                    "const r=signAll({keyPem:fs.readFileSync(k),pubPem:fs.readFileSync(p),v1Dir:'/nonexistent',inDir:i,outDir:o,against:{v2Dir:v2,policySha256:shas}});"
+        if change:
+            change()
+        sign_all = ("import fs from 'node:fs';import {createHash} from 'node:crypto';"
+                    f"import {{signAll,FIXED}} from {json.dumps(SIGNER.as_uri())};"
+                    "const [k,p,v2,i,o,s,root]=process.argv.slice(1);const shas=JSON.parse(s);"
+                    "const liveSha=f=>createHash('sha256').update(fs.readFileSync(root+f)).digest('hex');"
+                    "const r=signAll({keyPem:fs.readFileSync(k),pubPem:fs.readFileSync(p),v1Dir:'/nonexistent',inDir:i,outDir:o,"
+                    "fixed:{...FIXED,liveSha},against:{v2Dir:v2,policySha256:shas}});"
                     "process.stdout.write(JSON.stringify(r));")
 
         def real_sign(in_dir, out_dir, shas):
-            p = subprocess.run([NODE, '--input-type=module', '-e', sign_all, f'{kdir}/key.pem', f'{kdir}/pub.pem', self.P['roles'], in_dir, out_dir, json.dumps(shas)],
-                               capture_output=True, text=True)
+            p = subprocess.run([NODE, '--input-type=module', '-e', sign_all, f'{kdir}/key.pem', f'{kdir}/pub.pem', self.P['roles'], in_dir, out_dir,
+                                json.dumps(shas), self.root], capture_output=True, text=True)
             self.assertEqual(p.returncode, 0, p.stderr)
             return json.loads(p.stdout)
         self.host.sign_impl = real_sign
         r, _, _ = self.staged()
         self.assertEqual(r['status'], 'LINUX_STAGED')
+        return r
+
+    def test_the_derived_roles_pass_the_signer_against_the_installed_v2_qualification(self):
+        r = self.real_stage()
         for role in ROLES:
             self.assertEqual(r['roles'][role]['policySha256'], self.derived_sha(role))
+
+    def test_the_signer_signs_a_policy_whose_git_pin_followed_a_package_update(self):
+        r = self.real_stage(lambda: write(self.root + '/usr/bin/git', b'git after a security update'))
+        nd = tool.next_dir(self.P, OP2)
+        for role in ROLES:
+            new = json.loads(pathlib.Path(f'{nd}/roles-v3/{role}.json').read_bytes())
+            self.assertEqual(new['gitExecutableSha256'], sha(b'git after a security update'))
+            self.assertNotEqual(r['roles'][role]['policySha256'], self.derived_sha(role))
 
 
 if __name__ == '__main__':

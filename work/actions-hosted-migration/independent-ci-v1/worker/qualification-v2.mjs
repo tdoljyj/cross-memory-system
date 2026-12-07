@@ -73,6 +73,19 @@ export async function protectedPath(filename, { directory = false, privateFile =
   return stat;
 }
 
+// apt owns docker and git: a package update is out of date, not tampering. The pins a role runs with are the live root-protected
+// files' (protectedPath); the toolchain node, the entry and the Source files stay held to the policy.
+export const PACKAGE_OWNED_PINS = Object.freeze([['dockerExecutable', 'dockerExecutableSha256'], ['gitExecutable', 'gitExecutableSha256']]);
+export async function packageOwnedPins(config, { protect = protectedPath, read = readFile } = {}) {
+  const pins = {};
+  for (const [exe, pin] of PACKAGE_OWNED_PINS) {
+    requireCondition(/^[a-f0-9]{64}$/.test(config[pin] ?? ''), 'RUNTIME_SOURCE_DRIFT');
+    await protect(config[exe]);
+    pins[pin] = sha256(await read(config[exe]));
+  }
+  return pins;
+}
+
 export async function loadQualifiedPolicyV2(configPath) {
   requireCondition(typeof configPath === 'string' && /^\/etc\/clued-independent-ci\/roles-v3\/(gitleaks|trivy|contract-placement)\.json$/.test(configPath), 'FIXED_ROLE_POLICY_V3_REQUIRED');
   await protectedPath(configPath, { privateFile: true });
@@ -83,8 +96,9 @@ export async function loadQualifiedPolicyV2(configPath) {
   requireCondition(socket.isSocket() && !socket.isSymbolicLink() && socket.uid === 0 && !(socket.mode & 0o007), 'NATIVE_SOCKET_UNQUALIFIED');
   for (const key of ['dockerExecutable', 'nodeExecutable', 'gitExecutable', 'entryFile', 'sourceManifestFile', 'publicKeyFile', 'qualificationFile']) await protectedPath(config[key]);
   for (const key of ['workspaceRoot', 'runsRoot', 'trustedSourceDirectory']) await protectedPath(config[key], { directory: true });
-  for (const [filename, pin] of [[config.entryFile, config.entrySha256], [config.dockerExecutable, config.dockerExecutableSha256],
-    [config.nodeExecutable, config.nodeExecutableSha256], [config.gitExecutable, config.gitExecutableSha256],
+  Object.assign(config, await packageOwnedPins(config));
+  for (const [filename, pin] of [[config.entryFile, config.entrySha256],
+    [config.nodeExecutable, config.nodeExecutableSha256],
     [fileURLToPath(import.meta.url), config.qualificationSha256],
     [fileURLToPath(new URL('../src/worker-v2.mjs', import.meta.url)), config.workerSha256],
     [fileURLToPath(new URL('../src/proof.mjs', import.meta.url)), config.proofSha256],
