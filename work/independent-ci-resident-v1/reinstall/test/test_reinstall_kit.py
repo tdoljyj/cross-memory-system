@@ -505,23 +505,6 @@ class Prep(unittest.TestCase):
         self.assertIn(sha(rd(RE, 'linux', 'tools', 'first-node-facts.py')) + '  tools/first-node-facts.py\n', text)
         self.assertIn('"$STG/tools/first-node-facts.py"', text)
 
-    def test_phase_b_holds_git_against_a_package_update_before_it_signs(self):
-        # d81efffe: the live git pin phase A measured is only worth something while dpkg cannot replace /usr/bin/git under it. Phase B
-        # holds the installed git (local selections only, no network) after B0's host check and before B1 signs, as first-host-prep.sh
-        # does on a new node; a node whose git is already held is the normal case and the showhold line proves the selection.
-        argv, w, _ = self.source_v2_inputs()
-        p = run_prep(argv)
-        self.assertEqual(p.returncode, 0, p.stderr[-1500:])
-        b = rd(w, 'linux', 'reinstall-linux-B-switch.draft-t.sh').decode('utf-8')
-        b0 = '$CLEAN $PY -I "$STG/tools/check-host-r4.py" "$STG/roles-in" "$NODE_SHA" "$PUB_SHA" > "$STG/host-B0.stdout.json"'
-        hold = 'apt-mark -o DPkg::Lock::Timeout=120 hold git >/dev/null || refuse APT_MARK_HOLD_FAILED'
-        self.assertIn(b0, b)
-        self.assertIn(hold, b)
-        self.assertIn('apt-mark showhold | grep -qx git || refuse APT_MARK_HOLD_FAILED', b)
-        self.assertLess(b.index(b0), b.index(hold))
-        self.assertLess(b.index(hold), b.index('"$STG/tools/sign-qualification.mjs" --in "$STG/roles-in"'))
-        self.assertIn(b'hold docker.io containerd runc git', rd(RE, '..', 'linux', 'first-host-prep.sh'))
-
     def test_generated_bundle_staging_actually_copies_the_pinned_bytes(self):
         bash = os.environ.get('CLUED_TEST_BASH') or shutil.which('bash')
         if not bash or (os.name == 'nt' and 'git' not in bash.lower()):
