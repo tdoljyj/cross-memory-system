@@ -1258,7 +1258,10 @@ function Invoke-StageChild([string]$exe, [string[]]$arguments, [int]$limitSecond
   # Keep stable codes and a known script source position only. External tools can echo
   # private inputs in stderr, including in the lines around an exception.
   $stderrCode = if ($proc.ExitCode -ne 0) { Get-StageChildCode $err }
-  $position = [regex]::Match($err, '(?i)(?:first-install-host|(?:fleet-node-debug-[a-f0-9]{12}\.)?bootstrap|launcher|package-lifecycle|rearm-resident|companion-headless)\.ps1:\d{1,6}(?=\s|$)')
+  # The package's own .ps1 files the read-only host preparation dot-sources or starts on the -CheckPreservedConnection path are named
+  # too (export-node-registration.ps1's functions for node-key-check, companion-gh-login.ps1 for the companion's login check), so a
+  # position in one of them is kept; still only a file name and a line number, never the text around it.
+  $position = [regex]::Match($err, '(?i)(?:first-install-host|(?:fleet-node-debug-[a-f0-9]{12}\.)?bootstrap|launcher|package-lifecycle|rearm-resident|companion-headless|export-node-registration|companion-gh-login)\.ps1:\d{1,6}(?=\s|$)')
   $type = [regex]::Match($err, '(?m)^\s*\+\s+FullyQualifiedErrorId\s*:\s*((?:System|Microsoft)\.[A-Za-z0-9_.]{1,120}Exception)(?=[,\s]|$)')
   if (-not $type.Success) {
     $type = [regex]::Match($err, '(?m)^\s*\+\s+CategoryInfo\s*:[^\r\n]*,\s*([A-Za-z][A-Za-z0-9_.]{0,120}(?:Exception|Error))\s*$')
@@ -1437,10 +1440,17 @@ function Add-StageChildFailure($run, [string]$child, [string]$out) {
   $summary = if ($code -cmatch '^[A-Z][A-Z0-9_]{1,90}(?::(?:ciToken|appKey|upgradeToken|heartbeatToken))?$') { $code } else { ($code -split ':', 2)[0] }
   $position = Get-Key $run 'stderr'
   $note = [ordered]@{ child = $child; exit = $run.exit; stderr = $position; code = $summary }
+  # Why there was no code is diagnosis the install record needs every round, not only a debug one: the exception class
+  # (already held to those the stage's own patterns accept) and the failed step's name (the child's step lines, held to the
+  # same shape the installer's are), never free text or a path.
+  $type = Get-Key $run 'stderrType'
+  if ($type -is [string] -and $type -cmatch '^(?:System|Microsoft)\.[A-Za-z0-9_.]{1,120}Exception$') { $note.type = $type }
+  $last = Get-Key $run 'last'
+  $step = Get-Key $last 'name'
+  if ((Get-Key $last 'result') -ceq 'failed' -and $step -is [string] -and $step -cmatch '^[a-z][a-z0-9-]{0,60}$') { $note.step = $step }
   if ($DebugBase) {
     $note.sourcePosition = $position
     $note.stderrCode = $stderrCode
-    $note.type = Get-Key $run 'stderrType'
     $note.timedOut = Get-Key $run 'timedOut'
     # Save the structured terminal as one line. The launcher's JSON may span
     # more lines than the log tail, and may be followed by a diagnostic note.
@@ -2942,7 +2952,9 @@ function Add-FleetConnectionPreflight($context, [string]$stageDir, $protected, [
       companionWsl = Get-Key $connection 'companionWsl'
     }))
     $args = $p1Args + @('-PreservedConnectionFile', $connectionFile, '-PreservedCarrierDirectory', $carry, '-PreservedNodeExe', $protected.node, '-CheckPreservedConnection')
-    $run = Invoke-FleetHostChild $args $null $protected.environment
+    # The same $out the install step passes: the child's step lines and its verdict belong to this stage's record too,
+    # so a preflight that ends without a verdict still shows how far the read-only host got.
+    $run = Invoke-FleetHostChild $args $out $protected.environment
     $answer = Get-StageVerdict $run 'first-install-host.ps1'
     if ($run.exit -ne 0 -or (Get-Key $answer 'status') -cne 'PRESERVED_CONNECTION_CARRIERS_VERIFIED') {
       Stop-StageWithCause 'FLEET_PRESERVED_CONNECTION_CHECK_FAILED' (Add-StageChildFailure $run 'first-install-host.ps1' $out)
@@ -3070,7 +3082,10 @@ function Invoke-Stage {
       $p1Args = @('-File', $p1, '-Tree', (Join-Path $stageDir 'tree'), '-PrereqDirectory', $PrereqDirectory,
         '-PrereqManifest', $protected.manifest, '-PrereqManifestSha256', $PrereqManifestSha256, '-KitSha256', $KitSha256, '-ToolchainNodeSha256', $ToolchainNodeSha256,
         '-RegistrarSha256', $RegistrarSha256, '-ExpectedOperatorSid', $ExpectedOperatorSid, '-Kit', $protected.kit, '-BootstrapNodeExe', $protected.node)
-      if ($recoveryRecord) { $p1Args += '-ResumePreservedConnection' }
+      # The delivery lane reinstalls a node that already has a resident, so its P1 finds facts.json where the residue step looks: like
+      # the stale-reinstall lane it resumes the preserved connection (first-install-host.ps1's $ResumePreservedConnection) instead of
+      # refusing the node's own record as FLEET_PRESERVED_INSTALL_RESIDUE.
+      if ($recoveryRecord -or $delivery) { $p1Args += '-ResumePreservedConnection' }
       if ($DebugBase) {
         $p1Args += @('-DebugDiagnostics','-ResumePreservedConnection')
         $context.debugStageLog = $out
