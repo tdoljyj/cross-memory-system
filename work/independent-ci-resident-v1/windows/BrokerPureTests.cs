@@ -242,7 +242,7 @@ public static class BrokerPureTests
             typeof(Console).GetField("_inputEncoding", BindingFlags.NonPublic | BindingFlags.Static)
                 .SetValue(null, Encoding.UTF8);
             var now=DateTime.Parse(args[2]).ToUniversalTime().AddMilliseconds(1);
-            string releaseBase=args[4]; // d81efffe: wired into Assemble by the next commit (test-only override)
+            string releaseBase=args[4]; // d81efffe: test-only Release override, injected only with CLUED_UNDER_TEST
             var initial=Path.Combine(root,"broker","renew-ci.json");
             var latest=Path.Combine(root,"broker","renew-ci-recheck.fixture.json");
             int reads=0;
@@ -255,7 +255,7 @@ public static class BrokerPureTests
             var json=File.ReadAllText(initial);
             var delivery=Path.Combine(root,"fleet-delivery");
             Func<string,string,Dictionary<string,object>> assemble=(run,script)=>
-                FleetPull.Assemble(root,run,script,args[3],null,scratch);
+                FleetPull.Assemble(root,run,script,args[3],null,scratch,releaseBase);
             FleetPull.AfterCiProbe(root,json,probe(),probe,()=>now,assemble,null,
                 "S-1-5-21-1-2-3-2001",delivery,ReinstallTaskFixture(delivery));
             Console.WriteLine("OK");

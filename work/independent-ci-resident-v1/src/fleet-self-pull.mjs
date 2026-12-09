@@ -124,6 +124,28 @@ export async function verifyReinstallAssets({ target, requestBytes, dir, supply 
   return { request, digests };
 }
 
+// d81efffe: the anonymous Release supply, shared by the companion and the Broker's own download child.
+// Cache first, by digest; a role image may also come once from the shared store. Wrong bytes are refused.
+export function releaseReinstallSupply({ target, dir, fetch, fetchStored }) {
+  const destination = path.join(dir, 'reinstall');
+  const files = names(target);
+  return async (name, hash, limit) => {
+    await fs.mkdir(destination, { recursive: true });
+    const cached = path.join(dir, name);
+    const file = [files.tar, files.acceptance, 'SHA256SUMS'].includes(name) ? cached : path.join(destination, name);
+    if (await sha256File(file).catch(() => null) !== hash) {
+      // A role image is kept once by its digest in the shared store; only when the store has none (404) is the version's Release read.
+      // Wrong bytes from either are refused: the name is the digest, so no other source is tried.
+      const fetched = name !== files.tar && name !== files.acceptance && (name.startsWith('role-image-')
+        && await fetchStored(storeAssetName(hash), limit, file) || await fetch(name, limit, file));
+      check(fetched, 'FLEET_REINSTALL_ASSET_MISSING');
+      check(await sha256File(file) === hash, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');
+    }
+    return name.endsWith('.candidate.SHA256SUMS') || name.endsWith('.first-install-kit.json')
+      ? readSized(file, limit, 'FLEET_DELIVERY_ASSET_MANIFEST_REFUSED') : undefined;
+  };
+}
+
 async function downloadReinstall(root, target, dir, fetch, fetchStored, clock) {
   const state = path.join(dir, 'reinstall.json');
   const saved = await read(state);
@@ -134,20 +156,7 @@ async function downloadReinstall(root, target, dir, fetch, fetchStored, clock) {
   try {
     await fs.mkdir(destination, { recursive: true });
     const requestBytes = await readBounded(path.join(dir, files.request), SMALL, 'FLEET_REQUEST_REFUSED');
-    await verifyReinstallAssets({ target, requestBytes, dir, async supply(name, hash, limit) {
-      const cached = path.join(dir, name);
-      const file = [files.tar, files.acceptance, 'SHA256SUMS'].includes(name) ? cached : path.join(destination, name);
-      if (await sha256File(file).catch(() => null) !== hash) {
-        // A role image is kept once by its digest in the shared store; only when the store has none (404) is the version's Release read.
-        // Wrong bytes from either are refused: the name is the digest, so no other source is tried.
-        const fetched = name !== files.tar && name !== files.acceptance && (name.startsWith('role-image-')
-          && await fetchStored(storeAssetName(hash), limit, file) || await fetch(name, limit, file));
-        check(fetched, 'FLEET_REINSTALL_ASSET_MISSING');
-        check(await sha256File(file) === hash, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');
-      }
-      return name.endsWith('.candidate.SHA256SUMS') || name.endsWith('.first-install-kit.json')
-        ? readSized(file, limit, 'FLEET_DELIVERY_ASSET_MANIFEST_REFUSED') : undefined;
-    } });
+    await verifyReinstallAssets({ target, requestBytes, dir, supply: releaseReinstallSupply({ target, dir, fetch, fetchStored }) });
     const latest = (await read(path.join(root, 'state', 'fleet-target.json')))?.fleetTarget;
     if (matchesFleetTarget(targetFingerprint(target), latest)) await writeObservation(state, { ...projection, ready: true });
   } catch (error) {
