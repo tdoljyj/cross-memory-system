@@ -66,7 +66,6 @@ HTTP 202 携带审批编号和重试秒数，常驻保存两项并按服务端�
 | `profile.json` | 已接受节点档案中的 `controllerSid` 和 `ownerSid` |
 | `system.json` | `resident/broker/renew-key.json` |
 | `resident.json` | `resident/state/renew-key-resident.json` |
-| `controller.json` | `state/v2/receipts/renew-key-controller.json` |
 | `companion.json` | `resident/mailbox/responses/renew-key.json` |
 | `probe.json` | `resident/broker/renew-ci.json` 或 `renew-upgrade.json` |
 | `record.json` | 来宾管理员对 `secrets/ci-admission.connection.json` 的实读，只记 `PRESENT` 或 `ABSENT`，不读内容 |

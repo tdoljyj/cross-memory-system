@@ -105,10 +105,9 @@ export async function main(argv = process.argv.slice(2), ports = {}) {
   const intakePause = await IntakePause.open(state, clock);
   const renew = renewalWatch({ root, profile: policy.node, source: policy.ciSourceManifestSha256, clock,
     // No bid for duty any more (the fleet state machine still reads the heartbeat's mode until PR-C); a handover hands nothing over
-    // and there is never a batch to drain.
-    mode: () => 'STANDBY', onHandover: () => {}, drained: async () => true,
-    // 控制器观测的新鲜度对角色探询（任务 30203186）：瘦身常驻不再跑角色探询，没有更新的观测可要，已有那份照用（null＝本进程没探过）。
-    probedAt: () => null });
+    // and there is never a batch to drain. Task d81efffe: keyCheck no longer reads the controller receipt (the old resident's
+    // role probe was its only writer), so that freshness wiring is gone from both sides.
+    mode: () => 'STANDBY', onHandover: () => {}, drained: async () => true });
   const selfPull = residentSelfPull({ root, repository: policy.repo, clock });
   const spool = path.join(path.dirname(root), 'formal-spool');
   const retention = new RetentionWatch({ policy, receipts, clock,

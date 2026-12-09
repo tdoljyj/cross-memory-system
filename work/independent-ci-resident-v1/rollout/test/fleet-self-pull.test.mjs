@@ -45,6 +45,125 @@ test('第 25 代已批准待封存时，companion 不下载或补传接受文件
   assert.deepEqual(calls, []);
 });
 
+// 任务 d81efffe：带外重装（bootstrap -From）不产生 Broker 投递证据链，台账到不了 CURRENT；已装包名已达目标版本时写端必须收口。
+test('d81efffe：带外重装无投递证据、已装已达目标版本，一次 tick 后台账为 CURRENT', async t => {
+  const { residentSelfPull, targetFingerprint } = await lanes();
+  const root = await tempDir(t, 'fleet-out-of-band-current');
+  for (const parts of [['state'], ['broker', 'requests'], ['broker', 'responses'], ['config']])
+    await fs.mkdir(path.join(root, ...parts), { recursive: true });
+  const version = 'g000028';
+  const target = { repository, version, archive_sha256: 'a'.repeat(64), request_sha256: 'b'.repeat(64),
+    acceptance_sha256: 'c'.repeat(64), grant_id: randomUUID(), receipt_id: randomUUID(),
+    accepted_at: new Date(now).toISOString(), other_sources: [] };
+  await fs.writeFile(path.join(root, 'broker', 'renew-ci.json'),
+    json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget: target }));
+  // 带外重装已把目标版本装上（安装回执/已装包标记都写着它），但没有任何投递证据（deliveryRoot 为 null）。
+  await fs.writeFile(path.join(root, 'config', 'installed-package.json'),
+    json({ installedPackage: { version, packageGeneration: 28 }, packageManifestSha256: 'd'.repeat(64), installReceiptSha256: 'e'.repeat(64) }));
+  await fs.writeFile(path.join(root, 'state', 'fleet-pull.json'), json({ targetVersion: version, grantId: target.grant_id,
+    phase: 'NEEDS_REINSTALL', code: 'FLEET_NEEDS_REINSTALL', requestId: null,
+    targetFingerprint: targetFingerprint(target), reinstall: { repository, archiveSha256: target.archive_sha256,
+      requestSha256: target.request_sha256, acceptanceSha256: target.acceptance_sha256 } }));
+  const pull = residentSelfPull({ root, repository, clock: () => now, deliveryRoot: null });
+  await pull.tick({ queueEmpty: true });
+  assert.equal((await read(path.join(root, 'state', 'fleet-pull.json'))).phase, 'CURRENT');
+});
+
+test('d81efffe：Broker 观测失配且已装达标，台账不再是 NEEDS_REINSTALL/VERIFYING', async t => {
+  const { residentSelfPull, targetFingerprint } = await lanes();
+  const root = await tempDir(t, 'fleet-mismatch-current');
+  for (const parts of [['state'], ['broker', 'requests'], ['broker', 'responses'], ['config']])
+    await fs.mkdir(path.join(root, ...parts), { recursive: true });
+  const ledgerVersion = 'g000028';
+  const ledgerTarget = { repository, version: ledgerVersion, archive_sha256: 'a'.repeat(64), request_sha256: 'b'.repeat(64),
+    acceptance_sha256: 'c'.repeat(64), grant_id: randomUUID(), receipt_id: randomUUID(),
+    accepted_at: new Date(now).toISOString(), other_sources: [] };
+  // Broker 观测换成了另一个目标：台账的 reinstall 与观测失配。
+  const observed = { ...ledgerTarget, version: 'g000029', request_sha256: 'f'.repeat(64), grant_id: randomUUID() };
+  await fs.writeFile(path.join(root, 'broker', 'renew-ci.json'),
+    json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget: observed }));
+  // 已装已达台账的目标版本（带外重装到位）：失配分支必须收口 CURRENT，而不是原样保留 NEEDS_REINSTALL。
+  await fs.writeFile(path.join(root, 'config', 'installed-package.json'),
+    json({ installedPackage: { version: ledgerVersion, packageGeneration: 28 }, packageManifestSha256: 'd'.repeat(64), installReceiptSha256: 'e'.repeat(64) }));
+  await fs.writeFile(path.join(root, 'state', 'fleet-pull.json'), json({ targetVersion: ledgerVersion, grantId: ledgerTarget.grant_id,
+    phase: 'NEEDS_REINSTALL', code: 'FLEET_NEEDS_REINSTALL', requestId: null,
+    targetFingerprint: targetFingerprint(ledgerTarget), reinstall: { repository, archiveSha256: ledgerTarget.archive_sha256,
+      requestSha256: ledgerTarget.request_sha256, acceptanceSha256: ledgerTarget.acceptance_sha256 } }));
+  const pull = residentSelfPull({ root, repository, clock: () => now, deliveryRoot: null });
+  await pull.tick({ queueEmpty: true });
+  const ledger = await read(path.join(root, 'state', 'fleet-pull.json'));
+  assert.equal(ledger.phase, 'CURRENT');
+  assert.ok(!['NEEDS_REINSTALL', 'VERIFYING'].includes(ledger.phase));
+});
+
+// d81efffe 返修①：有 pending.json 交付指针、current.json 源摘要等于指针且回执已变（构成 VERIFYING）、无 Broker 结果；
+// 已装包名已达目标且本机 Linux 实况合格 → 一拍后台账收口 CURRENT。修前（a53d69a14）必红：停在 NEEDS_REINSTALL/VERIFYING。
+test('d81efffe：VERIFYING 无 Broker 结果、已装达标且 Linux 实况合格，一拍收口 CURRENT', async t => {
+  const { residentSelfPull, targetFingerprint } = await lanes();
+  const root = await tempDir(t, 'fleet-verifying-current');
+  for (const parts of [['state'], ['broker', 'requests'], ['broker', 'responses'], ['config'],
+    ['delivery', 'claims'], ['upgrade', 'mailbox', 'responses']])
+    await fs.mkdir(path.join(root, ...parts), { recursive: true });
+  const version = 'g000028';
+  const sourceSha256 = '1'.repeat(64);
+  const target = { repository, version, archive_sha256: 'a'.repeat(64), request_sha256: 'b'.repeat(64),
+    acceptance_sha256: 'c'.repeat(64), grant_id: randomUUID(), receipt_id: randomUUID(),
+    accepted_at: new Date(now).toISOString(), other_sources: [] };
+  await fs.writeFile(path.join(root, 'broker', 'renew-ci.json'),
+    json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget: target }));
+  await fs.writeFile(path.join(root, 'delivery', 'pending.json'), json({
+    contract: 'clued.independent-ci.fleet-reinstall/1', operationId: randomUUID(), requestSha256: target.request_sha256,
+    sourceSha256, nodeId: 'node-1', bindingGeneration: 28, installReceiptSha256: '7'.repeat(64),
+    targetFingerprint: targetFingerprint(target), expiresAt: new Date(now + 600_000).toISOString() }));
+  // 带外重装已把目标版本装上（标记写着它）；current.json 源摘要等于指针且回执已变 → 构成 VERIFYING，但没有 result.json（无 Broker 结果）。
+  await fs.writeFile(path.join(root, 'config', 'installed-package.json'),
+    json({ installedPackage: { version, packageGeneration: 28 } }));
+  await fs.writeFile(path.join(root, 'upgrade', 'current.json'),
+    json({ generation: 28, ciSourceManifestSha256: sourceSha256, installReceiptSha256: '9'.repeat(64), linux: { generation: 28 } }));
+  await fs.writeFile(path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json'),
+    json({ contract: 'clued.independent-ci.linux-version-facts/1', ciSourceManifestSha256: sourceSha256, generation: 28,
+      staged: null, pinsOk: true, liveMatchesCurrent: true, observedAt: new Date(now).toISOString() }));
+  await fs.writeFile(path.join(root, 'state', 'fleet-pull.json'), json({ targetVersion: version, grantId: target.grant_id,
+    phase: 'NEEDS_REINSTALL', code: 'FLEET_NEEDS_REINSTALL', requestId: null,
+    targetFingerprint: targetFingerprint(target), reinstall: { repository, archiveSha256: target.archive_sha256,
+      requestSha256: target.request_sha256, acceptanceSha256: target.acceptance_sha256 } }));
+  const pull = residentSelfPull({ root, repository, clock: () => now, deliveryRoot: path.join(root, 'delivery') });
+  await pull.tick({ queueEmpty: true });
+  assert.equal((await read(path.join(root, 'state', 'fleet-pull.json'))).phase, 'CURRENT');
+});
+
+// d81efffe 返修②：同一交付指针、已装达标，但 Linux 实况缺失（null）或 staged 非空 → 必须仍停在 VERIFYING，不得收口。
+test('d81efffe：VERIFYING 而 Linux 实况缺失或 staged 非空，仍停在 VERIFYING', async t => {
+  const { residentSelfPull, targetFingerprint } = await lanes();
+  const root = await tempDir(t, 'fleet-verifying-stays');
+  for (const parts of [['state'], ['broker', 'requests'], ['broker', 'responses'], ['config'], ['delivery', 'claims'],
+    ['upgrade', 'mailbox', 'responses']])
+    await fs.mkdir(path.join(root, ...parts), { recursive: true });
+  const version = 'g000028';
+  const sourceSha256 = '1'.repeat(64);
+  const target = { repository, version, archive_sha256: 'a'.repeat(64), request_sha256: 'b'.repeat(64),
+    acceptance_sha256: 'c'.repeat(64), grant_id: randomUUID(), receipt_id: randomUUID(),
+    accepted_at: new Date(now).toISOString(), other_sources: [] };
+  await fs.writeFile(path.join(root, 'broker', 'renew-ci.json'),
+    json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget: target }));
+  await fs.writeFile(path.join(root, 'delivery', 'pending.json'), json({
+    contract: 'clued.independent-ci.fleet-reinstall/1', operationId: randomUUID(), requestSha256: target.request_sha256,
+    sourceSha256, nodeId: 'node-1', bindingGeneration: 28, installReceiptSha256: '7'.repeat(64),
+    targetFingerprint: targetFingerprint(target), expiresAt: new Date(now + 600_000).toISOString() }));
+  await fs.writeFile(path.join(root, 'config', 'installed-package.json'),
+    json({ installedPackage: { version, packageGeneration: 28 } }));
+  await fs.writeFile(path.join(root, 'upgrade', 'current.json'),
+    json({ generation: 28, ciSourceManifestSha256: sourceSha256, installReceiptSha256: '9'.repeat(64), linux: { generation: 28 } }));
+  const linuxFile = path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json');
+  const pull = residentSelfPull({ root, repository, clock: () => now, deliveryRoot: path.join(root, 'delivery') });
+  await pull.tick({ queueEmpty: true });
+  assert.equal((await read(path.join(root, 'state', 'fleet-pull.json'))).reinstall.phase, 'VERIFYING', 'Linux 实况缺失不得收口');
+  await fs.writeFile(linuxFile, json({ contract: 'clued.independent-ci.linux-version-facts/1', ciSourceManifestSha256: sourceSha256,
+    generation: 28, staged: '2'.repeat(64), pinsOk: true, liveMatchesCurrent: true, observedAt: new Date(now).toISOString() }));
+  await pull.tick({ queueEmpty: true });
+  assert.equal((await read(path.join(root, 'state', 'fleet-pull.json'))).reinstall.phase, 'VERIFYING', 'staged 非空不得收口');
+});
+
 test('自拉重启后用已验上一代走增量，坏运输资产和坏完整 tar 不触发组装', async t => {
   const { companionSelfPull, residentSelfPull, byTarget, names } = await lanes();
   const root = await tempDir(t, 'fleet-transport-lanes');
@@ -933,6 +1052,10 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   const receiptSha256 = '9'.repeat(64);
   const next = { ...await read(currentFile), ciSourceManifestSha256: sourceSha256, installReceiptSha256: receiptSha256 };
   await fs.writeFile(currentFile, json(next));
+  // d81efffe：真实值——装包脚本已把目标版本写进已装包标记。VERIFYING 不得只凭它收口 CURRENT：还缺 Windows 读回、回归回执与 Linux 实况。
+  await fs.mkdir(path.join(node.root, 'config'), { recursive: true });
+  await fs.writeFile(path.join(node.root, 'config', 'installed-package.json'),
+    json({ installedPackage: { version: 'g000028', packageGeneration: 28 }, packageManifestSha256: '0'.repeat(64), installReceiptSha256: '0'.repeat(64) }));
   const resultFile = path.join(path.dirname(installedAssets), 'result.json');
   const result = {
     contract: 'clued.independent-ci.fleet-reinstall-result/1', operationId, grantId, requestSha256, sourceSha256,

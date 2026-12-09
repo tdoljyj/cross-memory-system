@@ -36,6 +36,24 @@ const read = async (filename, limit = SMALL) => {
   catch { return null; }
 };
 
+// d81efffe：已装包名。带外重装（bootstrap -From）不产生 Broker 投递证据链，台账到不了 CURRENT；已装版本以本机包名为准：
+// install\install-receipt.json（bootstrap 的安装回执）与 config\installed-package.json（首装/升级的已装包标记）各带一个
+// installedPackage。upgrade\current.json 只有代次与摘要、没有包名，不参与。
+async function installedPackageVersion(root) {
+  for (const file of [path.join(root, 'install', 'install-receipt.json'), path.join(root, 'config', 'installed-package.json')]) {
+    const version = (await read(file, 1024 * 1024))?.installedPackage?.version;
+    if (packageGenerationOf(version) !== null) return version;
+  }
+  return null;
+}
+// 已装达到 version：两者都是包名且已装代次不低于目标代次。读不出包名即按未达到（保守，不收口）。
+async function installedReached(root, version) {
+  const target = packageGenerationOf(version);
+  if (target === null) return false;
+  const installed = packageGenerationOf(await installedPackageVersion(root));
+  return installed !== null && installed >= target;
+}
+
 function saneTarget(target, repository) {
   return REPO.test(repository) && target?.repository === repository && VERSION.test(target.version ?? '')
     && HEX64.test(target.archive_sha256 ?? '') && HEX64.test(target.request_sha256 ?? '')
@@ -318,6 +336,18 @@ async function reinstallProjection(root, deliveryRoot, target, clock) {
         linux.staged === null && linux.pinsOk === true && linux.liveMatchesCurrent === true && freshDeliveryTime(linux.observedAt, clock()))
       return { phase: 'COMPLETE', at: reply.at };
   }
+  // d81efffe 返修：带外重装（bootstrap -From）给不出 Broker 结果、回归回执与投递读回，但给得出本机 Linux 实况。
+  // 已有 Broker 结果（reply 非 null）时一律走上面的证据链（缺哪样就停在 VERIFYING），这里不收口；
+  // 带外收口要求已装包名达标，且 reinstallProjection COMPLETE 路径的 Linux 实况条件逐项合格——
+  // 防的是 install-resident.ps1 装包时已把目标版本写进 config\installed-package.json、Linux 还没读回就提前 CURRENT。
+  if (reply === null && installed && await installedReached(root, target.version)) {
+    const linux = await read(path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json'));
+    if (linux?.contract === 'clued.independent-ci.linux-version-facts/1' &&
+        linux.ciSourceManifestSha256 === pointer.sourceSha256 && linux.generation === current.linux?.generation &&
+        linux.staged === null && linux.pinsOk === true && linux.liveMatchesCurrent === true &&
+        freshDeliveryTime(linux.observedAt, clock()))
+      return { phase: 'COMPLETE', at: linux.observedAt };
+  }
   if (installed) return { phase: 'VERIFYING' };
   if (reply?.phase === 'INSTALLING' && !attemptInterrupted(reply.at, reply.pid, clock))
     return { phase: 'INSTALLING', at: reply.at };
@@ -386,6 +416,14 @@ export function residentSelfPull({ root, repository, clock = Date.now,
     }
     const last = await read(ledger);
     if (last?.reinstall && !matchesFleetTarget(last.targetFingerprint, view?.fleetTarget)) {
+      // d81efffe：台账是旧目标写的。已装包名已达旧台账的 targetVersion（带外重装到位）就收口 CURRENT；
+      // 未达到且 Broker 观测着别的对象时删台账（fleetPullView 对缺失返回 null、不发通知）；
+      // 观测暂缺（view 为 null）时照旧保留台账、只去掉 reinstall 字段。
+      if (await installedReached(root, last.targetVersion)) {
+        await show({ version: last.targetVersion, grant_id: last.grantId }, 'CURRENT');
+        return;
+      }
+      if (view) { await fs.rm(ledger, { force: true }); return; }
       delete last.reinstall;
       await writeObservation(ledger, last);
       return;
@@ -394,7 +432,12 @@ export function residentSelfPull({ root, repository, clock = Date.now,
     const { fleetTarget: target, onDuty } = view;
     const maintenance = target.holder_package?.maintenance;
     const projected = await reinstallProjection(root, deliveryRoot, target, clock);
-    if (projected?.phase === 'COMPLETE') {
+    // d81efffe：到 CURRENT 的路只有两条——reinstallProjection 的 COMPLETE（含其带外路径：无 Broker 结果、
+    // 已装达标且本机 Linux 实况全合格），或根本没有进行中的交付（projected 为 null）且已装包名已达目标。
+    // 返修：VERIFYING 不再只凭原始标记收口——install-resident.ps1 装包时就把目标版本写进 config\installed-package.json，
+    // Linux 读回之前那不是“已核验的已装包事实”；带外收口移进 reinstallProjection，连同 Linux 实况条件一起核。
+    if (projected?.phase === 'COMPLETE'
+        || (projected === null && await installedReached(root, target.version))) {
       await show(target, 'CURRENT');
       return;
     }
