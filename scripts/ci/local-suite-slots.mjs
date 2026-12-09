@@ -6,6 +6,7 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { QUEUE_REPORT_MS, YIELD_TIMEOUT_MS } from './local-suite-capacity.mjs';
 import { groupExists } from './local-suite-slot-guard.mjs';
 import { deferTestSignalExit } from './test-env.mjs';
 
@@ -301,9 +302,13 @@ export async function withLocalSuiteSlot(suite, command, options = {}) {
   }
 }
 
-async function queueSuite(suite, command, { directory = sharedDirectory(), waitMs = WAIT_MS, holdMs = HOLD_MS,
-  probeMs = PROBE_MS, guardTimeoutMs = WINDOWS_GUARD_TIMEOUT_MS, capacity, signal, onBlocked } = {}) {
-  const deadline = WINDOWS ? Infinity : performance.now() + waitMs;
+// Windows waits at most YIELD_TIMEOUT_MS for its slot: a production job yields within it, so a ticket still out at the end
+// is held by something else (a resident non-CI process) and the entry reports the shortfall and exits instead of hanging.
+async function queueSuite(suite, command, { directory = sharedDirectory(), waitMs = WINDOWS ? YIELD_TIMEOUT_MS : WAIT_MS,
+  holdMs = HOLD_MS, probeMs = PROBE_MS, reportMs = QUEUE_REPORT_MS, guardTimeoutMs = WINDOWS_GUARD_TIMEOUT_MS, capacity, signal,
+  onBlocked } = {}) {
+  const queuedAt = performance.now();
+  const deadline = queuedAt + waitMs;
   const wait = async (ms) => {
     try { await delay(ms, undefined, { signal }); } catch (error) { if (!signal?.aborted) throw error; }
   };
@@ -313,17 +318,21 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
   // Peaks are kept per suite and mode: a targeted run uses far less than the whole suite.
   const mode = command.work?.files?.length ? 'targeted' : 'full';
   if (WINDOWS) {
-    const { windowsSuiteCapacity, suiteCapacityShortfalls, recordSuitePeak } = await import('./local-suite-capacity.mjs');
+    const { windowsSuiteCapacity, suiteCapacityGaps, describeCapacityGap, recordSuitePeak } = await import('./local-suite-capacity.mjs');
     capacity ??= windowsSuiteCapacity({ timeout: PROBE_TIMEOUT_MS, directory });
-    shortfalls = suiteCapacityShortfalls;
+    shortfalls = (...args) => suiteCapacityGaps(...args).map(describeCapacityGap);
     recordPeak = recordSuitePeak;
     need = capacity.needsFor(suite, mode);
   }
   let start;
-  let lastMessage;
+  // A line when the message changes or reportMs after the last one, so a long wait is never silent.
+  let last = { message: undefined, at: -Infinity };
+  const span = (ms) => ms >= 60_000 ? `${Math.floor(ms / 60_000)} min` : `${(ms / 1000).toFixed(1)} s`;
   const announce = (message) => {
-    if (message !== lastMessage) console.log(`local suite ${suite}: ${message}`);
-    lastMessage = message;
+    const now = performance.now();
+    if (message === last.message && now - last.at < reportMs) return;
+    last = { message, at: now };
+    console.log(`local suite ${suite}: ${message}; waited ${span(now - queuedAt)} of ${span(waitMs)}`);
   };
   while (!start) {
     if (signal?.aborted) return LOCAL_INTERRUPTED_EXIT;
@@ -437,9 +446,11 @@ async function queueSuite(suite, command, { directory = sharedDirectory(), waitM
           rmSync(holding);
           blocked = result;
         }
+        const left = deadline - performance.now();
+        if (left <= 0) return waitTimeout(suite, waitMs, `${message}; ${blocked}`, command.timeoutExit);
         announce(`${message}; ${blocked}`);
         onBlocked?.(`${message}; ${blocked}`);
-        await wait(probeMs);
+        await wait(Math.min(probeMs, left));
         continue;
       }
       if (remaining <= 0) return waitTimeout(suite, waitMs, message, command.timeoutExit);
