@@ -20,6 +20,13 @@ const PEAK_DIRECTORY = 'clued-local-suite-peak-v1';
 export const CPU_SAMPLE_MS = 500;
 export const RESIDENT_STATUS_WINDOWS = 'C:\\ProgramData\\CluedIndependentCI\\resident\\state\\status.json';
 export const RESIDENT_STALE_MS = 5 * 60_000; // the service publishes every 15 seconds
+// How long local work gives way to production: the production Windows job's own limit
+// (clued-required-tests-windows.yml timeout-minutes). A Windows suite ticket waits at most this long for its slot, so one
+// production job holding the memory always ends first; only a host held by something else runs it out (task 661670e1).
+// local-verify's waits for the resident CI share it, all the waits of one side of a run together.
+export const YIELD_TIMEOUT_MS = 90 * 60_000;
+// A queue line is printed again when it changes or this long after the last one.
+export const QUEUE_REPORT_MS = 60_000;
 
 export function cpuTimeDeltas(before, after) {
   const total = (list) => list.reduce((sum, cpu) => sum + Object.values(cpu.times).reduce((a, b) => a + b, 0), 0);
@@ -148,7 +155,7 @@ export function windowsSuiteCapacity({ timeout, directory }) {
 
 // need: what the new suite needs. holders: { need, used } of each live holder,
 // its own published memory need and its Job's committed bytes (null if unknown).
-export function suiteCapacityShortfalls(need, sample, holders) {
+export function suiteCapacityGaps(need, sample, holders) {
   // The sample already contains what each holder has committed, so only the
   // part of its own need it has not used yet is taken from the headroom. A
   // holder without a reading (Job not ready, denied probe) keeps its whole
@@ -166,6 +173,20 @@ export function suiteCapacityShortfalls(need, sample, holders) {
     const own = Number.isFinite(holder.need) ? holder.need : DEFAULT_SUITE_BYTES;
     return sum + (Number.isFinite(holder.used) ? Math.max(0, own - holder.used) : own);
   }, 0);
-  return Object.keys(labels).filter((key) => !Number.isFinite(sample[key]) || sample[key] - reserved(key) < wanted(key))
-    .map((key) => labels[key]);
+  // Each resource short: what the suite wants and what is free for it (net of the host's reserve and of the
+  // holders' unused needs; null when the sample has no reading).
+  return Object.keys(labels).map((key) => ({ key, label: labels[key], wanted: wanted(key),
+    free: Number.isFinite(sample[key]) ? sample[key] - reserved(key) : null }))
+    .filter(({ wanted: want, free }) => free === null || free < want);
+}
+
+export function suiteCapacityShortfalls(need, sample, holders) {
+  return suiteCapacityGaps(need, sample, holders).map(({ label }) => label);
+}
+
+// One gap as a queue line shows it, e.g. "physical memory (need 3.0 GiB, have 1.0 GiB)".
+export function describeCapacityGap({ key, label, wanted, free }) {
+  const amount = (value) => value === null ? 'unknown'
+    : key === 'cpu' ? `${value.toFixed(1)} cores` : `${(value / GIB).toFixed(1)} GiB`;
+  return `${label} (need ${amount(wanted)}, have ${amount(free)})`;
 }
