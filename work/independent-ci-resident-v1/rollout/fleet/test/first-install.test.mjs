@@ -404,7 +404,8 @@ async function releaseWorld(t, w) {
   const saved = process.env.FAKE_GH_STATE;
   process.env.FAKE_GH_STATE = state;
   t.after(() => { if (saved === undefined) delete process.env.FAKE_GH_STATE; else process.env.FAKE_GH_STATE = saved; });
-  const ghCommand = [process.execPath, fake];
+  // the retries' waits are the fake ones (PLAN-9a53e7c8 §3.1, §3.4): a failing upload asks again for the whole 600 s budget without sleeping
+  const ghCommand = Object.assign([process.execPath, fake], { retry: { sleep: async () => {}, random: () => 1 } });
   const outDir = path.join(w.d, 'out');   // the build output (tar, release.json, SHA256SUMS)
   const assets = () => JSON.parse(fsSync.readFileSync(state, 'utf8')).assets;
   const kitName = `fleet-node-${VERSION}.first-install-kit.json`;

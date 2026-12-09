@@ -91,19 +91,30 @@ function attemptOnce({ command, args, run, env, timeout, sink }) {
   return new Promise(resolve => {
     const child = spawn(command[0], [...command.slice(1), ...argv], { env: env ?? process.env, windowsHide: true });
     const out = [];
-    let stderr = '', timedOut = false, settled = false;
+    let stderr = '', timedOut = false, settled = false, writing = Promise.resolve(), sinkError = null;
     const timer = Number.isFinite(timeout) && timeout > 0
       ? setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeout) : null;
     if (timer) timer.unref?.();
-    child.stdout.on('data', chunk => { if (sink) sink(chunk).catch(() => {}); else out.push(chunk); });
+    // a download's bytes land in order, one write after another: a second write to the same file before the first is done is not safe
+    // (Node, filehandle.write), and bytes out of order are not this asset. The pipe waits while a write is under way.
+    child.stdout.on('data', chunk => {
+      if (!sink) { out.push(chunk); return; }
+      child.stdout.pause();
+      writing = writing.then(() => (sinkError ? undefined : sink(chunk))).catch(error => { sinkError ??= error; })
+        .then(() => child.stdout.resume());
+    });
     child.stderr.on('data', chunk => { stderr = (stderr + chunk.toString('utf8')).slice(-4096); });
     const settle = (status, error) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
-      const bytes = Buffer.concat(out);
-      resolve(done({ status, stdout: bytes.toString('utf8'), stdoutBytes: bytes,
-        stderr: String(timedOut ? COMMAND_TIMED_OUT : error ? error.message : stderr).trim().slice(-300), timedOut }));
+      // the answer waits for the last write: the caller counts the bytes held and closes the file right after; a write that failed is a failure
+      writing.then(() => {
+        const bytes = Buffer.concat(out);
+        const failed = error ?? sinkError;
+        resolve(done({ status: sinkError ? null : status, stdout: bytes.toString('utf8'), stdoutBytes: bytes,
+          stderr: String(timedOut ? COMMAND_TIMED_OUT : failed ? failed.message : stderr).trim().slice(-300), timedOut }));
+      });
     };
     child.on('error', error => settle(null, error));
     child.on('close', code => settle(code, null));
@@ -140,6 +151,9 @@ export async function runRetried({ command = null, args = [], run = null, env = 
     if (reconcile && await reconcile()) {
       return { status: 0, stdout: '', stdoutBytes: Buffer.alloc(0), stderr: '', attempts: attempt, reconciled: true, classification: verdict };
     }
+    // the caller's own count of attempts is used up: no wait after the last one, the failure goes back as it is to the caller, whose own
+    // retries or codes take it from there
+    if (attempt >= attempts) break;
     if (waited >= RETRY_MAX_CUMULATIVE_MS) break;
     const cap = Math.min(RETRY_MAX_SLEEP_MS, RETRY_INITIAL_MS * RETRY_MULTIPLIER ** Math.min(attempt - 1, 16));
     // 限流：GitHub 给了 Retry-After 就照它等（不再套 60 s 下限，也不抖动）；没给才 max(cap, 60 s) 起抖（§3.1）

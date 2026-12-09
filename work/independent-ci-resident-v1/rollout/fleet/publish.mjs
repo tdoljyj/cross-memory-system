@@ -713,19 +713,27 @@ async function downloadAsset(ghCommand, repo, tag, name, stage, expected = null,
   const part = path.join(partial, `${name}.${(want ?? 'unknown').slice(0, 12)}.part`);
   const onDisk = async () => { try { return (await fs.stat(part)).size; } catch (error) { if (error?.code !== 'ENOENT') throw error; return 0; } };
   const releaseSize = Number(asset.size);
+  const sized = Number.isFinite(releaseSize) && releaseSize > 0;
+  // bytes held under no known hash cannot be told from an earlier asset of this name, and bytes past the asset's size are not this asset:
+  // both are read again from zero. GitHub answers a Range that starts at or past the end with 416, never an empty body.
+  if (want === null || (sized && await onDisk() > releaseSize)) await fs.rm(part, { force: true });
   let held = await onDisk();
   for (let round = 0; ; round++) {
-    const handle = await fs.open(part, 'a');
-    let result;
-    try {
-      // the Range start is the bytes already held, re-read for every attempt: a read that drops goes on where it stopped
-      result = await gh(ghCommand, () => ['api', apiUrl, '-H', 'Accept: application/octet-stream', '-H', `Range: bytes=${held}-`], undefined,
-        { step: 'release-download', sink: async chunk => { await handle.write(chunk); held += chunk.length; },
-          progressed: () => held });
-    } finally {
-      await handle.close();
+    let result = { status: 0, stderr: '' };
+    // every byte is already held (an earlier run into this stage): nothing is left to ask for; the size and the hash below decide
+    if (!(sized && held === releaseSize)) {
+      const handle = await fs.open(part, 'a');
+      try {
+        // the Range start is the bytes already held, re-read for every attempt: a read that drops goes on where it stopped
+        result = await gh(ghCommand, () => ['api', apiUrl, '-H', 'Accept: application/octet-stream', '-H', `Range: bytes=${held}-`], undefined,
+          { step: 'release-download', sink: async chunk => { await handle.write(chunk); held += chunk.length; },
+            progressed: () => held });
+      } finally {
+        await handle.close();
+      }
     }
-    check(result.status === 0, 'PUBLISH_GH_RELEASE_DOWNLOAD_FAILED', { asset: name, stderr: result.stderr });
+    // a read that failed only after its last byte arrived (its retry asked past the end): the bytes are all here, the size and hash below decide
+    check(result.status === 0 || (sized && held === releaseSize), 'PUBLISH_GH_RELEASE_DOWNLOAD_FAILED', { asset: name, stderr: result.stderr });
     const size = await onDisk();
     if (Number.isFinite(releaseSize) && size !== releaseSize) {
       // a body that ended before the asset's size with a zero exit: read again from the bytes that are there
@@ -1479,8 +1487,10 @@ export async function seal(options) {
     return left;
   };
   const boundedGh = limit => Object.assign(async (args, timeout) => {
+    // one attempt here: the retries are those of the one executor that calls this wrapper (gh() -> runRetried, PLAN-9a53e7c8 §3.1); a
+    // second loop inside it would wait with seal's own (real) sleep and send a dispatch or an upload again without reconciling it (§3.2)
     const result = await gh(ghCommand, args, Math.min(timeout ?? Infinity, remaining(limit)),
-      { remaining: () => remaining(limit), sleep });
+      { remaining: () => remaining(limit), sleep, attempts: 1 });
     remaining(limit);
     return result;
     // A test's fake waits (`ghCommand.retry`) stay the executor's injection through this wrapper too (PLAN-9a53e7c8 §3.1): without this the

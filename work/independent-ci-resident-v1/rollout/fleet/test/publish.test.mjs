@@ -50,10 +50,16 @@ test('attach-acceptance: uploads the file as an extra asset (no --clobber), fill
   const r = await run();
   assert.equal(r.status, 'FLEET_ACCEPTANCE_ATTACHED');
   const calls = (await w.calls()).slice(before);
-  // what it accepts is read back from the Release first (view, SHA256SUMS for the tar, the kit's sums file, the kit), then the one upload, then the view that checks it
-  assert.deepEqual(calls.map(c => c.args.slice(0, 2).join(' ')), ['release view', 'release download', 'release download', 'release download', 'release upload', 'release view']);
-  assert.deepEqual(calls.slice(1, 4).map(c => c.args[c.args.indexOf('--pattern') + 1]), ['SHA256SUMS', `${TAG}.first-install.SHA256SUMS`, `${TAG}.first-install-kit.json`]);
-  const up = calls[4], view = calls[5];
+  // what it accepts is read back from the Release first (view, then SHA256SUMS for the tar, the kit's sums file, the kit: each a view that names
+  // the asset's apiUrl and a byte-range read of it, gh api .../releases/assets/<id>, PLAN-9a53e7c8 §3.4), then the one upload, then the view
+  // that checks it
+  assert.deepEqual(calls.map(c => c.args[0] === 'api' ? 'api' : c.args.slice(0, 2).join(' ')),
+    ['release view', 'release view', 'api', 'release view', 'api', 'release view', 'api', 'release upload', 'release view']);
+  // which asset each read was: the id at the end of its apiUrl, as the fake Release holds it (the id each asset got when it was created or uploaded)
+  const nameOfId = new Map((await w.assets()).map(a => [String(a.id), a.name]));
+  assert.deepEqual(calls.filter(c => c.args[0] === 'api').map(c => nameOfId.get(String(c.args[1]).match(/\/releases\/assets\/([0-9]+)$/)?.[1])),
+    ['SHA256SUMS', `${TAG}.first-install.SHA256SUMS`, `${TAG}.first-install-kit.json`]);
+  const up = calls[7], view = calls[8];
   assert.deepEqual(up.args.slice(0, 3), ['release', 'upload', TAG]);
   assert.equal(path.basename(up.args[3]), `${TAG}.acceptance.json`);
   assert.ok(!up.args.includes('--clobber'));
@@ -598,6 +604,7 @@ test('seal refuses a candidate whose commit is not on main, or whose place canno
   await w.prep();
   const request = JSON.parse(await fs.readFile(w.requestFile, 'utf8'));
   const before = await fs.readFile(w.index), n = (await uploadsOf(w)).length;
+  const m = (await w.calls()).length;   // prep's own reads (the byte-range reads of the Release's assets) are not seal's
   for (const [compare, code] of [['ahead', 'SEAL_COMMIT_NOT_ON_MAIN'], ['diverged', 'SEAL_COMMIT_NOT_ON_MAIN'], ['fail', 'SEAL_MAIN_UNREADABLE'],
     ['garbled', 'SEAL_MAIN_UNREADABLE']]) {
     await w.setState(st => { st.compare = compare; });
@@ -607,7 +614,7 @@ test('seal refuses a candidate whose commit is not on main, or whose place canno
   assert.equal((await uploadsOf(w)).length, n, 'nothing uploaded');
   await assert.rejects(fs.access(path.join(w.out, `${TAG}.acceptance.json`)));
   await assert.rejects(fs.access(path.join(w.out, `${TAG}.decision-record.json`)));
-  const asked = (await w.calls()).filter(c => c.args[0] === 'api');
+  const asked = (await w.calls()).slice(m).filter(c => c.args[0] === 'api');
   assert.ok(asked.length >= 4 && asked.every(c => c.args[1] === `repos/${request.repository}/compare/main...${request.commit}`), JSON.stringify(asked.map(c => c.args)));
   await w.setState(st => { st.compare = 'identical'; });
   assert.equal((await w.sealIt()).status, 'FLEET_ACCEPTANCE_SEALED');
@@ -658,10 +665,13 @@ test('prepare reads the Release twice (before and after the kit) without a downl
   const w = await prepWorld(t);
   const r = await w.prep();
   assert.equal(r.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
-  const sumsDownloads = (await w.calls()).filter(c => c.args[1] === 'download' && c.args[c.args.indexOf('--pattern') + 1] === 'SHA256SUMS');
-  assert.ok(sumsDownloads.length >= 2, 'the Release is read again after the kit is attached');
-  const dirs = sumsDownloads.map(c => c.args[c.args.indexOf('--dir') + 1]);
-  assert.equal(new Set(dirs).size, dirs.length, 'every download into a directory of its own');
+  // the Release's assets are read by byte range (gh api .../releases/assets/<id>, PLAN-9a53e7c8 §3.4), not `release download`
+  const sumsId = (await w.assets()).find(a => a.name === 'SHA256SUMS')?.id;
+  assert.ok(sumsId, 'the Release view names SHA256SUMS by id');
+  const sumsReads = (await w.calls()).filter(c => c.args[0] === 'api' && String(c.args[1] ?? '').endsWith(`/releases/assets/${sumsId}`));
+  assert.ok(sumsReads.length >= 2, 'the Release is read again after the kit is attached');
+  const starts = sumsReads.map(c => c.args.find(a => /^Range: bytes=\d+-$/.test(String(a))));
+  assert.ok(starts.every(r => r === 'Range: bytes=0-'), `every read from its own first byte, none landing on an earlier one: ${JSON.stringify(starts)}`);
   // and seal, whose check reads the same assets again
   assert.equal((await w.sealIt()).status, 'FLEET_ACCEPTANCE_SEALED');
 });
@@ -700,7 +710,11 @@ test('prepare on a build with no Release and no index row: checks the commit on 
   const creates = calls.filter(c => c.args[1] === 'create');
   assert.equal(creates.length, 1);
   assert.ok(commitAt >= 0 && commitAt < calls.indexOf(creates[0]), 'the commit is asked for before the Release is created');
-  assert.deepEqual(creates[0].args.slice(3, 8).map(f => path.basename(f)), RELEASE_ASSETS);
+  // PLAN-9a53e7c8 §3.2: the Release is created without assets, then the five go up one by one after it, never --clobber
+  assert.equal(creates[0].args[3], '--repo', 'the Release is created without assets');
+  const sends = calls.slice(calls.indexOf(creates[0]) + 1).filter(c => c.args[0] === 'release' && c.args[1] === 'upload');
+  assert.deepEqual(sends.map(c => path.basename(c.args[3])).filter(n => RELEASE_ASSETS.includes(n)), RELEASE_ASSETS);
+  assert.ok(sends.every(c => !c.args.includes('--clobber')), 'never --clobber');
   assert.equal(creates[0].args[creates[0].args.indexOf('--target') + 1], COMMIT);
   assert.deepEqual(creates[0].tokenSeen, []);
   assert.deepEqual((await fs.readFile(w.index, 'utf8')).split('\r\n').slice(2), [rowOf(w), ''], 'one row');
@@ -802,7 +816,11 @@ test('prepare creates the Release as release did: gh release create <tag> <five 
   const calls = await w.calls();
   const create = calls.find(c => c.args[1] === 'create'), view = calls[calls.indexOf(create) + 1];
   assert.deepEqual(create.args.slice(0, 3), ['release', 'create', TAG]);
-  assert.deepEqual(create.args.slice(3, 8).map(f => path.basename(f)), RELEASE_ASSETS);
+  // PLAN-9a53e7c8 §3.2: the Release is created without assets, then the five go up one by one after it, never --clobber
+  assert.equal(create.args[3], '--repo', 'the Release is created without assets');
+  const sent = calls.slice(calls.indexOf(create) + 1).filter(c => c.args[0] === 'release' && c.args[1] === 'upload');
+  assert.deepEqual(sent.map(c => path.basename(c.args[3])).filter(n => RELEASE_ASSETS.includes(n)), RELEASE_ASSETS);
+  assert.ok(sent.every(c => !c.args.includes('--clobber')), 'never --clobber');
   // the two node-entry assets are the archive's bytes; the published SHA256SUMS lists the four others (the build's two lines kept)
   const up = Object.fromEntries((await w.assets()).map(a => [a.name, a]));
   assert.equal(up[`${TAG}.bootstrap.ps1`].sha256, sha(BOOTSTRAP));
@@ -975,7 +993,9 @@ test('prepare refuses an index row without its Release at once: no kit taken, no
   await assert.rejects(w.prep(), { code: 'PREPARE_INDEX_ROW_WITHOUT_RELEASE' });
   assert.equal(w.s.kitReads, 0, 'the node was not asked for its kit');
   assert.deepEqual(w.s.sourceDrafts, [], 'no Source computed');
-  assert.deepEqual((await w.calls()).filter(c => c.args[1] === 'download'), [], 'nothing downloaded');
+  // an asset is read by byte range (gh api .../releases/assets/<id>, PLAN-9a53e7c8 §3.4), or by an old `release download`: neither happened
+  assert.deepEqual((await w.calls()).filter(c => c.args[1] === 'download'
+    || (c.args[0] === 'api' && /\/releases\/assets\/[0-9]+$/.test(String(c.args[1] ?? '')))), [], 'nothing downloaded');
   await nothingWritten(w, before);
 });
 

@@ -294,6 +294,8 @@ export function runFakeGh(args, env, { fs, path, createHash }) {
     const bytes = Buffer.from(a.b64, 'base64');
     const range = /^Range: bytes=(\d+)-$/.exec(String(args.find(x => /^Range: bytes=\d+-$/.test(String(x))) ?? ''));
     const from = Math.min(Number(range?.[1] ?? 0), bytes.length);
+    // GitHub answers a Range that starts at or past the end of a non-empty asset with 416 (Range Not Satisfiable), a refusal: never an empty body
+    if (bytes.length > 0 && Number(range?.[1] ?? 0) >= bytes.length) return refuse('gh: Range Not Satisfiable (HTTP 416)');
     const [dropName, dropTimes] = String(env.FAKE_GH_DOWNLOAD_DROPS ?? '').split(':');
     // the api read's byte range: the first N reads of *this asset* hand back the few bytes that reached the pipe and then drop
     // (unexpected EOF), so a read that continues from what it has is visible as a Range start that grows; other assets are untouched
