@@ -11,6 +11,10 @@
 --    Worker（owner-notify.ts）与 service worker 都不改；送达照记 owner_notify_deliveries_v1（新列 alert_id）。
 --    notice 只用 service worker 读的 what（标题：哪台节点、什么事）与 expires_text（正文：北京时间几点）。
 -- 5. 推送窗口：告警行与失联都只推 source_window_hours（规则里节点在线窗口）之内的，Owner 晚开设备也不会被旧事刷屏。
+-- 6. 保留（retention-classes.json 里 class=rule）：每段失联、每个新 key 各一行，只增，由每日清理 retention_sweep_v1 调
+--    retention_rule_owner_node_alerts_v1 删。推送按 created_at 判窗口；清理删 last_seen_at（节点最后一次报这件事的时刻，
+--    心跳每拍照报即刷新）已在同一窗口外的行。created_at<=last_seen_at，删的行早已不在推送窗口里；节点每拍还在报的行不删，
+--    所以不会删掉又插成新行、再推一次（节点给的 at 每拍可以不同，不拿它判）。送达记录随告警行级联删。
 
 -- 1. 告警行 -------------------------------------------------------------------------------------
 
@@ -23,6 +27,8 @@ create table clued_private.owner_node_alerts_v1 (
   text text not null check (text<>''),
   reported_at timestamptz not null,
   created_at timestamptz not null default clock_timestamp(),
+  -- 节点最后一次报这件事的时刻（失联行就是写入时刻）；不建索引，心跳每拍刷新它是 HOT 更新。
+  last_seen_at timestamptz not null default clock_timestamp(),
   unique (node_id,kind,key)
 );
 create index owner_node_alerts_v1_created_idx on clued_private.owner_node_alerts_v1(created_at,id);
@@ -73,9 +79,10 @@ select pg_temp.alerts_patch('clued_private.ci_node_heartbeat_v1(public.clued_age
 $a$  return jsonb_build_object('status','ok','received_at',v_now,'node_ids',to_jsonb(v_nodes),$a$,
 $r$  if jsonb_typeof(v_alerts)='array' and jsonb_array_length(v_alerts)>0 then
     insert into clued_private.owner_node_alerts_v1(user_id,node_id,kind,key,text,reported_at)
-      select b.user_id,n.node_id,e->>'kind',e->>'key',e->>'text',clued_private.fleet_time_v1(e->>'at')
+      select distinct on (n.node_id,e->>'kind',e->>'key')
+        b.user_id,n.node_id,e->>'kind',e->>'key',e->>'text',clued_private.fleet_time_v1(e->>'at')
       from unnest(v_nodes) n(node_id) cross join jsonb_array_elements(v_alerts) e
-      on conflict (node_id,kind,key) do nothing;
+      on conflict (node_id,kind,key) do update set last_seen_at=v_now;
   end if;
   return jsonb_build_object('status','ok','received_at',v_now,'node_ids',to_jsonb(v_nodes),$r$);
 
@@ -235,5 +242,23 @@ begin
   return jsonb_build_object('status','ok','recorded',v_recorded);
 end $$;
 
+-- 6. 保留规则 ----------------------------------------------------------------------------------
+
+-- 每日清理按名字找到它：删节点最后一次报已在推送窗口（source_window_hours）外的告警行，每次至多 5000 行，返回行数。
+-- 条件也写在 delete 自己的 where 里：清理与心跳刷新撞上时按刷新后的行再判一次，刚报过的不删。
+create function clued_private.retention_rule_owner_node_alerts_v1(p_at timestamptz)
+returns integer language sql set search_path='' as $$
+  with due as (
+    select p_at-make_interval(hours=>(clued_private.ci_failover_rules_v1()->>'source_window_hours')::integer) as line),
+  removed as (
+    delete from clued_private.owner_node_alerts_v1 a using due
+     where a.last_seen_at<due.line
+       and a.id in (select x.id from clued_private.owner_node_alerts_v1 x where x.last_seen_at<due.line limit 5000)
+    returning 1)
+  select count(*)::integer from removed
+$$;
+
 revoke all on function clued_private.owner_node_alert_notice_v1(clued_private.owner_node_alerts_v1)
+  from public,anon,authenticated,service_role,clued_worker_gateway;
+revoke all on function clued_private.retention_rule_owner_node_alerts_v1(timestamptz)
   from public,anon,authenticated,service_role,clued_worker_gateway;

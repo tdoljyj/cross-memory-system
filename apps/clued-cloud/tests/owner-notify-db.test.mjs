@@ -682,6 +682,64 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       }
       await assertGatewayCloseoutBoundary(admin);
     });
+
+    // 16：告警表的保留规则（retention-classes.json 里 class=rule；FABLE-prod-db-shrink-v2-20261124 §7）。每段失联一行、每个新 key
+    // 一行，只增，所以由每日清理 retention_sweep_v1 调 retention_rule_owner_node_alerts_v1 删。清理线与推送窗口对齐：推送只看
+    // created_at 在 source_window_hours 之内的行；清理删“节点最后一次报（last_seen_at）已在窗口外”的行。节点每拍还在报的那一行
+    // 不删，所以不会被删掉再插成一行新的、再推一次（节点给的 at 不保证每拍相同，用例 13 里同一 key 就换了 at）。
+    await t.test('16. 每日清理删掉节点已一个窗口没再报的告警行（送达记录随之删），还在报的与窗口内的留下；删后照报不重推', async () => {
+      const RULE = 'retention_rule_owner_node_alerts_v1';
+      const windowHours = await value(admin, "select (clued_private.ci_failover_rules_v1()->>'source_window_hours')::int v");
+      const STALE = { kind: 'retention', key: 'retention:archive:stale', text: '归档检查失败', at: '2026-12-08T00:00:00.000Z' };
+      const ONGOING = { kind: 'fleet-lag', key: 'fleet-lag:pkg-1', text: '出包超 12 小时没装齐', at: '2026-12-08T00:00:00.000Z' };
+      const FRESH = { kind: 'retention', key: 'retention:archive:fresh', text: '归档检查失败', at: '2026-12-10T02:00:00.000Z' };
+      // 一行按 (kind, key) 认：前面用例里同一个 key 有两个 kind。
+      const tag = (a) => `${a.kind} ${a.key}`;
+      const idsOf = async () => Object.fromEntries((await admin.query(`select kind,key,id::text from clued_private.owner_node_alerts_v1
+        where node_id=$1`, [nodeId])).rows.map((r) => [tag(r), r.id]));
+      await beatOk({ alerts: [STALE, ONGOING, FRESH] });
+      const first = await dueAlerts();
+      assert.equal(first.length, 3, JSON.stringify(first));
+      await report(first.map((a) => ({ request_id: a.request_id, ok: [LAPTOP], gone: [], error: null })));
+      assert.deepEqual(await dueAlerts(), []);
+      // 除 FRESH 外都推到窗口外：建于窗口外，节点最后一次报也在窗口外（前面用例留下的行一样）。
+      await admin.query(`update clued_private.owner_node_alerts_v1
+        set created_at=clock_timestamp()-$2::interval,last_seen_at=clock_timestamp()-$2::interval where node_id=$1 and key<>$3`,
+      [nodeId, `${windowHours + 1} hours`, FRESH.key]);
+      // ONGOING 建于窗口外，节点至今每拍还在报（这一拍换了说法和 at）。
+      await beatOk({ alerts: [{ ...ONGOING, text: '出包超 12 小时没装齐（还差 1 台）', at: '2026-12-10T02:00:00.000Z' }, FRESH] });
+      const before = await idsOf();
+      const gone = Object.keys(before).filter((t) => t !== tag(ONGOING) && t !== tag(FRESH));
+      assert.ok(gone.includes(tag(STALE)) && gone.length >= 2, JSON.stringify(before));
+      const goneIds = gone.map((t) => before[t]);
+      assert.ok(await value(admin, 'select count(*)::int v from clued_private.owner_notify_deliveries_v1 where alert_id=any($1::uuid[])',
+        [goneIds]) > 0);
+
+      // 每日清理按名字找到这条规则；删的正是节点已一个窗口没再报的行，送达记录随之删。
+      const swept = await value(admin, 'select clued_private.retention_sweep_v1(clock_timestamp()) v');
+      assert.equal(swept[RULE], gone.length, JSON.stringify(swept));
+      assert.deepEqual(await idsOf(), { [tag(ONGOING)]: before[tag(ONGOING)], [tag(FRESH)]: before[tag(FRESH)] });
+      assert.equal(await value(admin, 'select count(*)::int v from clued_private.owner_notify_deliveries_v1 where alert_id=any($1::uuid[])',
+        [goneIds]), 0);
+      assert.equal(await value(admin, 'select clued_private.retention_rule_owner_node_alerts_v1(clock_timestamp()) v'), 0, '再跑一次：无可删');
+
+      // 节点下一拍照旧带着 ONGOING 与 FRESH：还是那两行，送达过，不重推。
+      await beatOk({ alerts: [ONGOING, FRESH] });
+      assert.deepEqual(await dueAlerts(), []);
+      assert.deepEqual(await idsOf(), { [tag(ONGOING)]: before[tag(ONGOING)], [tag(FRESH)]: before[tag(FRESH)] });
+
+      // 节点已一个窗口没再报的 STALE 又报了：是又一次发生，推一次。
+      await beatOk({ alerts: [STALE] });
+      const again = await dueAlerts();
+      assert.equal(again.length, 1, JSON.stringify(again));
+      assert.notEqual(again[0].request_id, before[tag(STALE)]);
+      await report([{ request_id: again[0].request_id, ok: [LAPTOP], gone: [], error: null }]);
+
+      for (const role of ['anon', 'authenticated', 'service_role', GATEWAY_ROLE]) {
+        assert.equal(await value(admin, `select has_function_privilege($1,'clued_private.${RULE}(timestamptz)','EXECUTE') v`, [role]),
+          false, role);
+      }
+    });
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);
