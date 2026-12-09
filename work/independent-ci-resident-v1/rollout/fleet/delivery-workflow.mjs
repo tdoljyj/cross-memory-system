@@ -55,7 +55,7 @@ function deliveryWorkflowRun(runGh, repository, runId, { sleep, signal, now = Da
     let lastFailure = null;
     for (;;) {
       try { signal?.throwIfAborted(); } catch (aborted) { if (lastFailure) throw lastFailure; throw aborted; }
-      const result = runGh([...run, ...args]);
+      const result = await runGh([...run, ...args]);
       if (result?.status === 0) return result.stdout;
       lastFailure = workflowUnavailable({ step, stderr: result?.stderr, exit: result?.status ?? null, runId });
       if (refusedNow(result?.stderr, { ready: now() >= readyUntil })) throw lastFailure;
