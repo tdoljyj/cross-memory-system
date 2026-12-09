@@ -1,7 +1,9 @@
 // The kernel pool alert (board row 140; the Owner on 11-24: "到线通知我 别擅自 自动重启"; docs/architecture.md 9.1). Two must-be-red
-// tests: a line reached is always notified, and no path ever restarts or shuts down the machine. Every port is fake: the clock is a
+// tests: a line reached is always reported, and no path ever restarts or shuts down the machine. Every port is fake: the clock is a
 // number the test moves, the lane is stepped by hand every 10 minutes, run() answers the one pool reader from a small world and
 // records everything else. Nothing reads the real clock, no real timer runs, nothing is ever restarted.
+// The lane reports its episode through active() on every heartbeat (PLAN-d324c74e-alerts-remind-20261210 方案丙); the cloud pushes a key
+// the first time it sees it, so w.notices below records each key the first time active() returns it, as the Owner would see it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -22,7 +24,7 @@ const LIMIT = 96 * GIB;
 async function tmpDir() { return fs.mkdtemp(path.join(os.tmpdir(), 'pool-alert-')); }
 // pool: the largest tag's bytes, or 'fail' (the reader fails) or 'shape' (output of another shape).
 function world(over = {}) {
-  return { now: T0, bootAt: T0 - 2 * HOUR, pool: Math.round(1 * GIB), commit: 60 * GIB, commands: [], notices: [], notifyFails: 0, ...over };
+  return { now: T0, bootAt: T0 - 2 * HOUR, pool: Math.round(1 * GIB), commit: 60 * GIB, commands: [], notices: [], seen: new Set(), ...over };
 }
 function fakeRun(w) {
   return async (a, o) => {
@@ -37,11 +39,11 @@ function fakeRun(w) {
   };
 }
 function lane(w, dir, { config = POOL_ALERT_DEFAULTS } = {}) {
-  return new PoolAlert({ config, a: argv(CFG), run: fakeRun(w), dir, clock: () => w.now, uptimeMs: () => w.now - w.bootAt, node: 'node-a',
-    notify: async (key, title, body) => {
-      if (w.notifyFails > 0) { w.notifyFails -= 1; throw new Error('QUEUE_WRITE_FAILED'); }
-      w.notices.push({ at: w.now, key, title, body });
-    } });
+  return new PoolAlert({ config, a: argv(CFG), run: fakeRun(w), dir, clock: () => w.now, uptimeMs: () => w.now - w.bootAt, node: 'node-a' });
+}
+// What the cloud pushes: each key the first time a heartbeat carries it.
+function heartbeat(w, pa) {
+  for (const n of pa.active()) if (!w.seen.has(n.key)) { w.seen.add(n.key); w.notices.push({ at: w.now, ...n }); }
 }
 // One reading every 10 minutes; pool may be a number or a function of the reading's index.
 async function readings(w, pa, n, pool = w.pool) {
@@ -49,6 +51,7 @@ async function readings(w, pa, n, pool = w.pool) {
     w.now += POOL_ALERT_EVERY_MS;
     w.pool = typeof pool === 'function' ? pool(i) : pool;
     await pa.step();
+    heartbeat(w, pa);
   }
 }
 
@@ -87,6 +90,7 @@ test('MUST-RED 1: over a line the Owner is always notified (once per line and ep
     assert.match(w.notices[1].title, /硬线/);
     assert.match(w.notices[1].body, new RegExp(CODES.hard));
     assert.match(w.notices[1].body, /建议：今天在 CI 空闲时尽快重启/);
+    assert.deepEqual(again.active().map(n => n.key), [w.notices[1].key], 'the soft key is no longer reported once the hard line is reached');
     await readings(w, again, 12, Math.round(5.3 * GIB));
     assert.equal(w.notices.length, 2, 'the hard line once per episode');
     // Two readings under the soft line end the episode; the next crossing is a new one and is notified again.
@@ -102,13 +106,19 @@ test('MUST-RED 1: over a line the Owner is always notified (once per line and ep
     assert.deepEqual(w.notices.map(n => n.key.split(':')[1]), ['hard']);
     assert.match(w.notices[0].body, /估不出/, 'no growth yet: said so, not made up');
   }
-  // A notice the queue could not take is tried again at the next reading: never lost.
+  // Reported on every heartbeat while the episode lasts (one key, the newest reading's text), and no longer once it has ended.
   {
-    const dir = await tmpDir(), w = world({ notifyFails: 2 }), pa = lane(w, dir);
-    await readings(w, pa, 4, Math.round(3.5 * GIB));
-    assert.equal(w.notices.length, 1, 'queued at the third try');
-    await readings(w, pa, 4, Math.round(3.5 * GIB));
-    assert.equal(w.notices.length, 1);
+    const dir = await tmpDir(), w = world(), pa = lane(w, dir);
+    await readings(w, pa, 2, Math.round(3.5 * GIB));
+    const first = pa.active();
+    assert.equal(first.length, 1);
+    await readings(w, pa, 1, Math.round(3.9 * GIB));
+    assert.deepEqual(pa.active().map(n => n.key), [first[0].key], 'the same episode, the same key');
+    assert.notEqual(pa.active()[0].body, first[0].body, 'the text follows the newest reading');
+    await readings(w, pa, 1, Math.round(0.5 * GIB));
+    assert.equal(pa.active().length, 1, 'one reading under the soft line does not end it');
+    await readings(w, pa, 1, Math.round(0.5 * GIB));
+    assert.deepEqual(pa.active(), [], 'two readings under the soft line end it');
   }
   // Configured lines are the lines.
   {
@@ -148,9 +158,9 @@ test('MUST-RED 2: no path restarts or shuts down the machine: nothing in the pac
     try { built = build(); } catch { continue; }
     if (Array.isArray(built)) assert.ok(!RESTART.test(built.join(' ')), name);
   }
-  // Dynamically: every path of the lane (under, soft, hard, escalation, unreadable, wrong shape, a failing queue, a companion
-  // restart, a machine restart, switched off) runs the pool reader and nothing else.
-  const dir = await tmpDir(), w = world({ notifyFails: 1 });
+  // Dynamically: every path of the lane (under, soft, hard, escalation, unreadable, wrong shape, a companion restart, a machine
+  // restart, switched off) runs the pool reader and nothing else.
+  const dir = await tmpDir(), w = world();
   let pa = lane(w, dir);
   await readings(w, pa, 6, i => Math.round((1 + i) * GIB));
   await readings(w, pa, 12, Math.round(5.8 * GIB));

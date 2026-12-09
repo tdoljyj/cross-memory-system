@@ -11,7 +11,6 @@ import { CompanionHeartbeat, FAILOVER_SILENCE_MINUTES, HANDOVER_MARKER, HEARTBEA
   readHeartbeatToken, serviceRunningFrom, supabaseHeartbeatTransport } from '../src/companion-heartbeat.mjs';
 import { companionHeartbeat, HEARTBEAT_LANE_EVERY_MS, lane, NotifiedStore, startCloudHeartbeat } from '../src/companion-main.mjs';
 import { JOB_HOST_REPORT_CONTRACT, Runner } from '../src/runner.mjs';
-import { NotifyQueue, queueNotify } from '../src/notify-queue.mjs';
 import { tempRoot } from './helpers.mjs';
 
 const MIN = 60_000;
@@ -342,7 +341,8 @@ test('诊断保存和换手通知待决时仍发送 HALTED、停机，并立即�
   await f.time.advance(2 * MIN);
   assert.equal(f.requests.length, afterRefused);
   assert.equal(f.hb.diagnostics.lastErrorKind, 'TOKEN_REFUSED');
-  assert.deepEqual([writes, notices, comments], [1, 1, 1]);
+  // The refused token no longer notifies on the node (Owner 12-10: the cloud reports a silent node).
+  assert.deepEqual([writes, notices, comments], [1, 0, 1]);
   assert.ok(!JSON.stringify(f.hb.diagnostics).includes(TOKEN));
   f.setToken(ROTATED_TOKEN);
   f.refuse(false);
@@ -477,30 +477,32 @@ test('no token installed: nothing runs; with one: every minute (ADR 0026), at on
   assert.equal(t.sent.length, 3);
 });
 
-test('three failures in a row, or a refused token, notify once per spell; a stale watchdog notifies once per tick', async () => {
+// Owner 12-10 (PLAN-notify-delivery-20261210 第三节): the heartbeat channel's own troubles raise nothing on the node; the cloud reports
+// a node it does not hear from as silent. The counts and the watchdog state are kept.
+test('failures, a refused token, a stale watchdog and no registration notify nothing on the node; the counts and states stay', async () => {
   const fail = { ok: false, tokenRefused: false, notRegistered: false, autoHandovers: [], watchdogTickAt: null, watchdogStale: null };
   const t = beat({ replies: [fail] });
   for (let i = 0; i < 4; i += 1) { await t.hb.step(); t.advance(NODE_HEARTBEAT_EVERY_MS); }
-  assert.deepEqual(t.notes.map(n => n.title), ['节点心跳发不出去'], 'once, at the third failure');
+  assert.deepEqual([t.notes, t.hb.failures], [[], 4]);
   const refused = beat({ replies: [{ ...fail, tokenRefused: true }] });
   await refused.hb.step();
   await nextTurn();
-  assert.match(refused.notes[0].body, /换一个心跳令牌/);
+  assert.deepEqual([refused.notes, refused.hb.failures], [[], 1]);
   const w = beat({ replies: [{ ok: true, tokenRefused: false, notRegistered: false, autoHandovers: [], watchdogTickAt: NOW - WATCHDOG_STALE_MS - 1, watchdogStale: null }] });
   assert.equal((await w.hb.step()).watchdogStale, true);
   w.advance(NODE_HEARTBEAT_EVERY_MS);
   await w.hb.step();
-  assert.deepEqual(w.notes.map(n => n.title), ['自动接班看门狗未运行']);
+  assert.deepEqual(w.notes, []);
   // the server's own stale flag wins; a watchdog that never ticked is stale too; an answer without one keeps what was known
   const never = beat({ replies: [{ ok: true, tokenRefused: false, notRegistered: false, autoHandovers: [], watchdogTickAt: null, watchdogStale: true }] });
   assert.equal((await never.hb.step()).watchdogStale, true);
   never.setReplies([{ ok: true, tokenRefused: false, notRegistered: false, autoHandovers: [], watchdogTickAt: null, watchdogStale: null }]);
   never.advance(NODE_HEARTBEAT_EVERY_MS);
   assert.equal((await never.hb.step()).watchdogStale, true, 'unknown: kept');
-  // not registered: its own notice, at once and once per spell, not the failure count
+  // not registered: no notice, not the failure count
   const unreg = beat({ replies: [{ ...fail, notRegistered: true }] });
   for (let i = 0; i < 4; i += 1) { assert.equal((await unreg.hb.step()).notRegistered, true); unreg.advance(NODE_HEARTBEAT_EVERY_MS); }
-  assert.deepEqual(unreg.notes.map(n => n.title), ['节点心跳未登记']);
+  assert.deepEqual(unreg.notes, []);
   assert.equal(unreg.hb.failures, 0);
 });
 
@@ -682,7 +684,7 @@ test('换手回执耗尽重试预算后可见，重启且回执停止重放后�
   assert.equal(comments.length, 1, '恢复后即使服务端不再重放，也补发一次');
   assert.ok(comments[0].startsWith(HANDOVER_MARKER(RECEIPT)));
   assert.equal(exhausted?.status, 'undelivered');
-  assert.deepEqual(notes, [`handover-undelivered:${RECEIPT}`]);
+  assert.deepEqual(notes, [], 'an undelivered comment notifies nothing on the node (Owner 12-10)');
 
   const requests = [];
   let posts = 0;
@@ -743,14 +745,12 @@ test('首个 POST 超时且评论迟到时，空的标记查询不会触发重�
   assert.equal((await f.readHandover()).status, 'delivered');
 });
 
-test('NotifyQueue 的 mkdir 待决五分钟时，生产心跳持续发送且告警只入队一次', async () => {
-  const reply = { ok: true, autoHandovers: [], watchdogTickAt: null, watchdogStale: true };
+test('服务端还不收心跳的五分钟里，生产心跳每分钟照发，节点上不出通知', async () => {
+  // Server not ready stays on the node (diagnostics SERVER_NOT_READY) and raises nothing; the cloud reports a node it does not hear
+  // (Owner 12-10; PLAN-d324c74e-alerts-remind-20261210 节点侧).
+  const reply = { ok: false, tokenRefused: false, notRegistered: false, serverNotReady: true, connectionOnly: false, autoHandovers: [], watchdogTickAt: null, watchdogStale: null };
   const t = beat({ replies: [reply] });
-  let release, wake, stopped = false, mkdirs = 0;
-  const pending = new Promise(resolve => { release = resolve; });
-  t.hb.notify = queueNotify(new NotifyQueue({ dir: '未使用的测试路径', fsImpl: {
-    mkdir: () => { mkdirs += 1; return pending; }, writeFile: async () => {}, readdir: async () => [],
-  } }));
+  let wake, stopped = false;
   const loop = lane({ runner: { busy: false }, work: () => t.hb.step(), everyMs: HEARTBEAT_LANE_EVERY_MS,
     sleep: () => stopped ? Promise.resolve() : new Promise(resolve => { wake = resolve; }), stop: () => stopped });
   try {
@@ -760,11 +760,11 @@ test('NotifyQueue 的 mkdir 待决五分钟时，生产心跳持续发送且告�
       wake?.();
       await nextTurn();
     }
-    assert.equal(mkdirs, 1);
-    assert.equal(t.sent.length, 6, '待决的 mkdir 期间每分钟发送一次');
+    assert.equal(t.sent.length, 6, '每分钟发送一次');
+    assert.deepEqual(t.notes, []);
+    assert.equal(t.hb.diagnostics.lastErrorKind, 'SERVER_NOT_READY');
   } finally {
     stopped = true;
-    release();
     wake?.();
     await loop;
   }
@@ -853,7 +853,7 @@ test('伴随诊断保留尝试时间、服务端确认和脱敏错误分类', as
 // Task 293a092a: before merge-train step 2b the CI command door answers admission_binding_required (role checked before any
 // action). That is no token refusal: its own notice, no failure count. A 400 work_claim_ci_command_invalid is a real failed beat
 // (from 2b on it is the heartbeat refusing the payload; review W2 MAJOR 1); 401/403 and the revoked/expired codes stay refusals.
-test('a server without the heartbeat action is its own notice, never "token refused", and counts no failure', async () => {
+test('a server without the heartbeat action raises no notice on the node, is never "token refused", and counts no failure', async () => {
   assert.equal(parseHeartbeatReply({ status: 'rejected', error_code: 'admission_binding_required' }).serverNotReady, true);
   assert.equal(parseHeartbeatReply({ status: 'rejected', error_code: 'admission_binding_required' }).tokenRefused, false);
   assert.equal(parseHeartbeatReply({ status: 'rejected', error_code: 'binding_not_authorized' }).tokenRefused, true);
@@ -865,28 +865,28 @@ test('a server without the heartbeat action is its own notice, never "token refu
   assert.equal((await tr(reply(401, { code: '42501', message: 'authorization_revoked_or_expired' }))({ payload: {} }, { token: TOKEN })).tokenRefused, true);
   const revoked = parseHeartbeatReply({ status: 'rejected', error_code: 'authorization_revoked_or_expired' });
   assert.deepEqual([revoked.serverNotReady, revoked.tokenRefused], [false, true]);
-  // 2b-shaped 400s count: the third one warns "发不出去"
+  // 2b-shaped 400s count as failures (no notice on the node: Owner 12-10)
   const bad = beat({ replies: [{ ok: false, tokenRefused: false, notRegistered: false, serverNotReady: false, connectionOnly: false, autoHandovers: [], watchdogTickAt: null, watchdogStale: null }] });
   for (let i = 0; i < 3; i += 1) { await bad.hb.step(); bad.advance(NODE_HEARTBEAT_EVERY_MS); }
   await nextTurn();
-  assert.deepEqual(bad.notes.map(n => n.title), ['节点心跳发不出去']);
+  assert.deepEqual([bad.notes, bad.hb.failures], [[], 3]);
   // a not-ready answer between real failures neither counts nor clears them
   const notReady = parseHeartbeatReply({ status: 'rejected', error_code: 'admission_binding_required' });
   const mix = beat({ replies: [invalid, notReady, invalid, notReady, invalid] });
   for (let i = 0; i < 5; i += 1) { await mix.hb.step(); mix.advance(NODE_HEARTBEAT_EVERY_MS); }
   await nextTurn();
-  assert.ok(mix.notes.some(n => n.title === '节点心跳发不出去'), 'three real failures warn even with not-ready answers between them');
+  assert.equal(mix.hb.failures, 3, 'three real failures count even with not-ready answers between them');
+  assert.ok(!mix.notes.some(n => n.title === '节点心跳发不出去'));
   const t = beat({ replies: [parseHeartbeatReply({ status: 'rejected', error_code: 'admission_binding_required' })] });
   for (let i = 0; i < 4; i += 1) { assert.equal((await t.hb.step()).serverNotReady, true); t.advance(NODE_HEARTBEAT_EVERY_MS); }
-  assert.deepEqual(t.notes.map(n => n.title), ['服务端还不收心跳'], 'one notice, no "发不出去" after three beats');
+  assert.deepEqual(t.notes, [], 'no notice on the node (Owner 12-10), no "发不出去" after three beats');
   assert.equal(t.hb.failures, 0);
-  assert.ok(!t.notes[0].body.includes('重新安装'));
 });
 
 // Step 2b: the heartbeat answer names the node's CI connection it was recorded on (node_binding_id) and whether it came through the
 // linked heartbeat connection (via_link); both optional. heartbeat_connection_only (should not happen for ci_node_heartbeat) is a
 // misconfiguration notice: not "token refused", no failure count.
-test('node_binding_id and via_link are read tolerantly; heartbeat_connection_only is its own notice, never "token refused"', async () => {
+test('node_binding_id and via_link are read tolerantly; heartbeat_connection_only is never "token refused" and counts no failure', async () => {
   const NODE = '0A1B2C3D-0000-4000-8000-0000000000AA';
   const r = parseHeartbeatReply({ status: 'ok', node_binding_id: NODE, via_link: true });
   assert.deepEqual([r.ok, r.nodeBindingId, r.viaLink], [true, NODE.toLowerCase(), true]);
@@ -900,9 +900,8 @@ test('node_binding_id and via_link are read tolerantly; heartbeat_connection_onl
   assert.equal(parseHeartbeatReply({ status: 'rejected', error_code: 'other' }).connectionOnly, false);
   const t = beat({ replies: [only] });
   for (let i = 0; i < 4; i += 1) { assert.equal((await t.hb.step()).connectionOnly, true); t.advance(NODE_HEARTBEAT_EVERY_MS); }
-  assert.deepEqual(t.notes.map(n => n.title), ['心跳连接配置有误'], 'one notice, no "发不出去" after three beats');
+  assert.deepEqual(t.notes, [], 'no notice on the node (Owner 12-10), no "发不出去" after three beats');
   assert.equal(t.hb.failures, 0);
-  assert.ok(t.notes[0].body.includes('/bindings/failover') && !t.notes[0].body.includes('重新安装'));
   const ok = beat({ replies: [parseHeartbeatReply({ status: 'ok', node_binding_id: NODE, via_link: true })] });
   const sent = await ok.hb.step();
   assert.deepEqual([sent.sent, sent.nodeBindingId, sent.viaLink, ok.hb.nodeBindingId, ok.hb.viaLink], [true, NODE.toLowerCase(), true, NODE.toLowerCase(), true]);
