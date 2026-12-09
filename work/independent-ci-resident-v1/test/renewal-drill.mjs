@@ -1,5 +1,5 @@
-// 在演练来宾收集的公开观测可离线核验。输入目录有八份 JSON，没有凭据：七份是来宾观测，network.json 由宿主写，内容只有演练
-// 在来宾里切断的主机名单（kit 的 server.blackholeHosts）。
+// 在演练来宾收集的公开观测可离线核验。输入目录有七份 JSON，没有凭据：六份是来宾观测，network.json 由宿主写，内容只有演练
+// 在来宾里切断的主机名单（kit 的 server.blackholeHosts）。控制器回执（renew-key-controller）已无写者，不在其列（任务 d81efffe）。
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,15 +27,15 @@ if (host===null) {
   console.log('{"result":"FAIL","code":"DRILL_GATEWAY_ROUTE_UNREADABLE"}');
   process.exitCode=1;
 } else try {
-  const [profile,system,resident,controller,companion,probe,record,network]=await Promise.all(
-    ['profile.json','system.json','resident.json','controller.json','companion.json','probe.json','record.json','network.json'].map(load));
+  const [profile,system,resident,companion,probe,record,network]=await Promise.all(
+    ['profile.json','system.json','resident.json','companion.json','probe.json','record.json','network.json'].map(load));
   const hosts=network?.blackholeHosts;
   if (!Array.isArray(hosts) || !hosts.every(h=>typeof h==='string')) throw new Error('演练名单无效');
   const now=nowArg===undefined ? Date.now() : Date.parse(nowArg);
   if (!Number.isFinite(now)) throw new Error('演练时刻无效');
   const validSid=s=>typeof s==='string' && /^S-1-5-21-(?:[0-9]+-){3}[0-9]+$/.test(s);
   const distinct=validSid(profile.controllerSid) && validSid(profile.ownerSid) && profile.ownerSid!==profile.controllerSid;
-  const checks=keyCheck(system,resident,controller,companion,profile,now);
+  const checks=keyCheck(system,resident,companion,profile,now);
   // 网关一项按演练是否切断了网关主机双向判定（FABLE-drill-r13-a8-m5-20261125.md 第 2 节），探针时间新鲜两种情况都要求：
   // 未切断：未登记来宾必须收到网关的 403 身份拒绝，证明 DNS、TLS、路由、限速绑定存在以及 SYSTEM 出站可达（gateway=true）。
   // 已切断：探针必须恰为 RENEW_GATEWAY_UNAVAILABLE（SYSTEM 已打开密钥签了名才会发送，SwapBroker.cs 先签名后发送），记为

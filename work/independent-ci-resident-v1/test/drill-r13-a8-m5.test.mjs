@@ -148,7 +148,7 @@ const routeHost = () => /const\s+string\s+Route\s*=\s*"https:\/\/([^/"]+)\//.exe
 // The moment the observations were taken and the checker's "now" five minutes later: constants handed to the checker as its optional
 // second argument (on the host path, appended to what Get-DrillM5Verdict hands Invoke-DrillNode), never this process's clock.
 const AT = '2026-11-25T00:00:00.000Z', NOW = '2026-11-25T00:05:00.000Z';
-// The eight files of an M5 directory as a first install leaves them (no connection record), the probe's code given; network: the host's
+// The seven files of an M5 directory as a first install leaves them (no connection record), the probe's code given; network: the host's
 // m5/network.json, or undefined for none.
 function m5Dir(name, code, network) {
   const dir = path.join(tmp, name); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
@@ -157,7 +157,6 @@ function m5Dir(name, code, network) {
   put('profile.json', PROFILE);
   put('system.json', { at, sid: 'S-1-5-18', provider: 'Microsoft Platform Crypto Provider', code: null });
   put('resident.json', row(serviceSid));
-  put('controller.json', row(PROFILE.controllerSid));
   put('companion.json', { ...row(PROFILE.ownerSid), 'ci-admission.token': 'DENIED', 'ci-admission.connection.json': 'ABSENT' });
   put('probe.json', { at, code, bindingId: null, expiresAt: null });
   put('record.json', { 'ci-admission.connection.json': 'ABSENT' });
@@ -199,6 +198,25 @@ test('M5 checker: the gateway host not cut off still requires the 403', () => {
   }
 });
 
+// Task d81efffe follow-up: nothing writes state\v2\receipts\renew-key-controller.json on a fresh node any more, so M5 must not read
+// controller.json at all: a directory without it, every other observation present and valid, passes on the rest.
+test('M5 checker: no controller.json in the directory, the other observations complete and valid, passes on the rest', () => {
+  const dir = path.join(tmp, 'm5-no-controller');
+  fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+  const at = AT, row = sid => ({ at, sid, tpm: 'DENIED', software: 'ABSENT' });
+  const put = (n, v) => fs.writeFileSync(path.join(dir, n), JSON.stringify(v));
+  put('profile.json', PROFILE);
+  put('system.json', { at, sid: 'S-1-5-18', provider: 'Microsoft Platform Crypto Provider', code: null });
+  put('resident.json', row(serviceSid));
+  put('companion.json', { ...row(PROFILE.ownerSid), 'ci-admission.token': 'DENIED', 'ci-admission.connection.json': 'ABSENT' });
+  put('probe.json', { at, code: 'RENEW_IDENTITY_REFUSED', bindingId: null, expiresAt: null });
+  put('record.json', { 'ci-admission.connection.json': 'ABSENT' });
+  put('network.json', { blackholeHosts: [] });
+  const r = check(dir);
+  assert.equal(r.result, 'PASS', JSON.stringify(r));
+  assert.equal(r.exit, 0);
+});
+
 test('M5 checker: no network.json, or a gateway Route it cannot read, fails', () => {
   const none = check(m5Dir('m5-no-network', 'RENEW_GATEWAY_UNAVAILABLE', undefined));
   assert.deepEqual({ result: none.result, code: none.code, exit: none.exit }, { result: 'FAIL', code: 'DRILL_EVIDENCE_UNAVAILABLE', exit: 1 });
@@ -234,7 +252,6 @@ function guestRoot(name, code) {
   put(path.join(res, 'record', 'acceptance.json'), { node: { ...PROFILE } });
   put(path.join(res, 'broker', 'renew-key.json'), { at, sid: 'S-1-5-18', provider: 'Microsoft Platform Crypto Provider', code: null });
   put(path.join(res, 'state', 'renew-key-resident.json'), row(serviceSid));
-  put(path.join(root, 'state', 'v2', 'receipts', 'renew-key-controller.json'), row(PROFILE.controllerSid));
   put(path.join(res, 'mailbox', 'responses', 'renew-key.json'), { ...row(PROFILE.ownerSid), 'ci-admission.token': 'DENIED', 'ci-admission.connection.json': 'ABSENT' });
   put(path.join(res, 'broker', 'renew-ci.json'), { at, code, bindingId: null, expiresAt: null });
   const runDir = path.join(tmp, name, 'run'); fs.mkdirSync(runDir, { recursive: true });
@@ -258,7 +275,7 @@ test('M5 on the host: network.json is the kit\'s list as given, and the verdict 
   const cut = hostM5('m5-host-cut', 'RENEW_GATEWAY_UNAVAILABLE', hosts);
   assert.deepEqual(cut.network, { blackholeHosts: hosts });
   assert.deepEqual(cut.missing, []);
-  assert.ok(cut.files.includes('network.json') && cut.files.length === 8, JSON.stringify(cut.files));
+  assert.ok(cut.files.includes('network.json') && cut.files.length === 7, JSON.stringify(cut.files));
   assert.deepEqual({ result: cut.result, gateway: cut.gateway }, { result: 'PASS', gateway: 'NOT_VERIFIED_GATEWAY_CUT_OFF' });
   const touched = hostM5('m5-host-cut-403', 'RENEW_IDENTITY_REFUSED', hosts);
   assert.deepEqual({ result: touched.result, gateway: touched.gateway }, { result: 'FAIL', gateway: false });

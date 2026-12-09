@@ -633,7 +633,7 @@ test('an emergency restore is written as it ended: restored or not, evidence tak
     for (const f of files) {
       if (f === 'm5' || f === 'm5-empty') fs.mkdirSync(path.join(dir, 'm5'), { recursive: true });
       if (f === 'steps') { for (const [n, t] of Object.entries(STEP_LOGS)) fs.writeFileSync(path.join(dir, n), t); continue; }
-      if (f === 'm5') for (const n of ['profile.json', 'system.json', 'resident.json', 'controller.json', 'companion.json', 'probe.json', 'record.json']) fs.writeFileSync(path.join(dir, 'm5', n), '{}');
+      if (f === 'm5') for (const n of ['profile.json', 'system.json', 'resident.json', 'companion.json', 'probe.json', 'record.json']) fs.writeFileSync(path.join(dir, 'm5', n), '{}');
       else if (f !== 'm5-empty') fs.writeFileSync(path.join(dir, f), '{}');
     }
     return ps(`Get-DrillGuardOutcome ${q(dir)}`);
