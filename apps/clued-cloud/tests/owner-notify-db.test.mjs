@@ -540,6 +540,148 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         language plpgsql as $stub$
         begin insert into clued_private.owner_notify_wake_calls_v1(url,body) values(url,body); return 1; end $stub$`);
     });
+
+    // 12 到 15：节点告警随心跳上云，并入同一条推送（任务 d324c74e；设计 D:/w/tmp/PLAN-notify-delivery-20261210.md 方案乙、
+    // 第二节测试 2；框架修订 27）。心跳载荷可选 alerts=[{kind,key,text,at}]；云端按 (节点, kind, key) 去重写告警行；
+    // 待通知并入未送达的告警行，送达照记 owner_notify_deliveries_v1；节点失联由云端按心跳沉默规则判，同一条推送发出。
+    const NODE_NAME = 'TURING 测试节点';
+    const nodeToken = hash();
+    const { nodeId } = await (async () => {
+      const project = uuid();
+      await admin.query('begin');
+      await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
+        values($1,$2,'Owner notify node fixture','owner notify node fixture',$3,2,true)`, [project, owner, `project:${project}`]);
+      await admin.query(`insert into clued_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
+        recognition_confidence,recognition_source,basis,disposition_hash)
+        values($1,$2,'recognized_project','Synthetic database fixture',1,'v2_explicit_create','{}',$3)`, [project, owner, sha('project')]);
+      await admin.query('commit');
+      const nodeBinding = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+        values($1,'synthetic','owner notify node',$2,array['context:read'],array['*']) returning id`, [owner, nodeToken])).rows[0].id;
+      const jwk = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
+      const row = (await admin.query(`insert into clued_private.ci_nodes_v1
+        (user_id,project_id,binding_id,name,profile,profile_sha256,identity_public_jwk,encryption_public_jwk,
+          identity_fingerprint,encryption_fingerprint,registration_digest,idempotency_key)
+        values($1,$2,$3,$4,'{}'::jsonb,$5,$6,$7,$8,$9,$10,$11) returning node_id`,
+      [owner, project, nodeBinding, NODE_NAME, sha('profile'), jwk(), jwk(), sha('identity'), sha('encryption'),
+        sha('registration'), uuid()])).rows[0];
+      return { nodeId: row.node_id };
+    })();
+    // 节点的 CI 连接发心跳（命令门 ci_node_heartbeat），与节点侧 heartbeatPayload 同一组键，外加可选 alerts。
+    const beat = (extra = {}) => value(anon, 'select public.clued_work_verify_v1($1,$2) v', [nodeToken,
+      { scope: 'global', action: 'ci_node_heartbeat', state: 'NORMAL', mode: 'ACTIVE', service_running: true,
+        snapshot_age_seconds: 5, ...extra }]);
+    const beatOk = async (extra) => { const result = await beat(extra); assert.equal(result.status, 'ok', JSON.stringify(result)); return result; };
+    // 待通知里不是确认请求的那些条目（前面用例留下的待确认请求照旧在里面）。
+    const dueAlerts = async () => {
+      const requestIds = new Set((await admin.query('select id::text from clued_private.owner_requests_v1')).rows.map((r) => r.id));
+      return (await due()).requests.filter((entry) => !requestIds.has(entry.request_id));
+    };
+    const silenceMinutes = await value(admin, "select (clued_private.ci_failover_rules_v1()->>'silence_minutes')::int v");
+    const hhmm = (iso) => new Date(Date.parse(iso) + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
+    const POOL = { kind: 'pool-alert', key: 'pool-alert:hard:20261210T010203000Z',
+      text: 'pool 超过硬线 5 GiB：现在 5.2 GiB，近一小时涨 0.4 GiB', at: '2026-12-10T01:02:03.000Z' };
+    let poolId;
+
+    await t.test('12. 带 alerts 的心跳收下；待通知返回这条告警，文字一次说清是哪台节点、什么事', async () => {
+      assert.deepEqual(await devicesOf(owner), 1, '前面留下的设备：笔记本');
+      const heard = await beatOk({ alerts: [POOL] });
+      assert.deepEqual(heard.node_ids, [nodeId]);
+      const alerts = await dueAlerts();
+      assert.equal(alerts.length, 1, JSON.stringify(alerts));
+      const [entry] = alerts;
+      poolId = entry.request_id;
+      assert.match(poolId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+      assert.deepEqual(Object.keys(entry).sort(), ['devices', 'notice', 'request_id']);
+      assert.deepEqual(entry.devices, [pushed(laptop)]);
+      // service worker 不改：标题读 what，正文逐行读 why/if_approved/if_ignored/expires_text，告警只用 what 与 expires_text。
+      assert.deepEqual(entry.notice, { what: `节点 ${NODE_NAME}：${POOL.text}`, expires_text: `节点报于北京时间 ${hhmm(POOL.at)}`,
+        kind: POOL.kind, node: NODE_NAME });
+      assert.equal(hhmm(POOL.at), '2026-12-10 09:02');
+      // 缺省、空数组都等于没有告警。
+      await beatOk();
+      await beatOk({ alerts: [] });
+      assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [poolId]);
+    });
+
+    await t.test('13. 写入送达记录后待通知为空；同 key 再报一次不再推', async () => {
+      assert.deepEqual(await report([{ request_id: poolId, ok: [LAPTOP], gone: [], error: null }]), { status: 'ok', recorded: 1 });
+      const row = (await admin.query(`select first_sent_at,devices,last_error from clued_private.owner_notify_deliveries_v1
+        where alert_id=$1`, [poolId])).rows[0];
+      assert.ok(row?.first_sent_at instanceof Date, JSON.stringify(row));
+      assert.deepEqual([row.devices, row.last_error], [1, null]);
+      assert.deepEqual(await dueAlerts(), [], '送达一次：不再待通知');
+      // 节点下一拍、下下拍还带着同一条：去重，不再推。
+      await beatOk({ alerts: [POOL] });
+      await beatOk({ alerts: [{ ...POOL, text: '同一件事换了说法', at: '2026-12-10T01:12:03.000Z' }] });
+      assert.deepEqual(await dueAlerts(), []);
+      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1
+        where node_id=$1 and kind=$2 and key=$3`, [nodeId, POOL.kind, POOL.key]), 1);
+      // 同 kind 另一个 key 是另一件事：推。同 key 不同 kind 也是。
+      const next = { ...POOL, key: 'pool-alert:hard:20261210T050000000Z', at: '2026-12-10T05:00:00Z' };
+      await beatOk({ alerts: [next, { ...POOL, kind: 'retention' }] });
+      const alerts = await dueAlerts();
+      assert.equal(alerts.length, 2, JSON.stringify(alerts));
+      assert.ok(!alerts.some((a) => a.request_id === poolId));
+      assert.deepEqual(alerts.map((a) => [a.notice.kind, a.notice.expires_text]).sort(),
+        [['pool-alert', '节点报于北京时间 2026-12-10 13:00'], ['retention', '节点报于北京时间 2026-12-10 09:02']]);
+      await report(alerts.map((a) => ({ request_id: a.request_id, ok: [LAPTOP], gone: [], error: null })));
+      assert.deepEqual(await dueAlerts(), []);
+    });
+
+    await t.test('14. 节点失联：云端按心跳沉默规则判，进待通知；同一段失联只推一次；回来了就不推', async () => {
+      const age = async (interval) => (await admin.query(`update clued_private.ci_node_liveness_v1
+        set last_heartbeat_at=clock_timestamp()-$2::interval,heartbeat_previous_at=null,steady_since=null,halted_since=null
+        where node_id=$1 returning last_heartbeat_at`,
+      [nodeId, interval])).rows[0].last_heartbeat_at;
+      // 还没过沉默线：不推。
+      await age(`${silenceMinutes - 1} minutes`);
+      assert.deepEqual(await dueAlerts(), []);
+      // 过了沉默线：推一条，说清是哪台、多久没心跳、最后一次在北京时间几点。
+      const last = await age(`${silenceMinutes + 1} minutes`);
+      let alerts = await dueAlerts();
+      assert.equal(alerts.length, 1, JSON.stringify(alerts));
+      const silentId = alerts[0].request_id;
+      assert.deepEqual(alerts[0].devices, [pushed(laptop)]);
+      assert.deepEqual(alerts[0].notice, { what: `节点 ${NODE_NAME} 失联：超过 ${silenceMinutes} 分钟没收到心跳`,
+        expires_text: `最后一次心跳：北京时间 ${hhmm(last.toISOString())}`, kind: 'node-silent', node: NODE_NAME });
+      // 每一拍都算一次：同一段失联还是那一条。
+      assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [silentId]);
+      await report([{ request_id: silentId, ok: [LAPTOP], gone: [], error: null }]);
+      assert.deepEqual(await dueAlerts(), [], '送达一次，同一段失联不再推');
+      // 回来又失联：另一段，再推一次。
+      await beatOk();
+      await age(`${silenceMinutes + 2} minutes`);
+      alerts = await dueAlerts();
+      assert.equal(alerts.length, 1, JSON.stringify(alerts));
+      assert.notEqual(alerts[0].request_id, silentId);
+      // 还没送达就回来了：不再推。
+      await beatOk();
+      assert.deepEqual(await dueAlerts(), []);
+      // 早已过了节点在线窗口（规则里的 source_window_hours）的沉默不再推，退役的节点不推。
+      const windowHours = await value(admin, "select (clued_private.ci_failover_rules_v1()->>'source_window_hours')::int v");
+      await age(`${windowHours + 1} hours`);
+      assert.deepEqual(await dueAlerts(), []);
+      await beatOk();
+    });
+
+    await t.test('15. 坏 alerts 被拒（未知键照旧拒）；失联只由云端判；告警表只给库内函数', async () => {
+      const good = { ...POOL, key: 'pool-alert:soft:x' };
+      const { kind: _kind, ...noKind } = good;
+      for (const alerts of [null, {}, 'x', 1, [1], [null], [[]], [noKind], [{ ...good, extra: 1 }], [{ ...good, kind: '' }],
+        [{ ...good, key: '' }], [{ ...good, text: '' }], [{ ...good, kind: 1 }], [{ ...good, text: null }],
+        [{ ...good, at: 'yesterday' }], [{ ...good, at: '2026-12-10' }], [{ ...good, at: 1765328523000 }],
+        [{ ...good, kind: 'node-silent' }], [good, { ...good, at: 'x' }]]) {
+        await fails(beat({ alerts }), '22023', /ci_node_alerts_invalid/);
+      }
+      await fails(beat({ alert: [good] }), '22023', /work_claim_ci_command_invalid/);
+      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1
+        where node_id=$1 and key=$2`, [nodeId, good.key]), 0, '一条坏的，整拍不落');
+      for (const role of ['anon', 'authenticated', 'service_role', GATEWAY_ROLE]) {
+        assert.equal(await value(admin, "select has_table_privilege($1,'clued_private.owner_node_alerts_v1','SELECT,INSERT,UPDATE,DELETE') v",
+          [role]), false, role);
+      }
+      await assertGatewayCloseoutBoundary(admin);
+    });
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);
