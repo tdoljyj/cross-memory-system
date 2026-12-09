@@ -3117,9 +3117,9 @@ function Write-DrillWatchdogOutcome([string]$Signal, [string]$Why, $Stopped) {
 }
 
 # What of the run's evidence the run directory holds after an emergency restore: none, all or part of it, from the files really there
-# (Codex review of c1497e0a1, medium 3). M5 counts when its seven observations are there (a directory made before any was read is not
+# (Codex review of c1497e0a1, medium 3). M5 counts when its six observations are there (a directory made before any was read is not
 # evidence; some of them is part of it); the stage logs taken back are listed, and any of them is evidence too.
-$script:DrillM5Names = @('profile.json', 'system.json', 'resident.json', 'controller.json', 'companion.json', 'probe.json', 'record.json')
+$script:DrillM5Names = @('profile.json', 'system.json', 'resident.json', 'companion.json', 'probe.json', 'record.json')
 function Get-DrillAbortEvidence([string]$RunDir) {
   $expected = @('first-install.log', 'stage-evidence.json', 'read-after-install.json', 'read-after-reboot.json', 'm5')
   $m5 = @($script:DrillM5Names | Where-Object { Test-Path -LiteralPath (Join-Path (Join-Path $RunDir 'm5') $_) -PathType Leaf })
@@ -3348,7 +3348,6 @@ $script:GuestM5Files = {
     'profile.json' = $null
     'system.json' = (Join-Path $Root 'broker\renew-key.json')
     'resident.json' = (Join-Path $Root 'state\renew-key-resident.json')
-    'controller.json' = (Join-Path (Split-Path -Parent $Root) 'state\v2\receipts\renew-key-controller.json')
     'companion.json' = (Join-Path $Root 'mailbox\responses\renew-key.json')
     'probe.json' = $null
   }
