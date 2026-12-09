@@ -69,7 +69,7 @@ export async function openRequest({ runGh, sleep, now, signal, repository, versi
   try {
     opened = await dispatchReleaseRun({ runGh, sleep, now, signal, repository, workflow: RELEASE_WORKFLOW, key: key ?? randomUUID(),
       // 门这一侧不在同一次调用里重派：派出结果不明时先读门，门没开就由下一次运行按槽位里的键重派（§4.2；任务 ff0d17f6）。
-      requireUrl: false, attempts: 1,
+      requireUrl: false,
       fields: ['-f', `mode=${OPEN_MODE}`, '-f', `fleet_version=${version}`, '-f', `fleet_request_sha256=${requestSha256}`] });
   } catch (error) {
     if (error?.message !== 'FLEET_DELIVERY_WORKFLOW_UNAVAILABLE') throw error;
@@ -81,9 +81,9 @@ export async function openRequest({ runGh, sleep, now, signal, repository, versi
 
 // Only an exact first-attempt result can authorize another dispatch. A
 // missing run, an unreadable answer or a manual rerun keeps the outcome unknown.
-export function openRunFailed({ runGh, repository, runId }) {
+export async function openRunFailed({ runGh, repository, runId }) {
   check(REPO.test(repository) && OPEN_RUN_ID.test(runId), 'ACCEPT_DOOR_RUN_REFUSED');
-  const result = runGh(['api', 'repos/' + repository + '/actions/runs/' + runId, '--hostname', 'github.com']);
+  const result = await runGh(['api', 'repos/' + repository + '/actions/runs/' + runId, '--hostname', 'github.com']);
   if (result?.status !== 0) return false;
   let run;
   try { run = JSON.parse(result.stdout); } catch { return false; }

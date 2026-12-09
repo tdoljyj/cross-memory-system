@@ -930,8 +930,11 @@ test('prepare after a release that stopped after the tar: the Release\'s tar is 
   const w = await prepWorld(t, { released: false });
   await seedRelease(w, { only: [`${TAG}.tar`] });
   assert.equal((await w.prep()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
-  const tarDownloads = (await w.calls()).filter(c => c.args[1] === 'download' && c.args[c.args.indexOf('--pattern') + 1] === `${TAG}.tar`);
-  assert.equal(tarDownloads.length, 1);
+  // the tar is read back by its own byte range (gh api .../releases/assets/<id>), never as a whole `release download`
+  const tarAsset = (await w.assets()).find(a => a.name === `${TAG}.tar`);
+  assert.ok(tarAsset?.id, 'the Release view names the tar asset by id');
+  const tarReads = (await w.calls()).filter(c => c.args[0] === 'api' && String(c.args[1] ?? '').endsWith(`/releases/assets/${tarAsset.id}`));
+  assert.equal(tarReads.length, 1, 'the Release\'s tar is read once, from the bytes it already holds');
 });
 
 // REVIEW H3: no row of this version in the index yet (a candidate before its Release): the previous version's image is found
@@ -944,7 +947,11 @@ test('prepare with no row of this version yet takes the previous version\'s imag
     { name: `role-image-${IMAGE}.tar.gz`, size: img.length, sha256: sha(img), b64: img.toString('base64') },
     { name: `${PTAG}.first-install.SHA256SUMS`, size: sumsText.length, sha256: sha(Buffer.from(sumsText)), b64: b64Of(sumsText), text: sumsText }] } }));
   assert.equal((await w.prep({ images: [] })).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
-  assert.ok((await w.calls()).some(c => c.args[1] === 'download' && c.args[2] === PTAG && c.args.includes(`role-image-${IMAGE}.tar.gz`)), 'taken from the previous Release');
+  // the previous Release's image is read by its own byte range (gh api .../releases/assets/<id>): the byte-range read names the asset by id
+  const prevImage = JSON.parse(await fs.readFile(w.state, 'utf8')).other[PTAG].find(a => a.name === `role-image-${IMAGE}.tar.gz`);
+  assert.ok(prevImage?.id, 'the previous Release\'s view names the image asset by id');
+  assert.ok((await w.calls()).some(c => c.args[0] === 'api' && String(c.args[1] ?? '').endsWith(`/releases/assets/${prevImage.id}`)),
+    'taken from the previous Release');
   assert.equal((await w.assets()).find(a => a.name === `role-image-${IMAGE}.tar.gz`)?.sha256, sha(img), 'and put on this one');
 });
 

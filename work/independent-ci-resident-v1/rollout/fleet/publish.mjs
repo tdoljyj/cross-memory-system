@@ -107,7 +107,7 @@ import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImag
 import { deliverySubject } from './delivery-preflight.mjs';
 import { verifyDeliveryTree } from './delivery-reader.mjs';
 import { deliveryWorkflowClient } from './delivery-workflow.mjs';
-import { findRunByKey, GH_MAX_ATTEMPTS, isDispatchKey, refusedNow } from './gh-retry.mjs';
+import { findRunByKey, isDispatchKey, refusedNow, runRetried } from './gh-retry.mjs';
 import { RESIDENT } from './facts.mjs';
 import { DEFAULT_ROOT, readArchive, readKit, sourceHashOf, validateAcceptance } from './install.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from './release-migration-workflow.mjs';
@@ -208,7 +208,7 @@ export async function reservePackageGeneration(tags, source, verifyMain, { relea
       return { already: true };
     }
     check(claim.version === nextCounted && !stamped, 'PUBLISH_GENERATION_CONFLICT', claim.release_tag);
-    verifyMain?.();
+    await verifyMain?.();
     check(await tags.create(claim), 'PUBLISH_GENERATION_CONFLICT', claim.release_tag);
     check(sameClaim(await tags.read(claim.release_tag), claim), 'PUBLISH_GENERATION_READBACK_REFUSED', claim.release_tag);
     return { already: false };
@@ -220,7 +220,7 @@ export async function reservePackageGeneration(tags, source, verifyMain, { relea
     return { already: true };
   }
   check(compareGeneration(claim.version, newest) > 0, 'PUBLISH_GENERATION_CONFLICT', { version: claim.version, newest });
-  verifyMain?.();
+  await verifyMain?.();
   check(await tags.create(claim), 'PUBLISH_GENERATION_CONFLICT', claim.release_tag);
   check(sameClaim(await tags.read(claim.release_tag), claim), 'PUBLISH_GENERATION_READBACK_REFUSED', claim.release_tag);
   const after = (await packageInventory(tags)).versions.at(-1);
@@ -240,45 +240,54 @@ export async function transportBaseOf(tags, version, isAccepted) {
 function githubGenerationTags(ghCommand, repo) {
   const gitRef = name => `refs/tags/${name}`;
   const api = `repos/${repo}/git`;
-  const get = args => {
-    const r = gh(ghCommand, ['api', ...args], 120_000);
+  // every read and every write of a generation tag goes through the one executor (§3.1); a 404 (no such ref) is an answer, not a failure
+  const get = async (args, step) => {
+    const r = await gh(ghCommand, ['api', ...args], 120_000, { step });
     if (r.status !== 0) return null;
     try { return JSON.parse(r.stdout); } catch { return null; }
   };
+  const read = async name => {
+    const ref = await get([`${api}/ref/tags/${name}`], 'generation-ref');
+    if (ref?.ref !== gitRef(name) || ref.object?.type !== 'tag' || !HEX40.test(ref.object.sha ?? '')) return null;
+    const tag = await get([`${api}/tags/${ref.object.sha}`], 'generation-tag');
+    if (tag?.sha !== ref.object.sha || tag.tag !== name || tag.object?.type !== 'commit') return null;
+    try {
+      const claim = JSON.parse(tag.message);
+      return tag.object.sha === claim.commit ? claim : null;
+    } catch { return null; }
+  };
+  const list = async () => {
+    // Git's ref advertisement is a single inventory, unaffected by Release pagination or draft visibility.
+    const r = await runRetried({ command: ['git'], args: ['ls-remote', '--tags', `https://github.com/${repo}.git`, gitRef(BASELINE_TAG), `${gitRef(TAG_PREFIX)}*`],
+      timeout: 120_000, step: 'inventory',
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, sleep: ghCommand?.retry?.sleep ?? null, random: ghCommand?.retry?.random ?? Math.random });
+    check(r.status === 0 && !r.error, 'PUBLISH_GENERATION_INVENTORY_REFUSED');
+    const refs = new Map();
+    for (const line of String(r.stdout ?? '').split(/\r?\n/).filter(Boolean)) {
+      const m = /^([0-9a-f]{40})\trefs\/tags\/(fleet-node-[A-Za-z0-9._+-]+)(\^\{\})?$/.exec(line);
+      const name = m && m[2] + (m[3] ?? '');
+      check(m && !refs.has(name), 'PUBLISH_GENERATION_INVENTORY_REFUSED');
+      refs.set(name, m[1]);
+    }
+    check(refs.has(BASELINE_TAG) && (refs.get(`${BASELINE_TAG}^{}`) ?? refs.get(BASELINE_TAG)) === BASELINE_COMMIT,
+      'PUBLISH_GENERATION_INVENTORY_REFUSED', BASELINE_TAG);
+    return [...refs.keys()].filter(n => !n.endsWith('^{}'));
+  };
   return {
-    list() {
-      // Git's ref advertisement is a single inventory, unaffected by Release pagination or draft visibility.
-      const r = spawnSync('git', ['ls-remote', '--tags', `https://github.com/${repo}.git`, gitRef(BASELINE_TAG), `${gitRef(TAG_PREFIX)}*`],
-        { encoding: 'utf8', windowsHide: true, timeout: 120_000, maxBuffer: Infinity, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
-      check(r.status === 0 && !r.error, 'PUBLISH_GENERATION_INVENTORY_REFUSED');
-      const refs = new Map();
-      for (const line of r.stdout.split(/\r?\n/).filter(Boolean)) {
-        const m = /^([0-9a-f]{40})\trefs\/tags\/(fleet-node-[A-Za-z0-9._+-]+)(\^\{\})?$/.exec(line);
-        const name = m && m[2] + (m[3] ?? '');
-        check(m && !refs.has(name), 'PUBLISH_GENERATION_INVENTORY_REFUSED');
-        refs.set(name, m[1]);
-      }
-      check(refs.has(BASELINE_TAG) && (refs.get(`${BASELINE_TAG}^{}`) ?? refs.get(BASELINE_TAG)) === BASELINE_COMMIT,
-        'PUBLISH_GENERATION_INVENTORY_REFUSED', BASELINE_TAG);
-      return [...refs.keys()].filter(n => !n.endsWith('^{}'));
-    },
-    read(name) {
-      const ref = get([`${api}/ref/tags/${name}`]);
-      if (ref?.ref !== gitRef(name) || ref.object?.type !== 'tag' || !HEX40.test(ref.object.sha ?? '')) return null;
-      const tag = get([`${api}/tags/${ref.object.sha}`]);
-      if (tag?.sha !== ref.object.sha || tag.tag !== name || tag.object?.type !== 'commit') return null;
-      try {
-        const claim = JSON.parse(tag.message);
-        return tag.object.sha === claim.commit ? claim : null;
-      } catch { return null; }
-    },
-    create(claim) {
-      const tag = get(['-X', 'POST', `${api}/tags`, '-f', `tag=${claim.release_tag}`, '-f', `message=${JSON.stringify(claim)}`,
-        '-f', `object=${claim.commit}`, '-f', 'type=commit']);
+    list,
+    read,
+    async create(claim) {
+      // POST git/tags 重发无副作用，直接重试（§3.2）
+      const tag = await get(['-X', 'POST', `${api}/tags`, '-f', `tag=${claim.release_tag}`, '-f', `message=${JSON.stringify(claim)}`,
+        '-f', `object=${claim.commit}`, '-f', 'type=commit'], 'generation-tag-object');
       check(HEX40.test(tag?.sha ?? ''), 'PUBLISH_GENERATION_TAG_OBJECT_FAILED', claim.release_tag);
-      // POST is create-only. Never move, remove or retry the ref on an ambiguous answer.
-      const ref = get(['-X', 'POST', `${api}/refs`, '-f', `ref=${gitRef(claim.release_tag)}`, '-f', `sha=${tag.sha}`]);
-      return ref?.ref === gitRef(claim.release_tag) && ref.object?.sha === tag.sha && ref.object?.type === 'tag';
+      // 不 move、不 remove；结果不明先读回，再 create-only（§3.2）。同一 claim 算成功，不同就是 CONFLICT。
+      const existing = await read(claim.release_tag);
+      if (existing !== null) return sameClaim(existing, claim);
+      const ref = await get(['-X', 'POST', `${api}/refs`, '-f', `ref=${gitRef(claim.release_tag)}`, '-f', `sha=${tag.sha}`], 'generation-ref-create');
+      if (ref?.ref === gitRef(claim.release_tag) && ref.object?.sha === tag.sha && ref.object?.type === 'tag') return true;
+      // 已存在（422）：读回，同一 claim 也算这次创建成功
+      return sameClaim(await read(claim.release_tag), claim);
     },
   };
 }
@@ -323,60 +332,24 @@ export async function stageNodeEntry({ release, tarBytes, sums }, stage) {
   return { sums: { name: 'SHA256SUMS', file: path.join(stage, 'SHA256SUMS') }, entry: out };
 }
 
-function gh(ghCommand, args, timeout, release = false) {
-  if (typeof ghCommand === 'function') return release ? ghCommand(args, timeout, release) : ghCommand(args);
-  const env = { ...process.env };
-  for (const k of TOKEN_ENV) delete env[k];
-  const [cmd, ...pre] = ghCommand;
-  const r = spawnSync(cmd, [...pre, ...args], { env, maxBuffer: 1 << 24, windowsHide: true, timeout, killSignal: 'SIGKILL' });
-  const timedOut = r.error?.code === 'ETIMEDOUT';
-  if (timedOut && !release) fail('FLEET_ACCEPTANCE_DEADLINE', 'GitHub command timed out');
-  const stderr = String(timedOut ? 'GitHub command timed out' : r.stderr ?? r.error ?? '').trim();
-  const retryDelay = release && (timedOut || !r.error) ? releaseRetryDelay(stderr) : 0;
-  return { status: r.status, stdout: String(r.stdout ?? ''), stdoutBytes: r.stdout ?? Buffer.alloc(0),
-    stderr: stderr.slice(-300), ...(release ? { retryDelay } : {}) };
-}
-
-const RELEASE_MAX_ATTEMPTS = GH_MAX_ATTEMPTS;
-
-function releaseRetryDelay(stderr) {
-  const status = Number(stderr?.match(/\b(?:HTTP(?:\/[\d.]+)?\s+|status(?: code)?[ :=]+)([1-5]\d{2})\b/i)?.[1]
-    ?? stderr?.match(/\b(5\d{2}) (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Time-?out)\b/i)?.[1]);
-  const throttled = /\bsecondary rate limits?\b/i.test(stderr);
-  if (/\balready_exists\b|\brelease not found\b/i.test(stderr)) return 0;
-  if (status >= 500) return 250;
-  if (throttled && (Number.isNaN(status) || status === 403 || status === 429)) return 60_000;
-  if (status >= 400) return 0;
-  return /\b(?:EOF|ECONNRESET|ETIMEDOUT|connection reset|connection was forcibly closed|timed out|time[ -]?out|TLS:?\s+handshake)\b/i.test(stderr) ? 250 : 0;
-}
-
-function releaseBudget(ghCommand) {
-  const limits = ghCommand.releaseLimits;
-  return {
-    remaining: () => Math.floor(limits?.remaining() ?? Infinity),
-    sleep: limits?.sleep ?? sleepFor,
-  };
-}
-
-async function retryReleaseGh(ghCommand, call, budget, reconcile) {
-  const exhausted = { status: null, stderr: 'GitHub command timed out', retryDelay: 0 };
-  const run = args => {
-    const remaining = budget.remaining();
-    return remaining > 0 ? gh(ghCommand, args, remaining === Infinity ? undefined : remaining, true) : exhausted;
-  };
-  let result = exhausted;
-  for (let attempt = 0; attempt < RELEASE_MAX_ATTEMPTS; attempt++) {
-    if (budget.remaining() < 1) break;
-    result = await call(run);
-    if (result.status === 0) return result;
-    const delay = (result.retryDelay ?? releaseRetryDelay(result.stderr)) * 2 ** attempt;
-    if (!delay) return result;
-    const last = attempt + 1 === RELEASE_MAX_ATTEMPTS;
-    if ((last && !reconcile) || delay >= budget.remaining()) return result;
-    await budget.sleep(delay);
-    if (reconcile && budget.remaining() > 0 && await reconcile()) return { status: 0 };
-  }
-  return result;
+// gh's own environment: a token variable is never passed on (credentials come only from gh's own login).
+const ghEnv = () => { const env = { ...process.env }; for (const k of TOKEN_ENV) delete env[k]; return env; };
+// Every gh call goes through the one executor (gh-retry.mjs runRetried, PLAN-9a53e7c8 §3.1): a test's in-process command is called
+// as it is, gh is spawned otherwise (stdout as a Buffer), and the classification, the waits (1 s x2, no single wait over 64 s,
+// 600 s of accumulated waiting, full jitter) and the one stderr line per failed attempt are the executor's. A caller's deadline is
+// releaseLimits.remaining() (seal, preflight); a test's fake waits are `retry` ({ sleep, random }).
+function gh(ghCommand, args, timeout, options = {}) {
+  const limits = ghCommand?.releaseLimits;
+  const retry = ghCommand?.retry ?? {};
+  return runRetried({
+    args,
+    timeout,
+    ...(typeof ghCommand === 'function' ? { run: ghCommand } : { command: ghCommand, env: ghEnv() }),
+    sleep: retry.sleep ?? limits?.sleep ?? null,
+    random: retry.random ?? Math.random,
+    ...(limits ? { remaining: () => Math.floor(limits.remaining()) } : {}),
+    ...options,
+  });
 }
 
 // ---- the index: a markdown table of seven columns; its own line ending is kept; an older (five- or six-column) table is completed ----
@@ -404,18 +377,18 @@ async function writeIndex(index, lines, eol) {
   await writeAtomic(index, Buffer.from(lines.join(eol) + eol));
 }
 
-// The Release of a tag, or null when GitHub has none (gh says "release not found"); any other failure stays a failure (a dropped connection
-// is not a missing Release).
-async function viewReleaseOrNull(ghCommand, repo, tag, budget = releaseBudget(ghCommand)) {
-  const viewed = await retryReleaseGh(ghCommand, run => run(['release', 'view', tag, '--repo', repo, '--json', 'url,tagName,assets']), budget);
+// The Release of a tag, or null when GitHub has none (gh says "release not found"); any other failure stays a failure (a dropped
+// connection is not a missing Release: runRetried asks again until its budget is spent).
+async function viewReleaseOrNull(ghCommand, repo, tag) {
+  const viewed = await gh(ghCommand, ['release', 'view', tag, '--repo', repo, '--json', 'url,tagName,assets'], undefined, { step: 'release-view' });
   if (viewed.status !== 0 && /release not found/i.test(viewed.stderr)) return null;
   check(viewed.status === 0, 'PUBLISH_GH_RELEASE_VIEW_FAILED', viewed.stderr);
   const v = JSON.parse(viewed.stdout);
   check(v.tagName === tag && typeof v.url === 'string' && /^https:\/\//.test(v.url), 'PUBLISH_RELEASE_NOT_AS_CREATED', { tagName: v.tagName });
   return { url: v.url, assets: Array.isArray(v.assets) ? v.assets : [] };
 }
-async function viewRelease(ghCommand, repo, tag, budget) {
-  const v = await viewReleaseOrNull(ghCommand, repo, tag, budget);
+async function viewRelease(ghCommand, repo, tag) {
+  const v = await viewReleaseOrNull(ghCommand, repo, tag);
   check(v !== null, 'PUBLISH_GH_RELEASE_VIEW_FAILED', 'release not found');
   return v;
 }
@@ -435,42 +408,51 @@ async function assetLap(fields, work) {
 }
 // One asset's sha256 on the Release (`asset`: its entry in a view of it): GitHub's digest when it reports one, else downloaded into `stage` and
 // hashed. { sha256, by: 'digest' | 'download' }.
-function releaseAssetSha({ ghCommand, repo, tag, name, asset, stage, budget }) {
+function releaseAssetSha({ ghCommand, repo, tag, name, asset, stage }) {
   return assetLap({ releaseAsset: name, step: 'read-back' }, async () => {
     const digest = assetDigest(asset);
     if (digest !== null) return { sha256: digest, by: 'digest' };
-    return { sha256: await fileSha(await downloadAsset(ghCommand, repo, tag, name, stage, budget)), by: 'download' };
+    return { sha256: await fileSha(await downloadAsset(ghCommand, repo, tag, name, stage, assetDigest(asset))), by: 'download' };
   });
 }
 
-async function uploadReleaseAsset({ ghCommand, repo, tag, file, bytes, differentCode }) {
+// One asset up, never --clobber. An upload can reach GitHub before the connection fails, so before it is sent again the exact
+// asset is read back: GitHub's digest of the stored bytes when it reports one, else the asset is downloaded and hashed. An asset
+// GitHub still holds half-written (state other than "uploaded") is not published bytes: it is deleted and the bytes sent again
+// (PLAN-9a53e7c8 §3.2).
+async function uploadReleaseAsset({ ghCommand, repo, tag, file, bytes = null, differentCode }) {
   const name = path.basename(file);
-  const budget = releaseBudget(ghCommand);
+  const size = bytes ? bytes.length : (await fs.stat(file)).size;
+  const expected = bytes ? sha(bytes) : await fileSha(file);
   const reconcile = async () => {
-    const { assets } = await viewRelease(ghCommand, repo, tag, budget);
-    const asset = assets.find(x => x.name === name);
+    const asset = (await viewRelease(ghCommand, repo, tag)).assets.find(x => x.name === name);
     if (!asset) return false;
-    check(asset.size === bytes.length, differentCode, { asset: name, release: asset.size, this: bytes.length });
+    if (typeof asset.state === 'string' && asset.state !== 'uploaded') {
+      const apiUrl = asset.apiUrl ?? `repos/${repo}/releases/assets/${asset.id}`;
+      await gh(ghCommand, ['api', '-X', 'DELETE', apiUrl], undefined, { step: 'release-asset-delete' });
+      return false;
+    }
+    check(asset.size === size, differentCode, { asset: name, release: asset.size, this: size });
     const stage = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-upload-check-'));
     try {
-      const { sha256: there } = await releaseAssetSha({ ghCommand, repo, tag, name, asset, stage, budget });
-      const expected = sha(bytes);
+      const digest = assetDigest(asset);
+      const there = digest ?? await fileSha(await downloadAsset(ghCommand, repo, tag, name, stage, expected,
+        bytes => fail(differentCode, { asset: name, release: sha(bytes), this: expected })));
       check(there === expected, differentCode, { asset: name, release: there, this: expected });
       return true;
     } finally {
       await fs.rm(stage, { recursive: true, force: true });
     }
   };
-  // An upload can reach GitHub before the connection fails. Reconcile the exact asset before sending it again.
-  return assetLap({ releaseAsset: name, step: 'upload', bytes: bytes.length },
-    () => retryReleaseGh(ghCommand, run => run(['release', 'upload', tag, file, '--repo', repo]), budget, reconcile));
+  return assetLap({ releaseAsset: name, step: 'upload', bytes: size },
+    () => gh(ghCommand, ['release', 'upload', tag, file, '--repo', repo], undefined, { step: 'release-upload', reconcile }));
 }
 
 // The candidate's commit on GitHub (the Release's --target), asked before anything is written: a commit never pushed is refused here.
 // Only GitHub's own "no such commit" (HTTP 404, or 422 "No commit found for SHA") is a commit not on the remote; any other failure (a
 // dropped connection, a 5xx, an answer that is not the API's) is a lookup that failed, to be run again, not a sign the commit was never pushed.
-function checkCommitOnRemote(ghCommand, repo, commit) {
-  const r = gh(ghCommand, ['api', `repos/${repo}/commits/${commit}`]);
+async function checkCommitOnRemote(ghCommand, repo, commit) {
+  const r = await gh(ghCommand, ['api', `repos/${repo}/commits/${commit}`], undefined, { step: 'commit-lookup' });
   if (r.status !== 0 && /\(HTTP 404\)|No commit found for SHA/i.test(r.stderr ?? '')) fail('PREPARE_COMMIT_NOT_ON_REMOTE', { commit, exit: r.status, stderr: r.stderr });
   let got = null;
   try { got = r.status === 0 ? JSON.parse(r.stdout).sha : null; } catch { got = null; }
@@ -486,22 +468,34 @@ async function ensureRelease({ ghCommand, repo, index, s, assets, stage, verifyM
   const v = await viewReleaseOrNull(ghCommand, repo, tag);
   if (v === null) {
     check(at < 0, 'PREPARE_INDEX_ROW_WITHOUT_RELEASE', { version: s.version, note: 'the index names this version, GitHub has no Release of it: not this command\'s to guess' });
-    checkCommitOnRemote(ghCommand, repo, s.commit);
+    await checkCommitOnRemote(ghCommand, repo, s.commit);
     return publishAssets({ ghCommand, repo, index, idx, s, assets, verifyMain });
   }
   // a Release of this version is there: this build's (complete or not), or another build's, refused before anything goes up. Every asset it
   // holds is held to this build byte for byte (the same size is not the same build: a tar is 512-byte aligned); the tar is downloaded to
   // <stage>/<tar>, where step 5's checkRequestOnRelease finds it already held and does not download it again.
   const sizes = new Map(v.assets.map(x => [x.name, x.size]));
+  const byName = new Map(v.assets.map(x => [x.name, x]));
   const local = new Map();
   for (const a of assets) local.set(a.name, await fs.readFile(a.file));
+  const expectedOf = name => name === 'SHA256SUMS' ? sha(local.get('SHA256SUMS')) : name === tarName ? s.archive_sha256 : sha(local.get(name));
   const dl = path.join(stage, 'ensure');
   if (sizes.has('SHA256SUMS')) {
-    const there = await fs.readFile(await downloadAsset(ghCommand, repo, tag, 'SHA256SUMS', dl));
-    if (!there.equals(local.get('SHA256SUMS'))) {
-      const named = sumsOf(there.toString('utf8')).get(tarName) ?? null;
-      check(named === s.archive_sha256, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { build: s.archive_sha256, release: named });
-      fail('ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS', { note: 'the Release\'s SHA256SUMS is not this build\'s', release: sha(there), build: sha(local.get('SHA256SUMS')) });
+    // GitHub's digest of what it stores decides without a download; only a different one is read down to say what it names
+    const digest = assetDigest(byName.get('SHA256SUMS'));
+    if (digest !== null && digest === expectedOf('SHA256SUMS')) {
+      // the same bytes: nothing to read back
+    } else {
+      const there = await fs.readFile(await downloadAsset(ghCommand, repo, tag, 'SHA256SUMS', dl, expectedOf('SHA256SUMS'), bytes => {
+        const named = sumsOf(bytes.toString('utf8')).get(tarName) ?? null;
+        check(named === s.archive_sha256, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { build: s.archive_sha256, release: named });
+        fail('ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS', { note: 'the Release\'s SHA256SUMS is not this build\'s', release: sha(bytes), build: sha(local.get('SHA256SUMS')) });
+      }));
+      if (!there.equals(local.get('SHA256SUMS'))) {
+        const named = sumsOf(there.toString('utf8')).get(tarName) ?? null;
+        check(named === s.archive_sha256, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { build: s.archive_sha256, release: named });
+        fail('ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS', { note: 'the Release\'s SHA256SUMS is not this build\'s', release: sha(there), build: sha(local.get('SHA256SUMS')) });
+      }
     }
   }
   for (const [name, bytes] of local) {
@@ -509,25 +503,35 @@ async function ensureRelease({ ghCommand, repo, index, s, assets, stage, verifyM
       fail(name === tarName ? 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES' : 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS', { asset: name, release: sizes.get(name), build: bytes.length });
     }
   }
-  // release.json and the node-entry files first (small), the tar last
+  // release.json and the node-entry files first (small), the tar last; each held to this build by GitHub's digest when it reports
+  // one (PLAN-9a53e7c8 §3.3: a resume after a stop downloads neither the tar.gz nor the tar), else downloaded and compared
   for (const a of [...assets.filter(x => x.name !== tarName), ...assets.filter(x => x.name === tarName)]) {
     if (!sizes.has(a.name) || a.name === 'SHA256SUMS') continue;
+    const want = expectedOf(a.name);
+    const digest = assetDigest(byName.get(a.name));
+    if (digest !== null) {
+      check(digest === want, a.name === tarName ? 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES' : 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS',
+        { asset: a.name, release: digest, build: want });
+      continue;
+    }
     if (a.name === tarName) {
       const tarFile = path.join(stage, tarName);
       await fs.rm(tarFile, { force: true });
-      await fs.rename(await downloadAsset(ghCommand, repo, tag, tarName, dl), tarFile);
+      await fs.rename(await downloadAsset(ghCommand, repo, tag, tarName, dl, s.archive_sha256,
+        bytes => fail('ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { asset: tarName, release: sha(bytes), build: s.archive_sha256 })), tarFile);
       const got = sha(await fs.readFile(tarFile));
       if (got !== s.archive_sha256) {
         await fs.rm(tarFile, { force: true });
         fail('ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { asset: tarName, release: got, build: s.archive_sha256 });
       }
     } else {
-      const there = await fs.readFile(await downloadAsset(ghCommand, repo, tag, a.name, dl));
+      const there = await fs.readFile(await downloadAsset(ghCommand, repo, tag, a.name, dl, want,
+        bytes => fail('ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS', { asset: a.name, release: sha(bytes), build: sha(local.get(a.name)) })));
       check(there.equals(local.get(a.name)), 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS', { asset: a.name, release: sha(there), build: sha(local.get(a.name)) });
     }
   }
   const missing = assets.filter(a => !sizes.has(a.name));
-  verifyMain?.();
+  await verifyMain?.();
   for (const a of missing) {
     const up = await uploadReleaseAsset({ ghCommand, repo, tag, file: a.file, bytes: local.get(a.name),
       differentCode: a.name === tarName ? 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES' : 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS' });
@@ -549,9 +553,19 @@ async function publishAssets({ ghCommand, repo, index, idx, s, assets, verifyMai
   const generation = packageGenerationOf(s.version);
   const label = generation === null ? s.release_tag : `通用节点包 ${packageTitleOf(s.version)} · ${s.built_at.slice(0, 10)}-${s.commit.slice(0, 8)}`;
   const target = generation === null ? ['--target', s.commit] : ['--verify-tag'];
-  verifyMain?.();
-  const created = gh(ghCommand, ['release', 'create', s.release_tag, ...assets.map(a => a.file), '--repo', repo, ...target, '--title', label, '--notes', notes]);
-  check(created.status === 0, 'PUBLISH_GH_RELEASE_CREATE_FAILED', created.stderr);
+  await verifyMain?.();
+  // 先建不带资产的 Release（PLAN-9a53e7c8 §3.2）：结果不明先读回，有 Release 就接着用它，绝不建第二次；资产随后逐个上传，从不 --clobber
+  const created = await gh(ghCommand, ['release', 'create', s.release_tag, '--repo', repo, ...target, '--title', label, '--notes', notes],
+    undefined, { step: 'release-create', reconcile: async () => (await viewReleaseOrNull(ghCommand, repo, s.release_tag)) !== null });
+  const createdBack = await viewReleaseOrNull(ghCommand, repo, s.release_tag);
+  check(createdBack !== null, 'PUBLISH_GH_RELEASE_CREATE_FAILED', created.stderr);
+  for (const a of assets) {
+    const size = (await fs.stat(a.file)).size;
+    if (createdBack.assets.some(x => x.name === a.name && x.size === size)) continue;
+    const up = await uploadReleaseAsset({ ghCommand, repo, tag: s.release_tag, file: a.file,
+      differentCode: a.name === `${s.release_tag}.tar` ? 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES' : 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS' });
+    check(up.status === 0, 'PUBLISH_GH_RELEASE_UPLOAD_FAILED', { asset: a.name, stderr: up.stderr });
+  }
   const v = await viewRelease(ghCommand, repo, s.release_tag);
   for (const a of assets) {
     const size = (await fs.stat(a.file)).size;
@@ -683,24 +697,54 @@ export async function attachAcceptance({ version, acceptance, repo = DEFAULT_REP
   return { status: 'FLEET_ACCEPTANCE_ATTACHED', tag, url: v.url, version, acceptedAt: a.acceptedAt, cluedDecision: a.cluedDecision, drill: c[6], already: again, indexLine: idx.lines[at] };
 }
 
-// One release asset, downloaded (read-only) into a new directory of its own under `stage`; its path. gh refuses a file of that name already
-// in --dir (2.97.0, without --clobber): every download gets an empty directory, so reading the same asset again (prepare before and after it
-// attaches the kit, two images reused from one earlier Release) never lands on an earlier copy (review r2).
-async function downloadAsset(ghCommand, repo, tag, name, stage, budget = releaseBudget(ghCommand)) {
-  await fs.mkdir(stage, { recursive: true });
-  let file;
-  const r = await retryReleaseGh(ghCommand, async run => {
-    const dir = await fs.mkdtemp(path.join(stage, 'dl-'));
+// One release asset, read back over the API by byte range (PLAN-9a53e7c8 §3.4): named by the apiUrl the Release view answers with
+// (an asset's `id` is a node id, not a number). The bytes land in <stage>/partial/<name>.<expected sha prefix>.part and stay there
+// across attempts and runs: a read that drops goes on from the bytes already held, and any new bytes clear the failing streak and
+// the accumulated waiting. The file is held to its sha256 at the end (the caller's expected hash, GitHub's digest, or none); a copy
+// that does not match is deleted and read once more from zero.
+async function downloadAsset(ghCommand, repo, tag, name, stage, expected = null, mismatch = 'PUBLISH_GH_RELEASE_DOWNLOAD_FAILED') {
+  const asset = (await viewRelease(ghCommand, repo, tag)).assets.find(x => x.name === name);
+  const apiUrl = typeof asset?.apiUrl === 'string' ? asset.apiUrl : null;
+  check(apiUrl !== null && /\/releases\/assets\/[0-9]+$/.test(apiUrl), 'PUBLISH_GH_RELEASE_DOWNLOAD_FAILED',
+    { asset: name, note: 'the Release view names no apiUrl for this asset' });
+  const want = expected ?? assetDigest(asset);
+  const partial = path.join(stage, 'partial');
+  await fs.mkdir(partial, { recursive: true });
+  const part = path.join(partial, `${name}.${(want ?? 'unknown').slice(0, 12)}.part`);
+  const onDisk = async () => { try { return (await fs.stat(part)).size; } catch (error) { if (error?.code !== 'ENOENT') throw error; return 0; } };
+  const releaseSize = Number(asset.size);
+  let held = await onDisk();
+  for (let round = 0; ; round++) {
+    const handle = await fs.open(part, 'a');
+    let result;
     try {
-      const result = run(['release', 'download', tag, '--repo', repo, '--pattern', name, '--dir', dir]);
-      if (result.status === 0) file = path.join(dir, name);
-      return result;
+      // the Range start is the bytes already held, re-read for every attempt: a read that drops goes on where it stopped
+      result = await gh(ghCommand, () => ['api', apiUrl, '-H', 'Accept: application/octet-stream', '-H', `Range: bytes=${held}-`], undefined,
+        { step: 'release-download', sink: async chunk => { await handle.write(chunk); held += chunk.length; },
+          progressed: () => held });
     } finally {
-      if (!file) await fs.rm(dir, { recursive: true, force: true });
+      await handle.close();
     }
-  }, budget);
-  check(r.status === 0, 'PUBLISH_GH_RELEASE_DOWNLOAD_FAILED', { asset: name, stderr: r.stderr });
-  return file;
+    check(result.status === 0, 'PUBLISH_GH_RELEASE_DOWNLOAD_FAILED', { asset: name, stderr: result.stderr });
+    const size = await onDisk();
+    if (Number.isFinite(releaseSize) && size !== releaseSize) {
+      // a body that ended before the asset's size with a zero exit: read again from the bytes that are there
+      check(round < 2, 'PUBLISH_GH_RELEASE_DOWNLOAD_FAILED', { asset: name, release: releaseSize, got: size });
+      held = size;
+      continue;
+    }
+    if (want === null) return part;
+    const got = await fileSha(part);
+    if (got === want) return part;
+    // 不符：删掉这段字节回零重下一次；仍不符就按调用方的原码判（PLAN-9a53e7c8 §3.4 末句“仍不符按原码判”）：调用方给的是
+    // 一个函数，就用它抛 main 上同一处字节不符时的码与 detail；给的是一个码，就抛那个码（下载失败）。
+    const bytes = round < 1 ? null : await fs.readFile(part);
+    await fs.rm(part, { force: true });
+    held = 0;
+    if (round < 1) continue;
+    if (typeof mismatch === 'function') mismatch(bytes, got);
+    fail(mismatch, { asset: name, expected: want });
+  }
 }
 const sumsOf = text => new Map(text.split('\n').filter(Boolean).map(l => { const i = l.indexOf('  '); return [l.slice(i + 2), l.slice(0, i)]; }));
 // What an acceptance of this version needs on the Release: the kit asset and first-install.SHA256SUMS naming the accepted hash for it, every
@@ -1254,7 +1298,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     // Before each write the commit must still be main's or one of its ancestors; main moving on is not a refusal (task 976a131c).
     const verifyMain = beforePublish && (() => checkCommitOnMain(ghCommand, repo, s.commit));
     if (numbered) {
-      if (!verifyMain) checkCommitOnMain(ghCommand, repo, s.commit);
+      if (!verifyMain) await checkCommitOnMain(ghCommand, repo, s.commit);
       if (guarded) {
         if (!beforePublish) await admitFleetRelease({ repository: repo, commit: s.commit, admit: deps.admitRelease });
         const { receipt, digests, materialAssets } = stagedCandidate;
@@ -1333,9 +1377,9 @@ async function drillCellOf(file, a, readFile) {
 // Only a package built from a commit already on main can be accepted (Fable renew-key ruling, supplement "one round exposes every error" (3)):
 // branch candidates may be built, released, prepared and drilled to probe; seal is where they stop. Asked of GitHub, not of a local clone that
 // may not have fetched: compare main...<commit> is "identical" or "behind" exactly when the commit is main's or one of its ancestors. An
-// answer that cannot be read refuses as well.
-function checkCommitOnMain(ghCommand, repo, commit, { exact = false } = {}) {
-  const r = gh(ghCommand, ['api', `repos/${repo}/compare/main...${commit}`]);
+// answer that cannot be read refuses as well, but only after runRetried has asked again for its whole budget (r3).
+async function checkCommitOnMain(ghCommand, repo, commit, { exact = false } = {}) {
+  const r = await gh(ghCommand, ['api', `repos/${repo}/compare/main...${commit}`], undefined, { step: 'compare-main' });
   let status = null;
   try { status = r.status === 0 ? JSON.parse(r.stdout).status : null; } catch { status = null; }
   check(typeof status === 'string' && ['identical', 'behind', 'ahead', 'diverged'].includes(status), 'SEAL_MAIN_UNREADABLE', { commit, exit: r.status, stderr: r.stderr });
@@ -1434,11 +1478,14 @@ export async function seal(options) {
     check(left > 0, 'FLEET_ACCEPTANCE_DEADLINE', 'the acceptance command ran out of time');
     return left;
   };
-  const boundedGh = limit => Object.assign((args, timeout, release) => {
-    const result = gh(ghCommand, args, Math.min(timeout ?? Infinity, remaining(limit)), release);
-    if (release) remaining(limit);
+  const boundedGh = limit => Object.assign(async (args, timeout) => {
+    const result = await gh(ghCommand, args, Math.min(timeout ?? Infinity, remaining(limit)),
+      { remaining: () => remaining(limit), sleep });
+    remaining(limit);
     return result;
-  }, { releaseLimits: { remaining: () => remaining(limit), sleep } });
+    // A test's fake waits (`ghCommand.retry`) stay the executor's injection through this wrapper too (PLAN-9a53e7c8 §3.1): without this the
+    // seal and preflight paths fall back to the caller's real sleep and a case that keeps failing would wait out the budget for real.
+  }, { releaseLimits: { remaining: () => remaining(limit), sleep }, ...(ghCommand?.retry ? { retry: ghCommand.retry } : {}) });
   const boundedRead = limit => async file => {
     const signal = AbortSignal.timeout(remaining(limit));
     try {
@@ -1477,7 +1524,7 @@ export async function seal(options) {
   const c = cells(idx.lines[at]);
   check(r.archive_sha256 === c[2] && r.commit === c[3], 'ACCEPTANCE_NOT_THIS_RELEASE');
   const preflightGh = boundedGh(preflightEnd);
-  checkCommitOnMain(preflightGh, repo, r.commit);
+  await checkCommitOnMain(preflightGh, repo, r.commit);
   if (packageGenerationOf(r.version) !== null) {
     const claim = claimOf({ ...r, release_tag: tag });
     const tags = deps.generationTags ?? githubGenerationTags(preflightGh, repo);
@@ -1582,10 +1629,10 @@ export async function seal(options) {
         const epoch = a.kind === 'expired' && UUID.test(status.request_id ?? '') ? status.request_id : a.kind;
         const subject = { repository: r.repository, version: r.version, requestSha256 };
         const { prior, next: marker } = stagedRelease ? await priorOpenAttempt(durable, subject, epoch, clock) : {};
-        const mayRetry = prior?.runId && openRunFailed({ runGh: preflightGh, repository: r.repository, runId: prior.runId });
+        const mayRetry = prior?.runId && await openRunFailed({ runGh: preflightGh, repository: r.repository, runId: prior.runId });
         // 派出结果不明（槽位有键、无运行号）：先按键查回（§4.2）。查到就认领这个运行号；查不到就当作没派出，允许重派。
         const claimed = stagedRelease && prior && !prior.runId && isDispatchKey(prior.key)
-          ? findRunByKey({ runGh: preflightGh, repository: r.repository, workflow: RELEASE_WORKFLOW, key: prior.key }) : null;
+          ? await findRunByKey({ runGh: preflightGh, repository: r.repository, workflow: RELEASE_WORKFLOW, key: prior.key }) : null;
         const unresolved = Boolean(stagedRelease && prior && !prior.runId && isDispatchKey(prior.key) && claimed === null);
         if (claimed && prior.dispatchId) {
           await writeAtomic(path.join(durable, prior.dispatchId + '.json'), JSON.stringify({ ...prior, runId: claimed }));
@@ -1688,7 +1735,7 @@ export async function seal(options) {
       let runId = dispatch.runId, key = dispatch.key, terminalFailure = false, reason = 'FLEET_CONFIRM_DISPATCH_UNRESOLVED';
       // marker 有键无运行号：派出结果不明。先按键查回（§4.2）；查到就认领，查不到就当作没派出，重新派——不再只能手删 marker。
       if (!dispatch.fresh && runId === undefined && isDispatchKey(key)) {
-        const claimed = findRunByKey({ runGh: preflightGh, repository: repo, workflow: RELEASE_WORKFLOW, key });
+        const claimed = await findRunByKey({ runGh: preflightGh, repository: repo, workflow: RELEASE_WORKFLOW, key });
         if (claimed) {
           runId = claimed;
           if (marker) await writeAtomic(marker, JSON.stringify({ at: dispatch.at, key, runId }));
@@ -1720,7 +1767,7 @@ export async function seal(options) {
       if (runId !== undefined) {
         try {
           const runCheckEnd = Math.min(sealEnd - 10_000, clock() + 10_000);
-          terminalFailure = openRunFailed({ runGh: boundedGh(runCheckEnd), repository: repo, runId });
+          terminalFailure = await openRunFailed({ runGh: boundedGh(runCheckEnd), repository: repo, runId });
         } catch (error) { reason = error?.code ?? error?.message; }
       }
       if (!stagedRelease) fail('FLEET_DELIVERY_SEAL_NOT_CONFIRMED', { ...details, reason });
@@ -1807,7 +1854,7 @@ function releaseRefusalOf({ rings, error }) {
 export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghCommand = ['gh'], deps = {}, requireDelivery = false, ...options }) {
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(HEX40.test(commit ?? ''), 'COMMIT_MUST_BE_40_LOWERCASE_HEX');
-  checkCommitOnMain(ghCommand, repo, commit, { exact: true });
+  await checkCommitOnMain(ghCommand, repo, commit, { exact: true });
   // The production reconcile (release admission, the preflight run, the migrations production lacks, all inside reconcileFleetRelease in
   // their order) depends only on the repository and this exact main commit: it starts here and runs beside the build and prepare's steps
   // 0-3, and prepare's step 4 joins it before any tag, Release or index write, as before (468e0afd A1). Either side failing waits for the
