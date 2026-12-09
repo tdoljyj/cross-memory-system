@@ -155,10 +155,16 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
   let attempt;
   // Every GitHub call of the reconcile goes through the one executor (publish.mjs's runGh, PLAN-9a53e7c8 §3.1): a read that drops
   // is asked again inside its budget, and only what is still unreadable after that is FLEET_RELEASE_GITHUB_UNREADABLE.
+  // 拒绝带上现场（任务 9a53e7c8）：命令前 3 段、退出码、stderr 末 300 字、执行器的 attempts 和 kind，不必重跑就能看出为何停。
   const call = async (args, code = 'FLEET_RELEASE_GITHUB_UNREADABLE') => {
+    const command = args.slice(0, 3).join(' ');
     let result;
-    try { result = await runGh(args, 30_000); } catch { insist(false, code); }
-    insist(result?.status === 0, code);
+    try { result = await runGh(args, 30_000); } catch (error) {
+      insist(false, code, { command, message: String(error?.message ?? error).slice(-300) });
+    }
+    insist(result?.status === 0, code, { command, exit: result?.status ?? null, stderr: String(result?.stderr ?? '').slice(-300),
+      ...(result?.attempts !== undefined ? { attempts: result.attempts } : {}),
+      ...(result?.classification?.kind ? { kind: result.classification.kind } : {}) });
     return result.stdout;
   };
   const json = async (args, code) => {
@@ -217,6 +223,15 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
       if (readyLeft !== null) readyLeft -= delay;
     }
   };
+  // 运行刚完成时 gh 可能还拿不到日志（log not found）：与 wait() 同一规则，读不到只当这一拍没读到，在就绪窗口内每 pollMs 重读，
+  // 窗口用完照旧抛；其他拒绝立即抛（任务 9a53e7c8，D:/w/tmp/DIAG-9a53e7c8-runlog-ready-20261209.md）。
+  const readLog = async id => {
+    for (let left = readinessMs; ; left -= pollMs) {
+      try { return await call(['run', 'view', String(id), '--repo', `github.com/${repository}`, '--attempt', '1', '--log']); }
+      catch (error) { if (error?.code !== 'FLEET_RELEASE_GITHUB_UNREADABLE' || left <= 0) throw error; }
+      await pause(Math.min(pollMs, left));
+    }
+  };
   // One log line, one result item; a line that is absent, duplicated or does not match this run is that item's own refusal.
   // A failed run still contributes both items (the plan's section 3.2: the run conclusion no longer gates reading the log).
   const itemOf = (log, label, id, valid) => {
@@ -231,7 +246,7 @@ export function fleetReleaseWorkflow({ repository, commit, runGh, pause = sleep,
   };
   const readResult = async (mode, id, key, plan) => {
     const run = await wait(id, mode, key, { newlyDispatched: true });
-    const log = await call(['run', 'view', String(id), '--repo', `github.com/${repository}`, '--attempt', '1', '--log']);
+    const log = await readLog(id);
     const failed = run.conclusion === 'success' ? null
       : { code: 'FLEET_MIGRATION_RUN_FAILED', detail: { id, mode, conclusion: run.conclusion } };
     // The migration-ledger snapshot line: its own item even when the run failed.
