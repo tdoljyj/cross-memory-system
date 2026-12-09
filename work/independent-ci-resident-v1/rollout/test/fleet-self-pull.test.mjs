@@ -1038,6 +1038,56 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   assert.deepEqual((await fs.readdir(changed.deliveryRoot)).sort(), ['interactive.ps1', 'task.fixture.json']);
 });
 
+// d81efffe：修前必红。常驻和伴随都不在时，摘牌节点应当由 Broker 自己发起重装。这一轮只搭架子，
+// 现码一轮探询只投影 probe.json，所以断言先红在 pending.json 不存在。
+test('d81efffe：常驻、伴随都不在时，摘牌节点由 Broker 自己发布重装', { skip: process.platform !== 'win32' }, async t => {
+  const fleet = fleetFacts();
+  const { repo, commit } = await fixtureRepo(t);
+  const broker = await brokerFixture(t);
+  const candidate = await release(t, fleet, repo, commit, 'g000028');
+  const target = sealReinstallAssets(candidate);
+  const node = await nodeSite(t, 'r', fleet, { now });
+  const file = path.join(node.root, 'install', 'install-receipt.json');
+  const receipt = await read(file);
+  receipt.companionSupervisorSourceSha256 = '1'.repeat(64);
+  receipt.fleetReinstallEntrySha256 = sha(Buffer.from('# fixture'));
+  const receiptBytes = json(receipt);
+  await fs.writeFile(file, receiptBytes);
+  const currentFile = path.join(node.root, 'upgrade', 'current.json');
+  await fs.writeFile(currentFile, json({ ...await read(currentFile), installReceiptSha256: sha(receiptBytes) }));
+  const deliveryRoot = path.join(node.root, 'fleet-delivery');
+  await fs.mkdir(deliveryRoot, { recursive: true });
+  await fs.writeFile(path.join(deliveryRoot, 'interactive.ps1'), '# fixture');
+  await fs.writeFile(path.join(deliveryRoot, 'task.fixture.json'), json({ enabled: true }));
+  await fs.writeFile(path.join(node.root, 'install', 'companion-account.json'), json({
+    contract: 'clued.independent-ci.companion-account/1',
+    companionSid: 'S-1-5-21-1-2-3-2001', operatorSid: 'S-1-5-21-1-2-3-3001',
+  }));
+  const fleetTarget = { ...target, other_sources: [], holder_package: { classification: 'previous', maintenance: 'delisted' },
+    has_other_healthy: true, reinstall_eligible: true, reinstall_busy: false };
+  // 常驻、伴随都不在：没有 state\fleet-pull.json、没有 bundles\fleet-pull、没有 broker\requests。
+  for (const gone of [['state', 'fleet-pull.json'], ['bundles', 'fleet-pull'], ['broker', 'requests']])
+    await fs.rm(path.join(node.root, ...gone), { recursive: true, force: true });
+  await fs.mkdir(path.join(node.root, 'broker'), { recursive: true });
+  await fs.writeFile(path.join(node.root, 'broker', 'renew-ci.json'),
+    json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget }));
+  for (const gone of [['state', 'fleet-pull.json'], ['bundles', 'fleet-pull'], ['broker', 'requests']])
+    await assert.rejects(fs.stat(path.join(node.root, ...gone)), { code: 'ENOENT' }, gone.join('/'));
+  const { stdout } = await exec(broker, ['--fleet-probe-cycle-fixture', node.root, new Date(now).toISOString(),
+    process.execPath, candidate.url], { windowsHide: true });
+  assert.equal(stdout.trim(), 'OK');
+  const pending = await read(path.join(deliveryRoot, 'pending.json'));   // 现码红在这一句（ENOENT）
+  assert.equal(pending.requestSha256, target.request_sha256);
+  assert.equal(pending.operatorSid, 'S-1-5-21-1-2-3-3001');
+  assert.equal(pending.sourceSha256, candidate.request.ciSourceManifestSha256);
+  const installedAssets = path.join(deliveryRoot, pending.requestSha256, pending.operationId, 'assets');
+  assert.equal(pending.bootstrapSha256, sha(candidate.assets.get(`${candidate.tag}.bootstrap.ps1`)));
+  assert.deepEqual((await fs.readdir(installedAssets)).sort(), [...candidate.assets.keys()]
+    .filter(name => !/\.(?:acceptance-request\.json|candidate\.SHA256SUMS)$/.test(name)).sort());
+  for (const name of await fs.readdir(installedAssets))
+    assert.equal(sha(await fs.readFile(path.join(installedAssets, name))), sha(candidate.assets.get(name)), name);
+});
+
 // c8e981aa: a reinstall's node-entry assets are bounded by the verified tar entry's exact size, not by a 256 KiB cap.
 // The release is really built; `pad` grows the fixture tree's bootstrap.ps1 to at least that many bytes before the build.
 async function entryRelease(t, { pad = 0, sumsPad = 0 } = {}) {

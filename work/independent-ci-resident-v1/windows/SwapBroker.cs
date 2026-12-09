@@ -246,9 +246,9 @@ public sealed class SwapBroker : ServiceBase
     }
     void ObserveConnection(string kind) {
         string code=null, deliveryCode=null;Renewal.Connection result=null;List<object> deliveryRefusals=null;
-        Dictionary<string,object> delivery=null;
+        Dictionary<string,object> delivery=null;BrokerConfig config=null; string written=null;
         try {
-            var config=LoadConfig();
+            config=LoadConfig();
             using(var key=RenewalKey.Open()) {
                 var store=new RenewalFiles(root,kind,config.Node.ControllerSid);
                 var gateway=RenewalGateway.Open(root,config,kind,key);
@@ -270,10 +270,14 @@ public sealed class SwapBroker : ServiceBase
             deliveryRefusals=deliveryRefusals
         });
             WritePublicRecord(Path.Combine(root,"broker","renew-"+kind+".json"),json);
-            if(kind=="ci") FleetPull.ProjectReinstallProbe(json);
+            written=json;
         } catch {}
         if(kind=="ci") {
-            try { FleetPull.RecoverReinstallResult(root); } catch { /* Keep the protected journal for the next observation. */ }
+            var held=config;
+            FleetPull.AfterCiProbe(root,written,result,
+                held==null ? null : (Func<Renewal.Connection>)(() => ProbeFleet(held)),() => DateTime.UtcNow,
+                (run,script) => FleetPull.Assemble(root,run,script,Path.Combine(root,"runtime","node.exe"),stopped),
+                stopped,held==null ? null : held.Node.OwnerSid);
         }
     }
 
@@ -1025,6 +1029,22 @@ internal static class FleetPull {
                     throw new BrokerRefusal(result);
                 default: throw new BrokerRefusal("FLEET_REINSTALL_ENTRY_CHECK_FAILED");
             }
+        }
+    }
+
+    // d81efffe: everything one ci observation does after its probe. The service and --fleet-probe-cycle-fixture
+    // share this entry; probe, clock, assemble and ownerSid are for the self-published reinstall (next commit).
+    internal static void AfterCiProbe(string root,string json,Renewal.Connection live,Func<Renewal.Connection> probe,
+        Func<DateTime> clock,Func<string,string,Dictionary<string,object>> assemble,WaitHandle stopped,string ownerSid,
+        string fixtureDelivery=null,Action<string,string> fixtureTask=null) {
+        if (json!=null) {
+            try {
+                if (fixtureDelivery==null) ProjectReinstallProbe(json);
+                else SwapBroker.WritePublicRecord(Path.Combine(fixtureDelivery,"probe.json"),json);
+            } catch { /* The projection is advisory. */ }
+        }
+        if (fixtureDelivery==null) {
+            try { RecoverReinstallResult(root); } catch { /* Keep the protected journal for the next observation. */ }
         }
     }
 
