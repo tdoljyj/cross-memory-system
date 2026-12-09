@@ -58,8 +58,19 @@ test('启动已满一个检查周期且无陪伴观测：FAIL 照旧落账', asy
   assert.equal(f.book().keys?.result,'FAIL');
 });
 
-// 任务 30203186：控制器观测的新鲜度对角色探询，不对墙上时钟。角色探询在暂停、HALT 下不跑，控制器那份观测
-// 没人刷新；要它 30 分钟内新鲜，等于让一个停着没动的节点报“续期密钥检查未通过”（12-04 那次误报）。
+// 任务 d81efffe：控制器回执（state\v2\receipts\renew-key-controller.json）的唯一写者是旧常驻第 11 段角色探询，瘦身常驻不接角色，
+// 那份回执从来不存在；keyCheck 删掉 controller 一项，缺它不得判 FAIL。
+test('从未写过 controller 回执时 keyCheck 不得 FAIL', async t => {
+  const f=keyGraceFixture(t,10*60_000);
+  f.publishSystem(); f.publishCompanion(); // 故意不写 controller 回执
+  await f.step();
+  const keys=f.book().keys;
+  assert.equal(keys.controller,undefined,'keyCheck 不再看控制器观测');
+  assert.equal(keys.result,'PASS','缺 controller 回执不得判 FAIL');
+});
+
+// 任务 30203186（旧语义，已被 d81efffe 取代）：控制器观测的新鲜度曾对角色探询；现在 keyCheck 根本不看控制器，
+// 观测新旧、有无都与结果无关。
 test('备班暂停不探询：控制器观测超过 30 分钟不判 FAIL', async t => {
   const f=keyGraceFixture(t,10*60_000);
   f.publish(); f.probedAt=f.now;
@@ -69,29 +80,30 @@ test('备班暂停不探询：控制器观测超过 30 分钟不判 FAIL', async
   f.publishSystem(); f.publishCompanion();
   await f.step();
   const keys=f.book().keys;
-  assert.equal(keys.controller,true,'控制器观测是最近一次探询写的，暂停期间照用');
+  assert.equal(keys.controller,undefined,'keyCheck 不再报告 controller 一项');
   assert.equal(keys.result,'PASS');
 });
-test('探询在跑就仍要新鲜观测：旧的控制器观测不覆盖，观测缺失照旧判 FAIL', async t => {
-  // 防放松：探询恢复后，四小时前的那份观测不能再当“暂停期间的旧观测”沿用。
+test('控制器观测旧或缺失都不判 FAIL：keyCheck 只看 system、resident、companion', async t => {
+  // 防放松的反面（d81efffe）：控制器观测再无人刷新，它的缺失或陈旧都不得把节点挂成“续期密钥检查未通过”。
   const f=keyGraceFixture(t,10*60_000);
-  f.publish(); f.probedAt=f.now;
+  f.probedAt=f.now; f.publish();
   await f.step();
-  f.now+=4*3_600_000; f.publishSystem(); f.publishCompanion();
-  await f.step(); // 暂停期照用四小时前那次探询写的观测（结果不在本用例断言）
-  f.probedAt=f.now; f.now+=10*60_000; f.publishSystem(); f.publishCompanion();
+  f.now+=4*3_600_000; f.publishSystem(); f.publishCompanion(); // 控制器那份停在四小时前
   await f.step();
-  assert.equal(f.book().keys.controller,false);
-  assert.equal(f.book().keys.result,'FAIL');
-  // 探询记录为 null（本进程还没探过）：没有更新的观测可要，控制器观测缺失仍判 FAIL。
+  assert.equal(f.book().keys.result,'PASS');
+  // 控制器观测整个缺失（瘦身常驻重装后的常态）：同样不判 FAIL。
   const g=keyGraceFixture(t,10*60_000);
-  g.publishSystem(); g.publishCompanion(); g.probedAt=null;
+  g.publishSystem(); g.publishCompanion();
   await g.step();
-  assert.equal(g.book().keys.controller,false);
-  assert.equal(g.book().keys.result,'FAIL');
+  assert.equal(g.book().keys.result,'PASS');
+  // 真正会 FAIL 的仍是 system/陪伴观测缺位：陪伴观测缺失、满一个周期，照旧 FAIL。
+  const h=keyGraceFixture(t,10*60_000);
+  h.publishSystem();
+  await h.step();
+  assert.equal(h.book().keys.result,'FAIL');
 });
 
-// 任务 53326f79（PR-A）：瘦身常驻删了角色探询，控制器观测再无人刷新；probedAt 恒为 null＝没有更新的观测可要，已有那份照用。
+// 任务 53326f79（PR-A）：瘦身常驻删了角色探询，控制器观测再无人刷新；d81efffe 后 keyCheck 已不看控制器。
 test('瘦身常驻从不探询（probedAt 恒为 null）：四小时前的控制器观测照用，PASS', async t => {
   const f=keyGraceFixture(t,10*60_000);
   f.probedAt=null; f.publish();
@@ -100,11 +112,13 @@ test('瘦身常驻从不探询（probedAt 恒为 null）：四小时前的控制
   f.now+=4*3_600_000; // 控制器观测停在四小时前，Broker 与陪伴的观测照写
   f.publishSystem(); f.publishCompanion();
   await f.step();
-  assert.equal(f.book().keys.controller,true);
+  assert.equal(f.book().keys.controller,undefined);
   assert.equal(f.book().keys.result,'PASS');
 });
-test('service-main 把 probedAt 接成恒 null：瘦身常驻不跑角色探询', () => {
+test('service-main 不再接 probedAt：keyCheck 与角色探询彻底脱钩', () => {
   const here=path.dirname(fileURLToPath(import.meta.url));
   const source=fs.readFileSync(path.join(here,'..','src','service-main.mjs'),'utf8');
-  assert.match(source,/probedAt:\s*\(\)\s*=>\s*null/);
+  assert.doesNotMatch(source,/probedAt/);
+  const renewal=fs.readFileSync(path.join(here,'..','src','connection-renewal.mjs'),'utf8');
+  assert.doesNotMatch(renewal,/renew-key-controller\.json/);
 });
