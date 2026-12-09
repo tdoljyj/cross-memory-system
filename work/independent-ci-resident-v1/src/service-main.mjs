@@ -101,7 +101,7 @@ export async function main(argv = process.argv.slice(2), ports = {}) {
   }, PRESENCE_EVERY_MS);
   presenceTimer.unref?.();
   // The pause doors the slimmed resident keeps (PR-A): requests\ pauses, owner\ resumes, and the intake pause's holds.
-  const pauseStore = new PauseStore({ root, clock });
+  const pauseStore = new PauseStore({ root: state, clock });
   const intakePause = await IntakePause.open(state, clock);
   const renew = renewalWatch({ root, profile: policy.node, source: policy.ciSourceManifestSha256, clock,
     // No bid for duty any more (the fleet state machine still reads the heartbeat's mode until PR-C); a handover hands nothing over
