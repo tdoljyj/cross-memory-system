@@ -2268,7 +2268,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
 # A failed hive load carries reg.exe's exit code and words with the code (DESK-W-591, 2026-12-09: only the bare code came
 # back from the elevated install stage). The inventory code stays the bare one.
 & {
-  function Get-FleetProfileDirectory([string]$sid) { 'Z:\fixture-profile' }
+  function Get-FleetProfileDirectory([string]$sid) { Join-Path $Work 'fixture-profile' }
   function Assert-FleetLocalPath {}
   function Get-FleetPathItem { @{ fixture = $true } }
   function Invoke-NativeChild { @{ exit = 1; stdout = ''; stderr = "ERROR: fixture`r`n  hive in use"; timedOut = $false } }
