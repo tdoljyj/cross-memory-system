@@ -1206,7 +1206,7 @@ PASS 之后又修了三个次要项。这三处只经过测试验证（53/53）�
   - 清单的每个来源还列出旧 state 里全部 `executed-heads\<键>` 目录（`heads`），包括没有记录文件的。回填为每个键建目录，不管记录能不能解析：目录本身就表示这个 head 可能已发布。否则一条写到一半的空记录会让这个 head 在再下一次重装时丢掉；
   - 旧 state 原样不动；
   - 计划只写规则，不列具体文件：旧 state 要等卸载改名之后才知道。具体文件记在安装回执和清单里。dry run 另外输出 `carryForwardPreview`，不进计划哈希；
-  - `verify-resident.ps1` 新增两项检查：`backfill-manifest`，以及 `executed-heads-backfilled`（最多等 90 秒）。
+  - `verify-resident.ps1` 检查 `backfill-manifest`。原有的 `executed-heads-backfilled`（等 `BACKFILL-COMPLETE.json`）已删：PR-A（34a8716a4）去掉 executed-heads 存储后没人再写这个标记，每次安装都会卡在这项（2026-12-09 TURING 重装现场）。
 
 ### 16.2 阶段结果的诊断传到执行器（v0.6 §2，§9 第 4 项）
 

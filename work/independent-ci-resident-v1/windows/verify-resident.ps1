@@ -787,15 +787,10 @@ foreach ($spec in @(@('app-key-file', 'appKey', 'app-key-directories'), @('ci-ad
 }
 
 foreach ($s in @($receipt.sourceManifestSha256, $receipt.residentManifestSha256)) { if ($s -cnotmatch '^[0-9a-f]{64}$') { throw 'INSTALL_RECEIPT_SHAPE_REFUSED' } }
-# Resident quota redesign phase 1: the carried-forward executed heads the install listed, and the resident's backfill of
-# them (no batch runs before it; state\executed-heads\BACKFILL-COMPLETE.json once done).
+# The carried-forward executed heads the install listed. The resident's own backfill marker check went with the executed-heads
+# store (PR-A, 34a8716a4): nothing writes state\executed-heads\BACKFILL-COMPLETE.json any more, so waiting for it failed every install.
 $backfillManifest = Join-Path $Root 'install\backfill-manifest.json'
 Record 'backfill-manifest' ((Test-Path -LiteralPath $backfillManifest -PathType Leaf) -and ((Sha256File $backfillManifest) -ceq [string]$receipt.backfillManifestSha256))
-$marker = Join-Path $Root 'state\executed-heads\BACKFILL-COMPLETE.json'
-$until = [DateTime]::UtcNow.AddSeconds(90)   # right after an install the first tick may still be running it
-while (-not (Test-Path -LiteralPath $marker -PathType Leaf) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Seconds 3 }
-$markerDetail = if (Test-Path -LiteralPath $marker -PathType Leaf) { try { $m = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json; 'published ' + $m.published + ', unreadable ' + $m.unreadable } catch { 'marker unreadable' } } else { $null }
-Record 'executed-heads-backfilled' (Test-Path -LiteralPath $marker -PathType Leaf) $markerDetail
 
 # Service facts that sc.exe prints in the system language (DESK-W-591, 2026-10-30: `sc qfailure` printed the Chinese word for restart, not RESTART) are
 # read from the SCM's own registry values and compared exactly with what install-resident.ps1 sets. sc.exe's field labels and the
