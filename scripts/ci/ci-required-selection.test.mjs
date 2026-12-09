@@ -987,6 +987,44 @@ test('Windows suite runs when the resource sample throws: the error never blocks
   assert.ok(lines.some((line) => /resource sample unavailable.*not blocking/.test(line)), `no line saying the sample failed: ${lines.join(' | ')}`);
 });
 
+test('Windows memory sample reads real host figures while the WMI performance provider is cold', { skip: process.platform !== 'win32' }, async (t) => {
+  // 661670e1 (12-10): WMI unloads its idle WmiPerfInst provider and loading it again took about 8 s (WMI-Activity 5857 at
+  // 00:56:36 next to a local run's sample killed at its 5 s timeout, 5858 0x800706BA "Could not send status to client"), so
+  // the first sample of a run often failed and admission went unchecked. Here every query of a Win32_Perf* class stalls
+  // past the timeout as a cold provider does (killed, as execFile kills at its timeout); the sample must still give the
+  // host's real memory figures.
+  const original = childProcess.execFile;
+  const custom = Symbol.for('nodejs.util.promisify.custom');
+  const queries = [];
+  const stalled = (file, args, options = {}) => {
+    const command = args.includes('-EncodedCommand') ? Buffer.from(args.at(-1), 'base64').toString('utf16le') : args.join(' ');
+    queries.push(command);
+    if (!/Win32_Perf/i.test(command)) return promisify(original)(file, args, options);
+    return Promise.reject(Object.assign(new Error(`Command failed: ${file} ${args.join(' ')}\n`), { killed: true, signal: 'SIGTERM', code: null }));
+  };
+  childProcess.execFile = Object.assign((...args) => original(...args), { [custom]: stalled });
+  syncBuiltinESMExports();
+  t.after(() => { childProcess.execFile = original; syncBuiltinESMExports(); });
+  // A fresh instance binds the stalled execFile.
+  const { windowsSuiteCapacity } = await import(`./local-suite-capacity.mjs?cold-perf-provider=${randomUUID()}`);
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-cold-perf-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const { hosts, capacity_profiles: profiles } = JSON.parse(readFileSync(path.join(ROOT, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8'));
+  const host = hosts.find(({ hostname, state }) => hostname.toLowerCase() === os.hostname().toLowerCase() && state !== 'retired');
+  const keep = host ? profiles[host.capacity_profile].resume_free_memory_gb * 1024 ** 3 : 0;
+  const before = os.freemem();
+  // No time limit of its own (execFile's default): only the stalled Win32_Perf* query is cut short.
+  const sample = await windowsSuiteCapacity({ directory }).sample(new AbortController().signal);
+  const after = os.freemem();
+  assert.ok(queries.length > 0, 'the sample ran no query');
+  assert.ok(Number.isFinite(sample.physical) && Number.isFinite(sample.commit) && Number.isFinite(sample.cpu), JSON.stringify(sample));
+  // Free physical memory as the OS gives it (GlobalMemoryStatusEx), within what moved while the sample ran.
+  const slack = Math.abs(after - before) + 1024 ** 3;
+  assert.ok(Math.abs(sample.physical + keep - (before + after) / 2) <= slack,
+    `physical ${sample.physical + keep} is not the host's free memory ${before}..${after}`);
+  assert.ok(sample.commit + keep > 0 && sample.commit + keep <= os.totalmem() * 8, `commit headroom ${sample.commit + keep}`);
+});
+
 for (const scenario of ['measured', 'unreadable']) {
   test(`Windows queue admits next to a live holder only by its measured Job usage (${scenario})`,
     { skip: process.platform !== 'win32' }, async (t) => {
