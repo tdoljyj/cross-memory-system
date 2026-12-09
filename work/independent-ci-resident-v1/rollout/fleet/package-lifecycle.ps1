@@ -2112,7 +2112,8 @@ function Read-FleetProgressRecord([string]$file) {
     try { $raw = $reader.ReadToEnd() } finally { $reader.Dispose() }
   } finally { $stream.Dispose() }
   $value = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject($raw)
-  if ($value.contract -cne 'clued.fleet.lifecycle-progress/1' -or $value.operationId -cnotmatch '^[0-9a-f]{32}$' -or
+  # A top-level array would pass the member checks below and be unrolled into its element on return.
+  if ($value -isnot [Collections.IDictionary] -or $value.contract -cne 'clued.fleet.lifecycle-progress/1' -or $value.operationId -cnotmatch '^[0-9a-f]{32}$' -or
       $value.mode -cnotin @('Fresh','Reinstall','Rollback','Retire') -or
       $value.step -cnotin @('intent','cleanup','install','launcher','verify','return','complete')) { throw 'FLEET_PROGRESS_REFUSED' }
   $value
@@ -2210,6 +2211,21 @@ function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh,
     throw ('FLEET_PROGRESS_DIFFERS:' + $key)
   }
   $value
+}
+
+# The manual -From route's (bootstrap.ps1 Get-FleetManualReinstallRecovery) reading of the journal before UAC; $trust is
+# bootstrap's Assert-FleetDeliveryTrust. $null when there is none or it is not this package's and operator's.
+function Read-FleetManualRecoveryProgress([string]$journal, $context, [scriptblock]$trust) {
+  $record = try { Assert-FleetLocalPath $journal; & $trust $journal; Read-FleetProgressRecord $journal } catch { $null }
+  # An unfinished journal of the stale-reinstall lane is finished by that lane only (the elevated stage's rule); thrown outside
+  # the try so that it is not swallowed.
+  if ($record -and (Get-Key $record 'recoveryApprovalSha256') -and $record.step -cne 'complete') { throw 'FLEET_STALE_REINSTALL_APPROVAL_REQUIRED' }
+  # Stale, not tampered: this machine's and operator's previous reinstall got past cleanup (the server delisted and drained
+  # the node, its resident is gone), so this package takes it over as the elevated stage does (Read-FleetProgress -RetargetReinstall).
+  # A journal before cleanup, a finished one, a debug round's, another machine's or another real operator's still needs the Broker.
+  $past = $record -and $record.mode -ceq 'Reinstall' -and $record.action -ceq 'Install' -and
+    $record.step -cin @('cleanup','install','verify','return') -and -not (Get-Key $record 'debugBaseSha256')
+  if ($record) { try { Read-FleetProgress $journal $context -RetargetReinstall:$past } catch { $null } }
 }
 
 function Write-FleetJournalJson([string]$file, $value) {

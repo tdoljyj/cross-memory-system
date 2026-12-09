@@ -697,16 +697,7 @@ function Get-FleetEntryFunctions([string]$path) {
 
 function Get-FleetManualReinstallRecovery($context, [string]$entryScript, [switch]$CheckActiveStage) {
   $journal = Join-Path $FleetResources.journalRoot 'operation.json'
-  $record = try { Assert-FleetLocalPath $journal; Assert-FleetDeliveryTrust $journal; Read-FleetProgressRecord $journal } catch { $null }
-  # An unfinished journal of the stale-reinstall lane is finished by that lane only (the elevated stage's rule); thrown outside
-  # the try so that it is not swallowed.
-  if ($record -and (Get-Key $record 'recoveryApprovalSha256') -and $record.step -cne 'complete') { throw 'FLEET_STALE_REINSTALL_APPROVAL_REQUIRED' }
-  # Stale, not tampered: this machine's and operator's previous reinstall got past cleanup (the server delisted and drained
-  # the node, its resident is gone), so this package takes it over as the elevated stage does (Read-FleetProgress -RetargetReinstall).
-  # A journal before cleanup, a finished one, a debug round's, another machine's or another real operator's still needs the Broker.
-  $past = $record -and $record.mode -ceq 'Reinstall' -and $record.action -ceq 'Install' -and
-    $record.step -cin @('cleanup','install','verify','return') -and -not (Get-Key $record 'debugBaseSha256')
-  $progress = if ($record) { try { Read-FleetProgress $journal $context -RetargetReinstall:$past } catch { $null } }
+  $progress = Read-FleetManualRecoveryProgress $journal $context ${function:Assert-FleetDeliveryTrust}
   if ($progress -and $progress.mode -cin @('Fresh','Reinstall') -and -not (Get-Key $progress 'debugBaseSha256')) {
     if (Get-Key $progress 'recoveryApprovalSha256') { throw 'FLEET_STALE_REINSTALL_APPROVAL_REQUIRED' }
     if ($CheckActiveStage) {

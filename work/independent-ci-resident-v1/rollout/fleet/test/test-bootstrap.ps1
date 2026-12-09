@@ -1549,6 +1549,12 @@ Case 'self-pull: manual reinstall of an enrolled node stops before UAC' {
     Throws { Get-FleetManualReinstallRecovery $context $entry } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:stale-other-machine-still-needs-broker'
     $null = & $writeStale '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7' 2 @{ debugBaseSha256 = 'd' * 64 }
     Throws { Get-FleetManualReinstallRecovery $context $entry } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:stale-debug-journal-still-needs-broker'
+    # A top-level array around a takeover-eligible journal is refused, not unrolled into that journal.
+    $null = & $writeStale '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7' 2 $null
+    $journalFile = Join-Path $x 'operation.json'
+    [IO.File]::WriteAllText($journalFile, '[' + [IO.File]::ReadAllText($journalFile) + ']')
+    Throws { Read-FleetProgressRecord $journalFile } 'FLEET_PROGRESS_REFUSED' 'self-pull:top-level-array-journal-refused'
+    Throws { Get-FleetManualReinstallRecovery $context $entry } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:top-level-array-journal-still-needs-broker'
   } finally {
     $script:Work = $saved
     [IO.Directory]::Delete($x, $true)
