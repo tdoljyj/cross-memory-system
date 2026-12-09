@@ -1492,6 +1492,63 @@ Case 'self-pull: manual reinstall of an enrolled node stops before UAC' {
     Yes ((Get-FleetManualReinstallRecovery $context $entry) -ceq $progress.operationId) 'self-pull:exact-journal-allows-recovery'
     $context.acceptanceSha256 = 'd' * 64
     Throws { Get-FleetManualReinstallRecovery $context $entry } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:another-seal-cannot-reuse-recovery'
+
+    # d81efffe: a delisted node's manual -From with a new package, over the journal the previous package's reinstall left past
+    # cleanup (the 12-07 field shapes of DESK and TURING), is stale, not tampering: it is taken over before UAC, as the elevated
+    # stage takes it over, instead of FLEET_REINSTALL_BROKER_REQUIRED.
+    $context.acceptanceSha256 = 'c' * 64
+    $oldContext = @{ machine = 'FIXTURE'; operatorSid = $operator; action = 'Install'; archiveSha256 = 'e' * 64; acceptanceSha256 = 'f' * 64 }
+    $writeStale = { param([string]$maintenance, [int]$generation, [Collections.IDictionary]$change)
+      $old = New-FleetProgress $oldContext 'Reinstall'
+      $old.step = 'install'
+      $old.maintenanceOperationId = $maintenance
+      $old.previewReceipt = '4871549a-8596-4b4c-b6d7-0988c9d0139e.' + ('f' * 64)
+      $old.bindingId = '7a3b41b3-ce59-401a-9ddd-82d675859197'
+      $old.bindingGeneration = $generation
+      $old.drainReceiptId = 'ac1bcc7c-db59-40b1-9b78-42f826c3da65'
+      if ($change) { foreach ($k in @($change.Keys)) { $old[$k] = $change[$k] } }
+      [IO.File]::WriteAllText((Join-Path $x 'operation.json'), ($old | ConvertTo-Json -Compress))
+      $old
+    }
+    $tryRecovery = { try { Get-FleetManualReinstallRecovery $context $entry } catch { 'threw: ' + $_.Exception.Message } }
+    foreach ($shape in @(@{ node = 'DESK'; maintenance = '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7'; generation = 2 },
+        @{ node = 'TURING'; maintenance = 'ce15a361-1941-4dd5-aea3-310e626c364d'; generation = 3 })) {
+      $stale = & $writeStale $shape.maintenance $shape.generation $null
+      $taken = & $tryRecovery
+      Yes ($taken -ceq $stale.operationId) ('self-pull:stale-reinstall-past-cleanup-is-taken-over ' + $shape.node + ' (got: ' + $taken + ')')
+
+      function Test-FleetProgressHint { $true }
+      $fixture.present = $true
+      $mode = $null; $recovery = $null
+      $routed = try { . $routeBody; 'ok' } catch { 'threw: ' + $_.Exception.Message }
+      Yes ($routed -ceq 'ok' -and $mode -ceq 'Probe' -and $recovery -ceq $stale.operationId) (
+        'self-pull:manual-route-reaches-uac-with-stale-journal ' + $shape.node + ' (got: ' + $routed + ', ' + $mode + ', ' + $recovery + ')')
+      function Test-FleetProgressHint { $false }
+
+      $next = try { Read-FleetProgress (Join-Path $x 'operation.json') $context -ArchiveStaleFresh -RetargetReinstall } catch { $null }
+      Yes ($null -ne $next -and $next.operationId -ceq $stale.operationId -and $next.step -ceq 'intent' -and
+        $next.maintenanceOperationId -cmatch '^[0-9a-f-]{36}$' -and $next.maintenanceOperationId -cne $shape.maintenance -and
+        -not (Get-Key $next 'drainReceiptId') -and -not (Get-Key $next 'bindingId')) ('self-pull:elevated-takeover-agrees-with-route ' + $shape.node)
+    }
+    foreach ($step in @('cleanup','verify','return')) {
+      $stale = & $writeStale '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7' 2 @{ step = $step }
+      $taken = & $tryRecovery
+      Yes ($taken -ceq $stale.operationId) ('self-pull:stale-reinstall-past-cleanup-is-taken-over step=' + $step + ' (got: ' + $taken + ')')
+    }
+    # Still refused: a journal not yet past cleanup (the node may still serve), a finished one, another machine's or another real
+    # operator's, and an unfinished stale-reinstall lane's (that lane finishes it).
+    $null = & $writeStale '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7' 2 @{ step = 'intent' }
+    Throws { Get-FleetManualReinstallRecovery $context $entry } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:stale-intent-still-needs-broker'
+    $null = & $writeStale '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7' 2 @{ step = 'complete' }
+    Throws { Get-FleetManualReinstallRecovery $context $entry } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:stale-complete-still-needs-broker'
+    $null = & $writeStale '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7' 2 @{ recoveryApprovalSha256 = 'a' * 64 }
+    Throws { Get-FleetManualReinstallRecovery $context $entry } 'FLEET_STALE_REINSTALL_APPROVAL_REQUIRED' 'self-pull:stale-lane-journal-needs-its-approval'
+    $null = & $writeStale '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7' 2 @{ operatorSid = 'S-1-5-21-1-2-3-1002' }
+    Throws { Get-FleetManualReinstallRecovery $context $entry } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:stale-other-operator-still-needs-broker'
+    $null = & $writeStale '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7' 2 @{ machine = 'OTHER' }
+    Throws { Get-FleetManualReinstallRecovery $context $entry } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:stale-other-machine-still-needs-broker'
+    $null = & $writeStale '7be68a2a-cb7e-46bd-8b22-15bdb0f732a7' 2 @{ debugBaseSha256 = 'd' * 64 }
+    Throws { Get-FleetManualReinstallRecovery $context $entry } 'FLEET_REINSTALL_BROKER_REQUIRED' 'self-pull:stale-debug-journal-still-needs-broker'
   } finally {
     $script:Work = $saved
     [IO.Directory]::Delete($x, $true)

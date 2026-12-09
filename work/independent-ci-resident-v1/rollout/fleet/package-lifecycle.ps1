@@ -2099,8 +2099,9 @@ function New-FleetRetargetedReinstallProgress($context, $previous) {
   $next
 }
 
-function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh, [switch]$RetargetReinstall,
-    [switch]$ReadPreviousCompletedReinstall, [string]$PreviousDebugBase) {
+# The journal as written, held to its contract only; $null when there is none. Whether it belongs to this package and
+# operator is Read-FleetProgress's verdict.
+function Read-FleetProgressRecord([string]$file) {
   Assert-FleetLocalPath $file
   if ($null -eq (Get-FleetPathItem $file)) { return $null }
   # A recovery reader must allow the locked install stage to replace the journal.
@@ -2114,6 +2115,13 @@ function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh,
   if ($value.contract -cne 'clued.fleet.lifecycle-progress/1' -or $value.operationId -cnotmatch '^[0-9a-f]{32}$' -or
       $value.mode -cnotin @('Fresh','Reinstall','Rollback','Retire') -or
       $value.step -cnotin @('intent','cleanup','install','launcher','verify','return','complete')) { throw 'FLEET_PROGRESS_REFUSED' }
+  $value
+}
+
+function Read-FleetProgress([string]$file, $context, [switch]$ArchiveStaleFresh, [switch]$RetargetReinstall,
+    [switch]$ReadPreviousCompletedReinstall, [string]$PreviousDebugBase) {
+  $value = Read-FleetProgressRecord $file
+  if ($null -eq $value) { return $null }
   $fromDebug = Get-Key $value 'debugBaseSha256'
   $toDebug = $context['debugBaseSha256']
   # A formal reinstall takes over what another package or operation left here, of any lane or mode: a debug round's,
