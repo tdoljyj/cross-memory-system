@@ -740,6 +740,80 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
           false, role);
       }
     });
+
+    // 17 到 19：问题还在就每天再推一次（任务 d324c74e；设计 D:/w/tmp/PLAN-d324c74e-alerts-remind-20261210.md 方案丙、
+    // “修前必红·云端”）。节点每拍照报当前成立的问题；云端首推照旧，此后节点还在报（最后一次报在沉默线 silence_minutes 之内）
+    // 且上次推送已满一个推送窗口（source_window_hours）就再推一次；同 key 换了说法，告警行正文换成最新的。两值都取自规则。
+    const windowHours = await value(admin, "select (clued_private.ci_failover_rules_v1()->>'source_window_hours')::int v");
+    const REMIND = { kind: 'retention', key: 'retention:windows:E42', text: 'Windows 作业连续 3 次回执 E42',
+      at: '2026-12-10T03:00:00.000Z' };
+    let remindId;
+    // 把一行告警的送达时刻（首推、上次推送，凡名为 *_sent_at 的列）都拨到若干时间之前。
+    const sentAgo = async (alertId, interval) => {
+      const columns = (await admin.query(`select column_name::text c from information_schema.columns
+        where table_schema='clued_private' and table_name='owner_notify_deliveries_v1' and column_name like '%sent_at'
+        order by 1`)).rows.map((r) => r.c);
+      await admin.query(`update clued_private.owner_notify_deliveries_v1
+        set ${columns.map((c) => `${c}=clock_timestamp()-$2::interval`).join(',')} where alert_id=$1`, [alertId, interval]);
+    };
+    const seenAgo = (alertId, interval) => admin.query(`update clued_private.owner_node_alerts_v1
+      set last_seen_at=clock_timestamp()-$2::interval where id=$1`, [alertId, interval]);
+
+    await t.test('17. 节点还在报：上次推送已满一个窗口就再推一次（同一行、同一请求号）；推后再满一个窗口才又推', async () => {
+      await beatOk({ alerts: [REMIND] });
+      let alerts = await dueAlerts();
+      assert.equal(alerts.length, 1, JSON.stringify(alerts));
+      remindId = alerts[0].request_id;
+      await report([{ request_id: remindId, ok: [LAPTOP], gone: [], error: null }]);
+      await beatOk({ alerts: [REMIND] });
+      assert.deepEqual(await dueAlerts(), [], '刚推过：不再推');
+      // 上次推送已满一个窗口，节点这一拍还在报：再推一次。
+      await sentAgo(remindId, `${windowHours + 1} hours`);
+      await beatOk({ alerts: [REMIND] });
+      alerts = await dueAlerts();
+      assert.deepEqual(alerts.map((a) => a.request_id), [remindId], JSON.stringify(alerts));
+      assert.deepEqual(alerts[0].notice, { what: `节点 ${NODE_NAME}：${REMIND.text}`,
+        expires_text: `节点报于北京时间 ${hhmm(REMIND.at)}`, kind: REMIND.kind, node: NODE_NAME });
+      // 没送到（设备都不在）不算推过：下一拍还待通知。
+      await report([{ request_id: remindId, ok: [], gone: [], error: 'push service 503' }]);
+      assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [remindId]);
+      await report([{ request_id: remindId, ok: [LAPTOP], gone: [], error: null }]);
+      await beatOk({ alerts: [REMIND] });
+      assert.deepEqual(await dueAlerts(), [], '再推之后：又要满一个窗口');
+      // 从没送到过、建于窗口外、节点还在报的，也按“已满一个窗口”推。
+      const NEVER = { kind: 'fleet-lag', key: 'fleet-lag:pkg-never', text: '出包超 12 小时没装齐', at: '2026-12-09T00:00:00.000Z' };
+      await beatOk({ alerts: [NEVER] });
+      const neverId = (await dueAlerts())[0].request_id;
+      await admin.query(`update clued_private.owner_node_alerts_v1 set created_at=clock_timestamp()-$2::interval where id=$1`,
+        [neverId, `${windowHours + 1} hours`]);
+      assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [neverId]);
+      await report([{ request_id: neverId, ok: [LAPTOP], gone: [], error: null }]);
+      assert.deepEqual(await dueAlerts(), []);
+    });
+
+    await t.test('18. 节点已不报（最后一次报早于沉默线）：上次推送满一个窗口也不再推', async () => {
+      await sentAgo(remindId, `${windowHours + 1} hours`);
+      await seenAgo(remindId, `${silenceMinutes + 1} minutes`);
+      assert.deepEqual(await dueAlerts(), []);
+      // 最后一次报还在沉默线之内：算还在报。
+      await seenAgo(remindId, `${silenceMinutes - 1} minutes`);
+      assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [remindId]);
+      await report([{ request_id: remindId, ok: [LAPTOP], gone: [], error: null }]);
+      assert.deepEqual(await dueAlerts(), []);
+    });
+
+    await t.test('19. 同 key 换了说法：告警行正文换成最新的，再推时说的是现在的情况', async () => {
+      const now = { ...REMIND, text: 'Windows 作业连续 5 次回执 E42', at: '2026-12-10T06:00:00.000Z' };
+      await beatOk({ alerts: [now] });
+      assert.equal(await value(admin, 'select text v from clued_private.owner_node_alerts_v1 where id=$1', [remindId]), now.text);
+      assert.deepEqual(await dueAlerts(), [], '换说法不是新的一件事：不另推');
+      await sentAgo(remindId, `${windowHours + 1} hours`);
+      await beatOk({ alerts: [now] });
+      const alerts = await dueAlerts();
+      assert.deepEqual(alerts.map((a) => a.request_id), [remindId]);
+      assert.equal(alerts[0].notice.what, `节点 ${NODE_NAME}：${now.text}`);
+      await report([{ request_id: remindId, ok: [LAPTOP], gone: [], error: null }]);
+    });
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);
