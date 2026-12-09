@@ -34,6 +34,12 @@ const SUSPICIOUS = new RegExp(`${ASK_WORD}[^。.!！?？\\n]{0,24}${SECRET_WORD}
 export function suspiciousText(...texts) { return texts.some(t => SUSPICIOUS.test(String(t ?? ''))); }
 export const SUSPICIOUS_TITLE = 'Clued：拦下一条可疑通知';
 export const SUSPICIOUS_BODY = '这条通知的内容提到了密码或凭据，已丢弃。Clued 从不在通知里要求输入密码；只在你自己启动的提权命令里、安全桌面上的 Windows 凭据框中输入（运维手册 M5 第 0 节）。';
+// One notification as one text (title, line break, body) under the same filter and limit the queue applies: what the heartbeat
+// carries up in its alerts (companion-heartbeat.mjs#alert).
+export function notifyText(title, body) {
+  const safe = suspiciousText(title, body) ? { title: SUSPICIOUS_TITLE, body: SUSPICIOUS_BODY } : { title, body };
+  return clip(`${clip(safe.title, NOTIFY_TEXT_MAX)}\n${clip(safe.body, NOTIFY_TEXT_MAX)}`, NOTIFY_TEXT_MAX);
+}
 
 export class NotifyQueue {
   constructor({ dir, clock = Date.now, fsImpl = fs, nonce = () => randomBytes(6).toString('hex') }) {

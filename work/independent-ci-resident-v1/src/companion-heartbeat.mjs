@@ -19,16 +19,16 @@
 // auto_handovers:[{ receipt_id, from_binding_id, to_binding_id, effective_at, trigger, created_at }] } (parseHeartbeatReply, tolerant:
 // a missing or unknown optional part never makes a beat count as failed; node_binding_id is the node's CI connection the beat was
 // recorded on, via_link whether it came through the linked heartbeat connection) or { status:'rejected', error_code:
-// 'ci_node_not_registered' } (its own notice: the heartbeat connection is not linked to a node, which the Owner does on KooYomi's
+// 'ci_node_not_registered' } (the heartbeat connection is not linked to a node, which the Owner does on KooYomi's
 // /bindings/failover) or 'heartbeat_connection_only' (the server took the token for a heartbeat connection and refused the action:
-// should not happen for ci_node_heartbeat; a misconfiguration notice, never "token refused"). The server lists only automatic take-overs TO this node's connection (the last 24 hours), by connection id, never by
+// should not happen for ci_node_heartbeat; a misconfiguration, never "token refused"). The server lists only automatic take-overs TO this node's connection (the last 24 hours), by connection id, never by
 // node name (so there is no name to compare: R3 MINOR 9 is moot on the real wire): the companion comments once per receipt on the
 // compute panel's issue with the Owner's gh login, @-mentioning the Owner, marked <!-- clued-auto-handover:<receipt id> --> (the
 // panel recognises the marker and does not mention the Owner again). The watchdog: stale (the server's own five minutes, or
-// older than WATCHDOG_STALE_MS) raises a notification and, while it stays so, "自动接班看门狗未运行" on the PR page status
-// (watchdogStale, read by pr-status.mjs#PrStatusReporter). Three failures in a row, or a token the server refused, raise one
-// notification per spell asking the Owner to replace the token (the server still judges silence as silence: after
-// FAILOVER_SILENCE_MINUTES it hands the role over, unless the Owner turned the master switch off).
+// older than WATCHDOG_STALE_MS) is kept as watchdogStale. None of the channel's own troubles (not registered, connection only,
+// failing beats or a refused token, a stale watchdog, an undelivered take-over comment) raises a notification on the node (Owner
+// 12-10, PLAN-notify-delivery-20261210 第三节): the cloud reports a node it does not hear from as silent, and after
+// FAILOVER_SILENCE_MINUTES hands the role over, unless the Owner turned the master switch off.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -45,12 +45,18 @@ function operationalIntakePause(pause, protocolVersion = 1) {
   return { until, holders };
 }
 import { fleetEvidencePayload, freshDeliveryTime } from './fleet-delivery-evidence.mjs';
+import { NOTIFY_KEY_MAX, notifyText } from './notify-queue.mjs';
 
 // The CI command door (clued_work_verify_v1 -> work_claim_ci_command_v1) and its heartbeat action.
 export const HEARTBEAT_RPC = 'clued_work_verify_v1';
 export const HEARTBEAT_ACTION = 'ci_node_heartbeat';
 export const HEARTBEAT_INPUT_KEYS = Object.freeze(['action', 'scope', 'state', 'mode', 'probe', 'intake_paused_until', 'halt', 'ci_source_manifest_sha256',
-  'service_running', 'snapshot_age_seconds', 'node_name', 'fleet_delivery', 'fleet_runtime']);
+  'service_running', 'snapshot_age_seconds', 'node_name', 'fleet_delivery', 'fleet_runtime', 'alerts']);
+// Node alerts ride the heartbeat to the cloud, which pushes them to the Owner (framework revision 27; Owner 12-10, PLAN-notify-delivery
+// 第三节): the kernel pool lines, the fleet lag and the archive retention checks. kind is the key's own prefix. Everything else a writer
+// hands over stays on the node: the heartbeat channel's own troubles are the cloud's "node silent", and an alert the cloud has no
+// word for must never cost the beat.
+export const HEARTBEAT_ALERT_KINDS = Object.freeze(['pool-alert', 'fleet-lag', 'retention']);
 // Every minute (ADR 0026; was 10 minutes): the failover watchdog judges a holder lost after FAILOVER_SILENCE_MINUTES without a beat,
 // so a node that is alive must be heard well inside that. A failed beat is tried again after 30 s, not after a
 // whole interval, so one lost request never looks like silence.
@@ -98,7 +104,7 @@ const tokenHash = token => createHash('sha256').update(token, 'utf8').digest('he
 // The server's p_input from what the companion sees (exactly the keys ci_node_heartbeat_v1 accepts). status: status.mjs#parseStatus
 // or null; serviceRunning: true | false | null (SCM unreadable: the snapshot's freshness stands in, the server needs a boolean).
 export function heartbeatPayload({ nodeName, scope, status, statusError = false, serviceRunning = null, now, minimumAge = 0,
-  protocolVersion = 1, delivery = null, deliveryNow = now }) {
+  protocolVersion = 1, delivery = null, deliveryNow = now, alerts = [] }) {
   const age = status && Number.isFinite(status.writtenAt) ? Math.max(minimumAge, now - status.writtenAt) : null;
   const fresh = !!status && !statusError && age !== null && age <= SNAPSHOT_FRESH_MS;
   const running = [true, false].includes(serviceRunning) ? serviceRunning : fresh;
@@ -133,11 +139,12 @@ export function heartbeatPayload({ nodeName, scope, status, statusError = false,
   if (evidence && evidence.windowsSourceSha256 === p.ci_source_manifest_sha256 &&
       freshDeliveryTime(evidence.brokerObservedAt, deliveryNow) && freshDeliveryTime(evidence.linuxObservedAt, deliveryNow)) p.fleet_delivery = evidence;
   if (p.fleet_delivery && delivery.runtime) p.fleet_runtime = delivery.runtime;
+  if (alerts?.length) p.alerts = alerts;
   return Object.freeze(p);
 }
 
 // What a change means: anything but the snapshot's age (which moves every pass).
-const fingerprint = p => JSON.stringify({ ...p, snapshot_age_seconds: null, fleet_delivery: null, fleet_runtime: null });
+const fingerprint = p => JSON.stringify({ ...p, snapshot_age_seconds: null, fleet_delivery: null, fleet_runtime: null, alerts: null });
 
 // 用安装身份和交付证据读取的状态字段识别代次。状态只刷新写入时间时，保留同代在途读取。
 function deliveryIdentity(status) {
@@ -267,6 +274,7 @@ export function handoverComment(h, ownerLogin, nodeName) {
 }
 
 const validIssue = issue => Number.isSafeInteger(issue) && issue > 0;
+const alertId = a => `${a.kind}\n${a.key}`;
 
 export class CompanionHeartbeat {
   // ports: { nodeName, scope (the installed record's), transport (supabaseHeartbeatTransport or a test double), readToken() -> token
@@ -284,6 +292,8 @@ export class CompanionHeartbeat {
     this.handovers = new Map();
     this.handoverBusy = false; this.handoverDirty = false; this.handoverLoaded = !this.handoverOutbox;
     this.alertsInFlight = new Set();
+    // Alerts waiting for the cloud, one per (kind, key) until a beat carrying them is acknowledged. Memory only.
+    this.outbox = new Map();
     // ADR 0026: when the watchdog last handed ci-admission to this node (ms, server time), or null. The take-over check
     // (node-duty.mjs) does not hold back for duty statements written before it: the server had found their writer silent.
     this.autoHandoverSince = null;
@@ -383,8 +393,8 @@ export class CompanionHeartbeat {
         deliverySample.value?.installGeneration === status?.versions?.localInstallGeneration ? deliverySample.value : null;
       const payload = heartbeatPayload({ nodeName: this.nodeName, scope: this.scope, status, minimumAge,
         now, protocolVersion: this.protocolVersion, serviceRunning, delivery,
-        deliveryNow: delivery ? Math.max(now, deliverySample.wallTime + at - deliverySample.started) : now });
-      if (lastSucceeded && at - lastAttempt < NODE_HEARTBEAT_EVERY_MS && fingerprint(payload) === this.lastFingerprint) return;
+        deliveryNow: delivery ? Math.max(now, deliverySample.wallTime + at - deliverySample.started) : now, alerts: this.pendingAlerts() });
+      if (lastSucceeded && at - lastAttempt < NODE_HEARTBEAT_EVERY_MS && fingerprint(payload) === this.lastFingerprint && !payload.alerts) return;
       const value = token.value;
       token.attempted = true;
       lastAttempt = at;
@@ -461,12 +471,12 @@ export class CompanionHeartbeat {
     try { status = await this.readStatus(); } catch { statusError = true; }
     try { running = await this.serviceRunning(); } catch { running = null; }
     const input = { nodeName: this.nodeName, scope: this.scope, status, statusError, serviceRunning: running, now,
-      protocolVersion: this.protocolVersion };
+      protocolVersion: this.protocolVersion, alerts: this.pendingAlerts() };
     let payload = heartbeatPayload(input);
     const changed = this.lastFingerprint !== null && fingerprint(payload) !== this.lastFingerprint;
     // A clock that went back (now < lastSentAt) is due at once: waiting for it to catch up would be silence to the server, whose own
     // clock stamps every beat (ADR 0026; with a 5-minute silence rule a 10-minute jump back would hand the role away).
-    if (this.lastSentAt !== null && this.failures === 0 && now >= this.lastSentAt && now - this.lastSentAt < NODE_HEARTBEAT_EVERY_MS && !changed) return { skipped: 'NOT_DUE' };
+    if (this.lastSentAt !== null && this.failures === 0 && now >= this.lastSentAt && now - this.lastSentAt < NODE_HEARTBEAT_EVERY_MS && !changed && !payload.alerts) return { skipped: 'NOT_DUE' };
     if (this.readDeliveryEvidence && payload.state !== 'UNKNOWN') {
       const delivery = await this.readDeliveryEvidence({ status, now }).catch(() => null);
       payload = heartbeatPayload({ ...input, delivery });
@@ -483,8 +493,8 @@ export class CompanionHeartbeat {
     if (r?.notRegistered === true) {
       // The server knows no node for this token's connection: its own notice (the beat is no heartbeat at all for the watchdog).
       // These three answers neither count nor clear real failures (review W2 MINOR 3).
+      // The node does not tell the Owner itself: the cloud reports a node it does not hear (Owner 12-10).
       this.unregisteredSince ??= now;
-      void this.say(`heartbeat-unregistered:${this.unregisteredSince}`, '节点心跳未登记', '服务端没有本节点的登记（ci_node_not_registered）：心跳不被记下，自动接班看不到本节点。请 Owner 在 KooYomi 的 /bindings/failover 把心跳连接挂到本节点（两步确认），并核对本节点的 CI 连接。');
       return { sent: false, payload, notRegistered: true };
     }
     this.unregisteredSince = null;
@@ -499,21 +509,17 @@ export class CompanionHeartbeat {
       // heartbeat_connection_only: the server refused the heartbeat action itself to this heartbeat connection. Should not happen; a
       // misconfiguration of the server or of the link, not of this token: its own notice, no failure count, never "token refused".
       this.connectionOnlySince ??= now;
-      void this.say(`heartbeat-connection-only:${this.connectionOnlySince}`, '心跳连接配置有误', '服务端对本节点的心跳答 heartbeat_connection_only（心跳连接只能发心跳，却连心跳也被拒）：本不应发生，心跳不被记下。令牌本身没有被拒，不用换令牌；请 Owner 在 KooYomi 的 /bindings/failover 核对心跳连接与本节点的挂接，仍不行就告诉维护者。');
       return { sent: false, payload, connectionOnly: true };
     }
     this.connectionOnlySince = null;
     if (!r?.ok) {
       this.failures += 1;
       this.failingSince ??= now;
-      if (this.failures >= HEARTBEAT_FAILURES_NOTIFY || r?.tokenRefused === true) {
-        void this.say(`heartbeat-failing:${this.failingSince}`, '节点心跳发不出去', r?.tokenRefused === true
-          ? `服务端拒绝了本节点的心跳令牌（过期或被撤销）。请在 /bindings 换一个心跳令牌，用 -HeartbeatTokenFile 重新安装；${FAILOVER_SILENCE_MINUTES} 分钟发不出心跳，服务端就按失联判断（可先关掉自动接班总开关）。`
-          : `已连续 ${this.failures} 次发不出心跳。请检查网络和心跳令牌；${FAILOVER_SILENCE_MINUTES} 分钟发不出心跳，服务端就按失联判断（可先关掉自动接班总开关）。`);
-      }
       return { sent: false, payload, failures: this.failures };
     }
     this.failures = 0; this.failingSince = null; this.lastFingerprint = fingerprint(payload);
+    // Acknowledged: the alerts this beat carried are delivered. One handed over while it was in flight waits for the next beat.
+    for (const a of payload.alerts ?? []) if (this.outbox.get(alertId(a)) === a) this.outbox.delete(alertId(a));
     // Informational (node_binding_id, via_link): which node's CI connection the server recorded the beat on, and whether it came
     // through the linked heartbeat connection. Never required; an answer without them leaves them null.
     this.nodeBindingId = r.nodeBindingId ?? null; this.viaLink = r.viaLink ?? null;
@@ -521,9 +527,6 @@ export class CompanionHeartbeat {
     // without a readable watchdog keeps it.
     const stale = r.watchdogStale ?? (r.watchdogTickAt !== null ? now - r.watchdogTickAt > WATCHDOG_STALE_MS : null);
     if (stale !== null) this.watchdogStale = stale;
-    if (stale === true) {
-      void this.say(`watchdog-stale:${r.watchdogTickAt ?? 'never'}`, '自动接班看门狗未运行', `服务端看门狗${r.watchdogTickAt !== null ? `自 ${iso(r.watchdogTickAt)} 起` : ''}没有运行（超过 5 分钟）：失联的节点不会被自动交出。请检查 KooYomi 的 pg_cron 作业 clued-ci-admission-failover。`);
-    }
     // The server lists only take-overs to this node's connection.
     for (const h of r.autoHandovers ?? []) {
       const created = Date.parse(h.createdAt ?? '');
@@ -582,8 +585,6 @@ export class CompanionHeartbeat {
 
   exhaustHandover(item) {
     this.delayHandover(item, 'undelivered', HANDOVER_RECOVERY_MS);
-    const id = item.record.receipt.receiptId;
-    void this.say(`handover-undelivered:${id}`, '自动接班评论未送达', `回执 ${id} 的评论尚未送达算力面板。伴随进程会在后台继续补发。`);
   }
 
   // One due receipt per advisory pass. The short retry budget is followed by one recovery attempt per cooldown.
@@ -624,13 +625,26 @@ export class CompanionHeartbeat {
     finally { this.handoverBusy = false; }
   }
 
+  // A writer's notification (companion-main.mjs#heartbeatNotify) for the next beat. Kept as handed over until a beat carrying it is
+  // acknowledged; the same (kind, key) handed over again meanwhile adds nothing. Text: notify-queue.mjs's filter and limit.
+  alert(key, title, body) {
+    key = String(key ?? '').slice(0, NOTIFY_KEY_MAX);
+    const kind = key.split(':')[0];
+    if (!HEARTBEAT_ALERT_KINDS.includes(kind) || key === kind) return false;
+    const a = Object.freeze({ kind, key, text: notifyText(title, body), at: iso(this.clock()) });
+    if (!this.outbox.has(alertId(a))) this.outbox.set(alertId(a), a);
+    return true;
+  }
+
+  pendingAlerts() { return [...this.outbox.values()]; }
+
   async say(key, title, body) {
     if (this.alertsInFlight.has(title)) return;
     this.alertsInFlight.add(title);
     try {
       if (await this.memory.get(key)) return;
       await this.memory.set(key, this.clock());
-      await this.notify(key, title, body);
+      await (this.notify ?? ((k, t, b) => this.alert(k, t, b)))(key, title, body);
     } catch { /* advisory */ }
     finally { this.alertsInFlight.delete(title); }
   }

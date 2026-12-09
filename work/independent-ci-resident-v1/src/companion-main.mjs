@@ -19,14 +19,12 @@ import { Mailbox } from './mailbox.mjs';
 import { Runner, JOB_HOST_EXE } from './runner.mjs';
 import os from 'node:os';
 import { readStatus } from './status.mjs';
-import { toastArgv } from './toast.mjs';
 import { acquireInstanceLock, processAlive } from './instance-lock.mjs';
 import { readWin32Process } from './resident-lock.mjs';
 import { PANEL_REPO, PanelDispatchState, PanelDispatcher, validatePanelDispatchConfig } from './panel-dispatch.mjs';
 import { CompanionHeartbeat, HEARTBEAT_RETRY_MS, ghHandoverPort, readHeartbeatToken, scQueryArgv, serviceRunningFrom, supabaseCiCommandRequest, supabaseHeartbeatTransport } from './companion-heartbeat.mjs';
 import { QueueReporter } from './queue-report.mjs';
 import { readFleetDeliveryEvidence } from './fleet-delivery-evidence.mjs';
-import { NotifyQueue, notifyQueueDir, queueNotify } from './notify-queue.mjs';
 import { ReceiptChain } from './receipts.mjs';
 import { RetentionNotifier } from './retention-notify.mjs';
 import { FleetLagNotifier, fleetLagReader, githubFleetChanges } from './fleet-lag-alert.mjs';
@@ -80,8 +78,12 @@ function handoverOutbox(file, repo) {
   };
 }
 
+// A notification site's notify(key, title, body): the alert waits for the next heartbeat (companion-heartbeat.mjs#alert). Without a
+// heartbeat there is nowhere to send it; the cloud then reports the node as silent.
+export const heartbeatNotify = heartbeat => async (key, title, body) => { heartbeat?.alert(key, title, body); };
+
 // 地址、密钥和范围来自安装记录。心跳启动无需等待诊断和通知存储。
-export function companionHeartbeat({ root, nodeName, ghExe, repo, powershellExe, runner, run = (a, o) => runner.run(a, o), runHandover = run,
+export function companionHeartbeat({ root, nodeName, ghExe, repo, runner, run = (a, o) => runner.run(a, o), runHandover = run,
   store, storeFile = store?.file, openStore = () => NotifiedStore.open(storeFile), clock = Date.now, fetchImpl,
   readJson = async p => JSON.parse(await fs.readFile(p, 'utf8')), notify = null, protocolVersion = 1 }) {
   const readInstallation = async () => {
@@ -116,7 +118,7 @@ export function companionHeartbeat({ root, nodeName, ghExe, repo, powershellExe,
       const result = await run(scQueryArgv(SC_EXE), { timeoutMs: 15_000 });
       return result?.code === 0 && !result.refused && !result.timedOut ? serviceRunningFrom(result) : null;
     },
-    notify: notify ?? (async (key, title, body) => { await run(toastArgv(powershellExe, title, body), { timeoutMs: 15_000 }); }),
+    notify,
     memory: {
       get: async key => Date.parse((await localStore()).data.notified[key]?.at) || 0,
       set: async (key, at) => { (await localStore()).data.notified[key] = { at: new Date(at).toISOString() }; void save(); },
@@ -372,8 +374,14 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   // upgrade, session-facts and keepalive command below receives this verified
   // machine-wide path, or start-up ends before the first heartbeat.
   cfg = Object.freeze({ ...cfg, wslExe: wslClient.path });
-  // The six notification sites write into the Owner's notification queue; the notifier task shows it at log-on (ADR 0022 §4.3).
-  const notify = queueNotify(new NotifyQueue({ dir: notifyQueueDir(cfg.node.ownerProfileDirectory) }));
+  // 此 Runner 只用于 SCM 采样。换手评论沿用 advisory 的 Runner。
+  const heartbeatRunner = new Runner({ env: { ...process.env }, jobHost });
+  const heartbeat = companionHeartbeat({ root: values.root, nodeName: cfg.node.nodeName, ghExe: raw.ghExe, repo: raw.repo,
+    runner: heartbeatRunner, runHandover: (a, o) => advisory.run(a, o),
+    storeFile: path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-heartbeat.json') });
+  // Every notification site hands its alert to the heartbeat, which carries it to the cloud (framework revision 27); nothing is written
+  // to the Owner's notification queue any more.
+  const notify = heartbeatNotify(heartbeat);
   const mailbox = await Mailbox.open(path.join(values.root, 'mailbox'), Date.now);
   // pr-head (phase 2): the run queue's live PR read runs in the mailbox lane, like every other service request.
   const companion = new Companion({ cfg, mailbox, run: (a, o) => runner.run(a, o), fileExists: exists, sleep, clock: Date.now,
@@ -399,11 +407,6 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
       check(await exists(path.join(dir, 'requests')) && await exists(path.join(dir, 'responses')), 'UPGRADE_MAILBOX_ABSENT');
       return UpgradeMailbox.open(dir, Date.now);
     } });
-  // 此 Runner 只用于 SCM 采样。换手评论沿用 advisory 的 Runner。
-  const heartbeatRunner = new Runner({ env: { ...process.env }, jobHost });
-  const heartbeat = companionHeartbeat({ root: values.root, nodeName: cfg.node.nodeName, ghExe: raw.ghExe, repo: raw.repo, powershellExe: cfg.powershellExe,
-    runner: heartbeatRunner, runHandover: (a, o) => advisory.run(a, o),
-    storeFile: path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-heartbeat.json'), notify });
   const queueReporter = heartbeat ? companionQueueReporter(values.root, cfg.node.nodeName) : null;
   const fleetRunner = new Runner({ env: { ...process.env }, jobHost });
   let fleetLag = null;
