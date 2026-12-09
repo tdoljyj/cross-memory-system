@@ -236,6 +236,31 @@ public static class BrokerPureTests
             Console.WriteLine(Renewal.Json(answer));
             return 0;
         }
+        if (args.Length==5 && args[0]=="--fleet-probe-cycle-fixture") {
+            string root=Path.GetFullPath(args[1]), scratch=Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\')+"\\";
+            if (!root.StartsWith(scratch,StringComparison.OrdinalIgnoreCase)) return 2;
+            typeof(Console).GetField("_inputEncoding", BindingFlags.NonPublic | BindingFlags.Static)
+                .SetValue(null, Encoding.UTF8);
+            var now=DateTime.Parse(args[2]).ToUniversalTime().AddMilliseconds(1);
+            string releaseBase=args[4]; // d81efffe: test-only Release override, injected only with CLUED_UNDER_TEST
+            var initial=Path.Combine(root,"broker","renew-ci.json");
+            var latest=Path.Combine(root,"broker","renew-ci-recheck.fixture.json");
+            int reads=0;
+            Func<Renewal.Connection> probe=()=> {
+                var v=Renewal.Object(File.ReadAllText(reads++>0 && File.Exists(latest) ? latest : initial));
+                return new Renewal.Connection { OnDuty=(bool)v["onDuty"], FleetTarget=v["fleetTarget"] as Dictionary<string,object>,
+                    Node="11111111-0000-4000-8000-000000000001",Binding="11111111-0000-4000-8000-000000000002",
+                    Generation=1,Expires=now.AddDays(1) };
+            };
+            var json=File.ReadAllText(initial);
+            var delivery=Path.Combine(root,"fleet-delivery");
+            Func<string,string,Dictionary<string,object>> assemble=(run,script)=>
+                FleetPull.Assemble(root,run,script,args[3],null,scratch,releaseBase);
+            FleetPull.AfterCiProbe(root,json,probe(),probe,()=>now,assemble,null,
+                "S-1-5-21-1-2-3-2001",delivery,ReinstallTaskFixture(delivery));
+            Console.WriteLine("OK");
+            return 0;
+        }
         if (args.Length==4 && args[0]=="--fleet-reinstall-fixture") {
             var scratch=Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\')+"\\";
             var root=Path.GetFullPath(args[1]);

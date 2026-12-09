@@ -192,8 +192,9 @@ $ServiceSddl = 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;B
 # ---- Privilege boundary (independent review of PR-A: MAJOR-1, MINOR-2, MINOR-4, MINOR-5) ----
 # Required privileges cut the service tokens down to what the code needs; both hosts re-check the real
 # token at start and refuse anything else (ResidentServiceHost.cs, SwapBroker.cs). The resident's outbound
-# network is blocked by a firewall rule scoped to its service SID (it never needs the network: every GitHub
-# read runs in the companion under the Owner's own login). Every sc.exe call is exit-code checked.
+# network is blocked by a firewall rule scoped to its service SID (it never needs the network). GitHub reads
+# run either in the companion under the Owner's own login or, for a self-published reinstall, in the Broker's
+# own node child (anonymous Release reads, verified by the signed target digests). Every sc.exe call is exit-code checked.
 $ResidentPrivileges = @('SeChangeNotifyPrivilege')
 $BrokerPrivileges = @('SeChangeNotifyPrivilege', 'SeCreateGlobalPrivilege')
 $FirewallRuleName = 'CluedCIResident-BlockOutbound'

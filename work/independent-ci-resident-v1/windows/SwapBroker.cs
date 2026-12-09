@@ -246,9 +246,9 @@ public sealed class SwapBroker : ServiceBase
     }
     void ObserveConnection(string kind) {
         string code=null, deliveryCode=null;Renewal.Connection result=null;List<object> deliveryRefusals=null;
-        Dictionary<string,object> delivery=null;
+        Dictionary<string,object> delivery=null;BrokerConfig config=null; string written=null;
         try {
-            var config=LoadConfig();
+            config=LoadConfig();
             using(var key=RenewalKey.Open()) {
                 var store=new RenewalFiles(root,kind,config.Node.ControllerSid);
                 var gateway=RenewalGateway.Open(root,config,kind,key);
@@ -270,10 +270,29 @@ public sealed class SwapBroker : ServiceBase
             deliveryRefusals=deliveryRefusals
         });
             WritePublicRecord(Path.Combine(root,"broker","renew-"+kind+".json"),json);
-            if(kind=="ci") FleetPull.ProjectReinstallProbe(json);
+            written=json;
         } catch {}
         if(kind=="ci") {
-            try { FleetPull.RecoverReinstallResult(root); } catch { /* Keep the protected journal for the next observation. */ }
+            var held=config;
+            FleetPull.AfterCiProbe(root,written,result,
+                held==null ? null : (Func<Renewal.Connection>)(() => ProbeFleet(held)),() => DateTime.UtcNow,
+                (run,script) => FleetPull.Assemble(root,run,script,Path.Combine(root,"runtime","node.exe"),stopped),
+                stopped,held==null ? null : held.Node.OwnerSid,null,null, action => {
+                    // One publish or launch at a time. The thread waits (bounded) for this observation to
+                    // release renewalBusy; a still-busy recheck ends this round without a marker or pending.
+                    #pragma warning disable 420 // A volatile field taken by ref for the claim; every other access stays volatile.
+                    if (Interlocked.CompareExchange(ref fleetPullRequestId,"self-publish",null)!=null) return false;
+                    try {
+                        new Thread(delegate() {
+                            try {
+                                for (int i=0;i<100 && renewalBusy!=0;i++) Thread.Sleep(50);
+                                action();
+                            } finally { Interlocked.CompareExchange(ref fleetPullRequestId,null,"self-publish"); }
+                        }) {IsBackground=true}.Start();
+                        return true;
+                    } catch { Interlocked.CompareExchange(ref fleetPullRequestId,null,"self-publish"); throw; }
+                    #pragma warning restore 420
+                });
         }
     }
 
@@ -403,9 +422,15 @@ public sealed class SwapBroker : ServiceBase
     volatile string renewalRequestId;
     volatile string fleetPullRequestId;
     void StartReinstallLaunch() {
-        var request=FleetPull.ReadReinstallLaunch();
-        if (request==null) return;
-        fleetPullRequestId=request.Nonce;
+        const string polling="launch-poll";
+        #pragma warning disable 420 // A volatile field taken by ref for the claim; every other access stays volatile.
+        if (Interlocked.CompareExchange(ref fleetPullRequestId,polling,null)!=null) return;
+        FleetPull.LaunchRequest request;
+        try { request=FleetPull.ReadReinstallLaunch(); }
+        catch { Interlocked.CompareExchange(ref fleetPullRequestId,null,polling); throw; }
+        if (request==null) { Interlocked.CompareExchange(ref fleetPullRequestId,null,polling); return; }
+        string owner=request.Nonce;
+        Interlocked.Exchange(ref fleetPullRequestId,owner);
         try {
             new Thread(delegate() {
                 try {
@@ -416,9 +441,10 @@ public sealed class SwapBroker : ServiceBase
                     try { FleetPull.RefuseReinstallLaunch(request,e.Code); } catch {}
                 } catch {
                     try { FleetPull.RefuseReinstallLaunch(request,"FLEET_REINSTALL_BROKER_UNAVAILABLE"); } catch {}
-                } finally { fleetPullRequestId=null; }
+                } finally { Interlocked.CompareExchange(ref fleetPullRequestId,null,owner); }
             }) {IsBackground=true}.Start();
-        } catch { fleetPullRequestId=null; throw; }
+        } catch { Interlocked.CompareExchange(ref fleetPullRequestId,null,owner); throw; }
+        #pragma warning restore 420
     }
     Renewal.Connection ProbeFleet(BrokerConfig config, string operation = null, string grant = null) {
         Renewal.Require(Interlocked.CompareExchange(ref renewalBusy,1,0)==0,"RENEW_BUSY");
@@ -435,8 +461,8 @@ public sealed class SwapBroker : ServiceBase
     }
     Dictionary<string,object> StartFleetPull(string id, Dictionary<string,object> request, string outFile) {
         string grant = Renewal.Str(request,"grantId");
-        if (fleetPullRequestId != null) return FleetPull.Answer(root,id,grant,"FLEET_BROKER_BUSY",null);
-        fleetPullRequestId = id;
+        #pragma warning disable 420 // A volatile field taken by ref for the claim; every other access stays volatile.
+        if (Interlocked.CompareExchange(ref fleetPullRequestId,id,null)!=null) return FleetPull.Answer(root,id,grant,"FLEET_BROKER_BUSY",null);
         try {
             new Thread(delegate() {
                 Dictionary<string,object> answer;
@@ -458,10 +484,11 @@ public sealed class SwapBroker : ServiceBase
                         file.Write(bytes,0,bytes.Length); file.Flush(true);
                     }
                 } catch (Exception) { /* The durable claim prevents a retry with this request ID. */ }
-                finally { fleetPullRequestId = null; }
+                finally { Interlocked.CompareExchange(ref fleetPullRequestId,null,id); }
             }) { IsBackground=true }.Start();
             return null;
-        } catch { fleetPullRequestId=null; throw; }
+        } catch { Interlocked.CompareExchange(ref fleetPullRequestId,null,id); throw; }
+        #pragma warning restore 420
     }
     const string RenewResponse="clued.independent-ci.connection-renew-response/1";
     void StartRenewal(string id,string kind,string outFile) {
@@ -725,7 +752,7 @@ internal static class FleetPull {
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
 
     internal static Dictionary<string,object> Assemble(string root, string run, string script, string runtime, WaitHandle stopped,
-        string testTemp = null) {
+        string testTemp = null, string releaseBase = null) {
         const int timeoutMs = 30 * 60 * 1000;
         if (testTemp==null) {
             foreach (var file in new[]{script,runtime}) {
@@ -747,6 +774,8 @@ internal static class FleetPull {
         env["PATH"] = Environment.SystemDirectory;
         env["TEMP"] = env["TMP"] = testTemp ?? run;
         if (testTemp!=null) env["CLUED_UNDER_TEST"] = "1";
+        // d81efffe: the Release override exists only in fixture runs. Production clears every variable here.
+        if (testTemp!=null && releaseBase!=null) env["FLEET_RELEASE_BASE"] = releaseBase;
         env["FLEET_UPGRADE_DEADLINE_MS"] = (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + timeoutMs - 30000)
             .ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -1028,6 +1057,28 @@ internal static class FleetPull {
         }
     }
 
+    // d81efffe: everything one ci observation does after its probe. The service and --fleet-probe-cycle-fixture
+    // share this entry. schedule(action) runs on a background thread and returns false while another publish or
+    // launch owns fleetPullRequestId; fixture runs (fixtureDelivery != null) call the action synchronously.
+    internal static void AfterCiProbe(string root,string json,Renewal.Connection live,Func<Renewal.Connection> probe,
+        Func<DateTime> clock,Func<string,string,Dictionary<string,object>> assemble,WaitHandle stopped,string ownerSid,
+        string fixtureDelivery=null,Action<string,string> fixtureTask=null,Func<Action,bool> schedule=null) {
+        if (json!=null) {
+            try {
+                if (fixtureDelivery==null) ProjectReinstallProbe(json);
+                else SwapBroker.WritePublicRecord(Path.Combine(fixtureDelivery,"probe.json"),json);
+            } catch { /* The projection is advisory. */ }
+        }
+        if (fixtureDelivery==null) {
+            try { RecoverReinstallResult(root); } catch { /* Keep the protected journal for the next observation. */ }
+            try { MarkDeclinedReinstall(root); } catch { /* Marking is advisory; the next observation sees it again. */ }
+        }
+        Action self=() => SelfPublishReinstall(root,live,probe,clock,assemble,stopped,ownerSid,fixtureDelivery,fixtureTask);
+        if (fixtureDelivery!=null) { self(); return; }
+        if (schedule==null) return;
+        try { schedule(self); } catch { /* A busy or failing sibling keeps this round's observation only. */ }
+    }
+
     internal static void ProjectReinstallProbe(string json) {
         if (!Directory.Exists(DeliveryRoot)) return;
         CheckDeliveryAcl(DeliveryRoot);
@@ -1179,6 +1230,8 @@ internal static class FleetPull {
                     requestSha256=Renewal.Str(pending,"requestSha256"),bindingId=Renewal.Str(pending,"bindingId"),
                     bindingGeneration=Renewal.Number(pending,"bindingGeneration"),installReceiptSha256=Renewal.Str(pending,"installReceiptSha256"),
                     hasPeer=pending["hasPeer"],expiresAt=Renewal.Stamp(expires) }),true);
+                // d81efffe: the permit is the launch. From here on this target never prompts again.
+                MarkReinstallTaken(root,Renewal.Str(pending,"requestSha256"));
                 string launched=ClaimPath(request.Delivery,request.Operation,".launched.json");
                 var elapsed=Stopwatch.StartNew();
                 while (clock()<deadline && elapsed.ElapsedMilliseconds<IdleWindowMs) {
@@ -1277,6 +1330,33 @@ internal static class FleetPull {
             Renewal.Str(probe,"bindingId")!=Renewal.Str(pending,"bindingId") ||
             Renewal.Number(probe,"bindingGeneration")!=Renewal.Number(pending,"bindingGeneration");
     }
+    // d81efffe: one target, one launch. The marker is keyed by the target's request SHA, not by a receipt:
+    // every reinstall changes the receipt, so a receipt-keyed marker would prompt again for the same bad package.
+    static void MarkReinstallTaken(string root,string requestSha) {
+        if (!NodeProfileV2.Hash(requestSha)) return;
+        var dir=Path.Combine(root,"broker","taken");
+        Directory.CreateDirectory(dir);
+        var path=Path.Combine(dir,"reinstall-"+requestSha);
+        if (!File.Exists(path)) File.WriteAllBytes(path,new byte[]{1});
+    }
+    // d81efffe: a declined UAC (spent + declined with the same nonce) is this target's last try. Recording the
+    // marker here is what stops a new observation from raising another prompt. Only "expired without a click"
+    // (no spent/launched marker) may be published again.
+    static void MarkDeclinedReinstall(string root,string fixtureDelivery=null) {
+        var delivery=fixtureDelivery ?? DeliveryRoot;
+        try {
+            var pointer=Path.Combine(delivery,"pending.json");
+            if (!File.Exists(pointer)) return;
+            var pending=ReadJson(pointer,16384,null);
+            string id=Renewal.Str(pending,"operationId");
+            if (!Renewal.Id(id)) return;
+            var spent=OptionalJson(ClaimPath(delivery,id,".spent.json"),4096);
+            var declined=OptionalJson(ClaimPath(delivery,id,".declined.json"),4096);
+            if (Renewal.Str(spent,"operationId")==id && Renewal.Str(declined,"operationId")==id &&
+                Renewal.Str(spent,"nonce")==Renewal.Str(declined,"nonce") && Renewal.Str(spent,"nonce")!=null)
+                MarkReinstallTaken(root,Renewal.Str(pending,"requestSha256"));
+        } catch { /* A missing delivery or claims directory is not an answer. */ }
+    }
     internal static void SweepDeliveredAssets(DateTime now,string fixtureDelivery=null,string fixtureJournal=null,bool underPressure=false) {
         string delivery=fixtureDelivery ?? DeliveryRoot;
         if (!Directory.Exists(delivery)) return;
@@ -1341,12 +1421,24 @@ internal static class FleetPull {
         Renewal.Require(NodeProfileV2.Hash(resident) && NodeProfileV2.Hash(receipt) &&
             receipt==Renewal.Str(prior,"installReceiptSha256") && generation==Renewal.Number(prior,"installGeneration"),
             "FLEET_GENERATION_CHANGED");
-        string delivery=fixtureDelivery ?? DeliveryRoot;
+        return PublishCore(root,id,grant,fingerprint,hash,live,probe,clock,assemble,stopped,ownerSid,
+            fixtureDelivery ?? DeliveryRoot,fixtureTask,resident,generation,receipt,true);
+    }
+
+    // d81efffe: the shared back half of a reinstall publication. The legacy refusal route and the Broker's own
+    // reinstall both end here; prepared carries a run the self path already assembled and verified.
+    internal static Dictionary<string,object> PublishCore(string root,string id,string grant,Dictionary<string,object> fingerprint,
+        string hash,Renewal.Connection live,Func<Renewal.Connection> probe,Func<DateTime> clock,
+        Func<string,string,Dictionary<string,object>> assemble,WaitHandle stopped,string ownerSid,
+        string delivery,Action<string,string> fixtureTask,string resident,long generation,string receipt,
+        object reinstall,string preparedRun=null,Dictionary<string,object> prepared=null) {
         string operatorSid=ReinstallOperator(root,ownerSid,fixtureTask!=null);
+        var currentFile=Path.Combine(root,"upgrade","current.json");
+        Dictionary<string,object> current=null;
         string pointer=Path.Combine(delivery,"pending.json");
         var previous=File.Exists(pointer) ? ReadJson(pointer,16384,null) : null;
         string operation=Renewal.Str(previous,"operationId");
-        bool reuse=Renewal.Id(operation) && Directory.Exists(Path.Combine(delivery,hash,operation,"assets")) &&
+        bool reuse=prepared==null && Renewal.Id(operation) && Directory.Exists(Path.Combine(delivery,hash,operation,"assets")) &&
             !File.Exists(ClaimPath(delivery,operation,".spent.json")) && !File.Exists(ClaimPath(delivery,operation,".launched.json")) &&
             Renewal.Str(previous,"requestSha256")==hash &&
             Renewal.Str(previous,"installReceiptSha256")==receipt && Renewal.Str(previous,"grantId")==grant &&
@@ -1358,17 +1450,19 @@ internal static class FleetPull {
         string parent=Path.Combine(root,"broker","fleet-pull");
         Directory.CreateDirectory(parent);
         VerifyDirectory(root,parent);
-        string run=Path.Combine(parent,Guid.NewGuid().ToString("N").Substring(0,16));
+        string run=prepared!=null ? preparedRun : Path.Combine(parent,Guid.NewGuid().ToString("N").Substring(0,16));
         Dictionary<string,object> staged=previous;
         try {
             if (!reuse) {
-                Directory.CreateDirectory(run);
-                File.WriteAllText(Path.Combine(run,"target.json"),Renewal.Json(new { at=Renewal.Stamp(clock()),code=(string)null,
-                    onDuty=live.OnDuty,fleetTarget=live.FleetTarget,reinstall=true }));
-                staged=assemble(run,Path.Combine(root,"resident",resident,"src","fleet-assemble-main.mjs"));
+                if (prepared==null) {
+                    Directory.CreateDirectory(run);
+                    File.WriteAllText(Path.Combine(run,"target.json"),Renewal.Json(new { at=Renewal.Stamp(clock()),code=(string)null,
+                        onDuty=live.OnDuty,fleetTarget=live.FleetTarget,reinstall=reinstall }));
+                    staged=assemble(run,Path.Combine(root,"resident",resident,"src","fleet-assemble-main.mjs"));
+                } else staged=prepared;
                 if (Renewal.Str(staged,"status")!="FLEET_REINSTALL_VERIFIED") {
                     Directory.Delete(run,true);
-                    if (fixtureDelivery==null && Renewal.Str(staged,"code")=="FLEET_REINSTALL_DISK_FULL") {
+                    if (delivery==DeliveryRoot && Renewal.Str(staged,"code")=="FLEET_REINSTALL_DISK_FULL") {
                         try { SweepDeliveredAssets(clock(),underPressure:true); } catch {}
                     }
                     return Answer(root,id,grant,Renewal.Str(staged,"code") ?? "FLEET_REINSTALL_VERIFY_FAILED",null,fingerprint,false);
@@ -1390,11 +1484,11 @@ internal static class FleetPull {
                 Renewal.Require(NodeProfileV2.Hash(bootstrap) && NodeProfileV2.Hash(source),"FLEET_REINSTALL_VERIFY_FAILED");
                 if (!reuse) {
                     Directory.CreateDirectory(subject);
-                    if (fixtureDelivery==null) CheckDeliveryAcl(subject);
+                    if (delivery==DeliveryRoot) CheckDeliveryAcl(subject);
                     Directory.Move(run,published);
-                    if (fixtureDelivery==null) AllowDeliveryRead(published,operatorSid);
+                    if (delivery==DeliveryRoot) AllowDeliveryRead(published,operatorSid);
                 }
-                if (fixtureDelivery==null) CheckDeliveryAcl(published);
+                if (delivery==DeliveryRoot) CheckDeliveryAcl(published);
                 var expiry=clock().AddMinutes(15);
                 if (latest.Expires<expiry) expiry=latest.Expires;
                 SwapBroker.WritePublicRecord(pointer,Renewal.Json(new { contract=ReinstallContract,operationId=operation,
@@ -1405,6 +1499,98 @@ internal static class FleetPull {
                 return Answer(root,id,grant,null,"FLEET_REINSTALL_PUBLISHED",fingerprint,false);
             }
         } finally { if (!reuse && Directory.Exists(run)) Directory.Delete(run,true); }
+    }
+
+    // d81efffe: the signed observation is the whole authority. No resident request, no companion download and no
+    // refusal credential are needed: a delisted holder that the server allows to reinstall, while this node is not
+    // busy and does not already run the target source, republishes the same delivery the legacy route writes.
+    internal static void SelfPublishReinstall(string root,Renewal.Connection live,Func<Renewal.Connection> probe,
+        Func<DateTime> clock,Func<string,string,Dictionary<string,object>> assemble,WaitHandle stopped,
+        string ownerSid,string fixtureDelivery,Action<string,string> fixtureTask) {
+        string delivery=fixtureDelivery ?? DeliveryRoot;
+        Dictionary<string,object> outcome;
+        try { outcome=TrySelfPublishReinstall(root,live,probe,clock,assemble,stopped,ownerSid,delivery,fixtureTask); }
+        catch (BrokerRefusal refusal) { outcome=SelfOutcome(null,null,refusal.Code,null); }
+        catch (Exception) { outcome=SelfOutcome(null,null,"FLEET_REINSTALL_SELF_UNCONFIRMED",null); }
+        try {
+            var dir=Path.Combine(root,"broker","responses");
+            Directory.CreateDirectory(dir);
+            SwapBroker.WritePublicRecord(Path.Combine(dir,"reinstall-self.json"),Renewal.Json(outcome));
+        } catch { /* The record is advisory; the next observation tries again. */ }
+    }
+    static Dictionary<string,object> SelfOutcome(string hash,string operation,string code,string status) {
+        return new Dictionary<string,object>{{"code",code},{"status",status},{"requestSha256",hash},{"operationId",operation}};
+    }
+    static Dictionary<string,object> TrySelfPublishReinstall(string root,Renewal.Connection live,Func<Renewal.Connection> probe,
+        Func<DateTime> clock,Func<string,string,Dictionary<string,object>> assemble,WaitHandle stopped,
+        string ownerSid,string delivery,Action<string,string> fixtureTask) {
+        var target=live==null ? null : live.FleetTarget;
+        object holderValue;
+        var holder=target!=null && target.TryGetValue("holder_package",out holderValue) ? holderValue as Dictionary<string,object> : null;
+        // 1. Only a delisted holder is a reinstall subject; a healthy node keeps the generic upgrade route.
+        if (holder==null || Renewal.Str(holder,"maintenance")!="delisted") return SelfOutcome(null,null,"FLEET_REINSTALL_NOT_DELISTED",null);
+        // 2. The server must allow it, no reinstall may be in flight, and the binding must still hold.
+        // Neither classification, has_other_healthy nor install_ready decides this: a withdrawn holder with no
+        // sibling and no ready install is exactly the node that must be put back. Only the two server flags and
+        // the binding's life are read here.
+        object eligible,busy;
+        if (!target.TryGetValue("reinstall_eligible",out eligible) || !object.Equals(eligible,true)) return SelfOutcome(null,null,"FLEET_REINSTALL_NOT_ELIGIBLE",null);
+        if (!target.TryGetValue("reinstall_busy",out busy) || !object.Equals(busy,false)) return SelfOutcome(null,null,"FLEET_REINSTALL_BUSY",null);
+        if (live.Expires<=clock()) return SelfOutcome(null,null,"FLEET_REINSTALL_BINDING_EXPIRED",null);
+        var fingerprint=new Dictionary<string,object>();
+        foreach (var field in TargetFields) fingerprint[field]=Renewal.Str(target,field);
+        string hash=Renewal.Str(target,"request_sha256");
+        Renewal.Require(NodeProfileV2.Hash(hash),"FLEET_REINSTALL_MANIFEST_REQUIRED");
+        // 3. current.json bounds the delivery and names the installed source.
+        var currentFile=Path.Combine(root,"upgrade","current.json");
+        var current=ReadJson(currentFile,65536,null);
+        string receipt=Renewal.Str(current,"installReceiptSha256"), resident=Renewal.Str(current,"residentManifestSha256");
+        long generation=Renewal.Number(current,"generation");
+        Renewal.Require(NodeProfileV2.Hash(resident) && NodeProfileV2.Hash(receipt) && generation>0,"FLEET_GENERATION_CHANGED");
+        // 5. One launch or one decline per target; only "expired without a click" may be published again.
+        if (File.Exists(Path.Combine(root,"broker","taken","reinstall-"+hash))) return SelfOutcome(hash,null,"FLEET_REINSTALL_ALREADY_TAKEN",null);
+        // 4. An unexpired, unclaimed pending for this same target is already the delivery.
+        string pointer=Path.Combine(delivery,"pending.json");
+        var previous=File.Exists(pointer) ? ReadJson(pointer,16384,null) : null;
+        string operation=Renewal.Str(previous,"operationId");
+        if (Renewal.Id(operation) && Renewal.Str(previous,"requestSha256")==hash) {
+            bool spent=File.Exists(ClaimPath(delivery,operation,".spent.json"));
+            bool launched=File.Exists(ClaimPath(delivery,operation,".launched.json"));
+            var result=OptionalJson(Path.Combine(delivery,hash,operation,"result.json"),16384);
+            bool expired=Date(previous,"expiresAt")<=clock();
+            if (!spent && !launched && (!expired || !ExpiredDeliveryClosed(delivery,previous,result,clock())))
+                return SelfOutcome(hash,operation,"FLEET_REINSTALL_PENDING",null);
+        }
+        // d81efffe 3.2: the cache holds the current target only; an older target's bytes are never read again.
+        var cacheRoot=Path.Combine(root,"broker","fleet-pull","cache");
+        if (Directory.Exists(cacheRoot)) {
+            VerifyDirectory(root,cacheRoot);
+            foreach (var stale in Directory.GetDirectories(cacheRoot))
+                if (!string.Equals(Path.GetFileName(stale),hash,StringComparison.OrdinalIgnoreCase))
+                    try { Directory.Delete(stale,true); } catch { /* Retried on the next observation. */ }
+        }
+        string operatorSid=ReinstallOperator(root,ownerSid,fixtureTask!=null);
+        string parent=Path.Combine(root,"broker","fleet-pull");
+        Directory.CreateDirectory(parent);
+        VerifyDirectory(root,parent);
+        string run=Path.Combine(parent,Guid.NewGuid().ToString("N").Substring(0,16));
+        try {
+            Directory.CreateDirectory(run);
+            File.WriteAllText(Path.Combine(run,"target.json"),Renewal.Json(new { at=Renewal.Stamp(clock()),code=(string)null,
+                onDuty=live.OnDuty,fleetTarget=target,reinstall="self" }));
+            var staged=assemble(run,Path.Combine(root,"resident",resident,"src","fleet-assemble-main.mjs"));
+            if (Renewal.Str(staged,"status")!="FLEET_REINSTALL_VERIFIED")
+                return SelfOutcome(hash,null,Renewal.Str(staged,"code") ?? "FLEET_REINSTALL_VERIFY_FAILED",Renewal.Str(staged,"status"));
+            string source=Renewal.Str(staged,"sourceSha256");
+            Renewal.Require(NodeProfileV2.Hash(source),"FLEET_REINSTALL_VERIFY_FAILED");
+            // The signed request names the source. Same source as installed: nothing to do.
+            if (source==Renewal.Str(current,"ciSourceManifestSha256")) return SelfOutcome(hash,null,AlreadyCurrent,"ALREADY_CURRENT");
+            var answer=PublishCore(root,Guid.NewGuid().ToString("D"),Renewal.Str(target,"grant_id"),fingerprint,hash,live,
+                probe,clock,assemble,stopped,ownerSid,delivery,fixtureTask,resident,generation,receipt,"self",run,staged);
+            // Report the delivery a reader can find, not this call's internal request id.
+            string published=Renewal.Str(answer,"code")==null ? Renewal.Str(OptionalJson(pointer,16384),"operationId") : null;
+            return SelfOutcome(hash,published,Renewal.Str(answer,"code"),Renewal.Str(answer,"status"));
+        } finally { if (Directory.Exists(run)) Directory.Delete(run,true); }
     }
 }
 
