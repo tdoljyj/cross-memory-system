@@ -29,15 +29,33 @@ test('fallback uses main merge time versus Source generation with an explicit qu
   assert.equal(fleetLagEvents({ ...args, sources: new Map([[SOURCE, { at: NOW }]]) }).length, 0);
 });
 
-test('notification delivery is deduplicated across restart and failure is advisory and retried', async () => {
-  const state = { data: { notified: {} }, async save() {} };
-  const input = async () => ({ now: NOW, changes: [change], fleet, sources, contains: () => false });
-  let delivered = 0;
-  const ports = { store: state, read: input, clock: () => NOW, notify: async () => { delivered++; } };
-  await new FleetLagNotifier({ ...ports, notify: async () => { throw Error('offline'); } }).step();
-  await new FleetLagNotifier(ports).step();
-  await new FleetLagNotifier(ports).step();
-  assert.equal(delivered, 1);
+// PLAN-d324c74e-alerts-remind-20261210 方案丙: the lag is reported on every heartbeat while it lasts (active()); the cloud pushes a key
+// once and reminds daily, so the lane keeps no "notified" memory. A failed read keeps the last answer; a lag gone is no longer reported.
+test('active() reports the current lag, keeps the last answer when a read fails, and reports nothing once it is gone', async () => {
+  let now = NOW;
+  const live = () => ({ ...fleet, at: new Date(now).toISOString() });   // the fleet view is fresh at every read
+  let read = async () => ({ changes: [change], fleet: live(), sources, contains: () => false });
+  const lane = new FleetLagNotifier({ read: () => read(), clock: () => now });
+  assert.deepEqual(lane.active(), []);
+  await lane.step();
+  const [first] = lane.active();
+  assert.match(first.key, /^fleet-lag:[0-9a-f]{64}$/);
+  assert.equal(first.at, NOW, 'first seen now');
+  now += HOUR;
+  await lane.step();
+  assert.deepEqual(lane.active(), [first], 'the same lag: the same key and when it was first seen');
+  read = async () => { throw Error('offline'); };
+  now += HOUR;
+  await lane.step();
+  assert.deepEqual(lane.active(), [first], 'a failed read keeps the last answer');
+  read = async () => ({ changes: [change], fleet: live(), sources, contains: () => true });
+  now += HOUR;
+  await lane.step();
+  assert.deepEqual(lane.active(), [], 'installed everywhere: nothing to report');
+  // A restarted lane reports the same lag under the same key at its first read.
+  const again = new FleetLagNotifier({ read: async () => ({ changes: [change], fleet: live(), sources, contains: () => false }), clock: () => now });
+  await again.step();
+  assert.deepEqual(again.active().map(e => e.key), [first.key]);
 });
 
 test('GitHub reader binds the main tip and filters node paths, including a merge accepted long after authoring', async () => {

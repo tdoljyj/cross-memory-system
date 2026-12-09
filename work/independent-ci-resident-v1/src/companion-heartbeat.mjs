@@ -45,7 +45,7 @@ function operationalIntakePause(pause, protocolVersion = 1) {
   return { until, holders };
 }
 import { fleetEvidencePayload, freshDeliveryTime } from './fleet-delivery-evidence.mjs';
-import { NOTIFY_KEY_MAX, notifyText } from './notify-queue.mjs';
+import { NOTIFY_KEY_MAX, clip, notifyText } from './notify-queue.mjs';
 
 // The CI command door (clued_work_verify_v1 -> work_claim_ci_command_v1) and its heartbeat action.
 export const HEARTBEAT_RPC = 'clued_work_verify_v1';
@@ -53,9 +53,13 @@ export const HEARTBEAT_ACTION = 'ci_node_heartbeat';
 export const HEARTBEAT_INPUT_KEYS = Object.freeze(['action', 'scope', 'state', 'mode', 'probe', 'intake_paused_until', 'halt', 'ci_source_manifest_sha256',
   'service_running', 'snapshot_age_seconds', 'node_name', 'fleet_delivery', 'fleet_runtime', 'alerts']);
 // Node alerts ride the heartbeat to the cloud, which pushes them to the Owner (framework revision 27; Owner 12-10, PLAN-notify-delivery
-// 第三节): the kernel pool lines, the fleet lag and the archive retention checks. kind is the key's own prefix. Everything else a writer
-// hands over stays on the node: the heartbeat channel's own troubles are the cloud's "node silent", and an alert the cloud has no
-// word for must never cost the beat.
+// 第三节): the kernel pool lines, the fleet lag and the archive retention checks. kind is the key's own prefix. Every beat carries what
+// is wrong right now, read afresh from the writers' active() (alertSources; PLAN-d324c74e-alerts-remind-20261210 方案丙): the cloud
+// pushes the first report and reminds once a day while the node keeps reporting it, so the node keeps no "notified" memory and a
+// restart loses nothing. Anything else stays on the node: the heartbeat channel's own troubles are the cloud's "node silent".
+// An alert the cloud has no word for must never cost the beat: a beat carrying alerts that the server refuses (SERVER_REJECTED) is
+// sent again at once without them, and those (kind, key, text) are held back from then on (tried again once the text changes); a
+// failure on the way (transport, 5xx, an unreadable answer) just carries them again on the next beat.
 export const HEARTBEAT_ALERT_KINDS = Object.freeze(['pool-alert', 'fleet-lag', 'retention']);
 // Every minute (ADR 0026; was 10 minutes): the failover watchdog judges a holder lost after FAILOVER_SILENCE_MINUTES without a beat,
 // so a node that is alive must be heard well inside that. A failed beat is tried again after 30 s, not after a
@@ -143,8 +147,10 @@ export function heartbeatPayload({ nodeName, scope, status, statusError = false,
   return Object.freeze(p);
 }
 
-// What a change means: anything but the snapshot's age (which moves every pass).
-const fingerprint = p => JSON.stringify({ ...p, snapshot_age_seconds: null, fleet_delivery: null, fleet_runtime: null, alerts: null });
+// What a change means: anything but the snapshot's age (which moves every pass), and of the alerts only which (kind, key) are up: a new
+// or cleared one is sent at once, a standing one rides the regular beat.
+const fingerprint = p => JSON.stringify({ ...p, snapshot_age_seconds: null, fleet_delivery: null, fleet_runtime: null,
+  alerts: (p.alerts ?? []).map(alertId).sort() });
 
 // 用安装身份和交付证据读取的状态字段识别代次。状态只刷新写入时间时，保留同代在途读取。
 function deliveryIdentity(status) {
@@ -278,8 +284,8 @@ const alertId = a => `${a.kind}\n${a.key}`;
 
 export class CompanionHeartbeat {
   // ports: { nodeName, scope (the installed record's), transport (supabaseHeartbeatTransport or a test double), readToken() -> token
-  //   | null, readStatus() -> status (throws when unreadable), serviceRunning() -> true | false | null, clock, notify(key, title, body)
-//   (one Windows toast per key), memory: { get(key), set(key, value) } (the companion's own store), handover: { ownerLogin(),
+  //   | null, readStatus() -> status (throws when unreadable), serviceRunning() -> true | false | null, clock, alertSources: [() ->
+  //   [{ key, title, body, at }]] (each writer's active(): what is wrong now), memory: { get(key), set(key, value) } (the companion's own store), handover: { ownerLogin(),
   //   panelIssue() -> number | null, commentExists(issue, marker) -> bool | null, comment(issue, body) -> true (created), false
   //   (rejected), or null (unknown) } (the Owner's gh), handoverOutbox: { load(), save(records) } (production),
   //   handoverClock (monotonic in production), recordDiagnostics(snapshot) (optional, schedules a local save) }
@@ -291,9 +297,9 @@ export class CompanionHeartbeat {
     this.diagnostics = { pid: process.pid, lastAttemptAt: null, lastServerAckAt: null, lastErrorKind: null };
     this.handovers = new Map();
     this.handoverBusy = false; this.handoverDirty = false; this.handoverLoaded = !this.handoverOutbox;
-    this.alertsInFlight = new Set();
-    // Alerts waiting for the cloud, one per (kind, key) until a beat carrying them is acknowledged. Memory only.
-    this.outbox = new Map();
+    this.alertSources ??= [];
+    // (kind, key) -> text the server refused: held back while the writer reports that same text.
+    this.refusedAlerts = new Map();
     // ADR 0026: when the watchdog last handed ci-admission to this node (ms, server time), or null. The take-over check
     // (node-duty.mjs) does not hold back for duty statements written before it: the server had found their writer silent.
     this.autoHandoverSince = null;
@@ -374,7 +380,7 @@ export class CompanionHeartbeat {
         sample('scm', SCM_SAMPLE_MS, () => this.serviceRunning(), (value, capture) => { scmSample = { ...capture, value }; });
       }
     };
-    const attempt = at => {
+    const attempt = (at, bare = false) => {
       const now = this.clock();
       if (flight) return;
       if (token && at - token.at >= TOKEN_CACHE_MS) {
@@ -393,8 +399,8 @@ export class CompanionHeartbeat {
         deliverySample.value?.installGeneration === status?.versions?.localInstallGeneration ? deliverySample.value : null;
       const payload = heartbeatPayload({ nodeName: this.nodeName, scope: this.scope, status, minimumAge,
         now, protocolVersion: this.protocolVersion, serviceRunning, delivery,
-        deliveryNow: delivery ? Math.max(now, deliverySample.wallTime + at - deliverySample.started) : now, alerts: this.pendingAlerts() });
-      if (lastSucceeded && at - lastAttempt < NODE_HEARTBEAT_EVERY_MS && fingerprint(payload) === this.lastFingerprint && !payload.alerts) return;
+        deliveryNow: delivery ? Math.max(now, deliverySample.wallTime + at - deliverySample.started) : now, alerts: bare ? [] : this.currentAlerts() });
+      if (lastSucceeded && at - lastAttempt < NODE_HEARTBEAT_EVERY_MS && fingerprint(payload) === this.lastFingerprint) return;
       const value = token.value;
       token.attempted = true;
       lastAttempt = at;
@@ -421,7 +427,11 @@ export class CompanionHeartbeat {
         lastSucceeded = reply?.ok === true;
         const endedAt = iso(this.clock());
         this.updateDiagnostics({ lastTransportEndAt: endedAt, ...(lastSucceeded ? { lastAckObservedAt: endedAt } : {}) });
-        this.recordReply(payload, reply, now);
+        // The server refused the alerts this beat carried (now held back): the same round sends the beat again without them.
+        if (this.recordReply(payload, reply, now).alertsRefused) {
+          if (token?.value === value) token.attempted = false;
+          attempt(monotonic(), true);
+        }
       };
       current.timeout = schedule(() => finish(TIMED_OUT), Math.max(0, Math.ceil(at + HEARTBEAT_TIMEOUT_MS - monotonic())));
       this.updateDiagnostics({ lastAttemptAt: iso(now) });
@@ -471,20 +481,26 @@ export class CompanionHeartbeat {
     try { status = await this.readStatus(); } catch { statusError = true; }
     try { running = await this.serviceRunning(); } catch { running = null; }
     const input = { nodeName: this.nodeName, scope: this.scope, status, statusError, serviceRunning: running, now,
-      protocolVersion: this.protocolVersion, alerts: this.pendingAlerts() };
+      protocolVersion: this.protocolVersion, alerts: this.currentAlerts() };
     let payload = heartbeatPayload(input);
     const changed = this.lastFingerprint !== null && fingerprint(payload) !== this.lastFingerprint;
     // A clock that went back (now < lastSentAt) is due at once: waiting for it to catch up would be silence to the server, whose own
     // clock stamps every beat (ADR 0026; with a 5-minute silence rule a 10-minute jump back would hand the role away).
-    if (this.lastSentAt !== null && this.failures === 0 && now >= this.lastSentAt && now - this.lastSentAt < NODE_HEARTBEAT_EVERY_MS && !changed && !payload.alerts) return { skipped: 'NOT_DUE' };
+    if (this.lastSentAt !== null && this.failures === 0 && now >= this.lastSentAt && now - this.lastSentAt < NODE_HEARTBEAT_EVERY_MS && !changed) return { skipped: 'NOT_DUE' };
+    let delivery = null;
     if (this.readDeliveryEvidence && payload.state !== 'UNKNOWN') {
-      const delivery = await this.readDeliveryEvidence({ status, now }).catch(() => null);
+      delivery = await this.readDeliveryEvidence({ status, now }).catch(() => null);
       payload = heartbeatPayload({ ...input, delivery });
     }
-    this.updateDiagnostics({ lastAttemptAt: iso(this.clock()) });
-    let r;
-    try { r = await this.transport({ payload }, { token }); } catch { r = null; }
-    return this.recordReply(payload, r, now);
+    const send = async p => {
+      this.updateDiagnostics({ lastAttemptAt: iso(this.clock()) });
+      let r;
+      try { r = await this.transport({ payload: p }, { token }); } catch { r = null; }
+      return this.recordReply(p, r, now);
+    };
+    const result = await send(payload);
+    // As start(): refused alerts are held back and the beat goes again without them.
+    return result.alertsRefused ? send(heartbeatPayload({ ...input, delivery, alerts: [] })) : result;
   }
 
   recordReply(payload, r, now) {
@@ -499,9 +515,9 @@ export class CompanionHeartbeat {
     }
     this.unregisteredSince = null;
     if (r?.serverNotReady === true) {
-      // Not a failure of this node or its token: the server has no heartbeat yet. One notice per spell; no failure count.
+      // Not a failure of this node or its token: the server has no heartbeat yet. No failure count; it stays on the node (diagnostics
+      // say SERVER_NOT_READY), the cloud reports a node it does not hear (Owner 12-10).
       this.notReadySince ??= now;
-      void this.say(`heartbeat-server-not-ready:${this.notReadySince}`, '服务端还不收心跳', '服务端还没有节点心跳功能（合并列车第 2 步 b 未上线）：心跳暂不被记下，自动接班看不到本节点。令牌没有问题，不用换令牌或重装；服务端上线后自动恢复。');
       return { sent: false, payload, serverNotReady: true };
     }
     this.notReadySince = null;
@@ -515,11 +531,13 @@ export class CompanionHeartbeat {
     if (!r?.ok) {
       this.failures += 1;
       this.failingSince ??= now;
-      return { sent: false, payload, failures: this.failures };
+      // Refused by the server (not the token): what in the alerts it cannot take would be refused on every beat after (REVIEW-d324c74e
+      // A). Held back from now on; a failure on the way is no verdict on them.
+      const alertsRefused = r?.errorKind === 'SERVER_REJECTED' && !r.tokenRefused && payload.alerts?.length > 0;
+      if (alertsRefused) for (const a of payload.alerts) this.refusedAlerts.set(alertId(a), a.text);
+      return { sent: false, payload, failures: this.failures, ...(alertsRefused ? { alertsRefused } : {}) };
     }
     this.failures = 0; this.failingSince = null; this.lastFingerprint = fingerprint(payload);
-    // Acknowledged: the alerts this beat carried are delivered. One handed over while it was in flight waits for the next beat.
-    for (const a of payload.alerts ?? []) if (this.outbox.get(alertId(a)) === a) this.outbox.delete(alertId(a));
     // Informational (node_binding_id, via_link): which node's CI connection the server recorded the beat on, and whether it came
     // through the linked heartbeat connection. Never required; an answer without them leaves them null.
     this.nodeBindingId = r.nodeBindingId ?? null; this.viaLink = r.viaLink ?? null;
@@ -625,28 +643,24 @@ export class CompanionHeartbeat {
     finally { this.handoverBusy = false; }
   }
 
-  // A writer's notification (companion-main.mjs#heartbeatNotify) for the next beat. Kept as handed over until a beat carrying it is
-  // acknowledged; the same (kind, key) handed over again meanwhile adds nothing. Text: notify-queue.mjs's filter and limit.
-  alert(key, title, body) {
-    key = String(key ?? '').slice(0, NOTIFY_KEY_MAX);
-    const kind = key.split(':')[0];
-    if (!HEARTBEAT_ALERT_KINDS.includes(kind) || key === kind) return false;
-    const a = Object.freeze({ kind, key, text: notifyText(title, body), at: iso(this.clock()) });
-    if (!this.outbox.has(alertId(a))) this.outbox.set(alertId(a), a);
-    return true;
-  }
-
-  pendingAlerts() { return [...this.outbox.values()]; }
-
-  async say(key, title, body) {
-    if (this.alertsInFlight.has(title)) return;
-    this.alertsInFlight.add(title);
-    try {
-      if (await this.memory.get(key)) return;
-      await this.memory.set(key, this.clock());
-      await (this.notify ?? ((k, t, b) => this.alert(k, t, b)))(key, title, body);
-    } catch { /* advisory */ }
-    finally { this.alertsInFlight.delete(title); }
+  // What is wrong now, for this beat: every writer's active() read afresh (a writer that throws gives nothing this beat), one per
+  // (kind, key) (the first), kind the key's prefix and one of HEARTBEAT_ALERT_KINDS, text through notify-queue's filter and limit
+  // (well-formed), at the writer's own time (ms or ISO; now when it has none). What the server refused with this very text is held back; a
+  // (kind, key) no longer reported is forgotten, so it is tried again when it comes back.
+  currentAlerts() {
+    const out = new Map();
+    for (const source of this.alertSources) {
+      let items;
+      try { items = source(); } catch { continue; }
+      for (const item of Array.isArray(items) ? items : []) {
+        const key = clip(item?.key, NOTIFY_KEY_MAX), kind = key.split(':')[0];
+        if (!HEARTBEAT_ALERT_KINDS.includes(kind) || key === kind) continue;
+        const a = Object.freeze({ kind, key, text: notifyText(item.title, item.body), at: (Number.isFinite(item.at) ? iso(item.at) : isoOf(item.at)) ?? iso(this.clock()) });
+        if (!out.has(alertId(a))) out.set(alertId(a), a);
+      }
+    }
+    for (const [id, text] of this.refusedAlerts) if (out.get(id)?.text !== text) this.refusedAlerts.delete(id);
+    return [...out.values()].filter(a => !this.refusedAlerts.has(alertId(a)));
   }
 
   async relayHandover(h, deadline, item) {

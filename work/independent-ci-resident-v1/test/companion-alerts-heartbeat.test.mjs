@@ -1,6 +1,7 @@
-// 节点告警随心跳上云（任务 d324c74e；框架修订 27；D:/w/tmp/PLAN-notify-delivery-20261210.md 第二节测试 1）。
-// companion 的 notify 不再写 ownerProfileDirectory 下的通知队列，而是交给心跳：心跳载荷带可选的 alerts [{ kind, key, text, at }]，
-// 同 (kind, key) 送达前只留一条，服务端确认收下才清掉，发送失败就留到下一拍。这里对着一台假的心跳服务器跑真实的
+// 节点告警随心跳上云（任务 d324c74e；框架修订 27；D:/w/tmp/PLAN-notify-delivery-20261210.md 第二节测试 1；
+// D:/w/tmp/PLAN-d324c74e-alerts-remind-20261210.md 方案丙）。companion 不再写 ownerProfileDirectory 下的通知队列：心跳每拍向各告警源
+// （pool-alert、fleet-lag、retention 的 active()）现取当前成立的告警，放进载荷可选的 alerts [{ kind, key, text, at }]；还成立就每拍都带，
+// 云端按 (node, kind, key) 首推、每天提醒一次，所以节点不记“已通知”，重启后照样报。这里对着一台假的心跳服务器跑真实的
 // pool 通道（PoolAlert）和真实的生产心跳（companionHeartbeat + startCloudHeartbeat），时钟和定时器都由测试推进。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +13,7 @@ import * as companionMain from '../src/companion-main.mjs';
 import { heartbeatPayload } from '../src/companion-heartbeat.mjs';
 import { GIB, POOL_ALERT_DEFAULTS, POOL_ALERT_EVERY_MS, PoolAlert, poolAlertDir } from '../src/pool-alert.mjs';
 import { POOL_TAGS_TOOL, argv } from '../src/companion.mjs';
-import { NOTIFY_TEXT_MAX, SUSPICIOUS_TITLE, notifyQueueDir } from '../src/notify-queue.mjs';
+import { NOTIFY_KEY_MAX, NOTIFY_TEXT_MAX, SUSPICIOUS_TITLE, notifyQueueDir, notifyText } from '../src/notify-queue.mjs';
 import { FleetLagNotifier } from '../src/fleet-lag-alert.mjs';
 import { RetentionNotifier } from '../src/retention-notify.mjs';
 import { ALERT_RECEIPT, REMINDER_RECEIPT } from '../src/retention.mjs';
@@ -23,7 +24,7 @@ import { rawPolicy, tempRoot } from './helpers.mjs';
 const { companionHeartbeat, startCloudHeartbeat } = companionMain;
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const NOW = Date.parse('2026-12-10T02:00:00Z');
-const MIN = 60_000;
+const MIN = 60_000, HOUR = 60 * MIN;
 const TOKEN = 'clued_hbt_FixtureHeartbeatToken0123456789abcdefghijkl';
 const INSTALLATION = { supabaseUrl: 'https://abc123.supabase.co', publishableKey: 'sb_publishable_fixture', scope: 'global' };
 const CFG = Object.freeze({ wslExe: 'C:\\Windows\\System32\\wsl.exe', distribution: 'Ubuntu-24.04', powershellExe: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' });
@@ -54,41 +55,45 @@ function manualTime() {
   };
 }
 
-// 一台节点：生产心跳对着假服务器（answers 依次给出 HTTP 状态，用完后一直 200），pool 通道读一个越过硬线的分页池。
-async function node(t, { answers = [] } = {}) {
-  const root = await tempRoot(t), profile = await tempRoot(t), time = manualTime();
+// 一台节点：生产心跳对着假服务器（answers 依次给出 HTTP 状态，用完后一直 200；reject(payload) 为真时回 400），pool 通道读一个
+// 分页池（w.pool，起始越过硬线），按 companion-main.mjs 的接线作为告警源交给心跳。profile 给定时 pool 通道用它的状态目录（模拟重启）。
+async function node(t, { answers = [], reject = null, profile = null } = {}) {
+  const root = await tempRoot(t), time = manualTime();
+  profile ??= await tempRoot(t);
   await fs.mkdir(path.join(root, 'secrets', 'heartbeat'), { recursive: true });
   await fs.writeFile(path.join(root, 'secrets', 'heartbeat', 'ci-node-heartbeat.token'), TOKEN);
   const requests = [];
   const fetchImpl = async (_url, init) => {
     const { p_input: payload } = JSON.parse(init.body);
     requests.push(payload);
-    const code = answers.length ? answers.shift() : 200;
+    const code = reject?.(payload) ? 400 : answers.length ? answers.shift() : 200;
     return { status: code, text: async () => (code === 200 ? JSON.stringify({ status: 'ok', received_at: new Date(time.clock()).toISOString() }) : '{"code":"fixture"}') };
   };
+  const sources = [];
   const hb = companionHeartbeat({ root, nodeName: 'node-b', ghExe: 'gh', repo: 'r/r', fetchImpl, clock: time.clock,
     runner: { busy: false, run: async () => ({ code: 0, stdout: 'STATE : 4 RUNNING' }) },
-    store: { data: { notified: {} }, save: async () => {} }, readJson: async () => INSTALLATION });
+    store: { data: { notified: {} }, save: async () => {} }, readJson: async () => INSTALLATION, alertSources: sources });
   // 采样不碰磁盘（与 companion-heartbeat.test.mjs 的生产心跳夹具相同）：令牌即刻可读，状态读不到（UNKNOWN 照样发），无交付证据。
   hb.readToken = async () => TOKEN;
   hb.readStatus = async () => { throw new Error('no status in this fixture'); };
   hb.readDeliveryEvidence = async () => null;
-  // companion-main.mjs 的接线：各处 notify 交给心跳。
-  const notify = companionMain.heartbeatNotify(hb);
   const w = { now: NOW, pool: Math.round(5.5 * GIB) };
   const pool = new PoolAlert({ config: POOL_ALERT_DEFAULTS, a: argv(CFG), clock: () => w.now, uptimeMs: () => 3 * 60 * MIN, node: 'node-b',
-    dir: poolAlertDir(profile), notify,
+    dir: poolAlertDir(profile),
     run: async a => (a.includes(POOL_TAGS_TOOL)
       ? { code: 0, stdout: `${JSON.stringify({ contract: 'clued.independent-ci.pool-reading/1', top: { tag: 'Toke', pagedBytes: w.pool, pagedCount: 1000 },
         pagedPoolBytes: w.pool + GIB, commitBytes: 60 * GIB, commitLimitBytes: 96 * GIB })}\n` }
       : { code: null, stdout: '', refused: 'TEST_UNKNOWN_ARGV' }) });
+  // companion-main.mjs 的接线：各写者的 active() 是心跳的告警源。
+  sources.push(() => pool.active());
   const readings = async n => { for (let i = 0; i < n; i += 1) { w.now += POOL_ALERT_EVERY_MS; await pool.step(); } };
-  return { hb, notify, time, requests, profile, readings, start: () => { const stop = startCloudHeartbeat(hb, time); t.after(stop); } };
+  return { hb, sources, time, requests, profile, pool, w, readings, start: () => { const stop = startCloudHeartbeat(hb, time); t.after(stop); } };
 }
 
+const keysOf = p => (p.alerts ?? []).map(a => a.key);
 const queueFiles = async profile => { try { return await fs.readdir(notifyQueueDir(profile)); } catch { return []; } };
 
-test('pool 越硬线：告警随下一拍心跳上云，ownerProfileDirectory 下不写队列文件，确认后不再重复带', async t => {
+test('pool 越硬线：告警随下一拍心跳上云，越线期间每拍都带，ownerProfileDirectory 下不写队列文件', async t => {
   const n = await node(t);
   await n.readings(2);   // 两次读数都在硬线上：一条 pool-hard
   n.start();
@@ -99,43 +104,44 @@ test('pool 越硬线：告警随下一拍心跳上云，ownerProfileDirectory �
   const alert = withAlert.alerts.find(a => a.kind === 'pool-alert' && a.key.startsWith('pool-alert:hard:'));
   assert.ok(alert, JSON.stringify(withAlert.alerts));
   assert.deepEqual(Object.keys(alert).sort(), ['at', 'key', 'kind', 'text']);
-  assert.match(alert.key, /^pool-alert:hard:/);
   assert.ok(alert.text.includes('内核池到硬线') && alert.text.includes('系统不会自动重启') && alert.text.length <= NOTIFY_TEXT_MAX, alert.text);
   assert.equal(new Date(Date.parse(alert.at)).toISOString(), alert.at, 'at 是 ISO 时间');
   assert.deepEqual(await queueFiles(n.profile), [], 'ownerProfileDirectory 下没有新增队列文件');
-  // 服务端已确认：下一拍不再带这条告警。
+  // 服务端已确认，但还越着线：之后每拍照样带同一条（云端去重、每天提醒一次）。
   const sent = n.requests.length;
-  await n.time.advance(2 * MIN);
-  assert.ok(n.requests.length > sent, '心跳照常继续');
-  assert.ok(n.requests.slice(sent).every(p => !('alerts' in p)), JSON.stringify(n.requests.slice(sent)));
+  await n.time.advance(3 * MIN);
+  assert.ok(n.requests.length >= sent + 3, '心跳照常每分钟一拍');
+  assert.ok(n.requests.slice(sent).every(p => keysOf(p).join() === alert.key), JSON.stringify(n.requests.slice(sent).map(keysOf)));
 });
 
-test('心跳发送失败时告警留到下一拍，同 (kind, key) 送达前不重复堆积', async t => {
+test('网络类失败（500/503）下一拍照样带；各告警源给出的同 (kind, key) 只带一条，先给的为准', async t => {
   const n = await node(t, { answers: [500, 503] });
   await n.readings(2);
-  // 同一条告警再报一次（例如另一个写者重试），出站里仍只有一条。
-  await n.notify('pool-alert:hard:fixture', 'Clued：node-b 内核池到硬线，请尽快重启', '第一条');
-  await n.notify('pool-alert:hard:fixture', 'Clued：node-b 内核池到硬线，请尽快重启', '第二条');
+  n.sources.push(() => [
+    { key: 'pool-alert:hard:fixture', title: 'Clued：node-b 内核池到硬线，请尽快重启', body: '第一条', at: NOW },
+    { key: 'pool-alert:hard:fixture', title: 'Clued：node-b 内核池到硬线，请尽快重启', body: '第二条', at: NOW }]);
   n.start();
   await n.time.advance(MIN / 2);
   assert.equal(n.requests.length, 1);
   const first = n.requests[0].alerts;
   assert.equal(first?.length, 2, JSON.stringify(first));
   assert.equal(first.filter(a => a.key === 'pool-alert:hard:fixture').length, 1, '同键只留一条');
-  assert.ok(first.find(a => a.key === 'pool-alert:hard:fixture').text.endsWith('第一条'), '送达前不被覆盖');
+  assert.ok(first.find(a => a.key === 'pool-alert:hard:fixture').text.endsWith('第一条'));
   await n.time.advance(MIN / 2);   // 第二次也失败
-  assert.deepEqual(n.requests[1]?.alerts, first, '失败后原样留到下一拍');
+  assert.deepEqual(n.requests[1]?.alerts, first, '网络类失败后下一拍照样带');
+  assert.equal(n.hb.failures, 2);
   await n.time.advance(MIN / 2);   // 第三次成功
   assert.deepEqual(n.requests[2]?.alerts, first);
-  await n.time.advance(MIN);
-  assert.ok(n.requests.length > 3 && n.requests.slice(3).every(p => !('alerts' in p)), '成功送出后清掉');
+  assert.equal(n.hb.failures, 0);
 });
 
-test('告警文字走通知队列的凭据过滤和长度上限；不在上云范围内的写者不上云', async t => {
+test('告警文字走通知队列的凭据过滤和长度上限；不在上云范围内的、读失败的告警源不上云', async t => {
   const n = await node(t);
-  await n.notify('pool-alert:soft:x', 'Clued：请输入密码', '在这里输入你的 Windows 密码');
-  await n.notify('pool-alert:hard:y', 'Clued：硬线', '长'.repeat(2 * NOTIFY_TEXT_MAX));
-  await n.notify('heartbeat-failing:1', '节点心跳发不出去', '已连续 3 次发不出心跳。');
+  n.sources.push(() => [
+    { key: 'pool-alert:soft:x', title: 'Clued：请输入密码', body: '在这里输入你的 Windows 密码', at: NOW },
+    { key: 'pool-alert:hard:y', title: 'Clued：硬线', body: '长'.repeat(2 * NOTIFY_TEXT_MAX), at: NOW },
+    { key: 'heartbeat-failing:1', title: '节点心跳发不出去', body: '已连续 3 次发不出心跳。', at: NOW }],
+  () => { throw new Error('a broken source'); });
   n.start();
   await n.time.advance(MIN / 2);
   const alerts = n.requests[0]?.alerts ?? [];
@@ -146,8 +152,8 @@ test('告警文字走通知队列的凭据过滤和长度上限；不在上云�
 });
 
 // Owner 12-10（PLAN 第三节）：心跳通道自身出问题的 5 条（未登记、只连不报、心跳失败、看门狗过期、交接未送达）由云端按
-// “超时未见心跳”报节点失联，节点侧不再发：既不调 notify，也不进 alerts，也不写队列。
-test('心跳通道自身的 5 条告警节点侧不再发：不调 notify、不进 alerts、不写队列', async t => {
+// “超时未见心跳”报节点失联，节点侧不再发：不出通知、不进 alerts、不写队列。
+test('心跳通道自身的 5 条告警节点侧不再发：不出通知、不进 alerts、不写队列', async t => {
   const root = await tempRoot(t), profile = await tempRoot(t);
   await fs.mkdir(path.join(root, 'secrets', 'heartbeat'), { recursive: true });
   await fs.writeFile(path.join(root, 'secrets', 'heartbeat', 'ci-node-heartbeat.token'), TOKEN);
@@ -195,21 +201,21 @@ test('notifier-main.mjs 是立即以 0 退出的空壳（冻结通道仍注册�
 });
 
 // Owner 12-10（PLAN 末尾“Owner 决定”）：出包超 12 小时没装齐（fleet-lag）和三类归档检查（retention-notify）保留，随心跳上云。
-// 这里跑真实的两个写者，notify 用 companion-main.mjs 的同一接线。
+// 这里跑真实的两个写者，按 companion-main.mjs 的同一接线把它们的 active() 交给心跳。
 test('fleet-lag 与三类归档检查随心跳上云，不写队列', async t => {
   const n = await node(t);
-  const store = () => ({ data: { notified: {} }, save: async () => {} });
   const sha = 'a'.repeat(40);
-  const fleet = new FleetLagNotifier({ clock: n.time.clock, notify: n.notify, store: store(),
+  const fleet = new FleetLagNotifier({ clock: n.time.clock,
     read: async () => ({ changes: [{ sha, at: NOW - 13 * 60 * MIN, paths: ['work/independent-ci-resident-v1/src/x.mjs'] }], fleet: null }) });
   await fleet.step();
   const at = new Date(NOW).toISOString();
-  const retention = new RetentionNotifier({ clock: n.time.clock, notify: n.notify, store: store(),
+  const retention = new RetentionNotifier({ clock: n.time.clock,
     receipts: { latest: async () => [
       { value: { type: ALERT_RECEIPT, at, body: { spool: 'windows', code: 'RETENTION_FIXTURE' } } },
       { value: { type: REMINDER_RECEIPT, at, body: { totalBytes: 7 * GIB } } }] },
     reviewGenerations: async () => ({ code: 'GENERATIONS_FIXTURE' }) });
   await retention.step();
+  n.sources.push(() => fleet.active(), () => retention.active());
   n.start();
   await n.time.advance(MIN / 2);
   const alerts = n.requests[0]?.alerts ?? [];
@@ -232,4 +238,107 @@ test('续期失败不再生成 renewal-failed 通知，续期视图照旧', asyn
   assert.equal(s.view.renewal.connections.ci.code, 'RENEW_FIXTURE_REFUSED');
   assert.deepEqual(s.notices.filter(x => String(x.kind).startsWith('renewal')), [], JSON.stringify(s.notices));
   assert.ok(!NOTICE_KINDS.includes('renewal-failed'));
+});
+
+// 审查 A（REVIEW-d324c74e-node-20261210）：云端整拍拒收带坏 alerts 的心跳（新节点包先于迁移、文字切开代理对、两侧校验不一致），
+// 节点若每拍照报，之后每一拍都被拒，5 分钟后云端判失联、交出角色。带告警的一拍被拒（SERVER_REJECTED）时，同一轮立刻改发不带
+// alerts 的一拍，并把这批 (kind, key, text) 隔离、不再随心跳发（正文变了再试）；网络类失败照常下一拍再带（上面 500/503 一条）。
+test('带告警的一拍被服务端拒（400）：同一轮改发不带 alerts 的一拍且成功，这批告警不再每拍重带，正文变了再试', async t => {
+  const n = await node(t, { reject: p => 'alerts' in p });
+  await n.readings(2);
+  n.start();
+  await n.time.advance(MIN / 2);
+  assert.ok(n.requests[0]?.alerts?.length, JSON.stringify(n.requests));
+  assert.equal(n.requests.length, 2, `同一轮应立刻改发一拍：${JSON.stringify(n.requests.map(p => p.alerts ?? null))}`);
+  assert.ok(!('alerts' in n.requests[1]), '改发的一拍不带 alerts');
+  assert.equal(n.hb.failures, 0, '改发的一拍被确认');
+  assert.equal(n.hb.diagnostics.lastErrorKind, null);
+  const sent = n.requests.length;
+  await n.time.advance(5 * MIN);
+  assert.ok(n.requests.length >= sent + 5, '心跳照常每分钟一拍');
+  assert.ok(n.requests.slice(1).every(p => !('alerts' in p)), '被拒的这批告警不再随心跳发');
+  assert.equal(n.hb.failures, 0);
+  // 新读数改了正文：这条再试一次（仍被拒则同样改发、再隔离）。
+  n.w.pool = Math.round(6.5 * GIB);
+  await n.readings(1);
+  const before = n.requests.length;
+  await n.time.advance(MIN);
+  assert.deepEqual(n.requests.slice(before).map(p => 'alerts' in p), [true, false], JSON.stringify(n.requests.slice(before).map(keysOf)));
+  assert.equal(n.hb.failures, 0);
+});
+
+test('单次 step 接口同样：带告警被拒即改发不带 alerts 的一拍，之后不再带', async t => {
+  const n = await node(t, { reject: p => 'alerts' in p });
+  n.sources.push(() => [{ key: 'pool-alert:hard:step', title: 'Clued：硬线', body: '正文', at: NOW }]);
+  const r = await n.hb.step();
+  assert.equal(r.sent, true, JSON.stringify(r));
+  assert.equal(n.requests.length, 2);
+  assert.ok(n.requests[0].alerts?.length && !('alerts' in n.requests[1]));
+  await n.time.advance(MIN);
+  await n.hb.step();
+  assert.equal(n.requests.length, 3, JSON.stringify(n.requests.map(p => p.alerts ?? null)));
+  assert.ok(!('alerts' in n.requests[2]));
+  assert.equal(n.hb.failures, 0);
+});
+
+test('告警正文第 400 位落在 emoji 上：截断后仍是合法 Unicode（jsonb 拒收孤立代理项）', async t => {
+  // 'a' + '\n' + 397 个 x 占 399 个 UTF-16 单元，emoji 的高代理落在第 400 位。
+  assert.equal(notifyText('a', `${'x'.repeat(397)}😀尾`).isWellFormed(), true);
+  const n = await node(t);
+  n.sources.push(() => [
+    { key: 'pool-alert:hard:emoji', title: 'a', body: `${'x'.repeat(397)}😀尾`, at: NOW },
+    { key: `pool-alert:hard:${'k'.repeat(NOTIFY_KEY_MAX - 'pool-alert:hard:'.length - 1)}😀`, title: 'b', body: '正文', at: NOW }]);
+  n.start();
+  await n.time.advance(MIN / 2);
+  const alerts = (n.requests[0]?.alerts ?? []).filter(a => a.key.includes('emoji') || a.key.includes('kkk'));
+  assert.equal(alerts.length, 2, JSON.stringify(n.requests[0]?.alerts));
+  for (const a of alerts) {
+    assert.ok(a.text.isWellFormed() && a.key.isWellFormed(), JSON.stringify(a));
+    assert.ok(a.text.length <= NOTIFY_TEXT_MAX && a.key.length <= NOTIFY_KEY_MAX);
+  }
+});
+
+// PLAN-d324c74e-alerts-remind-20261210 修前必红·节点 1：问题还在就每拍都报（云端据此每天再推一次），不是 24 小时报一次。
+test('归档问题持续 3 个模拟日：成立期间每拍都带同一条 retention:windows:<code>', async t => {
+  const n = await node(t);
+  const retention = new RetentionNotifier({ clock: n.time.clock,
+    // 服务每天照样写一条告警回执：这里最新一条总在一小时前。
+    receipts: { latest: async () => [{ value: { type: ALERT_RECEIPT, at: new Date(n.time.clock() - HOUR).toISOString(), body: { spool: 'windows', code: 'RETENTION_FIXTURE' } } }] } });
+  n.sources.push(() => retention.active());
+  await retention.step();
+  n.start();
+  for (let h = 0; h < 72; h += 1) { await n.time.advance(HOUR); await retention.step(); }
+  assert.ok(n.requests.length >= 72 * 60, `每分钟一拍：${n.requests.length}`);
+  const missing = n.requests.map((p, i) => [i, keysOf(p)]).filter(([, k]) => !k.includes('retention:windows:RETENTION_FIXTURE'));
+  assert.deepEqual(missing.slice(0, 5), [], `${missing.length} 拍没带`);
+});
+
+// 修前必红·节点 2：越硬线后这一拍没被确认就重启（升级、崩溃），新实例读同一 pool 状态，下一拍照样报同一条。
+test('pool 越硬线后这一拍未确认即重启：新的心跳与 PoolAlert（state.json 保留）下一拍仍带 pool-alert:hard:<同一段>', async t => {
+  const before = await node(t, { answers: [503] });
+  await before.readings(2);
+  before.start();
+  await before.time.advance(MIN / 2);
+  const [key] = keysOf(before.requests[0]);
+  assert.match(key ?? '', /^pool-alert:hard:/, JSON.stringify(before.requests[0]));
+  assert.equal(before.hb.failures, 1, '这一拍没被确认');
+  const after = await node(t, { profile: before.profile });
+  await after.pool.loaded;   // 读 state.json 是真实的文件读，等它读完再开拍（与定时器无关）
+  after.start();
+  await after.time.advance(MIN / 2);
+  assert.deepEqual(keysOf(after.requests[0] ?? {}), [key], JSON.stringify(after.requests.map(keysOf)));
+});
+
+// 修前必红·节点 3（防回退）：越线结束（连续两次低于软线）后下一拍不再带。
+test('越线结束（连续两次低于软线）后下一拍不再带', async t => {
+  const n = await node(t);
+  await n.readings(2);
+  n.start();
+  await n.time.advance(MIN / 2);
+  assert.equal(keysOf(n.requests[0]).length, 1, JSON.stringify(n.requests[0]));
+  n.w.pool = Math.round(1 * GIB);
+  await n.readings(2);
+  const sent = n.requests.length;
+  await n.time.advance(2 * MIN);
+  assert.ok(n.requests.length > sent && n.requests.slice(sent).every(p => !('alerts' in p)), JSON.stringify(n.requests.slice(sent).map(keysOf)));
 });

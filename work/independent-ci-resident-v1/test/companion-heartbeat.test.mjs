@@ -11,7 +11,6 @@ import { CompanionHeartbeat, FAILOVER_SILENCE_MINUTES, HANDOVER_MARKER, HEARTBEA
   readHeartbeatToken, serviceRunningFrom, supabaseHeartbeatTransport } from '../src/companion-heartbeat.mjs';
 import { companionHeartbeat, HEARTBEAT_LANE_EVERY_MS, lane, NotifiedStore, startCloudHeartbeat } from '../src/companion-main.mjs';
 import { JOB_HOST_REPORT_CONTRACT, Runner } from '../src/runner.mjs';
-import { NotifyQueue, queueNotify } from '../src/notify-queue.mjs';
 import { tempRoot } from './helpers.mjs';
 
 const MIN = 60_000;
@@ -746,15 +745,12 @@ test('首个 POST 超时且评论迟到时，空的标记查询不会触发重�
   assert.equal((await f.readHandover()).status, 'delivered');
 });
 
-test('NotifyQueue 的 mkdir 待决五分钟时，生产心跳持续发送且告警只入队一次', async () => {
-  // The one notice the heartbeat still raises itself (server not ready); the channel's own troubles raise none (Owner 12-10).
+test('服务端还不收心跳的五分钟里，生产心跳每分钟照发，节点上不出通知', async () => {
+  // Server not ready stays on the node (diagnostics SERVER_NOT_READY) and raises nothing; the cloud reports a node it does not hear
+  // (Owner 12-10; PLAN-d324c74e-alerts-remind-20261210 节点侧).
   const reply = { ok: false, tokenRefused: false, notRegistered: false, serverNotReady: true, connectionOnly: false, autoHandovers: [], watchdogTickAt: null, watchdogStale: null };
   const t = beat({ replies: [reply] });
-  let release, wake, stopped = false, mkdirs = 0;
-  const pending = new Promise(resolve => { release = resolve; });
-  t.hb.notify = queueNotify(new NotifyQueue({ dir: '未使用的测试路径', fsImpl: {
-    mkdir: () => { mkdirs += 1; return pending; }, writeFile: async () => {}, readdir: async () => [],
-  } }));
+  let wake, stopped = false;
   const loop = lane({ runner: { busy: false }, work: () => t.hb.step(), everyMs: HEARTBEAT_LANE_EVERY_MS,
     sleep: () => stopped ? Promise.resolve() : new Promise(resolve => { wake = resolve; }), stop: () => stopped });
   try {
@@ -764,11 +760,11 @@ test('NotifyQueue 的 mkdir 待决五分钟时，生产心跳持续发送且告�
       wake?.();
       await nextTurn();
     }
-    assert.equal(mkdirs, 1);
-    assert.equal(t.sent.length, 6, '待决的 mkdir 期间每分钟发送一次');
+    assert.equal(t.sent.length, 6, '每分钟发送一次');
+    assert.deepEqual(t.notes, []);
+    assert.equal(t.hb.diagnostics.lastErrorKind, 'SERVER_NOT_READY');
   } finally {
     stopped = true;
-    release();
     wake?.();
     await loop;
   }
@@ -857,7 +853,7 @@ test('伴随诊断保留尝试时间、服务端确认和脱敏错误分类', as
 // Task 293a092a: before merge-train step 2b the CI command door answers admission_binding_required (role checked before any
 // action). That is no token refusal: its own notice, no failure count. A 400 work_claim_ci_command_invalid is a real failed beat
 // (from 2b on it is the heartbeat refusing the payload; review W2 MAJOR 1); 401/403 and the revoked/expired codes stay refusals.
-test('a server without the heartbeat action is its own notice, never "token refused", and counts no failure', async () => {
+test('a server without the heartbeat action raises no notice on the node, is never "token refused", and counts no failure', async () => {
   assert.equal(parseHeartbeatReply({ status: 'rejected', error_code: 'admission_binding_required' }).serverNotReady, true);
   assert.equal(parseHeartbeatReply({ status: 'rejected', error_code: 'admission_binding_required' }).tokenRefused, false);
   assert.equal(parseHeartbeatReply({ status: 'rejected', error_code: 'binding_not_authorized' }).tokenRefused, true);
@@ -883,9 +879,8 @@ test('a server without the heartbeat action is its own notice, never "token refu
   assert.ok(!mix.notes.some(n => n.title === '节点心跳发不出去'));
   const t = beat({ replies: [parseHeartbeatReply({ status: 'rejected', error_code: 'admission_binding_required' })] });
   for (let i = 0; i < 4; i += 1) { assert.equal((await t.hb.step()).serverNotReady, true); t.advance(NODE_HEARTBEAT_EVERY_MS); }
-  assert.deepEqual(t.notes.map(n => n.title), ['服务端还不收心跳'], 'one notice, no "发不出去" after three beats');
+  assert.deepEqual(t.notes, [], 'no notice on the node (Owner 12-10), no "发不出去" after three beats');
   assert.equal(t.hb.failures, 0);
-  assert.ok(!t.notes[0].body.includes('重新安装'));
 });
 
 // Step 2b: the heartbeat answer names the node's CI connection it was recorded on (node_binding_id) and whether it came through the
