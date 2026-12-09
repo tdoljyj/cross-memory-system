@@ -2265,6 +2265,23 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   }
 }
 
+# A failed hive load carries reg.exe's exit code and words with the code (DESK-W-591, 2026-12-09: only the bare code came
+# back from the elevated install stage). The inventory code stays the bare one.
+& {
+  function Get-FleetProfileDirectory([string]$sid) { 'Z:\fixture-profile' }
+  function Assert-FleetLocalPath {}
+  function Get-FleetPathItem { @{ fixture = $true } }
+  function Invoke-NativeChild { @{ exit = 1; stdout = ''; stderr = "ERROR: fixture`r`n  hive in use"; timedOut = $false } }
+  try {
+    Invoke-FleetWslRegistry 'S-1-5-21-1-2-3-1999' { throw 'HIVE_ACTION_REACHED' }
+    throw 'HIVE_LOAD_FAILURE_ACCEPTED'
+  } catch {
+    $message = $_.Exception.Message
+    Assert-Test ($message -ceq 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_EXIT_1:ERROR: fixture hive in use') ("HIVE_LOAD_DETAIL: " + $message)
+    Assert-Test ((Get-FleetWslInventoryFailureCode $_.Exception) -ceq 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE') 'HIVE_LOAD_CODE_CHANGED'
+  }
+}
+
 # A qualified record under live or kept install authorizes only its own SID
 # and exact registration. Cleanup still rechecks the registration and disk.
 & {
