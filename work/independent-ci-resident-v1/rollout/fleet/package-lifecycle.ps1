@@ -3706,3 +3706,79 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
   Write-FleetJournalJson (Join-Path $directory 'approval.json') $approval
   & $made $directory
 }
+
+# The host stage's elevation (moved from bootstrap.ps1, which the first-generation residents download under a size limit): loaded with this file by
+# Invoke-Bootstrap; Invoke-Elevated and Test-UacDeclined are bootstrap's own.
+# The same command again: this run's bound parameters (a switch only when set), every value inside the elevated whitelist.
+function Get-BootstrapRerunArguments([string]$scriptFile, $bound) {
+  $named = @(); $switches = @()
+  if ($null -ne $bound) {
+    foreach ($k in @($bound.Keys)) {
+      $v = $bound[$k]
+      if ($v -is [Management.Automation.SwitchParameter]) { if ($v.IsPresent) { $switches += ('-' + $k) } }
+      else { $named += @(('-' + $k), [string]$v) }
+    }
+  }
+  Get-ElevatedArguments $scriptFile $named $switches
+}
+# Runs the same command once more in a child sharing this window, and ends this run with the child's exit code.
+function Restart-Bootstrap([string[]]$arguments) {
+  $si = New-Object Diagnostics.ProcessStartInfo
+  $si.FileName = $PowerShellExe; $si.Arguments = (@($arguments) -join ' '); $si.UseShellExecute = $false
+  $p = [Diagnostics.Process]::Start($si)
+  $p.WaitForExit()
+  exit $p.ExitCode
+}
+# Entry B's clock and its 2-second beat (the same beat as Invoke-Elevated's WaitForExit(2000)); tests give their own.
+function Get-BootstrapOwnerNow { [DateTimeOffset]::UtcNow }
+function Wait-BootstrapOwnerBeat { Start-Sleep -Milliseconds 2000 }
+# The host stage's elevation. Entry A (a Broker delivery): a declined prompt fails this operation; the owner's return asks again through
+# a new operation. Entry B (a normal window): a declined or expired prompt, or a desktop locked before the first prompt, waits in this
+# window until the owner has left and come back (Get-FleetOwnerReturnState, the one rule, from the unpacked entry script), then runs
+# the same command again. Without that rule or a rerunnable command (or inside a debug round) it stops as before.
+function Invoke-HostElevation([string]$entryScript, [string[]]$named, [int]$limitSeconds, [string[]]$switches) {
+  if ($script:ReinstallPreflight) {
+    $h = Invoke-Elevated 'install' $named $limitSeconds $switches
+    if ($h.declined) { Stop-Bootstrap 'host' 'UAC_DECLINED' 'nothing elevated ran; run the same command again to continue' }
+    return $h
+  }
+  $rerun = $null
+  $runStage = Get-Variable -Name Stage -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+  $bound = Get-Variable -Name BootstrapBound -Scope Script -ValueOnly -ErrorAction SilentlyContinue   # set only by a run from the command line
+  if ($null -ne $bound -and $runStage -cnotin @('debug-round','debug-worker')) {
+    try {
+      . (Get-FleetEntryFunctions $entryScript)
+      $rerun = Get-BootstrapRerunArguments $script:Self $bound
+    } catch { $rerun = $null }
+  }
+  $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+  $refusal = $null
+  if ($rerun -and -not (Test-FleetInteractiveDesktop)) { $code = 'FLEET_WAITING_FOR_OWNER_SESSION' }   # locked before the first prompt: away
+  else {
+    $h = Invoke-Elevated 'install' $named $limitSeconds $switches
+    if (-not $h.declined) { return $h }
+    if (-not $rerun) { Stop-Bootstrap 'host' 'UAC_DECLINED' 'nothing elevated ran; run the same command again to continue' }
+    $code = 'UAC_DECLINED'
+    $refusal = @{ sessionId = $session; at = (Get-BootstrapOwnerNow) }
+  }
+  [Console]::Out.WriteLine((Out-Step 'host' 'waiting' $code $null))
+  Write-Host ([regex]::Unescape('UAC \u6ca1\u70b9\u5230\uff1b\u4f60\u79bb\u5f00\u518d\u56de\u6765\uff08\u89e3\u9501\u6216\u52a8\u9f20\u6807\u952e\u76d8\uff09\u65f6\u4f1a\u518d\u95ee\u4e00\u6b21\uff1b\u4e0d\u60f3\u7ee7\u7eed\u5c31\u5173\u6389\u8fd9\u4e2a\u7a97\u53e3'))
+  $away = $null
+  if ($null -eq $refusal) { $away = Get-BootstrapOwnerNow }
+  while ($true) {
+    Wait-BootstrapOwnerBeat   # first, so a click on No is not taken as the last input
+    $state = Get-FleetOwnerReturnState $refusal $away (Test-FleetInteractiveDesktop) $session (Get-FleetLastInputAt)
+    if ($state -ceq 'back') { break }
+    if ($state -ceq 'away' -and $null -eq $away) { $away = Get-BootstrapOwnerNow }
+  }
+  Restart-Bootstrap $rerun
+}
+
+# One ShellExecuteEx start (verb runas): unlike Start-Process -Verb, whose error keeps only the message, a failure here keeps its
+# Win32Exception (1223: the prompt declined or expired) for Test-UacDeclined. The arguments are joined with blanks, as Start-Process did.
+function Start-ShellRunAs([string]$file, [string[]]$arguments, [string]$verb = 'runas') {
+  $si = New-Object Diagnostics.ProcessStartInfo
+  $si.FileName = $file; $si.Arguments = (@($arguments) -join ' ')
+  $si.UseShellExecute = $true; $si.Verb = $verb; $si.WindowStyle = [Diagnostics.ProcessWindowStyle]::Normal
+  [Diagnostics.Process]::Start($si)
+}

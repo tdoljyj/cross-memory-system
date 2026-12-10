@@ -31,6 +31,9 @@ $ast = [Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [
 Yes ($errors.Count -eq 0) 'parse:bootstrap.ps1'
 $functions = @{}
 foreach ($f in $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $functions[$f.Name] = $f.Extent.Text }
+# The host stage's elevation functions live in package-lifecycle.ps1 (bootstrap.ps1 has a size limit); they are taken from it by AST too.
+$lifecycleAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1'), [ref]$null, [ref]$null)
+foreach ($f in $lifecycleAst.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) { if ($f.Name -cin @('Start-ShellRunAs','Get-BootstrapRerunArguments','Restart-Bootstrap','Get-BootstrapOwnerNow','Wait-BootstrapOwnerBeat','Invoke-HostElevation')) { $functions[$f.Name] = $f.Extent.Text } }
 Yes ($functions.ContainsKey('Get-Key')) 'present:Get-Key'
 if ($functions.ContainsKey('Get-Key')) { . ([scriptblock]::Create($functions['Get-Key'])) }
 Case 'first-install:one-UAC' {
