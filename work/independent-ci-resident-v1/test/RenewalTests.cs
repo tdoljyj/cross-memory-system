@@ -703,11 +703,30 @@ public static class RenewalTests {
         Denies(()=>gateway.DelistForUpgrade(new string('c',64),live,operation,targetGrant),"FLEET_MAINTENANCE_DRAINING");
         Check(command=="status","same maintenance operation should poll the drain");
     }
+    static int probeBusy;
+    static void BackgroundProbeWaitsForBusyHolder() {
+        probeBusy=1;
+        using(var stopped=new System.Threading.ManualResetEvent(false)) {
+            var holder=new System.Threading.Thread(delegate() {
+                System.Threading.Thread.Sleep(3*SwapBroker.RequestPollMs);
+                System.Threading.Interlocked.Exchange(ref probeBusy,0);
+            });
+            holder.Start();
+            Check(SwapBroker.AcquireProbe(ref probeBusy,stopped) && probeBusy==1,"background probe must wait for the busy holder, not skip the round");
+            holder.Join();
+            // 服务停止时不再等；锁空着时立即拿到。
+            stopped.Set();
+            Check(!SwapBroker.AcquireProbe(ref probeBusy,stopped) && probeBusy==1,"a stopping broker stops waiting");
+            probeBusy=0;
+            Check(SwapBroker.AcquireProbe(ref probeBusy,stopped) && probeBusy==1,"a free lock is taken at once");
+        }
+    }
     public static int Main(string[] args) {
         try {
             if(args.Length==1 && args[0]=="--recover-committed-ci") { RecoverCommittedCi(); return 0; }
             if(args.Length>0) { Review(args); return 0; }
             RetargetDelistedFleetUpgrade();
+            BackgroundProbeWaitsForBusyHolder();
             StandbyConfirmationIsSingleUse();
             GlobalInstallation("ci",true,null);
             GlobalInstallation("ci",true,"RENEW_HANDOVER_NO_CANDIDATE");
