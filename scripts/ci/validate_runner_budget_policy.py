@@ -392,13 +392,15 @@ LONG_TERM_HOSTED_JOBS = {
         # Task 15a422bb: affected-part-windows takes affected-part's two application-dependency steps for its plan
         # (fleet-contract needs apps/clued-cloud) (was affected-part-windows fba3fbfc…; control and the other jobs keep their bytes).
         # 癸′（任务 1a84f92a）: comments only, the header and the gitleaks job no longer name the deleted scaffold workflow.
+        # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）: affected-part's declared Git step takes the pinned .deb through
+        # scripts/ci/pinned-deb.mjs instead of apt (was affected-part 5120b5cc…; control and the other jobs keep their bytes).
         "control_sha256": "06cc53c62d5c272fcc31e984a0774f9badc8152f5c39c0e664a81940239bace5",
         "jobs": {
             "gitleaks": "d3c02db7e59fba3e98781735d9f0042eef2696a93928af42d0856e9f211a6f0b",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee",
             "affected-plan": "25dc6d44d9d6c65bafd011997904c277e7239e1e8c27d8970171d970acdbcee9",
-            "affected-part": "5120b5cc04296f920e373cf2737d0ebbe7f5dfcefb8ab8031707a3384ac93bca",
+            "affected-part": "bbd7e9f3d5dde7c5db41ab1c1126abfce3b5719dfb1cc69263466b1ec7408f5d",
             "affected-part-windows": "e28aacea337990fd1731f22d6538996e36a7fa1f67a98e391ab9332ff8e03ea2",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
@@ -493,13 +495,24 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # Task ff0d17f6：交付与发布链 gh 调用遇瞬时错误重试；工作流加 fleet_dispatch_key 输入、run-name、环境变量与 UUID 校验，
  # 作业数与路由不变（was 22ab0c01… / 96526ee2… / aab2e7bd…，previous-interfaces 不变）。
  # Task d8cca54f PR-2：fleet_version 不再限 89 字符（was ab91f3c1… / 控制段不变 / f8449472…）。
+ # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取
+ # （was 37f3051e… / 控制段不变 / 1140f4bd…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': '37f3051e2f252f5520fea71fcc423e02744b3b2ce591fa521a0f85d34feff4a1',
+                                       'workflow_sha256': 'a587e86186b51ef2aec02567789bc6543ef6fed12a5534c918f4c6a7bfcab163',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': 'ce9c9e48380902b32113d1d493e13b8340fdb3e6201aa8b5e1bc1c79a8e42ebd',
-                                                     'jobs': {'release': '1140f4bdca13d8995c9ca5d5b1e86bf16274f49fc0dbb609d80230edaad690f8'}}},
+                                                     'jobs': {'release': '2de7ea822ee2a97672ca8e09a18cacc8329ae82c3b1585e109489ab3e0ca2728'}}},
+ # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
+ # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
+ 'clued-currentness-post-deploy-attestation.yml': {'kind': 'legacy',
+                                                  'predecessor_commit': 'f163587c6cad935b85d69f9d660ea26e29910239',
+                                                  'workflow_sha256': '386e8673097fc9379e8d14f39799653a7c2879735556b7c3a8155048d54c5d18',
+                                                  'predecessor': {'control_sha256': '3e5d2cc28b9b03d5a806d76ef8c80175ccbc502da0d6a5ca733c62482fcfb491',
+                                                                  'jobs': {'verify-and-attest': 'e0a688288499912e2827283a5f0551ef8de109f5dfc5303b054a55ce852d601f'}},
+                                                  'successor': {'control_sha256': '3e5d2cc28b9b03d5a806d76ef8c80175ccbc502da0d6a5ca733c62482fcfb491',
+                                                                'jobs': {'verify-and-attest': '4b64c8fd8c2ef03a8f84b1acd44e147083134d549a953104013bb9e39cea37c1'}}},
  # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）：准入工作流加 id-token: write，托管作业凭 GitHub 身份证明
  # 调 Clued；只改权限，两个作业不变、作业数不增（control was 73dc1994…）。
 # Task a42e0150：合入结算只归列车 claim_adopt 与 webhook pr_end，clued-work-adopt 作业与 closed 触发删除，债务减一个作业

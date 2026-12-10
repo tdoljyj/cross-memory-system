@@ -1,6 +1,15 @@
 {
   "linux": {
-    "git": "2.43.0"
+    "git": "2.43.0",
+    "debSources": [
+      "http://azure.archive.ubuntu.com/ubuntu",
+      "https://archive.ubuntu.com/ubuntu",
+      "https://snapshot.ubuntu.com/ubuntu/20261210T000000Z"
+    ],
+    "debs": {
+      "git": { "path": "pool/main/g/git/git_2.43.0-1ubuntu7.5_amd64.deb", "sha256": "ed3a35ddf6bc131de8153dcbb66ffacb62285504d4fbb9ee8f6ef0507b71b77e" },
+      "libicu60": { "path": "pool/main/i/icu/libicu60_60.2-3ubuntu3.2_amd64.deb", "sha256": "f01f61f57e63dc905e02e6441d10370fe0c79e43e70e6f5fe24b342fd2633209" }
+    }
   },
   "windows": {
     "git": "2.55.0",
