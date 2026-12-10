@@ -646,13 +646,9 @@ function Get-FleetNodeRpcFailure($ErrorRecord) {
           if (-not $content) {
             # Windows PowerShell 5.1 can leave the error body on the response stream.
             $reader = [IO.StreamReader]::new($response.GetResponseStream())
-            try {
-              $buffer = New-Object char[] 32769
-              $count = $reader.ReadBlock($buffer, 0, $buffer.Length)
-              if ($count -lt $buffer.Length) { $content = [string]::new($buffer, 0, $count) }
-            } finally { $reader.Dispose() }
+            try { $content = $reader.ReadToEnd() } finally { $reader.Dispose() }
           }
-          if ($content -and $content.Length -le 32768) {
+          if ($content) {
             $postgrest = Get-Key ((New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject($content)) 'code'
           }
         } catch { $postgrest = $null }
@@ -687,7 +683,7 @@ function Invoke-FleetNodeRpc($Connection, [ValidateSet('clued_ci_connection_self
   $attemptLimit = 3
   for ($attempt = 1; $attempt -le $attemptLimit; $attempt++) {
     try {
-      $reply = Invoke-WebRequest -UseBasicParsing -Method Post -Uri ($Connection['supabaseUrl'] + '/rest/v1/rpc/' + $Rpc) -ContentType 'application/json' -Body $body -TimeoutSec 20 -MaximumRedirection 0 -ErrorAction Stop -Headers @{apikey=$public; Authorization=('Bearer ' + $public)}
+      $reply = Invoke-WebRequest -UseBasicParsing -Method Post -Uri ($Connection['supabaseUrl'] + '/rest/v1/rpc/' + $Rpc) -ContentType 'application/json' -Body $body -TimeoutSec 100 -MaximumRedirection 0 -ErrorAction Stop -Headers @{apikey=$public; Authorization=('Bearer ' + $public)}
       break
     } catch {
       $failure = Get-FleetNodeRpcFailure $_
@@ -697,7 +693,6 @@ function Invoke-FleetNodeRpc($Connection, [ValidateSet('clued_ci_connection_self
       Wait-FleetNodeRpcRetry (Get-Random -Minimum 0 -Maximum ($backoffMs + 1))
     }
   }
-  if ($reply.Content.Length -gt 32768) { throw 'FLEET_MAINTENANCE_REPLY_REFUSED' }
   try { (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject($reply.Content) }
   catch { throw 'FLEET_MAINTENANCE_REPLY_REFUSED' }
 }

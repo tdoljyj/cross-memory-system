@@ -47,6 +47,11 @@ test('rollout/fleet/test/test-bootstrap.ps1: the bootstrap\'s offline checks pas
   const kitBytes = Buffer.from(JSON.stringify(await firstInstallKitOf({ root: template.root })));
   assert.ok(kitBytes.length >= 200_000 && kitBytes.length <= 300_000, `kit size: ${kitBytes.length} bytes`);
   fs.writeFileSync(kitFile, kitBytes);
+  // RPC bodies past the former 32768-character caps (task 61927c56): a fleet target that has grown, and a long PostgREST error.
+  const largeTarget = { assets: Array.from({ length: 400 }, (_, i) => ({ path: `assets/fixture-asset-${i}.zip`,
+    sha256: createHash('sha256').update(String(i)).digest('hex') })) };
+  const largeError = JSON.stringify({ code: '42501', message: 'permission denied', details: 'x'.repeat(40_000) });
+  assert.ok(JSON.stringify(largeTarget).length > 32768 && largeError.length > 32768);
   const rpc = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const scenario = url.searchParams.get('scenario');
@@ -61,6 +66,12 @@ test('rollout/fleet/test/test-bootstrap.ps1: the bootstrap\'s offline checks pas
     } else if (scenario === 'body-code' && first) {
       res.writeHead(400);
       res.end('{"code":"57014"}');
+    } else if (scenario === 'large-error') {
+      res.writeHead(401);
+      res.end(largeError);
+    } else if (scenario === 'large') {
+      res.end(JSON.stringify({ status: 'ok', node_id: input.node_id, binding_generation: input.binding_generation,
+        grant_id: '73f65562-5419-4ca8-bff0-8783ebb1b0d2', has_other_healthy: true, install_ready: false, fleet_target: largeTarget }));
     } else if (scenario === 'denied') {
       res.writeHead(401);
       res.end('{"code":"PGRST301"}');
