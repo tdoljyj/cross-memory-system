@@ -2320,9 +2320,263 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
     throw 'HIVE_LOAD_FAILURE_ACCEPTED'
   } catch {
     $message = $_.Exception.Message
-    Assert-Test ($message -match '^FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_\d+$') ("HIVE_LOAD_DETAIL: " + $message)
+    # d81efffe (1009): one failure record carries the whole discrimination: the bare Win32 code plus one
+    # compressed evidence JSON whose keys are none Protect-FleetDebugText would redact, so the message survives
+    # verbatim into the failure record.
+    Assert-Test ($message -match '^FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_\d+ evidence=\{') ("HIVE_LOAD_DETAIL: " + $message)
+    $evidenceJson = $message.Substring($message.IndexOf('evidence=') + 'evidence='.Length) | ConvertFrom-Json
+    foreach ($key in @('originalRc', 'retryRc', 'copyRc', 'shareRead', 'files', 'caller', 'hku', 'hivelist', 'profileList')) {
+      Assert-Test ($null -ne $evidenceJson.PSObject.Properties[$key]) ('HIVE_EVIDENCE_KEY_MISSING:' + $key)
+    }
+    Assert-Test ((Protect-FleetDebugText $message) -ceq $message) 'HIVE_EVIDENCE_REDACTED_OR_TRUNCATED'
     Assert-Test ((Get-FleetWslInventoryFailureCode $_.Exception) -ceq 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE') 'HIVE_LOAD_CODE_CHANGED'
   }
+}
+
+# d81efffe (1009 inside the elevated install stage): the read path falls back to a protected copy only after the
+# original load failed and one retry of the original (no wait) also failed. The fixture holds the original for
+# reading, exactly the sharing a load of the original cannot have, so the copy is what gets read; the evidence of
+# that read is kept for the inventory and the verdict, and the copy directory is gone afterwards. T3: the write
+# path never copies: it refuses with the same prefix and the same evidence and the action never runs. T8: the
+# COMPANION_HIVE_COPY diagnostic rides the verdict even when the install walks through.
+& {
+  $hiveProfile = Join-Path $Work 'fixture-copy-hive-profile'
+  [void][IO.Directory]::CreateDirectory($hiveProfile)
+  $hiveFile = Join-Path $hiveProfile 'NTUSER.DAT'
+  $distributionId = '{22222222-3333-4444-5555-666666666666}'
+  Initialize-FleetHiveLoader
+  $created = $null
+  $rc = [Clued.FleetHive]::RegLoadAppKey($hiveFile, [ref]$created, 0xF003F, 0, 0)
+  Assert-Test ($rc -eq 0) ("FIXTURE_HIVE_CREATE_FAILED: " + $rc)
+  $fixture = [Microsoft.Win32.RegistryKey]::FromHandle($created)
+  try {
+    $distro = $fixture.CreateSubKey(('Software\Microsoft\Windows\CurrentVersion\Lxss\' + $distributionId))
+    try {
+      $distro.SetValue('DistributionName', 'CluedFixtureCopy')
+      $distro.SetValue('BasePath', (Join-Path $Work 'fixture-copy-base'))
+    } finally { $distro.Dispose() }
+  } finally { $fixture.Dispose() }
+  $sid = 'S-1-5-21-1-2-3-1998'
+  function Get-FleetProfileDirectory([string]$sid) { $hiveProfile }
+  function Assert-FleetLocalPath {}
+  function Get-FleetPathItem { @{ fixture = $true } }
+  # Premise: while the original is held for reading, RegLoadAppKey on it must fail (rc <> 0). A system that still
+  # loads under that hold would make the file hold vacuous, so the load seam stands in instead (returns 1009 for
+  # the original only; the copy loads for real).
+  $hold = [IO.File]::Open($hiveFile, 'Open', 'Read', 'Read')
+  $probed = $null
+  $premiseRc = [Clued.FleetHive]::RegLoadAppKey($hiveFile, [ref]$probed, 0x20019, 0, 0)
+  if ($premiseRc -eq 0) { [Microsoft.Win32.RegistryKey]::FromHandle($probed).Dispose() }
+  if ($premiseRc -ne 0) {
+    try {
+      $rows = Invoke-FleetWslRegistry $sid { param($lxss) @($lxss.GetSubKeyNames()) }
+    } finally { $hold.Dispose() }
+  } else {
+    $hold.Dispose()
+    $realLoad = ${function:Invoke-FleetRegLoadAppKey}
+    function Invoke-FleetRegLoadAppKey([string]$hive, [int]$desired) {
+      if ($hive -ceq $hiveFile) { return @{ rc = 1009; handle = $null } }
+      return & $realLoad $hive $desired
+    }
+    $rows = Invoke-FleetWslRegistry $sid { param($lxss) @($lxss.GetSubKeyNames()) }
+  }
+  $rowList = @($rows)
+  Assert-Test ($rowList.Count -eq 1 -and $rowList[0] -ceq $distributionId) ('HIVE_COPY_ROWS_WRONG: rows=' + (@($rows) -join ','))
+  $copyReads = $script:FleetHiveCopyReads[$sid]
+  Assert-Test ($null -ne $copyReads -and $copyReads.originalRc -ne 0) 'HIVE_COPY_EVIDENCE_MISSING'
+  Assert-Test ($null -ne $copyReads -and $copyReads.retryRc -ne 0) 'HIVE_COPY_RETRY_MISSING'
+  Assert-Test ($null -ne $copyReads -and $copyReads.copyRc -eq 0) 'HIVE_COPY_LOAD_FAILED'
+  Assert-Test ($null -ne $copyReads -and -not [IO.Directory]::Exists([string]$copyReads.copyDirectory)) 'HIVE_COPY_DIRECTORY_LEFT'
+  # T3: the write path refuses with the same prefix and evidence, the action never runs, and no copy is made.
+  $tempBefore = @([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'clued-hive-*')).Count
+  $script:t3ActionReached = $false
+  $writeMessage = $null
+  $hold2 = [IO.File]::Open($hiveFile, 'Open', 'Read', 'Read')
+  try {
+    try { $null = Invoke-FleetWslRegistry $sid { $script:t3ActionReached = $true } -Writable }
+    finally { $hold2.Dispose() }
+  } catch { $writeMessage = $_.Exception.Message }
+  Assert-Test ($writeMessage -match '^FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_\d+ evidence=\{') ('HIVE_WRITE_DETAIL: ' + $writeMessage)
+  Assert-Test (-not $script:t3ActionReached) 'HIVE_WRITE_ACTION_REACHED'
+  Assert-Test (@([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'clued-hive-*')).Count -eq $tempBefore) 'HIVE_WRITE_COPIED_ANYWAY'
+  # T8: bootstrap lifts the COMPANION_HIVE_COPY evidence onto the verdict after Invoke-FleetLifecycle; the lift
+  # statements are taken from the real bootstrap.ps1 (the lines that name hiveCopyReads) and run against a
+  # fixture diagnostic list.
+  $context = @{ debugInventoryFailures = @(
+    @{ name = 'SERVICES'; code = 'SOMETHING' },
+    @{ name = 'COMPANION_HIVE_COPY'; code = 'FLEET_WSL_OWNER_HIVE_COPY_READ'; evidence = @{ originalRc = 32; retryRc = 32; copyRc = 0 } }) }
+  $verdict = @{ status = 'FLEET_LIFECYCLE_COMPLETE' }
+  $liftLines = @([string[]](([IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\bootstrap.ps1'))) -split "`r?`n") | Where-Object { $_ -cmatch 'hiveCopyReads' })
+  Assert-Test ($liftLines.Count -ge 2) 'VERDICT_HIVE_COPY_READS_LIFT_MISSING'
+  $liftText = ($liftLines -join "`n")
+  Assert-Test (-not ($liftText -cmatch '\$mode') -and ($liftText.Length -lt 600)) ('VERDICT_LIFT_TEXT_SUSPECT: length=' + $liftText.Length)
+  . ([scriptblock]::Create($liftText))
+  $lifted = @(Get-Key $verdict 'hiveCopyReads')
+  Assert-Test ($lifted.Count -eq 1 -and $null -ne $lifted[0] -and $lifted[0].originalRc -eq 32) ('VERDICT_HIVE_COPY_READS_NOT_LIFTED: ' + (@($lifted) -join ','))
+}
+
+# d81efffe review-fix: the companion account mostly has no Lxss key, so the read path returns right after the
+# copy read succeeded. The evidence must be recorded the moment copySucceeded is set, not after the action: the
+# early return must not drop it. Same fixture shape as the copy-read block, no Lxss subkey in the hive.
+& {
+  $hiveProfile = Join-Path $Work 'fixture-copy-hive-nolxss'
+  [void][IO.Directory]::CreateDirectory($hiveProfile)
+  $hiveFile = Join-Path $hiveProfile 'NTUSER.DAT'
+  Initialize-FleetHiveLoader
+  $created = $null
+  $rc = [Clued.FleetHive]::RegLoadAppKey($hiveFile, [ref]$created, 0xF003F, 0, 0)
+  Assert-Test ($rc -eq 0) ("FIXTURE_HIVE_CREATE_FAILED: " + $rc)
+  [Microsoft.Win32.RegistryKey]::FromHandle($created).Dispose()
+  $sid = 'S-1-5-21-1-2-3-1997'
+  $script:FleetHiveCopyReads = @{ }
+  function Get-FleetProfileDirectory([string]$sid) { $hiveProfile }
+  function Assert-FleetLocalPath {}
+  function Get-FleetPathItem { @{ fixture = $true } }
+  $hold = [IO.File]::Open($hiveFile, 'Open', 'Read', 'Read')
+  $probed = $null
+  $premiseRc = [Clued.FleetHive]::RegLoadAppKey($hiveFile, [ref]$probed, 0x20019, 0, 0)
+  if ($premiseRc -eq 0) { [Microsoft.Win32.RegistryKey]::FromHandle($probed).Dispose() }
+  $script:nolxssActionReached = $false
+  $result = $null
+  if ($premiseRc -ne 0) {
+    try { $result = Invoke-FleetWslRegistry $sid { $script:nolxssActionReached = $true; 'reached' } }
+    finally { $hold.Dispose() }
+  } else {
+    $hold.Dispose()
+    $realLoad = ${function:Invoke-FleetRegLoadAppKey}
+    function Invoke-FleetRegLoadAppKey([string]$hive, [int]$desired) {
+      if ($hive -ceq $hiveFile) { return @{ rc = 1009; handle = $null } }
+      return & $realLoad $hive $desired
+    }
+    $result = Invoke-FleetWslRegistry $sid { $script:nolxssActionReached = $true; 'reached' }
+  }
+  Assert-Test (-not $script:nolxssActionReached -and $null -eq $result) 'HIVE_COPY_NOLXSS_ACTION_REACHED'
+  $copyReads = $script:FleetHiveCopyReads[$sid]
+  Assert-Test ($null -ne $copyReads) 'HIVE_COPY_NOLXSS_EVIDENCE_MISSING'
+  Assert-Test ($null -ne $copyReads -and $copyReads.copyRc -eq 0) 'HIVE_COPY_NOLXSS_COPY_FAILED'
+  Assert-Test ($null -ne $copyReads -and [bool]$copyReads.copySucceeded) 'HIVE_COPY_NOLXSS_SUCCESS_NOT_MARKED'
+  Assert-Test ($null -ne $copyReads -and -not [IO.Directory]::Exists([string]$copyReads.copyDirectory)) 'HIVE_COPY_NOLXSS_DIRECTORY_LEFT'
+}
+
+# d81efffe review-fix: a copy step that throws must leave no protected directory behind in %TEMP%: the cleanup
+# runs in the catch and the exception still travels. The load seam keeps the original load failing so the copy
+# path is reached without depending on which sharing the platform enforces.
+& {
+  $hiveProfile = Join-Path $Work 'fixture-copy-hive-throw'
+  [void][IO.Directory]::CreateDirectory($hiveProfile)
+  $hiveFile = Join-Path $hiveProfile 'NTUSER.DAT'
+  Initialize-FleetHiveLoader
+  $created = $null
+  $rc = [Clued.FleetHive]::RegLoadAppKey($hiveFile, [ref]$created, 0xF003F, 0, 0)
+  Assert-Test ($rc -eq 0) ("FIXTURE_HIVE_CREATE_FAILED: " + $rc)
+  [Microsoft.Win32.RegistryKey]::FromHandle($created).Dispose()
+  $sid = 'S-1-5-21-1-2-3-1996'
+  function Get-FleetProfileDirectory([string]$sid) { $hiveProfile }
+  function Assert-FleetLocalPath {}
+  function Get-FleetPathItem { @{ fixture = $true } }
+  $tempBefore = @([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'clued-hive-*')).Count
+  $hold = [IO.File]::Open($hiveFile, 'Open', 'Read', 'Read')
+  $probed = $null
+  $premiseRc = [Clued.FleetHive]::RegLoadAppKey($hiveFile, [ref]$probed, 0x20019, 0, 0)
+  if ($premiseRc -eq 0) { [Microsoft.Win32.RegistryKey]::FromHandle($probed).Dispose() }
+  if ($premiseRc -ne 0) {
+    $realCopy = ${function:Copy-FleetHiveForRead}
+    function Copy-FleetHiveForRead([string]$profile, [string]$copyDirectory, $evidence) { throw 'FIXTURE_COPY_THROW' }
+    $thrown = $null
+    try {
+      try { $null = Invoke-FleetWslRegistry $sid { param($lxss) 'reached' } }
+      finally { $hold.Dispose() }
+    } catch { $thrown = $_.Exception.Message }
+    ${function:Copy-FleetHiveForRead} = $realCopy
+  } else {
+    $hold.Dispose()
+    $realLoad = ${function:Invoke-FleetRegLoadAppKey}
+    $realCopy = ${function:Copy-FleetHiveForRead}
+    function Invoke-FleetRegLoadAppKey([string]$hive, [int]$desired) {
+      if ($hive -ceq $hiveFile) { return @{ rc = 1009; handle = $null } }
+      return & $realLoad $hive $desired
+    }
+    function Copy-FleetHiveForRead([string]$profile, [string]$copyDirectory, $evidence) { throw 'FIXTURE_COPY_THROW' }
+    $thrown = $null
+    try { $null = Invoke-FleetWslRegistry $sid { param($lxss) 'reached' } }
+    catch { $thrown = $_.Exception.Message }
+    ${function:Copy-FleetHiveForRead} = $realCopy
+  }
+  Assert-Test ($thrown -ceq 'FIXTURE_COPY_THROW') ('HIVE_COPY_THROW_NOT_PROPAGATED: ' + $thrown)
+  Assert-Test (@([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'clued-hive-*')).Count -eq $tempBefore) 'HIVE_COPY_THROW_DIRECTORY_LEFT'
+}
+
+# d81efffe review-fix: the hivelist evidence is never empty just because hivelist values start with \Device\...
+# while $hive starts with a drive letter. This machine's hivelist carries neither the SYSTEM hive nor the test
+# account's own hive, and RegLoadAppKey loads never register there, so the fixture takes one real \Device\...
+# entry out of the hivelist, hands the evidence function a drive-lettered path with the same tail (the file need
+# not exist: the match is a string match), and requires the entry back. Before the fix the drive-lettered
+# EndsWith never matches a \Device\ value; the account running the test does not matter.
+& {
+  $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\hivelist')
+  if ($null -eq $key) { throw 'HIVELIST_KEY_MISSING' }
+  $target = $null
+  try {
+    foreach ($name in $key.GetValueNames()) {
+      $value = $key.GetValue($name) -as [string]
+      if ($value -cmatch '^(?:\\Device\\[^\\]+)(\\.+)$') { $target = @{ value = $value; hive = 'C:' + $Matches[1] }; break }
+    }
+  } finally { $key.Dispose() }
+  if ($null -eq $target) { throw 'HIVELIST_NO_DEVICE_ENTRY' }
+  $evidence = Get-FleetHiveLoadEvidence 'S-1-5-18' $target.hive
+  $entries = @($evidence.hivelist)
+  Assert-Test ($entries.Count -ge 1) 'HIVELIST_EMPTY'
+  Assert-Test (@($entries | Where-Object { $_.file -ceq $target.value }).Count -eq 1) 'HIVELIST_ENTRY_UNEXPECTED'
+}
+
+# d81efffe review-fix: the diagnostic projection must not drop hiveCopyReads or the evidence fields inside it:
+# the verdict projection runs through ConvertTo-FleetDebugDiagnostic, whose whitelist applies at every level.
+& {
+  $diagnosticInput = @{ status = 'X'; hiveCopyReads = @(@{ originalRc = 32; retryRc = 32; copyRc = 0; shareRead = @(@{ name = 'NTUSER.DAT'; ok = $true }) }) }
+  $projected = ConvertTo-FleetDebugDiagnostic $diagnosticInput
+  $projectedReads = @($projected.hiveCopyReads)
+  Assert-Test ($projectedReads.Count -eq 1) 'DIAGNOSTIC_HIVE_COPY_DROPPED'
+  Assert-Test ($projectedReads.Count -eq 1 -and $projectedReads[0].originalRc -eq 32) 'DIAGNOSTIC_HIVE_COPY_ORIGINAL_RC_DROPPED'
+  Assert-Test ($projectedReads.Count -eq 1 -and $projectedReads[0].copyRc -eq 0) 'DIAGNOSTIC_HIVE_COPY_RC_DROPPED'
+}
+
+# d81efffe: a dedicated companion distribution whose hive was only readable through the protected copy means the
+# original could not be loaded: the cleanup preflight refuses before anything was stopped (the write path would
+# otherwise fail after Stop-FleetWindowsWriters), with the same cause the write path carries.
+& {
+  $companionSid = 'S-1-5-21-1-2-3-1002'
+  $script:FleetHiveCopyReads = @{ }
+  $script:FleetHiveCopyReads[$companionSid] = @{ originalRc = 32; retryRc = 32; copyRc = 0 }
+  function Get-FleetInventory($Diagnostics) {
+    @{ complete = $true; residue = @(); unknown = @(); companionSid = $companionSid
+      wsl = @(@{ kind = 'dedicated'; ownerSid = $companionSid; name = 'CluedFixture'; basePath = (Join-Path $Work 'fixture-dedicated') }) }
+  }
+  $context = @{ preflightCleanup = { throw 'PREFLIGHT_CLEANUP_REACHED' } }
+  $failure = $null
+  try { $null = Invoke-FleetCleanupPreflight $context } catch { $failure = $_.Exception }
+  Assert-Test ($null -ne $failure -and [string]$failure.Data['StageFailureCode'] -ceq 'FLEET_LOCAL_INVENTORY_INCOMPLETE:FLEET_WSL_OWNER_HIVE_UNAVAILABLE') ('HIVE_COPY_PREFLIGHT_CAUSE: ' + $(if ($null -ne $failure) { $failure.Message } else { 'no-failure' }))
+}
+
+# d81efffe: the cleanup step's bare 'unknown' swallows nothing anymore: the inventory cause (or, for an exception,
+# its failure code) is written to $context.cleanupStateCause and travels with FLEET_STEP_NOT_CONFIRMED:cleanup.
+& {
+  function Get-FleetInventory { @{ complete = $false; residue = @(); unknown = @('COMPANION_WSL'); companionWslFailure = 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE' } }
+  $context = @{ install = { throw 'INSTALL_REACHED' }; retryingInstall = $true }
+  $failure = $null
+  try { $null = Invoke-FleetStep 'install' $context } catch { $failure = $_.Exception.Message }
+  Assert-Test ($failure -ceq 'FLEET_STEP_NOT_CONFIRMED:cleanup:FLEET_WSL_OWNER_HIVE_UNAVAILABLE') ('STEP_STATE_CAUSE: ' + $failure)
+  Assert-Test ($context.cleanupStateCause -ceq 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE') 'STEP_STATE_CAUSE_NOT_RECORDED'
+  # An exception instead of incomplete facts: the failure code of the chain is the cause, and its details ride the
+  # diagnostic list when one exists. bootstrap.ps1 (dot-sourced at line 8) provides Get-FleetDebugErrorDetails.
+  function Get-FleetInventory { throw [InvalidOperationException]::new('FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_1009 evidence={} from Get-FleetInventory') }
+  $context = @{ install = { throw 'INSTALL_REACHED' }; retryingInstall = $true
+    debugInventoryFailures = [Collections.Generic.List[object]]::new() }
+  $failure = $null
+  try { $null = Invoke-FleetStep 'install' $context } catch { $failure = $_.Exception.Message }
+  Assert-Test ($failure -ceq 'FLEET_STEP_NOT_CONFIRMED:cleanup:FLEET_WSL_OWNER_HIVE_UNAVAILABLE') ('STEP_STATE_EXCEPTION_CAUSE: ' + $failure)
+  $cleanupDetails = @($context.debugInventoryFailures | Where-Object { $_.name -ceq 'CLEANUP_STATE' })
+  Assert-Test ($cleanupDetails.Count -eq 1) 'STEP_STATE_DETAILS_LOST'
+  Assert-Test ($cleanupDetails.Count -eq 1 -and $cleanupDetails[0].code -ceq 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE') ('STEP_STATE_DETAILS_CODE: ' + $(if ($cleanupDetails.Count -eq 1) { [string]$cleanupDetails[0].code } else { 'missing' }))
 }
 
 # A qualified record under live or kept install authorizes only its own SID
