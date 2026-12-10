@@ -4,7 +4,7 @@ import fs from "node:fs";
 import {parseWorkflowProfiles,registeredWorkflowSource,rolesForSource,roleDefinitionDigest,workflowBlob} from "./clued-workflow-profile.mjs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition} from './clued-standard-runner-actor-source.mjs';
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -5855,4 +5855,209 @@ test("hosted identity: the two hosted workflows may ask GitHub for an identity p
     assert.match(text, /^permissions:\n(?: {2}[a-z-]+: (?:read|write)\n)* {2}id-token: write$/m, file);
     assert.match(text, /^ {4}environment: clued-admission$/m, file);
   }
+});
+
+// ---------------------------------------------------------------------------
+// 5283e7a9 (PLAN-5283e7a9-prepush-admission-gate-20261211 §2, §3): the push entry asks the main tip's admission code,
+// offline, what admission would refuse in the pull request's files. CI and prepush call the one prFileFindings; only
+// the reader differs (GitHub contents API or git cat-file). The fixture is a git bundle of real admission inputs:
+// per case a synthetic merge-base, the real main tip's blobs (base) and the real head's blobs (head).
+const REPLAY = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/fixtures/prepush-admission-replay.v1.json"), "utf8"));
+const PROBE = ".github/workflows/clued-runner-isolation-probe.yml";
+const PROBE_BLOB = "ce6d7cab356cc635a2f25822ce349ad5b5aa7d18";
+const prepushDirs = [];
+after(() => { for (const dir of prepushDirs) fs.rmSync(dir, { recursive: true, force: true }); });
+function prepushGit(dir) {
+  return (...args) => {
+    const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", maxBuffer: 1 << 26 });
+    assert.equal(r.status, 0, `git ${args.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+}
+let replayRepo = null;
+function replayRepository() {
+  if (replayRepo) return replayRepo;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prepush-replay-"));
+  prepushDirs.push(dir);
+  const git = prepushGit(dir);
+  git("init", "-q");
+  const bundle = path.join(dir, ".git", "replay.bundle");
+  fs.writeFileSync(bundle, Buffer.from(REPLAY.bundle_base64, "base64"));
+  git("fetch", "-q", bundle, "refs/replay/*:refs/replay/*");
+  replayRepo = { dir, git };
+  return replayRepo;
+}
+const replayCase = (id) => {
+  const found = REPLAY.cases.find((c) => c.id === id);
+  assert.ok(found, id);
+  return found;
+};
+async function runPrepushMain(argv) {
+  const out = [], err = [], fetched = [];
+  const log = console.log, error = console.error;
+  console.log = (...a) => { out.push(a.join(" ")); };
+  console.error = (...a) => { err.push(a.join(" ")); };
+  try {
+    const code = await main(argv, {}, async (url) => { fetched.push(String(url)); throw new Error("prepush must not use the network"); });
+    return { code, out: out.join("\n"), err: err.join("\n"), fetched };
+  } finally { console.log = log; console.error = error; }
+}
+const prepushArgs = (dir, base, head) => ["--mode", "prepush", "--git-dir", dir, "--base", base, "--head", head, "--repository", REPLAY.source_repository];
+const findingLines = (text) => text.split("\n").filter((line) => line.startsWith("准入预判红："));
+// A GitHub contents reply for every file of the replay repository, as the CI reader sees it.
+function replayContentsFetch(dir) {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(String(url));
+    const m = /^https:\/\/api\.test\/repos\/[^/]+\/[^/]+\/contents\/(.+)\?ref=([0-9a-f]{40})$/.exec(String(url));
+    assert.ok(m, `unexpected read ${url}`);
+    const file = m[1].split("/").map(decodeURIComponent).join("/");
+    const r = spawnSync("git", ["-C", dir, "cat-file", "blob", `${m[2]}:${file}`], { encoding: "buffer", maxBuffer: 1 << 26 });
+    const body = r.status === 0 ? { content: r.stdout.toString("base64"), encoding: "base64" } : { message: "Not Found" };
+    const status = r.status === 0 ? 200 : 404;
+    return { ok: status === 200, status, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) };
+  };
+  return { fetchImpl, calls };
+}
+
+test("5283e7a9 prepush 1: #1638's head (the probe workflow added) against main c4c86232 exits 1 and prints the finding, offline", async () => {
+  const c = replayCase("pr1638");
+  const { dir, git } = replayRepository();
+  const base = git("rev-parse", c.refs.base), head = git("rev-parse", c.refs.head);
+  assert.equal(git("rev-parse", `${head}:${PROBE}`), PROBE_BLOB, "the fixture is the probe's original text");
+  const r = await runPrepushMain(prepushArgs(dir, base, head));
+  assert.equal(r.code, 1, r.out + r.err);
+  assert.deepEqual(findingLines(r.out), [`准入预判红：workflow_gate:${PROBE}:admission_gate_missing`], r.out + r.err);
+  assert.deepEqual(r.fetched, [], "no network read");
+});
+
+test("5283e7a9 prepush 2: every finding is printed at once; no finding exits 0; a run that cannot judge exits 3", async () => {
+  const { dir: replay } = replayRepository();
+  const probe = spawnSync("git", ["-C", replay, "cat-file", "blob", PROBE_BLOB], { encoding: "utf8" }).stdout;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prepush-many-"));
+  prepushDirs.push(dir);
+  const git = prepushGit(dir);
+  git("init", "-q");
+  const put = (file, text) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), text); };
+  const commit = (message) => { git("add", "-A"); git("-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "-q", "-m", message); return git("rev-parse", "HEAD"); };
+  put("README.md", "base\n");
+  const base = commit("base");
+  put("docs/note.md", "only a note\n");
+  const quiet = commit("no workflow");
+  git("checkout", "-q", "--detach", base);
+  put(".github/workflows/probe-a.yml", probe);
+  put(".github/workflows/probe-b.yml", probe);
+  put("config/merge-admission-policy.json", "{}\n");
+  const loud = commit("two ungated workflows and a broken policy file");
+  const r = await runPrepushMain(prepushArgs(dir, base, loud));
+  assert.equal(r.code, 1, r.out + r.err);
+  const lines = findingLines(r.out);
+  assert.deepEqual(lines.slice(0, 2), ["准入预判红：workflow_gate:.github/workflows/probe-a.yml:admission_gate_missing",
+    "准入预判红：workflow_gate:.github/workflows/probe-b.yml:admission_gate_missing"], r.out);
+  assert.equal(lines.length, 3, r.out);
+  assert.match(lines[2], /^准入预判红：policy_file_invalid:/);
+  const ok = await runPrepushMain(prepushArgs(dir, base, quiet));
+  assert.equal(ok.code, 0, ok.out + ok.err);
+  assert.deepEqual(findingLines(ok.out), []);
+  for (const argv of [prepushArgs(dir, base, "f".repeat(40)), prepushArgs(path.join(dir, "missing"), base, loud),
+    prepushArgs(dir, base, loud).slice(0, -2)]) {
+    const bad = await runPrepushMain(argv);
+    assert.equal(bad.code, 3, JSON.stringify(argv) + bad.out + bad.err);
+    assert.deepEqual(findingLines(bad.out + "\n" + bad.err), []);
+  }
+});
+
+test("5283e7a9 prepush 3: CI's API reader and prepush's git reader give prFileFindings word for word the same result", async () => {
+  const { dir, git } = replayRepository();
+  for (const id of ["pr1638", "train-47a220211", "train-3034b6d2c"]) {
+    const c = replayCase(id);
+    const base = git("rev-parse", c.refs.base), head = git("rev-parse", c.refs.head);
+    const files = admissionModule.gitChangedFiles(dir, base, head);
+    const api = replayContentsFetch(dir);
+    const viaApi = await admissionModule.prFileFindings({ readAt: admissionModule.githubReadAt(api.fetchImpl, env(), "o/r"),
+      repository: REPLAY.source_repository, files, headSha: head, baseSha: base, changedFiles: files.length });
+    const viaGit = await admissionModule.prFileFindings({ readAt: admissionModule.gitReadAt(dir),
+      repository: REPLAY.source_repository, files, headSha: head, baseSha: base, changedFiles: files.length });
+    assert.deepEqual(viaGit, viaApi, id);
+    assert.ok(api.calls.length > 0, id);
+    assert.deepEqual(viaGit.gate, c.expected, id);
+    // The old CI entry points stay the same function underneath.
+    const old = await workflowFindings(api.fetchImpl, env(), "o/r", files, head, base);
+    assert.deepEqual([...old.gate, ...await admissionModule.policyFileFindings(api.fetchImpl, env(), "o/r", files, head)], viaGit.gate, id);
+    assert.deepEqual(old.owner, viaGit.owner, id);
+  }
+  // Truncation keeps CI's meaning: fewer files than the pull request has.
+  const t = await admissionModule.prFileFindings({ readAt: async () => { throw new Error("no read"); }, repository: "o/r",
+    files: [{ filename: "a.txt", status: "added" }], headSha: HEAD, baseSha: BASE, changedFiles: 3001 });
+  assert.deepEqual(t, { gate: [], owner: [], truncated: true });
+});
+
+test("5283e7a9 replay 1: #1638 (94d8ec233 against c4c86232) gives exactly what CI run 48662022807 refused with", async () => {
+  const c = replayCase("pr1638");
+  const { dir, git } = replayRepository();
+  const base = git("rev-parse", c.refs.base), head = git("rev-parse", c.refs.head);
+  const result = await admissionModule.prFileFindings({ readAt: admissionModule.gitReadAt(dir), repository: REPLAY.source_repository,
+    files: admissionModule.gitChangedFiles(dir, base, head), headSha: head, baseSha: base, changedFiles: c.files.length });
+  assert.equal(`REJECTED: ${result.gate.join("; ")}`, c.ci.text);
+  const r = await runPrepushMain(prepushArgs(dir, base, head));
+  assert.equal(`REJECTED: ${findingLines(r.out).map((line) => line.slice("准入预判红：".length)).join("; ")}`, c.ci.text);
+});
+
+test("5283e7a9 replay 2: #1632's two heads against the main of their moment", async () => {
+  const { dir, git } = replayRepository();
+  for (const id of ["pr1632-9ffb1731", "pr1632-8f656bc8"]) {
+    const c = replayCase(id);
+    const base = git("rev-parse", c.refs.base), head = git("rev-parse", c.refs.head);
+    const result = await admissionModule.prFileFindings({ readAt: admissionModule.gitReadAt(dir), repository: REPLAY.source_repository,
+      files: admissionModule.gitChangedFiles(dir, base, head), headSha: head, baseSha: base, changedFiles: c.files.length });
+    assert.deepEqual(result.gate, c.expected, id);
+  }
+  // 9ffb1731's jit-deploy has no gate at all; it is admitted now only because b35df8ede (#1634) exempts a push with
+  // paths. CI refused it at 04:21 under the main code of that moment, which is why prepush runs the main tip's code.
+  const c = replayCase("pr1632-9ffb1731");
+  const text = git("show", `${c.refs.head}:.github/workflows/clued-ci-runner-jit-deploy.yml`);
+  assert.equal(workflowIsGated(text), false);
+  assert.deepEqual(gateFindings(text, null), []);
+  assert.match(c.ci.text, /clued-ci-runner-jit-deploy\.yml:admission_gate_missing$/);
+});
+
+test("5283e7a9 replay 3: every train member since 12-04 that changed a workflow or the policy file replays to zero findings", async () => {
+  const { dir, git } = replayRepository();
+  const members = REPLAY.cases.filter((c) => c.id.startsWith("train-"));
+  assert.ok(members.length >= 20, String(members.length));
+  for (const c of members) {
+    const base = git("rev-parse", c.refs.base), head = git("rev-parse", c.refs.head);
+    const files = admissionModule.gitChangedFiles(dir, base, head);
+    assert.deepEqual(files.map(({ filename, status }) => ({ filename, status })), c.files.map(({ filename, status }) => ({ filename, status })), c.id);
+    for (const f of c.files) {
+      if (f.base_blob) assert.equal(git("rev-parse", `${base}:${f.filename}`), f.base_blob, `${c.id} ${f.filename}`);
+      if (f.head_blob) assert.equal(git("rev-parse", `${head}:${f.filename}`), f.head_blob, `${c.id} ${f.filename}`);
+    }
+    const result = await admissionModule.prFileFindings({ readAt: admissionModule.gitReadAt(dir), repository: REPLAY.source_repository,
+      files, headSha: head, baseSha: base, changedFiles: files.length });
+    assert.deepEqual(result.gate, [], c.id);
+  }
+});
+
+test("5283e7a9 full scan: every workflow on this tree judged as changed-but-equal has no gate finding; the registry part is the three bootstrap_ordinary sources", async () => {
+  const dir = path.join(ROOT, ".github", "workflows");
+  const files = fs.readdirSync(dir).filter((name) => /\.ya?ml$/.test(name)).sort()
+    .map((name) => ({ filename: `.github/workflows/${name}`, status: "modified" }));
+  assert.ok(files.length >= 40, String(files.length));
+  const readAt = async (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
+  const result = await admissionModule.prFileFindings({ readAt, repository: REPLAY.source_repository, files,
+    headSha: "live", baseSha: "live", changedFiles: files.length });
+  assert.deepEqual(result.gate.filter((finding) => !finding.endsWith("_not_registered")), []);
+  // The three files sit at their registered predecessor blob: changing them to anything but the registered
+  // successor is refused, which is a real rule, not a false refusal (files that are not changed are never judged).
+  const predecessors = {
+    ".github/workflows/information-flow-e2e.yml": "312e1ef4d963ccf5be13ee9db57b30cdaef6cf99",
+    ".github/workflows/public-mcp-behavior.yml": "05aaf31c642cee6be608b4aa1f635f6f1f9df5ec",
+    ".github/workflows/public-mcp-protocol.yml": "cdd4a4a1e55c3e59b933b8617fdd9c44310f2078",
+  };
+  const blobOf = (file) => crypto.createHash("sha1").update(Buffer.concat([Buffer.from(`blob ${fs.statSync(path.join(ROOT, file)).size}\0`),
+    fs.readFileSync(path.join(ROOT, file))])).digest("hex");
+  for (const [file, blob] of Object.entries(predecessors)) assert.equal(blobOf(file), blob, `${file} is still its registered predecessor`);
+  assert.deepEqual(result.gate.filter((finding) => finding.endsWith("_not_registered")),
+    Object.keys(predecessors).map((file) => `workflow_gate:${file}:bootstrap_ordinary_Source_not_registered`));
 });
