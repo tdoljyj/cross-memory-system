@@ -307,8 +307,7 @@ const declaredShards = (file, name) => {
   return Math.max(...lists);
 };
 
-const planOf = (check, platform, total) => {
-  const seconds = readShardSeconds().table;
+const planOf = (check, platform, total, seconds = readShardSeconds().table) => {
   const plans = planShards(check, { root: repoRoot, platform, total, seconds,
     env: { ...process.env, RUNNER_TEMP: os.tmpdir(), CI_BASE_SHA: 'a'.repeat(40) } });
   const units = [...plans.values()].flat().flatMap((step) => step.units);
@@ -327,12 +326,30 @@ test('K8 装箱：按仓库秒数表，三个套件在工作流声明的分片�
   }
 });
 
+// The seconds-table verdict shared by the test below and the new-file test: every suite has entries, and (for now) 90% of its units.
+const tableVerdict = (check, platform, seconds) => {
+  const { units } = planOf(check, platform, 1, seconds);
+  const timeable = units.filter((unit) => !unit.key.endsWith('.py'));
+  const covered = timeable.filter((unit) => unit.timed).length;
+  return covered > 0 && covered >= 0.9 * timeable.length;
+};
+
 test('K8 秒数表：每个套件在 ci-shard-seconds.json 里都有条目，且覆盖该套件现有单元的绝大部分（新文件缺条目由运行时默认值兜底）', () => {
   for (const [check, platform] of SHARDED) {
-    const { units } = planOf(check, platform, 1);
-    const timeable = units.filter((unit) => !unit.key.endsWith('.py'));
-    const covered = timeable.filter((unit) => unit.timed).length;
-    assert.ok(covered > 0 && covered >= 0.9 * timeable.length, `${check}/${platform}: ${covered} of ${timeable.length} units have a seconds entry`);
+    assert.ok(tableVerdict(check, platform, readShardSeconds().table), `${check}/${platform}: seconds table coverage`);
+  }
+});
+
+test('K8 新测试文件不用补秒数表：每个套件去掉五分之一现有单元的条目（等同合并树新增这么多无条目文件），秒数表判定与装箱判定照样过', () => {
+  for (const [check, platform, file, name] of SHARDED) {
+    const table = readShardSeconds().table;
+    const timed = planOf(check, platform, 1, table).units
+      .filter((u) => u.timed && !u.key.endsWith('.py'))
+      .sort((a, b) => a.weight - b.weight || (a.key < b.key ? -1 : 1));
+    const dropped = new Map(table);
+    for (const u of timed.slice(0, Math.ceil(timed.length / 5))) dropped.delete(u.key);
+    assert.ok(tableVerdict(check, platform, dropped), `${check}/${platform}: 去掉 ${Math.ceil(timed.length / 5)} 条后秒数表判定变红`);
+    assert.ok(fitsBudget(planOf(check, platform, declaredShards(file, name), dropped)), `${check}/${platform}: 装箱超 8 分钟`);
   }
 });
 
