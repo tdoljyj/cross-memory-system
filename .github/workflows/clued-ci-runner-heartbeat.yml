@@ -33,7 +33,8 @@ jobs:
         env:
           EXPECTED_RUNNER_NAME: ${{ matrix.runner_name }}
         run: |
-          if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {
+          # A one-job runner is "<slot>-j<digits>"; the slot name alone is the old registration.
+          if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME -and $env:RUNNER_NAME -notmatch ('^' + [regex]::Escape($env:EXPECTED_RUNNER_NAME) + '-j\d+$')) {
             throw "Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME"
           }
           Write-Output "Runner route verified: $env:RUNNER_NAME"
@@ -59,7 +60,8 @@ jobs:
           EXPECTED_RUNNER_NAME: ${{ matrix.runner_name }}
         run: |
           set -euo pipefail
-          if [[ "$RUNNER_NAME" != "$EXPECTED_RUNNER_NAME" ]]; then
+          # A one-job runner is "<slot>-j<digits>"; the slot name alone is the old registration.
+          if [[ "$RUNNER_NAME" != "$EXPECTED_RUNNER_NAME" && ! "$RUNNER_NAME" =~ ^${EXPECTED_RUNNER_NAME}-j[0-9]+$ ]]; then
             echo "Expected $EXPECTED_RUNNER_NAME but routed to $RUNNER_NAME" >&2
             exit 1
           fi
