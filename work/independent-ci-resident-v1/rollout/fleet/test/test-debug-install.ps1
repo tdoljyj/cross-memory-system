@@ -2195,6 +2195,13 @@ if ($Incoming) {
         AssertFleetJournalRoot = { Assert-FleetJournalRoot (Join-Path $production.journalRoot ('connection-' + ('a' * 32))) }
         GetFleetResidentRootAceRules = { $null = Get-FleetResidentRootAceRules }
         SaveFleetConnectionCarriers = { Save-FleetConnectionCarriers @{ operationId = ('a' * 32) } }
+        # A production root written with '/' (Windows resolves it to the same directory), and one written half and half.
+        SlashJournalRoot = {
+          $FleetResources.journalRoot = $production.journalRoot.Replace('\', '/')
+          try { Assert-FleetJournalRoot $FleetResources.journalRoot }
+          finally { $FleetResources.journalRoot = $production.journalRoot }
+        }
+        MixedCiRootChild = { Assert-FleetJournalRoot ($production.ciRoot + '/resident') }
       }
       foreach ($call in $calls.GetEnumerator()) {
         $outcome = try { & $call.Value; 'NOT_REFUSED' } catch { $_.Exception.Message }

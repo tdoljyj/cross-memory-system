@@ -1222,8 +1222,13 @@ function Get-FleetLongPathAttributes([string]$longPath) {
 # a cooperative marker, as in src/production-root-guard.mjs; it stops a mistake, not code that clears its environment.
 function Assert-FleetNotProductionUnderTest([string]$path) {
   if (-not ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT)) { return }
+  # Compared as Windows resolves it: '/' for '\', no \\?\ prefix, repeated '\' and '..' folded.
+  $p = $path
+  if ($path) {
+    try { $p = [IO.Path]::GetFullPath(($path.Replace('/', '\') -replace '^\\\\\?\\', '')) } catch { $p = $path }
+  }
   foreach ($root in $FleetProductionRoots.Values) {
-    if ($path.TrimEnd('\') -ieq $root -or $path.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    if ($p.TrimEnd('\') -ieq $root -or $p.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) {
       throw 'FLEET_PRODUCTION_ROOT_UNDER_TEST'
     }
   }
