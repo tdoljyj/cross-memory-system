@@ -46,18 +46,21 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
       grant usage on schema auth,extensions to anon,authenticated,service_role;
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     const recipientMigration = '20261017201529_agent_inbox_recipient_prefilter_v1.sql';
-    let recipientPredecessors;
+    const recipientDefinitions = () => admin.query(`select pg_get_functiondef(p.oid) definition
+      from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
+      and p.proname in ('clued_agent_inbox_v1','clued_agent_inbox_summary_v1') order by p.proname`)
+      .then((result) => result.rows.map((row) => row.definition));
+    let recipientPredecessors, recipientSuccessors;
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations')))
       .filter((name) => name.endsWith('.sql')).sort()) {
       if (name === recipientMigration) {
-        recipientPredecessors = (await admin.query(`select pg_get_functiondef(p.oid) definition
-          from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
-          and p.proname in ('clued_agent_inbox_v1','clued_agent_inbox_summary_v1') order by p.proname`))
-          .rows.map((row) => row.definition);
+        recipientPredecessors = await recipientDefinitions();
         assert.equal(recipientPredecessors.length, 2);
       }
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+      // The prefilter's output: what production ran before holder reads (20261211030000).
+      if (name === recipientMigration) recipientSuccessors = await recipientDefinitions();
     }
     assert.ok(recipientPredecessors, 'the full chain must apply the recipient migration');
     await allowRawTestBindings(admin);
@@ -99,27 +102,50 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
       if (!['clued_agent_inbox_v1','clued_agent_inbox_summary_v1'].includes(name)) {
         return invokeAgent(who, name, input);
       }
-      // Use the real Gateway in both cases. Roll back the predecessor's
-      // definitions and read effects before running the installed successor.
-      let before, beforeError, after, afterError;
-      await workerCaller.query('begin');
-      try {
-        await workerCaller.query('reset role');
-        for (const definition of recipientPredecessors) await workerCaller.query(definition);
-        await setWorkerGatewayCaller(workerCaller);
-        before = await workerGatewayRpc(workerCaller, name, tokens[who], input);
-      } catch (error) { beforeError = error; }
-      finally { await workerCaller.query('rollback'); }
+      // Use the real Gateway in every case. Run the prefilter's predecessor and
+      // its successor, rolling back their definitions and read effects, before
+      // the installed definition.
+      const replay = async (definitions) => {
+        let value, error;
+        await workerCaller.query('begin');
+        try {
+          await workerCaller.query('reset role');
+          for (const definition of definitions) await workerCaller.query(definition);
+          await setWorkerGatewayCaller(workerCaller);
+          value = await workerGatewayRpc(workerCaller, name, tokens[who], input);
+        } catch (caught) { error = caught; }
+        finally { await workerCaller.query('rollback'); }
+        return { value, error };
+      };
+      const before = await replay(recipientPredecessors);
+      const prefiltered = await replay(recipientSuccessors);
+      let after, afterError;
       try { after = await invokeAgent(who, name, input); }
       catch (error) { afterError = error; }
       const errorValue = (error) => error ? { code: error.code, message: error.message } : null;
-      assert.deepEqual(errorValue(afterError), errorValue(beforeError), `${name}/${who}: same rejection`);
+      assert.deepEqual(errorValue(prefiltered.error), errorValue(before.error), `${name}/${who}: same rejection`);
       const normalize = (value) => {
         if (!value || typeof value !== 'object') return value;
         const copy = structuredClone(value); delete copy.observed_at; return copy;
       };
-      assert.deepEqual(normalize(after), normalize(before), `${name}/${who}: complete recipient response`);
+      assert.deepEqual(normalize(prefiltered.value), normalize(before.value), `${name}/${who}: complete recipient response`);
       equivalentRecipientCalls++;
+      // Holder reads (20261211030000) only add claim_id, marked_read and
+      // left_unread(_reason) and change what is marked: everything else the
+      // installed answer carries, owner_answers included, is what production
+      // answered before it. Without claim_id the input selects the same messages.
+      if (!(name === 'clued_agent_inbox_v1' && input.claim_id !== undefined)) {
+        assert.deepEqual(errorValue(afterError), errorValue(prefiltered.error), `${name}/${who}: same rejection after holder reads`);
+        const withoutHolderReads = (value) => {
+          const copy = normalize(value);
+          if (name !== 'clued_agent_inbox_v1' || !copy || copy.status !== 'ok') return copy;
+          delete copy.claim_id; delete copy.left_unread; delete copy.left_unread_reason;
+          copy.messages = copy.messages.map(({ marked_read, ...message }) => message);
+          return copy;
+        };
+        assert.deepEqual(withoutHolderReads(after), withoutHolderReads(prefiltered.value),
+          `${name}/${who}: holder reads keep the rest of the answer`);
+      }
       if (afterError) throw afterError;
       return after;
     };
@@ -246,7 +272,7 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
     rejected(await send('codex', { to: { claim_id: holder.claim_id }, subject: 'x', body: 'y' }), 'agent_message_claim_not_live');
     rejected(await send('codex', { to: { claim_id: uuid() }, subject: 'x', body: 'y' }), 'agent_message_claim_not_found');
 
-    // BUG-20261007-004 (migration 20261007180000): only the recipient marks a message read. A claim
+    // BUG-20261007-004 (migration 20261211030000): only the recipient marks a message read. A claim
     // that names no holder session reaches every session of its Binding; when another session read
     // its inbox first, the message stopped being unread and the holder never saw it.
     const readAt = async (messageId) => (await admin.query(
@@ -258,6 +284,9 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
       subject: 'Need apps/z', body: 'Can you release apps/z/**?' })).message.message_id;
     for (const read of [{ session_ref: 'session-other' }, {}, { session_ref: 'session-other', view: 'unread' }]) {
       box = ok(await inbox('claude', read));
+      // After another session read its inbox, the holder still finds the message unread.
+      assert.ok(ok(await summary('claude', { claim_id: noSession.claim_id })).latest_unread
+        .some((m) => m.message_id === toNoSession), `the holder still sees it unread after ${JSON.stringify(read)}`);
       assert.equal(await readAt(toNoSession), null, `a non-holder read leaves it unread: ${JSON.stringify(read)}`);
       const seen = box.messages.find((m) => m.message_id === toNoSession);
       assert.ok(seen, `another session still sees it: ${JSON.stringify(read)}`);
@@ -280,6 +309,12 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
     await assert.rejects(() => inbox('claude', { claim_id: 'claim' }), /agent_message_claim_id_invalid/);
     box = ok(await inbox('claude', { session_ref: 'session-holder', claim_id: noSession.claim_id }));
     assert.equal(box.claim_id, noSession.claim_id);
+    // What main's inbox and summary answer besides messages is still there (owner_answers since 20261009020000).
+    assert.deepEqual(box.owner_answers, []);
+    assert.deepEqual(ok(await inbox('claude', { thread_id: toNoSession })).owner_answers, []);
+    assert.deepEqual(ok(await inbox('claude', { view: 'sent' })).owner_answers, []);
+    s = ok(await summary('claude', { claim_id: noSession.claim_id }));
+    assert.deepEqual([s.agent_messages_enabled, s.owner_answer_count, s.owner_answers], [true, 0, []]);
     assert.deepEqual(box.messages.map((m) => [m.message_id, m.marked_read]), [[toNoSession, true]]);
     assert.equal(box.left_unread, 0);
     assert.equal('left_unread_reason' in box, false);

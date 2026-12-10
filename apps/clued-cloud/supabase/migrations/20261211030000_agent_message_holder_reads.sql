@@ -21,13 +21,14 @@
 -- for its recipient. Each returned incoming message says marked_read, and
 -- left_unread counts the unread ones this read did not mark.
 --
--- clued_agent_inbox_v1 takes claim_id: only messages sent to that claim (a
--- claim you hold, or held), read as its holder. Not with thread_id.
---
--- Replies are unchanged: replying reads and answers the message it answers.
--- The summary is unchanged: latest_unread keeps a message until its
--- recipient reads it. Replaces clued_agent_inbox_v1 in place (same signature,
--- grants and OAuth route); adds one helper.
+-- Forward migration on the definition production runs: 20261006090000 as
+-- patched by 20261009020000 (owner_answers) and 20261017201529 (recipient
+-- prefilter). Everything else is kept as it was: owner_answers (taken and
+-- marked as before; a read with claim_id and no session_ref uses the claim's
+-- holder session, as the summary does), the prefilter, thread and sent views,
+-- validation and errors. Replies and the summary are unchanged.
+-- CREATE OR REPLACE keeps the function's owner and grants (the Worker
+-- gateway's, after 20261010161848); adds one helper.
 
 -- May this read mark message m read? p_claim_id is the claim the read names.
 create function clued_private.agent_message_read_by(m clued_private.agent_messages_v1,
@@ -48,9 +49,9 @@ $$;
 -- open (default): incoming messages of threads not closed; unread: incoming
 -- messages not yet read; all: every incoming message; sent: what the caller
 -- sent. thread_id returns that whole thread when the caller takes part in it.
--- claim_id keeps only messages sent to that claim. Returned incoming messages
--- are marked read, unless mark_read is false, when this read is their
--- recipient's (agent_message_read_by).
+-- claim_id keeps only messages sent to that claim (not with thread_id).
+-- Returned incoming messages are marked read, unless mark_read is false, when
+-- this read is their recipient's (agent_message_read_by).
 create or replace function public.clued_agent_inbox_v1(p_token_hash text,p_input jsonb) returns jsonb
 language plpgsql volatile security definer set search_path='' as $$
 declare v_binding public.clued_agent_bindings%rowtype;
@@ -99,6 +100,9 @@ begin
         where m.user_id=v_binding.user_id and m.expires_at>v_now
           and (v_claim is null or m.to_claim_id=v_claim)
           and ('*'=any(v_binding.context_keys) or m.context_key=any(v_binding.context_keys))
+          and (m.to_binding_id=v_binding.id or m.to_claim_id=any(array(
+            select c.claim_id from clued_private.work_claims_v1 c
+            where c.user_id=v_binding.user_id and c.holder_binding_id=v_binding.id)))
           and clued_private.agent_message_addressed(m,v_binding.id,v_session)
           and (v_view='all' or (v_view='open' and m.closed_at is null)
             or (v_view='unread' and m.read_at is null))
@@ -134,7 +138,12 @@ begin
   return jsonb_build_object('status','ok','observed_at',v_now,'view',
       case when v_thread is null then v_view else 'thread' end,
     'thread_id',v_thread,'claim_id',v_claim,'session_ref',v_session,'messages',v_out,
-    'returned',jsonb_array_length(v_out),'left_unread',v_left,'profile',clued_private.agent_message_profile_v1())
+    'returned',jsonb_array_length(v_out),'left_unread',v_left,'profile',clued_private.agent_message_profile_v1(),
+    'owner_answers',case when v_thread is null and v_view<>'sent'
+      then clued_private.owner_answers_take_v1(v_binding.user_id,v_binding.id,
+        coalesce(v_session,(select c.holder_session_ref from clued_private.work_claims_v1 c
+          where c.claim_id=v_claim and c.holder_binding_id=v_binding.id)),20,v_mark)
+      else '[]'::jsonb end)
     ||case when v_left>0 then jsonb_build_object('left_unread_reason',
       'You see these because they reach more sessions of your connection than their recipient: a claim whose holder gave no session, or another session. They stay unread for their recipient. Read messages to a claim you hold with claim_id, or claim with holder_session_ref and read with that session_ref.')
       else '{}'::jsonb end;
@@ -142,7 +151,5 @@ end $$;
 
 revoke all on function clued_private.agent_message_read_by(clued_private.agent_messages_v1,uuid,text,uuid)
   from public,anon,authenticated,service_role;
-revoke all on function public.clued_agent_inbox_v1(text,jsonb) from public,anon,authenticated,service_role;
-grant execute on function public.clued_agent_inbox_v1(text,jsonb) to anon;
 
 notify pgrst,'reload schema';
