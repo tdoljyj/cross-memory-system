@@ -1,226 +1,745 @@
-// 只读、零 npm 依赖。口径与证据边界见 retrigger-counter.md。
+// GitHub 只读。口径与证据边界见 retrigger-counter.md。
 import { spawnSync } from 'node:child_process';
 
 const REPO = 'tdoljyj/cross-memory-system';
-const KINDS = ['reruns', 'empty_commits', 'main_merges', 'reopens'];
-const REQUIRED = '.github/workflows/clued-required-tests.yml';
-const AUTO_TEXT = '已自动补跑一次必需测试';
-const fail = message => { throw new Error(message); };
+const MAIN = 'main';
+const STAGING = 'clued-train/staging';
+const LANDED_CHECK = 'kooyumi-train-landed';
+const STAGING_GUARDS = ['creation', 'update', 'deletion'];
+// 列车 App 私钥只在这个环境里，持有身份的作业都会留下部署记录。
+const ENVIRONMENT = 'clued-admission';
+const DEPLOYMENT_END = new Set(['success', 'failure', 'error', 'inactive']);
+const ZERO = '0'.repeat(40);
+const CHAIN_LIMIT = 16;
+const NODE_CONTEXT = /^resident-queue\/([^/]+) \(info only\)$/;
+const STALL = /^停摆（([A-Z][A-Z0-9_]{1,79})）：/u;
+const HALT_TEXT = '执行器已停机，等 Owner 复位';
+const fail = (message, reason) => { throw Object.assign(new Error(message), { reason }); };
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const nonempty = s => typeof s === 'string' && s.length > 0;
+const sha = s => typeof s === 'string' && /^[a-f0-9]{40}$/.test(s);
+const commitSha = s => sha(s) && s !== ZERO;
+const bot = actor => actor?.type === 'Bot' && nonempty(actor.login);
+const user = actor => actor?.type === 'User' && nonempty(actor.login);
+const actionReason = actor => bot(actor) ? 'workflow-bot-action' : user(actor) ? 'user-action' : 'action-actor-unverified';
 const stamp = value => {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) || !Number.isFinite(Date.parse(value))) fail(`时间须为带时区的 ISO 8601：${value}`);
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) || !Number.isFinite(Date.parse(value))) fail('时间须为带时区的 ISO 8601：' + value);
   return Date.parse(value);
 };
-const beijing = n => new Date(n + 8 * 3600_000).toISOString().replace('.000Z', '+08:00');
-const bucket = () => ({ manual: 0, automatic: 0, unknown: 0, total: 0 });
-const counts = () => Object.fromEntries(KINDS.map(k => [k, bucket()]));
+const beijing = n => new Date(n + 8 * 3600_000).toISOString().replace(/(?:\.000)?Z$/, '+08:00');
+const pageRoute = route => route + (route.includes('?') ? '&' : '?') + 'per_page=100';
+const activityRoute = ref => '/activity?' + new URLSearchParams({ ref: 'refs/heads/' + ref });
+
+// 只用 GitHub Link 中的分页参数。始终从原仓库、原端点读取，保留原来的筛选条件。
+function nextRoute(route, repo, headers) {
+  const header = headers.find(line => /^link:/i.test(line));
+  if (!header) return null;
+  const links = header.slice(5).split(/,\s*(?=<)/).map(link => link.trim().match(/^<([^>]+)>\s*;\s*rel="([^"]+)"$/));
+  if (links.some(link => !link)) fail('API Link 响应无效：' + route);
+  const next = links.filter(link => link[2] === 'next');
+  if (!next.length) return null;
+  if (next.length !== 1) fail('API Link 有多个下一页：' + route);
+  const url = new URL(next[0][1]);
+  const source = new URL(route, 'https://api.github.com');
+  const targetPath = url.pathname.replace(/^\/repositories\/\d+(?=\/)/, '/repos/' + repo);
+  if (url.origin !== source.origin || url.username || url.password || url.hash || targetPath !== '/repos/' + repo + source.pathname) {
+    fail('API Link 指向其他端点：' + route);
+  }
+  const cursor = source.pathname === '/activity' ? 'after' : 'page';
+  const params = url.searchParams;
+  const value = params.get(cursor);
+  if (!value || params.getAll(cursor).length !== 1 || (cursor === 'page' && !/^[1-9]\d*$/.test(value))) fail('API 下一页缺少游标：' + route);
+  params.delete(cursor);
+  source.searchParams.delete(cursor);
+  params.sort();
+  source.searchParams.sort();
+  if (params.toString() !== source.searchParams.toString()) fail('API 下一页改变了筛选条件：' + route);
+  source.searchParams.set(cursor, value);
+  return source.pathname + source.search;
+}
 
 export function ghReader({ repo = REPO, spawn = spawnSync } = {}) {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) fail('仓库名无效');
-  return { async get(route) {
-    if (!/^\/(?:[A-Za-z0-9_./?&=%:+-]*)$/.test(route) || route.split(/[/?]/).some(p => p === '.' || p === '..')) fail('拒绝 API 路径');
-    const r = spawn('gh', ['api', '--method', 'GET', '-H', 'Accept: application/vnd.github+json',
-      '-H', 'X-GitHub-Api-Version: 2022-11-28', `repos/${repo}${route === '/' ? '' : route}`],
-    { encoding: 'utf8', shell: false, timeout: 60_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true });
+  function read(route, mode) {
+    if (!/^\/[A-Za-z0-9_./?&=%:+-]*$/.test(route) || route.split(/[/?]/).some(p => p === '.' || p === '..')) fail('拒绝 API 路径');
+    const args = ['api', '--method', 'GET', '-H', 'Accept: application/vnd.github+json',
+      '-H', 'X-GitHub-Api-Version: 2022-11-28'];
+    if (mode) args.push('--include');
+    args.push('repos/' + repo + (route === '/' ? '' : route));
+    const r = spawn('gh', args, { encoding: 'utf8', shell: false, timeout: 60_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true });
     // 不回显 gh stderr，避免把本机认证诊断带进报告。
-    if (r.error || r.status !== 0) fail(`gh GET ${route} 失败（退出码 ${r.status ?? '未启动'}）`);
-    try { return JSON.parse(r.stdout); } catch { fail(`gh GET ${route} 返回非 JSON`); }
-  } };
-}
-
-// 按 head 匹配常驻状态。同一提示前 15 分钟内有多个候选时保留歧义证据。
-export function matchCompanionStatuses(attempts, statuses, { matchesWorkflow, matchesDescription }) {
-  const hints = statuses.filter(s => /^resident-queue\/[^/]+ \(info only\)$/.test(s.context ?? '') &&
-    typeof s.description === 'string' && matchesDescription(s.description))
-    .map(status => ({ status, at: stamp(status.created_at) })).sort((a, b) => a.at - b.at);
-  const candidates = attempts.filter(a => matchesWorkflow(a.workflow)).map(attempt => ({
-    id: `${attempt.id}:${attempt.run_attempt}`, at: stamp(attempt.run_started_at),
-  }));
-  const companion = new Map(), ambiguous = new Map();
-  // 同一提示会随面板刷新再次发布，所以只认该 head 上最早的提示。
-  const first = hints[0];
-  if (first) {
-    const eligible = candidates.filter(a => a.at <= first.at && first.at - a.at <= 15 * 60_000);
-    const result = eligible.length === 1 ? companion : ambiguous;
-    for (const a of eligible) result.set(a.id, first.status);
-  }
-  return { companion, ambiguous };
-}
-
-export async function collect({ repo = REPO, since, until, automationActors = [], api = ghReader({ repo }), maxPages = 1000, maxRequests = 20_000 } = {}) {
-  const start = stamp(since), end = stamp(until);
-  if (start >= end) fail('since 必须早于 until');
-  if (!positive(maxPages) || !positive(maxRequests)) fail('读取上限无效');
-  const inWindow = t => { const n = stamp(t); return n >= start && n < end; };
-  const automatic = new Set(automationActors.map(s => s.toLowerCase()));
-  let requests = 0;
-  const cache = new Map();
-  async function get(route) {
-    if (!cache.has(route)) {
-      if (++requests > maxRequests) fail('达到 API 读取上限，结果不完整');
-      cache.set(route, await api.get(route));
+    if (r.error) fail('gh GET ' + route + ' 未完成');
+    let payload = r.stdout, next = null, status;
+    if (mode) {
+      const boundary = /\r?\n\r?\n/.exec(payload);
+      status = Number(/^HTTP\/[\d.]+ (\d{3})\b/.exec(payload)?.[1]);
+      if (!boundary || !status) fail('gh GET 缺少 HTTP 响应头：' + route);
+      if (mode === 'page' && status === 200) next = nextRoute(route, repo, payload.slice(0, boundary.index).split(/\r?\n/));
+      payload = payload.slice(boundary.index + boundary[0].length);
     }
+    // 只接受经典保护端点明确表示分支未受保护的 404。
+    let body;
+    try { body = JSON.parse(payload); } catch { fail('gh GET 返回非 JSON：' + route); }
+    if (mode === 'protection' && r.status === 1 && status === 404 && body?.message === 'Branch not protected') return status;
+    if (r.status !== 0 || (mode && status !== 200)) fail('gh GET ' + route + ' 失败（' + (status ? 'HTTP ' + status : '退出码 ' + r.status) + '）');
+    return mode === 'protection' ? status : { body, next };
+  }
+  return {
+    get: async route => read(route).body,
+    getPage: async route => read(route, 'page'),
+    getStatus: async route => read(route, 'protection'),
+  };
+}
+
+function activityOrder(a, b) {
+  return a.at - b.at || a.id - b.id;
+}
+
+function timelineIdentity(event) {
+  if (positive(event?.id)) return event.event + ':' + event.id;
+  if (nonempty(event?.node_id)) return event.node_id;
+  if (event?.event === 'cross-referenced' && positive(event.source?.issue?.id) && nonempty(event.created_at)) {
+    return event.event + ':' + event.source.issue.id + ':' + event.created_at;
+  }
+}
+
+function requiredChecks(rules) {
+  const required = new Map();
+  if (!rules.every(rule => nonempty(rule?.type))) fail('main 规则集响应无效');
+  for (const rule of rules.filter(rule => rule.type === 'required_status_checks')) {
+    const entries = rule.parameters?.required_status_checks;
+    if (!Array.isArray(entries) || !entries.length) fail('main 规则集缺少必需检查');
+    for (const entry of entries) {
+      const app = entry?.integration_id ?? null;
+      if (!nonempty(entry?.context) || (app !== null && !positive(app))) fail('main 规则集的必需检查响应无效');
+      if (!required.has(entry.context)) required.set(entry.context, new Set());
+      required.get(entry.context).add(app);
+    }
+  }
+  if (!required.size) fail('main 规则集没有可核实的必需检查');
+  return required;
+}
+
+function haltSegments(statuses, end) {
+  const nodes = new Map();
+  for (const s of statuses) {
+    if (!nodes.has(s.node)) nodes.set(s.node, []);
+    nodes.get(s.node).push(s);
+  }
+  const segments = [];
+  for (const [node, list] of nodes) {
+    let open;
+    const close = (at, ended) => {
+      // 同秒恢复也关闭一段。用状态 ID 区分同秒开始的多段。
+      if (open) segments.push({ ...open, node, end: Math.max(at, open.at + 1), ended });
+      open = null;
+    };
+    for (const s of list.sort(activityOrder)) {
+      const stall = STALL.exec(s.text);
+      const code = stall && s.text.slice(stall[0].length).startsWith(HALT_TEXT) ? stall[1] : null;
+      if (code) {
+        if (open && open.code !== code) close(s.at, true);
+        open ??= { ...s, code };
+      } else if (stall || s.text.startsWith('当班')) close(s.at, true);
+    }
+    close(end, false);
+  }
+  return segments.sort(activityOrder);
+}
+
+export async function collect({ repo = REPO, since, until, exclude = [], api = ghReader({ repo }), maxPages = 1000, maxRequests = 20_000, retryDelayMs = 2000 } = {}) {
+  const start = stamp(since), end = stamp(until);
+  if (start >= end || end > Date.now()) fail('窗口须已结束且 since 早于 until');
+  if (!positive(maxPages) || !positive(maxRequests)) fail('读取上限无效');
+  if (!Array.isArray(exclude) || !exclude.every(positive)) fail('排除项须为 PR 编号');
+  const exclusions = new Set(exclude);
+  const inWindow = at => start <= at && at < end;
+  const web = 'https://github.com/' + repo;
+  const rest = 'https://api.github.com/repos/' + repo;
+  const commitLink = id => web + '/commit/' + id;
+
+  let requests = 0;
+  const routesRead = new Set(), cache = new Map();
+  async function read(route, method = 'get') {
+    let last;
+    for (let retry = 0; retry <= 3; retry++) {
+      if (requests >= maxRequests) fail('达到 API 读取上限，结果不完整');
+      requests++;
+      routesRead.add(route);
+      try {
+        return await api[method](route);
+      } catch (error) {
+        last = error;
+        if (retry < 3 && retryDelayMs > 0) await new Promise(resolve => setTimeout(resolve, retryDelayMs * (retry + 1)));
+      }
+    }
+    throw last;
+  }
+  async function get(route) {
+    if (!cache.has(route)) cache.set(route, await read(route));
     return cache.get(route);
   }
-  async function paged(route, key, stopAfterPage) {
-    const all = [];
-    let expected;
-    for (let page = 1; page <= maxPages; page++) {
-      const body = await get(`${route}${route.includes('?') ? '&' : '?'}per_page=100&page=${page}`);
-      const rows = key ? body?.[key] : body;
-      if (!Array.isArray(rows) || rows.length > 100) fail(`API 列表不完整：${route}`);
-      if (key) {
-        if (!Number.isSafeInteger(body.total_count) || body.total_count < 0) fail(`API total_count 无效：${route}`);
-        expected ??= body.total_count;
-        if (body.total_count !== expected) fail(`读取期间列表发生变化：${route}`);
+  const listDrift = route => 'API 列表不完整、缺少条目身份或读取期间变化：' + route;
+  async function list(route, { key, id = row => row?.id, limit, countKey = 'total_count', stop, inspect } = {}) {
+    for (let round = 0; round < 3; round++) {
+      let path = pageRoute(route), expected;
+      const rows = [], visited = new Set(), ids = new Set();
+      let stable = true;
+      while (path !== null) {
+        if (visited.has(path) || visited.size >= maxPages) fail('API 分页循环或达到上限：' + route);
+        visited.add(path);
+        const { body, next } = await read(path, 'getPage');
+        if (next !== null && !nonempty(next)) fail('API 缺少分页证据：' + route);
+        const page = key ? body?.[key] : body;
+        const count = limit ? body?.[countKey] : undefined;
+        const identities = Array.isArray(page) ? page.map(id) : [];
+        if (limit && count >= limit) fail('列表达到 ' + limit + ' 条上限，结果可能被截断：' + route);
+        if (!Array.isArray(page) || page.length > 100 || (next && !page.length) ||
+            identities.some(value => !positive(value) && !nonempty(value)) ||
+            new Set(identities).size !== identities.length || identities.some(value => ids.has(value)) ||
+            (limit && (!Number.isSafeInteger(count) || count < 0 || (expected !== undefined && count !== expected)))) {
+          stable = false;
+          break;
+        }
+        expected ??= count;
+        inspect?.(body);
+        identities.forEach(value => ids.add(value));
+        rows.push(...page);
+        path = stop?.(page) ? null : next;
       }
-      all.push(...rows);
-      if (rows.length < 100) {
-        if (expected !== undefined && all.length !== expected) fail(`API 列表不完整：${route}`);
-        return all;
-      }
-      if (stopAfterPage?.(rows)) return all;
+      if (stable && (expected === undefined || expected === rows.length)) return rows;
     }
-    fail(`达到分页上限，结果不完整：${route}`);
-  }
-  function actorKind(actor) {
-    if (!actor || !nonempty(actor.login)) return 'unknown';
-    if (actor.type === 'Bot' || /\[bot\]$/i.test(actor.login) || automatic.has(actor.login.toLowerCase())) return 'automatic';
-    return actor.type === 'User' ? 'manual' : 'unknown';
-  }
-  const events = new Map();
-  function add(kind, id, at, actor, prs = [], basis = 'actor') {
-    const key = `${kind}:${id}`;
-    const existing = events.get(key);
-    if (existing) { existing.prs = [...new Set([...existing.prs, ...prs])].sort((a, b) => a - b); return; }
-    events.set(key, { kind, id: String(id), at: beijing(stamp(at)), classification: actorKind(actor),
-      actor: actor?.login ?? null, prs: [...new Set(prs)].sort((a, b) => a - b), basis });
+    fail(listDrift(route));
   }
 
+  // 私钥环境只许 main 部署，否则别的分支上的工作流也能持有列车身份。
+  async function environmentProblems() {
+    const env = await get('/environments/' + ENVIRONMENT);
+    if (env?.name !== ENVIRONMENT) fail('读不到列车 App 私钥所在环境：' + ENVIRONMENT);
+    const policy = env.deployment_branch_policy;
+    const custom = policy?.custom_branch_policies === true && policy.protected_branches === false;
+    const names = custom ? (await list('/environments/' + ENVIRONMENT + '/deployment-branch-policies', {
+      key: 'branch_policies', limit: 1000 })).map(p => (p?.type ?? 'branch') + ':' + p?.name) : [];
+    if (names.length === 1 && names[0] === 'branch:' + MAIN) return [];
+    return ['环境 ' + ENVIRONMENT + ' 的部署分支策略须恰为 main（现为 ' + (custom ? names.join('、') || '空' : JSON.stringify(policy ?? null)) + '）'];
+  }
+
+  const ruleId = rule => JSON.stringify(rule);
+  const mainRules = await list('/rules/branches/' + MAIN, { id: ruleId });
+  const required = requiredChecks(mainRules);
+  const landedApps = required.get(LANDED_CHECK);
+  const trainApp = landedApps ? [...landedApps][0] : null;
+  if (landedApps && (landedApps.size !== 1 || !positive(trainApp))) {
+    fail('main 规则集未给必需检查钉住唯一列车 App：' + LANDED_CHECK, 'train-app-unverified');
+  }
+  if (await read('/branches/' + MAIN + '/protection', 'getStatus') !== 404) fail('main 存在经典分支保护，无法只用规则集核实必需检查');
+  const stagingRules = await list('/rules/branches/' + encodeURIComponent(STAGING), { id: ruleId });
+  // 旁路逐条核，不符项收集后一次报全。证明落在推送记录发起者上，暂存规则集多一个 App 旁路只让结果更严。
+  const landedRulesets = new Set(mainRules.filter(rule => rule.type === 'required_status_checks' &&
+    rule.parameters.required_status_checks.some(check => check.context === LANDED_CHECK)).map(rule => rule.ruleset_id));
+  const stagingGuards = new Set(stagingRules.filter(rule => STAGING_GUARDS.includes(rule.type)).map(rule => rule.ruleset_id));
+  const problems = [], checkedRulesets = new Set(), stagingExtraBypass = new Set();
+  for (const rule of [...mainRules, ...stagingRules]) {
+    const id = rule?.ruleset_id;
+    if (!positive(id) || !nonempty(rule.type)) fail('生效的分支规则缺少规则集身份');
+    if (checkedRulesets.has(id)) continue;
+    checkedRulesets.add(id);
+    const detail = await get('/rulesets/' + id);
+    if (detail?.id !== id || detail.target !== 'branch' || detail.enforcement !== 'active' || !Array.isArray(detail.bypass_actors)) {
+      fail('无法读取生效规则集的旁路名单：#' + id);
+    }
+    if (!trainApp) continue;
+    const bypass = detail.bypass_actors;
+    for (const actor of bypass.filter(actor => actor?.actor_type !== 'Integration')) {
+      problems.push('规则集 #' + id + ' 有非 App 旁路：' + (actor?.actor_type ?? '未知类型') + (actor?.actor_id == null ? '' : ' ' + actor.actor_id));
+    }
+    const apps = bypass.filter(actor => actor?.actor_type === 'Integration');
+    const train = apps.filter(actor => actor.actor_id === trainApp);
+    const trainAlways = train.length === 1 && train[0].bypass_mode === 'always';
+    if (landedRulesets.has(id)) {
+      if (apps.length !== 1 || !trainAlways) problems.push('main 列车落地规则集 #' + id + ' 的旁路须恰为列车 App（always）');
+    } else if (stagingGuards.has(id)) {
+      if (!trainAlways) problems.push('暂存分支规则集缺少列车 App 的 always 旁路：#' + id);
+      for (const actor of apps.filter(actor => actor.actor_id !== trainApp)) {
+        if (positive(actor.actor_id)) stagingExtraBypass.add(actor.actor_id);
+        else problems.push('暂存分支规则集 #' + id + ' 的 App 旁路缺少编号');
+      }
+    } else if (apps.length && (apps.length !== 1 || !trainAlways)) problems.push('规则集存在非列车 App 的旁路或旁路模式不符：#' + id);
+  }
+  if (trainApp) {
+    for (const type of STAGING_GUARDS) if (!stagingRules.some(rule => rule.type === type)) problems.push('暂存分支缺少规则：' + type);
+    problems.push(...await environmentProblems());
+  }
+  if (problems.length) fail(problems.join('；'));
   const metadata = await get('/');
-  const branch = metadata?.default_branch;
-  if (!nonempty(branch)) fail('仓库没有 default_branch');
-  // 不按 created 过滤：窗口之前创建的运行也可能在窗口内 rerun。
-  const runs = await paged('/actions/runs', 'workflow_runs');
-  const attempts = [];
-  for (const run of runs) {
-    if (!positive(run.id) || !positive(run.run_attempt) || !nonempty(run.head_sha)) fail('运行响应缺少身份或 attempt');
-    if (run.run_attempt === 1 || stamp(run.updated_at) < start) continue;
-    for (let n = 2; n <= run.run_attempt; n++) {
-      const a = await get(`/actions/runs/${run.id}/attempts/${n}`);
-      if (a?.id !== run.id || a.run_attempt !== n || a.head_sha !== run.head_sha) fail('attempt 响应与运行不一致');
-      stamp(a.run_started_at);
-      attempts.push({ ...a, workflow: run.path, prs: (run.pull_requests ?? []).map(p => p.number).filter(positive) });
-    }
-  }
-  // Owner 身份同时供 companion 使用。每个 head 的最早成功提示至多归因一次。
-  // 只接受固定 info context；提示前 15 分钟内唯一一个 required-tests attempt 才能匹配。
-  // 历史 attempt 也参与匹配，旧提示不会抵扣本窗口的新人工 rerun。
-  const companion = new Set(), ambiguous = new Set();
-  for (const head of new Set(attempts.filter(a => a.workflow === REQUIRED && actorKind(a.triggering_actor) !== 'automatic').map(a => a.head_sha))) {
-    const statuses = await paged(`/commits/${encodeURIComponent(head)}/statuses`);
-    const matches = matchCompanionStatuses(attempts.filter(a => a.head_sha === head), statuses, {
-      matchesWorkflow: workflow => workflow === REQUIRED,
-      matchesDescription: description => description.includes(AUTO_TEXT),
+  const owner = metadata?.owner?.login;
+  if (!nonempty(owner)) fail('仓库没有 Owner 登录');
+  const mainRef = await get('/git/ref/heads/' + MAIN);
+  if (!commitSha(mainRef?.object?.sha)) fail('读不到 main 的分支端点');
+
+  async function activities(ref, boundary) {
+    const route = activityRoute(ref);
+    const rows = await list(route, { stop: boundary === undefined ? undefined : page => page.some(row => stamp(row.timestamp) < boundary) });
+    const records = rows.map(row => {
+      if (!positive(row.id) || row.ref !== 'refs/heads/' + ref || !sha(row.before) || !sha(row.after)) fail('活动记录缺少身份、分支或前后 SHA：' + route);
+      const { activity_type: type, before, after } = row;
+      const valid = (type === 'branch_creation' && before === ZERO && commitSha(after)) ||
+        (type === 'branch_deletion' && commitSha(before) && after === ZERO) ||
+        (['push', 'force_push', 'pr_merge', 'merge_queue_merge'].includes(type) && commitSha(before) && commitSha(after));
+      if (!valid) fail('活动记录类型或端点无法核实：' + route + ' #' + row.id);
+      return { ...row, at: stamp(row.timestamp) };
     });
-    for (const id of matches.companion.keys()) companion.add(id);
-    for (const id of matches.ambiguous.keys()) ambiguous.add(id);
-  }
-  for (const a of attempts) {
-    if (!inWindow(a.run_started_at)) continue;
-    const id = `${a.id}:${a.run_attempt}`;
-    add('reruns', id, a.run_started_at, a.triggering_actor, a.prs);
-    const e = events.get(`reruns:${id}`);
-    if (companion.has(id)) { e.classification = 'automatic'; e.basis = 'companion-status'; }
-    else if (ambiguous.has(id) && e.classification !== 'automatic') { e.classification = 'unknown'; e.basis = 'ambiguous-companion-status'; }
+    for (let i = 1; i < records.length; i++) {
+      const newer = records[i - 1], older = records[i];
+      if (activityOrder(newer, older) <= 0 || newer.before !== older.after) fail('活动记录不相接：' + route + ' #' + older.id + ' → #' + newer.id);
+    }
+    return records.reverse();
   }
 
-  const prs = [];
-  // pulls API 没有 since；按 updated 逆序，读到窗口前即结束，不扫描全库 PR 历史。
-  const pulls = await paged('/pulls?state=all&sort=updated&direction=desc', undefined,
-    rows => stamp(rows.at(-1).updated_at) < start);
-  const commits = new Map();
-  function remember(c, pr) {
-    if (!nonempty(c?.sha) || !Array.isArray(c.parents) || !nonempty(c.commit?.tree?.sha)) fail('提交响应不完整');
-    if (!inWindow(c.commit?.committer?.date)) return;
-    const entry = commits.get(c.sha) ?? { commit: c, prs: [] };
-    if (pr && !entry.prs.includes(pr)) entry.prs.push(pr);
-    commits.set(c.sha, entry);
+  const main = await activities(MAIN, start);
+  if (main.at(-1)?.after !== mainRef.object.sha) fail('main 活动缺少最新分支端点');
+  const first = main[0];
+  if (first.at >= start && first.activity_type !== 'branch_creation') fail('main 活动缺少窗口起点前的记录');
+
+  async function commit(id) {
+    const c = await get('/commits/' + id);
+    if (c?.sha !== id || !Array.isArray(c.parents) || !c.parents.every(parent => commitSha(parent?.sha)) || !commitSha(c.commit?.tree?.sha)) {
+      fail('提交响应缺少身份、父提交或树：' + id);
+    }
+    return c;
   }
-  for (const p of pulls) {
-    if (!positive(p.number)) fail('PR 编号无效');
-    if (stamp(p.updated_at) < start) continue;
-    const pr = await get(`/pulls/${p.number}`);
-    if (pr.number !== p.number || !Number.isSafeInteger(pr.commits) || pr.commits < 0 || pr.commits > 250) fail(`PR #${p.number} 提交列表不完整或超过 API 的 250 条限制`);
-    const pc = await paged(`/pulls/${p.number}/commits`);
-    if (pc.length !== pr.commits) fail(`PR #${p.number} 提交列表不完整`);
-    for (const c of pc) remember(c, p.number);
-    const timeline = await paged(`/issues/${p.number}/timeline`);
-    let closed = false;
-    for (const e of timeline) {
-      if (e.event === 'closed') closed = true;
-      if (e.event === 'reopened') {
-        if (!positive(e.id)) fail('重开事件缺少 ID');
-        if (!closed) fail(`PR #${p.number} 重开缺少关闭证据`);
-        if (inWindow(e.created_at)) add('reopens', e.id, e.created_at, e.actor, [p.number]);
-        closed = false;
+  async function ancestry(base, head) {
+    if (base === head) return 'identical';
+    const c = await get('/compare/' + base + '...' + head);
+    if (!['ahead', 'behind', 'identical', 'diverged'].includes(c?.status)) fail('无法证明提交祖先关系：' + base + '...' + head);
+    return c.status;
+  }
+  async function firstParents(after, atBase, requireMerge = false) {
+    const chain = [];
+    for (let id = after; !(await atBase(id));) {
+      if (chain.length === CHAIN_LIMIT) fail('第一父链未在 ' + CHAIN_LIMIT + ' 步内到达基点：' + after);
+      const c = await commit(id);
+      if (!c.parents.length || (requireMerge && c.parents.length !== 2)) fail('第一父链缺少批次父提交或无法到达基点：' + id);
+      chain.push(c);
+      id = c.parents[0].sha;
+    }
+    return chain.reverse();
+  }
+
+  async function identify(commitId, matches) {
+    const candidates = (await list('/commits/' + commitId + '/pulls', { id: row => row?.number }))
+      .filter(pr => pr.merged_at && pr.base?.ref === MAIN && pr.base?.repo?.full_name === repo && matches(pr));
+    if (candidates.length !== 1) fail('落地提交无法唯一绑定已合入的 PR：' + commitLink(commitId));
+    const pr = await get('/pulls/' + candidates[0].number);
+    if (pr?.number !== candidates[0].number || !pr.merged_at || pr.base?.ref !== MAIN || pr.base?.repo?.full_name !== repo ||
+        !commitSha(pr.head?.sha) || !matches(pr)) fail('落地提交与 PR 详情不一致：' + commitLink(commitId));
+    return pr;
+  }
+
+  const samples = new Map();
+  function remember(pr, land, chainCommit) {
+    if (samples.has(pr.number)) fail('PR 重复出现在 main 落地链：#' + pr.number);
+    const created = stamp(pr.created_at);
+    if (created > land.at) fail('PR 建立时刻晚于落地：#' + pr.number);
+    const sample = { pr, created, land, chainCommit, first: null, pushes: null, heads: new Set([pr.head.sha]), issues: [], trainPushes: [] };
+    samples.set(pr.number, sample);
+  }
+  function issue(sample, reason, evidence, details = {}) {
+    const finding = { pr: sample.pr.number, reason, evidence, ...details };
+    sample.issues.push(finding);
+    return finding;
+  }
+
+  for (const land of main.filter(r => inWindow(r.at))) {
+    if (land.activity_type === 'branch_creation' || land.activity_type === 'branch_deletion' || land.before === land.after) fail('main 变化缺少可核实的落地范围：#' + land.id);
+    if (land.activity_type === 'pr_merge' || land.activity_type === 'merge_queue_merge') {
+      await firstParents(land.after, id => id === land.before);
+      const pr = await identify(land.after, p => p.merge_commit_sha === land.after);
+      remember(pr, land, land.after);
+    } else {
+      const chain = await firstParents(land.after, id => id === land.before, true);
+      for (const c of chain) {
+        const head = c.parents[1].sha;
+        if (['behind', 'identical'].includes(await ancestry(c.parents[0].sha, head))) fail('落地链再次引入已经在 main 的 PR head：' + commitLink(c.sha));
+        const pr = await identify(head, p => p.head?.sha === head);
+        remember(pr, land, c.sha);
       }
     }
-    prs.push(p.number);
   }
-  // 还覆盖当前所有分支上未进入 PR 的空提交；PR API 补已删分支的历史。
-  const branches = await paged('/branches');
-  for (const b of branches) {
-    if (!nonempty(b.commit?.sha)) fail('分支响应缺少 SHA');
-    const query = new URLSearchParams({ sha: b.commit.sha, since: new Date(start).toISOString(), until: new Date(end).toISOString() });
-    for (const c of await paged(`/commits?${query}`)) remember(c);
-  }
-  for (const { commit: c, prs: linked } of commits.values()) {
-    const actor = c.committer?.login === 'web-flow' ? c.author : c.committer ?? c.author;
-    const at = c.commit.committer.date;
-    if (c.parents.length === 1) {
-      const parent = await get(`/commits/${encodeURIComponent(c.parents[0].sha)}`);
-      if (!nonempty(parent?.commit?.tree?.sha)) fail('父提交缺少 tree');
-      if (parent.commit.tree.sha === c.commit.tree.sha) add('empty_commits', c.sha, at, actor, linked, 'same-tree');
+
+  async function pushChecks(sample, record) {
+    const { before, after, actor, activity_type: type } = record;
+    const details = { activity_id: record.id, before, after, actor: actor?.login ?? null };
+    const evidence = before === ZERO ? commitLink(after) : web + '/compare/' + before + '...' + after;
+    if (bot(actor)) {
+      issue(sample, 'workflow-bot-action', evidence, { kind: 'branch-push', ...details });
+      return;
     }
-    // 不把普通 merge/将 feature 合入 main 计为合 main；同时核第二父提交确为默认分支祖先。
-    const escaped = branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const mergeMain = new RegExp(`^Merge (?:branch '${escaped}'|remote-tracking branch '(?:origin/)?${escaped}')(?: into .+)?(?:\\n|$)`);
-    if (linked.length && c.parents.length === 2 && mergeMain.test(c.commit.message)) {
-      const comparison = await get(`/compare/${encodeURIComponent(c.parents[1].sha)}...${encodeURIComponent(branch)}`);
-      if (!['ahead', 'behind', 'identical', 'diverged'].includes(comparison?.status)) fail('合 main 祖先校验响应无效');
-      if (['ahead', 'identical'].includes(comparison.status)) add('main_merges', c.sha, at, actor, linked, 'merge-message-and-second-parent');
+    if (!user(actor)) issue(sample, 'push-actor-unverified', evidence, details);
+
+    // 创建分支没有旧 ref。以本次落地前的 main 与首个 head 的共同祖先核对初始内容。
+    let base = before;
+    if (type === 'branch_creation') {
+      const landingBase = sample.land.before;
+      base = landingBase === after ? after : (await get('/compare/' + landingBase + '...' + after))?.merge_base_commit?.sha;
+      if (!commitSha(base)) {
+        issue(sample, 'initial-push-base-unverified', evidence, details);
+        return;
+      }
+      details.comparison_base = base;
+    }
+
+    const changed = (await commit(base)).commit.tree.sha !== (await commit(after)).commit.tree.sha;
+    let status = 'identical', commits = [];
+    if (base !== after) {
+      const route = '/compare/' + base + '...' + after;
+      commits = await list(route, { key: 'commits', id: c => c?.sha, limit: 1000, countKey: 'total_commits', inspect(body) {
+        if (!['ahead', 'behind', 'identical', 'diverged'].includes(body.status)) fail('比较结果无法核实：' + route);
+        if (status !== 'identical' && status !== body.status) fail('比较分页状态不一致：' + route);
+        status = body.status;
+      } });
+      if (!commits.every(c => commitSha(c.sha) && Array.isArray(c.parents) && c.parents.every(p => commitSha(p?.sha))) ||
+          (['ahead', 'diverged'].includes(status) && commits.at(-1)?.sha !== after)) fail('比较结果缺少完整的提交范围：' + route);
+    }
+    // 三项各自记录，强推不能掩盖空变更或合并提交。
+    if (!changed) issue(sample, 'push-tree-unchanged', evidence, details);
+    if (type === 'force_push' || status !== 'ahead') issue(sample, 'push-not-forward', evidence, details);
+    for (const c of commits.filter(c => c.parents.length > 1)) issue(sample, 'push-contains-merge', commitLink(c.sha), details);
+  }
+
+  const branchCache = new Map(), allStatuses = new Map();
+  for (const sample of samples.values()) {
+    const { pr, land } = sample;
+    const ref = pr.head.ref;
+    if (nonempty(ref) && pr.head.repo?.full_name === repo) {
+      if (!branchCache.has(ref)) branchCache.set(ref, await activities(ref));
+      const beforeLanding = branchCache.get(ref).filter(r => activityOrder(r, land) < 0);
+      const creation = beforeLanding.findLastIndex(r => r.activity_type === 'branch_creation');
+      const rows = beforeLanding.slice(Math.max(0, creation));
+      for (const r of rows) if (commitSha(r.after)) sample.heads.add(r.after);
+      if (creation < 0 || rows[0].at > sample.created || rows.at(-1)?.after !== pr.head.sha) {
+        issue(sample, 'branch-history-incomplete', rest + pageRoute(activityRoute(ref)), { ref, head: pr.head.sha });
+      } else {
+        sample.first = rows[0].at;
+        sample.pushes = rows.length;
+        for (const r of rows) await pushChecks(sample, r);
+      }
+    } else issue(sample, 'branch-history-unavailable', web + '/pull/' + pr.number, { ref: ref ?? null, head: pr.head.sha });
+
+    const timelineRoute = '/issues/' + pr.number + '/timeline';
+    const timeline = await list(timelineRoute, { id: timelineIdentity });
+    if (!timeline.some(e => ['merged', 'closed'].includes(e.event) && stamp(e.created_at) >= sample.created)) {
+      issue(sample, 'timeline-landing-unverified', rest + timelineRoute);
+    }
+    for (const event of timeline.filter(e => e.event === 'reopened')) {
+      if (!positive(event.id)) fail('重开事件缺少 ID：#' + pr.number);
+      if (stamp(event.created_at) <= land.at) issue(sample, 'pr-reopened', web + '/pull/' + pr.number + '#event-' + event.id);
+    }
+
+    for (const head of sample.heads) {
+      if (allStatuses.has(head)) continue;
+      const rows = await list('/commits/' + head + '/statuses');
+      allStatuses.set(head, rows.flatMap(s => {
+        const context = NODE_CONTEXT.exec(s.context ?? '');
+        if (!context) return [];
+        if (!positive(s.id) || !nonempty(s.creator?.login) || typeof s.description !== 'string') fail('节点状态缺少 ID、发布者或描述：' + head);
+        return s.creator.login === owner ? [{ id: s.id, node: context[1], at: stamp(s.created_at), text: s.description, head }] : [];
+      }));
     }
   }
-  const result = { schema_version: 1, status: 'ok', repo, window: { since: beijing(start), until: beijing(end), bounds: '[since,until)' },
-    counts: counts(), prs: [], events: [...events.values()].sort((a, b) => stamp(a.at) - stamp(b.at) || a.id.localeCompare(b.id)),
-    coverage: { actions: 'GitHub 保留的全部运行及逐次 attempt', commits: '当前分支和窗口内更新 PR 中仍可读取的提交',
-      attribution: 'Bot/配置身份，或 companion status 唯一匹配；其余 User 计人工，缺失或歧义计未知', requests } };
-  function tally(target, e) { target[e.kind][e.classification]++; target[e.kind].total++; }
-  for (const e of result.events) tally(result.counts, e);
-  for (const number of [...new Set([...prs, ...result.events.flatMap(e => e.prs)])].sort((a, b) => a - b)) {
-    const c = counts();
-    for (const e of result.events.filter(e => e.prs.includes(number))) tally(c, e);
-    result.prs.push({ number, counts: c });
+
+  const statuses = new Map();
+  for (const rows of allStatuses.values()) for (const s of rows) statuses.set(s.id, s);
+  for (const segment of haltSegments(statuses.values(), end)) {
+    for (const sample of samples.values()) {
+      if (Math.max(segment.at, sample.created) >= Math.min(segment.end, sample.land.at)) continue;
+      issue(sample, 'halt', rest + '/commits/' + segment.head + '/statuses', {
+        node: segment.node, code: segment.code, status_id: segment.id, started_at: beijing(segment.at),
+        ended_at: segment.ended ? beijing(segment.end) : null, head: segment.head,
+      });
+    }
   }
-  return result;
+
+  const checkRuns = head => list('/commits/' + head + '/check-runs?filter=all', {
+    key: 'check_runs', limit: 1000, inspect(body) {
+      if (!body.check_runs.every(check => check.head_sha === head && positive(check.check_suite?.id) &&
+          nonempty(check.name) && positive(check.app?.id))) fail('检查响应缺少身份或与提交不符：' + head);
+    },
+  });
+  const batches = [], deskReconciliation = [];
+  let stagingSince = null, executorRuns = [];
+  if (samples.size) {
+    const byHead = new Map();
+    for (const sample of samples.values()) for (const head of sample.heads) {
+      if (!byHead.has(head)) byHead.set(head, []);
+      byHead.get(head).push(sample);
+    }
+    const checksByHead = new Map();
+    async function checksFor(head) {
+      if (!checksByHead.has(head)) checksByHead.set(head, await checkRuns(head));
+      return checksByHead.get(head);
+    }
+    const loginBySample = new Map(), loginsByLanding = new Map();
+    const fromTrain = (actor, login) => bot(actor) && actor.login === login;
+    for (const sample of samples.values()) {
+      const { pr, land } = sample;
+      if (!trainApp) break;
+      const logins = new Set((await checksFor(pr.head.sha))
+        .filter(check => check.app.id === trainApp && nonempty(check.app.slug))
+        .map(check => check.app.slug + '[bot]'));
+      if (logins.size !== 1) continue;
+      const [login] = logins;
+      loginBySample.set(sample, login);
+      if (!loginsByLanding.has(land.after)) loginsByLanding.set(land.after, new Set());
+      loginsByLanding.get(land.after).add(login);
+    }
+    function trainLogin(sample) {
+      const login = loginBySample.get(sample);
+      const { land } = sample;
+      // 同批登录冲突时，仅有该 head 的登录与 main 推送者相符的成员可以继续核对暂存证据。
+      if (loginsByLanding.get(land.after)?.size > 1 && !fromTrain(land.actor, login)) return null;
+      return login;
+    }
+    const branchEvidence = rest + pageRoute(activityRoute(STAGING));
+    const earliest = Math.min(...[...samples.values()].map(s => s.first ?? s.created));
+    stagingSince = beijing(earliest);
+    const stagingRef = 'refs/heads/' + STAGING;
+    const refs = await list('/git/matching-refs/heads/' + STAGING, { id: row => row?.ref });
+    const tip = refs.find(row => row.ref === stagingRef);
+    if (tip && (tip.object?.type !== 'commit' || !commitSha(tip.object?.sha))) fail('读不到暂存分支端点');
+    const staged = await activities(STAGING, earliest);
+    if ((staged.at(-1)?.after ?? ZERO) !== (tip?.object.sha ?? ZERO)) fail('暂存活动缺少最新分支端点');
+    if (staged[0]?.at >= earliest && staged[0].activity_type !== 'branch_creation') fail('暂存分支活动缺少首次推送前的记录');
+    const lastLand = [...samples.values()].at(-1).land;
+    const candidates = staged.filter(r => r.at >= earliest && activityOrder(r, lastLand) < 0 && commitSha(r.after));
+    const mainHistory = candidates.length && main[0].at >= candidates[0].at && main[0].activity_type !== 'branch_creation'
+      ? await activities(MAIN, candidates[0].at) : main;
+    if (mainHistory.at(-1)?.after !== mainRef.object.sha) fail('main 活动缺少最新分支端点');
+    const stagedMembers = new Map(), stagedLandings = new Set();
+    for (const record of candidates) {
+      const base = mainHistory.findLast(r => activityOrder(r, record) < 0)?.after;
+      if (!commitSha(base)) fail('暂存活动缺少当时的 main 基点：#' + record.id);
+      const chain = await firstParents(record.after, async id => ['ahead', 'identical'].includes(await ancestry(id, base)), true);
+      const linked = chain.flatMap(c => byHead.get(c.parents[1].sha) ?? []);
+      for (const sample of new Set(linked)) {
+        if (record.at < (sample.first ?? sample.created) || activityOrder(record, sample.land) >= 0) continue;
+        if (!stagedMembers.has(record.after)) stagedMembers.set(record.after, new Set());
+        stagedMembers.get(record.after).add(sample);
+        if (record.after === sample.land.after) stagedLandings.add(sample);
+        const login = trainLogin(sample);
+        if (['branch_creation', 'push', 'force_push'].includes(record.activity_type) && fromTrain(record.actor, login)) {
+          sample.trainPushes.push({ record, kind: 'staging-push', evidence: branchEvidence });
+          continue;
+        }
+        const reason = user(record.actor) || (bot(record.actor) && login && record.actor.login !== login)
+          ? actionReason(record.actor) : 'train-app-unverified';
+        issue(sample, reason, branchEvidence, { kind: 'staging-push', activity_id: record.id,
+          activity_type: record.activity_type, before: record.before, after: record.after, actor: record.actor?.login ?? null });
+      }
+    }
+
+    for (const sample of samples.values()) {
+      const { land, chainCommit } = sample;
+      const login = trainLogin(sample);
+      let reason;
+      if (land.activity_type === 'push' && !trainApp) reason = 'train-app-unverified';
+      else if (land.activity_type !== 'push' || !bot(land.actor)) reason = actionReason(land.actor);
+      else if (!login) reason = 'train-app-unverified';
+      else if (!fromTrain(land.actor, login)) reason = 'workflow-bot-action';
+      else if (!stagedLandings.has(sample)) reason = 'train-app-unverified';
+      if (reason) issue(sample, reason, commitLink(chainCommit), { kind: 'landing', activity_id: land.id,
+        activity_type: land.activity_type, before: land.before, after: land.after, actor: land.actor?.login ?? null });
+      else sample.trainPushes.push({ record: land, kind: 'landing', evidence: commitLink(chainCommit) });
+    }
+
+    const membersByHead = new Map(byHead);
+    for (const [head, members] of stagedMembers) membersByHead.set(head, [...new Set([...(byHead.get(head) ?? []), ...members])]);
+    const runs = [], runIds = new Set();
+    for (const head of membersByHead.keys()) {
+      const route = '/actions/runs?head_sha=' + head;
+      for (const run of await list(route, { key: 'workflow_runs', limit: 1000 })) {
+        if (!positive(run.id) || !positive(run.run_attempt) || run.head_sha !== head || !positive(run.workflow_id) ||
+            !positive(run.check_suite_id) || !nonempty(run.event) || runIds.has(run.id)) fail('运行响应缺少身份、重复或与提交不符：' + route);
+        runIds.add(run.id);
+        runs.push(run);
+      }
+    }
+
+    const runsBySuite = new Map(runs.map(run => [run.check_suite_id, run]));
+    if (runsBySuite.size !== runs.length) fail('同一检查套件对应多个运行，无法核实工作流');
+    const requiredWorkflows = new Set(), observedSuites = new Set();
+    for (const [head, members] of membersByHead) {
+      const route = '/commits/' + head + '/check-runs?filter=all';
+      for (const check of await checksFor(head)) {
+        const suite = check.check_suite?.id;
+        const run = runsBySuite.get(suite);
+        if (run && run.head_sha !== head) fail('检查套件与运行的提交不一致：' + suite);
+        observedSuites.add(suite);
+        const apps = required.get(check.name);
+        if (!apps?.has(null) && !apps?.has(check.app.id)) continue;
+        if (run) requiredWorkflows.add(run.workflow_id);
+        else if (check.app.slug === 'github-actions') {
+          for (const member of members) issue(member, 'required-workflow-unverified', rest + route, {
+            head, check_suite_id: suite, check: check.name,
+          });
+        }
+      }
+    }
+
+    async function checkAttempt(run, n) {
+      const a = await get('/actions/runs/' + run.id + '/attempts/' + n);
+      if (a?.id !== run.id || a.run_attempt !== n || a.head_sha !== run.head_sha) fail('attempt 响应与运行不一致：' + run.id + ':' + n);
+      return a;
+    }
+
+    // 人工＝workflow_dispatch 的发起者是 User，或该作业所在尝试（第 2 次起）的 triggering_actor 是 User。
+    // schedule、workflow_run 的 triggering_actor 继承仓库 Owner，不能只看 actor；Bot 发起的 dispatch 属自动。
+    async function executorRun(id, job) {
+      const run = await get('/actions/runs/' + id);
+      if (run?.id !== id || !positive(run.run_attempt) || !nonempty(run.event) || !sha(run.head_sha)) fail('执行者运行响应无效：' + id);
+      let attempt = 1;
+      if (run.run_attempt > 1) {
+        const j = await get('/actions/jobs/' + job);
+        if (j?.id !== job || j.run_id !== id || !positive(j.run_attempt) || j.run_attempt > run.run_attempt) fail('执行者作业与运行不一致：' + id + '/' + job);
+        attempt = j.run_attempt;
+      }
+      const initiators = run.event === 'workflow_dispatch' ? [run.actor] : [];
+      if (attempt > 1) initiators.push((await checkAttempt(run, attempt)).triggering_actor);
+      const human = initiators.find(actor => !bot(actor));
+      return { event: run.event, attempt, manual: human === undefined ? false : user(human) ? true : null, actor: human?.login ?? null };
+    }
+    // 持有身份的作业时段：部署状态 in_progress 到首个终态。log_url 认不出作业时 manual 为 null，覆盖的推送不算证实。
+    async function holdingJobs(from, to) {
+      const route = '/deployments?' + new URLSearchParams({ environment: ENVIRONMENT, ref: MAIN });
+      const runsPrefix = web + '/actions/runs/';
+      const jobLink = url => url.startsWith(runsPrefix) ? /^([1-9]\d*)\/job\/([1-9]\d*)$/.exec(url.slice(runsPrefix.length)) : null;
+      const jobs = [];
+      for (const d of await list(route, { stop: page => page.some(d => stamp(d.created_at) < from) })) {
+        const created = stamp(d.created_at);
+        if (created < from || created > to) continue;
+        if (d.environment !== ENVIRONMENT || d.ref !== MAIN) fail('部署记录与环境或分支不符：' + d.id);
+        const statuses = await list('/deployments/' + d.id + '/statuses');
+        const started = statuses.filter(s => s?.state === 'in_progress').map(s => stamp(s.created_at));
+        if (!started.length) continue;
+        const start = Math.min(...started);
+        const ends = statuses.filter(s => DEPLOYMENT_END.has(s?.state)).map(s => stamp(s.created_at)).filter(at => at >= start);
+        const links = new Set(statuses.map(s => s?.log_url).filter(nonempty));
+        const link = links.size === 1 ? jobLink([...links][0]) : null;
+        const run = link ? Number(link[1]) : null, job = link ? Number(link[2]) : null;
+        const who = positive(run) && positive(job) ? await executorRun(run, job) : { event: null, attempt: null, manual: null, actor: null };
+        jobs.push({ run, job, ...who, from: start, to: ends.length ? Math.min(...ends) : Infinity });
+      }
+      return jobs.sort((a, b) => a.from - b.from || a.run - b.run);
+    }
+
+    const attemptLink = (run, n) => web + '/actions/runs/' + (run.id ?? run) + '/attempts/' + n;
+    const startedAt = attempt => {
+      const at = Date.parse(attempt?.run_started_at ?? attempt?.created_at ?? '');
+      return Number.isFinite(at) ? at : null;
+    };
+    for (const run of runs) {
+      const requiredWorkflow = requiredWorkflows.has(run.workflow_id);
+      const missingChecks = !observedSuites.has(run.check_suite_id) && (run.run_attempt > 1 || run.event === 'workflow_dispatch');
+      if (!requiredWorkflow && !missingChecks && run.run_attempt === 1 && run.event !== 'workflow_dispatch') continue;
+      const members = membersByHead.get(run.head_sha);
+      const batch = stagedMembers.get(run.head_sha);
+      if (batch && requiredWorkflow && run.event === 'push' && run.head_branch === STAGING) {
+        batches.push({ run: run.id, head_sha: run.head_sha, prs: [...batch].map(s => s.pr.number) });
+      }
+      if (!requiredWorkflow && missingChecks) {
+        for (const member of members) issue(member, 'required-workflow-unverified', attemptLink(run, run.run_attempt), {
+          head: run.head_sha, run: run.id, check_suite_id: run.check_suite_id,
+        });
+        continue;
+      }
+
+      // 必需工作流的人工与 Bot 发起均记。非必需工作流（如上车门）只记早于落地的非 Bot 发起；
+      // disposable 工作流第 1 次失败后由 github-actions[bot] 自动重跑是正常路径。
+      const markAttempt = (n, actor, kind, at) => {
+        if (!requiredWorkflow && bot(actor)) return;
+        const evidence = attemptLink(run, n);
+        const details = { kind, run: run.id, attempt: n, head: run.head_sha, actor: actor?.login ?? null };
+        for (const sample of members) {
+          if (!requiredWorkflow && at !== null && at >= sample.land.at) continue;
+          const finding = issue(sample, actionReason(actor), evidence, details);
+          if (user(actor) && actor.login === owner) deskReconciliation.push(finding);
+        }
+      };
+      if (run.event === 'workflow_dispatch') {
+        const first = run.run_attempt > 1 ? await checkAttempt(run, 1) : run;
+        if (!nonempty(first.actor?.login) || first.actor.login !== run.actor?.login || first.actor.type !== run.actor?.type) {
+          fail('dispatch 首次发起者与运行记录不一致：' + run.id);
+        }
+        markAttempt(1, [first.actor, first.triggering_actor].find(user) ?? first.triggering_actor ?? first.actor, 'dispatch', startedAt(first));
+      }
+      for (let n = 2; n <= run.run_attempt; n++) {
+        const attempt = await checkAttempt(run, n);
+        markAttempt(n, attempt.triggering_actor, 'attempt', startedAt(attempt));
+      }
+    }
+
+    // 执行者运行：列车 App 私钥在环境 clued-admission，可被手动派发或重跑的工作流持有，身份本身不算证明。
+    // 每次列车推送须落在自动发起的持有身份作业时段内；人工发起的持有身份运行与在途时段相交即记人工干预。
+    if (trainApp) {
+      const lastLand = Math.max(...[...samples.values()].map(s => s.land.at));
+      executorRuns = await holdingJobs(earliest - 3600_000, lastLand);
+      for (const sample of samples.values()) {
+        for (const { record, kind, evidence } of sample.trainPushes) {
+          const covering = executorRuns.filter(h => h.from <= record.at && record.at <= h.to);
+          if (covering.length && covering.every(h => h.manual === false)) continue;
+          issue(sample, 'train-app-unverified', evidence, { kind: 'executor', push: kind, activity_id: record.id,
+            pushed_at: beijing(record.at), runs: covering.map(h => h.run) });
+        }
+        const seen = new Set(), from = sample.first ?? sample.created;
+        for (const h of executorRuns.filter(h => h.manual !== false && h.from < sample.land.at && h.to > from)) {
+          if (seen.has(h.run + ':' + h.attempt)) continue;
+          seen.add(h.run + ':' + h.attempt);
+          // 认不出发起方式（log_url 只到运行层或发起者不是 User／Bot）时只记未证实，不当人工干预销账。
+          if (h.manual === null) {
+            issue(sample, 'train-app-unverified', positive(h.run) ? attemptLink(h.run, h.attempt) : null,
+              { kind: 'executor-run', run: h.run, job: h.job, attempt: h.attempt });
+            continue;
+          }
+          const finding = issue(sample, 'user-action', attemptLink(h.run, h.attempt), { kind: 'executor-run', run: h.run,
+            job: h.job, attempt: h.attempt, actor: h.actor });
+          if (h.actor === owner) deskReconciliation.push(finding);
+        }
+      }
+    }
+  }
+
+  let current_streak = 0;
+  const prs = [...samples.values()].map(({ pr, land, chainCommit, first, pushes, issues }) => {
+    const excluded = exclusions.has(pr.number), proven = issues.length === 0;
+    if (!excluded) current_streak = proven ? current_streak + 1 : 0;
+    return { number: pr.number, excluded, proven, push_count: pushes, first_push_at: first === null ? null : beijing(first),
+      landed_at: beijing(land.at), landing_commit: chainCommit, unverified: issues };
+  });
+  return {
+    schema_version: 2, status: 'ok', repo, window: { since: beijing(start), until: beijing(end), bounds: '[since,until)' },
+    train_landing: trainApp ? 'enabled' : 'not-enabled', exclude: [...exclusions], prs, current_streak,
+    unverified: prs.flatMap(pr => pr.unverified), batches, desk_reconciliation: deskReconciliation,
+    executor_runs: executorRuns.map(({ run, job, event, attempt, manual, from, to }) => ({ run, job, event, attempt, manual,
+      from: beijing(from), to: Number.isFinite(to) ? beijing(to) : null })),
+    config: { staging_extra_bypass: [...stagingExtraBypass].sort((a, b) => a - b) },
+    coverage: { requests, routes: routesRead.size, staging_activity_since: stagingSince },
+  };
 }
 
-export async function main(argv, { api, write = line => process.stdout.write(`${line}\n`) } = {}) {
+export async function main(argv, { api, write = line => process.stdout.write(line + '\n') } = {}) {
   try {
-    const options = { automationActors: [] };
+    const options = { exclude: [] };
     for (let i = 0; i < argv.length; i += 2) {
       const value = argv[i + 1];
-      if (!value || value.startsWith('--')) fail(`参数缺少值：${argv[i]}`);
-      if (argv[i] === '--automation-actor') options.automationActors.push(value);
+      if (!value || value.startsWith('--')) fail('参数缺少值：' + argv[i]);
+      if (argv[i] === '--exclude' && /^[1-9]\d*$/.test(value) && positive(Number(value))) options.exclude.push(Number(value));
       else if (['--repo', '--since', '--until'].includes(argv[i])) options[argv[i].slice(2)] = value;
-      else fail(`未知参数：${argv[i]}`);
+      else fail('无效参数：' + argv[i]);
     }
     write(JSON.stringify(await collect({ ...options, ...(api ? { api } : {}) })));
     return 0;
   } catch (e) {
-    write(JSON.stringify({ schema_version: 1, status: 'error', error: e.message }));
+    write(JSON.stringify({ schema_version: 2, status: 'error', reason: e.reason, error: e.message }));
     return 1;
   }
 }
