@@ -307,7 +307,11 @@ function Get-ResidueCodes($observed, [string]$targetDirectory = $VhdxDirectory) 
   if ((Get-Key $observed 'ciTokenWithoutFacts') -eq $true) { $codes += ('SECRET_NOT_PLACED_BY_THIS_FIRST_INSTALL:' + $SecretTargets['ciToken']) }
   switch ([string](Get-Key $observed 'companionDistribution')) {
     'present' { $codes += ('WSL_DISTRIBUTION_OF_THE_COMPANION:' + $Distribution) }
-    'unknown' { $codes += 'COMPANION_WSL_REGISTRATIONS_UNREADABLE' }
+    'unknown' {
+      # The read failure travels with the code: why the registrations could not be read is the first thing to fix.
+      $failure = (Get-Variable -Name 'CompanionWslReadFailure' -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
+      $codes += ('COMPANION_WSL_REGISTRATIONS_UNREADABLE' + $(if ($failure) { ':' + $failure }))
+    }
   }
   , @($codes)
 }
@@ -911,46 +915,25 @@ function Write-Secrets([string]$controllerSid) {
     } else { Write-CreateOnly $target $bytes $sddl }
   }
 }
-# The companion account's WSL registrations, read elevated: its loaded hive, else its NTUSER.DAT loaded for this read and unloaded.
-# Task 87d330d0 line C (FABLE-drill-companion-queued-20261124 2.4): a hive this read leaves loaded keeps the account's profile from loading,
-# so the loaded copy is read by reg.exe (this process holds no handle in it), this process's own handles are let go first, and the unload
-# is held to its exit code: three tries $Pause apart; a hive still loaded stops the host by name (FIRST_INSTALL_COMPANION_HIVE_NOT_UNLOADED).
-# $ProfileRoot, $Pause: the machine's own by default; a test gives its own.
-function Get-CompanionDistributionState([string]$ProfileRoot = 'C:\Users', [scriptblock]$Pause = { Start-Sleep -Seconds 1 }) {
+# The companion account's WSL registrations, read through the fleet's one entry (package-lifecycle.ps1's
+# Invoke-FleetWslRegistry: the hive already loaded under HKU, else its NTUSER.DAT loaded for this read, and only
+# after the original load failed a protected copy loaded once; one failure record carries every evidence item).
+# A denied or unreadable observation is never taken as none: 'unknown', and the residue code carries the failure.
+function Get-CompanionDistributionState {
   $u = Get-LocalUser -Name $CompanionAccountName -ErrorAction SilentlyContinue
   if ($null -eq $u) { return 'no-account' }
   $sid = $u.SID.Value
-  $lxss = '\Software\Microsoft\Windows\CurrentVersion\Lxss'
-  if (Test-Path -LiteralPath "Registry::HKEY_USERS\$sid") {
-    try {
-      $k = "Registry::HKEY_USERS\$sid$lxss"; if (-not (Test-Path -LiteralPath $k)) { return 'absent' }
-      if (@(Get-ChildItem -LiteralPath $k | ForEach-Object { [string](Get-ItemProperty -LiteralPath $_.PSPath -Name DistributionName -ErrorAction SilentlyContinue).DistributionName } | Where-Object { $_ -ceq $Distribution }).Count) { return 'present' }
-      return 'absent'
-    } catch { return 'unknown' }
-  }
-  $dat = Join-Path $ProfileRoot ($CompanionAccountName + '\NTUSER.DAT')
-  if (-not [IO.File]::Exists($dat)) { return 'absent' }   # never logged on and no profile: no registration can exist
-  $mount = 'HKU\clued-p1-' + [Guid]::NewGuid().ToString('N')
-  $reg = 'C:\Windows\System32\reg.exe'
-  $l = Invoke-Native $reg @('load', $mount, $dat) 60
-  if ($l.exit -ne 0) { return 'unknown' }
-  $state = 'unknown'
   try {
-    # exit 0 with the lines it found; 1 when the key or the value is not there
-    $q = Invoke-Native $reg @('query', ($mount + $lxss), '/s', '/v', 'DistributionName') 60
-    $names = @(([string]$q.stdout) -split "`r?`n" | ForEach-Object { if ($_ -match '^\s+DistributionName\s+REG_SZ\s+(.*?)\s*$') { $Matches[1] } })
-    $state = if ($names -ccontains $Distribution) { 'present' } elseif ($q.exit -eq 0 -or $q.exit -eq 1) { 'absent' } else { 'unknown' }
-  } catch { $state = 'unknown' }
-  finally {
-    [GC]::Collect(); [GC]::WaitForPendingFinalizers(); [GC]::Collect()
-    $unloaded = $false
-    for ($try = 1; $try -le 3 -and -not $unloaded; $try++) {
-      if ($try -gt 1) { & $Pause }
-      $unloaded = ((Invoke-Native $reg @('unload', $mount) 60).exit -eq 0)
+    # The fleet module's own functions win only when nothing stands in for them (tests stand in here).
+    if (-not (Get-Command Get-FleetWslRegistryRows -ErrorAction SilentlyContinue)) {
+      . (Join-Path $PSScriptRoot '..\rollout\fleet\package-lifecycle.ps1')
     }
-    if (-not $unloaded) { Stop-Host 'FIRST_INSTALL_COMPANION_HIVE_NOT_UNLOADED' $mount }
+    $names = @(Get-FleetWslRegistryRows $sid | ForEach-Object { [string]$_.name })
+    if ($names -ccontains $Distribution) { 'present' } else { 'absent' }
+  } catch {
+    $script:CompanionWslReadFailure = ([string]$_.Exception.Message -split "`r?`n")[0]
+    'unknown'
   }
-  $state
 }
 # The companion account script's answer (one JSON document on stdout): prepared, or P1 ends refused with the evidence inline. Its log file
 # lies in P1's stage, which is removed when P1 ends: the refusal names no file there and carries the log's error and steps (the script's

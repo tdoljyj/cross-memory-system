@@ -271,6 +271,9 @@ function Remove-FleetServiceRegistration([string]$name) {
 
 function Get-FleetLifecycleMode([string]$action, $facts, $progress) {
   if ($null -ne $progress) { return 'Resume' }
+  # The facts are a read, not a given: a caller with a journal to resume never pays for an inventory whose
+  # result it discards, so bootstrap passes a scriptblock and it is taken only when this decision needs it.
+  if ($facts -is [scriptblock]) { $facts = & $facts }
   if ($action -ceq 'Rollback' -or $action -ceq 'Retire') { return $action }
   if (@($facts.residue).Count) { return 'InspectUpgrade' }
   if ($facts.complete -eq $true) { return 'Fresh' }
@@ -1142,7 +1145,10 @@ function Initialize-FleetHiveLoader {
   # unloads the hive (no unload race), and a failed load returns the Win32 error number directly instead of a
   # subprocess exit code and possibly-garbled words. It replaces reg.exe after DESK-W-591 (2026-12-09/10): inside
   # the elevated install stage reg.exe load failed three times (REG_LOAD_EXIT_1) where a separate elevated run of
-  # the same function passed, and the reg.exe child layer could not be named.
+  # the same function passed, and the reg.exe child layer could not be named. Since d81efffe (1009 inside the
+  # elevated install stage): only when the original load fails does a protected copy get loaded (once, writable,
+  # Lxss still read-only), one retry of the original with no wait comes first, and every evidence item is
+  # collected in one pass (Get-FleetHiveLoadEvidence) so one failure record carries the whole discrimination.
   if ('Clued.FleetHive' -as [type]) { return }
   Add-Type -TypeDefinition @'
 using System;
@@ -1153,15 +1159,154 @@ namespace Clued {
   public static class FleetHive {
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
     public static extern int RegLoadAppKey(string lpFile, out SafeRegistryHandle phkResult, int samDesired, int dwOptions, int Reserved);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    public static extern bool OpenProcessToken(IntPtr ProcessHandle, int DesiredAccess, out IntPtr TokenHandle);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    public static extern bool GetTokenInformation(IntPtr TokenHandle, int TokenInformationClass, IntPtr TokenInformation, int TokenInformationLength, out int ReturnLength);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool ConvertSidToStringSid(IntPtr pSid, out IntPtr StringSid);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool CloseHandle(IntPtr hObject);
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr LocalFree(IntPtr hMem);
+
+    // The caller's mandatory integrity level (S-1-16-*), best effort: null when the token refuses to say.
+    public static string GetIntegrityLevel() {
+      IntPtr token;
+      if (!OpenProcessToken(System.Diagnostics.Process.GetCurrentProcess().Handle, 0x0008, out token)) return null;
+      try {
+        int length;
+        GetTokenInformation(token, 25, IntPtr.Zero, 0, out length);
+        if (length <= 0) return null;
+        IntPtr buffer = Marshal.AllocHGlobal(length);
+        try {
+          if (!GetTokenInformation(token, 25, buffer, length, out length)) return null;
+          IntPtr sid = Marshal.ReadIntPtr(buffer);   // TOKEN_MANDATORY_LABEL: first field is the SID
+          IntPtr text;
+          if (!ConvertSidToStringSid(sid, out text)) return null;
+          try { return Marshal.PtrToStringUni(text); } finally { LocalFree(text); }
+        } finally { Marshal.FreeHGlobal(buffer); }
+      } finally { CloseHandle(token); }
+    }
   }
 }
 '@
 }
 
+# The evidence a copy (or an original retry) was read with, keyed by owner SID; written only when a read walked
+# through the copy fallback or a retry, read by the inventory (COMPANION_HIVE_COPY) and the cleanup preflight.
+$script:FleetHiveCopyReads = @{}
+
+function Invoke-FleetRegLoadAppKey([string]$hive, [int]$desired) {
+  # The single seam over RegLoadAppKey: a load that fails (hive loaded elsewhere, path or file not acceptable)
+  # carries its Win32 error number and nothing else. KEY_READ for a read pass, KEY_ALL_ACCESS for the writable
+  # one. Tests may stand in for this function; nothing else calls the P/Invoke directly.
+  $handle = $null
+  $rc = [Clued.FleetHive]::RegLoadAppKey($hive, [ref]$handle, $desired, 0, 0)
+  if ($rc -ne 0) { return @{ rc = $rc; handle = $null } }
+  @{ rc = 0; handle = $handle }
+}
+
+# Every load-evidence item in one pass, read and write alike: a failed item is recorded, never thrown on, so one
+# failure record carries the whole discrimination. Keys stay clear of the Protect-FleetDebugText secret words.
+function Get-FleetHiveLoadEvidence([string]$sid, [string]$hive) {
+  $profile = Split-Path -Parent $hive
+  Initialize-FleetHiveLoader
+  $evidence = [ordered]@{ files = @(); shareRead = @() }
+  foreach ($suffix in @('NTUSER.DAT', 'NTUSER.DAT.LOG1', 'NTUSER.DAT.LOG2')) {
+    $file = Join-Path $profile $suffix
+    try {
+      $item = Get-Item -LiteralPath ('\\?\' + $file) -Force -ErrorAction Stop
+      $evidence.files += @{ name = $suffix; exists = $true; length = $item.Length;
+        lastWriteTimeUtc = $item.LastWriteTimeUtc.ToString('o'); attributes = [string]$item.Attributes }
+    } catch { $evidence.files += @{ name = $suffix; exists = $false; error = $_.Exception.Message } }
+  }
+  try {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $evidence.caller = @{ sid = $identity.User.Value
+      integrity = [Clued.FleetHive]::GetIntegrityLevel()
+      elevated = ([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+      sessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId }
+  } catch { $evidence.callerError = $_.Exception.Message }
+  try { $evidence.hku = @([Microsoft.Win32.Registry]::Users.GetSubKeyNames()) } catch { $evidence.hkuError = $_.Exception.Message }
+  try {
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\hivelist')
+    if ($null -eq $key) { $evidence.hivelist = @() } else {
+      try {
+        $entries = @()
+        # hivelist values start with \Device\... while $hive starts with a drive letter: compare without the drive.
+        $hiveMatch = if ($hive.Length -gt 1 -and $hive[1] -ceq ':') { $hive.Substring(2) } else { $hive }
+        foreach ($name in $key.GetValueNames()) {
+          $value = $key.GetValue($name) -as [string]
+          if ($value -and $value.EndsWith($hiveMatch, [StringComparison]::OrdinalIgnoreCase)) { $entries += @{ name = $name; file = $value } }
+        }
+        $evidence.hivelist = $entries
+      } finally { $key.Dispose() }
+    }
+  } catch { $evidence.hivelistError = $_.Exception.Message }
+  try {
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $sid)
+    if ($null -eq $key) { $evidence.profileList = $null } else {
+      try { $evidence.profileList = @{ state = $key.GetValue('State'); refCount = $key.GetValue('RefCount') } }
+      finally { $key.Dispose() }
+    }
+  } catch { $evidence.profileListError = $_.Exception.Message }
+  $evidence
+}
+
+# The copy fallback lives in a directory only SYSTEM and BUILTIN\Administrators can touch, protected against
+# inheritance, so the copied hive (which may replay its logs) is never reachable by another account.
+function New-FleetHiveCopyDirectory {
+  $directory = Join-Path ([IO.Path]::GetTempPath()) ('clued-hive-' + [Guid]::NewGuid().ToString('N'))
+  $security = [Security.AccessControl.DirectorySecurity]::new()
+  $security.SetAccessRuleProtection($true, $false)
+  # SYSTEM and BUILTIN\Administrators, plus the running account itself: the owner must be able to write its own
+  # copy and replay its logs (the read path runs under the operator, elevated or not); nobody else reaches it.
+  foreach ($holder in @('S-1-5-18', 'S-1-5-32-544', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)) {
+    $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+      [Security.Principal.SecurityIdentifier]::new($holder), 'FullControl',
+      ([Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit),
+      [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow))
+  }
+  [void][IO.Directory]::CreateDirectory($directory, $security)
+  $directory
+}
+
+# The copy is read with read access and share ReadWrite|Delete (the original may be held for reading elsewhere);
+# success or sharing failure is recorded per file, never thrown on.
+function Copy-FleetHiveForRead([string]$profile, [string]$copyDirectory, $evidence) {
+  foreach ($suffix in @('NTUSER.DAT', 'NTUSER.DAT.LOG1', 'NTUSER.DAT.LOG2')) {
+    $source = Join-Path $profile $suffix
+    if (-not [IO.File]::Exists($source)) { continue }
+    $entry = @{ name = $suffix; ok = $false }
+    try {
+      $sourceStream = [IO.File]::Open($source, 'Open', 'Read', ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+      try {
+        $copyStream = [IO.File]::Create((Join-Path $copyDirectory $suffix))
+        try { $sourceStream.CopyTo($copyStream) } finally { $copyStream.Dispose() }
+      } finally { $sourceStream.Dispose() }
+      $entry.ok = $true
+    } catch { $entry.error = $_.Exception.Message }
+    $evidence.shareRead += $entry
+  }
+}
+
+function Remove-FleetHiveCopy([string]$copyDirectory, $evidence) {
+  if (-not $copyDirectory) { return }
+  try { [IO.Directory]::Delete($copyDirectory, $true) } catch { $evidence.copyDeleteError = $_.Exception.Message }
+}
+
+# The evidence travels inside the failure message as one compressed JSON document; package-lifecycle.ps1 is
+# dot-sourced into hosts that have no ConvertTo-JsonLine, so it is serialized here.
+function ConvertTo-FleetHiveEvidenceJson($evidence) { ConvertTo-Json -InputObject $evidence -Compress -Depth 6 }
+
 function Invoke-FleetWslRegistry([string]$sid, [scriptblock]$action, [switch]$Writable) {
   if ($sid -cnotmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw 'FLEET_WSL_OWNER_SID_REFUSED' }
   $owner = [Microsoft.Win32.Registry]::Users.OpenSubKey($sid)
   $handle = $null
+  $copyDirectory = $null
+  $evidence = $null
   if ($null -eq $owner) {
     $profile = Get-FleetProfileDirectory $sid
     if (-not $profile) {
@@ -1171,11 +1316,52 @@ function Invoke-FleetWslRegistry([string]$sid, [scriptblock]$action, [switch]$Wr
     $hive = Join-Path $profile 'NTUSER.DAT'
     Assert-FleetLocalPath $hive
     if ($null -eq (Get-FleetPathItem $hive)) { throw 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE' }
-    # A load that fails (hive loaded elsewhere, path or file not acceptable) carries its Win32 error number and
-    # nothing else. KEY_READ for a read pass, KEY_ALL_ACCESS for the writable one.
     Initialize-FleetHiveLoader
-    $rc = [Clued.FleetHive]::RegLoadAppKey($hive, [ref]$handle, $(if ($Writable) { 0xF003F } else { 0x20019 }), 0, 0)
-    if ($rc -ne 0) { throw ('FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_' + $rc) }
+    $desired = $(if ($Writable) { 0xF003F } else { 0x20019 })
+    $load = Invoke-FleetRegLoadAppKey $hive $desired
+    if ($load.rc -ne 0) {
+      # The original failed: collect every evidence item in one pass, retry the original once with no wait, and
+      # only then fall back to a protected copy (read path). The write path never copies: it refuses with the
+      # same prefix and the same evidence, before any writer was stopped.
+      $evidence = Get-FleetHiveLoadEvidence $sid $hive
+      $evidence['originalRc'] = $load.rc
+      $retry = Invoke-FleetRegLoadAppKey $hive $desired
+      $evidence['retryRc'] = $retry.rc
+      if ($retry.rc -eq 0) {
+        $handle = $retry.handle
+        $evidence['retrySucceeded'] = $true
+        if ($null -eq $script:FleetHiveCopyReads) { $script:FleetHiveCopyReads = @{} }
+        $script:FleetHiveCopyReads[$sid] = $evidence
+      } elseif ($Writable) {
+        throw ('FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_' + $load.rc + ' evidence=' + (ConvertTo-FleetHiveEvidenceJson $evidence))
+      } else {
+        $copyDirectory = New-FleetHiveCopyDirectory
+        $evidence['copyDirectory'] = $copyDirectory
+        try {
+          Copy-FleetHiveForRead $profile $copyDirectory $evidence
+          $copyLoad = Invoke-FleetRegLoadAppKey (Join-Path $copyDirectory 'NTUSER.DAT') 0xF003F
+        } catch {
+          # A step that throws must not leave the protected copy directory behind: clean it here and let the
+          # exception travel.
+          Remove-FleetHiveCopy $copyDirectory $evidence
+          $copyDirectory = $null
+          throw
+        }
+        $evidence['copyRc'] = $copyLoad.rc
+        if ($copyLoad.rc -ne 0) {
+          # Dispose first, then remove the directory: a directory that will not go is recorded, never thrown on.
+          Remove-FleetHiveCopy $copyDirectory $evidence
+          $copyDirectory = $null
+          throw ('FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_' + $load.rc + ' evidence=' + (ConvertTo-FleetHiveEvidenceJson $evidence))
+        }
+        $handle = $copyLoad.handle
+        $evidence['copySucceeded'] = $true
+        # The evidence rides the record from the moment the copy read succeeded: the account may have no Lxss key,
+        # and the early return below must not drop it (production companions mostly have none).
+        if ($null -eq $script:FleetHiveCopyReads) { $script:FleetHiveCopyReads = @{} }
+        $script:FleetHiveCopyReads[$sid] = $evidence
+      }
+    } else { $handle = $load.handle }
     $owner = [Microsoft.Win32.RegistryKey]::FromHandle($handle)
   }
   try {
@@ -1190,6 +1376,7 @@ function Invoke-FleetWslRegistry([string]$sid, [scriptblock]$action, [switch]$Wr
     # Closing the root handle unloads the privately loaded hive; there is no mount to unload anymore.
     if ($null -ne $owner) { $owner.Dispose() }
     elseif ($null -ne $handle) { $handle.Dispose() }
+    if ($copyDirectory) { Remove-FleetHiveCopy $copyDirectory $evidence }
   }
 }
 
@@ -1760,6 +1947,13 @@ function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
               }
             }
             $_ })
+            # A companion read that only walked through the protected copy (or an original retry) still owes its
+            # root-cause evidence: name it here so the failure record and the verdict both carry it.
+            if ($script:FleetHiveCopyReads[$companionOwnerSid]) {
+              if ($null -ne $Diagnostics) {
+                $Diagnostics.Add(@{ name = 'COMPANION_HIVE_COPY'; code = 'FLEET_WSL_OWNER_HIVE_COPY_READ'; evidence = $script:FleetHiveCopyReads[$companionOwnerSid] })
+              }
+            }
         } catch {
           $companionWslFailure = Get-FleetWslInventoryFailureCode $_.Exception
           Add-Unknown 'COMPANION_WSL' $_ $companionWslFailure
@@ -1972,6 +2166,14 @@ function Save-FleetConnectionCarriers($context) {
   $carry
 }
 
+# The running debug session accepts only one compact cause segment: the unique unknown names, or the companion's
+# own failure code when the companion inventory is what failed. Shared by the preflight and the step state.
+function Get-FleetInventoryCause($facts) {
+  $cause = (@($facts.unknown | Select-Object -Unique) -join '_')
+  if ($cause -ceq 'COMPANION_WSL' -and $facts['companionWslFailure']) { $cause = $facts.companionWslFailure }
+  $cause
+}
+
 function Invoke-FleetCleanupPreflight($context) {
   # The items that did not fit are collected on the formal path exactly as on the debug path: the failure
   # names every one of them, not only the terminal code.
@@ -1979,10 +2181,15 @@ function Invoke-FleetCleanupPreflight($context) {
   $context.debugInventoryFailures = $diagnostics
   $facts = Get-FleetInventory -Diagnostics $diagnostics
   if (-not $facts.complete) {
-    # The running debug session accepts only one compact cause segment.
-    $cause = (@($facts.unknown | Select-Object -Unique) -join '_')
-    if ($cause -ceq 'COMPANION_WSL' -and $facts['companionWslFailure']) { $cause = $facts.companionWslFailure }
-    Stop-StageWithCause 'FLEET_LOCAL_INVENTORY_INCOMPLETE' $cause
+    Stop-StageWithCause 'FLEET_LOCAL_INVENTORY_INCOMPLETE' (Get-FleetInventoryCause $facts)
+  }
+  # A dedicated companion distribution read only through the protected copy means the original hive could not be
+  # loaded: the cleanup write path would fail after Stop-FleetWindowsWriters, so refuse here, before anything was
+  # stopped, with the same cause the write path carries.
+  $companionSid = Get-Key $facts 'companionSid'
+  if ($companionSid -and $script:FleetHiveCopyReads[$companionSid] -and
+      @($facts.wsl | Where-Object { $_.kind -ceq 'dedicated' -and $_.ownerSid -ceq $companionSid }).Count) {
+    Stop-StageWithCause 'FLEET_LOCAL_INVENTORY_INCOMPLETE' 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE'
   }
   $paths = @(Get-FleetProductPaths)
   foreach ($relative in $FleetResources.distributionDirectories) {
@@ -2046,9 +2253,14 @@ function Invoke-FleetCleanup($context) {
 
 function Get-FleetStepState([string]$step, $context) {
   if ($step -ceq 'cleanup') {
+    $context.cleanupStateCause = $null
     try {
       $facts = Get-FleetInventory
-      if (-not $facts.complete) { return 'unknown' }
+      if (-not $facts.complete) {
+        # The bare 'unknown' swallowed the reason: the throw sites carry it out (FLEET_STEP_NOT_CONFIRMED:cleanup:<cause>).
+        $context.cleanupStateCause = Get-FleetInventoryCause $facts
+        return 'unknown'
+      }
       # The CI root, controller and companion accounts and the App key are
       # routing signals, but can legitimately remain during a clean reinstall.
       if (@($facts.residue -match '^(service|task|firewall|wsl):').Count -or @(Get-FleetProductPaths).Count -or (Test-FleetResidentRootAce)) {
@@ -2062,7 +2274,15 @@ function Get-FleetStepState([string]$step, $context) {
       }
       if ((Test-FleetOldConnectionSidecar) -or @((Get-FleetWslScratchTasks $context['operationId'])).Count) { return 'pending' }
       return Get-FleetSharedWslState $facts.wsl $context['operationId']
-    } catch { return 'unknown' }
+    } catch {
+      $context.cleanupStateCause = Get-FleetWslInventoryFailureCode $_.Exception
+      # The exception's details ride along where a diagnostic list exists, so the cause is not the only trace.
+      $diagnostics = $context['debugInventoryFailures']
+      if ($null -ne $diagnostics -and (Get-Command Get-FleetDebugErrorDetails -ErrorAction SilentlyContinue)) {
+        $diagnostics.Add(@{ name = 'CLEANUP_STATE'; code = $context.cleanupStateCause; error = (Get-FleetDebugErrorDetails $_) })
+      }
+      return 'unknown'
+    }
   }
   if ($step -cin @('install','verify')) {
     if ($context['observeInstall']) { $context.installed = & $context.observeInstall $context }
@@ -2081,7 +2301,7 @@ function Invoke-FleetStep([string]$step, $context) {
     $null = Read-FleetDebugDrain $context
   } elseif ($context.retryingInstall) {
     $cleanup = Get-FleetStepState 'cleanup' $context
-    if ($cleanup -cnotin @('pending','complete')) { throw 'FLEET_STEP_NOT_CONFIRMED:cleanup' }
+    if ($cleanup -cnotin @('pending','complete')) { throw ('FLEET_STEP_NOT_CONFIRMED:cleanup' + $(if ($context.cleanupStateCause) { ':' + $context.cleanupStateCause })) }
     if ($cleanup -ceq 'pending') { $context.requireFreshDrain = $true }
     $null = Invoke-FleetCleanupPreflight $context
     $gate = Invoke-FleetMaintenance -Phase 'before-remove' -Context $context
@@ -2090,7 +2310,7 @@ function Invoke-FleetStep([string]$step, $context) {
     $cleanup = Get-FleetStepState 'cleanup' $context
     if ($cleanup -ceq 'pending' -and -not $context['requireFreshDrain']) { throw 'FLEET_MAINTENANCE_STALE_DRAIN' }
     if ($cleanup -ceq 'pending') { Invoke-FleetCleanup $context }
-    if ((Get-FleetStepState 'cleanup' $context) -cne 'complete') { throw 'FLEET_STEP_NOT_CONFIRMED:cleanup' }
+    if ((Get-FleetStepState 'cleanup' $context) -cne 'complete') { throw ('FLEET_STEP_NOT_CONFIRMED:cleanup' + $(if ($context.cleanupStateCause) { ':' + $context.cleanupStateCause })) }
   }
   if ($context['checkConnection']) {
     $connection = & $context.checkConnection $context (Get-FleetCarryDirectory $context)
@@ -2388,7 +2608,11 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
       & $Apply $step $context | Out-Null
       $state = & $Observe $step $context
     }
-    if ($state -cne 'complete') { throw ('FLEET_STEP_NOT_CONFIRMED:' + $step) }
+    if ($state -cne 'complete') {
+      # The cleanup reason (inventory cause or failure code) travels with the bare step code, when there is one.
+      $cause = if ($step -ceq 'cleanup' -and $context.cleanupStateCause) { ':' + $context.cleanupStateCause } else { '' }
+      throw ('FLEET_STEP_NOT_CONFIRMED:' + $step + $cause)
+    }
     Write-FleetLifecycleProgress $step 'end'
     if ($debug) { Add-ResultLine (Get-Key $context 'debugStageLog') (Out-Step $step 'ok' $null $null) }
     if ($debug -and $step -ceq 'cleanup') {
