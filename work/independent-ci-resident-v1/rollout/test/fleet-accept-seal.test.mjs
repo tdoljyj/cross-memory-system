@@ -572,6 +572,23 @@ test('efd4b58d：真实清单的 deb 只钉在同一个 snapshot 时间戳上；
   assert.deepEqual(mixed.detail, { snapshots: ['20260101T000000Z', stamps[0]].sort() });
 });
 
+// 4d2db214 (PLAN-4d2db214 section 3, case 3): the real manifest with PowerShell 7's MSI passes the candidate's shape check and its pinned
+// file is fetched like every other: here no download can succeed, so the refusal is the per-file one, pwsh among them, never the manifest's.
+test('4d2db214：真实清单含 pwsh MSI，候选预检认这一项并照钉值去取（取不到时逐项列出，不拒整份清单）', async t => {
+  const manifest = JSON.parse(readFileSync(new URL('../fleet/prereq-manifest.json', import.meta.url), 'utf8'));
+  const pwsh = manifest.items.filter(i => i.name === 'pwsh');
+  assert.deepEqual(pwsh.map(({ name, kind, version, fileName, sha256: digest, bytes }) => ({ name, kind, version, fileName, sha256: digest, bytes })),
+    [{ name: 'pwsh', kind: 'msi', version: '7.6.11', fileName: 'PowerShell-7.6.11-win-x64.msi',
+      sha256: '630c66f5d33cc658b30a3d1df597da9a02324a8704f4a912d20a99a09ab9db87', bytes: 118083584 }]);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fleetpwsh'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const error = await fetchCandidatePrerequisites(manifest, { root, sleep: async () => {},
+    download: async () => { throw Object.assign(new Error('this case has no network'), { retry: false }); } }).then(() => null, e => e);
+  assert.equal(error?.code, 'PREPARE_PREREQ_UNREADABLE', JSON.stringify(error?.detail ?? error?.message ?? null));
+  assert.deepEqual(error.detail.failures.filter(f => f.field === 'pwsh').map(f => f.asset), ['PowerShell-7.6.11-win-x64.msi']);
+  assert.equal(error.detail.failures.length, manifest.items.length + manifest.debs.length, 'every file is reported at once');
+});
+
 test('--prereq-directory 只是可选来源：按摘要认领进缓存，不用再下载', async t => {
   const { w, run } = await publishWorld(t);
   const prereqCacheRoot = path.join(w.d, 'empty-cache');
