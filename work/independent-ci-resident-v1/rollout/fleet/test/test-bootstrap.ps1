@@ -558,7 +558,7 @@ foreach ($name in @('Read-Sha256Sums', 'Get-ReleaseVersion', 'Get-RequiredAssets
     'Test-SafePath', 'Test-SafeArgument', 'Get-ExtractState', 'Get-StageFailure', 'Stop-StageWithCause', 'Test-StageOperator',
     'Sha256File', 'Invoke-StageChild', 'Get-FleetEntryFunctions', 'ConvertTo-FleetCommandLine', 'Clear-CredentialDirectory', 'Test-FirstInstallCheck', 'Copy-ToWork', 'Test-UnderDirectory', 'Get-LauncherVerdict',
     'Get-NeededPrereqs', 'Expand-Cached', 'Invoke-PrereqTar', 'Get-BootstrapUpgradeRoute', 'ConvertTo-PlainData', 'ConvertTo-JsonLine', 'Out-Result', 'Out-Step', 'Add-ResultLine', 'Get-StageVerdict', 'Read-StageResult',
-    'Confirm-FleetStagePreview', 'Assert-FleetCompletedReinstallCanRetarget', 'Write-FleetDeliveryResult', 'Assert-FleetDeliveryResult',
+    'Assert-FleetCompletedReinstallCanRetarget', 'Write-FleetDeliveryResult', 'Assert-FleetDeliveryResult',
     'Invoke-FleetHostChild', 'Add-FleetConnectionPreflight', 'Add-StageChildFailure', 'Invoke-FirstInstallLauncher', 'Complete-InstallStageVerdict', 'Get-InstallStageVerdict', 'Copy-BootstrapEvidence')) {
   Yes ($functions.ContainsKey($name)) ('present:' + $name); if ($functions.ContainsKey($name)) { . ([scriptblock]::Create($functions[$name])) }
 }

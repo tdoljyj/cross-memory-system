@@ -2218,13 +2218,20 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   function Assert-FleetLocalPath([string]$path) { throw "access denied: $path" }
   function Assert-FleetNoUpgradeInFlight {}
   function Get-FleetProductPaths { throw 'INCOMPLETE_INVENTORY_REACHED_CLEANUP' }
+  # d81efffe R4: the items that read nothing of the inventory are still judged; the two that would read the
+  # production roots (the inherited ACE, the carriers) pass here, so the refusal holds only what this case injects.
+  function Get-FleetResidentRootAceRules {}
+  function Save-FleetConnectionCarriers {}
   $debugContext = @{debugBaseSha256=('a' * 64)}
   try {
     $null = Invoke-FleetCleanupPreflight $debugContext
     throw 'INCOMPLETE_INVENTORY_ACCEPTED'
   } catch {
     $failure = Get-InstallStageVerdict (Get-StageFailure 'install' $_.Exception)
-    Assert-Test ($failure.code -ceq 'FLEET_LOCAL_INVENTORY_INCOMPLETE:SERVICES_DIRECTORY') ("INVENTORY_FAILURE_CODE: " + $failure.code)
+    # d81efffe R4: the incomplete inventory is one entry of the aggregated refusal; the service ownership item
+    # does not depend on the inventory and is still judged (the failing provider), each segment pinned exactly.
+    $expectedCodes = @('FLEET_LOCAL_INVENTORY_INCOMPLETE:SERVICES_DIRECTORY', 'FLEET_CLEANUP_PREFLIGHT_ITEM_FAILED')
+    Assert-Test ($failure.code -ceq ('FLEET_CLEANUP_PREFLIGHT_REFUSED:' + ($expectedCodes -join ';'))) ("INVENTORY_FAILURE_CODE: " + $failure.code)
     $diagnostics = $debugContext.debugInventoryFailures
     Assert-Test ($diagnostics[0].name -ceq 'SERVICES' -and
       $diagnostics[0].error.exceptionChain[0].message -ceq 'service provider unavailable' -and
@@ -2239,6 +2246,9 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   function Assert-FleetLocalPath {}
   function Get-FleetPathItem {}
   function Get-FleetProductPaths { throw 'INCOMPLETE_INVENTORY_REACHED_CLEANUP' }
+  # d81efffe R4: the carriers are judged even with the inventory unknown; they pass here so the one injected
+  # cause stays alone and is thrown as it was.
+  function Save-FleetConnectionCarriers {}
   $companionSid = 'S-1-5-21-1-2-3-1002'
   function Get-LocalUser { @{ Name = $FleetResources.account; SID = @{ Value = $companionSid } } }
   function Get-FleetProfileDirectory([string]$sid) {
@@ -3105,10 +3115,18 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
     @{ complete = $true; residue = @(); unknown = @(); companionSid = $companionSid
       wsl = @(@{ kind = 'dedicated'; ownerSid = $companionSid; name = 'CluedFixture'; basePath = (Join-Path $Work 'fixture-dedicated') }) }
   }
+  # d81efffe R4: the unavailable hive joins the one refusal and the items that read nothing of the inventory are still
+  # judged: preflightCleanup (the read-only feature check) is reached and named next to it. The items that would read the
+  # production roots pass here, so the refusal holds only what this case injects.
+  function Get-FleetServices {}
+  function Get-FleetFirewallRules {}
+  function Get-FleetResidentRootAceRules {}
+  function Save-FleetConnectionCarriers {}
   $context = @{ preflightCleanup = { throw 'PREFLIGHT_CLEANUP_REACHED' } }
   $failure = $null
   try { $null = Invoke-FleetCleanupPreflight $context } catch { $failure = $_.Exception }
-  Assert-Test ($null -ne $failure -and [string]$failure.Data['StageFailureCode'] -ceq 'FLEET_LOCAL_INVENTORY_INCOMPLETE:FLEET_WSL_OWNER_HIVE_UNAVAILABLE') ('HIVE_COPY_PREFLIGHT_CAUSE: ' + $(if ($null -ne $failure) { $failure.Message } else { 'no-failure' }))
+  $expectedCodes = @('FLEET_LOCAL_INVENTORY_INCOMPLETE:FLEET_WSL_OWNER_HIVE_UNAVAILABLE', 'PREFLIGHT_CLEANUP_REACHED')
+  Assert-Test ($null -ne $failure -and [string]$failure.Data['StageFailureCode'] -ceq ('FLEET_CLEANUP_PREFLIGHT_REFUSED:' + ($expectedCodes -join ';'))) ('HIVE_COPY_PREFLIGHT_CAUSE: ' + $(if ($null -ne $failure) { $failure.Message } else { 'no-failure' }))
 }
 
 # d81efffe: the cleanup step's bare 'unknown' swallows nothing anymore: the inventory cause (or, for an exception,
