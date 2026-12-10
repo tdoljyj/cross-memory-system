@@ -284,8 +284,10 @@ test('两份必需检查工作流：place 一步算出 shard_seconds 并由 outp
 // K8 (task 699798c0): the three sharded required suites pack by the checked-in seconds so that the longest shard stays within
 // 8 minutes. The shard counts of the two workflows are the packing result: the fewest shards whose longest one fits (a unit
 // never splits, so a unit alone over 8 minutes sets the floor and is only reported). Every unit the reporter times has an
-// entry in the table: a missing one weighs 1 second and hides the real balance (12-02 #1468: migration-verify 15.4 minutes
-// against 4.4). The units of `python -m unittest <files>` have no per-file timing in any log, so they are the one exception.
+// entry in the table; coverage is no longer required (12-11 e5ba3cb9): the 12-02 #1468 problem (migration-verify 15.4 minutes
+// against 4.4, a whole suite without seconds) is now removed by the measured seconds table of the place job (task 1c677eab),
+// and a missing entry weighs 1 second, the median of the table, so a stray new file does not change the packing. The units of
+// `python -m unittest <files>` have no per-file timing in any log either.
 // clued-cloud-tests (2 shards) is outside this block. The Windows suite keeps 7 shards: the same files take about 2.7 times
 // as long there as the Linux seconds the shared table holds (the 12-03 Windows runs), so the table alone sizes it too small.
 const SHARD_BUDGET_SECONDS = 8 * 60;
@@ -307,8 +309,7 @@ const declaredShards = (file, name) => {
   return Math.max(...lists);
 };
 
-const planOf = (check, platform, total) => {
-  const seconds = readShardSeconds().table;
+const planOf = (check, platform, total, seconds = readShardSeconds().table) => {
   const plans = planShards(check, { root: repoRoot, platform, total, seconds,
     env: { ...process.env, RUNNER_TEMP: os.tmpdir(), CI_BASE_SHA: 'a'.repeat(40) } });
   const units = [...plans.values()].flat().flatMap((step) => step.units);
@@ -327,12 +328,30 @@ test('K8 装箱：按仓库秒数表，三个套件在工作流声明的分片�
   }
 });
 
-test('K8 秒数表：每个套件在 ci-shard-seconds.json 里都有条目，且覆盖该套件现有单元的绝大部分（新文件缺条目由运行时默认值兜底）', () => {
+// The seconds-table verdict shared by the test below and the new-file test: every suite has at least one entry.
+const tableVerdict = (check, platform, seconds) => {
+  const { units } = planOf(check, platform, 1, seconds);
+  const timeable = units.filter((unit) => !unit.key.endsWith('.py'));
+  const covered = timeable.filter((unit) => unit.timed).length;
+  return covered > 0;
+};
+
+test('K8 秒数表：每个套件在 ci-shard-seconds.json 里都有条目（新文件缺条目不挡：运行时用最近全绿暂存运行的实测秒数，缺的按 1 秒装箱）', () => {
   for (const [check, platform] of SHARDED) {
-    const { units } = planOf(check, platform, 1);
-    const timeable = units.filter((unit) => !unit.key.endsWith('.py'));
-    const covered = timeable.filter((unit) => unit.timed).length;
-    assert.ok(covered > 0 && covered >= 0.9 * timeable.length, `${check}/${platform}: ${covered} of ${timeable.length} units have a seconds entry`);
+    assert.ok(tableVerdict(check, platform, readShardSeconds().table), `${check}/${platform}: seconds table coverage`);
+  }
+});
+
+test('K8 新测试文件不用补秒数表：每个套件去掉五分之一现有单元的条目（等同合并树新增这么多无条目文件），秒数表判定与装箱判定照样过', () => {
+  for (const [check, platform, file, name] of SHARDED) {
+    const table = readShardSeconds().table;
+    const timed = planOf(check, platform, 1, table).units
+      .filter((u) => u.timed && !u.key.endsWith('.py'))
+      .sort((a, b) => a.weight - b.weight || (a.key < b.key ? -1 : 1));
+    const dropped = new Map(table);
+    for (const u of timed.slice(0, Math.ceil(timed.length / 5))) dropped.delete(u.key);
+    assert.ok(tableVerdict(check, platform, dropped), `${check}/${platform}: 去掉 ${Math.ceil(timed.length / 5)} 条后秒数表判定变红`);
+    assert.ok(fitsBudget(planOf(check, platform, declaredShards(file, name), dropped)), `${check}/${platform}: 装箱超 8 分钟`);
   }
 });
 
