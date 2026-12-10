@@ -398,6 +398,7 @@ export function withGithubReadRetry(fetchImpl, env = {}, { sleep = sleepMs, budg
 
 // The files endpoint stops at 3000 entries. Callers compare file_count with
 // the PR's changed_files and fail closed when the list came back short.
+const PULL_FILES_LIMIT = 3000;
 export async function changedPathsOfPullRequest(fetchImpl, env, repository, number) {
   const files = await githubPaged(fetchImpl, env, `/repos/${repository}/pulls/${number}/files`);
   const paths = new Set();
@@ -1462,6 +1463,12 @@ async function fileAt(fetchImpl, env, repository, path, ref) {
   return Buffer.from(body.content, "base64").toString("utf8");
 }
 
+// Task 5283e7a9: what the pull request's files are judged with is read through one reader, readAt(path, ref) ->
+// text or null when the path is missing at ref. CI reads the GitHub contents API; the prepush mode reads git.
+export function githubReadAt(fetchImpl, env, repository) {
+  return (file, ref) => fileAt(fetchImpl, env, repository, file, ref);
+}
+
 // The one generated-file list, as bytes of the accepted gate's own checkout
 // (the default branch), never PR input. Native reads exactly these bytes.
 const MECHANICAL_POLICY_FILE = new URL('../../config/clued-mechanical-files.json', import.meta.url);
@@ -1540,15 +1547,15 @@ export function workflowBasePath(file) {
 // Framework revision 15 (Decision 7bfed3c9): a control workflow has no byte
 // registry here; it is a protected path, and the Owner Grant on the exact head
 // covers its bytes, so it is judged like any other workflow.
-async function collectWorkflowFindings(fetchImpl, env, repository, files, headSha, baseSha) {
+async function collectWorkflowFindings(readAt, repository, files, headSha, baseSha) {
   const gate = [];
   const owner = [];
   for (const file of files) {
     if (file.status === "removed" || !WORKFLOW_FILE.test(file.filename ?? "")) continue;
-    const head = await fileAt(fetchImpl, env, repository, file.filename, headSha);
+    const head = await readAt(file.filename, headSha);
     if (head === null) throw new Error(`${file.filename} is missing at ${headSha}.`);
     const basePath = workflowBasePath(file);
-    const base = basePath === null ? null : await fileAt(fetchImpl, env, repository, basePath, baseSha);
+    const base = basePath === null ? null : await readAt(basePath, baseSha);
     if(Object.hasOwn(PUBLISHER_PR_QUALIFICATION_FILES,file.filename)&&
       (!['added','modified'].includes(file.status)||
         file.status==='modified'&&basePath!==file.filename||
@@ -1582,14 +1589,14 @@ async function collectWorkflowFindings(fetchImpl, env, repository, files, headSh
   for (const file of files) {
     const gone = file.status === "removed" ? file.filename : file.status === "renamed" ? file.previous_filename : null;
     if (!gone || !WORKFLOW_FILE.test(gone) || (file.status === "renamed" && WORKFLOW_FILE.test(file.filename ?? ""))) continue;
-    const base = await fileAt(fetchImpl, env, repository, gone, baseSha);
+    const base = await readAt(gone, baseSha);
     if (base !== null && workflowHasEnvironment(base)) owner.push(`${gone}:environment_workflow_removed`);
   }
   return { gate, owner };
 }
 
 export async function workflowFindings(fetchImpl, env, repository, files, headSha, baseSha) {
-  return collectWorkflowFindings(fetchImpl, env, repository, files, headSha, baseSha);
+  return collectWorkflowFindings(githubReadAt(fetchImpl, env, repository), repository, files, headSha, baseSha);
 }
 
 export async function workflowGateFindings(fetchImpl, env, repository, files, headSha, baseSha) {
@@ -1603,6 +1610,10 @@ export async function workflowGateFindings(fetchImpl, env, repository, files, he
 // The head's file is checked with the default branch's loadPolicy, so a new
 // schema is a two-step change: first a loader that accepts it, then the file.
 export async function policyFileFindings(fetchImpl, env, repository, files, headSha) {
+  return policyFindingsAt(githubReadAt(fetchImpl, env, repository), files, headSha);
+}
+
+async function policyFindingsAt(readAt, files, headSha) {
   const findings = [];
   for (const file of files) {
     if (file.filename !== POLICY_PATH && file.previous_filename !== POLICY_PATH) continue;
@@ -1612,11 +1623,86 @@ export async function policyFileFindings(fetchImpl, env, repository, files, head
       findings.push(`policy_file_removed:${POLICY_PATH}`);
       continue;
     }
-    const text = await fileAt(fetchImpl, env, repository, POLICY_PATH, headSha);
+    const text = await readAt(POLICY_PATH, headSha);
     const { errors } = text === null ? { errors: ["missing at the head"] } : loadPolicy(text);
     if (errors.length) findings.push(`policy_file_invalid:${errors[0]}${errors.length > 1 ? ` (and ${errors.length - 1} more)` : ""}`);
   }
   return findings;
+}
+
+// Task 5283e7a9 (PLAN-5283e7a9-prepush-admission-gate-20261211 §2.2): everything admission decides from the pull
+// request's files alone, for CI (evaluateCore) and the push entry's prepush mode alike. `gate` refuses (workflow
+// and policy file findings), `owner` are workflow review hints, `truncated` is a file list shorter than the pull
+// request's changed_files (GitHub's files endpoint stops at PULL_FILES_LIMIT entries). Reads go in CI's order:
+// every workflow, then the policy file.
+export async function prFileFindings({ readAt, repository, files, headSha, baseSha, changedFiles }) {
+  const workflow = await collectWorkflowFindings(readAt, repository, files, headSha, baseSha);
+  const gate = [...workflow.gate, ...await policyFindingsAt(readAt, files, headSha)];
+  return { gate, owner: workflow.owner, truncated: Number.isInteger(changedFiles) && files.length < changedFiles };
+}
+
+// git status letters as GitHub's pull request files report them.
+const GIT_FILE_STATUS = { A: "added", M: "modified", D: "removed", R: "renamed", C: "copied", T: "changed" };
+function gitText(gitDir, args) {
+  const result = spawnSync("git", ["-C", gitDir, ...args], { encoding: "utf8", maxBuffer: 1 << 28 });
+  if (result.error) throw new Error(`git ${args[0]} could not start: ${result.error.message}`);
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")} exited ${result.status}: ${String(result.stderr).trim()}`);
+  return result.stdout;
+}
+
+// The files a pull request from head into base lists: a three-dot comparison from their merge-base, as
+// /pulls/N/files is; a rename keeps its previous_filename for workflowBasePath.
+export function gitChangedFiles(gitDir, base, head) {
+  const mergeBase = gitText(gitDir, ["merge-base", base, head]).trim();
+  const fields = gitText(gitDir, ["-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-relative", "-M", "--name-status", "-z", mergeBase, head]).split("\0");
+  if (fields.at(-1) === "") fields.pop();
+  const files = [];
+  for (let i = 0; i < fields.length;) {
+    const letter = fields[i++].charAt(0);
+    const status = GIT_FILE_STATUS[letter];
+    if (!status) throw new Error(`git diff reported an unknown status ${letter}.`);
+    if (letter === "R" || letter === "C") {
+      const previous = fields[i++];
+      files.push({ filename: fields[i++], status, previous_filename: previous });
+    } else files.push({ filename: fields[i++], status });
+  }
+  return files;
+}
+
+// The git reader of the prepush mode: a path that is no blob at ref is missing (null), as a contents 404 is.
+export function gitReadAt(gitDir) {
+  return async (file, ref) => {
+    const result = spawnSync("git", ["-C", gitDir, "cat-file", "blob", `${ref}:${file}`], { encoding: "buffer", maxBuffer: 1 << 28 });
+    if (result.error) throw new Error(`git cat-file could not start: ${result.error.message}`);
+    return result.status === 0 ? result.stdout.toString("utf8") : null;
+  };
+}
+
+// --mode prepush (task 5283e7a9): the push entry runs this in a checkout of the remote main tip, so the code and
+// the registries are the ones admission will use, and judges the pushed head's files offline: no network, no
+// token. Exit 0: no finding; 1: findings, one "准入预判红：<finding>" line each, all at once; 3: it could not judge.
+const PREPUSH_ERROR_EXIT = 3;
+export async function prepush(argv) {
+  const value = (name) => { const i = argv.indexOf(name); return i >= 0 && typeof argv[i + 1] === "string" && !argv[i + 1].startsWith("--") ? argv[i + 1] : null; };
+  try {
+    const gitDir = value("--git-dir"), base = value("--base"), head = value("--head"), repository = value("--repository");
+    if (!gitDir || !base || !head || !repository) {
+      throw new Error("usage: clued-work-admission.mjs --mode prepush --git-dir <worktree> --base <main sha> --head <sha> --repository <owner/name>");
+    }
+    const [baseSha, headSha] = [base, head].map((ref) => gitText(gitDir, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]).trim());
+    const all = gitChangedFiles(gitDir, baseSha, headSha);
+    // What CI sees: the files endpoint's first PULL_FILES_LIMIT entries of the pull request's changed_files.
+    const result = await prFileFindings({ readAt: gitReadAt(gitDir), repository, files: all.slice(0, PULL_FILES_LIMIT),
+      headSha, baseSha, changedFiles: all.length });
+    const findings = [...result.gate, ...(result.truncated ? [`changed_files_truncated:${all.length}`] : [])];
+    for (const finding of findings) console.log(`准入预判红：${finding}`);
+    if (findings.length) return 1;
+    console.log(`准入预判：无发现（${all.length} 个改动文件，main ${baseSha.slice(0, 12)} 的准入代码）`);
+    return 0;
+  } catch (error) {
+    console.error(`准入预判跑不成：${error instanceof Error ? error.message : String(error)}`);
+    return PREPUSH_ERROR_EXIT;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2190,9 +2276,10 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
   const repository = env.GITHUB_REPOSITORY;
   const changed = await changedPathsOfPullRequest(fetchImpl, env, repository, pr.number);
   outcome.changed_paths = changed.paths;
-  const truncated = Number.isInteger(pr.changed_files) && changed.file_count < pr.changed_files;
-  const workflowResult = await collectWorkflowFindings(fetchImpl, env, repository, changed.files, pr.head.sha, pr.base.sha);
-  const gateFindingsOfPr = [...workflowResult.gate, ...await policyFileFindings(fetchImpl, env, repository, changed.files, pr.head.sha)];
+  const fileFindings = await prFileFindings({ readAt: githubReadAt(fetchImpl, env, repository), repository,
+    files: changed.files, headSha: pr.head.sha, baseSha: pr.base.sha, changedFiles: pr.changed_files });
+  const truncated = fileFindings.truncated;
+  const gateFindingsOfPr = fileFindings.gate;
   if (gateFindingsOfPr.length) outcome.workflow_gate_findings = gateFindingsOfPr;
   const tipCompare = await baseTipCompare(fetchImpl, env, repository, pr);
   const allPaths = [...new Set([...changed.paths, ...tipCompare.paths])].sort();
@@ -2208,7 +2295,7 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
   const rules = effectiveRules(mode.policy, mode.state, layer);
   Object.assign(outcome.admission_mode, { layer, rules, label: modeLabel(mode.state, layer, rules) });
   const claimAdvisory = rules.work_claim === "advise";
-  for (const hint of workflowResult.owner) outcome.notices.push(`workflow_review_hint:${hint}`);
+  for (const hint of fileFindings.owner) outcome.notices.push(`workflow_review_hint:${hint}`);
   if (withSummary && workspace) {
     await summarizeWorkflows(fetchImpl, env, repository, pr.head.sha, outcome.changed_paths, workspace, outcome);
   }
@@ -4334,11 +4421,13 @@ export function mergeSlotOutputs(outcome) {
 }
 
 export async function main(argv = process.argv.slice(2), env = process.env, fetchImpl = globalThis.fetch, { readPolicyFile = fs.readFileSync } = {}) {
-  fetchImpl = withGithubReadRetry(fetchImpl, env);
   const modeIndex = argv.indexOf("--mode");
   const mode = modeIndex >= 0 ? argv[modeIndex + 1] : "required";
+  // Offline: neither the fetch nor the environment's tokens are touched.
+  if (mode === "prepush") return prepush(argv);
+  fetchImpl = withGithubReadRetry(fetchImpl, env);
   if (!["required", "gate", "reverify", "dispatch-admit", "app-check"].includes(mode)) {
-    console.error("usage: clued-work-admission.mjs --mode required|gate|reverify|dispatch-admit|app-check");
+    console.error("usage: clued-work-admission.mjs --mode required|gate|reverify|dispatch-admit|app-check|prepush");
     return 2;
   }
   if (mode === "app-check") {
@@ -4450,7 +4539,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // the installed hook's bounded routing setup without changing credentials,
   // TLS, admission rules or any machine setting.
   try {
-    const proxyArguments = proxyBootstrapArguments();
+    // The prepush mode never uses the network, so it needs no proxy routing.
+    const cliArguments = process.argv.slice(2);
+    const offline = cliArguments.includes("--mode") && cliArguments[cliArguments.indexOf("--mode") + 1] === "prepush";
+    const proxyArguments = offline ? null : proxyBootstrapArguments();
     if (proxyArguments) {
       const child = spawnSync(process.execPath, proxyArguments, { env: process.env, stdio: "inherit" });
       if (child.error) throw new Error("The proxy-enabled admission process could not start.");
