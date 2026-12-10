@@ -5,138 +5,819 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { collect, ghReader, main } from './retrigger-counter.mjs';
 
-const fixture = JSON.parse(readFileSync(new URL('./fixtures/retrigger-counter/responses.json', import.meta.url)));
-const options = { repo: 'tdoljyj/cross-memory-system', since: '2026-11-16T08:00:00+08:00', until: '2026-11-17T08:00:00+08:00', automationActors: ['clued-companion'] };
-function api(overrides = {}) {
-  const routes = { ...structuredClone(fixture), ...overrides };
+const seed = JSON.parse(readFileSync(new URL('./fixtures/retrigger-counter/responses.json', import.meta.url)));
+const repo = 'tdoljyj/cross-memory-system';
+const at = (h, m = 0) => '2026-11-16T' + String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':00Z';
+const options = { repo, since: at(0), until: at(8), retryDelayMs: 0 };
+const hex = n => n.toString(16).padStart(40, '0');
+const zero = hex(0), A = hex(1), B = hex(2), H = hex(7), OLD = hex(70), M = hex(107);
+const owner = { login: 'owner', type: 'User' };
+const bot = { login: 'train[bot]', type: 'Bot' };
+const staging = 'clued-train/staging';
+const page = route => route + (route.includes('?') ? '&' : '?') + 'per_page=100';
+const activity = ref => '/activity?ref=' + encodeURIComponent('refs/heads/' + ref);
+const actions = head => '/actions/runs?head_sha=' + head;
+const checks = head => '/commits/' + head + '/check-runs?filter=all';
+const rulesRoute = '/rules/branches/main';
+const actionsApp = { id: 15368, slug: 'github-actions' };
+const trainApp = { id: 5368905, slug: 'train' };
+const trainCheckName = 'kooyumi-train-landed';
+const pushMemberCheckNames = ['kooyumi-work-admission', 'gitleaks', 'trivy', 'contract-placement'];
+const stagingRules = '/rules/branches/clued-train%2Fstaging';
+const stagingRefs = '/git/matching-refs/heads/clued-train/staging';
+const classicProtection = '/branches/main/protection';
+const workflowBot = { login: 'github-actions[bot]', type: 'Bot' };
+const admissionBot = { login: 'clued-admission[bot]', type: 'Bot' };
+const environment = 'clued-admission';
+const deployments = '/deployments?environment=' + environment + '&ref=main';
+const requiredRule = (...contexts) => ({ type: 'required_status_checks', ruleset_id: 10, parameters: {
+  required_status_checks: [{ context: trainCheckName, integration_id: trainApp.id },
+    ...contexts.map(context => ({ context, integration_id: actionsApp.id }))],
+} });
+const check = (id, r, name, app = actionsApp) => ({ id, name, app, head_sha: r.head_sha, check_suite: { id: r.check_suite_id } });
+const anchor = '2026-11-14T00:00:00Z';
+const commit = (id, parents, tree = id) => ({ sha: id, parents: parents.map(sha => ({ sha })), commit: { tree: { sha: tree } } });
+const record = (id, ref, type, before, after, timestamp, actor = owner) =>
+  ({ id, ref: 'refs/heads/' + ref, activity_type: type, before, after, timestamp, actor });
+const run = (id, head, fields = {}) => ({
+  id, head_sha: head, check_suite_id: 1000 + id, run_attempt: 1, workflow_id: 555, event: 'pull_request', created_at: at(2), actor: bot, ...fields,
+});
+const status = (id, description, created_at, login = 'owner') =>
+  ({ id, description, created_at, creator: { login }, context: 'resident-queue/TURING (info only)' });
+
+function baseFixture(specs = [{ number: 7 }], { batched = false } = {}) {
+  const objects = new Map(Object.entries(seed.seed)), pages = new Map();
   const calls = [];
-  return { calls, async get(route) {
+  const addPage = (route, body, next = null) => pages.set(route, { body, next });
+  const set = (route, body) => addPage(page(route), body);
+  const appChecks = new Map();
+  const workflowChecks = new Map();
+  const refreshChecks = head => {
+    const check_runs = [...(workflowChecks.get(head) ?? []), ...(appChecks.get(head) ?? [])];
+    set(checks(head), { total_count: check_runs.length, check_runs });
+  };
+  const addChecks = (head, checks) => {
+    workflowChecks.set(head, checks);
+    refreshChecks(head);
+  };
+  const setAppChecks = (head, ...checks) => {
+    appChecks.set(head, checks);
+    refreshChecks(head);
+  };
+  const addRuns = (route, workflow_runs) => {
+    set(route, { total_count: workflow_runs.length, workflow_runs });
+    for (const head of new Set(workflow_runs.map(r => r.head_sha))) {
+      addChecks(head, workflow_runs.filter(r => r.head_sha === head).map(r => check(r.id, r, r.workflow_id === 555 ? 'ci-suites' : 'optional')));
+    }
+  };
+  const addStatus = (head, rows) => set('/commits/' + head + '/statuses', rows);
+  const addRunAttempt = (r, n, triggering_actor, fields = {}) => {
+    objects.set('/actions/runs/' + r.id + '/attempts/' + n, { id: r.id, run_attempt: n, head_sha: r.head_sha, actor: r.actor, triggering_actor, ...fields });
+  };
+  function addCompare(base, head, status, commits, mergeBase = base, total = commits.length) {
+    const route = '/compare/' + base + '...' + head;
+    const body = { status, total_commits: total, commits, merge_base_commit: { sha: mergeBase } };
+    set(route, body);
+    objects.set(route, body);
+  }
+  const addCommit = (id, parents, tree) => {
+    const value = commit(id, parents, tree);
+    objects.set('/commits/' + id, value);
+    addRuns(actions(id), []);
+    addChecks(id, []);
+    addStatus(id, []);
+    return value;
+  };
+  async function lookup(route, values) {
     calls.push(route);
-    assert.ok(Object.hasOwn(routes, route), `未录制 API 请求：${route}`);
-    if (routes[route]?.error) throw new Error(routes[route].error);
-    return structuredClone(routes[route]);
-  } };
+    assert.ok(values.has(route), '未录制 API 请求：' + route);
+    const value = values.get(route);
+    if (value instanceof Error) throw value;
+    return structuredClone(typeof value === 'function' ? value() : value);
+  }
+  addCommit(A, []);
+  addCommit(B, [A]);
+  const mainRows = [record(100, 'main', 'push', A, B, anchor, bot)];
+  let before = B;
+  specs.forEach((spec, i) => {
+    const { number, type = 'push', actor = bot, head = hex(number), headParents = [B], base = B,
+      land = batched ? at(6) : at(4, i), open = at(1), branchActor = owner, ref = 'feature-' + number } = spec;
+    const after = hex(100 + number);
+    const headObj = addCommit(head, headParents);
+    addCommit(after, [before, head]);
+    addCompare(base, head, 'ahead', [headObj]);
+    if (before !== base) addCompare(before, head, 'diverged', [headObj], base);
+    if (batched) {
+      if (i === specs.length - 1) mainRows.push(record(200, 'main', 'push', B, after, land, bot));
+    } else mainRows.push(record(200 + i, 'main', type, before, after, land, actor));
+    const pr = { number, created_at: open, merged_at: land, merge_commit_sha: after,
+      head: { ref, sha: head, repo: { full_name: repo } }, base: { ref: 'main', sha: base, repo: { full_name: repo } } };
+    objects.set('/pulls/' + number, pr);
+    set('/commits/' + head + '/pulls', [pr]);
+    set('/commits/' + after + '/pulls', [pr]);
+    set('/issues/' + number + '/timeline', [{ id: 300 + i, event: 'merged', created_at: land }]);
+    set(activity(ref), [record(120 + i, ref, 'branch_creation', zero, head, at(0, i + 1), branchActor)]);
+    before = after;
+  });
+  function mainActivity(rows) {
+    set(activity('main'), [...rows].reverse());
+    objects.set('/git/ref/heads/main', { object: { sha: rows.at(-1).after } });
+  }
+  mainActivity(mainRows);
+  return { calls, objects, pages, set, addPage, addCommit, addCompare, addRuns, addChecks, setAppChecks, addRunAttempt, addStatus, mainRows, mainActivity,
+    api: { get: route => lookup(route, objects), getPage: route => lookup(route, pages) } };
 }
-const CLI = fileURLToPath(new URL('./retrigger-counter.mjs', import.meta.url)); // 不依赖运行时的工作目录
-const bucket = (manual, automatic, unknown = 0) => ({ manual, automatic, unknown, total: manual + automatic + unknown });
-
-test('录制响应：按 attempt 时间统计，Owner 身份的 companion 提示只抵扣一次，提交跨 PR 去重', async () => {
-  const report = await collect({ ...options, api: api() });
-  assert.deepEqual(report.counts.reruns, bucket(1, 2));
-  assert.deepEqual(report.counts.empty_commits, bucket(1, 1));
-  assert.deepEqual(report.counts.main_merges, bucket(1, 1));
-  assert.deepEqual(report.counts.reopens, bucket(2, 1));
-  assert.equal(report.window.since, options.since);
-  assert.equal(report.window.until, options.until);
-  assert.ok(report.events.some(e => e.kind === 'reruns' && e.id === '10:2' && e.basis === 'companion-status'));
-  assert.ok(!report.events.some(e => e.id === '10:4')); // until 是开区间
-  assert.equal(report.prs.length, 2);
+const collectWith = (f, opts) => collect({ ...options, ...opts, api: f.api });
+const reasons = (report, pr = 7) => report.unverified.filter(item => item.pr === pr).map(item => item.reason);
+const trainAppCheck = (head, name = pushMemberCheckNames[0], id = 2000) => ({
+  ...check(id, run(id, head), name, trainApp), status: 'completed', conclusion: 'success',
 });
 
-test('提示不能跨 workflow、head 或时间误抵扣；身份缺失必须列未知', async () => {
-  const mock = api({
-    '/commits/h/statuses?per_page=100&page=1': [
-      { id: 1, context: 'unrelated', description: '已自动补跑一次必需测试', created_at: '2026-11-16T01:01:00Z' },
-    ],
-    '/actions/runs/10/attempts/3': { id: 10, run_attempt: 3, head_sha: 'h', run_started_at: '2026-11-16T03:00:00Z', triggering_actor: null },
+function fixture(specs, options) {
+  const f = baseFixture(specs, options);
+  const mainRule = requiredRule('ci-suites');
+  f.set(rulesRoute, [mainRule]);
+  const stagingTypes = ['creation', 'update', 'deletion'];
+  f.set(stagingRules, stagingTypes.map(type => ({ type, ruleset_id: 11 })));
+  const bypass = [{ actor_type: 'Integration', actor_id: trainApp.id, bypass_mode: 'always' }];
+  f.objects.set('/rulesets/10', { id: 10, target: 'branch', enforcement: 'active', bypass_actors: bypass });
+  f.objects.set('/rulesets/11', { id: 11, target: 'branch', enforcement: 'active', bypass_actors: bypass });
+  f.api.getStatus = async route => {
+    assert.equal(route, classicProtection);
+    return 404;
+  };
+  const landings = f.mainRows.slice(1).filter(r => r.activity_type === 'push');
+  let previous = zero;
+  const stagingRows = landings.map((land, index) => {
+    const timestamp = new Date(Date.parse(land.timestamp) - 1000).toISOString();
+    const r = run(500 + index, land.after, { event: 'push', head_branch: staging, created_at: timestamp });
+    f.addRuns(actions(land.after), [r]);
+    for (let id = land.after; id !== land.before; id = f.objects.get('/commits/' + id).parents[0].sha) {
+      const [, member] = f.objects.get('/commits/' + id).parents;
+      f.addCompare(id, land.before, 'behind', []);
+      f.setAppChecks(member.sha, ...pushMemberCheckNames.map((name, i) => trainAppCheck(member.sha, name, 2000 + i)));
+    }
+    const row = record(160 + index, staging, previous === zero ? 'branch_creation' : 'push', previous, land.after, r.created_at, bot);
+    previous = land.after;
+    return row;
   });
-  const report = await collect({ ...options, api: mock });
-  assert.deepEqual(report.counts.reruns, bucket(1, 1, 1));
+  const head = stagingRows.at(-1)?.after;
+  f.set(stagingRefs, head ? [{ ref: 'refs/heads/' + staging, object: { sha: head, type: 'commit' } }] : []);
+  f.set(activity(staging), [...stagingRows].reverse());
+  // 列车身份的持有作业：一个自动发起的作业覆盖整段窗口。
+  f.objects.set('/environments/' + environment, { name: environment, deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } });
+  f.set('/environments/' + environment + '/deployment-branch-policies', { total_count: 1, branch_policies: [{ id: 1, name: 'main', type: 'branch' }] });
+  f.objects.set('/actions/runs/9001', run(9001, B, { event: 'workflow_run', actor: owner, triggering_actor: owner }));
+  const log_url = 'https://github.com/' + repo + '/actions/runs/9001/job/9002';
+  f.set(deployments, [{ id: 9101, ref: 'main', environment, created_at: at(0) }]);
+  f.set('/deployments/9101/statuses', [{ id: 2, state: 'success', created_at: at(8), log_url }, { id: 1, state: 'in_progress', created_at: at(0), log_url }]);
+  return { ...f, mainRule, stagingRows };
+}
+
+function disableTrain(f) {
+  const rule = requiredRule('ci-suites');
+  rule.parameters.required_status_checks.shift();
+  f.set(rulesRoute, [rule]);
+  f.objects.set('/rulesets/10', { ...f.objects.get('/rulesets/10'), bypass_actors: [] });
+}
+
+test('push 落地只靠成员 head 上现有的列车 App 检查取登录，S 无检查也计入连续数', async () => {
+  const f = fixture();
+  f.addRuns(actions(H), [run(499, H)]);
+  f.addChecks(M, []);
+  const result = await collectWith(f);
+  assert.equal(result.prs[0].proven, true);
+  assert.equal(result.current_streak, 1);
+  assert.deepEqual(result.batches, [{ run: 500, head_sha: M, prs: [7] }]);
 });
 
-test('API 失败、计数截断和分页失控不得输出成功的零计数', async () => {
-  await assert.rejects(collect({ ...options, api: api({ '/actions/runs?per_page=100&page=1': { error: 'HTTP 403' } }) }), /403/);
-  await assert.rejects(collect({ ...options, api: api({ '/actions/runs?per_page=100&page=1': { total_count: 1001, workflow_runs: [] } }) }), /不完整/);
-  await assert.rejects(collect({ ...options, maxPages: 1, api: api({ '/actions/runs?per_page=100&page=1': { total_count: 101, workflow_runs: Array(100).fill(fixture['/actions/runs?per_page=100&page=1'].workflow_runs[0]) } }) }), /分页/);
+test('成员 head 只有旧准入检查、失败检查或进行中的检查时仍可取列车登录', async () => {
+  for (const row of [trainAppCheck(H, 'kooyumi-admission-verified'),
+    { ...trainAppCheck(H), name: 'gitleaks', conclusion: 'failure' },
+    { ...trainAppCheck(H), name: 'trivy', status: 'in_progress', conclusion: null }]) {
+    const f = fixture();
+    f.setAppChecks(H, row);
+    const result = await collectWith(f);
+    assert.equal(result.prs[0].proven, true, `${row.name} / ${row.status} / ${row.conclusion}`);
+  }
 });
 
-test('gh 传输只发显式 GET，参数无 shell；CLI 成功与失败都只输出一行 JSON', async () => {
-  const calls = [];
-  const reader = ghReader({ repo: options.repo, spawn: (exe, argv, opts) => {
-    calls.push({ exe, argv, opts }); return { status: 0, stdout: '{"ok":true}' };
-  } });
-  assert.deepEqual(await reader.get('/actions/runs?per_page=100&page=1'), { ok: true });
-  assert.deepEqual(calls[0].argv.slice(0, 3), ['api', '--method', 'GET']);
-  assert.equal(calls[0].opts.shell, false);
+test('列车 App 号来自规则钉，允许额外的无旁路规则集', async () => {
+  const f = fixture();
+  const nextApp = { id: 1234567, slug: 'replacement' };
+  const actor = { type: 'Bot', login: nextApp.slug + '[bot]' };
+  f.mainRule.parameters.required_status_checks[0].integration_id = nextApp.id;
+  f.set(rulesRoute, [f.mainRule, { type: 'non_fast_forward', ruleset_id: 12 }]);
+  f.objects.set('/rulesets/12', { id: 12, target: 'branch', enforcement: 'active', bypass_actors: [] });
+  for (const id of [10, 11]) {
+    const route = '/rulesets/' + id;
+    const detail = f.objects.get(route);
+    f.objects.set(route, { ...detail, bypass_actors: [{ ...detail.bypass_actors[0], actor_id: nextApp.id }] });
+  }
+  f.mainActivity([f.mainRows[0], { ...f.mainRows[1], actor }]);
+  f.set(activity(staging), [{ ...f.stagingRows[0], actor }]);
+  f.setAppChecks(H, { ...trainAppCheck(H), app: nextApp });
+  const result = await collectWith(f);
+  assert.equal(result.train_landing, 'enabled');
+  assert.equal(result.prs[0].proven, true);
+});
+
+test('工作流 Bot 推 main 或 PR 分支时按动作记未证实', async () => {
+  for (const actor of [workflowBot, admissionBot]) {
+    const landing = fixture([{ number: 7, actor }]);
+    assert.deepEqual(reasons(await collectWith(landing)), ['workflow-bot-action']);
+    const branch = fixture([{ number: 7, branchActor: actor }]);
+    assert.deepEqual(reasons(await collectWith(branch)), ['workflow-bot-action']);
+  }
+});
+
+test('人工 dispatch 和工作流 Bot 代发的重跑均未证实，只有 Owner 动作进入销账清单', async () => {
+  const f = fixture();
+  const manual = run(82, H, { event: 'workflow_dispatch', actor: owner, triggering_actor: owner, run_attempt: 2 });
+  f.addRuns(actions(H), [manual]);
+  f.addRunAttempt(manual, 1, owner);
+  f.addRunAttempt(manual, 2, workflowBot);
+  const result = await collectWith(f);
+  assert.deepEqual(result.unverified.map(e => [e.reason, e.run, e.attempt]), [
+    ['user-action', 82, 1], ['workflow-bot-action', 82, 2],
+  ]);
+  assert.deepEqual(result.desk_reconciliation.map(e => [e.pr, e.run, e.attempt, e.head]), [[7, 82, 1, H]]);
+  assert.equal(result.current_streak, 0);
+});
+
+test('S 由其他身份推到暂存分支时未证实，活动缺失时报错', async () => {
+  const other = fixture();
+  other.set(activity(staging), [{ ...other.stagingRows[0], actor: admissionBot }]);
+  assert.deepEqual(reasons(await collectWith(other)), ['workflow-bot-action']);
+  other.set(activity(staging), []);
+  await assert.rejects(collectWith(other), /暂存活动缺少最新分支端点/);
+});
+
+test('暂存分支只指到同一成员的另一个合并提交时，main 上的落地未证实', async () => {
+  const f = fixture();
+  const otherS = hex(405);
+  f.addCommit(otherS, [B, H], M);
+  f.addCompare(otherS, B, 'behind', []);
+  const [landing] = f.stagingRows;
+  f.set(activity(staging), [{ ...landing, after: otherS }]);
+  f.set(stagingRefs, [{ ref: landing.ref, object: { sha: otherS, type: 'commit' } }]);
+  const result = await collectWith(f);
+  assert.equal(result.prs[0].proven, false);
+  assert.deepEqual(result.unverified.map(e => [e.kind, e.reason]), [['landing', 'train-app-unverified']]);
+});
+
+test('规则未钉落地检查时页面合入照常出数，CLI 成功退出', async () => {
+  const f = fixture([{ number: 7, type: 'pr_merge', actor: owner }]);
+  disableTrain(f);
   const lines = [];
-  assert.equal(await main(['--since', options.since, '--until', options.until, '--automation-actor', 'clued-companion'], { api: api(), write: s => lines.push(s) }), 0);
+  assert.equal(await main(['--since', options.since, '--until', options.until], { api: f.api, write: line => lines.push(line) }), 0);
+  const result = JSON.parse(lines[0]);
+  assert.equal(result.train_landing, 'not-enabled');
+  assert.equal(result.current_streak, 0);
+  assert.deepEqual(result.prs.map(pr => [pr.number, pr.proven]), [[7, false]]);
+  assert.deepEqual(reasons(result), ['user-action']);
+});
+
+test('规则未钉落地检查时，push 落地记列车身份未证实', async () => {
+  for (const actor of [bot, owner]) {
+    const f = fixture([{ number: 7, actor }]);
+    disableTrain(f);
+    const result = await collectWith(f);
+    assert.equal(result.train_landing, 'not-enabled');
+    assert.equal(result.prs[0].proven, false);
+    assert.equal(result.current_streak, 0);
+    assert.equal(result.unverified.find(item => item.kind === 'landing')?.reason, 'train-app-unverified');
+  }
+});
+
+test('成员缺少可信 App slug 或 slug 冲突时，仅该 PR 未证实', async () => {
+  const secondHead = hex(8), valid = trainAppCheck(H);
+  const differentApp = { id: 123, slug: 'other-app' };
+  const differentSlug = { ...trainApp, slug: 'different' };
+  for (const proof of [[], [{ ...valid, app: differentApp }], [{ ...valid, app: { ...trainApp, slug: '' } }],
+    [{ ...valid, app: differentSlug }], [valid, { ...trainAppCheck(H, 'gitleaks', 2001), app: differentSlug }]]) {
+    const f = fixture([{ number: 7 }, { number: 8 }], { batched: true });
+    f.setAppChecks(H, ...proof);
+    const result = await collectWith(f);
+    assert.deepEqual(result.prs.map(pr => [pr.number, pr.proven]), [[7, false], [8, true]]);
+    assert.equal(result.unverified.find(item => item.kind === 'landing')?.reason, 'train-app-unverified');
+    assert.equal(result.current_streak, 1);
+    assert.ok(f.calls.includes(page(checks(secondHead))));
+  }
+});
+
+test('已钉落地检查时，暂存规则集旁路为空或属于别的 App 均报错', async () => {
+  const f = fixture();
+  const details = f.objects.get('/rulesets/11');
+  f.objects.set('/rulesets/11', { ...details, bypass_actors: [] });
+  await assert.rejects(collectWith(f), /暂存分支.*旁路|旁路.*#11/);
+  f.objects.set('/rulesets/11', { ...details, bypass_actors: [{ ...details.bypass_actors[0], actor_id: 123 }] });
+  await assert.rejects(collectWith(f), /暂存分支.*旁路|旁路.*#11/);
+});
+
+test('已钉落地检查时，旁路不可读、为空、属于别的 App 或经典保护存在均报错', async () => {
+  const f = fixture();
+  const details = f.objects.get('/rulesets/10');
+  for (const bypass_actors of [undefined, [], [{ ...details.bypass_actors[0], actor_id: 123 }]]) {
+    f.objects.set('/rulesets/10', { ...details, bypass_actors });
+    await assert.rejects(collectWith(f), /旁路/);
+  }
+  f.objects.set('/rulesets/10', details);
+  f.set(rulesRoute, [f.mainRule, { ...requiredRule(), parameters: { required_status_checks: [
+    { context: trainCheckName, integration_id: 123 },
+  ] } }]);
+  await assert.rejects(collectWith(f), { message: /kooyumi-train-landed/, reason: 'train-app-unverified' });
+  f.set(rulesRoute, [f.mainRule]);
+  f.api.getStatus = async () => 200;
+  await assert.rejects(collectWith(f), /经典分支保护/);
+});
+
+test('规则集要求的 Windows 工作流上，Owner 重跑令 PR 未证实', async () => {
+  const f = fixture();
+  const linux = run(80, H);
+  const windows = run(81, H, { workflow_id: 556, run_attempt: 2 });
+  const next = page(rulesRoute) + '&page=2';
+  f.addPage(page(rulesRoute), [requiredRule('ci-suites')], next);
+  f.addPage(next, [requiredRule('ci-suites-windows')]);
+  f.addRuns(actions(H), [linux, windows]);
+  f.addChecks(H, [check(80, linux, 'ci-suites'), check(81, windows, 'ci-suites-windows')]);
+  f.addRunAttempt(windows, 2, owner);
+  const result = await collectWith(f);
+  assert.ok(result.unverified.some(item => item.reason === 'user-action' && item.run === 81 && item.attempt === 2));
+  assert.equal(result.prs[0].proven, false);
+});
+
+test('main 规则集读取失败或没有必需检查时报错；同名的其他 App 检查无法匹配', async () => {
+  const f = fixture();
+  f.pages.set(page(rulesRoute), new Error('规则集读取失败'));
+  await assert.rejects(collectWith(f), /规则集读取失败/);
+  f.set(rulesRoute, []);
+  await assert.rejects(collectWith(f), /没有可核实的必需检查/);
+  f.set(rulesRoute, [requiredRule('ci-suites')]);
+  const optional = run(84, H, { workflow_id: 558, run_attempt: 2 });
+  f.addRuns(actions(H), [optional]);
+  f.addRunAttempt(optional, 2, workflowBot);
+  f.addChecks(H, [check(84, optional, 'ci-suites', { id: 123, slug: 'other-app' })]);
+  assert.deepEqual(reasons(await collectWith(f)), []);
+  f.addChecks(H, []);
+  assert.deepEqual(reasons(await collectWith(f)), ['required-workflow-unverified']);
+  f.addRuns(actions(H), []);
+  f.addChecks(H, [check(84, optional, 'ci-suites')]);
+  assert.deepEqual(reasons(await collectWith(f)), ['required-workflow-unverified']);
+});
+
+test('工作流 Bot 重跑按实际运行号登记，省去仓库级 dispatch 时序搜索', async () => {
+  const f = fixture();
+  const rerun = run(82, H, { run_attempt: 2 });
+  f.addRuns(actions(H), [rerun]);
+  f.addRunAttempt(rerun, 2, workflowBot);
+  const result = await collectWith(f);
+  assert.equal(result.prs[0].proven, false);
+  assert.deepEqual(result.unverified.map(e => [e.reason, e.run, e.attempt]), [['workflow-bot-action', 82, 2]]);
+  assert.ok(!f.calls.some(path => path.startsWith('/actions/runs?event=')));
+});
+
+test('列车 App 的身份只证明暂存和落地，作用到 PR 分支的推送仍未证实', async () => {
+  const result = await collectWith(fixture([{ number: 7, branchActor: bot }]));
+  assert.deepEqual(result.unverified.map(item => [item.kind, item.reason, item.activity_id]),
+    [['branch-push', 'workflow-bot-action', 120]]);
+});
+
+test('页面人工合入后，后续 Bot 推送不能证明前一次落地', async () => {
+  const f = fixture([{ number: 7, type: 'pr_merge', actor: owner }, { number: 8, actor: bot }]);
+  const result = await collectWith(f);
+  assert.deepEqual(result.prs.map(p => [p.number, p.proven]), [[7, false], [8, true]]);
+  assert.deepEqual(reasons(result), ['user-action']);
+  assert.equal(result.current_streak, 1);
+});
+
+test('只读到删除记录的短页和失败的下一游标不能视作推送历史完整', async () => {
+  const f = fixture();
+  const ref = 'feature-7', route = page(activity(ref));
+  // 在落地前的重用场景。第一页短页只剩旧分支的删除活动，下一页缺失。
+  const deletion = record(150, ref, 'branch_deletion', H, zero, at(3));
+  f.set(activity(ref), [deletion]);
+  assert.deepEqual(reasons(await collectWith(f)), ['branch-history-incomplete']);
+  const next = route + '&after=deleted';
+  f.addPage(route, [deletion], next);
+  f.pages.set(next, new Error('活动下一页读取失败'));
+  await assert.rejects(collectWith(f), /活动下一页读取失败/);
+  assert.equal(f.calls.filter(path => path === next).length, 4);
+});
+
+test('User 强推同时带入合并提交，树、前进和合并分别判断', async () => {
+  const f = fixture([{ number: 7, branchActor: bot }]);
+  f.addCommit(OLD, [B], H);
+  const h = f.addCommit(H, [B, hex(1001)]);
+  f.addCompare(OLD, H, 'diverged', [h], B);
+  const ref = 'feature-7';
+  f.set(activity(ref), [
+    record(150, ref, 'force_push', OLD, H, at(2)),
+    record(120, ref, 'branch_creation', zero, OLD, at(0, 1), bot),
+  ]);
+  const result = await collectWith(f);
+  assert.deepEqual(reasons(result), ['workflow-bot-action', 'push-tree-unchanged', 'push-not-forward', 'push-contains-merge']);
+  assert.ok(result.unverified.slice(1).every(e => e.pr === 7 && e.before === OLD && e.after === H && e.evidence.startsWith('https://')));
+  assert.equal(result.current_streak, 0);
+});
+
+test('Bot 强推移除的旧 head 上，User 重跑仍须列出运行和尝试号', async () => {
+  const f = fixture([{ number: 7, branchActor: bot }]);
+  f.addCommit(OLD, [B]);
+  const rerun = run(70, OLD, { run_attempt: 2 });
+  f.addRuns(actions(OLD), [rerun]);
+  f.addRunAttempt(rerun, 2, owner);
+  const ref = 'feature-7';
+  f.set(activity(ref), [
+    record(150, ref, 'force_push', OLD, H, at(3), bot),
+    record(120, ref, 'branch_creation', zero, OLD, at(0, 1), bot),
+  ]);
+  const result = await collectWith(f);
+  assert.deepEqual(reasons(result), ['workflow-bot-action', 'workflow-bot-action', 'user-action']);
+  assert.deepEqual(result.desk_reconciliation.map(e => [e.run, e.attempt, e.head]), [[70, 2, OLD]]);
+  assert.equal(result.prs[0].push_count, 2);
+});
+
+test('开放 PR 目录换页漏过第 101 项，已落地 PR 仍沿 main 的对象链找到', async () => {
+  const f = fixture([{ number: 7, type: 'pr_merge', actor: owner }]);
+  const route = '/pulls?state=open&sort=created&direction=desc';
+  const next = page(route) + '&page=2';
+  f.addPage(page(route), Array.from({ length: 100 }, (_, i) => ({ number: i + 1000 })), next);
+  f.addPage(next, []);
+  f.set('/pulls?state=closed&sort=updated&direction=desc', []);
+  const result = await collectWith(f);
+  assert.deepEqual(reasons(result), ['user-action']);
+  assert.ok(!f.calls.some(path => path.startsWith('/pulls?')));
+});
+
+test('较早的 User 尝试与较晚的 Bot 尝试均在同一 head，补跑提示不能抵扣 User', async () => {
+  const f = fixture();
+  const manual = run(70, H, { run_attempt: 2 });
+  const automatic = run(71, H, { run_attempt: 2 });
+  f.addRuns(actions(H), [manual, automatic]);
+  f.addRunAttempt(manual, 2, owner, { run_started_at: at(3) });
+  f.addRunAttempt(automatic, 2, bot, { run_started_at: at(3, 10) });
+  f.addStatus(H, [status(10, '已自动补跑一次必需测试', at(3, 5))]);
+  const result = await collectWith(f);
+  assert.deepEqual(reasons(result), ['user-action', 'workflow-bot-action']);
+  assert.deepEqual([result.unverified[0].run, result.unverified[0].attempt], [70, 2]);
+});
+
+test('活动翻到下一游标后，按 before/after 校验 main 和 PR 分支；main 缺少窗口起点或最新端点报错', async () => {
+  const f = fixture();
+  const mainRoute = page(activity('main'));
+  const next = mainRoute + '&after=older';
+  f.addPage(mainRoute, [f.mainRows[1]], next);
+  f.addPage(next, [f.mainRows[0]]);
+  const ref = 'feature-7', branch = page(activity(ref));
+  const branchNext = branch + '&after=creation';
+  const first = f.pages.get(branch).body[0];
+  const original = f.addCommit(OLD, [B]);
+  f.addCompare(B, OLD, 'ahead', [original]);
+  f.addCompare(OLD, H, 'ahead', [f.objects.get('/commits/' + H)]);
+  f.addPage(branch, [record(150, ref, 'push', OLD, H, at(2))], branchNext);
+  f.addPage(branchNext, [{ ...first, after: OLD }]);
+  assert.equal((await collectWith(f)).prs[0].push_count, 2);
+  assert.ok(f.calls.includes(next) && f.calls.includes(branchNext));
+  f.addPage(branchNext, [first]);
+  await assert.rejects(collectWith(f), /活动记录不相接.*feature-7/);
+  f.addPage(next, [{ ...f.mainRows[0], after: hex(999) }]);
+  await assert.rejects(collectWith(f), /活动记录不相接.*main/);
+  f.addPage(mainRoute, [f.mainRows[1]]);
+  await assert.rejects(collectWith(f), /缺少窗口起点/);
+  f.addPage(mainRoute, [f.mainRows[0]]);
+  await assert.rejects(collectWith(f), /缺少最新分支端点/);
+});
+
+test('同一批按链的第一父顺序输出，重开归零，排除项回显并跳过', async () => {
+  const numbers = [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31];
+  const f = fixture(numbers.map(number => ({ number })), { batched: true });
+  const timeline = f.pages.get(page('/issues/22/timeline')).body;
+  f.set('/issues/22/timeline', [{ id: 400, event: 'reopened', created_at: at(2), actor: bot }, ...timeline]);
+  const result = await collectWith(f);
+  assert.deepEqual(result.prs.map(p => p.number), numbers);
+  assert.equal(result.prs[0].first_push_at, '2026-11-16T08:01:00+08:00');
+  assert.equal(result.prs[0].landed_at, '2026-11-16T14:00:00+08:00');
+  assert.equal(result.current_streak, 9);
+  const excluded = await collectWith(f, { exclude: [22, 22, 999] });
+  assert.deepEqual(excluded.exclude, [22, 999]);
+  assert.equal(excluded.prs[1].excluded, true);
+  assert.equal(excluded.prs[1].proven, false);
+  assert.equal(excluded.current_streak, 10);
+});
+
+test('Bot 拼写、页面 merge、合并链中已在 main 的 head 和未绑定的提交均未通过', async () => {
+  const sameName = fixture([{ number: 7, actor: { login: bot.login, type: 'User' } }]);
+  assert.deepEqual(reasons(await collectWith(sameName)), ['user-action']);
+  const pageMerge = fixture([{ number: 7, type: 'pr_merge', actor: bot }]);
+  assert.deepEqual(reasons(await collectWith(pageMerge)), ['workflow-bot-action']);
+  const unrelated = fixture();
+  unrelated.addCompare(B, H, 'behind', []);
+  await assert.rejects(collectWith(unrelated), /已经在 main/);
+  unrelated.addCompare(B, H, 'ahead', [unrelated.objects.get('/commits/' + H)]);
+  unrelated.set('/commits/' + H + '/pulls', []);
+  await assert.rejects(collectWith(unrelated), /无法唯一绑定/);
+});
+
+test('非 Bot 分支创建核对实际共同祖先；空创建和缺少初始基点分别未证实', async () => {
+  const f = fixture([{ number: 7, type: 'pr_merge', actor: owner }]);
+  const route = '/compare/' + B + '...' + H;
+  f.objects.set(route, { merge_base_commit: { sha: H } });
+  assert.deepEqual(reasons(await collectWith(f)), ['push-tree-unchanged', 'push-not-forward', 'user-action']);
+  f.objects.set(route, { merge_base_commit: null });
+  assert.deepEqual(reasons(await collectWith(f)), ['initial-push-base-unverified', 'user-action']);
+});
+
+test('列车落地时 PR 的可变 base.sha 不决定初始内容比较范围', async () => {
+  const f = fixture();
+  const pr = f.objects.get('/pulls/7');
+  f.objects.set('/pulls/7', { ...pr, base: { ...pr.base, sha: M } });
+  assert.deepEqual(reasons(await collectWith(f)), []);
+});
+
+test('S 沿第一父找到所有样本成员，即使顶部成员未落地；User 尝试按运行号挂全批', async () => {
+  const f = fixture([{ number: 7 }, { number: 8 }], { batched: true });
+  const S = hex(405), lastHead = hex(800), finalLanding = hex(108);
+  f.addCommit(S, [finalLanding, lastHead]);
+  for (const id of [S, finalLanding, M]) f.addCompare(id, B, 'behind', []);
+  const sr = run(50, S, { event: 'push', head_branch: staging, run_attempt: 2 });
+  f.addRuns(actions(S), [sr]);
+  const [landing] = f.stagingRows;
+  f.set(activity(staging), [
+    { ...landing, before: S, activity_type: 'force_push' }, record(159, staging, 'branch_creation', zero, S, at(2), bot),
+  ]);
+  f.addRunAttempt(sr, 2, owner);
+  const result = await collectWith(f);
+  assert.deepEqual(result.batches, [{ run: 50, head_sha: S, prs: [7, 8] }, { run: 500, head_sha: finalLanding, prs: [7, 8] }]);
+  assert.deepEqual(result.unverified.map(e => [e.pr, e.reason, e.run, e.attempt]), [
+    [7, 'user-action', 50, 2], [8, 'user-action', 50, 2],
+  ]);
+  f.addRunAttempt(sr, 2, workflowBot);
+  assert.deepEqual((await collectWith(f)).unverified.filter(e => e.run === 50).map(e => [e.pr, e.reason, e.attempt]), [
+    [7, 'workflow-bot-action', 2], [8, 'workflow-bot-action', 2],
+  ]);
+  f.addCommit(S, [B]);
+  await assert.rejects(collectWith(f), /缺少批次父提交/);
+});
+
+test('后一次 Bot 重跑保留 User 初次 dispatch；必需工作流的 push 重跑也读取，可选工作流的 Bot 发起放行', async () => {
+  const f = fixture();
+  const dispatch = run(60, H, { event: 'workflow_dispatch', path: '.github/workflows/clued-required-tests.yml@refs/heads/feature-7',
+    actor: owner, triggering_actor: bot, run_attempt: 2 });
+  const push = run(61, H, { event: 'push', run_attempt: 2 });
+  const optional = run(62, H, { workflow_id: 998, event: 'workflow_dispatch', run_attempt: 4 });
+  f.addRuns(actions(H), [dispatch, push, optional]);
+  for (const n of [1, 2, 3, 4]) f.addRunAttempt(optional, n, workflowBot);
+  f.addRunAttempt(dispatch, 1, owner);
+  f.addRunAttempt(dispatch, 2, bot);
+  f.addRunAttempt(push, 2, owner);
+  const result = await collectWith(f);
+  assert.deepEqual(reasons(result), ['user-action', 'workflow-bot-action', 'user-action']);
+  assert.deepEqual([result.unverified[0].run, result.unverified[0].attempt], [60, 1]);
+  assert.ok(!result.unverified.some(e => e.run === 62));
+});
+
+test('同秒两个同码 HALT 保留各自状态 id，非 Owner 的恢复不能关闭停机段', async () => {
+  const f = fixture();
+  const halt = '停摆（BRIDGE_TRANSPORT_TIMEOUT）：执行器已停机，等 Owner 复位';
+  const waiting = '停摆（INTAKE_PAUSED）：暂停接新中';
+  f.addStatus(H, [status(15, waiting, at(3, 40)), status(14, '当班', at(3, 1), 'someone'),
+    status(13, halt, at(3)), status(12, '当班', at(3)), status(11, halt, at(3))]);
+  const result = await collectWith(f);
+  assert.deepEqual(result.unverified.map(item => item.status_id), [11, 13]);
+  assert.equal(result.unverified.at(-1).ended_at, '2026-11-16T11:40:00+08:00');
+});
+
+test('从 PR 首次推送找较早的 S，按 SHA 发现暂存 dispatch', async () => {
+  const f = fixture();
+  const oldPush = '2026-11-14T10:00:00Z';
+  const oldStage = '2026-11-14T12:00:00Z';
+  const headRoute = activity('feature-7');
+  f.set(headRoute, [{ ...f.pages.get(page(headRoute)).body[0], timestamp: oldPush }]);
+  const oldS = hex(800);
+  f.addCommit(oldS, [B, H]);
+  f.addCompare(oldS, B, 'behind', []);
+  const [landing] = f.stagingRows;
+  f.set(activity(staging), [
+    { ...landing, before: oldS, activity_type: 'force_push' }, record(159, staging, 'branch_creation', zero, oldS, oldStage, bot),
+  ]);
+  f.addRuns(actions(oldS), [run(55, oldS, { head_branch: staging, event: 'workflow_dispatch', actor: owner, created_at: oldStage })]);
+  const result = await collectWith(f);
+  assert.deepEqual(result.desk_reconciliation.map(e => [e.kind, e.run, e.attempt, e.head]), [['dispatch', 55, 1, oldS]]);
+  assert.equal(result.coverage.staging_activity_since, '2026-11-14T18:00:00+08:00');
+  assert.ok(!f.calls.some(path => path.startsWith('/actions/runs?branch=')));
+  assert.equal(result.current_streak, 0);
+});
+
+test('分页去重失败重读，稳定后继续；缺少身份、1000 条、尝试身份错误均报错', async () => {
+  const f = fixture();
+  const route = page(actions(H)), next = route + '&page=2';
+  const first = run(1, H), second = run(2, H);
+  const payload = r => ({ body: { total_count: 2, workflow_runs: [r] }, next: null });
+  f.addPage(route, payload(first).body, next);
+  let reads = 0;
+  f.pages.set(next, () => payload(++reads < 3 ? first : second));
+  assert.deepEqual(reasons(await collectWith(f)), []);
+  assert.equal(reads, 3);
+  f.pages.set(next, () => payload(first));
+  await assert.rejects(collectWith(f), /列表不完整/);
+  f.addPage(route, { total_count: 1, workflow_runs: [run(null, H)] });
+  await assert.rejects(collectWith(f), /缺少条目身份/);
+  f.addPage(route, { total_count: 1000, workflow_runs: [] });
+  await assert.rejects(collectWith(f), /1000 条上限/);
+  f.addRuns(actions(H), [run(99, H, { run_attempt: 2 })]);
+  f.addRunAttempt(run(99, OLD), 2, bot);
+  await assert.rejects(collectWith(f), /attempt 响应与运行不一致/);
+});
+
+test('时间线按来源识别没有顶层 ID 的交叉引用，缺少关闭或合入终点时未证实', async () => {
+  const f = fixture();
+  const route = '/issues/7/timeline', initial = f.pages.get(page(route)).body;
+  const cross = { event: 'cross-referenced', source: { issue: { id: 1159 } }, created_at: at(5) };
+  f.set(route, [...initial, cross]);
+  assert.deepEqual(reasons(await collectWith(f)), []);
+  f.set(route, [cross]);
+  assert.deepEqual(reasons(await collectWith(f)), ['timeline-landing-unverified']);
+  f.set(route, [...initial, { ...cross, source: {} }]);
+  await assert.rejects(collectWith(f), /缺少条目身份/);
+});
+
+test('GET 每次尝试都计数，四次失败和请求/分页上限均报错', async () => {
+  const f = fixture();
+  let tries = 0;
+  const ok = { ...f.api, get(route) { if (route === '/' && tries++ < 3) throw new Error('HTTP 403'); return f.api.get(route); } };
+  const report = await collect({ ...options, api: ok });
+  assert.equal(report.coverage.requests, report.coverage.routes + 3);
+  const bad = { ...f.api, get() { throw new Error('HTTP 403'); } };
+  await assert.rejects(collect({ ...options, api: bad }), /403/);
+  await assert.rejects(collectWith(f, { maxRequests: 3 }), /读取上限/);
+  const root = page(activity('main'));
+  f.addPage(root, [f.mainRows[1]], root + '&after=older');
+  await assert.rejects(collectWith(f, { maxPages: 1 }), /分页.*上限/);
+});
+
+test('gh 只发显式无 shell 的 GET，读取 Link 游标并拒绝换仓、换筛选和非游标活动翻页', async () => {
+  const f = fixture();
+  const route = page(activity('main'));
+  const base = 'https://api.github.com/repositories/1334673495' + route;
+  let url = base + '&after=opaque';
+  const calls = [];
+  const reader = ghReader({ spawn(exe, args, opts) {
+    calls.push({ exe, args, opts });
+    const body = JSON.stringify(f.pages.get(route).body);
+    return { status: 0, stdout: 'HTTP/2.0 200 OK\r\nLink: <' + url + '>; rel="next"\r\n\r\n' + body };
+  } });
+  const next = (await reader.getPage(route)).next;
+  assert.equal(new URL(next, 'https://api.github.com').searchParams.get('after'), 'opaque');
+  assert.deepEqual(calls[0].args.slice(0, 3), ['api', '--method', 'GET']);
+  assert.equal(calls[0].opts.shell, false);
+  assert.ok(calls[0].args.includes('--include'));
+  url = 'https://example.org/repos/' + repo + route + '&after=opaque';
+  await assert.rejects(reader.getPage(route), /其他端点/);
+  url = base + '&after=opaque&activity_type=push';
+  await assert.rejects(reader.getPage(route), /改变了筛选条件/);
+  url = base + '&page=2';
+  await assert.rejects(reader.getPage(route), /缺少游标/);
+});
+
+test('gh 只把经典保护端点明确返回的 404 视为未启用保护', async () => {
+  let status = 404, message = 'Branch not protected';
+  const reader = ghReader({ spawn(exe, args) {
+    assert.ok(args.includes('--include'));
+    return { status: 1, stdout: `HTTP/2.0 ${status} Response\r\n\r\n` + JSON.stringify({ message }) };
+  } });
+  assert.equal(await reader.getStatus(classicProtection), 404);
+  message = 'Not Found';
+  await assert.rejects(reader.getStatus(classicProtection), /HTTP 404/);
+  status = 403;
+  await assert.rejects(reader.getStatus(classicProtection), /HTTP 403/);
+});
+
+test('CLI 排除项回显，一行 JSON；CLI 错误为退出码 1 且不启动 gh', async () => {
+  const lines = [];
+  const f = fixture();
+  assert.equal(await main(['--since', options.since, '--until', options.until, '--exclude', '7'], {
+    api: f.api, write: s => lines.push(s),
+  }), 0);
   assert.equal(lines.length, 1);
-  assert.equal(JSON.parse(lines[0]).status, 'ok');
-  const bad = [];
-  assert.equal(await main(['--since', '2026-11-16', '--until', options.until], { api: api(), write: s => bad.push(s) }), 1);
-  assert.equal(JSON.parse(bad[0]).status, 'error');
-  assert.equal(bad.length, 1);
+  const report = JSON.parse(lines[0]);
+  assert.deepEqual(report.exclude, [7]);
+  assert.equal(report.current_streak, 0);
+  const cli = fileURLToPath(new URL('./retrigger-counter.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [cli, '--automation-actor', 'owner'], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout.trim().split('\n').length, 1);
+  assert.equal(JSON.parse(result.stdout).status, 'error');
 });
 
-test('实际 CLI 错误出口是一行可解析 JSON，且不启动 gh', () => {
-  const r = spawnSync(process.execPath, [CLI, '--unknown'], { encoding: 'utf8' });
-  assert.equal(r.status, 1);
-  assert.equal(r.stdout.trim().split('\n').length, 1);
-  assert.equal(JSON.parse(r.stdout).status, 'error');
+// E1–E8：按 #1620 现场录制的响应回放（responses.json 的 pr1620，窗口内只有 #1620 一次落地）。
+const H1620 = '9d5084181bbf7945aee81210c1b0ed098828cc25';
+const landingRun = 48604243042, landingJob = 149359392205, landingDeployment = 8448667753;
+const userOwner = { login: 'tdoljyj', type: 'User' };
+function live() {
+  const rec = structuredClone(seed.pr1620);
+  const take = (map, route) => {
+    assert.ok(Object.hasOwn(map, route), '未录制 API 请求：' + route);
+    return structuredClone(map[route]);
+  };
+  const api = { get: async r => take(rec.get, r), getPage: async r => take(rec.page, r), getStatus: async r => take(rec.status, r) };
+  return { rec, api, collect: () => collect({ repo, ...rec.window, api, retryDelayMs: 0 }) };
+}
+const livePage = (l, route) => l.rec.page[page(route)].body;
+const pr1620 = report => report.prs.find(p => p.number === 1620);
+
+test('E1 #1620 原样：落地与暂存推送都在自动发起的持有身份作业内，已证实；暂存多一个 App 旁路照常出数', async () => {
+  const report = await live().collect();
+  assert.equal(pr1620(report).proven, true, JSON.stringify(pr1620(report).unverified));
+  assert.ok(report.current_streak >= 1);
+  assert.deepEqual(report.config.staging_extra_bypass, [5368905]);
+  assert.ok(report.executor_runs.some(r => r.run === landingRun && r.job === landingJob && r.manual === false && r.event === 'workflow_run'));
 });
 
-test('实际 CLI 从录制 gh GET 响应输出完整计数，且没有额外标准输出', () => {
-  // 通过 file URL 读录制数据；只在测试子进程替换 gh，生产 CLI 不提供假数据旁路。
-  const source = `import cp from 'node:child_process';
-    import {syncBuiltinESMExports} from 'node:module';
-    import {readFileSync} from 'node:fs';
-    const fixture=JSON.parse(readFileSync(new URL(${JSON.stringify(new URL('./fixtures/retrigger-counter/responses.json', import.meta.url).href)}),'utf8'));
-    cp.spawnSync=(exe,argv)=>{
-      if(exe!=='gh'||argv[0]!=='api'||argv[1]!=='--method'||argv[2]!=='GET')throw Error('非只读调用');
-      const route=argv.at(-1).replace('repos/tdoljyj/cross-memory-system','')||'/';
-      if(!Object.hasOwn(fixture,route))throw Error('未录制 '+route);
-      return {status:0,stdout:JSON.stringify(fixture[route])};
-    };syncBuiltinESMExports();`;
-  const r = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(source)}`,
-    CLI, '--since', options.since, '--until', options.until, '--automation-actor', 'clued-companion'], { encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr || r.stdout);
-  assert.equal(r.stdout.trim().split('\n').length, 1);
-  assert.deepEqual(JSON.parse(r.stdout).counts.reruns, bucket(1, 2));
+test('E2 与在途时段相交的人工 workflow_dispatch（clued-train-hosted，actor User）记 user-action 并进销账', async () => {
+  const l = live();
+  const id = 9000000001, runId = 9000000002, log_url = 'https://github.com/' + repo + '/actions/runs/' + runId + '/job/9000000003';
+  livePage(l, deployments).unshift({ id, ref: 'main', environment, created_at: '2026-12-10T16:00:00Z' });
+  l.rec.page[page('/deployments/' + id + '/statuses')] = { next: null, body: [
+    { id: 2, state: 'success', created_at: '2026-12-10T16:03:00Z', log_url }, { id: 1, state: 'in_progress', created_at: '2026-12-10T16:00:10Z', log_url }] };
+  l.rec.get['/actions/runs/' + runId] = { id: runId, name: 'clued-train-hosted', path: '.github/workflows/clued-train-hosted.yml',
+    event: 'workflow_dispatch', run_attempt: 1, head_sha: hex(3), actor: userOwner, triggering_actor: userOwner };
+  const report = await l.collect();
+  const found = pr1620(report).unverified.filter(e => e.kind === 'executor-run');
+  assert.deepEqual(found.map(e => [e.reason, e.run, e.attempt, e.actor]), [['user-action', runId, 1, 'tdoljyj']]);
+  assert.deepEqual(report.desk_reconciliation.map(e => [e.pr, e.run]), [[1620, runId]]);
+  assert.equal(pr1620(report).proven, false);
 });
 
-test('跨页完整读取：旧 run 的新 attempt、第二页 PR 时间线均不遗漏', async () => {
-  const initial = fixture['/actions/runs?per_page=100&page=1'];
-  const timeline = fixture['/issues/1/timeline?per_page=100&page=1'];
-  const mock = api({
-    '/actions/runs?per_page=100&page=1': { total_count: 102, workflow_runs: Array.from({ length: 100 }, (_, i) => ({ id: 1000 + i, run_attempt: 1, head_sha: 'old' })) },
-    '/actions/runs?per_page=100&page=2': { ...initial, total_count: 102 },
-    '/issues/1/timeline?per_page=100&page=1': Array.from({ length: 100 }, (_, i) => ({ id: 5000 + i, event: 'commented' })),
-    '/issues/1/timeline?per_page=100&page=2': timeline,
-  });
-  const report = await collect({ ...options, api: mock });
-  assert.deepEqual(report.counts.reruns, bucket(1, 2));
-  assert.deepEqual(report.counts.reopens, bucket(2, 1));
-  assert.ok(mock.calls.includes('/actions/runs?per_page=100&page=2'));
+test('E3 落地运行第 2 次尝试由 User 发起时记 user-action，落地推送不算列车证实', async () => {
+  const l = live();
+  const route = '/actions/runs/' + landingRun;
+  l.rec.get[route].run_attempt = 2;
+  l.rec.get['/actions/jobs/' + landingJob] = { id: landingJob, run_id: landingRun, run_attempt: 2 };
+  l.rec.get[route + '/attempts/2'] = { ...l.rec.get[route], run_attempt: 2, triggering_actor: userOwner };
+  const report = await l.collect();
+  const reasons1620 = pr1620(report).unverified.map(e => [e.kind, e.reason]);
+  assert.ok(reasons1620.some(([kind, reason]) => kind === 'executor-run' && reason === 'user-action'), JSON.stringify(reasons1620));
+  assert.ok(reasons1620.some(([kind, reason]) => kind === 'executor' && reason === 'train-app-unverified'));
+  assert.ok(report.executor_runs.some(r => r.run === landingRun && r.attempt === 2 && r.manual === true));
 });
 
-test('旧 status 只匹配窗口前的 attempt；多个候选则未知，不猜自动', async () => {
-  const old = api({
-    '/actions/runs/10/attempts/2': { ...fixture['/actions/runs/10/attempts/2'], run_started_at: '2026-11-15T23:00:00Z' },
-    '/commits/h/statuses?per_page=100&page=1': [{ context: 'resident-queue/TURING (info only)', description: '已自动补跑一次必需测试', created_at: '2026-11-15T23:01:00Z' }],
-  });
-  assert.deepEqual((await collect({ ...options, api: old })).counts.reruns, bucket(1, 1));
-  const ambiguous = api({
-    '/actions/runs/10/attempts/3': { ...fixture['/actions/runs/10/attempts/3'], run_started_at: '2026-11-16T01:00:30Z' },
-  });
-  assert.deepEqual((await collect({ ...options, api: ambiguous })).counts.reruns, bucket(0, 1, 2));
+test('E4 H 上 clued-boarding 第 2 次尝试由 User 发起且早于落地时记 user-action；落地后的不计', async () => {
+  for (const [started, expected] of [['2026-12-10T17:00:00Z', [['user-action', 2]]], ['2026-12-10T17:35:00Z', []]]) {
+    const l = live();
+    const boarding = livePage(l, actions(H1620)).workflow_runs.find(r => r.name === 'clued-boarding');
+    boarding.run_attempt = 2;
+    l.rec.get['/actions/runs/' + boarding.id + '/attempts/2'] = { ...boarding, triggering_actor: userOwner, run_started_at: started };
+    const report = await l.collect();
+    assert.deepEqual(pr1620(report).unverified.filter(e => e.run === boarding.id).map(e => [e.reason, e.attempt]), expected, started);
+  }
 });
 
-test('非 main 的第二父提交、真正有内容的提交不计；大 PR 和缺失时间拒绝', async () => {
-  const changed = api({ '/commits/p0': { commit: { tree: { sha: 'different' } } }, '/compare/base...main': { status: 'diverged' } });
-  const report = await collect({ ...options, api: changed });
-  assert.deepEqual(report.counts.empty_commits, bucket(0, 0));
-  assert.deepEqual(report.counts.main_merges, bucket(0, 0));
-  await assert.rejects(collect({ ...options, api: api({ '/pulls/1': { number: 1, commits: 251 } }) }), /250/);
-  await assert.rejects(collect({ ...options, api: api({ '/actions/runs/10/attempts/2': { ...fixture['/actions/runs/10/attempts/2'], run_started_at: null } }) }), /时间/);
+test('E5 落地推送时刻不在任何持有身份作业时段内时记 train-app-unverified', async () => {
+  const l = live();
+  const statuses = livePage(l, '/deployments/' + landingDeployment + '/statuses');
+  for (const s of statuses) if (s.state === 'in_progress') s.created_at = '2026-12-10T17:29:50Z';
+  const report = await l.collect();
+  assert.deepEqual(pr1620(report).unverified.map(e => [e.kind, e.push, e.reason]), [['executor', 'landing', 'train-app-unverified']]);
 });
 
-test('PR 按更新时间越过窗口后停止列页，零事件窗口保留真实零值', async () => {
-  const mock = api({
-    '/actions/runs?per_page=100&page=1': { total_count: 0, workflow_runs: [] },
-    '/pulls?state=all&sort=updated&direction=desc&per_page=100&page=1': Array.from({ length: 100 }, (_, i) => ({ number: i + 1, updated_at: '2026-11-15T00:00:00Z' })),
-    '/branches?per_page=100&page=1': [],
-  });
-  const report = await collect({ ...options, api: mock });
-  for (const c of Object.values(report.counts)) assert.deepEqual(c, bucket(0, 0));
-  assert.equal(mock.calls.some(route => route.includes('page=2')), false);
+test('E6 环境 clued-admission 的部署分支策略不止 main 时报错退出 1', async () => {
+  const l = live();
+  const policies = livePage(l, '/environments/' + environment + '/deployment-branch-policies');
+  policies.branch_policies.push({ id: 2, name: 'release/*', type: 'branch' });
+  policies.total_count = 2;
+  const lines = [];
+  assert.equal(await main(['--since', l.rec.window.since, '--until', l.rec.window.until], { api: l.api, write: line => lines.push(line) }), 1);
+  const out = JSON.parse(lines[0]);
+  assert.equal(out.status, 'error');
+  assert.match(out.error, /clued-admission.*release\/\*/);
+  l.rec.get['/environments/' + environment].deployment_branch_policy = { protected_branches: true, custom_branch_policies: false };
+  await assert.rejects(l.collect(), /clued-admission/);
+});
+
+test('E7 暂存规则集旁路为空或只有 5368905 时报错', async () => {
+  for (const bypass of [[], [{ actor_id: 5368905, actor_type: 'Integration', bypass_mode: 'always' }]]) {
+    const l = live();
+    l.rec.get['/rulesets/27437951'].bypass_actors = bypass;
+    await assert.rejects(l.collect(), /旁路/);
+  }
+});
+
+test('E8 规则集旁路有 User 或 RepositoryRole 时报错，并与其他不符项一起报全', async () => {
+  const l = live();
+  l.rec.get['/rulesets/24182890'].bypass_actors.push({ actor_id: 1, actor_type: 'User', bypass_mode: 'always' });
+  l.rec.get['/rulesets/28466453'].bypass_actors.push({ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' });
+  l.rec.get['/environments/' + environment].deployment_branch_policy = null;
+  await assert.rejects(l.collect(), e => ['#24182890 有非 App 旁路：User', '#28466453 有非 App 旁路：RepositoryRole', '环境 clued-admission']
+    .every(part => e.message.includes(part)));
+});
+
+test('E9 disposable 工作流第 2 次由 github-actions[bot] 重跑不影响证实', async () => {
+  const f = fixture();
+  const disposable = run(90, H, { workflow_id: 557, run_attempt: 2 });
+  f.addRuns(actions(H), [disposable]);
+  f.addRunAttempt(disposable, 2, workflowBot);
+  const result = await collectWith(f);
+  assert.equal(result.prs[0].proven, true, JSON.stringify(result.unverified));
+  assert.equal(result.current_streak, 1);
 });
