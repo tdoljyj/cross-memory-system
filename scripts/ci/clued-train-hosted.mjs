@@ -29,10 +29,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, MAIN_MERGE_CHECK, appJwt, cluedRpc, VERIFY_RPC } from './clued-work-admission.mjs';
+import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/clued-runner-job-started.mjs';
 import { trainBringUp } from './clued-train-bring-up.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
 import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './clued-train-flaky.mjs';
-import { ACTIONS_APP_ID, BOARDING_DEFAULT, layerOf, readPolicy } from './merge-admission-policy.mjs';
+import { ACTIONS_APP_ID, BOARDING_DEFAULT, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
 import { sameTrainStatus, trainStatusPlan } from './clued-train-status.mjs';
 import { createGitHubChecksPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
@@ -502,6 +503,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
     throw e;
   } finally {
     await hostedRequeue({ actions, log });
+    await hostedGateRerun({ actions, log, clock });
     if (event === 'schedule' && progressed.length)
       log(JSON.stringify({ schedule_progress: '本该触发的事件缺了', actions: [...new Set(progressed)] }));
   }
@@ -730,6 +732,61 @@ export async function hostedRequeue({ actions, log = console.log, clock = Date.n
       } catch (e) { log(JSON.stringify({ requeue: 'skipped', pr, reason: String(e?.message ?? e) })); }
     }
   } catch (e) { log(JSON.stringify({ requeue: 'skipped', reason: String(e?.message ?? e) })); }
+}
+
+// 任务 f79929d9（PLAN-f79929d9-20261210 §A）：受保护工作流的准入晚到时，带门的 PR 运行第 1 次尝试被钩子拒（门死在 "Set up runner"，
+// 重型 skipped，运行 failure），之后没有事件会再跑它。每一拍对开着的 PR 当前 head 补跑一次：本 PR 本事件的托管准入
+// （kooyumi-admission-verified@执行者 App，判定见下）success，运行是 pull_request 事件、已完成 failure、run_attempt 1、head 等于当前 head，作业里有门作业（钩子的 GATE_JOB）且每个
+// 作业都没跑过（钩子的 ranNothing，与钩子放行第 2 次尝试同源）。靠 run_attempt 1 防循环，每条只补一次。不补的带门运行一行日志列全原因；
+// 没有门作业的运行不归这里管，不记。辅助性质：整个函数不抛，不改本拍结论。
+// 返修 1（独审）：准入是否属于本事件用钩子第 2 次尝试的同一判定 hostedAdmissionCheck（external_id 绑本 PR，started_at 不早于运行创建
+// 15s，completed_at 不晚于此刻），不另抄；它经列车自己的 actions 端口读（路由去掉 /repos/<仓库> 前缀交给 getJson）。原因：没有绑本 PR
+// 的检查 admission_absent，未完成 admission_pending，结论非 success admission_failure，绑定或时刻不符 admission_not_this_event。
+// 返修 2：标题读出 reruns 0 不补（reruns_0；读不出照旧）。
+export async function hostedGateRerun({ actions, log = console.log, clock = Date.now }) {
+  const line = fields => log(JSON.stringify({ gate_rerun: 'skipped', ...fields }));
+  const viaActions = async url => {
+    const route = /^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+(\/.*)$/.exec(String(url))?.[1];
+    if (!route) throw new Error('gate_rerun_route_refused');
+    return new Response(JSON.stringify(await actions.getJson(route)), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const admissionOf = async (p, run) => {
+    const verdict = await hostedAdmissionCheck(viaActions, null, p.base.repo.full_name, p.head.sha, p.number, Date.parse(run.created_at), clock);
+    const reasons = [!verdict.check ? 'admission_absent' : !verdict.settled ? 'admission_pending'
+      : verdict.check.conclusion !== 'success' ? 'admission_failure' : !verdict.admitted ? 'admission_not_this_event' : null];
+    if (parseModeLabel(verdict.check?.output?.title)?.reruns_per_head === 0) reasons.push('reruns_0');
+    return reasons.filter(Boolean);
+  };
+  try {
+    const prs = await actions.getJson('/pulls?state=open&per_page=100');
+    for (const p of Array.isArray(prs) ? prs : []) {
+      const pr = p?.number;
+      try {
+        const sha = p.head.sha;
+        const listed = (await actions.getJson(`/actions/runs?head_sha=${sha}&event=pull_request&status=failure&per_page=100`)).workflow_runs ?? [];
+        const failed = listed.filter(r => r?.status === 'completed' && r.conclusion === 'failure');
+        for (const run of failed) {
+          try {
+            const body = await actions.getJson(`/actions/runs/${run.id}/jobs?per_page=100`);
+            const jobs = Array.isArray(body?.jobs) ? body.jobs : [];
+            if (!jobs.some(job => job?.name === GATE_JOB)) continue;
+            const reasons = [];
+            if (p.draft) reasons.push('draft');
+            reasons.push(...await admissionOf(p, run));
+            if (run.head_sha !== sha) reasons.push('stale_head');
+            if (run.event !== 'pull_request') reasons.push(`event_${run.event}`);
+            if (run.run_attempt !== 1) reasons.push(`run_attempt_${run.run_attempt}`);
+            if (!(Number(body.total_count) <= jobs.length)) reasons.push('jobs_incomplete');
+            for (const job of jobs) if (!ranNothing(job)) reasons.push(`ran:${job?.name}`);
+            if (reasons.length) { line({ pr, run: run.id, reasons }); continue; }
+            const response = await actions.post(`/actions/runs/${run.id}/rerun`);
+            if (response?.status === 201) log(JSON.stringify({ gate_rerun: 'rerun', pr, run: run.id }));
+            else line({ pr, run: run.id, reasons: [`rerun_${response?.status}`] });
+          } catch (e) { line({ pr, run: run.id, reason: String(e?.message ?? e) }); }
+        }
+      } catch (e) { line({ pr, reason: String(e?.message ?? e) }); }
+    }
+  } catch (e) { line({ reason: String(e?.message ?? e) }); }
 }
 
 // GITHUB_RUN_ID and attempt as a train run id (16-12 hex).
