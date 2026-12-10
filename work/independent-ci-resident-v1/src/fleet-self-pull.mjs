@@ -400,6 +400,7 @@ export function residentSelfPull({ root, repository, clock = Date.now,
   let idle = null;
   let lease;
   let stopped = false;
+  let refusedAt = null;
   const show = async (target, phase, code = null, requestId = null, reinstall = undefined, codes = undefined) => {
     const view = { targetVersion: target.version, grantId: target.grant_id, phase, code, requestId,
       targetFingerprint: targetFingerprint(target),
@@ -539,8 +540,10 @@ export function residentSelfPull({ root, repository, clock = Date.now,
           }
         } else {
           const code = codeOf(answer, 'FLEET_PREPARE_FAILED');
-          await show(target, code === 'FLEET_WAITING_FOR_PEERS' ? 'WAITING_FOR_PEERS' : 'PREPARE_FAILED', code, null, undefined, codesOf(answer));
-          next = clock() + RETRY;
+          const codes = codesOf(answer);
+          await show(target, code === 'FLEET_WAITING_FOR_PEERS' ? 'WAITING_FOR_PEERS' : 'PREPARE_FAILED', code, null, undefined, codes);
+          // 服务端拒绝摘牌取决于服务端状态，状态只随下一次探询到本机：等新探询再投，不按 60 秒重新组装。
+          if (codes) refusedAt = view.at; else next = clock() + RETRY;
         }
         return;
       }
@@ -561,6 +564,7 @@ export function residentSelfPull({ root, repository, clock = Date.now,
     if (last?.grantId === target.grant_id && (['CURRENT', 'REFUSED'].includes(last.phase)
       || (last.phase === 'NEEDS_REINSTALL' && matchesFleetTarget(last.targetFingerprint, target)
         && (!canRefreshRefusal || last.reinstall?.refusalId)))) return;
+    if (view.at === refusedAt) return;
     if (!idle || (onDuty && !idle.queueEmpty) || stopped || (op && MOVING.has(op.state))
       || await paused()) return;
     const bundle = byTarget(root, target);

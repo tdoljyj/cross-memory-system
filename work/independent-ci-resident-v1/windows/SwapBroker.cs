@@ -87,7 +87,7 @@ public sealed class SwapBroker : ServiceBase
                     using(var id=System.Security.Principal.WindowsIdentity.GetCurrent()) return id.User.Value;
                 }, () => RenewalGateway.ActiveReceipt(root));
                 try { WritePublicRecord(Path.Combine(root,"broker","renew-key.json"),Renewal.Json(observation)); } catch(Exception) { }
-                if(observation["provider"]!=null && DateTime.UtcNow>=nextProbe && Interlocked.CompareExchange(ref renewalBusy,1,0)==0) {
+                if(observation["provider"]!=null && DateTime.UtcNow>=nextProbe && AcquireProbe(ref renewalBusy,stopped)) {
                     try {
                         foreach(string kind in new[]{"ci","upgrade"}) ObserveConnection(kind);
                         nextProbe=DateTime.UtcNow.AddMinutes(9);
@@ -417,6 +417,12 @@ public sealed class SwapBroker : ServiceBase
       } catch { code="LOCKS_FAILED"; return null; }
     }
 
+    // 后台探询抢 renewalBusy 的唯一入口。
+    internal static bool AcquireProbe(ref int busy, WaitHandle stopped) {
+        // 撞忙就等持有者放开：跳过一轮会让观察超过节点侧 15 分钟有效期，自拉停一段。
+        while(Interlocked.CompareExchange(ref busy,1,0)!=0) if(stopped.WaitOne(RequestPollMs)) return false;
+        return true;
+    }
     int renewalBusy;
     readonly Renewal.StandbyConfirmation standbyConfirmation = new Renewal.StandbyConfirmation();
     volatile string renewalRequestId;
