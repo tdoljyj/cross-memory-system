@@ -1,14 +1,16 @@
 // The plan of an automatic production release (task 57445713; FABLE-auto-release-20261122 §2 item 2, §3).
 //
-// A push to main runs this first, before any credential: it reads the commit each public edge serves (the same
-// /healthz and Connect smoke the rollback record reads) and compares it with the pushed commit by git alone.
-//   - The pushed commit is no longer main's tip: yield (mode ''); the later push has its own run, and its diff from the
-//     served commit carries this commit's changes too.
+// The plan job of clued-migrate-on-main.yml runs this on every push to main, with no credential: it reads the commit each
+// public edge serves (the same /healthz and Connect smoke the rollback record reads) and compares it with the pushed
+// commit by git alone. Its verdict is the mode the same run's release job calls the release workflow with, after migrate.
+//   - The pushed commit is no longer main's tip: yield (mode '', and the step succeeds); the later push has its own run,
+//     and its diff from the served commit carries this commit's changes too (PLAN-57445713-3c-open §B5).
 //   - Nothing between a served commit and the pushed one is a release input: nothing to release (mode '').
 //   - A wrangler production configuration changed: mode 'deploy' (a version rollback cannot undo a configuration).
 //   - Otherwise: mode 'release'.
 // An edge that names no commit, or a diff git cannot compute, fails the plan: it never guesses.
-// Migrations are not planned here: clued-migrate-on-main.yml applies them (PLAN-57445713-cd-status-20261211 §3 step 4).
+// Migrations are not planned here and are no release input: the same run's migrate job applies them before the release
+// (PLAN-57445713-3c-open §B4; the Worker build reads no migration file).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,7 +27,7 @@ export const RELEASE_INPUTS = Object.freeze([
   '!apps/clued-cloud/eslint.config.mjs', '!apps/clued-cloud/scripts/**', '!apps/clued-cloud/supabase/**',
   '!apps/clued-cloud/worker/generated/components.ts', '!apps/kooyumi-connect/tests/**', '!**/*.md',
   'apps/clued-cloud/scripts/build-*', 'apps/clued-cloud/scripts/generate-*', 'apps/clued-cloud/scripts/sites-env.sh',
-  'apps/clued-cloud/supabase/migrations/*.sql', 'protocol/agent/agent-contract.md',
+  'protocol/agent/agent-contract.md',
 ]);
 
 const globToRegExp = (glob) => new RegExp(`^${glob.replace(/\*\*\/|\*\*|\*|\?|[.+^${}()|[\]\\]/g, (token) => ({
@@ -97,11 +99,13 @@ const REASONS = {
   code_changed: '发布内容有变、wrangler 生产配置没变，走 release 的步骤。',
 };
 
+const gitRevParse = (ref) => git(['rev-parse', ref]).trim();
+
 export async function main({ env = process.env, readEdges = readEdgeCommits, changedFiles = gitChangedFiles,
-  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
-  const head = git(['rev-parse', 'HEAD']).trim();
+  revParse = gitRevParse, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+  const head = revParse('HEAD');
   // The checkout fetched every branch at the start of this run: origin/main is main's tip as of now.
-  const tip = git(['rev-parse', 'refs/remotes/origin/main']).trim();
+  const tip = revParse('refs/remotes/origin/main');
   const result = await planRelease({ head, tip, readEdges: () => readEdgesWithRetry(readEdges, wait), changedFiles });
   const lines = ['### 自动发布计划', '', `- 本次提交：\`${head}\``, `- main 尖端：\`${tip}\``];
   for (const [name, commit] of Object.entries(result.served ?? {})) lines.push(`- ${name} 线上提交：\`${commit}\``);

@@ -314,8 +314,8 @@ OWNER_DECISION_HOSTED_JOBS = {
 # checks once more under those names is deleted (task 1a84f92a, PLAN-cicd-endstate-v3-20261130 §4.3);
 # what stays is pinned exactly like the tables above (workflow controls and every job's bytes), and
 # every check name such a job can carry starts with "hosted-", so none can stand in for a
-# check of the independent CI: the migrate-on-main plan job (task 7ed7aa16) and the targeted-test
-# workflow's one job (clued-targeted-tests.yml, task d54f6375). A stale entry fails.
+# check of the independent CI: the migrate-on-main plan job (task 7ed7aa16) and its release halt job (task 57445713),
+# and the targeted-test workflow's one job (clued-targeted-tests.yml, task d54f6375). A stale entry fails.
 HOSTED_SCAFFOLD_SOURCE = "61b65d61"
 HOSTED_SCAFFOLD_PREFIX = "hosted-"
 HOSTED_SCAFFOLD_JOBS = {
@@ -325,9 +325,14 @@ HOSTED_SCAFFOLD_JOBS = {
         # (LOCAL_CALL_JOBS). Framework revision 12: the hosted machines are the standing half of the pool.
         # Addendum §2.1: a push to main is the only trigger, and the halt record counts only from a main run of this
         # repository (was control 84b27ea7…, plan 3bb6f377…).
-        "control_sha256": "277e9255f2e31878cee21a8091b913575cde7b240faa39736080acbb5d04e8c3",
+        # 任务 57445713（PLAN-57445713-3c-open §B3）：同一运行在迁移之后自动发布 Worker。plan 加一步无凭据的发布计划与
+        # 全量历史（fetch-depth: 0）；新托管作业 halt（hosted-release-halt）只读 Actions API 判停，判停时停用本工作流、
+        # 写状态 issue，不带 environment、不碰凭据；新 release 作业是本地调用（LOCAL_CALL_JOBS）
+        # （was control 277e9255…, plan da61b685…）。
+        "control_sha256": "30c1de07f145d9640cd8134952058ca3e5a979469da11549b368fd673303292e",
         "jobs": {
-            "plan": "da61b6858c6bbabd14eb2d91d3bfd26823f70d0b82d51824f223b28e7843e4d4"
+            "plan": "1f92fab39cedc663b50509ba44ce52508eaad90157b5ce92c9f70b8a80ca18f3",
+            "halt": "f379a6944dad161da4a3593e6a46c5edfeea45a785906ce0817a070a04bc9452"
         }
     },
     "clued-targeted-tests.yml": {
@@ -409,14 +414,12 @@ LONG_TERM_HOSTED_JOBS = {
     # public repository's hosted Windows check beside the release job; no environment, no credentials, contents: read,
     # its structure pinned job by job by the publisher Source validator. The release job of this file stays legacy debt
     # (EXACT_SOURCE_CANDIDATE_SUCCESSORS); a job is either legacy debt or long-term hosted, never both.
-    # 任务 57445713：自动发布的 plan（只读计划，无凭据）与 halt（判停：停用本工作流、写状态 issue）两个托管作业，
-    # 默认 ubuntu-slim（control was ce9c9e48…）。
+    # 任务 57445713（PLAN-57445713-3c-open §B3）：workflow_call 加可选的 CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2，控制段随之变；
+    # 作业不增（was control ce9c9e48…）。
     "clued-cloud-production-release.yml": {
-        "control_sha256": "b14c819e47278f7b540946ddf8d21f3680c3fc91e7b8e73987727ac63172e254",
+        "control_sha256": "3631b6009fed3f901f1910cdee1815f90a72a9fc1cd815a649842f098005e9d5",
         "jobs": {
-            "previous-interfaces": "7b43321b04a44a964c9ab039b7f64c6c2d643eb3bcbbc375184b251e97971b0c",
-            "plan": "dffc5bf3b856ce5ad8455895e70a9297e8aa2a4e0d6b51d4c6a295aa819325b0",
-            "halt": "9542540477ac531944eae2b11bec83a0903348f2f38f7f45959465f522d1a00c"
+            "previous-interfaces": "7b43321b04a44a964c9ab039b7f64c6c2d643eb3bcbbc375184b251e97971b0c"
         }
     },
     # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
@@ -436,10 +439,14 @@ LONG_TERM_HOSTED_JOBS = {
 LOCAL_CALL_SOURCE = "7ed7aa16"
 LOCAL_CALL_TARGET = re.compile(r"\./\.github/workflows/([A-Za-z0-9_.-]+\.ya?ml)")
 LOCAL_CALL_JOBS = {
+    # 任务 57445713（PLAN-57445713-3c-open §B3）：加 release 调用（按计划的 deploy 或 release 模式，在 migrate 成功或
+    # 跳过之后）；migrate 一字不改（was control 277e9255…）。
     "clued-migrate-on-main.yml": {
-        "control_sha256": "277e9255f2e31878cee21a8091b913575cde7b240faa39736080acbb5d04e8c3",
-        "jobs": {"migrate": "e9685421a0e64e22dfa7b053ad7bdb6bcffec1db908b1f71b086108559b5b881"},
-        "calls": {"migrate": "./.github/workflows/clued-cloud-production-release.yml"},
+        "control_sha256": "30c1de07f145d9640cd8134952058ca3e5a979469da11549b368fd673303292e",
+        "jobs": {"migrate": "e9685421a0e64e22dfa7b053ad7bdb6bcffec1db908b1f71b086108559b5b881",
+                 "release": "3866910be755900132ccf41086d0b3e2812ce0f6c0cc9acf708b201ee05e931f"},
+        "calls": {"migrate": "./.github/workflows/clued-cloud-production-release.yml",
+                  "release": "./.github/workflows/clued-cloud-production-release.yml"},
     },
 }
 
@@ -505,15 +512,16 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # （was a587e861… / 控制段不变 / 2de7ea82…）。
  # Task 57445713（PLAN-57445713-cd-status-20261211 §三 第 3 步）：deploy、release 在读凭据前加一步全绿门＋尖端判定
  # （release-admission.mjs worker），作业数、路由与权限不变（叠在回滚取消之上，was 23617112… / 控制段不变 / 7663e1be…）。
- # 任务 57445713（FABLE-auto-release-20261122 §2–§4）：合入 main 即自动发布，加 push 触发与 plan、halt 两个托管作业，
- # release 作业改读作业级 RELEASE_MODE（was workflow 5162422d…、control ce9c9e48…、release f1a8181c…）。
+ # 任务 57445713（PLAN-57445713-3c-open §B3）：release.if 的 push 分支加 deploy、release（只限调用方运行的第一次尝试），
+ # workflow_call 加可选的 CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2；作业数、路由与权限不变
+ # （was 5162422d… / ce9c9e48… / f1a8181c…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': '5d7e9bc06cd677ad690e5d865b14ff945b5dfc2c9c90304b42997c06d2fed5c7',
+                                       'workflow_sha256': 'd984a243041a7c4992d56b496925cf752ccd61fd2258daabc0bc01e06616388f',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
-                                       'successor': {'control_sha256': 'b14c819e47278f7b540946ddf8d21f3680c3fc91e7b8e73987727ac63172e254',
-                                                     'jobs': {'release': '34326d87158d7c9f883dfe1edb8a719186732c7ce10c823d6a7db945afd9fee5'}}},
+                                       'successor': {'control_sha256': '3631b6009fed3f901f1910cdee1815f90a72a9fc1cd815a649842f098005e9d5',
+                                                     'jobs': {'release': 'd9397748f7142a2068969b82c8f7eb8a3db8144942c7b7deebd2b029018940e6'}}},
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
  'clued-currentness-post-deploy-attestation.yml': {'kind': 'legacy',

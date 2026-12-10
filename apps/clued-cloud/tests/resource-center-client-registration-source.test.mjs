@@ -314,14 +314,14 @@ test('production capture workflow is owner-only on main and cannot qualify or mu
   assert.match(workflow, /--expected-release-sha "\$GITHUB_SHA"/);
   assert.match(workflow, /CLUED_STORAGE_SOURCE_DATABASE_URL/);
   assert.match(workflow, /CLUED_STORAGE_SOURCE_CLOUDFLARE_TOKEN/);
-  assert.match(workflow, /retention-days: \$\{\{ env\.RELEASE_MODE == 'source-capture' && 1 \|\| 30 \}\}/);
+  assert.match(workflow, /retention-days: \$\{\{ inputs\.mode == 'source-capture' && 1 \|\| 30 \}\}/);
   const capture = workflow.slice(workflow.indexOf('- name: Capture exact nonsecret registration source'),
     workflow.indexOf('- name: Install embedded PostgreSQL ICU compatibility runtime'));
-  assert.match(capture, /^        if: \$\{\{ env\.RELEASE_MODE == 'source-capture' \}\}$/m);
+  assert.match(capture, /^        if: \$\{\{ inputs\.mode == 'source-capture' \}\}$/m);
   assert.doesNotMatch(capture, /secrets\.CLUED_ATTESTATION_DATABASE_URL|secrets\.CLUED_CLOUDFLARE_DEPLOY_TOKEN|wrangler deploy/);
   assert.doesNotMatch(capture, /storage_client_capability_admin_v2|register_snapshot|qualify|supabase_apply/);
-  const deployOrRelease = "env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release'";
-  const workerPreflight = "(env.RELEASE_MODE == 'preflight' && inputs.fleet_release_run == '')";
+  const deployOrRelease = "inputs.mode == 'deploy' || inputs.mode == 'release'";
+  const workerPreflight = "(inputs.mode == 'preflight' && inputs.fleet_release_run == '')";
   const steps = workflow.split(/^      - /m);
   for (const [name, condition] of [
     ...['Install embedded PostgreSQL ICU compatibility runtime', 'Verify projection and MTPE behavior',

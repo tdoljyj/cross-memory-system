@@ -1,28 +1,34 @@
 // The halt of the automatic production release (task 57445713; FABLE-auto-release-20261122 §4).
 //
-// After an automatic run's release job, the halt job decides from the Actions API alone whether to stop the release
-// workflow, in exactly two cases:
+// After the release job of a clued-migrate-on-main.yml run (its first attempt), that workflow's halt job decides from the
+// Actions API alone whether to stop it, in exactly two cases:
 //   - rollback_failed: the rollback step failed (a rollback that did not restore, or whose final reading disagreed,
 //     fails it) or did not finish;
 //   - consecutive_rollbacks: this run and the automatic runs before it, HALT_AFTER_ROLLBACKS commits in a row, each
 //     ended in a rollback. Runs that deployed nothing neither count nor break the row; a run that released, or that
 //     halted (the Owner re-enabled the workflow after it), ends the look back.
-// To halt, it disables this workflow with the job's own token (Actions: write on this job alone) and leaves a note for
-// the Owner on the fixed status issue: where the run stopped and which commit each edge serves. The Owner re-enabling
-// the workflow on GitHub resets it. Nothing else halts: a refused gate, a failed build or a rollback that restored
-// leaves the next tip to release itself.
+// To halt, it disables clued-migrate-on-main.yml with the job's own token (Actions: write on the halt job alone), which
+// stops automatic migrations and releases together, and leaves a note for the Owner on the fixed status issue: where the
+// run stopped, which commit each edge serves and the workflow page to re-enable it on. The Owner re-enabling the
+// workflow on GitHub resets it. Nothing else halts: a refused gate (a not_tip included), a failed build or a rollback
+// that restored leaves the next tip to release itself (PLAN-57445713-3c-open §B3, §B5).
+// The look back reads one page of 100 runs and never pages (§B6): it ends at the first release, failed rollback or
+// halt, and the summary says how many runs it read.
 import fs from 'node:fs';
 import { readEdgeCommits } from './release-worker-versions.mjs';
 
-/** The jobs API names the release job by its id (the job has no name). */
-export const RELEASE_JOB = 'release';
+/**
+ * The jobs API names a called job "<caller job id> / <called job name>": the release workflow's release job (no name,
+ * so its id) called by clued-migrate-on-main's release job. "migrate / release" is a migration, never a release attempt.
+ */
+export const RELEASE_JOB = 'release / release';
 export const ROLLBACK_STEP = 'Roll back the Workers after a failed deploy or verification';
 export const FIRST_DEPLOY_STEP = 'Deploy Clued PDF extractor Worker';
 export const HALT_STEP = 'Disable this workflow and tell the Owner';
-export const HALT_JOB = 'halt';
+export const HALT_JOB = 'hosted-release-halt';
 export const HALT_AFTER_ROLLBACKS = 2;
-export const WORKFLOW_FILE = 'clued-cloud-production-release.yml';
-export const STATUS_ISSUE_TITLE = 'Clued 生产自动发布已停用（clued-cloud-production-release）';
+export const WORKFLOW_FILE = 'clued-migrate-on-main.yml';
+export const STATUS_ISSUE_TITLE = 'Clued 生产自动发布已停用（clued-migrate-on-main）';
 
 const conclusionOf = (job, step) => job?.steps?.find((entry) => entry.name === step)?.conclusion ?? null;
 const ATTEMPTED = new Set(['success', 'failure', 'cancelled']);
@@ -78,7 +84,7 @@ export async function decide({ env = process.env, fetchImpl = globalThis.fetch }
   const current = classifyRun(await firstAttemptJobs(call, runId));
   const previous = [];
   if (current.outcome === 'rolled_back') {
-    // The automatic runs before this one, newest first: push runs on main of this workflow.
+    // The automatic runs before this one, newest first: push runs on main of this workflow, one page of 100 (§B6).
     const { workflow_runs: runs } = await call('GET', `/actions/workflows/${WORKFLOW_FILE}/runs?branch=main&event=push&per_page=100`);
     for (const run of runs.filter((entry) => entry.id < runId).sort((a, b) => b.id - a.id)) {
       previous.push(classifyRun(await firstAttemptJobs(call, run.id)));
@@ -86,7 +92,7 @@ export async function decide({ env = process.env, fetchImpl = globalThis.fetch }
     }
   }
   const decision = decideHalt(current, previous);
-  const line = `本次运行：${current.outcome}；往前看了 ${previous.length} 次自动运行；判停：${decision.halt ? decision.reason : '否'}`;
+  const line = `本次运行：${current.outcome}；回看了 ${previous.length} 个运行（只取一页，最多 100 个）；判停：${decision.halt ? decision.reason : '否'}`;
   console.log(line);
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `### 自动发布判停\n\n${line}\n`);
   if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `halt=${decision.halt}\nreason=${decision.reason ?? ''}\n`);
@@ -109,6 +115,7 @@ export async function halt({ env = process.env, fetchImpl = globalThis.fetch, re
   const edge = await readEdges().catch((error) => ({ error: error?.message ?? String(error) }));
   const served = Object.entries(edge).map(([name, value]) => `- ${name}：${value?.source_commit ? `\`${value.source_commit}\`` : `读不到（${value?.error ?? value}）`}`);
   const run = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`;
+  const page = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW_FILE}`;
   const body = [
     `@${env.GITHUB_REPOSITORY_OWNER} 生产自动发布已判停：${REASONS[env.HALT_REASON] ?? env.HALT_REASON}`,
     '',
@@ -120,7 +127,7 @@ export async function halt({ env = process.env, fetchImpl = globalThis.fetch, re
     '线上正在服务的提交：',
     ...served,
     '',
-    '核清生产状态后，在 GitHub 网页上重新启用本工作流即复位。',
+    `核清生产状态后，在 ${page} 点 Enable workflow 重新启用 Clued migrate on main 即复位；自动迁移和自动发布一起恢复。`,
   ].join('\n');
   const issues = await call('GET', '/issues?state=open&per_page=100');
   const issue = issues.find((entry) => entry.title === STATUS_ISSUE_TITLE && !entry.pull_request);

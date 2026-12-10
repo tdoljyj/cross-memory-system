@@ -2,10 +2,6 @@ name: Clued Cloud production release
 run-name: ${{ inputs.fleet_release_run != '' && format('fleet-release-{0}-{1}', inputs.mode, inputs.fleet_release_run) || (inputs.fleet_dispatch_key != '' && format('fleet-accept-{0}', inputs.fleet_dispatch_key)) || 'Clued Cloud production release' }}
 
 on:
-  # Task 57445713 (FABLE-auto-release-20261122 §2–§4): a push to main releases the Workers with no one dispatching. Every
-  # path: the plan job decides whether anything is to release. The dispatch below stays the Owner's alone.
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       mode:
@@ -112,6 +108,10 @@ on:
         required: true
       CLUED_MIGRATION_DATABASE_URL:
         required: true
+      # Task 57445713 (PLAN-57445713-3c-open §B3): only the automatic release call passes the deploy token; the migrate
+      # call does not, so it is optional here.
+      CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2:
+        required: false
 
 permissions:
   contents: read
@@ -161,119 +161,33 @@ jobs:
         env:
           NODE_OPTIONS: ''
         run: node scripts/ci/clued-fleet-accept.mjs previous-interfaces
-  plan:
-    # Task 57445713 (FABLE-auto-release-20261122 §2 item 2, §3): the plan of an automatic run, before any credential. No
-    # environment, no secret, a read-only token: it reads the commit each public edge serves and compares it with this
-    # push by git alone (scripts/release-plan.mjs). Its verdict is deploy (a wrangler production configuration changed),
-    # release (any other release input changed) or empty: nothing to release, or this push is no longer main's tip and
-    # yields to the later push's run. Only the first attempt plans: a re-run never releases the same commit again.
-    # Migrations are clued-migrate-on-main.yml's (PLAN-57445713-cd-status-20261211 §3 step 4).
-    if: >-
-      github.event_name == 'push' && inputs.mode == '' && github.ref == 'refs/heads/main' &&
-      github.run_attempt == '1'
-    runs-on: ubuntu-slim
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    outputs:
-      mode: ${{ steps.plan.outputs.mode }}
-    defaults:
-      run:
-        working-directory: apps/clued-cloud
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        timeout-minutes: 3
-        with:
-          # The whole history and every branch: the diff runs from the served commit, and origin/main is the tip.
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        timeout-minutes: 5
-        with:
-          node-version: 24.19.0
-      - name: Configure job temporary storage
-        timeout-minutes: 2
-        uses: ./.github/actions/ci-temporary-storage
-      - name: Plan the automatic release
-        id: plan
-        timeout-minutes: 3
-        run: node scripts/release-plan.mjs
-  halt:
-    # Task 57445713 (FABLE-auto-release-20261122 §4): after an automatic run's release job, halt the workflow only when the
-    # rollback did not restore, or the last two automatic releases both ended in rollback (scripts/release-halt.mjs).
-    # This job alone may write Actions (to disable this workflow) and issues (the fixed status issue for the Owner); it
-    # reads no secret. The Owner re-enabling the workflow on GitHub resets the halt.
-    needs: [plan, release]
-    if: >-
-      always() && github.event_name == 'push' && inputs.mode == '' && github.run_attempt == '1' &&
-      (needs.plan.outputs.mode == 'deploy' || needs.plan.outputs.mode == 'release')
-    runs-on: ubuntu-slim
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: write
-      issues: write
-    defaults:
-      run:
-        working-directory: apps/clued-cloud
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        timeout-minutes: 3
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        timeout-minutes: 5
-        with:
-          node-version: 24.19.0
-      - name: Configure job temporary storage
-        timeout-minutes: 2
-        uses: ./.github/actions/ci-temporary-storage
-      - name: Decide whether to halt the automatic release
-        id: decide
-        timeout-minutes: 3
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/release-halt.mjs decide
-      - name: Disable this workflow and tell the Owner
-        if: ${{ steps.decide.outputs.halt == 'true' }}
-        timeout-minutes: 3
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HALT_REASON: ${{ steps.decide.outputs.reason }}
-        run: node scripts/release-halt.mjs halt
   release:
     # Fleet delivery has its own group so it does not queue behind a Worker release.
     concurrency:
       group: ${{ inputs.mode == 'fleet-accept' && 'clued-cloud-fleet-accept' || (inputs.mode == 'preflight' && inputs.fleet_release_run != '') && 'clued-cloud-fleet-migration-read' || 'clued-cloud-production-release' }}
       cancel-in-progress: false
-    needs: [previous-interfaces, plan]
+    needs: previous-interfaces
     # A dispatch needs the Owner as actor and trigger. A call carries its caller's event: push comes only from
-    # clued-migrate-on-main.yml on main, and only migrate mode is admitted for it, whoever pushed. An automatic run (a
-    # push to main, no mode, first attempt) runs only on the plan job's deploy or release verdict. !cancelled(): the
+    # clued-migrate-on-main.yml on main: migrate mode is admitted for it whoever pushed, and deploy and release (task
+    # 57445713) only on that run's first attempt, so a re-run never releases the same commit again. !cancelled(): the
     # previous-interfaces job is skipped in every other run and may fail in a fleet preflight; this job's own conditions
     # decide (a failed replay fails the step that requires it, below).
     if: >-
       !cancelled() &&
       github.ref == 'refs/heads/main' &&
       ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) ||
-      (github.event_name == 'push' && inputs.mode == 'migrate') ||
-      (github.event_name == 'push' && inputs.mode == '' && github.run_attempt == '1' &&
-      (needs.plan.outputs.mode == 'deploy' || needs.plan.outputs.mode == 'release')))
+      (github.event_name == 'push' && (inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1'))))
     runs-on: ubuntu-24.04
     # deploy and release: at least every step plus the rollback (each has its
     # own timeout-minutes; tests/production-release-gate.test.mjs checks the sum).
     # Every other mode keeps 45: the migrate steps have no step timeout, and a
     # stalled migration must not hold the concurrency group longer than before.
     # The fleet release preflight reads the previous-interfaces job's replay within the 45.
-    timeout-minutes: ${{ (inputs.mode == 'deploy' || inputs.mode == 'release' || needs.plan.outputs.mode == 'deploy' || needs.plan.outputs.mode == 'release') && 165 || inputs.mode == 'fleet-accept' && 10 || 45 }}
+    timeout-minutes: ${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 165 || inputs.mode == 'fleet-accept' && 10 || 45 }}
     # OwnerCredential §6.1: CLUED_MIGRATION_DATABASE_URL lives in this
     # environment (Owner setting: deployment branches main only). Its database
     # login is also the release identity: only it may call the release door.
     environment: clued-release
-    # The mode every step reads: the Owner's dispatch or the migrate call names it; an automatic run takes the plan
-    # job's verdict (deploy or release). The job-level if and timeout above read the same two sources.
-    env:
-      RELEASE_MODE: ${{ inputs.mode || needs.plan.outputs.mode }}
     defaults:
       run:
         working-directory: apps/clued-cloud
@@ -287,7 +201,7 @@ jobs:
         timeout-minutes: 5
         with:
           node-version: 24.19.0
-          cache: ${{ env.RELEASE_MODE != 'fleet-accept' && inputs.fleet_release_run == '' && 'npm' || '' }}
+          cache: ${{ inputs.mode != 'fleet-accept' && inputs.fleet_release_run == '' && 'npm' || '' }}
           cache-dependency-path: apps/clued-cloud/package-lock.json
       - name: Configure job temporary storage
         timeout-minutes: 2
@@ -295,6 +209,7 @@ jobs:
       - name: Validate exclusive release mode
         timeout-minutes: 1
         env:
+          RELEASE_MODE: ${{ inputs.mode }}
           SOURCE_REQUEST_ID: ${{ inputs.source_request_id }}
           SOURCE_REQUEST_DIGEST: ${{ inputs.source_request_digest }}
           MIGRATIONS: ${{ inputs.migrations }}
@@ -377,7 +292,7 @@ jobs:
       # and the first deploy: a refusal (not_tip, a check not green, unreadable) changes nothing and rolls nothing back.
       # Every mismatch is reported at once.
       - name: Require main's tip with every required check green
-        if: ${{ env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
@@ -399,7 +314,7 @@ jobs:
       # failed replay must still hand its read-only ledger to the seal, so the
       # step's condition is admission success and not cancelled.
       - name: Require the previous package interface replay
-        if: ${{ env.RELEASE_MODE == 'preflight' && inputs.fleet_release_run != '' }}
+        if: ${{ inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
         timeout-minutes: 1
         env:
           REPLAY_RESULT: ${{ needs.previous-interfaces.result }}
@@ -409,7 +324,7 @@ jobs:
             exit 1
           fi
       - name: Record the previous package interface replay
-        if: ${{ env.RELEASE_MODE == 'preflight' && inputs.fleet_release_run != '' }}
+        if: ${{ inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
         timeout-minutes: 3
         working-directory: .
         env:
@@ -421,14 +336,14 @@ jobs:
           database_url=$(node -e 'let url; try { url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL) } catch { console.error("::error::CLUED_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           CLUED_FLEET_DATABASE_URL="$database_url" node scripts/ci/clued-fleet-accept.mjs record-interfaces
       - name: Read the fleet migration prerequisites
-        if: ${{ !cancelled() && steps.admit.outcome == 'success' && env.RELEASE_MODE == 'preflight' && inputs.fleet_release_run != '' }}
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' && inputs.mode == 'preflight' && inputs.fleet_release_run != '' }}
         timeout-minutes: 3
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
           EXPECTED_RELEASE_SHA: ${{ inputs.expected_release_sha }}
         run: node ../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs read
       - name: Verify the missing fleet migration list
-        if: ${{ env.RELEASE_MODE == 'migrate' && inputs.fleet_release_run != '' }}
+        if: ${{ inputs.mode == 'migrate' && inputs.fleet_release_run != '' }}
         timeout-minutes: 3
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
@@ -436,14 +351,14 @@ jobs:
           MIGRATIONS: ${{ inputs.migrations }}
         run: node ../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs before-migrate
       - name: Check production database credential
-        if: ${{ env.RELEASE_MODE != 'source-capture' && (env.RELEASE_MODE != 'preflight' || inputs.fleet_release_run == '') }}
+        if: ${{ inputs.mode != 'source-capture' && (inputs.mode != 'preflight' || inputs.fleet_release_run == '') }}
         timeout-minutes: 1
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
         run: |
           test -n "$CLUED_ATTESTATION_DATABASE_URL"
       - name: Check least-privilege source credentials
-        if: ${{ env.RELEASE_MODE == 'source-capture' }}
+        if: ${{ inputs.mode == 'source-capture' }}
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_STORAGE_SOURCE_DATABASE_URL }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_STORAGE_SOURCE_CLOUDFLARE_TOKEN }}
@@ -453,12 +368,12 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
       - name: Check production backup encryption credential
-        if: ${{ env.RELEASE_MODE == 'backup' || env.RELEASE_MODE == 'migrate' }}
+        if: ${{ inputs.mode == 'backup' || inputs.mode == 'migrate' }}
         env:
           CLUED_PRODUCTION_BACKUP_KEY: ${{ secrets.CLUED_PRODUCTION_BACKUP_KEY }}
         run: test -n "$CLUED_PRODUCTION_BACKUP_KEY"
       - name: Verify backup and migration database identity
-        if: ${{ env.RELEASE_MODE == 'migrate' }}
+        if: ${{ inputs.mode == 'migrate' }}
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
           CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
@@ -471,7 +386,7 @@ jobs:
       # constant. The retention sweep reminder only warns, and only for a registered
       # job without a success in 48 hours (a database without it reads 'absent').
       - name: Refuse additions while the database is near its size limit
-        if: ${{ env.RELEASE_MODE == 'migrate' }}
+        if: ${{ inputs.mode == 'migrate' }}
         timeout-minutes: 5
         env:
           CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
@@ -498,7 +413,7 @@ jobs:
       # means the same, so the libpq tools below get require instead.
       - name: Create and verify encrypted pre-migration backup
         id: pre_migration_backup
-        if: ${{ env.RELEASE_MODE == 'backup' || env.RELEASE_MODE == 'migrate' }}
+        if: ${{ inputs.mode == 'backup' || inputs.mode == 'migrate' }}
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
           CLUED_PRODUCTION_BACKUP_KEY: ${{ secrets.CLUED_PRODUCTION_BACKUP_KEY }}
@@ -572,7 +487,7 @@ jobs:
             "$scope_proof" "$dump_sha256" "$dump_bytes" "$encrypted_sha256" \
             > "$evidence_dir/production-backup-manifest.json"
       - name: Require verified backup before migration
-        if: ${{ env.RELEASE_MODE == 'migrate' }}
+        if: ${{ inputs.mode == 'migrate' }}
         env:
           BACKUP_OUTCOME: ${{ steps.pre_migration_backup.outcome }}
         run: |
@@ -581,7 +496,7 @@ jobs:
       # secret), so a wrong password or host fails here with a clear message.
       # That login is the release identity (release door v1).
       - name: Record migration database login role
-        if: ${{ env.RELEASE_MODE == 'migrate' }}
+        if: ${{ inputs.mode == 'migrate' }}
         env:
           CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
         run: |
@@ -596,7 +511,7 @@ jobs:
           [ -n "$role" ] || { echo "::error::Unexpected answer from the migration database; nothing changed"; exit 1; }
           echo "Migration database login role: $role"
       - name: Recheck the fleet release commit before applying migrations
-        if: ${{ env.RELEASE_MODE == 'migrate' && inputs.fleet_release_run != '' }}
+        if: ${{ inputs.mode == 'migrate' && inputs.fleet_release_run != '' }}
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
@@ -628,7 +543,7 @@ jobs:
       # its transaction must then hold the door and consume through it.
       - name: Apply the named migrations
         id: apply_migrations
-        if: ${{ env.RELEASE_MODE == 'migrate' }}
+        if: ${{ inputs.mode == 'migrate' }}
         env:
           CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
           MIGRATIONS: ${{ inputs.migrations }}
@@ -772,7 +687,7 @@ jobs:
           node -e 'process.stdout.write(JSON.stringify({contract:"clued.production-migration-apply.v1",source_commit:process.env.GITHUB_SHA,applied:JSON.parse(process.argv[1]),finished_at:new Date().toISOString()},null,2)+"\n")' "$applied" \
             > "$evidence_dir/production-migrations.json"
       - name: Read back fleet migrations and interfaces
-        if: ${{ !cancelled() && env.RELEASE_MODE == 'migrate' && inputs.fleet_release_run != '' && (steps.apply_migrations.outcome == 'success' || steps.apply_migrations.outcome == 'failure') }}
+        if: ${{ !cancelled() && inputs.mode == 'migrate' && inputs.fleet_release_run != '' && (steps.apply_migrations.outcome == 'success' || steps.apply_migrations.outcome == 'failure') }}
         timeout-minutes: 3
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
@@ -787,7 +702,7 @@ jobs:
       # For confirm, the seal transaction finds the replay the preflight run
       # recorded for this commit, its migrations and the current predecessor.
       - name: Check the published acceptance request
-        if: ${{ env.RELEASE_MODE == 'fleet-accept' }}
+        if: ${{ inputs.mode == 'fleet-accept' }}
         timeout-minutes: 4
         working-directory: .
         env:
@@ -801,7 +716,7 @@ jobs:
           set -euo pipefail
           node scripts/ci/clued-fleet-accept.mjs input > "$RUNNER_TEMP/clued-fleet-accept-input.json"
       - name: Open the Owner request to accept the package
-        if: ${{ env.RELEASE_MODE == 'fleet-accept' }}
+        if: ${{ inputs.mode == 'fleet-accept' }}
         timeout-minutes: 3
         working-directory: .
         env:
@@ -832,11 +747,11 @@ jobs:
             < "$RUNNER_TEMP/clued-fleet-accept-input.json" 2>"$err") || true
           cat -- "$err" >&2
           printf '%s\n' "$answer" | node scripts/ci/clued-fleet-accept.mjs report --error-file "$err"
-      - if: ${{ env.RELEASE_MODE != 'backup' && env.RELEASE_MODE != 'migrate' && env.RELEASE_MODE != 'fleet-accept' && inputs.fleet_release_run == '' }}
+      - if: ${{ inputs.mode != 'backup' && inputs.mode != 'migrate' && inputs.mode != 'fleet-accept' && inputs.fleet_release_run == '' }}
         timeout-minutes: 10
         run: npm ci --ignore-scripts
       - name: Capture exact nonsecret registration source
-        if: ${{ env.RELEASE_MODE == 'source-capture' }}
+        if: ${{ inputs.mode == 'source-capture' }}
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_STORAGE_SOURCE_DATABASE_URL }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_STORAGE_SOURCE_CLOUDFLARE_TOKEN }}
@@ -851,7 +766,7 @@ jobs:
             --expected-release-sha "$GITHUB_SHA" \
             --output .sites-runtime/storage-client-source/registration.json
       - name: Install embedded PostgreSQL ICU compatibility runtime
-        if: ${{ (env.RELEASE_MODE == 'preflight' && inputs.fleet_release_run == '') || env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ (inputs.mode == 'preflight' && inputs.fleet_release_run == '') || inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 5
         run: |
           set -euo pipefail
@@ -860,7 +775,7 @@ jobs:
           node ../../scripts/ci/pinned-deb.mjs libicu60 "$icu_deb"
           sudo dpkg -i "$icu_deb"
       - name: Verify projection and MTPE behavior
-        if: ${{ (env.RELEASE_MODE == 'preflight' && inputs.fleet_release_run == '') || env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ (inputs.mode == 'preflight' && inputs.fleet_release_run == '') || inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 10
         run: |
           node --test tests/production-release-gate.test.mjs tests/served-agent-contract.test.mjs
@@ -868,13 +783,13 @@ jobs:
           npm run test:mtpe:intake
           npm run typecheck
       - name: Build exact Worker source
-        if: ${{ (env.RELEASE_MODE == 'preflight' && inputs.fleet_release_run == '') || env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ (inputs.mode == 'preflight' && inputs.fleet_release_run == '') || inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 5
         # Builds the main Worker and the PDF extractor Worker (dist/pdf-extractor),
         # and fails if the main Worker's bundle contains pdf.js.
         run: npm run build
       - name: Verify and build Kooyumi Connect release source
-        if: ${{ (env.RELEASE_MODE == 'preflight' && inputs.fleet_release_run == '') || env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ (inputs.mode == 'preflight' && inputs.fleet_release_run == '') || inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 5
         run: |
           set -euo pipefail
@@ -887,7 +802,7 @@ jobs:
             --evidence-out .sites-runtime/release-evidence/connect-build.json
           node --check "$RUNNER_TEMP/kooyumi-connect-build/worker.mjs"
       - name: Verify database prerequisites and record projection state
-        if: ${{ (env.RELEASE_MODE == 'preflight' && inputs.fleet_release_run == '') || env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ (inputs.mode == 'preflight' && inputs.fleet_release_run == '') || inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 5
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
@@ -896,7 +811,7 @@ jobs:
           node scripts/production-release-gate.mjs --pre-deploy \
             --evidence-out .sites-runtime/release-evidence/production-preflight.json
       - name: Check Cloudflare deployment credential
-        if: ${{ env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 1
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
@@ -914,9 +829,10 @@ jobs:
       # Cron, routes or queue consumers. deploy publishes such commits.
       - name: Record the Worker versions production serves
         id: worker_versions
-        if: ${{ env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 8
         env:
+          RELEASE_MODE: ${{ inputs.mode }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/release-worker-versions.mjs record --mode "$RELEASE_MODE" --out .sites-runtime/release-evidence/worker-versions.json
@@ -929,7 +845,7 @@ jobs:
       # stopped at the gate). Without the door it fails. A release
       # consumes it as deploy: one grant, used once.
       - name: Consume the Owner Grant for this commit
-        if: ${{ env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 3
         working-directory: .
         env:
@@ -951,9 +867,10 @@ jobs:
           cat -- "$err" >&2
           printf '%s\n' "$answer" | node scripts/ci/clued-release-door.mjs report --mode deploy --error-file "$err"
       - name: Ensure Storage job queue exists
-        if: ${{ env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 3
         env:
+          RELEASE_MODE: ${{ inputs.mode }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
         run: |
@@ -969,7 +886,7 @@ jobs:
           fi
       - name: Deploy Clued PDF extractor Worker
         id: first_deploy
-        if: ${{ env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 5
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
@@ -980,7 +897,7 @@ jobs:
         # service binding names it.
         run: npx wrangler deploy --config wrangler.pdf-extractor.jsonc
       - name: Deploy Clued production Worker
-        if: ${{ env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 8
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
@@ -988,24 +905,24 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy --config wrangler.production.jsonc --keep-vars
       - name: Wait until production serves this commit
-        if: ${{ env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 4
         run: >-
           node --input-type=module -e "const { waitForLiveSourceCommit } = await import('./scripts/currentness-live-build.mjs');
           await waitForLiveSourceCommit(process.env.GITHUB_SHA, { log: (line) => console.error(line) });"
       - name: Verify production serves the repository Agent contract
-        if: ${{ env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 3
         run: node scripts/verify-served-agent-contract.mjs --evidence-out .sites-runtime/release-evidence/served-agent-contract.json
       - name: Verify the PDF extractor service binding
-        if: ${{ env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 3
         run: node scripts/verify-pdf-extractor.mjs --evidence-out .sites-runtime/release-evidence/pdf-extractor.json
       # The existing service binding already names clued-cloud. Publish Connect only
       # after the main application's exact commit, contract and PDF binding pass.
       # The same commit's Owner Grant above covers this explicit release cohort.
       - name: Deploy Kooyumi Connect Worker
-        if: ${{ env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 5
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
@@ -1014,7 +931,7 @@ jobs:
           npx wrangler deploy "$RUNNER_TEMP/kooyumi-connect-build/worker.mjs"
           --config ../kooyumi-connect/wrangler.production.jsonc --no-bundle --keep-vars
       - name: Verify Kooyumi Connect production release
-        if: ${{ env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 4
         run: node ../kooyumi-connect/verify-production.mjs --evidence-out .sites-runtime/release-evidence/connect-postflight.json
       # Calls the unchanged gate's --post-deploy until one Cron period plus two
@@ -1022,7 +939,7 @@ jobs:
       # job, a digest mismatch or a stalled call ends it at once. The step
       # timeout is that window plus five minutes.
       - name: Verify projection currentness after deployment
-        if: ${{ env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 17
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
@@ -1033,7 +950,7 @@ jobs:
       # Workers back through the real path; the G6 step below then does not run.
       # It can only fail a run; off (the default) it is not on the path.
       - name: Fail the rollback drill after every verification passed
-        if: ${{ env.RELEASE_MODE == 'release' && inputs.rollback_drill }}
+        if: ${{ inputs.mode == 'release' && inputs.rollback_drill }}
         timeout-minutes: 1
         run: |
           echo "::error title=Rollback drill::Every verification passed; failing on purpose so the Workers roll back to the recorded versions"
@@ -1047,7 +964,7 @@ jobs:
       # rolls nothing back. The database is forward-only; a release carries no
       # migration.
       - name: Roll back the Workers after a failed deploy or verification
-        if: ${{ (failure() || cancelled()) && (env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release') && steps.worker_versions.outcome == 'success' && (steps.first_deploy.outcome == 'success' || steps.first_deploy.outcome == 'failure' || steps.first_deploy.outcome == 'cancelled') }}
+        if: ${{ (failure() || cancelled()) && (inputs.mode == 'deploy' || inputs.mode == 'release') && steps.worker_versions.outcome == 'success' && (steps.first_deploy.outcome == 'success' || steps.first_deploy.outcome == 'failure' || steps.first_deploy.outcome == 'cancelled') }}
         timeout-minutes: 35
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
@@ -1058,7 +975,7 @@ jobs:
       # attestation and the live Worker then name the same commit.
       - name: Verify exact live commit and currentness transport
         id: g6
-        if: ${{ env.RELEASE_MODE == 'deploy' || env.RELEASE_MODE == 'release' }}
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 15
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
@@ -1074,7 +991,7 @@ jobs:
             echo 'The G6 currentness attestation is not confirmed: run the Clued currentness production post-deploy attestation workflow.'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Preserve release evidence
-        if: ${{ always() && (env.RELEASE_MODE != 'preflight' || inputs.fleet_release_run == '') }}
+        if: ${{ always() && (inputs.mode != 'preflight' || inputs.fleet_release_run == '') }}
         timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -1094,7 +1011,7 @@ jobs:
             apps/clued-cloud/.sites-runtime/release-evidence/production-migrations.json
             apps/clued-cloud/.sites-runtime/storage-client-source/registration.json
           if-no-files-found: ignore
-          retention-days: ${{ env.RELEASE_MODE == 'source-capture' && 1 || 30 }}
+          retention-days: ${{ inputs.mode == 'source-capture' && 1 || 30 }}
       # Drill test project sync (Task 87d330d0; FABLE-drill-test-project-sync-20261124 §2.1 and its ruling).
       # After a successful run, except fleet delivery projection/confirmation:
       # export the applied migration list (names, md5, order; the facts the committed ledger
@@ -1106,7 +1023,7 @@ jobs:
       # Its own artifact, apart from the release evidence and the encrypted backup.
       # The halt record under one fixed name: clued-migrate-on-main.yml reads the newest before it plans (Task 7ed7aa16).
       - name: Record the migration halt
-        if: ${{ always() && env.RELEASE_MODE == 'migrate' && steps.apply_migrations.outcome == 'failure' }}
+        if: ${{ always() && inputs.mode == 'migrate' && steps.apply_migrations.outcome == 'failure' }}
         timeout-minutes: 2
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -1116,7 +1033,7 @@ jobs:
           retention-days: 30
           overwrite: true
       - name: Export the applied production history
-        if: ${{ (env.RELEASE_MODE != 'fleet-accept' || (inputs.fleet_operation != 'project' && inputs.fleet_operation != 'confirm')) && (env.RELEASE_MODE != 'preflight' || inputs.fleet_release_run == '') }}
+        if: ${{ (inputs.mode != 'fleet-accept' || (inputs.fleet_operation != 'project' && inputs.fleet_operation != 'confirm')) && (inputs.mode != 'preflight' || inputs.fleet_release_run == '') }}
         timeout-minutes: 3
         continue-on-error: true
         env:
@@ -1137,7 +1054,7 @@ jobs:
             "$out/applied.rows" "$out/production-applied.json"
           rm -f "$out/applied.rows"
       - name: Publish the applied production history
-        if: ${{ (env.RELEASE_MODE != 'fleet-accept' || (inputs.fleet_operation != 'project' && inputs.fleet_operation != 'confirm')) && (env.RELEASE_MODE != 'preflight' || inputs.fleet_release_run == '') }}
+        if: ${{ (inputs.mode != 'fleet-accept' || (inputs.fleet_operation != 'project' && inputs.fleet_operation != 'confirm')) && (inputs.mode != 'preflight' || inputs.fleet_release_run == '') }}
         timeout-minutes: 2
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
