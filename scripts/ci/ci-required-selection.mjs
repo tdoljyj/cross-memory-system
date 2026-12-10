@@ -1088,8 +1088,12 @@ const wholeShardKey = ({ id, command }) => `${id} (${command.cwd}) ${command.arg
 // LPT over the whole plan, with ties in plan and shard-number order. Candidate additions use the loads the trusted units
 // leave behind, so an addition never changes where a trusted unit runs. Equal file keys in different commands are timed by
 // the same table entry but remain separate units of those commands.
-export function packShards(steps, { total, seconds = new Map() }) {
+// Task 666dd26a (PLAN-666dd26a-shard-packing-20261211 §二): with monoSeconds (hosted Windows ci-suites pass 200), a timed
+// unit whose weight reaches it takes an empty shard and keeps it — no other unit joins that shard — and the remaining units
+// break load ties by fewest units, then lowest shard number. Without monoSeconds the assignment is the old one, unit for unit.
+export function packShards(steps, { total, seconds = new Map(), monoSeconds = null }) {
   const loads = new Array(total).fill(0);
+  const counts = new Array(total).fill(0);
   const packed = steps.map((step) => {
     const { command, argv } = step;
     const accepts = command.every ? [] : shardFiles(command, argv);
@@ -1103,13 +1107,35 @@ export function packShards(steps, { total, seconds = new Map() }) {
   for (const added of [false, true]) {
     const units = packed.filter(({ command }) => Boolean(command.expanded) === added).flatMap((step) => step.units);
     units.sort((a, b) => b.weight - a.weight);
+    const locked = monoSeconds === null ? null : new Set();
+    if (locked !== null) {
+      for (const unit of units) {
+        if (!unit.timed || unit.weight < monoSeconds) continue;
+        const free = loads.findIndex((load, at) => load === 0 && !locked.has(at));
+        if (free === -1) break;
+        unit.shard = free + 1;
+        loads[free] += unit.weight;
+        counts[free] += 1;
+        locked.add(free);
+      }
+    }
     for (const unit of units) {
-      let best = 0;
-      for (let at = 1; at < loads.length; at += 1) {
-        if (loads[at] < loads[best]) best = at;
+      if (unit.shard !== undefined) continue;
+      let best = -1;
+      for (let at = 0; at < loads.length; at += 1) {
+        if (locked !== null && locked.has(at)) continue;
+        if (best === -1) { best = at; continue; }
+        if (loads[at] < loads[best]
+          || (locked !== null && loads[at] === loads[best] && counts[at] < counts[best])) best = at;
+      }
+      if (best === -1) {
+        for (let at = 0; at < loads.length; at += 1) {
+          if (best === -1 || loads[at] < loads[best]) best = at;
+        }
       }
       unit.shard = best + 1;
       loads[best] += unit.weight;
+      counts[best] += 1;
     }
   }
   return packed;
@@ -1328,7 +1354,12 @@ export function candidateSuites(check, root, { platform = null, trusted = fileUR
 
 // A suite whose list names a file its checkout lacks (ListedFilesMissing) is no unit of any shard: its plan is that one entry,
 // and every shard of it fails before starting a command (executeSuite).
-function planSuiteShards(ids, { root, env, total, seconds, log = console.log }) {
+// Task 666dd26a (PLAN-666dd26a-shard-packing-20261211 §二 1): on a hosted Windows runner a single timed file of 200+
+// seconds otherwise pins the slowest shard; it takes a shard of its own there. Every other platform keeps the old packing.
+const MONO_SHARD_SECONDS = 200;
+const monoSecondsFor = (env, platform) => (env.GITHUB_ACTIONS === 'true' && platform === 'win32' ? MONO_SHARD_SECONDS : null);
+
+function planSuiteShards(ids, { root, env, total, seconds, log = console.log, monoSeconds = null }) {
   const steps = [];
   const missing = new Map();
   for (const id of ids) {
@@ -1345,7 +1376,7 @@ function planSuiteShards(ids, { root, env, total, seconds, log = console.log }) 
     }
   }
   const bySuite = new Map(ids.map((id) => [id, missing.get(id) ?? []]));
-  for (const step of packShards(steps, { total, seconds })) bySuite.get(step.id).push(step);
+  for (const step of packShards(steps, { total, seconds, monoSeconds })) bySuite.get(step.id).push(step);
   return bySuite;
 }
 
@@ -1353,7 +1384,7 @@ function planSuiteShards(ids, { root, env, total, seconds, log = console.log }) 
 export function planShards(check, { root, env = process.env, platform = hostPlatform(), total, seconds, log = console.log }) {
   const trusted = selectSuites(check, null, platform).suites;
   const added = candidateSuites(check, root, { platform, env }).map(({ id }) => id);
-  return planSuiteShards([...trusted, ...added], { root, env, total, seconds, log });
+  return planSuiteShards([...trusted, ...added], { root, env, total, seconds, log, monoSeconds: monoSecondsFor(env, platform) });
 }
 
 // The seconds each of `total` shards of one suite would take: the suite's own shard plan (planSuiteShards, the plan
@@ -2878,7 +2909,8 @@ export async function runSelected(suites, { root, env = process.env, run = runSu
     try {
       const { table, info } = shardTiming(shardSecondsFile);
       const options = { root, env, total: shard?.total ?? lanes, seconds: table };
-      const plans = check ? planShards(check, { ...options, platform, log }) : planSuiteShards(suites, { ...options, log });
+      const plans = check ? planShards(check, { ...options, platform, log })
+        : planSuiteShards(suites, { ...options, log, monoSeconds: monoSecondsFor(env, platform) });
       for (const id of suites) {
         if (!plans.has(id)) throw new Error(`suite ${id} is missing from the full shard plan`);
       }

@@ -4993,6 +4993,71 @@ test('--write-shard-seconds takes the median of three whole-command samples', (t
   assert.deepEqual(packed.map(({ units }) => units.map(({ shard }) => shard)), [[2, 2], [1]]);
 });
 
+// 任务 666dd26a（PLAN-666dd26a-shard-packing-20261211 §三）：hosted Windows 的 ci-suites 分片墙钟均衡。
+// 夹具：total=3、parallelism=2、monoSeconds=200；C1 单文件 huge=300，C2 四文件各 150，C3 四文件各 140。
+// 墙钟估计器：wall(片) = Σ命令 max(该片该命令子集最长文件, 子集秒数和/P)，命令间串行。
+const SHARD_FIXTURE_PARALLELISM = 2;
+
+function shardFixtureSteps() {
+  const step = (id, files) => {
+    const argv = ['node', '--test', ...files];
+    return { id, command: { cwd: '.', argv }, argv };
+  };
+  return [
+    step('c1', ['huge.test.mjs']),
+    step('c2', ['a.test.mjs', 'b.test.mjs', 'c.test.mjs', 'd.test.mjs']),
+    step('c3', ['e.test.mjs', 'f.test.mjs', 'g.test.mjs', 'h.test.mjs']),
+  ];
+}
+
+function shardFixtureSeconds() {
+  return new Map([['huge.test.mjs', 300], ['a.test.mjs', 150], ['b.test.mjs', 150], ['c.test.mjs', 150], ['d.test.mjs', 150],
+    ['e.test.mjs', 140], ['f.test.mjs', 140], ['g.test.mjs', 140], ['h.test.mjs', 140]]);
+}
+
+// 最慢片的墙钟估计（命令间串行；命令内文件按并行度折算成 子集和/P）。
+function slowestShardWall(packed, parallelism = SHARD_FIXTURE_PARALLELISM) {
+  const walls = new Array(Math.max(...packed.flatMap(({ units }) => units.map(({ shard }) => shard)), 0)).fill(0);
+  for (const step of packed) {
+    for (let at = 0; at < walls.length; at += 1) {
+      const subset = step.units.filter((unit) => unit.shard === at + 1);
+      if (subset.length === 0) continue;
+      const longest = Math.max(...subset.map((unit) => unit.weight));
+      const sum = subset.reduce((acc, unit) => acc + unit.weight, 0);
+      walls[at] += Math.max(longest, sum / parallelism);
+    }
+  }
+  return Math.max(...walls);
+}
+
+test('monoSeconds 让超长文件独占一片，最慢片墙钟估计不超过旧分配的 0.75 倍（任务 666dd26a）', () => {
+  const steps = shardFixtureSteps();
+  const seconds = shardFixtureSeconds();
+  const old = selection.packShards(steps, { total: 3, seconds });
+  const slowestOld = slowestShardWall(old);
+  assert.equal(slowestOld, 440, '旧分配（LPT、并列取小下标）的最慢片估计：S1={300,140,140} → 300+140');
+  const packed = selection.packShards(steps, { total: 3, seconds, monoSeconds: 200 });
+  const slowestNew = slowestShardWall(packed);
+  assert.ok(slowestNew <= 0.75 * slowestOld, `新最慢估计 ${slowestNew} 应 ≤ 0.75 × 旧最慢估计 ${slowestOld}`);
+  const units = packed.flatMap((step) => step.units);
+  const huge = units.find((unit) => unit.key === 'huge.test.mjs');
+  assert.equal(huge.weight, 300);
+  // huge 独占一片：该片只有它一个单元，其余 8 个单元摊进另外两片。
+  assert.equal(units.filter((unit) => unit.shard === huge.shard).length, 1);
+  const others = [1, 2, 3].filter((shard) => shard !== huge.shard);
+  for (const shard of others) {
+    assert.equal(units.filter((unit) => unit.shard === shard).length, 4, `片 ${shard} 应分到 4 个单元`);
+  }
+});
+
+test('回归：不传 monoSeconds 时 packShards 的分配与旧实现（LPT、并列取小下标）逐单元一致（任务 666dd26a）', () => {
+  // 旧算法对该夹具的分配（手算，独立于实现）：300→S1；150×4 依次 S2,S3,S2,S3；140×4 负载并列取小下标 S1,S2,S3,S1。
+  const packed = selection.packShards(shardFixtureSteps(), { total: 3, seconds: shardFixtureSeconds() });
+  assert.deepEqual(packed.flatMap((step) => step.units.map((unit) => [unit.key, unit.shard])), [
+    ['huge.test.mjs', 1], ['a.test.mjs', 2], ['b.test.mjs', 3], ['c.test.mjs', 2], ['d.test.mjs', 3],
+    ['e.test.mjs', 1], ['f.test.mjs', 2], ['g.test.mjs', 3], ['h.test.mjs', 1]]);
+});
+
 // --run-prepush (task 3435f8bf, FABLE-ci-one-round-20261124 §3.7 ruling 1): the push entry runs these few static checks on
 // the tree the push would merge into main. One list, the runner budget suite's commands by reference, never a copy.
 test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget part is the suite\'s own command objects', () => {
