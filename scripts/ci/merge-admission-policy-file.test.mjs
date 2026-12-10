@@ -38,7 +38,7 @@ test("workflows: the admission and re-verification jobs read the state variable;
   // Step 2: a pull request that is no longer open is not judged.
   assert.match(admission, /^ {6}github\.event\.action != 'closed' &&\n {6}github\.event\.pull_request\.state == 'open' &&\n/m);
   // Step 2 (§4.2): turning auto-merge on or off re-judges the pull request.
-  assert.match(admission, /^ {4}types: \[opened, synchronize, reopened, edited, ready_for_review, closed, auto_merge_enabled, auto_merge_disabled\]$/m);
+  assert.match(admission, /^ {4}types: \[opened, synchronize, reopened, edited, ready_for_review, auto_merge_enabled, auto_merge_disabled\]$/m);
   // K4 (PLAN-pr-to-merge-latency-20261202 §2 D): the admission job self-tests
   // no more (about 61 s per admission, the same tests twice). The S
   // admission-self-tests suite (each pull request head) carries them all before
