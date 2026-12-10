@@ -401,7 +401,8 @@ test('只读到删除记录的短页和失败的下一游标不能视作推送�
   const next = route + '&after=deleted';
   f.addPage(route, [deletion], next);
   f.pages.set(next, new Error('活动下一页读取失败'));
-  await assert.rejects(collectWith(f), /活动下一页读取失败/);
+  const unread = await collectWith(f);
+  assert.deepEqual(unread.unverified.filter(e => e.pr === 7).map(e => [e.reason, e.stage]), [['read-unverified', 'branch-history']]);
   assert.equal(f.calls.filter(path => path === next).length, 4);
 });
 
@@ -417,6 +418,7 @@ test('User 强推同时带入合并提交，树、前进和合并分别判断', 
   ]);
   const result = await collectWith(f);
   assert.deepEqual(reasons(result), ['workflow-bot-action', 'push-tree-unchanged', 'push-not-forward', 'push-contains-merge']);
+  assert.equal(result.unverified.find(e => e.reason === 'push-contains-merge').merge_commits, 1);
   assert.ok(result.unverified.slice(1).every(e => e.pr === 7 && e.before === OLD && e.after === H && e.evidence.startsWith('https://')));
   assert.equal(result.current_streak, 0);
 });
@@ -480,7 +482,8 @@ test('活动翻到下一游标后，按 before/after 校验 main 和 PR 分支�
   assert.equal((await collectWith(f)).prs[0].push_count, 2);
   assert.ok(f.calls.includes(next) && f.calls.includes(branchNext));
   f.addPage(branchNext, [first]);
-  await assert.rejects(collectWith(f), /活动记录不相接.*feature-7/);
+  const disconnected = await collectWith(f);
+  assert.ok(disconnected.unverified.some(e => e.reason === 'read-unverified' && e.stage === 'branch-history'));
   f.addPage(next, [{ ...f.mainRows[0], after: hex(999) }]);
   await assert.rejects(collectWith(f), /活动记录不相接.*main/);
   f.addPage(mainRoute, [f.mainRows[1]]);
@@ -609,7 +612,7 @@ test('从 PR 首次推送找较早的 S，按 SHA 发现暂存 dispatch', async 
   assert.equal(result.current_streak, 0);
 });
 
-test('分页去重失败重读，稳定后继续；缺少身份、1000 条、尝试身份错误均报错', async () => {
+test('分页去重失败重读，稳定后继续；缺少身份、1000 条、尝试身份错误只记受影响样本', async () => {
   const f = fixture();
   const route = page(actions(H)), next = route + '&page=2';
   const first = run(1, H), second = run(2, H);
@@ -620,14 +623,18 @@ test('分页去重失败重读，稳定后继续；缺少身份、1000 条、尝
   assert.deepEqual(reasons(await collectWith(f)), []);
   assert.equal(reads, 3);
   f.pages.set(next, () => payload(first));
-  await assert.rejects(collectWith(f), /列表不完整/);
+  const drifted = await collectWith(f);
+  assert.ok(drifted.unverified.some(e => e.reason === 'read-unverified' && e.stage === 'runs'));
   f.addPage(route, { total_count: 1, workflow_runs: [run(null, H)] });
-  await assert.rejects(collectWith(f), /缺少条目身份/);
+  const noIdentity = await collectWith(f);
+  assert.ok(noIdentity.unverified.some(e => e.reason === 'read-unverified' && e.stage === 'runs'));
   f.addPage(route, { total_count: 1000, workflow_runs: [] });
-  await assert.rejects(collectWith(f), /1000 条上限/);
+  const capped = await collectWith(f);
+  assert.ok(capped.unverified.some(e => e.reason === 'read-unverified' && e.stage === 'runs'));
   f.addRuns(actions(H), [run(99, H, { run_attempt: 2 })]);
   f.addRunAttempt(run(99, OLD), 2, bot);
-  await assert.rejects(collectWith(f), /attempt 响应与运行不一致/);
+  const mismatch = await collectWith(f);
+  assert.ok(mismatch.unverified.some(e => e.reason === 'read-unverified' && e.stage === 'attempts'));
 });
 
 test('时间线按来源识别没有顶层 ID 的交叉引用，缺少关闭或合入终点时未证实', async () => {
@@ -639,7 +646,8 @@ test('时间线按来源识别没有顶层 ID 的交叉引用，缺少关闭或�
   f.set(route, [cross]);
   assert.deepEqual(reasons(await collectWith(f)), ['timeline-landing-unverified']);
   f.set(route, [...initial, { ...cross, source: {} }]);
-  await assert.rejects(collectWith(f), /缺少条目身份/);
+  const noIdentity = await collectWith(f);
+  assert.ok(noIdentity.unverified.some(e => e.reason === 'read-unverified' && e.stage === 'timeline'));
 });
 
 test('GET 每次尝试都计数，四次失败和请求/分页上限均报错', async () => {
@@ -866,4 +874,70 @@ test('落地规则集旁路是列车 App 再加一个别的 App 时报错', asyn
   f.objects.set('/rulesets/10', { ...details, bypass_actors: [...details.bypass_actors,
     { actor_type: 'Integration', actor_id: 123, bypass_mode: 'always' }] });
   await assert.rejects(collectWith(f), /main 列车落地规则集 #10 的旁路须恰为列车 App（always）/);
+});
+
+// T1–T4（PLAN-0f4789cf）：只关乎单个样本的读取读不全时只记该样本 read-unverified，整轮照常出数；
+// 预算耗尽与代码缺陷仍整轮报错。
+test('T1 单样本读不全只记该样本：比较分页状态不一致、分支活动不相接，整轮照常出数', async () => {
+  const f = fixture([{ number: 7 }, { number: 8 }, { number: 9 }]);
+  // 7：推送比较两页 status 不一致（ahead → diverged）。
+  const compareRoute = page('/compare/' + B + '...' + H);
+  const extra = f.addCommit(hex(700), [B]);
+  f.addPage(compareRoute, { status: 'ahead', total_commits: 1, commits: [f.objects.get('/commits/' + H)], merge_base_commit: { sha: B } }, compareRoute + '&page=2');
+  f.addPage(compareRoute + '&page=2', { status: 'diverged', total_commits: 1, commits: [extra], merge_base_commit: { sha: B } });
+  // 8：PR 分支活动两条前后不相接。
+  const ref8 = 'feature-8';
+  f.set(activity(ref8), [record(151, ref8, 'push', H, hex(801), at(2)), record(152, ref8, 'push', hex(802), hex(803), at(3))]);
+  const result = await collectWith(f);
+  assert.deepEqual(result.prs.map(pr => [pr.number, pr.proven]), [[7, false], [8, false], [9, true]]);
+  assert.deepEqual(result.unverified.filter(e => e.pr === 7).map(e => [e.reason, e.stage]), [['read-unverified', 'push']]);
+  assert.deepEqual(result.unverified.filter(e => e.pr === 8).map(e => [e.reason, e.stage]), [['read-unverified', 'branch-history']]);
+  assert.equal(result.prs[2].proven, true);
+  assert.equal(result.current_streak, 1);
+  const lines = [];
+  assert.equal(await main(['--since', options.since, '--until', options.until], { api: f.api, write: line => lines.push(line) }), 0);
+  assert.equal(JSON.parse(lines[0]).status, 'ok');
+});
+
+test('T2 比较 1200 条分 12 页读完不报错，合并提交每次推送只汇总一条', async () => {
+  const f = fixture();
+  const route = '/compare/' + B + '...' + H;
+  const mk = (id, parents) => ({ sha: id, parents: parents.map(p => ({ sha: p })) });
+  const commits = Array.from({ length: 1200 }, (_, i) => mk(hex(10000 + i), [B]));
+  commits[0] = mk(hex(20000), [B, hex(20001)]);
+  commits[400] = mk(hex(20002), [B, hex(20003)]);
+  commits[800] = mk(hex(20004), [B, hex(20005)]);
+  commits[1199] = mk(H, [B]);
+  for (let i = 0; i < 12; i++) {
+    const body = { status: 'ahead', total_commits: 1200, commits: commits.slice(i * 100, i * 100 + 100), merge_base_commit: { sha: B } };
+    f.addPage(page(route) + (i ? '&page=' + (i + 1) : ''), body, i < 11 ? page(route) + '&page=' + (i + 2) : null);
+  }
+  const result = await collectWith(f);
+  assert.equal(result.prs[0].proven, false);
+  const merges = result.unverified.filter(e => e.reason === 'push-contains-merge');
+  assert.equal(merges.length, 1);
+  assert.equal(merges[0].merge_commits, 3);
+  assert.equal(merges[0].evidence, 'https://github.com/' + repo + '/commit/' + hex(20000));
+  assert.ok(!result.unverified.some(e => e.reason === 'read-unverified'));
+});
+
+test('T3 排除项的推送比较读不全只记该样本，连续数跳过排除项', async () => {
+  const f = fixture([{ number: 7 }, { number: 8 }]);
+  f.pages.set(page('/compare/' + B + '...' + H), new Error('compare 读取失败'));
+  const result = await collectWith(f, { exclude: [7] });
+  assert.equal(result.status, 'ok');
+  assert.equal(result.prs[0].excluded, true);
+  assert.deepEqual(result.unverified.filter(e => e.pr === 7).map(e => [e.reason, e.stage]), [['read-unverified', 'push']]);
+  assert.equal(result.prs[1].proven, true);
+  assert.equal(result.current_streak, 1);
+});
+
+test('T4 守卫：预算耗尽仍整轮报错；节点状态读不全给全部样本各记一条', async () => {
+  const f = fixture();
+  await assert.rejects(collectWith(f, { maxRequests: 18 }), /读取上限/);
+  const g = fixture([{ number: 7 }, { number: 8 }]);
+  g.pages.set(page('/commits/' + H + '/statuses'), new Error('节点状态读取失败'));
+  const result = await collectWith(g);
+  assert.deepEqual(result.unverified.filter(e => e.reason === 'read-unverified').map(e => [e.pr, e.stage]),
+    [[7, 'node-statuses'], [8, 'node-statuses']]);
 });
