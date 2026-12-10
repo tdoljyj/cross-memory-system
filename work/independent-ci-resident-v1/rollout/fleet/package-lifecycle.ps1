@@ -66,6 +66,37 @@ function Test-FleetUpgradeInProgress($answer, [scriptblock]$Now = { [DateTimeOff
   throw 'FLEET_UPGRADER_HEARTBEAT_UNKNOWN'
 }
 
+# A reinstall replaces whatever in-place operation the upgrader holds (its delist and drain take over, cleanup
+# removes resident\upgrade), except one the live upgrader is applying or undoing: RUNNING and ROLLING_BACK have
+# side effects in flight (uninstall-resident.ps1, same two states) and are not stopped halfway. A stopped upgrader
+# holds nothing in flight, whatever status.json says (stale: the reinstall goes on). status.json is renamed into
+# place whole, so an unreadable one is refused unless the upgrader is stopped.
+function Assert-FleetNoUpgradeInFlight {
+  $file = Join-Path $FleetResources.ciRoot 'resident\upgrade\status.json'
+  Assert-FleetLocalPath $file
+  $item = Get-FleetPathItem $file
+  if ($null -eq $item) { return }
+  $op = $null; $state = 'UNREADABLE'
+  try {
+    $op = Get-Key ((New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($item.FullName))) 'op'
+    $state = Get-Key $op 'state'
+  } catch { }
+  if ($state -cnotin @('RUNNING','ROLLING_BACK','UNREADABLE')) { return }
+  if ($state -ceq 'UNREADABLE') { $op = @{ opId = [guid]::Empty.ToString('D') } }
+  # The liveness proof refuses with its own code, which names the operation and state like the stop below; a failure
+  # that is not one of them (a CIM or lock read error) is an unknown heartbeat, never a bare .NET message.
+  $refusal = $null
+  try {
+    if (Test-FleetUpgradeInProgress @{ op = $op }) { $refusal = 'FLEET_REINSTALL_UPGRADE_IN_PROGRESS' }
+  } catch {
+    $refusal = [string]$_.Exception.Message
+    if ($refusal -cnotin @('FLEET_UPGRADER_HEARTBEAT_UNKNOWN', 'FLEET_UPGRADER_OPERATION_REFUSED')) {
+      $refusal = 'FLEET_UPGRADER_HEARTBEAT_UNKNOWN'
+    }
+  }
+  if ($refusal) { Stop-StageWithCause $refusal ([string]$op.opId + '/' + $state) }
+}
+
 function Get-FleetFirewallRules {
   @(Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction Stop | Where-Object { $_.Name -iin $FleetResources.firewallRules })
 }
@@ -2671,6 +2702,9 @@ function Get-FleetInventoryCause($facts) {
 }
 
 function Invoke-FleetCleanupPreflight($context) {
+  # The guard runs on every path into the preflight: the cleanup step before the delist, Invoke-FleetCleanup before
+  # Stop-FleetWindowsWriters, the install retry of Invoke-FleetStep.
+  Assert-FleetNoUpgradeInFlight
   # The items that did not fit are collected on the formal path exactly as on the debug path: the failure
   # names every one of them, not only the terminal code.
   $diagnostics = [Collections.Generic.List[object]]::new()
