@@ -310,9 +310,9 @@ test('已钉落地检查时，暂存规则集旁路为空或属于别的 App 均
   const f = fixture();
   const details = f.objects.get('/rulesets/11');
   f.objects.set('/rulesets/11', { ...details, bypass_actors: [] });
-  await assert.rejects(collectWith(f), /暂存分支.*旁路|旁路.*#11/);
+  await assert.rejects(collectWith(f), /暂存分支规则集缺少列车 App 的 always 旁路：#11/);
   f.objects.set('/rulesets/11', { ...details, bypass_actors: [{ ...details.bypass_actors[0], actor_id: 123 }] });
-  await assert.rejects(collectWith(f), /暂存分支.*旁路|旁路.*#11/);
+  await assert.rejects(collectWith(f), /暂存分支规则集缺少列车 App 的 always 旁路：#11/);
 });
 
 test('已钉落地检查时，旁路不可读、为空、属于别的 App 或经典保护存在均报错', async () => {
@@ -749,6 +749,28 @@ test('E2 与在途时段相交的人工 workflow_dispatch（clued-train-hosted�
   assert.equal(pr1620(report).proven, false);
 });
 
+test('E2b 持有身份作业认不出发起方式（log_url 只到运行层、发起者为 Organization）时记 train-app-unverified', async () => {
+  const runId = 9000000002;
+  for (const [label, log_url, actor, run, job] of [
+    ['log_url 认不出作业', 'https://github.com/' + repo + '/actions/runs/' + runId, userOwner, null, null],
+    ['发起者为 Organization', 'https://github.com/' + repo + '/actions/runs/' + runId + '/job/9000000003',
+      { login: 'kooyumi-org', type: 'Organization' }, runId, 9000000003],
+  ]) {
+    const l = live();
+    const id = 9000000001;
+    livePage(l, deployments).unshift({ id, ref: 'main', environment, created_at: '2026-12-10T16:00:00Z' });
+    l.rec.page[page('/deployments/' + id + '/statuses')] = { next: null, body: [
+      { id: 2, state: 'success', created_at: '2026-12-10T16:03:00Z', log_url }, { id: 1, state: 'in_progress', created_at: '2026-12-10T16:00:10Z', log_url }] };
+    l.rec.get['/actions/runs/' + runId] = { id: runId, name: 'clued-train-hosted', path: '.github/workflows/clued-train-hosted.yml',
+      event: 'workflow_dispatch', run_attempt: 1, head_sha: hex(3), actor, triggering_actor: actor };
+    const report = await l.collect();
+    const found = pr1620(report).unverified.filter(e => e.kind === 'executor-run');
+    assert.deepEqual(found.map(e => [e.reason, e.run, e.job, e.attempt]), [['train-app-unverified', run, job, run === null ? null : 1]], label);
+    assert.deepEqual(report.desk_reconciliation, [], label);
+    assert.equal(pr1620(report).proven, false, label);
+  }
+});
+
 test('E3 落地运行第 2 次尝试由 User 发起时记 user-action，落地推送不算列车证实', async () => {
   const l = live();
   const route = '/actions/runs/' + landingRun;
@@ -820,4 +842,28 @@ test('E9 disposable 工作流第 2 次由 github-actions[bot] 重跑不影响证
   const result = await collectWith(f);
   assert.equal(result.prs[0].proven, true, JSON.stringify(result.unverified));
   assert.equal(result.current_streak, 1);
+});
+
+test('同一时刻自动作业与人工持有身份作业同时覆盖某次推送时记未证实', async () => {
+  const f = fixture();
+  const autoLog = 'https://github.com/' + repo + '/actions/runs/9001/job/9002';
+  const manualLog = 'https://github.com/' + repo + '/actions/runs/9003/job/9004';
+  const helper = { login: 'helper', type: 'User' };
+  f.objects.set('/actions/runs/9003', run(9003, B, { event: 'workflow_dispatch', actor: helper, triggering_actor: helper }));
+  f.set(deployments, [{ id: 9101, ref: 'main', environment, created_at: at(0) }, { id: 9102, ref: 'main', environment, created_at: at(0) }]);
+  f.set('/deployments/9101/statuses', [{ id: 2, state: 'success', created_at: at(8), log_url: autoLog }, { id: 1, state: 'in_progress', created_at: at(0), log_url: autoLog }]);
+  f.set('/deployments/9102/statuses', [{ id: 4, state: 'success', created_at: at(8), log_url: manualLog }, { id: 3, state: 'in_progress', created_at: at(0), log_url: manualLog }]);
+  const report = await collectWith(f);
+  const found = report.unverified.filter(item => item.pr === 7).map(item => [item.kind, item.reason]);
+  assert.ok(found.some(([kind, reason]) => kind === 'executor' && reason === 'train-app-unverified'), JSON.stringify(found));
+  assert.ok(found.some(([kind, reason]) => kind === 'executor-run' && reason === 'user-action'), JSON.stringify(found));
+  assert.equal(report.prs[0].proven, false);
+});
+
+test('落地规则集旁路是列车 App 再加一个别的 App 时报错', async () => {
+  const f = fixture();
+  const details = f.objects.get('/rulesets/10');
+  f.objects.set('/rulesets/10', { ...details, bypass_actors: [...details.bypass_actors,
+    { actor_type: 'Integration', actor_id: 123, bypass_mode: 'always' }] });
+  await assert.rejects(collectWith(f), /main 列车落地规则集 #10 的旁路须恰为列车 App（always）/);
 });

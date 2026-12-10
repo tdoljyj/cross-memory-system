@@ -691,9 +691,15 @@ export async function collect({ repo = REPO, since, until, exclude = [], api = g
             pushed_at: beijing(record.at), runs: covering.map(h => h.run) });
         }
         const seen = new Set(), from = sample.first ?? sample.created;
-        for (const h of executorRuns.filter(h => h.manual === true && h.from < sample.land.at && h.to > from)) {
+        for (const h of executorRuns.filter(h => h.manual !== false && h.from < sample.land.at && h.to > from)) {
           if (seen.has(h.run + ':' + h.attempt)) continue;
           seen.add(h.run + ':' + h.attempt);
+          // 认不出发起方式（log_url 只到运行层或发起者不是 User／Bot）时只记未证实，不当人工干预销账。
+          if (h.manual === null) {
+            issue(sample, 'train-app-unverified', positive(h.run) ? attemptLink(h.run, h.attempt) : null,
+              { kind: 'executor-run', run: h.run, job: h.job, attempt: h.attempt });
+            continue;
+          }
           const finding = issue(sample, 'user-action', attemptLink(h.run, h.attempt), { kind: 'executor-run', run: h.run,
             job: h.job, attempt: h.attempt, actor: h.actor });
           if (h.actor === owner) deskReconciliation.push(finding);
