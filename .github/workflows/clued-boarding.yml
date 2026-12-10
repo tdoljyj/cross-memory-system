@@ -527,73 +527,14 @@ jobs:
             if (typeof git !== "string" || !/^\d+\.\d+\.\d+$/.test(git)) throw new Error("invalid Git version");
             console.log(git)' "$policy")
 
-          # Use the signed Noble repositories and extract the package in the job directory, without changing system Git.
+          # The Git package config/ci-toolchain.json pins by SHA-256 (scripts/ci/pinned-deb.mjs, task ae9796a9),
+          # extracted in the job directory without changing system Git.
+          fetch=candidate/scripts/ci/pinned-deb.mjs
           tool=$(mktemp -d "$RUNNER_TEMP/clued-ci-git.XXXXXX")
+          node "$fetch" git "$tool/git.deb"
           cd "$tool"
-          mkdir -p lists/partial bin
-          export APT_CONFIG="$tool/apt.conf"
-          cat >"$APT_CONFIG" <<EOF
-          Dir::Etc::Parts "-";
-          Dir::Etc::Main "-";
-          Dir::Etc::sourcelist "$tool/sources.list";
-          Dir::Etc::sourceparts "-";
-          Dir::State::lists "$tool/lists";
-          Dir::State::status "/dev/null";
-          Dir::Cache::pkgcache "";
-          Dir::Cache::srcpkgcache "";
-          Acquire::Languages "none";
-          Acquire::Retries "2";
-          EOF
-          keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg
-          # Each suite from the runner's own apt sources: hosted runners name a nearby mirror there, and the public archive
-          # reached directly timed out on every Linux shard (run 46426199994). The public archive only when the runner names none.
-          repository() {
-            local suite=$1 fallback=$2 uri='' file files=()
-            for file in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
-              if [[ -r "$file" ]]; then files+=("$file"); fi
-            done
-            if (( ${#files[@]} )); then
-              uri=$(awk -v suite="$suite" '
-                function has(list, word,   n, i, w) { n = split(list, w); for (i = 1; i <= n; i++) if (w[i] == word) return 1; return 0 }
-                function stanza(   u) {
-                  split(f["uris"], u)
-                  if (has(f["types"], "deb") && tolower(f["enabled"]) !~ /no/ && has(f["suites"], suite) && has(f["components"], "main") && u[1] != "") {
-                    print u[1]; found = 1; exit
-                  }
-                  split("", f); field = ""
-                }
-                FNR == 1 { stanza() }
-                FILENAME ~ /\.sources$/ {
-                  if ($0 ~ /^#/) next
-                  if ($0 ~ /^[ \t]*$/) { stanza(); next }
-                  if ($0 ~ /^[ \t]/) value = $0
-                  else { field = tolower($0); sub(/:.*/, "", field); value = $0; sub(/^[^:]*:/, "", value) }
-                  f[field] = f[field] " " value
-                  next
-                }
-                {
-                  line = $0; sub(/#.*/, "", line)
-                  if ((a = index(line, "[")) && (b = index(line, "]")) > a) line = substr(line, 1, a - 1) " " substr(line, b + 1)
-                  n = split(line, w)
-                  if (w[1] == "deb" && w[3] == suite) for (i = 4; i <= n; i++) if (w[i] == "main") { print w[2]; found = 1; exit }
-                }
-                END { if (!found) stanza() }' "${files[@]}")
-            fi
-            printf '%s\n' "${uri:-$fallback}"
-          }
-          cat >sources.list <<EOF
-          deb [signed-by=$keyring] $(repository noble https://archive.ubuntu.com/ubuntu) noble main
-          deb [signed-by=$keyring] $(repository noble-updates https://archive.ubuntu.com/ubuntu) noble-updates main
-          deb [signed-by=$keyring] $(repository noble-security https://security.ubuntu.com/ubuntu) noble-security main
-          EOF
-          apt-get update -o APT::Update::Error-Mode=any
-          package=$(LC_ALL=C apt-cache policy git | awk '$1 == "Candidate:" { print $2 }')
-          if [[ "${package#*:}" != "$version"-* ]]; then
-            echo "::error title=工具准备失败::Noble 的 Git 包与声明 $version 不符（${package:-无候选包}）"
-            exit 1
-          fi
-          apt-get download "git=$package"
-          dpkg-deb --extract git_*.deb package
+          mkdir -p bin
+          dpkg-deb --extract git.deb package
           # Keep helpers and templates with the binary even when a suite filters its environment.
           cat >bin/git <<'EOF'
           #!/bin/sh
