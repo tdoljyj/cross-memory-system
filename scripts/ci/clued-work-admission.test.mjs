@@ -889,7 +889,7 @@ test("丁′ gate guard: an existing ungated push-only workflow stays admitted w
   // 3) 修前修后都红（守住口子）：head 多一个触发就不再豁免
   for (const extra of ["  pull_request:\n", "  workflow_dispatch:\n"]) {
     const widened = workflow.replace("on:\n  push:\n    branches: [main]\n", `on:\n  push:\n    branches: [main]\n${extra}`);
-    assert.deepEqual(gateFindings(widened, workflow), ["self_hosted_timeout_raised_ungated:migrate"], extra);
+    assert.deepEqual(gateFindings(widened, workflow), ["self_hosted_timeout_raised_ungated:migrate", "self_hosted_timeout_raised_ungated:release"], extra);
   }
 });
 
@@ -2577,6 +2577,22 @@ test("gate guard (Task b5234943, P4): a column-0 continuation or top-level key i
   assert.deepEqual(gateFindings(`${base}  hosted:\n    runs-on: ubuntu-latest\n    steps: [{run: x}]\n`, base), []);
 });
 
+test("gate guard (Task 370d9953): a repeated or non-canonical top-level key is refused everywhere", () => {
+  // GitHub reads the whole file with its template reader and refuses a second
+  // definition of a top-level key, in any spelling, and any key outside its
+  // allow-list. The gate reads only the first `on:` today; refuse both here.
+  const H = "name: x\non:\n  push:\n    branches: [main]\npermissions: {}\n";
+  const J = "jobs:\n  d:\n    runs-on: [self-hosted]\n    steps:\n      - run: echo\n";
+  for (const k of ["on:", "\"on\":", "'on':", "true:", "True:", "On:"]) {
+    const t = H + k + "\n  pull_request_target:\n" + J;
+    assert.match(gateFindings(t, null).join(" "), /workflow_not_canonical:top_level/, k);
+    assert.match(gateFindings(t, historicalUngatedTrivy()).join(" "), /workflow_not_canonical:top_level/, k);
+  }
+  // A repeated key outside `on`, and a key GitHub does not know at all.
+  assert.match(workflowFormFindings(H + "permissions: {}\n" + J).join(" "), /top_level/);
+  assert.match(workflowFormFindings(H + "foo: 1\n" + J).join(" "), /top_level/);
+});
+
 test("gate guard (Task b5234943, 5): a strategy that names an alias is reported though its text is unchanged", () => {
   // The anchor sits outside the strategy, so the head changes the matrix
   // without touching a line of the strategy region.
@@ -2736,7 +2752,8 @@ test("owner review: the workflows on main that hold an environment are exactly t
   // MergeAdmission §12.1 (Owner Decision 00b71629): the usage report reads the measurement App's key from clued-admission.
   // The hosted train (PR-己) reads the clued-admission App key; task f44b11aa deleted the front main merge workflows.
   // Task 7ed7aa16: the migrate-on-main plan reads production applied history read-only in clued-release.
-  assert.deepEqual(holders, ["clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-currentness-post-deploy-attestation.yml",
+  // Task cbe653ca: the JIT runner deploy reads the Cloudflare token from clued-ci-jit (main only).
+  assert.deepEqual(holders, ["clued-ci-runner-jit-deploy.yml", "clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-currentness-post-deploy-attestation.yml",
     "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-reconcile.yml", "clued-migrate-on-main.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-train-hosted.yml",
     "clued-work-admission.yml"]);
 });

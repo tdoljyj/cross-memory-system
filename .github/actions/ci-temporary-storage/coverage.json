@@ -132,6 +132,26 @@
         }
       }
     },
+    "clued-ci-runner-jit-deploy.yml": {
+      "jobs": {
+        "runner-jit": {
+          "mode": "job-temp",
+          "purpose": "production control/source review only",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        }
+      }
+    },
     "clued-ci-usage-report.yml": {
       "jobs": {
         "report": {
@@ -551,7 +571,7 @@
       "jobs": {
         "plan": {
           "mode": "job-temp",
-          "purpose": "Task 7ed7aa16: reads production applied migration history read-only and lists the pending ones; retains nothing",
+          "purpose": "Task 7ed7aa16: reads production applied migration history read-only and lists the pending ones; task 57445713: plans the Worker release from the public edge and git; retains nothing",
           "action": "./.github/actions/ci-temporary-storage",
           "checkout_sources": [
             {
@@ -569,6 +589,27 @@
           "mode": "local-call",
           "purpose": "Task 7ed7aa16: only calls the production release workflow in migrate mode; that file is classified under its own name",
           "calls": "./.github/workflows/clued-cloud-production-release.yml"
+        },
+        "release": {
+          "mode": "local-call",
+          "purpose": "Task 57445713: only calls the production release workflow in the planned deploy or release mode; that file is classified under its own name",
+          "calls": "./.github/workflows/clued-cloud-production-release.yml"
+        },
+        "halt": {
+          "mode": "job-temp",
+          "purpose": "Task 57445713: automatic release halt; reads the Actions API, may disable this workflow and comment on the status issue; retains nothing",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
         }
       }
     },
