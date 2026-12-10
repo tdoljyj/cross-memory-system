@@ -8,6 +8,18 @@ export function insist(condition, code, detail) {
   if (!condition) throw Object.assign(new Error(code), { code, detail });
 }
 
+// 逐项判定（任务 9d29171f）：全部判完再抛一次；顶层码不变，每项不符一行挂在 detail.checks。行是 [ok, 行码, 字段, 实际, 期望]；
+// 实际与期望只记标量，对象与数组只记类型，所以凭据不会因整块值进 detail。可读行与 Stop-FleetRefusal（928b1d76）同一格式。
+const shown = v => v === undefined || v === null || ['string', 'number', 'boolean'].includes(typeof v) ? (v ?? null)
+  : `<${Array.isArray(v) ? 'array' : typeof v}>`;
+export const checksOf = rows => rows.filter(([ok]) => !ok)
+  .map(([, code, field, actual, expected]) => ({ code, field, actual: shown(actual), expected: shown(expected) }));
+export const checkLines = checks => checks.map(c => `${c.code} ${c.field}: actual ${c.actual ?? 'null'}, expected ${c.expected ?? 'null'}`);
+export function insistEach(code, rows, detail = {}) {
+  const checks = checksOf(rows);
+  if (checks.length) throw Object.assign(new Error(code), { code, detail: { ...detail, checks } });
+}
+
 async function requiredActionsChecks(api, base) {
   const unreadable = 'FLEET_RELEASE_CHECKS_UNREADABLE';
   const checks = new Map();
@@ -70,7 +82,11 @@ async function newestCheck(api, base, at, name, until) {
 // and the commit must still be one of its ancestors (compare main...<commit> is "behind"). A rewritten or diverged main ("ahead",
 // "diverged") is refused as before.
 export async function admitFleetRelease({ api, repository, commit, behind = false }) {
-  insist(repository === RELEASE_REPOSITORY && sha.test(commit), 'FLEET_RELEASE_SUBJECT_REFUSED');
+  const subject = 'FLEET_RELEASE_SUBJECT_REFUSED';
+  insistEach(subject, [
+    [repository === RELEASE_REPOSITORY, subject, 'repository', repository, RELEASE_REPOSITORY],
+    [sha.test(commit), subject, 'commit', commit, '40 lowercase hex'],
+  ]);
   const base = `repos/${repository}`;
   const readMain = async () => {
     const ref = await api(`${base}/git/ref/heads/main`);
@@ -78,9 +94,11 @@ export async function admitFleetRelease({ api, repository, commit, behind = fals
     insist(ref?.ref === 'refs/heads/main' && ref.object?.type === 'commit' && sha.test(tip ?? ''),
       'FLEET_RELEASE_MAIN_CHANGED', { expected: commit, actual: tip });
     if (tip === commit) return;
-    insist(behind, 'FLEET_RELEASE_MAIN_CHANGED', { expected: commit, actual: tip });
-    const status = (await api(`${base}/compare/main...${commit}`))?.status;
-    insist(status === 'behind', 'FLEET_RELEASE_MAIN_CHANGED', { expected: commit, actual: tip, status });
+    // exact 模式下 main 不是这个提交：拒绝不变，只多读一次 compare 把过时（behind：main 前进了）和改写（ahead、diverged）分开写进
+    // detail.status（任务 9d29171f）；这次读失败只是不分类（status 为 null），不改拒绝。behind 模式的 compare 是判定本身，照旧。
+    const compare = () => api(`${base}/compare/main...${commit}`);
+    const status = behind ? (await compare())?.status : await compare().then(answer => answer?.status ?? null, () => null);
+    insist(behind && status === 'behind', 'FLEET_RELEASE_MAIN_CHANGED', { expected: commit, actual: tip, status });
   };
   await readMain();
   // The evidence is every commit with main's tree: the commit itself, and its second parent when that has the same tree (a merge of a
@@ -120,9 +138,17 @@ if (import.meta.main) {
   const env = process.env;
   const commit = env.EXPECTED_RELEASE_SHA;
   await Promise.resolve().then(async () => {
-    insist(env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.GITHUB_REF === 'refs/heads/main' && env.GITHUB_SHA === commit &&
-      env.GITHUB_ACTOR === RELEASE_OWNER && env.GITHUB_TRIGGERING_ACTOR === RELEASE_OWNER && env.GITHUB_RUN_ATTEMPT === '1' && env.GH_TOKEN,
-      'FLEET_RELEASE_WORKFLOW_SUBJECT_REFUSED');
+    // 逐项报全（任务 9d29171f）；GH_TOKEN 只记有无，token 本身不进 detail。
+    const refused = 'FLEET_RELEASE_WORKFLOW_SUBJECT_REFUSED';
+    insistEach(refused, [
+      [env.GITHUB_EVENT_NAME === 'workflow_dispatch', refused, 'GITHUB_EVENT_NAME', env.GITHUB_EVENT_NAME, 'workflow_dispatch'],
+      [env.GITHUB_REF === 'refs/heads/main', refused, 'GITHUB_REF', env.GITHUB_REF, 'refs/heads/main'],
+      [env.GITHUB_SHA === commit, refused, 'GITHUB_SHA', env.GITHUB_SHA, commit],
+      [env.GITHUB_ACTOR === RELEASE_OWNER, refused, 'GITHUB_ACTOR', env.GITHUB_ACTOR, RELEASE_OWNER],
+      [env.GITHUB_TRIGGERING_ACTOR === RELEASE_OWNER, refused, 'GITHUB_TRIGGERING_ACTOR', env.GITHUB_TRIGGERING_ACTOR, RELEASE_OWNER],
+      [env.GITHUB_RUN_ATTEMPT === '1', refused, 'GITHUB_RUN_ATTEMPT', env.GITHUB_RUN_ATTEMPT, '1'],
+      [Boolean(env.GH_TOKEN), refused, 'GH_TOKEN', env.GH_TOKEN ? 'set' : 'missing', 'set'],
+    ]);
     const api = async endpoint => {
       const answer = await fetch(`https://api.github.com/${endpoint}`, {
         headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': RELEASE_API_VERSION },

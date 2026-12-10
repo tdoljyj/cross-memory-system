@@ -3941,12 +3941,22 @@ test("independent gate repair re-run: an attempt that ended in a GitHub API outa
   }
 });
 
-test("independent gate: the clued-admission App check of this event never decides, even with its workflow running again", async () => {
-  // Before FABLE-scaffold-open-qs 问题 1 改法 2 the legacy check decided when it settled first (the Owner's disaster-recovery switch).
-  const { outcome } = await independentGate([appCheckRun()], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "0" } });
-  assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source], [false, "ADMISSION_PENDING", INDEPENDENT_GATE_SOURCE]);
+// 任务 f79929d9（PLAN-f79929d9-20261210 §B，修订 12）：Native 准入不再发，independent 来源与 either-admission 同判：本事件的托管准入
+// kooyumi-admission-verified@5164952 也认（G4 门第 2 次尝试等满 600 秒报 ADMISSION_PENDING 即因只认 Native）。来源声明与等待上限不变；
+// 门不说 runner（G4 等 independent 工作流不读它）。修前：托管准入 success 判 ADMISSION_PENDING。
+test("independent gate: the hosted admission of this event (kooyumi-admission-verified of App 5164952) admits as under either-admission", async () => {
+  const { outcome, calls, slept } = await independentGate([appCheckRun({ output: { title: "ADMITTED [normal · protected · reruns 1]" } })]);
+  assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source, slept], [true, "ADMITTED", INDEPENDENT_GATE_SOURCE, []],
+    JSON.stringify(outcome.reasons));
+  assert.equal(outcome.runner, undefined, "the independent gate names no runner");
+  assert.ok(calls.some((call) => call.url.includes("check_name=kooyumi-admission-verified")));
+  // A hosted failure beside a green Native admission still admits; a check of another App or bound to another PR is no admission.
   const failed = (await independentGate([appCheckRun({ conclusion: "failure" }), nativeCheck()])).outcome;
   assert.deepEqual([failed.admitted, failed.verdict], [true, "ADMITTED"]);
+  for (const check of [appCheckRun({ app: { id: 5368905 } }), appCheckRun({ external_id: "pr:453:run:77" }), appCheckRun({ head_sha: BASE })]) {
+    const { outcome: other } = await independentGate([check], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "0" } });
+    assert.deepEqual([other.admitted, other.verdict], [false, "ADMISSION_PENDING"], JSON.stringify(check));
+  }
 });
 
 test("independent gate: the Source v2 native-work-admission id admits; malformed or foreign v2 ids refuse", async () => {
@@ -4167,7 +4177,9 @@ test('Legacy proof remains valid with Native source configured during disaster r
  const f=legacyFixture();assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,true);
  delete f.env.CLUED_ADMISSION_GATE_SOURCE;assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,true);
 });
-test('Native-source gate does not take a settled legacy check (scaffold open-qs 1.2): without Native it waits, and admits nothing',async()=>{
+// Task f79929d9 (修订 12) withdraws scaffold open-qs 1.2 (Native alone): the Native-source gate now takes the settled hosted admission
+// of its event, as the either source does, with no Native check.
+test('Native-source gate takes the settled hosted admission of its event (task f79929d9, was scaffold open-qs 1.2): admitted without Native',async()=>{
  const f=legacyFixture(),read=f.read;
  f.legacyOrigin.created_at='2026-11-17T07:01:00Z';
  f.read=async route=>{
@@ -4175,7 +4187,7 @@ test('Native-source gate does not take a settled legacy check (scaffold open-qs 
   if(route.includes('/actions/workflows/clued-work-admission.yml/runs'))return {workflow_runs:[f.legacyOrigin]};
   return read(route);
  };
- const r=await gate({...f,eventName:'pull_request'});assert.deepEqual([r.admitted,r.verdict,r.automation_self_hosted],[false,'ADMISSION_PENDING',false],JSON.stringify(r));assert.equal(f.epochReads,0);
+ const r=await gate({...f,eventName:'pull_request'});assert.deepEqual([r.admitted,r.verdict,r.automation_self_hosted,r.admission_source],[true,'ADMITTED',true,'independent-ci-native-work-admission'],JSON.stringify(r));assert.equal(f.epochReads,2);
 });
 // FABLE-scaffold-shadow-fix-20261122 §2 A, §4: under Native the current head's exact admission and the main-only
 // kooyumi-main-merge attestation (from = parent 1, main = parent 2) decide; the earlier head's admission is not
@@ -5129,22 +5141,26 @@ test("independent gate repair re-run: the budget is per run; another run's attem
   assert.equal(dispatched.outcome.admitted, true, `a re-dispatched run's first attempt is admitted: ${JSON.stringify(dispatched.outcome.reasons)}`);
 });
 
-// FABLE-scaffold-open-qs 问题 1 改法 2: a gate with the independent source admits on Native only. Enabling the legacy
-// clued-work-admission.yml again must not let its event-bound App check decide first (it settles in a minute or two, Native's
-// p90 is ten), so every pull request would be judged by the legacy workflow again.
-test("independent gate, Native only (scaffold open-qs 1.2): a legacy failure that settles first does not decide; Native's later success admits", async () => {
+// 任务 f79929d9（PLAN-f79929d9-20261210 §B）取代 FABLE-scaffold-open-qs 问题 1 改法 2 的“只认 Native”：本事件的托管准入先结束就由它判，
+// 与 either-admission 一样；托管准入说节点会来（node-shadow=expected）时等 Native。
+test("independent gate, either admission: a hosted failure that settles first with no Native admission is REJECTED at once", async () => {
+  const { outcome, slept } = await independentGate([appCheckRun({ conclusion: "failure" })]);
+  assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source, slept], [false, "REJECTED", INDEPENDENT_GATE_SOURCE, []]);
+  assert.match(outcome.reasons.join("\n"), /concluded failure/);
+});
+test("independent gate, either admission: a hosted failure that expects a node waits for Native, whose later success admits", async () => {
   let nativeReads = 0;
+  const expecting = appCheckRun({ conclusion: "failure", output: { summary: "admission-mode: hosted generation=5 node-shadow=expected" } });
   const { outcome, calls } = await independentGate((call) => {
     const native = call.url.includes("check_name=kooyumi-work-admission") && ++nativeReads > 1;
-    return { body: { check_runs: [appCheckRun({ conclusion: "failure" }), ...(native ? [nativeCheck()] : [])] } };
+    return { body: { check_runs: [expecting, ...(native ? [nativeCheck()] : [])] } };
   });
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source], [true, "ADMITTED", INDEPENDENT_GATE_SOURCE], JSON.stringify(outcome.reasons));
-  assert.equal(calls.some((call) => call.url.includes("/actions/workflows/clued-work-admission.yml/runs")), false, "the legacy run is not read");
+  assert.ok(calls.some((call) => call.url.includes("/actions/workflows/clued-work-admission.yml/runs")), "the event's admission run is read");
 });
-test("independent gate, Native only (scaffold open-qs 1.2): a legacy success without Native in time is ADMISSION_PENDING, not ADMITTED", async () => {
-  const { outcome, calls } = await independentGate([appCheckRun()], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "0" } });
-  assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source], [false, "ADMISSION_PENDING", INDEPENDENT_GATE_SOURCE]);
-  assert.equal(calls.some((call) => call.url.includes("/actions/workflows/clued-work-admission.yml/runs")), false);
+test("independent gate, either admission: a hosted success admits without waiting for Native", async () => {
+  const { outcome, slept } = await independentGate([appCheckRun()]);
+  assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source, slept], [true, "ADMITTED", INDEPENDENT_GATE_SOURCE, []]);
 });
 
 // --- Task 2fb32dc7 (PLAN-train-full-and-gate-poll-20261125 §2.3, §2.4): the admission side says on the PR page, under
@@ -5185,7 +5201,9 @@ test("G-2 independent gate: a head with a stale PR base (push-any-commit) ends a
 
 test("G-3 independent gate: without a held text the gate waits for the admission as before; a held text never outweighs an admission", async () => {
   let reads = 0;
-  const lateAdmission = () => ({ body: { check_runs: ++reads > 10 ? [nativeCheck()] : [] } });
+  // Task f79929d9: the gate also reads the hosted admission (check_name=kooyumi-admission-verified) on the same route, so only the
+  // Native reads count toward the late admission.
+  const lateAdmission = (call) => ({ body: { check_runs: call.url.includes("check_name=kooyumi-work-admission") && ++reads > 10 ? [nativeCheck()] : [] } });
   const others = [
     { id: 6002, context: "resident-queue/turing (info only)", state: "pending", created_at: "2026-11-25T01:00:00Z", description: "当班：运行中：第 1 段（准入）" },
     { id: 6001, context: "ci/other", state: "pending", created_at: "2026-11-25T00:59:00Z",
