@@ -284,6 +284,8 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
         # Task 73ec65dd: the admission workflow gains id-token: write; its two jobs are unchanged (exact successor).
         self.assertEqual(set(policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS), {
             "gitleaks.yml", "clued-cloud-production-release.yml", "clued-work-admission.yml",
+            # Task ae9796a9: currentness gains a pinned-deb step; its job set is unchanged (exact successor).
+            "clued-currentness-post-deploy-attestation.yml",
         })
         for filename, successor in policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS.items():
             text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
