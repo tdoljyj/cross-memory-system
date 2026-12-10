@@ -40,7 +40,7 @@ language sql stable security definer set search_path='' as $$
       p_session is not null and exists(select 1 from clued_private.work_claims_v1 c
         where c.claim_id=m.to_claim_id and c.holder_session_ref=p_session)
     when m.to_session_ref is not null then p_session is not null and m.to_session_ref=p_session
-    else m.to_claim_id is null
+    else true
   end,false)
 $$;
 

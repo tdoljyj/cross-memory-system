@@ -54,7 +54,7 @@ Worker（`apps/clued-cloud/worker/agent-messages.ts`，开关 `CLUED_AGENT_MESSA
 6. 每个 Binding 每小时最多发 120 条（`agent_message_rate_limited`，带 `retry_after`）；`subject` ≤ 200 字，`body` ≤ 4000 字，`refs` ≤ 20 条。
 7. 幂等：同一 Binding 同一 `idempotency_key` 重放返回原消息；内容不同返回 `agent_message_idempotency_mismatch`。
 8. **只有收件方能把消息标为已读**（BUG-20261007-004，Task `d35e10cc`，迁移 `20261211030000`）。消息只有一个 `read_at`，所以它记录的是收件方读过：
-   - 发给认领的消息：读取带 `claim_id` 点名该认领，或读取的 `session_ref` 等于活认领的 `holder_session_ref`（认领结束后，等于发送时的收件会话）；
+   - 发给认领的消息：读取带 `claim_id` 点名该认领，或读取的 `session_ref` 等于活认领的 `holder_session_ref`（认领结束后，等于发送时的收件会话；发送时无会话则该连接任何会话）；
    - 发给某个会话的消息：该会话；
    - 发给整个连接的消息（无认领、无会话）：该连接的任何会话，同以前。
 

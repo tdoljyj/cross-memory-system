@@ -354,6 +354,20 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
       { scope: 'global', claim_id: noSession.claim_id, fence: noSession.fence, outcome: 'completed' }));
     committed(await agent('claude', 'clued_work_release_v1',
       { scope: 'global', claim_id: withSession.claim_id, fence: withSession.fence, outcome: 'completed' }));
+    // A message to a claim that has ended and named no holder session (the PR-end release notice,
+    // 20261118212900) went to the whole holder Binding: any of its sessions reads it, so it does not
+    // stay unread in every resume for its 14 days.
+    await admin.query(`select clued_private.work_claim_pr_end_notify_v1(b,c,'example/repo#1','merged',null)
+      from public.clued_agent_bindings b, clued_private.work_claims_v1 c where b.id=$1 and c.claim_id=$2`,
+      [bindingIds.codex, noSession.claim_id]);
+    const endNotice = (await admin.query(`select message_id,to_session_ref from clued_private.agent_messages_v1
+      where to_claim_id=$1 and idempotency_key=$2`, [noSession.claim_id, `pr-end-release:${noSession.claim_id}`])).rows[0];
+    assert.equal(endNotice.to_session_ref, null);
+    box = ok(await inbox('claude', { session_ref: 'session-other', view: 'unread' }));
+    assert.deepEqual(box.messages.filter((m) => m.message_id === endNotice.message_id).map((m) => m.marked_read), [true],
+      'another session of the Binding reads the ended claim’s notice');
+    assert.ok(await readAt(endNotice.message_id));
+    assert.equal(ok(await summary('claude', { session_ref: 'session-other' })).unread_count, 0);
 
     // To a connection (and session) directly; not to yourself; not to another user's or a blind connection.
     const direct = committed(await send('claude', { to: { binding_id: bindingIds.codex, session_ref: 'codex-2' },
