@@ -90,7 +90,7 @@ test('all original sources and complete successors roundtrip without losing byte
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
   }
   assert.equal(sources(original).length,66);
-  assert.equal(roleDefinitionDigest(original),'9d6b910708b3d447bde534d883d0d6ca27a3a62ee42c9bc422abaa0951487a42');
+  assert.equal(roleDefinitionDigest(original),'bb5db3454e779c1d56e75a9b980bc337470f5cc95426a9024afdd7e3e6e3442a');
   delete oldRoles.workflows[REQUIRED_TESTS_SOURCE.file];
   assert.deepEqual(oldRoles.workflows[WINDOWS].sources[WINDOWS_BLOB].map(role=>[role.job_id,role.definition_sha256]),
     [['ci-suites-windows','33451d0e5e3cc561d4b33ac2530087efe60b3e4f8f2c2db7382ce42d2a46b195']]);
@@ -106,7 +106,7 @@ test('all original sources and complete successors roundtrip without losing byte
     assert.ok(Array.isArray(oldRoles.workflows[file].sources[blob])&&oldRoles.workflows[file].sources[blob].length>0,file);
     delete oldRoles.workflows[file].sources[blob];
   }
-  assert.equal(roleDefinitionDigest(oldRoles),'4e8f58e671141c58eb28184f477aa7d3639556eef35b9c340ccde6b76a16aa29');
+  assert.equal(roleDefinitionDigest(oldRoles),'64960b7c60a937193423d3ec978c446714f2e64a08143399e3c3124d5fd1edd3');
   assert.ok(Buffer.byteLength(text)<=WORKFLOW_PROFILES_MAX_BYTES);
   assert.notEqual(hash(text),hash(JSON.stringify(semantic,null,2)+'\n'),'disk Source identity changes');
   for(const {path,row,text:source} of sources(decoded)) {
