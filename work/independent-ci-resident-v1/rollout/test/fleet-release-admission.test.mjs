@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
@@ -70,6 +71,8 @@ async function fixture(t, options = {}) {
       return reply({ ref: 'refs/heads/main', object: { type: 'commit', sha } });
     }
     if (args[1] === `${repo}/compare/main...${commit}`) return reply({ status: settings.mainStatus ?? 'behind' });
+    // 任务 9d29171f：运行头与候选提交的关系，只在配了 headRelation 时有这条路由；没配时落到末尾的未知路由抛错（读失败）。
+    if (settings.headRelation !== undefined && args[1]?.startsWith(`${repo}/compare/${commit}...`)) return reply({ status: settings.headRelation });
     if (args[1] === `${repo}/commits/${commit}`) return reply({
       sha: commit, parents: [{ sha: 'a'.repeat(40) }, { sha: second }], commit: { tree: { sha: tree }, committer: { date: landedAt } },
     });
@@ -137,7 +140,9 @@ async function fixture(t, options = {}) {
       const replay = mode !== 'preflight' || ['missing', 'failed'].includes(settings.replay) ? null
         : { commit: settings.replay === 'other-commit' ? '0'.repeat(40) : commit, runId: String(id), migrationsSha256: 'a'.repeat(64),
           recorded: settings.replay !== 'unrecorded' && ledger.has(recordMigration) };
-      const result = { commit, runId: String(id), requirementsSha256: settings.badReadback && mode === 'migrate' ? 'z' : requirementsDigest(plan), snapshot: snapshot() };
+      const subjectOff = settings.badReadback === 'subject' && mode === 'migrate';
+      const result = { commit: subjectOff ? '0'.repeat(40) : commit, runId: subjectOff ? '999' : String(id),
+        requirementsSha256: settings.badReadback === true && mode === 'migrate' ? 'z' : requirementsDigest(plan), snapshot: snapshot() };
       const repository = { full_name: DEFAULT_REPO };
       runs.push({ id, display_title: `fleet-release-${mode}-${input.fleet_release_run}`, path: workflowPath, head_branch: 'main', head_sha: head,
         event: 'workflow_dispatch', run_attempt: 1, status: 'completed', conclusion, repository, head_repository: repository,
@@ -185,7 +190,10 @@ async function fixture(t, options = {}) {
     assert.deepEqual(await fs.readFile(w.index), index);
     assert.ok(!effects.some(([effect]) => effect === 'tag'));
   };
-  return { w, commit, plan, effects, settings, prepare, noRelease, readRelease, runReads, logReads, pauses, requests };
+  // 直接调准入（exact 模式，任务 9d29171f）：不经 prepare，只看 admit 自己的拒绝。
+  const admit = options => fleetReleaseWorkflow({ repository: DEFAULT_REPO, commit, directory: w.build, publisherStateDirectory,
+    runGh, pause: async ms => { pauses.push(ms); }, requirements: planOf, keyOf: () => '00000000-0000-4000-8000-000000000000' }).admit(options);
+  return { w, commit, plan, effects, settings, prepare, noRelease, readRelease, runReads, logReads, pauses, requests, admit };
 }
 
 const fixturePassword = 'fixture!@ secret';
@@ -466,7 +474,9 @@ test('运行一旦绑定，下一次发现主体变更就立即拒绝', async t 
   const w = await fixture(t, { applied: files, readRun: (run, read, reply) => read === 1
     ? reply({ ...run, status: 'in_progress', conclusion: null })
     : reply({ ...run, head_sha: '0'.repeat(40) }) });
-  await assert.rejects(w.prepare(), { code: 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED', detail: { id: 1 } });
+  // 任务 9d29171f：逐项报全；头不符这一行读 compare 分过时与改写，fixture 未配该路由即读失败，relation 记 null、拒绝不变。
+  await assert.rejects(w.prepare(), { code: 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED', detail: { id: 1, checks: [
+    { code: 'FLEET_MIGRATION_RUN_HEAD_CHANGED', field: 'head_sha', actual: '0'.repeat(40), expected: w.commit, relation: null }] } });
   assert.deepEqual(w.runReads, [1, 1]);
   assert.deepEqual(w.pauses, [5000]);
   await w.noRelease();
@@ -487,7 +497,8 @@ test('运行超过 50 分钟仍在跑时不判失败，等到完成再读', asyn
 
 test('派发后的就绪窗口用尽且主体仍不符时拒绝', async t => {
   const w = await fixture(t, { applied: files, readRun: (run, _read, reply) => reply({ ...run, path: null }) });
-  await assert.rejects(w.prepare(), { code: 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED', detail: { id: 1 } });
+  await assert.rejects(w.prepare(), { code: 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED', detail: { id: 1, checks: [
+    { code: 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED', field: 'path', actual: null, expected: workflowPath }] } });
   assert.deepEqual(w.runReads, Array(13).fill(1));
   assert.deepEqual(w.pauses, Array(12).fill(5000));
   await w.noRelease();
@@ -685,4 +696,100 @@ test('release admission reads GitHub again when a read drops; FLEET_RELEASE_GITH
   const total = waits.reduce((sum, ms) => sum + ms, 0);
   assert.ok(total >= 600_000, `waited ${total} ms before refusing, not the 600 s budget`);
   assert.ok(waits.every(ms => ms <= 64_000), `no wait longer than 64 s: ${JSON.stringify(waits)}`);
+});
+
+// 任务 9d29171f（D:/w/tmp/PLAN-9d29171f-20261210.md 问题 3、问题 4）：发布准入链的合并判定逐项收集、一次报全；顶层码不变，
+// 每项不符一行挂在 detail.checks；过时与篡改只在能从现场分开的两处（exact 准入、运行回读的头）分类，分类读失败不改拒绝。
+const admissionCli = fileURLToPath(new URL('../fleet/release-admission.mjs', import.meta.url));
+const runAdmissionCli = overrides => {
+  const base = Object.fromEntries(['SystemRoot', 'SYSTEMROOT', 'PATH', 'Path'].filter(key => process.env[key] !== undefined)
+    .map(key => [key, process.env[key]]));
+  const env = { ...base, GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main', EXPECTED_RELEASE_SHA: 'a'.repeat(40),
+    GITHUB_SHA: 'a'.repeat(40), GITHUB_ACTOR: 'tdoljyj', GITHUB_TRIGGERING_ACTOR: 'tdoljyj', GITHUB_RUN_ATTEMPT: '1',
+    GITHUB_REPOSITORY: DEFAULT_REPO, GH_TOKEN: '', ...overrides };
+  return spawnSync(process.execPath, [admissionCli], { env, encoding: 'utf8' });
+};
+const cliRefusal = result => {
+  const line = result.stderr.trim().split(/\r?\n/)[0];
+  const space = line.indexOf(' ');
+  return { code: line.slice(0, space), detail: JSON.parse(line.slice(space + 1)) };
+};
+
+test('9d29171f：运行内准入 CLI 身份多项不符时一次报全，token 只记有无', () => {
+  const result = runAdmissionCli({ GITHUB_SHA: 'b'.repeat(40), GITHUB_TRIGGERING_ACTOR: 'someone-else', GITHUB_RUN_ATTEMPT: '2', GH_TOKEN: '' });
+  assert.notEqual(result.status, 0, result.stderr);
+  assert.match(result.stderr, /^FLEET_RELEASE_WORKFLOW_SUBJECT_REFUSED /);
+  const { detail } = cliRefusal(result);
+  assert.deepEqual(detail?.checks?.map(row => row.field), ['GITHUB_SHA', 'GITHUB_TRIGGERING_ACTOR', 'GITHUB_RUN_ATTEMPT', 'GH_TOKEN'], result.stderr);
+  assert.deepEqual(detail.checks[0], { code: 'FLEET_RELEASE_WORKFLOW_SUBJECT_REFUSED', field: 'GITHUB_SHA', actual: 'b'.repeat(40), expected: 'a'.repeat(40) });
+  assert.deepEqual([detail.checks[3].actual, detail.checks[3].expected], ['missing', 'set']);
+});
+
+test('9d29171f：运行内准入 CLI 拒绝时 stderr 不带 token 本身', () => {
+  const sentinel = 'ghs_9d29171fSentinelTokenValue';
+  const result = runAdmissionCli({ GH_TOKEN: sentinel, GITHUB_RUN_ATTEMPT: '2', GITHUB_ACTOR: 'someone-else' });
+  assert.notEqual(result.status, 0, result.stderr);
+  assert.match(result.stderr, /^FLEET_RELEASE_WORKFLOW_SUBJECT_REFUSED /);
+  assert.ok(!result.stderr.includes(sentinel), result.stderr);
+  assert.ok(!result.stdout.includes(sentinel));
+});
+
+test('9d29171f：exact 准入时 main 前进与改写可分，分类写进 detail.status，码仍是 MAIN_CHANGED', async t => {
+  for (const [mainStatus, status] of [[undefined, 'behind'], ['diverged', 'diverged']]) await t.test(status, async t => {
+    const w = await fixture(t, { applied: files, wrongTip: true, ...(mainStatus ? { mainStatus } : {}) });
+    await assert.rejects(w.admit(), { code: 'FLEET_RELEASE_MAIN_CHANGED', detail: { expected: w.commit, actual: '0'.repeat(40), status } });
+    assert.ok(w.requests.includes(`repos/${DEFAULT_REPO}/compare/main...${w.commit}`), JSON.stringify(w.requests));
+  });
+});
+
+test('9d29171f：运行主体多项不符时一次报全，头是候选的后代记为 main 前进（过时）', async t => {
+  const other = 'c'.repeat(40);
+  const readRun = (run, _read, reply) => reply({ ...run, head_sha: other, triggering_actor: { login: 'someone-else' } });
+  const ahead = await fixture(t, { applied: files, readRun, headRelation: 'ahead' });
+  await assert.rejects(ahead.prepare(), { code: 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED', detail: { id: 1, checks: [
+    { code: 'FLEET_RELEASE_MAIN_ADVANCED', field: 'head_sha', actual: other, expected: ahead.commit, relation: 'ahead' },
+    { code: 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED', field: 'triggering_actor.login', actual: 'someone-else', expected: 'tdoljyj' }] } });
+  assert.deepEqual(ahead.runReads, Array(13).fill(1), '就绪窗口内的重试不变');
+  assert.ok(ahead.requests.includes(`repos/${DEFAULT_REPO}/compare/${ahead.commit}...${other}`), JSON.stringify(ahead.requests));
+  await ahead.noRelease();
+  const diverged = await fixture(t, { applied: files, readRun, headRelation: 'diverged' });
+  await assert.rejects(diverged.prepare(), error => {
+    assert.equal(error.code, 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED');
+    assert.deepEqual(error.detail.checks.map(row => [row.code, row.field, row.relation]),
+      [['FLEET_MIGRATION_RUN_HEAD_CHANGED', 'head_sha', 'diverged'], ['FLEET_MIGRATION_RUN_SUBJECT_CHANGED', 'triggering_actor.login', undefined]]);
+    return true;
+  });
+  // 分类读失败（fixture 未配 compare 路由）只是不分类：relation 为 null，拒绝码不变。
+  const unread = await fixture(t, { applied: files, readRun });
+  await assert.rejects(unread.prepare(), error => {
+    assert.equal(error.code, 'FLEET_MIGRATION_RUN_SUBJECT_CHANGED');
+    assert.ok(error.detail.checks.length >= 2, JSON.stringify(error.detail));
+    assert.deepEqual(error.detail.checks[0], { code: 'FLEET_MIGRATION_RUN_HEAD_CHANGED', field: 'head_sha', actual: other, expected: unread.commit, relation: null });
+    return true;
+  });
+  await unread.noRelease();
+});
+
+test('9d29171f：迁移回读的提交与运行号同时不符时一次报全', async t => {
+  const w = await fixture(t, { badReadback: 'subject' });
+  await assert.rejects(w.prepare(), error => {
+    assert.equal(error.code, 'FLEET_MIGRATION_READBACK_REFUSED');
+    assert.equal(error.detail?.id, 2, JSON.stringify(error.detail));
+    assert.deepEqual(error.detail.checks?.map(row => row.field), ['commit', 'runId'], JSON.stringify(error.detail));
+    assert.deepEqual(error.detail.checks[1], { code: 'FLEET_MIGRATION_READBACK_REFUSED', field: 'runId', actual: '999', expected: '2' });
+    return true;
+  });
+  await w.noRelease();
+});
+
+test('9d29171f：publish 准入回执三项都不符时一次报全', async t => {
+  const w = await prepWorld(t, { version: 'g000025', released: false, spawnGh: false });
+  const ghCommand = args => args[1]?.includes('/compare/main...')
+    ? { status: 0, stdout: JSON.stringify({ status: 'identical' }) } : w.gh(args);
+  const error = await prepareCommit({ commit: w.source.commit, dir: w.build, out: w.out, images: [w.image], index: w.index, ghCommand,
+    deps: { ...w.deps, admitRelease: async () => ({ status: 'FAIL', repository: 'x/y', commit: '0'.repeat(40) }) } }).then(() => null, e => e);
+  const refused = error?.rings?.admission ?? error;
+  assert.equal(refused?.code, 'FLEET_RELEASE_ADMISSION_REFUSED', JSON.stringify({ code: error?.code, rings: error?.rings }));
+  assert.deepEqual(refused.detail?.checks?.map(row => [row.field, row.actual, row.expected]),
+    [['status', 'FAIL', 'PASS'], ['repository', 'x/y', DEFAULT_REPO], ['commit', '0'.repeat(40), w.source.commit]], JSON.stringify(refused));
 });
