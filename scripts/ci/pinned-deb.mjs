@@ -5,7 +5,6 @@
 //   node scripts/ci/pinned-deb.mjs <名> <输出>
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 
 export async function fetchPinnedDeb(policy, name, { fetchImpl = fetch } = {}) {
   const pin = policy?.linux?.debs?.[name];
@@ -31,7 +30,7 @@ export async function fetchPinnedDeb(policy, name, { fetchImpl = fetch } = {}) {
   throw new Error(`${name} 各来源都取不到钉住的字节：\n${failures.join('\n')}`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   const [name, out] = process.argv.slice(2);
   try {
     if (!name || !out) throw new Error('用法：node scripts/ci/pinned-deb.mjs <名> <输出>');
