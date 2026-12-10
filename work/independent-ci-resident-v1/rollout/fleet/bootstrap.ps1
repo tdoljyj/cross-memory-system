@@ -3052,43 +3052,6 @@ function Add-FleetConnectionPreflight($context, [string]$stageDir, $protected, [
   }
 }
 
-# d81efffe: the companion profile rebuild's two seams (package-lifecycle Invoke-FleetCompanionProfileRebuild).
-# The registrar's rebuild-profile verb, run straight so its own exit code is known (Invoke-CompanionRegistrar answers stdout only):
-# 0 rebuilt, 2 a guard refused, 1 the delete/create failed or the path changed. Same fixed environment and directory as
-# Invoke-CompanionRegistrar. Answers @{ exit; code } with code the verb's JSON code, or $null when it printed none.
-function Invoke-FleetCompanionRebuildVerb([string]$exe, [string]$account, [string]$expectedProfile) {
-  $psi = New-Object Diagnostics.ProcessStartInfo
-  $psi.FileName = $exe; $psi.Arguments = ConvertTo-FleetCommandLine @('rebuild-profile', $account, $expectedProfile)
-  $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.CreateNoWindow = $true
-  $psi.WorkingDirectory = 'C:\Windows\System32'
-  $psi.EnvironmentVariables.Clear()
-  $psi.EnvironmentVariables['SystemRoot'] = 'C:\Windows'; $psi.EnvironmentVariables['windir'] = 'C:\Windows'
-  $psi.EnvironmentVariables['SystemDrive'] = 'C:'; $psi.EnvironmentVariables['PATH'] = 'C:\Windows\System32'
-  $proc = [Diagnostics.Process]::Start($psi)
-  try { $text = $proc.StandardOutput.ReadToEnd(); $proc.WaitForExit(); $exit = [int]$proc.ExitCode } finally { $proc.Dispose() }
-  $code = Get-Key (Get-LastJsonLine $text) 'code'
-  @{ exit = $exit; code = $(if ($code -is [string] -and $code) { $code } else { $null }) }
-}
-# companion-gh-login.ps1 -Check -Offline for the companion account (-ProfileDirectory/-AccountSid, as first-install-host's
-# Invoke-CompanionGhLogin runs it) with the kit's gh. Answers @{ exit; status }; status is $null when it printed none.
-function Invoke-FleetCompanionGhOfflineCheck([string]$script, [string]$ghExe, [string]$profileDirectory, [string]$sid) {
-  $run = Invoke-StageChild $PowerShellExe @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $script,
-    '-Check', '-Offline', '-ProfileDirectory', $profileDirectory, '-AccountSid', $sid, '-GhExe', $ghExe) 900
-  $status = if ([string]$run.stdout -match '"status":\s*"([A-Za-z_:,-]+)"') { $Matches[1] } else { $null }
-  @{ exit = $run.exit; status = $status }
-}
-# gh's path: the kit's companion configuration (config.companion, base64 of the companion input) ghExe, the one source.
-# The same text as first-install-host.ps1's Get-KitGhExe (test-bootstrap holds them identical). Throws KIT_GH_EXE_REFUSED.
-function Get-KitGhExe([string]$kitText) {
-  $p = try {
-    $k = (New-Object Web.Script.Serialization.JavaScriptSerializer -Property @{ MaxJsonLength = [int]::MaxValue }).DeserializeObject($kitText)
-    $c = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject((New-Object Text.UTF8Encoding($false, $true)).GetString([Convert]::FromBase64String([string](Get-Key (Get-Key $k 'config') 'companion'))).TrimStart([char]0xFEFF))
-    [string](Get-Key $c 'ghExe')
-  } catch { '' }
-  if ($p -cnotmatch '^[A-Z]:\\[^"''\r\n;]+\\gh\.exe\z') { throw 'KIT_GH_EXE_REFUSED' }
-  $p
-}
-
 function Invoke-Stage {
   $stageDir = $null; $status = $null; $verdict = $null
   $context = $null
@@ -3177,28 +3140,15 @@ function Invoke-Stage {
       . (Join-Path $residentTree 'rollout\fleet\package-lifecycle.ps1')
       $context = New-FleetContext $protected.acceptance $ArchiveSha256 $operatorSid $Action
       $context.ownerUac = $true
-      $context.terminateCompanionDistribution = {
-        param($row)
+      # d81efffe: the shared companion build; the seam wiring is Set-FleetCompanionLifecycleSeams (package-lifecycle.ps1).
+      $withCompanionBuild = {
+        param($work)
         . (Join-Path $residentTree 'windows\companion-headless.ps1')
         $source = Join-Path $residentTree $CompanionBuildPrograms.registrar[0]
         $build = New-CompanionBuildFromPackage $stageDir $source $RegistrarSha256 $ArchiveSha256
-        try {
-          $answer = (Invoke-CompanionRegistrar $stageDir @('terminate-distribution', $row.ownerSid) $build.registrar.exe) | ConvertFrom-Json
-          if ($answer.code -cne 'COMPANION_WSL_TERMINATED') { Stop-StageWithCause 'FLEET_WSL_TERMINATE_REFUSED' $answer.code }
-        } finally { Remove-CompanionBuild $build.directory }
+        try { & $work $build } finally { Remove-CompanionBuild $build.directory }
       }
-      # d81efffe: the companion profile rebuild's seams (package-lifecycle Invoke-FleetCompanionProfileRebuild).
-      $context.rebuildCompanionProfile = {
-        param([string]$account, [string]$expectedProfile)
-        . (Join-Path $residentTree 'windows\companion-headless.ps1')
-        $source = Join-Path $residentTree $CompanionBuildPrograms.registrar[0]
-        $build = New-CompanionBuildFromPackage $stageDir $source $RegistrarSha256 $ArchiveSha256
-        try { Invoke-FleetCompanionRebuildVerb $build.registrar.exe $account $expectedProfile } finally { Remove-CompanionBuild $build.directory }
-      }
-      $context.checkCompanionGhOffline = {
-        param([string]$profileDirectory, [string]$sid)
-        Invoke-FleetCompanionGhOfflineCheck (Join-Path $residentTree 'windows\companion-gh-login.ps1') (Get-KitGhExe ([IO.File]::ReadAllText($protected.kit))) $profileDirectory $sid
-      }
+      Set-FleetCompanionLifecycleSeams $context $withCompanionBuild
       if ($DebugBase) {
         if ($Reset -or $ReinstallOperation -or $LifecycleMode -cne 'Reinstall' -or
             $DebugBase -ine (Join-Path (Split-Path -Parent $PSCommandPath) 'debug-base.json') -or

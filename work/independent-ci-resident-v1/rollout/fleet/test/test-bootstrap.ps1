@@ -2807,12 +2807,22 @@ if (-not $CheckPreservedConnection) { exit 7 }
 # companion-gh-login.ps1 -Check -Offline for the companion account with the kit's ghExe and answers its exit and status.
 # Stand-ins only: a compiled stand-in registrar and a stand-in login script; nothing on the host is touched.
 Case 'd81efffe: the companion profile rebuild seams on the lifecycle context' {
-  foreach ($name in @('Invoke-FleetCompanionRebuildVerb', 'Invoke-FleetCompanionGhOfflineCheck', 'Get-KitGhExe')) {
-    Yes ($functions.ContainsKey($name)) ('rebuild-seam:present:' + $name)
+  # The three seam helpers live in package-lifecycle.ps1 (bootstrap.ps1 is the node entry asset under the 256 KiB download cap);
+  # Invoke-Stage dot-sources that file, so the context wiring below sees them.
+  $moduleFile = Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1'
+  $moduleTokens = $null; $moduleErrors = $null
+  $moduleAst = [Management.Automation.Language.Parser]::ParseFile($moduleFile, [ref]$moduleTokens, [ref]$moduleErrors)
+  Yes ($moduleErrors.Count -eq 0) 'rebuild-seam:parse:package-lifecycle.ps1'
+  $seams = @{}
+  foreach ($name in @('Invoke-FleetCompanionRebuildVerb', 'Invoke-FleetCompanionGhOfflineCheck', 'Get-KitGhExe', 'Set-FleetCompanionLifecycleSeams')) {
+    $found = @($moduleAst.FindAll({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -ceq $name }, $true))
+    Yes ($found.Count -eq 1) ('rebuild-seam:present-in-package-lifecycle:' + $name)
+    Yes (-not $functions.ContainsKey($name)) ('rebuild-seam:out-of-bootstrap:' + $name)
+    if ($found.Count -eq 1) { $seams[$name] = $found[0].Extent.Text }
   }
   # The verb literal the bootstrap sends is the registrar's own Main branch literal.
   $registrarSource = Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\CompanionTaskRegistrar.cs'
-  $verbBootstrap = [regex]::Match([string]$functions['Invoke-FleetCompanionRebuildVerb'], "ConvertTo-FleetCommandLine @\('([a-z-]+)'")
+  $verbBootstrap = [regex]::Match([string]$seams['Invoke-FleetCompanionRebuildVerb'], "ConvertTo-FleetCommandLine @\('([a-z-]+)'")
   $verbRegistrar = [regex]::Match([IO.File]::ReadAllText($registrarSource), 'args\.Length == 3 && args\[0\] == "([a-z-]+)"[^
 ]*RebuildProfile\(')
   Yes ($verbBootstrap.Success -and $verbRegistrar.Success -and $verbBootstrap.Groups[1].Value -ceq $verbRegistrar.Groups[1].Value -and $verbBootstrap.Groups[1].Value -ceq 'rebuild-profile') 'rebuild-seam:verb-literal-matches-registrar-main'
@@ -2821,16 +2831,19 @@ Case 'd81efffe: the companion profile rebuild seams on the lifecycle context' {
   $hostTokens = $null; $hostErrors = $null
   $hostAst = [Management.Automation.Language.Parser]::ParseFile($hostFile, [ref]$hostTokens, [ref]$hostErrors)
   $hostKit = @($hostAst.FindAll({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -ceq 'Get-KitGhExe' }, $true))
-  Yes ($hostKit.Count -eq 1 -and $functions.ContainsKey('Get-KitGhExe') -and $hostKit[0].Extent.Text -ceq $functions['Get-KitGhExe']) 'rebuild-seam:same-text:Get-KitGhExe'
+  Yes ($hostKit.Count -eq 1 -and $seams.ContainsKey('Get-KitGhExe') -and $hostKit[0].Extent.Text -ceq $seams['Get-KitGhExe']) 'rebuild-seam:same-text:Get-KitGhExe'
   $stage = $functions['Invoke-Stage']
   $start = $stage.IndexOf('$context = New-FleetContext')
   $end = if ($start -ge 0) { $stage.IndexOf('if ($DebugBase) {', $start) } else { -1 }
   Yes ($start -ge 0 -and $end -gt $start) 'rebuild-seam:context-fragment'
   if ($start -lt 0 -or $end -le $start) { return }
   $fragment = [scriptblock]::Create($stage.Substring($start, $end - $start))
-  foreach ($name in @('Invoke-FleetCompanionRebuildVerb', 'Invoke-FleetCompanionGhOfflineCheck', 'Get-KitGhExe', 'Invoke-StageChild',
+  foreach ($name in @('Invoke-StageChild',
       'ConvertTo-FleetCommandLine', 'Set-FleetChildEnvironment', 'Add-ResultLine', 'Get-StageChildCode', 'Get-LastJsonLine')) {
     if ($functions.ContainsKey($name)) { . ([scriptblock]::Create($functions[$name])) }
+  }
+  foreach ($name in @('Invoke-FleetCompanionRebuildVerb', 'Invoke-FleetCompanionGhOfflineCheck', 'Get-KitGhExe', 'Set-FleetCompanionLifecycleSeams')) {
+    if ($seams.ContainsKey($name)) { . ([scriptblock]::Create($seams[$name])) }
   }
   $expectedGhExe = $null
   if ($hostKit.Count -eq 1) {
