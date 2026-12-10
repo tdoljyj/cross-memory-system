@@ -1,8 +1,10 @@
 # Runner isolation probe (cbe653ca, one-job runner step 2). Run by hand for one slot: job 1 leaves a marker in the
 # work root, HOME/USERPROFILE, TEMP and the machine-level temp directory, starts a detached background process, and stores one credential (Windows
-# cmdkey) or starts one container (Linux docker run -d). Job 2 runs on the same slot afterwards and fails when any
-# of them is still there. With one-job runners both jobs get fresh runners and the probe is green; on a resident
-# runner it is red. Not a required check and in no required list; nothing here reads a secret.
+# cmdkey) or starts one container (Linux docker run -d), each named with this run's id. Job 2 runs on the same slot afterwards and fails when any
+# of them is still there; its last step removes them all, whatever the verdict (job 1 does so too when it fails), so a run never leaves anything
+# for the next one. With one-job runners both jobs get fresh runners and the probe is green; on a resident runner it is red.
+# One leave/check pair per slot with a literal route (the runner budget policy admits no hosted or dynamic route); only the
+# chosen slot's pair runs. Not a required check and in no required list; nothing here reads a secret.
 name: clued-runner-isolation-probe
 
 on:
@@ -28,44 +30,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  plan:
-    name: plan / ${{ inputs.slot }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      labels: ${{ steps.labels.outputs.labels }}
-      os: ${{ steps.labels.outputs.os }}
-    steps:
-      - name: Slot labels
-        id: labels
-        env:
-          SLOT: ${{ inputs.slot }}
-          TMPDIR: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
-          TEMP: ${{ runner.temp }}
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
-          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
-        run: |
-          set -euo pipefail
-          case "$SLOT" in
-            clued-ci-company-win-01) os=Windows; labels='["self-hosted","Windows","X64","clued","pool-general","trust-internal","cap-python312","site-company"]' ;;
-            clued-ci-home-win-01) os=Windows; labels='["self-hosted","Windows","X64","clued","pool-general","trust-internal","cap-python312","site-home"]' ;;
-            clued-ci-company-linux-0[1-4])
-              os=Linux
-              labels='["self-hosted","Linux","X64","clued","pool-general","trust-internal","cap-docker-linux","runtime-wsl2","runner-company-linux-'"${SLOT: -2}"'"]' ;;
-            *) echo "unknown slot: $SLOT" >&2; exit 1 ;;
-          esac
-          echo "os=$os" >> "$GITHUB_OUTPUT"
-          echo "labels=$labels" >> "$GITHUB_OUTPUT"
-
-  leave:
-    name: leave / ${{ inputs.slot }}
-    needs: plan
-    runs-on: ${{ fromJSON(needs.plan.outputs.labels) }}
+  leave-company-win-01:
+    name: leave / clued-ci-company-win-01
+    if: inputs.slot == 'clued-ci-company-win-01'
+    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-company]
     timeout-minutes: 10
     steps:
       - name: Leave markers (Windows)
-        if: needs.plan.outputs.os == 'Windows'
         shell: powershell
         env:
           TMPDIR: ${{ runner.temp }}
@@ -75,16 +46,199 @@ jobs:
           WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
         run: |
           $ErrorActionPreference = 'Stop'
+          $run = $env:GITHUB_RUN_ID
           $workRoot = Split-Path -Parent $env:RUNNER_TEMP
           # $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.
           foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
-            Set-Content -LiteralPath (Join-Path $dir "clued-isolation-probe-$env:GITHUB_RUN_ID.marker") -Value 'left by job 1'
+            Set-Content -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker") -Value 'left by job 1'
           }
-          Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper'
-          cmdkey /generic:clued-isolation-probe /user:probe /pass:probe | Out-Null
+          Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run"
+          cmdkey "/generic:clued-isolation-probe-$run" /user:probe /pass:probe | Out-Null
           Write-Output "left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME"
+      - name: Remove what this run left (Windows)
+        if: failure()
+        shell: powershell
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          $run = $env:GITHUB_RUN_ID
+          $workRoot = Split-Path -Parent $env:RUNNER_TEMP
+          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
+            Remove-Item -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker") -Force -ErrorAction SilentlyContinue
+          }
+          $needle = 'clued-isolation-probe-' + "sleeper-$run"
+          Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$needle*" } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          cmdkey "/delete:clued-isolation-probe-$run" 2>&1 | Out-Null
+          $global:LASTEXITCODE = 0
+          Write-Output "removed what run $run left on $env:RUNNER_NAME"
+
+  check-company-win-01:
+    name: check / clued-ci-company-win-01
+    if: inputs.slot == 'clued-ci-company-win-01'
+    needs: leave-company-win-01
+    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-company]
+    timeout-minutes: 10
+    steps:
+      - name: Nothing of job 1 is left (Windows)
+        shell: powershell
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          $run = $env:GITHUB_RUN_ID
+          $left = @()
+          $workRoot = Split-Path -Parent $env:RUNNER_TEMP
+          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
+            if (Test-Path -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker")) { $left += "marker in $dir" }
+          }
+          $needle = 'clued-isolation-probe-' + "sleeper-$run"
+          $procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$needle*" })
+          if ($procs.Count -gt 0) { $left += "background process $($procs.ProcessId -join ',')" }
+          $creds = (cmdkey "/list:clued-isolation-probe-$run" | Out-String)
+          if ($creds -match 'Target:') { $left += "stored credential clued-isolation-probe-$run" }
+          if ($left.Count -gt 0) {
+            $left | ForEach-Object { Write-Output "LEFT: $_" }
+            throw "job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME"
+          }
+          Write-Output "clean on $env:RUNNER_NAME"
+      - name: Remove what this run left (Windows)
+        if: always()
+        shell: powershell
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          $run = $env:GITHUB_RUN_ID
+          $workRoot = Split-Path -Parent $env:RUNNER_TEMP
+          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
+            Remove-Item -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker") -Force -ErrorAction SilentlyContinue
+          }
+          $needle = 'clued-isolation-probe-' + "sleeper-$run"
+          Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$needle*" } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          cmdkey "/delete:clued-isolation-probe-$run" 2>&1 | Out-Null
+          $global:LASTEXITCODE = 0
+          Write-Output "removed what run $run left on $env:RUNNER_NAME"
+
+  leave-home-win-01:
+    name: leave / clued-ci-home-win-01
+    if: inputs.slot == 'clued-ci-home-win-01'
+    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-home]
+    timeout-minutes: 10
+    steps:
+      - name: Leave markers (Windows)
+        shell: powershell
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $run = $env:GITHUB_RUN_ID
+          $workRoot = Split-Path -Parent $env:RUNNER_TEMP
+          # $env:TEMP is the job's runner.temp (the runner clears it per job); the machine-level directory is the literal one.
+          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
+            Set-Content -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker") -Value 'left by job 1'
+          }
+          Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "Start-Sleep -Seconds 3600  # clued-isolation-probe-sleeper-$run"
+          cmdkey "/generic:clued-isolation-probe-$run" /user:probe /pass:probe | Out-Null
+          Write-Output "left markers in $workRoot, $env:USERPROFILE, $env:TEMP; started a sleeper; stored a credential; runner $env:RUNNER_NAME"
+      - name: Remove what this run left (Windows)
+        if: failure()
+        shell: powershell
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          $run = $env:GITHUB_RUN_ID
+          $workRoot = Split-Path -Parent $env:RUNNER_TEMP
+          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
+            Remove-Item -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker") -Force -ErrorAction SilentlyContinue
+          }
+          $needle = 'clued-isolation-probe-' + "sleeper-$run"
+          Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$needle*" } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          cmdkey "/delete:clued-isolation-probe-$run" 2>&1 | Out-Null
+          $global:LASTEXITCODE = 0
+          Write-Output "removed what run $run left on $env:RUNNER_NAME"
+
+  check-home-win-01:
+    name: check / clued-ci-home-win-01
+    if: inputs.slot == 'clued-ci-home-win-01'
+    needs: leave-home-win-01
+    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-home]
+    timeout-minutes: 10
+    steps:
+      - name: Nothing of job 1 is left (Windows)
+        shell: powershell
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          $run = $env:GITHUB_RUN_ID
+          $left = @()
+          $workRoot = Split-Path -Parent $env:RUNNER_TEMP
+          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
+            if (Test-Path -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker")) { $left += "marker in $dir" }
+          }
+          $needle = 'clued-isolation-probe-' + "sleeper-$run"
+          $procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$needle*" })
+          if ($procs.Count -gt 0) { $left += "background process $($procs.ProcessId -join ',')" }
+          $creds = (cmdkey "/list:clued-isolation-probe-$run" | Out-String)
+          if ($creds -match 'Target:') { $left += "stored credential clued-isolation-probe-$run" }
+          if ($left.Count -gt 0) {
+            $left | ForEach-Object { Write-Output "LEFT: $_" }
+            throw "job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME"
+          }
+          Write-Output "clean on $env:RUNNER_NAME"
+      - name: Remove what this run left (Windows)
+        if: always()
+        shell: powershell
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          $run = $env:GITHUB_RUN_ID
+          $workRoot = Split-Path -Parent $env:RUNNER_TEMP
+          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
+            Remove-Item -LiteralPath (Join-Path $dir "clued-isolation-probe-$run.marker") -Force -ErrorAction SilentlyContinue
+          }
+          $needle = 'clued-isolation-probe-' + "sleeper-$run"
+          Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$needle*" } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          cmdkey "/delete:clued-isolation-probe-$run" 2>&1 | Out-Null
+          $global:LASTEXITCODE = 0
+          Write-Output "removed what run $run left on $env:RUNNER_NAME"
+
+  leave-company-linux-01:
+    name: leave / clued-ci-company-linux-01
+    if: inputs.slot == 'clued-ci-company-linux-01'
+    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-01]
+    timeout-minutes: 10
+    steps:
       - name: Leave markers (Linux)
-        if: needs.plan.outputs.os == 'Linux'
         shell: bash
         env:
           TMPDIR: ${{ runner.temp }}
@@ -98,22 +252,15 @@ jobs:
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
             echo 'left by job 1' > "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"
           done
-          # argv[0] carries a marker with this run's id; the check looks for the marker only.
+          # argv[0] carries a marker with this run's id; the check looks for that marker only.
           setsid nohup bash -c 'exec -a "clued-isolation-probe-sleeper-$1" sleep 3600' _ "$GITHUB_RUN_ID" > /dev/null 2>&1 < /dev/null &
           # The image is the one the gitleaks job already pins.
-          docker run -d --name clued-isolation-probe --entrypoint sleep \
+          docker run -d --name "clued-isolation-probe-$GITHUB_RUN_ID" --entrypoint sleep \
             ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600
           echo "left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME"
-
-  check:
-    name: check / ${{ inputs.slot }}
-    needs: [plan, leave]
-    runs-on: ${{ fromJSON(needs.plan.outputs.labels) }}
-    timeout-minutes: 10
-    steps:
-      - name: Nothing of job 1 is left (Windows)
-        if: needs.plan.outputs.os == 'Windows'
-        shell: powershell
+      - name: Remove what this run left (Linux)
+        if: failure()
+        shell: bash
         env:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
@@ -121,23 +268,22 @@ jobs:
           PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
           WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
         run: |
-          $left = @()
-          $workRoot = Split-Path -Parent $env:RUNNER_TEMP
-          foreach ($dir in @($workRoot, $env:USERPROFILE, $env:TEMP, (Join-Path $env:SystemRoot 'Temp'))) {
-            if (Test-Path -LiteralPath (Join-Path $dir "clued-isolation-probe-$env:GITHUB_RUN_ID.marker")) { $left += "marker in $dir" }
-          }
-          $needle = 'clued-isolation-probe-' + 'sleeper'
-          $procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*$needle*" })
-          if ($procs.Count -gt 0) { $left += "background process $($procs.ProcessId -join ',')" }
-          $creds = (cmdkey /list:clued-isolation-probe | Out-String)
-          if ($creds -match 'Target:') { $left += 'stored credential clued-isolation-probe' }
-          if ($left.Count -gt 0) {
-            $left | ForEach-Object { Write-Output "LEFT: $_" }
-            throw "job 1 left $($left.Count) thing(s) behind on $env:RUNNER_NAME"
-          }
-          Write-Output "clean on $env:RUNNER_NAME"
+          set -uo pipefail
+          work_root="$(dirname "$RUNNER_TEMP")"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
+          echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
+
+  check-company-linux-01:
+    name: check / clued-ci-company-linux-01
+    if: inputs.slot == 'clued-ci-company-linux-01'
+    needs: leave-company-linux-01
+    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-01]
+    timeout-minutes: 10
+    steps:
       - name: Nothing of job 1 is left (Linux)
-        if: needs.plan.outputs.os == 'Linux'
         shell: bash
         env:
           TMPDIR: ${{ runner.temp }}
@@ -152,12 +298,308 @@ jobs:
           for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
             if [[ -e "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker" ]]; then echo "LEFT: marker in $dir"; left=$((left + 1)); fi
           done
-          if [[ -n "$(docker ps -aq --filter name=clued-isolation-probe 2>/dev/null)" ]]; then
-            echo "LEFT: container clued-isolation-probe"; left=$((left + 1))
+          if docker container inspect "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1; then
+            echo "LEFT: container clued-isolation-probe-$GITHUB_RUN_ID"; left=$((left + 1))
           fi
           # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).
-          if pgrep -f 'clued-isolation-probe-sleep[e]r' > /dev/null; then
-            echo "LEFT: background process: $(pgrep -f 'clued-isolation-probe-sleep[e]r' | xargs)"; left=$((left + 1))
+          if pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" > /dev/null; then
+            echo "LEFT: background process: $(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"; left=$((left + 1))
           fi
           if (( left > 0 )); then echo "job 1 left $left thing(s) behind on $RUNNER_NAME" >&2; exit 1; fi
           echo "clean on $RUNNER_NAME"
+      - name: Remove what this run left (Linux)
+        if: always()
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          set -uo pipefail
+          work_root="$(dirname "$RUNNER_TEMP")"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
+          echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
+
+  leave-company-linux-02:
+    name: leave / clued-ci-company-linux-02
+    if: inputs.slot == 'clued-ci-company-linux-02'
+    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-02]
+    timeout-minutes: 10
+    steps:
+      - name: Leave markers (Linux)
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          set -euo pipefail
+          work_root="$(dirname "$RUNNER_TEMP")"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
+            echo 'left by job 1' > "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"
+          done
+          # argv[0] carries a marker with this run's id; the check looks for that marker only.
+          setsid nohup bash -c 'exec -a "clued-isolation-probe-sleeper-$1" sleep 3600' _ "$GITHUB_RUN_ID" > /dev/null 2>&1 < /dev/null &
+          # The image is the one the gitleaks job already pins.
+          docker run -d --name "clued-isolation-probe-$GITHUB_RUN_ID" --entrypoint sleep \
+            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600
+          echo "left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME"
+      - name: Remove what this run left (Linux)
+        if: failure()
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          set -uo pipefail
+          work_root="$(dirname "$RUNNER_TEMP")"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
+          echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
+
+  check-company-linux-02:
+    name: check / clued-ci-company-linux-02
+    if: inputs.slot == 'clued-ci-company-linux-02'
+    needs: leave-company-linux-02
+    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-02]
+    timeout-minutes: 10
+    steps:
+      - name: Nothing of job 1 is left (Linux)
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          set -uo pipefail
+          left=0
+          work_root="$(dirname "$RUNNER_TEMP")"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
+            if [[ -e "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker" ]]; then echo "LEFT: marker in $dir"; left=$((left + 1)); fi
+          done
+          if docker container inspect "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1; then
+            echo "LEFT: container clued-isolation-probe-$GITHUB_RUN_ID"; left=$((left + 1))
+          fi
+          # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).
+          if pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" > /dev/null; then
+            echo "LEFT: background process: $(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"; left=$((left + 1))
+          fi
+          if (( left > 0 )); then echo "job 1 left $left thing(s) behind on $RUNNER_NAME" >&2; exit 1; fi
+          echo "clean on $RUNNER_NAME"
+      - name: Remove what this run left (Linux)
+        if: always()
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          set -uo pipefail
+          work_root="$(dirname "$RUNNER_TEMP")"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
+          echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
+
+  leave-company-linux-03:
+    name: leave / clued-ci-company-linux-03
+    if: inputs.slot == 'clued-ci-company-linux-03'
+    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-03]
+    timeout-minutes: 10
+    steps:
+      - name: Leave markers (Linux)
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          set -euo pipefail
+          work_root="$(dirname "$RUNNER_TEMP")"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
+            echo 'left by job 1' > "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"
+          done
+          # argv[0] carries a marker with this run's id; the check looks for that marker only.
+          setsid nohup bash -c 'exec -a "clued-isolation-probe-sleeper-$1" sleep 3600' _ "$GITHUB_RUN_ID" > /dev/null 2>&1 < /dev/null &
+          # The image is the one the gitleaks job already pins.
+          docker run -d --name "clued-isolation-probe-$GITHUB_RUN_ID" --entrypoint sleep \
+            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600
+          echo "left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME"
+      - name: Remove what this run left (Linux)
+        if: failure()
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          set -uo pipefail
+          work_root="$(dirname "$RUNNER_TEMP")"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
+          echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
+
+  check-company-linux-03:
+    name: check / clued-ci-company-linux-03
+    if: inputs.slot == 'clued-ci-company-linux-03'
+    needs: leave-company-linux-03
+    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-03]
+    timeout-minutes: 10
+    steps:
+      - name: Nothing of job 1 is left (Linux)
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          set -uo pipefail
+          left=0
+          work_root="$(dirname "$RUNNER_TEMP")"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
+            if [[ -e "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker" ]]; then echo "LEFT: marker in $dir"; left=$((left + 1)); fi
+          done
+          if docker container inspect "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1; then
+            echo "LEFT: container clued-isolation-probe-$GITHUB_RUN_ID"; left=$((left + 1))
+          fi
+          # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).
+          if pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" > /dev/null; then
+            echo "LEFT: background process: $(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"; left=$((left + 1))
+          fi
+          if (( left > 0 )); then echo "job 1 left $left thing(s) behind on $RUNNER_NAME" >&2; exit 1; fi
+          echo "clean on $RUNNER_NAME"
+      - name: Remove what this run left (Linux)
+        if: always()
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          set -uo pipefail
+          work_root="$(dirname "$RUNNER_TEMP")"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
+          echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
+
+  leave-company-linux-04:
+    name: leave / clued-ci-company-linux-04
+    if: inputs.slot == 'clued-ci-company-linux-04'
+    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-04]
+    timeout-minutes: 10
+    steps:
+      - name: Leave markers (Linux)
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          set -euo pipefail
+          work_root="$(dirname "$RUNNER_TEMP")"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
+            echo 'left by job 1' > "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"
+          done
+          # argv[0] carries a marker with this run's id; the check looks for that marker only.
+          setsid nohup bash -c 'exec -a "clued-isolation-probe-sleeper-$1" sleep 3600' _ "$GITHUB_RUN_ID" > /dev/null 2>&1 < /dev/null &
+          # The image is the one the gitleaks job already pins.
+          docker run -d --name "clued-isolation-probe-$GITHUB_RUN_ID" --entrypoint sleep \
+            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f 3600
+          echo "left markers in $work_root, $HOME, $TMPDIR, /tmp; started a sleeper and a container; runner $RUNNER_NAME"
+      - name: Remove what this run left (Linux)
+        if: failure()
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          set -uo pipefail
+          work_root="$(dirname "$RUNNER_TEMP")"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
+          echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
+
+  check-company-linux-04:
+    name: check / clued-ci-company-linux-04
+    if: inputs.slot == 'clued-ci-company-linux-04'
+    needs: leave-company-linux-04
+    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-04]
+    timeout-minutes: 10
+    steps:
+      - name: Nothing of job 1 is left (Linux)
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          set -uo pipefail
+          left=0
+          work_root="$(dirname "$RUNNER_TEMP")"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do
+            if [[ -e "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker" ]]; then echo "LEFT: marker in $dir"; left=$((left + 1)); fi
+          done
+          if docker container inspect "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1; then
+            echo "LEFT: container clued-isolation-probe-$GITHUB_RUN_ID"; left=$((left + 1))
+          fi
+          # The marker in the sleeper's argv[0] (the brackets keep pgrep from matching its own command line).
+          if pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" > /dev/null; then
+            echo "LEFT: background process: $(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"; left=$((left + 1))
+          fi
+          if (( left > 0 )); then echo "job 1 left $left thing(s) behind on $RUNNER_NAME" >&2; exit 1; fi
+          echo "clean on $RUNNER_NAME"
+      - name: Remove what this run left (Linux)
+        if: always()
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          set -uo pipefail
+          work_root="$(dirname "$RUNNER_TEMP")"
+          for dir in "$work_root" "$HOME" "$TMPDIR" /tmp; do rm -f "$dir/clued-isolation-probe-$GITHUB_RUN_ID.marker"; done
+          docker rm -f "clued-isolation-probe-$GITHUB_RUN_ID" > /dev/null 2>&1 || true
+          pids="$(pgrep -f "clued-isolation-probe-sleep[e]r-$GITHUB_RUN_ID" | xargs)"
+          if [[ -n "$pids" ]]; then kill $pids 2> /dev/null || true; fi
+          echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
