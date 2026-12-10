@@ -6,7 +6,7 @@
 node scripts/ci/retrigger-counter.mjs --since 2026-11-18T00:00:00+08:00 --until 2026-11-19T00:00:00+08:00 --exclude 123 --exclude 456
 ~~~
 
-窗口按 main 活动时间取左闭右开区间。`--exclude` 可重复传入 PR 编号，供 DESK 排除 Dependabot、测试用空 PR 等对象。JSON 会回显排除项，被排除的 PR 仍出现在逐条结果中。
+窗口按 main 活动时间取左闭右开区间。`--exclude` 可重复传入 PR 编号，供 DESK 排除 Dependabot、测试用空 PR 等对象。JSON 会回显排除项，被排除的 PR 仍出现在逐条结果中。排除只影响连续数：排除项不计入也不归零连续数，不跳过任何读取——落地链必须读 `/commits/<X>/pulls`、`/pulls/N` 才知道是 N，节点状态也会套到别的样本。
 
 ## 样本和证明
 
@@ -28,7 +28,7 @@ node scripts/ci/retrigger-counter.mjs --since 2026-11-18T00:00:00+08:00 --until 
 
 - `prs` 给出 `proven`、首次推送和落地时刻、推送次数及逐条未证实项。推送历史无法核实时，时刻和次数为 `null`。可直接用这些字段对账“每 PR ≤2 个 head”和“3 个 PR ≤3 小时”。
 - `executor_runs` 列出窗口内持有列车身份的作业：运行号、作业号、事件、尝试号、是否人工（`null` 为认不出）及北京时间时段。`config.staging_extra_bypass` 列出暂存规则集里列车 App 之外的 App 旁路。
-- 汇总 `unverified` 每项带 PR 编号、原因和证据链接。`workflow-bot-action` 表示落地与暂存证明之外的 Bot 动作，`user-action` 表示 User 发起的落地、暂存变更、额外尝试或 dispatch，`train-app-unverified` 表示缺少列车 App 身份或落地所需的 S 证据。`current_streak` 为窗口末尾连续已证实 PR 的数量，未证实会归零，显式排除项跳过。
+- 汇总 `unverified` 每项带 PR 编号、原因和证据链接。`workflow-bot-action` 表示落地与暂存证明之外的 Bot 动作，`user-action` 表示 User 发起的落地、暂存变更、额外尝试或 dispatch，`train-app-unverified` 表示缺少列车 App 身份或落地所需的 S 证据。`read-unverified` 表示该样本相关的读取没有读全（stage 给出是分支活动、推送、时间线、节点状态、检查、运行还是尝试），按未证实处理：连续数归零，不跳过。`current_streak` 为窗口末尾连续已证实 PR 的数量，未证实会归零，显式排除项跳过。
 - `desk_reconciliation` 列出以仓库 Owner 身份发起的额外尝试及 dispatch，每项带 PR、运行号、尝试号和 head。带号提示上线前，DESK 可用节点上对应运行号与尝试号的补跑或补发记录逐条销账。这些条目在脚本输出里仍判未证实。未来带号提示由 Owner 登录发布，拥有同一登录的人也能手写同样的状态。
-- GH GET 失败后最多重试三次。运行列表按总数和身份核对，达到 1000 条便报错。活动链断裂、页缺失或无法绑定 PR 时输出 `status: error` 并退出 1，不提供连续数。
+- GH GET 失败后最多重试三次。PR 分支活动、单次推送、时间线、检查、运行列表、额外尝试与 dispatch 首发读不全时，只给受影响样本记 `read-unverified`，整轮照常出数（`status` 仍 `ok`，该样本 `proven=false`）；节点状态读不全给全部样本各记一条。main 活动、暂存活动、规则与旁路、落地绑定、执行者、请求预算耗尽仍报错退出 1，不提供连续数。比较端点不设自定上限，仍用 `total_commits` 核读全；合并提交按推送汇总为一条 `push-contains-merge`，`merge_commits` 给出个数。活动链断裂、页缺失或无法绑定 PR 时输出 `status: error` 并退出 1，不提供连续数。
 - GitHub 活动的实际保留期尚未验证。`coverage.staging_activity_since` 给出样本的最早推送时刻，分支历史缺失时以创建时刻查询并保留该样本的未证实项。未落地、因流程放弃和重提的 PR 由 DESK 按 Task 对账。空闲停机可能没有 GitHub 状态，宣布满十个前仍需按窗口核对在班节点的 `state/receipts/*-owner-request.json` 中的复位回执。
