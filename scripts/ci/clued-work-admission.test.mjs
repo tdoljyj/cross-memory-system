@@ -2547,6 +2547,22 @@ test("gate guard (Task b5234943, P4): a column-0 continuation or top-level key i
   assert.deepEqual(gateFindings(`${base}  hosted:\n    runs-on: ubuntu-latest\n    steps: [{run: x}]\n`, base), []);
 });
 
+test("gate guard (Task 370d9953): a repeated or non-canonical top-level key is refused everywhere", () => {
+  // GitHub reads the whole file with its template reader and refuses a second
+  // definition of a top-level key, in any spelling, and any key outside its
+  // allow-list. The gate reads only the first `on:` today; refuse both here.
+  const H = "name: x\non:\n  push:\n    branches: [main]\npermissions: {}\n";
+  const J = "jobs:\n  d:\n    runs-on: [self-hosted]\n    steps:\n      - run: echo\n";
+  for (const k of ["on:", "\"on\":", "'on':", "true:", "True:", "On:"]) {
+    const t = H + k + "\n  pull_request_target:\n" + J;
+    assert.match(gateFindings(t, null).join(" "), /workflow_not_canonical:top_level/, k);
+    assert.match(gateFindings(t, historicalUngatedTrivy()).join(" "), /workflow_not_canonical:top_level/, k);
+  }
+  // A repeated key outside `on`, and a key GitHub does not know at all.
+  assert.match(workflowFormFindings(H + "permissions: {}\n" + J).join(" "), /top_level/);
+  assert.match(workflowFormFindings(H + "foo: 1\n" + J).join(" "), /top_level/);
+});
+
 test("gate guard (Task b5234943, 5): a strategy that names an alias is reported though its text is unchanged", () => {
   // The anchor sits outside the strategy, so the head changes the matrix
   // without touching a line of the strategy region.
