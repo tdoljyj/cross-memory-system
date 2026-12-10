@@ -514,7 +514,7 @@ try {
     $script:CompanionWslReadFailure = $null
     Yes ((Get-CompanionDistributionState) -ceq 'unknown') 't13:unknown'
     $o = New-Clean; $o.companionDistribution = 'unknown'
-    Yes ((Get-ResidueCodes $o) -ccontains 'COMPANION_WSL_REGISTRATIONS_UNREADABLE:FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_1009 evidence={}') ('t13:code-carries-the-failure ' + (@(Get-ResidueCodes $o) -join ' | '))
+    Yes ((Get-ResidueCodes $o) -ccontains 'COMPANION_WSL_REGISTRATIONS_UNREADABLE:FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_1009 evidence={}') ('t13:code-carries-the-failure ' + ((Get-ResidueCodes $o) -join ' | '))
     # no companion account: 'no-account', the hive is never read
     function Get-LocalUser { $null }
     function Get-FleetWslRegistryRows([string]$sid) { throw 'HIVE_READ_WITHOUT_ACCOUNT' }

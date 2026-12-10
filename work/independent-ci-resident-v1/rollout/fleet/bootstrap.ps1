@@ -280,9 +280,6 @@ function ConvertTo-FleetDebugDiagnostic($value, [int]$depth = 0, [int]$listLimit
   if ($value -is [Collections.IDictionary]) {
     # Stage output can contain child stdout, credential records and env maps.
     # Project diagnostic fields only, even inside nested verdicts.
-    # The companion copy-read evidence rides the verdict; its field names are projected like any other field.
-    # The verdict field name sits on a statement of its own: test-debug-install.ps1 lifts the hiveCopyReads
-    # lines out of this file and runs them, so every line carrying the name must stay one valid statement.
     $hiveCopyReadKeys = @('hiveCopyReads')
     $kept = [ordered]@{}
     foreach ($key in @('contract','status','stage','step','name','started','at','archiveReadyAt','importedAt','ms','result','code','codes','rejectCode','message','type','hresult',
@@ -3533,14 +3530,11 @@ function Invoke-Stage {
         }
         $verdict = Invoke-FleetLifecycle $context $mode $progressFile ${function:Get-FleetStepState} ${function:Invoke-FleetStep} -LockedProgress $progress
         $status = $verdict.status
-        # A companion hive read only through the protected copy (or an original retry) still owes its root-cause
-        # evidence: it rides the verdict even when the install walks through (same source the failure path reads).
-        $hiveCopyReads = @(Get-Key $context 'debugInventoryFailures' | Where-Object { $null -ne $_ -and $_.name -ceq 'COMPANION_HIVE_COPY' })
-        if ($hiveCopyReads.Count) { $verdict.hiveCopyReads = @($hiveCopyReads | ForEach-Object { $_.evidence }) }
+        $hiveCopyReads = @(Get-Key $context 'debugInventoryFailures' | Where-Object { $null -ne $_ -and $_.name -ceq 'COMPANION_HIVE_COPY' } | ForEach-Object { $_.evidence })
+        if ($hiveCopyReads.Count) { $verdict.hiveCopyReads = $hiveCopyReads }
         if ($DebugBase -and $status -ceq 'FLEET_LIFECYCLE_COMPLETE') {
           $verdict = Complete-FleetDebugInstall $progressFile $context $context.observeInstall $rearmSha $out
-          # Complete-FleetDebugInstall returned a fresh verdict: the copy-read evidence must ride it too.
-          if ($hiveCopyReads.Count) { $verdict.hiveCopyReads = @($hiveCopyReads | ForEach-Object { $_.evidence }) }
+          if ($hiveCopyReads.Count) { $verdict.hiveCopyReads = $hiveCopyReads }
           if (-not (Clear-CredentialDirectory $CredentialDirectory).cleared) { throw 'CREDENTIAL_STAGING_CLEANUP_FAILED' }
         } elseif ($context.mode -ceq 'Reinstall' -and $status -ceq 'FLEET_LIFECYCLE_COMPLETE') {
           $completionDue = $true

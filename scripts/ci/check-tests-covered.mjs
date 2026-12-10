@@ -435,7 +435,6 @@ for (const [reader, inputs] of [
   [RESIDENT + '/test/drill-vm-part4.test.mjs', [1, 2, 3].map((part) => RESIDENT + '/test/drill-vm-part' + part + '.test.mjs')],
   [RESIDENT + '/test/fleet-node-powershell.test.mjs', [RESIDENT + '/windows/test-first-install-host.ps1']],
   [RESIDENT + '/test/m5b-reinstall-regressions.test.mjs', [RESIDENT + '/windows/test-m5b-wsl-release.ps1']],
-  [RESIDENT + '/test/ps-execution-policy.test.mjs', [RESIDENT + '/windows/test-first-install-host.ps1']],
   [RESIDENT + '/test/relay-parent-acl.test.mjs', ['test-companion-relay-parent-acl', 'test-verify-relay-parents-ensure']
     .map((name) => RESIDENT + '/windows/' + name + '.ps1')],
   [RESIDENT + '/test/test_upgrade_system_script.py', [RESIDENT + '/windows/test-upgrade-system.ps1']],
