@@ -35,7 +35,8 @@ Yes ($functions.ContainsKey('Get-Key')) 'present:Get-Key'
 if ($functions.ContainsKey('Get-Key')) { . ([scriptblock]::Create($functions['Get-Key'])) }
 Case 'first-install:one-UAC' {
   $bootstrap = $functions['Invoke-Bootstrap']
-  Yes ($bootstrap -match "Invoke-Elevated 'install'" -and $bootstrap -notmatch "Invoke-Elevated 'host'") 'first-install:host-and-launcher-use-one-elevation'
+  Yes ($bootstrap -match 'Invoke-HostElevation \$entryScript' -and $functions['Invoke-HostElevation'] -match "Invoke-Elevated 'install'" -and
+    $bootstrap -notmatch "Invoke-Elevated 'host'") 'first-install:host-and-launcher-use-one-elevation'
   Yes ($functions['Invoke-Stage'] -match "(?s)FIRST_INSTALL_HOST_READY.*Invoke-FirstInstallLauncher") 'first-install:launcher-starts-only-after-host-ready'
 }
 Case 'lifecycle:OS facts instead of the prior install receipt' {
@@ -972,11 +973,12 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
   $body = $functions['Invoke-Bootstrap']
   $start = $body.IndexOf('  $hostArgs = ')
   $route = [scriptblock]::Create($body.Substring($start, $body.LastIndexOf('}') - $start))
+  . ([scriptblock]::Create($functions['Invoke-HostElevation']))   # the host stage's call, as Invoke-Bootstrap makes it
   function Invoke-ReselectFixture([string]$status, [bool]$declined = $false, [scriptblock]$ProtectedStage,
       [switch]$SelfPull, [switch]$ManualReinstall) {
     $fixture = @{ elevated = 0; upgrades = 0; warnings = @() }
     $Action = 'Install'; $Reset = $false; $hostInputs = @('-Tar', 'fixture.tar')
-    $recovery = $null
+    $recovery = $null; $x = $env:TEMP; $Resident = 'tree/work/independent-ci-resident-v1'   # the unpacked tree (no entry script there)
     $mode = 'Probe'; $acceptLocal = 'fixture.json'; $archiveSha = 'a' * 64; $operator = 'fixture-operator'
     $HostLimitSeconds = $LauncherLimitSeconds = 1
     $ReinstallOperation = '70000000-0000-4000-8000-000000000005'
@@ -1011,7 +1013,7 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     function Out-Result([string]$status) { $fixture.result = $status }
     function Stop-Bootstrap([string]$step, [string]$code) { throw $code }
     $saved = Get-Variable -Name Work -Scope Script -ValueOnly -ErrorAction SilentlyContinue
-    try { $script:Work = $env:TEMP; & $route }
+    try { $script:Work = $env:TEMP; $script:ReinstallPreflight = $null; & $route }   # no Broker preflight here, as in a normal window
     catch { $fixture['error'] = $_.Exception.Message }
     finally { $script:Work = $saved; $script:ReinstallClaimed = $false }
     $fixture
@@ -1514,7 +1516,7 @@ Case 'self-pull: the Owner entry passes the node''s own hold-after-install and r
 Case 'self-pull: live one-shot launch gate' {
   $launch = $functions['Invoke-Elevated']
   $gate = $launch.IndexOf('Assert-FleetReinstallLaunchPermit')
-  $start = $launch.IndexOf('-Verb RunAs')
+  $start = $launch.IndexOf('Start-ShellRunAs $PowerShellExe')
   Yes ($gate -ge 0 -and $gate -lt $start) 'self-pull:runas-requires-live-broker-permit'
 }
 Case 'self-pull: manual reinstall of an enrolled node stops before UAC' {
@@ -1701,9 +1703,14 @@ Case 'self-pull: the installed entry readback rejects task and script drift' {
     Throws { Assert-FleetReinstallEntry $operator $expected } 'FLEET_REINSTALL_ENTRY_CHANGED' 'self-pull:changed-entry-bytes'
   } finally { [IO.Directory]::Delete($FleetDeliveryRoot, $true) }
 }
+# T2 (PLAN-6570f9a0 2.3): the stand-in is Start-ShellRunAs and a decline is the Win32Exception it really throws (T1); a decline
+# ends as UAC_DECLINED through the shipped Stop-Bootstrap, so the claim is FAILED/UAC_DECLINED, never left at PENDING_UAC.
 Case 'self-pull: only attempts that reached RunAs consume the launch' {
   . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1')
   . ([scriptblock]::Create($functions['Invoke-Elevated']))
+  # Missing (before the fix), each call below names it in its failure.
+  if ($functions.ContainsKey('Invoke-HostElevation')) { . ([scriptblock]::Create($functions['Invoke-HostElevation'])) }
+  . ([scriptblock]::Create(($functions['Stop-Bootstrap'] -creplace '^function Stop-Bootstrap', 'function Stop-BootstrapAsShipped')))
   Set-Item -LiteralPath Function:Assert-FleetReinstallLaunchPermit -Value (New-FleetClockFixture 'Assert-FleetReinstallLaunchPermit')
   Set-Item -LiteralPath Function:Test-FleetPreflightDue -Value (New-FleetClockFixture 'Test-FleetPreflightDue')
   $write = ${function:Write-FleetOperatorRecord}
@@ -1724,7 +1731,7 @@ Case 'self-pull: only attempts that reached RunAs consume the launch' {
   }
   function Test-FleetInteractiveDesktop { $fixture.fault -cne 'locked' }
   function Get-FleetReinstallDelivery { $fixture.rechecks++; $delivery }
-  function Start-Process {
+  function Start-ShellRunAs {
     $fixture.runAs++
     if ($fixture.fault -ceq 'cancelled') { throw [ComponentModel.Win32Exception]::new(1223) }
     if ($fixture.fault -ceq 'unknown') { throw 'FIXTURE_RUNAS_RESULT_UNKNOWN' }
@@ -1733,8 +1740,20 @@ Case 'self-pull: only attempts that reached RunAs consume the launch' {
     $fake | Add-Member ScriptMethod WaitForExit { $true }
     $fake
   }
+  # Never a real elevation from this test.
+  function Start-Process { throw 'FIXTURE_START_PROCESS_CALLED' }
   function Read-StageResult { @{ lines=@(); last=@{ status='FLEET_LIFECYCLE_COMPLETE' } } }
-  function Stop-Bootstrap($step, $code) { throw $code }
+  # A decline runs the shipped Stop-Bootstrap (as the debug lane does, it throws instead of exit) so its claim write is the real one.
+  function Stop-Bootstrap($step, $code, $detail) {
+    if ($fixture.fault -ceq 'cancelled') {
+      $hadStage = Test-Path -LiteralPath 'variable:script:Stage'
+      $savedStage = $(if ($hadStage) { $script:Stage } else { $null })
+      $script:Stage = 'debug-round'
+      try { $null = Stop-BootstrapAsShipped $step $code $detail } catch { }
+      finally { if ($hadStage) { $script:Stage = $savedStage } else { Remove-Variable -Name Stage -Scope Script } }
+    }
+    throw $code
+  }
   try {
     [void][IO.Directory]::CreateDirectory((Join-Path $FleetDeliveryRoot 'claims'))
     foreach ($fault in @('locked','expired','cancelled','unknown')) {
@@ -1752,7 +1771,8 @@ Case 'self-pull: only attempts that reached RunAs consume the launch' {
       $assert = ${function:Assert-FleetReinstallLaunchPermit}
       function Assert-FleetReinstallLaunchPermit($d, $r) { & $assert $d $r $fixture.now }
       $first = ''; $answer = $null
-      try { $answer = Invoke-Elevated 'install' @() 1 } catch { $first = $_.Exception.Message }
+      # A decline goes through the host stage's call (Invoke-HostElevation), as Invoke-Bootstrap makes it.
+      try { $answer = $(if ($fault -ceq 'cancelled') { Invoke-HostElevation '' @() 1 @() } else { Invoke-Elevated 'install' @() 1 }) } catch { $first = $_.Exception.Message }
       if ($fault -cin @('locked','expired')) {
         Yes ($fixture.runAs -eq 0 -and $fixture.delist -eq 0) ("self-pull:${fault}: first attempt RunAs=$($fixture.runAs) delist=$($fixture.delist) error=$first")
         & $write $claim (Get-FleetPreflightState $ReinstallOperation $first $fixture.now)
@@ -1767,9 +1787,13 @@ Case 'self-pull: only attempts that reached RunAs consume the launch' {
       } else {
         $fixtureNow = $fixture.now.AddMinutes(1)
         Yes ($fixture.runAs -eq 1 -and $fixture.delist -eq 0 -and -not (Test-FleetPreflightDue $ReinstallOperation) -and
-          $(if ($fault -ceq 'cancelled') { $answer.declined } else { $first -ceq 'FIXTURE_RUNAS_RESULT_UNKNOWN' })) ("self-pull:${fault}: launch remains consumed")
+          $(if ($fault -ceq 'cancelled') { $first -ceq 'UAC_DECLINED' } else { $first -ceq 'FIXTURE_RUNAS_RESULT_UNKNOWN' })) ("self-pull:${fault}: launch remains consumed (got: $first)")
         $claimBase = Join-Path $FleetDeliveryRoot ('claims\' + $ReinstallOperation)
         if ($fault -ceq 'cancelled') {
+          $state = $null
+          try { $state = Read-FleetDeliveryJson ($claimBase + '.json') 4096 } catch { }
+          Yes ($null -ne $state -and $state.phase -ceq 'FAILED' -and $state.code -ceq 'UAC_DECLINED') (
+            "self-pull:${fault}: the claim ends FAILED/UAC_DECLINED (got: $(if ($state) { $state.phase + '/' + $state.code }))")
           $declined = $null
           try { $declined = Read-FleetDeliveryJson ($claimBase + '.declined.json') 4096 } catch { }
           $spent = Read-FleetDeliveryJson ($claimBase + '.spent.json') 4096
@@ -1786,6 +1810,97 @@ Case 'self-pull: only attempts that reached RunAs consume the launch' {
     $script:Work = $savedWork; $script:Self = $savedSelf
     $script:ReinstallPreflight = $null; $script:ReinstallClaimed = $false; $script:ReinstallFinished = $false
     [IO.Directory]::Delete($FleetDeliveryRoot, $true)
+  }
+}
+# T3 (PLAN-6570f9a0 2.2 change two, 2.3): entry B, a normal window (no Broker operation). A declined or expired prompt (Win32 1223
+# either way) prints a waiting line and waits in this window for the owner to leave and come back, by the rule Update-FleetOwnerReturn
+# uses (Get-FleetOwnerReturnState, taken from the entry script as the package ships it and loaded the way bootstrap loads it), then runs
+# the same command once more. An owner who stays (input all along, never locked) is not asked again; a desktop locked before the first
+# prompt counts as away, so nothing is asked before the owner is back.
+Case 'uac: a normal window waits for the owner to leave and come back, then runs the same command again' {
+  foreach ($name in @('Invoke-Elevated', 'Invoke-HostElevation', 'Get-BootstrapRerunArguments')) {
+    if (-not $functions.ContainsKey($name)) { throw ($name + ' missing') }
+    . ([scriptblock]::Create($functions[$name]))
+  }
+  $entryFile = Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'windows\fleet-reinstall-interactive.ps1'
+  $entryAst = [Management.Automation.Language.Parser]::ParseFile($entryFile, [ref]$null, [ref]$null)
+  $rule = $entryAst.Find({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -ceq 'Get-FleetOwnerReturnState' }, $true)
+  if ($null -eq $rule) { throw 'Get-FleetOwnerReturnState missing from the entry script' }
+  $update = $entryAst.Find({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -ceq 'Update-FleetOwnerReturn' }, $true)
+  Yes ($update.Extent.Text -cmatch 'Get-FleetOwnerReturnState' -and $update.Extent.Text -cnotmatch '-le \[DateTimeOffset\]') 'uac:entry-a-uses-the-one-rule'
+  $tmpEntry = Join-Path $env:TEMP ('owner-return-entry-' + [Guid]::NewGuid().ToString('N'))
+  [void][IO.Directory]::CreateDirectory($tmpEntry)
+  $entry = Join-Path $tmpEntry 'fleet-reinstall-interactive.ps1'
+  # The shipped rule; the desktop and the last input are this fixture's.
+  [IO.File]::WriteAllText($entry, $rule.Extent.Text + "`r`nfunction Test-FleetInteractiveDesktop { `$fixture.interactive }`r`n" +
+    "function Get-FleetLastInputAt { & `$fixture.input }`r`n")
+  $savedWork = Get-Variable -Name Work -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+  $savedSelf = Get-Variable -Name Self -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+  $script:Work = $tmpEntry; $script:Self = Join-Path $tmpEntry 'bootstrap.ps1'
+  $script:BootstrapBound = @{}   # a run from the command line (no parameters)
+  $script:ReinstallPreflight = $null; $script:ReinstallClaimed = $false
+  $PowerShellExe = 'fixture-powershell.exe'
+  function Start-ShellRunAs {
+    $fixture.runAs++
+    if ($fixture.runAs -eq 1 -and $fixture.declineFirst) { throw [ComponentModel.Win32Exception]::new(1223) }
+    $fake = [pscustomobject]@{ ExitCode = 0; Id = 0 }
+    $fake | Add-Member ScriptMethod WaitForExit { $true }
+    $fake
+  }
+  function Start-Process { throw 'FIXTURE_START_PROCESS_CALLED' }
+  function Read-StageResult { @{ lines = @(); last = @{ status = 'FLEET_LIFECYCLE_COMPLETE' } } }
+  function Stop-Bootstrap($step, $code) { throw $code }
+  function Out-Step($name, $result, $code) { $fixture.steps += ($name + '/' + $result + '/' + $code); '' }
+  function Write-Host($text) { $fixture.said += [string]$text }
+  function Get-BootstrapOwnerNow { $t0 }
+  function Wait-BootstrapOwnerBeat { $fixture.ticks++; if ($fixture.ticks -gt 20) { throw 'FIXTURE_NEVER_ENDED' }; & $fixture.tick }
+  # The child this run starts (the same command again), here in process: it ends this run either way.
+  function Restart-Bootstrap {
+    $fixture.runAsBeforeRestart = $fixture.runAs; $fixture.restarts++
+    $fixture.rerun = Invoke-HostElevation $entry @() 1 @()
+    throw 'FIXTURE_RESTARTED'
+  }
+  $t0 = [DateTimeOffset]::Parse('2026-12-11T08:00:00Z')   # this fixture's clock: the prompt, the decline and the away mark
+  $before = { $t0.AddMinutes(-5) }   # the last input was before the prompt: nobody there
+  $after = { $t0.AddMinutes(5) }     # input after the away mark: back
+  $scenes = @(
+    @{ name = 'away-then-back'; declineFirst = $true; interactive = $true; input = $before
+       tick = { if ($fixture.ticks -ge 2) { $fixture.input = $after } } }   # the first beat sees nobody there: away
+    @{ name = 'owner-stays'; declineFirst = $true; interactive = $true; input = { $t0.AddSeconds(1) }
+       tick = { if ($fixture.ticks -ge 5) { throw 'FIXTURE_STILL_WAITING' } } }
+    @{ name = 'locked-before-the-first-prompt'; declineFirst = $false; interactive = $false; input = $before
+       tick = { if ($fixture.ticks -ge 3) { $fixture.interactive = $true; $fixture.input = $after } } }
+  )
+  try {
+    foreach ($scene in $scenes) {
+      $fixture = @{ runAs = 0; runAsBeforeRestart = -1; restarts = 0; ticks = 0; steps = @(); said = @(); rerun = $null }
+      foreach ($k in @($scene.Keys)) { $fixture[$k] = $scene[$k] }
+      $end = ''
+      try { $null = Invoke-HostElevation $entry @() 1 @() } catch { $end = $_.Exception.Message }
+      $n = $scene.name
+      $got = "end=$end runAs=$($fixture.runAs) beforeRestart=$($fixture.runAsBeforeRestart) restarts=$($fixture.restarts) ticks=$($fixture.ticks) steps=$($fixture.steps -join ',')"
+      if ($n -ceq 'away-then-back') {
+        Yes ($fixture.steps -ccontains 'host/waiting/UAC_DECLINED' -and $fixture.steps -cnotcontains 'host/failed/UAC_DECLINED') ("uac:${n}: declined prints waiting, not a refusal ($got)")
+        Yes (@($fixture.said | Where-Object { $_ }).Count -ge 1) ("uac:${n}: the owner is told how it goes on")
+        Yes ($end -ceq 'FIXTURE_RESTARTED' -and $fixture.restarts -eq 1 -and $fixture.runAsBeforeRestart -eq 1 -and $fixture.runAs -eq 2 -and
+          $fixture.rerun -and -not $fixture.rerun.declined) ("uac:${n}: asked exactly once more, by the same command again ($got)")
+      } elseif ($n -ceq 'owner-stays') {
+        Yes ($end -ceq 'FIXTURE_STILL_WAITING' -and $fixture.runAs -eq 1 -and $fixture.restarts -eq 0 -and
+          $fixture.steps -ccontains 'host/waiting/UAC_DECLINED') ("uac:${n}: never asked again ($got)")
+      } else {
+        Yes ($end -ceq 'FIXTURE_RESTARTED' -and $fixture.runAsBeforeRestart -eq 0 -and $fixture.ticks -ge 3 -and $fixture.runAs -eq 1 -and
+          $fixture.steps -ccontains 'host/waiting/FLEET_WAITING_FOR_OWNER_SESSION') ("uac:${n}: nothing asked before the owner is back ($got)")
+      }
+    }
+    # The same command: this run's bound parameters, every value to the elevated whitelist.
+    $bound = [ordered]@{ From = 'D:\assets\g1'; Action = 'Install'; Reset = [Management.Automation.SwitchParameter]$true; ZeroNodeConsent = [Management.Automation.SwitchParameter]$false }
+    $again = Get-BootstrapRerunArguments 'D:\assets\g1\fleet-node-g1.bootstrap.ps1' $bound
+    Yes ((($again -join ' ') -ceq '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File D:\assets\g1\fleet-node-g1.bootstrap.ps1 -From D:\assets\g1 -Action Install -Reset')) (
+      'uac:rerun-is-the-same-command (got: ' + ($again -join ' ') + ')')
+    Throws { Get-BootstrapRerunArguments 'D:\assets\g1\b.ps1' ([ordered]@{ From = 'D:\a b' }) } 'BOOTSTRAP_ELEVATED_ARGUMENT_REFUSED:*' 'uac:rerun-refuses-an-unsafe-value'
+  } finally {
+    $script:Work = $savedWork; $script:Self = $savedSelf; Remove-Variable -Name BootstrapBound -Scope Script
+    [IO.Directory]::Delete($tmpEntry, $true)
   }
 }
 Case 'self-pull: a declined launch asks again only after the owner leaves and returns' {
@@ -2378,7 +2493,7 @@ $withoutEntryLoader = if ($entryLoader.Success) { $text.Replace($entryLoader.Val
 Yes ($entryLoader.Success -and $withoutEntryLoader -notmatch '\[scriptblock\]::Create\(' -and $withoutEntryLoader -notmatch 'EncodedCommand') 'elevated:no-code-built-from-values'
 # M2: the accepted inputs are checked non-elevated (install.mjs first-install-check) before the first UAC; P1 gets their pins from it
 $main = $text.Substring($text.IndexOf('function Invoke-Bootstrap'))
-Yes ($main.IndexOf('first-install-check') -gt 0 -and $main.IndexOf('first-install-check') -lt $main.IndexOf("Invoke-Elevated 'install'")) 'm2:check-before-uac-1'
+Yes ($main.IndexOf('first-install-check') -gt 0 -and $main.IndexOf('first-install-check') -lt $main.IndexOf('Invoke-HostElevation $entryScript')) 'm2:check-before-uac-1'
 foreach ($p in @("'-KitSha256', [string]`$chk['kitSha256']", "'-ToolchainNodeSha256', [string]`$chk['toolchainNodeSha256']", "'-RegistrarSha256', [string]`$chk['registrarSha256']", "'-ExpectedOperatorSid', `$operator")) { Yes ($main.Contains($p)) ('m2/m4:host-argument ' + $p) }
 Yes ($text -notmatch 'CompanionTaskRegistrar\.cs') 'l2:registrar-pin-not-computed-here'
 # M4: the elevated stage refuses another account than the one that started the bootstrap
@@ -2466,8 +2581,33 @@ foreach ($items in @(@(), @('python: missing'), @('python: missing', 'node: vers
   $want = if ($items.Count) { 'set:' + ($items -join '|') } else { 'unset' }
   Yes ($got -ceq $want) ('l4:inventory-report-' + $items.Count + '-items (got: ' + $got + ')')
 }
-Yes (Test-UacDeclined (New-Object InvalidOperationException('x', (New-Object ComponentModel.Win32Exception(1223))))) 'uac:declined'
 Yes (-not (Test-UacDeclined (New-Object ComponentModel.Win32Exception(2)))) 'uac:other-error'
+# T1 (PLAN-6570f9a0 1.2, 2.3): a real ShellExecuteEx failure that comes before any UAC prompt (an existing file, a verb no file type
+# has), once through Start-Process -Verb and once through bootstrap's Start-ShellRunAs. Windows PowerShell 5.1's Start-Process turns the
+# Win32 error into an InvalidOperationException with the system's text and no inner exception, so Test-UacDeclined never saw the
+# 12-11 field declines; Start-ShellRunAs keeps the Win32Exception with the system's own code (1155 here, 1223 for a declined prompt).
+Case 'uac: a real ShellExecuteEx failure keeps its Win32 code' {
+  $probe = Join-Path ([IO.Path]::GetTempPath()) ('shell-verb-' + [Guid]::NewGuid().ToString('N') + '.txt')
+  [IO.File]::WriteAllText($probe, 'x')
+  $chain = { param($e) while ($null -ne $e) { $e; $e = $e.InnerException } }   # the exception and its inner ones, outermost first
+  try {
+    $old = $null
+    try { $null = Start-Process -FilePath $probe -Verb 'CluedNoSuchVerb' -PassThru } catch { $old = $_.Exception }
+    $oldChain = @(& $chain $old)
+    [Console]::Out.WriteLine('uac:start-process-chain ' + (@($oldChain | ForEach-Object { $_.GetType().FullName }) -join ' > '))
+    Yes ($null -ne $old -and @($oldChain | Where-Object { $_ -is [ComponentModel.Win32Exception] }).Count -eq 0) 'uac:start-process-drops-the-win32-error'
+    if (-not $functions.ContainsKey('Start-ShellRunAs')) { throw 'Start-ShellRunAs missing' }
+    . ([scriptblock]::Create($functions['Start-ShellRunAs']))
+    $new = $null
+    try { $null = Start-ShellRunAs $probe @() 'CluedNoSuchVerb' } catch { $new = $_.Exception }
+    $win32 = @(@(& $chain $new) | Where-Object { $_ -is [ComponentModel.Win32Exception] })
+    [Console]::Out.WriteLine('uac:start-shell-runas-chain ' + (@(& $chain $new | ForEach-Object { $_.GetType().FullName }) -join ' > '))
+    # The same system error both ways: the code's own text is what Start-Process printed.
+    Yes ($win32.Count -eq 1 -and $win32[0].NativeErrorCode -eq 1155 -and $null -ne $old -and
+      $old.Message.Contains((New-Object ComponentModel.Win32Exception($win32[0].NativeErrorCode)).Message)) 'uac:start-shell-runas-keeps-the-win32-code'
+    Yes (-not (Test-UacDeclined $new)) 'uac:another-win32-code-is-no-decline'
+  } finally { [IO.File]::Delete($probe) }
+}
 
 # ---- independent review of 29c53c38c (REPORT-api-review-first-install.md)
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('bootstrap-review-' + [Guid]::NewGuid().ToString('N'))
@@ -2701,7 +2841,7 @@ if (-not $CheckPreservedConnection) { exit 7 }
     Yes ((Test-FirstInstallCheck $good $h1 $null $h3) -ccontains 'KIT_NOT_THE_LISTED') 'm2:no-kit'
     $bad = [ordered]@{}; foreach ($k in @($good.Keys)) { $bad[$k] = $good[$k] }; $bad['registrarSha256'] = 'x'
     Yes ((Test-FirstInstallCheck $bad $h1 $h2 $h3) -ccontains 'PIN_SHAPE:registrarSha256') 'm2:pin-shape'
-    $hostAt = $main.IndexOf("Invoke-Elevated 'install'")
+    $hostAt = $main.IndexOf('Invoke-HostElevation $entryScript')
     Yes ($main.IndexOf('Test-FirstInstallCheck') -gt 0 -and $main.IndexOf('Test-FirstInstallCheck') -lt $hostAt -and $main.IndexOf('Sha256File $nodeExe[0]') -lt $hostAt -and $main.IndexOf('Sha256File $nodeExe[0]') -gt 0) 'm2:checked-before-uac-1'
   }
 
