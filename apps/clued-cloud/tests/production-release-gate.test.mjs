@@ -372,7 +372,7 @@ test('production backup mode encrypts and verifies the dump before removing plai
   const backup = productionWorkflow.split(/\n      - name: /)
     .find((step) => step.startsWith('Create and verify encrypted pre-migration backup\n'));
   const publisher = await readFile(new URL('../scripts/verify-production-backup-scope.mjs', import.meta.url), 'utf8');
-  assert.match(backup, /if: \$\{\{ inputs\.mode == 'backup' \|\| inputs\.mode == 'migrate' \}\}/);
+  assert.match(backup, /if: \$\{\{ env\.RELEASE_MODE == 'backup' \|\| env\.RELEASE_MODE == 'migrate' \}\}/);
   assert.match(backup, /secrets\.CLUED_PRODUCTION_BACKUP_KEY/);
   assert.match(backup, /--user \"\$\(id -u\):\$\(id -g\)\"/);
   assert.match(backup, /searchParams\.delete\(\"uselibpqcompat\"\)/);
@@ -419,7 +419,7 @@ test('production release deploys the PDF extractor Worker first and verifies the
   assert.match(steps[extractor], /CLOUDFLARE_ACCOUNT_ID: \$\{\{ vars\.CLUED_CLOUDFLARE_ACCOUNT_ID \}\}/);
   assert.match(steps[extractor], /\n        run: npx wrangler deploy --config wrangler\.pdf-extractor\.jsonc\n?$/);
   assert.match(steps[main], /npx wrangler deploy --config wrangler\.production\.jsonc --keep-vars/);
-  assert.match(steps[verify], /\n        if: \$\{\{ inputs\.mode == 'deploy' \|\| inputs\.mode == 'release' \}\}\n/);
+  assert.match(steps[verify], /\n        if: \$\{\{ env\.RELEASE_MODE == 'deploy' \|\| env\.RELEASE_MODE == 'release' \}\}\n/);
   assert.match(steps[verify], /node scripts\/verify-pdf-extractor\.mjs --evidence-out \.sites-runtime\/release-evidence\/pdf-extractor\.json/);
   assert.match(productionWorkflow, /release-evidence\/pdf-extractor\.json\n/);
   const buildScript = await readFile(new URL('../scripts/build-verified.sh', import.meta.url), 'utf8');
@@ -465,7 +465,7 @@ test('production release deploys only when deploy is chosen explicitly', () => {
   assert.ok(deploySteps.length > 0);
   // Only deploy and release deploy (release: one run from preflight to verification).
   for (const step of deploySteps) {
-    assert.match(step, /\n        if: \$\{\{ (\(failure\(\) \|\| cancelled\(\)\) && \()?inputs\.mode == 'deploy' \|\| inputs\.mode == 'release'(\) && steps\.worker_versions\.outcome == 'success'( && \(steps\.first_deploy\.outcome == 'success' \|\| steps\.first_deploy\.outcome == 'failure' \|\| steps\.first_deploy\.outcome == 'cancelled'\))?)? \}\}\n/, step.split('\n')[0]);
+    assert.match(step, /\n        if: \$\{\{ (\(failure\(\) \|\| cancelled\(\)\) && \()?env\.RELEASE_MODE == 'deploy' \|\| env\.RELEASE_MODE == 'release'(\) && steps\.worker_versions\.outcome == 'success'( && \(steps\.first_deploy\.outcome == 'success' \|\| steps\.first_deploy\.outcome == 'failure' \|\| steps\.first_deploy\.outcome == 'cancelled'\))?)? \}\}\n/, step.split('\n')[0]);
   }
 
   const validate = steps.find((step) => step.startsWith('name: Validate exclusive release mode'));
@@ -613,7 +613,7 @@ test('fleet-accept only checks the published request and opens the Owner request
 // contract in its own job, previous-interfaces, on a GitHub-hosted Windows machine with no environment, no Secret and a read-only
 // token; the release job requires that job's success and records its evidence. The release job stays the only one with credentials.
 const REPLAY_JOB_ID = 'previous-interfaces';
-const replayJobText = productionWorkflow.split(`\n  ${REPLAY_JOB_ID}:\n`)[1]?.split('\n  release:\n')[0] ?? '';
+const replayJobText = productionWorkflow.split(`\n  ${REPLAY_JOB_ID}:\n`)[1]?.split(/\n  (?=\S)/)[0] ?? ''; // up to the next job or its comment
 const replaySteps = replayJobText.split(/\n      - /).slice(1).map((text) => ({
   text,
   name: /(?:^|\n {8})name: (.+)\n/.exec(text)?.[1] ?? text.split('\n')[0],
@@ -621,7 +621,7 @@ const replaySteps = replayJobText.split(/\n      - /).slice(1).map((text) => ({
 }));
 const REQUIRE_REPLAY_STEP = 'Require the previous package interface replay';
 const RECORD_REPLAY_STEP = 'Record the previous package interface replay';
-const PREFLIGHT_STEP_CONDITION = "inputs.mode == 'preflight' && inputs.fleet_release_run != ''";
+const PREFLIGHT_STEP_CONDITION = "env.RELEASE_MODE == 'preflight' && inputs.fleet_release_run != ''";
 // The release job's own `if` (releaseJobCondition, below), evaluated as GitHub does for a job that needs another: GitHub adds
 // success() to a job `if` without a status function, so a needed job that did not succeed would skip it; with one, it does not.
 const releaseJobRunsAfter = (inputs, result, { github = {}, cancelled = false } = {}) => {
@@ -629,14 +629,15 @@ const releaseJobRunsAfter = (inputs, result, { github = {}, cancelled = false } 
   const implicit = /\b(?:success|failure|always|cancelled)\(\)/.test(condition) || result === 'success';
   return implicit && evaluateCondition(condition, { failed: false, outcomes: {}, cancelled,
     github: { ref: MAIN, repository_owner: OWNER_LOGIN, actor: OWNER_LOGIN, triggering_actor: OWNER_LOGIN, event_name: 'workflow_dispatch', ...github },
-    inputs: { migrations: '', fleet_release_run: '', ...inputs }, needs: { [REPLAY_JOB_ID]: { result, outputs: {} } } });
+    inputs: { migrations: '', fleet_release_run: '', ...inputs }, needs: { [REPLAY_JOB_ID]: { result, outputs: {} }, ...planNeeds('') } });
 };
 
 test('上一包回放只在发布预检运行的迁移读取前跑一次并落表，确认不再回放', () => {
   const jobs = [...productionWorkflow.split('\njobs:\n')[1].matchAll(/^ {2}([\w-]+):$/gm)].map(match => match[1]);
-  assert.deepEqual(jobs, [REPLAY_JOB_ID, 'release']);
-  // The release job: needs exactly the replay job, and runs unless the run was cancelled.
-  assert.match(productionReleaseJob, /^    needs: previous-interfaces$/m);
+  // Task 57445713: the automatic run's plan and halt jobs sit between them (production-release-auto.test.mjs).
+  assert.deepEqual(jobs, [REPLAY_JOB_ID, 'plan', 'halt', 'release']);
+  // The release job: needs the replay job and the plan job, and runs unless the run was cancelled.
+  assert.match(productionReleaseJob, /^    needs: \[previous-interfaces, plan\]$/m);
   assert.match(productionReleaseJob, /^    runs-on: ubuntu-24\.04$/m);
   assert.match(productionReleaseJob, /^    environment: clued-release$/m);
   assert.match(releaseJobCondition(), /^!cancelled\(\) && github\.ref == 'refs\/heads\/main' && /);
@@ -677,7 +678,7 @@ test('上一包回放只在发布预检运行的迁移读取前跑一次并落�
   assert.match(record.text, /clued-fleet-accept\.mjs record-interfaces/);
   // Reading the ledger no longer waits on the replay (PLAN-seal-preflight-dryrun-20261204 §3.1): a refused replay still fails the run,
   // but the ledger it read is handed back in the same round, so this one step's condition is the release gate plus !cancelled().
-  assert.equal(read?.condition, "!cancelled() && steps.admit.outcome == 'success' && inputs.mode == 'preflight' && inputs.fleet_release_run != ''");
+  assert.equal(read?.condition, "!cancelled() && steps.admit.outcome == 'success' && env.RELEASE_MODE == 'preflight' && inputs.fleet_release_run != ''");
   assert.ok(releaseSteps.indexOf(read) > releaseSteps.indexOf(record), read.name);
   const preflight = { mode: 'preflight', fleet_release_run: 'operation', expected_release_sha: 'a'.repeat(40) };
   const readonly = simulateRelease(preflight);
@@ -1012,12 +1013,12 @@ test('deploy and migrate consume an Owner Grant before they change production', 
     'no grant is consumed outside the migration transaction');
   // A release takes no migrations, so only migrate uses the migration grant;
   // a release calls the grant check as deploy: the same door call, used once.
-  assert.match(steps[migrateGrant], /if: \$\{\{ inputs\.mode == 'migrate' \}\}/);
-  assert.match(steps[deployGrant], /if: \$\{\{ inputs\.mode == 'deploy' \|\| inputs\.mode == 'release' \}\}/);
+  assert.match(steps[migrateGrant], /if: \$\{\{ env\.RELEASE_MODE == 'migrate' \}\}/);
+  assert.match(steps[deployGrant], /if: \$\{\{ env\.RELEASE_MODE == 'deploy' \|\| env\.RELEASE_MODE == 'release' \}\}/);
   // The deploy grant step names deploy for both modes; nothing passes the mode through.
   assert.match(steps[deployGrant], /clued-release-door\.mjs input --mode deploy \|/);
   assert.match(steps[deployGrant], /clued-release-door\.mjs report --mode deploy /);
-  assert.doesNotMatch(steps[deployGrant], /RELEASE_MODE|--mode "/);
+  assert.doesNotMatch(steps[deployGrant].replace(/\n {8}if: [^\n]*/, ''), /RELEASE_MODE|--mode "/);
   // What production serves is recorded, and a release whose settings a version
   // rollback cannot undo is refused, before the deploy grant is used.
   assert.ok(names.indexOf('name: Record the Worker versions production serves') > 0);
@@ -1033,7 +1034,7 @@ test('deploy and migrate consume an Owner Grant before they change production', 
   // release gate first: run 37329072487 used its grant and then stopped at the gate.
   const gate = names.indexOf('name: Verify database prerequisites and record projection state');
   assert.ok(gate > 0 && gate < deployGrant);
-  assert.match(steps[gate], /if: \$\{\{[^\n]*inputs\.mode == 'deploy'/);
+  assert.match(steps[gate], /if: \$\{\{[^\n]*env\.RELEASE_MODE == 'deploy'/);
   assert.match(steps[deployGrant], /NODE_OPTIONS: ''/);
   steps.forEach((step, index) => {
     if (/wrangler (deploy|queues create)/.test(step)) assert.ok(index > deployGrant, names[index]);
@@ -1162,6 +1163,7 @@ function evaluateExpression(source, context) {
     if (token === 'cancelled()') return Boolean(context.cancelled);
     if (token.startsWith('inputs.')) return context.inputs[token.slice(7)] ?? '';
     if (token.startsWith('github.')) return context.github[token.slice(7)] ?? '';
+    if (token.startsWith('env.')) return context.env?.[token.slice(4)] ?? '';
     const need = /^needs\.([\w-]+)\.(result|outputs\.([\w-]+))$/.exec(token);
     if (need) return (need[3] ? context.needs[need[1]].outputs[need[3]] : context.needs[need[1]].result) ?? '';
     const outcome = /^steps\.([\w-]+)\.outcome$/.exec(token);
@@ -1191,11 +1193,14 @@ const evaluateCondition = (source, context) => Boolean(evaluateExpression(source
 // The release job's timeout-minutes for one dispatch mode, a literal or an
 // expression over the inputs (GitHub allows `inputs` there).
 const RELEASE_MODES = ['preflight', 'backup', 'source-capture', 'deploy', 'migrate', 'release', 'fleet-accept'];
-function jobTimeoutMinutes(mode, fleet_operation = '') {
+// plan: the plan job's verdict for an automatic run (Task 57445713), with inputs.mode empty; '' for a dispatch or a call.
+const planNeeds = (plan) => ({ plan: { result: plan ? 'success' : 'skipped', outputs: { mode: plan } } });
+function jobTimeoutMinutes(mode, fleet_operation = '', plan = '') {
   const source = /\n {4}timeout-minutes: (.+)\n/.exec(productionReleaseJob)?.[1];
   assert.ok(source, 'the release job has no timeout-minutes');
   const expression = /^\$\{\{ (.+) \}\}$/.exec(source)?.[1];
-  const minutes = Number(expression ? evaluateExpression(expression, { inputs: { mode, fleet_operation }, failed: false, outcomes: {} }) : source);
+  const minutes = Number(expression ? evaluateExpression(expression, { inputs: { mode, fleet_operation }, needs: planNeeds(plan),
+    failed: false, outcomes: {} }) : source);
   assert.ok(Number.isInteger(minutes) && minutes > 0, `${mode}: ${source}`);
   return minutes;
 }
@@ -1212,9 +1217,18 @@ function runStepScript(step, env) {
 
 // replayResult: the previous-interfaces job's result (task 976a131c PR-2). It runs in a fleet preflight only and is skipped otherwise.
 // A step that reads it as REPLAY_RESULT runs its own script (the require step): it fails unless the result is success.
-function simulateRelease(inputs, failAt = null, replayResult = inputs.mode === 'preflight' && inputs.fleet_release_run ? 'success' : 'skipped') {
+// The release job's own env block (Task 57445713: RELEASE_MODE, the dispatch's mode or the plan job's verdict).
+const RELEASE_JOB_ENV = Object.fromEntries([...(/^ {4}env:\n((?: {6}[A-Z_]+: .+\n)+)/m.exec(productionReleaseJob.split(/\n {4}steps:\n/)[0])?.[1] ?? '')
+  .matchAll(/^ {6}([A-Z_]+): (.+)$/gm)].map((m) => [m[1], m[2]]));
+// plan: an automatic run (a push to main, first attempt) whose plan job decided this mode; inputs.mode is then empty.
+function simulateRelease(inputs, failAt = null, replayResult = inputs.mode === 'preflight' && inputs.fleet_release_run ? 'success' : 'skipped', plan = '') {
   const context = { inputs: { source_request_id: '', source_request_digest: '', migrations: '', rollback_drill: false, ...inputs }, failed: false, outcomes: {},
-    needs: { 'previous-interfaces': { result: replayResult, outputs: { evidence: replayResult === 'success' ? '{}' : '' } } } };
+    github: { event_name: plan ? 'push' : 'workflow_dispatch', run_attempt: '1', ref: 'refs/heads/main' },
+    needs: { 'previous-interfaces': { result: replayResult, outputs: { evidence: replayResult === 'success' ? '{}' : '' } }, ...planNeeds(plan) } };
+  context.env = Object.fromEntries(Object.entries(RELEASE_JOB_ENV).map(([name, value]) => {
+    const expression = /^\$\{\{ (.+) \}\}$/.exec(value)?.[1];
+    return [name, expression ? String(evaluateExpression(expression, context)) : value];
+  }));
   const ran = [];
   for (const step of releaseSteps) {
     const condition = step.condition ?? 'success()';
@@ -1228,7 +1242,8 @@ function simulateRelease(inputs, failAt = null, replayResult = inputs.mode === '
     // A step with continue-on-error keeps its outcome and never fails the job.
     if (!ok && !/\n {8}continue-on-error: true\n/.test(step.text)) context.failed = true;
   }
-  return { mode: context.inputs.mode, ran: ran.map((step) => step.name), steps: ran, conclusion: context.failed ? 'failure' : 'success' };
+  return { mode: context.inputs.mode || plan, env: context.env, ran: ran.map((step) => step.name), steps: ran,
+    conclusion: context.failed ? 'failure' : 'success' };
 }
 
 test('舰队迁移在数据库凭据前核同 SHA，备份失败和准入失败都不会执行迁移', () => {
@@ -1326,6 +1341,46 @@ const MIGRATION = '20261003170000_owner_grants_release_door.sql';
 // The production wrangler configuration, read as Wrangler reads it (JSONC).
 const PRODUCTION_WRANGLER = fileURLToPath(new URL('../wrangler.production.jsonc', import.meta.url));
 
+// Task 57445713 (FABLE-auto-release-20261122 §2 item 4, §4): an automatic run is a push to main, first attempt, whose plan
+// job decided deploy (a wrangler production configuration changed) or release (anything else to release). It runs exactly
+// the steps the Owner's dispatch of that mode runs, from the job's RELEASE_MODE: the gate before any credential, the same
+// grant, the same rollback.
+test('an automatic run takes the deploy steps on a deploy verdict and the release steps on a release verdict', () => {
+  assert.equal(RELEASE_JOB_ENV.RELEASE_MODE, '${{ inputs.mode || needs.plan.outputs.mode }}');
+  const validate = releaseSteps.find((step) => step.name === 'Validate exclusive release mode');
+  assert.doesNotMatch(validate.text, /\n {10}RELEASE_MODE:/, 'the job sets RELEASE_MODE once');
+  const gate = "Require main's tip with every required check green";
+  for (const plan of ['deploy', 'release']) {
+    const auto = simulateRelease({ mode: '' }, null, 'skipped', plan);
+    const dispatched = simulateRelease({ mode: plan });
+    assert.equal(auto.env.RELEASE_MODE, plan);
+    assert.equal(auto.conclusion, 'success', plan);
+    assert.deepEqual(auto.ran, dispatched.ran, plan);
+    assert.ok(auto.ran.includes(gate) && auto.ran.includes(DEPLOY_STEPS[0]), plan);
+    assert.ok(auto.ran.indexOf(gate) < auto.steps.findIndex((step) => /secrets\./.test(step.text)), plan);
+    assert.equal(runStepScript(validate, { RELEASE_MODE: plan, SOURCE_REQUEST_ID: '', SOURCE_REQUEST_DIGEST: '', MIGRATIONS: '',
+      EXPECTED_RELEASE_SHA: '', FLEET_RELEASE_RUN: '', ROLLBACK_DRILL: '' }), 0, plan);
+    assert.equal(jobTimeoutMinutes('', '', plan), jobTimeoutMinutes(plan), plan);
+    // A failed verification rolls back exactly as a dispatch does.
+    assert.ok(simulateRelease({ mode: '' }, VERIFY_STEPS[0], 'skipped', plan).ran.includes(ROLLBACK_STEP), plan);
+  }
+  // The deploy verdict records the versions as deploy mode: release mode refuses a configuration change.
+  const record = releaseSteps.find((step) => step.name === RECORD_STEP);
+  assert.match(record.text, /record --mode "\$RELEASE_MODE"/);
+  assert.doesNotMatch(record.text, /\n {10}RELEASE_MODE:/);
+  // The job runs only on a deploy or release verdict of the push's first attempt; the Owner's dispatch is unchanged.
+  const push = { event_name: 'push', actor: 'kooyumi-train[bot]', triggering_actor: 'kooyumi-train[bot]' };
+  for (const plan of ['deploy', 'release']) {
+    assert.equal(releaseJobRuns(push, { mode: '' }, plan), true, plan);
+    assert.equal(releaseJobRuns({ ...push, run_attempt: '2' }, { mode: '' }, plan), false, `re-run: ${plan}`);
+    assert.equal(releaseJobRuns({ ...push, ref: 'refs/heads/feature' }, { mode: '' }, plan), false, `branch: ${plan}`);
+    assert.equal(releaseJobRuns({ event_name: 'workflow_dispatch', actor: 'someone-else', triggering_actor: 'someone-else' }, { mode: '' }, plan),
+      false, `dispatch by another: ${plan}`);
+  }
+  assert.equal(releaseJobRuns(push, { mode: '' }, ''), false, 'nothing to release, or not the tip');
+  assert.equal(releaseJobRuns({ ...push, run_attempt: '2' }, { mode: 'migrate', migrations: MIGRATION }), true, 'a migrate call is not an automatic run');
+});
+
 test('release mode runs preflight, deploy and verification in one run and uses its one grant once', () => {
   const run = simulateRelease({ mode: 'release' });
   assert.equal(run.conclusion, 'success');
@@ -1342,7 +1397,7 @@ test('release mode runs preflight, deploy and verification in one run and uses i
   const [deployGrant] = grantSteps(run);
   // A release consumes as deploy: the step names deploy for both modes.
   assert.match(deployGrant.text, /clued-release-door\.mjs input --mode deploy \|/);
-  assert.doesNotMatch(deployGrant.text, /RELEASE_MODE/);
+  assert.doesNotMatch(deployGrant.text.replace(/\n {8}if: [^\n]*/, ''), /RELEASE_MODE/);
   assert.match(deployGrant.text, /NODE_OPTIONS: ''/);
   // Every credential is checked before the grant is used.
   const grantAt = run.ran.indexOf('Consume the Owner Grant for this commit');
@@ -1452,7 +1507,7 @@ test('a failed deploy or post-deploy verification rolls the Workers back and the
   assert.match(step.text, /node scripts\/release-worker-versions\.mjs rollback --from \.sites-runtime\/release-evidence\/worker-versions\.json --out \.sites-runtime\/release-evidence\/worker-rollback\.json/);
   assert.match(step.text, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 \}\}/);
   const record = releaseSteps.find((s) => s.name === RECORD_STEP);
-  assert.match(record.text, /RELEASE_MODE: \$\{\{ inputs\.mode \}\}/);
+  assert.doesNotMatch(record.text, /\n {10}RELEASE_MODE:/, 'RELEASE_MODE comes from the job env');
   assert.match(record.text, /node scripts\/release-worker-versions\.mjs record --mode "\$RELEASE_MODE" --out \.sites-runtime\/release-evidence\/worker-versions\.json/);
   // Nothing on the release path may fail quietly; the only steps that may are the applied-history export.
   assert.deepEqual(releaseSteps.filter((s) => /continue-on-error/.test(s.text)).map((s) => s.name), APPLIED_EXPORT_STEPS);
@@ -1487,7 +1542,7 @@ test('release never creates the Storage job queue; deploy still creates a missin
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-  assert.match(step.text, /RELEASE_MODE: \$\{\{ inputs\.mode \}\}/);
+  assert.doesNotMatch(step.text, /\n {10}RELEASE_MODE:/, 'RELEASE_MODE comes from the job env');
 });
 
 // Fable 1121 item 6: a step timeout is a failure and reaches the rollback; a
@@ -1563,7 +1618,7 @@ test('a failure before the first deploy step runs no rollback; from the first de
   assert.ok(simulateRelease({ mode: 'release', rollback_drill: true }, DRILL_STEP).ran.includes(ROLLBACK_STEP));
   // A cancelled run (or a job timeout) rolls back too, once the first deploy was reached.
   const step = releaseSteps.find((s) => s.name === ROLLBACK_STEP);
-  const rolls = (first) => evaluateCondition(step.condition, { inputs: { mode: 'release' }, failed: false, cancelled: true, outcomes: { worker_versions: 'success', first_deploy: first } });
+  const rolls = (first) => evaluateCondition(step.condition, { inputs: { mode: 'release' }, env: { RELEASE_MODE: 'release' }, failed: false, cancelled: true, outcomes: { worker_versions: 'success', first_deploy: first } });
   for (const first of ['success', 'failure', 'cancelled']) assert.ok(rolls(first), `cancelled, first_deploy ${first}`);
   assert.ok(!rolls('skipped'));
 });
@@ -1870,7 +1925,7 @@ test('migration cannot consume a grant or apply without a successful verified en
   // The grant is consumed inside the apply step's transaction (release door v1).
   const apply=index('Apply the named migrations');
   assert.ok(encryption>=0&&encryption<target&&target<backup&&backup<gate&&gate<apply);
-  for(const i of [encryption,backup])assert.match(steps[i],/if: \$\{\{ inputs\.mode == 'backup' \|\| inputs\.mode == 'migrate' \}\}/);
+  for(const i of [encryption,backup])assert.match(steps[i],/if: \$\{\{ env\.RELEASE_MODE == 'backup' \|\| env\.RELEASE_MODE == 'migrate' \}\}/);
   assert.match(steps[backup],/id: pre_migration_backup/);
   assert.match(steps[gate],/BACKUP_OUTCOME: \$\{\{ steps\.pre_migration_backup\.outcome \}\}/);
   const script=/node -e '([^']+)'/.exec(steps[gate])?.[1]; assert.ok(script);
@@ -2011,7 +2066,7 @@ test('the capacity gate runs only in migrate mode, before the backup, with the s
   assert.ok(index('Verify backup and migration database identity') < gate);
   assert.ok(gate < index('Create and verify encrypted pre-migration backup'));
   const step = steps[gate];
-  assert.match(step, /\n {8}if: \$\{\{ inputs\.mode == 'migrate' \}\}\n/);
+  assert.match(step, /\n {8}if: \$\{\{ env\.RELEASE_MODE == 'migrate' \}\}\n/);
   // Five minutes: the first pull of the psql image counts against it (§12).
   assert.match(step, /\n {8}timeout-minutes: 5\n/);
   assert.match(step, /CLUED_MIGRATION_DATABASE_URL: \$\{\{ secrets\.CLUED_MIGRATION_DATABASE_URL \}\}/);
@@ -2583,9 +2638,11 @@ const expressionOf = (value) => String(value).trim().replace(/^\$\{\{\s*/, '').r
 const releaseJobCondition = () => expressionOf(parseWorkflow(productionWorkflow).jobs.release.if);
 const MAIN = 'refs/heads/main', OWNER_LOGIN = 'tdoljyj';
 const BOT = { actor: 'kooyumi-train[bot]', triggering_actor: 'kooyumi-train[bot]' };
-const releaseJobRuns = (github, inputs) => evaluateCondition(releaseJobCondition(), { failed: false, outcomes: {},
-  github: { ref: MAIN, repository_owner: OWNER_LOGIN, actor: OWNER_LOGIN, triggering_actor: OWNER_LOGIN, event_name: 'workflow_dispatch', ...github },
-  inputs: { migrations: '', fleet_release_run: '', ...inputs } });
+// plan: the plan job's verdict (Task 57445713); '' when it did not run.
+const releaseJobRuns = (github, inputs, plan = '') => evaluateCondition(releaseJobCondition(), { failed: false, outcomes: {},
+  github: { ref: MAIN, repository_owner: OWNER_LOGIN, actor: OWNER_LOGIN, triggering_actor: OWNER_LOGIN, event_name: 'workflow_dispatch',
+    run_attempt: '1', ...github },
+  inputs: { migrations: '', fleet_release_run: '', ...inputs }, needs: { 'previous-interfaces': { result: 'skipped', outputs: {} }, ...planNeeds(plan) } });
 const releaseGroupFor = (mode) => evaluateExpression(RELEASE_JOB_GROUP.exec(productionWorkflow)[1],
   { inputs: { mode, fleet_release_run: '' }, failed: false, outcomes: {} });
 
@@ -2596,7 +2653,7 @@ test('the release concurrency group is the release job\'s own, not the workflow\
   assert.equal(release.concurrency, undefined, 'no workflow-level concurrency');
   assert.doesNotMatch(productionWorkflow, /^concurrency:/m);
   // Task 976a131c PR-2: the preflight replay job runs beside it, with no concurrency group of its own.
-  assert.deepEqual(Object.keys(release.jobs), ['previous-interfaces', 'release']);
+  assert.deepEqual(Object.keys(release.jobs), ['previous-interfaces', 'plan', 'halt', 'release']);
   assert.equal(release.jobs['previous-interfaces'].concurrency, undefined);
   assert.deepEqual(Object.keys(release.jobs.release.concurrency), ['group', 'cancel-in-progress']);
   assert.equal(release.jobs.release.concurrency['cancel-in-progress'], false);
@@ -2609,7 +2666,9 @@ test('the release job admits a push call only for migrate on main; a dispatch st
   // Task 976a131c PR-2: !cancelled() first, so a skipped or failed replay job does not skip this job (its require step decides).
   assert.equal(releaseJobCondition(), "!cancelled() && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && " +
     "github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || " +
-    "(github.event_name == 'push' && inputs.mode == 'migrate'))");
+    "(github.event_name == 'push' && inputs.mode == 'migrate') || " +
+    "(github.event_name == 'push' && inputs.mode == '' && github.run_attempt == '1' && " +
+    "(needs.plan.outputs.mode == 'deploy' || needs.plan.outputs.mode == 'release')))");
   assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { mode: 'migrate', migrations: MIGRATION }), true, 'push + migrate');
   // No caller carries a schedule event any more (addendum §1.1), so the condition has no way in for one.
   assert.equal(releaseJobRuns({ event_name: 'schedule', actor: 'github-actions[bot]', triggering_actor: 'github-actions[bot]' },
@@ -2638,7 +2697,8 @@ test('the release job admits a push call only for migrate on main; a dispatch st
 
 test('the release workflow is called only with mode, migrations and the fleet run, and the backup key by name', () => {
   const release = parseWorkflow(productionWorkflow);
-  assert.deepEqual(Object.keys(release.on).sort(), ['workflow_call', 'workflow_dispatch']);
+  // Task 57445713: push to main is the automatic run's trigger (production-release-auto.test.mjs), not a call.
+  assert.deepEqual(Object.keys(release.on).sort(), ['push', 'workflow_call', 'workflow_dispatch']);
   const call = release.on.workflow_call;
   assert.deepEqual(Object.keys(call).sort(), ['inputs', 'secrets']);
   assert.deepEqual(call.inputs, {
@@ -2869,7 +2929,7 @@ test('a migration whose SQL fails leaves the halt record as clued-migrate-halt f
   assert.match(apply.text, /\n +if \[ "\$first" = yes \] && grep -Eq 'ERROR: \+release_grant_not_consumed' "\$err"; then\r?\n/);
   const upload =releaseSteps.find((s) => s.name === 'Record the migration halt');
   assert.ok(upload, 'the halt upload step');
-  assert.equal(upload.condition, "always() && inputs.mode == 'migrate' && steps.apply_migrations.outcome == 'failure'");
+  assert.equal(upload.condition, "always() && env.RELEASE_MODE == 'migrate' && steps.apply_migrations.outcome == 'failure'");
   assert.match(upload.text, /\n {10}name: clued-migrate-halt\r?\n/);
   assert.match(upload.text, /\n {10}path: apps\/clued-cloud\/\.sites-runtime\/release-evidence\/migrate-halt\.json\r?\n/);
   assert.match(upload.text, /\n {10}if-no-files-found: ignore\r?\n/);
@@ -2899,7 +2959,7 @@ test('a migrate call passes the exclusive-mode check with every input a call doe
   assert.equal(result.status, 0, result.stderr);
   // The drill step stays off with an empty rollback_drill.
   const drill = releaseSteps.find((s) => /inputs\.rollback_drill/.test(s.condition ?? ''));
-  assert.equal(evaluateCondition(drill.condition, { inputs: { ...inputs, rollback_drill: '' }, failed: false, outcomes: {} }), false);
+  assert.equal(evaluateCondition(drill.condition, { inputs: { ...inputs, rollback_drill: '' }, env: { RELEASE_MODE: 'migrate' }, failed: false, outcomes: {} }), false);
 });
 
 // Task 73ec65dd: 生产 deploy 停在 “Verify database prerequisites and record projection state”，门只报

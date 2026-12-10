@@ -358,6 +358,38 @@
           "retained_artifacts": [],
           "persistent_action_caches": []
         },
+        "plan": {
+          "mode": "job-temp",
+          "purpose": "credential-free plan of the automatic release: public edge reads and git only",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "halt": {
+          "mode": "job-temp",
+          "purpose": "automatic release halt: Actions API reads, disabling this workflow and the status issue",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
         "release": {
           "mode": "job-temp",
           "purpose": "production control/source review only",

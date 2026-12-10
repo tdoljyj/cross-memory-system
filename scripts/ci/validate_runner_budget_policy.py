@@ -409,10 +409,14 @@ LONG_TERM_HOSTED_JOBS = {
     # public repository's hosted Windows check beside the release job; no environment, no credentials, contents: read,
     # its structure pinned job by job by the publisher Source validator. The release job of this file stays legacy debt
     # (EXACT_SOURCE_CANDIDATE_SUCCESSORS); a job is either legacy debt or long-term hosted, never both.
+    # 任务 57445713：自动发布的 plan（只读计划，无凭据）与 halt（判停：停用本工作流、写状态 issue）两个托管作业，
+    # 默认 ubuntu-slim（control was ce9c9e48…）。
     "clued-cloud-production-release.yml": {
-        "control_sha256": "ce9c9e48380902b32113d1d493e13b8340fdb3e6201aa8b5e1bc1c79a8e42ebd",
+        "control_sha256": "b14c819e47278f7b540946ddf8d21f3680c3fc91e7b8e73987727ac63172e254",
         "jobs": {
-            "previous-interfaces": "7b43321b04a44a964c9ab039b7f64c6c2d643eb3bcbbc375184b251e97971b0c"
+            "previous-interfaces": "7b43321b04a44a964c9ab039b7f64c6c2d643eb3bcbbc375184b251e97971b0c",
+            "plan": "dffc5bf3b856ce5ad8455895e70a9297e8aa2a4e0d6b51d4c6a295aa819325b0",
+            "halt": "9542540477ac531944eae2b11bec83a0903348f2f38f7f45959465f522d1a00c"
         }
     },
     # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
@@ -501,13 +505,15 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # （was a587e861… / 控制段不变 / 2de7ea82…）。
  # Task 57445713（PLAN-57445713-cd-status-20261211 §三 第 3 步）：deploy、release 在读凭据前加一步全绿门＋尖端判定
  # （release-admission.mjs worker），作业数、路由与权限不变（叠在回滚取消之上，was 23617112… / 控制段不变 / 7663e1be…）。
+ # 任务 57445713（FABLE-auto-release-20261122 §2–§4）：合入 main 即自动发布，加 push 触发与 plan、halt 两个托管作业，
+ # release 作业改读作业级 RELEASE_MODE（was workflow 5162422d…、control ce9c9e48…、release f1a8181c…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': '5162422d22c0fc17e306461786f4e96449160e3469036d376d0ad62385d9e172',
+                                       'workflow_sha256': '5d7e9bc06cd677ad690e5d865b14ff945b5dfc2c9c90304b42997c06d2fed5c7',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
-                                       'successor': {'control_sha256': 'ce9c9e48380902b32113d1d493e13b8340fdb3e6201aa8b5e1bc1c79a8e42ebd',
-                                                     'jobs': {'release': 'f1a8181c1b7f0bf82bb76f8875a02f52722fbc0f3cb88b65a56c9dbc9d26a6f2'}}},
+                                       'successor': {'control_sha256': 'b14c819e47278f7b540946ddf8d21f3680c3fc91e7b8e73987727ac63172e254',
+                                                     'jobs': {'release': '34326d87158d7c9f883dfe1edb8a719186732c7ce10c823d6a7db945afd9fee5'}}},
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
  'clued-currentness-post-deploy-attestation.yml': {'kind': 'legacy',
