@@ -14,7 +14,8 @@
 --   * a message to a claim: the read names that claim (the new claim_id
 --     input), or comes from the claim holder's own session (session_ref equal
 --     to the live claim's holder_session_ref; after the claim ended, to the
---     session the message was sent to);
+--     session the message was sent to, or any session of the connection when
+--     it was sent without one);
 --   * a message to a session: that session;
 --   * a message to a whole connection (no claim, no session): any session.
 -- Other sessions still see what reaches them, as before, but it stays unread
