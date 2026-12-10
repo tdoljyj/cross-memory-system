@@ -2690,12 +2690,15 @@ export const GATE_POLL_SECONDS = 10;
 // at most INDEPENDENT_GATE_WAIT_SECONDS. Only the newest check of App 5368905
 // counts: success, the exact head, the independent CI's native-work-admission
 // external_id and a summary that names this pull request. A same-name check
-// of any other App is never read, and neither is the clued-admission App's
-// event-bound check: if the clued-admission workflow runs again, this gate is
-// still decided by Native alone (FABLE-scaffold-open-qs 问题 1 改法 2; before,
-// that check decided when it settled first, which it mostly does). The job is
-// digest-pinned, so a pull request cannot select this source for another
-// workflow.
+// of any other App is never read. Task f79929d9 (框架修订 12; PLAN-f79929d9-
+// 20261210 §B): the hosted admission of this event (kooyumi-admission-verified
+// of App 5164952, as read under EITHER_GATE_SOURCE below) admits as well, so
+// this source is judged as either-admission is (FABLE-scaffold-open-qs 问题 1
+// 改法 2, Native alone, is withdrawn: a protected workflow change admitted only
+// by the hosted admission was refused by this gate). It differs in two points:
+// a Native check that settles first still decides at once, and the outcome
+// keeps this source and names no runner. The job is digest-pinned, so a pull
+// request cannot select this source for another workflow.
 export const INDEPENDENT_GATE_SOURCE = "independent-ci-native-work-admission";
 export const INDEPENDENT_ADMISSION_APP_ID = 5368905;
 export const INDEPENDENT_ADMISSION_CHECK = "kooyumi-work-admission";
@@ -3277,12 +3280,17 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
     const what = `${APP_CHECK_NAME} of App ${ADMISSION_APP_ID} for #${pr.number} from the admission run of this event (created since ${self.created_at} less ${SAME_EVENT_MS / 1000}s)`;
     for (let waited = 0; ;) {
       let settled;
-      if (independentSource) {
-        // Native only (FABLE-scaffold-open-qs 问题 1 改法 2): the legacy check is not read.
-        independent = await independentAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, pr.number);
-        settled = independent.settled;
-      } else if (eitherSource) {
-        found = await eventAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, since, pr.number);
+      if (independentSource || eitherSource) {
+        // Task f79929d9 (修订 12): the independent source reads the hosted admission of this event as the either source does. Its read
+        // is an addition there: one that fails counts as no hosted admission yet (noted once), and Native decides as before.
+        if (eitherSource) found = await eventAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, since, pr.number);
+        else {
+          try { found = await eventAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, since, pr.number); } catch (error) {
+            found = { run: null, check: null };
+            const notice = `hosted_admission_unread: ${error instanceof Error ? error.message : String(error)}`;
+            if (!outcome.notices.includes(notice)) outcome.notices.push(notice);
+          }
+        }
         independent = await independentAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, pr.number);
         const hosted = found.check;
         // Hosted train mode: the unfinished check of an admitted head is the admission (no node is waited for).
@@ -3291,7 +3299,9 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
         const hostedDone = Boolean(hosted) && !unfinished && (trainAdmitted || !attempt || !found.run || found.run.status === "completed");
         hostedGreen = hostedDone && (trainAdmitted || hosted.conclusion === "success");
         const nodeExpected = unfinished || (Boolean(hosted) && parseAdmissionModeLine(hosted.output && hosted.output.summary)?.node_expected === true);
-        settled = (hostedDone || unfinished) && (independent.settled || !nodeExpected);
+        const hostedSettled = (hostedDone || unfinished) && !nodeExpected;
+        // Either: the hosted admission always comes and is waited for. Independent: Native settling still decides at once, as before.
+        settled = eitherSource ? (hostedDone || unfinished) && (independent.settled || !nodeExpected) : independent.settled || hostedSettled;
       } else {
         found = await eventAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, since, pr.number);
         // On a re-run the admission run may itself be running again under its
@@ -3307,22 +3317,20 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
       await sleep(delay * 1000);
       waited += delay;
     }
-    // A gate with the independent source is decided by the Native check alone, whether or not the
-    // clued-admission workflow runs again: its event-bound check never stands in.
-    if (independentSource) return await independentGateOutcome({ env, event, fetchImpl, outcome, pr, attempt, independent, limit, self, held });
-    // Either admission, the hosted one not green: the node admission decides as under the independent source, and the heavy jobs
-    // run on the nodes. A finished hosted refusal with no green node admission is the refusal.
-    if (eitherSource && !hostedGreen) {
+    // The hosted admission not green: the node admission decides (independentGateOutcome), and under the either source the heavy
+    // jobs run on the nodes. A finished hosted refusal with no green node admission is the refusal. Task f79929d9: the independent
+    // source is judged the same way; it only keeps its own admission_source and never sets runner or node_shadow.
+    if ((independentSource || eitherSource) && !hostedGreen) {
       const hosted = found.check;
       if (hosted && hosted.status === "completed" && !(independent && independent.settled && independent.admitted)) {
-        outcome.admission_source = EITHER_GATE_SOURCE;
+        outcome.admission_source = eitherSource ? EITHER_GATE_SOURCE : INDEPENDENT_GATE_SOURCE;
         outcome.admission_run = { id: hosted.id, status: hosted.status, conclusion: hosted.conclusion ?? null, html_url: hosted.html_url ?? null, source: what };
         outcome.verdict = "REJECTED";
         outcome.reasons.push(`${what} ${hosted.id} concluded ${hosted.conclusion}`);
         return outcome;
       }
       const decided = await independentGateOutcome({ env, event, fetchImpl, outcome, pr, attempt, independent, limit, self, held });
-      if (decided.admitted) { decided.runner = "self-hosted"; decided.node_shadow = false; }
+      if (eitherSource && decided.admitted) { decided.runner = "self-hosted"; decided.node_shadow = false; }
       return decided;
     }
     // Merge Admission step 2 (review MINOR-3/4): on a re-run, the newest
@@ -3341,7 +3349,7 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
     if (!found.run) {
       outcome.verdict = "NO_ADMISSION_RUN";
       outcome.reasons.push(`no ${what} on ${pr.head.sha} within ${limit}s`);
-    } else if (eitherSource && trainAdmittedCheck(run)) {
+    } else if ((independentSource || eitherSource) && trainAdmittedCheck(run)) {
       outcome.verdict = "ADMITTED";
       outcome.admitted = true;
     } else if (!run || run.status !== "completed") {
@@ -3403,7 +3411,7 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
         outcome.runner = "hosted";
         outcome.node_shadow = Boolean(independent && independent.settled && independent.admitted);
       }
-    }
+    } else if (independentSource) outcome.admission_source = INDEPENDENT_GATE_SOURCE;
   } catch (error) {
     if (!(error && error.refused)) throw error;
   }

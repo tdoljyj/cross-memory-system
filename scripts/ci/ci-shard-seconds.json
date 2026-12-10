@@ -447,6 +447,7 @@
   "scripts/ci/clued-standard-runner-actor-source.test.mjs": 1,
   "scripts/ci/clued-train-bring-up.test.mjs": 1,
   "scripts/ci/clued-train-flaky.test.mjs": 1,
+  "scripts/ci/clued-train-gate-rerun.test.mjs": 1,
   "scripts/ci/clued-train-requeue.test.mjs": 1,
   "scripts/ci/clued-train-status.test.mjs": 1,
   "scripts/ci/clued-work-admission.test.mjs": 18,

@@ -66,6 +66,37 @@ function Test-FleetUpgradeInProgress($answer, [scriptblock]$Now = { [DateTimeOff
   throw 'FLEET_UPGRADER_HEARTBEAT_UNKNOWN'
 }
 
+# A reinstall replaces whatever in-place operation the upgrader holds (its delist and drain take over, cleanup
+# removes resident\upgrade), except one the live upgrader is applying or undoing: RUNNING and ROLLING_BACK have
+# side effects in flight (uninstall-resident.ps1, same two states) and are not stopped halfway. A stopped upgrader
+# holds nothing in flight, whatever status.json says (stale: the reinstall goes on). status.json is renamed into
+# place whole, so an unreadable one is refused unless the upgrader is stopped.
+function Assert-FleetNoUpgradeInFlight {
+  $file = Join-Path $FleetResources.ciRoot 'resident\upgrade\status.json'
+  Assert-FleetLocalPath $file
+  $item = Get-FleetPathItem $file
+  if ($null -eq $item) { return }
+  $op = $null; $state = 'UNREADABLE'
+  try {
+    $op = Get-Key ((New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($item.FullName))) 'op'
+    $state = Get-Key $op 'state'
+  } catch { }
+  if ($state -cnotin @('RUNNING','ROLLING_BACK','UNREADABLE')) { return }
+  if ($state -ceq 'UNREADABLE') { $op = @{ opId = [guid]::Empty.ToString('D') } }
+  # The liveness proof refuses with its own code, which names the operation and state like the stop below; a failure
+  # that is not one of them (a CIM or lock read error) is an unknown heartbeat, never a bare .NET message.
+  $refusal = $null
+  try {
+    if (Test-FleetUpgradeInProgress @{ op = $op }) { $refusal = 'FLEET_REINSTALL_UPGRADE_IN_PROGRESS' }
+  } catch {
+    $refusal = [string]$_.Exception.Message
+    if ($refusal -cnotin @('FLEET_UPGRADER_HEARTBEAT_UNKNOWN', 'FLEET_UPGRADER_OPERATION_REFUSED')) {
+      $refusal = 'FLEET_UPGRADER_HEARTBEAT_UNKNOWN'
+    }
+  }
+  if ($refusal) { Stop-StageWithCause $refusal ([string]$op.opId + '/' + $state) }
+}
+
 function Get-FleetFirewallRules {
   @(Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction Stop | Where-Object { $_.Name -iin $FleetResources.firewallRules })
 }
@@ -554,8 +585,8 @@ function Read-FleetLiveProbe($connection) {
     node_id=(Get-Key $registered 'node_id'); binding_generation=(Get-Key $registered 'binding_generation') }
   $reply = Invoke-FleetNodeRpc $connection 'clued_work_verify_v1' $read
   # The reply is the serializer's Dictionary[string,object] (Hashtable in tests): its keys are asked with ContainsKey.
-  if ($reply -isnot [Collections.IDictionary] -or (Get-Key $reply 'status') -cne 'ok' -or (Get-Key $reply 'node_id') -cne $read.node_id -or
-      (Get-Key $reply 'binding_generation') -ne $read.binding_generation) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
+  $refused = Get-FleetMaintenanceReplyChecks $reply $read
+  if ($refused.Count) { Stop-FleetRefusal 'FLEET_MAINTENANCE_SUBJECT_REFUSED' $refused }
   if (-not $reply.ContainsKey('fleet_target')) { throw 'FLEET_MAINTENANCE_STATUS_INCOMPLETE' }
   @{ nodeId = $read.node_id; bindingId = (Get-Key $self 'binding_id'); bindingGeneration = $read.binding_generation
     expiresAt = (Get-Key $self 'connection_expires_at'); fleetTarget = $reply['fleet_target']
@@ -704,7 +735,7 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
     if ($null -eq $Send -and $Phase -ceq 'preview' -and -not $Context['nodeConnection']) {
       return Get-FleetMaintenancePreview $Context $Now
     }
-    $uuid = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+    $uuid = $FleetUuidPattern
     $node = $Context['nodeConnection']
     if ($null -eq $node -or $node['nodeId'] -cnotmatch $uuid -or $node['bindingId'] -cnotmatch $uuid -or
         ($node['generation'] -isnot [int] -and $node['generation'] -isnot [long]) -or
@@ -753,10 +784,12 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
       if ($needsConsent -and -not ($debug -and $same -and $status['state'] -cin @('delisted','draining'))) {
         throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT'
       }
-      if (($freshIntent -or $lastDrain) -and -not $same) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
+      if (($freshIntent -or $lastDrain) -and -not $same) {
+        Stop-FleetRefusal 'FLEET_MAINTENANCE_SUBJECT_REFUSED' @(New-FleetRefusalCheck 'FLEET_MAINTENANCE_OPERATION_CHANGED' 'operation_id' $status['operation_id'] $operation)
+      }
       if ($same) {
         $receipt = $status['receipt_id']
-        if ($receipt -cnotmatch $uuid) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
+        if ($receipt -cnotmatch $uuid) { Stop-FleetRefusal 'FLEET_MAINTENANCE_SUBJECT_REFUSED' @(New-FleetRefusalCheck 'FLEET_MAINTENANCE_RECEIPT_MISSING' 'receipt_id' $receipt 'uuid') }
         $state = $status['state']
         if ($state -ceq 'returned') { throw 'FLEET_MAINTENANCE_OPERATION_ALREADY_RETURNED' }
         $activeDrain = $state -cin @('delisted','draining')
@@ -792,7 +825,9 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
       # A previous invocation may have ended after the server committed return.
       # Its live receipt is enough to finish the journal without another write.
       if ($status['operation_id'] -ceq $operation -and $status['state'] -ceq 'returned' -and -not $status['install_ready']) {
-        if ($status['receipt_id'] -cnotmatch $uuid) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
+        if ($status['receipt_id'] -cnotmatch $uuid) {
+          Stop-FleetRefusal 'FLEET_MAINTENANCE_SUBJECT_REFUSED' @(New-FleetRefusalCheck 'FLEET_MAINTENANCE_RECEIPT_MISSING' 'receipt_id' $status['receipt_id'] 'uuid')
+        }
         return @{ok=$true; sealed=$true; restored=$true; archiveSha256=$Context.archiveSha256; acceptanceSha256=$Context.acceptanceSha256
           operationId=$Context.operationId; returnReceiptId=$status['receipt_id']}
       }
@@ -801,15 +836,13 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
     $deadline = (& $Now).AddMinutes(45)
     if (-not $reuseDrain) {
       $response = & $Send $write
-      Assert-FleetMaintenanceStatus $response $read $Context.grantId
-      if ($response['operation_id'] -cne $operation -or $response['receipt_id'] -cnotmatch $uuid) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
+      Assert-FleetMaintenanceStatus $response $read $Context.grantId $operation
     }
     do {
       # The write receipt alone can be an idempotent replay. Only the current
       # status for this very operation can authorize cleanup or return.
       $status = & $Send $read
-      Assert-FleetMaintenanceStatus $status $read $Context.grantId
-      if ($status['operation_id'] -cne $operation -or $status['receipt_id'] -cnotmatch $uuid) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
+      Assert-FleetMaintenanceStatus $status $read $Context.grantId $operation
       if ($Phase -ceq 'before-remove') {
         if ($status['state'] -cnotin @('delisted','draining')) { throw 'FLEET_MAINTENANCE_NOT_SAFE_TO_REMOVE' }
         if ($previousOperation -and $status['receipt_id'] -ceq $previousReceipt) { throw 'FLEET_STALE_REINSTALL_DRAIN_CHANGED' }
@@ -849,16 +882,64 @@ function Invoke-FleetMaintenance([ValidateSet('preview','before-remove','before-
   } catch {
     $code = [string]$_.Exception.Message
     if ($code -cnotmatch '^FLEET_[A-Z0-9_]{1,90}$') { $code = 'FLEET_MAINTENANCE_REPLY_REFUSED' }
-    @{ ok = $false; code = $code }
+    $answer = @{ ok = $false; code = $code }
+    $rows = $_.Exception.Data['FleetRefusalChecks']
+    if ($rows) { $answer.checks = @($rows) }
+    $answer
   }
 }
 
-function Assert-FleetMaintenanceStatus($Reply, $Read, [string]$Grant) {
-  if ($Reply -isnot [Collections.IDictionary] -or $Reply['status'] -cne 'ok' -or $Reply['node_id'] -cne $Read.node_id -or
-      $Reply['binding_generation'] -ne $Read.binding_generation -or $Reply['grant_id'] -cne $Grant -or
-      $Reply['has_other_healthy'] -isnot [bool] -or $Reply['install_ready'] -isnot [bool]) {
-    throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED'
+# A refused maintenance reply or gate keeps one top-level code; every check that did not hold rides on the exception
+# (Data 'FleetRefusalChecks'), one row per field, so a reply from another Grant does not read like one from another node.
+$FleetUuidPattern = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+function ConvertTo-FleetRefusalValue($value) {
+  if ($null -eq $value -or $value -is [string] -or $value -is [ValueType]) { return $value }
+  '<' + $value.GetType().Name + '>'
+}
+function New-FleetRefusalCheck([string]$Code, [string]$Field, $Actual, $Expected) {
+  [ordered]@{ code = $Code; field = $Field; actual = (ConvertTo-FleetRefusalValue $Actual); expected = (ConvertTo-FleetRefusalValue $Expected) }
+}
+function Stop-FleetRefusal([string]$Code, $Checks) {
+  $exception = [InvalidOperationException]::new($Code)
+  $rows = @($Checks | Where-Object { $null -ne $_ })
+  if ($rows.Count) {
+    $exception.Data['FleetRefusalChecks'] = $rows
+    # What bootstrap.ps1 Get-StageFailure copies as codes and refusals (its own size is held under the pre-g37 download limit).
+    $exception.Data['FleetRefusalCodes'] = @(@($rows | ForEach-Object { Get-Key $_ 'code' }) | Select-Object -Unique)
+    $exception.Data['FleetRefusalLines'] = @($rows | ForEach-Object {
+      $a = Get-Key $_ 'actual'; $e = Get-Key $_ 'expected'
+      '{0} {1}: actual {2}, expected {3}' -f (Get-Key $_ 'code'), (Get-Key $_ 'field'), $(if ($null -eq $a) { 'null' } else { [string]$a }), $(if ($null -eq $e) { 'null' } else { [string]$e })
+    })
   }
+  throw $exception
+}
+function Assert-FleetGateOk($Gate) { if ($Gate.ok -ne $true) { Stop-FleetRefusal $Gate.code (Get-Key $Gate 'checks') } }
+function Get-FleetMaintenanceReplyChecks($Reply, $Read) {
+  $checks = [Collections.Generic.List[object]]::new()
+  if ($Reply -isnot [Collections.IDictionary]) {
+    $checks.Add((New-FleetRefusalCheck 'FLEET_MAINTENANCE_REPLY_NOT_OBJECT' 'reply' $Reply 'object')); return ,$checks
+  }
+  if ((Get-Key $Reply 'status') -cne 'ok') { $checks.Add((New-FleetRefusalCheck 'FLEET_MAINTENANCE_REPLY_NOT_OK' 'status' (Get-Key $Reply 'status') 'ok')) }
+  if ((Get-Key $Reply 'node_id') -cne $Read.node_id) { $checks.Add((New-FleetRefusalCheck 'FLEET_MAINTENANCE_NODE_CHANGED' 'node_id' (Get-Key $Reply 'node_id') $Read.node_id)) }
+  if ((Get-Key $Reply 'binding_generation') -ne $Read.binding_generation) {
+    $checks.Add((New-FleetRefusalCheck 'FLEET_MAINTENANCE_BINDING_GENERATION_CHANGED' 'binding_generation' (Get-Key $Reply 'binding_generation') $Read.binding_generation))
+  }
+  ,$checks
+}
+
+function Assert-FleetMaintenanceStatus($Reply, $Read, [string]$Grant, [string]$Operation) {
+  $checks = Get-FleetMaintenanceReplyChecks $Reply $Read
+  if ($Reply -is [Collections.IDictionary]) {
+    if ((Get-Key $Reply 'grant_id') -cne $Grant) { $checks.Add((New-FleetRefusalCheck 'FLEET_MAINTENANCE_TARGET_GRANT_CHANGED' 'grant_id' (Get-Key $Reply 'grant_id') $Grant)) }
+    foreach ($f in 'has_other_healthy', 'install_ready') {
+      if ((Get-Key $Reply $f) -isnot [bool]) { $checks.Add((New-FleetRefusalCheck 'FLEET_MAINTENANCE_REPLY_FIELD_MISSING' $f (Get-Key $Reply $f) 'bool')) }
+    }
+    if ($Operation) {
+      if ((Get-Key $Reply 'operation_id') -cne $Operation) { $checks.Add((New-FleetRefusalCheck 'FLEET_MAINTENANCE_OPERATION_CHANGED' 'operation_id' (Get-Key $Reply 'operation_id') $Operation)) }
+      if ((Get-Key $Reply 'receipt_id') -cnotmatch $FleetUuidPattern) { $checks.Add((New-FleetRefusalCheck 'FLEET_MAINTENANCE_RECEIPT_MISSING' 'receipt_id' (Get-Key $Reply 'receipt_id') 'uuid')) }
+    }
+  }
+  if ($checks.Count) { Stop-FleetRefusal 'FLEET_MAINTENANCE_SUBJECT_REFUSED' $checks }
 }
 
 
@@ -1076,7 +1157,7 @@ function Complete-FleetDebugInstall([string]$file, $context, [scriptblock]$Obser
     # Older complete journals only proved the local install. Confirm the
     # same operation has now returned before reporting a successful round.
     $gate = Invoke-FleetMaintenance -Phase 'before-return' -Context $context
-    if ($gate.ok -ne $true) { throw $gate.code }
+    Assert-FleetGateOk $gate
     if ($gate.restored -ne $true) { throw 'FLEET_MAINTENANCE_NOT_RESTORED' }
   }
   Remove-FleetCompletedCarry $context
@@ -2372,6 +2453,49 @@ function Get-FleetProfileVhdxScan([string]$root) {
   @{ complete = $complete; paths = $paths.ToArray() }
 }
 
+# d81efffe: WSL2 leaves a paging disk swap.vhdx in a GUID directory under the launching user's %TEMP% when the virtual
+# machine did not shut down cleanly. Inside the companion's own profile that shape -- name exactly swap.vhdx, a GUID
+# parent, a <profile>\AppData\Local\Temp grandparent (case-insensitive; the field's are upper case) -- is a stale
+# residue of the profile's temp, not a data disk: the three shape tests here decide the shape, Get-FleetProfileVhdxState
+# decides stale vs in use. Any other vhdx is data and stays a refusal.
+function Test-FleetStaleSwapVhdx([string]$path, [string]$profile) {
+  if ((Split-Path -Leaf $path) -cne 'swap.vhdx') { return $false }
+  $parent = Split-Path -Parent $path
+  if ([IO.Path]::GetFileName($parent) -notmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { return $false }
+  $grandparent = Split-Path -Parent $parent
+  [string]::Equals([IO.Path]::GetFullPath($grandparent), [IO.Path]::GetFullPath((Join-Path $profile 'AppData\Local\Temp')),
+    [StringComparison]::OrdinalIgnoreCase)
+}
+
+# The exclusive-open probe, three states: 'free' when nothing holds the disk (a stale residue may go with the
+# profile; opened for reading alone, so no write right and no read-only attribute matters); 'in-use' when a sharing
+# or lock violation (Win32 32/33) shows a process still holds it; 'gone' when the file vanished since the scan
+# (FileNotFound / DirectoryNotFound: no item, not stale); 'probe-failed' for any other error. The handle always
+# closes again, in the finally.
+function Get-FleetProfileVhdxState([string]$path) {
+  $handle = $null
+  try {
+    $handle = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+    'free'
+  } catch {
+    # In use when the Win32 error is a sharing or lock violation (32/33); gone when the file no longer exists.
+    # PowerShell 5.1 wraps a .NET method failure (MethodInvocationException) and the Win32 code is not always in
+    # the IOException's HResult, so the whole exception chain is searched: the low HRESULT word and the native
+    # code of every IOException, the native code of every Win32Exception. Anything else is a probe failure.
+    $exception = $_.Exception; if ($null -eq $exception) { $exception = $_ }
+    $state = 'probe-failed'
+    $cursor = $exception
+    $depth = 0
+    while ($null -ne $cursor -and $depth -lt 8) {
+      if ($cursor -is [IO.FileNotFoundException] -or $cursor -is [IO.DirectoryNotFoundException]) { $state = 'gone'; break }
+      if ($cursor -is [IO.IOException] -and ((($cursor.HResult -band 0xFFFF) -in @(32, 33)) -or ($cursor.NativeErrorCode -in @(32, 33)))) { $state = 'in-use'; break }
+      if ($cursor -is [ComponentModel.Win32Exception] -and $cursor.NativeErrorCode -in @(32, 33)) { $state = 'in-use'; break }
+      $cursor = $cursor.InnerException; $depth++
+    }
+    $state
+  } finally { if ($null -ne $handle) { $handle.Dispose() } }
+}
+
 # The companion-gh tree as opaque files: relative directories and files, no link anywhere (a link refuses).
 function Get-FleetCompanionGhEntries([string]$gh) {
   $directories = [Collections.Generic.List[string]]::new()
@@ -2438,6 +2562,8 @@ function Get-FleetCompanionProfilePin([string]$sid) {
 # rebuild record of a cut-off run (or null); its profile path wins over the registry, which may already be empty.
 function Get-FleetCompanionProfileRebuildRefusals($context, [string]$sid, [string]$profile, $record) {
   $items = [Collections.Generic.List[string]]::new()
+  # d81efffe: cleared at the top of every preflight, so a rerun of the same context carries no earlier value.
+  $context['staleSwapVhdx'] = $null
   foreach ($seam in @('rebuildCompanionProfile', 'checkCompanionGhOffline')) {
     if (-not $context[$seam]) { $items.Add('REBUILD_SEAM_MISSING:' + $seam) }
   }
@@ -2462,7 +2588,21 @@ function Get-FleetCompanionProfileRebuildRefusals($context, [string]$sid, [strin
     try { if (Test-FleetHiveLoaded $sid $profile) { $items.Add('HIVE_STILL_LOADED') } } catch { $items.Add('HIVE_STATE_UNREADABLE') }
     $scan = Get-FleetProfileVhdxScan $profile
     if (-not $scan.complete) { $items.Add('PROFILE_SCAN_INCOMPLETE') }
-    foreach ($path in @($scan.paths)) { $items.Add('VHDX_IN_PROFILE:' + $path) }
+    # A stale WSL swap.vhdx of the profile's own temp is not a refusal: free to open it goes with the profile and is
+    # recorded for the evidence; held open it is in use and refuses with its own code; gone since the scan adds no
+    # item and is not stale; any other probe error refuses with its own code. Any other vhdx refuses as before.
+    $stale = [Collections.Generic.List[string]]::new()
+    foreach ($path in @($scan.paths)) {
+      if (Test-FleetStaleSwapVhdx $path $profile) {
+        $state = Get-FleetProfileVhdxState $path
+        if ($state -ceq 'free') { $stale.Add($path); continue }                     # stale residue: not refused, it goes with the profile
+        if ($state -ceq 'in-use') { $items.Add('VHDX_IN_USE:' + $path); continue }  # in use: the new code
+        if ($state -ceq 'gone') { continue }                                        # gone since the scan: no item, not stale
+        $items.Add('VHDX_PROBE_FAILED:' + $path); continue                          # any other probe error: its own code
+      }
+      $items.Add('VHDX_IN_PROFILE:' + $path)                                   # anything else: refused as before
+    }
+    if ($stale.Count) { $context['staleSwapVhdx'] = @($stale) }                # recorded in the context for the evidence
   }
   if ($profile -and -not $record -and -not (Test-FleetCompanionGhCarriage (Get-FleetCompanionGhDirectory $profile))) {
     $items.Add('COMPANION_GH_NOT_CARRIABLE')
@@ -2497,7 +2637,8 @@ function Save-FleetCompanionHiveEvidence($context, [string]$sid, [string]$profil
     $files += @{ name = $name; present = $true; sha256 = $copied.sha256; length = $copied.length }
   }
   $evidence = [ordered]@{ contract = 'clued.independent-ci.companion-hive-evidence/1'; sid = $sid; profileDirectory = $profile
-    files = $files; regf = (Get-FleetHiveRegfEvidence (Join-Path $directory 'NTUSER.DAT')); fact = $factEvidence }
+    files = $files; regf = (Get-FleetHiveRegfEvidence (Join-Path $directory 'NTUSER.DAT')); fact = $factEvidence
+    staleSwapVhdx = @($context['staleSwapVhdx'] | Where-Object { $null -ne $_ }) }
   [IO.File]::WriteAllText($done, (ConvertTo-Json -InputObject $evidence -Compress -Depth 8))
   $directory
 }
@@ -2666,6 +2807,9 @@ function Get-FleetInventoryCause($facts) {
 }
 
 function Invoke-FleetCleanupPreflight($context) {
+  # The guard runs on every path into the preflight: the cleanup step before the delist, Invoke-FleetCleanup before
+  # Stop-FleetWindowsWriters, the install retry of Invoke-FleetStep.
+  Assert-FleetNoUpgradeInFlight
   # The items that did not fit are collected on the formal path exactly as on the debug path: the failure
   # names every one of them, not only the terminal code.
   $diagnostics = [Collections.Generic.List[object]]::new()
@@ -2701,7 +2845,8 @@ function Invoke-FleetCleanupPreflight($context) {
     $profile = $(if ($rebuildRecord) { $rebuildRecord.profileDirectory } else { Get-FleetProfileDirectory $companionSid })
     $refusals = @(Get-FleetCompanionProfileRebuildRefusals $context $companionSid $profile $rebuildRecord)
     if ($refusals.Count) { Stop-FleetCompanionProfileRebuild 'COMPANION_PROFILE_REBUILD_REFUSED' $refusals }
-    $context.companionProfileRebuild = @{ sid = $companionSid; profileDirectory = $profile; evidence = (Get-Key $unloadable 'evidence') }
+    $context.companionProfileRebuild = @{ sid = $companionSid; profileDirectory = $profile; evidence = (Get-Key $unloadable 'evidence')
+      staleSwapVhdx = @($context['staleSwapVhdx'] | Where-Object { $null -ne $_ }) }
   }
   # Only a qualified record says the disk is a registered distribution this node must not leave behind;
   # moved or copied (disk there, no registration) is the normal half-finished move. Under the rebuild the zero
@@ -3013,10 +3158,19 @@ function Write-FleetProgress([string]$file, $value) {
       (Get-Key $back 'maintenanceOperationId') -cne (Get-Key $value 'maintenanceOperationId')) { throw 'FLEET_PROGRESS_READBACK_FAILED' }
 }
 
+function Assert-FleetGateSubject($Gate, $Context, [string]$OperationId) {
+  Assert-FleetGateOk $Gate
+  $checks = @(
+    if ($Gate.archiveSha256 -cne $Context.archiveSha256) { New-FleetRefusalCheck 'FLEET_MAINTENANCE_GATE_ARCHIVE_CHANGED' 'archiveSha256' $Gate.archiveSha256 $Context.archiveSha256 }
+    if ($Gate.acceptanceSha256 -cne $Context.acceptanceSha256) { New-FleetRefusalCheck 'FLEET_MAINTENANCE_GATE_ACCEPTANCE_CHANGED' 'acceptanceSha256' $Gate.acceptanceSha256 $Context.acceptanceSha256 }
+    if ($Gate.operationId -cne $OperationId) { New-FleetRefusalCheck 'FLEET_MAINTENANCE_OPERATION_CHANGED' 'operationId' $Gate.operationId $OperationId }
+    if ($Gate.sealed -ne $true) { New-FleetRefusalCheck 'FLEET_MAINTENANCE_GATE_NOT_SEALED' 'sealed' $Gate.sealed $true }
+  )
+  if ($checks.Count) { Stop-FleetRefusal 'FLEET_MAINTENANCE_SUBJECT_REFUSED' $checks }
+}
+
 function Assert-FleetRemovalGate($gate, $context) {
-  if ($gate.ok -ne $true) { throw $gate.code }
-  if ($gate.archiveSha256 -cne $context.archiveSha256 -or $gate.acceptanceSha256 -cne $context.acceptanceSha256 -or
-      $gate.operationId -cne $context.operationId -or $gate.sealed -ne $true) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
+  Assert-FleetGateSubject $gate $context $context.operationId
   if ($gate.ownerUac -isnot [bool] -or -not $gate.ownerUac -or $gate.drained -isnot [bool] -or -not $gate.drained -or
       $gate.hasDuty -isnot [bool] -or $gate.hasDuty -or
       ($context.mode -ceq 'Retire' -and $gate['retired'] -ne $true) -or ($context.mode -ceq 'Rollback' -and $gate['previous'] -ne $true)) {
@@ -3097,9 +3251,7 @@ function Invoke-FleetLifecycle($context, [string]$mode, [string]$file, [scriptbl
       $gateStep = if ($step -ceq 'cleanup') { 'drain' } else { 'return-wait' }   # the server's drain, and its verification before return
       Write-FleetLifecycleProgress $step 'step-start' $gateStep
       $gate = Invoke-FleetMaintenance -Phase $phase -Context $context
-      if ($gate.ok -ne $true) { throw $gate.code }
-      if ($gate.archiveSha256 -cne $context.archiveSha256 -or $gate.acceptanceSha256 -cne $context.acceptanceSha256 -or
-          $gate.operationId -cne $progress.operationId -or $gate.sealed -ne $true) { throw 'FLEET_MAINTENANCE_SUBJECT_REFUSED' }
+      Assert-FleetGateSubject $gate $context $progress.operationId
       if ($step -ceq 'cleanup') {
         Assert-FleetRemovalGate $gate $context
         foreach ($key in @('bindingId','bindingGeneration')) {
@@ -3201,7 +3353,10 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
     Read-FleetLiveProbe (Connect-FleetMaintenance $kitRecord $null $nodeExe $tool)
   } catch {
     $code = [string]$_.Exception.Message
-    $problems.Add('live:' + $(if ($code -cmatch '^[A-Z][A-Z0-9_]+$') { $code } else { 'unreadable' })); $null
+    $rows = @($_.Exception.Data['FleetRefusalChecks'] | Where-Object { $null -ne $_ })
+    if ($rows.Count) { foreach ($row in $rows) { $problems.Add('live:' + (Get-Key $row 'code') + ':' + (Get-Key $row 'field')) } }
+    else { $problems.Add('live:' + $(if ($code -cmatch '^[A-Z][A-Z0-9_]+$') { $code } else { 'unreadable' })) }
+    $null
   }
   $live = Get-Key $probe 'fleetTarget'
   $target = [ordered]@{}

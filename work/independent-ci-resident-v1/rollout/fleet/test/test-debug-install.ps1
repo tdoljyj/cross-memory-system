@@ -2216,6 +2216,7 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   function Get-FleetProfileDirectory {}
   function Get-LocalUser {}
   function Assert-FleetLocalPath([string]$path) { throw "access denied: $path" }
+  function Assert-FleetNoUpgradeInFlight {}
   function Get-FleetProductPaths { throw 'INCOMPLETE_INVENTORY_REACHED_CLEANUP' }
   $debugContext = @{debugBaseSha256=('a' * 64)}
   try {
@@ -2816,6 +2817,73 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
         'COMPANION_ACCOUNT_IS_ADMINISTRATOR', 'HIVE_STILL_LOADED', 'PROFILE_SCAN_INCOMPLETE', ('VHDX_IN_PROFILE:' + $vhdx), 'COMPANION_GH_NOT_CARRIABLE')
       Assert-Test (($items -join '|') -ceq ($expected -join '|')) ('REBUILD_REFUSAL_ITEMS: ' + ($items -join '|'))
     }
+    # R3c: a stale WSL swap.vhdx (name swap.vhdx, GUID parent, <profile>\AppData\Local\Temp grandparent) is not a
+    # refusal: free to open it is recorded for the evidence and carries no VHDX item; held open it refuses with the
+    # new code VHDX_IN_USE; any other vhdx shape still refuses VHDX_IN_PROFILE; the GUID directory name is matched
+    # ignoring case (the field's are upper case).
+    Test-RbCase 'R3c' {
+      # 1: stale residue, free: no VHDX item at all, the path recorded in the context.
+      $profileDir = New-RbProfile 'r3c-stale' 'dirty'
+      $staleDir = Join-Path $profileDir ('AppData\Local\Temp\' + [Guid]::NewGuid().ToString('D'))
+      [void][IO.Directory]::CreateDirectory($staleDir)
+      $staleVhdx = Join-Path $staleDir 'swap.vhdx'
+      [IO.File]::WriteAllText($staleVhdx, 'fixture-only')
+      $context = @{}
+      $items = @(Get-FleetCompanionProfileRebuildRefusals $context $script:rbSid $profileDir $null)
+      $vhdxItems = @($items | Where-Object { $_ -imatch '\AVHDX_' })
+      Assert-Test ($vhdxItems.Count -eq 0) ('R3C_STALE_REFUSED: ' + ($items -join '|'))
+      Assert-Test (@($context['staleSwapVhdx']) -ccontains $staleVhdx) ('R3C_STALE_NOT_RECORDED: ' + ($context['staleSwapVhdx'] -join '|'))
+      # 2: the same shape held open exclusively: the new code, never VHDX_IN_PROFILE, never recorded as stale.
+      $profileDir2 = New-RbProfile 'r3c-inuse' 'dirty'
+      $heldDir = Join-Path $profileDir2 ('AppData\Local\Temp\' + [Guid]::NewGuid().ToString('D'))
+      [void][IO.Directory]::CreateDirectory($heldDir)
+      $heldVhdx = Join-Path $heldDir 'swap.vhdx'
+      [IO.File]::WriteAllText($heldVhdx, 'fixture-only')
+      $held = [IO.File]::Open($heldVhdx, 'Open', 'ReadWrite', 'None')
+      try {
+        $context2 = @{}
+        $items2 = @(Get-FleetCompanionProfileRebuildRefusals $context2 $script:rbSid $profileDir2 $null)
+        Assert-Test ($items2 -ccontains ('VHDX_IN_USE:' + $heldVhdx)) ('R3C_IN_USE_CODE_MISSING: ' + ($items2 -join '|'))
+        Assert-Test (-not @($items2 | Where-Object { $_ -imatch '\AVHDX_IN_PROFILE:' })) ('R3C_IN_USE_AS_PROFILE: ' + ($items2 -join '|'))
+        Assert-Test ($null -eq $context2['staleSwapVhdx']) 'R3C_IN_USE_RECORDED_AS_STALE'
+      } finally { $held.Dispose() }
+      # 3: a swap.vhdx under a non-GUID directory is no stale residue: VHDX_IN_PROFILE as before.
+      $profileDir3 = New-RbProfile 'r3c-nonguid' 'dirty'
+      $plainDir = Join-Path $profileDir3 'AppData\Local\Temp\not-a-guid'
+      [void][IO.Directory]::CreateDirectory($plainDir)
+      $plainVhdx = Join-Path $plainDir 'swap.vhdx'
+      [IO.File]::WriteAllText($plainVhdx, 'fixture-only')
+      $context3 = @{}
+      $items3 = @(Get-FleetCompanionProfileRebuildRefusals $context3 $script:rbSid $profileDir3 $null)
+      Assert-Test ($items3 -ccontains ('VHDX_IN_PROFILE:' + $plainVhdx)) ('R3C_NON_GUID_NOT_REFUSED: ' + ($items3 -join '|'))
+      Assert-Test ($null -eq $context3['staleSwapVhdx']) 'R3C_NON_GUID_RECORDED_AS_STALE'
+      # 4: an upper-case GUID directory (the field's shape): the shape match ignores case, still stale, not a refusal.
+      $profileDir4 = New-RbProfile 'r3c-upper' 'dirty'
+      $upperDir = Join-Path $profileDir4 ('AppData\Local\Temp\' + [Guid]::NewGuid().ToString('D').ToUpperInvariant())
+      [void][IO.Directory]::CreateDirectory($upperDir)
+      $upperVhdx = Join-Path $upperDir 'swap.vhdx'
+      [IO.File]::WriteAllText($upperVhdx, 'fixture-only')
+      $context4 = @{}
+      $items4 = @(Get-FleetCompanionProfileRebuildRefusals $context4 $script:rbSid $profileDir4 $null)
+      $vhdxItems4 = @($items4 | Where-Object { $_ -imatch '\AVHDX_' })
+      Assert-Test ($vhdxItems4.Count -eq 0) ('R3C_UPPER_REFUSED: ' + ($items4 -join '|'))
+      Assert-Test (@($context4['staleSwapVhdx']) -ccontains $upperVhdx) ('R3C_UPPER_NOT_RECORDED: ' + ($context4['staleSwapVhdx'] -join '|'))
+      # 5: the same shape but read-only and free: the probe opens for reading alone, so no VHDX item at all
+      # (never VHDX_IN_USE on the read-only attribute) and the path recorded as stale.
+      $profileDir5 = New-RbProfile 'r3c-readonly' 'dirty'
+      $readOnlyDir = Join-Path $profileDir5 ('AppData\Local\Temp\' + [Guid]::NewGuid().ToString('D'))
+      [void][IO.Directory]::CreateDirectory($readOnlyDir)
+      $readOnlyVhdx = Join-Path $readOnlyDir 'swap.vhdx'
+      [IO.File]::WriteAllText($readOnlyVhdx, 'fixture-only')
+      [IO.File]::SetAttributes($readOnlyVhdx, [IO.FileAttributes]::ReadOnly)
+      try {
+        $context5 = @{}
+        $items5 = @(Get-FleetCompanionProfileRebuildRefusals $context5 $script:rbSid $profileDir5 $null)
+        $vhdxItems5 = @($items5 | Where-Object { $_ -imatch '\AVHDX_' })
+        Assert-Test ($vhdxItems5.Count -eq 0) ('R3C_READONLY_REFUSED: ' + ($items5 -join '|'))
+        Assert-Test (@($context5['staleSwapVhdx']) -ccontains $readOnlyVhdx) ('R3C_READONLY_NOT_RECORDED: ' + ($context5['staleSwapVhdx'] -join '|'))
+      } finally { [IO.File]::SetAttributes($readOnlyVhdx, [IO.FileAttributes]::Normal) }
+    }
     # 1 (main path): the fact is recorded, the preflight passes, the write section runs between stop-writers and
     # wsl: the evidence copies (three files, sha256 equal to the originals), companion-gh carried, the verb called
     # once with the account and the profile path, companion-gh back byte for byte with its ACL, the offline check
@@ -2838,6 +2906,8 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
       }
       $record = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText((Join-Path $evidenceDir 'evidence.json')))
       Assert-Test ((Get-Key $record 'sid') -ceq $script:rbSid -and (Get-Key $record 'profileDirectory') -ceq $profileDir) 'CASE1_EVIDENCE_RECORD'
+      $staleRecorded = @(Get-Key $record 'staleSwapVhdx')
+      Assert-Test ($staleRecorded.Count -eq 0) ('CASE1_EVIDENCE_STALE_SWAP: ' + ($staleRecorded -join '|'))
       Assert-RbGhRestored $profileDir 'CASE1'
       Assert-Test ($script:rbCheckCalls.Count -eq 1) ('CASE1_CHECK_CALLS: ' + $script:rbCheckCalls.Count)
       Assert-Test (-not [IO.Directory]::Exists((Get-RbCarry $context))) 'CASE1_CARRY_LEFT'
