@@ -5,6 +5,8 @@
 # for the next one. With one-job runners both jobs get fresh runners and the probe is green; on a resident runner it is red.
 # One leave/check pair per slot with a literal route (the runner budget policy admits no hosted or dynamic route); only the
 # chosen slot's pair runs. Not a required check and in no required list; nothing here reads a secret.
+# Every job needs admission-gate (copied byte for byte from clued-compute-panel.yml, Work Claim Admission); a run by hand is
+# not a pull request, so the gate admits it.
 name: clued-runner-isolation-probe
 
 on:
@@ -30,9 +32,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Work Claim Admission v0.1 §4.6 L0b: the heavy jobs below run only when
+  # Clued admits this pull request. The gate does not call Clued and gets no
+  # Clued token (this job runs PR code): it waits for the trusted
+  # pull_request_target run of clued-work-admission.yml on this head and reads
+  # its result, always enforced (Merge Admission step 6 retired the advisory
+  # switch CLUED_WORK_ADMISSION_ENFORCE); non-PR events are admitted.
+  # Self-hosted Linux pool, pinned Node (Decision f86179b3).
+  admission-gate:
+    name: admission-gate
+    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+    outputs:
+      admitted: ${{ steps.gate.outputs.admitted }}
+      enforced: ${{ steps.gate.outputs.enforced }}
+      verdict: ${{ steps.gate.outputs.verdict }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        uses: ./.github/actions/ci-temporary-storage
+      - id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/clued-work-admission.mjs --mode gate
+
   leave-company-win-01:
     name: leave / clued-ci-company-win-01
-    if: inputs.slot == 'clued-ci-company-win-01'
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-win-01')
+    needs: admission-gate
     runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-company]
     timeout-minutes: 10
     steps:
@@ -79,8 +117,8 @@ jobs:
 
   check-company-win-01:
     name: check / clued-ci-company-win-01
-    if: inputs.slot == 'clued-ci-company-win-01'
-    needs: leave-company-win-01
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-win-01')
+    needs: [admission-gate, leave-company-win-01]
     runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-company]
     timeout-minutes: 10
     steps:
@@ -133,7 +171,8 @@ jobs:
 
   leave-home-win-01:
     name: leave / clued-ci-home-win-01
-    if: inputs.slot == 'clued-ci-home-win-01'
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-home-win-01')
+    needs: admission-gate
     runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-home]
     timeout-minutes: 10
     steps:
@@ -180,8 +219,8 @@ jobs:
 
   check-home-win-01:
     name: check / clued-ci-home-win-01
-    if: inputs.slot == 'clued-ci-home-win-01'
-    needs: leave-home-win-01
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-home-win-01')
+    needs: [admission-gate, leave-home-win-01]
     runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-home]
     timeout-minutes: 10
     steps:
@@ -234,7 +273,8 @@ jobs:
 
   leave-company-linux-01:
     name: leave / clued-ci-company-linux-01
-    if: inputs.slot == 'clued-ci-company-linux-01'
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-01')
+    needs: admission-gate
     runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-01]
     timeout-minutes: 10
     steps:
@@ -278,8 +318,8 @@ jobs:
 
   check-company-linux-01:
     name: check / clued-ci-company-linux-01
-    if: inputs.slot == 'clued-ci-company-linux-01'
-    needs: leave-company-linux-01
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-01')
+    needs: [admission-gate, leave-company-linux-01]
     runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-01]
     timeout-minutes: 10
     steps:
@@ -327,7 +367,8 @@ jobs:
 
   leave-company-linux-02:
     name: leave / clued-ci-company-linux-02
-    if: inputs.slot == 'clued-ci-company-linux-02'
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-02')
+    needs: admission-gate
     runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-02]
     timeout-minutes: 10
     steps:
@@ -371,8 +412,8 @@ jobs:
 
   check-company-linux-02:
     name: check / clued-ci-company-linux-02
-    if: inputs.slot == 'clued-ci-company-linux-02'
-    needs: leave-company-linux-02
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-02')
+    needs: [admission-gate, leave-company-linux-02]
     runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-02]
     timeout-minutes: 10
     steps:
@@ -420,7 +461,8 @@ jobs:
 
   leave-company-linux-03:
     name: leave / clued-ci-company-linux-03
-    if: inputs.slot == 'clued-ci-company-linux-03'
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-03')
+    needs: admission-gate
     runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-03]
     timeout-minutes: 10
     steps:
@@ -464,8 +506,8 @@ jobs:
 
   check-company-linux-03:
     name: check / clued-ci-company-linux-03
-    if: inputs.slot == 'clued-ci-company-linux-03'
-    needs: leave-company-linux-03
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-03')
+    needs: [admission-gate, leave-company-linux-03]
     runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-03]
     timeout-minutes: 10
     steps:
@@ -513,7 +555,8 @@ jobs:
 
   leave-company-linux-04:
     name: leave / clued-ci-company-linux-04
-    if: inputs.slot == 'clued-ci-company-linux-04'
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-04')
+    needs: admission-gate
     runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-04]
     timeout-minutes: 10
     steps:
@@ -557,8 +600,8 @@ jobs:
 
   check-company-linux-04:
     name: check / clued-ci-company-linux-04
-    if: inputs.slot == 'clued-ci-company-linux-04'
-    needs: leave-company-linux-04
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-04')
+    needs: [admission-gate, leave-company-linux-04]
     runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-04]
     timeout-minutes: 10
     steps:
