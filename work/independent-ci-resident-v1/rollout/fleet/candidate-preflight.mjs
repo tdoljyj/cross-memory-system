@@ -12,7 +12,7 @@ import { firstInstallCheck, readArchive, readKit } from './install.mjs';
 
 const kinds = {
   node: 'zip', python: 'zip', git: 'zip', 'actions-runner': 'zip', 'linux-node': 'tar.xz',
-  'ubuntu-rootfs': 'wsl', wsl: 'msi', gh: 'msi', 'git-for-windows': 'exe',
+  'ubuntu-rootfs': 'wsl', wsl: 'msi', gh: 'msi', 'git-for-windows': 'exe', pwsh: 'msi',
 };
 const fileName = /^[A-Za-z0-9][A-Za-z0-9._+~-]{0,200}$/;
 const prereqUrl = /^https:\/\/[A-Za-z0-9.-]+\/[^\s"'\x60]+$/;
