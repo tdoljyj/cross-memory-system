@@ -1,13 +1,30 @@
 # This file is loaded from the package tree. The destructive phases run under
 # the bootstrap's machine mutex and same-operator administrator token.
-$FleetProductionCiRoot = 'C:\ProgramData\CluedIndependentCI'
-$FleetResources = [ordered]@{
-  ciRoot = $FleetProductionCiRoot
+# The one source of this host's production roots. A test process (either marker, as src/production-root-guard.mjs
+# names them) starts from empty roots of its own under its temp directory instead, computed at every load, so a product
+# function that reloads this file inside a test never lands on them; Assert-FleetNotProductionUnderTest refuses a root
+# set back to one of them (16bedf5a). Without a marker the roots are the production ones, unchanged.
+$FleetProductionRoots = [ordered]@{
+  ciRoot = 'C:\ProgramData\CluedIndependentCI'
   controlRoot = 'C:\ProgramData\CluedControl'
   journalRoot = 'C:\ProgramData\CluedFleetLifecycle'
+  evidenceRoot = 'C:\ProgramData\CluedFleetEvidence'
+}
+$FleetProductionCiRoot = $FleetProductionRoots.ciRoot
+$FleetRootDefaults = $FleetProductionRoots
+if ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
+  $FleetRootDefaults = [ordered]@{}
+  @($FleetProductionRoots.Keys) | ForEach-Object {
+    $FleetRootDefaults[$_] = Join-Path ([IO.Path]::GetTempPath()) ('clued-fleet-roots-' + $PID + '\' + $_)
+  }
+}
+$FleetResources = [ordered]@{
+  ciRoot = $FleetRootDefaults.ciRoot
+  controlRoot = $FleetRootDefaults.controlRoot
+  journalRoot = $FleetRootDefaults.journalRoot
   # Admin-only evidence that outlives the round: the journal root and the stage work directory are both removed when
   # the operation completes, and the copied companion hive must survive the profile rebuild that replaces it.
-  evidenceRoot = 'C:\ProgramData\CluedFleetEvidence'
+  evidenceRoot = $FleetRootDefaults.evidenceRoot
   services = @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader')
   runnerPrefix = 'actions.runner.tdoljyj-cross-memory-system.clued-ci-'
   taskPath = '\Clued\'
@@ -1077,9 +1094,7 @@ function Get-FleetInstallPauseProof($terminal) {
 function Resume-FleetInstallPause($proof, [string]$rearmSha, [string]$out) {
   # A test process never lifts, or even reads, this host's production pause
   # (628cad1b): it isolates ciRoot or it stops here before any file access.
-  if (($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) -and $FleetResources.ciRoot -ieq $FleetProductionCiRoot) {
-    throw 'FLEET_PRODUCTION_ROOT_UNDER_TEST'
-  }
+  Assert-FleetNotProductionUnderTest $FleetResources.ciRoot
   $root = Join-Path $FleetResources.ciRoot 'resident'
   $paused = Join-Path $root 'state\PAUSED.json'
   # Already lifted, for example by an earlier run of this step: stale, go on.
@@ -1203,7 +1218,19 @@ function Get-FleetLongPathAttributes([string]$longPath) {
   catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { $null }
 }
 
+# Under a test marker a production root, or anything below one, is refused before it is read or written (16bedf5a):
+# a cooperative marker, as in src/production-root-guard.mjs; it stops a mistake, not code that clears its environment.
+function Assert-FleetNotProductionUnderTest([string]$path) {
+  if (-not ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT)) { return }
+  foreach ($root in $FleetProductionRoots.Values) {
+    if ($path.TrimEnd('\') -ieq $root -or $path.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) {
+      throw 'FLEET_PRODUCTION_ROOT_UNDER_TEST'
+    }
+  }
+}
+
 function Assert-FleetLocalPath([string]$path, [switch]$ExtendedPath) {
+  Assert-FleetNotProductionUnderTest $path
   $original = $path
   if ($ExtendedPath) { $path = '\\?\' + $path }
   for (; $path; $path = [IO.Path]::GetDirectoryName($path)) {
