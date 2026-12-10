@@ -1960,3 +1960,41 @@ test('a678486c：Broker 回执里的服务端原因码进 fleet-pull 台账，�
   assert.equal(ledger.code, codes[0]);
   assert.deepEqual(ledger.codes, codes);
 });
+test('c2c9b2eb：服务端拒绝摘牌后等下一次探询再投，Broker 本地原因仍按 60 秒重投', async t => {
+  const { residentSelfPull, byTarget, names } = await lanes();
+  const root = await tempDir(t, 'refused-wait');
+  const { target, requestBytes } = sealedTarget('g000037');
+  const put = async (file, bytes) => {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, bytes);
+  };
+  const bundle = byTarget(root, target);
+  await put(path.join(bundle, names(target).request), requestBytes);
+  await put(path.join(bundle, 'ready.json'), json({ grantId: target.grant_id }));
+  let time = holdTime;
+  const observe = () => put(path.join(root, 'broker', 'renew-ci.json'), json({ at: new Date(time).toISOString(), onDuty: false,
+    code: null, fleetTarget: target }));
+  await observe();
+  const submissions = [];
+  const resident = residentSelfPull({ root, repository, clock: () => time, deliveryRoot: null,
+    submit: async id => { submissions.push(id); } });
+  const answer = (code, codes) => put(path.join(root, 'broker', 'responses', `${submissions.at(-1)}.json`), json({
+    requestId: submissions.at(-1), grantId: target.grant_id, ok: false, code, ...(codes ? { codes } : {}),
+    status: null, targetFingerprint: null, delivered: false }));
+  const pass = async () => { time += 61_000; await resident.tick({ queueEmpty: true }); };
+  await fs.mkdir(path.join(root, 'state'), { recursive: true });
+  await resident.tick({ queueEmpty: true });
+  assert.equal(submissions.length, 1);
+  await answer('FLEET_MAINTENANCE_LAST_NODE', ['FLEET_MAINTENANCE_LAST_NODE']);
+  await pass(); // 读到回执
+  for (let i = 0; i < 5; i += 1) await pass();
+  assert.equal(submissions.length, 1, '同一次探询下不重投');
+  assert.equal((await read(path.join(root, 'state', 'fleet-pull.json'))).code, 'FLEET_MAINTENANCE_LAST_NODE');
+  await observe(); // Broker 的下一次探询
+  await pass();
+  assert.equal(submissions.length, 2, '新探询到了就重投');
+  await answer('RENEW_BUSY');
+  await pass(); // 读到回执
+  await pass();
+  assert.equal(submissions.length, 3, 'Broker 本地原因仍按 60 秒重投');
+});
