@@ -178,8 +178,9 @@ LEGACY_HOSTED_DEBT = {
         # (was 8d7ea376… / 5f8c484a…).
         "control_sha256": "73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f",
         "jobs": {
-            "clued-work-admission": "250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392",
-            "clued-work-adopt": "6d1f54b7c07d2bf2bff55f1fb46caa611a8dac88691abab373837c0259465dd3"
+            # Task a42e0150: the clued-work-adopt job is deleted (merge settlement is the train's claim_adopt and
+            # the webhook's pr_end only); legacy debt only shrinks (was 6d1f54b7…).
+            "clued-work-admission": "250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392"
         }
     },
     "design-refs.yml": {
@@ -514,15 +515,15 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
                                                                 'jobs': {'verify-and-attest': '4b64c8fd8c2ef03a8f84b1acd44e147083134d549a953104013bb9e39cea37c1'}}},
  # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）：准入工作流加 id-token: write，托管作业凭 GitHub 身份证明
  # 调 Clued；只改权限，两个作业不变、作业数不增（control was 73dc1994…）。
+# Task a42e0150：合入结算只归列车 claim_adopt 与 webhook pr_end，clued-work-adopt 作业与 closed 触发删除，债务减一个作业
+# （workflow was 19f3c47d…，control was d9d0caee…，clued-work-admission was 250ee13b…：其后的 adopt 注释随作业删去）。
  'clued-work-admission.yml': {'kind': 'legacy',
                               'predecessor_commit': '5ceac496f6455c653a28f6fb391aa5c8cb4a7d42',
-                              'workflow_sha256': '19f3c47db89e98b00c60d978f2abfb005cd09411ce335c6dc3d994fd74bfe575',
+                              'workflow_sha256': '74f8256c847b8066f16e564da7382443ded7b9197928fa2f305f93362440ba58',
                               'predecessor': {'control_sha256': '73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f',
-                                              'jobs': {'clued-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392',
-                                                       'clued-work-adopt': '6d1f54b7c07d2bf2bff55f1fb46caa611a8dac88691abab373837c0259465dd3'}},
-                              'successor': {'control_sha256': 'd9d0caee2c233dcac85fd65abb0c1fd393f1e5b9309025473787b54146e2888f',
-                                            'jobs': {'clued-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392',
-                                                     'clued-work-adopt': '6d1f54b7c07d2bf2bff55f1fb46caa611a8dac88691abab373837c0259465dd3'}}}}
+                                              'jobs': {'clued-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392'}},
+                              'successor': {'control_sha256': 'bd993abb9e0acc5e8ec1bd874f096c7ea3f0e4ba5c5c4b3c8275ea0159b57bff',
+                                            'jobs': {'clued-work-admission': 'ec1bdfaf0cd8c8eaf8974102d44c2d1d7cd1efa5601a17dce0831dea04d77ed6'}}}}
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a

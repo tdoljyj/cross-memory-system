@@ -16,12 +16,6 @@
 //                     re-run when its claim no longer admits the PR (expired,
 //                     released, superseded, or bound to another PR), so a
 //                     green check does not outlive its claim
-//   --mode adopt      the run on a closed pull request: reports a merge to
-//                     Clued so that, when the Task runs as a multi-copy race,
-//                     the copy on this pull request is adopted (adoptMerged());
-//                     a pull request closed without a merge is not reported here
-//                     (its binding ends on GitHub's facts: the webhook and the
-//                     resident's PR lifecycle report, migration 20261119140000)
 //
 // The admission run no longer posts the kooyumi-merge-slot check (块 C,
 // PLAN-train-f-leftovers-20261203 项 C: the github-merge route is gone; the
@@ -4142,20 +4136,7 @@ export async function appCheck({ env, fetchImpl, now = () => Date.now(), observa
 }
 
 // ---------------------------------------------------------------------------
-// Multi-copy write-back (GenericWorkClaim §5.3). When the Owner runs a Task as
-// a race, each copy works on its own pull request and every one is admitted.
-// The first copy's pull request to merge is the adopted copy: this mode runs
-// on `pull_request_target: closed` for a merged pull request and reports it to
-// Clued (clued_work_claim_adopt_v1, same endpoint, key and Binding token hash
-// as verify). Clued adopts the copy bound to this pull request, if any, and
-// puts the other copies out; their pull requests then fail the next
-// verification. A pull request that is not a copy is answered no_copy_for_pr
-// and nothing changes.
-
-export const ADOPT_RPC = "clued_work_claim_adopt_v1";
-export const ADOPT_QUIET_REASONS = new Set(["no_copy_for_pr", "not_a_copy"]);
-// A pull request closed without a merge gives its merge slot back
-// (migration 20261006120000, Owner Decision 2ea795e4).
+// The pull request's Binding (read by the gate, clued-merge-executor, clued-merge-slot-ci, pr-repush-preflight).
 
 export async function resolvePullRequestBinding(fetchImpl, env, pr,
   { workspace = env.GITHUB_WORKSPACE, scope, readOnly = false } = {}) {
@@ -4176,15 +4157,6 @@ export async function resolvePullRequestBinding(fetchImpl, env, pr,
     } });
 }
 
-async function claimReferenceOf(fetchImpl, env, pr, { requireCurrent = true, workspace = env.GITHUB_WORKSPACE } = {}) {
-  const binding = await resolvePullRequestBinding(fetchImpl, env, pr, { workspace, readOnly: true });
-  if (requireCurrent) return claimReferenceFromBinding(binding);
-  // Closing a PR does not require reviving its claim. The authoritative Task
-  // relation still supplies its scope when the current claim has already ended.
-  if (!binding.task_id || !binding.scope) return null;
-  return { scope: binding.scope, task_id: binding.task_id, claim_id: binding.claim?.claim_id ?? null };
-}
-
 // Task 6c49037d (PLAN-ci-transient-self-recover-20261205 §1.3, §3.2): the Clued calls ("<rpc>#<action>") whose server side
 // may be sent again, each with its evidence. Only these go through withTransientRetry, the same request body each time.
 // Everything else is sent once: the hosted train's calls (its next tick asks again), the admission mode read (the
@@ -4200,8 +4172,6 @@ export const CLUED_RETRY_CALLS = Object.freeze([
   `${VERIFY_RPC}#publication_begin`,
   // The same check_run_id answers replayed (20261031090000 :818-821).
   `${VERIFY_RPC}#publication_finish`,
-  // A copy already adopted answers replayed.
-  `${ADOPT_RPC}#`,
   // The Owner review door reuses the pending request and replays a grant use (Task 2b2359da).
   `${OWNER_REVIEW_RPC}#${OWNER_REVIEW_ACTION}`,
 ]);
@@ -4326,78 +4296,6 @@ export async function cluedRpc(fetchImpl, env, workspace, rpc, input, { sleep = 
   return reply;
 }
 
-export async function adoptMerged({ env, event, eventName, fetchImpl, workspace }) {
-  const pr = event && event.pull_request;
-  const result = { adopted: false, pr_ref: null, merge_sha: null, claim_id: null, scope: null, reason: null, error: null, payload: null };
-  if (eventName !== "pull_request_target" || !event || event.action !== "closed" || !pr || pr.merged !== true) {
-    result.reason = "not a merged pull request";
-    return result;
-  }
-  result.pr_ref = `${env.GITHUB_REPOSITORY}#${pr.number}`;
-  result.merge_sha = typeof pr.merge_commit_sha === "string" ? pr.merge_commit_sha.toLowerCase() : null;
-  if (!result.merge_sha || !/^[0-9a-f]{40}$/.test(result.merge_sha)) {
-    result.error = "the merged pull request has no merge commit SHA";
-    return result;
-  }
-  if (!env.CLUED_CONTEXT_READ_TOKEN) {
-    result.reason = "CLUED_CONTEXT_READ_TOKEN is not set; adoption skipped";
-    return result;
-  }
-  try {
-    const reference = await claimReferenceOf(fetchImpl, env, pr, { requireCurrent: false, workspace });
-    if (!reference) {
-      result.reason = "no Native PR Task binding; not a copy";
-      return result;
-    }
-    result.claim_id = reference.claim_id;
-    result.scope = reference.scope;
-    const response = await cluedRpc(fetchImpl, env, workspace, ADOPT_RPC,
-      { scope: reference.scope, pr_ref: result.pr_ref, merge_sha: result.merge_sha });
-    const { body, detail } = response;
-    if (response.status === 404 && body && body.code === "PGRST202") {
-      result.reason = `${ADOPT_RPC} is not deployed (${detail}); adoption skipped`;
-      return result;
-    }
-    if (response.status !== 200 || !body || typeof body !== "object") throw new Error(`Clued ${ADOPT_RPC} returned ${detail}`);
-    result.payload = body;
-    if (Array.isArray(body.merge_slot_returned)) result.merge_slot_returned = body.merge_slot_returned;
-    if (body.status === "rejected") {
-      result.reason = `${body.error_code ?? "rejected"}: another copy of this Task was adopted first`;
-      return result;
-    }
-    if (body.status !== "ok") throw new Error(`Clued ${ADOPT_RPC} returned status ${String(body.status)} (${detail})`);
-    result.adopted = body.adopted === true;
-    if (!result.adopted) {
-      result.reason = typeof body.reason === "string" ? body.reason : "not adopted";
-      // Re-review 7, m6: only "this pull request is no copy" is a quiet
-      // outcome. Anything else (admission_binding_required after a rotation,
-      // an unknown answer) leaves the race undecided, so the job fails.
-      if (!ADOPT_QUIET_REASONS.has(result.reason)) result.error = `not adopted: ${result.reason}`;
-    }
-  } catch (error) {
-    result.error = error instanceof Error ? error.message : String(error);
-  }
-  return result;
-}
-
-function renderAdoptSummary(result) {
-  const lines = ["## kooyumi-work-admission: multi-copy adoption", ""];
-  lines.push(`- Pull request: ${result.pr_ref ?? "n/a"}`);
-  if (result.merge_sha) lines.push(`- Merge commit: \`${result.merge_sha}\``);
-  if (result.claim_id) lines.push(`- Claim: \`${result.claim_id}\` (${result.scope})`);
-  if (result.adopted) {
-    const out = Array.isArray(result.payload?.not_adopted) ? result.payload.not_adopted.length : 0;
-    lines.push(`- Adopted copy ${result.payload?.copy_index ?? "?"} of Task \`${result.payload?.task_id ?? "?"}\`${result.payload?.replayed ? " (already adopted)" : ""}; ${out} other cop${out === 1 ? "y" : "ies"} put out.`);
-  }
-  if (Array.isArray(result.merge_slot_returned) && result.merge_slot_returned.length) {
-    lines.push(`- Merge slot returned: ${result.merge_slot_returned.map((id) => `\`${id}\``).join(", ")}`);
-  }
-  if (result.reason) lines.push(`- ${result.reason}`);
-  if (result.error) lines.push(`- Error: ${result.error}`);
-  lines.push("");
-  return lines.join("\n");
-}
-
 // The merge slot state for the app-check step; without one (admission
 // stopped before verifying), unknown, which fails the check.
 export function mergeSlotOutputs(outcome) {
@@ -4412,24 +4310,9 @@ export async function main(argv = process.argv.slice(2), env = process.env, fetc
   fetchImpl = withGithubReadRetry(fetchImpl, env);
   const modeIndex = argv.indexOf("--mode");
   const mode = modeIndex >= 0 ? argv[modeIndex + 1] : "required";
-  if (!["required", "gate", "reverify", "dispatch-admit", "app-check", "adopt"].includes(mode)) {
-    console.error("usage: clued-work-admission.mjs --mode required|gate|reverify|dispatch-admit|app-check|adopt");
+  if (!["required", "gate", "reverify", "dispatch-admit", "app-check"].includes(mode)) {
+    console.error("usage: clued-work-admission.mjs --mode required|gate|reverify|dispatch-admit|app-check");
     return 2;
-  }
-  if (mode === "adopt") {
-    let event = null;
-    if (env.GITHUB_EVENT_PATH && fs.existsSync(env.GITHUB_EVENT_PATH)) {
-      event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
-    }
-    const result = await adoptMerged({ env, event, eventName: env.GITHUB_EVENT_NAME ?? "", fetchImpl, workspace: env.GITHUB_WORKSPACE });
-    console.log(JSON.stringify(result, null, 2));
-    appendFile(env.GITHUB_STEP_SUMMARY, renderAdoptSummary(result));
-    if (result.error) {
-      console.error(`::error title=kooyumi-work-admission adoption::${result.error}`);
-      return 1;
-    }
-    if (result.payload?.status === "rejected") console.error(`::warning title=kooyumi-work-admission adoption::${result.reason}`);
-    return 0;
   }
   if (mode === "app-check") {
     const result = await appCheck({ env, fetchImpl });

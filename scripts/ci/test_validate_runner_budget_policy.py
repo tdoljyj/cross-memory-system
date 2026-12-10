@@ -277,7 +277,8 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
 
     def test_exact_candidate_successors_keep_original_debt_and_fail_unknown(self):
         # Task f44b11aa: the merge executor, slot report, admission dispatch and reverify workflows are deleted (was 33).
-        self.assertEqual(sum(len(row["jobs"]) for row in policy.LEGACY_HOSTED_DEBT.values()), 29)
+        # Task a42e0150: the clued-work-adopt job is deleted (was 29).
+        self.assertEqual(sum(len(row["jobs"]) for row in policy.LEGACY_HOSTED_DEBT.values()), 28)
         self.assertEqual(sum(len(row["jobs"]) for row in policy.OWNER_DECISION_HOSTED_JOBS.values()), 6)
         self.assertEqual(policy.OWNER_DECISION_HOSTED_JOBS["gitleaks.yml"]["jobs"]["gitleaks-trusted-self-hosted"],
                          "b8dac89af1f63b0528c7b2209e071e4f88919f82fb33562591eaf6b50c0186ea")
