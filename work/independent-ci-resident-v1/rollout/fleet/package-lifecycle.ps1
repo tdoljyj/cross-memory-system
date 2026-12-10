@@ -1136,10 +1136,32 @@ function Get-FleetProfileDirectory([string]$sid) {
   } finally { $profile.Dispose() }
 }
 
+function Initialize-FleetHiveLoader {
+  # Why RegLoadAppKey and not reg.exe load: the hive is loaded privately into this process, so no reg.exe child
+  # process is spawned, nothing is mounted under HKU, no SeRestore/SeBackup privilege is needed, closing the handle
+  # unloads the hive (no unload race), and a failed load returns the Win32 error number directly instead of a
+  # subprocess exit code and possibly-garbled words. It replaces reg.exe after DESK-W-591 (2026-12-09/10): inside
+  # the elevated install stage reg.exe load failed three times (REG_LOAD_EXIT_1) where a separate elevated run of
+  # the same function passed, and the reg.exe child layer could not be named.
+  if ('Clued.FleetHive' -as [type]) { return }
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+namespace Clued {
+  public static class FleetHive {
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+    public static extern int RegLoadAppKey(string lpFile, out SafeRegistryHandle phkResult, int samDesired, int dwOptions, int Reserved);
+  }
+}
+'@
+}
+
 function Invoke-FleetWslRegistry([string]$sid, [scriptblock]$action, [switch]$Writable) {
   if ($sid -cnotmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw 'FLEET_WSL_OWNER_SID_REFUSED' }
   $owner = [Microsoft.Win32.Registry]::Users.OpenSubKey($sid)
-  $mount = $null
+  $handle = $null
   if ($null -eq $owner) {
     $profile = Get-FleetProfileDirectory $sid
     if (-not $profile) {
@@ -1149,17 +1171,12 @@ function Invoke-FleetWslRegistry([string]$sid, [scriptblock]$action, [switch]$Wr
     $hive = Join-Path $profile 'NTUSER.DAT'
     Assert-FleetLocalPath $hive
     if ($null -eq (Get-FleetPathItem $hive)) { throw 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE' }
-    $mount = 'CluedFleet-' + [Guid]::NewGuid().ToString('N')
-    $reg = 'C:\Windows\System32\reg.exe'
-    $child = Invoke-NativeChild $reg @('load', ('HKU\' + $mount), $hive) 120
-    # reg.exe's own words travel with the code: inside the elevated install stage the load failed where a separate elevated run of
-    # the same function passed (DESK-W-591, 2026-12-09), and without its exit code and stderr the cause could not be named.
-    if ($child.exit -ne 0) {
-      $said = (([string]$child.stderr + ' ' + [string]$child.stdout) -replace '\s+', ' ').Trim()
-      if ($said.Length -gt 300) { $said = $said.Substring(0, 300) }
-      throw ('FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_EXIT_' + $(if ($child.timedOut) { 'TIMEOUT' } else { [string]$child.exit }) + ':' + $said)
-    }
-    $owner = [Microsoft.Win32.Registry]::Users.OpenSubKey($mount)
+    # A load that fails (hive loaded elsewhere, path or file not acceptable) carries its Win32 error number and
+    # nothing else. KEY_READ for a read pass, KEY_ALL_ACCESS for the writable one.
+    Initialize-FleetHiveLoader
+    $rc = [Clued.FleetHive]::RegLoadAppKey($hive, [ref]$handle, $(if ($Writable) { 0xF003F } else { 0x20019 }), 0, 0)
+    if ($rc -ne 0) { throw ('FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_' + $rc) }
+    $owner = [Microsoft.Win32.RegistryKey]::FromHandle($handle)
   }
   try {
     if ($null -eq $owner) { throw 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE' }
@@ -1170,11 +1187,9 @@ function Invoke-FleetWslRegistry([string]$sid, [scriptblock]$action, [switch]$Wr
     }
     try { & $action $lxss } finally { $lxss.Dispose() }
   } finally {
+    # Closing the root handle unloads the privately loaded hive; there is no mount to unload anymore.
     if ($null -ne $owner) { $owner.Dispose() }
-    if ($mount) {
-      $child = Invoke-NativeChild $reg @('unload', ('HKU\' + $mount)) 120
-      if ($child.exit -ne 0) { throw 'FLEET_WSL_OWNER_HIVE_NOT_UNLOADED' }
-    }
+    elseif ($null -ne $handle) { $handle.Dispose() }
   }
 }
 
