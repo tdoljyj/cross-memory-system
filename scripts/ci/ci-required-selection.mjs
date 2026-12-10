@@ -1104,10 +1104,11 @@ export function packShards(steps, { total, seconds = new Map(), monoSeconds = nu
     });
     return { ...step, accepts, units };
   });
+  // 审查须改 2：locked 在批循环外建一次，候选新增批（expanded）也避开已独占的片。
+  const locked = monoSeconds === null ? null : new Set();
   for (const added of [false, true]) {
     const units = packed.filter(({ command }) => Boolean(command.expanded) === added).flatMap((step) => step.units);
     units.sort((a, b) => b.weight - a.weight);
-    const locked = monoSeconds === null ? null : new Set();
     if (locked !== null) {
       for (const unit of units) {
         if (!unit.timed || unit.weight < monoSeconds) continue;
@@ -1354,10 +1355,13 @@ export function candidateSuites(check, root, { platform = null, trusted = fileUR
 
 // A suite whose list names a file its checkout lacks (ListedFilesMissing) is no unit of any shard: its plan is that one entry,
 // and every shard of it fails before starting a command (executeSuite).
-// Task 666dd26a (PLAN-666dd26a-shard-packing-20261211 §二 1): on a hosted Windows runner a single timed file of 200+
-// seconds otherwise pins the slowest shard; it takes a shard of its own there. Every other platform keeps the old packing.
+// Task 666dd26a (PLAN-666dd26a-shard-packing-20261211 §二 1): on a GitHub-hosted Windows runner a single timed file of
+// 200+ seconds otherwise pins the slowest shard; it takes a shard of its own there. Every other platform keeps the old
+// packing. MONO_SHARD_SECONDS 来历：实测托管 Windows 上 selection 单文件 280–303 秒
+// （D:/agent-temp/666dd26a/RESULT-666dd26a-impl.md），200 留有余量。
+// 审查须改 1：自托管 runner 也满足 GITHUB_ACTIONS，但机器不可控，只有 RUNNER_ENVIRONMENT=github-hosted 才独占片。
 const MONO_SHARD_SECONDS = 200;
-const monoSecondsFor = (env, platform) => (env.GITHUB_ACTIONS === 'true' && platform === 'win32' ? MONO_SHARD_SECONDS : null);
+export const monoSecondsFor = (env, platform) => (env.RUNNER_ENVIRONMENT === 'github-hosted' && platform === 'win32' ? MONO_SHARD_SECONDS : null);
 
 function planSuiteShards(ids, { root, env, total, seconds, log = console.log, monoSeconds = null }) {
   const steps = [];

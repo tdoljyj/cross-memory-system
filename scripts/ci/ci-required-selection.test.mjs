@@ -5058,6 +5058,62 @@ test('回归：不传 monoSeconds 时 packShards 的分配与旧实现（LPT、�
     ['e.test.mjs', 1], ['f.test.mjs', 2], ['g.test.mjs', 3], ['h.test.mjs', 1]]);
 });
 
+// 666dd26a 审查须改 1–3：monoSecondsFor 只认 GitHub 托管 runner；locked 集合跨两批共享；并列取单元数最少与锁片全满兜底。
+test('monoSecondsFor：仅 GitHub 托管 + win32 返回 200，其余一律 null（666dd26a 审查须改 1）', () => {
+  assert.equal(selection.monoSecondsFor({ GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }, 'win32'), 200);
+  assert.equal(selection.monoSecondsFor({ GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'self-hosted' }, 'win32'), null,
+    '自托管 runner 不独占片');
+  assert.equal(selection.monoSecondsFor({ GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }, 'linux'), null);
+  assert.equal(selection.monoSecondsFor({}, 'win32'), null, '无 RUNNER_ENVIRONMENT 不独占片');
+});
+
+test('monoSeconds：候选新增单元不得挤进超长文件独占的片（666dd26a 审查须改 2）', () => {
+  const step = (id, files, expanded = false) => {
+    const argv = ['node', '--test', ...files];
+    return { id, command: { cwd: '.', argv, expanded }, argv };
+  };
+  const steps = [
+    step('c1', ['huge.test.mjs']),
+    step('c2', ['a.test.mjs', 'b.test.mjs', 'c.test.mjs', 'd.test.mjs']),
+    step('add', ['e.test.mjs'], true),
+  ];
+  const seconds = new Map([['huge.test.mjs', 300], ['a.test.mjs', 190], ['b.test.mjs', 190],
+    ['c.test.mjs', 190], ['d.test.mjs', 190], ['e.test.mjs', 40]]);
+  const packed = selection.packShards(steps, { total: 3, seconds, monoSeconds: 200 });
+  const units = packed.flatMap((s) => s.units);
+  const huge = units.find((unit) => unit.key === 'huge.test.mjs');
+  const e = units.find((unit) => unit.key === 'e.test.mjs');
+  assert.equal(huge.shard, 1, 'huge 独占片 1');
+  assert.notEqual(e.shard, huge.shard, '候选新增的 e 不得进入 huge 独占的片（locked 集合须跨批共享）');
+});
+
+test('monoSeconds：负载并列时取单元数最少的片（666dd26a 审查须改 3）', () => {
+  const weights = [300, 50, 1, 40, 60, 300, 20, 10];
+  const files = weights.map((_, at) => `u${at}.test.mjs`);
+  const argv = ['node', '--test', ...files];
+  const steps = [{ id: 'fixture', command: { cwd: '.', argv }, argv }];
+  const seconds = new Map(files.map((file, at) => [file, weights[at]]));
+  const packed = selection.packShards(steps, { total: 4, seconds, monoSeconds: 200 });
+  // 两个 300 独占片 1、2（下标 0、1）；其余按 LPT，负载并列时取单元数最少的片。
+  // 删掉选片里的单元数比较条件会得到 [0, 3, 2, 3, 2, 1, 2, 2]（weight 1 的单元落错片）。
+  assert.deepEqual(packed[0].units.map((unit) => unit.shard - 1), [0, 3, 3, 3, 2, 1, 2, 2]);
+});
+
+test('monoSeconds：锁片全满兜底——第三超长单元及其余单元照普通 LPT 分到全部片，不抛错（666dd26a 审查须改 3）', () => {
+  const weights = [300, 250, 220, 10, 5, 7];
+  const files = weights.map((_, at) => `w${at}.test.mjs`);
+  const argv = ['node', '--test', ...files];
+  const steps = [{ id: 'fixture', command: { cwd: '.', argv }, argv }];
+  const seconds = new Map(files.map((file, at) => [file, weights[at]]));
+  const packed = selection.packShards(steps, { total: 2, seconds, monoSeconds: 200 });
+  const units = packed[0].units;
+  assert.equal(units[0].shard, 1, '第一个超长单元独占片 1');
+  assert.equal(units[1].shard, 2, '第二个超长单元独占片 2');
+  for (const unit of units) {
+    assert.ok(unit.shard === 1 || unit.shard === 2, `${unit.key} 落在某一片，不抛错`);
+  }
+});
+
 // --run-prepush (task 3435f8bf, FABLE-ci-one-round-20261124 §3.7 ruling 1): the push entry runs these few static checks on
 // the tree the push would merge into main. One list, the runner budget suite's commands by reference, never a copy.
 test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget part is the suite\'s own command objects', () => {
