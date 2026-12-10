@@ -368,7 +368,10 @@ LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-sc
 # Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the production release's preflight replay job runs the
 # previous sealed generation's node contract on windows-2025, the same hosted Windows image as the required Windows tests.
 LONG_TERM_HOSTED_JOB_RUNNERS = {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
-                                ("clued-cloud-production-release.yml", "previous-interfaces"): "windows-2025"}
+                                ("clued-cloud-production-release.yml", "previous-interfaces"): "windows-2025",
+                                # Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 2): the Worker rollback job runs on
+                                # the release job's hosted image.
+                                ("clued-cloud-production-release.yml", "rollback"): "ubuntu-24.04"}
 LONG_TERM_HOSTED_JOBS = {
     "clued-train-hosted.yml": {
         # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
@@ -416,10 +419,15 @@ LONG_TERM_HOSTED_JOBS = {
     # (EXACT_SOURCE_CANDIDATE_SUCCESSORS); a job is either legacy debt or long-term hosted, never both.
     # 任务 57445713（PLAN-57445713-3c-open §B3）：workflow_call 加可选的 CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2，控制段随之变；
     # 作业不增（was control ce9c9e48…）。
+    # 任务 57445713（PLAN-57445713-cancel-grace-20261211 甲 2、3）：取消后的 Worker 回滚挪到新作业 rollback（ubuntu-24.04，
+    # clued-release 环境，contents: read，只有回滚命令那步带部署令牌，条件 always() 且 release 交出回滚决定）；它与
+    # previous-interfaces 一样是本文件的长期托管作业，不记为遗留债务（债务只减不增）。工作流顶层加 concurrency，
+    # rollback_drill 改选项，控制段随之变（was control 3631b600…；previous-interfaces 不变）。
     "clued-cloud-production-release.yml": {
-        "control_sha256": "3631b6009fed3f901f1910cdee1815f90a72a9fc1cd815a649842f098005e9d5",
+        "control_sha256": "3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b",
         "jobs": {
-            "previous-interfaces": "7b43321b04a44a964c9ab039b7f64c6c2d643eb3bcbbc375184b251e97971b0c"
+            "previous-interfaces": "7b43321b04a44a964c9ab039b7f64c6c2d643eb3bcbbc375184b251e97971b0c",
+            "rollback": "2ac5bf38bc0a4251f7c79138f992164ae38743fbe9d202e73e840a80baa7d903"
         }
     },
     # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
@@ -515,13 +523,17 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # 任务 57445713（PLAN-57445713-3c-open §B3）：release.if 的 push 分支加 deploy、release（只限调用方运行的第一次尝试），
  # workflow_call 加可选的 CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2；作业数、路由与权限不变
  # （was 5162422d… / ce9c9e48… / f1a8181c…）。
+ # 任务 57445713（PLAN-57445713-cancel-grace-20261211 甲 1–3）：回滚步原地改成交出回滚决定（同一条件，无凭据），
+ # release 作业加 outputs，作业级并发组改按入口分开，工作流顶层加 concurrency，rollback_drill 改选项 none/fail/cancel；
+ # 回滚本身在新的长期托管作业 rollback 里（LONG_TERM_HOSTED_JOBS）。遗留债务行逐字不动，release 作业数、路由与权限不变
+ # （was d984a243… / 3631b600… / d9397748…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': 'd984a243041a7c4992d56b496925cf752ccd61fd2258daabc0bc01e06616388f',
+                                       'workflow_sha256': '475429a9cf8f02f4173cb70a41781a4ae28efcb3a969082b45f2b987fde41b90',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
-                                       'successor': {'control_sha256': '3631b6009fed3f901f1910cdee1815f90a72a9fc1cd815a649842f098005e9d5',
-                                                     'jobs': {'release': 'd9397748f7142a2068969b82c8f7eb8a3db8144942c7b7deebd2b029018940e6'}}},
+                                       'successor': {'control_sha256': '3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b',
+                                                     'jobs': {'release': '3f62a0fe1d114f4b88c7e73d9ab893bf684ed01c2e47cf490155856c4f985dcd'}}},
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
  'clued-currentness-post-deploy-attestation.yml': {'kind': 'legacy',
