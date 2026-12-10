@@ -284,8 +284,10 @@ test('两份必需检查工作流：place 一步算出 shard_seconds 并由 outp
 // K8 (task 699798c0): the three sharded required suites pack by the checked-in seconds so that the longest shard stays within
 // 8 minutes. The shard counts of the two workflows are the packing result: the fewest shards whose longest one fits (a unit
 // never splits, so a unit alone over 8 minutes sets the floor and is only reported). Every unit the reporter times has an
-// entry in the table: a missing one weighs 1 second and hides the real balance (12-02 #1468: migration-verify 15.4 minutes
-// against 4.4). The units of `python -m unittest <files>` have no per-file timing in any log, so they are the one exception.
+// entry in the table; coverage is no longer required (12-11 e5ba3cb9): the 12-02 #1468 problem (migration-verify 15.4 minutes
+// against 4.4, a whole suite without seconds) is now removed by the measured seconds table of the place job (task 1c677eab),
+// and a missing entry weighs 1 second, the median of the table, so a stray new file does not change the packing. The units of
+// `python -m unittest <files>` have no per-file timing in any log either.
 // clued-cloud-tests (2 shards) is outside this block. The Windows suite keeps 7 shards: the same files take about 2.7 times
 // as long there as the Linux seconds the shared table holds (the 12-03 Windows runs), so the table alone sizes it too small.
 const SHARD_BUDGET_SECONDS = 8 * 60;
@@ -326,15 +328,15 @@ test('K8 装箱：按仓库秒数表，三个套件在工作流声明的分片�
   }
 });
 
-// The seconds-table verdict shared by the test below and the new-file test: every suite has entries, and (for now) 90% of its units.
+// The seconds-table verdict shared by the test below and the new-file test: every suite has at least one entry.
 const tableVerdict = (check, platform, seconds) => {
   const { units } = planOf(check, platform, 1, seconds);
   const timeable = units.filter((unit) => !unit.key.endsWith('.py'));
   const covered = timeable.filter((unit) => unit.timed).length;
-  return covered > 0 && covered >= 0.9 * timeable.length;
+  return covered > 0;
 };
 
-test('K8 秒数表：每个套件在 ci-shard-seconds.json 里都有条目，且覆盖该套件现有单元的绝大部分（新文件缺条目由运行时默认值兜底）', () => {
+test('K8 秒数表：每个套件在 ci-shard-seconds.json 里都有条目（新文件缺条目不挡：运行时用最近全绿暂存运行的实测秒数，缺的按 1 秒装箱）', () => {
   for (const [check, platform] of SHARDED) {
     assert.ok(tableVerdict(check, platform, readShardSeconds().table), `${check}/${platform}: seconds table coverage`);
   }
