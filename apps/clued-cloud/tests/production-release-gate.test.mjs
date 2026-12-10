@@ -783,6 +783,15 @@ test('预检运行回放上一封存包并按同次运行落表，确认只带�
   assert.equal(result.previous.acceptanceSha256, acceptanceSha256);
   await assert.rejects(replayPreviousInterfaces(env, { ...deps, replay: async () => ({ status: 'FAIL' }) }), /INTERFACE_RUN_REFUSED/);
   await assert.rejects(replayPreviousInterfaces({ ...env, GITHUB_RUN_ATTEMPT: '2' }, deps), /INTERFACE_RUN_REFUSED/);
+  // 任务 9d29171f：运行身份多项不符时一次报全：第一行仍是拒绝码（注解只取它），其后每项一行进日志。
+  await assert.rejects(replayPreviousInterfaces({ ...env, GITHUB_RUN_ID: 'x', GITHUB_RUN_ATTEMPT: '2' }, deps), error => {
+    const [first, ...rows] = error.message.split('\n');
+    assert.match(first, /INTERFACE_RUN_REFUSED/);
+    assert.equal(rows.length, 2, error.message);
+    assert.match(rows[0], /^FLEET_DELIVERY_PREVIOUS_INTERFACE_RUN_REFUSED GITHUB_RUN_ID: actual x, expected /);
+    assert.match(rows[1], /^FLEET_DELIVERY_PREVIOUS_INTERFACE_RUN_REFUSED GITHUB_RUN_ATTEMPT: actual 2, expected 1$/);
+    return true;
+  });
 
   const record = async (evidence, database) => {
     const output = [], errors = [];
