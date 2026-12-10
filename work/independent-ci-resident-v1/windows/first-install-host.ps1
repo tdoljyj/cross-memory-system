@@ -1411,7 +1411,7 @@ function Invoke-HostPreparation {
     $msiexec = 'C:\Windows\System32\msiexec.exe'
     foreach ($t in @(@('GH', $GhExe, 'gh', @(3010), $msiexec, @('/i', $staged['gh'], '/qn', '/norestart'), ('msiexec /i ' + [IO.Path]::GetFileName($staged['gh']))),
         @('GIT', $GitExe, 'git-for-windows', @(8), $staged['git-for-windows'], @('/VERYSILENT', '/NORESTART', '/NOCANCEL', '/SP-', '/SUPPRESSMSGBOXES'), ([IO.Path]::GetFileName($staged['git-for-windows']) + ' /VERYSILENT /NORESTART')),
-        @('PWSH', $PwshExe, 'pwsh', @(3010), $msiexec, @('/i', $staged['pwsh'], '/qn', '/norestart', 'ADD_PATH=1'), ('msiexec /i ' + [IO.Path]::GetFileName($staged['pwsh']))))) {
+        @('PWSH', $PwshExe, 'pwsh', @(3010, 1641), $msiexec, @('/i', $staged['pwsh'], '/qn', '/norestart', 'ADD_PATH=1'), ('msiexec /i ' + [IO.Path]::GetFileName($staged['pwsh']))))) {
       $run = $null
       if (-not [IO.File]::Exists($t[1])) { $run = Invoke-Native $t[4] $t[5] 1800 }
       $code = Get-ToolInstallCode $t[0] $run ([IO.File]::Exists($t[1])) $t[3]

@@ -71,7 +71,7 @@ function Invoke-Native($exe, $argv) {
 }
 $out = [ordered]@{}
 foreach ($c in @(@('installed', 'with-pwsh.json', $false, 0), @('present', 'with-pwsh.json', $true, 0), @('failed', 'with-pwsh.json', $false, 1603),
-    @('restart', 'with-pwsh.json', $false, 3010), @('not-pinned', 'without-pwsh.json', $false, 0))) {
+    @('restart', 'with-pwsh.json', $false, 3010), @('restart-1641', 'with-pwsh.json', $false, 1641), @('not-pinned', 'without-pwsh.json', $false, 0))) {
   $PrereqManifest = Join-Path $Tree $c[1]; $Kit = $PrereqManifest
   if ([IO.Directory]::Exists((Split-Path -Parent $PwshExe))) { [IO.Directory]::Delete((Split-Path -Parent $PwshExe), $true) }
   if ($c[2]) { [void][IO.Directory]::CreateDirectory((Split-Path -Parent $PwshExe)); [IO.File]::WriteAllText($PwshExe, '') }
@@ -104,6 +104,12 @@ ConvertTo-Json -Depth 6 -Compress -InputObject $out`);
   assert.ok(restart, JSON.stringify(result.restart));
   assert.equal(restart[1], 'pwsh installed');
   assert.deepEqual(JSON.parse(restart[2]), [{ installer: `msiexec /i ${PWSH_MSI}`, exit: 3010 }]);
+  // msiexec 1641 (restart already initiated): a restart verdict like 3010, never PWSH_INSTALL_FAILED
+  assert.equal(result['restart-1641'].lastStep, 'tools');
+  const restart1641 = /^RESTART:([^:]+):(.*)$/s.exec(result['restart-1641'].ended);
+  assert.ok(restart1641, JSON.stringify(result['restart-1641']));
+  assert.equal(restart1641[1], 'pwsh installed');
+  assert.deepEqual(JSON.parse(restart1641[2]), [{ installer: `msiexec /i ${PWSH_MSI}`, exit: 1641 }]);
   // a manifest without the pwsh pin: refused when staging, before any install
   assert.equal(result['not-pinned'].ended, 'STOP:PREREQ_NOT_PINNED:"pwsh"', JSON.stringify(result['not-pinned']));
   assert.equal(result['not-pinned'].lastStep, 'stage');
