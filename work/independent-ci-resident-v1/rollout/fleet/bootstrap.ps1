@@ -244,6 +244,7 @@ function Get-StageFailure([string]$stage, $exception) {
   }
   if ($exception.Data.Contains('FleetDebugResumeCheck')) { $failure.detail = $exception.Data['FleetDebugResumeCheck'] }
   if ($exception.Data.Contains('FleetDebugResumeChecks')) { $failure.checks = $exception.Data['FleetDebugResumeChecks'] }
+  if ($exception.Data.Contains('FleetRefusalLines')) { $failure.codes = $exception.Data['FleetRefusalCodes']; $failure.refusals = $exception.Data['FleetRefusalLines'] }
   $failure
 }
 function Stop-StageWithCause([string]$code, [string]$cause) {
@@ -3457,7 +3458,7 @@ function Invoke-Stage {
         if (-not $resumingVerified -and -not $DebugBase) {
           Write-InstallProgress 'preview' 'start'
           $preview = Invoke-FleetMaintenance -Phase 'preview' -Context $context
-          if (-not $preview.ok) { throw $preview.code }
+          Assert-FleetGateOk $preview
           if ($recoveryRecord) { Confirm-FleetStagePreview $preview $context $context.previewReceipt $approval.zeroNodeConsent $null }
           else { Confirm-FleetStagePreview $preview $context $PreviewReceipt $ZeroNodeConsent.IsPresent $delivery }
           Write-InstallProgress 'preview' 'end'
