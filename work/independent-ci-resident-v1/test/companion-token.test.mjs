@@ -181,8 +181,8 @@ test('gh and Git for Windows: installed from the pinned installer when absent, a
   assert.deepEqual(r.lines.filter(l => l.startsWith('CODE=')), ['CODE=', 'CODE=GH_NOT_AT_THE_EXPECTED_PATH', 'CODE=GH_INSTALL_FAILED', 'CODE=RESTART', 'CODE=', 'CODE=GIT_NOT_AT_THE_EXPECTED_PATH', 'CODE=RESTART']);
   const text = fs.readFileSync(HOST, 'utf8');
   const main = text.slice(text.indexOf('function Invoke-HostPreparation'));
-  assert.match(main, /Enter-Step 'tools'[\s\S]*msiexec\.exe' @\('\/i', \$staged\['gh'\][\s\S]*\$staged\['git-for-windows'\][\s\S]*Get-ToolInstallCode[\s\S]*Step 'tools'/, 'the tools step installs the staged pinned installers and checks the paths');
-  assert.match(main, /foreach \(\$n in @\('node', 'ubuntu-rootfs', 'actions-runner', 'linux-node', 'wsl', 'gh', 'git-for-windows'\)\)/, 'both are staged and held to the manifest');
+  assert.match(main, /Enter-Step 'tools'[\s\S]*\$msiexec = 'C:\\Windows\\System32\\msiexec\.exe'[\s\S]*\$msiexec, @\('\/i', \$staged\['gh'\][\s\S]*\$staged\['git-for-windows'\][\s\S]*\$staged\['pwsh'\][\s\S]*Get-ToolInstallCode[\s\S]*Step 'tools'/, 'the tools step installs the staged pinned installers and checks the paths');
+  assert.match(main, /foreach \(\$n in @\('node', 'ubuntu-rootfs', 'actions-runner', 'linux-node', 'wsl', 'gh', 'git-for-windows', 'pwsh'\)\)/, 'the tools are staged and held to the manifest');
 });
 
 test('the kit\'s companion configuration is where gh\'s path comes from', { skip, timeout: 300_000 }, (t) => {

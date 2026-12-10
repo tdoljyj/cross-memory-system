@@ -1,13 +1,30 @@
 # This file is loaded from the package tree. The destructive phases run under
 # the bootstrap's machine mutex and same-operator administrator token.
-$FleetProductionCiRoot = 'C:\ProgramData\CluedIndependentCI'
-$FleetResources = [ordered]@{
-  ciRoot = $FleetProductionCiRoot
+# The one source of this host's production roots. A test process (either marker, as src/production-root-guard.mjs
+# names them) starts from empty roots of its own under its temp directory instead, computed at every load, so a product
+# function that reloads this file inside a test never lands on them; Assert-FleetNotProductionUnderTest refuses a root
+# set back to one of them (16bedf5a). Without a marker the roots are the production ones, unchanged.
+$FleetProductionRoots = [ordered]@{
+  ciRoot = 'C:\ProgramData\CluedIndependentCI'
   controlRoot = 'C:\ProgramData\CluedControl'
   journalRoot = 'C:\ProgramData\CluedFleetLifecycle'
+  evidenceRoot = 'C:\ProgramData\CluedFleetEvidence'
+}
+$FleetProductionCiRoot = $FleetProductionRoots.ciRoot
+$FleetRootDefaults = $FleetProductionRoots
+if ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) {
+  $FleetRootDefaults = [ordered]@{}
+  @($FleetProductionRoots.Keys) | ForEach-Object {
+    $FleetRootDefaults[$_] = Join-Path ([IO.Path]::GetTempPath()) ('clued-fleet-roots-' + $PID + '\' + $_)
+  }
+}
+$FleetResources = [ordered]@{
+  ciRoot = $FleetRootDefaults.ciRoot
+  controlRoot = $FleetRootDefaults.controlRoot
+  journalRoot = $FleetRootDefaults.journalRoot
   # Admin-only evidence that outlives the round: the journal root and the stage work directory are both removed when
   # the operation completes, and the copied companion hive must survive the profile rebuild that replaces it.
-  evidenceRoot = 'C:\ProgramData\CluedFleetEvidence'
+  evidenceRoot = $FleetRootDefaults.evidenceRoot
   services = @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader')
   runnerPrefix = 'actions.runner.tdoljyj-cross-memory-system.clued-ci-'
   taskPath = '\Clued\'
@@ -1077,9 +1094,7 @@ function Get-FleetInstallPauseProof($terminal) {
 function Resume-FleetInstallPause($proof, [string]$rearmSha, [string]$out) {
   # A test process never lifts, or even reads, this host's production pause
   # (628cad1b): it isolates ciRoot or it stops here before any file access.
-  if (($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT) -and $FleetResources.ciRoot -ieq $FleetProductionCiRoot) {
-    throw 'FLEET_PRODUCTION_ROOT_UNDER_TEST'
-  }
+  Assert-FleetNotProductionUnderTest $FleetResources.ciRoot
   $root = Join-Path $FleetResources.ciRoot 'resident'
   $paused = Join-Path $root 'state\PAUSED.json'
   # Already lifted, for example by an earlier run of this step: stale, go on.
@@ -1203,7 +1218,24 @@ function Get-FleetLongPathAttributes([string]$longPath) {
   catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { $null }
 }
 
+# Under a test marker a production root, or anything below one, is refused before it is read or written (16bedf5a):
+# a cooperative marker, as in src/production-root-guard.mjs; it stops a mistake, not code that clears its environment.
+function Assert-FleetNotProductionUnderTest([string]$path) {
+  if (-not ($env:CLUED_UNDER_TEST -or $env:NODE_TEST_CONTEXT)) { return }
+  # Compared as Windows resolves it: '/' for '\', no \\?\ prefix, repeated '\' and '..' folded.
+  $p = $path
+  if ($path) {
+    try { $p = [IO.Path]::GetFullPath(($path.Replace('/', '\') -replace '^\\\\\?\\', '')) } catch { $p = $path }
+  }
+  foreach ($root in $FleetProductionRoots.Values) {
+    if ($p.TrimEnd('\') -ieq $root -or $p.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) {
+      throw 'FLEET_PRODUCTION_ROOT_UNDER_TEST'
+    }
+  }
+}
+
 function Assert-FleetLocalPath([string]$path, [switch]$ExtendedPath) {
+  Assert-FleetNotProductionUnderTest $path
   $original = $path
   if ($ExtendedPath) { $path = '\\?\' + $path }
   for (; $path; $path = [IO.Path]::GetDirectoryName($path)) {
@@ -3705,4 +3737,80 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
   # Not named by the journal yet: the same directory, the approval as the server is now.
   Write-FleetJournalJson (Join-Path $directory 'approval.json') $approval
   & $made $directory
+}
+
+# The host stage's elevation (moved from bootstrap.ps1, which the first-generation residents download under a size limit): loaded with this file by
+# Invoke-Bootstrap; Invoke-Elevated and Test-UacDeclined are bootstrap's own.
+# The same command again: this run's bound parameters (a switch only when set), every value inside the elevated whitelist.
+function Get-BootstrapRerunArguments([string]$scriptFile, $bound) {
+  $named = @(); $switches = @()
+  if ($null -ne $bound) {
+    foreach ($k in @($bound.Keys)) {
+      $v = $bound[$k]
+      if ($v -is [Management.Automation.SwitchParameter]) { if ($v.IsPresent) { $switches += ('-' + $k) } }
+      else { $named += @(('-' + $k), [string]$v) }
+    }
+  }
+  Get-ElevatedArguments $scriptFile $named $switches
+}
+# Runs the same command once more in a child sharing this window, and ends this run with the child's exit code.
+function Restart-Bootstrap([string[]]$arguments) {
+  $si = New-Object Diagnostics.ProcessStartInfo
+  $si.FileName = $PowerShellExe; $si.Arguments = (@($arguments) -join ' '); $si.UseShellExecute = $false
+  $p = [Diagnostics.Process]::Start($si)
+  $p.WaitForExit()
+  exit $p.ExitCode
+}
+# Entry B's clock and its 2-second beat (the same beat as Invoke-Elevated's WaitForExit(2000)); tests give their own.
+function Get-BootstrapOwnerNow { [DateTimeOffset]::UtcNow }
+function Wait-BootstrapOwnerBeat { Start-Sleep -Milliseconds 2000 }
+# The host stage's elevation. Entry A (a Broker delivery): a declined prompt fails this operation; the owner's return asks again through
+# a new operation. Entry B (a normal window): a declined or expired prompt, or a desktop locked before the first prompt, waits in this
+# window until the owner has left and come back (Get-FleetOwnerReturnState, the one rule, from the unpacked entry script), then runs
+# the same command again. Without that rule or a rerunnable command (or inside a debug round) it stops as before.
+function Invoke-HostElevation([string]$entryScript, [string[]]$named, [int]$limitSeconds, [string[]]$switches) {
+  if ($script:ReinstallPreflight) {
+    $h = Invoke-Elevated 'install' $named $limitSeconds $switches
+    if ($h.declined) { Stop-Bootstrap 'host' 'UAC_DECLINED' 'nothing elevated ran; run the same command again to continue' }
+    return $h
+  }
+  $rerun = $null
+  $runStage = Get-Variable -Name Stage -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+  $bound = Get-Variable -Name BootstrapBound -Scope Script -ValueOnly -ErrorAction SilentlyContinue   # set only by a run from the command line
+  if ($null -ne $bound -and $runStage -cnotin @('debug-round','debug-worker')) {
+    try {
+      . (Get-FleetEntryFunctions $entryScript)
+      $rerun = Get-BootstrapRerunArguments $script:Self $bound
+    } catch { $rerun = $null }
+  }
+  $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+  $refusal = $null
+  if ($rerun -and -not (Test-FleetInteractiveDesktop)) { $code = 'FLEET_WAITING_FOR_OWNER_SESSION' }   # locked before the first prompt: away
+  else {
+    $h = Invoke-Elevated 'install' $named $limitSeconds $switches
+    if (-not $h.declined) { return $h }
+    if (-not $rerun) { Stop-Bootstrap 'host' 'UAC_DECLINED' 'nothing elevated ran; run the same command again to continue' }
+    $code = 'UAC_DECLINED'
+    $refusal = @{ sessionId = $session; at = (Get-BootstrapOwnerNow) }
+  }
+  [Console]::Out.WriteLine((Out-Step 'host' 'waiting' $code $null))
+  Write-Host ([regex]::Unescape('UAC \u6ca1\u70b9\u5230\uff1b\u4f60\u79bb\u5f00\u518d\u56de\u6765\uff08\u89e3\u9501\u6216\u52a8\u9f20\u6807\u952e\u76d8\uff09\u65f6\u4f1a\u518d\u95ee\u4e00\u6b21\uff1b\u4e0d\u60f3\u7ee7\u7eed\u5c31\u5173\u6389\u8fd9\u4e2a\u7a97\u53e3'))
+  $away = $null
+  if ($null -eq $refusal) { $away = Get-BootstrapOwnerNow }
+  while ($true) {
+    Wait-BootstrapOwnerBeat   # first, so a click on No is not taken as the last input
+    $state = Get-FleetOwnerReturnState $refusal $away (Test-FleetInteractiveDesktop) $session (Get-FleetLastInputAt)
+    if ($state -ceq 'back') { break }
+    if ($state -ceq 'away' -and $null -eq $away) { $away = Get-BootstrapOwnerNow }
+  }
+  Restart-Bootstrap $rerun
+}
+
+# One ShellExecuteEx start (verb runas): unlike Start-Process -Verb, whose error keeps only the message, a failure here keeps its
+# Win32Exception (1223: the prompt declined or expired) for Test-UacDeclined. The arguments are joined with blanks, as Start-Process did.
+function Start-ShellRunAs([string]$file, [string[]]$arguments, [string]$verb = 'runas') {
+  $si = New-Object Diagnostics.ProcessStartInfo
+  $si.FileName = $file; $si.Arguments = (@($arguments) -join ' ')
+  $si.UseShellExecute = $true; $si.Verb = $verb; $si.WindowStyle = [Diagnostics.ProcessWindowStyle]::Normal
+  [Diagnostics.Process]::Start($si)
 }

@@ -465,7 +465,7 @@ test('production release deploys only when deploy is chosen explicitly', () => {
   assert.ok(deploySteps.length > 0);
   // Only deploy and release deploy (release: one run from preflight to verification).
   for (const step of deploySteps) {
-    assert.match(step, /\n        if: \$\{\{ (failure\(\) && \()?inputs\.mode == 'deploy' \|\| inputs\.mode == 'release'(\) && steps\.worker_versions\.outcome == 'success'( && \(steps\.first_deploy\.outcome == 'success' \|\| steps\.first_deploy\.outcome == 'failure'\))?)? \}\}\n/, step.split('\n')[0]);
+    assert.match(step, /\n        if: \$\{\{ (\(failure\(\) \|\| cancelled\(\)\) && \()?inputs\.mode == 'deploy' \|\| inputs\.mode == 'release'(\) && steps\.worker_versions\.outcome == 'success'( && \(steps\.first_deploy\.outcome == 'success' \|\| steps\.first_deploy\.outcome == 'failure' \|\| steps\.first_deploy\.outcome == 'cancelled'\))?)? \}\}\n/, step.split('\n')[0]);
   }
 
   const validate = steps.find((step) => step.startsWith('name: Validate exclusive release mode'));
@@ -1491,7 +1491,8 @@ test('release never creates the Storage job queue; deploy still creates a missin
 });
 
 // Fable 1121 item 6: a step timeout is a failure and reaches the rollback; a
-// job timeout is a cancellation and does not. So every step a deploy or
+// job timeout is a cancellation and now reaches it too (failure() || cancelled()).
+// So every step a deploy or
 // release runs has its own timeout, and the job outlasts the longest path.
 test('every deploy and release step has a timeout, and the job timeout covers the longest path', async () => {
   const workers = await import('../scripts/release-worker-versions.mjs');
@@ -1560,6 +1561,11 @@ test('a failure before the first deploy step runs no rollback; from the first de
     }
   }
   assert.ok(simulateRelease({ mode: 'release', rollback_drill: true }, DRILL_STEP).ran.includes(ROLLBACK_STEP));
+  // A cancelled run (or a job timeout) rolls back too, once the first deploy was reached.
+  const step = releaseSteps.find((s) => s.name === ROLLBACK_STEP);
+  const rolls = (first) => evaluateCondition(step.condition, { inputs: { mode: 'release' }, failed: false, cancelled: true, outcomes: { worker_versions: 'success', first_deploy: first } });
+  for (const first of ['success', 'failure', 'cancelled']) assert.ok(rolls(first), `cancelled, first_deploy ${first}`);
+  assert.ok(!rolls('skipped'));
 });
 
 const HEAD_COMMIT = 'c'.repeat(40), EDGE_COMMIT = 'e'.repeat(40);
