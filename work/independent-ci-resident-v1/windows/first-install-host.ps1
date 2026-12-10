@@ -140,6 +140,8 @@ $FactsSecrets = @('appKey', 'ciToken', 'upgradeToken', 'heartbeatToken')
 # Get-CompanionPathDirs, companion-gh-login.ps1 $Git; not refactored here, a defect is registered). gh's path is the kit's companion
 # configuration's ghExe (the one source; Get-KitGhExe).
 $GitExe = 'C:\Program Files\Git\cmd\git.exe'
+# PowerShell 7 where its MSI installs it (an operator workstation tool, e.g. the DESK's PowerShell tool; node CI does not use it; 4d2db214).
+$PwshExe = 'C:\Program Files\PowerShell\7\pwsh.exe'
 $Utf8 = New-Object Text.UTF8Encoding($false)
 $Strict8 = New-Object Text.UTF8Encoding($false, $true)
 
@@ -1018,8 +1020,9 @@ function Get-KitGhExe([string]$kitText) {
   if ($p -cnotmatch '^[A-Z]:\\[^"''\r\n;]+\\gh\.exe\z') { throw 'KIT_GH_EXE_REFUSED' }
   $p
 }
-# The two Windows tools the companion runs (B5), installed from the pinned, staged installer only when absent; then the file must be at its
-# path. $run: the installer's run (or $null: present already); a restart the installer asks for: RESTART (the same command after it).
+# The Windows tools (the companion's gh and Git for Windows, B5; PowerShell 7 for the operator, 4d2db214), installed from the pinned,
+# staged installer only when absent; then the file must be at its path. $run: the installer's run (or $null: present already); a restart
+# the installer asks for: RESTART (the same command after it).
 function Get-ToolInstallCode([string]$tool, $run, [bool]$present, [int[]]$restartExits) {
   if ($null -ne $run -and @($restartExits) -contains [int]$run.exit) { return 'RESTART' }
   if ($null -ne $run -and $run.exit -ne 0) { return ($tool + '_INSTALL_FAILED') }
@@ -1349,7 +1352,7 @@ function Invoke-HostPreparation {
     $man = $js.DeserializeObject($Strict8.GetString([IO.File]::ReadAllBytes((Copy-Verified $PrereqManifest (Join-Path $stage 'prereq-manifest.json') $PrereqManifestSha256 $null))))
     $items = @{}; foreach ($i in @(Get-Key $man 'items')) { $items[[string](Get-Key $i 'name')] = $i }
     $staged = @{}
-    foreach ($n in @('node', 'ubuntu-rootfs', 'actions-runner', 'linux-node', 'wsl', 'gh', 'git-for-windows')) {
+    foreach ($n in @('node', 'ubuntu-rootfs', 'actions-runner', 'linux-node', 'wsl', 'gh', 'git-for-windows', 'pwsh')) {
       if ($n -ceq 'node' -and $BootstrapNodeExe) { continue }   # bootstrap supplied the verified Windows executable
       $i = $items[$n]; if ($null -eq $i -or [string](Get-Key $i 'sha256') -cnotmatch '^[0-9a-f]{64}$') { Stop-Host 'PREREQ_NOT_PINNED' $n }
       $staged[$n] = Copy-Verified (Join-Path $PrereqDirectory $i['fileName']) (Join-Path $stage $i['fileName']) $i['sha256'] $i['bytes']
@@ -1401,16 +1404,18 @@ function Invoke-HostPreparation {
     $null = Invoke-Native 'C:\Windows\System32\powercfg.exe' @('/change', 'standby-timeout-ac', '0') 120; $null = Invoke-Native 'C:\Windows\System32\powercfg.exe' @('/hibernate', 'off') 120
     Step 'features' 'enabled; standby-ac 0, hibernate off'
     Enter-Step 'tools'
-    # gh (at the kit's ghExe) and Git for Windows: the companion runs both; installed from the pinned installers when absent, then checked
+    # gh (at the kit's ghExe) and Git for Windows: the companion runs both; PowerShell 7: the operator's (4d2db214, in this one UAC);
+    # each installed from its pinned installer when absent, then checked. A row: code, path, manifest item, restart exits, installer, its
+    # arguments, what a restart names
     $tools = [ordered]@{}
-    foreach ($t in @(@('GH', $GhExe, 'gh', @(3010)), @('GIT', $GitExe, 'git-for-windows', @(8)))) {
+    $msiexec = 'C:\Windows\System32\msiexec.exe'
+    foreach ($t in @(@('GH', $GhExe, 'gh', @(3010), $msiexec, @('/i', $staged['gh'], '/qn', '/norestart'), ('msiexec /i ' + [IO.Path]::GetFileName($staged['gh']))),
+        @('GIT', $GitExe, 'git-for-windows', @(8), $staged['git-for-windows'], @('/VERYSILENT', '/NORESTART', '/NOCANCEL', '/SP-', '/SUPPRESSMSGBOXES'), ([IO.Path]::GetFileName($staged['git-for-windows']) + ' /VERYSILENT /NORESTART')),
+        @('PWSH', $PwshExe, 'pwsh', @(3010, 1641), $msiexec, @('/i', $staged['pwsh'], '/qn', '/norestart', 'ADD_PATH=1'), ('msiexec /i ' + [IO.Path]::GetFileName($staged['pwsh']))))) {
       $run = $null
-      if (-not [IO.File]::Exists($t[1])) {
-        $run = if ($t[2] -ceq 'gh') { Invoke-Native 'C:\Windows\System32\msiexec.exe' @('/i', $staged['gh'], '/qn', '/norestart') 1800 }
-          else { Invoke-Native $staged['git-for-windows'] @('/VERYSILENT', '/NORESTART', '/NOCANCEL', '/SP-', '/SUPPRESSMSGBOXES') 1800 }
-      }
+      if (-not [IO.File]::Exists($t[1])) { $run = Invoke-Native $t[4] $t[5] 1800 }
       $code = Get-ToolInstallCode $t[0] $run ([IO.File]::Exists($t[1])) $t[3]
-      if ($code -ceq 'RESTART') { Exit-Restart ($t[2] + ' installed') @([ordered]@{ installer = $(if ($t[2] -ceq 'gh') { 'msiexec /i ' + [IO.Path]::GetFileName($staged['gh']) } else { [IO.Path]::GetFileName($staged['git-for-windows']) + ' /VERYSILENT /NORESTART' }); exit = $run.exit }) }
+      if ($code -ceq 'RESTART') { Exit-Restart ($t[2] + ' installed') @([ordered]@{ installer = $t[6]; exit = $run.exit }) }
       if ($code) { Stop-Host $code ([ordered]@{ path = $t[1]; exit = $(if ($run) { $run.exit } else { $null }); stderr = $(if ($run) { $run.stderr } else { $null }) }) }
       $tools[$t[2]] = [ordered]@{ path = $t[1]; action = $(if ($run) { 'installed' } else { 'present' }) }
     }
